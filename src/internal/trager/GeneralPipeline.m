@@ -195,7 +195,68 @@ generalTraceCertificate[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] 
   disc = generalCurveDiscriminant[baseField[], B];
   Do[generalTraceCertificateAt[B, r, Dn, G, nrm, R, Z, q, qs, disc], {q, qs}]];
 
-generalTraceCertificateAt::usage = "generalTraceCertificateAt[B, r, Dn, G, nrm, R, Z, q, qs, disc] is one step of generalTraceCertificate: gamma a root of q, the factors f_k of every q' in qs over Q(gamma), and the trace functionals lambda_j, j < deg q (traceCertificateAt).";
+(* -------------------------------------------------------------------------- *)
+(* The trace certificate over Q(params) on a general curve (TRAGER_PARAMETERS *)
+(* section 16, Theorem G).  The record B over Q(params) is exact (Round 2,    *)
+(* ParamBasis.m).  At a specialisation p0 the shifted curve g(p0), the       *)
+(* remainder r dz (written in the power basis, specialised and read on the   *)
+(* record over Q) and the residue data are rebuilt over Q, and              *)
+(* generalTraceCertificate runs there.  The point is good when               *)
+(*   (G1) the record over Q at p0 has the generic genus and is absolutely    *)
+(*        irreducible (dimL1 = 1): with the curve degree n kept, the family *)
+(*        of smooth models is smooth over a neighbourhood of p0;             *)
+(*   (G2) Dn keeps its degree and stays squarefree;                          *)
+(*   (G3) the residue polynomial of the specialised remainder is R(p0), of   *)
+(*        the full degree and squarefree, with the same factor degrees over *)
+(*        Q as R over Q(params) (each factor stays irreducible).            *)
+(* Then a certificate at p0 is one over Q(params): see Theorem G.           *)
+(* tragerOption["ParamGeneralTraceCertificate"] -> False skips it.          *)
+(* -------------------------------------------------------------------------- *)
+
+tragerOption["ParamGeneralTraceCertificate"] = True;
+
+generalParamTraceCertificate::usage = "generalParamTraceCertificate[B, r, Dn, R, Z] (over Q(params), B a general record of positive genus, r the Hermite remainder with squarefree denominator Dn and residue polynomial R) runs generalTraceCertificate at the first good specialisation of the parameters (see above) and throws its NonElementary certificate as one over Q(params); Null otherwise (no verdict).";
+generalParamTraceCertificate[B_Association, r_List, Dn_, R_, Z_Symbol] := Module[
+  {z = B["x"], Yv = B["y"], Yexpr, degsR, try = 0, s, g0, B0, rExpr, r0, Dn0, G0, nrm0, R0, Rs, res},
+  Yexpr = Together[afToY[B, r, Yv]];
+  degsR = Sort[Exponent[#, Z] & /@ (First /@ Select[tragerFactorList[R], !FreeQ[#[[1]], Z] &])];
+  While[try < tragerOption["SpecializationTries"],
+    try++;
+    s = paramSpecializationPoint[tragerParams, 53 try + 17];
+    res = catchTrager[Catch[Block[{tragerParams = {}, generalBaseMemo = <||>},
+      g0 = paramSpecializeValue[B["g"], s];
+      rExpr = paramSpecializeValue[Yexpr, s];
+      Rs = paramSpecializeValue[R, s];
+      Dn0 = paramSpecializeValue[Dn, s];
+      If[MemberQ[{g0, rExpr, Rs, Dn0}, $Failed], Throw[None, "gpt"]];
+      If[Exponent[Dn0, z] =!= Exponent[Dn, z] || Exponent[PolynomialGCD[Dn0, D[Dn0, z]], z] > 0, Throw[None, "gpt"]];
+      B0 = generalCurve[Expand[Numerator[Together[g0]]], Yv, z, B["kinf"], fieldQ[]];
+      (* (G1) *)
+      If[B0["genus"] =!= B["genus"] || B0["dimL1"] =!= 1, Throw[None, "gpt"]];
+      r0 = elementFromExpr[fieldQ[], B0, rExpr, Yv];
+      Dn0 = commonDenominator[r0, z];
+      If[Exponent[Dn0, z] =!= Exponent[Dn, z], Throw[None, "gpt"]];
+      G0 = Expand[Together[# Dn0]] & /@ r0;
+      nrm0 = generalResidueNorm[fieldQ[], B0, G0, Dn0, Z];
+      R0 = residueFromNorm[B0, nrm0, Dn0, Z];
+      (* (G3) *)
+      If[R0 === 1 || Expand[R0 - tragerMonic[Together[Rs], Z]] =!= 0 ||
+         Sort[Exponent[#, Z] & /@ (First /@ Select[FactorList[R0], !FreeQ[#[[1]], Z] &])] =!= degsR,
+        Throw[None, "gpt"]];
+      generalTraceCertificateAt0[B0, r0, Dn0, G0, nrm0, R0, Z]; "noverdict"], "gpt"]];
+    Which[
+      tragerFailQ[res] && res[[1]] === "NonElementary",
+        throwNonElementary["at the good specialisation " <> ToString[s, InputForm] <> " of the parameters: " <> res[[2]], res[[3]]],
+      (* any other failure on the specialised data (a degenerate point the
+         checks above did not see) only makes the point unusable *)
+      res === "noverdict", Return[Null, Module],
+      True, Null]];
+  Null];
+
+generalTraceCertificateAt0::usage = "generalTraceCertificateAt0[B, r, Dn, G, nrm, R, Z] is generalTraceCertificate over Q on the specialised data (throws a certificate or returns).";
+generalTraceCertificateAt0[B_, r_, Dn_, G_, nrm_, R_, Z_] := (generalTraceCertificate[B, r, Dn, G, nrm, R, Z]; Null);
+
+generalTraceCertificateAt::usage ="generalTraceCertificateAt[B, r, Dn, G, nrm, R, Z, q, qs, disc] is one step of generalTraceCertificate: gamma a root of q, the factors f_k of every q' in qs over Q(gamma), and the trace functionals lambda_j, j < deg q (traceCertificateAt).";
 generalTraceCertificateAt[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol, q_, qs_List, disc_] := Module[
   {x = B["x"], m = B["m"], n = Exponent[q, Z], t = Unique["tg"], K, gamma, facs, lams, deltas, degs, ctx, mds},
   If[n === 1,
@@ -260,6 +321,16 @@ generalResidueNorm[F_Association, B_Association, G_List, Dn_, Z_Symbol] := Modul
      entries polynomial with rational coefficients (in x, and t over Q(theta):
      the result is then reduced mod mu, which every Q(theta) caller does with
      kc anyway); otherwise the determinant below. *)
+  (* over Q(params) (no extension) the same characteristic polynomial, in the
+     ffield kernel over Q(params)[x] (tragerOption["ParamResidueNorm"]): the
+     symbolic 4 x 4 determinant in Z, x and a passed 75 s on
+     D[Log[x + Sqrt[a + Sqrt[x^3 + 1]]], x] *)
+  If[nativeQ[F] && F["Type"] === "Fn" && !fieldExtQ[F] && TrueQ[tragerOption["ParamResidueNorm"]] &&
+     Table[afTensorProduct[B, afUnit[B, i], afUnit[B, 0]], {i, 0, m - 1}] === IdentityMatrix[m],
+    MG = Table[kc[F, #] & /@ afTensorProduct[B, afUnit[B, i], G], {i, 0, m - 1}];
+    If[AllTrue[Flatten[MG], PolynomialQ[#, x] &],
+      cp = FLINT`PolynomialCharacteristicPolynomial[MG, x, Sequence @@ nativeOpts[F]];
+      If[ListQ[cp], Return[Expand[Fold[#1 Z Dp + #2 &, 0, Reverse[cp]]], Module]]]];
   If[nativeQ[F] && MemberQ[{"Q", "GF", "NF"}, F["Type"]] &&
      Table[afTensorProduct[B, afUnit[B, i], afUnit[B, 0]], {i, 0, m - 1}] === IdentityMatrix[m],
     MG = Table[kc[F, #] & /@ afTensorProduct[B, afUnit[B, i], G], {i, 0, m - 1}];
@@ -290,7 +361,68 @@ residueFromNorm[B_Association, nrm_, Dn_, Z_Symbol] := Module[{x = B["x"], S, k,
   sf = Times @@ (First /@ Select[tragerFactorList[S], !FreeQ[#[[1]], Z] &]);
   tragerMonic[sf, Z]];
 
-residueSupport::usage = "residueSupport[K, B, nrm, Dn, alpha, Z] is D_alpha = gcd(Dn, Norm(alpha Dn' - G)) over K: the factor of Dn under the places where (G/Dn')(P) = alpha. Building delta_alpha over D_alpha instead of Dn keeps branch points that carry other (zero) values out of it, so the ramification exponent e is 1 whenever the places of alpha are unramified.";
+(* -------------------------------------------------------------------------- *)
+(* The residue polynomial over Q(params) without the resultant.              *)
+(* S(Z) = Res_x(Norm(Z Dn' - G), Dn) is, up to a nonzero factor of Q(params), *)
+(* the characteristic polynomial chi of multiplication by h = G/Dn' on the   *)
+(* Q(params)-algebra O/Dn O (O the integral closure, dimension m deg Dn): its *)
+(* roots are the values of h at the places over the roots of Dn.  Its       *)
+(* content in the parameters is most of its size, as for radical curves     *)
+(* (Residues.m, residueMinimalPolynomial): 42.5 s of the 52 s of             *)
+(* D[Log[x + Sqrt[a + Sqrt[x^3 + 1]]], x].                                    *)
+(*                                                                            *)
+(* Lemma R'.  Let p0 be a specialisation at which Dn keeps its degree and     *)
+(* stays squarefree and the coefficients of nrm and Dn are defined, and let   *)
+(* c be the monic squarefree part of S(p0)(Z) = Res_x(nrm(p0), Dn(p0)).  If c *)
+(* has rational coefficients and c(h)^m = 0 in O/Dn O, then c is the         *)
+(* squarefree part of S.                                                     *)
+(* Proof.  c(h) nilpotent means c vanishes at every eigenvalue of h, so      *)
+(* sqf(chi) | c.  S(p0) is the specialisation of S up to a nonzero factor    *)
+(* (a resultant specialises when the leading coefficient of Dn does not       *)
+(* vanish), and specialising can only merge roots: deg sqf(S(p0)) <=         *)
+(* deg sqf(S).  So deg c <= deg sqf(chi) <= deg c, and both are monic.  The  *)
+(* nilpotency index on a fibre is at most its dimension m, so c(h)^m = 0 is  *)
+(* the test.  QED.  Computed with the coordinates of h = G (Dn')^(-1) mod Dn  *)
+(* (polynomial; Dn' is a unit modulo the squarefree Dn) and every product     *)
+(* reduced modulo Dn coordinatewise -- the basis is integral, so the         *)
+(* structure constants are polynomials and O/Dn O is the quotient            *)
+(* coordinatewise.                                                            *)
+(* -------------------------------------------------------------------------- *)
+
+generalResidueParam::usage = "generalResidueParam[F, B, nrm, Dn, G, Z] is, over Q(params), the residue polynomial of residueFromNorm (the monic squarefree part of Res_x(nrm, Dn) without its zero root) read at two specialisations and proved by Lemma R' (see above); None when the specialisations disagree, carry the parameters, or the proof fails (the caller computes the resultant).";
+generalResidueParam[F_Association, B_Association, nrm_, Dn_, G_List, Z_Symbol] := Module[
+  {x = B["x"], m = B["m"], cands = {}, try = 0, s, nr0, Dn0, S0, c, Dm, hinv, h, acc, k},
+  While[Length[cands] < 2 && try < 12,
+    try++;
+    s = paramSpecializationPoint[tragerParams, 37 try + 11];
+    Dn0 = paramSpecializeValue[Dn, s]; nr0 = paramSpecializeValue[nrm, s];
+    If[Dn0 === $Failed || nr0 === $Failed || !PolynomialQ[Dn0, x] || Exponent[Dn0, x] =!= Exponent[Dn, x], Continue[]];
+    If[Exponent[PolynomialGCD[Dn0, D[Dn0, x]], x] > 0, Continue[]];
+    S0 = Expand[Resultant[nr0, Dn0, x]];
+    If[S0 === 0 || FreeQ[S0, Z], Continue[]];
+    c = Expand[Times @@ (First /@ Select[FactorSquareFreeList[S0], !FreeQ[#[[1]], Z] &])];
+    AppendTo[cands, Expand[c/Coefficient[c, Z, Exponent[c, Z]]]]];
+  If[Length[cands] < 2 || cands[[1]] =!= cands[[2]] || !AllTrue[CoefficientList[cands[[1]], Z], rationalNumberQ],
+    Return[None, Module]];
+  c = cands[[1]];
+  If[Exponent[c, Z] > tragerOption["ResidueBySpecializationMaxDegree"], Return[None, Module]];
+  (* the proof: c(h)^m = 0 in O/Dn O *)
+  Dm = kMonic[F, kc[F, Dn], x];
+  hinv = kInvMod[F, kc[F, D[Dn, x]], Dm, x];
+  If[hinv === None, Return[None, Module]];
+  h = kRem[F, kc[F, # hinv], Dm, x] & /@ G;
+  If[!AllTrue[h, PolynomialQ[#, x] &], Return[None, Module]];
+  With[{red = Function[v, kRem[F, kc[F, #], Dm, x] & /@ v]},
+    acc = afScale[F, Coefficient[c, Z, Exponent[c, Z]], afOne[B]];
+    Do[acc = red[afPlus[F, afTimes[F, B, acc, h], afScale[F, Coefficient[c, Z, j], afOne[B]]]], {j, Exponent[c, Z] - 1, 0, -1}];
+    k = acc;
+    Do[k = red[afTimes[F, B, k, acc]], {m - 1}]];
+  If[!AllTrue[k, # === 0 &], Return[None, Module]];
+  (* as residueFromNorm: the zero root removed, monic *)
+  c = Expand[c/Z^Exponent[c, Z, Min]];
+  If[Exponent[c, Z] <= 0, 1, tragerMonic[c, Z]]];
+
+residueSupport::usage ="residueSupport[K, B, nrm, Dn, alpha, Z] is D_alpha = gcd(Dn, Norm(alpha Dn' - G)) over K: the factor of Dn under the places where (G/Dn')(P) = alpha. Building delta_alpha over D_alpha instead of Dn keeps branch points that carry other (zero) values out of it, so the ramification exponent e is 1 whenever the places of alpha are unramified.";
 residueSupport[K_Association, B_Association, nrm_, Dn_, alpha_, Z_Symbol] :=
   kMonic[K, kGCD[K, kc[K, Dn], kc[K, nrm /. Z -> alpha], B["x"]], B["x"]];
 
@@ -332,7 +464,9 @@ generalLogPart[B_Association, r_List, Y_Symbol] := Module[
     generalNFBack[B, generalNFRun[B, Function[{K0, Bn},
       kc[K0, generalResidueNorm[K0, Bn, kc[K0, #] & /@ G, kc[K0, Dn], Z]]]]],
     generalResidueNorm[F0, B, G, Dn, Z]];
-  R = residueFromNorm[B, nrm, Dn, Z];
+  R = If[tragerParams =!= {} && TrueQ[tragerOption["ResidueBySpecialization"]] && !KeyExistsQ[B, "NF"],
+    generalResidueParam[F0, B, nrm, Dn, G, Z], None];
+  If[R === None, R = residueFromNorm[B, nrm, Dn, Z], tragerNoteRoute["ResidueBySpecialization"]];
   If[R === 1, throwNonElementary["the Hermite remainder is a nonzero holomorphic differential (no residues)"]];
   degs = Exponent[#, Z] & /@ (First /@ Select[tragerFactorList[R], !FreeQ[#[[1]], Z] &]);
   crude = Times @@ (Factorial /@ degs);
@@ -354,6 +488,13 @@ generalLogPart[B_Association, r_List, Y_Symbol] := Module[
      divisor).  tragerOption["GeneralOrbitsFirst"] -> False restores the order *)
   orbitFirst = TrueQ[tragerOption["GeneralOrbitsFirst"]] && B["genus"] =!= 0 && basisFirst &&
     crude > Max[degs];
+  (* over Q(params), positive genus: the trace functionals at a good
+     specialisation (Theorem G below), before any construction (the orbit ideals over Q(params)[t]/(q) are
+     the slow part: 58 s in one ideal power on 1/((x - 2) Sqrt[a + Sqrt[x^3 + 1]])) -- the
+     torsion orders of the complete construction come from reductions mod p,
+     which the parameters do not allow *)
+  If[tragerParams =!= {} && B["genus"] =!= 0 && TrueQ[tragerOption["ParamGeneralTraceCertificate"]],
+    generalParamTraceCertificate[B, r, Dn, R, Z]];
   If[orbitFirst,
     orb = generalOrbitLogPart[B, r, Dn, G, nrm, R, Z];
     If[orb =!= $Failed, Return[generalOrbitExpressions[B, orb, Z, Y], Module]]];

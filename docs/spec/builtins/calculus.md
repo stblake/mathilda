@@ -4995,6 +4995,31 @@ sections 9 to 15).
   - Certificates stay generic. A non-elementary family can be elementary at special
     values where a divisor becomes torsion (g1-04 at `a = 1`). That set is a countable
     union of subvarieties and is not computed.
+
+**Parameters, round 3 (unreleased: Trager parameters 3).** See `docs/notes/TRAGER_PARAMETERS.md`, sections 16 to 20.
+- *General plane curves over Q(params).* Nested radicals that Unnest cannot flatten
+  (`1/Sqrt[a + Sqrt[x^3 + 1]]`) and composita whose Kummer split leaves two monomials in
+  one class (`1/(Sqrt[x] Sqrt[x^3 + a]) + 1/Sqrt[x^4 + a x]`) now go through the
+  general-curve engine instead of declining.
+  - Its integral basis over Q(params) is computed by Round 2, the idealiser iteration.
+    It is exact and needs no specialisation, so the engine's structural certificates hold.
+  - The residue polynomial is read at specialisations and proved exactly.
+  - In positive genus, the trace certificate is taken at a good specialisation (same
+    genus, pole degree and residue degrees).
+  - Examples: `D[Log[x + Sqrt[a + Sqrt[x^3 + 1]]], x]` gives `Log[x + Sqrt[a + Sqrt[x^3 + 1]]]`.
+    `1/((x - b) Sqrt[a + Sqrt[x^3 + 1]])` is not elementary.
+  - Options: `tragerOption["ParamIntegralBasis"]`, `["ParamResidueNorm"]`,
+    `["ResidueBySpecialization"]`, `["ParamGeneralTraceCertificate"]`.
+- *RootSum bodies in lowest form.* The logands of a RootSum over Q(params) are made monic
+  and reduced modulo the RootSum polynomial. `(a - 2 - (a + x)^(1/3) #^2)/(a - 2)` over
+  `#^3 = a - 2` becomes `(a + x)^(1/3) - #`. Option: `tragerOption["RootSumReduceBodies"]`.
+- *Even quartic RootSums over Q(params)* are written out with formal radicals, with no
+  sign assumed, as binomials already were. For example, `1/((x^2 + x + a) Sqrt[x])` has a
+  real answer. Switch: ``RootSumPresent`$ParamBiquadratic``.
+- *Speed.* Over Q(params) the residue resultant is replaced by a minimal polynomial proved
+  from a specialisation, and an inverse modulo a polynomial is one linear system
+  (`tragerOption["ParamCoprimeInverse"]`). `D[Log[(x^2 + b) Sqrt[x^3 + a] + x^3 + 1], x]`
+  took 7.7 s and now takes 1.0 s.
   - Against the round-1 audit, the conditions exclude all 80 special points where the
     generic answer was singular or wrong.
 - *Remaining gaps.* The general-curve engine still takes no parameters. A compositum

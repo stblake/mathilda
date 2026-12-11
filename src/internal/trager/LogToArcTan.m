@@ -285,13 +285,89 @@ presentLogsPre[f_, F_, x_Symbol] := Module[{G},
   If[TrueQ[tragerOption["TowerNormalAlgebraic"]],
     G = Quiet[Internal`CPUTimeConstrained[towerRadicands[f, G, x], tragerOption["RealFormTime"], G]];
     G = Quiet[Internal`CPUTimeConstrained[towerNormalAlgebraic[f, G, x], tragerOption["RealFormTime"], G]]];
+  (* the root of every RootSum body in lowest form: each coefficient of a
+     logand reduced modulo the RootSum polynomial (rootSumReduceBodies) *)
+  If[TrueQ[tragerOption["RootSumReduceBodies"]],
+    G = Quiet[Internal`CPUTimeConstrained[rootSumReduceBodies[G, x], tragerOption["RealFormTime"], G]]];
   (* RootSum families over a monic integral polynomial, logands primitive
      (rootSumNormalize) *)
   If[TrueQ[tragerOption["RootSumNormalize"]],
     G = Quiet[Internal`CPUTimeConstrained[rootSumNormalize[G, x], tragerOption["RealFormTime"], G]]];
   G];
 
-rootSumNormalize::usage = "rootSumNormalize[F, x] rewrites each RootSum[q, Function[b]] of F with q of degree d over Q: the root is scaled, Z = W/c with the least positive integer c making c^d q(W/c)/lc(q) monic with integer coefficients, and every logarithm Log[A] in the body (a rational function of the root, x and the radicals) is replaced by Log of the primitive part of A's numerator over the primitive part of its denominator. Both are identities up to an additive constant: the first renames the roots, the second changes Sum_gamma c(gamma) Log[k A] by (Sum c(gamma)) Log[k] only when k is free of the root -- the content is taken over Z only. A family is replaced only when it is smaller.";
+(* -------------------------------------------------------------------------- *)
+(* RootSum bodies in lowest form.  A family RootSum[q, c(#) Log[A(#)] &] is a  *)
+(* sum over the roots r of q, so its body is an element of the algebra        *)
+(* K[r]/(q), K = Q(params)(x, radicals): every coefficient that is rational in *)
+(* r has one representative of degree < deg q.  The log part's native field  *)
+(* arithmetic can return any associate of a logand -- gc-06,                   *)
+(* (Sqrt[x] + (x + a)^(1/3))/(x + 2), gave Log[(a - 2 - (a + x)^(1/3) r^2)/     *)
+(* (a - 2)] over r^3 = a - 2, which is Log[(a + x)^(1/3) - r] up to the       *)
+(* constant Log[-r^2/(a - 2)] (r^2/(a - 2) = 1/r).  rootSumReduceOne:          *)
+(*   1. the logand A = N/D is made monic in the curve data: N divided by its   *)
+(*      leading coefficient l(r) as a polynomial in x and the radicals (lex    *)
+(*      order), D likewise; Sum_r c(r) Log[A(r)] changes by the constant      *)
+(*      Sum_r c(r) Log[l_D(r)/l_N(r)];                                        *)
+(*   2. every coefficient, now in K0(r) (K0 = Q(params)), is reduced modulo q: *)
+(*      its denominator inverted modulo q (extended gcd in r over K0), the     *)
+(*      product taken mod q.  An identity at every root of q;                 *)
+(*   3. the outer coefficient c(r) likewise.                                  *)
+(* Exact up to an additive constant, and kept only when it is no larger; the  *)
+(* presentation pass verifies its result again (presentLogs).                *)
+(* A coefficient whose denominator is not invertible modulo q (q reducible    *)
+(* and the denominator a zero divisor) leaves the family as it was.           *)
+(* tragerOption["RootSumReduceBodies"] -> False skips the pass.               *)
+(* -------------------------------------------------------------------------- *)
+
+tragerOption["RootSumReduceBodies"] = True;
+
+rootSumReduceBodies::usage = "rootSumReduceBodies[F, x] writes the body of every RootSum[q, c(#) Log[A(#)] &] of F in lowest form: A made monic in x and the radicals, every coefficient (rational in the root) reduced modulo q, c(#) likewise; a family is replaced only when it gets no larger. Equal to F up to an additive constant (see above).";
+rootSumReduceBodies[F_, x_Symbol] := F /. RootSum[q_Function, b_Function] :> rootSumReduceOne[q, b, x];
+
+rootSumReduceOne::usage = "rootSumReduceOne[q, b, x] is rootSumReduceBodies for the one family RootSum[q, b].";
+rootSumReduceOne[q_Function, b_Function, x_Symbol] := Catch[Module[
+  {r = Unique["Trager`Private`rr"], old = RootSum[q, b], P, B, terms, red, inv, monic, new, body},
+  P = Together[q[r]];
+  P = Expand[Numerator[P]];
+  If[!PolynomialQ[P, r] || Exponent[P, r] < 2 || !FreeQ[P, x], Throw[old, "rsReduce"]];
+  (* families over Q(params) only: over Q, rootSumNormalize already makes the
+     logands primitive, and a second normalisation in front of it changed the
+     later explicit forms (q4-12/a: leaf 3418 -> 4056) *)
+  If[AllTrue[CoefficientList[P, r], NumericQ], Throw[old, "rsReduce"]];
+  P = Expand[P/Coefficient[P, r, Exponent[P, r]]];
+  (* c(r) rational in r over K0 reduced modulo P *)
+  inv[d_] := Module[{eg = PolynomialExtendedGCD[Expand[d], P, r]},
+    If[!FreeQ[eg[[1]], r] || Together[eg[[1]]] === 0, Throw[old, "rsReduce"]];
+    Together[eg[[2, 1]]/eg[[1]]]];
+  red[c_] := Module[{t = Together[c], n, d},
+    n = Numerator[t]; d = Denominator[t];
+    If[!FreeQ[d, r], n = n inv[d]; d = 1];
+    Collect[PolynomialRemainder[Expand[n], P, r], r, Together]/d];
+  (* a polynomial in x and the radicals: its leading coefficient (lex), then
+     every coefficient reduced *)
+  monic[p_] := Module[{rads, syms, rules, pe, cr, lead},
+    rads = DeleteDuplicates[Cases[{p}, Power[bb_, _Rational] /; !FreeQ[bb, x], {0, Infinity}]];
+    syms = Table[Unique["Trager`Private`rsg"], {Length[rads]}];
+    rules = Thread[rads -> syms];
+    pe = Expand[p /. rules];
+    cr = CoefficientRules[pe, Join[{x}, syms]];
+    If[!ListQ[cr] || cr === {}, Throw[old, "rsReduce"]];
+    lead = Last[SortBy[cr, First]][[2]];
+    If[!FreeQ[lead, x] || Together[lead] === 0, Throw[old, "rsReduce"]];
+    Total[(red[#[[2]]/lead] Times @@ (Join[{x}, syms]^#[[1]])) & /@ cr] /. Thread[syms -> rads]];
+  B = Expand[b[r]];
+  terms = If[Head[B] === Plus, List @@ B, {B}];
+  body = Total[Function[t, Module[{lg = Cases[{t}, _Log, {0, Infinity}], c, a},
+      If[Length[lg] =!= 1 || FreeQ[lg[[1]], x], Throw[old, "rsReduce"]];
+      c = Together[t/lg[[1]]];
+      If[!FreeQ[c, x] || !FreeQ[c, Log], Throw[old, "rsReduce"]];
+      a = Together[lg[[1, 1]]];
+      red[c] Log[If[FreeQ[Denominator[a], x | Power[_, _Rational]], monic[Numerator[a]],
+        monic[Numerator[a]]/monic[Denominator[a]]]]]] /@ terms];
+  new = With[{bf = Function[Evaluate[body /. r -> Slot[1]]]}, RootSum[q, bf]];
+  If[LeafCount[new] <= LeafCount[old], new, old]], "rsReduce"];
+
+rootSumNormalize::usage ="rootSumNormalize[F, x] rewrites each RootSum[q, Function[b]] of F with q of degree d over Q: the root is scaled, Z = W/c with the least positive integer c making c^d q(W/c)/lc(q) monic with integer coefficients, and every logarithm Log[A] in the body (a rational function of the root, x and the radicals) is replaced by Log of the primitive part of A's numerator over the primitive part of its denominator. Both are identities up to an additive constant: the first renames the roots, the second changes Sum_gamma c(gamma) Log[k A] by (Sum c(gamma)) Log[k] only when k is free of the root -- the content is taken over Z only. A family is replaced only when it is smaller.";
 rootSumNormalize[F_, x_Symbol] := F /. RootSum[q_Function, b_Function] :> rootSumNormalizeOne[q, b, x];
 rootSumNormalizeOne::usage = "rootSumNormalizeOne[q, b, x] is rootSumNormalize for the one family RootSum[q, b].";
 rootSumNormalizeOne[q_Function, b_Function, x_Symbol] := Module[

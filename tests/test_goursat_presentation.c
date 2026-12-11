@@ -38,11 +38,15 @@ static void test_explicit_roots(void) {
             " Length[rs] === 6 && AllTrue[rs, PossibleZeroQ[#^6 + 1/12] &]]");
     /* a cubic that is not a binomial has no root in this shape */
     TR_TRUE("RootSumPresent`ExplicitRoots[z^3 - z - 1, z] === None");
-    /* a symbolic parameter: a binomial gets one formal radical, a
-     * biquadratic (whose discriminant's sign is unknown) is left alone */
+    /* a symbolic parameter: a binomial gets one formal radical; a
+     * biquadratic is written +-Sqrt[(-c2 +- s)/(2 c4)], s^2 its discriminant
+     * (Trager parameters round 3: any choice of the square roots gives the
+     * root set, so no sign is assumed); the switch leaves it alone */
     TR_TRUE("Sort[RootSumPresent`ExplicitRoots[z^4 - a, z]] === Sort[{a^(1/4), -a^(1/4), I a^(1/4), -I a^(1/4)}]");
+    TR_TRUE("With[{e = RootSumPresent`ExplicitRootSum[RootSum[#^4 - 2 a #^2 + b &, # Log[u - #] &]]},"
+            " FreeQ[e, RootSum] && Count[e, _Log, {0, Infinity}] === 4]");
     TR_TRUE("With[{r = RootSum[#^4 - 2 a #^2 + b &, # Log[u - #] &]},"
-            " RootSumPresent`ExplicitRootSum[r] === r]");
+            " Block[{RootSumPresent`Private`$ParamBiquadratic = False}, RootSumPresent`ExplicitRootSum[r] === r]]");
     /* the half-angle unit roots: z^8 = -1/16 has eight roots in radicals,
      * written with one formal radical s, s^2 = 1/2, inside the pass */
     TR_TRUE("With[{rs = Block[{RootSumPresent`Private`$radicals = {}, RootSumPresent`Private`$formal = True},"

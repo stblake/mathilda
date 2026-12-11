@@ -138,10 +138,11 @@ static void test_param_radicals(void) {
     /* a radical of a multiple of a parameter (Sqrt[2 a]) is not taken */
     TR_TRUE("MatchQ[tpRaw[1/((x - Sqrt[2 a]) Sqrt[x^2 + 1])], {\"implementation incomplete\", _}]");
     /* a compositum over Q(params) the Kummer split cannot reach names the
-     * limitation (with the round-2 rationalisation off: it answers this one,
-     * tests/test_trager_param_fields.c) */
-    TR_TRUE("Module[{r}, tragerOption[\"KummerRationalize\"] = False;"
-            " r = tpRaw[1/(Sqrt[x + a] + Sqrt[x - b])]; tragerOption[\"KummerRationalize\"] = True;"
+     * limitation when the general engine has no basis over Q(params) (with
+     * both on it answers this one, tests/test_trager_param_fields.c) */
+    TR_TRUE("Module[{r}, tragerOption[\"KummerRationalize\"] = False; tragerOption[\"ParamIntegralBasis\"] = False;"
+            " r = tpRaw[1/(Sqrt[x + a] + Sqrt[x - b])];"
+            " tragerOption[\"KummerRationalize\"] = True; tragerOption[\"ParamIntegralBasis\"] = True;"
             " MatchQ[r, {\"implementation incomplete\","
             " s_String /; StringContainsQ[s, \"general-curve engine does not take symbolic parameters\"]}]]");
 }

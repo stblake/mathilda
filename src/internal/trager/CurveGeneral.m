@@ -131,6 +131,9 @@ generalCurveData[g_, y_Symbol, z_Symbol, F_Association] := Module[{data, n},
   (* over GF(p) the basis of the curve reduced mod p (IntegralBasis Modulus -> p);
      over a number field Q(t)/(mu) the van Hoeij basis over it (P2b), the
      curve's coefficients being polynomials in F["t"] as everywhere here *)
+  (* over Q(params) the integral closure by Round 2 (ParamBasis.m): exact,
+     certified by construction, no specialisation *)
+  If[F["Type"] === "Fn" && !fieldExtQ[F], Return[paramIntegralBasisData[g, y, z, F], Module]];
   data = Quiet[Switch[F["Type"],
     "GF", AlgebraicCurve[g, {z, y}]["IntegralBasisData", Modulus -> F["p"]],
     "NF", AlgebraicCurves`IntegralBasisData[g, {z, y}, {F["t"], F["mu"]}],
@@ -186,7 +189,7 @@ generalCurve[g0_, y_Symbol, z_Symbol, kinf_Integer, F_Association] := Module[
         "W" -> W, "Winv" -> Winv, "delta" -> delta, "tensor" -> tensor|>;
   If[kDeg[F, kGCD[F, E, D[E, z], z], z] > 0, throwInternal["generalCurveDerivationDenominatorNotSquarefree", <|"E" -> E|>]];
   Join[B, <|"E" -> E, "Md" -> Md,
-    "genus" -> Total[delta] - n + 1,
+    "genus" -> Total[delta] - n + 1, "kinf" -> kinf,
     "dimL1" -> Total[Max[0, 1 - #] & /@ delta]|>]];
 
 generalCurveDerivation::usage = "generalCurveDerivation[F, B, z, n, L, R, Ycoord, dmul] is {E, Md} for the record B (\"W\" = R/L, \"Winv\", \"tensor\" set): E w_i' = Sum_j Md[[i, j]] w_j with E squarefree. Ycoord[[a]] = (dmul/L) y^(a-1) on the basis, polynomial: Winv with dmul = L when y is integral, adj(R) with dmul = det R on the adjugate route.";

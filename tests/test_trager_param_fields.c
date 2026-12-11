@@ -113,9 +113,14 @@ static void test_kummer_rationalize(void) {
     /* the baselines agree (gc-03's base a = 0 is the special x^(1/6)) */
     TR_TRUE("MatchQ[tfRaw[Sqrt[x]/(1 + (x + 1)^(1/3))], {\"not elementary\", _}]");
     TR_TRUE("MatchQ[tfRaw[(1 + x)^(1/3)/(Sqrt[x] + 1)], {\"not elementary\", _}]");
-    /* the former route: the compositum declines with its reason */
-    TR_TRUE("Module[{r}, tragerOption[\"KummerRationalize\"] = False;"
-            " r = tfRaw[1/(Sqrt[x + a] + Sqrt[x - b])]; tragerOption[\"KummerRationalize\"] = True;"
+    /* the former route: the general-curve engine over Q(params) answers it
+     * (round 3); without its basis over Q(params) the decline names the reason */
+    TR_TRUE("Module[{r, f = 1/(Sqrt[x + a] + Sqrt[x - b])}, tragerOption[\"KummerRationalize\"] = False;"
+            " r = tfRaw[f]; tragerOption[\"KummerRationalize\"] = True;"
+            " !ListQ[r] && TrueQ[PossibleZeroQ[D[r, x] - f]]]");
+    TR_TRUE("Module[{r}, tragerOption[\"KummerRationalize\"] = False; tragerOption[\"ParamIntegralBasis\"] = False;"
+            " r = tfRaw[1/(Sqrt[x + a] + Sqrt[x - b])];"
+            " tragerOption[\"KummerRationalize\"] = True; tragerOption[\"ParamIntegralBasis\"] = True;"
             " MatchQ[r, {\"implementation incomplete\","
             "  s_String /; StringContainsQ[s, \"general-curve engine does not take symbolic parameters\"]}]]");
     /* over Q the general engine keeps the compositum (no rationalisation) */
@@ -128,7 +133,9 @@ static void test_kappa_back_map(void) {
      * (Sqrt[a])^k left unevaluated in a RootSum (leaf 1211 -> 1027) */
     TR_TRUE("tfNr7 = tfRun[tfNr7F]; tfNr7[[3]]");
     TR_TRUE("tfNr7[[1]] < 60");
-    TR_TRUE("tfNr7[[2]] <= 1200");
+    /* round 3: its biquadratic RootSums over Q(params) are written out --
+     * real, verified and larger (1027 -> about 1800; the user's rule) */
+    TR_TRUE("tfNr7[[2]] <= 2200 && FreeQ[tfNr7[[4]], RootSum]");
     TR_TRUE("FreeQ[tfNr7[[4]], Power[Power[a, 1/2], _Integer]]");
     TR_TRUE("Unnest`ReplaceThroughRootSums[RootSum[k^2 #^2 - k^4 &, Log[x - k^3 #] # &], {k -> Sqrt[a]}] ==="
             " RootSum[-a^2 + a #^2 &, Log[x - a^(3/2) #] # &]");

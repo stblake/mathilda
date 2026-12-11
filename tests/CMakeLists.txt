@@ -7196,6 +7196,14 @@ add_test(NAME trager_param_nested_tests COMMAND trager_param_nested_tests)
 add_executable(trager_param_fields_tests test_trager_param_fields.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_param_fields_tests PRIVATE ../src)
 add_test(NAME trager_param_fields_tests COMMAND trager_param_fields_tests)
+# Trager over Q(params), round 3: general curves (Round 2 integral bases,
+# residues by specialisation, trace certificates at a good point), RootSum
+# bodies in lowest form, even quartics over Q(params), d-10/ab
+add_executable(trager_param_round3_tests test_trager_param_round3.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_param_round3_tests PRIVATE ../src)
+add_test(NAME trager_param_round3_tests COMMAND trager_param_round3_tests general)
+add_test(NAME trager_param_round3_switches_tests COMMAND trager_param_round3_tests switches)
+add_test(NAME trager_param_round3_present_tests COMMAND trager_param_round3_tests present)
 add_executable(trager_presentation_tests test_trager_presentation.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_presentation_tests PRIVATE ../src)
 add_test(NAME trager_presentation_tests COMMAND trager_presentation_tests)

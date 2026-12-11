@@ -1,0 +1,178 @@
+(* ::Package:: *)
+
+(* ========================================================================== *)
+(* ParamBasis.m -- the integral basis of a general plane curve over           *)
+(*                 k = Q(params), by Round 2 (Trager's thesis, Ch 2; the     *)
+(*                 Pohst-Zassenhaus idealiser iteration).                     *)
+(*                                                                            *)
+(* The general-curve engine (CurveGeneral.m) takes its finite integral basis  *)
+(* from the van Hoeij kernel (src/alg_curves), which works over Q, GF(p) and  *)
+(* number fields.  Over Q(params) it has none, so every compositum and nested *)
+(* radical the Kummer and Unnest routes could not take declined.  Van Hoeij's *)
+(* method needs Puiseux expansions over residue fields of k; Round 2 needs    *)
+(* only linear algebra over them, and those fields are exactly the residue    *)
+(* fields k[t]/(q) the round-2 native kernels support (ff_fnx_ctx_init_param, *)
+(* TRAGER_PARAMETERS.md section 10).                                          *)
+(*                                                                            *)
+(* Setting.  A = k[z], g in A[y] monic of degree n, separable; L = k(z)[y]/(g).*)
+(* An order is an A-lattice O in L containing A[y] that is a ring; it is      *)
+(* stored as M (n x n over A, upper triangular, the rows the coordinates of   *)
+(* its basis on 1, y, ..., y^(n-1)) and a denominator d in A:                 *)
+(*     b_i = (Sum_j M[[i, j]] y^(j-1)) / d.                                   *)
+(* Start: O = A[y] (M = Id, d = 1).                                           *)
+(*                                                                            *)
+(* For each irreducible q of A with q^2 | disc_y(g) (Gauss: the irreducible   *)
+(* factors of the numerator in Q[z, params] that involve z), repeat:          *)
+(*   1. the q-radical J = rad(q O) = {v in O : Tr(v u) = 0 mod q, u in O}.    *)
+(*      O/qO is a finite algebra over the field k_q = A/(q) of characteristic *)
+(*      0; its trace form is the reduction of T = (Tr(b_i b_j)), and in       *)
+(*      characteristic 0 the radical of the trace form is the nilradical      *)
+(*      (Dickson).  So J = q O + the lifts of the kernel of T mod q.          *)
+(*   2. the idealiser O' = End(J) = {v in L : v J in J}.  qO in J in O gives   *)
+(*      End(J) in (1/q) O, and End(J) = (1/q) (qJ : J) with                   *)
+(*      (qJ : J) = {u in O : u J in q J}: u = Sum c_i b_i with the J-          *)
+(*      coordinates of Sum_i c_i b_i j_k zero mod q for every basis element   *)
+(*      j_k of J -- again a kernel over k_q.                                  *)
+(*   3. O' = O (the kernel of step 2 is zero mod q) means O is q-maximal: an  *)
+(*      order is maximal at q iff it equals the idealiser of its q-radical    *)
+(*      (Pohst-Zassenhaus; Cohen, A Course in Computational Algebraic Number  *)
+(*      Theory, Thm 6.1.3, whose proof uses only that A is a PID).  Also      *)
+(*      v_q(disc O) <= 1 means q-maximal (disc O = disc(Obar) [Obar : O]^2).  *)
+(*      Otherwise O <- O', whose index over O is a positive power of q, so    *)
+(*      the loop ends after at most v_q(disc g)/2 rounds.                     *)
+(* Primes q with v_q(disc g) <= 1 need nothing.  The result is the integral   *)
+(* closure of A in L -- certified by construction, not by a specialisation:   *)
+(* every step is exact arithmetic over k and k_q.                             *)
+(*                                                                            *)
+(* Output: {N, D} as generalCurveData returns it (N[[i, j]] the coefficient   *)
+(* of y^(j-1) in the numerator of w_(i-1), D the denominators), with the one  *)
+(* common denominator d for every row.                                        *)
+(* ========================================================================== *)
+
+tragerOption["ParamIntegralBasis"] = True;
+tragerOption["ParamResidueNorm"] = True;     (* GeneralPipeline.m, generalResidueNorm: the native characteristic polynomial over Q(params)[x] *)
+
+paramIntegralBasisData::usage = "paramIntegralBasisData[g, y, z, F] is the integral basis of the curve g(z, y) = 0 over F = Q(params) (fieldFn, no extension), g monic in y up to a scalar, computed by Round 2 (see ParamBasis.m): {N, D} with N[[i, j]] the coefficient of y^(j-1) in the numerator of the i-th basis element and D the common denominator repeated. Throws a decline when g is not monic in y over F[z] or tragerOption[\"ParamIntegralBasis\"] is False.";
+
+paramReduceY::usage = "paramReduceY[F, cl, h, z] reduces the coefficient list cl (in y, constant term first) modulo the monic g = y^n + Sum h[[j+1]] y^j: the n coordinates over F(z), each canonical (rc).";
+paramReduceY[F_Association, cl0_List, h_List, z_Symbol] := Module[{cl = cl0, n = Length[h], top},
+  Do[
+    top = cl[[k + 1]];
+    If[top =!= 0,
+      Do[cl[[k - n + j + 1]] = cl[[k - n + j + 1]] - top h[[j + 1]], {j, 0, n - 1}];
+      cl[[k + 1]] = 0],
+    {k, Length[cl] - 1, n, -1}];
+  rc[F, #] & /@ PadRight[Take[cl, Min[n, Length[cl]]], n]];
+
+paramPolyTimes::usage = "paramPolyTimes[u, v] is the coefficient list of the product of the polynomials (in y) with coefficient lists u and v.";
+paramPolyTimes[u_List, v_List] := Table[
+  Sum[u[[i + 1]] v[[k - i + 1]], {i, Max[0, k - Length[v] + 1], Min[k, Length[u] - 1]}],
+  {k, 0, Length[u] + Length[v] - 2}];
+
+paramUpperSolve::usage = "paramUpperSolve[F, M, u] is the row vector c over F(z) with c.M = u, M upper triangular and invertible.";
+paramUpperSolve[F_Association, M_List, u_List] := Module[{n = Length[u], c = ConstantArray[0, Length[u]]},
+  Do[c[[j]] = rc[F, (u[[j]] - Sum[c[[i]] M[[i, j]], {i, 1, j - 1}])/M[[j, j]]], {j, n}];
+  c];
+
+kNullSpaceRight::usage = "kNullSpaceRight[F, A] is a basis of {c : A.c = 0} over the field F (A a scalar matrix, a list of rows).";
+kNullSpaceRight[F_Association, A_List] := Module[{ech, R, piv, ncol, free},
+  If[A === {}, Return[{}]];
+  ech = kRowEchelon[F, A];
+  R = ech[[1]]; piv = ech[[2]]; ncol = Length[First[A]];
+  free = Complement[Range[ncol], piv];
+  Table[
+    Module[{v = ConstantArray[0, ncol]},
+      v[[f]] = 1;
+      Do[v[[piv[[r]]]] = kc[F, -R[[r, f]]], {r, Length[piv]}];
+      v],
+    {f, free}]];
+
+paramQValuation::usage = "paramQValuation[F, p, q, z] is the multiplicity of q in the nonzero polynomial p over F[z].";
+paramQValuation[F_Association, p0_, q_, z_Symbol] := Module[{p = kc[F, p0], v = 0, dr},
+  If[p === 0, Return[Infinity]];
+  While[kDeg[F, p, z] >= kDeg[F, q, z],
+    dr = kDivRem[F, p, q, z];
+    If[dr[[2]] =!= 0, Break[]];
+    p = dr[[1]]; v++];
+  v];
+
+paramIntegralBasisData[g0_, y_Symbol, z_Symbol, F_Association] := Module[
+  {g, n, lc, h, s, S, disc, primes, M, d, vdisc},
+  If[!TrueQ[tragerOption["ParamIntegralBasis"]],
+    throwDecline["integralBasis over Q(parameters) (tragerOption[\"ParamIntegralBasis\"] -> False)"]];
+  g = kc[F, Expand[g0]];
+  n = Exponent[g, y];
+  lc = kc[F, Coefficient[g, y, n]];
+  If[!fieldScalarQ[F, lc] || !FreeQ[lc, z],
+    throwDecline["integralBasis over Q(parameters): the curve is not monic in y"]];
+  If[lc =!= 1, g = kc[F, g kInv[F, lc]]];
+  h = Table[kc[F, Coefficient[g, y, j]], {j, 0, n - 1}];
+  If[!AllTrue[h, PolynomialQ[#, z] &],
+    throwDecline["integralBasis over Q(parameters): coefficients not polynomial in the curve variable"]];
+  (* power sums s_m of the roots of g in y (Newton), m = 0 .. 2n - 2 *)
+  s = ConstantArray[0, 2 n - 1];
+  s[[1]] = n;
+  Do[s[[m + 1]] = kc[F, -(If[m <= n, m h[[n - m + 1]], 0] +
+       Sum[h[[n - i + 1]] s[[m - i + 1]], {i, 1, Min[m - 1, n]}])],
+    {m, 1, 2 n - 2}];
+  S = Table[s[[k + l - 1]], {k, n}, {l, n}];
+  (* the primes with v_q(disc) >= 2 *)
+  disc = Together[Discriminant[g, y]];
+  If[disc === 0, throwDecline["integralBasis over Q(parameters): the curve is not separable"]];
+  primes = Select[FactorList[Numerator[disc]], !FreeQ[#[[1]], z] && #[[2]] >= 2 &];
+  M = IdentityMatrix[n]; d = 1;
+  Do[
+    Module[{q = kMonic[F, kc[F, pr[[1]]], z], e = pr[[2]], done = False, it = 0},
+      While[!done,
+        it++;
+        If[it > e + 1, throwInternal["paramIntegralBasisNoProgress", <|"q" -> q|>]];
+        (* v_q(disc O) = v_q(disc g) - 2 v_q(d^n / det M) *)
+        vdisc = e - 2 (n paramQValuation[F, d, q, z] -
+          Total[paramQValuation[F, #, q, z] & /@ Diagonal[M]]);
+        If[vdisc <= 1, done = True; Break[]];
+        Module[{res = paramRound2Step[F, M, d, h, S, q, y, z]},
+          If[res === None, done = True,
+            {M, d} = res]]]],
+    {pr, primes}];
+  {M, ConstantArray[d, n]}];
+
+paramRound2Step::usage = "paramRound2Step[F, M, d, h, S, q, y, z] is one Round 2 step at the prime q of F[z] on the order with basis rows M over the denominator d (see ParamBasis.m): {M', d'} for the idealiser of the q-radical, or None when the order is q-maximal (the idealiser is the order itself).";
+paramRound2Step[F_Association, M_List, d_, h_List, S_List, q_, y_Symbol, z_Symbol] := Module[
+  {n = Length[M], t = Unique["tq"], K, phi, lift, T, ker, Jrows, H, tab, Bm, lker, U, Mn, dn, cont},
+  K = Block[{tragerParams = F["vars"]}, extField[t, q /. z -> t]];
+  phi[e_] := kc[K, e /. z -> t];
+  lift[e_] := (e /. t -> z);
+  (* the trace matrix of O, T = M S M^T / d^2, polynomial over F[z] *)
+  T = Map[rc[F, #/d^2] &, M . S . Transpose[M], {2}];
+  If[!AllTrue[Flatten[T], PolynomialQ[#, z] &], throwInternal["paramIntegralBasisTraceNotIntegral"]];
+  (* 1. the q-radical: q O + the lifts of the kernel of T mod q *)
+  ker = kNullSpaceRight[K, Map[phi, T, {2}]];
+  If[ker === {}, Return[None, Module]];
+  Jrows = Join[Map[kc[F, lift[#]] &, ker, {2}], q IdentityMatrix[n]];
+  H = hnfModDet[F, Jrows, z, kc[F, q^n]];
+  (* products b_i b_l in b-coordinates: (M_i * M_l mod g) . M^-1 / d *)
+  tab = Table[
+    paramUpperSolve[F, M, paramReduceY[F, paramPolyTimes[M[[i]], M[[l]]], h, z] ] / d,
+    {i, n}, {l, n}];
+  tab = Map[rc[F, #] &, tab, {3}];
+  If[!AllTrue[Flatten[tab], PolynomialQ[#, z] &], throwInternal["paramIntegralBasisNotAnOrder"]];
+  (* 2. (qJ : J): rows i, columns (k, m) -- the m-th J-coordinate of b_i j_k *)
+  Bm = Table[
+    Flatten[Table[
+      Map[phi, paramUpperSolve[F, H, Sum[H[[k, l]] tab[[i, l]], {l, n}]]],
+      {k, n}]],
+    {i, n}];
+  lker = kNullSpaceRight[K, Transpose[Bm]];
+  If[lker === {}, Return[None, Module]];
+  U = hnfModDet[F, Join[Map[kc[F, lift[#]] &, lker, {2}], q IdentityMatrix[n]], z, kc[F, q^n]];
+  If[U === kc[F, q] IdentityMatrix[n], Return[None, Module]];
+  (* 3. the new order (1/q) U . b: rows U.M over q d, content removed *)
+  Mn = Map[kc[F, #] &, U . M, {2}];
+  dn = kc[F, q d];                  (* q and d monic *)
+  Mn = hnf[F, Mn, z];
+  cont = Fold[kGCD[F, #1, #2, z] &, dn, Select[Flatten[Mn], # =!= 0 &]];
+  If[kDeg[F, cont, z] > 0,
+    Mn = Map[kExactQuo[F, #, cont, z] &, Mn, {2}];
+    dn = kExactQuo[F, dn, cont, z]];
+  Mn = hnf[F, Mn, z];
+  {Mn, kMonic[F, dn, z]}];

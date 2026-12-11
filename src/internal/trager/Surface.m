@@ -37,6 +37,9 @@ radicalAtoms[f_, x_Symbol] := Module[{pows, bases, atoms, depth},
   atoms = Table[{b, LCM @@ (Denominator[#[[2]]] & /@ Select[pows, #[[1]] === b &])}, {b, bases}];
   SortBy[atoms, depth[#[[1]]] &]];
 
+surfaceParamSample::usage = "surfaceParamSample[] is the numerical stand-in of the parameters (tragerParams) at which the branch of the radicals is read: {} without parameters. Over Q(params) the curve is the irreducible factor over Q[x, params] of an eliminant, and the principal branch of the radicals, an analytic function of (x, params) on an open set, lies on one factor there; reading it at (x0, p0) for one generic p0 is reading it on that open set (identity theorem). Uniqueness of the vanishing factor at the point is checked as over Q.";
+surfaceParamSample[] := MapIndexed[#1 -> (23 + 6 First[#2])/(7 + 2 First[#2]) &, tragerParams];
+
 atomRules::usage = "atomRules[atoms, ts] is the replacement rules b_i^r -> t_i^(r q_i) taking every radical power of the atoms to integer powers of the symbols ts.";
 atomRules[atoms_List, ts_List] := Table[
   With[{b = atoms[[i, 1]], q = atoms[[i, 2]], t = ts[[i]]}, Power[b, r_Rational] :> t^(r q)],
@@ -64,7 +67,7 @@ curveFromRadicals[f_, x_Symbol, y_Symbol] := Module[
         Expand[ts[[i]]^atoms[[i, 2]] Denominator[bk] - Numerator[bk]]]],
     {i, k}];
   (* the actual radicals at the sample point, principal branches *)
-  vals = N[Table[atoms[[i, 1]]^(1/atoms[[i, 2]]) /. x -> x0, {i, k}], 40];
+  vals = N[Table[atoms[[i, 1]]^(1/atoms[[i, 2]]) /. Prepend[surfaceParamSample[], x -> x0], {i, k}], 40];
   (* the integrand's own field first, when it is a proper subfield (below) *)
   If[K0 === None && tragerAlgConstants === {} && TrueQ[tragerOption["IntegrandField"]],
     res = curveFromIntegrandField[f, x, y, atoms, ts, rules, rels, x0, vals]];
@@ -103,7 +106,7 @@ eliminantFactorAt[r_, x_Symbol, y_Symbol, x0_, v_] := Module[{cands, small},
   If[r === 0 || FreeQ[r, y], Return[None, Module]];
   (* relative to the terms' size: a factor of degree 54 with 80-digit
      coefficients is not small in absolute terms at a 40-digit root *)
-  small[p_] := With[{ts = N[If[Head[p] === Plus, List @@ p, {p}] /. {x -> x0, y -> v}, 100]},
+  small[p_] := With[{ts = N[If[Head[p] === Plus, List @@ p, {p}] /. Join[{x -> x0, y -> v}, surfaceParamSample[]], 100]},
     Abs[Total[ts]] < 10^-40 (1 + Total[Abs[ts]])];
   cands = Select[First /@ tragerFactorList[r], !FreeQ[#, y] &];
   cands = Select[Expand /@ cands, small];
@@ -131,8 +134,8 @@ curveFromIntegrandField[f_, x_Symbol, y_Symbol, atoms_, ts_, rules_, rels_, x0_,
   th = Together[Times @@ alg];
   If[FreeQ[th, Alternatives @@ ts], Return[None, Module]];
   thn = Numerator[th]; thd = Denominator[th];
-  vals100 = N[Table[atoms[[i, 1]]^(1/atoms[[i, 2]]) /. x -> x0, {i, k}], 100];
-  vth = N[th /. Thread[ts -> vals100] /. x -> x0, 100];
+  vals100 = N[Table[atoms[[i, 1]]^(1/atoms[[i, 2]]) /. Prepend[surfaceParamSample[], x -> x0], {i, k}], 100];
+  vth = N[th /. Thread[ts -> vals100] /. Prepend[surfaceParamSample[], x -> x0], 100];
   F = eliminantFactorAt[resultantEliminant[thn, thd, rels, ts, y], x, y, x0, vth];
   If[F === None || Exponent[F, y] >= Times @@ atoms[[All, 2]], Return[None, Module]];
   (* the degree of Sum t_i, the first primitive element curveFromAtoms tries *)
@@ -160,7 +163,7 @@ curveFromAtoms[f_, x_Symbol, y_Symbol, atoms_, ts_, rules_, rels_, c_List, x0_, 
   th0 = c . vals;
   (* the irreducible factor of an eliminant vanishing at the actual value *)
   cands = Select[First /@ tragerFactorList[back[First[SortBy[elim, Exponent[#, y] &]]]], !FreeQ[#, y] &];
-  cands = Select[cands, Abs[N[# /. {x -> x0, y -> th0}, 40]] < 10^-20 &];
+  cands = Select[cands, Abs[N[# /. Join[{x -> x0, y -> th0}, surfaceParamSample[]], 40]] < 10^-20 &];
   If[Length[cands] =!= 1, Return[None, Module]];
   F = Expand[First[cands]];
   (* every atom linear in shape position, h t_i - p with p free of the
@@ -174,7 +177,7 @@ curveFromAtoms[f_, x_Symbol, y_Symbol, atoms_, ts_, rules_, rels_, c_List, x0_, 
       phi[[i]] = Together[-(g1 /. ts[[i]] -> 0)/Coefficient[g1, ts[[i]], 1]]],
     {i, k, 1, -1}];
   (* the shape values agree with the actual radicals at the sample point *)
-  If[!AllTrue[Range[k], Abs[N[(phi[[#]] /. {x -> x0, y -> th0}) - vals[[#]], 40]] < 10^-20 &],
+  If[!AllTrue[Range[k], Abs[N[(phi[[#]] /. Join[{x -> x0, y -> th0}, surfaceParamSample[]]) - vals[[#]], 40]] < 10^-20 &],
     Return[None, Module]];
   (* the integrand on the curve *)
   fy = tragerTogether[f /. rules /. Thread[ts -> phi]];

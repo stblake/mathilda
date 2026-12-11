@@ -3,6 +3,15 @@
 **Question.** Does `Integrate[f, x, Method -> "Trager"]` work as well on integrands with
 symbolic parameters as on the same integrands with rational constants?
 
+**After round 3 (sections 16 to 20).** The general-curve engine runs over Q(params). Its
+integral basis is computed by Round 2, the idealiser iteration, which is exact and needs no
+specialisation (section 16.3). The residue polynomial is proved from a specialisation
+(Lemmas R and R'). Certificates in positive genus come from the trace functionals at a good
+specialisation (Theorem G). The audit corpus gains eleven integrands of the two classes that
+used to decline: 13 parametric variants, none decided before and all decided now. RootSum
+bodies are reduced modulo their polynomial (section 17), and the 50x case d-10/ab is now 7x
+its baseline (section 18). No verdict that was decided before has changed.
+
 **After round 2 (sections 9 to 15).** Every parametric variant gets a verdict: 265 of 265. Every answer is verified, and no verdict that was decided before has changed. Two changes closed the last eight variants. Residue fields with parameters in their minimal polynomial now run in the native field kernels (section 10), and composita are reduced through the Kummer ring (section 11). `GenerateConditions -> True` now attaches a proven exceptional locus to an indefinite answer (section 13).
 
 **After the fixes (sections 7 and 8).** 97% of the parametric variants get a verdict
@@ -755,6 +764,8 @@ which is outside this work.
 
 ## 15. What is still open
 
+Round 3 (sections 16 to 20) takes up items 1, 2 and 4. Item 3 stands.
+
 1. **The general-curve engine over Q(params).** Every compositum and nested radical of the
    corpus is now decided, but two classes are reached only through other routes. Composita
    go through the Kummer ring (section 11), and nested radicals through Unnest (round 1). A
@@ -779,3 +790,476 @@ which is outside this work.
 4. **The slow tail.** d-10/ab `D[Log[(x^2 + b) Sqrt[x^3 + a] + x^3 + 1], x]` takes 8.3 s
    against 0.17 s at its baseline (50x). It is the largest ratio left, and it has not been
    profiled.
+## 16. Round 3: general plane curves over Q(params)
+
+### 16.1 What declined, and where
+
+Section 15 left two classes to the general-curve engine: a compositum whose Kummer split
+leaves two monomials in one class, and a nested radical that Unnest cannot flatten. The
+fixtures of this round (corpus ids gp-01 to gp-11) are of both kinds:
+
+- nested radicals whose inner radical has genus 1, so that no rational change of variable
+  flattens them: `1/Sqrt[a + Sqrt[x^3 + 1]]`, `D[Log[x + Sqrt[a + Sqrt[x^3 + 1]]], x]`,
+  `1/((x - b) Sqrt[a + Sqrt[x^3 + 1]])`, `D[x^2 Sqrt[x + a Sqrt[x^3 + 1]], x]`;
+- composita with two monomials in one Kummer class: `Sqrt[x] Sqrt[x^3 + a]` beside
+  `Sqrt[x^4 + a x]`, `Sqrt[x - a] Sqrt[x^3 + 1]` beside `Sqrt[(x - a) (x^3 + 1)]`. Two such
+  monomials differ by a locally constant sign, so the split cannot separate their pieces,
+  and a non-elementary piece in such a class is no certificate (section 11.3).
+
+All eleven declined at v0.7074 with "the general-curve engine does not take symbolic
+parameters" (gp-06/b timed out). Their baselines (a = 2, b = 2) are all decided over Q.
+
+Three things stopped the engine over Q(params), not one:
+
+1. **The integral basis.** `generalCurveData` calls the van Hoeij kernel, which works over
+   Q, GF(p) and number fields.
+2. **The branch.** `curveFromRadicals` picks the irreducible factor of an eliminant that
+   vanishes at the numerical value of the radicals at a sample point. With a symbolic
+   parameter that value is not a number, so no factor was picked.
+3. **The residue polynomial.** `generalResidueNorm` and `residueFromNorm` compute a
+   determinant in (Z, x) and a resultant in x. Over Q(params) both carry the parameters,
+   and on `D[Log[x + Sqrt[a + Sqrt[x^3 + 1]]], x]` they took 75 s and 42 s.
+
+### 16.2 The choice between the two designs
+
+Section 15 offered two designs for the basis:
+
+- **(A)** an integral basis over Q(p), exactly;
+- **(B)** a basis computed at a good specialisation and lifted, answers checked at the
+  end, certificates only from the trace certificate at a specialisation.
+
+The evidence decided for (A).
+
+- **A lift is an interpolation.** A basis over Q from one point is not a basis over Q(p).
+  The only canonical object to lift is the Hermite form of the integral closure as an
+  F[z]-module, whose entries are polynomials in z with coefficients rational in every
+  parameter. On the fixtures the denominators are factors of the discriminant over Q(p)
+  (`a + z`, `a + z^2`), so a lift needs a multivariate rational reconstruction from many
+  points, with no a-priori degree bound. The result is still unproven.
+- **An unproven basis loses most certificates.** Design (B) has to give up every
+  structural certificate of the engine: a pole of the Hermite remainder at infinity, a
+  remainder with no residues, and the nonzero residual of a complete construction. All three
+  presuppose the integral closure. Of the nine certified parametric variants of the
+  fixtures, five are of these kinds (gp-01, gp-05, gp-08, gp-09, gp-11). Only gp-06 (three
+  variants) and gp-07 need the trace argument.
+- **(A) is cheap.** Round 2 (Trager's thesis, Ch. 2; the Pohst-Zassenhaus idealiser)
+  needs only linear algebra over the residue fields k_q = Q(p)[t]/(q). Those are exactly
+  the fields that round 2's native ffield ring supports (section 10). Van Hoeij's method
+  would need Puiseux expansions over those fields, which the ring does not provide. On the
+  nested quartic `(Y^2 - a)^2 - (z^3 + 1)` (after the shift) the basis takes seven Round 2
+  steps and 1.2 s. The small fixtures take 0.01 s to 0.16 s.
+
+So the basis is exact over Q(p), computed by Round 2 rather than by van Hoeij's
+algorithm. Where a certificate needs torsion orders, which come from reductions modulo
+primes and so are unavailable over Q(p), the trace certificate is read at a good
+specialisation (section 16.6). That is the part of design (B) that is sound.
+
+### 16.3 Round 2 over A = Q(p)[z]
+
+Let k = Q(p), A = k[z], g in A[y] monic of degree n and separable, and L = k(z)[y]/(g).
+An *order* is a subring O of L containing A[y] that is a free A-module of rank n. Its
+discriminant is disc(O) = det(Tr(b_i b_j)) for a basis b. Write Obar for the integral
+closure of A in L.
+
+**Lemma 16.1 (index).** disc(O) = disc(Obar) [Obar : O]^2, the index taken as an ideal
+of A. So if v_q(disc O) <= 1 for an irreducible q, then O is q-maximal.
+
+*Proof.* The change of basis from Obar to O has determinant [Obar : O] up to a unit, and
+the trace form transforms by its square. QED.
+
+**Lemma 16.2 (the q-radical).** Let q in A be irreducible and J = {v in O : v^m in qO for
+some m}, the radical of qO. Then J = {v in O : Tr(v u) in qA for every u in O}.
+
+*Proof.* O/qO is a finite commutative algebra over the field kappa = A/(q), of
+characteristic 0. For v, u in O, Tr_{L/k(z)}(v u) mod q is the trace of multiplication by
+vbar ubar on O/qO, because O is free over A. If vbar is nilpotent, so is vbar ubar, and
+its trace is 0. Conversely, let N be the nilradical. (O/qO)/N is a finite product of
+finite field extensions of kappa, separable since the characteristic is 0, so its trace
+form is nondegenerate. If Tr(vbar ubar) = 0 for every u, the image of vbar in (O/qO)/N
+pairs to zero with everything, so it is 0, and vbar is in N. QED.
+
+**Lemma 16.3 (the idealiser).** Let J be as above and O' = End(J) = {v in L : v J in J}.
+Then O is contained in O', O' is contained in (1/q) O, and O' = (1/q) (qJ : J), where
+(qJ : J) = {u in O : u J in qJ}.
+
+*Proof.* J is an ideal of O, so O is in O'. Since qO is in J, q v is in vJ, which is in
+J, which is in O. So v is in (1/q) O. Finally v = u/q with u in O satisfies vJ in J
+exactly when uJ is in qJ. QED.
+
+**Theorem 16.4 (Pohst-Zassenhaus).** O is q-maximal if and only if End(J) = O.
+
+*Proof.* Cohen, *A Course in Computational Algebraic Number Theory*, Thm. 6.1.3. The proof
+uses only that A is a principal ideal domain and A/(q) is perfect. If End(J) is larger
+than O, it is an order (a ring, finitely generated over A), so O is not maximal at q.
+Conversely, if O is not q-maximal, Obar contains an element v not in O with qv in O. The
+proof there shows that some such v has vJ in J. QED.
+
+**Algorithm (paramIntegralBasisData).**
+
+1. Factor the numerator of disc_y(g) in Q[z, p]. By Gauss's lemma, its irreducible
+   factors involving z are the primes of A dividing the discriminant.
+2. Start from O = A[y]. For each prime q with v_q(disc g) >= 2, repeat:
+   - If v_q(disc O) <= 1, stop (Lemma 16.1).
+   - Otherwise reduce the trace matrix T = (Tr(b_i b_j)) modulo q, over
+     k_q = Q(p)[t]/(q(t)). Its kernel, lifted to A, together with qO generates J
+     (Lemma 16.2). Take the Hermite form.
+   - Form the J-coordinates of b_i j_k. The kernel modulo q of the resulting n x n^2 system
+     gives (qJ : J) (Lemma 16.3).
+   - If (qJ : J) = qO, stop: O is q-maximal (Theorem 16.4). Otherwise replace O by
+     (1/q)(qJ : J), in Hermite form, with its content removed.
+3. Each replacement multiplies the index by a positive power of q, so the loop at q ends
+   after at most v_q(disc g)/2 rounds.
+
+The result is the integral closure, by construction, not by a specialisation. The power
+sums s_m = Tr(y^m) come from Newton's identities on the coefficients of g, so
+T = M S M^T/d^2. Here M is the basis matrix over the common denominator d and S is the
+Hankel matrix of power sums.
+
+`generalCurveData` returns this basis over Q(p) (`tragerOption["ParamIntegralBasis"]`,
+src/internal/trager/ParamBasis.m). The rest of the record runs unchanged over Q(p):
+normality at infinity, the inverse matrix, the multiplication tensor, the derivation and
+the genus.
+
+### 16.4 The branch over Q(params)
+
+`curveFromRadicals` now reads the radicals at the sample point x0 = 37/17 together with a
+fixed rational stand-in p0 for the parameters (`surfaceParamSample`). The curve is an
+irreducible factor over Q[x, p] of an eliminant. The principal branch of the radicals is
+analytic in (x, p) on an open set, and it lies on one factor there by the identity
+theorem. Reading it at one point (x0, p0) of that set reads it on the whole set. As over
+Q, the vanishing factor must be unique at the point, and the shape-position values must
+agree with the radicals there. Otherwise the construction returns None.
+
+### 16.5 The residue polynomial without the resultant
+
+Over Q(p) both resultants of the residue computation carry a content in the parameters
+that is most of their size. For radical curves this was also the 50x case of section 18.
+
+**Lemma R (radical curves, `residueMinimalPolynomial`).** Let S(W) = Res_x(W E'^m - N^m G,
+Bp). Let h = N^m G/E'^m in A = Q(p)[x]/(Bp), and let mu be its minimal polynomial. Let p0
+be a point where Bp keeps its degree and stays squarefree and Res_x(E', Bp) does not
+vanish. Let mu0 be the minimal polynomial of h(p0) in Q[x]/(Bp(p0)). If c in Q[W] is monic,
+c = mu0, and c(h) = 0 in A, then c = mu, the squarefree part of S.
+
+*Proof.* The roots of S are the values h(x_i) at the roots of Bp. A is reduced because Bp
+is squarefree, so the squarefree part of S is mu. From c(h) = 0 we get mu | c. The
+coefficients of mu are integral over the local ring of p0, since mu divides the
+characteristic polynomial of multiplication by h, whose coefficients are defined at p0.
+Also mu(p0)(h(p0)) = 0, so mu0 | mu(p0). Hence deg c = deg mu0 <= deg mu <= deg c. Both are
+monic, so c = mu. QED.
+
+The proof is the identity c(h) = 0, computed homogeneously as
+Sum_k c_k (N^m G)^k (E'^m)^(d-k) = 0 modulo Bp. Two specialisations only screen out a
+candidate whose coefficients depend on the parameters; such a candidate goes to the
+resultant. Option: `tragerOption["ResidueBySpecialization"]`.
+
+**Lemma R' (general curves, `generalResidueParam`).** Let S(Z) = Res_x(Norm(Z Dn' - G),
+Dn) on a record whose basis is the integral closure O. Let p0 be a point where Dn keeps its
+degree and stays squarefree, and let c be the monic squarefree part of S(p0). If c has
+rational coefficients and c(h)^m = 0 in O/Dn O, with h = G (Dn')^(-1) mod Dn, then c is the
+squarefree part of S.
+
+*Proof.* S is, up to a nonzero factor, the characteristic polynomial of multiplication by
+h on O/Dn O. That is a Q(p)-algebra of dimension m deg Dn, whose eigenvalues are the
+values of G/Dn' at the places over the roots of Dn. c(h) nilpotent means c vanishes at
+every eigenvalue, so sqf(S) | c. A resultant specialises when the leading coefficient of
+Dn does not vanish, and specialising can only merge roots, so
+deg c = deg sqf(S(p0)) <= deg sqf(S). Hence c = sqf(S). The nilpotency index on a fibre
+is at most its dimension m, which gives the test c(h)^m = 0. QED.
+
+The coordinates are reduced modulo Dn: the basis is integral, so the structure constants
+are polynomials. Dn' is inverted modulo Dn by one linear system over Q(p) (`kInvMod`,
+section 18).
+
+The determinant of `generalResidueNorm` is a characteristic polynomial. Over Q(p) it now
+goes to the native kernel over Q(p)[x] (`tragerOption["ParamResidueNorm"]`), as it already
+did over Q and number fields. On gp-03 the norm left the profile (it was 75 s of a run stopped at 90 s), and the residue polynomial by Lemma R' took 2.3 s where the resultant took 42.5 s.
+
+### 16.6 Certificates over Q(params)
+
+With the basis proved to be the integral closure, the structural certificates hold over
+Q(p) exactly as over Q:
+
+- a pole of the Hermite remainder at infinity;
+- a remainder with no residues, which is a nonzero holomorphic differential;
+- the nonzero residual of a complete construction.
+
+The engine's torsion orders come from reductions modulo primes, which a parameter does not
+allow. In positive genus the engine therefore first tries the trace certificate at a good
+specialisation.
+
+**Theorem G.** Let B be the record over Q(p) of positive genus, r dz the Hermite remainder
+with squarefree denominator Dn, and R its residue polynomial. Let p0 be a point where:
+
+- (G1) the record over Q of the specialised curve g(p0) has the genus of B and dimL1 = 1;
+- (G2) Dn keeps its degree and stays squarefree;
+- (G3) the residue polynomial of the specialised remainder r(p0) dz is R(p0), squarefree of
+  full degree, and its irreducible factors over Q have the degrees of those of R over Q(p).
+
+If the trace certificate over Q (`generalTraceCertificate`) shows a trace divisor
+D_lambda0 of r(p0) dz to have infinite order, then the integral is not elementary over
+Q(p).
+
+*Proof.* Suppose the integral were elementary. By Liouville's theorem and Trager's residue
+criterion, for every Q-linear functional lambda on the Q-span V of the residues of r dz,
+the divisor D_lambda = Sum_P lambda(res_P) P is torsion, say N D_lambda = div(u). This
+divisor is intrinsic to the differential, since Hermite reduction adds an exact
+differential.
+
+By (G3) the residues specialise bijectively: s : alpha -> alpha(p0). Every Q-linear
+relation among the residues specialises, so s : V -> V0 is Q-linear. For the functional
+lambda0 of the certificate, lambda = lambda0 o s is Q-linear on V.
+
+By (G2) the roots of Dn stay distinct, and by (G3) distinct residues stay distinct. So
+the places of D_lambda specialise to the places of D_lambda0 without collision, and the
+closure of D_lambda in the family has special fibre D_lambda0.
+
+By (G1) the generic and special fibres have the same geometric genus and the same degree
+n over the z-line. An equigeneric family of reduced curves over a normal base has a
+simultaneous normalisation (Teissier; Chiang-Hsieh and Lipman). So the smooth models form
+a smooth proper family over a neighbourhood U of p0.
+
+On a smooth proper family over the local ring of p0, the relative Picard functor is
+separated. A line bundle O(N D_lambda) that is trivial on the generic fibre is trivial on
+the special fibre: N D_lambda0 = div(u0). That contradicts the certificate. QED.
+
+The certificate holds for every parameter value outside a countable union of proper
+subvarieties (section 13.1, item 3). The specialised record is built over Q from scratch.
+The remainder is carried as an expression in the power basis, specialised, and read on the
+specialised record. Any failure at a point, a degenerate point the checks did not see,
+only makes that point unusable. Option: `tragerOption["ParamGeneralTraceCertificate"]`.
+The check runs before the orbit construction: on gp-06 the orbit ideals over
+Q(p)[t]/(q) spent 58 s in one ideal power.
+
+### 16.7 Results
+
+The audit (`tools/trager_param_audit.py`, 60 s, 3 jobs) of the round-3 fixtures. The before
+run is v0.7074, with the main binary and a frozen `src/internal`. The raw records are in
+`tests/data/trager_param_audit_v7074.json` (before) and `tests/data/trager_param_audit.json`
+(the final run of round 3).
+
+| variant | integrand | v0.7074 | round 3 | s | leaf | baseline | baseline s |
+|---|---|---|---|---|---|---|---|
+| gp-01/a | `1/Sqrt[a + Sqrt[x^3 + 1]]` | DECLINE | NONELEM (pole at infinity) | 1.2 | | NONELEM | 0.05 |
+| gp-02/a | `D[x Sqrt[a + Sqrt[x^3 + 1]], x]` | DECLINE | ELEM | 1.5 | 17 | ELEM | 0.08 |
+| gp-03/a | `D[Log[x + Sqrt[a + Sqrt[x^3 + 1]]], x]` | DECLINE | ELEM | 15.7 | 18 | ELEM | 0.14 |
+| gp-04/a | `D[x^2 Sqrt[x + a Sqrt[x^3 + 1]], x]` | DECLINE | ELEM | 3.7 | 21 | ELEM | 0.13 |
+| gp-05/a | `1/(x^2 Sqrt[a + Sqrt[x^3 + 1]])` | DECLINE | NONELEM (pole at infinity) | 3.2 | | NONELEM | 0.07 |
+| gp-06/a | `1/((x - 2) Sqrt[a + Sqrt[x^3 + 1]])` | DECLINE | NONELEM (Theorem G) | 2.3 | | NONELEM | 0.76 |
+| gp-06/b | `1/((x - b) Sqrt[2 + Sqrt[x^3 + 1]])` | TIMEOUT | NONELEM (Theorem G) | 1.4 | | NONELEM | 0.76 |
+| gp-06/ab | `1/((x - b) Sqrt[a + Sqrt[x^3 + 1]])` | DECLINE | NONELEM (Theorem G) | 5.2 | | NONELEM | 0.76 |
+| gp-07/a | `1/((x - 2) Sqrt[x + a Sqrt[x^3 + 1]])` | DECLINE | NONELEM (Theorem G) | 4.6 | | NONELEM | 0.88 |
+| gp-08/a | `Sqrt[(x^3 + a)/(x + 1)]/x + Sqrt[(x^3 + a) (x + 1)]/(x (x + 1))` | DECLINE | NONELEM (pole at infinity) | 0.11 | | NONELEM | 0.03 |
+| gp-09/a | `1/(Sqrt[x] Sqrt[x^3 + a]) + 1/Sqrt[x^4 + a x]` | DECLINE | NONELEM (no residues) | 0.17 | | NONELEM | 0.03 |
+| gp-10/a | `D[Sqrt[x - a] Sqrt[x^3 + 1] + Sqrt[(x - a) (x^3 + 1)], x]` | DECLINE | ELEM | 0.42 | 35 | ELEM | 0.11 |
+| gp-11/a | `D[Log[1 + x + Sqrt[x + 1] Sqrt[x^3 + a]], x] + 1/Sqrt[(x + 1) (x^3 + a)]` | DECLINE | NONELEM (complete construction, nonzero residual) | 2.0 | | NONELEM | 0.06 |
+
+All 13 variants are decided, against none at v0.7074, and each verdict matches its
+baseline. The four answers verify by PossibleZeroQ, and none is wrong at a random
+point. Four special points fail, all at legitimate degenerations: a = 0 for gp-07, gp-08
+and gp-09, and a = 1 for gp-08, where (x^3 + 1)/(x + 1) is a polynomial.
+
+The whole corpus, before and after (two runs of the round-3 code: `after`, on a quiet
+machine, and `final`, the committed code, under the load of the test suite):
+
+| | v0.7074 | round 3 (after) | round 3 (final) |
+|---|---|---|---|
+| parametric variants decided | 265 / 265 | 278 / 278 | 278 / 278 |
+| ELEM / NONELEM | 156 / 109 | 160 / 118 | 160 / 118 |
+| answers verified by PossibleZeroQ | 156 / 156 | 160 / 160 | 160 / 160 |
+| random-point inconsistencies | 0 | 0 | 0 |
+| verdict changes on the 265 decided before | | 0 | 0 |
+| time of the 265 (s) | 252.4 | 251.0 | 287.4 |
+| time of the 126 baselines (s) | 39.8 | 41.9 | 48.5 |
+| median parametric/baseline ratio | 1.79x | 1.73x | 1.76x |
+| largest ratios | gc-03/a 363x, d-10/ab 50x, n5-11/a 35x | gc-03/a 355x, n5-11/a 36x, q4-01/b 26x | gc-03/a 377x, n5-11/a 35x, q4-01/b 25x |
+
+The baselines take 22% longer in the final run, and the only code changes that can touch
+them are presentation steps that do not run without parameters, so that is load. In the
+final run n5-11/a first passed the 60 s limit, at 50 s before. Run again alone it took
+47.9 s, against 51.0 s for the v0.7074 code, and it stays ELEM. Its record was merged
+from that rerun. gc-03/a is 377x only because its base value a = 0 is the special
+`x^(1/6)` (section 11.4).
+
+Changes in form on the variants decided both times:
+
+- gc-06, section 17.1.
+- nr-07: the biquadratic RootSums are written out (section 17.2). The answers are real
+  and larger: a 815 -> 1404, b 208 -> 343, c 370 -> 793, abc 1027 -> 1784.
+- q4-11/base: leaf 220 in one run and 227 in the other, from a time-bounded presentation
+  step under load. Run alone, both revisions give 220 in 1.3 s.
+
+## 17. RootSum bodies in lowest form
+
+### 17.1 The gc-06 logand
+
+A RootSum is a sum over the roots r of its polynomial q. So its body is an element of
+K[r]/(q), K = Q(p)(x, radicals), and every coefficient rational in r has one
+representative of degree < deg q. The native field arithmetic of round 2 returned a
+different associate of gc-06's logand:
+
+  RootSum[#^3 - a + 2 &, # Log[(a - 2 - (a + x)^(1/3) #^2)/(a - 2)] &].
+
+Here #^2/(a - 2) = 1/#, so the logand is ((a + x)^(1/3) - #)/(-#^2/(a - 2)): the logand
+`(a + x)^(1/3) - #` times a factor free of x.
+
+`rootSumReduceBodies` (src/internal/trager/LogToArcTan.m, in `presentLogsPre`, before
+`rootSumNormalize`) does three things for each family RootSum[q, c(#) Log[A(#)] &]:
+
+1. It makes the numerator and denominator of A monic in x and the radicals. Each is divided
+   by its lex-leading coefficient l(#). The family changes by the constant
+   Sum_r c(r) Log[l_D(r)/l_N(r)].
+2. It reduces every coefficient modulo q: the denominator is inverted by the extended gcd
+   in # over Q(p), the numerator is multiplied by the inverse, and the remainder is taken.
+   This is an identity at every root.
+3. It reduces the outer coefficient c(#) in the same way.
+
+A family is replaced only when it gets no larger, and `presentLogs` verifies the result
+again. A denominator that is a zero divisor modulo q (q reducible) leaves the family as it
+was. Option: `tragerOption["RootSumReduceBodies"]`.
+
+| variant | v0.7074 | round 3 |
+|---|---|---|
+| gc-06/a `(Sqrt[x] + (x + a)^(1/3))/(x + 2)` | 0.93 s, leaf 132 | 0.30 s, leaf 137 |
+| gc-06/b `(Sqrt[x] + (x + 1)^(1/3))/(x + b)` | 1.02 s, leaf 153 | 0.30 s, leaf 153 |
+| gc-06/ab | 0.67 s, leaf 154 | 0.40 s, leaf 153 |
+| gc-06/base | 0.33 s, leaf 92 | 0.33 s, leaf 92 |
+
+(Times are from the quiet `after` run.) The round-2 audit had measured 1.6 s and leaf 162
+for gc-06/a. The time now goes to the integration, not to the presentation: presentable
+took 0.65 s on the unreduced logand and takes 0.09 s on `(a + x)^(1/3) - #`. The real form
+of gc-06/a is an ArcTan plus an ArcTanh, 5 leaves larger than the Log form at v0.7074;
+`(a + x)^(1/3)/(x + 2)` alone goes from 136 to 118 leaves.
+
+Only families over Q(p) are reduced. Over Q, `rootSumNormalize` already makes the logands
+primitive, and normalising twice changed the later explicit forms (q4-12/a: leaf 3418 to
+4056 in a trial run).
+
+### 17.2 Even quartics over Q(params)
+
+`RootSumPresent` wrote out binomials and quadratics over Q(p), but not biquadratics
+c4 z^4 + c2 z^2 + c0. For example `1/((x^2 + x + a) Sqrt[x])` gives
+`RootSum[1 + (1 - 4a) #^2 + a (1 - 4a)^2 #^4 &, ...]`.
+
+Write w = z^2. The roots are +-r_+ and +-r_-, with r_(+-)^2 = w_(+-) = (-c2 +- s)/(2 c4)
+and s^2 = c2^2 - 4 c0 c4. Any choice of the square roots gives the same root set: s and -s
+swap w_+ and w_-, and both signs of r are listed. So, as for a binomial, no sign of the
+parameters is assumed. The three radicals are formal symbols during the presentation. The
+outer two are radicals of expressions in s, so `reduceRadicals` reduces the outer symbols
+first and `backSubstitute` substitutes until no formal symbol is left. Switch:
+`RootSumPresent`$ParamBiquadratic`.
+
+The answers are real and verified, but large: leaf 626 for `1/((x^2 + x + a) Sqrt[x])`,
+against 72 for the RootSum. By the user's rule (2026-12-11) a verified real form beats a
+RootSum whatever its size.
+
+Binomial RootSums over Q(p) (q4-01, q4-11) were already written out by v0.7074. None is
+left in the audit.
+
+## 18. The 50x case: d-10/ab
+
+`D[Log[(x^2 + b) Sqrt[x^3 + a] + x^3 + 1], x]` took 8.3 s in the round-2 audit, against
+0.17 s at its baseline. Profile (tools/trager_profile.m, RSS watchdog, 7.9 s in all):
+
+| stage | s | calls |
+|---|---|---|
+| residuePolynomial | 5.88 | 2 |
+| tragerLogTerms (residueData, kExtGCD) | 1.79 | 3 |
+| presentable | 0.39 | 1 |
+
+**The root cause.** `residuePolynomial` computes S(W) = Res_x(W E'^2 - N^2 G, Bp) in
+Q[W, x, a, b] (FLINT's multivariate resultant). S has leaf count 68789, and it is
+c(a, b) (4W - 1)^7. Its content is c = Res_x(E'^2, Bp), a polynomial of degree 18 in b with
+an irreducible factor of degree 9, and that content is almost all of S. The resultant took
+2.4 s, and it was computed twice: `componentResiduePolynomial` and `componentResidues` ask
+for the same remainder.
+
+**The fixes.**
+
+1. Lemma R (section 16.5): the minimal polynomial W - 1/4 is read at two specialisations
+   and proved by one identity modulo Bp, in 0.05 s.
+2. A memo per descent (`residuePolynomialMemo`, `residueDataMemo`).
+3. Inverses modulo a polynomial over Q(p) by one linear system (`kInvMod`,
+   `fnCoprimeInverse`, `tragerOption["ParamCoprimeInverse"]`). The extended Euclidean
+   algorithm over Q(p) (gr_poly_xgcd over fmpz_mpoly_q) builds large intermediate
+   fractions: N^(-1) modulo a degree-7 Bp took 0.39 s, and E'^2 modulo Bp took 54 s. The
+   system M s = e_1, with M the multiplication matrix modulo the monic Bp, built by
+   companion steps, is solved fraction-free by LinearSolve in 0.014 s. It is nonsingular
+   when it is at one rational point, which avoids a symbolic determinant that took 76 s on
+   a degree-14 modulus in gp-03.
+
+| | v0.7074 | round 3 |
+|---|---|---|
+| d-10/ab, audit | 7.67 s (50x) | 1.02 s (after), 1.36 s (final, under load): 7-9x |
+| d-10/ab, profile | 7.9 s | 1.33 s |
+| residuePolynomial | 5.88 s, 2 calls | 0.05 s, 1 call |
+| residueData (12 calls, 2 distinct residues) | 0.96 s | 0.64 s |
+| answer | `Log[...]/2`, leaf 75 | the same |
+
+`tragerOption["ResidueBySpecialization"] -> False` together with
+`["ParamCoprimeInverse"] -> False` gives the same answer by the former route. The
+differential is in tests/test_trager_param_round3.c.
+
+What is left of the ratio is the size of the generators over Q(a, b): the inverse
+N^(-1) mod A of `residueData` has large coefficients. Those are inherent to the answer's
+data, not an artefact of the algorithm.
+
+## 19. The FriCAS comparison
+
+Round 2 ran no FriCAS comparison. Round 3 runs `tools/trager_fricas_stress.py` once, at
+the end, on the committed code, over both corpora (4 jobs, 60 s per case and system). The
+reports are not checked in: `tests/data/trager_stress_report.md` and
+`trager_general_report.md` are left as they were.
+
+**FriCAS answers.** An earlier run had found FriCAS erroring on every case.
+`/opt/local/bin/fricas` (FriCAS 1.3.6) was checked first, by hand and through the tool on
+three cases, and it answers. Its ERROR outcomes in the runs below are its own
+"integrate: implementation incomplete (trace 0)" on particular integrands (ratrad-004
+`x^3/(x - 2) (x^4 + 3)^(-3/5)`, and others), not a harness failure. The counts are the
+same as in the last checked-in reports: 19 in the radical corpus, 11 in the general one.
+
+| corpus | cases | AGREE-ELEM | AGREE-NONELEM | MATHILDA-ONLY | FRICAS-ONLY | DISAGREE | WRONG | NONELEM-UNCONFIRMED | TIMEOUT |
+|---|---|---|---|---|---|---|---|---|---|
+| radical (`trager_stress_corpus.m`), Trager | 378 | 180 | 132 | 3 | 0 | **0** | **0** | 63 | 0 |
+| radical, TragerKauers | 378 | 125 | 109 | 1 | 55 | **0** | **0** | 13 | 2 |
+| general (`--general`), Trager | 282 | 137 | 20 | 89 | 0 | **0** | **0** | 35 | 1 |
+
+**Zero WRONG and zero DISAGREE on both corpora.**
+
+Against the last checked-in reports:
+- Radical corpus (2026-11-22): identical for Trager. For TragerKauers, TIMEOUT went from
+  3 to 2 and NEITHER from 72 to 73. The FRICAS-ONLY count of TragerKauers, 55, is below
+  the tool's BASELINE of 58, so the ratchet can be lowered.
+- General corpus (2026-12-09): MATHILDA-ONLY 81 -> 89, FRICAS-ONLY 1 -> 0, TIMEOUT
+  16 -> 1, NONELEM-UNCONFIRMED 28 -> 35. That report predates several main-line changes
+  as well as this round, so the difference is not this round's alone.
+
+The FriCAS timeouts (46 and 114 cases) and errors are FriCAS's own. A NONELEM-UNCONFIRMED
+case is a Mathilda certificate where FriCAS gave no verdict; it is not a disagreement.
+
+## 20. What is still open
+
+1. **Torsion on general curves over Q(params) without a trace certificate.** When the
+   trace functionals at a good point give no verdict and a residue divisor is not
+   principal, the complete construction needs its torsion order. On general curves that
+   order comes from reductions modulo primes (TorsionGeneral.m), which do not take
+   parameters, so the integral declines. The fix is section E4.4d's theorem on the
+   general record: the order N at a good specialisation, then one principality test of
+   N D over Q(p). No fixture of the corpus reaches this case.
+2. **Speed of the general engine over Q(params).** gp-03/a takes 15.7 s against 0.14 s
+   at its baseline. 5 s of that is one native Hermite form over Q(p) of a residue
+   divisor ideal, and most of the rest is the ideal arithmetic over Q(p)[t]/(q). The
+   nested `Sqrt[1 - a b x^2 + x Sqrt[a b x^2 - 1]]`, which declined at v0.7074, is
+   answered in 12 s with leaf 6800.
+3. **Parametric residues.** Lemmas R and R' prove only a minimal polynomial with rational
+   coefficients. A residue polynomial whose coefficients involve the parameters still
+   goes through the resultant, with its content.
+4. **The biquadratic real forms are large.** `1/((x^2 + x + a) Sqrt[x])` has leaf 626,
+   against 72 for its RootSum. The nested radicals Sqrt[(-c2 +- s)/(2 c4)] are not
+   denested. When c0/c4 is a square in Q(p), they denest as Sqrt[u] +- Sqrt[v].
+5. **The slow tail.** n5-11/a `((2 x + 1)/(x + a))^(1/6)` takes 48-50 s, 35x its
+   baseline and close to the audit's 60 s limit, and q4-01/b is 25x. Neither has been
+   profiled in this round.
+6. **Exceptional loci beyond Theorem C** (section 15, item 3) are unchanged. The general
+   engine's answers with nested radicals over Q(p) (gp-02, gp-03, gp-04) are returned
+   unconditioned under `GenerateConditions -> True`, as Unnest's are.

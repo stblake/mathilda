@@ -61,9 +61,16 @@ static void test_unnest(void) {
     TR_TRUE("ListQ[Unnest`UnnestRadicals[Sqrt[b - 3 a x^2 + c x Sqrt[3 a x^2 - b]], x]]");
     /* two odd parameters in the leading coefficient: no candidate (declines as before) */
     TR_TRUE("Unnest`UnnestRadicals[Sqrt[1 - a b x^2 + x Sqrt[a b x^2 - 1]], x] === $Failed");
-    /* ... and Trager's decline names the limitation */
-    TR_TRUE("MatchQ[npRaw[Sqrt[1 - a b x^2 + x Sqrt[a b x^2 - 1]]], {\"implementation incomplete\","
-            " s_String /; StringContainsQ[s, \"Q(parameters)\"] && StringContainsQ[s, \"general-curve engine\"]}]");
+    /* ... Trager's general-curve engine over Q(params) answers it (round 3:
+     * an integral basis over Q(params) by Round 2; verified, about 12 s) */
+    TR_TRUE("Module[{t, r}, {t, r} = AbsoluteTiming[npRaw[Sqrt[1 - a b x^2 + x Sqrt[a b x^2 - 1]]]];"
+            " !ListQ[r] && FreeQ[r, Integrate] && t < 60]");
+    /* ... and without it the decline names the limitation */
+    TR_TRUE("Module[{r}, Trager`Private`tragerOption[\"ParamIntegralBasis\"] = False;"
+            " r = npRaw[Sqrt[1 - a b x^2 + x Sqrt[a b x^2 - 1]]];"
+            " Trager`Private`tragerOption[\"ParamIntegralBasis\"] = True;"
+            " MatchQ[r, {\"implementation incomplete\","
+            " s_String /; StringContainsQ[s, \"Q(parameters)\"] && StringContainsQ[s, \"general-curve engine\"]}]]");
 }
 
 static void test_examples(void) {
@@ -110,9 +117,16 @@ static void test_specialisation(void) {
 }
 
 static void test_differential(void) {
-    /* the former route declines with "nested radicals"; the new one answers */
-    TR_TRUE("Block[{Unnest`$ParameterSquares = False}, MatchQ[npRaw[npF[3]], {\"implementation incomplete\", s_String /; StringStartsQ[s, \"nested radicals\"]}]]");
-    TR_TRUE("Block[{Unnest`$ParameterSquares = False}, MatchQ[npRaw[npF[1]], {\"implementation incomplete\", s_String /; StringStartsQ[s, \"nested radicals\"]}]]");
+    /* the former route (no parameter squares, and no general-curve basis
+     * over Q(params), round 3) declines with "nested radicals"; the new one answers */
+    TR_TRUE("Module[{r}, Trager`Private`tragerOption[\"ParamIntegralBasis\"] = False;"
+            " r = Block[{Unnest`$ParameterSquares = False}, npRaw[npF[3]]];"
+            " Trager`Private`tragerOption[\"ParamIntegralBasis\"] = True;"
+            " MatchQ[r, {\"implementation incomplete\", s_String /; StringStartsQ[s, \"nested radicals\"]}]]");
+    TR_TRUE("Module[{r}, Trager`Private`tragerOption[\"ParamIntegralBasis\"] = False;"
+            " r = Block[{Unnest`$ParameterSquares = False}, npRaw[npF[1]]];"
+            " Trager`Private`tragerOption[\"ParamIntegralBasis\"] = True;"
+            " MatchQ[r, {\"implementation incomplete\", s_String /; StringStartsQ[s, \"nested radicals\"]}]]");
     /* a numeric leading coefficient: both routes give the same answer */
     TR_TRUE("Module[{f = npF[1] /. a -> 1, r1, r2}, r1 = npRaw[f];"
             " r2 = Block[{Unnest`$ParameterSquares = False}, npRaw[f]]; r1 === r2]");

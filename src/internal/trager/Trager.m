@@ -98,6 +98,7 @@ LoadModule["trager/Reduce.m"];
 LoadModule["trager/Genus.m"];
 LoadModule["trager/Basis.m"];
 LoadModule["trager/CurveGeneral.m"];
+LoadModule["trager/ParamBasis.m"];      (* integral bases of general curves over Q(params), Round 2 *)
 LoadModule["trager/Arithmetic.m"];
 LoadModule["trager/Shift.m"];
 LoadModule["trager/Hermite.m"];

@@ -343,7 +343,25 @@ paramRoots[p_, z_Symbol, v_Integer] := Module[{e, cl, nz, C, k, us, base, d},
       If[v =!= 1, Return[$Failed, Module]];
       d = Together[cl[[2]]^2 - 4 cl[[1]] cl[[3]]];
       With[{sd = formalRadical[d, 2]}, {(-cl[[2]] + sd)/(2 cl[[3]]), (-cl[[2]] - sd)/(2 cl[[3]])}],
+    (* an even quartic c4 z^4 + c2 z^2 + c0 (a biquadratic): z^2 = w is a
+       root of c4 w^2 + c2 w + c0, w_(+-) = (-c2 +- s)/(2 c4) with s^2 = d,
+       and the four roots are +-r_+ and +-r_- with r_(+-)^2 = w_(+-).  Any
+       choice of the square roots gives the same root set -- s and -s swap
+       w_+ and w_-, r and -r are both listed -- so, as for a binomial, no sign
+       of the parameters is assumed (the user's rule, 2026-12-11: a verified
+       real form beats the RootSum whatever its size).  The radicals are
+       formal; r_(+-) is a radical of an expression in s, written back after
+       s (backSubstitute substitutes until no formal symbol is left).
+       tragerOption-free: RootSumPresent`$ParamBiquadratic -> False skips it *)
+    e === 4 && cl[[2]] === 0 && cl[[4]] === 0 && TrueQ[$ParamBiquadratic],
+      If[v =!= 1, Return[$Failed, Module]];
+      d = Together[cl[[3]]^2 - 4 cl[[1]] cl[[5]]];
+      With[{sd = With[{uw = powerContent[d, 2]}, uw[[1]] formalRadical[uw[[2]], 2]]},
+        With[{rp = formalRadical[Together[(-cl[[3]] + sd)/(2 cl[[5]])], 2],
+              rm = formalRadical[Together[(-cl[[3]] - sd)/(2 cl[[5]])], 2]},
+          {rp, -rp, rm, -rm}]],
     True, None]];
+$ParamBiquadratic = True;
 
 (* The formal radicals s of e (s^k = B, $radicals) reduced to exponents         *)
 (* 0 .. k-1, the coefficients of the transcendental terms collected over Q of   *)
@@ -352,14 +370,17 @@ paramRoots[p_, z_Symbol, v_Integer] := Module[{e, cl, nz, C, k, us, base, d},
 (* root set; the verifier decides).  A list of spellings.                      *)
 reduceRadicals[e_, {}] := e;
 reduceRadicals[e_, rads_List] := Module[{red},
-  red[ex_] := Fold[Function[{y, r},
-    y //. r[[1]]^m_Integer /; m >= r[[3]] || m < 0 :> r[[1]]^Mod[m, r[[3]]] r[[2]]^Quotient[m, r[[3]]]], ex, rads];
+  (* in the order of the list, repeated to a fixed point: a radical of an
+     expression in an earlier one (the parametric biquadratic) brings that one
+     back when it is reduced; independent radicals need one pass, as before *)
+  red[ex_] := FixedPoint[Fold[Function[{y, r},
+    y //. r[[1]]^m_Integer /; m >= r[[3]] || m < 0 :> r[[1]]^Mod[m, r[[3]]] r[[2]]^Quotient[m, r[[3]]]], #, rads] &, ex, 4];
   (* the arguments of the transcendental functions expanded first, so that  *)
   (* every power of a radical is visible                                     *)
   red[e /. {r_RootSum :> r, (h : Log | ArcTan | ArcTanh)[a_] :> h[Together[red[Expand[Numerator[Together[a]]]]/red[Expand[Denominator[Together[a]]]]]]}]];
 backSubstitute[e_, rads_List] := Module[{one, two},
-  one = e /. ({#[[1]] -> #[[2]]^(1/#[[3]])} & /@ rads // Flatten);
-  two = e /. ({#[[1]] -> Numerator[#[[2]]]^(1/#[[3]])/Denominator[#[[2]]]^(1/#[[3]])} & /@ rads // Flatten);
+  one = e //. ({#[[1]] -> #[[2]]^(1/#[[3]])} & /@ rads // Flatten);
+  two = e //. ({#[[1]] -> Numerator[#[[2]]]^(1/#[[3]])/Denominator[#[[2]]]^(1/#[[3]])} & /@ rads // Flatten);
   DeleteDuplicates[{one, two}]];
 
 (* The roots of an irreducible factor p(z), numeric coefficients, when p is of   *)

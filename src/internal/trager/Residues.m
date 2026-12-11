@@ -27,11 +27,28 @@ branchFreeDenominator[E_, G_, x_Symbol] := Module[{g = tragerGCD[E, G]},
   Expand[tragerTogether[E/g]]];
 
 residuePolynomial::usage = "residuePolynomial[N, E, m, G, x, Z] is the monic squarefree polynomial over Q whose roots are the distinct NONZERO residues of the remainder (N/E) Y dx on Y^m = G (E squarefree): the squarefree part of S(Z^m) with S(W) = Res_x(W E'^m - N^m G, Bp), its zero roots removed. It is 1 when there are no nonzero residues.";
-residuePolynomial[N_, E_, m_Integer, G_, x_Symbol, Z_Symbol] := Module[{Bp, W, S, k, R, sf},
+residuePolynomial[N_, E_, m_Integer, G_, x_Symbol, Z_Symbol] := Module[{key = {N, E, m, G, x, tragerParams}, r},
+  (* the same remainder asks twice (componentResiduePolynomial, then
+     componentResidues): one computation per descent *)
+  If[AssociationQ[residuePolynomialMemo] && KeyExistsQ[residuePolynomialMemo, key],
+    Return[residuePolynomialMemo[key] /. residueMemoZ -> Z]];
+  r = residuePolynomialCompute[N, E, m, G, x, Z];
+  If[AssociationQ[residuePolynomialMemo],
+    residuePolynomialMemo[key] = r /. Z -> residueMemoZ];
+  r];
+
+residuePolynomialCompute::usage = "residuePolynomialCompute[N, E, m, G, x, Z] is residuePolynomial without the memo.";
+residuePolynomialCompute[N_, E_, m_Integer, G_, x_Symbol, Z_Symbol] := Module[{Bp, W, S, k, R, sf},
   Bp = branchFreeDenominator[E, G, x];
   If[Exponent[Bp, x] <= 0, Return[1]];
   W = Unique["W"];
-  S = Expand[Resultant[W D[E, x]^m - N^m G, Bp, x]];
+  (* over Q(params): the minimal polynomial of the residue function read at
+     a specialisation and proved over Q(params) (residueMinimalPolynomial),
+     instead of the resultant, whose content in the parameters is most of
+     its size (d-10/ab: leaf 68789 for (4 W - 1)^7) *)
+  S = If[tragerParams =!= {} && TrueQ[tragerOption["ResidueBySpecialization"]],
+    residueMinimalPolynomial[N, E, m, G, Bp, x, W], None];
+  If[S === None, S = Expand[Resultant[W D[E, x]^m - N^m G, Bp, x]], tragerNoteRoute["ResidueBySpecialization"]];
   If[S === 0, throwInternal["ResidueResultantZero"]];
   k = Exponent[S, W, Min];
   S = Expand[tragerTogether[S/W^k]];
@@ -39,6 +56,61 @@ residuePolynomial[N_, E_, m_Integer, G_, x_Symbol, Z_Symbol] := Module[{Bp, W, S
   R = Expand[S /. W -> Z^m];
   sf = Times @@ (First /@ Select[tragerFactorList[R], !FreeQ[#[[1]], Z] &]);
   tragerMonic[sf, Z]];
+
+residueMinimalPolynomial::usage = "residueMinimalPolynomial[N, E, m, G, Bp, x, W] is, over Q(params), the minimal polynomial mu(W) of the residue function h = N^m G/E'^m in A = Q(params)[x]/(Bp) -- the squarefree part of the residue resultant Res_x(W E'^m - N^m G, Bp) -- when it has rational coefficients: read at two good specialisations of the parameters and proved by mu(h) = 0 in A (see below). None otherwise (the caller computes the resultant).";
+(* The resultant S(W) = Res_x(W E'^m - N^m G, Bp) is c Prod_i (W - h(x_i)),   *)
+(* x_i the roots of Bp and c = Res_x(E'^m, Bp) up to sign and a power of     *)
+(* lc(Bp).  Its roots are the values of h = N^m G/E'^m on the roots of Bp, so *)
+(* its squarefree part is the minimal polynomial mu of h in the reduced       *)
+(* algebra A = k[x]/(Bp), k = Q(params) (Bp squarefree, E' prime to Bp since  *)
+(* E is squarefree).  Over Q(params) c is a large polynomial in the          *)
+(* parameters while mu is often tiny: on d-10/ab, D[Log[(x^2 + b) Sqrt[x^3    *)
+(* + a] + x^3 + 1], x], S had leaf count 68789 and took 2.4 s for            *)
+(* mu = W - 1/4.                                                              *)
+(*                                                                            *)
+(* Lemma R.  Let p0 be a specialisation at which Bp keeps its degree and      *)
+(* stays squarefree and Res_x(E', Bp) does not vanish, and let mu0 be the     *)
+(* minimal polynomial of h0 = h(p0) in A0 = Q[x]/(Bp(p0)).  If c in Q[W] is   *)
+(* monic with c = mu0 and c(h) = 0 in A, then c = mu.                         *)
+(* Proof.  c(h) = 0 gives mu | c.  The coefficients of mu are defined at p0   *)
+(* (mu divides the characteristic polynomial of multiplication by h, whose    *)
+(* coefficients are polynomials in those of h, defined at p0 by the          *)
+(* hypothesis on the resultant), and mu(p0)(h0) = 0 in A0, so mu0 | mu(p0).  *)
+(* Hence deg c = deg mu0 <= deg mu <= deg c: deg mu = deg c, and both are     *)
+(* monic, so c = mu.  QED.  The second specialisation only screens out a     *)
+(* candidate with parameter-dependent coefficients cheaply; the proof is the  *)
+(* exact identity c(h) = 0, computed as Sum_k c_k (N^m G)^k (E'^m)^(d-k) = 0   *)
+(* modulo Bp over Q(params).                                                  *)
+(* tragerOption["ResidueBySpecialization"] -> False restores the resultant.   *)
+tragerOption["ResidueBySpecialization"] = True;
+
+residueMinimalPolynomial[N_, E_, m_Integer, G_, Bp_, x_Symbol, W_Symbol] := Module[
+  {F = baseField[], cands = {}, try = 0, s, Bp0, E0, S0, mu0, Bm, A0, A1, d, cs, p0, p1, H},
+  While[Length[cands] < 2 && try < 12,
+    try++;
+    s = paramSpecializationPoint[tragerParams, 41 try + 3];
+    Bp0 = paramSpecializeValue[Bp, s]; E0 = paramSpecializeValue[D[E, x], s];
+    If[Bp0 === $Failed || E0 === $Failed || !PolynomialQ[Bp0, x] || Exponent[Bp0, x] =!= Exponent[Bp, x], Continue[]];
+    If[Exponent[PolynomialGCD[Bp0, D[Bp0, x]], x] > 0 || Resultant[E0, Bp0, x] === 0, Continue[]];
+    S0 = paramSpecializeValue[{N, G}, s];
+    If[S0 === $Failed, Continue[]];
+    S0 = Expand[Resultant[W E0^m - S0[[1]]^m S0[[2]], Bp0, x]];
+    If[S0 === 0, Continue[]];
+    mu0 = Expand[Times @@ (First /@ Select[FactorSquareFreeList[S0], !FreeQ[#[[1]], W] &])];
+    mu0 = Expand[mu0/Coefficient[mu0, W, Exponent[mu0, W]]];
+    AppendTo[cands, mu0]];
+  If[Length[cands] < 2 || cands[[1]] =!= cands[[2]], Return[None, Module]];
+  cs = CoefficientList[cands[[1]], W]; d = Length[cs] - 1;
+  If[d > tragerOption["ResidueBySpecializationMaxDegree"], Return[None, Module]];
+  (* the exact proof: Sum_k c_k A0^k A1^(d - k) = 0 modulo Bp *)
+  Bm = kMonic[F, kc[F, Bp], x];
+  A0 = kRem[F, kc[F, N^m G], Bm, x]; A1 = kRem[F, kc[F, D[E, x]^m], Bm, x];
+  p0 = NestList[kRem[F, kc[F, # A0], Bm, x] &, 1, d];
+  p1 = NestList[kRem[F, kc[F, # A1], Bm, x] &, 1, d];
+  H = kc[F, Sum[cs[[k + 1]] kRem[F, kc[F, p0[[k + 1]] p1[[d - k + 1]]], Bm, x], {k, 0, d}]];
+  If[H =!= 0, Return[None, Module]];
+  cands[[1]]];
+tragerOption["ResidueBySpecializationMaxDegree"] = 8;
 
 residueField::usage = "residueField[R, Z, t] constructs the field K generated by the roots of the squarefree polynomial R(Z) over Q and the roots as elements of K. It returns <|\"F\" -> field, \"roots\" -> {alpha_1, ...}|>: field fieldQ[] when every root is rational (roots are then rational numbers), else fieldNF[t, mu, theta] from ToNumberField (roots are polynomials in t).";
 residueField[R_, Z_Symbol, t_Symbol] := Module[{fac, lin, nonlin, rts, nf, gen, mu, crude, nc, ni, nr, F1},

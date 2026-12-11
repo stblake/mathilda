@@ -51,12 +51,24 @@ residueIdeal[F_Association, B_Association, alpha_, N_, Ep_, Bp_] := Module[
   <|"M" -> hnf[F, rows, x], "den" -> 1|>];
 
 residueData::usage = "residueData[F, B, alpha, N, Ep, Bp] is {A, phi}: A = gcd(Bp, N^m G - alpha^m Ep^m), whose roots carry the places with residue alpha (one over each root), and phi = alpha Ep/N mod A, the value of Y at those places. A is 1 when no place has residue alpha.";
-residueData[F_Association, B_Association, alpha_, N_, Ep_, Bp_] := Module[{x = B["x"], A, Nin},
+residueData[F_Association, B_Association, alpha_, N_, Ep_, Bp_] := Module[{key},
+  (* one residue's data serves every divisor that carries it (the trace and
+     Q-basis functionals of one integral build several from the same
+     residues): memoised per descent (tragerDescent).  Over Q(params) each
+     costs an extended gcd over Q(params)[x] -- 12 of them, 0.76 s of the
+     1.5 s of d-10/ab, for 2 distinct residues *)
+  key = {F, B["m"], B["G"], B["x"], alpha, N, Ep, Bp};
+  If[AssociationQ[residueDataMemo],
+    If[KeyExistsQ[residueDataMemo, key], residueDataMemo[key],
+      residueDataMemo[key] = residueDataCompute[F, B, alpha, N, Ep, Bp]],
+    residueDataCompute[F, B, alpha, N, Ep, Bp]]];
+residueDataCompute::usage = "residueDataCompute[F, B, alpha, N, Ep, Bp] is residueData without the memo.";
+residueDataCompute[F_Association, B_Association, alpha_, N_, Ep_, Bp_] := Module[{x = B["x"], A, Nin},
   A = kGCD[F, Bp, kc[F, N^B["m"] B["G"] - alpha^B["m"] Ep^B["m"]], x];
   If[A === 0 || kDeg[F, A, x] <= 0, Return[{1, 0}]];
-  Nin = kExtGCD[F, kRem[F, N, A, x], A, x];
-  If[Nin[[1]] =!= 1, throwInternal["ResidueIdealNNotInvertible"]];
-  {A, kRem[F, alpha Ep Nin[[2]], A, x]}];
+  Nin = kInvMod[F, kRem[F, N, A, x], A, x];
+  If[Nin === None, throwInternal["ResidueIdealNNotInvertible"]];
+  {A, kRem[F, alpha Ep Nin, A, x]}];
 
 residueGenerators::usage = "residueGenerators[F, B, alpha, N, Ep, Bp, sign, k] is {gens, den, det}: two integral generators, a denominator and the determinant of the module the generators span, for the ideal of k Delta(alpha) (sign = 1) or -k Delta(alpha) (sign = -1), k >= 1. Over a root of A the place with residue alpha is unramified with Y = phi there; phi_k, the Hensel lift of phi modulo A^k (phi_k^m = G mod A^k), is the k-adic expansion of that branch of Y, so k Delta = (A^k, Y - phi_k) (determinant A^k); and -k Delta = (A^k, H_k)/A^k with H_k = (Y^m - G)/(Y - phi_k) mod A^k, which vanishes to order k at the other places over A (determinant A^(k (m-1))).";
 residueGenerators[F_Association, B_Association, alpha_, N_, Ep_, Bp_, sign_Integer, k_Integer : 1] := Module[
@@ -76,9 +88,9 @@ henselRoot[F_Association, G_, m_Integer, phi0_, A_, k_Integer, x_Symbol] := Modu
   While[prec < k,
     prec = Min[2 prec, k];
     mod = kc[F, A^prec];
-    inv = kExtGCD[F, kRem[F, m phi^(m - 1), mod, x], mod, x];
-    If[inv[[1]] =!= 1, throwInternal["HenselNotUnramified"]];
-    phi = kRem[F, phi - (phi^m - G) inv[[2]], mod, x]];
+    inv = kInvMod[F, kRem[F, m phi^(m - 1), mod, x], mod, x];
+    If[inv === None, throwInternal["HenselNotUnramified"]];
+    phi = kRem[F, phi - (phi^m - G) inv, mod, x]];
   phi];
 
 idealTimesGenerators::usage = "idealTimesGenerators[F, B, I, {gens, den}, detJ] is the product of the ideal I with the ideal spanned by gens and divided by den: Hermite form of the products of I's rows with the generators (2m products for two generators instead of m^2). detJ, when given, is the determinant of the module spanned by gens; the Hermite form is then taken modulo det(I) detJ (hnfModDet).";

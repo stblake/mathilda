@@ -456,7 +456,64 @@ kExtGCD[F_Association, a0_, b0_, x_Symbol] := Module[{a = kc[F, a0], b = kc[F, b
       eg = PolynomialExtendedGCD[a, b, x, Modulus -> F["p"]];
       g = gfMod[eg[[1]], F["p"]]; lc = kInv[F, kLC[F, g, x]];
       {kc[F, g lc], kc[F, eg[[2, 1]] lc], kc[F, eg[[2, 2]] lc]},
+    F["Type"] === "Fn" && !fieldExtQ[F] && TrueQ[tragerOption["ParamCoprimeInverse"]] &&
+      kDeg[F, a, x] > 0 && kDeg[F, b, x] > 0 && kDeg[F, kGCD[F, a, b, x], x] === 0,
+      With[{r = fnCoprimeExtGCD[F, a, b, x]}, If[r === None, kExtGCDEuclid[F, a, b, x], r]],
     True, kExtGCDEuclid[F, a, b, x]]];
+
+(* Over Q(params)[x] with gcd(a, b) = 1 (the case of every inversion modulo a
+   polynomial) the Bezout cofactor s = a^(-1) mod b is the solution of one
+   linear system over Q(params): the matrix of multiplication by a on
+   1, x, ..., x^(n-1) modulo b (n = deg b) applied to s gives e_1.  Mathilda's
+   fraction-free LinearSolve over Q[params] solves it directly, where the
+   Euclidean algorithm over Q(params) (gr_poly_xgcd over fmpz_mpoly_q) forms
+   large intermediate fractions: a degree-7 inverse over Q(a, b) on d-10/ab,
+   0.39 s against 0.014 s, and E'^2 modulo the degree-7 Bp 54 s.  t = (1 - s a)/b
+   is an exact division; a nonzero remainder (never, when the system is right)
+   hands back to the Euclidean route.  tragerOption["ParamCoprimeInverse"] ->
+   False restores it. *)
+tragerOption["ParamCoprimeInverse"] = True;
+
+kInvMod::usage = "kInvMod[F, a, b, x] is s with s a = 1 modulo b over F (deg s < deg b), or None when a is not invertible modulo b. Over Q(params) without an extension, by the one linear system of fnCoprimeInverse (no Bezout cofactor t, which most callers drop and whose exact division costs more than the system); elsewhere the Bezout cofactor of kExtGCD.";
+kInvMod[F_Association, a_, b_, x_Symbol] := Module[{s, eg},
+  If[F["Type"] === "Fn" && !fieldExtQ[F] && TrueQ[tragerOption["ParamCoprimeInverse"]] && kDeg[F, b, x] > 0,
+    s = fnCoprimeInverse[F, a, b, x];
+    If[s =!= None, Return[s, Module]]];
+  eg = kExtGCD[F, a, b, x];
+  If[eg[[1]] =!= 1, None, kRem[F, eg[[2]], b, x]]];
+
+fnCoprimeInverse::usage = "fnCoprimeInverse[F, a, b, x] is a^(-1) modulo b over F = Q(params) (no extension): the solution s of M s = e_1, M the matrix of multiplication by a modulo b on 1, x, ..., x^(n-1). None when M is singular (a and b not coprime).";
+fnCoprimeInverse[F_Association, a_, b_, x_Symbol] := Module[{bm = kMonic[F, b, x], n, ar, M, sol},
+  n = kDeg[F, bm, x];
+  ar = kRem[F, a, bm, x];
+  If[ar === 0, Return[None, Module]];
+  If[kDeg[F, ar, x] === 0, Return[kc[F, kInv[F, ar]], Module]];
+  (* the columns x^j ar mod b, one companion step each: v -> x v - v_(n-1) b *)
+  With[{bc = Most[PadRight[CoefficientList[bm, x], n + 1]]},
+    M = Transpose[NestList[
+      Function[v, Together /@ (Prepend[Most[v], 0] - Last[v] bc)],
+      PadRight[CoefficientList[ar, x], n], n - 1]]];
+  (* nonsingular over Q(params) when it is at one point (the symbolic
+     determinant cost 76 s on a degree-14 modulus); a singular point, or a
+     pole of the entries, hands back to the Euclidean route *)
+  With[{s = paramSpecializationPoint[F["vars"], 7]},
+    With[{Ms = Quiet[paramSpecializeValue[M, s]]},
+      If[Ms === $Failed || !MatrixQ[Ms, rationalNumberQ] || Det[Ms] === 0, Return[None, Module]]]];
+  sol = Quiet[LinearSolve[M, UnitVector[n, 1]]];
+  If[!VectorQ[sol] || Length[sol] =!= n, Return[None, Module]];
+  kc[F, Together /@ sol . x^Range[0, n - 1]]];
+
+fnCoprimeExtGCD::usage = "fnCoprimeExtGCD[F, a, b, x] is {1, s, t} with s a + t b = 1, deg s < deg b, for a and b coprime over F = Q(params) (no extension), by one linear system over F (see above); None when the system is singular or the check fails.";
+fnCoprimeExtGCD[F_Association, a_, b_, x_Symbol] := Module[{bm = kMonic[F, b, x], n, ar, M, sol, s, qr},
+  n = kDeg[F, bm, x];
+  ar = kRem[F, a, bm, x];
+  M = Transpose[Table[PadRight[CoefficientList[kRem[F, kc[F, ar x^j], bm, x], x], n], {j, 0, n - 1}]];
+  sol = Quiet[LinearSolve[M, UnitVector[n, 1]]];
+  If[!VectorQ[sol] || Length[sol] =!= n, Return[None, Module]];
+  s = kc[F, Together /@ sol . x^Range[0, n - 1]];
+  qr = kDivRem[F, kc[F, 1 - s a], b, x];
+  If[qr[[2]] =!= 0, Return[None, Module]];
+  {1, s, qr[[1]]}];
 
 kExtGCDEuclid::usage = "kExtGCDEuclid[F, a, b, x] is the extended Euclidean algorithm over any field F (used for Q(theta)): the FLINT` kernel when nativeQ[], else the package loop.";
 kExtGCDEuclid[F_Association, a_, b_, x_Symbol] := Module[
