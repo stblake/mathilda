@@ -566,6 +566,11 @@ static void test_benchmark265_cubic_field_verified(void) {
     goursat_ok("(24688 - 115806*t + 403858*t^2 - 1089567*t^3 + 1567188*t^4 - 1281696*t^5 + 740292*t^6 - 323406*t^7 + 105132*t^8 - 25382*t^9 + 4290*t^10 - 359*t^11)/(Sqrt[1 + 3*t - 3*t^2 + t^3]*(91240 + 23688*t - 758102*t^2 + 1455330*t^3 - 1486620*t^4 + 1101792*t^5 - 629520*t^6 + 277884*t^7 - 94020*t^8 + 24640*t^9 - 4338*t^10 + 346*t^11))");
     /* G-s2026-sqrt-order3-021 */
     goursat_ok("(-560 + 1876*t - 1947*t^2 - 487*t^3 + 3485*t^4 - 3957*t^5 + 2287*t^6 - 713*t^7 + 96*t^8)/(Sqrt[-1 + 6*t - 6*t^2 + 2*t^3]*(1475 - 9135*t + 24778*t^2 - 38702*t^3 + 37935*t^4 - 23803*t^5 + 9296*t^6 - 2016*t^7 + 172*t^8))");
+}
+
+/* Benchmark 265's remaining cases, from the s7 and s11 stress corpora (the
+ * same defect; run in the core suite to balance the split). */
+static void test_benchmark265_stress_corpora(void) {
     /* G-s7-sqrt-klein-013 */
     goursat_ok("(-8 + 16*t + 24*t^2 + 10*t^3 + t^4)/(Sqrt[10 + 12*t + 6*t^2 + t^3]*(64 + 112*t + 72*t^2 + 16*t^3 + t^4))");
     /* G-s7-sqrt-klein-017 */
@@ -580,31 +585,52 @@ static void test_benchmark265_cubic_field_verified(void) {
     goursat_ok("(162 - 108*t - 450*t^2 + 765*t^3 - 9*t^4 - 96*t^5 + 129*t^6 - 108*t^7 - 162*t^8 - 27*t^9 - 9*t^10)/(Sqrt[3 + t^3]*(96 - 264*t + 32*t^3 + 11*t^4 + 96*t^6 - 264*t^7 + 32*t^9 + 11*t^10))");
 }
 
+/* Built three times (tests/CMakeLists.txt), one topic per executable, so each
+ * stays well inside test_utils.h's 120 s alarm under a loaded ctest (the
+ * single suite took 80-110 s on a quiet machine):
+ *   GG_SUITE 1  integrate_generalised_goursat_tests: reductions, verifier,
+ *               front end, Method plumbing, and benchmark 265's s7/s11 cases;
+ *   GG_SUITE 2  integrate_generalised_goursat_fields_tests: cubic and
+ *               parametric constant fields, normal forms;
+ *   GG_SUITE 3  integrate_generalised_goursat_bench265_tests: the binder
+ *               renaming and benchmark 265's unit, examples and s2026 cases.
+ * Without the macro every test runs. */
+#ifndef GG_SUITE
+#define GG_SUITE 0
+#endif
+
 int main(void) {
     symtab_init();
     core_init();
     /* load the package through its method symbol (the lazy loader under test) */
     run("Integrate`GeneralisedGoursat[1/Sqrt[t^3 - 1], t]");
 
-    TEST(test_building_blocks);
-    TEST(test_hermite);
-    TEST(test_classify);
-    TEST(test_sample_results);
-    TEST(test_chebyshev);
-    TEST(test_reference_cases);
-    TEST(test_cubic_field);
-    TEST(test_verifier_rejects);
-    TEST(test_front_end);
-    TEST(test_domain_gate);
-    TEST(test_integrate_method);
-    TEST(test_integrate_partial);
-    TEST(test_parametric);
-    TEST(test_thirdkind_cbrt);
-    TEST(test_verifier_rootsum_denominator);
-    TEST(test_normalize_adjugate);
-    TEST(test_integral_cubic_generator);
-    TEST(test_algnorm_primitive);
-    TEST(test_benchmark265_cubic_field_verified);
+    if (GG_SUITE == 0 || GG_SUITE == 1) {
+        TEST(test_building_blocks);
+        TEST(test_hermite);
+        TEST(test_classify);
+        TEST(test_sample_results);
+        TEST(test_chebyshev);
+        TEST(test_reference_cases);
+        TEST(test_verifier_rejects);
+        TEST(test_front_end);
+        TEST(test_domain_gate);
+        TEST(test_integrate_method);
+        TEST(test_integrate_partial);
+        TEST(test_thirdkind_cbrt);
+        TEST(test_verifier_rootsum_denominator);
+        TEST(test_algnorm_primitive);
+        TEST(test_benchmark265_stress_corpora);
+    }
+    if (GG_SUITE == 0 || GG_SUITE == 2) {
+        TEST(test_cubic_field);
+        TEST(test_parametric);
+        TEST(test_normalize_adjugate);
+        TEST(test_integral_cubic_generator);
+    }
+    if (GG_SUITE == 0 || GG_SUITE == 3) {
+        TEST(test_benchmark265_cubic_field_verified);
+    }
 
     printf("All Integrate GeneralisedGoursat tests passed!\n");
     return 0;

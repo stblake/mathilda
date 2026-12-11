@@ -421,6 +421,16 @@ static void test_kernel_and_conic_power_substitution(void) {
                  "Assumptions -> Element[x, Complexes]]]]]", elem[i]);
         assert_eval(buf, "True");
     }
+    /* The conic back map reads every positive rational multiple of Xw = x^3 as
+     * x^3, not only Xw itself: Trager's presentation (v0.7067) wrote the
+     * image's ((1 + w^2)/(2 w))^(1/3) as 2^(-1/3) ((1 + w^2)/w)^(1/3), which
+     * the back map left as a principal cube root of 2 x^3, and the answer for
+     * (x^3 + Sqrt[x^6 - 1])^(1/3) failed verification.  A negative multiple
+     * is a different branch and stays. */
+    assert_eval("With[{ks = ParallelMixed`Private`ConicPowerSubstitution[(x^3 + Sqrt[x^6 - 1])^(1/3), x]}, "
+                "{ks[[3]][((1 + ks[[2]]^2)/ks[[2]])^(1/3)], ks[[3]][((1 + ks[[2]]^2)/(2 ks[[2]]))^(2/3)], "
+                "MatchQ[ks[[3]][(-(1 + ks[[2]]^2)/ks[[2]])^(1/3)], Power[_, 1/3]]}]",
+                "{2^(1/3) x, x^2, True}");
 }
 
 /* The Automatic cascade's pseudo-elliptic gate looks at the OUTERMOST radicals

@@ -3964,14 +3964,24 @@ else()
 endif()
 add_test(NAME integrate_goursat_tests COMMAND integrate_goursat_tests)
 
-add_executable(integrate_generalised_goursat_tests test_integrate_generalised_goursat.c $<TARGET_OBJECTS:mathilda_common>)
-target_include_directories(integrate_generalised_goursat_tests PRIVATE ../src)
-if(USE_ECM)
-    target_link_libraries(integrate_generalised_goursat_tests gmp m ${ECM_LIB})
-else()
-    target_link_libraries(integrate_generalised_goursat_tests gmp m)
-endif()
-add_test(NAME integrate_generalised_goursat_tests COMMAND integrate_generalised_goursat_tests)
+# One source, three topic suites (GG_SUITE; see the comment above main in the
+# source): the single executable ran 80-110 s, past test_utils.h's alarm(120)
+# under load.
+set(_gg_suites integrate_generalised_goursat integrate_generalised_goursat_fields
+    integrate_generalised_goursat_bench265)
+foreach(_gg_idx 1 2 3)
+    math(EXPR _gg_pos "${_gg_idx} - 1")
+    list(GET _gg_suites ${_gg_pos} _gg)
+    add_executable(${_gg}_tests test_integrate_generalised_goursat.c $<TARGET_OBJECTS:mathilda_common>)
+    target_include_directories(${_gg}_tests PRIVATE ../src)
+    target_compile_definitions(${_gg}_tests PRIVATE GG_SUITE=${_gg_idx})
+    if(USE_ECM)
+        target_link_libraries(${_gg}_tests gmp m ${ECM_LIB})
+    else()
+        target_link_libraries(${_gg}_tests gmp m)
+    endif()
+    add_test(NAME ${_gg}_tests COMMAND ${_gg}_tests)
+endforeach()
 
 add_executable(generalised_goursat_stress_tests test_generalised_goursat_stress.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(generalised_goursat_stress_tests PRIVATE ../src)
@@ -7406,6 +7416,7 @@ foreach(_t IN LISTS _mathilda_all_tests)
         set_tests_properties(${_t} PROPERTIES RUN_SERIAL TRUE)
     endif()
 endforeach()
+
 add_executable(osp_famous_tests test_osp_famous.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(osp_famous_tests PRIVATE ../src)
 add_test(NAME osp_famous_tests COMMAND osp_famous_tests)
@@ -7662,3 +7673,23 @@ if(PYTHON3_EXE)
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..)
     set_tests_properties(bertrand_stress PROPERTIES TIMEOUT 7200 LABELS nightly)
 endif()
+
+# The integration family: `ctest -L integrate-family` (with -LE nightly for the
+# push tier) runs every suite an Integrate change can break.  A hand-picked
+# release regex left parallelmixedtower_tests unrun from v0.7061 to v0.7068,
+# and the regression v0.7067 put in it (a RootSum presentation change broke
+# its conic back map) reached CI.
+# Matched by name prefix, so a new integrator suite named like its family is
+# covered; a suite named otherwise goes in the explicit list.  Last in the
+# file, so it sees every test; APPEND keeps the nightly label.
+set(_mathilda_integrate_family_re
+    "^(integrat|risch_|trager_|bronstein_|bertrand_|cherry_|alg_curves_|parallelmixed|mixed_|generalised_goursat|goursat_|mathar_|crc_corpus|rootsum_|weierstrass|method_elementaryq|numberfieldintegralbasis|integrals_)")
+set(_mathilda_integrate_family_extra
+    simplify_integrand_residuals_tests)
+get_property(_mathilda_family_tests DIRECTORY PROPERTY TESTS)
+foreach(_t IN LISTS _mathilda_family_tests)
+    list(FIND _mathilda_integrate_family_extra ${_t} _extra_idx)
+    if(_t MATCHES "${_mathilda_integrate_family_re}" OR NOT _extra_idx EQUAL -1)
+        set_property(TEST ${_t} APPEND PROPERTY LABELS integrate-family)
+    endif()
+endforeach()

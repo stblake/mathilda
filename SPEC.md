@@ -578,6 +578,15 @@ wall-clock gates carry the `nightly` label; everything else is a unit suite.
 - **every push and PR:** `ctest -LE nightly` on Linux;
 - **daily, and on dispatch:** the full suite.
 
+A second label, `integrate-family`, marks every integration suite: Integrate,
+Risch, Trager, Bronstein, Bertrand, Cherry, Goursat, ParallelMixedTower,
+alg_curves, Mathar, CRC and the rest. It is set by name prefix at the end of
+`tests/CMakeLists.txt`, plus an explicit list for suites named otherwise. The
+release check for an Integrate change is `ctest -L integrate-family -LE nightly`,
+not a hand-picked regex: one such regex left `parallelmixedtower_tests` unrun
+from v0.7061 to v0.7068, and the regression v0.7067 put in it reached CI. Name
+a new integrator suite like its family, or add it to the list.
+
 A failed suite is rerun under gdb, so a crash leaves its last test name and a
 backtrace in the log. A manual dispatch can take a `filter` regex and
 `sanitize: true`, for an AddressSanitizer + UBSan build of just those suites.

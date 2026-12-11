@@ -3196,8 +3196,19 @@ ConicPowerSubstitution[f_, x_Symbol] := Module[{cands, b, k, X = Unique["X"], Q,
     t = Power[Xw, 1/k];
     g = (f /. Power[bb_, e_] /; Expand[bb - b] === 0 :> yw^(2 e)) /. x -> t;
     If[! FreeQ[g, x], Continue[]];
+    (* The back map reads t = Xw^(1/k) as x (Xw(w(x)) = x^k, and x is the
+       branch of its k-th root the integrand means).  It must recognise every
+       spelling of a power of Xw the image integrator may return, not only Xw
+       itself: a presentation pass that tidies numeric content writes Xw^e as
+       r^(-e) (r Xw)^e -- Trager's answer for (x^3 + Sqrt[x^6 - 1])^(1/3)
+       carries ((1 + w^2)/w)^(1/3) = (2 Xw)^(1/3) since v0.7067 -- and a power
+       left unmapped becomes the principal root of 2 x^3 after w -> w(x), which
+       is not 2^(1/3) x off one sector (residual -0.91 at x = -13/10 + 2 I/3).
+       For a positive rational r, (r Xw)^e = r^e Xw^e on the principal branch,
+       so the power is r^e x^(e k).  The caller verifies the result. *)
     Return[{g D[t, w], w,
-      Function[G, (G /. Power[bb_, e_Rational] /; Together[bb - Xw] === 0 :> x^(e k)) /. w -> wx]}, Module],
+      Function[G, (G /. Power[bb_, e_Rational] /; With[{r = Together[bb/Xw]}, MatchQ[r, _Integer | _Rational] && r > 0] :>
+          Together[bb/Xw]^e x^(e k)) /. w -> wx]}, Module],
     {b, cands}];
   None];
 
