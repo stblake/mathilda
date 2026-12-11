@@ -446,6 +446,9 @@ jobs:
           make print-cc
           # shellcheck disable=SC2086
           make -j4 $MAKE_ARGS
+          # A 32-bit pseudo-relocation kills the process before main once ASLR
+          # loads a DLL > 2 GB away; name it instead (check-pseudo-relocs.py).
+          python tools/package/check-pseudo-relocs.py Mathilda.exe
           ./Mathilda.exe -v
 
       - uses: actions/download-artifact@v4
@@ -465,11 +468,14 @@ jobs:
 
       # Every runner has AVX2, so nothing else here would notice a bundled
       # library built for it (issue #148). The emulated run is windows-old-cpu.
-      - name: Baseline ISA (x86-64-v2)
+      # The same step checks every bundled image for 32-bit pseudo-relocations,
+      # which load or crash depending on where ASLR happens to put the DLLs.
+      - name: Baseline ISA (x86-64-v2) and pseudo-relocations
         run: |
           d=$(mktemp -d)
           (cd "$d" && unzip -q "$GITHUB_WORKSPACE/dist/mathilda-windows-x86_64.zip")
           tools/package/check-isa.sh "$d/mathilda"
+          python tools/package/check-pseudo-relocs.py "$d/mathilda"
 
       # Inno Setup 6 is preinstalled on the windows-latest image; install it if
       # an image update ever drops it. Run from PowerShell: MSYS2 would rewrite

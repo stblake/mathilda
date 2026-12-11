@@ -348,7 +348,17 @@ the book job.
   on a Core i7 L 620). `tools/package/windows-flint.sh` builds the same
   version the way MSYS2 does (CMake, shared, into the UCRT64 prefix) with
   AVX2 and `-march` off. Windows has no counterpart of glibc-hwcaps, so the
-  Windows bundle does without `fft_small`.
+  Windows bundle does without `fft_small`. Link-time optimisation is off too,
+  as in MSYS2's recipe: FLINT's CMake turns IPO on whenever GCC supports it,
+  and a GCC-LTO `libflint` gets an import library that lists every function as
+  DATA, without call thunks. `Mathilda.exe` then reaches FLINT through 24,063
+  *32-bit runtime pseudo-relocations* (MinGW auto-import), and dies before
+  `main` with `32 bit pseudo relocation ... out of range` whenever ASLR loads
+  the DLL more than 2 GB away, which on Windows 10/11 is every run.
+  `tools/package/check-pseudo-relocs.py` reads each PE image's
+  pseudo-relocation table and fails on any entry narrower than 64 bits. It runs
+  in `windows-flint.sh` on the DLL, and in the release job on `Mathilda.exe`
+  and on the whole bundle.
 
 **CPU baseline: x86-64-v2.** Every x86-64 package runs on any CPU with SSE4.2
 and POPCNT (Intel Nehalem, 2008, and later; AMD Bulldozer, 2011, and later).
@@ -570,6 +580,10 @@ The Tauri side uses the standard Windows Rust/MSVC toolchain.
    AVX2, so a binary linked against it runs only on a CPU with AVX2 (Haswell,
    2013, or later); to build one for an older CPU, or to redistribute, build
    FLINT with `tools/package/windows-flint.sh` instead, as the release does.
+   If you build FLINT yourself with CMake and GCC, pass
+   `-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF`: with LTO, `Mathilda.exe` links
+   but aborts at startup with `32 bit pseudo relocation ... out of range`
+   (check a binary with `python tools/package/check-pseudo-relocs.py Mathilda.exe`).
 
    **Supported environments: UCRT64 and MINGW64 (GCC).** The CLANG64 and CLANGARM64
    environments are deliberately unsupported: Mathilda is built with real GCC only,
