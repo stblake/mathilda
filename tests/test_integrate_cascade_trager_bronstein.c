@@ -252,6 +252,42 @@ static void test_nested_stage(void) {
     BR_EQ("Check[Integrate[(x + Sqrt[x])^(1/3), x], \"msg\"]", "\"msg\"");
 }
 
+/* The nested-radical stage's expiry defers, as the early stage's does
+ * (cascade order PMT): ParallelMixedTower's probe, then Trager resumed with no budget,
+ * then ParallelMixedTower in full.  Trager answers this one in 10.6 s, just
+ * past its 10 s budget; the expiry used to be a decline, ParallelMixedTower's
+ * full run (45 s to fail) came next, and the cascade timed out at 40 s.  Now
+ * about 30 s on a quiet machine; the bound leaves room for a loaded one, and
+ * the verification runs outside it. */
+static void test_nested_stage_expiry(void) {
+    BR_TRUE("With[{f = x^4/(1 - x Sqrt[x^2 + 1] Sqrt[1 - x^2 - Sqrt[x^2 + 1]])},"
+            " With[{F = TimeConstrained[Integrate[f, x], 120, $Aborted]},"
+            "  FreeQ[F, Integrate | $Aborted] && PossibleZeroQ[D[F, x] - f]]]");
+}
+
+/* The stage order must not move answers between stages: a fixed set answered
+ * by the early stages, ParallelMixedTower, Trager and the nested-radical
+ * stage, with the leaf counts they had before the expiry deferral. */
+static void test_stage_order_fixed_answers(void) {
+    static const char* const cases[][2] = {
+        { "Sqrt[Tan[x]]", "96" },                    /* ParallelMixedTower (SplitSpecials) */
+        { "x Log[x] Sqrt[1 + x]", "71" },
+        { "E^x Sqrt[1 + E^x]", "13" },
+        { "x/(1 + x^4)^(1/3)", "22" },               /* the special-function tail */
+        { "Sqrt[1 + Sqrt[1 + x^2]]", "54" },         /* nested stage, ParallelMixedTower's probe */
+        { "Sqrt[2 x^2 + Sqrt[4 x^4 + 3]]", "70" },   /* nested stage, Trager */
+        { "1/Sqrt[x + Sqrt[x]]", "41" },             /* DerivativeDivides */
+        { "1/(x Sqrt[1 - x^3])", "16" },             /* the early Trager stage */
+    };
+    char buf[512];
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        snprintf(buf, sizeof buf,
+                 "With[{f = %s}, With[{F = Integrate[f, x]}, If[FreeQ[F, Integrate] && "
+                 "PossibleZeroQ[D[F, x] - f], LeafCount[F], F]]]", cases[i][0]);
+        BR_EQ(buf, cases[i][1]);
+    }
+}
+
 int main(void) {
     br_init();
     test_gates();
@@ -263,6 +299,8 @@ int main(void) {
     test_budgets();
     test_special_answers();
     test_nested_stage();
+    test_nested_stage_expiry();
+    test_stage_order_fixed_answers();
     BR_DONE("integrate_cascade_trager_bronstein_tests");
     return 0;
 }

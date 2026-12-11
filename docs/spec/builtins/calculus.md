@@ -5862,8 +5862,46 @@ ParallelMixedTower, through the unnesting pre-pass (`src/internal/algebraic/Unne
 Its gate is the Trager gate with the nesting allowed and radicals of rational numbers
 (`Sqrt[2]`, `2^(1/3)`) admitted as constants. When Trager answers, ParallelMixedTower
 gets 3 CPU seconds, and the smaller verified antiderivative (`LeafCount`) is returned.
-When Trager declines or its budget expires, ParallelMixedTower runs as before. A Trager
+When Trager declines, ParallelMixedTower runs as before. When its budget expires, the
+decision is deferred as at "08b" (see **Budgets** below): ParallelMixedTower gets 10 CPU
+seconds, Trager is resumed with no budget (with the general-curve engine on, as at this
+stage), and ParallelMixedTower runs in full only if the resumed run declines too. A Trager
 certificate is a proof for the integrand and ends the elementary stages, as at "08b".
+
+*Order of ParallelMixedTower and Trager (cascade order PMT).* ParallelMixedTower
+already runs after both Trager stages on every integrand they admit; the only question
+is what happens when Trager's budget runs out. The deferral above was measured on the
+276 nested-radical algebraic integrands of the DDI Vol. 1 corpus, the general-curve
+corpus and benchmarks 265/269, 60 s per case. In 33 of them (34 with the integrand
+below) the nested stage's budget expired, and only those can change; 15 of the others
+and a 62-case control (mixed transcendental–algebraic integrands from the DDI corpus
+and the ParallelMixedTower tests, a FriCAS-corpus sample) gave the same answers in
+both orders.
+
+| On the 34 expiring cases | plain decline (before) | deferred (now) |
+|---|---|---|
+| answers, all verified | 4 | 15 |
+| answers lost | — | 0 |
+| total time | 1158 s | 1353 s |
+| 60 s timeouts | 14 | 15 |
+
+The 11 gains include `x^4/(1 - x Sqrt[x^2 + 1] Sqrt[1 - x^2 - Sqrt[x^2 + 1]])` (Trager
+needs 10.6 s, just over its 10 s budget; it took 45 s of ParallelMixedTower to decline
+first and timed out at 40 s; now about 27 s quiet, up to 48 s under load, 760 leaves),
+eight DDI integrals the resumed Trager decides in 10-40 s, and two (nested_11-i,
+nested_17-ii-inst) that Trager answered just inside its budget on that run, which is
+noise at the budget's edge. Several of these answers are large (up to 60800 leaves), but before
+there was no answer at all. The cost is in declines. Three integrals that declined in
+13-59 s now run to the 60 s limit in the resumed Trager, and four declines take 10-20 s
+longer. A 3 s ParallelMixedTower probe, as at "08b", lost DDI chebychev_5-viii, which
+ParallelMixedTower closes in 5 s, to a resumed Trager that ran to the limit. With 10 s
+the probe keeps it.
+
+Moving the full ParallelMixedTower run after an unbudgeted Trager on every expiry, with
+no probe, would lose that answer. Running ParallelMixedTower in full first is what
+timed out the integrand above. A structural gate (algebraic integrands to Trager first,
+mixed ones to ParallelMixedTower first) is already the cascade's behaviour, because the
+Trager gates admit algebraic integrands only.
 
 *Bertrand first (v0.6985).* When the outer radicals (those whose base holds another
 radical of x) are all square roots of one base, there are no parameters and no algebraic
@@ -5904,6 +5942,10 @@ only schedules the method; it never abandons it:
   `gg_13-ii` timed out and are now answered, none is lost, and the total time is 77 s
   lower. One answer is larger: `multmeth-m2-inst` comes back in 7 s instead of 29 s,
   but as Trager's 5171-leaf form instead of ParallelMixedTower's 348 leaves.
+- The nested-radical stage "16a" defers its expiry the same way (cascade order PMT),
+  with a 10 s ParallelMixedTower probe. Its resumed run keeps the general-curve engine
+  on. Before, its expiry was a plain decline and the full ParallelMixedTower run came
+  next (measurements under "Nested radicals" above).
 
 Before v0.6744 an expiry was a plain decline. The cascade then returned unevaluated
 what Trager or Bronstein decides in 10-40 s: 14 cases of benchmark 262 and 22 of 263.

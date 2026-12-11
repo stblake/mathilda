@@ -2804,6 +2804,37 @@ static Expr* try_bronstein_cascade(Expr* f, Expr* x, bool* nonelem, bool* expire
  * budget ran out (see the cascade, "16 ParallelMixedTower"). */
 #define PMT_AFTER_EXPIRY_PROBE 3
 
+/* The same after the nested-radical stage's Trager budget ran out.  Longer:
+ * on a nested radical ParallelMixedTower's quick closes take a few seconds
+ * (DDI chebychev_5-viii, (a x^(1/3) + b)^(5/3)/(c x^(1/3) + d)^(2/3): 5.2 s),
+ * and with 3 s the cascade lost them to a resumed Trager that ran to the
+ * caller's limit. */
+#define PMT_AFTER_NESTED_EXPIRY_PROBE 10
+
+/* Block[{Integrate`$TragerNestedStage = True}, Integrate`Trager[f, x]], a new
+ * call.  At the nested-radical stage only, Trager's general-curve engine (an
+ * arbitrary plane curve by a primitive element,
+ * src/internal/trager/GeneralPipeline.m) runs after the radical, Kummer and
+ * Unnest routes decline (DDI Vol. 1: four nested-radical integrals answered,
+ * 0.1-6 s; v0.7041).  Without the flag a nested radical that Unnest cannot
+ * flatten is "implementation incomplete" at once, so the resumed run carries
+ * it too. */
+static Expr* trager_nested_call(Expr* f, Expr* x) {
+    Expr* inner = expr_new_function(expr_new_symbol("Integrate`Trager"),
+        (Expr*[]){ expr_copy(f), expr_copy(x) }, 2);
+    Expr* set = expr_new_function(expr_new_symbol(SYM_Set), (Expr*[]){
+        expr_new_symbol("Integrate`$TragerNestedStage"), expr_new_symbol(SYM_True) }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Block), (Expr*[]){
+        expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ set }, 1), inner }, 2);
+}
+
+/* The nested-radical stage's Trager run resumed with no budget, after its
+ * budget expired and nothing since closed the integrand (try_cascade_resumed
+ * for the early stage). */
+static Expr* try_trager_nested_resumed(Expr* f, Expr* x, bool* nonelem) {
+    return run_cascade_decider_call(trager_nested_call(f, x), "Integrate`Trager", 0, nonelem, NULL);
+}
+
 /* ParallelMixedTower under `secs` CPU seconds, with the guards of
  * try_parallelmixedtower; NULL on a decline or an expired budget. */
 static Expr* try_parallelmixedtower_probe(Expr* f, Expr* x, int secs) {
@@ -2850,9 +2881,19 @@ static Expr* try_parallelmixedtower_probe(Expr* f, Expr* x, int secs) {
  * verified antiderivative (LeafCount) is returned.  A certificate from Trager
  * is a proof for the integrand (the unnesting substitutions are rational
  * changes of variable; Unnest.m, "Certificates") and sets *nonelem, which ends
- * the elementary stages.  When Trager declines or runs out of budget nothing
- * changes: ParallelMixedTower runs next as before. */
-static Expr* try_trager_nested(Expr* f, Expr* x, bool* nonelem) {
+ * the elementary stages.  When Trager declines, ParallelMixedTower runs next as
+ * before.
+ *
+ * When Trager's budget runs out, *expired is set and the decision is deferred,
+ * as at the early Trager stage: ParallelMixedTower gets
+ * PMT_AFTER_NESTED_EXPIRY_PROBE CPU seconds, Trager is then resumed with no
+ * budget (try_trager_nested_resumed), and ParallelMixedTower runs in full only
+ * if the resumed run declines too.  An expiry here used to be a plain
+ * decline, so the full ParallelMixedTower run (45 s when it fails) came
+ * straight after it: x^4/(1 - x Sqrt[x^2 + 1] Sqrt[1 - x^2 - Sqrt[x^2 + 1]]),
+ * which Trager answers in 10.6 s, just past the 10 s budget, timed out at
+ * 40 s. */
+static Expr* try_trager_nested(Expr* f, Expr* x, bool* nonelem, bool* expired) {
     bool has_rad = false;
     cg_params_begin("Trager");
     if (!has_nested_x_radical(f, x)) return NULL;
@@ -2873,22 +2914,12 @@ static Expr* try_trager_nested(Expr* f, Expr* x, bool* nonelem) {
         if (!rt && *nonelem) return NULL;
     }
     if (!rt) {
-        /* Block[{Integrate`$TragerNestedStage = True}, Integrate`Trager[f, x]]:
-         * at this stage only, Trager's general-curve engine (an arbitrary plane
-         * curve by a primitive element, src/internal/trager/GeneralPipeline.m)
-         * runs after the radical, Kummer and Unnest routes decline -- inside
-         * the same budget and never resumed (expired is NULL here), so a
-         * general curve costs at most $TragerCascadeBudget (DDI Vol. 1: four
-         * nested-radical integrals answered, 0.1-6 s; v0.7041) */
-        Expr* inner = expr_new_function(expr_new_symbol("Integrate`Trager"),
-            (Expr*[]){ expr_copy(f), expr_copy(x) }, 2);
-        Expr* set = expr_new_function(expr_new_symbol(SYM_Set), (Expr*[]){
-            expr_new_symbol("Integrate`$TragerNestedStage"), expr_new_symbol(SYM_True) }, 2);
-        Expr* block = expr_new_function(expr_new_symbol(SYM_Block), (Expr*[]){
-            expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ set }, 1), inner }, 2);
-        rt = run_cascade_decider_call(block, "Integrate`Trager",
+        /* the general-curve engine runs inside the same budget; an expiry
+         * defers the decision (*expired) to try_trager_nested_resumed, after
+         * ParallelMixedTower's probe */
+        rt = run_cascade_decider_call(trager_nested_call(f, x), "Integrate`Trager",
                                       cascade_budget("$TragerCascadeBudget", TRAGER_CASCADE_BUDGET_DEFAULT),
-                                      nonelem, NULL);
+                                      nonelem, expired);
     }
     if (!rt) return NULL;
 
@@ -4495,11 +4526,19 @@ static void ip_flush_inflight(void) {
     g_ip_cur = -1;
 }
 
-static void ip_account(int stage, double t0, bool closed) {
+/* `r` is the stage's result.  An in-flight Abort[] (the caller's
+ * TimeConstrained fired inside the stage: the timeout is a cooperative abort,
+ * so the stage RETURNS the sentinel instead of being unwound) or Throw is not
+ * a close: it is counted as an abort.  Before, a stage cut off this way was
+ * reported as having closed the integrand while the user got $Aborted
+ * (ParallelMixedTower on x^4/(1 - x Sqrt[x^2+1] Sqrt[1 - x^2 - Sqrt[x^2+1]])
+ * under a 40 s limit). */
+static void ip_account(int stage, double t0, const Expr* r) {
     if (g_integrate_depth != 1) return;
     g_ip_secs[stage] += ip_mono_seconds() - t0;
     g_ip_calls[stage]++;
-    if (closed) g_ip_closes[stage]++;
+    if (r && eval_is_inflight_unwind(r)) g_ip_aborted[stage]++;
+    else if (r) g_ip_closes[stage]++;
 }
 
 /* NOTE -- this macro briefly also skipped a stage once the TimeConstraint was
@@ -4529,7 +4568,7 @@ static void ip_account(int stage, double t0, bool closed) {
                 result = (callexpr);                                         \
                 result = stage_contain_overflow(result, _ip_ovf0);           \
                 if (g_integrate_depth == 1) g_ip_cur = -1;                   \
-                ip_account((stage), _ip_t0, result != NULL);                 \
+                ip_account((stage), _ip_t0, result);                         \
             } else {                                                         \
                 result = (callexpr);                                         \
                 result = stage_contain_overflow(result, _ip_ovf0);           \
@@ -5711,6 +5750,7 @@ static Expr* builtin_integrate_body(Expr* res) {
     int pin_saved = integrate_pin_set(method != METHOD_AUTOMATIC);
     bool cascade_nonelem = false;   /* a Trager/Bronstein certificate in this pass */
     bool trager_expired = false, bronstein_expired = false;   /* budget ran out: resume later */
+    bool trager_nested_expired = false;   /* the nested-radical stage's budget ran out */
     switch (method) {
         case METHOD_AUTOMATIC:
             /* Depth 1 only: a NESTED pass (a stage recursing into Integrate --
@@ -5867,9 +5907,11 @@ static Expr* builtin_integrate_body(Expr* res) {
             /* Nested radicals the stages above left open: Trager through the
              * unnesting pre-pass, ParallelMixedTower offered a short budget to
              * beat its answer (try_trager_nested).  A certificate ends the
-             * elementary stages below. */
+             * elementary stages below; an expired budget defers Trager's
+             * decision like the early stage's (the resumption below). */
             if (!g_integrate_no_special && !cascade_nonelem)
-                IP_STAGE(IP_TRAGERNESTED, try_trager_nested(effective_f, x, &cascade_nonelem));
+                IP_STAGE(IP_TRAGERNESTED, try_trager_nested(effective_f, x, &cascade_nonelem,
+                                                             &trager_nested_expired));
             /* After a decision procedure ran out of its budget (Trager and
              * Bronstein are complete on their class, so it was still on its way
              * to a verdict), ParallelMixedTower gets only PMT_AFTER_EXPIRY_PROBE
@@ -5878,13 +5920,18 @@ static Expr* builtin_integrate_body(Expr* res) {
              * corpus (803 integrals) the full run here took 45 s and closed
              * nothing on danger-d1-v-p/m, which Trager answers in 23 s -- both
              * were lost to the 60 s limit -- while the quick closes after an
-             * expiry (chebychev_5-vii, 1.2 s) fit in the probe.  Outermost
-             * Integrate only, as the resumption itself. */
-            bool dp_expired = (trager_expired || bronstein_expired) && g_integrate_depth == 1;
+             * expiry (chebychev_5-vii, 1.2 s) fit in the probe.  After the
+             * nested-radical stage's expiry the probe is
+             * PMT_AFTER_NESTED_EXPIRY_PROBE.  Outermost Integrate only, as the
+             * resumption itself. */
+            bool dp_expired = (trager_expired || bronstein_expired || trager_nested_expired)
+                              && g_integrate_depth == 1;
             bool pmt_ok = !g_integrate_no_special && !has_pseudoelliptic_radical(effective_f, x);
             if (pmt_ok && !cascade_nonelem) {
                 if (dp_expired)
-                    IP_STAGE(IP_PMT,  try_parallelmixedtower_probe(effective_f, x, PMT_AFTER_EXPIRY_PROBE));
+                    IP_STAGE(IP_PMT,  try_parallelmixedtower_probe(effective_f, x,
+                                          trager_nested_expired ? PMT_AFTER_NESTED_EXPIRY_PROBE
+                                                                : PMT_AFTER_EXPIRY_PROBE));
                 else
                     IP_STAGE(IP_PMT,  try_parallelmixedtower(effective_f, x, true));
             }
@@ -5913,6 +5960,8 @@ static Expr* builtin_integrate_body(Expr* res) {
                 if (bronstein_expired)
                     IP_STAGE(IP_RESUMED, try_cascade_resumed("Integrate`Bronstein", effective_f, x,
                                                              &cascade_nonelem));
+                if (trager_nested_expired)
+                    IP_STAGE(IP_RESUMED, try_trager_nested_resumed(effective_f, x, &cascade_nonelem));
             }
             /* ParallelMixedTower in full, deferred from above, once the resumed
              * method has also declined */
