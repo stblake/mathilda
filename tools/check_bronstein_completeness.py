@@ -101,8 +101,9 @@ BASELINE_M = {
     "TorsionModP:frame-root",        # Bronstein's specialised frame without a root of multiplicity prime to m (bronstein/Specialize.m); the Trager site is gone (dead: goodPrime keeps only primes with a frame centre) -> Phase 3
     # Trager completeness audit (v0.7045, TRAGER_PLAN.md): the general torsion's
     # resource limits, reported as incomplete instead of a silent decline
-    "TorsionGeneral:no-good-primes",  # fewer than two good primes with p^genus <= 4*10^7 (genus >= 13 at p = 5): a class number above the place-count range -> L-polynomial by another method, or orders without h
-    "TorsionGeneral:class-number",   # PlaceCounts declined at an accepted prime (not reached by any probe) -> as above
+    # (TorsionGeneral:no-good-primes is an internal invariant since the
+    # good-prime search lost its cap: TRAGER_PLAN.md, "The good-prime bound")
+    "TorsionGeneral:class-number",   # PlaceCounts declined at an accepted prime (not reached), or a first prime above the place-count range on a curve whose equation has algebraic constants (Tuitman runs on a lift) -> Tuitman over a number field
 }
 
 # rde_cert_mark reasons that are mathematical gaps of the C Risch DE (Phase 2).

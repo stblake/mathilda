@@ -595,6 +595,9 @@ generalTorsionFallback[f_, x_Symbol, method_String] := Module[{rad, b, n, p, q, 
     (* the general engine's own gap (no good primes at high genus) is the
        honest report, not the radical search's budget *)
     MatchQ[r, tragerFail["Unimplemented", __]], failToList[r],
+    (* the same for the bounded search of a restricted mode (the former-scope
+       options): its report, not the radical search's budget *)
+    MatchQ[r, tragerFail["Incomplete", _, KeyValuePattern["site" -> "TorsionGeneral:restricted-scan"]]], failToList[r],
     tragerFailQ[r], None,
     True,
       F = r /. Y -> b^(1/n);

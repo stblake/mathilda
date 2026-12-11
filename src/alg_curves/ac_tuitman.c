@@ -222,6 +222,7 @@ typedef struct TmData {
     fmpz_poly_struct* rfac;   /* lmask[t nlam + l]: lam_l occurs over a root of */
     char* lmask;              /* r_t (the projectors are built per factor)      */
     slong genus;
+    int pinned;               /* the shift of c["TuitmanBadPrimes"]: tried first */
     struct TmData* next;
 } TmData;
 
@@ -2522,8 +2523,16 @@ fmpz* ac_tuitman_lpoly(AcCurve* c, ulong p, slong* g_out) {
      * record already built first */
     slong cand[8];
     slong nc = 0;
-    for (TmData* T = c->ext[1]; T && nc < 4; T = T->next)
-        if (T->ok && tm_einf(NULL, c->f, T->a, p)) cand[nc++] = T->a;
+    /* the pinned shift first: c["TuitmanBadPrimes"] proves that its record
+     * meets every hypothesis at each p > n outside its bad set, so it must be
+     * tried whatever other records were cached since */
+    for (TmData* T = c->ext[1]; T; T = T->next)
+        if (T->pinned && T->ok && tm_einf(NULL, c->f, T->a, p)) { cand[nc++] = T->a; break; }
+    for (TmData* T = c->ext[1]; T && nc < 4; T = T->next) {
+        int seen = 0;
+        for (slong i = 0; i < nc; i++) if (cand[i] == T->a) seen = 1;
+        if (!seen && T->ok && tm_einf(NULL, c->f, T->a, p)) cand[nc++] = T->a;
+    }
     for (slong k = 0; nc < 6 && k < (slong)p; k++) {
         slong a = (k % 2 == 0) ? k / 2 : -(k + 1) / 2;
         int seen = 0;
@@ -2555,6 +2564,233 @@ fmpz* ac_tuitman_lpoly(AcCurve* c, ulong p, slong* g_out) {
     return out;
 }
 
+/* ================================================================== */
+/*  The bad primes of one record (c["TuitmanBadPrimes"])               */
+/* ================================================================== */
+/*
+ * For the record T of the shift a, a list of nonzero integers q_1..q_k such
+ * that every prime p > n dividing none of them satisfies every hypothesis
+ * tm_good_at and tm_run test at p (docs/notes/TRAGER_PLAN.md, "The good-prime
+ * bound", Theorem T):
+ *   - lc_y f(a) and disc_y f(a, y): f(a, y) of degree n and squarefree mod p
+ *     (tm_einf; the fibre over X = a, the points at infinity of the model);
+ *   - lc(r) and disc(r): r of the same degree and squarefree mod p (the removed
+ *     points stay distinct), so r' is invertible mod r and the factors r_t of r
+ *     stay coprime (the idempotents);
+ *   - the denominators of A, cst, M, Winv, gnum and the leading coefficients
+ *     of del and gden (every tm_q2p and leading-coefficient test);
+ *   - the denominators and the determinant of the leading matrix at infinity
+ *     (a unit mod p);
+ *   - lc(disc_Y Q): with r's roots distinct mod p and p > n the cover x has
+ *     good reduction (Beckmann), hence the same genus mod p; by Riemann-Hurwitz
+ *     (tame, infinity unramified) deg disc(O_p) = 2g - 2 + 2n = deg disc(O), and
+ *     deg disc_Y(Q mod p) = deg disc_Y(Q), so the index degrees agree
+ *     (tm_index_mod_p == sumdeg_vh);
+ *   - the eigenvalue differences i_l e_j - i_j e_l over one factor of r.
+ * The remaining checks of tm_run (Newton, the divisions, the residues, the
+ * functional equation, Weil, N_1) hold whenever the computation is right: a
+ * failure at such a prime is a bug of the kernel, and the caller reports it
+ * as one.  The record is pinned, so ac_tuitman_lpoly tries it first.
+ */
+static void tm_bad_push(fmpz** v, slong* len, slong* cap, const fmpz_t q) {
+    if (fmpz_is_zero(q) || fmpz_is_pm1(q)) return;
+    if (*len == *cap) {
+        *cap = *cap ? 2 * *cap : 16;
+        *v = flint_realloc(*v, sizeof(fmpz) * (size_t)*cap);
+    }
+    fmpz_init(*v + *len);
+    fmpz_abs(*v + *len, q);
+    (*len)++;
+}
+
+/* the p-independent conditions of tm_run on the record (they fail at every
+ * prime, so such a record is useless): del_m, gden_m | r^64, genus >= 1, and
+ * dim H^1(U) >= dim H^1(X') */
+static int tm_record_usable(const TmData* T) {
+    slong n = T->n, dr = fmpz_poly_degree(T->r);
+    if (!T->ok || T->genus < 1) return 0;
+    if (n * (dr - 1) + 1 < 2 * T->genus + n - 1) return 0;
+    int ok = 1;
+    fmpz_poly_t pw, q;
+    fmpz_poly_init(pw); fmpz_poly_init(q);
+    for (slong j = 0; ok && j < n; j++)
+        for (int pass = 0; pass < 2 && ok; pass++) {
+            const fmpz_poly_struct* den = pass == 0 ? T->del + j : T->gden + j;
+            fmpz_poly_one(pw);
+            int found = 0;
+            for (slong k = 0; k <= 64 && !found; k++) {
+                if (fmpz_poly_divides(q, pw, den)) found = 1;
+                else fmpz_poly_mul(pw, pw, T->r);
+            }
+            if (!found) ok = 0;
+        }
+    fmpz_poly_clear(pw); fmpz_poly_clear(q);
+    return ok;
+}
+
+/* the bad-prime list of the record T (NULL when a quantity that must be
+ * nonzero vanishes over Q: the record is then not used) */
+static fmpz* tm_bad_list(const TmData* T, const AcCurve* c, slong* out_len) {
+    slong n = T->n, len = 0, cap = 0;
+    fmpz* v = NULL;
+    int ok = 1;
+    fmpz_t q, L;
+    fmpz_init(q); fmpz_init_set_ui(L, 1);
+    /* f(a, y): degree n, squarefree */
+    {
+        fmpz_t fa;
+        fmpz_init_set_si(fa, T->a);
+        fmpz_poly_t fy;
+        fmpz_poly_init(fy);
+        for (slong i = 0; i <= n; i++) {
+            fmpz_poly_evaluate_fmpz(q, c->f->c + i, fa);
+            fmpz_poly_set_coeff_fmpz(fy, i, q);
+        }
+        if (fmpz_poly_degree(fy) != n) ok = 0;
+        else {
+            tm_bad_push(&v, &len, &cap, fy->coeffs + n);
+            fmpz_poly_discriminant(q, fy);
+            if (fmpz_is_zero(q)) ok = 0;
+            else tm_bad_push(&v, &len, &cap, q);
+        }
+        fmpz_poly_clear(fy);
+        fmpz_clear(fa);
+    }
+    /* r */
+    if (ok) {
+        slong dr = fmpz_poly_degree(T->r);
+        tm_bad_push(&v, &len, &cap, T->r->coeffs + dr);
+        fmpz_poly_discriminant(q, T->r);
+        if (fmpz_is_zero(q)) ok = 0;
+        else tm_bad_push(&v, &len, &cap, q);
+    }
+    /* the denominators of the exact data, and the leading coefficients of
+     * the row denominators (one lcm, one product) */
+    if (ok) {
+        for (slong i = 0; i < n * n; i++) {
+            fmpz_lcm(L, L, fmpq_poly_denref(T->A + i));
+            fmpz_lcm(L, L, fmpq_poly_denref(T->M + i));
+            fmpz_lcm(L, L, fmpq_poly_denref(T->Winv + i));
+        }
+        for (slong i = 0; i < n * n * n; i++) fmpz_lcm(L, L, fmpq_poly_denref(T->cst + i));
+        for (slong i = 0; i < n; i++) {
+            fmpz_lcm(L, L, fmpq_poly_denref(T->gnum + i));
+            tm_bad_push(&v, &len, &cap, T->del[i].coeffs + fmpz_poly_degree(T->del + i));
+            tm_bad_push(&v, &len, &cap, T->gden[i].coeffs + fmpz_poly_degree(T->gden + i));
+        }
+    }
+    /* the leading matrix at infinity: p-integral and invertible mod p */
+    if (ok) {
+        fmpq* row = _fmpq_vec_init(n);
+        fmpq_mat_t Lm;
+        fmpq_mat_init(Lm, n, n);
+        for (slong d = 0; d < n; d++) {
+            tm_row_inf(row, T, d);
+            for (slong k = 0; k < n; k++) {
+                fmpz_lcm(L, L, fmpq_denref(row + k));
+                fmpq_set(fmpq_mat_entry(Lm, d, k), row + k);
+            }
+        }
+        fmpq_t det;
+        fmpq_init(det);
+        fmpq_mat_det(det, Lm);
+        if (fmpq_is_zero(det)) ok = 0;
+        else {
+            tm_bad_push(&v, &len, &cap, fmpq_numref(det));
+            tm_bad_push(&v, &len, &cap, fmpq_denref(det));
+        }
+        fmpq_clear(det);
+        fmpq_mat_clear(Lm);
+        _fmpq_vec_clear(row, n);
+    }
+    tm_bad_push(&v, &len, &cap, L);
+    /* lc(disc_Y Q): the index degree mod p (Riemann-Hurwitz, above) */
+    if (ok) {
+        fmpz_poly_t d;
+        fmpz_poly_init(d);
+        if (!ac_bpoly_disc_y(d, T->Q) || fmpz_poly_is_zero(d)) ok = 0;
+        else tm_bad_push(&v, &len, &cap, d->coeffs + fmpz_poly_degree(d));
+        fmpz_poly_clear(d);
+    }
+    /* the eigenvalue differences over one factor of r */
+    for (slong f = 0; ok && f < T->nfac; f++)
+        for (slong i = 0; i < T->nlam; i++)
+            for (slong j = i + 1; j < T->nlam; j++) {
+                if (!T->lmask[f * T->nlam + i] || !T->lmask[f * T->nlam + j]) continue;
+                fmpz_set_si(q, T->lam_i[i] * T->lam_e[j] - T->lam_i[j] * T->lam_e[i]);
+                if (fmpz_is_zero(q)) ok = 0;
+                else tm_bad_push(&v, &len, &cap, q);
+            }
+    fmpz_clear(q); fmpz_clear(L);
+    if (!ok) {
+        for (slong i = 0; i < len; i++) fmpz_clear(v + i);
+        flint_free(v);
+        return NULL;
+    }
+    *out_len = len;
+    if (!v) v = flint_malloc(sizeof(fmpz));
+    return v;
+}
+
+static Expr* tm_fmpz_expr(const fmpz_t z) {
+    if (fmpz_fits_si(z)) return expr_new_integer((int64_t)fmpz_get_si(z));
+    mpz_t m;
+    mpz_init(m);
+    fmpz_get_mpz(m, z);
+    Expr* e = expr_new_bigint_from_mpz(m);
+    mpz_clear(m);
+    return e;
+}
+
+/* c["TuitmanBadPrimes"]: {a, {q_1, ..., q_k}} for the first shift a (0, -1,
+ * 1, -2, ...) whose record is usable, pinned for ac_tuitman_lpoly; every
+ * prime p > n dividing no q_i meets Tuitman's hypotheses on that record.
+ * Unevaluated when no usable record is found among the first shifts. */
+static Expr* prop_tm_bad_primes(AcCurve* c, Expr* const* r, size_t nr) {
+    (void)r; (void)nr;
+    slong n = c->f->len - 1;
+    if (n < 2) return NULL;
+    int builds = 0;
+    for (slong k = 0; k < 64 && builds < 6; k++) {
+        if (tc_deadline_passed()) return NULL;
+        slong a = (k % 2 == 0) ? k / 2 : -(k + 1) / 2;
+        /* f(a, y) of degree n and squarefree over Q before any build */
+        {
+            fmpz_t fa, q;
+            fmpz_init_set_si(fa, a); fmpz_init(q);
+            fmpz_poly_t fy;
+            fmpz_poly_init(fy);
+            for (slong i = 0; i <= n; i++) {
+                fmpz_poly_evaluate_fmpz(q, c->f->c + i, fa);
+                fmpz_poly_set_coeff_fmpz(fy, i, q);
+            }
+            int sq = fmpz_poly_degree(fy) == n;
+            if (sq) { fmpz_poly_discriminant(q, fy); sq = !fmpz_is_zero(q); }
+            fmpz_poly_clear(fy);
+            fmpz_clear(fa); fmpz_clear(q);
+            if (!sq) continue;
+        }
+        int had = 0;
+        for (TmData* T = c->ext[1]; T; T = T->next) if (T->a == a) had = 1;
+        if (!had) builds++;
+        TmData* T = tm_data_get(c, a);
+        if (!tm_record_usable(T)) continue;
+        slong len = 0;
+        fmpz* v = tm_bad_list(T, c, &len);
+        if (!v) continue;
+        for (TmData* U = c->ext[1]; U; U = U->next) U->pinned = 0;
+        T->pinned = 1;
+        Expr** items = malloc(sizeof(Expr*) * (size_t)(len > 0 ? len : 1));
+        for (slong i = 0; i < len; i++) items[i] = tm_fmpz_expr(v + i);
+        Expr* qs = ac_list(items, (size_t)len);
+        free(items);
+        for (slong i = 0; i < len; i++) fmpz_clear(v + i);
+        flint_free(v);
+        return ac_fn(SYM_List, 2, expr_new_integer((int64_t)a), qs);
+    }
+    return NULL;
+}
+
 /* the line of the last failed step (a debugging aid for the test suite) */
 int ac_tuitman_last_fail(void) { return tm_last_fail; }
 
@@ -2566,6 +2802,7 @@ static Expr* prop_tm_last_fail(AcCurve* c, Expr* const* r, size_t n) {
 
 void ac_tuitman_register(void) {
     ac_register_property("TuitmanLastFail", NULL, prop_tm_last_fail, 0, 0, NULL);
+    ac_register_property("TuitmanBadPrimes", NULL, prop_tm_bad_primes, 0, 0, NULL);
 }
 
 #else

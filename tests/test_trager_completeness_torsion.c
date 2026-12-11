@@ -92,9 +92,8 @@ static void test_verdicts(void) {
      * certificates, each confirmed by the radical engine on the Kummer split
      * (y^4 - 2 (a + b) y^2 + (a - b)^2) */
     TR_TRUE("(tcV2 = y^4 - 2 (x^3 + x + 2) y^2 + (x^3 - x)^2; tcBoth[Hold[Trager`TragerIntegrateCurve[1/((x - 2) y), {tcV2, y}, x]]])"
-            " === {{\"implementation incomplete\", \"general torsion: no good primes in range "
-            "(the class group at the first prime is computed for p^genus <= 4*10^7 by place counts, and above that by p-adic cohomology -- "
-            "Kedlaya, Gaudry-Guerel, Tuitman -- whose hypotheses failed at every prime tried)\"}, \"NONELEM\"}");
+            " === {{\"implementation incomplete\", \"general torsion: no good primes in the bounded search of a restricted mode "
+            "(the inert-frame preference or the former-scope options; the default scan is complete)\"}, \"NONELEM\"}");
     TR_TRUE("tcCls[Trager`TragerIntegrate[(Sqrt[x^3 + 1] - Sqrt[x + 1])/((x - 2) (x^3 - x)), x]] === \"NONELEM\"");
     /* formerly over 120 s (no frame, no small multiple), now ~1-5 s */
     TR_TRUE("tcCls[Trager`TragerIntegrateCurve[x/((x^2 + 3) y), {tcV2, y}, x]] === \"NONELEM\"");

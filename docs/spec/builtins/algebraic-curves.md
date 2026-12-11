@@ -402,6 +402,21 @@ Out[4]= {9, 27}
     (`tests/test_alg_curves_tuitman.c`).
   - Genus 13 (`y^3 + x y + x^14 + x + 1`) takes 10 s at p = 11; genus 3 to 6
     take 0.2 to 6 s at p = 5 to 13.
+- `c["TuitmanBadPrimes"]` (v0.7068) is `{a, {q_1, ..., q_k}}`
+  for the first shift a (0, -1, 1, ...) whose exact record is usable. At every odd
+  prime p > n that divides no q_i, Tuitman's algorithm meets all its hypotheses on
+  that record (`docs/notes/TRAGER_PLAN.md`, "The good-prime bound", Theorem T).
+  - The q_i are:
+    - lc and disc of f(a, y) and of r;
+    - the denominators of the exact data and of the leading matrix at infinity, and
+      that matrix's determinant;
+    - the leading coefficients of the row denominators;
+    - `lc(disc_Y Q)`;
+    - the eigenvalue differences.
+  - The record is pinned: `c["LPolynomial", Modulus -> p]` tries it first.
+  - Trager's general torsion reads the list to tell a bad prime, which it skips, from
+    a kernel failure at a good one, which it reports as an internal error.
+  - Unevaluated when no usable record is found.
 
 ```mathematica
 In[5]:= AlgebraicCurve[y^2 - x^3 - x - 1, {x, y}]["LPolynomial", Modulus -> 5]

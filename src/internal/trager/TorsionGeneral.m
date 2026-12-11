@@ -54,7 +54,7 @@ generalClassNumber[g_, y_Symbol, z_Symbol, p_Integer, genus_Integer, f_Integer] 
   h];
 
 generalLPolynomial::usage = "generalLPolynomial[g, y, z, p, genus] is the coefficient list {a_0 = 1, a_1, ..., a_(2 genus)} of the L-polynomial L(T) = Prod_i (1 - alpha_i T) of the curve g(z, y) = 0 reduced mod p (the numerator of its zeta function), from the counts N_1..N_genus of places of degree 1 over GF(p^k) (c[\"PlaceCounts\", genus, Modulus -> p], src/alg_curves/ac_zeta.c) by Newton's identities and the functional equation a_(2g-k) = p^(g-k) a_k; None when the counts are not available (p^genus > 4*10^7, or the counting declined).";
-generalLPolynomial[g_, y_Symbol, z_Symbol, p_Integer, genus_Integer] := Module[{Nk, s, a},
+generalLPolynomial[g0_, y_Symbol, z_Symbol, p_Integer, genus_Integer] := Module[{Nk, s, a, g = gfMod[g0, p], gm},
   (* a hyperelliptic or superelliptic curve above the place-count range:
      Kedlaya's algorithm (Gaudry-Guerel for y^m)
      (c["LPolynomial", Modulus -> p], src/alg_curves/ac_kedlaya.c), polynomial
@@ -70,6 +70,17 @@ generalLPolynomial[g_, y_Symbol, z_Symbol, p_Integer, genus_Integer] := Module[{
     a = Quiet[AlgebraicCurve[g, {z, y}]["LPolynomial", Modulus -> p,
       If[TrueQ[tragerOption["KedlayaMixed"]] || !kedlayaCurveQ[g, y], "Automatic", "Squarefree"]]];
     If[VectorQ[a, IntegerQ] && Length[a] === 2 genus + 1, Return[a, Module]];
+    (* the lift g of the reduction is a curve over Q of its own, whose exact
+       data Tuitman's algorithm reads: it can fail the hypotheses at a prime
+       of good reduction (a lift of a singular model need not keep its
+       singularities).  A curve over Q has one model for every prime, the
+       rational model (generalClassNumberCurve), on which Theorem T of
+       TRAGER_PLAN.md guarantees an answer outside c["TuitmanBadPrimes"]; the
+       L-polynomial is that of the reduction either way *)
+    gm = generalClassNumberCurve[g0, y, z, p];
+    If[gm =!= None && gm =!= g && TrueQ[tragerOption["KedlayaMixed"]],
+      a = Quiet[AlgebraicCurve[gm, {z, y}]["LPolynomial", Modulus -> p, "Automatic"]];
+      If[VectorQ[a, IntegerQ] && Length[a] === 2 genus + 1, Return[a, Module]]];
     Return[None, Module]];
   If[p^genus > 4*10^7, Return[None, Module]];
   Nk = Quiet[AlgebraicCurve[g, {z, y}]["PlaceCounts", genus, Modulus -> p]];
@@ -233,38 +244,38 @@ generalModPData[ctx_Association, p_Integer] := Module[
   {B = ctx["B"], m, rho, rp, Fq, f, alphas, polys, fr, Fp = fieldGF[p], Bp, u, V, z, Y, rexpr, ru, el, dens, Dnp, Gp, nrm, disc, Z = ctx["Z"],
    deltas, h, R = ctx["R"]},
   m = B["m"]; z = B["x"]; Y = B["y"];
-  If[p <= m, Return[None, Module]];
+  If[p <= m, Return[gmNone["bound"], Module]];
   (* the constant field's prime of degree 1, as goodPrime requires: Q(i) needs
      p = 1 mod 4, radical constants a degree-1 prime of their field (gfMod
      reduces every constant through it) *)
-  If[TrueQ[tragerConstantI] && Mod[p, 4] =!= 1, Return[None, Module]];
-  If[tragerAlgConstants =!= {} && gfConstRoot[p] === None, Return[None, Module]];
+  If[TrueQ[tragerConstantI] && Mod[p, 4] =!= 1, Return[gmNone["constant"], Module]];
+  If[tragerAlgConstants =!= {} && gfConstRoot[p] === None, Return[gmNone["constant"], Module]];
   (* the residue data *)
-  If[!denominatorsPrimeToQ[{ctx["r"], R}, p], Return[None, Module]];
+  If[!denominatorsPrimeToQ[{ctx["r"], R}, p], Return[gmNone["B"], Module]];
   If[R =!= 1 && (!nonzeroModQ[Discriminant[R, Z], p] || !nonzeroModQ[R /. Z -> 0, p] ||
-                 !nonzeroModQ[Coefficient[R, Z, Exponent[R, Z]], p]), Return[None, Module]];
+                 !nonzeroModQ[Coefficient[R, Z, Exponent[R, Z]], p]), Return[gmNone["B"], Module]];
   rp = residuePrimeModP[ctx["K"], p];
-  If[rp === None, Return[None, Module]];
+  If[rp === None, Return[gmNone["residue"], Module]];
   rho = rp["rho"]; Fq = rp["F"]; f = fieldDegree[Fq];
   (* the residue divisors as monic factors over K: a residue alpha is Z - alpha
      (the Q-basis construction), a factor f_k of R over Q(gamma) itself (the
      trace certificate); their reductions must stay squarefree, coprime and
      free of the root 0 *)
   polys = If[KeyExistsQ[ctx, "polys"], ctx["polys"], (Z - #) & /@ ctx["roots"]];
-  If[!denominatorsPrimeToQ[polys, p], Return[None, Module]];
+  If[!denominatorsPrimeToQ[polys, p], Return[gmNone["B"], Module]];
   alphas = Table[Expand[Sum[reduceResidueTo[Fq, ctx["K"], Coefficient[pf, Z, i], rho] Z^i, {i, 0, Exponent[pf, Z]}]], {pf, polys}];
   If[MemberQ[kc[Fq, # /. Z -> 0] & /@ alphas, 0] ||
-     kDeg[Fq, kGCD[Fq, kc[Fq, Times @@ alphas], kc[Fq, D[Times @@ alphas, Z]], Z], Z] > 0, Return[None, Module]];
+     kDeg[Fq, kGCD[Fq, kc[Fq, Times @@ alphas], kc[Fq, D[Times @@ alphas, Z]], Z], Z] > 0, Return[gmNone["B"], Module]];
   (* the frame and the reduced curve: same genus, absolutely irreducible *)
   fr = generalFrameModP[B, ctx["Dn"], p];
-  If[fr === None, Return[None, Module]];
+  If[fr === None, Return[gmNone["frame"], Module]];
   Bp = fr["Bp"]; u = fr["u"]; V = fr["V"];
-  If[Bp["genus"] =!= B["genus"] || Bp["dimL1"] =!= 1, Return[None, Module]];
+  If[Bp["genus"] =!= B["genus"] || Bp["dimL1"] =!= 1, Return[gmNone["genus"], Module]];
   (* over GF(p^f) an inert place of degree m splits into gcd(m, f) places:
      the unit-leading reduction of the split frame then applies *)
   If[f > 1 && !KeyExistsQ[Bp, "infUnit"],
     Bp = generalFrameModPSplit[Bp, fr["gb"], fr["gy"], fr["k"], p];
-    If[Bp === None, Return[None, Module]]];
+    If[Bp === None, Return[gmNone["split"], Module]]];
   (* the remainder r dz in the frame: z = b + 1/u, Y = V/u^k, dz = -du/u^2 *)
   rexpr = afToY[B, ctx["r"], Y];
   ru = If[fr["b"] === Infinity,
@@ -284,7 +295,7 @@ generalModPData[ctx_Association, p_Integer] := Module[
         If[kDeg[Fq, kGCD[Fq, Da, disc, u], u] <= 0, 1, m]]],
     {i, Length[alphas]}];
   (* each reduced divisor has the degree of its characteristic-0 counterpart *)
-  If[(idealNormDegree[Fq, Bp, #] & /@ deltas) =!= ctx["degs"], Return[None, Module]];
+  If[(idealNormDegree[Fq, Bp, #] & /@ deltas) =!= ctx["degs"], Return[gmNone["degrees"], Module]];
   (* the class number: now when its place counts are cheap (as before), on
      demand otherwise (generalModPClassNumber) -- an order found by the small
      multiples, or a prime used only to confirm an order (generalOrderModPGiven),
@@ -298,9 +309,9 @@ generalModPData[ctx_Association, p_Integer] := Module[
   h = If[TrueQ[tragerOption["LazyClassNumber"]] && p^B["genus"] > tragerOption["EagerClassNumberMaxOrder"],
     If[p^B["genus"] > 4*10^7 && !TrueQ[tragerOption["SecondPrimeUnbounded"]] &&
        !generalKedlayaRecordQ[<|"B" -> B|>, p], None, Missing["Lazy"]],
-    generalClassNumberMemo[gfMod[B["g"], p], Y, z, p, B["genus"], f]];
-  If[h === None, Return[None, Module]];
-  <|"p" -> p, "F" -> Fq, "f" -> f, "Bp" -> Bp, "deltas" -> deltas, "h" -> h, "g" -> gfMod[B["g"], p], "Y" -> Y, "z" -> z,
+    generalClassNumberMemo[B["g"], Y, z, p, B["genus"], f]];
+  If[h === None, Return[gmNone["range"], Module]];
+  <|"p" -> p, "F" -> Fq, "f" -> f, "Bp" -> Bp, "deltas" -> deltas, "h" -> h, "g" -> B["g"], "Y" -> Y, "z" -> z,
     "genus" -> B["genus"]|>];
 
 generalModPClassNumber::usage = "generalModPClassNumber[md] is the class number h of the reduced curve of md (generalModPData): md[\"h\"] when it was computed with the prime, otherwise generalClassNumber now (memoised on the curve and prime). A Decline when the place counts are not available.";
@@ -413,7 +424,95 @@ generalOrderModPGiven[md_Association, c_List, op_Integer, p_Integer] := Module[
   (* p^b is the p-part of o_q: q^a M is prime to p *)
   {M, p^b}];
 
-generalGoodPrimes::usage = "generalGoodPrimes[ctx, k] is a list of k reductions (generalModPData) at the least good primes, in increasing order. The residue field is reduced at primes of degree 1 first, as before; only when fewer than k such primes exist in range, and the caller allows it (generalExtensionFallback), is the search repeated with primes of higher degree allowed (residuePrimeModP, GF(p^f): the package routines over it are far slower than the native GF(p) kernels, so they serve to turn a decline into a verdict, never to replace a prime of degree 1). Unimplemented when even then fewer exist below the search bound.";
+(* -------------------------------------------------------------------------- *)
+(* The good-prime bound (docs/notes/TRAGER_PLAN.md, "The good-prime bound").  *)
+(*                                                                            *)
+(* Every condition generalModPData tests at p is of one of three kinds:        *)
+(*   density -- p = 1 mod 4 under I, a degree-1 prime of the constant field,  *)
+(*              a degree-1 prime of the residue field compatible with it: met *)
+(*              by every prime that splits completely in the Galois closure L *)
+(*              of K(constants, i), a set of density 1/[L:Q] (Chebotarev);    *)
+(*   finite  -- the denominators and leading coefficients, disc R, R(0), the  *)
+(*              reduced residues squarefree and nonzero, disc mu: each fails  *)
+(*              only at the primes dividing one nonzero number;               *)
+(*   derived -- the frame (a split point), the genus and absolute             *)
+(*              irreducibility of the reduction, the degrees of the reduced   *)
+(*              residue divisors, the class number at a first prime above the *)
+(*              place-count range (Tuitman's algorithm): implied at every p > *)
+(*              P0 outside the finite set of generalCurveBound (and, for the  *)
+(*              class number, of c["TuitmanBadPrimes"]).                      *)
+(* So the scan needs no bound: it ends at the first k good primes, which      *)
+(* exist.  The bad sets are a filter, not a trust assumption: every condition *)
+(* is still tested at every prime, and a derived condition failing at a prime *)
+(* outside the bad set is a bug of the derivation (throwInternal), never a     *)
+(* silent decline.  A prime in a bad set is still tried (it may well be good: *)
+(* the bound is sufficient, not necessary), so the primes chosen -- and every *)
+(* verdict -- are those of the former scan.                                   *)
+(*                                                                            *)
+(* Three searches are outside the theorem and keep a bound, each with a       *)
+(* complete alternative or an explicit report: the inert-frame preference of  *)
+(* the Q-basis construction (generalSplitFrameAllowed = False; the split      *)
+(* frames are the complete fallback), the former-scope options (a test hook), *)
+(* and a curve whose equation carries algebraic constants above the place-   *)
+(* count range, where Tuitman's algorithm is run on a lift of the reduction   *)
+(* (a model over Q of a different curve): TorsionGeneral:class-number.        *)
+(* -------------------------------------------------------------------------- *)
+
+generalModPWhy::usage = "generalModPWhy is the reason of the last None returned by generalModPData: \"bound\" (p <= n), \"constant\" or \"residue\" (a density condition), \"B\" (a finite condition), \"frame\", \"genus\", \"split\", \"degrees\" (derived conditions) or \"range\" (no class number in range under the former-scope options).";
+generalModPWhy = None;
+gmNone::usage = "gmNone[why] records why in generalModPWhy and is None (generalModPData's failure value).";
+gmNone[why_String] := (generalModPWhy = why; None);
+
+tragerOption["UnguaranteedPrimeTries"] = 60;
+
+generalRationalModel::usage = "generalRationalModel[g, y, z] is {G, s}: G = s g the primitive integral multiple of the curve g(z, y) when its coefficients are rational (s rational), or None when g carries algebraic constants. At every p prime to s and to the denominators of g, G mod p is a unit multiple of g mod p: the same curve.";
+generalRationalModel[g_, y_Symbol, z_Symbol] := generalRationalModel[g, y, z] = Module[{cs, d, c},
+  cs = Flatten[CoefficientList[Expand[g], {z, y}]];
+  If[!AllTrue[cs, MatchQ[#, _Integer | _Rational] &], Return[None, Module]];
+  d = LCM @@ Denominator[cs]; c = GCD @@ (d cs);
+  {Expand[d g/c], d/c}];
+
+generalClassNumberCurve::usage = "generalClassNumberCurve[g, y, z, p] is the rational model of the curve g (generalRationalModel) when g is over Q and p is prime to its scaling and to the denominators of g -- then its reduction is a unit multiple of g mod p, the same curve, and one model serves every prime, so Tuitman's exact data are built once and c[\"TuitmanBadPrimes\"] applies -- or None.";
+generalClassNumberCurve[g_, y_Symbol, z_Symbol, p_Integer] := Module[{rm = generalRationalModel[g, y, z]},
+  If[rm =!= None && Mod[Numerator[rm[[2]]] Denominator[rm[[2]]], p] =!= 0 && denominatorsPrimeToQ[g, p],
+    rm[[1]], None]];
+
+generalCurveBound::usage = "generalCurveBound[ctx] is the finite data of the derived conditions of generalModPData on the record ctx[\"B\"] and the remainder's denominator ctx[\"Dn\"]: <|\"q\" -> the quantities whose reduction must be nonzero (lc_z of lc_y(g), and lc_z(h), disc_z(h) for h the squarefree part of lc_y(g) disc_y(g) Dn), \"P0\" -> Max[n, deg h]|>, or None when the data degenerate (h = 0 or disc h = 0: no classification). Theorem G of TRAGER_PLAN.md: at a prime p > P0 at which every q is nonzero and the finite conditions hold, the reduction has a split frame, the same genus, is absolutely irreducible, and its residue divisors have their degrees.";
+generalCurveBound[ctx_Association] := generalCurveBoundMemo[ctx["B"]["g"], ctx["B"]["y"], ctx["B"]["x"], ctx["B"]["m"], ctx["Dn"]];
+generalCurveBoundMemo::usage = "generalCurveBoundMemo[g, y, z, n, Dn] is generalCurveBound for the record curve g(z, y) of degree n in y and the denominator Dn, memoised.";
+generalCurveBoundMemo[g_, y_Symbol, z_Symbol, m_Integer, Dn_] := generalCurveBoundMemo[g, y, z, m, Dn] = Module[{lcy, H, h, dh},
+  lcy = Coefficient[g, y, m];
+  H = Expand[lcy Discriminant[g, y] Dn];
+  If[H === 0 || !PolynomialQ[H, z], Return[None, Module]];
+  h = If[FreeQ[H, z], H, Expand[Together[H/PolynomialGCD[H, D[H, z]]]]];
+  If[!PolynomialQ[h, z], Return[None, Module]];
+  dh = If[Exponent[h, z] >= 1, Discriminant[h, z], 1];
+  If[dh === 0, Return[None, Module]];
+  <|"q" -> {Coefficient[lcy, z, Exponent[lcy, z]], Coefficient[h, z, Exponent[h, z]], dh},
+    "P0" -> Max[m, Exponent[h, z]]|>];
+
+generalCurveGoodQ::usage = "generalCurveGoodQ[ctx, p] is True when p lies outside the finite bad set of generalCurveBound: p > P0, the coefficients of the record's curve and of the quantities q are p-integral and every q is nonzero mod p (at the constant field's chosen degree-1 prime).";
+generalCurveGoodQ[ctx_Association, p_Integer] := Module[{cb = generalCurveBound[ctx]},
+  cb =!= None && p > cb["P0"] && denominatorsPrimeToQ[{ctx["B"]["g"], ctx["Dn"], cb["q"]}, p] &&
+    AllTrue[cb["q"], nonzeroModQ[#, p] &]];
+
+generalTuitmanBound::usage = "generalTuitmanBound[g, y, z] is c[\"TuitmanBadPrimes\"] of the curve g(z, y) = 0 over Q, {a, {q_1, ...}}: Tuitman's algorithm meets its hypotheses (and its pinned record is tried first) at every prime p > deg_y g dividing no q_i (Theorem T of TRAGER_PLAN.md). None when no usable record exists.";
+generalTuitmanBound[g_, y_Symbol, z_Symbol] := generalTuitmanBound[g, y, z] =
+  With[{r = Quiet[AlgebraicCurve[g, {z, y}]["TuitmanBadPrimes"]]},
+    If[MatchQ[r, {_Integer, {___Integer}}], r, None]];
+
+generalKernelModeQ::usage = "generalKernelModeQ[] is True under the options with which the class number at a first prime above the place-count range comes from the p-adic kernels with Tuitman's algorithm as the complete fallback (the defaults): KedlayaLPolynomial, TuitmanLPolynomial and KedlayaMixed (the \"Automatic\" kernel) True, and KedlayaAbove at most the place-count range.";
+generalKernelModeQ[] := TrueQ[tragerOption["KedlayaLPolynomial"]] && TrueQ[tragerOption["TuitmanLPolynomial"]] &&
+  TrueQ[tragerOption["KedlayaMixed"]] && TrueQ[tragerOption["KedlayaAbove"] <= 4*10^7];
+
+generalScanModeQ::usage = "generalScanModeQ[] is True when the good-prime scan is complete (Theorem S of TRAGER_PLAN.md): the defaults -- split frames allowed (tragerOption[\"SplitFrame\"], generalSplitFrameAllowed), the second prime unbounded, and generalKernelModeQ.";
+generalScanModeQ[] := TrueQ[tragerOption["SplitFrame"]] && TrueQ[generalSplitFrameAllowed] &&
+  TrueQ[tragerOption["SecondPrimeUnbounded"]] && generalKernelModeQ[];
+
+generalDeadlineQ::usage = "generalDeadlineQ[] is True when the innermost TimeConstrained budget has run out (a kernel that stopped for it proves nothing about the prime).";
+generalDeadlineQ[] := With[{t = Internal`TimeConstrainedRemaining[]}, NumericQ[t] && t <= 0];
+
+generalGoodPrimes::usage = "generalGoodPrimes[ctx, k] is a list of k reductions (generalModPData) at the least good primes, in increasing order. The residue field is reduced at primes of degree 1 first, as before; only when fewer than k such primes are found, and the caller allows it (generalExtensionFallback), is the search repeated with primes of higher degree allowed (residuePrimeModP, GF(p^f)). Under the default options the scan is complete (generalGoodPrimesScan) and fewer than k is an internal error; a bounded search outside the theorem reports TorsionGeneral:class-number (a curve with algebraic constants in its equation, no class number at a first prime above the place-count range) or Incomplete (the inert-frame preference, the former-scope options).";
 generalGoodPrimes[ctx_Association, k_Integer, p0_Integer : 0] := Module[{r},
   (* with the native GF(p^f) kernels the extension primes are cheap: allowed in
      the first scan (tragerOption["ResidueExtensionFirst"]), so a small prime of
@@ -421,38 +520,79 @@ generalGoodPrimes[ctx_Association, k_Integer, p0_Integer : 0] := Module[{r},
   r = Block[{generalResidueExtensionAllowed = TrueQ[tragerOption["ResidueExtensionFirst"]] &&
         TrueQ[tragerOption["ResidueExtension"]] && nativeQ[] && TrueQ[tragerOption["NativeGFq"]]},
     generalGoodPrimesScan[ctx, k, p0]];
-  If[Length[r] < k && TrueQ[tragerOption["ResidueExtension"]] && TrueQ[generalExtensionFallback],
+  If[Length[r[[1]]] < k && TrueQ[tragerOption["ResidueExtension"]] && TrueQ[generalExtensionFallback],
     r = Block[{generalResidueExtensionAllowed = True}, generalGoodPrimesScan[ctx, k, p0]]];
-  If[Length[r] < k,
-    throwUnimplemented["TorsionGeneral:no-good-primes",
-      "general torsion: no good primes in range (the class group at the first prime is computed for p^genus <= 4*10^7 by place counts, and above that by p-adic cohomology -- Kedlaya, Gaudry-Guerel, Tuitman -- whose hypotheses failed at every prime tried)", <|"found" -> Length[r]|>]];
-  r];
+  If[Length[r[[1]]] < k,
+    Which[
+      r[[2]] === "kernel" && generalScanModeQ[],
+        throwUnimplemented["TorsionGeneral:class-number",
+          "general torsion: no class number at a first prime above the place-count range (the curve's equation has algebraic constants: Tuitman's algorithm takes a model over Q, and the lift of the reduction it was given failed its hypotheses at every prime tried)",
+          <|"found" -> Length[r[[1]]], "tried" -> r[[3]]|>],
+      generalScanModeQ[],
+        (* Theorem S: under the defaults the scan ends only with k primes *)
+        throwInternal["TorsionGeneral:no-good-primes", <|"found" -> Length[r[[1]]], "stop" -> r[[2]]|>],
+      True,
+        throwIncomplete["general torsion: no good primes in the bounded search of a restricted mode (the inert-frame preference or the former-scope options; the default scan is complete)",
+          <|"found" -> Length[r[[1]]], "stop" -> r[[2]], "site" -> "TorsionGeneral:restricted-scan"|>]]];
+  r[[1]]];
 
-generalGoodPrimesScan::usage = "generalGoodPrimesScan[ctx, k, p0] is the search of generalGoodPrimes: up to k reductions at the least good primes above p0 (fewer when the range -- 60 primes, p^genus <= 4*10^7 -- runs out).";
-generalGoodPrimesScan[ctx_Association, k_Integer, p0_Integer] := Module[{found = {}, p = NextPrime[Max[ctx["B"]["m"], p0]], md, tries = 0},
+generalGoodPrimesScan::usage = "generalGoodPrimesScan[ctx, k, p0] is the search of generalGoodPrimes: {found, stop, tried} with found up to k reductions at the least good primes above p0. Under the defaults (generalScanModeQ) it has no bound and ends with k reductions (Theorem S of TRAGER_PLAN.md: the good primes have positive density); a failure of a derived condition at a prime outside the bad set of generalCurveBound, or of the kernel's class number at a prime outside c[\"TuitmanBadPrimes\"], is an internal error. Outside the theorem the bound tragerOption[\"UnguaranteedPrimeTries\"] (60) remains: in a restricted mode (the inert-frame preference, the former-scope options) every prime tried counts, as in the former search; under the defaults only a kernel failure on a lifted model (or place counts declining in range) counts. stop names the last reason (None: the loop condition of a former-scope mode ended it).";
+generalGoodPrimesScan[ctx_Association, k_Integer, p0_Integer] := Module[
+  {found = {}, p = NextPrime[Max[ctx["B"]["m"], p0]], md, why, cn, ung = 0, stop = None, B = ctx["B"], gm, tb,
+   splitOK = TrueQ[tragerOption["SplitFrame"]] && TrueQ[generalSplitFrameAllowed], full = generalScanModeQ[]},
   (* the FIRST prime of a pair needs its class number (the exact order there,
-     generalOrderModP), so p^genus within the place-count range; the second
-     prime and a single screening prime (k = 1) read none (Weil bound,
-     generalOrderModPGiven) and may be as large as the search goes
-     (tragerOption["SecondPrimeUnbounded"]; False: every prime in range) *)
-  While[Length[found] < k && ++tries <= 60 &&
+     generalOrderModP): place counts for p^genus <= 4*10^7, the p-adic
+     kernels above; the second prime and a single screening prime (k = 1)
+     read none (Weil bound, generalOrderModPGiven) and may be as large as the
+     search goes (tragerOption["SecondPrimeUnbounded"]; False: every prime in
+     range).  Under the defaults the loop condition always holds (Tuitman's
+     algorithm takes every odd p > n) *)
+  While[Length[found] < k && ung < tragerOption["UnguaranteedPrimeTries"] &&
         (TrueQ[tragerOption["SecondPrimeUnbounded"]] && (Length[found] > 0 || k === 1) ||
-         p^ctx["B"]["genus"] <= 4*10^7 ||
-         (* a hyperelliptic or superelliptic record: the class number at any
-            odd prime by Kedlaya's algorithm (generalLPolynomial) *)
+         p^B["genus"] <= 4*10^7 ||
          generalKedlayaRecordQ[ctx, p]),
+    (* a restricted mode keeps the former search exactly: every prime tried
+       counts toward the bound (the same primes, the same cost) *)
+    If[!full, ung++; stop = "restricted"];
+    generalModPWhy = None;
     md = generalModPData[ctx, p];
-    (* a first prime above the place-count range must have its class number:
-       the p-adic L-polynomial can decline at a prime (no root of F mod p for
-       the model of a superelliptic curve of degree divisible by m, a check
-       that failed), and then the next prime is tried (memoised, so the order
-       search reuses it) *)
-    If[md =!= None && found === {} && p^ctx["B"]["genus"] > 4*10^7 &&
-       !IntegerQ[Quiet[catchTrager[generalModPClassNumber[md]]]],
-      md = None];
+    If[md === None,
+      why = generalModPWhy;
+      Which[
+        (* a derived condition: implied outside the bad set (Theorem G) *)
+        MemberQ[{"genus", "split", "degrees"}, why] || (why === "frame" && splitOK),
+          If[generalCurveGoodQ[ctx, p] && !generalDeadlineQ[],
+            throwInternal["generalGoodPrimeBound", <|"p" -> p, "why" -> why, "P0" -> generalCurveBound[ctx]["P0"]|>]],
+        (* no inert fibre where only inert frames are allowed; no class
+           number in range under the former-scope options: outside Theorem S *)
+        why === "frame" || why === "range",
+          If[full, ung++]; stop = why];
+      (* density, finite, below P0: the next prime *)
+      Null];
+    (* a first prime above the place-count range must have its class number
+       (memoised, so the order search reuses it) *)
+    If[md =!= None && found === {} && p^B["genus"] > 4*10^7,
+      cn = Quiet[catchTrager[generalModPClassNumber[md]]];
+      If[tragerFailQ[cn] && !tragerRetryableQ[cn], Throw[cn, "TragerFail"]];
+      If[!IntegerQ[cn],
+        md = None;
+        gm = generalRationalModel[B["g"], B["y"], B["x"]];
+        (* the bound applies to the model actually given to the kernel *)
+        tb = If[gm =!= None && generalKernelModeQ[] && generalClassNumberCurve[B["g"], B["y"], B["x"], p] =!= None,
+          generalTuitmanBound[gm[[1]], B["y"], B["x"]], None];
+        Which[
+          generalDeadlineQ[], Null,
+          (* Theorem T: Tuitman's algorithm (the complete fallback of the
+             "Automatic" kernel) meets its hypotheses outside its bad set *)
+          tb =!= None,
+            If[p > B["m"] && AllTrue[tb[[2]], Mod[#, p] =!= 0 &],
+              throwInternal["generalFirstPrimeKernel", <|"p" -> p, "shift" -> tb[[1]]|>]],
+          (* a lifted model (algebraic constants), no usable Tuitman record,
+             or the former-scope options *)
+          True, If[full, ung++]; stop = "kernel"]]];
     If[md =!= None, AppendTo[found, md]];
     p = NextPrime[p]];
-  found];
+  {found, stop, ung}];
 
 generalSplitFrameAllowed::usage = "generalSplitFrameAllowed (default True) lets generalFrameModP fall back to a split frame (tragerOption[\"SplitFrame\"]). The Q-basis construction blocks it to False for its first search, so that it keeps its former primes and, without them, the small multiples from images; the split frames serve there only when those find nothing (generalBasisLogPart).";
 generalSplitFrameAllowed = True;

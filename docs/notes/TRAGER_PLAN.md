@@ -557,23 +557,32 @@ It does not get "implementation incomplete", with one exception, listed under
 - The sites a bug would reach are `throwInternal`. They give "failed: internal ...",
   never a verdict.
 
-**Exceptions inside the class** (v0.7066): none by class of input.
+**Exceptions inside the class** (v0.7068): one, narrow.
 - The former exception -- `TorsionGeneral:no-good-primes` / `TorsionGeneral:class-number`
   on curves of genus >= 13 above the place-count range that are general plane curves or
   binomials with an exponent not prime to m -- is closed by Tuitman's algorithm (see
   "General plane curves: Tuitman's algorithm").
-- What remains of those two sites is a resource bound, not a missing method: the first
-  prime must be one where the kernel's hypotheses hold (above all, the branch points
-  stay distinct mod p), and the scan tries 60 primes. A curve whose removed points
-  collide modulo every one of them would still report the site. Such collisions happen
-  only at the finitely many primes dividing the discriminant of r, so this is a bound
-  on the search, and no audited input reaches it.
+- The good-prime search is complete: it has no cap, and it provably ends ("The
+  good-prime bound", Theorems G, T, S). Every condition it tests holds outside an
+  explicit finite set of primes (`generalCurveBound`, `c["TuitmanBadPrimes"]`), or on a
+  set of positive density (Chebotarev). `TorsionGeneral:no-good-primes` is an internal
+  invariant (`throwInternal`). A failure outside the bad set is an internal error
+  (`generalGoodPrimeBound`, `generalFirstPrimeKernel`), never a decline.
+- What remains is one case: a curve whose *equation* carries algebraic constants, is
+  not of Kedlaya's shapes (degree 2 in y, a binomial), and has no good prime inside the
+  place-count range (genus about 13 or more). Tuitman's algorithm works over Q, so it
+  runs on a lift of the reduction, and a lift is a model of a different curve. There
+  the search keeps a bound and reports `TorsionGeneral:class-number`. No audited input
+  reaches it.
 - `TragerGeneral:constantFieldAnswer` is gone: both places are internal invariants,
   `curveZeroQ` being complete for algebraic constants.
 
 **The completeness claim now holds** for the class above: every algebraic integrand
 over Qbar(x) with algebraic-number constants gets a verified antiderivative or a
-certificate, up to resources (time, and the prime search bound just described).
+certificate, up to time. The one exception is the case just described: a high-genus
+curve whose equation has algebraic constants and is not of Kedlaya's shapes. For
+integrands written with radicals, and for curves over Q, the statement is
+unconditional: no search bound remains in the decision.
 
 **Outside the class, and how it is reported.**
 - Symbolic parameters (`Sqrt[x^3 + a]`). Phase 4.4 decides most of them. What it does
@@ -602,7 +611,9 @@ the sites: `TragerGeneral:constantFieldAnswer` is retired (dead -> internal);
 `TorsionGeneral:no-good-primes` is closed for radicals with mixed multiplicities whose
 exponents are prime to m, and stays open for general plane curves and for binomials
 with an exponent not prime to m (Tuitman). The completeness ratchet is 57 sites + 25 RDE
-paths. The table below is updated in place.
+paths. The table below is updated in place. **Update (v0.7068).**
+`TorsionGeneral:no-good-primes` is an internal invariant (the good-prime search has no
+cap, "The good-prime bound"); the ratchet is 56 sites + 25 RDE paths.
 
 Every `throwUnimplemented` site of `src/internal/trager/*.m` was probed again at v0.7056
 (unreleased: Trager completeness audit). The entry points were
@@ -643,8 +654,8 @@ outside it (symbolic parameters, transcendental constants, non-algebraic data).
 | TragerGeneral:constantFieldAnswer | GeneralPipeline.m (2 sites) | **dead -> internal** (v0.7062) | the conjugate interpolation is exact and curveZeroQ is complete for algebraic constants (RootReduce on each coefficient of a leftover remainder); a degree-1 component's rational integral always exists | IN |
 | TorsionModP:algebraic-constant | Field.m (2 sites) | **dead -> internal** | every caller takes p only with a degree-1 prime of the constant field; every entry declares its radical constants | IN |
 | TorsionModP:complex | Field.m | **dead -> internal** | the callers skip p != 1 mod 4 under Q(i) | IN |
-| TorsionGeneral:no-good-primes | TorsionGeneral.m | **fixed** (v0.7066): Kedlaya / Gaudry-Guerel / mixed kernels for degree 2 and binomials, Tuitman's algorithm for every other plane curve and for binomials with an exponent not prime to m; remains only as the bound of the 60-prime scan (every tried prime violating the kernel's hypotheses) | `x/((x^2 - 3) Sqrt[x^29 + 2 x + 3])`, `{y^2 - (x^41 + x + 1), y}`, `1/(x (x^15 + x + 1)^(1/3))`, `1/((x - 2) ((x^2 + 1)^2 (x^13 + x + 1))^(1/3))`, and now `1/((x - 2) y)` on `{y^3 + x y + x^14 + x + 1, y}` (genus 13, 19 s) are decided | IN: closed (resource bound only) |
-| TorsionGeneral:class-number | TorsionGeneral.m | not reached | a first prime above the range is admitted only with its class number in hand (generalGoodPrimesScan) | IN |
+| TorsionGeneral:no-good-primes | TorsionGeneral.m | **dead -> internal** (v0.7068): the search has no cap and provably ends (Theorems G, T, S of "The good-prime bound"); a derived failure outside the explicit bad set is internal `generalGoodPrimeBound` / `generalFirstPrimeKernel` | `1/((x - 1) y)` on `y^2 = x (x - M)(x - 2M)(x + M)(x - 3M)`, M the product of the odd primes up to 283 (formerly this site): not elementary, orders mod 293 and 307, 2.3 s; the Tuitman witnesses unchanged | IN: closed |
+| TorsionGeneral:class-number | TorsionGeneral.m (2 sites) | not reached | the lazy class number of an accepted prime (place counts declining at a good prime: not reached), and (v0.7068) a first prime above the place-count range on a curve whose equation has algebraic constants, not of Kedlaya's shapes: Tuitman's algorithm runs on a lift of the reduction, which Theorem T does not cover; bounded search (60 kernel failures) | IN: the one exception of the claim |
 
 **In-scope failures that were not sites** (each was "failed" or a false verdict,
 each fixed and asserted):
@@ -1436,6 +1447,241 @@ code path (the same first prime and Lagrange assertion), not by a dedicated witn
 prime above the place-count range for any plane curve, and `generalLPolynomial` takes
 the kernel ("Automatic", which also sends a binomial with an exponent not prime to m to
 Tuitman).
+
+### The good-prime bound (v0.7068)
+
+**The question.** The general torsion (`TorsionGeneral.m`) reduces a residue divisor
+modulo two good primes and compares the orders. Its prime search,
+`generalGoodPrimesScan`, tried at most 60 primes and then reported
+`TorsionGeneral:no-good-primes`. A cap of that kind is not a decision procedure: a curve
+whose bad primes include the first 60 odd primes would be left undecided, although
+good primes exist. This section shows that every condition the search tests fails
+only on an explicitly computable finite set of primes, or holds on a set of positive
+density. The search therefore needs no cap. A failure outside the computed set is a
+bug of the derivation, and it is reported as one.
+
+**Setting.** The general record is a curve `g(z, y) = 0` with `g` in `k[z, y]`, where k
+is Q or the number field of the constants. The curve has degree n in y, is absolutely
+irreducible and has genus γ. The Hermite remainder is `ω = r dz`, with `r` in the
+record's integral basis over the denominator `Dn(z)`. Its residues are the roots of
+`R(Z)`, and they lie in the residue field K. The residue divisors are δ_i, and δ_α is the
+divisor of the places at which ω has residue α. A prime p is reduced at a degree-1
+prime 𝔭 of k above p, the prime that `gfConstRoot` / `gfImageI` fix. "Nonzero mod p"
+means "a 𝔭-unit". Put
+
+    H = lc_y(g) · disc_y(g) · Dn,    h = the squarefree part of H,    P0 = max(n, deg_z h),
+
+and let the bad set **B_G** be the primes p at which one of the following holds:
+- a coefficient of g or of Dn is not 𝔭-integral;
+- one of `lc_z(lc_y g)`, `lc_z(h)` or `disc_z(h)` is not a 𝔭-unit.
+
+The search computes these data once per record, in `generalCurveBound`, and tests them
+in `generalCurveGoodQ`.
+
+**The conditions, by kind.** `generalModPData` tests each condition below at p and
+records the reason for a rejection in `generalModPWhy`.
+
+| condition | kind | where it fails |
+|---|---|---|
+| p > n | bound | p <= n |
+| p = 1 mod 4 when I is a constant; a degree-1 prime of the constant field | density | the primes that are not split in Q(i) or in the constant field |
+| a degree-1 prime of K compatible with the constants (`residuePrimeModP`) | density | the primes with no such prime |
+| `r`, `R` p-integral; `disc R`, `R(0)`, `lc R` nonzero; the residue polynomials (or the trace factors f_k) p-integral, and reduced squarefree and nonzero at 0; `disc μ` nonzero | finite | divisors of these nonzero numbers (their norms to Q) |
+| a frame: a point b in GF(p) over which the fibre is unramified, with `Dn(b) != 0` | derived (Theorem G (i)) | p in B_G, or p <= P0 |
+| the reduction has the same genus and is absolutely irreducible (`Bp["genus"]`, `dimL1`) | derived (Theorem G (ii)) | p in B_G, or p <= P0 |
+| the split-frame unit matrix T is invertible; the GF(p^f) frame | derived (G (ii)) | as above |
+| every reduced residue divisor has its degree | derived (Theorem G (iii)) | as above, with the finite conditions |
+| the class number at a first prime above the place-count range | derived (Theorem T) | p dividing an entry of `c["TuitmanBadPrimes"]` |
+
+**Theorem G (good reduction of the record).** Let p > P0 with p not in B_G. Then:
+1. Some b in GF(p) has `Dn(b) lc_y(g)(b) disc_y(g)(b) != 0`, so the fibre over b is
+   unramified: a split frame exists.
+2. `g mod p` has degree n in y, is absolutely irreducible, and its normalisation has
+   genus γ.
+3. If the finite conditions also hold, then every reduced residue divisor δ̄_i has
+   degree `deg δ_i`.
+
+*Proof.*
+1. Since `lc(h)` is a unit, the roots of `H mod p` are the reductions of the roots of
+   h. There are at most `deg h < p` of them. Any other b has `H(b) != 0`, and
+   `disc_y g(b, y)` is the discriminant of the specialisation, because its leading
+   coefficient does not vanish at b.
+2. Let S be the set of roots of h together with ∞. The cover `z : C -> P^1` is étale
+   outside S, because there `lc_y g` and `disc_y g` are both nonzero. The roots of h are
+   𝔓-integral (`lc h` is a unit) and pairwise incongruent modulo every prime 𝔓 above
+   𝔭 (`disc h` is a unit), so the points of S stay distinct modulo 𝔓. The monodromy
+   group G of the Galois closure embeds in S_n, and p > n, so p does not divide |G|.
+   By Beckmann's theorem (S. Beckmann, *Ramified primes in the field of moduli of
+   branched coverings of curves*, J. Algebra 125 (1989), 236-255), the G-cover has
+   good reduction at 𝔓. Its reduction is a tame G-cover of P^1 branched in the reduced
+   S, with the same ramification data, so by Riemann-Hurwitz the quotient curve C_p
+   has genus γ. Over a point z0 outside S, y is integral over the local ring
+   (`lc_y g(z0)` is a unit), so its reduction ȳ is a function on C_p. It satisfies
+   `g mod p`, and at z0 it takes the n distinct roots of `g(z0, y) mod p` as its values
+   (the discriminant is a unit). Hence [k(z, ȳ) : k(z)] = n, so `g mod p` is
+   absolutely irreducible with function field k(C_p). Its integral basis over GF(p),
+   `IntegralBasis[..., Modulus -> p]`, therefore gives genus γ and `dim L(0) = 1`.
+3. The poles of ω lie over the roots of Dn, which are in S, and ω has no pole along
+   the special fibre because r is p-integral. So ω is a section of `Ω(D)` on the
+   smooth model, where D is the closure of its polar divisor. D is étale over the base:
+   by Beckmann, its geometric points stay distinct, both over distinct points of S
+   and within one fibre. The residue map `Ω(D) -> O_D` therefore commutes with
+   reduction: `Res_P̄ ω̄` is the reduction of `Res_P ω`. The residues reduce to distinct
+   nonzero values (`disc R` and `R(0)` are units), and every pole of ω̄ is the
+   reduction of a pole of ω. So `δ̄_α`, the divisor of the places of residue ᾱ, is the
+   reduction of δ_α, and the two have the same degree. ∎
+
+**Theorem T (Tuitman's hypotheses).** Let f in Z[X, y] be the primitive integral model of
+the curve (`generalRationalModel`; it exists when the equation has rational
+coefficients). Let a be the first shift (0, -1, 1, ...) at which `f(a, y)` is squarefree
+of degree n over Q and the exact record is usable. Let q_1, ..., q_k be the list that
+`c["TuitmanBadPrimes"]` returns (`ac_tuitman.c`, `tm_bad_list`):
+- `lc_y f(a)` and `disc_y f(a, y)`;
+- `lc(r)` and `disc(r)`;
+- the lcm of the denominators of A, cst, M, Winv, gnum and of the leading matrix at
+  infinity;
+- the leading coefficients of del and gden;
+- the numerator and denominator of the determinant of the leading matrix;
+- `lc(disc_Y Q)`;
+- the eigenvalue differences `i_l e_j - i_j e_l` over one factor of r.
+
+Then at every odd prime p > n that divides no q_i, the record of shift a meets every
+hypothesis of the kernel. Its checks pass whenever the computation is correct.
+
+*Proof.*
+- `tm_einf` holds: `f(a, y)` keeps its degree and stays squarefree.
+- `r mod p` keeps its degree and is squarefree. So r' is invertible mod r, and the
+  factors r_t of r stay coprime, which the idempotents need.
+- Every `tm_q2p` and every leading-coefficient test reads a p-unit.
+- The leading matrix at infinity is p-integral with unit determinant.
+- The index degree. The cover x of the model is étale outside the roots of r and ∞.
+  The roots of r stay distinct and finite (by `disc r` and `lc r`), and ∞ is unramified
+  because `f(a, y) mod p` is squarefree. By Beckmann (as in G (2)) the reduction has
+  genus g. Riemann-Hurwitz (tame, ∞ unramified) gives
+  `deg disc(O_p) = 2g - 2 + 2n = deg disc(O)`, and `disc_Y(Q mod p)` keeps its degree,
+  by `lc(disc_Y Q)`. So the index degrees
+  `(deg disc_Y Q - deg disc O)/2` agree, and `tm_index_mod_p == sumdeg_vh`.
+- The eigenvalue differences are units, and each e <= n < p is invertible.
+- The projector identities hold mod p. `Prod(A - λ)` vanishes in `Q[x]/(r_t)`, and its
+  entries lie in the lattice `Z_(p)[x]/(r_t)`, which is free because `lc(r_t)` divides
+  `lc(r)`.
+
+The remaining steps (Newton's iteration, the divisions by `del(x^p)`, the zero
+residues of the reduced images, p-integrality, the exact division at infinity, the
+functional equation, Weil, N_1 against a count) are verifications of a correct
+computation (Tuitman 2016, Props 3.4-3.6). A failure of one of them at such a prime
+is a bug of the kernel. ∎
+
+The record of shift a is *pinned*, so `ac_tuitman_lpoly` tries it first at every prime,
+whatever other shifts are cached. The kernel's candidate list (at most 6 shifts, 2 new
+builds per call) is therefore no bound on the guarantee. The kernel is run on the
+lift of the reduction first, as before, which keeps every former timing. Only when
+the lift fails is it run on the rational model, which Theorem T covers. The two give
+the same L-polynomial, the one of the reduction.
+
+**Theorem S (the search ends).** Assume the default options: split frames allowed, the
+second prime unbounded, and the kernels `KedlayaLPolynomial`, `TuitmanLPolynomial` and
+`KedlayaMixed` (the `"Automatic"` kernel, whose last resort is Tuitman's algorithm).
+Assume also that the curve's equation has rational coefficients, or that its first
+prime lies in the place-count range. Then `generalGoodPrimesScan[ctx, k, p0]` returns k
+reductions.
+
+*Proof.* Let L be the Galois closure of K(constants, i) over Q, and let Σ be the set of
+primes that split completely in L, exceed P0, n and p0, and lie outside B_G, the
+finite set and the bad set of Theorem T. By Chebotarev, Σ has density 1/[L:Q] > 0, so
+it is infinite. Take p in Σ.
+- p = 1 mod 4 under I, since i is in L.
+- The constant field has a degree-1 prime above p.
+- Every prime of K above p has degree 1, and one of them lies above the constant
+  field's chosen prime, so `residuePrimeModP` finds a compatible prime.
+- The finite conditions hold.
+- The derived conditions hold, by Theorem G.
+- The class number exists: by place counts in range, and above it by Theorem T.
+
+So every p in Σ is accepted, or else the search raises an internal error. Under the
+defaults the loop condition holds at every odd p > n (Tuitman's algorithm takes
+every such prime), so the loop runs until k primes are found. ∎
+
+An explicit bound follows from the effective Chebotarev theorem (Lagarias, Montgomery
+and Odlyzko, *A bound for the least prime ideal in the Chebotarev density theorem*,
+Invent. Math. 54 (1979)). The least prime that splits completely in L is at most
+`d_L^c` for an absolute effective constant c. With the finitely many bad primes
+added, this bounds the length of the search as an explicit function of the data. It
+is not a small number, and the search never needs to know it.
+
+**What the code does** (`TorsionGeneral.m`).
+- `generalGoodPrimesScan` has no cap under the defaults. Every condition is still
+  tested at every prime, so the bad sets are a filter, not a trust assumption.
+- A derived condition that fails at a prime outside B_G with p > P0 is an internal
+  error, `generalGoodPrimeBound`.
+- A failure of the kernel's class number at a first prime outside Tuitman's bad set is
+  an internal error, `generalFirstPrimeKernel`.
+- Neither is raised once a TimeConstrained budget has run out.
+- A prime in a bad set is still tried, because B is sufficient, not necessary. So the
+  primes chosen, and every verdict, are those of the former search.
+- The 60-prime cap survives only as `tragerOption["UnguaranteedPrimeTries"]`, in
+  two places outside Theorem S:
+  - in a restricted mode it counts every prime tried, so the former search is kept
+    exactly, with the same primes and the same cost. There are two restricted
+    modes: the inert-frame preference of the Q-basis construction
+    (`generalSplitFrameAllowed = False`, whose fallback, the split frames, is
+    complete), and the former-scope options;
+  - under the defaults it counts only the rejections the theorem does not cover: a
+    kernel failure on a lifted model, and place counts that decline in range (not
+    reached).
+- `TorsionGeneral:no-good-primes` is now `throwInternal`: under the defaults the
+  search cannot end with fewer than k primes.
+- A restricted mode that runs out reports Incomplete ("no good primes in the bounded
+  search of a restricted mode"). It is retryable: the Q-basis construction falls
+  back to the complete search, and the radical engine's hand-over (`Pipeline.m`)
+  reports it as it reports an Unimplemented site.
+
+**The one case outside Theorem S.** The curve's equation carries algebraic constants
+(`{y^3 - Sqrt[2] x y - x^14 - 1, y}`), no prime of the place-count range is good, and
+the curve is not of Kedlaya's shapes. Tuitman's algorithm works over Q, so it is given
+the lift of the reduction mod 𝔭. That lift is a model over Q of a different curve, and
+when θ is a special member of the family `g(z, y; θ)`, every lift can have a larger
+genus than the reduction. No model over Q of the curve exists to which Theorem T would
+apply: that would need Tuitman's algorithm over a number field, or over the
+completion Q_p = k_𝔭 with the constants as p-adic numbers. In that case the search
+keeps its bound (60 kernel failures) and reports
+`TorsionGeneral:class-number` ("no class number at a first prime above the
+place-count range ... the lift ... failed its hypotheses at every prime tried").
+
+**The other prime searches.**
+- `TorsionModP.m` `goodPrimes` (radical curves): unbounded already. Its conditions are
+  density conditions (a root of G mod p for the frame, a degree-1 prime of the
+  residue field) and finite ones (`goodPrimeInvariants`). Unchanged.
+- `ac_tuitman_lpoly` tries at most 6 shifts and builds at most 2 new records per call.
+  With the pinned record tried first, this is no longer a bound on the guarantee.
+- `residuePrimeModP` limits the residue degree to `ResidueExtensionMaxDegree` = 4. It is
+  used only by the extension scans, which Theorem S does not need (degree-1 primes
+  have positive density). Unchanged.
+- `bertrand/Torsion.m` `btGoodPrimes` (the Bertrand method, outside the Trager torsion
+  code) stops after `btOption["MaxPrimeTries"]` = 2000 primes with an internal error.
+  It is a backstop that turns a bug into an internal error, not a decline. Unchanged.
+
+**Tests** (`tests/test_trager_prime_bound.c`).
+- `1/((x - 1) y)` on `y^2 = x (x - M)(x - 2M)(x + M)(x - 3M)`, where M is the product of
+  the odd primes up to 283. Its branch points collide modulo the first 60 odd primes,
+  and the reduction has genus 0 there.
+  - Formerly: `TorsionGeneral:no-good-primes`.
+  - Now: not elementary, from the orders modulo 293 and 307, in 2.3 s. The complete search
+    skips 60 primes, each in B_G.
+- Theorem T against the kernel. At every p > n outside the bad set, Tuitman's
+  algorithm answers, on seven curves (primes up to 13 in the suite). Two of them have
+  removed points that collide modulo 3, 5, 7, 11 and modulo the primes of 30030.
+  Measured once up to p = 37: 59 runs outside the bad set, all answered. Every one of
+  the 11 primes in a bad set was also declined there, so on these curves the bad set
+  is exactly the kernel's.
+- The invariants (each with a stubbed reduction):
+  - a derived failure outside B_G is an internal error;
+  - inside B_G it is skipped;
+  - a density failure is skipped up to p = 1009;
+  - the inert-frame preference stays bounded and retryable.
+- The genus-13 and genus-15 witnesses of Tuitman's algorithm keep their verdicts,
+  with no rejection outside the bad set. Same machine, old and new search: 18.6 s ->
+  18.2 s and 20.1 s -> 19.7 s.
 
 ### TragerGeneral:constantFieldAnswer (v0.7062)
 
