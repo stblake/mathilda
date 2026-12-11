@@ -3983,6 +3983,23 @@ foreach(_gg_idx 1 2 3)
     add_test(NAME ${_gg}_tests COMMAND ${_gg}_tests)
 endforeach()
 
+# GeneralisedGunther (src/internal/gunther): one source, two topic suites
+# (GU_SUITE; see the comment at the top of the source), each well under 60 s.
+set(_gu_suites integrate_generalised_gunther integrate_generalised_gunther_fields)
+foreach(_gu_idx 1 2)
+    math(EXPR _gu_pos "${_gu_idx} - 1")
+    list(GET _gu_suites ${_gu_pos} _gu)
+    add_executable(${_gu}_tests test_integrate_generalised_gunther.c $<TARGET_OBJECTS:mathilda_common>)
+    target_include_directories(${_gu}_tests PRIVATE ../src)
+    target_compile_definitions(${_gu}_tests PRIVATE GU_SUITE=${_gu_idx})
+    if(USE_ECM)
+        target_link_libraries(${_gu}_tests gmp m ${ECM_LIB})
+    else()
+        target_link_libraries(${_gu}_tests gmp m)
+    endif()
+    add_test(NAME ${_gu}_tests COMMAND ${_gu}_tests)
+endforeach()
+
 add_executable(generalised_goursat_stress_tests test_generalised_goursat_stress.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(generalised_goursat_stress_tests PRIVATE ../src)
 if(USE_ECM)

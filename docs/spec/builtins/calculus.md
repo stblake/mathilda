@@ -2579,6 +2579,78 @@ monotonically down.
     the structural `ratFunQ` gate in `goursat/Common.m` requires. Before the
     gate, `f[x]/(1 + x^2)` was integrated with `f` treated as a constant. An
     `x`-free call (`g[a]`) is a constant of the field.
+  - `"GeneralisedGunther"` — `Integrate\`GeneralisedGunther[f, x]` (added
+    2026-12-11, unreleased): Günther's method as an algorithm (S. Blake,
+    *Günther's Method as an Algorithm: Integrating Superelliptic Differentials
+    by Pullback from the Projective Line*, 2026), a `.m` port of its SymPy
+    reference `gunther.py` in `src/internal/gunther/`
+    (design notes: `docs/notes/GUNTHER_PLAN.md`). The domain is
+    `K(x, R^(1/n))`: one radicand `R`, a polynomial or a rational function of
+    `x` (`(P/Q)^(1/n) = (P Q^(n-1))^(1/n)/Q`), any `n >= 2`, over `Q`,
+    `Q(params)`, or `Q(theta)` for one radical of a rational or `I`. Each
+    eigencomponent `f R^(-m/n)` is integrated as a *reduced sum of Günther
+    pullbacks* `u = A/(B y^j)`, `y^n = R`:
+    1. a Hermite step (one linear system) leaves simple poles away from the
+       branch places (a pole at infinity is moved by `x = c + 1/w`);
+    2. the residues `lambda = (n p1)^n/(q1'^n r^m)`, computed modulo each
+       factor of the denominator, group the poles into fibre candidates and fix
+       `deg u = N d0` up to one integer `N`;
+    3. the substitution is reconstructed with no nonlinear system: a Newton
+       lift of `W0 = (n p1/(eps q1'))^mu r^nu` to `W^n = beta r` modulo
+       `E = prod q^(N eps)` and one extended Euclidean (Padé) scheme of
+       `(E, W/r_Z)`, for every set `Z` of roots of `r` where `u` vanishes;
+    4. `N`: for `n >= 3` the Riemann–Hurwitz bound
+       `N d0 <= (2 gamma - 2 + n s)/(n - 2)`; for `n = 2` the order of
+       `[D - sigma D]`, read off as the least `N_p` realised over `GF(p)` at two
+       good primes;
+    5. the remainder `p1/q1 - Sum c_F` (traces over a residue field by a norm)
+       must vanish; the answer is
+       `G y^-m + Sum b/(n beta) Sum_{alpha^n = beta} alpha^m Log[g/y - alpha]`,
+       written as one `RootSum[rho(#^n) &, ...]` per fibre.
+    Polynomial arithmetic over `Q`, `Q[t]/(mu)` and `GF(p)` is FLINT's
+    (`FLINT\`PolynomialQuotientRemainder`/`PolynomialFieldGCD`/
+    `PolynomialExtendedGCD`, `FLINT\`Resultant`). Every answer is verified
+    exactly, `PossibleZeroQ[D[F, x] - f]` with `x` complex, before it is
+    returned, and then presented by the radical engine's shared pipeline
+    (`GeneralisedGunther\`GuntherPresent` -> `Trager\`Private\`presentable` ->
+    `RootSumPresent\``: real `ArcTan`/`ArcTanh`/`Log` terms, ArcTan jumps
+    repaired, each rewrite verified again), under a CPU budget of its own (6 s)
+    after the method's (`Integrate\`$GeneralisedGuntherBudget`, default 30 s,
+    `Infinity` for none):
+    `Integrate[(x - 1)/((x + 2) Sqrt[x^3 - 1]), x, Method -> "GeneralisedGunther"]`
+    is `-2/3 ArcTan[(3 Sqrt[-1 + x^3])/(-1 + x)^2]` (Günther's own example,
+    `u = (x - 1)^2/(2 Sqrt[x^3 - 1])`, `N = 3`). A failure to find a pullback
+    is a decline (`Integrate` unevaluated, the method symbol `$Failed`): the
+    method decides Günther-integrability, a proper subclass of the elementary
+    integrals, and never reports non-elementarity
+    (`Integrate[-(x^2 + 1)/((x^3 + 2) (x^3 + 1)^(1/3)), x, Method -> "GeneralisedGunther"]`,
+    a sum of two pullbacks with shared poles, declines; GeneralisedGoursat
+    integrates it). Not a stage of the Automatic cascade.
+    The package entry points (load with `LoadModule["gunther/GeneralisedGunther.m"]`,
+    or through the method symbol):
+    - `GeneralisedGunther\`GuntherIntegrate[f, x]` — the verified antiderivative
+      or `$Failed` (unpresented);
+    - `GeneralisedGunther\`GuntherReduce[f, r, n, m, x]` — Algorithm G on
+      `f r^(-m/n)` as data: `"Status"` (`"pullback"`/`"no"`), `"Reason"`, the
+      Hermite part `"G"`, the `"Fibres"` (`"g"`, `"beta"`, `"b"`, `"N"`, `"d"`,
+      `"Z"`, `"MinimalPolynomial"` — over a residue field in the generator
+      `GeneralisedGunther\`Private\`gz`), `"Mobius"`, `"Certified"` (the
+      `N`-search was certified), `"j"`, the normalised `"r"`, `"m"` and the
+      `"Antiderivative"`;
+    - `GeneralisedGunther\`GuntherElliptic[f, r, x]` — genus one (`n = 2`, `r`
+      a squarefree cubic over `Q`; Section 7): logarithms for the torsion
+      fibres, `CarlsonRF` for a first-kind part, and the second- and third-kind
+      parts as one `Inactive[Integrate]` term (the core has no `R_D`/`R_J`, and
+      no derivative rule for `CarlsonRF`: the verifier uses
+      `d/dx R_F(x - e1, x - e2, x - e3) = -1/(2 Prod Sqrt[x - e_i])`); an
+      elementary integrand comes back with no special function;
+    - `GeneralisedGunther\`GuntherPresent[f, F, x]`, `GuntherVerify[f, F, x]`,
+      and `$GuntherDebug` (stage timings to stderr).
+    Tests: `tests/test_integrate_generalised_gunther.c` (two suites, `GU_SUITE`);
+    the 333-problem stress corpus of the paper's appendix,
+    `tests/data/gunther_stress.jsonl` (`tools/gunther/export_corpus.py`), runs
+    with `tools/gunther/gunther_stress.py`; benchmark 265 with
+    `tools/gunther/bench265.py`.
   - `"Weierstrass"` — `Integrate\`Weierstrass[f, x]` (no denominator gate: applies
     to any rational function of the trig/hyperbolic kernels of `x`, including
     polynomial trig).

@@ -2224,6 +2224,97 @@ static Expr* gg_answer(Expr* r, Expr* x, bool allow_partial) {
 }
 
 /* ------------------------------------------------------------------------- *
+ * Method: GeneralisedGunther.
+ * ------------------------------------------------------------------------- *
+ * Guenther's method as an algorithm (Blake, "Guenther's Method as an
+ * Algorithm", 2026): f r^(-m/n), r a polynomial or rational function of x,
+ * integrated as a reduced sum of pullbacks u = A/(B y^j) from the projective
+ * line -- Hermite step, residues, the Pade reconstruction of u and the integer
+ * N.  Written in Mathilda in src/internal/gunther/ (a port of the sympy
+ * reference gunther.py) and loaded on first use.  The package entry
+ * GeneralisedGunther`GuntherIntegrate[f, x] returns an antiderivative verified
+ * exactly (PossibleZeroQ[D[F, x] - f]) or $Failed: a decline never asserts
+ * non-elementarity, since the method decides a proper subclass of the
+ * elementary integrals.  The answer is presented by the radical engine's
+ * shared pipeline (GuntherPresent -> Trager`Private`presentable), under a CPU
+ * budget of its own after the method's.  Method -> "GeneralisedGunther" only:
+ * the method is not (yet) a stage of the Automatic cascade. */
+static MthLazyLoad gu_load;   /* attempt state; see mathilda_lazy_due */
+static bool gu_load_succeeded = false;
+
+static bool gu_lazy_load(void) {
+    if (mathilda_lazy_due(&gu_load)) {
+        mth_msg_suppress_push();
+        gu_load_succeeded =
+            mathilda_lazy_load_module(&gu_load, "gunther/GeneralisedGunther.m") != 0;
+        mth_msg_suppress_pop();
+        if (!gu_load_succeeded)
+            mth_message("Integrate`GeneralisedGunther", "nofile",
+                "cannot locate src/internal/gunther/GeneralisedGunther.m on disk.");
+    }
+    return gu_load_succeeded;
+}
+
+#define GU_PRESENT_BUDGET 6.0   /* CPU seconds of the presentation pass */
+/* GeneralisedGunther`GuntherIntegrate[f, x] under `budget` CPU seconds (0:
+ * none), messages muted, then presented under GU_PRESENT_BUDGET (the answer
+ * as computed is kept on expiry).  NULL when the package cannot be loaded.
+ * Borrows f and x. */
+static Expr* gu_run(Expr* f, Expr* x, double budget) {
+    if (!gu_lazy_load()) return NULL;
+    Expr* call = expr_new_function(expr_new_symbol("GeneralisedGunther`GuntherIntegrate"),
+        (Expr*[]){ expr_copy(f), expr_copy(x) }, 2);
+    if (budget > 0)
+        call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
+            (Expr*[]){ call, expr_new_real(budget), expr_new_symbol("$Failed") }, 3);
+    mth_msg_suppress_push();
+    Expr* r = evaluate(call);
+    expr_free(call);
+    if (r && r->type == EXPR_FUNCTION) {
+        Expr* pres = expr_new_function(expr_new_symbol("GeneralisedGunther`GuntherPresent"),
+            (Expr*[]){ expr_copy(f), expr_copy(r), expr_copy(x) }, 3);
+        pres = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
+            (Expr*[]){ pres, expr_new_real(GU_PRESENT_BUDGET), expr_copy(r) }, 3);
+        Expr* p = evaluate(pres);
+        expr_free(pres);
+        if (p && p->type == EXPR_FUNCTION) {
+            expr_free(r);
+            r = p;
+        } else if (p) {
+            expr_free(p);
+        }
+    }
+    mth_msg_suppress_pop();
+    return r;
+}
+
+/* Integrate`GeneralisedGunther[f, x]: the verified, presented answer under
+ * Integrate`$GeneralisedGuntherBudget CPU seconds (default 30; Infinity for
+ * none), $Failed on decline or exhaustion. */
+static Expr* builtin_integrate_generalised_gunther(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 2) return NULL;
+    int pin = integrate_pin_toplevel();
+    Expr* r = gu_run(res->data.function.args[0], res->data.function.args[1],
+                     cascade_budget("Integrate`$GeneralisedGuntherBudget", 30.0));
+    g_integrate_pinned = pin;
+    return r;
+}
+
+/* Method -> "GeneralisedGunther": the antiderivative, or NULL (decline). */
+static Expr* try_generalised_gunther(Expr* f, Expr* x) {
+    Expr* r = call_stage("Integrate`GeneralisedGunther", f, x);
+    if (!r) return NULL;
+    if (r->type != EXPR_FUNCTION || head_is(r, SYM_List) ||
+        result_is_unresolved(r, "Integrate`GeneralisedGunther") ||
+        result_contains_head(r, "GeneralisedGunther`GuntherIntegrate") ||
+        result_contains_head(r, "Integrate") || result_contains_head(r, "Inactive")) {
+        expr_free(r);
+        return NULL;
+    }
+    return r;
+}
+
+/* ------------------------------------------------------------------------- *
  * Method: Bronstein.
  * ------------------------------------------------------------------------- *
  * Bronstein's algorithm for mixed algebraic-transcendental integrands with ONE
@@ -3393,6 +3484,7 @@ typedef enum {
     METHOD_LINEAR_RATIO_RADICALS,
     METHOD_CHEBYCHEV,
     METHOD_GENERALISED_GOURSAT, /* src/internal/goursat/GeneralisedGoursat.m */
+    METHOD_GENERALISED_GUNTHER, /* src/internal/gunther/GeneralisedGunther.m */
     METHOD_WEIERSTRASS,
     METHOD_RISCH_TRANSCENDENTAL,
     METHOD_CRCTABLE,
@@ -3439,6 +3531,7 @@ static IntegrateMethod method_from_string(const char* s) {
     if (strcmp(s, "LinearRatioRadicals") == 0) return METHOD_LINEAR_RATIO_RADICALS;
     if (strcmp(s, "ChebychevAlgebraic") == 0) return METHOD_CHEBYCHEV;
     if (strcmp(s, "GeneralisedGoursat") == 0) return METHOD_GENERALISED_GOURSAT;
+    if (strcmp(s, "GeneralisedGunther") == 0) return METHOD_GENERALISED_GUNTHER;
     if (strcmp(s, "Weierstrass") == 0) return METHOD_WEIERSTRASS;
     if (strcmp(s, "RischTranscendental") == 0) return METHOD_RISCH_TRANSCENDENTAL;
     if (strcmp(s, "CRCTable")    == 0) return METHOD_CRCTABLE;
@@ -5711,7 +5804,7 @@ static Expr* builtin_integrate_body(Expr* res) {
             static uint64_t last_warned_hash = 0;
             uint64_t h = expr_hash(res) ^ (eval_toplevel_id() * UINT64_C(0x9E3779B97F4A7C15));
             if (h != last_warned_hash) {
-                mth_message("Integrate", "method", "Method option value is not one of \"Automatic\", \"BronsteinRational\", \"DerivativeDivides\", \"LinearRadicals\", \"QuadraticRadicals\", \"LinearRatioRadicals\", \"ChebychevAlgebraic\", \"GeneralisedGoursat\", \"Weierstrass\", \"RischTranscendental\", \"CRCTable\", \"GRTable\", \"ParallelMixedTower\", \"ParallelMixedSpecial\", \"Trager\", \"TragerKauers\", \"Bronstein\", \"Bertrand\", \"NewtonLeibniz\", \"LineIntegral\".");
+                mth_message("Integrate", "method", "Method option value is not one of \"Automatic\", \"BronsteinRational\", \"DerivativeDivides\", \"LinearRadicals\", \"QuadraticRadicals\", \"LinearRatioRadicals\", \"ChebychevAlgebraic\", \"GeneralisedGoursat\", \"GeneralisedGunther\", \"Weierstrass\", \"RischTranscendental\", \"CRCTable\", \"GRTable\", \"ParallelMixedTower\", \"ParallelMixedSpecial\", \"Trager\", \"TragerKauers\", \"Bronstein\", \"Bertrand\", \"NewtonLeibniz\", \"LineIntegral\".");
                 last_warned_hash = h;
             }
             return NULL;
@@ -6112,6 +6205,9 @@ static Expr* builtin_integrate_body(Expr* res) {
         case METHOD_GENERALISED_GOURSAT:
             result = try_generalised_goursat(effective_f, x);
             break;
+        case METHOD_GENERALISED_GUNTHER:
+            result = try_generalised_gunther(effective_f, x);
+            break;
         case METHOD_WEIERSTRASS:
             result = integrate_jeffrey_full(effective_f, x);
             break;
@@ -6312,6 +6408,21 @@ void integrate_init(void) {
         "Bounded by Integrate`$GeneralisedGoursatBudget seconds (default 30); as the Automatic "
         "cascade's pseudo-elliptic stage, by Integrate`$GeneralisedGoursatCascadeBudget "
         "(default 10), and only an elementary answer is taken there.");
+    /* The GeneralisedGunther method symbol (lazy-loads
+     * src/internal/gunther/GeneralisedGunther.m). */
+    symtab_add_builtin("Integrate`GeneralisedGunther", builtin_integrate_generalised_gunther);
+    symtab_get_def("Integrate`GeneralisedGunther")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Integrate`GeneralisedGunther",
+        "Integrate`GeneralisedGunther[f, x] integrates f in K(x, R^(1/n)) -- one radicand R, "
+        "a polynomial or rational function of x over Q, Q(params) or Q(theta), any n >= 2 -- "
+        "as a reduced sum of Guenther pullbacks u = A/(B y^j), y^n = R, by Algorithm G of "
+        "Blake's Guenther paper: a Hermite step, the residues, the Pade (extended Euclid) "
+        "reconstruction of u and the integer N (Riemann-Hurwitz for n >= 3, the order "
+        "modulo good primes for n = 2). It returns the antiderivative, verified exactly "
+        "(PossibleZeroQ[D[F, x] - f]) and presented like the radical engine's, or $Failed "
+        "when it declines; a decline never asserts non-elementarity. Bounded by "
+        "Integrate`$GeneralisedGuntherBudget CPU seconds (default 30). Not a stage of the "
+        "Automatic cascade.");
     symtab_add_builtin("Integrate`PinnedCascadeCount", builtin_integrate_pinned_cascade_count);
     symtab_get_def("Integrate`PinnedCascadeCount")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Integrate`PinnedCascadeCount",
@@ -6528,6 +6639,7 @@ void integrate_init(void) {
         "  \"LinearRatioRadicals\" — Integrate`LinearRatioRadicals (rationalise radicals of (a x + b)/(c x + d))\n"
         "  \"ChebychevAlgebraic\" — Integrate`ChebychevAlgebraic (binomial x^p (a x^r + b)^q via Chebychev's theorem)\n"
         "  \"GeneralisedGoursat\" — Integrate`GeneralisedGoursat (pseudo-elliptic F/R^p, p in {1/2,1/3,2/3,1/4,3/4}: the root-free generalisation of Goursat's reduction, with an honest verdict; src/internal/goursat)\n"
+        "  \"GeneralisedGunther\" — Integrate`GeneralisedGunther (f R^(-m/n), any n: Guenther's substitution u = A/(B y^j) found by residues and a Pade reconstruction; verified; src/internal/gunther)\n"
         "  \"Weierstrass\"        — Integrate`Weierstrass (continuous tan(x/2) / tanh(x/2) substitution)\n"
         "  \"RischTranscendental\"       — Integrate`RischTranscendental (recursive transcendental Risch; correct by construction)\n"
         "  \"CRCTable\"           — Integrate`CRCTable (lazy-loaded CRC integral table)\n"
