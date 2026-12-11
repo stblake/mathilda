@@ -62,6 +62,12 @@ __pycache__/
 *.pyc
 # The benchmark venv (sympy etc.) is created on demand, never tracked.
 benchmarks/.venv/
+# 273: the grobx venv, grobx's corpus zip (16.6 MB, sha256 in data/SHA256SUMS),
+# its unpacked files and the converted Mathilda/Macaulay2 inputs.
+benchmarks/273-grobx-corpus/venv/
+benchmarks/273-grobx-corpus/data/grobx-corpus.zip
+benchmarks/273-grobx-corpus/data/corpus/
+benchmarks/273-grobx-corpus/data/m/
 
 # ---------------------------------------------------------------------------
 # Editor, OS and local AI-assistant tooling
