@@ -55,7 +55,7 @@ presentQ[] := True;          (* False returns every answer as the reduction wrot
 presentTime[] := 3;          (* CPU seconds for building one candidate *)
 presentCandidatesTime[] := 2.5; (* CPU seconds for building the RootSum candidates *)
 presentVerifyTime[] := 10;   (* CPU seconds for verifying one candidate *)
-presentRepairTime[] := 1;    (* CPU seconds for the continuity repair (within the stage's 4 s) *)
+presentRepairTime[] := 4;    (* CPU seconds for the continuity repair (within the stage's 10 s) *)
 presentMaxLeaves[] := 3000;  (* larger answers are returned as they are *)
 presentRawMaxLeaves[] := 1200; (* the largest candidate given to the combination pass *)
 

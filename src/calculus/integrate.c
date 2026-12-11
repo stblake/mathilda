@@ -2095,7 +2095,7 @@ static bool gg_lazy_load(void) {
  * $Failed on decline or exhaustion. */
 /* GeneralisedGoursat`GoursatIntegrate[f, x] under `budget` seconds (0: none),
  * messages muted; NULL when the package cannot be loaded.  Borrows f and x. */
-#define GG_PRESENT_BUDGET 4.0   /* CPU seconds of the presentation pass */
+#define GG_PRESENT_BUDGET 10.0  /* CPU seconds of the presentation pass (runs only on an answer, never on a decline) */
 static Expr* gg_run(Expr* f, Expr* x, double budget) {
     if (!gg_lazy_load()) return NULL;
     Expr* call = expr_new_function(expr_new_symbol("GeneralisedGoursat`GoursatIntegrate"),
