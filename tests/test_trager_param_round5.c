@@ -121,7 +121,29 @@ static void test_speed(void) {
 /* ---- 3. Kauers' heuristic on general curves over Q(params) -------------- */
 
 static void test_kauers(void) {
-    /* gap 3: added with its commit */
+    /* general curves over Q(a) under Kauers' method: the heuristic declined
+     * "over Q only" before; its Groebner basis over Q(a) can be out of reach
+     * (100 s without an answer), so Trager's construction takes the component
+     * after tragerOption["KauersBudget"] -- answered and verified on the curve */
+    TR_TRUE("Module[{F = y^3 - x^3 - a, u = y - x - 1, f, r},"
+            " f = Together[(D[u, x] - D[u, y] D[F, x]/D[F, y])/u];"
+            " r = Trager`TragerIntegrateCurve[f, {F, y}, x, \"Kauers\"];"
+            " !ListQ[r] && curveAntiderivativeQ[f, r, F, y, x]]");
+    TR_TRUE("Module[{F = y^3 + a x y + x^3 + 1, f, r}, f = (-D[F, x]/D[F, y] + a)/(y + a x);"
+            " r = Trager`TragerIntegrateCurve[f, {F, y}, x, \"Kauers\"];"
+            " !ListQ[r] && curveAntiderivativeQ[f, r, F, y, x]]");
+    /* a certificate is kept (the trace certificate before the log part) */
+    TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[1/((x - 2) y), {y^4 - 2 a y^2 + a^2 - x^3 - 1, y}, x, \"Kauers\"], {\"not elementary\", _}]");
+    /* the pinned entry on a nested radical over Q(a) */
+    TR_TRUE("Module[{f = D[Log[x + Sqrt[x + a Sqrt[x^3 + 1]]], x], r}, r = r5Kauers[f]; r[[3]]]");
+    /* the switches: without the heuristic over Q(params) and without the
+     * fallback, the former decline (never an answer, never a certificate) */
+    TR_TRUE("Module[{F = y^3 - x^3 - a, u = y - x - 1, f, r},"
+            " f = Together[(D[u, x] - D[u, y] D[F, x]/D[F, y])/u];"
+            " tragerOption[\"ParamGeneralKauers\"] = False; tragerOption[\"ParamGeneralKauersFallback\"] = False;"
+            " r = Trager`TragerIntegrateCurve[f, {F, y}, x, \"Kauers\"];"
+            " tragerOption[\"ParamGeneralKauers\"] = True; tragerOption[\"ParamGeneralKauersFallback\"] = True;"
+            " MatchQ[r, {\"failed\", _}]]");
 }
 
 /* ---- 4. Lemma R'' in every degree --------------------------------------- */

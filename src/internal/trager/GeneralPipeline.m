@@ -878,7 +878,25 @@ integrateGeneralCurve[f_, Fxy0_, y_Symbol, x_Symbol, method_String] := Module[
     lc = generalNFBackK[K0, lc]];
   logs = {};
   If[!afZeroQ[baseField[], r], logs = If[method === "Kauers",
-    generalKauersLogPart[B, r, Y, <|"F" -> Expand[Fxy0], "x" -> x, "y" -> y, "a" -> a, "k" -> k, "lc" -> lc|>],
+    (* over Q(params) the heuristic runs within tragerOption["KauersBudget"]
+       CPU seconds and Trager's construction takes the component when it
+       declines or runs out of time, as kauersOrTragerLogPart does on radical
+       curves: its Groebner bases over Q(params) can be out of reach (the
+       first basis of D[Log[x + y]] on (y^2 - a)^2 = x^3 + 1 did not finish in
+       100 s, where Trager's construction takes 2.9 s).  Both are verified
+       exactly.  Over Q the heuristic alone, as before *)
+    If[tragerParams =!= {} && TrueQ[tragerOption["ParamGeneralKauersFallback"]],
+      With[{kl = catchTrager[Internal`CPUTimeConstrained[
+                   generalKauersLogPart[B, r, Y, <|"F" -> Expand[Fxy0], "x" -> x, "y" -> y, "a" -> a, "k" -> k, "lc" -> lc|>],
+                   tragerOption["KauersBudget"],
+                   tragerFail["Decline", "Kauers' heuristic: past tragerOption[\"KauersBudget\"]", <||>]]]},
+        Which[
+          !tragerFailQ[kl], tragerNoteRoute["ParamGeneralKauers"]; kl,
+          tragerRetryableQ[kl],
+            tragerVerbose[1, "Kauers' heuristic gave no answer on the general curve: Trager's construction", "reason" -> kl[[2]]];
+            generalLogPart[B, r, Y],
+          True, Throw[kl, "TragerFail"]]],
+      generalKauersLogPart[B, r, Y, <|"F" -> Expand[Fxy0], "x" -> x, "y" -> y, "a" -> a, "k" -> k, "lc" -> lc|>]],
     generalLogPart[B, r, Y]]];
   tragerVerbose[1, "log part (general)", If[logs === {}, "none (the remainder is zero)", "terms" -> logs]];
   (* back: Yv = z^k yh = z^k lc(x) y, z = 1/(x - a) *)
@@ -1123,11 +1141,20 @@ generalBaseStage[f_, Fxy_, y_Symbol, x_Symbol] := Module[
 (* -------------------------------------------------------------------------- *)
 
 generalKauersLogPart::usage = "generalKauersLogPart[B, r, Y, orig] is the logarithmic part of the Hermite remainder r on the general record B by Kauers' heuristic (see above), orig = <|\"F\", \"x\", \"y\", \"a\", \"k\", \"lc\"|> the original curve and the shift; log-term expressions in the original x and y, checked exactly; a Decline when the heuristic does not close (or with constants or parameters).";
+tragerOption["ParamGeneralKauers"] = True;
+tragerOption["ParamGeneralKauersFallback"] = True;
 generalKauersLogPart[B_Association, r_List, Y_Symbol, orig_Association] := Module[
   {F0 = baseField[], z = B["x"], Yv = B["y"], x = orig["x"], y = orig["y"], Fxy = orig["F"], a = orig["a"], k = orig["k"], lc = orig["lc"],
    toX, toZ, h, H, Dx, Z = Unique["Z"], R, facs, terms = {}, acc},
-  If[F0["Type"] =!= "Q" || tragerAlgConstants =!= {} || TrueQ[tragerConstantI],
-    throwDecline["Kauers' heuristic on a general curve: over Q only"]];
+  (* over Q or Q(params) (TRAGER_PARAMETERS section 31): the Groebner bases
+     are taken over the coefficient field (groebnerLex, CoefficientDomain ->
+     RationalFunctions), the least principal power is read at a
+     specialisation first (kauersSpecializedPower), and the candidate is
+     verified exactly over Q(params) as over Q.  Constant fields other than
+     these keep the decline *)
+  If[!MemberQ[{"Q", "Fn"}, F0["Type"]] || fieldExtQ[F0] || tragerAlgConstants =!= {} || TrueQ[tragerConstantI] ||
+     (F0["Type"] === "Fn" && !TrueQ[tragerOption["ParamGeneralKauers"]]),
+    throwDecline["Kauers' heuristic on a general curve: over Q or Q(params) only"]];
   toX = {Yv -> (x - a)^(-k) lc y, z -> 1/(x - a)};
   toZ = {x -> a + 1/z, y -> Yv/(z^k (lc /. x -> a + 1/z))};
   (* r dz = h dx, dz/dx = -1/(x - a)^2 *)
@@ -1150,11 +1177,17 @@ generalKauersLogPart[B_Association, r_List, Y_Symbol, orig_Association] := Modul
   facs = tragerMonic[#, Z] & /@ (First /@ Select[tragerFactorList[R], !FreeQ[#[[1]], Z] &]);
   If[facs === {}, throwDecline["Kauers' heuristic: no residues at affine places"]];
   Do[
-    Module[{base = {Fxy, q}, J, Jk, kk = 1, p = None},
+    Module[{base = {Fxy, q}, J, Jk, kk = 1, p = None, k0 = 1},
+      (* over Q(params): the least power at a specialisation first, as for
+         radical curves (kauersLogTerms) -- none there is a decline at once *)
+      If[tragerParams =!= {} && TrueQ[tragerOption["KauersSpecializedScreen"]],
+        k0 = kauersSpecializedPower[{Fxy, Dx, H - Z D[Dx, x], q}, base, {x, y, Z}];
+        If[k0 === None, throwDecline["Kauers' heuristic: no principal power of the residue ideal (at a specialisation of the parameters)"]];
+        If[!IntegerQ[k0], k0 = 1]];
       J = groebnerLex[{Fxy, Dx, H - Z D[Dx, x], q}, {x, y, Z}];
       Jk = J;
       While[p === None && kk <= tragerOption["KauersMaxPower"],
-        p = kauersPrincipal[Jk, base, {x, y, Z}];
+        p = If[kk < k0, None, kauersPrincipal[Jk, base, {x, y, Z}]];
         If[p === None,
           kk++;
           Jk = groebnerLex[Join[Flatten[Outer[Times, Jk, J]], base], {x, y, Z}]]];
