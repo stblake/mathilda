@@ -1251,11 +1251,30 @@ evaluateRootSumBodies[e_] := e /. RootSum[q_, Function[b_]] :> Module[{s = Uniqu
 
 presentable::usage = "presentable[f, F, x] is the verified antiderivative F as presented: its real form (presentReal) between two parameter tidies (tragerParamPresent), then its Log and ArcTan arguments simplified and collected in the powers of the integrand's radicals (collectLogArgs, LogToArcTan.m), then the logarithmic part rewritten as FriCAS and Goursat present it (presentLogs: RootSum content, combined logarithms, ArcTanh, half angles), each step kept only when it verifies again.";
 presentable[f_, Fx0_, x_Symbol] := Which[!tragerVerboseQ[1],
-  presentLogs[f, collectLogArgs[f, tragerParamPresent[f, presentReal[f, tragerParamPresent[f, Fx0, x], x], x], x], x],
+  realLogands[f, presentLogs[f, collectLogArgs[f, tragerParamPresent[f, presentReal[f, tragerParamPresent[f, Fx0, x], x], x], x], x], x],
   (* the pipeline shared with other methods (GeneralisedGunther) is traced only inside a Trager descent *)
   tragerVerboseDepthNow[] === 0, Block[{Trager`$VerboseLevel = False}, presentable[f, Fx0, x]],
   True, Fold[tragerVerbosePass, Fx0, {{"tragerParamPresent", tragerParamPresent[f, #, x] &}, {"realForm (presentReal)", presentReal[f, #, x] &},
-    {"tragerParamPresent", tragerParamPresent[f, #, x] &}, {"collectLogArgs", collectLogArgs[f, #, x] &}, {"presentLogs", presentLogs[f, #, x] &}}]];
+    {"tragerParamPresent", tragerParamPresent[f, #, x] &}, {"collectLogArgs", collectLogArgs[f, #, x] &}, {"presentLogs", presentLogs[f, #, x] &},
+    {"realLogands", realLogands[f, #, x] &}}]];
+
+realLogands::usage = "realLogands[f, F, x] is F with every logand g that is real and negative at every sample point of the real line where f is real written -g (Log[-g] has the derivative of Log[g]): an answer that takes the value Log[g] = Log[-g] + I Pi on the whole real domain of f is written real there.  A logand of changing sign is left as it is (Log, not Log[Abs]: the antiderivative stays valid as a complex function).  F unchanged with parameters or complex constants in f.";
+(* Adversarial S4: 62 of 116 Trager answers of the review's random families    *)
+(* took complex values on the real line; in 31 the whole imaginary part came  *)
+(* from a logand negative on the entire real domain of f (Log[-1 - x^2 ...]).  *)
+realLogandPoints::usage = "realLogandPoints[] is the sample of the real line realLogands reads the sign of a logand on (61 points x = tan(theta)).";
+realLogandPoints[] := realLogandPoints[] = Table[N[Tan[Pi (i/62 - 1/2)] + 1/997], {i, 61}];
+realLogands[f_, F_, x_Symbol] := If[!FreeQ[f, Complex] || tragerParams =!= {} || FreeQ[F, Log], F,
+  Module[{realQ, num, dom, gs, neg},
+    realQ[v_] := NumberQ[v] && Abs[Im[v]] <= 10^-9 (1 + Abs[v]);
+    num[e_, p_] := Quiet[N[e /. x -> p]];
+    dom = Select[realLogandPoints[], realQ[num[f, #]] &];
+    If[Length[dom] < 3, Return[F, Module]];
+    (* a RootSum's held body is left alone *)
+    gs = DeleteDuplicates[Cases[F /. _RootSum -> 0, Log[g_] /; !FreeQ[g, x] :> g, {0, Infinity}]];
+    neg = Select[gs, Function[g, AllTrue[dom, With[{v = num[g, #]}, realQ[v] && Re[v] < 0] &]]];
+    If[neg === {}, F,
+      F /. Dispatch[(Log[#] -> Log[First[SortBy[{-#, Expand[-#]}, LeafCount]]]) & /@ neg]]]];
 
 tragerParamPresent::usage = "tragerParamPresent[f, F, x] is, over Q(params), the tidied answer tragerParamTidy[F, x] when it is smaller and verifies again, else F; with no parameters F itself.  presentable applies it before the real form (which then sees the explicit quadratic RootSums) and after it (which re-expands the coefficients of the logarithms and arctangents it writes).";
 tragerParamPresent[f_, Fx_, x_Symbol] := Module[{tidy},

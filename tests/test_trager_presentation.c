@@ -86,6 +86,22 @@ static void test_verified_or_kept(void) {
 #define TC_TIMED(fn) do { clock_t c0 = clock(); fn(); \
     fprintf(stderr, "  %-24s %6.2f s\n", #fn, (double)(clock() - c0) / CLOCKS_PER_SEC); } while (0)
 
+/* Overnight 7 (adversarial S4): a logand negative on the whole real domain of
+ * f is negated (Log[-g] has the derivative of Log[g]), so the answer is real
+ * there; one of changing sign is left (Log, not Log[Abs]).  The review's D114
+ * was Log[-((-1 - 3 x - 5 x^2 + 4 x (1 + x) S)/(x + x^2))]... written over its
+ * negative logand, complex (Im = Pi/2) at every real point of its domain
+ * x < -1, x > 0. */
+static void test_real_logands(void) {
+    TR_TRUE("With[{f = (-1 - 2 x + 2 x^2)/(-4 x^2 Sqrt[(-1 - x - 3 x^2)/(-2 x - 2 x^2)] - 8 x^3 Sqrt[(-1 - x - 3 x^2)/(-2 x - 2 x^2)]"
+            " - 4 x^4 Sqrt[(-1 - x - 3 x^2)/(-2 x - 2 x^2)] + (4 x^2 (-1 - x - 3 x^2))/(-2 x - 2 x^2)"
+            " + (8 x^3 (-1 - x - 3 x^2))/(-2 x - 2 x^2) + (4 x^4 (-1 - x - 3 x^2))/(-2 x - 2 x^2))},"
+            " With[{r = prRun[f]}, prOK[f, r] && AllTrue[{-3, -2, -11/10, 1/10, 1/2, 3}, Im[N[r /. x -> #]] == 0 &]]]");
+    /* the pass itself: negative on the whole domain -> negated; changing sign -> kept */
+    TR_TRUE("realLogands[1/x, Log[-1 - x^2], x] === Log[1 + x^2]");
+    TR_TRUE("realLogands[1/x, Log[x - 2], x] === Log[x - 2]");
+}
+
 int main(void) {
     tr_init();
     define_helpers();
@@ -96,6 +112,7 @@ int main(void) {
     TC_TIMED(test_real_quadratic_families);
     TC_TIMED(test_rootsum_content);
     TC_TIMED(test_verified_or_kept);
+    TC_TIMED(test_real_logands);
     printf("trager_presentation: %d assertions passed\n", tr_assertions);
     return 0;
 }
