@@ -362,29 +362,28 @@ static void test_already_fixed(void) {
               "{0.0909637787288092}");                                  /* 7.244.2 */
 }
 
-/* Built twice (tests/CMakeLists.txt): GR132_PART 1 and 2 split the groups so
- * each executable stays well inside test_utils.h's 120 s alarm under a
- * parallel ctest; without the macro every group runs. */
-#ifndef GR132_PART
-#define GR132_PART 0
-#endif
+/* Built once and registered as several ctest groups (tests/CMakeLists.txt, as
+ * the trager_param_round3 suites are), each well inside test_utils.h's 120 s
+ * alarm under a parallel ctest: the former part 1 took 95 s alone.  `all` (no
+ * argument) runs every group.  Each function prints its CPU time on stderr. */
+#include <time.h>
+#define GR_GROUP(grp, fn) do { if (all || strcmp(g, (grp)) == 0) { clock_t c0_ = clock(); TEST(fn); \
+    fprintf(stderr, "  %-32s %6.2f s\n", #fn, (double)(clock() - c0_) / CLOCKS_PER_SEC); } } while (0)
 
-int main(void) {
+int main(int argc, char** argv) {
+    const char* g = argc > 1 ? argv[1] : "all";
+    int all = strcmp(g, "all") == 0;
     symtab_init();
     core_init();
 
-    if (GR132_PART != 2) {
-        TEST(test_ei_connection);
-        TEST(test_fourier_sign_split);
-        TEST(test_branch_cut_jumps);
-        TEST(test_radical_branches);
-        TEST(test_symbolic_poles);
-    }
-    if (GR132_PART != 1) {
-        TEST(test_branch_structure);
-        TEST(test_diff_under_int);
-        TEST(test_already_fixed);
-    }
+    GR_GROUP("ei", test_ei_connection);
+    GR_GROUP("ei", test_fourier_sign_split);
+    GR_GROUP("branch", test_branch_cut_jumps);
+    GR_GROUP("branch", test_radical_branches);
+    GR_GROUP("poles", test_symbolic_poles);
+    GR_GROUP("structure", test_branch_structure);
+    GR_GROUP("structure", test_diff_under_int);
+    GR_GROUP("structure", test_already_fixed);
 
     if (g_failures) {
         printf("%d integrate_gr132 check(s) FAILED.\n", g_failures);

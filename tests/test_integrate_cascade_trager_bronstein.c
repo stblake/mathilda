@@ -324,21 +324,36 @@ static void test_arctan_beside_rootsum_repaired(void) {
             " 180, False]");
 }
 
-int main(void) {
+#include <string.h>
+#include <time.h>
+
+/* Built once and registered as several ctest groups (tests/CMakeLists.txt, as
+ * the trager_param_round3 suites are), so that each stays well under
+ * test_utils.h's 120 s alarm in a parallel run: the whole suite took 110 s
+ * alone at load 15 and timed out in the full tier.  `all` (no argument) runs
+ * every group.  Each function prints its CPU time on stderr. */
+#define CT_GROUP(grp, fn) do { if (all || strcmp(g, (grp)) == 0) { clock_t c0_ = clock(); fn(); \
+    fprintf(stderr, "  %-40s %6.2f s\n", #fn, (double)(clock() - c0_) / CLOCKS_PER_SEC); } } while (0)
+
+int main(int argc, char** argv) {
+    const char* g = argc > 1 ? argv[1] : "all";
+    int all = strcmp(g, "all") == 0;
     br_init();
-    test_gates();
-    test_cascade_closes();
-    test_cascade_certificates();
-    test_cascade_keeps_method_results();
-    test_linearity_distributes_first();
-    test_cascade_parameters();
-    test_budgets();
-    test_special_answers();
-    test_nested_stage();
-    test_nested_stage_expiry();
-    test_stage_order_fixed_answers();
-    test_algebraic_constant_stage();
-    test_arctan_beside_rootsum_repaired();
+    CT_GROUP("gates", test_gates);
+    CT_GROUP("gates", test_cascade_closes);
+    CT_GROUP("gates", test_cascade_certificates);
+    CT_GROUP("gates", test_cascade_keeps_method_results);
+    CT_GROUP("gates", test_linearity_distributes_first);
+    CT_GROUP("gates", test_cascade_parameters);
+    CT_GROUP("gates", test_budgets);
+    CT_GROUP("gates", test_special_answers);
+    /* CPU seconds alone (2026-12-13): gates 9, stages 14.5, expiry 42,
+     * constants 10; the whole suite 75 CPU s, 110 s elapsed at load 15 */
+    CT_GROUP("stages", test_nested_stage);
+    CT_GROUP("stages", test_stage_order_fixed_answers);
+    CT_GROUP("stages", test_algebraic_constant_stage);
+    CT_GROUP("expiry", test_nested_stage_expiry);
+    CT_GROUP("constants", test_arctan_beside_rootsum_repaired);
     BR_DONE("integrate_cascade_trager_bronstein_tests");
     return 0;
 }

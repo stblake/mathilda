@@ -4065,16 +4065,20 @@ else()
 endif()
 add_test(NAME integrate_residue_critical_tests COMMAND integrate_residue_critical_tests)
 
-foreach(part 1 2)
-    add_executable(integrate_gr132_${part}_tests test_integrate_gr132.c $<TARGET_OBJECTS:mathilda_common>)
-    target_include_directories(integrate_gr132_${part}_tests PRIVATE ../src)
-    target_compile_definitions(integrate_gr132_${part}_tests PRIVATE GR132_PART=${part})
-    if(USE_ECM)
-        target_link_libraries(integrate_gr132_${part}_tests gmp m ${ECM_LIB})
-    else()
-        target_link_libraries(integrate_gr132_${part}_tests gmp m)
-    endif()
-    add_test(NAME integrate_gr132_${part}_tests COMMAND integrate_gr132_${part}_tests)
+# One executable, one ctest group per argument (as the trager_param_round3
+# suites), each well under the 120 s alarm: the former part 1 took 95 s alone.
+add_executable(integrate_gr132_tests test_integrate_gr132.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(integrate_gr132_tests PRIVATE ../src)
+if(USE_ECM)
+    target_link_libraries(integrate_gr132_tests gmp m ${ECM_LIB})
+else()
+    target_link_libraries(integrate_gr132_tests gmp m)
+endif()
+# (the first group carries the executable's name, so the auto-registration at
+# the end of this file does not add a whole-suite run as well)
+add_test(NAME integrate_gr132_tests COMMAND integrate_gr132_tests ei)
+foreach(grp branch poles structure)
+    add_test(NAME integrate_gr132_${grp}_tests COMMAND integrate_gr132_tests ${grp})
 endforeach()
 
 add_executable(integrate_principalvalue_tests test_integrate_principalvalue.c $<TARGET_OBJECTS:mathilda_common>)
@@ -7343,7 +7347,13 @@ add_test(NAME bronstein_perf_tests COMMAND bronstein_perf_tests)
 
 add_executable(integrate_cascade_trager_bronstein_tests test_integrate_cascade_trager_bronstein.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(integrate_cascade_trager_bronstein_tests PRIVATE ../src)
-add_test(NAME integrate_cascade_trager_bronstein_tests COMMAND integrate_cascade_trager_bronstein_tests)
+# Several ctest groups of one executable (as trager_param_round3): the whole
+# suite took 110 s alone at load 15 against the 120 s alarm.
+# (the first group carries the executable's name: no whole-suite auto-registration)
+add_test(NAME integrate_cascade_trager_bronstein_tests COMMAND integrate_cascade_trager_bronstein_tests gates)
+foreach(grp stages expiry constants)
+    add_test(NAME integrate_cascade_trager_bronstein_${grp}_tests COMMAND integrate_cascade_trager_bronstein_tests ${grp})
+endforeach()
 
 # The GeneralisedGunther stage of the Automatic cascade (just before Trager).
 add_executable(integrate_cascade_gunther_tests test_integrate_cascade_gunther.c $<TARGET_OBJECTS:mathilda_common>)
