@@ -7219,6 +7219,16 @@ add_test(NAME trager_param_round4_speed_tests COMMAND trager_param_round4_tests 
 add_test(NAME trager_param_round4_residues_tests COMMAND trager_param_round4_tests residues)
 add_test(NAME trager_param_round4_present_tests COMMAND trager_param_round4_tests present)
 add_test(NAME trager_param_round4_kauers_tests COMMAND trager_param_round4_tests kauers)
+# Trager over Q(params), round 5: constants beside parameters (Theorem GC),
+# the general engine's linear algebra in FLINT, Kauers on general curves over
+# Q(params), Lemma R'' in every degree, compact Kummer answers
+add_executable(trager_param_round5_tests test_trager_param_round5.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_param_round5_tests PRIVATE ../src)
+add_test(NAME trager_param_round5_tests COMMAND trager_param_round5_tests constants)
+add_test(NAME trager_param_round5_speed_tests COMMAND trager_param_round5_tests speed)
+add_test(NAME trager_param_round5_kauers_tests COMMAND trager_param_round5_tests kauers)
+add_test(NAME trager_param_round5_residues_tests COMMAND trager_param_round5_tests residues)
+add_test(NAME trager_param_round5_present_tests COMMAND trager_param_round5_tests present)
 add_executable(trager_presentation_tests test_trager_presentation.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_presentation_tests PRIVATE ../src)
 add_test(NAME trager_presentation_tests COMMAND trager_presentation_tests)

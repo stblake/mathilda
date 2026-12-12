@@ -123,8 +123,10 @@ static void test_param_present(void) {
     /* ac-06: Sqrt[2] with parameters, the constant taken as a parameter */
     TR_TRUE("Module[{r = t4Run[D[Log[x + b + Sqrt[x^4 + Sqrt[2] a]], x]]}, r[[3]] && r[[1]] < 10]");
     TR_TRUE("Module[{r = t4Run[1/((x^2 + b) Sqrt[x^2 + Sqrt[3]])]}, r[[3]]]");
-    /* ac-05: a generic certificate proves nothing at Sqrt[2]: a decline */
-    TR_TRUE("MatchQ[Integrate`Trager[1/((x - b) Sqrt[x^3 + Sqrt[2]]), x], {\"implementation incomplete\", _String}]");
+    /* ac-05: a generic certificate proves nothing at Sqrt[2]; since round 5
+     * the certificate is read at a good point (b0, Sqrt[2]) over Q(Sqrt[2])
+     * (Theorem GC, test_trager_param_round5.c) */
+    TR_TRUE("MatchQ[Integrate`Trager[1/((x - b) Sqrt[x^3 + Sqrt[2]]), x], {\"not elementary\", _String?(StringContainsQ[#, \"Theorem GC\"] &)}]");
     TR_TRUE("Module[{r}, tragerOption[\"ConstantsAsParameters\"] = False;"
             " r = Integrate`Trager[D[Log[x + b + Sqrt[x^4 + Sqrt[2] a]], x], x];"
             " tragerOption[\"ConstantsAsParameters\"] = True;"

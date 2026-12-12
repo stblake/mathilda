@@ -116,8 +116,10 @@ static void test_witnesses(void) {
      * constant taken as a further parameter, the answer specialised and
      * verified (tragerConstantsAsParameters, round 4) */
     TR_TRUE("tcCls[Trager`TragerIntegrate[(2 x + Sqrt[5])/((x^2 + Sqrt[5] x + tcA) Sqrt[x^2 + Sqrt[5] x + tcA]), x]] === \"ELEM\"");
-    /* a generic certificate proves nothing at the constant: a decline */
-    TR_TRUE("MatchQ[Trager`TragerIntegrate[1/((x - tcA) Sqrt[x^3 + Sqrt[2]]), x], {\"implementation incomplete\", _}]");
+    /* a generic certificate proves nothing at the constant; the certificate
+     * at a good point (tcA0, Sqrt[2]) over Q(Sqrt[2]) does (Theorem GC,
+     * round 5, src/internal/trager/ConstPoint.m) */
+    TR_TRUE("MatchQ[Trager`TragerIntegrate[1/((x - tcA) Sqrt[x^3 + Sqrt[2]]), x], {\"not elementary\", _String?(StringContainsQ[#, \"Theorem GC\"] &)}]");
     /* formerly TragerGeneral:constantFieldAnswer: K0 = Q(Sqrt[2]) with log
      * constants beyond it -- every conjugate component integrated, joined by
      * the interpolation in gamma(x, y) (integrateGeneralCurveConjugates),

@@ -48,6 +48,15 @@ integrateComponent[c_, x_Symbol, m_Integer, G_, method_String] := Module[
   tragerVerbose[1, "hermiteReduce (Hermite.m)", "algebraic part v" -> afToY[B, v, Y], "remainder r (coefficient of w_1)" -> r[[2]]];
   If[!AllTrue[Delete[r, 2], # === 0 &] || !AllTrue[Delete[v, 2], # === 0 &],
     throwInternal["ComponentLeftCoordinateOne"]];
+  (* constants taken as parameters (tragerConstantsAsParameters): a
+     certificate that holds at s = theta, read at a good point (p0, theta)
+     over the number field Q(theta) (Theorem GC, ConstPoint.m) *)
+  If[tragerConstPoint =!= None && MemberQ[tragerConstPointG, tragerBodyIntegrand] && genus > 0 &&
+     TrueQ[tragerOption["ConstPointCertificate"]] && tragerTogether[r[[2]]] =!= 0,
+    With[{cr1 = tragerTogether[r[[2]]]},
+      constPointCertificate[<|"m" -> m, "B" -> B, "r" -> r, "genus" -> genus, "w" -> w,
+        "N" -> Numerator[cr1], "E" -> Denominator[cr1],
+        "res" -> If[regularAtInfinityQ[F, B, r], componentResiduePolynomial[Numerator[cr1], Denominator[cr1], m, B["G"], w], None]|>]]];
   If[!regularAtInfinityQ[F, B, r],
     throwNonElementary["the Hermite remainder has a pole at infinity"]];
   cr = tragerTogether[r[[2]]];
@@ -697,7 +706,7 @@ tragerParamRadicals[f_, x_Symbol, method_String] := Module[{ps, rules = {}, back
   If[back === {} || !FreeQ[fk, Alternatives @@ (#[[2, 1]] & /@ back)], Return[None, Module]];
   tragerNoteRoute["ParamRadicals"];
   tragerVerbose[1, "route: radicals of parameters (kappa^n = p)", "kappa -> p^(1/n)" -> back, "integrand over Q(kappa)" -> fk];
-  r = TragerIntegrate[fk, x, method];
+  r = constPointImage[f, fk, x, TragerIntegrate[fk, x, method]];
   (* a verdict: its reason may name kappa at a specialisation, written as p^(1/n) *)
   If[ListQ[r], Return[r /. str_String :> StringReplace[str,
       Flatten[{ToString[#[[1]], InputForm] -> ToString[#[[2]], InputForm], ToString[#[[1]]] -> ToString[#[[2]], InputForm]} & /@ back]], Module]];
@@ -733,6 +742,7 @@ tragerOption["ParamRadicals"] = True;
 (* NonElementary verdict on g is a decline for f.                             *)
 (* -------------------------------------------------------------------------- *)
 tragerOption["ConstantsAsParameters"] = True;
+tragerOption["ConstantsAsParametersGeneral"] = True;
 
 (* -------------------------------------------------------------------------- *)
 (* Parameters that occur only through a product or a quotient.  When         *)
@@ -761,8 +771,11 @@ tragerParamMonomial[f_, x_Symbol, method_String] := Module[{ps = tragerParamsOf[
     {i, Length[ps]}, {j, Length[ps]}];
   If[found === None, Return[None, Module]];
   tragerNoteRoute["ParamMonomial"];
-  r = TragerIntegrate[found[[1]], x, method];
-  If[ListQ[r], Return[r, Module]];
+  (* Lemma M holds over Q(theta)(params) as well: the image is a valid
+     integrand for the certificate at s = theta (ConstPoint.m) *)
+  r = constPointImage[f, found[[1]], x, TragerIntegrate[found[[1]], x, method]];
+  If[ListQ[r], Return[r /. str_String :> StringReplace[str,
+      ToString[c, InputForm] -> "(" <> ToString[found[[2, 2]], InputForm] <> ")"], Module]];
   With[{F = Unnest`ReplaceThroughRootSums[r, {c -> found[[2, 2]]}]},
     If[TrueQ[antiderivativeQ[f, F, x]], F,
       {"failed", "parameters through one product: the answer did not verify after the product was written back"}]]];
@@ -770,9 +783,18 @@ tragerParamMonomial[f_, x_Symbol, method_String] := Module[{ps = tragerParamsOf[
 tragerConstantsAsParameters::usage = "tragerConstantsAsParameters[f, x, method] integrates f, with symbolic parameters and radical constants or I, by taking each constant as a further parameter (see above): the verified antiderivative, a decline list when the generic integral is not elementary or the answer does not specialise, or None when f has no such constant.";
 tragerConstantsAsParameters[f_, x_Symbol, method_String] := Module[{atoms, back = {}, g, r, F, ok},
   If[tragerParamsOf[f, x] === {}, Return[None, Module]];
-  atoms = DeleteDuplicates[Cases[{f}, Power[c_, e_Rational] /; rationalNumberQ[c] && c > 0 :> {c, Denominator[e]}, {0, Infinity}]];
-  atoms = {#, LCM @@ Cases[atoms, {#, q_} :> q]} & /@ DeleteDuplicates[First /@ atoms];
   g = f;
+  (* Root objects and radicals of algebraic numbers (Sqrt[1 + Sqrt[2]]): one
+     parameter per atom, outermost first and before the radicals of rationals
+     inside them (ConstPoint.m declares them as a general constant field at
+     s = theta) *)
+  If[TrueQ[tragerOption["ConstantsAsParametersGeneral"]],
+    With[{gen = DeleteDuplicates[Cases[{g}, e : (Root[__] | Power[c_ /; !rationalNumberQ[c] && algebraicNumberQ[c] && FreeQ[c, Complex], _Rational]) :> e, {0, Infinity}]]},
+      Do[With[{s = Unique["Trager`Private`cr"]},
+          If[!FreeQ[g, at], g = g /. at -> s; AppendTo[back, s -> at]]],
+        {at, SortBy[gen, -LeafCount[#] &]}]]];
+  atoms = DeleteDuplicates[Cases[{g}, Power[c_, e_Rational] /; rationalNumberQ[c] && c > 0 :> {c, Denominator[e]}, {0, Infinity}]];
+  atoms = {#, LCM @@ Cases[atoms, {#, q_} :> q]} & /@ DeleteDuplicates[First /@ atoms];
   Do[With[{c = at[[1]], q = at[[2]], s = Unique["Trager`Private`cs"]},
       g = g /. Power[c, e_Rational] :> s^(e q);
       AppendTo[back, s -> c^(1/q)]],
@@ -784,6 +806,18 @@ tragerConstantsAsParameters[f_, x_Symbol, method_String] := Module[{atoms, back 
   If[back === {} || !FreeQ[g, Power[_?NumericQ, _Rational] | Complex], Return[None, Module]];
   tragerNoteRoute["ConstantsAsParameters"];
   r = TragerIntegrate[g, x, method];
+  (* not elementary for generic s: once more, with the certificate at
+     s = theta (Theorem GC, ConstPoint.m) taken at the top descent of g; only
+     that certificate is a verdict for f *)
+  If[MatchQ[r, {"not elementary", _}] && TrueQ[tragerOption["ConstPointCertificate"]],
+    With[{r2 = Block[{tragerConstPoint = back, tragerConstPointG = DeleteDuplicates[{g, tragerExtractRadicalContent[g, x]}], tragerConstPointHit = None},
+                 {TragerIntegrate[g, x, method], tragerConstPointHit}]},
+      (* the reason may have been rewritten on the way out (Lemma M writes c
+         back as a b): the hit is the record that the certificate fired *)
+      If[MatchQ[r2[[1]], {"not elementary", _String}] && StringQ[r2[[2]]] && StringContainsQ[r2[[1, 2]], "(Theorem GC)"],
+        tragerNoteRoute["ConstPointCertificate"];
+        Return[{"not elementary", "with the constants at their values, " <>
+          StringReplace[r2[[1, 2]], (ToString[#[[1]], InputForm] -> ToString[#[[2]], InputForm]) & /@ back]}, Module]]]];
   If[ListQ[r],
     Return[{"implementation incomplete", "symbolic parameters together with radical constants or I: " <>
       If[r[[1]] === "not elementary",
@@ -915,7 +949,7 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Modu
   With[{cg = tragerConstantFactor[f0, x]},
     If[cg =!= None,
       tragerVerbose[1, "route: an x-free factor taken out (tragerConstantFactor)", "factor" -> cg[[1]]];
-      Return[With[{r1 = TragerIntegrate[cg[[2]], x, method]},
+      Return[With[{r1 = constPointImage[f0, cg[[2]], x, TragerIntegrate[cg[[2]], x, method]]},
         If[ListQ[r1], r1, cg[[1]] r1]], Module]]];
   (* one transcendental constant (Pi or E) as a parameter of the integrand:
      Q(Pi) and Q(E) are isomorphic to Q(a) as fields, and elementary
@@ -1041,8 +1075,9 @@ xPowerReduce[f_, x_Symbol] := Catch[
     None], "xpow"];
 
 tragerIntegrateBody::usage = "tragerIntegrateBody[f, x, method] is the body of TragerIntegrate: it throws instead of returning failure lists.";
-tragerIntegrateBody[f_, x_Symbol, method_String] := tragerVerboseNest["integrand",
-  tragerVerbose[1, "integrand", "f" -> f, "x" -> x]; tragerIntegrateBodyRun[f, x, method]];
+tragerIntegrateBody[f_, x_Symbol, method_String] := Block[{tragerBodyIntegrand = f},
+  tragerVerboseNest["integrand",
+    tragerVerbose[1, "integrand", "f" -> f, "x" -> x]; tragerIntegrateBodyRun[f, x, method]]];
 tragerIntegrateBodyRun::usage = "tragerIntegrateBodyRun[f, x, method] is tragerIntegrateBody[f, x, method] without its own trace level (tragerVerboseNest).";
 tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
   {cf, n, g, yh, yexpr, coeffs, total, cc, res, Yexpr, rho, part},
@@ -1082,7 +1117,11 @@ tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
     If[ks =!= None,
       tragerVerbose[1, "route: KummerSplit (f = Sum g M)", "Kummer classes" -> Length[ks], "{M, g, alone in its class}" -> ks];
       With[{kr = KummerIntegrate[ks, f, x,
-                   {Function[h, With[{r = catchTrager[tragerVerbose[1, "Kummer piece", "g M" -> h]; tragerIntegrateBody[h, x, method]]},
+                   {Function[h, With[{r = catchTrager[tragerVerbose[1, "Kummer piece", "g M" -> h];
+                                   (* a one-class split is an identity (h = f as functions), so a
+                                      certificate at s = theta on h is one for f (ConstPoint.m) *)
+                                   If[Length[ks] === 1, constPointImage[f, h, x, tragerIntegrateBody[h, x, method]],
+                                     tragerIntegrateBody[h, x, method]]]},
                                    If[tragerFailQ[r], failToList[r], r]]]}]},
         Switch[kr,
           {"not elementary", __}, throwNonElementary["Kummer piece: " <> kr[[2]]],

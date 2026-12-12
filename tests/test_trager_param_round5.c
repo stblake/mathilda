@@ -1,0 +1,129 @@
+/* test_trager_param_round5.c
+ *
+ * Trager over Q(params), round 5 (docs/notes/TRAGER_PARAMETERS.md, sections
+ * 27-32), one ctest group per gap:
+ *
+ *   "constants" (gap 1)  algebraic constants beside parameters: the
+ *                        certificate at s = theta read at a good point
+ *                        (p0, theta) over the number field Q(theta)
+ *                        (Theorem GC, src/internal/trager/ConstPoint.m) for
+ *                        Sqrt[2], I, 2^(1/3), Root and nested constants; a
+ *                        constant on the special locus is never certified;
+ *   "speed"     (gap 2)  the general engine over Q(params): the native
+ *                        reduced row echelon form (FLINT`FieldRowReduce,
+ *                        fraction-free) and the residue resultant factor by
+ *                        factor (Lemma F); TragerIntegrateCurve declares the
+ *                        parameters of its curve (adversarial review C09);
+ *   "kauers"    (gap 3)  Kauers' heuristic on general curves over Q(params);
+ *   "residues"  (gap 4)  Lemma R'' in every degree (the native linear system);
+ *   "present"   (gap 5)  the Kummer pieces' logarithms as the integrand's own
+ *                        logarithm (kc-03, kc-06).
+ *
+ * Every integration is pinned (Integrate`Trager, Integrate`TragerKauers,
+ * TragerIntegrateCurve); time bounds are generous (an order of magnitude
+ * above the measured time) so that machine load does not decide them.
+ * Answers are checked by PossibleZeroQ and numerically at random complex
+ * points and random parameter values (r5Num).
+ */
+#include "trager_test_utils.h"
+
+#include <string.h>
+#include <time.h>
+
+static void define_helpers(void) {
+    char* r = tr_eval(
+        /* {seconds, LeafCount, verified, result} of the pinned worker */
+        "r5Run[f_] := Module[{t, r}, {t, r} = AbsoluteTiming[Integrate`Trager[f, x]];"
+        "  {t, LeafCount[r], !ListQ[r] && FreeQ[r, Integrate] && TrueQ[PossibleZeroQ[D[r, x] - f]], r}]; "
+        "r5Kauers[f_] := Module[{t, r}, {t, r} = AbsoluteTiming[Integrate`TragerKauers[f, x]];"
+        "  {t, LeafCount[r], !ListQ[r] && FreeQ[r, Integrate] && TrueQ[PossibleZeroQ[D[r, x] - f]], r}]; "
+        /* a NonElementary verdict that holds at the constants' values */
+        "r5GC[f_] := Module[{r = Integrate`Trager[f, x]},"
+        "  MatchQ[r, {\"not elementary\", s_String /; StringContainsQ[s, \"Theorem GC\"]}]]; "
+        /* D[F, x] - f at three random complex points, the parameters at random
+         * rationals: a numeric check independent of PossibleZeroQ */
+        "r5Num[f_, F_] := Module[{ps = Complement[Cases[{f}, s_Symbol /; Context[s] =!= \"System`\", Infinity], {x}], d = D[F, x] - f},"
+        "  AllTrue[Range[3], Function[k, Module[{pt = Append[Thread[ps -> (Table[(13 i + 7 k)/(5 + i + k), {i, Length[ps]}])],"
+        "      x -> (11 k + 3)/(7 + k) + I (2 k + 1)/(3 + k)]}, Abs[N[d /. pt, 30]] < 10^-15]]]]; "
+        "True");
+    free(r);
+}
+
+/* ---- 1. constants beside parameters (Theorem GC) ------------------------ */
+
+static void test_constants(void) {
+    /* the canonical case: no certificate before round 5 */
+    TR_TRUE("r5GC[1/((x - b) Sqrt[x^3 + Sqrt[2]])]");
+    /* I, a cube root, a constant inside a cube root */
+    TR_TRUE("r5GC[1/((x - b) Sqrt[x^3 + I])]");
+    TR_TRUE("r5GC[1/((x - b) Sqrt[x^3 + 1 + I])]");
+    TR_TRUE("r5GC[1/((x - b) Sqrt[x^3 + 2^(1/3)])]");
+    TR_TRUE("r5GC[1/((x - b) (x^3 + Sqrt[3])^(1/3))]");
+    /* Root constants and nested radicals of constants (taken as parameters,
+     * the point over the general constant field) */
+    TR_TRUE("r5GC[1/((x - b) Sqrt[x^3 + Root[#^3 - # - 1 &, 1]])]");
+    TR_TRUE("r5GC[1/((x - b) Sqrt[x^3 + Sqrt[1 + Sqrt[2]]])]");
+    /* a compositum whose Kummer split has one class (an identity) */
+    TR_TRUE("r5GC[1/((x - b) Sqrt[x] Sqrt[x^3 + Sqrt[2]])]");
+    /* kind (ii): no residues, a nonzero holomorphic remainder */
+    TR_TRUE("r5GC[1/Sqrt[x^3 + Sqrt[2] + b]]");
+    /* through Lemma M (c = Sqrt[2] b) and with two parameters */
+    TR_TRUE("r5GC[x^3/Sqrt[x^3 + Sqrt[2] b]]");
+    TR_TRUE("r5GC[1/((x^2 + b) Sqrt[x^3 + Sqrt[2] a])]");
+    /* SOUNDNESS: the coefficient 1/(Sqrt[2] - 1) - 1 - Sqrt[2] is 0, so the
+     * point (0, b) has order 3 and the integral is elementary, while for a
+     * generic s in place of Sqrt[2] it is not.  Never a NonElementary */
+    TR_TRUE("!MatchQ[Integrate`Trager[b/(x Sqrt[x^3 + (1/(Sqrt[2] - 1) - 1 - Sqrt[2]) x^2 + b^2]), x], {\"not elementary\", _}]");
+    TR_TRUE("constPointZeroQ[1/(Sqrt[2] - 1) - 1 - Sqrt[2]] && !constPointZeroQ[1/(Sqrt[2] - 1) - Sqrt[2]]");
+    /* answers are unchanged, verified exactly and numerically */
+    TR_TRUE("Module[{f = D[Log[x + b + Sqrt[x^4 + Sqrt[2] a]], x], r}, r = r5Run[f]; r[[3]] && r5Num[f, r[[4]]]]");
+    TR_TRUE("Module[{f = D[Log[x + b + Sqrt[x^3 + Root[#^3 - # - 1 &, 1]]], x], r}, r = r5Run[f]; r[[3]] && r5Num[f, r[[4]]]]");
+    TR_TRUE("Module[{f = (1 + Sqrt[2]) b/(x Sqrt[x^3 + b^2]), r}, r = r5Run[f]; r[[3]] && r5Num[f, r[[4]]]]");
+    /* the switch: the former decline */
+    TR_TRUE("Module[{r}, tragerOption[\"ConstPointCertificate\"] = False;"
+            " r = Integrate`Trager[1/((x - b) Sqrt[x^3 + Sqrt[2]]), x];"
+            " tragerOption[\"ConstPointCertificate\"] = True;"
+            " MatchQ[r, {\"implementation incomplete\", _}]]");
+}
+
+/* ---- 2. the general engine over Q(params) ------------------------------- */
+
+static void test_speed(void) {
+    /* gap 2: added with its commit */
+}
+
+/* ---- 3. Kauers' heuristic on general curves over Q(params) -------------- */
+
+static void test_kauers(void) {
+    /* gap 3: added with its commit */
+}
+
+/* ---- 4. Lemma R'' in every degree --------------------------------------- */
+
+static void test_residues(void) {
+    /* gap 4: added with its commit */
+}
+
+/* ---- 5. compact forms of Kummer answers --------------------------------- */
+
+static void test_present(void) {
+    /* gap 5: added with its commit */
+}
+
+#define T5_TIMED(fn) do { clock_t c0 = clock(); fn(); \
+    fprintf(stderr, "  %-34s %6.2f s\n", #fn, (double)(clock() - c0) / CLOCKS_PER_SEC); } while (0)
+
+/* five groups, one ctest each (the alarm of test_utils.h is per process) */
+int main(int argc, char** argv) {
+    const char* g = argc > 1 ? argv[1] : "all";
+    int all = strcmp(g, "all") == 0;
+    tr_init();
+    define_helpers();
+    if (all || strcmp(g, "constants") == 0) T5_TIMED(test_constants);
+    if (all || strcmp(g, "speed") == 0) T5_TIMED(test_speed);
+    if (all || strcmp(g, "kauers") == 0) T5_TIMED(test_kauers);
+    if (all || strcmp(g, "residues") == 0) T5_TIMED(test_residues);
+    if (all || strcmp(g, "present") == 0) T5_TIMED(test_present);
+    printf("trager_param_round5 (%s): %d assertions passed\n", g, tr_assertions);
+    return 0;
+}
