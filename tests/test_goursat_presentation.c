@@ -269,6 +269,27 @@ static void test_jump_detector(void) {
             " With[{r = RootSumPresent`ContinuityRepair[f, F, x]},"
             " Length[RootSumPresent`RealJumps[f, F, x]] === 1 && r[[2]] === {} &&"
             " TrueQ[Trager`Private`antiderivativeQ[f, r[[1]], x]] && jumpOK[f, r[[1]], 3/10, 3]]]]");
+    /* B06 residual (overnight 1): a jump next to an end of the real domain
+     * of f.  The grid's neighbour across it lies off the domain (x = 0.001
+     * for the pole -0.0045 beside the branch point 0; nothing between 0.9999
+     * and 1 for the pole 1 - 10^-5), so the grid alone never saw these; the
+     * exact critical points of v0.7081 bracket them.  Trager's answers are
+     * continuous up to the edge. */
+    TR_TRUE("With[{G = ArcTan[Sqrt[-x^3 - x^4]/(x + 9/2000)]}, With[{f = Together[D[G, x]]},"
+            " Length[RootSumPresent`RealJumps[f, G, x]] === 1 &&"
+            " With[{r = Integrate[f, x, Method -> \"Trager\"]}, ggOK[f, r] && ggReal[r] &&"
+            " RootSumPresent`RealJumps[f, r, x] === {} && jumpOK[f, r, -1/100, -1/1000] && jumpOK[f, r, -1/2, -10^-6]]]]");
+    TR_TRUE("With[{G = ArcTan[Sqrt[x (1 - x)]/(x - 1 + 1/10^5)]}, With[{f = Together[D[G, x]]},"
+            " Length[RootSumPresent`RealJumps[f, G, x]] === 1 &&"
+            " With[{r = Integrate[f, x, Method -> \"Trager\"]}, ggOK[f, r] && ggReal[r] &&"
+            " RootSumPresent`RealJumps[f, r, x] === {} && jumpOK[f, r, 1/2, 1 - 10^-6]]]]");
+    /* the B06 integrand (Moebius image of benchmark-265
+     * G-s2026-sqrt-order3-015) on intervals approaching its pole at 0 */
+    TR_TRUE("With[{f = -((48492 + 81/x^10 + 882/x^9 + 5589/x^8 + 25272/x^7 + 75890/x^6 + 148716/x^5 +"
+            " 192669/x^4 + 194108/x^3 + 192471/x^2 + 146598/x)/((-89280 + 672/x^10 + 3984/x^9 + 5616/x^8 -"
+            " 60864/x^7 - 411648/x^6 - 1209888/x^5 - 2036992/x^4 - 2092240/x^3 - 1301136/x^2 - 466464/x)*"
+            " Sqrt[-9 - x^(-3) - 3/x^2 - 3/x]*x^2))}, With[{r = Integrate[f, x, Method -> \"Trager\"]},"
+            " ggOK[f, r] && AllTrue[{-1/200, -1/1000, -10^-5}, jumpOK[f, r, -1/50, #] &]]]");
 }
 
 #include <time.h>
