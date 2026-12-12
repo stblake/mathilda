@@ -195,8 +195,17 @@ static inline void assert_temporaries_stable(const char* input, int reps) {
 static inline void assert_eval_leak_free(const char* input) {
     int64_t d = test_eval_live_delta(input, 4);
     if (d != 0) {
-        fprintf(stderr, "FAIL: %s leaks %lld bytes over 4 evaluations\n",
-                input, (long long)d);
+        /* Still a failure, but say which kind: a second window of 4
+         * evaluations tells a per-call leak (nonzero again) from a one-time
+         * change of state that landed inside the first window (0 now).  The
+         * aborts of integrate_symmetry_tests under heavy load (3 in the week of
+         * 2026-12-07, never reproduced at load <= 6 in 160 runs) carried no
+         * such detail. */
+        int64_t d2 = test_eval_live_delta(input, 4);
+        fprintf(stderr, "FAIL: %s leaks %lld bytes over 4 evaluations"
+                        " (a second window of 4: %lld bytes -- %s)\n",
+                input, (long long)d, (long long)d2,
+                d2 != 0 ? "a leak per evaluation" : "a one-time change of state in the first window");
         abort();
     }
 }
