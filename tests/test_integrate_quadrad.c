@@ -197,6 +197,27 @@ static void test_negative_constant_arcsin_branch(void) {
     assert_eval_eq("Integrate[1/Sqrt[-x^2 - 1], x] === ArcTan[x/Sqrt[-1 - x^2]]", "True", 0);
 }
 
+/* Overnight 6 (B07 residual): a polynomial part above degree 12 over Sqrt[rad]
+ * (numeric a, b, c) is reduced as a whole, Q(x) Sqrt[rad] + lambda I_0, the
+ * coefficients of Q by a top-down recurrence.  (x^2 + 1)^(3001/2) took 46 s in
+ * the Euler substitution (18059 leaves at n = 1001); now 0.5 s.  Checked at a
+ * real and a complex point to 40 digits, and against NIntegrate. */
+static void test_large_degree_polynomial_part(void) {
+    static const char* const fs[] = { "(x^2 + 1)^(1001/2)", "(x^2 + 1)^(3001/2)", "(3 - x^2)^(31/2)",
+                                      "(x^2 + 2 x + 5)^(41/2)/(x^2 + 2 x + 5)^3", "(x^30 + 7 x^3 - 2)/Sqrt[x^2 - x + 1]" };
+    char buf[1024];
+    for (size_t i = 0; i < sizeof(fs) / sizeof(fs[0]); i++) {
+        snprintf(buf, sizeof buf,
+            "Module[{f = %s, F}, F = TimeConstrained[Integrate[f, x, Method -> \"QuadraticRadicals\"], 60, $Failed];"
+            " {FreeQ[F, Integrate | $Failed | RootSum], Max[Table[Abs[((D[F, x] - f)/f) /. x -> SetPrecision[p, 60]],"
+            " {p, {37/19, 5/3 + 2 I/7}}]] < 10^-40}]", fs[i]);
+        assert_eval_eq(buf, "{True, True}", 0);
+    }
+    assert_eval_eq("Module[{f = (x^2 + 1)^(201/2), F}, F = Integrate[f, x];"
+                   " Abs[N[(F /. x -> 3/4) - (F /. x -> -1/2), 30]/NIntegrate[f, {x, -1/2, 3/4}, WorkingPrecision -> 40] - 1] < 10^-25]",
+                   "True", 0);
+}
+
 void test_integrate_quadrad(void) {
     symtab_init();
     core_init();
@@ -209,6 +230,7 @@ void test_integrate_quadrad(void) {
     TEST(test_irrational_numeric_leading_coefficient);
     TEST(test_backsubstitution_evaluated_in_held_body);
     TEST(test_negative_constant_arcsin_branch);
+    TEST(test_large_degree_polynomial_part);
 
     printf("All Integrate QuadraticRadicals tests passed!\n");
 }

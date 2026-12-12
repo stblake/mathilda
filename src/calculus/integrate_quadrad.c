@@ -51,6 +51,7 @@
 #include "common.h"
 #include "internal.h"
 #include "sym_intern.h"
+#include "arithmetic.h"       /* make_rational */
 #include "sym_names.h"
 #include "arithmetic.h"
 #include "poly.h"
@@ -625,6 +626,64 @@ static void qr_In_free(Expr** I, int pd) {
     free(I);
 }
 
+/* A number, free of symbols (Sqrt[2], 3/4): NumericQ. */
+static bool qr_numeric(Expr* e) {
+    Expr* r = eval_take(mk_fn1("NumericQ", expr_copy(e)));
+    bool v = r && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_True;
+    if (r) expr_free(r);
+    return v;
+}
+
+/* Integrate[P(x)/Sqrt[rad], x] for a polynomial P of degree pd (its
+ * coefficient list `cl`, length pd + 1) and NUMERIC a, b, c, by the reduction
+ *   Integrate[P/Sqrt[rad]] = Q(x) Sqrt[rad] + lambda Integrate[1/Sqrt[rad]],
+ * deg Q = pd - 1.  Differentiating, P = Q' rad + Q rad'/2 + lambda; the
+ * coefficient of x^j is
+ *   p_j = j a q_{j-1} + (j + 1/2) b q_j + (j + 1) c q_{j+1}   (+ lambda, j = 0),
+ * so the q_j follow top-down from q_pd = q_{pd+1} = 0 in O(pd) exact steps.
+ * This is the closed form of the I_n table without its nesting: the table
+ * declines past QR_MAX_POLY_DEGREE, and (x^2 + 1)^(10001/2) then ran out of
+ * time in the Euler substitution (adversarial B07).  Borrows everything;
+ * returns owned, or NULL. */
+static Expr* qr_poly_reduce(Expr* cl, int pd, Expr* a, Expr* b, Expr* c, Expr* rad, Expr* x) {
+    if (pd < 1 || !head_is(cl, SYM_List) || (int)cl->data.function.arg_count != pd + 1) return NULL;
+    Expr** q = calloc((size_t)pd + 2, sizeof(Expr*));
+    if (!q) return NULL;
+    for (int k = 0; k <= pd + 1; k++) q[k] = mk_int(0);
+    bool ok = true;
+    for (int j = pd; j >= 1 && ok; j--) {
+        /* q_{j-1} = (p_j - (j + 1/2) b q_j - (j + 1) c q_{j+1}) / (j a) */
+        Expr* num = mk_fn3("Plus", expr_copy(cl->data.function.args[j]),
+            mk_fn3("Times", make_rational(-(2 * (int64_t)j + 1), 2), expr_copy(b), expr_copy(q[j])),
+            mk_fn3("Times", mk_int(-((int64_t)j + 1)), expr_copy(c), expr_copy(q[j + 1])));
+        Expr* v = eval_take(mk_fn2("Times", num,
+            mk_inv(mk_fn2("Times", mk_int(j), expr_copy(a)))));
+        if (!v) { ok = false; break; }
+        expr_free(q[j - 1]);
+        q[j - 1] = v;
+    }
+    Expr* res = NULL;
+    if (ok) {
+        /* lambda = p_0 - (b/2) q_0 - c q_1 */
+        Expr* lambda = eval_take(mk_fn3("Plus", expr_copy(cl->data.function.args[0]),
+            mk_fn3("Times", make_rational(-1, 2), expr_copy(b), expr_copy(q[0])),
+            mk_fn3("Times", mk_int(-1), expr_copy(c), expr_copy(q[1]))));
+        QrSum Q = { NULL, 0, 0 };   /* flat: see QrSum */
+        for (int k = 0; k < pd; k++)
+            if (!is_int_zero(q[k]))
+                qs_add(&Q, mk_fn2("Times", expr_copy(q[k]), mk_pow_int(expr_copy(x), k)));
+        QrSum s = { NULL, 0, 0 };
+        qs_add(&s, mk_fn2("Times", qs_take(&Q), mk_sqrt(expr_copy(rad))));
+        if (lambda && !is_int_zero(lambda))
+            qs_add(&s, mk_fn2("Times", expr_copy(lambda), qr_I0(a, b, c, rad, x)));
+        if (lambda) expr_free(lambda);
+        res = eval_take(qs_take(&s));
+    }
+    for (int k = 0; k <= pd + 1; k++) expr_free(q[k]);
+    free(q);
+    return res;
+}
+
 /* J(p) = Integrate[1/((x-p) Sqrt[rad]), x], A = rad(p):
  *   A>0 : -(1/Sqrt[A])  ArcTanh[(2A + (2 a p + b)(x-p))/(2 Sqrt[A]  Sqrt[rad])]
  *   A<0 :  (1/Sqrt[-A]) ArcTan [(2A + (2 a p + b)(x-p))/(2 Sqrt[-A] Sqrt[rad])]
@@ -781,13 +840,21 @@ static Expr* qr_direct(Expr* f, Expr* x, Expr* rad, Expr* a, Expr* b, Expr* c) {
     if (poly_acc && !is_int_zero(poly_acc)) {
         int pd = get_degree_poly(poly_acc, x);
         /* Each I_n holds I_{n-1} and I_{n-2} unexpanded, so the closed form of
-         * a degree-pd part grows like Fibonacci(pd): past QR_MAX_POLY_DEGREE it
-         * is useless as an answer, and the stage declines to the Euler
-         * substitution (and the later stages). */
-        if (pd < 0 || pd > QR_MAX_POLY_DEGREE) okflag = false;
-        Expr** In = okflag ? qr_In_table(pd, a, b, c, rad, x) : NULL;
-        if (okflag && !In) okflag = false;
-        for (int n = 0; n <= pd && okflag; n++) {
+         * a degree-pd part grows like Fibonacci(pd): past QR_MAX_POLY_DEGREE
+         * the polynomial part is reduced as a whole (qr_poly_reduce, numeric
+         * a, b, c), else the stage declines to the Euler substitution (and the
+         * later stages). */
+        bool reduced = false;
+        if (pd > QR_MAX_POLY_DEGREE && qr_numeric(a) && qr_numeric(b) && qr_numeric(c)) {
+            Expr* cl = eval_take(mk_fn2("CoefficientList", expr_copy(poly_acc), expr_copy(x)));
+            Expr* r = cl ? qr_poly_reduce(cl, pd, a, b, c, rad, x) : NULL;
+            if (cl) expr_free(cl);
+            if (r) { qs_add(&total, r); reduced = true; }
+        }
+        if (!reduced && (pd < 0 || pd > QR_MAX_POLY_DEGREE)) okflag = false;
+        Expr** In = (okflag && !reduced) ? qr_In_table(pd, a, b, c, rad, x) : NULL;
+        if (okflag && !reduced && !In) okflag = false;
+        for (int n = 0; n <= pd && okflag && !reduced; n++) {
             Expr* qn = get_coeff(poly_acc, x, n);
             if (!qn || is_int_zero(qn)) { if (qn) expr_free(qn); continue; }
             qs_add(&total, mk_fn2("Times", qn, expr_copy(In[n])));
