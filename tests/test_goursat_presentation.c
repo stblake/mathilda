@@ -292,6 +292,39 @@ static void test_jump_detector(void) {
             " ggOK[f, r] && AllTrue[{-1/200, -1/1000, -10^-5}, jumpOK[f, r, -1/50, #] &]]]");
 }
 
+/* Overnight 3 (adversarial S1): constants the real form could not split, and
+ * roots of unity with no radical form. */
+static void test_complex_constants(void) {
+    /* a radical of a number that is not real is its real part plus I times
+     * its imaginary part before the real form treats radicals as real atoms:
+     * Sqrt[(10 + I Sqrt[21])/2] = (Sqrt[21] + I)/2; (-2)^(1/3) by RootReduce */
+    TR_TRUE("With[{c = Sqrt[(10 + I Sqrt[21])/2]}, With[{s = Trager`Private`complexSplit[c]},"
+            " FreeQ[s, Complex] && PossibleZeroQ[s[[1]] + I s[[2]] - c] && Im[N[s[[1]]]] == 0 && Im[N[s[[2]]]] == 0]]");
+    TR_TRUE("With[{s = Trager`Private`complexSplit[(-2)^(1/3) x + 1]},"
+            " FreeQ[s, Complex] && PossibleZeroQ[s[[1]] + I s[[2]] - ((-2)^(1/3) x + 1)]]");
+    /* cos(2 Pi/7) has no real radical form: the root of unity as Root objects */
+    TR_TRUE("With[{u = RootSumPresent`Private`unitRoot[2/7]}, FreeQ[u, Cos | Sin] && !FreeQ[u, Root] &&"
+            " PossibleZeroQ[u - Exp[2 Pi I/7]]]");
+    /* Gunther corpus id 206, Method -> "Bertrand": its answer was in complex-Log
+     * form over Sqrt[(-5/4 + I Sqrt[3/2])/2] and jumped by 5.44 at x ~ -1; now
+     * real (203 leaves) and continuous there */
+    TR_TRUE("With[{f = ((24 x^13 + 276 x^12 + 1083 x^11 + 2523 x^10 + 4065 x^9 + 5205 x^8 + 5616 x^7 + 5616 x^6"
+            " + 5220 x^5 + 3768 x^4 + 2115 x^3 + 513 x^2 + 894 x + 252)/(12 x^14 + 96 x^13 + 360 x^12 + 816 x^11"
+            " + 1288 x^10 + 1668 x^9 + 2086 x^8 + 2718 x^7 + 2748 x^6 + 2302 x^5 + 1616 x^4 + 1692 x^3 + 876 x^2"
+            " + 288 x + 54)) (x^4 + x^3 + x^2 + 2)^(-1/2)}, With[{r = Integrate[f, x, Method -> \"Bertrand\"]},"
+            " ggOK[f, r] && ggReal[r] && jumpOK[f, r, -3/2, -1/2]]]");
+    /* a candidate bringing Root constants F does not have is taken only when
+     * continuous (the #^7 - C families: 10^4 leaves, repair rarely succeeds);
+     * the repair is stubbed to leave the jump of B01's ArcTan */
+    TR_TRUE("Module[{J = ArcTan[x Sqrt[1 + x^3]/(x - 1)], f, F0 = RootSum[#^3 - # - 1 &, Log[x - #] &], st},"
+            " f = Together[D[J, x]];"
+            " st[c_] := Block[{RootSumPresent`BoundedCandidates, RootSumPresent`Private`continuousForm},"
+            "  RootSumPresent`BoundedCandidates[___] := {c};"
+            "  RootSumPresent`Private`continuousForm[g_, G_, ___] := {G, {{1., N[Pi]}}};"
+            "  RootSumPresent`PresentRootSums[f, F0, x, Function[H, PossibleZeroQ[D[H, x] - f]]]];"
+            " st[J + Root[#^3 - # - 1 &, 1]] === F0 && st[J] === J]");
+}
+
 #include <time.h>
 #define TC_TIMED(fn) do { clock_t c0 = clock(); fn(); \
     fprintf(stderr, "  %-24s %6.2f s\n", #fn, (double)(clock() - c0) / CLOCKS_PER_SEC); } while (0)
@@ -309,6 +342,7 @@ int main(void) {
     TC_TIMED(test_trager_binomials);
     TC_TIMED(test_real_continuous);
     TC_TIMED(test_jump_detector);
+    TC_TIMED(test_complex_constants);
     printf("goursat_presentation: %d assertions passed\n", tr_assertions);
     return 0;
 }

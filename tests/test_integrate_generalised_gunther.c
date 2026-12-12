@@ -235,7 +235,7 @@ static void test_presentation_budget(void) {
         " guStub[repair_, jmp_, grace_] := Module[{spin = True}, Block[{Trager`Private`presentable,"
         "   RootSumPresent`BoundedCandidates, RootSumPresent`Private`continuousForm},"
         "  Trager`Private`presentable[g_, F_, y_] := RootSumPresent`PresentRootSums[g, F, y, Function[H, PossibleZeroQ[D[H, y] - g]]];"
-        "  RootSumPresent`BoundedCandidates[g_, _, y_, _] := (RootSumPresent`Private`$candProgress = {g, y, {guJ}}; {guJ});"
+        "  RootSumPresent`BoundedCandidates[g_, _, y_, _] := (RootSumPresent`Private`$candProgress = {g, y, {guJ}, False}; {guJ});"
         "  RootSumPresent`Private`continuousForm[g_, G_, ___] := If[spin, spin = False;"
         "    If[repair, RootSumPresent`Private`noteRepair[g, guC, {}]]; While[True, Null],"
         "    If[grace, {guC, {}}, {G, {{1., N[Pi]}}}]];"
@@ -244,13 +244,15 @@ static void test_presentation_budget(void) {
              "{True, 1, {}}");
     /* the cascade's share (jumping False) does not take a jumping form: the
      * answer stays held for Trager; the pinned method gives the verified real
-     * form one more repair, and keeps it as it is when that repair fails; the
-     * repair's progress, verified, wins */
+     * form one more repair, and keeps it only when that makes it continuous
+     * (a jumping real form must not replace a RootSum that may be continuous);
+     * the repair's progress, verified, wins */
     check_eq("guStub[False, False, True] === GeneralisedGunther`Private`$PresentExpired", "True");
     check_eq("guStub[False, True, True] === guC", "True");
-    check_eq("guStub[False, True, False] === guJ", "True");
+    check_eq("guStub[False, True, False] === GeneralisedGunther`Private`$PresentExpired", "True");
     check_eq("guStub[True, False, True] === guC", "True");
-    /* the selection: a continuous record first; a repair only once verified;
+    /* the selection: only continuous forms (a jumping record alone gives
+     * nothing); a continuous record first; a repair only once verified;
      * nothing recorded for another integrand */
     check_eq("With[{f = 1/(1 + x^2), v = Function[H, PossibleZeroQ[D[H, x] - 1/(1 + x^2)]]},"
              " RootSumPresent`ResetPresentProgress[];"
@@ -261,7 +263,7 @@ static void test_presentation_budget(void) {
              "  RootSumPresent`Private`noteRepair[f, ArcTan[x] + 1, {}]; RootSumPresent`PresentProgress[f, v, 1, False],"
              "  RootSumPresent`Private`noteRepair[f, ArcTan[2 x], {}]; RootSumPresent`PresentProgress[f, v, 1, False],"
              "  RootSumPresent`Private`noteReal[f, ArcTan[x], {}]; RootSumPresent`PresentProgress[f, v, 1, False]}]",
-             "{None, None, -ArcTan[1/x], None, 1 + ArcTan[x], None, ArcTan[x]}");
+             "{None, None, None, None, 1 + ArcTan[x], None, ArcTan[x]}");
     /* Gunther corpus id 52: its presentation was 6.5 s (the formal-radical
      * mode rebuilt the written-out candidate: no formal radical) and fell back
      * to RootSum[1 + #^5, ...] under load; now ~3.6 s, real and continuous */

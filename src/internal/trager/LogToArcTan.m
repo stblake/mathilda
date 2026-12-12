@@ -63,8 +63,45 @@ expandRootSums[e_] := e /. RootSum[q_, body_] :> Module[{s = Unique["s"], rts, c
     Total[body /@ rts],
     RootSum[q, body]]];
 
-complexSplit::usage = "complexSplit[e] is {re, im} with e = re + I im formally, treating every symbol and radical as real: I is replaced by a symbol ii, the numerator is reduced modulo ii^2 + 1 and the denominator rationalised by its conjugate.";
-complexSplit[e_] := Module[{ii = Unique["ii"], t, num, den, red, nr, ni, dr, di, d2, atoms, rules, back},
+complexSplit::usage = "complexSplit[e] is {re, im} with e = re + I im formally, treating every symbol and radical as real: I is replaced by a symbol ii, the numerator is reduced modulo ii^2 + 1 and the denominator rationalised by its conjugate.  A radical of a number that is not real (Sqrt[(10 + I Sqrt[21])/2], (-2)^(1/3)) is first written as its real part plus I times its imaginary part (splitComplexRadicals), so that every radical left is real.";
+complexSplit[e_] := complexSplit0[splitComplexRadicals[e]];
+
+(* A numeric radical whose value is not real, as re + I im with re and im real *)
+(* (adversarial S1: Bertrand's residues Sqrt[(-5/4 + I Sqrt[3/2])/2] stayed in *)
+(* complex-Log form, because the real form took such a radical for a real atom *)
+(* and its result did not verify).  Innermost radicals first.  A square root   *)
+(* by the half-angle formula, Sqrt[p + I q] = Sqrt[(m + p)/2] + I Sign[q]      *)
+(* Sqrt[(m - p)/2], m = Sqrt[p^2 + q^2] (the principal root, q != 0), and      *)
+(* b^(n/2) = Sqrt[b]^n; any other index by the real and imaginary parts of its *)
+(* RootReduce, in radicals when ToRadicals gives a real expression.  The        *)
+(* radical is kept when it cannot be split within splitTime[].                 *)
+splitTime::usage = "splitTime[] is the CPU seconds splitComplexRadicals spends on one radical (1).";
+splitTime[] := 1;
+complexNumberQ::usage = "complexNumberQ[c] is True when c is a number (NumericQ) whose value is not real.";
+complexNumberQ[c_] := NumericQ[c] && With[{v = Quiet[N[c]]}, NumberQ[v] && Abs[Im[v]] > 10^-12 (1 + Abs[v])];
+splitComplexRadicals::usage = "splitComplexRadicals[e] is e with every numeric radical whose value is not real written as re + I im, re and im real (splitRadical), innermost first; a radical that cannot be split within splitTime[] is kept.";
+splitComplexRadicals[e_] := If[FreeQ[e, c : Power[b_, _Rational] /; NumericQ[b] && complexNumberQ[c]], e,
+  e /. c : Power[b_, r_Rational] /; NumericQ[b] && complexNumberQ[c] :>
+    With[{v = Quiet[Internal`CPUTimeConstrained[splitRadical[splitComplexRadicals[b], r], splitTime[], $Failed]]},
+      If[v === $Failed || !FreeQ[v, $Failed | Re | Im | Arg | Cos | Sin], c, v]]];
+splitRadical::usage = "splitRadical[b, r] is b^r (b a number free of non-real radicals, r rational, b^r not real) as re + I im with re and im real: a square root by the half-angle formula, b^(n/2) as Sqrt[b]^n, any other index by the real and imaginary parts of its RootReduce (in radicals when ToRadicals gives a real expression); $Failed when it cannot.";
+splitRadical[b_, r_Rational] := Module[{pq, p, q, m, z},
+  If[Denominator[r] === 2,
+    pq = complexSplit0[b]; {p, q} = Together /@ pq;
+    If[!NumericQ[p] || !NumericQ[q] || complexNumberQ[p] || complexNumberQ[q], Return[$Failed]];
+    If[PossibleZeroQ[q],
+      (* a negative real b *)
+      Return[(I Sqrt[-p])^Numerator[r]]];
+    m = Sqrt[Together[p^2 + q^2]];
+    Return[Expand[(Sqrt[(m + p)/2] + I Sign[N[q]] Sqrt[(m - p)/2])^Numerator[r]]]];
+  z = RootReduce[b^r];
+  If[!MatchQ[z, _Root], Return[$Failed]];
+  With[{ri = Function[w, With[{rr = RootReduce[w]},
+      With[{tr = Quiet[ToRadicals[rr]]}, If[FreeQ[tr, Root | Complex] && !complexNumberQ[tr], tr, rr]]]] /@ {Re[z], Im[z]}},
+    If[complexNumberQ[ri[[1]]] || complexNumberQ[ri[[2]]], $Failed, ri[[1]] + I ri[[2]]]]];
+
+complexSplit0::usage = "complexSplit0[e] is complexSplit[e] without splitting the non-real radicals first: every radical is taken as a real atom.";
+complexSplit0[e_] := Module[{ii = Unique["ii"], t, num, den, red, nr, ni, dr, di, d2, atoms, rules, back},
   red[p_] := Expand[PolynomialRemainder[Expand[p], ii^2 + 1, ii]];
   (* Every radical (of x or of a number) is a real atom here: replace them by *)
   (* symbols so that Together is plain polynomial arithmetic, then restore.  *)

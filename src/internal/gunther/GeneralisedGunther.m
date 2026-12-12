@@ -44,7 +44,7 @@ GuntherReduce::usage = "GuntherReduce[f, r, n, m, x] runs Algorithm G on f r^(-m
 
 GuntherElliptic::usage = "GuntherElliptic[f, r, x] integrates f/Sqrt[r], r a squarefree cubic over Q (genus one), by Section 7 of the Guenther paper: logarithms for the torsion fibres, Carlson's CarlsonRF for a first-kind part, and an Inactive[Integrate] term for the second- and third-kind parts (the core has no R_D or R_J). Every elementary integrand comes back with no special function. The result is verified (the derivative of the closed part plus the integrand of the inactive part equals f/Sqrt[r]); $Failed otherwise.";
 
-GuntherPresent::usage = "GuntherPresent[f, F, x] is the verified antiderivative F of f presented by the radical engine's pipeline (Trager`Private`presentable: real form, collected logarithms, small RootSums as real ArcTan / ArcTanh / Log terms, ArcTan jumps repaired), each rewrite verified again; F when none is better. GuntherPresent[f, F, x, t, jumping] spends at most t CPU seconds and, when they run out, keeps the best verified real form found so far (RootSumPresent`PresentProgress: a continuous one, the repair's progress once verified, or -- jumping True -- the real form with the fewest jumps), else returns GeneralisedGunther`Private`$PresentExpired.";
+GuntherPresent::usage = "GuntherPresent[f, F, x] is the verified antiderivative F of f presented by the radical engine's pipeline (Trager`Private`presentable: real form, collected logarithms, small RootSums as real ArcTan / ArcTanh / Log terms, ArcTan jumps repaired), each rewrite verified again; F when none is better. GuntherPresent[f, F, x, t, jumping] spends at most t CPU seconds and, when they run out, keeps the best verified continuous real form found so far (RootSumPresent`PresentProgress: one found continuous, the repair's progress once verified, a built candidate that verifies and is continuous, or -- jumping True -- a jumping real form that one more repair makes continuous), else returns GeneralisedGunther`Private`$PresentExpired.";
 
 GuntherVerify::usage = "GuntherVerify[f, F, x] is True when PossibleZeroQ[D[F, x] - f] (x complex), the exact check every GeneralisedGunther answer passes before it is returned.";
 
@@ -219,9 +219,10 @@ guntherPresentBody[f_, F_, x_Symbol] := Module[{G},
 (* Under a budget: anytime.  The pass used to be all or nothing under the C   *)
 (* caller's 6 CPU s, so a real form already found and verified was lost when   *)
 (* the repair or a second candidate ran past it (Gunther corpus ids 52 and     *)
-(* 165 under load); now the best verified real form reached is kept, checked  *)
-(* within presentVerifyTime[] beyond t; with jumping, a real form that still   *)
-(* jumps gets one more repair (RootSumPresent`PresentProgress).                *)
+(* 165 under load); now the best verified continuous real form reached is   *)
+(* kept, checked within presentVerifyTime[] beyond t; with jumping, a real    *)
+(* form that still jumps gets one more repair (RootSumPresent`PresentProgress) *)
+(* and is kept only when that makes it continuous.                            *)
 presentVerifyTime[] := 1.5;
 GuntherPresent[f_, F_, x_Symbol, t_?NumericQ, jumping_] := Module[{G, P},
   If[AtomQ[F] || !FreeQ[F, $Failed | Inactive], Return[F, Module]];

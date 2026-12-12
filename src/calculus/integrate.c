@@ -2268,9 +2268,9 @@ static bool gu_lazy_load(void) {
  * CPU seconds: the presented form, or r itself when the pass changes nothing
  * or runs out with no verified real form found (*expired is then set, when
  * non-NULL).  The pass is anytime: on expiry it keeps the best verified real
- * form it reached (a continuous one; or, when `jumping`, the one with the
- * fewest jumps -- the pinned method's fallback, never the cascade's share,
- * which leaves a jumping form to Trager).  Messages muted; call inside
+ * form it reached when that form is continuous (with `jumping` -- the pinned
+ * method and the held answer, not the cascade's share -- a jumping one gets
+ * one more repair first).  Messages muted; call inside
  * gu_run's async-deferred region or a region of its own. */
 static Expr* gu_present(Expr* f, Expr* r, Expr* x, double budget, bool jumping, bool* expired) {
     Expr* pres = expr_new_function(expr_new_symbol("GeneralisedGunther`GuntherPresent"),

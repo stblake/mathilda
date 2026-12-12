@@ -104,7 +104,7 @@ BoundedCandidates::usage = "BoundedCandidates[f, F, x, t] is RootSumCandidates[f
 RootSumCount::usage = "RootSumCount[e] is the number of RootSums in e.";
 RealJumps::usage = "RealJumps[f, F, x] is the list {{x0, J}, ...} of the jumps J of the antiderivative F at the points x0 of the real domain of f (where f is real and finite): the ArcTan summands whose argument crosses the branch cut of ArcTan there (a real argument through infinity), and the summands c Log[a] with c not real whose argument crosses the negative real axis, located on a sample of the real line refined at the argument's critical points (the real roots of the norms of its numerator and denominator and of its radicands, bracketed exactly), each jump measured, coincident jumps added. A numeric diagnostic, never a certificate; $Failed with symbolic parameters.";
 ContinuityRepair::usage = "ContinuityRepair[f, F, x] is {G, jumps}: F with each ArcTan summand that jumps on the real domain of f replaced, one at a time, by the form with the same derivative and the fewest jumps of the sum (rotations ArcTan[(P - k Q)/(Q + k P)], Rioboo's sum of ArcTans of polynomials in x or in a radical, half angles over the radical tower), and the jumps RealJumps of G. Unverified.";
-PresentProgress::usage = "PresentProgress[f, verify, t, jumping] is the best verified real presentation of an antiderivative of f that the last PresentRootSums on f reached before its caller's budget expired: a continuous one (no jumps measured on the real domain of f); else the continuity repair's progress when it has fewer jumps and verify accepts it within t CPU seconds; else the last candidate built (recorded before its constants are tidied) that verifies, when it is continuous; else, when jumping is True, the verified real form with the fewest jumps after one more repair of it (repairTime[]); else None. ResetPresentProgress[] forgets it.";
+PresentProgress::usage = "PresentProgress[f, verify, t, jumping] is the best verified real presentation of an antiderivative of f that the last PresentRootSums on f reached before its caller's budget expired: a continuous one (no jumps measured on the real domain of f); else the continuity repair's progress when it has fewer jumps and verify accepts it within t CPU seconds; else the last candidate built (recorded before its constants are tidied) that verifies, when it is continuous; else, when jumping is True, the verified real form with the fewest jumps once one more repair of it (repairTime[]) makes it continuous; else None.  Only continuous forms are returned. ResetPresentProgress[] forgets it.";
 ResetPresentProgress::usage = "ResetPresentProgress[] forgets the progress of PresentRootSums (see PresentProgress).";
 PresentContinuous::usage = "PresentContinuous[f, F, x, verify] is the verified antiderivative F with its jumps on the real domain of f repaired (ContinuityRepair) when the repaired form verifies (verify), else F. PresentContinuous[f, F, x, verify, t] spends at most t CPU seconds on the repair (default 3), keeping its progress on expiry.";
 
@@ -161,18 +161,28 @@ polarForm[w_] := Module[{rs, is},
 (* trigonometric function (a = 1/8, 3/16, ...), the half-angle formulas         *)
 (* |cos t| = Sqrt[(1 + cos 2t)/2], |sin t| = Sqrt[(1 - cos 2t)/2] from cos 2t   *)
 (* in radicals, the signs read off N (exact: a nonzero real number).            *)
+(* When neither is a radical (a = 2/7: Cos[2 Pi/7] is a root of the cubic     *)
+(* 8 c^3 + 4 c^2 - 4 c - 1, three real roots, no real radical form), the real  *)
+(* algebraic number itself, a Root object (rootConst): the explicit sum and   *)
+(* its real form exist all the same, and a RootSum over #^7 - C, which jumps  *)
+(* on the real line wherever a logand crosses its cut, becomes real ArcTan and *)
+(* Log terms the continuity repair can work on (adversarial S1: 5 of the 13   *)
+(* RootSum answers left on the Gunther corpus sample are #^7 - C).            *)
 unitRoot[a_] := Module[{c = cosPi[a], s = sinPi[a]},
   If[c === None || s === None, None, c + I s]];
 cosPi[a_] := Module[{c = Cos[Pi a], c2},
   If[FreeQ[c, Cos | Sin], Return[c]];
-  If[!EvenQ[Denominator[a]] || Denominator[a] > 32, Return[None]];
+  If[!EvenQ[Denominator[a]] || Denominator[a] > 32, Return[rootConst[c]]];
   c2 = cosPi[2 a];
   If[c2 === None, None, Sign[N[Cos[Pi a]]] Sqrt[(1 + c2)/2]]];
 sinPi[a_] := Module[{s = Sin[Pi a], c2},
   If[FreeQ[s, Cos | Sin], Return[s]];
-  If[!EvenQ[Denominator[a]] || Denominator[a] > 32, Return[None]];
+  If[!EvenQ[Denominator[a]] || Denominator[a] > 32, Return[rootConst[s]]];
   c2 = cosPi[2 a];
   If[c2 === None, None, Sign[N[Sin[Pi a]]] Sqrt[(1 - c2)/2]]];
+(* a real trigonometric constant as a Root object of degree <= 6, else None *)
+rootConst[c_] := With[{r = Quiet[Internal`CPUTimeConstrained[RootReduce[c], constTime[], $Failed]]},
+  If[MatchQ[r, Root[f_, _] /; With[{z = Unique["rz"]}, Exponent[f[z], z] <= 6]], r, None]];
 
 (* An exact constant written smaller: the least LeafCount among c, Simplify[c]  *)
 (* (which denests Sqrt[17 - 12 Sqrt[2]] to 3 - 2 Sqrt[2]), RootReduce[c] when it *)
@@ -630,7 +640,7 @@ numericRootSumQ[e_] := AnyTrue[Cases[e, RootSum[q_, _] :> q, {0, Infinity}],
   With[{z = Unique["nz"]}, PolynomialQ[#[z], z] && AllTrue[CoefficientList[#[z], z], NumericQ]] &];
 
 BoundedCandidates[f_, F_, x_Symbol, t_] := Block[{$found = {}},
-  $candProgress = {f, x, {}};
+  $candProgress = {f, x, {}, !FreeQ[F, Root]};
   (* bounded in memory too: an expansion can exhaust the machine within the  *)
   (* CPU budget                                                              *)
   Quiet[MemoryConstrained[Internal`CPUTimeConstrained[RootSumCandidates[f, F, x], t, DeleteDuplicates[DeleteCases[$found, F]]],
@@ -1130,7 +1140,7 @@ PresentContinuous[f_, F_, x_Symbol, verify_, t_] := If[!FreeQ[f, Complex] || Fre
 (* verified was reached.                                                       *)
 $realProgress = None;       (* {f, G, jumps}: the verified real form with the fewest jumps *)
 $repairProgress = None;     (* {f, G, jumps}: the continuity repair so far (unverified) *)
-$candProgress = None;       (* {f, x, {G, ...}}: the candidates built so far (unverified), in order *)
+$candProgress = None;       (* {f, x, {G, ...}, F has Root}: the candidates built so far (unverified), in order *)
 ResetPresentProgress[] := ($realProgress = None; $repairProgress = None; $candProgress = None;);
 jumpLen[j_] := If[ListQ[j], Length[j], Infinity];
 noteReal[f_, G_, j_] := If[FreeQ[G, RootSum | Complex] &&
@@ -1140,9 +1150,10 @@ noteRepair[f_, G_, j_] := ($repairProgress = {f, G, j});
 noteCandidates[cs_List] := If[ListQ[$candProgress],
   $candProgress[[3]] = Join[$candProgress[[3]], Select[cs, FreeQ[#, RootSum | Complex | $Failed] &]]];
 (* Within t CPU seconds: a continuous verified form; the repair's progress    *)
-(* once verified; else the last candidate built that verifies, kept when it is  *)
-(* continuous.  Then, with jumping only, the verified real form with the fewest *)
-(* jumps, given one repair of repairTime[] more.                                *)
+(* once verified and continuous; else the last candidate built that verifies,   *)
+(* kept when it is continuous.  Then, with jumping only, the verified real form *)
+(* with the fewest jumps, given one repair of repairTime[] more and kept only   *)
+(* when that makes it continuous.                                               *)
 PresentProgress[f_, verify_, t_, jumping_] := Module[{p = $realProgress, r = $repairProgress,
     c = $candProgress, t0 = TimeUsed[], left, ok},
   left[] := t - (TimeUsed[] - t0);
@@ -1150,26 +1161,27 @@ PresentProgress[f_, verify_, t_, jumping_] := Module[{p = $realProgress, r = $re
   If[p =!= None && p[[1]] =!= f, p = None];
   If[r =!= None && r[[1]] =!= f, r = None];
   If[p =!= None && p[[3]] === {}, Return[p[[2]]]];
-  If[p =!= None && r =!= None && FreeQ[r[[2]], RootSum | Complex] && jumpLen[r[[3]]] < jumpLen[p[[3]]] && ok[r[[2]]],
+  If[p =!= None && r =!= None && FreeQ[r[[2]], RootSum | Complex] && r[[3]] === {} && ok[r[[2]]],
     Return[r[[2]]]];
   If[p === None && ListQ[c] && c[[1]] === f,
+    (* a candidate with Root constants F does not have only when continuous *)
+    (* (see PresentRootSums)                                                 *)
     Do[If[ok[G],
-         p = {f, G, If[left[] > 0, Quiet[Internal`CPUTimeConstrained[RealJumps[f, G, c[[2]]], left[], $Failed]], $Failed]};
-         Break[]],
+         With[{j = If[left[] > 0, Quiet[Internal`CPUTimeConstrained[RealJumps[f, G, c[[2]]], left[], $Failed]], $Failed]},
+           If[j === {} || FreeQ[G, Root] || c[[4]], p = {f, G, j}; Break[]]]],
        {G, Reverse[DeleteDuplicates[c[[3]]]]}];
     If[p =!= None && p[[3]] === {}, Return[p[[2]]]]];
-  If[!TrueQ[jumping] || p === None, Return[None]];
+  If[!TrueQ[jumping] || p === None || !ListQ[c] || c[[1]] =!= f, Return[None]];
   (* a verified real form that jumps, its repair cut off by the budget: one   *)
-  (* repair of it within repairTime[] (verified again; p itself when it does  *)
-  (* not verify or does not finish).  A jumping real form must not replace a  *)
-  (* RootSum the presentation would have repaired with the time (Gunther id    *)
-  (* 214: a continuous RootSum, a real form jumping twice before the repair).  *)
-  If[ListQ[c] && c[[1]] === f,
-    First[continuousForm[f, p[[2]], c[[2]], TrueQ[Quiet[Internal`CPUTimeConstrained[verify[#], verifyTime[], False]]] &, repairTime[]]],
-    p[[2]]]];
+  (* repair of it within repairTime[], kept only when it is continuous and   *)
+  (* verifies.  A jumping real form must not replace a RootSum that may be    *)
+  (* continuous (Gunther id 214: a continuous RootSum, a real form jumping   *)
+  (* twice before its repair, which under load did not finish).             *)
+  With[{r = continuousForm[f, p[[2]], c[[2]], TrueQ[Quiet[Internal`CPUTimeConstrained[verify[#], verifyTime[], False]]] &, repairTime[]]},
+    If[r[[2]] === {} && r[[1]] =!= p[[2]], r[[1]], None]]];
 
 maxRealTried[] := 2;        (* verified real candidates tried for one without jumps *)
-PresentRootSums[f_, F_, x_Symbol, verify_] := Module[{cands, real, other, ok, best = None, n = 0, r, jm = <||>, jumps},
+PresentRootSums[f_, F_, x_Symbol, verify_] := Module[{cands, real, other, ok, best = None, n = 0, r, jm = <||>, jumps, rootQ},
   If[!FreeQ[f, Complex], Return[F]];
   If[FreeQ[F, RootSum], Return[PresentContinuous[f, F, x, verify]]];
   ok = TrueQ[Quiet[Internal`CPUTimeConstrained[verify[#], verifyTime[], False]]] &;
@@ -1184,13 +1196,20 @@ PresentRootSums[f_, F_, x_Symbol, verify_] := Module[{cands, real, other, ok, be
   (* the smallest fully real candidate that verifies and is continuous on the  *)
   (* real domain of f once its jumps are repaired; else the one with the       *)
   (* fewest jumps                                                              *)
+  (* A candidate written with Root constants F does not have (the roots of    *)
+  (* unity of #^7 - C: cos(2 Pi/7) has no real radical form) is taken only    *)
+  (* when it is continuous: such forms run to 10^4 leaves with hundreds of    *)
+  (* Root objects, and the repair rarely removes their jumps (3 of 4 on the   *)
+  (* Gunther corpus sample), where the RootSum they replace jumps as well.    *)
+  rootQ[G_] := !FreeQ[G, Root] && FreeQ[F, Root];
   Do[If[n >= maxRealTried[], Break[]];
      If[!ok[G], Continue[]];
      n++;
-     noteReal[f, G, jumps[G]];
+     If[!rootQ[G] || jumps[G] === {}, noteReal[f, G, jumps[G]]];
      r = continuousForm[f, G, x, ok];
+     If[r[[2]] === {} || (!ListQ[r[[2]]] && !rootQ[r[[1]]]), noteReal[f, r[[1]], r[[2]]]; Return[r[[1]], Module]];
+     If[rootQ[r[[1]]], Continue[]];
      noteReal[f, r[[1]], r[[2]]];
-     If[!ListQ[r[[2]]] || r[[2]] === {}, Return[r[[1]], Module]];
      If[best === None || Length[r[[2]]] < Length[best[[2]]], best = r],
      {G, real}];
   If[best =!= None, Return[best[[1]], Module]];
