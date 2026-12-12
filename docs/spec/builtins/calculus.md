@@ -5070,6 +5070,33 @@ sections 9 to 15).
   Before, the parameters were taken as extra variables. Its least principal power is read
   at a specialisation first (`tragerOption["KauersSpecializedScreen"]`).
 
+**Parameters, round 5 (unreleased: params5).** See `docs/notes/TRAGER_PARAMETERS.md`, sections 27 to 32.
+- *Constants beside parameters: certificates.* `Sqrt[2]`, `I`, radicals of rationals, Root
+  objects and radicals of algebraic numbers beside parameters are taken as further
+  parameters s (Root and nested constants are new). When the integral over Q(p, s) is not
+  elementary, the certificate is read at a good point (p0, theta) over the number field
+  Q(theta) by the number-field engine (Theorem GC, `src/internal/trager/ConstPoint.m`): a
+  pole at infinity, a remainder without residues, or a Q-basis residue divisor of infinite
+  order there proves the integral not elementary over Q(theta)(params).
+  `1/((x - b) Sqrt[x^3 + Sqrt[2]])` is certified (it declined). On radical curves only; a
+  constant lying on the special locus declines. Option:
+  `tragerOption["ConstPointCertificate"]`.
+- *The general engine over Q(params).* Round 2's eliminations run in FLINT
+  (`FLINT`FieldRowReduce`, fraction-free; `tragerOption["NativeRowReduce"]`), and the
+  residue resultant is taken factor by factor (`tragerOption["ResidueNormByFactors"]`).
+  `1/((x - c) Sqrt[a + Sqrt[x^3 + b]])` is certified in 6 s (it timed out).
+  `TragerIntegrateCurve` declares the parameters of its curve, so a curve over Q(params)
+  gets its integral basis by Round 2 (it declined `integralBasis`).
+- *Kauers on general curves over Q(params).* The heuristic runs there, within
+  `tragerOption["KauersBudget"]`; Trager's construction takes the component when it
+  declines or runs out (`tragerOption["ParamGeneralKauers"]`, `["ParamGeneralKauersFallback"]`).
+- *Residues.* Lemma R'' (parametric residue minimal polynomials) runs in every degree up to
+  `tragerOption["ParamResidueNativeMaxDegree"]` (12), its linear system solved in FLINT.
+- *Compact Kummer answers.* A compositum integrand c L'/L, L a radical factor of its
+  denominator, is answered by c Log[L] (verified) instead of the sum of its Kummer pieces:
+  `D[Log[Sqrt[x - a] + Sqrt[x - b] + x], x]` has leaf 21 (it had 222).
+  Option: `tragerOption["KummerOwnLogand"]`.
+
 **Presentation (unreleased: Trager presentation).** The verified answer of the radical
 engine goes through a last pass, `presentLogs` (LogToArcTan.m). Each step is an identity
 up to a constant, and the result is kept only when it is no larger and verifies again.

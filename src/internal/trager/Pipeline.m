@@ -1052,6 +1052,44 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Modu
       If[t =!= r && antiderivativeQ[f, t, x], r = t]]];
   r];
 
+(* -------------------------------------------------------------------------- *)
+(* The Kummer pieces' logarithms as one logarithm (TRAGER_PARAMETERS section   *)
+(* 31).  The answer of a compositum split by Kummer classes is the sum of the  *)
+(* pieces' answers.  For f = c L'/L with L = x + Sqrt[x - a] + Sqrt[x - b],    *)
+(* the piece of the class M is c/[K:k] times the logarithmic derivative of    *)
+(* the partial norm of L over the fixed field of the automorphisms that fix  *)
+(* M, so the sum is  Sum_M (c/4) Log[N_M(L)] - (c/2) Log[N(L)]  (kc-03: 222   *)
+(* leaves), equal to c Log[L] up to a constant.  The integrand itself names L *)
+(* (the denominator of its usual form), and c is a constant when f is a      *)
+(* logarithmic derivative.  Each candidate is screened numerically (f/(L'/L) *)
+(* at two points of x, the parameters fixed, constant and a small rational)  *)
+(* and kept only when antiderivativeQ proves it.  A presentation step: it    *)
+(* never decides anything, and a candidate that fails leaves the answer of   *)
+(* the pieces.  tragerOption["KummerOwnLogand"].                             *)
+(* -------------------------------------------------------------------------- *)
+tragerOption["KummerOwnLogand"] = True;
+
+kummerOwnLogand::usage = "kummerOwnLogand[f, F, x] (over Q(params)) is c Log[L], an antiderivative of f smaller than F (F = None: before any answer), when a radical factor L of a denominator of f has f = c L'/L with c a rational constant (screened at two numeric points, proved by antiderivativeQ); None otherwise.";
+kummerOwnLogand[f_, Fx_, x_Symbol] := Module[{cands, ps = tragerParamsOf[f, x], pt, pts, cv, c, G},
+  If[!TrueQ[tragerOption["KummerOwnLogand"]] || tragerParams === {} || (Fx =!= None && FreeQ[Fx, Log]), Return[None, Module]];
+  cands = DeleteDuplicates[Cases[{f}, Power[b_Plus, k_Integer?Negative] /;
+      !FreeQ[b, Power[u_, _Rational] /; !FreeQ[u, x]] :> b, {0, Infinity}]];
+  pt = Thread[ps -> (N[(17 + 3 #)/(11 + #)] & /@ Range[Length[ps]])];
+  pts = {Append[pt, x -> 0.6180339887 + 0.3141592654 I], Append[pt, x -> 1.7320508 - 0.7071067 I]};
+  Do[
+    cv = Quiet[Check[(f/(D[L, x]/L)) /. #, $Failed] & /@ pts];
+    If[!MemberQ[cv, $Failed] && AllTrue[cv, NumericQ] && Abs[cv[[1]]] > 10^-8 &&
+       Abs[cv[[1]] - cv[[2]]] < 10^-8 Abs[cv[[1]]] && Abs[Im[cv[[1]]]] < 10^-8 Abs[cv[[1]]],
+      c = Rationalize[Re[cv[[1]]], 10^-9];
+      If[Head[c] === Integer || (Head[c] === Rational && Denominator[c] <= 64),
+        G = c Log[L];
+        If[(Fx === None || LeafCount[G] < LeafCount[Fx]) && antiderivativeQ[f, G, x],
+          tragerVerbose[1, "presentation: the Kummer pieces' logarithms as one logarithm of the integrand (kummerOwnLogand)",
+            "leaves" -> {LeafCount[Fx], LeafCount[G]}];
+          Return[G, Module]]]],
+    {L, cands}];
+  None];
+
 linearRadicandRational::usage = "linearRadicandRational[f, x] is an antiderivative of f when every radical of f is a power of one radicand a x + b (at least two different radicals): with t = (a x + b)^(1/N), N the least common denominator of the exponents, x = (t^N - b)/a makes f dx a rational g(t) dt; its integral is substituted back and verified (antiderivativeQ). None otherwise.";
 linearRadicandRational[f_, x_Symbol] := Module[{pows, bases, b0, nn, a, b, t = Unique["Trager`Private`lrt"], g, G, F},
   pows = radicalPowers[f, x];
@@ -1118,6 +1156,11 @@ tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
      Kummer split writes f = Sum g M and each piece goes through one radical
      (src/internal/mixed/KummerRadicals.m); a piece alone in its class and
      proven non-elementary certifies f *)
+  (* over Q(params): a compositum integrand that is c L'/L for a radical
+     factor L of its own denominator is answered by c Log[L] before the
+     Kummer pieces are integrated (kummerOwnLogand, verified) *)
+  If[tragerParams =!= {} && Length[DeleteDuplicates[Together[First[#]] & /@ radicalPowers[f, x]]] >= 2,
+    With[{own = kummerOwnLogand[f, None, x]}, If[own =!= None, Return[own, Module]]]];
   With[{ks = If[Length[DeleteDuplicates[Together[First[#]] & /@ radicalPowers[f, x]]] >= 2,
                (* over Q(params) the exponents reduced (KummerRadicals`$ReduceExponents):
                   two monomials with a rational quotient are one piece through one
@@ -1140,6 +1183,9 @@ tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
           {"not elementary", __}, throwNonElementary["Kummer piece: " <> kr[[2]]],
           {"failed" | "implementation incomplete", __}, Null,
           _, tragerVerbose[1, "Kummer back: the pieces' answers summed", "antiderivative" -> kr];
+             (* the pieces' logarithms may be one logarithm of a factor of
+                the integrand (kummerOwnLogand): kept when verified *)
+             With[{own = kummerOwnLogand[f, kr, x]}, If[own =!= None, Return[own, Module]]];
              Return[presentLogs[f, tragerParamPresent[f, kr, x], x], Module]]]]];
   (* nested radicals, which canonicalForm rejects: exact changes of variable
      down to flat radicals (src/internal/algebraic/Unnest.m), the image

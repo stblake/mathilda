@@ -3,6 +3,16 @@
 **Question.** Does `Integrate[f, x, Method -> "Trager"]` work as well on integrands with
 symbolic parameters as on the same integrands with rational constants?
 
+**After round 5 (sections 27 to 32).** Algebraic constants beside parameters are certified
+at a good point (p0, theta) over the number field Q(theta) (Theorem GC, section 27): the
+canonical `1/((x - b) Sqrt[x^3 + Sqrt[2]])` and its I, cube-root, Root and nested-radical
+variants. The general engine's eliminations and residue resultant over Q(params) run in
+FLINT or factor by factor, and mp-05/abc is decided in 6 s (section 28). Kauers' heuristic
+runs on general curves over Q(params), with Trager's construction behind it (section 29);
+Lemma R'' holds in every degree (section 30); compositum answers are the integrand's own
+logarithm (section 31). 378 of 380 parametric variants are decided in the audit, and the two
+timeouts it found were fixed by the bound of section 30. What remains is listed in 32.3.
+
 **After round 4 (sections 21 to 26).** The feature matrix of section 21 adds 44 integrands
 (102 parametric variants) for every cell without a fixture. 378 of 380 parametric variants
 are decided, against 366 at v0.7078, and all 223 answers verify. The two left are
@@ -1867,3 +1877,269 @@ The differences come from the load:
 | real presentation | real, large biquadratics; 3 RootSums | real everywhere; biquadratics halved |
 | `GenerateConditions` | Theorem C | unchanged (26.4, item 5) |
 | Kauers' engine | 228 of 380 INTERNAL, 54 answers | 0 INTERNAL, 139 answers, all verified; the general-curve part declines over Q(params) |
+
+## 27. Round 5: algebraic constants beside parameters (Theorem GC)
+
+### 27.1 The gap
+
+Round 4 integrated f(x; p, theta), theta an algebraic constant, as g(x; p, s) over Q(p, s)
+with f = g|_(s = theta) (Proposition CP, section 25.1). Answers specialise. A certificate
+for generic s does not: theta may lie on the special locus of g. So
+`1/((x - b) Sqrt[x^3 + Sqrt[2]])` declined although its specialisation b = 2 is certified
+over Q(Sqrt[2]) at once.
+
+### 27.2 Three points
+
+Let eta be the generic point of Spec Q[p, s] (field Q(p, s), where the engine computes),
+xi the generic point of Z = {s = theta} (field Q(theta)(p): the integral we are asked
+about), and P0 = (p0, theta) with p0 rational (field K = Q(theta), where the number-field
+engine runs). eta specialises to xi and xi to P0.
+
+### 27.3 Theorem GC
+
+Let c Y dz on Y^m = G be a component of g over Q(p, s) of positive genus, with shifted
+record B, Hermite remainder r = (N/E) w1 dz, residue polynomial R and branch-free
+denominator Bp. Call P0 good when, over K:
+- (C1) every denominator of G, N, E is nonzero at P0; G(P0) has the degree and the
+  squarefree profile of G, and the genus computed over K is that of B;
+- (C2) E(P0) has the degree of E, and r(P0) is not zero;
+- (C3) when R != 1: R(P0) has the degree of R, is squarefree, has no zero root; Bp(P0) has
+  the degree of Bp, is squarefree and prime to G(P0) and E'(P0); the residue polynomial
+  computed at P0 is R(P0) up to a unit. When R = 1, it is 1 at P0.
+
+If at a good P0 the remainder r(P0) dz on the record over K (i) has a pole at infinity, and
+so has r over Q(p, s), or (ii) has no residues, or (iii) has a residue divisor D_lambda0 of
+infinite order, lambda0 a Q-linear functional on the span V0 of its residues, then the
+integral of f is not elementary over the algebraic closure of Q(theta)(p).
+
+*Proof.* Each condition of (C1)-(C3) is the non-vanishing at P0 of an element of Q[p, s]
+(a leading coefficient, a discriminant, a resultant) or the equality at eta and at P0 of a
+number that can only drop under specialisation (a degree, the multiplicities of a
+squarefree decomposition). A function nonzero at P0 is nonzero at xi, which specialises to
+P0; a degree equal at eta and at P0 is equal at xi, which lies between. So (C1)-(C3) hold
+at xi, r(xi) = r|_(s = theta) is the Hermite remainder of the component of f on the
+specialised record (the identity f = dA + r specialises, its denominators being nonzero at
+xi), and its residues, the roots of R(xi), specialise bijectively to those of R(P0).
+
+By (C1) the curves over the closure of xi near P0 have one genus and one degree over the
+z-line. As in Theorem G (section 16.6) their smooth models form a smooth proper family over
+a neighbourhood U of P0 in Z, and xi lies in U, since U is open and xi specialises to P0.
+The local ring of Z at P0 is regular (Z is an affine space over K).
+- (iii) lambda = lambda0 o s is Q-linear on the span V of the residues at xi: every
+  Q-linear relation among them specialises. The places of D_lambda lie over the roots of
+  Bp(xi), which stay distinct, and distinct residues stay distinct, so the closure of
+  D_lambda has special fibre D_lambda0. If N D_lambda were principal, O(N D_lambda) would
+  be trivial on the generic fibre of the family over Spec O_(Z, P0), hence on the special
+  fibre, and N D_lambda0 would be principal. By Trager's residue criterion the integral at
+  xi is not elementary.
+- (ii) R = 1 at eta (its degree is 0 at P0 and at eta), so r(xi) has no residues; it is
+  nonzero because it specialises to r(P0) != 0. A Hermite remainder without residues is a
+  nonzero holomorphic differential, which has no elementary integral ([T] p.71).
+- (i) G keeps its degree, so the places at infinity correspond, and the order of r at a
+  place can only rise under specialisation: the pole of r(P0) is a pole of r(xi), and
+  [T] Ch 4 Sec 3 Theorem 1 applies. QED.
+
+A residual certificate at P0 (every divisor torsion, the remainder minus the logarithmic
+part nonzero) is not taken: its transfer would need the log terms to specialise. Such a
+point gives no verdict.
+
+### 27.4 Implementation
+
+`tragerConstantsAsParameters` (Pipeline.m), on a generic NonElementary, integrates g once
+more with `tragerConstPoint` = {s -> theta, ...}. `integrateComponent` then calls
+`constPointCertificate` (ConstPoint.m) after the Hermite reduction. It tries points
+(p0 from `paramSpecializationPoint`, theta fixed), checks (C1)-(C3) with exact zero tests
+of algebraic numbers (`constPointZeroQ`: Together, then RootReduce), and runs the
+number-field construction at P0 with the constants declared (`constPointBlock`:
+`tragerAlgConstants`, `tragerConstantI`, `tragerGeneralConstants` for Root objects and
+nested radicals). Every NonElementary thrown inside `tragerLogTerms` at P0 is a Q-basis
+coordinate divisor of infinite order, kind (iii). The first good point decides: a point
+without a certificate, a decline or its budget (`tragerOption["ConstPointBudget"]`, 20 CPU s)
+ends the search with no verdict.
+
+The certificate is taken only on g, or on images whose verdict holds at s = theta as well
+(`constPointImage`): Lemma M's c = a b (Q(theta)(a, b) = Q(theta)(c, b)), a parameter
+written kappa^n (an algebraic extension of the constants does not change elementarity), an
+x-free factor, and the single piece of a one-class Kummer split (an identity):
+`1/((x - b) Sqrt[x] Sqrt[x^3 + Sqrt[2]])` is certified that way. Kummer
+pieces of several classes, the coordinates of `paramLinearSplit` and unnested images are
+decompositions over Q(p, s) whose classes may merge, or whose powers of s may collapse, at
+s = theta: a certificate there is not taken.
+
+Root objects and radicals of algebraic numbers are now taken as parameters as well
+(`tragerOption["ConstantsAsParametersGeneral"]`), outermost first.
+
+### 27.5 Soundness
+
+`b/(x Sqrt[x^3 + (1/(Sqrt[2] - 1) - 1 - Sqrt[2]) x^2 + b^2])`: the coefficient of x^2 is
+0, so (0, b) has order 3 on y^2 = x^3 + b^2 and the integral is elementary. For a generic s
+in place of Sqrt[2] the coefficient is (2 - s^2)/(s - 1) and the point has infinite order.
+The generic run says NONELEM; at every P0 = (b0, Sqrt[2]) the number-field construction
+finds the divisor torsion, so no certificate is thrown and the integral declines.
+
+### 27.6 What is left
+
+- The general-curve engine has no analogue of the hook yet: the record over Q(theta) at
+  the point (constNF[] as the base) and its Q-basis construction, accepting divisor
+  certificates only. `1/((x - b) Sqrt[Sqrt[2] + Sqrt[x^3 + 1]])` declines.
+- An integral elementary only because theta lies on the special locus (27.5) declines: an
+  answer needs the computation over Q(theta)(p) itself (the base field
+  `fieldFn[params, {t, mu, theta}]`, residue fields as composita over Q(p) by a primitive
+  element, and the principality test of T4 there).
+
+## 28. Round 5: the general engine's linear algebra in FLINT
+
+### 28.1 Profile
+
+mp-05/abc `1/((x - c) Sqrt[a + Sqrt[x^3 + b]])`, pinned, 150 s limit (`tools/trager_profile.m`,
+`TRAGER_PROFILE_PINNED=1`): TIMEOUT. `generalBaseStage` 85.6 s, of which `kRowEchelon`
+82.8 s over 12 calls (2662 `kc` calls, 30 ms each, over Q(a, b, c)[t]/(q)); then
+`residueFromNorm` running for 65 s+ when the limit came.
+
+### 28.2 `FLINT`FieldRowReduce`
+
+The reduced row echelon form over the field K of `FLINT`PolynomialHermiteForm`'s options:
+Q, GF(p), Q(theta), and Q(params)[t]/(mu) through the ffield ring (ff_fnx). The reduced form
+is unique, so the transform-free `kRowEchelon` returns it as its own. With FLINT's default
+`gr_mat_rref` (LU) the 12 calls took 13.2 s; with `gr_mat_rref_fflu` 1.5 s: over Q(params)
+every division is a gcd of multivariate polynomials, and fraction-free elimination defers
+them. Option `tragerOption["NativeRowReduce"]`.
+
+### 28.3 Lemma F
+
+**Lemma F.** Let Dn = c Prod_i D_i be squarefree, D_i irreducible in Q[params][x]. Then the
+squarefree part of S = Res_x(nrm, Dn) in Q(params)[Z] is the lcm of the squarefree parts of
+S_i = Res_x(nrm, D_i).
+
+*Proof.* Res_x(nrm, Dn) = c^(deg nrm) Prod_i Res_x(nrm, D_i), and the squarefree part of a
+product of polynomials over a field is the lcm of the squarefree parts of the factors. QED.
+
+On mp-05/abc deg_x nrm = 16 and Dn has degree 5 with factors of degrees 1, 1 and 3: the
+joint resultant ran past 160 s, the factor-wise ones and their squarefree parts take 0.5 s.
+Option `tragerOption["ResidueNormByFactors"]`.
+
+### 28.4 Results
+
+| case | before | after |
+|---|---|---|
+| mp-05/abc | TIMEOUT (150 s) | NONELEM, 6 s (the basis 2.9 s) |
+| gp-03/a | 16.6 s | 0.01 s (section 31) |
+| C09 `D[Log[y + a x]]` on y^3 + a x y + x^3 + 1 | DECLINE integralBasis | ELEM, 0.8 s |
+
+C09 was not a speed problem: `TragerIntegrateCurve` never declared the curve's parameter,
+so van Hoeij's basis over Q met a symbol. It now declares the parameters of the curve and
+the integrand as `TragerIntegrate` does.
+
+Still slow: `2 D[Log[x + y]] + D[Log[y - x^2]]` with y = Sqrt[a + Sqrt[x^3 + 1]] (over
+120 s): the general engine's Q-basis construction over Q(a) with two log terms; not profiled
+in this round.
+
+## 29. Round 5: Kauers' heuristic on general curves over Q(params)
+
+`generalKauersLogPart` declined over anything but Q. It now runs over Q(params): the residue
+resultant factor by factor (Lemma F), the least principal power read at a specialisation
+(`kauersSpecializedPower`), the Groebner bases over the coefficient field (`groebnerLex`),
+the candidate verified exactly. No new mathematics: the heuristic declines when it finds no
+power, and every answer is verified.
+
+The measured limit is the Groebner basis over Q(params): on `D[Log[x + y]]` over
+(y^2 - a)^2 = x^3 + 1 the first basis did not finish in 100 s (the specialised screen found
+k0 = 1 in 0.02 s). So over Q(params) the heuristic runs within `tragerOption["KauersBudget"]`
+and Trager's construction takes the component when it declines or runs out
+(`tragerOption["ParamGeneralKauersFallback"]`), as `kauersOrTragerLogPart` has done on
+radical curves since v0.7088. Four elementary general curves over Q(a): TIMEOUT -> answered
+in 4.5-7.7 s. A faster Groebner basis over Q(params) (a block order over Q[params] and
+interreduction over Q(params)) would let the heuristic itself answer; it is the remaining
+Kauers work.
+
+## 30. Round 5: Lemma R'' in every degree
+
+The proof of Lemma R'' (section 24.1) never uses d <= 2. The bound was the cost of
+`LinearSolve` over Q(params). The system Sum_(k<d) c_k P_k = -P_d is now solved by the
+reduced row echelon form of the augmented matrix (`residueParamSolve`, native through
+`kRowEchelon`): the solution is the last column when the pivots are exactly 1..d, and none
+exists otherwise (at the minimal d the columns 1, h, ..., h^(d-1) times the unit (E'^m)^d
+are independent, so a solution is unique). The route runs to degree 12
+(`tragerOption["ParamResidueNativeMaxDegree"]`, below deg Bp as before).
+
+Above degree 2 the route is taken only when 2 d0 <= deg Bp: mu is then at most half the
+resultant's degree, the resultant a power of mu times content, the case the route saves.
+Without that bound the round-5 audit timed out on nr-08/abc: d0 = 3 of deg Bp = 4, a system
+over Q(a, b, c) that took 45 s (the integral 37 s against 8.8 s with the route off). With
+it, the old and new packages take the same time side by side (14.4 s and 14.35 s).
+
+Above degree 2 the resultant is tried first under 1.5 CPU s: its squarefree part is the same
+monic polynomial (Q(params)[x]/(Bp) is reduced), and on content-light cases it is faster
+(degree 5: 0.04 s against 0.4 s). Only the time depends on the budget. Tests: an even h on
+Bp = q(x^2) gives mu of degree deg q = 3, 4, 5 with parametric coefficients; each agrees
+with the squarefree part of the resultant with the resultant given no time.
+
+## 31. Round 5: compact Kummer answers
+
+The answer of a compositum over Q(params) is the sum of its Kummer pieces' answers. For
+f = c L'/L, L = x + Sqrt[x - a] + Sqrt[x - b], the piece of each class M is c/4 times the
+logarithmic derivative of the partial norm of L, so the sum is
+Sum_M (c/4) Log[N_M(L)] - (c/2) Log[N(L)] (kc-03: leaf 222; kc-06: 210). The integrand
+itself names L, the radical factor of its denominator. `kummerOwnLogand` screens
+f/(L'/L) for a rational constant at two numeric points and keeps c Log[L] when
+`antiderivativeQ` proves it, before the pieces are integrated and once more on their sum.
+Over Q(params) only.
+
+| case | round 4 | round 5 |
+|---|---|---|
+| kc-03/ab | 4.1 s, leaf 222 | 0.5 s, leaf 21 |
+| kc-06/ab | 4.5 s, leaf 210 | 0.01 s, leaf 21 |
+| gp-03/a | 16.6 s, leaf 18 | 0.01 s, leaf 18 |
+
+
+## 32. Round 5: results
+
+### 32.1 The parameter audit
+
+`tools/trager_param_audit.py`, the whole corpus (560 records: 380 parametric variants and 180
+baselines), 60 s, 2 jobs, with the specialisation runs. The before record is round 4's
+checked-in `tests/data/trager_param_audit.json` (v0.7080); the after run is the round-5
+package before the Lemma R'' bound of section 30. The machine was shared with other sessions,
+and the load moved during the run (the baselines of the gp, nr and tq families took 3-4
+times their round-4 times, those of q4 half), so only verdicts and leaf counts compare.
+
+| | round 4 | round 5 |
+|---|---|---|
+| parametric variants ELEM / NONELEM / DECLINE / TIMEOUT | 223 / 155 / 1 / 1 | 221 / 157 / 0 / 2 |
+| answers verified by PossibleZeroQ | 223 / 223 | 221 / 221 |
+| numeric check of the answers at random points | 0 failures | 0 failures |
+| answers with a RootSum | 0 | 0 |
+| baselines decided | 180 / 180 | 180 / 180 |
+
+Verdict changes: ac-05/b DECLINE -> NONELEM (Theorem GC), mp-05/abc TIMEOUT -> NONELEM
+(4.8 s, sections 28.2-28.3), and nr-07/abc, nr-08/abc ELEM -> TIMEOUT. The last two were the
+unbounded Lemma R'' (section 30); with the bound both answer again with their round-4 answers
+(leaf 1784 and 744), in the time of the round-4 package run beside them. No verdict became
+wrong, and no decided verdict changed between ELEM and NONELEM.
+
+Leaf counts: kc-03/a, b, ab 194, 194, 222 -> 19, 19, 21; kc-06/a, b, ab 94, 192, 210 -> 21
+(section 31); tq-05/a 73 -> 42. gp-03/a 23.3 s -> 0.03 s and kc-03/kc-06 2.2-4.6 s -> 0.03 s.
+
+### 32.2 The feature matrix after round 5
+
+| feature | round 4 | round 5 |
+|---|---|---|
+| `Sqrt[2]`, `I` with parameters | answers decided; certificates decline | certificates by Theorem GC on radical curves and one-class composita; Root and nested constants taken |
+| general curves over Q(params) | mp-05/abc timeout | decided (6 s); C09 (curve parameters in `TragerIntegrateCurve`) fixed |
+| Kauers on general curves over Q(params) | declined | heuristic within its budget, then Trager's construction |
+| residue minimal polynomials over Q(params) | degree <= 2 | any degree where mu is at most half the resultant |
+| Kummer composita | real but 200-leaf answers | the integrand's own logarithm, leaf 21 |
+
+### 32.3 What is still open
+
+1. **Certificates with constants on general curves.** A nested radical or a compositum of
+   several Kummer classes with a constant beside a parameter
+   (`1/((x - b) Sqrt[Sqrt[2] + Sqrt[x^3 + 1]])`) declines: Theorem GC holds there too, but
+   the general engine has no hook building the record over Q(theta) at the point.
+2. **Constants on the special locus** (27.5) decline; an answer needs the computation over
+   Q(theta)(p) itself.
+3. **Kauers' Groebner bases over Q(params)** do not finish on general curves; Trager's
+   construction answers instead.
+4. **Speed of the general engine over Q(params)** beyond mp-05/abc: the nr and gp families
+   are still 5-20 times their baselines, and `2 D[Log[x + y]] + D[Log[y - x^2]]` with
+   y = Sqrt[a + Sqrt[x^3 + 1]] takes over 120 s.

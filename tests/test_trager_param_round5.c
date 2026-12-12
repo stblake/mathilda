@@ -180,7 +180,20 @@ static void test_residues(void) {
 /* ---- 5. compact forms of Kummer answers --------------------------------- */
 
 static void test_present(void) {
-    /* gap 5: added with its commit */
+    /* kc-03/ab and kc-06/ab: 222 and 210 leaves before (the four pieces'
+     * logarithms), now the integrand's own logarithm */
+    TR_TRUE("Module[{f = D[Log[Sqrt[x - a] + Sqrt[x - b] + x], x], r}, r = r5Run[f];"
+            " r[[3]] && r[[2]] <= 30 && r5Num[f, r[[4]]]]");
+    TR_TRUE("Module[{f = D[Log[x + Sqrt[x^2 + a] + Sqrt[x^2 + b]], x], r}, r = r5Run[f];"
+            " r[[3]] && r[[2]] <= 30 && r5Num[f, r[[4]]]]");
+    TR_TRUE("Module[{f = D[Log[Sqrt[x - a] + Sqrt[x - 2] + x], x], r}, r = r5Run[f]; r[[3]] && r[[2]] <= 30]");
+    TR_TRUE("Module[{f = D[Log[x + Sqrt[x^2 + a] + Sqrt[x^2 + 2]], x], r}, r = r5Run[f]; r[[3]] && r[[2]] <= 30]");
+    /* a rational multiple */
+    TR_TRUE("Module[{f = 3 D[Log[x + Sqrt[x^2 + a] + Sqrt[x^2 + b]], x]/2, r}, r = r5Run[f]; r[[3]] && r[[2]] <= 40]");
+    /* the switch: the pieces' sum, still verified */
+    TR_TRUE("Module[{f = D[Log[Sqrt[x - a] + Sqrt[x - b] + x], x], r},"
+            " tragerOption[\"KummerOwnLogand\"] = False; r = r5Run[f]; tragerOption[\"KummerOwnLogand\"] = True;"
+            " r[[3]] && r[[2]] > 30]");
 }
 
 #define T5_TIMED(fn) do { clock_t c0 = clock(); fn(); \
