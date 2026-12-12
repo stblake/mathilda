@@ -83,6 +83,7 @@ brNormalResidues::usage = "brNormalResidues[T, cv, c] computes the residues of t
 brNormalResidues[T_Association, cv_Association, c_] := Module[{z = Unique["Bronstein`Private`brZ"], R, crit, P},
   R = brResultantR[T, cv, c, z];
   crit = brResultantCriterion[T, R, z];
+  brVerbose[1, "residue polynomial R(z) at the normal places (Residues.m, [B] Prop 2.6) and the resultant criterion (Prop 2.9)", "R(z)" -> R, "criterion" -> First[crit] <> If[First[crit] === "Constant", ": the monic R has constant coefficients", ": a coefficient of the monic R is not constant (certificate)"]];
   If[First[crit] === "NonConstant",
     throwNonElementary["resultant criterion ([B] Prop 2.9): R(z) has non-constant coefficients", <|"R" -> R|>]];
   P = brNonzeroResiduePolynomial[crit[[2]], z];
@@ -176,7 +177,7 @@ brLogInfinityResidues[T_Association, cv_Association, c_] := Module[{inf = brPlac
   If[gf === None,
     brRadicalValueCheck[T, inf["lc"], cv["m"], a1, "Algebraic"];
     Return[<|"ramified" -> False, "kappa" -> 1, "u" -> 1, "lambda" -> 0|>]];
-  li = brLimitedIntegrate[brLowerTower[T], Together[gf[[2]] a1], brEta[T]];
+  li = brVerboseValue[1, "limited integration problem (brLimitedIntegrate): a = D v + lambda Dtheta in k ([B] Def 2.10)", brLimitedIntegrate[brLowerTower[T], Together[gf[[2]] a1], brEta[T]]];
   Switch[First[li],
     "NoSolution", throwNonElementary["residue at infinity undefined ([B] Def 2.10, Prop 2.11)"],
     "Unknown", throwUnimplemented["Residues:infinity-limited", "residue at infinity: " <> li[[2]]]];

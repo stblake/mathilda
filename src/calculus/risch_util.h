@@ -18,6 +18,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include "expr.h"
+#include "risch_verbose.h"   /* g_rv_level: RT_STAGE traces */
 
 /* Build-and-evaluate. */
 Expr* rt_eval_call(const char* head, Expr** args, size_t n);
@@ -79,6 +80,8 @@ bool  rt_exact_zero_trigexp(Expr* d, Expr* x);   /* exact: Together[TrigToExp[d]
  * stderr when MATHILDA_RT_PROFILE is set (stages slower than 50 ms). */
 int   rt_profile_on(void);
 Expr* rt_stage_timed(const char* name, Expr* (*fn)(Expr*, Expr*), Expr* f, Expr* x);
-#define RT_STAGE(fn, f, x) (rt_profile_on() ? rt_stage_timed(#fn, fn, f, x) : fn(f, x))
+/* ... and traced under Risch`$VerboseLevel (risch_verbose.h): the stage that
+ * answers at level 1, every stage tried at level 2. */
+#define RT_STAGE(fn, f, x) ((g_rv_level || rt_profile_on()) ? rt_stage_timed(#fn, fn, f, x) : fn(f, x))
 
 #endif /* MATHILDA_RISCH_UTIL_H */

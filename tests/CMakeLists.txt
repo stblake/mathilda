@@ -1105,6 +1105,7 @@ set(COMMON_SRC
     ../src/calculus/risch_hypertangent.c
     ../src/calculus/risch_coupled.c
     ../src/calculus/risch_hermite.c
+    ../src/calculus/risch_verbose.c
     ../src/calculus/intsimp.c
     ../src/calculus/dsolve.c
     ../src/calculus/dsolve_common.c
@@ -7238,6 +7239,17 @@ add_test(NAME integrate_gunther_verbose_tests COMMAND integrate_gunther_verbose_
 add_executable(parallelmixedtower_verbose_tests test_parallelmixedtower_verbose.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(parallelmixedtower_verbose_tests PRIVATE ../src)
 add_test(NAME parallelmixedtower_verbose_tests COMMAND parallelmixedtower_verbose_tests)
+
+# The traces of Bronstein's algorithm (Bronstein`$VerboseLevel,
+# src/internal/bronstein/Common.m) and of the transcendental Risch algorithm
+# (Risch`$VerboseLevel, src/calculus/risch_verbose.c): stage headers, the
+# certificates, each line once, answers unchanged.  Integrate-family by prefix.
+add_executable(bronstein_verbose_tests test_bronstein_verbose.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(bronstein_verbose_tests PRIVATE ../src)
+add_test(NAME bronstein_verbose_tests COMMAND bronstein_verbose_tests)
+add_executable(risch_verbose_tests test_risch_verbose.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(risch_verbose_tests PRIVATE ../src)
+add_test(NAME risch_verbose_tests COMMAND risch_verbose_tests)
 # GeneralisedGoursat's verified presentation pass (src/internal/goursat/Present.m)
 add_executable(goursat_presentation_tests test_goursat_presentation.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(goursat_presentation_tests PRIVATE ../src)

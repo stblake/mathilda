@@ -98,7 +98,7 @@ brPolyRDELog[T_Association, cv_Association, c_] := Module[
       (* b_j = h w, w' = rho/h = rho0 + Sum kappa_i sig_i *)
       rho0 = Together[(rho /. Thread[kappas -> 0])/h];
       sig = Together[Coefficient[Expand[Numerator[Together[rho]]], #]/Denominator[Together[rho]]/h] & /@ kappas;
-      pr = brParamIntegrate[TL, rho0, sig];
+      pr = brVerboseValue[1, "parametric problem (brParamIntegrate, [B] Sec 3): kappas with rho + Sum kappa_i sigma_i integrable in k", brParamIntegrate[TL, rho0, sig]];
       If[First[pr] =!= "Solution", Return[If[First[pr] === "NoSolution", {"NoSolution"}, {"Unknown", "coefficient integration: " <> pr[[2]]}], Module]];
       (* the integration's own parameter symbols are our kappas, in order *)
       cons = Join[cons, pr[[4]] /. Thread[pr[[5]] -> kappas]];

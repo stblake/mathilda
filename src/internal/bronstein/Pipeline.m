@@ -103,9 +103,13 @@ brIntegrateComponent::usage = "brIntegrateComponent[T, cv, c] integrates the com
 brIntegrateComponent[T_Association, cv_Association, c_] := Module[{hr, sr, lp, ap, b, Ys = Unique["Bronstein`Private`brYc"], logs = {}, F, B, orbits},
   If[!brReducedCurveQ[T, cv["m"], cv["G"]], throwInternal["brCurveNotReduced", <|"m" -> cv["m"], "G" -> cv["G"]|>]];
   hr = brHermiteReduce[T, cv, c];
+  brVerbose[1, "Hermite reduction at the normal places (Hermite.m, [B] Sec 2.2): c = D b + s b + r", "b" -> hr["Algebraic"], "r" -> hr["Remainder"]];
   sr = brSpecialReduce[T, cv, hr["Remainder"]];
+  brVerbose[1, "reduction at the special places (Special.m, [B] Sec 2.4)", If[T["kind"] === "Exp", "b" -> sr["Algebraic"], "theta not an exponential: nothing to reduce"], "r" -> sr["Remainder"]];
   lp = brComponentLogPart[T, cv, sr["Remainder"]];
+  brVerbose[1, "log part (LogPart.m, [B] Sec 2.3, 2.5)", "terms {c, u, Norm u}" -> lp["terms"], "orbits" -> Length[Lookup[lp, "orbits", {}]], "remainder (to the algebraic part)" -> lp["remainder"]];
   ap = brAlgebraicPart[T, cv, lp["remainder"]];
+  brVerbose[1, "algebraic part (AlgebraicPart.m, [B] Prop 2.15/2.18): D b + s b = r", "s" -> cv["s"], "r" -> lp["remainder"], "result" -> ap];
   Switch[First[ap],
     "NoSolution", throwNonElementary["no algebraic part: the Risch DE D b + s b = c has no solution ([B] Prop 2.15/2.18)"],
     "Unknown", throwUnimplemented["AlgebraicPart:undecided", "algebraic part undecided: " <> ap[[2]]]];
@@ -167,22 +171,26 @@ brShapeA::usage = "brShapeA[T, f, x] integrates the Shape A integrand f (tower r
 brShapeA[T_Association, f_, x_Symbol] := Module[{cf, n, g, yh, total, cc, cv, res, Yexpr, rho, a0, exact = True},
   cf = brCanonicalForm[T];
   n = cf["n"]; g = cf["g"]; yh = cf["y"];
+  brVerbose[1, "canonical form over k(theta) (Curve.m): f = Sum_i a_i yh^i, yh^n = g", "n" -> n, "g" -> g, "yh" -> cf["yexpr"], "a_i" -> cf["coeffs"]];
   a0 = brToSurface[T, cf["coeffs"][[1]]];
-  total = brIntegrateTranscendental[a0, x];
+  total = brVerboseValue[1, "coordinate 0: Int a_0 by the transcendental Risch algorithm", brIntegrateTranscendental[a0, x]];
   (* coordinate 0 is small: checked on its own *)
   If[!TrueQ[antiderivativeQ[a0, total, x]], throwInternal["brCoordinate0Check", <|"a0" -> a0|>]];
   Do[
     If[cf["coeffs"][[i + 1]] =!= 0,
       cc = brComponentCurve[T, n, g, i];
+      brVerbose[1, "component " <> ToString[i] <> " (yh^" <> ToString[i] <> "): curve Y^m = G over k(theta)", "m" -> cc["m"], "G" -> cc["G"], "s (Y = yh^i/s)" -> cc["s"], "exact" -> cc["exact"]];
       If[cc["m"] === 1,
         (* the component is rational in theta times the locally constant rho *)
         rho = brToSurface[T, (cf["yexpr"]^i/cc["s"])/cc["G"]^(1/cc["m"])];
         exact = False;
         total = total + rho brIntegrateTranscendental[brToSurface[T, Together[cf["coeffs"][[i + 1]] cc["s"] cc["G"]]], x],
         cv = brCurve[T, cc["m"], cc["G"]];
-        res = brIntegrateComponent[T, cv, Together[cf["coeffs"][[i + 1]] cc["s"]]];
+        brVerbose[1, "curve record and integral basis (brCurve; Trager's curveBasis Y^i/d_i over k[theta])", "D Y = s Y, s" -> cv["s"], "content, primitive part of G" -> {cv["content"], cv["primitive"]}, "basis {d, s, delta}" -> Lookup[cv["B"], {"d", "s", "delta"}]];
+        res = brVerboseNest["component " <> ToString[i], brIntegrateComponent[T, cv, Together[cf["coeffs"][[i + 1]] cc["s"]]]];
         If[!brComponentIdentityQ[T, cv, Together[cf["coeffs"][[i + 1]] cc["s"]], res],
           throwInternal["brComponentIdentity", <|"i" -> i|>]];
+        brVerbose[1, "verification of component " <> ToString[i] <> " (exact: D(b Y + Sum c Log u) - c Y = 0 mod Y^m - G)", "identity" -> True];
         (* RootSum terms: the identity used their traced derivative, so the
            assembled answer is checked by PossibleZeroQ as well *)
         If[res["OrbitLogs"] =!= {}, exact = False];
@@ -329,8 +337,10 @@ brIntegrateBody[f0_, x_Symbol] := Module[{f = f0 /. Exp[a_] :> E^a, T, F, r, fl,
      single-radical presentation and map the answer back (brCompositumRewrite) *)
   (* reducible logarithms: f = Sum K^alpha g_alpha with K = kappa locally constant *)
   rl = brReducibleLogSplit[f, x];
+  If[rl =!= None, brVerbose[1, "reducible logarithms (E6a): f = Sum kappa^alpha g_alpha, kappa locally constant", "kappas" -> rl["kappas"]]];
   If[rl =!= None, Return[brPresentable[f, brIntegrateKappaSplit[f, x, rl], x], Module]];
   rw = brCompositumRewrite[f, x];
+  If[rw =!= None, brVerbose[1, "compositum rewrite: several radicals as one simple radical" <> If[rw["signs"] =!= {}, " up to locally constant signs (sign split, E6d)", ""], "g" -> rw["g"], "signs" -> rw["signs"]]];
   If[rw =!= None && rw["signs"] =!= {},
     F = brIntegrateSignSplit[f, x, rw];
     Return[brPresentable[f, F, x], Module]];
@@ -344,13 +354,17 @@ brIntegrateBody[f0_, x_Symbol] := Module[{f = f0 /. Exp[a_] :> E^a, T, F, r, fl,
   If[g0 =!= None,
     (* a certificate of the parametrised integral is one for f (Q(x)(y) = Q(u));
        a decline falls through to the curve-monomial method below *)
+    brVerbose[1, "genus-0 curve: rational parametrisation removes the radical (brGenus0Flatten)", "g(u)" -> g0["g"], "back" -> g0["back"]];
     r = brCatch[brCurveCanon[brIntegrateTranscendental[g0["g"], u] /. g0["back"], x, g0["b"], g0["n"]]];
     If[brFailQ[r] && !tragerRetryableQ[r], Throw[r, "TragerFail"]];
     If[!brFailQ[r],
       If[!antiderivativeQ[f, r, x], throwInternal["AntiderivativeCheckFailed", <|"f" -> f, "F" -> r|>]];
       Return[brPresentable[f, r, x], Module]]];
-  T = brTower[f, x];
+  T = brVerboseTower[brTower[f, x]];
   If[TrueQ[brNativeTan], brHTTowerCheck[T]];
+  brVerbose[1, "integration by shape " <> T["shape"], Switch[T["shape"], "Rational" | "Transcendental", "no radical: the transcendental Risch algorithm (brIntegrateTranscendental)",
+    "Algebraic", "no monomial: Trager's algorithm", "B", "radical below the tower: the component method (BaseAlgebraic.m, RDEAlgebraic.m)",
+    "BCurve", "a kernel with a radical argument (BaseCurve.m)", "BTower", "two monomials over the curve (BaseTower.m)", _, "radical over theta: per-component pipeline"]];
   F = Switch[T["shape"],
     (* a tower over the curve whose radical kernels were all eliminated (A3:
        Log[1 + x^3] - 2 Log[Sqrt[1 + x^3]] -> 0) is integrated in its rewritten
@@ -371,11 +385,15 @@ brIntegrateBody[f0_, x_Symbol] := Module[{f = f0 /. Exp[a_] :> E^a, T, F, r, fl,
     "A", With[{sa = If[TrueQ[brNativeTan] && brHTKindQ[T["kind"]], brHTShapeA[T, f, x], brShapeA[T, f, x]]},
       If[sa["verified"], verified = True]; sa["F"]],
     _, throwInternal["brUnknownShape"]];
-  If[!verified && !antiderivativeQ[f, F, x], throwInternal["AntiderivativeCheckFailed", <|"f" -> f, "F" -> F|>]];
+  brVerbose[1, "antiderivative (shape " <> T["shape"] <> ")", "F" -> F, "exact per-component identity (shape A)" -> verified];
+  If[!verified && !brVerboseCheck[f, F, x, "the antiderivative"], throwInternal["AntiderivativeCheckFailed", <|"f" -> f, "F" -> F|>]];
   brPresentable[f, F, x]];
 
 brPresentable::usage = "brPresentable[f, F, x] is Trager's real-form presentation of the verified antiderivative F (presentable, which returns the real form only when antiderivativeQ confirms it: the presentation may rewrite logarithms, and Log[2 + 2x] -> Log[1 + x] inside a radical changed the answer), else F itself. It is optional, so it is bounded by brPresentationTime[]: a presentation that overran an enclosing budget (the Automatic cascade's $BronsteinCascadeBudget) aborted the whole call and lost the verified answer -- lccontent-2-3 in the 2026-11-12 shootout, solved in 2.1 s, spent 5 s proving its ArcTan form and missed the 10 s budget under load.";
-brPresentable[f_, F_, x_Symbol] := Quiet[Internal`CPUTimeConstrained[presentable[f, F, x], brPresentationTime[], F]];
+brPresentable[f_, F_, x_Symbol] := With[{G = Quiet[Internal`CPUTimeConstrained[brVerboseTrager["presentable", presentable[f, F, x]], brPresentationTime[], F]]},
+  brVerbose[1, "presentation (Trager's presentable: real form, kept only when verified)",
+    If[G === F, "unchanged", "kept: " <> ToString[LeafCount[F]] <> " -> " <> ToString[LeafCount[G]] <> " leaves"], If[brVerboseQ[2] && G =!= F, "form" -> G, Sequence @@ {}]];
+  G];
 
 brPresentationTime::usage = "brPresentationTime[] is the time the real-form presentation may take: brOption[\"PresentationTime\"], and at most a third of what is left of an enclosing TimeConstrained (Internal`TimeConstrainedRemaining[]).";
 brPresentationTime[] := With[{left = Internal`TimeConstrainedRemaining[]},
@@ -435,12 +453,13 @@ brParamFieldCheck::usage = "brParamFieldCheck[] declines (Unimplemented) symboli
 brParamFieldCheck[] := If[tragerParams =!= {} && (TrueQ[tragerConstantI] || tragerAlgConstants =!= {}),
   throwUnimplemented["Bronstein:parameters-with-constants", "symbolic parameters together with Q(i) or radical constants"]];
 
-BronsteinIntegrate[f_, x_Symbol] := Module[{r, gt, g, sm},
+BronsteinIntegrate[f_, x_Symbol] := brVerboseNest["BronsteinIntegrate", brVerbose[1, "BronsteinIntegrate", "integrand" -> f, "x" -> x]; Module[{r, gt, g, sm},
   (* tangents as hypertangent monomials first (Hypertangent.m); TrigToExp
      below only for what that route does not decide *)
   If[!FreeQ[f, brElementaryUnimplementedHeads[]] && !TrueQ[brNativeTan],
-    With[{nt = brNativeTrigIntegrate[f, x]}, If[nt =!= None, Return[nt, Module]]]];
+    With[{nt = brVerboseRoute["native tangent route (Hypertangent.m, before TrigToExp)", brNativeTrigIntegrate[f, x]]}, If[nt =!= None, Return[nt, Module]]]];
   gt = brTrigFrontEnd[f];
+  If[gt =!= f, brVerbose[1, "trigonometric front end (TrigToExp; constant field of the rewrite)", "g" -> gt]];
   (* radicals equal over a larger constant field (Sqrt[2 x] = Sqrt[2] Sqrt[x]):
      positive rational contents pulled out, an identity (Phase 4.3b C7) *)
   g = tragerExtractRadicalContent[gt, x];
@@ -457,10 +476,10 @@ BronsteinIntegrate[f_, x_Symbol] := Module[{r, gt, g, sm},
      two-elem-6: 48 s for the one tower, 5.5 s for its exact groups).  Only a
      decided split is taken (every group elementary, or exactly one certified:
      linearity); anything else falls through to the tower. *)
-  With[{ex = brExactSupportSplit[g, x]}, If[ex =!= None, Return[ex, Module]]];
+  With[{ex = brVerboseRoute["split by exact radical sets (brExactSupportSplit)", brExactSupportSplit[g, x]]}, If[ex =!= None, Return[ex, Module]]];
   (* f = h(theta) D theta for ONE kernel theta, h algebraic: Trager in u = theta
      (257 cM: 1-4 s through the tower, FriCAS 0.08 s).  Answers only, verified. *)
-  With[{ks = brKernelSubstitution[g, x]}, If[ks =!= None, Return[ks, Module]]];
+  With[{ks = brVerboseRoute["kernel substitution u = theta: Trager in u (brKernelSubstitution)", brKernelSubstitution[g, x]]}, If[ks =!= None, Return[ks, Module]]];
   sm = brCatch[brSignMerge[g, x]];
   If[brFailQ[sm], sm = None];
   r = With[{g1 = If[sm === None, g, sm["g"] /. ((#[[1]] -> 1) & /@ sm["signs"])]},
@@ -477,16 +496,16 @@ BronsteinIntegrate[f_, x_Symbol] := Module[{r, gt, g, sm},
   (* several independent square roots: the Galois eigencomponents, each one
      radical (brKummerSplit; C3.2) *)
   If[brFailQ[r] && brFailTag[r] === {"Incomplete", "several radicals generating a non-cyclic Kummer extension (not one simple radical)"},
-    With[{k = brKummerSplitIntegrate[g, x]}, If[k =!= None && !ListQ[k], Return[k, Module]];
+    With[{k = brVerboseRoute["Kummer split: Galois eigencomponents (brKummerSplitIntegrate)", brKummerSplitIntegrate[g, x]]}, If[k =!= None && !ListQ[k], Return[k, Module]];
       If[MatchQ[k, {"not elementary", _}], Return[k, Module]]]];
   (* terms over different radicals: integrated group by group (D1) *)
   If[brFailQ[r] && MemberQ[{"Incomplete", "Unimplemented"}, First[brFailTag[r]]],
-    With[{s = brSupportSplitIntegrate[g, x]},
+    With[{s = brVerboseRoute["support split: groups of terms by radical (brSupportSplitIntegrate)", brSupportSplitIntegrate[g, x]]},
       If[s =!= None && !MatchQ[s, {"implementation incomplete", _}], Return[s, Module]];
       (* a square root outside every kernel: its two Galois components (D2, E8) *)
-      With[{fr = brFreeRadicalSplitIntegrate[g, x]}, If[fr =!= None, Return[fr, Module]]];
+      With[{fr = brVerboseRoute["free square root: its two Galois components (brFreeRadicalSplitIntegrate)", brFreeRadicalSplitIntegrate[g, x]]}, If[fr =!= None, Return[fr, Module]]];
       If[s =!= None, Return[s, Module]]]];
-  If[brFailQ[r], failToList[r], r]];
+  If[brFailQ[r], failToList[r], r]]];
 
 brSupportSplitIntegrate::usage = "brSupportSplitIntegrate[f, x] integrates f group by group, the groups being its terms (of Expand[f]) joined when they share a radical (a power b^(p/q) with b depending on x, at any depth: inside a logarithm or an exponential too), radical-free terms one group. Each group is integrated by BronsteinIntegrate. Every group elementary: the sum of the antiderivatives, verified against f. All groups but one elementary and that one certified: f is not elementary, since f minus the elementary groups is the certified group (elementary plus non-elementary is non-elementary; the certificate keeps its own strength, on the whole domain or on a region). Two or more non-elementary groups are merged in pairs while a merged pair integrates (its answer verified; each attempt bounded by brOption[\"SupportMergeTime\"] seconds), since two non-elementary groups can add up to an elementary one; two or more left: {\"implementation incomplete\", \"several non-elementary support groups\"} (D2). Any group undecided: None (the caller keeps its own reason). When that leaves a group undecided, the partition by kernels (brSupportGroups[..., True]) is tried: one certified group with the rest elementary is a certificate for every partition. None when f has fewer than two groups or Expand[f] exceeds brOption[\"SupportSplitLeaves\"] leaves (Campaign D1).";
 brSupportSplitIntegrate[f_, x_Symbol] := Module[{e, r},

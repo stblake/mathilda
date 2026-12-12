@@ -25,6 +25,7 @@
 #include "risch_special.h"
 #include "cherry_driver.h"
 #include "message.h"           /* mth_message: Quiet / Check */
+#include "risch_verbose.h"     /* Risch`$VerboseLevel */
 
 #include "expr.h"
 #include "eval.h"
@@ -383,12 +384,13 @@ static Expr* g_rt_captured_answer = NULL;
 bool rt_decision_only(void) { return g_rt_elementary_only != 0; }
 
 static Expr* rt_integrate_core(Expr* f, Expr* x) {
-    Expr* r = rt_rational_case(f, x);
+    Expr* r = RT_STAGE(rt_rational_case, f, x);
     if (r) return r;
     r = rt_transcendental_case(f, x);
     if (r) return r;
     if (g_rt_elementary_only) return NULL;
     r = extended_liouville_solve(f, x, RT_SF_TOP_ANY);   /* Cherry dispatch (C0 seam) */
+    if (r && RV_ON(1)) rv_stage(0, "special-function output (Cherry, extended Liouville: Erf, Ei, li, ...)", "antiderivative", r, RV_END);
     if (r) return r;
     return NULL;
 }
@@ -811,6 +813,7 @@ static RtDecision rt_decide_tower(Expr* fx, Expr* x, bool tan_route) {
         }
         if (ntan != 1 || !scope) { rt_tower_free(&T); return RT_DEC_UNKNOWN; }
     }
+    if (RV_ON(1)) rv_tower(&T, x, tan_route ? "differential tower of the decision (real tangent route, Sec 5.10)" : "differential tower of the decision (rt_decide_tower)");
     Expr* F = rt_eval1("Together", rt_subst_kernels(fx, &T));
     RtDecision verdict = RT_DEC_UNKNOWN;
     if (F && rt_find_exp_of_x(F, x) == NULL && rt_find_log_of_x(F, x) == NULL) {
@@ -916,6 +919,11 @@ static RtDecision rt_decide_tower(Expr* fx, Expr* x, bool tan_route) {
         }
     }
     else if (!tan_route) rde_cert_mark("decide: kernels left after substitution");
+    if (RV_ON(1)) rv_note(0, "field decision over the tower", "%s%s",
+        verdict == RT_DEC_ELEMENTARY ? "ELEMENTARY (antiderivative verified)"
+        : verdict == RT_DEC_NONELEMENTARY ? "NOT ELEMENTARY: " : "undecided",
+        verdict != RT_DEC_NONELEMENTARY ? "" : rv_cert_reason() ? rv_cert_reason()
+        : "an unintegrated remainder with non-constant residues (partial log part, Thm 5.6.1)");
     if (F) expr_free(F);
     rt_tower_free(&T);
     return verdict;
@@ -975,6 +983,7 @@ static RtDecision rt_decide(Expr* f, Expr* x) {
     g_rt_elementary_only = save_eo;
     if (rt_profile_on()) fprintf(stderr, "[rt-stage] decide: integrator %.3f s -> %s\n",
                                  mth_mono_seconds() - tp0, anti ? "answer" : "none");
+    if (RV_ON(1)) rv_stage(0, "decision, True side: the integrator (elementary answers only)", anti ? "antiderivative" : "none", anti, RV_END);
     if (anti) {
         /* an exhibited antiderivative proves elementarity only once checked:
          * an unverified wrong one (review F1/F2) is no evidence */
@@ -995,7 +1004,16 @@ static RtDecision rt_decide(Expr* f, Expr* x) {
 /* Public builtin.                                                    */
 /* ================================================================== */
 
+static Expr* builtin_rischtranscendental_body(Expr* res);
 Expr* builtin_rischtranscendental(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 2) return NULL;
+    RvFrame fr = rv_enter("Integrate`RischTranscendental", "integrand", res->data.function.args[0],
+                          "x", res->data.function.args[1], RV_END);
+    Expr* r = builtin_rischtranscendental_body(res);
+    rv_leave(fr, "Integrate`RischTranscendental", r);
+    return r;
+}
+static Expr* builtin_rischtranscendental_body(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
     if (res->data.function.arg_count < 2) return NULL;
 
@@ -1019,6 +1037,7 @@ Expr* builtin_rischtranscendental(Expr* res) {
      * rt_try_kernel_radical — the answer is gated on a diff-back check, and the
      * non-elementary decision half deliberately does not run on that path. */
     if (rt_has_algebraic_of_x(f, x)) {
+        if (RV_ON(1)) rv_note(0, "algebraic function of x", "outside the transcendental tower; only a fractional power of a kernel (Knowles' quasi-quadratic case) is tried");
         arith_warnings_mute_push();
         Expr* kr = rt_try_kernel_radical(f, x);
         arith_warnings_mute_pop();
@@ -1040,6 +1059,7 @@ Expr* builtin_rischtranscendental(Expr* res) {
     /* canonical log arguments (rt_canon_log_args): an identity, and the tower
      * and the decision both need it */
     Expr* fcanon = rt_canon_log_args(f, x);
+    if (RV_ON(2) && !expr_eq(fcanon, f)) rv_stage(0, "canonical logarithm arguments (rt_canon_log_args)", "f", fcanon, RV_END);
     f = fcanon;
     Expr* result = rt_integrate(f, x);
     /* A real exponential the trig route's ExpToTrig wrote Cosh[a] + Sinh[a]
@@ -1083,6 +1103,8 @@ Expr* builtin_rischtranscendental(Expr* res) {
      * (Integrate`DerivativeDivides`u$N) in a message would be meaningless, so we
      * stay silent there and let the outermost frame speak. */
     RtDecision fdec = RT_DEC_UNKNOWN;
+    if (!result && RV_ON(1)) rv_note(0, "no cascade stage answered", "%s", g_integrate_depth <= 1 && g_integrate_quiet == 0
+        ? "the field decision decides (rt_decide_field)" : "a nested integral: no decision here");
     if (!result && g_integrate_depth <= 1 && g_integrate_quiet == 0) {
         if (g_rt_captured_answer) { expr_free(g_rt_captured_answer); g_rt_captured_answer = NULL; }  /* an aborted call's */
         g_rt_capture_answer++;
@@ -1095,6 +1117,8 @@ Expr* builtin_rischtranscendental(Expr* res) {
         if (cap && fdec == RT_DEC_ELEMENTARY && rt_answer_verified(cap, f, x)) result = cap;
         else if (cap) expr_free(cap);
     }
+    if (!result && fdec == RT_DEC_NONELEMENTARY && RV_ON(1))
+        rv_note(0, "not elementary (certificate)", "%s", rv_cert_reason() ? rv_cert_reason() : "the field decision");
     if (!result && fdec == RT_DEC_NONELEMENTARY) {
         /* Shared with ParallelMixedTower's certificate path so the two methods
          * stay byte-identical and cannot double-print in the Automatic cascade.
@@ -1120,9 +1144,17 @@ static Expr* builtin_elementaryintegralq(Expr* res) {
     Expr* f = res->data.function.args[0];
     Expr* x = res->data.function.args[1];
     if (x->type != EXPR_SYMBOL) return NULL;
+    RvFrame fr = rv_enter("Risch`ElementaryIntegralQ", "integrand", f, "x", x, RV_END);
     arith_warnings_mute_push();
     RtDecision d = rt_decide(f, x);
     arith_warnings_mute_pop();
+    if (fr.pushed && d == RT_DEC_NONELEMENTARY)
+        rv_note(0, "not elementary (certificate)", "%s", rv_cert_reason() ? rv_cert_reason() : "the field decision");
+    {
+        Expr* v = expr_new_symbol(d == RT_DEC_ELEMENTARY ? "True" : d == RT_DEC_NONELEMENTARY ? "False" : "Undecided");
+        rv_leave(fr, "Risch`ElementaryIntegralQ", v);
+        expr_free(v);
+    }
     if (d == RT_DEC_ELEMENTARY)    return expr_new_symbol("True");
     if (d == RT_DEC_NONELEMENTARY) return expr_new_symbol("False");
     /* Undecided within scope: emit a diagnostic and leave the call unevaluated
@@ -1233,6 +1265,8 @@ static Expr* builtin_risch_rischde_certified(Expr* res) {
                    /* a Liouvillian primitive kernel (Erf, Ei, li; step 3b) */
                    || rt_has_prim_of_x(f, x) || rt_has_prim_of_x(g, x)
                    || (extra && rt_has_prim_of_x(extra, x));
+    RvFrame fr = rv_enter("Risch`RischDECertified: D y + f y = g", "f", f, "g", g,
+                          extra ? "kernels" : "kernels: none (the field C(x))", extra, RV_END);
     RdeCertState saved = rde_cert_begin();
     rde_cert_set_params(params);
     Expr* y = NULL;
@@ -1247,6 +1281,9 @@ static Expr* builtin_risch_rischde_certified(Expr* res) {
     rde_cert_set_params(NULL);
     bool unc = rde_cert_uncertain();
     g_rde_cert_last_reason = y ? NULL : (unc ? rde_cert_reason() : NULL);
+    if (fr.pushed && !y) rv_note(0, "Risch DE verdict", "%s%s", unc ? "undecided: " : "no solution in the field (proved, Ch. 6)",
+                                 unc && rde_cert_reason() ? rde_cert_reason() : "");
+    rv_leave(fr, "Risch`RischDECertified", y);
     rde_cert_end(saved);
     if (y) return y;
     return unc ? expr_new_symbol("$Failed") : expr_new_string("NoSolution");
@@ -1420,6 +1457,7 @@ void integrate_risch_transcendental_init(void) {
     tc_register_unwind_counter(&rt_in_logcombine);
     tc_register_unwind_counter(rde_alg_mode_ptr());   /* the base RDE's algebraic mode */
     tc_register_unwind_counter(rde_par_mode_ptr());   /* the parametric RDE (step 3a) */
+    risch_verbose_init();                              /* Risch`$VerboseLevel */
     rt_install("Integrate`RischTranscendental", builtin_rischtranscendental,
         "Integrate`RischTranscendental[f, x] integrates f with respect to x using the\n"
         "recursive transcendental Risch algorithm: a decision\n"

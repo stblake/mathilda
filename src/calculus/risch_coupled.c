@@ -9,6 +9,7 @@
  * sits on top, peeling t^2+1 poles via the coupled system Eq. (5.20).
  */
 
+#include "risch_verbose.h"   /* Risch`$VerboseLevel */
 #include "risch_coupled.h"
 
 #include "expr.h"
@@ -180,6 +181,7 @@ bool risch_coupled_desystem(const Expr* f1, const Expr* f2,
     Expr* f = rc_cancel(rc_plus(rc_cp(f1), rc_times(rc_cp(f2), rc_I())));
     Expr* g = rc_cancel(rc_plus(rc_cp(g1), rc_times(rc_cp(g2), rc_I())));
     Expr* y = rc_rischde(f, g, x);
+    if (RV_ON(1)) rv_stage(0, "coupled Risch DE system (Sec 8.1): D y + f y = g over C(i)(x), y = y1 + i y2", "f", f, "g", g, y ? "y" : "no solution", y, RV_END);
     expr_free(f); expr_free(g);
     if (!y) return false;                          /* no solution */
 

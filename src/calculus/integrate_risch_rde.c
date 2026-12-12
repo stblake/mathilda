@@ -17,6 +17,7 @@
 #include "flint_bridge.h"
 #include "risch_structure.h"
 #include "risch_field_integrate.h"   /* g_rt_decision: the auxiliary-integral scope */
+#include "risch_verbose.h"          /* Risch`$VerboseLevel */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -287,6 +288,7 @@ static int rde_cert_debug(void) {
 }
 void rde_cert_mark(const char* why) {
     if (rde_cert_debug()) fprintf(stderr, "[rde-cert] %s%s\n", why, g_rde_cert.active ? "" : " (no scope)");
+    if (RV_ON(2) && g_rde_cert.active) rv_note(0, "uncertain step (a \"no\" here proves nothing)", "%s", why);
     if (!g_rde_cert.active) return;
     if (!g_rde_cert.uncertain) g_rde_cert.why = why;
     g_rde_cert.uncertain = 1;
@@ -777,12 +779,15 @@ Expr* rde_base(Expr* f, Expr* g, Expr* x) {
         && !rde_par_in(g)) {                         /* parametric: the Expr path converts its exits */
         Expr* y = NULL;
         int nr = flint_rde_base_solve_fg(f, g, x->data.symbol.name, &y);
+        if (nr >= 0 && RV_ON(1)) rv_stage(0, "base-field Risch DE over Q(x): native FLINT solver (normal denominator, degree bound, SPDE in fmpq_poly)",
+                                          "f", f, "g", g, y ? "y" : "no rational solution (proved)", y, RV_END);
         if (nr >= 0) return y;              /* y is NULL on nr == 0 (decline) */
     }
 #endif
 
     /* 1. Weak normalization: f <- f - Dw/w, g <- w g, y = z/w. */
     Expr* w = rde_weak_normalizer(f, x);
+    if (RV_ON(2)) rv_stage(0, "base-field Risch DE over C(x) (Ch. 6): weak normalisation (Sec 6.1)", "f", f, "g", g, "w", w, RV_END);
     Expr* fbar;
     if (rt_is_zero(w)) { rde_cert_mark("WeakNormalizer: zero"); expr_free(w); return NULL; }
     if (w->type == EXPR_INTEGER && w->data.integer == 1) {
@@ -869,12 +874,16 @@ Expr* rde_base(Expr* f, Expr* g, Expr* x) {
                 if (mmn) expr_free(mmn);
                 expr_free(lcb); expr_free(lca);
             }
+            if (RV_ON(1)) rv_note(0, "base-field Risch DE: degree bound (RdeBoundDegreeBase, p. 199)",
+                                  "deg a = %ld, deg b = %ld, deg c = %ld: n = %ld", da, db, dc, n);
             /* 4. SPDE reduce, 5. solve bounded (Expr fallback path — the
              * exponential common case is handled natively in fmpq_poly at the
              * top of rde_base; see the flint_rde_base_solve_fg dispatch). */
             RdeSpde sp;
             if (rde_spde(aa, bb, cc, x, n, &sp)) {
                 Expr* H;
+                if (RV_ON(1)) rv_note(0, "base-field Risch DE: SPDE (Sec 6.4), then the polynomial equation", "%s, degree bound m = %ld",
+                                      rt_is_zero(sp.b) ? "b = 0: D H = c, an integration" : "b != 0: no cancellation (PolyRischDENoCancel1)", sp.m);
                 if (rt_is_zero(sp.b))
                     H = rde_polyrischde_integrate(sp.c, x, sp.m);
                 else
@@ -2753,8 +2762,11 @@ Expr* rde_tower(Expr* f, Expr* g, RdeCtx* C) {
      * every "no solution" below, assumes f weakly normalized in tau.  With
      * q = WeakNormalizer(f), y solves D y + f y = g iff z = q y solves
      * D z + (f - Dq/q) z = q g. */
+    if (RV_ON(1)) rv_stage(0, kind == RT_EXP ? "Risch DE over the tower (Ch. 6): hyperexponential top" : tan ? "Risch DE over the tower (Ch. 6): hypertangent top"
+                           : "Risch DE over the tower (Ch. 6): primitive top", "f", f, "g", g, "tau", C->tau, RV_END);
     {
         Expr* wq = rc_weak_normalizer(f, C);
+        if (RV_ON(2)) rv_stage(0, "weak normalisation (Sec 6.1)", wq ? "q" : "residues not decided", wq, RV_END);
         if (!wq) rde_cert_mark("tower: WeakNormalizer residues not decided");
         else if (!(wq->type == EXPR_INTEGER && wq->data.integer == 1)) {
             Expr* Dq = rc_D(wq, C);
@@ -2775,7 +2787,8 @@ Expr* rde_tower(Expr* f, Expr* g, RdeCtx* C) {
     }
 
     Expr *a, *b, *c, *h;
-    if (!rde_normal_denominator_field(f, g, C, &a, &b, &c, &h)) return NULL;
+    if (!rde_normal_denominator_field(f, g, C, &a, &b, &c, &h)) { if (RV_ON(1)) rv_note(0, "normal denominator (Sec 6.1)", "the guard fails: no solution"); return NULL; }
+    if (RV_ON(2)) rv_stage(0, "normal denominator (RdeNormalDenominator, Sec 6.1): a D q + b q = c", "a", a, "b", b, "c", c, "h", h, RV_END);
     /* Special part of the denominator: primitive (RT_LOG) tops have none
      * (h_s = 1); an exponential top clears the tau-power poles (§6.2). */
     Expr* h_s = expr_new_integer(1);
@@ -2798,7 +2811,16 @@ Expr* rde_tower(Expr* f, Expr* g, RdeCtx* C) {
                : (kind == RT_EXP) ? rde_bound_degree_exp(a, b, c, C)
                                   : rde_bound_degree_prim(a, b, c, C);
         RdeSpde sp;
-        if (rde_spde_field(a, b, c, C, n, &sp)) {
+        if (RV_ON(1)) rv_note(0, kind == RT_EXP ? "degree bound (RdeBoundDegreeExp, Sec 6.3)" : tan ? "degree bound (RdeBoundDegreeTan, Sec 6.3)"
+                              : "degree bound (RdeBoundDegreePrim, Sec 6.3)", "deg_tau a = %ld, deg_tau b = %ld, deg_tau c = %ld: n = %ld",
+                              rc_deg(a, C), rc_deg(b, C), rc_deg(c, C), n);
+        int spok = rde_spde_field(a, b, c, C, n, &sp);
+        if (RV_ON(1)) rv_note(0, "SPDE (Sec 6.4)", "%s", !spok ? "no solution (the reduction fails)"
+                              : rt_is_zero(sp.b) ? "b = 0: D H = c, an integration in the field"
+                              : tan ? (rc_deg(sp.b, C) >= 2 ? "hypertangent, deg b >= 2: no cancellation" : rc_deg(sp.b, C) == 0 ? "hypertangent, deg b = 0: PolyRischDENoCancel2" : "hypertangent, deg b = 1: PolyRischDENoCancel3")
+                              : rc_deg(sp.b, C) >= 1 ? "deg_tau b >= 1: no cancellation (PolyRischDENoCancel, Sec 6.5)"
+                              : "deg_tau b = 0: the cancellation case (PolyRischDECancel, Sec 6.6), recursing into the lower field");
+        if (spok) {
             Expr* H = NULL;
             if (rt_is_zero(sp.b)) {
                 /* D H = sp.c (Gap 2 antidifferentiation).  sp.c == 0 -> H = 0

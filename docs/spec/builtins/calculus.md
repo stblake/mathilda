@@ -6491,6 +6491,145 @@ the transcendental Risch algorithm over the algebraic base `k0 = Q(x)(y)`.
 | `Integrate[Sqrt[Log[x]], x, Method -> "Bronstein"]` | `Integrate::nonelem` (no algebraic part) |
 | `Integrate[5/(x (Log[x] - 3) Sqrt[Log[x]^3 - 2]), x, Method -> "Bronstein"]` | `Integrate::nonelem` (residue divisor of infinite order) |
 
+**Tracing the algorithm: `Bronstein`$VerboseLevel` (unreleased: Bronstein/Risch verbose).**
+Setting `Bronstein`$VerboseLevel` prints the run of Bronstein's algorithm stage by stage, as
+`Method -> "Bronstein"`, `Integrate`Bronstein` or the Automatic cascade's Bronstein stage runs
+it. Its levels, format and cost are those of `Trager`$VerboseLevel` (under `Integrate`Trager`):
+
+- `False` or `0` (the default): nothing is printed and nothing is computed (the trace sites
+  hold their arguments). Any value other than `True` or a positive integer is off.
+- `True` or `1`: one header per stage with its key results and the CPU seconds since the
+  previous line, indented by depth: the front end (the native tangent route, the
+  trigonometric rewrite, the splits along radicals, reducible logarithms or signs, the kernel
+  substitution), the tower (each monomial with its kind, its kernel and the derivation, the
+  radical `y^n = b`, the shape and theta), the integration by shape, the canonical form over
+  `k(theta)`, coordinate 0 by the Risch algorithm, each component's curve `Y^m = G` and its
+  integral basis `{d, s, delta}`, Hermite reduction at the normal places, the reduction at the
+  special places, the residue polynomial `R(z)` with the resultant criterion, the residues at
+  the special places, the residue field and Q-basis, each residue divisor with its torsion
+  order and principality, the log part, the algebraic part `D b + s b = r`, the parametric and
+  limited-integration problems, the exact identity of each component, the verification, the
+  presentation and the answer with the total CPU time. A value longer than 240 characters is
+  cut to its first 200 and its leaf count.
+- `2`: also the intermediate objects, every value in full: the front-end routes that do not
+  apply, the generators of the principal divisors, Trager's level-2 objects (every good prime
+  and order search), the Risch algorithm's level-2 lines.
+- A failure prints its class, its reason (a `NonElementary` certificate) and the stage after
+  which it was thrown.
+
+**Nesting.** Bronstein builds on Trager's machinery and on the transcendental Risch algorithm.
+It is built on the trace shared by the integration methods
+(`src/internal/algebraic/MethodVerbose.m`, under the name `Bronstein`), and follows its nesting
+rule: while a traced method runs, every method it calls inherits its level
+(``MethodVerbose`$TraceActive``) and prints once, indented beneath it, under its own name. So the
+torsion search, a nested `TragerIntegrate`, the presentation passes, coordinate 0, every `Integrate`RischTranscendental`
+and every Risch differential equation (`Risch`RischDECertified`: its degree bound, the SPDE case,
+the cancellation or non-cancellation case, the result) print beneath Bronstein's stages without
+the other flags being set; no flag is raised. Every line is printed once, under the package
+whose code ran: `Bronstein:`, `Trager:`, `Risch:` (the C trace reads the inherited level and the
+enclosing depth, below). Setting `Trager`$VerboseLevel` as well adds nothing. The trace is `Print` output (an opt-in
+diagnostic, not a message: `Quiet` does not silence it), and the answer is the same at every
+level. The helpers are `brVerbose`, `brVerboseNest`, `brVerboseValue`, `brVerboseRoute`,
+`brVerboseTrager`, `brVerboseCheck` and `brVerboseTower` in `src/internal/bronstein/Common.m`,
+one-line call sites at the stage boundaries of `Pipeline.m`, `LogPart.m`, `Residues.m` and
+`AlgebraicPart.m`. Shape B (the radical below the tower) prints its tower, the shape and its
+answer, with its Risch DEs beneath; its component method has no trace sites of its own yet.
+
+The level-1 trace of `Integrate[(x + 1)/((x Log[x] + x^2) Sqrt[x + Log[x]]), x, Method ->
+"Bronstein"]` ([B] p.134; `brT1` is the run's monomial `Log[x]`, `Y` the curve generator):
+
+```
+  Bronstein: BronsteinIntegrate   [0.000 s]
+      integrand = (1 + x)/(Sqrt[x + Log[x]]*(x^2 + x*Log[x]))
+      x = x
+  Bronstein: tower (Tower.m, [B] Sec 1): k = Q(x)(t_1..t_r), theta, y^n = b   [0.006 s]
+      brT1 = Log[x]   (Log)
+      derivation = {x -> 1, brT1 -> x^(-1)}
+      radical {b, n} = {brT1 + x, 2}
+      shape = A
+      theta = brT1
+  Bronstein: integration by shape A   [0.001 s]
+      radical over theta: per-component pipeline
+  Bronstein: canonical form over k(theta) (Curve.m): f = Sum_i a_i yh^i, yh^n = g   [0.001 s]
+      n = 2
+      g = brT1 + x
+      yh = Sqrt[brT1 + x]
+      a_i = {0, (1 + x)/(brT1^2*x + 2*brT1*x^2 + x^3)}
+  Bronstein: coordinate 0: Int a_0 by the transcendental Risch algorithm   [0.000 s]
+      value = 0
+      leaves = 1
+  Bronstein: component 1 (yh^1): curve Y^m = G over k(theta)   [0.001 s]
+      m = 2
+      G = brT1 + x
+      s (Y = yh^i/s) = 1
+      exact = True
+  Bronstein: curve record and integral basis (brCurve; Trager's curveBasis Y^i/d_i over k[theta])   [0.001 s]
+      D Y = s Y, s = (1 + x)/(2*brT1*x + 2*x^2)
+      content, primitive part of G = {1, brT1 + x}
+      basis {d, s, delta} = {{1, 1}, {0, (2*brT1 + 2*x)^(-1)}, {0, 1}}
+    Bronstein: Hermite reduction at the normal places (Hermite.m, [B] Sec 2.2): c = D b + s b + r   [0.005 s]
+        b = -2/(brT1 + x)
+        r = 0
+    Bronstein: reduction at the special places (Special.m, [B] Sec 2.4)   [0.000 s]
+        theta not an exponential: nothing to reduce
+        r = 0
+    Bronstein: log part (LogPart.m, [B] Sec 2.3, 2.5)   [0.000 s]
+        terms {c, u, Norm u} = {}
+        orbits = 0
+        remainder (to the algebraic part) = 0
+    Bronstein: algebraic part (AlgebraicPart.m, [B] Prop 2.15/2.18): D b + s b = r   [0.000 s]
+        s = (1 + x)/(2*brT1*x + 2*x^2)
+        r = 0
+        result = {"Solution", 0}
+    Bronstein: component 1 returns   [0.000 s]
+        value = <|"Algebraic" -> -2/(brT1 + x), "RawLogs" -> {}, "Field" -> None, "OrbitD" -> None, "OrbitLogs" -> {}, "Logs" -> {}, "Y" -> brYc5|>
+  Bronstein: verification of component 1 (exact: D(b Y + Sum c Log u) - c Y = 0 mod Y^m - G)   [0.000 s]
+      identity = True
+  Bronstein: antiderivative (shape A)   [0.001 s]
+      F = -2/Sqrt[x + Log[x]]
+      exact per-component identity (shape A) = True
+    Trager: presentation: tragerParamPresent   [0.000 s]
+        unchanged (no smaller form that verifies, or nothing to do)
+    Trager: presentation: realForm (presentReal)   [0.000 s]
+        unchanged (no smaller form that verifies, or nothing to do)
+    Trager: presentation: tragerParamPresent   [0.000 s]
+        unchanged (no smaller form that verifies, or nothing to do)
+    Trager: presentation: collectLogArgs   [0.000 s]
+        unchanged (no smaller form that verifies, or nothing to do)
+    Trager: presentLogs: the identities of LogToArcTan.m   [0.002 s]
+        unchanged (no smaller form that verifies)
+    Trager: presentation: presentLogs   [0.000 s]
+        unchanged (no smaller form that verifies, or nothing to do)
+    Trager: presentable returns   [0.000 s]
+        value = -2/Sqrt[x + Log[x]]
+  Bronstein: presentation (Trager's presentable: real form, kept only when verified)   [0.000 s]
+      unchanged
+  Bronstein: BronsteinIntegrate returns   [0.000 s]
+      value = -2/Sqrt[x + Log[x]]
+      total CPU seconds = 0.022
+```
+
+A certificate, `Integrate`Bronstein[Log[1 + E^x]^(1/3)/(1 + Log[1 + E^x]), x]` ([B] p.139),
+ends with:
+
+```
+  ...
+        b = 0
+        r = (1 + brT2)^(-1)
+    Bronstein: reduction at the special places (Special.m, [B] Sec 2.4)   [0.000 s]
+        theta not an exponential: nothing to reduce
+        r = (1 + brT2)^(-1)
+    Bronstein: residue polynomial R(z) at the normal places (Residues.m, [B] Prop 2.6) and the resultant criterion (Prop 2.9)   [0.002 s]
+        R(z) = 1 + 3*brT1 + 3*brT1^2 + brT1^3 + brT1^3*brZ15^3
+        criterion = NonConstant: a coefficient of the monic R is not constant (certificate)
+    Bronstein: NonElementary thrown   [0.000 s]
+        reason = resultant criterion ([B] Prop 2.9): R(z) has non-constant coefficients
+        after stage = residue polynomial R(z) at the normal places (Residues.m, [B] Prop 2.6) and the resultant criterion (Prop 2.9)
+  Bronstein: BronsteinIntegrate returns   [0.000 s]
+      value = {"not elementary", "resultant criterion ([B] Prop 2.9): R(z) has non-constant coefficients"}
+      total CPU seconds = 0.013
+```
+
 ### Trager and Bronstein in the Automatic cascade
 
 **Bertrand first (stage "08a", v0.6983).** On an integrand whose radicals are all
@@ -7741,6 +7880,189 @@ withhold now certify and are released — and the stage scores 295 of the paper'
 false certificate.  A tangent generator's surface is folded back out of the
 Weierstrass form before it is returned, so `Integrate[Cos[x] Log[x], x]` reads
 `Log[x] Sin[x] - SinIntegral[x]` rather than a rational function of `Tan[x/2]`.
+
+### Tracing the algorithm: `Risch`$VerboseLevel` (unreleased: Bronstein/Risch verbose)
+
+`Risch`$VerboseLevel` prints the run of the transcendental Risch algorithm stage by stage, as
+`Integrate[f, x, Method -> "RischTranscendental"]`, `Risch`ElementaryIntegralQ`,
+`Risch`RischDECertified` and the Automatic cascade's Risch stage run it. The name follows the
+algorithm's context: the decision predicate, the Risch DE solvers and the structure-theorem
+builtins all live in `Risch``, and `Trager`$VerboseLevel` / `Bronstein`$VerboseLevel` name
+their package the same way. (`Integrate`` holds the methods' entry points, not their
+internals.) The levels, the format and the cost are Trager's:
+
+- `False` or `0` (the default): nothing is printed. Any value other than `True` or a positive
+  integer is off.
+- `True` or `1`: one header per stage with its key results and the CPU seconds since the
+  previous line: the cascade stage that answers (and a stage that declines after printing
+  something, with its lines indented beneath it), the differential tower (each `t_i` with its
+  kind -- logarithm, exponential, tangent with its sign, Liouvillian primitive -- its kernel
+  and its derivative, the members and dependent logarithms eliminated, and the structure
+  theorem's verdict on the independence of the monomials), the canonical representation
+  `F = f_p + f_s + f_n`, the field integrator at each level of the tower, Hermite reduction,
+  the polynomial part (`IntegratePrimitivePolynomial`) and the Laurent part
+  (`IntegrateHyperexponentialPolynomial`), the log part (the Lazard-Rioboo-Trager resultant),
+  each Risch differential equation (its equation, the solver: the native FLINT base-field
+  solver or the Expr stack, the degree bound, the SPDE case: no cancellation, cancellation,
+  `b = 0`, the hypertangent `NoCancel2/3` boxes, and the result), the hypertangent drivers and
+  the coupled systems, the trigonometric front end, the special-function outputs (Cherry), the
+  verification in the tower variables, the decision (the True side, the tower of the decision,
+  the verdict), the certificate where it is raised with the theorem behind it, and the answer
+  with the total CPU time. A value longer than 240 characters is cut to its first 200 and its
+  leaf count.
+- `2`: also every cascade stage tried and declined, the weak normalisation and the normal
+  denominator of each Risch DE, every uncertain step of a certification scope (a step whose
+  "no" proves nothing: the reason `Risch`RischDECertifiedReason[]` would give), the log-kernel
+  ansatz levels of the Cherry routes, and every value in full.
+
+The trace reports the algorithm as it runs, including its repetitions: the integrator first
+tries its cascade, and when nothing answers the field decision runs the tower again to read a
+certificate. Output is Print-style text on stdout (an opt-in diagnostic, not a message), and
+the answer is the same at every level.
+
+**Implementation.** `src/calculus/risch_verbose.{c,h}`. The level is read once per entry into
+the algorithm (`rv_enter` at `Integrate`RischTranscendental`, `Risch`ElementaryIntegralQ` and
+`Risch`RischDECertified`) into the global `g_rv_level`; every trace site is guarded by
+`RV_ON(level)`, a single integer comparison, and formats nothing and allocates nothing while
+it is off. `rv_stage` prints a header and label/value pairs (values in InputForm through the
+printer), `rv_note` a formatted line, `rv_tower` the tower, `rv_push`/`rv_pop` the depth of
+the field integrator's recursion; `RT_STAGE` traces the cascade stages. The level, the depth
+and the base indentation are registered with the TimeConstrained unwind registry, so a timeout
+inside a traced run leaves nothing raised. The certificate sites (`rt_dec_nonelem_why`) name
+the theorem: the residue criterion (Thm 5.6.1(ii)), a Risch DE with no solution over `C(x)` or
+over the tower (Ch. 6), `IntegratePrimitivePolynomial`/`LimitedIntegrate` (Sec 5.8), the
+hypertangent case (Sec 5.10), the dilogarithm obstruction. It follows the nesting rule of
+the methods' shared trace (`MethodVerbose.m`): the effective level is the larger of
+`Risch`$VerboseLevel` and the level inherited from an enclosing traced method
+(``MethodVerbose`$TraceActive``), and an outermost Risch entry starts one step deeper than that
+trace's depth (``MethodVerbose`Private`mvDepth``), both read once per entry. So inside a
+Bronstein, Bertrand, GeneralisedGunther or ParallelMixedTower trace the Risch stages print
+beneath it without this flag being set.
+
+**`Integrate`$Verbose`.** The older flag `Integrate`$Verbose` (`src/calculus/intrat.c`) is a
+developer's call trace of the rational integrator `Integrate`BronsteinRational`: an `IN`/`OUT`
+line per helper on stderr, `True`/`False` only, the symbol looked up at every helper call. It
+is kept as it is, and this trace does not reuse its helper: the Risch trace needs levels,
+elision, CPU times, indentation and an off path of one integer test. The rational base case
+`C(x)` appears here as one stage with its result; set `Integrate`$Verbose = True` as well to
+see the rational integrator's internals.
+
+The level-1 trace of `Integrate[E^x Log[x] + E^x/x, x, Method -> "RischTranscendental"]`
+(`rmR0`, `rmR1` are the tower variables of `E^x` and `Log[x]`):
+
+```
+Risch: Integrate`RischTranscendental   [0.000 s]
+    integrand = E^x/x + E^x*Log[x]
+    x = x
+Risch: cascade stage: sum of exponential terms (one Risch DE per kernel)
+  Risch: base-field Risch DE over Q(x): native FLINT solver (normal denominator, degree bound, SPDE in fmpq_poly)   [0.001 s]
+      f = 1
+      g = x^(-1)
+      no rational solution (proved)
+Risch: cascade stage declined   [0.000 s]
+    sum of exponential terms (one Risch DE per kernel)
+Risch: cascade stage: recursive tower integration (field integrator, depth >= 2)
+  Risch: differential tower (rt_tower_build_min: the structure theorem's independence check)   [0.000 s]
+      2 monomials over C(x)
+      rmR0 = E^x   (exponential (hyperexponential))
+          D rmR0 = rmR0
+      rmR1 = Log[x]   (logarithm (primitive))
+          D rmR1 = x^(-1)
+      structure theorem (Risch`RationalSpan of the D t_i): algebraically independent
+  Risch: field integrator over K_1: a primitive (logarithmic) top   [0.000 s]
+      F = (rmR0 + rmR0*rmR1*x)/x
+      t = Log[x]
+    Risch: canonical representation (Sec 3.5): F = f_p + f_s + f_n   [0.000 s]
+        f_p (polynomial) = (rmR0 + rmR0*rmR1*x)/x
+        f_s (special) = 0
+        f_n (normal) = 0
+    Risch: field integrator over K_0: a hyperexponential top   [0.000 s]
+        F = rmR0
+        t = E^x
+      Risch: Risch DE for the coefficient of t^1 (t = E^w): D q + 1 w' q = p over K_0   [0.000 s]
+          t = rmR0
+          w = x
+          p = 1
+        Risch: base-field Risch DE over Q(x): native FLINT solver (normal denominator, degree bound, SPDE in fmpq_poly)   [0.000 s]
+            f = 1
+            g = 1
+            y = 1
+      Risch: Risch DE result   [0.000 s]
+          q = 1
+      Risch: Laurent polynomial part (IntegrateHyperexponentialPolynomial, Sec 5.9)   [0.000 s]
+          integral = rmR0
+    Risch: field integrator returns   [0.000 s]
+        antiderivative (tower variables) = rmR0
+    Risch: field integrator over K_0: a hyperexponential top   [0.000 s]
+        F = 0
+        t = E^x
+      Risch: Laurent polynomial part (IntegrateHyperexponentialPolynomial, Sec 5.9)   [0.000 s]
+          integral = 0
+    Risch: field integrator returns   [0.000 s]
+        antiderivative (tower variables) = 0
+    Risch: polynomial part (IntegratePrimitivePolynomial, Sec 5.8)   [0.000 s]
+        integral = rmR0*rmR1
+  Risch: field integrator returns   [0.000 s]
+      antiderivative (tower variables) = rmR0*rmR1
+  Risch: verification in the tower variables   [0.000 s]
+      D_tower[Q] - F == 0
+Risch: cascade stage answered   [0.000 s]
+    recursive tower integration (field integrator, depth >= 2)
+    antiderivative = E^x*Log[x]
+Risch: Integrate`RischTranscendental returns   [0.000 s]
+    value = E^x*Log[x]
+    total CPU seconds = 0.002
+```
+
+A certificate: the end of the level-1 trace of `Integrate[x^x, x, Method -> "RischTranscendental"]`:
+
+```
+...
+    Risch: Risch DE over the tower (Ch. 6): primitive top   [0.000 s]
+        f = 1 + rmR0
+        g = 1
+        tau = rmR0
+    Risch: degree bound (RdeBoundDegreePrim, Sec 6.3)   [0.000 s]
+        deg_tau a = 0, deg_tau b = 1, deg_tau c = 0: n = 0
+    Risch: SPDE (Sec 6.4)   [0.000 s]
+        deg_tau b >= 1: no cancellation (PolyRischDENoCancel, Sec 6.5)
+    Risch: certificate raised   [0.000 s]
+        the Risch DE over the tower has no solution in K (Ch. 6, rde_tower)
+  Risch: Risch DE result   [0.000 s]
+      no solution found
+Risch: field integrator returns   [0.000 s]
+    no elementary integral found
+Risch: field decision over the tower   [0.000 s]
+    NOT ELEMENTARY: the Risch DE over the tower has no solution in K (Ch. 6, rde_tower)
+Risch: not elementary (certificate)   [0.000 s]
+    the Risch DE over the tower has no solution in K (Ch. 6, rde_tower)
+Risch: Integrate`RischTranscendental returns   [0.000 s]
+    value = (no answer)
+    total CPU seconds = 0.011
+```
+
+At level 2 the same run adds, among others:
+
+```
+Risch: Integrate`RischTranscendental   [0.000 s]
+    integrand = E^x/x + E^x*Log[x]
+    x = x
+Risch: cascade stage: tried   [0.000 s]
+    rational base case C(x) (Integrate`BronsteinRational)
+Risch: cascade stage declined   [0.000 s]
+    rational base case C(x) (Integrate`BronsteinRational)
+Risch: cascade stage: tried   [0.000 s]
+    single logarithm: polynomial part (IntegratePrimitivePolynomial, Sec 5.8)
+Risch: cascade stage declined   [0.000 s]
+    single logarithm: polynomial part (IntegratePrimitivePolynomial, Sec 5.8)
+Risch: cascade stage: tried   [0.000 s]
+    single exponential: Laurent polynomial part (Sec 5.9, Risch DE per coefficient)
+Risch: cascade stage declined   [0.000 s]
+    single exponential: Laurent polynomial part (Sec 5.9, Risch DE per coefficient)
+Risch: cascade stage: tried   [0.000 s]
+    single kernel: proper part, residue criterion (Rothstein-Trager / LRT, Sec 5.6)
+    ...
+```
 
 ## Trager`, Bronstein` and GeneralisedGoursat`ElementaryIntegralQ — the per-method decisions
 

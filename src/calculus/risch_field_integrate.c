@@ -28,6 +28,7 @@
 #include "risch_hermite.h"
 #include "risch_canonical.h"
 #include "risch_coupled.h"     /* risch_coupled_undecided_count */
+#include "risch_verbose.h"     /* Risch`$VerboseLevel */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -722,6 +723,9 @@ static void rt_dec_nonelem_at(int line) {
     if (g_rt_decide_mode && g_rt_decision != RT_DEC_TAINTED) g_rt_decision = RT_DEC_NONELEMENTARY;
 }
 #define rt_dec_nonelem() rt_dec_nonelem_at(__LINE__)
+/* the same, naming the theorem for the trace (Risch`$VerboseLevel) */
+#define rt_dec_nonelem_why(why) do { if (g_rt_decide_mode && g_rt_decision != RT_DEC_TAINTED) rv_cert(why); \
+                                     rt_dec_nonelem_at(__LINE__); } while (0)
 /* The run computed with an element not proved to be in the field (see
  * RT_DEC_TAINTED): no later certificate. */
 static void rt_dec_taint(void) {
@@ -847,9 +851,11 @@ static Expr* rt_field_lrt_logpart(Expr* Rr, Expr* den, RtTower* T, long L,
     if (logpart && logpart->type == EXPR_SYMBOL
         && logpart->data.symbol.name == intern_symbol("Integrate`$NonConstantResidue")) {
         expr_free(logpart);
-        rt_dec_nonelem();
+        rt_dec_nonelem_why("residue criterion: the Rothstein-Trager resultant has non-constant roots (Thm 5.6.1(ii))");
         return NULL;
     }
+    if (RV_ON(1)) rv_stage(0, "log part (Lazard-Rioboo-Trager resultant, Sec 5.6; Integrate`TranscendentalLogPart)",
+                           logpart ? "result" : "declined", logpart, RV_END);
     /* Declined iff the head is unchanged (a, rad, Dd, gate adopted by the call). */
     if (logpart && logpart->type == EXPR_FUNCTION
         && logpart->data.function.head->type == EXPR_SYMBOL
@@ -934,6 +940,7 @@ static Expr* rt_field_ratint_hermite(Expr* num, Expr* den, RtTower* T, long L, E
     risch_deriv_free(&d);
     expr_free(rules); expr_free(f);
     if (!ok) return NULL;
+    if (RV_ON(1)) rv_stage(0, "Hermite reduction (Sec 5.3): f = D g + h + r", "g", g, "h (simple)", h, "r (reduced)", r, RV_END);
 
     /* Proper primitive input: the reduced part must vanish (no polynomial/special
      * leftover).  If not (unexpected), decline. */
@@ -1039,6 +1046,7 @@ static Expr* rt_field_hyperexp_hermite(Expr* num, Expr* den, RtTower* T, long L,
     risch_deriv_free(&d);
     expr_free(rules); expr_free(f);
     if (!ok) return NULL;
+    if (RV_ON(1)) rv_stage(0, "Hermite reduction (Sec 5.3): f = D g + h + r", "g", g, "h (simple)", h, "r (reduced: special + polynomial)", r, RV_END);
 
     /* Step 2: residue-criterion log part of the simple h.  When the caller can carry
      * a remainder (rem_out != NULL) we ACCEPT a partial log part (Bronstein Thm
@@ -1201,6 +1209,9 @@ static Expr* rt_int_hypertangent_field(Expr* Fg, RtTower* T, long L, Expr* x) {
     Expr* res = rt_eval_call(driver,
         (Expr*[]){ expr_copy(Fg), expr_copy(T->t[L]), expr_copy(deriv) }, 3);
     bool und = risch_coupled_undecided_count() != und0;   /* a coupled-system RDE undecided */
+    if (RV_ON(1)) rv_stage(0, T->tsg[L] > 0 ? "hypertangent top (Sec 5.10): Risch`IntegrateHypertangent {g, elementary?}"
+                                           : "hyperbolic tangent top (Sec 5.10): Risch`IntegrateHypertanh {g, elementary?}",
+                           "result", res, und ? "a coupled system was undecided" : RV_END, RV_TEXT, RV_END);
     Expr* result = NULL;
     bool certified = false;   /* the driver's "no" is a theorem (k = C(x), real Tan) */
     if (res && rt_head_is(res, "List") && res->data.function.arg_count == 2
@@ -1234,7 +1245,7 @@ static Expr* rt_int_hypertangent_field(Expr* Fg, RtTower* T, long L, Expr* x) {
          * polynomial splits (campaign step 4).  It used to be dropped silently
          * (a silent decline of the decision, f8 hunt 2026-11-19). */
         if (L == 0 && T->tsg[L] > 0 && rt_free_of_head(Fg, "Complex") && !und) {
-            rt_dec_nonelem();
+            rt_dec_nonelem_why("hypertangent (Sec 5.10): f - D g has no elementary integral over k(t) (IntegrateHypertangent)");
             certified = true;
         }
     }
@@ -1266,7 +1277,29 @@ static Expr* rt_int_hypertangent_field(Expr* Fg, RtTower* T, long L, Expr* x) {
 /* Integrate F (a rational function of x, t_1..t_L in tower-variable form) with
  * respect to the tower derivation, returning an antiderivative in tower-variable
  * form (owned) or NULL.  L < 0 is the rational base case C(x). */
+static Expr* rt_field_integrate_body(Expr* F, RtTower* T, long L, Expr* x, Expr** rem_out);
+static const char* rv_level_kind(const RtTower* T, long L) {
+    if (L < 0) return "the base field C(x)";
+    switch (T->kind[L]) {
+    case RT_LOG:  return "a primitive (logarithmic) top";
+    case RT_EXP:  return "a hyperexponential top";
+    case RT_TAN:  return "a hypertangent top";
+    default:      return "a Liouvillian primitive top";
+    }
+}
 Expr* rt_field_integrate(Expr* F, RtTower* T, long L, Expr* x, Expr** rem_out) {
+    if (!RV_ON(1)) return rt_field_integrate_body(F, T, L, x, rem_out);
+    char hdr[160];
+    snprintf(hdr, sizeof hdr, "field integrator over K_%ld: %s", L, rv_level_kind(T, L));
+    rv_stage(0, hdr, "F", F, L >= 0 ? "t" : RV_END, L >= 0 ? T->kernel[L] : NULL, RV_END);
+    rv_push();
+    Expr* r = rt_field_integrate_body(F, T, L, x, rem_out);
+    rv_pop();
+    rv_stage(0, "field integrator returns", r ? "antiderivative (tower variables)" : "no elementary integral found",
+             r, rem_out && *rem_out ? "unintegrated remainder (non-constant residues)" : RV_END, rem_out ? *rem_out : NULL, RV_END);
+    return r;
+}
+static Expr* rt_field_integrate_body(Expr* F, RtTower* T, long L, Expr* x, Expr** rem_out) {
     if (rem_out) *rem_out = NULL;
     if (!F) return NULL;
     if (L < 0) {
@@ -1298,10 +1331,12 @@ Expr* rt_field_integrate(Expr* F, RtTower* T, long L, Expr* x, Expr** rem_out) {
              * f_n for a primitive) behind the canonical decomposition. */
             Expr* f_p = NULL; Expr* f_s = NULL; Expr* f_n = NULL;
             if (rt_canonical_split(Fg, T, L, x, &f_p, &f_s, &f_n)) {
+                if (RV_ON(1)) rv_stage(0, "canonical representation (Sec 3.5): F = f_p + f_s + f_n", "f_p (polynomial)", f_p, "f_s (special)", f_s, "f_n (normal)", f_n, RV_END);
                 if (rt_is_zero(f_s)) {   /* primitive: special part must vanish */
                     Expr* one = expr_new_integer(1);
                     Expr* poly_int = rt_int_primitive_poly(f_p, one, T, L, x);
                     expr_free(one);
+                    if (RV_ON(1)) rv_stage(0, "polynomial part (IntegratePrimitivePolynomial, Sec 5.8)", poly_int ? "integral" : "no elementary integral", poly_int, RV_END);
                     Expr* prop_int;
                     if (rt_is_zero(f_n)) {
                         prop_int = expr_new_integer(0);
@@ -1338,6 +1373,8 @@ Expr* rt_field_integrate(Expr* F, RtTower* T, long L, Expr* x, Expr** rem_out) {
              * it must keep COUPLED through the §5.9 residue reconciliation — so an
              * independent f_p/f_s/f_n split is deliberately not applied here. */
             result = rt_int_hyperexp_poly(num, den, T, L, x);
+            if (RV_ON(1)) rv_stage(0, "Laurent polynomial part (IntegrateHyperexponentialPolynomial, Sec 5.9)",
+                                   result ? "integral" : "declined: a proper part present, or no solution", result, RV_END);
             if (!result)
                 result = rt_field_hyperexp_coupled(num, den, T, L, x, rem_out);
         }
@@ -2096,7 +2133,7 @@ static int rt_limited_prim(Expr* r, RtTower* T, long L, Expr* x, int is_bottom,
             st = rde_tower_param(f, g, &C2, unk, &s, &sol);
             expr_free(f); expr_free(g);
         } else rde_cert_mark("LimitedIntegrate(prim): Laurent coefficient not extracted");
-        if (st == 0) rt_dec_nonelem();               /* (b) fails for every c */
+        if (st == 0) rt_dec_nonelem_why("LimitedIntegrate (Sec 5.8): the parametric Risch DE of a Laurent coefficient has no solution for any c");               /* (b) fails for every c */
         Expr *s0 = NULL, *c0 = NULL;
         int r0 = -1;
         if (st == 1) {
@@ -2142,7 +2179,7 @@ static int rt_limited_prim(Expr* r, RtTower* T, long L, Expr* x, int is_bottom,
         if (rt_is_zero(cv)) expr_free(cv); else *c_out = cv;
         rc = 0;
     } else if (!is_bottom) {
-        if (st == 0) rt_dec_nonelem();               /* [SI] §5.8: no s in K_{L-1}, no c */
+        if (st == 0) rt_dec_nonelem_why("LimitedIntegrate (Sec 5.8): no s in K and constant c with D s + c D t = r");               /* [SI] §5.8: no s in K_{L-1}, no c */
     } else {
         /* bottom, outside the decoupled shape: c = 0 with new logarithms, in
          * its own decision scope (a "no" for c = 0 says nothing about c != 0) */
@@ -2239,7 +2276,7 @@ static int rt_limited_field_integrate_std(Expr* r, RtTower* T, long L, Expr* x, 
      * form the span missed, and the candidates it gives are checked by
      * differentiation (rejecting it lost two True verdicts, limhunt seed 1802). */
     if (!is_bottom && lstat == 0 && !rt_has_arctan_of_x(Rs, x)) {
-        rt_dec_nonelem();
+        rt_dec_nonelem_why("IntegratePrimitivePolynomial (Sec 5.8): a coefficient's integral needs a new logarithm independent of the tower");
         expr_free(Rs);
         return -1;
     }
@@ -2298,7 +2335,7 @@ static int rt_limited_field_integrate_std(Expr* r, RtTower* T, long L, Expr* x, 
             /* The would-be new-logarithm coefficient c is NON-constant (Dc != 0):
              * by Bronstein's primitive-polynomial criterion (§5.8, p.158) the term
              * has no elementary integral.  Authoritative non-elementary verdict. */
-            rt_dec_nonelem();
+            rt_dec_nonelem_why("IntegratePrimitivePolynomial (Sec 5.8): the new-logarithm coefficient c is not constant (D c != 0)");
             expr_free(c); expr_free(s);
         }
     } else if (rt_has_arctan_of_x(Rs, x)) {
@@ -2314,13 +2351,13 @@ static int rt_limited_field_integrate_std(Expr* r, RtTower* T, long L, Expr* x, 
          * so no combination of such logs is an ArcTan; a tower log with a complex
          * argument can be one, so there the fold above decides, and a failed fold
          * leaves the step undecided. */
-        if (!rt_tower_has_complex(T, L)) rt_dec_nonelem();
+        if (!rt_tower_has_complex(T, L)) rt_dec_nonelem_why("an x-dependent ArcTan in a polynomial coefficient (Thm 5.6.1(ii): the dilogarithm obstruction)");
         else rde_cert_mark("ArcTan over a complex tower: not folded");
     } else if (foreign) {
         /* A new logarithm the fold did not absorb: Bronstein §5.8 (F5).  A
          * proof when rt_newlog_certificate's conditions hold, otherwise an
          * undecided step -- never a silent decline (F13). */
-        if (rt_newlog_certificate(r, Rs, T, L, x)) rt_dec_nonelem();
+        if (rt_newlog_certificate(r, Rs, T, L, x)) rt_dec_nonelem_why("a new logarithm not absorbed by the tower (Sec 5.8, F5)");
         else rde_cert_mark("LimitedIntegrate: new logarithm undecided");
     } else {
         rde_cert_mark("LimitedIntegrate: coefficient integral outside K + C t");
@@ -2404,7 +2441,19 @@ static Expr* rt_int_hyperexp_poly(Expr* num, Expr* den, RtTower* T, long L, Expr
  * too), requiring D_tower[q] + i Dcoef_L q = p for every lower tower variable via
  * SolveAlways.  A non-monomial denominator (needing the full Bronstein SPDE) is out
  * of a monomial-Laurent ansatz's reach and declines. */
+static Expr* rt_field_rde_body(Expr* p, long i, RtTower* T, long L, Expr* x);
 static Expr* rt_field_rde(Expr* p, long i, RtTower* T, long L, Expr* x) {
+    if (!RV_ON(1)) return rt_field_rde_body(p, i, T, L, x);
+    char hdr[200];
+    snprintf(hdr, sizeof hdr, "Risch DE for the coefficient of t^%ld (t = E^w): D q + %ld w' q = p over K_%ld", i, i, L);
+    rv_stage(0, hdr, "t", T->t[L], "w", T->arg[L], "p", p, RV_END);
+    rv_push();
+    Expr* q = rt_field_rde_body(p, i, T, L, x);
+    rv_pop();
+    rv_stage(0, "Risch DE result", q ? "q" : "no solution found", q, RV_END);
+    return q;
+}
+static Expr* rt_field_rde_body(Expr* p, long i, RtTower* T, long L, Expr* x) {
     Expr* w = T->arg[L];
     /* Base field C(x): the RDE q' + i w' q = p has both coefficient (i w', with
      * w = the exponent of the current monomial) and RHS p in C(x) — i.e. free of
@@ -2436,7 +2485,7 @@ static Expr* rt_field_rde(Expr* p, long i, RtTower* T, long L, Expr* x) {
         const char* why = rde_cert_reason();
         rde_cert_end(saved);
         if (uncertain) rde_cert_mark(why);   /* propagate into an enclosing scope */
-        if (!q && !uncertain) rt_dec_nonelem();
+        if (!q && !uncertain) rt_dec_nonelem_why("the Risch DE over C(x) has no rational solution (Ch. 6, rde_base)");
         return q;
     }
 
@@ -2472,7 +2521,7 @@ static Expr* rt_field_rde(Expr* p, long i, RtTower* T, long L, Expr* x) {
         if (uncertain) rde_cert_mark(why);   /* propagate into an enclosing scope */
         expr_free(fco);
         if (q) return q;
-        if (!uncertain) rt_dec_nonelem();
+        if (!uncertain) rt_dec_nonelem_why("the Risch DE over the tower has no solution in K (Ch. 6, rde_tower)");
         return NULL;
     }
 
@@ -2541,6 +2590,7 @@ static Expr* rt_recursive_tower_case_min(Expr* f, Expr* x, int min_n) {
     expr_free(fp);
     RtTower T;
     if (!rt_tower_build_min(fx, x, &T, min_n)) { rt_tower_free(&T); expr_free(fx); return NULL; }
+    if (RV_ON(1)) rv_tower(&T, x, "differential tower (rt_tower_build_min: the structure theorem's independence check)");
 
     /* Alias the kernels to tower variables structurally (NOT via an evaluated
      * ReplaceAll, which would re-merge a split exponential product before
@@ -2602,6 +2652,7 @@ static Expr* rt_recursive_tower_case_min(Expr* f, Expr* x, int min_n) {
                  * variables (each t_i an independent symbol: a stronger
                  * identity than the one in the kernels). */
                 bool tower_ok = rt_residual_zero(diff, Q, true);   /* consumes diff */
+                if (RV_ON(1)) rv_note(0, "verification in the tower variables", "D_tower[Q] - F %s 0", tower_ok ? "==" : "!=");
                 if (DQ) expr_free(DQ);
                 if (tower_ok) {
                     Expr* bl = rt_tower_back_rules(&T);

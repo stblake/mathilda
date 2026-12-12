@@ -52,3 +52,61 @@ brParamRoot[mu_, t_Symbol] := Module[{n = Exponent[mu, t], cl = CoefficientList[
     n >= 2 && AllTrue[cl[[2 ;; n]], Together[#] === 0 &], Together[-cl[[1]]]^(1/n),
     n === 2, (-cl[[2]] + Sqrt[Together[cl[[2]]^2 - 4 cl[[1]]]])/2,
     True, None]];
+
+(* -------------------------------------------------------------------------- *)
+(* The verbose trace (Bronstein`$VerboseLevel, Bronstein.m): the stage trace  *)
+(* shared by the integration methods (src/internal/algebraic/MethodVerbose.m) *)
+(* under the name "Bronstein" -- the same levels, format, elision, CPU times   *)
+(* and failure lines as Trager's.  Nesting is the shared rule: brVerboseNest   *)
+(* is a MethodVerbose`TraceNest, so every method Bronstein calls (Trager's    *)
+(* torsion search and presentation passes, a nested TragerIntegrate, the C    *)
+(* Risch integrator and Risch DE, which read MethodVerbose`$TraceActive too)   *)
+(* inherits its level and prints once, indented beneath it, under its own     *)
+(* name; no other flag is raised.  Off (False or 0, the default) a site costs *)
+(* two comparisons: brVerbose holds its arguments, brVerboseNest is its body. *)
+(* No site changes a value the algorithm computes.                           *)
+(* -------------------------------------------------------------------------- *)
+
+brVerboseLevel::usage = "brVerboseLevel[] is the effective trace level of Bronstein`$VerboseLevel (MethodVerbose`TraceLevel: its own value or the level inherited from an enclosing traced run).";
+brVerboseLevel[] := MethodVerbose`TraceLevel[Bronstein`$VerboseLevel];
+
+brVerboseQ::usage = "brVerboseQ[level] is True when Bronstein`$VerboseLevel (or an enclosing traced run) reaches level (MethodVerbose`TraceOnQ).";
+brVerboseQ[level_Integer] := MethodVerbose`TraceOnQ[Bronstein`$VerboseLevel, level];
+
+brVerbose::usage = "brVerbose[level, stage, items...] prints a stage of the Bronstein trace with its items (\"label\" -> value, or a string) when the trace reaches level. HoldRest: nothing after level is evaluated while the trace is off. Returns Null.";
+SetAttributes[brVerbose, HoldRest];
+brVerbose[level_Integer, stage_, items___] := If[brVerboseQ[level], brVerbosePrint[stage, {items}]];
+
+brVerbosePrint::usage = "brVerbosePrint[stage, items] prints one Bronstein trace stage: MethodVerbose`TraceEmit under the name Bronstein.";
+brVerbosePrint[stage_, items_List] := MethodVerbose`TraceEmit["Bronstein", brVerboseLevel[], stage, items];
+
+brVerboseNest::usage = "brVerboseNest[label, body] is body one trace level deeper (MethodVerbose`TraceNest under the name Bronstein): the methods body calls inherit the level and print beneath; with the trace on it ends with label's return value and, outermost, the total CPU time. With the trace off it is body. HoldRest.";
+SetAttributes[brVerboseNest, HoldRest];
+brVerboseNest[label_, body_] := MethodVerbose`TraceNest["Bronstein", Bronstein`$VerboseLevel, label, body];
+
+brVerboseValue::usage = "brVerboseValue[level, stage, expr] evaluates expr, prints its value and leaf count under the stage at that trace level and returns it; with the trace off it is expr. HoldRest.";
+SetAttributes[brVerboseValue, HoldRest];
+brVerboseValue[level_Integer, stage_, expr_] := MethodVerbose`TraceValue["Bronstein", Bronstein`$VerboseLevel, level, stage, expr];
+
+brVerboseTrager::usage = "brVerboseTrager[label, body] is body, a call into Trager's machinery (torsion orders, principal generators, the presentation passes); with a trace on, its lines are grouped one level deeper under the name Trager, ending with \"Trager: label returns\" (MethodVerbose`TraceNest). HoldRest.";
+SetAttributes[brVerboseTrager, HoldRest];
+brVerboseTrager[label_, body_] := MethodVerbose`TraceNest["Trager", Trager`$VerboseLevel, label, body];
+
+brVerboseCheck::usage = "brVerboseCheck[f, F, x, what] is antiderivativeQ[f, F, x]; with the trace on it prints the verdict of that check of what (a string naming the answer checked).";
+brVerboseCheck[f_, F_, x_Symbol, what_String] := If[!brVerboseQ[1], antiderivativeQ[f, F, x],
+  With[{v = antiderivativeQ[f, F, x]},
+    brVerbose[1, "verification of " <> what, "PossibleZeroQ[D[F, x] - f]" -> v, "leaves of F" -> LeafCount[F]]; v]];
+
+brVerboseTower::usage = "brVerboseTower[T] prints the tower record T (brTower) at trace level 1: every monomial with its kind, kernel and derivation, the radical y^n = b, the shape and, for Shape A, theta; T itself is returned.";
+brVerboseTower[T_] := (If[brVerboseQ[1] && AssociationQ[T],
+  brVerbose[1, "tower (Tower.m, [B] Sec 1): k = Q(x)(t_1..t_r), theta, y^n = b",
+    Sequence @@ MapThread[(MethodVerbose`TraceForm[#1, 1] <> " = " <> MethodVerbose`TraceForm[#2, 1] <> "   (" <> ToString[#3] <> ")") &,
+      {T["syms"], T["kernels"], T["kinds"]}],
+    "derivation" -> T["rules"],
+    "radical {b, n}" -> If[AssociationQ[T["radical"]], {T["radical"]["b"], T["radical"]["n"]}, None],
+    "shape" -> T["shape"], "theta" -> T["theta"]]]; T);
+
+brVerboseRoute::usage = "brVerboseRoute[stage, expr] is expr, a route of the front end that returns None when it does not apply; with the trace on it prints the route and its value at level 1 when it answered (a value other than None), at level 2 when it declined. HoldRest.";
+SetAttributes[brVerboseRoute, HoldRest];
+brVerboseRoute[stage_, expr_] := If[!brVerboseQ[1], expr,
+  With[{r = expr}, If[r === None, brVerbose[2, stage, "does not apply (None)"], brVerbose[1, stage, "value" -> r]]; r]];

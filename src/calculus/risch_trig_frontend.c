@@ -6,6 +6,7 @@
  * the single-extension and field integrators.  See risch_trig_frontend.h.
  */
 
+#include "risch_verbose.h"   /* Risch`$VerboseLevel */
 #include "risch_trig_frontend.h"
 #include "integrate_risch_rde.h"
 #include "risch_tower.h"
@@ -366,6 +367,7 @@ Expr* rt_trig_frontend(Expr* f, Expr* x) {
      * cases below recognise the hyperexponential monomial (no-op otherwise). */
     { Expr* fe2 = rt_powers_to_exp(fe, x);
       if (fe2) { expr_free(fe); fe = fe2; } }
+    if (RV_ON(1)) rv_stage(0, "trigonometric front end: TrigToExp, then the exponential cases over the Gaussian tower", "exponential form", fe, RV_END);
     /* All exponential cases are used, including the coupled hyperexponential
      * one, for completeness — a correct antiderivative is returned even when
      * it cannot be reduced to the cleanest real form.

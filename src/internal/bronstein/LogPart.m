@@ -42,6 +42,7 @@ brComponentLogPart[T_Association, cv_Association, c_] := Module[
   If[Together[c] === 0, Return[<|"terms" -> {}, "remainder" -> 0, "F" -> None, "B" -> cv["B"]|>]];
   nr = brNormalResidues[T, cv, c];
   spec = If[T["kind"] === "Log", brLogInfinityResidues[T, cv, c], brExpSpecialResidues[T, cv, c]];
+  brVerbose[1, "residues: nonzero-residue polynomial P(z) and the special places ([B] Def 2.10, 2.21)", "P(z)" -> nr["P"], "special places" -> spec, "all special residues zero" -> brSpecialResiduesZeroQ[T, spec]];
   If[!brSpecialResiduesZeroQ[T, spec],
     Return[brComponentLogPartSpecial[T, cv, c, nr, spec]]];
   If[nr["P"] === 1, Return[<|"terms" -> {}, "remainder" -> Together[c], "F" -> None, "B" -> cv["B"]|>]];
@@ -49,12 +50,14 @@ brComponentLogPart[T_Association, cv_Association, c_] := Module[
      try one orbit at a time first; $Failed (an orbit divisor of infinite
      order) is not a verdict, the Q-basis construction below decides *)
   If[brOrbitFirstQ[nr],
-    With[{orb = brOrbitLogPart[T, cv, c, nr]}, If[orb =!= $Failed, Return[orb, Module]]]];
+    With[{orb = brVerboseValue[1, "log part one Galois orbit at a time (brOrbitLogPart; $Failed: not a verdict)", brOrbitLogPart[T, cv, c, nr]]}, If[orb =!= $Failed, Return[orb, Module]]]];
   rs = brResidueSetup[T, cv, c, nr];
   F = rs["Fk"]; B = rs["B"];
+  brVerbose[1, "residue field and Q-basis of the residues (residueField, qBasis)", "residues" -> rs["roots"], "Q-basis" -> rs["basis"], "coefficients b_ij" -> rs["coeffs"]];
   Do[
-    Nj = brTorsionOrder[T, cv, rs, rs["coeffs"][[All, j]]];
-    u = brPrincipalGenerator[rs, rs["coeffs"][[All, j]], Nj];
+    Nj = brVerboseTrager["torsion order of delta_" <> ToString[j] <> " by specialisation (brTorsionOrder)", brTorsionOrder[T, cv, rs, rs["coeffs"][[All, j]]]];
+    u = brVerboseTrager["principal generator of N delta_" <> ToString[j], brPrincipalGenerator[rs, rs["coeffs"][[All, j]], Nj]];
+    brVerbose[1, "divisor delta_" <> ToString[j] <> " = Sum_i b_ij Delta(alpha_i): torsion order and principality (Trager's principalGenerator, basis normal at infinity)", "N" -> Nj, "N delta principal" -> (u =!= None), If[brVerboseQ[2] && u =!= None, "generator u" -> u, Sequence @@ {}]];
     If[u === None,
       throwNonElementary["residue divisor is not torsion (N delta not principal at the only possible order N)",
         <|"N" -> Nj|>]];

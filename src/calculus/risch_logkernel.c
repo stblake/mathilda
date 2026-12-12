@@ -8,6 +8,7 @@
  * (cherry_dilog_exp.c).
  */
 
+#include "risch_verbose.h"   /* Risch`$VerboseLevel */
 #include "risch_logkernel.h"
 #include "risch_util.h"
 #include "message.h"             /* quiet probes */
@@ -235,6 +236,8 @@ Expr* rt_logker_solve_level(Expr* f, Expr* x, Expr* Fk,
     }
     if (sol) expr_free(sol);
     expr_free(unklist);
+    if (RV_ON(2)) rv_note(0, "log-kernel ansatz (risch_logkernel.c, a Cherry special-function route)", "level %d, %zu candidates: %s",
+                          maxlev, na, result ? "solved and verified" : "no solution");
     return result;
 }
 

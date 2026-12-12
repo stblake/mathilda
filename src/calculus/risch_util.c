@@ -1031,9 +1031,11 @@ int rt_profile_on(void) {
     return on;
 }
 Expr* rt_stage_timed(const char* name, Expr* (*fn)(Expr*, Expr*), Expr* f, Expr* x) {
+    RvStageMark vm = rv_stage_begin(name);
     double t0 = mth_mono_seconds();
     Expr* r = fn(f, x);
     double dt = mth_mono_seconds() - t0;
-    if (dt > 0.05) fprintf(stderr, "[rt-stage] %-32s %8.3f s  %s\n", name, dt, r ? "answer" : "declined");
+    if (rt_profile_on() && dt > 0.05) fprintf(stderr, "[rt-stage] %-32s %8.3f s  %s\n", name, dt, r ? "answer" : "declined");
+    rv_stage_end(vm, name, r);
     return r;
 }
