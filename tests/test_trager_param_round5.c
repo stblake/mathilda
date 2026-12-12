@@ -149,7 +149,32 @@ static void test_kauers(void) {
 /* ---- 4. Lemma R'' in every degree --------------------------------------- */
 
 static void test_residues(void) {
-    /* gap 4: added with its commit */
+    /* even h on Bp = q(x^2): mu of degree deg q with parametric coefficients
+     * (degree 3, 4, 5); before round 5 only degree <= 2 was taken */
+    TR_TRUE("Block[{tragerParams = {a, b}}, Module[{mu, S, sf},"
+            " mu = residueMinimalPolynomialParam[1, x^6 + a x^2 + b, 2, x^2 + 1, x^6 + a x^2 + b, x, W, 3];"
+            " S = Expand[Resultant[W D[x^6 + a x^2 + b, x]^2 - (x^2 + 1), x^6 + a x^2 + b, x]];"
+            " sf = Times @@ (First /@ Select[FactorSquareFreeList[S], !FreeQ[#[[1]], W] &]);"
+            " mu =!= None && Exponent[mu, W] === 3 && Expand[Together[sf/Coefficient[sf, W, 3] - mu]] === 0]]");
+    /* the linear system of Lemma R'' itself (the resultant given no time) */
+    TR_TRUE("Block[{tragerParams = {a, b}}, Module[{mu, S, sf, B = x^8 + a x^4 + b x^2 + 1},"
+            " tragerOption[\"ParamResidueResultantBudget\"] = 0;"
+            " mu = residueMinimalPolynomialParam[1, B, 2, x^2 + a, B, x, W, 4];"
+            " tragerOption[\"ParamResidueResultantBudget\"] = 1.5;"
+            " S = Expand[Resultant[W D[B, x]^2 - (x^2 + a), B, x]];"
+            " sf = Times @@ (First /@ Select[FactorSquareFreeList[S], !FreeQ[#[[1]], W] &]);"
+            " mu =!= None && Exponent[mu, W] === 4 && Expand[Together[sf/Coefficient[sf, W, 4] - mu]] === 0]]");
+    TR_TRUE("Block[{tragerParams = {a, b}}, Module[{mu, S, sf, B = x^10 + a x^6 + b x^2 + 1},"
+            " tragerOption[\"ParamResidueResultantBudget\"] = 0;"
+            " mu = residueMinimalPolynomialParam[1, B, 2, x^4 + b, B, x, W, 5];"
+            " tragerOption[\"ParamResidueResultantBudget\"] = 1.5;"
+            " S = Expand[Resultant[W D[B, x]^2 - (x^4 + b), B, x]];"
+            " sf = Times @@ (First /@ Select[FactorSquareFreeList[S], !FreeQ[#[[1]], W] &]);"
+            " mu =!= None && Exponent[mu, W] === 5 && Expand[Together[sf/Coefficient[sf, W, 5] - mu]] === 0]]");
+    /* d < d0 is never a solution: the degree 2 lower bound of a degree-3 mu */
+    TR_TRUE("Block[{tragerParams = {a, b}}, tragerOption[\"ParamResidueResultantBudget\"] = 0;"
+            " With[{mu = residueMinimalPolynomialParam[1, x^6 + a x^2 + b, 2, x^2 + 1, x^6 + a x^2 + b, x, W, 2]},"
+            " tragerOption[\"ParamResidueResultantBudget\"] = 1.5; mu =!= None && Exponent[mu, W] === 3]]");
 }
 
 /* ---- 5. compact forms of Kummer answers --------------------------------- */
