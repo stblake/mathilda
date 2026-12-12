@@ -288,6 +288,42 @@ static void test_stage_order_fixed_answers(void) {
     }
 }
 
+/* Adversarial B03: an algebraic constant (Sqrt[3], I) kept the integrand out
+ * of every Trager stage of the cascade, and Automatic returned it unevaluated
+ * with no message although Method -> "Trager" answers in under a second.  The
+ * early stage still keeps constants out (trager_reject above); stage "18b"
+ * takes them after every other stage that answers, so it displaces no answer. */
+static void test_algebraic_constant_stage(void) {
+    static const char* const fs[] = {
+        "Together[D[Log[1 - 2 Sqrt[x^3 - 2 x^2]] + Sqrt[3]/2 Log[3 + x - 2 Sqrt[x^3 - 2 x^2]], x]]",
+        "Together[D[I Log[x + Sqrt[x^3 + 2]] + Sqrt[x^3 + 2]/x, x]]", NULL };
+    char buf[1024];
+    for (int i = 0; fs[i]; i++) {
+        snprintf(buf, sizeof buf,
+                 "TimeConstrained[With[{f = %s}, With[{F = Integrate[f, x]}, "
+                 "FreeQ[F, Integrate] && PossibleZeroQ[D[F, x] - f]]], 120, False]", fs[i]);
+        BR_TRUE(buf);
+    }
+    /* the early gates are unchanged */
+    BR_FALSE("Integrate`CascadeGateQ[\"Trager\", I Sqrt[x^3 + 1], x]");
+    BR_FALSE("Integrate`CascadeGateQ[\"Bertrand\", Sqrt[3]/Sqrt[x^3 + 1], x]");
+}
+
+/* Adversarial B06: an ArcTan kept beside a RootSum was not continuity-repaired
+ * (RootSumPresent.m), so the cascade's answer (GeneralisedGunther's, held
+ * against Trager's) jumped by Pi/(8 Sqrt[14]) at the zero of
+ * 1 + 21 x + 39 x^2 + 51 x^3 on the real domain of f, where f is smooth. */
+static void test_arctan_beside_rootsum_repaired(void) {
+    BR_TRUE("TimeConstrained[Module[{f = -((48492 + 81/x^10 + 882/x^9 + 5589/x^8 + 25272/x^7 + 75890/x^6"
+            " + 148716/x^5 + 192669/x^4 + 194108/x^3 + 192471/x^2 + 146598/x)/((-89280 + 672/x^10 + 3984/x^9"
+            " + 5616/x^8 - 60864/x^7 - 411648/x^6 - 1209888/x^5 - 2036992/x^4 - 2092240/x^3 - 1301136/x^2"
+            " - 466464/x)*Sqrt[-9 - x^(-3) - 3/x^2 - 3/x]*x^2)), F, a = -17/60},"
+            " F = Integrate[f, x];"
+            " FreeQ[F, Integrate] && AllTrue[{-6/100, -1/20, -3/100}, Function[t,"
+            "  Abs[N[(F /. x -> t) - (F /. x -> a), 30] - NIntegrate[f, {x, a, t}, WorkingPrecision -> 30]] < 10^-12]]],"
+            " 180, False]");
+}
+
 int main(void) {
     br_init();
     test_gates();
@@ -301,6 +337,8 @@ int main(void) {
     test_nested_stage();
     test_nested_stage_expiry();
     test_stage_order_fixed_answers();
+    test_algebraic_constant_stage();
+    test_arctan_beside_rootsum_repaired();
     BR_DONE("integrate_cascade_trager_bronstein_tests");
     return 0;
 }

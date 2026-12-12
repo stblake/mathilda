@@ -92,7 +92,9 @@ GenericConditions[f_, F_, x_Symbol] := Module[{ps, all, rads, consts, rad, polys
   If[ps === {}, Return[{}, Module]];
   all = DeleteDuplicates[Cases[{f, F}, Power[b_, _Rational] :> b, {0, Infinity}]];
   If[!AllTrue[all, condFlatRadicalQ], Return[None, Module]];
-  consts = Select[all, FreeQ[#, x] &];
+  (* radicals of the PARAMETERS: a numeric radical (Sqrt[3]) has no special
+     locus and does not count against the one-radical scope *)
+  consts = Select[all, FreeQ[#, x] && !FreeQ[#, Alternatives @@ ps] &];
   If[Length[DeleteDuplicates[Together /@ consts]] > 1, Return[None, Module]];
   rads = Select[all, !FreeQ[#, x] &];
   rad = Association[(# -> {Unique["cs"], LCM @@ Cases[{f, F}, Power[#, r_Rational] :> Denominator[r], {0, Infinity}]}) & /@ all];

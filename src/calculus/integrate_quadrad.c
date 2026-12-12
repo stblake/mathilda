@@ -171,6 +171,8 @@ static bool is_int_zero(const Expr* e) {
 /* ---------------------------------------------------------------------- */
 
 #define QR_MAX_DEPTH 8
+/* The largest polynomial degree the closed-form path reduces (qr_direct). */
+#define QR_MAX_POLY_DEGREE 12
 static int qr_depth = 0;
 
 /* ---------------------------------------------------------------------- */
@@ -416,19 +418,53 @@ static int qr_sign_probe(Expr* e) {
     return r;
 }
 
+/* A sum built term by term as ONE flat Plus.  Accumulating with
+ * Plus[acc, t] nests one level per term, and every recursive walker after it
+ * (Together's together_recursive, Expand, the evaluator) then recurses once per
+ * term: (x^2 + 1)^(100001/2) folded 50001 terms into a Plus 50001 deep and
+ * overflowed the C stack (SIGSEGV).  qs_add adopts t; qs_take returns the Plus
+ * (0 when empty, the term itself when single) and resets the sum. */
+typedef struct { Expr** v; size_t n, cap; } QrSum;
+
+static void qs_add(QrSum* q, Expr* t) {
+    if (!t) return;
+    if (q->n == q->cap) {
+        size_t nc = q->cap ? 2 * q->cap : 8;
+        Expr** nv = realloc(q->v, nc * sizeof(Expr*));
+        if (!nv) { expr_free(t); return; }
+        q->v = nv; q->cap = nc;
+    }
+    q->v[q->n++] = t;
+}
+
+static Expr* qs_take(QrSum* q) {
+    Expr* r;
+    if (q->n == 0) r = mk_int(0);
+    else if (q->n == 1) r = q->v[0];
+    else r = expr_new_function(expr_new_symbol("Plus"), q->v, q->n);
+    free(q->v);
+    q->v = NULL; q->n = q->cap = 0;
+    return r;
+}
+
+static void qs_free(QrSum* q) {
+    for (size_t i = 0; i < q->n; i++) expr_free(q->v[i]);
+    free(q->v);
+    q->v = NULL; q->n = q->cap = 0;
+}
+
 /* Fold a polynomial in y (= Sqrt[rad], so y^2 -> rad) to its even (parity 0) or
  * odd (parity 1) part as a polynomial in x: sum over matching powers of
  * Coefficient[poly, y, pw] * rad^((pw-parity)/2).  Borrows poly,y,rad. */
 static Expr* qr_fold_y(Expr* poly, Expr* y, Expr* rad, int parity) {
     int d = get_degree_poly(poly, y);
-    Expr* acc = mk_int(0);
+    QrSum acc = { NULL, 0, 0 };
     for (int pw = parity; pw >= 0 && pw <= d; pw += 2) {
         Expr* ck = get_coeff(poly, y, pw);
         if (!ck) continue;
-        acc = mk_fn2("Plus", acc,
-            mk_fn2("Times", ck, mk_pow_int(expr_copy(rad), (pw - parity) / 2)));
+        qs_add(&acc, mk_fn2("Times", ck, mk_pow_int(expr_copy(rad), (pw - parity) / 2)));
     }
-    return cancel_together(acc);
+    return cancel_together(qs_take(&acc));
 }
 
 /* Split f = E(x) + H(x)/Sqrt[rad] with E,H rational in x, via y = Sqrt[rad] and
@@ -542,26 +578,51 @@ static Expr* qr_I0(Expr* a, Expr* b, Expr* c, Expr* rad, Expr* x) {
 
 /* I_n = Integrate[x^n/Sqrt[rad], x], n >= 0, via the standard reduction
  *   I_n = x^{n-1} Sqrt[rad]/(n a) - ((2n-1)b)/(2 n a) I_{n-1}
- *                                 - ((n-1)c)/(n a)   I_{n-2}.
+ *                                 - ((n-1)c)/(n a)   I_{n-2},
+ * from the table I[0..n-1] of the lower ones (borrowed, each evaluated).
  * Borrows a,b,c,rad,x; returns owned. */
-static Expr* qr_In(int n, Expr* a, Expr* b, Expr* c, Expr* rad, Expr* x) {
+static Expr* qr_In_step(int n, Expr** I, Expr* a, Expr* b, Expr* c, Expr* rad, Expr* x) {
     if (n <= 0) return qr_I0(a, b, c, rad, x);
-    Expr* Im1 = qr_In(n - 1, a, b, c, rad, x);
     Expr* na  = mk_fn2("Times", mk_int(n), expr_copy(a));
     Expr* term1 = mk_fn2("Times",
         mk_fn2("Times", mk_pow_int(expr_copy(x), n - 1), mk_sqrt(expr_copy(rad))),
         mk_inv(expr_copy(na)));
     Expr* term2 = mk_fn2("Times",
         mk_fn3("Times", mk_int(-(2 * n - 1)), expr_copy(b),
-               mk_inv(mk_fn2("Times", mk_int(2), expr_copy(na)))), Im1);
+               mk_inv(mk_fn2("Times", mk_int(2), expr_copy(na)))), expr_copy(I[n - 1]));
     Expr* sum = mk_fn2("Plus", term1, term2);
     if (n >= 2) {
-        Expr* Im2 = qr_In(n - 2, a, b, c, rad, x);
         sum = mk_fn2("Plus", sum, mk_fn2("Times",
-            mk_fn3("Times", mk_int(-(n - 1)), expr_copy(c), mk_inv(expr_copy(na))), Im2));
+            mk_fn3("Times", mk_int(-(n - 1)), expr_copy(c), mk_inv(expr_copy(na))),
+            expr_copy(I[n - 2])));
     }
     expr_free(na);
     return eval_take(sum);
+}
+
+/* The table I_0, ..., I_pd (owned, freed with qr_In_free), bottom up: each I_n
+ * once, no recursion.  The former recursive qr_In recomputed I_{n-1} and
+ * I_{n-2} at every level -- exponential time (Fibonacci) and a C recursion n
+ * deep -- so (x^2 + 1)^(10001/2) ran to any time limit and (x^2 + 1)^(100001/2)
+ * overflowed the C stack (SIGSEGV).  NULL on a failed step. */
+static Expr** qr_In_table(int pd, Expr* a, Expr* b, Expr* c, Expr* rad, Expr* x) {
+    Expr** I = calloc((size_t)pd + 1, sizeof(Expr*));
+    if (!I) return NULL;
+    for (int n = 0; n <= pd; n++) {
+        I[n] = qr_In_step(n, I, a, b, c, rad, x);
+        if (!I[n]) {
+            for (int k = 0; k < n; k++) expr_free(I[k]);
+            free(I);
+            return NULL;
+        }
+    }
+    return I;
+}
+
+static void qr_In_free(Expr** I, int pd) {
+    if (!I) return;
+    for (int n = 0; n <= pd; n++) if (I[n]) expr_free(I[n]);
+    free(I);
 }
 
 /* J(p) = Integrate[1/((x-p) Sqrt[rad]), x], A = rad(p):
@@ -652,30 +713,30 @@ static Expr* qr_direct(Expr* f, Expr* x, Expr* rad, Expr* a, Expr* b, Expr* c) {
     Expr* E = NULL, *H = NULL;
     if (!qr_split(f, rad, x, &E, &H)) return NULL;
 
-    Expr* total = mk_int(0);
+    QrSum total = { NULL, 0, 0 };   /* flat: see QrSum */
     bool okflag = true;
     bool has_pole = false;   /* did any 1/((x-p)Sqrt[rad]) term (-> ArcTan/ArcTanh) appear? */
 
     /* Rational (non-radical) part E. */
     if (!is_int_zero(E)) {
         if (expr_free_of(E, x)) {
-            total = mk_fn2("Plus", total, mk_fn2("Times", expr_copy(E), expr_copy(x)));
+            qs_add(&total, mk_fn2("Times", expr_copy(E), expr_copy(x)));
         } else {
             qr_depth++;
             Expr* gE = integrate_in(E, x);
             qr_depth--;
             if (!gE) okflag = false;
-            else total = mk_fn2("Plus", total, gE);
+            else qs_add(&total, gE);
         }
     }
     expr_free(E);
-    if (!okflag) { expr_free(H); expr_free(total); return NULL; }
+    if (!okflag) { expr_free(H); qs_free(&total); return NULL; }
 
     /* Radical part: partial-fraction H, classify each term. */
     Expr* Hp = eval_take(mk_fn2("Apart", H, expr_copy(x)));   /* consumes H */
-    if (!Hp) { expr_free(total); return NULL; }
+    if (!Hp) { qs_free(&total); return NULL; }
 
-    Expr* poly_acc = mk_int(0);
+    QrSum poly_sum = { NULL, 0, 0 };
     Expr* one_term[1] = { Hp };
     size_t nterms; Expr** terms;
     if (head_is(Hp, SYM_Plus)) { nterms = Hp->data.function.arg_count; terms = Hp->data.function.args; }
@@ -687,7 +748,7 @@ static Expr* qr_direct(Expr* f, Expr* x, Expr* rad, Expr* a, Expr* b, Expr* c) {
                         eval_take(mk_fn1("Denominator", expr_copy(t)))));
         if (!dent) { okflag = false; break; }
         if (expr_free_of(dent, x)) {          /* polynomial-in-x term */
-            poly_acc = mk_fn2("Plus", poly_acc, expr_copy(t));
+            qs_add(&poly_sum, expr_copy(t));
             expr_free(dent);
             continue;
         }
@@ -710,28 +771,33 @@ static Expr* qr_direct(Expr* f, Expr* x, Expr* rad, Expr* a, Expr* b, Expr* c) {
         if (p) expr_free(p);
         if (!J) { if (coeff) expr_free(coeff); okflag = false; break; }
         has_pole = true;
-        total = mk_fn2("Plus", total, mk_fn2("Times", coeff, J));
+        qs_add(&total, mk_fn2("Times", coeff, J));
     }
     expr_free(Hp);
-    if (!okflag) { expr_free(poly_acc); expr_free(total); return NULL; }
+    if (!okflag) { qs_free(&poly_sum); qs_free(&total); return NULL; }
 
     /* Polynomial part: sum_n Coefficient[poly,x,n] * I_n. */
-    poly_acc = eval_take(mk_fn1("Expand", poly_acc));
+    Expr* poly_acc = eval_take(mk_fn1("Expand", qs_take(&poly_sum)));
     if (poly_acc && !is_int_zero(poly_acc)) {
         int pd = get_degree_poly(poly_acc, x);
-        if (pd < 0) okflag = false;
+        /* Each I_n holds I_{n-1} and I_{n-2} unexpanded, so the closed form of
+         * a degree-pd part grows like Fibonacci(pd): past QR_MAX_POLY_DEGREE it
+         * is useless as an answer, and the stage declines to the Euler
+         * substitution (and the later stages). */
+        if (pd < 0 || pd > QR_MAX_POLY_DEGREE) okflag = false;
+        Expr** In = okflag ? qr_In_table(pd, a, b, c, rad, x) : NULL;
+        if (okflag && !In) okflag = false;
         for (int n = 0; n <= pd && okflag; n++) {
             Expr* qn = get_coeff(poly_acc, x, n);
             if (!qn || is_int_zero(qn)) { if (qn) expr_free(qn); continue; }
-            Expr* In = qr_In(n, a, b, c, rad, x);
-            if (!In) { expr_free(qn); okflag = false; break; }
-            total = mk_fn2("Plus", total, mk_fn2("Times", qn, In));
+            qs_add(&total, mk_fn2("Times", qn, expr_copy(In[n])));
         }
+        if (In) qr_In_free(In, pd);
     }
     if (poly_acc) expr_free(poly_acc);
-    if (!okflag) { expr_free(total); return NULL; }
+    if (!okflag) { qs_free(&total); return NULL; }
 
-    total = eval_take(total);
+    Expr* total_e = eval_take(qs_take(&total));
     /* A pure polynomial-over-Sqrt[rad] integrand with a SYMBOLIC leading
      * coefficient (no ArcTan/ArcTanh pole term).  This used to decline to the
      * Euler substitution, guarding a costly symbolic Simplify in a
@@ -745,13 +811,13 @@ static Expr* qr_direct(Expr* f, Expr* x, Expr* rad, Expr* a, Expr* b, Expr* c) {
      * cancelled I_0 vanishes: (k x + c)/Sqrt[1 - (k x + c)^2] -> -Sqrt[..]/k):
      *   ((b + 2 a x) Sqrt[rad])/(4 a) + ((4 a c - b^2) Log[..])/(8 a^(3/2)).
      * MATHILDA_QR_SYMBOLIC_EULER restores the old decline for A/B. */
-    if (!has_pole && expr_numeric_sign(a) == 0 && total) {
-        if (getenv("MATHILDA_QR_SYMBOLIC_EULER") && qr_has_log(total)) {
-            expr_free(total); return NULL;
+    if (!has_pole && expr_numeric_sign(a) == 0 && total_e) {
+        if (getenv("MATHILDA_QR_SYMBOLIC_EULER") && qr_has_log(total_e)) {
+            expr_free(total_e); return NULL;
         }
-        total = qr_tidy_closed_form(total, rad);
+        total_e = qr_tidy_closed_form(total_e, rad);
     }
-    return total;
+    return total_e;
 }
 
 /* ---------------------------------------------------------------------- */
@@ -794,9 +860,21 @@ static Expr* qr_core(Expr* f, Expr* x) {
         a->type == EXPR_INTEGER && a->data.integer == -1) {
         Expr* k = eval_take(mk_fn2("Times", expr_copy(f), mk_sqrt(expr_copy(rad))));
         if (k && expr_free_of(k, x)) {
-            result = eval_take(mk_fn2("Times", k,
-                mk_fn1("ArcSin", mk_fn2("Times", expr_copy(x),
-                    mk_inv(mk_sqrt(expr_copy(c)))))));
+            /* ArcSin[x/Sqrt[c]]' = 1/(Sqrt[c] Sqrt[1 - x^2/c]), which is
+             * 1/Sqrt[c - x^2] for every complex x only when Sqrt[c] is a
+             * positive real (Sqrt[c] Sqrt[w] = Sqrt[c w] for c > 0).  For a
+             * numeric c that is not positive (c = -1: ArcSin[-I x] =
+             * -I ArcSinh[x], wrong wherever Im[-1 - x^2] < 0) use
+             *   ArcTan[x/Sqrt[c - x^2]],  derivative c/s^3 / (c/s^2) = 1/s,
+             * an identity for every c and x.  A symbolic c keeps ArcSin. */
+            Expr* arg;
+            if (has_variables(c) || expr_numeric_sign(c) > 0)
+                arg = mk_fn1("ArcSin", mk_fn2("Times", expr_copy(x),
+                          mk_inv(mk_sqrt(expr_copy(c)))));
+            else
+                arg = mk_fn1("ArcTan", mk_fn2("Times", expr_copy(x),
+                          mk_inv(mk_sqrt(expr_copy(rad)))));
+            result = eval_take(mk_fn2("Times", k, arg));
             goto done;
         }
         if (k) expr_free(k);

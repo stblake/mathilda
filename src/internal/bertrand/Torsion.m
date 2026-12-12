@@ -120,6 +120,10 @@ btTorsionOrders::usage = "btTorsionOrders[F, f, Es, x] is the list of the only p
 btTorsionOrders[F_Association, f_, Es_List, x_Symbol] := Module[{g = btGenus[f, x], gps},
   If[Es === {}, Return[{}, Module]];
   gps = btGoodPrimes[F, f, Es, x, btOption["Primes"] + btOption["ScreenPrimes"]];
+  btTorsionOrdersAt[gps, g, x, Length[Es]]];
+
+btTorsionOrdersAt::usage = "btTorsionOrdersAt[gps, g, x, k] is btTorsionOrders from the good-prime records gps (btGoodPrimeData, smallest first) of k divisors, whose \"E\" entries are the reductions: the order at the first prime, completed at the second (btCandidateOrder), screened at the rest; a non-elementarity certificate is thrown for a divisor of infinite order.";
+btTorsionOrdersAt[gps_List, g_Integer, x_Symbol, k_Integer] :=
   Table[
     With[{o1 = btOrderModP[gps[[1]]["E"][[i]], gps[[1]]["f"], g, x, gps[[1]]["p"]]},
       With[{n = btCandidateOrder[o1, gps[[1]]["p"], gps[[2]]["E"][[i]], gps[[2]]["f"], g, x, gps[[2]]["p"]]},
@@ -132,4 +136,14 @@ btTorsionOrders[F_Association, f_, Es_List, x_Symbol] := Module[{g = btGenus[f, 
               <|"n" -> n, "p" -> gp["p"]|>]],
           {gp, Drop[gps, 2]}];
         n]],
-    {i, Length[Es]}]];
+    {i, k}];
+
+btCombinationOrder::usage = "btCombinationOrder[F, f, Hs, m, x] is the only possible order of the divisor class Sum m_k (H_k - deg(H_k) P_inf) over F (btTorsionOrders; a certificate is thrown for infinite order), computed from the reductions of the H_k alone: reduction modulo a good prime is a homomorphism of Jacobians, so the image of the sum is Sum m_k red(H_k), formed by double-and-add over GF(p) (btCantorMultiple) in O(log |m_k|) group operations.  The sum is never built in characteristic 0, where it is a Mumford pair of degree Sum |m_k| deg H_k: the trace functionals of a degree-10 residue field gave |m_k| ~ 7 10^13 (Gunther corpus 267, 282, 294), and the power H_k^|m_k| of that construction aborted GMP (SIGFPE).";
+btCombinationOrder[F_Association, f_, Hs_List, m_List, x_Symbol] := Module[{g = btGenus[f, x], gps},
+  gps = btGoodPrimes[F, f, Hs, x, btOption["Primes"] + btOption["ScreenPrimes"]];
+  gps = Function[gp, Module[{acc = {1, 0}, p = gp["p"], fp = gp["f"]},
+      Do[If[m[[j]] =!= 0,
+          acc = btCantorAdd[acc, btCantorMultiple[gp["E"][[j]], m[[j]], fp, g, x, p], fp, g, x, p]],
+        {j, Length[m]}];
+      Join[gp, <|"E" -> {acc}|>]]] /@ gps;
+  btTorsionOrdersAt[gps, g, x, 1]];

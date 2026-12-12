@@ -183,17 +183,36 @@ btContinuous::usage = "btContinuous[f, F, x] is the verified antiderivative F pr
 (* at most what is left of the stage's budget ($BertrandCascadeBudget, at least *)
 (* 1 CPU s): an expired budget is no lost answer (the cascade resumes the stage *)
 (* unbudgeted after the others), but it repeats the work.                      *)
-btContinuous[f_, F_, x_Symbol] := If[FreeQ[F, ArcTan | RootSum] || !TrueQ[LoadModule["algebraic/RootSumPresent.m"]], F,
-  Module[{left, ok = Function[H, antiderivativeQ[f, H, x]], G},
+btContinuous[f_, F_, x_Symbol] := If[!TrueQ[LoadModule["algebraic/RootSumPresent.m"]], F,
+  Module[{left, ok = Function[H, antiderivativeQ[f, H, x]], G = F, js},
     (* the budget as the user sets it, read at run time (the symbol is not in  *)
     (* the package's context)                                                  *)
     left[t0_] := With[{b = ToExpression["$BertrandCascadeBudget"]},
       If[TrueQ[btCascade] && NumberQ[b] && b > 0 && NumberQ[btStart],
         Max[1, Min[t0, b - (TimeUsed[] - btStart) - 1/2]], t0]];
-    G = Quiet[If[FreeQ[F, RootSum],
-      RootSumPresent`PresentContinuous[f, F, x, ok, left[btOption["RepairTime"]]],
-      Internal`CPUTimeConstrained[RootSumPresent`PresentRootSums[f, F, x, ok], left[btOption["RootSumTime"]], F]]];
-    If[FreeQ[G, $Failed | $Aborted] && !FreeQ[G, x], G, F]]];
+    Which[
+      !FreeQ[F, RootSum],
+        (* a RootSum is replaced only by a form free of RootSum, Root and      *)
+        (* Complex: a real form in name only (a complex Root inside) is no     *)
+        (* better and may jump                                                 *)
+        With[{H = Quiet[Internal`CPUTimeConstrained[RootSumPresent`PresentRootSums[f, F, x, ok], left[btOption["RootSumTime"]], F]]},
+          If[FreeQ[H, $Failed | $Aborted | RootSum | Root | Complex] && !FreeQ[H, x], G = H]],
+      !FreeQ[F, ArcTan],
+        With[{H = Quiet[RootSumPresent`PresentContinuous[f, F, x, ok, left[btOption["RepairTime"]]]]},
+          If[FreeQ[H, $Failed | $Aborted] && !FreeQ[H, x], G = H]]];
+    (* In the Automatic cascade an answer still seen to jump on the real line  *)
+    (* is declined, so the later stages (GeneralisedGunther, Trager) answer:   *)
+    (* the adversarial integrand B06 got from Bertrand a Log of a modulus-one   *)
+    (* argument over a complex Root of degree 16, c Log[N/conj(N)] with c       *)
+    (* imaginary, which jumps by 0.105 where N/conj(N) passes through -1; on a  *)
+    (* quiet machine Bertrand finished inside its budget and the jumping answer *)
+    (* won.  Method -> "Bertrand" keeps it (correct up to a piecewise constant). *)
+    If[TrueQ[btCascade] && !FreeQ[G, Log | ArcTan],
+      js = Quiet[Internal`CPUTimeConstrained[RootSumPresent`RealJumps[f, G, x], btOption["JumpCheckTime"], $Failed]];
+      If[ListQ[js] && js =!= {},
+        throwDecline["cascade: the answer jumps on the real line where the integrand is smooth; left to the later stages",
+          <|"Jumps" -> js|>]]];
+    G]];
 
 BertrandIntegrate[f0_, x_Symbol, mode_String : "Method"] := Block[
   {tragerConstantI = False, tragerAlgConstants = {}, tragerGeneralConstants = False, tragerParams = {},

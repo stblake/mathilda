@@ -126,6 +126,18 @@ int main(void) {
     TR_TRUE("Module[{res = btResidues[fieldQ[], 1, 1 + x^2, -1 - x + x^5, x]},"
             " MatchQ[catchTrager[btTorsionOrders[res[\"F\"], res[\"f\"], res[\"E\"], x]],"
             "        tragerFail[\"NonElementary\", _, _]]]");
+    /* btTorsionOrdersAt: the same orders from the good-prime records */
+    TR_TRUE("Module[{f = Expand[(x^2 - x + 3)^2 - x^5], gps},"
+            " gps = btGoodPrimes[fieldQ[], f, {{x, 3}}, x, 5];"
+            " btTorsionOrdersAt[gps, 2, x, 1] === {5}]");
+    /* btCombinationOrder: Sum m_k H_k from the reductions only (adversarial
+       B09: |m_k| ~ 7 10^13 was built in characteristic 0 and aborted GMP) */
+    TR_TRUE("btCombinationOrder[fieldQ[], Expand[(x^2 - x + 3)^2 - x^5], {{x, 3}, {x, 3}}, {5, -3}, x] === {5}");
+    TR_TRUE("btCombinationOrder[fieldQ[], Expand[(x^2 - x + 3)^2 - x^5], {{x, 3}}, {66998598342629}, x] === {5}");
+    TR_TRUE("btCombinationOrder[fieldQ[], Expand[(x^2 - x + 3)^2 - x^5], {{x, 3}}, {10}, x] === {1}");
+    TR_TRUE("Module[{res = btResidues[fieldQ[], 1, 1 + x^2, -1 - x + x^5, x]},"
+            " MatchQ[catchTrager[btCombinationOrder[res[\"F\"], res[\"f\"], res[\"E\"], {123456789012345}, x]],"
+            "        tragerFail[\"NonElementary\", _, _]]]");
     /* btOrderModP on the reduction of a torsion point agrees with the order */
     TR_EQ("btOrderModP[{x, 3}, btPC[Expand[(x^2 - x + 3)^2 - x^5], 7], 2, x, 7]", "5");
 

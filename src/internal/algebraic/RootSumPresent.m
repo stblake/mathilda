@@ -93,7 +93,7 @@
 
 BeginPackage["RootSumPresent`", {"Mathilda`"}];
 
-PresentRootSums::usage = "PresentRootSums[f, F, x, verify] is the antiderivative F of f with its small RootSums (polynomials of degree <= 2 in #^k over Q, quartics in #^k (k <= 2) split over a real quadratic field; binomials #^k - C and quadratics over Q(params)) written as explicit real ArcTan, ArcTanh and Log terms (RootSumPresent.m), logarithms combined and conjugate pairs as ArcTanh, and the jumps of its ArcTans on the real domain of f repaired (ContinuityRepair): the smallest verified fully real candidate without jumps (else with the fewest), else the best candidate (BetterQ) for which verify[G] is True, else F (its jumps repaired when it has no RootSum).";
+PresentRootSums::usage = "PresentRootSums[f, F, x, verify] is the antiderivative F of f with its small RootSums (polynomials of degree <= 2 in #^k over Q, quartics in #^k (k <= 2) split over a real quadratic field; binomials #^k - C and quadratics over Q(params)) written as explicit real ArcTan, ArcTanh and Log terms (RootSumPresent.m), logarithms combined and conjugate pairs as ArcTanh, and the jumps of its ArcTans on the real domain of f repaired (ContinuityRepair): the smallest verified fully real candidate without jumps (else with the fewest), else the best candidate (BetterQ) for which verify[G] is True, else F; the jumps of the ArcTans of the answer returned are repaired whether or not it keeps a RootSum.";
 RootSumCandidates::usage = "RootSumCandidates[f, F, x] is the list of the unverified candidates of PresentRootSums: the expandable RootSums of F expanded (each spelling of the parametric roots), the result in real form and combined; the other RootSums kept as they were.";
 ExplicitRootSum::usage = "ExplicitRootSum[RootSum[q, body], v] is the explicit sum of body over the roots of every factor of q of degree <= 2 in #^k (numeric coefficients; binomials and quadratics over Q(params)), the other factors left as a RootSum; v (1, 2, ...) picks the spelling of a parametric root, $Failed when there is no such spelling.";
 ExplicitRoots::usage = "ExplicitRoots[p, z, v] is the list of the roots of the polynomial p in z, written in radicals (see RootSumPresent.m), or None.  v picks among the equivalent spellings of the roots of a parametric binomial z^k = C (1: C^(1/k) times the k-th roots of 1; 2, k even: (-C)^(1/k) times the k-th roots of -1); $Failed when there is no spelling v.";
@@ -102,7 +102,7 @@ CollectCoefficients::usage = "CollectCoefficients[e, x] writes the transcendenta
 TidyConstants::usage = "TidyConstants[e] is e with every maximal numeric subexpression written as the smallest of itself, its Simplify, its RootReduce and (positive bases) its PowerExpand.";
 BoundedCandidates::usage = "BoundedCandidates[f, F, x, t] is RootSumCandidates[f, F, x] under t CPU seconds and maxMemory[] bytes; on expiry, the candidates built so far.";
 RootSumCount::usage = "RootSumCount[e] is the number of RootSums in e.";
-RealJumps::usage = "RealJumps[f, F, x] is the list {{x0, J}, ...} of the jumps J of the antiderivative F at the points x0 of the real domain of f (where f is real and finite): the ArcTan summands whose argument crosses the branch cut of ArcTan there (a real argument through infinity), located on a sample of the real line refined at the argument's critical points (the real roots of the norms of its numerator and denominator and of its radicands, bracketed exactly), each jump measured, coincident jumps added. A numeric diagnostic, never a certificate; $Failed with symbolic parameters.";
+RealJumps::usage = "RealJumps[f, F, x] is the list {{x0, J}, ...} of the jumps J of the antiderivative F at the points x0 of the real domain of f (where f is real and finite): the ArcTan summands whose argument crosses the branch cut of ArcTan there (a real argument through infinity), and the summands c Log[a] with c not real whose argument crosses the negative real axis, located on a sample of the real line refined at the argument's critical points (the real roots of the norms of its numerator and denominator and of its radicands, bracketed exactly), each jump measured, coincident jumps added. A numeric diagnostic, never a certificate; $Failed with symbolic parameters.";
 ContinuityRepair::usage = "ContinuityRepair[f, F, x] is {G, jumps}: F with each ArcTan summand that jumps on the real domain of f replaced, one at a time, by the form with the same derivative and the fewest jumps of the sum (rotations ArcTan[(P - k Q)/(Q + k P)], Rioboo's sum of ArcTans of polynomials in x or in a radical, half angles over the radical tower), and the jumps RealJumps of G. Unverified.";
 PresentContinuous::usage = "PresentContinuous[f, F, x, verify] is the verified antiderivative F with its jumps on the real domain of f repaired (ContinuityRepair) when the repaired form verifies (verify), else F. PresentContinuous[f, F, x, verify, t] spends at most t CPU seconds on the repair (default 3), keeping its progress on expiry.";
 
@@ -723,7 +723,7 @@ critMemoSize[] := 4000;     (* arguments remembered (the memo is emptied beyond)
 (* The critical points of an argument depend on it alone, and the same        *)
 (* arguments come back across the passes of one presentation (the candidates' *)
 (* RealJumps, the repair, its forms and their pieces), so they are kept for   *)
-(* the session; a computation cut off by critTime[] is not kept.              *)
+(* the session (a computation cut off by critTime[] as the grid alone).     *)
 $critMemo = <||>;
 
 realRootsOf[p_, x_Symbol] := Module[{sq, rs},
@@ -763,10 +763,15 @@ criticalPoints[a_, x_Symbol] := Module[{gens, at, rel, back, t, ys, xrel, norms,
 (* the sample points bracketing the critical points of a (see above) *)
 criticalSample[a_, x_Symbol] := Module[{cp, n, d, key = {a, x}},
   If[KeyExistsQ[$critMemo, key], Return[$critMemo[key]]];
-  cp = Quiet[Internal`CPUTimeConstrained[criticalPoints[a, x], critTime[], $Failed]];
-  If[!ListQ[cp] || !VectorQ[cp, NumberQ], Return[{}]];
-  n = Length[cp];
   If[Length[$critMemo] >= critMemoSize[], $critMemo = <||>];
+  (* An argument over a Root object (Bertrand's residues in a field of degree *)
+  (* 16) has norms whose exact coefficients swell past critTime[] every time *)
+  (* (1 s per argument, per call): the grid alone, decided once.  So is an   *)
+  (* argument whose computation ran out of time.                              *)
+  If[!FreeQ[a, Root], Return[$critMemo[key] = {}]];
+  cp = Quiet[Internal`CPUTimeConstrained[criticalPoints[a, x], critTime[], $Failed]];
+  If[!ListQ[cp] || !VectorQ[cp, NumberQ], Return[$critMemo[key] = {}]];
+  n = Length[cp];
   $critMemo[key] = Join @@ Table[
     d = Min[10^-3 (1 + Abs[cp[[i]]]),
             If[i > 1, (cp[[i]] - cp[[i - 1]])/4, Infinity], If[i < n, (cp[[i + 1]] - cp[[i]])/4, Infinity]];
@@ -852,12 +857,55 @@ sumJumps[js_List] := Module[{s = SortBy[js, First], cl = {}},
 domainSample[f_, x_Symbol] := With[{pts = jumpPoints[]}, {pts, numAt[f, x, #] & /@ pts}];
 
 RealJumps[f_, F_, x_Symbol] := Block[{$fAt = <||>}, realJumps[f, F, x]];
-realJumps[f_, F_, x_Symbol] := Module[{ts = arcTanTerms[F, x], js, dom},
-  If[ts === {}, Return[{}]];
+realJumps[f_, F_, x_Symbol] := Module[{ts = arcTanTerms[F, x], ls = logTerms[F, x], js, dom},
+  If[ts === {} && ls === {}, Return[{}]];
   If[Trager`Private`tragerParamsOf[f, x] =!= {}, Return[$Failed]];
   dom = domainSample[f, x];
-  js = termJumps[#, f, x, dom] & /@ ts;
+  js = Join[termJumps[#, f, x, dom] & /@ ts, logTermJumps[#, f, x, dom] & /@ ls];
   If[MemberQ[js, $Failed], $Failed, sumJumps[Join @@ js]]];
+
+(* The summands c Log[a] of e whose coefficient is not real: {{c, a}, ...}.   *)
+(* Re[c Log[a]] = Re[c] Log[Abs[a]] - Im[c] Arg[a] jumps by 2 Pi Im[c] where a *)
+(* crosses the negative real axis, where f may well be smooth.  Bertrand's     *)
+(* answer for the adversarial integrand B06 has c = I 0.0167 (a complex Root   *)
+(* of degree 16 in it, so no Complex head) and a = N/conj(N) of modulus one,   *)
+(* which passes through -1 near x = -0.0525: a jump of 0.10495.  With c real  *)
+(* only the imaginary part jumps (Log of a negative real), which the           *)
+(* principal-branch convention allows.                                         *)
+logTerms[e_, x_Symbol] := Join @@ (Function[t, With[{ls = Cases[{t}, Log[a_] /; !FreeQ[a, x], {0, Infinity}]},
+     If[Length[ls] === 1 && FreeQ[Together[t/ls[[1]]], x],
+       With[{c = Together[t/ls[[1]]]}, With[{cv = Quiet[N[c]]},
+         If[NumberQ[cv] && Abs[Im[cv]] > 10^-12 (1 + Abs[cv]), {{c, ls[[1, 1]]}}, {}]]], {}]]] /@
+   Join @@ (summandsX[#, x] & /@ Trager`Private`presentTerms[e, x]));
+
+(* The jumps of Re[c Log[a]] (c not real) on the real domain of f: where Im[a] *)
+(* changes sign with Re[a] < 0 between neighbouring sample points (the         *)
+(* critical points of a added), bisected and measured as                      *)
+(* Re[c (Log[a(x0+)] - Log[a(x0-)])], kept when it is a jump (about           *)
+(* 2 Pi |Im c|) and f is smooth there.                                         *)
+logTermJumps[{c_, a_}, f_, x_Symbol, dom0_List] := Module[{cv = Quiet[N[c]], dom, pts, av, an, out = {}, lo, hi, alo, ahi, ok, J},
+  If[!NumberQ[cv], Return[$Failed]];
+  dom = withCritical[dom0, a, f, x];
+  pts = dom[[1]];
+  an = Quiet[N[a]];
+  av = MapThread[If[#2 === None, None, cnumAt[an, x, #1]] &, dom];
+  Do[If[av[[i]] =!= None && av[[i + 1]] =!= None && Im[av[[i]]] != 0 && Im[av[[i + 1]]] != 0 &&
+        Sign[Im[av[[i]]]] =!= Sign[Im[av[[i + 1]]]] && (Re[av[[i]]] < 0 || Re[av[[i + 1]]] < 0),
+       lo = pts[[i]]; hi = pts[[i + 1]]; alo = av[[i]]; ahi = av[[i + 1]]; ok = True;
+       Do[Module[{m = None, v},
+            Do[If[numAt[f, x, p] =!= None && (v = cnumAt[an, x, p]) =!= None && Im[v] != 0, m = p; Break[]],
+               {p, {(lo + hi)/2, lo + 0.499 (hi - lo)}}];
+            If[m === None, ok = False; Break[]];
+            If[Sign[Im[v]] === Sign[Im[alo]], lo = m; alo = v, hi = m; ahi = v];
+            (* crossing the positive real axis: no jump *)
+            If[k >= 12 && Abs[Re[cv (Log[ahi] - Log[alo])]] < 10^-3 Abs[cv], Break[]];
+            If[hi - lo < 10^-11 (1 + Abs[lo]), Break[]]], {k, 60}];
+       If[ok,
+         J = Re[cv (Log[ahi] - Log[alo])];
+         If[Abs[J] > Abs[Im[cv]] N[Pi] && smoothAtQ[f, x, lo, hi],
+           AppendTo[out, {(lo + hi)/2, J}]]]],
+     {i, Length[pts] - 1}];
+  out];
 
 (* Rioboo: a sum of ArcTans of polynomials in g with the derivative of         *)
 (* I Log[(A + I B)/(A - I B)] = -2 ArcTan[B/A]' (RiobooAtan of               *)
@@ -1073,8 +1121,12 @@ PresentRootSums[f_, F_, x_Symbol, verify_] := Module[{cands, real, other, ok, be
      If[best === None || Length[r[[2]]] < Length[best[[2]]], best = r],
      {G, real}];
   If[best =!= None, Return[best[[1]], Module]];
-  Do[If[ok[G], Return[G, Module]], {G, other}];
-  F];
+  (* an answer that keeps a RootSum: its ArcTan summands are repaired all the *)
+  (* same (continuousForm, the repair verified again).  Skipping it left an   *)
+  (* ArcTan beside a RootSum jumping by Pi/(8 Sqrt[14]) where f is smooth    *)
+  (* (the Automatic cascade's GeneralisedGunther answer, adversarial B06)    *)
+  Do[If[ok[G], Return[First[continuousForm[f, G, x, ok]], Module]], {G, other}];
+  First[continuousForm[f, F, x, ok]]];
 
 End[];
 EndPackage[];

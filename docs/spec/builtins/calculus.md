@@ -5003,7 +5003,8 @@ sections 9 to 15).
     changes its roots.
   - F is proven to be an antiderivative wherever no c_i vanishes (Theorem C).
   - Answers outside the theorem are returned unconditioned: nested radicals, or two or
-    more radicals of parameters.
+    more radicals of parameters. A numeric radical (`Sqrt[3]`) is not one: it has no
+    special locus, so `1/((x^3 + a) (x^3 + 1)^(1/3))` is conditioned on `a != 0 && -1 + a != 0`.
   - `Integrate[1/(a + x^3)^(1/3), x, GenerateConditions -> True]` is
     `ConditionalExpression[..., a != 0]`.
   - Certificates stay generic. A non-elementary family can be elementary at special
@@ -5817,7 +5818,9 @@ nested-radical stage "16a", before Trager (v0.6985, below).
    over a complex residue field) goes through `RootSumPresent\`PresentRootSums`
    instead (`btOption["RootSumTime"]`, 10 CPU s): its small `RootSum`s written as
    real terms and repaired. In the cascade each pass gets at most what is left of
-   `$BertrandCascadeBudget`.
+   `$BertrandCascadeBudget`, and an answer that `RootSumPresent\`RealJumps` still sees jump
+   (an `ArcTan`, or `c Log[a]` with `c` not real crossing the cut of `Log`) is declined, so the
+   later stages answer; `Method -> "Bertrand"` keeps it.
 
 **Examples** (the paper's Sec 3):
 
@@ -6292,6 +6295,22 @@ decision is deferred as at "08b" (see **Budgets** below): ParallelMixedTower get
 seconds, Trager is resumed with no budget (with the general-curve engine on, as at this
 stage), and ParallelMixedTower runs in full only if the resumed run declines too. A Trager
 certificate is a proof for the integrand and ends the elementary stages, as at "08b".
+
+**Algebraic constants (stage "18b").** An integrand of Trager's class with an algebraic
+constant -- a radical of a rational number (`Sqrt[3]`, `2^(1/3)`) or a Gaussian rational
+(`I`) -- and no nested radical fails every gate above (Trager's, Bertrand's and
+GeneralisedGunther's engines in the cascade work over Q). Trager takes it through its
+constant-field pre-pass (number fields and Q(i)) at a stage of its own, after every other
+stage that answers -- GeneralisedGoursat, the resumed decision procedures, the deferred
+ParallelMixedTower and ParallelMixedSpecial -- and before only the Meijer-G and table
+look-ups. So it answers only what everything else left open:
+`Integrate[Together[D[Log[1 - 2 Sqrt[x^3 - 2x^2]] + Sqrt[3]/2 Log[3 + x - 2 Sqrt[x^3 -
+2x^2]], x]], x]` was returned unevaluated with no message. Under `$TragerCascadeBudget`; an
+expiry is a decline (no unbudgeted resumption), and a certificate is announced as at
+"08b". Placed at "16a" it took 78 of the first 82 constant-bearing integrands of benchmark
+265 from GeneralisedGoursat (about twice the time, up to 26 times the size); just before
+ParallelMixedSpecial, 3 of 20 two-log integrands over Q(`Sqrt[2]`, `Sqrt[3]`, `Sqrt[5]`, `I`),
+in a form 8-17 times the size (Trager writes the combined constant field).
 
 *Order of ParallelMixedTower and Trager (cascade order PMT).* ParallelMixedTower
 already runs after both Trager stages on every integrand they admit; the only question

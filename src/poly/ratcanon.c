@@ -523,7 +523,45 @@ static void rcp_order_gens(RatCanonForm* f) {
     }
 }
 
+/* The builder's passes (rcp_collect_exps, rcp_collect_rads, rcp_build_forward,
+ * rcp_find_var, rcp_subst_back) recurse once per level of the expression, so
+ * an expression deeper than RC_MAX_DEPTH is declined at the door: the caller
+ * (Together, Cancel) falls back to its other path instead of overflowing the C
+ * stack -- (x^2 + 1)^(100001/2) under Integrate reached here with the stack
+ * nearly spent and died in rcp_build_forward (SIGSEGV).  The depth is measured
+ * without recursion (an explicit stack of (node, next child) frames), and the
+ * walk stops as soon as the bound is passed. */
+#define RC_MAX_DEPTH 2000
+static bool rc_deeper_than(const Expr* e, size_t limit) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    typedef struct { const Expr* e; size_t i; } RcFrame;
+    RcFrame* st = malloc(sizeof(RcFrame) * (limit + 2));   /* heap: the C stack may be short */
+    if (!st) return true;
+    size_t top = 0;
+    bool deep = false;
+    st[0].e = e; st[0].i = 0;
+    while (1) {
+        const Expr* n = st[top].e;
+        size_t i = st[top].i;
+        size_t na = n->data.function.arg_count + 1;      /* the head first */
+        if (i >= na) {
+            if (top == 0) break;
+            top--;
+            continue;
+        }
+        st[top].i = i + 1;
+        const Expr* c = i == 0 ? n->data.function.head : n->data.function.args[i - 1];
+        if (!c || c->type != EXPR_FUNCTION) continue;
+        if (top + 1 > limit) { deep = true; break; }
+        top++;
+        st[top].e = c; st[top].i = 0;
+    }
+    free(st);
+    return deep;
+}
+
 RatCanonForm* rat_canon_build(const Expr* e) {
+    if (rc_deeper_than(e, RC_MAX_DEPTH)) return NULL;
     RatCanonForm* f = calloc(1, sizeof(RatCanonForm));
     if (!f) return NULL;
     Builder b; memset(&b, 0, sizeof b); b.f = f;

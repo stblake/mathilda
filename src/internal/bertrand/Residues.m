@@ -126,6 +126,11 @@ btResiduePolynomialOver[F0_Association, P_, Q0_, f_, x_Symbol, Z_Symbol] := Modu
 
 btBasisDivisor::usage = "btBasisDivisor[F, H, m, f, x] is E = Sum_j |m_j| H_j^(sign m_j) as a Mumford pair {A, B} over F: H_j = {a_j, b_j} the divisor of the representative residue r_j, the conjugate {a_j, -b_j} for m_j < 0, each lifted to a_j^|m_j| (btHensel) and the pieces joined by btCRT (their supports are disjoint).";
 btBasisDivisor[F_Association, H_List, m_List, f_, x_Symbol] := Module[{acc = {1, 0}, piece},
+  (* the pieces a_j^|m_j| are built in characteristic 0: a coordinate past
+     btOption["MaxMultiple"] is a polynomial of absurd degree (one of 7 10^13
+     aborted GMP, B09) -- no verdict, the integrand goes to Trager *)
+  If[Max[Abs[m]] > btOption["MaxMultiple"],
+    throwDecline["a residue divisor coordinate is too large to build", <|"m" -> Max[Abs[m]]|>]];
   Do[
     If[m[[j]] =!= 0,
       piece = {kc[F, H[[j, 1]]^Abs[m[[j]]]],

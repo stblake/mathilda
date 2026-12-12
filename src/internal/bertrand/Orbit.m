@@ -131,8 +131,10 @@ btTraceCertificate[P_, Q_, f_, x_Symbol, R_, Z_Symbol] := Module[{},
           If[AnyTrue[lam, # =!= 0 &],
             lam = lam LCM @@ (Denominator /@ lam);
             lam = lam/(GCD @@ lam);
-            ed = btBasisDivisor[K, divs, lam, f, x];
-            btTorsionOrders[K, f, {ed}, x]],
+            (* the order of Sum lam_k Delta(f_k) from the reductions of the
+               Delta(f_k): the sum itself, built in characteristic 0, has degree
+               Sum |lam_k| deg, and |lam_k| reached 7 10^13 (B09) *)
+            btCombinationOrder[K, f, divs, lam, x]],
           {j, 0, d - 1}]]],
     {qk, btOrbitFactors[R, Z]}];
   Null];

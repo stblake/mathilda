@@ -177,6 +177,26 @@ static void test_backsubstitution_evaluated_in_held_body(void) {
     }
 }
 
+/* Adversarial B08: k/Sqrt[c - x^2] with a numeric c <= 0 was written
+ * k ArcSin[x/Sqrt[c]] = -I ArcSinh[x] (c = -1), an antiderivative only where
+ * Sqrt[-1 - x^2] = I Sqrt[1 + x^2]: |F' - f| = 1.86 at x = 3/7 + 2 I/9.  The
+ * answer must hold for complex x; ArcTan[x/Sqrt[c - x^2]] does, for every c. */
+static void test_negative_constant_arcsin_branch(void) {
+    static const char* const fs[] = { "1/Sqrt[-x^2 - 1]", "3/Sqrt[-x^2 - 5/2]", "1/Sqrt[I - x^2]" };
+    char buf[1024];
+    for (size_t i = 0; i < sizeof(fs) / sizeof(fs[0]); i++) {
+        snprintf(buf, sizeof buf,
+            "Module[{f = %s, F, h = 10^-20}, F = Integrate[f, x]; "
+            "{FreeQ[F, Integrate], Max[Table[Abs[N[((F /. x -> p + h) - (F /. x -> p - h))/(2 h)"
+            " - (f /. x -> p), 40]], {p, {3/7 + 2 I/9, 29/10 + I/31, -2/9 - 11 I/7, 1/3}}]] < 10^-15}]",
+            fs[i]);
+        assert_eval_eq(buf, "{True, True}", 0);
+    }
+    /* the form for a positive c is unchanged; c = -1 is Trager's form */
+    assert_eval_eq("Integrate[1/Sqrt[4 - x^2], x] === ArcSin[x/2]", "True", 0);
+    assert_eval_eq("Integrate[1/Sqrt[-x^2 - 1], x] === ArcTan[x/Sqrt[-1 - x^2]]", "True", 0);
+}
+
 void test_integrate_quadrad(void) {
     symtab_init();
     core_init();
@@ -188,6 +208,7 @@ void test_integrate_quadrad(void) {
     TEST(test_symbolic_leading_coefficient);
     TEST(test_irrational_numeric_leading_coefficient);
     TEST(test_backsubstitution_evaluated_in_held_body);
+    TEST(test_negative_constant_arcsin_branch);
 
     printf("All Integrate QuadraticRadicals tests passed!\n");
 }

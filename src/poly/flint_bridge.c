@@ -291,6 +291,75 @@ static void mpoly_sum_tree(fmpq_mpoly_t out, fmpq_mpoly_struct* p, slong k,
     free(p);
 }
 
+/* ---- Size guard for a power b^e handed to FLINT ---------------------------
+ * fmpz/fmpq_mpoly_pow_ui computes through GMP, and GMP ABORTS the process
+ * (__gmp_overflow_in_mpz, SIGFPE) when a coefficient would pass its limb
+ * limit -- nothing above it (TimeConstrained, MemoryConstrained, Quiet) can
+ * catch that.  Before the call the size of b^e is projected from b alone:
+ *   - a coefficient of b^e has at most e (bits + log2 len) bits;
+ *   - b^e has at least e + 1 terms when b has two or more (the Newton
+ *     polytope of b^e is e times that of b), one when b is a monomial;
+ *   - its total degree is e deg(b), which must fit a signed word.
+ * A projection past BRIDGE_POW_MAX_COEFF_BITS for one coefficient or
+ * BRIDGE_POW_MAX_TOTAL_BITS for the whole power declines the conversion
+ * (the caller falls back or leaves the call unevaluated): such a power is
+ * gigabytes in any representation, so no answer is lost.  The estimate is in
+ * doubles, so no step of it can overflow.  A monomial with coefficient +-1
+ * (x^(10^9)) stays exact and small whatever e is, and is let through. */
+#define BRIDGE_POW_MAX_COEFF_BITS 4294967296.0     /* 2^32 bits = 512 MB */
+#define BRIDGE_POW_MAX_TOTAL_BITS 17179869184.0    /* 2^34 bits = 2 GB   */
+static int bridge_pow_size_ok(ulong e, slong len, double coeff_bits, double tdeg) {
+    if (e <= 1 || len <= 0) return 1;
+    double de = (double)e;
+    if (tdeg * de > 4.0e18) return 0;                       /* degree overflows a word */
+    if (len == 1 && coeff_bits <= 1.0) return 1;            /* +-x^k: coefficient +-1 */
+    double cb = de * (coeff_bits + (len > 1 ? log2((double)len) + 1.0 : 0.0));
+    if (cb > BRIDGE_POW_MAX_COEFF_BITS) return 0;
+    double terms = len > 1 ? de + 1.0 : 1.0;
+    return terms * cb <= BRIDGE_POW_MAX_TOTAL_BITS;
+}
+
+/* Projected-size check of fmpz_mpoly b^e (bridge_pow_size_ok). */
+static int bridge_zpow_ok(const fmpz_mpoly_t b, ulong e, const fmpz_mpoly_ctx_t ctx) {
+    if (e <= 1 || fmpz_mpoly_is_zero(b, ctx)) return 1;
+    if (!fmpz_mpoly_degrees_fit_si(b, ctx)) return 0;
+    slong bits = fmpz_mpoly_max_bits(b);
+    double tdeg = (double)fmpz_mpoly_total_degree_si(b, ctx);
+    return bridge_pow_size_ok(e, fmpz_mpoly_length(b, ctx),
+                              (double)(bits < 0 ? -bits : bits), tdeg);
+}
+
+/* Projected-size check of fmpq_mpoly b^e: the content's numerator and
+ * denominator bits are added to those of the integer polynomial. */
+static int bridge_qpow_ok(const fmpq_mpoly_t b, ulong e, const fmpq_mpoly_ctx_t ctx) {
+    if (e <= 1 || fmpq_mpoly_is_zero(b, ctx)) return 1;
+    if (!fmpq_mpoly_degrees_fit_si(b, ctx)) return 0;
+    slong zb = fmpz_mpoly_max_bits(b->zpoly);
+    double bits = (double)(zb < 0 ? -zb : zb);
+    /* the content p/q: its height enters every coefficient of the power */
+    double cbits = (double)fmpz_bits(fmpq_numref(b->content)) +
+                   (double)fmpz_bits(fmpq_denref(b->content));
+    if (fmpz_is_pm1(fmpq_numref(b->content)) && fmpz_is_one(fmpq_denref(b->content)))
+        cbits = 0.0;
+    double tdeg = (double)fmpq_mpoly_total_degree_si(b, ctx);
+    return bridge_pow_size_ok(e, fmpq_mpoly_length(b, ctx), bits + cbits, tdeg);
+}
+
+/* fmpq_mpoly_pow_ui behind bridge_qpow_ok: 0 (decline) on a power whose
+ * projected size would abort GMP or exhaust memory. */
+static int bridge_qpow(fmpq_mpoly_t out, const fmpq_mpoly_t b, ulong e,
+                       const fmpq_mpoly_ctx_t ctx) {
+    if (!bridge_qpow_ok(b, e, ctx)) return 0;
+    return fmpq_mpoly_pow_ui(out, b, e, ctx);
+}
+
+/* fmpz_mpoly_pow_ui behind bridge_zpow_ok (as bridge_qpow). */
+static int bridge_zpow(fmpz_mpoly_t out, const fmpz_mpoly_t b, ulong e,
+                       const fmpz_mpoly_ctx_t ctx) {
+    if (!bridge_zpow_ok(b, e, ctx)) return 0;
+    return fmpz_mpoly_pow_ui(out, b, e, ctx);
+}
+
 static int to_mpoly(const Expr* e, fmpq_mpoly_t out,
                     const fmpq_mpoly_ctx_t ctx, const VarSet* vs) {
     switch (e->type) {
@@ -417,7 +486,7 @@ static int to_mpoly(const Expr* e, fmpq_mpoly_t out,
                 if (exp->type != EXPR_INTEGER || exp->data.integer < 0) return 0;
                 fmpq_mpoly_t b; fmpq_mpoly_init(b, ctx);
                 int ok = to_mpoly(e->data.function.args[0], b, ctx, vs);
-                if (ok) ok = fmpq_mpoly_pow_ui(out, b, (ulong)exp->data.integer, ctx);
+                if (ok) ok = bridge_qpow(out, b, (ulong)exp->data.integer, ctx);
                 fmpq_mpoly_clear(b, ctx);
                 return ok;
             }
@@ -862,7 +931,7 @@ static int kx_to_mpoly(Expr* e, fmpq_mpoly_t out, const fmpq_mpoly_ctx_struct* c
     if (n == SYM_Power) {
         fmpq_mpoly_t b; fmpq_mpoly_init(b, ctx);
         int ok = kx_to_mpoly(e->data.function.args[0], b, ctx, g);
-        if (ok) ok = fmpq_mpoly_pow_ui(out, b, (ulong)e->data.function.args[1]->data.integer, ctx);
+        if (ok) ok = bridge_qpow(out, b, (ulong)e->data.function.args[1]->data.integer, ctx);
         fmpq_mpoly_clear(b, ctx);
         return ok;
     }
@@ -1700,7 +1769,7 @@ static int to_mpoly_kernels(const Expr* e, fmpq_mpoly_t out,
                 if (exp->type != EXPR_INTEGER || exp->data.integer < 0) return 0;
                 fmpq_mpoly_t b; fmpq_mpoly_init(b, ctx);
                 int ok = to_mpoly_kernels(e->data.function.args[0], b, ctx, gens, ngen);
-                if (ok) ok = fmpq_mpoly_pow_ui(out, b, (ulong)exp->data.integer, ctx);
+                if (ok) ok = bridge_qpow(out, b, (ulong)exp->data.integer, ctx);
                 fmpq_mpoly_clear(b, ctx);
                 return ok;
             }
@@ -2779,7 +2848,7 @@ static int to_mpoly_gen(const Expr* e, fmpq_mpoly_t out,
                 if (exp->type != EXPR_INTEGER || exp->data.integer < 0) return 0;
                 fmpq_mpoly_t b; fmpq_mpoly_init(b, ctx);
                 int ok = to_mpoly_gen(e->data.function.args[0], b, ctx, gs);
-                if (ok) ok = fmpq_mpoly_pow_ui(out, b, (ulong)exp->data.integer, ctx);
+                if (ok) ok = bridge_qpow(out, b, (ulong)exp->data.integer, ctx);
                 fmpq_mpoly_clear(b, ctx);
                 return ok;
             }
@@ -3960,10 +4029,10 @@ static int expr_to_mpolyq(const Expr* e, fmpz_mpoly_q_t out,
                      * large q: Together[x^(1 + 2^-40)], and every inexact
                      * exponent at WorkingPrecision (1.515`60 = p/2^52). */
                     ulong am = m < 0 ? (ulong)0 - (ulong)m : (ulong)m;
-                    if (!fmpz_mpoly_pow_ui(fmpz_mpoly_q_numref(out),
-                                           fmpz_mpoly_q_numref(bq), am, mctx)
-                        || !fmpz_mpoly_pow_ui(fmpz_mpoly_q_denref(out),
-                                              fmpz_mpoly_q_denref(bq), am, mctx)) {
+                    if (!bridge_zpow(fmpz_mpoly_q_numref(out),
+                                     fmpz_mpoly_q_numref(bq), am, mctx)
+                        || !bridge_zpow(fmpz_mpoly_q_denref(out),
+                                        fmpz_mpoly_q_denref(bq), am, mctx)) {
                         fmpz_mpoly_q_clear(bq, mctx);
                         return 0;
                     }
@@ -5178,6 +5247,18 @@ static int kx_rf_mul(KxCtx* c, KxRf* dst, const KxRf* a, const KxRf* b) {
            (gr_poly_mul(dst->den, a->den, b->den, c->gr) == GR_SUCCESS);
 }
 
+/* A dense univariate power p^e over a number field (gr_poly): its length
+ * e (len - 1) + 1 bounded by BRIDGE_GRPOW_MAX_LEN, so that an exponent read
+ * from an expression cannot ask GMP for an aborting allocation (see
+ * bridge_pow_size_ok; the coefficient growth of a dense power of that length
+ * is already past any useful size).  A constant or monomial-free length-1
+ * operand stays bounded in degree and is let through. */
+#define BRIDGE_GRPOW_MAX_LEN 1.0e7
+static int bridge_grpow_ok(const gr_poly_struct* p, ulong e) {
+    if (e <= 1 || p->length <= 1) return 1;
+    return (double)e * (double)(p->length - 1) + 1.0 <= BRIDGE_GRPOW_MAX_LEN;
+}
+
 /* dst = base^e for any integer e (binary powering).  1 on success. */
 static int kx_rf_pow(KxCtx* c, KxRf* dst, const KxRf* base, long e) {
     const gr_poly_struct* n = base->num;
@@ -5187,6 +5268,7 @@ static int kx_rf_pow(KxCtx* c, KxRf* dst, const KxRf* base, long e) {
         n = base->den; d = base->num;
         e = -e;
     }
+    if (!bridge_grpow_ok(n, (ulong)e) || !bridge_grpow_ok(d, (ulong)e)) return 0;
     return (gr_poly_pow_ui(dst->num, n, (ulong)e, c->gr) == GR_SUCCESS) &&
            (gr_poly_pow_ui(dst->den, d, (ulong)e, c->gr) == GR_SUCCESS);
 }
@@ -5677,6 +5759,7 @@ Expr* flint_field_apart(const Expr* e, const Expr* var) {
             KxRf f; kx_rf_init(&c, &f);
             ok = kx_eval(&c, pr->data.function.args[0], &f) && kx_poly_is_one(&c, f.den) &&
                  gr_poly_set(P + i, f.num, K) == GR_SUCCESS &&
+                 bridge_grpow_ok(P + i, (ulong)ks[i]) &&
                  gr_poly_pow_ui(Pk + i, P + i, (ulong)ks[i], K) == GR_SUCCESS &&
                  gr_poly_mul(D, D, Pk + i, K) == GR_SUCCESS;
             kx_rf_clear(&c, &f);

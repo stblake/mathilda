@@ -2601,15 +2601,26 @@ static bool cg_param_symbol(const Expr* e, const Expr* x) {
 }
 
 /* Radicals of rational numbers (Sqrt[2], 3^(1/3)) admitted as constants by
- * cg_algebraic_only: only at the nested-radical stage (try_trager_nested),
- * where Trager's constant-field pre-pass (trager/Constants.m) takes them and
- * no earlier answer is displaced.  The early Trager stage keeps them out. */
+ * cg_algebraic_only: only at the nested-radical stage (try_trager_nested) and
+ * the algebraic-constant stage (try_trager_constants), where Trager's
+ * constant-field pre-pass (trager/Constants.m) takes them and no earlier
+ * answer is displaced.  The early Trager stage keeps them out. */
 static bool g_cg_constants = false;
+
+/* Gaussian rationals (I, 1/2 + 3 I/4) admitted as constants by
+ * cg_algebraic_only: only at the algebraic-constant stage
+ * (try_trager_constants, after every other elementary stage). */
+static bool g_cg_complex = false;
 
 /* Is e built from x, numbers, Plus/Times and Power with an integer or rational
  * exponent only (base algebraic in x), with no numeric radical (an algebraic
- * constant; g_cg_constants admits radicals of rational numbers)?  Sets *has_rad when some Power[b, r] (r a non-integer rational)
- * has a base depending on x. */
+ * constant; g_cg_constants admits radicals of rational numbers, g_cg_complex
+ * Gaussian rationals)?  Sets *has_rad when some Power[b, r] (r a non-integer
+ * rational) has a base depending on x. */
+static bool cg_rational_number(const Expr* e) {
+    return e->type == EXPR_INTEGER || e->type == EXPR_BIGINT || rt_head_is(e, "Rational");
+}
+
 static bool cg_algebraic_only(const Expr* e, const Expr* x, bool* has_rad) {
     if (!e) return false;
     switch (e->type) {
@@ -2624,6 +2635,11 @@ static bool cg_algebraic_only(const Expr* e, const Expr* x, bool* has_rad) {
         default: return false;                  /* Real, String, ... */
     }
     if (rt_head_is(e, "Rational")) return true;
+    /* a Gaussian rational (I, 1/2 + 3 I/4): Q(i), under g_cg_complex only */
+    if (rt_head_is(e, "Complex"))
+        return g_cg_complex && e->data.function.arg_count == 2 &&
+               cg_rational_number(e->data.function.args[0]) &&
+               cg_rational_number(e->data.function.args[1]);
     if (rt_head_is(e, "Plus") || rt_head_is(e, "Times")) {
         for (size_t i = 0; i < e->data.function.arg_count; i++)
             if (!cg_algebraic_only(e->data.function.args[i], x, has_rad)) return false;
@@ -2636,8 +2652,7 @@ static bool cg_algebraic_only(const Expr* e, const Expr* x, bool* has_rad) {
         if (!(r->type == EXPR_INTEGER || rat)) return false;
         if (rat) {
             if (!depends_on_var(b, x))                  /* algebraic constant */
-                return g_cg_constants &&
-                       (b->type == EXPR_INTEGER || b->type == EXPR_BIGINT || rt_head_is(b, "Rational"));
+                return g_cg_constants && cg_rational_number(b);
             *has_rad = true;
         }
         return cg_algebraic_only(b, x, has_rad);
@@ -2711,6 +2726,20 @@ static bool has_nested_x_radical(const Expr* e, const Expr* x) {
         return true;
     for (size_t i = 0; i < e->data.function.arg_count; i++)
         if (has_nested_x_radical(e->data.function.args[i], x)) return true;
+    return false;
+}
+
+/* Does e hold an algebraic constant -- a Gaussian rational (I) or a radical
+ * of a rational number (Sqrt[3], 2^(1/3))? */
+static bool cg_has_alg_constant(const Expr* e, const Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (rt_head_is(e, "Complex")) return true;
+    if (rt_head_is(e, "Power") && e->data.function.arg_count == 2 &&
+        rt_head_is(e->data.function.args[1], "Rational") &&
+        !depends_on_var(e->data.function.args[0], x))
+        return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (cg_has_alg_constant(e->data.function.args[i], x)) return true;
     return false;
 }
 
@@ -3090,6 +3119,40 @@ static Expr* try_bronstein_cascade(Expr* f, Expr* x, bool* nonelem, bool* expire
  * and with 3 s the cascade lost them to a resumed Trager that ran to the
  * caller's limit. */
 #define PMT_AFTER_NESTED_EXPIRY_PROBE 10
+
+/* Algebraic constants ("18b", adversarial B03): an integrand of Trager's class
+ * that also holds an algebraic constant -- a radical of a rational number
+ * (Sqrt[3], 2^(1/3)) or a Gaussian rational (I) -- and no nested radical.
+ * Every Trager-family stage before keeps it out (the early Trager, Bertrand
+ * and GeneralisedGunther gates: their engines work over Q), so Automatic
+ * returned such an integrand unevaluated, with no message, while Method ->
+ * "Trager" answers it through its constant-field pre-pass
+ * (src/internal/trager/Constants.m: number fields and Q(i)).
+ *
+ * The stage runs after every other stage that answers in elementary terms or
+ * not -- GeneralisedGoursat, the resumed decision procedures, the deferred
+ * ParallelMixedTower and ParallelMixedSpecial -- before only the Meijer-G and
+ * table look-ups, so it answers what everything else left open and displaces
+ * no answer.  Placed at the nested-radical stage "16a" it took 78 of the first
+ * 82 constant-bearing integrands of benchmark 265 from GeneralisedGoursat, at
+ * 2x the time and up to 26x the size; just before ParallelMixedSpecial it took
+ * 3 of 20 two-log integrands over Q(Sqrt[2], Sqrt[3], Sqrt[5], I) from it, in
+ * a form 8-17x the size (Trager writes the combined constant field).  Its cost
+ * is what it declines: one Trager run under $TragerCascadeBudget, on an
+ * integrand no other stage closed; an expiry is a decline (no unbudgeted
+ * resumption), and a certificate is announced as at "08b". */
+static Expr* try_trager_constants(Expr* f, Expr* x, bool* nonelem) {
+    bool has_rad = false;
+    cg_params_begin("Trager");
+    if (has_nested_x_radical(f, x) || !cg_has_alg_constant(f, x)) return NULL;
+    g_cg_constants = g_cg_complex = true;
+    bool in_class = cg_algebraic_only(f, x, &has_rad);
+    g_cg_constants = g_cg_complex = false;
+    if (!in_class || !has_rad) return NULL;
+    return run_cascade_decider("Integrate`Trager",
+                               cascade_budget("$TragerCascadeBudget", TRAGER_CASCADE_BUDGET_DEFAULT),
+                               f, x, nonelem, NULL);
+}
 
 /* Block[{Integrate`$TragerNestedStage = True}, Integrate`Trager[f, x]], a new
  * call.  At the nested-radical stage only, Trager's general-curve engine (an
@@ -4721,7 +4784,7 @@ typedef enum {
     IP_WEIERSTRASS, IP_DERIVDIVIDES, IP_RISCHTRANS, IP_CRCTABLE, IP_GRTABLE, IP_POLYLOG,
     IP_HOLONOMIC, IP_BESSELHYPER, IP_LOGBYPARTS, IP_TRAGER, IP_BRONSTEIN, IP_PMT,
     IP_GOURSAT, IP_PMS, IP_ROACH, IP_RISCHEARLY, IP_SPECIALBYPARTS, IP_EXPREWRITE, IP_RESUMED,
-    IP_TRAGERNESTED, IP_BERTRAND, IP_GUNTHER,
+    IP_TRAGERNESTED, IP_BERTRAND, IP_GUNTHER, IP_TRAGERCONST,
     IP_NSTAGES
 } IntegrateProfStage;
 
@@ -4734,7 +4797,7 @@ static const char* const ip_stage_name[IP_NSTAGES] = {
     "08b Trager", "08c Bronstein", "16 ParallelMixedTower", "17 GeneralisedGoursat", "18 ParallelMixedSpecial",
     "19 RoachMeijerG", "08d RischEarly", "15b SpecialByParts", "15c ExpRewrite",
     "17b Trager/Bronstein resumed", "16a Trager (nested radicals)", "08a Bertrand",
-    "08a+ GeneralisedGunther"
+    "08a+ GeneralisedGunther", "18b Trager (algebraic constants)"
 };
 static long   g_ip_entries = 0;   /* cascade passes over one integrand */
 static double g_ip_secs[IP_NSTAGES];
@@ -6330,6 +6393,10 @@ static Expr* builtin_integrate_body(Expr* res) {
             else if (!g_integrate_no_special)
                 IP_STAGE(IP_PMS,      try_parallelmixedspecial(effective_f, x,
                                                                PMS_CASCADE_BUDGET_SECONDS));
+            /* Trager on an algebraic-constant integrand that nothing above
+             * closed, ParallelMixedSpecial included (try_trager_constants) */
+            if (!g_integrate_no_special && !cascade_nonelem)
+                IP_STAGE(IP_TRAGERCONST, try_trager_constants(effective_f, x, &cascade_nonelem));
             /* Adamchik-Marichev eq. 26 (Roach`RunIndefinite): x^s F(c x^q),
              * F with a Meijer G form, integrates to one G function, which
              * FunctionExpand writes as pFq or named functions. After every

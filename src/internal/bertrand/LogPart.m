@@ -35,6 +35,9 @@
 btGenerator::usage = "btGenerator[F, A, B, n, f, x] is {u, v} over F with u + v w a function whose divisor is n E - n deg(A) P_inf, E = {A, B} effective and semi-reduced on w^2 = f, and u^2 - f v^2 = c A^n (c a nonzero constant); None when n E is not principal. One extended Euclidean algorithm on (A^n, B_n), stopped at the first remainder of degree <= n deg(A)/2.";
 btGenerator[F_Association, A_, B_, n_Integer, f_, x_Symbol] := Module[
   {g = btGenus[f, x], An, Bn, NN, r0, r1, t0, t1, q, u, v, norm, qr},
+  (* A^n is built in characteristic 0 (as in btBasisDivisor) *)
+  If[n > btOption["MaxMultiple"],
+    throwDecline["a torsion order is too large to build its generator", <|"n" -> n|>]];
   An = kc[F, A^n];
   Bn = btHensel[F, A, B, n, f, x];
   NN = n btDeg[A, x];

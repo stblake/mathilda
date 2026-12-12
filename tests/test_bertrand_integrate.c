@@ -182,6 +182,23 @@ int main(void) {
             " With[{G = btContinuous[f, ArcTan[x Sqrt[1 + x^3]/(x - 1)], x]},"
             " G =!= ArcTan[x Sqrt[1 + x^3]/(x - 1)] && btJumpOK[f, G, 0, 3]]]");
     TR_TRUE("btContinuous[1/Sqrt[x^3 + 1], Log[x + Sqrt[x^3 + 1]], x] === Log[x + Sqrt[x^3 + 1]]");
+    /* B06 (release blocker, v0.7082): Bertrand's answer is c Log[N/conj(N)] with c
+     * imaginary over a complex Root of degree 16 (no RootSum, no Complex head);
+     * N/conj(N) has modulus one and passes through -1 near x = -0.0524, a jump
+     * of 0.10495 where f is smooth.  RealJumps now sees jumps of Log terms with
+     * a non-real coefficient, and the cascade's Bertrand call declines an answer
+     * seen to jump, so GeneralisedGunther / Trager answer, whatever the load.
+     * Method -> "Bertrand" keeps the answer (correct up to a piecewise constant). */
+    TR_TRUE("Module[{f = -((48492 + 81/x^10 + 882/x^9 + 5589/x^8 + 25272/x^7 + 75890/x^6 + 148716/x^5"
+            " + 192669/x^4 + 194108/x^3 + 192471/x^2 + 146598/x)/((-89280 + 672/x^10 + 3984/x^9 + 5616/x^8"
+            " - 60864/x^7 - 411648/x^6 - 1209888/x^5 - 2036992/x^4 - 2092240/x^3 - 1301136/x^2 - 466464/x)"
+            " Sqrt[-9 - x^(-3) - 3/x^2 - 3/x] x^2)), r},"
+            " r = Integrate`BertrandCascade[f, x];"
+            " MatchQ[r, {\"failed\", _String}] && StringContainsQ[r[[2]], \"jumps on the real line\"]]");
+    /* the detector on a Log term: I/10 Log[(x - 1 + I)/(x - 1 - I)] jumps by Pi/5
+     * at x = 1, where its derivative 1/(5 (1 + (x - 1)^2)) is smooth */
+    TR_TRUE("With[{F = I/10 Log[(x - 1 + I)/(x - 1 - I)]}, With[{j = RootSumPresent`RealJumps[Together[D[F, x]], F, x]},"
+            " Length[j] === 1 && Abs[j[[1, 1]] - 1] < 10^-6 && Abs[Abs[j[[1, 2]]] - N[Pi/5]] < 10^-6]]");
     /* an orbit term over a complex residue field, RootSum[#^4 + 1/256, ...],
      * jumped where its logand has a pole (Gunther corpus id 319, x = 1.958):
      * now written in real form and repaired (PresentRootSums) */

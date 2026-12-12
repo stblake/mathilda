@@ -162,6 +162,18 @@ static void test_generic_conditions(void) {
             " Integrate[f, x, Method -> \"Trager\"], x] /. a -> 0], 0]]");
     TR_TRUE("Module[{f = x/((x^2 + a) Sqrt[x^4 + 1]), cs}, cs = GenericConditions[f, Integrate[f, x], x];"
             " MemberQ[Together[cs /. a -> 0], 0] && !MemberQ[Together[cs /. a -> 3], 0]]");
+    /* adversarial B04: a numeric radical (Sqrt[3]) is no radical of the
+     * parameters.  It was counted as one, the answer had "two" constant
+     * radicals, GenericConditions returned None and GenerateConditions -> True
+     * gave the answer unconditioned -- undefined at a = 1 and a = 0 */
+    TR_TRUE("GenericConditions[1/((x^3 + a) (x^3 + 1)^(1/3)),"
+            " Sqrt[3] Sqrt[a] ArcTan[x/(1 + x^3)^(1/3)]/(a - 1), x] === {a, -1 + a}");
+    TR_TRUE("MatchQ[Integrate[1/((x^3 + a) (x^3 + 1)^(1/3)), x, Method -> \"Trager\", GenerateConditions -> True],"
+            " ConditionalExpression[_, a != 0 && -1 + a != 0]]");
+    TR_TRUE("MatchQ[Integrate[(x^2 + a)^(1/3)/x, x, Method -> \"Trager\", GenerateConditions -> True],"
+            " ConditionalExpression[_, a != 0]]");
+    TR_TRUE("Module[{r = Integrate[x/((x^2 + a) (x^2 + 1)^(1/3)), x, Method -> \"Trager\", GenerateConditions -> True]},"
+            " Head[r] === ConditionalExpression && !FreeQ[r[[2]], -1 + a] && !FreeQ[r[[2]], a != 0]]");
 }
 
 #define TF_TIMED(fn) do { clock_t c0 = clock(); fn(); \

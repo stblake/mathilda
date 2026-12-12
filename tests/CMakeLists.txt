@@ -7718,6 +7718,12 @@ add_test(NAME bertrand_hermite_torsion_tests COMMAND bertrand_hermite_torsion_te
 add_executable(bertrand_integrate_tests test_bertrand_integrate.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(bertrand_integrate_tests PRIVATE ../src)
 add_test(NAME bertrand_integrate_tests COMMAND bertrand_integrate_tests)
+# The process-killing integrator bugs of the 2026-12 adversarial test (SIGFPE
+# from GMP, C stack overflow), in a suite of their own so that a regression
+# fails it alone rather than aborting a larger suite half way.
+add_executable(integrate_adversarial_crash_tests test_integrate_adversarial_crash.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(integrate_adversarial_crash_tests PRIVATE ../src)
+add_test(NAME integrate_adversarial_crash_tests COMMAND integrate_adversarial_crash_tests)
 add_executable(bertrand_vs_trager_tests test_bertrand_vs_trager.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(bertrand_vs_trager_tests PRIVATE ../src)
 add_test(NAME bertrand_vs_trager_tests COMMAND bertrand_vs_trager_tests)
