@@ -35,6 +35,7 @@
 (*     a proper subclass of the elementary integrals.                          *)
 (* ========================================================================== *)
 
+LoadModule["algebraic/MethodVerbose.m"];   (* the stage trace shared with the other integration methods *)
 BeginPackage["GeneralisedGunther`", {"Mathilda`"}];
 
 GuntherIntegrate::usage = "GuntherIntegrate[f, x] integrates f in K(x, R^(1/n)) (one radicand R, a polynomial or rational function of x over Q, Q(params) or Q(theta)) as a reduced sum of Guenther pullbacks u = A/(B y^j), y^n = R, by Algorithm G of Blake's Guenther paper: Hermite step, residues, the Pade reconstruction of u and the integer N (Riemann-Hurwitz for n >= 3, the order modulo good primes for n = 2). It returns an antiderivative verified exactly (PossibleZeroQ[D[F, x] - f]) or $Failed when it declines (out of shape, not a reduced sum of pullbacks, or unverified). A decline never asserts non-elementarity.";
@@ -51,6 +52,9 @@ $GuntherDebug::usage = "$GuntherDebug (default False) set to True makes Generali
 
 $GuntherDebug = False;
 
+$VerboseLevel::usage = "GeneralisedGunther`$VerboseLevel traces Algorithm G as Integrate[f, x, Method -> \"GeneralisedGunther\"] or the Automatic cascade's GeneralisedGunther stage runs it. False or 0 (the default): no output. True or 1: each stage with its key results and CPU seconds -- the field (the radical R^(1/n), the base field Q, Q(params) or Q(theta), the eigencomponents and their twist), the Hermite step, the residues (the residue polynomial's factors, their degree), the integer N per fibre (the Riemann-Hurwitz bound for n >= 3; for n = 2 the orders modulo good primes and the valuation test of Corollary 6.6), the Pade reconstruction of u = A/(B y^j), the remainder, the answer, the verification and the presentation (Trager's pipeline, its passes indented below) -- indented by depth, long values cut to a leaf-count summary. 2: also the intermediate objects (each good prime and its order, each internal stage with its value, every value in full). A decline prints its reason and the stage it came after. Output by Print; the answer is the same at every level.";
+If[!ValueQ[$VerboseLevel], $VerboseLevel = False];
+
 Begin["`Private`"];
 
 LoadModule["gunther/Field.m"];
@@ -63,21 +67,43 @@ LoadModule["gunther/Answer.m"];
 (* ---- failure protocol ---------------------------------------------------- *)
 (* gNo: not a reduced sum of Guenther pullbacks of this type (a verdict of the *)
 (* class only); gDecline: out of scope; gInternal: an invariant failed (a bug).  *)
-gNo[reason_String] := Throw[gFail["No", reason], "GuntherNo"];
-gDecline[reason_String] := Throw[gFail["Decline", reason], "GuntherNo"];
-gInternal[reason_String] := Throw[gFail["Internal", reason], "GuntherNo"];
+gNo[reason_String] := (gVerboseFail["No (not a reduced sum of pullbacks)", reason]; Throw[gFail["No", reason], "GuntherNo"]);
+gDecline[reason_String] := (gVerboseFail["Decline", reason]; Throw[gFail["Decline", reason], "GuntherNo"]);
+gInternal[reason_String] := (gVerboseFail["Internal", reason]; Throw[gFail["Internal", reason], "GuntherNo"]);
+
+(* ---- the verbose trace, GeneralisedGunther`$VerboseLevel ------------------ *)
+(* The shared trace of the integration methods (algebraic/MethodVerbose.m)     *)
+(* under the name GeneralisedGunther.  Every wrapper holds its arguments, so a  *)
+(* trace site costs two comparisons while the trace is off.                    *)
+gVerboseQ::usage = "gVerboseQ[level] is True when GeneralisedGunther`$VerboseLevel (or an enclosing traced run) reaches level.";
+gVerboseQ[level_Integer] := MethodVerbose`TraceOnQ[GeneralisedGunther`$VerboseLevel, level];
+
+gVerbose::usage = "gVerbose[level, stage, items...] prints a stage of the GeneralisedGunther trace with its items (\"label\" -> value or a string) when the trace reaches level. HoldRest.";
+SetAttributes[gVerbose, HoldRest];
+gVerbose[level_Integer, stage_, items___] := If[gVerboseQ[level],
+  MethodVerbose`TraceEmit["GeneralisedGunther", MethodVerbose`TraceLevel[GeneralisedGunther`$VerboseLevel], stage, {items}]];
+
+gVerboseNest::usage = "gVerboseNest[label, body] is body one trace level deeper (MethodVerbose`TraceNest under the name GeneralisedGunther); with the trace on it ends with label's returned value, and at the outermost level the total CPU time. HoldRest.";
+SetAttributes[gVerboseNest, HoldRest];
+gVerboseNest[label_, body_] := MethodVerbose`TraceNest["GeneralisedGunther", GeneralisedGunther`$VerboseLevel, label, body];
+
+gVerboseFail::usage = "gVerboseFail[class, reason] prints a failure of the GeneralisedGunther trace where it is thrown, with the stage it came after.";
+gVerboseFail[cls_String, reason_] := MethodVerbose`TraceFail["GeneralisedGunther", GeneralisedGunther`$VerboseLevel, cls, reason, None];
 
 SetAttributes[memo, HoldRest];
 memo[key_, e_] := If[KeyExistsQ[$gMemo, key], $gMemo[key], With[{v = e}, $gMemo[key] = v; v]];
 $gMemo = <||>;
 
 SetAttributes[stage, HoldRest];
-stage[label_String, e_] := If[TrueQ[GeneralisedGunther`$GuntherDebug],
+stage[label_String, e_] := Which[
+  TrueQ[GeneralisedGunther`$GuntherDebug],
   Module[{tt, v},
     {tt, v} = AbsoluteTiming[e];
     WriteString["stderr", "GeneralisedGunther: ", label, " ", ToString[NumberForm[tt, {6, 3}]], " s\n"];
     v],
-  e];
+  (* at trace level 2 every internal stage prints its value *)
+  gVerboseQ[2], MethodVerbose`TraceValue["GeneralisedGunther", GeneralisedGunther`$VerboseLevel, 2, label, e],
+  True, e];
 
 (* ---- the base field K0 of the integrand ----------------------------------- *)
 (* {K0, rules into K0's generator, the generator's value}.  Parameters: Q(params). *)
@@ -144,6 +170,9 @@ integrate[f_, x_] := Module[{n, b, cs, K0, rules, theta, Y, ans = 0, m0, g, comp
   {n, b, cs} = stage["split", splitIntegrand[f, x]];
   {K0, rules, theta} = baseField[{cs, b}, x];
   Y = b^(1/n);
+  gVerbose[1, "field (Field.m): K(x, R^(1/n))", "n" -> n, "R" -> b,
+    "base field K" -> Switch[kind[K0], "Q", "Q", "P", "Q" <> ToString[K0["params"]], "NF", "Q(theta), theta = " <> ToString[theta, InputForm], _, kind[K0]],
+    "eigencomponents y^j with nonzero coefficient" -> Select[Range[0, n - 1], cs[[# + 1]] =!= 0 &]];
   c0 = cs[[1]];
   If[c0 =!= 0,
     A = Integrate[c0, x];
@@ -154,6 +183,8 @@ integrate[f_, x_] := Module[{n, b, cs, K0, rules, theta, Y, ans = 0, m0, g, comp
        comp = stage["component", guntherComponent[K0, Together[(cs[[j + 1]] Together[b]) /. rules],
                                                   Together[b /. rules], n/g, m0/g, Y^g]];
        A = stage["answer", answerY[comp["out"], y]];
+       gVerbose[1, "answer construction (Answer.m): G y^-m + Sum over the fibres of the traces of (1/N) Log of the pullbacks",
+         "component" -> j, "fibres" -> Length[comp["out"]["fibres"]], "certified" -> comp["out"]["certified"], "answer" -> (A /. y -> comp["Y"])];
        If[theta =!= None, A = A /. gth -> theta];
        ans = ans + (A /. y -> comp["Y"])],
      {j, 1, n - 1}];
@@ -163,18 +194,27 @@ verifyAnswer[f_, F_, x_] := TrueQ[Quiet[PossibleZeroQ[D[F, x] - f, Assumptions -
 
 GuntherVerify[f_, F_, x_Symbol] := verifyAnswer[f, F, x];
 
-GuntherIntegrate[f_, x_Symbol] := Block[{$gx = x, $gMemo = <||>}, Module[{F},
+GuntherIntegrate[f_, x_Symbol] := gVerboseNest["GuntherIntegrate", Block[{$gx = x, $gMemo = <||>}, Module[{F, ok},
   F = Catch[integrate[f, x], "GuntherNo"];
-  If[MatchQ[F, _gFail] || !FreeQ[F, gFail | $Failed], Return[$Failed, Module]];
-  If[stage["verify", verifyAnswer[f, F, x]], F, $Failed]]];
+  If[MatchQ[F, _gFail] || !FreeQ[F, gFail | $Failed],
+    gVerbose[1, "declined", "reason" -> If[MatchQ[F, _gFail], F[[1]] <> ": " <> F[[2]], "a component failed"]];
+    Return[$Failed, Module]];
+  ok = stage["verify", verifyAnswer[f, F, x]];
+  gVerbose[1, "verification: PossibleZeroQ[D[F, x] - f] (x complex)", "verified" -> ok, "leaves of F" -> LeafCount[F]];
+  If[ok, F, $Failed]]]];
 
 (* ---- presentation (shared with the radical engine and GeneralisedGoursat) - *)
-GuntherPresent[f_, F_, x_Symbol] := Module[{G},
+GuntherPresent[f_, F_, x_Symbol] := gVerboseNest["GuntherPresent", guntherPresentBody[f, F, x]];
+guntherPresentBody::usage = "guntherPresentBody[f, F, x] is the body of GuntherPresent[f, F, x]; with the trace on the passes of Trager's presentation pipeline are printed under it.";
+guntherPresentBody[f_, F_, x_Symbol] := Module[{G},
   If[AtomQ[F] || !FreeQ[F, $Failed | Inactive], Return[F, Module]];
   If[!TrueQ[LoadModule["trager/Trager.m"]], Return[F, Module]];
   G = Quiet[Block[{Trager`Private`tragerParams = Trager`Private`tragerParamsOf[f, x]},
     Trager`Private`presentable[f, F, x]]];
-  If[G === F || !FreeQ[G, $Failed | $Aborted | Trager`Private`presentable], F, G]];
+  G = If[G === F || !FreeQ[G, $Failed | $Aborted | Trager`Private`presentable], F, G];
+  gVerbose[1, "presentation (Trager's pipeline: real form, collected logarithms, explicit RootSums, ArcTan repair)",
+    If[G === F, "unchanged", "kept: " <> ToString[LeafCount[F]] <> " -> " <> ToString[LeafCount[G]] <> " leaves"]];
+  G];
 
 (* ---- the algorithm as data ------------------------------------------------ *)
 GuntherReduce[f_, r_, n_Integer, m_Integer, x_Symbol] := Block[{$gx = x, $gMemo = <||>},

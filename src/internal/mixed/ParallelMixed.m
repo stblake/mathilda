@@ -58,6 +58,7 @@
    lines are the same, so sessions can be compared between the two.          *)
 
 LoadModule["mixed/KummerRadicals.m"];   (* KummerSplit, KummerIntegrate (shared with Trager) *)
+LoadModule["algebraic/MethodVerbose.m"];   (* the stage trace shared with the other integration methods *)
 BeginPackage["ParallelMixed`", {"Mathilda`", "KummerRadicals`"}];   (* LoadModule *)
 
 Tower::usage = "Tower[gens, derivs, q, m] builds the differential tower L = F(gens)(y), y^m = q (m = 2 by default), over which ParallelIntegrateMixed works. For m >= 3 the elements are m-tuples of coordinates on the Trager basis w_i = y^i/E_i, q must be m-th-power-free, and the Association also carries \"m\", \"n\" (the tuple length), \"E\", the multiplication table \"mul\", the logarithmic derivatives \"Lam\" (D w_i = Lam_i w_i) and \"Dw\" = {D w_0, ..., D w_{m-1}}.
@@ -111,6 +112,8 @@ $ParallelMixedVerifyBudget::usage = "$ParallelMixedVerifyBudget is the CPU-time 
 $RewriteBudget::usage = "$RewriteBudget is the CPU-time budget in seconds (default 30) for rewriting the logarithmic part of a ParallelIntegrateMixed antiderivative in real form; past it the complex logarithms are kept. Infinity for an explicit Method -> \"ParallelMixedTower\" request.";
 $SpecialTimeBudget::usage = "$SpecialTimeBudget is the CPU-time budget in seconds (default 45) for one special-function-stage solve (IntegrateSurfaceSpecial); the Automatic Integrate cascade scopes it down to 10 s.";
 Undecided;
+$VerboseLevel::usage = "ParallelMixed`$VerboseLevel traces the parallel mixed-tower method as Integrate[f, x, Method -> \"ParallelMixedTower\"], the Automatic cascade's ParallelMixedTower stage or its special-function stage runs it. False or 0 (the default): no output. True or 1: each stage with its key results and CPU seconds -- the pre-passes (u = x^k, kernel substitution, Kummer split), the mixed tower built (its transcendental generators with their derivatives, the algebraic generator y^m = q, the tower's height), the conic and quartic changes of model, the analysis (determined logarithms, RootSum logands, special logands, units and S'-units), the ansatz (the denominator, the degree bounds and whether they are proved, the candidate logarithms and special functions, the unknown count), the linear system (equations x unknowns, the route, the solve CPU seconds, solved or not), the solution, the real form of the logarithmic part, the verification (the branch unit u with D[F] = u f), the confirmation of a certificate, and every decline with its reason -- indented by depth, long values cut to a leaf-count summary. 2: also the intermediate objects (the analysis records, the solution's substitution, the answer before the real form, every value in full). Output by Print; the answer is the same at every level. The \"Verbose\" option is the separate, SymPy-comparable trace of the research code.";
+If[!ValueQ[$VerboseLevel], $VerboseLevel = False];
 
 Begin["`Private`"];
 
@@ -265,7 +268,48 @@ $analyses = <||>;
 SetAttributes[pmtDescent, HoldAll];
 pmtDescent[body_] := If[TrueQ[$pmtInDescent], body,
   Block[{$pmtInDescent = True, $analyses = <||>, $AnsatzColMemo = <||>,
-          $ClassifyMemo = <||>, $lrRZF = <||>}, body]];
+          $ClassifyMemo = <||>, $lrRZF = <||>}, pmtVerboseNest["ParallelMixedTower", body]]];
+
+(* The verbose trace, ParallelMixed`$VerboseLevel: the shared trace of the
+   integration methods (src/internal/algebraic/MethodVerbose.m) under the name
+   ParallelMixedTower.  The outermost descent opens it (pmtDescent), each solve
+   on a tower nests one level deeper.  Every wrapper holds its arguments, so a
+   trace site costs two comparisons while the trace is off. *)
+pmtVerboseQ::usage = "pmtVerboseQ[level] is True when ParallelMixed`$VerboseLevel (or an enclosing traced run) reaches level.";
+pmtVerboseQ[level_Integer] := MethodVerbose`TraceOnQ[ParallelMixed`$VerboseLevel, level];
+
+pmtVerbose::usage = "pmtVerbose[level, stage, items...] prints a stage of the ParallelMixedTower trace with its items (\"label\" -> value or a string) when the trace reaches level. HoldRest.";
+SetAttributes[pmtVerbose, HoldRest];
+pmtVerbose[level_Integer, stage_, items___] := If[pmtVerboseQ[level],
+  MethodVerbose`TraceEmit["ParallelMixedTower", MethodVerbose`TraceLevel[ParallelMixed`$VerboseLevel], stage, {items}]];
+
+pmtVerboseNest::usage = "pmtVerboseNest[label, body] is body one trace level deeper (MethodVerbose`TraceNest under the name ParallelMixedTower); with the trace on it ends with label's returned value, and at the outermost level the total CPU time. HoldRest.";
+SetAttributes[pmtVerboseNest, HoldRest];
+pmtVerboseNest[label_, body_] := MethodVerbose`TraceNest["ParallelMixedTower", ParallelMixed`$VerboseLevel, label, body];
+
+pmtVerboseOutcome::usage = "pmtVerboseOutcome[r] is r, a result of the surface or pair-form integrator; with the trace on a status list ({\"failed\", reason, ...} or {\"not elementary\", reason, ...}) is printed as a decline or a certificate with its reason (for {\"not elementary\", p, tau}: the residue tau at the prime p is not constant) and the stage it came after.";
+(* The traced definition carries the condition and the plain one is r itself:
+   after a $RecursionLimit overflow the evaluator rewrites each call once and
+   may leave a condition unevaluated, which then falls through to r -- never to
+   an unevaluated If around it (parallelmixedtower_tests). *)
+pmtVerboseOutcome[r_] /; TrueQ[pmtVerboseQ[1]] && MatchQ[r, {_String, ___}] := (
+    pmtVerbose[1, Switch[r[[1]], "failed", "Decline", "not elementary", "NonElementary", _, r[[1]]] <> " returned",
+      "reason" -> Which[
+        Length[r] >= 2 && StringQ[r[[2]]], r[[2]],
+        (* {"not elementary", p, tau}: Liouville's residue criterion *)
+        r[[1]] === "not elementary" && Length[r] >= 3,
+          "the residue " <> ToString[r[[3]], InputForm] <> " at the prime " <> ToString[r[[2]], InputForm] <> " is not a constant",
+        True, r[[1]]],
+      "after stage" -> MethodVerbose`TraceLastStage[],
+      If[pmtVerboseQ[2] && Length[r] >= 3, "data" -> Drop[r, 2], Sequence @@ {}]];
+  r);
+pmtVerboseOutcome[r_] := r;
+
+pmtVerboseTower::usage = "pmtVerboseTower[label, T] prints the mixed tower T with the trace on: its transcendental generators with their derivatives, the algebraic generator y^m = q, and the height of the tower.";
+pmtVerboseTower[label_String, T_Association] := pmtVerbose[1, label,
+  "transcendental generators" -> T["gens"], "derivatives D g" -> (First /@ T["derivs"]),
+  "algebraic generator" -> If[T["q"] === None, "none", "y^" <> ToString[T["m"]] <> " = " <> ToString[T["q"], InputForm]],
+  "height (generators + radical)" -> Length[T["gens"]] + If[T["q"] === None, 0, 1]];
 (* Padd[u, v], Pscale[s, u], Pmul[u, v, q], Pdiv[u, v, q]
    Arithmetic in L = K(y), y^2 = q, on pairs {a, b} = a + b y.
      Padd     componentwise sum;
@@ -3286,7 +3330,7 @@ pmtConfirmCertificate[f_, x_Symbol, r_] := Module[{c, ks},
      (a flattened radical replaces the kernel it is over), so there is no
      relation between generators to miss; every false certificate the review
      found had several (1/(x Log[x + Sqrt[x^2 + 1]]) keeps its own) *)
-  If[pmtGeneratorCount[f, x] <= 1, Return[r]];
+  If[pmtGeneratorCount[f, x] <= 1, pmtVerbose[1, "certificate stands (at most one transcendental kernel: no relation to miss)"]; Return[r]];
   c = If[FreeQ[f, Power[b_, _Rational] /; ! FreeQ[b, x]],
     Quiet[Risch`ElementaryIntegralQ[f, x]] === False,
     (* the package function directly: Integrate`Bronstein inside this stage
@@ -3294,16 +3338,19 @@ pmtConfirmCertificate[f_, x_Symbol, r_] := Module[{c, ks},
     (If[Head[Bronstein`BronsteinIntegrate[1, x]] === Bronstein`BronsteinIntegrate,
        Quiet[Integrate[x, x, Method -> "Bronstein"]]];
      MatchQ[Quiet[Bronstein`BronsteinIntegrate[f, x]], {"not elementary", ___}])];
+  pmtVerbose[1, "certificate confirmation by an independent decider (Risch`ElementaryIntegralQ / Bronstein)", "confirmed" -> c];
   If[c, r, {"failed", "non-elementarity not independently confirmed (tower generators not proven independent)", Rest[r]}]];
 
 ParallelIntegrateMixed[integrand0_, x_Symbol, opts : OptionsPattern[]] :=
-  pmtDescent[pmtConfirmCertificate[integrand0, x, pmtSurfaceBody[integrand0, x, opts]]];
+  pmtDescent[pmtVerboseOutcome[pmtConfirmCertificate[integrand0, x,
+    (pmtVerbose[1, "surface integrand", "f" -> integrand0, "x" -> x]; pmtSurfaceBody[integrand0, x, opts])]]];
 
 pmtSurfaceBody::usage = "pmtSurfaceBody[integrand, x, opts] is the body of the surface entry ParallelIntegrateMixed[integrand, x, opts] before its certificate confirmation (pmtConfirmCertificate).";
 pmtSurfaceBody[integrand0_, x_Symbol, opts : OptionsPattern[]] := Internal`CPUTimeConstrained[Check[Module[{bt, T, fpair, back, Y, res, surf, ok, sgn, den, branchUnit, surfC, fac, red, ownR, ks, integrand = integrand0},
   (* u = x^k first: the reduced integrand, if solved and verified for all
      complex x, is the answer; otherwise the normal path runs *)
   red = XPowerReduce[integrand0, x];
+  If[red =!= None, pmtVerbose[1, "pre-pass: u = x^k", "k" -> red[[1]], "reduced integrand" -> red[[2]]]];
   If[red =!= None,
     With[{g = ParallelIntegrateMixed[red[[2]], red[[3]], opts]},
       (* an internal error in the sub-call (a recursion overflow leaves the
@@ -3319,6 +3366,7 @@ pmtSurfaceBody[integrand0_, x_Symbol, opts : OptionsPattern[]] := Internal`CPUTi
   If[! TrueQ[$inKernelSub],
     Do[With[{ks = sub[integrand0, x]},
       If[ks =!= None,
+        pmtVerbose[1, "pre-pass: kernel substitution (" <> SymbolName[sub] <> ")", "image" -> ks[[1]], "new variable" -> ks[[2]]];
         With[{r = Block[{$inKernelSub = True},
                     Catch[Scan[Function[integ, With[{ri = integ[ks[[1]]]},
                         If[! MatchQ[ri, {"failed", ___}], Throw[ri, "ksub"]]]],
@@ -3352,6 +3400,7 @@ pmtSurfaceBody[integrand0_, x_Symbol, opts : OptionsPattern[]] := Internal`CPUTi
      radicals 0 (i)); the pieces come back to this method below, when the tower
      cannot be built *)
   ks = KummerSplit[integrand, x];
+  If[ks =!= None, pmtVerbose[1, "pre-pass: Kummer split (several flat radicands, one radical per piece)", "pieces" -> ks]];
   If[ks =!= None,
     With[{kr = KummerIntegrate[ks, integrand, x,
                  If[TransConsts[{integrand}, {x}] === {}, kummerIntegrators[x, opts], Take[kummerIntegrators[x, opts], 1]]]},
@@ -3362,6 +3411,8 @@ pmtSurfaceBody[integrand0_, x_Symbol, opts : OptionsPattern[]] := Internal`CPUTi
     If[ks =!= None, Return[KummerIntegrate[ks, integrand, x, Rest[kummerIntegrators[x, opts]]], Module]];
     Return[{"failed", "tower construction failed", integrand}]];
   {T, fpair, back, Y} = bt;
+  pmtVerboseTower["mixed tower built (BuildTower, structure theorem)", T];
+  pmtVerbose[1, "integrand on the tower", "pair (f0, f1), f = f0 + f1 y" -> fpair, "back-substitution" -> back];
   den = VanishingDenominator[fpair, back, x];
   If[den =!= None, Return[{"failed", "integrand undefined: a denominator vanishes identically (dependent generators)", den}]];
   If[OptionValue["Verbose"],
@@ -3400,6 +3451,9 @@ pmtSurfaceBody[integrand0_, x_Symbol, opts : OptionsPattern[]] := Internal`CPUTi
     BudgetOf[$ParallelMixedVerifyBudget, defaultVerifyBudget], 0];
   fac = branchUnit[surf];                 (* a Module local: a stale global
                                               value must never pass the gate *)
+  pmtVerbose[1, "verification: PossibleZeroQ[D[F, x] - u f], x complex, u in {1, -1, I, -I}",
+    "unit u" -> If[fac === 0, "none (not verified)", 1/fac], "leaves of F" -> LeafCount[surf]];
+  pmtVerbose[2, "the surface answer", "F" -> surf];
   (* Second embedding of the constant field.  The ansatz is solved over Q(i) (or
      a number field containing it), and NOTHING in the linear algebra chooses
      between the two embeddings i -> +-i: both give a solution, and only one of
@@ -3442,6 +3496,7 @@ pmtSurfaceBody[integrand0_, x_Symbol, opts : OptionsPattern[]] := Internal`CPUTi
     If[FreeQ[surf, _Complex], Return[{"failed", "verification failed"}]];
     surfC = surf /. Complex[re_, im_] :> Complex[re, -im];
     fac = branchUnit[surfC];
+    pmtVerbose[1, "verification of the conjugate embedding (i -> -i)", "unit u" -> If[fac === 0, "none (not verified)", 1/fac]];
     If[fac === 0 || FreeQ[{1, -1, I, -I}, fac], Return[{"failed", "verification failed"}]];
     surf = surfC];
   If[fac =!= 1, surf = fac surf];
@@ -3529,13 +3584,14 @@ TransConsts[exprs_, gens_] := Union[Join[
 (* the pair-form entry point.  No non-elementarity certificate is issued when the coefficient
    field has transcendental constants (parameters, E, Pi, Log[2]): the unit and S'-unit
    searches are complete over a number field only *)
-ParallelIntegrateMixed[f00_List, T0_Association, opts : OptionsPattern[]] := pmtDescent @ Module[{trans, r = {"failed", "internal error: no result"}},
+ParallelIntegrateMixed[f00_List, T0_Association, opts : OptionsPattern[]] := pmtDescent @ pmtVerboseNest["solve on the tower", pmtVerboseOutcome @ Module[{trans, r = {"failed", "internal error: no result"}},
+  pmtVerboseTower["tower (pair form)", T0];
   trans = TransConsts[{f00, T0["derivs"], T0["q"]}, T0["gens"]];
   (* r starts as a failure tuple, so an interrupted assignment can never
      return the bare local r$NNN *)
   r = iParallelIntegrateMixed[f00, T0, opts];
   If[trans =!= {} && ListQ[r] && r[[1]] === "not elementary",
-    {"failed", "certificate withheld: transcendental constants in the coefficient field", trans, r}, r]];
+    {"failed", "certificate withheld: transcendental constants in the coefficient field", trans, r}, r]]];
 
 iParallelIntegrateMixed[f00_List, T0_Association, opts : OptionsPattern[ParallelIntegrateMixed]] := Module[
   {f0 = f00, T = T0, r, split = OptionValue["SplitSpecials"], se, gq, isConic, isQuartic, res, T2, f2, back, r2, failedQ, g0, r0, rational},
@@ -3575,10 +3631,12 @@ iParallelIntegrateMixed[f00_List, T0_Association, opts : OptionsPattern[Parallel
          arithmetic over that field is not certified *)
       If[! ListQ[r2], Return[r2 /. back, Module], If[r2[[1]] === "not elementary" && rational, Return[r2, Module]]]]];
   (* 1. the base run, with the tower specials over Q *)
+  pmtVerbose[1, "rung: base run (specials over Q)"];
   r = Catch[iPIM[f0, T, "SplitSpecials" -> (split === True), opts], "PIM"];
   (* 2. the exponents of tower specials absent from the denominator are a
         guessed input (Remark 9.1): retry with exponents 1 and 2 *)
   Do[If[ListQ[r] && r[[1]] === "failed" && r[[2]] === "no solution within bounds" && MemberQ[r, "guess"] && OptionValue["Bounds"] === None,
+      pmtVerbose[1, "rung: retry with special exponent " <> ToString[se] <> " (guessed bounds, Remark 9.1)"];
       r = Catch[iPIM[f0, T, "SplitSpecials" -> (split === True), "SpecialExponent" -> se, opts], "PIM"]],
     {se, {1, 2}}];
   (* 3. a conic with a rational point: parametrise it away BEFORE any work
@@ -3594,6 +3652,7 @@ iParallelIntegrateMixed[f00_List, T0_Association, opts : OptionsPattern[Parallel
       If[! ListQ[r2], Return[r2 /. back, Module], If[r2[[1]] === "not elementary" && rational, Return[r2, Module]]]]];
   (* 4. specials split over the algebraic closure, with the exponent retries of 2 *)
   If[split === Automatic && ListQ[r] && r[[1]] === "failed" && r[[2]] === "no solution within bounds" && MemberQ[r, "splittable"],
+    pmtVerbose[1, "rung: specials split over the algebraic closure"];
     r = Catch[iPIM[f0, T, "SplitSpecials" -> True, opts], "PIM"];
     Do[If[ListQ[r] && r[[1]] === "failed" && r[[2]] === "no solution within bounds" && MemberQ[r, "guess"] && OptionValue["Bounds"] === None,
         r = Catch[iPIM[f0, T, "SplitSpecials" -> True, "SpecialExponent" -> se, opts], "PIM"]],
@@ -4276,7 +4335,7 @@ iPIM[f0_, T_, OptionsPattern[ParallelIntegrateMixed]] := Module[
    Y, f, dlcm, detLogs = {}, unkLogs = {}, rootLogs = {}, pfParts = {}, denv = 1, fl, p, mult, branch, eta, delta, special,
    eP, vP, Dp, tp, texpr, pts, taus, cert, done, seen, cand, rem, ld, nb, db, monos, cs0, cs1,
    V, EE, betas, eqs, unks, sol, sub, frees, y, surf, I0, split = OptionValue["SplitSpecials"], splittable, newLogs, PP, rts, torsion = {}, got, tinf, lower, nonconst, units = {}, unitsComplete = True, uu0, certd, gammas, B, r2, g0, sunits, sols, uuS, sexp = OptionValue["SpecialExponent"], gstar, a2, b2, c2, disc, s2, s, ok, pend, uu, tv,
-   pendingClasses = {}, rc, gDir, classes, principal, groups, found, unrealised, sysK, neq, A, key, unitsBase, sunitsAll, spec, tau, cv, tauHi, exps, proved = False, curve, typeE, T0, Dp0, infd, lrTerms, lrL, lrRat},
+   pendingClasses = {}, rc, gDir, classes, principal, groups, found, unrealised, sysK, neq, A, key, unitsBase, sunitsAll, spec, tau, cv, tauHi, exps, proved = False, curve, typeE, T0, Dp0, infd, lrTerms, lrL, lrRat, pmtT0},
   Y = Unique["y"];
   nc = If[q === None, 1, T["n"]];                      (* coordinates carrying the integrand *)
   f = TPad[T, f0]; f = Table[If[i > nc, 0, Can[f[[i]]]], {i, T["n"]}];
@@ -4296,6 +4355,11 @@ iPIM[f0_, T_, OptionsPattern[ParallelIntegrateMixed]] := Module[
      the S'-units over them, once per variant *)
   {unkLogs, sunitsAll} = AnalysisSpecials[key, split === True, verbose];
   units = Join[sunitsAll, unitsBase];
+  pmtVerbose[1, "analysis (Steps 1-14 of Algorithm 4: primes, residues, their realisation, specials, units)",
+    "determined logarithms {c, logand}" -> Length[detLogs], "RootSum logands" -> Length[rootLogs],
+    "special logands (candidate special primes)" -> (First /@ unkLogs), "units and S'-units" -> Length[units],
+    "unit group complete" -> unitsComplete, "residual (after the determined logarithms)" -> rem];
+  pmtVerbose[2, "analysis details", "determined logarithms" -> detLogs, "RootSum logands" -> rootLogs, "units" -> (First /@ units)];
 
   (* Step 15 by Algorithm 6: the special exponents and the degree bounds from
      the shift of the derivation at every place, proved where Proposition
@@ -4313,6 +4377,13 @@ iPIM[f0_, T_, OptionsPattern[ParallelIntegrateMixed]] := Module[
   gammas = Table[gamma[i], {i, Length[units]}];
   betas = Table[beta[i], {i, Length[unkLogs]}];
   unks = Join[Flatten[css], gammas, betas];
+  pmtVerbose[1, "ansatz (Step 15, Algorithm 6): V = Sum c_k monomial/D, plus gamma_i Log[unit_i] + beta_i Log[special_i]",
+    "denominator D" -> denv, "degree bounds" -> bounds, "bounds proved (Prop. 8.11)" -> proved,
+    "special exponents" -> exps, "candidate logarithms (units, S'-units)" -> Length[units],
+    "candidate special logands" -> Length[unkLogs],
+    "unknowns" -> ToString[Length[unks]] <> " (" <> ToString[Length[Flatten[css]]] <> " coefficients, " <>
+       ToString[Length[gammas]] <> " unit logs, " <> ToString[Length[betas]] <> " special logs)"];
+  pmtT0 = If[pmtVerboseQ[1], TimeUsed[], 0];
   (* the system is linear in the unknowns: every basis element of the ansatz
      (a monomial over D_v, a unit or S'-unit logand, a special logand)
      contributes an unknown-free column, and the assembly and the solve run
@@ -4336,6 +4407,10 @@ iPIM[f0_, T_, OptionsPattern[ParallelIntegrateMixed]] := Module[
     sol = If[eqs === {}, {{}}, Quiet[Solve[Thread[eqs == 0], unks], Solve::svars]],
     neq = sysK["neq"];
     sol = If[sysK["sub"] === None, {}, {sysK["sub"]}]];
+  pmtVerbose[1, "linear system (" <> If[sysK === $Failed, "Expr route: Together, Solve", "over one number field: AnsatzSystem, exact row reduction"] <> ")",
+    "size" -> ToString[neq] <> " equations x " <> ToString[Length[unks]] <> " unknowns",
+    "solve CPU seconds" -> MethodVerbose`TraceSeconds[TimeUsed[] - pmtT0],
+    "result" -> If[sol === {}, "no solution", "solved"]];
   If[verbose, Print["  ansatz: bounds ", bounds, ", ", Length[unks], " unknowns (", Length[Flatten[css]], " coefficients, ",
     Length[gammas], " unit/S'-unit logs, ", Length[betas], " special logs), ", neq, " equations; ",
     If[sol === {}, "no solution", "solved"]]];
@@ -4368,6 +4443,7 @@ iPIM[f0_, T_, OptionsPattern[ParallelIntegrateMixed]] := Module[
            part of the dispatch that selects the classical single-generator,
            degree-2-curve arm *)
         If[Length[gens] == 1 && q =!= None && m == 2 && T["derivs"][[1]] === {1, 0}, ResidueFree[T, rem, Y], VerifiedResidueFree[rem, T]],
+      pmtVerbose[1, "no solution at proved bounds with a complete logand set: a certificate (Proposition 9.2(b))"];
       Throw[{"not elementary",
         If[q =!= None,
           "holomorphic remainder: residual second-kind differential is not exact (every bound in force is proved)",
@@ -4381,6 +4457,9 @@ iPIM[f0_, T_, OptionsPattern[ParallelIntegrateMixed]] := Module[
     sub = Join[sub, Thread[frees -> 0]] /. (a_ -> b_) :> (a -> (b /. Thread[frees -> 0]));
     If[AnyTrue[EE, Can[# /. sub] =!= 0 &], Throw[{"failed", "internal: solution does not verify", bounds}, "PIM"]]];
 
+  pmtVerbose[1, "solution", "rational part V" -> (Can /@ (V /. sub)),
+    "log coefficients gamma, beta" -> ((gammas /. sub) ~Join~ (betas /. sub))];
+  pmtVerbose[2, "the solution's substitution", "sub" -> sub];
   y = If[q =!= None, q^(1/m), None];
   surf[u_] := If[q === None, u[[1]], Sum[TPad[T, u][[i + 1]] y^i/T["E"][[i + 1]], {i, 0, T["n"] - 1}]];
   (* the logarithmic part, its conjugate pairs collapsed to real logarithms, arctangents
@@ -4390,6 +4469,8 @@ iPIM[f0_, T_, OptionsPattern[ParallelIntegrateMixed]] := Module[
     Table[{betas[[i]] /. sub, unkLogs[[i, 1]]}, {i, Length[unkLogs]}]];
   {lrL, lrRat} = LogToReal[lrTerms, Can /@ (V /. sub), f, T, Y, verbose];
   I0 = surf[lrRat] + If[q === None, lrL, lrL /. Y -> y] + Total[rootLogs];
+  pmtVerbose[1, "presentation: real form of the logarithmic part (LogToReal, Rioboo; logrewrite.m)",
+    "log terms" -> Length[lrTerms], "leaves of the logarithmic part" -> LeafCount[lrL], "answer on the tower" -> I0];
   I0];
 
 (* the real form of the logarithmic part (Rioboo): a post-processing layer in its own file,

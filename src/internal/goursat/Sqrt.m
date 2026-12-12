@@ -129,6 +129,8 @@ conicPiece[Fm_, X_, vfac_, R_, t_, y_] := Module[
   rho = gK[(G /. x -> xm) D[xm, m]/vm];
   v = vfac y;
   mt = gK[Switch[kind, "v", v, "root", v/(X - data), "euler", v - data X]];
+  ggVerbose[1, "conic descent: Integral G(x) dx/v on v^2 = Q(x), x = X(t), uniformised (" <> kind <> ")",
+    "Q(x)" -> Q, "uniformiser m(t, y)" -> mt, "reduced rational integrand rho(m)" -> rho];
   {ratInt[rho, m] /. m -> mt,
    <|"X" -> gK[X], "rho" -> rho, "m" -> mt, "kind" -> kind|>}];
 
@@ -137,6 +139,8 @@ goursatPiece[Fm_, L_, N1_, M1_, R_, t_, y_] := Module[{X, Dn},
   If[!isZero[L],
     {X, Dn} = {(L t^2 - M1)/(L t - N1), L t - N1},      (* X = t + S(t) *)
     {X, Dn} = {(t - M1/(2 N1))^2, 1}];
+  ggVerbose[1, "Goursat involution (Moebius map) S(t) = (N t - M)/(L t - N)", "S(t)" -> gK[(N1 t - M1)/(L t - N1)],
+    "order" -> 2, "anti-invariant part F_m" -> Fm, "descent X(t)" -> gK[X]];
   conicPiece[Fm, X, 1/Dn, R, t, y]];
 
 (* The invariant I = 12ae - 3bd + c^2 of R as a binary quartic; I = 0 iff the  *)
@@ -169,6 +173,8 @@ order3Reduce[F0_, R_, t_, y_] := Module[
   phi = coords[F0, {1, z, z^2}, X, t, x];
   Fel = gK[(phi[[2]] /. x -> X) z];
   If[Fel === 0, Return[{0, F0, {}}, Module]];
+  ggVerbose[1, "Goursat order-3 substitution (j = 0): z = (t - r)/(t - r'), X = z^3", "fixed points {r, r'}" -> {r, rp},
+    "order" -> 3, "eigencomponent phi1(X) z" -> Fel];
   {piece, info} = conicPiece[Fel, X, z/lin[rp, t]^2, R, t, y];
   {piece, gK[F0 - Fel], {Append[info, "order3FixedPoints" -> {r, rp}]}}];
 
@@ -181,6 +187,8 @@ cubicFieldBudget[] := 10;
 sqrtReduce[F_, R_, t_, y_] := Module[
   {th, res, trip, invs, rank, total = 0, log = {}, rem = F, L, N1, M1, S, Fm, piece, info},
   {res, trip} = involutionFamily[R, t, th];
+  ggVerbose[1, "square root: Klein four-group of involutions pairing the branch points", "resolvent cubic" -> res,
+    "irreducible (cubic-field reduction)" -> AnyTrue[FactorList[res], Exponent[#[[1]], th] == 3 &]];
   If[AnyTrue[FactorList[res], Exponent[#[[1]], th] == 3 &],
     (* bounded: past cubicFieldBudget[] seconds the elementary part stays an    *)
     (* unevaluated integral, as in goursat.py                                     *)
@@ -223,5 +231,6 @@ sqrtSecondLevel[F0_, R_, t_, y_, depth_] := Module[
   Phi = descend[F0, H/R, t, x];
   sol = solveIdentity[T^2 - a3 H^3 - a1 H R^2 - a0 R^3, {a3, a1, a0}, t];
   R2 = Expand[(a3 /. sol) Xs^3 + (a1 /. sol) Xs + (a0 /. sol)];
-  sub = goursatIntegrate[gK[-(Phi /. x -> Xs)], R2, Xs, 1/2, Ys, depth + 1];
+  ggVerbose[1, "second level (square root): X = H/R, Y = T/(R y), Y^2 = R2(X)", "R2" -> R2];
+  sub = ggVerboseNest["second level", goursatIntegrate[gK[-(Phi /. x -> Xs)], R2, Xs, 1/2, Ys, depth + 1]];
   {sub, {Xs -> gK[H/R], Ys -> T/(R y)}}];

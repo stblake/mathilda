@@ -105,12 +105,15 @@ redScalar[subs_, p_, c_] := ffReduce[p, Together[c /. subs]];
 candidateN[K0_, K_, p1_, q1_, r_, n_, m_, members_, minpoly_, Nmax_] := Module[
   {s = 0, d0 = 0, dqz, reds, caps, ords, found, L, p = 3, k = 0, o},
   If[n >= 3,
+    gVerbose[1, "N by the Riemann-Hurwitz bound (n >= 3)", "n" -> n];
     Do[dqz = Which[
          mem[[3]] =!= None, pDeg[mem[[3]]],
          KeyExistsQ[$gMemo, {"qzdeg", qzKey[K0, minpoly, mem[[1]]]}], $gMemo[{"qzdeg", qzKey[K0, minpoly, mem[[1]]]}],
          True, pDeg[fibreRadical[K, p1, q1, r, n, m, mem[[1]]]]];
        s += dqz; d0 += mem[[2]] dqz, {mem, members}];
     If[d0 == 0, Return[{{}, True}, Module]];
+    gVerbose[1, "Riemann-Hurwitz: N <= (2 g - 2 + n s)/((n - 2) d0)", "2g - 2" -> genus2m2[K0, r, n], "s" -> s, "d0" -> d0,
+      "bound" -> Quotient[genus2m2[K0, r, n] + n s, (n - 2) d0]];
     Return[{Range[1, Quotient[genus2m2[K0, r, n] + n s, (n - 2) d0]], True}, Module]];
   (* n = 2.  The reference computes N_p at one good prime and then at a      *)
   (* second, each by trying N = 1, 2, ... up to the Weil bound (~p^genus: its  *)
@@ -141,6 +144,10 @@ candidateN[K0_, K_, p1_, q1_, r_, n_, m_, members_, minpoly_, Nmax_] := Module[
      If[FreeQ[ords, None], Break[]],
      {Nn, 1, Max[caps]}];
   found = Select[Transpose[{#[[1]]["p"] & /@ reds, ords}], #[[2]] =!= None &];   (* {p, N_p} *)
+  gVerbose[1, "orders modulo good primes (n = 2)", "good primes" -> (#[[1]]["p"] & /@ reds), "search caps" -> caps,
+    "N_p" -> ords];
+  If[Length[found] >= 2,
+    gVerbose[1, "Corollary 6.6 valuation test", "{p, N_p}" -> found, "torsion compatible" -> torsionCompatibleQ[found]]];
   If[found === {}, Return[{{}, False}, Module]];
   If[Length[found] >= 2 && !torsionCompatibleQ[found], Return[{{}, True}, Module]];
   L = LCM @@ found[[All, 2]];

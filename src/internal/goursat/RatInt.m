@@ -125,7 +125,9 @@ ratInt[rho0_, m_] := Module[{rho, P, routes},
   routes = If[FreeQ[rho, _Root] && residueFieldSmallQ[rho, m],
     {"Integrate", "RootSum"}, {"RootSum", "Integrate"}];
   Do[P = ratIntRoute[route, rho, m];
-     If[P =!= $Failed, Return[P, Module]],
+     If[P =!= $Failed,
+       ggVerbose[1, "reduced rational integral (RatInt.m, route " <> route <> ")", "rho" -> rho, "antiderivative" -> P];
+       Return[P, Module]],
     {route, routes}];
   ggDecline["rational integration"]];
 

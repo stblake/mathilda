@@ -14,21 +14,48 @@
 (* "GoursatFail".  class is "Decline" (out of scope, a resource bound, or a    *)
 (* sub-step that sympy would leave unevaluated) or "Internal" (an invariant    *)
 (* of the algorithm failed -- always a bug, reported by the test harness).     *)
-ggThrow[class_String, reason_String] := Throw[ggFail[class, reason], "GoursatFail"];
+ggThrow[class_String, reason_String] := (ggVerboseFail[class, reason]; Throw[ggFail[class, reason], "GoursatFail"]);
 ggDecline[reason_String] := ggThrow["Decline", reason];
 ggInternal[reason_String] := ggThrow["Internal", reason];
 
 (* ---- tracing -------------------------------------------------------------- *)
 (* stage[label, e] evaluates e; with GeneralisedGoursat`$GoursatDebug True it   *)
-(* also prints the label and the wall time to stderr.                           *)
+(* also prints the label and the wall time to stderr, and at trace level 2      *)
+(* (GeneralisedGoursat`$VerboseLevel) the label and the value it returned.      *)
 SetAttributes[stage, HoldRest];
-stage[label_String, e_] := If[TrueQ[GeneralisedGoursat`$GoursatDebug],
+stage[label_String, e_] := Which[
+  TrueQ[GeneralisedGoursat`$GoursatDebug],
   Module[{tt, v},
     WriteString["stderr", "GeneralisedGoursat: ", label, " ...\n"];
     {tt, v} = AbsoluteTiming[e];
     WriteString["stderr", "GeneralisedGoursat: ", label, " ", ToString[NumberForm[tt, {6, 3}]], " s\n"];
     v],
-  e];
+  ggVerboseQ[2], ggVerboseValue[2, label, e],
+  True, e];
+
+(* The verbose trace, GeneralisedGoursat`$VerboseLevel: the shared trace of the *)
+(* integration methods (src/internal/algebraic/MethodVerbose.m) under the name   *)
+(* GeneralisedGoursat.  Every wrapper holds its arguments, so a trace site costs *)
+(* two comparisons while the trace is off.                                      *)
+ggVerboseQ::usage = "ggVerboseQ[level] is True when GeneralisedGoursat`$VerboseLevel (or an enclosing traced run) reaches level.";
+ggVerboseQ[level_Integer] := MethodVerbose`TraceOnQ[GeneralisedGoursat`$VerboseLevel, level];
+
+ggVerbose::usage = "ggVerbose[level, stage, items...] prints a stage of the GeneralisedGoursat trace with its items (\"label\" -> value or a string) when the trace reaches level. HoldRest.";
+SetAttributes[ggVerbose, HoldRest];
+ggVerbose[level_Integer, stage_, items___] := If[ggVerboseQ[level],
+  MethodVerbose`TraceEmit["GeneralisedGoursat", MethodVerbose`TraceLevel[GeneralisedGoursat`$VerboseLevel], stage, {items}]];
+
+ggVerboseValue::usage = "ggVerboseValue[level, stage, expr] is expr; at that trace level its value and leaf count are printed under the stage. HoldRest.";
+SetAttributes[ggVerboseValue, HoldRest];
+ggVerboseValue[level_Integer, stage_, expr_] :=
+  MethodVerbose`TraceValue["GeneralisedGoursat", GeneralisedGoursat`$VerboseLevel, level, stage, expr];
+
+ggVerboseNest::usage = "ggVerboseNest[label, body] is body one trace level deeper (MethodVerbose`TraceNest under the name GeneralisedGoursat); with the trace on it ends with label's returned value, and at the outermost level the total CPU time. HoldRest.";
+SetAttributes[ggVerboseNest, HoldRest];
+ggVerboseNest[label_, body_] := MethodVerbose`TraceNest["GeneralisedGoursat", GeneralisedGoursat`$VerboseLevel, label, body];
+
+ggVerboseFail::usage = "ggVerboseFail[class, reason] prints a decline or internal failure of the GeneralisedGoursat trace with the stage it came after.";
+ggVerboseFail[cls_String, reason_] := MethodVerbose`TraceFail["GeneralisedGoursat", GeneralisedGoursat`$VerboseLevel, cls, reason, None];
 
 (* ---- canonical forms ----------------------------------------------------- *)
 (* K: canonical form of a rational function over Q(algebraic numbers, and     *)

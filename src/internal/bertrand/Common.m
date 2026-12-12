@@ -21,6 +21,39 @@ btOption["RootSumTime"] = 10;
 btOption["JumpCheckTime"] = 3;
 btOption["MaxMultiple"] = 10000;
 
+(* -------------------------------------------------------------------------- *)
+(* The verbose trace, Bertrand`$VerboseLevel: the shared trace of the         *)
+(* integration methods (src/internal/algebraic/MethodVerbose.m) under the     *)
+(* name Bertrand.  Bertrand runs on Trager's machinery (canonicalForm,        *)
+(* realForm, the failure protocol), so its entry (btDescent) turns            *)
+(* Trager`$VerboseLevel off for its duration: Trager's flag no longer traces  *)
+(* Bertrand, while Bertrand's own trace, when on, is inherited by that        *)
+(* machinery and shows its stages (and every throw) under Bertrand's.        *)
+(* -------------------------------------------------------------------------- *)
+
+btVerboseQ::usage = "btVerboseQ[level] is True when Bertrand`$VerboseLevel (or an enclosing traced run) reaches level.";
+btVerboseQ[level_Integer] := MethodVerbose`TraceOnQ[Bertrand`$VerboseLevel, level];
+
+btVerbose::usage = "btVerbose[level, stage, items...] prints a stage of the Bertrand trace with its items (\"label\" -> value or a string) when the trace reaches level. HoldRest: nothing after level is evaluated while the trace is off.";
+SetAttributes[btVerbose, HoldRest];
+btVerbose[level_Integer, stage_, items___] := If[btVerboseQ[level],
+  MethodVerbose`TraceEmit["Bertrand", MethodVerbose`TraceLevel[Bertrand`$VerboseLevel], stage, {items}]];
+
+btDescent::usage = "btDescent[body] is the entry scope of BertrandIntegrate: Trager`$VerboseLevel off (Trager's flag does not trace Bertrand), Trager's per-descent memos (tragerDescent), and the Bertrand trace one level deeper (MethodVerbose`TraceNest: with Bertrand`$VerboseLevel on it ends with the value returned and the total CPU time). HoldAll.";
+SetAttributes[btDescent, HoldAll];
+btDescent[body_] := Block[{Trager`$VerboseLevel = False},
+  tragerDescent[MethodVerbose`TraceNest["Bertrand", Bertrand`$VerboseLevel, "BertrandIntegrate", body]]];
+
+btVerboseContinuous::usage = "btVerboseContinuous[F, expr] is expr, the shared continuity repair of the answer F (btContinuous); with the trace on it prints whether a repair was kept, with the leaf counts. HoldRest.";
+SetAttributes[btVerboseContinuous, HoldRest];
+btVerboseContinuous[F_, expr_] := If[!btVerboseQ[1], expr,
+  With[{H = expr},
+    btVerbose[1, "presentation: continuity repair (btContinuous: RootSumPresent`PresentContinuous / PresentRootSums)",
+      If[H === F, "unchanged (no ArcTan jump or RootSum to repair, or no verified repair)",
+        "kept: " <> ToString[LeafCount[F]] <> " -> " <> ToString[LeafCount[H]] <> " leaves"],
+      If[btVerboseQ[2] && H =!= F, "form" -> H, Sequence @@ {}]];
+    H]];
+
 btDeg::usage = "btDeg[p, x] is the degree of the polynomial p in x, -Infinity for 0.";
 btDeg[p_, x_Symbol] := With[{q = Expand[p]}, If[q === 0, -Infinity, Exponent[q, x]]];
 

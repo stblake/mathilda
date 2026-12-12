@@ -49,8 +49,9 @@ btOrbitLogPart[P_, Q_, f_, x_Symbol, R_, Z_Symbol] := Catch[
         of = btOrbitField[qk[[1]], Z, t]; F = of["F"]; al = of["alpha"];
         H = btResidueDivisor[F, P, Q, f, al, x];
         n = catchTrager[btTorsionOrders[F, f, {H}, x]];
-        If[!ListQ[n], Throw[$Failed, "btOrbit"]];
+        If[!ListQ[n], btVerbose[1, "orbit construction abandoned (an orbit divisor of infinite order)", "q(Z)" -> qk[[1]]]; Throw[$Failed, "btOrbit"]];
         n = First[n];
+        btVerbose[1, "orbit of the residues (Orbit.m): one divisor over Q(alpha)", "q(Z)" -> qk[[1]], "order" -> n];
         gen = btGenerator[F, H[[1]], H[[2]], n, f, x];
         If[gen === None, Throw[$Failed, "btOrbit"]];
         <|"q" -> qk[[1]], "Z" -> Z, "F" -> F, "c" -> kc[F, qk[[2]] al/n], "u" -> gen[[1]], "v" -> gen[[2]]|>]] /@
@@ -112,6 +113,7 @@ btFactorDivisor[K_Association, P_, Q_, f_, fk_, Z_Symbol, x_Symbol] := Module[{Q
 
 btTraceCertificate::usage = "btTraceCertificate[P, Q, f, x, R, Z] looks for a non-elementarity proof of P/(Q w) dx over the field of ONE residue: for each orbit factor q of R (btOrbitFactors) and gamma its root, each trace functional lambda_g, g = gamma^j, gives the divisor Sum lambda_k Delta(f_k) over Q(gamma) (f_k the factors of R over Q(gamma), one of each +- pair, even ones dropped), which must be torsion if the integral is elementary. A divisor of infinite order throws the certificate (btTorsionOrders); otherwise Null, no verdict.";
 btTraceCertificate[P_, Q_, f_, x_Symbol, R_, Z_Symbol] := Module[{},
+  btVerbose[1, "trace certificate (Orbit.m): trace functionals over the field of one residue", "R(Z)" -> R];
   Do[
     Module[{t = Unique["t"], of, K, gm, d, facs, reps = {}, used = {}, fn, lam, ed, divs},
       of = btOrbitField[qk[[1]], Z, t]; K = of["F"]; gm = of["alpha"]; d = Exponent[qk[[1]], Z];

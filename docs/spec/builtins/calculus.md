@@ -5725,6 +5725,269 @@ An excerpt of the level-1 trace of
       total CPU seconds = 0.473
 ```
 
+### Tracing the integration methods: `$VerboseLevel` (unreleased: method verbose levels)
+
+Four more methods trace their runs the way `Trager`$VerboseLevel` does, each under its own
+symbol in its package's context:
+
+| Symbol | Method |
+|---|---|
+| `Bertrand`$VerboseLevel` | `Method -> "Bertrand"` and the cascade's Bertrand stage |
+| `GeneralisedGoursat`$VerboseLevel` | `Method -> "GeneralisedGoursat"` and its cascade stage |
+| `GeneralisedGunther`$VerboseLevel` | `Method -> "GeneralisedGunther"` and its cascade stage |
+| `ParallelMixed`$VerboseLevel` | `Method -> "ParallelMixedTower"`, its cascade stage and the special-function stage |
+
+All four share Trager's semantics. They also share its code:
+`src/internal/algebraic/MethodVerbose.m` (package `MethodVerbose``) holds the printing,
+nesting, clock and elision. Each method keeps a few `HoldRest` wrappers that pass the
+method's name and the value of its level symbol. Trager's own helpers (`tragerVerbose`,
+`tragerVerboseNest`, ...) are now wrappers on the same functions, under their old names.
+
+- **Levels.**
+  - `False` or `0` (the default): nothing is printed. Every trace site holds its arguments,
+    so nothing is computed either. The off cost of a site is two comparisons:
+    `v =!= False`, and no enclosing traced run.
+  - `True` or `1`: one header per stage with its key results and the CPU seconds since the
+    previous line, indented by depth.
+  - `2`: also the intermediate objects. GeneralisedGoursat and GeneralisedGunther then print
+    every internal `stage[...]` with its value and leaf count.
+- **Elision.** Below level 2, a value longer than 240 characters is cut to its first 200
+  characters and its leaf count. A package's private symbols print without their context:
+  `x$67`, not ``GeneralisedGoursat`Private`x$67``.
+- **Failures.** A decline or a certificate prints its class, its reason and the stage it
+  came after.
+- **Total.** The outermost level ends with the value returned and the total CPU seconds.
+- **Output.** Output is `Print`, so `Quiet` does not silence it. The answer is the same at
+  every level.
+
+**Nesting.** While a traced method runs, its level is inherited by every method it calls
+(`MethodVerbose`$TraceActive`). So another method's machinery prints its sub-stages under
+the caller's, indented one level more and printed once, without that method's flag:
+
+- Trager's presentation pipeline under `GuntherPresent`.
+- Trager's verification of a Bertrand candidate.
+- A Trager descent called from ParallelMixedTower's Kummer pieces.
+
+Bertrand runs on Trager's machinery: `canonicalForm`, `realForm`, and the failure protocol
+`throwDecline` / `throwNonElementary`. So `Trager`$VerboseLevel` used to trace it in the
+cascade. Bertrand's entry (`btDescent`) now turns Trager's flag off for the run, and
+Bertrand is traced only by `Bertrand`$VerboseLevel`. Trager's flag still traces nothing of a
+GeneralisedGunther run: Trager's presentation pipeline traces itself only inside a traced
+run.
+
+**GeneralisedGoursat.** The run prints, in order:
+
+- The classification: Sqrt / Cbrt / Qrt, the radicand, the eigencomponents.
+- For each component, its Hermite reduction.
+- The symmetry reduction:
+  - for a square root, Goursat's involutions as Moebius maps `S(t)`, each with its conic
+    descent `X(t)`, the uniformiser and the reduced rational integrand;
+  - the order-3 substitution when j = 0;
+  - for a cube root, the Hessian-root uniformisers;
+  - for a fourth root, the binomial uniformisers.
+- The residual's Hermite reduction and its kind (zero, second kind: a certificate, or third
+  kind), and the second level.
+- The chain-rule verification of the deferred answer (`Verify.m`).
+- The rational integrals (`RatInt.m`) and the map back to `x`.
+- Under `GoursatPresent`, the presentation candidates with their leaf counts, which ones
+  verify, and the continuity repair.
+
+The answered case below is `Integrate[(t^2 - 1)/((t^2 + 1) Sqrt[t^4 + 1]), t, Method -> "GeneralisedGoursat"]`
+at level 1 (excerpt):
+
+```
+  GeneralisedGoursat: classification (Q(x, R^(1/n)))   [0.002 s]
+      type = Sqrt
+      R = 1 + t^4
+  GeneralisedGoursat: Hermite reduction (Hermite.m): F dt/y^k = d(A y^(n-k)) + (P + N/Ds) dt/y^k   [0.001 s]
+      A = 0
+      reduced P + N/Ds = (-1 + t^2)/(1 + t^2)
+  GeneralisedGoursat: Goursat involution (Moebius map) S(t) = (N t - M)/(L t - N)   [0.001 s]
+      S(t) = t^(-1)
+      order = 2
+      anti-invariant part F_m = (-1 + t^2)/(1 + t^2)
+      descent X(t) = (1 + t^2)/t
+  GeneralisedGoursat: conic descent: Integral G(x) dx/v on v^2 = Q(x), x = X(t), uniformised (euler)   [0.002 s]
+      Q(x) = -2 + x$67^2
+      uniformiser m(t, y) = (-1 - t^2 + y$3)/t
+      reduced rational integrand rho(m) = 2/(2 + m$67^2)
+  GeneralisedGoursat: Hermite reduction of the residual and its kind   [0.000 s]
+      kind = zero (elementary)
+  GeneralisedGoursat: verification (Verify.m): chain rule on the deferred answer   [0.005 s]
+      verified = True
+  GeneralisedGoursat: reduced rational integral (RatInt.m, route Integrate)   [0.002 s]
+      antiderivative = Sqrt[2]*ArcTan[m$67/Sqrt[2]]
+  GeneralisedGoursat: map back: the rational integrals in the uniformisers, read in x   [0.000 s]
+      antiderivative = Sqrt[2]*ArcTan[(-1 - t^2 + Sqrt[1 + t^4])/(Sqrt[2]*t)]
+  GeneralisedGoursat: GoursatIntegrate returns   [0.000 s]
+      total CPU seconds = 0.016
+  GeneralisedGoursat: presentation candidate   [0.005 s]
+      leaves = 31
+      verified = True
+  GeneralisedGoursat: GoursatPresent returns   [0.000 s]
+      value = -(Sqrt[2]*ArcTan[(Sqrt[2]*t)/(1 + t^2 + Sqrt[1 + t^4])])
+```
+
+`1/Sqrt[t^3 - 1]` prints `kind = second-kind (not exact, no residues: a certificate of
+non-elementarity)`. `1/Sqrt[t^5 + 1]` prints `Decline thrown`, `reason = unsupported
+radicand` and the stage it came after.
+
+**GeneralisedGunther.** The run prints, in order:
+
+- The field (`Field.m`): the radical, the base field (Q, Q(params) or Q(theta)) and the
+  eigencomponents.
+- For each twist j: the polynomial radicand, the Hermite step, a Moebius map for a pole at
+  infinity, and the residue polynomial's factors with their degrees.
+- For each fibre, the integer N:
+  - for n >= 3, the Riemann-Hurwitz bound with its terms;
+  - for n = 2, the good primes, the orders `N_p` and the valuation test of Corollary 6.6.
+- The Padé reconstruction of `u = A/(B y^j)` that succeeded (level 2 adds each N that did
+  not).
+- The remainder, the answer construction and the verification.
+- Under `GuntherPresent`, the passes of Trager's pipeline, indented, then the kept form.
+
+The answered case below is `Integrate[(x - 1)/((x + 2) Sqrt[x^3 - 1]), x, Method -> "GeneralisedGunther"]`
+at level 1 (excerpt):
+
+```
+  GeneralisedGunther: residues: the factors a(z) of the residue polynomial (lambda = residue^n)   [0.001 s]
+      factors = {4 + gz}
+  GeneralisedGunther: orders modulo good primes (n = 2)   [0.043 s]
+      good primes = {5, 7, 11}
+      N_p = {3, 3, 3}
+  GeneralisedGunther: Corollary 6.6 valuation test   [0.000 s]
+      torsion compatible = True
+  GeneralisedGunther: Pade reconstruction (Pade.m) of u = A/(B y^j) at N = 3   [0.004 s]
+      A = -2/3 + (4*x)/3 - (2*x^2)/3
+      B = 1
+  GeneralisedGunther: verification: PossibleZeroQ[D[F, x] - f] (x complex)   [0.008 s]
+      verified = True
+  GeneralisedGunther: GuntherIntegrate returns   [0.000 s]
+      value = RootSum[4 + #1^2 &, (Log[(-2/3 + (4*x)/3 - (2*x^2)/3)/Sqrt[-1 + x^3] - #1]*#1)/6 &]
+    Trager: presentation: realForm (presentReal)   [0.012 s]
+        kept: 49 -> 44 leaves
+    Trager: presentation: collectLogArgs   [0.013 s]
+        kept: 44 -> 21 leaves
+  GeneralisedGunther: GuntherPresent returns   [0.000 s]
+      value = (-2*ArcTan[(3*Sqrt[-1 + x^3])/(-1 + x)^2])/3
+```
+
+A decline prints the class and the reason of the throw. For example, `1/Sqrt[x^3 + 1]`
+prints `No (not a reduced sum of pullbacks) thrown`, `reason = holomorphic remainder is
+non-zero`.
+
+**Bertrand.** The run prints, in order:
+
+- The hyperelliptic model (`Model.m`): `f`, the genus, `w`. For an even degree it also
+  prints the Weierstrass point moved to infinity and the odd model.
+- The Hermite reduction `U`, `P`, `Q`.
+- The log part. Either:
+  - the per-orbit construction (each orbit's field and order), with the trace certificate;
+    or
+  - the Q-basis construction: `R(Z)`, the residue field, the residues and their Q-basis,
+    and the basis divisors in Mumford representation `{A, B}`.
+- Torsion by Cantor arithmetic: the good primes and the Weil bounds, then for each divisor
+  the order at the first prime and the candidate order at the second.
+- Each generator `u + v w`.
+- The residual check.
+- The candidates with their leaf counts, and their verification (Trager's check, indented
+  under Bertrand).
+- The continuity repair.
+
+The non-elementary case below is `Integrate[1/((x - 2) Sqrt[x^3 + 1]), x, Method -> "Bertrand"]`
+at level 1 (excerpt):
+
+```
+  Bertrand: hyperelliptic model (Model.m): f0 = A + B w, w^2 = f squarefree   [0.001 s]
+      f = 1 + x^3
+      genus = 1
+  Bertrand: basis divisors E_i in Mumford representation {A, B} (A | B^2 - f)   [0.001 s]
+      E = {{-2 + x, 3}}
+  Bertrand: torsion by Cantor arithmetic (Torsion.m): good primes (first two fix the order, the rest screen it)   [0.002 s]
+      primes = {5, 7, 11, 13, 17}
+  Bertrand: torsion order of E_1   [0.004 s]
+      order at p1 (p = 5) = 6
+      candidate order (killing it at p2 = 7; Infinity: none) = 6
+  Bertrand: generator of n E (LogPart.m: half-gcd of A^n and the Hensel lift; N(u + v w) = c A^n)   [0.008 s]
+      u = -270 + 162*x - 324*x^2 - 27*x^3
+      v = 162 + 162*x
+  Bertrand: residual check: P/(Q w) - Sum c dLog = T/w at g + 1 points   [0.000 s]
+      T vanishes = False
+  Bertrand: NonElementary thrown   [0.000 s]
+      reason = a nonzero holomorphic differential remains after the logarithmic part
+      after stage = residual check: P/(Q w) - Sum c dLog = T/w at g + 1 points
+  Bertrand: BertrandIntegrate returns   [0.000 s]
+      total CPU seconds = 0.020
+```
+
+**ParallelMixedTower.** The run prints, in order:
+
+- The pre-passes: `u = x^k`, a kernel substitution, the Kummer split.
+- The mixed tower built: its transcendental generators with their derivatives, the
+  algebraic generator `y^m = q`, and its height. The integrand is shown as a pair on the
+  tower.
+- Then, one level deeper, each solve on a tower:
+  - the rung of the retry ladder;
+  - the analysis: determined logarithms, RootSum logands, special logands, units and
+    S'-units;
+  - the ansatz: the denominator, the degree bounds and whether they are proved, the special
+    exponents, the candidate logarithms and special logands, and the unknown count;
+  - the linear system: its size, the route, the solve CPU seconds, and whether it was
+    solved;
+  - the solution;
+  - the real form of the logarithmic part.
+- The verification, with the branch unit `u` such that `D[F] = u f`.
+- For a certificate, its confirmation by an independent decider.
+- A decline or certificate, with its reason. A Liouville certificate names the non-constant
+  residue and its prime.
+
+The answered case below is `Integrate[Sqrt[x + Sqrt[x]], x, Method -> "ParallelMixedTower"]`
+at level 1 (excerpt):
+
+```
+  ParallelMixedTower: mixed tower built (BuildTower, structure theorem)   [0.004 s]
+      transcendental generators = {u28}
+      derivatives D g = {1/(2*u28)}
+      algebraic generator = y^2 = u28 + u28^2
+      height (generators + radical) = 2
+    ParallelMixedTower: ansatz (Step 15, Algorithm 6): V = Sum c_k monomial/D, plus gamma_i Log[unit_i] + beta_i Log[special_i]   [0.002 s]
+        denominator D = 1
+        degree bounds = {3}
+        bounds proved (Prop. 8.11) = True
+        unknowns = 9 (8 coefficients, 1 unit logs, 0 special logs)
+    ParallelMixedTower: linear system (over one number field: AnsatzSystem, exact row reduction)   [0.003 s]
+        size = 9 equations x 9 unknowns
+        solve CPU seconds = 0.003
+        result = solved
+    ParallelMixedTower: solution   [0.000 s]
+        rational part V = {0, (-3 + 2*u28 + 8*u28^2)/12}
+        log coefficients gamma, beta = {1/8}
+  ParallelMixedTower: verification: PossibleZeroQ[D[F, x] - u f], x complex, u in {1, -1, I, -I}   [0.006 s]
+      unit u = 1
+  ParallelMixedTower: ParallelMixedTower returns   [0.000 s]
+      value = (Sqrt[Sqrt[x] + x]*(-3 + 2*Sqrt[x] + 8*x))/12 + Log[1 + 2*Sqrt[x] + 2*Sqrt[Sqrt[x] + x]]/8
+      total CPU seconds = 0.022
+```
+
+The other cases print as follows:
+
+- `E^x/x` prints `NonElementary returned`, `reason = the residue ... at the prime x is not a
+  constant`, and then `certificate stands`.
+- A tower that cannot be built prints `Decline returned`, `reason = tower construction
+  failed`.
+
+The `"Verbose" -> True` option of `ParallelMixed`ParallelIntegrateMixed` is unchanged. It is
+the separate, SymPy-comparable trace of the research code.
+
+Tests: `bertrand_verbose_tests`, `goursat_verbose_tests`,
+`integrate_gunther_verbose_tests` and `parallelmixedtower_verbose_tests` (integrate-family).
+Each checks four things:
+
+- nothing is printed when the trace is off, including under Trager's flag;
+- the stage headers of answered, certified and declined cases;
+- the level-2 objects;
+- the answers are the same at levels 0, 1 and 2.
+
 ### Integrate`Bertrand
 
 `Integrate[f, x, Method -> "Bertrand"]` (and `Integrate\`Bertrand[f, x]`, which

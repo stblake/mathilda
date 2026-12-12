@@ -37,6 +37,7 @@
 (*     criterion alone is never reported as non-elementarity.                   *)
 (* ========================================================================== *)
 
+LoadModule["algebraic/MethodVerbose.m"];   (* the stage trace shared with the other integration methods *)
 BeginPackage["GeneralisedGoursat`", {"Mathilda`"}];
 
 GoursatIntegrate::usage = "GoursatIntegrate[f, x] is Integrate's Method -> \"GeneralisedGoursat\" stage. f must lie in Q(x, R^(1/n)) for a single squarefree polynomial radicand R with n in {2, 3, 4} (genus 1: deg R in {3, 4} for n = 2, {2, 3} for n = 3, a binomial quartic a(x - e)^4 + b for n = 4). It returns an antiderivative (verified by formal differentiation before it is returned), {\"not elementary\", partial, residual} when the remaining integral of residual is certified non-elementary (f = D[partial, x] + residual), or $Failed when it declines or cannot decide.";
@@ -65,6 +66,9 @@ GoursatPresent::usage = "GoursatPresent[f, r, x] is the result r of GoursatInteg
 GoursatRationalIntegrate::usage = "GoursatRationalIntegrate[rho, m] is the verified antiderivative of a rational function over Q(algebraic numbers) used by every reduction.";
 
 $GoursatDebug = False;
+
+$VerboseLevel::usage = "GeneralisedGoursat`$VerboseLevel traces the generalised Goursat reduction as Integrate[f, x, Method -> \"GeneralisedGoursat\"] or the Automatic cascade's GeneralisedGoursat stage runs it. False or 0 (the default): no output. True or 1: each stage with its key results and CPU seconds -- the classification of the integrand (Sqrt / Cbrt / Qrt, the radicand, the eigencomponents), each component's Hermite reduction, the symmetry reduction found (Goursat's involutions S(t) as Moebius maps with the conic descent X(t) and the reduced rational integrand, the order-3 substitution, the Hessian-root uniformisers of the cube root, the binomial uniformisers of the fourth root), the residual and its kind, the second level, the verdict, the rational integrals (RatInt.m) and the map back, the verification (Verify.m), the presentation candidates and continuity repair (Present.m) with their leaf counts, the answer -- indented by depth, long values cut to a leaf-count summary. 2: also the intermediate objects (every internal stage with its value, every value in full). A decline prints its reason and the stage it came after. Output by Print; the answer is the same at every level.";
+If[!ValueQ[$VerboseLevel], $VerboseLevel = False];
 
 Begin["`Private`"];
 
@@ -100,10 +104,16 @@ goursatIntegrate[F0_, R0_, t_, p_, y_, depth_] := Module[
   If[!((n == 2 && MemberQ[{3, 4}, d]) || (n == 3 && MemberQ[{2, 3}, d]) ||
        (n == 4 && quarticBinomial[R, t] =!= None)),
     ggDecline["unsupported radicand"]];
+  ggVerbose[1, "reduction of Integral F dt/y^" <> ToString[k] <> " on y^" <> ToString[n] <> " = R" <>
+      If[depth > 0, " (second level, depth " <> ToString[depth] <> ")", ""],
+    "kind" -> Switch[n, 2, "Sqrt (genus 1: deg R = " <> ToString[d] <> ")", 3, "Cbrt (deg R = " <> ToString[d] <> ")", _, "Qrt (binomial quartic)"],
+    "R" -> R, "F" -> F];
 
   {A, P, Nn, Ds} = stage["hermite", hermite[F, R, t, n, k]];
   anti = A y^(n - k);
   Fred = gK[P + Nn/Ds];
+  ggVerbose[1, "Hermite reduction (Hermite.m): F dt/y^k = d(A y^(n-k)) + (P + N/Ds) dt/y^k",
+    "A" -> A, "reduced P + N/Ds" -> Fred];
   log = {<|"hermiteAlgebraicPart" -> A, "hermiteReduced" -> Fred|>};
   If[Fred === 0, Return[mkResult["elementary", anti, 0, "zero", n, k, R, y, log], Module]];
 
@@ -129,10 +139,14 @@ goursatIntegrate[F0_, R0_, t_, p_, y_, depth_] := Module[
       {part, Fres, lg} = stage["qrtReduce", qrtReduce[Fred, R, t, y, k]]];
   anti = anti + part;
   log = Join[log, lg];
+  ggVerbose[1, "symmetry reduction done", "pieces" -> Length[lg], "residual F~ (invariant part)" -> Fres];
 
   {A2, P2, N2, Ds2} = stage["hermite (residual)", hermite[Fres, R, t, n, k]];
   kind = classifyReduced[P2, N2, R, t, n, k];
   res = gK[P2 + N2/Ds2];
+  ggVerbose[1, "Hermite reduction of the residual and its kind", "A" -> A2, "reduced residual" -> res,
+    "kind" -> kind <> Switch[kind, "zero", " (elementary)", "second-kind", " (not exact, no residues: a certificate of non-elementarity)",
+                                   _, " (residues: a torsion question)"]];
 
   (* second level: the residual is again a Goursat (square-root) integral *)
   If[secondLevelQ[] && kind === "third-kind" &&
@@ -140,6 +154,7 @@ goursatIntegrate[F0_, R0_, t_, p_, y_, depth_] := Module[
     {sub, back} = If[n == 2, sqrtSecondLevel[Fres, R, t, y, depth],
                              cbrtSecondLevel[Fres, R, t, y, k]];
     AppendTo[log, <|"secondLevel" -> sub["Status"], "PhiResidual" -> sub["Residual"]|>];
+    ggVerbose[1, "second level: the residual as a new Goursat integral", "status" -> sub["Status"], "residual" -> sub["Residual"]];
     If[sub["Status"] =!= "undecided",
       anti = stage["tidy (second level)",
         tidy[anti, R, t, y, n] + tidyArgs[sub["Antiderivative"] /. back, R, t, y, n]];
@@ -149,6 +164,7 @@ goursatIntegrate[F0_, R0_, t_, p_, y_, depth_] := Module[
 
   anti = stage["tidy", tidy[anti + A2 y^(n - k), R, t, y, n]];
   status = Switch[kind, "zero", "elementary", "second-kind", "non-elementary", _, "undecided"];
+  ggVerbose[1, "verdict of the reduction", "status" -> status];
   mkResult[status, anti, res, kind, n, k, R, y, log]];
 
 (* ---- parameters at the second level ----------------------------------------- *)
@@ -192,6 +208,7 @@ integrateAlgebraic[expr_, t_] := Module[
   If[rads === {} && !ratFunQ[expr, {t}],
     ggDecline["not a rational function of the variable"]];
   If[rads === {},
+    ggVerbose[1, "classification", "a rational function of " <> ToString[t] <> ": rational integration only"];
     Return[<|"Status" -> "elementary", "Antiderivative" -> ratInt[gK[expr], t],
              "Residual" -> 0, "Parts" -> {}|>, Module]];
   n = LCM @@ (Denominator[#[[2]]] & /@ rads);
@@ -207,6 +224,9 @@ integrateAlgebraic[expr_, t_] := Module[
     ggDecline["not in Q(x, R^(1/n)): a non-algebraic function of the variable"]];
   cs = CoefficientList[stage["normalize", normalizeAlgebraic[E1, R, t, y, n]], y];
   cs = Join[cs, ConstantArray[0, n - Length[cs]]];
+  ggVerbose[1, "classification (Q(x, R^(1/n)))",
+    "type" -> Switch[n, 2, "Sqrt", 3, "Cbrt", _, "Qrt"], "n" -> n, "R" -> R, "deg R" -> Exponent[R, t],
+    "eigencomponents y^j with nonzero coefficient" -> Select[Range[0, n - 1], cs[[# + 1]] =!= 0 &]];
   anti = ratInt[gK[cs[[1]]], t];
   Do[If[cs[[j + 1]] =!= 0,
        If[n == 4 && j == 2,
@@ -222,6 +242,7 @@ integrateAlgebraic[expr_, t_] := Module[
   status = Which[MemberQ[stat, "non-elementary"], "non-elementary",
                  MemberQ[stat, "undecided"], "undecided",
                  True, "elementary"];
+  ggVerbose[1, "verdict of the integrand", "status" -> status, "residual" -> resid];
   rad = R^(1/n);
   <|"Status" -> status, "Antiderivative" -> (anti /. y -> rad),
     "Residual" -> (resid /. y -> rad), "Parts" -> parts, "R" -> R, "n" -> n, "y" -> y, "t" -> t,
@@ -255,9 +276,9 @@ GoursatRationalIntegrate[rho_, m_Symbol] := catchG[ratInt[rho, m]];
 
 (* The Integrate stage.  A verified antiderivative, a certified partial answer, *)
 (* or $Failed (decline: out of shape, undecided, unverified).                   *)
-GoursatIntegrate[f_, x_Symbol] := Block[{$ggDefer = True, $ggDeferred = {}}, Module[{r, vd = False},
+GoursatIntegrate[f_, x_Symbol] := ggVerboseNest["GoursatIntegrate", Block[{$ggDefer = True, $ggDeferred = {}}, Module[{r, vd = False},
   r = stage["integrateAlgebraic", catchG[integrateAlgebraic[f, x]]];
-  If[!AssociationQ[r], Return[$Failed, Module]];
+  If[!AssociationQ[r], ggVerbose[1, "declined", "reason" -> If[MatchQ[r, _ggFail], r[[2]], r]]; Return[$Failed, Module]];
   (* The verdict is in.  An undecided reduction ends here, without integrating *)
   (* its pieces (RatInt.m, deferred integration).  Otherwise the answer is      *)
   (* verified before its pieces are integrated, by the chain rule (Verify.m,     *)
@@ -266,23 +287,33 @@ GoursatIntegrate[f_, x_Symbol] := Block[{$ggDefer = True, $ggDeferred = {}}, Mod
   (* integrals are computed; the closed form is verified only if that failed.   *)
   If[MemberQ[{"elementary", "non-elementary"}, r["Status"]],
     vd = stage["verify (deferred)", verifyDeferred[r, f, x]];
+    ggVerbose[1, "verification (Verify.m): chain rule on the deferred answer", "verified" -> vd,
+      "deferred rational integrals" -> Length[$ggDeferred]];
     r = stage["integrate pieces", catchG[resolveAnswer[r]]];
-    If[!AssociationQ[r], Return[$Failed, Module]]];
+    If[!AssociationQ[r], ggVerbose[1, "declined", "reason" -> "a deferred rational integral failed"]; Return[$Failed, Module]];
+    ggVerbose[1, "map back: the rational integrals in the uniformisers, read in x", "antiderivative" -> r["Antiderivative"],
+      "leaves" -> LeafCount[r["Antiderivative"]]]];
   Switch[r["Status"],
     "elementary",
-      If[vd || stage["verify", verifyExprResult[r, f, x]],
-        publicBinders[r["Antiderivative"]], $Failed],
+      If[vd || ggVerboseCheck[stage["verify", verifyExprResult[r, f, x]]],
+        publicBinders[r["Antiderivative"]], ggVerbose[1, "declined", "reason" -> "the answer does not verify"]; $Failed],
     "non-elementary",
-      If[vd || stage["verify", verifyExprResult[r, f, x]],
-        {"not elementary", publicBinders[r["Antiderivative"]], r["Residual"]}, $Failed],
-    _, $Failed]]];
+      If[vd || ggVerboseCheck[stage["verify", verifyExprResult[r, f, x]]],
+        {"not elementary", publicBinders[r["Antiderivative"]], r["Residual"]}, ggVerbose[1, "declined", "reason" -> "the partial answer does not verify"]; $Failed],
+    _, ggVerbose[1, "declined", "reason" -> "undecided: a third-kind residual (a torsion question the reduction does not settle)",
+        "residual" -> r["Residual"]]; $Failed]]]];
+
+ggVerboseCheck::usage = "ggVerboseCheck[v] is v, the verdict of the formal-derivative verification of the closed form (Verify.m, verifyExprResult); with the trace on it is printed.";
+ggVerboseCheck[v_] := (ggVerbose[1, "verification (Verify.m): formal derivative of the closed form on y^n = R", "verified" -> TrueQ[v]]; v);
 
 (* The verified answer of GoursatIntegrate as presented (Present.m).  Called  *)
 (* by Integrate's stage after the reduction's budget, under a budget of its     *)
 (* own (src/calculus/integrate.c, gg_run), so that the presentation never costs *)
 (* an answer.  Every candidate is checked again by the formal derivative on     *)
 (* y^n = R (derivZeroQ), the residual of a partial answer included.            *)
-GoursatPresent[f_, r_, x_Symbol] := Module[{rads, n, R, y = Symbol["GeneralisedGoursat`y"], F, res, fy, toY, G},
+GoursatPresent[f_, r_, x_Symbol] := ggVerboseNest["GoursatPresent", ggPresentBody[f, r, x]];
+ggPresentBody::usage = "ggPresentBody[f, r, x] is the body of GoursatPresent[f, r, x].";
+ggPresentBody[f_, r_, x_Symbol] := Module[{rads, n, R, y = Symbol["GeneralisedGoursat`y"], F, res, fy, toY, G},
   {F, res} = Which[MatchQ[r, {"not elementary", _, _}], {r[[2]], r[[3]]},
                    AtomQ[r] || ListQ[r] || !FreeQ[r, $Failed | Integrate], Return[r, Module],
                    True, {r, 0}];
@@ -295,6 +326,7 @@ GoursatPresent[f_, r_, x_Symbol] := Module[{rads, n, R, y = Symbol["GeneralisedG
   toY = Power[b_, q_Rational] /; !FreeQ[b, x] && Expand[b] === R :> y^(q n);
   fy = (f - res) /. toY;
   G = stage["present", ggPresent[f - res, F, x, Function[H, derivZeroQ[H /. toY, -fy, x, y, R, n]]]];
+  ggVerbose[1, "presentation result", If[G === F, "unchanged", "kept: " <> ToString[LeafCount[F]] <> " -> " <> ToString[LeafCount[G]] <> " leaves"]];
   If[G === F, r, If[res === 0, G, {"not elementary", G, res}]]];
 
 (* A bound variable the package made is renamed before the answer leaves it.   *)

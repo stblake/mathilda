@@ -98,8 +98,12 @@ btResidues[F0_Association, P0_, Q0_, f0_, x_Symbol] := Module[
   F = rf["F"]; roots = rf["roots"];
   pairs = btPairs[F, roots];
   qb = qBasis[F, roots];
+  btVerbose[1, "residues (Residues.m): R(Z), the residue field, the Q-basis of the residues", "R(Z)" -> R,
+    "residue field" -> If[F["Type"] === "Q", "Q", F["mu"]], "residues" -> roots, "Q-basis" -> qb["basis"]];
   H = btResidueDivisor[F, P, Q, f, roots[[#[[1]]]], x] & /@ pairs;
   es = Table[btBasisDivisor[F, H, qb["coeffs"][[pairs[[All, 1]], i]], f, x], {i, Length[qb["basis"]]}];
+  btVerbose[1, "basis divisors E_i in Mumford representation {A, B} (A | B^2 - f)", "E" -> es];
+  btVerbose[2, "residue divisors of the conjugate pairs (Mumford)", "H" -> H];
   <|"F" -> F, "basis" -> qb["basis"], "E" -> es, "P" -> P, "Q" -> Q, "f" -> f, "base" -> sub|>];
 
 btResiduePolynomialOver::usage = "btResiduePolynomialOver[F0, P, Q, f, x, Z] is btResiduePolynomial over the number field F0 (Q monic, squarefree, coprime to f and P): the monic squarefree part over F0 of S(Z^2), S the characteristic polynomial of multiplication by r = P^2/(Q'^2 f) mod Q in F0[x]/(Q) (so the roots of S are the values r(x_i) at the roots x_i of Q). It is computed from the traces Tr(r^k), k = 1..deg Q, by Newton's identities -- O(deg Q^2) operations in F0, where a resultant over Q[s] reduced modulo mu afterwards swelled to thousands of digits (19 s on a sextic theta). 1 when Q is constant.";

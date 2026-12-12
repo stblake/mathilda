@@ -68,9 +68,13 @@
 (* ========================================================================== *)
 
 LoadModule["trager/Trager.m"];
+LoadModule["algebraic/MethodVerbose.m"];   (* the stage trace shared with the other integration methods *)
 BeginPackage["Bertrand`", {"Mathilda`"}];
 
 BertrandIntegrate::usage = "BertrandIntegrate[f, x] (or BertrandIntegrate[f, x, \"Cascade\"], the Automatic cascade's call, which declines a curve that needs a model over a number field so that Trager takes it) integrates f, a rational function of x and one square root Sqrt[b(x)] whose curve has genus >= 1, by Bertrand's algorithm (Risch-Trager with Cantor's divisor arithmetic on the hyperelliptic curve). It returns an antiderivative (verified), {\"not elementary\", reason} (a certificate), {\"implementation incomplete\", reason} (outside the hyperelliptic class), or {\"failed\", reason} (out of scope, or an internal error).";
+
+$VerboseLevel::usage = "Bertrand`$VerboseLevel traces Bertrand's algorithm as Integrate[f, x, Method -> \"Bertrand\"] or the Automatic cascade's Bertrand stage runs it. False or 0 (the default): no output. True or 1: each stage with its key results and CPU seconds -- the hyperelliptic model (radicand, genus, the odd model and the Weierstrass point moved to infinity), Hermite reduction, the residues (residue polynomial, residue field, Q-basis, the basis divisors in Mumford representation), the log part (per-orbit construction, or the Q-basis construction, and the trace certificate), torsion by Cantor arithmetic (good primes, the order at each, the candidate order and its screen), the generators, the residual check, the candidates and their verification, the presentation (real form, continuity repair) -- indented by depth, long values cut to a leaf-count summary; Trager's shared machinery (canonical form, real form) prints under it. 2: also the intermediate objects (each good prime's reduced divisors, every value in full). A decline or a certificate prints its reason and the stage it came after. Trager`$VerboseLevel no longer traces Bertrand. Output by Print; the answer is the same at every level.";
+If[!ValueQ[$VerboseLevel], $VerboseLevel = False];
 
 Begin["`Private`"];
 

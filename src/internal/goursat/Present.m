@@ -94,9 +94,25 @@ ggPresent[f_, F_, x_Symbol, verify_] := Module[{cands},
     Return[F]];
   cands = SortBy[Select[presentCandidates[f, F, x], RootSumPresent`BetterQ[#, F] &],
     {!FreeQ[#, RootSum | Complex], RootSumPresent`RootSumCount[#], LeafCount[#]} &];
+  ggVerbose[1, "presentation (Present.m): candidates better than the answer (explicit RootSums, combined logarithms)",
+    "answer leaves" -> LeafCount[F], "candidate leaves" -> (LeafCount /@ cands)];
+  ggVerbose[2, "presentation candidates", "candidates" -> cands];
   (* the first that verifies, its ArcTans' jumps on the real line repaired *)
   (* (RootSumPresent`PresentContinuous, the repair verified again)         *)
-  Do[If[TrueQ[Quiet[Internal`CPUTimeConstrained[verify[G], presentVerifyTime[], False]]],
-       Return[RootSumPresent`PresentContinuous[f, G, x, verify, presentRepairTime[]], Module]],
+  Do[If[ggVerboseCandidate[G, TrueQ[Quiet[Internal`CPUTimeConstrained[verify[G], presentVerifyTime[], False]]]],
+       Return[ggVerboseRepair[G, RootSumPresent`PresentContinuous[f, G, x, verify, presentRepairTime[]]], Module]],
      {G, cands}];
-  RootSumPresent`PresentContinuous[f, F, x, verify, presentRepairTime[]]];
+  ggVerboseRepair[F, RootSumPresent`PresentContinuous[f, F, x, verify, presentRepairTime[]]]];
+
+ggVerboseCandidate::usage = "ggVerboseCandidate[G, v] is v, the verdict of the verification of the presentation candidate G; with the trace on it is printed with G's leaf count.";
+ggVerboseCandidate[G_, v_] := (ggVerbose[1, "presentation candidate", "leaves" -> LeafCount[G], "verified" -> v]; v);
+
+ggVerboseRepair::usage = "ggVerboseRepair[G, H] is H, the continuity repair (RootSumPresent`PresentContinuous) of the form G; with the trace on it prints whether a repair was kept, with the leaf counts. HoldRest.";
+SetAttributes[ggVerboseRepair, HoldRest];
+ggVerboseRepair[G_, expr_] := If[!ggVerboseQ[1], expr,
+  With[{H = expr},
+    ggVerbose[1, "presentation: ArcTan continuity repair (RootSumPresent`PresentContinuous)",
+      If[H === G, "unchanged (no jump on the real line, or no verified repair)",
+        "kept: " <> ToString[LeafCount[G]] <> " -> " <> ToString[LeafCount[H]] <> " leaves"],
+      If[ggVerboseQ[2] && H =!= G, "form" -> H, Sequence @@ {}]];
+    H]];

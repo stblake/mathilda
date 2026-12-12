@@ -120,6 +120,9 @@ btTorsionOrders::usage = "btTorsionOrders[F, f, Es, x] is the list of the only p
 btTorsionOrders[F_Association, f_, Es_List, x_Symbol] := Module[{g = btGenus[f, x], gps},
   If[Es === {}, Return[{}, Module]];
   gps = btGoodPrimes[F, f, Es, x, btOption["Primes"] + btOption["ScreenPrimes"]];
+  btVerbose[1, "torsion by Cantor arithmetic (Torsion.m): good primes (first two fix the order, the rest screen it)",
+    "primes" -> (#["p"] & /@ gps), "Weil bounds" -> (weilBound[#["p"], g] & /@ Take[gps, Min[2, Length[gps]]])];
+  btVerbose[2, "the divisors reduced modulo the good primes", "E mod p" -> ({#["p"], #["E"]} & /@ gps)];
   btTorsionOrdersAt[gps, g, x, Length[Es]]];
 
 btTorsionOrdersAt::usage = "btTorsionOrdersAt[gps, g, x, k] is btTorsionOrders from the good-prime records gps (btGoodPrimeData, smallest first) of k divisors, whose \"E\" entries are the reductions: the order at the first prime, completed at the second (btCandidateOrder), screened at the rest; a non-elementarity certificate is thrown for a divisor of infinite order.";
@@ -127,6 +130,8 @@ btTorsionOrdersAt[gps_List, g_Integer, x_Symbol, k_Integer] :=
   Table[
     With[{o1 = btOrderModP[gps[[1]]["E"][[i]], gps[[1]]["f"], g, x, gps[[1]]["p"]]},
       With[{n = btCandidateOrder[o1, gps[[1]]["p"], gps[[2]]["E"][[i]], gps[[2]]["f"], g, x, gps[[2]]["p"]]},
+        btVerbose[1, "torsion order of E_" <> ToString[i], "order at p1 (p = " <> ToString[gps[[1]]["p"]] <> ")" -> o1,
+          "candidate order (killing it at p2 = " <> ToString[gps[[2]]["p"]] <> "; Infinity: none)" -> n];
         If[n === Infinity,
           throwNonElementary["a residue divisor has infinite order in the Jacobian (no multiple o1 p1^a of its order at p1 vanishes at p2)",
             <|"p1" -> gps[[1]]["p"], "o1" -> o1, "p2" -> gps[[2]]["p"]|>]];

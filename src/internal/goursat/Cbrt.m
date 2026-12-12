@@ -30,6 +30,7 @@ cbrtReduce[F_, R_, t_, y_, k_] := Module[
   If[Length[gam] == 1, AppendTo[gam, Infinity]];
   If[Length[gam] != 2, ggDecline["cbrt: degenerate Hessian"]];
   {g1, g2} = gam;
+  ggVerbose[1, "cube root: the Hessian covariant and its roots (the uniformisers' poles)", "H" -> H, "roots" -> gam, "x0 = G/R" -> x0];
   lcH = Coefficient[H, t, Exponent[H, t]];
   If[k == 1,
     {A, B, Cc} = stage["cbrt: coords", coords[F, {1/H, t/H, H/R}, x0, t, x]];
@@ -63,6 +64,8 @@ cbrtReduce[F_, R_, t_, y_, k_] := Module[
          3 (a /. x -> M0) descend[1/(H dX), X, t, x]];
        rho = gK[rho /. x -> u^3];
        ut = y/lin[gu, t];
+       ggVerbose[1, "cube root: component on the Hessian root " <> ToString[gc, InputForm], "uniformiser u(t, y)" -> ut,
+         "descent X(t)" -> X, "reduced rational integrand rho(u)" -> rho];
        total += ratInt[rho, u] /. u -> ut;
        AppendTo[log, <|"uniformiser" -> ut, "rho" -> rho|>]],
      {i, 2}];
@@ -76,6 +79,7 @@ cbrtReduce[F_, R_, t_, y_, k_] := Module[
     sol = solveIdentity[G^2 - a3 H^3 - a0 R^2, {a3, a0}, t];
     rho = gK[3 (psi /. xs -> ((a3 /. sol) w^3 + (a0 /. sol))) ofac];
     wt = H y/R;
+    ggVerbose[1, "cube root: the odd obstruction on the syzygy curve", "uniformiser w(t, y)" -> wt, "reduced rational integrand rho(w)" -> rho];
     total += ratInt[rho, w] /. w -> wt;
     AppendTo[log, <|"uniformiser" -> wt, "rho" -> rho|>]];
   Fres = gK[(Ceven /. x -> x0) If[k == 1, H/R, 1]];
@@ -92,5 +96,6 @@ cbrtSecondLevel[Fres_, R_, t_, y_, k_] := Module[{x, w, Y, H, G, x0, chi, R2, Ph
   chi = descend[Fres If[k == 1, R/H, 1], x0^2, t, x];
   R2 = Expand[4 w^3 - 27 Discriminant[R, t]];
   Phi = gK[3 If[k == 1, w, 1] (chi /. x -> R2)];
-  sub = goursatIntegrate[Phi, R2, w, 1/2, Y, 0];
+  ggVerbose[1, "second level (cube root): w = H/y^2, Y = x0, Y^2 = 4 w^3 - 27 disc(R)", "R2" -> R2];
+  sub = ggVerboseNest["second level", goursatIntegrate[Phi, R2, w, 1/2, Y, 0]];
   {sub, {w -> H y/R, Y -> x0}}];

@@ -102,6 +102,8 @@ btHermiteReduce[F_Association, B_, f0_, x_Symbol] := Module[
 
 btHermite::usage = "btHermite[F, B, f, x] is btHermiteReduce[F, B, f, x] (<|\"U\", \"P\", \"Q\"|>), throwing a non-elementarity certificate when the remainder keeps a pole of order >= 2 at infinity.";
 btHermite[F_Association, B_, f_, x_Symbol] := Module[{h = btHermiteReduce[F, B, f, x]},
+  btVerbose[1, "Hermite reduction (Hermite.m): B w dx = d(U w) + P/(Q w) dx", "U" -> h["U"], "P" -> h["P"], "Q" -> h["Q"],
+    "second kind at infinity" -> h["SecondKind"]];
   If[h["SecondKind"],
     throwNonElementary["the Hermite remainder has a pole of order >= 2 at the place at infinity (a differential of the second kind)",
       <|"P" -> h["P"], "Q" -> h["Q"]|>]];

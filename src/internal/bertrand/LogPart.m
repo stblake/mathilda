@@ -47,10 +47,11 @@ btGenerator[F_Association, A_, B_, n_Integer, f_, x_Symbol] := Module[
     {r0, r1} = {r1, kc[F, r0 - q r1]};
     {t0, t1} = {t1, kc[F, t0 - q t1]}];
   u = kc[F, -r1]; v = t1;
-  If[2 btDeg[v, x] + 2 g + 1 > NN, Return[None, Module]];
+  If[2 btDeg[v, x] + 2 g + 1 > NN, btVerbose[1, "generator of n E: none (n E not principal)", "n" -> n]; Return[None, Module]];
   norm = kc[F, u^2 - f v^2];
   qr = kDivRem[F, norm, An, x];
-  If[qr[[2]] =!= 0 || btDeg[qr[[1]], x] =!= 0, Return[None, Module]];
+  If[qr[[2]] =!= 0 || btDeg[qr[[1]], x] =!= 0, btVerbose[1, "generator of n E: none (norm identity fails)", "n" -> n]; Return[None, Module]];
+  btVerbose[1, "generator of n E (LogPart.m: half-gcd of A^n and the Hensel lift; N(u + v w) = c A^n)", "n" -> n, "u" -> u, "v" -> v];
   {u, v}];
 
 btLogDerivative::usage = "btLogDerivative[u, v, f, x] is the rational function L with d/dx Log[(u + v w)/(u - v w)] = L / w on w^2 = f: L = (2 f (u v' - u' v) + u v f')/(u^2 - f v^2).";
@@ -75,6 +76,7 @@ btResidual[F_Association, P_, Q_, logs_List, f_, x_Symbol] := Module[{g = btGenu
     If[kc[F, den /. x -> x0] =!= 0, AppendTo[pts, x0]];
     x0++];
   ok = AllTrue[pts, rcNumDen[F, diff /. x -> #][[1]] === 0 &];
+  btVerbose[1, "residual check: P/(Q w) - Sum c dLog = T/w at g + 1 points", "points" -> pts, "T vanishes" -> ok];
   If[ok, Return[True, Module]];
   nd = rcNumDen[F, diff];
   If[nd[[1]] === 0, throwInternal["ResidualPointTest", <|"pts" -> pts|>]];

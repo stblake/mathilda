@@ -27,12 +27,14 @@ btCore[F0_Association, B_, f_, x_Symbol] := Module[{her, P, Q, res, orders, logs
     R = btResiduePolynomial[P, Q, f, x, Z];
     If[R =!= 1 && Times @@ (Factorial[Exponent[#[[1]], Z]] & /@ Select[FactorList[R], !FreeQ[#[[1]], Z] &]) >
          btOption["OrbitThreshold"],
+      btVerbose[1, "log part: per-orbit construction first (large residue field)", "R(Z)" -> R];
       orb = btOrbitLogPart[P, Q, f, x, R, Z];
       If[ListQ[orb],
         Return[<|"U" -> her["U"], "Logs" -> {}, "Orbits" -> orb, "F" -> F0, "F0" -> F0, "base" -> None|>, Module]];
       (* an orbit divisor of infinite order: a trace functional over the field
          of one residue may prove it (throws); else the complete construction *)
       btTraceCertificate[P, Q, f, x, R, Z]]];
+  btVerbose[1, "log part: Q-basis construction (residues, torsion orders, generators)"];
   res = btResidues[F0, P, Q, kc[F0, f], x];
   orders = btTorsionOrders[res["F"], res["f"], res["E"], x];
   logs = btLogTerms[res["F"], res, orders, res["f"], x];
@@ -147,9 +149,11 @@ btIntegrate[f0_, x_Symbol] := Module[{m, rat = 0, f, B, w, core, tr, cands, ans,
   (* two presentations of the same log part; the smaller verified one is kept *)
   cands = btPresent[f0, rat + btAssemble[core, w, f, x, tr, #], x] & /@ {False, True};
   cands = SortBy[DeleteDuplicates[cands], LeafCount];
+  btVerbose[1, "candidates (btAssemble, two presentations of the log part; btPresent: real form)", "leaf counts" -> (LeafCount /@ cands)];
   ans = SelectFirst[cands, spotCheck[f0, #, x] &, $Failed];
+  btVerbose[1, "verification of the candidates (spotCheck, smallest first)", "verified" -> (ans =!= $Failed), "answer" -> ans];
   If[ans === $Failed, throwInternal["AntiderivativeCheck", <|"F" -> First[cands]|>]];
-  btContinuous[f0, ans, x]];
+  btVerboseContinuous[ans, btContinuous[f0, ans, x]]];
 
 btUnnested::usage = "btUnnested[f, x, un] integrates the nested-radical integrand f through its image un = {g, u, back, own, sameFieldQ} from Unnest`UnnestRadicals (as Trager's tragerIntegrateUnnested does): g, flat radicals in u, goes through btIntegrate; an antiderivative is mapped back by back and returned only when antiderivativeQ confirms it; a certificate for g is one for f only when sameFieldQ (the change of variable is an isomorphism of differential fields), otherwise a decline; any other failure is thrown on with the image's reason.";
 btUnnested[f_, x_Symbol, un_List] := Module[{g, u, back, sameQ, r, F},
@@ -217,5 +221,5 @@ btContinuous[f_, F_, x_Symbol] := If[!TrueQ[LoadModule["algebraic/RootSumPresent
 BertrandIntegrate[f0_, x_Symbol, mode_String : "Method"] := Block[
   {tragerConstantI = False, tragerAlgConstants = {}, tragerGeneralConstants = False, tragerParams = {},
    btCascade = (mode === "Cascade"), btStart = TimeUsed[]},
-  tragerDescent @ Module[{r = catchTrager[btIntegrate[f0, x]]},
+  btDescent @ Module[{r = catchTrager[btIntegrate[f0, x]]},
     If[tragerFailQ[r], failToList[r], r]]];

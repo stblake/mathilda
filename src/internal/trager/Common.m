@@ -381,57 +381,41 @@ tragerNestedAtomQ[c_] := Switch[Head[c],
 (* computes, so the answer is the same with the trace on or off.             *)
 (* -------------------------------------------------------------------------- *)
 
-tragerVerboseLevel::usage = "tragerVerboseLevel[] is the trace level of Trager`$VerboseLevel as an integer: 0 for False, 0 or any other value, 1 for True or 1, n for an integer n >= 1.";
-tragerVerboseLevel[] := With[{v = Trager`$VerboseLevel}, Which[v === True, 1, IntegerQ[v] && v > 0, v, True, 0]];
+tragerVerboseLevel::usage = "tragerVerboseLevel[] is the effective trace level of Trager`$VerboseLevel as an integer: 0 for False, 0 or any other value, 1 for True or 1, n for an integer n >= 1 -- or the level inherited from an enclosing traced run of another method (MethodVerbose`TraceLevel), if larger.";
+tragerVerboseLevel[] := MethodVerbose`TraceLevel[Trager`$VerboseLevel];
 
-tragerVerboseQ::usage = "tragerVerboseQ[level] is True when Trager`$VerboseLevel reaches level (tragerVerboseLevel[] >= level). Its first test, $VerboseLevel === False, is the whole cost of a trace site while the trace is off.";
-tragerVerboseQ[level_Integer] := Trager`$VerboseLevel =!= False && tragerVerboseLevel[] >= level;
+tragerVerboseQ::usage = "tragerVerboseQ[level] is True when the effective level of Trager`$VerboseLevel reaches level (tragerVerboseLevel[] >= level; MethodVerbose`TraceOnQ). Its first two tests, $VerboseLevel =!= False and no enclosing traced run, are the whole cost of a trace site while the trace is off.";
+tragerVerboseQ[level_Integer] := MethodVerbose`TraceOnQ[Trager`$VerboseLevel, level];
 
 tragerVerbose::usage = "tragerVerbose[level, stage, items...] prints the trace of a stage when Trager`$VerboseLevel reaches level: the stage label (a string) with the CPU seconds since the previous trace line, indented by the descent depth, then one line per item -- \"label\" -> value (value in InputForm, cut to a leaf-count summary below level 2) or a string. HoldRest: nothing after level is evaluated while the trace is off. Returns Null.";
 SetAttributes[tragerVerbose, HoldRest];
 tragerVerbose[level_Integer, stage_, items___] :=
   If[tragerVerboseQ[level], tragerVerbosePrint[stage, {items}]];
 
-tragerVerbosePrint::usage = "tragerVerbosePrint[stage, items] prints one trace stage (see tragerVerbose) and records it as the last stage reached (tragerVerboseStage[]).";
-tragerVerbosePrint[stage_, items_List] := Module[{t = TimeUsed[], dt, ind = StringRepeat["  ", tragerVerboseDepthNow[]]},
-  dt = If[NumberQ[tragerVerboseClock], t - tragerVerboseClock, 0.];
-  tragerVerboseClock = t;
-  tragerVerboseLastStage = ToString[stage];
-  Print[ind <> "Trager: " <> ToString[stage] <> "   [" <> tragerVerboseSeconds[dt] <> " s]"];
-  Do[Print[ind <> "    " <> tragerVerboseItem[it]], {it, items}];
-  Null];
+(* The printing, nesting and clock are the shared trace of the integration
+   methods (src/internal/algebraic/MethodVerbose.m); these are its Trager
+   wrappers, kept under their names for the call sites and other packages. *)
+tragerVerbosePrint::usage = "tragerVerbosePrint[stage, items] prints one trace stage (see tragerVerbose) and records it as the last stage reached (tragerVerboseStage[]); MethodVerbose`TraceEmit under the name Trager.";
+tragerVerbosePrint[stage_, items_List] := MethodVerbose`TraceEmit["Trager", tragerVerboseLevel[], stage, items];
 
 tragerVerboseSeconds::usage = "tragerVerboseSeconds[t] is the CPU time t (seconds) as a string with three decimals.";
-tragerVerboseSeconds[t_] := With[{ms = Round[1000 Max[0, t]]},
-  ToString[Quotient[ms, 1000]] <> "." <> StringTake["00" <> ToString[Mod[ms, 1000]], -3]];
+tragerVerboseSeconds[t_] := MethodVerbose`TraceSeconds[t];
 
 tragerVerboseItem::usage = "tragerVerboseItem[item] is the printed line of one trace item: \"label = value\" for a rule \"label\" -> value, the string itself for a string, the value in InputForm otherwise.";
-tragerVerboseItem[lbl_String -> v_] := lbl <> " = " <> tragerVerboseForm[v];
-tragerVerboseItem[s_String] := s;
-tragerVerboseItem[v_] := tragerVerboseForm[v];
+tragerVerboseItem[it_] := MethodVerbose`TraceItem[it, tragerVerboseLevel[]];
 
 tragerVerboseForm::usage = "tragerVerboseForm[v] is v in InputForm (a string as it is); below trace level 2 a form longer than 240 characters is cut to its first 200 and its leaf count.";
-tragerVerboseForm[v_String] := v;
-tragerVerboseForm[v_] := Module[{s = ToString[v, InputForm]},
-  If[tragerVerboseLevel[] < 2 && StringLength[s] > 240,
-    StringTake[s, 200] <> " ... <<" <> ToString[LeafCount[v]] <> " leaves>>", s]];
+tragerVerboseForm[v_] := MethodVerbose`TraceForm[v, tragerVerboseLevel[]];
 
-tragerVerboseDepthNow::usage = "tragerVerboseDepthNow[] is the descent depth of the trace (0 outside any tragerVerboseNest).";
-tragerVerboseDepthNow[] := If[IntegerQ[tragerVerboseDepth], tragerVerboseDepth, 0];
+tragerVerboseDepthNow::usage = "tragerVerboseDepthNow[] is the nesting depth of the trace (0 outside any tragerVerboseNest or another method's traced run).";
+tragerVerboseDepthNow[] := MethodVerbose`TraceDepth[];
 
 tragerVerboseStage::usage = "tragerVerboseStage[] is the label of the last trace stage printed (\"\" before any): the stage a failure is reported after.";
-tragerVerboseStage[] := If[StringQ[tragerVerboseLastStage], tragerVerboseLastStage, ""];
+tragerVerboseStage[] := MethodVerbose`TraceLastStage[];
 
 tragerVerboseNest::usage = "tragerVerboseNest[label, body] evaluates body one descent level deeper in the trace (its lines indented once more) and, with the trace on, prints label with the value body returned (the answer or the failure). The outermost level starts the trace clock and prints the total CPU time. With the trace off it is body. HoldRest.";
 SetAttributes[tragerVerboseNest, HoldRest];
-tragerVerboseNest[label_, body_] := If[!tragerVerboseQ[1], body,
-  Module[{d = tragerVerboseDepthNow[], t0 = TimeUsed[], r},
-    If[d === 0, tragerVerboseClock = t0; tragerVerboseLastStage = ""];
-    r = Block[{tragerVerboseDepth = d + 1}, body];
-    Block[{tragerVerboseDepth = d + 1},
-      tragerVerbose[1, ToString[label] <> " returns", "value" -> r,
-        If[d === 0, "total CPU seconds = " <> tragerVerboseSeconds[TimeUsed[] - t0], Sequence @@ {}]]];
-    r]];
+tragerVerboseNest[label_, body_] := MethodVerbose`TraceNest["Trager", Trager`$VerboseLevel, label, body];
 
 tragerVerboseValue::usage = "tragerVerboseValue[level, stage, expr] evaluates expr, prints its value and leaf count under the stage at that trace level and returns it; with the trace off it is expr. HoldRest.";
 SetAttributes[tragerVerboseValue, HoldRest];
@@ -459,9 +443,7 @@ tragerVerboseRootSums[f_, G_, x_, expr_] := If[!tragerVerboseQ[1], expr,
     H]];
 
 tragerVerboseFail::usage ="tragerVerboseFail[class, reason, info] prints a failure where it is thrown (throwNonElementary, throwDecline, ...): its class, the reason (for a NonElementary verdict, the certificate) and the trace stage it was thrown after; info at level 2.";
-tragerVerboseFail[cls_String, reason_String, info_] := If[tragerVerboseQ[1],
-  tragerVerbose[1, cls <> " thrown", "reason" -> reason, "after stage" -> tragerVerboseStage[],
-    If[tragerVerboseQ[2] && info =!= <||>, "info" -> info, Sequence @@ {}]]];
+tragerVerboseFail[cls_String, reason_String, info_] := MethodVerbose`TraceFail["Trager", Trager`$VerboseLevel, cls, reason, info];
 
 tragerVerboseCheck::usage = "tragerVerboseCheck[f, F, x, what] is antiderivativeQ[f, F, x]; with the trace on it prints the verdict of that check of what (a string naming the answer checked).";
 tragerVerboseCheck[f_, F_, x_Symbol, what_String] := If[!tragerVerboseQ[1], antiderivativeQ[f, F, x],

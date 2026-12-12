@@ -30,6 +30,8 @@ type1[K0_, f_, r_, n_, m_, mob_, elliptic_] := Module[
    rs, facs, rat, classes, jobs, pending, K, minpoly, members, Ns, cert, F, zv, eps, qg, qz, QF, Q3 = 1,
    X, cF, total = 0, N3, T3 = 0, rem, placed, ratio, rt1, dn, ints, gc, epss},
   If[TrueQ[elliptic], {G, f1, b2} = stage["hermite", hermite[K0, f, r, n, m, True]], {G, f1} = stage["hermite", hermite[K0, f, r, n, m]]];
+  gVerbose[1, "Hermite step (Hermite.m): Integral f dx/y^m = G/y^m + Integral f1 dx/y^m", "r" -> r, "n" -> n, "m" -> m,
+    "G" -> G, "f1 (simple poles)" -> f1];
   out = <|"G" -> G, "f" -> f, "f1" -> f1, "r" -> r, "n" -> n, "m" -> m, "second" -> b2, "first" -> 0,
           "third" -> None, "fibres" -> {}, "mobius" -> mob, "certified" -> True|>;
   If[f1 === 0, Return[out, Module]];
@@ -41,9 +43,10 @@ type1[K0_, f_, r_, n_, m_, mob_, elliptic_] := Module[
     If[mob =!= None, gNo["pole at infinity persists"]];
     c = 0; den = kc[K0, Denominator[Together[f]] r];
     While[kc[K0, den /. x -> c] === 0, c++];
+    gVerbose[1, "a pole at infinity: the Moebius map x = c + 1/w", "c" -> c];
     rt = kc[K0, Together[x^R (r /. x -> c + 1/x)]];
     ft = Together[-(f /. x -> c + 1/x) x^(m R/n - 2)];
-    Return[type1[K0, ft, rt, n, m, {c, R}, elliptic], Module]];
+    Return[gVerboseNest["after the Moebius map", type1[K0, ft, rt, n, m, {c, R}, elliptic]], Module]];
   dq = pDiff[K0, q1];
   (* step 4: the residue polynomial, factor by factor *)
   $gMemo = KeySelect[$gMemo, !MatchQ[#, {"qzdeg", _}] &];
@@ -65,6 +68,8 @@ type1[K0_, f_, r_, n_, m_, mob_, elliptic_] := Module[
      {fac, pFactorList[K0, q1]}];
   (* step 5: rays of rational values, one job per ray and per algebraic value *)
   rat = Select[zf, Exponent[#, gz] == 1 &];
+  gVerbose[1, "residues: the factors a(z) of the residue polynomial (lambda = residue^n)", "factors" -> zf,
+    "degrees" -> (Exponent[#, gz] & /@ zf)];
   classes = {};
   Do[zv = kc[K0, -Coefficient[a, gz, 0]/Coefficient[a, gz, 1]];
      placed = False;
@@ -87,6 +92,8 @@ type1[K0_, f_, r_, n_, m_, mob_, elliptic_] := Module[
   While[pending =!= {},
     {K, minpoly, members} = First[pending]; pending = Rest[pending];
     {Ns, cert} = stage["candidateN", candidateN[K0, K, p1, q1, r, n, m, members, minpoly, nMaxDefault[]]];
+    gVerbose[1, "fibre: the integer N (Order.m)", "residue field degree" -> If[minpoly === None, 1, Exponent[minpoly, gz]],
+      "members (lambda, eps)" -> members[[All, {1, 2}]], "N tried" -> Ns, "certified" -> cert];
     If[TrueQ[GeneralisedGunther`$GuntherDebug], WriteString["stderr", "  field degree ", If[minpoly === None, 1, Exponent[minpoly, gz]], ", members ", Length[members], ", N in ", ToString[Ns], ", certified ", cert, "\n"]];
     out["certified"] = out["certified"] && cert;
     F = None;
@@ -94,6 +101,9 @@ type1[K0_, f_, r_, n_, m_, mob_, elliptic_] := Module[
           stage["screen N = " <> ToString[Nn], screenRealisedQ[K0, K, p1, q1, r, n, m, members, minpoly, Nn]] === False,
          out["certified"] = False; Continue[]];
        F = stage["realise N = " <> ToString[Nn], Catch[realiseFibre[K, p1, q1, r, n, m, members, Nn], "GuntherNoInverse", None &]];
+       gVerbose[If[F === None, 2, 1], "Pade reconstruction (Pade.m) of u = A/(B y^j) at N = " <> ToString[Nn],
+         If[F === None, "no realisation",
+           Sequence @@ {"A" -> F["A"], "B" -> F["B"], "beta" -> F["beta"], "deg u" -> F["d"]}]];
        If[F =!= None, Break[]], {Nn, Ns}];
     If[F === None,
       If[Length[members] > 1,
@@ -123,6 +133,7 @@ type1[K0_, f_, r_, n_, m_, mob_, elliptic_] := Module[
     T3 = N3/Q3; out["third"] = {N3, Q3}];
   (* step 6 *)
   rem = stage["remainder", zeroK0[K0, f1 - total - T3]];
+  gVerbose[1, "remainder f1 - Sum c_F (step 6; zero for a reduced sum of pullbacks)", "remainder" -> rem];
   If[TrueQ[elliptic],
     If[!FreeQ[rem, x], gNo["unexpected non-constant remainder"]];
     out["first"] = rem; rem = 0];
@@ -156,6 +167,8 @@ guntherComponent[K0_, f0_, rho_, n_, m0_, Yin_] := Module[{f, r, Y, last = None,
     res = Catch[
       {fj, rj, mj, Yj} = twist[K0, f, r, n, m0, j, Y];
       {fj, rj, mj, Yj} = normalise[K0, fj, rj, n, mj, Yj];
+      gVerbose[1, "eigencomponent, twist j = " <> ToString[j] <> " (Hermite.m: polynomial radicand, normalised)",
+        "r" -> rj, "m" -> mj, "Y" -> Yj];
       <|"out" -> type1[K0, fj, rj, n, mj, None, False], "Y" -> Yj, "j" -> j|>,
       "GuntherNo", (last = #1; None) &];
     If[res =!= None, Return[res, Module]],

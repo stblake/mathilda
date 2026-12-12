@@ -38,6 +38,8 @@ btModel[f0_, x_Symbol] := Module[{cf, G, sq, c, odd, s, f, wexpr},
   f = Expand[c odd];
   If[btDeg[f, x] < 3, throwDecline["genus 0: the squarefree part of the radicand has degree < 3"]];
   wexpr = radicalExpression[cf]/s;
+  btVerbose[1, "hyperelliptic model (Model.m): f0 = A + B w, w^2 = f squarefree", "f" -> f, "genus" -> btGenus[f, x],
+    "deg f" -> btDeg[f, x], "w" -> wexpr, "A (rational part)" -> Together[cf["coeffs"][[1]]], "B" -> Together[cf["coeffs"][[2]] s]];
   <|"A" -> Together[cf["coeffs"][[1]]], "B" -> Together[cf["coeffs"][[2]] s],
     "f" -> f, "w" -> wexpr, "g" -> btGenus[f, x]|>];
 
@@ -46,16 +48,20 @@ btEvenRoot[f_, x_Symbol] := Module[{facs, lin, q, theta},
   facs = Select[First /@ FactorList[f], !FreeQ[#, x] &];
   lin = Select[facs, Exponent[#, x] === 1 &];
   If[lin =!= {},
+    btVerbose[1, "even degree: a rational Weierstrass point moved to infinity (x = a + 1/t)",
+      "a" -> Min[(-Coefficient[#, x, 0]/Coefficient[#, x, 1]) & /@ lin]];
     Return[<|"a" -> Min[(-Coefficient[#, x, 0]/Coefficient[#, x, 1]) & /@ lin], "mu" -> None|>, Module]];
   q = First[SortBy[facs, {Exponent[#, x], LeafCount[#]} &]];
   q = Expand[q/Coefficient[q, x, Exponent[q, x]]];
   theta = If[Exponent[q, x] === 2,
     With[{b1 = Coefficient[q, x, 1], b0 = Coefficient[q, x, 0]}, -b1/2 + Sqrt[b1^2/4 - b0]],
     Root[Function[Evaluate[q /. x -> #]], 1]];
+  btVerbose[1, "even degree, no rational Weierstrass point: a root theta of mu over Q(theta) moved to infinity", "mu" -> q, "theta" -> theta];
   <|"a" -> theta, "mu" -> q|>];
 
 btOddModel::usage = "btOddModel[B, f, x, a, t] is the integrand B w dx, w^2 = f of even degree 2g + 2 with f(a) = 0, on the odd model W^2 = F(t), x = a + 1/t: <|\"B\" -> -B(a + 1/t) t^(-g-3), \"f\" -> F(t), \"g\" -> g|> (deg F = 2g + 1). a may be a symbol standing for an algebraic root.";
 btOddModel[B_, f_, x_Symbol, a_, t_Symbol] := Module[{d = Exponent[f, x], g, F},
   g = (d - 2)/2;
   F = Expand[Together[t^d (f /. x -> a + 1/t)]];
+  btVerbose[1, "odd model W^2 = F(t), x = a + 1/t", "F(t)" -> F, "genus" -> g];
   <|"B" -> Together[-(B /. x -> a + 1/t) t^(-g - 3)], "f" -> F, "g" -> g|>];
