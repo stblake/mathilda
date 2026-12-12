@@ -144,9 +144,11 @@ static void test_param_kauers(void) {
     TR_TRUE("Module[{r = t4Kauers[1/((x - b) Sqrt[x^2 + 1])]}, r[[3]] && r[[1]] < 10]");
     TR_TRUE("Module[{r = t4Kauers[Sqrt[x^2 + a]/(x - b)]}, r[[3]] && r[[1]] < 10]");
     TR_TRUE("Module[{r = t4Kauers[1/((x^2 + b) Sqrt[x^2 + a])]}, r[[3]] && r[[1]] < 10]");
-    /* no principal power at a specialisation: a decline at once */
+    /* no principal power at a specialisation: Kauers' heuristic declines at
+     * once, and Trager's construction for the component (overnight 5) gives
+     * Trager's own certificate, as fast (0.3 s) */
     TR_TRUE("Module[{t, r}, {t, r} = AbsoluteTiming[Integrate`TragerKauers[1/((x - b) Sqrt[x^3 + a]), x]];"
-            " t < 10 && ListQ[r] && r[[1]] =!= \"not elementary\"]");
+            " t < 10 && r === Integrate`Trager[1/((x - b) Sqrt[x^3 + a]), x] && r[[1]] === \"not elementary\"]");
 }
 
 #define T4_TIMED(fn) do { clock_t c0 = clock(); fn(); \

@@ -63,7 +63,7 @@ integrateComponent[c_, x_Symbol, m_Integer, G_, method_String] := Module[
                       "Ep" -> Expand[D[den, w]], "Ysym" -> Unique["Yk"]|>];
     logExprs = Switch[method,
       "Trager", tragerLogPart[ctx, r, Y],
-      "Kauers", kauersLogPart[ctx, r, Y],
+      "Kauers", kauersOrTragerLogPart[ctx, r, Y],
       _, throwInternal["UnknownMethod"]]];
   tragerVerbose[1, "log part", If[logExprs === {}, "none (the remainder is zero)", "terms {coef, logand}" -> logExprs]];
   vExpr = afToY[B, v, Y];
@@ -397,6 +397,21 @@ kauersLogPart[ctx_Association, r_List, Y_Symbol] := Module[{logs = kauersLogTerm
   If[!afZeroQ[baseField[], kauersResidual[ctx, r, logs]],
     throwDecline["Kauers' heuristic: logarithmic part incomplete"]];
   kauersLogExpressions[ctx, logs, Y]];
+
+kauersOrTragerLogPart::usage = "kauersOrTragerLogPart[ctx, r, Y] is the logarithmic part of the remainder r for Method -> \"TragerKauers\": Kauers' heuristic (kauersLogPart) within tragerOption[\"KauersBudget\"] CPU seconds, and Trager's construction (tragerLogPart: the torsion order N of each residue divisor and a generator of N delta) for the component when the heuristic declines or runs out of time.  Both are verified exactly, so the method answers every elementary integral Trager answers.";
+(* Adversarial S3: the heuristic declined all 27 torsion-order 4..9 cases of  *)
+(* the review (no power of its affine residue ideal was found principal), and *)
+(* ran past 40 s on random genus-1/2 cases Trager answers in 0.4 s (lex        *)
+(* Groebner bases of J^k, the products of all pairs of generators at each k). *)
+(* Trager's construction multiplies the divisor by its torsion order N, read  *)
+(* modulo two good primes, and tests N delta directly.                        *)
+tragerOption["KauersBudget"] = 4;
+kauersOrTragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{k},
+  k = catchTrager[Internal`CPUTimeConstrained[kauersLogPart[ctx, r, Y], tragerOption["KauersBudget"],
+        tragerFail["Decline", "Kauers' heuristic: past tragerOption[\"KauersBudget\"]", <||>]]];
+  If[!tragerRetryableQ[k], Return[If[tragerFailQ[k], Throw[k, "TragerFail"], k], Module]];
+  tragerVerbose[1, "Kauers' heuristic gave no answer: Trager's construction for the component", "reason" -> k[[2]]];
+  tragerLogPart[ctx, r, Y]];
 
 fieldValue::usage = "fieldValue[F, a] is the explicit algebraic number of the element a of F (the generator t replaced by the embedding theta).";
 fieldValue[F_Association, a_] := If[F["Type"] === "NF", kc[F, a] /. F["t"] -> F["theta"], a];

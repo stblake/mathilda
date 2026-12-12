@@ -144,9 +144,12 @@ static void test_integrate_component(void) {
             " tragerFail[\"NonElementary\", s_String /; StringContainsQ[s, \"no residues\"], _]]");
     TR_TRUE("MatchQ[catchTrager[integrateComponent[1/((x - 2) (x^3 + 1)), x, 2, x^3 + 1, \"Trager\"]],"
             " tragerFail[\"NonElementary\", s_String /; StringContainsQ[s, \"holomorphic\"], _]]");
-    /* Kauers declines instead of certifying */
+    /* Kauers' heuristic declines; Trager's construction then runs for the
+     * component (kauersOrTragerLogPart, overnight 5) and certifies */
     TR_TRUE("MatchQ[catchTrager[integrateComponent[1/((x - 2) (x^3 + 1)), x, 2, x^3 + 1, \"Kauers\"]],"
-            " tragerFail[\"Decline\", _, _]]");
+            " tragerFail[\"NonElementary\", s_String /; StringContainsQ[s, \"holomorphic\"], _]]");
+    TR_TRUE("Block[{kauersLogPart}, kauersLogPart[___] := throwDecline[\"stub\"];"
+            " AssociationQ[integrateComponent[1/(x (1 - x^3)), x, 2, 1 - x^3, \"Kauers\"]]]");
     /* invariants */
     TR_TRUE("MatchQ[catchTrager[integrateComponent[1, x, 2, x^2, \"Trager\"]], tragerFail[\"Internal\", \"CurveNotReduced\", _]]");
     TR_TRUE("MatchQ[catchTrager[integrateComponent[1, x, 1, x + 1, \"Trager\"]], tragerFail[\"Internal\", \"CurveNotReduced\", _]]");
@@ -239,7 +242,7 @@ static void test_public_entry_points(void) {
     TR_TRUE("TragerIntegrate[1/(x^2 + 1), x] === ArcTan[x]");   /* a rational function is integrated (v0.6094) */
     TR_TRUE("TragerIntegrate[1/Sqrt[x^3 + 1], x] === {\"not elementary\", \"the Hermite remainder is a nonzero holomorphic differential (no residues)\"}");
     TR_TRUE("TragerIntegrate[x/Sqrt[1 - x^3], x] === {\"not elementary\", \"the Hermite remainder has a pole at infinity\"}");
-    TR_TRUE("MatchQ[TragerIntegrate[(x^4 + 1)^(-1/4), x, \"Kauers\"], {\"failed\", _String}]");
+    TR_TRUE("TrueQ[PossibleZeroQ[D[TragerIntegrate[(x^4 + 1)^(-1/4), x, \"Kauers\"], x] - (x^4 + 1)^(-1/4)]]");
     /* several radicands: the Kummer split integrates each through one radical
      * (v0.6103; it declined "a radical compositum") */
     TR_TRUE("TrueQ[PossibleZeroQ[D[TragerIntegrate[Sqrt[x] + Sqrt[x + 1], x], x] - Sqrt[x] - Sqrt[x + 1], "
@@ -257,7 +260,7 @@ static void test_public_entry_points(void) {
     TR_TRUE("Module[{r0 = TragerIntegrateCurve[1/(x (1 - x^3)), x, 2, 1 - x^3, \"Kauers\"]}, AssociationQ[r0] && Length[r0[\"Logs\"]] == 2]");
     TR_TRUE("TragerIntegrateCurve[x/(1 - x^3), x, 2, 1 - x^3] === {\"not elementary\", \"the Hermite remainder has a pole at infinity\"}");
     TR_TRUE("TragerIntegrateCurve[1, x, 2, x^2] === {\"failed\", \"internal: CurveNotReduced\"}");
-    TR_TRUE("MatchQ[TragerIntegrateCurve[1/(x^4 + 1), x, 4, (x^4 + 1)^3, \"Kauers\"], {\"failed\", _String}]");
+    TR_TRUE("AssociationQ[TragerIntegrateCurve[1/(x^4 + 1), x, 4, (x^4 + 1)^3, \"Kauers\"]]");
 }
 
 /* ================================================================ end to end */
@@ -400,7 +403,7 @@ static void test_end_to_end(void) {
     for (i = 0; nonelem_trager_only[i]; i++) {
         TI_NONELEM(nonelem_trager_only[i]);
         TI_UNEVAL(nonelem_trager_only[i], "Trager");
-        TI_FAILED_K(nonelem_trager_only[i]);
+        TI_NONELEM_K(nonelem_trager_only[i]);   /* Trager's construction after Kauers declines (overnight 5) */
         TI_UNEVAL(nonelem_trager_only[i], "TragerKauers");
     }
     for (i = 0; declines[i]; i++) {
@@ -408,10 +411,9 @@ static void test_end_to_end(void) {
         TI_FAILED_K(declines[i]);
         TI_UNEVAL(declines[i], "Trager");
     }
-    for (i = 0; kauers_fails[i]; i++) {
-        TI_FAILED_K(kauers_fails[i]);
-        TI_UNEVAL(kauers_fails[i], "TragerKauers");
-    }
+    /* formerly {"failed", ...}: Kauers' heuristic finds no principal power;
+     * Trager's construction answers the component (overnight 5) */
+    for (i = 0; kauers_fails[i]; i++) TR_ANTIDERIV(kauers_fails[i], "TragerKauers");
     /* specific answers, derived by hand */
     TR_EQ("Integrate[1/Sqrt[x^2 + 1], x, Method -> \"Trager\"]", "Log[x + Sqrt[1 + x^2]]");
     TR_EQ("Integrate[x/Sqrt[x^2 + 1], x, Method -> \"Trager\"]", "Sqrt[1 + x^2]");
@@ -438,7 +440,9 @@ static void test_end_to_end(void) {
 static void test_qualified_symbols(void) {
     TR_TRUE("Integrate`Trager[1/Sqrt[x^3 + 1], x] === {\"not elementary\", \"the Hermite remainder is a nonzero holomorphic differential (no residues)\"}");
     TR_TRUE("Integrate`TragerKauers[1/Sqrt[x^3 + 1], x] === {\"not elementary\", \"the Hermite remainder is a nonzero holomorphic differential (no residues)\"}");
-    TR_TRUE("Integrate`TragerKauers[(x^4 + 1)^(-1/4), x] === {\"failed\", \"Kauers' heuristic: no principal power of the residue ideal\"}");
+    /* Kauers' heuristic finds no principal power; Trager's construction for the
+     * component answers (overnight 5; formerly {"failed", ...}) */
+    TR_TRUE("TrueQ[PossibleZeroQ[D[Integrate`TragerKauers[(x^4 + 1)^(-1/4), x], x] - (x^4 + 1)^(-1/4)]]");
     /* the Kummer pieces lie over Q(a): answered since Phase 4.4 */
     TR_TRUE("TrueQ[PossibleZeroQ[D[Integrate`Trager[Sqrt[x] + Sqrt[x + a], x], x] - Sqrt[x] - Sqrt[x + a]]]");
     TR_TRUE("Integrate`Trager[x^2, x] === x^3/3");   /* rational: integrated, not declined (v0.6094) */
@@ -519,7 +523,10 @@ static void test_messages(void) {
             " FreeQ[r, Integrate] && PossibleZeroQ[D[r, x] - f]]");
     TI_SILENT("Integrate[1/((x - a) Sqrt[x^2 + 1]), x, Method -> \"Trager\"]", "Integrate::");
     TI_SILENT("Integrate[(x^4 + 1)^(-1/4), x, Method -> \"TragerKauers\"]", "Integrate::");
-    TI_SILENT("Integrate[5/((x - 3) Sqrt[x^3 - 2]), x, Method -> \"TragerKauers\"]", "Integrate::");
+    /* not elementary: Kauers' heuristic declines, Trager's construction for the
+     * component certifies (overnight 5), and the certificate is announced as
+     * for Method -> "Trager" */
+    TI_PRINTS("Integrate[5/((x - 3) Sqrt[x^3 - 2]), x, Method -> \"TragerKauers\"]", "Integrate::nonelem");
     TI_SILENT("Integrate[1/Sqrt[x^2 + 1], x, Method -> \"Trager\"]", "Integrate::");
     /* the internal stages' own messages never leak */
     TI_SILENT("Integrate[(x^4 + 1)^(-1/4), x, Method -> \"Trager\"]", "::");
