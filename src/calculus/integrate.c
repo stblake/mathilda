@@ -2258,15 +2258,27 @@ static bool gu_lazy_load(void) {
 #define GU_PRESENT_BUDGET 6.0   /* CPU seconds of the presentation pass */
 #define GU_PRESENT_EXPIRED "GeneralisedGunther`Private`$PresentExpired"
 
+/* The CPU seconds the C backstop allows beyond the presentation's own budget:
+ * GuntherPresent[f, F, x, t, jumping] keeps its progress when t runs out,
+ * verifying it within 1.5 s more (presentVerifyTime[]) and, with `jumping`,
+ * repairing a jumping real form within 3 s more (RootSumPresent repairTime[]). */
+#define GU_PRESENT_BACKSTOP_SLACK 6.0
+
 /* The verified answer r (consumed) presented by GuntherPresent under `budget`
  * CPU seconds: the presented form, or r itself when the pass changes nothing
- * or runs out (*expired is then set, when non-NULL).  Messages muted; call
- * inside gu_run's async-deferred region or a region of its own. */
-static Expr* gu_present(Expr* f, Expr* r, Expr* x, double budget, bool* expired) {
+ * or runs out with no verified real form found (*expired is then set, when
+ * non-NULL).  The pass is anytime: on expiry it keeps the best verified real
+ * form it reached (a continuous one; or, when `jumping`, the one with the
+ * fewest jumps -- the pinned method's fallback, never the cascade's share,
+ * which leaves a jumping form to Trager).  Messages muted; call inside
+ * gu_run's async-deferred region or a region of its own. */
+static Expr* gu_present(Expr* f, Expr* r, Expr* x, double budget, bool jumping, bool* expired) {
     Expr* pres = expr_new_function(expr_new_symbol("GeneralisedGunther`GuntherPresent"),
-        (Expr*[]){ expr_copy(f), expr_copy(r), expr_copy(x) }, 3);
+        (Expr*[]){ expr_copy(f), expr_copy(r), expr_copy(x), expr_new_real(budget),
+                   expr_new_symbol(jumping ? SYM_True : SYM_False) }, 5);
     pres = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
-        (Expr*[]){ pres, expr_new_real(budget), expr_new_symbol(GU_PRESENT_EXPIRED) }, 3);
+        (Expr*[]){ pres, expr_new_real(budget + GU_PRESENT_BACKSTOP_SLACK),
+                   expr_new_symbol(GU_PRESENT_EXPIRED) }, 3);
     Expr* p = evaluate(pres);
     expr_free(pres);
     if (p && p->type == EXPR_FUNCTION) {
@@ -2286,7 +2298,8 @@ static Expr* gu_present(Expr* f, Expr* r, Expr* x, double budget, bool* expired)
  * malloc-heavy, so it runs in an async-jump-deferred region (as the Trager and
  * Bronstein symbols do), under integrate_method_eval_guarded: a FLINT
  * exception or a $RecursionLimit overflow inside becomes a decline ($Failed). */
-static Expr* gu_run(Expr* f, Expr* x, double budget, double present_budget, bool* present_expired) {
+static Expr* gu_run(Expr* f, Expr* x, double budget, double present_budget, bool jumping,
+                    bool* present_expired) {
     if (!gu_lazy_load()) return NULL;
     Expr* call = expr_new_function(expr_new_symbol("GeneralisedGunther`GuntherIntegrate"),
         (Expr*[]){ expr_copy(f), expr_copy(x) }, 2);
@@ -2302,7 +2315,7 @@ static Expr* gu_run(Expr* f, Expr* x, double budget, double present_budget, bool
         r = expr_new_symbol("$Failed");
     }
     if (r && r->type == EXPR_FUNCTION)
-        r = gu_present(f, r, x, present_budget, present_expired);
+        r = gu_present(f, r, x, present_budget, jumping, present_expired);
     mth_msg_suppress_pop();
     tc_async_defer_pop();
     return r;
@@ -2316,7 +2329,7 @@ static Expr* builtin_integrate_generalised_gunther(Expr* res) {
     int pin = integrate_pin_toplevel();
     Expr* r = gu_run(res->data.function.args[0], res->data.function.args[1],
                      cascade_budget("Integrate`$GeneralisedGuntherBudget", 30.0),
-                     GU_PRESENT_BUDGET, NULL);
+                     GU_PRESENT_BUDGET, true, NULL);
     g_integrate_pinned = pin;
     return r;
 }
@@ -3043,7 +3056,7 @@ static Expr* try_gunther_cascade(Expr* f, Expr* x) {
     if (tc_async_region_active() || !cascade_gate_gunther(f, x)) return NULL;
     bool expired = false;
     Expr* r = gu_run(f, x, cascade_budget("$GuntherCascadeBudget", GUNTHER_CASCADE_BUDGET_DEFAULT),
-                     GU_CASCADE_PRESENT_BUDGET, &expired);
+                     GU_CASCADE_PRESENT_BUDGET, false, &expired);
     if (!r) return NULL;
     if (r->type != EXPR_FUNCTION || head_is(r, SYM_List) ||
         result_contains_head(r, "GeneralisedGunther`GuntherIntegrate") ||
@@ -3079,7 +3092,7 @@ static Expr* gu_take_held(Expr* result, Expr* f, Expr* x, bool defer, bool* take
         slot->needs_present = false;
         tc_async_defer_push();
         mth_msg_suppress_push();
-        held = gu_present(f, held, x, GU_PRESENT_BUDGET, NULL);
+        held = gu_present(f, held, x, GU_PRESENT_BUDGET, true, NULL);
         mth_msg_suppress_pop();
         tc_async_defer_pop();
     }

@@ -222,6 +222,56 @@ static void test_goursat_comparison(void) {
     method_real("(x^2 - 1)/((x^2 + 1) Sqrt[x^4 + 1])");
 }
 
+/* ---- The presentation under a budget (overnight 2) -------------------------- */
+/* GuntherPresent[f, F, x, t, jumping] is anytime: when t runs out it keeps the
+ * best verified real form found (RootSumPresent`PresentProgress) instead of
+ * falling back to the RootSum.  The expiry is forced deterministically: the
+ * candidates are stubbed to one real form that jumps at x = 1 (B01's
+ * ArcTan[x Sqrt[1 + x^3]/(x - 1)]) and the repair never returns, so every case
+ * holds whatever the machine's load. */
+static void test_presentation_budget(void) {
+    run("guJ = ArcTan[x Sqrt[1 + x^3]/(x - 1)];"
+        " guC = ArcTan[(1 - x - x Sqrt[1 + x^3])/(1 - x + x Sqrt[1 + x^3])]; guF = Together[D[guJ, x]];"
+        " guStub[repair_, jmp_, grace_] := Module[{spin = True}, Block[{Trager`Private`presentable,"
+        "   RootSumPresent`BoundedCandidates, RootSumPresent`Private`continuousForm},"
+        "  Trager`Private`presentable[g_, F_, y_] := RootSumPresent`PresentRootSums[g, F, y, Function[H, PossibleZeroQ[D[H, y] - g]]];"
+        "  RootSumPresent`BoundedCandidates[g_, _, y_, _] := (RootSumPresent`Private`$candProgress = {g, y, {guJ}}; {guJ});"
+        "  RootSumPresent`Private`continuousForm[g_, G_, ___] := If[spin, spin = False;"
+        "    If[repair, RootSumPresent`Private`noteRepair[g, guC, {}]]; While[True, Null],"
+        "    If[grace, {guC, {}}, {G, {{1., N[Pi]}}}]];"
+        "  GeneralisedGunther`GuntherPresent[guF, RootSum[#^3 - # - 1 &, Log[x - #] &], x, 1, jmp]]]");
+    check_eq("{PossibleZeroQ[D[guC, x] - guF], Length[RootSumPresent`RealJumps[guF, guJ, x]], RootSumPresent`RealJumps[guF, guC, x]}",
+             "{True, 1, {}}");
+    /* the cascade's share (jumping False) does not take a jumping form: the
+     * answer stays held for Trager; the pinned method gives the verified real
+     * form one more repair, and keeps it as it is when that repair fails; the
+     * repair's progress, verified, wins */
+    check_eq("guStub[False, False, True] === GeneralisedGunther`Private`$PresentExpired", "True");
+    check_eq("guStub[False, True, True] === guC", "True");
+    check_eq("guStub[False, True, False] === guJ", "True");
+    check_eq("guStub[True, False, True] === guC", "True");
+    /* the selection: a continuous record first; a repair only once verified;
+     * nothing recorded for another integrand */
+    check_eq("With[{f = 1/(1 + x^2), v = Function[H, PossibleZeroQ[D[H, x] - 1/(1 + x^2)]]},"
+             " RootSumPresent`ResetPresentProgress[];"
+             " {RootSumPresent`PresentProgress[f, v, 1, True],"
+             "  RootSumPresent`Private`noteReal[f, -ArcTan[1/x], {{0., N[Pi]}}];"
+             "  RootSumPresent`PresentProgress[f, v, 1, False], RootSumPresent`PresentProgress[f, v, 1, True],"
+             "  RootSumPresent`PresentProgress[1/(2 + x^2), v, 1, True],"
+             "  RootSumPresent`Private`noteRepair[f, ArcTan[x] + 1, {}]; RootSumPresent`PresentProgress[f, v, 1, False],"
+             "  RootSumPresent`Private`noteRepair[f, ArcTan[2 x], {}]; RootSumPresent`PresentProgress[f, v, 1, False],"
+             "  RootSumPresent`Private`noteReal[f, ArcTan[x], {}]; RootSumPresent`PresentProgress[f, v, 1, False]}]",
+             "{None, None, -ArcTan[1/x], None, 1 + ArcTan[x], None, ArcTan[x]}");
+    /* Gunther corpus id 52: its presentation was 6.5 s (the formal-radical
+     * mode rebuilt the written-out candidate: no formal radical) and fell back
+     * to RootSum[1 + #^5, ...] under load; now ~3.6 s, real and continuous */
+    check_eq("With[{f = ((-2 x^6 + 25 x^5 - 53 x^4 - 48 x^3 + 102 x^2 + 39 x - 63)/(5 x^7 - 10 x^6 - 15 x^5 + 100 x^4"
+             " - 425 x^3 + 1270 x^2 - 1965 x + 1200)) (x^2 + 3 x + 3)^(-2/5)},"
+             " With[{F = Integrate[f, x, Method -> \"GeneralisedGunther\"]},"
+             " {FreeQ[F, Integrate | RootSum | Complex], GeneralisedGunther`GuntherVerify[f, F, x], RootSumPresent`RealJumps[f, F, x]}]]",
+             "{True, True, {}}");
+}
+
 /* ---- Parameters and number fields ------------------------------------------ */
 static void test_parameters(void) {
     /* (a x - b)/((a x + b) Sqrt[a^2 x^3 + b^2 x]): g = 4 x, beta = -8/(a b) */
@@ -289,6 +339,7 @@ int main(void) {
         TEST(test_order);
         TEST(test_algorithm);
         TEST(test_goursat_comparison);
+        TEST(test_presentation_budget);
     }
     if (GU_SUITE == 0 || GU_SUITE == 2) {
         TEST(test_parameters);

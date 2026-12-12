@@ -104,6 +104,8 @@ BoundedCandidates::usage = "BoundedCandidates[f, F, x, t] is RootSumCandidates[f
 RootSumCount::usage = "RootSumCount[e] is the number of RootSums in e.";
 RealJumps::usage = "RealJumps[f, F, x] is the list {{x0, J}, ...} of the jumps J of the antiderivative F at the points x0 of the real domain of f (where f is real and finite): the ArcTan summands whose argument crosses the branch cut of ArcTan there (a real argument through infinity), and the summands c Log[a] with c not real whose argument crosses the negative real axis, located on a sample of the real line refined at the argument's critical points (the real roots of the norms of its numerator and denominator and of its radicands, bracketed exactly), each jump measured, coincident jumps added. A numeric diagnostic, never a certificate; $Failed with symbolic parameters.";
 ContinuityRepair::usage = "ContinuityRepair[f, F, x] is {G, jumps}: F with each ArcTan summand that jumps on the real domain of f replaced, one at a time, by the form with the same derivative and the fewest jumps of the sum (rotations ArcTan[(P - k Q)/(Q + k P)], Rioboo's sum of ArcTans of polynomials in x or in a radical, half angles over the radical tower), and the jumps RealJumps of G. Unverified.";
+PresentProgress::usage = "PresentProgress[f, verify, t, jumping] is the best verified real presentation of an antiderivative of f that the last PresentRootSums on f reached before its caller's budget expired: a continuous one (no jumps measured on the real domain of f); else the continuity repair's progress when it has fewer jumps and verify accepts it within t CPU seconds; else the last candidate built (recorded before its constants are tidied) that verifies, when it is continuous; else, when jumping is True, the verified real form with the fewest jumps after one more repair of it (repairTime[]); else None. ResetPresentProgress[] forgets it.";
+ResetPresentProgress::usage = "ResetPresentProgress[] forgets the progress of PresentRootSums (see PresentProgress).";
 PresentContinuous::usage = "PresentContinuous[f, F, x, verify] is the verified antiderivative F with its jumps on the real domain of f repaired (ContinuityRepair) when the repaired form verifies (verify), else F. PresentContinuous[f, F, x, verify, t] spends at most t CPU seconds on the repair (default 3), keeping its progress on expiry.";
 
 Begin["`Private`"];
@@ -185,7 +187,10 @@ $tidyMemo = None;
 tidyConst[c_] := Which[
   AtomQ[c] || LeafCount[c] <= 4 || !NumericQ[c], c,
   AssociationQ[$tidyMemo], With[{m = Lookup[$tidyMemo, Key[c], None]},
-    If[m =!= None, m, With[{v = tidyConst1[c]}, $tidyMemo[c] = v; v]]],
+    (* a tidied constant is its own tidy form: the next round of TidyConstants  *)
+    (* meets it again as a product and would simplify it afresh (1.3 s of the   *)
+    (* 1.8 s tidy of Gunther id 187's candidate, for no change)                 *)
+    If[m =!= None, m, With[{v = tidyConst1[c]}, $tidyMemo[c] = v; $tidyMemo[v] = v; v]]],
   True, tidyConst1[c]];
 tidyConst1[c_] := Module[{cands = {c}, try},
   try[e_] := With[{v = Quiet[Internal`CPUTimeConstrained[e, constTime[], $Failed]]},
@@ -220,7 +225,10 @@ tidyProducts[e_Times] := Module[{args, num, rest},
   (* the factors of a denominator (Power[Times[...], -1]) are factors too *)
   args = tidyProducts /@ Flatten[(List @@ e) /. Power[t_Times, n_Integer] :> ((#^n) & /@ List @@ t)];
   num = Select[args, NumericQ]; rest = Select[args, !NumericQ[#] &];
-  If[Length[num] < 2, Times @@ args,
+  (* a product with at most one irrational factor is that factor times a     *)
+  (* rational, the factor tidied on its own (tidySubexpressions): 83 of the   *)
+  (* 87 products of Gunther id 187's candidate, 0.24 s of its tidy per round  *)
+  If[Count[num, k_ /; !rationalQ[k]] < 2, Times @@ args,
     With[{p = Times @@ num, t = tidyConst[Times @@ num]},
       (* only a strictly smaller constant replaces the factors as written *)
       If[LeafCount[t] < LeafCount[p], t Times @@ rest, Times @@ args]]]];
@@ -594,14 +602,15 @@ rootSumCandidates[f_, F_, x_Symbol] := Module[{gens, ts, rsT, plain, cands = {},
   (* formal radicals also follow written-out ones whose real forms all jump    *)
   (* on the real line (1/((x^4 + 2)^2 (x^4 + 1)^(1/4)): 1250^(1/4) as 5 s,     *)
   (* s^4 = 2), but not the other way round.                                   *)
-  Block[{$combined = False},
+  Block[{$combined = False, $explicitDone = {}},
     Do[If[md =!= First[order] && (($combined && (First[order] || continuousCandidateQ[cands, f, x])) || !numericRootSumQ[rsT]), Break[]];
       Do[With[{c = Block[{$formal = md}, spellingCandidates[rsT, plain, gens, params, x, v]]},
-           cands = Join[cands, c]; If[ListQ[$found], $found = Join[$found, c]]],
+           cands = Join[cands, c]; If[ListQ[$found], $found = Join[$found, c]]; noteCandidates[c]],
         {v, 1, spellings[]}],
       {md, order}]];
   DeleteDuplicates[DeleteCases[cands, F]]];
 $found = None;
+$explicitDone = {};  (* the explicit sums {v, ex} already built with no formal radical (rootSumCandidates) *)
 (* some fully real candidate is continuous on the real line (or not measured) *)
 continuousCandidateQ[cands_List, f_, x_Symbol] := AnyTrue[Select[cands, FreeQ[#, RootSum | Complex] &],
   With[{j = Quiet[Internal`CPUTimeConstrained[RealJumps[f, #, x], 1, $Failed]]}, !ListQ[j] || j === {}] &];
@@ -621,6 +630,7 @@ numericRootSumQ[e_] := AnyTrue[Cases[e, RootSum[q_, _] :> q, {0, Infinity}],
   With[{z = Unique["nz"]}, PolynomialQ[#[z], z] && AllTrue[CoefficientList[#[z], z], NumericQ]] &];
 
 BoundedCandidates[f_, F_, x_Symbol, t_] := Block[{$found = {}},
+  $candProgress = {f, x, {}};
   (* bounded in memory too: an expansion can exhaust the machine within the  *)
   (* CPU budget                                                              *)
   Quiet[MemoryConstrained[Internal`CPUTimeConstrained[RootSumCandidates[f, F, x], t, DeleteDuplicates[DeleteCases[$found, F]]],
@@ -635,6 +645,12 @@ spellingCandidates[rsT_, plain_, gens_, params_, x_Symbol, v_Integer] := Block[{
         If[bad, $Failed, r]], buildTime[], $Failed]];
     dbg["  [v=", v, " formal=", $formal, "] explicit ", TimeUsed[], " leaf ", LeafCount[ex], " rads ", Length[$radicals]];
     If[ex === $Failed || ex === rsT, Return[{}, Module]];
+    (* a mode that wrote no formal radical repeats the other mode's work on  *)
+    (* the same explicit sum: skipped (Gunther corpus id 52: 2.4 s of a 6 s  *)
+    (* presentation budget spent rebuilding the one candidate already found) *)
+    If[$radicals === {},
+      If[MemberQ[$explicitDone, {v, ex}], Return[{}, Module]];
+      AppendTo[$explicitDone, {v, ex}]];
     (* more formal radicals than maxFormal[] make the real form's Together a     *)
     (* polynomial computation in too many symbols (a degree-12 family in #^3     *)
     (* over Q(Sqrt[29]) needs eight): left to the written-out pass               *)
@@ -671,6 +687,9 @@ spellingCandidates[rsT_, plain_, gens_, params_, x_Symbol, v_Integer] := Block[{
     (* out, the constant content of a logarithm dropped                        *)
     ex = Quiet[Internal`CPUTimeConstrained[collectArgs[ex, gens, x], buildTime[], ex]];
     dbg["  collect ", TimeUsed[], " ", LeafCount[ex]];
+    (* a candidate already (no formal radical to write back): recorded before *)
+    (* its constants are tidied, for a caller whose budget expires            *)
+    If[$radicals === {}, noteCandidates[{left + ex}]];
     ex = Quiet[Internal`CPUTimeConstrained[TidyConstants[left + ex], buildTime[], left + ex]];
     dbg["  tidy ", TimeUsed[], " ", LeafCount[ex], "\n", InputForm[ex], "\n", $radicals];
     Map[Function[G, If[$radicals === {}, G,
@@ -1035,7 +1054,7 @@ continuityRepair[f_, F_, x_Symbol] := Module[{ts, gens, js, cur, dom, G = F, b},
        G = G /. ArcTan[ts[[i, 2]]] -> b[[1]];
        js[[i]] = b[[2]]; cur = b[[3]];
        (* the progress kept for a caller whose budget expires *)
-       If[Length[cur] < $repairState[[3]], $repairState = {G, cur, Length[cur]}]],
+       If[Length[cur] < $repairState[[3]], $repairState = {G, cur, Length[cur]}; noteRepair[f, G, cur]]],
      {i, Length[ts]}];
   (* two summands c ArcTan[u] +- c ArcTan[v] that still jump, as one,         *)
   (* c ArcTan[(u +- v)/(1 -+ u v)] (the addition formula), in its best form   *)
@@ -1048,7 +1067,7 @@ continuityRepair[f_, F_, x_Symbol] := Module[{ts, gens, js, cur, dom, G = F, b},
            sb = bestForm[{ts2[[i, 1]], w}, Join @@ Delete[js2, {{i}, {j}}], f, x, dom, gens];
            If[scoreLess[sb[[3]], cur],
              G = G /. {ArcTan[u] -> sb[[1]], ArcTan[v] -> 0}; cur = sb[[3]]; done = True;
-             If[Length[cur] < $repairState[[3]], $repairState = {G, cur, Length[cur]}]]]],
+             If[Length[cur] < $repairState[[3]], $repairState = {G, cur, Length[cur]}; noteRepair[f, G, cur]]]]],
        {i, Length[ts2]}, {j, Length[ts2]}]]];
   (* the new arguments collected in the powers of the radicals, as the       *)
   (* presentation pass writes them (an identity in each argument)            *)
@@ -1098,8 +1117,59 @@ PresentContinuous[f_, F_, x_Symbol, verify_] := PresentContinuous[f, F, x, verif
 PresentContinuous[f_, F_, x_Symbol, verify_, t_] := If[!FreeQ[f, Complex] || FreeQ[F, ArcTan], F,
   First[continuousForm[f, F, x, TrueQ[Quiet[Internal`CPUTimeConstrained[verify[#], verifyTime[], False]]] &, t]]];
 
+(* ---- progress kept across a caller's budget (anytime presentation) --------- *)
+(* A caller that bounds the whole presentation (GeneralisedGunther: 6 CPU s, all *)
+(* or nothing before) lost a real form it had already found and verified when  *)
+(* the budget ran out later, in the repair or a second candidate: Gunther       *)
+(* corpus ids 52 and 165 fell back to their RootSum under load.  These globals *)
+(* are plain assignments, so they survive the abort that ends the caller's      *)
+(* budget; PresentProgress reads them for the same f.                          *)
+(* The candidates are recorded as soon as they exist (the written-out one     *)
+(* before its constants are tidied: Gunther id 187 built it at 3.3 s and its  *)
+(* tidy ran to 6.4 s), unverified; PresentProgress verifies them when nothing  *)
+(* verified was reached.                                                       *)
+$realProgress = None;       (* {f, G, jumps}: the verified real form with the fewest jumps *)
+$repairProgress = None;     (* {f, G, jumps}: the continuity repair so far (unverified) *)
+$candProgress = None;       (* {f, x, {G, ...}}: the candidates built so far (unverified), in order *)
+ResetPresentProgress[] := ($realProgress = None; $repairProgress = None; $candProgress = None;);
+jumpLen[j_] := If[ListQ[j], Length[j], Infinity];
+noteReal[f_, G_, j_] := If[FreeQ[G, RootSum | Complex] &&
+    ($realProgress === None || $realProgress[[1]] =!= f || jumpLen[j] < jumpLen[$realProgress[[3]]]),
+  $realProgress = {f, G, j}];
+noteRepair[f_, G_, j_] := ($repairProgress = {f, G, j});
+noteCandidates[cs_List] := If[ListQ[$candProgress],
+  $candProgress[[3]] = Join[$candProgress[[3]], Select[cs, FreeQ[#, RootSum | Complex | $Failed] &]]];
+(* Within t CPU seconds: a continuous verified form; the repair's progress    *)
+(* once verified; else the last candidate built that verifies, kept when it is  *)
+(* continuous.  Then, with jumping only, the verified real form with the fewest *)
+(* jumps, given one repair of repairTime[] more.                                *)
+PresentProgress[f_, verify_, t_, jumping_] := Module[{p = $realProgress, r = $repairProgress,
+    c = $candProgress, t0 = TimeUsed[], left, ok},
+  left[] := t - (TimeUsed[] - t0);
+  ok[G_] := left[] > 0 && TrueQ[Quiet[Internal`CPUTimeConstrained[verify[G], left[], False]]];
+  If[p =!= None && p[[1]] =!= f, p = None];
+  If[r =!= None && r[[1]] =!= f, r = None];
+  If[p =!= None && p[[3]] === {}, Return[p[[2]]]];
+  If[p =!= None && r =!= None && FreeQ[r[[2]], RootSum | Complex] && jumpLen[r[[3]]] < jumpLen[p[[3]]] && ok[r[[2]]],
+    Return[r[[2]]]];
+  If[p === None && ListQ[c] && c[[1]] === f,
+    Do[If[ok[G],
+         p = {f, G, If[left[] > 0, Quiet[Internal`CPUTimeConstrained[RealJumps[f, G, c[[2]]], left[], $Failed]], $Failed]};
+         Break[]],
+       {G, Reverse[DeleteDuplicates[c[[3]]]]}];
+    If[p =!= None && p[[3]] === {}, Return[p[[2]]]]];
+  If[!TrueQ[jumping] || p === None, Return[None]];
+  (* a verified real form that jumps, its repair cut off by the budget: one   *)
+  (* repair of it within repairTime[] (verified again; p itself when it does  *)
+  (* not verify or does not finish).  A jumping real form must not replace a  *)
+  (* RootSum the presentation would have repaired with the time (Gunther id    *)
+  (* 214: a continuous RootSum, a real form jumping twice before the repair).  *)
+  If[ListQ[c] && c[[1]] === f,
+    First[continuousForm[f, p[[2]], c[[2]], TrueQ[Quiet[Internal`CPUTimeConstrained[verify[#], verifyTime[], False]]] &, repairTime[]]],
+    p[[2]]]];
+
 maxRealTried[] := 2;        (* verified real candidates tried for one without jumps *)
-PresentRootSums[f_, F_, x_Symbol, verify_] := Module[{cands, real, other, ok, best = None, n = 0, r},
+PresentRootSums[f_, F_, x_Symbol, verify_] := Module[{cands, real, other, ok, best = None, n = 0, r, jm = <||>, jumps},
   If[!FreeQ[f, Complex], Return[F]];
   If[FreeQ[F, RootSum], Return[PresentContinuous[f, F, x, verify]]];
   ok = TrueQ[Quiet[Internal`CPUTimeConstrained[verify[#], verifyTime[], False]]] &;
@@ -1107,8 +1177,9 @@ PresentRootSums[f_, F_, x_Symbol, verify_] := Module[{cands, real, other, ok, be
   (* the continuous ones first (RealJumps, a numeric diagnostic: it orders,   *)
   (* the verifier decides), each by size: a small candidate repaired into a    *)
   (* larger form is taken only after the continuous ones                       *)
+  jumps[c_] := If[KeyExistsQ[jm, c], jm[c], jm[c] = Quiet[Internal`CPUTimeConstrained[RealJumps[f, c, x], 1, $Failed]]];
   real = SortBy[Select[cands, FreeQ[#, RootSum | Complex] &],
-    {With[{j = Quiet[Internal`CPUTimeConstrained[RealJumps[f, #, x], 1, $Failed]]}, If[ListQ[j], Length[j], 0]] &, LeafCount}];
+    {With[{j = jumps[#]}, If[ListQ[j], Length[j], 0]] &, LeafCount}];
   other = SortBy[Select[cands, !FreeQ[#, RootSum | Complex] &], {RootSumCount[#], LeafCount[#]} &];
   (* the smallest fully real candidate that verifies and is continuous on the  *)
   (* real domain of f once its jumps are repaired; else the one with the       *)
@@ -1116,7 +1187,9 @@ PresentRootSums[f_, F_, x_Symbol, verify_] := Module[{cands, real, other, ok, be
   Do[If[n >= maxRealTried[], Break[]];
      If[!ok[G], Continue[]];
      n++;
+     noteReal[f, G, jumps[G]];
      r = continuousForm[f, G, x, ok];
+     noteReal[f, r[[1]], r[[2]]];
      If[!ListQ[r[[2]]] || r[[2]] === {}, Return[r[[1]], Module]];
      If[best === None || Length[r[[2]]] < Length[best[[2]]], best = r],
      {G, real}];
