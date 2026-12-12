@@ -571,6 +571,19 @@ TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /
         TragerIntegrateCurve[pc["f"][[1]], {pc["f"][[2]], y}, x, method]]},
       If[ListQ[r], r, r /. crr[[2]]]]];
 
+(* symbolic parameters in the curve or the integrand (adversarial review C09:
+   D[Log[y + a x], x] on y^3 + a x y + x^3 + 1 = 0 declined integralBasis):
+   declared as TragerIntegrate declares them, so the general engine runs over
+   Q(params) -- Round 2's basis (ParamBasis.m) instead of van Hoeij's over Q,
+   which leaves a curve with a symbol in it unevaluated.  Constants beside
+   parameters keep the former route *)
+TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /;
+    tragerParams === {} && tragerAlgConstants === {} && !TrueQ[tragerConstantI] && !TrueQ[tragerGeneralConstants] &&
+    FreeQ[{f, Fxy}, _Real | _Complex | Power[_?NumericQ, _Rational] | _Root | _AlgebraicNumber] &&
+    PolynomialQ[Fxy, {x, y}] && DeleteCases[tragerParamsOf[{f, Fxy}, x], y] =!= {} :=
+  Block[{tragerParams = DeleteCases[tragerParamsOf[{f, Fxy}, x], y]},
+    TragerIntegrateCurve[f, {Fxy, y}, x, method]];
+
 TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] := tragerDescent @ Module[{r},
   r = catchTrager[
     Trager`$LastEngine = "General";

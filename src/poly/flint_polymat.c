@@ -2273,6 +2273,93 @@ static Expr* builtin_flint_polynomialfieldgcd(Expr* res) {
     return out;
 }
 
+/* FLINT`FieldRowReduce[A, x, opts] gives {R, pivots}: R the reduced row
+ * echelon form of the scalar matrix A over the field K (rows, zero rows last;
+ * the same number of rows as A) and pivots the 1-based pivot columns.  K and
+ * opts as for FLINT`PolynomialHermiteForm (x names no variable of A; it is the
+ * polynomial variable of the shared field parser).  The reduced row echelon
+ * form is unique, so R is identically the form of the package's kRowEchelon
+ * (src/internal/trager/Field.m).  WHY: Round 2's idealiser kernels over
+ * Q(params)[t]/(q) (ParamBasis.m) ran the elimination in the package at
+ * ~30 ms per field operation -- 83 of the 85 s of the integral basis of
+ * 1/((x - c) Sqrt[a + Sqrt[x^3 + b]]) (TRAGER_PARAMETERS section 28).  Here
+ * it runs on the ffield ring (gr_mat_rref_fflu).  Unevaluated when an entry is
+ * not a constant of K or FLINT reports a failure. */
+static Expr* builtin_flint_fieldrowreduce(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 2) return NULL;
+    Expr** a = res->data.function.args;
+    if (a[1]->type != EXPR_SYMBOL) return NULL;
+    PmField F;
+    if (!pm_field_init(&F, a[1], a + 2, res->data.function.arg_count - 2, NULL)) return NULL;
+    Expr* out = NULL;
+    PmMat A;
+    memset(&A, 0, sizeof A);
+    if (!pm_mat_from_expr(&A, a[0], 0, &F)) { pm_field_clear(&F); return NULL; }
+    slong m = A.r, n = A.c;
+    int ok = 1;
+    for (slong i = 0; ok && i < m * n; i++)
+        if (A.e[i].length > 1) ok = 0;          /* an entry that involves x */
+    if (ok) {
+        gr_mat_t M, R;
+        gr_mat_init(M, m, n, F.K);
+        gr_mat_init(R, m, n, F.K);
+        int st = GR_SUCCESS;
+        for (slong i = 0; i < m; i++)
+            for (slong j = 0; j < n; j++) {
+                const gr_poly_struct* e = PM_AT(&A, i, j);
+                if (e->length == 1) st |= gr_set(gr_mat_entry_ptr(M, i, j, F.K), e->coeffs, F.K);
+                else st |= gr_zero(gr_mat_entry_ptr(M, i, j, F.K), F.K);
+            }
+        slong rank = 0;
+        /* fraction-free elimination: over Q(p)[t]/(mu) every division is a
+         * gcd of multivariate polynomials, and FFLU defers them to the end
+         * (13.2 s -> 1.5 s on the Round 2 systems of mp-05/abc against the
+         * default LU); the reduced form is unique either way */
+        if (st == GR_SUCCESS) st = gr_mat_rref_fflu(&rank, R, M, F.K);
+        if (st == GR_SUCCESS) {
+            Expr** rows = malloc((size_t)m * sizeof(Expr*));
+            Expr** piv = malloc((size_t)(rank > 0 ? rank : 1) * sizeof(Expr*));
+            slong np = 0;
+            gr_poly_t c;
+            gr_poly_init(c, F.K);
+            for (slong i = 0; ok && i < m; i++) {
+                Expr** row = malloc((size_t)n * sizeof(Expr*));
+                int found = 0;
+                for (slong j = 0; j < n; j++) {
+                    gr_srcptr v = gr_mat_entry_srcptr(R, i, j, F.K);
+                    if (!found && gr_is_zero(v, F.K) != T_TRUE) {
+                        found = 1;
+                        if (np < rank) piv[np++] = expr_new_integer((int64_t)(j + 1));
+                    }
+                    st |= gr_poly_set_scalar(c, v, F.K);
+                    row[j] = st == GR_SUCCESS ? pm_to_expr(c, &F) : NULL;
+                    if (!row[j]) {
+                        for (slong k = 0; k < j; k++) expr_free(row[k]);
+                        free(row); row = NULL; ok = 0; break;
+                    }
+                }
+                if (row) { rows[i] = pm_list(row, (size_t)n); free(row); }
+                else { for (slong k = 0; k < i; k++) expr_free(rows[k]); }
+            }
+            gr_poly_clear(c, F.K);
+            if (ok && np == rank) {
+                Expr* re = pm_list(rows, (size_t)m);
+                Expr* pe = pm_list(piv, (size_t)np);
+                out = pm_list((Expr*[]){ re, pe }, 2);
+            } else {
+                if (ok) for (slong i = 0; i < m; i++) expr_free(rows[i]);
+                for (slong k = 0; k < np; k++) expr_free(piv[k]);
+            }
+            free(rows); free(piv);
+        }
+        gr_mat_clear(R, F.K);
+        gr_mat_clear(M, F.K);
+    }
+    pm_mat_clear(&A, &F);
+    pm_field_clear(&F);
+    return out;
+}
+
 static void pm_cleanup(void) {
     if (g_pm_irred_ready) { fmpq_poly_clear(g_pm_irred_mu); g_pm_irred_ready = 0; }
 }
@@ -2392,6 +2479,16 @@ void flint_polymat_init(void) {
         "the square nonsingular polynomial matrix a over K[x], K = Q or GF(p) "
         "(Modulus -> p), by fraction-free solving. Returns unevaluated if a is "
         "singular or out of scope.");
+
+    symtab_add_builtin(SYM_FLINT_FieldRowReduce, builtin_flint_fieldrowreduce);
+    symtab_get_def(SYM_FLINT_FieldRowReduce)->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring(SYM_FLINT_FieldRowReduce,
+        "FLINT`FieldRowReduce[a, x, opts] gives {r, pivots}: r the reduced row "
+        "echelon form of the scalar matrix a over the field K (zero rows last) "
+        "and pivots its 1-based pivot columns. K and opts as for "
+        "FLINT`PolynomialHermiteForm, including \"Parameters\" -> {p1, ...} "
+        "for Q(p1, ...)[t]/(mu); x names no variable of a. Computed via FLINT "
+        "gr_mat_rref_fflu. Returns unevaluated if out of scope.");
 
     symtab_add_builtin(SYM_FLINT_PolynomialFieldGCD, builtin_flint_polynomialfieldgcd);
     symtab_get_def(SYM_FLINT_PolynomialFieldGCD)->attributes |= ATTR_PROTECTED;

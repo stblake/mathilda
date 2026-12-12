@@ -97,6 +97,7 @@ nativeQ[F_Association] := (F["Type"] =!= "GFq" || TrueQ[tragerOption["NativeGFq"
    Q(a)[t]/(t^6 - a) took 11.6 s there, 0.4 s in the kernel.
    tragerOption["NativeParamExtension"] -> False restores the package route *)
 tragerOption["NativeParamExtension"] = True;
+tragerOption["NativeRowReduce"] = True;
 
 (* -------------------------------------------------------------------------- *)
 (* Scalars and polynomials: canonical forms.                                  *)
@@ -676,6 +677,14 @@ kRowEchelon[F_Association, A0_List, withT_] := Module[
   {A = Map[kc[F, #] &, A0, {2}], m, n, T, row = 1, pivots = {}, piv, inv, f, wt = TrueQ[withT]},
   m = Length[A]; n = If[m === 0, 0, Length[First[A]]];
   If[m === 0, Return[{{}, {}, If[wt, {}, None]}]];
+  (* without the transform, over Q(params)[t]/(q) or Q(theta): the native
+     reduced row echelon form (FLINT`FieldRowReduce, the ffield ring).  The
+     form is unique, so it is this routine's own; 30 ms per field operation
+     in the package on Round 2's systems over Q(a, b, c)[t]/(q).
+     tragerOption["NativeRowReduce"] -> False keeps the package route *)
+  If[!wt && TrueQ[tragerOption["NativeRowReduce"]] && MemberQ[{"Fn", "NF"}, F["Type"]] && nativeQ[F],
+    With[{nat = FLINT`FieldRowReduce[A, Unique["Trager`Private`rrx"], Sequence @@ nativeOpts[F]]},
+      If[MatchQ[nat, {_List, _List}], Return[{Map[kc[F, #] &, nat[[1]], {2}], nat[[2]], None}, Module]]]];
   T = If[wt, IdentityMatrix[m], None];
   Do[
     If[row > m, Break[]];

@@ -89,7 +89,33 @@ static void test_constants(void) {
 /* ---- 2. the general engine over Q(params) ------------------------------- */
 
 static void test_speed(void) {
-    /* gap 2: added with its commit */
+    /* mp-05/abc: a timeout (over 150 s) before; Round 2's eliminations and
+     * the residue resultant were the two hot spots */
+    TR_TRUE("Module[{t, r}, {t, r} = AbsoluteTiming[Integrate`Trager[1/((x - c) Sqrt[a + Sqrt[x^3 + b]]), x]];"
+            " t < 90 && MatchQ[r, {\"not elementary\", _}]]");
+    /* the native reduced row echelon form is the package's own */
+    TR_TRUE("Module[{F = fieldFn[{a, b}, {t, t^2 - 2, None}], A, r1, r2},"
+            " A = {{a, 1, t, a b}, {2 a, 2, 2 t, 2 a b}, {1, b, 0, t}, {a + 1, 1 + b, t, a b + t}};"
+            " tragerOption[\"NativeRowReduce\"] = False; r1 = kRowEchelon[F, A, False];"
+            " tragerOption[\"NativeRowReduce\"] = True; r2 = kRowEchelon[F, A, False];"
+            " r1 === r2 && r2[[2]] === {1, 2} && r2[[1, 3]] === {0, 0, 0, 0}]");
+    TR_TRUE("MatchQ[FLINT`FieldRowReduce[{{a, 1}, {2 a, 2}}, z, \"Parameters\" -> {a}], {{{1, 1/a}, {0, 0}}, {1}}]");
+    /* Lemma F: the residue polynomial factor by factor equals the joint one */
+    TR_TRUE("Module[{B = <|\"x\" -> z|>, nrm = Z^2 (z - a) - z^3 - b, Dn = (z - a) (z^2 - b), r1, r2},"
+            " r1 = Block[{tragerParams = {a, b}}, residueFromNorm[B, nrm, Dn, Z]];"
+            " tragerOption[\"ResidueNormByFactors\"] = False;"
+            " r2 = Block[{tragerParams = {a, b}}, residueFromNorm[B, nrm, Dn, Z]];"
+            " tragerOption[\"ResidueNormByFactors\"] = True;"
+            " Expand[Together[r1 - r2]] === 0]");
+    /* gp-03/a, answered */
+    TR_TRUE("Module[{r = r5Run[D[Log[x + Sqrt[a + Sqrt[x^3 + 1]]], x]]}, r[[3]] && r[[1]] < 120]");
+    /* C09: the parameter of the curve is declared (a decline integralBasis before) */
+    TR_TRUE("Module[{F = y^3 + a x y + x^3 + 1, f, r}, f = (-D[F, x]/D[F, y] + a)/(y + a x);"
+            " r = Trager`TragerIntegrateCurve[f, {F, y}, x];"
+            " !ListQ[r] && curveAntiderivativeQ[f, r, F, y, x]]");
+    TR_TRUE("Module[{F = y^3 + a x y + x^3 + b, f, r}, f = 1/((x - 2) y);"
+            " r = Trager`TragerIntegrateCurve[f, {F, y}, x];"
+            " MatchQ[r, {\"not elementary\", _}] || (!ListQ[r] && curveAntiderivativeQ[f, r, F, y, x])]");
 }
 
 /* ---- 3. Kauers' heuristic on general curves over Q(params) -------------- */

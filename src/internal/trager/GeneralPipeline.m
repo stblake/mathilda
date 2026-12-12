@@ -363,6 +363,31 @@ generalResiduePolynomial[F_Association, B_Association, G_List, Dn_, Z_Symbol] :=
   residueFromNorm[B, generalResidueNorm[F, B, G, Dn, Z], Dn, Z];
 
 residueFromNorm::usage = "residueFromNorm[B, nrm, Dn, Z] is the residue polynomial from the norm nrm = Norm(Z Dn' - G) (see generalResiduePolynomial).";
+(* Over Q(params) the resultant is taken factor by factor (Lemma F): Dn is
+   squarefree, so Res_x(nrm, Dn) = c Prod_i Res_x(nrm, D_i) over the
+   irreducible factors D_i of Dn in Q[params][x] (c in Q(params)), and the
+   squarefree part of a product is the lcm of the squarefree parts of its
+   factors.  Each D_i is small (a linear factor gives nrm at its root), where
+   the subresultant chain of the whole product swelled in the parameters:
+   1/((x - c) Sqrt[a + Sqrt[x^3 + b]]), deg nrm = 16, deg Dn = 5: over 160 s
+   for the joint resultant, 0.5 s factor by factor
+   (tragerOption["ResidueNormByFactors"]; TRAGER_PARAMETERS section 28) *)
+tragerOption["ResidueNormByFactors"] = True;
+residueFromNorm[B_Association, nrm_, Dn_, Z_Symbol] /; tragerParams =!= {} && !KeyExistsQ[B, "NF"] &&
+    TrueQ[tragerOption["ResidueNormByFactors"]] := Module[{x = B["x"], fl, sq, sf, k},
+  fl = Select[FactorList[Numerator[Together[Dn]]], !FreeQ[#[[1]], x] &];
+  If[fl === {}, throwInternal["generalResidueResultantZero"]];
+  sq = Table[
+    With[{Si = Expand[Resultant[nrm, f[[1]], x]]},
+      If[Si === 0, throwInternal["generalResidueResultantZero"]];
+      Times @@ (First /@ Select[FactorSquareFreeList[Si], !FreeQ[#[[1]], Z] &])],
+    {f, fl}];
+  sf = Expand[Fold[PolynomialLCM, 1, sq]];
+  If[Exponent[sf, Z] <= 0, Return[1, Module]];
+  k = Exponent[sf, Z, Min];
+  sf = Expand[sf/Z^k];
+  If[Exponent[sf, Z] <= 0, Return[1, Module]];
+  tragerMonic[sf, Z]];
 residueFromNorm[B_Association, nrm_, Dn_, Z_Symbol] := Module[{x = B["x"], S, k, sf},
   (* over Q(constants) the resultant in the number field (generalNFBase) *)
   S = If[KeyExistsQ[B, "NF"],
@@ -1111,7 +1136,15 @@ generalKauersLogPart[B_Association, r_List, Y_Symbol, orig_Association] := Modul
   If[!FreeQ[Dx, y], throwDecline["Kauers' heuristic: the remainder in x has an algebraic denominator"]];
   If[Exponent[PolynomialGCD[Dx, D[Dx, x]], x] > 0, throwDecline["Kauers' heuristic: the remainder in x is not squarefree"]];
   (* the residues at the affine places of the x-plane: Res_x(Norm(Z Dx' - H), Dx) *)
-  R = Expand[Resultant[Resultant[Expand[Z D[Dx, x] - H], Fxy, y], Dx, x]];
+  (* over Q(params) factor by factor in Dx (Lemma F, residueFromNorm): the
+     squarefree part of the product is the lcm of the parts *)
+  R = If[tragerParams =!= {} && TrueQ[tragerOption["ResidueNormByFactors"]],
+    With[{nz = Expand[Resultant[Expand[Z D[Dx, x] - H], Fxy, y]]},
+      Expand[Fold[PolynomialLCM, 1,
+        Table[With[{Si = Expand[Resultant[nz, fc[[1]], x]]},
+            If[Si === 0, 0, Times @@ (First /@ Select[FactorSquareFreeList[Si], !FreeQ[#[[1]], Z] &])]],
+          {fc, Select[FactorList[Dx], !FreeQ[#[[1]], x] &]}]]]],
+    Expand[Resultant[Resultant[Expand[Z D[Dx, x] - H], Fxy, y], Dx, x]]];
   If[R === 0, throwDecline["Kauers' heuristic: residue resultant vanishes"]];
   R = Expand[R/Z^Exponent[R, Z, Min]];
   facs = tragerMonic[#, Z] & /@ (First /@ Select[tragerFactorList[R], !FreeQ[#[[1]], Z] &]);
