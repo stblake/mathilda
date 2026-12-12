@@ -7907,6 +7907,17 @@ each algorithm also exposed as a context-qualified builtin
 (`Sum`Polynomial`, `Sum`Geometric`, `Sum`Gosper`) — mirroring how
 `Integrate` exposes `Integrate`BronsteinRational`.  `Sum` is `HoldAll`.
 
+- **The iterator is localised Block-style for all of `Sum`'s work** (issue
+  149): the bounds are evaluated first, with any outer value of the index
+  visible (`Block[{k = 3}, Sum[k, {k, 1, k}]]` is `6`), and from then on the
+  index is unbound for every look at the held body -- the enumeration, the
+  compiled loop, the closed-form stages, and the body analyses and
+  convergence tests that choose between them. The outer value is restored
+  afterwards. Before, only the enumeration and the closed-form dispatch were
+  localised, so a recursive definition whose body holds a `Sum` over the same
+  index (`bad[x_] := If[Length[x] > 2, Sum[g[x[[m]]] bad[Delete[x, m]], {m,
+  Length[x]}], 1]`) emitted `Part::partw` from the inner `Sum`, and
+  `Block[{k = 4}, Sum[1/k^2, {k, 1, Infinity}]]` printed `Sum::div`.
 - **A finite numeric range of at most 10^6 terms is enumerated** (v0.6055),
   as in the reference: the index takes each value and the body is evaluated
   once per value. A closed form is tried first only for a longer range.
@@ -8485,7 +8496,12 @@ multiplicative analogue of `Sum`.  Implemented natively in C under
 `src/product/`: a dispatcher (`product.c`) plus one file per algorithm,
 each exposed as a context-qualified builtin (`Product`Telescoping`,
 `Product`Rational`, `Product`Geometric`, `Product`QProduct`,
-`Product`Special`, `Product`Infinite`).  `Product` is `HoldAll`.
+`Product`Special`, `Product`Infinite`).  `Product` is `HoldAll`, and its
+iterator is localised exactly as `Sum`'s is: bounds first with the outer
+value visible, then the index unbound for all work on the held body (issue
+149). `NProduct` localises the index for its convergence and sign analyses too:
+`Block[{k = 4}, NProduct[1 - 1/(k + 1)^2, {k, 1, Infinity}]]` was `0.` and is
+`0.5`.
 
 ### Forms
 

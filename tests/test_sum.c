@@ -345,6 +345,51 @@ int main(void) {
     check("Check[Sum[c, {j, -Infinity, Infinity}], \"div\"]", "\"div\"");
     check("Sum[c, {j, 1, n}]", "c n");
 
+    /* Issue 149: Sum/Product localise their iterator for ALL of their work on
+     * the held body, not only the enumeration.  A recursive call made while
+     * the outer Sum has m = 4 reaches an inner Sum over the same m; its body
+     * analysis used to evaluate {a, b, c}[[4]] (Part::partw, and Check took
+     * the failure branch).  Each Check below must take the success branch:
+     * no message at all. */
+    check("bad149[x_] := If[Length[x] > 2, Sum[g[Part[x, m]] * bad149[Delete[x, m]], "
+          "{m, Length[x]}], 1]; "
+          "good149[x_] := If[Length[x] > 2, Table[g[Part[x, m]] * good149[Delete[x, m]], "
+          "{m, Length[x]}], 1]; "
+          "alsogood149[x_] := Module[{m}, If[Length[x] > 2, "
+          "Table[g[Part[x, m]] * alsogood149[Delete[x, m]], {m, Length[x]}], 1]]; "
+          "{Check[bad149[{a, b, c, d}]; True, False, Part::partw], "
+          "Check[good149[{a, b, c, d}]; True, False, Part::partw], "
+          "Check[alsogood149[{a, b, c, d}]; True, False, Part::partw]}",
+          "{True, True, True}");
+    check("Check[bad149[{a, b, c, d}], $Failed] === "
+          "g[d] (g[a] + g[b] + g[c]) + g[c] (g[a] + g[b] + g[d]) + "
+          "g[b] (g[a] + g[c] + g[d]) + g[a] (g[b] + g[c] + g[d])", "True");
+    check("prod149[x_] := If[Length[x] > 2, Product[g[Part[x, m]] + prod149[Delete[x, m]], "
+          "{m, Length[x]}], 1]; Check[prod149[{a, b, c, d}]; True, False]", "True");
+    check("do149[x_] := If[Length[x] > 2, Do[do149[Delete[x, m]]; g[Part[x, m]], "
+          "{m, Length[x]}], 1]; Check[do149[{a, b, c, d}]; True, False]", "True");
+    check("nest149[x_] := If[Length[x] > 2, Sum[Sum[g[Part[x, m]] h[Part[x, j]] "
+          "nest149[Delete[x, m]], {j, Length[x]}], {m, Length[x]}], 1]; "
+          "Check[nest149[{a, b, c, d}]; True, False]", "True");
+    check("multi149[x_] := If[Length[x] > 2, Sum[g[Part[x, m]] h[Part[x, j]] "
+          "multi149[Delete[x, m]], {m, Length[x]}, {j, Length[x]}], 1]; "
+          "Check[multi149[{a, b, c, d}]; True, False]", "True");
+    /* an outer binding of the index reaches neither the body analyses nor the
+     * convergence tests (a constant summand would be Sum::div) */
+    check("Check[Block[{m = 4}, Sum[g[Part[{a, b, c}, m]], {m, 3}]], $Failed]",
+          "g[a] + g[b] + g[c]");
+    check("Check[Block[{k = 4}, Sum[1/k^2, {k, 1, Infinity}]], $Failed] === Pi^2/6", "True");
+    check("Check[Block[{k = 4}, Sum[2^k, {k, -Infinity, 0}]], $Failed]", "2");
+    check("Check[Block[{m = 4}, Product[g[Part[{a, b, c}, m]], {m, 3}]], $Failed]",
+          "g[a] g[b] g[c]");
+    check("Check[Block[{k = 4}, Product[1 - 1/(k + 1)^2, {k, 1, Infinity}]], $Failed]", "1/2");
+    /* the bounds still see the outer value; the iterator is restored after */
+    check("Block[{k = 3}, {Sum[k, {k, 1, k}], Product[k, {k, 1, k}], k}]", "{6, 6, 3}");
+    /* a symbolic upper limit with a recursive body still has its closed form */
+    check("fs149[x_] := If[Length[x] > 1, Sum[g[x[[1]]] fs149[Rest[x]] i^2, {i, 1, n}], 1]; "
+          "Check[fs149[{a, b, c}], $Failed] === "
+          "(n^2 (1 + n)^2 (1 + 2 n)^2 g[a] g[b])/36", "True");
+
     if (failures) {
         fprintf(stderr, "\n%d/%d sum checks FAILED\n", failures, checks);
         return 1;

@@ -605,6 +605,8 @@ static Expr* product_try_compiled(Expr* f, const IterSpec* s,
                      : make_complex(expr_new_real(re), expr_new_real(im));
 }
 
+static Expr* product_spec_scoped(Expr* f, IterSpec s, ProdMethod method);
+
 static Expr* product_one_spec(Expr* f, Expr* spec, ProdMethod method) {
     /* Indefinite form Product[f, i]: spec is a bare symbol. */
     if (spec->type == EXPR_SYMBOL) {
@@ -642,6 +644,23 @@ static Expr* product_one_spec(Expr* f, Expr* spec, ProdMethod method) {
         return r;
     }
 
+    /* Localise the iterator, Block-style, for everything Product does with
+     * the held body from here on (the bounds above were evaluated with the
+     * caller's binding visible, as they must be).  Before issue 149 only the
+     * enumeration, the closed-form dispatch and the convergence test were
+     * shadowed; the final symbolic dispatch and the body analyses ran with an
+     * outer value of the index visible.  See sum_one_spec. */
+    Expr* scoped_var = expr_copy(s.var);
+    IterShadow scope = iter_spec_shadow(scoped_var);
+    Expr* r = product_spec_scoped(f, s, method);   /* consumes s */
+    iter_spec_restore(scoped_var, scope);
+    expr_free(scoped_var);
+    return r;
+}
+
+/* The body of product_one_spec once the iterator is localised: a LIST or
+ * RANGE spec `s` (owned; freed on every path), with s.var unbound. */
+static Expr* product_spec_scoped(Expr* f, IterSpec s, ProdMethod method) {
     if (s.kind == ITER_KIND_LIST) {
         Expr* r = expand_list(f, s.var, &s);
         iter_spec_free(&s);

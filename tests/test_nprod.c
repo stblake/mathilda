@@ -368,6 +368,17 @@ static void test_term_test(void) {
     ASSERT_CLOSE("Check[NProduct[(-1)^k/2, {k, 1, Infinity}], \"msg\"]", "0", 1e-15);
 }
 
+/* Issue 149: an outer binding of the index must not reach the convergence
+ * tests or the period-2 sign analysis, which work on the factor at a symbolic
+ * index outside NProduct's own Block.  Under Block[{k = 4}, ...] the factor
+ * was the constant 24/25, so the product "tended to 0" (0.0), and the
+ * alternating product skipped its pairing (1.02488 instead of 1). */
+static void test_outer_index_binding(void) {
+    ASSERT_CLOSE("Block[{k = 4}, NProduct[1 - 1/(k + 1)^2, {k, 1, Infinity}]]", "1/2", 1e-9);
+    ASSERT_CLOSE("Block[{k = 4}, NProduct[1 + (-1)^k/k, {k, 2, Infinity}]]", "1", 1e-9);
+    ASSERT_CLOSE("Block[{k = 4}, NSum[(-1)^k/k, {k, 1, Infinity}]]", "-Log[2]", 1e-9);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -393,6 +404,7 @@ int main(void) {
     TEST(test_unevaluated_forms);
     TEST(test_attributes);
     TEST(test_memory_loop);
+    TEST(test_outer_index_binding);
 
     printf("All nprod_tests passed.\n");
     return 0;

@@ -854,6 +854,8 @@ static SumFreeVerdict sum_index_free_verdict(Expr* f, IterSpec* s, Expr** value)
     return v;
 }
 
+static Expr* sum_spec_scoped(Expr* f, IterSpec s, SumMethod method);
+
 static Expr* sum_one_spec(Expr* f, Expr* spec, SumMethod method) {
     /* Indefinite form Sum[f, i]: spec is a bare symbol. */
     if (spec->type == EXPR_SYMBOL) {
@@ -891,6 +893,31 @@ static Expr* sum_one_spec(Expr* f, Expr* spec, SumMethod method) {
         return r;
     }
 
+    /* Localise the iterator, Block-style, for EVERYTHING Sum does with the
+     * held body from here on -- not only for the enumeration loop and the
+     * closed-form dispatch.  The bounds have been evaluated (above) with the
+     * caller's binding visible, as they must be; the body must never see it.
+     * Before issue 149 the pre-dispatch analyses (sum_body_has_opaque_index ->
+     * sum_free_of -> FreeQ, sum_index_free_verdict, sum_pole_verdict) ran
+     * outside any shadow, so they evaluated the held body against an OUTER
+     * value of the index: in
+     *   bad[x_] := If[Length[x] > 2, Sum[g[x[[m]]] bad[Delete[x, m]], {m, Length[x]}], 1]
+     * the inner Sum (reached while the outer one has m = 4) evaluated
+     * {a, b, c}[[4]] and emitted Part::partw, and a Sum over an infinite
+     * range under Block[{k = 4}, ...] saw a constant summand and said
+     * Sum::div.  The per-step shadows inside the helpers nest inside this
+     * one and stay correct. */
+    Expr* scoped_var = expr_copy(s.var);
+    IterShadow scope = iter_spec_shadow(scoped_var);
+    Expr* r = sum_spec_scoped(f, s, method);   /* consumes s */
+    iter_spec_restore(scoped_var, scope);
+    expr_free(scoped_var);
+    return r;
+}
+
+/* The body of sum_one_spec once the iterator is localised: a LIST or RANGE
+ * spec `s` (owned; freed on every path), with s.var unbound. */
+static Expr* sum_spec_scoped(Expr* f, IterSpec s, SumMethod method) {
     if (s.kind == ITER_KIND_LIST) {
         Expr* r = expand_list(f, s.var, &s);
         iter_spec_free(&s);
@@ -927,6 +954,9 @@ static Expr* sum_one_spec(Expr* f, Expr* spec, SumMethod method) {
          * The iterator is shadowed because Sum is HoldAll: an outer binding of
          * var would otherwise leak into the held body and the stage args. */
         double nterms = (max_val - min_val) / di_val + 1.0;
+        /* A finite range of at most SUM_ENUMERATE_MAX terms is enumerated
+         * first (see the closed-form attempts below for why). */
+        bool enumerate_first = nterms <= (double)SUM_ENUMERATE_MAX;
         /* Skip the closed-form cascade for a SHORT range whose body is
          * expensive to take apart symbolically -- a large symbolic tree or an
          * array (see sum_body_is_expensive and SUM_ARRAY_EXPAND_MAX). The
@@ -946,9 +976,14 @@ static Expr* sum_one_spec(Expr* f, Expr* spec, SumMethod method) {
          * Table[v[i], ...] produces) has no closed form, and the cascade only
          * churns Simplify on it before falling through here anyway.  Enumerate it
          * directly.  Mirrors short_expensive_body; the Gosper stage has the same
-         * guard for the long-range path. */
+         * guard for the long-range path.  The test asks FreeQ of pieces of the
+         * HELD body, which evaluates them at a symbolic index -- the whole of
+         * a recursive call like bad[Delete[x, m]] (issue 149) -- so it is only
+         * asked when its answer can matter: when the range is not enumerated
+         * first anyway (only the closed-form attempts below read it). */
         bool short_opaque_index_body =
-            nterms <= (double)SUM_ARRAY_EXPAND_MAX
+            !enumerate_first
+            && nterms <= (double)SUM_ARRAY_EXPAND_MAX
             && sum_body_has_opaque_index(f, s.var);
 
         /* A range whose end points are symbolic lattice points (Pi .. 3 + Pi,
@@ -967,7 +1002,6 @@ static Expr* sum_one_spec(Expr* f, Expr* spec, SumMethod method) {
          * dt[list, m] -- and needlessly changes the form of an ordinary one:
          * Sum[x^i, {i, 0, 5}] is 1 + x + ... + x^5, not (x^6 - 1)/(x - 1).
          * Longer ranges keep the closed form first. */
-        bool enumerate_first = nterms <= (double)SUM_ENUMERATE_MAX;
         if (!is_real && di_val == 1.0 && min_val <= max_val && !enumerate_first
             && !short_expensive_body && !index_pred_body && !short_symbolic_lattice
             && !short_opaque_index_body) {
@@ -1047,20 +1081,13 @@ static Expr* sum_one_spec(Expr* f, Expr* spec, SumMethod method) {
         }
     }
 
-    /* Sum is HoldAll: shadow the iterator for the symbolic stages, or an
-     * outer value of it (i = 5) leaks into the held body and every stage
-     * sees a constant summand (audit Sum#2). */
-    /* Only an iterator that has a value is shadowed: an unbound one is left
-     * exactly as the stages always saw it. */
-    SymbolDef* vdef = (s.var->type == EXPR_SYMBOL) ? symtab_lookup(s.var->data.symbol.name) : NULL;
-    bool shadowed = vdef && vdef->own_values;
-    IterShadow shadow;
-    if (shadowed) shadow = iter_spec_shadow(s.var);
+    /* The iterator is unbound here (sum_one_spec localised it), so an outer
+     * value of it (i = 5) cannot leak into the held body and hand every stage
+     * a constant summand (audit Sum#2). */
     if (!sum_body_is_expensive(f)) {
         Expr* pv = NULL;
         SumPoleVerdict pole = sum_pole_verdict(f, s.var, s.imin, s.imax, &pv);
         if (pole != SUM_POLE_NONE) {                        /* NULL holds */
-            if (shadowed) iter_spec_restore(s.var, shadow);
             iter_spec_free(&s);
             return pv;
         }
@@ -1068,13 +1095,11 @@ static Expr* sum_one_spec(Expr* f, Expr* spec, SumMethod method) {
     if (s.imax->type == EXPR_SYMBOL && s.imax->data.symbol.name == SYM_Infinity
         && !sum_body_is_expensive(f)
         && sum_series_diverges(f, s.var)) {
-        if (shadowed) iter_spec_restore(s.var, shadow);
         iter_spec_free(&s);
         return NULL;
     }
 
     Expr* r = dispatch_def(method, f, s.var, s.imin, s.imax);
-    if (shadowed) iter_spec_restore(s.var, shadow);
     iter_spec_free(&s);
     return r;
 }

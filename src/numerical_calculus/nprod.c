@@ -399,10 +399,15 @@ static ProductConvergence np_classify(Expr* body, Expr* spec, bool* grows) {
     Expr* f = np_block_eval(expr_copy(body), spec);
     ProductConvergence v = PROD_CONV_UNKNOWN;
     if (f) {
+        /* The tests take limits and sums of f in the index: localise it, or
+         * an outer value (Block[{k = 4}, NProduct[..., {k, 1, Infinity}]])
+         * turns f into a constant and a convergent product into 0. (issue 149) */
+        IterShadow sh = iter_spec_shadow(spec->data.function.args[0]);
         v = product_term_test(f, spec->data.function.args[0], grows);
         if (v == PROD_CONV_UNKNOWN &&
             product_convergence(f, spec->data.function.args[0]) == PROD_CONV_ZERO)
             v = PROD_CONV_ZERO;
+        iter_spec_restore(spec->data.function.args[0], sh);
     }
     expr_free(f);
     mth_msg_suppress_pop();
@@ -643,7 +648,9 @@ Expr* builtin_nprod(Expr* res) {
     if (infinite && nspecs == 1 && spec0->data.function.args[0]->type == EXPR_SYMBOL) {
         Expr* var = spec0->data.function.args[0];
         Expr* fb = np_block_eval(expr_copy(eff_body), spec0);
+        IterShadow sh = iter_spec_shadow(var);   /* see np_classify */
         bool sign = fb && sum_has_period2_sign(fb, var, false);
+        iter_spec_restore(var, sh);
         expr_free(fb);
         if (sign) {
             Expr *pv, *pmin, *pdi;
