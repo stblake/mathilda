@@ -162,7 +162,7 @@ static bool interval_is_symmetric(const Expr* a, const Expr* b, bool* infinite) 
 static Expr* half_integral(const Expr* f, const Expr* x, const Expr* c,
                            const Expr* assumptions, bool principal_value) {
     Expr* spec = expr_new_function(
-        expr_new_symbol("List"),
+        expr_new_symbol(SYM_List),
         (Expr*[]){ cp(x), expr_new_integer(0), cp(c) }, 3);
     Expr* opts[4];
     size_t no = 0;
@@ -170,10 +170,10 @@ static Expr* half_integral(const Expr* f, const Expr* x, const Expr* c,
     opts[no++] = spec;
     if (principal_value)
         opts[no++] = mk_fn2("Rule", expr_new_symbol("PrincipalValue"),
-                            expr_new_symbol("True"));
+                            expr_new_symbol(SYM_True));
     if (assumptions)
-        opts[no++] = mk_fn2("Rule", expr_new_symbol("Assumptions"), cp(assumptions));
-    Expr* call = expr_new_function(expr_new_symbol("Integrate"), opts, no);
+        opts[no++] = mk_fn2("Rule", expr_new_symbol(SYM_Assumptions), cp(assumptions));
+    Expr* call = expr_new_function(expr_new_symbol(SYM_Integrate), opts, no);
     /* Integrate#7: a divergent half is reported by the whole-interval stage
      * that follows (Newton-Leibniz names the user's {-Infinity, Infinity}), so
      * the half's own idiv -- naming {0, Infinity} -- is held and dropped. */
@@ -232,7 +232,7 @@ static bool sym_period_shift(const Expr* f, const Expr* x, const Expr* a, const 
     Expr* T = eval_take(mk_fn2("Plus", cp(b), mk_fn2("Times", expr_new_integer(-1), cp(a))));
     if (!T || contains_symbol(T, x)) { if (T) expr_free(T); return false; }
     /* T / Pi a nonzero rational */
-    Expr* r = eval_take(mk_fn2("Times", cp(T), mk_fn2("Power", expr_new_symbol("Pi"),
+    Expr* r = eval_take(mk_fn2("Times", cp(T), mk_fn2("Power", expr_new_symbol(SYM_Pi),
                                                        expr_new_integer(-1))));
     bool rat = r && (r->type == EXPR_INTEGER || head_name_is(r, "Rational")) &&
                !(r->type == EXPR_INTEGER && r->data.integer == 0);

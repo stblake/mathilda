@@ -576,7 +576,7 @@ void options_register_defaults(void) {
         Expr* fplist = expr_new_function(expr_new_symbol(SYM_List), fp, 2);
         free(fp);
         ob_init(&b);
-        ob_add(&b, rule2(expr_new_symbol("FourierParameters"), fplist));
+        ob_add(&b, rule2(expr_new_symbol(SYM_FourierParameters), fplist));
         ob_commit(&b, "Fourier");
     }
     {
@@ -586,7 +586,7 @@ void options_register_defaults(void) {
         Expr* fplist = expr_new_function(expr_new_symbol(SYM_List), fp, 2);
         free(fp);
         ob_init(&b);
-        ob_add(&b, rule2(expr_new_symbol("FourierParameters"), fplist));
+        ob_add(&b, rule2(expr_new_symbol(SYM_FourierParameters), fplist));
         ob_commit(&b, "InverseFourier");
     }
 
@@ -604,7 +604,7 @@ void options_register_defaults(void) {
     {   /* ProgressReporting :> $ProgressReporting (accepted,
          * no progress is reported) */
         Expr** ra = malloc(2 * sizeof(Expr*));
-        ra[0] = expr_new_symbol("ProgressReporting");
+        ra[0] = expr_new_symbol(SYM_ProgressReporting);
         ra[1] = expr_new_symbol("$ProgressReporting");
         ob_add(&b, expr_new_function(expr_new_symbol(SYM_RuleDelayed), ra, 2));
         free(ra);
@@ -862,9 +862,9 @@ void options_register_defaults(void) {
     /* AspectRatio -> 1/GoldenRatio and Exclusions -> Automatic, the values
      * plot.c's split_options uses (audit Plot#7). */
     {
-        Expr* gr[2] = { expr_new_symbol("GoldenRatio"), expr_new_integer(-1) };
-        Expr* inv = expr_new_function(expr_new_symbol("Power"), gr, 2);
-        ob_add(&b, rule2(expr_new_symbol("AspectRatio"), inv));
+        Expr* gr[2] = { expr_new_symbol(SYM_GoldenRatio), expr_new_integer(-1) };
+        Expr* inv = expr_new_function(expr_new_symbol(SYM_Power), gr, 2);
+        ob_add(&b, rule2(expr_new_symbol(SYM_AspectRatio), inv));
     }
     ob_add(&b, r_sym("Axes", "True"));
     ob_add(&b, r_sym("Exclusions", "Automatic"));
@@ -883,9 +883,9 @@ void options_register_defaults(void) {
     ob_add(&b, r_sym("Axes", "True"));
     /* AspectRatio -> 1/GoldenRatio (its Wolfram surface default). */
     {
-        Expr* gr[2] = { expr_new_symbol("GoldenRatio"), expr_new_integer(-1) };
-        Expr* inv = expr_new_function(expr_new_symbol("Power"), gr, 2);
-        ob_add(&b, rule2(expr_new_symbol("AspectRatio"), inv));
+        Expr* gr[2] = { expr_new_symbol(SYM_GoldenRatio), expr_new_integer(-1) };
+        Expr* inv = expr_new_function(expr_new_symbol(SYM_Power), gr, 2);
+        ob_add(&b, rule2(expr_new_symbol(SYM_AspectRatio), inv));
     }
     ob_add(&b, r_sym("Frame", "False"));
     ob_add(&b, r_sym("PlotRange", "Automatic"));
@@ -952,7 +952,7 @@ void options_register_defaults(void) {
     {
         Expr* r[3] = { expr_new_real(1.0), expr_new_real(1.0), expr_new_real(0.4) };
         Expr* rl = expr_new_function(expr_new_symbol(SYM_List), r, 3);
-        ob_add(&b, rule2(expr_new_symbol("BoxRatios"), rl));
+        ob_add(&b, rule2(expr_new_symbol(SYM_BoxRatios), rl));
     }
     ob_add(&b, r_sym("ColorFunction", "Automatic"));
     ob_add(&b, r_sym("ColorFunctionScaling", "True"));
@@ -1279,9 +1279,9 @@ void options_register_defaults(void) {
      * interpreter once a result leaves the machine-integer range. */
     ob_init(&b);
     ob_add(&b, r_list0("RuntimeAttributes"));
-    ob_add(&b, rule2(expr_new_symbol("RuntimeOptions"),
+    ob_add(&b, rule2(expr_new_symbol(SYM_RuntimeOptions),
                      list1(rule2(expr_new_string("CatchMachineIntegerOverflow"),
-                                 expr_new_symbol("True")))));
+                                 expr_new_symbol(SYM_True)))));
     ob_commit(&b, "Compile");
 
     /* ---- File name construction ---- */

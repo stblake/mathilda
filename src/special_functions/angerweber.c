@@ -20,6 +20,7 @@
  * Attributes: Listable, NumericFunction, Protected.
  */
 #include "angerweber.h"
+#include "sym_names.h"
 
 #include "symtab.h"
 #include "attr.h"
@@ -74,10 +75,10 @@ static Expr* weber_integer(const mpz_t n_mpz, const Expr* z) {
             mpz_mul_ui(P, P, (unsigned long)(2 * k + 1));
             mpz_mul_ui(P, P, (unsigned long)(2 * n - 2 * k - 1));
         }
-        t[k] = expr_new_function(expr_new_symbol("Times"), (Expr*[]){
+        t[k] = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
             mk_int(2),
             mk_fn2("Power", expr_bigint_normalize(expr_new_bigint_from_mpz(P)), mk_int(-1)),
-            mk_fn2("Power", expr_new_symbol("Pi"), mk_int(-1)),
+            mk_fn2("Power", expr_new_symbol(SYM_Pi), mk_int(-1)),
             /* the constant term (n odd, k = (n-1)/2) is 1, never z^0: at an
              * exact z = 0 that would be 0^0 (audit WeberE#1) */
             n - 2 * k - 1 == 0 ? mk_int(1)
@@ -85,7 +86,7 @@ static Expr* weber_integer(const mpz_t n_mpz, const Expr* z) {
     }
     mpz_clear(P);
     t[kmax + 1] = mk_fn2("Times", mk_int(-1), struve);
-    Expr* sum = expr_new_function(expr_new_symbol("Plus"), t, (size_t)(kmax + 2));
+    Expr* sum = expr_new_function(expr_new_symbol(SYM_Plus), t, (size_t)(kmax + 2));
     free(t);
     return aw_eval(sum);
 }
@@ -117,22 +118,22 @@ static Expr* anger_weber(Expr* res, int which) {
          * the elementary values Sin[nu Pi]/(nu Pi) and (1 - Cos[nu Pi])/(nu Pi),
          * which evaluate (AngerJ[1/2, 0] = 2/Pi); Sinc stays for a symbolic nu. */
         if (expr_is_numeric_quantity(nu)) {
-            Expr* inv = mk_fn2("Power", mk_fn2("Times", expr_copy(nu), expr_new_symbol("Pi")),
+            Expr* inv = mk_fn2("Power", mk_fn2("Times", expr_copy(nu), expr_new_symbol(SYM_Pi)),
                                mk_int(-1));
-            Expr* npi = mk_fn2("Times", expr_copy(nu), expr_new_symbol("Pi"));
+            Expr* npi = mk_fn2("Times", expr_copy(nu), expr_new_symbol(SYM_Pi));
             Expr* top = which == 0
-                ? expr_new_function(expr_new_symbol("Sin"), (Expr*[]){ npi }, 1)
+                ? expr_new_function(expr_new_symbol(SYM_Sin), (Expr*[]){ npi }, 1)
                 : mk_fn2("Plus", mk_int(1), mk_fn2("Times", mk_int(-1),
-                      expr_new_function(expr_new_symbol("Cos"), (Expr*[]){ npi }, 1)));
+                      expr_new_function(expr_new_symbol(SYM_Cos), (Expr*[]){ npi }, 1)));
             return aw_eval(mk_fn2("Times", top, inv));
         }
-        Expr* npi = mk_fn2("Times", expr_copy(nu), expr_new_symbol("Pi"));
+        Expr* npi = mk_fn2("Times", expr_copy(nu), expr_new_symbol(SYM_Pi));
         if (which == 0)                       /* AngerJ[nu, 0] = Sinc[nu Pi] */
-            return aw_eval(expr_new_function(expr_new_symbol("Sinc"), (Expr*[]){ npi }, 1));
+            return aw_eval(expr_new_function(expr_new_symbol(SYM_Sinc), (Expr*[]){ npi }, 1));
         /* WeberE[nu, 0] = nu Pi Sinc[nu Pi/2]^2 / 2 */
         Expr* half = mk_fn2("Times", mk_fn2("Rational", mk_int(1), mk_int(2)), expr_copy(npi));
-        Expr* sinc = expr_new_function(expr_new_symbol("Sinc"), (Expr*[]){ half }, 1);
-        return aw_eval(expr_new_function(expr_new_symbol("Times"), (Expr*[]){
+        Expr* sinc = expr_new_function(expr_new_symbol(SYM_Sinc), (Expr*[]){ half }, 1);
+        return aw_eval(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
             mk_fn2("Rational", mk_int(1), mk_int(2)), npi,
             mk_fn2("Power", sinc, mk_int(2)) }, 3));
     }

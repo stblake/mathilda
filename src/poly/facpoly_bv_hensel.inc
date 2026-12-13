@@ -634,7 +634,7 @@ static Expr* factor_bivariate_via_polylc_hensel(Expr* P, Expr** vars) {
             bpoly_free(V_orig);
 
             result = eval_and_free(expr_new_function(
-                expr_new_symbol("Times"),
+                expr_new_symbol(SYM_Times),
                 (Expr*[]){eU, eV}, 2));
         }
 
@@ -852,15 +852,15 @@ static Expr* try_bivariate_via_hensel_with_main(Expr* P, Expr** vars,
          * produced for inputs that fall through to the lift via
          * monomial-content recursion. */
         Expr* neg_times = expr_new_function(
-            expr_new_symbol("Times"),
+            expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(-1), args[neg_idx] }, 2);
         Expr* flipped = eval_and_free(expr_new_function(
-            expr_new_symbol("Expand"),
+            expr_new_symbol(SYM_Expand),
             (Expr*[]){ neg_times }, 1));
         args[neg_idx] = flipped;
     }
 
-    Expr* result = expr_new_function(expr_new_symbol("Times"), args, (size_t)r);
+    Expr* result = expr_new_function(expr_new_symbol(SYM_Times), args, (size_t)r);
     free(args);
     Expr* evaluated = eval_and_free(result);
 
@@ -869,7 +869,7 @@ static Expr* try_bivariate_via_hensel_with_main(Expr* P, Expr** vars,
     if (mpz_cmp_si(pcont, 1) != 0) {
         Expr* c = expr_from_mpz_normalized(pcont);
         evaluated = eval_and_free(expr_new_function(
-            expr_new_symbol("Times"),
+            expr_new_symbol(SYM_Times),
             (Expr*[]){ c, evaluated }, 2));
     }
     mpz_clear(pcont);

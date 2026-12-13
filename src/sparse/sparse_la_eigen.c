@@ -902,11 +902,11 @@ done:
  * view: the normal matrix, formed sparse by the native SpGEMM. */
 static bool normal_matrix(const Expr* s, bool left, Expr** keep, SpMat* N) {
     Expr* ct_args[1] = { expr_copy((Expr*)s) };
-    Expr* ct = expr_new_function(expr_new_symbol("ConjugateTranspose"), ct_args, 1);
+    Expr* ct = expr_new_function(expr_new_symbol(SYM_ConjugateTranspose), ct_args, 1);
     Expr* dargs[2];
     if (left) { dargs[0] = ct; dargs[1] = expr_copy((Expr*)s); }
     else { dargs[0] = expr_copy((Expr*)s); dargs[1] = ct; }
-    Expr* call = expr_new_function(expr_new_symbol("Dot"), dargs, 2);
+    Expr* call = expr_new_function(expr_new_symbol(SYM_Dot), dargs, 2);
     Expr* r = evaluate(call);
     expr_free(call);
     if (!r || r->type != EXPR_SPARSE || !spla_view(sp_of(r), true, N)) { expr_free(r); return false; }
@@ -928,7 +928,7 @@ static Expr* sparse_diag_matrix(const double* sv, int k, int64_t rows, int64_t c
     Expr* args[3] = { expr_new_function(expr_new_symbol(SYM_List), rules, (size_t)nr),
                       expr_new_function(expr_new_symbol(SYM_List), dims, 2), expr_new_real(0.0) };
     free(rules);
-    Expr* call = expr_new_function(expr_new_symbol("SparseArray"), args, 3);
+    Expr* call = expr_new_function(expr_new_symbol(SYM_SparseArray), args, 3);
     Expr* r = evaluate(call);
     expr_free(call);
     return r;
@@ -1130,11 +1130,11 @@ static Expr* svd_dense_sparse_middle(const Expr* call) {
     Expr** args = malloc(sizeof(Expr*) * na);
     if (!args) return NULL;
     Expr* nargs[1] = { expr_copy(call->data.function.args[0]) };
-    Expr* ncall = expr_new_function(expr_new_symbol("Normal"), nargs, 1);
+    Expr* ncall = expr_new_function(expr_new_symbol(SYM_Normal), nargs, 1);
     args[0] = evaluate(ncall);
     expr_free(ncall);
     for (size_t i = 1; i < na; i++) args[i] = expr_copy(call->data.function.args[i]);
-    Expr* svd = expr_new_function(expr_new_symbol("SingularValueDecomposition"), args, na);
+    Expr* svd = expr_new_function(expr_new_symbol(SYM_SingularValueDecomposition), args, na);
     free(args);
     Expr* r = evaluate(svd);
     expr_free(svd);
@@ -1144,7 +1144,7 @@ static Expr* svd_dense_sparse_middle(const Expr* call) {
         Expr* parts[3];
         for (int i = 0; i < 3; i++) {
             Expr* pa[2] = { expr_copy(r), expr_new_integer(i + 1) };
-            Expr* pc = expr_new_function(expr_new_symbol("Part"), pa, 2);
+            Expr* pc = expr_new_function(expr_new_symbol(SYM_Part), pa, 2);
             parts[i] = evaluate(pc);
             expr_free(pc);
         }

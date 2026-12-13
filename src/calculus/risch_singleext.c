@@ -37,7 +37,7 @@ static void rs_unk_push(Expr*** a, size_t* n, size_t* cap, const char* nm) {
     (*a)[(*n)++] = expr_new_symbol(nm);
 }
 static Expr* rs_unk_list(Expr** a, size_t n) {
-    Expr* l = expr_new_function(expr_new_symbol("List"), a, n);
+    Expr* l = expr_new_function(expr_new_symbol(SYM_List), a, n);
     free(a);
     return l;
 }
@@ -152,22 +152,22 @@ Expr* rt_exp_kernelize(Expr* f, Expr* x, Expr** u_out) {
 
     Expr** rules = malloc(2 * nw * sizeof(Expr*));
     for (size_t j = 0; j < nw; j++) {
-        Expr* tk = expr_new_function(expr_new_symbol("Power"),
+        Expr* tk = expr_new_function(expr_new_symbol(SYM_Power),
             (Expr*[]){ expr_new_symbol("rmT"), expr_new_integer(kof[j]) }, 2);
-        rules[2 * j] = expr_new_function(expr_new_symbol("Rule"),
-            (Expr*[]){ expr_new_function(expr_new_symbol("Exp"),
+        rules[2 * j] = expr_new_function(expr_new_symbol(SYM_Rule),
+            (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Exp),
                 (Expr*[]){ expr_copy(ws[j]) }, 1), expr_copy(tk) }, 2);
-        rules[2 * j + 1] = expr_new_function(expr_new_symbol("Rule"),
-            (Expr*[]){ expr_new_function(expr_new_symbol("Power"),
-                (Expr*[]){ expr_new_symbol("E"), expr_copy(ws[j]) }, 2), tk }, 2);
+        rules[2 * j + 1] = expr_new_function(expr_new_symbol(SYM_Rule),
+            (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Power),
+                (Expr*[]){ expr_new_symbol(SYM_E), expr_copy(ws[j]) }, 2), tk }, 2);
     }
-    Expr* rl = expr_new_function(expr_new_symbol("List"), rules, 2 * nw);
+    Expr* rl = expr_new_function(expr_new_symbol(SYM_List), rules, 2 * nw);
     free(rules);
     Expr* uexp = u;                       /* adopt the synthesized primitive */
     for (size_t i = 0; i < nw; i++) expr_free(ws[i]);
     free(ws); free(kof);
 
-    Expr* F = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+    Expr* F = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
         (Expr*[]){ expr_copy(f), rl }, 2));
     if (!F) { expr_free(uexp); return NULL; }
     *u_out = uexp;
@@ -200,17 +200,17 @@ Expr* rt_exp_poly_case(Expr* f, Expr* x) {
     if (ok) {
         M = rt_degree(den, tsym);
         /* den must be a monomial c t^M: den / t^M free of t. */
-        Expr* dq = rt_eval1("Cancel", expr_new_function(expr_new_symbol("Times"),
-            (Expr*[]){ expr_copy(den), expr_new_function(expr_new_symbol("Power"),
+        Expr* dq = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+            (Expr*[]){ expr_copy(den), expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ expr_copy(tsym), expr_new_integer(-M) }, 2) }, 2));
         if (!dq || !rt_free_of_x(dq, tsym)) ok = false;
         if (dq) expr_free(dq);
         /* Fold the constant den/t^M into num so p_i = Coefficient[num/c, ...]. */
         if (ok) {
-            Expr* nnew = rt_eval1("Cancel", expr_new_function(expr_new_symbol("Times"),
-                (Expr*[]){ expr_copy(num), expr_new_function(expr_new_symbol("Power"),
+            Expr* nnew = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+                (Expr*[]){ expr_copy(num), expr_new_function(expr_new_symbol(SYM_Power),
                     (Expr*[]){ expr_copy(den), expr_new_integer(-1) }, 2),
-                  expr_new_function(expr_new_symbol("Power"),
+                  expr_new_function(expr_new_symbol(SYM_Power),
                     (Expr*[]){ expr_copy(tsym), expr_new_integer(M) }, 2) }, 3));
             if (nnew) { expr_free(num); num = nnew; }
             else ok = false;
@@ -242,16 +242,16 @@ Expr* rt_exp_poly_case(Expr* f, Expr* x) {
                 if (i == 0) {
                     term = expr_copy(q[j]);
                 } else {
-                    Expr* iu = expr_new_function(expr_new_symbol("Times"),
+                    Expr* iu = expr_new_function(expr_new_symbol(SYM_Times),
                         (Expr*[]){ expr_new_integer(i), expr_copy(uexp) }, 2);
-                    Expr* eiu = expr_new_function(expr_new_symbol("Power"),
-                        (Expr*[]){ expr_new_symbol("E"), iu }, 2);
-                    term = expr_new_function(expr_new_symbol("Times"),
+                    Expr* eiu = expr_new_function(expr_new_symbol(SYM_Power),
+                        (Expr*[]){ expr_new_symbol(SYM_E), iu }, 2);
+                    term = expr_new_function(expr_new_symbol(SYM_Times),
                         (Expr*[]){ expr_copy(q[j]), eiu }, 2);
                 }
                 terms[nt++] = term;
             }
-            result = rt_eval_own(expr_new_function(expr_new_symbol("Plus"),
+            result = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Plus),
                 terms, nt));
             free(terms);
         }
@@ -328,37 +328,37 @@ static Expr* rt_frac_try(Expr* f, Expr* x, Expr* u, bool is_log) {
     Expr* tsym = expr_new_symbol("rmT");
     Expr* rules; Expr* Dt; Expr* kernel_back;
     if (is_log) {
-        Expr* logu = expr_new_function(expr_new_symbol("Log"),
+        Expr* logu = expr_new_function(expr_new_symbol(SYM_Log),
             (Expr*[]){ expr_copy(u) }, 1);
-        rules = expr_new_function(expr_new_symbol("List"),
-            (Expr*[]){ expr_new_function(expr_new_symbol("Rule"),
+        rules = expr_new_function(expr_new_symbol(SYM_List),
+            (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Rule),
                 (Expr*[]){ logu, expr_new_symbol("rmT") }, 2) }, 1);
         Expr* du = rt_eval2("D", expr_copy(u), expr_copy(x));
-        Expr* invu = expr_new_function(expr_new_symbol("Power"),
+        Expr* invu = expr_new_function(expr_new_symbol(SYM_Power),
             (Expr*[]){ expr_copy(u), expr_new_integer(-1) }, 2);
-        Dt = rt_eval1("Cancel", expr_new_function(expr_new_symbol("Times"),
+        Dt = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ du, invu }, 2));
-        kernel_back = expr_new_function(expr_new_symbol("Log"),
+        kernel_back = expr_new_function(expr_new_symbol(SYM_Log),
             (Expr*[]){ expr_copy(u) }, 1);
     } else {
-        Expr* eu = expr_new_function(expr_new_symbol("Exp"),
+        Expr* eu = expr_new_function(expr_new_symbol(SYM_Exp),
             (Expr*[]){ expr_copy(u) }, 1);
-        Expr* peu = expr_new_function(expr_new_symbol("Power"),
-            (Expr*[]){ expr_new_symbol("E"), expr_copy(u) }, 2);
-        rules = expr_new_function(expr_new_symbol("List"),
-            (Expr*[]){ expr_new_function(expr_new_symbol("Rule"),
+        Expr* peu = expr_new_function(expr_new_symbol(SYM_Power),
+            (Expr*[]){ expr_new_symbol(SYM_E), expr_copy(u) }, 2);
+        rules = expr_new_function(expr_new_symbol(SYM_List),
+            (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Rule),
                 (Expr*[]){ eu, expr_new_symbol("rmT") }, 2),
-              expr_new_function(expr_new_symbol("Rule"),
+              expr_new_function(expr_new_symbol(SYM_Rule),
                 (Expr*[]){ peu, expr_new_symbol("rmT") }, 2) }, 2);
         Expr* up = rt_eval2("D", expr_copy(u), expr_copy(x));
-        Dt = expr_new_function(expr_new_symbol("Times"),
+        Dt = expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ up, expr_new_symbol("rmT") }, 2);
-        kernel_back = expr_new_function(expr_new_symbol("Power"),
-            (Expr*[]){ expr_new_symbol("E"), expr_copy(u) }, 2);
+        kernel_back = expr_new_function(expr_new_symbol(SYM_Power),
+            (Expr*[]){ expr_new_symbol(SYM_E), expr_copy(u) }, 2);
     }
     if (!Dt) { expr_free(tsym); expr_free(rules); expr_free(kernel_back); return NULL; }
 
-    Expr* F0 = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+    Expr* F0 = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
         (Expr*[]){ expr_copy(f), rules }, 2));
     Expr* F = F0 ? rt_eval1("Together", F0) : NULL;
     if (!F) { expr_free(tsym); expr_free(Dt); expr_free(kernel_back); return NULL; }
@@ -406,24 +406,24 @@ static Expr* rt_frac_try(Expr* f, Expr* x, Expr* u, bool is_log) {
                 char nm[24]; snprintf(nm, sizeof(nm), "rmK%zu", i);
                 Expr* dgx = rt_eval2("D", expr_copy(g[i]), expr_copy(x));
                 Expr* dgt = rt_eval2("D", expr_copy(g[i]), expr_copy(tsym));
-                Expr* dgi = rt_eval_own(expr_new_function(expr_new_symbol("Plus"),
-                    (Expr*[]){ dgx, expr_new_function(expr_new_symbol("Times"),
+                Expr* dgi = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Plus),
+                    (Expr*[]){ dgx, expr_new_function(expr_new_symbol(SYM_Times),
                         (Expr*[]){ expr_copy(Dt), dgt }, 2) }, 2));
-                Expr* cof = rt_eval1("Cancel", expr_new_function(expr_new_symbol("Times"),
-                    (Expr*[]){ expr_copy(den), expr_new_function(expr_new_symbol("Power"),
+                Expr* cof = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+                    (Expr*[]){ expr_copy(den), expr_new_function(expr_new_symbol(SYM_Power),
                         (Expr*[]){ expr_copy(g[i]), expr_new_integer(-1) }, 2) }, 2));
-                negterms[i + 1] = expr_new_function(expr_new_symbol("Times"),
+                negterms[i + 1] = expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ expr_new_integer(-1), expr_new_symbol(nm),
                               dgi ? dgi : expr_new_integer(0),
                               cof ? cof : expr_new_integer(0) }, 4);
             }
-            Expr* residual = rt_eval_own(expr_new_function(expr_new_symbol("Plus"),
+            Expr* residual = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Plus),
                 negterms, ng + 1));
             free(negterms);
 
-            Expr* varlist = expr_new_function(expr_new_symbol("List"),
+            Expr* varlist = expr_new_function(expr_new_symbol(SYM_List),
                 (Expr*[]){ expr_copy(tsym), expr_copy(x) }, 2);
-            Expr* eqn = expr_new_function(expr_new_symbol("Equal"),
+            Expr* eqn = expr_new_function(expr_new_symbol(SYM_Equal),
                 (Expr*[]){ residual, expr_new_integer(0) }, 2);
             /* the unknowns rmK_i, named: every other symbol is a constant
              * (review F1: a/(1 + E^u) gave 0, the a -> 0 solution) */
@@ -465,31 +465,31 @@ static Expr* rt_frac_try(Expr* f, Expr* x, Expr* u, bool is_log) {
                 for (size_t i = 0; i < ng; i++) {
                     char nm[24]; snprintf(nm, sizeof(nm), "rmK%zu", i);
                     Expr* gib = rt_eval_own(expr_new_function(
-                        expr_new_symbol("ReplaceAll"),
+                        expr_new_symbol(SYM_ReplaceAll),
                         (Expr*[]){ expr_copy(g[i]),
-                          expr_new_function(expr_new_symbol("List"),
-                            (Expr*[]){ expr_new_function(expr_new_symbol("Rule"),
+                          expr_new_function(expr_new_symbol(SYM_List),
+                            (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Rule),
                                 (Expr*[]){ expr_copy(tsym), expr_copy(kernel_back) },
                                 2) }, 1) }, 2));
-                    Expr* logg = expr_new_function(expr_new_symbol("Log"),
+                    Expr* logg = expr_new_function(expr_new_symbol(SYM_Log),
                         (Expr*[]){ gib }, 1);
-                    rterms[i] = expr_new_function(expr_new_symbol("Times"),
+                    rterms[i] = expr_new_function(expr_new_symbol(SYM_Times),
                         (Expr*[]){ expr_new_symbol(nm), logg }, 2);
                 }
-                Expr* R = expr_new_function(expr_new_symbol("Plus"), rterms, ng);
+                Expr* R = expr_new_function(expr_new_symbol(SYM_Plus), rterms, ng);
                 free(rterms);
-                R = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+                R = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
                     (Expr*[]){ R, expr_copy(sol->data.function.args[0]) }, 2));
                 if (R) {
                     Expr** zero = malloc(ng * sizeof(Expr*));
                     for (size_t i = 0; i < ng; i++) {
                         char nm[24]; snprintf(nm, sizeof(nm), "rmK%zu", i);
-                        zero[i] = expr_new_function(expr_new_symbol("Rule"),
+                        zero[i] = expr_new_function(expr_new_symbol(SYM_Rule),
                             (Expr*[]){ expr_new_symbol(nm), expr_new_integer(0) }, 2);
                     }
-                    Expr* zl = expr_new_function(expr_new_symbol("List"), zero, ng);
+                    Expr* zl = expr_new_function(expr_new_symbol(SYM_List), zero, ng);
                     free(zero);
-                    result = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+                    result = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
                         (Expr*[]){ R, zl }, 2));
                 }
                 }
@@ -533,18 +533,18 @@ static Expr* rt_frac_lrt(Expr* f, Expr* x, Expr* u, bool is_log) {
     if (is_log) {
         /* Log[u] -> t; Log[u]^k is Power[Log[u], k] so the inner rewrite
          * lifts to t^k automatically. */
-        Expr* rules = expr_new_function(expr_new_symbol("List"),
-            (Expr*[]){ expr_new_function(expr_new_symbol("Rule"),
-                (Expr*[]){ expr_new_function(expr_new_symbol("Log"),
+        Expr* rules = expr_new_function(expr_new_symbol(SYM_List),
+            (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Rule),
+                (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Log),
                     (Expr*[]){ expr_copy(u) }, 1), expr_new_symbol("rmT") }, 2) }, 1);
         Expr* du = rt_eval2("D", expr_copy(u), expr_copy(x));
-        Expr* invu = expr_new_function(expr_new_symbol("Power"),
+        Expr* invu = expr_new_function(expr_new_symbol(SYM_Power),
             (Expr*[]){ expr_copy(u), expr_new_integer(-1) }, 2);
-        Dt = rt_eval1("Cancel", expr_new_function(expr_new_symbol("Times"),
+        Dt = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ du, invu }, 2));                 /* eta = u'/u */
-        kernel_back = expr_new_function(expr_new_symbol("Log"),
+        kernel_back = expr_new_function(expr_new_symbol(SYM_Log),
             (Expr*[]){ expr_copy(u) }, 1);
-        Expr* F0 = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+        Expr* F0 = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
             (Expr*[]){ expr_copy(f), rules }, 2));
         F = F0 ? rt_eval1("Together", F0) : NULL;
     } else {
@@ -555,10 +555,10 @@ static Expr* rt_frac_lrt(Expr* f, Expr* x, Expr* u, bool is_log) {
         Expr* Fk = rt_exp_kernelize(f, x, &uexp);
         if (Fk && uexp) {
             Expr* up = rt_eval2("D", expr_copy(uexp), expr_copy(x));
-            Dt = expr_new_function(expr_new_symbol("Times"),
+            Dt = expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ up, expr_new_symbol("rmT") }, 2);   /* u' t */
-            kernel_back = expr_new_function(expr_new_symbol("Power"),
-                (Expr*[]){ expr_new_symbol("E"), expr_copy(uexp) }, 2);
+            kernel_back = expr_new_function(expr_new_symbol(SYM_Power),
+                (Expr*[]){ expr_new_symbol(SYM_E), expr_copy(uexp) }, 2);
             F = rt_eval1("Together", Fk);
         } else if (Fk) { expr_free(Fk); }
         if (uexp) expr_free(uexp);
@@ -594,8 +594,8 @@ static Expr* rt_frac_lrt(Expr* f, Expr* x, Expr* u, bool is_log) {
             /* Monomial derivation D(d) = d/dx(d) + (D t) d/dt(d). */
             Expr* ddx = rt_eval2("D", expr_copy(den), expr_copy(x));
             Expr* ddt = rt_eval2("D", expr_copy(den), expr_copy(tsym));
-            Expr* Dd = rt_eval_own(expr_new_function(expr_new_symbol("Plus"),
-                (Expr*[]){ ddx, expr_new_function(expr_new_symbol("Times"),
+            Expr* Dd = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Plus),
+                (Expr*[]){ ddx, expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ expr_copy(Dt), ddt }, 2) }, 2));
             if (Dd) {
                 Expr* logpart = rt_eval_call("Integrate`TranscendentalLogPart",
@@ -625,17 +625,17 @@ static Expr* rt_frac_lrt(Expr* f, Expr* x, Expr* u, bool is_log) {
                          == intern_symbol("Integrate`PartialLogPart")
                     && logpart->data.function.arg_count == 2;
                 if (partial) {
-                    Expr* krule = expr_new_function(expr_new_symbol("List"),
-                        (Expr*[]){ expr_new_function(expr_new_symbol("Rule"),
+                    Expr* krule = expr_new_function(expr_new_symbol(SYM_List),
+                        (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Rule),
                             (Expr*[]){ expr_copy(tsym), expr_copy(kernel_back) }, 2) }, 1);
-                    Expr* logs_k = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+                    Expr* logs_k = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
                         (Expr*[]){ expr_copy(logpart->data.function.args[0]), expr_copy(krule) }, 2));
-                    Expr* rem_k = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+                    Expr* rem_k = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
                         (Expr*[]){ expr_copy(logpart->data.function.args[1]), krule }, 2));
                     Expr* Q = (logs_k && rem_k) ? rt_eval_own(expr_new_function(
-                        expr_new_symbol("Plus"),
+                        expr_new_symbol(SYM_Plus),
                         (Expr*[]){ logs_k,
-                            expr_new_function(expr_new_symbol("Integrate"),
+                            expr_new_function(expr_new_symbol(SYM_Integrate),
                                 (Expr*[]){ rem_k, expr_copy(x) }, 2) }, 2)) : NULL;
                     if (!Q) { if (logs_k) expr_free(logs_k); if (rem_k) expr_free(rem_k); }
                     if (Q && rt_verify_antideriv(Q, f, x)) result = Q;
@@ -644,10 +644,10 @@ static Expr* rt_frac_lrt(Expr* f, Expr* x, Expr* u, bool is_log) {
                 } else if (!declined) {
                     /* Substitute t -> kernel(x) and diff-back verify. */
                     Expr* Q = rt_eval_own(expr_new_function(
-                        expr_new_symbol("ReplaceAll"),
+                        expr_new_symbol(SYM_ReplaceAll),
                         (Expr*[]){ logpart,
-                          expr_new_function(expr_new_symbol("List"),
-                            (Expr*[]){ expr_new_function(expr_new_symbol("Rule"),
+                          expr_new_function(expr_new_symbol(SYM_List),
+                            (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Rule),
                                 (Expr*[]){ expr_copy(tsym),
                                           expr_copy(kernel_back) }, 2) }, 1) }, 2));
                     if (Q && rt_verify_antideriv(Q, f, x)) result = Q;
@@ -689,17 +689,17 @@ static Expr* rt_hermite_try(Expr* f, Expr* x, bool is_log) {
         if (!u || !rt_kernel_simple(u, x)) { expr_free(tsym); return NULL; }
         uu = expr_copy(u);
         Expr* du = rt_eval2("D", expr_copy(uu), expr_copy(x));
-        Expr* invu = expr_new_function(expr_new_symbol("Power"),
+        Expr* invu = expr_new_function(expr_new_symbol(SYM_Power),
             (Expr*[]){ expr_copy(uu), expr_new_integer(-1) }, 2);
-        Dt = rt_eval1("Cancel", expr_new_function(expr_new_symbol("Times"),
+        Dt = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ du, invu }, 2));   /* eta = u'/u */
-        kback = expr_new_function(expr_new_symbol("Log"),
+        kback = expr_new_function(expr_new_symbol(SYM_Log),
             (Expr*[]){ expr_copy(uu) }, 1);
-        Expr* rl = expr_new_function(expr_new_symbol("List"),
-            (Expr*[]){ expr_new_function(expr_new_symbol("Rule"),
-                (Expr*[]){ expr_new_function(expr_new_symbol("Log"),
+        Expr* rl = expr_new_function(expr_new_symbol(SYM_List),
+            (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Rule),
+                (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Log),
                     (Expr*[]){ expr_copy(uu) }, 1), expr_new_symbol("rmT") }, 2) }, 1);
-        Expr* F0 = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+        Expr* F0 = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
             (Expr*[]){ expr_copy(f), rl }, 2));
         F = F0 ? rt_eval1("Together", F0) : NULL;
     } else {
@@ -707,10 +707,10 @@ static Expr* rt_hermite_try(Expr* f, Expr* x, bool is_log) {
         if (F0) F = rt_eval1("Together", F0);
         if (uu) {
             Expr* up = rt_eval2("D", expr_copy(uu), expr_copy(x));
-            Dt = expr_new_function(expr_new_symbol("Times"),
+            Dt = expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ up, expr_new_symbol("rmT") }, 2);   /* u' t */
-            kback = expr_new_function(expr_new_symbol("Power"),
-                (Expr*[]){ expr_new_symbol("E"), expr_copy(uu) }, 2);
+            kback = expr_new_function(expr_new_symbol(SYM_Power),
+                (Expr*[]){ expr_new_symbol(SYM_E), expr_copy(uu) }, 2);
         }
     }
     if (!F || !Dt || !uu) {
@@ -743,8 +743,8 @@ static Expr* rt_hermite_try(Expr* f, Expr* x, bool is_log) {
             (Expr*[]){ expr_copy(den), dent }, 2);
         long dH = Hden ? rt_degree(Hden, tsym) : 0;
         if (dH < 1) ok = false;                  /* no repeated pole */
-        if (ok) rad = rt_eval1("Cancel", expr_new_function(expr_new_symbol("Times"),
-            (Expr*[]){ expr_copy(den), expr_new_function(expr_new_symbol("Power"),
+        if (ok) rad = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+            (Expr*[]){ expr_copy(den), expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ expr_copy(Hden), expr_new_integer(-1) }, 2) }, 2));
     }
 
@@ -781,46 +781,46 @@ static Expr* rt_hermite_try(Expr* f, Expr* x, bool is_log) {
             for (long p = 0; p < dH; p++)
                 for (long k = 0; k <= Nx; k++) {
                     char nm[64]; snprintf(nm, sizeof(nm), "rmHh%ldv%ld", p, k);
-                    hterms[nt++] = expr_new_function(expr_new_symbol("Times"),
+                    hterms[nt++] = expr_new_function(expr_new_symbol(SYM_Times),
                         (Expr*[]){ expr_new_symbol(nm),
-                          expr_new_function(expr_new_symbol("Power"),
+                          expr_new_function(expr_new_symbol(SYM_Power),
                             (Expr*[]){ expr_copy(x), expr_new_integer(k) }, 2),
-                          expr_new_function(expr_new_symbol("Power"),
+                          expr_new_function(expr_new_symbol(SYM_Power),
                             (Expr*[]){ expr_copy(tsym), expr_new_integer(p) }, 2) }, 3);
                 }
-            Expr* Hpoly = expr_new_function(expr_new_symbol("Plus"), hterms, nt);
+            Expr* Hpoly = expr_new_function(expr_new_symbol(SYM_Plus), hterms, nt);
             free(hterms);
-            Expr* ratpart = expr_new_function(expr_new_symbol("Times"),
-                (Expr*[]){ Hpoly, expr_new_function(expr_new_symbol("Power"),
+            Expr* ratpart = expr_new_function(expr_new_symbol(SYM_Times),
+                (Expr*[]){ Hpoly, expr_new_function(expr_new_symbol(SYM_Power),
                     (Expr*[]){ expr_copy(Hden), expr_new_integer(-1) }, 2) }, 2);
             Expr** qterms = malloc((1 + ng) * sizeof(Expr*));
             size_t ntq = 0;
             qterms[ntq++] = ratpart;
             for (size_t j = 0; j < ng; j++) {
                 char nm[32]; snprintf(nm, sizeof(nm), "rmHc%zu", j);
-                qterms[ntq++] = expr_new_function(expr_new_symbol("Times"),
+                qterms[ntq++] = expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ expr_new_symbol(nm),
-                      expr_new_function(expr_new_symbol("Log"),
+                      expr_new_function(expr_new_symbol(SYM_Log),
                         (Expr*[]){ expr_copy(g[j]) }, 1) }, 2);
             }
-            Expr* Q = expr_new_function(expr_new_symbol("Plus"), qterms, ntq);
+            Expr* Q = expr_new_function(expr_new_symbol(SYM_Plus), qterms, ntq);
             free(qterms);
 
             Expr* dQx = rt_eval2("D", expr_copy(Q), expr_copy(x));
             Expr* dQt = rt_eval2("D", expr_copy(Q), expr_copy(tsym));
-            Expr* Qder = rt_eval_own(expr_new_function(expr_new_symbol("Plus"),
-                (Expr*[]){ dQx, expr_new_function(expr_new_symbol("Times"),
+            Expr* Qder = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Plus),
+                (Expr*[]){ dQx, expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ expr_copy(Dt), dQt }, 2) }, 2));
-            Expr* diff = expr_new_function(expr_new_symbol("Plus"),
-                (Expr*[]){ Qder, expr_new_function(expr_new_symbol("Times"),
+            Expr* diff = expr_new_function(expr_new_symbol(SYM_Plus),
+                (Expr*[]){ Qder, expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ expr_new_integer(-1), expr_copy(F) }, 2) }, 2);
             Expr* tog = rt_eval1("Together", diff);
             Expr* rnum = tog ? rt_eval1("Numerator", tog) : NULL;
             Expr* sol = NULL;
             if (rnum) {
-                Expr* varlist = expr_new_function(expr_new_symbol("List"),
+                Expr* varlist = expr_new_function(expr_new_symbol(SYM_List),
                     (Expr*[]){ expr_copy(tsym), expr_copy(x) }, 2);
-                Expr* eqn = expr_new_function(expr_new_symbol("Equal"),
+                Expr* eqn = expr_new_function(expr_new_symbol(SYM_Equal),
                     (Expr*[]){ rnum, expr_new_integer(0) }, 2);
                 /* the unknowns, named: every other symbol is a constant (F1) */
                 Expr** ua = NULL; size_t un = 0, ucap = 0;
@@ -845,7 +845,7 @@ static Expr* rt_hermite_try(Expr* f, Expr* x, bool is_log) {
                 && sol->data.function.args[0]->data.function.head->type == EXPR_SYMBOL
                 && sol->data.function.args[0]->data.function.head->data.symbol.name
                      == intern_symbol("List")) {
-                Expr* Qs = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+                Expr* Qs = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
                     (Expr*[]){ expr_copy(Q), expr_copy(sol->data.function.args[0]) }, 2));
                 if (Qs) {
                     Expr** zero = malloc((nh + ng) * sizeof(Expr*));
@@ -853,24 +853,24 @@ static Expr* rt_hermite_try(Expr* f, Expr* x, bool is_log) {
                     for (long p = 0; p < dH; p++)
                         for (long k = 0; k <= Nx; k++) {
                             char nm[64]; snprintf(nm, sizeof(nm), "rmHh%ldv%ld", p, k);
-                            zero[zi++] = expr_new_function(expr_new_symbol("Rule"),
+                            zero[zi++] = expr_new_function(expr_new_symbol(SYM_Rule),
                                 (Expr*[]){ expr_new_symbol(nm), expr_new_integer(0) }, 2);
                         }
                     for (size_t j = 0; j < ng; j++) {
                         char nm[32]; snprintf(nm, sizeof(nm), "rmHc%zu", j);
-                        zero[zi++] = expr_new_function(expr_new_symbol("Rule"),
+                        zero[zi++] = expr_new_function(expr_new_symbol(SYM_Rule),
                             (Expr*[]){ expr_new_symbol(nm), expr_new_integer(0) }, 2);
                     }
-                    Expr* zl = expr_new_function(expr_new_symbol("List"), zero, nh + ng);
+                    Expr* zl = expr_new_function(expr_new_symbol(SYM_List), zero, nh + ng);
                     free(zero);
-                    Qs = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+                    Qs = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
                         (Expr*[]){ Qs, zl }, 2));
                     if (Qs) {
-                        Expr* back = expr_new_function(expr_new_symbol("List"),
-                            (Expr*[]){ expr_new_function(expr_new_symbol("Rule"),
+                        Expr* back = expr_new_function(expr_new_symbol(SYM_List),
+                            (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Rule),
                                 (Expr*[]){ expr_copy(tsym), expr_copy(kback) }, 2) }, 1);
                         Expr* rr = rt_eval_own(expr_new_function(
-                            expr_new_symbol("ReplaceAll"), (Expr*[]){ Qs, back }, 2));
+                            expr_new_symbol(SYM_ReplaceAll), (Expr*[]){ Qs, back }, 2));
                         /* Cancel folds away the x-content that Hden carried
                          * (e.g. -x/(x + x Log[x]) -> -1/(1 + Log[x])). */
                         if (rr) result = rt_eval1("Cancel", rr);
@@ -928,8 +928,8 @@ static bool rt_one_kernel(Expr* f, Expr* x, bool want_log) {
         Expr* ul = rt_find_log_of_x(f, x);          /* borrowed */
         if (!ul) return false;
         Expr* sym = expr_new_symbol("rmT1K");
-        F = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"), (Expr*[]){ expr_copy(f),
-            expr_new_function(expr_new_symbol("Rule"), (Expr*[]){ expr_copy(ul), sym }, 2) }, 2));
+        F = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll), (Expr*[]){ expr_copy(f),
+            expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){ expr_copy(ul), sym }, 2) }, 2));
     } else {
         Expr* u = NULL;
         F = rt_exp_kernelize(f, x, &u);
@@ -1012,8 +1012,8 @@ Expr* rt_hyperexp_case(Expr* f, Expr* x) {
                 if (!rt_is_zero(cl->data.function.args[i])) { a = (long)i; break; }
         }
         if (cl) expr_free(cl);
-        Expr* Dtil = rt_eval1("Cancel", expr_new_function(expr_new_symbol("Times"),
-            (Expr*[]){ expr_copy(den), expr_new_function(expr_new_symbol("Power"),
+        Expr* Dtil = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+            (Expr*[]){ expr_copy(den), expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ expr_copy(tsym), expr_new_integer(-a) }, 2) }, 2));
         /* Split the theta-coprime denominator Dtil into its repeated part
          * Hden = gcd(Dtil, d Dtil/dt) (= prod D_m^(m-1)) and squarefree radical
@@ -1033,8 +1033,8 @@ Expr* rt_hyperexp_case(Expr* f, Expr* x) {
             if (Hden) {
                 dH = rt_degree(Hden, tsym);
                 if (dH < 0) dH = 0;
-                rad = rt_eval1("Cancel", expr_new_function(expr_new_symbol("Times"),
-                    (Expr*[]){ expr_copy(Dtil), expr_new_function(expr_new_symbol("Power"),
+                rad = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+                    (Expr*[]){ expr_copy(Dtil), expr_new_function(expr_new_symbol(SYM_Power),
                         (Expr*[]){ expr_copy(Hden), expr_new_integer(-1) }, 2) }, 2));
             }
         }
@@ -1081,11 +1081,11 @@ Expr* rt_hyperexp_case(Expr* f, Expr* x) {
             for (long i = ilo; i <= ihi; i++) {
                 for (long k = 0; k <= Nx; k++) {
                     char nm[32]; snprintf(nm, sizeof(nm), "rmW%ldv%ld", i - ilo, k);
-                    qterms[ntq++] = expr_new_function(expr_new_symbol("Times"),
+                    qterms[ntq++] = expr_new_function(expr_new_symbol(SYM_Times),
                         (Expr*[]){ expr_new_symbol(nm),
-                          expr_new_function(expr_new_symbol("Power"),
+                          expr_new_function(expr_new_symbol(SYM_Power),
                             (Expr*[]){ expr_copy(x), expr_new_integer(k) }, 2),
-                          expr_new_function(expr_new_symbol("Power"),
+                          expr_new_function(expr_new_symbol(SYM_Power),
                             (Expr*[]){ expr_copy(tsym), expr_new_integer(i) }, 2) }, 3);
                 }
             }
@@ -1096,47 +1096,47 @@ Expr* rt_hyperexp_case(Expr* f, Expr* x) {
                 for (long p = 0; p < dH; p++)
                     for (long k = 0; k <= Nx; k++) {
                         char nm[64]; snprintf(nm, sizeof(nm), "rmHh%ldv%ld", p, k);
-                        hterms[nh++] = expr_new_function(expr_new_symbol("Times"),
+                        hterms[nh++] = expr_new_function(expr_new_symbol(SYM_Times),
                             (Expr*[]){ expr_new_symbol(nm),
-                              expr_new_function(expr_new_symbol("Power"),
+                              expr_new_function(expr_new_symbol(SYM_Power),
                                 (Expr*[]){ expr_copy(x), expr_new_integer(k) }, 2),
-                              expr_new_function(expr_new_symbol("Power"),
+                              expr_new_function(expr_new_symbol(SYM_Power),
                                 (Expr*[]){ expr_copy(tsym), expr_new_integer(p) }, 2) }, 3);
                     }
-                Expr* Hpoly = expr_new_function(expr_new_symbol("Plus"), hterms, nh);
+                Expr* Hpoly = expr_new_function(expr_new_symbol(SYM_Plus), hterms, nh);
                 free(hterms);
-                qterms[ntq++] = expr_new_function(expr_new_symbol("Times"),
-                    (Expr*[]){ Hpoly, expr_new_function(expr_new_symbol("Power"),
+                qterms[ntq++] = expr_new_function(expr_new_symbol(SYM_Times),
+                    (Expr*[]){ Hpoly, expr_new_function(expr_new_symbol(SYM_Power),
                         (Expr*[]){ expr_copy(Hden), expr_new_integer(-1) }, 2) }, 2);
             }
             /* Log part: sum_j rmHc.. Log(g_j). */
             for (size_t j = 0; j < ng; j++) {
                 char nm[32]; snprintf(nm, sizeof(nm), "rmHc%zu", j);
-                qterms[ntq++] = expr_new_function(expr_new_symbol("Times"),
+                qterms[ntq++] = expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ expr_new_symbol(nm),
-                      expr_new_function(expr_new_symbol("Log"),
+                      expr_new_function(expr_new_symbol(SYM_Log),
                         (Expr*[]){ expr_copy(g[j]) }, 1) }, 2);
             }
-            Expr* Q = expr_new_function(expr_new_symbol("Plus"), qterms, ntq);
+            Expr* Q = expr_new_function(expr_new_symbol(SYM_Plus), qterms, ntq);
             free(qterms);
 
             /* Q'(full) = D[Q,x] + u' t D[Q,t]. */
             Expr* dQx = rt_eval2("D", expr_copy(Q), expr_copy(x));
             Expr* dQt = rt_eval2("D", expr_copy(Q), expr_copy(tsym));
             Expr* up = rt_eval2("D", expr_copy(uexp), expr_copy(x));
-            Expr* Qder = rt_eval_own(expr_new_function(expr_new_symbol("Plus"),
-                (Expr*[]){ dQx, expr_new_function(expr_new_symbol("Times"),
+            Expr* Qder = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Plus),
+                (Expr*[]){ dQx, expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ up, expr_copy(tsym), dQt }, 3) }, 2));
-            Expr* diff = expr_new_function(expr_new_symbol("Plus"),
-                (Expr*[]){ Qder, expr_new_function(expr_new_symbol("Times"),
+            Expr* diff = expr_new_function(expr_new_symbol(SYM_Plus),
+                (Expr*[]){ Qder, expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ expr_new_integer(-1), expr_copy(F) }, 2) }, 2);
             Expr* tog = rt_eval1("Together", diff);
             Expr* rnum = tog ? rt_eval1("Numerator", tog) : NULL;
             Expr* sol = NULL;
             if (rnum) {
-                Expr* varlist = expr_new_function(expr_new_symbol("List"),
+                Expr* varlist = expr_new_function(expr_new_symbol(SYM_List),
                     (Expr*[]){ expr_copy(tsym), expr_copy(x) }, 2);
-                Expr* eqn = expr_new_function(expr_new_symbol("Equal"),
+                Expr* eqn = expr_new_function(expr_new_symbol(SYM_Equal),
                     (Expr*[]){ rnum, expr_new_integer(0) }, 2);
                 /* the unknowns, named: every other symbol is a constant (F1) */
                 Expr** ua = NULL; size_t un = 0, ucap = 0;
@@ -1166,7 +1166,7 @@ Expr* rt_hyperexp_case(Expr* f, Expr* x) {
                 && sol->data.function.args[0]->data.function.head->type == EXPR_SYMBOL
                 && sol->data.function.args[0]->data.function.head->data.symbol.name
                      == intern_symbol("List")) {
-                Expr* Qs = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+                Expr* Qs = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
                     (Expr*[]){ expr_copy(Q), expr_copy(sol->data.function.args[0]) }, 2));
                 if (Qs) {
                     Expr** zero = malloc((nw_syms + nH_syms + ng) * sizeof(Expr*));
@@ -1174,33 +1174,33 @@ Expr* rt_hyperexp_case(Expr* f, Expr* x) {
                     for (long i = ilo; i <= ihi; i++)
                         for (long k = 0; k <= Nx; k++) {
                             char nm[32]; snprintf(nm, sizeof(nm), "rmW%ldv%ld", i - ilo, k);
-                            zero[zi++] = expr_new_function(expr_new_symbol("Rule"),
+                            zero[zi++] = expr_new_function(expr_new_symbol(SYM_Rule),
                                 (Expr*[]){ expr_new_symbol(nm), expr_new_integer(0) }, 2);
                         }
                     for (long p = 0; p < dH; p++)
                         for (long k = 0; k <= Nx; k++) {
                             char nm[64]; snprintf(nm, sizeof(nm), "rmHh%ldv%ld", p, k);
-                            zero[zi++] = expr_new_function(expr_new_symbol("Rule"),
+                            zero[zi++] = expr_new_function(expr_new_symbol(SYM_Rule),
                                 (Expr*[]){ expr_new_symbol(nm), expr_new_integer(0) }, 2);
                         }
                     for (size_t j = 0; j < ng; j++) {
                         char nm[32]; snprintf(nm, sizeof(nm), "rmHc%zu", j);
-                        zero[zi++] = expr_new_function(expr_new_symbol("Rule"),
+                        zero[zi++] = expr_new_function(expr_new_symbol(SYM_Rule),
                             (Expr*[]){ expr_new_symbol(nm), expr_new_integer(0) }, 2);
                     }
-                    Expr* zl = expr_new_function(expr_new_symbol("List"), zero,
+                    Expr* zl = expr_new_function(expr_new_symbol(SYM_List), zero,
                                                  nw_syms + nH_syms + ng);
                     free(zero);
-                    Qs = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+                    Qs = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
                         (Expr*[]){ Qs, zl }, 2));
                     if (Qs) {
-                        Expr* back = expr_new_function(expr_new_symbol("List"),
-                            (Expr*[]){ expr_new_function(expr_new_symbol("Rule"),
+                        Expr* back = expr_new_function(expr_new_symbol(SYM_List),
+                            (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Rule),
                                 (Expr*[]){ expr_copy(tsym),
-                                    expr_new_function(expr_new_symbol("Power"),
-                                        (Expr*[]){ expr_new_symbol("E"), expr_copy(uexp) }, 2)
+                                    expr_new_function(expr_new_symbol(SYM_Power),
+                                        (Expr*[]){ expr_new_symbol(SYM_E), expr_copy(uexp) }, 2)
                                 }, 2) }, 1);
-                        result = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+                        result = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
                             (Expr*[]){ Qs, back }, 2));
                     }
                 }
@@ -1258,7 +1258,7 @@ static void rt_accum_factors(Expr* T, Expr* x, Expr** W,
         && !rt_free_of_x(T->data.function.args[1], x))
         w = T->data.function.args[1];
     if (w) {
-        *W = rt_eval_own(expr_new_function(expr_new_symbol("Plus"),
+        *W = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Plus),
             (Expr*[]){ *W, expr_copy(w) }, 2));
     } else {
         if (*npf == *cap) {
@@ -1277,7 +1277,7 @@ static int rt_split_exp_term(Expr* T, Expr* x, Expr** W_out, Expr** p_out) {
     Expr* p;
     if (npf == 0) p = expr_new_integer(1);
     else if (npf == 1) p = pf[0];                          /* adopt sole factor */
-    else p = expr_new_function(expr_new_symbol("Times"), pf, npf);  /* adopts */
+    else p = expr_new_function(expr_new_symbol(SYM_Times), pf, npf);  /* adopts */
     free(pf);
 
     if (rt_find_exp_of_x(p, x) != NULL) {   /* nested/residual exp in cofactor */
@@ -1331,15 +1331,15 @@ Expr* rt_expsum_case(Expr* f, Expr* x) {
         }   /* rational (non-polynomial) W is Phase C: qi stays NULL -> decline */
         expr_free(p);
         if (!qi) { expr_free(W); fail = true; break; }
-        Expr* eW = expr_new_function(expr_new_symbol("Power"),
-            (Expr*[]){ expr_new_symbol("E"), W }, 2);   /* adopts W; E^0 -> 1 */
-        outs[no++] = expr_new_function(expr_new_symbol("Times"),
+        Expr* eW = expr_new_function(expr_new_symbol(SYM_Power),
+            (Expr*[]){ expr_new_symbol(SYM_E), W }, 2);   /* adopts W; E^0 -> 1 */
+        outs[no++] = expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ qi, eW }, 2);                    /* adopts qi, eW */
     }
 
     Expr* result = NULL;
     if (!fail && any_exp) {
-        result = rt_eval_own(expr_new_function(expr_new_symbol("Plus"), outs, no));
+        result = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Plus), outs, no));
     } else {
         for (size_t i = 0; i < no; i++) expr_free(outs[i]);
     }

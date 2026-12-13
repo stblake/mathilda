@@ -1234,7 +1234,7 @@ static Expr* builtin_push(Expr* res) {
     expr_free(val);
     /* A plain list: exactly AppendTo (O(n), rebinding the variable). */
     Expr* a[2] = { expr_copy(target), expr_copy(e) };
-    Expr* call = expr_new_function(expr_new_symbol("AppendTo"), a, 2);
+    Expr* call = expr_new_function(expr_new_symbol(SYM_AppendTo), a, 2);
     Expr* r = evaluate(call);
     expr_free(call);
     return r;

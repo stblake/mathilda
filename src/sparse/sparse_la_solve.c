@@ -150,7 +150,7 @@ static bool pred_true(const char* head, const Expr* e, const char* test) {
 /* LinearSolve[a, b] (no options), evaluated; a and b borrowed. */
 static Expr* plain_solve(const Expr* a, const Expr* b) {
     Expr* args[2] = { expr_copy((Expr*)a), expr_copy((Expr*)b) };
-    Expr* call = expr_new_function(expr_new_symbol("LinearSolve"), args, 2);
+    Expr* call = expr_new_function(expr_new_symbol(SYM_LinearSolve), args, 2);
     Expr* r = evaluate(call);
     expr_free(call);
     return r;
@@ -159,7 +159,7 @@ static Expr* plain_solve(const Expr* a, const Expr* b) {
 /* N[e] (machine precision), evaluated. */
 static Expr* machine_n(const Expr* e) {
     Expr* args[1] = { expr_copy((Expr*)e) };
-    Expr* call = expr_new_function(expr_new_symbol("N"), args, 1);
+    Expr* call = expr_new_function(expr_new_symbol(SYM_N), args, 1);
     Expr* r = evaluate(call);
     expr_free(call);
     return r;

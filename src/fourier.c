@@ -1271,7 +1271,7 @@ static Expr* fourier_core(Expr* res, int inverse) {
     Expr** xa = malloc(2 * sizeof(Expr*));
     xa[0] = full;
     xa[1] = expr_copy(poslist);
-    Expr* xcall = expr_new_function(expr_new_symbol("Extract"), xa, 2);
+    Expr* xcall = expr_new_function(expr_new_symbol(SYM_Extract), xa, 2);
     free(xa);
     return eval_and_free(xcall);
 }

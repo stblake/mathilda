@@ -730,7 +730,7 @@ bool nd_realify(NdProblem* P, size_t nunk, const double* Y0re, const double* Y0i
     /* substitution Z_k -> wR_k + I wI_k */
     Expr** subs = malloc(sizeof(Expr*) * nunk);
     for (size_t k = 0; k < nunk; k++) {
-        Expr* iw = nd_call2("Times", expr_new_symbol("I"), expr_copy(ysymR[2*k+1]));
+        Expr* iw = nd_call2("Times", expr_new_symbol(SYM_I), expr_copy(ysymR[2*k+1]));
         subs[k] = nd_call2("Plus", expr_copy(ysymR[2*k]), iw);
     }
     Expr** fR = calloc(dR, sizeof(Expr*));
@@ -827,7 +827,7 @@ static Expr* nd_mol_build_result_complex(NdProblem* P, const char* fname, bool a
     Expr* reApp = expr_new_function(ifRe, ra, 2);
     Expr* ia[2] = { expr_new_symbol(tvar), expr_new_symbol(xvar) };
     Expr* imApp = expr_new_function(ifIm, ia, 2);
-    Expr* iTimes = nd_call2("Times", expr_new_symbol("I"), imApp);
+    Expr* iTimes = nd_call2("Times", expr_new_symbol(SYM_I), imApp);
     Expr* body = nd_call2("Plus", reApp, iTimes);
     Expr* lhs, *rhs;
     if (applied) {
@@ -839,7 +839,7 @@ static Expr* nd_mol_build_result_complex(NdProblem* P, const char* fname, bool a
         Expr* params[2] = { expr_new_symbol(tvar), expr_new_symbol(xvar) };
         Expr* plist = expr_new_function(expr_new_symbol(SYM_List), params, 2);
         Expr* fargs[2] = { plist, body };
-        rhs = expr_new_function(expr_new_symbol("Function"), fargs, 2);
+        rhs = expr_new_function(expr_new_symbol(SYM_Function), fargs, 2);
     }
     Expr* rule = nd_call2(SYM_Rule, lhs, rhs);
     Expr* inner = expr_new_function(expr_new_symbol(SYM_List), &rule, 1);

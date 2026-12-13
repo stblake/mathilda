@@ -24,7 +24,7 @@
 
 /* Coefficient[e, p, k]; e borrowed, result owned. */
 static Expr* coeff_p(const Expr* e, const char* p, int k) {
-    return eval_and_free(expr_new_function(expr_new_symbol("Coefficient"),
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Coefficient),
         (Expr*[]){ expr_copy((Expr*)e), expr_new_symbol(p), expr_new_integer(k) }, 3));
 }
 

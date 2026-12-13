@@ -53,7 +53,7 @@ static Expr* hf_numeric(Expr* z) {
     Expr* gpow = expr_new_function(expr_new_symbol(SYM_Power),
         (Expr*[]){ gam, expr_copy(z) }, 2);                             /* Gamma[z+1]^z */
 
-    Expr* bg = expr_new_function(expr_new_symbol("BarnesG"),
+    Expr* bg = expr_new_function(expr_new_symbol(SYM_BarnesG),
         (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Plus),
             (Expr*[]){ expr_copy(z), expr_new_integer(1) }, 2) }, 1);   /* BarnesG[z+1] */
     Expr* inv_bg = expr_new_function(expr_new_symbol(SYM_Power),

@@ -1544,8 +1544,8 @@ Expr* builtin_meijer_g(Expr* res) {
         Expr* t = expr_new_symbol("MeijerG`Private`t$");
         Expr* gt = ev(mg_rebuild(&g, cp(t)));
         if (gt && !contains_head_named(gt, "MeijerG")) {
-            Expr* lim = ev(expr_new_function(expr_new_symbol("Limit"),
-                (Expr*[]){ gt, expr_new_function(expr_new_symbol("Rule"),
+            Expr* lim = ev(expr_new_function(expr_new_symbol(SYM_Limit),
+                (Expr*[]){ gt, expr_new_function(expr_new_symbol(SYM_Rule),
                                (Expr*[]){ cp(t), cp(g.z) }, 2) }, 2));
             if (lim && !contains_head_named(lim, "Limit")
                 && !contains_head_named(lim, "Indeterminate")

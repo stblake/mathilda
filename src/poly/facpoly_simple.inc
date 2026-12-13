@@ -87,21 +87,21 @@ static Expr* make_binomial_sum(Expr* A, Expr* B, int k, bool is_diff) {
         Expr* pA = NULL;
         if (k-1-i == 0) pA = expr_new_integer(1);
         else if (k-1-i == 1) pA = expr_copy(A);
-        else pA = eval_and_free(expr_new_function(expr_new_symbol("Power"), (Expr*[]){expr_copy(A), expr_new_integer(k-1-i)}, 2));
+        else pA = eval_and_free(expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){expr_copy(A), expr_new_integer(k-1-i)}, 2));
         
         Expr* pB = NULL;
         if (i == 0) pB = expr_new_integer(1);
         else if (i == 1) pB = expr_copy(B);
-        else pB = eval_and_free(expr_new_function(expr_new_symbol("Power"), (Expr*[]){expr_copy(B), expr_new_integer(i)}, 2));
+        else pB = eval_and_free(expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){expr_copy(B), expr_new_integer(i)}, 2));
         
-        Expr* term = eval_and_free(expr_new_function(expr_new_symbol("Times"), (Expr*[]){pA, pB}, 2));
+        Expr* term = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){pA, pB}, 2));
         
         if (!is_diff && (i % 2 != 0)) { 
-            term = eval_and_free(expr_new_function(expr_new_symbol("Times"), (Expr*[]){expr_new_integer(-1), term}, 2));
+            term = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){expr_new_integer(-1), term}, 2));
         }
         terms[i] = term;
     }
-    Expr* res = eval_and_free(expr_new_function(expr_new_symbol("Plus"), terms, k));
+    Expr* res = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), terms, k));
     free(terms);
     return res;
 }
@@ -148,9 +148,9 @@ static Expr* factor_binomial(Expr* P) {
             if (a != 1) u_args[u_c++] = expr_new_integer(a);
             for(size_t i=0; i<count1; i++) {
                 if (e1[i]/k == 1) u_args[u_c++] = expr_copy(v1[i]);
-                else u_args[u_c++] = eval_and_free(expr_new_function(expr_new_symbol("Power"), (Expr*[]){expr_copy(v1[i]), expr_new_integer(e1[i]/k)}, 2));
+                else u_args[u_c++] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){expr_copy(v1[i]), expr_new_integer(e1[i]/k)}, 2));
             }
-            Expr* U = (u_c == 0) ? expr_new_integer(1) : ((u_c == 1) ? u_args[0] : eval_and_free(expr_new_function(expr_new_symbol("Times"), u_args, u_c)));
+            Expr* U = (u_c == 0) ? expr_new_integer(1) : ((u_c == 1) ? u_args[0] : eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), u_args, u_c)));
             free(u_args);
             
             Expr** v_args = malloc(sizeof(Expr*) * (count2 + 1));
@@ -158,9 +158,9 @@ static Expr* factor_binomial(Expr* P) {
             if (b != 1) v_args[v_c++] = expr_new_integer(b);
             for(size_t i=0; i<count2; i++) {
                 if (e2[i]/k == 1) v_args[v_c++] = expr_copy(v2[i]);
-                else v_args[v_c++] = eval_and_free(expr_new_function(expr_new_symbol("Power"), (Expr*[]){expr_copy(v2[i]), expr_new_integer(e2[i]/k)}, 2));
+                else v_args[v_c++] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){expr_copy(v2[i]), expr_new_integer(e2[i]/k)}, 2));
             }
-            Expr* V = (v_c == 0) ? expr_new_integer(1) : ((v_c == 1) ? v_args[0] : eval_and_free(expr_new_function(expr_new_symbol("Times"), v_args, v_c)));
+            Expr* V = (v_c == 0) ? expr_new_integer(1) : ((v_c == 1) ? v_args[0] : eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), v_args, v_c)));
             free(v_args);
             
             bool is_diff = (c1 > 0 && c2 < 0) || (c1 < 0 && c2 > 0);
@@ -175,20 +175,20 @@ static Expr* factor_binomial(Expr* P) {
             
             if (is_diff) {
                 if (k % 2 == 0) {
-                    Expr* u_half = (k/2 == 1) ? expr_copy(U) : eval_and_free(expr_new_function(expr_new_symbol("Power"), (Expr*[]){expr_copy(U), expr_new_integer(k/2)}, 2));
-                    Expr* v_half = (k/2 == 1) ? expr_copy(V) : eval_and_free(expr_new_function(expr_new_symbol("Power"), (Expr*[]){expr_copy(V), expr_new_integer(k/2)}, 2));
-                    Expr* neg_v_half = eval_and_free(expr_new_function(expr_new_symbol("Times"), (Expr*[]){expr_new_integer(-1), expr_copy(v_half)}, 2));
+                    Expr* u_half = (k/2 == 1) ? expr_copy(U) : eval_and_free(expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){expr_copy(U), expr_new_integer(k/2)}, 2));
+                    Expr* v_half = (k/2 == 1) ? expr_copy(V) : eval_and_free(expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){expr_copy(V), expr_new_integer(k/2)}, 2));
+                    Expr* neg_v_half = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){expr_new_integer(-1), expr_copy(v_half)}, 2));
                     
-                    factor1 = eval_and_free(expr_new_function(expr_new_symbol("Plus"), (Expr*[]){expr_copy(u_half), neg_v_half}, 2));
-                    factor2 = eval_and_free(expr_new_function(expr_new_symbol("Plus"), (Expr*[]){u_half, v_half}, 2));
+                    factor1 = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){expr_copy(u_half), neg_v_half}, 2));
+                    factor2 = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){u_half, v_half}, 2));
                 } else {
-                    Expr* neg_v = eval_and_free(expr_new_function(expr_new_symbol("Times"), (Expr*[]){expr_new_integer(-1), expr_copy(V)}, 2));
-                    factor1 = eval_and_free(expr_new_function(expr_new_symbol("Plus"), (Expr*[]){expr_copy(U), neg_v}, 2));
+                    Expr* neg_v = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){expr_new_integer(-1), expr_copy(V)}, 2));
+                    factor1 = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){expr_copy(U), neg_v}, 2));
                     factor2 = make_binomial_sum(U, V, k, true);
                 }
             } else {
                 if (k % 2 != 0) {
-                    factor1 = eval_and_free(expr_new_function(expr_new_symbol("Plus"), (Expr*[]){expr_copy(U), expr_copy(V)}, 2));
+                    factor1 = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){expr_copy(U), expr_copy(V)}, 2));
                     factor2 = make_binomial_sum(U, V, k, false);
                 } else {
                     int odd_f = 1;
@@ -197,9 +197,9 @@ static Expr* factor_binomial(Expr* P) {
                     }
                     if (odd_f > 1) {
                         int m = k / odd_f;
-                        Expr* u_m = (m == 1) ? expr_copy(U) : eval_and_free(expr_new_function(expr_new_symbol("Power"), (Expr*[]){expr_copy(U), expr_new_integer(m)}, 2));
-                        Expr* v_m = (m == 1) ? expr_copy(V) : eval_and_free(expr_new_function(expr_new_symbol("Power"), (Expr*[]){expr_copy(V), expr_new_integer(m)}, 2));
-                        factor1 = eval_and_free(expr_new_function(expr_new_symbol("Plus"), (Expr*[]){expr_copy(u_m), expr_copy(v_m)}, 2));
+                        Expr* u_m = (m == 1) ? expr_copy(U) : eval_and_free(expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){expr_copy(U), expr_new_integer(m)}, 2));
+                        Expr* v_m = (m == 1) ? expr_copy(V) : eval_and_free(expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){expr_copy(V), expr_new_integer(m)}, 2));
+                        factor1 = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){expr_copy(u_m), expr_copy(v_m)}, 2));
                         factor2 = make_binomial_sum(u_m, v_m, odd_f, false);
                         expr_free(u_m); expr_free(v_m);
                     }
@@ -219,9 +219,9 @@ static Expr* factor_binomial(Expr* P) {
                 expr_free(expanded1); expr_free(expanded2);
                 
                 if (c1 < 0 && c2 < 0) {
-                    return eval_and_free(expr_new_function(expr_new_symbol("Times"), (Expr*[]){expr_new_integer(-1), res1, res2}, 3));
+                    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){expr_new_integer(-1), res1, res2}, 3));
                 }
-                return eval_and_free(expr_new_function(expr_new_symbol("Times"), (Expr*[]){res1, res2}, 2));
+                return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){res1, res2}, 2));
             }
         }
     }
@@ -286,8 +286,8 @@ static Expr* factor_degree_one(Expr* P, Expr** vars, size_t v_count) {
                     continue;
                 }
 
-                Expr* L_G_v = eval_and_free(expr_new_function(expr_new_symbol("Times"), (Expr*[]){L_G, expr_copy(vars[i])}, 2));
-                Expr* prim = eval_and_free(expr_new_function(expr_new_symbol("Plus"), (Expr*[]){L_G_v, C_G}, 2));
+                Expr* L_G_v = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){L_G, expr_copy(vars[i])}, 2));
+                Expr* prim = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){L_G_v, C_G}, 2));
                 Expr* exp_prim = expr_expand(prim);
                 expr_free(prim);
                 
@@ -296,7 +296,7 @@ static Expr* factor_degree_one(Expr* P, Expr** vars, size_t v_count) {
                 
                 expr_free(L); expr_free(C); expr_free(G); expr_free(exp_prim);
                 
-                return eval_and_free(expr_new_function(expr_new_symbol("Times"), (Expr*[]){f_G, f_prim}, 2));
+                return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){f_G, f_prim}, 2));
             }
             expr_free(L); expr_free(C); expr_free(G);
         }

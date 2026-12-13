@@ -1133,7 +1133,7 @@ Expr* builtin_filenamesplit(Expr* res) {
     for (size_t i = 0; i < np; i++) free(parts[i]);
     free(parts);
 
-    Expr* list = expr_new_function(expr_new_symbol("List"), args, np);
+    Expr* list = expr_new_function(expr_new_symbol(SYM_List), args, np);
     free(args);
     return list;
 }
@@ -1173,7 +1173,7 @@ Expr* builtin_directoryname(Expr* res) {
         Expr* o = res->data.function.args[argc - 1];
         Expr* k = o->data.function.args[0];
         Expr* v = o->data.function.args[1];
-        if (k->type != EXPR_SYMBOL || strcmp(k->data.symbol.name, "OperatingSystem") != 0)
+        if (k->type != EXPR_SYMBOL || k->data.symbol.name != SYM_OperatingSystem)
             return NULL;
         if (v->type == EXPR_STRING && strcmp(v->data.string, "Windows") == 0) win = 1;
         else if (v->type == EXPR_STRING && (strcmp(v->data.string, "Unix") == 0 ||

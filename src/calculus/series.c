@@ -1883,7 +1883,7 @@ static Expr** kernel_coefs(const char* name, size_t N) {
          * which is why Series[EllipticK[m], {m, 0, 1}] did not previously emit
          * even the leading Pi/2. */
         bool is_K = (strcmp(name, "EllipticK") == 0);
-        Expr* half_pi = simp(mk_times(make_rational(1, 2), expr_new_symbol("Pi")));
+        Expr* half_pi = simp(mk_times(make_rational(1, 2), expr_new_symbol(SYM_Pi)));
         Expr* a = expr_new_integer(1);                      /* a_0 */
         for (size_t k = 0; k < N; k++) {
             if (k > 0) {

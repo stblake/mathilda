@@ -1638,7 +1638,7 @@ void replace_init(void) {
     symtab_add_builtin("ReplaceRepeated", builtin_replace_repeated);
     symtab_get_def("ReplaceRepeated")->attributes |= ATTR_PROTECTED;
     {
-        Expr* ra[2] = { expr_new_symbol("MaxIterations"), expr_new_integer(65536) };
+        Expr* ra[2] = { expr_new_symbol(SYM_MaxIterations), expr_new_integer(65536) };
         Expr* rule = expr_new_function(expr_new_symbol(SYM_Rule), ra, 2);
         symtab_set_options("ReplaceRepeated", expr_new_function(expr_new_symbol(SYM_List), &rule, 1));
     }

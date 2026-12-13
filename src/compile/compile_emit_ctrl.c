@@ -778,11 +778,11 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         if (!ia) { c->ok = false; return -1; }
         ia[0] = expr_copy((Expr*)A[0]);
         for (size_t i = 2; i < na; i++) ia[i - 1] = expr_copy((Expr*)A[i]);
-        Expr* inner = expr_new_function(expr_new_symbol("Do"), ia, na - 1);
+        Expr* inner = expr_new_function(expr_new_symbol(SYM_Do), ia, na - 1);
         free(ia);
         if (!inner) { c->ok = false; return -1; }
         Expr* oa[2] = { inner, expr_copy((Expr*)A[1]) };
-        Expr* outer = expr_new_function(expr_new_symbol("Do"), oa, 2);
+        Expr* outer = expr_new_function(expr_new_symbol(SYM_Do), oa, 2);
         if (!outer) { expr_free(inner); c->ok = false; return -1; }
         bool r = emit(c, outer, out);
         /* The rewrite is scaffolding, not the user's own tree: a bail inside it

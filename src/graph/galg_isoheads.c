@@ -463,7 +463,7 @@ static Expr* gi_cycles(const int* p, int n, char* seen) {
     free(buf);
     Expr* lst = expr_new_function(expr_new_symbol(SYM_List), cyc, (size_t)c);
     free(cyc);
-    return expr_new_function(expr_new_symbol("Cycles"), &lst, 1);
+    return expr_new_function(expr_new_symbol(SYM_Cycles), &lst, 1);
 }
 
 Expr* builtin_graph_automorphism_group(Expr* res) {
@@ -486,7 +486,7 @@ Expr* builtin_graph_automorphism_group(Expr* res) {
                 if (cy) items[k++] = cy;
             }
             Expr* lst = expr_new_function(expr_new_symbol(SYM_List), items, (size_t)k);
-            out = expr_new_function(expr_new_symbol("PermutationGroup"), &lst, 1);
+            out = expr_new_function(expr_new_symbol(SYM_PermutationGroup), &lst, 1);
         }
         free(items); free(seen);
     }

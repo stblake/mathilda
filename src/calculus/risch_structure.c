@@ -10,6 +10,7 @@
  */
 
 #include "risch_structure.h"
+#include "sym_names.h"
 
 #include "expr.h"
 #include "eval.h"
@@ -41,10 +42,10 @@ static Expr* rs_fn(const char* head, Expr** args, size_t n) {
 static Expr* rs_call1(const char* head, Expr* a) { return rs_fn(head, (Expr*[]){ a }, 1); }
 static Expr* rs_call2(const char* head, Expr* a, Expr* b) { return rs_fn(head, (Expr*[]){ a, b }, 2); }
 static Expr* rs_times(Expr* a, Expr* b) {
-    return expr_new_function(expr_new_symbol("Times"), (Expr*[]){ a, b }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ a, b }, 2);
 }
 static Expr* rs_pow(Expr* a, long n) {
-    return expr_new_function(expr_new_symbol("Power"), (Expr*[]){ a, expr_new_integer(n) }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ a, expr_new_integer(n) }, 2);
 }
 
 /* True iff e is a rational-number constant (Integer, BigInt, or Rational[p,q]). */
@@ -172,7 +173,7 @@ static Expr* rs_gauss_subst(const Expr* e, const Expr* iota) {
     if (e->data.function.head->type == EXPR_SYMBOL
         && e->data.function.head->data.symbol.name == intern_symbol("Complex")
         && e->data.function.arg_count == 2)
-        return expr_new_function(expr_new_symbol("Plus"), (Expr*[]){
+        return expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
             rs_cp(e->data.function.args[0]),
             rs_times(rs_cp(e->data.function.args[1]), rs_cp(iota)) }, 2);
     size_t n = e->data.function.arg_count;
@@ -193,7 +194,7 @@ Expr* risch_rational_span(const Expr* theta, Expr* const* gens, size_t m,
     if (theta_zero) {
         Expr** zs = (m ? malloc(m * sizeof(Expr*)) : NULL);
         for (size_t i = 0; i < m; i++) zs[i] = expr_new_integer(0);
-        Expr* r = expr_new_function(expr_new_symbol("List"), zs, m);
+        Expr* r = expr_new_function(expr_new_symbol(SYM_List), zs, m);
         free(zs);
         return r;
     }
@@ -208,13 +209,13 @@ Expr* risch_rational_span(const Expr* theta, Expr* const* gens, size_t m,
         cs[i] = expr_new_symbol(name);
         terms[i] = rs_times(rs_cp(cs[i]), rs_cp(gens[i]));
     }
-    Expr* sum = expr_new_function(expr_new_symbol("Plus"), terms, m);
+    Expr* sum = expr_new_function(expr_new_symbol(SYM_Plus), terms, m);
     free(terms);
     /* Clear denominators so SolveAlways sees a polynomial identity:
      * Numerator[Together[theta - Sum c_i g_i]] == 0. */
-    Expr* diff = expr_new_function(expr_new_symbol("Plus"),
+    Expr* diff = expr_new_function(expr_new_symbol(SYM_Plus),
         (Expr*[]){ rs_cp(theta),
-                   expr_new_function(expr_new_symbol("Times"),
+                   expr_new_function(expr_new_symbol(SYM_Times),
                        (Expr*[]){ expr_new_integer(-1), sum }, 2) }, 2);
     /* Gaussian constants.  Matching coefficients over C(vars) finds the
      * C-span, not the Q-span: -I over {I, 1} is c_0 I + c_1 = -I, a line
@@ -244,7 +245,7 @@ Expr* risch_rational_span(const Expr* theta, Expr* const* gens, size_t m,
         Expr* dg = rs_eval_adopt(rs_gauss_subst(diff, iota));
         expr_free(diff);
         Expr* nm = rs_call1("Numerator", rs_call1("Together", dg));
-        Expr* mp = expr_new_function(expr_new_symbol("Plus"), (Expr*[]){
+        Expr* mp = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
             rs_pow(rs_cp(iota), 2), expr_new_integer(1) }, 2);
         num = rs_call1("Expand", rs_fn("PolynomialRemainder",
             (Expr*[]){ rs_call1("Expand", nm), mp, rs_cp(iota) }, 3));
@@ -256,11 +257,11 @@ Expr* risch_rational_span(const Expr* theta, Expr* const* gens, size_t m,
                       && ex && ex->type == EXPR_INTEGER && ex->data.integer <= 1);
         if (pq) expr_free(pq);
         if (ex) expr_free(ex);
-        if (!num) num = expr_new_symbol("$Failed");
+        if (!num) num = expr_new_symbol(SYM_DollarFailed);
     } else {
         num = rs_call1("Numerator", rs_call1("Together", diff));
     }
-    Expr* eqn = expr_new_function(expr_new_symbol("Equal"),
+    Expr* eqn = expr_new_function(expr_new_symbol(SYM_Equal),
         (Expr*[]){ num, expr_new_integer(0) }, 2);   /* num == 0 */
     /* Dependent generators make the system underdetermined by design; mute the
      * Solve::svars informational message during this internal probe. */
@@ -286,7 +287,7 @@ Expr* risch_rational_span(const Expr* theta, Expr* const* gens, size_t m,
             for (size_t i = 0; i < np; i++) vv[nv + i] = expr_new_symbol(ps[i]);
             if (ni) vv[nv + np] = rs_cp(iota);
             expr_free(allvars);
-            allvars = expr_new_function(expr_new_symbol("List"), vv, nv + np + ni);
+            allvars = expr_new_function(expr_new_symbol(SYM_List), vv, nv + np + ni);
             free(vv);
         }
         free(ps);
@@ -355,15 +356,15 @@ Expr* risch_rational_span(const Expr* theta, Expr* const* gens, size_t m,
          * any residual c_j appearing in another coefficient's value. */
         Expr** subrules = malloc(m * sizeof(Expr*));
         for (size_t i = 0; i < m; i++)
-            subrules[i] = expr_new_function(expr_new_symbol("Rule"),
+            subrules[i] = expr_new_function(expr_new_symbol(SYM_Rule),
                 (Expr*[]){ rs_cp(cs[i]), expr_new_integer(0) }, 2);
-        Expr* srlist = expr_new_function(expr_new_symbol("List"), subrules, m);
+        Expr* srlist = expr_new_function(expr_new_symbol(SYM_List), subrules, m);
         free(subrules);
 
         bool ok = true;
         for (size_t i = 0; i < m; i++) {
             if (!res[i]) res[i] = expr_new_integer(0);
-            Expr* v = rs_eval_adopt(expr_new_function(expr_new_symbol("ReplaceAll"),
+            Expr* v = rs_eval_adopt(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
                 (Expr*[]){ res[i], rs_cp(srlist) }, 2));   /* adopts res[i] */
             res[i] = v;
             if (!rs_is_rational(res[i])) ok = false;
@@ -379,7 +380,7 @@ Expr* risch_rational_span(const Expr* theta, Expr* const* gens, size_t m,
             for (size_t i = 0; i < m; i++)
                 ts[i + 1] = rs_times(expr_new_integer(-1), rs_times(rs_cp(res[i]), rs_cp(gens[i])));
             Expr* chk = rs_call1("Together",
-                expr_new_function(expr_new_symbol("Plus"), ts, m + 1));
+                expr_new_function(expr_new_symbol(SYM_Plus), ts, m + 1));
             free(ts);
             ok = rs_is_zero(chk);
             expr_free(chk);
@@ -393,13 +394,13 @@ Expr* risch_rational_span(const Expr* theta, Expr* const* gens, size_t m,
             for (size_t i = 0; i < m; i++)
                 ts[i + 1] = rs_times(expr_new_integer(-1), rs_times(rs_cp(res[i]), rs_cp(gens[i])));
             Expr* chk = rs_call1("Together", rs_call1("Expand",
-                expr_new_function(expr_new_symbol("Plus"), ts, m + 1)));
+                expr_new_function(expr_new_symbol(SYM_Plus), ts, m + 1)));
             free(ts);
             nonrat_proof = rs_is_zero(chk);
             expr_free(chk);
         }
         if (ok) {
-            result = expr_new_function(expr_new_symbol("List"), res, m);
+            result = expr_new_function(expr_new_symbol(SYM_List), res, m);
         } else if (nonrat_proof) {
             /* the unique relation has a non-rational coefficient: False */
             for (size_t i = 0; i < m; i++) expr_free(res[i]);
@@ -463,7 +464,7 @@ static size_t rs_decode_tower(const Expr* x, const Expr* mons,
     /* derivation rules: {x->1} plus one per monomial. */
     Expr** drules = malloc((n + 1) * sizeof(Expr*));
     Expr** vars = malloc((n + 1) * sizeof(Expr*));
-    drules[0] = expr_new_function(expr_new_symbol("Rule"),
+    drules[0] = expr_new_function(expr_new_symbol(SYM_Rule),
         (Expr*[]){ rs_cp(x), expr_new_integer(1) }, 2);
     vars[0] = rs_cp(x);
 
@@ -490,7 +491,7 @@ static size_t rs_decode_tower(const Expr* x, const Expr* mons,
             kc = RS_EXP; g = rs_call1("Cancel", rs_times(rs_cp(Dti), rs_pow(rs_cp(ti), -1)));
         } else if (strcmp(ks, "Tan") == 0) {
             kc = RS_TAN;
-            Expr* tsq1 = rs_eval_adopt(expr_new_function(expr_new_symbol("Plus"),
+            Expr* tsq1 = rs_eval_adopt(expr_new_function(expr_new_symbol(SYM_Plus),
                 (Expr*[]){ rs_pow(rs_cp(ti), 2), expr_new_integer(1) }, 2));
             g = rs_call1("Cancel", rs_times(rs_cp(Dti), rs_pow(tsq1, -1)));
         } else if (strcmp(ks, "ArcTan") == 0) {
@@ -500,7 +501,7 @@ static size_t rs_decode_tower(const Expr* x, const Expr* mons,
         gens[i] = g;
         kinds[i] = kc;
         if (bases) bases[i] = (kc == RS_LOG && argi) ? rs_cp(argi) : rs_cp(ti);
-        drules[i + 1] = expr_new_function(expr_new_symbol("Rule"),
+        drules[i + 1] = expr_new_function(expr_new_symbol(SYM_Rule),
             (Expr*[]){ rs_cp(ti), rs_cp(Dti) }, 2);
         vars[i + 1] = rs_cp(ti);
         done++;
@@ -516,9 +517,9 @@ static size_t rs_decode_tower(const Expr* x, const Expr* mons,
     *gens_out = gens;
     *kinds_out = kinds;
     if (bases_out) *bases_out = bases;
-    *vars_out = expr_new_function(expr_new_symbol("List"), vars, n + 1);
+    *vars_out = expr_new_function(expr_new_symbol(SYM_List), vars, n + 1);
     free(vars);
-    *deriv_out = expr_new_function(expr_new_symbol("List"), drules, n + 1);
+    *deriv_out = expr_new_function(expr_new_symbol(SYM_List), drules, n + 1);
     free(drules);
     return n;
 }
@@ -552,7 +553,7 @@ static Expr* rs_structure_decide(const Expr* arg, const Expr* x, const Expr* mon
             theta = rs_call1("Cancel", rs_times(Darg, rs_pow(rs_cp(arg), -1)));   /* Da/a */
             break;
         case RS_ARCTAN_R: {                                                       /* Db/(b^2+1) */
-            Expr* bsq1 = rs_eval_adopt(expr_new_function(expr_new_symbol("Plus"),
+            Expr* bsq1 = rs_eval_adopt(expr_new_function(expr_new_symbol(SYM_Plus),
                 (Expr*[]){ rs_pow(rs_cp(arg), 2), expr_new_integer(1) }, 2));
             theta = rs_call1("Cancel", rs_times(Darg, rs_pow(bsq1, -1)));
             break;
@@ -580,7 +581,7 @@ static Expr* rs_structure_decide(const Expr* arg, const Expr* x, const Expr* mon
             expr_free(full[idx[j]]);
             full[idx[j]] = rs_cp(coeffs->data.function.args[j]);
         }
-        result = expr_new_function(expr_new_symbol("List"), full, m);
+        result = expr_new_function(expr_new_symbol(SYM_List), full, m);
         free(full);
         expr_free(coeffs);
     }
@@ -639,9 +640,9 @@ static Expr* rs_logderiv_radical(const Expr* f, const Expr* x, const Expr* mons,
             Expr** ds = malloc(fm * sizeof(Expr*));
             for (size_t j = 0; j < fm; j++)
                 ds[j] = rs_call1("Denominator", rs_cp(coeffs->data.function.args[j]));
-            Expr* dl = expr_new_function(expr_new_symbol("List"), ds, fm);
+            Expr* dl = expr_new_function(expr_new_symbol(SYM_List), ds, fm);
             free(ds);
-            n = rs_fn("Apply", (Expr*[]){ expr_new_symbol("LCM"), dl }, 2);
+            n = rs_fn("Apply", (Expr*[]){ expr_new_symbol(SYM_LCM), dl }, 2);
         }
 
         /* u = Prod base_i^{n r_i}, skipping zero exponents. */
@@ -650,16 +651,16 @@ static Expr* rs_logderiv_radical(const Expr* f, const Expr* x, const Expr* mons,
         for (size_t j = 0; j < fm; j++) {
             Expr* ej = rs_eval_adopt(rs_times(rs_cp(n), rs_cp(coeffs->data.function.args[j])));
             if (rs_is_zero(ej)) { expr_free(ej); continue; }
-            facs[nf++] = expr_new_function(expr_new_symbol("Power"),
+            facs[nf++] = expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ rs_cp(bases[idx[j]]), ej }, 2);
         }
         Expr* u;
         if (nf == 0) u = expr_new_integer(1);
         else if (nf == 1) u = rs_eval_adopt(facs[0]);
-        else u = rs_eval_adopt(expr_new_function(expr_new_symbol("Times"), facs, nf));
+        else u = rs_eval_adopt(expr_new_function(expr_new_symbol(SYM_Times), facs, nf));
         free(facs);
 
-        result = expr_new_function(expr_new_symbol("List"),
+        result = expr_new_function(expr_new_symbol(SYM_List),
             (Expr*[]){ n, u }, 2);
     }
 

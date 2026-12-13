@@ -234,7 +234,7 @@ static Expr* mathieu_exact(const char* head, Expr* a, Expr* q, Expr* z, int odd,
         Expr* sa = mk_fn1("Sqrt", expr_copy(a));
         Expr* arg = mk_fn2("Times", expr_copy(sa), expr_copy(z));
         if (!deriv) { expr_free(sa); return eval_owned(mk_fn1("Cos", arg)); }
-        return eval_owned(expr_new_function(expr_new_symbol("Times"), (Expr*[]){
+        return eval_owned(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
             expr_new_integer(-1), sa, mk_fn1("Sin", arg) }, 3));
     }
     /* ce'(0) = se(0) = 0 (the odd ones); an inexact a or q gives the numeric 0. */

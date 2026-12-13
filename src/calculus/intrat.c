@@ -158,7 +158,7 @@ static void ir_bad_value(const char* key, const Expr* v, const IrSubVal* vals, b
 static int ir_subopt_value(const char* key, const Expr* v, const IrSubVal* vals,
                            bool none_ok, int none_code, int* out) {
     if (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic) { *out = -1; return 1; }
-    if (none_ok && v->type == EXPR_SYMBOL && strcmp(v->data.symbol.name, "None") == 0) {
+    if (none_ok && v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_None) {
         *out = none_code;
         return 1;
     }
@@ -1034,8 +1034,8 @@ static Expr* intrat_squarefree_list(Expr* p) {
     Expr* fs;
     if (intrat_has_radical_constant(p)) {
         Expr* opt = expr_new_function(expr_new_symbol(SYM_Rule),
-            (Expr*[]){ expr_new_symbol("Extension"), expr_new_symbol(SYM_Automatic) }, 2);
-        fs = expr_new_function(expr_new_symbol("FactorSquareFree"),
+            (Expr*[]){ expr_new_symbol(SYM_Extension), expr_new_symbol(SYM_Automatic) }, 2);
+        fs = expr_new_function(expr_new_symbol(SYM_FactorSquareFree),
             (Expr*[]){ expr_copy(p), opt }, 2);
     } else {
         fs = internal_factorsquarefree((Expr*[]){expr_copy(p)}, 1);
@@ -2485,7 +2485,7 @@ static bool intrat_pairs_conjugate_closed(Expr* pairs) {
         Expr* Qi = pi->data.function.args[0];
         if (!intrat_has_complex(Qi)) continue;
         Expr* rule = parse_expression("Complex[intratCa_, intratCb_] :> Complex[intratCa, -intratCb]");
-        Expr* cq = eval_and_free(expr_new_function(expr_new_symbol("ReplaceAll"),
+        Expr* cq = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
             (Expr*[]){expr_copy(Qi), rule}, 2));
         bool found = false;
         for (size_t j = 0; j < n && !found; j++) {
@@ -2494,12 +2494,12 @@ static bool intrat_pairs_conjugate_closed(Expr* pairs) {
             Expr* ratio = eval_and_free(internal_together((Expr*[]){
                 internal_divide((Expr*[]){expr_copy(pj->data.function.args[0]), expr_copy(cq)}, 2)}, 1));
             /* constant: no variable of Q_i (the residue variable) survives */
-            Expr* vars = eval_and_free(expr_new_function(expr_new_symbol("Variables"),
+            Expr* vars = eval_and_free(expr_new_function(expr_new_symbol(SYM_Variables),
                 (Expr*[]){expr_copy(Qi)}, 1));
             bool free = true;
             if (vars && vars->type == EXPR_FUNCTION)
                 for (size_t k = 0; k < vars->data.function.arg_count && free; k++) {
-                    Expr* fq = eval_and_free(expr_new_function(expr_new_symbol("FreeQ"),
+                    Expr* fq = eval_and_free(expr_new_function(expr_new_symbol(SYM_FreeQ),
                         (Expr*[]){expr_copy(ratio), expr_copy(vars->data.function.args[k])}, 2));
                     free = fq && fq->type == EXPR_SYMBOL && fq->data.symbol.name == SYM_True;
                     if (fq) expr_free(fq);
@@ -2537,7 +2537,7 @@ static Expr* intrat_expand_small_root_sum(Expr* Q, Expr* S, Expr* z) {
         Expr* disc = internal_plus((Expr*[]){
             internal_power((Expr*[]){expr_copy(c[1]), expr_new_integer(2)}, 2),
             internal_times((Expr*[]){expr_new_integer(-4), expr_copy(c[0]), expr_copy(c[2])}, 3)}, 2);
-        Expr* sq = eval_and_free(expr_new_function(expr_new_symbol("Sqrt"), (Expr*[]){disc}, 1));
+        Expr* sq = eval_and_free(expr_new_function(expr_new_symbol(SYM_Sqrt), (Expr*[]){disc}, 1));
         for (int sg = 1; sg >= -1; sg -= 2)
             roots[nr++] = eval_and_free(internal_divide((Expr*[]){
                 internal_plus((Expr*[]){
@@ -2549,8 +2549,8 @@ static Expr* intrat_expand_small_root_sum(Expr* Q, Expr* S, Expr* z) {
     expr_free(cl);
     Expr* terms[2];
     for (size_t i = 0; i < nr; i++) {
-        Expr* rule = expr_new_function(expr_new_symbol("Rule"), (Expr*[]){expr_copy(z), expr_copy(roots[i])}, 2);
-        Expr* Sr = eval_and_free(expr_new_function(expr_new_symbol("ReplaceAll"),
+        Expr* rule = expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){expr_copy(z), expr_copy(roots[i])}, 2);
+        Expr* Sr = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
             (Expr*[]){expr_copy(S), rule}, 2));
         terms[i] = internal_times((Expr*[]){roots[i],
             expr_new_function(expr_new_symbol(SYM_Log), (Expr*[]){Sr}, 1)}, 2);

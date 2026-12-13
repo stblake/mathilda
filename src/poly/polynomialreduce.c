@@ -338,7 +338,7 @@ static bool sym_in_list(const Expr* sym, Expr* const* arr, int n) {
 
 /* Together[e] -> a single reduced fraction.  Consumes e; returns owned. */
 static Expr* field_norm(Expr* e) {
-    Expr* call = expr_new_function(expr_new_symbol("Together"),
+    Expr* call = expr_new_function(expr_new_symbol(SYM_Together),
                                    (Expr*[]){ e }, 1);
     return eval_and_free(call);
 }
@@ -461,7 +461,7 @@ static bool rpoly_from_expr(const Expr* poly, Expr* const* mainvars, int k,
     for (int i = 0; i < k; i++) vv[i] = expr_copy(mainvars[i]);
     Expr* vlist = expr_new_function(expr_new_symbol(SYM_List), vv, (size_t)k);
     free(vv);
-    Expr* call = expr_new_function(expr_new_symbol("CoefficientRules"),
+    Expr* call = expr_new_function(expr_new_symbol(SYM_CoefficientRules),
                     (Expr*[]){ expr_copy((Expr*)poly), vlist }, 2);
     Expr* rules = eval_and_free(call);
     if (!pr_is_list(rules)) { expr_free(rules); return false; }

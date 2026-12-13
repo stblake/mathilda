@@ -110,7 +110,7 @@ Expr* builtin_product_besselzero(Expr* res) {
     }
 
     /* xroot = PowerExpand[Sqrt[X2]] (= x for X2 = x^2). */
-    Expr* sq = expr_new_function(expr_new_symbol("Sqrt"),
+    Expr* sq = expr_new_function(expr_new_symbol(SYM_Sqrt),
                    (Expr*[]){ expr_copy(x2) }, 1);
     Expr* xroot = prod_eval("PowerExpand", (Expr*[]){ sq }, 1);   /* adopts sq */
     Expr* nu_copy = expr_copy(nu);
@@ -120,7 +120,7 @@ Expr* builtin_product_besselzero(Expr* res) {
     /* Gamma[nu+1] * (2/xroot)^nu * BesselJ[nu, xroot]. */
     Expr* nup1 = expr_new_function(expr_new_symbol(SYM_Plus),
                      (Expr*[]){ expr_copy(nu_copy), expr_new_integer(1) }, 2);
-    Expr* gam = expr_new_function(expr_new_symbol("Gamma"),
+    Expr* gam = expr_new_function(expr_new_symbol(SYM_Gamma),
                     (Expr*[]){ nup1 }, 1);
     Expr* two = expr_new_integer(2);
     Expr* two_over_x = prod_div(two, xroot);   /* prod_div copies both args */

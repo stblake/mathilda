@@ -254,7 +254,7 @@ static Expr* jp_poly_from_coeffs(mpq_t* c, size_t deg, const Expr* x) {
     Expr* poly;
     if (count == 0)      poly = expr_new_integer(0);
     else if (count == 1) poly = terms[0];
-    else                 poly = expr_new_function(expr_new_symbol("Plus"), terms, count);
+    else                 poly = expr_new_function(expr_new_symbol(SYM_Plus), terms, count);
     free(terms);
     return eval_and_free(poly);
 }
@@ -325,7 +325,7 @@ static Expr* jp_poly_symbolic(unsigned long n, const Expr* a, const Expr* b, con
         Expr* term = mk_fn2("Power", jp_expr_from_mpz(fl), expr_new_integer(-1));
         for (unsigned long j = 0; j < l; j++)       /* (n+a+b+1)_l */
             term = mk_fn2("Times", term,
-                          expr_new_function(expr_new_symbol("Plus"), (Expr*[]){
+                          expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
                               expr_copy((Expr*)a), expr_copy((Expr*)b),
                               expr_new_integer((int64_t)(n + 1 + j)) }, 3));
         for (unsigned long j = l + 1; j <= n; j++)  /* (a+l+1)_{n-l} */
@@ -340,7 +340,7 @@ static Expr* jp_poly_symbolic(unsigned long n, const Expr* a, const Expr* b, con
     }
     mpz_clears(fl, fnl, (mpz_ptr)0);
     Expr* sum = (n == 0) ? terms[0]
-                         : expr_new_function(expr_new_symbol("Plus"), terms, n + 1);
+                         : expr_new_function(expr_new_symbol(SYM_Plus), terms, n + 1);
     free(terms);
     return eval_and_free(mk_fn1("Expand", sum));
 }
@@ -355,14 +355,14 @@ static Expr* jp_numeric_hyp(const Expr* n, const Expr* a, const Expr* b, const E
     Expr* pre = mk_fn2("Binomial", mk_fn2("Plus", expr_copy((Expr*)n), expr_copy((Expr*)a)),
                        expr_copy((Expr*)n));
     Expr* p1 = mk_fn2("Times", expr_new_integer(-1), expr_copy((Expr*)n));
-    Expr* p2 = expr_new_function(expr_new_symbol("Plus"), (Expr*[]){
+    Expr* p2 = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
                    expr_copy((Expr*)n), expr_copy((Expr*)a), expr_copy((Expr*)b),
                    expr_new_integer(1) }, 4);
     Expr* p3 = mk_fn2("Plus", expr_copy((Expr*)a), expr_new_integer(1));
     Expr* w = mk_fn2("Times", mk_fn2("Rational", expr_new_integer(1), expr_new_integer(2)),
                      mk_fn2("Plus", expr_new_integer(1),
                             mk_fn2("Times", expr_new_integer(-1), expr_copy((Expr*)x))));
-    Expr* hyp = expr_new_function(expr_new_symbol("Hypergeometric2F1"),
+    Expr* hyp = expr_new_function(expr_new_symbol(SYM_Hypergeometric2F1),
                                   (Expr*[]){ p1, p2, p3, w }, 4);
     Expr* out = eval_and_free(mk_fn2("Times", pre, hyp));
     if (out && jp_is_number(out)) return out;

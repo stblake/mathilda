@@ -148,6 +148,7 @@ extern const char* SYM_Divisors;
 extern const char* SYM_DivisorSigma;
 extern const char* SYM_Dixon;
 extern const char* SYM_Do;
+extern const char* SYM_DollarFlatRestDollar;   /* "$FlatRest$": match.c Flat leftover catcher */
 extern const char* SYM_DollarMachineEpsilon;
 extern const char* SYM_DollarMachinePrecision;
 extern const char* SYM_DollarMaxMachineNumber;

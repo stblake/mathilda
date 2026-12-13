@@ -1419,7 +1419,7 @@ static Expr* builtin_compile_diagnostics(Expr* res) {
     Expr* items[6];
     size_t ni = 0;
     if (p) {
-        items[ni++] = diag_rule("Compiled", expr_new_symbol("True"));
+        items[ni++] = diag_rule("Compiled", expr_new_symbol(SYM_True));
         items[ni++] = diag_rule("ResultType",
                                 expr_new_string(ct_name(compiled_result_type(p))));
         items[ni++] = diag_rule("Instructions",
@@ -1440,7 +1440,7 @@ static Expr* builtin_compile_diagnostics(Expr* res) {
     } else {
         const char* why  = compiled_bail_reason();
         const char* what = compiled_bail_expr();
-        items[ni++] = diag_rule("Compiled", expr_new_symbol("False"));
+        items[ni++] = diag_rule("Compiled", expr_new_symbol(SYM_False));
         items[ni++] = diag_rule("Reason", expr_new_string(why ? why : "unknown"));
         if (what) items[ni++] = diag_rule("Subexpression", expr_new_string(what));
     }

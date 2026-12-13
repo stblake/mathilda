@@ -484,7 +484,7 @@ static Expr* dd_unwind_inverse_compositions(Expr* r) {
           "ArcCot[Cot[Integrate`DDu_]] :> Integrate`DDu, ArcCoth[Coth[Integrate`DDu_]] :> Integrate`DDu, "
           "ArcTanh[Coth[Integrate`DDu_]] :> Integrate`DDu, ArcCoth[Tanh[Integrate`DDu_]] :> Integrate`DDu}");
     if (!rules) return r;
-    Expr* call = expr_new_function(expr_new_symbol("ReplaceAll"), (Expr*[]){ expr_copy(r), rules }, 2);
+    Expr* call = expr_new_function(expr_new_symbol(SYM_ReplaceAll), (Expr*[]){ expr_copy(r), rules }, 2);
     Expr* out = evaluate(call);
     expr_free(call);
     if (!out) return r;
@@ -854,7 +854,7 @@ static bool times_has_plus_factor(const Expr* f) {
  * integer (poly not polynomial in x, or Exponent left unevaluated).  Borrows
  * both arguments; the caller keeps ownership. */
 static long poly_degree_in(const Expr* poly, const Expr* x) {
-    Expr* call = expr_new_function(expr_new_symbol("Exponent"),
+    Expr* call = expr_new_function(expr_new_symbol(SYM_Exponent),
                                    (Expr*[]){ expr_copy((Expr*)poly),
                                               expr_copy((Expr*)x) }, 2);
     Expr* r = evaluate(call);
@@ -1458,7 +1458,7 @@ static int exp_rewrite_depth = 0;
 #define EXP_REWRITE_BUDGET_DEFAULT 1.0
 static Expr* exp_rewrite_integrate(Expr* g, Expr* x) {
     double budget = cascade_budget("Integrate`$ExpRewriteBudget", EXP_REWRITE_BUDGET_DEFAULT);
-    Expr* call = expr_new_function(expr_new_symbol("Integrate"), (Expr*[]){ expr_copy(g), expr_copy(x) }, 2);
+    Expr* call = expr_new_function(expr_new_symbol(SYM_Integrate), (Expr*[]){ expr_copy(g), expr_copy(x) }, 2);
     if (budget > 0)
         call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
             call, expr_new_real(budget), expr_new_symbol(SYM_DollarFailed) }, 3);
@@ -1502,7 +1502,7 @@ static Expr* try_exp_rewrite(Expr* f, Expr* x) {
     }
     if (logf && c && exp_rewrite_has_trighyp(logf, x)) {
         Expr* g = logf->data.function.args[0];
-        Expr* dg = expr_new_function(expr_new_symbol("D"), (Expr*[]){ expr_copy(g), expr_copy(x) }, 2);
+        Expr* dg = expr_new_function(expr_new_symbol(SYM_D), (Expr*[]){ expr_copy(g), expr_copy(x) }, 2);
         Expr* w = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_copy(x), dg,
             expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ expr_copy(g), expr_new_integer(-1) }, 2) }, 3);
         Expr* wt = apply1_eval("Together", w);
@@ -1691,7 +1691,7 @@ static Expr* try_grtable_definite(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assu
     if (!gr_lazy_load()) return NULL;
     Expr* call = expr_new_function(expr_new_symbol("GRTable`RunDefinite"),
         (Expr*[]){ expr_copy(f), expr_copy(x), expr_copy(a), expr_copy(b),
-                   assumptions ? expr_copy(assumptions) : expr_new_symbol("True") }, 5);
+                   assumptions ? expr_copy(assumptions) : expr_new_symbol(SYM_True) }, 5);
     Expr* r = gr_run(call, "GRTable`RunDefinite");
     if (r && !conditional_ok && r->type == EXPR_FUNCTION &&
         r->data.function.head->type == EXPR_SYMBOL &&
@@ -2246,7 +2246,7 @@ static Expr* gg_run(Expr* f, Expr* x, double budget) {
         (Expr*[]){ expr_copy(f), expr_copy(x) }, 2);
     if (budget > 0)
         call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
-            (Expr*[]){ call, expr_new_real(budget), expr_new_symbol("$Failed") }, 3);
+            (Expr*[]){ call, expr_new_real(budget), expr_new_symbol(SYM_DollarFailed) }, 3);
     mth_msg_suppress_push();
     Expr* r = evaluate(call);
     expr_free(call);
@@ -2351,8 +2351,8 @@ static Expr* gg_answer(Expr* r, Expr* x, bool allow_partial) {
                 out = expr_new_function(expr_new_symbol(SYM_Plus),
                     (Expr*[]){ expr_copy(partial),
                                expr_new_function(
-                                   expr_new_function(expr_new_symbol("Inactive"),
-                                       (Expr*[]){ expr_new_symbol("Integrate") }, 1),
+                                   expr_new_function(expr_new_symbol(SYM_Inactive),
+                                       (Expr*[]){ expr_new_symbol(SYM_Integrate) }, 1),
                                    (Expr*[]){ expr_copy(r->data.function.args[2]),
                                               expr_copy(x) }, 2) }, 2);
         }
@@ -2449,14 +2449,14 @@ static Expr* gu_run(Expr* f, Expr* x, double budget, double present_budget, bool
         (Expr*[]){ expr_copy(f), expr_copy(x) }, 2);
     if (budget > 0)
         call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
-            (Expr*[]){ call, expr_new_real(budget), expr_new_symbol("$Failed") }, 3);
+            (Expr*[]){ call, expr_new_real(budget), expr_new_symbol(SYM_DollarFailed) }, 3);
     tc_async_defer_push();
     mth_msg_suppress_push();
     Expr* r = integrate_method_eval_guarded(call);
     expr_free(call);
     if (head_is(r, SYM_List)) {   /* {"failed", "internal error: ..."} */
         expr_free(r);
-        r = expr_new_symbol("$Failed");
+        r = expr_new_symbol(SYM_DollarFailed);
     }
     if (r && r->type == EXPR_FUNCTION)
         r = gu_present(f, r, x, present_budget, jumping, present_expired);
@@ -3725,9 +3725,9 @@ static bool contains_inactive_integrate(const Expr* e) {
     if (!e || e->type != EXPR_FUNCTION) return false;
     const Expr* h = e->data.function.head;
     if (h && h->type == EXPR_FUNCTION && h->data.function.head->type == EXPR_SYMBOL &&
-        strcmp(h->data.function.head->data.symbol.name, "Inactive") == 0 &&
+        h->data.function.head->data.symbol.name == SYM_Inactive &&
         h->data.function.arg_count == 1 && h->data.function.args[0]->type == EXPR_SYMBOL &&
-        strcmp(h->data.function.args[0]->data.symbol.name, "Integrate") == 0) return true;
+        h->data.function.args[0]->data.symbol.name == SYM_Integrate) return true;
     if (contains_inactive_integrate(h)) return true;
     for (size_t i = 0; i < e->data.function.arg_count; i++)
         if (contains_inactive_integrate(e->data.function.args[i])) return true;
@@ -4209,7 +4209,7 @@ static Expr* try_meijer_convolution(Expr* f, Expr* x, Expr* a, Expr* b, Expr* as
     if (!mcv_load_succeeded) return NULL;
     Expr* call = expr_new_function(expr_new_symbol("MeijerConvolution`Run"),
         (Expr*[]){ expr_copy(f), expr_copy(x),
-                   assumptions ? expr_copy(assumptions) : expr_new_symbol("True") }, 3);
+                   assumptions ? expr_copy(assumptions) : expr_new_symbol(SYM_True) }, 3);
     mth_msg_suppress_push();
     Expr* r = evaluate(call);
     mth_msg_suppress_pop();
@@ -4256,7 +4256,7 @@ static Expr* try_roach(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions, in
     Expr* call = expr_new_function(expr_new_symbol(pv ? "Roach`RunPV" :
                                                    early ? "Roach`RunEarly" : "Roach`Run"),
         (Expr*[]){ expr_copy(f), expr_copy(x), expr_copy(a), expr_copy(b),
-                   assumptions ? expr_copy(assumptions) : expr_new_symbol("True") }, 5);
+                   assumptions ? expr_copy(assumptions) : expr_new_symbol(SYM_True) }, 5);
     if (budget > 0)
         call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
             call, expr_new_integer(budget), expr_new_symbol(SYM_DollarFailed) }, 3);
@@ -4365,7 +4365,7 @@ static Expr* try_roach_indefinite(Expr* f, Expr* x, int budget) {
      * pFq is the probe's own question (Erfi[Sqrt[t]]/t integrates to the
      * 2F2 whose FunctionExpand asked for it), a 12 s circle per call. */
     Expr* call = expr_new_function(expr_new_symbol("Roach`RunIndefinite"),
-        (Expr*[]){ expr_copy(f), expr_copy(x), expr_new_symbol("True"),
+        (Expr*[]){ expr_copy(f), expr_copy(x), expr_new_symbol(SYM_True),
                    expr_new_symbol(g_integrate_no_hypergeometric ? "True" : "False") }, 4);
     if (budget > 0)
         call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
@@ -4807,7 +4807,7 @@ static Expr* integrate_definite(Expr* res) {
      * proved sign, ...).  Gated on `assumptions`, so no assumption-free call
      * changes form.  On any failure the original result is kept. */
     if (cur && assumptions) {
-        Expr* call = expr_new_function(expr_new_symbol("Refine"),
+        Expr* call = expr_new_function(expr_new_symbol(SYM_Refine),
             (Expr*[]){ expr_copy(cur), expr_copy(assumptions) }, 2);
         Expr* refined = evaluate(call);
         expr_free(call);
@@ -5391,7 +5391,7 @@ static Expr* integrate_symbolic_bounds_conditional(Expr* res) {
     if (!head_is(roots, SYM_List) || roots->data.function.arg_count == 0 ||
         roots->data.function.arg_count > 4) { expr_free(roots); return NULL; }
     size_t k = roots->data.function.arg_count;
-    Expr* sorted = isb_ev("SortBy", 2, (Expr*[]){ roots, expr_new_symbol("N") });
+    Expr* sorted = isb_ev("SortBy", 2, (Expr*[]){ roots, expr_new_symbol(SYM_N) });
     if (!head_is(sorted, SYM_List) || sorted->data.function.arg_count != k) { expr_free(sorted); return NULL; }
     double pv[4];
     for (size_t i = 0; i < k; i++) {
@@ -5972,9 +5972,9 @@ static Expr* irf_split_exp(const Expr* e, bool* changed) {
         e->data.function.args[0]->data.symbol.name == SYM_E &&
         irf_has_complex(e->data.function.args[1])) {
         Expr* ex = e->data.function.args[1];
-        Expr* p = eval_and_free(expr_new_function(expr_new_symbol("ComplexExpand"),
+        Expr* p = eval_and_free(expr_new_function(expr_new_symbol(SYM_ComplexExpand),
                       (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Re), (Expr*[]){ expr_copy(ex) }, 1) }, 1));
-        Expr* q = eval_and_free(expr_new_function(expr_new_symbol("ComplexExpand"),
+        Expr* q = eval_and_free(expr_new_function(expr_new_symbol(SYM_ComplexExpand),
                       (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Im), (Expr*[]){ expr_copy(ex) }, 1) }, 1));
         Expr* chk = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand), (Expr*[]){
             expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ expr_copy(p),
@@ -7032,7 +7032,7 @@ void integrate_init(void) {
         symtab_add_own_value("$GuntherCascadeBudget", sym, rhs);
         expr_free(sym); expr_free(rhs);
         sym = expr_new_symbol("Integrate`$CascadeParameters");
-        rhs = expr_new_function(expr_new_symbol("List"), (Expr*[]){ expr_new_string("Trager") }, 1);
+        rhs = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ expr_new_string("Trager") }, 1);
         symtab_add_own_value("Integrate`$CascadeParameters", sym, rhs);
         expr_free(sym); expr_free(rhs);
     }

@@ -314,7 +314,7 @@ static Expr* whittaker_m_eval(Expr* k_e, Expr* m_e, Expr* z_e) {
     if (z_e && whit_is_zero(z_e) && whit_is_real_number(m_e)) {
         double rem;
         if (whit_real_part_double(m_e, &rem) && rem < -0.5)
-            return expr_new_symbol("ComplexInfinity");
+            return expr_new_symbol(SYM_ComplexInfinity);
     }
 
     /* Numericise only when some argument is inexact; otherwise stay symbolic
@@ -392,7 +392,7 @@ static Expr* whittaker_w_eval(Expr* k_e, Expr* m_e, Expr* z_e) {
         double rem;
         if (whit_real_part_double(m_e, &rem)) {
             double am = fabs(rem);
-            if (am > 0.5) return expr_new_symbol("ComplexInfinity");
+            if (am > 0.5) return expr_new_symbol(SYM_ComplexInfinity);
             Expr* v = NULL;
             if (am < 0.5) v = expr_new_integer(0);
             /* |Re m| == 1/2: finite 1/Gamma[1-k] only for a real m = +-1/2. */

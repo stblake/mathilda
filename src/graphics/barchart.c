@@ -232,14 +232,14 @@ static Expr* barchart_association(Expr* res, Expr* assoc) {
             && a->data.function.args[0]->data.symbol.name == SYM_ChartLabels)
             have_labels = true;
     }
-    Expr* vals = eval_and_free(expr_new_function(expr_new_symbol("Values"),
+    Expr* vals = eval_and_free(expr_new_function(expr_new_symbol(SYM_Values),
                                                      (Expr*[]){ expr_copy(assoc) }, 1));
     Expr** a = malloc(sizeof(Expr*) * (argc + 1));
     size_t n = 0;
     a[n++] = vals;
     for (size_t i = 1; i < argc; i++) a[n++] = expr_copy(res->data.function.args[i]);
     if (!have_labels) {
-        Expr* keys = eval_and_free(expr_new_function(expr_new_symbol("Keys"),
+        Expr* keys = eval_and_free(expr_new_function(expr_new_symbol(SYM_Keys),
                                                          (Expr*[]){ expr_copy(assoc) }, 1));
         a[n++] = expr_new_function(expr_new_symbol(SYM_Rule),
                                    (Expr*[]){ expr_new_symbol(SYM_ChartLabels), keys }, 2);

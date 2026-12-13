@@ -81,7 +81,7 @@ Expr* builtin_product_viete(Expr* res) {
                   (Expr*[]){ expr_new_integer(2), y }, 2);   /* adopts y */
     Expr* xe = evaluate(x);
     expr_free(x);
-    Expr* sinx = expr_new_function(expr_new_symbol("Sin"),
+    Expr* sinx = expr_new_function(expr_new_symbol(SYM_Sin),
                      (Expr*[]){ expr_copy(xe) }, 1);
     Expr* out = prod_div(sinx, xe);
     expr_free(sinx);

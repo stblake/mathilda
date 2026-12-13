@@ -2853,7 +2853,7 @@ Expr* integrate_ratlogpow_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumpti
      * SeriesCoefficient handles the removable singularity of M at s = 1 (where
      * the individual reflection factors Pi/Sin[Pi s] blow up but the residue sum
      * stays analytic) more robustly than a repeated-derivative Limit. */
-    Expr* spec = expr_new_function(expr_new_symbol("List"),
+    Expr* spec = expr_new_function(expr_new_symbol(SYM_List),
         (Expr*[]){ cp(s), mk_int(1), mk_int(n) }, 3);
     Expr* coef = eval_take(mk_fn2("SeriesCoefficient", M, spec));   /* consumes M */
     Expr* ats1 = Tms(mk_fn1("Factorial", mk_int(n)), coef);

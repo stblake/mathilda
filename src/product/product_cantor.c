@@ -44,7 +44,7 @@ static bool is_int_val(const Expr* e, int64_t v) {
 
 /* Evaluate the boolean predicate Less[Abs[base], 1] and test for literal True. */
 static bool abs_lt_one(Expr* base) {
-    Expr* ab = expr_new_function(expr_new_symbol("Abs"),
+    Expr* ab = expr_new_function(expr_new_symbol(SYM_Abs),
                    (Expr*[]){ expr_copy(base) }, 1);
     Expr* lt = expr_new_function(expr_new_symbol(SYM_Less),
                    (Expr*[]){ ab, expr_new_integer(1) }, 2);   /* adopts ab */

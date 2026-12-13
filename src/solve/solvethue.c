@@ -1526,9 +1526,9 @@ static Expr* builtin_thue_solve_form(Expr* res) {
     for (int i = 0; i < cnt; i++) {
         Expr* pr[2] = { expr_new_bigint_from_mpz(sols[i].x), expr_new_bigint_from_mpz(sols[i].y) };
         pr[0] = expr_bigint_normalize(pr[0]); pr[1] = expr_bigint_normalize(pr[1]);
-        items[i] = expr_new_function(expr_new_symbol("List"), pr, 2);
+        items[i] = expr_new_function(expr_new_symbol(SYM_List), pr, 2);
     }
-    Expr* out = expr_new_function(expr_new_symbol("List"), items, (size_t)cnt);
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), items, (size_t)cnt);
     free(items);
     thue_sols_free(sols, cnt);
     return out;

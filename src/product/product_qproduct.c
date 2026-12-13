@@ -112,7 +112,7 @@ static Expr* q_contribution(Expr* alpha, Expr* beta, Expr* qbase,
                       (Expr*[]){ a, qimin }, 2);   /* adopts a, qimin */
     Expr* a0 = evaluate(a0raw); expr_free(a0raw);
     /* QPochhammer[a0, qbase, count] */
-    Expr* qp = expr_new_function(expr_new_symbol("QPochhammer"),
+    Expr* qp = expr_new_function(expr_new_symbol(SYM_QPochhammer),
                    (Expr*[]){ a0, expr_copy(qbase), expr_copy(count) }, 3);  /* adopts a0 */
     /* alpha^count */
     Expr* ac = expr_new_function(expr_new_symbol(SYM_Power),
@@ -250,7 +250,7 @@ static Expr* qinf_contribution(Expr* a, Expr* qbase, int64_t b, Expr* c,
     Expr* arg2raw = expr_new_function(expr_new_symbol(SYM_Power),
                         (Expr*[]){ expr_copy(qbase), expr_new_integer(b) }, 2);
     Expr* arg2 = evaluate(arg2raw); expr_free(arg2raw);
-    Expr* qp = expr_new_function(expr_new_symbol("QPochhammer"),
+    Expr* qp = expr_new_function(expr_new_symbol(SYM_QPochhammer),
                    (Expr*[]){ arg1, arg2 }, 2);   /* adopts arg1, arg2 */
     if (expo == 1) return qp;
     return expr_new_function(expr_new_symbol(SYM_Power),

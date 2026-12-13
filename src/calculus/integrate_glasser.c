@@ -402,7 +402,7 @@ static bool has_bad_value(const Expr* e) {
     if (e->type == EXPR_SYMBOL)
         return e->data.symbol.name == SYM_Infinity || e->data.symbol.name == SYM_ComplexInfinity ||
                e->data.symbol.name == SYM_Indeterminate || e->data.symbol.name == SYM_DollarFailed ||
-               strcmp(e->data.symbol.name, "Undefined") == 0;
+               e->data.symbol.name == SYM_Undefined;
     if (e->type != EXPR_FUNCTION) return false;
     if (is_head(e, SYM_DirectedInfinity) || is_head(e, SYM_Integrate) ||
         is_head(e, SYM_ConditionalExpression) || is_head(e, SYM_Limit))

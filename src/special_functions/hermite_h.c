@@ -50,6 +50,7 @@
  * an integer order threads exactly through the explicit polynomial).
  */
 #include "hermite_h.h"
+#include "sym_names.h"
 #include "chebyshev_common.h"   /* cheb_* shared substrate (family-agnostic) */
 
 #include <math.h>
@@ -173,12 +174,12 @@ static Expr* hermite_poly(unsigned long deg, const Expr* x) {
  * alike. */
 static Expr* hermite_value_at_zero(const Expr* n_e) {
     Expr* pow2 = mk_fn2("Power", expr_new_integer(2), expr_copy((Expr*)n_e));
-    Expr* sqrtpi = mk_fn2("Power", expr_new_symbol("Pi"), make_rational(1, 2));
+    Expr* sqrtpi = mk_fn2("Power", expr_new_symbol(SYM_Pi), make_rational(1, 2));
     Expr* one_minus_n = mk_fn2("Plus", expr_new_integer(1),
                            mk_fn2("Times", expr_new_integer(-1), expr_copy((Expr*)n_e)));
     Expr* half_arg = mk_fn2("Times", make_rational(1, 2), one_minus_n);  /* (1-n)/2 */
     Expr* invgam = mk_fn2("Power", mk_fn1("Gamma", half_arg), expr_new_integer(-1));
-    Expr* res = expr_new_function(expr_new_symbol("Times"),
+    Expr* res = expr_new_function(expr_new_symbol(SYM_Times),
                    (Expr*[]){ pow2, sqrtpi, invgam }, 3);
     return eval_and_free(res);
 }
@@ -203,13 +204,13 @@ static Expr* hermite_hyp_form(const Expr* n_e, const Expr* x_e) {
     Expr* hyp2 = mk_fn3("Hypergeometric1F1", half1mn, make_rational(3, 2), z2);
     Expr* nn2 = mk_fn2("Times", make_rational(-1, 2), expr_copy((Expr*)n_e)); /* -n/2 */
     Expr* gam2 = mk_fn1("Gamma", nn2);                                        /* Gamma[-n/2] */
-    Expr* term2 = expr_new_function(expr_new_symbol("Times"),
+    Expr* term2 = expr_new_function(expr_new_symbol(SYM_Times),
                      (Expr*[]){ expr_new_integer(-2), expr_copy((Expr*)x_e), hyp2,
                                 mk_fn2("Power", gam2, expr_new_integer(-1)) }, 4);
     Expr* inner = mk_fn2("Plus", term1, term2);
-    return expr_new_function(expr_new_symbol("Times"),
+    return expr_new_function(expr_new_symbol(SYM_Times),
                (Expr*[]){ mk_fn2("Power", expr_new_integer(2), expr_copy((Expr*)n_e)),
-                          mk_fn2("Power", expr_new_symbol("Pi"), make_rational(1, 2)),
+                          mk_fn2("Power", expr_new_symbol(SYM_Pi), make_rational(1, 2)),
                           inner }, 3);
 }
 

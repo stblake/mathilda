@@ -461,7 +461,7 @@ static bool ht_target_map(const Expr* ref, const double* cdf, const size_t* hist
     for (i = 0; i < HT_BINS; i++) {
         if (!hist[i]) continue;
         double pm = (i ? cdf[i - 1] : 0.0) * 0.5 + cdf[i] * 0.5;
-        Expr* call = expr_new_function(expr_new_symbol("Quantile"),
+        Expr* call = expr_new_function(expr_new_symbol(SYM_Quantile),
                          (Expr*[]){ expr_copy((Expr*)ref), expr_new_real(pm) }, 2);
         Expr* v = eval_and_free(expr_new_function(expr_new_symbol(SYM_N), (Expr*[]){ call }, 1));
         bool ok = image_real_value(v, &map[i]);

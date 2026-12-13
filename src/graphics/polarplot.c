@@ -107,7 +107,7 @@ Expr* builtin_polarplot(Expr* res) {
         new_args[argc] = expr_new_function(expr_new_symbol(SYM_Rule), pp_a, 2);
     }
     Expr* fake_call = expr_new_function(
-        expr_new_symbol("ParametricPlot"), new_args, argc + extra);
+        expr_new_symbol(SYM_ParametricPlot), new_args, argc + extra);
     free(new_args);
 
     Expr* result = builtin_parametricplot(fake_call);

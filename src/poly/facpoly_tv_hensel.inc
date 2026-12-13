@@ -180,7 +180,7 @@ static Expr* factor_trivariate_via_mhensel(Expr* P, Expr** vars, size_t v_count)
                 factor_args[0] = U_eval;
                 factor_args[1] = V_eval;
                 Expr* product_expr = expr_new_function(
-                    expr_new_symbol("Times"), factor_args, 2);
+                    expr_new_symbol(SYM_Times), factor_args, 2);
                 result = evaluate(product_expr);
                 expr_free(product_expr);
             }

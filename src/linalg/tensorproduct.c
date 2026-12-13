@@ -54,7 +54,7 @@ static Expr* eval_owned(Expr* e) {
 
 /* a (x) b for two arrays: Outer[Times, a, b]. */
 static Expr* outer2(const Expr* a, const Expr* b) {
-    Expr* args[3] = { expr_new_symbol("Times"), expr_copy((Expr*)a), expr_copy((Expr*)b) };
+    Expr* args[3] = { expr_new_symbol(SYM_Times), expr_copy((Expr*)a), expr_copy((Expr*)b) };
     return eval_owned(expr_new_function(expr_new_symbol("Outer"), args, 3));
 }
 
@@ -83,7 +83,7 @@ Expr* builtin_tensorproduct(Expr* res) {
         Expr** c = malloc(sizeof(Expr*) * n);
         if (!c) return NULL;
         for (size_t i = 0; i < n; i++) c[i] = expr_copy(a[i]);
-        Expr* t = expr_new_function(expr_new_symbol("Times"), c, n);
+        Expr* t = expr_new_function(expr_new_symbol(SYM_Times), c, n);
         free(c);
         return eval_owned(t);
     }
@@ -95,7 +95,7 @@ Expr* builtin_tensorproduct(Expr* res) {
             if (!scal) scal = expr_copy(a[i]);
             else {
                 Expr* t[2] = { scal, expr_copy(a[i]) };
-                scal = eval_owned(expr_new_function(expr_new_symbol("Times"), t, 2));
+                scal = eval_owned(expr_new_function(expr_new_symbol(SYM_Times), t, 2));
             }
             continue;
         }
@@ -107,11 +107,11 @@ Expr* builtin_tensorproduct(Expr* res) {
     }
     if (scal) {
         Expr* t[2] = { scal, acc };
-        acc = eval_owned(expr_new_function(expr_new_symbol("Times"), t, 2));
+        acc = eval_owned(expr_new_function(expr_new_symbol(SYM_Times), t, 2));
     }
     if (any_sparse && acc && acc->type != EXPR_SPARSE) {
         Expr* t[1] = { acc };
-        acc = eval_owned(expr_new_function(expr_new_symbol("SparseArray"), t, 1));
+        acc = eval_owned(expr_new_function(expr_new_symbol(SYM_SparseArray), t, 1));
     }
     return acc;
 }

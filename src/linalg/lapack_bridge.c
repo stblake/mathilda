@@ -14,6 +14,7 @@
  */
 
 #include "lapack_bridge.h"
+#include "sym_names.h"
 #include "numarray.h"
 #include "ndarray.h"   /* is_ndarray, ndarray_to_nested_list */
 #include "symtab.h"
@@ -38,7 +39,7 @@ static int argc_is(const Expr* res, size_t n)
 
 static Expr* make_list(Expr** el, size_t n)
 {
-    return expr_new_function(expr_new_symbol("List"), el, n);
+    return expr_new_function(expr_new_symbol(SYM_List), el, n);
 }
 
 /* Load a right-hand side that is either a length-`n` vector or an n*nrhs

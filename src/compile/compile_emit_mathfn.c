@@ -132,7 +132,7 @@ int emit_mathfn(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* 
             if (CT_ELEM(ta) == CT_REAL || CT_ELEM(ta) == CT_COMPLEX) return emit(c, A[0], out) ? 1 : -1;
             if (CT_ELEM(ta) != CT_INT) { c->ok = false; return -1; }
             Expr* ta2[2] = { expr_new_real(1.0), expr_copy((Expr*)A[0]) };
-            Expr* t = expr_new_function(expr_new_symbol("Times"), ta2, 2);
+            Expr* t = expr_new_function(expr_new_symbol(SYM_Times), ta2, 2);
             bool r = emit(c, t, out);
             if (!r && expr_subtree_of(t, c->bail_node)) c->bail_node = A[0];
             expr_free(t);

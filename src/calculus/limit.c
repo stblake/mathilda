@@ -7511,7 +7511,7 @@ Expr* builtin_limit(Expr* res) {
             if (cur) expr_free(cur);
             if (!scoped) {
                 Expr* set = expr_new_function(expr_new_symbol(SYM_Set),
-                    (Expr*[]){ expr_new_symbol("$Assumptions"), expr_copy(opt) }, 2);
+                    (Expr*[]){ expr_new_symbol(SYM_DollarAssumptions), expr_copy(opt) }, 2);
                 /* The body is Limit`Scoped[call]: HoldAllComplete, so the
                  * already-evaluated arguments are not evaluated again under
                  * the new $Assumptions (Element[n, Integers] would become

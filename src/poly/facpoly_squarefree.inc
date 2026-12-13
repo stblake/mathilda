@@ -18,7 +18,7 @@ static Expr* poly_deriv(Expr* p, Expr* x) {
         if (head == SYM_Plus) {
             Expr** args = malloc(sizeof(Expr*) * p->data.function.arg_count);
             for (size_t i=0; i<p->data.function.arg_count; i++) args[i] = poly_deriv(p->data.function.args[i], x);
-            Expr* res = eval_and_free(expr_new_function(expr_new_symbol("Plus"), args, p->data.function.arg_count));
+            Expr* res = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), args, p->data.function.arg_count));
             free(args);
             return res;
         } else if (head == SYM_Times) {
@@ -30,10 +30,10 @@ static Expr* poly_deriv(Expr* p, Expr* x) {
                     if (i == j) prod_args[j] = poly_deriv(p->data.function.args[j], x);
                     else prod_args[j] = expr_copy(p->data.function.args[j]);
                 }
-                sum_args[i] = eval_and_free(expr_new_function(expr_new_symbol("Times"), prod_args, count));
+                sum_args[i] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), prod_args, count));
                 free(prod_args);
             }
-            Expr* res = eval_and_free(expr_new_function(expr_new_symbol("Plus"), sum_args, count));
+            Expr* res = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), sum_args, count));
             free(sum_args);
             return res;
         } else if (head == SYM_Power && p->data.function.arg_count == 2) {
@@ -43,17 +43,17 @@ static Expr* poly_deriv(Expr* p, Expr* x) {
                 Expr* d_base = poly_deriv(base, x);
                 Expr** p_args1 = malloc(sizeof(Expr*) * 2);
                 p_args1[0] = expr_copy(exp); p_args1[1] = expr_new_integer(-1);
-                Expr* exp_minus_1 = eval_and_free(expr_new_function(expr_new_symbol("Plus"), p_args1, 2));
+                Expr* exp_minus_1 = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), p_args1, 2));
                 free(p_args1);
 
                 Expr** p_args2 = malloc(sizeof(Expr*) * 2);
                 p_args2[0] = expr_copy(base); p_args2[1] = exp_minus_1;
-                Expr* pow_term = eval_and_free(expr_new_function(expr_new_symbol("Power"), p_args2, 2));
+                Expr* pow_term = eval_and_free(expr_new_function(expr_new_symbol(SYM_Power), p_args2, 2));
                 free(p_args2);
 
                 Expr** t_args = malloc(sizeof(Expr*) * 3);
                 t_args[0] = expr_copy(exp); t_args[1] = pow_term; t_args[2] = d_base;
-                Expr* res = eval_and_free(expr_new_function(expr_new_symbol("Times"), t_args, 3));
+                Expr* res = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), t_args, 3));
                 free(t_args);
                 return res;
             }
@@ -134,7 +134,7 @@ static Expr* factor_square_free_poly(Expr* P, Expr** vars, size_t var_count) {
     if (get_degree_poly(pp, x) == 0) {
         Expr** t_args = malloc(sizeof(Expr*) * 2);
         t_args[0] = res_cont; t_args[1] = pp;
-        Expr* ret = eval_and_free(expr_new_function(expr_new_symbol("Times"), t_args, 2));
+        Expr* ret = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), t_args, 2));
         free(t_args);
         return ret;
     }
@@ -149,7 +149,7 @@ static Expr* factor_square_free_poly(Expr* P, Expr** vars, size_t var_count) {
         Expr** pr_args = malloc(sizeof(Expr*) * 2);
         pr_args[0] = expanded_res_cont;
         pr_args[1] = expr_copy(res_pp);
-        Expr* prod = eval_and_free(expr_new_function(expr_new_symbol("Times"), pr_args, 2));
+        Expr* prod = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), pr_args, 2));
         free(pr_args);
         Expr* expanded_prod = expr_expand(prod);
         expr_free(prod);
@@ -166,7 +166,7 @@ static Expr* factor_square_free_poly(Expr* P, Expr** vars, size_t var_count) {
         final_args[0] = missing;
         final_args[1] = res_cont;
         final_args[2] = res_pp;
-        Expr* final_res = eval_and_free(expr_new_function(expr_new_symbol("Times"), final_args, 3));
+        Expr* final_res = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), final_args, 3));
         free(final_args);
         return final_res;
     }
@@ -187,12 +187,12 @@ static Expr* factor_square_free_poly(Expr* P, Expr** vars, size_t var_count) {
     
     Expr** m_args = malloc(sizeof(Expr*) * 2);
     m_args[0] = expr_new_integer(-1); m_args[1] = C_prime;
-    Expr* neg_C_prime = eval_and_free(expr_new_function(expr_new_symbol("Times"), m_args, 2));
+    Expr* neg_C_prime = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), m_args, 2));
     free(m_args);
     
     Expr** p_args = malloc(sizeof(Expr*) * 2);
     p_args[0] = A_prime_div_B; p_args[1] = neg_C_prime;
-    Expr* evaluated_p = eval_and_free(expr_new_function(expr_new_symbol("Plus"), p_args, 2));
+    Expr* evaluated_p = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), p_args, 2));
     free(p_args);
     Expr* D = expr_expand(evaluated_p);
     expr_free(evaluated_p);
@@ -215,7 +215,7 @@ static Expr* factor_square_free_poly(Expr* P, Expr** vars, size_t var_count) {
             } else {
                 Expr** pow_args = malloc(sizeof(Expr*) * 2);
                 pow_args[0] = expr_copy(P_i); pow_args[1] = expr_new_integer(i);
-                Expr* pow = eval_and_free(expr_new_function(expr_new_symbol("Power"), pow_args, 2));
+                Expr* pow = eval_and_free(expr_new_function(expr_new_symbol(SYM_Power), pow_args, 2));
                 factors_data[factors_count++] = pow;
                 free(pow_args);
             }
@@ -241,12 +241,12 @@ static Expr* factor_square_free_poly(Expr* P, Expr** vars, size_t var_count) {
         
         Expr** m2_args = malloc(sizeof(Expr*) * 2);
         m2_args[0] = expr_new_integer(-1); m2_args[1] = C_next_prime;
-        Expr* neg_C_next_prime = eval_and_free(expr_new_function(expr_new_symbol("Times"), m2_args, 2));
+        Expr* neg_C_next_prime = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), m2_args, 2));
         free(m2_args);
         
         Expr** p2_args = malloc(sizeof(Expr*) * 2);
         p2_args[0] = D_div_P_i; p2_args[1] = neg_C_next_prime;
-        Expr* evaluated_p2 = eval_and_free(expr_new_function(expr_new_symbol("Plus"), p2_args, 2));
+        Expr* evaluated_p2 = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), p2_args, 2));
         free(p2_args);
         Expr* D_next = expr_expand(evaluated_p2);
         expr_free(evaluated_p2);
@@ -269,7 +269,7 @@ static Expr* factor_square_free_poly(Expr* P, Expr** vars, size_t var_count) {
     else {
         Expr** f_args = malloc(sizeof(Expr*) * factors_count);
         for(size_t k=0; k<factors_count; k++) f_args[k] = expr_copy(factors_data[k]);
-        res_pp = eval_and_free(expr_new_function(expr_new_symbol("Times"), f_args, factors_count));
+        res_pp = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), f_args, factors_count));
         free(f_args);
     }
     for(size_t k=0; k<factors_count; k++) expr_free(factors_data[k]);
@@ -280,7 +280,7 @@ static Expr* factor_square_free_poly(Expr* P, Expr** vars, size_t var_count) {
     
     Expr** pr_args = malloc(sizeof(Expr*) * 2);
     pr_args[0] = expanded_res_cont; pr_args[1] = expanded_res_pp;
-    Expr* prod = eval_and_free(expr_new_function(expr_new_symbol("Times"), pr_args, 2));
+    Expr* prod = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), pr_args, 2));
     free(pr_args);
     
     Expr* expanded_prod = expr_expand(prod);
@@ -305,7 +305,7 @@ static Expr* factor_square_free_poly(Expr* P, Expr** vars, size_t var_count) {
     
     Expr** final_args = malloc(sizeof(Expr*) * 3);
     final_args[0] = missing; final_args[1] = res_cont; final_args[2] = res_pp;
-    Expr* final_res = eval_and_free(expr_new_function(expr_new_symbol("Times"), final_args, 3));
+    Expr* final_res = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), final_args, 3));
     free(final_args);
     return final_res;
 }
@@ -448,7 +448,7 @@ static Expr* factor_square_free_over_extension(Expr* res) {
     /* Factor[poly, opts...] -- forward every argument verbatim. */
     Expr** fargs = malloc(sizeof(Expr*) * argc);
     for (size_t i = 0; i < argc; i++) fargs[i] = expr_copy(res->data.function.args[i]);
-    Expr* fac = eval_and_free(expr_new_function(expr_new_symbol("Factor"), fargs, argc));
+    Expr* fac = eval_and_free(expr_new_function(expr_new_symbol(SYM_Factor), fargs, argc));
     free(fargs);
     if (!fac) return NULL;
 
@@ -467,7 +467,7 @@ static Expr* factor_square_free_over_extension(Expr* res) {
     for (size_t i = 0; i < nfac; i++) {
         Expr* f = faclist[i];
         if (sqf_is_number_literal(f)) {
-            content = eval_and_free(expr_new_function(expr_new_symbol("Times"),
+            content = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
                         (Expr*[]){ content, expr_copy(f) }, 2));
             continue;
         }
@@ -518,7 +518,7 @@ static Expr* factor_square_free_over_extension(Expr* res) {
         if (pc == 1) {
             prod = pbases[0];
         } else {
-            prod = eval_and_free(expr_new_function(expr_new_symbol("Times"), pbases, pc));
+            prod = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), pbases, pc));
         }
         free(pbases);
         Expr* sqfree = expr_expand(prod);
@@ -528,7 +528,7 @@ static Expr* factor_square_free_over_extension(Expr* res) {
         if (k == 1) {
             term = sqfree;
         } else {
-            term = eval_and_free(expr_new_function(expr_new_symbol("Power"),
+            term = eval_and_free(expr_new_function(expr_new_symbol(SYM_Power),
                         (Expr*[]){ sqfree, expr_new_integer(k) }, 2));
         }
         if (term_n == term_cap) { term_cap *= 2; terms = realloc(terms, sizeof(Expr*) * term_cap); }
@@ -539,7 +539,7 @@ static Expr* factor_square_free_over_extension(Expr* res) {
     free(bases);
     free(mults);
 
-    Expr* out = eval_and_free(expr_new_function(expr_new_symbol("Times"), terms, term_n));
+    Expr* out = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), terms, term_n));
     free(terms);
     return out;
 }

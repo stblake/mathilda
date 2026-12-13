@@ -103,7 +103,7 @@ static Expr* factor_gaussian_content(const Expr* arg) {
             for (size_t i = 1; i < n; i++) rest[i - 1] = expr_copy(arg->data.function.args[i]);
             Expr* r = n - 1 == 1 ? rest[0] : expr_new_function(expr_new_symbol(SYM_Times), rest, n - 1);
             free(rest);
-            Expr* fr = eval_and_free(expr_new_function(expr_new_symbol("Factor"), (Expr*[]){ r }, 1));
+            Expr* fr = eval_and_free(expr_new_function(expr_new_symbol(SYM_Factor), (Expr*[]){ r }, 1));
             return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_copy((Expr*)c), fr }, 2));
         }
@@ -139,7 +139,7 @@ static Expr* factor_gaussian_content(const Expr* arg) {
             if (all_imag) { mpz_neg(gi, gi); mpz_swap(gr, gi); }   /* g <- g i */
             if (!(mpz_cmp_ui(gr, 1) == 0 && mpz_sgn(gi) == 0)) {
                 Expr* g = gc_number(gr, gi);
-                Expr* prim = eval_and_free(expr_new_function(expr_new_symbol("Expand"),
+                Expr* prim = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
                     (Expr*[]){ eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
                         (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Power),
                                        (Expr*[]){ expr_copy(g), expr_new_integer(-1) }, 2),
@@ -155,8 +155,8 @@ static Expr* factor_gaussian_content(const Expr* arg) {
                 collect_variables(prim, &vs, &nv, &vcap);
                 for (size_t k = 0; k < nv; k++) expr_free(vs[k]);
                 free(vs);
-                Expr* fl = nv > 2 ? expr_new_symbol("Null")
-                    : eval_and_free(expr_new_function(expr_new_symbol("FactorList"),
+                Expr* fl = nv > 2 ? expr_new_symbol(SYM_Null)
+                    : eval_and_free(expr_new_function(expr_new_symbol(SYM_FactorList),
                         (Expr*[]){ expr_copy(prim) }, 1));
                 if (fl->type == EXPR_FUNCTION && fl->data.function.arg_count >= 1) {
                     const Expr* c0 = fl->data.function.args[0];
@@ -167,14 +167,14 @@ static Expr* factor_gaussian_content(const Expr* arg) {
                         if (neg) {
                             g = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
                                     (Expr*[]){ expr_new_integer(-1), g }, 2));
-                            prim = eval_and_free(expr_new_function(expr_new_symbol("Expand"),
+                            prim = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
                                     (Expr*[]){ eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
                                         (Expr*[]){ expr_new_integer(-1), prim }, 2)) }, 1));
                         }
                     }
                 }
                 expr_free(fl);
-                Expr* fp = eval_and_free(expr_new_function(expr_new_symbol("Factor"),
+                Expr* fp = eval_and_free(expr_new_function(expr_new_symbol(SYM_Factor),
                     (Expr*[]){ prim }, 1));
                 out = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ g, fp }, 2));
@@ -1105,7 +1105,7 @@ static Expr* builtin_factor_core(Expr* res) {
         if (poly_find_radical_gen(arg, &base, &atom, &m)) {
             char* gen = poly_make_fresh_gen(arg);
             Expr* substituted = poly_subst_radical_to_gen(arg, base, atom, m, gen);
-            Expr* call = expr_new_function(expr_new_symbol("Factor"),
+            Expr* call = expr_new_function(expr_new_symbol(SYM_Factor),
                           (Expr*[]){substituted}, 1);
             Expr* result_in_g = evaluate(call);
             expr_free(call);
@@ -1142,7 +1142,7 @@ static Expr* builtin_factor_core(Expr* res) {
             Expr** cargs = malloc(sizeof(Expr*) * n);
             cargs[0] = kerned;
             for (size_t i = 1; i < n; i++) cargs[i] = expr_copy(res->data.function.args[i]);
-            Expr* in_syms = eval_and_free(expr_new_function(expr_new_symbol("Factor"), cargs, n));
+            Expr* in_syms = eval_and_free(expr_new_function(expr_new_symbol(SYM_Factor), cargs, n));
             free(cargs);
             Expr* final = eval_and_free(poly_symbols_to_kernels(in_syms, &kmap));
             expr_free(in_syms);
@@ -1228,12 +1228,12 @@ static Expr* builtin_factor_core(Expr* res) {
     }
 #endif
 
-    Expr* together = eval_and_free(expr_new_function(expr_new_symbol("Together"), (Expr*[]){expr_copy(arg)}, 1));
-    Expr* n_call = expr_new_function(expr_new_symbol("Numerator"), (Expr*[]){expr_copy(together)}, 1);
+    Expr* together = eval_and_free(expr_new_function(expr_new_symbol(SYM_Together), (Expr*[]){expr_copy(arg)}, 1));
+    Expr* n_call = expr_new_function(expr_new_symbol(SYM_Numerator), (Expr*[]){expr_copy(together)}, 1);
     Expr* num = evaluate(n_call);
     expr_free(n_call);
 
-    Expr* d_call = expr_new_function(expr_new_symbol("Denominator"), (Expr*[]){expr_copy(together)}, 1);
+    Expr* d_call = expr_new_function(expr_new_symbol(SYM_Denominator), (Expr*[]){expr_copy(together)}, 1);
     Expr* den = evaluate(d_call);
     expr_free(d_call);
 
@@ -1330,7 +1330,7 @@ static Expr* builtin_factor_core(Expr* res) {
         if (via_hensel) {
             f_num = via_hensel;
         } else {
-            Expr* sq_num = eval_and_free(expr_new_function(expr_new_symbol("FactorSquareFree"), (Expr*[]){expr_copy(num)}, 1));
+            Expr* sq_num = eval_and_free(expr_new_function(expr_new_symbol(SYM_FactorSquareFree), (Expr*[]){expr_copy(num)}, 1));
             f_num = heuristic_factor(sq_num);
             expr_free(sq_num);
         }
@@ -1340,7 +1340,7 @@ static Expr* builtin_factor_core(Expr* res) {
          * (1-x^12)(1+x-y^13)(1-y-z^14) -> Times[squarefree pieces]),
          * after which heuristic_factor's Times-recursion factors
          * each piece independently as a smaller problem. */
-        Expr* sq_num = eval_and_free(expr_new_function(expr_new_symbol("FactorSquareFree"), (Expr*[]){expr_copy(num)}, 1));
+        Expr* sq_num = eval_and_free(expr_new_function(expr_new_symbol(SYM_FactorSquareFree), (Expr*[]){expr_copy(num)}, 1));
         f_num = heuristic_factor(sq_num);
         expr_free(sq_num);
     }
@@ -1361,7 +1361,7 @@ static Expr* builtin_factor_core(Expr* res) {
     } else if (den_eff_vc == 1) {
         f_den = bz_factor_to_expr(den, den_eff_vars[0]);
     } else {
-        Expr* sq_den = eval_and_free(expr_new_function(expr_new_symbol("FactorSquareFree"), (Expr*[]){expr_copy(den)}, 1));
+        Expr* sq_den = eval_and_free(expr_new_function(expr_new_symbol(SYM_FactorSquareFree), (Expr*[]){expr_copy(den)}, 1));
         f_den = heuristic_factor(sq_den);
         expr_free(sq_den);
     }
@@ -1382,8 +1382,8 @@ static Expr* builtin_factor_core(Expr* res) {
         result = f_num;
         expr_free(f_den);
     } else {
-        Expr* inv_den = eval_and_free(expr_new_function(expr_new_symbol("Power"), (Expr*[]){f_den, expr_new_integer(-1)}, 2));
-        result = eval_and_free(expr_new_function(expr_new_symbol("Times"), (Expr*[]){f_num, inv_den}, 2));
+        Expr* inv_den = eval_and_free(expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){f_den, expr_new_integer(-1)}, 2));
+        result = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){f_num, inv_den}, 2));
     }
 
     expr_free(together);
@@ -1426,11 +1426,11 @@ static Expr* builtin_factor_core(Expr* res) {
             for (size_t i = 0; i < nf; i++) {
                 /* Each factor is a strict sub-expression and cannot itself be a
                  * Times (Times is Flat), so this recursion is one level deep. */
-                parts[i] = eval_and_free(expr_new_function(expr_new_symbol("Factor"),
+                parts[i] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Factor),
                              (Expr*[]){expr_copy(arg->data.function.args[i])}, 1));
             }
             Expr* threaded = eval_and_free(
-                expr_new_function(expr_new_symbol("Times"), parts, nf));
+                expr_new_function(expr_new_symbol(SYM_Times), parts, nf));
             free(parts);
             expr_free(result);
             result = threaded;

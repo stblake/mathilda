@@ -9,6 +9,7 @@
  */
 
 #include "risch_verbose.h"   /* Risch`$VerboseLevel */
+#include "sym_names.h"
 #include "risch_logkernel.h"
 #include "risch_util.h"
 #include "message.h"             /* quiet probes */
@@ -64,7 +65,7 @@ static Expr* lk_fn2(const char* h, Expr* a, Expr* b) {
 }
 
 static Expr* lk_log(Expr* a) {
-    return expr_new_function(expr_new_symbol("Log"), (Expr*[]){ a }, 1);
+    return expr_new_function(expr_new_symbol(SYM_Log), (Expr*[]){ a }, 1);
 }
 
 /* Kernel form of Log[g], g (borrowed) already canonical: split the positive
@@ -79,14 +80,14 @@ static Expr* lk_log_of_canonical(Expr* g, Expr* v, Expr* bar, RtLogKer* K) {
         bool unit = lk_is_one(c) || (c->type == EXPR_INTEGER && c->data.integer == -1);
         if (sg != 0 && !unit) {
             k = sg > 0 ? expr_copy(c)
-                       : rt_eval_own(expr_new_function(expr_new_symbol("Times"),
+                       : rt_eval_own(expr_new_function(expr_new_symbol(SYM_Times),
                              (Expr*[]){ expr_new_integer(-1), expr_copy(c) }, 2));
             size_t m = g->data.function.arg_count - 1;
             Expr** a = malloc((m + 1) * sizeof(Expr*));
             size_t na = 0;
             if (sg < 0) a[na++] = expr_new_integer(-1);
             for (size_t i = 0; i < m; i++) a[na++] = expr_copy(g->data.function.args[i + 1]);
-            rest = rt_eval_own(expr_new_function(expr_new_symbol("Times"), a, na));
+            rest = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Times), a, na));
             free(a);
             if (!rest) { expr_free(k); k = NULL; }
         }
@@ -98,7 +99,7 @@ static Expr* lk_log_of_canonical(Expr* g, Expr* v, Expr* bar, RtLogKer* K) {
     if (lr) expr_free(rest);
     else    lr = lk_log(rest);
     if (!k) return lr;
-    return expr_new_function(expr_new_symbol("Plus"), (Expr*[]){ lk_log(k), lr }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ lk_log(k), lr }, 2);
 }
 
 Expr* rt_logker_log(Expr* z, Expr* v, Expr* bar, RtLogKer* K) {
@@ -152,7 +153,7 @@ Expr* rt_logker_coefficients(Expr* p, Expr* vars) {
         v[i] = expr_copy(r->data.function.args[1]);
     }
     expr_free(cr);
-    Expr* out = expr_new_function(expr_new_symbol("List"), v, n);
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), v, n);
     free(v);
     return out;
 }
@@ -163,7 +164,7 @@ Expr* rt_logker_varlist(const RtLogKer* K, Expr* e, Expr** extra, size_t n_extra
     for (size_t i = 0; i < n_extra; i++) vl[nv++] = expr_copy(extra[i]);
     for (size_t k = 0; k < K->n; k++)
         if (!rt_free_of_x(e, K->s[k])) vl[nv++] = expr_copy(K->s[k]);
-    Expr* out = expr_new_function(expr_new_symbol("List"), vl, nv);
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), vl, nv);
     free(vl);
     return out;
 }
@@ -186,9 +187,9 @@ Expr* rt_logker_solve_level(Expr* f, Expr* x, Expr* Fk,
     for (size_t i = 0; i < nc; i++) if (lev[i] <= maxlev) {
         rhsarr[j] = expr_copy(dbasis[i]); ul[j] = expr_copy(syms[i]); j++;
     }
-    Expr* rhs_sum = expr_new_function(expr_new_symbol("Plus"), rhsarr, na);
+    Expr* rhs_sum = expr_new_function(expr_new_symbol(SYM_Plus), rhsarr, na);
     free(rhsarr);
-    Expr* unklist = expr_new_function(expr_new_symbol("List"), ul, na);
+    Expr* unklist = expr_new_function(expr_new_symbol(SYM_List), ul, na);
     free(ul);
     Expr* resid = lk_fn2("Plus", expr_copy(Fk), lk_fn2("Times", expr_new_integer(-1), rhs_sum));
     Expr* rnum = rt_eval1("Numerator", rt_eval1("Together", resid));
@@ -199,7 +200,7 @@ Expr* rt_logker_solve_level(Expr* f, Expr* x, Expr* Fk,
         Expr* clist = rt_logker_coefficients(rnum, varlist);   /* adopts both */
         if (clist) {
             Expr* threaded = rt_eval1("Thread", lk_fn2("Equal", clist, expr_new_integer(0)));
-            Expr* eqs = rt_eval2("DeleteCases", threaded, expr_new_symbol("True"));
+            Expr* eqs = rt_eval2("DeleteCases", threaded, expr_new_symbol(SYM_True));
             unsigned long fired = mth_msg_fired_count();
             mth_msg_suppress_push();                /* Solve::svars on a free unknown */
             sol = rt_eval2("Solve", eqs, expr_copy(unklist));
@@ -222,9 +223,9 @@ Expr* rt_logker_solve_level(Expr* f, Expr* x, Expr* Fk,
             zero[j] = lk_fn2("Rule", expr_copy(syms[i]), expr_new_integer(0));
             j++;
         }
-        Expr* Q = expr_new_function(expr_new_symbol("Plus"), ans, na);
+        Expr* Q = expr_new_function(expr_new_symbol(SYM_Plus), ans, na);
         free(ans);
-        Expr* zl = expr_new_function(expr_new_symbol("List"), zero, na);
+        Expr* zl = expr_new_function(expr_new_symbol(SYM_List), zero, na);
         free(zero);
         Q = rt_eval_own(lk_fn2("ReplaceAll", Q, expr_copy(rulesol)));
         if (Q) Q = rt_eval_own(lk_fn2("ReplaceAll", Q, zl));

@@ -578,7 +578,7 @@ static Expr* specialform_reduced_basis(Expr* Qc, const char* xvar) {
     if (!general && alg) {
         Expr* q2 = ds_simplify(ds_call2(SYM_Times, expr_copy(Qc),         /* x^2 Q */
                        ds_call2(SYM_Power, expr_new_symbol(xvar), expr_new_integer(2))));
-        Expr* Ac = eval_and_free(expr_new_function(expr_new_symbol("Coefficient"),
+        Expr* Ac = eval_and_free(expr_new_function(expr_new_symbol(SYM_Coefficient),
                        (Expr*[]){ expr_copy(q2), expr_new_symbol(xvar), expr_new_integer(2) }, 3)); /* A */
         Expr* Bc = ds_subst(expr_copy(q2), expr_new_symbol(xvar), expr_new_integer(0));            /* B */
         Expr* recon = ds_simplify(ds_call2(SYM_Subtract, expr_copy(q2),
@@ -638,7 +638,7 @@ static Expr* whittaker_M_1F1(const Expr* k, const Expr* m, const Expr* z) {
                    expr_copy(half)));                                              /* m - k + 1/2 */
     Expr* b1 = eval_and_free(ds_call2(SYM_Plus, expr_new_integer(1),
                    ds_call2(SYM_Times, expr_new_integer(2), expr_copy((Expr*)m)))); /* 1 + 2 m */
-    Expr* f = expr_new_function(expr_new_symbol("Hypergeometric1F1"),
+    Expr* f = expr_new_function(expr_new_symbol(SYM_Hypergeometric1F1),
                   (Expr*[]){ a1, b1, expr_copy((Expr*)z) }, 3);                     /* consumes a1,b1,z-copy */
     Expr* r = eval_and_free(ds_call2(SYM_Times, ez, ds_call2(SYM_Times, zpow, f)));
     expr_free(half);
@@ -735,10 +735,10 @@ static Expr* specialform_power_potential(Expr* Qc, const char* xvar) {
                             ds_call2(SYM_Power, expr_copy(x), expr_copy(halfp))));
             Expr* sqrtx = powrat(x, 1, 2);
             Expr* b0 = ds_call2(SYM_Times, expr_copy(sqrtx),
-                           expr_new_function(expr_new_symbol("BesselJ"),
+                           expr_new_function(expr_new_symbol(SYM_BesselJ),
                                (Expr*[]){ expr_copy(nu), expr_copy(arg) }, 2));
             Expr* b1 = ds_call2(SYM_Times, expr_copy(sqrtx),
-                           expr_new_function(expr_new_symbol("BesselY"),
+                           expr_new_function(expr_new_symbol(SYM_BesselY),
                                (Expr*[]){ expr_copy(nu), expr_copy(arg) }, 2));
             general = combo(b0, b1);
             expr_free(sqrtx); expr_free(nu); expr_free(kappa); expr_free(halfp); expr_free(arg);
@@ -827,10 +827,10 @@ static Expr* specialform_power_potential(Expr* Qc, const char* xvar) {
                     Expr* sqrtx = powrat(x, 1, 2);
                     general = combo(
                         ds_call2(SYM_Times, expr_copy(sqrtx),
-                            expr_new_function(expr_new_symbol("BesselJ"),
+                            expr_new_function(expr_new_symbol(SYM_BesselJ),
                                 (Expr*[]){ expr_copy(nu), expr_copy(arg) }, 2)),
                         ds_call2(SYM_Times, expr_copy(sqrtx),
-                            expr_new_function(expr_new_symbol("BesselY"),
+                            expr_new_function(expr_new_symbol(SYM_BesselY),
                                 (Expr*[]){ expr_copy(nu), expr_copy(arg) }, 2)));
                     expr_free(sqrtx); expr_free(arg); expr_free(halfp);
                     expr_free(kappa); expr_free(nu); expr_free(invp);
@@ -925,9 +925,9 @@ static Expr* specialform_whittaker_basis(const Expr* Qc, const char* xvar, bool 
     Expr* rad  = sf_ct(ds_call2(SYM_Times, expr_copy(den),                          /* den/gcd(den,den') */
                      expr_new_function(expr_new_symbol(SYM_Power),
                          (Expr*[]){ expr_copy(gg), expr_new_integer(-1) }, 2)));
-    Expr* dDen = eval_and_free(expr_new_function(expr_new_symbol("Exponent"),
+    Expr* dDen = eval_and_free(expr_new_function(expr_new_symbol(SYM_Exponent),
                      (Expr*[]){ expr_copy(den), expr_new_symbol(xvar) }, 2));
-    Expr* dRad = eval_and_free(expr_new_function(expr_new_symbol("Exponent"),
+    Expr* dRad = eval_and_free(expr_new_function(expr_new_symbol(SYM_Exponent),
                      (Expr*[]){ expr_copy(rad), expr_new_symbol(xvar) }, 2));
     bool shape = (dDen->type == EXPR_INTEGER && dDen->data.integer == 2 &&
                   dRad->type == EXPR_INTEGER && dRad->data.integer == 1);
@@ -935,9 +935,9 @@ static Expr* specialform_whittaker_basis(const Expr* Qc, const char* xvar, bool 
     Expr* general = NULL;
     if (shape) {
         /* x0 = -c0/c1 from the squarefree denominator rad = c1 x + c0 */
-        Expr* r0 = eval_and_free(expr_new_function(expr_new_symbol("Coefficient"),
+        Expr* r0 = eval_and_free(expr_new_function(expr_new_symbol(SYM_Coefficient),
                        (Expr*[]){ expr_copy(rad), expr_new_symbol(xvar), expr_new_integer(0) }, 3));
-        Expr* r1 = eval_and_free(expr_new_function(expr_new_symbol("Coefficient"),
+        Expr* r1 = eval_and_free(expr_new_function(expr_new_symbol(SYM_Coefficient),
                        (Expr*[]){ expr_copy(rad), expr_new_symbol(xvar), expr_new_integer(1) }, 3));
         Expr* x0 = sf_ct(ds_call2(SYM_Times, expr_new_integer(-1),
                        ds_call2(SYM_Times, expr_copy(r0),
@@ -951,7 +951,7 @@ static Expr* specialform_whittaker_basis(const Expr* Qc, const char* xvar, bool 
                           expr_new_integer(2))));
         Expr* pq = eval_and_free(expr_new_function(expr_new_symbol(SYM_PolynomialQ),
                        (Expr*[]){ expr_copy(g), expr_new_symbol(xvar) }, 2));
-        Expr* dG = eval_and_free(expr_new_function(expr_new_symbol("Exponent"),
+        Expr* dG = eval_and_free(expr_new_function(expr_new_symbol(SYM_Exponent),
                        (Expr*[]){ expr_copy(g), expr_new_symbol(xvar) }, 2));
         bool gok = (pq->type == EXPR_SYMBOL && pq->data.symbol.name == SYM_True &&
                     dG->type == EXPR_INTEGER && dG->data.integer == 2);
@@ -960,7 +960,7 @@ static Expr* specialform_whittaker_basis(const Expr* Qc, const char* xvar, bool 
             Expr* b0 = sf_ct(ds_subst(expr_copy(g), expr_new_symbol(xvar), expr_copy(x0)));
             Expr* b1 = sf_ct(ds_subst(ds_d(expr_copy(g), expr_new_symbol(xvar)),
                            expr_new_symbol(xvar), expr_copy(x0)));
-            Expr* b2 = eval_and_free(expr_new_function(expr_new_symbol("Coefficient"),
+            Expr* b2 = eval_and_free(expr_new_function(expr_new_symbol(SYM_Coefficient),
                            (Expr*[]){ expr_copy(g), expr_new_symbol(xvar), expr_new_integer(2) }, 3));
             if (!ds_is_zero(b2)) {
                 Expr* quarter = eval_and_free(expr_new_function(expr_new_symbol(SYM_Power),
@@ -1320,13 +1320,13 @@ static Expr* specialform_affine_gauss(DSolveProblem* P, Expr* Pc, Expr* Qc,
     expr_free(pq);
     bool deg2 = false;
     if (ratl) {
-        Expr* deg = eval_and_free(expr_new_function(expr_new_symbol("Exponent"),
+        Expr* deg = eval_and_free(expr_new_function(expr_new_symbol(SYM_Exponent),
                         (Expr*[]){ expr_copy(rad), expr_new_symbol(xvar) }, 2));
         deg2 = (deg->type == EXPR_INTEGER && deg->data.integer == 2);
         expr_free(deg);
     }
     if (deg2) {
-        #define AF_COEF(k) eval_and_free(expr_new_function(expr_new_symbol("Coefficient"), \
+        #define AF_COEF(k) eval_and_free(expr_new_function(expr_new_symbol(SYM_Coefficient), \
             (Expr*[]){ expr_copy(rad), expr_new_symbol(xvar), expr_new_integer(k) }, 3))
         Expr* c2 = AF_COEF(2); Expr* c1 = AF_COEF(1); Expr* c0 = AF_COEF(0);
         #undef AF_COEF
@@ -1454,7 +1454,7 @@ Expr** dsolve_specialform_try(DSolveProblem* P, size_t* nbranch) {
             Expr* qq = ds_simplify(ds_call2(SYM_Times, expr_copy(Qc),
                            ds_call2(SYM_Power, expr_copy(omx2), expr_new_integer(2))));   /* Q (1-x^2)^2 */
             Expr* c0 = ds_subst(expr_copy(qq), expr_new_symbol(xvar), expr_new_integer(0));   /* nu(nu+1)-mu^2 */
-            Expr* c2 = eval_and_free(expr_new_function(expr_new_symbol("Coefficient"),
+            Expr* c2 = eval_and_free(expr_new_function(expr_new_symbol(SYM_Coefficient),
                            (Expr*[]){ expr_copy(qq), expr_new_symbol(xvar), expr_new_integer(2) }, 3));
             /* require qq == c0 + c2 x^2 exactly (no x^1 or higher terms) and c0,c2 free of x */
             Expr* recon = ds_simplify(ds_call2(SYM_Subtract, expr_copy(qq),
@@ -1768,7 +1768,7 @@ Expr** dsolve_specialform_try(DSolveProblem* P, size_t* nbranch) {
         bool ispoly = (pq->type == EXPR_SYMBOL && pq->data.symbol.name == SYM_True);
         expr_free(pq);
         if (ispoly) {
-            #define SF_COEF(k) eval_and_free(expr_new_function(expr_new_symbol("Coefficient"), \
+            #define SF_COEF(k) eval_and_free(expr_new_function(expr_new_symbol(SYM_Coefficient), \
                 (Expr*[]){ expr_copy(R2), expr_copy(cosx), expr_new_integer(k) }, 3))
             Expr* k0 = SF_COEF(0); Expr* k1 = SF_COEF(1); Expr* k2 = SF_COEF(2);
             Expr* k3 = SF_COEF(3); Expr* k4 = SF_COEF(4); Expr* k5 = SF_COEF(5);
@@ -1870,7 +1870,7 @@ static int sft_degree(const Expr* e, const char* xv) {
     bool ok = pq->type == EXPR_SYMBOL && pq->data.symbol.name == SYM_True;
     expr_free(pq);
     if (!ok) return -1;
-    Expr* d = eval_and_free(expr_new_function(expr_new_symbol("Exponent"),
+    Expr* d = eval_and_free(expr_new_function(expr_new_symbol(SYM_Exponent),
                   (Expr*[]){ expr_copy((Expr*)e), expr_new_symbol(xv) }, 2));
     int r = (d->type == EXPR_INTEGER && d->data.integer >= 0 && d->data.integer < 64)
           ? (int)d->data.integer : -1;
@@ -1878,7 +1878,7 @@ static int sft_degree(const Expr* e, const char* xv) {
     return r;
 }
 static Expr* sft_coef(const Expr* e, const char* xv, int k) {
-    return eval_and_free(expr_new_function(expr_new_symbol("Coefficient"),
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Coefficient),
                (Expr*[]){ expr_copy((Expr*)e), expr_new_symbol(xv), expr_new_integer(k) }, 3));
 }
 /* -c0/c1 for the linear polynomial rad = c1 x + c0; owned. */
@@ -1942,9 +1942,9 @@ static Expr* sft_laplace(DSolveProblem* P, const Expr* Pc, const Expr* Qc, const
                 Expr* pre = eval_and_free(ds_call2(SYM_Power, expr_new_symbol(xv),
                                 ds_call2(SYM_Times, sft_half(1),
                                     ds_call2(SYM_Subtract, expr_new_integer(1), expr_copy(B)))));
-                Expr* b0 = ds_call2(SYM_Times, expr_copy(pre), expr_new_function(expr_new_symbol("BesselJ"),
+                Expr* b0 = ds_call2(SYM_Times, expr_copy(pre), expr_new_function(expr_new_symbol(SYM_BesselJ),
                                (Expr*[]){ expr_copy(nu), expr_copy(arg) }, 2));
-                Expr* b1 = ds_call2(SYM_Times, expr_copy(pre), expr_new_function(expr_new_symbol("BesselY"),
+                Expr* b1 = ds_call2(SYM_Times, expr_copy(pre), expr_new_function(expr_new_symbol(SYM_BesselY),
                                (Expr*[]){ expr_copy(nu), expr_copy(arg) }, 2));
                 base = combo(b0, b1);
                 expr_free(nu); expr_free(arg); expr_free(pre);

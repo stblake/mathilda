@@ -300,7 +300,7 @@ static Expr* read_number(ReadCursor* c, const ReadCfg* cfg, int as_real) {
     free(tok);
     if (as_real) {
         Expr* args[1] = { v };              /* expr_new_function adopts v */
-        Expr* napp = expr_new_function(expr_new_symbol("N"), args, 1);
+        Expr* napp = expr_new_function(expr_new_symbol(SYM_N), args, 1);
         Expr* r = evaluate(napp);
         expr_free(napp);
         return r ? r : expr_new_symbol(SYM_DollarFailed);

@@ -19,6 +19,7 @@
  * Attributes: Listable, NumericFunction, Protected.
  */
 #include "struvel.h"
+#include "sym_names.h"
 #include "struveh.h"          /* struve_negative_integer_order */
 
 #include "symtab.h"
@@ -61,7 +62,7 @@ static Expr* sl_arb(const Expr* nu, const Expr* z, int which) {
 
 /* a_k(n + 1/2) = (n + k)! / (2^k k! (n - k)!)  (DLMF 10.49.1), unevaluated. */
 static Expr* sl_hankel_a(int64_t n, int64_t k) {
-    return expr_new_function(expr_new_symbol("Times"), (Expr*[]){
+    return expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
         mk_fn1("Factorial", mk_int(n + k)),
         mk_fn2("Power", mk_int(2), mk_int(-k)),
         mk_fn2("Power", mk_fn1("Factorial", mk_int(k)), mk_int(-1)),
@@ -80,7 +81,7 @@ static Expr* sl_hankel_sum(int64_t n, int par, const Expr* z) {
         t[i] = mk_fn2("Times", sl_hankel_a(n, k),
                       mk_fn2("Power", expr_copy((Expr*)z), mk_int(-k)));
     }
-    Expr* s = expr_new_function(expr_new_symbol("Plus"), t, (size_t)cnt);
+    Expr* s = expr_new_function(expr_new_symbol(SYM_Plus), t, (size_t)cnt);
     free(t);
     return s;
 }
@@ -97,11 +98,11 @@ static Expr* sl_sph_bessel_i(int64_t n, bool negative_order, const Expr* z) {
     bool sinh_first = ((n & 1) == 0) != negative_order;
     Expr* body = mk_fn2("Plus",
         mk_fn2("Times", E, mk_fn1(sinh_first ? "Sinh" : "Cosh", expr_copy((Expr*)z))),
-        expr_new_function(expr_new_symbol("Times"), (Expr*[]){ mk_int(-1), O,
+        expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ mk_int(-1), O,
             mk_fn1(sinh_first ? "Cosh" : "Sinh", expr_copy((Expr*)z)) }, 3));
-    return expr_new_function(expr_new_symbol("Times"), (Expr*[]){
+    return expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
         mk_fn2("Power", mk_int(2), mk_rat(1, 2)),
-        mk_fn2("Power", expr_new_symbol("Pi"), mk_rat(-1, 2)),
+        mk_fn2("Power", expr_new_symbol(SYM_Pi), mk_rat(-1, 2)),
         mk_fn2("Power", expr_copy((Expr*)z), mk_rat(-1, 2)),
         body }, 4);
 }
@@ -126,16 +127,16 @@ static Expr* sl_half_integer(const Expr* nu, const Expr* z) {
     if (!t) { expr_free(bes); return NULL; }
     for (int64_t j = 0; j <= n; j++) {
         Expr* e = mk_rat(2 * (n - 2 * j) - 1, 2);
-        t[j] = expr_new_function(expr_new_symbol("Times"), (Expr*[]){
+        t[j] = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
             mk_int((j & 1) ? 1 : -1),        /* the leading minus folded in */
             mk_fn1("Gamma", mk_rat(2 * j + 1, 2)),
             mk_fn2("Power", mk_int(2), mk_fn2("Times", mk_int(-1), expr_copy(e))),
             mk_fn2("Power", expr_copy((Expr*)z), e),
             mk_fn2("Power", mk_fn1("Factorial", mk_int(n - j)), mk_int(-1)) }, 5);
     }
-    Expr* poly = expr_new_function(expr_new_symbol("Plus"), t, (size_t)(n + 1));
+    Expr* poly = expr_new_function(expr_new_symbol(SYM_Plus), t, (size_t)(n + 1));
     free(t);
-    Expr* part = mk_fn2("Times", mk_fn2("Power", expr_new_symbol("Pi"), mk_int(-1)), poly);
+    Expr* part = mk_fn2("Times", mk_fn2("Power", expr_new_symbol(SYM_Pi), mk_int(-1)), poly);
     return sl_eval(mk_fn2("Plus", part, bes));
 }
 

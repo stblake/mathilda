@@ -391,7 +391,7 @@ static Expr* lp_neg_int_s(Expr* z, Expr* a, long n) {
     /* Substitute zv -> z, then Together. */
     Expr* rule = expr_new_function(expr_new_symbol(SYM_Rule),
                      (Expr*[]){ expr_copy(zv), expr_copy(z) }, 2);
-    cur = eval_and_free(expr_new_function(expr_new_symbol("ReplaceAll"),
+    cur = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
                      (Expr*[]){ cur, rule }, 2));
     expr_free(zv);
     return eval_and_free(expr_new_function(expr_new_symbol(SYM_Together),

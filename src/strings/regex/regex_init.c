@@ -92,7 +92,7 @@ static void register_replace_options(const char* name) {
     Expr* ic = expr_new_function(expr_new_symbol(SYM_Rule),
         (Expr*[]){ expr_new_symbol(SYM_IgnoreCase), expr_new_symbol(SYM_False) }, 2);
     Expr* mc = expr_new_function(expr_new_symbol(SYM_Rule),
-        (Expr*[]){ expr_new_symbol("MetaCharacters"), expr_new_symbol(SYM_None) }, 2);
+        (Expr*[]){ expr_new_symbol(SYM_MetaCharacters), expr_new_symbol(SYM_None) }, 2);
     symtab_set_options(name, expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ ic, mc }, 2));
 }
 

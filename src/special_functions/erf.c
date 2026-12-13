@@ -476,7 +476,7 @@ static Expr* erf_one_arg(Expr* arg) {
                      * erfc itself at a higher precision, as Erfc[] does. */
                     if (ec && ((ec->type == EXPR_REAL && ec->data.real == 0.0)
                                || (ec->type == EXPR_MPFR && mpfr_zero_p(ec->data.mpfr)))) {
-                        Expr* call = expr_new_function(expr_new_symbol("Erfc"),
+                        Expr* call = expr_new_function(expr_new_symbol(SYM_Erfc),
                                          (Expr*[]){ expr_copy(w) }, 1);
                         Expr* p = numeric_promote_machine_call(call);
                         expr_free(call);

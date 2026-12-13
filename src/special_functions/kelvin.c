@@ -19,6 +19,7 @@
  * Attributes: Listable, NumericFunction, Protected.
  */
 #include "kelvin.h"
+#include "sym_names.h"
 
 #include "symtab.h"
 #include "attr.h"
@@ -72,7 +73,7 @@ static Expr* kelvin(Expr* res, int which) {
     if (which == 2 && z->type == EXPR_REAL && z->data.real == 0.0) {
         double nuv;
         if (common_machine_real_value(nu, &nuv) && nuv == 0.0)
-            return expr_new_symbol("Infinity");
+            return expr_new_symbol(SYM_Infinity);
     }
     bool handled;
     Expr* v = sf2_numeric(nu, z, which, sf_machine_kelvin, flint_num_kelvin, &handled);
@@ -96,7 +97,7 @@ static Expr* kelvin(Expr* res, int which) {
         if (ex->type == EXPR_SYMBOL) return ex;        /* Infinity, ComplexInfinity */
         long bits = numeric_min_inexact_bits(z);
         Expr* d = bits > 53 ? expr_new_real(numeric_bits_to_digits(bits))
-                            : expr_new_symbol("MachinePrecision");
+                            : expr_new_symbol(SYM_MachinePrecision);
         return kv_eval(mk_fn2("N", ex, d));
     }
 
@@ -125,13 +126,13 @@ static Expr* kelvin(Expr* res, int which) {
                 if (nuv > 0.0) return mk_int(0);
                 return NULL;
         case 1: return nuv >= 0.0 ? mk_int(0) : NULL;
-        case 2: if (n0) return expr_new_symbol("Infinity");
-                if (n1) return expr_new_symbol("ComplexInfinity");
+        case 2: if (n0) return expr_new_symbol(SYM_Infinity);
+                if (n1) return expr_new_symbol(SYM_ComplexInfinity);
                 return NULL;
         default:
                 if (n0) return kv_eval(mk_fn2("Times",
-                              mk_fn2("Rational", mk_int(-1), mk_int(4)), expr_new_symbol("Pi")));
-                if (n1) return expr_new_symbol("ComplexInfinity");
+                              mk_fn2("Rational", mk_int(-1), mk_int(4)), expr_new_symbol(SYM_Pi)));
+                if (n1) return expr_new_symbol(SYM_ComplexInfinity);
                 return NULL;
         }
     }

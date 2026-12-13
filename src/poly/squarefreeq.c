@@ -143,15 +143,15 @@ static Expr* sqfree_emit_par(Expr* opt) {
  * or -1 when the computation does not come back polynomial. */
 static int sqfree_modp(Expr* f, Expr* x, Expr* pexpr) {
     Expr* pm_args[2] = { expr_copy(f), expr_copy(pexpr) };
-    Expr* fp = eval_and_free(expr_new_function(expr_new_symbol("PolynomialMod"), pm_args, 2));
+    Expr* fp = eval_and_free(expr_new_function(expr_new_symbol(SYM_PolynomialMod), pm_args, 2));
     if (fp->type == EXPR_INTEGER && fp->data.integer == 0) { expr_free(fp); return 0; }
     Expr* d_args[2] = { expr_copy(fp), expr_copy(x) };
-    Expr* df = eval_and_free(expr_new_function(expr_new_symbol("D"), d_args, 2));
+    Expr* df = eval_and_free(expr_new_function(expr_new_symbol(SYM_D), d_args, 2));
     Expr* rule_args[2] = { expr_new_symbol(SYM_Modulus), expr_copy(pexpr) };
     Expr* g_args[3] = { fp, df, expr_new_function(expr_new_symbol(SYM_Rule), rule_args, 2) };
-    Expr* g = eval_and_free(expr_new_function(expr_new_symbol("PolynomialGCD"), g_args, 3));
+    Expr* g = eval_and_free(expr_new_function(expr_new_symbol(SYM_PolynomialGCD), g_args, 3));
     Expr* e_args[2] = { g, expr_copy(x) };
-    Expr* deg = eval_and_free(expr_new_function(expr_new_symbol("Exponent"), e_args, 2));
+    Expr* deg = eval_and_free(expr_new_function(expr_new_symbol(SYM_Exponent), e_args, 2));
     int out = (deg->type == EXPR_INTEGER) ? (deg->data.integer <= 0 ? 1 : 0) : -1;
     expr_free(deg);
     return out;
@@ -720,7 +720,7 @@ Expr* builtin_squarefreeq(Expr* res) {
         if (var_count == 1) var = vars[0];
         else if (var_count == 0) {
             Expr* va[1] = { expr_copy(expr) };
-            vl = eval_and_free(expr_new_function(expr_new_symbol("Variables"), va, 1));
+            vl = eval_and_free(expr_new_function(expr_new_symbol(SYM_Variables), va, 1));
             if (vl->type == EXPR_FUNCTION && vl->data.function.arg_count == 1)
                 var = vl->data.function.args[0];
         }

@@ -113,7 +113,7 @@ static bool radical_base_content(const Expr* base, Expr** c, Expr** rest) {
         bool num = k->type == EXPR_INTEGER || k->type == EXPR_BIGINT || is_rational(k, &kn, &kd);
         co[i] = num ? expr_copy((Expr*)k) : expr_new_integer(1);
     }
-    Expr* g = eval_and_free(expr_new_function(expr_new_symbol("GCD"), co, m));
+    Expr* g = eval_and_free(expr_new_function(expr_new_symbol(SYM_GCD), co, m));
     free(co);
     int64_t gn, gd;
     bool ok = g && ((radical_base_is_positive_integer(g) && !(g->type == EXPR_INTEGER && g->data.integer == 1))
@@ -123,7 +123,7 @@ static bool radical_base_content(const Expr* base, Expr** c, Expr** rest) {
                   (Expr*[]){ expr_copy((Expr*)base),
                              expr_new_function(expr_new_symbol(SYM_Power),
                                  (Expr*[]){ expr_copy(g), expr_new_integer(-1) }, 2) }, 2);
-    *rest = eval_and_free(expr_new_function(expr_new_symbol("Expand"), (Expr*[]){ q }, 1));
+    *rest = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand), (Expr*[]){ q }, 1));
     *c = g;
     return true;
 }

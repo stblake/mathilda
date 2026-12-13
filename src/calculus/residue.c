@@ -62,7 +62,7 @@ static Expr* residue_series(Expr* expr, Expr* z, Expr* z0, int64_t order) {
     if (!call_args) { expr_free(series_spec); return NULL; }
     call_args[0] = expr_copy(expr);
     call_args[1] = series_spec;
-    Expr* series_call = expr_new_function(expr_new_symbol("Series"), call_args, 2);
+    Expr* series_call = expr_new_function(expr_new_symbol(SYM_Series), call_args, 2);
     free(call_args);
 
     return eval_and_free(series_call);
@@ -86,7 +86,7 @@ static Expr* residue_shift_poly(Expr* p, Expr* z, Expr* z0, Expr* w) {
                       (Expr*[]){ expr_copy(z0), expr_copy(w) }, 2);
     Expr* rule  = expr_new_function(expr_new_symbol(SYM_Rule),
                       (Expr*[]){ expr_copy(z), shift }, 2);
-    Expr* repl  = expr_new_function(expr_new_symbol("ReplaceAll"),
+    Expr* repl  = expr_new_function(expr_new_symbol(SYM_ReplaceAll),
                       (Expr*[]){ p, rule }, 2);       /* adopts p */
     Expr* g = eval_and_free(repl);
     if (!g) return NULL;
@@ -786,7 +786,7 @@ static size_t residue_leaves(const Expr* e) {
 static bool residue_has_root(const Expr* e) {
     if (!e || e->type != EXPR_FUNCTION) return false;
     if (e->data.function.head->type == EXPR_SYMBOL &&
-        strcmp(e->data.function.head->data.symbol.name, "Root") == 0) return true;
+        e->data.function.head->data.symbol.name == SYM_Root) return true;
     for (size_t i = 0; i < e->data.function.arg_count; i++)
         if (residue_has_root(e->data.function.args[i])) return true;
     return false;

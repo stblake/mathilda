@@ -81,7 +81,7 @@ static Expr* table_point(const Expr* const* params, size_t n, int row) {
                                    expr_new_integer((int64_t)q)));
         rules[i] = mk_fn2("Rule", expr_copy((Expr*)params[i]), v);
     }
-    Expr* l = expr_new_function(expr_new_symbol("List"), rules, n);
+    Expr* l = expr_new_function(expr_new_symbol(SYM_List), rules, n);
     free(rules);
     return l;
 }
@@ -113,7 +113,7 @@ static Expr* instance_point(const Expr* inst, const Expr* const* params, size_t 
                 val = r->data.function.args[1];
         }
         if (!val) break;
-        Expr* nq = eval_take(expr_new_function(expr_new_symbol("NumericQ"),
+        Expr* nq = eval_take(expr_new_function(expr_new_symbol(SYM_NumericQ),
                                                (Expr*[]){ expr_copy((Expr*)val) }, 1));
         bool num = nq && nq->type == EXPR_SYMBOL && nq->data.symbol.name == SYM_True;
         if (nq) expr_free(nq);
@@ -125,7 +125,7 @@ static Expr* instance_point(const Expr* inst, const Expr* const* params, size_t 
         free(rules);
         return NULL;
     }
-    Expr* l = expr_new_function(expr_new_symbol("List"), rules, n);
+    Expr* l = expr_new_function(expr_new_symbol(SYM_List), rules, n);
     free(rules);
     return l;
 }
@@ -135,7 +135,7 @@ Expr* integrate_sample_region_point(const Expr* assumptions,
                                     int index) {
     if (index < 0) return NULL;
     if (n == 0)
-        return index == 0 ? expr_new_function(expr_new_symbol("List"), NULL, 0) : NULL;
+        return index == 0 ? expr_new_function(expr_new_symbol(SYM_List), NULL, 0) : NULL;
     if (n > SAMPLE_NCOL) return NULL;
     int seen = 0;
     for (int row = 0; row < SAMPLE_NROW; row++) {
@@ -153,12 +153,12 @@ Expr* integrate_sample_region_point(const Expr* assumptions,
     int want = index - seen + 1;
     Expr** vs = malloc(n * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) vs[i] = expr_copy((Expr*)params[i]);
-    Expr* vl = expr_new_function(expr_new_symbol("List"), vs, n);
+    Expr* vl = expr_new_function(expr_new_symbol(SYM_List), vs, n);
     free(vs);
     unsigned long fired = mth_msg_fired_count();
     mth_msg_suppress_push();
-    Expr* fi = eval_take(expr_new_function(expr_new_symbol("FindInstance"),
-        (Expr*[]){ expr_copy((Expr*)assumptions), vl, expr_new_symbol("Reals"),
+    Expr* fi = eval_take(expr_new_function(expr_new_symbol(SYM_FindInstance),
+        (Expr*[]){ expr_copy((Expr*)assumptions), vl, expr_new_symbol(SYM_Reals),
                    expr_new_integer(want) }, 4));
     mth_msg_suppress_pop();
     mth_msg_fired_restore(fired);
@@ -174,7 +174,7 @@ Expr* integrate_sample_region_point(const Expr* assumptions,
 /* ---- the cross-check ---------------------------------------------------- */
 
 static int to_double(const Expr* e, double* out) {   /* borrows e */
-    Expr* n = eval_take(expr_new_function(expr_new_symbol("N"),
+    Expr* n = eval_take(expr_new_function(expr_new_symbol(SYM_N),
                                           (Expr*[]){ expr_copy((Expr*)e) }, 1));
     int ok = 0;
     if (n && n->type == EXPR_REAL)         { *out = n->data.real; ok = 1; }
@@ -272,7 +272,7 @@ bool integrate_nintegrate_probe(const Expr* f, const Expr* x, const Expr* a,
     unsigned long fired = mth_msg_fired_count();
     mth_msg_suppress_push();
     arith_warnings_mute_push();
-    Expr* spec = expr_new_function(expr_new_symbol("List"),
+    Expr* spec = expr_new_function(expr_new_symbol(SYM_List),
         (Expr*[]){ expr_copy((Expr*)x), expr_copy((Expr*)a), expr_copy((Expr*)b) }, 3);
     Expr* ni = eval_take(mk_fn2("NIntegrate", expr_copy((Expr*)f), spec));
     arith_warnings_mute_pop();

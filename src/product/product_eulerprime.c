@@ -67,7 +67,7 @@ static bool same_val(Expr* a, Expr* b) {
 
 /* Replace every Prime[var] in e by the formal symbol p (ReplaceAll). */
 static Expr* subst_prime(Expr* e, Expr* var, Expr* p) {
-    Expr* pk = expr_new_function(expr_new_symbol("Prime"),
+    Expr* pk = expr_new_function(expr_new_symbol(SYM_Prime),
                    (Expr*[]){ expr_copy(var) }, 1);
     Expr* rule = expr_new_function(expr_new_symbol(SYM_Rule),
                      (Expr*[]){ pk, expr_copy(p) }, 2);           /* adopts pk */
@@ -114,7 +114,7 @@ Expr* builtin_product_eulerprime(Expr* res) {
         expr_free(s);
         if (prod_free_of(se, p)) {
             /* Reject a provably-divergent exponent s <= 1. */
-            Expr* gt = expr_new_function(expr_new_symbol("Greater"),
+            Expr* gt = expr_new_function(expr_new_symbol(SYM_Greater),
                            (Expr*[]){ expr_copy(se), expr_new_integer(1) }, 2);
             Expr* gte = evaluate(gt);
             expr_free(gt);
@@ -150,7 +150,7 @@ Expr* builtin_product_eulerprime(Expr* res) {
                       (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Rational),
                                      (Expr*[]){ expr_new_integer(1),
                                                 expr_new_integer(4) }, 2),
-                                 expr_new_symbol("Pi") }, 2);
+                                 expr_new_symbol(SYM_Pi) }, 2);
             base_index = 2;
         }
         expr_free(expected_e);

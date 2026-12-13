@@ -146,11 +146,11 @@ static Expr* nat_posdef(const Expr* call) {
     /* the Hermitian part, by the native sparse arithmetic */
     Expr* s = expr_copy((Expr*)call->data.function.args[0]);
     Expr* ct_args[1] = { expr_copy(s) };
-    Expr* ct = expr_new_function(expr_new_symbol("ConjugateTranspose"), ct_args, 1);
+    Expr* ct = expr_new_function(expr_new_symbol(SYM_ConjugateTranspose), ct_args, 1);
     Expr* pl_args[2] = { s, ct };
-    Expr* sum = expr_new_function(expr_new_symbol("Plus"), pl_args, 2);
+    Expr* sum = expr_new_function(expr_new_symbol(SYM_Plus), pl_args, 2);
     Expr* h_args[2] = { expr_new_real(0.5), sum };
-    Expr* hc = expr_new_function(expr_new_symbol("Times"), h_args, 2);
+    Expr* hc = expr_new_function(expr_new_symbol(SYM_Times), h_args, 2);
     Expr* h = evaluate(hc);
     expr_free(hc);
     SpMat A;

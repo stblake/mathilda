@@ -177,9 +177,9 @@ static Expr* commonest_element(const Expr* s) {
     Expr* nrm = sp_normal(sa);
     if (!nrm) return NULL;
     Expr* fa[2] = { nrm, expr_new_integer(sa->rank - 1) };
-    Expr* flat = expr_new_function(expr_new_symbol("Flatten"), fa, 2);
+    Expr* flat = expr_new_function(expr_new_symbol(SYM_Flatten), fa, 2);
     Expr* ca[2] = { flat, expr_new_integer(1) };
-    Expr* cc = expr_new_function(expr_new_symbol("Commonest"), ca, 2);
+    Expr* cc = expr_new_function(expr_new_symbol(SYM_Commonest), ca, 2);
     Expr* r = evaluate(cc);
     expr_free(cc);
     Expr* out = NULL;

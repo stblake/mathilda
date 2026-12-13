@@ -516,7 +516,7 @@ static Expr* expr_from_fmpq_local(const fmpq_t q) {
         r = expr_from_mpz_local(nz);
     } else {
         Expr* args[2] = { expr_from_mpz_local(nz), expr_from_mpz_local(dz) };
-        r = expr_new_function(expr_new_symbol("Rational"), args, 2);
+        r = expr_new_function(expr_new_symbol(SYM_Rational), args, 2);
     }
     mpz_clear(nz);
     mpz_clear(dz);
@@ -627,11 +627,11 @@ static Expr* mpoly_to_expr(const fmpq_mpoly_t P, const fmpq_mpoly_ctx_t ctx,
                 factors[nf++] = var;
             } else {
                 Expr* pa[2] = { var, expr_new_integer((int64_t)exps[v]) };
-                factors[nf++] = expr_new_function(expr_new_symbol("Power"), pa, 2);
+                factors[nf++] = expr_new_function(expr_new_symbol(SYM_Power), pa, 2);
             }
         }
         terms[i] = (nf == 1) ? factors[0]
-                             : expr_new_function(expr_new_symbol("Times"), factors, nf);
+                             : expr_new_function(expr_new_symbol(SYM_Times), factors, nf);
         free(factors);
     }
     fmpq_clear(c);
@@ -639,7 +639,7 @@ static Expr* mpoly_to_expr(const fmpq_mpoly_t P, const fmpq_mpoly_ctx_t ctx,
 
     Expr* result = (len == 1)
                        ? terms[0]
-                       : expr_new_function(expr_new_symbol("Plus"), terms, (size_t)len);
+                       : expr_new_function(expr_new_symbol(SYM_Plus), terms, (size_t)len);
     free(terms);
     return result;
 }
@@ -1092,14 +1092,14 @@ static Expr* field_tau_from_coords(const Expr* coords) {
                 tp = tsym;
             } else {
                 Expr* pw[2] = { tsym, expr_new_integer((int64_t)i) };
-                tp = expr_new_function(expr_new_symbol("Power"), pw, 2);
+                tp = expr_new_function(expr_new_symbol(SYM_Power), pw, 2);
             }
             Expr* mt[2] = { expr_copy((Expr*)ci), tp };
-            terms[nt++] = expr_new_function(expr_new_symbol("Times"), mt, 2);
+            terms[nt++] = expr_new_function(expr_new_symbol(SYM_Times), mt, 2);
         }
     }
     Expr* r = (nt == 1) ? terms[0]
-                        : expr_new_function(expr_new_symbol("Plus"), terms, nt);
+                        : expr_new_function(expr_new_symbol(SYM_Plus), terms, nt);
     free(terms);
     return r;
 }
@@ -1118,8 +1118,8 @@ static Expr* field_subst_tau(const Expr* e, int gaussian) {
         if (!gaussian) return NULL;
         Expr* bt[2] = { expr_copy(e->data.function.args[1]), expr_new_symbol(FIELD_TAU_NAME) };
         Expr* pa[2] = { expr_copy(e->data.function.args[0]),
-                        expr_new_function(expr_new_symbol("Times"), bt, 2) };
-        return expr_new_function(expr_new_symbol("Plus"), pa, 2);
+                        expr_new_function(expr_new_symbol(SYM_Times), bt, 2) };
+        return expr_new_function(expr_new_symbol(SYM_Plus), pa, 2);
     }
     size_t n = e->data.function.arg_count;
     Expr** args = malloc(sizeof(Expr*) * (n ? n : 1));
@@ -1184,10 +1184,10 @@ static Expr* field_group_coeff(const fmpq_poly_t coords, slong n, const Expr* th
         dl[i] = expr_from_fmpq_local(ci);
     }
     fmpq_clear(ci);
-    Expr* clist = expr_new_function(expr_new_symbol("List"), dl, (size_t)n);
+    Expr* clist = expr_new_function(expr_new_symbol(SYM_List), dl, (size_t)n);
     free(dl);
     Expr* an[2] = { expr_copy((Expr*)theta), clist };
-    return expr_new_function(expr_new_symbol("AlgebraicNumber"), an, 2);
+    return expr_new_function(expr_new_symbol(SYM_AlgebraicNumber), an, 2);
 }
 
 /* Coefficient (rational or AlgebraicNumber[theta, {..}]) times gens-monomial,
@@ -1207,11 +1207,11 @@ static Expr* field_flush_group(const fmpq_poly_t coords, const ulong* gens_exp,
             factors[nf++] = var;
         } else {
             Expr* pw[2] = { var, expr_new_integer((int64_t)gens_exp[v]) };
-            factors[nf++] = expr_new_function(expr_new_symbol("Power"), pw, 2);
+            factors[nf++] = expr_new_function(expr_new_symbol(SYM_Power), pw, 2);
         }
     }
     Expr* term = (nf == 1) ? factors[0]
-                           : expr_new_function(expr_new_symbol("Times"), factors, nf);
+                           : expr_new_function(expr_new_symbol(SYM_Times), factors, nf);
     free(factors);
     return term;
 }
@@ -1256,7 +1256,7 @@ static Expr* field_mpoly_to_expr(const fmpq_mpoly_t R, const fmpq_mpoly_ctx_stru
     fmpq_clear(c); fmpq_poly_clear(coords);
     free(exps); free(cur);
     Expr* res = (nt == 1) ? terms[0]
-                          : expr_new_function(expr_new_symbol("Plus"), terms, nt);
+                          : expr_new_function(expr_new_symbol(SYM_Plus), terms, nt);
     free(terms);
     return res;
 }
@@ -2366,16 +2366,16 @@ static Expr* fmpq_poly_to_expr_x(const fmpq_poly_t p, const char* xname) {
         } else {
             Expr* xk = (k == 1)
                 ? expr_new_symbol(xname)
-                : expr_new_function(expr_new_symbol("Power"),
+                : expr_new_function(expr_new_symbol(SYM_Power),
                     (Expr*[]){ expr_new_symbol(xname), expr_new_integer((int64_t)k) }, 2);
-            term = expr_new_function(expr_new_symbol("Times"), (Expr*[]){ coeff, xk }, 2);
+            term = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ coeff, xk }, 2);
         }
         terms[nt++] = term;
     }
     fmpq_clear(c);
     Expr* r = (nt == 1)
         ? terms[0]
-        : expr_new_function(expr_new_symbol("Plus"), terms, nt);
+        : expr_new_function(expr_new_symbol(SYM_Plus), terms, nt);
     free(terms);
     return r;
 }
@@ -2645,8 +2645,8 @@ int flint_rde_base_solve_fg(const Expr* f, const Expr* g,
                     *y_out = yn;
                 } else {
                     Expr* yd = fmpq_poly_to_expr_x(H, xvar);
-                    *y_out = expr_new_function(expr_new_symbol("Times"),
-                        (Expr*[]){ yn, expr_new_function(expr_new_symbol("Power"),
+                    *y_out = expr_new_function(expr_new_symbol(SYM_Times),
+                        (Expr*[]){ yn, expr_new_function(expr_new_symbol(SYM_Power),
                             (Expr*[]){ yd, expr_new_integer(-1) }, 2) }, 2);
                 }
             }
@@ -2934,13 +2934,13 @@ static Expr* gen_coef_expr(const fmpq_poly_t fp, fmpq_t scratch, const Expr* gen
                 gp = expr_copy((Expr*)gen);
             } else {
                 Expr* pa[2] = { expr_copy((Expr*)gen), expr_new_integer((int64_t)j) };
-                gp = expr_new_function(expr_new_symbol("Power"), pa, 2);
+                gp = expr_new_function(expr_new_symbol(SYM_Power), pa, 2);
             }
             if (fmpq_is_one(scratch)) {
                 part = gp;
             } else {
                 Expr* ta[2] = { expr_from_fmpq_local(scratch), gp };
-                part = expr_new_function(expr_new_symbol("Times"), ta, 2);
+                part = expr_new_function(expr_new_symbol(SYM_Times), ta, 2);
             }
         }
         parts[np++] = part;
@@ -2948,7 +2948,7 @@ static Expr* gen_coef_expr(const fmpq_poly_t fp, fmpq_t scratch, const Expr* gen
     Expr* r;
     if (np == 0)       r = expr_new_integer(0);
     else if (np == 1)  r = parts[0];
-    else               r = expr_new_function(expr_new_symbol("Plus"), parts, np);
+    else               r = expr_new_function(expr_new_symbol(SYM_Plus), parts, np);
     free(parts);
     return r;
 }
@@ -2994,10 +2994,10 @@ static Expr* grpoly_to_expr(const gr_poly_t G, gr_ctx_t nf, nf_t my_nf,
                 xp = expr_new_symbol(xname);
             } else {
                 Expr* xa[2] = { expr_new_symbol(xname), expr_new_integer((int64_t)i) };
-                xp = expr_new_function(expr_new_symbol("Power"), xa, 2);
+                xp = expr_new_function(expr_new_symbol(SYM_Power), xa, 2);
             }
             Expr* ta[2] = { coefe, xp };
-            terms[i] = expr_new_function(expr_new_symbol("Times"), ta, 2);
+            terms[i] = expr_new_function(expr_new_symbol(SYM_Times), ta, 2);
         }
     }
 
@@ -3005,7 +3005,7 @@ static Expr* grpoly_to_expr(const gr_poly_t G, gr_ctx_t nf, nf_t my_nf,
     GR_TMP_CLEAR(coef, nf);
 
     Expr* result = (len == 1) ? terms[0]
-                              : expr_new_function(expr_new_symbol("Plus"), terms, (size_t)len);
+                              : expr_new_function(expr_new_symbol(SYM_Plus), terms, (size_t)len);
     free(terms);
     return result;
 }
@@ -3039,7 +3039,7 @@ static int absfield_modular_gcd(gr_poly_t GG, const fmpq_mpoly_t A, const fmpq_m
         cs[i] = expr_from_mpz_local(z);
     }
     mpz_clear(z);
-    Expr* mp = expr_new_function(expr_new_symbol("List"), cs, (size_t)(n + 1));
+    Expr* mp = expr_new_function(expr_new_symbol(SYM_List), cs, (size_t)(n + 1));
     free(cs);
     fmpq_mpoly_t M, Ar, Br, G, q;
     fmpq_mpoly_init(M, ctx2); fmpq_mpoly_init(Ar, ctx2); fmpq_mpoly_init(Br, ctx2);
@@ -3136,7 +3136,7 @@ static Expr* numberfield_op(const Expr* a, const Expr* b, AbsOp op) {
     long d = st.d;
     GenSpec gs = { xname, sqrt_atom_image, &d };
     Expr* sd_args[1] = { expr_new_integer(d) };
-    Expr* gen = expr_new_function(expr_new_symbol("Sqrt"), sd_args, 1);
+    Expr* gen = expr_new_function(expr_new_symbol(SYM_Sqrt), sd_args, 1);
 
     Expr* out = absfield_op_core(a, b, xname, minpoly, &gs, single_gen_coef, &gen, op);
     expr_free(gen);
@@ -3261,9 +3261,9 @@ static Expr* cyclotomic_op(const Expr* a, const Expr* b, AbsOp op) {
     GenSpec gs = { xname, cyc_atom_image, &cd };
     /* gen = (-1)^(1/Q) = Power[-1, Rational[1, Q]] */
     Expr* rargs[2] = { expr_new_integer(1), expr_new_integer(st.Q) };
-    Expr* rat = expr_new_function(expr_new_symbol("Rational"), rargs, 2);
+    Expr* rat = expr_new_function(expr_new_symbol(SYM_Rational), rargs, 2);
     Expr* pargs[2] = { expr_new_integer(-1), rat };
-    Expr* gen = expr_new_function(expr_new_symbol("Power"), pargs, 2);
+    Expr* gen = expr_new_function(expr_new_symbol(SYM_Power), pargs, 2);
 
     Expr* out = absfield_op_core(a, b, xname, minpoly, &gs, single_gen_coef, &gen, op);
     expr_free(gen);
@@ -3442,10 +3442,10 @@ static Expr* tower_basis_expr(slong mask, const TowerDetect* det) {
     for (int i = 0; i < det->r; i++) {
         if (!(mask & ((slong)1 << i))) continue;
         Expr* sd[1] = { expr_new_integer(det->d[i]) };
-        factors[nf++] = expr_new_function(expr_new_symbol("Sqrt"), sd, 1);
+        factors[nf++] = expr_new_function(expr_new_symbol(SYM_Sqrt), sd, 1);
     }
     if (nf == 1) return factors[0];
-    return expr_new_function(expr_new_symbol("Times"), factors, nf);
+    return expr_new_function(expr_new_symbol(SYM_Times), factors, nf);
 }
 
 typedef struct { const TowerDetect* det; const fmpq_mat_struct* P; } TowerRD;
@@ -3479,7 +3479,7 @@ static Expr* tower_coef(const fmpq_poly_t fp, const void* cdata) {
                 parts[np++] = basis;
             } else {
                 Expr* ta[2] = { expr_from_fmpq_local(v), basis };
-                parts[np++] = expr_new_function(expr_new_symbol("Times"), ta, 2);
+                parts[np++] = expr_new_function(expr_new_symbol(SYM_Times), ta, 2);
             }
         }
     }
@@ -3491,7 +3491,7 @@ static Expr* tower_coef(const fmpq_poly_t fp, const void* cdata) {
     Expr* r;
     if (np == 0)      r = expr_new_integer(0);
     else if (np == 1) r = parts[0];
-    else              r = expr_new_function(expr_new_symbol("Plus"), parts, np);
+    else              r = expr_new_function(expr_new_symbol(SYM_Plus), parts, np);
     free(parts);
     return r;
 }
@@ -3658,7 +3658,7 @@ static Expr* ps_subst_in(const Expr* e, const char* kname) {
         case EXPR_SYMBOL:
             if (strcmp(e->data.symbol.name, kname) == 0) {
                 Expr* pa[2] = { expr_new_symbol(kname), expr_new_integer(2) };
-                return expr_new_function(expr_new_symbol("Power"), pa, 2);
+                return expr_new_function(expr_new_symbol(SYM_Power), pa, 2);
             }
             return expr_copy((Expr*)e);
         case EXPR_FUNCTION: {
@@ -3671,7 +3671,7 @@ static Expr* ps_subst_in(const Expr* e, const char* kname) {
                     long s_exp = (q == 1) ? 2 * p : p;   /* k^m -> S^(2m); k^(p/2) -> S^p */
                     if (s_exp == 1) return expr_new_symbol(kname);
                     Expr* pa[2] = { expr_new_symbol(kname), expr_new_integer(s_exp) };
-                    return expr_new_function(expr_new_symbol("Power"), pa, 2);
+                    return expr_new_function(expr_new_symbol(SYM_Power), pa, 2);
                 }
             }
             size_t n = e->data.function.arg_count;
@@ -3698,9 +3698,9 @@ static Expr* ps_subst_out(const Expr* e, const char* kname) {
         case EXPR_SYMBOL:
             if (strcmp(e->data.symbol.name, kname) == 0) {
                 Expr* ra[2] = { expr_new_integer(1), expr_new_integer(2) };
-                Expr* half = expr_new_function(expr_new_symbol("Rational"), ra, 2);
+                Expr* half = expr_new_function(expr_new_symbol(SYM_Rational), ra, 2);
                 Expr* pa[2] = { expr_new_symbol(kname), half };
-                return expr_new_function(expr_new_symbol("Power"), pa, 2);
+                return expr_new_function(expr_new_symbol(SYM_Power), pa, 2);
             }
             return expr_copy((Expr*)e);
         case EXPR_FUNCTION: {
@@ -3878,7 +3878,7 @@ static Expr* flint_multivariate_factor_impl(const Expr* p, int squarefree) {
                 factors[nt++] = be;
             } else {
                 Expr* pa[2] = { be, expr_new_integer((int64_t)e) };
-                factors[nt++] = expr_new_function(expr_new_symbol("Power"), pa, 2);
+                factors[nt++] = expr_new_function(expr_new_symbol(SYM_Power), pa, 2);
             }
         }
         fmpq_mpoly_clear(base, ctx);
@@ -3892,7 +3892,7 @@ static Expr* flint_multivariate_factor_impl(const Expr* p, int squarefree) {
         size_t count = nt - start;
         if (count == 0)      out = expr_new_integer(1);
         else if (count == 1) out = factors[start];
-        else                 out = expr_new_function(expr_new_symbol("Times"),
+        else                 out = expr_new_function(expr_new_symbol(SYM_Times),
                                                       factors + start, count);
         free(factors);
     }
@@ -4082,18 +4082,18 @@ static Expr* fmpz_mpoly_to_expr(const fmpz_mpoly_t P, const fmpz_mpoly_ctx_t ctx
             if (exps[v] == 1) factors[nf++] = var;
             else {
                 Expr* pa[2] = { var, expr_new_integer((int64_t)exps[v]) };
-                factors[nf++] = expr_new_function(expr_new_symbol("Power"), pa, 2);
+                factors[nf++] = expr_new_function(expr_new_symbol(SYM_Power), pa, 2);
             }
         }
         terms[i] = (nf == 1) ? factors[0]
-                             : expr_new_function(expr_new_symbol("Times"), factors, nf);
+                             : expr_new_function(expr_new_symbol(SYM_Times), factors, nf);
         free(factors);
     }
     mpz_clear(z);
     fmpz_clear(c);
     free(exps);
     Expr* r = (len == 1) ? terms[0]
-                         : expr_new_function(expr_new_symbol("Plus"), terms, (size_t)len);
+                         : expr_new_function(expr_new_symbol(SYM_Plus), terms, (size_t)len);
     free(terms);
     return r;
 }
@@ -4179,9 +4179,9 @@ Expr* tcre_to_expr(TowerCRE* t, int h) {
     Expr* num = fmpz_mpoly_to_expr(fmpz_mpoly_q_numref(q), t->ctx, &t->gens);
     if (fmpz_mpoly_is_one(fmpz_mpoly_q_denref(q), t->ctx)) return num;
     Expr* den = fmpz_mpoly_to_expr(fmpz_mpoly_q_denref(q), t->ctx, &t->gens);
-    Expr* deninv = expr_new_function(expr_new_symbol("Power"),
+    Expr* deninv = expr_new_function(expr_new_symbol(SYM_Power),
         (Expr*[]){ den, expr_new_integer(-1) }, 2);
-    return expr_new_function(expr_new_symbol("Times"),
+    return expr_new_function(expr_new_symbol(SYM_Times),
         (Expr*[]){ num, deninv }, 2);
 }
 
@@ -4273,9 +4273,9 @@ static Expr* grpolyq_to_expr(const gr_poly_t P, gr_ctx_t gctx,
             coeffe = num;
         } else {
             Expr* den = fmpz_mpoly_to_expr(fmpz_mpoly_q_denref(q), mctx, fvars);
-            Expr* deninv = expr_new_function(expr_new_symbol("Power"),
+            Expr* deninv = expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ den, expr_new_integer(-1) }, 2);
-            coeffe = expr_new_function(expr_new_symbol("Times"),
+            coeffe = expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ num, deninv }, 2);
         }
         if (i == 0) {
@@ -4283,15 +4283,15 @@ static Expr* grpolyq_to_expr(const gr_poly_t P, gr_ctx_t gctx,
         } else {
             Expr* xp;
             if (i == 1) xp = expr_new_symbol(xname);
-            else xp = expr_new_function(expr_new_symbol("Power"),
+            else xp = expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ expr_new_symbol(xname), expr_new_integer((int64_t)i) }, 2);
-            terms[i] = expr_new_function(expr_new_symbol("Times"),
+            terms[i] = expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ coeffe, xp }, 2);
         }
     }
     GR_TMP_CLEAR(coeff, gctx);
     Expr* r = (len == 1) ? terms[0]
-                         : expr_new_function(expr_new_symbol("Plus"), terms, (size_t)len);
+                         : expr_new_function(expr_new_symbol(SYM_Plus), terms, (size_t)len);
     free(terms);
     return r;
 }
@@ -4379,15 +4379,15 @@ static Expr* parametric_field_op(const Expr* a, const Expr* b, const Expr* var,
                 Expr* g = fieldpoly_out(G, gctx, mctx, &fvars, xname, st.kname);
                 Expr* u = fieldpoly_out(S, gctx, mctx, &fvars, xname, st.kname);
                 Expr* v = fieldpoly_out(T, gctx, mctx, &fvars, xname, st.kname);
-                Expr* cof = expr_new_function(expr_new_symbol("List"), (Expr*[]){u, v}, 2);
-                result = expr_new_function(expr_new_symbol("List"), (Expr*[]){g, cof}, 2);
+                Expr* cof = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){u, v}, 2);
+                result = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){g, cof}, 2);
             }
         } else if (op == FIELD_DIVREM) {
             /* G := quotient, S := remainder (reuse the buffers). */
             if (gr_poly_divrem(G, S, A, B, gctx) == GR_SUCCESS) {
                 Expr* q = fieldpoly_out(G, gctx, mctx, &fvars, xname, st.kname);
                 Expr* r = fieldpoly_out(S, gctx, mctx, &fvars, xname, st.kname);
-                result = expr_new_function(expr_new_symbol("List"), (Expr*[]){q, r}, 2);
+                result = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){q, r}, 2);
             }
         } else { /* FIELD_GCD */
             if (gr_poly_gcd(G, A, B, gctx) == GR_SUCCESS)
@@ -4454,9 +4454,9 @@ Expr* flint_parametric_field_normalize(const Expr* e) {
             r = num;
         } else {
             Expr* den = fmpz_mpoly_to_expr(fmpz_mpoly_q_denref(q), mctx, &fvars);
-            Expr* deninv = expr_new_function(expr_new_symbol("Power"),
+            Expr* deninv = expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ den, expr_new_integer(-1) }, 2);
-            r = expr_new_function(expr_new_symbol("Times"),
+            r = expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ num, deninv }, 2);
         }
         out = eval_and_free(ps_subst_out(r, st.kname));
@@ -4713,9 +4713,9 @@ static int km_add_bwd(KernMap* km, Expr* sym, Expr* atom) {
  * NULL. Used to test whether an Exp exponent is an integer multiple of the
  * candidate fundamental. */
 static Expr* km_int_ratio(const Expr* a, const Expr* b) {
-    Expr* binv = expr_new_function(expr_new_symbol("Power"),
+    Expr* binv = expr_new_function(expr_new_symbol(SYM_Power),
         (Expr*[]){ expr_copy((Expr*)b), expr_new_integer(-1) }, 2);
-    Expr* prod = expr_new_function(expr_new_symbol("Times"),
+    Expr* prod = expr_new_function(expr_new_symbol(SYM_Times),
         (Expr*[]){ expr_copy((Expr*)a), binv }, 2);
     Expr* r = eval_and_free(prod);
     if (r && r->type == EXPR_INTEGER && r->data.integer != 0) return r;
@@ -4796,8 +4796,8 @@ static int km_build(const Expr* e, KernMap* km) {
         if (!u) goto fail;                       /* no common integer fundamental */
         snprintf(buf, sizeof buf, "$flk%d", km->ctr++);
         Expr* g  = expr_new_symbol(buf);
-        Expr* eu = expr_new_function(expr_new_symbol("Power"),
-            (Expr*[]){ expr_new_symbol("E"), expr_copy((Expr*)u) }, 2);
+        Expr* eu = expr_new_function(expr_new_symbol(SYM_Power),
+            (Expr*[]){ expr_new_symbol(SYM_E), expr_copy((Expr*)u) }, 2);
         if (!km_add_bwd(km, g, eu)) { goto fail; }
         for (size_t j = 0; j < xk.n; j++) {
             Expr* kr = km_int_ratio(xk.v[j]->data.function.args[1], u);
@@ -4805,7 +4805,7 @@ static int km_build(const Expr* e, KernMap* km) {
             expr_free(kr);
             Expr* repl = (k == 1)
                 ? expr_new_symbol(buf)
-                : expr_new_function(expr_new_symbol("Power"),
+                : expr_new_function(expr_new_symbol(SYM_Power),
                     (Expr*[]){ expr_new_symbol(buf), expr_new_integer(k) }, 2);
             if (!km_add_fwd(km, expr_copy((Expr*)xk.v[j]), repl)) goto fail;
         }
@@ -4891,9 +4891,9 @@ static Expr* flint_rational_normalize_core(const Expr* e) {
             r = num;
         } else {
             Expr* den = fmpz_mpoly_to_expr(fmpz_mpoly_q_denref(q), mctx, &fvars);
-            Expr* deninv = expr_new_function(expr_new_symbol("Power"),
+            Expr* deninv = expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ den, expr_new_integer(-1) }, 2);
-            r = expr_new_function(expr_new_symbol("Times"),
+            r = expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ num, deninv }, 2);
         }
         if (km.n) { Expr* rb = km_backward(r, &km); expr_free(r); r = rb; }
@@ -4953,7 +4953,7 @@ Expr* flint_rational_cancel(const Expr* e) {
 /* The theta of a bare Gaussian input (built once, never freed). */
 static const Expr* imag_unit_theta(void) {
     static Expr* imag = NULL;
-    if (!imag) imag = expr_new_function(expr_new_symbol("Complex"),
+    if (!imag) imag = expr_new_function(expr_new_symbol(SYM_Complex),
                           (Expr*[]){ expr_new_integer(0), expr_new_integer(1) }, 2);
     return imag;
 }
@@ -5343,11 +5343,11 @@ static Expr* kx_poly_to_expr(KxCtx* c, const gr_poly_t p) {
             fmpq_poly_get_coeff_fmpq(a, coords, 0);
             fmpq_poly_get_coeff_fmpq(b, coords, 1);
             coeff = fmpq_is_zero(b) ? expr_from_fmpq_local(a)
-                : expr_new_function(expr_new_symbol("Plus"),
+                : expr_new_function(expr_new_symbol(SYM_Plus),
                       (Expr*[]){ expr_from_fmpq_local(a),
-                                 expr_new_function(expr_new_symbol("Times"),
+                                 expr_new_function(expr_new_symbol(SYM_Times),
                                      (Expr*[]){ expr_from_fmpq_local(b),
-                                                expr_new_function(expr_new_symbol("Complex"),
+                                                expr_new_function(expr_new_symbol(SYM_Complex),
                                                     (Expr*[]){ expr_new_integer(0), expr_new_integer(1) }, 2) }, 2) }, 2);
             fmpq_clear(a); fmpq_clear(b);
         } else coeff = field_group_coeff(coords, c->n, c->theta);
@@ -5357,12 +5357,12 @@ static Expr* kx_poly_to_expr(KxCtx* c, const gr_poly_t p) {
         } else {
             Expr* xv = expr_new_symbol(c->xname);
             Expr* xp = (i == 1) ? xv
-                     : expr_new_function(expr_new_symbol("Power"),
+                     : expr_new_function(expr_new_symbol(SYM_Power),
                            (Expr*[]){ xv, expr_new_integer((int64_t)i) }, 2);
             if (coeff->type == EXPR_INTEGER && coeff->data.integer == 1) {
                 expr_free(coeff); term = xp;
             } else {
-                term = expr_new_function(expr_new_symbol("Times"),
+                term = expr_new_function(expr_new_symbol(SYM_Times),
                            (Expr*[]){ coeff, xp }, 2);
             }
         }
@@ -5371,7 +5371,7 @@ static Expr* kx_poly_to_expr(KxCtx* c, const gr_poly_t p) {
     nf_elem_clear(co, c->nf); fmpq_poly_clear(coords);
     Expr* r = (nt == 0) ? expr_new_integer(0)
             : (nt == 1) ? terms[0]
-            : expr_new_function(expr_new_symbol("Plus"), terms, nt);
+            : expr_new_function(expr_new_symbol(SYM_Plus), terms, nt);
     free(terms);
     return r;
 }
@@ -5628,12 +5628,12 @@ static Expr* kx_factored_expr(KxCtx* c, const Expr* e, KxRf* rf) {
                  gr_poly_mul_scalar(L + i, L + i, sc, c->gr) == GR_SUCCESS;
             fmpq_pow_si(k, s, ex[i]);
             fmpq_mul(ct, ct, k);
-            a[na++] = expr_new_function(expr_new_symbol("Power"),
+            a[na++] = expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ kx_poly_to_expr(c, L + i), expr_new_integer(-(int64_t)ex[i]) }, 2);
         }
         if (ok) {
             if (!fmpq_is_one(ct)) a[na++] = expr_from_fmpq_local(ct);
-            out = eval_and_free(expr_new_function(expr_new_symbol("Times"), a, na));
+            out = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), a, na));
         } else for (size_t i = 0; i < na; i++) expr_free(a[i]);
         free(a);
         GR_TMP_CLEAR(sc, c->gr);
@@ -5675,9 +5675,9 @@ static Expr* flint_field_reduce_core(const Expr* e) {
         if (den->type == EXPR_INTEGER && den->data.integer == 1) {
             expr_free(den); r = num;
         } else {
-            Expr* deninv = expr_new_function(expr_new_symbol("Power"),
+            Expr* deninv = expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ den, expr_new_integer(-1) }, 2);
-            r = expr_new_function(expr_new_symbol("Times"), (Expr*[]){ num, deninv }, 2);
+            r = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ num, deninv }, 2);
         }
         out = eval_and_free(r);
     }
@@ -5781,16 +5781,16 @@ Expr* flint_field_apart(const Expr* e, const Expr* var) {
             if (gr_poly_divrem(quo, rem, cur, P + i, K) != GR_SUCCESS) { ok = 0; break; }
             gr_poly_swap(cur, quo, K);
             if (gr_poly_length(rem, K) == 0) continue;
-            Expr* den = expr_new_function(expr_new_symbol("Power"),
+            Expr* den = expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ expr_copy(fl->data.function.args[i + 1]->data.function.args[0]),
                            expr_new_integer(-(int64_t)(ks[i] - d)) }, 2);
             if (nt == cap) { cap *= 2; terms = realloc(terms, cap * sizeof(Expr*)); }
-            terms[nt++] = expr_new_function(expr_new_symbol("Times"),
+            terms[nt++] = expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ kx_poly_to_expr(&c, rem), den }, 2);
         }
     }
     if (ok) out = nt == 0 ? expr_new_integer(0)
-                : eval_and_free(expr_new_function(expr_new_symbol("Plus"), terms, nt));
+                : eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), terms, nt));
     else for (size_t i = 0; i < nt; i++) expr_free(terms[i]);
     free(terms);
     if (P) for (size_t i = 0; i < nf; i++) { gr_poly_clear(P + i, K); gr_poly_clear(Pk + i, K); }
@@ -5893,12 +5893,12 @@ Expr* flint_apart_over_q(const Expr* R, const Expr* const* bases,
                 }
                 Expr* denom = (j == 1)
                     ? expr_copy((Expr*)bases[i])
-                    : expr_new_function(expr_new_symbol("Power"),
+                    : expr_new_function(expr_new_symbol(SYM_Power),
                           (Expr*[]){ expr_copy((Expr*)bases[i]),
                                      expr_new_integer(j) }, 2);
-                Expr* inv = expr_new_function(expr_new_symbol("Power"),
+                Expr* inv = expr_new_function(expr_new_symbol(SYM_Power),
                         (Expr*[]){ denom, expr_new_integer(-1) }, 2);
-                Expr* term = expr_new_function(expr_new_symbol("Times"),
+                Expr* term = expr_new_function(expr_new_symbol(SYM_Times),
                         (Expr*[]){ Aij, inv }, 2);
                 if (nterms == cap) { cap *= 2; terms = realloc(terms, cap * sizeof(Expr*)); }
                 terms[nterms++] = term;
@@ -5908,7 +5908,7 @@ Expr* flint_apart_over_q(const Expr* R, const Expr* const* bases,
 
         if (nterms == 0)      result = expr_new_integer(0);
         else if (nterms == 1) result = terms[0];
-        else result = expr_new_function(expr_new_symbol("Plus"), terms, nterms);
+        else result = expr_new_function(expr_new_symbol(SYM_Plus), terms, nterms);
         free(terms);
 
         fmpq_poly_clear(D);  fmpq_poly_clear(mi);  fmpq_poly_clear(g);
@@ -6002,7 +6002,7 @@ static void ga_free(GADetect* st) {
 static Expr* ga_expand(const Expr* base) {
     Expr* c = expr_copy((Expr*)base);
     Expr* args[1] = { c };
-    Expr* call = expr_new_function(expr_new_symbol("Expand"), args, 1);
+    Expr* call = expr_new_function(expr_new_symbol(SYM_Expand), args, 1);
     return eval_and_free(call);
 }
 
@@ -6141,7 +6141,7 @@ static Expr* ga_subst_in(const Expr* e, const GADetect* st) {
             if (st->gens[i].elim &&
                 strcmp(st->gens[i].base_exp->data.symbol.name, e->data.symbol.name) == 0) {
                 Expr* pa[2] = { expr_new_symbol(st->gens[i].name), expr_new_integer(st->gens[i].Q) };
-                return expr_new_function(expr_new_symbol("Power"), pa, 2);
+                return expr_new_function(expr_new_symbol(SYM_Power), pa, 2);
             }
         return expr_copy((Expr*)e);
     }
@@ -6158,12 +6158,12 @@ static Expr* ga_subst_in(const Expr* e, const GADetect* st) {
                     Expr* g = expr_new_symbol(st->gens[gi].name);
                     if (ge != 1) {
                         Expr* pa[2] = { g, expr_new_integer(ge) };
-                        g = expr_new_function(expr_new_symbol("Power"), pa, 2);
+                        g = expr_new_function(expr_new_symbol(SYM_Power), pa, 2);
                     }
                     if (st->gens[gi].scale) {
                         Expr* da[2] = { expr_copy(st->gens[gi].scale), expr_new_integer(-ge) };
-                        Expr* ta[2] = { g, expr_new_function(expr_new_symbol("Power"), da, 2) };
-                        g = expr_new_function(expr_new_symbol("Times"), ta, 2);
+                        Expr* ta[2] = { g, expr_new_function(expr_new_symbol(SYM_Power), da, 2) };
+                        g = expr_new_function(expr_new_symbol(SYM_Times), ta, 2);
                     }
                     return g;
                 }
@@ -6221,9 +6221,9 @@ static long ga_gen_dim(const GAGen* g) {
 static Expr* ga_radical_of(const GAGen* g) {
     Expr* base = g->is_rou ? expr_new_integer(-1)
                : expr_copy(g->base_orig ? g->base_orig : g->base_exp);
-    Expr* ex   = expr_new_function(expr_new_symbol("Rational"),
+    Expr* ex   = expr_new_function(expr_new_symbol(SYM_Rational),
                     (Expr*[]){ expr_new_integer(1), expr_new_integer(g->Q) }, 2);
-    return expr_new_function(expr_new_symbol("Power"), (Expr*[]){ base, ex }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ base, ex }, 2);
 }
 
 /* Replace every generator symbol ($galgN$) in `e` by its radical form. With
@@ -6236,7 +6236,7 @@ static Expr* ga_subst_back_ex(const Expr* e, const GADetect* st, int use_scale) 
                 Expr* r = ga_radical_of(&st->gens[i]);
                 if (use_scale && st->gens[i].scale) {
                     Expr* d = ga_subst_back_ex(st->gens[i].scale, st, use_scale);
-                    r = expr_new_function(expr_new_symbol("Times"), (Expr*[]){ d, r }, 2);
+                    r = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ d, r }, 2);
                 }
                 return r;
             }
@@ -6867,8 +6867,8 @@ Expr* flint_tower_reduce(const Expr* frac,
                 out = num;
             } else {
                 Expr* den = fmpz_mpoly_to_expr(fmpz_mpoly_q_denref(q), mctx, &fvars);
-                out = expr_new_function(expr_new_symbol("Times"),
-                    (Expr*[]){ num, expr_new_function(expr_new_symbol("Power"),
+                out = expr_new_function(expr_new_symbol(SYM_Times),
+                    (Expr*[]){ num, expr_new_function(expr_new_symbol(SYM_Power),
                         (Expr*[]){ den, expr_new_integer(-1) }, 2) }, 2);
             }
         }
@@ -6961,7 +6961,7 @@ static Expr* ga_den_factor(fmpz_mpoly_t Dc, const fmpz_mpoly_ctx_t pctx,
             m++;
         }
         if (m > 0)
-            fac[nf++] = expr_new_function(expr_new_symbol("Power"),
+            fac[nf++] = expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ expr_copy(g->base_orig ? g->base_orig : g->base_exp),
                            expr_new_integer(-m) }, 2);
     }
@@ -6975,11 +6975,11 @@ static Expr* ga_den_factor(fmpz_mpoly_t Dc, const fmpz_mpoly_ctx_t pctx,
                     *den_elim = 1;
         }
     if (!fmpz_mpoly_is_one(Dc, pctx))
-        fac[nf++] = expr_new_function(expr_new_symbol("Power"),
+        fac[nf++] = expr_new_function(expr_new_symbol(SYM_Power),
             (Expr*[]){ fmpz_mpoly_to_expr(Dc, pctx, pvars), expr_new_integer(-1) }, 2);
     if (nf == 0) return NULL;
     if (nf == 1) return fac[0];
-    return expr_new_function(expr_new_symbol("Times"), fac, nf);
+    return expr_new_function(expr_new_symbol(SYM_Times), fac, nf);
 }
 
 /* The parameter part of a generator-free polynomial A in mctx, as a pctx poly. */
@@ -7173,21 +7173,21 @@ static Expr* ga_canonical(const Expr* e, long maxdim, int eliminate, int atoms,
                         if (!es) continue;
                         const char* gname = P.st.gens[P.slot_gen[s]].name;
                         Expr* gp = (es == 1) ? expr_new_symbol(gname)
-                            : expr_new_function(expr_new_symbol("Power"),
+                            : expr_new_function(expr_new_symbol(SYM_Power),
                                 (Expr*[]){ expr_new_symbol(gname), expr_new_integer(es) }, 2);
-                        mon = mon ? expr_new_function(expr_new_symbol("Times"), (Expr*[]){ mon, gp }, 2) : gp;
+                        mon = mon ? expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ mon, gp }, 2) : gp;
                     }
-                    terms[nt++] = mon ? expr_new_function(expr_new_symbol("Times"),
+                    terms[nt++] = mon ? expr_new_function(expr_new_symbol(SYM_Times),
                                             (Expr*[]){ coeffe, mon }, 2)
                                       : coeffe;
                 }
                 Expr* numer = (nt == 0) ? expr_new_integer(0)
                             : (nt == 1) ? terms[0]
-                            : expr_new_function(expr_new_symbol("Plus"), terms, nt);
+                            : expr_new_function(expr_new_symbol(SYM_Plus), terms, nt);
                 free(terms);
 
                 Expr* df = ga_den_factor(Dc, pctx, &pvars, &P, den_elim);
-                Expr* frac = df ? expr_new_function(expr_new_symbol("Times"),
+                Expr* frac = df ? expr_new_function(expr_new_symbol(SYM_Times),
                                       (Expr*[]){ numer, df }, 2)
                                 : numer;
                 Expr* back = ga_subst_back_ex(frac, &P.st, 0);
@@ -7288,8 +7288,8 @@ Expr* flint_algebraic_field_together(const Expr* e) {
             r = num;
         } else {
             Expr* den = fmpz_mpoly_to_expr(fmpz_mpoly_q_denref(q), mctx, &fvars);
-            r = expr_new_function(expr_new_symbol("Times"),
-                (Expr*[]){ num, expr_new_function(expr_new_symbol("Power"),
+            r = expr_new_function(expr_new_symbol(SYM_Times),
+                (Expr*[]){ num, expr_new_function(expr_new_symbol(SYM_Power),
                     (Expr*[]){ den, expr_new_integer(-1) }, 2) }, 2);
         }
         Expr* back = ga_subst_back(r, &st);
@@ -8234,7 +8234,7 @@ static const Expr* fg_field_images_dep(Expr* const* atoms, size_t na, int* dep) 
     Expr** keyargs = malloc(sizeof(Expr*) * (na ? na : 1));
     if (!keyargs) return NULL;
     for (size_t i = 0; i < na; i++) keyargs[i] = expr_copy(atoms[i]);
-    Expr* key = expr_new_function(expr_new_symbol("List"), keyargs, na);
+    Expr* key = expr_new_function(expr_new_symbol(SYM_List), keyargs, na);
     /* expr_new_function consumes keyargs' elements on success only, so a failure
      * here still owns the na copies made above. */
     if (!key) {
@@ -8341,13 +8341,13 @@ static Expr* fg_prod_expr(Expr* const* atoms, const slong* e, size_t k) {
         Expr* a = expr_copy(atoms[i]);
         if (e[i] > 1) {
             Expr* pw[2] = { a, expr_new_integer((int64_t)e[i]) };
-            a = expr_new_function(expr_new_symbol("Power"), pw, 2);
+            a = expr_new_function(expr_new_symbol(SYM_Power), pw, 2);
         }
         f[nf++] = a;
     }
     Expr* r = (nf == 0) ? expr_new_integer(1)
             : (nf == 1) ? f[0]
-            : expr_new_function(expr_new_symbol("Times"), f, nf);
+            : expr_new_function(expr_new_symbol(SYM_Times), f, nf);
     free(f);
     return r;
 }
@@ -8618,12 +8618,12 @@ static Expr* fg_render_coords(const FgRender* R, const Expr* coords) {
                 terms[nt++] = c;
             } else {
                 Expr* mt[2] = { c, expr_copy(R->prod[m]) };
-                terms[nt++] = expr_new_function(expr_new_symbol("Times"), mt, 2);
+                terms[nt++] = expr_new_function(expr_new_symbol(SYM_Times), mt, 2);
             }
         }
         out = (nt == 0) ? expr_new_integer(0)
             : (nt == 1) ? terms[0]
-            : expr_new_function(expr_new_symbol("Plus"), terms, nt);
+            : expr_new_function(expr_new_symbol(SYM_Plus), terms, nt);
         free(terms);
     }
     fmpq_mat_clear(v); fmpq_mat_clear(w);
@@ -8666,14 +8666,14 @@ static Expr* fg_expand_algnum(const Expr* e) {
             Expr* tp = expr_copy((Expr*)th);
             if (i > 1) {
                 Expr* pw[2] = { tp, expr_new_integer((int64_t)i) };
-                tp = expr_new_function(expr_new_symbol("Power"), pw, 2);
+                tp = expr_new_function(expr_new_symbol(SYM_Power), pw, 2);
             }
             Expr* mt[2] = { expr_copy((Expr*)ci), tp };
-            terms[nt++] = expr_new_function(expr_new_symbol("Times"), mt, 2);
+            terms[nt++] = expr_new_function(expr_new_symbol(SYM_Times), mt, 2);
         }
         Expr* r = (nt == 0) ? expr_new_integer(0)
                 : (nt == 1) ? terms[0]
-                : expr_new_function(expr_new_symbol("Plus"), terms, nt);
+                : expr_new_function(expr_new_symbol(SYM_Plus), terms, nt);
         free(terms);
         return r;
     }
@@ -9020,9 +9020,9 @@ static Expr* uni_term(const fmpz_t coeff, const Expr* var, int deg) {
     if (deg == 0) return c;
     Expr* pw = (deg == 1)
         ? expr_copy((Expr*)var)
-        : expr_new_function(expr_new_symbol("Power"),
+        : expr_new_function(expr_new_symbol(SYM_Power),
               (Expr*[]){ expr_copy((Expr*)var), expr_new_integer(deg) }, 2);
-    return expr_new_function(expr_new_symbol("Times"), (Expr*[]){ c, pw }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ c, pw }, 2);
 }
 
 /* One primitive fmpz_poly factor -> (unevaluated) Plus Expr in `var`. */
@@ -9041,7 +9041,7 @@ static Expr* uni_poly_to_expr(const fmpz_poly_t f, const Expr* var) {
     Expr* out;
     if (nt == 0)      out = expr_new_integer(0);
     else if (nt == 1) out = terms[0];
-    else              out = expr_new_function(expr_new_symbol("Plus"), terms, nt);
+    else              out = expr_new_function(expr_new_symbol(SYM_Plus), terms, nt);
     free(terms);
     return out;
 }
@@ -9139,12 +9139,12 @@ static Expr* flint_univariate_factor(const Expr* P, const Expr* var) {
             Expr* be = uni_poly_to_expr(fac->p + i, var);
             slong e = fac->exp[i];
             factors[nt++] = e == 1 ? be
-                : expr_new_function(expr_new_symbol("Power"),
+                : expr_new_function(expr_new_symbol(SYM_Power),
                       (Expr*[]){ be, expr_new_integer((int64_t)e) }, 2);
         }
         if (nt == 0)      out = expr_new_integer(1);
         else if (nt == 1) out = factors[0];
-        else              out = expr_new_function(expr_new_symbol("Times"), factors, nt);
+        else              out = expr_new_function(expr_new_symbol(SYM_Times), factors, nt);
         free(factors);
         fmpz_poly_factor_clear(fac);
         fmpz_poly_clear(G);

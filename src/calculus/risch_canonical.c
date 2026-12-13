@@ -6,6 +6,7 @@
  */
 
 #include "risch_canonical.h"
+#include "sym_names.h"
 
 #include "expr.h"
 #include "eval.h"
@@ -39,14 +40,14 @@ static Expr* rc_call2(const char* head, Expr* a, Expr* b) {
     return rc_fn(head, (Expr*[]){ a, b }, 2);
 }
 static Expr* rc_times(Expr* a, Expr* b) {
-    return expr_new_function(expr_new_symbol("Times"), (Expr*[]){ a, b }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ a, b }, 2);
 }
 static Expr* rc_pow(Expr* a, long n) {
-    return expr_new_function(expr_new_symbol("Power"),
+    return expr_new_function(expr_new_symbol(SYM_Power),
         (Expr*[]){ a, expr_new_integer(n) }, 2);
 }
 static Expr* rc_neg(Expr* a) {
-    return expr_new_function(expr_new_symbol("Times"),
+    return expr_new_function(expr_new_symbol(SYM_Times),
         (Expr*[]){ expr_new_integer(-1), a }, 2);
 }
 /* d p / d t (ordinary partial derivative w.r.t. the monomial variable). */
@@ -55,7 +56,7 @@ static Expr* rc_ddt(const Expr* p, const Expr* t) {
 }
 /* Expand[a - b], adopting neither (copies). */
 static Expr* rc_sub_expand(const Expr* a, const Expr* b) {
-    Expr* diff = expr_new_function(expr_new_symbol("Plus"),
+    Expr* diff = expr_new_function(expr_new_symbol(SYM_Plus),
         (Expr*[]){ rc_cp(a), rc_neg(rc_cp(b)) }, 2);
     return rc_call1("Expand", rc_eval_adopt(diff));
 }
@@ -233,7 +234,7 @@ static Expr* builtin_risch_splitfactor(Expr* res) {
     Expr* pn = NULL; Expr* ps = NULL;
     risch_split_factor(p, t, &d, &pn, &ps);
     risch_deriv_free(&d);
-    return expr_new_function(expr_new_symbol("List"), (Expr*[]){ pn, ps }, 2);
+    return expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ pn, ps }, 2);
 }
 
 /* Risch`SplitSquarefreeFactor[p, t, deriv] -> {{N_1,...}, {S_1,...}}.
@@ -258,10 +259,10 @@ static Expr* builtin_risch_splitsquarefree(Expr* res) {
     free(facs);
     risch_deriv_free(&d);
 
-    Expr* Nlist = expr_new_function(expr_new_symbol("List"), Ns, m);
-    Expr* Slist = expr_new_function(expr_new_symbol("List"), Ss, m);
+    Expr* Nlist = expr_new_function(expr_new_symbol(SYM_List), Ns, m);
+    Expr* Slist = expr_new_function(expr_new_symbol(SYM_List), Ss, m);
     free(Ns); free(Ss);
-    return expr_new_function(expr_new_symbol("List"),
+    return expr_new_function(expr_new_symbol(SYM_List),
         (Expr*[]){ Nlist, Slist }, 2);
 }
 
@@ -272,7 +273,7 @@ static Expr* builtin_risch_canonicalrep(Expr* res) {
     Expr* fp = NULL; Expr* fs = NULL; Expr* fn = NULL;
     risch_canonical_representation(f, t, &d, &fp, &fs, &fn);
     risch_deriv_free(&d);
-    return expr_new_function(expr_new_symbol("List"), (Expr*[]){ fp, fs, fn }, 3);
+    return expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ fp, fs, fn }, 3);
 }
 
 /* Risch`PolyDivide[a, b, t] -> {q, r} with a = q b + r, deg_t(r) < deg_t(b). */
@@ -284,7 +285,7 @@ static Expr* builtin_risch_polydivide(Expr* res) {
     if (t->type != EXPR_SYMBOL) return NULL;
     Expr* q = NULL; Expr* r = NULL;
     if (!risch_field_divmod_t(a, b, t, &q, &r)) return NULL;   /* b == 0 */
-    return expr_new_function(expr_new_symbol("List"), (Expr*[]){ q, r }, 2);
+    return expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ q, r }, 2);
 }
 
 /* Risch`FieldGCD[a, b, t] -> monic-in-t gcd of a, b over k = C(other vars). */
@@ -316,7 +317,7 @@ static Expr* builtin_risch_numden(Expr* res) {
     if (t->type != EXPR_SYMBOL) return NULL;
     Expr* a = NULL; Expr* den = NULL;
     risch_field_num_den_t(f, t, &a, &den);
-    return expr_new_function(expr_new_symbol("List"), (Expr*[]){ a, den }, 2);
+    return expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ a, den }, 2);
 }
 
 /* Risch`ExtendedEuclidean[a, b, t] -> {g, u, v} with u a + v b = g in k[t]. */
@@ -328,7 +329,7 @@ static Expr* builtin_risch_xgcd(Expr* res) {
     if (t->type != EXPR_SYMBOL) return NULL;
     Expr* g = NULL; Expr* u = NULL; Expr* v = NULL;
     risch_field_xgcd_t(a, b, t, &g, &u, &v);
-    return expr_new_function(expr_new_symbol("List"), (Expr*[]){ g, u, v }, 3);
+    return expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ g, u, v }, 3);
 }
 
 /* Risch`Diophantine[dn, ds, r, t] -> {b, c} with b dn + c ds = r, deg_t(b) <
@@ -342,7 +343,7 @@ static Expr* builtin_risch_diophantine(Expr* res) {
     if (t->type != EXPR_SYMBOL) return NULL;
     Expr* b = NULL; Expr* c = NULL;
     risch_field_diophantine_t(dn, ds, r, t, &b, &c);
-    return expr_new_function(expr_new_symbol("List"), (Expr*[]){ b, c }, 2);
+    return expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ b, c }, 2);
 }
 
 /* Risch`PolynomialReduce[p, t, deriv] -> {q, r} with p = D[q] + r,
@@ -354,7 +355,7 @@ static Expr* builtin_risch_polynomialreduce(Expr* res) {
     bool ok = risch_field_polynomial_reduce(p, t, &d, &q, &r);
     risch_deriv_free(&d);
     if (!ok) return NULL;
-    return expr_new_function(expr_new_symbol("List"), (Expr*[]){ q, r }, 2);
+    return expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ q, r }, 2);
 }
 
 /* Risch`NormalQ / Risch`SpecialQ. */

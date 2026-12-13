@@ -64,14 +64,14 @@ static Expr* eval_others_at_alpha(Expr* P, Expr** vars, size_t v_count,
             expr_copy(vars[i]),
             expr_new_integer(alpha)
         };
-        rules[idx++] = expr_new_function(expr_new_symbol("Rule"),
+        rules[idx++] = expr_new_function(expr_new_symbol(SYM_Rule),
                                          rule_args, 2);
     }
-    Expr* rules_list = expr_new_function(expr_new_symbol("List"),
+    Expr* rules_list = expr_new_function(expr_new_symbol(SYM_List),
                                          rules, n_rules);
     free(rules);
     Expr* call_args[2] = { expr_copy(P), rules_list };
-    Expr* call = expr_new_function(expr_new_symbol("ReplaceAll"),
+    Expr* call = expr_new_function(expr_new_symbol(SYM_ReplaceAll),
                                    call_args, 2);
     Expr* image = evaluate(call);
     expr_free(call);
@@ -256,14 +256,14 @@ static Expr* factor_roots(Expr* P, Expr** vars, size_t v_count) {
         for (size_t j = 0; j < num_c; j++) {
             int64_t c = c_vals[j];
             Expr* R = expr_new_integer(c);
-            Expr* x_minus_R = eval_and_free(expr_new_function(expr_new_symbol("Plus"), (Expr*[]){expr_copy(x), expr_new_integer(-c)}, 2));
+            Expr* x_minus_R = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){expr_copy(x), expr_new_integer(-c)}, 2));
             Expr* Q = exact_poly_div(P, x_minus_R, vars, v_count);
             
             if (Q) {
                 Expr* f_Q = heuristic_factor(Q);
                 expr_free(Q);
                 expr_free(R);
-                return eval_and_free(expr_new_function(expr_new_symbol("Times"), (Expr*[]){x_minus_R, f_Q}, 2));
+                return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){x_minus_R, f_Q}, 2));
             }
             expr_free(x_minus_R);
             expr_free(R);
@@ -271,17 +271,17 @@ static Expr* factor_roots(Expr* P, Expr** vars, size_t v_count) {
             for (size_t k = 0; k < v_count; k++) {
                 if (i == k) continue;
                 Expr* y = vars[k];
-                Expr* term = (c == 1) ? expr_copy(y) : ((c == -1) ? eval_and_free(expr_new_function(expr_new_symbol("Times"), (Expr*[]){expr_new_integer(-1), expr_copy(y)}, 2)) : eval_and_free(expr_new_function(expr_new_symbol("Times"), (Expr*[]){expr_new_integer(c), expr_copy(y)}, 2)));
+                Expr* term = (c == 1) ? expr_copy(y) : ((c == -1) ? eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){expr_new_integer(-1), expr_copy(y)}, 2)) : eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){expr_new_integer(c), expr_copy(y)}, 2)));
                 
-                Expr* neg_term = eval_and_free(expr_new_function(expr_new_symbol("Times"), (Expr*[]){expr_new_integer(-1), expr_copy(term)}, 2));
-                Expr* x_minus_y = eval_and_free(expr_new_function(expr_new_symbol("Plus"), (Expr*[]){expr_copy(x), neg_term}, 2));
+                Expr* neg_term = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){expr_new_integer(-1), expr_copy(term)}, 2));
+                Expr* x_minus_y = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){expr_copy(x), neg_term}, 2));
                 
                 Expr* Q2 = exact_poly_div(P, x_minus_y, vars, v_count);
                 if (Q2) {
                     Expr* f_Q2 = heuristic_factor(Q2);
                     expr_free(Q2);
                     expr_free(term);
-                    return eval_and_free(expr_new_function(expr_new_symbol("Times"), (Expr*[]){x_minus_y, f_Q2}, 2));
+                    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){x_minus_y, f_Q2}, 2));
                 }
                 expr_free(x_minus_y);
                 expr_free(term);

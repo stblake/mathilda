@@ -683,7 +683,7 @@ static Expr* stream_multi_field(Expr* res) {
         parts[i] = expr_new_function(expr_copy(res->data.function.head), a, n);
         free(a);
     }
-    Expr* show = expr_new_function(expr_new_symbol("Show"), parts, nf);
+    Expr* show = expr_new_function(expr_new_symbol(SYM_Show), parts, nf);
     free(parts);
     Expr* r = evaluate(show);
     expr_free(show);

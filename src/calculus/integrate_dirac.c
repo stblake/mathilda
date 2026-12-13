@@ -49,7 +49,7 @@ static int dirac_deriv_order(const Expr* e) {
         d->data.function.arg_count != 1) return 0;
     const Expr* n = d->data.function.args[0];
     const Expr* f = h->data.function.args[0];
-    if (f->type != EXPR_SYMBOL || strcmp(f->data.symbol.name, "DiracDelta") != 0) return 0;
+    if (f->type != EXPR_SYMBOL || f->data.symbol.name != SYM_DiracDelta) return 0;
     if (n->type != EXPR_INTEGER || n->data.integer < 1 || n->data.integer > 64) return 0;
     return (int)n->data.integer;
 }
@@ -194,7 +194,7 @@ static Expr* roots_in(const Expr* g, const Expr* x, const Expr* lo, const Expr* 
     Expr* rargs[3] = { sys, cp(x), mk_sym("Reals") };
     Expr* red = eval_take(mk_fn("Reduce", rargs, 3));
     Expr* out = NULL;
-    if (red->type == EXPR_SYMBOL && strcmp(red->data.symbol.name, "False") == 0) {
+    if (red->type == EXPR_SYMBOL && red->data.symbol.name == SYM_False) {
         out = mk_fn("List", NULL, 0);                       /* no root */
     } else {
         bool is_or = head_name_is(red, "Or");
@@ -374,7 +374,7 @@ Expr* integrate_dirac_try(Expr* f, Expr* x, Expr* a, Expr* b) {
     for (size_t i = 0; i < nsift; i++) parts[np++] = sifted[i];
     if (nrem > 0) {
         Expr* rem_sum = (nrem == 1) ? remain[0]
-                        : eval_take(expr_new_function(expr_new_symbol("Plus"),
+                        : eval_take(expr_new_function(expr_new_symbol(SYM_Plus),
                                                       remain, nrem));
         Expr* listargs[3] = { cp(x), cp(a), cp(b) };
         Expr* rng = mk_fn("List", listargs, 3);
@@ -383,7 +383,7 @@ Expr* integrate_dirac_try(Expr* f, Expr* x, Expr* a, Expr* b) {
     free(sifted); free(remain);
 
     Expr* result = (np == 1) ? parts[0]
-                   : eval_take(expr_new_function(expr_new_symbol("Plus"), parts, np));
+                   : eval_take(expr_new_function(expr_new_symbol(SYM_Plus), parts, np));
     free(parts);
     expr_free(fe);
     return result;

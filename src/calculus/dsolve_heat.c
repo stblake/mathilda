@@ -156,9 +156,9 @@ Expr* dsolve_heat_run(DSolveProblem* P) {
             Expr* integrand = mul(fk, gauss);
             Expr* iter = expr_new_function(expr_new_symbol(SYM_List),
                              (Expr*[]){ expr_new_symbol(K),
-                                        expr_new_function(expr_new_symbol("Times"),
-                                            (Expr*[]){ expr_new_integer(-1), expr_new_symbol("Infinity") }, 2),
-                                        expr_new_symbol("Infinity") }, 3);
+                                        expr_new_function(expr_new_symbol(SYM_Times),
+                                            (Expr*[]){ expr_new_integer(-1), expr_new_symbol(SYM_Infinity) }, 2),
+                                        expr_new_symbol(SYM_Infinity) }, 3);
             /* build Integrate[...] RAW so the improper Gaussian is not attempted here */
             Expr* integral = expr_new_function(expr_new_symbol(SYM_Integrate),
                                  (Expr*[]){ integrand, iter }, 2);

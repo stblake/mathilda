@@ -563,7 +563,7 @@ static Expr* filter_solutions(Expr* lst, Expr* expr, bool reals_only) {
 static Expr* nsolve_hide_params(const Expr* e, Expr*** pairs, size_t* n, size_t* cap) {
     if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
     if (e->data.function.head->type == EXPR_SYMBOL &&
-        strcmp(e->data.function.head->data.symbol.name, "C") == 0 &&
+        e->data.function.head->data.symbol.name == SYM_C &&
         e->data.function.arg_count == 1 &&
         e->data.function.args[0]->type == EXPR_INTEGER) {
         for (size_t i = 0; i < *n; i++)

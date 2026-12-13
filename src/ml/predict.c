@@ -251,7 +251,7 @@ static Expr* ml_make_model(const char* method, Expr* params, size_t dim, size_t 
         expr_free(args[0]); expr_free(args[1]); expr_free(args[2]); expr_free(args[3]);
         return NULL;
     }
-    return expr_new_function(expr_new_symbol("PredictorFunction"), args, 4);
+    return expr_new_function(expr_new_symbol(SYM_PredictorFunction), args, 4);
 }
 
 static Expr* ml_make_predictor(const char* method, const double* coef, size_t dim) {
@@ -729,7 +729,7 @@ static Expr* ml_make_reducer(const char* method, const double* mean,
     if (!a[0] || !a[1] || !a[2] || !a[3]) {
         expr_free(a[0]); expr_free(a[1]); expr_free(a[2]); expr_free(a[3]); return NULL;
     }
-    return expr_new_function(expr_new_symbol("DimensionReducerFunction"), a, 4);
+    return expr_new_function(expr_new_symbol(SYM_DimensionReducerFunction), a, 4);
 }
 
 /* DimensionReduction[data, k]. Wolfram's split is kept: DimensionReduce returns the

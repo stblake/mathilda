@@ -440,7 +440,7 @@ static Expr* dd_eval_bounded(Expr* call) {
     if (left <= 0.0) return eval_take(call);          /* unbounded */
     Expr* guarded = expr_new_function(
         expr_new_symbol(SYM_CPUTimeConstrained),
-        (Expr*[]){ call, expr_new_real(left), expr_new_symbol("$Aborted") }, 3);
+        (Expr*[]){ call, expr_new_real(left), expr_new_symbol(SYM_DollarAborted) }, 3);
     Expr* out = eval_take(guarded);                   /* consumes guarded */
     if (out && out->type == EXPR_SYMBOL
         && out->data.symbol.name == SYM_DollarAborted) {

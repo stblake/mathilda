@@ -99,7 +99,7 @@ Expr* builtin_qpochhammer(Expr* res) {
          * two-argument kernels; an exact q stays symbolic, as the
          * two-argument (a; q)_inf does. */
         if (!flint_num_call_inexact(res)) return NULL;
-        return eval_and_free(expr_new_function(expr_new_symbol("QPochhammer"),
+        return eval_and_free(expr_new_function(expr_new_symbol(SYM_QPochhammer),
                    (Expr*[]){ expr_copy(a[0]), expr_copy(a[0]) }, 2));
     }
 

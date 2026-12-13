@@ -432,7 +432,7 @@ static Expr* lie_xy_list(const char* xv, const char* Yn) {
 /* Evaluate e and test whether it is the symbol True; e consumed. */
 static bool lie_ev_trueQ(Expr* e) {
     Expr* v = eval_and_free(e);
-    Expr* T = expr_new_symbol("True");
+    Expr* T = expr_new_symbol(SYM_True);
     bool t = expr_eq(v, T);
     expr_free(v); expr_free(T);
     return t;
@@ -489,7 +489,7 @@ static Expr* lie_linear(const Expr* omega, const char* xv, const char* Yn, const
         (Expr*[]){ expr_new_symbol(a[0]),expr_new_symbol(a[1]),expr_new_symbol(a[2]),
                    expr_new_symbol(a[3]),expr_new_symbol(a[4]),expr_new_symbol(a[5]) }, 6);
     Expr* M = eval_and_free(expr_new_function(expr_new_symbol("Outer"),
-                  (Expr*[]){ expr_new_symbol("Coefficient"), forms, vars }, 3)); /* consumes forms, vars */
+                  (Expr*[]){ expr_new_symbol(SYM_Coefficient), forms, vars }, 3)); /* consumes forms, vars */
     if (!ds_free_of(M, xv) || !ds_free_of(M, Yn)) { expr_free(M); return NULL; }  /* not a clean system */
     Expr* ns = eval_and_free(ds_call1("NullSpace", M));              /* consumes M */
 
@@ -586,7 +586,7 @@ static Expr* lie_poly_symmetry(const Expr* omega, int degree,
     free(csym);
 
     Expr* M = eval_and_free(expr_new_function(expr_new_symbol("Outer"),
-                  (Expr*[]){ expr_new_symbol("Coefficient"), forms, vars }, 3)); /* consumes forms, vars */
+                  (Expr*[]){ expr_new_symbol(SYM_Coefficient), forms, vars }, 3)); /* consumes forms, vars */
     if (!ds_free_of(M, xv) || !ds_free_of(M, Yn)) { expr_free(M); return NULL; }  /* not a clean system */
     Expr* ns = eval_and_free(ds_call1("NullSpace", M));              /* consumes M */
 
@@ -1157,7 +1157,7 @@ static Expr* lie_chi(const Expr* omega, const char* xv, const char* Yn, const ch
         Expr* cvec = expr_new_function(expr_new_symbol(SYM_List), cargs, nmon);
         free(cargs);
         Expr* M = eval_and_free(expr_new_function(expr_new_symbol("Outer"),
-                        (Expr*[]){ expr_new_symbol("Coefficient"), forms, cvec }, 3));
+                        (Expr*[]){ expr_new_symbol(SYM_Coefficient), forms, cvec }, 3));
         Expr* ns = eval_and_free(ds_call1("NullSpace", M));
 
         /* 10. Reconstruct the nonzero chi candidates and integrate them SIMPLEST-FIRST

@@ -52,13 +52,13 @@ Expr* builtin_product_logsum(Expr* res) {
     if (!prod_has_symbolic_power(f, var)) return NULL;
 
     /* L = PowerExpand[Log[f]]. */
-    Expr* logf = expr_new_function(expr_new_symbol("Log"),
+    Expr* logf = expr_new_function(expr_new_symbol(SYM_Log),
                      (Expr*[]){ expr_copy(f) }, 1);
     Expr* L = prod_eval("PowerExpand", (Expr*[]){ logf }, 1);   /* adopts logf */
 
     /* If Log did not decompose (L is still literally Log[f]), give up -- the
      * Sum would just churn. */
-    Expr* logf_ref = expr_new_function(expr_new_symbol("Log"),
+    Expr* logf_ref = expr_new_function(expr_new_symbol(SYM_Log),
                          (Expr*[]){ expr_copy(f) }, 1);
     bool undecomposed = expr_eq(L, logf_ref);
     expr_free(logf_ref);
@@ -74,7 +74,7 @@ Expr* builtin_product_logsum(Expr* res) {
     if (head_sym_is(S, "Sum") || !prod_free_of(S, var)) { expr_free(S); return NULL; }
 
     /* Result = Exp[S]. */
-    Expr* out = expr_new_function(expr_new_symbol("Exp"), (Expr*[]){ S }, 1); /* adopts S */
+    Expr* out = expr_new_function(expr_new_symbol(SYM_Exp), (Expr*[]){ S }, 1); /* adopts S */
     Expr* r = evaluate(out);
     expr_free(out);
     return r;

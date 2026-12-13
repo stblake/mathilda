@@ -113,10 +113,10 @@ static Expr* try_sinh_family(Expr* f, Expr* var, Expr* imin) {
     if (c->type == EXPR_INTEGER && c->data.integer == 0) { expr_free(c); return NULL; }
 
     /* Sinh[Pi Sqrt[c]] / (Pi Sqrt[c]). */
-    Expr* sq = expr_new_function(expr_new_symbol("Sqrt"), (Expr*[]){ c }, 1);  /* adopts c */
+    Expr* sq = expr_new_function(expr_new_symbol(SYM_Sqrt), (Expr*[]){ c }, 1);  /* adopts c */
     Expr* pisq = expr_new_function(expr_new_symbol(SYM_Times),
-                     (Expr*[]){ expr_new_symbol("Pi"), expr_copy(sq) }, 2);
-    Expr* sinh = expr_new_function(expr_new_symbol("Sinh"),
+                     (Expr*[]){ expr_new_symbol(SYM_Pi), expr_copy(sq) }, 2);
+    Expr* sinh = expr_new_function(expr_new_symbol(SYM_Sinh),
                      (Expr*[]){ expr_copy(pisq) }, 1);
     Expr* out = prod_div(sinh, pisq);
     expr_free(sinh); expr_free(pisq); expr_free(sq);
@@ -154,7 +154,7 @@ Expr* builtin_product_infinite(Expr* res) {
 
     Expr* rule = expr_new_function(expr_new_symbol(SYM_Rule),
                      (Expr*[]){ expr_copy(U), expr_new_symbol(SYM_Infinity) }, 2);
-    Expr* lim = expr_new_function(expr_new_symbol("Limit"),
+    Expr* lim = expr_new_function(expr_new_symbol(SYM_Limit),
                     (Expr*[]){ CF, rule }, 2);   /* adopts CF */
     Expr* out = evaluate(lim);
     expr_free(lim);

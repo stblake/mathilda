@@ -696,7 +696,7 @@ static Expr* normalize_radicals(const Expr* e, const Expr* x, const Expr* as) {
     if (head_name_is(e, "Power") && e->data.function.arg_count == 2 &&
         is_frac_exponent(e->data.function.args[1]) &&
         contains_symbol(e->data.function.args[0], x)) {
-        Expr* real_x = mk_fn2("Element", cp(x), expr_new_symbol("Reals"));
+        Expr* real_x = mk_fn2("Element", cp(x), expr_new_symbol(SYM_Reals));
         Expr* real_as = as ? mk_fn2("And", real_x, cp(as)) : real_x;
         Expr* s = eval_take(mk_fn2("Simplify", cp(e), real_as));
         if (s && contains_head(s, "Abs")) return s;
@@ -872,7 +872,7 @@ static Expr* integrate_piece(const Expr* piece, const Expr* x,
     Expr* spec = mk_fn("List", (Expr*[]){ cp(ix), cp(ip_lo), cp(ip_hi) }, 3);
     Expr* call;
     if (as) {
-        Expr* opt = mk_fn2("Rule", expr_new_symbol("Assumptions"), cp(as));
+        Expr* opt = mk_fn2("Rule", expr_new_symbol(SYM_Assumptions), cp(as));
         call = mk_fn("Integrate", (Expr*[]){ cp(ip), spec, opt }, 3);
     } else {
         call = mk_fn("Integrate", (Expr*[]){ cp(ip), spec }, 2);

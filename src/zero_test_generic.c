@@ -150,7 +150,7 @@ int zt_gen_zero_at(const ZtGenSampler* g, size_t k, const Expr* e) {
         Expr** rules = (Expr**)malloc(sizeof(Expr*) * g->n_atoms);
         for (size_t i = 0; i < g->n_atoms; i++)
             rules[i] = zg_fn2("Rule", expr_copy(g->atoms[i]), expr_copy(g->pts[k][i]));
-        Expr* rl = expr_new_function(expr_new_symbol("List"), rules, g->n_atoms);
+        Expr* rl = expr_new_function(expr_new_symbol(SYM_List), rules, g->n_atoms);
         free(rules);
         v = eval_and_free(internal_replace_all((Expr*[]){ expr_copy((Expr*)e), rl }, 2));
     }

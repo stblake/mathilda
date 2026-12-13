@@ -173,7 +173,7 @@ static bool opts_factorable(Expr* const* opts, size_t n, SpfWant* want) {
         const Expr* l = r->data.function.args[0];
         const Expr* v = r->data.function.args[1];
         if (l->type != EXPR_SYMBOL || l->data.symbol.name != SYM_Method) return false;
-        if (v->type == EXPR_SYMBOL && strcmp(v->data.symbol.name, "Automatic") == 0) continue;
+        if (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic) continue;
         if (is_str(v, "Multifrontal")) { *want = SPF_WANT_LU; continue; }
         if (is_str(v, "Cholesky")) { *want = SPF_WANT_CHOL; continue; }
         return false;
@@ -216,7 +216,7 @@ static MpfrLU* mp_factor_of(const Expr* m, int64_t n, Expr* const* opts, size_t 
  * symbolic entries): the singularity test behind LinearSolve::sing1. */
 static bool exact_rank_deficient(const Expr* m, int64_t n) {
     Expr* a[1] = { expr_copy((Expr*)m) };
-    Expr* call = expr_new_function(expr_new_symbol("MatrixRank"), a, 1);
+    Expr* call = expr_new_function(expr_new_symbol(SYM_MatrixRank), a, 1);
     Expr* r = evaluate(call);
     expr_free(call);
     bool def = r && r->type == EXPR_INTEGER && r->data.integer < n;
@@ -236,8 +236,8 @@ static Expr* evaluate_owned(Expr* e) {
 /* True when some entry of m is not a number (MatrixQ[m, NumericQ] fails):
  * the reference factors such a matrix symbolically at construction. */
 static bool has_symbolic_entry(const Expr* m) {
-    Expr* a[2] = { expr_copy((Expr*)m), expr_new_symbol("NumericQ") };
-    Expr* r = evaluate_owned(expr_new_function(expr_new_symbol("MatrixQ"), a, 2));
+    Expr* a[2] = { expr_copy((Expr*)m), expr_new_symbol(SYM_NumericQ) };
+    Expr* r = evaluate_owned(expr_new_function(expr_new_symbol(SYM_MatrixQ), a, 2));
     bool numeric = r && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_True;
     expr_free(r);
     return !numeric;
@@ -247,7 +247,7 @@ static bool has_symbolic_entry(const Expr* m) {
  * repeat construction's ::sing), or NULL unless it answers {lu, perm, c}. */
 static Expr* symbolic_lu(const Expr* m, bool quiet) {
     Expr* a[1] = { expr_copy((Expr*)m) };
-    Expr* call = expr_new_function(expr_new_symbol("LUDecomposition"), a, 1);
+    Expr* call = expr_new_function(expr_new_symbol(SYM_LUDecomposition), a, 1);
     if (quiet) {
         Expr* q[1] = { call };
         call = expr_new_function(expr_new_symbol("Quiet"), q, 1);
@@ -428,11 +428,11 @@ static Expr* solve_afresh(const Expr* m, char mode, const Expr* b, const Expr* o
     a[0] = mode == 'N' ? expr_copy((Expr*)m) : mode_matrix(m, mode);
     a[1] = expr_copy((Expr*)b);
     for (size_t i = 0; i < no; i++) a[2 + i] = expr_copy(ol->data.function.args[i]);
-    Expr* call = expr_new_function(expr_new_symbol("LinearSolve"), a, 2 + no);
+    Expr* call = expr_new_function(expr_new_symbol(SYM_LinearSolve), a, 2 + no);
     free(a);
     Expr* r = evaluate_owned(call);
     if (r && r->type == EXPR_FUNCTION && r->data.function.head->type == EXPR_SYMBOL &&
-        strcmp(r->data.function.head->data.symbol.name, "LinearSolve") == 0) {
+        r->data.function.head->data.symbol.name == SYM_LinearSolve) {
         expr_free(r);
         return NULL;
     }
@@ -482,7 +482,7 @@ static Expr* property(const Expr* head, const char* p, SpFactor* f) {
     if (strcmp(p, "ConditionNumber") == 0) {
         double rc = f ? spf_rcond(f) : -1.0;
         if (rc > 0.0) return expr_new_real(1.0 / rc);
-        if (rc == 0.0) return expr_new_symbol("Infinity");
+        if (rc == 0.0) return expr_new_symbol(SYM_Infinity);
         /* no machine factor (an exact or arbitrary-precision matrix): from
          * the matrix the object carries */
         if (!f) {

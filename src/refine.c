@@ -319,7 +319,7 @@ static int reduce_is_unsat(Expr* stmt, const char* domain, RefineBudget* b) {
     free(vars);
 
     Expr* rargs[3] = { stmt, varlist, expr_new_symbol(domain) };
-    Expr* call = expr_new_function(expr_new_symbol("Reduce"), rargs, 3);
+    Expr* call = expr_new_function(expr_new_symbol(SYM_Reduce), rargs, 3);
     b->calls_left--;
     /* An internal probe: whatever Reduce or the Solve under it reports
      * (Solve::svars on a > b && a == b over the complexes) stays silent. */
@@ -622,7 +622,7 @@ static Expr* sqrt_extract(const Expr* rad, const AssumeCtx* ctx,
     Expr* together = NULL;
     const Expr* work = rad;
     if (head_is(rad, "Plus")) {
-        together = eval_and_free(expr_new_function(expr_new_symbol("Together"),
+        together = eval_and_free(expr_new_function(expr_new_symbol(SYM_Together),
                       (Expr*[]){ expr_copy((Expr*)rad) }, 1));
         if (together) work = together;
     }

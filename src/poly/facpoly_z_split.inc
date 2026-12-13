@@ -65,10 +65,10 @@ static bool factor_is_numeric_constant(const Expr* f) {
 /* Substitute vars[var_idx] -> 0 in P. */
 static Expr* expr_substitute_var_zero(Expr* P, Expr* var) {
     Expr* rule = expr_new_function(
-        expr_new_symbol("Rule"),
+        expr_new_symbol(SYM_Rule),
         (Expr*[]){ expr_copy(var), expr_new_integer(0) }, 2);
     Expr* call = expr_new_function(
-        expr_new_symbol("ReplaceAll"),
+        expr_new_symbol(SYM_ReplaceAll),
         (Expr*[]){ expr_copy(P), rule }, 2);
     Expr* result = evaluate(call);
     expr_free(call);
@@ -183,7 +183,7 @@ static Expr* factor_via_z_independent_split(Expr* P, Expr** vars, size_t v_count
         times_args[found_n] = rem_factored;
         free(found);
 
-        Expr* result = expr_new_function(expr_new_symbol("Times"),
+        Expr* result = expr_new_function(expr_new_symbol(SYM_Times),
                                          times_args, total);
         free(times_args);
         z_split_depth--;

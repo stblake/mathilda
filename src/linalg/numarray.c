@@ -292,7 +292,7 @@ Expr* na_scalar(double re, double im)
 {
     if (im == 0.0) return expr_new_real(re);
     Expr* args[2] = { expr_new_real(re), expr_new_real(im) };
-    return expr_new_function(expr_new_symbol("Complex"), args, 2);
+    return expr_new_function(expr_new_symbol(SYM_Complex), args, 2);
 }
 
 /* Normalise negative zero in a machine linalg result.

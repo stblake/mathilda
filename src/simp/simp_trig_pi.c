@@ -223,7 +223,7 @@ static bool trig_pi_int_term(const Expr* t, int64_t* k) {
  * (-1)^n trig[rest] (period Pi for Tan/Cot) for a SYMBOLIC rest, which the
  * rational-multiple canonicaliser above does not reach. */
 static bool trig_pi_integer_shift(const Expr* arg, int64_t* n_out, Expr** rest_out) {
-    Expr* ex = eval_and_free(expr_new_function(expr_new_symbol("Expand"),
+    Expr* ex = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
                    (Expr*[]){ expr_copy((Expr*)arg) }, 1));
     if (!ex) return false;
     const Expr* one[1];

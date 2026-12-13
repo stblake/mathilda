@@ -254,7 +254,7 @@ Expr* integrate_series_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions
             ? Pow_(base, mk_int(-(k + 1)))
             : Times_(Pow_(mk_int(-1), cp(n)), Pow_(base, mk_int(-(k + 1))));
         Expr* sumexpr = mk_fn2("Sum", summand,
-                               mk_fn3b("List", cp(n), mk_int(0), expr_new_symbol("Infinity")));
+                               mk_fn3b("List", cp(n), mk_int(0), expr_new_symbol(SYM_Infinity)));
         Expr* inner = eval_take(sumexpr);
 
         /* Reject an unclosed / symbolic-in-n / nonfinite resummation. */

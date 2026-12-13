@@ -787,7 +787,7 @@ static Expr* ap_f1_poly(Expr* const* A, int64_t K) {
             f[3] = expr_new_function(expr_new_symbol(SYM_Power),
                        (Expr*[]){ ap_poch(A[3], k), expr_new_integer(-1) }, 2);
             /* Multinomial[m, n] = k!/(m! n!): divided by k! below */
-            f[4] = expr_new_function(expr_new_symbol("Multinomial"),
+            f[4] = expr_new_function(expr_new_symbol(SYM_Multinomial),
                        (Expr*[]){ expr_new_integer(m), expr_new_integer(nn) }, 2);
             f[5] = expr_new_function(expr_new_symbol(SYM_Power),
                        (Expr*[]){ expr_copy(A[4]), expr_new_integer(m) }, 2);
@@ -795,7 +795,7 @@ static Expr* ap_f1_poly(Expr* const* A, int64_t K) {
                        (Expr*[]){ expr_copy(A[5]), expr_new_integer(nn) }, 2);
             Expr* t = expr_new_function(expr_new_symbol(SYM_Times), f, 7);
             Expr* kf = expr_new_function(expr_new_symbol(SYM_Power),
-                (Expr*[]){ expr_new_function(expr_new_symbol("Factorial"),
+                (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Factorial),
                            (Expr*[]){ expr_new_integer(k) }, 1), expr_new_integer(-1) }, 2);
             terms[it++] = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ t, kf }, 2);
         }

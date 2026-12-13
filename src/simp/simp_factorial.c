@@ -752,33 +752,33 @@ static Expr* simp_fact_to_factorial(const Expr* e) {
     size_t nn = node->data.function.arg_count;
     Expr* out = NULL;
     if (h == SYM_Gamma && nn == 1) {
-        Expr* zm1 = eval_and_free(expr_new_function(expr_new_symbol("Plus"),
+        Expr* zm1 = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
             (Expr*[]){ expr_copy(node->data.function.args[0]), expr_new_integer(-1) }, 2));
-        out = expr_new_function(expr_new_symbol("Factorial"), (Expr*[]){ zm1 }, 1);
+        out = expr_new_function(expr_new_symbol(SYM_Factorial), (Expr*[]){ zm1 }, 1);
     } else if (h == SYM_Pochhammer && nn == 2) {
         Expr* A = node->data.function.args[0];
         Expr* M = node->data.function.args[1];
-        Expr* num = expr_new_function(expr_new_symbol("Factorial"), (Expr*[]){
-            eval_and_free(expr_new_function(expr_new_symbol("Plus"),
+        Expr* num = expr_new_function(expr_new_symbol(SYM_Factorial), (Expr*[]){
+            eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
                 (Expr*[]){ expr_copy(A), expr_copy(M), expr_new_integer(-1) }, 3)) }, 1);
-        Expr* den = expr_new_function(expr_new_symbol("Factorial"), (Expr*[]){
-            eval_and_free(expr_new_function(expr_new_symbol("Plus"),
+        Expr* den = expr_new_function(expr_new_symbol(SYM_Factorial), (Expr*[]){
+            eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
                 (Expr*[]){ expr_copy(A), expr_new_integer(-1) }, 2)) }, 1);
-        out = expr_new_function(expr_new_symbol("Times"), (Expr*[]){ num,
-            expr_new_function(expr_new_symbol("Power"),
+        out = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ num,
+            expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ den, expr_new_integer(-1) }, 2) }, 2);
     } else if (h == SYM_Binomial && nn == 2) {
         Expr* P = node->data.function.args[0];
         Expr* Q = node->data.function.args[1];
-        Expr* fp = expr_new_function(expr_new_symbol("Factorial"), (Expr*[]){ expr_copy(P) }, 1);
-        Expr* fq = expr_new_function(expr_new_symbol("Factorial"), (Expr*[]){ expr_copy(Q) }, 1);
-        Expr* fpq = expr_new_function(expr_new_symbol("Factorial"), (Expr*[]){
-            eval_and_free(expr_new_function(expr_new_symbol("Plus"),
-                (Expr*[]){ expr_copy(P), expr_new_function(expr_new_symbol("Times"),
+        Expr* fp = expr_new_function(expr_new_symbol(SYM_Factorial), (Expr*[]){ expr_copy(P) }, 1);
+        Expr* fq = expr_new_function(expr_new_symbol(SYM_Factorial), (Expr*[]){ expr_copy(Q) }, 1);
+        Expr* fpq = expr_new_function(expr_new_symbol(SYM_Factorial), (Expr*[]){
+            eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
+                (Expr*[]){ expr_copy(P), expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ expr_new_integer(-1), expr_copy(Q) }, 2) }, 2)) }, 1);
-        Expr* den = expr_new_function(expr_new_symbol("Times"), (Expr*[]){ fq, fpq }, 2);
-        out = expr_new_function(expr_new_symbol("Times"), (Expr*[]){ fp,
-            expr_new_function(expr_new_symbol("Power"),
+        Expr* den = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ fq, fpq }, 2);
+        out = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ fp,
+            expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ den, expr_new_integer(-1) }, 2) }, 2);
     }
     if (out) { expr_free(node); return out; }
@@ -799,9 +799,9 @@ static Expr* simp_fact_to_gamma(const Expr* e) {
     if (node->data.function.head->type == EXPR_SYMBOL &&
         node->data.function.head->data.symbol.name == SYM_Factorial &&
         node->data.function.arg_count == 1) {
-        Expr* zp1 = eval_and_free(expr_new_function(expr_new_symbol("Plus"),
+        Expr* zp1 = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
             (Expr*[]){ expr_copy(node->data.function.args[0]), expr_new_integer(1) }, 2));
-        Expr* out = expr_new_function(expr_new_symbol("Gamma"), (Expr*[]){ zp1 }, 1);
+        Expr* out = expr_new_function(expr_new_symbol(SYM_Gamma), (Expr*[]){ zp1 }, 1);
         expr_free(node);
         return out;
     }

@@ -63,7 +63,7 @@ Expr* builtin_product_special(Expr* res) {
                         (Expr*[]){ expr_copy(imax), expr_new_integer(1) }, 2);
         Expr* arg = evaluate(np1);
         expr_free(np1);
-        return expr_new_function(expr_new_symbol("BarnesG"), &arg, 1);  /* adopts arg */
+        return expr_new_function(expr_new_symbol(SYM_BarnesG), &arg, 1);  /* adopts arg */
     }
 
     return NULL;

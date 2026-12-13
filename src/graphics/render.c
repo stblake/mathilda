@@ -64,7 +64,7 @@ bool expr_to_d(const Expr* e, double* out) {
      * points, which never reach this fallback) is not a hot-path concern. */
     if (e->type == EXPR_SYMBOL || e->type == EXPR_FUNCTION) {
         Expr* n_arg[1] = { expr_copy((Expr*)e) };
-        Expr* n_call = expr_new_function(expr_new_symbol("N"), n_arg, 1);
+        Expr* n_call = expr_new_function(expr_new_symbol(SYM_N), n_arg, 1);
         Expr* result = evaluate(n_call);
         expr_free(n_call);
         bool ok = false;

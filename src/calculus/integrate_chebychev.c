@@ -685,9 +685,9 @@ static bool has_hypergeometric(const Expr* e) {
     if (e->type != EXPR_FUNCTION) return false;
     const Expr* h = e->data.function.head;
     if (h->type == EXPR_SYMBOL &&
-        (strcmp(h->data.symbol.name, "Hypergeometric2F1") == 0 ||
-         strcmp(h->data.symbol.name, "HypergeometricPFQ") == 0 ||
-         strcmp(h->data.symbol.name, "MeijerG") == 0)) return true;
+        (h->data.symbol.name == SYM_Hypergeometric2F1 ||
+         h->data.symbol.name == SYM_HypergeometricPFQ ||
+         h->data.symbol.name == SYM_MeijerG)) return true;
     if (has_hypergeometric(h)) return true;
     for (size_t i = 0; i < e->data.function.arg_count; i++)
         if (has_hypergeometric(e->data.function.args[i])) return true;
@@ -729,7 +729,7 @@ Expr* integrate_chebychev_hypergeometric(Expr* f, Expr* x) {
     Expr* z = mk_fn3("Times", mk_int(-1),
                      mk_fn2("Times", expr_copy(a), mk_pow_int(expr_copy(b), -1)),
                      expr_copy(xr));
-    Expr* F21 = expr_new_function(expr_new_symbol("Hypergeometric2F1"), (Expr*[]){
+    Expr* F21 = expr_new_function(expr_new_symbol(SYM_Hypergeometric2F1), (Expr*[]){
         mk_fn2("Times", mk_int(-1), expr_copy(q)), expr_copy(mu), mu1, z }, 4);
     /* A named form when FunctionExpand has one (EllipticF for 1/Sqrt[1 + x^4]):
      * an identity of the function, so the branch-safe prefactor still holds.

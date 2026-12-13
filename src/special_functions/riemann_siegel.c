@@ -93,24 +93,24 @@ static Expr* mk_rat(int64_t p, int64_t q) {
 static Expr* rs_theta_expr(const Expr* t) {
     /* 1/4 +- i t/2 */
     Expr* up = mk_fn2("Plus", mk_rat(1, 4),
-                      expr_new_function(expr_new_symbol("Times"), (Expr*[]){
-                          mk_rat(1, 2), expr_new_symbol("I"), expr_copy((Expr*)t) }, 3));
+                      expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+                          mk_rat(1, 2), expr_new_symbol(SYM_I), expr_copy((Expr*)t) }, 3));
     Expr* dn = mk_fn2("Plus", mk_rat(1, 4),
-                      expr_new_function(expr_new_symbol("Times"), (Expr*[]){
-                          mk_rat(-1, 2), expr_new_symbol("I"), expr_copy((Expr*)t) }, 3));
+                      expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+                          mk_rat(-1, 2), expr_new_symbol(SYM_I), expr_copy((Expr*)t) }, 3));
     Expr* diff = mk_fn2("Plus", mk_fn1("LogGamma", up),
                         mk_fn2("Times", expr_new_integer(-1), mk_fn1("LogGamma", dn)));
-    Expr* part = expr_new_function(expr_new_symbol("Times"), (Expr*[]){
-                     mk_rat(-1, 2), expr_new_symbol("I"), diff }, 3);      /* /(2i) */
-    Expr* lp = expr_new_function(expr_new_symbol("Times"), (Expr*[]){
-                   mk_rat(-1, 2), expr_copy((Expr*)t), mk_fn1("Log", expr_new_symbol("Pi")) }, 3);
+    Expr* part = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+                     mk_rat(-1, 2), expr_new_symbol(SYM_I), diff }, 3);      /* /(2i) */
+    Expr* lp = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+                   mk_rat(-1, 2), expr_copy((Expr*)t), mk_fn1("Log", expr_new_symbol(SYM_Pi)) }, 3);
     return mk_fn2("Plus", part, lp);
 }
 
 /* Z(t) as an expression (the no-FLINT numeric route). */
 static Expr* rs_z_expr(const Expr* t) {
-    Expr* ph = mk_fn1("Exp", mk_fn2("Times", expr_new_symbol("I"), rs_theta_expr(t)));
-    Expr* s = mk_fn2("Plus", mk_rat(1, 2), mk_fn2("Times", expr_new_symbol("I"),
+    Expr* ph = mk_fn1("Exp", mk_fn2("Times", expr_new_symbol(SYM_I), rs_theta_expr(t)));
+    Expr* s = mk_fn2("Plus", mk_rat(1, 2), mk_fn2("Times", expr_new_symbol(SYM_I),
                                                   expr_copy((Expr*)t)));
     return mk_fn2("Times", ph, mk_fn1("Zeta", s));
 }

@@ -122,7 +122,7 @@ static Expr* heuristic_factor_impl(Expr* P) {
         Expr* f_pp = heuristic_factor(pp);
         { for(size_t i=0; i<v_count; i++) expr_free(vars[i]); free(vars); }
         expr_free(cont); expr_free(pp);
-        return eval_and_free(expr_new_function(expr_new_symbol("Times"), (Expr*[]){f_cont, f_pp}, 2));
+        return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){f_cont, f_pp}, 2));
     }
     expr_free(cont);
 

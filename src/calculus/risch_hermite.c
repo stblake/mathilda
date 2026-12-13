@@ -24,6 +24,7 @@
  */
 
 #include "risch_hermite.h"
+#include "sym_names.h"
 
 #include "expr.h"
 #include "eval.h"
@@ -47,10 +48,10 @@ static Expr* rh_fn(const char* head, Expr** args, size_t n) {
 static Expr* rh_call1(const char* head, Expr* a) { return rh_fn(head, (Expr*[]){ a }, 1); }
 /* Unevaluated builders. */
 static Expr* rh_times(Expr* a, Expr* b) {
-    return expr_new_function(expr_new_symbol("Times"), (Expr*[]){ a, b }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ a, b }, 2);
 }
 static Expr* rh_pow(Expr* a, long n) {
-    return expr_new_function(expr_new_symbol("Power"), (Expr*[]){ a, expr_new_integer(n) }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ a, expr_new_integer(n) }, 2);
 }
 /* Expand[a] (polynomial normal form) and Cancel[Together[a]] (reduced fraction);
  * each adopts a. */
@@ -103,7 +104,7 @@ bool risch_hermite_reduce(const Expr* f, const Expr* t, const RischDeriv* d,
         for (long j = (long)i - 1; j >= 1; j--) {
             /* rhs = -a / j. */
             Expr* rhs = rh_expand(rh_times(
-                expr_new_function(expr_new_symbol("Rational"),
+                expr_new_function(expr_new_symbol(SYM_Rational),
                     (Expr*[]){ expr_new_integer(-1), expr_new_integer(j) }, 2), rh_cp(a)));
             /* (b, c): b (u D[v]) + c v = -a/j,  deg_t(b) < deg_t(v). */
             Expr* b = NULL; Expr* c = NULL;
@@ -113,7 +114,7 @@ bool risch_hermite_reduce(const Expr* f, const Expr* t, const RischDeriv* d,
             /* g <- g + b / v^j. */
             Expr* vj = rh_powexp(v, j);
             Expr* bvj = rh_norm(rh_times(rh_cp(b), rh_pow(vj, -1)));   /* adopts vj */
-            g = rh_norm(expr_new_function(expr_new_symbol("Plus"), (Expr*[]){ g, bvj }, 2));
+            g = rh_norm(expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ g, bvj }, 2));
 
             /* a <- -j c - u D[b]. */
             Expr* Db   = risch_field_deriv(b, d);
@@ -121,7 +122,7 @@ bool risch_hermite_reduce(const Expr* f, const Expr* t, const RischDeriv* d,
             Expr* jint = expr_new_integer(j);
             Expr* jc   = rh_mul(jint, c);          /* rh_mul copies -> free jint */
             expr_free(Db); expr_free(jint);
-            Expr* anew = rh_expand(expr_new_function(expr_new_symbol("Plus"),
+            Expr* anew = rh_expand(expr_new_function(expr_new_symbol(SYM_Plus),
                 (Expr*[]){ rh_times(expr_new_integer(-1), jc),      /* -j c */
                            rh_times(expr_new_integer(-1), uDb) }, 2));  /* - u D[b] */
             expr_free(a); a = anew;
@@ -143,7 +144,7 @@ bool risch_hermite_reduce(const Expr* f, const Expr* t, const RischDeriv* d,
     }
     expr_free(a);
     Expr* h = rh_norm(rh_times(rr, rh_pow(dcur, -1)));  /* adopts rr, dcur */
-    Expr* r = rh_norm(expr_new_function(expr_new_symbol("Plus"),
+    Expr* r = rh_norm(expr_new_function(expr_new_symbol(SYM_Plus),
         (Expr*[]){ q, fp, fs }, 3));                    /* adopts q, fp, fs */
 
     *go = g; *ho = h; *ro = r;
@@ -166,7 +167,7 @@ static Expr* builtin_risch_hermite_reduce(Expr* res) {
     bool ok = risch_hermite_reduce(f, t, &d, &g, &h, &r);
     risch_deriv_free(&d);
     if (!ok) return NULL;
-    return expr_new_function(expr_new_symbol("List"), (Expr*[]){ g, h, r }, 3);
+    return expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ g, h, r }, 3);
 }
 
 /* ------------------------------------------------------------------ */

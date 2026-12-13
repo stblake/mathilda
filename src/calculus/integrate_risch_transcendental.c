@@ -176,8 +176,8 @@ static Expr* rt_transcendental_case(Expr* f, Expr* x) {
 static bool rt_logcombine_verified(Expr* r, Expr* f, Expr* x) {
     Expr* d = rt_eval2("D", expr_copy(r), expr_copy(x));
     if (!d) return false;
-    Expr* diff = expr_new_function(expr_new_symbol("Plus"),
-        (Expr*[]){ d, expr_new_function(expr_new_symbol("Times"),
+    Expr* diff = expr_new_function(expr_new_symbol(SYM_Plus),
+        (Expr*[]){ d, expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(-1), expr_copy(f) }, 2) }, 2);
     Expr* z = rt_eval1("PossibleZeroQ", diff);
     bool ok = z && z->type == EXPR_SYMBOL && z->data.symbol.name == intern_symbol("True");
@@ -281,14 +281,14 @@ static Expr* rt_base_logcoeff(Expr* a, Expr*** primes, size_t* np, size_t* pcap)
                                 *primes = realloc(*primes, *pcap * sizeof(Expr*)); }
             (*primes)[(*np)++] = expr_copy(p);
         }
-        Expr* term = expr_new_function(expr_new_symbol("Times"),
+        Expr* term = expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_copy(ex), expr_new_symbol(rt_baselog_name(p)) }, 2);
         if (nt == tcap) { tcap = tcap ? tcap * 2 : 4; terms = realloc(terms, tcap * sizeof(Expr*)); }
         terms[nt++] = term;
     }
     expr_free(fi);
     if (nt == 0) { free(terms); return NULL; }
-    Expr* coeff = rt_eval_own(expr_new_function(expr_new_symbol("Plus"), terms, nt));
+    Expr* coeff = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Plus), terms, nt));
     free(terms);
     return coeff;
 }
@@ -309,15 +309,15 @@ static Expr* rt_debase_exponentials(Expr* f, Expr* x, Expr** backsub_out) {
     for (size_t i = 0; i < nb; i++) {
         Expr* coeff = rt_base_logcoeff(bases[i], &primes, &np, &pcap);
         if (!coeff) continue;
-        Expr* upat = expr_new_function(expr_new_symbol("Pattern"),
+        Expr* upat = expr_new_function(expr_new_symbol(SYM_Pattern),
             (Expr*[]){ expr_new_symbol("Integrate`bU"),
-                       expr_new_function(expr_new_symbol("Blank"), NULL, 0) }, 2);
-        Expr* lhs = expr_new_function(expr_new_symbol("Power"),
+                       expr_new_function(expr_new_symbol(SYM_Blank), NULL, 0) }, 2);
+        Expr* lhs = expr_new_function(expr_new_symbol(SYM_Power),
             (Expr*[]){ expr_copy(bases[i]), upat }, 2);
-        Expr* rhs = expr_new_function(expr_new_symbol("Exp"),
-            (Expr*[]){ expr_new_function(expr_new_symbol("Times"),
+        Expr* rhs = expr_new_function(expr_new_symbol(SYM_Exp),
+            (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_new_symbol("Integrate`bU"), coeff }, 2) }, 1);
-        rules[nr++] = expr_new_function(expr_new_symbol("RuleDelayed"),
+        rules[nr++] = expr_new_function(expr_new_symbol(SYM_RuleDelayed),
             (Expr*[]){ lhs, rhs }, 2);
     }
     for (size_t i = 0; i < nb; i++) expr_free(bases[i]);
@@ -328,18 +328,18 @@ static Expr* rt_debase_exponentials(Expr* f, Expr* x, Expr** backsub_out) {
         free(primes);
         return NULL;
     }
-    Expr* rl = expr_new_function(expr_new_symbol("List"), rules, nr);
+    Expr* rl = expr_new_function(expr_new_symbol(SYM_List), rules, nr);
     free(rules);
-    Expr* fd = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceRepeated"),
+    Expr* fd = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceRepeated),
         (Expr*[]){ expr_copy(f), rl }, 2));
 
     Expr** brules = malloc((np ? np : 1) * sizeof(Expr*));
     for (size_t i = 0; i < np; i++)
-        brules[i] = expr_new_function(expr_new_symbol("Rule"),
+        brules[i] = expr_new_function(expr_new_symbol(SYM_Rule),
             (Expr*[]){ expr_new_symbol(rt_baselog_name(primes[i])),
-                       expr_new_function(expr_new_symbol("Log"),
+                       expr_new_function(expr_new_symbol(SYM_Log),
                            (Expr*[]){ expr_copy(primes[i]) }, 1) }, 2);
-    *backsub_out = expr_new_function(expr_new_symbol("List"), brules, np);
+    *backsub_out = expr_new_function(expr_new_symbol(SYM_List), brules, np);
     free(brules);
     for (size_t i = 0; i < np; i++) expr_free(primes[i]);
     free(primes);
@@ -405,7 +405,7 @@ static Expr* rt_integrate(Expr* f, Expr* x) {
     Expr* r0 = rt_integrate_core(fd, x);
     expr_free(fd);
     if (!r0) { expr_free(backsub); return NULL; }
-    Expr* r = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+    Expr* r = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
         (Expr*[]){ r0, backsub }, 2));             /* adopts r0, backsub; L_p -> Log[p] */
     /* Fuse the split prime-logs a COMPOSITE base leaves behind.  A single-prime
      * base collapses cleanly (make_power: E^(k Log p) -> p^k), but 6 = 2·3 debases
@@ -419,7 +419,7 @@ static Expr* rt_integrate(Expr* f, Expr* x) {
         "{ (nF_. Log[aF_Integer] + mF_. Log[bF_Integer] + rF_. /; aF > 0 && bF > 0)"
         "    :> Log[aF^nF bF^mF] + rF }");
     if (r && logfuse) {
-        Expr* r2 = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceRepeated"),
+        Expr* r2 = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceRepeated),
             (Expr*[]){ r, logfuse }, 2));            /* adopts r, logfuse */
         if (r2) r = r2;
     } else if (logfuse) {
@@ -560,19 +560,19 @@ static Expr* rt_kernel_radicals_to_explog(Expr* e, Expr* x) {
     Expr* g = r->data.function.args[0];
     Expr* p = r->data.function.args[1];
     Expr* n = rt_eval1("Floor", expr_copy(p));                    /* integer part  */
-    Expr* frac = rt_eval1("Together", expr_new_function(expr_new_symbol("Plus"),
-        (Expr*[]){ expr_copy(p), expr_new_function(expr_new_symbol("Times"),
+    Expr* frac = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Plus),
+        (Expr*[]){ expr_copy(p), expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(-1), expr_copy(n) }, 2) }, 2));   /* r = p - n */
     if (!n || !frac) { if (n) expr_free(n); if (frac) expr_free(frac); return r; }
 
-    Expr* expo = expr_new_function(expr_new_symbol("Times"),
-        (Expr*[]){ frac, expr_new_function(expr_new_symbol("Log"),
+    Expr* expo = expr_new_function(expr_new_symbol(SYM_Times),
+        (Expr*[]){ frac, expr_new_function(expr_new_symbol(SYM_Log),
                              (Expr*[]){ expr_copy(g) }, 1) }, 2);          /* r Log[g] */
-    Expr* out = expr_new_function(expr_new_symbol("Times"),
-        (Expr*[]){ expr_new_function(expr_new_symbol("Power"),
+    Expr* out = expr_new_function(expr_new_symbol(SYM_Times),
+        (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Power),
                        (Expr*[]){ expr_copy(g), n }, 2),                   /* g^n      */
-                   expr_new_function(expr_new_symbol("Power"),
-                       (Expr*[]){ expr_new_symbol("E"), expo }, 2) }, 2);  /* E^(r Lg) */
+                   expr_new_function(expr_new_symbol(SYM_Power),
+                       (Expr*[]){ expr_new_symbol(SYM_E), expo }, 2) }, 2);  /* E^(r Lg) */
     expr_free(r);
     return out;
 }
@@ -624,7 +624,7 @@ static Expr* rt_canon_log_args(const Expr* e, const Expr* x) {
     if (rt_head_is(r, "Log") && n == 1 && !rt_free_of_x(r->data.function.args[0], (Expr*)x)) {
         Expr* t = rt_eval1("Together", expr_copy(r->data.function.args[0]));
         if (t) {
-            Expr* l = expr_new_function(expr_new_symbol("Log"), (Expr*[]){ t }, 1);
+            Expr* l = expr_new_function(expr_new_symbol(SYM_Log), (Expr*[]){ t }, 1);
             expr_free(r);
             r = l;
         }
@@ -658,8 +658,8 @@ static bool rt_has_logtrig_of_x(const Expr* e, Expr* x) {
 static bool rt_pi_is_a_parameter(Expr* f, Expr* x) {
     if (rt_has_logtrig_of_x(f, x)) return false;
     Expr* a = expr_new_symbol("rmPiParam");
-    Expr* fa = rt_eval2("ReplaceAll", expr_copy(f), expr_new_function(expr_new_symbol("Rule"),
-        (Expr*[]){ expr_new_symbol("Pi"), expr_copy(a) }, 2));
+    Expr* fa = rt_eval2("ReplaceAll", expr_copy(f), expr_new_function(expr_new_symbol(SYM_Rule),
+        (Expr*[]){ expr_new_symbol(SYM_Pi), expr_copy(a) }, 2));
     bool only = fa && !rt_has_transcendental_constant(fa, x);
     if (fa) expr_free(fa);
     expr_free(a);
@@ -702,8 +702,8 @@ static RtDecision rt_decide_field(Expr* f, Expr* x) {
 bool rt_answer_verified_analytic(Expr* r, Expr* f, Expr* x) {
     Expr* d = rt_eval2("D", expr_copy(r), expr_copy(x));
     if (!d) return false;
-    Expr* diff = expr_new_function(expr_new_symbol("Plus"),
-        (Expr*[]){ d, expr_new_function(expr_new_symbol("Times"),
+    Expr* diff = expr_new_function(expr_new_symbol(SYM_Plus),
+        (Expr*[]){ d, expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(-1), expr_copy(f) }, 2) }, 2);
     /* Cheapest first; PossibleZeroQ's cost depends on the spelling, and no one
      * spelling is cheap for every answer (Tan/Tanh hunts, 2026-11-20):
@@ -721,9 +721,9 @@ bool rt_answer_verified_analytic(Expr* r, Expr* f, Expr* x) {
         Expr* fe = rt_eval1("TrigToExp", expr_copy(f));
         bool okt = false;
         if (fe && !expr_eq(fe, f)) {
-            Expr* dt = expr_new_function(expr_new_symbol("Plus"),
+            Expr* dt = expr_new_function(expr_new_symbol(SYM_Plus),
                 (Expr*[]){ rt_eval2("D", expr_copy(r), expr_copy(x)),
-                    expr_new_function(expr_new_symbol("Times"),
+                    expr_new_function(expr_new_symbol(SYM_Times),
                         (Expr*[]){ expr_new_integer(-1), fe }, 2) }, 2);   /* adopts fe */
             Expr* zt = rt_eval1("PossibleZeroQ", dt);     /* adopts dt */
             okt = zt && rt_is_true(zt);
@@ -746,8 +746,8 @@ bool rt_answer_verified(Expr* r, Expr* f, Expr* x) {
     /* 4. the principal-branch convention */
     Expr* d = rt_eval2("D", expr_copy(r), expr_copy(x));
     if (!d) return false;
-    Expr* diff = expr_new_function(expr_new_symbol("Plus"),
-        (Expr*[]){ d, expr_new_function(expr_new_symbol("Times"),
+    Expr* diff = expr_new_function(expr_new_symbol(SYM_Plus),
+        (Expr*[]){ d, expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(-1), expr_copy(f) }, 2) }, 2);
     Expr* z = rt_eval1("PossibleZeroQ", rt_eval1("PowerExpand", diff));
     bool ok = z && rt_is_true(z);
@@ -822,7 +822,7 @@ static RtDecision rt_decide_tower(Expr* fx, Expr* x, bool tan_route) {
         Expr** vv = malloc((T.n + 1) * sizeof(Expr*));
         vv[0] = expr_copy(x);
         for (size_t i = 0; i < T.n; i++) vv[i + 1] = expr_copy(T.t[i]);
-        Expr* vlist = expr_new_function(expr_new_symbol("List"), vv, T.n + 1);
+        Expr* vlist = expr_new_function(expr_new_symbol(SYM_List), vv, T.n + 1);
         free(vv);
         Expr* pqn = num ? rt_eval2("PolynomialQ", expr_copy(num), expr_copy(vlist)) : NULL;
         Expr* pqd = den ? rt_eval2("PolynomialQ", expr_copy(den), expr_copy(vlist)) : NULL;
@@ -861,8 +861,8 @@ static RtDecision rt_decide_tower(Expr* fx, Expr* x, bool tan_route) {
                  * open set, and an antiderivative there proves elementarity */
                 if (!okq && T.nlm > 0) {
                     Expr* dq = rt_tower_deriv(Q, &T, x);
-                    okq = dq && rt_residual_zero(expr_new_function(expr_new_symbol("Plus"), (Expr*[]){ dq,
-                        expr_new_function(expr_new_symbol("Times"), (Expr*[]){ expr_new_integer(-1), expr_copy(F) }, 2) }, 2),
+                    okq = dq && rt_residual_zero(expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ dq,
+                        expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_new_integer(-1), expr_copy(F) }, 2) }, 2),
                         Q, false);
                 }
                 verdict = okq ? RT_DEC_ELEMENTARY : RT_DEC_UNKNOWN;
@@ -1095,21 +1095,21 @@ static Expr* builtin_rischtranscendental_body(Expr* res) {
     if (result && rt_free_of_head(f, "Cosh") && rt_free_of_head(f, "Sinh")
         && !rt_free_of_head(result, "Sinh")) {
         Expr* pa = expr_new_symbol("Risch`Private`rtChSh");
-        Expr* rl = expr_new_function(expr_new_symbol("List"), (Expr*[]){
-            expr_new_function(expr_new_symbol("RuleDelayed"), (Expr*[]){
-                expr_new_function(expr_new_symbol("Plus"), (Expr*[]){
-                    expr_new_function(expr_new_symbol("Cosh"), (Expr*[]){ expr_new_function(expr_new_symbol("Pattern"),
-                        (Expr*[]){ expr_copy(pa), expr_new_function(expr_new_symbol("Blank"), NULL, 0) }, 2) }, 1),
-                    expr_new_function(expr_new_symbol("Sinh"), (Expr*[]){ expr_new_function(expr_new_symbol("Pattern"), (Expr*[]){ expr_copy(pa), expr_new_function(expr_new_symbol("Blank"), NULL, 0) }, 2) }, 1) }, 2),
-                expr_new_function(expr_new_symbol("Power"), (Expr*[]){ expr_new_symbol("E"), expr_copy(pa) }, 2) }, 2),
-            expr_new_function(expr_new_symbol("RuleDelayed"), (Expr*[]){
-                expr_new_function(expr_new_symbol("Plus"), (Expr*[]){
-                    expr_new_function(expr_new_symbol("Cosh"), (Expr*[]){ expr_new_function(expr_new_symbol("Pattern"),
-                        (Expr*[]){ expr_copy(pa), expr_new_function(expr_new_symbol("Blank"), NULL, 0) }, 2) }, 1),
-                    expr_new_function(expr_new_symbol("Times"), (Expr*[]){ expr_new_integer(-1),
-                        expr_new_function(expr_new_symbol("Sinh"), (Expr*[]){ expr_new_function(expr_new_symbol("Pattern"), (Expr*[]){ expr_copy(pa), expr_new_function(expr_new_symbol("Blank"), NULL, 0) }, 2) }, 1) }, 2) }, 2),
-                expr_new_function(expr_new_symbol("Power"), (Expr*[]){ expr_new_symbol("E"),
-                    expr_new_function(expr_new_symbol("Times"), (Expr*[]){ expr_new_integer(-1), expr_copy(pa) }, 2) }, 2) }, 2) }, 2);
+        Expr* rl = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){
+            expr_new_function(expr_new_symbol(SYM_RuleDelayed), (Expr*[]){
+                expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
+                    expr_new_function(expr_new_symbol(SYM_Cosh), (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Pattern),
+                        (Expr*[]){ expr_copy(pa), expr_new_function(expr_new_symbol(SYM_Blank), NULL, 0) }, 2) }, 1),
+                    expr_new_function(expr_new_symbol(SYM_Sinh), (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Pattern), (Expr*[]){ expr_copy(pa), expr_new_function(expr_new_symbol(SYM_Blank), NULL, 0) }, 2) }, 1) }, 2),
+                expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ expr_new_symbol(SYM_E), expr_copy(pa) }, 2) }, 2),
+            expr_new_function(expr_new_symbol(SYM_RuleDelayed), (Expr*[]){
+                expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
+                    expr_new_function(expr_new_symbol(SYM_Cosh), (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Pattern),
+                        (Expr*[]){ expr_copy(pa), expr_new_function(expr_new_symbol(SYM_Blank), NULL, 0) }, 2) }, 1),
+                    expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_new_integer(-1),
+                        expr_new_function(expr_new_symbol(SYM_Sinh), (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Pattern), (Expr*[]){ expr_copy(pa), expr_new_function(expr_new_symbol(SYM_Blank), NULL, 0) }, 2) }, 1) }, 2) }, 2),
+                expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ expr_new_symbol(SYM_E),
+                    expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_new_integer(-1), expr_copy(pa) }, 2) }, 2) }, 2) }, 2);
         expr_free(pa);
         Expr* clean = rt_eval2("ReplaceRepeated", expr_copy(result), rl);
         if (clean) { expr_free(result); result = clean; }
@@ -1182,8 +1182,8 @@ static Expr* builtin_elementaryintegralq(Expr* res) {
         rv_leave(fr, "Risch`ElementaryIntegralQ", v);
         expr_free(v);
     }
-    if (d == RT_DEC_ELEMENTARY)    return expr_new_symbol("True");
-    if (d == RT_DEC_NONELEMENTARY) return expr_new_symbol("False");
+    if (d == RT_DEC_ELEMENTARY)    return expr_new_symbol(SYM_True);
+    if (d == RT_DEC_NONELEMENTARY) return expr_new_symbol(SYM_False);
     /* Undecided within scope: emit a diagnostic and leave the call unevaluated
      * (the *Q-returns-Boolean convention allows NULL only with an emitted tag). */
     {
@@ -1300,7 +1300,7 @@ static Expr* builtin_risch_rischde_certified(Expr* res) {
     if (has_kernel) {
         y = rde_solve_tower_ext(f, g, x, (extra && extra->data.function.arg_count) ? extra : NULL);
     } else {
-        Expr* xl = expr_new_function(expr_new_symbol("List"), (Expr*[]){ expr_copy(x) }, 1);
+        Expr* xl = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ expr_copy(x) }, 1);
         if (rde_rational_in(f, xl) && rde_rational_in(g, xl)) y = rde_base(f, g, x);
         else rde_cert_mark("base: coefficients not rational in x");
         expr_free(xl);
@@ -1313,7 +1313,7 @@ static Expr* builtin_risch_rischde_certified(Expr* res) {
     rv_leave(fr, "Risch`RischDECertified", y);
     rde_cert_end(saved);
     if (y) return y;
-    return unc ? expr_new_symbol("$Failed") : expr_new_string("NoSolution");
+    return unc ? expr_new_symbol(SYM_DollarFailed) : expr_new_string("NoSolution");
 }
 
 /* Risch`ParametricRischDE[f, {g0, g1, ..., gm}, x] / [..., {kernels}] /
@@ -1350,7 +1350,7 @@ static Expr* builtin_risch_parametric_rischde(Expr* res) {
         char nm[32]; snprintf(nm, sizeof(nm), "rmPc%zu", i + 1);
         us[i] = expr_new_symbol(nm);
     }
-    Expr* unk = expr_new_function(expr_new_symbol("List"), us, m);
+    Expr* unk = expr_new_function(expr_new_symbol(SYM_List), us, m);
     free(us);
     {   /* argument by argument: FreeQ of the call itself would re-enter it */
         Expr* w = expr_new_symbol("rmPw");
@@ -1368,16 +1368,16 @@ static Expr* builtin_risch_parametric_rischde(Expr* res) {
     Expr** tm = malloc((m + 1) * sizeof(Expr*));
     tm[0] = expr_copy(gl->data.function.args[0]);
     for (size_t i = 0; i < m; i++)
-        tm[i + 1] = expr_new_function(expr_new_symbol("Times"),
+        tm[i + 1] = expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_copy(unk->data.function.args[i]), expr_copy(gl->data.function.args[i + 1]) }, 2);
-    Expr* g = rt_eval1("Expand", expr_new_function(expr_new_symbol("Plus"), tm, m + 1));
+    Expr* g = rt_eval1("Expand", expr_new_function(expr_new_symbol(SYM_Plus), tm, m + 1));
     free(tm);
     /* the unknowns are constants of the field, like the declared params */
     size_t np = params ? params->data.function.arg_count : 0;
     Expr** pa = malloc((np + m + 1) * sizeof(Expr*));
     for (size_t i = 0; i < np; i++) pa[i] = expr_copy(params->data.function.args[i]);
     for (size_t i = 0; i < m; i++) pa[np + i] = expr_copy(unk->data.function.args[i]);
-    Expr* allp = expr_new_function(expr_new_symbol("List"), pa, np + m);
+    Expr* allp = expr_new_function(expr_new_symbol(SYM_List), pa, np + m);
     free(pa);
     bool has_kernel = false;
     for (size_t i = 0; i < gl->data.function.arg_count && !has_kernel; i++) {
@@ -1397,7 +1397,7 @@ static Expr* builtin_risch_parametric_rischde(Expr* res) {
         st = rde_solve_param_ext(f, g, x, (extra && extra->data.function.arg_count) ? extra : NULL,
                                  unk, &y, &sol);
     } else {
-        Expr* xl = expr_new_function(expr_new_symbol("List"), (Expr*[]){ expr_copy(x) }, 1);
+        Expr* xl = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ expr_copy(x) }, 1);
         if (rde_rational_in(f, xl) && rde_rational_in(g, xl)) {
             RdeCtx C = { NULL, -1, x, x };
             st = rde_tower_param(f, g, &C, unk, &y, &sol);
@@ -1409,10 +1409,10 @@ static Expr* builtin_risch_parametric_rischde(Expr* res) {
     rde_cert_end(saved);
     expr_free(g); expr_free(allp); expr_free(unk);
     if (st == 1 && y && sol)
-        return expr_new_function(expr_new_symbol("List"), (Expr*[]){ y, sol }, 2);
+        return expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ y, sol }, 2);
     if (y) expr_free(y);
     if (sol) expr_free(sol);
-    return st == 0 ? expr_new_string("NoSolution") : expr_new_symbol("$Failed");
+    return st == 0 ? expr_new_string("NoSolution") : expr_new_symbol(SYM_DollarFailed);
 }
 
 /* Risch`RischDECertifiedReason[] — the first uncertain path of the last
@@ -1420,7 +1420,7 @@ static Expr* builtin_risch_parametric_rischde(Expr* res) {
 static Expr* builtin_risch_rischde_certified_reason(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 0) return NULL;
     return g_rde_cert_last_reason ? expr_new_string(g_rde_cert_last_reason)
-                                  : expr_new_symbol("None");
+                                  : expr_new_symbol(SYM_None);
 }
 
 /* Risch`SPDE[a, b, c, x, n] — Rothstein's SPDE box (Bronstein §6.4, base field
@@ -1440,8 +1440,8 @@ static Expr* builtin_risch_spde(Expr* res) {
     RdeCtx C = { NULL, -1, x, x };
     RdeSpde sp;
     if (!rde_spde_field(a, b, c, &C, (long)nn->data.integer, &sp))
-        return expr_new_symbol("$Failed");
-    Expr* out = expr_new_function(expr_new_symbol("List"),
+        return expr_new_symbol(SYM_DollarFailed);
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List),
         (Expr*[]){ expr_copy(sp.b), expr_copy(sp.c), expr_new_integer(sp.m),
                    expr_copy(sp.alpha), expr_copy(sp.beta) }, 5);
     rde_spde_free(&sp);
@@ -1460,7 +1460,7 @@ static Expr* builtin_risch_polyrischde_nocancel(Expr* res) {
     if (x->type != EXPR_SYMBOL || nn->type != EXPR_INTEGER) return NULL;
     RdeCtx C = { NULL, -1, x, x };
     Expr* q = rde_polyrischde_nocancel_field(b, c, &C, (long)nn->data.integer);
-    return q ? q : expr_new_symbol("$Failed");
+    return q ? q : expr_new_symbol(SYM_DollarFailed);
 }
 
 /* ================================================================== */

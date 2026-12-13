@@ -82,7 +82,7 @@ static Expr* iv_copy_inf(Expr* e) {
 static bool iv_to_double(Expr* e, double* out) {
     if (iv_is_pos_inf(e)) { *out = HUGE_VAL; return true; }
     if (iv_is_neg_inf(e)) { *out = -HUGE_VAL; return true; }
-    Expr* call = expr_new_function(expr_new_symbol("N"),
+    Expr* call = expr_new_function(expr_new_symbol(SYM_N),
                                    (Expr*[]){ expr_copy(e) }, 1);
     Expr* r = eval_and_free(call);
     bool ok = false;
@@ -107,7 +107,7 @@ static bool iv_endpoint_to_mpfr(Expr* e, mpfr_t out) {
     mpfr_t im; mpfr_init2(im, mpfr_get_prec(out));
     bool ok = get_approx_mpfr(e, out, im, NULL) && mpfr_zero_p(im) && mpfr_number_p(out);
     if (!ok) {
-        Expr* ne = eval_and_free(expr_new_function(expr_new_symbol("N"),
+        Expr* ne = eval_and_free(expr_new_function(expr_new_symbol(SYM_N),
                        (Expr*[]){ expr_copy(e), expr_new_integer(40) }, 2));
         if (ne) {
             ok = get_approx_mpfr(ne, out, im, NULL) && mpfr_zero_p(im) && mpfr_number_p(out);
@@ -699,7 +699,7 @@ static bool iv_is_complex_result(Expr* e) {
 #endif
     { int64_t nn, dd; if (is_rational(e, &nn, &dd)) return false; }
     /* Symbolic: numericalize and inspect the imaginary part. */
-    Expr* n = eval_and_free(expr_new_function(expr_new_symbol("N"),
+    Expr* n = eval_and_free(expr_new_function(expr_new_symbol(SYM_N),
                                               (Expr*[]){ expr_copy(e) }, 1));
     bool nonreal = false;
     Expr *re, *im;
@@ -1189,7 +1189,7 @@ Expr* interval_thread_call(Expr* res) {
     free(fargs);
 
     /* deriv = D[f[dx], dx] */
-    Expr* deriv = eval_and_free(expr_new_function(expr_new_symbol("D"),
+    Expr* deriv = eval_and_free(expr_new_function(expr_new_symbol(SYM_D),
                       (Expr*[]){ expr_copy(fx), expr_copy(dvar) }, 2));
 
     /* D could not differentiate (still a D[...] form). A discontinuous,

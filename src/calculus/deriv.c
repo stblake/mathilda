@@ -2738,7 +2738,7 @@ static Expr* compute_deriv(Expr* f, Expr* x, Expr* nonconsts) {
          * #3 = g3. */
         if (n == 2 && h && strncmp(h, "Weierstrass", 11) == 0 &&
             args[1]->type == EXPR_FUNCTION && args[1]->data.function.head->type == EXPR_SYMBOL &&
-            strcmp(args[1]->data.function.head->data.symbol.name, "List") == 0 &&
+            args[1]->data.function.head->data.symbol.name == SYM_List &&
             args[1]->data.function.arg_count == 2) {
             int k = strcmp(h, "WeierstrassP") == 0 ? 0 : strcmp(h, "WeierstrassPPrime") == 0 ? 1
                   : strcmp(h, "WeierstrassZeta") == 0 ? 2 : strcmp(h, "WeierstrassSigma") == 0 ? 3 : -1;

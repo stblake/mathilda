@@ -303,7 +303,7 @@ static bool img_upto(const Expr* e, double* n) {
     double im = 0.0;
     if (!e || e->type != EXPR_FUNCTION || e->data.function.arg_count != 1
         || e->data.function.head->type != EXPR_SYMBOL
-        || strcmp(e->data.function.head->data.symbol.name, "UpTo") != 0) return false;
+        || e->data.function.head->data.symbol.name != SYM_UpTo) return false;
     if (!na_read_scalar(e->data.function.args[0], n, &im) || im != 0.0) return false;
     return *n >= 1.0 && *n == floor(*n) && *n <= 1e6;
 }
@@ -602,7 +602,7 @@ static Expr* builtin_imagerotate(Expr* res) {
         Expr* one[1];
         one[0] = expr_copy(res->data.function.args[1]);
         if (!one[0]) return NULL;
-        Expr* nexpr = expr_new_function(expr_new_symbol("N"), one, 1);
+        Expr* nexpr = expr_new_function(expr_new_symbol(SYM_N), one, 1);
         if (!nexpr) { expr_free(one[0]); return NULL; }
         Expr* num = evaluate(nexpr);
         expr_free(nexpr);                  /* evaluate() does not consume its argument */

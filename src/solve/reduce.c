@@ -277,7 +277,7 @@ static bool reduce_mentions_head(const Expr* e, const char* h) {
  * NULL when that does not come out real (a Re, Im or I survives). Owned. */
 static Expr* reduce_real_part_of(const char* part, const Expr* d) {
     Expr* in = expr_new_function(expr_new_symbol(part), (Expr*[]){ expr_copy((Expr*)d) }, 1);
-    Expr* r = eval_and_free(expr_new_function(expr_new_symbol("ComplexExpand"), &in, 1));
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_ComplexExpand), &in, 1));
     if (reduce_has_complex_number(r) || reduce_mentions_head(r, SYM_Re) || reduce_mentions_head(r, SYM_Im)) {
         expr_free(r);
         return NULL;
@@ -671,7 +671,7 @@ static bool reduce_has_reim(const Expr* e) {
  * queries for Sqrt[E^(2 I x)] send exactly that). */
 static Expr* reduce_reals_side(const Expr* side) {
     if (!reduce_has_reim(side)) return expr_copy((Expr*)side);
-    return eval_and_free(expr_new_function(expr_new_symbol("ComplexExpand"),
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_ComplexExpand),
         (Expr*[]){ expr_copy((Expr*)side) }, 1));
 }
 

@@ -1044,7 +1044,7 @@ static bool pinv_atom_double(const Expr* e, double* out) {
 static Expr* pseudoinverse_svd_inexact(Expr* a, int m, int n, long bits,
                                        bool tol_automatic, double tol_value) {
     Expr* svd = eval_and_free(expr_new_function(
-                    expr_new_symbol("SingularValueDecomposition"),
+                    expr_new_symbol(SYM_SingularValueDecomposition),
                     (Expr*[]){ expr_copy(a) }, 1));
     if (!svd || svd->type != EXPR_FUNCTION || !head_is(svd, SYM_List)
         || svd->data.function.arg_count != 3) {
@@ -1095,7 +1095,7 @@ static Expr* pseudoinverse_svd_inexact(Expr* a, int m, int n, long bits,
     free(rows);
     free(sv);
 
-    Expr* UH = eval_and_free(expr_new_function(expr_new_symbol("ConjugateTranspose"),
+    Expr* UH = eval_and_free(expr_new_function(expr_new_symbol(SYM_ConjugateTranspose),
                                  (Expr*[]){ expr_copy(U) }, 1));
     Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_Dot),
                   (Expr*[]){ expr_copy(V), Splus, UH }, 3));

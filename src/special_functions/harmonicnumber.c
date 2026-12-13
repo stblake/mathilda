@@ -198,7 +198,7 @@ static Expr* hn_finite_sum(int64_t n, const Expr* r) {
         Expr* negr = hn_fn2("Times", hn_int(-1), expr_copy((Expr*)r));
         terms[i - 1] = hn_fn2("Power", hn_int(i), negr);
     }
-    Expr* plus = expr_new_function(expr_new_symbol("Plus"), terms, (size_t)n);
+    Expr* plus = expr_new_function(expr_new_symbol(SYM_Plus), terms, (size_t)n);
     free(terms);
     return eval_and_free(plus);
 }
@@ -275,7 +275,7 @@ static Expr* hn_faulhaber(const Expr* n, int64_t m) {
         Expr* coef  = hn_fn2("Times", binom, bern);
         terms[j]    = hn_fn2("Times", coef, powr);
     }
-    Expr* inner = expr_new_function(expr_new_symbol("Plus"), terms, nt);
+    Expr* inner = expr_new_function(expr_new_symbol(SYM_Plus), terms, nt);
     free(terms);
 
     /* P = n^m + inner/(m+1) */
@@ -367,7 +367,7 @@ static Expr* hn_numeric(const Expr* n, const Expr* r) {
     Expr* reduction;
     if (hn_is_one(r)) {
         Expr* pg = hn_fn2("PolyGamma", hn_int(0), np1);
-        reduction = hn_fn2("Plus", expr_new_symbol("EulerGamma"), pg);
+        reduction = hn_fn2("Plus", expr_new_symbol(SYM_EulerGamma), pg);
     } else {
         Expr* zr  = hn_fn1("Zeta", expr_copy((Expr*)r));
         Expr* zra = hn_fn2("Zeta", expr_copy((Expr*)r), np1);
@@ -385,7 +385,7 @@ static Expr* hn_numeric(const Expr* n, const Expr* r) {
 /* Evaluate `call` (consumed); true when it is the symbol True. */
 static bool hn_true(Expr* call) {
     Expr* v = eval_and_free(call);
-    bool t = v && v->type == EXPR_SYMBOL && strcmp(v->data.symbol.name, "True") == 0;
+    bool t = v && v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_True;
     if (v) expr_free(v);
     return t;
 }
@@ -437,7 +437,7 @@ Expr* builtin_harmonicnumber(Expr* res) {
             }
             if (hn_true(hn_fn2("Equal", hn_fn1("Re", expr_copy(r)), hn_int(1)))) {
                 expr_free(r);
-                return real ? expr_new_symbol("Infinity") : NULL;
+                return real ? expr_new_symbol(SYM_Infinity) : NULL;
             }
         }
         result = eval_and_free(hn_fn1("Zeta", expr_copy(r)));

@@ -872,11 +872,11 @@ static Expr* rootsum_try_numeric(Expr* poly_fn, Expr* body_fn) {
     Expr* eq = expr_new_function(expr_new_symbol(SYM_Equal),
         (Expr*[]){ pv, expr_new_integer(0) }, 2);
     Expr* nr = arbitrary
-        ? eval_and_free(expr_new_function(expr_new_symbol("NRoots"),
+        ? eval_and_free(expr_new_function(expr_new_symbol(SYM_NRoots),
               (Expr*[]){ eq, expr_copy(v),
                          expr_new_function(expr_new_symbol(SYM_Rule),
-                             (Expr*[]){ expr_new_symbol("PrecisionGoal"), expr_copy(prec) }, 2) }, 3))
-        : eval_and_free(expr_new_function(expr_new_symbol("NRoots"),
+                             (Expr*[]){ expr_new_symbol(SYM_PrecisionGoal), expr_copy(prec) }, 2) }, 3))
+        : eval_and_free(expr_new_function(expr_new_symbol(SYM_NRoots),
               (Expr*[]){ eq, expr_copy(v) }, 2));
     if (prec) expr_free(prec);
     expr_free(v);
@@ -1143,7 +1143,7 @@ static Expr* rs_trace_term(Expr* B, Expr* p, Expr* z, int n) {
         Expr* M = rs_ev("Transpose", (Expr*[]){ expr_new_function(expr_new_symbol(SYM_List), col, (size_t)n) }, 1);
         free(col);
         Expr* e1 = rs_ev("UnitVector", (Expr*[]){ expr_new_integer(n), expr_new_integer(1) }, 2);
-        Expr* sol = rs_ev("Quiet", (Expr*[]){ expr_new_function(expr_new_symbol("LinearSolve"),
+        Expr* sol = rs_ev("Quiet", (Expr*[]){ expr_new_function(expr_new_symbol(SYM_LinearSolve),
             (Expr*[]){ M, e1 }, 2) }, 1);
         if (sol && sol->type == EXPR_FUNCTION && sol->data.function.head->type == EXPR_SYMBOL
             && sol->data.function.head->data.symbol.name == SYM_List
@@ -1448,7 +1448,7 @@ static Expr* subst_symbol(Expr* e, const char* name, Expr* repl) {
 /* True if the univariate polynomial `poly_var` (in variable `var`) is squarefree
  * over Q -- required for the Rothstein-Trager reduction below to be valid. */
 static bool rootsum_poly_squarefree(Expr* poly_var, Expr* var) {
-    Expr* q = expr_new_function(expr_new_symbol("SquareFreeQ"),
+    Expr* q = expr_new_function(expr_new_symbol(SYM_SquareFreeQ),
         (Expr*[]){ expr_copy(poly_var), expr_copy(var) }, 2);
     Expr* r = eval_and_free(q);
     bool sf = r && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_True;

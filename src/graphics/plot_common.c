@@ -42,7 +42,7 @@ bool expr_to_real_double(const Expr* e, double* out) {
 
 bool numericize_bound(Expr* e, double* out) {
     Expr* n_arg[1] = { expr_copy(e) };
-    Expr* n_call = expr_new_function(expr_new_symbol("N"), n_arg, 1);
+    Expr* n_call = expr_new_function(expr_new_symbol(SYM_N), n_arg, 1);
     Expr* result = evaluate(n_call);
     expr_free(n_call);
     bool ok = expr_to_real_double(result, out) && isfinite(*out);
@@ -867,7 +867,7 @@ bool gfx_coerce_double(const Expr* e, double* out) {
     if (e->type != EXPR_SYMBOL && e->type != EXPR_FUNCTION) return false;
     if (head_named(e, SYM_List)) return false;
     Expr* n_arg[1] = { expr_copy((Expr*)e) };
-    Expr* n_call = expr_new_function(expr_new_symbol("N"), n_arg, 1);
+    Expr* n_call = expr_new_function(expr_new_symbol(SYM_N), n_arg, 1);
     Expr* result = evaluate(n_call);
     expr_free(n_call);
     bool ok = expr_to_real_double(result, out) && isfinite(*out);

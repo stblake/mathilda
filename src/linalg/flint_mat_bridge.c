@@ -78,7 +78,7 @@ static Expr* mb_expr_from_fmpq(const fmpq_t q) {
         r = mb_expr_from_mpz(nz);
     } else {
         Expr* args[2] = { mb_expr_from_mpz(nz), mb_expr_from_mpz(dz) };
-        r = expr_new_function(expr_new_symbol("Rational"), args, 2);
+        r = expr_new_function(expr_new_symbol(SYM_Rational), args, 2);
     }
     mpz_clear(nz);
     mpz_clear(dz);
@@ -260,10 +260,10 @@ static Expr* mb_mat_to_expr(const fmpq_mat_t M, int r, int c) {
         Expr** el = malloc(sizeof(Expr*) * (size_t)c);
         for (int j = 0; j < c; j++)
             el[j] = mb_expr_from_fmpq(fmpq_mat_entry(M, i, j));
-        rows[i] = expr_new_function(expr_new_symbol("List"), el, (size_t)c);
+        rows[i] = expr_new_function(expr_new_symbol(SYM_List), el, (size_t)c);
         free(el);
     }
-    Expr* out = expr_new_function(expr_new_symbol("List"), rows, (size_t)r);
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), rows, (size_t)r);
     free(rows);
     return out;
 }
@@ -660,17 +660,17 @@ static Expr* builtin_flint_linearsolve(Expr* res) {
     if (vector_rhs) {
         Expr** el = malloc(sizeof(Expr*) * (size_t)c);
         for (int j = 0; j < c; j++) el[j] = sol[j];   /* k == 1 */
-        out = expr_new_function(expr_new_symbol("List"), el, (size_t)c);
+        out = expr_new_function(expr_new_symbol(SYM_List), el, (size_t)c);
         free(el);
     } else {
         Expr** rows = malloc(sizeof(Expr*) * (size_t)c);
         for (int i = 0; i < c; i++) {
             Expr** el = malloc(sizeof(Expr*) * (size_t)k);
             for (int j = 0; j < k; j++) el[j] = sol[i * k + j];
-            rows[i] = expr_new_function(expr_new_symbol("List"), el, (size_t)k);
+            rows[i] = expr_new_function(expr_new_symbol(SYM_List), el, (size_t)k);
             free(el);
         }
-        out = expr_new_function(expr_new_symbol("List"), rows, (size_t)c);
+        out = expr_new_function(expr_new_symbol(SYM_List), rows, (size_t)c);
         free(rows);
     }
     free(sol);

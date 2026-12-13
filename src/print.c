@@ -1237,7 +1237,7 @@ static void print_definition_body(const char* name) {
      * Information#1): Attributes[f] = {Listable} ... Options[f] = {...}. */
     if (get_attributes(name) != ATTR_NONE) {
         Expr* a[1] = { expr_new_symbol(name) };
-        Expr* call = expr_new_function(expr_new_symbol("Attributes"), a, 1);
+        Expr* call = expr_new_function(expr_new_symbol(SYM_Attributes), a, 1);
         Expr* lst = builtin_attributes(call);
         expr_free(call);
         if (lst) {

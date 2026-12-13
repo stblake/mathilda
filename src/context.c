@@ -861,7 +861,7 @@ static Expr* builtin_begin_package(Expr* res) {
         for (size_t i = 0; i < needs_count; i++) {
             if (context_packages_contains(needs[i])) continue;
             Expr* a[1] = { expr_new_string(needs[i]) };
-            Expr* call = expr_new_function(expr_new_symbol("Needs"), a, 1);
+            Expr* call = expr_new_function(expr_new_symbol(SYM_Needs), a, 1);
             Expr* r = evaluate(call);
             expr_free(call);
             expr_free(r);

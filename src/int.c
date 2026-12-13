@@ -834,7 +834,7 @@ Expr* builtin_digitcount(Expr* res) {
             Expr* ca[3];
             ca[0] = expr_copy(dargs[0]->data.function.args[i]);
             for (size_t j = 1; j < argc; j++) ca[j] = expr_copy(dargs[j]);
-            items[i] = expr_new_function(expr_new_symbol("DigitCount"), ca, argc);
+            items[i] = expr_new_function(expr_new_symbol(SYM_DigitCount), ca, argc);
         }
         Expr* out = eval_and_free(expr_new_function(expr_new_symbol(SYM_List), items, nn));
         free(items);
@@ -854,7 +854,7 @@ Expr* builtin_digitcount(Expr* res) {
         for (size_t i = 0; i < nd; i++) {
             Expr* ca[3] = { expr_copy(dargs[0]), expr_copy(dargs[1]),
                             expr_copy(dargs[2]->data.function.args[i]) };
-            items[i] = expr_new_function(expr_new_symbol("DigitCount"), ca, 3);
+            items[i] = expr_new_function(expr_new_symbol(SYM_DigitCount), ca, 3);
         }
         Expr* out = eval_and_free(expr_new_function(expr_new_symbol(SYM_List), items, nd));
         free(items);
@@ -884,7 +884,7 @@ Expr* builtin_digitcount(Expr* res) {
             target = d->data.integer;
         }
         Expr* rd_args[2] = { expr_copy(dargs[0]), expr_new_integer(b) };
-        Expr* rd = eval_and_free(expr_new_function(expr_new_symbol("RealDigits"), rd_args, 2));
+        Expr* rd = eval_and_free(expr_new_function(expr_new_symbol(SYM_RealDigits), rd_args, 2));
         Expr* digs = (rd->type == EXPR_FUNCTION && rd->data.function.arg_count == 2)
                          ? rd->data.function.args[0] : NULL;
         if (!digs || digs->type != EXPR_FUNCTION) { expr_free(rd); return NULL; }
@@ -1319,7 +1319,7 @@ static Expr* fd_mantissa(Expr* digits, Expr* e, Expr* base_expr) {
         size_t p = rec->type == EXPR_LINKEDLIST ? (size_t)ll_length(rec->data.llist)
                                                 : rec->data.function.arg_count;
         Expr* r_args[2] = { rec, expr_copy(base_expr) };
-        Expr* r = expr_new_function(expr_new_symbol("FromDigits"), r_args, 2);
+        Expr* r = expr_new_function(expr_new_symbol(SYM_FromDigits), r_args, 2);
         Expr* bp_args[2] = { expr_copy(base_expr), expr_new_integer((int64_t)p) };
         Expr* bp = expr_new_function(expr_new_symbol(SYM_Power), bp_args, 2);
         Expr* den_args[2] = { bp, expr_new_integer(-1) };
@@ -1375,7 +1375,7 @@ static Expr* fd_roman(const char* s) {
     if (!ok) {
         mth_message("FromRomanNumeral", "nrom",
                     "String \"%s\" does not represent a valid roman numeral.", s);
-        return expr_new_symbol("$Failed");
+        return expr_new_symbol(SYM_DollarFailed);
     }
     return expr_new_integer(total);
 }

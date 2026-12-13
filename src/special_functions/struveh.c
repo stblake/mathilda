@@ -64,7 +64,7 @@ static Expr* struveh_numeric(const Expr* nu, const Expr* z) {
         "HypergeometricPFQ[{1}, {3/2, nn+3/2}, -zz^2/4]";
     Expr* tmpl = parse_expression(TMPL);
     if (!tmpl) return NULL;
-    Expr* rules = expr_new_function(expr_new_symbol("List"), (Expr*[]){
+    Expr* rules = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){
         mk_fn2("Rule", expr_new_symbol("nn"), expr_copy((Expr*)nu)),
         mk_fn2("Rule", expr_new_symbol("zz"), expr_copy((Expr*)z)) }, 2);
     Expr* subbed = sh_eval(mk_fn2("ReplaceAll", tmpl, rules));
@@ -131,7 +131,7 @@ static Expr* sh_rat(int64_t p, int64_t q) {
 /* a_k(n + 1/2) = (n + k)! / (2^k k! (n - k)!), the Hankel coefficient
  * (DLMF 10.49.1), as an unevaluated exact expression. */
 static Expr* sh_hankel_a(int64_t n, int64_t k) {
-    return expr_new_function(expr_new_symbol("Times"), (Expr*[]){
+    return expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
         mk_fn1("Factorial", mk_int(n + k)),
         mk_fn2("Power", mk_int(2), mk_int(-k)),
         mk_fn2("Power", mk_fn1("Factorial", mk_int(k)), mk_int(-1)),
@@ -146,11 +146,11 @@ static Expr* sh_hankel_sum(int64_t n, int par, const Expr* z) {
     if (!t) return NULL;
     for (int64_t i = 0; i < cnt; i++) {
         int64_t k = par + 2 * i;
-        t[i] = expr_new_function(expr_new_symbol("Times"), (Expr*[]){
+        t[i] = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
             mk_int((i & 1) ? -1 : 1), sh_hankel_a(n, k),
             mk_fn2("Power", expr_copy((Expr*)z), mk_int(-k)) }, 3);
     }
-    Expr* s = expr_new_function(expr_new_symbol("Plus"), t, (size_t)cnt);
+    Expr* s = expr_new_function(expr_new_symbol(SYM_Plus), t, (size_t)cnt);
     free(t);
     return s;
 }
@@ -176,12 +176,12 @@ static Expr* sh_sph_bessel(int64_t n, bool want_y, const Expr* z) {
     Expr* C = mk_fn2("Times", mk_int(c_sgn[r]),
                      mk_fn1(s_sin[r] ? "Cos" : "Sin", expr_copy((Expr*)z)));
     Expr* body = want_y
-        ? mk_fn2("Plus", expr_new_function(expr_new_symbol("Times"),
+        ? mk_fn2("Plus", expr_new_function(expr_new_symbol(SYM_Times),
                      (Expr*[]){ mk_int(-1), C, E }, 3), mk_fn2("Times", S, O))
         : mk_fn2("Plus", mk_fn2("Times", S, E), mk_fn2("Times", C, O));
-    return expr_new_function(expr_new_symbol("Times"), (Expr*[]){
+    return expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
         mk_fn2("Power", mk_int(2), sh_rat(1, 2)),
-        mk_fn2("Power", expr_new_symbol("Pi"), sh_rat(-1, 2)),
+        mk_fn2("Power", expr_new_symbol(SYM_Pi), sh_rat(-1, 2)),
         mk_fn2("Power", expr_copy((Expr*)z), sh_rat(-1, 2)),
         body }, 4);
 }
@@ -212,15 +212,15 @@ static Expr* sh_half_integer(const Expr* nu, const Expr* z) {
     for (int64_t j = 0; j <= n; j++) {
         /* Gamma(j+1/2) 2^-(n-2j-1/2) z^(n-2j-1/2) / (n-j)! */
         Expr* e = sh_rat(2 * (n - 2 * j) - 1, 2);
-        t[j] = expr_new_function(expr_new_symbol("Times"), (Expr*[]){
+        t[j] = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
             mk_fn1("Gamma", sh_rat(2 * j + 1, 2)),
             mk_fn2("Power", mk_int(2), mk_fn2("Times", mk_int(-1), expr_copy(e))),
             mk_fn2("Power", expr_copy((Expr*)z), e),
             mk_fn2("Power", mk_fn1("Factorial", mk_int(n - j)), mk_int(-1)) }, 4);
     }
-    Expr* poly = expr_new_function(expr_new_symbol("Plus"), t, (size_t)(n + 1));
+    Expr* poly = expr_new_function(expr_new_symbol(SYM_Plus), t, (size_t)(n + 1));
     free(t);
-    Expr* part = mk_fn2("Times", mk_fn2("Power", expr_new_symbol("Pi"), mk_int(-1)), poly);
+    Expr* part = mk_fn2("Times", mk_fn2("Power", expr_new_symbol(SYM_Pi), mk_int(-1)), poly);
     return sh_eval(mk_fn2("Plus", part, bes));
 }
 
@@ -255,7 +255,7 @@ Expr* struve_negative_integer_order(const Expr* nu, const Expr* z, bool modified
     for (int64_t k = 0; k < n; k++) {
         /* (+-1) (z/2)^(2k-n+1) / (Gamma(k+3/2) Gamma(k-n+3/2)) */
         int64_t e = 2 * k - n + 1;
-        t[k + 1] = expr_new_function(expr_new_symbol("Times"), (Expr*[]){
+        t[k + 1] = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
             mk_int((!modified && (k & 1)) ? -1 : 1),
             /* (z/2)^0 is spelled 1, so H_{-1}(0) = 2/Pi rather than 0^0. */
             e == 0 ? mk_int(1)
@@ -264,7 +264,7 @@ Expr* struve_negative_integer_order(const Expr* nu, const Expr* z, bool modified
             mk_fn2("Power", mk_fn1("Gamma", sh_rat(2 * k + 3, 2)), mk_int(-1)),
             mk_fn2("Power", mk_fn1("Gamma", sh_rat(2 * (k - n) + 3, 2)), mk_int(-1)) }, 4);
     }
-    Expr* sum = expr_new_function(expr_new_symbol("Plus"), t, (size_t)(n + 1));
+    Expr* sum = expr_new_function(expr_new_symbol(SYM_Plus), t, (size_t)(n + 1));
     free(t);
     return sh_eval(sum);
 }

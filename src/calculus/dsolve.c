@@ -1008,10 +1008,10 @@ void dsolve_init(void) {
     symtab_get_def("DSolve")->attributes |= ATTR_PROTECTED;
 
     Expr* opts = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){
-        mk_opt("GeneratedParameters",      expr_new_symbol("C")),
-        mk_opt("Assumptions",              expr_new_symbol("True")),
-        mk_opt("Method",                   expr_new_symbol("Automatic")),
-        mk_opt("IncludeSingularSolutions", expr_new_symbol("False"))
+        mk_opt("GeneratedParameters",      expr_new_symbol(SYM_C)),
+        mk_opt("Assumptions",              expr_new_symbol(SYM_True)),
+        mk_opt("Method",                   expr_new_symbol(SYM_Automatic)),
+        mk_opt("IncludeSingularSolutions", expr_new_symbol(SYM_False))
     }, 4);
     symtab_set_options("DSolve", opts);
 

@@ -142,7 +142,7 @@ Expr* builtin_quantile(Expr* res) {
                 call_args[2] = expr_copy(param_expr);
                 call_cnt = 3;
             }
-            Expr* q_call = expr_new_function(expr_new_symbol("Quantile"), call_args, call_cnt);
+            Expr* q_call = expr_new_function(expr_new_symbol(SYM_Quantile), call_args, call_cnt);
             col_args[i] = evaluate(q_call);
             expr_free(q_call);
         }

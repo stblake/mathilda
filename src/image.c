@@ -630,7 +630,7 @@ static Expr* builtin_imagedimensions(Expr* res) {
          * call stays unevaluated rather than guess it. */
         if (a->type == EXPR_FUNCTION && a->data.function.head->type == EXPR_SYMBOL
             && (a->data.function.head->data.symbol.name == SYM_Graphics
-                || strcmp(a->data.function.head->data.symbol.name, "Graphics3D") == 0)) {
+                || a->data.function.head->data.symbol.name == SYM_Graphics3D)) {
             for (size_t i = 1; i < a->data.function.arg_count; i++) {
                 const Expr* o = a->data.function.args[i];
                 if (o->type != EXPR_FUNCTION || o->data.function.arg_count != 2
@@ -857,7 +857,7 @@ static Expr* builtin_imagedata(Expr* res) {
                       expr_new_integer(3), expr_new_integer(4), expr_new_integer(1) }, 4)
                 : expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ expr_new_integer(2),
                       expr_new_integer(3), expr_new_integer(1) }, 3);
-            return expr_new_function(expr_new_symbol("Transpose"), (Expr*[]){ inner, perm }, 2);
+            return expr_new_function(expr_new_symbol(SYM_Transpose), (Expr*[]){ inner, perm }, 2);
         }
     }
     if (argc != 1 && argc != 2) return NULL;
@@ -974,7 +974,7 @@ Expr* image_build_real(const double* buf, size_t width, size_t height, size_t ch
             two[0] = nd;
             two[1] = expr_new_string("Real");
             if (!two[1]) { expr_free(nd); return NULL; }
-            return expr_new_function(expr_new_symbol("Image"), two, 2);
+            return expr_new_function(expr_new_symbol(SYM_Image), two, 2);
         }
         if (nd) expr_free(nd);
     }
@@ -1021,7 +1021,7 @@ Expr* image_build_real(const double* buf, size_t width, size_t height, size_t ch
     two[0] = data;
     two[1] = expr_new_string("Real");
     if (!two[1]) { expr_free(data); return NULL; }
-    return expr_new_function(expr_new_symbol("Image"), two, 2);
+    return expr_new_function(expr_new_symbol(SYM_Image), two, 2);
 }
 
 /* ---- Image3D: volumetric images ------------------------------------------
@@ -1265,7 +1265,7 @@ Expr* image3d_build_real(const double* buf, size_t width, size_t height, size_t 
         two[0] = nd;
         two[1] = expr_new_string("Real");
         if (!two[1]) { expr_free(nd); return NULL; }
-        return expr_new_function(expr_new_symbol("Image3D"), two, 2);
+        return expr_new_function(expr_new_symbol(SYM_Image3D), two, 2);
     }
     if (nd) expr_free(nd);
 
@@ -1282,7 +1282,7 @@ Expr* image3d_build_real(const double* buf, size_t width, size_t height, size_t 
     two[0] = out;
     two[1] = expr_new_string("Real");
     if (!two[1]) { expr_free(out); return NULL; }
-    return expr_new_function(expr_new_symbol("Image3D"), two, 2);
+    return expr_new_function(expr_new_symbol(SYM_Image3D), two, 2);
 }
 
 /* Image3D[data] / Image3D[data, type] / Image3D[volume, type] -- same normalisation, inference,
@@ -1308,7 +1308,7 @@ static Expr* img3_stack(const Expr* list) {
                     (Expr*[]){ expr_copy(list->data.function.args[i]), expr_new_string(img_type_name(t0)) }, 2);
     Expr* data = expr_new_function(expr_new_symbol(SYM_List), sl, n);
     free(sl);
-    return expr_new_function(expr_new_symbol("Image3D"), (Expr*[]){ data, expr_new_string(img_type_name(t0)) }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Image3D), (Expr*[]){ data, expr_new_string(img_type_name(t0)) }, 2);
 }
 
 static Expr* builtin_image3d(Expr* res) {

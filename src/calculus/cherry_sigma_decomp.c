@@ -244,7 +244,7 @@ Expr* builtin_sigma_decomposition(Expr* res) {
         out = expr_new_function(expr_new_symbol(SYM_List), pairs, d.n);
         free(pairs);
     } else if (d.status == SIGMA_NONEXISTENT) {
-        out = expr_new_symbol("$Failed");
+        out = expr_new_symbol(SYM_DollarFailed);
     } else {
         out = NULL;   /* out of scope: leave unevaluated */
     }
@@ -272,9 +272,9 @@ static Expr* builtin_lielementaryq(Expr* res) {
     if (x->type != EXPR_SYMBOL) return NULL;
 
     Expr* anti = rt_cherry_li(f, x);          /* borrowed f */
-    if (anti) { expr_free(anti); return expr_new_symbol("True"); }
+    if (anti) { expr_free(anti); return expr_new_symbol(SYM_True); }
 
-    if (rt_cherry_li_nonelem(f, x)) return expr_new_symbol("False");
+    if (rt_cherry_li_nonelem(f, x)) return expr_new_symbol(SYM_False);
 
     return NULL;                              /* out of scope: leave unevaluated */
 }

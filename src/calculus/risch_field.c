@@ -8,6 +8,7 @@
  */
 
 #include "risch_field.h"
+#include "sym_names.h"
 
 #include "expr.h"
 #include "eval.h"
@@ -43,21 +44,21 @@ static Expr* rf_call3(const char* head, Expr* a, Expr* b, Expr* c) {
 
 /* a * b  (unevaluated node, adopting a and b). */
 static Expr* rf_times(Expr* a, Expr* b) {
-    return expr_new_function(expr_new_symbol("Times"), (Expr*[]){ a, b }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ a, b }, 2);
 }
 /* a^n (unevaluated node, adopting a). */
 static Expr* rf_pow(Expr* a, long n) {
-    return expr_new_function(expr_new_symbol("Power"),
+    return expr_new_function(expr_new_symbol(SYM_Power),
         (Expr*[]){ a, expr_new_integer(n) }, 2);
 }
 /* -a (unevaluated node, adopting a). */
 static Expr* rf_neg(Expr* a) {
-    return expr_new_function(expr_new_symbol("Times"),
+    return expr_new_function(expr_new_symbol(SYM_Times),
         (Expr*[]){ expr_new_integer(-1), a }, 2);
 }
 /* a + b and a - b (evaluated). */
 static Expr* rf_add(Expr* a, Expr* b) {
-    return rf_eval_adopt(expr_new_function(expr_new_symbol("Plus"),
+    return rf_eval_adopt(expr_new_function(expr_new_symbol(SYM_Plus),
         (Expr*[]){ a, b }, 2));
 }
 /* coefficient of t^k in p (an element of k). Owned. */
@@ -116,7 +117,7 @@ Expr* risch_field_deriv(const Expr* p, const RischDeriv* d) {
         Expr* dp = rf_call2("D", rf_cp(p), rf_cp(d->vars[i]));  /* d p / d var_i */
         terms[i] = rf_times(rf_cp(d->dvars[i]), dp);
     }
-    Expr* sum = expr_new_function(expr_new_symbol("Plus"), terms, n);
+    Expr* sum = expr_new_function(expr_new_symbol(SYM_Plus), terms, n);
     free(terms);
     return rf_eval_adopt(sum);
 }

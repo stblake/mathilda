@@ -1070,7 +1070,7 @@ static Expr* counts_from_ndarray(Expr* list) {
     Expr** targs = malloc(sizeof(Expr*) * 1);
     if (!targs) return NULL;
     targs[0] = expr_copy(list);
-    Expr* tcall = expr_new_function(expr_new_symbol("Tally"), targs, 1);
+    Expr* tcall = expr_new_function(expr_new_symbol(SYM_Tally), targs, 1);
     free(targs);
     Expr* tally = ndred_tally(tcall);
     expr_free(tcall);

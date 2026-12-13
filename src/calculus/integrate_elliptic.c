@@ -126,7 +126,7 @@ static Expr* ell_x(const char* t, int n, ...) {
     va_start(ap, n);
     for (int i = 0; i < n && i < 12; i++) args[i] = expr_copy(va_arg(ap, Expr*));
     va_end(ap);
-    Expr* fn = expr_new_function(expr_new_symbol("Function"),
+    Expr* fn = expr_new_function(expr_new_symbol(SYM_Function),
                                  (Expr*[]){ expr_copy(body) }, 1);
     Expr* call = expr_new_function(fn, n ? args : NULL, (size_t)n);
     Expr* r = evaluate(call);
@@ -1385,8 +1385,8 @@ static Expr* subst_bases(Expr* e, const Expr* x, Expr** B, Expr** coef, int nb, 
         for (int i = 0; i < nb; i++)
             if (expr_eq(B[i], e->data.function.args[0])) {
                 Expr* kE = E_int(k);
-                Expr* r = expr_new_function(expr_new_symbol("Power"),
-                    (Expr*[]){ expr_new_function(expr_new_symbol("Times"),
+                Expr* r = expr_new_function(expr_new_symbol(SYM_Power),
+                    (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Times),
                                    (Expr*[]){ expr_copy(coef[i]), expr_copy(y) }, 2), kE }, 2);
                 return r;
             }

@@ -73,7 +73,7 @@ static void rv_indent(int extra) { rv_indent_at(g_rv_depth, extra); }
 /* e in InputForm; below level 2 a form over 240 characters is cut to its first
  * 200 and its leaf count (Trager's tragerVerboseForm). */
 static void rv_print_value(const Expr* e) {
-    Expr* w = expr_new_function(expr_new_symbol("InputForm"), (Expr*[]){ expr_copy((Expr*)e) }, 1);
+    Expr* w = expr_new_function(expr_new_symbol(SYM_InputForm), (Expr*[]){ expr_copy((Expr*)e) }, 1);
     char* s = expr_to_string(w);
     expr_free(w);
     if (!s) { fputs("(null)", stdout); return; }

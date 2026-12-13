@@ -68,17 +68,17 @@ static bool linsys_is_rational_scalar(const Expr* e) {
  * hyperbolic form Simplify prefers for a real repeated eigenvalue back to a
  * plain exponential without disturbing genuine Cos/Sin from complex spectra. */
 static Expr* cosh_sinh_rule(void) {
-    Expr* blank1 = expr_new_function(expr_new_symbol("Blank"), NULL, 0);
-    Expr* blank2 = expr_new_function(expr_new_symbol("Blank"), NULL, 0);
-    Expr* pa1 = expr_new_function(expr_new_symbol("Pattern"),
+    Expr* blank1 = expr_new_function(expr_new_symbol(SYM_Blank), NULL, 0);
+    Expr* blank2 = expr_new_function(expr_new_symbol(SYM_Blank), NULL, 0);
+    Expr* pa1 = expr_new_function(expr_new_symbol(SYM_Pattern),
                     (Expr*[]){ expr_new_symbol("a"), blank1 }, 2);
-    Expr* pa2 = expr_new_function(expr_new_symbol("Pattern"),
+    Expr* pa2 = expr_new_function(expr_new_symbol(SYM_Pattern),
                     (Expr*[]){ expr_new_symbol("a"), blank2 }, 2);
     Expr* lhs = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
-                    expr_new_function(expr_new_symbol("Cosh"), (Expr*[]){ pa1 }, 1),
-                    expr_new_function(expr_new_symbol("Sinh"), (Expr*[]){ pa2 }, 1) }, 2);
+                    expr_new_function(expr_new_symbol(SYM_Cosh), (Expr*[]){ pa1 }, 1),
+                    expr_new_function(expr_new_symbol(SYM_Sinh), (Expr*[]){ pa2 }, 1) }, 2);
     Expr* rhs = expr_new_function(expr_new_symbol(SYM_Power),
-                    (Expr*[]){ expr_new_symbol("E"), expr_new_symbol("a") }, 2);
+                    (Expr*[]){ expr_new_symbol(SYM_E), expr_new_symbol("a") }, 2);
     return expr_new_function(expr_new_symbol(SYM_RuleDelayed), (Expr*[]){ lhs, rhs }, 2);
 }
 

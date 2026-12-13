@@ -151,7 +151,7 @@ static int sparse_class(const SparseArray* sa) {
 static bool mpfr_zero_entry(const Expr* e) {
     if (e && e->type == EXPR_FUNCTION && e->data.function.arg_count == 2 &&
         e->data.function.head->type == EXPR_SYMBOL &&
-        strcmp(e->data.function.head->data.symbol.name, "Complex") == 0)
+        e->data.function.head->data.symbol.name == SYM_Complex)
         return e->data.function.args[0]->type != EXPR_INTEGER && spla_is_zero(e->data.function.args[0]) &&
                e->data.function.args[1]->type != EXPR_INTEGER && spla_is_zero(e->data.function.args[1]);
     return e && e->type != EXPR_INTEGER && spla_is_zero(e);
@@ -207,7 +207,7 @@ static Expr* eval_owned(Expr* e) {
  * reference compares it: it only chooses the head. */
 static bool mpfr_answers_sparse(const Expr* s) {
     Expr* na[1] = { expr_copy((Expr*)s) };
-    Expr* ms = eval_owned(expr_new_function(expr_new_symbol("N"), na, 1));
+    Expr* ms = eval_owned(expr_new_function(expr_new_symbol(SYM_N), na, 1));
     bool sparse = false;
     SpMat A;
     if (ms && ms->type == EXPR_SPARSE && spla_view(sp_of(ms), true, &A)) {   /* square: checked by the caller */
@@ -265,15 +265,15 @@ static Expr* native_matrixexp(const Expr* call) {
         Expr* d = sp_normal(sa);
         if (!d) return NULL;
         Expr* ea[1] = { d };
-        Expr* ex = eval_owned(expr_new_function(expr_new_symbol("MatrixExp"), ea, 1));
+        Expr* ex = eval_owned(expr_new_function(expr_new_symbol(SYM_MatrixExp), ea, 1));
         if (!ex || (ex->type == EXPR_FUNCTION && ex->data.function.head->type == EXPR_SYMBOL &&
-                    strcmp(ex->data.function.head->data.symbol.name, "MatrixExp") == 0)) {
+                    ex->data.function.head->data.symbol.name == SYM_MatrixExp)) {
             expr_free(ex);
             return NULL;
         }
         if (cls == 2) ex = mpfr_zeros_to_background(ex);
         Expr* sa_args[1] = { ex };
-        return eval_owned(expr_new_function(expr_new_symbol("SparseArray"), sa_args, 1));
+        return eval_owned(expr_new_function(expr_new_symbol(SYM_SparseArray), sa_args, 1));
     }
 
     /* MatrixExp[s, v]: the SpMV action is machine arithmetic; an

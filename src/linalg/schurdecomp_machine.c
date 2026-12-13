@@ -50,7 +50,7 @@ static bool schur_load_cm(const Expr* m, bool want_complex, int n, double** buf)
         return true;
     if (*buf) { free(*buf); *buf = NULL; }
 
-    Expr* nm = eval_and_free(expr_new_function(expr_new_symbol("N"),
+    Expr* nm = eval_and_free(expr_new_function(expr_new_symbol(SYM_N),
                              (Expr*[]){ expr_copy((Expr*)m) }, 1));
     rows = cols = 0;
     bool ok = na_load_matrix(nm, want_complex, true, &rows, &cols, buf)

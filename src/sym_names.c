@@ -163,6 +163,7 @@ const char* SYM_Divisors = NULL;
 const char* SYM_DivisorSigma = NULL;
 const char* SYM_Dixon = NULL;
 const char* SYM_Do = NULL;
+const char* SYM_DollarFlatRestDollar = NULL;
 const char* SYM_DollarMachineEpsilon = NULL;
 const char* SYM_DollarMachinePrecision = NULL;
 const char* SYM_DollarMaxMachineNumber = NULL;
@@ -1441,6 +1442,7 @@ void sym_names_init(void) {
     SYM_DivisorSigma               = intern_symbol("DivisorSigma");
     SYM_Dixon                      = intern_symbol("Dixon");
     SYM_Do                         = intern_symbol("Do");
+    SYM_DollarFlatRestDollar       = intern_symbol("$FlatRest$");
     SYM_DollarMachineEpsilon       = intern_symbol("$MachineEpsilon");
     SYM_DollarMachinePrecision     = intern_symbol("$MachinePrecision");
     SYM_DollarMaxMachineNumber     = intern_symbol("$MaxMachineNumber");

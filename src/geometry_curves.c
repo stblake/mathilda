@@ -130,7 +130,7 @@ static bool gc_options(const Expr* res, size_t* npos, const Expr** wp) {
 }
 
 static bool gc_wp_is_machine(const Expr* wp) {
-    return wp && wp->type == EXPR_SYMBOL && strcmp(wp->data.symbol.name, "MachinePrecision") == 0;
+    return wp && wp->type == EXPR_SYMBOL && wp->data.symbol.name == SYM_MachinePrecision;
 }
 
 /* N[e, wp] for an explicit precision, N[e] for MachinePrecision; consumes e. */
@@ -808,7 +808,7 @@ static Expr* gc_arclength_param(const Expr* curve, const Expr* range, const Expr
     Expr* r = gc_fn(SYM_NIntegrate,
         (Expr*[]){ speed, gc_c(range),
                    gc_fn2(SYM_Rule, expr_new_symbol(SYM_WorkingPrecision),
-                          wp ? gc_c(wp) : expr_new_symbol("MachinePrecision")) }, 3);
+                          wp ? gc_c(wp) : expr_new_symbol(SYM_MachinePrecision)) }, 3);
     return gc_ev(r);
 }
 

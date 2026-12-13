@@ -202,7 +202,7 @@ Expr* builtin_total(Expr* res) {
         Expr** a = malloc(sizeof(Expr*) * npos);
         if (!a) return NULL;
         for (size_t i = 0; i < npos; i++) a[i] = expr_copy(res->data.function.args[i]);
-        Expr* call = expr_new_function(expr_new_symbol("Total"), a, npos);
+        Expr* call = expr_new_function(expr_new_symbol(SYM_Total), a, npos);
         free(a);
         Expr* r = builtin_total(call);
         expr_free(call);

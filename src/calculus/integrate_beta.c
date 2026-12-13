@@ -473,7 +473,7 @@ static Expr* beta_family_01(Expr* g, Expr* t, Expr* assumptions) {
  * the Beta stages build as Beta (FunctionExpand has no Beta rule).  Consumes v. */
 static Expr* beta_to_gamma(Expr* v, Expr* assumptions) {
     if (!v) return NULL;
-    Expr* as = assumptions ? cp(assumptions) : expr_new_symbol("True");
+    Expr* as = assumptions ? cp(assumptions) : expr_new_symbol(SYM_True);
     Expr* r = bt_x(
         "With[{g = Function[Integrate`BetaR`v, Simplify[Integrate`BetaR`v /. "
         "Beta[Integrate`BetaR`p_, Integrate`BetaR`q_] :> Gamma[Integrate`BetaR`p] "
@@ -596,7 +596,7 @@ Expr* integrate_invtrig_beta_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assum
         /* boundary term C u(1)/(p + 1): u(1) = Pi/2 (ArcSin), 0 (ArcCos) */
         Expr* bterm = kind == 1
             ? Times_(cp(C), Times_(mk_fn2("Rational", mk_int(1), mk_int(2)),
-                     Times_(expr_new_symbol("Pi"), mk_fn2("Power", cp(p1), mk_int(-1)))))
+                     Times_(expr_new_symbol(SYM_Pi), mk_fn2("Power", cp(p1), mk_int(-1)))))
             : mk_int(0);
         Expr* v = beta_to_gamma(eval_take(Plus_(bterm, R)), as2);
         if (v && !mentions_nonfinite(v)) {
@@ -751,7 +751,7 @@ static bool trig_visit(Expr* g, void* vctx) {
 /* Classify the upper limit as one of the canonical trig intervals.
  * Returns 1 for Pi/2, 2 for Pi, 4 for 2 Pi, 0 otherwise. */
 static int trig_interval(Expr* b) {
-    Expr* d = simp(mk_fn2("Times", mk_fn2("Power", expr_new_symbol("Pi"), mk_int(-1)), cp(b)));
+    Expr* d = simp(mk_fn2("Times", mk_fn2("Power", expr_new_symbol(SYM_Pi), mk_int(-1)), cp(b)));
     int r = 0;
     if (d->type == EXPR_INTEGER && d->data.integer == 2) r = 4;    /* 2 Pi */
     else if (d->type == EXPR_INTEGER && d->data.integer == 1) r = 2; /* Pi */
@@ -907,11 +907,11 @@ Expr* integrate_logtrig_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumption
     /* -(Pi/2) Log[2] on [0, Pi/2] for both Sin and Cos. */
     if (kind == 1)
         return simp(mk_fn2("Times", mk_fn2("Rational", mk_int(-1), mk_int(2)),
-                           mk_fn2("Times", expr_new_symbol("Pi"), mk_fn1("Log", mk_int(2)))));
+                           mk_fn2("Times", expr_new_symbol(SYM_Pi), mk_fn1("Log", mk_int(2)))));
     /* -Pi Log[2] on [0, Pi] for Sin; Cos is complex there -> decline. */
     if (kind == 2 && is_sin)
         return simp(mk_fn2("Times", mk_int(-1),
-                           mk_fn2("Times", expr_new_symbol("Pi"), mk_fn1("Log", mk_int(2)))));
+                           mk_fn2("Times", expr_new_symbol(SYM_Pi), mk_fn1("Log", mk_int(2)))));
     return NULL;
 }
 
@@ -950,7 +950,7 @@ Expr* integrate_poissonlog_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumpt
     Expr* root = Pow_(disc, mk_fn2("Rational", mk_int(1), mk_int(2)));   /* consumes disc */
     Expr* inner = mk_fn2("Times", mk_fn2("Plus", cp(A), root),
                          mk_fn2("Rational", mk_int(1), mk_int(2)));
-    Expr* res = mk_fn2("Times", expr_new_symbol("Pi"), mk_fn1("Log", inner));
+    Expr* res = mk_fn2("Times", expr_new_symbol(SYM_Pi), mk_fn1("Log", inner));
     expr_free(A); expr_free(B);
     return assumptions ? simp2(res, assumptions) : simp(res);
 }
@@ -990,7 +990,7 @@ Expr* integrate_kingreflect_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assump
     Expr* spec = mk_fn3b("List", cp(x), mk_int(0), cp(b));
     Expr* inner = assumptions
         ? eval_take(mk_fn3b("Integrate", cp(g), spec,
-                            mk_fn2("Rule", expr_new_symbol("Assumptions"), cp(assumptions))))
+                            mk_fn2("Rule", expr_new_symbol(SYM_Assumptions), cp(assumptions))))
         : eval_take(mk_fn2("Integrate", cp(g), spec));
     expr_free(g);
     if (!inner || head_name_is(inner, "Integrate") || contains_symbol(inner, x)) {
@@ -1104,7 +1104,7 @@ Expr* integrate_raabe_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions)
              mk_fn2("Plus", mk_fn2("Times", mk_int(-1), cp(a)), mk_int(-1)))))
         return NULL;
     Expr* half_log2pi = mk_fn2("Times", mk_fn2("Rational", mk_int(1), mk_int(2)),
-                            mk_fn1("Log", mk_fn2("Times", mk_int(2), expr_new_symbol("Pi"))));
+                            mk_fn1("Log", mk_fn2("Times", mk_int(2), expr_new_symbol(SYM_Pi))));
     /* t = 0: the canonical value. */
     if (a->type == EXPR_INTEGER && a->data.integer == 0) return simp(half_log2pi);
     /* t > 0: require it proved (numeric or under assumptions). */

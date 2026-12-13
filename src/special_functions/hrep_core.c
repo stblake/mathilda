@@ -953,13 +953,13 @@ static bool integration_candidate(Expr* const* a, int p, Expr* const* b, int q,
         g_integrate_no_hypergeometric++;
         F = ev(expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained), (Expr*[]){
                 mk2("Integrate", integrand, expr_copy(tsym)),
-                expr_new_integer(HR_PROBE_SECONDS), expr_new_symbol("$Failed") }, 3));
+                expr_new_integer(HR_PROBE_SECONDS), expr_new_symbol(SYM_DollarFailed) }, 3));
         g_integrate_no_hypergeometric--;
         if (!closed_finite(F)) goto done;
-        F0 = ev(expr_new_function(expr_new_symbol("Limit"), (Expr*[]){
+        F0 = ev(expr_new_function(expr_new_symbol(SYM_Limit), (Expr*[]){
                 expr_copy(F),
                 mk2(SYM_Rule, expr_copy(tsym), expr_new_integer(0)),
-                mk2(SYM_Rule, expr_new_symbol("Direction"),
+                mk2(SYM_Rule, expr_new_symbol(SYM_Direction),
                     expr_new_string("FromAbove")) }, 3));
         if (!closed_finite(F0) || mentions(F0, HR_T)) goto done;
         Expr* wv = expr_new_symbol(HR_W);
@@ -1360,7 +1360,7 @@ static Expr* dup_formula(const HrDupSearch* S, const HrDupS* o) {
                     /* omega^k as Cos + I Sin, exact */
                     Expr* om = ev(mk2(SYM_Plus,
                         mk1("Cos", mk2(SYM_Times, make_rational(2 * k, n), expr_new_symbol(SYM_Pi))),
-                        mk2(SYM_Times, expr_new_symbol("I"),
+                        mk2(SYM_Times, expr_new_symbol(SYM_I),
                             mk1("Sin", mk2(SYM_Times, make_rational(2 * k, n), expr_new_symbol(SYM_Pi))))));
                     Expr* arg = ev(mk2(SYM_Times, om, expr_copy(x)));
                     terms[k] = hr_subst(G, HR_T, arg);
@@ -1705,10 +1705,10 @@ static Expr* answer_expr(const HrAnswer* ans, const Expr* z) {
      * Indeterminate; decline if the limit fails too. */
     if (!closed_finite(r)) {
         expr_free(r);
-        r = ev(expr_new_function(expr_new_symbol("Limit"), (Expr*[]){
+        r = ev(expr_new_function(expr_new_symbol(SYM_Limit), (Expr*[]){
                 expr_copy(sum),
                 mk2(SYM_Rule, expr_new_symbol(HR_W), expr_copy((Expr*)z)),
-                mk2(SYM_Rule, expr_new_symbol("Direction"),
+                mk2(SYM_Rule, expr_new_symbol(SYM_Direction),
                     expr_new_string("FromBelow")) }, 3));
         if (!closed_finite(r) || mentions(r, HR_W)) {
             expr_free(r);
@@ -2244,7 +2244,7 @@ static Expr* lerch_closed(Expr* const* A, int np, Expr* const* B, int nq, const 
         Expr* r = ev(expr_new_function(expr_new_symbol("Hrep`lerch"),
                      (Expr*[]){ R, expr_copy(k), expr_new_symbol(HR_W) }, 3));
         if (r && closed_finite(r) && !(r->type == EXPR_SYMBOL &&
-                                       strcmp(r->data.symbol.name, "$Failed") == 0) &&
+                                       r->data.symbol.name == SYM_DollarFailed) &&
             verify_cert(r, A, np, B, nq)) {
             Expr* rz = hr_subst(r, HR_W, z);
             out = hr_tidy(rz);

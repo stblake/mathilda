@@ -359,7 +359,7 @@ static Expr** l2_find_symmetries(const Expr* Phi, int degree,
     free(csym);
 
     Expr* M = l2_beval(expr_new_function(expr_new_symbol("Outer"),
-                  (Expr*[]){ expr_new_symbol("Coefficient"), forms, vars }, 3), 2);
+                  (Expr*[]){ expr_new_symbol(SYM_Coefficient), forms, vars }, 3), 2);
     if (l2_expired() || !ds_free_of(M, xv) || !ds_free_of(M, Yn) || !ds_free_of(M, Pn)) { expr_free(M); return NULL; }
     Expr* ns = l2_beval(ds_call1("NullSpace", M), 2);
 

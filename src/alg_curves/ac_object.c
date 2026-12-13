@@ -385,7 +385,7 @@ static Expr* builtin_algebraic_curve(Expr* res) {
         if ((ac_is_head(o, SYM_Rule) || ac_is_head(o, SYM_RuleDelayed)) && o->data.function.arg_count == 2) {
             const Expr* k = o->data.function.args[0];
             char* ks = ac_str(k);
-            if (k->type == EXPR_SYMBOL && strcmp(k->data.symbol.name, "Extension") == 0)
+            if (k->type == EXPR_SYMBOL && k->data.symbol.name == SYM_Extension)
                 ac_msg(SYM_AlgebraicCurve, "extn", "%s",
                        "Curves over number fields (Extension -> ...) are not supported yet; the coefficients must be rational.");
             else

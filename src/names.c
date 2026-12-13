@@ -403,7 +403,7 @@ Expr* builtin_names(Expr* res) {
               (o->data.function.head->data.symbol.name == SYM_Rule ||
                o->data.function.head->data.symbol.name == SYM_RuleDelayed) &&
               o->data.function.args[0]->type == EXPR_SYMBOL &&
-              strcmp(o->data.function.args[0]->data.symbol.name, "IgnoreCase") == 0 &&
+              o->data.function.args[0]->data.symbol.name == SYM_IgnoreCase &&
               o->data.function.args[1]->type == EXPR_SYMBOL))
             return NULL;
         const char* v = o->data.function.args[1]->data.symbol.name;

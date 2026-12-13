@@ -268,7 +268,7 @@ static Expr* hs_builtin(Expr* res, int code) {
         if (code <= 1) {
             /* H(nu, 0): Y is infinite for every real order -- exact
              * rational ones too (HankelH1[1/2, 0], audit HankelH1#1). */
-            if (real_order) return expr_new_symbol("ComplexInfinity");
+            if (real_order) return expr_new_symbol(SYM_ComplexInfinity);
             return NULL;
         }
         /* h(nu, 0) = j +- I y: for every real order one of the two is
@@ -276,11 +276,11 @@ static Expr* hs_builtin(Expr* res, int code) {
          * nu > -1, and j_(-n-1) = (-1)^(n+1) y_n), so the spherical Hankel
          * functions have a pole there (SphericalHankelH2#2). */
         if ((code == HS_SH1 || code == HS_SH2) && real_order)
-            return expr_new_symbol("ComplexInfinity");
+            return expr_new_symbol(SYM_ComplexInfinity);
         if (code == 2 && hs_is_int(n, 0)) return expr_new_integer(1);
         if (code == 2 && n->type == EXPR_INTEGER && n->data.integer > 0) return expr_new_integer(0);
         if (code != 2 && n->type == EXPR_INTEGER && n->data.integer >= 0)
-            return expr_new_symbol("ComplexInfinity");
+            return expr_new_symbol(SYM_ComplexInfinity);
         return NULL;
     }
 #ifdef USE_MPFR

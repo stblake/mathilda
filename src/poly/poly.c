@@ -4267,12 +4267,12 @@ Expr* builtin_polynomialgcd(Expr* res) {
                     cleared[i] = expr_copy(arg);
                     continue;
                 }
-                Expr* tg = eval_and_free(expr_new_function(expr_new_symbol("Together"),
+                Expr* tg = eval_and_free(expr_new_function(expr_new_symbol(SYM_Together),
                     (Expr*[]){ expr_copy(arg) }, 1));
-                Expr* den = tg ? eval_and_free(expr_new_function(expr_new_symbol("Denominator"),
+                Expr* den = tg ? eval_and_free(expr_new_function(expr_new_symbol(SYM_Denominator),
                     (Expr*[]){ expr_copy(tg) }, 1)) : NULL;
                 if (tg && den && !pg_is_constant(den)) {
-                    cleared[i] = eval_and_free(expr_new_function(expr_new_symbol("Numerator"),
+                    cleared[i] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Numerator),
                         (Expr*[]){ tg }, 1));           /* consumes tg */
                     any_rat = true;
                 } else {
@@ -4900,13 +4900,13 @@ static Expr* polynomiallcm_core(Expr* res);
 static Expr* polynomiallcm_kernels(Expr* res, size_t n) {
     Expr** cp = malloc(sizeof(Expr*) * n);
     for (size_t i = 0; i < n; i++) cp[i] = expr_copy(res->data.function.args[i]);
-    Expr* lst = expr_new_function(expr_new_symbol("List"), cp, n);
+    Expr* lst = expr_new_function(expr_new_symbol(SYM_List), cp, n);
     free(cp);
     PolyKernelMap map;
     Expr* fwd = poly_kernels_to_symbols(lst, &map);
     expr_free(lst);
     if (!fwd) return NULL;
-    Expr* call = expr_new_function(expr_new_symbol("PolynomialLCM"),
+    Expr* call = expr_new_function(expr_new_symbol(SYM_PolynomialLCM),
                                    fwd->data.function.args, fwd->data.function.arg_count);
     fwd->data.function.arg_count = 0;               /* args adopted by call */
     expr_free(fwd);

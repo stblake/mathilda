@@ -492,7 +492,7 @@ int reduce_value_reality(const Expr* v, Expr** cond_out) {
         }
         int verdict = -1;
         if (rest_real && nc > 0) {
-            Expr* imc = eval_and_free(expr_new_function(expr_new_symbol("Im"),
+            Expr* imc = eval_and_free(expr_new_function(expr_new_symbol(SYM_Im),
                 (Expr*[]){ csum }, 1));
             csum = NULL;
             if (zero_test_decide(imc) == ZERO_TEST_FALSE) verdict = 0;
@@ -501,7 +501,7 @@ int reduce_value_reality(const Expr* v, Expr** cond_out) {
         expr_free(csum); expr_free(rsum);
         if (verdict == 0) return 0;
     }
-    Expr* im = eval_and_free(expr_new_function(expr_new_symbol("Im"),
+    Expr* im = eval_and_free(expr_new_function(expr_new_symbol(SYM_Im),
         (Expr*[]){ expr_copy((Expr*)v) }, 1));
     ZeroTestResult z = zero_test_decide(im);
     expr_free(im);
@@ -596,11 +596,11 @@ Expr* reduce_collapse_reals_families(Expr* sols) {
         }
         if (param) {
             Expr* coeff = eval_and_free(expr_new_function(
-                expr_new_symbol("Coefficient"),
+                expr_new_symbol(SYM_Coefficient),
                 (Expr*[]){ expr_copy((Expr*)value), expr_copy((Expr*)param) }, 2));
             /* The family's offset: its member at param = 0. */
             Expr* v0 = eval_and_free(expr_new_function(
-                expr_new_symbol("ReplaceAll"),
+                expr_new_symbol(SYM_ReplaceAll),
                 (Expr*[]){ expr_copy((Expr*)value),
                            expr_new_function(expr_new_symbol(SYM_Rule),
                                (Expr*[]){ expr_copy((Expr*)param),

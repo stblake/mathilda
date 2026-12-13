@@ -97,7 +97,7 @@ static Expr* mk_seriesdata(const char* x, Expr** coeffs, size_t ncoef,
     Expr* clist = expr_new_function(expr_new_symbol(SYM_List), coeffs, ncoef);
     Expr* args[6] = { expr_new_symbol(x), expr_new_integer(0), clist,
                       expr_new_integer(nmin), expr_new_integer(nmax), expr_new_integer(den) };
-    return expr_new_function(expr_new_symbol("SeriesData"), args, 6);
+    return expr_new_function(expr_new_symbol(SYM_SeriesData), args, 6);
 }
 
 /* SeriesData centered at an arbitrary expansion point x0 (x0 borrowed). */
@@ -106,7 +106,7 @@ static Expr* mk_seriesdata_at(const char* x, const Expr* x0, Expr** coeffs, size
     Expr* clist = expr_new_function(expr_new_symbol(SYM_List), coeffs, ncoef);
     Expr* args[6] = { expr_new_symbol(x), expr_copy((Expr*)x0), clist,
                       expr_new_integer(nmin), expr_new_integer(nmax), expr_new_integer(den) };
-    return expr_new_function(expr_new_symbol("SeriesData"), args, 6);
+    return expr_new_function(expr_new_symbol(SYM_SeriesData), args, 6);
 }
 
 /* Taylor coefficient [ (x-x0)^k ] e about x=x0 = (1/k!) (D[e,{x,k}] /. x->x0). */

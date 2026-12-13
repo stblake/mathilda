@@ -442,7 +442,7 @@ static Expr* qs_take(QrSum* q) {
     Expr* r;
     if (q->n == 0) r = mk_int(0);
     else if (q->n == 1) r = q->v[0];
-    else r = expr_new_function(expr_new_symbol("Plus"), q->v, q->n);
+    else r = expr_new_function(expr_new_symbol(SYM_Plus), q->v, q->n);
     free(q->v);
     q->v = NULL; q->n = q->cap = 0;
     return r;
@@ -760,7 +760,7 @@ static Expr* qr_tidy_closed_form(Expr* total, Expr* rad) {
     free(keys);
     Expr* ex = eval_take(internal_expand((Expr*[]){ expr_copy(total) }, 1));
     if (!ex) { expr_free(klist); return total; }
-    Expr* tidy = eval_take(mk_fn3("Collect", ex, klist, expr_new_symbol("Together")));
+    Expr* tidy = eval_take(mk_fn3("Collect", ex, klist, expr_new_symbol(SYM_Together)));
     if (!tidy) return total;
     expr_free(total);
     return tidy;

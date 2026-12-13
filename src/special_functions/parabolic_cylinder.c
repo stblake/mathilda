@@ -535,12 +535,12 @@ static Expr* mk_rat(int64_t p, int64_t q) {
 static Expr* pcfd_at_zero(const Expr* nu) {
     Expr* p2 = mk_fn2("Power", expr_new_integer(2),
                       mk_fn2("Times", mk_rat(1, 2), expr_copy((Expr*)nu)));
-    Expr* sp = mk_fn2("Power", expr_new_symbol("Pi"), mk_rat(1, 2));
+    Expr* sp = mk_fn2("Power", expr_new_symbol(SYM_Pi), mk_rat(1, 2));
     Expr* g  = mk_fn1("Gamma",
                       mk_fn2("Plus", mk_rat(1, 2),
                              mk_fn2("Times", mk_rat(-1, 2), expr_copy((Expr*)nu))));
     Expr* rg = mk_fn2("Power", g, expr_new_integer(-1));
-    return eval_and_free(expr_new_function(expr_new_symbol("Times"),
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
                                            (Expr*[]){ p2, sp, rg }, 3));
 }
 

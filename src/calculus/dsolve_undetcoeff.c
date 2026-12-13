@@ -39,8 +39,8 @@ static Expr* uc_first_case(const Expr* T, const char* ruleStr, const char* xvar,
     if (!rule) return expr_new_integer(deflt);
     rule = ds_subst(rule, expr_new_symbol("XV"), expr_new_symbol(xvar));
     Expr* lvl = expr_new_function(expr_new_symbol(SYM_List),
-                    (Expr*[]){ expr_new_integer(0), expr_new_symbol("Infinity") }, 2);
-    Expr* cs = eval_and_free(expr_new_function(expr_new_symbol("Cases"),
+                    (Expr*[]){ expr_new_integer(0), expr_new_symbol(SYM_Infinity) }, 2);
+    Expr* cs = eval_and_free(expr_new_function(expr_new_symbol(SYM_Cases),
                    (Expr*[]){ expr_copy((Expr*)T), rule, lvl }, 3));
     Expr* out = expr_new_integer(deflt);
     if (head_is(cs, SYM_List) && cs->data.function.arg_count >= 1)

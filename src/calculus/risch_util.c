@@ -7,6 +7,7 @@
  */
 
 #include "risch_util.h"
+#include "sym_names.h"
 #include "mtime.h"          /* mth_mono_seconds (RT_STAGE) */
 
 #include "expr.h"
@@ -304,13 +305,13 @@ Expr* rt_solve_ansatz(Expr* eqn, Expr* vars, const Expr* unknowns) {
                     if (z) expr_free(z);
                 }
                 sol = allzero
-                    ? expr_new_function(expr_new_symbol("List"),
-                          (Expr*[]){ expr_new_function(expr_new_symbol("List"), NULL, 0) }, 1)
-                    : expr_new_function(expr_new_symbol("List"), NULL, 0);
+                    ? expr_new_function(expr_new_symbol(SYM_List),
+                          (Expr*[]){ expr_new_function(expr_new_symbol(SYM_List), NULL, 0) }, 1)
+                    : expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
                 expr_free(coeffs);
             } else {
                 /* Thread[coeffs == 0]; coeffs is adopted */
-                Expr* thr = rt_eval1("Thread", expr_new_function(expr_new_symbol("Equal"),
+                Expr* thr = rt_eval1("Thread", expr_new_function(expr_new_symbol(SYM_Equal),
                     (Expr*[]){ coeffs, expr_new_integer(0) }, 2));
                 unsigned long fired = mth_msg_fired_count();
                 mth_msg_suppress_push();
@@ -361,8 +362,8 @@ Expr* rt_class_primitive(Expr** ws, size_t nw, long* kof) {
     long M = 1;
     bool ok = true;
     for (size_t j = 0; j < nw && ok; j++) {
-        Expr* ratio = rt_eval1("Cancel", expr_new_function(expr_new_symbol("Times"),
-            (Expr*[]){ expr_copy(ws[j]), expr_new_function(expr_new_symbol("Power"),
+        Expr* ratio = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+            (Expr*[]){ expr_copy(ws[j]), expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ expr_copy(ws[0]), expr_new_integer(-1) }, 2) }, 2));
         long a, b;
         if (ratio && rt_rat_num_den(ratio, &a, &b) && a != 0) {
@@ -373,8 +374,8 @@ Expr* rt_class_primitive(Expr** ws, size_t nw, long* kof) {
     Expr* prim = NULL;
     if (ok && M > 0) {
         for (size_t j = 0; j < nw; j++) kof[j] = nums[j] * (M / dens[j]);
-        prim = rt_eval1("Cancel", expr_new_function(expr_new_symbol("Times"),
-            (Expr*[]){ expr_copy(ws[0]), expr_new_function(expr_new_symbol("Power"),
+        prim = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
+            (Expr*[]){ expr_copy(ws[0]), expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ expr_new_integer(M), expr_new_integer(-1) }, 2) }, 2));
     }
     free(nums); free(dens);
@@ -509,12 +510,12 @@ Expr* rt_template(const char* tmpl, const char** names,
     if (!t) return NULL;
     Expr** rules = malloc(n * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) {
-        rules[i] = expr_new_function(expr_new_symbol("Rule"),
+        rules[i] = expr_new_function(expr_new_symbol(SYM_Rule),
             (Expr*[]){ expr_new_symbol(names[i]), expr_copy(vals[i]) }, 2);
     }
-    Expr* rl = expr_new_function(expr_new_symbol("List"), rules, n);
+    Expr* rl = expr_new_function(expr_new_symbol(SYM_List), rules, n);
     free(rules);
-    Expr* ra = expr_new_function(expr_new_symbol("ReplaceAll"),
+    Expr* ra = expr_new_function(expr_new_symbol(SYM_ReplaceAll),
         (Expr*[]){ t, rl }, 2);
     Expr* out = evaluate(ra);
     expr_free(ra);
@@ -657,7 +658,7 @@ static Expr* rt_expnorm(Expr* e, Expr* x, RtExpTab* T);
 /* the key of E^I (a process-lifetime constant, never freed) */
 static const Expr* rt_expnorm_i(void) {
     static Expr* i = NULL;
-    if (!i) i = expr_new_function(expr_new_symbol("Complex"),
+    if (!i) i = expr_new_function(expr_new_symbol(SYM_Complex),
                                   (Expr*[]){ expr_new_integer(0), expr_new_integer(1) }, 2);
     return i;
 }
@@ -668,7 +669,7 @@ static Expr* rt_expnorm_term(Expr* term, RtExpTab* T) {
     int64_t n0; bool im0;
     if (rt_expnorm_unit(term, &n0, &im0) && im0) {   /* n I: (E^I)^n */
         Expr* z = rt_expnorm_sym(T, (Expr*)rt_expnorm_i());
-        return expr_new_function(expr_new_symbol("Power"), (Expr*[]){ z, expr_new_integer(n0) }, 2);
+        return expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ z, expr_new_integer(n0) }, 2);
     }
     /* a + b I, Gaussian integer: E^a (E^I)^b -- one constant, however the
      * evaluator merged it (E^(1 + I + x) beside E^x and E^(I + I x)) */
@@ -676,10 +677,10 @@ static Expr* rt_expnorm_term(Expr* term, RtExpTab* T) {
         && term->data.function.args[0]->type == EXPR_INTEGER
         && term->data.function.args[1]->type == EXPR_INTEGER) {
         Expr* z = rt_expnorm_sym(T, (Expr*)rt_expnorm_i());
-        return expr_new_function(expr_new_symbol("Times"), (Expr*[]){
-            expr_new_function(expr_new_symbol("Power"), (Expr*[]){ expr_new_symbol("E"),
+        return expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+            expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ expr_new_symbol(SYM_E),
                 expr_copy(term->data.function.args[0]) }, 2),
-            expr_new_function(expr_new_symbol("Power"), (Expr*[]){ z,
+            expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ z,
                 expr_copy(term->data.function.args[1]) }, 2) }, 2);
     }
     if (rt_head_is(term, "Times") && term->data.function.arg_count >= 2
@@ -690,7 +691,7 @@ static Expr* rt_expnorm_term(Expr* term, RtExpTab* T) {
         else {
             Expr** a = malloc((k - 1) * sizeof(Expr*));
             for (size_t i = 1; i < k; i++) a[i - 1] = expr_copy(term->data.function.args[i]);
-            m = expr_new_function(expr_new_symbol("Times"), a, k - 1);
+            m = expr_new_function(expr_new_symbol(SYM_Times), a, k - 1);
             free(a);
         }
     } else {
@@ -698,12 +699,12 @@ static Expr* rt_expnorm_term(Expr* term, RtExpTab* T) {
     }
     int64_t n = 1; bool imag = false;
     if (!c || rt_expnorm_unit(c, &n, &imag)) {
-        if (imag) m = rt_eval_own(expr_new_function(expr_new_symbol("Times"),
-                        (Expr*[]){ expr_new_function(expr_new_symbol("Complex"),
+        if (imag) m = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Times),
+                        (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Complex),
                             (Expr*[]){ expr_new_integer(0), expr_new_integer(1) }, 2), m }, 2));
         Expr* z = rt_expnorm_sym(T, m);
         expr_free(m);
-        return expr_new_function(expr_new_symbol("Power"), (Expr*[]){ z, expr_new_integer(n) }, 2);
+        return expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ z, expr_new_integer(n) }, 2);
     }
     /* a Gaussian-integer coefficient (a + b I) m: E^(a m) E^(b I m), the
      * product of the two normal forms.  Left raw, E^((1 + I) x) was an atom
@@ -713,8 +714,8 @@ static Expr* rt_expnorm_term(Expr* term, RtExpTab* T) {
     if (rt_head_is(c, "Complex") && c->data.function.arg_count == 2
         && c->data.function.args[0]->type == EXPR_INTEGER
         && c->data.function.args[1]->type == EXPR_INTEGER) {
-        Expr* mi = rt_eval_own(expr_new_function(expr_new_symbol("Times"),
-            (Expr*[]){ expr_new_function(expr_new_symbol("Complex"),
+        Expr* mi = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Times),
+            (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Complex),
                 (Expr*[]){ expr_new_integer(0), expr_new_integer(1) }, 2), expr_copy(m) }, 2));
         Expr* zr = rt_expnorm_sym(T, m);
         Expr* zi = mi ? rt_expnorm_sym(T, mi) : NULL;
@@ -723,15 +724,15 @@ static Expr* rt_expnorm_term(Expr* term, RtExpTab* T) {
         int64_t b = c->data.function.args[1]->data.integer;
         expr_free(m);
         if (!zi) { expr_free(zr);
-            return expr_new_function(expr_new_symbol("Power"),
-                (Expr*[]){ expr_new_symbol("E"), expr_copy(term) }, 2); }
-        return expr_new_function(expr_new_symbol("Times"), (Expr*[]){
-            expr_new_function(expr_new_symbol("Power"), (Expr*[]){ zr, expr_new_integer(a) }, 2),
-            expr_new_function(expr_new_symbol("Power"), (Expr*[]){ zi, expr_new_integer(b) }, 2) }, 2);
+            return expr_new_function(expr_new_symbol(SYM_Power),
+                (Expr*[]){ expr_new_symbol(SYM_E), expr_copy(term) }, 2); }
+        return expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+            expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ zr, expr_new_integer(a) }, 2),
+            expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ zi, expr_new_integer(b) }, 2) }, 2);
     }
     expr_free(m);
-    return expr_new_function(expr_new_symbol("Power"),
-        (Expr*[]){ expr_new_symbol("E"), expr_copy(term) }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Power),
+        (Expr*[]){ expr_new_symbol(SYM_E), expr_copy(term) }, 2);
 }
 
 /* x-free e (borrowed) with every constant E^(a + b I), b != 0 and a, b
@@ -793,9 +794,9 @@ static Expr* rt_expnorm(Expr* e, Expr* x, RtExpTab* T) {
             if (t->type == EXPR_INTEGER) { ecount += t->data.integer; continue; }
             fac[nf++] = rt_expnorm_term(t, T);
         }
-        if (ecount || nf == 0) fac[nf++] = expr_new_function(expr_new_symbol("Power"),
-            (Expr*[]){ expr_new_symbol("E"), expr_new_integer(ecount) }, 2);
-        Expr* r = rt_eval_own(expr_new_function(expr_new_symbol("Times"), fac, nf));
+        if (ecount || nf == 0) fac[nf++] = expr_new_function(expr_new_symbol(SYM_Power),
+            (Expr*[]){ expr_new_symbol(SYM_E), expr_new_integer(ecount) }, 2);
+        Expr* r = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Times), fac, nf));
         free(fac);
         expr_free(a);
         return r;
@@ -846,8 +847,8 @@ bool rt_exact_zero_trigexp(Expr* d, Expr* x) {
 bool rt_verify_antideriv_cheap(Expr* result, Expr* f, Expr* x) {
     Expr* d = rt_eval2("D", expr_copy(result), expr_copy(x));
     if (!d) return false;
-    Expr* diff = expr_new_function(expr_new_symbol("Plus"),
-        (Expr*[]){ d, expr_new_function(expr_new_symbol("Times"),
+    Expr* diff = expr_new_function(expr_new_symbol(SYM_Plus),
+        (Expr*[]){ d, expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(-1), expr_copy(f) }, 2) }, 2);
     bool ok = rt_exact_zero_trigexp(diff, x) || trigexp_rational_is_zero(diff) == TRIGEXP_ZERO_TRUE;
     if (!ok) {
@@ -862,8 +863,8 @@ bool rt_verify_antideriv_cheap(Expr* result, Expr* f, Expr* x) {
 bool rt_verify_antideriv(Expr* result, Expr* f, Expr* x) {
     Expr* d = rt_eval2("D", expr_copy(result), expr_copy(x));
     if (!d) return false;
-    Expr* diff = expr_new_function(expr_new_symbol("Plus"),
-        (Expr*[]){ d, expr_new_function(expr_new_symbol("Times"),
+    Expr* diff = expr_new_function(expr_new_symbol(SYM_Plus),
+        (Expr*[]){ d, expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(-1), expr_copy(f) }, 2) }, 2);
     /* Fast EXACT zero-test before the (occasionally hang-prone) Simplify: TrigToExp
      * collapses the circular/hyperbolic kernels to exponentials, and Together over

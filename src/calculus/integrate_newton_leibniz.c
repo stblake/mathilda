@@ -655,7 +655,7 @@ static void nl_collect_poles(Expr* expr, Expr* x, Expr* a, Expr* b, PoleSet* s, 
 /* g is a polynomial in x (PolynomialQ). */
 static bool nl_is_polynomial_in(const Expr* g, Expr* x) {
     Expr* r = eval_take(mk_fn2("PolynomialQ", expr_copy((Expr*)g), expr_copy(x)));
-    bool ok = r && r->type == EXPR_SYMBOL && strcmp(r->data.symbol.name, "True") == 0;
+    bool ok = r && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_True;
     if (r) expr_free(r);
     return ok;
 }
@@ -1053,7 +1053,7 @@ static bool nl_radicand_negative_inside(Expr* g, const Expr* x, double av, doubl
         Expr* p = parts[k];
         if (!p || !contains_symbol(p, x)) continue;
         Expr* pq = eval_take(mk_fn2("PolynomialQ", expr_copy(p), expr_copy((Expr*)x)));
-        bool poly = pq && pq->type == EXPR_SYMBOL && strcmp(pq->data.symbol.name, "True") == 0;
+        bool poly = pq && pq->type == EXPR_SYMBOL && pq->data.symbol.name == SYM_True;
         if (pq) expr_free(pq);
         if (!poly) { rational = false; break; }
         /* x /. NSolve[p == 0, x, Reals] */

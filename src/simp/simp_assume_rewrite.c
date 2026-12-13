@@ -165,7 +165,7 @@ static Expr* sr_arg_positive_scale(const Expr* p, const AssumeCtx* ctx) {
     if (!ctx || p->type != EXPR_FUNCTION) return NULL;
     if (!sr_head(p, "Plus") && !sr_head(p, "Times")) return NULL;
     Expr* g = sr_contains_plus(p)
-        ? eval_and_free(expr_new_function(expr_new_symbol("Factor"),
+        ? eval_and_free(expr_new_function(expr_new_symbol(SYM_Factor),
                             (Expr*[]){ expr_copy((Expr*)p) }, 1))
         : expr_copy((Expr*)p);
     if (!g || !sr_head(g, "Times")) { if (g) expr_free(g); return NULL; }
@@ -324,7 +324,7 @@ static bool sr_mentions_pi(const Expr* e) {
 static Expr* pi_integer_coeff(const Expr* term, const AssumeCtx* ctx) {
     if (!sr_mentions_pi(term)) return NULL;
     Expr* piinv = expr_new_function(expr_new_symbol(SYM_Power),
-                      (Expr*[]){ expr_new_symbol("Pi"), expr_new_integer(-1) }, 2);
+                      (Expr*[]){ expr_new_symbol(SYM_Pi), expr_new_integer(-1) }, 2);
     Expr* k = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
                   (Expr*[]){ expr_copy((Expr*)term), piinv }, 2));
     if (sr_mentions_pi(k)) { expr_free(k); return NULL; }  /* not linear in Pi */
@@ -344,11 +344,11 @@ static Expr* pi_integer_part_split(const Expr* term, const AssumeCtx* ctx,
                                    Expr** rest) {
     if (!sr_mentions_pi(term)) return NULL;
     Expr* piinv = expr_new_function(expr_new_symbol(SYM_Power),
-                      (Expr*[]){ expr_new_symbol("Pi"), expr_new_integer(-1) }, 2);
+                      (Expr*[]){ expr_new_symbol(SYM_Pi), expr_new_integer(-1) }, 2);
     Expr* c = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
                   (Expr*[]){ expr_copy((Expr*)term), piinv }, 2));
     if (sr_mentions_pi(c)) { expr_free(c); return NULL; }
-    c = eval_and_free(expr_new_function(expr_new_symbol("Expand"),
+    c = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
                           (Expr*[]){ c }, 1));
     if (!sr_head(c, "Plus")) { expr_free(c); return NULL; }  /* one term: not split */
 
@@ -371,7 +371,7 @@ static Expr* pi_integer_part_split(const Expr* term, const AssumeCtx* ctx,
     Expr* r = expr_new_function(expr_new_symbol(SYM_Plus), others, no);
     free(ints); free(others);       /* elements adopted, arrays copied */
     *rest = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
-                (Expr*[]){ r, expr_new_symbol("Pi") }, 2));
+                (Expr*[]){ r, expr_new_symbol(SYM_Pi) }, 2));
     return K;
 }
 
@@ -775,7 +775,7 @@ static Expr* hyp_pi_i_shift_symbolic(const AssumeCtx* ctx, const char* h,
  * as Pi/2 and Pi via N[] (sr_num only reads plain literals). */
 static bool sr_num_eval(const Expr* e, double* v) {
     if (sr_num(e, v)) return true;
-    Expr* ne = eval_and_free(expr_new_function(expr_new_symbol("N"),
+    Expr* ne = eval_and_free(expr_new_function(expr_new_symbol(SYM_N),
                    (Expr*[]){ expr_copy((Expr*)e) }, 1));
     if (!ne) return false;
     bool ok = sr_num(ne, v);
@@ -817,7 +817,7 @@ static Expr* invtrig_e_minus_kpi(const Expr* e, long k) {
     if (k == 0) return expr_copy((Expr*)e);
     Expr* kpi = expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ expr_new_integer((int64_t)(-k)),
-                               expr_new_symbol("Pi") }, 2);
+                               expr_new_symbol(SYM_Pi) }, 2);
     return expr_new_function(expr_new_symbol(SYM_Plus),
                (Expr*[]){ expr_copy((Expr*)e), kpi }, 2);
 }
@@ -887,7 +887,7 @@ static Expr* mk_scaled_inv(const char* invh, int coeff, int pi_off, const Expr* 
                     (Expr*[]){ expr_new_integer(coeff), inv }, 2);
     if (!pi_off) return term;
     return expr_new_function(expr_new_symbol(SYM_Plus),
-               (Expr*[]){ expr_new_symbol("Pi"), term }, 2);
+               (Expr*[]){ expr_new_symbol(SYM_Pi), term }, 2);
 }
 
 static Expr* invtrig_multiangle_reduce(const AssumeCtx* ctx, const char* arc,
@@ -915,7 +915,7 @@ static Expr* invtrig_multiangle_reduce(const AssumeCtx* ctx, const char* arc,
     Expr* result = NULL;
     for (int i = 0; i < 4 && !result; i++) {
         Expr* c = mk_scaled_inv(cand[i].h, cand[i].c, cand[i].pi, x);
-        Expr* eq = expr_new_function(expr_new_symbol("Equal"),
+        Expr* eq = expr_new_function(expr_new_symbol(SYM_Equal),
                        (Expr*[]){ expr_copy(arcu), expr_copy(c) }, 2);
         int v = assume_reduce_entails(ctx, eq);   /* 1 iff A |= ArcF[u] == c */
         expr_free(eq);
@@ -988,7 +988,7 @@ static Expr* assume_structural_rewrite(const Expr* e, const AssumeCtx* ctx, int*
             if (prov_int(ctx, half)) {
                 Expr* pow2 = expr_new_function(expr_new_symbol(SYM_Power),
                     (Expr*[]){ expr_new_integer(2), expr_copy(half) }, 2);
-                Expr* fac = expr_new_function(expr_new_symbol("Factorial"),
+                Expr* fac = expr_new_function(expr_new_symbol(SYM_Factorial),
                     (Expr*[]){ half }, 1);
                 Expr* out = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ pow2, fac }, 2));
@@ -1022,7 +1022,7 @@ static Expr* assume_structural_rewrite(const Expr* e, const AssumeCtx* ctx, int*
                 Expr* out;
                 if (h == SYM_FractionalPart) {
                     expr_free(K);
-                    out = expr_new_function(expr_new_symbol("FractionalPart"),
+                    out = expr_new_function(expr_new_symbol(SYM_FractionalPart),
                               (Expr*[]){ T }, 1);
                 } else {
                     Expr* inner = expr_new_function(expr_new_symbol(h),
@@ -1047,7 +1047,7 @@ static Expr* assume_structural_rewrite(const Expr* e, const AssumeCtx* ctx, int*
          * e.g. Floor[n/2] + Ceiling[n/2] -> n. */
         if ((h == SYM_Floor || h == SYM_Ceiling) && ctx) {
             Expr* den = eval_and_free(expr_new_function(
-                            expr_new_symbol("Denominator"),
+                            expr_new_symbol(SYM_Denominator),
                             (Expr*[]){ expr_copy(a0) }, 1));
             if (den->type == EXPR_INTEGER && den->data.integer > 1) {
                 Expr* P = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
@@ -1058,7 +1058,7 @@ static Expr* assume_structural_rewrite(const Expr* e, const AssumeCtx* ctx, int*
                     Expr* resarg = is_floor ? expr_copy(P)
                         : eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
                               (Expr*[]){ expr_new_integer(-1), expr_copy(P) }, 2));
-                    Expr* modr = expr_new_function(expr_new_symbol("Mod"),
+                    Expr* modr = expr_new_function(expr_new_symbol(SYM_Mod),
                                      (Expr*[]){ resarg, expr_copy(den) }, 2);
                     /* P +/- Mod, all over d */
                     Expr* signed_mod = is_floor
@@ -1072,7 +1072,7 @@ static Expr* assume_structural_rewrite(const Expr* e, const AssumeCtx* ctx, int*
                             (Expr*[]){ expr_copy(den), expr_new_integer(-1) }, 2) }, 2);
                     /* Distribute the 1/d so the P/d term collects against an
                      * enclosing Plus (Floor[n/2] + Ceiling[n/2] - n -> 0). */
-                    out = eval_and_free(expr_new_function(expr_new_symbol("Expand"),
+                    out = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
                               (Expr*[]){ out }, 1));
                     expr_free(P); expr_free(den);
                     expr_free(node); *changed = 1; return out;
@@ -1208,8 +1208,8 @@ static Expr* assume_structural_rewrite(const Expr* e, const AssumeCtx* ctx, int*
                 if (all_real) {
                     /* Conjugate[z] via ComplexExpand (z real symbols => conj). */
                     Expr* cz = eval_and_free(expr_new_function(
-                        expr_new_symbol("ComplexExpand"),
-                        (Expr*[]){ expr_new_function(expr_new_symbol("Conjugate"),
+                        expr_new_symbol(SYM_ComplexExpand),
+                        (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Conjugate),
                             (Expr*[]){ expr_copy((Expr*)z) }, 1) }, 1));
                     Expr* out = eval_and_free(expr_new_function(
                         expr_copy(a0->data.function.head),
@@ -1283,7 +1283,7 @@ static Expr* assume_structural_rewrite(const Expr* e, const AssumeCtx* ctx, int*
                 if (!prov_re(ctx, syms[i])) { all_real = false; break; }
             free(syms);
             if (all_real) {
-                Expr* ce = eval_and_free(expr_new_function(expr_new_symbol("ComplexExpand"),
+                Expr* ce = eval_and_free(expr_new_function(expr_new_symbol(SYM_ComplexExpand),
                                (Expr*[]){ expr_copy(node) }, 1));
                 if (ce && !expr_eq(ce, node)) { expr_free(node); *changed = 1; return ce; }
                 if (ce) expr_free(ce);
@@ -1546,7 +1546,7 @@ static Expr* assume_structural_rewrite(const Expr* e, const AssumeCtx* ctx, int*
             if (m->type == EXPR_INTEGER && m->data.integer == 2) {
                 Expr* R = simp_reduce_mod2(ctx, c);
                 if (R && !expr_eq(R, c)) {
-                    Expr* out = expr_new_function(expr_new_symbol("Mod"),
+                    Expr* out = expr_new_function(expr_new_symbol(SYM_Mod),
                                     (Expr*[]){ R, expr_new_integer(2) }, 2);
                     expr_free(node); *changed = 1; return eval_and_free(out);
                 }
@@ -1608,11 +1608,11 @@ static Expr* assume_structural_rewrite(const Expr* e, const AssumeCtx* ctx, int*
             bool b1 = (b->type == EXPR_INTEGER && b->data.integer == 1);
             Expr* out = NULL;
             if (expr_eq(a, b)) {
-                out = eval_and_free(expr_new_function(expr_new_symbol("Abs"),
+                out = eval_and_free(expr_new_function(expr_new_symbol(SYM_Abs),
                           (Expr*[]){ expr_copy(a) }, 1));
             } else if (a1 || b1) {
                 out = isgcd ? expr_new_integer(1)
-                    : eval_and_free(expr_new_function(expr_new_symbol("Abs"),
+                    : eval_and_free(expr_new_function(expr_new_symbol(SYM_Abs),
                           (Expr*[]){ expr_copy(a1 ? b : a) }, 1));
             } else if (isgcd) {
                 Expr* diff = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),

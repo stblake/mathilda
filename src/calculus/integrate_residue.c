@@ -1963,7 +1963,7 @@ static Expr* build_instantiation_v(Expr* f, Expr* x, Expr* assumptions, size_t v
             }
             Expr* holds = eval_take(mk_fn2("ReplaceAll", expr_copy(assumptions), expr_copy(gp)));
             bool keep = holds && holds->type == EXPR_SYMBOL &&
-                        strcmp(holds->data.symbol.name, "True") == 0;
+                        holds->data.symbol.name == SYM_True;
             if (holds) expr_free(holds);
             if (keep) { expr_free(g); g = gp; }
             else expr_free(gp);
@@ -4173,10 +4173,10 @@ static bool res_param_known_real(const char* sym, const Expr* fact) {
     if (head_name_is(fact, "Element") && ac == 2) {
         const Expr* dom = fact->data.function.args[1];
         if (!(dom->type == EXPR_SYMBOL &&
-              (strcmp(dom->data.symbol.name, "Reals") == 0 ||
-               strcmp(dom->data.symbol.name, "Integers") == 0 ||
-               strcmp(dom->data.symbol.name, "Rationals") == 0 ||
-               strcmp(dom->data.symbol.name, "Primes") == 0))) return false;
+              (dom->data.symbol.name == SYM_Reals ||
+               dom->data.symbol.name == SYM_Integers ||
+               dom->data.symbol.name == SYM_Rationals ||
+               dom->data.symbol.name == SYM_Primes))) return false;
         const Expr* v = fact->data.function.args[0];
         if (v->type == EXPR_SYMBOL) return v->data.symbol.name == sym;
         if (head_name_is(v, "List") || head_name_is(v, "Alternatives")) {
@@ -4264,7 +4264,7 @@ static Expr* res_orthant_points(const ParamBound* pb, size_t np, const size_t* S
                           mk_fn2("And", expr_copy(assumptions), expr_copy(cond)),
                           expr_copy(pts[j])));
         generic_ok = holds && holds->type == EXPR_SYMBOL &&
-                     strcmp(holds->data.symbol.name, "True") == 0;
+                     holds->data.symbol.name == SYM_True;
         if (holds) expr_free(holds);
     }
     if (generic_ok)
@@ -4434,7 +4434,7 @@ static Expr* res_sign_split(Expr* value, Expr* f, Expr* x, Expr* a, Expr* b,
             Expr* as0 = eval_take(mk_fn1("Simplify",
                             mk_fn2("ReplaceAll", expr_copy(assumptions), expr_copy(rule))));
             bool bnd_excluded = as0 && as0->type == EXPR_SYMBOL &&
-                                strcmp(as0->data.symbol.name, "False") == 0;
+                                as0->data.symbol.name == SYM_False;
             if (!bnd_excluded) {
                 Expr* f0 = eval_take(mk_fn2("ReplaceAll", expr_copy(f), expr_copy(rule)));
                 Expr* opt = mk_fn2("Rule", mk_sym("Assumptions"), expr_copy(as0));
@@ -4447,8 +4447,8 @@ static Expr* res_sign_split(Expr* value, Expr* f, Expr* x, Expr* a, Expr* b,
                 bool closed = i0 && !contains_head(i0, "Integrate") &&
                               !contains_head(i0, "DirectedInfinity") &&
                               !(i0->type == EXPR_SYMBOL &&
-                                (strcmp(i0->data.symbol.name, "Indeterminate") == 0 ||
-                                 strcmp(i0->data.symbol.name, "ComplexInfinity") == 0));
+                                (i0->data.symbol.name == SYM_Indeterminate ||
+                                 i0->data.symbol.name == SYM_ComplexInfinity));
                 if (closed)
                     arms[narms++] = mk_fn2("List", i0,
                                     mk_fn2("Equal", mk_sym(pb[S[k]].sym), mk_int(0)));
@@ -4701,9 +4701,9 @@ static Expr* res_boundary_integral(Expr* f, Expr* x, Expr* a, Expr* b,
                   !contains_head(i0, "DirectedInfinity") &&
                   !contains_head(i0, "ConditionalExpression") &&
                   !(i0->type == EXPR_SYMBOL &&
-                    (strcmp(i0->data.symbol.name, "Indeterminate") == 0 ||
-                     strcmp(i0->data.symbol.name, "ComplexInfinity") == 0 ||
-                     strcmp(i0->data.symbol.name, "Infinity") == 0));
+                    (i0->data.symbol.name == SYM_Indeterminate ||
+                     i0->data.symbol.name == SYM_ComplexInfinity ||
+                     i0->data.symbol.name == SYM_Infinity));
     if (!closed) { if (i0) expr_free(i0); return NULL; }
     return i0;
 }

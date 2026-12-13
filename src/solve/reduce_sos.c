@@ -815,7 +815,7 @@ static bool poly_in_vars(Expr* p, Expr** rvars, int nrv) {
     for (int i = 0; i < nrv; i++) va[i] = expr_copy(rvars[i]);
     Expr* vl = expr_new_function(expr_new_symbol(SYM_List), va, (size_t)nrv);
     free(va);
-    Expr* call = expr_new_function(expr_new_symbol("PolynomialQ"),
+    Expr* call = expr_new_function(expr_new_symbol(SYM_PolynomialQ),
                                    (Expr*[]){ expr_copy(p), vl }, 2);
     Expr* r = eval_and_free(call);
     bool ok = is_sym_name(r, SYM_True);
@@ -885,7 +885,7 @@ Expr* reduce_sos(const RForm* F, Expr** vlist, int nv) {
                 for (int w = 0; w < nrv; w++) if (!poly_in_vars(co, &rvars[w], 1) ? false : false) {}
                 /* check co does not contain any rvar */
                 for (int w = 0; w < nrv; w++) {
-                    Expr* d = eval_and_free(expr_new_function(expr_new_symbol("Coefficient"),
+                    Expr* d = eval_and_free(expr_new_function(expr_new_symbol(SYM_Coefficient),
                                 (Expr*[]){ expr_copy(co), expr_copy(rvars[w]), expr_new_integer(1) }, 3));
                     bool zero = (d->type == EXPR_INTEGER && d->data.integer == 0);
                     expr_free(d);
@@ -894,12 +894,12 @@ Expr* reduce_sos(const RForm* F, Expr** vlist, int nv) {
                 bool nonzero = !(co->type == EXPR_INTEGER && co->data.integer == 0);
                 if (is_const && nonzero) {
                     /* heq = co*v + rest ; v = -rest/co ; rest = heq - co*v */
-                    Expr* rest = eval_and_free(expr_new_function(expr_new_symbol("Expand"),
+                    Expr* rest = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
                                    (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Plus),
                                        (Expr*[]){ expr_copy(heq[j]),
                                            expr_new_function(expr_new_symbol(SYM_Times),
                                                (Expr*[]){ expr_new_integer(-1), expr_copy(co), expr_copy(rvars[vi]) }, 3) }, 2) }, 1));
-                    rhs = eval_and_free(expr_new_function(expr_new_symbol("Expand"),
+                    rhs = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
                             (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Times),
                                 (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Power),
                                     (Expr*[]){ expr_copy(co), expr_new_integer(-1) }, 2),
@@ -913,12 +913,12 @@ Expr* reduce_sos(const RForm* F, Expr** vlist, int nv) {
             /* substitute rvars[chosen] -> rhs in q and all g */
             Expr* rule = expr_new_function(expr_new_symbol(SYM_Rule),
                            (Expr*[]){ expr_copy(rvars[chosen]), expr_copy(rhs) }, 2);
-            Expr* nq = eval_and_free(expr_new_function(expr_new_symbol("Expand"),
+            Expr* nq = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
                          (Expr*[]){ expr_new_function(expr_new_symbol(SYM_ReplaceAll),
                              (Expr*[]){ q, expr_copy(rule) }, 2) }, 1));
             q = nq;
             for (int gi = 0; gi < gc; gi++)
-                gl[gi] = eval_and_free(expr_new_function(expr_new_symbol("Expand"),
+                gl[gi] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
                            (Expr*[]){ expr_new_function(expr_new_symbol(SYM_ReplaceAll),
                                (Expr*[]){ gl[gi], expr_copy(rule) }, 2) }, 1));
             /* also substitute into remaining equalities */

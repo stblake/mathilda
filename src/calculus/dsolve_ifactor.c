@@ -199,11 +199,11 @@ static Expr* if_instantiate_params(Expr* R, const char* xv) {
     /* Collect ARGUMENT-position symbols only (no Heads->True): a genuine parameter
      * like a/b/k appears as a multiplier, whereas function heads (Cos, AiryAi, …)
      * must NOT be instantiated (that would corrupt the residual). */
-    Expr* patt = expr_new_function(expr_new_symbol("Blank"),
-                     (Expr*[]){ expr_new_symbol("Symbol") }, 1);
+    Expr* patt = expr_new_function(expr_new_symbol(SYM_Blank),
+                     (Expr*[]){ expr_new_symbol(SYM_Symbol) }, 1);
     Expr* lev = expr_new_function(expr_new_symbol(SYM_List),
-                     (Expr*[]){ expr_new_integer(0), expr_new_symbol("Infinity") }, 2);
-    Expr* cases = expr_new_function(expr_new_symbol("Cases"),
+                     (Expr*[]){ expr_new_integer(0), expr_new_symbol(SYM_Infinity) }, 2);
+    Expr* cases = expr_new_function(expr_new_symbol(SYM_Cases),
                      (Expr*[]){ expr_copy(R), patt, lev }, 3);
     Expr* syms = eval_and_free(ds_call1("DeleteDuplicates", cases));
     static const char* prot[] = { "E","Pi","I","Infinity","ComplexInfinity",

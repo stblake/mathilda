@@ -103,7 +103,7 @@ static int spec_covers(const Expr* spec, const char* head, const char* tag) {
         if (s->type != EXPR_SYMBOL || t->type != EXPR_STRING) return 0;
         return strcmp(t->data.string, tag) == 0 &&
                (strcmp(s->data.symbol.name, head) == 0 ||
-                strcmp(s->data.symbol.name, "General") == 0);
+                s->data.symbol.name == SYM_General);
     }
     return 0;
 }
@@ -237,7 +237,7 @@ int mth_msg_is_off(const char* head, const char* tag) {
  * input line (a message silenced by Quiet or Off is not listed).  It is an
  * ordinary OwnValue, so Block[{$MessageList = {}}, ...] localises it. */
 static void message_list_set(Expr* val) {
-    Expr* sym = expr_new_symbol("$MessageList");
+    Expr* sym = expr_new_symbol(SYM_DollarMessageList);
     symtab_add_own_value("$MessageList", sym, val);
     expr_free(sym);
 }
@@ -262,7 +262,7 @@ static void message_list_append(const char* head, const char* tag) {
     Expr* l = expr_new_function(expr_new_symbol(SYM_List), items, n + 1);
     free(items);
     /* No clock bump for an append (symtab_set_bookkeeping_value). */
-    Expr* sym = expr_new_symbol("$MessageList");
+    Expr* sym = expr_new_symbol(SYM_DollarMessageList);
     symtab_set_bookkeeping_value("$MessageList", sym, l);
     expr_free(sym);
     expr_free(l);
@@ -457,7 +457,7 @@ static int quiet_spec_ok(const Expr* e, int top) {
     const char* h;
     const char* t;
     if (e->type == EXPR_SYMBOL)
-        return top && (e->data.symbol.name == SYM_All || strcmp(e->data.symbol.name, "None") == 0);
+        return top && (e->data.symbol.name == SYM_All || e->data.symbol.name == SYM_None);
     if (e->type == EXPR_STRING) return 1;
     if (message_name_parts(e, &h, &t)) return 1;
     if (top && e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL &&

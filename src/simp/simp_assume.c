@@ -1105,23 +1105,23 @@ static int ar_unsat(Expr* stmt) {
     Expr** vc = malloc(nv * sizeof(Expr*));
     for (size_t i = 0; i < nv; i++) vc[i] = expr_copy((Expr*)v[i]);
     free((void*)v);
-    Expr* varlist = expr_new_function(expr_new_symbol("List"), vc, nv);
+    Expr* varlist = expr_new_function(expr_new_symbol(SYM_List), vc, nv);
     free(vc);
-    Expr* call = expr_new_function(expr_new_symbol("Reduce"),
-        (Expr*[]){ stmt, varlist, expr_new_symbol("Reals") }, 3);
+    Expr* call = expr_new_function(expr_new_symbol(SYM_Reduce),
+        (Expr*[]){ stmt, varlist, expr_new_symbol(SYM_Reals) }, 3);
     Expr* out = eval_and_free(call);
     int unsat = ar_sym_is(out, "False");
     if (out) expr_free(out);
     return unsat;
 }
 static Expr* ar_conj(const AssumeCtx* ctx) {
-    if (!ctx || ctx->count == 0) return expr_new_symbol("True");
+    if (!ctx || ctx->count == 0) return expr_new_symbol(SYM_True);
     Expr** kept = calloc(ctx->count, sizeof(Expr*)); size_t nk = 0;
     for (size_t i = 0; i < ctx->count; i++)
         if (ar_relational_head(ctx->facts[i])) kept[nk++] = expr_copy(ctx->facts[i]);
-    Expr* out = (nk == 0) ? expr_new_symbol("True")
+    Expr* out = (nk == 0) ? expr_new_symbol(SYM_True)
               : (nk == 1) ? kept[0]
-              : expr_new_function(expr_new_symbol("And"), kept, nk);
+              : expr_new_function(expr_new_symbol(SYM_And), kept, nk);
     free(kept);
     return out;
 }
@@ -1161,12 +1161,12 @@ int assume_reduce_entails(const AssumeCtx* ctx, const Expr* pred) {
     /* Reduce runs over the Reals: only sound for real quantities. */
     if (!assume_vars_real(ctx, pred)) return -1;
     Expr* A = ar_conj(ctx);
-    Expr* notP = eval_and_free(expr_new_function(expr_new_symbol("Not"),
+    Expr* notP = eval_and_free(expr_new_function(expr_new_symbol(SYM_Not),
                      (Expr*[]){ expr_copy((Expr*)pred) }, 1));
-    Expr* s1 = expr_new_function(expr_new_symbol("And"),
+    Expr* s1 = expr_new_function(expr_new_symbol(SYM_And),
                    (Expr*[]){ expr_copy(A), notP }, 2);
     if (ar_unsat(eval_and_free(s1))) { expr_free(A); return 1; }
-    Expr* s2 = expr_new_function(expr_new_symbol("And"),
+    Expr* s2 = expr_new_function(expr_new_symbol(SYM_And),
                    (Expr*[]){ A, expr_copy((Expr*)pred) }, 2);
     if (ar_unsat(eval_and_free(s2))) return 0;   /* A consumed by s2 */
     return -1;
@@ -1174,7 +1174,7 @@ int assume_reduce_entails(const AssumeCtx* ctx, const Expr* pred) {
 
 /* 1 iff the assumptions entail `e >= 0`. */
 int assume_reduce_nonneg(const AssumeCtx* ctx, const Expr* e) {
-    Expr* pred = expr_new_function(expr_new_symbol("GreaterEqual"),
+    Expr* pred = expr_new_function(expr_new_symbol(SYM_GreaterEqual),
                      (Expr*[]){ expr_copy((Expr*)e), expr_new_integer(0) }, 2);
     int r = assume_reduce_entails(ctx, pred);
     expr_free(pred);
@@ -1293,7 +1293,7 @@ static bool sign_deep(const AssumeCtx* ctx, const Expr* g, bool want_nonneg) {
         Expr* rel = expr_new_function(
             expr_new_symbol(want_nonneg ? "Less" : "Greater"),
             (Expr*[]){ expr_copy((Expr*)g), expr_new_integer(0) }, 2);
-        Expr* stmt = expr_new_function(expr_new_symbol("And"),
+        Expr* stmt = expr_new_function(expr_new_symbol(SYM_And),
                          (Expr*[]){ A, rel }, 2);
         result = (ar_unsat(stmt) == 1);  /* ar_unsat consumes stmt */
     }

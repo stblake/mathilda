@@ -127,7 +127,7 @@ static int jd_rank_of_rows(Expr** rows, size_t k) {
     for (size_t i = 0; i < k; i++) rc[i] = expr_copy(rows[i]);
     Expr* mat = expr_new_function(expr_new_symbol(SYM_List), rc, k);
     free(rc);
-    Expr* call = expr_new_function(expr_new_symbol("MatrixRank"),
+    Expr* call = expr_new_function(expr_new_symbol(SYM_MatrixRank),
                                    (Expr*[]){ mat }, 1);
     Expr* r = eval_and_free(call);
     int rank = -1;
@@ -228,7 +228,7 @@ static Expr* jd_build_J(const int* bs, Expr** bl, int nblk, int n) {
 /* N[lambda] as a double (real part collapse) for ordering.  Returns false
  * when lambda does not reduce to a concrete real number. */
 static bool jd_num_key(Expr* lambda, double* out) {
-    Expr* nn = eval_and_free(expr_new_function(expr_new_symbol("N"),
+    Expr* nn = eval_and_free(expr_new_function(expr_new_symbol(SYM_N),
                              (Expr*[]){ expr_copy(lambda) }, 1));
     bool ok = true; double d = 0;
     if (nn->type == EXPR_REAL) d = nn->data.real;
@@ -578,7 +578,7 @@ static Expr* jd_recover_lambda(const double* mre, const double* mim, int n,
  * `Eigenvalues` solve so the eigenvalues carry full precision (those matrices
  * are small, so the second solve is cheap). */
 static Expr* jd_numeric_fast(Expr* m, int n) {
-    Expr* evecs_e = eval_and_free(expr_new_function(expr_new_symbol("Eigenvectors"),
+    Expr* evecs_e = eval_and_free(expr_new_function(expr_new_symbol(SYM_Eigenvectors),
                      (Expr*[]){ expr_copy(m) }, 1));
     Expr* evecs = jd_as_boxed(evecs_e);
     expr_free(evecs_e);
@@ -605,7 +605,7 @@ static Expr* jd_numeric_fast(Expr* m, int n) {
          * entry (Pi, E, ...) needs one N[] pass, matching what the eigensolver
          * did internally to produce the eigenvectors. */
         if (!jd_read_matrix(m, n, mre, mim)) {
-            Expr* nn = eval_and_free(expr_new_function(expr_new_symbol("N"),
+            Expr* nn = eval_and_free(expr_new_function(expr_new_symbol(SYM_N),
                         (Expr*[]){ expr_copy(m) }, 1));
             m_num = jd_as_boxed(nn);
             expr_free(nn);
@@ -621,7 +621,7 @@ static Expr* jd_numeric_fast(Expr* m, int n) {
         if (m_num) expr_free(m_num);
         free(mre); free(mim);
     } else {
-        Expr* evals_e = eval_and_free(expr_new_function(expr_new_symbol("Eigenvalues"),
+        Expr* evals_e = eval_and_free(expr_new_function(expr_new_symbol(SYM_Eigenvalues),
                          (Expr*[]){ expr_copy(m) }, 1));
         Expr* evals = jd_as_boxed(evals_e);
         expr_free(evals_e);

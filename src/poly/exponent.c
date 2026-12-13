@@ -134,7 +134,7 @@ static Expr* base_exp_in_monomial(const Expr* term, const Expr* base) {
         if (np == 0) { out = mk_int(0); }
         else if (np == 1) { out = parts[0]; }
         else {
-            Expr* sum = expr_new_function(expr_new_symbol("Plus"), parts, np);
+            Expr* sum = expr_new_function(expr_new_symbol(SYM_Plus), parts, np);
             out = eval_and_free(sum);
         }
         free(parts);
@@ -202,9 +202,9 @@ static Expr* ratio(Expr* te, Expr* fe) {
         expr_free(fe);
         return te;
     }
-    Expr* inv = expr_new_function(expr_new_symbol("Power"),
+    Expr* inv = expr_new_function(expr_new_symbol(SYM_Power),
                                   (Expr*[]){ fe, mk_int(-1) }, 2);
-    Expr* prod = expr_new_function(expr_new_symbol("Times"),
+    Expr* prod = expr_new_function(expr_new_symbol(SYM_Times),
                                    (Expr*[]){ te, inv }, 2);
     return eval_and_free(prod);
 }
@@ -229,7 +229,7 @@ static Expr* exp_in_term(const Expr* term, const Expr* form) {
             ratios[i] = ratio(te, fes[i]);  /* consumes te, fes[i] */
             fes[i] = NULL;
         }
-        Expr* mn = expr_new_function(expr_new_symbol("Min"), ratios, np);
+        Expr* mn = expr_new_function(expr_new_symbol(SYM_Min), ratios, np);
         out = eval_and_free(mn);
         free(ratios);
     }
@@ -315,7 +315,7 @@ Expr* builtin_exponent(Expr* res) {
 
     sort_dedup(exps, &ne);
 
-    Expr* hhead = h ? expr_copy(h) : expr_new_symbol("Max");
+    Expr* hhead = h ? expr_copy(h) : expr_new_symbol(SYM_Max);
     Expr* call = expr_new_function(hhead, exps, ne);  /* adopts exps elements */
     free(exps);
     return eval_and_free(call);

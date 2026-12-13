@@ -287,7 +287,7 @@ Expr* ff_fnx_poly_to_expr(const gr_poly_t P, const ff_names* nm, gr_ctx_t K) {
         Expr* e = ff_fnx_elem_to_expr(c, nm, K);
         /* each coefficient of x^d as ONE fraction (Together), the canonical form of
          * Trager's fieldFn (fnCollect): the package compares these forms */
-        e = expr_new_function(expr_new_symbol("Together"), (Expr*[]){ e }, 1);
+        e = expr_new_function(expr_new_symbol(SYM_Together), (Expr*[]){ e }, 1);
         terms[nt++] = d == 0 ? e : expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ e, ffe_mono(nm->x, d) }, 2);
     }
     Expr* r = nt == 0 ? expr_new_integer(0) : nt == 1 ? terms[0] : expr_new_function(expr_new_symbol(SYM_Plus), terms, nt);

@@ -293,9 +293,9 @@ Expr* common_method_alias(Expr* res, const char* head, size_t n_positional,
     /* expr_new_function copies the argument array into its own storage, so a
      * stack array is enough here (the Expr* elements themselves are adopted). */
     Expr* opt_args[2];
-    opt_args[0] = expr_new_symbol("Method");
+    opt_args[0] = expr_new_symbol(SYM_Method);
     opt_args[1] = expr_new_string(method);
-    args[n++] = expr_new_function(expr_new_symbol("Rule"), opt_args, 2);
+    args[n++] = expr_new_function(expr_new_symbol(SYM_Rule), opt_args, 2);
 
     Expr* call = expr_new_function(expr_new_symbol(head), args, n);
     free(args);

@@ -261,8 +261,8 @@ static Expr* sr_quadratic_contribution(Expr* term, Expr* base, Expr* var, Expr* 
     Expr* odd = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ halfA, brk }, 2);
 
     /* even part: S ((Pi beta Coth[Pi beta]-1)/(2 beta2) - sum_{j=1}^{t-1} 1/(j^2+beta2)). */
-    Expr* pibeta = sum_eval("Times", (Expr*[]){ expr_new_symbol("Pi"), beta }, 2);
-    Expr* coth   = expr_new_function(expr_new_symbol("Coth"), (Expr*[]){ expr_copy(pibeta) }, 1);
+    Expr* pibeta = sum_eval("Times", (Expr*[]){ expr_new_symbol(SYM_Pi), beta }, 2);
+    Expr* coth   = expr_new_function(expr_new_symbol(SYM_Coth), (Expr*[]){ expr_copy(pibeta) }, 1);
     Expr* num_main = sum_eval("Plus", (Expr*[]){
                          sum_eval("Times", (Expr*[]){ pibeta, coth }, 2), sum_int(-1) }, 2);
     Expr* twobeta2 = sum_eval("Times", (Expr*[]){ sum_int(2), expr_copy(beta2) }, 2);

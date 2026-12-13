@@ -34,20 +34,20 @@
 
 static Expr* cx_int(long n) { return expr_new_integer(n); }
 static Expr* cx_add(Expr* a, Expr* b) {
-    return expr_new_function(expr_new_symbol("Plus"), (Expr*[]){ a, b }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ a, b }, 2);
 }
 static Expr* cx_mul(Expr* a, Expr* b) {
-    return expr_new_function(expr_new_symbol("Times"), (Expr*[]){ a, b }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ a, b }, 2);
 }
 static Expr* cx_neg(Expr* a) { return cx_mul(cx_int(-1), a); }
 static Expr* cx_half(void) {
-    return expr_new_function(expr_new_symbol("Rational"),
+    return expr_new_function(expr_new_symbol(SYM_Rational),
         (Expr*[]){ cx_int(1), cx_int(2) }, 2);
 }
 static Expr* cx_I(void) {
-    return expr_new_function(expr_new_symbol("Complex"), (Expr*[]){ cx_int(0), cx_int(1) }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Complex), (Expr*[]){ cx_int(0), cx_int(1) }, 2);
 }
-static Expr* cx_log(Expr* a) { return expr_new_function(expr_new_symbol("Log"), (Expr*[]){ a }, 1); }
+static Expr* cx_log(Expr* a) { return expr_new_function(expr_new_symbol(SYM_Log), (Expr*[]){ a }, 1); }
 
 /* True iff e contains no Complex[...] atom (manifestly real for real symbols). */
 static bool rt_free_of_complex(Expr* e) {
@@ -111,13 +111,13 @@ static bool cx_reim(Expr* e, Expr* x, Expr** re, Expr** im) {
             /* base^(a + b i) = base^a (Cos[b Log base] + i Sin[b Log base]). */
             Expr* a; Expr* b;
             if (!cx_reim(ex, x, &a, &b)) return false;
-            Expr* mag = expr_new_function(expr_new_symbol("Power"),
+            Expr* mag = expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ expr_copy(base), a }, 2);                 /* a adopted */
             Expr* th = cx_mul(b, cx_log(expr_copy(base)));           /* b adopted */
             *re = cx_mul(expr_copy(mag),
-                expr_new_function(expr_new_symbol("Cos"), (Expr*[]){ expr_copy(th) }, 1));
+                expr_new_function(expr_new_symbol(SYM_Cos), (Expr*[]){ expr_copy(th) }, 1));
             *im = cx_mul(mag,
-                expr_new_function(expr_new_symbol("Sin"), (Expr*[]){ th }, 1));
+                expr_new_function(expr_new_symbol(SYM_Sin), (Expr*[]){ th }, 1));
             return true;
         }
         if (ex->type == EXPR_INTEGER) {                             /* complex^int */
@@ -136,7 +136,7 @@ static bool cx_reim(Expr* e, Expr* x, Expr** re, Expr** im) {
             if (p < 0) {                                            /* invert */
                 Expr* den = cx_add(cx_mul(expr_copy(R), expr_copy(R)),
                                    cx_mul(expr_copy(M), expr_copy(M)));
-                Expr* invden = expr_new_function(expr_new_symbol("Power"),
+                Expr* invden = expr_new_function(expr_new_symbol(SYM_Power),
                     (Expr*[]){ den, cx_int(-1) }, 2);
                 Expr* nR = cx_mul(R, expr_copy(invden));
                 Expr* nM = cx_mul(cx_neg(M), invden);
@@ -174,12 +174,12 @@ static bool cx_reim(Expr* e, Expr* x, Expr** re, Expr** im) {
                 expr_free(a);            /* ArcTan[b] */
                 ratio = b;
             } else {                     /* ArcTan[b / a] */
-                ratio = cx_mul(b, expr_new_function(expr_new_symbol("Power"),
+                ratio = cx_mul(b, expr_new_function(expr_new_symbol(SYM_Power),
                                     (Expr*[]){ a, cx_int(-1) }, 2));
             }
-            *im = expr_new_function(expr_new_symbol("ArcTan"), (Expr*[]){ ratio }, 1);
+            *im = expr_new_function(expr_new_symbol(SYM_ArcTan), (Expr*[]){ ratio }, 1);
         } else {
-            *im = expr_new_function(expr_new_symbol("ArcTan"), (Expr*[]){ a, b }, 2);
+            *im = expr_new_function(expr_new_symbol(SYM_ArcTan), (Expr*[]){ a, b }, 2);
         }
         return true;
     }
@@ -272,12 +272,12 @@ static bool rt_realify_verify(Expr* cand, Expr* f, Expr* x) {
      * and a rejection keeps the verified exponential answer */
     Expr* d = rt_eval2("D", expr_copy(cand), expr_copy(x));
     if (!d) return false;
-    Expr* diff = expr_new_function(expr_new_symbol("Plus"), (Expr*[]){ d,
-        expr_new_function(expr_new_symbol("Times"), (Expr*[]){ expr_new_integer(-1), expr_copy(f) }, 2) }, 2);
+    Expr* diff = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ d,
+        expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_new_integer(-1), expr_copy(f) }, 2) }, 2);
     Expr* pz = rt_eval3(SYM_CPUTimeConstrained,
-        expr_new_function(expr_new_symbol("PossibleZeroQ"),
-            (Expr*[]){ expr_new_function(expr_new_symbol("TrigToExp"), (Expr*[]){ diff }, 1) }, 1),
-        expr_new_real(RT_REALIFY_SECONDS), expr_new_symbol("False"));
+        expr_new_function(expr_new_symbol(SYM_PossibleZeroQ),
+            (Expr*[]){ expr_new_function(expr_new_symbol(SYM_TrigToExp), (Expr*[]){ diff }, 1) }, 1),
+        expr_new_real(RT_REALIFY_SECONDS), expr_new_symbol(SYM_False));
     bool ok = pz && rt_is_true(pz);
     if (pz) expr_free(pz);
     return ok;
@@ -325,9 +325,9 @@ static Expr* rt_realify(Expr* G, Expr* x, Expr* f) {
             expr_free(bv);
         }
     }
-    Expr* call = expr_new_function(expr_new_symbol("Simplify"), (Expr*[]){ re }, 1);   /* adopts re */
+    Expr* call = expr_new_function(expr_new_symbol(SYM_Simplify), (Expr*[]){ re }, 1);   /* adopts re */
     Expr* reS = budget > 0
-        ? rt_eval3(SYM_CPUTimeConstrained, call, expr_new_real(budget), expr_new_symbol("$Failed"))
+        ? rt_eval3(SYM_CPUTimeConstrained, call, expr_new_real(budget), expr_new_symbol(SYM_DollarFailed))
         : rt_eval_call("Identity", (Expr*[]){ call }, 1);
     if (rt_profile_on()) fprintf(stderr, "[rt-stage] realify simplify %.3f s\n", mth_mono_seconds() - t0);
     if (reS && reS->type == EXPR_SYMBOL && reS->data.symbol.name == intern_symbol("$Failed")) { expr_free(reS); return NULL; }
@@ -523,11 +523,11 @@ Expr* rt_exp_ratreduce_case(Expr* f, Expr* x) {
 
     if (ok) {
         /* G = F / (u' t), still expressed in the reserved kernel symbol t = rmT. */
-        Expr* denom = expr_new_function(expr_new_symbol("Times"),
+        Expr* denom = expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_copy(up), expr_copy(t) }, 2);
-        Expr* G = rt_eval1("Together", expr_new_function(expr_new_symbol("Times"),
+        Expr* G = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_copy(F),
-                expr_new_function(expr_new_symbol("Power"),
+                expr_new_function(expr_new_symbol(SYM_Power),
                     (Expr*[]){ denom, expr_new_integer(-1) }, 2) }, 2));
         /* Recurse over a FRESH variable distinct from the reserved kernel symbol
          * "rmT".  rt_exp_kernelize bakes "rmT" into every exponential
@@ -544,22 +544,22 @@ Expr* rt_exp_ratreduce_case(Expr* f, Expr* x) {
         snprintf(sname, sizeof(sname), "Integrate`RischExpRatReduce`s$%lu",
                  ratreduce_ctr++);
         Expr* s = expr_new_symbol(sname);
-        Expr* Gs = G ? rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+        Expr* Gs = G ? rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
             (Expr*[]){ expr_copy(G),
-                expr_new_function(expr_new_symbol("List"),
-                    (Expr*[]){ expr_new_function(expr_new_symbol("Rule"),
+                expr_new_function(expr_new_symbol(SYM_List),
+                    (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Rule),
                         (Expr*[]){ expr_copy(t), expr_copy(s) }, 2) }, 1) }, 2)) : NULL;
         /* Pure rational integral in s. */
         Expr* A = Gs ? rt_eval2("Integrate", expr_copy(Gs), expr_copy(s)) : NULL;
         bool declined = !A || rt_expr_has_head(A, "Integrate");
         if (!declined) {
             /* Back-substitute s -> E^u and diff-back verify against f. */
-            Expr* back = expr_new_function(expr_new_symbol("List"),
-                (Expr*[]){ expr_new_function(expr_new_symbol("Rule"),
+            Expr* back = expr_new_function(expr_new_symbol(SYM_List),
+                (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Rule),
                     (Expr*[]){ expr_copy(s),
-                        expr_new_function(expr_new_symbol("Power"),
-                            (Expr*[]){ expr_new_symbol("E"), expr_copy(uexp) }, 2) }, 2) }, 1);
-            Expr* Q = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+                        expr_new_function(expr_new_symbol(SYM_Power),
+                            (Expr*[]){ expr_new_symbol(SYM_E), expr_copy(uexp) }, 2) }, 2) }, 1);
+            Expr* Q = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
                 (Expr*[]){ expr_copy(A), back }, 2));
             /* Correct by construction (exact rational integral over the kernel +
              * exact back-substitution); shipped only behind the EXACT symbolic
@@ -635,7 +635,7 @@ static Expr* rt_recip_sq_to_tan(Expr* f) {
         "  (Csch[a_]^n_ /; EvenQ[n]) :> (Coth[a]^2 - 1)^(n/2) }";
     Expr* rules = parse_expression(rules_src);
     if (!rules) return expr_copy(f);
-    Expr* out = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+    Expr* out = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
         (Expr*[]){ expr_copy(f), rules }, 2));   /* adopts rules */
     return out ? out : expr_copy(f);
 }
@@ -708,7 +708,7 @@ static Expr* rt_hypertan_family(Expr* f, Expr* x, Expr* subrule, Expr* bval,
      * rewrite of f, so it is used for both the kernel substitution AND the diff-back
      * verify below (which is thereby a rational-in-t certificate, not a Sec-laden one). */
     Expr* fr = rt_recip_sq_to_tan(f);
-    Expr* F = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+    Expr* F = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
         (Expr*[]){ expr_copy(fr), subrule }, 2));                 /* adopts subrule */
 
     /* F must be a genuine rational function of t over C(x). */
@@ -755,10 +755,10 @@ static Expr* rt_hypertan_family(Expr* f, Expr* x, Expr* subrule, Expr* bval,
                expr_free(bval); expr_free(carg); return NULL; }
 
     /* deriv = {x -> 1, t -> Dt}. */
-    Expr* deriv = expr_new_function(expr_new_symbol("List"),
-        (Expr*[]){ expr_new_function(expr_new_symbol("Rule"),
+    Expr* deriv = expr_new_function(expr_new_symbol(SYM_List),
+        (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Rule),
             (Expr*[]){ expr_copy(x), expr_new_integer(1) }, 2),
-          expr_new_function(expr_new_symbol("Rule"),
+          expr_new_function(expr_new_symbol(SYM_Rule),
             (Expr*[]){ expr_copy(t), expr_copy(Dt) }, 2) }, 2);
 
     Expr* result = NULL;
@@ -772,8 +772,8 @@ static Expr* rt_hypertan_family(Expr* f, Expr* x, Expr* subrule, Expr* bval,
          * (e.g. (t^2+1)(t^2-1)) whose t-terms only cancel once expanded. */
         Expr* Dg = rt_eval2("Risch`Derivation", expr_copy(g), expr_copy(deriv));
         Expr* base = Dg ? rt_eval1("Expand", rt_eval1("Together",
-            expr_new_function(expr_new_symbol("Plus"),
-            (Expr*[]){ expr_copy(F), expr_new_function(expr_new_symbol("Times"),
+            expr_new_function(expr_new_symbol(SYM_Plus),
+            (Expr*[]){ expr_copy(F), expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_new_integer(-1), Dg }, 2) }, 2))) : NULL;
         /* base is the t-free base-field remainder; its being free of t is the
          * structural proof that g integrates the transcendental part of F.  The
@@ -784,11 +784,11 @@ static Expr* rt_hypertan_family(Expr* f, Expr* x, Expr* subrule, Expr* bval,
         if (base && rt_free_of_x(base, t)) {
             Expr* ib = rt_eval2("Integrate", expr_copy(base), expr_copy(x));
             if (ib && !rt_expr_has_head(ib, "Integrate")) {
-                Expr* backrule = expr_new_function(expr_new_symbol("Rule"),
+                Expr* backrule = expr_new_function(expr_new_symbol(SYM_Rule),
                     (Expr*[]){ expr_copy(t), expr_copy(bval) }, 2);
-                Expr* gsub = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+                Expr* gsub = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
                     (Expr*[]){ expr_copy(g), backrule }, 2));    /* adopts backrule */
-                Expr* ans = rt_eval1("Together", expr_new_function(expr_new_symbol("Plus"),
+                Expr* ans = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Plus),
                     (Expr*[]){ gsub, ib }, 2));                  /* adopts gsub, ib */
                 if (ans) {
                     /* Cosmetic (real): Log[1 (+/-) bval^2] = -2 Log[inner[carg]]
@@ -797,25 +797,25 @@ static Expr* rt_hypertan_family(Expr* f, Expr* x, Expr* subrule, Expr* bval,
                      * is an exact identity (for Coth, 1-Coth^2 < 0 contributes only a
                      * constant i Pi), so the swap is derivative-preserving by
                      * construction; apply it when the pattern is present. */
-                    Expr* ksq = expr_new_function(expr_new_symbol("Power"),
+                    Expr* ksq = expr_new_function(expr_new_symbol(SYM_Power),
                         (Expr*[]){ expr_copy(bval), expr_new_integer(2) }, 2);
                     Expr* logarg = cosmetic_plus
-                        ? expr_new_function(expr_new_symbol("Plus"),
+                        ? expr_new_function(expr_new_symbol(SYM_Plus),
                             (Expr*[]){ expr_new_integer(1), ksq }, 2)
-                        : expr_new_function(expr_new_symbol("Plus"),
+                        : expr_new_function(expr_new_symbol(SYM_Plus),
                             (Expr*[]){ expr_new_integer(1),
-                                expr_new_function(expr_new_symbol("Times"),
+                                expr_new_function(expr_new_symbol(SYM_Times),
                                     (Expr*[]){ expr_new_integer(-1), ksq }, 2) }, 2);
-                    Expr* lhs = expr_new_function(expr_new_symbol("Log"),
+                    Expr* lhs = expr_new_function(expr_new_symbol(SYM_Log),
                         (Expr*[]){ logarg }, 1);
-                    Expr* rhs = expr_new_function(expr_new_symbol("Times"),
+                    Expr* rhs = expr_new_function(expr_new_symbol(SYM_Times),
                         (Expr*[]){ expr_new_integer(-2),
-                            expr_new_function(expr_new_symbol("Log"),
+                            expr_new_function(expr_new_symbol(SYM_Log),
                                 (Expr*[]){ expr_new_function(expr_new_symbol(inner),
                                     (Expr*[]){ expr_copy(carg) }, 1) }, 1) }, 2);
-                    Expr* crule = expr_new_function(expr_new_symbol("Rule"),
+                    Expr* crule = expr_new_function(expr_new_symbol(SYM_Rule),
                         (Expr*[]){ lhs, rhs }, 2);
-                    Expr* clean = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+                    Expr* clean = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
                         (Expr*[]){ expr_copy(ans), crule }, 2)); /* adopts crule */
                     if (clean && !expr_eq(clean, ans)) {
                         expr_free(ans); result = clean;
@@ -858,7 +858,7 @@ static Expr* rt_hypertan_family(Expr* f, Expr* x, Expr* subrule, Expr* bval,
 static Expr* rt_hypertan_direct(Expr* f, Expr* x, Expr* u, const char* khead,
                                 Expr* Dt, Expr* special, const char* driver,
                                 const char* inner, bool cosmetic_plus) {
-    Expr* subrule = expr_new_function(expr_new_symbol("Rule"),
+    Expr* subrule = expr_new_function(expr_new_symbol(SYM_Rule),
         (Expr*[]){ expr_new_function(expr_new_symbol(khead),
             (Expr*[]){ expr_copy(u) }, 1), expr_new_symbol(RT_HT_SYM) }, 2);
     Expr* bval = expr_new_function(expr_new_symbol(khead), (Expr*[]){ expr_copy(u) }, 1);
@@ -889,18 +889,18 @@ static Expr* rt_kernel_eta(Expr* u, Expr* x) {
 }
 /* t^2 + sigma  (sigma = +1 or -1), in the family monomial variable. */
 static Expr* rt_special_poly(long sigma) {
-    return expr_new_function(expr_new_symbol("Plus"),
-        (Expr*[]){ expr_new_function(expr_new_symbol("Power"),
+    return expr_new_function(expr_new_symbol(SYM_Plus),
+        (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Power),
             (Expr*[]){ expr_new_symbol(RT_HT_SYM), expr_new_integer(2) }, 2),
           expr_new_integer(sigma) }, 2);
 }
 /* 1 - t^2 in the family monomial variable (the Tanh/Coth tower derivative base). */
 static Expr* rt_one_minus_t2(void) {
-    return expr_new_function(expr_new_symbol("Plus"),
+    return expr_new_function(expr_new_symbol(SYM_Plus),
         (Expr*[]){ expr_new_integer(1),
-            expr_new_function(expr_new_symbol("Times"),
+            expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_new_integer(-1),
-                    expr_new_function(expr_new_symbol("Power"),
+                    expr_new_function(expr_new_symbol(SYM_Power),
                         (Expr*[]){ expr_new_symbol(RT_HT_SYM), expr_new_integer(2) }, 2) }, 2) }, 2);
 }
 
@@ -914,7 +914,7 @@ Expr* rt_hypertangent_case(Expr* f, Expr* x) {
     if (u) {
         Expr* eta = rt_kernel_eta(u, x);
         if (eta) {
-            Expr* Dt = expr_new_function(expr_new_symbol("Times"),
+            Expr* Dt = expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ eta, rt_special_poly(1) }, 2);     /* adopts eta */
             return rt_hypertan_direct(f, x, u, "Tan", Dt, rt_special_poly(1),
                 "Risch`IntegrateHypertangent", "Cos", true);
@@ -925,9 +925,9 @@ Expr* rt_hypertangent_case(Expr* f, Expr* x) {
     if (u) {
         Expr* eta = rt_kernel_eta(u, x);
         if (eta) {
-            Expr* neg_eta = expr_new_function(expr_new_symbol("Times"),
+            Expr* neg_eta = expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_new_integer(-1), eta }, 2);   /* adopts eta */
-            Expr* Dt = expr_new_function(expr_new_symbol("Times"),
+            Expr* Dt = expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ neg_eta, rt_special_poly(1) }, 2);
             return rt_hypertan_direct(f, x, u, "Cot", Dt, rt_special_poly(1),
                 "Risch`IntegrateHypertangent", "Sin", true);
@@ -945,7 +945,7 @@ Expr* rt_hypertangent_case(Expr* f, Expr* x) {
         if (!u) continue;
         Expr* eta = rt_kernel_eta(u, x);
         if (!eta) continue;
-        Expr* Dt = expr_new_function(expr_new_symbol("Times"),
+        Expr* Dt = expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ eta, rt_one_minus_t2() }, 2);          /* adopts eta */
         return rt_hypertan_direct(f, x, u, hyp[i].head, Dt, rt_special_poly(-1),
             "Risch`IntegrateHypertanh", hyp[i].inner, false);

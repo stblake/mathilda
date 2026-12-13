@@ -132,7 +132,7 @@ static bool is_decodable(const char* path)
     return false;
 }
 
-static Expr* failed(void) { return expr_new_symbol("$Failed"); }
+static Expr* failed(void) { return expr_new_symbol(SYM_DollarFailed); }
 
 /* Format names are case-insensitive ("png" is "PNG", "text" is "Text"): the
  * canonical spelling of a known name, else the name as given. */
@@ -341,7 +341,7 @@ static Expr* builtin_export(Expr* res)
     while (argc > 2 && is_rule_arg(res->data.function.args[argc - 1])) {
         const Expr* o = res->data.function.args[argc - 1];
         const Expr* k = o->data.function.args[0];
-        if (k->type == EXPR_SYMBOL && strcmp(k->data.symbol.name, "ImageSize") == 0 && !image_size)
+        if (k->type == EXPR_SYMBOL && k->data.symbol.name == SYM_ImageSize && !image_size)
             image_size = o->data.function.args[1];
         argc--;
     }

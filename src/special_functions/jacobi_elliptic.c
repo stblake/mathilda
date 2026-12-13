@@ -416,7 +416,7 @@ static Expr* jac_builtin(Expr* res, int which) {
     if (which <= JAC_AM) {
         /* a ratio with sn below, at a machine zero: the pole */
         if (which < JAC_AM && JAC_Q[which] == 0 && u->type == EXPR_REAL && u->data.real == 0.0)
-            return expr_new_symbol("ComplexInfinity");
+            return expr_new_symbol(SYM_ComplexInfinity);
         if (jac_is_int(m, 0)) return jac_apply(JAC_M0[which], u, NULL);
         if (jac_is_int(m, 1)) return jac_apply(JAC_M1[which], u, NULL);
         if (jac_is_int(u, 0)) return jac_apply(JAC_U0[which], u, NULL);
@@ -425,12 +425,12 @@ static Expr* jac_builtin(Expr* res, int which) {
         if (jac_negated(u)) {
             bool odd = which == JAC_AM ||
                        ((JAC_P[which] == 0) != (JAC_Q[which] == 0));
-            Expr* nu = eval_and_free(expr_new_function(expr_new_symbol("Times"),
+            Expr* nu = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
                                      (Expr*[]){ expr_new_integer(-1), expr_copy(u) }, 2));
             Expr* call = expr_new_function(expr_new_symbol(JAC_NAME[which]),
                                            (Expr*[]){ nu, expr_copy(m) }, 2);
             if (!odd) return eval_and_free(call);
-            return eval_and_free(expr_new_function(expr_new_symbol("Times"),
+            return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
                                  (Expr*[]){ expr_new_integer(-1), call }, 2));
         }
         return NULL;
@@ -485,7 +485,7 @@ static Expr* jac_builtin(Expr* res, int which) {
                 : false;
             if (v_num && ((which == JAC_ISN && vd == 1.0) ||
                           (which == JAC_ICN && vd == 0.0)))
-                return expr_new_symbol("ComplexInfinity");
+                return expr_new_symbol(SYM_ComplexInfinity);
             Expr* r = jac_apply(which == JAC_ISN ? "ArcTanh[#1]&" : "ArcSech[#1]&", v, NULL);
             if (r && expr_is_numeric_quantity(r)) return flint_num_for_call(r, res);
             expr_free(r);

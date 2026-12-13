@@ -407,9 +407,9 @@ static bool rat_asym(Expr* arg, Expr* u, int sgn, Expr** Ls, int64_t* d) {
     bool ok = dn && dd && dn->type == EXPR_INTEGER && dd->type == EXPR_INTEGER;
     if (ok) {
         int64_t n = dn->data.integer, m = dd->data.integer;
-        Expr* ln = eval_take(expr_new_function(expr_new_symbol("Coefficient"),
+        Expr* ln = eval_take(expr_new_function(expr_new_symbol(SYM_Coefficient),
                        (Expr*[]){ expr_copy(num), expr_copy(u), mk_int(n) }, 3));
-        Expr* lm = eval_take(expr_new_function(expr_new_symbol("Coefficient"),
+        Expr* lm = eval_take(expr_new_function(expr_new_symbol(SYM_Coefficient),
                        (Expr*[]){ expr_copy(den), expr_copy(u), mk_int(m) }, 3));
         *d = n - m;
         Expr* L = mk_div(ln, lm);

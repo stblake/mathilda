@@ -1050,7 +1050,7 @@ Expr* nd_build_result_complex(NdProblem* P, const NdOpts* o, const NdSolution* s
         Expr* tb = expr_new_symbol(P->tvar);
         Expr* imApp = expr_new_function(ifIm, &tb, 1);
         Expr* body = nd_call2("Plus", reApp,
-                              nd_call2("Times", expr_new_symbol("I"), imApp));
+                              nd_call2("Times", expr_new_symbol(SYM_I), imApp));
         Expr* lhs, *rhs;
         if (P->fun_applied) {
             Expr* xa = expr_new_symbol(P->tvar);
@@ -1061,7 +1061,7 @@ Expr* nd_build_result_complex(NdProblem* P, const NdOpts* o, const NdSolution* s
             Expr* param = expr_new_symbol(P->tvar);
             Expr* plist = expr_new_function(expr_new_symbol(SYM_List), &param, 1);
             Expr* fargs[2] = { plist, body };
-            rhs = expr_new_function(expr_new_symbol("Function"), fargs, 2);
+            rhs = expr_new_function(expr_new_symbol(SYM_Function), fargs, 2);
         }
         rules[nr++] = nd_call2(SYM_Rule, lhs, rhs);
     }

@@ -216,7 +216,7 @@ static long lattice_rank(Expr* const* vec, size_t n, Expr* const* extra, size_t 
     Expr** rows = malloc((n + ne) * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) rows[i] = cp(vec[i]);
     for (size_t i = 0; i < ne; i++) rows[n + i] = cp(extra[i]);
-    Expr* M = expr_new_function(expr_new_symbol("List"), rows, n + ne);
+    Expr* M = expr_new_function(expr_new_symbol(SYM_List), rows, n + ne);
     free(rows);
     Expr* r = ev1("MatrixRank", M);
     long k = (r && r->type == EXPR_INTEGER) ? (long)r->data.integer : -1;
@@ -304,7 +304,7 @@ static Expr* king_average(Expr* f, Expr* h, Expr* x, Expr* a, Expr* b,
     }
     Expr* spec = mk_fn3b("List", cp(x), cp(a), cp(b));
     Expr* call = assumptions
-        ? mk_fn3b("Integrate", hs, spec, mk_fn2("Rule", expr_new_symbol("Assumptions"),
+        ? mk_fn3b("Integrate", hs, spec, mk_fn2("Rule", expr_new_symbol(SYM_Assumptions),
                                                  cp(assumptions)))
         : mk_fn2("Integrate", hs, spec);
     g_king_depth++;

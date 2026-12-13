@@ -202,7 +202,7 @@ static Expr* factor_monomial_content(Expr* P) {
             m = expr_copy(common_vars[0]);
         } else {
             m = eval_and_free(expr_new_function(
-                expr_new_symbol("Power"),
+                expr_new_symbol(SYM_Power),
                 (Expr*[]){expr_copy(common_vars[0]),
                          expr_new_integer(common_exps[0])}, 2));
         }
@@ -213,13 +213,13 @@ static Expr* factor_monomial_content(Expr* P) {
                 m_args[i] = expr_copy(common_vars[i]);
             } else {
                 m_args[i] = eval_and_free(expr_new_function(
-                    expr_new_symbol("Power"),
+                    expr_new_symbol(SYM_Power),
                     (Expr*[]){expr_copy(common_vars[i]),
                              expr_new_integer(common_exps[i])}, 2));
             }
         }
         m = eval_and_free(expr_new_function(
-            expr_new_symbol("Times"), m_args, common_count));
+            expr_new_symbol(SYM_Times), m_args, common_count));
         free(m_args);
     }
 
@@ -264,7 +264,7 @@ static Expr* factor_monomial_content(Expr* P) {
                 factor_args[fc++] = expr_copy(tvars[j]);
             } else {
                 factor_args[fc++] = eval_and_free(expr_new_function(
-                    expr_new_symbol("Power"),
+                    expr_new_symbol(SYM_Power),
                     (Expr*[]){expr_copy(tvars[j]),
                              expr_new_integer(reduced)}, 2));
             }
@@ -277,7 +277,7 @@ static Expr* factor_monomial_content(Expr* P) {
             term_residue = factor_args[0];
         } else {
             term_residue = eval_and_free(expr_new_function(
-                expr_new_symbol("Times"), factor_args, fc));
+                expr_new_symbol(SYM_Times), factor_args, fc));
         }
         free(factor_args);
         free(tvars); free(texps);
@@ -286,7 +286,7 @@ static Expr* factor_monomial_content(Expr* P) {
     }
 
     Expr* residue = eval_and_free(expr_new_function(
-        expr_new_symbol("Plus"), res_terms, n));
+        expr_new_symbol(SYM_Plus), res_terms, n));
     free(res_terms);
     free(common_vars); free(common_exps);
 
@@ -296,6 +296,6 @@ static Expr* factor_monomial_content(Expr* P) {
     expr_free(residue);
 
     return eval_and_free(expr_new_function(
-        expr_new_symbol("Times"),
+        expr_new_symbol(SYM_Times),
         (Expr*[]){m, f_residue}, 2));
 }

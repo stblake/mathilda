@@ -7,6 +7,7 @@
  */
 
 #include "risch_hypertangent.h"
+#include "sym_names.h"
 
 #include "expr.h"
 #include "eval.h"
@@ -32,13 +33,13 @@ static Expr* rh_call3(const char* head, Expr* a, Expr* b, Expr* c) {
     return rh_fn(head, (Expr*[]){ a, b, c }, 3);
 }
 static Expr* rh_times(Expr* a, Expr* b) {
-    return expr_new_function(expr_new_symbol("Times"), (Expr*[]){ a, b }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ a, b }, 2);
 }
 static Expr* rh_plus(Expr* a, Expr* b) {
-    return expr_new_function(expr_new_symbol("Plus"), (Expr*[]){ a, b }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ a, b }, 2);
 }
 static Expr* rh_pow(Expr* a, long n) {
-    return expr_new_function(expr_new_symbol("Power"), (Expr*[]){ a, expr_new_integer(n) }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ a, expr_new_integer(n) }, 2);
 }
 /* t^2 + 1 (evaluated). */
 static Expr* rh_t2p1(const Expr* t) {
@@ -84,7 +85,7 @@ bool risch_integrate_hypertangent_poly(const Expr* p, const Expr* t,
     const Expr* Dt = risch_deriv_lookup(d, t);
     if (!Dt) return false;
     /* a = Dt/(t^2+1) must lie in k (t is hypertangent). */
-    Expr* tsq1 = rh_eval_adopt(expr_new_function(expr_new_symbol("Plus"),
+    Expr* tsq1 = rh_eval_adopt(expr_new_function(expr_new_symbol(SYM_Plus),
         (Expr*[]){ rh_pow(rh_cp(t), 2), expr_new_integer(1) }, 2));
     Expr* a = rh_call1("Cancel", rh_times(rh_cp(Dt), rh_pow(rh_cp(tsq1), -1)));
     expr_free(tsq1);
@@ -145,7 +146,7 @@ bool risch_residue_reduce(const Expr* h, const Expr* t, const RischDeriv* d,
     size_t j = 0;
     for (size_t i = 0; i < d->nvars; i++)
         if (!expr_eq(d->vars[i], (Expr*)t)) gv[j++] = expr_copy(d->vars[i]);
-    Expr* gate = expr_new_function(expr_new_symbol("List"), gv, ng);
+    Expr* gate = expr_new_function(expr_new_symbol(SYM_List), gv, ng);
     free(gv);
 
     Expr* logpart = rh_fn("Integrate`TranscendentalLogPart",
@@ -462,7 +463,7 @@ static Expr* builtin_risch_int_hypertan_poly(Expr* res) {
     bool ok = risch_integrate_hypertangent_poly(p, t, &d, &q, &c);
     risch_deriv_free(&d);
     if (!ok) return NULL;
-    return expr_new_function(expr_new_symbol("List"), (Expr*[]){ q, c }, 2);
+    return expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ q, c }, 2);
 }
 
 /* Risch`ResidueReduce[h, t, deriv] -> {g2, beta}. */
@@ -477,7 +478,7 @@ static Expr* builtin_risch_residue_reduce(Expr* res) {
     bool ok = risch_residue_reduce(h, t, &d, &g2, &beta);
     risch_deriv_free(&d);
     if (!ok) return NULL;
-    return expr_new_function(expr_new_symbol("List"),
+    return expr_new_function(expr_new_symbol(SYM_List),
         (Expr*[]){ g2, expr_new_symbol(beta ? "True" : "False") }, 2);
 }
 
@@ -498,7 +499,7 @@ static Expr* builtin_risch_integrate_hypertangent(Expr* res) {
     Expr* g = NULL; bool beta = false;
     bool ok = risch_integrate_hypertangent(f, t, res->data.function.args[2], &g, &beta);
     if (!ok) return NULL;
-    return expr_new_function(expr_new_symbol("List"),
+    return expr_new_function(expr_new_symbol(SYM_List),
         (Expr*[]){ g, expr_new_symbol(beta ? "True" : "False") }, 2);
 }
 
@@ -523,7 +524,7 @@ static Expr* builtin_risch_int_hypertanh_reduced(Expr* res) {
     bool ok = rh_integrate_hypertanh_reduced(p, t, &d, &q, &beta);
     risch_deriv_free(&d);
     if (!ok) return NULL;
-    return expr_new_function(expr_new_symbol("List"),
+    return expr_new_function(expr_new_symbol(SYM_List),
         (Expr*[]){ q, expr_new_symbol(beta ? "True" : "False") }, 2);
 }
 
@@ -539,7 +540,7 @@ static Expr* builtin_risch_int_hypertanh_poly(Expr* res) {
     bool ok = rh_integrate_hypertanh_poly(p, t, &d, &q, &c);
     risch_deriv_free(&d);
     if (!ok) return NULL;
-    return expr_new_function(expr_new_symbol("List"), (Expr*[]){ q, c }, 2);
+    return expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ q, c }, 2);
 }
 
 /* Risch`IntegrateHypertanh[f, t, deriv] -> {g, beta}. */
@@ -558,7 +559,7 @@ static Expr* builtin_risch_integrate_hypertanh(Expr* res) {
     Expr* g = NULL; bool beta = false;
     bool ok = risch_integrate_hypertanh(f, t, res->data.function.args[2], &g, &beta);
     if (!ok) return NULL;
-    return expr_new_function(expr_new_symbol("List"),
+    return expr_new_function(expr_new_symbol(SYM_List),
         (Expr*[]){ g, expr_new_symbol(beta ? "True" : "False") }, 2);
 }
 

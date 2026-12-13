@@ -179,7 +179,7 @@ static Expr* ga_basis_member(int j, int n, const Expr* p, const Expr* A, const c
     Expr* z = ds_simplify(ga_div(ga_mul(expr_copy((Expr*)A),
                                         ga_pow(expr_new_symbol(xv), expr_copy((Expr*)p))),
                                  ga_pow(expr_copy((Expr*)p), expr_new_integer(n))));
-    Expr* pfq = eval_and_free(expr_new_function(expr_new_symbol("HypergeometricPFQ"),
+    Expr* pfq = eval_and_free(expr_new_function(expr_new_symbol(SYM_HypergeometricPFQ),
                     (Expr*[]){ expr_new_function(expr_new_symbol(SYM_List), NULL, 0),
                                lowlist, z }, 3));
     if (j == 0) return pfq;

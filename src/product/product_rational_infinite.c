@@ -56,7 +56,7 @@ static Expr* fn1(const char* head, Expr* a) {
 
 /* PossibleZeroQ[e] == True (consumes e). */
 static bool zeroq(Expr* e) {
-    Expr* r = expr_new_function(expr_new_symbol("PossibleZeroQ"), (Expr*[]){ e }, 1);
+    Expr* r = expr_new_function(expr_new_symbol(SYM_PossibleZeroQ), (Expr*[]){ e }, 1);
     Expr* v = evaluate(r);
     expr_free(r);
     bool yes = (v && v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_True);
@@ -280,14 +280,14 @@ Expr* builtin_product_rational_infinite(Expr* res) {
         if (part == nt) continue;   /* no partner -> residual (bails later) */
         Expr* bpos = fn1("Abs", IM[i]);
         Expr* pib = expr_new_function(expr_new_symbol(SYM_Times),
-                        (Expr*[]){ expr_new_symbol("Pi"), expr_copy(bpos) }, 2);
+                        (Expr*[]){ expr_new_symbol(SYM_Pi), expr_copy(bpos) }, 2);
         Expr* pibe = evaluate(pib); expr_free(pib);
         Expr* factor;
         if (cmp_true("Equal", RE[i], expr_new_integer(1))) {
             /* Gamma(1+ib)Gamma(1-ib) = Pi b / Sinh(Pi b). */
             Expr* sh = fn1("Sinh", pibe);
             Expr* pib2 = expr_new_function(expr_new_symbol(SYM_Times),
-                             (Expr*[]){ expr_new_symbol("Pi"), expr_copy(bpos) }, 2);
+                             (Expr*[]){ expr_new_symbol(SYM_Pi), expr_copy(bpos) }, 2);
             factor = prod_div(pib2, sh);
             expr_free(sh); expr_free(pib2);
         } else {
@@ -300,7 +300,7 @@ Expr* builtin_product_rational_infinite(Expr* res) {
                                              (Expr*[]){ expr_new_integer(-1), half }, 2) }, 2));
             if (!is_half) { expr_free(pibe); expr_free(bpos); bail = true; break; }
             Expr* ch = fn1("Cosh", pibe);
-            Expr* pi = expr_new_symbol("Pi");
+            Expr* pi = expr_new_symbol(SYM_Pi);
             factor = prod_div(pi, ch);
             expr_free(ch); expr_free(pi);
         }
@@ -323,10 +323,10 @@ Expr* builtin_product_rational_infinite(Expr* res) {
                                       expr_new_integer(-1) }, 3));
             if (refl) {
                 Expr* pir = expr_new_function(expr_new_symbol(SYM_Times),
-                                (Expr*[]){ expr_new_symbol("Pi"), expr_copy(T[i].arg) }, 2);
+                                (Expr*[]){ expr_new_symbol(SYM_Pi), expr_copy(T[i].arg) }, 2);
                 Expr* pire = evaluate(pir); expr_free(pir);
                 Expr* sn = fn1("Sin", pire); expr_free(pire);
-                Expr* pi = expr_new_symbol("Pi");
+                Expr* pi = expr_new_symbol(SYM_Pi);
                 Expr* factor = prod_div(pi, sn);
                 expr_free(pi); expr_free(sn);
                 pref = mul_pow(pref, factor, T[i].exp);
@@ -367,7 +367,7 @@ Expr* builtin_product_rational_infinite(Expr* res) {
                      (Expr*[]){ expr_copy(result_e),
                                 expr_new_function(expr_new_symbol(SYM_Times),
                                     (Expr*[]){ expr_new_integer(-1), expr_copy(rawG) }, 2) }, 2);
-    Expr* absd = expr_new_function(expr_new_symbol("Abs"), (Expr*[]){ diff }, 1); /* adopts */
+    Expr* absd = expr_new_function(expr_new_symbol(SYM_Abs), (Expr*[]){ diff }, 1); /* adopts */
     Expr* nabs = fn1("N", absd); expr_free(absd);
     bool ok = cmp_true("Less", nabs, expr_new_real(1e-9));   /* adopts tol */
     expr_free(nabs); expr_free(rawG);

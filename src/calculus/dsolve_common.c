@@ -74,7 +74,7 @@ Expr* ds_make_funcapp(const char* fname, int order, const char* xvar) {
 }
 
 Expr* ds_const(int k) {
-    return expr_new_function(expr_new_symbol("C"), (Expr*[]){ expr_new_integer(k) }, 1);
+    return expr_new_function(expr_new_symbol(SYM_C), (Expr*[]){ expr_new_integer(k) }, 1);
 }
 
 bool ds_contains(const Expr* e, const char* name) {
@@ -4454,8 +4454,8 @@ bool ds_pde_conds_hold(const DSolveProblem* P, const Expr* body, const DSPdeCond
 
 /* C[k][z_] :> rhs — a test-function rule replacing the arbitrary function C[k]. */
 static Expr* pde_arb_rule(int k, const char* z, Expr* rhs) {
-    Expr* blank = expr_new_function(expr_new_symbol("Blank"), NULL, 0);
-    Expr* patt = expr_new_function(expr_new_symbol("Pattern"),
+    Expr* blank = expr_new_function(expr_new_symbol(SYM_Blank), NULL, 0);
+    Expr* patt = expr_new_function(expr_new_symbol(SYM_Pattern),
                      (Expr*[]){ expr_new_symbol(z), blank }, 2);
     Expr* lhs = expr_new_function(ds_const(k), (Expr*[]){ patt }, 1);
     return expr_new_function(expr_new_symbol(SYM_RuleDelayed), (Expr*[]){ lhs, rhs }, 2);

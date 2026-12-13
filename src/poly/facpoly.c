@@ -186,11 +186,11 @@ static Expr* ps_by_coefficients(Expr* p, Expr* x) {
     expr_free(cl);
     Expr** terms = malloc((d + 1) * sizeof(Expr*));
     for (size_t k = 0; k <= d; k++)
-        terms[k] = expr_new_function(expr_new_symbol("Times"),
-            (Expr*[]){ sk[k], expr_new_function(expr_new_symbol("Power"),
+        terms[k] = expr_new_function(expr_new_symbol(SYM_Times),
+            (Expr*[]){ sk[k], expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ expr_copy(x), expr_new_integer((int64_t)k) }, 2) }, 2);
     free(sk);
-    Expr* s = eval_and_free(expr_new_function(expr_new_symbol("Plus"), terms, d + 1));
+    Expr* s = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), terms, d + 1));
     free(terms);
     Expr* chk = ps_call1("Expand", ps_call2("Plus", ps_call2("Power", expr_copy(s), expr_new_integer(2)),
                          ps_call2("Times", expr_new_integer(-1), expr_copy(p))));
@@ -239,7 +239,7 @@ Expr* builtin_polynomialsqrt(Expr* res) {
         bool t_content = ps_is_numeric(t)
             || (psx && !contains_any_symbol_from(t, psx));  /* x-free => content */
         if (t_content) {
-            konst = eval_and_free(expr_new_function(expr_new_symbol("Times"),
+            konst = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ konst, expr_copy(t) }, 2));
         } else if (t->type == EXPR_FUNCTION
                    && t->data.function.head->type == EXPR_SYMBOL
@@ -250,10 +250,10 @@ Expr* builtin_polynomialsqrt(Expr* res) {
             Expr* base = t->data.function.args[0];
             if (ps_is_numeric(base)
                 || (psx && !contains_any_symbol_from(base, psx))) {
-                konst = eval_and_free(expr_new_function(expr_new_symbol("Times"),
+                konst = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ konst, expr_copy(t) }, 2));
             } else if (e % 2 == 0) {
-                halves[nh++] = expr_new_function(expr_new_symbol("Power"),
+                halves[nh++] = expr_new_function(expr_new_symbol(SYM_Power),
                     (Expr*[]){ expr_copy(base), expr_new_integer(e / 2) }, 2);
             } else {
                 ok = false;                       /* odd multiplicity, non-constant */
@@ -266,21 +266,21 @@ Expr* builtin_polynomialsqrt(Expr* res) {
 
     Expr* result = NULL;
     if (ok) {
-        Expr* sk = eval_and_free(expr_new_function(expr_new_symbol("Power"),
-            (Expr*[]){ konst, expr_new_function(expr_new_symbol("Rational"),
+        Expr* sk = eval_and_free(expr_new_function(expr_new_symbol(SYM_Power),
+            (Expr*[]){ konst, expr_new_function(expr_new_symbol(SYM_Rational),
                 (Expr*[]){ expr_new_integer(1), expr_new_integer(2) }, 2) }, 2));
         Expr** facs = malloc((nh + 1) * sizeof(Expr*)); size_t nf = 0;
         facs[nf++] = sk;
         for (size_t i = 0; i < nh; i++) facs[nf++] = halves[i];
         Expr* s = (nf == 1) ? facs[0]
-                : eval_and_free(expr_new_function(expr_new_symbol("Times"), facs, nf));
+                : eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), facs, nf));
         free(facs);
         /* Exact certificate: Expand[s^2 - p] == 0. */
-        Expr* chk = eval_and_free(expr_new_function(expr_new_symbol("Expand"),
-            (Expr*[]){ expr_new_function(expr_new_symbol("Plus"),
-                (Expr*[]){ expr_new_function(expr_new_symbol("Power"),
+        Expr* chk = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
+            (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Plus),
+                (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Power),
                     (Expr*[]){ expr_copy(s), expr_new_integer(2) }, 2),
-                  expr_new_function(expr_new_symbol("Times"),
+                  expr_new_function(expr_new_symbol(SYM_Times),
                     (Expr*[]){ expr_new_integer(-1), expr_copy(p) }, 2) }, 2) }, 1));
         if (chk && is_zero_poly(chk)) result = s; else expr_free(s);
         if (chk) expr_free(chk);
@@ -305,7 +305,7 @@ Expr* builtin_polynomialsqrt(Expr* res) {
             expr_free(var);
         }
     }
-    return result ? result : expr_new_symbol("$Failed");
+    return result ? result : expr_new_symbol(SYM_DollarFailed);
 }
 
 void facpoly_init(void) {

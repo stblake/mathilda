@@ -414,7 +414,7 @@ static Expr* builtin_classify(Expr* res) {
                         a4[2] = expr_new_integer((int64_t)dim);
                         a4[3] = expr_new_integer(0);
                         if (a4[0] && a4[1] && a4[2] && a4[3]) {
-                            outl = expr_new_function(expr_new_symbol("ClassifierFunction"), a4, 4);
+                            outl = expr_new_function(expr_new_symbol(SYM_ClassifierFunction), a4, 4);
                         } else {
                             expr_free(a4[0]); expr_free(a4[1]);
                             expr_free(a4[2]); expr_free(a4[3]);
@@ -467,7 +467,7 @@ static Expr* builtin_classify(Expr* res) {
                         a4[2] = expr_new_integer((int64_t)dim);
                         a4[3] = expr_new_integer((int64_t)tt->count);
                         if (a4[0] && a4[1] && a4[2] && a4[3])
-                            outt = expr_new_function(expr_new_symbol("ClassifierFunction"), a4, 4);
+                            outt = expr_new_function(expr_new_symbol(SYM_ClassifierFunction), a4, 4);
                         else { expr_free(a4[0]); expr_free(a4[1]);
                                expr_free(a4[2]); expr_free(a4[3]); }
                     }
@@ -545,7 +545,7 @@ static Expr* builtin_classify(Expr* res) {
                         a4[2] = expr_new_integer((int64_t)dim);
                         a4[3] = expr_new_integer((int64_t)FOREST_TREES);
                         if (a4[0] && a4[1] && a4[2] && a4[3])
-                            outf = expr_new_function(expr_new_symbol("ClassifierFunction"), a4, 4);
+                            outf = expr_new_function(expr_new_symbol(SYM_ClassifierFunction), a4, 4);
                         else { expr_free(a4[0]); expr_free(a4[1]);
                                expr_free(a4[2]); expr_free(a4[3]); }
                     }
@@ -630,7 +630,7 @@ static Expr* builtin_classify(Expr* res) {
                     a4[2] = expr_new_integer((int64_t)dim);
                     a4[3] = expr_new_integer(0);
                     if (a4[0] && a4[1] && a4[2] && a4[3])
-                        outb = expr_new_function(expr_new_symbol("ClassifierFunction"),
+                        outb = expr_new_function(expr_new_symbol(SYM_ClassifierFunction),
                                                  a4, 4);
                     else { expr_free(a4[0]); expr_free(a4[1]); expr_free(a4[2]); expr_free(a4[3]); }
                 }
@@ -673,7 +673,7 @@ static Expr* builtin_classify(Expr* res) {
                 a4[2] = expr_new_integer((int64_t)dim);
                 a4[3] = expr_new_integer((int64_t)k);
                 if (a4[0] && a4[1] && a4[2] && a4[3])
-                    out = expr_new_function(expr_new_symbol("ClassifierFunction"), a4, 4);
+                    out = expr_new_function(expr_new_symbol(SYM_ClassifierFunction), a4, 4);
                 else { expr_free(a4[0]); expr_free(a4[1]); expr_free(a4[2]); expr_free(a4[3]); }
             }
         }

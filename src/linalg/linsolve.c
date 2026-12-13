@@ -1506,7 +1506,7 @@ static Expr* linearsolve_sparse_methods(Expr* res, bool* handled) {
     if (r) return r;
     /* the direct solve of the same system, without the Method option */
     Expr* a[2] = { expr_copy(res->data.function.args[0]), expr_copy(res->data.function.args[1]) };
-    Expr* call = expr_new_function(expr_new_symbol("LinearSolve"), a, 2);
+    Expr* call = expr_new_function(expr_new_symbol(SYM_LinearSolve), a, 2);
     r = evaluate(call);
     expr_free(call);
     return r;

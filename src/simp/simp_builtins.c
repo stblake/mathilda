@@ -1056,7 +1056,7 @@ static int simp_invtrig_combo_is_zero(const Expr* e) {
         if (is_one) {
             /* Branch selection: e == 2 Pi k; keep only k == 0.  N[e] has error
              * ~1e-15 << pi, so round(N[e]/2pi) is the exact k. */
-            Expr* nv = eval_and_free(expr_new_function(expr_new_symbol("N"),
+            Expr* nv = eval_and_free(expr_new_function(expr_new_symbol(SYM_N),
                          (Expr*[]){ expr_copy((Expr*)e) }, 1));
             double v;
             if (nv && common_machine_real_value(nv, &v)) {
@@ -1114,7 +1114,7 @@ static Expr* ih_unit_expr(IHKind k, const Expr* a) {
  * zero itself is certified algebraically. */
 static int ih_arg_in_domain(IHKind k, const Expr* a) {
     if (k == IH_ASINH) return 1;
-    Expr* nv = eval_and_free(expr_new_function(expr_new_symbol("N"),
+    Expr* nv = eval_and_free(expr_new_function(expr_new_symbol(SYM_N),
                    (Expr*[]){ expr_copy((Expr*)a) }, 1));
     double v; int ok = 0;
     if (nv && common_machine_real_value(nv, &v)) {
@@ -1280,32 +1280,32 @@ static Expr* region_domain_cond(const Expr* node) {
     const char* head = node->data.function.head->data.symbol.name;
     const Expr* g = node->data.function.args[0];
     if (head == SYM_ArcTanh || head == SYM_ArcSin || head == SYM_ArcCos) {
-        Expr* lo = expr_new_function(expr_new_symbol("Less"),
+        Expr* lo = expr_new_function(expr_new_symbol(SYM_Less),
             (Expr*[]){ expr_new_integer(-1), expr_copy((Expr*)g) }, 2);
-        Expr* hi = expr_new_function(expr_new_symbol("Less"),
+        Expr* hi = expr_new_function(expr_new_symbol(SYM_Less),
             (Expr*[]){ expr_copy((Expr*)g), expr_new_integer(1) }, 2);
-        return expr_new_function(expr_new_symbol("And"), (Expr*[]){ lo, hi }, 2);
+        return expr_new_function(expr_new_symbol(SYM_And), (Expr*[]){ lo, hi }, 2);
     }
     if (head == SYM_ArcCosh)
-        return expr_new_function(expr_new_symbol("Greater"),
+        return expr_new_function(expr_new_symbol(SYM_Greater),
             (Expr*[]){ expr_copy((Expr*)g), expr_new_integer(1) }, 2);
     /* Log[g] and Sqrt[g] / even-root Power[g,_]: real-continuous for g > 0. */
     if (head == SYM_Log || head == SYM_Sqrt || head == SYM_Power)
-        return expr_new_function(expr_new_symbol("Greater"),
+        return expr_new_function(expr_new_symbol(SYM_Greater),
             (Expr*[]){ expr_copy((Expr*)g), expr_new_integer(0) }, 2);
     /* ArcTan/ArcSinh/ArcCot/ArcCoth: continuous for all real g except poles of g;
      * require Denominator[g] != 0 on R (trivial when g is polynomial). */
-    Expr* den = eval_and_free(expr_new_function(expr_new_symbol("Denominator"),
+    Expr* den = eval_and_free(expr_new_function(expr_new_symbol(SYM_Denominator),
                     (Expr*[]){ expr_copy((Expr*)g) }, 1));
     if (den && (den->type == EXPR_INTEGER || den->type == EXPR_BIGINT)) { expr_free(den); return NULL; }
-    return expr_new_function(expr_new_symbol("Unequal"),
+    return expr_new_function(expr_new_symbol(SYM_Unequal),
         (Expr*[]){ den, expr_new_integer(0) }, 2);
 }
 static Expr* region_assum_conj(const AssumeCtx* ctx) {
-    if (!ctx || ctx->count==0) return expr_new_symbol("True");
+    if (!ctx || ctx->count==0) return expr_new_symbol(SYM_True);
     Expr** k = calloc(ctx->count, sizeof(Expr*)); size_t nk=0;
     for (size_t i=0;i<ctx->count;i++) k[nk++]=expr_copy(ctx->facts[i]);
-    Expr* out = (nk==1)?k[0]:expr_new_function(expr_new_symbol("And"),k,nk);
+    Expr* out = (nk==1)?k[0]:expr_new_function(expr_new_symbol(SYM_And),k,nk);
     free(k); return out;
 }
 
@@ -1377,7 +1377,7 @@ static int simp_region_identity_is_zero(const Expr* e, const AssumeCtx* ctx) {
     for (size_t i=0;i<nv && grad_ok;i++) {
         Expr* d = expr_new_function(expr_new_symbol(SYM_D),
                     (Expr*[]){ expr_copy((Expr*)e), expr_copy((Expr*)vars[i]) }, 2);
-        Expr* simp = eval_and_free(expr_new_function(expr_new_symbol("Simplify"),
+        Expr* simp = eval_and_free(expr_new_function(expr_new_symbol(SYM_Simplify),
                         (Expr*[]){ d, expr_copy(conj) }, 2));
         if (!(simp && simp->type==EXPR_INTEGER && simp->data.integer==0)) grad_ok = 0;
         if (simp) expr_free(simp);
@@ -1401,15 +1401,15 @@ static int simp_region_identity_is_zero(const Expr* e, const AssumeCtx* ctx) {
     Expr** vlist = malloc(nv*sizeof(Expr*));
     for (size_t i=0;i<nv;i++) vlist[i]=expr_copy((Expr*)vars[i]);
     free((void*)vars);
-    Expr* vl = expr_new_function(expr_new_symbol("List"), vlist, nv);
+    Expr* vl = expr_new_function(expr_new_symbol(SYM_List), vlist, nv);
     free(vlist);
-    Expr* fi = eval_and_free(expr_new_function(expr_new_symbol("FindInstance"),
-                   (Expr*[]){ conj, vl, expr_new_symbol("Reals") }, 3));
+    Expr* fi = eval_and_free(expr_new_function(expr_new_symbol(SYM_FindInstance),
+                   (Expr*[]){ conj, vl, expr_new_symbol(SYM_Reals) }, 3));
     int proven = 0;
     if (fi && fi->type==EXPR_FUNCTION && fi->data.function.head->type==EXPR_SYMBOL &&
         fi->data.function.head->data.symbol.name==SYM_List &&
         fi->data.function.arg_count >= 1) {
-        Expr* ep = eval_and_free(expr_new_function(expr_new_symbol("ReplaceAll"),
+        Expr* ep = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
                        (Expr*[]){ expr_copy((Expr*)e),
                                   expr_copy(fi->data.function.args[0]) }, 2));
         if (ep) {
@@ -1419,7 +1419,7 @@ static int simp_region_identity_is_zero(const Expr* e, const AssumeCtx* ctx) {
             if (ep->type==EXPR_INTEGER && ep->data.integer==0) proven = 1;
             else if (simp_invfn_combo_is_zero(ep)) proven = 1;
             else if (ep->type == EXPR_FUNCTION) {
-                Expr* s = eval_and_free(expr_new_function(expr_new_symbol("Simplify"),
+                Expr* s = eval_and_free(expr_new_function(expr_new_symbol(SYM_Simplify),
                               (Expr*[]){ expr_copy(ep) }, 1));
                 if (s && s->type==EXPR_INTEGER && s->data.integer==0) proven = 1;
                 if (s) expr_free(s);
@@ -1432,29 +1432,29 @@ static int simp_region_identity_is_zero(const Expr* e, const AssumeCtx* ctx) {
                  * Log[b] = Log[a b] fails, and fusing them proved the
                  * Pi-valued ArcTan[3] + ArcTan[3] - ArcTan[-3/4] "zero". */
                 if (!proven) {
-                    Expr* lf = eval_and_free(expr_new_function(expr_new_symbol("TrigToExp"),
+                    Expr* lf = eval_and_free(expr_new_function(expr_new_symbol(SYM_TrigToExp),
                                    (Expr*[]){ expr_copy(ep) }, 1));
-                    Expr* ok = eval_and_free(expr_new_function(expr_new_symbol("And"),
-                        (Expr*[]){ expr_new_function(expr_new_symbol("FreeQ"),
-                                       (Expr*[]){ expr_copy(lf), expr_new_symbol("Complex") }, 2),
-                                   expr_new_function(expr_new_symbol("AllTrue"),
-                                       (Expr*[]){ expr_new_function(expr_new_symbol("Cases"),
+                    Expr* ok = eval_and_free(expr_new_function(expr_new_symbol(SYM_And),
+                        (Expr*[]){ expr_new_function(expr_new_symbol(SYM_FreeQ),
+                                       (Expr*[]){ expr_copy(lf), expr_new_symbol(SYM_Complex) }, 2),
+                                   expr_new_function(expr_new_symbol(SYM_AllTrue),
+                                       (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Cases),
                                                       (Expr*[]){ expr_copy(lf),
-                                                          expr_new_function(expr_new_symbol("RuleDelayed"),
-                                                              (Expr*[]){ expr_new_function(expr_new_symbol("Log"),
-                                                                             (Expr*[]){ expr_new_function(expr_new_symbol("Pattern"),
+                                                          expr_new_function(expr_new_symbol(SYM_RuleDelayed),
+                                                              (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Log),
+                                                                             (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Pattern),
                                                                                  (Expr*[]){ expr_new_symbol("Simplify`a$"),
-                                                                                            expr_new_function(expr_new_symbol("Blank"), NULL, 0) }, 2) }, 1),
+                                                                                            expr_new_function(expr_new_symbol(SYM_Blank), NULL, 0) }, 2) }, 1),
                                                                          expr_new_symbol("Simplify`a$") }, 2),
-                                                          expr_new_symbol("Infinity") }, 3),
-                                                  expr_new_function(expr_new_symbol("Function"),
-                                                      (Expr*[]){ expr_new_function(expr_new_symbol("TrueQ"),
-                                                          (Expr*[]){ expr_new_function(expr_new_symbol("Greater"),
-                                                              (Expr*[]){ expr_new_function(expr_new_symbol("Slot"),
+                                                          expr_new_symbol(SYM_Infinity) }, 3),
+                                                  expr_new_function(expr_new_symbol(SYM_Function),
+                                                      (Expr*[]){ expr_new_function(expr_new_symbol(SYM_TrueQ),
+                                                          (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Greater),
+                                                              (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Slot),
                                                                              (Expr*[]){ expr_new_integer(1) }, 1),
                                                                          expr_new_integer(0) }, 2) }, 1) }, 1) }, 2) }, 2));
                     if (ok && ok->type == EXPR_SYMBOL && ok->data.symbol.name == SYM_True) {
-                        Expr* t = eval_and_free(expr_new_function(expr_new_symbol("Simplify"),
+                        Expr* t = eval_and_free(expr_new_function(expr_new_symbol(SYM_Simplify),
                                       (Expr*[]){ expr_copy(lf) }, 1));
                         if (t && t->type==EXPR_INTEGER && t->data.integer==0) proven = 1;
                         if (t) expr_free(t);
@@ -1522,7 +1522,7 @@ static int simp_invhyp_addition_is_zero(const Expr* e, const AssumeCtx* ctx) {
     /* TrigExpand forces the forward-of-inverse expansion F[ArcF a + ArcF b] ->
      * algebraic (e.g. Cosh[ArcCosh a + ArcCosh b] -> a b + Sqrt[a^2-1]Sqrt[b^2-1]),
      * which the plain pipeline does not always reach under an assumption set. */
-    Expr* fexp = eval_and_free(expr_new_function(expr_new_symbol("TrigExpand"),
+    Expr* fexp = eval_and_free(expr_new_function(expr_new_symbol(SYM_TrigExpand),
                      (Expr*[]){ expr_new_function(expr_new_symbol(Fh), (Expr*[]){ th }, 1) }, 1));
     Expr* diff = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
         fexp,
@@ -1530,7 +1530,7 @@ static int simp_invhyp_addition_is_zero(const Expr* e, const AssumeCtx* ctx) {
             (Expr*[]){ expr_new_integer(-1), expr_copy((Expr*)args[oddi]) }, 2) }, 2);
     /* Use the assumptions: Cap A may have rewritten the target's radical form
      * (Sqrt[a]Sqrt[b] -> Sqrt[a b]) under them, so matching needs them too. */
-    Expr* s1 = eval_and_free(expr_new_function(expr_new_symbol("Simplify"),
+    Expr* s1 = eval_and_free(expr_new_function(expr_new_symbol(SYM_Simplify),
                    (Expr*[]){ diff, region_assum_conj(ctx) }, 2));
     int step1 = (s1 && s1->type == EXPR_INTEGER && s1->data.integer == 0);
     if (s1) expr_free(s1);
@@ -1542,14 +1542,14 @@ static int simp_invhyp_addition_is_zero(const Expr* e, const AssumeCtx* ctx) {
         const Expr* a = (t == 0) ? args[ia] : args[ib];
         Expr* cond = NULL;
         if (arc == SYM_ArcCosh)
-            cond = expr_new_function(expr_new_symbol("GreaterEqual"),
+            cond = expr_new_function(expr_new_symbol(SYM_GreaterEqual),
                        (Expr*[]){ expr_copy((Expr*)a), expr_new_integer(1) }, 2);
         else if (arc == SYM_ArcTanh) {
-            Expr* lo = expr_new_function(expr_new_symbol("Less"),
+            Expr* lo = expr_new_function(expr_new_symbol(SYM_Less),
                 (Expr*[]){ expr_new_integer(-1), expr_copy((Expr*)a) }, 2);
-            Expr* hi = expr_new_function(expr_new_symbol("Less"),
+            Expr* hi = expr_new_function(expr_new_symbol(SYM_Less),
                 (Expr*[]){ expr_copy((Expr*)a), expr_new_integer(1) }, 2);
-            cond = expr_new_function(expr_new_symbol("And"), (Expr*[]){ lo, hi }, 2);
+            cond = expr_new_function(expr_new_symbol(SYM_And), (Expr*[]){ lo, hi }, 2);
         }
         if (cond) { int ent = assume_reduce_entails(ctx, cond); expr_free(cond); if (ent != 1) return 0; }
         else { /* ArcSinh: require the argument's free symbols real. */
@@ -2570,12 +2570,12 @@ static Expr* simp_rejoin_divided_sum_factors(const Expr* e) {
         if (is_times && simp_is_divided_sum(a)) {
             /* Together, then the numerator's integer content out:
              * -2 + 6/x -> (2 (3 - x))/x as one factor */
-            Expr* t = eval_and_free(expr_new_function(expr_new_symbol("Together"),
+            Expr* t = eval_and_free(expr_new_function(expr_new_symbol(SYM_Together),
                                  (Expr*[]){ expr_copy((Expr*)a) }, 1));
-            Expr* num = eval_and_free(expr_new_function(expr_new_symbol("FactorTerms"),
-                (Expr*[]){ eval_and_free(expr_new_function(expr_new_symbol("Numerator"),
+            Expr* num = eval_and_free(expr_new_function(expr_new_symbol(SYM_FactorTerms),
+                (Expr*[]){ eval_and_free(expr_new_function(expr_new_symbol(SYM_Numerator),
                                (Expr*[]){ expr_copy(t) }, 1)) }, 1));
-            Expr* den = eval_and_free(expr_new_function(expr_new_symbol("Denominator"),
+            Expr* den = eval_and_free(expr_new_function(expr_new_symbol(SYM_Denominator),
                                (Expr*[]){ t }, 1));
             na = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ num, expr_new_function(expr_new_symbol(SYM_Power),

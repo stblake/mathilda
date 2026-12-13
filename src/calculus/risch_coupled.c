@@ -10,6 +10,7 @@
  */
 
 #include "risch_verbose.h"   /* Risch`$VerboseLevel */
+#include "sym_names.h"
 #include "risch_coupled.h"
 
 #include "expr.h"
@@ -37,13 +38,13 @@ static Expr* rc_call3(const char* head, Expr* a, Expr* b, Expr* c) {
 }
 /* Unevaluated builders (no eval): raw Plus/Times/Power trees. */
 static Expr* rc_times(Expr* a, Expr* b) {
-    return expr_new_function(expr_new_symbol("Times"), (Expr*[]){ a, b }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ a, b }, 2);
 }
 static Expr* rc_plus(Expr* a, Expr* b) {
-    return expr_new_function(expr_new_symbol("Plus"), (Expr*[]){ a, b }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ a, b }, 2);
 }
 static Expr* rc_pow(Expr* a, long n) {
-    return expr_new_function(expr_new_symbol("Power"), (Expr*[]){ a, expr_new_integer(n) }, 2);
+    return expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ a, expr_new_integer(n) }, 2);
 }
 /* Normalize a rational function in the tower variables to a single reduced
  * fraction.  Cancel alone does NOT combine a sum of fractions (e.g. the output
@@ -131,17 +132,17 @@ static Expr* rc_rischde(const Expr* f, const Expr* g, const Expr* x) {
  * this returns the Gaussian conjugate.  Owned. */
 static Expr* rc_conjugate(const Expr* y) {
     /* Rule:  Complex[a_, b_] :> a + (-1) b I  */
-    Expr* pat_a = expr_new_function(expr_new_symbol("Pattern"),
+    Expr* pat_a = expr_new_function(expr_new_symbol(SYM_Pattern),
         (Expr*[]){ expr_new_symbol("rc$a"),
-                   expr_new_function(expr_new_symbol("Blank"), NULL, 0) }, 2);
-    Expr* pat_b = expr_new_function(expr_new_symbol("Pattern"),
+                   expr_new_function(expr_new_symbol(SYM_Blank), NULL, 0) }, 2);
+    Expr* pat_b = expr_new_function(expr_new_symbol(SYM_Pattern),
         (Expr*[]){ expr_new_symbol("rc$b"),
-                   expr_new_function(expr_new_symbol("Blank"), NULL, 0) }, 2);
-    Expr* lhs = expr_new_function(expr_new_symbol("Complex"), (Expr*[]){ pat_a, pat_b }, 2);
+                   expr_new_function(expr_new_symbol(SYM_Blank), NULL, 0) }, 2);
+    Expr* lhs = expr_new_function(expr_new_symbol(SYM_Complex), (Expr*[]){ pat_a, pat_b }, 2);
     Expr* rhs = rc_plus(expr_new_symbol("rc$a"),
-        expr_new_function(expr_new_symbol("Times"),
+        expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_new_integer(-1), expr_new_symbol("rc$b"), rc_I() }, 3));
-    Expr* rule = expr_new_function(expr_new_symbol("RuleDelayed"), (Expr*[]){ lhs, rhs }, 2);
+    Expr* rule = expr_new_function(expr_new_symbol(SYM_RuleDelayed), (Expr*[]){ lhs, rhs }, 2);
     return rc_call2("ReplaceAll", rc_cp(y), rule);   /* adopts rule */
 }
 
@@ -295,7 +296,7 @@ bool risch_integrate_hypertangent_reduced(const Expr* p, const Expr* t,
  * c(sqrt(-1)) in k(sqrt(-1)) = k[i]  (powers t^{2j} collapse via i^2 = -1).
  * Owned. */
 static Expr* rc_subst_t_i(const Expr* c, const Expr* t) {
-    Expr* rule = expr_new_function(expr_new_symbol("Rule"),
+    Expr* rule = expr_new_function(expr_new_symbol(SYM_Rule),
         (Expr*[]){ rc_cp(t), rc_I() }, 2);
     Expr* r = rc_call2("ReplaceAll", rc_cp(c), rule);     /* adopts rule */
     return rc_cancel(r);                                   /* adopts r */
@@ -390,7 +391,7 @@ static Expr* builtin_risch_coupled_desystem(Expr* res) {
     if (x->type != EXPR_SYMBOL) return NULL;
     Expr* y1 = NULL; Expr* y2 = NULL;
     if (!risch_coupled_desystem(f1, f2, g1, g2, x, &y1, &y2)) return NULL;
-    return expr_new_function(expr_new_symbol("List"), (Expr*[]){ y1, y2 }, 2);
+    return expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ y1, y2 }, 2);
 }
 
 /* Risch`IntegrateHypertangentReduced[p, t, deriv] -> {q, beta}. */
@@ -406,7 +407,7 @@ static Expr* builtin_risch_int_hypertan_reduced(Expr* res) {
     risch_deriv_free(&d);
     if (!ok) return NULL;
     Expr* bsym = expr_new_symbol(beta ? "True" : "False");
-    return expr_new_function(expr_new_symbol("List"), (Expr*[]){ q, bsym }, 2);
+    return expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ q, bsym }, 2);
 }
 
 /* Risch`CoupledDECancelTan[b0, b2, c1, c2, t, deriv, n] -> {q1, q2} | uneval. */
@@ -440,7 +441,7 @@ static Expr* builtin_risch_coupled_cancel_tan(Expr* res) {
     bool ok = rc_cancel_tan(b0, b2, c1, c2, t, &d, x, eta, n, &q1, &q2);
     expr_free(eta); risch_deriv_free(&d);
     if (!ok) return NULL;
-    return expr_new_function(expr_new_symbol("List"), (Expr*[]){ q1, q2 }, 2);
+    return expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ q1, q2 }, 2);
 }
 
 /* ------------------------------------------------------------------ */

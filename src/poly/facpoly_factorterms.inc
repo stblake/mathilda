@@ -124,9 +124,9 @@ static Expr* ft_divide_out(Expr* poly, Expr* content,
         expr_free(q);
         return expanded;
     }
-    Expr* inv = eval_and_free(expr_new_function(expr_new_symbol("Power"),
+    Expr* inv = eval_and_free(expr_new_function(expr_new_symbol(SYM_Power),
                               (Expr*[]){expr_copy(content), expr_new_integer(-1)}, 2));
-    Expr* prod = eval_and_free(expr_new_function(expr_new_symbol("Times"),
+    Expr* prod = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
                                (Expr*[]){expr_copy(poly), inv}, 2));
     Expr* expanded = expr_expand(prod);
     expr_free(prod);
@@ -297,9 +297,9 @@ static Expr* ft_compute_list(Expr* poly, Expr** S, size_t S_count) {
         final = cur;
         expr_free(den);
     } else {
-        Expr* inv_den = eval_and_free(expr_new_function(expr_new_symbol("Power"),
+        Expr* inv_den = eval_and_free(expr_new_function(expr_new_symbol(SYM_Power),
                                       (Expr*[]){den, expr_new_integer(-1)}, 2));
-        Expr* q = eval_and_free(expr_new_function(expr_new_symbol("Times"),
+        Expr* q = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
                                 (Expr*[]){cur, inv_den}, 2));
         final = expr_expand(q);
         expr_free(q);
@@ -310,7 +310,7 @@ static Expr* ft_compute_list(Expr* poly, Expr** S, size_t S_count) {
     free(all_vars);
     free(S_eff);
 
-    Expr* list = expr_new_function(expr_new_symbol("List"), out, out_count);
+    Expr* list = expr_new_function(expr_new_symbol(SYM_List), out, out_count);
     free(out);
     return list;
 }
@@ -423,7 +423,7 @@ static Expr* ft_compute_list_kerned(Expr* poly, Expr** S, size_t S_count) {
 
 /* poly with its coefficients reduced mod m. */
 static Expr* ft_reduce_mod(Expr* poly, Expr* m) {
-    return eval_and_free(expr_new_function(expr_new_symbol("PolynomialMod"),
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_PolynomialMod),
         (Expr*[]){ expr_copy(poly), expr_copy(m) }, 2));
 }
 
@@ -480,20 +480,20 @@ Expr* builtin_factorterms(Expr* res) {
      * (1 + x)/(2 (1 + y)), not the numerator distributed over the
      * denominator (audit FactorTerms#3). */
     if (!mod && poly->type == EXPR_FUNCTION) {
-        Expr* den = eval_and_free(expr_new_function(expr_new_symbol("Denominator"),
+        Expr* den = eval_and_free(expr_new_function(expr_new_symbol(SYM_Denominator),
                                                     (Expr*[]){ expr_copy(poly) }, 1));
         if (!expr_is_numeric_quantity(den)) {
-            Expr* num = eval_and_free(expr_new_function(expr_new_symbol("Numerator"),
+            Expr* num = eval_and_free(expr_new_function(expr_new_symbol(SYM_Numerator),
                                                         (Expr*[]){ expr_copy(poly) }, 1));
             Expr* fa[2], *fb[2];
             size_t k = var_arg ? 2 : 1;
             fa[0] = num; fb[0] = den;
             if (var_arg) { fa[1] = expr_copy(var_arg); fb[1] = expr_copy(var_arg); }
-            Expr* fn = eval_and_free(expr_new_function(expr_new_symbol("FactorTerms"), fa, k));
-            Expr* fd = eval_and_free(expr_new_function(expr_new_symbol("FactorTerms"), fb, k));
-            Expr* inv = expr_new_function(expr_new_symbol("Power"),
+            Expr* fn = eval_and_free(expr_new_function(expr_new_symbol(SYM_FactorTerms), fa, k));
+            Expr* fd = eval_and_free(expr_new_function(expr_new_symbol(SYM_FactorTerms), fb, k));
+            Expr* inv = expr_new_function(expr_new_symbol(SYM_Power),
                                           (Expr*[]){ fd, expr_new_integer(-1) }, 2);
-            return eval_and_free(expr_new_function(expr_new_symbol("Times"),
+            return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
                                                    (Expr*[]){ fn, inv }, 2));
         }
         expr_free(den);
@@ -514,7 +514,7 @@ Expr* builtin_factorterms(Expr* res) {
     Expr** factors = malloc(sizeof(Expr*) * n);
     for (size_t i = 0; i < n; i++) factors[i] = expr_copy(list->data.function.args[i]);
     expr_free(list);
-    Expr* product = eval_and_free(expr_new_function(expr_new_symbol("Times"), factors, n));
+    Expr* product = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), factors, n));
     free(factors);
     return product;
 }

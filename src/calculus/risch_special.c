@@ -105,9 +105,9 @@ Expr* rt_rational_case(Expr* f, Expr* x) {
 static Expr* rt_try_erf(Expr* f, Expr* x) {
     Expr* df = rt_eval2("D", expr_copy(f), expr_copy(x));
     if (!df) return NULL;
-    Expr* inv = expr_new_function(expr_new_symbol("Power"),
+    Expr* inv = expr_new_function(expr_new_symbol(SYM_Power),
         (Expr*[]){ expr_copy(f), expr_new_integer(-1) }, 2);
-    Expr* quot = expr_new_function(expr_new_symbol("Times"),
+    Expr* quot = expr_new_function(expr_new_symbol(SYM_Times),
         (Expr*[]){ df, inv }, 2);
     Expr* ld = rt_eval1("Cancel", quot);
     if (!ld) return NULL;
@@ -130,8 +130,8 @@ static Expr* rt_try_erf(Expr* f, Expr* x) {
      * with K' a constant, so K' = f|_{x=0} (the exponent has no constant
      * term).  Evaluating at 0 avoids a Simplify on a product of Gaussian
      * exponentials, which is prohibitively slow. */
-    Expr* kp = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
-        (Expr*[]){ expr_copy(f), expr_new_function(expr_new_symbol("Rule"),
+    Expr* kp = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
+        (Expr*[]){ expr_copy(f), expr_new_function(expr_new_symbol(SYM_Rule),
             (Expr*[]){ expr_copy(x), expr_new_integer(0) }, 2) }, 2));
     /* x = 0 can be a singularity of a factor that is constant only as a whole
      * (Log[2 x] - Log[x], or Log[x^2] - 2 Log[x]): f|_{x=0} is then
@@ -144,7 +144,7 @@ static Expr* rt_try_erf(Expr* f, Expr* x) {
         const char* cn[3] = { "rmA2", "rmB", "x" };
         Expr* cv[3] = { a2, b1, x };
         Expr* em = rt_template("E^(-(rmA2/2) x^2 - rmB x)", cn, cv, 3);
-        kp = em ? rt_eval1("Together", expr_new_function(expr_new_symbol("Times"),
+        kp = em ? rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
                       (Expr*[]){ expr_copy(f), em }, 2)) : NULL;
         if (kp && rt_find_exp_of_x(kp, x)) { expr_free(kp); kp = NULL; }
     }
@@ -159,7 +159,7 @@ static Expr* rt_try_erf(Expr* f, Expr* x) {
         if (erfpart) {
             /* Correct by construction: ld = f'/f is a degree-1 polynomial,
              * so f = K' E^(a x^2 + b x) exactly and this is its integral. */
-            result = rt_eval_own(expr_new_function(expr_new_symbol("Times"),
+            result = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_copy(kp), erfpart }, 2));
         }
         expr_free(kp);
@@ -187,11 +187,11 @@ static Expr* rt_try_ei(Expr* f, Expr* x) {
     if (!v) return NULL;
     if (!rt_is_poly(v, x) || rt_degree(v, x) != 1) return NULL;
     /* R = Together[f E^(-v)]: the rational cofactor after peeling E^v. */
-    Expr* emv = expr_new_function(expr_new_symbol("Power"),
-        (Expr*[]){ expr_new_symbol("E"),
-            expr_new_function(expr_new_symbol("Times"),
+    Expr* emv = expr_new_function(expr_new_symbol(SYM_Power),
+        (Expr*[]){ expr_new_symbol(SYM_E),
+            expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_new_integer(-1), expr_copy(v) }, 2) }, 2);
-    Expr* R = rt_eval1("Together", expr_new_function(expr_new_symbol("Times"),
+    Expr* R = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times),
         (Expr*[]){ expr_copy(f), emv }, 2));
     if (!R) return NULL;
     Expr* num = rt_eval1("Numerator", expr_copy(R));
@@ -235,19 +235,19 @@ static Expr* rt_try_li(Expr* f, Expr* x) {
     Expr* dw = rt_eval2("D", expr_copy(w), expr_copy(x));   /* w'(x) */
     if (!dw) return NULL;
     if (rt_is_zero(dw)) { expr_free(dw); return NULL; }
-    Expr* logw = expr_new_function(expr_new_symbol("Log"),
+    Expr* logw = expr_new_function(expr_new_symbol(SYM_Log),
         (Expr*[]){ expr_copy(w) }, 1);
     Expr* result = NULL;
     const int MAXP = 6;
     for (int p = 1; p <= MAXP && !result; p++) {
         /* cand = Together[f Log[w] / (w^(p-1) w')] must be a nonzero constant. */
-        Expr* wp1 = expr_new_function(expr_new_symbol("Power"),
+        Expr* wp1 = expr_new_function(expr_new_symbol(SYM_Power),
             (Expr*[]){ expr_copy(w), expr_new_integer(p - 1) }, 2);
-        Expr* denom = expr_new_function(expr_new_symbol("Times"),
+        Expr* denom = expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ wp1, expr_copy(dw) }, 2);
-        Expr* frac = expr_new_function(expr_new_symbol("Times"),
+        Expr* frac = expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_copy(f), expr_copy(logw),
-                expr_new_function(expr_new_symbol("Power"),
+                expr_new_function(expr_new_symbol(SYM_Power),
                     (Expr*[]){ denom, expr_new_integer(-1) }, 2) }, 3);
         Expr* cand = rt_eval1("Together", frac);
         if (cand && rt_free_of_x(cand, x) && !rt_is_zero(cand)) {
@@ -256,11 +256,11 @@ static Expr* rt_try_li(Expr* f, Expr* x) {
              * Log[w^p] = p Log[w] and is wrong for x < 0 when w = x (review 5b,
              * v0.6601: x/Log[x]^2 -> 2 LogIntegral[x^2] - x^2/Log[x]). */
             Expr* li = p == 1
-                ? expr_new_function(expr_new_symbol("LogIntegral"), (Expr*[]){ expr_copy(w) }, 1)
-                : expr_new_function(expr_new_symbol("ExpIntegralEi"), (Expr*[]){
-                      expr_new_function(expr_new_symbol("Times"), (Expr*[]){ expr_new_integer(p),
-                          expr_new_function(expr_new_symbol("Log"), (Expr*[]){ expr_copy(w) }, 1) }, 2) }, 1);
-            result = rt_eval_own(expr_new_function(expr_new_symbol("Times"),
+                ? expr_new_function(expr_new_symbol(SYM_LogIntegral), (Expr*[]){ expr_copy(w) }, 1)
+                : expr_new_function(expr_new_symbol(SYM_ExpIntegralEi), (Expr*[]){
+                      expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_new_integer(p),
+                          expr_new_function(expr_new_symbol(SYM_Log), (Expr*[]){ expr_copy(w) }, 1) }, 2) }, 1);
+            result = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_copy(cand), li }, 2));
         }
         if (cand) expr_free(cand);
@@ -279,11 +279,11 @@ static Expr* rt_exp_of_sum(Expr* D) {
     Expr** terms = malloc(n * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) {
         Expr* t = is_sum ? D->data.function.args[i] : D;
-        terms[i] = expr_new_function(expr_new_symbol("Power"),
-            (Expr*[]){ expr_new_symbol("E"), expr_copy(t) }, 2);
+        terms[i] = expr_new_function(expr_new_symbol(SYM_Power),
+            (Expr*[]){ expr_new_symbol(SYM_E), expr_copy(t) }, 2);
     }
     Expr* prod = (n == 1) ? terms[0]
-        : expr_new_function(expr_new_symbol("Times"), terms, n);
+        : expr_new_function(expr_new_symbol(SYM_Times), terms, n);
     free(terms);
     return rt_eval_own(prod);
 }
@@ -325,9 +325,9 @@ static Expr* rt_try_li_kernel(Expr* f, Expr* x) {
     Expr* result = NULL;
     if (gp && !rt_is_zero(gp)) {
         /* cand = Together[f * D / g']  (D stands in for Log[g]). */
-        Expr* frac = expr_new_function(expr_new_symbol("Times"),
+        Expr* frac = expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_copy(f), expr_copy(D),
-                expr_new_function(expr_new_symbol("Power"),
+                expr_new_function(expr_new_symbol(SYM_Power),
                     (Expr*[]){ expr_copy(gp), expr_new_integer(-1) }, 2) }, 3);
         Expr* cand = rt_eval1("Together", frac);
         if (cand && rt_free_of_x(cand, x) && !rt_is_zero(cand)) {
@@ -336,9 +336,9 @@ static Expr* rt_try_li_kernel(Expr* f, Expr* x) {
              * off the positive axis; review 5b, v0.6601) */
             bool literal = rt_head_is(D, "Log") && D->data.function.arg_count == 1;
             Expr* li = literal
-                ? expr_new_function(expr_new_symbol("LogIntegral"), (Expr*[]){ expr_copy(g) }, 1)
-                : expr_new_function(expr_new_symbol("ExpIntegralEi"), (Expr*[]){ expr_copy(D) }, 1);
-            Expr* Q = rt_eval_own(expr_new_function(expr_new_symbol("Times"),
+                ? expr_new_function(expr_new_symbol(SYM_LogIntegral), (Expr*[]){ expr_copy(g) }, 1)
+                : expr_new_function(expr_new_symbol(SYM_ExpIntegralEi), (Expr*[]){ expr_copy(D) }, 1);
+            Expr* Q = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_copy(cand), li }, 2));
             /* Diff-back over C: both forms are analytic (D[LogIntegral[g]] =
              * g'/Log[g], D[ExpIntegralEi[D]] = E^D D'/D with g = E^D, which
@@ -373,16 +373,16 @@ static Expr* rt_try_dilog(Expr* f, Expr* x) {
     Expr* u0 = rt_coeff(u, x, 0);
     Expr* u1 = rt_coeff(u, x, 1);
     Expr* result = NULL;
-    Expr* u0m1 = expr_new_function(expr_new_symbol("Plus"),
+    Expr* u0m1 = expr_new_function(expr_new_symbol(SYM_Plus),
         (Expr*[]){ expr_copy(u0), expr_new_integer(-1) }, 2);
     bool u0_is_1 = rt_is_zero(u0m1);
     expr_free(u0m1);
     if (u0_is_1) {
-        Expr* logu = expr_new_function(expr_new_symbol("Log"),
+        Expr* logu = expr_new_function(expr_new_symbol(SYM_Log),
             (Expr*[]){ expr_copy(u) }, 1);
-        Expr* invlog = expr_new_function(expr_new_symbol("Power"),
+        Expr* invlog = expr_new_function(expr_new_symbol(SYM_Power),
             (Expr*[]){ logu, expr_new_integer(-1) }, 2);
-        Expr* prod = expr_new_function(expr_new_symbol("Times"),
+        Expr* prod = expr_new_function(expr_new_symbol(SYM_Times),
             (Expr*[]){ expr_copy(f), expr_copy(x), invlog }, 3);
         Expr* K = rt_eval1("Together", prod);
         if (K && rt_free_of_x(K, x) && !rt_is_zero(K)) {
@@ -511,22 +511,22 @@ static int rt_limited_fold_dependent_log(Expr* r, Expr* x, Expr* u,
          * when Log[u] itself was absent, which it is here). */
         for (size_t i = 0; i < nl; i++) expr_free(lt[i]);
         free(lt);
-        *s_out = rt_eval_own(expr_new_function(expr_new_symbol("Plus"), st, ns));
+        *s_out = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Plus), st, ns));
         free(st);
         *c_out = expr_new_integer(0);
         return *s_out ? 0 : -1;
     }
-    Expr* L = expr_new_function(expr_new_symbol("Plus"), lt, nl);
+    Expr* L = expr_new_function(expr_new_symbol(SYM_Plus), lt, nl);
     free(lt);
-    Expr* S = rt_eval_own(expr_new_function(expr_new_symbol("Plus"), st, ns));
+    Expr* S = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Plus), st, ns));
     free(st);
     Expr* dL = rt_eval2("D", L, expr_copy(x));        /* adopts L */
-    Expr* eta = rt_eval2("D", expr_new_function(expr_new_symbol("Log"),
+    Expr* eta = rt_eval2("D", expr_new_function(expr_new_symbol(SYM_Log),
         (Expr*[]){ expr_copy(u) }, 1), expr_copy(x));
     if (S && dL && eta) {
-        Expr* c = rt_eval1("Cancel", expr_new_function(expr_new_symbol("Together"),
-            (Expr*[]){ expr_new_function(expr_new_symbol("Times"),
-                (Expr*[]){ dL, expr_new_function(expr_new_symbol("Power"),
+        Expr* c = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Together),
+            (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Times),
+                (Expr*[]){ dL, expr_new_function(expr_new_symbol(SYM_Power),
                     (Expr*[]){ eta, expr_new_integer(-1) }, 2) }, 2) }, 1));
         dL = NULL; eta = NULL;
         if (c && rt_free_of_x(c, x) && rt_free_of_head(c, "Log")) {
@@ -550,11 +550,11 @@ static int rt_limited_integrate(Expr* r, Expr* x, Expr* u, int is_bottom,
     if (rt_head_is(R, "Integrate`BronsteinRational")) { expr_free(R); return -1; }
     if (is_bottom) { *s_out = R; *c_out = NULL; return 0; }
     /* Rsub = R with Log[u] replaced by the fresh variable rmT. */
-    Expr* logu = expr_new_function(expr_new_symbol("Log"),
+    Expr* logu = expr_new_function(expr_new_symbol(SYM_Log),
         (Expr*[]){ expr_copy(u) }, 1);
-    Expr* rule = expr_new_function(expr_new_symbol("Rule"),
+    Expr* rule = expr_new_function(expr_new_symbol(SYM_Rule),
         (Expr*[]){ logu, expr_new_symbol("rmT") }, 2);
-    Expr* Rsub = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+    Expr* Rsub = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
         (Expr*[]){ R, rule }, 2));   /* adopts R */
     if (!Rsub) return -1;
     Expr* tsym = expr_new_symbol("rmT");
@@ -589,11 +589,11 @@ Expr* rt_log_poly_case(Expr* f, Expr* x) {
     if (!u || !rt_kernel_simple(u, x)) return NULL;   /* nested -> tower */
 
     /* F = f with Log[u] replaced by the fresh polynomial variable rmT. */
-    Expr* logu = expr_new_function(expr_new_symbol("Log"),
+    Expr* logu = expr_new_function(expr_new_symbol(SYM_Log),
         (Expr*[]){ expr_copy(u) }, 1);
-    Expr* rule = expr_new_function(expr_new_symbol("Rule"),
+    Expr* rule = expr_new_function(expr_new_symbol(SYM_Rule),
         (Expr*[]){ logu, expr_new_symbol("rmT") }, 2);
-    Expr* F = rt_eval_own(expr_new_function(expr_new_symbol("ReplaceAll"),
+    Expr* F = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
         (Expr*[]){ expr_copy(f), rule }, 2));
     if (!F) return NULL;
 
@@ -609,9 +609,9 @@ Expr* rt_log_poly_case(Expr* f, Expr* x) {
 
     /* eta = Cancel[D[u,x]/u]. */
     Expr* du = rt_eval2("D", expr_copy(u), expr_copy(x));
-    Expr* invu = expr_new_function(expr_new_symbol("Power"),
+    Expr* invu = expr_new_function(expr_new_symbol(SYM_Power),
         (Expr*[]){ expr_copy(u), expr_new_integer(-1) }, 2);
-    Expr* eta = rt_eval1("Cancel", expr_new_function(expr_new_symbol("Times"),
+    Expr* eta = rt_eval1("Cancel", expr_new_function(expr_new_symbol(SYM_Times),
         (Expr*[]){ du, invu }, 2));
 
     Expr** p = malloc((size_t)(m + 1) * sizeof(Expr*));
@@ -626,12 +626,12 @@ Expr* rt_log_poly_case(Expr* f, Expr* x) {
         if (q[i + 1] == NULL) {
             r_i = expr_copy(p[i]);
         } else {
-            Expr* term = expr_new_function(expr_new_symbol("Times"),
+            Expr* term = expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_new_integer(i + 1), expr_copy(q[i + 1]),
                           expr_copy(eta) }, 3);
-            Expr* neg = expr_new_function(expr_new_symbol("Times"),
+            Expr* neg = expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_new_integer(-1), term }, 2);
-            r_i = expr_new_function(expr_new_symbol("Plus"),
+            r_i = expr_new_function(expr_new_symbol(SYM_Plus),
                 (Expr*[]){ expr_copy(p[i]), neg }, 2);
         }
         Expr* s = NULL; Expr* c = NULL;
@@ -641,13 +641,13 @@ Expr* rt_log_poly_case(Expr* f, Expr* x) {
         /* Fold the theta-term back: q[i+1] += c/(i+1).  The bottom level returns
          * c == NULL (the whole antiderivative is kept in s = q[0]); nothing to fold. */
         if (c) {
-            Expr* bump = expr_new_function(expr_new_symbol("Times"),
-                (Expr*[]){ c, expr_new_function(expr_new_symbol("Power"),
+            Expr* bump = expr_new_function(expr_new_symbol(SYM_Times),
+                (Expr*[]){ c, expr_new_function(expr_new_symbol(SYM_Power),
                     (Expr*[]){ expr_new_integer(i + 1), expr_new_integer(-1) }, 2) }, 2);
             if (q[i + 1] == NULL) {
                 q[i + 1] = rt_eval_own(bump);
             } else {
-                q[i + 1] = rt_eval_own(expr_new_function(expr_new_symbol("Plus"),
+                q[i + 1] = rt_eval_own(expr_new_function(expr_new_symbol(SYM_Plus),
                     (Expr*[]){ q[i + 1], bump }, 2));   /* adopts old q[i+1] */
             }
         }
@@ -661,14 +661,14 @@ Expr* rt_log_poly_case(Expr* f, Expr* x) {
         size_t nt = 0;
         for (long i = 0; i <= m + 1; i++) {
             if (!q[i]) continue;
-            Expr* lu = expr_new_function(expr_new_symbol("Log"),
+            Expr* lu = expr_new_function(expr_new_symbol(SYM_Log),
                 (Expr*[]){ expr_copy(u) }, 1);
-            Expr* pw = expr_new_function(expr_new_symbol("Power"),
+            Expr* pw = expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ lu, expr_new_integer(i) }, 2);
-            terms[nt++] = expr_new_function(expr_new_symbol("Times"),
+            terms[nt++] = expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_copy(q[i]), pw }, 2);
         }
-        Expr* sum = expr_new_function(expr_new_symbol("Plus"), terms, nt);
+        Expr* sum = expr_new_function(expr_new_symbol(SYM_Plus), terms, nt);
         free(terms);
         result = evaluate(sum);
         expr_free(sum);

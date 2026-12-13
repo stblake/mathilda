@@ -99,7 +99,7 @@ static int degree_in(const Expr* poly, const char* x) {
 
 /* Coefficient[e, x, k] (owned). */
 static Expr* coeff_k(const Expr* e, const char* x, int k) {
-    return eval_and_free(expr_new_function(expr_new_symbol("Coefficient"),
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Coefficient),
                (Expr*[]){ expr_copy((Expr*)e), expr_new_symbol(x), expr_new_integer(k) }, 3));
 }
 
@@ -316,13 +316,13 @@ static Expr* exp_integral(const Expr* w, const char* x) {
 static Expr* apply_rules(Expr* body, const char* rules_src) {
     Expr* rules = parse_expression(rules_src);
     if (!rules) return body;
-    return eval_and_free(expr_new_function(expr_new_symbol("ReplaceRepeated"),
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceRepeated),
                              (Expr*[]){ body, rules }, 2));
 }
 
 /* Does `e` still carry the imaginary unit? (FreeQ[e, Complex] === False) */
 static bool has_imaginary(const Expr* e) {
-    Expr* fq = fn2("FreeQ", expr_copy((Expr*)e), expr_new_symbol("Complex"));
+    Expr* fq = fn2("FreeQ", expr_copy((Expr*)e), expr_new_symbol(SYM_Complex));
     bool has = (fq->type == EXPR_SYMBOL && fq->data.symbol.name == intern_symbol("False"));
     expr_free(fq);
     return has;

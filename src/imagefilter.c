@@ -1301,7 +1301,7 @@ static Expr* bit_image_from_mask(const unsigned char* mask, size_t w, size_t h) 
         two[0] = nd;
         two[1] = expr_new_string("Bit");
         if (!two[1]) { expr_free(nd); return NULL; }
-        return expr_new_function(expr_new_symbol("Image"), two, 2);
+        return expr_new_function(expr_new_symbol(SYM_Image), two, 2);
     }
     if (nd) expr_free(nd);
 
@@ -1331,7 +1331,7 @@ static Expr* bit_image_from_mask(const unsigned char* mask, size_t w, size_t h) 
             Expr* two[2];
             two[0] = data;
             two[1] = expr_new_string("Bit");
-            if (two[1]) out = expr_new_function(expr_new_symbol("Image"), two, 2);
+            if (two[1]) out = expr_new_function(expr_new_symbol(SYM_Image), two, 2);
             else expr_free(data);
         }
     } else {
@@ -1400,7 +1400,7 @@ static Expr* bit_image3d_from_mask(const unsigned char* mask, size_t w, size_t h
         two[0] = nd;
         two[1] = expr_new_string("Bit");
         if (!two[1]) { expr_free(nd); return NULL; }
-        return expr_new_function(expr_new_symbol("Image3D"), two, 2);
+        return expr_new_function(expr_new_symbol(SYM_Image3D), two, 2);
     }
     if (nd) expr_free(nd);
     /* Below the packing threshold, nest -- the cost does not matter there and the form is valid. */
@@ -1433,7 +1433,7 @@ static Expr* bit_image3d_from_mask(const unsigned char* mask, size_t w, size_t h
             Expr* two[2];
             two[0] = data;
             two[1] = expr_new_string("Bit");
-            if (two[1]) out = expr_new_function(expr_new_symbol("Image3D"), two, 2);
+            if (two[1]) out = expr_new_function(expr_new_symbol(SYM_Image3D), two, 2);
             else expr_free(data);
         }
     } else {
@@ -2254,7 +2254,7 @@ static Expr* builtin_edgedetect(Expr* res) {
                         Expr* two[2];
                         two[0] = data;
                         two[1] = expr_new_string("Bit");
-                        if (two[1]) out = expr_new_function(expr_new_symbol("Image"), two, 2);
+                        if (two[1]) out = expr_new_function(expr_new_symbol(SYM_Image), two, 2);
                         else expr_free(data);
                     }
                 } else for (size_t y = 0; y < h; y++) expr_free(rows[y]);
@@ -4274,10 +4274,10 @@ static Expr* corner_peaks_list(const double* rsp, size_t w, size_t h, size_t d,
         bool bad = false;
         for (size_t q = 0; q < np; q++) if (!pr[q]) bad = true;
         if (bad) { for (size_t q = 0; q < np; q++) expr_free(pr[q]); break; }
-        items[out_n++] = expr_new_function(expr_new_symbol("List"), pr, np);
+        items[out_n++] = expr_new_function(expr_new_symbol(SYM_List), pr, np);
     }
     free(cand);
-    Expr* out = expr_new_function(expr_new_symbol("List"), items, out_n);
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), items, out_n);
     free(items);
     return out;
 }
@@ -4597,19 +4597,19 @@ void imagefilter_init(void) {
      * has one place to look. */
     {
         Expr* r1[2];
-        r1[0] = expr_new_symbol("Method");
+        r1[0] = expr_new_symbol(SYM_Method);
         r1[1] = expr_new_string("MinimumEigenvalue");
-        Expr* one = expr_new_function(expr_new_symbol("Rule"), r1, 2);
+        Expr* one = expr_new_function(expr_new_symbol(SYM_Rule), r1, 2);
         Expr* lst[1]; lst[0] = one;
-        symtab_set_options("CornerFilter", expr_new_function(expr_new_symbol("List"), lst, 1));
+        symtab_set_options("CornerFilter", expr_new_function(expr_new_symbol(SYM_List), lst, 1));
     }
     {
         Expr* r2[2];
         r2[0] = expr_new_symbol("MaxFeatures");
-        r2[1] = expr_new_symbol("Infinity");
-        Expr* one = expr_new_function(expr_new_symbol("Rule"), r2, 2);
+        r2[1] = expr_new_symbol(SYM_Infinity);
+        Expr* one = expr_new_function(expr_new_symbol(SYM_Rule), r2, 2);
         Expr* lst[1]; lst[0] = one;
-        symtab_set_options("ImageCorners", expr_new_function(expr_new_symbol("List"), lst, 1));
+        symtab_set_options("ImageCorners", expr_new_function(expr_new_symbol(SYM_List), lst, 1));
     }
     symtab_add_builtin("CornerFilter", builtin_cornerfilter);
     symtab_get_def("CornerFilter")->attributes |= ATTR_PROTECTED;

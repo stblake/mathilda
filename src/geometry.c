@@ -674,7 +674,7 @@ static Expr* builtin_region_member_core(Expr* res) {
                 if (!items) return NULL;
                 for (size_t i = 0; i < k; i++) {
                     Expr* a[2] = { expr_copy((Expr*)poly), expr_copy(q->data.function.args[i]) };
-                    items[i] = expr_new_function(expr_new_symbol("RegionMember"), a, 2);
+                    items[i] = expr_new_function(expr_new_symbol(SYM_RegionMember), a, 2);
                 }
                 Expr* l = expr_new_function(expr_new_symbol(SYM_List), items, k);
                 free(items);

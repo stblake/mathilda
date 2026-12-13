@@ -347,7 +347,7 @@ static Expr* lag_poly_from_coeffs(mpq_t* c, size_t deg, const Expr* x) {
     Expr* poly;
     if (count == 0)      poly = expr_new_integer(0);
     else if (count == 1) poly = terms[0];
-    else                 poly = expr_new_function(expr_new_symbol("Plus"),
+    else                 poly = expr_new_function(expr_new_symbol(SYM_Plus),
                                                   terms, count);
     free(terms);
     return eval_and_free(poly);
@@ -495,7 +495,7 @@ static Expr* lag_poly_symbolic_a(unsigned long n, const Expr* a_e, const Expr* x
     mpz_clears(fi, fni, den, (mpz_ptr)0);
 
     Expr* sum = (count == 1) ? terms[0]
-                             : expr_new_function(expr_new_symbol("Plus"),
+                             : expr_new_function(expr_new_symbol(SYM_Plus),
                                                  terms, count);
     free(terms);
     return eval_and_free(mk_fn1("Expand", sum));

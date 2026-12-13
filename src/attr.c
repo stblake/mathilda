@@ -569,7 +569,7 @@ Expr* builtin_attributes(Expr* res) {
                  * the rest are still answered. */
                 attributes_ssle(el);
                 Expr* one = expr_copy(el);
-                items[k] = expr_new_function(expr_new_symbol("Attributes"), &one, 1);
+                items[k] = expr_new_function(expr_new_symbol(SYM_Attributes), &one, 1);
             }
         }
         Expr* out = expr_new_function(expr_new_symbol(SYM_List), items, n);

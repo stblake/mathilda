@@ -241,7 +241,7 @@ Expr* builtin_sum_logrational(Expr* res) {
 
         if (m == 1) {
             /* - c * PolyGamma[0, imin-rho];  sumC += c. */
-            Expr* pg = expr_new_function(expr_new_symbol("PolyGamma"),
+            Expr* pg = expr_new_function(expr_new_symbol(SYM_PolyGamma),
                            (Expr*[]){ expr_new_integer(0), expr_copy(anchor) }, 2);
             Expr* contrib = expr_new_function(expr_new_symbol(SYM_Times),
                                 (Expr*[]){ expr_new_integer(-1), expr_copy(c), pg }, 3); /* adopts pg */
@@ -249,7 +249,7 @@ Expr* builtin_sum_logrational(Expr* res) {
             sumC = add2(sumC, expr_copy(c));
         } else {
             /* + c * Zeta[m, imin-rho]. */
-            Expr* z = expr_new_function(expr_new_symbol("Zeta"),
+            Expr* z = expr_new_function(expr_new_symbol(SYM_Zeta),
                           (Expr*[]){ expr_new_integer(m), expr_copy(anchor) }, 2);
             Expr* contrib = expr_new_function(expr_new_symbol(SYM_Times),
                                 (Expr*[]){ expr_copy(c), z }, 2);   /* adopts z */
@@ -280,7 +280,7 @@ Expr* builtin_sum_logrational(Expr* res) {
     /* Log-root contributions: -sum_num e*LogGamma[imin-a] + sum_den e*LogGamma[imin-b]. */
     for (size_t i = 0; i < nN; i++) {
         Expr* anchor = anchor_minus(imin, rootsN[i]);
-        Expr* lg = expr_new_function(expr_new_symbol("LogGamma"),
+        Expr* lg = expr_new_function(expr_new_symbol(SYM_LogGamma),
                        (Expr*[]){ anchor }, 1);   /* adopts anchor */
         Expr* t = expr_new_function(expr_new_symbol(SYM_Times),
                       (Expr*[]){ expr_new_integer(-multsN[i]), lg }, 2);  /* adopts lg */
@@ -288,7 +288,7 @@ Expr* builtin_sum_logrational(Expr* res) {
     }
     for (size_t i = 0; i < nD; i++) {
         Expr* anchor = anchor_minus(imin, rootsD[i]);
-        Expr* lg = expr_new_function(expr_new_symbol("LogGamma"),
+        Expr* lg = expr_new_function(expr_new_symbol(SYM_LogGamma),
                        (Expr*[]){ anchor }, 1);
         Expr* t = expr_new_function(expr_new_symbol(SYM_Times),
                       (Expr*[]){ expr_new_integer(multsD[i]), lg }, 2);

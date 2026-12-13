@@ -376,7 +376,7 @@ int emit_iter(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
         if (!infer_type(c, A[0], &ta) || !CT_IS_ARRAY(ta)) { c->ok = false; return -1; }
         Expr* idx = expr_new_integer(h[0] == 'F' ? 1 : -1);
         Expr* args[2] = { expr_copy(A[0]), idx };
-        Expr* part = expr_new_function(expr_new_symbol("Part"), args, 2);
+        Expr* part = expr_new_function(expr_new_symbol(SYM_Part), args, 2);
         if (!part) { expr_free(idx); c->ok = false; return -1; }
         bool r = emit(c, part, out);
         if (!r && expr_subtree_of(part, c->bail_node)) c->bail_node = e;

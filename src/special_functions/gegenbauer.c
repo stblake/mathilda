@@ -399,17 +399,17 @@ static Expr* geg_expand(int64_t n, const Expr* lam, const Expr* z) {
                 mk_fn2("Power", expr_new_integer(2), expr_new_integer(n - 2 * k)),
                 mk_fn2("Power",
                     mk_fn2("Times",
-                        expr_new_function(expr_new_symbol("Factorial"),
+                        expr_new_function(expr_new_symbol(SYM_Factorial),
                                           (Expr*[]){ expr_new_integer(k) }, 1),
-                        expr_new_function(expr_new_symbol("Factorial"),
+                        expr_new_function(expr_new_symbol(SYM_Factorial),
                                           (Expr*[]){ expr_new_integer(n - 2 * k) }, 1)),
                     expr_new_integer(-1))));
         f[nf++] = coef;
         f[nf++] = mk_fn2("Power", expr_copy((Expr*)z), expr_new_integer(n - 2 * k));
-        terms[k] = expr_new_function(expr_new_symbol("Times"), f, nf);
+        terms[k] = expr_new_function(expr_new_symbol(SYM_Times), f, nf);
         free(f);
     }
-    Expr* sum = expr_new_function(expr_new_symbol("Plus"), terms, nt);
+    Expr* sum = expr_new_function(expr_new_symbol(SYM_Plus), terms, nt);
     free(terms);
     return eval_and_free(sum);
 }
@@ -436,10 +436,10 @@ static Expr* geg_three(Expr* res) {
         return flint_num_for_call(flint_num_gegenbauer(n, lam, z), res);
 
     if (geg_is_int(lam, 1))
-        return eval_and_free(expr_new_function(expr_new_symbol("ChebyshevU"),
+        return eval_and_free(expr_new_function(expr_new_symbol(SYM_ChebyshevU),
                              (Expr*[]){ expr_copy(n), expr_copy(z) }, 2));
     if (geg_is_half(lam))
-        return eval_and_free(expr_new_function(expr_new_symbol("LegendreP"),
+        return eval_and_free(expr_new_function(expr_new_symbol(SYM_LegendreP),
                              (Expr*[]){ expr_copy(n), expr_copy(z) }, 2));
     if (n->type == EXPR_INTEGER && n->data.integer >= 1 && n->data.integer <= GEG_EXPAND_MAX) {
         /* a numeric inexact lambda / z was handled above; here everything is
@@ -460,9 +460,9 @@ static Expr* geg_two(Expr* res) {
                                                : expr_new_real(rr);
     }
     /* 2 ChebyshevT[n, z] / n */
-    Expr* t = expr_new_function(expr_new_symbol("ChebyshevT"),
+    Expr* t = expr_new_function(expr_new_symbol(SYM_ChebyshevT),
                                 (Expr*[]){ expr_copy(n), expr_copy(z) }, 2);
-    return eval_and_free(expr_new_function(expr_new_symbol("Times"),
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
         (Expr*[]){ expr_new_integer(2), mk_fn2("Power", expr_copy(n), expr_new_integer(-1)), t }, 3));
 }
 

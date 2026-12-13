@@ -97,7 +97,7 @@ static bool numericize(const Expr* e, double* out) {
     if (e->type == EXPR_REAL)    { *out = e->data.real;            return true; }
     if (e->type == EXPR_INTEGER) { *out = (double)e->data.integer; return true; }
     Expr* a[1] = { expr_copy((Expr*)e) };
-    Expr* nc   = expr_new_function(expr_new_symbol("N"), a, 1);
+    Expr* nc   = expr_new_function(expr_new_symbol(SYM_N), a, 1);
     Expr* r    = eval_and_free(nc);
     bool ok = false;
     if (r->type == EXPR_REAL)    { *out = r->data.real;            ok = true; }
@@ -637,5 +637,5 @@ Expr* builtin_manipulate(Expr* res) {
 
     for (int i = 0; i < n_ctrls; i++) manip_ctrl_free(&ctrls[i]);
 
-    return expr_new_symbol("Null");
+    return expr_new_symbol(SYM_Null);
 }

@@ -72,7 +72,7 @@ static const char* rcp_bind(RcpMap* m, const Expr* k) {
  * applies I^2 -> -1). */
 static const char* rcp_i_gen(RcpMap* m) {
     if (m->iname) return m->iname;
-    Expr* i = expr_new_symbol("I");
+    Expr* i = expr_new_symbol(SYM_I);
     m->iname = rcp_bind(m, i);
     expr_free(i);
     return m->iname;
@@ -445,7 +445,7 @@ static Expr* rcp_build_forward(const Expr* e, Builder* b) {
              * the reduced fraction, and a Together over Q(I, Sqrt[3]) printed
              * Power::infy (1/0) on the way. */
             size_t before = f->n;
-            const char* s = rcf_gen(f, b, expr_new_symbol("I"), RCG_ALGEBRAIC, NULL);
+            const char* s = rcf_gen(f, b, expr_new_symbol(SYM_I), RCG_ALGEBRAIC, NULL);
             if (f->n > before) {
                 f->gens[f->n - 1].relation = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
                     expr_new_function(expr_new_symbol(SYM_Power),
@@ -796,7 +796,7 @@ static bool rco_den_has_rou(const Expr* e) {
  * ((x^2-2)/(x-Sqrt2) -> x+Sqrt2), else NULL (coprime / WL-kept / partial — the
  * classical path gives the canonical form). */
 static Expr* rc_expand(Expr* e) {  /* owns e; returns Expand[e] */
-    return eval_and_free(expr_new_function(expr_new_symbol("Expand"),
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
                                            (Expr*[]){ e }, 1));
 }
 static Expr* rat_canon_nf_complete(const Expr* num, const Expr* den, int* coprime) {

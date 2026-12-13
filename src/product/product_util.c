@@ -214,7 +214,7 @@ static void process_factor_c(Expr* base, Expr* var, int m,
                                          expr_copy(c0) }, 3);
         Expr* disc = expr_new_function(expr_new_symbol(SYM_Plus),
                          (Expr*[]){ c1sq, four_c2c0 }, 2);         /* adopts both */
-        Expr* sq = expr_new_function(expr_new_symbol("Sqrt"),
+        Expr* sq = expr_new_function(expr_new_symbol(SYM_Sqrt),
                        (Expr*[]){ disc }, 1);                      /* adopts disc */
         Expr* sqe = evaluate(sq); expr_free(sq);
         Expr* negc1 = expr_new_function(expr_new_symbol(SYM_Times),

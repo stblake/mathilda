@@ -192,12 +192,12 @@ static Expr* hu_at_zero(const Expr* a_e, const Expr* b_e, const Expr* z_e) {
         Expr* omb = mk_fn2("Plus", expr_new_integer(1),
                            mk_fn2("Times", expr_new_integer(-1), expr_copy((Expr*)b_e)));
         Expr* den = mk_fn2("Plus", expr_copy((Expr*)a_e), expr_copy(omb));
-        v = mk_fn2("Times", expr_new_function(expr_new_symbol("Gamma"), (Expr*[]){ omb }, 1),
-                   mk_fn2("Power", expr_new_function(expr_new_symbol("Gamma"),
+        v = mk_fn2("Times", expr_new_function(expr_new_symbol(SYM_Gamma), (Expr*[]){ omb }, 1),
+                   mk_fn2("Power", expr_new_function(expr_new_symbol(SYM_Gamma),
                                                      (Expr*[]){ den }, 1),
                           expr_new_integer(-1)));
     } else if (br > 1.0 || bi == 0.0) {
-        return expr_new_symbol("ComplexInfinity");
+        return expr_new_symbol(SYM_ComplexInfinity);
     } else {
         return NULL;
     }
@@ -213,7 +213,7 @@ static Expr* hu_at_zero(const Expr* a_e, const Expr* b_e, const Expr* z_e) {
             v = mk_fn2("N", v, expr_new_real(numeric_bits_to_digits(gov)));
         else
 #endif
-            v = expr_new_function(expr_new_symbol("N"), (Expr*[]){ v }, 1);
+            v = expr_new_function(expr_new_symbol(SYM_N), (Expr*[]){ v }, 1);
     }
     return eval_and_free(v);
 }
@@ -263,13 +263,13 @@ static Expr* hu_terminating(int64_t m, const Expr* b_e, const Expr* z_e) {
                       expr_new_integer(s));
         for (int64_t j = s; j < m; j++)               /* (b + s)_(m - s) */
             f[2 + (j - s)] = mk_fn2("Plus", expr_copy((Expr*)b_e), expr_new_integer(j));
-        terms[s] = expr_new_function(expr_new_symbol("Times"), f, nf);
+        terms[s] = expr_new_function(expr_new_symbol(SYM_Times), f, nf);
         free(f);
     }
-    Expr* sum = expr_new_function(expr_new_symbol("Plus"), terms, (size_t)(m + 1));
+    Expr* sum = expr_new_function(expr_new_symbol(SYM_Plus), terms, (size_t)(m + 1));
     free(terms);
     Expr* signed_sum = mk_fn2("Times", expr_new_integer((m & 1) ? -1 : 1), sum);
-    return eval_and_free(expr_new_function(expr_new_symbol("Expand"),
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
                                            (Expr*[]){ signed_sum }, 1));
 }
 

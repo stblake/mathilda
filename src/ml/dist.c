@@ -1094,7 +1094,7 @@ static Expr* builtin_learn_distribution(Expr* res) {
                     a4[2] = expr_new_integer((int64_t)arity);
                     a4[3] = expr_new_integer((int64_t)cn);
                     if (a4[0] && a4[1] && a4[2] && a4[3])
-                        outc = expr_new_function(expr_new_symbol("LearnedDistribution"), a4, 4);
+                        outc = expr_new_function(expr_new_symbol(SYM_LearnedDistribution), a4, 4);
                     else { expr_free(a4[0]); expr_free(a4[1]);
                            expr_free(a4[2]); expr_free(a4[3]); }
                 }
@@ -1161,7 +1161,7 @@ static Expr* builtin_learn_distribution(Expr* res) {
                 a4[2] = expr_new_integer((int64_t)dim);
                 a4[3] = expr_new_integer((int64_t)k);
                 if (a4[0] && a4[1] && a4[2] && a4[3])
-                    outm = expr_new_function(expr_new_symbol("LearnedDistribution"), a4, 4);
+                    outm = expr_new_function(expr_new_symbol(SYM_LearnedDistribution), a4, 4);
                 else { expr_free(a4[0]); expr_free(a4[1]); expr_free(a4[2]); expr_free(a4[3]); }
             }
         }
@@ -1214,7 +1214,7 @@ static Expr* builtin_learn_distribution(Expr* res) {
                 a4[2] = expr_new_integer((int64_t)dim);
                 a4[3] = expr_new_integer(0);
                 if (a4[0] && a4[1] && a4[2] && a4[3])
-                    out = expr_new_function(expr_new_symbol("LearnedDistribution"), a4, 4);
+                    out = expr_new_function(expr_new_symbol(SYM_LearnedDistribution), a4, 4);
                 else { expr_free(a4[0]); expr_free(a4[1]); expr_free(a4[2]); expr_free(a4[3]); }
             }
         }
@@ -1294,7 +1294,7 @@ static Expr* builtin_smooth_kernel(Expr* res) {
                 a4[2] = expr_new_integer((int64_t)dim);
                 a4[3] = expr_new_integer((int64_t)n);
                 if (a4[0] && a4[1] && a4[2] && a4[3])
-                    out = expr_new_function(expr_new_symbol("LearnedDistribution"), a4, 4);
+                    out = expr_new_function(expr_new_symbol(SYM_LearnedDistribution), a4, 4);
                 else { expr_free(a4[0]); expr_free(a4[1]); expr_free(a4[2]); expr_free(a4[3]); }
             }
         }

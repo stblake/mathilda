@@ -3648,7 +3648,7 @@ static Expr* flat_inner_call(Expr* pattern, const char* flat_head) {
 static Expr* flat_rest_pattern(void) {
     Expr* bnull = expr_new_function(expr_new_symbol(SYM_BlankNullSequence), NULL, 0);
     Expr** pa = malloc(sizeof(Expr*) * 2);
-    pa[0] = expr_new_symbol("$FlatRest$");
+    pa[0] = expr_new_symbol(SYM_DollarFlatRestDollar);
     pa[1] = bnull;
     Expr* p = expr_new_function(expr_new_symbol(SYM_Pattern), pa, 2);
     free(pa);
@@ -3754,7 +3754,7 @@ static bool flat_has_free_rest(Expr* pattern, Expr* inner, Expr* replacement) {
 static Expr* flat_augment_replacement(Expr* replacement, const char* flat_head) {
     Expr** a = malloc(sizeof(Expr*) * 2);
     a[0] = expr_copy(replacement);
-    a[1] = expr_new_symbol("$FlatRest$");
+    a[1] = expr_new_symbol(SYM_DollarFlatRestDollar);
     Expr* r = expr_new_function(expr_new_symbol(flat_head), a, 2);
     free(a);
     return r;

@@ -1013,7 +1013,7 @@ Expr* lu_mpfr_dispatch(Expr* m, int rows, int cols)
             mpfr_clear(threshold);
         }
         /* singular: Infinity (an infinite MPFR value would become Overflow[]) */
-        c = mpfr_inf_p(cond) ? expr_new_symbol("Infinity") : expr_new_mpfr_copy(cond);
+        c = mpfr_inf_p(cond) ? expr_new_symbol(SYM_Infinity) : expr_new_mpfr_copy(cond);
         mpfr_clear(inv_norm);
         mpfr_clear(cond);
     }
