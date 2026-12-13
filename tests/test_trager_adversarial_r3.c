@@ -237,6 +237,18 @@ static void test_d09(void) {
     TR_TRUE("With[{r = RootSumPresent`ExplicitRoots[z^3 - 3 z - 1, z]}, FreeQ[r, Complex] && Max[Abs[N[r^3 - 3 r - 1, 30]]] < 10^-25]");
 }
 
+/* D08: on x < -1 the principal cube root of 1 + x^3 is complex but
+ * continuous; the Trager answer jumped there by Pi/(2 Sqrt[3]) - I Pi/3
+ * (its logand was ((y - 1)/x)^3 written out, its ArcTan argument crossed the
+ * cut).  Written in the radical alone, logands split into factors, the ArcTan
+ * argument halved and rotated to a linear one. */
+static void test_d08(void) {
+    TR_TRUE("Module[{f = 1/(x (1 + x^3)^(1/3)), F}, F = Integrate[f, x, Method -> \"Trager\"];"
+            " TrueQ[PossibleZeroQ[D[F, x] - f]] &&"
+            " Abs[N[(F /. x -> -12/10) - (F /. x -> -13/10), 20] - NIntegrate[f, {x, -13/10, -12/10}, WorkingPrecision -> 20]] < 10^-10 &&"
+            " Abs[N[(F /. x -> -11/10) - (F /. x -> -3), 20] - NIntegrate[f, {x, -3, -11/10}, WorkingPrecision -> 20]] < 10^-10]");
+}
+
 #define R3_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -253,6 +265,7 @@ int main(int argc, char** argv) {
     R3_GROUP("d05", test_d05);
     R3_GROUP("d06", test_d06);
     R3_GROUP("d07", test_d07);
+    R3_GROUP("d08", test_d08);
     R3_GROUP("d09", test_d09);
     R3_GROUP("d12", test_d12);
     printf("trager_adversarial_r3 (%s): %d assertions passed\n", g, tr_assertions);

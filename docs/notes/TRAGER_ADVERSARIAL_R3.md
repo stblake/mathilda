@@ -211,6 +211,12 @@ for algebraic constants beside parameters, not a measure-zero corner.
 
 ## D08 (discontinuity). Method -> "Trager" answer jumps on x < -1 for 1/(x (1 + x^3)^(1/3))
 
+**Status: fixed for the reproducer (d08).** `complexStretchForm`: arguments in the radical alone,
+logands split into factors, ArcTan halved and rotated to a linear argument, kept when verified with
+fewer jumps on the complex stretch. 1/(x (1 + x^3)^(1/3)) is continuous on x < -1 (matches
+NIntegrate). x/(1 + x^3)^(2/3) across the branch point x = -1 is not reached (answer not a function
+of x^3 and y alone).
+
 **Reproducer**
 ```
 f = 1/(x (1 + x^3)^(1/3)); F = Integrate[f, x, Method -> "Trager"];

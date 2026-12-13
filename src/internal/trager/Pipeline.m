@@ -1853,13 +1853,127 @@ evaluateRootSumBodies[e_] := e /. RootSum[q_, Function[b_]] :> Module[{s = Uniqu
 
 presentable::usage = "presentable[f, F, x] is the verified antiderivative F as presented: its real form (presentReal) between two parameter tidies (tragerParamPresent), then its Log and ArcTan arguments simplified and collected in the powers of the integrand's radicals (collectLogArgs, LogToArcTan.m), then the logarithmic part rewritten as FriCAS and Goursat present it (presentLogs: RootSum content, combined logarithms, ArcTanh, half angles), each step kept only when it verifies again.";
 presentable[f_, Fx0_, x_Symbol] := Which[!tragerVerboseQ[1],
-  tidyCoefficients[f, realLogands[f, rootConstantsRadical[f, presentLogs[f, collectLogArgs[f, tragerParamPresent[f, presentReal[f, tragerParamPresent[f, Fx0, x], x], x], x], x], x], x], x],
+  tidyCoefficients[f, complexStretchForm[f, realLogands[f, rootConstantsRadical[f, presentLogs[f, collectLogArgs[f, tragerParamPresent[f, presentReal[f, tragerParamPresent[f, Fx0, x], x], x], x], x], x], x], x], x],
   (* the pipeline shared with other methods (GeneralisedGunther) is traced only inside a Trager descent *)
   tragerVerboseDepthNow[] === 0, Block[{Trager`$VerboseLevel = False}, presentable[f, Fx0, x]],
   True, Fold[tragerVerbosePass, Fx0, {{"tragerParamPresent", tragerParamPresent[f, #, x] &}, {"realForm (presentReal)", presentReal[f, #, x] &},
     {"tragerParamPresent", tragerParamPresent[f, #, x] &}, {"collectLogArgs", collectLogArgs[f, #, x] &}, {"presentLogs", presentLogs[f, #, x] &},
     {"rootConstantsRadical", rootConstantsRadical[f, #, x] &}, {"realLogands", realLogands[f, #, x] &},
-    {"tidyCoefficients", tidyCoefficients[f, #, x] &}}]];
+    {"complexStretchForm", complexStretchForm[f, #, x] &}, {"tidyCoefficients", tidyCoefficients[f, #, x] &}}]];
+
+(* -------------------------------------------------------------------------- *)
+(* Continuity where the integrand is complex but continuous                   *)
+(* (TRAGER_ADVERSARIAL_R3 D08).  The continuity repair (RootSumPresent.m)      *)
+(* works on the real domain of f.  An odd root of a negative radicand is a     *)
+(* complex number that varies continuously with x (1/(x (1 + x^3)^(1/3)) on    *)
+(* x < -1), and the answer's logarithms and ArcTans of complex arguments can  *)
+(* cross their cuts there: the Trager form of that integral jumped by          *)
+(* Pi/(2 Sqrt[3]) - I Pi/3 near x = -2^(1/3), where its logand ((y - 1)/x)^3   *)
+(* (y the radical) passes the negative axis though y - 1 does not, and its     *)
+(* ArcTan argument crosses the cut.  For a radicand alpha x^k + beta and an    *)
+(* answer in x^k and y, the arguments are written in y alone (x^k = (y^n -     *)
+(* beta)/alpha, radicalOnlyArg, whatever the size), each logand split into its *)
+(* irreducible factors in y (c Log[Prod g^e] -> c Sum e Log[g]: the arguments *)
+(* of the factors vary less), each ArcTan argument reduced by half angles and  *)
+(* a Moebius argument (alpha y + beta)/(gamma y + delta) rotated to a linear   *)
+(* one (ArcTan[P/Q] - ArcTan[k] = ArcTan[(P - k Q)/(Q + k P)], k = -gamma/alpha). *)
+(* Kept when it verifies (antiderivativeQ) and has fewer jumps on the complex *)
+(* stretches (complexStretchJumps, a numeric diagnostic: F's increments       *)
+(* against Gauss-Legendre integrals of f on a sample).                         *)
+(* -------------------------------------------------------------------------- *)
+complexStretchForm::usage = "complexStretchForm[f, F, x] is the verified antiderivative F rewritten in the radical alone with its logands split into factors and its ArcTan arguments reduced (see above), when f has an odd root of a radicand alpha x^k + beta that is negative on part of the real line, F jumps there (complexStretchJumps) and the rewrite verifies with fewer jumps; else F.";
+complexStretchForm[f_, F_, x_Symbol] := Module[{gens, oddNeg, j0, G, j1},
+  gens = radicalGenerators[f, x];
+  If[Length[gens] =!= 1 || EvenQ[gens[[1, 2]]] || FreeQ[F, Log | ArcTan], Return[F]];
+  oddNeg = AnyTrue[{-10, -3, -2, -3/2, -1/2, 1/2, 2, 3, 10}, With[{v = gens[[1, 1]] /. x -> #}, NumericQ[v] && v < 0] &];
+  If[!oddNeg, Return[F]];
+  j0 = complexStretchJumps[f, F, x, gens[[1, 1]]];
+  If[j0 === 0 || j0 === $Failed, Return[F]];
+  G = Quiet[Internal`CPUTimeConstrained[complexStretchRewrite[F, gens, x], tragerOption["RealFormTime"], F]];
+  If[G === F, Return[F]];
+  j1 = complexStretchJumps[f, G, x, gens[[1, 1]]];
+  If[IntegerQ[j1] && j1 < j0 && TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, G, x], 4 tragerOption["RealFormTime"], False]]],
+    G, F]];
+complexStretchRewrite::usage = "complexStretchRewrite[F, gens, x] is F with its Log and ArcTan arguments in the radical alone, logands split into factors, ArcTan arguments reduced (complexStretchForm).";
+complexStretchRewrite[F_, gens_List, x_Symbol] := Module[{b = gens[[1, 1]], n = gens[[1, 2]], y = Unique["Trager`Private`csy"], yr, toY, G},
+  yr = b^(1/n);
+  toY[a_] := With[{r = radicalOnlyArgForced[a, gens, x, y]}, r];
+  G = F /. {c_. Log[u_] /; FreeQ[c, x] && !FreeQ[u, x] :> With[{v = toY[u]},
+              If[v === $Failed, c Log[u], c logFactorSplit[v, y] /. y -> yr]],
+            ArcTan[a_] /; !FreeQ[a, x] :> With[{v = toY[a]},
+              If[v === $Failed, ArcTan[a], arcTanLinear[v, y] /. y -> yr]]};
+  G];
+radicalOnlyArgForced::usage = "radicalOnlyArgForced[a, gens, x, y] is the argument a as a rational function of the symbol y alone (y^n = b, b = alpha x^k + beta), or $Failed when a involves x otherwise than through x^k.";
+radicalOnlyArgForced[a_, gens_List, x_Symbol, y_Symbol] := Module[{b, n, k, cl, al, be, at, rel, back, yy, X, num, den, sub, t},
+  {b, n} = gens[[1]];
+  If[!PolynomialQ[b, x], Return[$Failed]];
+  cl = CoefficientRules[Expand[b], {x}];
+  If[Length[cl] =!= 2, Return[$Failed]];
+  k = Max[cl[[All, 1, 1]]];
+  If[Min[cl[[All, 1, 1]]] =!= 0 || k < 1, Return[$Failed]];
+  al = Coefficient[Expand[b], x, k]; be = Coefficient[Expand[b], x, 0];
+  {at, rel, back} = presentAtoms[a, gens, x];
+  (* the radical of x; radicals of constants (Sqrt[3]) stay atoms *)
+  yy = SelectFirst[rel, !FreeQ[#[[3]], x] &, None];
+  If[yy === None || Count[rel, r_ /; !FreeQ[r[[3]], x]] =!= 1, Return[$Failed]];
+  yy = yy[[1]];
+  at = Together[at]; num = Expand[Numerator[at]]; den = Expand[Denominator[at]];
+  If[!AllTrue[Join[CoefficientRules[num, {x}], CoefficientRules[den, {x}]][[All, 1, 1]], Mod[#, k] === 0 &], Return[$Failed]];
+  X = (yy^n - be)/al;
+  sub = Function[p, Expand[Total[(#[[2]] X^(#[[1, 1]]/k)) & /@ CoefficientRules[p, {x}]]]];
+  t = Together[sub[num]/sub[den]];
+  If[!FreeQ[t, x], Return[$Failed]];
+  (t /. yy -> y) /. DeleteCases[back, yy -> _]];
+logFactorSplit::usage = "logFactorSplit[u, y] is Sum e Log[g] over the factors g^e of the numerator (e > 0) and denominator (e < 0) of the rational function u of y, numeric factors dropped (constants of integration).";
+logFactorSplit[u_, y_Symbol] := Module[{t = Together[u], fl},
+  fl = Join[FactorList[Numerator[t]], {#[[1]], -#[[2]]} & /@ FactorList[Denominator[t]]];
+  Total[(#[[2]] Log[#[[1]]]) & /@ Select[fl, !FreeQ[#[[1]], y] &]]];
+arcTanLinear::usage = "arcTanLinear[a, y] is ArcTan[a] for the rational function a of y, up to a constant: a Moebius argument (alpha y + beta)/(gamma y + delta) rotated to a linear one, ArcTan[P/Q] - ArcTan[k] = ArcTan[(P - k Q)/(Q + k P)] with k = -gamma/alpha; a higher degree first halved, ArcTan[P/Q] = 2 ArcTan[(h - Q)/P] (mod Pi) when P^2 + Q^2 = h^2 in Q(constants)[y]; else ArcTan[a].";
+arcTanLinear[a_, y_Symbol] := arcTanLinear[a, y, 3];
+arcTanLinear[a_, y_Symbol, depth_Integer] := Module[{t = Together[a], P, Q, al, ga, k, h},
+  P = Expand[Numerator[t]]; Q = Expand[Denominator[t]];
+  If[!PolynomialQ[P, y] || !PolynomialQ[Q, y], Return[ArcTan[a]]];
+  (* already a polynomial in y: its constant coefficients tidied *)
+  If[FreeQ[Q, y], Return[ArcTan[Sum[arcTanConst[Coefficient[P, y, j]/Q] y^j, {j, 0, Exponent[P, y]}]]]];
+  If[Exponent[P, y] <= 1 && Exponent[Q, y] === 1,
+    al = Coefficient[P, y, 1]; ga = Coefficient[Q, y, 1];
+    If[al === 0, Return[ArcTan[a]]];
+    k = -ga/al;
+    If[!(NumericQ[k] && Im[N[k]] == 0), Return[ArcTan[a]]];
+    Return[With[{num = Expand[P - k Q], den = Expand[Q + k P]},
+      (* den is a constant: the argument as a polynomial in y, each constant
+         coefficient in its smallest radical form ((14 - 8 Sqrt[3])/(12 - 7 Sqrt[3])
+         is 2/Sqrt[3]) *)
+      If[FreeQ[den, y],
+        ArcTan[Sum[arcTanConst[Coefficient[num, y, j]/den] y^j, {j, 0, Exponent[num, y]}]],
+        ArcTan[Together[num/den]]]]]];
+  If[depth <= 0 || Exponent[P, y] + Exponent[Q, y] < 2, Return[ArcTan[a]]];
+  h = squareRootPoly[Together[Expand[P^2 + Q^2]]];
+  If[h === None, Return[ArcTan[a]]];
+  (* both signs of h: the one whose halved argument is smaller *)
+  First[SortBy[{2 arcTanLinear[Together[(h - Q)/P], y, depth - 1], 2 arcTanLinear[Together[(-h - Q)/P], y, depth - 1]},
+    {Count[#, _ArcTan[r_] /; Exponent[Numerator[Together[r]], y] > 1, Infinity], LeafCount[#]} &]]];
+arcTanConst::usage = "arcTanConst[c] is the exact constant c in its smallest form among c, Together[c] and the radicals of its RootReduce (ToRadicals).";
+arcTanConst[c_] := If[!NumericQ[c] || AtomQ[c], c,
+  First[SortBy[DeleteDuplicates[Select[{c, Together[c],
+      Quiet[Internal`CPUTimeConstrained[With[{r = RootReduce[c]}, If[Head[r] === Root, ToRadicals[r], r]], 1, c]]},
+    FreeQ[#, Root] &]], LeafCount]]];
+complexStretchJumps::usage = "complexStretchJumps[f, F, x, b] is the number of jumps of F on the real stretches where the radicand b is negative (f complex there): F's increment on each step of a sample against the 10-point Gauss-Legendre integral of f, a jump where they differ by more than 10^-6 (1 + |increment|); $Failed when it cannot be measured.  A numeric diagnostic.";
+complexStretchJumps[f_, F_, x_Symbol, b_] := Module[{pts, gl, nodes, wts, cnt = 0},
+  pts = Select[Range[-12, 12, 1/8] + 1/1009, With[{v = N[b /. x -> #]}, NumericQ[v] && v < 0] &];
+  If[Length[pts] < 2, Return[0]];
+  {nodes, wts} = {{-0.9739065285171717, -0.8650633666889845, -0.6794095682990244, -0.4333953941292472, -0.1488743389816312,
+     0.1488743389816312, 0.4333953941292472, 0.6794095682990244, 0.8650633666889845, 0.9739065285171717},
+    {0.0666713443086881, 0.1494513491505806, 0.2190863625159820, 0.2692667193099963, 0.2955242247147529,
+     0.2955242247147529, 0.2692667193099963, 0.2190863625159820, 0.1494513491505806, 0.0666713443086881}};
+  Catch[Do[If[pts[[i + 1]] - pts[[i]] < 1/7,
+      Module[{a0 = pts[[i]], b0 = pts[[i + 1]], dF, I0},
+        dF = Quiet[N[(F /. x -> b0) - (F /. x -> a0), 20]];
+        I0 = (b0 - a0)/2 Total[wts Quiet[N[f /. x -> ((b0 - a0)/2 nodes + (b0 + a0)/2), 20]]];
+        If[!NumberQ[dF] || !NumberQ[I0], Throw[$Failed, "csj"]];
+        If[Abs[dF - I0] > 10^-6 (1 + Abs[dF]), cnt++]]],
+    {i, Length[pts] - 1}]; cnt, "csj"]];
+
 
 tidyCoefficients::usage = "tidyCoefficients[f, F, x] is the verified antiderivative F written as its algebraic part plus Sum c_i h_i, h_i its transcendental atoms (Log, ArcTan, ArcTanh, RootSum, UnitStep), each x-free coefficient c_i in its smallest exact form (Together, Expand, rootConstantRadical), when that is smaller and verifies again (antiderivativeQ); else F. A coefficient that cancels, ((Sqrt[2] + a) (Log[u]/(Sqrt[2] + a)))/3, or a product of conjugates, (-1 + Sqrt[2]) (1 + Sqrt[2]), is written as the number it is (TRAGER_ADVERSARIAL_R3 D12).";
 tidyCoefficients[f_, F_, x_Symbol] := Module[{atoms, syms, Fs, coefs, alg, G, small},
