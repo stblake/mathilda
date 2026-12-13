@@ -542,7 +542,9 @@ PREC_EXEMPT = {
                          "DivisorSigma", "EulerPhi", "GCD", "LCM",
                          "IntegerExponent", "IntegerLength", "JacobiSymbol",
                          "MoebiusMu", "PartitionsP", "PartitionsQ", "Quotient", "Subfactorial",
-                         "QuotientRemainder", "DigitSum", "KroneckerDelta", "Mod")},
+                         "QuotientRemainder", "DigitSum", "KroneckerDelta", "Mod",
+                         "CarmichaelLambda", "IntegerReverse", "IntegerSqrt",
+                         "KroneckerSymbol", "StirlingS1", "StirlingS2")},
     **{h: _PW for h in ("Ceiling", "Floor", "Round", "IntegerPart",
                         "FractionalPart", "Sign", "UnitStep", "UnitBox", "Ramp",
                         "Unitize", "Clip", "Max", "Min", "Rescale", "ReIm",
@@ -555,6 +557,8 @@ PREC_EXEMPT = {
                        "argument is outside the domain (complex tau lowers through the "
                        "machine kernel; no MPFR lowering yet)",
     "DedekindEta": "defined only for Im tau > 0, as KleinInvariantJ",
+    "SphericalHarmonicY": "evaluates to an explicit Sin/Cos/LegendreP expression in its "
+                          "angles, whose heads lower at working precision themselves",
     "Plus": "arithmetic: lowered natively (MG_RBIN / MG_CBIN)",
     "Times": "arithmetic: lowered natively",
     "Power": "arithmetic: lowered natively",
