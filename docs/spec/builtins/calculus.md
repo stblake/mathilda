@@ -2181,6 +2181,16 @@ monotonically down.
      `Integrate[(3 - x^2)/((1 - x^2) (x^4 - 6 x^2 + 1)^(1/4)), x, Method -> "Trager"]`
      is `ArcTan[4 x y/(y^4 + (1 + x^2) y^2)] + Log[...]/2` (`y` the radical),
      continuous where the former `ArcTan[8 x y/(...)]/2` jumped at `x = +-0.330, +-2.478`.
+     A summand `I k Log[u]` (`k` real) whose argument `u = A + I B` has constant
+     modulus (`A^2 + B^2` constant, the radicals real atoms; on a plane curve,
+     modulo the curve) is real, and is written `-k ArcTan[B/A]`, then repaired like
+     any other (fix C13, unreleased): the general-curve and orbit constructions never
+     pass through the real form, so `Integrate[Together[D[ArcTan[Sqrt[x^2 + 1] Sqrt[x^2 + 2]], x]], x, Method -> "Trager"]`
+     was `(-I/2) Log[(1 + 3 x^2 + x^4 - 2 I Sqrt[1 + x^2] Sqrt[2 + x^2])/(3 + 3 x^2 + x^4)]`
+     and is now `-ArcTan[2 Sqrt[1 + x^2] Sqrt[2 + x^2]/(1 + 3 x^2 + x^4)]/2`, and
+     `Trager\`TragerIntegrateCurve[Together[-D[c, x]/D[c, y]/(1 + y^2)], {c, y}, x]`
+     (`D[ArcTan[y], x]` on `c = 0`) is an `ArcTan` on `y^2 = x^3 + 1`,
+     `y^3 = x^2 + 1`, `y^3 + x y = x^2 + 1`, `y^3 + y = x`.
      Returns:
      - an antiderivative, when the integral is elementary;
      - `partial + Inactive[Integrate][residual, x]` when the remaining integral is

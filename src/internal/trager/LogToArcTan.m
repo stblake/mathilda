@@ -313,8 +313,53 @@ presentLogs[f_, F_, x_Symbol] := Module[{gens, G},
      Q(params)) as explicit real ArcTan/ArcTanh/Log terms, and the jumps of
      the ArcTans on the real line repaired, shared with GeneralisedGoursat
      (algebraic/RootSumPresent.m), verified again *)
+  (* I k Log[u] with |u| = 1 as an ArcTan (fix C13), repaired below *)
+  G = unitLogArcTan[f, G, x];
   If[FreeQ[G, RootSum | ArcTan] || !TrueQ[LoadModule["algebraic/RootSumPresent.m"]], G,
     tragerVerboseRootSums[f, G, x, RootSumPresent`PresentRootSums[f, G, x, Function[H, antiderivativeQ[f, H, x]]]]]];
+
+(* ---- I k Log[u] with |u| constant as an ArcTan (fix C13) ------------------ *)
+(* The general-curve and orbit constructions return the log part as it comes  *)
+(* (Surface.m, Pipeline.m kauersResidual, TragerIntegrateCurve): presentLogs   *)
+(* (presentCurveAnswer on a plane curve) is their only pass, and presentReal is *)
+(* not on their path, so the answer for D[ArcTan[Sqrt[x^2 + 1] Sqrt[x^2 + 2]], *)
+(* x] (Together'd) was (-I/2) Log[(A - 2 I B)/C] with A^2 + 4 B^2 = C^2: real  *)
+(* and continuous, but written as a complex logarithm; D[ArcTan[y], x] on a     *)
+(* plane curve likewise.  When u = A + I B (radicals and y real atoms,          *)
+(* complexSplit) has A^2 + B^2 = m constant and k is real,                     *)
+(*   I k Log[u]' = I k (A' + I B') (A - I B)/m = I k (A A' + B B')/m - k (A B' - B A')/m *)
+(*              = -k ArcTan[B/A]'     (A A' + B B' = m'/2 = 0),                *)
+(* an identity for every complex x, so the term is replaced by -k ArcTan[B/A]  *)
+(* (or k ArcTan[A/B], arcTanTerm), and the continuity repair that follows      *)
+(* (PresentRootSums) removes any jump; the half angle 2 ArcTan[B/(r + A)],     *)
+(* r = Sqrt[m], is among its forms.  Only such terms are rewritten: the        *)
+(* imaginary part of each, k Log[m], is constant, so no varying part is        *)
+(* dropped.  The result is verified again (antiderivativeQ).                   *)
+unitModulusQ::usage = "unitModulusQ[A, B, x] is True when A^2 + B^2 is a constant (a logarithm ignores a constant factor of its argument): Together free of x, else its derivative is zero by PossibleZeroQ within one CPU second. unitModulusQ[A, B, x, zeroQ] decides with the derivative given to zeroQ instead (on a plane curve: the derivative along the curve and curveZeroQ).";
+unitModulusQ[A_, B_, x_Symbol] := unitModulusQ[A, B, x, TrueQ[Quiet[Internal`CPUTimeConstrained[PossibleZeroQ[D[#, x]], 1, False]]] &];
+unitModulusQ[A_, B_, x_Symbol, zeroQ_] := With[{s = Together[Expand[A^2 + B^2]]},
+  FreeQ[s, x] || TrueQ[zeroQ[s]]];
+unitLogTerm::usage = "unitLogTerm[t, x] is the summand t = c Log[u] (c = I k, k real and free of x) as -k ArcTan[B/A] (arcTanTerm) when u = A + I B has A^2 + B^2 constant (unitModulusQ); else t. unitLogTerm[t, x, zeroQ] decides the modulus by zeroQ (unitModulusQ).";
+unitLogTerm[t_, x_Symbol] := unitLogTerm[t, x, Automatic];
+unitLogTerm[t_, x_Symbol, zeroQ_] := Module[{lg = Cases[{t}, Log[u_] /; !FreeQ[u, x], {0, Infinity}], c, c1, c2, A, B},
+  If[Length[lg] =!= 1, Return[t]];
+  c = Together[t/lg[[1]]];
+  If[!FreeQ[c, x] || FreeQ[c, Complex] || !NumericQ[c], Return[t]];
+  {c1, c2} = Together /@ complexSplit[c];
+  If[!PossibleZeroQ[c1] || complexNumberQ[c2], Return[t]];
+  {A, B} = Together /@ complexSplit[lg[[1, 1]]];
+  If[A === 0 || B === 0 || !FreeQ[{A, B}, Complex] ||
+     !If[zeroQ === Automatic, unitModulusQ[A, B, x], unitModulusQ[A, B, x, zeroQ]], Return[t]];
+  arcTanTerm[c2, A, B, x]];
+unitLogArcTan::usage = "unitLogArcTan[f, F, x] is the verified antiderivative F with every summand I k Log[u] whose argument has constant modulus (u = A + I B, A^2 + B^2 constant, k real) written -k ArcTan[B/A] (unitLogTerm), when that verifies again (antiderivativeQ); else F.  F unchanged when f has complex constants or F has none.  unitLogArcTan[f, F, x, zeroQ, okQ] decides the modulus by zeroQ and the result by okQ (a plane curve: curveZeroQ, curveAntiderivativeQ).";
+unitLogArcTan[f_, F_, x_Symbol] := unitLogArcTan[f, F, x, Automatic,
+  TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, #, x], 4 tragerOption["RealFormTime"], False]]] &];
+unitLogArcTan[f_, F_, x_Symbol, zeroQ_, okQ_] := If[!FreeQ[f, Complex] || FreeQ[F /. _RootSum -> 0, Complex], F,
+  Module[{ts = presentTerms[F, x], us, G},
+    us = unitLogTerm[#, x, zeroQ] & /@ ts;
+    If[us === ts, Return[F, Module]];
+    G = Total[us];
+    If[TrueQ[okQ[G]], G, F]]];
 
 presentLogsPre::usage = "presentLogsPre[f, F, x] is the first part of presentLogs, before the rewrites of presentLogsRaw and without verification: the radicals written over the integrand's own radicands (RadicandNormal), the algebraic part in the normal form of the radical tower (towerNormalAlgebraic), the RootSum families over monic integral polynomials with primitive logands (rootSumNormalize).";
 presentLogsPre[f_, F_, x_Symbol] := Module[{G},

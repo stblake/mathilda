@@ -1,7 +1,8 @@
 /* test_trager_continuity.c
  *
  * Continuity of the real answers of Integrate's Method -> "Trager" on the
- * real domain of the integrand (fix C04).
+ * real domain of the integrand (fix C04), and the complex logarithms of
+ * constant modulus written as ArcTan (fix C13).
  *
  * C04: ArcTan[P/Q] jumps by Pi where Q changes sign and P does not.  The
  * continuity repair (src/internal/algebraic/RootSumPresent.m, ContinuityRepair)
@@ -83,6 +84,29 @@ static void test_c04_pieces(void) {
             " AllTrue[RootSumPresent`Private`atan2Forms[a, x], PossibleZeroQ[D[# - ArcTan[a], x]] &]]");
 }
 
+/* C13: I k Log[u] with |u| constant comes back as an ArcTan. */
+static void test_c13(void) {
+    /* D[ArcTan[Sqrt[x^2 + 1] Sqrt[x^2 + 2]], x], Together'd: was
+       (-I/2) Log[(1 + 3 x^2 + x^4 - 2 I Sqrt[1 + x^2] Sqrt[2 + x^2])/(3 + 3 x^2 + x^4)] */
+    TR_TRUE("Module[{f = Together[D[ArcTan[Sqrt[x^2 + 1] Sqrt[x^2 + 2]], x]], F},"
+            " F = tcF[f]; FreeQ[F, Complex | Log | RootSum] && !FreeQ[F, ArcTan] &&"
+            " TrueQ[PossibleZeroQ[D[F, x] - f]] && RootSumPresent`RealJumps[f, F, x] === {} && tcNI[f, F, -3, 2]]");
+    /* D[ArcTan[y], x] on plane curves (the general engine): real ArcTans,
+       verified modulo the curve */
+    TR_TRUE("AllTrue[{y^2 - x^3 - 1, y^3 - x^2 - 1, y^3 + x y - x^2 - 1, y^3 + y - x},"
+            " Function[c, Module[{f = Together[-D[c, x]/D[c, y]/(1 + y^2)], r},"
+            "  r = Trager`TragerIntegrateCurve[f, {c, y}, x];"
+            "  !ListQ[r] && FreeQ[r, Complex | Log] && !FreeQ[r, ArcTan] &&"
+            "  Trager`Private`curveAntiderivativeQ[f, r, c, y, x]]]]");
+    /* the pieces: a modulus-one argument is recognised, any other is not */
+    TR_TRUE("Trager`Private`unitLogTerm[(-I/2) Log[(x^2 - 1 - 2 I x)/(x^2 + 1)], x] =!="
+            " (-I/2) Log[(x^2 - 1 - 2 I x)/(x^2 + 1)]");
+    TR_TRUE("Trager`Private`unitLogTerm[(-I/2) Log[(x^2 - 1 - 2 I x)/(x^2 + 2)], x] ==="
+            " (-I/2) Log[(x^2 - 1 - 2 I x)/(x^2 + 2)]");   /* |u| = (x^2+1)/(x^2+2): not constant */
+    TR_TRUE("Trager`Private`unitLogTerm[(-I/2) Log[(x^2 - 1 - 2 I x)/(x^2 + 2) + x], x] ==="
+            " (-I/2) Log[(x^2 - 1 - 2 I x)/(x^2 + 2) + x]");
+}
+
 #include <time.h>
 #define TC_TIMED(fn) do { clock_t c0 = clock(); fn(); \
     fprintf(stderr, "  %-24s %6.2f s\n", #fn, (double)(clock() - c0) / CLOCKS_PER_SEC); } while (0)
@@ -93,6 +117,7 @@ int main(void) {
     TC_TIMED(test_c04_reproducers);
     TC_TIMED(test_c04_sweep);
     TC_TIMED(test_c04_pieces);
+    TC_TIMED(test_c13);
     printf("trager_continuity: %d assertions passed\n", tr_assertions);
     return 0;
 }

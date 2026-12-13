@@ -602,9 +602,13 @@ presentCurveAnswer[f_, F_, Fxy_, y_Symbol, x_Symbol] := Module[{G},
   If[!TrueQ[tragerOption["CurvePresentation"]] || !TrueQ[tragerOption["LogPresentation"]] ||
      LeafCount[F] > 3 tragerOption["RealFormMaxLeaves"], Return[F, Module]];
   G = Quiet[Internal`CPUTimeConstrained[presentLogsRaw[F, {}, x], tragerOption["RealFormTime"], F]];
-  If[G =!= F && LeafCount[G] < LeafCount[F] &&
+  G = If[G =!= F && LeafCount[G] < LeafCount[F] &&
      TrueQ[Quiet[Internal`CPUTimeConstrained[curveAntiderivativeQ[f, G, Fxy, y, x], 4 tragerOption["RealFormTime"], False]]],
-    G, F]];
+    G, F];
+  (* I k Log[u] with |u| constant on the curve as -k ArcTan[B/A] (fix C13;
+     unitLogArcTan, LogToArcTan.m), decided and verified modulo the curve *)
+  unitLogArcTan[f, G, x, curveZeroQ[Together[D[#, x] - D[#, y] D[Fxy, x]/D[Fxy, y]], Fxy, y] &,
+    TrueQ[Quiet[Internal`CPUTimeConstrained[curveAntiderivativeQ[f, #, Fxy, y, x], 4 tragerOption["RealFormTime"], False]]] &]];
 
 curveAntiderivativeQ::usage = "curveAntiderivativeQ[f, F, Fxy, y, x] is True when d/dx F = f on the curve Fxy(x, y) = 0 (y' = -Fxy_x/Fxy_y): exactly, the numerator of the difference reduced modulo Fxy in y, when the derivative is a rational function of x and y; when a RootSum of the orbit construction survives differentiation (its summand rational in the root, but the sum not reduced to a rational function), at every point (x0, y0) of the curve over three rational x0, to 40 digits.";
 curveAntiderivativeQ[f_, ad_, Fxy_, y_Symbol, x_Symbol] := Module[{d},
