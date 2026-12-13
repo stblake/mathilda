@@ -237,6 +237,11 @@ tidySubexpressions[e_] := e /. {r_RootSum :> r, c_ /; NumericQ[c] && !AtomQ[c] :
 (* denominator: Sqrt[2] x y/(Sqrt[2 - Sqrt[2]] w)) tidied as ONE constant, so   *)
 (* that radicals spread over a quotient can cancel; RootSums left alone        *)
 tidyProducts[r_RootSum] := r;
+(* a Root object is one constant, never walked: mapping into it rewrote its    *)
+(* pure function as Root[tidyProducts[#^3 - # - 1] &, 1], malformed (and read  *)
+(* as zero by PossibleZeroQ) -- a Root constant in a radicand, fix C02         *)
+tidyProducts[r_Root] := r;
+tidyProducts[f_Function] := f;
 tidyProducts[e_Times] := Module[{args, num, rest},
   (* the factors of a denominator (Power[Times[...], -1]) are factors too *)
   args = tidyProducts /@ Flatten[(List @@ e) /. Power[t_Times, n_Integer] :> ((#^n) & /@ List @@ t)];
