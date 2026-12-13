@@ -7122,7 +7122,13 @@ add_test(NAME trager_logterms_tests COMMAND trager_logterms_tests)
 
 add_executable(trager_integrate_tests test_trager_integrate.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_integrate_tests PRIVATE ../src)
-add_test(NAME trager_integrate_tests COMMAND trager_integrate_tests)
+# Several ctest groups of one executable (as integrate_cascade_trager_bronstein):
+# the whole suite took 108-113 s alone at load 17 against the 120 s alarm.
+# (the first group carries the executable's name: no whole-suite auto-registration)
+add_test(NAME trager_integrate_tests COMMAND trager_integrate_tests core)
+foreach(grp endtoend slowdowns logargs)
+    add_test(NAME trager_integrate_${grp}_tests COMMAND trager_integrate_tests ${grp})
+endforeach()
 
 # A general number field of constants (nested radicals, Root, AlgebraicNumber;
 # src/internal/trager/Constants.m).

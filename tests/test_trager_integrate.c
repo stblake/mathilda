@@ -764,23 +764,34 @@ static void test_collected_log_args(void) {
           "{(x^3 + 3 (-1 + x^3)^(1/3) + 3 (-1 + x^3)^(2/3))/x^3}");
 }
 
-int main(void) {
+/* One executable, several ctest groups (as integrate_cascade_trager_bronstein):
+ * the group is the program's argument ("all", or none, runs everything), and
+ * each function prints its CPU time.  The whole suite took 108-113 s alone at
+ * load 17 against the 120 s alarm (2026-12-13).  CPU seconds alone: core 28,
+ * endtoend 37, slowdowns 20, logargs 16.5. */
+#include <time.h>
+#define TI_GROUP(grp, fn) do { if (all || strcmp(g, (grp)) == 0) { clock_t c0_ = clock(); fn(); \
+    fprintf(stderr, "  %-40s %6.2f s\n", #fn, (double)(clock() - c0_) / CLOCKS_PER_SEC); } } while (0)
+
+int main(int argc, char** argv) {
+    const char* g = argc > 1 ? argv[1] : "all";
+    int all = strcmp(g, "all") == 0;
     tr_init();
-    test_scratch_symbols_reclaimed();
-    test_integrate_component();
-    test_integrate_curve_rational();
-    test_assembly_helpers();
-    test_checks();
-    test_public_entry_points();
-    test_end_to_end();
-    test_qualified_symbols();
-    test_definite_and_options();
-    test_messages();
-    test_fixed_known_failures();
-    test_former_slowdowns();
-    test_nested_radicals();
-    test_collected_log_args();
-    if (getenv("TRAGER_KNOWN_FAIL")) known_failures_trager_integrate();
+    TI_GROUP("core", test_scratch_symbols_reclaimed);
+    TI_GROUP("core", test_integrate_component);
+    TI_GROUP("core", test_integrate_curve_rational);
+    TI_GROUP("core", test_assembly_helpers);
+    TI_GROUP("core", test_checks);
+    TI_GROUP("core", test_public_entry_points);
+    TI_GROUP("endtoend", test_end_to_end);
+    TI_GROUP("core", test_qualified_symbols);
+    TI_GROUP("core", test_definite_and_options);
+    TI_GROUP("core", test_messages);
+    TI_GROUP("core", test_fixed_known_failures);
+    TI_GROUP("slowdowns", test_former_slowdowns);
+    TI_GROUP("slowdowns", test_nested_radicals);
+    TI_GROUP("logargs", test_collected_log_args);
+    if (all && getenv("TRAGER_KNOWN_FAIL")) known_failures_trager_integrate();
     printf("trager_integrate: %d assertions passed\n", tr_assertions);
     return 0;
 }
