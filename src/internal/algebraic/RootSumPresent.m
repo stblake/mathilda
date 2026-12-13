@@ -817,8 +817,17 @@ critMemoSize[] := 4000;     (* arguments remembered (the memo is emptied beyond)
 (* The critical points of an argument depend on it alone, and the same        *)
 (* arguments come back across the passes of one presentation (the candidates' *)
 (* RealJumps, the repair, its forms and their pieces), so they are kept for   *)
-(* the session (a computation cut off by critTime[] as the grid alone).     *)
+(* one presentation (a computation cut off by critTime[] as the grid alone). *)
+(* Not across presentations: a warm memo lets RealJumps finish inside the    *)
+(* 1 s budget of the candidate ranking where a cold one does not, so the     *)
+(* same integrand got a different answer depending on what ran before it   *)
+(* (1/((3 x^4 - 4) (x^2 + 1)^(1/4)): 1912 leaves first, 2741 after the       *)
+(* x^2 member of its family).  Every public entry of the presentation is     *)
+(* critScoped: a fresh memo at the outermost one, shared below it.          *)
 $critMemo = <||>;
+$critScoped = False;
+SetAttributes[critScoped, HoldAll];
+critScoped[e_] := If[TrueQ[$critScoped], e, Block[{$critMemo = <||>, $critScoped = True}, e]];
 
 realRootsOf[p_, x_Symbol] := Module[{sq, rs},
   (* the squarefree part when the coefficients are rational (exact); with   *)
@@ -1376,7 +1385,8 @@ continuousForm[f_, G_, x_Symbol, ok_, t_] := Module[{r},
     True, {G, Quiet[Internal`CPUTimeConstrained[RealJumps[f, G, x], repairTime[], $Failed]]}]];
 
 PresentContinuous[f_, F_, x_Symbol, verify_] := PresentContinuous[f, F, x, verify, repairTime[]];
-PresentContinuous[f_, F_, x_Symbol, verify_, t_] := If[!FreeQ[f, Complex] || FreeQ[F, ArcTan], F,
+PresentContinuous[f_, F_, x_Symbol, verify_, t_] := critScoped[presentContinuous[f, F, x, verify, t]];
+presentContinuous[f_, F_, x_Symbol, verify_, t_] := If[!FreeQ[f, Complex] || FreeQ[F, ArcTan], F,
   First[continuousForm[f, F, x, TrueQ[Quiet[Internal`CPUTimeConstrained[verify[#], verifyTime[], False]]] &, t]]];
 
 (* ---- progress kept across a caller's budget (anytime presentation) --------- *)
@@ -1406,7 +1416,8 @@ noteCandidates[cs_List] := If[ListQ[$candProgress],
 (* kept when it is continuous.  Then, with jumping only, the verified real form *)
 (* with the fewest jumps, given one repair of repairTime[] more and kept only   *)
 (* when that makes it continuous.                                               *)
-PresentProgress[f_, verify_, t_, jumping_] := Module[{p = $realProgress, r = $repairProgress,
+PresentProgress[f_, verify_, t_, jumping_] := critScoped[presentProgress[f, verify, t, jumping]];
+presentProgress[f_, verify_, t_, jumping_] := Module[{p = $realProgress, r = $repairProgress,
     c = $candProgress, t0 = TimeUsed[], left, ok},
   left[] := t - (TimeUsed[] - t0);
   ok[G_] := left[] > 0 && TrueQ[Quiet[Internal`CPUTimeConstrained[verify[G], left[], False]]];
@@ -1433,7 +1444,8 @@ PresentProgress[f_, verify_, t_, jumping_] := Module[{p = $realProgress, r = $re
     If[r[[2]] === {} && r[[1]] =!= p[[2]], r[[1]], None]]];
 
 maxRealTried[] := 2;        (* verified real candidates tried for one without jumps *)
-PresentRootSums[f_, F_, x_Symbol, verify_] := Module[{cands, real, other, ok, best = None, n = 0, r, jm = <||>, jumps, rootQ},
+PresentRootSums[f_, F_, x_Symbol, verify_] := critScoped[presentRootSums[f, F, x, verify]];
+presentRootSums[f_, F_, x_Symbol, verify_] := Module[{cands, real, other, ok, best = None, n = 0, r, jm = <||>, jumps, rootQ},
   If[!FreeQ[f, Complex], Return[F]];
   If[FreeQ[F, RootSum], Return[PresentContinuous[f, F, x, verify]]];
   ok = TrueQ[Quiet[Internal`CPUTimeConstrained[verify[#], verifyTime[], False]]] &;
