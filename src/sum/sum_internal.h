@@ -44,6 +44,19 @@ size_t sum_integer_poles(Expr* f, Expr* var, int64_t* out, size_t cap);
  * eqn is borrowed; returns Solve's (Quiet) result. */
 Expr* sum_solve_linear_coeffs(Expr* eqn, Expr* var, Expr** u, size_t nu);
 
+/* Present a closed form in the bound symbol (boundvars = {n}) for integer n:
+ * merge integer-exponent powers, Gamma -> factorials -> Binomial; kept only
+ * when no larger.  Consumes r; see sum_tidy.c. */
+Expr* sum_tidy_closed_form(Expr* r, Expr* boundvars);
+
+/* Verify a closed form cf of Sum[f, {var, imin, imax}] in the bound symbol
+ * nsym against direct enumeration at the first SU_VERIFY_POINTS integers
+ * nsym >= 0 with a nonempty range: the largest three must agree exactly (a
+ * closed form "for generic n" may miss only small edge cases such as n = 0).
+ * Messages are quiet.  False rejects the closed form. */
+bool sum_verify_at_integers(Expr* cf, Expr* f, Expr* var, Expr* imin, Expr* imax,
+                            Expr* nsym);
+
 /* Convenience: integer node. */
 Expr* sum_int(int64_t v);
 

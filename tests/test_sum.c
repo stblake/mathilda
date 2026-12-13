@@ -409,6 +409,30 @@ int main(void) {
     /* a denominator in the bound symbol still declines (n = 0 edge) */
     check("Sum`Gosper[(-1)^k Binomial[n, k], k, 0, n]", "Sum`Gosper[(-1)^k Binomial[n, k], k, 0, n]");
 
+    /* ---- #150: the pFq stage on a finite symbolic bound ----
+     * natural boundary off by a few terms at either end, presentation for an
+     * integer bound symbol, verification against enumeration */
+    check("Sum[Binomial[n, k] p^k q^(n - k), {k, 0, n}]", "(p + q)^n");
+    check("Sum[Binomial[n, k] a^k b^(n - k) c, {k, 0, n}]", "(a + b)^n c");
+    check("Sum[Binomial[n, k] p^k q^(n - k), {k, 0, n - 1}]", "-p^n + (p + q)^n");
+    check("Sum[Binomial[n, k] p^k q^(n - k), {k, 0, n + 1}]", "(p + q)^n");
+    check("Sum[Binomial[n, k] p^k q^(n - k), {k, 1, n}]", "-q^n + (p + q)^n");
+    check("Sum[Binomial[n, k], {k, 1, n}]", "-1 + 2^n");
+    check("Sum[k Binomial[n, k] p^k q^(n - k), {k, 0, n}]", "n p (p + q)^(-1 + n)");
+    check("Sum[Binomial[n, k] p^k (1 - p)^(n - k) k, {k, 0, n}]", "n p");
+    check("Sum[Binomial[n, k] p^k (1 - p)^(n - k) k^2, {k, 0, n}]", "n p (1 - p + n p)");
+    check("Sum[Binomial[n, k]^2, {k, 0, n}]", "Binomial[2 n, n]");
+    check("Sum[Binomial[m, k] Binomial[n, r - k], {k, 0, r}]", "Binomial[m + n, r]");
+    check("Sum[Binomial[n, k] Binomial[m, k], {k, 0, n}]", "Binomial[m + n, m]");
+    check("Sum[Binomial[2 n, 2 k], {k, 0, n}]", "2^(-1 + 2 n)");
+    check("Sum[Binomial[n, k] (-1)^k/(k + 1), {k, 0, n}]", "1/(1 + n)");
+    /* Kummer's formula is a Gamma ratio with poles at every integer n: it
+     * fails the enumeration check and the sum stays unevaluated (it was
+     * returned, Indeterminate at every n) */
+    check("Sum[(-1)^k Binomial[n, k]^2, {k, 0, n}]", "Sum[(-1)^k Binomial[n, k]^2, {k, 0, n}]");
+    /* internal probes at poles stay silent (Check sees no message) */
+    check("Check[Sum[Binomial[n, k] p^k q^(n - k), {k, 1, n}], fail]", "-q^n + (p + q)^n");
+
     if (failures) {
         fprintf(stderr, "\n%d/%d sum checks FAILED\n", failures, checks);
         return 1;

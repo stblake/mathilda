@@ -4,6 +4,7 @@
 #include "sym_names.h"
 #include "eval.h"
 #include "expr.h"
+#include "message.h"   /* mth_msg_suppress_push: quiet internal probes */
 #include <string.h>
 #include <stdlib.h>
 
@@ -162,4 +163,67 @@ Expr* sum_solve_linear_coeffs(Expr* eqn, Expr* var, Expr** u, size_t nu) {
     free(uv);
     Expr* solve = expr_new_function(expr_new_symbol(SYM_Solve), (Expr*[]){ eql, ul }, 2);
     return sum_eval("Quiet", (Expr*[]){ solve }, 1);
+}
+
+static bool su_singular(const Expr* e) {
+    if (!e) return true;
+    if (e->type == EXPR_SYMBOL)
+        return e->data.symbol.name == SYM_Indeterminate || e->data.symbol.name == SYM_ComplexInfinity;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (su_head(e, SYM_DirectedInfinity)) return true;
+    if (su_singular(e->data.function.head)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (su_singular(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* a == b exactly?  Together first (rational in the parameters: the common
+ * case, and decisive), then PossibleZeroQ for transcendental constants. */
+static bool su_equal(Expr* a, Expr* b) {
+    Expr* d = sum_eval("Together", (Expr*[]){ sum_sub(a, b) }, 1);
+    bool z = d && d->type == EXPR_INTEGER && d->data.integer == 0;
+    if (!z && d && !su_singular(d)) {
+        Expr* pz = sum_eval("PossibleZeroQ", (Expr*[]){ expr_copy(d) }, 1);
+        z = pz && pz->type == EXPR_SYMBOL && pz->data.symbol.name == SYM_True;
+        if (pz) expr_free(pz);
+    }
+    if (d) expr_free(d);
+    return z;
+}
+
+#define SU_VERIFY_POINTS 6     /* nonempty integer instances examined */
+#define SU_VERIFY_TAIL   3     /* the largest ones must all agree */
+
+bool sum_verify_at_integers(Expr* cf, Expr* f, Expr* var, Expr* imin, Expr* imax,
+                            Expr* nsym) {
+    if (!cf || !nsym || nsym->type != EXPR_SYMBOL) return false;
+    int verdict[SU_VERIFY_POINTS];   /* 1 match, 0 mismatch, -1 cf singular */
+    int np = 0;
+    mth_msg_suppress_push();
+    for (int64_t v = 0; v < 64 && np < SU_VERIFY_POINTS; v++) {
+        Expr* ve = sum_int(v);
+        Expr* lo = sum_subst(imin, nsym, ve);
+        Expr* hi = sum_subst(imax, nsym, ve);
+        bool ok = lo->type == EXPR_INTEGER && hi->type == EXPR_INTEGER
+                  && hi->data.integer >= lo->data.integer
+                  && hi->data.integer - lo->data.integer < 4096;
+        if (ok) {
+            Expr* fv = sum_subst(f, nsym, ve);
+            Expr* spec = expr_new_function(expr_new_symbol(SYM_List),
+                             (Expr*[]){ expr_copy(var), expr_copy(lo), expr_copy(hi) }, 3);
+            Expr* sv = sum_eval("Sum", (Expr*[]){ fv, spec }, 2);
+            Expr* cv = sum_subst(cf, nsym, ve);
+            if (su_singular(cv)) verdict[np++] = -1;
+            else if (su_singular(sv) || su_head(sv, SYM_Sum)) verdict[np++] = -1;
+            else verdict[np++] = su_equal(cv, sv) ? 1 : 0;
+            expr_free(sv); expr_free(cv);
+        }
+        expr_free(lo); expr_free(hi); expr_free(ve);
+    }
+    mth_msg_suppress_pop();
+    if (np < SU_VERIFY_TAIL) return false;
+    int matches = 0;
+    for (int i = 0; i < np; i++) if (verdict[i] == 1) matches++;
+    for (int i = np - SU_VERIFY_TAIL; i < np; i++) if (verdict[i] != 1) return false;
+    return matches >= SU_VERIFY_TAIL;
 }

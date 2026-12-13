@@ -222,10 +222,10 @@ void test_pfq_classical_sums() {
 /* ---- Sum: symbolic bounds, pole-pair regularisation, Lambert series ------ */
 
 void test_sum_dixon_vandermonde_lambert() {
-    assert_true("Sum[(-1)^k Binomial[2 n, n + k]^3, {k, -n, n}] === Gamma[1 + 3 n]/Gamma[1 + n]^3");
+    assert_true("Sum[(-1)^k Binomial[2 n, n + k]^3, {k, -n, n}] === (3 n)!/(n!)^3");
     assert_true("Table[Sum[(-1)^k Binomial[2 m, m + k]^3, {k, -m, m}], {m, 0, 5}] === "
                 "Table[(3 m)!/(m!)^3, {m, 0, 5}]");
-    assert_true("Sum[Binomial[2 n, n + k]^2, {k, -n, n}] === Gamma[1 + 4 n]/Gamma[1 + 2 n]^2");
+    assert_true("Sum[Binomial[2 n, n + k]^2, {k, -n, n}] === Binomial[4 n, 2 n]");
     assert_true("Sum[n/(E^(2 Pi n) - 1), {n, 1, Infinity}] === 1/24 - 1/(8 Pi)");
     assert_true("Sum[n^13/(E^(2 Pi n) - 1), {n, 1, Infinity}] === 1/24");
     assert_true("Sum[3 n^5/(E^(2 Pi n) - 1), {n, 1, Infinity}] === 1/168");

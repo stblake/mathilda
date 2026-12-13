@@ -9091,6 +9091,40 @@ convergent regime (`p<=q` for all `z`; `p==q+1` only for numeric `|z|<1`);
 divergent series are left unevaluated rather than returned as the analytic
 continuation.
 
+**Finite symbolic bound (#150).** `Sum[t(k), {k, imin, imax}]` with symbolic
+`imax` is the series when it terminates. The terminating parameter `-M` is matched
+against `imax - imin` up to an integer offset `d` (`|d| <= 64`):
+- If the range runs past the natural end, the extra terms must vanish identically.
+- If it stops short, the missing terms are subtracted.
+- If it starts past the summand's natural start (the first index above a run of
+  vanishing terms), it is summed from there and the head terms are subtracted.
+
+The closed form is then presented for integer values of the bound symbol
+(`sum_tidy.c`):
+- Integer-exponent powers merge, so `(1 + p/q)^n q^n` becomes `(p + q)^n`.
+- `Gamma` becomes factorials, using Legendre's duplication for `Gamma[m + 1/2]`.
+- `A!/(B! C!)` becomes `Binomial[A, B]`.
+
+The closed form is **verified** against direct enumeration at the first six
+`n >= 0` with a nonempty range. The last three must agree exactly, and a failure
+declines. Kummer's formula for `Sum[(-1)^k Binomial[n, k]^2, {k, 0, n}]`, a Gamma
+ratio with poles at every integer, is caught this way.
+
+A closed form for symbolic `n` holds for generic nonnegative integer `n`:
+`Sum[Binomial[2 n, 2 k], {k, 0, n}]` is `2^(-1 + 2 n)`, which is wrong only at
+`n = 0`. `Sum[(-1)^k Binomial[n, k], {k, 0, n}]` is `0^n`.
+
+```mathematica
+In[1]:= Sum[Binomial[n, k] p^k q^(n - k), {k, 0, n}]
+Out[1]= (p + q)^n
+In[2]:= Sum[Binomial[n, k] p^k q^(n - k), {k, 1, n}]
+Out[2]= -q^n + (p + q)^n
+In[3]:= Sum[k Binomial[n, k] p^k (1 - p)^(n - k), {k, 0, n}]
+Out[3]= n p
+In[4]:= Sum[Binomial[m, k] Binomial[n, r - k], {k, 0, r}]
+Out[4]= Binomial[m + n, r]
+```
+
 ```mathematica
 In[1]:= Sum[z^k/k!, {k, 0, Infinity}]
 Out[1]= E^z

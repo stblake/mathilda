@@ -34,6 +34,7 @@
 #include "poly.h"
 #include "arithmetic.h"   /* is_infinity_sym */
 #include "sym_names.h"
+#include "message.h"   /* mth_msg_suppress_push: quiet internal probes */
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -161,8 +162,13 @@ static bool hg_linear_params(Expr* P, Expr* var,
             goto fail;
         }
 
-        /* param = -r */
-        Expr* param = sum_eval("Times", (Expr*[]){ sum_int(-1), expr_copy(r) }, 2);
+        /* param = -r, cancelled: Solve hands back the root of p (n - k) as
+         * (-p + n p)/p, and an uncancelled parameter both defeats the pFq
+         * theorems' parameter tests (1 - n must read as 1 - n) and leaks into
+         * the closed form as an exponent (Sum[k Binomial[n, k] p^k q^(n - k),
+         * {k, 0, n}] had (1 + p/q)^((p - n p)/p)). */
+        Expr* param = sum_eval("Cancel", (Expr*[]){
+            sum_eval("Times", (Expr*[]){ sum_int(-1), expr_copy(r) }, 2) }, 1);
         if (n == cap) { cap *= 2; ps = realloc(ps, sizeof(Expr*) * cap); }
         ps[n++] = param;
 
@@ -200,6 +206,10 @@ Expr* builtin_sum_hypergeometric(Expr* res);
  * Without it Sum[Binomial[n, k], {k, -2, n}] was read off its first term,
  * Binomial[n, -2] pFq(...), which is 0 at every n (the value is 2^n). */
 static bool hg_term_is_zero(Expr* f, Expr* var, Expr* at) {
+    /* An internal probe: a term at a pole (Binomial[n, k]/(k + 1) at
+     * k = -1) is 1/0, and its Power::infy must neither print nor reach a
+     * Check[] around the Sum. */
+    mth_msg_suppress_push();
     Expr* t = sum_subst(f, var, at);
     bool zero = t && t->type == EXPR_INTEGER && t->data.integer == 0;
     if (!zero && t) {
@@ -210,8 +220,15 @@ static bool hg_term_is_zero(Expr* f, Expr* var, Expr* at) {
         if (te) expr_free(te);
     }
     if (t) expr_free(t);
+    mth_msg_suppress_pop();
     return zero;
 }
+
+static bool hg_has_singular(const Expr* e);
+
+/* Largest |d| between the requested and the natural end (or start) of a
+ * terminating series that is bridged by finitely many explicit terms. */
+#define HG_BOUNDARY_SHIFT_MAX 64
 
 /* Number of indices past a vanishing term that must also vanish before a
  * nonpositive-integer upper parameter is accepted as a genuine termination. */
@@ -335,13 +352,55 @@ static Expr* hg_sum_from(Expr* f, Expr* var, Expr* imin, Expr* nterm,
     /* A finite symbolic upper bound: the sum to imax is the whole series
      * exactly when the series terminates there, i.e. an upper parameter is
      * -(imax - imin) (Pfaff-Saalschutz's -n, Chu-Vandermonde's -r). */
+    /* The natural end need not be the requested one: the series of
+     * Binomial[n, k] p^k q^(n - k) ends at k = n whether the range stops at
+     * n - 1, n or n + 1.  With -M the terminating parameter (the series is
+     * m = 0 .. M) and d = nterm - M a machine integer (the largest such d:
+     * the earliest termination wins):
+     *   d == 0  the range is the whole series;
+     *   d >  0  the range runs d terms past the end -- those terms must vanish
+     *           identically (checked at the symbolic indices), and then the
+     *           range is the whole series;
+     *   d <  0  the range stops -d terms short -- the series minus the terms
+     *           imax + 1 .. imax - d, each a finite symbolic term.
+     * Sum[Binomial[n, k] p^k q^(n - k), {k, 0, n - 1}] is (p + q)^n - p^n. */
+    Expr* tail = NULL;   /* terms to subtract (d < 0) */
     if (nterm) {
         bool term = false;
-        for (size_t i = 0; i < up_n && !term; i++) {
+        int64_t dbest = INT64_MIN;
+        for (size_t i = 0; i < up_n; i++) {
             Expr* d = sum_eval("Simplify", (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Plus),
                                   (Expr*[]){ expr_copy(up[i]), expr_copy(nterm) }, 2) }, 1);
-            term = d && d->type == EXPR_INTEGER && d->data.integer == 0;
+            if (d && d->type == EXPR_INTEGER && d->data.integer >= -HG_BOUNDARY_SHIFT_MAX
+                && d->data.integer <= HG_BOUNDARY_SHIFT_MAX && d->data.integer > dbest)
+                dbest = d->data.integer;
             if (d) expr_free(d);
+        }
+        if (dbest != INT64_MIN) {
+            term = true;
+            Expr* last = sum_eval("Plus", (Expr*[]){ expr_copy(imin), expr_copy(nterm) }, 2);
+            if (dbest > 0) {
+                /* f(last - dbest + j) == 0 for j = 1 .. dbest */
+                for (int64_t j = 1; j <= dbest && term; j++) {
+                    Expr* at = sum_eval("Plus", (Expr*[]){ expr_copy(last), sum_int(j - dbest) }, 2);
+                    term = hg_term_is_zero(f, var, at);
+                    expr_free(at);
+                }
+            } else if (dbest < 0) {
+                size_t nt = (size_t)(-dbest);
+                Expr** tt = malloc(sizeof(Expr*) * nt);
+                mth_msg_suppress_push();   /* probe: a singular tail is discarded */
+                for (int64_t j = 1; j <= -dbest; j++) {
+                    Expr* at = sum_eval("Plus", (Expr*[]){ expr_copy(last), sum_int(j) }, 2);
+                    tt[j - 1] = sum_subst(f, var, at);
+                    expr_free(at);
+                }
+                tail = sum_eval("Plus", tt, nt);
+                mth_msg_suppress_pop();
+                free(tt);
+                if (hg_has_singular(tail)) { expr_free(tail); tail = NULL; term = false; }
+            }
+            expr_free(last);
         }
         if (!term) {
             for (size_t i = 0; i < up_n; i++) expr_free(up[i]);
@@ -416,7 +475,14 @@ static Expr* hg_sum_from(Expr* f, Expr* var, Expr* imin, Expr* nterm,
      * fabricate the divergent analytic continuation, so we leave Sum[...] held. */
     if (boundary && hg_contains_pfq(result)) {
         expr_free(result);
+        if (tail) expr_free(tail);
         return NULL;
+    }
+    if (tail) {
+        Expr* whole = result;
+        result = sum_sub(whole, tail);
+        expr_free(whole);
+        expr_free(tail);
     }
     return result;
 }
@@ -739,7 +805,87 @@ static Expr* hg_sum_int_lower(Expr* f, Expr* var, int64_t lo0, Expr* nterm, bool
     return r;
 }
 
+/* Sum_{k=lo}^{lo+nterm} f (nterm NULL: to Infinity) computed from the
+ * summand's NATURAL START L < lo -- the first index above a run of
+ * HG_TERMINATION_PROBE vanishing terms, at most HG_BOUNDARY_SHIFT_MAX below lo
+ * -- as Sum_{k=L}^{...} f minus the head terms f(L) .. f(lo - 1).  The series
+ * from L is the canonical one (Binomial[n, k]'s parameters -n, not 1 - n
+ * with a stray 1/2 pair).  NULL when there is no natural start below lo, a
+ * head term is singular, or the extended series does not sum. */
+static Expr* hg_sum_from_natural_start(Expr* f, Expr* var, int64_t lo, Expr* nterm) {
+    int64_t L = lo;
+    bool found = false;
+    for (int64_t s = lo; s > lo - HG_BOUNDARY_SHIFT_MAX && !found; s--) {
+        /* f(s - 1) .. f(s - PROBE) all vanish, and f(s) does not */
+        Expr* ats = sum_int(s);
+        bool nz = !hg_term_is_zero(f, var, ats);
+        expr_free(ats);
+        if (!nz) continue;
+        bool all = true;
+        for (int64_t j = 1; j <= HG_TERMINATION_PROBE && all; j++) {
+            Expr* at = sum_int(s - j);
+            all = hg_term_is_zero(f, var, at);
+            expr_free(at);
+        }
+        if (all) { L = s; found = true; }
+    }
+    if (!found || L >= lo) return NULL;
+    size_t nh = (size_t)(lo - L);
+    Expr** ht = malloc(sizeof(Expr*) * nh);
+    mth_msg_suppress_push();   /* probe: a singular head term is discarded */
+    for (int64_t k = L; k < lo; k++) {
+        Expr* at = sum_int(k);
+        ht[k - L] = sum_subst(f, var, at);
+        expr_free(at);
+    }
+    Expr* head = sum_eval("Plus", ht, nh);
+    mth_msg_suppress_pop();
+    free(ht);
+    if (hg_has_singular(head)) { expr_free(head); return NULL; }
+    Expr* nt = nterm ? sum_eval("Plus", (Expr*[]){ expr_copy(nterm), sum_int(lo - L) }, 2) : NULL;
+    Expr* whole = hg_sum_int_lower(f, var, L, nt, true);
+    if (nt) expr_free(nt);
+    if (!whole) { expr_free(head); return NULL; }
+    Expr* r = sum_sub(whole, head);
+    expr_free(whole); expr_free(head);
+    return r;
+}
+
+/* A closed form of a sum to a finite symbolic bound: presented for integer
+ * values of the bound symbol (sum_tidy_closed_form) and, when the bounds
+ * share a single symbol, verified against direct enumeration at small
+ * integers (sum_verify_at_integers) -- the pFq theorems are applied to a
+ * series read off symbolically, and a parameter that collides with a pole or
+ * a termination the reading missed is caught here, as a decline rather than
+ * a wrong answer.  r consumed; NULL when rejected. */
+static Expr* hg_finish_finite(Expr* r, Expr* f, Expr* var, Expr* imin, Expr* imax, Expr* vs) {
+    if (!r) return NULL;
+    r = sum_tidy_closed_form(r, vs);
+    Expr* bv = sum_eval("Variables", (Expr*[]){ expr_new_function(expr_new_symbol(SYM_List),
+                   (Expr*[]){ expr_copy(imin), expr_copy(imax) }, 2) }, 1);
+    if (bv && bv->type == EXPR_FUNCTION && bv->data.function.arg_count == 1
+        && !sum_verify_at_integers(r, f, var, imin, imax, bv->data.function.args[0])) {
+        expr_free(r);
+        r = NULL;
+    }
+    if (bv) expr_free(bv);
+    return r;
+}
+
+static Expr* hg_stage(Expr* res);
+
+/* The stage is an internal computation: the series it reads off is probed at
+ * poles (1/0 at a lower parameter), and a message from that must neither print
+ * nor turn a Check[] around the Sum -- the answer, when there is one, is
+ * evaluated again by the caller. */
 Expr* builtin_sum_hypergeometric(Expr* res) {
+    mth_msg_suppress_push();
+    Expr* r = hg_stage(res);
+    mth_msg_suppress_pop();
+    return r;
+}
+
+static Expr* hg_stage(Expr* res) {
     Expr *f, *var, *imin, *imax;
     bool definite;
     if (!sum_stage_args(res, &f, &var, &imin, &imax, &definite)) return NULL;
@@ -765,6 +911,7 @@ Expr* builtin_sum_hypergeometric(Expr* res) {
         if (r) {
             Expr* vs = sum_eval("Variables", (Expr*[]){ expr_copy(imin) }, 1);
             r = hg_regularise_poles(r, vs);
+            if (!is_infinity_sym(imax)) r = hg_finish_finite(r, f, var, imin, imax, vs);
             expr_free(vs);
         }
         return r;
@@ -793,6 +940,20 @@ Expr* builtin_sum_hypergeometric(Expr* res) {
      * term ratio's numerator, so the loop is bounded by its degree; the
      * iteration cap only guards a pathological input. */
     Expr* r = hg_sum_int_lower(f, var, imin->data.integer, nterm, true);
+    /* A range that starts past the summand's natural start: Binomial[n, k]
+     * from k = 1 reads off n p q^(n-1) 2F1(1 - n, 1; 2; -p/q), a pFq whose
+     * parameters no longer cancel, while the series from its natural start
+     * k = 0 is the binomial theorem's 1F0.  When the direct series keeps a
+     * pFq, sum from the natural start instead and subtract the head terms. */
+    if ((!r || hg_contains_pfq(r))) {
+        Expr* ext = hg_sum_from_natural_start(f, var, imin->data.integer, nterm);
+        if (ext && (!r || !hg_contains_pfq(ext))) {
+            if (r) expr_free(r);
+            r = ext;
+        } else if (ext) {
+            expr_free(ext);
+        }
+    }
     if (nterm) expr_free(nterm);
     if (!r) return NULL;
     /* A terminating sum to a symbolic bound comes out of the Gauss / Kummer /
@@ -805,6 +966,7 @@ Expr* builtin_sum_hypergeometric(Expr* res) {
     if (!is_infinity_sym(imax)) {
         Expr* vs = sum_eval("Variables", (Expr*[]){ expr_copy(imax) }, 1);
         r = hg_regularise_poles(r, vs);
+        r = hg_finish_finite(r, f, var, imin, imax, vs);
         expr_free(vs);
     }
     return r;

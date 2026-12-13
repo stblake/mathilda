@@ -1200,6 +1200,7 @@ set(COMMON_SRC
     ../src/sum/sum_logrational.c
     ../src/sum/sum_hurwitz.c
     ../src/sum/sum_periodic.c
+    ../src/sum/sum_tidy.c
     ../src/product/product.c
     ../src/product/product_util.c
     ../src/product/product_telescoping.c
