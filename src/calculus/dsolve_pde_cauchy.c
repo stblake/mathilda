@@ -43,6 +43,7 @@
 #include "../common.h"
 #include "../core.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 #define CY_GEN_SECS  6   /* the nested DSolve of the PDE alone          */
 #define CY_STEP_SECS 3   /* the curve steps (two Solves)                 */
@@ -140,7 +141,7 @@ static Expr* cy_budgeted(Expr* call, int secs) {
 }
 
 static Expr* cy_varlist(const DSolveProblem* P) {
-    Expr** v = malloc(P->nind * sizeof(Expr*));
+    Expr** v = mth_xmalloc(P->nind * sizeof(Expr*));
     for (size_t i = 0; i < P->nind; i++) v[i] = expr_new_symbol(P->ind_names[i]);
     Expr* l = expr_new_function(expr_new_symbol(SYM_List), v, P->nind);
     free(v);
@@ -195,7 +196,7 @@ static bool cy_point(const Expr* e, const DSolveProblem* P, const Expr** T) {
 /* u -> body checked in the condition residual Rc (u appears only at the point T). */
 static bool cy_condition_holds(const DSolveProblem* P, const Expr* Rc, const Expr* T, const Expr* body) {
     /* body at the point: ReplaceAll[body, Thread[vars -> args]] (simultaneous) */
-    Expr** args = malloc(P->nind * sizeof(Expr*));
+    Expr** args = mth_xmalloc(P->nind * sizeof(Expr*));
     for (size_t i = 0; i < P->nind; i++) args[i] = expr_copy(T->data.function.args[i]);
     Expr* rules = eval_and_free(ds_call1("Thread", ds_call2(SYM_Rule, cy_varlist(P),
                       expr_new_function(expr_new_symbol(SYM_List), args, P->nind))));
@@ -266,7 +267,7 @@ Expr* dsolve_pde_cauchy_run(DSolveProblem* P) {
     if (!gen || !head_is(gen, SYM_List)) { if (gen) expr_free(gen); expr_free(data); return NULL; }
 
     /* the curve steps */
-    Expr** targs = malloc(P->nind * sizeof(Expr*));
+    Expr** targs = mth_xmalloc(P->nind * sizeof(Expr*));
     for (size_t i = 0; i < P->nind; i++) targs[i] = expr_copy(T->data.function.args[i]);
     Expr* targl = expr_new_function(expr_new_symbol(SYM_List), targs, P->nind);
     free(targs);
@@ -316,7 +317,7 @@ Expr* dsolve_pde_cauchy_run(DSolveProblem* P) {
     if (cands) expr_free(cands);
     if (ns == 0) return NULL;
     /* {{u -> b1}, {u -> b2}, ...} */
-    Expr** inner = malloc(ns * sizeof(Expr*));
+    Expr** inner = mth_xmalloc(ns * sizeof(Expr*));
     for (size_t q = 0; q < ns; q++) {
         Expr* one = ds_pde_assemble(P, sols[q]);              /* {{u -> b}} */
         inner[q] = expr_copy(one->data.function.args[0]);

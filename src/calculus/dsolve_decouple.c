@@ -15,6 +15,7 @@
 #include "../common.h"
 #include "../internal.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* The per-function solve/renumber helpers (extract body, renumber constants)
  * are shared with DSolve`TriangularSystem; they live in dsolve_common.c as
@@ -25,15 +26,15 @@ Expr** dsolve_decouple_solve(DSolveProblem* P) {
     const char* xvar = P->ind_names[0];
 
     /* group each equation by the single function it mentions */
-    Expr*** groups = calloc(n, sizeof(Expr**));
-    size_t* gcount = calloc(n, sizeof(size_t));
+    Expr*** groups = mth_xcalloc(n, sizeof(Expr**));
+    size_t* gcount = mth_xcalloc(n, sizeof(size_t));
     bool decoupled = true;
     for (size_t e = 0; e < P->neq && decoupled; e++) {
         long which = -1; int cnt = 0;
         for (size_t j = 0; j < n; j++)
             if (ds_contains(P->eq_residuals[e], P->fun_names[j])) { which = (long)j; cnt++; }
         if (cnt != 1) { decoupled = false; break; }
-        groups[which] = realloc(groups[which], (gcount[which] + 1) * sizeof(Expr*));
+        groups[which] = mth_xrealloc(groups[which], (gcount[which] + 1) * sizeof(Expr*));
         groups[which][gcount[which]++] = P->eq_residuals[e];
     }
     for (size_t i = 0; i < n && decoupled; i++) if (gcount[i] == 0) decoupled = false;
@@ -43,11 +44,11 @@ Expr** dsolve_decouple_solve(DSolveProblem* P) {
         return NULL;
     }
 
-    Expr** bodies = calloc(n, sizeof(Expr*));
+    Expr** bodies = mth_xcalloc(n, sizeof(Expr*));
     int offset = 0;
     bool ok = true;
     for (size_t i = 0; i < n && ok; i++) {
-        Expr** eqs = malloc(gcount[i] * sizeof(Expr*));
+        Expr** eqs = mth_xmalloc(gcount[i] * sizeof(Expr*));
         for (size_t k = 0; k < gcount[i]; k++)
             eqs[k] = expr_new_function(expr_new_symbol(SYM_Equal),
                          (Expr*[]){ expr_copy(groups[i][k]), expr_new_integer(0) }, 2);

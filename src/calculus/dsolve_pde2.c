@@ -45,6 +45,7 @@
 #include "../symtab.h"
 #include "../attr.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 static Expr* mul(Expr* a, Expr* b) { return eval_and_free(ds_call2(SYM_Times, a, b)); }
 static Expr* add(Expr* a, Expr* b) { return eval_and_free(ds_call2(SYM_Plus, a, b)); }
@@ -253,7 +254,7 @@ Expr** dsolve_pde2_solve(DSolveProblem* P) {
     for (int i = 0; i < 6; i++) expr_free(coefs[i]);
     if (!body) return NULL;
 
-    Expr** bodies = malloc(sizeof(Expr*));
+    Expr** bodies = mth_xmalloc(sizeof(Expr*));
     bodies[0] = body;
     (void)su;
     return bodies;

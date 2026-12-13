@@ -46,6 +46,7 @@
 #include "../arithmetic.h"   /* arith_warnings_mute_push/pop: numeric screens are internal probes */
 #include <stdlib.h>
 #include <math.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* base^-1 (unevaluated); base consumed. */
 static Expr* powneg1_sf(Expr* base) {
@@ -275,9 +276,9 @@ static bool sf_small_int(int64_t v) { return v >= -SF_KUMMER_LOG_MAX && v <= SF_
 static Expr* specialform_kummer_log_partner(int64_t n, int64_t B, const Expr* z) {
     if (n < 0 || B < 1 || n + B > SF_KUMMER_LOG_MAX) return NULL;
     /* p_k = prod_{i<k} (i - n) / ((B + i)(i + 1)),  k = 0..n */
-    mpq_t* p = (mpq_t*)malloc((size_t)(n + 1) * sizeof(mpq_t));
+    mpq_t* p = (mpq_t*)mth_xmalloc((size_t)(n + 1) * sizeof(mpq_t));
     /* r_j stored at r[j + B - 1], j = 1-B .. n  (r_n = 0) */
-    mpq_t* r = (mpq_t*)malloc((size_t)(n + B) * sizeof(mpq_t));
+    mpq_t* r = (mpq_t*)mth_xmalloc((size_t)(n + B) * sizeof(mpq_t));
     if (!p || !r) { free(p); free(r); return NULL; }
     mpq_t t, u;
     mpq_init(t); mpq_init(u);
@@ -1706,7 +1707,7 @@ Expr** dsolve_specialform_try(DSolveProblem* P, size_t* nbranch) {
                     base->data.function.head->type == EXPR_SYMBOL &&
                     base->data.function.head->data.symbol.name == SYM_Plus) {
                     size_t nb = base->data.function.arg_count;
-                    Expr** terms = malloc(nb * sizeof(Expr*));
+                    Expr** terms = mth_xmalloc(nb * sizeof(Expr*));
                     for (size_t k = 0; k < nb; k++)
                         terms[k] = ds_call2(SYM_Times, expr_copy(mu),
                                             expr_copy(base->data.function.args[k]));
@@ -1809,7 +1810,7 @@ Expr** dsolve_specialform_try(DSolveProblem* P, size_t* nbranch) {
 
     expr_free(Pc); expr_free(Qc);
     if (!general) return NULL;
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = general;
     *nbranch = 1;
     return out;
@@ -1896,7 +1897,7 @@ static Expr* sft_distribute(Expr* f, Expr* base) {
     if (base->type == EXPR_FUNCTION && base->data.function.head->type == EXPR_SYMBOL &&
         base->data.function.head->data.symbol.name == SYM_Plus) {
         size_t nb = base->data.function.arg_count;
-        Expr** terms = malloc(nb * sizeof(Expr*));
+        Expr** terms = mth_xmalloc(nb * sizeof(Expr*));
         for (size_t k = 0; k < nb; k++)
             terms[k] = ds_call2(SYM_Times, expr_copy(f), expr_copy(base->data.function.args[k]));
         Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), terms, nb));
@@ -2079,7 +2080,7 @@ Expr** dsolve_specialform_transform_try(DSolveProblem* P, size_t* nbranch) {
     }
     expr_free(Pc); expr_free(Qc);
     if (!general) return NULL;
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = general;
     *nbranch = 1;
     return out;
@@ -2643,7 +2644,7 @@ Expr** dsolve_riemannp_try(DSolveProblem* P, size_t* nbranch) {
     if (DQ) expr_free(DQ);
     expr_free(Pc); expr_free(Qc);
     if (!general) return NULL;
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = general;
     *nbranch = 1;
     return out;

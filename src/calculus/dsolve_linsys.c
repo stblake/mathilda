@@ -43,6 +43,7 @@
 #include "../internal.h"
 #include <stdlib.h>
 #include <stdio.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 static Expr* ev(const char* head, Expr* a) { return eval_and_free(ds_call1(head, a)); }
 static Expr* mul(Expr* a, Expr* b) { return eval_and_free(ds_call2(SYM_Times, a, b)); }
@@ -165,11 +166,11 @@ Expr* dsolve_linsys_tidy(Expr* body) {
  * S, J, t are borrowed; the returned n x n matrix (List of Lists) is owned. */
 Expr* dsolve_linsys_matexp(Expr* S, Expr* J, Expr* t, size_t n) {
     /* e^{Dt} (diagonal Exp[J_ii t]) and N = J with the diagonal zeroed */
-    Expr** drows = malloc(n * sizeof(Expr*));
-    Expr** nrows = malloc(n * sizeof(Expr*));
+    Expr** drows = mth_xmalloc(n * sizeof(Expr*));
+    Expr** nrows = mth_xmalloc(n * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) {
-        Expr** dcol = malloc(n * sizeof(Expr*));
-        Expr** ncol = malloc(n * sizeof(Expr*));
+        Expr** dcol = mth_xmalloc(n * sizeof(Expr*));
+        Expr** ncol = mth_xmalloc(n * sizeof(Expr*));
         Expr* Ji = J->data.function.args[i];
         for (size_t j = 0; j < n; j++) {
             Expr* Jij = Ji->data.function.args[j];
@@ -227,14 +228,14 @@ static bool linsys_extract_Ab_coupled(DSolveProblem* P, Expr** Aout, Expr** bout
     if (P->neq != n) return false;
     for (size_t i = 0; i < n; i++) if (P->max_order[i] != 1) return false;
 
-    const char** Dn = malloc(n * sizeof(char*));
-    const char** Yn = malloc(n * sizeof(char*));
+    const char** Dn = mth_xmalloc(n * sizeof(char*));
+    const char** Yn = mth_xmalloc(n * sizeof(char*));
     for (size_t j = 0; j < n; j++) {
         char b1[40], b2[40];
         snprintf(b1, sizeof(b1), "DSolve`sysD%zu", j); Dn[j] = intern_symbol(b1);
         snprintf(b2, sizeof(b2), "DSolve`sysY%zu", j); Yn[j] = intern_symbol(b2);
     }
-    Expr** ralg = malloc(n * sizeof(Expr*));
+    Expr** ralg = mth_xmalloc(n * sizeof(Expr*));
     for (size_t e = 0; e < n; e++) {
         Expr* r = expr_copy(P->eq_residuals[e]);
         for (size_t j = 0; j < n; j++)
@@ -245,11 +246,11 @@ static bool linsys_extract_Ab_coupled(DSolveProblem* P, Expr** Aout, Expr** bout
     }
 
     bool ok = true;
-    Expr** Lrows = malloc(n * sizeof(Expr*));   /* leading-matrix rows   */
-    Expr** cneg  = malloc(n * sizeof(Expr*));   /* -(eq|_{y'=0}) column  */
+    Expr** Lrows = mth_xmalloc(n * sizeof(Expr*));   /* leading-matrix rows   */
+    Expr** cneg  = mth_xmalloc(n * sizeof(Expr*));   /* -(eq|_{y'=0}) column  */
     for (size_t e = 0; e < n; e++) { Lrows[e] = NULL; cneg[e] = NULL; }
     for (size_t e = 0; e < n && ok; e++) {
-        Expr** cols = malloc(n * sizeof(Expr*));
+        Expr** cols = mth_xmalloc(n * sizeof(Expr*));
         for (size_t j = 0; j < n; j++) {
             Expr* d = ds_d(expr_copy(ralg[e]), expr_new_symbol(Dn[j]));   /* coeff of y_j' */
             /* linear in the derivatives (coeff free of every y_k') and in the
@@ -281,11 +282,11 @@ static bool linsys_extract_Ab_coupled(DSolveProblem* P, Expr** Aout, Expr** bout
         if (!Dvec || !head_is(Dvec, SYM_List)
             || Dvec->data.function.arg_count != n) { ok = false; if (Dvec) expr_free(Dvec); Dvec = NULL; }
         if (Dvec) {
-            Expr** rows = malloc(n * sizeof(Expr*));
-            Expr** bs   = malloc(n * sizeof(Expr*));
+            Expr** rows = mth_xmalloc(n * sizeof(Expr*));
+            Expr** bs   = mth_xmalloc(n * sizeof(Expr*));
             for (size_t i = 0; i < n; i++) {
                 Expr* Di = Dvec->data.function.args[i];     /* y_i' as a function of Y (and x) */
-                Expr** cols = malloc(n * sizeof(Expr*));
+                Expr** cols = mth_xmalloc(n * sizeof(Expr*));
                 for (size_t j = 0; j < n; j++) cols[j] = ds_d(expr_copy(Di), expr_new_symbol(Yn[j]));
                 rows[i] = expr_new_function(expr_new_symbol(SYM_List), cols, n);
                 free(cols);
@@ -318,14 +319,14 @@ bool dsolve_linsys_extract_Ab(DSolveProblem* P, Expr** Aout, Expr** bout, bool* 
     for (size_t i = 0; i < n; i++) if (P->max_order[i] != 1) return false;
 
     /* algebraic residuals: y_j'[x] -> Dsym[j], y_j[x] -> Ysym[j] */
-    const char** Dn = malloc(n * sizeof(char*));
-    const char** Yn = malloc(n * sizeof(char*));
+    const char** Dn = mth_xmalloc(n * sizeof(char*));
+    const char** Yn = mth_xmalloc(n * sizeof(char*));
     for (size_t j = 0; j < n; j++) {
         char b1[40], b2[40];
         snprintf(b1, sizeof(b1), "DSolve`sysD%zu", j); Dn[j] = intern_symbol(b1);
         snprintf(b2, sizeof(b2), "DSolve`sysY%zu", j); Yn[j] = intern_symbol(b2);
     }
-    Expr** ralg = malloc(n * sizeof(Expr*));
+    Expr** ralg = mth_xmalloc(n * sizeof(Expr*));
     for (size_t e = 0; e < n; e++) {
         Expr* r = expr_copy(P->eq_residuals[e]);
         for (size_t j = 0; j < n; j++)
@@ -336,7 +337,7 @@ bool dsolve_linsys_extract_Ab(DSolveProblem* P, Expr** Aout, Expr** bout, bool* 
     }
 
     /* solve each equation for its (unique) leading derivative -> RHS[k] */
-    Expr** RHS = calloc(n, sizeof(Expr*));
+    Expr** RHS = mth_xcalloc(n, sizeof(Expr*));
     bool ok = true;
     for (size_t e = 0; e < n && ok; e++) {
         long lead = -1;
@@ -373,10 +374,10 @@ bool dsolve_linsys_extract_Ab(DSolveProblem* P, Expr** Aout, Expr** bout, bool* 
      * A/b may depend on x; the constant-A decision is the caller's. */
     Expr* Amat = NULL; Expr* bvec = NULL; bool b_zero = true;
     if (ok) {
-        Expr** rows = malloc(n * sizeof(Expr*));
-        Expr** bs = malloc(n * sizeof(Expr*));
+        Expr** rows = mth_xmalloc(n * sizeof(Expr*));
+        Expr** bs = mth_xmalloc(n * sizeof(Expr*));
         for (size_t i = 0; i < n; i++) {
-            Expr** cols = malloc(n * sizeof(Expr*));
+            Expr** cols = mth_xmalloc(n * sizeof(Expr*));
             for (size_t j = 0; j < n; j++)
                 cols[j] = ds_d(expr_copy(RHS[i]), expr_new_symbol(Yn[j]));
             rows[i] = expr_new_function(expr_new_symbol(SYM_List), cols, n);
@@ -439,7 +440,7 @@ Expr** dsolve_linsys_assemble(Expr* M, Expr* t, const char* xvar,
             Expr* Phi = dsolve_linsys_matexp(S, J, t, n);
 
             /* rhs = {C[1..n]} (+ variation of parameters if forced) */
-            Expr** rc = malloc(n * sizeof(Expr*));
+            Expr** rc = mth_xmalloc(n * sizeof(Expr*));
             for (size_t i = 0; i < n; i++) rc[i] = ds_const((int)i + 1);
             /* Real (I-free) Log-bearing antiderivatives ride through the Dot + tidy as opaque
              * placeholders and are substituted back after it: the tidy's
@@ -448,8 +449,8 @@ Expr** dsolve_linsys_assemble(Expr* M, Expr* t, const char* xvar,
              * into 1/2 Log[Cos[t]^2] + I Arg[Cos[t]] -- equal, and unreadable.  Log-free
              * antiderivatives (polynomial / exponential / trig) still go through the
              * tidy, so every previously-closing system keeps its exact form. */
-            Expr** anti_real = calloc(n, sizeof(Expr*));
-            const char** anti_sym = calloc(n, sizeof(char*));
+            Expr** anti_real = mth_xcalloc(n, sizeof(Expr*));
+            const char** anti_sym = mth_xcalloc(n, sizeof(char*));
             bool force_ok = true;
             if (!b_zero) {
                 /* Abstract every NON-rational eigenvalue on J's diagonal to a
@@ -466,8 +467,8 @@ Expr** dsolve_linsys_assemble(Expr* M, Expr* t, const char* xvar,
                  * resonance-safe.  PhiInv uses the abstracted diagonal (Jsym); Phi
                  * keeps the real eigenvalues, and the two meet only in Dot/Expand. */
                 Expr* Jsym = expr_copy(J);
-                const char** evn = malloc(n * sizeof(char*));
-                Expr** evval = malloc(n * sizeof(Expr*));
+                const char** evn = mth_xmalloc(n * sizeof(char*));
+                Expr** evval = mth_xmalloc(n * sizeof(Expr*));
                 size_t nev = 0;
                 for (size_t i = 0; i < n; i++) {
                     Expr* Jii = Jsym->data.function.args[i]->data.function.args[i];
@@ -565,7 +566,7 @@ Expr** dsolve_linsys_assemble(Expr* M, Expr* t, const char* xvar,
                 free(rc);
                 Expr* Yvec = ds_delist(eval_and_free(ds_call2(SYM_Dot, expr_copy(Phi), rhs)));
                 if (head_is(Yvec, SYM_List) && Yvec->data.function.arg_count == n) {
-                    Y = malloc(n * sizeof(Expr*));
+                    Y = mth_xmalloc(n * sizeof(Expr*));
                     for (size_t i = 0; i < n; i++) {
                         Y[i] = dsolve_linsys_tidy(expr_copy(Yvec->data.function.args[i]));
                         for (size_t k = 0; k < n; k++)

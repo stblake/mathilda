@@ -39,6 +39,7 @@
 #include "../eval.h"
 #include <stdlib.h>
 #include <string.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* Does `e` apply a transcendental function to an argument containing `yname`? */
 static bool lz_transc_of_y(const Expr* e, const char* yname) {
@@ -223,7 +224,7 @@ Expr** dsolve_linearizable_try(DSolveProblem* P, size_t* nbranch) {
             Expr* B  = ds_subst(expr_copy(G), expr_new_symbol(usym), expr_new_integer(0));
             Expr* Pc = eval_and_free(ds_call2(SYM_Times, expr_new_integer(-1), expr_copy(dGu)));
             Expr* ub = dsolve_linear_factor_solve(Pc, B, xvar);      /* consumes Pc, B */
-            if (ub) { ubodies = malloc(sizeof(Expr*)); ubodies[0] = ub; nb = 1; }
+            if (ub) { ubodies = mth_xmalloc(sizeof(Expr*)); ubodies[0] = ub; nb = 1; }
         } else {
             /* Recursion path (Bernoulli).  If G carries a transcendental function
              * of u — e.g. E^(u + E^u) from the Log candidate on an E^y coefficient
@@ -251,7 +252,7 @@ Expr** dsolve_linearizable_try(DSolveProblem* P, size_t* nbranch) {
         if (!ubodies || nb == 0) { if (ubodies) free(ubodies); continue; }
 
         /* y = psi(H) for each recovered branch H (u -> H) */
-        Expr** yb = malloc(nb * sizeof(Expr*));
+        Expr** yb = mth_xmalloc(nb * sizeof(Expr*));
         for (size_t k = 0; k < nb; k++)
             yb[k] = eval_and_free(ds_call1(PSI[c], ubodies[k]));   /* consumes ubodies[k] */
         free(ubodies);

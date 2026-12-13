@@ -53,6 +53,7 @@
 
 #include "eval.h"
 #include "core.h"     /* tc_deadline_passed / tc_note_deadline */
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 typedef struct {
     slong              n;        /* deg_w g                                 */
@@ -423,7 +424,7 @@ static void pmonic_model(ac_bpoly_t g, const ac_bpoly_t f) {
 static Expr* nmod_poly_expr(const nmod_poly_t q, const Expr* x) {
     slong d = nmod_poly_degree(q);
     if (d < 0) return expr_new_integer(0);
-    Expr** t = malloc((size_t)(d + 1) * sizeof(Expr*));
+    Expr** t = mth_xmalloc((size_t)(d + 1) * sizeof(Expr*));
     slong m = 0;
     for (slong i = 0; i <= d; i++) {
         ulong c = nmod_poly_get_coeff_ui(q, i);
@@ -440,7 +441,7 @@ static Expr* nmod_poly_expr(const nmod_poly_t q, const Expr* x) {
 static Expr* nmod_mpoly_expr(const nmod_mpoly_t P, const nmod_mpoly_ctx_t ctx,
                              const Expr* x, const Expr* y) {
     slong nt = nmod_mpoly_length(P, ctx);
-    Expr** t = malloc((size_t)(nt > 0 ? nt : 1) * sizeof(Expr*));
+    Expr** t = mth_xmalloc((size_t)(nt > 0 ? nt : 1) * sizeof(Expr*));
     ulong e[2];
     for (slong i = 0; i < nt; i++) {
         ulong c = nmod_mpoly_get_term_coeff_ui(P, i, ctx);
@@ -619,7 +620,7 @@ Expr* ac_integral_basis_data_mod(AcCurve* c, ulong p, const char* H) {
         nmod_mpoly_gen(yv, 1, yctx);
         nmod_mpoly_mul(ay, ay, yv, yctx);
         nmod_mpoly_clear(yv, yctx);
-        Expr** items = malloc((size_t)n * sizeof(Expr*));
+        Expr** items = mth_xmalloc((size_t)n * sizeof(Expr*));
         for (slong d = 0; d < n; d++) {
             nmod_mpoly_zero(acc, yctx);
             slong nt = nmod_mpoly_length(B.N + d, B.ctx);

@@ -42,6 +42,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 int ds_poly_first_integrals(Expr* const* a, const char* const* vars, size_t n, int deg,
                             int secs, Expr** out, int maxout);
@@ -111,7 +112,7 @@ static Expr* chn_definite_inert(const Expr* e, const char* t) {
         return ds_inert_definite(g, v, expr_new_symbol(v));
     }
     size_t n = e->data.function.arg_count;
-    Expr** args = malloc((n ? n : 1) * sizeof(Expr*));
+    Expr** args = mth_xmalloc((n ? n : 1) * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) args[i] = chn_definite_inert(e->data.function.args[i], t);
     Expr* r = expr_new_function(chn_definite_inert(h, t), args, n);
     free(args);
@@ -177,8 +178,8 @@ static bool chn_cascade_curves(const DSolveProblem* P, Expr* const* a, size_t n,
     }
     /* x_j -> Y_j[t] for j != k */
     Expr* toY[DS_PDE_MAXIND] = { NULL };
-    Expr** eqs = malloc(m * sizeof(Expr*));
-    Expr** fun = malloc(m * sizeof(Expr*));
+    Expr** eqs = mth_xmalloc(m * sizeof(Expr*));
+    Expr** fun = mth_xmalloc(m * sizeof(Expr*));
     size_t q = 0;
     for (size_t j = 0; j < n; j++) {
         if (j == (size_t)k) continue;
@@ -223,8 +224,8 @@ static bool chn_cascade_curves(const DSolveProblem* P, Expr* const* a, size_t n,
 
     /* ---- 3. invariants: solve x_j == X_j for the constants ---- */
     if (ok) {
-        Expr** se = malloc(m * sizeof(Expr*));
-        Expr** sv = malloc(m * sizeof(Expr*));
+        Expr** se = mth_xmalloc(m * sizeof(Expr*));
+        Expr** sv = mth_xmalloc(m * sizeof(Expr*));
         q = 0;
         for (size_t j = 0; j < n; j++) {
             if (j == (size_t)k) continue;
@@ -312,8 +313,8 @@ static int chn_poly_ints(Expr* const* a, const DSolveProblem* P, size_t m, Expr*
  * pfi[] consumed into xi[] on success. */
 static bool chn_integral_curves(const DSolveProblem* P, size_t n, int k, size_t m,
                                 const char* const* cs, Expr** pfi, Expr** X, Expr** xi) {
-    Expr** se = malloc(m * sizeof(Expr*));
-    Expr** sv = malloc(m * sizeof(Expr*));
+    Expr** se = mth_xmalloc(m * sizeof(Expr*));
+    Expr** sv = mth_xmalloc(m * sizeof(Expr*));
     size_t q = 0;
     for (size_t i = 0; i < m; i++)
         se[i] = ds_call2(SYM_Equal, expr_copy(pfi[i]), expr_new_symbol(cs[i]));
@@ -628,9 +629,9 @@ static bool chn_sequential_curves(const DSolveProblem* P, Expr* const* a, size_t
  * homogeneous equation) without being the general solution. */
 static bool chn_independent(const DSolveProblem* P, int k, Expr* const* xi, size_t m) {
     size_t n = P->nind;
-    Expr** rows = malloc(m * sizeof(Expr*));
+    Expr** rows = mth_xmalloc(m * sizeof(Expr*));
     for (size_t i = 0; i < m; i++) {
-        Expr** row = malloc(m * sizeof(Expr*));
+        Expr** row = mth_xmalloc(m * sizeof(Expr*));
         size_t q = 0;
         for (size_t j = 0; j < n; j++) {
             if (j == (size_t)k) continue;
@@ -740,8 +741,8 @@ static bool chn_reduction(const DSolveProblem* P, Expr* const* a, int k, size_t 
     for (size_t j = 0; j < n && !ok; j++) {
         if (j == (size_t)k || ds_is_zero(a[j])) continue;
         /* Solve {F_i == c_i} for the eliminated variables */
-        Expr** eqs = malloc(need * sizeof(Expr*));
-        Expr** vs = malloc(need * sizeof(Expr*));
+        Expr** eqs = mth_xmalloc(need * sizeof(Expr*));
+        Expr** vs = mth_xmalloc(need * sizeof(Expr*));
         size_t ne = 0;
         for (size_t i = 0; i < need; i++) eqs[i] = ds_call2(SYM_Equal, expr_copy(F[i]), expr_new_symbol(c0[i]));
         for (size_t v = 0; v < n; v++) if (v != (size_t)k && v != j) vs[ne++] = expr_new_symbol(P->ind_names[v]);
@@ -840,7 +841,7 @@ static Expr* chn_solve_with(const DSolveProblem* P, Expr* const* a, const Expr* 
         if (use_ints) {
             if (!chn_poly_ints(a, P, m, pfi)) continue;
             if (homog) {
-                Expr** args = malloc(m * sizeof(Expr*));
+                Expr** args = mth_xmalloc(m * sizeof(Expr*));
                 for (size_t i = 0; i < m; i++) args[i] = pfi[i];
                 Expr* hb = ds_arb_fn(1, args, m);
                 free(args);
@@ -892,7 +893,7 @@ static Expr* chn_solve_with(const DSolveProblem* P, Expr* const* a, const Expr* 
         Expr* mu = NULL;
         if (ds_is_zero(along_c)) { expr_free(along_c); mu = expr_new_integer(1); }
         else mu = ev(ds_call1(SYM_Exp, ds_quadrature(along_c, t, CHN_QUAD_SECS)));
-        Expr** args = malloc(m * sizeof(Expr*));
+        Expr** args = mth_xmalloc(m * sizeof(Expr*));
         for (size_t i = 0; i < m; i++) args[i] = expr_new_symbol(cs[i]);
         Expr* inner = ds_arb_fn(1, args, m);
         free(args);
@@ -971,7 +972,7 @@ Expr** dsolve_pde_char_n_solve(DSolveProblem* P) {
     for (size_t i = 0; i < n; i++) expr_free(a[i]);
     expr_free(c); expr_free(f);
     if (!body) return NULL;
-    Expr** bodies = malloc(sizeof(Expr*));
+    Expr** bodies = mth_xmalloc(sizeof(Expr*));
     bodies[0] = body;
     return bodies;
 }

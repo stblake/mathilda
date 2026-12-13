@@ -44,6 +44,7 @@
 #include "../symtab.h"
 #include "../attr.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* Log[w]^j (j >= 1); w borrowed. */
 static Expr* logpow_w(const Expr* w, int j) {
@@ -73,7 +74,7 @@ static Expr* euler_trig(const Expr* w, const Expr* p, const Expr* q, int j, cons
 /* Homogeneous fundamental set (n functions) in the base w = (x-b) from the
  * indicial roots R (R.total == n).  Returns bc; basis[] owned. */
 static size_t euler_basis(const Expr* w, DSolveRoots* R, int n, Expr** basis) {
-    bool* used = calloc(R->ndist, sizeof(bool));
+    bool* used = mth_xcalloc(R->ndist, sizeof(bool));
     size_t bc = 0;
     for (size_t i = 0; i < R->ndist && bc <= (size_t)n; i++) {
         if (used[i]) continue;
@@ -112,11 +113,11 @@ static size_t euler_basis(const Expr* w, DSolveRoots* R, int n, Expr** basis) {
  * Returns the general solution (owned) or NULL to decline. */
 static Expr* euler_real_solve(const Expr* w, DSolveRoots* R, int n,
                               const Expr* g, const Expr* leadcoef, const char* xvar) {
-    Expr** basis = malloc((size_t)n * sizeof(Expr*));
+    Expr** basis = mth_xmalloc((size_t)n * sizeof(Expr*));
     size_t bc = euler_basis(w, R, n, basis);
     Expr* general = NULL;
     if (bc == (size_t)n) {
-        Expr** hterms = malloc((size_t)n * sizeof(Expr*));
+        Expr** hterms = mth_xmalloc((size_t)n * sizeof(Expr*));
         for (int k = 0; k < n; k++)
             hterms[k] = ds_call2(SYM_Times, ds_const(k + 1), expr_copy(basis[k]));
         Expr* Hgen = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
@@ -144,7 +145,7 @@ static Expr* euler_transform_solve(const Expr* indicial, const char* rv, int n,
     const char* tvar = intern_symbol("DSolve`et");
     const char* Yfun = intern_symbol("DSolve`ecY");
     const char* coef = intern_symbol("Coefficient");
-    Expr** lhs = malloc((size_t)(n + 1) * sizeof(Expr*));
+    Expr** lhs = mth_xmalloc((size_t)(n + 1) * sizeof(Expr*));
     for (int j = 0; j <= n; j++) {
         Expr* bj = eval_and_free(expr_new_function(expr_new_symbol(coef),
                        (Expr*[]){ expr_copy((Expr*)indicial), expr_new_symbol(rv),
@@ -222,7 +223,7 @@ Expr** dsolve_euler_try(DSolveProblem* P, size_t* nbranch) {
     Expr* w = eval_and_free(ds_call2(SYM_Subtract, expr_new_symbol(xvar), expr_copy(bshift))); /* x - b */
 
     /* a_k = c_k / w^k must be free of x, and a_n != 0. */
-    Expr** a = malloc((size_t)(n + 1) * sizeof(Expr*));
+    Expr** a = mth_xmalloc((size_t)(n + 1) * sizeof(Expr*));
     bool ok = ds_free_of(bshift, xvar);
     for (int k = 0; k <= n; k++) {
         a[k] = eval_and_free(ds_call2(SYM_Times, expr_copy(c[k]),
@@ -237,7 +238,7 @@ Expr** dsolve_euler_try(DSolveProblem* P, size_t* nbranch) {
         /* indicial polynomial P(r) = Σ a_k (r)_k  (falling factorial (r)_k). */
         const char* rv = intern_symbol("DSolve`r");
         Expr* ff = expr_new_integer(1);               /* (r)_0 = 1 */
-        Expr** terms = malloc((size_t)(n + 1) * sizeof(Expr*));
+        Expr** terms = mth_xmalloc((size_t)(n + 1) * sizeof(Expr*));
         for (int k = 0; k <= n; k++) {
             terms[k] = eval_and_free(ds_call2(SYM_Times, expr_copy(a[k]), expr_copy(ff)));
             ff = eval_and_free(ds_call2(SYM_Times, ff,
@@ -261,7 +262,7 @@ Expr** dsolve_euler_try(DSolveProblem* P, size_t* nbranch) {
         if (analyzed) dsolve_roots_free(&R);
         expr_free(indicial);
 
-        if (general) { out = malloc(sizeof(Expr*)); out[0] = general; *nbranch = 1; }
+        if (general) { out = mth_xmalloc(sizeof(Expr*)); out[0] = general; *nbranch = 1; }
     }
 
     for (int k = 0; k <= n; k++) { expr_free(a[k]); expr_free(c[k]); }

@@ -21,6 +21,7 @@
  * an eviction -- stays alive until its user lets go.
  */
 #include "ac_internal.h"
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 #ifdef USE_FLINT
 
@@ -107,7 +108,7 @@ AcCurve* ac_cache_insert(AcCurve* c) {
 }
 
 AcCurve* ac_curve_new(Expr* key, const ac_bpoly_t f) {
-    AcCurve* c = calloc(1, sizeof(AcCurve));
+    AcCurve* c = mth_xcalloc(1, sizeof(AcCurve));
     c->refs = 1;
     c->key = key;
     c->hash = expr_hash(key);

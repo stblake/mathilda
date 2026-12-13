@@ -27,6 +27,7 @@
 #include "../common.h"
 #include <stdlib.h>
 #include <stdio.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* Recurse DSolve[subeqn, y[x], x] (applied form) and append every explicit body
  * to *acc (grown by realloc).  `subeqn` is consumed. */
@@ -40,7 +41,7 @@ static void recurse_collect(Expr* subeqn, const char* yname, const char* xvar,
     Expr** bodies = dsolve_extract_applied_bodies(r, yname, &nb);
     expr_free(r);
     if (bodies) {
-        *acc = realloc(*acc, (*nacc + nb) * sizeof(Expr*));
+        *acc = mth_xrealloc(*acc, (*nacc + nb) * sizeof(Expr*));
         for (size_t i = 0; i < nb; i++) (*acc)[(*nacc)++] = bodies[i];
         free(bodies);
     }
@@ -55,7 +56,7 @@ Expr** dsolve_factorable_try(DSolveProblem* P, size_t* nbranch) {
     Expr* R = P->eq_residuals[0];
 
     /* interned plain symbols d0..dn for the funcapps y^(k)[x] */
-    const char** dsym = malloc((size_t)(n + 1) * sizeof(char*));
+    const char** dsym = mth_xmalloc((size_t)(n + 1) * sizeof(char*));
     for (int k = 0; k <= n; k++) {
         char nm[32];
         snprintf(nm, sizeof(nm), "DSolve`fD%d", k);
@@ -87,7 +88,7 @@ Expr** dsolve_factorable_try(DSolveProblem* P, size_t* nbranch) {
     }
 
     /* PolynomialQ[Rsub, {d0..dn}] — anti-hang / anti-misfactor gate */
-    Expr** sl = malloc((size_t)(n + 1) * sizeof(Expr*));
+    Expr** sl = mth_xmalloc((size_t)(n + 1) * sizeof(Expr*));
     for (int k = 0; k <= n; k++) sl[k] = expr_new_symbol(dsym[k]);
     Expr* symlist = expr_new_function(expr_new_symbol(SYM_List), sl, (size_t)(n + 1));
     free(sl);
@@ -107,7 +108,7 @@ Expr** dsolve_factorable_try(DSolveProblem* P, size_t* nbranch) {
      * breaks the recursive callers (AutonomousReduction / ReductionOfOrder) which
      * take the first sub-solution.  Substitute the symbols back to funcapps. */
     size_t m = fl->data.function.arg_count;
-    Expr** facs = malloc((m ? m : 1) * sizeof(Expr*));
+    Expr** facs = mth_xmalloc((m ? m : 1) * sizeof(Expr*));
     size_t nf = 0;
     for (size_t i = 0; i < m; i++) {
         Expr* entry = fl->data.function.args[i];

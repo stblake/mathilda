@@ -28,6 +28,7 @@
 #include "../message.h"
 #include "../common.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 static const char* FI_TEMPLATE =
     "Function[{DSolve`fiA, DSolve`fiV, DSolve`fiDeg}, "
@@ -61,8 +62,8 @@ int ds_poly_first_integrals(Expr* const* a, const char* const* vars, size_t n, i
     if (n < 2 || deg < 1 || maxout < 1) return 0;
     Expr* fn = parse_expression(FI_TEMPLATE);
     if (!fn) return 0;
-    Expr** al = malloc(n * sizeof(Expr*));
-    Expr** vl = malloc(n * sizeof(Expr*));
+    Expr** al = mth_xmalloc(n * sizeof(Expr*));
+    Expr** vl = mth_xmalloc(n * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) { al[i] = expr_copy(a[i]); vl[i] = expr_new_symbol(vars[i]); }
     Expr* call = expr_new_function(fn, (Expr*[]){
         expr_new_function(expr_new_symbol(SYM_List), al, n),

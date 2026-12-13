@@ -27,6 +27,7 @@
 #include "eval.h"
 #include "flint_bridge_internal.h"
 #include "numeric.h"
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* Precision of a real Expr: 0 exact, 53 machine, bits for MPFR, -1 not a number. */
 static slong real_prec(const Expr* e) {
@@ -171,9 +172,9 @@ int ac_expr_to_acb_mat(acb_mat_t M, const Expr* e, slong prec, slong* inexact_pr
 
 Expr* ac_acb_mat_to_expr(const acb_mat_t M, slong out_prec) {
     slong r = acb_mat_nrows(M), c = acb_mat_ncols(M);
-    Expr** rows = malloc((size_t)(r > 0 ? r : 1) * sizeof(Expr*));
+    Expr** rows = mth_xmalloc((size_t)(r > 0 ? r : 1) * sizeof(Expr*));
     for (slong i = 0; i < r; i++) {
-        Expr** it = malloc((size_t)(c > 0 ? c : 1) * sizeof(Expr*));
+        Expr** it = mth_xmalloc((size_t)(c > 0 ? c : 1) * sizeof(Expr*));
         for (slong j = 0; j < c; j++) it[j] = ac_acb_to_expr(acb_mat_entry(M, i, j), out_prec);
         rows[i] = ac_list(it, (size_t)c);
         free(it);

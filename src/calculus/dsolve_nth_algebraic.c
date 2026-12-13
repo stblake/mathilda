@@ -24,6 +24,7 @@
 #include "integrate.h"
 #include <stdlib.h>
 #include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* This method sits SECOND in the scalar cascade and its per-root recursion is a full
  * `DSolve`, so an unbounded one lets any degree->=2-in-y' equation burn arbitrary time
@@ -84,7 +85,7 @@ static void recurse_collect(Expr* subeqn, const char* yname, const char* xvar,
         *covered = false;
     expr_free(r);
     if (bodies) {
-        *acc = realloc(*acc, (*nacc + nb) * sizeof(Expr*));
+        *acc = mth_xrealloc(*acc, (*nacc + nb) * sizeof(Expr*));
         for (size_t i = 0; i < nb; i++) (*acc)[(*nacc)++] = bodies[i];
         free(bodies);
     }
@@ -107,7 +108,7 @@ static void recurse_collect(Expr* subeqn, const char* yname, const char* xvar,
  * satisfies poly(Dn) == 0 identically (else leave all of them untouched). */
 static void na_normalise_quadratic_roots(Expr** gs, size_t ng, const Expr* poly,
                                          const char* Dn) {
-    Expr** nw = malloc(ng * sizeof(Expr*));
+    Expr** nw = mth_xmalloc(ng * sizeof(Expr*));
     bool ok = true, changed = false;
     for (size_t i = 0; i < ng; i++) {
         nw[i] = ds_sqrt_extract_squares(gs[i]);
@@ -203,8 +204,8 @@ static bool na_binomial_separable(const Expr* Rsub, const char* Dn, long deg,
     Expr* fl = eval_and_free(ds_call1("FactorList", S));
     if (!head_is(fl, SYM_List)) { expr_free(fl); return false; }
     size_t nf = fl->data.function.arg_count;
-    Expr** ax = malloc((nf + 1) * sizeof(Expr*)); size_t na = 0;
-    Expr** by = malloc((nf + 1) * sizeof(Expr*)); size_t nbf = 0;
+    Expr** ax = mth_xmalloc((nf + 1) * sizeof(Expr*)); size_t na = 0;
+    Expr** by = mth_xmalloc((nf + 1) * sizeof(Expr*)); size_t nbf = 0;
     for (size_t i = 0; i < nf && ok; i++) {
         Expr* pr = fl->data.function.args[i];
         if (!head_is(pr, SYM_List) || pr->data.function.arg_count != 2) { ok = false; break; }
@@ -241,7 +242,7 @@ static bool na_binomial_separable(const Expr* Rsub, const char* Dn, long deg,
              ? eval_and_free(ds_call2(SYM_Times, A, expr_new_symbol(xvar)))
              : na_integral_or_inert(A, xvar);
     Expr* IYy = ds_subst(IY, expr_new_symbol(Yn), ds_make_funcapp(yname, 0, xvar));
-    Expr** out = malloc((size_t)deg * sizeof(Expr*));
+    Expr** out = mth_xmalloc((size_t)deg * sizeof(Expr*));
     for (long k = 0; k < deg; k++) {
         Expr* w = eval_and_free(expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){
                       expr_new_integer(-1),

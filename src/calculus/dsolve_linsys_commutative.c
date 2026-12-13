@@ -32,6 +32,7 @@
 #include "../symtab.h"
 #include "../attr.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 static Expr* cm_mul(Expr* a, Expr* b) { return eval_and_free(ds_call2(SYM_Times, a, b)); }
 static Expr* cm_add(Expr* a, Expr* b) { return eval_and_free(ds_call2(SYM_Plus, a, b)); }
@@ -153,7 +154,7 @@ Expr** dsolve_linsys_commutative_solve(DSolveProblem* P) {
         if (force_ok) {
             Expr* Y = ds_delist(eval_and_free(ds_call2(SYM_Dot, expr_copy(Phi), rhs)));
             if (Y->type == EXPR_FUNCTION && Y->data.function.arg_count == 2) {
-                bodies = malloc(2 * sizeof(Expr*));
+                bodies = mth_xmalloc(2 * sizeof(Expr*));
                 bodies[0] = dsolve_linsys_tidy(expr_copy(Y->data.function.args[0]));
                 bodies[1] = dsolve_linsys_tidy(expr_copy(Y->data.function.args[1]));
             }

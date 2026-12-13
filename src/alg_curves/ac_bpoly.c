@@ -26,6 +26,7 @@
 
 #include "eval.h"
 #include "flint_bridge_internal.h"
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* ------------------------------------------------------------------ */
 /*  Memory                                                             */
@@ -436,7 +437,7 @@ Expr* ac_bpoly_to_expr(const ac_bpoly_t B, const Expr* x, const Expr* y) {
     size_t cap = 0;
     for (slong j = 0; j < B->len; j++) cap += (size_t)fmpz_poly_length(B->c + j);
     if (cap == 0) return expr_new_integer(0);
-    Expr** terms = malloc(cap * sizeof(Expr*));
+    Expr** terms = mth_xmalloc(cap * sizeof(Expr*));
     size_t n = 0;
     fmpz_t c;
     fmpz_init(c);
@@ -456,7 +457,7 @@ Expr* ac_bpoly_to_expr(const ac_bpoly_t B, const Expr* x, const Expr* y) {
 Expr* ac_fmpz_poly_to_expr(const fmpz_poly_t p, const Expr* x) {
     slong d = fmpz_poly_degree(p);
     if (d < 0) return expr_new_integer(0);
-    Expr** terms = malloc((size_t)(d + 1) * sizeof(Expr*));
+    Expr** terms = mth_xmalloc((size_t)(d + 1) * sizeof(Expr*));
     size_t n = 0;
     fmpz_t c;
     fmpz_init(c);
@@ -474,7 +475,7 @@ Expr* ac_mpoly3_to_expr(const fmpz_mpoly_t F, const Expr* x, const Expr* y, cons
     const fmpz_mpoly_ctx_struct* ctx = ac_mctx3();
     slong n = fmpz_mpoly_length(F, ctx);
     if (n == 0) return expr_new_integer(0);
-    Expr** terms = malloc((size_t)n * sizeof(Expr*));
+    Expr** terms = mth_xmalloc((size_t)n * sizeof(Expr*));
     fmpz_t c;
     fmpz_init(c);
     ulong e[3];

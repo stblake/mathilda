@@ -39,6 +39,7 @@
 #include "../common.h"            /* head_is */
 #include "../message.h"           /* mth_msg_suppress_push/pop: this is a probe */
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 static int g_inv_active = 0;      /* re-entry guard: no inverse inside inverse */
 
@@ -174,7 +175,7 @@ Expr** dsolve_inverse_try(DSolveProblem* P, size_t* nbranch){
     if (ds_is_zero(G) || ds_free_of(G, xv)) { expr_free(G); inv_memo_add(h); return NULL; }  /* degenerate */
 
     inv_memo_add(h);
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = G;
     *nbranch = 1;
     return out;

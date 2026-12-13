@@ -42,6 +42,7 @@
 
 #include "eval.h"
 #include "core.h"     /* tc_deadline_passed / tc_note_deadline */
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 typedef struct {
     slong              n;        /* deg_w g                                 */
@@ -506,12 +507,12 @@ static Expr* integral_basis_data(AcCurve* c) {
     if (ok) {
         /* w -> a y */
         Expr* ae = ac_fmpz_poly_to_expr(c->f->c + c->f->len - 1, c->x);
-        Expr** items = malloc((size_t)B.n * sizeof(Expr*));
+        Expr** items = mth_xmalloc((size_t)B.n * sizeof(Expr*));
         fmpq_t q;
         fmpq_init(q);
         for (slong d = 0; d < B.n; d++) {
             slong nt = fmpq_mpoly_length(B.N + d, B.ctx);
-            Expr** terms = malloc((size_t)(nt > 0 ? nt : 1) * sizeof(Expr*));
+            Expr** terms = mth_xmalloc((size_t)(nt > 0 ? nt : 1) * sizeof(Expr*));
             for (slong t = 0; t < nt; t++) {
                 fmpq_mpoly_get_term_coeff_fmpq(q, B.N + d, t, B.ctx);
                 fmpq_mpoly_get_term_exp_ui(e, B.N + d, t, B.ctx);
@@ -582,7 +583,7 @@ static Expr* prop_integral_basis_data(AcCurve* c, Expr* const* r, size_t n) {
 /* {N_d, D_d} pairs -> the functions N_d / D_d. */
 static Expr* basis_from_data(Expr* data) {
     size_t len = data->data.function.arg_count;
-    Expr** items = malloc((len > 0 ? len : 1) * sizeof(Expr*));
+    Expr** items = mth_xmalloc((len > 0 ? len : 1) * sizeof(Expr*));
     for (size_t d = 0; d < len; d++) {
         Expr* pr = data->data.function.args[d];
         items[d] = ac_eval(ac_fn(SYM_Times, 2, expr_copy(pr->data.function.args[0]),

@@ -46,6 +46,7 @@
 #include "../common.h"
 #include <stdlib.h>
 #include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 static int g_rs_active = 0;          /* re-entry guard */
 static double g_rs_deadline;
@@ -312,7 +313,7 @@ Expr** dsolve_ratsubst_try(DSolveProblem* P, size_t* nbranch) {
     }
     expr_free(Pc); expr_free(Qc);
     if (!body) { rs_memo_add(h); return NULL; }
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = body;
     *nbranch = 1;
     return out;

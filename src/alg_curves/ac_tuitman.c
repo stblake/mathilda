@@ -167,6 +167,7 @@
 
 #include "eval.h"
 #include "core.h"
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* compile with -DTM_PROFILE for phase timings on stderr (a development aid) */
 #ifdef TM_PROFILE
@@ -2780,7 +2781,7 @@ static Expr* prop_tm_bad_primes(AcCurve* c, Expr* const* r, size_t nr) {
         if (!v) continue;
         for (TmData* U = c->ext[1]; U; U = U->next) U->pinned = 0;
         T->pinned = 1;
-        Expr** items = malloc(sizeof(Expr*) * (size_t)(len > 0 ? len : 1));
+        Expr** items = mth_xmalloc(sizeof(Expr*) * (size_t)(len > 0 ? len : 1));
         for (slong i = 0; i < len; i++) items[i] = tm_fmpz_expr(v + i);
         Expr* qs = ac_list(items, (size_t)len);
         free(items);

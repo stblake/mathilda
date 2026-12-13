@@ -32,6 +32,7 @@
 #include "../attr.h"
 #include "../eval.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* Solve the 2-equation system for the two leading derivatives; returns f,g (the
  * RHS of u1' , u2') as owned exprs in the plain symbols X, Y (u_i[t] -> Xi), or
@@ -175,7 +176,7 @@ Expr** dsolve_autosys_solve(DSolveProblem* P) {
             Expr* x1 = expr_copy(xbodies[0]);   /* x(t), carries its own C[1] */
             /* y(t) = Yexpr(X -> x1) */
             Expr* y1 = ds_simplify(ds_subst(expr_copy(Yexpr), expr_new_symbol(Xs), expr_copy(x1)));
-            bodies = malloc(2 * sizeof(Expr*));
+            bodies = mth_xmalloc(2 * sizeof(Expr*));
             bodies[0] = x1;
             bodies[1] = y1;
         }

@@ -22,6 +22,7 @@
 #include "../attr.h"
 #include <stdlib.h>
 #include <stdio.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 Expr** dsolve_constcoeff_try(DSolveProblem* P, size_t* nbranch) {
     if (P->nfun != 1 || P->neq != 1) return NULL;
@@ -39,7 +40,7 @@ Expr** dsolve_constcoeff_try(DSolveProblem* P, size_t* nbranch) {
     Expr* charpoly = NULL;
     if (ok) {
         const char* lam = intern_symbol("DSolve`lam");
-        Expr** ch = malloc((size_t)(n + 1) * sizeof(Expr*));
+        Expr** ch = mth_xmalloc((size_t)(n + 1) * sizeof(Expr*));
         for (int k = 0; k <= n; k++)
             ch[k] = ds_call2(SYM_Times, expr_copy(a[k]),
                         expr_new_function(expr_new_symbol(SYM_Power),
@@ -54,7 +55,7 @@ Expr** dsolve_constcoeff_try(DSolveProblem* P, size_t* nbranch) {
         size_t nb = 0;
         Expr** basis = dsolve_homog_basis(charpoly, lam, xvar, n, &nb);
         if (basis && nb == (size_t)n) {
-            Expr** hterms = malloc((size_t)n * sizeof(Expr*));
+            Expr** hterms = mth_xmalloc((size_t)n * sizeof(Expr*));
             for (int k = 0; k < n; k++)
                 hterms[k] = ds_call2(SYM_Times, ds_const(k + 1), expr_copy(basis[k]));
             Expr* Hgen = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), hterms, (size_t)n));
@@ -86,7 +87,7 @@ Expr** dsolve_constcoeff_try(DSolveProblem* P, size_t* nbranch) {
                 if (yp) general = eval_and_free(ds_call2(SYM_Plus, Hgen, yp));
                 else expr_free(Hgen);
             }
-            if (general) { out = malloc(sizeof(Expr*)); out[0] = general; *nbranch = 1; }
+            if (general) { out = mth_xmalloc(sizeof(Expr*)); out[0] = general; *nbranch = 1; }
         }
         if (basis) { for (size_t i = 0; i < nb; i++) expr_free(basis[i]); free(basis); }
         expr_free(charpoly);

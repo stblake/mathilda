@@ -36,6 +36,7 @@
 
 #include "eval.h"
 #include "flint_qqbar.h"
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 #define PZ_MAX_DEPTH 512
 
@@ -66,7 +67,7 @@ typedef struct {
 static void pz_push(PzCtx* C, Expr* e) {
     if (C->nout == C->cap) {
         C->cap = C->cap ? 2 * C->cap : 8;
-        C->out = realloc(C->out, C->cap * sizeof(Expr*));
+        C->out = mth_xrealloc(C->out, C->cap * sizeof(Expr*));
     }
     C->out[C->nout++] = e;
 }
@@ -314,7 +315,7 @@ static int pz_emit(PzCtx* C, AcNF* F, const AcLoc* leaf, const PzStep* steps,
         /* coefficient of (x - x0)^(k/e): b_k gamma^(-k/e) */
         qqbar_root_ui(groot, g, (ulong)e);
         qqbar_inv(groot, groot);
-        Expr** cs = malloc((size_t)(nb > 0 ? nb : 1) * sizeof(Expr*));
+        Expr** cs = mth_xmalloc((size_t)(nb > 0 ? nb : 1) * sizeof(Expr*));
         for (slong j = 0; j < nb; j++) {
             slong k = kmin + j;
             if (k >= 0) qqbar_pow_ui(tmpq, groot, (ulong)k);
@@ -336,7 +337,7 @@ static int pz_emit(PzCtx* C, AcNF* F, const AcLoc* leaf, const PzStep* steps,
         pz_push(C, ac_eval(sd));
     } else if (ok) {
         /* {x -> x0 + gamma t^e, y -> sum b_k t^k + O[t]^kmax} */
-        Expr** cs = malloc((size_t)(nb > 0 ? nb : 1) * sizeof(Expr*));
+        Expr** cs = mth_xmalloc((size_t)(nb > 0 ? nb : 1) * sizeof(Expr*));
         for (slong j = 0; j < nb; j++) cs[j] = qq_expr(b + j);
         Expr* ys = ac_eval(expr_new_function(expr_new_symbol(SYM_SeriesData),
             (Expr*[]){ expr_copy((Expr*)C->t), expr_new_integer(0), ac_list(cs, (size_t)nb),

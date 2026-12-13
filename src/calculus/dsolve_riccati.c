@@ -42,6 +42,7 @@
 #include "../common.h"
 #include "../core.h"          /* leaf_count_internal */
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* base^-1; base consumed. */
 static Expr* powneg1(Expr* base) {
@@ -315,7 +316,7 @@ Expr** dsolve_riccati_try(DSolveProblem* P, size_t* nbranch) {
         if (yp) expr_free(yp);
         if (pbody) {
             expr_free(q0); expr_free(q1); expr_free(q2);
-            Expr** out = malloc(sizeof(Expr*));
+            Expr** out = mth_xmalloc(sizeof(Expr*));
             out[0] = pbody;
             *nbranch = 1;
             return out;
@@ -373,7 +374,7 @@ Expr** dsolve_riccati_try(DSolveProblem* P, size_t* nbranch) {
 
     expr_free(q0); expr_free(q1); expr_free(q2);
 
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = body;
     *nbranch = 1;
     return out;

@@ -29,6 +29,7 @@
 #include <flint/arb_mat.h>
 #include <flint/fmpz_mat.h>
 #include <flint/acb_theta.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* Validate W (g x g symmetric, Im W positive definite). */
 static int siegel_ok(const acb_mat_t W, slong prec) {
@@ -238,9 +239,9 @@ static Expr* builtin_siegel_reduce(Expr* res) {
                 acb_mat_clear(R);
                 return NULL;
             }
-            Expr** rows = malloc((size_t)(2 * g) * sizeof(Expr*));
+            Expr** rows = mth_xmalloc((size_t)(2 * g) * sizeof(Expr*));
             for (slong i = 0; i < 2 * g; i++) {
-                Expr** it = malloc((size_t)(2 * g) * sizeof(Expr*));
+                Expr** it = mth_xmalloc((size_t)(2 * g) * sizeof(Expr*));
                 for (slong j = 0; j < 2 * g; j++) it[j] = ac_fmpz_to_expr(fmpz_mat_entry(M, i, j));
                 rows[i] = ac_list(it, (size_t)(2 * g));
                 free(it);

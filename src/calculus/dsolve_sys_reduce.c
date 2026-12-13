@@ -37,6 +37,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* head[a,b] built then evaluated; a,b consumed, result owned. */
 static Expr* srr_eval2(const char* head, Expr* a, Expr* b) {
@@ -54,14 +55,14 @@ Expr** dsolve_sys_reduce_solve(DSolveProblem* P) {
     for (size_t j = 0; j < n; j++) if (P->max_order[j] >= 2) higher = true;
     if (!higher) return NULL;
 
-    int* m = malloc(n * sizeof(int));
-    size_t* off = malloc(n * sizeof(size_t));   /* start index of function j in Y */
+    int* m = mth_xmalloc(n * sizeof(int));
+    size_t* off = mth_xmalloc(n * sizeof(size_t));   /* start index of function j in Y */
     size_t N = 0;
     for (size_t j = 0; j < n; j++) { m[j] = P->max_order[j]; off[j] = N; N += (size_t)m[j]; }
 
     /* Interned symbols: state S[j][k] (k<m_j) and top D[j]. */
-    const char** Ssym = malloc(N * sizeof(char*));         /* Y-indexed state syms  */
-    const char** Dsym = malloc(n * sizeof(char*));         /* per-function top syms */
+    const char** Ssym = mth_xmalloc(N * sizeof(char*));         /* Y-indexed state syms  */
+    const char** Dsym = mth_xmalloc(n * sizeof(char*));         /* per-function top syms */
     for (size_t j = 0; j < n; j++) {
         char buf[48];
         for (int k = 0; k < m[j]; k++) {
@@ -75,7 +76,7 @@ Expr** dsolve_sys_reduce_solve(DSolveProblem* P) {
     /* Algebraic residuals: Derivative[k][u_j][x] -> (k<m_j ? S[j][k] : D[j]).
      * Substitute high order first so a lower-order funcapp never shadows a
      * higher-order Derivative subtree. */
-    Expr** ralg = malloc(n * sizeof(Expr*));
+    Expr** ralg = mth_xmalloc(n * sizeof(Expr*));
     for (size_t e = 0; e < n; e++) {
         Expr* r = expr_copy(P->eq_residuals[e]);
         for (size_t j = 0; j < n; j++) {
@@ -93,10 +94,10 @@ Expr** dsolve_sys_reduce_solve(DSolveProblem* P) {
     /* Leading matrix L[e][j] = dR_e/dD_j, and rhs = -(R_e | all D -> 0).
      * calloc so a partial fill on an early `ok = false` leaves NULL slots the
      * cleanup below skips rather than freeing garbage. */
-    Expr** Lrows = calloc(n, sizeof(Expr*));
-    Expr** rhs   = calloc(n, sizeof(Expr*));
+    Expr** Lrows = mth_xcalloc(n, sizeof(Expr*));
+    Expr** rhs   = mth_xcalloc(n, sizeof(Expr*));
     for (size_t e = 0; e < n && ok; e++) {
-        Expr** cols = malloc(n * sizeof(Expr*));
+        Expr** cols = mth_xmalloc(n * sizeof(Expr*));
         for (size_t j = 0; j < n; j++)
             cols[j] = ds_d(expr_copy(ralg[e]), expr_new_symbol(Dsym[j]));
         Lrows[e] = expr_new_function(expr_new_symbol(SYM_List), cols, n);
@@ -124,7 +125,7 @@ Expr** dsolve_sys_reduce_solve(DSolveProblem* P) {
             && sol->data.function.head->data.symbol.name == SYM_List
             && sol->data.function.arg_count == n
             && !ds_has_head(sol, "LinearSolve")) {
-            Dexpr = malloc(n * sizeof(Expr*));
+            Dexpr = mth_xmalloc(n * sizeof(Expr*));
             for (size_t j = 0; j < n; j++) Dexpr[j] = expr_copy(sol->data.function.args[j]);
         } else {
             ok = false;
@@ -140,7 +141,7 @@ Expr** dsolve_sys_reduce_solve(DSolveProblem* P) {
         /* Companion rows: Y'_row.  Build A (N x N) and b (N) from
          *   row(s_{j,k}) = s_{j,k+1}     (k < m_j-1)
          *   row(s_{j,m_j-1}) = Dexpr[j]. */
-        Expr** rowrhs = malloc(N * sizeof(Expr*));
+        Expr** rowrhs = mth_xmalloc(N * sizeof(Expr*));
         for (size_t j = 0; j < n; j++) {
             for (int k = 0; k < m[j]; k++) {
                 size_t idx = off[j] + (size_t)k;
@@ -151,12 +152,12 @@ Expr** dsolve_sys_reduce_solve(DSolveProblem* P) {
         }
         /* A[row][col] = d(rowrhs)/dS_col ; b[row] = rowrhs | all S -> 0.
          * Require A constant (free of x) and free of every state (linear). */
-        Expr** Arows = calloc(N, sizeof(Expr*));   /* calloc: partial fill on !aok */
-        Expr** bvec  = calloc(N, sizeof(Expr*));
+        Expr** Arows = mth_xcalloc(N, sizeof(Expr*));   /* calloc: partial fill on !aok */
+        Expr** bvec  = mth_xcalloc(N, sizeof(Expr*));
         bool b_zero = true;
         bool aok = true;
         for (size_t rr = 0; rr < N && aok; rr++) {
-            Expr** cols = malloc(N * sizeof(Expr*));
+            Expr** cols = mth_xmalloc(N * sizeof(Expr*));
             for (size_t cc = 0; cc < N; cc++)
                 cols[cc] = ds_d(expr_copy(rowrhs[rr]), expr_new_symbol(Ssym[cc]));
             Arows[rr] = expr_new_function(expr_new_symbol(SYM_List), cols, N);
@@ -183,7 +184,7 @@ Expr** dsolve_sys_reduce_solve(DSolveProblem* P) {
             expr_free(Amat); expr_free(bmat);
             if (aug) {
                 /* u_j = s_{j,0} = aug[off[j]]. */
-                bodies = malloc(n * sizeof(Expr*));
+                bodies = mth_xmalloc(n * sizeof(Expr*));
                 for (size_t j = 0; j < n; j++) bodies[j] = expr_copy(aug[off[j]]);
                 for (size_t i = 0; i < N; i++) expr_free(aug[i]);
                 free(aug);

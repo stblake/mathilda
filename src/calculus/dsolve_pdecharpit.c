@@ -35,6 +35,7 @@
 #include "../symtab.h"
 #include "../attr.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 static Expr* mul(Expr* a, Expr* b) { return eval_and_free(ds_call2(SYM_Times, a, b)); }
 static Expr* add(Expr* a, Expr* b) { return eval_and_free(ds_call2(SYM_Plus, a, b)); }
@@ -47,7 +48,7 @@ static Expr* eq0(Expr* a) { return expr_new_function(expr_new_symbol(SYM_Equal),
 /* wrap a single body/relation for the run_pde_implicit dispatcher */
 static Expr** wrap1(const char* head, Expr** args, size_t n) {
     Expr* w = expr_new_function(expr_new_symbol(intern_symbol(head)), args, n);
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = w;
     return out;
 }
@@ -63,7 +64,7 @@ static Expr** charpit_type1(const Expr* F, const char* sp, const char* sq,
     if (sol) expr_free(sol);
     if (!qs || nq == 0) { if (qs) free(qs); return NULL; }
 
-    Expr** branches = malloc(nq * sizeof(Expr*));
+    Expr** branches = mth_xmalloc(nq * sizeof(Expr*));
     for (size_t i = 0; i < nq; i++)
         branches[i] = add(add(mul(ds_const(1), expr_new_symbol(v1)),
                               mul(qs[i], expr_new_symbol(v2))), ds_const(2));

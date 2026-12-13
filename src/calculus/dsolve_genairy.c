@@ -52,6 +52,7 @@
 #include "../attr.h"
 #include <stdlib.h>
 #include <math.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 #define GA_MAX_ORDER 6     /* beyond this the depression/Bell expansion is not worth it */
 
@@ -159,7 +160,7 @@ static bool ga_bad_lower(const Expr* e) {
 /* x^j 0F_{n-1}( ; {1 + (j-i)/p : i != j} ; A x^p / p^n ).  p, A borrowed. */
 static Expr* ga_basis_member(int j, int n, const Expr* p, const Expr* A, const char* xv,
                              bool* degenerate) {
-    Expr** lower = malloc((size_t)(n - 1) * sizeof(Expr*));
+    Expr** lower = mth_xmalloc((size_t)(n - 1) * sizeof(Expr*));
     int nl = 0;
     for (int i = 0; i < n; i++) {
         if (i == j) continue;
@@ -199,7 +200,7 @@ Expr** dsolve_genairy_try(DSolveProblem* P, size_t* nbranch) {
     }
 
     /* monic coefficients c_k = a_k / a_n, forcing gg = g / a_n */
-    Expr** c = malloc((size_t)(n + 1) * sizeof(Expr*));
+    Expr** c = mth_xmalloc((size_t)(n + 1) * sizeof(Expr*));
     for (int k = 0; k <= n; k++) c[k] = ds_simplify(ga_div(expr_copy(a[k]), expr_copy(a[n])));
     Expr* gg = ds_is_zero(g) ? NULL : ds_simplify(ga_div(expr_copy(g), expr_copy(a[n])));
     for (int k = 0; k <= n; k++) expr_free(a[k]);
@@ -208,14 +209,14 @@ Expr** dsolve_genairy_try(DSolveProblem* P, size_t* nbranch) {
     /* ---- depression: v = -c_{n-1}/n, W_i = w^(i)/w by the Bell recurrence ---- */
     Expr* v = ds_simplify(ga_div(ga_mul(expr_new_integer(-1), expr_copy(c[n - 1])),
                                  expr_new_integer(n)));
-    Expr** W = malloc((size_t)(n + 1) * sizeof(Expr*));
+    Expr** W = mth_xmalloc((size_t)(n + 1) * sizeof(Expr*));
     W[0] = expr_new_integer(1);
     for (int i = 0; i < n; i++)
         W[i + 1] = ds_simplify(ga_add(ds_d(expr_copy(W[i]), expr_new_symbol(xv)),
                                       ga_mul(expr_copy(v), expr_copy(W[i]))));
 
     /* depressed coefficients d_j = Sum_{k>=j} c_k Binomial[k,j] W_{k-j} */
-    Expr** d = malloc((size_t)(n + 1) * sizeof(Expr*));
+    Expr** d = mth_xmalloc((size_t)(n + 1) * sizeof(Expr*));
     for (int j = 0; j <= n; j++) {
         Expr* s = expr_new_integer(0);
         for (int k = j; k <= n; k++)
@@ -258,7 +259,7 @@ Expr** dsolve_genairy_try(DSolveProblem* P, size_t* nbranch) {
                 }
                 if (w) {
                     bool degenerate = false;
-                    Expr** basis = malloc((size_t)n * sizeof(Expr*));
+                    Expr** basis = mth_xmalloc((size_t)n * sizeof(Expr*));
                     int nb = 0;
                     for (int j = 0; j < n && !degenerate; j++) {
                         Expr* uj = ga_basis_member(j, n, p, A, xv, &degenerate);
@@ -301,7 +302,7 @@ Expr** dsolve_genairy_try(DSolveProblem* P, size_t* nbranch) {
     if (gg) expr_free(gg);
 
     if (!body) return NULL;
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = body;
     *nbranch = 1;
     return out;

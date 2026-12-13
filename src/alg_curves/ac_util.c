@@ -5,6 +5,7 @@
  * algebraic-curves package.  See ac_internal.h.
  */
 #include "ac_internal.h"
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 #include <stdarg.h>
 #include <stdlib.h>
@@ -14,7 +15,7 @@
 
 Expr* ac_fn(const char* head, size_t n, ...) {
     Expr* stack[8];
-    Expr** args = n <= 8 ? stack : malloc(n * sizeof(Expr*));
+    Expr** args = n <= 8 ? stack : mth_xmalloc(n * sizeof(Expr*));
     va_list ap;
     va_start(ap, n);
     for (size_t i = 0; i < n; i++) args[i] = va_arg(ap, Expr*);

@@ -25,6 +25,7 @@
 #include "../symtab.h"
 #include "../attr.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 Expr** dsolve_fos_try(DSolveProblem* P, size_t* nbranch) {
     if (P->nfun != 1 || P->neq != 1) return NULL;
@@ -81,7 +82,7 @@ Expr** dsolve_fos_try(DSolveProblem* P, size_t* nbranch) {
     if (!wsol) { expr_free(r); return NULL; }
 
     /* y = v - r x for each solved branch. */
-    Expr** out = malloc(nw * sizeof(Expr*));
+    Expr** out = mth_xmalloc(nw * sizeof(Expr*));
     for (size_t i = 0; i < nw; i++)
         out[i] = eval_and_free(ds_call2(SYM_Subtract, wsol[i],
                      ds_call2(SYM_Times, expr_copy(r), expr_new_symbol(xvar))));
@@ -169,7 +170,7 @@ Expr** dsolve_fos_implicit_try(DSolveProblem* P, size_t* nbranch) {
     }
     G = eval_and_free(ds_call2(SYM_Subtract, G, expr_new_symbol(xvar)));
 
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = G;
     *nbranch = 1;
     return out;

@@ -43,6 +43,7 @@
 #include "../message.h"
 #include <stdlib.h>
 #include <stdint.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 #define HG_STASH_TAG   3
 #define HG_SUBSOLVE_SEC 5
@@ -259,7 +260,7 @@ Expr** dsolve_homog_g_try(DSolveProblem* P, size_t* nbranch){
     Expr** out = NULL;
     if (ub && nb == nbr) {
         /* all explicit: y = x^k u(Log[x]) */
-        out = malloc(nb * sizeof(Expr*));
+        out = mth_xmalloc(nb * sizeof(Expr*));
         for (size_t i = 0; i < nb; i++) {
             Expr* b = ds_subst(ub[i], expr_new_symbol(tn), expr_copy(tmap));
             out[i] = eval_and_free(ds_call2(SYM_Times,

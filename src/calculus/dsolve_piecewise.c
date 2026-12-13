@@ -43,6 +43,7 @@
 #include <stdio.h>
 #include <math.h>
 #include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 #define PW_MAX_BREAKS 8            /* cap intervals so work stays bounded          */
 
@@ -78,7 +79,7 @@ static double pw_numval(const Expr* e){
 /* --- breakpoint collection -------------------------------------------------- */
 
 static void pw_add_bound(Expr*** buf, int* n, int* cap, Expr* b){
-    if (*n >= *cap){ *cap = *cap ? *cap*2 : 8; *buf = realloc(*buf, (size_t)(*cap)*sizeof(Expr*)); }
+    if (*n >= *cap){ *cap = *cap ? *cap*2 : 8; *buf = mth_xrealloc(*buf, (size_t)(*cap)*sizeof(Expr*)); }
     (*buf)[(*n)++] = b;   /* takes ownership */
 }
 
@@ -166,7 +167,7 @@ static Expr* pw_resolve(const Expr* e, const char* tv, double mid){
     }
     Expr* nh = pw_resolve(e->data.function.head, tv, mid);
     size_t ac = e->data.function.arg_count;
-    Expr** na = malloc(ac*sizeof(Expr*));
+    Expr** na = mth_xmalloc(ac*sizeof(Expr*));
     for (size_t i=0;i<ac;i++) na[i] = pw_resolve(e->data.function.args[i], tv, mid);
     Expr* r = expr_new_function(nh, na, ac);
     free(na);
@@ -315,7 +316,7 @@ Expr** dsolve_piecewise_try(DSolveProblem* P, size_t* nbranch){
     mids[m] = bnum[m-1] + 1.0;
 
     /* solve interval by interval, threading continuity data forward */
-    Expr** bodies = calloc((size_t)nint, sizeof(Expr*));
+    Expr** bodies = mth_xcalloc((size_t)nint, sizeof(Expr*));
     Expr** cont = NULL; int ncont = 0;             /* continuity conds for next interval */
     Expr** cont_pt = NULL;                          /* the point b_{j-1} for those        */
     bool ok = true;
@@ -334,7 +335,7 @@ Expr** dsolve_piecewise_try(DSolveProblem* P, size_t* nbranch){
 
         /* IC list */
         int nic = (j==0) ? (int)P->ncond : ncont;
-        Expr** items = malloc((size_t)(nic+1)*sizeof(Expr*));
+        Expr** items = mth_xmalloc((size_t)(nic+1)*sizeof(Expr*));
         int ni=0;
         items[ni++] = eqn;
         if (j==0){
@@ -361,13 +362,13 @@ Expr** dsolve_piecewise_try(DSolveProblem* P, size_t* nbranch){
         if (cont_pt){ expr_free(cont_pt[0]); free(cont_pt); cont_pt=NULL; }
         if (j < m){
             ncont = order;
-            cont = malloc((size_t)ncont*sizeof(Expr*));
+            cont = mth_xmalloc((size_t)ncont*sizeof(Expr*));
             for (int d=0;d<ncont;d++){
                 Expr* dd = expr_copy(body_j);
                 for (int i=0;i<d;i++) dd = ds_d(dd, expr_new_symbol(tv));
                 cont[d] = ds_simplify(ds_subst(dd, expr_new_symbol(tv), expr_copy(breaks[j])));
             }
-            cont_pt = malloc(sizeof(Expr*));
+            cont_pt = mth_xmalloc(sizeof(Expr*));
             cont_pt[0] = expr_copy(breaks[j]);
         }
     }
@@ -384,7 +385,7 @@ Expr** dsolve_piecewise_try(DSolveProblem* P, size_t* nbranch){
     }
 
     /* assemble Piecewise[{{body_0, t<b0}, {body_j, b_{j-1}<=t<b_j}, {body_m, t>=b_{m-1}}}, 0] */
-    Expr** pairs = malloc((size_t)nint*sizeof(Expr*));
+    Expr** pairs = mth_xmalloc((size_t)nint*sizeof(Expr*));
     for (int j=0;j<nint;j++){
         Expr* cond;
         if (j==0)
@@ -411,7 +412,7 @@ Expr** dsolve_piecewise_try(DSolveProblem* P, size_t* nbranch){
         expr_free(body); pw_memo_add(h); return NULL;
     }
 
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = body; *nbranch = 1;
     return out;
 }

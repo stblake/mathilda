@@ -29,6 +29,7 @@
 #include "../message.h"
 #include "../common.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* Test one candidate root Yexpr of R == 0 for Y, and on success append the line family
  * (and, under IncludeSingularSolutions, the envelope) to `bodies`.  `Yexpr` consumed. */
@@ -49,7 +50,7 @@ static void clairaut_emit(DSolveProblem* P, Expr* Yexpr, const char* xvar,
     if (!ds_free_of(fp, xvar) || !ds_free_of(fp, Yn)) { expr_free(fp); expr_free(Yexpr); return; }
 
     /* general solution: y = Yexpr /. p -> C[1] */
-    if (*nb >= *cap) { *cap *= 2; *bodies = realloc(*bodies, *cap * sizeof(Expr*)); }
+    if (*nb >= *cap) { *cap *= 2; *bodies = mth_xrealloc(*bodies, *cap * sizeof(Expr*)); }
     (*bodies)[(*nb)++] = ds_subst(expr_copy(Yexpr), expr_new_symbol(Pn), ds_const(1));
 
     /* singular envelope: solve x + f'(p) == 0 for p, substitute into Yexpr */
@@ -63,7 +64,7 @@ static void clairaut_emit(DSolveProblem* P, Expr* Yexpr, const char* xvar,
         Expr** ps = dsolve_extract_solutions(ssol, Pn, &np);
         if (ssol) expr_free(ssol);
         for (size_t i = 0; i < np; i++) {
-            if (*nb >= *cap) { *cap *= 2; *bodies = realloc(*bodies, *cap * sizeof(Expr*)); }
+            if (*nb >= *cap) { *cap *= 2; *bodies = mth_xrealloc(*bodies, *cap * sizeof(Expr*)); }
             (*bodies)[(*nb)++] = ds_subst(expr_copy(Yexpr), expr_new_symbol(Pn), ps[i]);
         }
         free(ps);
@@ -113,7 +114,7 @@ static void clairaut_shifted(const Expr* R, const char* xvar,
         Expr* body = eval_and_free(ds_call2(SYM_Plus,
                          ds_call2(SYM_Times, expr_new_symbol(xvar), ds_const(1)),
                          ds_subst(w, expr_new_symbol(Pn), ds_const(1))));
-        if (*nb >= *cap) { *cap *= 2; *bodies = realloc(*bodies, *cap * sizeof(Expr*)); }
+        if (*nb >= *cap) { *cap *= 2; *bodies = mth_xrealloc(*bodies, *cap * sizeof(Expr*)); }
         (*bodies)[(*nb)++] = body;
     }
     free(roots);
@@ -130,7 +131,7 @@ Expr** dsolve_clairaut_try(DSolveProblem* P, size_t* nbranch) {
     if (!R) return NULL;
 
     size_t nb = 0, cap = 4;
-    Expr** bodies = malloc(cap * sizeof(Expr*));
+    Expr** bodies = mth_xmalloc(cap * sizeof(Expr*));
 
     Expr* dRdY = ds_d(expr_copy(R), expr_new_symbol(Yn));
     if (ds_is_zero(dRdY)) { expr_free(dRdY); expr_free(R); free(bodies); return NULL; }

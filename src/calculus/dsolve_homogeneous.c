@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* Reject an explicit body that leaked an internal radical-rationalisation
  * placeholder (e.g. $radu0$ from radrat): it is not a real closed form, so the
@@ -264,7 +265,7 @@ Expr** dsolve_homogeneous_implicit_try(DSolveProblem* P, size_t* nbranch) {
     Expr* G = ds_subst(intV, expr_new_symbol(vn), yx);
     G = eval_and_free(ds_call2(SYM_Subtract, G, ds_call1("Log", expr_new_symbol(xvar))));
 
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = G;
     *nbranch = 1;
     return out;

@@ -26,6 +26,7 @@
 #include "../symtab.h"
 #include "../attr.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* base^-1; base consumed. */
 static Expr* powneg1(Expr* base) {
@@ -287,7 +288,7 @@ Expr** dsolve_chini_try(DSolveProblem* P, size_t* nbranch) {
     expr_free(f); expr_free(g); expr_free(h); expr_free(nexp); expr_free(yfun);
     if (!G) return NULL;
 
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = G;
     *nbranch = 1;
     return out;

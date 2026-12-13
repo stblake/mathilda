@@ -37,6 +37,7 @@
 
 #include "eval.h"
 #include "flint_qqbar.h"
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* ------------------------------------------------------------------ */
 /*  Singular point classes                                             */
@@ -613,7 +614,7 @@ static Expr* sing_point_expr(const AcSingClass* s, const qqbar_t x0, const qqbar
 static Expr* sing_list_expr(const AcSingList* L) {
     size_t cap = 0;
     for (slong i = 0; i < L->n; i++) cap += (size_t)(fmpz_poly_degree(L->c[i].p) * L->c[i].rdeg);
-    Expr** items = malloc((cap > 0 ? cap : 1) * sizeof(Expr*));
+    Expr** items = mth_xmalloc((cap > 0 ? cap : 1) * sizeof(Expr*));
     size_t k = 0;
     int ok = 1;
     for (slong i = 0; i < L->n && ok; i++) {
@@ -646,7 +647,7 @@ Expr* ac_class_coordinates(int chart, const fmpz_poly_t p, const gr_poly_t r, Ac
     slong np = class_points(&xs, &ys, L.c + 0, L.ctx);
     Expr* out = NULL;
     if (np == want) {
-        Expr** pts = malloc((size_t)(np > 0 ? np : 1) * sizeof(Expr*));
+        Expr** pts = mth_xmalloc((size_t)(np > 0 ? np : 1) * sizeof(Expr*));
         for (slong j = 0; j < np; j++) {
             Expr* a = sing_point_expr(L.c + 0, xs + j, ys + j);   /* an Association */
             Expr* pt = ac_eval(ac_fn(SYM_Lookup, 2, a, expr_new_string("Point")));
@@ -839,11 +840,11 @@ static Expr* prop_newton_polygon(AcCurve* c, Expr* const* r, size_t n) {
             ac_loc_from_bpoly_shift(&G, f, a, z)) {
             slong *vj, *vi;
             slong k = ac_loc_newton_polygon(&G, &vj, &vi);
-            Expr** verts = malloc((size_t)(k > 0 ? k : 1) * sizeof(Expr*));
+            Expr** verts = mth_xmalloc((size_t)(k > 0 ? k : 1) * sizeof(Expr*));
             for (slong t = 0; t < k; t++)
                 verts[t] = ac_list((Expr*[]){ expr_new_integer(vj[t]), expr_new_integer(vi[t]) }, 2);
-            Expr** ex = malloc((size_t)(k > 0 ? k : 1) * sizeof(Expr*));
-            Expr** ct = malloc((size_t)(k > 0 ? k : 1) * sizeof(Expr*));
+            Expr** ex = mth_xmalloc((size_t)(k > 0 ? k : 1) * sizeof(Expr*));
+            Expr** ct = mth_xmalloc((size_t)(k > 0 ? k : 1) * sizeof(Expr*));
             for (slong t = 0; t + 1 < k; t++) {
                 fmpq_t s;
                 fmpq_init(s);

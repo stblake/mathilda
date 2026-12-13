@@ -36,6 +36,7 @@
 #include "../common.h"
 #include <stdlib.h>
 #include <stdio.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* Degree cap of the polynomial ansatz.  A polynomial solution of degree > CAP is
  * out of scope here (such an ODE is typically an orthogonal-polynomial /
@@ -79,8 +80,8 @@ Expr** dsolve_ratsol2_try(DSolveProblem* P, size_t* nbranch) {
     const int dg = RATSOL2_DEG_CAP;
 
     /* Ansatz Y = sum_{k=0}^{dg} a_k x^k, a_k = DSolve`a<k> (fresh internal symbols). */
-    const char** avar = malloc((size_t)(dg + 1) * sizeof(char*));
-    Expr** aterms = malloc((size_t)(dg + 1) * sizeof(Expr*));
+    const char** avar = mth_xmalloc((size_t)(dg + 1) * sizeof(char*));
+    Expr** aterms = mth_xmalloc((size_t)(dg + 1) * sizeof(Expr*));
     for (int k = 0; k <= dg; k++) {
         char buf[32]; snprintf(buf, sizeof(buf), "DSolve`a%d", k);
         avar[k] = intern_symbol(buf);
@@ -118,7 +119,7 @@ Expr** dsolve_ratsol2_try(DSolveProblem* P, size_t* nbranch) {
         expr_free(clist); free(avar); expr_free(Y); expr_free(leadcoef); expr_free(g); return NULL;
     }
     size_t ncoef = clist->data.function.arg_count;
-    Expr** eqs = malloc((ncoef ? ncoef : 1) * sizeof(Expr*));
+    Expr** eqs = mth_xmalloc((ncoef ? ncoef : 1) * sizeof(Expr*));
     size_t neq = 0;
     for (size_t j = 0; j < ncoef; j++) {
         Expr* cj = clist->data.function.args[j];
@@ -130,7 +131,7 @@ Expr** dsolve_ratsol2_try(DSolveProblem* P, size_t* nbranch) {
 
     Expr* eqlist = eval_and_free(expr_new_function(expr_new_symbol(SYM_List), eqs, neq));
     free(eqs);
-    Expr** vs = malloc((size_t)(dg + 1) * sizeof(Expr*));
+    Expr** vs = mth_xmalloc((size_t)(dg + 1) * sizeof(Expr*));
     for (int k = 0; k <= dg; k++) vs[k] = expr_new_symbol(avar[k]);
     Expr* varlist = eval_and_free(expr_new_function(expr_new_symbol(SYM_List), vs, (size_t)(dg + 1)));
     free(vs);
@@ -202,7 +203,7 @@ Expr** dsolve_ratsol2_try(DSolveProblem* P, size_t* nbranch) {
      * that does not satisfy the ODE). */
     if (!ds_branch_num_ok(P, body)) { expr_free(body); return NULL; }
 
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = body;
     *nbranch = 1;
     return out;

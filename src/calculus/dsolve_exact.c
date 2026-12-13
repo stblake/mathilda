@@ -23,6 +23,7 @@
 #include "../attr.h"
 #include <stdlib.h>
 #include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 static Expr* pw_inv(Expr* base) {
     return expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ base, expr_new_integer(-1) }, 2);
@@ -539,7 +540,7 @@ static Expr** exact_implicit(DSolveProblem* P, size_t* nbranch, bool mu_u_only) 
     Expr* Fpot = exact_potential(P, xvar, Yn, Pn, mu_u_only);
     if (!Fpot) return NULL;
     Expr* G = ds_subst(Fpot, expr_new_symbol(Yn), ds_make_funcapp(yname, 0, xvar));
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = G;
     *nbranch = 1;
     return out;

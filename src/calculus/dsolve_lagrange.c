@@ -30,6 +30,7 @@
 #include "../symtab.h"
 #include "../attr.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* Defined in dsolve_lincoeff.c: true for the affine-ratio class LinearCoefficients
  * owns.  Every such equation is ALSO a Lagrange form y == x F(y')+G(y') with F
@@ -141,7 +142,7 @@ Expr** dsolve_lagrange_try(DSolveProblem* P, size_t* nbranch) {
     expr_free(phit); expr_free(psit);
 
     size_t nb = 0, cap = 4;
-    Expr** out = malloc(cap * sizeof(Expr*));
+    Expr** out = mth_xmalloc(cap * sizeof(Expr*));
     out[nb++] = expr_new_function(expr_new_symbol("DSolve`Param"),
                     (Expr*[]){ X, Y, expr_new_symbol(tname) }, 3);   /* consumes X, Y */
 
@@ -159,7 +160,7 @@ Expr** dsolve_lagrange_try(DSolveProblem* P, size_t* nbranch) {
         if (ssol) expr_free(ssol);
         for (size_t i = 0; i < np; i++) {
             Expr* line = ds_subst(expr_copy(Yexpr), expr_new_symbol(Pn), ps[i]);   /* consumes ps[i] */
-            if (nb >= cap) { cap *= 2; out = realloc(out, cap * sizeof(Expr*)); }
+            if (nb >= cap) { cap *= 2; out = mth_xrealloc(out, cap * sizeof(Expr*)); }
             out[nb++] = expr_new_function(expr_new_symbol("DSolve`Explicit"), (Expr*[]){ line }, 1);
         }
         free(ps);

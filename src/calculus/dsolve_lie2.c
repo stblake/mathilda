@@ -40,6 +40,7 @@
 #include <stdio.h>
 #include <math.h>
 #include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* Wall-clock (CPU) budget: the reduction chains recursive DSolve/Solve/Integrate
  * calls whose cost is data-dependent; without a deadline a pathological rational
@@ -334,7 +335,7 @@ static Expr** l2_find_symmetries(const Expr* Phi, int degree,
 
     int nmon = (degree + 1) * (degree + 2) / 2;
     int nc   = 2 * nmon;
-    Expr** csym = malloc((size_t)nc * sizeof(Expr*));
+    Expr** csym = mth_xmalloc((size_t)nc * sizeof(Expr*));
     for (int k = 0; k < nc; k++) csym[k] = expr_new_symbol(l2_cname(k + 1));
     Expr* xi  = l2_poly(&csym[0],    degree, xv, Yn);
     Expr* eta = l2_poly(&csym[nmon], degree, xv, Yn);
@@ -350,7 +351,7 @@ static Expr** l2_find_symmetries(const Expr* Phi, int degree,
     if (l2_expired()) { expr_free(cl); for (int k=0;k<nc;k++) expr_free(csym[k]); free(csym); return NULL; }
     Expr* forms = eval_and_free(ds_call1(SYM_Flatten, cl));
 
-    Expr** vargs = malloc((size_t)nc * sizeof(Expr*));
+    Expr** vargs = mth_xmalloc((size_t)nc * sizeof(Expr*));
     for (int k = 0; k < nc; k++) vargs[k] = expr_copy(csym[k]);
     Expr* vars = expr_new_function(expr_new_symbol(SYM_List), vargs, (size_t)nc);
     free(vargs);
@@ -365,7 +366,7 @@ static Expr** l2_find_symmetries(const Expr* Phi, int degree,
     Expr** out = NULL; size_t n = 0;
     if (ns && ns->type == EXPR_FUNCTION) {
         size_t nv = ns->data.function.arg_count;
-        out = malloc((nv ? nv : 1) * 2 * sizeof(Expr*));
+        out = mth_xmalloc((nv ? nv : 1) * 2 * sizeof(Expr*));
         for (size_t rr = 0; rr < nv; rr++) {
             Expr* v = ns->data.function.args[rr];
             if (!v || v->type != EXPR_FUNCTION || v->data.function.arg_count != (size_t)nc) continue;
@@ -544,7 +545,7 @@ Expr** dsolve_lie2_try(DSolveProblem* P, size_t* nbranch) {
     }
     expr_free(Phi);
     if (!body) { l2_memo_add(memo_h); return NULL; }   /* remember the costly decline */
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = body;
     *nbranch = 1;
     return out;

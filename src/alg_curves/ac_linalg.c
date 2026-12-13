@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include <flint/fmpz_mat.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 void acq_init(AcQRows* A, slong ncols) {
     A->ncols = ncols;
@@ -98,7 +99,7 @@ slong acq_nullspace(fmpq_mat_t N, AcQRows* A) {
     slong rk = acq_rref(R, A);
     slong n = A->ncols;
     slong* piv = flint_malloc((size_t)(n > 0 ? n : 1) * sizeof(slong));
-    unsigned char* is_piv = calloc((size_t)(n > 0 ? n : 1), 1);
+    unsigned char* is_piv = mth_xcalloc((size_t)(n > 0 ? n : 1), 1);
     for (slong i = 0; i < rk; i++) {
         slong j = 0;
         while (j < n && fmpq_is_zero(fmpq_mat_entry(R, i, j))) j++;

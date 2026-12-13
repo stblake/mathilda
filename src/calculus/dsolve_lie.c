@@ -55,6 +55,7 @@
 #include "../expr.h"
 #include <stdlib.h>
 #include <stdio.h>   /* snprintf */
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* base^n as an evaluated Power; base consumed. */
 static Expr* powi(Expr* base, int n) {
@@ -561,7 +562,7 @@ static Expr* lie_poly_symmetry(const Expr* omega, int degree,
 
     int nmon   = (degree + 1) * (degree + 2) / 2;
     int ncoeff = 2 * nmon;                                            /* xi + eta */
-    Expr** csym = malloc((size_t)ncoeff * sizeof(Expr*));
+    Expr** csym = mth_xmalloc((size_t)ncoeff * sizeof(Expr*));
     for (int k = 0; k < ncoeff; k++) csym[k] = expr_new_symbol(lie_coeff_name(k + 1));
 
     Expr* xi  = lie_poly_build(&csym[0],    degree, xv, Yn);
@@ -577,7 +578,7 @@ static Expr* lie_poly_symmetry(const Expr* omega, int degree,
     Expr* forms = eval_and_free(ds_call1(SYM_Flatten, cl));          /* consumes cl */
 
     /* M = Outer[Coefficient, forms, {c1..c_ncoeff}]; ns = NullSpace[M] */
-    Expr** vargs = malloc((size_t)ncoeff * sizeof(Expr*));
+    Expr** vargs = mth_xmalloc((size_t)ncoeff * sizeof(Expr*));
     for (int k = 0; k < ncoeff; k++) vargs[k] = expr_copy(csym[k]);
     Expr* vars = expr_new_function(expr_new_symbol(SYM_List), vargs, (size_t)ncoeff);
     free(vargs);                                                      /* elements adopted */
@@ -821,7 +822,7 @@ static void lie_collect_kernels(const Expr* e, const char* xv, const char* Yn,
             if (expr_eq((*out)[i], (Expr*)e)) { kernel = false; break; }
     if (kernel) {
         if (*n == *cap) { *cap = *cap ? *cap * 2 : 4;
-                          *out = realloc(*out, *cap * sizeof(Expr*)); }
+                          *out = mth_xrealloc(*out, *cap * sizeof(Expr*)); }
         (*out)[(*n)++] = expr_copy((Expr*)e);
     }
     for (size_t i = 0; i < e->data.function.arg_count; i++)
@@ -943,7 +944,7 @@ static bool lie_has_trig(const Expr* e) {
 /* Append a copy of item to *arr (grown by realloc) if no expr-equal element is there. */
 static void lie_add_unique(Expr*** arr, size_t* n, size_t* cap, const Expr* item) {
     for (size_t i = 0; i < *n; i++) if (expr_eq((*arr)[i], (Expr*)item)) return;
-    if (*n == *cap) { *cap = *cap ? *cap * 2 : 4; *arr = realloc(*arr, *cap * sizeof(Expr*)); }
+    if (*n == *cap) { *cap = *cap ? *cap * 2 : 4; *arr = mth_xrealloc(*arr, *cap * sizeof(Expr*)); }
     (*arr)[(*n)++] = expr_copy((Expr*)item);
 }
 
@@ -1024,7 +1025,7 @@ static Expr** lie_atom_monomials(Expr** atoms, size_t m, int D0, size_t* out_n) 
 
 /* {x, Y, gens...} as a List for CoefficientList / PolynomialQ. */
 static Expr* lie_chi_varlist(const char* xv, const char* Yn, const char** gen, size_t ng) {
-    Expr** a = malloc((ng + 2) * sizeof(Expr*));
+    Expr** a = mth_xmalloc((ng + 2) * sizeof(Expr*));
     a[0] = expr_new_symbol(xv); a[1] = expr_new_symbol(Yn);
     for (size_t i = 0; i < ng; i++) a[i + 2] = expr_new_symbol(gen[i]);
     Expr* L = expr_new_function(expr_new_symbol(SYM_List), a, ng + 2);
@@ -1046,12 +1047,12 @@ static Expr* lie_chi(const Expr* omega, const char* xv, const char* Yn, const ch
     size_t m = 2 * nci + 2 * nhy + noi;
     Expr* G = NULL;
     if (m >= 1 && m <= 5) {
-    Expr** atoms = malloc(m * sizeof(Expr*));
-    const char** gen = malloc(m * sizeof(char*));
+    Expr** atoms = mth_xmalloc(m * sizeof(Expr*));
+    const char** gen = mth_xmalloc(m * sizeof(char*));
     /* pair[i] = index of the partner Cos/Cosh for a Sin/Sinh (for the reduction); -1 else */
-    int* pair_gc = malloc(m * sizeof(int));   /* index of Cos gen */
-    int* pair_gs = malloc(m * sizeof(int));   /* index of Sin gen */
-    int* pair_hyp = malloc(m * sizeof(int));
+    int* pair_gc = mth_xmalloc(m * sizeof(int));   /* index of Cos gen */
+    int* pair_gs = mth_xmalloc(m * sizeof(int));   /* index of Sin gen */
+    int* pair_hyp = mth_xmalloc(m * sizeof(int));
     size_t np = 0, mi = 0;
     for (size_t i = 0; i < nci; i++) {
         atoms[mi] = ds_call1(SYM_Sin, expr_copy(circ[i])); atoms[mi] = eval_and_free(atoms[mi]);
@@ -1086,7 +1087,7 @@ static Expr* lie_chi(const Expr* omega, const char* xv, const char* Yn, const ch
             for (int t = 0; t < 3; t++) expr_free(xyf[t]);
             continue;
         }
-        Expr** mons = malloc(nmon * sizeof(Expr*));
+        Expr** mons = mth_xmalloc(nmon * sizeof(Expr*));
         for (size_t i = 0; i < nam; i++)
             for (int t = 0; t < 3; t++)
                 mons[i * 3 + t] = eval_and_free(ds_call2(SYM_Times, expr_copy(am[i]), expr_copy(xyf[t])));
@@ -1095,7 +1096,7 @@ static Expr* lie_chi(const Expr* omega, const char* xv, const char* Yn, const ch
         for (int t = 0; t < 3; t++) expr_free(xyf[t]);
 
         /* 3. chi = (sum c_k mon_k)/Dtrans, with fresh coefficient symbols c_k */
-        Expr** csym = malloc(nmon * sizeof(Expr*));
+        Expr** csym = mth_xmalloc(nmon * sizeof(Expr*));
         Expr* Nsum = expr_new_integer(0);
         for (size_t k = 0; k < nmon; k++) {
             char cb[40]; snprintf(cb, sizeof cb, "DSolve`chiC%zu", k + 1);
@@ -1151,7 +1152,7 @@ static Expr* lie_chi(const Expr* omega, const char* xv, const char* Yn, const ch
         Expr* cl = eval_and_free(expr_new_function(expr_new_symbol(SYM_CoefficientList),
                         (Expr*[]){ En, vars }, 2));                    /* consumes En, vars */
         Expr* forms = eval_and_free(ds_call1(SYM_Flatten, cl));
-        Expr** cargs = malloc(nmon * sizeof(Expr*));
+        Expr** cargs = mth_xmalloc(nmon * sizeof(Expr*));
         for (size_t k = 0; k < nmon; k++) cargs[k] = expr_copy(csym[k]);
         Expr* cvec = expr_new_function(expr_new_symbol(SYM_List), cargs, nmon);
         free(cargs);
@@ -1168,8 +1169,8 @@ static Expr* lie_chi(const Expr* omega, const char* xv, const char* Yn, const ch
          * dsolve_run_implicit's back-substitution. */
         if (ns && ns->type == EXPR_FUNCTION) {
             size_t nv = ns->data.function.arg_count;
-            Expr** cand = malloc((nv ? nv : 1) * sizeof(Expr*));
-            long*  csz  = malloc((nv ? nv : 1) * sizeof(long));
+            Expr** cand = mth_xmalloc((nv ? nv : 1) * sizeof(Expr*));
+            long*  csz  = mth_xmalloc((nv ? nv : 1) * sizeof(long));
             size_t ncand = 0;
             for (size_t r = 0; r < nv; r++) {
                 Expr* v = ns->data.function.args[r];
@@ -1264,7 +1265,7 @@ Expr** dsolve_lie_try(DSolveProblem* P, size_t* nbranch) {
     expr_free(wx); expr_free(wy); expr_free(omega);
     if (!G) return NULL;
 
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = G;
     *nbranch = 1;
     return out;

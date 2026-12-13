@@ -17,6 +17,7 @@
 #include "../symtab.h"
 #include "../attr.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* x^p (p an expression), owned; base/p consumed via copies by caller convention. */
 static Expr* xpow_expr(const char* xvar, Expr* p) {
@@ -116,7 +117,7 @@ Expr** dsolve_sepreduced_try(DSolveProblem* P, size_t* nbranch) {
     Expr* G = ds_subst(intW, expr_new_symbol(wn), wsub);
     G = eval_and_free(ds_call2(SYM_Subtract, G, ds_call1("Log", expr_new_symbol(xvar))));
 
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = G;
     *nbranch = 1;
     return out;

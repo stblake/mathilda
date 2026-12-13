@@ -24,6 +24,7 @@
 #include "../common.h"
 #include <stdlib.h>
 #include <stdint.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* True iff `body` satisfies the reduced order-`k` ODE red(p) == 0 identically
  * (p^(j) -> D[body, {x, j}]; structural zero test, PossibleZeroQ backstop).
@@ -63,7 +64,7 @@ static void lr_keys(const Expr* e, Expr*** out, size_t* n) {
     }
     if (key) {
         for (size_t i = 0; i < *n; i++) if (expr_eq((*out)[i], (Expr*)e)) return;
-        *out = realloc(*out, (*n + 1) * sizeof(Expr*));
+        *out = mth_xrealloc(*out, (*n + 1) * sizeof(Expr*));
         (*out)[(*n)++] = (Expr*)e;
         if (head_is((Expr*)e, SYM_Log)) return;
     }
@@ -79,7 +80,7 @@ static Expr* lr_collect(Expr* y) {
     Expr** keys = NULL; size_t nk = 0;
     lr_keys(y, &keys, &nk);
     if (nk == 0) { free(keys); return y; }
-    Expr** kc = malloc(nk * sizeof(Expr*));
+    Expr** kc = mth_xmalloc(nk * sizeof(Expr*));
     for (size_t i = 0; i < nk; i++) kc[i] = expr_copy(keys[i]);
     free(keys);
     Expr* klist = expr_new_function(expr_new_symbol(SYM_List), kc, nk);
@@ -105,7 +106,7 @@ static Expr* lr_collect(Expr* y) {
  * else the branch declines (NULL).  p borrowed. */
 static Expr* lr_quadrature(const Expr* p, int m, int base, const char* xvar, bool allow_inert) {
     Expr* x = expr_new_symbol(xvar);
-    Expr** terms = malloc((size_t)(2 * m) * sizeof(Expr*));
+    Expr** terms = mth_xmalloc((size_t)(2 * m) * sizeof(Expr*));
     size_t nt = 0;
     bool ok = true;
     int64_t fact[21]; fact[0] = 1;                 /* m <= 20 (gated by the caller) */
@@ -183,7 +184,7 @@ Expr** dsolve_lower_reduce_try(DSolveProblem* P, size_t* nbranch) {
     /* Integrate each p back m times; the reduced ODE used C[1..(n-m)], so the m
      * new integration constants are C[(n-m)+1 .. n]. */
     bool allow_inert = (P->ncond == 0) && !getenv("MATHILDA_NO_LR_INERT");
-    Expr** out = malloc(nb * sizeof(Expr*));
+    Expr** out = mth_xmalloc(nb * sizeof(Expr*));
     size_t nout = 0;
     for (size_t i = 0; i < nb; i++) {
         Expr* p = pb[i];

@@ -101,6 +101,7 @@
 
 #include "eval.h"
 #include "core.h"
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* a failed step or check: no answer (the line is kept for a debugger) */
 static int kd_fail(int line) { (void)line; return 0; }
@@ -1313,7 +1314,7 @@ static int kd_model(nmod_poly_t Fp, slong* m_out, const ac_bpoly_t f, ulong p, i
 
 /* the List of the integers L[0..len-1] */
 static Expr* kd_list(const fmpz* L, slong len) {
-    Expr** items = malloc((size_t)len * sizeof(Expr*));
+    Expr** items = mth_xmalloc((size_t)len * sizeof(Expr*));
     for (slong i = 0; i < len; i++) {
         if (fmpz_fits_si(L + i)) items[i] = expr_new_integer((int64_t)fmpz_get_si(L + i));
         else {

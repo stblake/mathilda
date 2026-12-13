@@ -36,6 +36,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* Fast numeric pre-filter for the separability check  chk = F - g*h  (in x and
  * Y): returns false only when chk evaluates to a clearly NON-zero finite number
@@ -117,8 +118,8 @@ static bool sep_structural_split(const Expr* FY, const char* xvar, const char* Y
                                  Expr** g_out, Expr** h_out) {
     bool prod = head_is(FY, SYM_Times);
     size_t nf = prod ? FY->data.function.arg_count : 1;
-    Expr** gx = malloc(nf * sizeof(Expr*)); size_t ngx = 0;
-    Expr** hy = malloc(nf * sizeof(Expr*)); size_t nhy = 0;
+    Expr** gx = mth_xmalloc(nf * sizeof(Expr*)); size_t ngx = 0;
+    Expr** hy = mth_xmalloc(nf * sizeof(Expr*)); size_t nhy = 0;
     bool ok = true;
     for (size_t i = 0; i < nf && ok; i++) {
         const Expr* fi = prod ? FY->data.function.args[i] : FY;
@@ -491,7 +492,7 @@ static Expr* sep_half_subst(const Expr* e, const Expr* R, const Expr* rep) {
     }
     size_t n = e->data.function.arg_count;
     Expr* nh = sep_half_subst(e->data.function.head, R, rep);
-    Expr** args = malloc((n ? n : 1) * sizeof(Expr*));
+    Expr** args = mth_xmalloc((n ? n : 1) * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) args[i] = sep_half_subst(e->data.function.args[i], R, rep);
     Expr* r = expr_new_function(nh, args, n);
     free(args);
@@ -519,8 +520,8 @@ static void sep_unsquare_pair(Expr** bodies, size_t nb, const char* xvar) {
     /* R = s^2 t from Factor[R] */
     Expr* F = eval_and_free(ds_call1(SYM_Factor, expr_copy((Expr*)R)));
     size_t nf = head_is(F, SYM_Times) ? F->data.function.arg_count : 1;
-    Expr** sa = malloc(nf * sizeof(Expr*));
-    Expr** ta = malloc(nf * sizeof(Expr*));
+    Expr** sa = mth_xmalloc(nf * sizeof(Expr*));
+    Expr** ta = mth_xmalloc(nf * sizeof(Expr*));
     size_t ns = 0, nt = 0;
     for (size_t i = 0; i < nf; i++) {
         const Expr* f = head_is(F, SYM_Times) ? F->data.function.args[i] : F;
@@ -688,7 +689,7 @@ Expr** dsolve_separable_implicit_try(DSolveProblem* P, size_t* nbranch) {
     Expr* lhsY = ds_subst(lhsInt, expr_new_symbol(Yname), ds_make_funcapp(yname, 0, xvar));
     Expr* G = eval_and_free(ds_call2(SYM_Subtract, lhsY, rhsInt));
 
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = G;
     *nbranch = 1;
     return out;

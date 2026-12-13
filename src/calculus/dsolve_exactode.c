@@ -50,6 +50,7 @@
 #include "../attr.h"
 #include "../common.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* Extract the RHS of {{y[x] -> expr}} (applied form) from a DSolve result. */
 static Expr* extract_applied(Expr* r, const char* yfun) {
@@ -255,7 +256,7 @@ static Expr* ex_split_fic_integrals(const Expr* e, const char* fic) {
     size_t n = e->data.function.arg_count;
     Expr* head = ex_split_fic_integrals(e->data.function.head, fic);
     if (!head) return NULL;
-    Expr** args = malloc((n ? n : 1) * sizeof(Expr*));
+    Expr** args = mth_xmalloc((n ? n : 1) * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) {
         args[i] = ex_split_fic_integrals(e->data.function.args[i], fic);
         if (!args[i]) {
@@ -289,7 +290,7 @@ static Expr** exactode_core(DSolveProblem* P, size_t* nbranch, int mode) {
             return NULL;
         }
         /* First-integral coefficients b[0..n-1]:  b[n-1]=a_n, b[k-1]=a_k - b[k]'. */
-        b = malloc((size_t)n * sizeof(Expr*));
+        b = mth_xmalloc((size_t)n * sizeof(Expr*));
         b[n - 1] = expr_copy(c[n]);
         for (int k = n - 1; k >= 1; k--) {
             Expr* db = ds_d(expr_copy(b[k]), expr_new_symbol(xvar));
@@ -362,7 +363,7 @@ static Expr** exactode_core(DSolveProblem* P, size_t* nbranch, int mode) {
             /* M[y] = Sum_{j=0}^{n-1} b[j] * y^(j), or the peeled nonlinear one. */
             Expr* M;
             if (b) {
-                Expr** terms = malloc((size_t)n * sizeof(Expr*));
+                Expr** terms = mth_xmalloc((size_t)n * sizeof(Expr*));
                 for (int j = 0; j < n; j++)
                     terms[j] = ds_call2(SYM_Times, expr_copy(b[j]), ds_make_funcapp(yname, j, xvar));
                 M = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), terms, (size_t)n));
@@ -427,7 +428,7 @@ static Expr** exactode_core(DSolveProblem* P, size_t* nbranch, int mode) {
     if (Mnl) expr_free(Mnl);
 
     if (!body) return NULL;
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = body;
     *nbranch = 1;
     return out;

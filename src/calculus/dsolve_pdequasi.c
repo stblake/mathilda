@@ -43,6 +43,7 @@
 #include "../common.h"
 #include "../message.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* CPU budget of each quadrature along a characteristic before it is kept inert. */
 #define PDEQUASI_QUAD_SECS 3
@@ -166,7 +167,7 @@ static Expr* pdequasi_invariant(const Expr* a, const Expr* b,
 
 /* Build the single-element bodies[] array carrying `wrap`. */
 static Expr** one(Expr* wrap) {
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = wrap;
     return out;
 }

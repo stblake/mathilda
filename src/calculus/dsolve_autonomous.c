@@ -44,6 +44,7 @@
 #include <stdint.h>
 #include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
 #include <math.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* Recursion bounding (needed only once the method reduces order 3+: a stage-2
  * quadrature such as Integrate[1/Sqrt[y Log[y]+...]] is non-elementary and makes
@@ -137,7 +138,7 @@ static Expr** run_dsolve_branches(Expr* eqn, const char* fname, const char* varn
         expr_free(r); expr_free(fv); return NULL;
     }
     size_t m = r->data.function.arg_count, cap = m + 8, c = 0;
-    Expr** out = malloc(cap * sizeof(Expr*));
+    Expr** out = mth_xmalloc(cap * sizeof(Expr*));
     for (size_t i = 0; i < m; i++) {
         Expr* inner = r->data.function.args[i];
         if (!head_is(inner, SYM_List) || inner->data.function.arg_count != 1) continue;
@@ -189,7 +190,7 @@ static Expr** run_dsolve_branches(Expr* eqn, const char* fname, const char* varn
                     || ds_contains(v, intern_symbol("ConditionalExpression"))) {
                     expr_free(v); continue;
                 }
-                if (c >= cap) { cap *= 2; out = realloc(out, cap * sizeof(Expr*)); }
+                if (c >= cap) { cap *= 2; out = mth_xrealloc(out, cap * sizeof(Expr*)); }
                 out[c++] = v;
             }
         }
@@ -234,7 +235,7 @@ static bool ar_num_ok(const DSolveProblem* P, const Expr* pbody, int n) {
         expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ expr_new_symbol(Ysym) }, 1),
         expr_copy((Expr*)pbody) }, 2);
     /* chain D[1..n] (abstract pfun) */
-    Expr** D = malloc((size_t)(n + 1) * sizeof(Expr*));
+    Expr** D = mth_xmalloc((size_t)(n + 1) * sizeof(Expr*));
     D[0] = NULL;
     D[1] = ds_make_funcapp(pfun, 0, Ysym);
     for (int k = 1; k < n; k++)
@@ -448,7 +449,7 @@ static Expr** ar_reduce_compute(DSolveProblem* P, int* n_out, size_t* nb_out) {
      * ...).  D[n] involves p^(n-1) -> substituting y^(k)->D[k] gives an order-(n-1) ODE
      * in p(y).  For n=2 this is the classical p p_y == f(y,p). */
     const char* pfun = intern_symbol("DSolve`arp");
-    Expr** D = malloc((size_t)(n + 1) * sizeof(Expr*));
+    Expr** D = mth_xmalloc((size_t)(n + 1) * sizeof(Expr*));
     D[0] = NULL;
     D[1] = ds_make_funcapp(pfun, 0, Ysym);
     for (int k = 1; k < n; k++)
@@ -570,7 +571,7 @@ static Expr** ar_reduce(DSolveProblem* P, int* n_out, size_t* nb_out) {
     }
     if (ar_cache[slot].nb == 0) return NULL;
     size_t nb = ar_cache[slot].nb;
-    Expr** out = malloc(nb * sizeof(Expr*));
+    Expr** out = mth_xmalloc(nb * sizeof(Expr*));
     for (size_t k = 0; k < nb; k++) out[k] = expr_copy(ar_cache[slot].b[k]);
     *n_out = ar_cache[slot].n;
     *nb_out = nb;
@@ -616,15 +617,15 @@ static Expr* ar_fit_stage1(const DSolveProblem* P, Expr* pbody, int n, const cha
     for (int k = 1; k <= n - 1; k++) if (!vals[k]) return pbody;
 
     /* the derivative chain in terms of pbody: D_1 = p, D_{k+1} = p d/dy(D_k) */
-    Expr** D = malloc((size_t)n * sizeof(Expr*));
+    Expr** D = mth_xmalloc((size_t)n * sizeof(Expr*));
     D[0] = expr_copy(pbody);
     for (int k = 1; k < n - 1; k++)
         D[k] = eval_and_free(ds_call2(SYM_Times, expr_copy(pbody),
                    ds_d(expr_copy(D[k - 1]), expr_new_symbol(Ysym))));
 
     /* the system {D_k(y0) == v_k} and the unknowns {C[2], ..., C[n]} */
-    Expr** eqs  = malloc((size_t)(n - 1) * sizeof(Expr*));
-    Expr** unks = malloc((size_t)(n - 1) * sizeof(Expr*));
+    Expr** eqs  = mth_xmalloc((size_t)(n - 1) * sizeof(Expr*));
+    Expr** unks = mth_xmalloc((size_t)(n - 1) * sizeof(Expr*));
     for (int k = 1; k <= n - 1; k++) {
         Expr* at = ds_subst(expr_copy(D[k - 1]), expr_new_symbol(Ysym), expr_copy((Expr*)y0));
         eqs[k - 1]  = expr_new_function(expr_new_symbol(SYM_Equal),
@@ -829,7 +830,7 @@ Expr** dsolve_autonomous_try(DSolveProblem* P, size_t* nbranch) {
     if (!pb) { ar_memo_add(memo_h); return NULL; }
     g_ar_deadline = mth_cpu_seconds() + 5;
 
-    Expr** out = malloc(nb * sizeof(Expr*));
+    Expr** out = mth_xmalloc(nb * sizeof(Expr*));
     size_t no = 0;
     /* IVP: fit every branch first; once one fits, the branches the conditions cannot
      * fit (the wrong sign of p(y0)) are dropped rather than sent through stage 2 and
@@ -912,8 +913,8 @@ static Expr** ar_implicit_impl(DSolveProblem* P, size_t* nbranch, int mode) {
     const char* yname = P->fun_names[0];
     const char* Ysym  = intern_symbol("DSolve`arY");
 
-    bool* fitted = malloc(nb * sizeof(bool));
-    Expr** out = malloc(nb * sizeof(Expr*));
+    bool* fitted = mth_xmalloc(nb * sizeof(bool));
+    Expr** out = mth_xmalloc(nb * sizeof(Expr*));
     size_t no = 0;
     bool all_elliptic = true;
     for (size_t b = 0; b < nb; b++) {

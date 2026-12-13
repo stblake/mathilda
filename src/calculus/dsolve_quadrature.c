@@ -13,6 +13,7 @@
 #include "../symtab.h"
 #include "../attr.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 Expr** dsolve_quadrature_try(DSolveProblem* P, size_t* nbranch) {
     if (P->nfun != 1 || P->neq != 1) return NULL;
@@ -32,7 +33,7 @@ Expr** dsolve_quadrature_try(DSolveProblem* P, size_t* nbranch) {
     if (ds_has_head(body, SYM_Integrate)) { expr_free(body); return NULL; }
 
     /* + C[1] + C[2] x + ... + C[n] x^(n-1) */
-    Expr** terms = malloc((size_t)(n + 1) * sizeof(Expr*));
+    Expr** terms = mth_xmalloc((size_t)(n + 1) * sizeof(Expr*));
     terms[0] = body;
     for (int k = 0; k < n; k++) {
         if (k == 0) terms[k + 1] = ds_const(1);
@@ -42,7 +43,7 @@ Expr** dsolve_quadrature_try(DSolveProblem* P, size_t* nbranch) {
     Expr* full = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), terms, (size_t)(n + 1)));
     free(terms);
 
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = full;
     *nbranch = 1;
     return out;

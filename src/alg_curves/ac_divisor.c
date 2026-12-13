@@ -44,6 +44,7 @@
 #include "eval.h"
 #include "parse.h"
 #include "symtab.h"
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* ------------------------------------------------------------------ */
 /*  Places                                                             */
@@ -278,7 +279,7 @@ static Expr* div_canonical(AcCurve* c, const Expr* a, const char* H) {
     AcPlace* P;
     slong n = places_parse(&P, a, c->f, H);
     if (n < 0) return NULL;
-    Expr** rules = malloc((size_t)(n > 0 ? n : 1) * sizeof(Expr*));
+    Expr** rules = mth_xmalloc((size_t)(n > 0 ? n : 1) * sizeof(Expr*));
     size_t k = 0;
     for (slong i = 0; i < n; i++)
         if (P[i].m != 0) rules[k++] = ac_rule(place_key(P + i), expr_new_integer((int64_t)P[i].m));
@@ -488,8 +489,8 @@ static int qe_add(QEchelon* E, fmpq* v) {
         fmpq_inv(c, v + p);
         if (E->len == E->cap) {
             E->cap = E->cap ? 2 * E->cap : 16;
-            E->rows = realloc(E->rows, (size_t)E->cap * sizeof(fmpq*));
-            E->piv = realloc(E->piv, (size_t)E->cap * sizeof(slong));
+            E->rows = mth_xrealloc(E->rows, (size_t)E->cap * sizeof(fmpq*));
+            E->piv = mth_xrealloc(E->piv, (size_t)E->cap * sizeof(slong));
         }
         fmpq* row = _fmpq_vec_init(E->n);
         for (slong j = 0; j < E->n; j++) if (!fmpq_is_zero(v + j)) fmpq_mul(row + j, v + j, c);
@@ -539,7 +540,7 @@ static slong quotient_columns(slong* pick, const fmpq_mat_t N, slong k, const ac
 
 static Expr* form_expr(const fmpq_mat_t N, slong col, slong nm, const slong* mi, const slong* mj,
                        const Expr* x, const Expr* y) {
-    Expr** terms = malloc((size_t)(nm > 0 ? nm : 1) * sizeof(Expr*));
+    Expr** terms = mth_xmalloc((size_t)(nm > 0 ? nm : 1) * sizeof(Expr*));
     size_t nt = 0;
     for (slong k = 0; k < nm; k++) {
         const fmpq* q = fmpq_mat_entry(N, k, col);
@@ -670,7 +671,7 @@ static Expr* rr_basis(AcCurve* c, AcPlace* P, slong np, slong* dim, const char* 
                     return NULL;
                 }
                 Expr* Bexpr = form_expr(NB, pickB, nm, mi, mj, c->x, c->y);
-                Expr** items = malloc((size_t)(l > 0 ? l : 1) * sizeof(Expr*));
+                Expr** items = mth_xmalloc((size_t)(l > 0 ? l : 1) * sizeof(Expr*));
                 for (slong t = 0; t < l; t++) {
                     Expr* A = form_expr(NA, pk[t], nm, mi, mj, c->x, c->y);
                     items[t] = ac_eval(ac_fn(SYM_Cancel, 1,

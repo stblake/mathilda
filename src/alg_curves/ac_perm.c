@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "sym_names.h"
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 void ac_perm_mul(uint32_t* r, const uint32_t* a, const uint32_t* b, uint32_t n) {
     for (uint32_t i = 0; i < n; i++) r[i] = b[a[i]];
@@ -29,7 +30,7 @@ int ac_perm_is_identity(const uint32_t* a, uint32_t n) {
 
 int ac_perm_is_valid(const uint32_t* a, uint32_t n) {
     if (n == 0) return 1;
-    unsigned char* seen = calloc(n, 1);
+    unsigned char* seen = mth_xcalloc(n, 1);
     if (!seen) return 0;
     int ok = 1;
     for (uint32_t i = 0; i < n && ok; i++) {
@@ -42,8 +43,8 @@ int ac_perm_is_valid(const uint32_t* a, uint32_t n) {
 
 int ac_perm_group_transitive(const uint32_t* const* gens, size_t k, uint32_t n) {
     if (n <= 1) return 1;
-    unsigned char* seen = calloc(n, 1);
-    uint32_t* queue = malloc(n * sizeof(uint32_t));
+    unsigned char* seen = mth_xcalloc(n, 1);
+    uint32_t* queue = mth_xmalloc(n * sizeof(uint32_t));
     if (!seen || !queue) { free(seen); free(queue); return 0; }
     uint32_t head = 0, tail = 0, count = 1;
     seen[0] = 1;
@@ -62,7 +63,7 @@ int ac_perm_group_transitive(const uint32_t* const* gens, size_t k, uint32_t n) 
 
 uint32_t ac_perm_cycle_count(const uint32_t* a, uint32_t n) {
     if (n == 0) return 0;
-    unsigned char* seen = calloc(n, 1);
+    unsigned char* seen = mth_xcalloc(n, 1);
     if (!seen) return 0;
     uint32_t cycles = 0;
     for (uint32_t i = 0; i < n; i++) {
@@ -75,9 +76,9 @@ uint32_t ac_perm_cycle_count(const uint32_t* a, uint32_t n) {
 }
 
 Expr* ac_perm_to_cycles(const uint32_t* a, uint32_t n) {
-    unsigned char* seen = n ? calloc(n, 1) : NULL;
-    Expr** cyc = n ? malloc(n * sizeof(Expr*)) : NULL;
-    Expr** pts = n ? malloc(n * sizeof(Expr*)) : NULL;
+    unsigned char* seen = n ? mth_xcalloc(n, 1) : NULL;
+    Expr** cyc = n ? mth_xmalloc(n * sizeof(Expr*)) : NULL;
+    Expr** pts = n ? mth_xmalloc(n * sizeof(Expr*)) : NULL;
     size_t nc = 0;
     for (uint32_t i = 0; i < n; i++) {
         if (seen[i] || a[i] == i) { seen[i] = 1; continue; }

@@ -31,6 +31,7 @@
 #include <string.h>
 
 #include "eval.h"
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 typedef struct {
     slong   d3;             /* d - 3                                         */
@@ -226,9 +227,9 @@ static Expr* prop_differentials(AcCurve* c, Expr* const* r, size_t n) {
     ac_bpoly_deriv_y(fy, c->f);
     Expr* fye = ac_bpoly_to_expr(fy, c->x, c->y);
     ac_bpoly_clear(fy);
-    Expr** out = malloc((size_t)dim * sizeof(Expr*));
+    Expr** out = mth_xmalloc((size_t)dim * sizeof(Expr*));
     for (slong col = 0; col < dim; col++) {
-        Expr** terms = malloc((size_t)nm * sizeof(Expr*));
+        Expr** terms = mth_xmalloc((size_t)nm * sizeof(Expr*));
         size_t nt = 0;
         for (slong k = 0; k < nm; k++) {
             const fmpq* q = fmpq_mat_entry(N, k, col);
@@ -264,9 +265,9 @@ static Expr* prop_adjoints(AcCurve* c, Expr* const* r, size_t n) {
     slong dim = adjoint_space(c->f, m, N, &mi, &mj, &nm);
     Expr* res = NULL;
     if (dim >= 0) {
-        Expr** out = malloc((size_t)(dim > 0 ? dim : 1) * sizeof(Expr*));
+        Expr** out = mth_xmalloc((size_t)(dim > 0 ? dim : 1) * sizeof(Expr*));
         for (slong col = 0; col < dim; col++) {
-            Expr** terms = malloc((size_t)nm * sizeof(Expr*));
+            Expr** terms = mth_xmalloc((size_t)nm * sizeof(Expr*));
             size_t nt = 0;
             for (slong k = 0; k < nm; k++) {
                 const fmpq* q = fmpq_mat_entry(N, k, col);

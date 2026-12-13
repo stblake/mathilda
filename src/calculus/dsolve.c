@@ -29,6 +29,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* ---- method table (extended per milestone) ---- */
 typedef enum {
@@ -424,7 +425,7 @@ static Expr* ds_generated_parameters_function(Expr* res, bool* handled) {
     if (!fn || fn->type == EXPR_SYMBOL) { if (fn) expr_free(fn); return NULL; }
     *handled = true;
     Expr* gp = expr_new_symbol(intern_symbol("DSolve`Private`gp"));
-    Expr** a = malloc(sizeof(Expr*) * argc);
+    Expr** a = mth_xmalloc(sizeof(Expr*) * argc);
     for (size_t i = 0; i < argc; i++)
         a[i] = (i == at)
             ? expr_new_function(expr_new_symbol(SYM_Rule),

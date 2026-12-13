@@ -20,6 +20,7 @@
 #include "../common.h"
 #include "integrate.h"      /* g_integrate_quiet */
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* Extract the RHS of {{p[x] -> expr}} (applied form). */
 static Expr* extract_applied(Expr* r, const char* pfun) {
@@ -52,7 +53,7 @@ static Expr* reduce_order_inert(DSolveProblem* P, Expr* pbody, const char* xvar)
     Expr* pe = head_is(pbody, SYM_Plus) ? expr_copy(pbody)
              : eval_and_free(ds_call1("Expand", expr_copy(pbody)));
     size_t nt = head_is(pe, SYM_Plus) ? pe->data.function.arg_count : 1;
-    Expr** parts = malloc((nt + 1) * sizeof(Expr*));
+    Expr** parts = mth_xmalloc((nt + 1) * sizeof(Expr*));
     for (size_t i = 0; i < nt; i++) {
         Expr* t = (nt == 1 && !head_is(pe, SYM_Plus)) ? expr_copy(pe)
                                                        : expr_copy(pe->data.function.args[i]);
@@ -61,8 +62,8 @@ static Expr* reduce_order_inert(DSolveProblem* P, Expr* pbody, const char* xvar)
         Expr* g = t;
         if (head_is(t, SYM_Times)) {
             size_t n = t->data.function.arg_count, nk = 0, ng = 0;
-            Expr** ka = malloc(n * sizeof(Expr*));
-            Expr** ga = malloc(n * sizeof(Expr*));
+            Expr** ka = mth_xmalloc(n * sizeof(Expr*));
+            Expr** ga = mth_xmalloc(n * sizeof(Expr*));
             for (size_t j = 0; j < n; j++) {
                 Expr* f = t->data.function.args[j];
                 if (!ds_contains(f, intern_symbol(xvar))) ka[nk++] = expr_copy(f);
@@ -93,7 +94,7 @@ static Expr* reduce_order_inert(DSolveProblem* P, Expr* pbody, const char* xvar)
 
 static Expr** reduce_order_wrap(Expr* body, size_t* nbranch) {
     if (!body) return NULL;
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = body;
     *nbranch = 1;
     return out;
@@ -169,7 +170,7 @@ Expr** dsolve_reduce_order_try(DSolveProblem* P, size_t* nbranch) {
     if (!intok) { expr_free(yint); return NULL; }
     Expr* body = eval_and_free(ds_call2(SYM_Plus, yint, ds_const(2)));
 
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = body;
     *nbranch = 1;
     return out;

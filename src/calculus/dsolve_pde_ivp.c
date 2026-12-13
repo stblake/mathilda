@@ -32,6 +32,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 #define PV_MAX_IND 4
 #define PV_MAX_COND 4
@@ -323,7 +324,7 @@ static bool pv_exp_split(const Expr* u0, Expr** c0, Expr** expo) {
     }
     if (!pv_head_is(u0, SYM_Times)) return false;
     size_t n = u0->data.function.arg_count;
-    Expr** rest = malloc(sizeof(Expr*) * n);
+    Expr** rest = mth_xmalloc(sizeof(Expr*) * n);
     Expr* P = NULL; size_t w = 0;
     for (size_t i = 0; i < n; i++) {
         const Expr* f = u0->data.function.args[i];
@@ -379,7 +380,7 @@ static Expr* pv_exppoly(const DSolveProblem* P, const Expr* R, const PVIvp* I) {
     if (ok) {
         /* Phi = c0 Exp[sum th_m[t] mono_m] */
         const char* th[PV_MAX_MONO];
-        Expr** sum = malloc(sizeof(Expr*) * (size_t)nm);
+        Expr** sum = mth_xmalloc(sizeof(Expr*) * (size_t)nm);
         for (int m = 0; m < nm; m++) {
             char nm_[32]; snprintf(nm_, sizeof nm_, "DSolve`pvE%d", m);
             th[m] = intern_symbol(nm_);
@@ -398,7 +399,7 @@ static Expr* pv_exppoly(const DSolveProblem* P, const Expr* R, const PVIvp* I) {
          * matching each term's spatial part. */
         size_t qn = pv_head_is(Q, SYM_Plus) ? Q->data.function.arg_count : 1;
         Expr* const* qt = pv_head_is(Q, SYM_Plus) ? Q->data.function.args : &Q;
-        Expr** grp = calloc((size_t)nm, sizeof(Expr*));
+        Expr** grp = mth_xcalloc((size_t)nm, sizeof(Expr*));
         bool closes = true;
         for (size_t i = 0; i < qn && closes; i++) {
             Expr* coef = expr_copy(qt[i]);
@@ -423,7 +424,7 @@ static Expr* pv_exppoly(const DSolveProblem* P, const Expr* R, const PVIvp* I) {
             if (coef) expr_free(coef);
         }
         /* solve the groups triangularly: each grp[m] == 0 for theta_m' */
-        Expr** solved = calloc((size_t)nm, sizeof(Expr*));
+        Expr** solved = mth_xcalloc((size_t)nm, sizeof(Expr*));
         int nsolved = 0;
         for (int pass = 0; pass < nm && closes && nsolved < nm; pass++) {
             for (int m = 0; m < nm && closes; m++) {
@@ -455,7 +456,7 @@ static Expr* pv_exppoly(const DSolveProblem* P, const Expr* R, const PVIvp* I) {
             }
         }
         if (closes && nsolved == nm) {
-            Expr** s2 = malloc(sizeof(Expr*) * (size_t)nm);
+            Expr** s2 = mth_xmalloc(sizeof(Expr*) * (size_t)nm);
             for (int m = 0; m < nm; m++) s2[m] = pv_f2(SYM_Times, expr_copy(solved[m]), expr_copy(mono[m]));
             out = pv_ev(pv_f2(SYM_Times, expr_copy(c0), pv_f2(SYM_Power, pv_sym(SYM_E),
                         expr_new_function(pv_sym(SYM_Plus), s2, (size_t)nm))));
@@ -498,7 +499,7 @@ static Expr* pv_assume(const DSolveProblem* P) {
     if (P->assumptions) return expr_copy(P->assumptions);
     const char* ps[32]; size_t np = 0;
     for (size_t e = 0; e < P->neq; e++) pv_params(P, P->eq_residuals[e], ps, &np, 32);
-    Expr** c = malloc(sizeof(Expr*) * (np + P->nind + 1));
+    Expr** c = mth_xmalloc(sizeof(Expr*) * (np + P->nind + 1));
     size_t w = 0;
     /* the variables on the half-line domain, then the parameters */
     for (size_t k = 0; k < P->nind; k++)

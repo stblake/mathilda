@@ -24,6 +24,7 @@
 #include "../symtab.h"
 #include "../attr.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* head[a,b,c] built and evaluated; a,b,c consumed. */
 static Expr* ev3(const char* head, Expr* a, Expr* b, Expr* c) {
@@ -244,14 +245,14 @@ static Expr** bern_core(DSolveProblem* P, size_t* nbranch, bool expanded) {
         Expr* bneg = eval_and_free(ds_call2(SYM_Times, expr_new_integer(-1), expr_copy(body)));
         bool okp = ds_branch_num_ok(P, bpos), okn = ds_branch_num_ok(P, bneg);
         if (okp && !okn) {
-            out = malloc(sizeof(Expr*)); out[0] = bpos; expr_free(bneg); *nbranch = 1;
+            out = mth_xmalloc(sizeof(Expr*)); out[0] = bpos; expr_free(bneg); *nbranch = 1;
         } else if (okn && !okp) {
-            out = malloc(sizeof(Expr*)); out[0] = bneg; expr_free(bpos); *nbranch = 1;
+            out = mth_xmalloc(sizeof(Expr*)); out[0] = bneg; expr_free(bpos); *nbranch = 1;
         } else {
-            out = malloc(2 * sizeof(Expr*)); out[0] = bpos; out[1] = bneg; *nbranch = 2;
+            out = mth_xmalloc(2 * sizeof(Expr*)); out[0] = bpos; out[1] = bneg; *nbranch = 2;
         }
     } else {
-        out = malloc(sizeof(Expr*));
+        out = mth_xmalloc(sizeof(Expr*));
         out[0] = body;
         *nbranch = 1;
     }

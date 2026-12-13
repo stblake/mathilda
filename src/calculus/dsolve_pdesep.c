@@ -41,6 +41,7 @@
 #include "../attr.h"
 #include <stdlib.h>
 #include <stdio.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 static Expr* mul(Expr* a, Expr* b) { return eval_and_free(ds_call2(SYM_Times, a, b)); }
 static Expr* add(Expr* a, Expr* b) { return eval_and_free(ds_call2(SYM_Plus, a, b)); }
@@ -215,7 +216,7 @@ Expr** dsolve_pdesep_solve(DSolveProblem* P) {
     Expr* body = mul(Xbody, Ybody);
     body = ds_subst(body, expr_new_symbol(lam), ds_const(lam_index));
 
-    Expr** bodies = malloc(sizeof(Expr*));
+    Expr** bodies = mth_xmalloc(sizeof(Expr*));
     bodies[0] = body;
     return bodies;
 }

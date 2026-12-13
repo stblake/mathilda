@@ -66,6 +66,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* ---- small evaluated builders (args consumed, result owned) ---- */
 static Expr* T2(Expr* a, Expr* b) { return eval_and_free(ds_call2(SYM_Times, a, b)); }
@@ -155,8 +156,8 @@ static Expr* of_build_ansatz(const char* x, int poly_deg, Expr* factors,
             if (df >= 1) total += (size_t)(pole_order * df);
         }
     }
-    Expr** U = malloc(total * sizeof(Expr*));
-    Expr** terms = malloc(total * sizeof(Expr*));
+    Expr** U = mth_xmalloc(total * sizeof(Expr*));
+    Expr** terms = mth_xmalloc(total * sizeof(Expr*));
     size_t nU = 0, nt = 0;
 
     for (int j = 0; j <= poly_deg; j++) {
@@ -211,11 +212,11 @@ static Expr* of_riccati_residual(Expr** a, int n, const Expr* r, const char* x) 
 /* Exact right-division of monic L (a[0..n], a[n]=1) by (D - r).  Returns q[0..n-1]
  * (malloc'd) and, via *rho_out, the remainder (== the Riccati residual). */
 static Expr** of_divide(Expr** a, int n, const Expr* r, const char* x, Expr** rho_out) {
-    Expr** rd = malloc((size_t)n * sizeof(Expr*));
+    Expr** rd = mth_xmalloc((size_t)n * sizeof(Expr*));
     rd[0] = expr_copy((Expr*)r);
     for (int i = 1; i < n; i++) rd[i] = ds_d(expr_copy(rd[i-1]), expr_new_symbol(x));
 
-    Expr** q = malloc((size_t)n * sizeof(Expr*));
+    Expr** q = mth_xmalloc((size_t)n * sizeof(Expr*));
     q[n-1] = expr_copy(a[n]);
     for (int m = n-1; m >= 1; m--) {
         Expr* s = expr_copy(a[m]);
@@ -324,7 +325,7 @@ static Expr* of_find_factor(Expr** a, int n, const char* x) {
             Expr* clist = fn2("CoefficientList", num, expr_new_symbol(x));
             if (clist && head_is(clist, SYM_List)) {
                 size_t nc = clist->data.function.arg_count;
-                Expr** eqs = malloc((nc ? nc : 1) * sizeof(Expr*));
+                Expr** eqs = mth_xmalloc((nc ? nc : 1) * sizeof(Expr*));
                 size_t ne = 0;
                 for (size_t i = 0; i < nc; i++) {
                     Expr* co = clist->data.function.args[i];
@@ -334,7 +335,7 @@ static Expr* of_find_factor(Expr** a, int n, const char* x) {
                 }
                 Expr* eqlist = expr_new_function(expr_new_symbol(SYM_List), eqs, ne);
                 free(eqs);
-                Expr** vs = malloc((nu ? nu : 1) * sizeof(Expr*));
+                Expr** vs = mth_xmalloc((nu ? nu : 1) * sizeof(Expr*));
                 for (size_t i = 0; i < nu; i++) vs[i] = expr_copy(unk[i]);
                 Expr* varlist = expr_new_function(expr_new_symbol(SYM_List), vs, nu);
                 free(vs);
@@ -379,7 +380,7 @@ static Expr* of_find_factor(Expr** a, int n, const char* x) {
  * powers.  The candidate is never trusted: of_left_divide's remainder is the
  * exact acceptance test. */
 static Expr** of_adjoint(Expr** a, int n, const char* x) {
-    Expr** b = malloc((size_t)(n + 1) * sizeof(Expr*));
+    Expr** b = mth_xmalloc((size_t)(n + 1) * sizeof(Expr*));
     for (int j = 0; j <= n; j++) {
         Expr* s = expr_new_integer(0);
         for (int k = j; k <= n; k++) {
@@ -398,7 +399,7 @@ static Expr** of_adjoint(Expr** a, int n, const char* x) {
  *   q_{n-1} = a_n,   q_{m-1} = a_m - q_m' - s q_m   (m = n-1 .. 1),
  * with remainder rho = a_0 - q_0' - s q_0.  Returns q[0..n-1] (malloc'd). */
 static Expr** of_left_divide(Expr** a, int n, const Expr* s, const char* x, Expr** rho_out) {
-    Expr** q = malloc((size_t)n * sizeof(Expr*));
+    Expr** q = mth_xmalloc((size_t)n * sizeof(Expr*));
     q[n-1] = expr_copy(a[n]);
     for (int m = n-1; m >= 1; m--)
         q[m-1] = ds_simplify(Sub(Sub(expr_copy(a[m]),
@@ -424,7 +425,7 @@ static Expr** of_monic_coeffs(DSolveProblem* P, int* order, Expr** forcing_out) 
         expr_free(g);
         return NULL;
     }
-    Expr** a = malloc((size_t)(n + 1) * sizeof(Expr*));
+    Expr** a = mth_xmalloc((size_t)(n + 1) * sizeof(Expr*));
     for (int k = 0; k <= n; k++)
         a[k] = ds_simplify(T2(expr_copy(c[k]), Powi(expr_copy(c[n]), -1)));
     if (forcing_out)
@@ -440,7 +441,7 @@ static Expr** of_monic_coeffs(DSolveProblem* P, int* order, Expr** forcing_out) 
  * solution body in a fresh function, or NULL.  `rhs` borrowed (NULL = 0). */
 static Expr* of_solve_quotient(Expr** q, int m, const Expr* rhs, const char* xvar,
                                const char* zf) {
-    Expr** terms = malloc((size_t)(m + 1) * sizeof(Expr*));
+    Expr** terms = mth_xmalloc((size_t)(m + 1) * sizeof(Expr*));
     for (int j = 0; j <= m; j++)
         terms[j] = ds_call2(SYM_Times, expr_copy(q[j]), ds_make_funcapp(zf, j, xvar));
     Expr* lhs = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), terms, (size_t)(m + 1)));
@@ -598,7 +599,7 @@ static Expr* of_peel_left(Expr** a, int n, const Expr* s, const Expr* gg, const 
     if (z && !of_basis_elementary(z)) { expr_free(z); z = NULL; }
     if (z) {
         /* fundamental set of Q from the C[k] coefficients of its general solution */
-        Expr** basis = malloc((size_t)(n - 1) * sizeof(Expr*));
+        Expr** basis = mth_xmalloc((size_t)(n - 1) * sizeof(Expr*));
         int nb = 0; bool ok = true;
         for (int i = 1; i <= n - 1 && ok; i++) {
             Expr* bi = eval_and_free(ds_call2("Coefficient", expr_copy(z), ds_const(i)));
@@ -680,7 +681,7 @@ Expr** dsolve_operfactor_try(DSolveProblem* P, size_t* nbranch) {
     if (gg) expr_free(gg);
     if (!body) return NULL;
 
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = body;
     *nbranch = 1;
     return out;
@@ -699,7 +700,7 @@ static Expr* dfactor_first_order(const Expr* r) {
 
 /* Inert operator  Sum_{j=0}^{m} a[j] Dx^j  (the irreducible remainder of order m). */
 static Expr* dfactor_remainder(Expr** a, int m) {
-    Expr** terms = malloc((size_t)(m + 1) * sizeof(Expr*));
+    Expr** terms = mth_xmalloc((size_t)(m + 1) * sizeof(Expr*));
     for (int j = 0; j <= m; j++)
         terms[j] = ds_call2(SYM_Times, expr_copy(a[j]),
                        expr_new_function(expr_new_symbol(SYM_Power),
@@ -721,13 +722,13 @@ static Expr* builtin_dsolve_dfactor(Expr* res) {
     if (!a) return NULL;
 
     size_t cap = 8, nf = 0, nl = 0;
-    Expr** facs = malloc(cap * sizeof(Expr*));
-    Expr** lefts = malloc((size_t)(n + 1) * sizeof(Expr*));   /* outermost-first */
+    Expr** facs = mth_xmalloc(cap * sizeof(Expr*));
+    Expr** lefts = mth_xmalloc((size_t)(n + 1) * sizeof(Expr*));   /* outermost-first */
     int cur = n;
     while (cur >= 1) {
         if (cur == 1) {                                  /* Dx + a[0] = Dx - (-a[0]) */
             Expr* r = Sub(expr_new_integer(0), expr_copy(a[0]));
-            if (nf == cap) { cap *= 2; facs = realloc(facs, cap * sizeof(Expr*)); }
+            if (nf == cap) { cap *= 2; facs = mth_xrealloc(facs, cap * sizeof(Expr*)); }
             facs[nf++] = dfactor_first_order(r);
             expr_free(r);
             for (int k = 0; k <= cur; k++) expr_free(a[k]);
@@ -736,7 +737,7 @@ static Expr* builtin_dsolve_dfactor(Expr* res) {
         }
         Expr* r = of_find_factor(a, cur, xvar);
         if (r) {
-            if (nf == cap) { cap *= 2; facs = realloc(facs, cap * sizeof(Expr*)); }
+            if (nf == cap) { cap *= 2; facs = mth_xrealloc(facs, cap * sizeof(Expr*)); }
             facs[nf++] = dfactor_first_order(r);
             Expr* rho; Expr** q = of_divide(a, cur, r, xvar, &rho); expr_free(rho);
             expr_free(r);
@@ -771,12 +772,12 @@ static Expr* builtin_dsolve_dfactor(Expr* res) {
         cur -= 1;
     }
     if (a && cur >= 2) {                                 /* append irreducible remainder */
-        if (nf == cap) { cap *= 2; facs = realloc(facs, cap * sizeof(Expr*)); }
+        if (nf == cap) { cap *= 2; facs = mth_xrealloc(facs, cap * sizeof(Expr*)); }
         facs[nf++] = dfactor_remainder(a, cur);
     }
     if (a) { for (int k = 0; k <= cur; k++) expr_free(a[k]); free(a); }
     while (nl > 0) {                                     /* outermost last */
-        if (nf == cap) { cap *= 2; facs = realloc(facs, cap * sizeof(Expr*)); }
+        if (nf == cap) { cap *= 2; facs = mth_xrealloc(facs, cap * sizeof(Expr*)); }
         facs[nf++] = lefts[--nl];
     }
     free(lefts);

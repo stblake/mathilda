@@ -29,6 +29,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <math.h>               /* isnan / isfinite / NAN: numeric verify probe */
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* ds_has_undefined_function is public (declared in dsolve_common.h): kovacic's
  * forcing closure needs it to accept an arbitrary-forcing VoP integral. */
@@ -227,7 +228,7 @@ Expr* ds_delist(Expr* e) {
     size_t n = e->data.function.arg_count; bool any = false;
     for (size_t i = 0; i < n; i++) if (is_packed_list(e->data.function.args[i])) any = true;
     if (!any) return e;
-    Expr** args = malloc(n * sizeof(Expr*));
+    Expr** args = mth_xmalloc(n * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) args[i] = ds_delist(expr_copy(e->data.function.args[i]));
     Expr* r = expr_new_function(expr_new_symbol(SYM_List), args, n); free(args); expr_free(e);
     return r;
@@ -289,7 +290,7 @@ static Expr* ds_normalize_derivs(const Expr* e) {
         return eval_and_free(expr_copy((Expr*)e));
     Expr* nh = ds_normalize_derivs(h);
     size_t n = e->data.function.arg_count;
-    Expr** args = malloc(n * sizeof(Expr*));
+    Expr** args = mth_xmalloc(n * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) args[i] = ds_normalize_derivs(e->data.function.args[i]);
     Expr* r = expr_new_function(nh, args, n);
     free(args);
@@ -305,7 +306,7 @@ static void ds_collect_consts(const Expr* e, Expr*** list, size_t* n) {
     if (h->type == EXPR_SYMBOL && h->data.symbol.name == SYM_C
         && e->data.function.arg_count == 1) {
         for (size_t i = 0; i < *n; i++) if (expr_eq((*list)[i], e)) return;
-        *list = realloc(*list, (*n + 1) * sizeof(Expr*));
+        *list = mth_xrealloc(*list, (*n + 1) * sizeof(Expr*));
         (*list)[(*n)++] = expr_copy((Expr*)e);
         return;
     }
@@ -326,7 +327,7 @@ Expr* ds_rename_param(const Expr* e, const char* head) {
             (Expr*[]){ ds_rename_param(e->data.function.args[0], head) }, 1);
     Expr* nh = ds_rename_param(h, head);
     size_t n = e->data.function.arg_count;
-    Expr** args = malloc(n * sizeof(Expr*));
+    Expr** args = mth_xmalloc(n * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) args[i] = ds_rename_param(e->data.function.args[i], head);
     Expr* r = expr_new_function(nh, args, n);
     free(args);
@@ -377,7 +378,7 @@ static Expr* ds_sym_consts_rec(const Expr* e, bool forward) {
         return expr_new_symbol(intern_symbol(nm));
     }
     Expr* nh = ds_sym_consts_rec(h, forward);
-    Expr** args = malloc((n ? n : 1) * sizeof(Expr*));
+    Expr** args = mth_xmalloc((n ? n : 1) * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) args[i] = ds_sym_consts_rec(e->data.function.args[i], forward);
     Expr* r = expr_new_function(nh, args, n);
     free(args);
@@ -403,7 +404,7 @@ Expr* ds_expand_power_exponents(const Expr* e) {
         return eval_and_free(ds_call2(SYM_Power, b, x));
     }
     Expr* nh = ds_expand_power_exponents(h);
-    Expr** args = malloc((n ? n : 1) * sizeof(Expr*));
+    Expr** args = mth_xmalloc((n ? n : 1) * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) args[i] = ds_expand_power_exponents(e->data.function.args[i]);
     Expr* r = expr_new_function(nh, args, n);
     free(args);
@@ -419,8 +420,8 @@ static Expr* ds_sqrt_split(Expr* R) {           /* Sqrt[R] rewritten; R consumed
     if (!head_is(fl, SYM_List)) { expr_free(fl);
         return expr_new_function(expr_new_symbol(SYM_Sqrt), (Expr*[]){ R }, 1); }
     size_t nf = fl->data.function.arg_count;
-    Expr** outf = malloc((nf + 1) * sizeof(Expr*)); size_t no = 0;
-    Expr** inf  = malloc((nf + 1) * sizeof(Expr*)); size_t ni = 0;
+    Expr** outf = mth_xmalloc((nf + 1) * sizeof(Expr*)); size_t no = 0;
+    Expr** inf  = mth_xmalloc((nf + 1) * sizeof(Expr*)); size_t ni = 0;
     bool ok = true;
     for (size_t i = 0; i < nf && ok; i++) {
         Expr* pr = fl->data.function.args[i];
@@ -473,7 +474,7 @@ static Expr* ds_sqrt_extract_rec(const Expr* e, const Expr* half) {
         && expr_eq(e->data.function.args[1], half))
         return ds_sqrt_split(ds_sqrt_extract_rec(e->data.function.args[0], half));
     size_t n = e->data.function.arg_count;
-    Expr** a = malloc((n ? n : 1) * sizeof(Expr*));
+    Expr** a = mth_xmalloc((n ? n : 1) * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) a[i] = ds_sqrt_extract_rec(e->data.function.args[i], half);
     Expr* r = expr_new_function(expr_copy(e->data.function.head), a, n);
     free(a);
@@ -583,7 +584,7 @@ static void ds_flatten_items(Expr* e, Expr*** items, size_t* n, size_t* cap) {
             ds_flatten_items(e->data.function.args[i], items, n, cap);
         return;
     }
-    if (*n == *cap) { *cap *= 2; *items = realloc(*items, *cap * sizeof(Expr*)); }
+    if (*n == *cap) { *cap *= 2; *items = mth_xrealloc(*items, *cap * sizeof(Expr*)); }
     (*items)[(*n)++] = e;
 }
 
@@ -651,7 +652,7 @@ static bool dsolve_parse_impl(Expr* res, DSolveProblem* P) {
     Expr* vars = A[2];
     if (vars->type == EXPR_SYMBOL) {
         P->nind = 1;
-        P->ind_names = malloc(sizeof(char*));
+        P->ind_names = mth_xmalloc(sizeof(char*));
         P->ind_names[0] = vars->data.symbol.name;
     } else if (head_is(vars, SYM_List)) {
         size_t nv = vars->data.function.arg_count;
@@ -659,14 +660,14 @@ static bool dsolve_parse_impl(Expr* res, DSolveProblem* P) {
         if (nv == 3 && vi[0]->type == EXPR_SYMBOL && !ds_three_vars(vi, A[0], A[1])) {
             /* {x, xmin, xmax} : single ODE variable with a range */
             P->nind = 1;
-            P->ind_names = malloc(sizeof(char*));
+            P->ind_names = mth_xmalloc(sizeof(char*));
             P->ind_names[0] = vi[0]->data.symbol.name;
             P->xmin = expr_copy(vi[1]);
             P->xmax = expr_copy(vi[2]);
         } else {
             /* list of independent variables (PDE when >= 2) */
             P->nind = nv;
-            P->ind_names = malloc(nv * sizeof(char*));
+            P->ind_names = mth_xmalloc(nv * sizeof(char*));
             for (size_t i = 0; i < nv; i++) {
                 Expr* it = vi[i];
                 if (it->type == EXPR_SYMBOL) P->ind_names[i] = it->data.symbol.name;
@@ -687,10 +688,10 @@ static bool dsolve_parse_impl(Expr* res, DSolveProblem* P) {
     Expr* funcs = A[1];
     Expr** fi; size_t nfun; bool own_fi = false;
     if (head_is(funcs, SYM_List)) { nfun = funcs->data.function.arg_count; fi = funcs->data.function.args; }
-    else { nfun = 1; fi = malloc(sizeof(Expr*)); fi[0] = funcs; own_fi = true; }
+    else { nfun = 1; fi = mth_xmalloc(sizeof(Expr*)); fi[0] = funcs; own_fi = true; }
     if (nfun == 0) { if (own_fi) free(fi); return false; }
     P->nfun = nfun;
-    P->fun_names = malloc(nfun * sizeof(char*));
+    P->fun_names = mth_xmalloc(nfun * sizeof(char*));
     for (size_t k = 0; k < nfun; k++) {
         Expr* it = fi[k];
         if (it->type == EXPR_SYMBOL) P->fun_names[k] = it->data.symbol.name;
@@ -712,17 +713,17 @@ static bool dsolve_parse_impl(Expr* res, DSolveProblem* P) {
      * dropped, so its conditions were never fitted and C[k] leaked into an IVP
      * answer (Nasser, 2026-11-03). */
     size_t nitems = 0, cap = 4;
-    Expr** items = malloc(cap * sizeof(Expr*));
+    Expr** items = mth_xmalloc(cap * sizeof(Expr*));
     ds_flatten_items(A[0], &items, &nitems, &cap);
 
     /* Normalize each item (D -> Derivative). */
-    Expr** norm = malloc((nitems ? nitems : 1) * sizeof(Expr*));
+    Expr** norm = mth_xmalloc((nitems ? nitems : 1) * sizeof(Expr*));
     for (size_t i = 0; i < nitems; i++) norm[i] = ds_normalize_derivs(items[i]);
     free(items);
 
-    P->max_order = calloc(nfun ? nfun : 1, sizeof(int));
-    P->eq_residuals = malloc((nitems ? nitems : 1) * sizeof(Expr*));
-    P->conds = malloc((nitems ? nitems : 1) * sizeof(DSolveCond));
+    P->max_order = mth_xcalloc(nfun ? nfun : 1, sizeof(int));
+    P->eq_residuals = mth_xmalloc((nitems ? nitems : 1) * sizeof(Expr*));
+    P->conds = mth_xmalloc((nitems ? nitems : 1) * sizeof(DSolveCond));
     P->neq = 0; P->ncond = 0;
 
     for (size_t i = 0; i < nitems; i++) {
@@ -1334,7 +1335,7 @@ static DsIdTerm ds_id_read(const Expr* t) {
         if (k) { r.kind = k; kidx = i; break; }
     }
     if (!r.kind) return r;
-    r.rest = malloc((n ? n : 1) * sizeof(Expr*));
+    r.rest = mth_xmalloc((n ? n : 1) * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) {
         if (i == kidx) continue;
         if (i == 0 && ds_is_number(fs[i])) { r.coef = fs[i]; continue; }
@@ -1364,7 +1365,7 @@ static bool ds_id_coef_rel(const DsIdTerm* a, const DsIdTerm* b, int sgn) {
 /* coef * rest * extra, evaluated; extra consumed (may be NULL). */
 static Expr* ds_id_rebuild(const DsIdTerm* a, Expr* extra) {
     size_t n = a->nrest + 2;
-    Expr** fs = malloc(n * sizeof(Expr*));
+    Expr** fs = mth_xmalloc(n * sizeof(Expr*));
     size_t k = 0;
     if (a->coef) fs[k++] = expr_copy((Expr*)a->coef);
     for (size_t i = 0; i < a->nrest; i++) fs[k++] = expr_copy((Expr*)a->rest[i]);
@@ -1378,9 +1379,9 @@ static Expr* ds_id_rebuild(const DsIdTerm* a, Expr* extra) {
 /* Owned rewrite of one Plus, or NULL when no pair collapses. */
 static Expr* ds_id_collapse_plus(const Expr* e) {
     size_t n = e->data.function.arg_count;
-    DsIdTerm* ts = calloc(n, sizeof(DsIdTerm));
-    bool* used = calloc(n, sizeof(bool));
-    Expr** out = malloc((n ? n : 1) * sizeof(Expr*));
+    DsIdTerm* ts = mth_xcalloc(n, sizeof(DsIdTerm));
+    bool* used = mth_xcalloc(n, sizeof(bool));
+    Expr** out = mth_xmalloc((n ? n : 1) * sizeof(Expr*));
     size_t nout = 0;
     bool any = false;
     for (size_t i = 0; i < n; i++) ts[i] = ds_id_read(e->data.function.args[i]);
@@ -1427,7 +1428,7 @@ static Expr* ds_id_collapse_rw(const Expr* e) {
     for (size_t i = 0; i < n; i++) {
         Expr* r = ds_id_collapse_rw(e->data.function.args[i]);
         if (!r) continue;
-        if (!args) args = calloc(n, sizeof(Expr*));
+        if (!args) args = mth_xcalloc(n, sizeof(Expr*));
         args[i] = r;
     }
     Expr* cur = NULL;
@@ -1507,8 +1508,8 @@ static Expr* ds_explog_node(const Expr* e, const Expr* u) {
     size_t n = head_is(u, SYM_Plus) ? u->data.function.arg_count : 1;
     const Expr* const* ts = head_is(u, SYM_Plus)
         ? (const Expr* const*)u->data.function.args : &u;
-    Expr** fac = malloc((n + 1) * sizeof(Expr*));
-    Expr** rest = malloc((n ? n : 1) * sizeof(Expr*));
+    Expr** fac = mth_xmalloc((n + 1) * sizeof(Expr*));
+    Expr** rest = mth_xmalloc((n ? n : 1) * sizeof(Expr*));
     size_t nf = 0, nr = 0;
     for (size_t i = 0; i < n; i++) {
         Expr* f = ds_explog_log_term(ts[i]);
@@ -1555,7 +1556,7 @@ static Expr* ds_explog_rw(const Expr* e) {
     for (size_t i = 0; i < n; i++) {
         Expr* r = ds_explog_rw(e->data.function.args[i]);
         if (!r) continue;
-        if (!args) args = calloc(n, sizeof(Expr*));
+        if (!args) args = mth_xcalloc(n, sizeof(Expr*));
         args[i] = r;
     }
     Expr* cur = NULL;
@@ -1689,7 +1690,7 @@ static Expr* ds_generic_step_derivative_rw(const Expr* e) {
         Expr* r = ds_generic_step_derivative_rw(e->data.function.args[i]);
         if (!r) continue;
         if (!args) {
-            args = malloc(n * sizeof(Expr*));
+            args = mth_xmalloc(n * sizeof(Expr*));
             for (size_t j = 0; j < n; j++) args[j] = NULL;
         }
         args[i] = r;
@@ -1974,7 +1975,7 @@ static Expr* ds_fit_seq_rec(const DSolveProblem* P, const Expr* cur, size_t c,
 static Expr* ds_fit_sequential(const DSolveProblem* P, const Expr* body,
                                const char* xvar) {
     if (P->ncond == 0) return NULL;
-    bool* used = calloc(P->ncond, sizeof(bool));
+    bool* used = mth_xcalloc(P->ncond, sizeof(bool));
     Expr* r = ds_fit_seq_rec(P, body, 0, xvar, used, false);
     free(used);
     return r;
@@ -2037,7 +2038,7 @@ static Expr* ds_log_to_lg(Expr* e, const Expr* t, const Expr* lg) {
     if (!ds_contains(arg, tn)) return e;
     size_t nf = head_is(arg, SYM_Times) ? arg->data.function.arg_count : 1;
     Expr* const* f = head_is(arg, SYM_Times) ? arg->data.function.args : (Expr* const*)&arg;
-    Expr** cf = malloc(sizeof(Expr*) * nf);
+    Expr** cf = mth_xmalloc(sizeof(Expr*) * nf);
     size_t nc = 0;
     Expr* p = NULL;
     bool ok = true;
@@ -2084,7 +2085,7 @@ static Expr* ds_singular_condition(const Expr* e, const char* xvar, const Expr* 
         const Expr* cs = ser->data.function.args[2];
         int64_t nmin = ser->data.function.args[3]->data.integer;
         size_t nc = cs->data.function.arg_count, cap = 8, n = 0;
-        Expr** eqs = malloc(sizeof(Expr*) * cap);
+        Expr** eqs = mth_xmalloc(sizeof(Expr*) * cap);
         bool have0 = false;
         for (size_t i = 0; i < nc; i++) {
             int64_t num = nmin + (int64_t)i;          /* exponent num/den */
@@ -2097,14 +2098,14 @@ static Expr* ds_singular_condition(const Expr* e, const char* xvar, const Expr* 
             for (size_t k = 0; k < (m ? m : 1); k++) {
                 Expr* ck = m ? expr_copy(cl->data.function.args[k]) : expr_new_integer(0);
                 Expr* rhs = (num == 0 && k == 0) ? expr_copy((Expr*)v) : expr_new_integer(0);
-                if (n == cap) { cap *= 2; eqs = realloc(eqs, sizeof(Expr*) * cap); }
+                if (n == cap) { cap *= 2; eqs = mth_xrealloc(eqs, sizeof(Expr*) * cap); }
                 eqs[n++] = ds_call2(SYM_Equal, ck, rhs);
             }
             if (num == 0) have0 = true;
             expr_free(cl);
         }
         if (!have0 && nmin > 0) {
-            if (n == cap) { cap *= 2; eqs = realloc(eqs, sizeof(Expr*) * cap); }
+            if (n == cap) { cap *= 2; eqs = mth_xrealloc(eqs, sizeof(Expr*) * cap); }
             eqs[n++] = ds_call2(SYM_Equal, expr_new_integer(0), expr_copy((Expr*)v));
         }
         /* Evaluate; drop the equations that hold identically. */
@@ -2189,7 +2190,7 @@ static Expr* ds_rebase_indefinite_integrals(const Expr* e, const char* x, const 
         return expr_new_function(inert, (Expr*[]){ g, lim }, 2);
     }
     size_t n = e->data.function.arg_count;
-    Expr** a = malloc((n ? n : 1) * sizeof(Expr*));
+    Expr** a = mth_xmalloc((n ? n : 1) * sizeof(Expr*));
     for (size_t i = 0; i < n; i++)
         a[i] = ds_rebase_indefinite_integrals(e->data.function.args[i], x, x0, K, changed);
     Expr* out = expr_new_function(expr_copy(e->data.function.head), a, n);
@@ -2239,7 +2240,7 @@ static bool ds_is_fit_integral(const Expr* e) {
 static Expr* ds_activate_fit_integrals_walk(const Expr* e) {
     if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
     size_t n = e->data.function.arg_count;
-    Expr** a = malloc((n ? n : 1) * sizeof(Expr*));
+    Expr** a = mth_xmalloc((n ? n : 1) * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) a[i] = ds_activate_fit_integrals_walk(e->data.function.args[i]);
     Expr* head = ds_is_fit_integral(e) ? expr_new_symbol(SYM_Integrate)
                                        : ds_activate_fit_integrals_walk(e->data.function.head);
@@ -2322,7 +2323,7 @@ static Expr* dsolve_fit_constants_impl(const DSolveProblem* P, const Expr* body,
     if (P->ncond == npar) {
         bool zero_ivp = true;
         const Expr* pt0 = NULL;
-        bool* seen = calloc(npar, sizeof(bool));
+        bool* seen = mth_xcalloc(npar, sizeof(bool));
         for (size_t c = 0; c < P->ncond; c++) {
             const DSolveCond* cd = &P->conds[c];
             int ord = cd->order;
@@ -2343,7 +2344,7 @@ static Expr* dsolve_fit_constants_impl(const DSolveProblem* P, const Expr* body,
              * ICs — returning it would be a wrong answer.  So take the shortcut only
              * when the zeroed body is structurally 0; otherwise fall through to the
              * ordinary constant-fit (params[] left intact via expr_copy above). */
-            Expr** rules = malloc(npar * sizeof(Expr*));
+            Expr** rules = mth_xmalloc(npar * sizeof(Expr*));
             for (size_t k = 0; k < npar; k++)
                 rules[k] = expr_new_function(expr_new_symbol(SYM_Rule),
                               (Expr*[]){ expr_copy(params[k]), expr_new_integer(0) }, 2);
@@ -2361,7 +2362,7 @@ static Expr* dsolve_fit_constants_impl(const DSolveProblem* P, const Expr* body,
     }
 
     size_t eqcap = P->ncond;
-    Expr** eqs = malloc(eqcap * sizeof(Expr*));
+    Expr** eqs = mth_xmalloc(eqcap * sizeof(Expr*));
     size_t neq = 0;
     /* A SeriesData body does not reduce under x->point (SeriesData[x0,x0,{a...}]
      * stays a SeriesData, so the fit equation never exposes a[0]=C[1], a[1]=C[2],
@@ -2425,7 +2426,7 @@ static Expr* dsolve_fit_constants_impl(const DSolveProblem* P, const Expr* body,
                 size_t m = seqs->data.function.arg_count;
                 if (neq + m > eqcap) {
                     eqcap = neq + m + P->ncond;
-                    eqs = realloc(eqs, eqcap * sizeof(Expr*));
+                    eqs = mth_xrealloc(eqs, eqcap * sizeof(Expr*));
                 }
                 for (size_t j = 0; j < m; j++) {
                     eqs[neq++] = seqs->data.function.args[j];
@@ -2597,7 +2598,7 @@ static Expr* dsolve_fit_constants_impl(const DSolveProblem* P, const Expr* body,
 static Expr* dsolve_assemble(const DSolveProblem* P, Expr** bodies, size_t nb) {
     const char* yname = P->fun_names[0];
     const char* xvar = P->ind_names[0];
-    Expr** branches = malloc(nb * sizeof(Expr*));
+    Expr** branches = mth_xmalloc(nb * sizeof(Expr*));
     for (size_t b = 0; b < nb; b++) {
         Expr* body = ds_rename_param(bodies[b], P->param_head);
         Expr* lhs; Expr* rhs;
@@ -2649,7 +2650,7 @@ bool dsolve_analyze_roots(const Expr* poly, const char* var, int degree, DSolveR
     if (sol) expr_free(sol);
     if (!roots) return false;
 
-    Expr** dist = malloc(nd * sizeof(Expr*));
+    Expr** dist = mth_xmalloc(nd * sizeof(Expr*));
     size_t ndist = 0;
     for (size_t i = 0; i < nd; i++) {
         bool dup = false;
@@ -2663,9 +2664,9 @@ bool dsolve_analyze_roots(const Expr* poly, const char* var, int degree, DSolveR
     free(roots);
 
     out->roots = dist; out->ndist = ndist;
-    out->mult = malloc(ndist * sizeof(int));
-    out->im = malloc(ndist * sizeof(Expr*));
-    out->isreal = malloc(ndist * sizeof(bool));
+    out->mult = mth_xmalloc(ndist * sizeof(int));
+    out->im = mth_xmalloc(ndist * sizeof(Expr*));
+    out->isreal = mth_xmalloc(ndist * sizeof(bool));
     out->total = 0;
     for (size_t i = 0; i < ndist; i++) {
         out->mult[i] = poly_root_multiplicity(poly, var, dist[i], degree);
@@ -2684,14 +2685,14 @@ bool dsolve_linear_coeffs(DSolveProblem* P, Expr*** coeffs, Expr** forcing, int*
     const char* xvar = P->ind_names[0];
 
     Expr* Ralg = expr_copy(P->eq_residuals[0]);
-    const char** Dn = malloc((size_t)(n + 1) * sizeof(char*));
+    const char** Dn = mth_xmalloc((size_t)(n + 1) * sizeof(char*));
     for (int k = 0; k <= n; k++) {
         char buf[32]; snprintf(buf, sizeof(buf), "DSolve`D%d", k);
         Dn[k] = intern_symbol(buf);
         Ralg = ds_subst(Ralg, ds_make_funcapp(yname, k, xvar), expr_new_symbol(Dn[k]));
     }
     /* c_k = R_{D_k}; linear iff each is free of every D_j */
-    Expr** c = malloc((size_t)(n + 1) * sizeof(Expr*));
+    Expr** c = mth_xmalloc((size_t)(n + 1) * sizeof(Expr*));
     bool ok = true;
     for (int k = 0; k <= n; k++) {
         c[k] = ds_d(expr_copy(Ralg), expr_new_symbol(Dn[k]));
@@ -2703,7 +2704,7 @@ bool dsolve_linear_coeffs(DSolveProblem* P, Expr*** coeffs, Expr** forcing, int*
         for (int k = 0; k <= n; k++) R0 = ds_subst(R0, expr_new_symbol(Dn[k]), expr_new_integer(0));
         g = eval_and_free(ds_call2(SYM_Times, expr_new_integer(-1), expr_copy(R0)));
         /* verify R == Σ c_k D_k + R0 */
-        Expr** t = malloc((size_t)(n + 1) * sizeof(Expr*));
+        Expr** t = mth_xmalloc((size_t)(n + 1) * sizeof(Expr*));
         for (int k = 0; k <= n; k++)
             t[k] = ds_call2(SYM_Times, expr_copy(c[k]), expr_new_symbol(Dn[k]));
         Expr* lin = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), t, (size_t)(n + 1)));
@@ -2890,9 +2891,9 @@ void dsolve_roots_free(DSolveRoots* r) {
 /* n x n matrix List of dv[k][j], with column `repl` (if >= 0) set to the vector
  * (0, ..., 0, gn). */
 static Expr* vp_matrix(Expr*** dv, size_t n, long repl, const Expr* gn) {
-    Expr** rows = malloc(n * sizeof(Expr*));
+    Expr** rows = mth_xmalloc(n * sizeof(Expr*));
     for (size_t k = 0; k < n; k++) {
-        Expr** cols = malloc(n * sizeof(Expr*));
+        Expr** cols = mth_xmalloc(n * sizeof(Expr*));
         for (size_t j = 0; j < n; j++) {
             if (repl >= 0 && j == (size_t)repl)
                 cols[j] = (k == n - 1) ? expr_copy((Expr*)gn) : expr_new_integer(0);
@@ -2971,7 +2972,7 @@ static Expr* vp_definite_convolution(Expr*** dv, Expr** basis, size_t n,
     Expr* lc_s = ds_subst(expr_copy((Expr*)leadcoef),
                           expr_new_symbol(xvar), expr_new_symbol(sname));
     Expr* one = expr_new_integer(1);
-    Expr** summ = malloc(n * sizeof(Expr*));
+    Expr** summ = mth_xmalloc(n * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) {
         Expr* Wi   = vp_matrix(dv, n, (long)i, one);
         Expr* cof  = eval_and_free(ds_call1("Det", Wi));
@@ -3172,9 +3173,9 @@ Expr* dsolve_variation_of_parameters_mode(Expr** basis, size_t n, const Expr* g,
                                           const Expr* leadcoef, const char* xvar,
                                           DSolveVPMode mode, bool* inert_out) {
     if (inert_out) *inert_out = false;
-    Expr*** dv = malloc(n * sizeof(Expr**));
+    Expr*** dv = mth_xmalloc(n * sizeof(Expr**));
     for (size_t k = 0; k < n; k++) {
-        dv[k] = malloc(n * sizeof(Expr*));
+        dv[k] = mth_xmalloc(n * sizeof(Expr*));
         for (size_t j = 0; j < n; j++)
             dv[k][j] = (k == 0) ? expr_copy(basis[j]) : ds_d(expr_copy(dv[k - 1][j]), expr_new_symbol(xvar));
     }
@@ -3209,7 +3210,7 @@ Expr* dsolve_variation_of_parameters_mode(Expr** basis, size_t n, const Expr* g,
             expr_free(gn);
             yp = vp_definite_convolution(dv, basis, n, g, leadcoef, detW, xvar);
         } else {
-            Expr** ut = malloc(n * sizeof(Expr*));
+            Expr** ut = mth_xmalloc(n * sizeof(Expr*));
             bool any_inert = false;
             size_t nbuilt = 0;      /* terms in ut[] so far, for the bail-out below */
             bool budget_spent = false;
@@ -3337,7 +3338,7 @@ static Expr* ds_collect_steps(Expr* body) {
     ds_step_atoms(body, atoms, &na, 16);
     if (na == 0 || leaf_count_internal(body, true) > DS_STEP_COLLECT_MAX_LEAVES)
         return body;
-    Expr** al = malloc(sizeof(Expr*) * na);
+    Expr** al = mth_xmalloc(sizeof(Expr*) * na);
     for (size_t i = 0; i < na; i++) al[i] = expr_copy((Expr*)atoms[i]);
     Expr* lst = expr_new_function(expr_new_symbol(SYM_List), al, na);
     free(al);
@@ -3363,8 +3364,8 @@ Expr* dsolve_run(DSolveProblem* P, DSolveTryFn fn) {
      * Undefined fit is always dropped; a scalar unsatisfiable-condition branch
      * (FIT_EMPTY) is dropped only when a sibling actually fits (the wrong +/- or
      * Root branch of an IVP), and kept when none do (a lone basis singularity). */
-    Expr** finals = malloc(nb * sizeof(Expr*));
-    int*   fstate = malloc(nb * sizeof(int));
+    Expr** finals = mth_xmalloc(nb * sizeof(Expr*));
+    int*   fstate = mth_xmalloc(nb * sizeof(int));
     size_t nf = 0, n_verified = 0, n_nosol = 0, n_ok = 0;
     for (size_t b = 0; b < nb; b++) {
         if (!bodies[b]) continue;
@@ -3675,7 +3676,7 @@ bool dsolve_result_relations(const Expr* r, const char* yname, const char* xvar,
                              Expr*** rel, size_t* nrel) {
     if (!head_is(r, SYM_List) || r->data.function.arg_count == 0) return false;
     size_t nb = r->data.function.arg_count;
-    Expr** tmp = malloc(nb * sizeof(Expr*));
+    Expr** tmp = mth_xmalloc(nb * sizeof(Expr*));
     size_t nt = 0;
     bool ok = true;
     for (size_t b = 0; b < nb && ok; b++) {
@@ -3698,7 +3699,7 @@ bool dsolve_result_relations(const Expr* r, const char* yname, const char* xvar,
         else { if (G) expr_free(G); ok = false; }
     }
     if (!ok) { for (size_t i = 0; i < nt; i++) expr_free(tmp[i]); free(tmp); return false; }
-    *rel = realloc(*rel, (*nrel + nt) * sizeof(Expr*));
+    *rel = mth_xrealloc(*rel, (*nrel + nt) * sizeof(Expr*));
     for (size_t i = 0; i < nt; i++) (*rel)[(*nrel)++] = tmp[i];
     free(tmp);
     return true;
@@ -3796,13 +3797,13 @@ static Expr* ds_strip_constant_content(const DSolveProblem* P, Expr* g) {
         if (all) common[nc++] = f0[j];
     }
     if (nc == 0) return g;
-    Expr** terms = malloc(sizeof(Expr*) * nt);
+    Expr** terms = mth_xmalloc(sizeof(Expr*) * nt);
     for (size_t i = 0; i < nt; i++) {
         const Expr* ti = g->data.function.args[i];
         if (!head_is(ti, SYM_Times)) { terms[i] = expr_new_integer(1); continue; }
         size_t n = ti->data.function.arg_count, w = 0;
-        Expr** keep = malloc(sizeof(Expr*) * n);
-        bool* used = calloc(nc, sizeof(bool));
+        Expr** keep = mth_xmalloc(sizeof(Expr*) * n);
+        bool* used = mth_xcalloc(nc, sizeof(bool));
         for (size_t k = 0; k < n; k++) {
             bool drop = false;
             for (size_t c = 0; c < nc && !drop; c++)
@@ -3824,7 +3825,7 @@ Expr* dsolve_run_implicit(DSolveProblem* P, DSolveTryFn fn) {
     Expr** gs = fn(P, &nb);
     if (!gs) return NULL;
     if (nb == 0) { free(gs); return NULL; }
-    Expr** branches = malloc(nb * sizeof(Expr*));
+    Expr** branches = mth_xmalloc(nb * sizeof(Expr*));
     size_t nf = 0;
     for (size_t b = 0; b < nb; b++) {
         if (!gs[b]) continue;
@@ -3921,7 +3922,7 @@ Expr* dsolve_run_first_integral(DSolveProblem* P, DSolveTryFn fn) {
     Expr** rs = fn(P, &nb);
     if (!rs) return NULL;
     if (nb == 0) { free(rs); return NULL; }
-    Expr** branches = malloc(nb * sizeof(Expr*));
+    Expr** branches = mth_xmalloc(nb * sizeof(Expr*));
     size_t nf = 0;
     for (size_t b = 0; b < nb; b++) {
         if (!rs[b]) continue;
@@ -4052,7 +4053,7 @@ Expr* dsolve_run_parametric(DSolveProblem* P, DSolveTryFn fn) {
     if (nb == 0) { free(pairs); return NULL; }
     const char* wrapP = intern_symbol("DSolve`Param");
     const char* wrapE = intern_symbol("DSolve`Explicit");
-    Expr** branches = malloc(nb * sizeof(Expr*));
+    Expr** branches = mth_xmalloc(nb * sizeof(Expr*));
     size_t nf = 0;
     for (size_t b = 0; b < nb; b++) {
         Expr* pr = pairs[b];
@@ -4096,7 +4097,7 @@ Expr* dsolve_method_builtin_parametric(Expr* res, DSolveTryFn fn) {
 /* Renumber C[1..m] in `body` to C[*offset+1..*offset+m]; body consumed. */
 Expr* dsolve_renumber_constants(Expr* body, int m, int* offset) {
     if (m <= 0) return body;
-    Expr** rules = malloc((size_t)m * sizeof(Expr*));
+    Expr** rules = mth_xmalloc((size_t)m * sizeof(Expr*));
     for (int j = 1; j <= m; j++)
         rules[j - 1] = expr_new_function(expr_new_symbol(SYM_Rule),
                            (Expr*[]){ ds_const(j), ds_const(*offset + j) }, 2);
@@ -4128,7 +4129,7 @@ Expr* dsolve_extract_system_body(Expr* r, const char* fname) {
 
 Expr* dsolve_assemble_system(const DSolveProblem* P, Expr** bodies) {
     const char* xvar = P->ind_names[0];
-    Expr** rules = malloc(P->nfun * sizeof(Expr*));
+    Expr** rules = mth_xmalloc(P->nfun * sizeof(Expr*));
     for (size_t i = 0; i < P->nfun; i++) {
         Expr* body = ds_rename_param(bodies[i], P->param_head);
         Expr* lhs; Expr* rhs;
@@ -4157,7 +4158,7 @@ void dsolve_fit_system(const DSolveProblem* P, Expr** bodies, bool* no_solution)
     for (size_t i = 0; i < P->nfun; i++) ds_collect_consts(bodies[i], &params, &npar);
     if (npar == 0) return;
 
-    Expr** eqs = malloc(P->ncond * sizeof(Expr*));
+    Expr** eqs = mth_xmalloc(P->ncond * sizeof(Expr*));
     size_t neq = 0;
     for (size_t c = 0; c < P->ncond; c++) {
         size_t fi = P->conds[c].fi;
@@ -4191,7 +4192,7 @@ void dsolve_fit_system(const DSolveProblem* P, Expr** bodies, bool* no_solution)
 
 bool dsolve_verify_system(const DSolveProblem* P, Expr** bodies) {
     const char* xvar = P->ind_names[0];
-    Expr** rules = malloc(P->nfun * sizeof(Expr*));
+    Expr** rules = mth_xmalloc(P->nfun * sizeof(Expr*));
     for (size_t j = 0; j < P->nfun; j++) {
         Expr* plist = expr_new_function(expr_new_symbol(SYM_List),
                                         (Expr*[]){ expr_new_symbol(xvar) }, 1);
@@ -4215,7 +4216,7 @@ bool dsolve_verify_system(const DSolveProblem* P, Expr** bodies) {
 
 /* ---- PDE (single function of nind variables) ---- */
 static Expr* pde_varlist(const DSolveProblem* P) {
-    Expr** vs = malloc(P->nind * sizeof(Expr*));
+    Expr** vs = mth_xmalloc(P->nind * sizeof(Expr*));
     for (size_t i = 0; i < P->nind; i++) vs[i] = expr_new_symbol(P->ind_names[i]);
     Expr* l = expr_new_function(expr_new_symbol(SYM_List), vs, P->nind);
     free(vs);
@@ -4230,7 +4231,7 @@ static Expr* pde_varlist(const DSolveProblem* P) {
  * used to carry its own two-variable copy). */
 
 Expr* ds_pde_uapp(const DSolveProblem* P) {
-    Expr** vs = malloc((P->nind ? P->nind : 1) * sizeof(Expr*));
+    Expr** vs = mth_xmalloc((P->nind ? P->nind : 1) * sizeof(Expr*));
     for (size_t i = 0; i < P->nind; i++) vs[i] = expr_new_symbol(P->ind_names[i]);
     Expr* e = expr_new_function(expr_new_symbol(P->fun_names[0]), vs, P->nind);
     free(vs);
@@ -4238,8 +4239,8 @@ Expr* ds_pde_uapp(const DSolveProblem* P) {
 }
 
 Expr* ds_pde_deriv(const char* u, const int* ord, const char* const* vars, size_t n) {
-    Expr** os = malloc((n ? n : 1) * sizeof(Expr*));
-    Expr** vs = malloc((n ? n : 1) * sizeof(Expr*));
+    Expr** os = mth_xmalloc((n ? n : 1) * sizeof(Expr*));
+    Expr** vs = mth_xmalloc((n ? n : 1) * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) {
         os[i] = expr_new_integer(ord[i]);
         vs[i] = expr_new_symbol(vars[i]);
@@ -4268,14 +4269,14 @@ int* ds_pde_multi_indices(size_t n, int maxord, size_t* count) {
     *count = 0;
     if (n == 0 || maxord < 1) return NULL;
     size_t cap = 16, cnt = 0;
-    int* out = malloc(cap * n * sizeof(int));
-    int* a = calloc(n, sizeof(int));
+    int* out = mth_xmalloc(cap * n * sizeof(int));
+    int* a = mth_xcalloc(n, sizeof(int));
     for (int s = maxord; s >= 1; s--) {
         /* first composition of s in descending lex order: (s, 0, ..., 0) */
         for (size_t i = 0; i < n; i++) a[i] = 0;
         a[0] = s;
         for (;;) {
-            if (cnt == cap) { cap *= 2; out = realloc(out, cap * n * sizeof(int)); }
+            if (cnt == cap) { cap *= 2; out = mth_xrealloc(out, cap * n * sizeof(int)); }
             memcpy(out + cnt * n, a, n * sizeof(int));
             cnt++;
             /* predecessor in lex order among compositions of s: find the
@@ -4628,7 +4629,7 @@ static Expr* builtin_dsolve_pde_check(Expr* res) {
     Expr* body;
     Expr* rhs = sol->data.function.args[1];
     if (head_is(rhs, SYM_Function)) {
-        Expr** vs = malloc(P.nind * sizeof(Expr*));
+        Expr** vs = mth_xmalloc(P.nind * sizeof(Expr*));
         for (size_t i = 0; i < P.nind; i++) vs[i] = expr_new_symbol(P.ind_names[i]);
         body = eval_and_free(expr_new_function(expr_copy(rhs), vs, P.nind));
         free(vs);
@@ -4723,7 +4724,7 @@ static bool pde_implicit_residual_ok(const DSolveProblem* P, Expr* Psi) {
     Expr* Puinv = expr_new_function(expr_new_symbol(SYM_Power),
                       (Expr*[]){ Pu, expr_new_integer(-1) }, 2);
     Expr* r = expr_copy(P->eq_residuals[0]);
-    int* a = calloc(n ? n : 1, sizeof(int));
+    int* a = mth_xcalloc(n ? n : 1, sizeof(int));
     for (size_t i = 0; i < n; i++) {
         Expr* Pi = ds_d(expr_copy(Psi), expr_new_symbol(P->ind_names[i]));
         Expr* ui = eval_and_free(ds_call2(SYM_Times, expr_new_integer(-1),
@@ -4845,7 +4846,7 @@ Expr* dsolve_run_pde_implicit(DSolveProblem* P, DSolveSysFn fn) {
         /* multiple explicit branches (complete integral + singular envelopes);
          * verify each and collect the survivors into {{...},...}. */
         size_t n = body->data.function.arg_count;
-        Expr** inners = malloc((n ? n : 1) * sizeof(Expr*));
+        Expr** inners = mth_xmalloc((n ? n : 1) * sizeof(Expr*));
         size_t nf = 0;
         for (size_t i = 0; i < n; i++) {
             Expr* b = body->data.function.args[i];
@@ -4942,7 +4943,7 @@ Expr* dsolve_algebraic_residual(DSolveProblem* P, const char* Yname, const char*
 static Expr* linfac_drop_constant_factors(Expr* mu, const char* xvar) {
     if (getenv("MATHILDA_NO_LINFAC_CONST") || !head_is(mu, SYM_Times)) return mu;
     size_t n = mu->data.function.arg_count, k = 0;
-    Expr** keep = malloc(n * sizeof(Expr*));
+    Expr** keep = mth_xmalloc(n * sizeof(Expr*));
     for (size_t i = 0; i < n; i++)
         if (!ds_free_of(mu->data.function.args[i], xvar))
             keep[k++] = expr_copy(mu->data.function.args[i]);
@@ -5100,7 +5101,7 @@ static Expr* linfac_simplify_exponents(Expr* e, const char* xvar) {
     }
     if (!head_is(e, SYM_Times) && !head_is(e, SYM_Plus)) return e;
     size_t n = e->data.function.arg_count;
-    Expr** a = malloc(n * sizeof(Expr*));
+    Expr** a = mth_xmalloc(n * sizeof(Expr*));
     for (size_t i = 0; i < n; i++)
         a[i] = linfac_simplify_exponents(expr_copy(e->data.function.args[i]), xvar);
     Expr* r = eval_and_free(expr_new_function(expr_copy(e->data.function.head), a, n));
@@ -5160,8 +5161,8 @@ Expr* ds_quadrature(Expr* g, const char* var, int secs) {
      * Sin[y - x] keeps -Cos[..] out of the inert integral) */
     if (head_is(g, SYM_Plus) && g->data.function.arg_count >= 2) {
         size_t n = g->data.function.arg_count;
-        Expr** closed = malloc(n * sizeof(Expr*));
-        Expr** open = malloc(n * sizeof(Expr*));
+        Expr** closed = mth_xmalloc(n * sizeof(Expr*));
+        Expr** open = mth_xmalloc(n * sizeof(Expr*));
         size_t nc = 0, no = 0;
         for (size_t i = 0; i < n; i++) {
             Expr* ti = g->data.function.args[i];
@@ -5371,7 +5372,7 @@ Expr** dsolve_extract_solutions(Expr* solres, const char* varname, size_t* n) {
     *n = 0;
     if (!solres || !head_is(solres, SYM_List)) return NULL;
     size_t m = solres->data.function.arg_count;
-    Expr** out = malloc((m ? m : 1) * sizeof(Expr*));
+    Expr** out = mth_xmalloc((m ? m : 1) * sizeof(Expr*));
     size_t c = 0;
     for (size_t i = 0; i < m; i++) {
         Expr* br = solres->data.function.args[i];
@@ -5405,7 +5406,7 @@ Expr** dsolve_extract_applied_bodies(Expr* r, const char* fname, size_t* n) {
     *n = 0;
     if (!r || !head_is(r, SYM_List)) return NULL;
     size_t m = r->data.function.arg_count;
-    Expr** out = malloc((m ? m : 1) * sizeof(Expr*));
+    Expr** out = mth_xmalloc((m ? m : 1) * sizeof(Expr*));
     size_t c = 0;
     for (size_t i = 0; i < m; i++) {
         Expr* inner = r->data.function.args[i];
@@ -5454,8 +5455,8 @@ Expr** dsolve_homog_basis(const Expr* charpoly, const char* lam, const char* xva
     if (!dsolve_analyze_roots(charpoly, lam, n, &R)) return NULL;
     Expr** basis = NULL;
     if (R.total == n) {
-        bool* used = calloc(R.ndist, sizeof(bool));
-        basis = malloc((size_t)n * sizeof(Expr*));
+        bool* used = mth_xcalloc(R.ndist, sizeof(bool));
+        basis = mth_xmalloc((size_t)n * sizeof(Expr*));
         size_t bc = 0;
         for (size_t i = 0; i < R.ndist; i++) {
             if (used[i]) continue;

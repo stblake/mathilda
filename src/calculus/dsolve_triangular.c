@@ -27,6 +27,7 @@
 #include "../attr.h"
 #include "../internal.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* A solved function's arbitrary constants must NOT sit in the C[] namespace
  * while later functions are being solved: the scalar engine always emits its
@@ -39,7 +40,7 @@
 /* Rename src[j] -> dst[base+j] for j = 1..m in `body`; body consumed, owned. */
 static Expr* rename_params(Expr* body, const char* src, const char* dst, int base, int m) {
     if (m <= 0) return body;
-    Expr** rules = malloc((size_t)m * sizeof(Expr*));
+    Expr** rules = mth_xmalloc((size_t)m * sizeof(Expr*));
     for (int j = 1; j <= m; j++) {
         Expr* from = expr_new_function(expr_new_symbol(src),
                          (Expr*[]){ expr_new_integer(j) }, 1);
@@ -71,11 +72,11 @@ Expr** dsolve_triangular_solve(DSolveProblem* P) {
     const char* xvar = P->ind_names[0];
     if (P->neq != n) return NULL;                 /* square, one governing eqn each */
 
-    Expr** work    = malloc(n * sizeof(Expr*));   /* residuals, solved funcs peeled */
+    Expr** work    = mth_xmalloc(n * sizeof(Expr*));   /* residuals, solved funcs peeled */
     for (size_t e = 0; e < n; e++) work[e] = expr_copy(P->eq_residuals[e]);
-    bool*  eq_used = calloc(n, sizeof(bool));
-    bool*  solved  = calloc(n, sizeof(bool));
-    Expr** bodies  = calloc(n, sizeof(Expr*));
+    bool*  eq_used = mth_xcalloc(n, sizeof(bool));
+    bool*  solved  = mth_xcalloc(n, sizeof(bool));
+    Expr** bodies  = mth_xcalloc(n, sizeof(Expr*));
     int    offset  = 0;
     size_t done    = 0;
 

@@ -65,6 +65,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <math.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 #define SC_STASH_TAG    7
 #define SC_SUBSOLVE_SEC 4
@@ -194,7 +195,7 @@ static Expr** sc_try_yscale(const DSolveProblem* P, const Expr* R, const char* Y
     Expr** ub = dsolve_extract_applied_bodies(r, un, &nb);
     expr_free(r);
     if (!ub) return NULL;
-    Expr** out = malloc(nb * sizeof(Expr*));
+    Expr** out = mth_xmalloc(nb * sizeof(Expr*));
     size_t no = 0;
     for (size_t i = 0; i < nb; i++) {
         /* a u-body without the sub-solve's constant is a singular solution of the
@@ -477,7 +478,7 @@ bool dsolve_verify_implicit2(const DSolveProblem* P, const Expr* G) {
 static bool sc_relations(const Expr* r, const char* un, Expr*** rel, size_t* nrel) {
     if (!head_is(r, SYM_List) || r->data.function.arg_count == 0) return false;
     size_t nb = r->data.function.arg_count;
-    Expr** tmp = malloc(nb * sizeof(Expr*));
+    Expr** tmp = mth_xmalloc(nb * sizeof(Expr*));
     size_t nt = 0;
     Expr* c1 = ds_const(1);
     bool ok = true;
@@ -520,7 +521,7 @@ static Expr** sc_map_back(const DSolveProblem* P, const Expr* r, const char* un,
     size_t nb = 0;
     Expr** ub = dsolve_extract_applied_bodies((Expr*)r, un, &nb);
     if (ub && nb == nbr) {
-        Expr** out = malloc(nb * sizeof(Expr*));
+        Expr** out = mth_xmalloc(nb * sizeof(Expr*));
         for (size_t i = 0; i < nb; i++) {
             Expr* b = ub[i];
             if (tmap) b = ds_subst(b, expr_new_symbol(tn), expr_copy((Expr*)tmap));
@@ -542,7 +543,7 @@ static Expr** sc_map_back(const DSolveProblem* P, const Expr* r, const char* un,
                                                      expr_new_integer(-1)));
     umap = eval_and_free(umap);
     Expr* uoft = ds_make_funcapp(un, 0, tn);
-    Expr** keep = malloc(nrel * sizeof(Expr*));
+    Expr** keep = mth_xmalloc(nrel * sizeof(Expr*));
     size_t nk = 0;
     for (size_t i = 0; i < nrel; i++) {
         Expr* G = rel[i];

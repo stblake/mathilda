@@ -30,6 +30,7 @@
 #include "../common.h"
 #include "../parse.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* First match of `ruleStr` (with placeholder XV for the independent variable, uu_
  * for the pattern var) anywhere in T, else the integer `deflt`. */
@@ -50,13 +51,13 @@ static Expr* uc_first_case(const Expr* T, const char* ruleStr, const char* xvar,
 
 /* Sum_{k=0}^{d} sym[k] x^k, and append the sym[k] funcapps to *vars (grown). */
 static Expr* uc_poly(const char* sym, int d, const char* xvar, Expr*** vars, size_t* nv) {
-    Expr** terms = malloc((size_t)(d + 1) * sizeof(Expr*));
+    Expr** terms = mth_xmalloc((size_t)(d + 1) * sizeof(Expr*));
     for (int k = 0; k <= d; k++) {
         Expr* v = expr_new_function(expr_new_symbol(sym), (Expr*[]){ expr_new_integer(k) }, 1);
         Expr* xk = expr_new_function(expr_new_symbol(SYM_Power),
                        (Expr*[]){ expr_new_symbol(xvar), expr_new_integer(k) }, 2);
         terms[k] = ds_call2(SYM_Times, expr_copy(v), xk);
-        *vars = realloc(*vars, (*nv + 1) * sizeof(Expr*));
+        *vars = mth_xrealloc(*vars, (*nv + 1) * sizeof(Expr*));
         (*vars)[(*nv)++] = v;
     }
     Expr* s = expr_new_function(expr_new_symbol(SYM_Plus), terms, (size_t)(d + 1));
@@ -273,14 +274,14 @@ static Expr* uc_particular(const Expr* T, Expr** a, int n, const char* xvar) {
         if (eqsList && head_is(eqsList, SYM_List)) {
             /* Map[# == 0 &, eqsList] */
             size_t m = eqsList->data.function.arg_count;
-            Expr** eqs = malloc((m ? m : 1) * sizeof(Expr*));
+            Expr** eqs = mth_xmalloc((m ? m : 1) * sizeof(Expr*));
             for (size_t i = 0; i < m; i++)
                 eqs[i] = expr_new_function(expr_new_symbol(SYM_Equal),
                              (Expr*[]){ expr_copy(eqsList->data.function.args[i]),
                                         expr_new_integer(0) }, 2);
             Expr* eqsAnd = expr_new_function(expr_new_symbol(SYM_List), eqs, m);
             free(eqs);
-            Expr** vcopy = malloc((nv ? nv : 1) * sizeof(Expr*));
+            Expr** vcopy = mth_xmalloc((nv ? nv : 1) * sizeof(Expr*));
             for (size_t i = 0; i < nv; i++) vcopy[i] = expr_copy(vars[i]);
             Expr* varList = expr_new_function(expr_new_symbol(SYM_List), vcopy, nv);
             free(vcopy);
@@ -352,7 +353,7 @@ Expr** dsolve_undetcoeff_try(DSolveProblem* P, size_t* nbranch) {
 
     /* homogeneous fundamental set from the characteristic polynomial */
     const char* lam = intern_symbol("DSolve`uclam");
-    Expr** ch = malloc((size_t)(n + 1) * sizeof(Expr*));
+    Expr** ch = mth_xmalloc((size_t)(n + 1) * sizeof(Expr*));
     for (int k = 0; k <= n; k++)
         ch[k] = ds_call2(SYM_Times, expr_copy(a[k]),
                     expr_new_function(expr_new_symbol(SYM_Power),
@@ -392,7 +393,7 @@ Expr** dsolve_undetcoeff_try(DSolveProblem* P, size_t* nbranch) {
         expr_free(gE);
 
         if (all_ok) {
-            Expr** hterms = malloc((size_t)n * sizeof(Expr*));
+            Expr** hterms = mth_xmalloc((size_t)n * sizeof(Expr*));
             for (int k = 0; k < n; k++)
                 hterms[k] = ds_call2(SYM_Times, ds_const(k + 1), expr_copy(basis[k]));
             Expr* Hgen = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), hterms, (size_t)n));
@@ -407,7 +408,7 @@ Expr** dsolve_undetcoeff_try(DSolveProblem* P, size_t* nbranch) {
     free(a); expr_free(g);
 
     if (!general) return NULL;
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = general;
     *nbranch = 1;
     return out;

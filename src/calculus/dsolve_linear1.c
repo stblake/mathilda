@@ -18,6 +18,7 @@
 #include "../attr.h"
 #include "../core.h"   /* tc_register_unwind_counter */
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 Expr** dsolve_linear1_try(DSolveProblem* P, size_t* nbranch) {
     if (P->nfun != 1 || P->neq != 1) return NULL;
@@ -128,7 +129,7 @@ Expr** dsolve_linear1_try(DSolveProblem* P, size_t* nbranch) {
     }
     if (!body) return NULL;
 
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = body;
     *nbranch = 1;
     return out;

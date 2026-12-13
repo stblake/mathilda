@@ -20,6 +20,7 @@
 #include "../attr.h"
 #include "../common.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* CPU budget of each characteristic quadrature before it is kept inert. */
 #define PDE1_QUAD_SECS 4
@@ -105,7 +106,7 @@ Expr** dsolve_pde1_solve(DSolveProblem* P) {
     Expr* body = ds_subst(body_xi, expr_new_symbol(xi), xi_char);
     expr_free(a); expr_free(b); expr_free(c); expr_free(f);
 
-    Expr** bodies = malloc(sizeof(Expr*));
+    Expr** bodies = mth_xmalloc(sizeof(Expr*));
     bodies[0] = body;
     (void)sU;
     return bodies;

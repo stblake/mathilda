@@ -38,6 +38,7 @@
 #include "integrate.h"          /* g_integrate_quiet */
 #include <stdlib.h>
 #include <math.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* head[a]/head[a,b]/head[a,b,c] evaluated; args consumed. */
 static Expr* c1(const char* h, Expr* a) { return eval_and_free(ds_call1(h, a)); }
@@ -177,7 +178,7 @@ Expr** dsolve_abel_air_try(DSolveProblem* P, size_t* nbranch) {
     Expr* G = ds_subst(lhsInt, expr_new_symbol(Un), ybys);
     G = c2(SYM_Subtract, G, rhsInt);
 
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = G;
     *nbranch = 1;
     return out;

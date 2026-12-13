@@ -40,6 +40,7 @@
 #include <stdio.h>
 #include <math.h>
 #include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* Wall-clock budget (CPU time, no alarm): the Case-1c apparent-singularity search
  * is pole-structure driven, and a NON-REAL pole (declined below) is the main
@@ -116,7 +117,7 @@ static Expr* solve_ansatz(Expr* eqexpr, const char* x, Expr** unk, size_t nu, Ex
     Expr* clist = fn2("CoefficientList", num, expr_new_symbol(x));
     if (!clist || !head_is(clist, SYM_List)) { if (clist) expr_free(clist); expr_free(w); return NULL; }
     size_t nc = clist->data.function.arg_count;
-    Expr** eqs = malloc((nc ? nc : 1) * sizeof(Expr*));
+    Expr** eqs = mth_xmalloc((nc ? nc : 1) * sizeof(Expr*));
     size_t ne = 0;
     for (size_t i = 0; i < nc; i++) {
         Expr* co = clist->data.function.args[i];
@@ -139,7 +140,7 @@ static Expr* solve_ansatz(Expr* eqexpr, const char* x, Expr** unk, size_t nu, Ex
         expr_free(w); return NULL;
     }
 
-    Expr** vs = malloc(nu * sizeof(Expr*));
+    Expr** vs = mth_xmalloc(nu * sizeof(Expr*));
     for (size_t i = 0; i < nu; i++) vs[i] = expr_copy(unk[i]);
     Expr* varlist = expr_new_function(expr_new_symbol(SYM_List), vs, nu);
     free(vs);
@@ -169,7 +170,7 @@ static Expr* solve_ansatz(Expr* eqexpr, const char* x, Expr** unk, size_t nu, Ex
  * high-order part of ω_base (partial matching, unlike solve_ansatz's full one). */
 static Expr* solve_high_coeffs(Expr* g, const char* x, int kmin, int kmax,
                                Expr** unk, size_t nu, Expr* w) {
-    Expr** eqs = malloc((size_t)(kmax - kmin + 1) * sizeof(Expr*));
+    Expr** eqs = mth_xmalloc((size_t)(kmax - kmin + 1) * sizeof(Expr*));
     size_t ne = 0;
     for (int k = kmax; k >= kmin; k--) {
         Expr* co = coeff_k(g, x, k);
@@ -180,7 +181,7 @@ static Expr* solve_high_coeffs(Expr* g, const char* x, int kmin, int kmax,
     expr_free(g);
     Expr* eqlist = expr_new_function(expr_new_symbol(SYM_List), eqs, ne);
     free(eqs);
-    Expr** vs = malloc((nu ? nu : 1) * sizeof(Expr*));
+    Expr** vs = mth_xmalloc((nu ? nu : 1) * sizeof(Expr*));
     for (size_t i = 0; i < nu; i++) vs[i] = expr_copy(unk[i]);
     Expr* varlist = expr_new_function(expr_new_symbol(SYM_List), vs, nu);
     free(vs);
@@ -209,10 +210,10 @@ static Expr* solve_high_coeffs(Expr* g, const char* x, int kmin, int kmax,
 static Expr* build_riccati_ansatz(const char* x, int poly_deg,
                                   Expr* factors, int* counter,
                                   Expr*** unk, size_t* nu) {
-    size_t cap = 8; Expr** U = malloc(cap * sizeof(Expr*)); size_t n = 0;
-    size_t tcap = 8; Expr** terms = malloc(tcap * sizeof(Expr*)); size_t nt = 0;
-    #define PUSH_U(sym) do { if (n==cap){cap*=2;U=realloc(U,cap*sizeof(Expr*));} U[n++]=(sym); } while(0)
-    #define PUSH_T(t)  do { if (nt==tcap){tcap*=2;terms=realloc(terms,tcap*sizeof(Expr*));} terms[nt++]=(t); } while(0)
+    size_t cap = 8; Expr** U = mth_xmalloc(cap * sizeof(Expr*)); size_t n = 0;
+    size_t tcap = 8; Expr** terms = mth_xmalloc(tcap * sizeof(Expr*)); size_t nt = 0;
+    #define PUSH_U(sym) do { if (n==cap){cap*=2;U=mth_xrealloc(U,cap*sizeof(Expr*));} U[n++]=(sym); } while(0)
+    #define PUSH_T(t)  do { if (nt==tcap){tcap*=2;terms=mth_xrealloc(terms,tcap*sizeof(Expr*));} terms[nt++]=(t); } while(0)
 
     /* polynomial part */
     for (int j = 0; j <= poly_deg; j++) {
@@ -464,8 +465,8 @@ static Expr* kovacic_case1_poly_r(const Expr* r, const Expr* recovery,
     for (int sgn = 1; sgn >= -1 && !body; sgn -= 2) {
         Expr* cm = ds_simplify(T2(expr_new_integer(sgn), fn1("Sqrt", expr_copy(lead))));
         /* ω_base = cm x^m + Σ_{j=0}^{m-1} u_j x^j */
-        Expr** U = malloc((size_t)m * sizeof(Expr*));
-        Expr** terms = malloc((size_t)(m + 1) * sizeof(Expr*));
+        Expr** U = mth_xmalloc((size_t)m * sizeof(Expr*));
+        Expr** terms = mth_xmalloc((size_t)(m + 1) * sizeof(Expr*));
         terms[0] = ds_call2(SYM_Times, expr_copy(cm), xpow(x, m));
         for (int j = 0; j < m; j++) {
             char buf[32]; snprintf(buf, sizeof(buf), "DSolve`kv%d", (*counter)++);
@@ -495,8 +496,8 @@ static Expr* kovacic_case1_poly_r(const Expr* r, const Expr* recovery,
         if (dd < 0) { expr_free(wb); expr_free(R2); continue; }
 
         /* P = x^dd + Σ_{i=0}^{dd-1} b_i x^i (monic) */
-        Expr** B = malloc((size_t)(dd ? dd : 1) * sizeof(Expr*));
-        Expr** pterms = malloc((size_t)(dd + 1) * sizeof(Expr*));
+        Expr** B = mth_xmalloc((size_t)(dd ? dd : 1) * sizeof(Expr*));
+        Expr** pterms = mth_xmalloc((size_t)(dd + 1) * sizeof(Expr*));
         pterms[0] = xpow(x, dd);
         for (int i = 0; i < dd; i++) {
             char buf[32]; snprintf(buf, sizeof(buf), "DSolve`kv%d", (*counter)++);
@@ -571,8 +572,8 @@ static Expr* solve_monic_P(const Expr* theta, const Expr* R2, int dd,
                            const char* x, int* counter) {
     if (dd < 0) return NULL;
     /* P = x^dd + Σ_{i=0}^{dd-1} b_i x^i (monic) */
-    Expr** B = malloc((size_t)(dd ? dd : 1) * sizeof(Expr*));
-    Expr** pterms = malloc((size_t)(dd + 1) * sizeof(Expr*));
+    Expr** B = mth_xmalloc((size_t)(dd ? dd : 1) * sizeof(Expr*));
+    Expr** pterms = mth_xmalloc((size_t)(dd + 1) * sizeof(Expr*));
     pterms[0] = xpow(x, dd);
     for (int i = 0; i < dd; i++) {
         char buf[32]; snprintf(buf, sizeof(buf), "DSolve`kv%d", (*counter)++);
@@ -798,10 +799,10 @@ static Expr* kovacic_case1_general(const Expr* r, const Expr* rd,
     /* per-pole [√r]_c and α_c^± (kovacic_pole_data); `degen[i]` marks a redundant
      * sign bit (α^+==α^- with sqc==0).  A pole order incompatible with Case 1
      * (odd ≥ 3) or an unclean Laurent coefficient makes the whole case decline. */
-    Expr** sqc = malloc(k * sizeof(Expr*));
-    Expr** ap  = malloc(k * sizeof(Expr*));
-    Expr** am  = malloc(k * sizeof(Expr*));
-    bool*  degen = malloc(k * sizeof(bool));
+    Expr** sqc = mth_xmalloc(k * sizeof(Expr*));
+    Expr** ap  = mth_xmalloc(k * sizeof(Expr*));
+    Expr** am  = mth_xmalloc(k * sizeof(Expr*));
+    bool*  degen = mth_xmalloc(k * sizeof(bool));
     for (size_t i = 0; i < k; i++) { sqc[i] = NULL; ap[i] = NULL; am[i] = NULL; degen[i] = false; }
     bool ok = true;
     for (size_t i = 0; i < k && ok; i++)
@@ -820,8 +821,8 @@ static Expr* kovacic_case1_general(const Expr* r, const Expr* rd,
          * integral below is the expensive step, done only for the *cleanest* y1
          * (smallest LeafCount — the orthogonal-polynomial member, vs a
          * fractional-power sibling). */
-        Expr** cand = malloc(2 * (ncomb ? ncomb : 1) * sizeof(Expr*));
-        long*  score = malloc(2 * (ncomb ? ncomb : 1) * sizeof(long));
+        Expr** cand = mth_xmalloc(2 * (ncomb ? ncomb : 1) * sizeof(Expr*));
+        long*  score = mth_xmalloc(2 * (ncomb ? ncomb : 1) * sizeof(long));
         size_t ncand = 0;
         for (int sinf = 0; sinf < 2; sinf++) {          /* ∞ sign: 1 = '+', 0 = '-' */
             Expr* ainf = sinf ? ainf_p : ainf_m;
@@ -1226,7 +1227,7 @@ Expr** dsolve_kovacic_try(DSolveProblem* P, size_t* nbranch) {
      * (no-op when homogeneous); declines if the forcing integral is not
      * elementary or the full solution fails to verify. */
     if (forced) { body = kovacic_add_forcing(P, body, x); if (!body) return NULL; }
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = body;
     *nbranch = 1;
     return out;

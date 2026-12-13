@@ -49,6 +49,7 @@
 
 #include "eval.h"
 #include "core.h"
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 typedef struct { slong n; slong kdeg; } ZCount;
 
@@ -746,7 +747,7 @@ static Expr* place_counts_prop(AcCurve* c, Expr* const* r, size_t n, int mode) {
                        : place_counts_closed(c->f, (ulong)pp, rmax, N, mode == 0);
     Expr* out = NULL;
     if (ok) {
-        Expr** items = malloc((size_t)rmax * sizeof(Expr*));
+        Expr** items = mth_xmalloc((size_t)rmax * sizeof(Expr*));
         for (slong k = 0; k < rmax; k++) items[k] = expr_new_integer((int64_t)N[k]);
         out = ac_list(items, (size_t)rmax);
         free(items);

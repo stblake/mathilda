@@ -41,6 +41,7 @@
 #include "../message.h"         /* mth_message: DSolve::serpt */
 #include "../print.h"           /* expr_to_string, for the message */
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 #define FROB_ORDER 6   /* number of series terms past the leading one (a_0..a_N) */
 
@@ -119,7 +120,7 @@ static Expr* taylor_coeff_at(const Expr* e, const char* x, const Expr* x0, int k
 
 /* x^r * Sum_{i=0}^N a[i] x^i, as Power[x,r] * SeriesData (a borrowed). */
 static Expr* xr_series(const char* x, const Expr* r, Expr** a, int N) {
-    Expr** cc = malloc((size_t)(N + 1) * sizeof(Expr*));
+    Expr** cc = mth_xmalloc((size_t)(N + 1) * sizeof(Expr*));
     for (int i = 0; i <= N; i++) cc[i] = expr_copy(a[i]);
     Expr* sd = mk_seriesdata(x, cc, (size_t)(N + 1), 0, N + 1, 1);
     free(cc);
@@ -139,11 +140,11 @@ static Expr* indicial_poly(const Expr* P0, const Expr* Q0, Expr* m) {
  * ------------------------------------------------------------------ */
 static Expr* frobenius_ordinary_at(const Expr* Pc, const Expr* Qc, const char* x,
                                    const Expr* x0, int N) {
-    Expr** p = malloc((size_t)(N + 1) * sizeof(Expr*));
-    Expr** q = malloc((size_t)(N + 1) * sizeof(Expr*));
+    Expr** p = mth_xmalloc((size_t)(N + 1) * sizeof(Expr*));
+    Expr** q = mth_xmalloc((size_t)(N + 1) * sizeof(Expr*));
     for (int k = 0; k <= N; k++) { p[k] = taylor_coeff_at(Pc, x, x0, k); q[k] = taylor_coeff_at(Qc, x, x0, k); }
 
-    Expr** a = malloc((size_t)(N + 1) * sizeof(Expr*));
+    Expr** a = mth_xmalloc((size_t)(N + 1) * sizeof(Expr*));
     a[0] = ds_const(1);   /* a_0 = C[1] */
     a[1] = ds_const(2);   /* a_1 = C[2] */
     for (int n = 0; n <= N - 2; n++) {
@@ -157,7 +158,7 @@ static Expr* frobenius_ordinary_at(const Expr* Pc, const Expr* Qc, const char* x
         a[n + 2] = ds_simplify(T2(Neg(S), Inv(expr_new_integer((n + 2) * (n + 1)))));
     }
 
-    Expr** cc = malloc((size_t)(N + 1) * sizeof(Expr*));
+    Expr** cc = mth_xmalloc((size_t)(N + 1) * sizeof(Expr*));
     for (int i = 0; i <= N; i++) cc[i] = expr_copy(a[i]);
     Expr* body = mk_seriesdata_at(x, x0, cc, (size_t)(N + 1), 0, N + 1, 1);
     free(cc);
@@ -242,12 +243,12 @@ static Expr* frobenius_log_second(Expr** Pk, Expr** Qk, const Expr* P0, const Ex
                                   int N, const Expr* r2, const char* x) {
     const char* RR = intern_symbol("DSolve`fr");
     Expr* rsym = expr_new_symbol(RR);
-    Expr** aR = malloc((size_t)(N + 1) * sizeof(Expr*));
+    Expr** aR = mth_xmalloc((size_t)(N + 1) * sizeof(Expr*));
     (void)build_coeffs(Pk, Qk, P0, Q0, N, rsym, aR);   /* symbolic: never obstructed */
     expr_free(rsym);
 
-    Expr** blog  = malloc((size_t)(N + 1) * sizeof(Expr*));
-    Expr** bcorr = malloc((size_t)(N + 1) * sizeof(Expr*));
+    Expr** blog  = mth_xmalloc((size_t)(N + 1) * sizeof(Expr*));
+    Expr** bcorr = mth_xmalloc((size_t)(N + 1) * sizeof(Expr*));
     bool ok = true;
     for (int i = 0; i <= N; i++) {
         /* abar = Cancel[(RR - r2) a_i(RR)] -- Cancel clears the removable (RR-r2)
@@ -335,21 +336,21 @@ static Expr* frobenius_regsing(const Expr* Pc, const Expr* Qc, const char* x, in
     /* Build the coefficient arrays to the (possibly widened) window N. */
     xP  = normal_series(xP,  x, N);
     x2Q = normal_series(x2Q, x, N);
-    Expr** Pk = malloc((size_t)(N + 1) * sizeof(Expr*));
-    Expr** Qk = malloc((size_t)(N + 1) * sizeof(Expr*));
+    Expr** Pk = mth_xmalloc((size_t)(N + 1) * sizeof(Expr*));
+    Expr** Qk = mth_xmalloc((size_t)(N + 1) * sizeof(Expr*));
     for (int k = 0; k <= N; k++) { Pk[k] = taylor_coeff(xP, x, k); Qk[k] = taylor_coeff(x2Q, x, k); }
     expr_free(xP); expr_free(x2Q);
 
     Expr* body = NULL;
     if (have_pair) {
-        Expr** a1 = malloc((size_t)(N + 1) * sizeof(Expr*));
+        Expr** a1 = mth_xmalloc((size_t)(N + 1) * sizeof(Expr*));
         if (equal) {
             /* symbolic recurrence in RR so we can differentiate w.r.t. the exponent */
             const char* RR = intern_symbol("DSolve`fr");
             Expr* rsym = expr_new_symbol(RR);
-            Expr** aR = malloc((size_t)(N + 1) * sizeof(Expr*));
+            Expr** aR = mth_xmalloc((size_t)(N + 1) * sizeof(Expr*));
             (void)build_coeffs(Pk, Qk, P0, Q0, N, rsym, aR);   /* never obstructed for RR symbolic */
-            Expr** a2 = malloc((size_t)(N + 1) * sizeof(Expr*));
+            Expr** a2 = mth_xmalloc((size_t)(N + 1) * sizeof(Expr*));
             for (int i = 0; i <= N; i++) {
                 a1[i] = ds_simplify(ds_subst(expr_copy(aR[i]), expr_new_symbol(RR), expr_copy(r1)));
                 Expr* dai = ds_d(expr_copy(aR[i]), expr_new_symbol(RR));
@@ -365,7 +366,7 @@ static Expr* frobenius_regsing(const Expr* Pc, const Expr* Qc, const char* x, in
             expr_free(rsym);
         } else {
             int obstr1 = build_coeffs(Pk, Qk, P0, Q0, N, r1, a1);
-            Expr** a2 = malloc((size_t)(N + 1) * sizeof(Expr*));
+            Expr** a2 = mth_xmalloc((size_t)(N + 1) * sizeof(Expr*));
             int obstr2 = build_coeffs(Pk, Qk, P0, Q0, N, r2, a2);
             if (!obstr1 && !obstr2) {
                 /* non-integer or unobstructed integer difference: two independent
@@ -460,7 +461,7 @@ static bool is_origin(const Expr* pt) {
  * several points.  Emitted by the primary entry of each method only (the shifted
  * fallback declines silently), so it fires once per call. */
 static void serpt_message(const DSolveProblem* P) {
-    Expr** ps = malloc((P->ncond ? P->ncond : 1) * sizeof(Expr*));
+    Expr** ps = mth_xmalloc((P->ncond ? P->ncond : 1) * sizeof(Expr*));
     size_t n = 0;
     for (size_t c = 0; c < P->ncond; c++)
         if (P->conds[c].fi == 0) ps[n++] = expr_copy(P->conds[c].point);
@@ -522,7 +523,7 @@ Expr** dsolve_frobenius_try(DSolveProblem* P, size_t* nbranch) {
     if (x0) expr_free(x0);
     expr_free(Pc); expr_free(Qc);
     if (!body) return NULL;
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = body;
     *nbranch = 1;
     return out;
@@ -586,7 +587,7 @@ Expr** dsolve_frobenius_shifted_try(DSolveProblem* P, size_t* nbranch) {
     if (x0) { body = frobenius_ordinary_at(Pc, Qc, x, x0, FROB_ORDER); expr_free(x0); }
     expr_free(Pc); expr_free(Qc);
     if (!body) return NULL;
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = body;
     *nbranch = 1;
     return out;
@@ -619,7 +620,7 @@ Expr** dsolve_first_order_series_try(DSolveProblem* P, size_t* nbranch) {
 
     /* calloc: a loop that stops early (a pole at x0) leaves the later slots
      * unwritten, and the decline path frees every a[k] (glibc segfault). */
-    Expr** a = calloc((size_t)(N + 1), sizeof(Expr*));
+    Expr** a = mth_xcalloc((size_t)(N + 1), sizeof(Expr*));
     a[0] = ds_const(1);                                    /* a_0 = C[1] */
     bool ok = true;
     /* a pole at x0=0 (F not analytic there) legitimately forms 1/0 while probing;
@@ -627,7 +628,7 @@ Expr** dsolve_first_order_series_try(DSolveProblem* P, size_t* nbranch) {
     arith_warnings_mute_push();
     for (int n = 0; n <= N - 1 && ok; n++) {
         /* Ypart = Sum_{k=0}^{n} a_k t^k, t = x - x0 (t = x at the origin) */
-        Expr** cc = malloc((size_t)(n + 1) * sizeof(Expr*));
+        Expr** cc = mth_xmalloc((size_t)(n + 1) * sizeof(Expr*));
         for (int k = 0; k <= n; k++) {
             Expr* t = origin ? expr_new_symbol(x)
                              : A2(expr_new_symbol(x), Neg(expr_copy(x0)));
@@ -652,7 +653,7 @@ Expr** dsolve_first_order_series_try(DSolveProblem* P, size_t* nbranch) {
         return NULL;
     }
 
-    Expr** cc = malloc((size_t)(N + 1) * sizeof(Expr*));
+    Expr** cc = mth_xmalloc((size_t)(N + 1) * sizeof(Expr*));
     for (int i = 0; i <= N; i++) cc[i] = expr_copy(a[i]);
     Expr* body = mk_seriesdata_at(x, x0, cc, (size_t)(N + 1), 0, N + 1, 1);
     free(cc);
@@ -660,7 +661,7 @@ Expr** dsolve_first_order_series_try(DSolveProblem* P, size_t* nbranch) {
     for (int k = 0; k <= N; k++) expr_free(a[k]);
     free(a);
 
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = body;
     *nbranch = 1;
     return out;

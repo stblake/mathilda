@@ -21,6 +21,7 @@
 #include "../symtab.h"
 #include "../attr.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 extern Expr* dsolve_chini_first_integral(const Expr* f, const Expr* g, const Expr* h,
                                          const Expr* nexp, const Expr* yvar_expr,
@@ -103,7 +104,7 @@ Expr** dsolve_abel_try(DSolveProblem* P, size_t* nbranch) {
     expr_free(Pc); expr_free(Qc); expr_free(f0); expr_free(f1); expr_free(f2); expr_free(f3);
     if (!G) return NULL;
 
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = G;
     *nbranch = 1;
     return out;

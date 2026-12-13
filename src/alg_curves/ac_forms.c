@@ -43,6 +43,7 @@
 #include "eval.h"
 #include "parse.h"
 #include "symtab.h"
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -358,7 +359,7 @@ static Expr* express_in_uv(AcCurve* c, const Expr* P, Expr* w, Expr* u, Expr* v,
                            const Expr* us, const Expr* vs) {
     for (slong N = dw; N <= dw + 6; N++) {
         slong nf = 3 * (N + 1);
-        Expr** F = malloc((size_t)nf * sizeof(Expr*));
+        Expr** F = mth_xmalloc((size_t)nf * sizeof(Expr*));
         for (slong k = 0; k <= N; k++) {
             F[k] = run("#1 #2^#3", 3, expr_copy(w), expr_copy(u), expr_new_integer(k));
             F[N + 1 + k] = run("#1^#2", 2, expr_copy(u), expr_new_integer(k));
@@ -373,9 +374,9 @@ static Expr* express_in_uv(AcCurve* c, const Expr* P, Expr* w, Expr* u, Expr* v,
             for (slong i = 0; i <= N; i++) if (!fmpq_is_zero(fmpq_mat_entry(Nm, i, col))) cz = 0;
             if (cz) continue;
             /* w c(u) + a'(u) + b'(u) v = 0  ->  w = -(a' + b' v)/c */
-            Expr** cc = malloc((size_t)(N + 1) * sizeof(Expr*));
-            Expr** aa = malloc((size_t)(N + 1) * sizeof(Expr*));
-            Expr** bb = malloc((size_t)(N + 1) * sizeof(Expr*));
+            Expr** cc = mth_xmalloc((size_t)(N + 1) * sizeof(Expr*));
+            Expr** aa = mth_xmalloc((size_t)(N + 1) * sizeof(Expr*));
+            Expr** bb = mth_xmalloc((size_t)(N + 1) * sizeof(Expr*));
             for (slong i = 0; i <= N; i++) {
                 cc[i] = ac_fmpq_to_expr(fmpq_mat_entry(Nm, i, col));
                 aa[i] = ac_fmpq_to_expr(fmpq_mat_entry(Nm, N + 1 + i, col));
@@ -814,7 +815,7 @@ static Expr* prop_laurent(AcCurve* c, Expr* const* r, size_t n) {
     Expr* const fs[1] = { r[1] };
     Expr* out = NULL;
     if (ac_place_laurent(c, r[0], fs, 1, lo, hi, L)) {
-        Expr** it = malloc((size_t)(hi - lo + 1) * sizeof(Expr*));
+        Expr** it = mth_xmalloc((size_t)(hi - lo + 1) * sizeof(Expr*));
         for (slong j = 0; j <= hi - lo; j++) it[j] = ac_fmpq_to_expr(fmpq_mat_entry(L, 0, j));
         out = ac_list(it, (size_t)(hi - lo + 1));
         free(it);

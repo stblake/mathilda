@@ -45,6 +45,7 @@
 #include <stdio.h>
 #include <math.h>
 #include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* ---- CPU-time budget + per-toplevel decline memo (mirrors dsolve_lie2.c) ---- */
 
@@ -780,7 +781,7 @@ Expr** dsolve_ifactor_try(DSolveProblem* P, size_t* nbranch) {
     expr_free(R);
     expr_free(Phi);
     if (!body) { if_memo_add(&if_memo_explicit, memo_h); return NULL; }
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = body;
     *nbranch = 1;
     return out;
@@ -812,7 +813,7 @@ Expr** dsolve_ifactor_first_integral_try(DSolveProblem* P, size_t* nbranch) {
     /* applied first integral Rf = R[ifP -> y'[x], ifY -> y[x]] */
     Expr* Rf = ds_subst(R, expr_new_symbol(Pn), ds_make_funcapp(yname, 1, xv));  /* consumes R */
     Rf = ds_subst(Rf, expr_new_symbol(Yn), ds_make_funcapp(yname, 0, xv));
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = Rf;
     *nbranch = 1;
     return out;

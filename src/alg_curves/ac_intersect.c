@@ -29,6 +29,7 @@
 #include <flint/fmpz_mpoly.h>
 
 #include "eval.h"
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 typedef struct {
     const ac_bpoly_struct* g;
@@ -70,7 +71,7 @@ typedef struct {
 static void ix_push(IxOut* O, Expr* e) {
     if (O->n == O->cap) {
         O->cap = O->cap ? 2 * O->cap : 8;
-        O->items = realloc(O->items, O->cap * sizeof(Expr*));
+        O->items = mth_xrealloc(O->items, O->cap * sizeof(Expr*));
     }
     O->items[O->n++] = e;
 }

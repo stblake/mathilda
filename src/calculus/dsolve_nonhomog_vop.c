@@ -40,6 +40,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 static double g_nh_deadline;
 static bool nh_expired(void) { return mth_cpu_seconds() >= g_nh_deadline; }
@@ -207,7 +208,7 @@ static Expr** nh_try_core(DSolveProblem* P, size_t* nbranch, bool inert){
     g_nh_deadline = mth_cpu_seconds() + 12;
 
     /* homogeneous equation: Sum_k c[k] y^(k)[x] == 0 */
-    Expr** terms = malloc((size_t)(n+1)*sizeof(Expr*));
+    Expr** terms = mth_xmalloc((size_t)(n+1)*sizeof(Expr*));
     for (int k=0;k<=n;k++)
         terms[k] = ds_call2(SYM_Times, expr_copy(c[k]), ds_make_funcapp(yname, k, xv));
     Expr* homlhs = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), terms, (size_t)(n+1)));
@@ -226,7 +227,7 @@ static Expr** nh_try_core(DSolveProblem* P, size_t* nbranch, bool inert){
     Expr* body = NULL;
     if (hb && !ds_has_head(hb, intern_symbol("SeriesData")) && !nh_expired()){
         /* fundamental set: b_k = PowerExpand[Simplify[D[hom, C[k]]]] */
-        Expr** basis = malloc((size_t)n*sizeof(Expr*));
+        Expr** basis = mth_xmalloc((size_t)n*sizeof(Expr*));
         for (int k=0;k<n;k++) basis[k] = NULL;
         bool okbasis = true;
         for (int k=1;k<=n && okbasis && !nh_expired();k++){
@@ -274,7 +275,7 @@ static Expr** nh_try_core(DSolveProblem* P, size_t* nbranch, bool inert){
     free(c); expr_free(g);
 
     if (!body){ nh_memo_add(h); return NULL; }
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = body; *nbranch = 1;
     return out;
 }

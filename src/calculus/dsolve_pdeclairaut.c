@@ -35,6 +35,7 @@
 #include "../attr.h"
 #include "../common.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* Derivative[o1,o2][u][v1,v2]. */
 static Expr* pdec_deriv(const char* u, int o1, int o2, const char* v1, const char* v2) {
@@ -95,7 +96,7 @@ Expr** dsolve_pdeclairaut_solve(DSolveProblem* P) {
 
     /* branches: the complete integral first, then any singular envelopes */
     size_t nb = 0, cap = 4;
-    Expr** branches = malloc(cap * sizeof(Expr*));
+    Expr** branches = mth_xmalloc(cap * sizeof(Expr*));
 
     /* complete integral: Uexpr /. { sUx -> C[1], sUy -> C[2] } */
     Expr* complete = ds_subst(expr_copy(Uexpr), expr_new_symbol(sUx), ds_const(1));
@@ -138,7 +139,7 @@ Expr** dsolve_pdeclairaut_solve(DSolveProblem* P) {
                                         expr_copy(rule->data.function.args[1]));
                     }
                 }
-                if (nb >= cap) { cap *= 2; branches = realloc(branches, cap * sizeof(Expr*)); }
+                if (nb >= cap) { cap *= 2; branches = mth_xrealloc(branches, cap * sizeof(Expr*)); }
                 branches[nb++] = eval_and_free(ds_call1("Simplify", body));
             }
         }
@@ -152,7 +153,7 @@ Expr** dsolve_pdeclairaut_solve(DSolveProblem* P) {
     Expr* wrap = expr_new_function(expr_new_symbol(intern_symbol("DSolve`PDEBranches")),
                                    branches, nb);
     free(branches);
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = wrap;
     return out;
 }

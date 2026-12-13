@@ -39,6 +39,7 @@
 #include <stdio.h>
 #include <math.h>
 #include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 static double g_cv_deadline;
 static bool cv_expired(void) { return mth_cpu_seconds() >= g_cv_deadline; }
@@ -96,7 +97,7 @@ static Expr* cv_run_applied(Expr* eqn, const char* fname, const char* tvar){
 
 /* Build a ReplaceAll rule List from (lhs,rhs) pairs; returns Rule-list Expr (owned). */
 static Expr* cv_rules(Expr** pairs, int npair){
-    Expr** rl = malloc((size_t)npair*sizeof(Expr*));
+    Expr** rl = mth_xmalloc((size_t)npair*sizeof(Expr*));
     for (int i=0;i<npair;i++)
         rl[i] = expr_new_function(expr_new_symbol(SYM_Rule),
                     (Expr*[]){ pairs[2*i], pairs[2*i+1] }, 2);
@@ -372,7 +373,7 @@ static bool cv_collect_args(const Expr* e, const char* xv, bool trig,
 static Expr* cv_base_freq(const Expr* const* args, int n, const char* xv){
     if (n <= 0) return NULL;
     Expr* c0 = NULL;
-    Expr** r = malloc((size_t)n * sizeof(Expr*));
+    Expr** r = mth_xmalloc((size_t)n * sizeof(Expr*));
     int nr = 0;
     bool ok = true;
     for (int i = 0; i < n && ok; i++){
@@ -548,7 +549,7 @@ Expr** dsolve_changevar_try(DSolveProblem* P, size_t* nbranch){
     }
     expr_free(Pc); expr_free(Qc);
     if (!body) { cv_memo_add(h); return NULL; }
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = body; *nbranch = 1;
     return out;
 }

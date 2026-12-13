@@ -57,6 +57,7 @@
 #include "symtab.h"
 #include "flint_bridge_internal.h"
 #include "ac_etale.h"
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 typedef struct {
     AcNF*             K;
@@ -73,7 +74,7 @@ static Expr* kelem_expr(gr_srcptr a, AcNF* K, const Expr* t) {
     fmpq_poly_init(p);
     ac_nf_get_fmpq_poly(p, a, K);
     slong d = fmpq_poly_degree(p);
-    Expr** terms = malloc((size_t)(d + 2) * sizeof(Expr*));
+    Expr** terms = mth_xmalloc((size_t)(d + 2) * sizeof(Expr*));
     slong m = 0;
     fmpq_t q;
     fmpq_init(q);
@@ -91,7 +92,7 @@ static Expr* kelem_expr(gr_srcptr a, AcNF* K, const Expr* t) {
 }
 
 static Expr* kpoly_expr(const gr_poly_t a, AcNF* K, const Expr* x, const Expr* t) {
-    Expr** terms = malloc((size_t)(a->length + 1) * sizeof(Expr*));
+    Expr** terms = mth_xmalloc((size_t)(a->length + 1) * sizeof(Expr*));
     slong m = 0;
     for (slong i = 0; i < a->length; i++) {
         gr_srcptr c = gr_poly_coeff_srcptr(a, i, K->K);
@@ -617,7 +618,7 @@ static Expr* nf_integral_basis(const fmpq_mpoly_t Fm, const fmpq_mpoly_ctx_t ctx
         {
             fmpq_t q;
             fmpq_init(q);
-            Expr** tm = malloc((size_t)(fmpq_poly_degree(mu) + 1) * sizeof(Expr*));
+            Expr** tm = mth_xmalloc((size_t)(fmpq_poly_degree(mu) + 1) * sizeof(Expr*));
             for (slong k = 0; k <= fmpq_poly_degree(mu); k++) {
                 fmpq_poly_get_coeff_fmpq(q, mu, k);
                 tm[k] = ac_fn(SYM_Times, 2, ac_fmpq_to_expr(q),
@@ -627,9 +628,9 @@ static Expr* nf_integral_basis(const fmpq_mpoly_t Fm, const fmpq_mpoly_ctx_t ctx
             free(tm);
             fmpq_clear(q);
         }
-        Expr** items = malloc((size_t)n * sizeof(Expr*));
+        Expr** items = mth_xmalloc((size_t)n * sizeof(Expr*));
         for (slong d = 0; d < n; d++) {
-            Expr** terms = malloc((size_t)(d + 1) * sizeof(Expr*));
+            Expr** terms = mth_xmalloc((size_t)(d + 1) * sizeof(Expr*));
             for (slong j = 0; j <= d; j++)
                 terms[j] = ac_fn(SYM_Times, 2, kpoly_expr(B.N[d] + j, K, x, t),
                                  ac_fn(SYM_Power, 2, ac_fn(SYM_Times, 2, expr_copy(ae), expr_copy((Expr*)y)),
@@ -780,7 +781,7 @@ static void collect_alg(const Expr* e, Expr*** out, size_t* n, size_t* cap) {
     }
     if (atom) {
         for (size_t i = 0; i < *n; i++) if (expr_eq((*out)[i], e)) return;
-        if (*n == *cap) { *cap = *cap ? 2 * *cap : 8; *out = realloc(*out, *cap * sizeof(Expr*)); }
+        if (*n == *cap) { *cap = *cap ? 2 * *cap : 8; *out = mth_xrealloc(*out, *cap * sizeof(Expr*)); }
         (*out)[(*n)++] = (Expr*)e;
         return;
     }
@@ -806,7 +807,7 @@ Expr* ac_intbasis_extension(Expr* res, const char* H) {
     Expr** atoms = NULL;
     size_t na = 0, cap = 0;
     collect_alg(f, &atoms, &na, &cap);
-    Expr** rules = malloc((na + 1) * sizeof(Expr*));
+    Expr** rules = mth_xmalloc((na + 1) * sizeof(Expr*));
     int ok = 1;
     for (size_t i = 0; ok && i < na; i++) {
         Expr* r = ac_eval(ac_fn(SYM_ToNumberField, 2, expr_copy(atoms[i]), expr_copy((Expr*)a)));
@@ -821,7 +822,7 @@ Expr* ac_intbasis_extension(Expr* res, const char* H) {
         } else {
             const Expr* cl = r->data.function.args[1];
             size_t m = cl->data.function.arg_count;
-            Expr** tm = malloc((m + 1) * sizeof(Expr*));
+            Expr** tm = mth_xmalloc((m + 1) * sizeof(Expr*));
             for (size_t k = 0; k < m; k++)
                 tm[k] = ac_fn(SYM_Times, 2, expr_copy(cl->data.function.args[k]),
                               ac_fn(SYM_Power, 2, expr_copy(t), expr_new_integer((int64_t)k)));
@@ -842,7 +843,7 @@ Expr* ac_intbasis_extension(Expr* res, const char* H) {
         if (data) {
             /* N_d / D_d with theta -> a */
             size_t len = data->data.function.arg_count;
-            Expr** items = malloc((len > 0 ? len : 1) * sizeof(Expr*));
+            Expr** items = mth_xmalloc((len > 0 ? len : 1) * sizeof(Expr*));
             for (size_t d = 0; d < len; d++) {
                 Expr* pr = data->data.function.args[d];
                 Expr* b = ac_fn(SYM_Times, 2, expr_copy(pr->data.function.args[0]),

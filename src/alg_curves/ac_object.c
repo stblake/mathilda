@@ -22,6 +22,7 @@
  * probe, see ac_cache.c).
  */
 #include "ac_internal.h"
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 #include "alg_curves.h"
 
 #include <stdarg.h>
@@ -123,7 +124,7 @@ void ac_register_method(const char* prop, const char* head, const char* method,
         return;
     }
     size_t hl = strlen(head), ml = strlen(method);
-    char* full = malloc(hl + ml + 2);
+    char* full = mth_xmalloc(hl + ml + 2);
     memcpy(full, head, hl);
     full[hl] = '`';
     memcpy(full + hl + 1, method, ml + 1);
@@ -435,7 +436,7 @@ static const AcProp* find_prop_by_head(const char* head) {
 }
 
 static Expr* props_list(void) {
-    Expr** items = malloc((g_nprops + 1) * sizeof(Expr*));
+    Expr** items = mth_xmalloc((g_nprops + 1) * sizeof(Expr*));
     size_t k = 0;
     for (size_t i = 0; i < g_nprops; i++) items[k++] = expr_new_string(g_props[i].name);
     Expr* l = ac_list(items, k);
@@ -497,12 +498,12 @@ static Expr* call_prop_method(const AcProp* p, AcCurve* c, const char* who,
     if (!m) {
         char* vs = ac_str(v);
         size_t cap = 64, len = 0;
-        char* list = malloc(cap);
+        char* list = mth_xmalloc(cap);
         list[0] = 0;
         for (size_t i = 0; i < g_nmethods; i++) {
             if (strcmp(g_methods[i].prop, p->name) != 0) continue;
             size_t need = strlen(g_methods[i].name) + 4;
-            if (len + need + 1 > cap) { cap = 2 * (len + need + 1); list = realloc(list, cap); }
+            if (len + need + 1 > cap) { cap = 2 * (len + need + 1); list = mth_xrealloc(list, cap); }
             len += (size_t)snprintf(list + len, cap - len, "%s\"%s\"", len ? ", " : "", g_methods[i].name);
         }
         if (len) ac_msg(who, "method", "Method -> %s is not Automatic or one of {%s}.", vs, list);

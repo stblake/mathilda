@@ -42,6 +42,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <math.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 bool dsolve_nth_algebraic_has_relations(const DSolveProblem* P);
 
@@ -257,7 +258,7 @@ Expr** dsolve_paramquad_try(DSolveProblem* P, size_t* nbranch){
 
     Expr** best = NULL; size_t nbest = 0;
     for (int kind = 0; kind < 4; kind++) {
-        Expr** out = malloc(PQ_MAX_BRANCHES * sizeof(Expr*));
+        Expr** out = mth_xmalloc(PQ_MAX_BRANCHES * sizeof(Expr*));
         bool all = false;
         size_t nb = pq_try_kind(P, R, kind, yfree, u, Pn, t, out, &all);
         if (nb > 0 && (all || !best)) {

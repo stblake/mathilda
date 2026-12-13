@@ -28,6 +28,7 @@
 #include "../attr.h"
 #include "../common.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* Extract the RHS of {{u[x] -> expr}} (applied form). */
 static Expr* ss_extract_applied(Expr* r, const char* ufun) {
@@ -149,7 +150,7 @@ Expr** dsolve_symsquare_try(DSolveProblem* P, size_t* nbranch) {
     expr_free(p2); expr_free(P1);
 
     if (!body) return NULL;
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = body;
     *nbranch = 1;
     return out;

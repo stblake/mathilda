@@ -63,6 +63,7 @@
 #include "../common.h"            /* head_is */
 #include <stdlib.h>
 #include <stdio.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 static int g_ks_active = 0;       /* re-entry guard */
 
@@ -114,7 +115,7 @@ static int ks_exp_rates(Expr** c, const char* xv, Expr** out) {
         Expr* cl = eval_and_free(ds_call2("CoefficientList", expr_copy(num), expr_new_symbol(xv)));
         if (head_is(cl, SYM_List)) {
             size_t m = cl->data.function.arg_count;
-            Expr** eqs = malloc((m ? m : 1) * sizeof(Expr*));
+            Expr** eqs = mth_xmalloc((m ? m : 1) * sizeof(Expr*));
             size_t ne = 0;
             bool contra = false;
             for (size_t i = 0; i < m; i++) {
@@ -174,15 +175,15 @@ static bool g_ks_elem_only = false;   /* second pass: hold non-elementary antide
 static Expr* ks_integrate(Expr* f, const char* xv) {
     Expr* fe = eval_and_free(ds_call1("Expand", f));
     size_t nt = head_is(fe, SYM_Plus) ? fe->data.function.arg_count : 1;
-    Expr** parts = malloc(nt * sizeof(Expr*));
+    Expr** parts = mth_xmalloc(nt * sizeof(Expr*));
     for (size_t i = 0; i < nt; i++) {
         Expr* t = head_is(fe, SYM_Plus) ? expr_copy(fe->data.function.args[i]) : expr_copy(fe);
         Expr* k = expr_new_integer(1);
         Expr* g = t;
         if (head_is(t, SYM_Times)) {
             size_t n = t->data.function.arg_count, nk = 0, ng = 0;
-            Expr** ka = malloc(n * sizeof(Expr*));
-            Expr** ga = malloc(n * sizeof(Expr*));
+            Expr** ka = mth_xmalloc(n * sizeof(Expr*));
+            Expr** ga = mth_xmalloc(n * sizeof(Expr*));
             for (size_t j = 0; j < n; j++) {
                 Expr* fj = t->data.function.args[j];
                 if (!ds_contains(fj, intern_symbol(xv))) ka[nk++] = expr_copy(fj);
@@ -360,7 +361,7 @@ Expr** dsolve_knownsol_try(DSolveProblem* P, size_t* nbranch) {
     for (int k = 0; k <= n; k++) expr_free(c[k]);
     free(c); expr_free(g);
     if (!body) { ks_memo_add(h); return NULL; }
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = body;
     *nbranch = 1;
     return out;

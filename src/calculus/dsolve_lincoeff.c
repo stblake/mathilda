@@ -24,6 +24,7 @@
 #include "../attr.h"
 #include "../common.h"
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* Coefficient[e, var] (var a symbol); e borrowed, result owned. */
 static Expr* coeff1(const Expr* e, const char* var) {
@@ -211,7 +212,7 @@ Expr** dsolve_lincoeff_try(DSolveProblem* P, size_t* nbranch) {
         Expr** ws = dsolve_extract_applied_bodies(R, wn, &nb);
         if (ws) {
             Expr* xm = eval_and_free(ds_call2(SYM_Subtract, expr_new_symbol(xvar), expr_copy(x0)));
-            acc = malloc(nb * sizeof(Expr*));
+            acc = mth_xmalloc(nb * sizeof(Expr*));
             for (size_t i = 0; i < nb; i++) {
                 Expr* body = ds_subst(ws[i], expr_new_symbol(un), expr_copy(xm));
                 body = eval_and_free(ds_call2(SYM_Plus, body, expr_copy(y0)));
@@ -224,7 +225,7 @@ Expr** dsolve_lincoeff_try(DSolveProblem* P, size_t* nbranch) {
         size_t nb = 0;
         Expr** vs = dsolve_extract_applied_bodies(R, "DSolve`lcv", &nb);
         if (vs) {
-            acc = malloc(nb * sizeof(Expr*));
+            acc = mth_xmalloc(nb * sizeof(Expr*));
             for (size_t i = 0; i < nb; i++) {
                 Expr* yb = eval_and_free(ds_call2(SYM_Times,
                     ds_call2(SYM_Subtract, vs[i],
@@ -304,7 +305,7 @@ Expr** dsolve_lincoeff_implicit_try(DSolveProblem* P, size_t* nbranch) {
     if (b1) expr_free(b1);
     if (!G) return NULL;
 
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = G;
     *nbranch = 1;
     return out;

@@ -20,6 +20,7 @@
 #include "../attr.h"
 #include "integrate.h"          /* g_integrate_quiet: the bounded quadratures */
 #include <stdlib.h>
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* Coefficient[e, p, k]; e borrowed, result owned. */
 static Expr* coeff_p(const Expr* e, const char* p, int k) {
@@ -147,7 +148,7 @@ Expr** dsolve_liouville_implicit_try(DSolveProblem* P, size_t* nbranch) {
                     ds_call2(SYM_Subtract, EG, ds_const(2)),
                     ds_call2(SYM_Power, EH, expr_new_integer(-1))));
     if (!dsolve_verify_implicit2(P, rel)) { expr_free(rel); return NULL; }
-    Expr** out = malloc(sizeof(Expr*));
+    Expr** out = mth_xmalloc(sizeof(Expr*));
     out[0] = rel;
     *nbranch = 1;
     return out;

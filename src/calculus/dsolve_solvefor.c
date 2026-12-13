@@ -50,6 +50,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include "mtime.h"   /* mth_cpu_seconds: the per-method CPU-time budget */
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* ---- recursion bounding kit (mirrors dsolve_changevar.c) ---- */
 static double g_sfy_deadline;
@@ -166,7 +167,7 @@ static Expr** sfy_eliminate_slope(const Expr* Phi, const Expr* R, const char* Ff
     if (!ps) return NULL;
     Expr* base = ds_subst(expr_copy((Expr*)Phi), ds_make_funcapp(Ff, 0, Pn), expr_new_symbol(xvar));
     bool ok = !ds_contains(base, Ff);
-    Expr** out = malloc((np ? np : 1) * sizeof(Expr*));
+    Expr** out = mth_xmalloc((np ? np : 1) * sizeof(Expr*));
     size_t no = 0;
     for (size_t k = 0; k < np; k++){
         Expr* pk = ps[k]; ps[k] = NULL;
@@ -308,7 +309,7 @@ static Expr** sfy_solve_for(DSolveProblem* P, bool for_y, bool lin_gate, size_t*
     Expr** imp = NULL; size_t nimp = 0;   /* implicit relations (single y-root only) */
     const char* Ff = intern_symbol("DSolve`sfF");   /* the induced-ODE unknown F(p) */
     size_t nb = 0, cap = 4;
-    Expr** out = malloc(cap * sizeof(Expr*));
+    Expr** out = mth_xmalloc(cap * sizeof(Expr*));
 
     for (size_t i = 0; i < nG && !sfy_expired(); i++){
         Expr* G = Gs[i]; Gs[i] = NULL;   /* take ownership */
@@ -363,7 +364,7 @@ static Expr** sfy_solve_for(DSolveProblem* P, bool for_y, bool lin_gate, size_t*
         X = ds_subst(X, expr_new_symbol(Pn), expr_new_symbol(tname));
         Y = ds_subst(Y, expr_new_symbol(Pn), expr_new_symbol(tname));
 
-        if (nb >= cap) { cap *= 2; out = realloc(out, cap * sizeof(Expr*)); }
+        if (nb >= cap) { cap *= 2; out = mth_xrealloc(out, cap * sizeof(Expr*)); }
         out[nb++] = expr_new_function(expr_new_symbol("DSolve`Param"),
                         (Expr*[]){ X, Y, expr_new_symbol(tname) }, 3);   /* consumes X, Y */
     }
