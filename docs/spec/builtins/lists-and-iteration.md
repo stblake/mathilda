@@ -57,6 +57,11 @@ In[4]:= Tuples[f[x, y, z], 2]
 Out[4]= {f[x, x], f[x, y], f[x, z], f[y, x], f[y, y], f[y, z], f[z, x], f[z, y], f[z, z]}
 ```
 
+**Size limits (review 2, C6/H5).** The answer's size (`m^k` tuples of length `k`,
+or the product of the operand lengths) is computed with overflow-checked arithmetic
+before anything is built. A result no memory can hold -- `Tuples[{1, 2}, 40]`,
+`Tuples[{1, 2}, 2^63 - 1]` -- aborts with `General::nomem` (`$Aborted`, catchable by
+`CheckAbort`) instead of running until killed or overflowing `size_t`.
 
 ## Permutations
 Generates a list of all possible permutations of the elements in `list`.
@@ -304,6 +309,11 @@ In[3]:= Table[x, {x, 0, 2 Pi, Pi/2}]
 Out[3]= {0, 1/2 Pi, Pi, 3/2 Pi, 2 Pi}
 ```
 
+**Size limits (review 2, H5).** `Table[expr, {n}]` with a count no memory can hold
+(`Table[1, {10^12}]`) aborts with `General::nomem` up front; it used to grow its
+result by doubling until `realloc` failed. `Do` has no result to size: a long `Do`
+is legitimate and stops under `TimeConstrained` or an interrupt.
+
 ## Nothing
 The identity element for list construction: `Nothing` is removed from any list in
 which it appears as an element, so `{a, Nothing, b}` evaluates to `{a, b}`. This
@@ -486,6 +496,11 @@ Out[2]= {{0, 0, 0}, {0, 0, 0}}
   machine numbers is returned as a [packed list](packed-arrays.md): an ordinary `List` held as a
   dense buffer, distinguishable only by `NDArrayQ`. A machine-number `c` over a rectangular shape is
 written straight into the buffer.
+
+**Size limits (review 2, H5).** Every level's slot count (`d1`, `d1 d2`, ...; a
+shape `{2^62, 0}` is `2^62` empty lists) is summed with overflow checks before the
+fill. An array no memory can hold (`ConstantArray[0, 10^12]`) aborts with
+`General::nomem`.
 
 ## ArrayReshape
 Arranges the flattened elements of a list into a rectangular array of given

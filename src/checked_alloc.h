@@ -41,12 +41,40 @@ bool mth_alloc_ok(int64_t count, size_t elsize, size_t* bytes);
  * itself overflow-checked first.  No message. */
 bool mth_alloc2_ok(int64_t a, int64_t b, size_t elsize);
 
+/* The number of slots a nested list of shape dims[0..n) holds: every level's
+ * elements, sum over k of d_0 d_1 ... d_k (a shape {2^62, 0} is 2^62 empty
+ * lists, not zero cells).  False on a negative dimension or overflow.  With
+ * mth_alloc_ok it decides up front whether an array a user sized can be built
+ * at all (ConstantArray[0, 10^12], Table[x, {i, n}, {j, m}], ...). */
+bool mth_shape_cells(const int64_t* dims, size_t n, int64_t* cells);
+
 /* malloc / calloc of `count` elements of `elsize` bytes, checked as above.
  * NULL (after General::nomem) when the request cannot be met or the
  * allocator fails.  A zero count allocates one byte, so NULL always means
  * failure.  The memory is released with free(). */
 void* mth_malloc_n(int64_t count, size_t elsize);
 void* mth_calloc_n(int64_t count, size_t elsize);
+
+/* Whether an exact integer of about `bits` bits can be computed: finite,
+ * within GMP's mpz limit (INT_MAX limbs, past which GMP aborts the process),
+ * and its limbs within physical memory and any MemoryConstrained.  For a
+ * builtin that knows the size of its answer before computing it --
+ * Fibonacci[10^12] (~7*10^11 bits), Factorial2[2^63 - 1] -- so a hopeless
+ * request is refused at once instead of running until killed. */
+bool mth_bigint_bits_ok(double bits);
+
+/* The size cap of the exact combinatorial heads (Factorial, Factorial2,
+ * Binomial, Multinomial, Fibonacci, LucasL): an answer past 2^31 bits (256 MB
+ * of limbs -- minutes of GMP work) is not computed; the call stays symbolic
+ * and N[] answers through the analytic form. */
+#define MTH_EXACT_RESULT_MAX_BITS 2147483648.0
+
+/* bits <= MTH_EXACT_RESULT_MAX_BITS and mth_bigint_bits_ok(bits). */
+bool mth_exact_result_bits_ok(double bits);
+
+/* Emit General::ovfl and return Overflow[]: an exact result past every
+ * representable size (what an over-large integer power gives). */
+struct Expr* mth_overflow_result(void);
 
 /* Emit General::nomem (routed through mth_message, so Quiet and Check see
  * it) and return a fresh Abort[] sentinel for the builtin to return. */

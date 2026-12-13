@@ -23,6 +23,7 @@
 #include "symtab.h"
 #include "eval.h"
 #include "memacct.h"   /* MemoryConstrained: accounting, frames, the builtin */
+#include "checked_alloc.h" /* mth_nomem_message: an exhausted GMP allocation */
 #include <stdarg.h>    /* tc_flint_throw: the FLINT exception hook */
 #include "message.h"    /* message_init(): Quiet / Check / Message */
 #include "dialog.h"     /* dialog_init(): Dialog */
@@ -6975,11 +6976,43 @@ static void tc_alloc_safepoint(void) {
  * tc_gmp_alloc_busy comment above).  Match __gmp_default_allocate's contract:
  * GMP never passes a NULL pointer to realloc/free and requires allocate to
  * abort rather than return NULL on exhaustion. */
+/* A fault that unwinds to the innermost recovery point (a TimeConstrained
+ * body or the top-level tc_evaluate_fault_guarded region): a FLINT exception
+ * (tc_flint_throw) or an exhausted big-number allocation (tc_alloc_exhausted).
+ * Reported by tc_fault_report after the unwind. */
+enum { TC_FAULT_FLINT = 0, TC_FAULT_NOMEM = 1 };
+static volatile sig_atomic_t tc_fault_pending = 0;
+static volatile sig_atomic_t tc_fault_kind = TC_FAULT_FLINT;
+static volatile sig_atomic_t tc_fault_muted = 0;   /* Quiet in force AT THE THROW */
+static char tc_fault_msg[512];
+
+/* GMP, MPFR and FLINT require their allocator never to return NULL, and the
+ * default one prints "GMP memory exhausted" and calls abort() -- killing the
+ * kernel for one over-large request (N[Pi, 10^14], a power of a few GB more
+ * than the machine has).  Instead, on the main thread inside a recovery
+ * region, unwind there exactly as a FLINT exception does: the evaluation ends
+ * with General::nomem and $Aborted, and the kernel lives.  The jump is
+ * synchronous (the allocator itself called us; malloc has returned, so no
+ * allocator lock is held).  A failed realloc leaves the old block owned by the
+ * object being resized, so that object stays consistent; what the abandoned
+ * computation held is leaked, which is bounded.  Elsewhere (a worker thread,
+ * no live region) there is nowhere to go and the old abort stays. */
+static void tc_alloc_exhausted(const char* lib) {
+    if (tc_body_live && tc_on_main_thread()) {
+        tc_fault_muted = mth_msg_suppressed() ? 1 : 0;
+        tc_fault_kind = TC_FAULT_NOMEM;
+        tc_fault_pending = 1;
+        TC_LONGJMP(tc_jmp_env);
+    }
+    fprintf(stderr, "Mathilda: %s memory exhausted\n", lib);
+    abort();
+}
+
 static void* tc_gmp_allocate(size_t size) {
     tc_gmp_alloc_busy = 1;
     void* p = malloc(size);
     tc_gmp_alloc_busy = 0;
-    if (!p) { fputs("Mathilda: GMP memory exhausted\n", stderr); abort(); }
+    if (!p) tc_alloc_exhausted("GMP");
     if (g_mth_mem_active && tc_on_main_thread()) MTH_MEM_CHARGE_BLOCK(size);   /* MemoryConstrained */
     tc_alloc_safepoint();   /* deferred timeout jump, if any (leaks p -- bounded) */
     return p;
@@ -6989,7 +7022,7 @@ static void* tc_gmp_reallocate(void* ptr, size_t old_size, size_t new_size) {
     tc_gmp_alloc_busy = 1;
     void* p = realloc(ptr, new_size);
     tc_gmp_alloc_busy = 0;
-    if (!p && new_size) { fputs("Mathilda: GMP memory exhausted\n", stderr); abort(); }
+    if (!p && new_size) tc_alloc_exhausted("GMP");
     if (g_mth_mem_active && tc_on_main_thread())
         MTH_MEM_CHARGE_BLOCK((int64_t)new_size - (int64_t)old_size);
     /* no safe point: see tc_alloc_safepoint_after_malloc_only */
@@ -7018,7 +7051,7 @@ static void* tc_flint_allocate(size_t size) {
     tc_gmp_alloc_busy = 1;
     void* p = malloc(size);
     tc_gmp_alloc_busy = 0;
-    if (!p && size) { fputs("Mathilda: FLINT memory exhausted\n", stderr); abort(); }
+    if (!p && size) tc_alloc_exhausted("FLINT");
     tc_alloc_safepoint();
     return p;
 }
@@ -7027,7 +7060,7 @@ static void* tc_flint_calloc(size_t num, size_t size) {
     tc_gmp_alloc_busy = 1;
     void* p = calloc(num, size);
     tc_gmp_alloc_busy = 0;
-    if (!p && num && size) { fputs("Mathilda: FLINT memory exhausted\n", stderr); abort(); }
+    if (!p && num && size) tc_alloc_exhausted("FLINT");
     tc_alloc_safepoint();
     return p;
 }
@@ -7036,7 +7069,7 @@ static void* tc_flint_reallocate(void* ptr, size_t size) {
     tc_gmp_alloc_busy = 1;
     void* p = realloc(ptr, size);
     tc_gmp_alloc_busy = 0;
-    if (!p && size) { fputs("Mathilda: FLINT memory exhausted\n", stderr); abort(); }
+    if (!p && size) tc_alloc_exhausted("FLINT");
     /* no safe point: see tc_alloc_safepoint_after_malloc_only */
     return p;
 }
@@ -7377,9 +7410,8 @@ static Expr* tc_run_guarded(Expr* body) { return tc_run_guarded_mode(body, 1); }
  * no allocator lock in between), so the async-safety concerns of the SIGPROF
  * path do not arise.  Off the main thread, or with no live region, there is
  * nowhere to go and FLINT's default behaviour is kept. */
-static volatile sig_atomic_t tc_fault_pending = 0;
-static volatile sig_atomic_t tc_fault_muted = 0;   /* Quiet in force AT THE THROW */
-static char tc_fault_msg[512];
+/* (tc_fault_pending / tc_fault_kind / tc_fault_muted / tc_fault_msg are
+ * defined above the allocators, which raise the TC_FAULT_NOMEM kind.) */
 
 /* Reported after the unwind, where an enclosing Quiet may already have been
  * popped -- so the mute is the one captured when FLINT threw. */
@@ -7388,8 +7420,11 @@ static void tc_fault_report(void) {
      * there would have been: silent, yet still visible to Check) */
     int requiet = tc_fault_muted && !mth_msg_suppressed();
     if (requiet) mth_msg_suppress_push();
-    mth_message("FLINT", "exc", "FLINT raised an exception: %s; the computation was abandoned.",
-                tc_fault_msg);
+    if (tc_fault_kind == TC_FAULT_NOMEM)
+        mth_nomem_message();
+    else
+        mth_message("FLINT", "exc", "FLINT raised an exception: %s; the computation was abandoned.",
+                    tc_fault_msg);
     if (requiet) mth_msg_suppress_pop();
 }
 
@@ -7402,6 +7437,7 @@ static void tc_flint_throw(flint_err_t exc, const char* fmt, va_list ap) {
         while (n > 0 && (tc_fault_msg[n - 1] == '\n' || tc_fault_msg[n - 1] == ' '))
             tc_fault_msg[--n] = '\0';
         tc_fault_muted = mth_msg_suppressed() ? 1 : 0;
+        tc_fault_kind = TC_FAULT_FLINT;
         tc_fault_pending = 1;
         TC_LONGJMP(tc_jmp_env);
     }

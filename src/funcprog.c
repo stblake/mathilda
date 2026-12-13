@@ -24,6 +24,7 @@
 #include "ndreduce.h"   /* ndred_scan — Fold/FoldList over an associative operator */
 #include "pack.h"       /* pack_offer — Select narrows one numeric list to another */
 #include "part.h"
+#include "checked_alloc.h" /* mth_alloc_ok, mth_nomem_abort: Tuples size */
 #include "checked_int.h"  /* ci_add_i64 / ci_mul_i64 — the int64 MapThread arm */
 #include <string.h>
 #include <stdlib.h>
@@ -3507,6 +3508,29 @@ static Expr* tuples_of_one(LLSeq* q, size_t k, const int64_t* dims, size_t dims_
 
 static Expr* tuples_empty_shape(const LLSeq* lv, const int64_t* dims, size_t n, size_t k);
 
+/* Whether `ntuples` tuples of length k can be built: the answer holds
+ * ntuples * (k + 1) cells (k element pointers and the tuple's own node), and
+ * the product is overflow-checked against physical memory and any active
+ * MemoryConstrained.  Tuples[{1, 2}, 2^63 - 1] overflowed size_t and crashed;
+ * Tuples[{1, 2}, 40] (2^40 tuples) ran until killed. */
+static bool tuples_size_ok(int64_t ntuples, int64_t k) {
+    int64_t cells;
+    return k < INT64_MAX && mth_count_mul(ntuples, k + 1, &cells)
+        && mth_alloc_ok(cells, sizeof(Expr*), NULL);
+}
+
+/* tuples_size_ok for the m^k tuples of length k drawn from one operand of
+ * m elements (k < 0: an overflowed dimension product).  The enumeration also
+ * holds k operand pointers and k indices, so k itself is checked even when
+ * there is at most one tuple. */
+static bool tuples_of_one_size_ok(size_t m, int64_t k) {
+    int64_t ntuples = 1;
+    if (k < 0) return false;
+    if (m == 0) ntuples = 0;
+    else if (m > 1 && ci_powi_i64((int64_t)m, k, &ntuples)) return false;
+    return mth_alloc_ok(k, 2 * sizeof(size_t), NULL) && tuples_size_ok(ntuples, k);
+}
+
 Expr* builtin_tuples(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 1 || res->data.function.arg_count > 2) return NULL;
     
@@ -3528,9 +3552,18 @@ Expr* builtin_tuples(Expr* res) {
          * function nor a LinkedList has no elements: no tuples. */
         LLSeq* ops = malloc(sizeof(LLSeq) * num_lists);
         LLSeq** lists = malloc(sizeof(LLSeq*) * num_lists);
+        int64_t ntuples = 1;
+        bool fits = true;
         for (size_t i = 0; i < num_lists; i++) {
             if (!llq_open(llq_peek(&av, i), &ops[i])) llq_open(NULL, &ops[i]);
             lists[i] = &ops[i];
+            if (fits && !mth_count_mul(ntuples, (int64_t)ops[i].n, &ntuples)) fits = false;
+        }
+        if (!fits || !tuples_size_ok(ntuples, (int64_t)num_lists)) {
+            for (size_t i = 0; i < num_lists; i++) llq_close(&ops[i]);
+            free(ops); free(lists);
+            llq_close(&av);
+            return mth_nomem_abort();
         }
 
         Expr** results = NULL;
@@ -3570,6 +3603,10 @@ Expr* builtin_tuples(Expr* res) {
                 Expr* t = llq_result(&lv, NULL, 0);
                 out = llq_result(&lv, (Expr*[]){t}, 1);
             } else {
+                if (!tuples_of_one_size_ok(lv.n, n)) {
+                    llq_close(&lv);
+                    return mth_nomem_abort();
+                }
                 out = tuples_of_one(&lv, (size_t)n, NULL, 0, linked);
             }
         } else if ((n_expr->type == EXPR_FUNCTION && head && expr_eq(n_expr->data.function.head, head)) ||
@@ -3587,9 +3624,16 @@ Expr* builtin_tuples(Expr* res) {
                 if (d->type != EXPR_INTEGER) { ok = false; break; }
                 dims[i] = d->data.integer;
                 if (dims[i] < 0) dims[i] = 0;
-                total_elements *= dims[i];
+                if (!mth_count_mul(total_elements, dims[i], &total_elements))
+                    total_elements = -1;            /* overflow: refused below */
+                if (total_elements < 0) break;
             }
             llq_close(&dv);
+            if (ok && total_elements != 0 && !tuples_of_one_size_ok(lv.n, total_elements)) {
+                free(dims);
+                llq_close(&lv);
+                return mth_nomem_abort();
+            }
             if (!ok) {
                 out = NULL;
             } else if (total_elements == 0) {

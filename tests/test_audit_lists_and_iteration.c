@@ -291,6 +291,43 @@ static void test_wave6_g4_lists(void) {
     audit_chk("EuclideanDistance#5", "Sqrt[7/(3*10^25 + 1)]", "Sqrt[7/30000000000000000000000001]");
 }
 
+/* Review 2 (C3, C6, H5, C7; section 5 item 20): integer-boundary sizes.  A
+ * count past memory is General::nomem up front; INT64 bounds never wrap. */
+static void test_review2_int_boundary_sizes(void) {
+    /* C3: Range at INT64 bounds counted span / s with INT64_MIN / -1. */
+    audit_chk("R2-C3", "Quiet[Range[9223372036854775807, -1, -1]]", "Range[9223372036854775807, -1, -1]");
+    audit_chk("R2-C3", "Quiet[Range[0, -9223372036854775808, -1]]", "Range[0, -9223372036854775808, -1]");
+    audit_chk("R2-C3", "Range[9223372036854775805, 9223372036854775807]",
+              "{9223372036854775805, 9223372036854775806, 9223372036854775807}");
+    audit_chk("R2-C3", "Range[-9223372036854775807 - 1, -9223372036854775806]",
+              "{-9223372036854775808, -9223372036854775807, -9223372036854775806}");
+    /* C6 / H5: Tuples whose answer no memory holds. */
+    audit_chk("R2-C6", "Quiet[Check[CheckAbort[Tuples[{1, 2}, 9223372036854775807], 0], fired, General::nomem]]", "fired");
+    audit_chk("R2-C6", "Quiet[Check[CheckAbort[Tuples[{1, 2}, 40], 0], fired, General::nomem]]", "fired");
+    audit_chk("R2-C6", "Quiet[Check[CheckAbort[Tuples[{a}, {9223372036854775807, 9223372036854775807}], 0], fired, General::nomem]]", "fired");
+    audit_chk("R2-C6", "Quiet[Check[CheckAbort[Tuples[{{1, 2}, Range[10^6], Range[10^6], Range[10^6]}], 0], fired, General::nomem]]", "fired");
+    audit_chk("R2-C6", "Tuples[{a, b}, 2]", "{{a, a}, {a, b}, {b, a}, {b, b}}");
+    audit_chk("R2-C6", "Length[Tuples[{a}, 10^5]]", "1");
+    /* H5: Table / ConstantArray of a count past memory. */
+    audit_chk("R2-H5", "Quiet[Check[CheckAbort[Table[1, {10^12}], 0], fired, General::nomem]]", "fired");
+    audit_chk("R2-H5", "Quiet[Check[CheckAbort[ConstantArray[0, 10^12], 0], fired, General::nomem]]", "fired");
+    audit_chk("R2-H5", "Quiet[Check[CheckAbort[ConstantArray[0, {2^62, 0}], 0], fired, General::nomem]]", "fired");
+    audit_chk("R2-H5", "ConstantArray[x, {2, 0}]", "{{}, {}}");
+    audit_chk("R2-H5", "Table[1, {3}]", "{1, 1, 1}");
+    /* C7: IntegerDigits / IntegerString padded to a length past memory. */
+    audit_chk("R2-C7", "Quiet[Check[CheckAbort[IntegerDigits[5, 2, 9223372036854775807], 0], fired, General::nomem]]", "fired");
+    audit_chk("R2-C7", "Quiet[Check[CheckAbort[IntegerDigits[5, 2, 10^10], 0], fired, General::nomem]]", "fired");
+    audit_chk("R2-C7", "Quiet[Check[CheckAbort[IntegerString[5, 2, 9223372036854775807], 0], fired, General::nomem]]", "fired");
+    audit_chk("R2-C7", "IntegerDigits[5, 2, 6]", "{0, 0, 0, 1, 0, 1}");
+    /* Section 5 item 20: a Span step past the length, a Partition alignment
+     * near 2^63 (int64 overflow in the step / span arithmetic). */
+    audit_chk("R2-5.20", "Range[5][[1 ;; -1 ;; 9223372036854775807]]", "{1}");
+    audit_chk("R2-5.20", "Range[5][[-1 ;; 1 ;; -9223372036854775807 - 1]]", "{5}");
+    audit_chk("R2-5.20", "Module[{l = Range[5]}, l[[1 ;; -1 ;; 9223372036854775807]] = 0; l]", "{0, 2, 3, 4, 5}");
+    audit_chk("R2-5.20", "Take[Range[5], {5, 1, -9223372036854775807 - 1}]", "{5}");
+    audit_chk("R2-5.20", "Head[Partition[Range[5], 2, 1, {9223372036854775807, 1}]]", "Partition");
+}
+
 int main(void) {
     audit_init();
     TEST(test_unit_vector_option_only);
@@ -305,5 +342,6 @@ int main(void) {
     TEST(test_wave4_lists_iteration);
     TEST(test_wave5_lists_batch);
     TEST(test_wave6_g4_lists);
+    TEST(test_review2_int_boundary_sizes);
     return audit_finish("audit_lists_and_iteration");
 }

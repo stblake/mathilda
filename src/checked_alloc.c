@@ -3,7 +3,9 @@
  */
 #include "checked_alloc.h"
 
+#include <limits.h>
 #include <stdlib.h>
+#include <gmp.h>
 
 #include "checked_int.h"
 #include "expr.h"
@@ -47,6 +49,32 @@ bool mth_alloc_ok(int64_t count, size_t elsize, size_t* bytes) {
 bool mth_alloc2_ok(int64_t a, int64_t b, size_t elsize) {
     int64_t n = 0;
     return mth_count_mul(a, b, &n) && mth_alloc_ok(n, elsize, NULL);
+}
+
+bool mth_shape_cells(const int64_t* dims, size_t n, int64_t* cells) {
+    int64_t level = 1, total = 0;
+    for (size_t k = 0; k < n; k++) {
+        if (!mth_count_mul(level, dims[k], &level)) return false;
+        if (ci_add_i64(total, level, &total)) return false;
+        if (level == 0) break;               /* nothing below an empty level */
+    }
+    if (cells) *cells = total;
+    return true;
+}
+
+bool mth_bigint_bits_ok(double bits) {
+    if (!(bits >= 0.0)) return false;                 /* NaN, negative */
+    if (bits > (double)INT_MAX * (double)GMP_NUMB_BITS) return false;
+    return mth_alloc_ok((int64_t)(bits / 8.0) + 1, 1, NULL);
+}
+
+Expr* mth_overflow_result(void) {
+    mth_message(SYM_General, "ovfl", "Overflow occurred in computation.");
+    return expr_new_function(expr_new_symbol(SYM_Overflow), NULL, 0);
+}
+
+bool mth_exact_result_bits_ok(double bits) {
+    return bits <= MTH_EXACT_RESULT_MAX_BITS && mth_bigint_bits_ok(bits);
 }
 
 void mth_nomem_message(void) {

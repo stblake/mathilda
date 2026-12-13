@@ -372,6 +372,14 @@ raised working precision of the pass (`N[f[1], 20]` gave 39).
 held in whole digits, so the accuracy obtained is at least n (it can exceed it by the
 fractional part of the magnitude's logarithm).
 
+**Precision limit (review 2, C9).** A precision whose width no memory can hold even
+once (`N[Pi, 99999999999999]`, 41 TB per number) aborts with `General::nomem`; so
+does `SetPrecision[x, p]`. A number literal with such a precision
+(``1`99999999999999``) is a syntax error. Each used to abort the process with "GMP
+memory exhausted". Independently, a GMP / MPFR / FLINT allocation that fails at run
+time now ends the evaluation with `General::nomem` and `$Aborted` (through the same
+recovery point as a FLINT exception) instead of `abort()`.
+
 ## Overflow, Underflow
 
 `Overflow[]` and `Underflow[]` stand for a number whose magnitude lies outside the exponent range of arbitrary-precision numbers: too large, or nonzero and too small. A machine result that only leaves the double range is not one of these. It is promoted to an extended-exponent number instead (see "Machine overflow never leaks a libm artifact" in [`elementary-functions.md`](elementary-functions.md)).
@@ -1437,6 +1445,11 @@ Out[4]= {5, 3, 5, 4}
 > differing lengths — so it is an ordinary list either way. The digit nodes and
 > list heads are shared (reference-counted), so `IntegerDigits[Range[10^6]]`
 > takes 0.36 s (the reference: 0.47 s; before: 1.23 s).
+
+**Size limits (review 2, C7).** The padded length is checked before any path sizes a
+buffer from it: `IntegerDigits[5, 2, 2^63 - 1]` (a segfault) and
+`IntegerDigits[5, 2, 10^10]` abort with `General::nomem`; so does
+`IntegerString[n, b, len]` with an infeasible `len`.
 
 ## IntegerLength
 

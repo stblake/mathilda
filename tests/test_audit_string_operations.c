@@ -178,6 +178,13 @@ static void test_wave6_g1_strings(void) {
     audit_chk("StringTrim#1", "Quiet[StringTrim[{\" a \", 1}]]", "StringTrim[{\" a \", 1}]");
 }
 
+/* Review 2 (H6): a pad length past memory is General::nomem up front. */
+static void test_review2_stringpad_huge(void) {
+    audit_chk("R2-H6", "Quiet[Check[CheckAbort[StringPadLeft[\"abc\", 9223372036854775807], 0], fired, General::nomem]]", "fired");
+    audit_chk("R2-H6", "Quiet[Check[CheckAbort[StringPadRight[\"abc\", 10^12], 0], fired, General::nomem]]", "fired");
+    audit_chk("R2-H6", "StringPadLeft[\"abc\", 6]", "\"   abc\"");
+}
+
 int main(void) {
     audit_init();
     TEST(test_stringriffle_deep_nesting);
@@ -187,5 +194,6 @@ int main(void) {
     TEST(test_wave4_strings);
     TEST(test_wave5_g7_string_operations);
     TEST(test_wave6_g1_strings);
+    TEST(test_review2_stringpad_huge);
     return audit_finish("audit_string_operations");
 }

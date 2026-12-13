@@ -1016,6 +1016,10 @@ In[4]:= StringPadLeft[{"a", "ab", "abc", "abcd", "abcde"}, 3]
 Out[4]= {"  a", " ab", "abc", "bcd", "cde"}
 ```
 
+**Size limit (review 2, H6).** A target length no memory can hold
+(`StringPadLeft["abc", 2^63 - 1]`) aborts with `General::nomem` up front instead of
+running the pad loop until killed.
+
 ## StringRiffle
 
 Assembles a string from a (possibly nested) list by inserting separators between

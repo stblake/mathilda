@@ -56,6 +56,7 @@
 #include "ndarray.h"      /* is_ndarray, ndarray_delist_and_reeval */
 #include "pack.h"         /* ndbuild_open_i64 */
 #include "ndinteger.h"   /* NDArray buffer fast path */
+#include "checked_alloc.h" /* mth_alloc_ok, mth_nomem_abort */
 #include "symtab.h"
 #include "attr.h"
 #include "print.h"
@@ -153,6 +154,7 @@ static Expr* int_digits_mixed_radix(Expr* res, Expr* n_expr) {
         if (l->type != EXPR_INTEGER || l->data.integer < 0) return NULL;
         target_len = (size_t)l->data.integer;
         has_len = true;
+        if (!mth_alloc_ok(l->data.integer, sizeof(Expr*), NULL)) return mth_nomem_abort();
     }
     mpz_t n, b, d;
     mpz_inits(n, b, d, NULL);
@@ -259,6 +261,14 @@ Expr* builtin_integerdigits(Expr* res) {
             return NULL;
         }
         has_len = true;
+        /* The padded answer has target_len elements whatever n is: refuse a
+         * length no memory can hold (IntegerDigits[5, 2, 2^63 - 1]) up front
+         * with General::nomem, before any path sizes a buffer from it.  Sized
+         * as the packed int64 list the answer is. */
+        if (!mth_alloc_ok((int64_t)target_len, sizeof(int64_t), NULL)) {
+            mpz_clear(base);
+            return mth_nomem_abort();
+        }
     }
 
     /* --- machine fast path: int64 n, base up to 2^31 ----------------- */
@@ -1702,6 +1712,8 @@ Expr* builtin_integerstring(Expr* res) {
         target_len = (size_t)mpz_get_ui(l);
         mpz_clear(l);
         has_len = true;
+        /* a padded string of target_len bytes: General::nomem up front */
+        if (!mth_alloc_ok((int64_t)target_len, 1, NULL)) return mth_nomem_abort();
     }
 
     /* --- render |n| via mpz_get_str -------------------------------- */

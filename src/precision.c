@@ -21,6 +21,7 @@
  */
 
 #include "precision.h"
+#include "checked_alloc.h"  /* mth_bigint_bits_ok, mth_nomem_abort */
 #include "linkedlist.h"
 #include "rationalize.h"
 
@@ -445,6 +446,10 @@ Expr* builtin_set_precision(Expr* res) {
         return internal_exact_value(res->data.function.args[0]);
     NumericSpec spec;
     if (!parse_prec_arg(res->data.function.args[1], &spec)) return NULL;
+    /* A width no memory can hold even once is General::nomem up front (as in
+     * N), not a GMP allocation failure that ends the whole evaluation. */
+    if (spec.mode != NUMERIC_MODE_MACHINE && !mth_bigint_bits_ok((double)spec.bits))
+        return mth_nomem_abort();
     return numericalize(res->data.function.args[0], spec);
 }
 

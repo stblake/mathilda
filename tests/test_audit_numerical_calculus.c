@@ -272,6 +272,16 @@ static void test_wave6_g2(void) {
                "AccuracyGoal -> Infinity]], x, -2] - 1/720] < 10^-6");
 }
 
+/* Review 2 (C9): a precision no memory can hold is General::nomem up front
+ * (N, SetPrecision) or a syntax error (a literal), never a GMP abort. */
+static void test_review2_huge_precision(void) {
+    audit_chk("R2-C9", "Quiet[Check[CheckAbort[N[Pi, 99999999999999], 0], fired, General::nomem]]", "fired");
+    audit_chk("R2-C9", "Quiet[Check[CheckAbort[SetPrecision[1, 10^15], 0], fired, General::nomem]]", "fired");
+    audit_chk("R2-C9", "Quiet[ToExpression[\"1`99999999999999\"]]", "$Failed");
+    audit_true("R2-C9", "Precision[N[Pi, 30]] == 30");
+    audit_true("R2-C9", "Precision[ToExpression[\"1.5`30\"]] == 30");
+}
+
 int main(void) {
     audit_init();
     TEST(test_nsum_nested_no_d_ivar);
@@ -292,5 +302,6 @@ int main(void) {
     TEST(test_wave4_numerical);
     TEST(test_wave5_g5);
     TEST(test_wave6_g2);
+    TEST(test_review2_huge_precision);
     return audit_finish("audit_numerical_calculus");
 }

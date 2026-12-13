@@ -29,6 +29,7 @@
 #include "common.h"       /* builtin_arg_error */
 #include "sym_names.h"    /* SYM_List */
 #include "linkedlist.h"   /* a LinkedList of strings */
+#include "checked_alloc.h" /* mth_alloc_ok, mth_nomem_abort */
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -121,6 +122,10 @@ static Expr* pad_dispatch(Expr* res, const char* head, bool left) {
         if (!pad_parse_n(args[1], &probe))
             return strings_arg_message(head, "intnm",
                                        "Non-negative machine-sized integer", 2, res);
+        /* Every padded string holds at least n bytes: a length no memory can
+         * hold (StringPadLeft["abc", 2^63 - 1]) is General::nomem up front,
+         * not a w-step pad loop that runs until killed. */
+        if (!mth_alloc_ok(probe, 1, NULL)) return mth_nomem_abort();
     }
     U8View pv;
     if (u8_view_init(&pv, p, strlen(p)) != 0) return NULL;

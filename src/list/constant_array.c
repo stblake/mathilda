@@ -4,6 +4,7 @@
 #include "../ndarray.h"
 #include "../pack.h"
 #include "../message.h"   /* mth_message: ConstantArray::ilsmn */
+#include "../checked_alloc.h" /* mth_shape_cells, mth_alloc_ok */
 
 /* ConstantArray[c, n]            -> a flat list of n copies of c.
  * ConstantArray[c, {n1, ..., nk}] -> a nested n1 x ... x nk array of copies of c.
@@ -83,6 +84,23 @@ Expr* builtin_constant_array(Expr* res) {
                 free(cs);
             }
             return NULL;
+        }
+    }
+
+    /* Every slot of the answer is allocated (a packed buffer or one pointer
+     * per element): an array no memory can hold, ConstantArray[0, 10^12],
+     * is General::nomem up front, not a fill that runs until killed.  The
+     * dimension product is overflow-checked (it was a plain `total *= d`). */
+    {
+        int64_t* d = malloc(sizeof(int64_t) * dim_count);
+        int64_t cells = 0;
+        for (size_t i = 0; i < dim_count; i++) d[i] = n_array[i]->data.integer;
+        bool ok = mth_shape_cells(d, dim_count, &cells)
+                  && mth_alloc_ok(cells, sizeof(Expr*), NULL);
+        free(d);
+        if (!ok) {
+            free(n_array);
+            return mth_nomem_abort();
         }
     }
 

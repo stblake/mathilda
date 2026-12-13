@@ -8,6 +8,7 @@
 #include "../pack.h"
 #include "numeric.h"       /* numeric_mpq_to_double */
 #include "checked_int.h"   /* ci_*_i64 */
+#include "checked_alloc.h" /* mth_alloc_ok, mth_nomem_abort */
 #include <gmp.h>
 #include <complex.h>   /* csin & co.: the builtins' machine formula */
 #include <float.h>     /* DBL_MIN */
@@ -1102,6 +1103,15 @@ Expr* builtin_table(Expr* res) {
 
     if (is_n_times) {
         int64_t n = imax_e->data.integer;
+        /* The count is a user integer: a list no memory can hold
+         * (Table[1, {10^12}]) is refused up front with General::nomem rather
+         * than grown by doubling until realloc fails. */
+        if (!mth_alloc_ok(n, sizeof(Expr*), NULL)) {
+            free(results);
+            iter_spec_restore(var_sym, old_own);
+            iter_spec_free(&s);
+            return mth_nomem_abort();
+        }
         int ptok = mth_progress_push(SYM_Table, (long)n);
         for (int64_t i = 0; i < n; i++) {
             mth_progress_step(ptok, (long)i);

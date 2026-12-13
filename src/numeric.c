@@ -35,6 +35,7 @@
 #include <stdbool.h>
 #include "message.h"   /* mth_message: Quiet/Check funnel */
 #include "pack.h"      /* ndbuild_open: N[exact array] straight into a buffer */
+#include "checked_alloc.h" /* mth_bigint_bits_ok, mth_nomem_abort: N[x, huge] */
 #include "print.h"     /* expr_to_string: N::meprec text */
 #include "stieltjesgamma.h" /* numeric_stieltjes_n: N of an NHoldFirst constant */
 #include "flint_qqbar.h"  /* flint_qqbar_part_sign: the side of a branch cut */
@@ -5381,6 +5382,11 @@ Expr* builtin_n(Expr* res) {
         if (!parse_precision_arg(p, &spec)) {
             return NULL;  /* non-numeric precision → remain unevaluated */
         }
+        /* A width no memory can hold even once (N[Pi, 99999999999999]: 41 TB
+         * per number) is General::nomem up front; it used to reach the GMP
+         * allocator and abort the process. */
+        if (spec.mode != NUMERIC_MODE_MACHINE && !mth_bigint_bits_ok((double)spec.bits))
+            return mth_nomem_abort();
     }
     /* One-argument N[expr] keeps the machine spec: Mathematica's N[expr]
      * targets machine precision even when expr is already an approximate

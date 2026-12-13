@@ -14,6 +14,7 @@
 #include <errno.h>
 #include <gmp.h>
 #include "numeric.h"
+#include "checked_alloc.h"  /* mth_bigint_bits_ok: an infeasible precision literal */
 
 // Private parser state
 typedef struct {
@@ -956,6 +957,18 @@ static Expr* parse_number(ParserState* s) {
                     replacement = expr_new_real(dval);
                 }
             } else if (has_digits) {
+#ifdef USE_MPFR
+                /* A precision no memory can hold (1`99999999999999 asks for
+                 * 41 TB): a syntax error here, rather than a GMP allocation
+                 * that aborts the process. */
+                if (!mth_bigint_bits_ok((double)numeric_digits_to_bits(suffix_digits))) {
+                    parse_err("Precision %g in number literal is too large to represent\n",
+                              suffix_digits);
+                    if (mheap) free(mheap);
+                    expr_free(result);
+                    return NULL;
+                }
+#endif
                 replacement = build_precision_literal(mstr, suffix_digits,
                                                      /*accuracy_mode=*/(kind == 2));
             }
