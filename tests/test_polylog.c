@@ -261,7 +261,8 @@ void test_polylog_roots_of_unity() {
 
     /* Log at roots of unity, and 1 + root */
     assert_eval_eq("FunctionExpand[Log[E^(I Pi/4)]]", "(1/4*I) Pi", 0);
-    assert_eval_eq("FunctionExpand[Log[1 - E^(I Pi/4)]]", "(-3/8*I) Pi + Log[2 Cos[3/8 Pi]]", 0);
+    /* Cos[3 Pi/8] is Sin[Pi/8] in the canonical angle (2026-12) */
+    assert_eval_eq("FunctionExpand[Log[1 - E^(I Pi/4)]]", "(-3/8*I) Pi + Log[2 Sin[1/8 Pi]]", 0);
     const char* logs[] = { "Log[1 - E^(I Pi/4)]", "Log[1 + I]", "Log[1 - I E^(-I Pi/4)]",
                            "Log[1 + E^(5 I Pi/6)]", "Log[E^(-2 I Pi/3)]" };
     for (size_t k = 0; k < sizeof logs / sizeof logs[0]; k++) {
