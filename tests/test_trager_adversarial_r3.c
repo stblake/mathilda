@@ -100,6 +100,27 @@ static void test_d04(void) {
             " Abs[N[Limit[F, x -> r, Direction -> \"FromBelow\"] - Limit[F, x -> r, Direction -> \"FromAbove\"]] + I Pi/8] < 10^-10]");
 }
 
+/* D05: the order-5 Kubert function on a plane cubic over Q(Sqrt[2])
+ * (X = x - Sqrt[2] y).  The remainder had a coefficient whose denominator
+ * vanishes at Sqrt[2] = 3 mod 7, so p = 7 was a bad prime that was reduced
+ * anyway: PowerMod::ninv leaked and the run failed with
+ * generalModPRemainderNotPolynomial.  Such a prime is now skipped. */
+static void test_d05(void) {
+    char* r = tr_eval(
+        "r3F8 = -4 - 4*x + 7*x^2 - 4*x^3 + 4*Sqrt[2]*y - 14*Sqrt[2]*x*y + 12*Sqrt[2]*x^2*y + 18*y^2 - 24*x*y^2 + 8*Sqrt[2]*y^3; "
+        "r3f8 = ((376/10235 - (72*Sqrt[2])/10235)*(31136 + 38540*Sqrt[2] + 6656*x - 25380*Sqrt[2]*x - 24824*x^2 + 10011*Sqrt[2]*x^2"
+        " + 16376*x^3 + 60552*y + 18912*Sqrt[2]*y - 55596*x*y + 9040*Sqrt[2]*x*y + 8208*x^2*y - 27696*Sqrt[2]*x^2*y + 7344*y^2"
+        " + 15082*Sqrt[2]*y^2 + 15120*x*y^2 - 9648*Sqrt[2]*x*y^2))/((2 - Sqrt[2])*(6216 + 3884*Sqrt[2] + 680*x + 860*Sqrt[2]*x"
+        " - 1438*x^2 - 2333*Sqrt[2]*x^2 - 352*x^3 + 1048*Sqrt[2]*x^3 + 512*x^4 + 7496*y + 5528*Sqrt[2]*y + 3188*x*y"
+        " + 124*Sqrt[2]*x*y - 5008*x^2*y - 336*Sqrt[2]*x^2*y + 1280*x^3*y - 128*Sqrt[2]*x^3*y + 2044*y^2 + 1434*Sqrt[2]*y^2"
+        " - 1760*x*y^2 + 352*Sqrt[2]*x*y^2 - 1536*x^2*y^2 - 1664*Sqrt[2]*x^2*y^2)); "
+        "Integrate`Trager[x, x]; True");
+    free(r);
+    /* an answer, no message, verified on the curve */
+    TR_TRUE("Module[{G = Check[Trager`TragerIntegrateCurve[r3f8, {r3F8, y}, x], $Failed]},"
+            " !ListQ[G] && G =!= $Failed && !FreeQ[G, Log] && Trager`Private`curveAntiderivativeQ[r3f8, G, r3F8, y, x]]");
+}
+
 #define R3_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -112,6 +133,7 @@ int main(int argc, char** argv) {
     R3_GROUP("d02", test_d02);
     R3_GROUP("d03", test_d03);
     R3_GROUP("d04", test_d04);
+    R3_GROUP("d05", test_d05);
     printf("trager_adversarial_r3 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;
 }

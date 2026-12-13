@@ -207,7 +207,15 @@ gfModQ[e_, p_Integer] := If[TrueQ[tragerOption["NativeScalars"]],
     If[Head[r] === FLINT`FiniteFieldReduce, gfModQRef[e, p], r]],
   gfModQRef[e, p]];
 gfModQRef::usage = "gfModQRef[e, p] is gfModQ by the package routines (the reference of FLINT`FiniteFieldReduce, tragerOption[\"NativeScalars\"]).";
-gfModQRef[e_, p_Integer] := PolynomialMod[Expand[e /. r_Rational :> Mod[Numerator[r] PowerMod[Denominator[r], -1, p], p]], p];
+gfModQRef[e_, p_Integer] := (
+  (* data that are not p-integral have no reduction: under
+     gfNonIntegralSkip the prime is bad (Throw[p, gfNonIntegral], caught by the
+     caller, which skips it), else as before *)
+  If[TrueQ[gfNonIntegralSkip] && !FreeQ[e, r_Rational /; Mod[Denominator[r], p] === 0], Throw[p, gfNonIntegral]];
+  PolynomialMod[Expand[e /. r_Rational :> Mod[Numerator[r] PowerMod[Denominator[r], -1, p], p]], p]);
+gfNonIntegralSkip::usage = "gfNonIntegralSkip (default False), set by a caller around a reduction mod p, makes gfModQRef Throw[p, gfNonIntegral] on a rational whose denominator p divides -- data that are not p-integral at the chosen prime of the constant field (a coefficient over Q(Sqrt[2]) whose denominator vanishes at Sqrt[2] = 3 mod 7), so the caller skips the prime instead of reducing through PowerMod::ninv.";
+gfNonIntegralSkip = False;
+gfNonIntegral::usage = "gfNonIntegral is the Throw tag of gfModQRef for data that are not p-integral (gfNonIntegralSkip).";
 
 gfqReduce::usage = "gfqReduce[F, e] is kc over GF(p^f) = GF(p)[t]/(mu) (fieldGFq): FLINT`FiniteFieldReduce with the extension when tragerOption[\"NativeScalars\"] is True and the data carry no parameters, the package's gfMod / PolynomialRemainder otherwise (and for anything the kernel leaves unevaluated: radical constants, I, Root objects).";
 gfqReduce[F_Association, e_] := Module[{r = $Failed},

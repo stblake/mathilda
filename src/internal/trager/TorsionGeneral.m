@@ -276,16 +276,25 @@ generalModPData[ctx_Association, p_Integer] := Module[
   If[f > 1 && !KeyExistsQ[Bp, "infUnit"],
     Bp = generalFrameModPSplit[Bp, fr["gb"], fr["gy"], fr["k"], p];
     If[Bp === None, Return[gmNone["split"], Module]]];
-  (* the remainder r dz in the frame: z = b + 1/u, Y = V/u^k, dz = -du/u^2 *)
+  (* the remainder r dz in the frame: z = b + 1/u, Y = V/u^k, dz = -du/u^2.
+     Over a constant field Q(theta) a coefficient of r can have a denominator
+     that vanishes at the chosen degree-1 prime above p although no rational
+     denominator is divisible by p (1/(c0 + c1 Sqrt[2]) at Sqrt[2] = 3 mod 7):
+     r is then not p-integral, p is a bad prime of the data, finitely many, and
+     is skipped like the other "B" primes.  It used to be reduced anyway:
+     PowerMod::ninv leaked and the run aborted with
+     generalModPRemainderNotPolynomial (TRAGER_ADVERSARIAL_R3 D05). *)
   rexpr = afToY[B, ctx["r"], Y];
-  ru = If[fr["b"] === Infinity,
-    (* the record's own coordinates: z = u, Y = V, dz = du *)
-    rc[Fp, Together[rexpr /. {z -> u, Y -> V}]],
-    rc[Fp, Together[-(rexpr /. {z -> fr["b"] + 1/u, Y -> V/u^fr["k"]})/u^2]]];
-  el = elementFromExpr[Fp, Bp, ru, V];
-  dens = Denominator[rc[Fp, #]] & /@ el;
-  Dnp = kMonic[Fp, gfMod[PolynomialLCM[Sequence @@ Join[{1}, dens], Modulus -> p], p], u];
-  Gp = kc[Fp, rc[Fp, # Dnp]] & /@ el;
+  If[Block[{gfNonIntegralSkip = True}, Catch[
+       ru = If[fr["b"] === Infinity,
+         (* the record's own coordinates: z = u, Y = V, dz = du *)
+         rc[Fp, Together[rexpr /. {z -> u, Y -> V}]],
+         rc[Fp, Together[-(rexpr /. {z -> fr["b"] + 1/u, Y -> V/u^fr["k"]})/u^2]]];
+       el = elementFromExpr[Fp, Bp, ru, V];
+       dens = Denominator[rc[Fp, #]] & /@ el;
+       Dnp = kMonic[Fp, gfMod[PolynomialLCM[Sequence @@ Join[{1}, dens], Modulus -> p], p], u];
+       Gp = kc[Fp, rc[Fp, # Dnp]] & /@ el;
+       True, gfNonIntegral]] =!= True, Return[gmNone["B"], Module]];
   If[!AllTrue[Gp, PolynomialQ[#, u] &], throwInternal["generalModPRemainderNotPolynomial", <|"p" -> p|>]];
   nrm = kc[Fp, generalResidueNorm[Fp, Bp, Gp, Dnp, Z]];
   disc = curveDiscriminant[Fp, Bp];
