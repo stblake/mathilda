@@ -3396,9 +3396,12 @@ monotonically down.
     - In the automatic cascade it runs right after `Holonomic`, gated on a Bessel head.
   - `"ParallelMixedTower"` — `Integrate\`ParallelMixedTower[f, x]` (parallel
     Risch-Norman over a simple radical in a mixed transcendental tower).
-  - `"Trager"` — `Integrate\`Trager[f, x]`: Trager's algorithm (1984) for a rational
-    function of x and ONE radical `r(x)^(1/n)` with rational coefficients. It is a
-    decision procedure: an elementary antiderivative is found if one exists, and
+  - `"Trager"` — `Integrate\`Trager[f, x]`: Trager's algorithm (1984) for algebraic
+    functions of x over Qbar: one radical `r(x)^(1/n)` (the core case), several or
+    nested radicals and the real root `Surd`, through the general plane-curve engine,
+    with algebraic-number constants and symbolic parameters (the exact scope and its
+    open sites: "Scope: Trager's algorithm over Qbar(x)" below). Inside that scope it
+    is a decision procedure: an elementary antiderivative is found if one exists, and
     otherwise `Integrate::nonelem` is issued with a proof. Written in Mathilda's own
     language (`src/internal/trager/`). Also a stage of the Automatic cascade (see
     "Trager and Bronstein in the Automatic cascade" below). See
@@ -4892,8 +4895,22 @@ Integrate[1/(x^2 + a - 1), {x, -Infinity, Infinity}, Assumptions -> a > 0,
 ### Integrate`Trager
 
 `Integrate[f, x, Method -> "Trager"]` (and the method symbol `Integrate\`Trager[f, x]`)
-integrates `f`, a rational function of `x` and powers of a single radical
-`r(x)^(1/n)`, with `r` in Q(x) and rational coefficients. Several powers of one
+integrates `f`, an algebraic function of `x` over Qbar. The full statement of the
+scope, and what lies outside it, is under "Scope: Trager's algorithm over Qbar(x)"
+below; in short:
+- one radical `r(x)^(1/n)`, `r` in Q(x), is the core case (the radical engine,
+  Trager's simple radical extensions);
+- several radicals (a Kummer split by radical class, else one compositum curve),
+  nested radicals (Unnest, then a general plane curve) and arbitrary plane curves
+  `F(x, y) = 0` (`Trager\`TragerIntegrateCurve`) go to the general engine;
+- the constants may be I, radicals of rationals, nested and complex radicals, Root
+  and AlgebraicNumber objects (see the constants section below for what is still
+  open there);
+- symbolic parameters (`Sqrt[x^3 + a]`) are decided over Q(a, ...), with the
+  "implementation incomplete" sites listed under "Outside the claim";
+- the real root `Surd[u, n]` is accepted (unreleased: fix C12, see below).
+
+Several powers of one
 radicand are merged: `Sqrt[x]` and `x^(1/3)` are powers of `x^(1/6)`. An
 integrand with no radical (a rational function, over Q or over a number field
 `Q(Sqrt[2], ...)`) is integrated as a rational function and verified (v0.6094);
@@ -4960,7 +4977,9 @@ factors become Log, ArcTan or ArcTanh over the quadratic field.
   rational scalings. An orbit failure is never a certificate. Every answer is verified
   exactly, as before.
 - *Example.* `x^6/((2 + x^4)(2 x^4 - 3)^(3/4))` was a degree-32 `Root` with 70-digit
-  coefficients after 15 s; it is now two quartic `RootSum`s after 0.5 s.
+  coefficients after 15 s; the minimal-field log part made it two quartic `RootSum`s
+  after 0.5 s, and at v0.7090 the presentation pass turns those into a real `ArcTan`
+  form (leaf 395, about 2.4 s).
 - *Option.* `Trager`Private`tragerOption["MinimalFieldLogPart"] -> False` restores the
   former order. The derivation is in `docs/notes/TRAGER_PLAN.md`, "The minimal-field log
   part".
@@ -4994,8 +5013,9 @@ and by `PossibleZeroQ[D[F, x] - f]`. Tests: `test_trager_high_index` (push tier)
   The verified sum is returned when every coordinate is elementary; otherwise the
   route over `Q(params)` runs.
 - *Example.* `(4 x^2 - 5)/((3 x^4 - 4) (x^2 + 1)^(1/4))`, whose residue divisors are
-  3-torsion over a residue field of degree 8, took more than 300 s. It now takes 3.5 s:
-  a RootSum of degree 8, leaf 338. The same family with symbolic `a`, `b` took more than
+  3-torsion over a residue field of degree 8, took more than 300 s. It then took 3.5 s:
+  a RootSum of degree 8, leaf 338 (at v0.7090 the presentation pass returns a real
+  form, leaf 1726, in about 9 s on a loaded machine). The same family with symbolic `a`, `b` took more than
   150 s and now takes 5.2 s.
 - *Options.* `tragerOption["ReducedSpecClass"]`, `["DirectScalars"]` and
   `["ParamLinearSplit"]` set to `False` restore the former routes. See
@@ -5241,8 +5261,8 @@ complex `PossibleZeroQ` check above. A proof for the image is a proof for `f` (`
 rational, so an elementary `F` would give the elementary `F o phi`), and the change of variable
 is an isomorphism of differential fields. `Integrate[Sqrt[1 + x Sqrt[x]], x, Method ->
 "Trager"]` is `Integrate::nonelem`; `Sqrt[x + Sqrt[x^2 + 1]]` gives
-`(-3 Sqrt[x + Sqrt[1 + x^2]] + (x + Sqrt[1 + x^2])^(5/2))/(3 (x + Sqrt[1 + x^2]))`, the answer
-in `w = x + Sqrt[1 + x^2]` read back literally. In the Automatic cascade nested radicals
+`(-3 + (x + Sqrt[1 + x^2])^2)/(3 Sqrt[x + Sqrt[1 + x^2]])` (v0.7090), the answer
+in `w = x + Sqrt[1 + x^2]` read back. In the Automatic cascade nested radicals
 skip the early Trager stage (it runs before DerivativeDivides and would change their
 answers' form) and reach Trager at the nested-radical stage "16a", just before
 ParallelMixedTower (see "Trager and Bronstein in the Automatic cascade" below).
@@ -5287,8 +5307,9 @@ verdict from the radical routes is final, and the general engine never runs afte
     infinite order (`Integrate::nonelem`). Otherwise `N = n0 p^a q^b` is the only possible
     order, and one exact principality test of `N delta` over Q decides. The former
     `N ≤ 4` cap is gone. Example: `x/(y - x)` on `(y - x)^2 = x^4 + 10 x^2 - 96 x - 71`
-    gives a verified `1/8 Log[…]`; with `- 70` it is non-elementary (orders mod 5 and 7
-    disagree; FriCAS agrees).
+    gives a verified `1/8 Log[…]`; with `- 70` it is non-elementary (the orders modulo
+    two primes disagree: 3 and 5 at v0.7090, 5 and 7 when this was written; FriCAS
+    agrees).
   - *Cost (unreleased: Trager timeout optimisation).* The place counts go by closed
     points over Zech-logarithm fields. The order is found one prime of `h` at a time.
     A class `Sum c_i delta_i` with large `c_i` (trace functionals reach 10^4) is
@@ -5486,7 +5507,11 @@ constants.
 - a few K0 components;
 - the timeouts listed in `docs/notes/TRAGER_PLAN.md`.
 
-These are costs, not gaps. The audit table in TRAGER_PLAN.md ("Completeness audit
+These inputs are in the class the algorithm decides; the claim is that no search
+bound stops them, not that each verdict arrives in a usable time. A cost that grows
+much faster than the problem is a defect, though: the cliff at radical index n >= 10
+found by an adversarial review (C03) is fixed (v0.7107, `docs/notes/TRAGER_PLAN.md`, "A
+single radical of large index"). The audit table in TRAGER_PLAN.md ("Completeness audit
 (current)") lists every remaining site and its class.
 
 **Symbolic parameters (Phase 4.4, v0.6574).** A symbol other than `x` (not a
@@ -5502,7 +5527,8 @@ is exact over C (theory note E4.4, `docs/notes/bronstein_extensions.tex`):
 
 Residue fields are `Q(a)[t]/(q)` (`fieldFn`), so a residue polynomial with parameter
 coefficients gives a `RootSum` over Q(a). For example,
-`(x + a)/((x^2 - a) Sqrt[x^2 + a])` gives a RootSum over a quartic in Q(a), and
+`(x + a)/((x^2 - a) Sqrt[x^2 + a])` has its log part over a quartic in Q(a); the
+presentation pass writes it as two `ArcTanh` terms in `Sqrt[a]` (leaf 110 at v0.7090), and
 `1/Sqrt[x^3 + a]` is proved not elementary. The x-free content of each log argument
 is dropped.
 
@@ -5516,13 +5542,19 @@ only possible order. Principality of N0 delta is then decided over Q(a) itself.
 - `1/((x - 2) Sqrt[x^3 + a])` is not elementary: at a0 the orders modulo two
   primes disagree.
 
-Not yet: parameters together with Q(i) or radical constants; a radical of a
-parameter in the integrand.
+When Phase 4.4 landed it did not take parameters together with Q(i) or radical
+constants, nor a radical of a parameter. Both are now handled by later rounds
+(`tragerConstantsAsParameters`, `tragerParamRadicals`; `docs/notes/TRAGER_PARAMETERS.md`):
+at v0.7090 `I/Sqrt[x^2 + a]` gives `I Log[x + Sqrt[a + x^2]]`, `(2 x + Sqrt[5])/((x^2 +
+Sqrt[5] x + a) Sqrt[x^2 + Sqrt[5] x + a])` gives `-2/Sqrt[a + Sqrt[5] x + x^2]`, and
+`1/((x - Sqrt[a]) Sqrt[x^3 + 1])` is certified not elementary. What remains is listed
+under "Outside the claim" in the scope section above.
 
 Since v0.6587 the Automatic cascade passes parametric integrands to this method
 by default (`Integrate\`$CascadeParameters = {"Trager"}`; see "Trager and Bronstein
-in the Automatic cascade"), so `Integrate[1/Sqrt[x^3 + a], x]` certifies
-`Integrate::nonelem` over Q(a). Inside the cascade, a log part over Q(a) that has
+in the Automatic cascade"). `Integrate[1/Sqrt[x^3 + a], x, Method -> "Trager"]`
+certifies `Integrate::nonelem` over Q(a); under Automatic an earlier stage answers the
+same integrand first, with a `Hypergeometric2F1` (v0.7090), so no message is issued. Inside the cascade, a log part over Q(a) that has
 orbits of degree > 1, no torsion proof, and a crude splitting-field degree above 24
 declines instead of building the splitting field. That construction can run for
 minutes (benchmark 258, torsion-006).
@@ -5670,9 +5702,10 @@ longer instead of declining; a time limit is the caller's (`TimeConstrained`).
 
 **Declines (no verdict):**
 
-- several radicands that `KummerSplit` cannot separate (e.g. radicals summed in a
-  denominator, `1/(Sqrt[x] + Sqrt[x + 1])`); a separable compositum is split and
-  each piece integrated;
+- (no longer a decline) several radicands that `KummerSplit` cannot separate:
+  `1/(Sqrt[x] + Sqrt[x + 1])`, the former example, is integrated at v0.7090
+  (`2/3 (1 + x)^(3/2) - 2/3 x^(3/2)`), and a separable compositum is split and each
+  piece integrated;
 - transcendental functions;
 - an internal invariant failure (a bug never becomes an answer or a false
   certificate).
@@ -5746,7 +5779,7 @@ Before, only radicals of rationals were taken, and anything else gave
 |---|---|
 | `Integrate[(34 + 9 Sqrt[2] + 6 Sqrt[23 + 17 Sqrt[2]] + 7 x)/((-26 - 18 Sqrt[2] + 6 Sqrt[82 + 58 Sqrt[2]] + 2 (1 + 3 Sqrt[1 + Sqrt[2]]) x + x^2) Sqrt[x^3 - 30 x - 56]), x, Method -> "Trager"]` | four logarithms over Q(Sqrt[2], Sqrt[1 + Sqrt[2]]) and the square roots of two residues, ~2.6 s |
 | `Integrate[1/((x - Root[#^3 - # - 1 &, 1]) Sqrt[x^2 + 1]), x, Method -> "Trager"]` | an antiderivative in the `Root` |
-| `Integrate[Sqrt[x^2 + Sqrt[1 + Sqrt[2]]]/x, x, Method -> "Trager"]` | `Sqrt[..] + (1 + Sqrt[2])^(1/4) (Log[..] - Log[..])/2` |
+| `Integrate[Sqrt[x^2 + Sqrt[1 + Sqrt[2]]]/x, x, Method -> "Trager"]` | `Sqrt[..] - (1 + Sqrt[2])^(1/4) ArcTanh[..]` (the two logarithms combined by the presentation pass) |
 | `Integrate[1/Sqrt[x^3 - Sqrt[1 + Sqrt[2]] x + 1], x, Method -> "Trager"]` | `Integrate::nonelem` (holomorphic remainder) |
 | `Integrate[x/((x - Sqrt[1 + Sqrt[2]]) Sqrt[x^3 + 1]), x, Method -> "Trager"]` | `Integrate::nonelem` (residue divisor of infinite order) |
 

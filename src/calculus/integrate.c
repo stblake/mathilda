@@ -6739,16 +6739,20 @@ void integrate_init(void) {
     mathilda_lazy_context_register("Bronstein`", bronstein_lazy_load);
     symtab_get_def("Integrate`Trager")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Integrate`Trager",
-        "Integrate`Trager[f, x] integrates f, a rational function of x and powers of "
-        "a single radical r(x)^(1/n) with rational coefficients, by Trager's algorithm "
-        "for simple radical extensions (Trager 1984): Hermite reduction on an integral "
+        "Integrate`Trager[f, x] integrates f, an algebraic function of x over Qbar, by "
+        "Trager's algorithm (Trager 1984): one radical r(x)^(1/n), r in Q(x), by the "
+        "radical engine for simple radical extensions; several radicals, nested radicals "
+        "and real roots Surd[u, n] by the Kummer split, Unnest and the general plane-curve "
+        "engine; algebraic-number constants and symbolic parameters in the constant "
+        "field. The steps: Hermite reduction on an integral "
         "basis, Rothstein-Trager residues, residue divisors as ideals, principal "
         "generators by normalisation at infinity, and torsion orders by reduction "
         "modulo two primes. It returns the antiderivative (verified exactly), "
         "{\"not elementary\", reason} -- a proof, also announced as Integrate::nonelem "
-        "-- {\"implementation incomplete\", reason} -- outside one simple radical over "
-        "Q(x), or a branch not implemented yet, announced as Integrate::incomplete -- "
-        "or {\"failed\", reason}.");
+        "-- {\"implementation incomplete\", reason} -- a site not implemented yet "
+        "(some combinations of symbolic parameters with constants, Pi and E together), "
+        "announced as Integrate::incomplete -- or {\"failed\", reason}; an integrand "
+        "that is not an algebraic function of x is announced as Integrate::tragerclass.");
     symtab_add_builtin("Integrate`TragerKauers", builtin_integrate_trager_kauers);
     symtab_get_def("Integrate`TragerKauers")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Integrate`TragerKauers",
@@ -6808,8 +6812,8 @@ void integrate_init(void) {
         "exhibits an elementary closed form (verified exactly), False if it proves none\n"
         "exists (a pole at infinity or a nonzero holomorphic part of the Hermite remainder,\n"
         "a residue divisor of infinite order), or unevaluated, with an\n"
-        "ElementaryIntegralQ::undec message, when f is outside one radical over Q(x) or\n"
-        "the method has no verdict.");
+        "ElementaryIntegralQ::undec message, when f is not an algebraic function of x,\n"
+        "reaches a site not implemented yet, or the method has no verdict.");
     symtab_add_builtin("Bronstein`ElementaryIntegralQ", builtin_bronstein_eiq);
     symtab_get_def("Bronstein`ElementaryIntegralQ")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Bronstein`ElementaryIntegralQ",
@@ -6949,7 +6953,7 @@ void integrate_init(void) {
         "  \"GRTable\"            — the Gradshteyn & Ryzhik table (lazy-loaded; also on definite integrals)\n"
         "  \"ParallelMixedTower\" — Integrate`ParallelMixedTower (parallel Risch-Norman over a simple radical in a mixed transcendental tower; Blake II)\n"
         "  \"ParallelMixedSpecial\" — Integrate`ParallelMixedSpecial (the same over a mixed tower with special-function kernels: Ei, li, erf, incomplete Gamma, Si, Ci, elliptic F/E/Pi)\n"
-        "  \"Trager\"             — Integrate`Trager (Trager 1984: complete algorithm for one radical r(x)^(1/n) over Q;\n"
+        "  \"Trager\"             — Integrate`Trager (Trager 1984: algebraic functions over Qbar -- one radical, several or nested radicals, Surd, plane curves;\n"
         "                          decides elementarity, torsion by reduction mod p; also an Automatic cascade stage)\n"
         "  \"TragerKauers\"       — Integrate`TragerKauers (the same with Kauers' 2008 Groebner heuristic for the log part)\n"
         "  \"Bronstein\"          — Integrate`Bronstein (Bronstein 1990: one radical over a Log/Exp tower; decides elementarity)\n"

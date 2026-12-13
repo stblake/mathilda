@@ -786,7 +786,9 @@ each fixed and asserted):
   - `1/((x^3 - 2^(1/3)) Sqrt[x^3 + 2])`;
   - `1/((x - Sqrt[2]) (x - Sqrt[3]) (x^3 + 1)^(1/3))`.
 
-  These are costs, not gaps: each is in the class the algorithm decides. Decided
+  These are costs, not gaps: each is in the class the algorithm decides (a cost that
+  grows much faster than the problem is a defect, as the n >= 10 cliff was: see "A single
+  radical of large index", C03). Decided
   since: `1/((x - I) y)` on `y^3 = x^3 + (-2)^(1/3)` (215 s, not elementary),
   `(x^4 - Sqrt[3])/((x^4 + Sqrt[3]) (x^4 + 1)^(1/4))` (27 s, leaf 171),
   `D[Log[(x^2 + 1)^(1/3) + Root[#^5 - # - 1 &, 2]], x]` (0.01 s),
@@ -800,7 +802,11 @@ AGREE-NONELEM 20, MATHILDA-ONLY 88, FRICAS-ONLY 0, NONELEM-UNCONFIRMED 35, TIMEO
 the counts of v0.7045 (the corpora hold no algebraic constants; the runs check that
 the changed routes leave the Q cases alone). The unit tiers (`alg_curves|trager|
 bertrand|bronstein|flint_polymat|names` and the Root suites, 62 suites; `integrate`,
-39 suites) pass.
+39 suites) pass. (Note, 2026-12-13, fix C10: these counts are of the run described
+here and were not re-measured. The checked-in report `tests/data/trager_general_report.md`,
+generated 2026-12-09 at 60 s per case and 6 jobs, has AGREE-ELEM 137, AGREE-NONELEM 19,
+MATHILDA-ONLY 81, FRICAS-ONLY 1, NONELEM-UNCONFIRMED 28, TIMEOUT 16, and still 0 WRONG and
+0 DISAGREE.)
 
 **Checked, not a defect.** `TragerIntegrateCurve[I/((x - 2) y), {y^3 - y - x^2, y}, x]`
 is NONELEM ("the Hermite remainder has a pole at infinity"), although the integrand has
@@ -1893,7 +1899,8 @@ the third component (a complex cube root of 2) does not finish.
 | `1/((x^3 - 2^(1/3)) Sqrt[x^3 + 2])` | > 90 s | > 300 s |
 | `1/((x - Sqrt[2]) (x - Sqrt[3]) (x^3 + 1)^(1/3))` | -- | > 300 s |
 
-The last three rows remain costs, not gaps: each is decided by the algorithm given time.
+The last three rows remain costs, not gaps: each is in the class the algorithm decides,
+and none of the three has been run to a verdict.
 
 ### Answer form over constant fields and composita (v0.7062)
 
