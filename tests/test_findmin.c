@@ -224,9 +224,10 @@ static void test_box_from_and(void) {
 }
 
 static void test_box_from_chained_le(void) {
-    /* `1 <= x <= 15` parses as Inequality[1, LessEqual, x, LessEqual, 15]
-     * and fm_collect_constraints walks the triples, registering each as
-     * a box bound — Brent and the n-D methods both see the same boxes. */
+    /* `1 <= x <= 15` parses as LessEqual[1, x, 15], which
+     * fm_collect_constraints reads as the Inequality it abbreviates and walks
+     * the triples, registering each as a box bound — Brent and the n-D
+     * methods both see the same boxes. */
     check_true("Abs[(x /. Last[FindMinimum[{x Cos[x], 1 <= x <= 15}, "
                "{x, 7}]]) - 9.5293446429] < 1.*^-4");
     check_true("Abs[(x /. Last[FindMaximum[{x Cos[x], 1 <= x <= 15}, "

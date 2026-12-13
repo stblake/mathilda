@@ -108,6 +108,18 @@ bool alg_thread_head(const Expr* e);
  * through).  NULL when e is not threadable. */
 Expr* alg_thread_call(const Expr* res);
 
+/* A same-operator comparison chain with three or more members -- Less[a, b, c]
+ * (what `a < b < c` parses to), LessEqual, Greater, GreaterEqual or Equal --
+ * spelled as the equivalent Inequality[a, Less, b, Less, c].  For consumers
+ * whose chained-comparison logic is written against Inequality.  NULL (no
+ * allocation) for anything else, a binary comparison included.  Owned. */
+Expr* comparison_chain_as_inequality(const Expr* e);
+
+/* `e` with every such chain under the logical connectives (And, Or, Not)
+ * rewritten by comparison_chain_as_inequality; other subtrees are shared
+ * (copied by reference).  Always returns an owned expression. */
+Expr* comparison_chains_as_inequalities(const Expr* e);
+
 /* Result of common_scan_inexact.
  *
  *   has_inexact: true iff `e` contains any inexact numeric leaf

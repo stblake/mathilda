@@ -6,6 +6,7 @@
 #include "../modular.h"
 #include <stdint.h>
 #include "message.h"   /* mth_msg_suppressed(): quiet internal probes */
+#include "common.h"    /* comparison_chain_as_inequality */
 #include "compile/autocompile.h"  /* MPFR programs for the WorkingPrecision path */
 #include "numeric.h"
 
@@ -2045,6 +2046,18 @@ bool fm_collect_constraints(Expr* cons, Expr** vars, size_t nvars,
                                    FmDisjunction** disj_inout,
                                    size_t* ndisj_inout, size_t* disj_cap_inout) {
     if (!cons) return true;
+    /* A same-operator chain, Less[lo, x, hi] (`lo < x < hi`), is handled as
+     * the Inequality it abbreviates. */
+    {
+        Expr* chain = comparison_chain_as_inequality(cons);
+        if (chain) {
+            bool ok = fm_collect_constraints(chain, vars, nvars, boxes, gens_inout,
+                                             ngens_inout, gens_cap_inout, disj_inout,
+                                             ndisj_inout, disj_cap_inout);
+            expr_free(chain);
+            return ok;
+        }
+    }
     if (cons->type == EXPR_FUNCTION
         && cons->data.function.head->type == EXPR_SYMBOL
         && cons->data.function.head->data.symbol.name == SYM_And) {
@@ -2096,7 +2109,10 @@ bool fm_collect_constraints(Expr* cons, Expr** vars, size_t nvars,
                     "disjunctive (Or) constraints are not yet supported");
             return false;
         }
-        if (!fm_bool_supported(cons)) {
+        /* The penalty walkers read chains as Inequality only. */
+        Expr* norm = comparison_chains_as_inequalities(cons);
+        if (!fm_bool_supported(norm)) {
+            expr_free(norm);
             fm_warn(g_fm_name, "nimpl", "unsupported disjunctive constraint shape");
             return false;
         }
@@ -2106,7 +2122,7 @@ bool fm_collect_constraints(Expr* cons, Expr** vars, size_t nvars,
                                                   sizeof(FmDisjunction) * nc);
             *disj_cap_inout = nc;
         }
-        (*disj_inout)[*ndisj_inout].expr = expr_copy(cons);
+        (*disj_inout)[*ndisj_inout].expr = norm;
         (*ndisj_inout)++;
         return true;
     }

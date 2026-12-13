@@ -92,6 +92,39 @@ Expr* alg_thread_call(const Expr* res) {
     return out;
 }
 
+Expr* comparison_chain_as_inequality(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL)
+        return NULL;
+    const char* h = e->data.function.head->data.symbol.name;
+    if (h != SYM_Less && h != SYM_LessEqual && h != SYM_Greater &&
+        h != SYM_GreaterEqual && h != SYM_Equal) return NULL;
+    size_t k = e->data.function.arg_count;
+    if (k < 3) return NULL;
+    Expr** a = malloc(sizeof(Expr*) * (2 * k - 1));
+    for (size_t i = 0; i < k; i++) {
+        if (i) a[2 * i - 1] = expr_new_symbol(h);
+        a[2 * i] = expr_copy(e->data.function.args[i]);
+    }
+    Expr* out = expr_new_function(expr_new_symbol(SYM_Inequality), a, 2 * k - 1);
+    free(a);
+    return out;
+}
+
+Expr* comparison_chains_as_inequalities(const Expr* e) {
+    Expr* chain = comparison_chain_as_inequality(e);
+    if (chain) return chain;
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL)
+        return expr_copy((Expr*)e);
+    const char* h = e->data.function.head->data.symbol.name;
+    if (h != SYM_And && h != SYM_Or && h != SYM_Not) return expr_copy((Expr*)e);
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) a[i] = comparison_chains_as_inequalities(e->data.function.args[i]);
+    Expr* out = expr_new_function(expr_new_symbol(h), a, n);
+    free(a);
+    return out;
+}
+
 bool expr_is_number_atom(const Expr* e) {
     return e && e->type == EXPR_FUNCTION && e->data.function.arg_count == 2 &&
            e->data.function.head->type == EXPR_SYMBOL &&

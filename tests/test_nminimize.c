@@ -126,6 +126,9 @@ static void test_equality_constraint(void) {
 static void test_chained_inequality(void) {
     /* {Sin[2x] + Cos[x], -2 <= x <= 3} -> -1.76017 at x = 2.50673. */
     check_true("Abs[First[NMinimize[{Sin[2 x] + Cos[x], -2 <= x <= 3}, x]] - (-1.7601696)] < 1.*^-2");
+    /* `-2 <= x <= 3` parses as LessEqual[-2, x, 3]; inside an Or (the
+     * disjunction penalty path) it is read as the Inequality too. */
+    check_true("Abs[First[NMinimize[{x^2 + y^2, 1 <= x <= 2 || -3 <= y <= -2}, {x, y}]] - 1] < 1.*^-2");
 }
 
 static void test_equation_system(void) {

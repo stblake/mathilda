@@ -762,7 +762,9 @@ static void test_parentheses_break_comparison_chains(void) {
     /* Nesting a whole chain in parentheses must not extend it either -- the same provenance
      * question, reached through extend_inequality rather than the fold. */
     assert_eval_eq("FullForm[Hold[(a < b < c) == d]]",
-                   "Hold[Equal[Inequality[a, Less, b, Less, c], d]]", 0);
+                   "Hold[Equal[Less[a, b, c], d]]", 0);
+    assert_eval_eq("FullForm[Hold[(a < b <= c) == d]]",
+                   "Hold[Equal[Inequality[a, Less, b, LessEqual, c], d]]", 0);
 }
 
 static void test_unparenthesised_chains_still_chain(void) {
@@ -770,7 +772,23 @@ static void test_unparenthesised_chains_still_chain(void) {
      * "work" by simply never chaining, which would be a different bug with the same test passing. */
     assert_eval_eq("FullForm[Hold[a >= b == c]]", "Hold[Inequality[a, GreaterEqual, b, Equal, c]]",
                    0);
-    assert_eval_eq("FullForm[Hold[1 < 2 < 3]]", "Hold[Inequality[1, Less, 2, Less, 3]]", 0);
+    /* A run of ONE operator is that head with every operand (review W12):
+     * a < b < c is Less[a, b, c], a == b == c Equal[a, b, c]. Only a MIXED
+     * chain is an Inequality, and a same-operator prefix spreads into it. */
+    assert_eval_eq("FullForm[Hold[1 < 2 < 3]]", "Hold[Less[1, 2, 3]]", 0);
+    assert_eval_eq("FullForm[Hold[a <= b <= c <= d]]", "Hold[LessEqual[a, b, c, d]]", 0);
+    assert_eval_eq("FullForm[Hold[a > b > c]]", "Hold[Greater[a, b, c]]", 0);
+    assert_eval_eq("FullForm[Hold[a >= b >= c]]", "Hold[GreaterEqual[a, b, c]]", 0);
+    assert_eval_eq("FullForm[Hold[a == b == c]]", "Hold[Equal[a, b, c]]", 0);
+    assert_eval_eq("FullForm[Hold[a < b < c <= d]]",
+                   "Hold[Inequality[a, Less, b, Less, c, LessEqual, d]]", 0);
+    assert_eval_eq("FullForm[Hold[a < b != c]]", "Hold[Inequality[a, Less, b, Unequal, c]]", 0);
+    assert_eval_eq("Hold[a < b < c]", "Hold[a < b < c]", 0);
+    /* Symbolic chains stay in their parsed head; consumers written against
+     * Inequality still read them (Simplify assumptions, Reduce, NMinimize). */
+    assert_eval_eq("FullForm[1 < x < 3]", "Less[1, x, 3]", 0);
+    assert_eval_eq("Simplify[Sqrt[x^2], 0 < x < 1]", "x", 0);
+    assert_eval_eq("Reduce[0 < x < 1 && x^2 > 1/4, x]", "1/2 < x < 1", 0);
     assert_eval_eq("FullForm[Hold[a < b <= c == d > e]]",
                    "Hold[Inequality[a, Less, b, LessEqual, c, Equal, d, Greater, e]]", 0);
     /* And chain SEMANTICS are unchanged: a chain is True only when every adjacent pair holds. */

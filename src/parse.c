@@ -2799,16 +2799,22 @@ infix_loop:
              *     `a != b != c` is Unequal[a, b, c] ("all distinct"). Nesting
              *     them instead (SameQ[SameQ[a, b], c]) compared a Boolean with
              *     `c`, so `1 === 1 === 1` answered False.
-             *   - Less, LessEqual, Greater, GreaterEqual and Equal fold into
-             *     one Inequality[a, Less, b, LessEqual, c, ...]. Unequal joins
-             *     such a chain when mixed with them (`a < b != c` is
-             *     Inequality[a, Less, b, Unequal, c]).
+             *   - A run of ONE of Less, LessEqual, Greater, GreaterEqual or
+             *     Equal is that head with every operand: `a < b < c` is
+             *     Less[a, b, c] and `a == b == c` Equal[a, b, c].
+             *   - A MIXED run of them folds into one Inequality[a, Less, b,
+             *     LessEqual, c, ...]. Unequal joins such a chain when mixed
+             *     with them (`a < b != c` is Inequality[a, Less, b, Unequal,
+             *     c]). A same-head prefix is spread out by the fold, so
+             *     `a < b < c <= d` is Inequality[a, Less, b, Less, c,
+             *     LessEqual, d].
              *
              * Only an operand built BARE at this level is extended
              * (prev_bare_compare): a parenthesised `(a === b) === c` stays
              * SameQ[SameQ[a, b], c]. */
             const char* hn = op_def.head_name;
-            if (hn && prev_bare_compare && is_nary_compare_head(hn)
+            if (hn && prev_bare_compare
+                && (is_nary_compare_head(hn) || is_chain_compare_head(hn))
                 && extend_flat_head(left, hn, right)) {
                 left_bare_compare = true;      /* still a bare chain */
             } else if (hn && prev_bare_compare

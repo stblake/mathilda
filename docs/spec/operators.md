@@ -189,16 +189,20 @@ so the negated sum distributes before the product forms. Binary minus puts its
 
 ## Parenthesised comparisons break chains
 
-A run of comparisons folds into one variadic `Inequality` at parse time, so `a < b <= c` becomes
-`Inequality[a, Less, b, LessEqual, c]` rather than a nested pair. **Parentheses stop that**, and are
-honoured on both operands:
+A run of comparisons folds into one node at parse time rather than a nested pair. A run of ONE
+operator is that head with every operand -- `a < b < c` is `Less[a, b, c]`, `a == b == c` is
+`Equal[a, b, c]` -- and a MIXED run is one variadic `Inequality`, so `a < b <= c` becomes
+`Inequality[a, Less, b, LessEqual, c]` (a same-operator prefix spreads into it: `a < b < c <= d` is
+`Inequality[a, Less, b, Less, c, LessEqual, d]`). **Parentheses stop the fold**, and are honoured on
+both operands:
 
 | input | parse |
 |---|---|
+| `a < b < c` | `Less[a, b, c]` |
 | `a >= b == c` | `Inequality[a, GreaterEqual, b, Equal, c]` |
 | `(a >= b) == c` | `Equal[GreaterEqual[a, b], c]` |
 | `(a > b) == (c > d)` | `Equal[Greater[a, b], Greater[c, d]]` |
-| `(a < b < c) == d` | `Equal[Inequality[a, Less, b, Less, c], d]` |
+| `(a < b < c) == d` | `Equal[Less[a, b, c], d]` |
 
 This required tracking whether the left operand came from an **unparenthesised** comparison. Deciding
 by inspecting the built subtree — which is what the fold did originally — cannot distinguish the two

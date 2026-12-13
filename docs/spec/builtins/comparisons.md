@@ -5,8 +5,9 @@ unevaluated (symbolic) when the relation cannot be decided. Equality tests come
 in two flavours: mathematical equality (`Equal`, `Unequal`), which may stay
 symbolic, and structural identity (`SameQ`, `UnsameQ`), which always returns a
 boolean. Ordering operators (`Less`, `Greater`, and their `…Equal` variants)
-support chained comparisons such as `a < b < c`, which the parser folds into an
-`Inequality` expression.
+support chained comparisons: `a < b < c` parses to the variadic `Less[a, b, c]`
+(likewise `<=`, `>`, `>=`, `==`), and a chain mixing operators, `a < b <= c`,
+to an `Inequality` expression.
 
 ## Indeterminate and IEEE unordered comparison
 
@@ -278,7 +279,8 @@ Out[3]= False
 A residual over undecided pairs that no longer link (a decided pair between them was dropped) is a conjunction of well-formed chains: `Inequality[x, Less, 1, Less, 2, Less, y]` is `x < 1 && 2 < y` (audit Inequality#1).
 The canonical internal form for chained comparisons.
 - `Inequality[e1, op1, e2, op2, e3, ...]`: produced by the parser for
-  expressions such as `a < b <= c`. Each `opk` is one of `Less`, `LessEqual`,
+  chains that mix operators, such as `a < b <= c` (a single-operator chain
+  `a < b < c` is `Less[a, b, c]`). Each `opk` is one of `Less`, `LessEqual`,
   `Greater`, `GreaterEqual`, `Equal` or `Unequal` (the last only when mixed with
   the others, `a < b != c`). The chain is `True` only when every adjacent
   comparison holds; an `Equal`/`Unequal` pair is decided by that builtin, list
