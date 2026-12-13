@@ -542,6 +542,27 @@ In[3]:= Merge[{"a" -> 1, "b" -> 2, "a" -> 3}, Total]
 Out[3]= <|"a" -> 4, "b" -> 2|>
 ```
 
+## KeyDropFrom
+`KeyDropFrom[s, key]` and `KeyDropFrom[s, {keys}]` remove the keys from the
+association held by the symbol `s`, modify `s` in place and return the new
+association: the mutating twin of `KeyDrop`, as `AssociateTo` is of `Append`.
+An absent key is ignored. Attributes `HoldFirst`, `Protected`. A symbol with no
+value is `KeyDropFrom::rvalue`; a symbol holding something other than an
+association leaves the call unevaluated.
+
+`s[key] =.` on a symbol holding an association removes that key the same way
+(the inverse of the `s[key] = v` sugar). In both directions a key written
+`Key[k]` names the key `k`: `s[Key["q"]] = 1` stores `"q" -> 1`, as the lookup
+`s[Key["q"]]` reads it.
+
+```mathematica
+In[1]:= as = <|"a" -> 1, "b" -> 2, "c" -> 3|>; KeyDropFrom[as, "b"]; as
+Out[1]= <|"a" -> 1, "c" -> 3|>
+
+In[2]:= as["a"] =.; as
+Out[2]= <|"c" -> 3|>
+```
+
 ## AssociateTo
 A symbol with no value is `AssociateTo::rvalue`.
 

@@ -1714,6 +1714,40 @@ Expr* builtin_associate_to(Expr* res) {
     return updated;
 }
 
+/* ======================================================================
+ * KeyDropFrom[symbol, key | {keys}] -- HoldFirst in-place removal, the
+ * mutating twin of KeyDrop (as AssociateTo is of Append).  Also the engine of
+ * `s[key] =.` on a symbol holding an association (core.c's Unset).
+ * ====================================================================== */
+
+/* Drop `keys` (one key or a List of keys, as KeyDrop takes them) from the
+ * association held by the symbol `sym`, assign the result back and return a
+ * fresh copy of it; `head` names the caller in messages.  NULL (no message)
+ * when `sym` holds no association; ::rvalue when it holds no value at all. */
+Expr* assoc_drop_keys_from_symbol(const char* head, Expr* sym, const Expr* keys) {
+    if (sym->type != EXPR_SYMBOL) return NULL;
+    if (!symtab_get_own_values(sym->data.symbol.name)) {
+        mth_message(head, "rvalue", "%s is not a variable with a value, so its value "
+                    "cannot be changed.", sym->data.symbol.name);
+        return NULL;
+    }
+    Expr* current = evaluate(sym);
+    if (!current || !is_association(current)) { if (current) expr_free(current); return NULL; }
+    Expr* a2[2] = { current, expr_copy((Expr*)keys) };
+    Expr* call = expr_new_function(expr_new_symbol(SYM_KeyDrop), a2, 2);
+    Expr* updated = eval_callback(call);
+    expr_free(call);
+    if (!updated || !is_association(updated)) { if (updated) expr_free(updated); return NULL; }
+    symtab_add_own_value(sym->data.symbol.name, sym, updated);   /* copies */
+    return updated;
+}
+
+Expr* builtin_key_drop_from(Expr* res) {
+    if (res->data.function.arg_count != 2) return NULL;
+    return assoc_drop_keys_from_symbol("KeyDropFrom", res->data.function.args[0],
+                                       res->data.function.args[1]);
+}
+
 /* Apply f to a single argument and evaluate: evaluate(f[arg]). Owns result. */
 static Expr* apply1(Expr* f, const Expr* arg) {
     Expr* a = expr_copy((Expr*)arg);
@@ -2252,6 +2286,13 @@ void assoc_init(void) {
         "AssociateTo[s, key -> val]  |  AssociateTo[s, {rules}]\n"
         "\tAdds or updates key-value pairs in the association held by symbol s,\n"
         "\tmodifying s in place.");
+
+    symtab_add_builtin("KeyDropFrom", builtin_key_drop_from);
+    symtab_get_def("KeyDropFrom")->attributes |= ATTR_HOLDFIRST | ATTR_PROTECTED;
+    symtab_set_docstring("KeyDropFrom",
+        "KeyDropFrom[s, key]  |  KeyDropFrom[s, {keys}]\n"
+        "\tRemoves the given keys from the association held by symbol s,\n"
+        "\tmodifying s in place, and returns the new association.");
 
     symtab_add_builtin("KeySort", builtin_keysort);
     symtab_get_def("KeySort")->attributes |= ATTR_PROTECTED;

@@ -1739,6 +1739,25 @@ static Expr* unset_lhs(Expr* lhs) {
     }
 #endif
 
+    /* s[key] =. on a symbol holding an Association removes that key, the
+     * inverse of the s[key] = v sugar in eval.c's Set (a key spelled Key[k]
+     * names k).  The key was evaluated by eval_assignment_target. */
+    if (lhs->type == EXPR_FUNCTION && lhs->data.function.arg_count == 1 &&
+        lhs->data.function.head->type == EXPR_SYMBOL) {
+        Rule* ov = symtab_get_own_values(lhs->data.function.head->data.symbol.name);
+        if (ov && ov->replacement && is_association(ov->replacement)) {
+            Expr* key = lhs->data.function.args[0];
+            if (head_is(key, SYM_Key) && key->data.function.arg_count == 1)
+                key = key->data.function.args[0];
+            Expr* klist = expr_new_function(expr_new_symbol(SYM_List),
+                                            (Expr*[]){ expr_copy(key) }, 1);
+            Expr* updated = assoc_drop_keys_from_symbol("Unset", lhs->data.function.head, klist);
+            expr_free(klist);
+            if (updated) { expr_free(updated); return expr_new_symbol(SYM_Null); }
+            return expr_new_symbol(SYM_DollarFailed);
+        }
+    }
+
     if (lhs->type == EXPR_SYMBOL) {
         symbol_name = lhs->data.symbol.name;
         own_value = true;

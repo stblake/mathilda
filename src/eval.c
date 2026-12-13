@@ -2850,6 +2850,13 @@ static bool apply_assignment(Expr* lhs, Expr* rhs, bool is_delayed) {
                             free(pargs);
                             return false;
                         }
+                        /* a[Key[k]] = v names the key k, as the lookup
+                         * a[Key[k]] does: wrap only a bare key, or the
+                         * entry would be keyed by the literal Key[k]. */
+                        if (head_is(kev, SYM_Key) && kev->data.function.arg_count == 1) {
+                            pargs[i + 1] = kev;
+                            continue;
+                        }
                         Expr** karg = malloc(sizeof(Expr*));
                         karg[0] = kev;
                         pargs[i + 1] = expr_new_function(expr_new_symbol(SYM_Key), karg, 1);

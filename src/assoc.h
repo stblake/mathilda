@@ -158,6 +158,9 @@ Expr* assoc_entry_with_key(const Expr* entry, Expr* newkey);
 bool is_rule2(const Expr* e);
 
 /* Register every Association-family builtin, with attributes and docstrings. */
+/* KeyDropFrom's engine, shared with `s[key] =.` (see assoc.c). */
+Expr* assoc_drop_keys_from_symbol(const char* head, Expr* sym, const Expr* keys);
+Expr* builtin_key_drop_from(Expr* res);
 void assoc_init(void);
 
 #endif /* MATHILDA_ASSOC_H */

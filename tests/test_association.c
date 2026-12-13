@@ -1419,6 +1419,29 @@ void test_delete_key_absent() {
                    "<|\"a\" -> 1, \"b\" -> 2|>", 0);
 }
 
+/* review_2 W20: s[key] =. and KeyDropFrom[s, keys] remove keys from the
+ * association s holds, in place; s[Key[k]] = v names the key k (not the
+ * literal Key[k]), as the lookup s[Key[k]] does. */
+void test_unset_and_keydropfrom() {
+    assert_eval_eq("as = <|\"a\" -> 1, \"b\" -> 2, \"c\" -> 3|>; as[\"a\"] =.; as",
+                   "<|\"b\" -> 2, \"c\" -> 3|>", 0);
+    assert_eval_eq("as = <|\"a\" -> 1, \"b\" -> 2|>; as[Key[\"b\"]] =.; as",
+                   "<|\"a\" -> 1|>", 0);
+    assert_eval_eq("as = <|\"a\" -> 1, \"b\" -> 2, \"c\" -> 3|>; KeyDropFrom[as, \"b\"]",
+                   "<|\"a\" -> 1, \"c\" -> 3|>", 0);
+    assert_eval_eq("as = <|\"a\" -> 1, \"b\" -> 2, \"c\" -> 3|>; KeyDropFrom[as, \"b\"]; as",
+                   "<|\"a\" -> 1, \"c\" -> 3|>", 0);
+    assert_eval_eq("as = <|\"a\" -> 1, \"b\" -> 2, \"c\" -> 3|>; KeyDropFrom[as, {\"a\", \"c\"}]; as",
+                   "<|\"b\" -> 2|>", 0);
+    /* an absent key leaves the association as it was */
+    assert_eval_eq("as = <|\"a\" -> 1|>; KeyDropFrom[as, \"z\"]", "<|\"a\" -> 1|>", 0);
+    assert_eval_eq("as2 = <||>; as2[Key[\"q\"]] = 1; as2", "<|\"q\" -> 1|>", 0);
+    assert_eval_eq("as2 = <||>; as2[Key[\"q\"]] = 1; as2[\"q\"]", "1", 0);
+    assert_eval_eq("MemberQ[Attributes[KeyDropFrom], HoldFirst]", "True", 0);
+    /* an ordinary DownValue is untouched by the association path */
+    assert_eval_eq("ClearAll[ff]; ff[1] = 2; ff[1] =.; ff[1]", "ff[1]", 0);
+}
+
 /* A5: Lookup[assoc, Key[k], default] must unwrap Key[k] and find a present key
  * -- even when k is itself a list (Key[list] is one literal key, not the
  * list-of-keys form). */
@@ -1706,6 +1729,7 @@ int main() {
     TEST(test_delete_keys_multiple);
     TEST(test_delete_key_nested);
     TEST(test_delete_key_absent);
+    TEST(test_unset_and_keydropfrom);
     TEST(test_lookup_key_wrapper);
 
     TEST(test_capstone_pipeline);
