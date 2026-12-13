@@ -38,6 +38,7 @@
 #include "message.h"
 
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -803,12 +804,29 @@ static int phase_verdict(const Expr* H, Expr* P, long K, bool exact, bool coef_n
         }
         int zero = tri(mk_fn2("Equal", cp(R), mk_int(0)), as, NULL);
         if (zero != 1) {
-            /* Undecided growth: the decay condition is sufficient. */
+            /* Undecided growth.  Decay (Re c < 0) is sufficient, but so may be
+             * pure oscillation (Re c == 0), decided by the same verdict under
+             * that assumption: the class converges iff Re c < 0 || (Re c == 0
+             * && its oscillation condition).  Taking the decay condition alone
+             * made E^(I a x) need Im a > 0 and E^(-I a x) need Im a < 0, so
+             * Cos[a x]/(1 + x^2) carried Im[a] < 0 && Im[a] > 0 -- a condition
+             * that is never true -- where it converges for every real a. */
             Expr* resid = NULL;
-            int t = tri(mk_fn2("Less", R, mk_int(0)), as, &resid);
+            int t = tri(mk_fn2("Less", cp(R), mk_int(0)), as, &resid);
             expr_free(Ptot); if (d) expr_free(d); gp_free(&g);
-            if (t != 0 || !resid) { if (resid) expr_free(resid); return ICONV_UNKNOWN; }
-            *cond = resid;
+            if (t != 0 || !resid) { if (resid) expr_free(resid); expr_free(R); return ICONV_UNKNOWN; }
+            Expr* req0 = mk_fn2("Equal", cp(R), mk_int(0));
+            Expr* as0 = as ? mk_fn2("And", cp(as), cp(req0)) : cp(req0);
+            Expr* c0 = NULL;
+            int v0 = phase_verdict(H, P, K, exact, coef_nonzero, x, as0, &c0);
+            expr_free(as0);
+            expr_free(R);
+            if (v0 == ICONV_PROVED)
+                *cond = mk_fn2("Or", resid, req0);
+            else if (v0 == ICONV_CONDITIONAL && c0)
+                *cond = mk_fn2("Or", resid, mk_fn2("And", req0, c0)), c0 = NULL;
+            else { *cond = resid; expr_free(req0); }
+            if (c0) expr_free(c0);
             return ICONV_CONDITIONAL;
         }
         expr_free(R);
@@ -1084,6 +1102,70 @@ static bool pole_points(const Expr* f, const Expr* x, const Expr* lo, const Expr
  * 5. The certificate
  * ====================================================================== */
 
+static bool has_head_named(const Expr* e, const char* h) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (head_is(e, h)) return true;
+    for (size_t i = 0; i < argc_of(e); i++) if (has_head_named(arg_of(e, i), h)) return true;
+    return false;
+}
+
+/* Collect the distinct Re[u] / Im[u] subterms (u not a number) of e. */
+static void reim_collect(const Expr* e, Expr*** v, size_t* n, size_t* cap) {
+    if (!e || e->type != EXPR_FUNCTION) return;
+    if ((head_is(e, "Re") || head_is(e, "Im")) && argc_of(e) == 1 &&
+        arg_of(e, 0)->type != EXPR_INTEGER) {
+        for (size_t i = 0; i < *n; i++) if (expr_eq((*v)[i], (Expr*)e)) return;
+        if (*n == *cap) {
+            *cap = *cap ? 2 * *cap : 4;
+            *v = realloc(*v, *cap * sizeof(Expr*));
+        }
+        (*v)[(*n)++] = (Expr*)e;
+        return;
+    }
+    for (size_t i = 0; i < argc_of(e); i++) reim_collect(arg_of(e, i), v, n, cap);
+}
+
+/* A condition in Re[u] / Im[u] decided with each such part read as an
+ * independent REAL variable.  Simplify does not know Im[a] is real or that
+ * Im[a] < 0 && Im[a] > 0 is False, so the conjunction of two phase classes'
+ * conditions, (Im[a] < 0 || Im[a] == 0) && (Im[a] > 0 || Im[a] == 0), stayed
+ * as written instead of Im[a] == 0; with the parts as real variables t it is
+ * t == 0.  The rewrite is an equivalence for every real value of each part,
+ * so substituting the parts back is too.  Consumes c. */
+static Expr* cond_simplify_reim(Expr* c) {
+    if (!c || c->type != EXPR_FUNCTION) return c;
+    Expr** v = NULL; size_t n = 0, cap = 0;
+    reim_collect(c, &v, &n, &cap);
+    if (n == 0) { free(v); return c; }
+    Expr** fw = malloc(n * sizeof(Expr*));
+    Expr** bw = malloc(n * sizeof(Expr*));
+    Expr** el = malloc(n * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) {
+        char nb[48];
+        snprintf(nb, sizeof nb, "Integrate`Private`reim$%u", (unsigned)i);
+        fw[i] = mk_fn2("Rule", cp(v[i]), mk_sym(nb));
+        bw[i] = mk_fn2("Rule", mk_sym(nb), cp(v[i]));
+        el[i] = mk_fn2("Element", mk_sym(nb), mk_sym("Reals"));
+    }
+    free(v);
+    Expr* ct = eval_take(mk_fn2("ReplaceAll", cp(c), mk_fn("List", fw, n)));
+    /* Reduce over the reals decides a Boolean combination of relations in
+     * the parts; Simplify is the fallback when Reduce does not answer. */
+    for (size_t i = 0; i < n; i++) { expr_free(el[i]); el[i] = cp(arg_of(bw[i], 0)); }
+    Expr* st = eval_take(mk_fn1("Quiet", mk_fn("Reduce", (Expr*[]){ cp(ct),
+                   mk_fn("List", el, n), mk_sym("Reals") }, 3)));
+    if (!st || has_head_named(st, "Reduce")) {
+        if (st) expr_free(st);
+        st = eval_take(mk_fn1("Simplify", cp(ct)));
+    }
+    expr_free(ct);
+    Expr* back = eval_take(mk_fn2("ReplaceAll", st, mk_fn("List", bw, n)));
+    free(fw); free(bw); free(el);
+    if (!back) return c;
+    expr_free(c);
+    return back;
+}
+
 static IConvVerdict certify_core(Expr* f, Expr* x, Expr* a, Expr* b, Expr* as,
                                  Expr* sing_as, Expr** cond) {
     Acc acc = { ICONV_PROVED, NULL };
@@ -1116,7 +1198,7 @@ static IConvVerdict certify_core(Expr* f, Expr* x, Expr* a, Expr* b, Expr* as,
         pts_free(&s);
     }
     if (acc.state == ICONV_CONDITIONAL && acc.cond) {
-        Expr* cs = simp_as(acc.cond, as);
+        Expr* cs = cond_simplify_reim(simp_as(acc.cond, as));
         acc.cond = NULL;
         if (sym_is(cs, "True")) { expr_free(cs); return ICONV_PROVED; }
         if (sym_is(cs, "False")) { expr_free(cs); return ICONV_UNKNOWN; }  /* refuted sufficient cond */
@@ -1178,10 +1260,44 @@ IConvVerdict integrate_conv_require(Expr* f, Expr* x, Expr* a, Expr* b,
     return v;
 }
 
+/* cond with every Im[u] == 0 written Element[u, Reals] (a new expression):
+ * the form Simplify reads as a reality assumption. */
+static Expr* cond_reals_form(const Expr* c) {
+    if (!c || c->type != EXPR_FUNCTION) return cp(c);
+    if (head_is(c, "Equal") && argc_of(c) == 2 && head_is(arg_of(c, 0), "Im") &&
+        argc_of(arg_of(c, 0)) == 1 && is_int(arg_of(c, 1), 0))
+        return mk_fn2("Element", cp(arg_of(arg_of(c, 0), 0)), mk_sym("Reals"));
+    size_t n = argc_of(c);
+    Expr** a = malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) a[i] = cond_reals_form(arg_of(c, i));
+    Expr* r = expr_new_function(cp(c->data.function.head), a, n);
+    free(a);
+    return r;
+}
+
+/* ConditionalExpression[value, cond], the value simplified under cond when
+ * that makes it smaller: Pi/E^Sqrt[a^2] under Im[a] == 0 is Pi/E^Abs[a]. */
+static Expr* conv_conditional(Expr* value, Expr* cond) {
+    if (cond && has_head_named(cond, "Im")) {
+        Expr* asm_ = cond_reals_form(cond);
+        Expr* sv = eval_take(mk_fn2("Simplify", cp(value), asm_));
+        Expr* lv = eval_take(mk_fn1("LeafCount", cp(value)));
+        Expr* ls = sv ? eval_take(mk_fn1("LeafCount", cp(sv))) : NULL;
+        if (sv && lv && ls && lv->type == EXPR_INTEGER && ls->type == EXPR_INTEGER &&
+            ls->data.integer <= lv->data.integer) {
+            expr_free(value); value = sv; sv = NULL;
+        }
+        if (sv) expr_free(sv);
+        if (lv) expr_free(lv);
+        if (ls) expr_free(ls);
+    }
+    return eval_take(mk_fn2("ConditionalExpression", value, cond));
+}
+
 Expr* integrate_conv_wrap(Expr* value, Expr* cond) {
     if (!value) { if (cond) expr_free(cond); return NULL; }
     if (!cond) return value;
-    return eval_take(mk_fn2("ConditionalExpression", value, cond));
+    return conv_conditional(value, cond);
 }
 
 Expr* integrate_conv_gate(Expr* value, Expr* f, Expr* x, Expr* a, Expr* b,
@@ -1192,7 +1308,7 @@ Expr* integrate_conv_gate(Expr* value, Expr* f, Expr* x, Expr* a, Expr* b,
     switch (v) {
         case ICONV_PROVED: return value;
         case ICONV_CONDITIONAL:
-            return eval_take(mk_fn2("ConditionalExpression", value, cond));
+            return conv_conditional(value, cond);
         case ICONV_DIVERGES:
             integrate_conv_report_divergence(f, x, a, b, assumptions);
             expr_free(value);
