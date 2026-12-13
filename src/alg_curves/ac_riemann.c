@@ -54,6 +54,8 @@
 #include <flint/fmpz_mat.h>
 
 #include "eval.h"
+#include "core.h"     /* tc_deadline_passed / tc_note_deadline */
+#include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -88,7 +90,7 @@ typedef struct {
 static void dcurve_init(DCurve* D, const ac_bpoly_t f) {
     D->n = f->len - 1;
     D->dx = ac_bpoly_deg_x(f);
-    D->a = calloc((size_t)((D->n + 1) * (D->dx + 1)), sizeof(double));
+    D->a = mth_xcalloc((size_t)((D->n + 1) * (D->dx + 1)), sizeof(double));
     for (slong j = 0; j <= D->n; j++)
         for (slong i = 0; i <= fmpz_poly_degree(f->c + j); i++)
             D->a[j * (D->dx + 1) + i] = fmpz_get_d(f->c[j].coeffs + i);
@@ -122,7 +124,7 @@ static void dpoly_eval(const cd* c, slong n, cd y, cd* f, cd* fy) {
 /* All n roots of f(x, y) in y, by FLINT (acb_poly_find_roots) at 106 bits. */
 static int fibre_roots(const DCurve* D, cd x, cd* roots) {
     slong n = D->n;
-    cd* c = malloc((size_t)(n + 1) * sizeof(cd));
+    cd* c = mth_xmalloc((size_t)(n + 1) * sizeof(cd));
     dcurve_coeffs(D, x, c, NULL);
     acb_poly_t P;
     acb_poly_init(P);
@@ -157,9 +159,9 @@ static int fibre_roots(const DCurve* D, cd x, cd* roots) {
 /* Continue the n sheets y from x0 to x1 along the segment; 1 on success. */
 static int continue_segment(const DCurve* D, cd x0, cd x1, cd* y) {
     slong n = D->n;
-    cd* c = malloc((size_t)(n + 1) * sizeof(cd));
-    cd* dc = malloc((size_t)(n + 1) * sizeof(cd));
-    cd* yn = malloc((size_t)n * sizeof(cd));
+    cd* c = mth_xmalloc((size_t)(n + 1) * sizeof(cd));
+    cd* dc = mth_xmalloc((size_t)(n + 1) * sizeof(cd));
+    cd* yn = mth_xmalloc((size_t)n * sizeof(cd));
     double t = 0, h = 0.125;
     int ok = 1;
     int guard = 0;
@@ -268,18 +270,27 @@ static int in_circle(cd a, cd b, cd c, cd d) {
     return det > 1e-14 * perm;
 }
 
-/* Voronoi diagram of the sites via brute-force Delaunay triangles. */
+/* Voronoi diagram of the sites via brute-force Delaunay triangles: O(ns^4) in
+ * in_circle tests, so the triple loop polls the TimeConstrained deadline once
+ * per outer site and declines (returns 0, with the timeout recorded) when it has
+ * passed -- a curve with ~150 distinct branch points would otherwise run for
+ * minutes past its budget, the async backstop being the only way out. */
 static int vgraph_build(VGraph* G, const cd* sites, slong ns, slong nb, cd cen, double Rmax) {
     memset(G, 0, sizeof *G);
     G->nb = nb;
-    G->b = malloc((size_t)(nb > 0 ? nb : 1) * sizeof(cd));
-    memcpy(G->b, sites, (size_t)nb * sizeof(cd));
+    G->b = mth_xmalloc((size_t)(nb > 0 ? nb : 1) * sizeof(cd));
     /* triangles */
     slong cap = 64, nt = 0;
-    slong (*tri)[3] = malloc((size_t)cap * sizeof *tri);
-    cd* cc = malloc((size_t)cap * sizeof(cd));
-    double* rr = malloc((size_t)cap * sizeof(double));
-    for (slong i = 0; i < ns; i++)
+    slong (*tri)[3] = mth_xmalloc((size_t)cap * sizeof *tri);
+    cd* cc = mth_xmalloc((size_t)cap * sizeof(cd));
+    double* rr = mth_xmalloc((size_t)cap * sizeof(double));
+    memcpy(G->b, sites, (size_t)nb * sizeof(cd));
+    for (slong i = 0; i < ns; i++) {
+        if (tc_deadline_passed()) {
+            tc_note_deadline();
+            free(tri); free(cc); free(rr);
+            return 0;
+        }
         for (slong j = i + 1; j < ns; j++)
             for (slong k = j + 1; k < ns; k++) {
                 cd o;
@@ -296,22 +307,23 @@ static int vgraph_build(VGraph* G, const cd* sites, slong ns, slong nb, cd cen, 
                 if (cabs2(csub(o, cen)) > Rmax) continue;
                 if (nt == cap) {
                     cap *= 2;
-                    tri = realloc(tri, (size_t)cap * sizeof *tri);
-                    cc = realloc(cc, (size_t)cap * sizeof(cd));
-                    rr = realloc(rr, (size_t)cap * sizeof(double));
+                    tri = mth_xrealloc(tri, (size_t)cap * sizeof *tri);
+                    cc = mth_xrealloc(cc, (size_t)cap * sizeof(cd));
+                    rr = mth_xrealloc(rr, (size_t)cap * sizeof(double));
                 }
                 tri[nt][0] = i; tri[nt][1] = j; tri[nt][2] = k;
                 cc[nt] = o;
                 rr[nt] = sqrt(r2);
                 nt++;
             }
+    }
     /* merge coincident circumcentres (cocircular sites: the same empty circle).
      * The tolerance is relative to the circle, not to the whole configuration:
      * with a branch point at 10^8 and three near 0, a global 10^-9 * 10^8 merged
      * the distinct vertices of the small cluster and broke the graph. */
-    slong* id = malloc((size_t)(nt > 0 ? nt : 1) * sizeof(slong));
-    double* vr = malloc((size_t)(nt > 0 ? nt : 1) * sizeof(double));
-    G->v = malloc((size_t)(nt > 0 ? nt : 1) * sizeof(cd));
+    slong* id = mth_xmalloc((size_t)(nt > 0 ? nt : 1) * sizeof(slong));
+    double* vr = mth_xmalloc((size_t)(nt > 0 ? nt : 1) * sizeof(double));
+    G->v = mth_xmalloc((size_t)(nt > 0 ? nt : 1) * sizeof(cd));
     G->nv = 0;
     for (slong t = 0; t < nt; t++) {
         slong f = -1;
@@ -323,8 +335,8 @@ static int vgraph_build(VGraph* G, const cd* sites, slong ns, slong nb, cd cen, 
     free(vr);
     /* edges: two triangles sharing two sites (a Delaunay edge) */
     slong ecap = 64;
-    G->eu = malloc((size_t)ecap * sizeof(slong));
-    G->ev = malloc((size_t)ecap * sizeof(slong));
+    G->eu = mth_xmalloc((size_t)ecap * sizeof(slong));
+    G->ev = mth_xmalloc((size_t)ecap * sizeof(slong));
     G->ne = 0;
     for (slong s = 0; s < nt; s++)
         for (slong t = s + 1; t < nt; t++) {
@@ -339,8 +351,8 @@ static int vgraph_build(VGraph* G, const cd* sites, slong ns, slong nb, cd cen, 
             if (dup) continue;
             if (G->ne == ecap) {
                 ecap *= 2;
-                G->eu = realloc(G->eu, (size_t)ecap * sizeof(slong));
-                G->ev = realloc(G->ev, (size_t)ecap * sizeof(slong));
+                G->eu = mth_xrealloc(G->eu, (size_t)ecap * sizeof(slong));
+                G->ev = mth_xrealloc(G->ev, (size_t)ecap * sizeof(slong));
             }
             G->eu[G->ne] = a;
             G->ev[G->ne] = bb;
@@ -420,7 +432,7 @@ static int surface_build(Surface* S, const ac_bpoly_t f) {
     fmpz_poly_one(sq);
     for (slong i = 0; i < fac->num; i++) fmpz_poly_mul(sq, sq, fac->p + i);
     slong nb = fmpz_poly_degree(sq);
-    cd* sites = malloc((size_t)(nb + 64) * sizeof(cd));
+    cd* sites = mth_xmalloc((size_t)(nb + 64) * sizeof(cd));
     if (nb > 0) {
         acb_ptr r = _acb_vec_init(nb);
         arb_fmpz_poly_complex_roots(r, sq, 0, 64);
@@ -450,10 +462,10 @@ static int surface_build(Surface* S, const ac_bpoly_t f) {
     free(sites);
     if (!ok) return 0;
     /* rotation system */
-    S->adj = calloc((size_t)S->G.nv, sizeof(slong*));
-    S->deg = calloc((size_t)S->G.nv, sizeof(slong));
+    S->adj = mth_xcalloc((size_t)S->G.nv, sizeof(slong*));
+    S->deg = mth_xcalloc((size_t)S->G.nv, sizeof(slong));
     for (slong e = 0; e < S->G.ne; e++) { S->deg[S->G.eu[e]]++; S->deg[S->G.ev[e]]++; }
-    for (slong v = 0; v < S->G.nv; v++) { S->adj[v] = malloc((size_t)(S->deg[v] + 1) * sizeof(slong)); S->deg[v] = 0; }
+    for (slong v = 0; v < S->G.nv; v++) { S->adj[v] = mth_xmalloc((size_t)(S->deg[v] + 1) * sizeof(slong)); S->deg[v] = 0; }
     for (slong e = 0; e < S->G.ne; e++) {
         S->adj[S->G.eu[e]][S->deg[S->G.eu[e]]++] = e;
         S->adj[S->G.ev[e]][S->deg[S->G.ev[e]]++] = e;
@@ -465,10 +477,10 @@ static int surface_build(Surface* S, const ac_bpoly_t f) {
     }
     /* fibres and edge permutations */
     slong n = S->n;
-    S->fib = malloc((size_t)(S->G.nv * n) * sizeof(cd));
+    S->fib = mth_xmalloc((size_t)(S->G.nv * n) * sizeof(cd));
     for (slong v = 0; v < S->G.nv && ok; v++) ok = fibre_roots(&S->D, S->G.v[v], S->fib + v * n);
-    S->perm = malloc((size_t)(S->G.ne * n) * sizeof(slong));
-    cd* y = malloc((size_t)n * sizeof(cd));
+    S->perm = mth_xmalloc((size_t)(S->G.ne * n) * sizeof(slong));
+    cd* y = mth_xmalloc((size_t)n * sizeof(cd));
     for (slong e = 0; e < S->G.ne && ok; e++) {
         slong a = S->G.eu[e], b = S->G.ev[e];
         memcpy(y, S->fib + a * n, (size_t)n * sizeof(cd));
@@ -546,11 +558,11 @@ static slong intersect2(const Surface* S, const Walk* A, const Walk* B) {
 static slong fundamental_cycles(const Surface* S, Walk** out) {
     slong n = S->n, nv = S->G.nv;
     slong N = nv * n;
-    slong* par = malloc((size_t)N * sizeof(slong));      /* parent node      */
-    slong* pe = malloc((size_t)N * sizeof(slong));       /* edge to parent   */
-    slong* depth = malloc((size_t)N * sizeof(slong));
+    slong* par = mth_xmalloc((size_t)N * sizeof(slong));      /* parent node      */
+    slong* pe = mth_xmalloc((size_t)N * sizeof(slong));       /* edge to parent   */
+    slong* depth = mth_xmalloc((size_t)N * sizeof(slong));
     for (slong i = 0; i < N; i++) par[i] = -2;
-    slong* q = malloc((size_t)N * sizeof(slong));
+    slong* q = mth_xmalloc((size_t)N * sizeof(slong));
     slong qh = 0, qt = 0;
     par[0] = -1; pe[0] = -1; depth[0] = 0;
     q[qt++] = 0;
@@ -568,7 +580,7 @@ static slong fundamental_cycles(const Surface* S, Walk** out) {
         }
     }
     slong ncyc = 0, cap = 16;
-    Walk* W = malloc((size_t)cap * sizeof(Walk));
+    Walk* W = mth_xmalloc((size_t)cap * sizeof(Walk));
     for (slong e = 0; e < S->G.ne; e++)
         for (slong s = 0; s < n; s++) {
             slong a = S->G.eu[e] * n + s;
@@ -576,8 +588,8 @@ static slong fundamental_cycles(const Surface* S, Walk** out) {
             if (par[a] == -2 || par[b] == -2) continue;
             if ((pe[b] == e && par[b] == a) || (pe[a] == e && par[a] == b)) continue;   /* tree edge */
             /* cycle: a -> (edge e) -> b -> tree path to lca -> back to a */
-            slong* pa = malloc((size_t)N * sizeof(slong));
-            slong* pb = malloc((size_t)N * sizeof(slong));
+            slong* pa = mth_xmalloc((size_t)N * sizeof(slong));
+            slong* pb = mth_xmalloc((size_t)N * sizeof(slong));
             slong la = 0, lb = 0, x = a, y = b;
             while (depth[x] > depth[y]) { pa[la++] = x; x = par[x]; }
             while (depth[y] > depth[x]) { pb[lb++] = y; y = par[y]; }
@@ -586,11 +598,11 @@ static slong fundamental_cycles(const Surface* S, Walk** out) {
             slong len = la + lb + 1;
             Walk w;
             w.len = len;
-            w.vs = malloc((size_t)len * sizeof(slong));
-            w.ss = malloc((size_t)len * sizeof(slong));
-            w.es = malloc((size_t)len * sizeof(slong));
+            w.vs = mth_xmalloc((size_t)len * sizeof(slong));
+            w.ss = mth_xmalloc((size_t)len * sizeof(slong));
+            w.es = mth_xmalloc((size_t)len * sizeof(slong));
             slong k = 0;
-            slong* nodes = malloc((size_t)len * sizeof(slong));
+            slong* nodes = mth_xmalloc((size_t)len * sizeof(slong));
             nodes[k++] = x;                                     /* lca */
             for (slong i = la - 1; i >= 0; i--) nodes[k++] = pa[i];   /* down to a */
             for (slong i = 0; i < lb; i++) nodes[k++] = pb[i];        /* b up to lca's child */
@@ -610,7 +622,7 @@ static slong fundamental_cycles(const Surface* S, Walk** out) {
             free(nodes);
             free(pa);
             free(pb);
-            if (ncyc == cap) { cap *= 2; W = realloc(W, (size_t)cap * sizeof(Walk)); }
+            if (ncyc == cap) { cap *= 2; W = mth_xrealloc(W, (size_t)cap * sizeof(Walk)); }
             W[ncyc++] = w;
         }
     free(par); free(pe); free(depth); free(q);
@@ -626,10 +638,10 @@ static slong symplectic_basis(fmpz_mat_t T, const fmpz_mat_t K) {
     fmpz_mat_init(V, m, m);
     fmpz_mat_one(V);                      /* current vectors (rows) */
     fmpz_mat_init(KV, m, m);
-    slong* used = calloc((size_t)m, sizeof(slong));
+    slong* used = mth_xcalloc((size_t)m, sizeof(slong));
     slong ga = 0;
-    slong* ai = malloc((size_t)m * sizeof(slong));
-    slong* bi = malloc((size_t)m * sizeof(slong));
+    slong* ai = mth_xmalloc((size_t)m * sizeof(slong));
+    slong* bi = mth_xmalloc((size_t)m * sizeof(slong));
     fmpz_t p, q, t;
     fmpz_init(p); fmpz_init(q); fmpz_init(t);
     for (;;) {
@@ -743,21 +755,28 @@ static void gl_cache_clear(void) {
     g_ngl = 0;
 }
 
+/* The rule is built in locals and committed (array grown, count bumped) only
+ * once complete: a TimeConstrained timeout's backstop jump out of the root
+ * loop then leaks the half-built vectors instead of leaving a cache entry with
+ * uninitialised or partial nodes that every later period matrix would read. */
 static const GLRule* gl_rule(slong N, slong prec) {
     for (slong i = 0; i < g_ngl; i++)
         if (g_gl[i].N == N && g_gl[i].prec >= prec) return g_gl + i;
+    arb_ptr node = _arb_vec_init(N);
+    arb_ptr weight = _arb_vec_init(N);
+    for (slong k = 0; k < N; k++) {
+        arb_hypgeom_legendre_p_ui_root(node + k, weight + k, (ulong)N, (ulong)k, prec);
+        arb_get_mid_arb(node + k, node + k);
+        arb_get_mid_arb(weight + k, weight + k);
+    }
     if (g_ngl == 0) atexit(gl_cache_clear);
-    g_gl = realloc(g_gl, (size_t)(g_ngl + 1) * sizeof(GLRule));
-    GLRule* r = g_gl + g_ngl++;
+    g_gl = mth_xrealloc(g_gl, (size_t)(g_ngl + 1) * sizeof(GLRule));
+    GLRule* r = g_gl + g_ngl;
     r->N = N;
     r->prec = prec;
-    r->node = _arb_vec_init(N);
-    r->weight = _arb_vec_init(N);
-    for (slong k = 0; k < N; k++) {
-        arb_hypgeom_legendre_p_ui_root(r->node + k, r->weight + k, (ulong)N, (ulong)k, prec);
-        arb_get_mid_arb(r->node + k, r->node + k);
-        arb_get_mid_arb(r->weight + k, r->weight + k);
-    }
+    r->node = node;
+    r->weight = weight;
+    g_ngl++;                                  /* commit last */
     return r;
 }
 
@@ -772,10 +791,10 @@ static int edge_piece(const Surface* S, const PerCtx* C, cd x0, cd x1, const cd*
         /* machine precision: all in doubles (the continued sheet values are
          * converged Newton iterates already) */
         slong g = C->g, n = S->n;
-        cd* prev = calloc((size_t)g, sizeof(cd));
-        cd* cur = calloc((size_t)g, sizeof(cd));
-        cd* yv = malloc((size_t)n * sizeof(cd));
-        cd* c = malloc((size_t)(FLINT_MAX(C->dfy.n, n) + 2) * sizeof(cd));
+        cd* prev = mth_xcalloc((size_t)g, sizeof(cd));
+        cd* cur = mth_xcalloc((size_t)g, sizeof(cd));
+        cd* yv = mth_xmalloc((size_t)n * sizeof(cd));
+        cd* c = mth_xmalloc((size_t)(FLINT_MAX(C->dfy.n, n) + 2) * sizeof(cd));
         cd hx = cscale(csub(x1, x0), 0.5);
         int ok = 0;
         for (slong N = 12; N <= 1536; N *= 2) {
@@ -832,7 +851,7 @@ static int edge_piece(const Surface* S, const PerCtx* C, cd x0, cd x1, const cd*
         /* nodes on (0, 1) in increasing order, continued from y0 */
         cd yc = y0;
         double tprev = 0;
-        cd* yv = malloc((size_t)S->n * sizeof(cd));
+        cd* yv = mth_xmalloc((size_t)S->n * sizeof(cd));
         memcpy(yv, yfib, (size_t)S->n * sizeof(cd));
         int cont_ok = 1;
         acb_t x, y, fv, fyv, step, w, dx, tmp;
@@ -978,13 +997,13 @@ static void split_piece(const VGraph* G, cd a, cd b, int depth, cd* pts, slong* 
 static int edge_integrals(const Surface* S, const PerCtx* C, cd x0, cd x1, const cd* yfib, slong sheet,
                           acb_ptr res) {
     enum { CAP = 4096 };
-    cd* pts = malloc((size_t)CAP * sizeof(cd));
+    cd* pts = mth_xmalloc((size_t)CAP * sizeof(cd));
     slong np = 0;
     pts[np++] = x0;
     split_piece(&S->G, x0, x1, 0, pts, &np, CAP - 1);
     pts[np++] = x1;
     slong n = S->n;
-    cd* yv = malloc((size_t)n * sizeof(cd));
+    cd* yv = mth_xmalloc((size_t)n * sizeof(cd));
     memcpy(yv, yfib, (size_t)n * sizeof(cd));
     int ok = 1;
     for (slong k = 0; k + 1 < np && ok; k++) {
@@ -1027,7 +1046,7 @@ static int perctx_build(PerCtx* C, AcCurve* c, slong g, slong prec) {
     fmpq_clear(sc);
     if (ad) expr_free(ad);
     if (ok) {
-        C->dP = malloc((size_t)g * sizeof(DCurve));
+        C->dP = mth_xmalloc((size_t)g * sizeof(DCurve));
         for (slong j = 0; j < g; j++) dcurve_init(C->dP + j, C->P + j);
         dcurve_init(&C->dfy, C->fy);
     }
@@ -1124,7 +1143,7 @@ static RiemannData* riemann_compute(AcCurve* c, slong prec, const char* H, int n
         if (g == 0) ac_msg(H, "genus", "%s", "The curve has genus 0: its Riemann surface is the sphere.");
         return NULL;
     }
-    R = calloc(1, sizeof(RiemannData));
+    R = mth_xcalloc(1, sizeof(RiemannData));
     R->g = g;
     R->prec = prec;
     acb_mat_init(R->A, g, g);
@@ -1170,7 +1189,7 @@ static RiemannData* riemann_compute(AcCurve* c, slong prec, const char* H, int n
         acb_ptr tmp = _acb_vec_init(g);
         EdgeMemo M;
         M.val = _acb_vec_init(R->S.G.ne * R->S.n * g);
-        M.have = calloc((size_t)(R->S.G.ne * R->S.n), 1);
+        M.have = mth_xcalloc((size_t)(R->S.G.ne * R->S.n), 1);
         for (slong k = 0; k < R->ncyc && ok; k++) {
             /* only cycles used by the symplectic basis */
             int used = 0;
@@ -1330,7 +1349,7 @@ static double graph_scale(const VGraph* G) {
 }
 
 static Expr* walk_expr(const Surface* S, const Walk* w) {
-    Expr** it = malloc((size_t)(w->len + 1) * sizeof(Expr*));
+    Expr** it = mth_xmalloc((size_t)(w->len + 1) * sizeof(Expr*));
     for (slong i = 0; i <= w->len; i++) {
         slong k = i % w->len;
         Expr* xe = cd_expr(S->G.v[w->vs[k]], graph_scale(&S->G));
@@ -1350,11 +1369,11 @@ static Expr* prop_homology(AcCurve* c, Expr* const* r, size_t n) {
     RiemannData* R = riemann_compute(c, prec, H, 1);
     if (!R) return NULL;
     slong g = R->g;
-    Expr** cyc = malloc((size_t)(R->ncyc > 0 ? R->ncyc : 1) * sizeof(Expr*));
+    Expr** cyc = mth_xmalloc((size_t)(R->ncyc > 0 ? R->ncyc : 1) * sizeof(Expr*));
     for (slong k = 0; k < R->ncyc; k++) cyc[k] = walk_expr(&R->S, R->cyc + k);
-    Expr** rows = malloc((size_t)(2 * g) * sizeof(Expr*));
+    Expr** rows = mth_xmalloc((size_t)(2 * g) * sizeof(Expr*));
     for (slong i = 0; i < 2 * g; i++) {
-        Expr** it = malloc((size_t)(R->ncyc > 0 ? R->ncyc : 1) * sizeof(Expr*));
+        Expr** it = mth_xmalloc((size_t)(R->ncyc > 0 ? R->ncyc : 1) * sizeof(Expr*));
         for (slong k = 0; k < R->ncyc; k++) it[k] = ac_fmpz_to_expr(fmpz_mat_entry(R->T, i, k));
         rows[i] = ac_list(it, (size_t)R->ncyc);
         free(it);
@@ -1409,10 +1428,10 @@ static Expr* prop_monodromy(AcCurve* c, Expr* const* r, size_t n) {
     slong nsh = S->n, nb = S->G.nb;
     /* tree paths from the base vertex 0 (downstairs BFS) */
     slong nv = S->G.nv;
-    slong* par = malloc((size_t)nv * sizeof(slong));
-    slong* pe = malloc((size_t)nv * sizeof(slong));
+    slong* par = mth_xmalloc((size_t)nv * sizeof(slong));
+    slong* pe = mth_xmalloc((size_t)nv * sizeof(slong));
     for (slong i = 0; i < nv; i++) par[i] = -2;
-    slong* q = malloc((size_t)nv * sizeof(slong));
+    slong* q = mth_xmalloc((size_t)nv * sizeof(slong));
     slong qh = 0, qt = 0;
     par[0] = -1;
     q[qt++] = 0;
@@ -1425,11 +1444,11 @@ static Expr* prop_monodromy(AcCurve* c, Expr* const* r, size_t n) {
             q[qt++] = w;
         }
     }
-    uint32_t* perm = malloc((size_t)nsh * sizeof(uint32_t));
-    uint32_t* tmp = malloc((size_t)nsh * sizeof(uint32_t));
-    uint32_t* total = malloc((size_t)nsh * sizeof(uint32_t));
+    uint32_t* perm = mth_xmalloc((size_t)nsh * sizeof(uint32_t));
+    uint32_t* tmp = mth_xmalloc((size_t)nsh * sizeof(uint32_t));
+    uint32_t* total = mth_xmalloc((size_t)nsh * sizeof(uint32_t));
     for (slong s = 0; s < nsh; s++) total[s] = (uint32_t)s;
-    Expr** items = malloc((size_t)(nb + 1) * sizeof(Expr*));
+    Expr** items = mth_xmalloc((size_t)(nb + 1) * sizeof(Expr*));
     slong made = 0;
     int ok = 1;
     for (slong k = 0; k < nb && ok; k++) {
@@ -1440,8 +1459,8 @@ static Expr* prop_monodromy(AcCurve* c, Expr* const* r, size_t n) {
          * tried in order of distance until a face around b_k is found. */
         slong start = -1, face_e = -1;
         {
-            slong* ord = malloc((size_t)nv * sizeof(slong));
-            double* dist = malloc((size_t)nv * sizeof(double));
+            slong* ord = mth_xmalloc((size_t)nv * sizeof(slong));
+            double* dist = mth_xmalloc((size_t)nv * sizeof(double));
             for (slong v = 0; v < nv; v++) { ord[v] = v; dist[v] = cabs2(csub(S->G.v[v], bk)); }
             for (slong i = 1; i < nv; i++) {             /* insertion sort: nv is small */
                 slong o = ord[i];
@@ -1461,7 +1480,7 @@ static Expr* prop_monodromy(AcCurve* c, Expr* const* r, size_t n) {
         /* sheets: carry the sheet labels from the base to start, around, back */
         for (slong s = 0; s < nsh; s++) perm[s] = (uint32_t)s;
         /* path base -> start */
-        slong* path = malloc((size_t)nv * sizeof(slong));
+        slong* path = mth_xmalloc((size_t)nv * sizeof(slong));
         slong pl = 0;
         for (slong v = start; v != 0; v = par[v]) path[pl++] = v;
         /* apply edges from the base outwards */
@@ -1506,12 +1525,12 @@ static Expr* prop_monodromy(AcCurve* c, Expr* const* r, size_t n) {
     }
     Expr* out = NULL;
     if (ok) {
-        Expr** sh = malloc((size_t)nsh * sizeof(Expr*));
+        Expr** sh = mth_xmalloc((size_t)nsh * sizeof(Expr*));
         for (slong s = 0; s < nsh; s++)
             sh[s] = cd_expr(S->fib[s], 0);
         Expr* base = cd_expr(S->G.v[0], graph_scale(&S->G));
         /* transitivity check */
-        const uint32_t** gens = malloc((size_t)(nb > 0 ? nb : 1) * sizeof(uint32_t*));
+        const uint32_t** gens = mth_xmalloc((size_t)(nb > 0 ? nb : 1) * sizeof(uint32_t*));
         (void)gens;
         free(gens);
         Expr* rules[3] = { ac_srule("BasePoint", base), ac_srule("Sheets", ac_list(sh, (size_t)nsh)),
@@ -1582,7 +1601,7 @@ static void abel_leg_clear(AbelLeg* L) { free(L->fibm); L->fibm = NULL; }
 static int abel_attach(const Surface* S, cd x, cd y, AbelLeg* L) {
     slong n = S->n, nv = S->G.nv;
     memset(L, 0, sizeof *L);
-    cd* fib = malloc((size_t)n * sizeof(cd));
+    cd* fib = mth_xmalloc((size_t)n * sizeof(cd));
     fibre_roots(&S->D, x, fib);
     double tol = 1e-6 * (1 + cabs2(y));
     slong si = -1, e = 0;
@@ -1600,8 +1619,8 @@ static int abel_attach(const Surface* S, cd x, cd y, AbelLeg* L) {
     L->e = e;
     if (e > 1) {
         /* smooth (one place) iff f_x(P) != 0 */
-        cd* c = malloc((size_t)(n + 1) * sizeof(cd));
-        cd* dc = malloc((size_t)(n + 1) * sizeof(cd));
+        cd* c = mth_xmalloc((size_t)(n + 1) * sizeof(cd));
+        cd* dc = mth_xmalloc((size_t)(n + 1) * sizeof(cd));
         dcurve_coeffs(&S->D, x, c, dc);
         cd fx, dum;
         dpoly_eval(dc, n, y, &fx, &dum);
@@ -1612,15 +1631,15 @@ static int abel_attach(const Surface* S, cd x, cd y, AbelLeg* L) {
         if (cabs2(fx) <= 1e-8 * (scale > 0 ? scale : 1)) { free(fib); return -1; }
     }
     /* vertices nearest first */
-    slong* ord = malloc((size_t)nv * sizeof(slong));
-    double* dist = malloc((size_t)nv * sizeof(double));
+    slong* ord = mth_xmalloc((size_t)nv * sizeof(slong));
+    double* dist = mth_xmalloc((size_t)nv * sizeof(double));
     for (slong v = 0; v < nv; v++) { ord[v] = v; dist[v] = cabs2(csub(S->G.v[v], x)); }
     for (slong i = 1; i < nv; i++) {
         slong o = ord[i], j = i;
         while (j > 0 && dist[ord[j - 1]] > dist[o]) { ord[j] = ord[j - 1]; j--; }
         ord[j] = o;
     }
-    cd* yy = malloc((size_t)n * sizeof(cd));
+    cd* yy = mth_xmalloc((size_t)n * sizeof(cd));
     int found = 0;
     for (slong i = 0; i < nv && !found; i++) {
         slong v = ord[i];
@@ -1664,7 +1683,7 @@ static int abel_attach(const Surface* S, cd x, cd y, AbelLeg* L) {
             }
             if (!(md < 0.1 * fmin(far, 1 + cabs2(y)))) continue;
             /* the fibre at xm, ordered as at v */
-            cd* fm = malloc((size_t)n * sizeof(cd));
+            cd* fm = mth_xmalloc((size_t)n * sizeof(cd));
             memcpy(fm, S->fib + v * n, (size_t)n * sizeof(cd));
             if (!continue_segment(&S->D, xv, xm, fm)) { free(fm); continue; }
             L->v = v; L->sv = sv;
@@ -1696,7 +1715,7 @@ static int ram_piece(const Surface* S, const PerCtx* C, cd b, cd xm, slong e, co
     acb_set_d_d(ba, b.re, b.im);
     acb_set_d_d(u, xm.re, xm.im);
     acb_sub(u, u, ba, prec);                         /* u = xm - b */
-    cd* yv = malloc((size_t)n * sizeof(cd));
+    cd* yv = mth_xmalloc((size_t)n * sizeof(cd));
     int ok = 0;
     for (slong N = 12; N <= 1536 && !ok; N *= 2) {
         const GLRule* rule = gl_rule(N, prec);
@@ -1828,10 +1847,10 @@ static Expr* prop_abel(AcCurve* c, Expr* const* r, size_t n) {
     slong va = La.v, sa = La.sv, vb = Lb.v, sb = Lb.sv;
     /* BFS in the lifted graph from (va, sa) to (vb, sb) */
     slong N = S->G.nv * ns;
-    slong* par = malloc((size_t)N * sizeof(slong));
-    slong* pe = malloc((size_t)N * sizeof(slong));
+    slong* par = mth_xmalloc((size_t)N * sizeof(slong));
+    slong* pe = mth_xmalloc((size_t)N * sizeof(slong));
     for (slong i = 0; i < N; i++) par[i] = -2;
-    slong* q = malloc((size_t)N * sizeof(slong));
+    slong* q = mth_xmalloc((size_t)N * sizeof(slong));
     slong qh = 0, qt = 0, src = va * ns + sa, dst = vb * ns + sb;
     par[src] = -1;
     q[qt++] = src;
@@ -1855,7 +1874,7 @@ static Expr* prop_abel(AcCurve* c, Expr* const* r, size_t n) {
         /* graph path, from src to dst */
         slong len = 0;
         for (slong u = dst; u != src; u = par[u]) len++;
-        slong* path = malloc((size_t)(len + 1) * sizeof(slong));
+        slong* path = mth_xmalloc((size_t)(len + 1) * sizeof(slong));
         slong k = len;
         for (slong u = dst; ; u = par[u]) { path[k--] = u; if (u == src) break; }
         for (slong i = 0; ok && i < len; i++) {
@@ -1903,7 +1922,7 @@ static Expr* prop_abel(AcCurve* c, Expr* const* r, size_t n) {
             }
             arb_mat_clear(Im); arb_mat_clear(Ii); arb_mat_clear(iv); arb_mat_clear(nv);
             ac_acb_mat_trim(z, prec, 1);
-            Expr** it = malloc((size_t)g * sizeof(Expr*));
+            Expr** it = mth_xmalloc((size_t)g * sizeof(Expr*));
             for (slong j = 0; j < g; j++) it[j] = ac_acb_to_expr(acb_mat_entry(z, j, 0), prec);
             out = ac_list(it, (size_t)g);
             free(it);

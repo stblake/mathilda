@@ -83,4 +83,15 @@ struct Expr* mth_nomem_abort(void);
 /* Emit General::nomem only. */
 void mth_nomem_message(void);
 
+/* malloc / calloc / realloc for INTERNAL buffers whose size the code chose
+ * (work arrays, caches, growth by doubling): they never return NULL.  An
+ * allocation that fails reports General::nomem and aborts the process --
+ * there is no caller-visible way to continue, and the alternative, an
+ * unchecked NULL dereferenced a few lines later, is undefined behaviour.
+ * A size a USER chose goes through mth_malloc_n / mth_alloc_ok instead, which
+ * fail softly into the Abort[] sentinel. */
+void* mth_xmalloc(size_t bytes);
+void* mth_xcalloc(size_t count, size_t elsize);
+void* mth_xrealloc(void* ptr, size_t bytes);
+
 #endif /* MATHILDA_CHECKED_ALLOC_H */

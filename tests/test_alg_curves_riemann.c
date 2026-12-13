@@ -194,6 +194,13 @@ static void test_stress_regressions(void) {
        " {NumberQ[SiegelTheta[w, {0.1, 0.2}]], Length[SiegelReduce[w]]}]", "{True, 2}");
     EQ("NumberQ[SiegelTheta[{{1.0 + 1.17557 I, -0.8090169943749475 - 0.587785 I},"
        " {-0.8090169943749473 - 0.587785 I, 0.309017 + 0.951057 I}}, {0., 0.}]]", "True");
+    /* report 2026-12-11 section 5 items 3-4: 150 branch points make the brute-force
+     * Delaunay triangulation O(n^4); it polls the TimeConstrained deadline and
+     * declines, and a timeout leaves the Gauss-Legendre rule cache whole (rules
+     * are committed only once built), so later period matrices are unchanged */
+    EQ("TimeConstrained[MonodromyGroup[y^2 - (x^150 - 3 x + 1), {x, y}], 1]", "$Aborted");
+    EQ("TimeConstrained[AlgebraicCurve[y^2 - (x^150 - 3 x + 1), {x, y}][\"RiemannMatrix\"], 1]", "$Aborted");
+    EQ("AlgebraicCurve[y^2 - x^3 - x, {x, y}][\"RiemannMatrix\"]", "{{1.0*I}}");
     test_mute_messages();
     /* a genuinely asymmetric matrix is still rejected */
     EQ("Check[SiegelTheta[{{1.0 + I, 0.5}, {0.4, 2.0 + I}}, {0., 0.}], failed, SiegelTheta::notsg]", "failed");

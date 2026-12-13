@@ -103,3 +103,27 @@ static void* alloc_n(int64_t count, size_t elsize, bool zero) {
 
 void* mth_malloc_n(int64_t count, size_t elsize) { return alloc_n(count, elsize, false); }
 void* mth_calloc_n(int64_t count, size_t elsize) { return alloc_n(count, elsize, true); }
+
+/* Fixed-size internal buffers (see checked_alloc.h): never return NULL. */
+static void xalloc_fail(void) {
+    mth_nomem_message();
+    abort();
+}
+
+void* mth_xmalloc(size_t bytes) {
+    void* p = malloc(bytes ? bytes : 1);
+    if (!p) xalloc_fail();
+    return p;
+}
+
+void* mth_xcalloc(size_t count, size_t elsize) {
+    void* p = calloc(count ? count : 1, elsize ? elsize : 1);
+    if (!p) xalloc_fail();
+    return p;
+}
+
+void* mth_xrealloc(void* ptr, size_t bytes) {
+    void* p = realloc(ptr, bytes ? bytes : 1);
+    if (!p) xalloc_fail();
+    return p;
+}
