@@ -1204,6 +1204,16 @@ done:
     return out;
 }
 
+/* A half-integer with a big-integer numerator, Rational[big, 2]. */
+static bool power_big_half(const Expr* e) {
+    return e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL &&
+           e->data.function.head->data.symbol.name == SYM_Rational &&
+           e->data.function.arg_count == 2 &&
+           e->data.function.args[0]->type == EXPR_BIGINT &&
+           e->data.function.args[1]->type == EXPR_INTEGER &&
+           e->data.function.args[1]->data.integer == 2;
+}
+
 Expr* builtin_power(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
 
@@ -1304,9 +1314,75 @@ Expr* builtin_power(Expr* res) {
         Expr *re, *im;
         int64_t qn, qd;
         if (c && is_complex(c, &re, &im) && re->type == EXPR_INTEGER && re->data.integer == 0 &&
-            (im->type == EXPR_INTEGER || (is_rational(im, &qn, &qd) && qd == 2))) {
+            (im->type == EXPR_INTEGER || im->type == EXPR_BIGINT ||
+             (is_rational(im, &qn, &qd) && qd == 2) || power_big_half(im))) {
+            /* (a big integer multiple too: E^(I Pi 10^20) is 1) */
             Expr* pow_args[2] = { expr_new_integer(-1), expr_copy(im) };
             return expr_new_function(expr_new_symbol(SYM_Power), pow_args, 2);
+        }
+    }
+
+    /* (-1)^(p/q) with a big-integer numerator: (-1)^(p/q) = E^(I Pi p/q) has
+     * period 2 in p/q, so p reduces mod 2q to the int64 range, where the
+     * canonicalisation below takes over ((-1)^(200000000000000000001/2) =
+     * I, as E^(I Pi (10^20 + 1/2)) must be). */
+    if (base->type == EXPR_INTEGER && base->data.integer == -1 &&
+        exp->type == EXPR_FUNCTION && exp->data.function.head->type == EXPR_SYMBOL &&
+        exp->data.function.head->data.symbol.name == SYM_Rational &&
+        exp->data.function.arg_count == 2 &&
+        exp->data.function.args[0]->type == EXPR_BIGINT &&
+        exp->data.function.args[1]->type == EXPR_INTEGER &&
+        exp->data.function.args[1]->data.integer > 1 &&
+        exp->data.function.args[1]->data.integer < (INT64_C(1) << 61)) {
+        int64_t q = exp->data.function.args[1]->data.integer;
+        mpz_t r;
+        mpz_init(r);
+        mpz_fdiv_r_ui(r, exp->data.function.args[0]->data.bigint, (unsigned long)(2 * q));
+        int64_t pr = (int64_t)mpz_get_ui(r);                 /* 0 <= pr < 2q */
+        mpz_clear(r);
+        return expr_new_function(expr_new_symbol(SYM_Power),
+            (Expr*[]){ expr_new_integer(-1), make_rational(pr, q) }, 2);
+    }
+
+    /* E^(x + I q Pi), q an integer or half-integer: the same unit factored
+     * out of a sum, (-1)^q E^x (E^(1 + I Pi) = -E, E^(x + I Pi/2) = I E^x),
+     * as the reference evaluates it. Other q leave the sum alone. */
+    if (base->type == EXPR_SYMBOL && base->data.symbol.name == SYM_E &&
+        exp->type == EXPR_FUNCTION && exp->data.function.head->type == EXPR_SYMBOL &&
+        exp->data.function.head->data.symbol.name == SYM_Plus &&
+        exp->data.function.arg_count >= 2) {
+        size_t na = exp->data.function.arg_count, at = na;
+        Expr* q = NULL;
+        for (size_t i = 0; i < na && at == na; i++) {
+            Expr* t = exp->data.function.args[i];
+            if (!(t->type == EXPR_FUNCTION && t->data.function.head->type == EXPR_SYMBOL &&
+                  t->data.function.head->data.symbol.name == SYM_Times &&
+                  t->data.function.arg_count == 2)) continue;
+            Expr *a0 = t->data.function.args[0], *a1 = t->data.function.args[1];
+            Expr* c = (a1->type == EXPR_SYMBOL && a1->data.symbol.name == SYM_Pi) ? a0 :
+                      (a0->type == EXPR_SYMBOL && a0->data.symbol.name == SYM_Pi) ? a1 : NULL;
+            Expr *re, *im;
+            int64_t qn, qd;
+            if (c && is_complex(c, &re, &im) && re->type == EXPR_INTEGER &&
+                re->data.integer == 0 &&
+                (im->type == EXPR_INTEGER || im->type == EXPR_BIGINT ||
+                 (is_rational(im, &qn, &qd) && qd == 2) || power_big_half(im))) {
+                at = i; q = im;
+            }
+        }
+        if (q) {
+            Expr** rest = (Expr**)malloc(sizeof(Expr*) * (na - 1));
+            size_t k = 0;
+            for (size_t i = 0; i < na; i++)
+                if (i != at) rest[k++] = expr_copy(exp->data.function.args[i]);
+            Expr* x = (k == 1) ? rest[0]
+                               : expr_new_function(expr_new_symbol(SYM_Plus), rest, k);
+            free(rest);
+            Expr* unit = expr_new_function(expr_new_symbol(SYM_Power),
+                (Expr*[]){ expr_new_integer(-1), expr_copy(q) }, 2);
+            Expr* ex = expr_new_function(expr_new_symbol(SYM_Power),
+                (Expr*[]){ expr_new_symbol(SYM_E), x }, 2);
+            return expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ unit, ex }, 2);
         }
     }
 

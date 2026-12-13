@@ -391,6 +391,8 @@ Out[8]= 1/3
 
 **Wave 5 (2026-11).** `E^(c1 Log[a1] + ... + rest)`, each `ai` an exact number and `ci` an exact rational, splits to `a1^c1 ... E^rest`: `Exp[Log[2] + Log[3]]` is 6, `Exp[2 + Log[3]]` is `3 E^2`. A Log of a symbolic argument stays in the exponent (`E^(y + Log[x])`): splitting it undoes the exp-log normal form `E^(g Log[f])` that the limit and integration engines build, and they cycled. `Log[1/n]` is `-Log[n]` for an integer `n > 1`. `Log[E^x]` stays for symbolic `x` (the docstring said otherwise).
 
+Exact constants: `Log[E^c]` = `c` for an exact numeric `c` whose imaginary part evaluates to `0` (`Log[E^E]` = `E`, `Log[E^Pi]` = `Pi`); `Log[-c]` = `I Pi + Log[c]` for a negative rational times positive constant factors (`Log[-E]` = `1 + I Pi`, `Log[-2/3]` = `I Pi + Log[2/3]`); `E^(x + I q Pi)` = `(-1)^q E^x` for an integer or half-integer `q` (`Exp[1 + I Pi]` = `-E`, `Exp[x + I Pi/2]` = `I E^x`), and `q` may be a big integer (`Exp[I Pi 10^20]` = `1`; `(-1)^(p/q)` with a big numerator reduces `p` mod `2q`).
+
 ## Log10 / Log2
 
 - `Log10[z]` gives the base-10 logarithm of `z`, `Log[10, z]`.

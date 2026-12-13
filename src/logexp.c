@@ -117,6 +117,45 @@ static bool is_real_numeric_expr(Expr* e) {
     return false;
 }
 
+static bool is_power_call(Expr* e);
+
+/* True when e is an exact numeric quantity (Pi, E, Sqrt[2] Pi, E^E, ...)
+ * whose imaginary part evaluates to exactly 0: then Log[E^e] = e on the
+ * principal branch (Log[E^E] = E, Log[E^Pi] = Pi), like a real number. Im of
+ * an exact constant expression is decided symbolically, not by sampling. */
+static bool is_exact_real_constant(Expr* e) {
+    if (e->type != EXPR_SYMBOL && e->type != EXPR_FUNCTION) return false;
+    if (!expr_is_numeric_quantity(e) || arg_is_inexact(e)) return false;
+    Expr* im = eval_and_free(expr_new_function(expr_new_symbol(SYM_Im),
+                                               (Expr*[]){ expr_copy(e) }, 1));
+    bool real = im && im->type == EXPR_INTEGER && im->data.integer == 0;
+    if (im) expr_free(im);
+    return real;
+}
+
+/* True when e is a positive constant factor of the kind a negative real
+ * argument of Log is built from: a positive rational, E, Pi, the positive
+ * named constants, or a positive rational power of one of them
+ * (Sqrt[2], Pi^(1/3), E^2). Structural, so nothing is sampled. */
+static bool is_positive_constant_factor(Expr* e) {
+    int64_t n, d;
+    if (e->type == EXPR_INTEGER) return e->data.integer > 0;
+    if (e->type == EXPR_BIGINT)  return mpz_sgn(e->data.bigint) > 0;
+    if (is_rational(e, &n, &d))  return n > 0;
+    if (e->type == EXPR_SYMBOL) {
+        const char* s = e->data.symbol.name;
+        return s == SYM_E || s == SYM_Pi || s == SYM_EulerGamma || s == SYM_Catalan ||
+               s == SYM_GoldenRatio || s == SYM_Glaisher || s == SYM_Khinchin ||
+               s == SYM_Degree;
+    }
+    if (is_power_call(e)) {
+        Expr* ex = e->data.function.args[1];
+        return is_positive_constant_factor(e->data.function.args[0]) &&
+               (ex->type == EXPR_INTEGER || is_rational(ex, &n, &d));
+    }
+    return false;
+}
+
 /* True when e is known to be strictly positive: a positive numeric value or
  * a symbol whose value is intrinsically positive (E, Pi). Used to guard
  * Log[b, b^k] -> k so we don't cross a branch cut. */
@@ -314,6 +353,35 @@ Expr* builtin_log(Expr* res) {
             return expr_new_function(expr_new_symbol(SYM_Plus), plus_args, 2);
         }
 
+        // Negative exact real constant: Log[-c] = I Pi + Log[c] for a negative
+        // rational (Log[-2/3]) or a negative rational times positive constant
+        // factors (Log[-E] = 1 + I Pi, Log[-Pi], Log[-Sqrt[2]]), as for a
+        // negative integer above.
+        {
+            int64_t qn, qd;
+            Expr* pos = NULL;
+            if (head_is(z, SYM_Rational) && is_rational(z, &qn, &qd) && qn < 0) {
+                pos = make_rational(-qn, qd);
+            } else if (head_is(z, SYM_Times) && z->data.function.arg_count >= 2) {
+                Expr* c0 = z->data.function.args[0];
+                bool neg = (c0->type == EXPR_INTEGER && c0->data.integer < 0 &&
+                            c0->data.integer != INT64_MIN) ||
+                           (head_is(c0, SYM_Rational) && is_rational(c0, &qn, &qd) && qn < 0);
+                for (size_t i = 1; neg && i < z->data.function.arg_count; i++)
+                    if (!is_positive_constant_factor(z->data.function.args[i])) neg = false;
+                if (neg) {
+                    pos = expr_new_function(expr_new_symbol(SYM_Times),
+                        (Expr*[]){ expr_new_integer(-1), expr_copy(z) }, 2);
+                }
+            }
+            if (pos) {
+                Expr* i_pi = expr_new_function(expr_new_symbol(SYM_Times),
+                    (Expr*[]){ expr_new_symbol(SYM_I), expr_new_symbol(SYM_Pi) }, 2);
+                Expr* lg = expr_new_function(expr_new_symbol(SYM_Log), (Expr*[]){ pos }, 1);
+                return expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ i_pi, lg }, 2);
+            }
+        }
+
         // Pure imaginary exact argument: Log[Complex[0, b]] with b an exact
         // real numeric. On the principal branch arg(b I) = +Pi/2 for b > 0 and
         // -Pi/2 for b < 0, so
@@ -365,7 +433,7 @@ Expr* builtin_log(Expr* res) {
             Expr* pexp  = z->data.function.args[1];
             if (pbase->type == EXPR_SYMBOL &&
                 pbase->data.symbol.name == SYM_E &&
-                is_real_numeric_expr(pexp)) {
+                (is_real_numeric_expr(pexp) || is_exact_real_constant(pexp))) {
                 return expr_copy(pexp);
             }
             /* Log[E^k] -> k for an exact complex k = a + b I on the
@@ -615,7 +683,8 @@ Expr* builtin_exp(Expr* res) {
         if (has_pi && im_coeff && z->data.function.arg_count == 2) {
             int64_t n, d;
             // Only perform expansion if the coefficient is rational or integer (e.g. q * Pi)
-            if (im_coeff->type == EXPR_INTEGER || is_rational(im_coeff, &n, &d)) {
+            if (im_coeff->type == EXPR_INTEGER || im_coeff->type == EXPR_BIGINT ||
+                is_rational(im_coeff, &n, &d)) {
                 // Canonicalize Exp[I q Pi] -> (-1)^q (matching Mathematica).
                 // Power[-1, q] already reduces the special cases itself:
                 // (-1)^1 = -1, (-1)^(1/2) = I, (-1)^2 = 1, etc., while

@@ -399,6 +399,27 @@ static void test_log_machine_surfaces_bitexact(void) {
                    "Outer[og, op, oq] === Table[og[u, v], {u, op}, {v, oq}]", "True", 0);
 }
 
+/* Review 2026-12: Log of E to a real constant power and of a negative real
+ * constant, and E^(x + I q Pi) for integer / half-integer q (big q too). */
+void test_log_exp_exact_constants() {
+    assert_eval_eq("Log[E^E]", "E", 0);
+    assert_eval_eq("Log[E^Pi]", "Pi", 0);
+    assert_eval_eq("Log[E^(Sqrt[2] + Pi)]", "Sqrt[2] + Pi", 0);
+    assert_eval_eq("Log[-E]", "1 + I Pi", 0);
+    assert_eval_eq("Log[-E^2]", "2 + I Pi", 0);
+    assert_eval_eq("Log[-Pi]", "I Pi + Log[Pi]", 0);
+    assert_eval_eq("Log[-2/3]", "I Pi + Log[2/3]", 0);
+    assert_eval_eq("Log[-2 x]", "Log[-2 x]", 0);                 /* sign of x unknown */
+    assert_eval_eq("Exp[1 + I Pi]", "-E", 0);
+    assert_eval_eq("Exp[x + I Pi]", "-E^x", 0);
+    assert_eval_eq("Exp[x + I Pi/2]", "I E^x", 0);
+    assert_eval_eq("Exp[x + I Pi/3]", "E^((1/3*I) Pi + x)", 0);      /* not a quarter turn */
+    assert_eval_eq("Exp[I Pi 10^20]", "1", 0);
+    assert_eval_eq("Exp[I Pi (10^20 + 1)]", "-1", 0);
+    assert_eval_eq("Exp[I Pi (10^20 + 1/2)]", "I", 0);
+    assert_eval_eq("(-1)^(100000000000000000001/3)", "-(-1)^(2/3)", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -410,6 +431,7 @@ int main() {
     TEST(test_log_base_exact_rational);
     TEST(test_e_power_mpfr_is_exp);
     TEST(test_log_machine_surfaces_bitexact);
+    TEST(test_log_exp_exact_constants);
     printf("All logexp tests passed!\n");
 
     return 0;
