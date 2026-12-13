@@ -501,6 +501,16 @@ static Expr* mc_builtin(Expr* res, int odd) {
     const Expr* r = res->data.function.args[0];
     const Expr* q = res->data.function.args[1];
     if (!mc_is_real_number(r) || !mc_is_real_number(q)) return NULL;
+    /* An exact integer order at an exact q = 0: r^2, and for b_0 its limit 0
+     * with no zord message, as the reference answers
+     * (MathieuCharacteristicB[0, 0] = 0).  (The reference also answers an
+     * exact r^2 at an inexact zero, MathieuCharacteristicA[2, 0.] = 4, even
+     * inside a packed list; Mathilda keeps the machine 4., so the scalar,
+     * packed and Compile surfaces agree.) */
+    if (r->type == EXPR_INTEGER && q->type == EXPR_INTEGER && q->data.integer == 0) {
+        Expr* args[2] = { expr_copy((Expr*)r), expr_new_integer(2) };
+        return expr_new_function(expr_new_symbol(SYM_Power), args, 2);
+    }
     if (odd && mc_is_int_zero(r)) {
         mth_message("MathieuCharacteristicB", "zord",
                     "There is no zero-order MathieuCharacteristicB.");

@@ -694,6 +694,17 @@ void test_mathieus_argcount_attributes() {
                "MathieuSPrime docstring missing");
 }
 
+/* b_0 at an exact q = 0 is its limit 0, with no zord message, as in the
+ * reference (2026-12 review, agent R); an inexact zero keeps the machine
+ * surfaces (the reference's exact 4 for MathieuCharacteristicA[2, 0.] is a
+ * documented difference). */
+static void test_mathieu_char_q_zero_reference(void) {
+    assert_eval_eq("MathieuCharacteristicB[0, 0]", "0", 0);
+    assert_eval_eq("MathieuCharacteristicA[2, 0]", "4", 0);
+    assert_eval_eq("MathieuCharacteristicB[1, 0]", "1", 0);
+    assert_eval_eq("Head[Quiet[MathieuCharacteristicB[0, 0.3]]]", "MathieuCharacteristicB", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -723,6 +734,7 @@ int main() {
     TEST(test_mathieus_buffers);
     TEST(test_mathieus_derivative);
     TEST(test_mathieus_argcount_attributes);
+    TEST(test_mathieu_char_q_zero_reference);
 
     printf("All MathieuC / MathieuCPrime / MathieuS / MathieuSPrime tests passed.\n");
     return 0;

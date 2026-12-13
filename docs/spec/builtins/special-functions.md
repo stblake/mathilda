@@ -4698,7 +4698,12 @@ Out[4]= True
 - Exact arguments stay symbolic except `q = 0` (`r^2`). `NHoldFirst` keeps `N`
   from making an integer order a Real, so `N[MathieuCharacteristicA[0, 25], 30]`
   numericalizes `q` alone. `MathieuCharacteristicB[0, q]` emits
-  `MathieuCharacteristicB::zord` (there is no `b_0`).
+  `MathieuCharacteristicB::zord` (there is no `b_0`), except at the exact
+  `q = 0`, where it is the limit `0` (as in the reference).
+- Known difference: the reference answers an exact `r^2` for an integer order
+  at an inexact zero, `MathieuCharacteristicA[2, 0.] = 4` (even element-wise in
+  a packed list), and `MathieuCharacteristicB[0, 0.] = 0`. Mathilda keeps the
+  machine `4.` so that the scalar, packed and `Compile[]` surfaces agree.
 - Method: the eigenvalue of the symmetric tridiagonal Fourier-coefficient matrix
   of the class (`cos 2kz`, `cos (2k+1)z`, `sin (2k+1)z`, `sin (2k+2)z`, or
   `e^{i (nu+2k) z}` over all `k` for a non-integer order), truncated where the
