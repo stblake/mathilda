@@ -11,12 +11,15 @@
 #include "print.h"
 #include "symtab.h"
 #include "attr.h"
+#include "checked_alloc.h" /* mth_exact_result_bits_ok */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <gmp.h>
+#include <limits.h>
+#include <math.h>
 
 /* Factorial2[n] -- the double factorial.
  *
@@ -85,22 +88,25 @@ static Expr* f2_numeric(Expr* z) {
     return eval_and_free(prod);
 }
 
-/* n!! for a machine integer n >= 1: int64 for n <= 30, GMP above. */
-static Expr* builtin_factorial2_int(int64_t n) {
+/* n!! for an integer n >= 1: int64 for n <= 30, GMP's mpz_2fac_ui above;
+ * NULL (stay symbolic, N[] takes the analytic continuation) past the
+ * exact-result cap.  log2(n!!) is about half of log2(n!), by Stirling.
+ * Factorial2[2^63 - 1] used to multiply 2^62 factors one at a time, and
+ * Factorial2[10^6] took over 20 s the same way (mpz_2fac_ui: milliseconds). */
+static Expr* builtin_factorial2_int(uint64_t n) {
     if (n <= 30) {
         int64_t f = 1;
-        for (int64_t i = n; i >= 1; i -= 2) f *= i;
+        for (int64_t i = (int64_t)n; i >= 1; i -= 2) f *= i;
         return expr_new_integer(f);
     }
-    mpz_t r, k;
-    mpz_init_set_ui(r, 1);
-    mpz_init(k);
-    for (int64_t i = n; i >= 1; i -= 2) {
-        mth_mpz_set_i64(k, i);
-        mpz_mul(r, r, k);
-    }
-    Expr* out = expr_new_bigint_from_mpz(r);
-    mpz_clears(r, k, NULL);
+    double x = (double)n;
+    double bits = 0.5 * (x * (log(x) - 1.0) + 0.5 * log(6.283185307179586 * x)) / log(2.0);
+    if (!mth_exact_result_bits_ok(bits) || n > (uint64_t)ULONG_MAX) return NULL;
+    mpz_t r;
+    mpz_init(r);
+    mpz_2fac_ui(r, (unsigned long)n);
+    Expr* out = expr_bigint_normalize(expr_new_bigint_from_mpz(r));
+    mpz_clear(r);
     return out;
 }
 
@@ -118,7 +124,7 @@ Expr* builtin_factorial2(Expr* res) {
             /* n = -(2k+1): (-1)^k / (2k-1)!!, built from the positive
              * double factorial (2k-1 = -n - 2 >= 1). */
             int64_t k = (-(n + 1)) / 2;
-            Expr* pos = builtin_factorial2_int(-n - 2);
+            Expr* pos = builtin_factorial2_int((uint64_t)0 - (uint64_t)n - 2u);
             if (!pos) return NULL;
             Expr* q = eval_and_free(expr_new_function(expr_new_symbol(SYM_Power),
                 (Expr*[]){ pos, expr_new_integer(-1) }, 2));
@@ -126,7 +132,7 @@ Expr* builtin_factorial2(Expr* res) {
             return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
                 (Expr*[]){ expr_new_integer(-1), q }, 2));
         }
-        return builtin_factorial2_int(n);
+        return builtin_factorial2_int((uint64_t)n);
     }
 
     if (arg->type == EXPR_BIGINT) {
@@ -140,21 +146,8 @@ Expr* builtin_factorial2(Expr* res) {
             return NULL;
         }
         if (mpz_sgn(arg->data.bigint) == 0) return expr_new_integer(1);
-        /* Cap at a sane size: if mpz_fits_ulong_p fails the input is too
-         * large for our explicit loop. Return NULL to leave it symbolic. */
-        if (!mpz_fits_ulong_p(arg->data.bigint)) return NULL;
-        unsigned long n = mpz_get_ui(arg->data.bigint);
-        mpz_t r, k;
-        mpz_init_set_ui(r, 1);
-        mpz_init(k);
-        for (unsigned long i = n; i >= 1; i -= 2) {
-            mpz_set_ui(k, i);
-            mpz_mul(r, r, k);
-            if (i < 2) break; /* guard underflow when i==1 */
-        }
-        Expr* out = expr_new_bigint_from_mpz(r);
-        mpz_clears(r, k, NULL);
-        return out;
+        /* n >= 2^63: far past the size cap, so it stays symbolic. */
+        return NULL;
     }
 
     /* Non-integer numeric argument (under N): analytic continuation. */

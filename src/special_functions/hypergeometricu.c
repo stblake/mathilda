@@ -241,6 +241,9 @@ static bool hu_b_is_a_plus_1(const Expr* a_e, const Expr* b_e) {
  * a polynomial of degree m in z (and in b), returned expanded. The rising
  * factorial is spelled out as a product so the expansion is polynomial for a
  * symbolic b. */
+#define HU_TERMINATE_MAX_SYMBOLIC 2000
+#define HU_TERMINATE_MAX_NUMERIC  100000
+
 static Expr* hu_terminating(int64_t m, const Expr* b_e, const Expr* z_e) {
     Expr** terms = malloc(sizeof(Expr*) * (size_t)(m + 1));
     if (!terms) return NULL;
@@ -316,7 +319,14 @@ static Expr* hypergeometricu_eval(Expr* a_e, Expr* b_e, Expr* z_e) {
                 if (nv) return nv;
             }
         }
-        return hu_terminating(-a_e->data.integer, b_e, z_e);
+        /* The expansion has m + 1 terms of up to m factors: O(m^2) for a
+         * symbolic b (HypergeometricU[-10^9, b, z] ran until killed).  Past
+         * the cap -- LegendreP's for symbolic operands, HarmonicNumber's for
+         * numbers -- no polynomial is built and the call takes the routes
+         * below (numeric evaluation, or it stays symbolic). */
+        bool all_num = expr_is_numeric_quantity(b_e) && expr_is_numeric_quantity(z_e);
+        if (-a_e->data.integer <= (all_num ? HU_TERMINATE_MAX_NUMERIC : HU_TERMINATE_MAX_SYMBOLIC))
+            return hu_terminating(-a_e->data.integer, b_e, z_e);
     }
     if (hu_b_is_a_plus_1(a_e, b_e))                               /* U(a,a+1,z) = z^(-a) */
         return eval_and_free(mk_fn2("Power", expr_copy(z_e),

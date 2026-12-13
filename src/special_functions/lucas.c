@@ -48,6 +48,7 @@
 #include "symtab.h"
 #include "numeric.h"
 #include "../sym_names.h"
+#include "../checked_alloc.h" /* mth_exact_result_bits_ok */
 #include "sf_machine.h"   /* sf_machine_lucas_poly: the ND kernel / Compile helper */
 #include "sf_scalar.h"    /* sf_machine_scalar_args */
 
@@ -169,6 +170,13 @@ static Expr* lucas_number(const Expr* n) {
     expr_to_mpz(n, nv);              /* inits nv */
     mpz_init(m);
     mpz_abs(m, nv);
+    /* The answer has about m log2(GoldenRatio) bits: past the exact-result
+     * cap it stays symbolic, as Factorial does (N[] then takes the closed
+     * form) -- Fibonacci[10^12] squared until killed. */
+    if (!mth_exact_result_bits_ok(mpz_get_d(m) * 0.6942419136306174)) {
+        mpz_clears(nv, m, NULL);
+        return NULL;
+    }
     mpz_init(l);
     lucas_mpz(l, m);
     /* L_{-m} = (-1)^m L_m: negate when n < 0 and m is odd. */
@@ -186,6 +194,11 @@ static Expr* lucas_number(const Expr* n) {
  * L_0 = 2 and L_1 = x. Each step is Expand-ed so the running value stays a
  * flat, canonical polynomial in `x` (and collapses to a number when `x` is
  * numeric). `x` is read-only. */
+/* Largest |order| run through the polynomial recurrence: LegendreP's
+ * LEG_POLY_CAP for a symbolic x; for a numeric x the steps add numbers. */
+#define POLY_SYMBOLIC_ORDER_CAP 2000L
+#define POLY_NUMERIC_ORDER_CAP  1000000L
+
 static Expr* lucas_poly(long m, const Expr* x) {
     if (m == 0) return mk_int(2);
     if (m == 1) return expr_copy((Expr*)x);
@@ -210,7 +223,11 @@ static Expr* lucas_poly(long m, const Expr* x) {
 static Expr* lucas_polynomial(const Expr* n, const Expr* x) {
     mpz_t nv;
     expr_to_mpz(n, nv);             /* inits nv */
-    if (!mpz_fits_slong_p(nv)) { mpz_clear(nv); return NULL; }
+    /* The recurrence takes |n| Expand steps on a polynomial of growing
+     * degree: past the cap the call stays symbolic (a numeric x only sums
+     * numbers and gets the larger cap). */
+    long cap = expr_is_numeric_quantity(x) ? POLY_NUMERIC_ORDER_CAP : POLY_SYMBOLIC_ORDER_CAP;
+    if (mpz_cmpabs_ui(nv, (unsigned long)cap) > 0) { mpz_clear(nv); return NULL; }
     long ni = mpz_get_si(nv);
     mpz_clear(nv);
 

@@ -738,6 +738,11 @@ Out[2]= {0.55058, -0.565462}
 
 A wrong argument count prints WeberE::argt / ::argtu.
 
+**Order cap (review 2, H2).** `WeberE[n, z]` for an exact integer `n` is expanded to its
+polynomial form only for `|n| <= 2000` (LegendreP's cap); `WeberE[10^12, x]` stays
+symbolic instead of running the coefficient product until killed. Numeric arguments
+are unaffected.
+
 ## KelvinBer / KelvinBei / KelvinKer / KelvinKei
 
 - `KelvinBer[nu, z]`, `KelvinBei[nu, z]`, `KelvinKer[nu, z]`, `KelvinKei[nu, z]`
@@ -1357,6 +1362,11 @@ difference of two values near 100.6). Within 3 ulp of a 40-digit value on
 ordinary arguments, ~2 us per value. `r <= 0` (a regularized, cancelling sum),
 `n <= -1` and complex arguments take the analytic route as before.
 
+**Order cap (review 2, C5).** For a non-positive integer order `r` both expansions (the
+`n`-term sum and the `|r| + 1`-term Faulhaber polynomial) are attempted only up to
+`10^5` terms; past that the call stays symbolic. `HarmonicNumber[x, -2^63]` negated
+`INT64_MIN` and allocated `2^63` terms.
+
 ## PolyGamma
 
 **Attributes:** `Listable`, `NumericFunction`, `Protected`.
@@ -1745,6 +1755,12 @@ outside the region of convergence (for example Re(c − a − b) ≤ 0 for Gauss
 declined. An upper parameter b + n over a lower b (n = 1…12) reduces through
 P(z d/dz) when the reduced series closes.
 
+**Expansion cap (review 2, H9).** A terminating series is expanded to an explicit
+polynomial only when it has at most 2000 terms with symbolic parameters, or `10^5`
+with all-numeric ones; `HypergeometricPFQ[{-10^8, a}, {b}, z]` stays symbolic
+instead of building `10^8` Pochhammer products. Summation theorems and numeric
+evaluation still apply.
+
 ## Hypergeometric0F1
 
 
@@ -1945,6 +1961,10 @@ Out[4]= -a HypergeometricU[1 + a, 1 + b, z]
 In[5]:= {HypergeometricU[-1, 2, 1.], HypergeometricU[-2, 1, 1.37]}
 Out[5]= {-1.0, -1.6031}
 ```
+
+**Expansion cap (review 2, H9).** The terminating `U(-m, b, z)` polynomial is built only
+for `m <= 2000` (symbolic operands) or `m <= 10^5` (numeric); `HypergeometricU[-10^9,
+b, z]` stays symbolic.
 
 ## Zeta
 

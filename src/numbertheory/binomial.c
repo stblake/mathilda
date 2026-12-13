@@ -14,6 +14,7 @@
 #include "symtab.h"
 #include "attr.h"
 #include "checked_int.h"  /* ci_mul_i64 */
+#include "checked_alloc.h" /* mth_exact_result_bits_ok */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -423,6 +424,15 @@ static int64_t binomial_expand_cap(const Expr* n) {
  *   6. Complex numeric operand (a Complex[..] with an inexact part): the
  *      Gamma quotient evaluated as an expression, reusing Gamma's complex
  *      kernels -- N[Binomial[1/2 + I/3, 1/4]]. */
+/* Whether Binomial[N, k] (0 <= k <= N) fits the exact-result cap: it is
+ * below (e N / j)^j with j = min(k, N - k).  The bound overestimates by at
+ * most ~22% (at j = N/2), so only answers near the cap are affected. */
+static bool binomial_size_ok(double N, double k) {
+    double j = (N - k < k) ? N - k : k;
+    if (!(j > 0.0)) return true;
+    return mth_exact_result_bits_ok(j * log2(2.718281828459045 * N / j));
+}
+
 /* r = Binomial[n, k] for n >= 0.  With n a machine word, mpz_bin_uiui:
  * GMP's dedicated algorithm (a table / limb-product / prime-sieve split by
  * size), ~1 us for Binomial[355, 150] against ~7 us for the general
@@ -474,7 +484,7 @@ Expr* builtin_binomial(Expr* res) {
                 mpz_sub_ui(top, top, 1);             /* -m - 1 */
                 mpz_sub(k, n, m);                    /* n - m >= 0 */
                 Expr* out = NULL;
-                if (mpz_fits_ulong_p(k)) {
+                if (mpz_fits_ulong_p(k) && binomial_size_ok(mpz_get_d(top), mpz_get_d(k))) {
                     unsigned long kk = mpz_get_ui(k);
                     binomial_mpz_ui(top, top, kk);
                     if (kk & 1UL) mpz_neg(top, top);
@@ -506,6 +516,18 @@ Expr* builtin_binomial(Expr* res) {
             return NULL;
         }
         unsigned long mk = mpz_get_ui(m);
+        /* Binomial[N, k] < (e N / k)^k, N = n (or -n + k - 1 for negative n):
+         * past the exact-result cap the call stays symbolic, as Factorial
+         * does.  Binomial[2^63 - 1, 2^62] (~2^63 bits) aborted the process
+         * inside GMP. */
+        {
+            double N = mpz_get_d(n), k = (double)mk;
+            if (N < 0) N = -N + k - 1.0;
+            if (!binomial_size_ok(N, k)) {
+                mpz_clears(n, m, NULL);
+                return NULL;
+            }
+        }
         mpz_t r;
         mpz_init(r);
         if (mpz_sgn(n) < 0) {

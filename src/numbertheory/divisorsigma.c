@@ -12,6 +12,7 @@
 #include "symtab.h"
 #include "attr.h"
 #include "message.h"   /* mth_message: Quiet/Check funnel */
+#include "checked_alloc.h" /* mth_bigint_bits_ok */
 #include "ndinteger.h" /* ndint_divisor_sigma_i64: the shared machine helper */
 #include "checked_int.h"
 #include "numeric.h"
@@ -156,7 +157,13 @@ static void ds_sigma_mpz(mpz_t out, unsigned long ak, mpz_t* primes,
 static Expr* ds_integer_k(int64_t k, const Expr* n) {
     /* The common case: a small n and a k whose answer fits int64 -- the very
      * helper behind the packed kernel and Compile, so the surfaces agree. */
-    if (k == INT64_MIN) return NULL;
+    if (k == INT64_MIN) {
+        /* |k| = 2^63: sigma_k(+-1) = 1; for |n| > 1 the Rational's
+         * denominator n^(2^63) overflows, as for every |k| near it below. */
+        if (n->type == EXPR_INTEGER && (n->data.integer == 1 || n->data.integer == -1))
+            return expr_new_integer(1);
+        return mth_overflow_result();
+    }
     if (n->type == EXPR_INTEGER) {
         int64_t an;
         if (!ci_abs_i64(n->data.integer, &an) && an <= DS_MACHINE_TRIAL_MAX) {
@@ -174,6 +181,15 @@ static Expr* ds_integer_k(int64_t k, const Expr* n) {
     mpz_t v;
     expr_to_mpz(n, v);                                    /* inits v */
     mpz_abs(v, v);
+    /* sigma_k(n) and n^k have about |k| log2 n bits: an answer no memory can
+     * hold overflows, as the power n^k itself does, before GMP is asked for
+     * it (DivisorSigma[2^63 - 1, 12] killed the process inside mpz_pow_ui).
+     * For k < 0 the Rational's denominator n^|k| is as large. */
+    if (k != 0 && mpz_cmp_ui(v, 1) > 0
+        && !mth_bigint_bits_ok((double)ak * (double)(mpz_sizeinbase(v, 2) - 1))) {
+        mpz_clear(v);
+        return mth_overflow_result();
+    }
     mpz_t* primes; unsigned long* exps; size_t np;
     if (!df_factor_mpz(v, &primes, &exps, &np)) { mpz_clear(v); return NULL; }
 
@@ -315,6 +331,14 @@ Expr* builtin_divisorsigma(Expr* res) {
     if (k->type == EXPR_INTEGER) {
         Expr* fast = ds_integer_k(k->data.integer, n);
         if (fast) return fast;
+    } else if (k->type == EXPR_BIGINT) {
+        /* |k| >= 2^63: sigma_k(+-1) = 1; any other n has an answer (or, for
+         * k < 0, a denominator n^|k|) past every representable size.  The
+         * expression path below turned that into Overflow[]/Overflow[] =
+         * Indeterminate, or an Underflow that read as 1. */
+        if (n->type == EXPR_INTEGER && (n->data.integer == 1 || n->data.integer == -1))
+            return expr_new_integer(1);           /* a BigInt n is never +-1 */
+        return mth_overflow_result();
     } else if (k->type == EXPR_REAL) {
         Expr* fast = ds_real_k(k->data.real, n);
         if (fast) return fast;

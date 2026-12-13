@@ -1073,6 +1073,10 @@ Out[11]= DivisorSigma[1, 6, GaussianIntegers -> Automatic]
 > All of these surfaces, plus the scalar builtin, call one helper
 > (`ndint_divisor_sigma_i64`), so they agree bit for bit.
 
+**Size limit (review 2, C8).** `sigma_k(n)` has about `|k| log2 n` bits; when no memory
+can hold it the answer is `Overflow[]` with `General::ovfl` (as for the power `n^k`).
+`DivisorSigma[2^63 - 1, 12]` died with SIGFPE inside GMP.
+
 ## MoebiusMu
 
 - `MoebiusMu[n]`: the Möbius function `mu(n)`. For

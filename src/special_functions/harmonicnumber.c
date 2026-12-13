@@ -436,9 +436,15 @@ Expr* builtin_harmonicnumber(Expr* res) {
         /* r a non-positive integer: Faulhaber polynomial in n -- |r|+1 terms
          * whatever n is.  For an integer n with fewer terms than that, the
          * plain sum of integers 1^-r + ... + n^-r is the cheaper route. */
-        if (hn_nonneg_int(n, &ni) && ni <= 1 - ri)
+        /* Both routes size their work from a user integer: n terms or
+         * |r| + 1 terms.  Past HN_EXPAND_CAP neither is attempted -- the call
+         * stays symbolic (HarmonicNumber[x, -2^63] negated INT64_MIN and
+         * malloc'ed 2^63 terms; HarmonicNumber[10^12, -10^13] summed 10^12). */
+        bool small_n = hn_nonneg_int(n, &ni) && ni <= HN_EXPAND_CAP;
+        if (small_n && ri >= -HN_EXPAND_CAP && ni > 1 - ri) small_n = false;
+        if (small_n)
             result = hn_finite_sum(ni, r);
-        else
+        else if (ri >= -HN_EXPAND_CAP)
             result = hn_faulhaber(n, -ri);
     } else if (hn_nonneg_int(n, &ni)) {
         if (hn_exact_int(r, &ri)) {

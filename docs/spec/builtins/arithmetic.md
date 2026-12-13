@@ -2151,6 +2151,12 @@ In[16]:= Binomial[2. + I, 7 - 3 I]
 Out[16]= -75.4683 + 106.815 I
 ```
 
+**Size limit (review 2, C10).** `Binomial[N, k]` is computed exactly only while the
+answer (bounded by `(e N / j)^j`, `j = Min[k, N - k]`) fits the exact-result cap
+of `Factorial` (`2^31` bits); past it the call stays symbolic.
+`Binomial[2^63 - 1, 2^62]` aborted the process inside GMP. `Multinomial` inherits it
+(`Multinomial[10^10, 10^10]` is `Binomial[20000000000, 10000000000]`).
+
 ## Multinomial
 
 The multinomial coefficient $(n_1 + n_2 + \dots)!/(n_1!\,n_2!\cdots)$.
@@ -2240,6 +2246,14 @@ an integer-valued order `|n| <= 2^20` (so `Fibonacci[3., 0.3]` and
 `1.0899999999999999`), the generalized closed form with a non-cancelling
 `beta = 2/(Sqrt[x^2 + 4] - x)` for `x < 0` otherwise. A visible `NDArray` of
 orders used to stay unevaluated.
+
+**Size limits (review 2, H6/F11).** `Fibonacci[n]` and `LucasL[n]` (about `0.694 n`
+bits) stay symbolic past the exact-result cap (`2^31` bits, as `Factorial`):
+`Fibonacci[10^12]` and `LucasL[2^63 - 1]` used to square until killed. The
+polynomial forms `Fibonacci[n, x]` / `LucasL[n, x]` run their recurrence only for
+`|n| <= 2000` with a symbolic `x` (LegendreP's cap) and `|n| <= 10^6` with a numeric
+one; past that they stay symbolic. `Factorial2` uses GMP's `mpz_2fac_ui` under the
+same cap (`Factorial2[10^6]` took over 20 s; `Factorial2[2^63 - 1]` never ended).
 
 ## LucasL
 

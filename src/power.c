@@ -18,6 +18,7 @@
 #include "mth_machine_pow.h"   /* mth_pow_machine / mth_powi_machine_c: the one machine Power */
 #include "core.h"              /* numeric_certified_real_sign */
 #include "print.h"             /* expr_to_string */
+#include "checked_alloc.h"     /* mth_alloc_ok: a power past physical memory */
 #include <math.h>
 #include <complex.h>
 #include <stdio.h>
@@ -359,6 +360,9 @@ static Expr* power_negbase_negexp(int64_t m, int64_t d, int64_t p, int64_t q) {
  * (power_negbase_negexp).  Returns the evaluated
  * result; NULL with *stays when Power[n/d, p/q] is already canonical, NULL
  * alone when this does not apply. */
+static bool int_power_representable(const mpz_t b, uint64_t e);
+static Expr* int_power_overflow(void);
+
 static Expr* power_radcanon(int64_t n, int64_t d, int64_t p, int64_t q, bool* stays) {
     *stays = false;
     if (q <= 1 || d <= 0 || n == 0 || n == INT64_MIN) return NULL;
@@ -390,6 +394,14 @@ static Expr* power_radcanon(int64_t n, int64_t d, int64_t p, int64_t q, bool* st
         mpz_t a, b;
         mth_mpz_init_set_i64(a, n);
         mth_mpz_init_set_i64(b, d);
+        /* (n/d)^k for a user k: (-12)^(3000000000001/3) asked mpz_pow_ui for
+         * a 10^12-th power and GMP killed the process.  Past what can be held
+         * the whole power overflows, as an integer power does. */
+        if (!int_power_representable(a, (uint64_t)k) || !int_power_representable(b, (uint64_t)k)) {
+            mpz_clear(a); mpz_clear(b);
+            mpq_clears(e, coef_re, coef_im, t, NULL);
+            return int_power_overflow();
+        }
         mpz_pow_ui(a, a, (unsigned long)k);
         mpz_pow_ui(b, b, (unsigned long)k);
         mpq_set_num(coef_re, a);
@@ -598,7 +610,11 @@ static bool int_power_representable(const mpz_t b, uint64_t e) {
     if (e > (uint64_t)ULONG_MAX) return false;
     uint64_t bits = (uint64_t)mpz_sizeinbase(b, 2);
     uint64_t cap = (uint64_t)INT_MAX * GMP_NUMB_BITS;
-    return e <= cap / bits;
+    if (e > cap / bits) return false;
+    /* Representable in GMP's format is not the same as computable: a power
+     * whose limbs exceed the machine's physical memory (mth_alloc_ok) can
+     * only thrash, so it overflows too.  e * bits <= cap: no wrap. */
+    return mth_alloc_ok((int64_t)((e * (bits - 1)) / 8 + 1), 1, NULL);
 }
 
 /* General::ovfl and Overflow[]: an exact integer power past GMP's range. */

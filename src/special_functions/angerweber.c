@@ -52,8 +52,14 @@ static Expr* aw_arb(const Expr* nu, const Expr* z, int which) {
  * coefficient of z^(n-2k-1)/Pi is Gamma(k+1/2)/(Gamma(n-k+1/2) 2^(n-2k-1))
  * = 2 / Prod_{j=k}^{n-k-1} (2j+1), built from the top k down so each product
  * extends the previous by (2k+1)(2n-2k-1). */
+/* Largest integer order expanded to the polynomial form: the expansion has
+ * n/2 terms with coefficients of O(n log n) bits, so WeberE[10^12, x] ran the
+ * product loop until killed.  Past the cap the call stays symbolic, as
+ * LegendreP does past LEG_POLY_CAP (same value). */
+#define WEBER_POLY_CAP 2000
+
 static Expr* weber_integer(const mpz_t n_mpz, const Expr* z) {
-    if (!mpz_fits_slong_p(n_mpz)) return NULL;
+    if (mpz_cmp_ui(n_mpz, WEBER_POLY_CAP) > 0) return NULL;
     long n = mpz_get_si(n_mpz);
     Expr* struve = mk_fn2("StruveH", expr_bigint_normalize(expr_new_bigint_from_mpz(n_mpz)), expr_copy((Expr*)z));
     if (n == 0) return aw_eval(mk_fn2("Times", mk_int(-1), struve));

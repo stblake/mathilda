@@ -54,11 +54,17 @@
 #endif
 #include <stdbool.h>
 #include <stdlib.h>
+#include <limits.h>
 #include <string.h>
 
 /* Hard caps on the number of series terms summed before giving up. */
 #define HGPFQ_MACHINE_MAX_TERMS 200000
 #define HGPFQ_MPFR_MAX_TERMS    1000000
+/* Largest terminating series expanded to an explicit polynomial (try_terminate):
+ * the LegendreP cap for symbolic parameters, the HarmonicNumber one for exact
+ * numbers. */
+#define HGPFQ_TERMINATE_MAX_SYMBOLIC 2000L
+#define HGPFQ_TERMINATE_MAX_NUMERIC  100000L
 
 /* ------------------------------------------------------------------ */
 /*  Small structural helpers                                           */
@@ -73,7 +79,10 @@ static bool is_list(const Expr* e) {
 /* True if e is a non-positive integer (..., -2, -1, 0); fills *neg with
  * its magnitude n>=0 (param == -n) when true. */
 static bool is_nonpos_int(const Expr* e, long* neg) {
-    if (e && e->type == EXPR_INTEGER && e->data.integer <= 0) {
+    /* INT64_MIN has no negation: not a usable order (it is far past every
+     * expansion cap anyway). */
+    if (e && e->type == EXPR_INTEGER && e->data.integer <= 0
+        && e->data.integer > -(int64_t)LONG_MAX) {
         if (neg) *neg = (long)(-e->data.integer);
         return true;
     }
@@ -541,6 +550,21 @@ static Expr* try_terminate(Expr* a, Expr* b, Expr* z) {
         }
     }
     if (n < 0) return NULL;   /* no terminating upper parameter */
+
+    /* The polynomial has n + 1 terms, each a product of Pochhammer symbols
+     * of length k: O(n^2) work for symbolic parameters.  Past the cap the call
+     * stays symbolic (HypergeometricPFQ[{-10^8, a}, {b}, z] ran until killed);
+     * the summation theorems and the numeric kernels below still apply.  An
+     * all-numeric call sums exact numbers and gets the larger cap. */
+    {
+        bool all_num = expr_is_numeric_quantity(z);
+        for (size_t i = 0; all_num && i < p; i++)
+            all_num = expr_is_numeric_quantity(a->data.function.args[i]);
+        for (size_t j = 0; all_num && j < q; j++)
+            all_num = expr_is_numeric_quantity(b->data.function.args[j]);
+        if (n > (all_num ? HGPFQ_TERMINATE_MAX_NUMERIC : HGPFQ_TERMINATE_MAX_SYMBOLIC))
+            return NULL;
+    }
 
     /* A lower non-positive integer -m gives (b_j)_k == 0 for k > m; if m < n
      * the denominator vanishes inside the range -> undefined.  Bail. */
