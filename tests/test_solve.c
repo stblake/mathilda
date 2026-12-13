@@ -565,6 +565,26 @@ static void test_inverse_sin_concrete(void) {
                  "Element[C[1], Integers]]]]]");
 }
 
+/* review_2 W18: the two branches coincide (offsets a whole period apart):
+ * one family, not the same family twice. */
+static void test_inverse_trig_coincident_branches(void) {
+    run_test("Length[Solve[Cos[x] == 1, x]]", "1");
+    run_test("Solve[Cos[x] == 1, x]",
+             "List[List[Rule[x, ConditionalExpression[Times[2, Pi, C[1]], "
+               "Element[C[1], Integers]]]]]");
+    run_test("Solve[Cos[x] == -1, x]",
+             "List[List[Rule[x, ConditionalExpression[Plus[Pi, Times[2, Pi, C[1]]], "
+               "Element[C[1], Integers]]]]]");
+    run_test("Solve[Sin[x] == -1, x]",
+             "List[List[Rule[x, ConditionalExpression[Plus[Times[Rational[-1, 2], Pi], "
+               "Times[2, Pi, C[1]]], Element[C[1], Integers]]]]]");
+    run_test("Length[Solve[Sin[x] == 1, x]]", "1");
+    run_test("Length[Solve[Cosh[x] == 1, x]]", "1");
+    /* distinct branches stay two */
+    run_test("Length[Solve[Sin[x] == 0, x]]", "2");
+    run_test("Length[Solve[Cos[x] == 1/2, x]]", "2");
+}
+
 /* Tan[x] == a -- single-branch family with Pi-period. */
 static void test_inverse_tan(void) {
     run_test("Solve[Tan[x] == a, x]",
@@ -1496,6 +1516,7 @@ int main(void) {
     TEST(test_quadratic_complex_and_reals);
     TEST(test_quadratic_content_cancelled);
     TEST(test_inverse_function);
+    TEST(test_inverse_trig_coincident_branches);
     TEST(test_multiplicity);
     TEST(test_pre_factored_cubic);
     TEST(test_binomial);

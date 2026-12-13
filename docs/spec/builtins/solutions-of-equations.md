@@ -4,6 +4,14 @@ The equation solver and its supporting machinery: `Solve`, `Reduce`, the quantif
 
 ## Solve
 
+**Coincident inverse-trig branches.** `Sin`, `Cos`, `Sec`, `Csc`, `Sinh` and
+`Cosh` equations give two families sharing one `C[k]`; when their offsets
+differ by a whole number of periods they are one family and only the principal
+one is returned: `Solve[Cos[x] == 1, x]` is `{{x -> 2 Pi C[1]}}` (it listed
+the same family twice), `Solve[Cos[x] == -1, x]` is `Pi + 2 Pi C[1]`,
+`Solve[Sin[x] == -1, x]` is `-Pi/2 + 2 Pi C[1]`. Distinct branches stay two
+(`Sin[x] == 0`).
+
 **Audit wave 4.** A disjunction is solved disjunct by disjunct (`Solve[x == 1 || x == 2, x]`); a branch whose domain condition is False contributes nothing (`Solve[ArcSin[x] == 2, x]` is `{}`); over the reals a sum of even-power monomials of one sign vanishes only where every monomial does (`Solve[x^2 + y^2 == 0, {x, y}, Reals]` is `{{x -> 0, y -> 0}}`).
 
 

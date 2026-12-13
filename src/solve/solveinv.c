@@ -266,6 +266,37 @@ static bool peel_exp(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
  *  All emit two branches sharing the same C[k].                 *
  * ============================================================ */
 
+/* The two branches a two-family peel emits (out[0] the reflected one, out[1]
+ * the principal one, both g == offset + period C[k]) are ONE family when their
+ * offsets differ by a whole number of periods: Cos[x] == 1 gives 0 and -0,
+ * Sin[x] == -1 gives -Pi/2 and 3 Pi/2.  Keep only the principal branch then
+ * (Solve[Cos[x] == 1, x] is one solution, not the same family twice).  The
+ * C[k] terms cancel in the difference; anything not provably an integer
+ * multiple keeps both. */
+static void collapse_coincident_branches(Branch* out, size_t* n_out, Expr* period) {
+    if (*n_out != 2) { expr_free(period); return; }
+    Expr* e0 = out[0].inner_eq;
+    Expr* e1 = out[1].inner_eq;
+    if (!head_is(e0, SYM_Equal) || e0->data.function.arg_count != 2 ||
+        !head_is(e1, SYM_Equal) || e1->data.function.arg_count != 2) {
+        expr_free(period);
+        return;
+    }
+    Expr* diff = mk_fn2("Plus", expr_copy(e1->data.function.args[1]),
+                        mk_neg(expr_copy(e0->data.function.args[1])));
+    Expr* q = eval_and_free(mk_fn1("Together",
+                  mk_fn2("Times", diff, mk_fn2("Power", period, mk_int(-1)))));
+    bool same = q && expr_is_integer_like(q);
+    if (q) expr_free(q);
+    if (!same) return;
+    expr_free(out[0].inner_eq);
+    expr_free(out[0].condition);
+    out[0] = out[1];
+    out[1].inner_eq = NULL;
+    out[1].condition = NULL;
+    *n_out = 1;
+}
+
 /* Helper: build expr + 2 Pi C[k] (or - principal + 2 Pi C[k] etc.). */
 static Expr* add_two_pi_Ck(Expr* base, Expr* Ck) {
     Expr* two_pi_Ck = expr_new_function(mk_sym("Times"),
@@ -291,6 +322,7 @@ static bool peel_sin(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
     out[1].condition = cond_int;
     expr_free(Ck);
     *n_out = 2;
+    collapse_coincident_branches(out, n_out, mk_fn2("Times", mk_int(2), mk_pi()));
     emit_ifun(ctx);
     return true;
 }
@@ -312,6 +344,7 @@ static bool peel_cos(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
     out[1].condition = cond_int;
     expr_free(Ck);
     *n_out = 2;
+    collapse_coincident_branches(out, n_out, mk_fn2("Times", mk_int(2), mk_pi()));
     emit_ifun(ctx);
     return true;
 }
@@ -367,6 +400,7 @@ static bool peel_sec(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
     out[1].condition = cond_int;
     expr_free(Ck);
     *n_out = 2;
+    collapse_coincident_branches(out, n_out, mk_fn2("Times", mk_int(2), mk_pi()));
     emit_ifun(ctx);
     return true;
 }
@@ -389,6 +423,7 @@ static bool peel_csc(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
     out[1].condition = cond_int;
     expr_free(Ck);
     *n_out = 2;
+    collapse_coincident_branches(out, n_out, mk_fn2("Times", mk_int(2), mk_pi()));
     emit_ifun(ctx);
     return true;
 }
@@ -424,6 +459,7 @@ static bool peel_sinh(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
     out[1].condition = cond_int;
     expr_free(Ck);
     *n_out = 2;
+    collapse_coincident_branches(out, n_out, expr_new_function(mk_sym("Times"), (Expr*[]){ mk_int(2), mk_I(), mk_pi() }, 3));
     emit_ifun(ctx);
     return true;
 }
@@ -445,6 +481,7 @@ static bool peel_cosh(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
     out[1].condition = cond_int;
     expr_free(Ck);
     *n_out = 2;
+    collapse_coincident_branches(out, n_out, expr_new_function(mk_sym("Times"), (Expr*[]){ mk_int(2), mk_I(), mk_pi() }, 3));
     emit_ifun(ctx);
     return true;
 }
