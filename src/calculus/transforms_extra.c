@@ -1,11 +1,15 @@
-/* transforms_extra.c -- InverseLaplaceTransform, FourierTransform /
- * InverseFourierTransform and InverseSeries.
+/* transforms_extra.c -- InverseLaplaceTransform, the Fourier integral
+ * transforms (FourierTransform, InverseFourierTransform, FourierSinTransform,
+ * FourierCosTransform, InverseFourierSinTransform, InverseFourierCosTransform)
+ * and InverseSeries.
  *
- * Each is a short program over existing machinery, written in the language
- * itself (Apart / Solve / residues, Integrate, series coefficients) and run
- * through the evaluator, with Module locals so its names never meet the
- * caller's.  Coverage is deliberately narrow and stated in the docs: what a
- * program cannot do it leaves unevaluated, never approximates. */
+ * The transforms are programs in the language itself, in
+ * src/internal/Transforms.m (read on first use): a table of standard pairs,
+ * reached through the shift / scaling / modulation / differentiation /
+ * convolution rules, over Apart / Solve / residues and Integrate.  See that
+ * file for the coverage.  What a program cannot do it leaves unevaluated,
+ * never approximates; the Fourier family falls back to the defining integral
+ * through Integrate when its table declines. */
 
 #include "expr.h"
 #include "eval.h"
@@ -13,6 +17,8 @@
 #include "attr.h"
 #include "sym_names.h"
 #include "parse.h"
+#include "message.h"
+#include "loadmodule.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -31,53 +37,130 @@ static Expr* tx_run(const char* prog, Expr** args, size_t n) {
     return r;
 }
 
-/* InverseLaplaceTransform[F, s, t] for F = E^(-a s) R(s), R a proper rational
- * function of s and a >= 0 free of s (a sum of such terms is done term by
- * term).  R's inverse is the sum of residues of R(s) E^(s t) at the roots of
- * its denominator (Solve, with multiplicity), restated in real form by
- * ComplexExpand when the coefficients are real (Simplify otherwise); the
- * shift E^(-a s) gives HeavisideTheta[t - a] f(t - a).  Anything else stays
- * unevaluated. */
-static const char* ILT_PROGRAM =
-    "Function[{F, s, t}, Catch[Module[{term, one},"
-    " one[G_] := Module[{a = 0, R = G, num, den, roots, poles, res = 0, k, p, out},"
-    "   If[!FreeQ[R, s] && !FreeQ[R, E^_],"
-    "     With[{es = Union[Cases[{R}, E^e_ /; !FreeQ[e, s] :> e, Infinity]]},"
-    "       If[Length[es] != 1 || !PolynomialQ[es[[1]], s] || Exponent[es[[1]], s] != 1 ||"
-    "          !TrueQ[Simplify[es[[1]] - s Coefficient[es[[1]], s]] == 0], Throw[$Failed]];"
-    "       a = -Coefficient[es[[1]], s];"
-    "       R = R /. E^e_ /; !FreeQ[e, s] -> 1]];"
-    "   If[!FreeQ[a, s] || !TrueQ[a >= 0 || a == 0], Throw[$Failed]];"
-    "   R = Together[R]; num = Numerator[R]; den = Denominator[R];"
-    "   If[!PolynomialQ[num, s] || !PolynomialQ[den, s] || FreeQ[den, s] ||"
-    "      Exponent[num, s] >= Exponent[den, s], Throw[$Failed]];"
-    "   roots = Quiet[s /. Solve[den == 0, s]];"
-    "   If[!ListQ[roots] || Length[roots] != Exponent[den, s], Throw[$Failed]];"
-    "   poles = Tally[roots];"
-    "   Do[p = q[[1]]; k = q[[2]];"
-    "     res += Limit[D[Cancel[(s - p)^k R] Exp[s t], {s, k - 1}], s -> p]/(k - 1)!,"
-    "     {q, poles}];"
-    "   out = res;"
-    "   out = If[FreeQ[{num, den}, Complex] && !FreeQ[out, Complex],"
-    "     ComplexExpand[out], Simplify[out]];"
-    "   If[!FreeQ[out, Limit], Throw[$Failed]];"
-    "   If[a === 0, out, HeavisideTheta[t - a] (out /. t -> t - a)]];"
-    " term = Expand[F];"
-    " If[Head[term] === Plus && !FreeQ[term, E^_], Total[one /@ List @@ term], one[F]]]]]";
+/* ---- the Transforms.m package ---------------------------------------------- */
 
-/* FourierTransform[f, t, w] = 1/Sqrt[2 Pi] Integrate[f E^(I w t), {t, -Infinity,
- * Infinity}] -- the default FourierParameters {0, 1}; InverseFourierTransform
- * the same with E^(-I w t).  The integral is Integrate's (under w real); a
- * ConditionalExpression is kept only when its condition holds at the sample
- * frequencies w = 1/3, -7/5, 11/4, and an integral Integrate cannot close
- * leaves the transform unevaluated. */
-static const char* FT_PROGRAM =
-    "Function[{f, t, w, sgn}, Catch[Module[{r},"
-    " r = Quiet[Integrate[f Exp[sgn I w t], {t, -Infinity, Infinity}, Assumptions -> Element[w, Reals]]];"
+static MthLazyLoad tx_load;          /* attempt state; see mathilda_lazy_due */
+static bool tx_load_ok = false;
+
+static bool tx_ensure_loaded(void) {
+    if (mathilda_lazy_due(&tx_load)) {
+        mth_msg_suppress_push();
+        tx_load_ok = mathilda_lazy_load_module(&tx_load, "Transforms.m") != 0;
+        mth_msg_suppress_pop();
+        if (!tx_load_ok)
+            mth_message("FourierTransform", "nofile", "cannot locate src/internal/Transforms.m on disk.");
+    }
+    return tx_load_ok;
+}
+
+/* evaluate head[args (copied)]; NULL for $Failed or a call that came back
+ * unevaluated. */
+static Expr* tx_call(const char* head, Expr** args, size_t n) {
+    Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) a[i] = expr_copy(args[i]);
+    Expr* call = expr_new_function(expr_new_symbol(head), a, n);
+    free(a);
+    mth_msg_suppress_push();
+    Expr* r = evaluate(call);
+    mth_msg_suppress_pop();
+    expr_free(call);
+    if ((r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_DollarFailed) ||
+        (r->type == EXPR_FUNCTION && r->data.function.head->type == EXPR_SYMBOL &&
+         strcmp(r->data.function.head->data.symbol.name, head) == 0)) {
+        expr_free(r);
+        return NULL;
+    }
+    return r;
+}
+
+/* InverseLaplaceTransform[F, s, t]: Transforms`ILT (see Transforms.m).
+ * A list F is threaded over. */
+Expr* builtin_inverselaplacetransform(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 3) return NULL;
+    if (res->data.function.args[1]->type != EXPR_SYMBOL) return NULL;
+    if (!tx_ensure_loaded()) return NULL;
+    return tx_call("Transforms`ILT", res->data.function.args, 3);
+}
+
+/* The FourierParameters {a, b} of the options after the third argument
+ * (default {0, 1}); false for a malformed option. */
+static bool tx_fourier_params(Expr* res, Expr** out) {
+    *out = NULL;
+    for (size_t i = 3; i < res->data.function.arg_count; i++) {
+        Expr* r = res->data.function.args[i];
+        if (r->type != EXPR_FUNCTION || r->data.function.arg_count != 2 ||
+            r->data.function.head->type != EXPR_SYMBOL ||
+            (r->data.function.head->data.symbol.name != SYM_Rule &&
+             r->data.function.head->data.symbol.name != SYM_RuleDelayed)) return false;
+        Expr* k = r->data.function.args[0];
+        if (k->type != EXPR_SYMBOL) return false;
+        if (k->data.symbol.name != SYM_FourierParameters) continue;   /* other options: ignored */
+        Expr* v = r->data.function.args[1];
+        if (v->type != EXPR_FUNCTION || v->data.function.head->type != EXPR_SYMBOL ||
+            v->data.function.head->data.symbol.name != SYM_List || v->data.function.arg_count != 2)
+            return false;
+        *out = v;
+    }
+    return true;
+}
+
+/* The defining integral, for a Fourier transform the table declined:
+ * Integrate over the real line (or the half line, for the sine and cosine
+ * transforms) under w real; a ConditionalExpression is kept only when its
+ * condition holds at the sample frequencies w = 1/3, -7/5, 11/4 (for the half-line
+ * transforms 1/3, 7/5, 11/4).  An integral Integrate cannot close leaves the
+ * transform unevaluated.  Arguments: f, t, w, a, b, kind. */
+static const char* FT_INTEGRAL =
+    "Function[{f, t, w, a, b, kind}, Catch[Module[{r, ker, lo, fac, samples},"
+    " ker = Switch[kind, 1, Exp[I b w t], -1, Exp[-I b w t], 2 | -2, 2 Cos[b w t], 3 | -3, 2 Sin[b w t]];"
+    " lo = If[Abs[kind] == 1, -Infinity, 0];"
+    " samples = If[Abs[kind] == 1, {1/3, -7/5, 11/4}, {1/3, 7/5, 11/4}];"
+    " fac = Sqrt[Abs[b]/(2 Pi)^(1 - Sign[kind] a)];"
+    " r = Quiet[Integrate[f ker, {t, lo, Infinity}, Assumptions -> Element[w, Reals]]];"
     " If[!FreeQ[r, Integrate], Throw[$Failed]];"
     " If[Head[r] === ConditionalExpression,"
-    "   If[AllTrue[{1/3, -7/5, 11/4}, TrueQ[r[[2]] /. w -> #] &], r = r[[1]], Throw[$Failed]]];"
-    " Simplify[r/Sqrt[2 Pi]]]]]";
+    "   If[AllTrue[samples, TrueQ[r[[2]] /. w -> #] &], r = r[[1]], Throw[$Failed]]];"
+    " Simplify[fac r]]]]";
+
+static const int TX_KIND_FT = 1, TX_KIND_IFT = -1, TX_KIND_FCT = 2, TX_KIND_FST = 3;
+
+/* Head[f, t, w, opts]: kind 1 forward, -1 inverse, 2 cosine, 3 sine, -2 / -3
+ * their inverses.  The Transforms.m table first, the integral after. */
+static Expr* fourier(Expr* res, int kind) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 3) return NULL;
+    if (res->data.function.args[1]->type != EXPR_SYMBOL) return NULL;
+    Expr* params;
+    if (!tx_fourier_params(res, &params)) return NULL;
+    Expr* a = params ? expr_copy(params->data.function.args[0]) : expr_new_integer(0);
+    Expr* b = params ? expr_copy(params->data.function.args[1]) : expr_new_integer(1);
+    Expr* r = NULL;
+    if (tx_ensure_loaded()) {
+        Expr* pl[2] = { expr_copy(a), expr_copy(b) };
+        Expr* plist = expr_new_function(expr_new_symbol(SYM_List), pl, 2);
+        Expr* k = expr_new_integer(kind);
+        Expr* args[5] = { res->data.function.args[0], res->data.function.args[1],
+                          res->data.function.args[2], plist, k };
+        r = tx_call("Transforms`FT", args, 5);
+        expr_free(plist);
+        expr_free(k);
+    }
+    if (!r) {
+        Expr* k = expr_new_integer(kind);
+        Expr* args[6] = { res->data.function.args[0], res->data.function.args[1],
+                          res->data.function.args[2], a, b, k };
+        r = tx_run(FT_INTEGRAL, args, 6);
+        expr_free(k);
+    }
+    expr_free(a);
+    expr_free(b);
+    return r;
+}
+Expr* builtin_fouriertransform(Expr* res)           { return fourier(res, TX_KIND_FT); }
+Expr* builtin_inversefouriertransform(Expr* res)    { return fourier(res, TX_KIND_IFT); }
+Expr* builtin_fouriercostransform(Expr* res)        { return fourier(res, TX_KIND_FCT); }
+Expr* builtin_fouriersintransform(Expr* res)        { return fourier(res, TX_KIND_FST); }
+Expr* builtin_inversefouriercostransform(Expr* res) { return fourier(res, -TX_KIND_FCT); }
+Expr* builtin_inversefouriersintransform(Expr* res) { return fourier(res, -TX_KIND_FST); }
 
 /* InverseSeries[s] / InverseSeries[s, y]: the series of the inverse function
  * of a power series s = a0 + a1 (x - x0) + ... with a1 != 0, by reversion:
@@ -100,26 +183,6 @@ static const char* INVSER_PROGRAM =
     "   SeriesData[y, a0, b, 1, nmax, 1],"
     "   SeriesData[y, a0, Prepend[b, x0], 0, nmax, 1]]]]]";
 
-Expr* builtin_inverselaplacetransform(Expr* res) {
-    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 3) return NULL;
-    if (res->data.function.args[1]->type != EXPR_SYMBOL) return NULL;
-    return tx_run(ILT_PROGRAM, res->data.function.args, 3);
-}
-
-static Expr* fourier(Expr* res, int sgn) {
-    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 3) return NULL;
-    if (res->data.function.args[1]->type != EXPR_SYMBOL) return NULL;
-    Expr* a[4] = { res->data.function.args[0], res->data.function.args[1],
-                   res->data.function.args[2], NULL };
-    Expr* sg = expr_new_integer(sgn);
-    a[3] = sg;
-    Expr* r = tx_run(FT_PROGRAM, a, 4);
-    expr_free(sg);
-    return r;
-}
-Expr* builtin_fouriertransform(Expr* res)        { return fourier(res, 1); }
-Expr* builtin_inversefouriertransform(Expr* res) { return fourier(res, -1); }
-
 Expr* builtin_inverseseries(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
     size_t n = res->data.function.arg_count;
@@ -131,22 +194,44 @@ Expr* builtin_inverseseries(Expr* res) {
 }
 
 void transforms_extra_init(void) {
-    symtab_add_builtin("InverseLaplaceTransform", builtin_inverselaplacetransform);
-    symtab_add_builtin("FourierTransform", builtin_fouriertransform);
-    symtab_add_builtin("InverseFourierTransform", builtin_inversefouriertransform);
-    symtab_add_builtin("InverseSeries", builtin_inverseseries);
-    const char* p[] = { "InverseLaplaceTransform", "FourierTransform", "InverseFourierTransform",
-                        "InverseSeries" };
-    for (int i = 0; i < 4; i++) symtab_get_def(p[i])->attributes |= ATTR_PROTECTED;
+    static const struct { const char* name; Expr* (*fn)(Expr*); } T[] = {
+        { "InverseLaplaceTransform", builtin_inverselaplacetransform },
+        { "FourierTransform", builtin_fouriertransform },
+        { "InverseFourierTransform", builtin_inversefouriertransform },
+        { "FourierSinTransform", builtin_fouriersintransform },
+        { "FourierCosTransform", builtin_fouriercostransform },
+        { "InverseFourierSinTransform", builtin_inversefouriersintransform },
+        { "InverseFourierCosTransform", builtin_inversefouriercostransform },
+        { "InverseSeries", builtin_inverseseries },
+    };
+    for (size_t i = 0; i < sizeof(T) / sizeof(T[0]); i++) {
+        symtab_add_builtin(T[i].name, T[i].fn);
+        symtab_get_def(T[i].name)->attributes |= ATTR_PROTECTED;
+    }
     symtab_set_docstring("InverseLaplaceTransform",
-        "InverseLaplaceTransform[F, s, t]\n\tgives the inverse Laplace transform of F for F a proper rational\n"
-        "\tfunction of s, optionally times E^(-a s) (a >= 0), and sums of such terms: the sum\n"
-        "\tof residues of F E^(s t), in real form for real coefficients. Other F stay unevaluated.");
+        "InverseLaplaceTransform[F, s, t]\n\tgives the inverse Laplace transform f(t) of F(s): rational F by\n"
+        "\tresidues; a table of standard pairs (s^-nu, Log[s]/s, E^(-k Sqrt[s]) forms, 1/Sqrt[s^2 + a^2], ...)\n"
+        "\treached through shifts F(s - a), scalings F(c s), delays E^(-c s), differentiation and\n"
+        "\tintegration in s and convolution products. Other F stay unevaluated.");
     symtab_set_docstring("FourierTransform",
-        "FourierTransform[f, t, w]\n\tgives 1/Sqrt[2 Pi] Integrate[f E^(I w t), {t, -Infinity, Infinity}]\n"
-        "\t(FourierParameters {0, 1}) when Integrate closes the integral.");
+        "FourierTransform[f, t, w]\n\tgives the Fourier transform Sqrt[|b|/(2 Pi)^(1 - a)] Integrate[f E^(I b w t),\n"
+        "\t{t, -Infinity, Infinity}] with FourierParameters -> {a, b} (default {0, 1}): a table of standard\n"
+        "\tpairs with the shift, scaling, modulation and differentiation rules, else Integrate.");
     symtab_set_docstring("InverseFourierTransform",
-        "InverseFourierTransform[F, w, t]\n\tgives 1/Sqrt[2 Pi] Integrate[F E^(-I w t), {w, -Infinity, Infinity}].");
+        "InverseFourierTransform[F, w, t]\n\tgives Sqrt[|b|/(2 Pi)^(1 + a)] Integrate[F E^(-I b w t), {w, -Infinity,\n"
+        "\tInfinity}] with FourierParameters -> {a, b} (default {0, 1}).");
+    symtab_set_docstring("FourierCosTransform",
+        "FourierCosTransform[f, t, w]\n\tgives Sqrt[|b|/(2 Pi)^(1 - a)] 2 Integrate[f Cos[b w t], {t, 0, Infinity}]\n"
+        "\twith FourierParameters -> {a, b} (default {0, 1}).");
+    symtab_set_docstring("FourierSinTransform",
+        "FourierSinTransform[f, t, w]\n\tgives Sqrt[|b|/(2 Pi)^(1 - a)] 2 Integrate[f Sin[b w t], {t, 0, Infinity}]\n"
+        "\twith FourierParameters -> {a, b} (default {0, 1}).");
+    symtab_set_docstring("InverseFourierCosTransform",
+        "InverseFourierCosTransform[F, w, t]\n\tgives Sqrt[|b|/(2 Pi)^(1 + a)] 2 Integrate[F Cos[b w t], {w, 0, Infinity}]\n"
+        "\twith FourierParameters -> {a, b} (default {0, 1}).");
+    symtab_set_docstring("InverseFourierSinTransform",
+        "InverseFourierSinTransform[F, w, t]\n\tgives Sqrt[|b|/(2 Pi)^(1 + a)] 2 Integrate[F Sin[b w t], {w, 0, Infinity}]\n"
+        "\twith FourierParameters -> {a, b} (default {0, 1}).");
     symtab_set_docstring("InverseSeries",
         "InverseSeries[s]\n\tgives the series of the inverse function of the power series s\n"
         "\t(s = a0 + a1 (x - x0) + ..., a1 != 0), by series reversion, to the order of s.\n"

@@ -10,7 +10,7 @@
  * Expected values are derived from the definitions (recurrences, closed
  * forms, truth tables) and cross-checked inside the tests against an
  * independent formula wherever one exists, never against an external oracle.
- * The follow-up sections (StringTemplate, BinCounts, the transform tables)
+ * The StringTemplate, BinCounts and transform-table sections (follow-up work)
  * carry the reference's results for the same inputs as literals; the tests
  * themselves run Mathilda only. */
 #include <stdio.h>
@@ -515,6 +515,207 @@ static void test_bincounts(void) {
           "{True, 1000}");
 }
 
+/* ---- the transform tables -----------------------------------------------
+ * Each pair is the reference's (forms may differ in arrangement); every
+ * non-distributional pair was checked numerically against the defining
+ * integral (NIntegrate of f E^(-s t) at s = 5/2 for the inverse Laplace
+ * pairs, of f E^(I b w t) at w = 7/10 for the Fourier pairs). */
+
+static void test_transform_tables(void) {
+    check("InverseLaplaceTransform[1/Sqrt[s], s, t]",
+          "1/(Sqrt[Pi] Sqrt[t])");
+    check("InverseLaplaceTransform[s^(-nu), s, t]",
+          "t^(-1 + nu)/Gamma[nu]");
+    check("InverseLaplaceTransform[s^(-5/2), s, t]",
+          "(4 t^(3/2))/(3 Sqrt[Pi])");
+    check("InverseLaplaceTransform[1/Sqrt[s + a], s, t]",
+          "1/(E^(a t) Sqrt[Pi] Sqrt[t])");
+    check("InverseLaplaceTransform[1/(s - a)^nu, s, t]",
+          "(E^(a t) t^(-1 + nu))/Gamma[nu]");
+    check("InverseLaplaceTransform[1/Sqrt[2 s], s, t]",
+          "1/(Sqrt[2] Sqrt[Pi] Sqrt[t])");
+    check("InverseLaplaceTransform[Log[s]/s, s, t]",
+          "-EulerGamma - Log[t]");
+    check("InverseLaplaceTransform[Log[s + a]/(s + a), s, t]",
+          "(-EulerGamma - Log[t])/E^(a t)");
+    check("InverseLaplaceTransform[ArcTan[a/s], s, t]",
+          "Sin[a t]/t");
+    check("InverseLaplaceTransform[ArcCot[s], s, t]",
+          "Sin[t]/t");
+    check("InverseLaplaceTransform[Log[(s + a)/(s + b)], s, t]",
+          "(-E^(-a t) + E^(-b t))/t");
+    check("InverseLaplaceTransform[Log[1 + a^2/s^2], s, t]",
+          "(2 - 2 Cos[a t])/t");
+    check("InverseLaplaceTransform[Exp[-a Sqrt[s]], s, t]",
+          "ConditionalExpression[a/(2 E^(a^2/(4 t)) Sqrt[Pi] t^(3/2)), a > 0]");
+    check("InverseLaplaceTransform[Exp[-a Sqrt[s]]/s, s, t]",
+          "ConditionalExpression[Erfc[a/(2 Sqrt[t])], a > 0]");
+    check("InverseLaplaceTransform[Exp[-a Sqrt[s]]/Sqrt[s], s, t]",
+          "ConditionalExpression[1/(E^(a^2/(4 t)) Sqrt[Pi] Sqrt[t]), a > 0]");
+    check("InverseLaplaceTransform[Exp[-2 Sqrt[s]]/s, s, t]",
+          "Erfc[1/Sqrt[t]]");
+    check("InverseLaplaceTransform[Exp[-a Sqrt[s + b]], s, t]",
+          "ConditionalExpression[(a E^(-a^2/(4 t) - b t))/(2 Sqrt[Pi] t^(3/2)), a > 0]");
+    check("InverseLaplaceTransform[1/(s^2 + a^2)^2, s, t]",
+          "-(t Cos[a t])/(2 a^2) + Sin[a t]/(2 a^3)");
+    check("InverseLaplaceTransform[s/(s^2 + a^2)^2, s, t]",
+          "(t Sin[a t])/(2 a)");
+    check("InverseLaplaceTransform[1/(s^2 + 4)^2, s, t]",
+          "-1/8 t Cos[2 t] + 1/16 Sin[2 t]");
+    check("InverseLaplaceTransform[1/Sqrt[s^2 + a^2], s, t]",
+          "BesselJ[0, a t]");
+    check("InverseLaplaceTransform[1/Sqrt[s^2 - a^2], s, t]",
+          "BesselJ[0, I a t]");
+    check("InverseLaplaceTransform[1/Sqrt[s^2 + 2 s + 5], s, t]",
+          "BesselJ[0, 2 t]/E^t");
+    check("InverseLaplaceTransform[s/(s^2 + a^2)^(3/2), s, t]",
+          "t BesselJ[0, a t]");
+    check("InverseLaplaceTransform[1/(s^2 + a^2)^(3/2), s, t]",
+          "(t BesselJ[1, a t])/a");
+    check("InverseLaplaceTransform[1/(s^2 + a^2), s, t]",
+          "Sin[a t]/a");
+    check("InverseLaplaceTransform[s/(s^2 + a^2), s, t]",
+          "Cos[a t]");
+    check("InverseLaplaceTransform[1/(s (s^2 + a^2)), s, t]",
+          "1/a^2 - Cos[a t]/a^2");
+    check("InverseLaplaceTransform[Exp[-3 s]/Sqrt[s], s, t]",
+          "HeavisideTheta[-3 + t]/(Sqrt[Pi] Sqrt[-3 + t])");
+    check("InverseLaplaceTransform[a/s + b/Sqrt[s], s, t]",
+          "a + b/(Sqrt[Pi] Sqrt[t])");
+    check("InverseLaplaceTransform[1/(s Sqrt[s + 1]), s, t]",
+          "Erf[Sqrt[t]]");
+    check("InverseLaplaceTransform[1/(Sqrt[s] (s + 1)), s, t]",
+          "(Sqrt[t] Erf[Sqrt[-t]])/(E^t Sqrt[-t])");
+    check("InverseLaplaceTransform[Log[s]/s^2, s, t]",
+          "t (1 - EulerGamma - Log[t])");
+    check("InverseLaplaceTransform[1, s, t]",
+          "DiracDelta[t]");
+    check("InverseLaplaceTransform[s, s, t]",
+          "Derivative[1][DiracDelta][t]");
+    check("InverseLaplaceTransform[F'[s], s, t]",
+          "-t InverseLaplaceTransform[F[s], s, t]");
+    check("InverseLaplaceTransform[F[s - a], s, t]",
+          "InverseLaplaceTransform[F[-a + s], s, t]");
+    check("InverseLaplaceTransform[Sqrt[s], s, t]",
+          "InverseLaplaceTransform[Sqrt[s], s, t]");
+    check("FourierTransform[Exp[-a t^2], t, w]",
+          "1/(Sqrt[2 a] E^(w^2/(4 a)))");
+    check("FourierTransform[Exp[-t^2/2], t, w]",
+          "E^(-1/2 w^2)");
+    check("FourierTransform[Exp[-a Abs[t]], t, w]",
+          "(Sqrt[2] a)/(Sqrt[Pi] (a^2 + w^2))");
+    check("FourierTransform[1/(t^2 + 1), t, w]",
+          "Sqrt[Pi]/(Sqrt[2] E^Abs[w])");
+    check("FourierTransform[1/t, t, w]",
+          "(I Sqrt[Pi] Sign[w])/Sqrt[2]");
+    check("FourierTransform[t/(1 + t^2), t, w]",
+          "(I Sqrt[Pi] Sign[w])/(Sqrt[2] E^Abs[w])");
+    check("FourierTransform[1/(1 + t^2)^2, t, w]",
+          "(Sqrt[Pi] (1 + Abs[w]))/(2 Sqrt[2] E^Abs[w])");
+    check("FourierTransform[t^2/(1 + t^2), t, w]",
+          "-Sqrt[Pi]/(Sqrt[2] E^Abs[w]) + Sqrt[2] Sqrt[Pi] DiracDelta[w]");
+    check("FourierTransform[Sinc[t], t, w]",
+          "(Sqrt[Pi] (Sign[1 - w] + Sign[1 + w]))/(2 Sqrt[2])");
+    check("FourierTransform[Sinc[a t], t, w]",
+          "(Sqrt[Pi] (Sign[a - w] + Sign[a + w]))/(2 Sqrt[2] a)");
+    check("FourierTransform[UnitBox[t], t, w]",
+          "Sinc[1/2 w]/(Sqrt[2] Sqrt[Pi])");
+    check("FourierTransform[UnitTriangle[t], t, w]",
+          "Sinc[1/2 w]^2/(Sqrt[2] Sqrt[Pi])");
+    check("FourierTransform[UnitBox[t - 1], t, w]",
+          "(E^(I w) Sinc[1/2 w])/(Sqrt[2] Sqrt[Pi])");
+    check("FourierTransform[UnitBox[a t], t, w]",
+          "Sinc[w/(2 a)]/(Sqrt[2] Sqrt[Pi] Abs[a])");
+    check("FourierTransform[HeavisideTheta[t], t, w]",
+          "I/(Sqrt[2] Sqrt[Pi] w) + (Sqrt[Pi] DiracDelta[w])/Sqrt[2]");
+    check("FourierTransform[HeavisideTheta[t] Exp[-a t], t, w]",
+          "1/(Sqrt[2] Sqrt[Pi] (a - I w))");
+    check("FourierTransform[HeavisideTheta[t] t Exp[-t], t, w]",
+          "-1/(Sqrt[2 Pi] (I + w)^2)");
+    check("FourierTransform[DiracDelta[t], t, w]",
+          "1/(Sqrt[2] Sqrt[Pi])");
+    check("FourierTransform[DiracDelta[t - a], t, w]",
+          "E^(I a w)/(Sqrt[2] Sqrt[Pi])");
+    check("FourierTransform[DiracDelta'[t], t, w]",
+          "-(I w)/(Sqrt[2] Sqrt[Pi])");
+    check("FourierTransform[1, t, w]",
+          "Sqrt[2] Sqrt[Pi] DiracDelta[w]");
+    check("FourierTransform[t^2, t, w]",
+          "-Sqrt[2] Sqrt[Pi] Derivative[2][DiracDelta][w]");
+    check("FourierTransform[t Exp[-t^2], t, w]",
+          "((1/2*I) w)/(Sqrt[2] E^(1/4 w^2))");
+    check("FourierTransform[t^2 Exp[-t^2], t, w]",
+          "(2 - w^2)/(4 Sqrt[2] E^(1/4 w^2))");
+    check("FourierTransform[Sign[t], t, w]",
+          "(I Sqrt[2])/(Sqrt[Pi] w)");
+    check("FourierTransform[Sign[t] Exp[-Abs[t]], t, w]",
+          "(I Sqrt[2] w)/(Sqrt[Pi] (1 + w^2))");
+    check("FourierTransform[Abs[t], t, w]",
+          "-Sqrt[2]/(Sqrt[Pi] w^2)");
+    check("FourierTransform[Exp[-(t - 1)^2], t, w]",
+          "E^(I w - 1/4 w^2)/Sqrt[2]");
+    check("FourierTransform[Exp[-Abs[t]] Cos[t], t, w]",
+          "(Sqrt[2/Pi] (2 + w^2))/(4 + w^4)");
+    check("FourierTransform[Cos[t], t, w]",
+          "(Sqrt[Pi] DiracDelta[-1 + w])/Sqrt[2] + (Sqrt[Pi] DiracDelta[1 + w])/Sqrt[2]");
+    check("FourierTransform[Exp[I a t], t, w]",
+          "Sqrt[2] Sqrt[Pi] DiracDelta[a + w]");
+    check("FourierTransform[Exp[-t^2], t, w, FourierParameters -> {1, -1}]",
+          "Sqrt[Pi]/E^(1/4 w^2)");
+    check("FourierTransform[Exp[-t^2], t, w, FourierParameters -> {-1, 1}]",
+          "1/(2 E^(1/4 w^2) Sqrt[Pi])");
+    check("FourierTransform[Exp[-t^2], t, w, FourierParameters -> {0, -2 Pi}]",
+          "Sqrt[Pi]/E^(Pi^2 w^2)");
+    check("FourierTransform[UnitBox[t], t, w, FourierParameters -> {0, -2 Pi}]",
+          "Sinc[Pi w]");
+    check("FourierTransform[1/(t^2 + 1), t, w, FourierParameters -> {0, -2 Pi}]",
+          "Pi/E^(2 Pi Abs[w])");
+    check("FourierTransform[Exp[-a Abs[t]], t, w, FourierParameters -> {-1, 1}]",
+          "a/(Pi (a^2 + w^2))");
+    check("FourierTransform[f'[t], t, w]",
+          "-I w FourierTransform[f[t], t, w]");
+    check("FourierTransform[f''[t], t, w]",
+          "-w^2 FourierTransform[f[t], t, w]");
+    check("FourierTransform[f'[t], t, w, FourierParameters -> {1, -1}]",
+          "I w FourierTransform[f[t], t, w, FourierParameters -> {1, -1}]");
+    check("FourierTransform[f[t - 3], t, w]",
+          "FourierTransform[f[-3 + t], t, w]");
+    check("InverseFourierTransform[Sqrt[2/Pi]/(1 + w^2), w, t]",
+          "E^(-Abs[t])");
+    check("InverseFourierTransform[1, w, t]",
+          "Sqrt[2] Sqrt[Pi] DiracDelta[t]");
+    check("InverseFourierTransform[Exp[-w^2], w, t, FourierParameters -> {1, -1}]",
+          "1/(2 E^(1/4 t^2) Sqrt[Pi])");
+    check("InverseFourierTransform[F'[w], w, t]",
+          "I t InverseFourierTransform[F[w], w, t]");
+    check("FourierCosTransform[Exp[-t], t, w]",
+          "Sqrt[2]/(Sqrt[Pi] (1 + w^2))");
+    check("FourierSinTransform[Exp[-t], t, w]",
+          "(Sqrt[2] w)/(Sqrt[Pi] (1 + w^2))");
+    check("FourierCosTransform[Exp[-a t], t, w]",
+          "(Sqrt[2] a)/(Sqrt[Pi] (a^2 + w^2))");
+    check("FourierSinTransform[Exp[-a t], t, w]",
+          "(Sqrt[2] w)/(Sqrt[Pi] (a^2 + w^2))");
+    check("FourierCosTransform[Exp[-t^2], t, w]",
+          "1/(Sqrt[2] E^(1/4 w^2))");
+    check("FourierSinTransform[t Exp[-t^2], t, w]",
+          "w/(2 Sqrt[2] E^(1/4 w^2))");
+    check("FourierSinTransform[1/t, t, w]",
+          "(Sqrt[Pi] Sign[w])/Sqrt[2]");
+    check("FourierCosTransform[1/(1 + t^2), t, w]",
+          "Sqrt[Pi]/(Sqrt[2] E^Abs[w])");
+    check("FourierCosTransform[UnitBox[t], t, w]",
+          "(Sqrt[2] Sin[1/2 w])/(Sqrt[Pi] w)");
+    check("FourierCosTransform[Exp[-t], t, w, FourierParameters -> {1, -1}]",
+          "2/(1 + w^2)");
+    check("FourierSinTransform[Exp[-t], t, w, FourierParameters -> {-1, 1}]",
+          "w/(Pi + Pi w^2)");
+    check("InverseFourierSinTransform[Exp[-w], w, t]",
+          "(Sqrt[2] t)/(Sqrt[Pi] (1 + t^2))");
+    check("InverseFourierCosTransform[Exp[-w], w, t]",
+          "Sqrt[2]/(Sqrt[Pi] (1 + t^2))");
+}
+
 /* ---- Minimize / Maximize: smooth transcendental and periodic ------------- */
 
 static void test_minimize_transcendental(void) {
@@ -561,6 +762,7 @@ int main(void) {
     TEST(test_transforms);
     TEST(test_string_templates);
     TEST(test_bincounts);
+    TEST(test_transform_tables);
     TEST(test_minimize_transcendental);
 
     if (g_fail) { printf("%d review2 builtin checks failed\n", g_fail); return 1; }

@@ -10251,21 +10251,85 @@ Out[4]= {True, False}
 ```
 
 ## InverseLaplaceTransform
-- `InverseLaplaceTransform[F, s, t]` for `F` a proper rational function of `s`, optionally times
-  `E^(-a s)` with `a >= 0` free of `s`, and sums of such terms. The rational part is inverted as
-  the sum of the residues of `F E^(s t)` at the roots of the denominator (`Solve`, with
-  multiplicity), restated in real form by `ComplexExpand` when the coefficients are real
-  (`s/(s^2 + 2 s + 5)` gives `Cos[2 t]/E^t - Sin[2 t]/(2 E^t)`); `E^(-a s)` gives
-  `HeavisideTheta[t - a] f(t - a)`. Coverage is exactly that: improper rational functions,
-  non-rational transforms (`Sqrt[s]`, `Log[s]`, special functions) and denominators `Solve`
-  cannot factor stay unevaluated (no table of non-rational pairs yet). `Protected`.
+- `InverseLaplaceTransform[F, s, t]`, a program in `src/internal/Transforms.m` (read on first use).
+  `F` is split into terms (linearity; factors free of `s` come out) and each term is inverted by,
+  in order:
+  1. a delay `E^(-c s)`, `c >= 0`: `HeavisideTheta[t - c] f(t - c)`;
+  2. a rational function: the polynomial part gives `DiracDelta[t]` and its derivatives
+     (`InverseLaplaceTransform[s, s, t]` is `DiracDelta'[t]`), the proper part the sum of the
+     residues of `F E^(s t)` (each a substitution into the derivatives of `(s - p)^k F`, no
+     limits), restated in real form by `ComplexExpand`. Symbolic parameters are taken real, as
+     the reference does: `1/(s^2 + a^2)^2` gives `-(t Cos[a t])/(2 a^2) + Sin[a t]/(2 a^3)`;
+  3. the table, after normalising the argument: for each linear `k s + m` in `F` (and each
+     quadratic `s^2 + b s + c`, completed to a square) `F(s) = G(k s + m)` is tried, with
+     `L^-1[G(k s + m)] = (1/k) E^(-m t/k) g(t/k)` -- the shift and scaling rules. The table:
 
-## FourierTransform, InverseFourierTransform
-- `FourierTransform[f, t, w]` is `1/Sqrt[2 Pi] Integrate[f E^(I w t), {t, -Infinity, Infinity}]`
-  and `InverseFourierTransform[F, w, t]` the same with `E^(-I w t)`: the default
-  `FourierParameters -> {0, 1}` only (the option is not implemented). The integral is
-  `Integrate`'s, under `w` real; a `ConditionalExpression` answer is kept only when its condition
-  holds at the sample frequencies `1/3`, `-7/5`, `11/4`, and anything `Integrate` cannot close
-  leaves the transform unevaluated. Coverage is therefore `Integrate`'s: Gaussians, `E^(-|t|)`,
-  rational functions, `UnitBox`, ... -- not distributions (`FourierTransform[1, t, w]` is not
-  `DiracDelta`). `Protected`.
+     | `F(s)` | `f(t)` |
+     |---|---|
+     | `s^-nu` (`nu` symbolic or `> 0`) | `t^(nu - 1)/Gamma[nu]` |
+     | `Log[s]/s` | `-EulerGamma - Log[t]` |
+     | `1/(Sqrt[s] (s - c))` | `E^(c t) Sqrt[t] Erf[Sqrt[c t]]/Sqrt[c t]` |
+     | `E^(-k Sqrt[s])` | `k E^(-k^2/(4 t))/(2 Sqrt[Pi] t^(3/2))` |
+     | `E^(-k Sqrt[s])/s` | `Erfc[k/(2 Sqrt[t])]` |
+     | `E^(-k Sqrt[s])/Sqrt[s]` | `E^(-k^2/(4 t))/(Sqrt[Pi] Sqrt[t])` |
+     | `1/Sqrt[s^2 + a^2]` | `BesselJ[0, a t]` |
+     | `s/(s^2 + a^2)^(3/2)` | `t BesselJ[0, a t]` |
+     | `1/(s^2 + a^2)^(3/2)` | `t BesselJ[1, a t]/a` |
+
+     The `E^(-k Sqrt[s])` pairs need `k > 0`; when that is not decided the answer is
+     `ConditionalExpression[f, k > 0]`, as the reference gives it;
+  4. differentiation in `s`: when `F' ` inverts and `F -> 0` as `s -> Infinity`,
+     `f = -L^-1[F']/t` (`ArcTan[a/s]` gives `Sin[a t]/t`, `Log[(s + a)/(s + b)]` gives
+     `(E^(-b t) - E^(-a t))/t`, `Log[1 + a^2/s^2]` gives `(2 - 2 Cos[a t])/t`);
+  5. division by `s`: `L^-1[G/s] = Integrate[g, {tau, 0, t}]` (an integral with a singular end
+     point is the antiderivative's limit there): `Log[s]/s^2` gives `t (1 - EulerGamma - Log[t])`;
+  6. convolution: a product of two invertible factors gives
+     `Integrate[g1(tau) g2(t - tau), {tau, 0, t}]` (`1/(s Sqrt[s + 1])` gives `Erf[Sqrt[t]]`);
+  7. a symbolic derivative: `InverseLaplaceTransform[F'[s], s, t]` is
+     `-t InverseLaplaceTransform[F[s], s, t]`.
+- The integrals of steps 5-6 each have a 6 s budget; one that does not close is a decline. A term
+  nothing inverts leaves the whole transform unevaluated (`Sqrt[s]`, `F[s - a]`, as in the
+  reference). Every pair above was checked against the reference and numerically (the forward
+  integral at `s = 5/2`). `Protected`.
+
+## FourierTransform, InverseFourierTransform, FourierSinTransform, FourierCosTransform, InverseFourierSinTransform, InverseFourierCosTransform
+- `FourierTransform[f, t, w]` is `Sqrt[|b|/(2 Pi)^(1 - a)] Integrate[f E^(I b w t), {t, -Infinity,
+  Infinity}]` with `FourierParameters -> {a, b}` (default `{0, 1}`; `{1, -1}` and `{-1, 1}` and
+  `{0, -2 Pi}` are the other common conventions); `InverseFourierTransform[F, w, t]` is
+  `Sqrt[|b|/(2 Pi)^(1 + a)] Integrate[F E^(-I b w t), {w, -Infinity, Infinity}]`;
+  `FourierCosTransform` / `FourierSinTransform` are `Sqrt[|b|/(2 Pi)^(1 - a)] 2 Integrate[f
+  Cos[b w t] (or Sin), {t, 0, Infinity}]` and their inverses take `(2 Pi)^(1 + a)`.
+- All six reduce to one transform with the default parameters, `G[f](v)`: the general one is
+  `Sqrt[|b|/(2 Pi)^(1 -+ a)] Sqrt[2 Pi] G[f](b w)` (`-b t` for the inverse), the cosine
+  transform `G` of the even extension `f(|t|)` and the sine transform `G` of `Sign[t] f(|t|)`
+  over `I`. `G` (in `src/internal/Transforms.m`) is linear, takes out constant factors, rewrites
+  `Sin`/`Cos` of `t` as exponentials and reads each term as `c E^(p0 + I k t) t^n core(t)`, which
+  gives `c E^p0 (-I d/dv)^n Gcore(v + k)`: the modulation and multiplication-by-`t` rules. The
+  cores:
+
+  | core | `G` at `v` |
+  |---|---|
+  | `E^(-A t^2 + B t)` | `E^((B + I v)^2/(4 A))/Sqrt[2 A]` |
+  | `E^(-alpha Abs[t])` | `Sqrt[2/Pi] alpha/(alpha^2 + v^2)` |
+  | `Sign[t] E^(-alpha Abs[t])` | `I Sqrt[2/Pi] v/(alpha^2 + v^2)` |
+  | `HeavisideTheta[t] E^(-alpha t)` | `1/(Sqrt[2 Pi] (alpha - I v))` |
+  | `UnitBox[t]`, `UnitTriangle[t]` | `Sinc[v/2]/Sqrt[2 Pi]`, `Sinc[v/2]^2/Sqrt[2 Pi]` |
+  | `Sinc[a t]` | `Sqrt[Pi/2] (Sign[a - v] + Sign[a + v])/(2 a)` |
+  | `DiracDelta[t]`, `DiracDelta^(m)[t]` | `1/Sqrt[2 Pi]`, `(-I v)^m/Sqrt[2 Pi]` |
+  | `HeavisideTheta[t]` | `I/(Sqrt[2 Pi] v) + Sqrt[Pi/2] DiracDelta[v]` |
+  | `Sign[t]`, `Abs[t]` | `I Sqrt[2/Pi]/v`, `-Sqrt[2/Pi]/v^2` |
+  | `1` and polynomials | `Sqrt[2 Pi] (-I)^j DiracDelta^(j)[v]` per `t^j` |
+  | `R(t)` rational | residues: the upper half plane for `v > 0`, the lower for `v < 0`, half of each simple real pole (the principal value: `1/t` gives `I Sqrt[Pi/2] Sign[v]`); an even or odd answer is written with `Abs[v]` / `Sign[v]` |
+
+  A special head at a linear argument `h(alpha t + beta)` uses the shift and scaling rule
+  `(1/Abs[alpha]) E^(-I beta v/alpha) Gh(v/alpha)` (`UnitBox[t - 1]` gives
+  `E^(I w) Sinc[w/2]/Sqrt[2 Pi]`); `1/(t^2 + a^2)` with `a` symbolic gives the reference's
+  closed form, valid for every `a` off the real axis.
+- A symbolic derivative is the differentiation rule: `FourierTransform[f'[t], t, w]` is
+  `-I w FourierTransform[f[t], t, w]` (`-I b w` in general, `I b t` for the inverse); the inner
+  transform keeps a non-default `FourierParameters` (the reference drops it, which would change
+  its convention). `f[t - 3]` and other symbolic shifts stay unevaluated, as in the reference.
+- An input the table declines falls back to the defining integral through `Integrate` (under `w`
+  real; a `ConditionalExpression` is kept only when its condition holds at sample frequencies),
+  else stays unevaluated. Every pair in the tables was checked against the reference and
+  numerically (`NIntegrate` of the defining integral at `w = 7/10`). `Protected`.
