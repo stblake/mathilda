@@ -1149,16 +1149,35 @@ static bool gamma_machine_parts(const Expr* e, double v[2], bool* inexact, bool*
     return false;
 }
 
+/* 1 for an exact zero, 2 for an inexact one (0. or an MPFR zero), else 0. */
+static int gamma_zero_kind(const Expr* e) {
+    if (!e) return 0;
+    if (e->type == EXPR_INTEGER) return e->data.integer == 0 ? 1 : 0;
+    if (e->type == EXPR_REAL) return e->data.real == 0.0 ? 2 : 0;
+#ifdef USE_MPFR
+    if (e->type == EXPR_MPFR) return mpfr_zero_p(e->data.mpfr) ? 2 : 0;
+#endif
+    return 0;
+}
+
 static Expr* gamma_two_arg(Expr* a, Expr* z) {
-    /* 1. Exact rewrites that hold for any z / a. */
-    if (z->type == EXPR_INTEGER && z->data.integer == 0) {
-        /* Gamma[a, 0] = Gamma[a] holds only for Re a > 0: for Re a <= 0 the
-         * integral Int_0^Inf t^(a-1) e^-t dt diverges at t = 0 (Gamma(a, z) ~
-         * -z^a/a as z -> 0, |z^a| = |z|^Re a e^(-Im a Arg z)), so Re a < 0 and
-         * a = 0 are ComplexInfinity, while a numeric a = I t (t != 0) has no
-         * limit (z^a stays bounded and oscillates) and stays unevaluated. A
-         * symbolic a keeps the generic identity. A real leaf is decided by
-         * its sign directly, without the predicate evaluations. */
+    /* 1. Gamma[a, 0], z an exact or an inexact zero.  Gamma(a, z) ~ -z^a/a as
+     * z -> 0 (|z^a| = |z|^Re a e^(-Im a Arg z)), so (values as the reference
+     * gives them):
+     *   a = 0             Gamma(0, z) = E1(z) ~ -Log z: Infinity, for exact
+     *                     and inexact zeros alike;
+     *   Re a < 0          ComplexInfinity;
+     *   Re a = 0, a != 0  (numeric a) z^a stays bounded and winds:
+     *                     Indeterminate (Gamma[I, 0], Gamma[2 I, 0.]);
+     *   Re a > 0          Gamma[a] at an exact zero (an inexact zero goes on
+     *                     to the numeric kernels below).
+     * A symbolic a whose real part is not provably positive stays unevaluated
+     * (Gamma[1 + a^2, 0], Gamma[E^a, 0]); a provably positive one collapses
+     * (Gamma[Pi, 0], Refine[Gamma[a, 0], a > 0]).  A real leaf is decided by
+     * its sign directly, without the predicate evaluations. */
+    int zk = gamma_zero_kind(z);
+    if (zk) {
+        if (gamma_zero_kind(a)) return expr_new_symbol(SYM_Infinity);
         int64_t an, ad;
         int leaf_sign = 2;                           /* 2: not a real leaf */
         if (is_rational(a, &an, &ad)) leaf_sign = (an > 0) - (an < 0);
@@ -1166,18 +1185,22 @@ static Expr* gamma_two_arg(Expr* a, Expr* z) {
 #ifdef USE_MPFR
         else if (a->type == EXPR_MPFR) leaf_sign = mpfr_sgn(a->data.mpfr);
 #endif
-        if (leaf_sign != 2 && leaf_sign <= 0) return expr_new_symbol(SYM_ComplexInfinity);
-        if (leaf_sign == 2 && !gamma_pred_of("Positive", "Re", a)) {
-            if (gamma_pred_of("Negative", "Re", a))
+        if (leaf_sign != 2 && leaf_sign < 0) return expr_new_symbol(SYM_ComplexInfinity);
+        bool collapse = (leaf_sign == 1);
+        if (leaf_sign == 2) {
+            if (gamma_pred_of("Positive", "Re", a)) collapse = true;
+            else if (gamma_pred_of("Negative", "Re", a))
                 return expr_new_symbol(SYM_ComplexInfinity);
-            if (gamma_pred_of("NonPositive", "Re", a)) {       /* Re a == 0 */
-                if (gamma_pred_of("PossibleZeroQ", "Im", a))
-                    return expr_new_symbol(SYM_ComplexInfinity);
+            else if (expr_is_numeric_quantity(a) && gamma_pred_of("PossibleZeroQ", "Re", a))
+                return expr_new_symbol(SYM_Indeterminate);
+            else
                 return NULL;
-            }
         }
-        Expr* ga = expr_copy(a);
-        return eval_and_free(expr_new_function(expr_new_symbol(SYM_Gamma), &ga, 1));
+        if (collapse && zk == 1) {
+            Expr* ga = expr_copy(a);
+            return eval_and_free(expr_new_function(expr_new_symbol(SYM_Gamma), &ga, 1));
+        }
+        /* an inexact zero with Re a > 0: the numeric kernels below */
     }
     if (gamma_is_symbol(z, "Infinity")) return expr_new_integer(0); /* Gamma[a, Inf] = 0 */
 

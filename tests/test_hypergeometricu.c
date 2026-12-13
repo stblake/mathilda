@@ -208,6 +208,18 @@ void test_hyperu_attributes() {
     ASSERT_MSG((d->attributes & ATTR_PROTECTED) != 0, "HypergeometricU not Protected");
 }
 
+/* U(1, 1, z) = e^z Gamma(0, z) at an inexact zero is Infinity in the
+ * reference (Gamma[0, 0.] is Infinity); the exact zero stays ComplexInfinity
+ * (2026-12 review, agent R). */
+static void test_hyperu_one_one_inexact_zero(void) {
+    assert_eval_eq("HypergeometricU[1, 1, 0.]", "Infinity", 0);
+    assert_eval_eq("HypergeometricU[1., 1., 0.]", "Infinity", 0);
+    assert_eval_eq("HypergeometricU[1, 1, 0``20]", "Infinity", 0);
+    assert_eval_eq("HypergeometricU[1, 1, 0]", "ComplexInfinity", 0);
+    assert_eval_eq("HypergeometricU[2, 1, 0.]", "ComplexInfinity", 0);
+    assert_eval_eq("HypergeometricU[1/2, 1, 0.]", "ComplexInfinity", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -223,6 +235,7 @@ int main() {
     TEST(test_hyperu_derivative);
     TEST(test_hyperu_argcount);
     TEST(test_hyperu_attributes);
+    TEST(test_hyperu_one_one_inexact_zero);
 
     printf("All HypergeometricU tests passed.\n");
     return 0;

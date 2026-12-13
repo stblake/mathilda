@@ -347,17 +347,31 @@ static void test_a2_gamma_incomplete_at_zero(void) {
     const char* id = "Gamma#1";
     audit_chk(id, "Gamma[-1/2, 0]", "ComplexInfinity");
     audit_chk(id, "Gamma[-1.5, 0]", "ComplexInfinity");
-    audit_chk(id, "Gamma[0, 0]", "ComplexInfinity");
+    /* Gamma(0, z) = E1(z) ~ -Log z: Infinity, the reference's value, for
+     * exact and inexact zeros (2026-12 review, agent R) */
+    audit_chk(id, "Gamma[0, 0]", "Infinity");
+    audit_chk(id, "Gamma[0, 0.]", "Infinity");
+    audit_chk(id, "Gamma[0., 0]", "Infinity");
+    audit_chk(id, "Gamma[0, 0, 1]", "Infinity");
+    audit_chk(id, "Gamma[0, 1, 0]", "-Infinity");
+    audit_chk(id, "Gamma[-1, 0.]", "ComplexInfinity");
     audit_chk(id, "Gamma[-1/2 + I, 0]", "ComplexInfinity");
     audit_chk(id, "Gamma[-3/2, 0, 1]", "ComplexInfinity");
-    /* Re a = 0, a != 0: z^a oscillates boundedly, no limit */
-    audit_chk(id, "Gamma[I, 0]", "Gamma[I, 0]");
+    /* Re a = 0, a != 0: z^a oscillates boundedly, no limit: Indeterminate,
+     * as the reference answers */
+    audit_chk(id, "Gamma[I, 0]", "Indeterminate");
+    audit_chk(id, "Gamma[2 I, 0]", "Indeterminate");
+    audit_chk(id, "Gamma[I, 0.]", "Indeterminate");
     /* the blow-up the limit follows: ~ 2 z^(-1/2) */
     audit_true(id, "Gamma[-1/2, 1.*^-12] > 10^6");
-    /* sanity: Re a > 0 and symbolic a keep Gamma[a] */
+    /* sanity: Re a > 0 keeps Gamma[a]; a symbolic a only when Re a is
+     * provably positive (the reference leaves Gamma[a, 0], Gamma[1 + a^2, 0]) */
     audit_chk(id, "Gamma[1/2, 0]", "Sqrt[Pi]");
     audit_chk(id, "Gamma[3, 0]", "2");
-    audit_chk(id, "Gamma[a, 0]", "Gamma[a]");
+    audit_chk(id, "Gamma[Pi, 0]", "Gamma[Pi]");
+    audit_chk(id, "Gamma[a, 0]", "Gamma[a, 0]");
+    audit_chk(id, "Gamma[1 + a^2, 0]", "Gamma[1 + a^2, 0]");
+    audit_chk(id, "Refine[Gamma[a, 0], a > 0]", "Gamma[a]");
     audit_chk(id, "Gamma[2, 3]", "4/E^3");
 }
 

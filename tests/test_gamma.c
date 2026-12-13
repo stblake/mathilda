@@ -170,8 +170,10 @@ void test_gamma_arbitrary_complex() {
 /* ---- incomplete & generalized incomplete gamma ---------------------- */
 
 void test_gamma_incomplete_exact() {
-    /* Gamma[a, 0] = Gamma[a]. */
-    assert_eval_eq("Gamma[a, 0]", "Gamma[a]", 0);
+    /* Gamma[a, 0] = Gamma[a] only for Re a > 0: a symbolic a stays, as in
+     * the reference. */
+    assert_eval_eq("Gamma[a, 0]", "Gamma[a, 0]", 0);
+    assert_eval_eq("Gamma[Sqrt[2], 0]", "Gamma[Sqrt[2]]", 0);
     assert_eval_eq("Gamma[5, 0]", "24", 0);
     /* Gamma[1, z] = E^-z. */
     assert_eval_eq("Gamma[1, z]", "E^(-z)", 0);

@@ -50,10 +50,16 @@ one.
   - `Gamma[Infinity]` → `Infinity`, `Gamma[-Infinity]` → `Indeterminate`,
     `Gamma[ComplexInfinity]` → `ComplexInfinity`.
 - Exact reductions for the incomplete form:
-  - `Gamma[a, 0] = Gamma[a]` for `Re a > 0` (and symbolic `a`); for `Re a < 0`
-    or `a = 0` the integral diverges at 0 (`Gamma(a, z) ~ -z^a/a`), so
-    `Gamma[-1/2, 0] = Gamma[-1.5, 0] = ComplexInfinity`; a numeric `a = I t`
-    (no limit) stays unevaluated. `Gamma[a, Infinity] = 0`.
+  - `Gamma[a, 0] = Gamma[a]` for `Re a > 0`, numeric or provably positive
+    (`Gamma[Pi, 0]`, `Refine[Gamma[a, 0], a > 0]`); a symbolic `a` whose real
+    part is not provably positive stays unevaluated (`Gamma[1 + a^2, 0]`, as in
+    the reference). For `Re a < 0` the integral diverges at 0
+    (`Gamma(a, z) ~ -z^a/a`): `Gamma[-1/2, 0] = Gamma[-1.5, 0] =
+    ComplexInfinity`. `Gamma[0, 0] = Infinity` (`E1(z) ~ -Log z`), for exact
+    and inexact zeros alike (`Gamma[0, 0.]`, `Gamma[0., 0]`), and so
+    `Gamma[0, 1, 0] = -Infinity`; a numeric `a = I t`, `t != 0`, has no limit
+    and gives `Indeterminate` (`Gamma[I, 0]`, `Gamma[2 I, 0.]`), all as the
+    reference answers (2026-12). `Gamma[a, Infinity] = 0`.
   - **Positive integer first argument** reduces to its finite closed form
     `Gamma[n, z] = (n-1)! e^-z Σ_{k=0}^{n-1} z^k/k!` for symbolic or exact `z`,
     e.g. `Gamma[1, z] = E^-z`, `Gamma[2, x] = (1 + x) E^-x`,
@@ -1933,6 +1939,10 @@ At z = 1 with positive rational a, b, c and c - a - b <= 0 every term is positiv
   (`HypergeometricU[1/2, 1/3, 0] = Gamma[2/3]/Gamma[7/6]`), `ComplexInfinity`
   for `Re b > 1` or `b = 1` (`HypergeometricU[1.5, 7, 0.]`); unevaluated for
   `Re b = 1`, `b != 1` (no limit). An inexact zero numericalizes the value.
+  The one exception is the reference's: `U(1, 1, z) = e^z Gamma(0, z)` at an
+  inexact zero is `Infinity`, the value of `Gamma[0, 0.]`
+  (`HypergeometricU[1, 1, 0.]`, `HypergeometricU[1., 1., 0.]`), while the exact
+  `HypergeometricU[1, 1, 0]` stays `ComplexInfinity`.
 - **Numerics.** With at least one inexact argument the value is computed at
   machine or arbitrary (MPFR) precision, real or complex:
   `HypergeometricU[1.5, 7, 4.5] = 0.554931`,

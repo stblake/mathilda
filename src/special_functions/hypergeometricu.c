@@ -196,6 +196,12 @@ static Expr* hu_at_zero(const Expr* a_e, const Expr* b_e, const Expr* z_e) {
                    mk_fn2("Power", expr_new_function(expr_new_symbol(SYM_Gamma),
                                                      (Expr*[]){ den }, 1),
                           expr_new_integer(-1)));
+    } else if (ar == 1.0 && ai == 0.0 && br == 1.0 && bi == 0.0 &&
+               (hu_is_inexact(a_e) || hu_is_inexact(b_e) || hu_is_inexact(z_e))) {
+        /* U(1, 1, z) = e^z Gamma(0, z) ~ -Log z: at an inexact zero the
+         * reference answers Infinity, the value of Gamma[0, 0.]; the exact
+         * HypergeometricU[1, 1, 0] stays ComplexInfinity there, as below. */
+        return expr_new_symbol(SYM_Infinity);
     } else if (br > 1.0 || bi == 0.0) {
         return expr_new_symbol(SYM_ComplexInfinity);
     } else {

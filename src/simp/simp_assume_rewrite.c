@@ -1750,6 +1750,9 @@ Expr* apply_assumption_rules(const Expr* input, const AssumeCtx* ctx) {
         /* HeavisideTheta[x], UnitStep[x] -> 1 for x > 0 (HeavisideTheta#1) */
         SEP(); EMIT("HeavisideTheta[%s] :> 1", x);
         SEP(); EMIT("UnitStep[%s] :> 1", x);
+        /* Gamma[x, 0] -> Gamma[x]  for x > 0 (Re x > 0; the builtin keeps
+         * Gamma[x, 0] for a symbolic x, as the reference does) */
+        SEP(); EMIT("Gamma[%s, 0] :> Gamma[%s]", x, x);
         /* Arg[x] -> 0  for x > 0 (positive real) */
         SEP(); EMIT("Arg[%s] :> 0", x);
         /* Conjugate[x] -> x  for x > 0 (x is real) */
