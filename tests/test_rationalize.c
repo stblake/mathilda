@@ -306,8 +306,14 @@ static void test_exact_tiny_and_huge_machine(void) {
     /* 1.*^20 and 1.*^300 stayed inexact: integers, held exactly */
     assert_eval_eq("Rationalize[1.*^20, 0]", "100000000000000000000", 0);
     assert_true("With[{r = Rationalize[1.*^300, 0]}, IntegerQ[r] && r == SetPrecision[1.*^300, Infinity]]");
-    assert_eval_eq("Rationalize[1.*^20]", "100000000000000000000", 0);
-    assert_eval_eq("Rationalize[1.*^12]", "1000000000000", 0);
+    /* default mode: an integer-valued machine number past the noise bound
+     * k^2 |x| <= 2^38 stays a Real, as in the reference (Rationalize[1.*^12]
+     * = 1.*^12, Rationalize[1.*^20] = 1.*^20); below it, an integer */
+    assert_true("Head[Rationalize[1.*^20]] === Real");
+    assert_true("Head[Rationalize[1.*^12]] === Real");
+    assert_eval_eq("Rationalize[1.*^11]", "100000000000", 0);
+    assert_eval_eq("Rationalize[2.^38]", "274877906944", 0);
+    assert_true("Head[Rationalize[2.^38 + 2^14]] === Real");
     /* subnormals: nonzero, and strictly within half the (fixed) spacing
      * 2^-1074 of the value -- checked exactly, since N of a rational that
      * close to a rounding midpoint is not itself correctly rounded there */
@@ -339,6 +345,32 @@ static void test_exact_arbitrary_precision(void) {
     assert_eval_eq("Rationalize[N[1234567/7654321, 40]]", "1234567/7654321", 0);
     assert_true("Head[Rationalize[N[1234567/7654321]]] === Real");
     assert_true("Precision[Rationalize[N[Pi, 30]]] < Infinity");   /* left alone */
+}
+
+/* Values from the reference kernel (2026-12 review, agent R): the default
+ * rule takes a convergent only when it also agrees with x to all but the
+ * last 12 bits and k^2 |x| <= 2^(prec - 15); dx = 0 takes the first
+ * convergent within 2^-prec |x|. */
+static void test_reference_values(void) {
+    assert_true("Head[Rationalize[1.23456789]] === Real");      /* not 100/81 */
+    assert_true("Head[Rationalize[1.0000001]] === Real");       /* not 1 */
+    assert_true("Head[Rationalize[0.333333]] === Real");        /* not 1/3 */
+    assert_true("Head[Rationalize[1.234567]] === Real");
+    assert_eval_eq("Rationalize[0.142857]", "142857/1000000", 0);   /* not 1/7 */
+    assert_eval_eq("Rationalize[1.0001]", "10001/10000", 0);
+    assert_eval_eq("Rationalize[1.00001]", "100001/100000", 0);
+    assert_eval_eq("Rationalize[1.2345]", "2469/2000", 0);
+    assert_eval_eq("Rationalize[0.618034]", "309017/500000", 0);
+    assert_eval_eq("Rationalize[N[100/81 (1 + 4 10^-13)]]", "100/81", 0);
+    assert_true("Head[Rationalize[N[100/81 (1 + 5 10^-13)]]] === Real");
+    assert_eval_eq("Rationalize[1.23456789`30]", "123456789/100000000", 0);
+    assert_eval_eq("Rationalize[N[100/81 (1 + 3 10^-17), 20]]", "100/81", 0);
+    assert_true("Precision[Rationalize[N[100/81 (1 + 10^-16), 20]]] < Infinity");
+    assert_true("Rationalize[-1.23456789 x + 0.5] === 1/2 - 1.23456789 x");
+    assert_eval_eq("Rationalize[1.000000001, 0]", "999999918/999999917", 0);
+    assert_eval_eq("Rationalize[N[E], 0]", "325368125/119696244", 0);
+    assert_eval_eq("Rationalize[N[Sqrt[2]], 0]", "77227930/54608393", 0);
+    assert_eval_eq("Rationalize[0.12345678912345, 0]", "62490049/506169401", 0);
 }
 
 static void test_exact_tolerances(void) {
@@ -544,6 +576,7 @@ int main(void) {
     TEST(test_exact_round_trip_machine);
     TEST(test_exact_arbitrary_precision);
     TEST(test_exact_tolerances);
+    TEST(test_reference_values);
 #ifdef USE_MPFR
     TEST(test_mpq_to_double_matches_ieee);
 #endif

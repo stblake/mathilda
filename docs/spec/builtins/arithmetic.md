@@ -246,8 +246,9 @@ its accuracy. Machine `N` is unchanged (`N[0]` is `0.`, `N[Erf[I]]` is
   `$MinMachineNumber`, where a subnormal holds fewer than 53 bits:
   `N[3/2 2^-1074 - 2^-1200]` gave `2^-1073` instead of `2^-1074`. An `int64`
   numerator or denominator past `2^53` also no longer rounds before the
-  division: `N[(2^62 + 1)/3]` is the nearest double. `Rationalize[x, 0]` and
-  `SetPrecision[x, Infinity]` therefore round-trip through `N` exactly.
+  division: `N[(2^62 + 1)/3]` is the nearest double. `SetPrecision[x, Infinity]`
+  therefore round-trips through `N` exactly (`Rationalize[x, 0]` is a nearby
+  convergent, within `2^-53 |x|`).
 - **`Accuracy` at any magnitude** (v0.6596): `log10|x|` comes from the
   number's exponent, not a double, so `Accuracy[N[10^-400, 20]]` is `420.`
   (it was `20.`) and `Accuracy[N[10^500, 20]]` is `-480.` (it was `Overflow[]`).

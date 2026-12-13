@@ -18,13 +18,13 @@
  *
  *   (B) Rationalize[x] — no tolerance: walk the convergents of the
  *       continued-fraction expansion of x, returning the first p/q whose
- *       error satisfies |p/q − x| < 10^-4 / q^2 (the same threshold
- *       Mathematica uses). If none exist within the precision of x, the
- *       caller is told (returns false) and is expected to leave x alone.
+ *       error satisfies |p/q − x| < 10^-4 / q^2 and agrees with x to all
+ *       but its last 12 bits, below a noise bound on q (rz_default). If
+ *       none qualifies, the caller is told (returns false) and leaves x.
  *
- * dx = 0 is treated as a thin tolerance derived from the ulp of x — this
- * lets `Rationalize[N[Pi], 0]` produce 245850922/78256779 rather than
- * the bit-exact (and uninteresting) 884279719003555/281474976710656.
+ * dx = 0 takes the first convergent within 2^-prec |x|
+ * (rz_zero_convergent) — so `Rationalize[N[Pi], 0]` is 245850922/78256779
+ * rather than the bit-exact 884279719003555/281474976710656.
  *
  * Threading
  * ---------
@@ -296,15 +296,42 @@ static double rz_log2_z(const mpz_t z) {
 }
 
 /* Rationalize[x] with no tolerance: the first continued-fraction
- * convergent h/k of |x| with |h/k - x| < 10^-4 / k^2, walked exactly.
- * The walk stops once k passes the noise threshold
- * k_max = sqrt(10^-4 / (eps |x|)), eps = 2^(1 - prec): past it a
- * convergent's "match" is an artefact of the last bits of x, not a genuine
- * Diophantine approximation (so N[Pi] is left alone, as in the reference).
- * The integer convergent (k = 1) is always eligible: Rationalize[1.*^12] is
- * 1000000000000 even though k_max < 1 there.  A zero convergent never
- * stands for a nonzero x (Rationalize[0.000001] is not 0).  Returns false
- * when no convergent qualifies. */
+ * convergent h/k of |x|, walked exactly, that passes all three of
+ *   (1) |h/k - x| < 10^-4 / k^2           (the documented closeness test);
+ *   (2) |h/k - x| < 2^(12 - prec) |x|     (agreement to all but the last
+ *       12 bits of x: a rational that is merely close, e.g. 100/81 for
+ *       1.23456789 or 1 for 1.0000001, is not what the digits of x say);
+ *   (3) k^2 |x| <= 2^(prec - 15)          (the noise threshold: past it a
+ *       convergent's "match" is an artefact of the last bits of x, so N[Pi]
+ *       and 1.*^12 are left alone, while 1.*^11 becomes an integer).
+ * The three constants were measured on the reference kernel, which agrees
+ * with this rule on all 962 probes of the 2026-12 review (machine numbers at
+ * 1 to 9 decimals and random doubles, magnitudes 1e-20 to 1e12, and MPFR
+ * numbers at 20, 30 and 50 digits): the 2^-41 relative bound sits between
+ * Rationalize[N[100/81 (1 + 4 10^-13)]] = 100/81 and the 5 10^-13 case that
+ * stays a Real, and scales with the precision (2^-88 at 30 digits); the
+ * integer boundary of (3) is |x| = 2^38 for a machine number.  The previous
+ * rule, test (1) alone with k_max = sqrt(10^-4 / (eps |x|)) and the integer
+ * convergent always eligible, answered 100/81, 1, 1/7 and 1000000000000
+ * where the reference keeps 1.23456789, 1.0000001, 142857/1000000 and
+ * 1.*^12.  A zero convergent never stands for a nonzero x
+ * (Rationalize[0.000001] is not 0).  Returns false when no convergent
+ * qualifies. */
+#define RZ_LOG2_10 3.3219280948873626   /* log2(10) */
+
+/* The precision of a leaf in (fractional) bits.  N[x, d] carries
+ * ceil(d log2 10) bits, but its precision is d decimal digits, d log2 10
+ * bits, and the thresholds are measured against that (at 20 digits the
+ * default rule's relative bound is 2^-54.4, not 2^-55). */
+static double rz_precision_bits(long prec) {
+    if (prec != (long)DBL_MANT_DIG) {
+        long dg = (long)floor((double)prec / RZ_LOG2_10 + 1e-9);
+        if (dg >= 1 && numeric_width_precision_bits(numeric_digits_to_bits((double)dg)) == prec)
+            return (double)dg * RZ_LOG2_10;
+    }
+    return (double)prec;
+}
+
 static bool rz_default(const mpq_t x, long prec, mpz_t num, mpz_t den) {
     if (mpq_sgn(x) == 0) { mpz_set_ui(num, 0); mpz_set_ui(den, 1); return true; }
     mpz_t A, B, a, r, h0, h1, k0, k1, t, u;
@@ -314,8 +341,17 @@ static bool rz_default(const mpq_t x, long prec, mpz_t num, mpz_t den) {
     mpz_t XA, XB;                                /* |x| = XA / XB, kept */
     mpz_init_set(XA, A);
     mpz_init_set(XB, B);
-    const double log2_kmax = 0.5 * (log2(1.0e-4) - (double)(1 - prec)
+    const double precd = rz_precision_bits(prec);
+    /* (3): log2 k <= (prec - 15 - log2 |x|) / 2 */
+    const double log2_kmax = 0.5 * ((precd - 15.0)
                                     - (rz_log2_z(XA) - rz_log2_z(XB)));
+    /* (2): 2^(12 - prec) as an exact dyadic: d 2^floor(prec-12) < k XA,
+     * with the fractional part of the exponent folded in by comparing
+     * d 2^shift against k XA 2^-frac in doubles only when it matters. */
+    const long rel_shift = (long)floor(precd - 12.0);
+    const double rel_frac = (precd - 12.0) - (double)rel_shift;   /* in [0, 1) */
+    mpz_t d, w;
+    mpz_inits(d, w, NULL);
     mpz_set_ui(h0, 0); mpz_set_ui(h1, 1);        /* h_{-2}, h_{-1} */
     mpz_set_ui(k0, 1); mpz_set_ui(k1, 0);        /* k_{-2}, k_{-1} */
     bool found = false;
@@ -323,16 +359,24 @@ static bool rz_default(const mpq_t x, long prec, mpz_t num, mpz_t den) {
         mpz_fdiv_qr(a, r, A, B);                 /* A/B = a + r/B */
         mpz_mul(t, a, h1); mpz_add(t, t, h0); mpz_set(h0, h1); mpz_set(h1, t);
         mpz_mul(t, a, k1); mpz_add(t, t, k0); mpz_set(k0, k1); mpz_set(k1, t);
-        if (mpz_cmp_ui(k1, 1) > 0 && rz_log2_z(k1) > log2_kmax) break;
+        if (rz_log2_z(k1) > log2_kmax) break;    /* k only grows from here */
         if (mpz_sgn(h1) > 0) {
-            /* |h/k - XA/XB| < 1/(10^4 k^2)  <=>  |h XB - k XA| k 10^4 < XB */
-            mpz_mul(t, h1, XB);
+            /* d = |h XB - k XA|, so |h/k - x| = d / (k XB) */
+            mpz_mul(d, h1, XB);
             mpz_mul(u, k1, XA);
-            mpz_sub(t, t, u);
-            mpz_abs(t, t);
-            mpz_mul(t, t, k1);
+            mpz_sub(d, d, u);
+            mpz_abs(d, d);
+            /* (1) |h/k - x| < 1/(10^4 k^2)  <=>  d k 10^4 < XB */
+            mpz_mul(t, d, k1);
             mpz_mul_ui(t, t, 10000);
-            if (mpz_cmp(t, XB) < 0) { found = true; break; }
+            /* (2) |h/k - x| < 2^(12-prec) XA/XB  <=>  d 2^(prec-12) < k XA */
+            mpz_mul(w, k1, XA);
+            if (rel_shift >= 0) mpz_mul_2exp(u, d, (mp_bitcnt_t)rel_shift);
+            else { mpz_set(u, d); mpz_mul_2exp(w, w, (mp_bitcnt_t)(-rel_shift)); }
+            bool rel_ok = (rel_frac == 0.0 || mpz_sgn(u) == 0)
+                              ? mpz_cmp(u, w) < 0
+                              : rz_log2_z(u) + rel_frac < rz_log2_z(w);
+            if (mpz_cmp(t, XB) < 0 && rel_ok) { found = true; break; }
         }
         mpz_set(A, B);
         mpz_set(B, r);
@@ -342,7 +386,7 @@ static bool rz_default(const mpq_t x, long prec, mpz_t num, mpz_t den) {
         if (mpq_sgn(x) < 0) mpz_neg(num, num);
         mpz_set(den, k1);
     }
-    mpz_clears(A, B, a, r, h0, h1, k0, k1, t, u, XA, XB, NULL);
+    mpz_clears(A, B, a, r, h0, h1, k0, k1, t, u, XA, XB, d, w, NULL);
     return found;
 }
 
@@ -424,16 +468,61 @@ static bool rz_number(const Expr* e, mpq_t x, long* prec, long* ulp_e) {
     return rz_number2(e, x, prec, ulp_e, NULL);
 }
 
+/* Rationalize[x, 0]: the first continued-fraction convergent h/k of x,
+ * walked exactly, with |h/k - x| < 2^-prec |x|.  The reference answers a
+ * convergent of the binary value every time (912 machine and 98 MPFR probes
+ * in the 2026-12 review), and this bound reproduces 96% of its machine
+ * answers and 94 of the 98 MPFR ones: Rationalize[1.000000001, 0] =
+ * 999999918/999999917, Rationalize[N[E], 0] = 325368125/119696244.  The
+ * remaining cases differ in which of two neighbouring convergents, both
+ * within an ulp, is taken; no tolerance on the error alone separates them.
+ * The rule this replaces -- the simplest rational strictly inside the
+ * rounding interval -- returned an intermediate fraction (999999808/
+ * 999999807) in a third of the probes. */
+static bool rz_zero_convergent(const mpq_t x, long prec, mpz_t num, mpz_t den) {
+    const double precd = rz_precision_bits(prec);
+    mpz_t A, B, a, r, h0, h1, k0, k1, t, d, w, XA, XB;
+    mpz_inits(A, B, a, r, h0, h1, k0, k1, t, d, w, XA, XB, NULL);
+    mpz_abs(A, mpq_numref(x));
+    mpz_set(B, mpq_denref(x));
+    mpz_set(XA, A);                              /* |x| = XA / XB, kept */
+    mpz_set(XB, B);
+    mpz_set_ui(h0, 0); mpz_set_ui(h1, 1);        /* h_{-2}, h_{-1} */
+    mpz_set_ui(k0, 1); mpz_set_ui(k1, 0);        /* k_{-2}, k_{-1} */
+    while (mpz_sgn(B) != 0) {
+        mpz_fdiv_qr(a, r, A, B);                 /* A/B = a + r/B */
+        mpz_mul(t, a, h1); mpz_add(t, t, h0); mpz_set(h0, h1); mpz_set(h1, t);
+        mpz_mul(t, a, k1); mpz_add(t, t, k0); mpz_set(k0, k1); mpz_set(k1, t);
+        /* |h/k - x| = d / (k XB) < 2^-prec XA / XB  <=>  d 2^prec < k XA */
+        mpz_mul(d, h1, XB);
+        mpz_mul(w, k1, XA);
+        mpz_sub(d, d, w);
+        mpz_abs(d, d);
+        if (mpz_sgn(d) == 0 || rz_log2_z(d) + precd < rz_log2_z(w)) break;
+        mpz_set(A, B);
+        mpz_set(B, r);
+    }
+    mpz_set(num, h1);                            /* the last convergent is x */
+    if (mpq_sgn(x) < 0) mpz_neg(num, num);
+    mpz_set(den, k1);
+    mpz_clears(A, B, a, r, h0, h1, k0, k1, t, d, w, XA, XB, NULL);
+    return true;
+}
+
 /* The rationalised value of the number `x` (precision `prec`, ulp 2^ulp_e;
  * prec == 0 for an exact one) into the initialised (num, den), in `mode`
  * with tolerance `dx` (TOLERANCE only).  False only in DEFAULT mode, when
  * no convergent qualifies and the caller keeps the leaf. */
-static bool rz_core(const mpq_t x, long prec, long ulp_e, long ulp_lo_e,
+static bool rz_core(const mpq_t x, long prec, long ulp_e,
                     RationalizeMode mode, const mpq_t dx, mpz_t num, mpz_t den) {
     if (mode == RATIONALIZE_TOLERANCE) {
         rz_simplest_around(x, dx, num, den);
         return true;
     }
+    /* No tolerance: the convergent rule decides even an integer-valued x
+     * (Rationalize[1.*^11] = 100000000000, Rationalize[1.*^16] stays). */
+    if (mode == RATIONALIZE_DEFAULT && prec != 0 && mpq_sgn(x) != 0)
+        return rz_default(x, prec, num, den);
     /* An exact number is already rational; so is an inexact one whose ulp
      * is at least 1 (every such value is an integer, held exactly). */
     if (prec == 0 || ulp_e >= 0 || mpq_sgn(x) == 0) {
@@ -441,24 +530,7 @@ static bool rz_core(const mpq_t x, long prec, long ulp_e, long ulp_lo_e,
         mpz_set(den, mpq_denref(x));
         return true;
     }
-    if (mode == RATIONALIZE_DEFAULT) return rz_default(x, prec, num, den);
-    /* ZERO: the simplest rational that rounds back to x at its own precision
-     * (so it is "the same number"): strictly within half the gap to each
-     * neighbour.  Open at both ends, since a value exactly halfway may round
-     * to the neighbour (ties to even: 1.5 2^-1074 is 2^-1073), and the gap
-     * below a power of two is half the gap above.  Shrinking each width by
-     * 2^-64 of itself makes the closed search interval an open one. */
-    mpq_t wlo, whi, t;
-    mpq_inits(wlo, whi, t, NULL);
-    mpq_set_ui(whi, 1, 1);
-    mpq_div_2exp(whi, whi, (mp_bitcnt_t)(1 - ulp_e));      /* 2^(ulp_e - 1) */
-    mpq_set_ui(wlo, 1, 1);
-    mpq_div_2exp(wlo, wlo, (mp_bitcnt_t)(1 - ulp_lo_e));   /* 2^(ulp_lo_e - 1) */
-    mpq_div_2exp(t, whi, 64); mpq_sub(whi, whi, t);
-    mpq_div_2exp(t, wlo, 64); mpq_sub(wlo, wlo, t);
-    rz_simplest_around2(x, wlo, whi, num, den);
-    mpq_clears(wlo, whi, t, NULL);
-    return true;
+    return rz_zero_convergent(x, prec, num, den);
 }
 
 /* ------------------------------------------------------------------------
@@ -474,12 +546,12 @@ bool internal_rationalize_double(double x, double dx, RationalizeMode mode,
     leaf.data.real = x;
     mpq_t q, w;
     mpq_inits(q, w, NULL);
-    long prec, ulp_e, ulp_lo_e;
-    (void)rz_number2(&leaf, q, &prec, &ulp_e, &ulp_lo_e);
+    long prec, ulp_e;
+    (void)rz_number2(&leaf, q, &prec, &ulp_e, NULL);
     mpq_set_d(w, fabs(dx));
     mpz_init(out_n);
     mpz_init(out_d);
-    bool ok = rz_core(q, prec, ulp_e, ulp_lo_e, mode, w, out_n, out_d);
+    bool ok = rz_core(q, prec, ulp_e, mode, w, out_n, out_d);
     if (!ok) { mpz_clear(out_n); mpz_clear(out_d); }
     mpq_clears(q, w, NULL);
     return ok;
@@ -499,12 +571,12 @@ static Expr* rationalize_number_leaf(const Expr* e, const mpq_t dx, RationalizeM
     }
     mpq_t x;
     mpq_init(x);
-    long prec, ulp_e, ulp_lo_e;
-    if (!rz_number2(e, x, &prec, &ulp_e, &ulp_lo_e)) { mpq_clear(x); return NULL; }
+    long prec, ulp_e;
+    if (!rz_number2(e, x, &prec, &ulp_e, NULL)) { mpq_clear(x); return NULL; }
     mpz_t n, d;
     mpz_inits(n, d, NULL);
     Expr* out = NULL;
-    if (rz_core(x, prec, ulp_e, ulp_lo_e, mode, dx, n, d)) out = expr_from_mpz_rational(n, d);
+    if (rz_core(x, prec, ulp_e, mode, dx, n, d)) out = expr_from_mpz_rational(n, d);
     mpz_clears(n, d, NULL);
     mpq_clear(x);
     return out;

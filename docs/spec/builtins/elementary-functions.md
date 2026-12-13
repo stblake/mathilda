@@ -1359,10 +1359,11 @@ Out[8]= 0.14285714285714285714285714285714285714285714285714
 ## Rationalize
 
 `Rationalize[x]` converts each approximate number in `x` to a nearby rational
-`p/q`, but only when `|p/q - x| < 10^-4 / q^2`; otherwise the number is left
-alone. `Rationalize[x, dx]` gives the rational with the smallest denominator
-within `dx` of `x`. `Rationalize[x, 0]` converts any approximate number to the
-simplest rational that rounds back to it at its own precision.
+`p/q` from its continued fraction, but only when the convergent is a genuine
+match (below); otherwise the number is left alone. `Rationalize[x, dx]` gives
+the rational with the smallest denominator within `dx` of `x`.
+`Rationalize[x, 0]` converts any approximate number to the first convergent of
+its exact value within `2^-precision |x|`.
 
 **Features**:
 - `Protected`. Threads over the structure of `x` (`Plus`, `Times`, `Complex`,
@@ -1372,8 +1373,9 @@ simplest rational that rounds back to it at its own precision.
 - **Exact arithmetic throughout** (v0.6178). A machine or arbitrary-precision
   number is a dyadic rational `m 2^e`, and every mode works on that exact value
   in GMP rationals, so nothing rounds:
-  - every magnitude is handled, from subnormals to `1.*^308`; a number whose unit
-    in the last place is at least 1 is an integer and is returned exactly;
+  - every magnitude is handled, from subnormals to `1.*^308`; in the tolerance
+    and zero forms a number whose unit in the last place is at least 1 is an
+    integer and is returned exactly;
   - an arbitrary-precision number keeps its own precision:
     `Rationalize[N[Pi, 30], 0]` is within `2 10^-30` of `Pi`;
   - the tolerance may be any exact or approximate number, bignum denominators
@@ -1382,16 +1384,39 @@ simplest rational that rounds back to it at its own precision.
     meet it (`Rationalize[Sqrt[2], 10^-30]`);
   - exact numbers are converted exactly in the tolerance form
     (`Rationalize[10^30 + 1, 1/2]`) and unchanged otherwise.
-- **`dx = 0`.** The answer is the simplest rational strictly inside the rounding
-  interval of `x`: half the gap to each neighbouring number, where the gap below
-  a power of two is half the gap above, and the endpoints are excluded because a
-  value exactly halfway may round to the neighbour.
-- **No tolerance.** The continued-fraction convergents of the exact value are
-  walked until the denominator passes the noise threshold
-  `sqrt(10^-4 / (eps |x|))`, `eps = 2^(1 - precision)`; past it a "match" is an
-  artefact of the last bits. So `N[Pi]` is left alone, and `N[1234567/7654321,
-  40]` is recovered while its machine value is not. The integer convergent is
-  always eligible (`Rationalize[1.*^12]` is `1000000000000`).
+- **No tolerance** (2026-12, measured on the reference kernel: it agrees on all
+  962 probes, machine numbers with 1 to 9 decimals, random doubles, magnitudes
+  `1e-20` to `1e12`, and 20, 30 and 50 digit numbers). The convergents `p/q`
+  of the exact value are walked and the first one that passes all three tests
+  is taken, with `prec` the precision in bits (53, or `d log2 10` for `d`
+  digits):
+  1. `|p/q - x| < 10^-4 / q^2`;
+  2. `|p/q - x| < 2^(12 - prec) |x|`: `p/q` agrees with `x` to all but its
+     last 12 bits. A rational that is merely close is not what the digits of
+     `x` say: `Rationalize[1.23456789]` stays (the convergent `100/81` passes
+     test 1 only), as do `Rationalize[1.0000001]` and `Rationalize[0.333333]`,
+     and `Rationalize[0.142857]` is `142857/1000000`, not `1/7`;
+  3. `q^2 |x| <= 2^(prec - 15)`, the noise threshold: past it a "match" is an
+     artefact of the last bits. So `N[Pi]` and `1.*^12` are left alone,
+     `1.*^11` and `2.^38` become integers, and `N[1234567/7654321, 40]` is
+     recovered while its machine value is not.
+  Before 2026-12 only test 1 applied, with a looser threshold and the integer
+  convergent always eligible (`Rationalize[1.23456789]` was `100/81`,
+  `Rationalize[1.*^12]` was `1000000000000`).
+- **`dx = 0`.** The first convergent of the exact value within `2^-prec |x|`:
+  `Rationalize[1.000000001, 0]` is `999999918/999999917`,
+  `Rationalize[N[E], 0]` is `325368125/119696244`. The reference always answers
+  a convergent; this bound reproduces 96% of its machine answers and 94 of 98
+  arbitrary-precision ones, the rest differing in which of two neighbouring
+  convergents, both within an ulp, is taken. (Before 2026-12 the answer was the
+  simplest rational inside the rounding interval, often an intermediate
+  fraction such as `999999808/999999807`.)
+- **Known difference, `dx > 0` with negative `x`.** The reference's answer for
+  a negative `x` is not the negative of its answer for `-x`
+  (`Rationalize[-0.3231, 1/100]` is `-8/25`, `Rationalize[0.3231, 1/100]` is
+  `6/19`), and for some small tolerances it returns the `dx = 0` answer rather
+  than the smallest denominator. No rule reproducing this was found, so
+  Mathilda keeps the smallest denominator, symmetric in the sign.
 - A non-numeric or negative tolerance leaves the call unevaluated.
 
 ```mathematica
@@ -1415,6 +1440,9 @@ Out[6]= -1.4066*10^-30
 
 In[7]:= Rationalize[1.*^20, 0]
 Out[7]= 100000000000000000000
+
+In[8]:= {Rationalize[1.23456789], Rationalize[0.142857], Rationalize[1.000000001, 0]}
+Out[8]= {1.23457, 142857/1000000, 999999918/999999917}
 ```
 
 ## Special values at poles and infinities (audit Wave 3, S11)
