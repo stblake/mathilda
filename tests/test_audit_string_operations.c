@@ -173,7 +173,7 @@ static void test_wave6_g1_strings(void) {
     audit_chk("CharacterRange#2", "ToCharacterCode[CharacterRange[55295, 55297]]", "{{55295}, {55296}, {55297}}");
     audit_chk("CharacterRange#2", "ToCharacterCode[FromCharacterCode[55357]]", "{55357}");
     audit_chk("StringJoin#2", "Check[StringJoin[\"a\", x], fired, StringJoin::string]", "fired");
-    audit_chk("StringJoin#2", "Quiet[StringJoin[\"a\", x]]", "StringJoin[\"a\", x]");
+    audit_chk("StringJoin#2", "Quiet[StringJoin[\"a\", x]]", "\"a\" <> x");
     audit_chk("StringTrim#1", "Check[StringTrim[{\" a \", 1}], fired, StringTrim::strse]", "fired");
     audit_chk("StringTrim#1", "Quiet[StringTrim[{\" a \", 1}]]", "StringTrim[{\" a \", 1}]");
 }

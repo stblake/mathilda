@@ -171,11 +171,11 @@ void test_stringjoin_list_with_multiple_args() {
 
 void test_stringjoin_symbolic_unevaluated() {
     /* Non-string argument: remain unevaluated */
-    assert_eval_eq("StringJoin[\"a\", x]", "StringJoin[\"a\", x]", 0);
+    assert_eval_eq("StringJoin[\"a\", x]", "\"a\" <> x", 0);
 }
 
 void test_stringjoin_integer_unevaluated() {
-    assert_eval_eq("StringJoin[\"a\", 42]", "StringJoin[\"a\", 42]", 0);
+    assert_eval_eq("StringJoin[\"a\", 42]", "\"a\" <> 42", 0);
 }
 
 void test_stringjoin_newline() {
@@ -206,7 +206,7 @@ void test_infix_stringjoin_chain_four() {
 }
 
 void test_infix_stringjoin_symbolic() {
-    assert_eval_eq("\"a\" <> x", "StringJoin[\"a\", x]", 0);
+    assert_eval_eq("\"a\" <> x", "\"a\" <> x", 0);
 }
 
 void test_infix_stringjoin_newline() {

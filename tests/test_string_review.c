@@ -142,7 +142,7 @@ static void test_pad_repeat_join_riffle(void) {
     assert_eval_eq("StringJoin[]",
                    "\"\"", 0);
     assert_eval_eq("StringJoin[\"a\", 1]",
-                   "StringJoin[\"a\", 1]", 0);
+                   "\"a\" <> 1", 0);
     assert_eval_eq("StringJoin[{\"a\", \"b\"}, {\"c\"}]",
                    "\"abc\"", 0);
     assert_eval_eq("StringRiffle[{\"a\", \"b\", \"c\"}]",

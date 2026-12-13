@@ -87,7 +87,7 @@ static void test_increment_part(void) {
 static void test_increment_rvalue(void) {
     reset("undefSym");
     /* Argument has no value: emits rvalue message, stays unevaluated. */
-    assert_eval_eq("undefSym++", "Increment[undefSym]", 0);
+    assert_eval_eq("undefSym++", "undefSym++", 0);
     reset("undefSym");
 }
 
@@ -136,7 +136,7 @@ static void test_preincrement_part(void) {
 
 static void test_preincrement_rvalue(void) {
     reset("undefSym");
-    assert_eval_eq("++undefSym", "PreIncrement[undefSym]", 0);
+    assert_eval_eq("++undefSym", "++undefSym", 0);
     reset("undefSym");
 }
 
@@ -185,7 +185,7 @@ static void test_decrement_part(void) {
 
 static void test_decrement_rvalue(void) {
     reset("undefSym");
-    assert_eval_eq("undefSym--", "Decrement[undefSym]", 0);
+    assert_eval_eq("undefSym--", "undefSym--", 0);
     reset("undefSym");
 }
 
@@ -234,7 +234,7 @@ static void test_predecrement_part(void) {
 
 static void test_predecrement_rvalue(void) {
     reset("undefSym");
-    assert_eval_eq("--undefSym", "PreDecrement[undefSym]", 0);
+    assert_eval_eq("--undefSym", "--undefSym", 0);
     reset("undefSym");
 }
 
@@ -293,7 +293,7 @@ static void test_addto_part(void) {
 
 static void test_addto_rvalue(void) {
     reset("undefSym");
-    assert_eval_eq("undefSym += 2", "AddTo[undefSym, 2]", 0);
+    assert_eval_eq("undefSym += 2", "undefSym += 2", 0);
     reset("undefSym");
 }
 
@@ -352,7 +352,7 @@ static void test_subtractfrom_part(void) {
 
 static void test_subtractfrom_rvalue(void) {
     reset("undefSym");
-    assert_eval_eq("undefSym -= 2", "SubtractFrom[undefSym, 2]", 0);
+    assert_eval_eq("undefSym -= 2", "undefSym -= 2", 0);
     reset("undefSym");
 }
 
