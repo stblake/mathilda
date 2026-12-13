@@ -30,6 +30,7 @@
 #include "simp_sf_engine.h" /* sf_contains_head */
 #include "sym_names.h"
 #include "common.h"     /* head_is */
+#include "numeric.h"    /* expr_is_numeric_quantity */
 #include <stdlib.h>
 #include <string.h>
 
@@ -86,6 +87,25 @@ static bool lt_linear(const Expr* p, const Expr* t, Expr** p0, Expr** p1) {
 }
 
 static Expr* lt_transform(const Expr* f, const Expr* t, const Expr* s, const Expr* as);
+
+/* The region of convergence of the transform being built: Re s > g_lt_sigma
+ * (NULL: no bound known -- a delta, a held transform), with g_lt_sigma_exact
+ * false once a bound is only sufficient (the defining integral is taken under
+ * s > 0, which may be more than it needs).  Each closed step contributes:
+ * a t-free remainder c/s needs Re s > 0 (exact), an exponential shift by p1
+ * moves its factor's bound by Re[p1], a sum needs every term's (the Max).
+ * Read by the numeric-s path: the transform at a point is the defining
+ * integral there, so the analytic continuation F(s0) of a point outside the
+ * region is not it -- LaplaceTransform[1, t, -1] was -1, but the integral of
+ * E^t over (0, Infinity) diverges. */
+static Expr* g_lt_sigma = NULL;
+static bool  g_lt_sigma_exact = true;
+
+static void lt_roc_add(Expr* sigma, bool exact) {      /* consumes sigma */
+    if (!exact) g_lt_sigma_exact = false;
+    if (!g_lt_sigma) { g_lt_sigma = sigma; return; }
+    g_lt_sigma = lt_eval(lt_fn2(SYM_Max, g_lt_sigma, sigma));
+}
 
 /* The transform of g, or LaplaceTransform[g, t, s, Assumptions -> as] held. */
 static Expr* lt_or_held(const Expr* g, const Expr* t, const Expr* s, const Expr* as) {
@@ -314,7 +334,13 @@ static Expr* lt_transform(const Expr* f, const Expr* t, const Expr* s, const Exp
     Expr *p0 = NULL, *p1 = NULL, *v_der = NULL;
     if (np > 0 && lt_linear(p, t, &p0, &p1)) {
         /* 2. exponential shift: E^(p1 t + p0) g -> E^p0 G(s - p1) */
+        Expr* outer_sigma = g_lt_sigma;
+        g_lt_sigma = NULL;
         Expr* v = lt_transform(r, t, s, as);
+        if (g_lt_sigma)                       /* Re (s - p1) > sigma */
+            g_lt_sigma = lt_eval(lt_fn2(SYM_Plus, g_lt_sigma,
+                                        lt_fn(SYM_Re, (Expr*[]){ expr_copy(p1) }, 1)));
+        { Expr* inner = g_lt_sigma; g_lt_sigma = outer_sigma; if (inner) lt_roc_add(inner, true); }
         if (v && !sf_contains_head(v, SYM_LaplaceTransform)) {
             Expr* sh = lt_fn2(SYM_Plus, expr_copy((Expr*)s),
                               lt_fn2(SYM_Times, expr_new_integer(-1), expr_copy(p1)));
@@ -347,8 +373,10 @@ static Expr* lt_transform(const Expr* f, const Expr* t, const Expr* s, const Exp
         expr_free(gt);
         out = lt_eval(lt_fn(SYM_Times, (Expr*[]){ expr_copy(c), G,
                       lt_fn2(SYM_Power, expr_copy((Expr*)s), expr_new_integer(-1)) }, 3));
+        lt_roc_add(expr_new_integer(0), true);
     } else if (r->type == EXPR_INTEGER && r->data.integer == 1) {
         /* 3. a t-free remainder */
+        lt_roc_add(expr_new_integer(0), true);
         out = lt_eval(lt_fn2(SYM_Times, expr_copy(c),
                              lt_fn2(SYM_Power, expr_copy((Expr*)s), expr_new_integer(-1))));
     } else {
@@ -369,6 +397,7 @@ static Expr* lt_transform(const Expr* f, const Expr* t, const Expr* s, const Exp
          * convergence, so F is the transform: its generic value. */
         v = lt_generic_value(v, asm_keep);
         expr_free(asm_keep);
+        lt_roc_add(expr_new_integer(0), false);     /* taken under s > 0 */
         if (v && !sf_contains_head(v, SYM_Integrate)
               && !sf_contains_head(v, SYM_ConditionalExpression))
             out = lt_eval(lt_fn2(SYM_Times, expr_copy(c),
@@ -400,15 +429,61 @@ static Expr* builtin_laplace_transform(Expr* res) {
         a[2] = expr_copy(sv);
         Expr* call = lt_fn(SYM_LaplaceTransform, a, n);
         free(a);
+        /* the region of convergence of this transform (re-entrant: saved) */
+        Expr* saved_sigma = g_lt_sigma;
+        bool saved_exact = g_lt_sigma_exact;
+        g_lt_sigma = NULL; g_lt_sigma_exact = true;
         Expr* F = builtin_laplace_transform(call);
+        Expr* sigma = g_lt_sigma;
+        bool exact = g_lt_sigma_exact;
+        g_lt_sigma = saved_sigma; g_lt_sigma_exact = saved_exact;
         expr_free(call);
         Expr* out = NULL;
-        if (F && !sf_contains_head(F, SYM_LaplaceTransform))
-            out = lt_eval(lt_fn2(SYM_ReplaceAll, F, lt_fn2(SYM_Rule, sv, expr_copy(s))));
-        else {
+        if (F && !sf_contains_head(F, SYM_LaplaceTransform)) {
+            /* A numeric point is checked against the region: inside it the
+             * transform is F(s0); provably outside an exact bound the defining
+             * integral diverges (unevaluated); otherwise the defining integral
+             * at s0 decides.  A symbolic s keeps the formal substitution. */
+            int inside = 1;
+            if (sigma && expr_is_numeric_quantity(s)) {
+                Expr* in = lt_eval(lt_fn2(SYM_Greater,
+                                   lt_fn(SYM_Re, (Expr*[]){ expr_copy(s) }, 1),
+                                   expr_copy(sigma)));
+                inside = (in && in->type == EXPR_SYMBOL && in->data.symbol.name == SYM_True) ? 1
+                       : (in && in->type == EXPR_SYMBOL && in->data.symbol.name == SYM_False) ? 0
+                       : -1;
+                if (in) expr_free(in);
+            }
+            if (inside == 1) {
+                out = lt_eval(lt_fn2(SYM_ReplaceAll, F, lt_fn2(SYM_Rule, sv, expr_copy(s))));
+                sv = NULL;
+            } else {
+                expr_free(F);
+                expr_free(sv); sv = NULL;
+                if (!(inside == 0 && exact)) {
+                    Expr* ker = lt_fn2(SYM_Times, expr_copy(res->data.function.args[0]),
+                        lt_fn2(SYM_Power, expr_new_symbol(SYM_E),
+                               lt_fn(SYM_Times, (Expr*[]){ expr_new_integer(-1), expr_copy(s),
+                                                            expr_copy(t) }, 3)));
+                    Expr* rng = lt_fn(SYM_List, (Expr*[]){ expr_copy(t), expr_new_integer(0),
+                                                           expr_new_symbol(SYM_Infinity) }, 3);
+                    Expr* v = lt_eval(lt_fn("Quiet", (Expr*[]){
+                                  lt_fn2(SYM_Integrate, ker, rng) }, 1));
+                    if (v && !sf_contains_head(v, SYM_Integrate) &&
+                        !sf_contains_head(v, SYM_ConditionalExpression) &&
+                        !(v->type == EXPR_SYMBOL && (v->data.symbol.name == SYM_Indeterminate ||
+                                                     v->data.symbol.name == SYM_Infinity ||
+                                                     v->data.symbol.name == SYM_ComplexInfinity)) &&
+                        !sf_contains_head(v, SYM_DirectedInfinity))
+                        out = v;
+                    else if (v) expr_free(v);
+                }
+            }
+        } else {
             if (F) expr_free(F);
             expr_free(sv);
         }
+        if (sigma) expr_free(sigma);
         return out;
     }
     Expr* as = NULL;
