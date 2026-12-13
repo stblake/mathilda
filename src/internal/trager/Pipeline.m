@@ -109,7 +109,15 @@ tragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{Z = ctx["Z"], degs, 
   (* A certificate first when the field of all residues may be larger than   *)
   (* that of one residue: trace functionals live over Q(gamma) (it throws a  *)
   (* NonElementary certificate, or returns without a verdict).               *)
-  If[ctx["genus"] =!= 0 && crude > Max[degs], traceCertificate[ctx]];
+  (* S2: skipped when a rational residue's divisor has order 1 by reduction
+     modulo two good primes -- one torsion computation instead of one per
+     trace functional (five, ~3 s, per component of D[Log[x + (x^5 + 1)^(1/5)]
+     + ...]).  The certificate is an early exit only: skipping it is always
+     sound (the construction below is complete and certifies by itself), and
+     a principal residue divisor is the sign of an elementary integral, where
+     the attempt is wasted.  tragerOption["TraceSkipPrincipalResidue"] -> False
+     restores it *)
+  If[ctx["genus"] =!= 0 && crude > Max[degs] && !rationalResiduePrincipalQ[ctx], traceCertificate[ctx]];
   (* the minimal field first, after the trace certificate (which needs only
      the field of one residue and decides most non-elementary integrands, so
      the orbits are not paid for there): when the field of all residues is
@@ -239,7 +247,29 @@ traceCertificate[ctx_Association] := Module[{Z = ctx["Z"], qs},
     Exponent[#, Z] &];
   Do[traceCertificateAt[ctx, q, qs], {q, qs}]];
 
-paramTraceCertificate::usage = "paramTraceCertificate[ctx] is traceCertificate over Q(parameters). The context is specialised at the first good point a0 (paramGoodSpecialization: the same curve degree, squarefree profile and genus, the branch-free denominator and E of the same degree, the residue polynomial R(a0, Z) squarefree of the same degree with no zero root) and traceCertificate runs on the specialisation over Q. Its certificate holds over C = Q(a)-bar. A Q-linear functional lambda0 on the span V0 of the specialised residues gives lambda = lambda0 o s on the span V of the residues, s: V -> V0 the specialisation of the residues (a well-defined Q-linear map: R(a0, Z) squarefree of full degree, so s is a bijection of the roots, and every Q-linear relation among them specialises). The divisor D = Sum lambda(alpha_i) P_i specialises to D0 = Sum lambda0(alpha_i0) P_i0, and specialisation of the smooth model is injective on torsion (Lemma E4.4). So D0 of infinite order makes D of infinite order, and the integral is not elementary. No good point among the candidates gives no verdict.";
+rationalResiduePrincipalQ::usage = "rationalResiduePrincipalQ[ctx] is True when the residue polynomial R of the context has a rational root alpha whose divisor Delta(alpha) has order 1 by reduction modulo two good primes (torsionOrderSpec over Q; a mismatch or a decline is False). Over Q only (no parameters, Q(i) or radical constants, where traceCertificate gives no verdict anyway). A heuristic for skipping the trace certificate, never a verdict.";
+tragerOption["TraceSkipPrincipalResidue"] = True;
+rationalResiduePrincipalQ[ctx0_Association] := Module[{Z = ctx0["Z"], qs, lin, r},
+  If[!TrueQ[tragerOption["TraceSkipPrincipalResidue"]] || tragerParams =!= {} || tragerAlgConstants =!= {} ||
+     TrueQ[tragerConstantI] || TrueQ[tragerGeneralConstants], Return[False, Module]];
+  qs = SortBy[tragerMonic[#, Z] & /@ (First /@ Select[tragerFactorList[ctx0["R"]], !FreeQ[#[[1]], Z] &]), Exponent[#, Z] &];
+  lin = Select[qs, Exponent[#, Z] === 1 &];
+  If[lin === {} || Length[qs] < 2, Return[False, Module]];
+  (* the divisor of the residue alpha completed to degree 0 as the orbit
+     construction completes it (tragerOrbitLogTerms: the place over the frame
+     root, or m (x - c)_0) *)
+  r = catchTrager[Module[{ctx = withFrameAlpha[ctx0], B = ctx0["B"], K = baseField[], al = -Coefficient[lin[[1]], Z, 0],
+       c, kap, spec},
+    c = referencePoint[ctx];
+    kap = idealDegree[K, B, residueIdeal[K, B, al, ctx["N"], ctx["Ep"], ctx["Bp"]]];
+    spec = If[ctx["alpha"] =!= None, <|"res" -> {al}, "b" -> {1}, "ref" -> {"Pinf", -kap}|>,
+      <|"res" -> {al}, "b" -> {B["m"]}, "ref" -> {"R0", c, -kap}|>];
+    torsionOrderSpec[Join[ctx, <|"F" -> K, "residues" -> {al}, "refc" -> If[ctx["alpha"] === None, c, None]|>], spec]]];
+  tragerVerbose[1, "trace certificate skipped? (rationalResiduePrincipalQ)", "rational residue" -> -Coefficient[lin[[1]], Z, 0],
+    "order of its divisor by reduction" -> If[tragerFailQ[r], r[[1 ;; 2]], r]];
+  r === 1];
+
+paramTraceCertificate::usage ="paramTraceCertificate[ctx] is traceCertificate over Q(parameters). The context is specialised at the first good point a0 (paramGoodSpecialization: the same curve degree, squarefree profile and genus, the branch-free denominator and E of the same degree, the residue polynomial R(a0, Z) squarefree of the same degree with no zero root) and traceCertificate runs on the specialisation over Q. Its certificate holds over C = Q(a)-bar. A Q-linear functional lambda0 on the span V0 of the specialised residues gives lambda = lambda0 o s on the span V of the residues, s: V -> V0 the specialisation of the residues (a well-defined Q-linear map: R(a0, Z) squarefree of full degree, so s is a bijection of the roots, and every Q-linear relation among them specialises). The divisor D = Sum lambda(alpha_i) P_i specialises to D0 = Sum lambda0(alpha_i0) P_i0, and specialisation of the smooth model is injective on torsion (Lemma E4.4). So D0 of infinite order makes D of infinite order, and the integral is not elementary. No good point among the candidates gives no verdict.";
 (* The cost of the certificate at a good point depends on the point: the good
    primes of the specialised curve (1/((x - b) (x^5 + 1)^(1/4)): 15 s at
    b = 8/5, primes 53 and 59; 0.35 s at b = 3, primes 3 and 19).  Every good
@@ -1003,6 +1033,22 @@ generalCurvesQ::usage = "generalCurvesQ[] is True when the general-curve engine 
 generalCurvesQ[] := Switch[Trager`$GeneralCurves, True, True, False, False,
   _, TrueQ[Integrate`PinnedMethodQ[]] || TrueQ[Integrate`$TragerNestedStage]];
 
+(* the logarithmic-derivative screen (LogDerivative.m), once per outermost
+   call: an integrand that is visibly Sum c u'/u (+ RootSums of P(L)) is
+   answered before the component split, verified exactly; otherwise the
+   algorithm runs unchanged (tragerLDScreened keeps nested calls out) *)
+TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] /; !TrueQ[tragerLDScreened] :=
+  Block[{tragerLDScreened = True},
+    With[{ld = If[MemberQ[{"Trager", "Kauers"}, method] && tragerParams === {} && tragerAlgConstants === {} &&
+                   !TrueQ[tragerGeneralConstants],
+                 tragerDescent[logDerivativeScreen[f0, x]], None]},
+      If[ld =!= None, ld,
+        With[{r = TragerIntegrate[f0, x, method]},
+          (* a verified answer whose logarithmic part, built component by
+             component, is one combination of logarithms in disguise *)
+          If[ListQ[r] || !MemberQ[{"Trager", "Kauers"}, method] || tragerParams =!= {} || tragerAlgConstants =!= {} ||
+             TrueQ[tragerGeneralConstants], r,
+            tragerDescent[logDerivativeRecombine[f0, r, x]]]]]]];
 TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Module[{r, f = tragerExtractRadicalContent[f0, x], pc = None, ls},
   Trager`$LastEngine = "Radical";
   tragerVerbose[1, "TragerIntegrate", "integrand" -> f0, "x" -> x, "method" -> method];
@@ -1292,6 +1338,11 @@ tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
     {i, 1, n - 1}];
   total = evaluateRootSumBodies[total];
   tragerVerbose[1, "the components reassembled", "antiderivative" -> total];
+  (* the components' logarithms recombined into the few they equal, before
+     the presentation passes spend seconds on the long form (LogDerivative.m;
+     verified there, so it is returned as it is) *)
+  If[tragerParams === {} && n > 2,
+    With[{rcb = logDerivativeRecombine[f, total, x]}, If[rcb =!= total, Return[rcb, Module]]]];
   (* the exact check on the PRESENTED answer, which is what is returned and
      is usually much smaller (G-s11-sqrt-klein-022: 0.6 s against 20 s on the
      raw sum of degree-12 logands); when PossibleZeroQ cannot confirm the

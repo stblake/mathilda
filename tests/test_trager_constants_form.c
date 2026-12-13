@@ -39,9 +39,14 @@ static void test_minimal_field_constants(void) {
 
 static void test_linear_radicand(void) {
     /* compositum-log-07: leaf 3693 and 15 s before; FriCAS 20 */
+    /* the route itself, with the logarithmic-derivative screen (which answers
+     * this logarithmic derivative first, LogDerivative.m) switched off */
     TR_TRUE("With[{f = (3 + (1/(2 Sqrt[x - 2]) + 1/(3 (x - 2)^(2/3))))/(3 x + 1 + Sqrt[x - 2] + (x - 2)^(1/3))},"
-            " Block[{}, tragerLogRoutes = {}; With[{r = Trager`TragerIntegrate[f, x]},"
+            " Block[{}, tragerLogRoutes = {}; tragerOption[\"LogDerivativeScreen\"] = False;"
+            "  With[{r = Trager`TragerIntegrate[f, x]}, tragerOption[\"LogDerivativeScreen\"] = True;"
             "  LeafCount[r] <= 25 && PossibleZeroQ[D[r, x] - f] && tragerLogRoutes === {\"LinearRadicandRational\"}]]]");
+    TR_TRUE("With[{f = (3 + (1/(2 Sqrt[x - 2]) + 1/(3 (x - 2)^(2/3))))/(3 x + 1 + Sqrt[x - 2] + (x - 2)^(1/3))},"
+            " With[{r = Trager`TragerIntegrate[f, x]}, LeafCount[r] <= 25 && PossibleZeroQ[D[r, x] - f]]]");
     TR_TRUE("With[{f = D[Log[(x^2 + 1)^(1/3) + Root[#^5 - # - 1 &, 2]], x]},"
             " With[{r = Trager`TragerIntegrate[f, x]}, !ListQ[r] && LeafCount[r] < 40 && PossibleZeroQ[D[r, x] - f]]]");
     /* one radical alone keeps the usual route */

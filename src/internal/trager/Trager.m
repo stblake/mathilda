@@ -48,6 +48,8 @@
 (*   KauersLogTerms.m  logarithmic part, Kauers' Groebner heuristic           *)
 (*   LogToArcTan.m conjugate logarithm pairs -> ArcTan                        *)
 (*   Pipeline.m    the per-component driver and the public entry point        *)
+(*   LogDerivative.m  f = Sum c u'/u read off the denominator, before the    *)
+(*                 component split                                            *)
 (*                                                                            *)
 (* Design: the y^i components are integrated separately.  For a simple       *)
 (* radical, f = Sum_i a_i(x) y^i is elementary iff every a_i y^i dx is, and   *)
@@ -116,6 +118,7 @@ LoadModule["trager/KauersLogTerms.m"];
 LoadModule["trager/LogToArcTan.m"];
 LoadModule["trager/Pipeline.m"];
 LoadModule["trager/ConstPoint.m"];     (* Theorem GC: certificates with algebraic constants beside parameters *)
+LoadModule["trager/LogDerivative.m"];   (* the logarithmic-derivative screen before the component split *)
 LoadModule["trager/GeneralPipeline.m"];
 LoadModule["trager/TorsionGeneral.m"];   (* P7b: torsion on general curves by reduction mod p *)
 LoadModule["trager/Surface.m"];
