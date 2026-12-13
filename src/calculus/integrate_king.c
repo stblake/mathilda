@@ -268,12 +268,33 @@ static int g_king_depth = 0;
  * integrate_kingreflect_try's.)  The half integral of h is taken by the
  * ordinary definite cascade; its value is cross-checked against NIntegrate.
  * Consumes h; f, x, a, b, assumptions are borrowed. */
+/* The reflected sum is looked for in its exponential normal form,
+ * Together[TrigToExp[h]], first: that is the field kernels_shrink measures in,
+ * and over exponential kernels alone (no opaque kernel: Log, ArcTan, a special
+ * function) the rational normal form is the simplest form -- if the kernels do
+ * not shrink there, no rewriting makes them.  Only with an opaque kernel, whose
+ * algebraic relations Together cannot see, is Simplify asked.  Simplify of a
+ * reflected trig sum with a shifted argument (Cos[x]/(1 + Sin[x]^2) +
+ * Cos[1 - x]/(1 + Sin[1 - x]^2)) expands Sin[1 - x] and Cos[1 - x] and ground
+ * for minutes ahead of a Newton-Leibniz answer a twentieth of a second away:
+ * Integrate[Cos[x]/(1 + Sin[x]^2), {x, 0, 1}] took 58 s. */
 static Expr* king_average(Expr* f, Expr* h, Expr* x, Expr* a, Expr* b,
                           Expr* assumptions) {
     if (g_king_depth > 0) { expr_free(h); return NULL; }
     /* an internal probe: a transient 1/0 inside Simplify must not surface */
     arith_warnings_mute_push();
-    Expr* hs = assumptions ? simp2(h, assumptions) : simp(h);   /* consumes h */
+    Expr* hs = ev1("Together", ev1("TrigToExp", cp(h)));
+    if (hs && (!contains_symbol(hs, x) || mentions_nonfinite(hs) || !kernels_shrink(hs, f, x))) {
+        expr_free(hs); hs = NULL;
+        KMeasure mf;
+        km_of(f, x, &mf);
+        bool opaque = !mf.ok || mf.no > 0;
+        km_free(&mf);
+        if (opaque) hs = assumptions ? simp2(h, assumptions) : simp(h);   /* consumes h */
+        else expr_free(h);
+    } else {
+        expr_free(h);
+    }
     arith_warnings_mute_pop();
     if (!hs) return NULL;
     if (!contains_symbol(hs, x) || mentions_nonfinite(hs) ||
