@@ -1248,6 +1248,12 @@ perfectPowerRadicals[f_, x_Symbol, method_String] := Module[
         AppendTo[rules, Power[bb_, e_Rational] /; Together[bb] === b :> (H R^(1/q))^(e q)];
         AppendTo[back, {R, q, b0^(1/q)/H}]]],
     {d, data}];
+  (* with no parameter (every R non-constant and not already a radical of f)
+     the generator s = b^(1/q)/H is what Trager's own canonical form and
+     integral basis reach from b^(1/q): 2 x/(1 + Sqrt[x^3]) has 145 leaves
+     directly and 155 through this route.  The route pays where the curve
+     is reducible (R constant) or two radicands share R *)
+  If[params === {}, Return[None, Module]];
   f1 = Together[f /. rules];
   tragerVerbose[1, "route: radicals of perfect powers (perfectPowerRadicals)", "integrand" -> f1,
     "back" -> back];
