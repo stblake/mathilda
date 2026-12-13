@@ -562,6 +562,38 @@ def scan_mingw(text):
     return sorted(offenders)
 
 
+INT128_RE = re.compile(r"\b__u?int128(?:_t)?\b")
+INT128_GUARDS = ("__SIZEOF_INT128__", "MTH_HAVE_INT128")
+INT128_HOME = "src/mth_int128.h"
+
+
+def scan_int128(text):
+    """Return the sorted 1-based lines using a 128-bit integer type outside a
+    conditional whose controller tests __SIZEOF_INT128__ or MTH_HAVE_INT128.
+
+    `__int128` is a GCC/Clang extension present only on 64-bit targets, and a
+    bare use warns under -pedantic; it must sit behind the guard with a
+    portable path in the #else (src/mth_int128.h)."""
+    hits = []
+    stack = []
+    for idx, line in enumerate(text.splitlines()):
+        m = CPP_DIRECTIVE_RE.match(line)
+        directive, rest = (m.group(1), m.group(2)) if m else (None, "")
+        if directive in ("if", "ifdef", "ifndef"):
+            stack.append(any(g in rest for g in INT128_GUARDS)
+                         and directive != "ifndef" and "!" not in rest)
+            continue
+        if directive in ("elif", "else") and stack:
+            stack[-1] = False          # the fallback branch of the guard
+            continue
+        if directive == "endif" and stack:
+            stack.pop()
+            continue
+        if INT128_RE.search(line) and not any(stack):
+            hits.append(idx + 1)
+    return hits
+
+
 def scan_llp64(text):
     """Return the sorted `(line, kind)` LLP64 `long`-is-64-bit uses in `text`."""
     hits = set()
@@ -882,6 +914,7 @@ def main():
     stream_offenders = []
     mingw_offenders = []
     llp64_offenders = []
+    int128_offenders = []
     bool_offenders = []
     realpath_offenders = []
     scoped_offenders = []
@@ -954,6 +987,11 @@ def main():
             if llp64:
                 llp64_offenders.append((path, llp64))
 
+            if path != INT128_HOME:
+                i128 = scan_int128(text)
+                if i128:
+                    int128_offenders.append((path, i128))
+
             if path.endswith(".c"):
                 for line, msg in scan_fortran_strlen(path, text, protos):
                     fortran_offenders.append((path, line, msg))
@@ -968,7 +1006,7 @@ def main():
             or wide_offenders or stream_offenders or mingw_offenders
             or llp64_offenders or bool_offenders or realpath_offenders
             or scoped_offenders or typedef_offenders or fortran_offenders
-            or c23_offenders):
+            or c23_offenders or int128_offenders):
         return 0
 
     if const_offenders:
@@ -1095,6 +1133,19 @@ def main():
                 sys.stderr.write("  %s:%d  %s\n" % (path, line, kind))
         sys.stderr.write("\n")
 
+    if int128_offenders:
+        sys.stderr.write(
+            "error: 128-bit integer type used outside a __SIZEOF_INT128__ /\n"
+            "       MTH_HAVE_INT128 guard. __int128 is a GCC/Clang extension that\n"
+            "       exists only on 64-bit targets and warns under -pedantic.\n"
+            "       Use checked_int.h's ci_*_i64 for overflow checks, or include\n"
+            "       src/mth_int128.h and put mth_i128 code under\n"
+            "       `#if MTH_HAVE_INT128` with a portable #else path:\n\n"
+        )
+        for path, lines in int128_offenders:
+            sys.stderr.write("  %s:%s\n" % (path, ",".join(map(str, lines))))
+        sys.stderr.write("\n")
+
     if bool_offenders:
         sys.stderr.write(
             "error: bool/true/false used without <stdbool.h>. In C99 they are\n"
@@ -1149,7 +1200,7 @@ def main():
     total = len(set(bool_offenders) | set(p for p, *_ in fortran_offenders) | set(p for p, _ in
                     const_offenders + func_offenders + late_offenders
                     + wide_offenders + stream_offenders + mingw_offenders
-                    + llp64_offenders + realpath_offenders
+                    + llp64_offenders + realpath_offenders + int128_offenders
                     + scoped_offenders + c23_offenders)
                     | set(p for ps in typedef_offenders.values() for p in ps))
     sys.stderr.write("%d file(s) affected.\n" % total)

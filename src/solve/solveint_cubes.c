@@ -268,21 +268,22 @@ Expr* builtin_cube_roots_mod(Expr* res) {
 }
 
 
+#if MTH_HAVE_INT128
 /* Recover the pair {x,y} with x+y = ±d and x^3+y^3 = m (m != 0, d | m), the
  * closed form  {x,y} = (sgn(m)*d ± sqrt((4|m|/d - d^2)/3)) / 2, and emit any
  * that lands in the box.  vals already carries the modular variable; iv/jv are
  * the pair positions. */
 static void si_bk_emit_pair(SICtx* c, SearchState* st, int iv, int jv,
-                            int64_t d, __int128 m, int64_t* vals) {
+                            int64_t d, mth_i128 m, int64_t* vals) {
     if (m == 0) return;                              /* x=-y family: part1 covers it */
-    __int128 am = (m < 0) ? -m : m;
+    mth_i128 am = (m < 0) ? -m : m;
     if (am % d != 0) return;                          /* not a divisor (guard) */
-    __int128 q = am / d;                              /* x^2 - xy + y^2 > 0 */
-    __int128 disc = 4 * q - (__int128)d * d;
+    mth_i128 q = am / d;                              /* x^2 - xy + y^2 > 0 */
+    mth_i128 disc = 4 * q - (mth_i128)d * d;
     if (disc < 0 || disc % 3 != 0) return;
     disc /= 3;
     int64_t R = si_isqrt_i128(disc);
-    if ((__int128)R * R != disc) return;              /* not a perfect square */
+    if ((mth_i128)R * R != disc) return;              /* not a perfect square */
     int64_t s = (m > 0) ? d : -d;                     /* s = x + y = sgn(m)*d */
     for (int rs = 1; rs >= -1; rs -= 2) {
         int64_t num = s + (int64_t)rs * R;
@@ -440,8 +441,8 @@ bool si_solve_three_cubes_booker(SICtx* c, SearchState* st) {
                 for (int64_t v = start; v <= hi && !st->overflow; v += d) {
                     if (++st->visits > st->max_visits) { st->overflow = true; break; }
                     if (v >= -T && v <= T) continue;   /* handled by part 1 */
-                    __int128 v3 = (__int128)v * v * v; /* |v| up to ~1e7 */
-                    __int128 m = (__int128)Ki - v3;
+                    mth_i128 v3 = (mth_i128)v * v * v; /* |v| up to ~1e7 */
+                    mth_i128 m = (mth_i128)Ki - v3;
                     for (int q = 0; q < 3; q++) vals[q] = 0;
                     vals[r] = v;
                     si_bk_emit_pair(cc, st, iv, jv, d, m, vals);
@@ -463,6 +464,14 @@ bool si_solve_three_cubes_booker(SICtx* c, SearchState* st) {
     if (incomplete || st->overflow) { st->nsol = 0; return false; }
     return true;
 }
+#else
+/* No 128-bit integer type (mth_int128.h): the Booker search needs one for
+ * its x^3+y^3 sums, so it declines and the other three-cubes methods run. */
+bool si_solve_three_cubes_booker(SICtx* c, SearchState* st) {
+    (void)c; (void)st;
+    return false;
+}
+#endif
 
 
 /* ================================================================== *

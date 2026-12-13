@@ -50,11 +50,24 @@ NFUnits* nf_fundamental_units(NumberField* K) { (void)K; return NULL; }
 #include <flint/arb.h>
 #include <flint/arf.h>
 #include "linalg.h"     /* lll_reduce_q for the Minkowski basis reduction */
+#include "checked_int.h"
 
 /* ---- small integer helpers (all q < ~10^6, products fit in 64 bits) ---- */
 
+/* a*b mod m for m > 0, in portable C99 (no 128-bit extension): the direct
+ * product when it cannot overflow, else double-and-add on residues < m. */
 static int64_t mulmod_i64(int64_t a, int64_t b, int64_t m) {
-    return (int64_t)(((__int128)a * (__int128)b) % m);
+    a %= m; if (a < 0) a += m;
+    b %= m; if (b < 0) b += m;
+    int64_t p;
+    if (!ci_mul_i64(a, b, &p)) return p % m;
+    uint64_t ua = (uint64_t)a, ub = (uint64_t)b, um = (uint64_t)m, r = 0;
+    while (ub) {
+        if (ub & 1) { r += ua; if (r >= um) r -= um; }
+        ua += ua; if (ua >= um) ua -= um;
+        ub >>= 1;
+    }
+    return (int64_t)r;
 }
 static int64_t powmod_i64(int64_t a, int64_t e, int64_t m) {
     int64_t r = 1 % m; a %= m; if (a < 0) a += m;
@@ -93,10 +106,11 @@ typedef struct {
  * arithmetic; returns false on overflow (candidate skipped -- safe). */
 static bool ok_theta_basis(int deg, const int64_t* B, const int64_t* c, int64_t* v) {
     for (int j = 0; j < deg; j++) {
-        __int128 acc = 0;
-        for (int i = 0; i < deg; i++) if (c[i]) acc += (__int128)c[i] * (__int128)B[i*deg + j];
-        if (acc > (__int128)INT64_MAX || acc < (__int128)INT64_MIN) return false;
-        v[j] = (int64_t)acc;
+        int64_t acc = 0, t;
+        for (int i = 0; i < deg; i++)
+            if (c[i] && (ci_mul_i64(c[i], B[i*deg + j], &t) || ci_add_i64(acc, t, &acc)))
+                return false;
+        v[j] = acc;
     }
     return true;
 }
@@ -155,10 +169,12 @@ static bool minkowski_lll_basis(NumberField* K, int64_t* Bred) {
         if (small) {
             for (int i = 0; i < deg && small; i++)
                 for (int j = 0; j < deg; j++) {
-                    __int128 acc = 0;
-                    for (int t = 0; t < deg; t++) acc += (__int128)U[i*deg + t] * (__int128)mpz_get_si(B[t*deg + j]);
-                    if (acc > (__int128)INT64_MAX || acc < (__int128)INT64_MIN) { small = false; break; }
-                    Bred[i*deg + j] = (int64_t)acc;
+                    int64_t acc = 0, pr;
+                    for (int t = 0; t < deg && small; t++)
+                        if (ci_mul_i64(U[i*deg + t], (int64_t)mpz_get_si(B[t*deg + j]), &pr)
+                            || ci_add_i64(acc, pr, &acc)) small = false;
+                    if (!small) break;
+                    Bred[i*deg + j] = acc;
                 }
             if (!small) for (int i = 0; i < deg*deg; i++) Bred[i] = (int64_t)mpz_get_si(B[i]);  /* fall back */
         }

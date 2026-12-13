@@ -350,6 +350,27 @@ static void test_wave6_g2(void) {
     audit_chk("N#1", "1.0 Sqrt[x]", "1.0 Sqrt[x]");
 }
 
+/* Report 2026-12-11 section 9 (C99): Plus/Times/Power/LCM on machine integers
+ * and rationals used __int128 intermediates; they now use checked int64
+ * arithmetic (checked_int.h) and promote to GMP on overflow.  The answers at
+ * the int64 boundary must be unchanged. */
+static void test_int64_boundary_portable(void) {
+    audit_chk("int128#1", "2^62 + 2^62", "9223372036854775808");
+    audit_chk("int128#1", "-2^63 - 1", "-9223372036854775809");
+    audit_chk("int128#1", "(2^63 - 1) + 0", "9223372036854775807");
+    audit_chk("int128#1", "3037000500 * 3037000500", "9223372037000250000");
+    audit_chk("int128#1", "3037000499/3037000500 + 1/3037000500", "1");
+    audit_chk("int128#1", "1/3037000499 + 1/3037000501", "6074001000/9223372037000249999");
+    audit_chk("int128#1", "(2^40/3) (2^40/5)", "1208925819614629174706176/15");
+    audit_chk("int128#1", "(2^31/3) (3/2^31)", "1");
+    audit_chk("int128#1", "3^39", "4052555153018976267");
+    audit_chk("int128#1", "3^40", "12157665459056928801");
+    audit_chk("int128#1", "(-2)^63", "-9223372036854775808");
+    audit_chk("int128#1", "(-2)^64", "18446744073709551616");
+    audit_chk("int128#1", "LCM[2^62, 3]", "13835058055282163712");
+    audit_chk("int128#1", "Head[2^63 - 2^63]", "Integer");
+}
+
 int main(void) {
     audit_init();
     TEST(test_complex_expand_conjugate);
@@ -363,5 +384,6 @@ int main(void) {
     TEST(test_wave4_arith_misc);
     TEST(test_wave5_g7_arithmetic);
     TEST(test_wave6_g2);
+    TEST(test_int64_boundary_portable);
     return audit_finish("audit_arithmetic");
 }

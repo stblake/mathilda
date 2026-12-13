@@ -12,6 +12,7 @@
 #include "symtab.h"
 #include "attr.h"
 #include "message.h"   /* mth_message_gated: Quiet/Check funnel */
+#include "checked_int.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -137,12 +138,12 @@ int64_t lcm_checked(int64_t a, int64_t b, bool *overflow) {
     a = llabs(a);
     b = llabs(b);
     int64_t g = gcd(a, b);
-    __int128 prod = (__int128)(a / g) * (__int128)b;
-    if (prod > (__int128)INT64_MAX) {
+    int64_t prod;
+    if (ci_mul_i64(a / g, b, &prod)) {   /* checked int64: portable C99 */
         *overflow = true;
         return 0;
     }
-    return (int64_t)prod;
+    return prod;
 }
 
 /* ---- shared diagnostics -------------------------------------------------- */

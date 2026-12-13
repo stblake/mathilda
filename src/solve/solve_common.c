@@ -906,12 +906,14 @@ bool si_build_total_order(const SICtx* c, const int* active, int ka, int* order)
 }
 
 
+#if MTH_HAVE_INT128
 /* Exact floor(sqrt(n)) for a nonnegative 128-bit n (long double seed + adjust). */
-int64_t si_isqrt_i128(__int128 n) {
+int64_t si_isqrt_i128(mth_i128 n) {
     if (n <= 0) return 0;
     int64_t r = (int64_t)sqrtl((long double)n);
     if (r < 1) r = 1;
-    while ((__int128)r * r > n) r--;
-    while ((__int128)(r + 1) * (r + 1) <= n) r++;
+    while ((mth_i128)r * r > n) r--;
+    while ((mth_i128)(r + 1) * (r + 1) <= n) r++;
     return r;
 }
+#endif

@@ -59,17 +59,18 @@
 #define SI_PSM_MAXNODES   1200000000LL   /* max iterate-group tuples        */
 #define SI_PSM_TABSUM     50000000LL     /* max total value-table entries   */
 
-typedef struct { __int128 sum; int64_t vals[SI_MAX_VARS]; } MitmEntry128;
+#if MTH_HAVE_INT128
+typedef struct { mth_i128 sum; int64_t vals[SI_MAX_VARS]; } MitmEntry128;
 static int mitm128_cmp(const void* pa, const void* pb) {
-    __int128 a = ((const MitmEntry128*)pa)->sum, b = ((const MitmEntry128*)pb)->sum;
+    mth_i128 a = ((const MitmEntry128*)pa)->sum, b = ((const MitmEntry128*)pb)->sum;
     return a < b ? -1 : (a > b ? 1 : 0);
 }
 
 
-/* mpz -> __int128 (each 64-bit half via mpz_export, portable to LLP64).
+/* mpz -> mth_i128 (each 64-bit half via mpz_export, portable to LLP64).
  * Declines any value wider than `bits` so a group's partial sums cannot
  * overflow int128. */
-static bool si_mpz_to_i128(const mpz_t z, unsigned bits, __int128* out) {
+static bool si_mpz_to_i128(const mpz_t z, unsigned bits, mth_i128* out) {
     if (mpz_sizeinbase(z, 2) > bits) return false;
     mpz_t t, lo, hi; mpz_init_set(t, z);
     bool neg = mpz_sgn(t) < 0; if (neg) mpz_neg(t, t);
@@ -81,8 +82,8 @@ static bool si_mpz_to_i128(const mpz_t z, unsigned bits, __int128* out) {
     uint64_t lo64 = 0, hi64 = 0; size_t nw = 0;
     mpz_export(&lo64, &nw, -1, sizeof(uint64_t), 0, 0, lo);
     mpz_export(&hi64, &nw, -1, sizeof(uint64_t), 0, 0, hi);
-    unsigned __int128 u = ((unsigned __int128)hi64 << 64) | (unsigned __int128)lo64;
-    __int128 r = (__int128)u;
+    mth_u128 u = ((mth_u128)hi64 << 64) | (mth_u128)lo64;
+    mth_i128 r = (mth_i128)u;
     if (neg) r = -r;
     *out = r;
     mpz_clears(t, lo, hi, NULL);
@@ -115,14 +116,14 @@ static void mitm128_bounds(const SICtx* c, int vi, const int64_t* vals,
 
 typedef struct {
     SICtx*   c;
-    __int128* gtab[SI_MAX_VARS];      /* value table per var (index v-lo[i]) */
+    mth_i128* gtab[SI_MAX_VARS];      /* value table per var (index v-lo[i]) */
     int      gv[SI_MAX_VARS];         /* current group's vars, topo order    */
     int      ng;
     int64_t  vals[SI_MAX_VARS];       /* working assignment                  */
     bool     set[SI_MAX_VARS];
     MitmEntry128* H; size_t hcnt, hcap; bool hoverflow;   /* collect mode */
-    __int128* keys;                                       /* sorted sums, cache-hot */
-    __int128 target;                                      /* probe mode   */
+    mth_i128* keys;                                       /* sorted sums, cache-hot */
+    mth_i128 target;                                      /* probe mode   */
     /* Modular residue sieve: skip the (cache-missing) binary search whenever the
      * complement hash-sum residue is unreachable.  M<=1 disables it. */
     int64_t  M, tmod;
@@ -181,7 +182,7 @@ static int64_t psm_pick_modulus(const int* exps, int nexp) {
 /* Collect ordered tuples of the hash group into R->H (partial sum accumulated).
  * The table grows on demand (the ordered-count estimate is only approximate),
  * declining once it would exceed the hard hash cap. */
-static void psm_collect(PsmRun* R, int gi, __int128 partial) {
+static void psm_collect(PsmRun* R, int gi, mth_i128 partial) {
     if (R->hoverflow) return;
     if (gi == R->ng) {
         if (R->hcnt >= R->hcap) {
@@ -201,7 +202,7 @@ static void psm_collect(PsmRun* R, int gi, __int128 partial) {
     }
     int vi = R->gv[gi];
     int64_t elo, ehi; mitm128_bounds(R->c, vi, R->vals, R->set, &elo, &ehi);
-    const __int128* tab = R->gtab[vi]; int64_t base = R->c->lo[vi];
+    const mth_i128* tab = R->gtab[vi]; int64_t base = R->c->lo[vi];
     for (int64_t v = elo; v <= ehi && !R->hoverflow; v++) {
         R->vals[vi] = v; R->set[vi] = true;
         psm_collect(R, gi + 1, partial + tab[v - base]);
@@ -213,7 +214,7 @@ static void psm_collect(PsmRun* R, int gi, __int128 partial) {
 /* Enumerate ordered tuples of the iterate group; binary-search the hash table
  * for the complementary partial sum; verify + emit each full assignment.
  * `pmod` carries the iterate partial sum mod R->M for the residue sieve. */
-static void psm_probe(PsmRun* R, int gi, __int128 partial, int64_t pmod) {
+static void psm_probe(PsmRun* R, int gi, mth_i128 partial, int64_t pmod) {
     if (R->overflow) return;
     if (gi == R->ng) {
         if (++R->nodes > R->maxnodes) { R->overflow = true; return; }
@@ -221,8 +222,8 @@ static void psm_probe(PsmRun* R, int gi, __int128 partial, int64_t pmod) {
             int64_t needm = (R->tmod - pmod) % R->M; if (needm < 0) needm += R->M;
             if (!R->HR[needm]) return;              /* complement residue unreachable */
         }
-        __int128 need = R->target - partial;
-        const __int128* K = R->keys;
+        mth_i128 need = R->target - partial;
+        const mth_i128* K = R->keys;
         size_t lo = 0, hi = R->hcnt;
         while (lo < hi) { size_t mid = lo + (hi - lo) / 2; if (K[mid] < need) lo = mid + 1; else hi = mid; }
         for (size_t j = lo; j < R->hcnt && K[j] == need; j++) {
@@ -235,7 +236,7 @@ static void psm_probe(PsmRun* R, int gi, __int128 partial, int64_t pmod) {
     }
     int vi = R->gv[gi];
     int64_t elo, ehi; mitm128_bounds(R->c, vi, R->vals, R->set, &elo, &ehi);
-    const __int128* tab = R->gtab[vi]; int64_t base = R->c->lo[vi];
+    const mth_i128* tab = R->gtab[vi]; int64_t base = R->c->lo[vi];
     const int* mtab = R->M > 1 ? R->gmod[vi] : NULL;
 
     /* Innermost iterate variable: a tight inline loop (no recursion, no
@@ -243,7 +244,7 @@ static void psm_probe(PsmRun* R, int gi, __int128 partial, int64_t pmod) {
      * is hoisted -- one division for the whole loop, then a subtract per node. */
     if (gi == R->ng - 1) {
         R->set[vi] = true;
-        const __int128* K = R->keys; size_t hc = R->hcnt;
+        const mth_i128* K = R->keys; size_t hc = R->hcnt;
         const int64_t M = R->M, tm = R->tmod; const unsigned char* HR = R->HR;
         int64_t base_needm = 0;
         if (M > 1) { base_needm = (tm - pmod % M) % M; if (base_needm < 0) base_needm += M; }
@@ -254,7 +255,7 @@ static void psm_probe(PsmRun* R, int gi, __int128 partial, int64_t pmod) {
                 int64_t needm = base_needm - mtab[v - base]; if (needm < 0) needm += M;
                 if (!HR[needm]) continue;
             }
-            __int128 need = R->target - (partial + tab[v - base]);
+            mth_i128 need = R->target - (partial + tab[v - base]);
             size_t lo = 0, hi = hc;
             while (lo < hi) { size_t mid = lo + (hi - lo) / 2; if (K[mid] < need) lo = mid + 1; else hi = mid; }
             if (lo < hc && K[lo] == need) {
@@ -314,18 +315,18 @@ static long double psm_ordered_est(const SICtx* c, const int* vars, int nv,
  *  testing whether N - a^4 is a fourth power.  Extra moduli m coprime to 5
  *  prune the (w,C) pairs before the expensive decompose: w^4 - C^4 mod m
  *  must be a sum of two fourth powers mod m (a necessary condition, so no
- *  real primitive solution is ever dropped).  __int128 throughout
+ *  real primitive solution is ever dropped).  mth_i128 throughout
  *  (w^4 <= 10^24 < 1.7e38).
  * ================================================================== */
 
 /* floor(T^{1/4}); sets *root and returns true iff T is a perfect fourth power. */
-static bool si_is_4th_power_i128(__int128 T, int64_t* root) {
+static bool si_is_4th_power_i128(mth_i128 T, int64_t* root) {
     if (T < 0) return false;
     if (T == 0) { *root = 0; return true; }
     int64_t s = si_isqrt_i128(T);            /* floor(sqrt T) */
     int64_t r = si_isqrt_i64(s);             /* floor(sqrt(floor(sqrt T))) = floor(T^1/4) */
     for (int64_t rr = (r > 1 ? r - 1 : 0); rr <= r + 1; rr++) {
-        __int128 rr2 = (__int128)rr * rr;
+        mth_i128 rr2 = (mth_i128)rr * rr;
         if (rr2 * rr2 == T) { *root = rr; return true; }
     }
     return false;
@@ -375,9 +376,9 @@ bool si_solve_biquadrate_frye(SICtx* c, SearchState* st) {
      * Engagement is not tractability: a cold scan of a wide window is inherently
      * the 1988 Connection-Machine computation; the fast path is a witness window
      * near the known w. */
-    __int128 Bsum = 0;
+    mth_i128 Bsum = 0;
     for (int k = 0; k < 3; k++) {
-        __int128 h = (__int128)c->hi[sm[k]]; h = h * h; h = h * h;   /* hi^4 */
+        mth_i128 h = (mth_i128)c->hi[sm[k]]; h = h * h; h = h * h;   /* hi^4 */
         Bsum += h;
     }
     int64_t Beq = si_isqrt_i64(si_isqrt_i128(Bsum));  /* floor((sum hi^4)^{1/4}) >= |w| */
@@ -432,7 +433,7 @@ bool si_solve_biquadrate_frye(SICtx* c, SearchState* st) {
         int wq = (int)(w % 5); if (wq == 0) continue;              /* w != 0 mod 5 */
         int w625 = (int)(w % 625); int w4r = q4_625[w625];
         int w4m[SI_FRYE_MODS]; for (int mi = 0; mi < SI_FRYE_MODS; mi++) w4m[mi] = q4m[mi][(int)(w % mods[mi])];
-        __int128 w4 = (__int128)w*w; w4 = w4*w4;
+        mth_i128 w4 = (mth_i128)w*w; w4 = w4*w4;
         /* Enumerate C != 0 mod 5 with 625 | w^4 - C^4, C in [1, w-1]. */
         for (int cr = 1; cr < 625; cr++) {
             if (cr % 5 == 0) continue;
@@ -445,11 +446,11 @@ bool si_solve_biquadrate_frye(SICtx* c, SearchState* st) {
                     if (!s2[mi][d]) { pass = false; break; }
                 }
                 if (!pass) continue;
-                __int128 C4 = (__int128)C*C; C4 = C4*C4;
-                __int128 diff = w4 - C4;                          /* = 625 N */
+                mth_i128 C4 = (mth_i128)C*C; C4 = C4*C4;
+                mth_i128 diff = w4 - C4;                          /* = 625 N */
                 if (diff <= 0) continue;
                 if (diff % 625 != 0) continue;                    /* guard */
-                __int128 N = diff / 625;                          /* = a^4 + b^4 */
+                mth_i128 N = diff / 625;                          /* = a^4 + b^4 */
                 /* Prime-factor constraint (Frye Sec.3.3): in N = a^4 + b^4 every odd
                  * prime P != 1 (mod 8) divides to an exponent = 0 (mod 4) (it must
                  * divide both a and b); a small-prime trial division rejecting any
@@ -458,7 +459,7 @@ bool si_solve_biquadrate_frye(SICtx* c, SearchState* st) {
                 {
                     static const int badp[] = {3,7,11,13,19,23,29,31,37,43,47,53,59,61,67,71,79,83,
                         101,103,107,109,127,131,139,149,151,157,163,167,173,179,181,191,197,199,211,223,227,229,239,251};
-                    __int128 t = N; bool reject = false;
+                    mth_i128 t = N; bool reject = false;
                     for (size_t pi = 0; pi < sizeof(badp)/sizeof(badp[0]); pi++) {
                         int P = badp[pi];
                         if (t % P != 0) continue;
@@ -473,8 +474,8 @@ bool si_solve_biquadrate_frye(SICtx* c, SearchState* st) {
                 if (amin < 1) amin = 1;
                 for (int64_t a = amax; a >= amin; a--) {
                     if (++nodes > maxnodes) { w = whi + 1; found = false; goto frye_done; }
-                    __int128 a4 = (__int128)a*a; a4 = a4*a4;
-                    __int128 Tb = N - a4;
+                    mth_i128 a4 = (mth_i128)a*a; a4 = a4*a4;
+                    mth_i128 Tb = N - a4;
                     if (Tb < 0) continue;
                     if (!is4_16bit[(unsigned)Tb & 0xFFFF]) continue;   /* fast reject */
                     int64_t b;
@@ -591,12 +592,12 @@ bool si_solve_separable_mitm(SICtx* c, SearchState* st) {
 
     /* Build value tables (exact via mpz, then narrowed to int128).  Track whether
      * any value would overflow int64 -- part of the "adds value" test. */
-    __int128* gtab[SI_MAX_VARS];
+    mth_i128* gtab[SI_MAX_VARS];
     for (int i = 0; i < n; i++) gtab[i] = NULL;
     bool ok = true, exceeds_i64 = false;
     mpz_t gv, pw; mpz_init(gv); mpz_init(pw);
     for (int i = 0; i < n && ok; i++) {
-        gtab[i] = (__int128*)malloc(sizeof(__int128) * (size_t)domain[i]);
+        gtab[i] = (mth_i128*)malloc(sizeof(mth_i128) * (size_t)domain[i]);
         if (!gtab[i]) { ok = false; break; }
         for (int64_t d = 0; d < domain[i] && ok; d++) {
             int64_t v = c->lo[i] + d;
@@ -612,11 +613,11 @@ bool si_solve_separable_mitm(SICtx* c, SearchState* st) {
                 mpz_add(gv, gv, pw);
             }
             { int64_t gi; if (!expr_mpz_get_int64(gv, &gi)) exceeds_i64 = true; }
-            __int128 g; if (!si_mpz_to_i128(gv, 115, &g)) { ok = false; break; }
+            mth_i128 g; if (!si_mpz_to_i128(gv, 115, &g)) { ok = false; break; }
             gtab[i][d] = g;
         }
     }
-    __int128 target = 0;
+    mth_i128 target = 0;
     if (ok) { mpz_neg(c0, c0); if (!si_mpz_to_i128(c0, 120, &target)) ok = false; }
     mpz_clear(gv); mpz_clear(pw); mpz_clear(c0);
     if (!ok) { for (int i = 0; i < n; i++) free(gtab[i]); return false; }
@@ -659,7 +660,7 @@ bool si_solve_separable_mitm(SICtx* c, SearchState* st) {
     /* Compact sorted key array (just the sums) so the ~10^8 probe binary
      * searches stride 16 B, not the 96 B full entries -- keeps the working set
      * cache-resident. */
-    R.keys = (__int128*)malloc(sizeof(__int128) * (R.hcnt ? R.hcnt : 1));
+    R.keys = (mth_i128*)malloc(sizeof(mth_i128) * (R.hcnt ? R.hcnt : 1));
     if (!R.keys) { free(R.H); for (int i = 0; i < n; i++) free(gtab[i]); return false; }
     for (size_t j = 0; j < R.hcnt; j++) R.keys[j] = R.H[j].sum;
 
@@ -674,7 +675,7 @@ bool si_solve_separable_mitm(SICtx* c, SearchState* st) {
         HR = (unsigned char*)calloc((size_t)M, 1);
         if (HR) {
             for (size_t j = 0; j < R.hcnt; j++) {
-                __int128 s = R.H[j].sum % M; int64_t m = (int64_t)s; if (m < 0) m += M;
+                mth_i128 s = R.H[j].sum % M; int64_t m = (int64_t)s; if (m < 0) m += M;
                 HR[m] = 1;
             }
             int64_t reach = 0; for (int64_t m = 0; m < M; m++) reach += HR[m];
@@ -684,14 +685,14 @@ bool si_solve_separable_mitm(SICtx* c, SearchState* st) {
         } else { M = 1; }
     }
     if (M > 1) {
-        __int128 tm = target % M; R.tmod = (int64_t)tm; if (R.tmod < 0) R.tmod += M;
+        mth_i128 tm = target % M; R.tmod = (int64_t)tm; if (R.tmod < 0) R.tmod += M;
         bool ok2 = true;
         for (int gi = 0; gi < ni && ok2; gi++) {
             int vi = ig[gi];
             gmod[vi] = (int*)malloc(sizeof(int) * (size_t)domain[vi]);
             if (!gmod[vi]) { ok2 = false; break; }
             for (int64_t d = 0; d < domain[vi]; d++) {
-                __int128 g = R.gtab[vi][d] % M; int64_t m = (int64_t)g; if (m < 0) m += M;
+                mth_i128 g = R.gtab[vi][d] % M; int64_t m = (int64_t)g; if (m < 0) m += M;
                 gmod[vi][d] = (int)m;
             }
             R.gmod[vi] = gmod[vi];
@@ -713,3 +714,17 @@ bool si_solve_separable_mitm(SICtx* c, SearchState* st) {
     if (R.overflow) { st->nsol = 0; return false; }          /* did not exhaust */
     return true;                                             /* complete set (or {}) */
 }
+
+#else /* !MTH_HAVE_INT128 */
+
+/* No 128-bit integer type (mth_int128.h): both searches keep their partial sums
+ * in one, so they decline and Solve falls through to the general methods. */
+bool si_solve_biquadrate_frye(SICtx* c, SearchState* st) {
+    (void)c; (void)st;
+    return false;
+}
+bool si_solve_separable_mitm(SICtx* c, SearchState* st) {
+    (void)c; (void)st;
+    return false;
+}
+#endif /* MTH_HAVE_INT128 */

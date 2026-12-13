@@ -205,7 +205,10 @@ bool si_solve_powersum_divisor(SICtx* c, SearchState* st);
 bool si_solve_conic(SICtx* c, SearchState* st);
 bool si_solve_factorable_conic(SICtx* c, SearchState* st);
 bool si_solve_elliptic_bqf(SICtx* c, SearchState* st);
-int64_t si_isqrt_i128(__int128 n);
+#include "mth_int128.h"
+#if MTH_HAVE_INT128
+int64_t si_isqrt_i128(mth_i128 n);
+#endif
 Expr* builtin_cube_roots_mod(Expr* res);
 bool si_solve_three_cubes_booker(SICtx* c, SearchState* st);
 Expr* si_solve_three_cubes_mod9(SICtx* c);

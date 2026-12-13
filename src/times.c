@@ -354,8 +354,8 @@ static Expr* multiply_numbers(Expr* a, Expr* b) {
     }
 
     if (a->type == EXPR_INTEGER && b->type == EXPR_INTEGER) {
-        __int128_t res = (__int128_t)a->data.integer * b->data.integer;
-        if (res > INT64_MAX || res < INT64_MIN) {
+        int64_t res;
+        if (ci_mul_i64(a->data.integer, b->data.integer, &res)) {
             mpz_t av, bv, r;
             expr_to_mpz(a, av);
             expr_to_mpz(b, bv);
@@ -366,13 +366,12 @@ static Expr* multiply_numbers(Expr* a, Expr* b) {
             mpz_clear(r);
             return result;
         }
-        return expr_new_integer((int64_t)res);
+        return expr_new_integer(res);
     }
     int64_t n1, d1, n2, d2;
     if (is_rational(a, &n1, &d1) && is_rational(b, &n2, &d2)) {
-        __int128_t num = (__int128_t)n1 * n2;
-        __int128_t den = (__int128_t)d1 * d2;
-        if (num > INT64_MAX || num < INT64_MIN || den > INT64_MAX || den < INT64_MIN) {
+        int64_t num = 0, den = 0;   /* checked int64: portable, no 128-bit type */
+        if (ci_mul_i64(n1, n2, &num) || ci_mul_i64(d1, d2, &den)) {
             /* Promote to BigInt rational to keep symbolic computations
              * exact when intermediates exceed 64 bits. */
             mpz_t mn1, md1, mn2, md2, mnum, mden, g;
@@ -394,7 +393,7 @@ static Expr* multiply_numbers(Expr* a, Expr* b) {
             Expr* r_args[2] = { r_num, r_den };
             return expr_new_function(expr_new_symbol(SYM_Rational), r_args, 2);
         }
-        return make_rational((int64_t)num, (int64_t)den);
+        return make_rational(num, den);
     }
 
     /* Generic GMP rational fallback: handle any combination of

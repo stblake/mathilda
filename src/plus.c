@@ -241,8 +241,8 @@ static Expr* add_numbers(Expr* a, Expr* b) {
     }
 
     if (a->type == EXPR_INTEGER && b->type == EXPR_INTEGER) {
-        __int128_t res = (__int128_t)a->data.integer + b->data.integer;
-        if (res > INT64_MAX || res < INT64_MIN) {
+        int64_t res;
+        if (ci_add_i64(a->data.integer, b->data.integer, &res)) {
             mpz_t av, bv, r;
             expr_to_mpz(a, av);
             expr_to_mpz(b, bv);
@@ -253,14 +253,18 @@ static Expr* add_numbers(Expr* a, Expr* b) {
             mpz_clear(r);
             return result;
         }
-        return expr_new_integer((int64_t)res);
+        return expr_new_integer(res);
     }
 
     int64_t n1, d1, n2, d2;
     if (is_rational(a, &n1, &d1) && is_rational(b, &n2, &d2)) {
-        __int128_t num = (__int128_t)n1 * d2 + (__int128_t)n2 * d1;
-        __int128_t den = (__int128_t)d1 * d2;
-        if (num > INT64_MAX || num < INT64_MIN || den > INT64_MAX || den < INT64_MIN) {
+        /* Checked int64 arithmetic (portable C99; no 128-bit extension): any
+         * overflow in n1*d2 + n2*d1 or d1*d2 takes the exact GMP path, which
+         * reduces and demotes, so the answer is the same either way. */
+        int64_t t1, t2, num = 0, den = 0;
+        bool ovf = ci_mul_i64(n1, d2, &t1) || ci_mul_i64(n2, d1, &t2)
+                || ci_add_i64(t1, t2, &num) || ci_mul_i64(d1, d2, &den);
+        if (ovf) {
             /* Promote to a BigInt-backed Rational rather than flagging
              * overflow: this keeps symbolic series/polynomial computations
              * exact when intermediate numerators or denominators exceed
@@ -286,7 +290,7 @@ static Expr* add_numbers(Expr* a, Expr* b) {
             Expr* r_args[2] = { r_num, r_den };
             return expr_new_function(expr_new_symbol(SYM_Rational), r_args, 2);
         }
-        return make_rational((int64_t)num, (int64_t)den);
+        return make_rational(num, den);
     }
 
     /* Generic GMP rational fallback: handle any combination of

@@ -1,3 +1,4 @@
+#include "checked_int.h"
 #include "radcanon.h"
 #include "eval.h"
 #include "power.h"
@@ -116,32 +117,27 @@ static int64_t ipow(int64_t base, int64_t exp, bool* overflow) {
     if (base == 1) return 1;
     if (base == -1) return (exp % 2 == 0) ? 1 : -1;
 
-    /* Invariant maintained across iterations: |b| <= INT64_MAX. This keeps the
-     * products below safe inside __int128 (|res| <= INT64_MAX and |b| <=
-     * INT64_MAX give |res*b| <= 2^126 < 2^127). A squaring that would breach the
-     * invariant is caught immediately and routed to the bigint path -- otherwise
-     * `b` could grow past 2^64 and the subsequent `res *= b` would itself wrap
-     * __int128 (e.g. 64^22 = 2^132 wrapped to exactly 0 mod 2^128). */
-    __int128_t res = 1;
-    __int128_t b = base;
+    /* Square-and-multiply in checked int64 arithmetic (portable C99, no
+     * 128-bit extension).  Any overflow -- of the running product or of a
+     * squaring that is still needed -- routes to the bigint path. */
+    int64_t res = 1;
+    int64_t b = base;
     while (exp > 0) {
         if (exp % 2 == 1) {
-            res *= b;
-            if (res > INT64_MAX || res < INT64_MIN) {
+            if (ci_mul_i64(res, b, &res)) {
                 *overflow = true;
                 return 0;
             }
         }
         exp /= 2;
         if (exp > 0) {
-            b *= b;   /* |b| <= INT64_MAX here, so |b*b| <= 2^126 (no __int128 wrap) */
-            if (b > INT64_MAX || b < INT64_MIN) {
+            if (ci_mul_i64(b, b, &b)) {
                 *overflow = true;
                 return 0;
             }
         }
     }
-    return (int64_t)res;
+    return res;
 }
 
 /* Split |n| into ascending distinct prime factors. Parallel arrays
@@ -247,9 +243,8 @@ static Expr* power_split_residue(int64_t r, int64_t b_rem, int64_t q) {
 
     int64_t int_part[MAX_P], eff_num[MAX_P], eff_den[MAX_P];
     for (int i = 0; i < npr; i++) {
-        __int128_t prod = (__int128_t)exps[i] * (__int128_t)b_rem;
-        if (prod > INT64_MAX) return NULL;
-        int64_t num = (int64_t)prod;
+        int64_t num;
+        if (ci_mul_i64(exps[i], b_rem, &num)) return NULL;
         int_part[i] = num / q;
         int64_t rem = num - int_part[i] * q;
         if (rem == 0) {
@@ -2468,11 +2463,10 @@ Expr* builtin_power(Expr* res) {
                 Expr* sign_exp;
                 {
                     /* careful with int64 overflow: imag_count * pp_d. */
-                    __int128_t top = (__int128_t)imag_count * (__int128_t)pp_d;
-                    __int128_t bot = (__int128_t)2 * (__int128_t)qq_d;
-                    if (top >= INT64_MIN && top <= INT64_MAX &&
-                        bot >= INT64_MIN && bot <= INT64_MAX) {
-                        sign_exp = make_rational((int64_t)top, (int64_t)bot);
+                    int64_t top, bot;
+                    if (!ci_mul_i64((int64_t)imag_count, (int64_t)pp_d, &top) &&
+                        !ci_mul_i64(2, (int64_t)qq_d, &bot)) {
+                        sign_exp = make_rational(top, bot);
                     } else {
                         /* overflow guard: bail */
                         if (pos_part) expr_free(pos_part);
@@ -2813,9 +2807,9 @@ rat_imag_fallthrough: ;
             int64_t k_total = 0;
             if (find_min_perfect_base(n_z, b_z, &k_total)) {
                 /* New exponent = k_total * pp_ / qq_; check int64 overflow. */
-                __int128_t kp = (__int128_t)k_total * (__int128_t)pp_;
-                if (kp <= INT64_MAX && kp >= INT64_MIN) {
-                    int64_t new_p = (int64_t)kp;
+                int64_t kp;
+                if (!ci_mul_i64(k_total, (int64_t)pp_, &kp)) {
+                    int64_t new_p = kp;
                     Expr* new_base_e;
                     if (mpz_fits_slong_p(b_z)) {
                         new_base_e = expr_new_integer((int64_t)mpz_get_si(b_z));
