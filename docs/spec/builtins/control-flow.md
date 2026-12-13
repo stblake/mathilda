@@ -1756,3 +1756,18 @@ Out[3]= {1, 4, 9, 16, 25}
 - `HoldAll`, `Protected`. The message goes through the message funnel, so `Quiet[...]` and
   `Off[Assert::asrtf]` silence it and `Check[Assert[False], alt]` returns `alt`. Assertions are
   always on (there is no `$AssertFunction`).
+
+## $RecursionLimit, $IterationLimit
+
+- `$RecursionLimit` (default 1024) bounds evaluation depth. Past it the call
+  that would recurse comes back in `Hold` with `$RecursionLimit::reclim`, once
+  per top-level evaluation.
+- Until that evaluation ends (or a caller that contains the overflow clears
+  it), no user rule -- DownValue, SubValue or UpValue -- fires; builtins still
+  run, so arithmetic, `Throw`/`Catch` and `Check`'s fallback behave normally.
+  This keeps the unwind linear: a memoised `g[n_] := g[n] = g[n-1] + g[n-2]`
+  past the limit used to re-descend from every sibling call (~2^depth calls).
+- `$IterationLimit` (4096) bounds the rewrites of one expression at one level.
+  Hitting it emits `$IterationLimit::itlim` through the message funnel (`Quiet`
+  silences it, `Check` sees it) and returns the unfinished expression in
+  `Hold`, so nothing re-runs it.

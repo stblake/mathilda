@@ -4408,7 +4408,7 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                     if (!sdef) sdef = symtab_lookup(inner->data.symbol.name);
                 }
 #if UP_VALUES
-                if (symtab_up_value_count) {
+                if (symtab_up_value_count && !eval_overflow) {   /* see ovf_no_rules */
                     Expr* up = apply_up_values(res);
                     if (up) {
                         expr_free(res);
@@ -4428,7 +4428,7 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                         return dv;
                     }
                 }
-                if (sdef && sdef->sub_values) {
+                if (sdef && sdef->sub_values && !eval_overflow) {   /* see ovf_no_rules */
                     Expr* sub = apply_sub_values(sdef, res);
                     if (sub) {
                         expr_free(res);
@@ -4512,8 +4512,22 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                     dep_outer_log0 = g_dep_frame_log0;
                     g_dep_frame_log0 = g_dep_log_n;
                 }
+                /* Past $RecursionLimit (the sticky eval_overflow, cleared at
+                 * the next top-level evaluation or by a caller that contains
+                 * the overflow): no user rule fires.  Unwinding, every
+                 * enclosing frame still evaluates its remaining arguments, and
+                 * each of those siblings used to recurse back down to the limit
+                 * through the same rules -- an argument held at the limit,
+                 * g[Hold[19 - 1]], is a fresh memo key that never reaches a
+                 * base case, so the memoised g[n_] := g[n] = g[n-1] + g[n-2]
+                 * explored ~2^depth calls after the message (g[540]: minutes,
+                 * gigabytes).  Builtins still run, so arithmetic, Throw and
+                 * Check's fallback behave as before.  The decline is tainted
+                 * so no dependency certificate or no-fire memo records it. */
+                const bool ovf_no_rules = eval_overflow;
+                if (ovf_no_rules) g_eval_dep_taint = true;
                 Expr* up = NULL;
-                if (!nofire) {
+                if (!nofire && !ovf_no_rules) {
 #if UP_VALUES
                 /* 3b. UpValues fire BEFORE the enclosing head's DownValues and
                  * builtin (Withoff). HoldAllComplete suppresses them; HoldAll does
@@ -4532,7 +4546,7 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                 }
 #endif
                 }
-                Expr* down = (up || nofire) ? NULL : apply_down_values_def(hdef, res);
+                Expr* down = (up || nofire || ovf_no_rules) ? NULL : apply_down_values_def(hdef, res);
                 if (dep_frame) {
                     /* A message a builtin emitted from C is an effect a reused
                      * verdict would no longer produce. */

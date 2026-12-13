@@ -80,6 +80,35 @@ static void test_guard_agrees_under_trace(void) {
                    "{True, False}", 0);
 }
 
+/* Past the limit no user rule fires until the overflow is cleared, so the
+ * unwind is linear.  The memoised Fibonacci used to explode after the
+ * message: an argument held at the limit (g[Hold[19 - 1]]) is a fresh memo
+ * key that never reaches a base case, and every sibling evaluation on the way
+ * up recursed back down to the limit through it -- ~2^depth calls (g[540] at
+ * the default limit: minutes and gigabytes).  Builtins keep working in the
+ * same evaluation, and the next top-level evaluation starts clean. */
+static void test_memoised_recursion_unwinds_linearly(void) {
+    assert_eval_eq("$RecursionLimit = 40", "40", 0);
+    assert_eval_eq("Clear[g]; g[0] = 0; g[1] = 1; g[n_] := g[n] = g[n-1] + g[n-2];", "Null", 0);
+    assert_eval_eq("r = Quiet[g[200]]; Length[DownValues[g]] < 300", "True", 0);
+    assert_eval_eq("Quiet[LeafCount[r] < 5000]", "True", 0);
+    assert_eval_eq("Quiet[g[300]; 1 + 1]", "2", 0);
+    assert_eval_eq("Clear[ff]; ff[n_] := ff[n + 1] + 1; Quiet[Check[ff[1], 2 + 3]]", "5", 0);
+    assert_eval_eq("Quiet[Catch[ff[1]; Throw[7]]]", "7", 0);
+    assert_eval_eq("$RecursionLimit = 1024", "1024", 0);
+    assert_eval_eq("Clear[g]; g[0] = 0; g[1] = 1; g[n_] := g[n] = g[n-1] + g[n-2]; g[100]",
+                   "354224848179261915075", 0);
+}
+
+/* The $IterationLimit message goes through the message funnel: Quiet
+ * silences it and Check sees it.  The unfinished expression is returned in
+ * Hold, as at $RecursionLimit. */
+static void test_iteration_limit_message_is_checkable(void) {
+    assert_eval_eq("Clear[it]; it[n_] := it[n + 1]; Check[it[1], \"caught\"]", "\"caught\"", 0);
+    /* the unfinished expression comes back held, so nothing re-runs it */
+    assert_eval_eq("Head[Quiet[it[1]]]", "Hold", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -90,6 +119,8 @@ int main(void) {
     TEST(test_below_minimum_is_rejected);
     TEST(test_guard_fires_at_user_limit);
     TEST(test_guard_agrees_under_trace);
+    TEST(test_memoised_recursion_unwinds_linearly);
+    TEST(test_iteration_limit_message_is_checkable);
 
     printf("All $RecursionLimit tests passed!\n");
     symtab_clear();
