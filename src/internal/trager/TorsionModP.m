@@ -166,8 +166,9 @@ orderModPWith[ctx_Association, mk_, gp_Association] := Module[
     J = idealTimes[Fp, Bm, J, I]];
   M];
 
-goodPrimes::usage = "goodPrimes[ctx, k] is a list of k distinct good primes (as goodPrime records) for the component ctx, smallest first. The search is unbounded: a positive density of primes is good (Chebotarev).";
-goodPrimes[ctx_Association, k_Integer] := Module[{found = {}, p = 2, gp},
+goodPrimes::usage = "goodPrimes[ctx, k] is a list of k distinct good primes (as goodPrime records) for the component ctx, smallest first. It ends: every condition goodPrime tests fails at finitely many primes (divisors of fixed nonzero numbers) or holds on a set of primes of positive density (a degree-1 prime of the constant field and of the residue field above it: Chebotarev), once every datum is reduced by the one homomorphism gfConstRoot fixes (canonical constant field, gfMod reducing every element of it). tragerOption[\"GoodPrimeSearchMax\"] primes without k good ones is therefore an invariant failure (internal goodPrimeSearchBound), never an endless loop.";
+tragerOption["GoodPrimeSearchMax"] = 20000;
+goodPrimes[ctx_Association, k_Integer] := Module[{found = {}, p = 2, gp, tried = 0},
   (* Reduction mod p is defined here for data over Q or a number field Q(t)/mu.
      A literal I (the constant field Q(i), Bronstein Phase 4.1) has no image
      modulo p = 3 mod 4 and gfMod would reduce it meaninglessly -- a false
@@ -175,9 +176,13 @@ goodPrimes[ctx_Association, k_Integer] := Module[{found = {}, p = 2, gp},
      mod p, such data is refused, never reduced. *)
 
   (* All but finitely many primes have good reduction except for the root   *)
-  (* condition on the residue field, which a positive density of primes     *)
-  (* meets (Chebotarev): the search ends, and needs no bound.               *)
+  (* conditions on the constant and residue fields, which a positive        *)
+  (* density of primes meets (Chebotarev): the search ends.  The bound is    *)
+  (* defensive: reaching it means some datum is not reduced by the one      *)
+  (* homomorphism (a bug), reported as such instead of looping forever.     *)
   While[Length[found] < k,
+    If[++tried > tragerOption["GoodPrimeSearchMax"],
+      throwInternal["goodPrimeSearchBound", <|"primesTried" -> tried - 1, "lastPrime" -> p, "found" -> Length[found]|>]];
     p = NextPrime[p];
     gp = goodPrime[ctx, p];
     tragerVerbose[2, "goodPrime " <> ToString[p], If[gp === None, "bad reduction (skipped)", "good"]];

@@ -889,8 +889,14 @@ constantLinearSplit[f0_, f_, x_Symbol, method_String] := Module[
   If[tragerFailQ[cf] || !AssociationQ[cf], Return[None, Module]];
   g = cf["g"]; mu = cf["mu"]; d = Exponent[mu, g];
   If[d <= 1, Return[None, Module]];
+  (* every constant atom in g: the generators by their representations, any
+     other atom (2^(2/3) beside the canonical generator 2^(1/3),
+     canonicalRadicalGenerators) by constToPoly; an atom left over would make
+     a coordinate carry it, and the split recurse on itself *)
   fg = (f /. Complex[a_, b_] :> a + b (I /. cf["reps"])) /. cf["reps"];
-  If[!FreeQ[fg, Alternatives @@ gens] || !FreeQ[fg, _Complex], Return[None, Module]];
+  fg = Quiet[catchTrager[fg /. c : (_Power | _Root)?tragerConstAtomQ :> constToPoly[c, cf["theta"], g]]];
+  If[tragerFailQ[fg] || !FreeQ[fg, Alternatives @@ gens] || !FreeQ[fg, _Complex] ||
+     !FreeQ[fg, (_Power | _Root)?tragerConstAtomQ], Return[None, Module]];
   tt = Together[fg];
   den = Denominator[tt]; num = Numerator[tt];
   If[!FreeQ[den, g],

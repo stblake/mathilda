@@ -7168,6 +7168,13 @@ add_executable(trager_constants_form_tests test_trager_constants_form.c $<TARGET
 target_include_directories(trager_constants_form_tests PRIVATE ../src)
 add_test(NAME trager_constants_form_tests COMMAND trager_constants_form_tests)
 
+# Trager with algebraic constants, the adversarial-review group C01/C02/C11/C16:
+# canonical constant generators, a bounded good-prime search, arithmetic over
+# Q(constants) in the number field, Integrate::tragerfail, degenerate curves.
+add_executable(trager_constants_fix_tests test_trager_constants_fix.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_constants_fix_tests PRIVATE ../src)
+add_test(NAME trager_constants_fix_tests COMMAND trager_constants_fix_tests fields)
+
 # Root constants without a ToNumberField primitive element (Trager
 # completeness item 3): the coefficient field, Trager's primitive element, the
 # orbit-field Q-basis construction for residues +-gamma.

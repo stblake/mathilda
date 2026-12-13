@@ -339,8 +339,26 @@ extField[t_Symbol, mu_] := If[tragerParams === {}, fieldNF[t, mu, None],
 tragerExtension::usage = "tragerExtension[] is the list of algebraic generators of the constant field in use, for FactorList's Extension option: I when tragerConstantI is True, then tragerAlgConstants.";
 tragerExtension[] := Join[If[TrueQ[tragerConstantI], {I}, {}], tragerAlgConstants];
 
-tragerConstantsOf::usage = "tragerConstantsOf[f] is the list of the radical constants of f: every Power[r, q] with r a rational number and q a non-integer rational (Sqrt[2], 2^(1/3), (-3)^(1/4)), DeleteDuplicates'd; with a general constant field in use (tragerGeneralConstants) every constant atom (tragerConstAtomQ).";
-tragerConstantsOf[f_] := DeleteDuplicates[Cases[{f}, p : (_Power | _Root)?tragerConstAtomQ, Infinity]];
+tragerConstantsOf::usage = "tragerConstantsOf[f] is a generating set of the field of the radical constants of f (every Power[r, q] with r a rational number and q a non-integer rational: Sqrt[2], 2^(1/3), (-3)^(1/4)), canonicalised by canonicalRadicalGenerators: each radical b^(p/q) as b^(1/q), generators the others already give dropped; with a general constant field in use (tragerGeneralConstants) the other constant atoms (tragerConstAtomQ) follow unchanged.";
+tragerConstantsOf[f_] := With[{atoms = DeleteDuplicates[Cases[{f}, p : (_Power | _Root)?tragerConstAtomQ, Infinity]]},
+  Join[canonicalRadicalGenerators[Select[atoms, radicalOfRationalQ]], Select[atoms, !radicalOfRationalQ[#] &]]];
+
+radicalOfRationalQ::usage = "radicalOfRationalQ[c] is True for b^q with b a rational number and q a non-integer rational.";
+radicalOfRationalQ[c_] := Head[c] === Power && Length[c] === 2 && rationalNumberQ[c[[1]]] && Head[c[[2]]] === Rational;
+
+canonicalRadicalGenerators::usage = "canonicalRadicalGenerators[atoms] is a canonical generating set of Q(atoms), atoms radicals b^(p/q) of rationals (radicalOfRationalQ, p/q in lowest terms). (1) Each atom b^(p/q) is replaced by b^(1/q): on the principal branch b^(p/q) = (b^(1/q))^p, and b^(1/q) = (b^(p/q))^s b^t with p s + q t = 1, so the two generate the same field. The evaluator writes 2^(2/3)/2 as 2^(-1/3), so 2^(1/3), 2^(-1/3), 2^(-2/3) all occur as atoms of one integrand: three 'generators' of the cubic field, whose primitive element was then a Root object (Root[-16 + #^3 &, 1]) instead of 2^(1/3), and the reductions through it disagreed (kExactQuoRemainder, no good prime at all, a false certificate; C01). (2) A generator lying in the field of those before it (Sqrt[6] after Sqrt[2], Sqrt[3]; degrees from constFieldDegree, sorted by LeafCount) is dropped. An atom whose b^(1/q) does not stay a radical of a rational (the evaluator writes (-1)^(1/2) as I) is kept as it is. Memoised; parameter-agnostic (constants only).";
+canonicalRadicalGenerators[{}] := {};
+canonicalRadicalGenerators[atoms_List] := canonicalRadicalGenerators[atoms] = Module[{gens, chosen = {}, deg = 1, nd},
+  gens = Map[With[{g = #[[1]]^(1/Denominator[#[[2]]])}, If[radicalOfRationalQ[g], g, #]] &, atoms];
+  gens = SortBy[DeleteDuplicates[gens], {LeafCount, Identity}];
+  If[Length[gens] < 2, Return[gens, Module]];
+  Do[
+    nd = Quiet[catchTrager[constFieldDegree[Append[chosen, g]]]];
+    (* no degree (an invariant: radicals of rationals always have a primitive
+       element): keep the generator *)
+    If[!IntegerQ[nd] || nd > deg, chosen = Append[chosen, g]; If[IntegerQ[nd], deg = nd]],
+    {g, gens}];
+  chosen];
 
 tragerGeneralConstants::usage = "tragerGeneralConstants is True while the constant field of the integrand is a number field that radicals of rationals do not present: nested radicals (Sqrt[1 + Sqrt[2]]), Root objects, AlgebraicNumber (prepareConstantField, Constants.m). It widens the constant atoms (tragerConstAtomQ) from radicals of rationals to every exact algebraic atom of the constant field; False otherwise, so the radical-of-rational pipeline is unchanged.";
 tragerGeneralConstants = False;

@@ -137,7 +137,16 @@ gfConstField[gens_List] := gfConstField[gens] = Module[{nf, gen, g = Unique["Tra
     (* a general constant field (nested radicals, Root objects; Constants.m):
        elements are read back in the tower basis of the generators, not as
        powers of gamma ((1 + Sqrt[2])^(3/2) for Sqrt[1 + Sqrt[2]]^3) *)
-    If[AnyTrue[gens, Function[c, !rationalNumberQ[c] && !MatchQ[c, Power[_?rationalNumberQ, _Rational] | Complex[0, 1]]]],
+    (* and so is a field whose primitive element is no constant of the data
+       but a Root object (no single constant and no small combination of them
+       generates it): read back as powers of gamma its elements are
+       polynomials in that Root object, which is no constant atom
+       (tragerConstAtomQ), so kc and the zero tests no longer saw them as
+       constants -- 2^(1/3), 2^(-1/3), 2^(-2/3) gave gamma =
+       Root[-16 + #^3 &, 1], an ideal whose principality was missed and a
+       FALSE non-elementarity certificate (C01) *)
+    If[AnyTrue[gens, Function[c, !rationalNumberQ[c] && !MatchQ[c, Power[_?rationalNumberQ, _Rational] | Complex[0, 1]]]] ||
+       (Head[gen] === Root && !MemberQ[gens, gen]),
       Append[cf, "render" -> constFieldRender[cf, gens]], cf]]];
 
 constInField::usage = "constInField[c, theta] is ToNumberField[c, theta] (Quiet), memoised: the field layer asks for the same constant atom in the same field at every reduction (an atom of a general constant field that is not a declared generator, (1 + Sqrt[2])^(3/2), reached the qqbar search once per kc call). The key holds only explicit algebraic numbers, never a scratch symbol.";
@@ -226,14 +235,26 @@ gfMod[e_, p_Integer] := Module[{e1 = e},
      refused (goodPrime skips those primes first) *)
   (* radical constants (Phase 4.3b): reduced at the degree-1 prime of the
      constant field chosen by gfConstRoot[p] (one homomorphism for all data) *)
+  (* a Root object is reduced too: an element of the constant field read back
+     through a primitive element that is a Root object (constFieldReadback
+     writes it in theta) is still an element of K, and gfConstImage maps it
+     (ToNumberField against theta).  Left alone, gfModQ treated it as one more
+     variable: the frame root 3 Root[-16 + #^3 &, 1]^2/32 reduced to
+     27 Root[...]^2, never a root of G mod p, and goodPrime rejected every
+     prime (C01, the search never ended) *)
   If[!FreeQ[e1, Power[b_, q_Rational] /; rationalNumberQ[b]] ||
-     (TrueQ[tragerGeneralConstants] && !FreeQ[e1, (_Power | _Root)?tragerConstAtomQ]),
+     (TrueQ[tragerGeneralConstants] && !FreeQ[e1, (_Power | _Root)?tragerConstAtomQ]) ||
+     (tragerAlgConstants =!= {} && !FreeQ[e1, _Root]),
     If[tragerAlgConstants === {},
       (* every entry declares the radical constants of its data
          (TragerIntegrate, TragerIntegrateCurve): an invariant failure
          (formerly TorsionModP:algebraic-constant) *)
       throwInternal["gfModUndeclaredConstant", <|"p" -> p|>]];
-    e1 = e1 /. c : (_Power | _Root)?tragerConstAtomQ :> gfConstImage[c, p]];
+    e1 = e1 /. c : ((_Power | _Root)?tragerConstAtomQ | _Root) :> gfConstImage[c, p]];
+  (* an algebraic number left over (a radical of a non-rational outside a
+     general constant field) has no image: never reduced as a variable *)
+  If[!FreeQ[e1, _Root | Power[b_?NumericQ, _Rational]],
+    throwInternal["gfModUnreducedConstant", <|"p" -> p, "e" -> e1|>]];
   If[!FreeQ[e1, _Complex],
     If[Mod[p, 4] =!= 1,
       (* the callers skip p != 1 mod 4 under Q(i) (goodPrime,
@@ -375,7 +396,9 @@ kZeroQ[F_Association, e_] := kc[F, e] === 0;
 
 kInv::usage = "kInv[F, c] is the inverse of the nonzero scalar c of F. Over Q(theta) it is the Bezout cofactor of c against mu; a zero c is an internal error.";
 kInv[F_Association, c_] := Switch[F["Type"],
-  "Q", If[c === 0, throwInternal["kInvZero"], 1/c],
+  "Q", Which[c === 0, throwInternal["kInvZero"],
+    qConstDataQ[c], With[{cc = kcConstQ[c]}, If[cc === 0, throwInternal["kInvZero"], kcConstQ[1/cc]]],
+    True, 1/c],
   "GF", Module[{cc = gfMod[c, F["p"]]},
     If[cc === 0, throwInternal["kInvZero"], PowerMod[cc, -1, F["p"]]]],
   "NF", Module[{cc = kc[F, c], eg},
@@ -412,7 +435,8 @@ kMonic[F_Association, p_, x_Symbol] := Module[{q = kc[F, p]},
 
 kDivRem::usage = "kDivRem[F, a, b, x] is {q, r} with a = q b + r and deg r < deg b, over F. b must be nonzero.";
 kDivRem[F_Association, a_, b_, x_Symbol] := Switch[F["Type"],
-  "Q", {Expand[PolynomialQuotient[a, b, x]], Expand[PolynomialRemainder[a, b, x]]},
+  "Q", If[qConstDataQ[{a, b}], qConstViaNF[kDivRemNF, {a, b}, x],
+    {Expand[PolynomialQuotient[a, b, x]], Expand[PolynomialRemainder[a, b, x]]}],
   "GF", {gfMod[PolynomialQuotient[gfMod[a, F["p"]], gfMod[b, F["p"]], x, Modulus -> F["p"]], F["p"]],
          gfMod[PolynomialRemainder[gfMod[a, F["p"]], gfMod[b, F["p"]], x, Modulus -> F["p"]], F["p"]]},
   "NF" | "Fn" | "GFq", kDivRemNF[F, a, b, x]];
@@ -432,6 +456,14 @@ kDivRemNF[F_Association, a_, b_, x_Symbol] := Module[
     r = kc[F, r - term bb]];
   {kc[F, q], r}];
 
+qConstDataQ::usage = "qConstDataQ[e] is True when e carries algebraic constant atoms of the constant field in use (tragerConstAtomQ, tragerAlgConstants non-empty): over the field Q these data really live over Q(constants).";
+qConstDataQ[e_] := tragerAlgConstants =!= {} && !FreeQ[e, (_Power | _Root)?tragerConstAtomQ];
+
+qConstViaNF::usage = "qConstViaNF[op, {a, b}, x] is op[K, a, b, x] over K = constNF[] (the constants written in its generator) with every component read back to explicit constants: polynomial arithmetic over Q whose coefficients carry algebraic constants (the field Q with tragerAlgConstants, the radical engine's convention) done in the number field. PolynomialQuotient/PolynomialRemainder over Q treat a constant as an opaque coefficient: a remainder that is zero in Q(constants), -594 - 420 Sqrt[2] - (3462 + 2448 Sqrt[2])/(-3 - 2 Sqrt[2]), came back unreduced (kExactQuoRemainder on y^3 = Sqrt[2] x^3 + 1).";
+qConstViaNF[op_, {a_, b_}, x_Symbol] := With[{K = constNF[]},
+  (* rc, not kc: a coefficient may still carry a constant denominator *)
+  Map[Expand[constFieldReadback[K, #]] &, op[K, Expand[rc[K, a]], Expand[rc[K, b]], x]]];
+
 kQuo::usage = "kQuo[F, a, b, x] is the quotient of a by b over F.";
 kQuo[F_Association, a_, b_, x_Symbol] := First[kDivRem[F, a, b, x]];
 
@@ -449,6 +481,7 @@ kExtGCD[F_Association, a0_, b0_, x_Symbol] := Module[{a = kc[F, a0], b = kc[F, b
     a === 0 && b === 0, {0, 0, 0},
     b === 0, lc = kInv[F, kLC[F, a, x]]; {kc[F, a lc], lc, 0},
     a === 0, lc = kInv[F, kLC[F, b, x]]; {kc[F, b lc], 0, lc},
+    F["Type"] === "Q" && qConstDataQ[{a, b}], qConstViaNF[kExtGCDEuclid, {a, b}, x],
     F["Type"] === "Q",
       eg = PolynomialExtendedGCD[a, b, x];
       g = eg[[1]]; lc = 1/kLC[F, g, x];
