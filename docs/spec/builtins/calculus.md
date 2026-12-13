@@ -4951,6 +4951,10 @@ NIntegrate cross-check refuses `F(b) - F(a)`, those jumps are taken out:
 - a RootSum term is written out over its Root objects first;
 - the corrected value must pass the same cross-check.
 
+The poles of an integrand with `Surd` are located on the principal reading, which has the
+same zero set, so a branch point of a Surd is a breakpoint. There each one-sided limit of F
+is taken on the radical that equals Surd on that side: `u^(1/n)` or `-(-u)^(1/n)`.
+
 `Integrate[x^(1/3)/(1 + x^2), {x, -1, 1}, Method -> "Trager"]` is a complex closed form,
 `0.84048913775570440588 + 0.48525662993421239033 I`, equal to NIntegrate to 30 digits. The
 value is complex because x^(1/3) is the principal root, complex for x < 0. With `Surd[x, 3]`

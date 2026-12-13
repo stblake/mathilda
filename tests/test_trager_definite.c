@@ -36,11 +36,15 @@ int main(void) {
     tr_init();
 
     /* The review's example: a branch point at 0 inside the interval, x^(1/3)
-     * complex (principal) on [-1, 0), and an ArcTan term of F with a pole at
-     * x = (Sqrt[3] - 1)^(3/2) = 0.626...  The value is complex. */
+     * complex (principal) on [-1, 0), and an ArcTan term of F that jumps on the
+     * real line -- at x = (Sqrt[3] - 1)^(3/2) = 0.626... at v0.7090, and at the
+     * branch point 0 itself (ArcTan[1/Sqrt[3] - 2/(Sqrt[3] x^(2/3))], a grid
+     * node where F has no value) since the continuity repair of v0.7096.  The
+     * value is complex. */
     DEF_OK("x^(1/3)/(1 + x^2)", "-1", "1");
     TR_TRUE("Im[N[Integrate[x^(1/3)/(1 + x^2), {x, -1, 1}, Method -> \"Trager\"]]] > 0.48");
-    /* the jump of the Trager answer of x^(1/3)/(1 + x) at x = 2.549... */
+    /* the Trager answer of x^(1/3)/(1 + x) jumped at x = 2.549... at v0.7090
+     * (continuous since v0.7096): the value either way */
     DEF_OK("x^(1/3)/(1 + x)", "0", "5");
     DEF_OK("x^(1/3)/(1 + x)", "1", "7");
     /* no jump inside: the value is F(b) - F(a) as before */
@@ -56,9 +60,11 @@ int main(void) {
     TR_TRUE("Integrate[Surd[x, 3]/(1 + x^2), {x, -1, 1}, Method -> \"Trager\"] == 0");
     /* a branch point inside, where Surd changes sign and the integrand has an
      * integrable singularity (x = -1): located on the principal reading, the
-     * antiderivative taken there by its one-sided limits; plus an ArcTan jump
-     * at -2^(1/3) (first) and -(1/2)^(1/3) (second), each in a term carrying
-     * a constant factor distributed over the sum */
+     * antiderivative taken there by its one-sided limits, each computed on the
+     * radical that equals Surd on that side (nl_surd_side_form) -- since
+     * v0.7096 the second answer's ArcTan jumps exactly there.  The first has an
+     * ArcTan jump at -2^(1/3) in a term whose constant factor multiplies a sum
+     * (distributed before the jump is valued). */
     DEF_OK_REF("1/(x Surd[x^3 + 1, 3])", "1/(x Sign[x^3 + 1] Abs[x^3 + 1]^(1/3))", "-3", "-1/2");
     DEF_OK_REF("1/Surd[x^3 + 1, 3]", "1/(Sign[x^3 + 1] Abs[x^3 + 1]^(1/3))", "-4", "2");
 

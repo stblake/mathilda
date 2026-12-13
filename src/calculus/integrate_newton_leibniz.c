@@ -789,7 +789,72 @@ static bool nl_cut_head_arg_diverges(const Expr* F, Expr* x, Expr* target) {
 }
 
 /* Limit[F, x -> target, Direction -> dir, Assumptions -> as]. */
+/* F with every real root Surd[u, n] of x written, on ONE side of the finite
+ * point `target`, in the radical that equals it there (fix C17): u^(1/n) where
+ * u > 0, -(-u)^(1/n) where u < 0 (n odd), u^(1/n) for an even n (Surd is
+ * defined only where u >= 0).  The sign of u is read just beside the target
+ * on the side of `dir`.  A one-sided limit of F is the one-sided limit of
+ * this form, which the Limit engine knows; Surd itself it does not
+ * (1/Surd[x^3 + 1, 3] at its branch point x = -1).  NULL when F has no Surd
+ * of x, the side is unspecified, or a radicand's sign cannot be read. */
+static Expr* nl_surd_side_form(Expr* F, Expr* x, Expr* target, NLDir dir) {
+    double tv;
+    if (dir == NL_DIR_NONE || !contains_head(F, "Surd") || nl_numeric(target, &tv) != 1)
+        return NULL;
+    double probe = tv + (dir == NL_DIR_ABOVE ? 1.0 : -1.0) * 1e-9 * (1.0 + fabs(tv));
+    /* the Surd nodes of F */
+    Expr* cases = eval_take(mk_fn3("Cases", expr_copy(F),
+        parse_expression("Surd[_, _Integer]"),
+        mk_fn2("List", expr_new_integer(0), mk_sym("Infinity"))));
+    if (!cases || !head_name_is(cases, "List")) { if (cases) expr_free(cases); return NULL; }
+    size_t nc = cases->data.function.arg_count;
+    Expr** rules = malloc((nc ? nc : 1) * sizeof(Expr*));
+    size_t nr = 0;
+    bool ok = true;
+    for (size_t i = 0; i < nc && ok; i++) {
+        Expr* sd = cases->data.function.args[i];
+        Expr* u = sd->data.function.args[0];
+        Expr* n = sd->data.function.args[1];
+        if (!contains_symbol(u, x) || n->type != EXPR_INTEGER || n->data.integer < 2) continue;
+        Expr* uv = eval_take(mk_fn1("N", mk_fn2("ReplaceAll", expr_copy(u),
+                                 mk_fn2("Rule", expr_copy(x), expr_new_real(probe)))));
+        double d;
+        int k = uv ? nl_numeric(uv, &d) : 0;
+        if (uv) expr_free(uv);
+        if (k != 1 || d == 0.0) { ok = false; break; }
+        Expr* rad;
+        Expr* expo = make_rational(1, n->data.integer);
+        if (d > 0.0 || n->data.integer % 2 == 0)
+            rad = mk_fn2("Power", expr_copy(u), expo);
+        else
+            rad = mk_fn2("Times", expr_new_integer(-1),
+                         mk_fn2("Power", mk_fn2("Times", expr_new_integer(-1), expr_copy(u)), expo));
+        rules[nr++] = mk_fn2("Rule", expr_copy(sd), rad);
+    }
+    expr_free(cases);
+    if (!ok || nr == 0) {
+        for (size_t i = 0; i < nr; i++) expr_free(rules[i]);
+        free(rules);
+        return NULL;
+    }
+    Expr* rl = expr_new_function(mk_sym("List"), rules, nr);
+    free(rules);
+    return eval_take(mk_fn2("ReplaceAll", expr_copy(F), rl));
+}
+
+static Expr* nl_limit_raw(Expr* F, Expr* x, Expr* target, NLDir dir, Expr* as);
+
 static Expr* nl_limit(Expr* F, Expr* x, Expr* target, NLDir dir, Expr* as) {
+    Expr* Fs = nl_surd_side_form(F, x, target, dir);
+    if (Fs) {
+        Expr* r = nl_limit_raw(Fs, x, target, dir, as);
+        expr_free(Fs);
+        return r;
+    }
+    return nl_limit_raw(F, x, target, dir, as);
+}
+
+static Expr* nl_limit_raw(Expr* F, Expr* x, Expr* target, NLDir dir, Expr* as) {
     Expr* rule = mk_fn2("Rule", expr_copy(x), expr_copy(target));
     Expr* call;
     if (dir == NL_DIR_NONE && !as) {
@@ -1705,9 +1770,24 @@ static bool nl_scan_jumps(Expr* F, Expr* f, Expr* x, double l, double r,
     double* gv = malloc((size_t)(4 * (NL_JUMP_GRID + 1) + 2 * NL_JUMP_GRID) * sizeof(double));
     double *Fr = gv, *Fi = Fr + NL_JUMP_GRID + 1, *fr = Fi + NL_JUMP_GRID + 1,
            *fi = fr + NL_JUMP_GRID + 1, *mr = fi + NL_JUMP_GRID + 1, *mi = mr + NL_JUMP_GRID;
-    for (int j = 0; j <= NL_JUMP_GRID && ok; j++)
-        ok = nl_cplx_at(F, x, t[j], &Fr[j], &Fi[j]) && nl_cplx_at(f, x, t[j], &fr[j], &fi[j]) &&
-             (j == NL_JUMP_GRID || nl_cplx_at(f, x, 0.5 * (t[j] + t[j + 1]), &mr[j], &mi[j]));
+    /* a node where F or f has no value (a node landing on the pole of an
+     * ArcTan's argument, which is where a jump sits: x = 0 for
+     * ArcTan[1/Sqrt[3] - 2/(Sqrt[3] x^(2/3))]) is moved a little inside its
+     * cell; the nodes stay increasing */
+    for (int j = 0; j <= NL_JUMP_GRID && ok; j++) {
+        bool got = false;
+        for (int k = 0; k < 4 && !got; k++) {
+            if (k > 0) t[j] += span * 1e-7 * k / NL_JUMP_GRID;
+            got = nl_cplx_at(F, x, t[j], &Fr[j], &Fi[j]) && nl_cplx_at(f, x, t[j], &fr[j], &fi[j]);
+        }
+        ok = got;
+    }
+    for (int j = 0; j < NL_JUMP_GRID && ok; j++) {
+        bool got = false;
+        for (int k = 0; k < 4 && !got; k++)
+            got = nl_cplx_at(f, x, t[j] + (t[j + 1] - t[j]) * (0.5 + 1e-6 * k), &mr[j], &mi[j]);
+        ok = got;
+    }
     for (int j = 0; j < NL_JUMP_GRID && ok; j++) {
         double h = t[j + 1] - t[j];
         double dre = (Fr[j + 1] - Fr[j]) - h * (fr[j] + 4.0 * mr[j] + fr[j + 1]) / 6.0;
@@ -1717,8 +1797,14 @@ static bool nl_scan_jumps(Expr* F, Expr* f, Expr* x, double l, double r,
         double u = t[j], v = t[j + 1];
         for (int it = 0; it < 200 && v - u > 1e-13 * (1.0 + fabs(u)); it++) {
             double m = 0.5 * (u + v), d1r, d1i, d2r, d2i;
-            if (!nl_cell_disc(F, f, x, u, m, &d1r, &d1i) ||
-                !nl_cell_disc(F, f, x, m, v, &d2r, &d2i)) { ok = false; break; }
+            bool got = false;
+            /* the midpoint moved off a point where F or f has no value */
+            for (int k = 0; k < 4 && !got; k++) {
+                m = u + (v - u) * (0.5 - 0.01 * k);
+                got = nl_cell_disc(F, f, x, u, m, &d1r, &d1i) &&
+                      nl_cell_disc(F, f, x, m, v, &d2r, &d2i);
+            }
+            if (!got) { ok = false; break; }
             if (hypot(d1r, d1i) >= hypot(d2r, d2i)) v = m; else u = m;
         }
         if (!ok) break;
