@@ -120,9 +120,31 @@ static void test_complex_biquadratic_residues(void) {
     TR_TRUE("With[{f = 1/((1 + x^2) Sqrt[x + 2])}, With[{r = prRun[f]},"
             " AllTrue[{{-1.9, -1.}, {-1., 0.3}, {0.3, 2.}, {2., 9.}},"
             "   Abs[N[(r /. x -> #[[2]]) - (r /. x -> #[[1]])] - NIntegrate[f, {x, #[[1]], #[[2]]}]] < 10^-8 &]]]");
-    /* a cube root of a complex number (the casus irreducibilis: no real
-     * radical form) is left as a RootSum */
-    TR_TRUE("With[{f = 1/((1 + x^2) (x + 2)^(1/3))}, With[{r = prRun[f]}, prOK[f, r]]]");
+}
+
+/* C06 follow-up: the RootSums the C06 sweep left.  (a) Cube roots of a complex
+ * w = A + I B (the casus irreducibilis: no real radical form) by the angle,
+ * rho (Cos[t] + I Sin[t]), t = (Arg[w] + 2 Pi j)/3, with the body reduced by
+ * de Moivre (trigKthRoots, RootSumPresent.m).  (b) Quartics in #^2 split over
+ * Q(Sqrt[2]): the body reduced modulo the factor before the nested radicals
+ * are substituted (algRoot); the explicit sum ran past buildTime[] before.
+ * Real, verified, continuous on the real domain.  Leaf bounds well above the
+ * measured sizes (293-1110 for (a), 807-1122 for (b)). */
+static void test_casus_irreducibilis_and_quartics(void) {
+    TR_TRUE("LoadModule[\"algebraic/RootSumPresent.m\"]");
+    TR_TRUE("AllTrue[{1/((1 + x^2) (x + 2)^(1/3)), 1/((x^2 + x + 1) (2 x - 1)^(1/3)), 1/((1 + x^2) (1 - x)^(1/3)),"
+            " 1/((x^4 + 1) Sqrt[x + 3])},"
+            " Function[f, With[{r = prRun[f]}, prOK[f, r] && FreeQ[r, RootSum | Complex] && LeafCount[r] < 2500 &&"
+            "   RootSumPresent`RealJumps[f, r, x] === {}]]]");
+    /* the angle form: the constants are Cos and Sin of (ArcTan[2] + 2 Pi j)/3 */
+    TR_TRUE("With[{r = prRun[1/((1 + x^2) (x + 2)^(1/3))]}, !FreeQ[r, Cos[ArcTan[2]/3]] && !FreeQ[r, Sin[ArcTan[2]/3]]]");
+    /* F(b) - F(a) against NIntegrate on the real domain x > -2 */
+    TR_TRUE("With[{f = 1/((1 + x^2) (x + 2)^(1/3))}, With[{r = prRun[f]},"
+            " AllTrue[{{-1.9, -1.}, {-1., 0.3}, {0.3, 2.}, {2., 9.}},"
+            "   Abs[N[(r /. x -> #[[2]]) - (r /. x -> #[[1]])] - NIntegrate[f, {x, #[[1]], #[[2]]}]] < 10^-8 &]]]");
+    /* ExplicitRoots outside the pass still returns the roots written out */
+    TR_TRUE("With[{rs = RootSumPresent`ExplicitRoots[1 + 4608 z^4 + 49152 z^6 + 5373952 z^8, z]}, Length[rs] === 8 &&"
+            " FreeQ[rs, RootSumPresent`Private`algRoot] && AllTrue[rs, Abs[N[1 + 4608 #^4 + 49152 #^6 + 5373952 #^8, 30]] < 10^-20 &]]");
 }
 
 /* Adversarial C14: a coefficient that is a polynomial in the primitive element
@@ -164,6 +186,7 @@ int main(void) {
     TC_TIMED(test_verified_or_kept);
     TC_TIMED(test_real_logands);
     TC_TIMED(test_complex_biquadratic_residues);
+    TC_TIMED(test_casus_irreducibilis_and_quartics);
     TC_TIMED(test_root_constants_radical);
     TC_TIMED(test_perfect_power_radicals);
     printf("trager_presentation: %d assertions passed\n", tr_assertions);

@@ -207,6 +207,10 @@ constTime[] := 0.5;
 $tidyMemo = None;
 tidyConst[c_] := Which[
   AtomQ[c] || LeafCount[c] <= 4 || !NumericQ[c], c,
+  (* the angles of trigKthRoots: Cos[t] of the casus irreducibilis has no     *)
+  (* smaller spelling, and RootReduce/Simplify on it spent 3 s of a 6.6 s     *)
+  (* presentation (1/((x^2 + 1) (x + 2)^(1/3)))                              *)
+  !FreeQ[c, Cos | Sin], c,
   AssociationQ[$tidyMemo], With[{m = Lookup[$tidyMemo, Key[c], None]},
     (* a tidied constant is its own tidy form: the next round of TidyConstants  *)
     (* meets it again as a product and would simplify it afresh (1.3 s of the   *)
@@ -480,14 +484,52 @@ ExplicitRoots[p_, z_Symbol, v_Integer] := Module[{e, k, cl, d, ws, rs},
                 Length[cl] === 3 && IntegerQ[Log[2, k]] && AllTrue[cl, rationalQ],
                   complexKthRoots[tidyConst[-cl[[2]]/(2 cl[[3]])], tidyConst[Together[(w + cl[[2]]/(2 cl[[3]]))/I]],
                     tidyConst[Sqrt[cl[[1]]/cl[[3]]]], k],
+                (* k odd: the casus irreducibilis, by the angle (trigKthRoots) *)
+                Length[cl] === 3 && OddQ[k] && AllTrue[cl, rationalQ],
+                  trigKthRoots[-cl[[2]]/(2 cl[[3]]), Together[(w + cl[[2]]/(2 cl[[3]]))/I], cl[[1]]/cl[[3]], k],
                 True, None]]] /@ ws},
       If[MemberQ[kr, None], Return[None], Join @@ kr]]];
   (* a work guard, not a size veto: a root that stays a large nested radical   *)
   (* (the roots in z^k of a trinomial with large coefficients) puts constants  *)
   (* into every logand on which Together and the combination pass run inside  *)
   (* calls the CPU budget cannot interrupt; left as a RootSum (with formal     *)
-  (* radicals, rootMaxLeaves[] bounds the constant beside them)               *)
-  If[!FreeQ[rs, None] || Max[LeafCount /@ rs] > If[ListQ[$radicals], 2, 1] rootMaxLeaves[], None, rs]];
+  (* radicals, rootMaxLeaves[] bounds the constant beside them).  A trigRoot  *)
+  (* counts by its modulus: its angle is one atom of each Cos and Sin         *)
+  If[!FreeQ[rs, None] || Max[LeafCount /@ (rs /. trigRoot[r_, __] :> r)] > If[ListQ[$radicals], 2, 1] rootMaxLeaves[], None, rs]];
+
+(* ---- the casus irreducibilis: k-th roots of a complex number, k odd ------ *)
+(* A root w = A + I B (A, B rational, B != 0) of c2 w^2 + c1 w + c0 in w = z^k, *)
+(* k odd, has k-th roots whose real and imaginary parts are roots of           *)
+(* irreducible polynomials with only real roots (for k = 3, the cubic          *)
+(* 4 c^3 - 3 c = cos(phi)): no real radical form exists, and a form with Root  *)
+(* objects ran to 6531 leaves (C06).  By the angle phi = Arg[w] instead:       *)
+(*   z_j = rho (Cos[t_j] + I Sin[t_j]),  t_j = (phi + 2 Pi j)/k,  rho^(2k) = c0/c2 *)
+(* (|w|^2 = w w-bar = c0/c2), an identity.  The root is returned as the inert  *)
+(* trigRoot[rho, t_j, w, k] and written out by expandTrigRoots once the body  *)
+(* of the RootSum is applied: z^n = w^Quotient[n, k] z^Mod[n, k], and          *)
+(* z^m = rho^m (Cos[m t_j] + I Sin[m t_j]) for 0 <= m < k (de Moivre).  So the *)
+(* logand is linear in Cos and Sin of multiples of t_j, real atoms for the    *)
+(* real form (complexSplit), and no power of Cos is ever expanded (writing     *)
+(* z^5 out as (rho (Cos + I Sin))^5 gave 4322 leaves on                        *)
+(* 1/((x^2 + 1) (x + 2)^(1/3)), the reduced form 10x fewer).  The conjugate    *)
+(* root w-bar has the conjugate angles.  The answer is verified as usual.     *)
+(* The angle is kept as {s, phi0, j}: t_j = s (phi0 + 2 Pi j)/k with          *)
+(* phi0 = Arg[A + I |B|] in (0, Pi) and s = Sign[B], so the roots of w-bar are  *)
+(* the conjugates of those of w term by term (Cos[-a] = Cos[a]) and the real   *)
+(* form meets each conjugate pair in the same spelling; m t_j is written       *)
+(* s (m phi0/k + 2 Pi Mod[m j, k]/k), reduced modulo 2 Pi.                    *)
+trigKthRoots[A_, B_, m2_, k_Integer] := Module[{phi0, rho, s = realSign[B]},
+  If[!rationalQ[A] || s === None || !rationalQ[m2] || m2 <= 0, Return[None]];
+  phi0 = ArcTan[A, s[[2]]];
+  If[!FreeQ[phi0, ArcTan[_, _]], Return[None]];
+  rho = If[ListQ[$radicals] && TrueQ[$formal], formalRoot[m2, 2 k], tidyConst[m2^(1/(2 k))]];
+  Table[inertRoot[trigRoot[rho, {s[[1]], phi0, j}, A + I B, k]], {j, 0, k - 1}]];
+expandTrigRoots[e_] := If[FreeQ[e, trigRoot], e,
+  e /. {Power[trigRoot[r_, t_, w_, k_], n_Integer] :> trigPower[r, t, w, k, n],
+        trigRoot[r_, t_, w_, k_] :> trigPower[r, t, w, k, 1]}];
+trigPower[r_, {s_, phi0_, j_}, w_, k_, n_Integer] := With[{q = Floor[n/k], m = Mod[n, k]},
+  Expand[w^q] r^m If[m === 0, 1,
+    With[{a = m phi0/k + 2 Pi Mod[m j, k]/k}, Cos[a] + I s Sin[a]]]];
 
 (* The k distinct k-th roots of the complex number w = A + I B (A, B real,      *)
 (* B != 0, m = |w| > 0), k a power of two, by repeated half angles: a square   *)
@@ -520,7 +562,7 @@ $halfAngle = False;  (* set when complexKthRoots wrote roots of the candidate be
 (* of B), |w| = Sqrt[c/a] for the factor a w^2 + b w + c: real constants and  *)
 (* I, which the real form separates.  None when no field splits p.            *)
 abelianTime[] := 0.5;       (* CPU seconds for factoring over one field *)
-abelianRoots[p_, z_Symbol, k_Integer] := Module[{w = Unique["aw"], pw, d, sqf, gs, fl = None, ws = {}, cl},
+abelianRoots[p_, z_Symbol, k_Integer] := Module[{w = Unique["aw"], pw, d, sqf, gs, fl = None, ws = {}, cl, pq},
   cl = CoefficientList[p, z][[1 ;; -1 ;; k]];
   pw = cl . (w^Range[0, Length[cl] - 1]);
   d = Discriminant[pw, w];
@@ -549,14 +591,57 @@ abelianRoots[p_, z_Symbol, k_Integer] := Module[{w = Unique["aw"], pw, d, sqf, g
                     True, With[{B = tidyConst[Sqrt[sd[[2]]]/(2 Abs[a2])], m = tidyConst[Sqrt[a0/a2]]},
                       ws = Join[ws, {{A, B, m}, {A, -B, m}}]]]]]]]],
     {fac, fl}];
-  (* w real: {w, 0}; complex: {A, B, |w|} *)
+  (* w real: {w, 0, q}; complex: {A, B, |w|, q} *)
+  ws = MapThread[Append, {ws, Join @@ (Table[#[[1]], {Exponent[#[[1]], w]}] & /@ fl)}];
+  (* these nested radicals are not tidied (tidyConst): Simplify on one takes  *)
+  (* 0.1-0.3 s whatever its CPU limit, and the answer's constants are tidied  *)
+  (* again at the end (TidyConstants)                                        *)
+  pq[c_] := pq[c] = With[{c1 = Together[c]},
+    If[ListQ[$radicals] && TrueQ[$formal],
+      With[{rc = rationalContent[c1]}, tidyConst[Sqrt[rc]] formalRadical[Expand[c1/rc], 2]],
+      Sqrt[c1]]];
   Join @@ (Function[wr, Which[
-      k === 1 && Length[wr] === 2, {wr[[1]]},
-      k === 1, {wr[[1]] + I wr[[2]]},
-      Length[wr] === 2, With[{rs = realSign[wr[[1]]]}, If[rs === None, Return[None, Module],
+      k === 1 && Length[wr] === 3, {wr[[1]]},
+      k === 1, {inertRoot[algRoot[wr[[1]] + I wr[[2]], wr[[1]] + I wr[[2]], wr[[4]], w, 1]]},
+      Length[wr] === 3, With[{rs = realSign[wr[[1]]]}, If[rs === None, Return[None, Module],
         With[{r = sqrtConst[rs[[2]]]}, If[rs[[1]] === 1, {r, -r}, {I r, -I r}]]]],
-      True, With[{P = sqrtConst[tidyConst[(wr[[3]] + wr[[1]])/2]], Q = Sign[N[wr[[2]]]] sqrtConst[tidyConst[(wr[[3]] - wr[[1]])/2]]},
-        {P + I Q, -P - I Q}]]] /@ ws)];
+      (* P and Q once per conjugate pair (sqrtConst of a nested radical is    *)
+      (* ~0.5 s: four of them were most of the 3.7 s spent here on           *)
+      (* 1/((x^4 + 1) Sqrt[x + 3]), past buildTime[])                         *)
+      True, With[{P = pq[(wr[[3]] + wr[[1]])/2], Q = Sign[N[wr[[2]]]] pq[(wr[[3]] - wr[[1]])/2]},
+        (* the body is reduced modulo z^2 = w and q(w) = 0 before the nested  *)
+        (* radicals are substituted (expandInertRoots)                         *)
+        inertRoot[algRoot[#, wr[[1]] + I wr[[2]], wr[[4]], w, 2]] & /@ {P + I Q, -P - I Q}]]] /@ ws)];
+
+(* ---- the body of a RootSum at an inert root ------------------------------- *)
+(* algRoot[z, w, q, W, k]: the root z of the factor q(W) (degree <= 2 over a   *)
+(* quadratic field, abelianRoots) of the residue polynomial in W = z^k, k = 1  *)
+(* or 2, with z and w = z^k written in nested real radicals.  Substituted into *)
+(* a body of degree 7 in z (the logand of 1/((x^4 + 1) Sqrt[x + 3])), the      *)
+(* powers of the nested radicals were expanded before anything reduced them,  *)
+(* and the explicit sum did not finish within buildTime[].  So the body is     *)
+(* first reduced as a polynomial in Z: modulo Z^k - W, then each coefficient  *)
+(* modulo q(W) -- exact at the root, where both vanish -- leaving a + b Z with  *)
+(* a, b linear in W; only then are W and Z written out.                       *)
+(* trigRoot (trigKthRoots) by de Moivre, as above.                            *)
+expandInertRoots[e_] := expandAlgRoots[expandTrigRoots[e]];
+(* The wrappers are seen by ExplicitRootSum alone ($inertRoots); a caller of  *)
+(* ExplicitRoots gets the roots written out.                                  *)
+$inertRoots = False;
+inertRoot[r_] := Which[TrueQ[$inertRoots], r, Head[r] === algRoot, r[[1]], True, expandInertRoots[r]];
+expandAlgRoots[e_] := If[FreeQ[e, algRoot], e,
+  Fold[Function[{ex, r}, Module[{Z = Unique["az"], W = r[[4]], red, logs, tmps, e1},
+      red[p_] := With[{t = Together[p]}, redPoly[Numerator[t]]/redPoly[Denominator[t]]];
+      redPoly[p_] := Module[{a = If[r[[5]] === 2, PolynomialRemainder[Expand[p], Z^2 - W, Z], Expand[p] /. Z -> W]},
+        a = Collect[Expand[a], Z];
+        Expand[Total[Function[i, Expand[PolynomialRemainder[Coefficient[a, Z, i], r[[3]], W]] Z^i] /@ {0, 1}]]];
+      e1 = ex /. r -> Z;
+      e1 = e1 /. Log[u_] /; !FreeQ[u, Z] :> Log[red[u]];
+      logs = DeleteDuplicates[Cases[e1, Log[_], {0, Infinity}]];
+      tmps = Table[Unique["al"], {Length[logs]}];
+      e1 = (red[e1 /. Thread[logs -> tmps]] /. Thread[tmps -> logs]);
+      e1 /. {Z -> r[[1]], W -> r[[2]]}]],
+    e, DeleteDuplicates[Cases[e, _algRoot, {0, Infinity}]]]];
 (* the square root of a positive real constant: a formal radical inside the    *)
 (* pass (formal mode), else written out and tidied                            *)
 sqrtConst[c_] := If[rationalQ[c] || !ListQ[$radicals] || !TrueQ[$formal], tidyConst[Sqrt[c]],
@@ -579,10 +664,10 @@ ExplicitRootSum[rs : RootSum[q_, body_], v_Integer] := Module[{z = Unique["z"], 
     param, Select[FactorList[Numerator[Together[p]]], !FreeQ[#[[1]], z] &],
     FreeQ[p, Complex | Power[_, _Rational]], Select[FactorList[p], !FreeQ[#[[1]], z] &],
     True, {{p, 1}}];
-  Do[rts = ExplicitRoots[fac[[1]], z, v];
+  Do[rts = Block[{$inertRoots = True}, ExplicitRoots[fac[[1]], z, v]];
      (* a factor without spelling v takes its first spelling *)
-     If[rts === $Failed, rts = If[v === 1, None, ExplicitRoots[fac[[1]], z, 1]], If[v > 1, seen = True]];
-     rts = If[ListQ[rts], fac[[2]] Total[body /@ rts], None];
+     If[rts === $Failed, rts = If[v === 1, None, Block[{$inertRoots = True}, ExplicitRoots[fac[[1]], z, 1]]], If[v > 1, seen = True]];
+     rts = If[ListQ[rts], fac[[2]] Total[expandInertRoots[body[#]] & /@ rts], None];
      (* every factor with explicit roots is written out, whatever the size of *)
      (* its explicit sum (no size veto: a real form beats a RootSum)          *)
      If[rts === None, keep = keep fac[[1]]^fac[[2]], done += rts],
