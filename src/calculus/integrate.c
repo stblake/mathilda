@@ -579,6 +579,60 @@ static Expr* try_invtrig_sawtooth(Expr* f, Expr* x) {
     return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ c, G }, 2));
 }
 
+/* Does f hold Abs / Sign / Max / Min of an x-dependent argument? */
+static bool irs_has_step_head(const Expr* f, const Expr* x) {
+    if (!f || f->type != EXPR_FUNCTION) return false;
+    if ((head_is(f, SYM_Abs) || head_is(f, SYM_Sign) || head_is(f, SYM_Max) ||
+         head_is(f, SYM_Min)) && saw_has(f, x)) return true;
+    for (size_t i = 0; i < f->data.function.arg_count; i++)
+        if (irs_has_step_head(f->data.function.args[i], x)) return true;
+    return false;
+}
+
+static bool option_lhs_is(Expr* opt, const char* sym);
+static int g_irs_depth = 0;   /* re-entry guard (registered unwind counter) */
+
+/* Integrate[f, x, opts...] with f holding a step head and x provably real
+ * under the Assumptions option and $Assumptions. */
+static bool integrate_real_step_rewrite_due(const Expr* res, const Expr* f, const Expr* x) {
+    if (g_irs_depth > 0 || x->type != EXPR_SYMBOL || !irs_has_step_head(f, x)) return false;
+    Expr* as = expr_new_symbol("$Assumptions");
+    for (size_t t = 2; t < res->data.function.arg_count; t++) {
+        Expr* opt = res->data.function.args[t];
+        if (option_lhs_is(opt, SYM_Assumptions))
+            as = expr_new_function(expr_new_symbol(SYM_And),
+                     (Expr*[]){ as, expr_copy(opt->data.function.args[1]) }, 2);
+    }
+    Expr* q = eval_and_free(expr_new_function(expr_new_symbol("Refine"), (Expr*[]){
+        expr_new_function(expr_new_symbol("Element"), (Expr*[]){ expr_copy((Expr*)x),
+                          expr_new_symbol("Reals") }, 2), as }, 2));
+    bool real = q && q->type == EXPR_SYMBOL && q->data.symbol.name == SYM_True;
+    if (q) expr_free(q);
+    return real;
+}
+
+/* f with the step heads written with UnitStep, integrated; NULL unless the
+ * integral closes free of the step heads' unevaluated Integrate. */
+static Expr* integrate_real_step_rewrite(Expr* f, Expr* x) {
+    Expr* rules = parse_expression(
+        "{Abs[Integrate`IRSu_] :> Integrate`IRSu (2 UnitStep[Integrate`IRSu] - 1), "
+        "Sign[Integrate`IRSu_] :> 2 UnitStep[Integrate`IRSu] - 1, "
+        "Max[Integrate`IRSa_, Integrate`IRSb_] :> Integrate`IRSa + "
+        "(Integrate`IRSb - Integrate`IRSa) UnitStep[Integrate`IRSb - Integrate`IRSa], "
+        "Min[Integrate`IRSa_, Integrate`IRSb_] :> Integrate`IRSa + "
+        "(Integrate`IRSb - Integrate`IRSa) UnitStep[Integrate`IRSa - Integrate`IRSb]}");
+    if (!rules) return NULL;
+    Expr* g = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand), (Expr*[]){
+        expr_new_function(expr_new_symbol("ReplaceAll"), (Expr*[]){ expr_copy(f), rules }, 2) }, 1));
+    if (!g || irs_has_step_head(g, x)) { if (g) expr_free(g); return NULL; }
+    g_irs_depth++;
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_Integrate),
+                                              (Expr*[]){ g, expr_copy(x) }, 2));
+    g_irs_depth--;
+    if (!r || result_contains_head(r, SYM_Integrate)) { if (r) expr_free(r); return NULL; }
+    return r;
+}
+
 static Expr* try_derivdivides(Expr* f, Expr* x) {
     Expr* r;
     if (has_pseudoelliptic_radical(f, x) || has_elliptic_sqrt_kernel(f, x))
@@ -6168,6 +6222,20 @@ static Expr* builtin_integrate_body(Expr* res) {
         }
     }
 
+    /* A real variable (Assumptions -> Element[x, Reals], x > 0, ... or the
+     * ambient $Assumptions): Abs, Sign, Max and Min of arguments in x are
+     * written with UnitStep (Abs[u] = u (2 UnitStep[u] - 1), Max[a, b] =
+     * a + (b - a) UnitStep[b - a], ...), whose step stage gives the
+     * antiderivative continuous on the real line: Integrate[Abs[x], x,
+     * Assumptions -> Element[x, Reals]] = -x^2/2 + x^2 UnitStep[x].  Over a
+     * complex variable (the default) these heads are not holomorphic and have
+     * no antiderivative, so without the assumption the integral stays as it
+     * is (review_2 section 7). */
+    if (method == METHOD_AUTOMATIC && integrate_real_step_rewrite_due(res, f, x)) {
+        Expr* r = integrate_real_step_rewrite(f, x);
+        if (r) return r;
+    }
+
     /* Fail-memo short-circuit: if the deterministic cascade already returned
      * NULL for this exact (integrand, variable, method) earlier in THIS
      * top-level evaluation, it will do so again -- skip the redundant second
@@ -6734,6 +6802,7 @@ static Expr* builtin_integrate_body(Expr* res) {
 void integrate_init(void) {
     /* nesting counters a TimeConstrained unwind must restore */
     tc_register_unwind_counter(&exp_rewrite_depth);
+    tc_register_unwind_counter(&g_irs_depth);
     tc_register_unwind_counter(&gr_depth);
     tc_register_unwind_counter(&lin_whole_depth);
     tc_register_unwind_counter(integrate_linarg_depth_counter());

@@ -438,6 +438,13 @@ static void test_review2_calculus(void) {
     audit_chk("LaplaceTransform-ROC", "LaplaceTransform[E^(-2 t), t, -1]", "1");
     audit_chk("LaplaceTransform-ROC", "LaplaceTransform[1/(1 + t^2), t, 0]", "1/2 Pi");
     audit_chk("LaplaceTransform-ROC", "LaplaceTransform[1, t, 2 a]", "1/(2 a)");
+    /* section 7: Abs/Sign/Max/Min indefinitely over a real variable only */
+    audit_chk("Integrate-real-step", "Integrate[Abs[x], x, Assumptions -> Element[x, Reals]]",
+              "-1/2 x^2 + x^2 UnitStep[x]");
+    audit_chk("Integrate-real-step", "Integrate[Abs[x], x]", "Integrate[Abs[x], x]");
+    audit_true("Integrate-real-step", "Module[{f = Max[x, 0] + 3 Min[2 x, 1 - x] + Sign[x - 1], r}, "
+               "r = Integrate[f, x, Assumptions -> Element[x, Reals]]; Max[Table[Abs[(r /. x -> p) - "
+               "(r /. x -> -3.) - NIntegrate[f, {x, -3, p}]], {p, {-2.5, -0.7, 0.3, 1.5, 4.}}]] < 10^-6]");
 }
 
 int main(void) {

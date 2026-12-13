@@ -7894,6 +7894,11 @@ Regression coverage: `tests/test_mathar_regressions.c`; corpus: `tests/MatharDef
 - The transcendental Risch stage declines an integrand whose exponential form exceeds 200000
   leaves (a deep trig nest: `Nest[Sin, x, 30]`).
 
+- Indefinite: over a real variable (Assumptions / `$Assumptions` prove `Element[x, Reals]`),
+  `Abs`, `Sign`, `Max`, `Min` of linear arguments integrate through `UnitStep` to the
+  continuous real antiderivative (`Integrate[Abs[x], x, Assumptions -> Element[x, Reals]] =
+  -x^2/2 + x^2 UnitStep[x]`); over a complex variable they stay unevaluated. (unreleased: c-c9)
+
 ## Integrate`ConvergenceCertificate
 
 `Integrate`ConvergenceCertificate[f, {x, a, b}]` proves or refutes the
