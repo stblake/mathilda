@@ -3123,20 +3123,22 @@ static bool series_condition_boundary_at(Expr* c, Expr* x, Expr* x0) {
     return false;
 }
 
-/* True iff e switches branch AT x0: an Abs / Sign / UnitStep / HeavisideTheta /
- * Ramp argument vanishing there, a Max / Min whose arguments meet there, or a
+/* True iff e switches branch AT x0: a Sign / UnitStep / HeavisideTheta / Ramp /
+ * Arg argument vanishing there, a Max / Min whose arguments meet there, or a
  * Piecewise / If / Which / Boole condition on its boundary there.  There the
  * function has no Taylor series -- Piecewise[{{x, x > 0}}, 0] is x on one side
  * and 0 on the other -- yet Taylor-via-D evaluates every derivative AT x0,
  * where each branch head picks one value, and built a series from them:
  * Series[Piecewise[{{x, x > 0}}, 0], {x, 0, 3}] was O[x]^4.  Off its branch
- * points such a function is locally one branch, and Taylor-via-D is right. */
+ * points such a function is locally one branch, and Taylor-via-D is right.
+ * Abs is not listed: its derivatives stay the symbolic Derivative[k][Abs][0],
+ * so its Taylor row is formal, never a wrong value, and that row is kept. */
 static bool series_branch_switch_at(Expr* e, Expr* x, Expr* x0) {
     if (!e || e->type != EXPR_FUNCTION || expr_free_of(e, x)) return false;
     const char* h = e->data.function.head->type == EXPR_SYMBOL
                         ? e->data.function.head->data.symbol.name : NULL;
     size_t n = e->data.function.arg_count;
-    if (h == SYM_Abs || h == SYM_Sign || h == SYM_UnitStep ||
+    if (h == SYM_Sign || h == SYM_UnitStep ||
         h == SYM_HeavisideTheta || h == SYM_Ramp || h == SYM_Arg) {
         for (size_t i = 0; i < n; i++)
             if (series_vanishes_at(e->data.function.args[i], x, x0)) return true;

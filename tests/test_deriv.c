@@ -428,7 +428,7 @@ static void test_constant_base_power(void) {
 static void test_inverse_derivative_branches(void) {
     check("Module[{fs = {ArcSin, ArcCos, ArcTan, ArcCot, ArcSec, ArcCsc, ArcSinh, ArcCosh, "
           "ArcTanh, ArcCoth, ArcSech, ArcCsch}, pts = {-2.3, -0.7, 0.4, 1.9, -2.3 + 0.1 I, "
-          "-0.7 + 0.1 I, 0.4 - 0.3 I, 1.9 - 0.2 I, 0.3 I}, h = 10^-6}, "
+          "-0.7 + 0.1 I, 0.4 - 0.3 I, 1.9 - 0.2 I, 0.1 + 0.3 I}, h = 10^-6}, "
           "Max[Flatten[Table[Abs[(D[f[x], x] /. x -> p) - (f[p + h] - f[p - h])/(2 h)], "
           "{f, fs}, {p, pts}]]] < 10^-4]", "True");
     check("Sign[N[D[ArcCosh[x], x] /. x -> -23/10]]", "-1");

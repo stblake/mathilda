@@ -380,7 +380,7 @@ last computed term.
 
 ### Branch switches (unreleased: c-c3)
 
-- Series does not Taylor-expand at a point where its argument switches branch (an `Abs`,
+- Series does not Taylor-expand at a point where its argument switches branch (a
   `Sign`, `UnitStep`, `HeavisideTheta`, `Ramp` or `Arg` argument vanishes there, `Max`/`Min`
   arguments meet, a `Piecewise`/`If`/`Which`/`Boole` condition is on its boundary):
   `Series[Piecewise[{{x, x > 0}}, 0], {x, 0, 3}]` stays unevaluated.
