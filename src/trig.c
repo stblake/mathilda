@@ -1855,6 +1855,25 @@ Expr* builtin_arccsc(Expr* res) {
     return NULL;
 }
 
+/* Internal`CertifiedSign[e]: the proved sign -1, 0 or 1 of an exact real
+ * numeric constant e (flint_cert_real_sign: a ball evaluation, an exact zero
+ * of a constant algebraic number certified by its minimal polynomial), else
+ * Indeterminate.  Never read off a machine value.  The presentation's step
+ * certificate (RootSumPresent.m, stepCertificate) proves with it. */
+static Expr* builtin_internal_certified_sign(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 1) return NULL;
+    const Expr* e = res->data.function.args[0];
+    if (e->type == EXPR_INTEGER)
+        return expr_new_integer(e->data.integer > 0 ? 1 : e->data.integer < 0 ? -1 : 0);
+    if (e->type == EXPR_BIGINT) return expr_new_integer(mpz_sgn(e->data.bigint));
+    if (head_is(e, SYM_Rational)) return expr_new_integer(atan2_exact_sign(e));
+    if (arg_is_inexact(e) || !expr_is_numeric_quantity(e))
+        return expr_new_symbol(SYM_Indeterminate);
+    int s = flint_cert_real_sign(e);
+    if (s == -1 || s == 0 || s == 1) return expr_new_integer(s);
+    return expr_new_symbol(SYM_Indeterminate);
+}
+
 void trig_init(void) {
     symtab_add_builtin("Sin", builtin_sin);
     symtab_add_builtin("Cos", builtin_cos);
@@ -1866,6 +1885,12 @@ void trig_init(void) {
     symtab_add_builtin("ArcSin", builtin_arcsin);
     symtab_add_builtin("ArcCos", builtin_arccos);
     symtab_add_builtin("ArcTan", builtin_arctan);
+    symtab_add_builtin("Internal`CertifiedSign", builtin_internal_certified_sign);
+    symtab_get_def("Internal`CertifiedSign")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Internal`CertifiedSign",
+        "Internal`CertifiedSign[e] gives the proved sign (-1, 0 or 1) of the exact real numeric "
+        "constant e -- a rigorous ball evaluation, an exact zero of a constant algebraic number "
+        "certified by its minimal polynomial -- and Indeterminate when it cannot be proved.");
     symtab_add_builtin("ArcCot", builtin_arccot);
     symtab_add_builtin("ArcSec", builtin_arcsec);
     symtab_add_builtin("ArcCsc", builtin_arccsc);

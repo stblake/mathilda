@@ -54,6 +54,30 @@ static void test_d02(void) {
     TR_TRUE("r3Close[Limit[r3F1, x -> -7, Direction -> 1], r3F1 /. x -> -7 - 10^-20]");
 }
 
+/* D03: PossibleZeroQ cannot see a step (D[UnitStep] is 0 off its point), so
+ * a wrong coefficient or the wrong side passed Trager's verifier.  Every step
+ * now carries an exact certificate (RootSumPresent`StepCertificate), which
+ * antiderivativeQ requires. */
+static void test_d03(void) {
+    TR_EQ("{Internal`CertifiedSign[5 + 2 Sqrt[6] - (Sqrt[2] + Sqrt[3])^2], Internal`CertifiedSign[Sqrt[2] - 1],"
+          " Internal`CertifiedSign[1 - Pi/3], Internal`CertifiedSign[x], Internal`CertifiedSign[-3/7]}",
+          "{0, 1, -1, Indeterminate, -1}");
+    TR_TRUE("RootSumPresent`StepCertificate[r3F1, x]");
+    TR_TRUE("Trager`Private`antiderivativeQ[r3f1, r3F1, x]");
+    /* a wrong coefficient and the wrong side: PossibleZeroQ passes both */
+    TR_TRUE("TrueQ[PossibleZeroQ[D[r3F1 /. UnitStep[a_] :> 3 UnitStep[a], x] - r3f1]]");
+    TR_FALSE("RootSumPresent`StepCertificate[r3F1 /. UnitStep[a_] :> 3 UnitStep[a], x]");
+    TR_FALSE("RootSumPresent`StepCertificate[r3F1 /. UnitStep[a_] :> UnitStep[-a], x]");
+    TR_FALSE("Trager`Private`antiderivativeQ[r3f1, r3F1 /. UnitStep[a_] :> 3 UnitStep[a], x]");
+    /* a step with nothing to cancel it, and one at an irrational point */
+    TR_FALSE("RootSumPresent`StepCertificate[ArcTan[x] + UnitStep[x - 1], x]");
+    TR_FALSE("RootSumPresent`StepCertificate[ArcTan[-1, x - Sqrt[2]] - 2 Pi UnitStep[Sqrt[2] - x], x]");
+    /* the textbook one: Arg of -1 + I (1 - x) crosses the cut at x = 1, upward */
+    TR_TRUE("RootSumPresent`StepCertificate[ArcTan[-1, 1 - x] - 2 Pi UnitStep[1 - x], x]");
+    TR_FALSE("RootSumPresent`StepCertificate[ArcTan[-1, 1 - x] + 2 Pi UnitStep[1 - x], x]");
+    TR_TRUE("RootSumPresent`StepCertificate[x + Sqrt[x^2 + 1] + ArcTan[-1, x - 1] + 2 Pi UnitStep[1 - x], x]");
+}
+
 #define R3_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -64,6 +88,7 @@ int main(int argc, char** argv) {
     define_helpers();
     R3_GROUP("d01", test_d01);
     R3_GROUP("d02", test_d02);
+    R3_GROUP("d03", test_d03);
     printf("trager_adversarial_r3 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;
 }

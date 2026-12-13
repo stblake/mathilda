@@ -2196,8 +2196,20 @@ monotonically down.
      with steps at `x = -7, 2`, where it jumped at eight points, and
      `1/((3 x^4 - 4) (x^2 + 1)^(1/4))` and its family with steps at `0, +-3/4`, where
      they jumped at twelve. The rewrite is kept only when it verifies
-     (`PossibleZeroQ`) and `RealJumps` finds no jump left
-     (`RootSumPresent\`Private\`$PinnedCuts = False` skips it). An answer still left
+     (`PossibleZeroQ`), `RealJumps` finds no jump left, and its steps carry their
+     **step certificate** (`RootSumPresent\`StepCertificate`; unreleased, review R3
+     D03). `PossibleZeroQ[D[F, x] - f]` cannot see a step -- `D[UnitStep[x - q]]` is
+     0 off `q`, so it passes every coefficient and either side of every step -- so
+     each step is proved on its own: at its point `q` the jumps of all the summands
+     of `F` are computed exactly (`2 Pi s` for an `ArcTan[u, v]` on its cut, `u(q) < 0`
+     and `v(q) = 0` proved and `s` the sign of the first odd-order derivative of `v`
+     at `q`; `Sign[a]` for `UnitStep[a x + b]`; `0` for every other summand, proved
+     continuous at `q`), and their sum with the `x`-free coefficients must be exactly
+     `0` (`Internal\`CertifiedSign`: ball arithmetic, an algebraic zero by its minimal
+     polynomial). Trager's own verifier (`antiderivativeQ`) requires it of every
+     answer with a step. The certificate is local to the step points; that the cut
+     is crossed nowhere else stays the numeric `RealJumps`
+     (`RootSumPresent\`Private\`$PinnedCuts = False` skips the pinned cuts). An answer still left
      with jumps says so in
      the trace (`Trager\`$VerboseLevel = 1`: `JUMPS LEFT UNREPAIRED: n ... at x = ...`;
      until fix C04 it read "no jump to repair"). So

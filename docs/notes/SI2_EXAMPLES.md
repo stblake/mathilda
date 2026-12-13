@@ -53,6 +53,12 @@ as `JUMPS LEFT UNREPAIRED: 8 … at x = …`. Until v0.7096,
 *successful* repair. The claim was false, and the adversarial review found it
 (finding C04, 2026-12-13).
 
+**Status (adversarial review R3, unreleased d01/d03).** The value at the pin
+points was off by $2\pi c$ (the two-argument ArcTan read the sign of an
+unsimplified radical zero off its machine value) and is right now; the one-sided
+limits there are right; and each step carries an exact certificate
+(`RootSumPresent\`StepCertificate`), since `PossibleZeroQ` cannot see a step.
+
 **Status (after v0.7116, unreleased "pinned cuts").** Continuous on $|x| \ge 1$,
 verified by `PossibleZeroQ`, with two steps at rational points (e.g.
 `- 2 Pi c UnitStep[x - 2]`): 1973–2665 leaves, against 952 with eight jumps.

@@ -114,6 +114,7 @@ TidyConstants::usage = "TidyConstants[e] is e with every maximal numeric subexpr
 BoundedCandidates::usage = "BoundedCandidates[f, F, x, t] is RootSumCandidates[f, F, x] under t CPU seconds and maxMemory[] bytes; on expiry, the candidates built so far.";
 RootSumCount::usage = "RootSumCount[e] is the number of RootSums in e.";
 RealJumps::usage = "RealJumps[f, F, x] is the list {{x0, J}, ...} of the jumps J of the antiderivative F at the points x0 of the real domain of f (where f is real and finite): the ArcTan summands whose argument crosses the branch cut of ArcTan there (a real argument through infinity), and the summands c Log[a] with c not real whose argument crosses the negative real axis, located on a sample of the real line refined at the argument's critical points (the real roots of the norms of its numerator and denominator and of its radicands, bracketed exactly), each jump measured, coincident jumps added. A numeric diagnostic, never a certificate; $Failed with symbolic parameters.";
+StepCertificate::usage = "StepCertificate[F, x] is True when every step c UnitStep[a x + b] of the antiderivative F (a pinned cut) is proved exact: at its point q = -b/a (rational) the jumps of the summands of F -- 2 Pi s for an ArcTan[u, v] on its cut (u(q) < 0, v(q) = 0, s the sign of the first odd-order derivative of v at q), Sign[a] for the step, 0 for every other atom, each proved continuous -- times their x-free coefficients add up to exactly 0 (Internal`CertifiedSign). False when anything cannot be proved; True for F without steps. Local to the step points: that a cut is crossed nowhere else stays the numeric RealJumps.";
 ContinuityRepair::usage = "ContinuityRepair[f, F, x] is {G, jumps}: F with each ArcTan summand that jumps on the real domain of f replaced, one at a time, by the form with the same derivative and the fewest jumps of the sum (Rioboo's sum of ArcTans of polynomials and the half angle on a uniformising parameter t of the argument's curve, rotations ArcTan[(P - k Q)/(Q + k P)], Rioboo's sum in x or in a radical, half angles over the radical tower, the two-argument ArcTan[q, p], two summands merged by the addition formula; the cheap forms for every summand first, then all of them), and the jumps RealJumps of G. Unverified.";
 PresentProgress::usage = "PresentProgress[f, verify, t, jumping] is the best verified real presentation of an antiderivative of f that the last PresentRootSums on f reached before its caller's budget expired: a continuous one (no jumps measured on the real domain of f); else the continuity repair's progress when it has fewer jumps and verify accepts it within t CPU seconds; else the last candidate built (recorded before its constants are tidied) that verifies, when it is continuous; else, when jumping is True, the verified real form with the fewest jumps once one more repair of it (repairTime[]) makes it continuous; else None.  Only continuous forms are returned. ResetPresentProgress[] forgets it.";
 ResetPresentProgress::usage = "ResetPresentProgress[] forgets the progress of PresentRootSums (see PresentProgress).";
@@ -1606,6 +1607,71 @@ pinnedCuts[f_, G_, x_Symbol] := Module[{dom = domainSample[f, x], H = G, t1, t2}
      {t, t2}];
   H];
 
+(* ---- the step certificate (TRAGER_ADVERSARIAL_R3 D03) ---------------------- *)
+(* PossibleZeroQ[D[F, x] - f] cannot see a step: D[UnitStep[x - q]] is 0 off  *)
+(* q, so every coefficient and either side of every step passes it.  A step  *)
+(* is therefore proved on its own.  F is affine in its transcendental atoms   *)
+(* (ArcTan, ArcTanh, Log, UnitStep) with x-free coefficients; at each step    *)
+(* point q (rational) the jump, right limit minus left limit, of every atom   *)
+(* is computed exactly:                                                       *)
+(*   UnitStep[a x + b]   Sign[a] at its own point, else 0;                    *)
+(*   ArcTan[u, v]        0 off its cut; on it (u(q) < 0, v(q) = 0, both       *)
+(*                       proved), 2 Pi s, s the sign of the first nonzero     *)
+(*                       derivative of v at q, of odd order (v crosses 0;    *)
+(*                       an even order is a point discontinuity: refused);    *)
+(*   ArcTan[g], ArcTanh[g], Log[g]   0, g finite and real near q (ArcTanh:   *)
+(*                       |g(q)| != 1; Log: g(q) != 0), proved;                *)
+(* and the sum of the jumps times their coefficients must be exactly 0       *)
+(* (Internal`CertifiedSign: ball arithmetic, an algebraic zero by its minimal *)
+(* polynomial).  Anything that cannot be proved (an atom of another kind, an *)
+(* irrational step point, a coefficient depending on x, a radicand not       *)
+(* positive at q) refuses the certificate.  It is local: that the cut is     *)
+(* crossed nowhere else on the real domain stays the numeric RealJumps.      *)
+StepCertificate[F_, x_Symbol] := stepCertificate[F, x];
+stepCertificate[F_, x_Symbol] := Module[{qs},
+  If[FreeQ[F, UnitStep], Return[True]];
+  If[!FreeQ[F, RootSum], Return[False]];
+  qs = Cases[F, UnitStep[a_] /; !FreeQ[a, x] :> stepPointOf[a, x], {0, Infinity}];
+  If[qs === {} || MemberQ[qs, $Failed], Return[False]];
+  TrueQ[Quiet[AllTrue[DeleteDuplicates[qs], stepCertifiedAt[F, x, #] &]]]];
+stepPointOf[a_, x_Symbol] := If[PolynomialQ[a, x] && Exponent[a, x] === 1,
+  With[{q = Together[-Coefficient[a, x, 0]/Coefficient[a, x, 1]]}, If[MatchQ[q, _Integer | _Rational], q, $Failed]], $Failed];
+certSign[e_] := Internal`CertifiedSign[e];
+(* g real for real x near q: no I, every radicand of a fractional power positive at q *)
+realNearQ[g_, x_Symbol, q_] := FreeQ[g, Complex] &&
+  AllTrue[Cases[g, Power[b_, r_] /; !FreeQ[b, x] && !IntegerQ[r] :> b, {0, Infinity}], certSign[b0At[#, x, q]] === 1 &];
+b0At[b_, x_Symbol, q_] := Quiet[b /. x -> q];
+(* g finite and real near q, its value's sign proved *)
+finiteRealAt[g_, x_Symbol, q_] := realNearQ[g, x, q] && MemberQ[{-1, 0, 1}, certSign[b0At[g, x, q]]];
+atomJump[UnitStep[a_], x_Symbol, q_] := With[{a0 = Together[b0At[a, x, q]]},
+  Which[a0 === 0, Sign[Coefficient[a, x, 1]], MemberQ[{-1, 1}, certSign[a0]], 0, True, $Failed]];
+atomJump[ArcTan[u_, v_], x_Symbol, q_] := Module[{su, sv},
+  If[!finiteRealAt[u, x, q] || !finiteRealAt[v, x, q], Return[$Failed, Module]];
+  su = certSign[b0At[u, x, q]]; sv = certSign[b0At[v, x, q]];
+  Which[
+    sv =!= 0 || su === 1, 0,
+    su === 0, $Failed,
+    True, Module[{d = v, k = 0, s = 0},
+      While[s === 0 && k < 6, d = D[d, x]; k++; s = certSign[b0At[d, x, q]]];
+      If[MemberQ[{-1, 1}, s] && OddQ[k], 2 Pi s, $Failed]]]];
+atomJump[ArcTan[g_], x_Symbol, q_] := If[finiteRealAt[g, x, q], 0, $Failed];
+atomJump[(ArcTanh | ArcCoth)[g_], x_Symbol, q_] := If[finiteRealAt[g, x, q] && MemberQ[{-1, 1}, certSign[1 - b0At[g, x, q]^2]], 0, $Failed];
+atomJump[Log[g_], x_Symbol, q_] := If[finiteRealAt[g, x, q] && MemberQ[{-1, 1}, certSign[b0At[g, x, q]]], 0, $Failed];
+atomJump[_, _, _] := $Failed;
+stepCertifiedAt[F_, x_Symbol, q_] := Module[{atoms, syms, Fs, coefs, js, alg},
+  atoms = DeleteDuplicates[Cases[F, (ArcTan | ArcTanh | ArcCoth | Log | UnitStep)[__] ? (!FreeQ[#, x] &), {0, Infinity}]];
+  (* an atom inside another atom's argument is not affine *)
+  If[AnyTrue[atoms, !FreeQ[List @@ #, ArcTan | ArcTanh | ArcCoth | Log | UnitStep] &], Return[False, Module]];
+  syms = Table[Unique["stepAtom"], {Length[atoms]}];
+  Fs = F /. Thread[atoms -> syms];
+  coefs = D[Fs, #] & /@ syms;
+  If[!FreeQ[coefs, x] || !And @@ (FreeQ[coefs, #] & /@ syms), Return[False, Module]];
+  alg = Fs /. Thread[syms -> 0];
+  If[!finiteRealAt[alg, x, q], Return[False, Module]];
+  js = atomJump[#, x, q] & /@ atoms;
+  If[MemberQ[js, $Failed], Return[False, Module]];
+  certSign[Together[Expand[coefs . js]/Pi]] === 0];
+
 (* the jumps of a sum compared: fewer, else smaller in total *)
 jumpScore[j_List] := {Length[j], Total[Abs[j[[All, 2]]]]};
 scoreLess[j1_List, j2_List] := With[{s1 = jumpScore[j1], s2 = jumpScore[j2]},
@@ -1637,7 +1703,8 @@ continuousForm[f_, G_, x_Symbol, ok_, t_] := Module[{r},
       Do[With[{H = dbgTime["pinned cuts", Quiet[MemoryConstrained[Internal`CPUTimeConstrained[Block[{$fAt = <||>}, pinnedCuts[f, K, x]], pinTime[], $Failed], maxMemory[], $Failed]]]},
           dbg["pinned: ", If[H === $Failed, "FAILED", {LeafCount[H], Cases[H, _UnitStep, Infinity]}]];
           If[H =!= $Failed && H =!= K &&
-             dbgTime["pinned jumps", Quiet[Internal`CPUTimeConstrained[RealJumps[f, H, x], pinTime[], $Failed]]] === {} && ok[H],
+             dbgTime["pinned jumps", Quiet[Internal`CPUTimeConstrained[RealJumps[f, H, x], pinTime[], $Failed]]] === {} && ok[H] &&
+             dbgTime["step certificate", TrueQ[Quiet[Internal`CPUTimeConstrained[stepCertificate[H, x], pinTime[], False]]]],
             AppendTo[found, H]]],
         {K, DeleteDuplicates[{G, r[[1]]}]}];
       If[found =!= {}, r = {First[SortBy[found, LeafCount]], {}}]]];

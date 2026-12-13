@@ -82,6 +82,11 @@ point. The fix belongs in RootSumPresent (or in Limit's handling of ArcTan[u, v]
 
 ## D03 (false certificate). The verifier is blind to the step correction: a wrong pinned answer passes `antiderivativeQ`
 
+**Status: fixed (d03).** `RootSumPresent`StepCertificate` proves every step exactly (the jumps of all
+summands at q, computed with `Internal`CertifiedSign`, add up to 0); the pinned cuts require it and
+`antiderivativeQ` requires it of any answer with a step. `Fbad` (3 UnitStep) and the wrong side are
+refused. Local to the step points: "no crossing elsewhere" is still the numeric RealJumps.
+
 **Reproducer**
 ```
 Fbad = F /. UnitStep[a_] :> 3 UnitStep[a];          (* F from D01 *)

@@ -1835,7 +1835,9 @@ spotCheck::usage = "spotCheck[f, F, x] confirms that D[F, x] = f by PossibleZero
 spotCheck[f_, Fx_, x_Symbol] := If[tragerVerboseCheck[f, Fx, x, "spotCheck"], True,
   throwInternal["AntiderivativeCheckFailed", <|"f" -> f, "F" -> Fx|>]];
 
-antiderivativeQ::usage = "antiderivativeQ[f, F, x] is True when PossibleZeroQ[D[F, x] - f, Assumptions -> Element[x, Complexes]] is True: F must be an antiderivative for all complex x, so x is sampled at complex points too.";
-antiderivativeQ[f_, Fx_, x_Symbol] := If[!tragerVerboseQ[2], TrueQ[Quiet[PossibleZeroQ[D[Fx, x] - f, Assumptions -> Element[x, Complexes]]]],
+antiderivativeQ::usage = "antiderivativeQ[f, F, x] is True when PossibleZeroQ[D[F, x] - f, Assumptions -> Element[x, Complexes]] is True: F must be an antiderivative for all complex x, so x is sampled at complex points too.  A step of F (UnitStep, the pinned cuts of the presentation) is invisible to that test -- its derivative is 0 off its point -- so F with steps must also carry their exact certificate (RootSumPresent`StepCertificate).";
+antiderivativeQ[f_, Fx_, x_Symbol] := antiderivativeQ0[f, Fx, x] && (FreeQ[Fx, UnitStep] || TrueQ[Quiet[RootSumPresent`StepCertificate[Fx, x]]]);
+antiderivativeQ0::usage = "antiderivativeQ0[f, F, x] is the PossibleZeroQ half of antiderivativeQ.";
+antiderivativeQ0[f_, Fx_, x_Symbol] := If[!tragerVerboseQ[2], TrueQ[Quiet[PossibleZeroQ[D[Fx, x] - f, Assumptions -> Element[x, Complexes]]]],
   With[{v = TrueQ[Quiet[PossibleZeroQ[D[Fx, x] - f, Assumptions -> Element[x, Complexes]]]]},
     tragerVerbose[2, "verification: PossibleZeroQ[D[F, x] - f]", "F leaves" -> LeafCount[Fx], "verified" -> v]; v]];
