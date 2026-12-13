@@ -438,6 +438,10 @@ static void test_review2_calculus(void) {
     audit_chk("LaplaceTransform-ROC", "LaplaceTransform[E^(-2 t), t, -1]", "1");
     audit_chk("LaplaceTransform-ROC", "LaplaceTransform[1/(1 + t^2), t, 0]", "1/2 Pi");
     audit_chk("LaplaceTransform-ROC", "LaplaceTransform[1, t, 2 a]", "1/(2 a)");
+    /* log reduction keeps the sign of an eventually negative factor */
+    audit_chk("Limit-logsign", "Limit[x Exp[-x], x -> -Infinity]", "-Infinity");
+    audit_chk("Limit-logsign", "Limit[x^3 Exp[-x], x -> -Infinity]", "-Infinity");
+    audit_chk("Limit-logsign", "Limit[x^2 Exp[-x], x -> -Infinity]", "Infinity");
     /* section 7: Abs/Sign/Max/Min indefinitely over a real variable only */
     audit_chk("Integrate-real-step", "Integrate[Abs[x], x, Assumptions -> Element[x, Reals]]",
               "-1/2 x^2 + x^2 UnitStep[x]");

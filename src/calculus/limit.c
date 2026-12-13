@@ -2225,8 +2225,28 @@ static Expr* layer5_log_reduction(Expr* f, LimitCtx* ctx) {
         log_expr = mk_int(0);
         for (size_t i = 0; i < f->data.function.arg_count; i++) {
             Expr* a = f->data.function.args[i];
-            if (free_of(a, ctx->x)) cfac = mk_times(cfac, expr_copy(a));
-            else log_expr = mk_fn2("Plus", log_expr, log_contribution(a));
+            if (free_of(a, ctx->x)) { cfac = mk_times(cfac, expr_copy(a)); continue; }
+            /* A factor with no x in its exponent (x, x^3) may be eventually
+             * negative: Log[x] at x -> -Infinity is Log[-x] + I Pi, whose I Pi
+             * the log-limit (Infinity) drops, so Limit[x E^-x, x -> -Infinity]
+             * was Infinity, not -Infinity.  Its sign is read off its own limit
+             * and moved into the constant; -a is then eventually positive. */
+            bool var_exp = head_is(a, SYM_Power) && a->data.function.arg_count == 2 &&
+                           !free_of(a->data.function.args[1], ctx->x);
+            if (!var_exp) {
+                LimitCtx sa = *ctx; sa.depth += 1;
+                Expr* la = compute_limit(a, &sa);
+                bool neg = la && !expr_contains(la, ctx->x) &&
+                           (is_neg_infinity(la) || lim_numeric_sign(expr_copy(la)) == -1);
+                if (la) expr_free(la);
+                if (neg) {
+                    cfac = mk_times(cfac, mk_int(-1));
+                    Expr* na = simp(mk_times(mk_int(-1), expr_copy(a)));
+                    log_expr = mk_fn2("Plus", log_expr, mk_fn1("Log", na));
+                    continue;
+                }
+            }
+            log_expr = mk_fn2("Plus", log_expr, log_contribution(a));
         }
     } else {
         log_expr = log_contribution(f);
