@@ -118,3 +118,48 @@ size_t sum_integer_poles(Expr* f, Expr* var, int64_t* out, size_t cap) {
     expr_free(fac);
     return n;
 }
+
+/* Solve the polynomial identity eqn == 0 (identically in var) for the
+ * unknowns u[0..nu-1], in which eqn is LINEAR.  The identity is the linear
+ * system "every coefficient of var vanishes" (CoefficientList), handed to
+ * Solve with the unknowns named, so the summand's parameters stay parameters:
+ * the solution is the generic one over the field Q(params).  This is what an
+ * undetermined-coefficients ansatz (Gosper's polynomial equation, Zeilberger's
+ * telescoper) needs, and it stays linear algebra however many parameters
+ * there are -- SolveAlways, by contrast, solves for every symbol but var and
+ * turns the linear problem into a nonlinear one (issue #150).  Returns Solve's
+ * result: {} when the system is inconsistent, {{u_k -> ...}} otherwise
+ * (unknowns left free are absent from the rules).  eqn is borrowed.  Quiet:
+ * an under-determined system is an expected outcome of an internal probe. */
+Expr* sum_solve_linear_coeffs(Expr* eqn, Expr* var, Expr** u, size_t nu) {
+    Expr* cl = sum_eval("CoefficientList", (Expr*[]){ expr_copy(eqn), expr_copy(var) }, 2);
+    if (!cl || cl->type != EXPR_FUNCTION
+        || cl->data.function.head->type != EXPR_SYMBOL
+        || cl->data.function.head->data.symbol.name != SYM_List) {
+        if (cl) expr_free(cl);
+        return expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
+    }
+    size_t ne = cl->data.function.arg_count;
+    Expr** eqs = malloc(sizeof(Expr*) * (ne ? ne : 1));
+    size_t w = 0;
+    for (size_t i = 0; i < ne; i++) {
+        Expr* c = cl->data.function.args[i];
+        if (c->type == EXPR_INTEGER && c->data.integer == 0) continue;
+        eqs[w++] = expr_new_function(expr_new_symbol(SYM_Equal),
+                       (Expr*[]){ expr_copy(c), expr_new_integer(0) }, 2);
+    }
+    expr_free(cl);
+    if (w == 0) {   /* identically satisfied: every unknown free */
+        free(eqs);
+        return expr_new_function(expr_new_symbol(SYM_List),
+                   (Expr*[]){ expr_new_function(expr_new_symbol(SYM_List), NULL, 0) }, 1);
+    }
+    Expr* eql = expr_new_function(expr_new_symbol(SYM_List), eqs, w);
+    free(eqs);
+    Expr** uv = malloc(sizeof(Expr*) * (nu ? nu : 1));
+    for (size_t k = 0; k < nu; k++) uv[k] = expr_copy(u[k]);
+    Expr* ul = expr_new_function(expr_new_symbol(SYM_List), uv, nu);
+    free(uv);
+    Expr* solve = expr_new_function(expr_new_symbol(SYM_Solve), (Expr*[]){ eql, ul }, 2);
+    return sum_eval("Quiet", (Expr*[]){ solve }, 1);
+}

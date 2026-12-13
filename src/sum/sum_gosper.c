@@ -149,7 +149,7 @@ bool sum_body_has_opaque_index(Expr* e, Expr* var) {
  * F(var+1) - F(var) = t(var), or NULL if t is not a hypergeometric term or not
  * Gosper-summable.
  */
-static Expr* gosper_antidiff(Expr* t, Expr* var) {
+static Expr* gosper_antidiff(Expr* t, Expr* var, Expr* bsyms) {
     /* A var-dependent radical gives an irrational term ratio, so t cannot be a
      * hypergeometric term.  Bail before the step-1 Simplify, which can diverge
      * on such radicals. */
@@ -264,15 +264,17 @@ static Expr* gosper_antidiff(Expr* t, Expr* var) {
                           (Expr*[]){ term1, term2, term3 }, 3);
         Expr* eea[1] = { eqraw };
         Expr* eqn = sum_eval("Expand", eea, 1);
-
-        Expr* eq = expr_new_function(expr_new_symbol(SYM_Equal),
-                       (Expr*[]){ eqn, sum_int(0) }, 2);
-        /* An internal probe: an under-determined ansatz (Solve::nsdim) is an
-         * expected outcome, not the user's message -- and leaking it would make
-         * Check[Sum[...], ...] take its failure branch. */
-        Expr* qa[1] = { expr_new_function(expr_new_symbol("SolveAlways"),
-                            (Expr*[]){ eq, expr_copy(var) }, 2) };
-        Expr* sol = sum_eval("Quiet", qa, 1);
+        /* The ansatz is LINEAR in the unknown coefficients u_k, so the
+         * identity in var is the linear system "every coefficient of var
+         * vanishes", solved for the u_k ONLY (sum_solve_linear_coeffs).  It
+         * used to go to SolveAlways, which solves for every symbol but var --
+         * the summand's parameters too -- turning a linear problem into a
+         * nonlinear Groebner basis computation in u_k, n, p, q, ...: issue
+         * #150, Sum[Binomial[n, k] p^k q^(n - k), {k, 0, n}], spent 30 s
+         * there (10 s on the degree-3 ansatz alone, growing with every extra
+         * parameter) only to find the term not Gosper-summable. */
+        Expr* sol = sum_solve_linear_coeffs(eqn, var, csym, (size_t)(d + 1));
+        expr_free(eqn);
 
         bool solved = false;
         if (sol->type == EXPR_FUNCTION
@@ -280,11 +282,10 @@ static Expr* gosper_antidiff(Expr* t, Expr* var) {
             && sol->data.function.head->data.symbol.name == SYM_List
             && sol->data.function.arg_count >= 1) {
             Expr* rules = sol->data.function.args[0];
-            /* SolveAlways solves for EVERY symbol other than var, so a rule can
-             * pin a parameter of the summand: for Binomial[3, k] x^k it returns
-             * x -> -1 beside the coefficients, and applying only the coefficient
-             * rules gave an antidifference valid at x = -1 alone (Sum[..., {k, 0,
-             * 3}] was 0).  Accept a solution only if it binds coefficients. */
+            /* Only the coefficients are solved for, so a rule can never pin a
+             * parameter of the summand (SolveAlways once returned x -> -1 for
+             * Binomial[3, k] x^k: an antidifference valid at x = -1 alone).
+             * The check stays as a cheap invariant. */
             bool coeffs_only = rules->type == EXPR_FUNCTION;
             for (size_t ri = 0; coeffs_only && ri < rules->data.function.arg_count; ri++) {
                 Expr* rl = rules->data.function.args[ri];
@@ -293,16 +294,24 @@ static Expr* gosper_antidiff(Expr* t, Expr* var) {
                 bool hit = false;
                 for (int k = 0; lhs && k <= d && !hit; k++) hit = expr_eq(lhs, csym[k]);
                 coeffs_only = hit;
-                /* A coefficient over a symbolic denominator (-1/n) is valid
-                 * for generic parameter values only: the antidifference then
-                 * fails where the denominator vanishes (Sum[(-1)^k
-                 * Binomial[n, k], {k, 0, n}] read 0 at n = 0).  Decline. */
+                /* A coefficient over a symbolic denominator in a BOUND
+                 * symbol (-1/n for {k, 0, n}) is valid for generic n only,
+                 * and n ranges over the integers, where the antidifference
+                 * then fails (Sum[(-1)^k Binomial[n, k], {k, 0, n}] read 0 at
+                 * n = 0).  Decline.  A denominator in another parameter
+                 * (1/(m + 1) for Binomial[k, m]) is the generic answer every
+                 * closed form in m is (Binomial[n + 1, m + 1]), and is kept;
+                 * so is any denominator of an indefinite sum (bsyms NULL). */
                 if (coeffs_only) {
                     Expr* ta[1] = { expr_copy(rl->data.function.args[1]) };
                     Expr* tg = sum_eval("Together", ta, 1);
                     Expr* da[1] = { tg };
                     Expr* den = sum_eval("Denominator", da, 1);
-                    if (!expr_is_numeric_like(den)) coeffs_only = false;
+                    if (!expr_is_numeric_like(den) && bsyms) {
+                        for (size_t bi = 0; bi < bsyms->data.function.arg_count; bi++)
+                            if (!sum_free_of(den, bsyms->data.function.args[bi]))
+                                coeffs_only = false;
+                    }
                     expr_free(den);
                 }
             }
@@ -378,7 +387,17 @@ Expr* builtin_sum_gosper(Expr* res) {
     if (definite && imax->type == EXPR_SYMBOL && imax->data.symbol.name == SYM_Infinity)
         return NULL;
 
-    Expr* F = gosper_antidiff(f, var);
+    /* the symbols of the bounds (an integer range): see the denominator
+     * test in gosper_antidiff */
+    Expr* bsyms = NULL;
+    if (definite) {
+        Expr* bl = expr_new_function(expr_new_symbol(SYM_List),
+                       (Expr*[]){ expr_copy(imin), expr_copy(imax) }, 2);
+        bsyms = sum_eval("Variables", (Expr*[]){ bl }, 1);
+        if (bsyms->type != EXPR_FUNCTION) { expr_free(bsyms); bsyms = NULL; }
+    }
+    Expr* F = gosper_antidiff(f, var, bsyms);
+    if (bsyms) expr_free(bsyms);
     if (!F) return NULL;
 
     if (!definite) return F;

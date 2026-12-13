@@ -390,6 +390,25 @@ int main(void) {
           "Check[fs149[{a, b, c}], $Failed] === "
           "(n^2 (1 + n)^2 (1 + 2 n)^2 g[a] g[b])/36", "True");
 
+    /* ---- Issue #150: Gosper's polynomial equation went to SolveAlways,
+     * which solved for the summand's PARAMETERS too: a nonlinear Groebner
+     * computation, 30-60 s per sum (Vandermonde timed out), before the term
+     * was found not Gosper-summable.  It is now a linear system in the
+     * coefficients only.  The 20 s budget is ~500x the time they take now. */
+    check("TimeConstrained[Sum`Gosper[Binomial[n, k] p^k q^(n - k), k], 20, $TimedOut]",
+          "Sum`Gosper[p^k q^(-k + n) Binomial[n, k], k]");
+    check("TimeConstrained[Sum[Binomial[n, k] p^k q^(n - k), {k, 0, n}], 20, $TimedOut] =!= $TimedOut",
+          "True");
+    check("TimeConstrained[Sum[Binomial[m, k] Binomial[n, r - k], {k, 0, r}], 20, $TimedOut] =!= $TimedOut",
+          "True");
+    check("TimeConstrained[Sum[Binomial[n, k] Binomial[m, k], {k, 0, n}], 20, $TimedOut] =!= $TimedOut",
+          "True");
+    /* a denominator in a parameter that is not a bound symbol is the generic
+     * answer (Binomial[n + 1, m + 1] - Binomial[0, m + 1]) */
+    same("Sum[Binomial[k, m], {k, 0, n}]", "Binomial[n + 1, m + 1] - Binomial[0, m + 1]");
+    /* a denominator in the bound symbol still declines (n = 0 edge) */
+    check("Sum`Gosper[(-1)^k Binomial[n, k], k, 0, n]", "Sum`Gosper[(-1)^k Binomial[n, k], k, 0, n]");
+
     if (failures) {
         fprintf(stderr, "\n%d/%d sum checks FAILED\n", failures, checks);
         return 1;

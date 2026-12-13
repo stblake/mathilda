@@ -39,6 +39,11 @@ bool sum_body_has_opaque_index(Expr* e, Expr* var);
  * no rational root, so every integer pole is a linear factor's). */
 size_t sum_integer_poles(Expr* f, Expr* var, int64_t* out, size_t cap);
 
+/* Solve eqn == 0 identically in var for the unknowns u[0..nu-1], in which eqn
+ * is linear (coefficient comparison + Solve over Q(params)); see sum_util.c.
+ * eqn is borrowed; returns Solve's (Quiet) result. */
+Expr* sum_solve_linear_coeffs(Expr* eqn, Expr* var, Expr** u, size_t nu);
+
 /* Convenience: integer node. */
 Expr* sum_int(int64_t v);
 
