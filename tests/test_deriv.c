@@ -214,8 +214,11 @@ static void test_equal_distribution(void) {
     /* Chained Equal: parser produces a single Inequality node, and D
      * distributes through each value slot, leaving the Equal operator
      * symbols verbatim. */
+    /* a == b == c parses to the variadic Equal (review W12) */
     check("D[Sin[x] == Cos[x] == Tan[x], x]",
-          "Inequality[Cos[x], Equal, Times[-1, Sin[x]], Equal, Power[Sec[x], 2]]");
+          "Equal[Cos[x], Times[-1, Sin[x]], Power[Sec[x], 2]]");
+    check("D[Sin[x] == Cos[x] < Tan[x], x]",
+          "Inequality[Cos[x], Equal, Times[-1, Sin[x]], Less, Power[Sec[x], 2]]");
 }
 
 /* --- NonConstants option ------------------------------------------------ */

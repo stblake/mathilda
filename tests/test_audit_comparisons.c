@@ -7,7 +7,10 @@
 static void test_inequality_residual_wellformed(void) {
     audit_run("ClearAll[x, y, z, r]");
     audit_chk("Inequality#1", "Inequality[x, Less, 1, Less, 2, Less, y]", "x < 1 && 2 < y");
-    audit_chk("Inequality#1", "x < 1 < 2 < y", "x < 1 && 2 < y");
+    /* the parsed chain is now Less[x, 1, 2, y] (review W12), whose residual
+     * keeps its members (LessEqual#1 below); the Inequality form splits */
+    audit_chk("Inequality#1", "x < 1 < 2 < y", "x < 1 < 2 < y");
+    audit_chk("Inequality#1", "x < 1 < 2 <= y", "x < 1 && 2 <= y");
     audit_chk("Inequality#1", "Inequality[x, Less, 1, Less, 2, Less, y] /. {x -> 0, y -> 3}", "True");
     audit_chk("Inequality#1", "Inequality[x, Less, 1, Less, 2, Less, y] /. {x -> 5, y -> 3}", "False");
     audit_chk("Inequality#1", "Inequality[x, Less, 1, Unequal, 2, Less, y]", "x < 1 && 2 < y");
