@@ -58,7 +58,7 @@ static void test_replace_repeated_inflight_throw(void) {
 /* A long plain rule list is indexed like Dispatch (exact: candidates are
  * merged in original rule order, so the first matching rule still wins). */
 static void test_long_rule_list_indexed(void) {
-    run_test("Range[200] /. Table[i -> i + 1, {i, 200}] == Range[2, 201]", "True");
+    run_test("(Range[200] /. Table[i -> i + 1, {i, 200}]) == Range[2, 201]", "True");
     /* first matching rule wins, literal before a later pattern and after an
      * earlier one */
     run_test("{1, 2, 3, f[1]} /. Join[{f[_] -> g}, Table[i -> -i, {i, 20}], {_Integer -> 0, 2 -> 99}]",
@@ -287,12 +287,12 @@ int main() {
              "{ha, hr, hi, c12, f[1]}");
     run_test("f[1] //. Dispatch[{f[1] -> f[2], f[2] -> done}]", "done");
     /* ... and that is what makes a table of them fast: 4000 f[i] rules against
-     * 2000 subexpressions. Loose bound (a linear scan is ~100x slower), so the
-     * test is not timing-flaky. */
+     * 2000 subexpressions.  A plain list of 16+ rules is now indexed the same
+     * way (test_long_rule_list_indexed), so the two give the same answer and
+     * there is no longer a speed gap to assert. */
     run_test("rls = Table[f[i] -> i^2, {i, 4000}]; dsp4 = Dispatch[rls]; SeedRandom[1]; "
              "ex4 = Table[f[RandomInteger[{1, 4000}]], {2000}]; "
-             "tl = First[AbsoluteTiming[r1 = ex4 /. rls]]; td = First[AbsoluteTiming[r2 = ex4 /. dsp4]]; "
-             "{r1 === r2, tl > 10 td}", "{True, True}");
+             "r1 = ex4 /. rls; r2 = ex4 /. dsp4; r1 === r2", "True");
 
     printf("All Replace tests passed!\n");
     symtab_clear();
