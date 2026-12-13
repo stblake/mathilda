@@ -1049,8 +1049,17 @@ realJumps[f_, F_, x_Symbol] := Module[{ts = arcTanTerms[F, x], ls = logTerms[F, 
   If[ts === {} && ls === {} && t2 === {}, Return[{}]];
   If[Trager`Private`tragerParamsOf[f, x] =!= {}, Return[$Failed]];
   dom = domainSample[f, x];
-  js = Join[termJumps[#, f, x, dom] & /@ ts, logTermJumps[#, f, x, dom] & /@ ls, atan2Jumps[#, f, x, dom] & /@ t2];
+  js = Join[termJumps[#, f, x, dom] & /@ ts, logTermJumps[#, f, x, dom] & /@ ls, atan2Jumps[#, f, x, dom] & /@ t2,
+            {stepJumps[F, x]}];
   If[MemberQ[js, $Failed], $Failed, sumJumps[Join @@ js]]];
+
+(* The jumps of the step terms c UnitStep[s (x - q)] (s = +-1, q exact, c free *)
+(* of x) of a pinned cut (pinnedCuts): +c at q for s = 1, -c for s = -1.       *)
+stepJumps[e_, x_Symbol] := Join @@ (Function[t, With[{us = Cases[{t}, UnitStep[a_] /; !FreeQ[a, x], {0, Infinity}]},
+     If[Length[us] === 1 && FreeQ[Together[t/us[[1]]], x] && PolynomialQ[us[[1, 1]], x] && Exponent[us[[1, 1]], x] === 1,
+       With[{al = Coefficient[us[[1, 1]], x, 1], be = Coefficient[us[[1, 1]], x, 0], c = realNum[N[Together[t/us[[1]]]]]},
+         If[c === None || !NumericQ[al] || !NumericQ[be], {}, {{N[-be/al], Sign[N[al]] c}}]], {}]]] /@
+   Join @@ (summandsX[#, x] & /@ Trager`Private`presentTerms[e, x]));
 
 (* The summands c Log[a] of e whose coefficient is not real: {{c, a}, ...}.   *)
 (* Re[c Log[a]] = Re[c] Log[Abs[a]] - Im[c] Arg[a] jumps by 2 Pi Im[c] where a *)
@@ -1442,8 +1451,160 @@ continuityRepair[f_, F_, x_Symbol] := Module[{ts, gens, js, cur, dom, G = F, b, 
                  Count[#[[1]], ArcTan | ArcTanh | Log, {0, Infinity}, Heads -> True] > 0 &]},
       If[ok === {}, {F, j0}, First[SortBy[ok, {Length[#[[2]]], LeafCount[#[[1]]]} &]]]]]];
 wholeJumps[f_, G_, x_Symbol, dom_List] := With[{js = Join[termJumps[#, f, x, dom] & /@ arcTanTerms[G, x],
-                                                            atan2Jumps[#, f, x, dom] & /@ atan2Terms[G, x]]},
+                                                            atan2Jumps[#, f, x, dom] & /@ atan2Terms[G, x], {stepJumps[G, x]}]},
   If[MemberQ[js, $Failed], $Failed, sumJumps[Join @@ js]]];
+
+(* ---- pinned cuts: the last resort for an ArcTan that winds (E1) ----------- *)
+(* An ArcTan summand c ArcTan[P/Q] is c times a branch of theta = Arg[h],      *)
+(* h = Q + I P.  The forms above (rotations, Rioboo, half angles, atan2) move  *)
+(* or split the cut of theta; none can help when the continuous theta of the   *)
+(* antiderivative itself covers more than a full turn on the real domain:     *)
+(* every direction is then crossed, whatever the rotation.  That is intrinsic *)
+(* to the logand h, not to its spelling: h is fixed up to a constant factor,   *)
+(* and (Integrate[(x^4 (x^2 - 1)^(1/4))/(3 x^4 - 4), x], SI2_EXAMPLES E1) its  *)
+(* norms to the genus-0 subfields Q(x, (x^2 - 1)^(1/2)) and Q(y) are invariant *)
+(* where h is anti-invariant (h(x, -y) = 1/h up to a constant), so no         *)
+(* parameter-Rioboo can reach it.  A closed form continuous on the real line  *)
+(* then needs a piecewise-constant correction (Jeffrey and Rich, "The         *)
+(* evaluation of trigonometric integrals avoiding spurious discontinuities",  *)
+(* 1994).  Its usual form puts UnitStep terms at the algebraic crossing points *)
+(* (Root objects of the norms, degree ~100 over Q here).  Instead the cut is   *)
+(* placed where we choose:                                                    *)
+(*   - theta is unwrapped on the sample of the real domain (domainSample plus *)
+(*     the critical points of P/Q: between two neighbouring points neither P  *)
+(*     nor Q changes sign, so h stays in one open quadrant and the unwrapping  *)
+(*     is determined), in pieces broken where f is not real or h passes        *)
+(*     through 0 (a logarithmic singularity of f, where a jump is allowed);   *)
+(*   - a direction theta never takes (mod 2 Pi): the rotation rho = A + I B,   *)
+(*     A, B rational, with Arg[rho] = Pi - that direction, and the summand    *)
+(*     becomes c ArcTan[Re[rho h], Im[rho h]] (two-argument), continuous;     *)
+(*   - else a rational point q whose level theta(q) is taken exactly once on   *)
+(*     the domain (mod 2 Pi): rho = -Conjugate[h(q)] (exact), so rho h is     *)
+(*     negative real at x = q alone, the cut is crossed there once, and the    *)
+(*     summand becomes c ArcTan[Re[rho h], Im[rho h]] - 2 Pi c UnitStep[q - x] *)
+(*     (theta increasing at q) or - 2 Pi c UnitStep[x - q] (decreasing).  The  *)
+(*     value at q itself is that of the side the two-argument ArcTan takes    *)
+(*     there (ArcTan[-1, 0] = Pi), so the sum is continuous at q too.         *)
+(* Each rewrite has the same derivative as the summand wherever both are      *)
+(* smooth (Arg[rho h] - Arg[h] is constant on each piece; D[UnitStep] is 0     *)
+(* off q), the whole is verified again (the caller's verifier, PossibleZeroQ), *)
+(* and kept only when RealJumps finds no jump left.  A summand whose theta    *)
+(* takes every level at least twice is left as it is.                        *)
+pinTime[] := 8;             (* CPU seconds for the pinned cuts of one answer *)
+pinMaxRotation[] := 10^4;   (* the largest numerator and denominator of the rational rotation *)
+(* theta = Arg[Q + I P] unwrapped on the real domain: a list of pieces, each  *)
+(* {{x1, th1}, {x2, th2}, ...}; $Failed when it cannot be measured.           *)
+unwrapArg[Q_, P_, f_, x_Symbol, dom0_List, crit_] := Module[{dom, nq = Quiet[N[Q]], np = Quiet[N[P]], vals, pieces = {}, cur = {}, prev = None},
+  dom = withCritical[dom0, crit, f, x];
+  vals = MapThread[If[#2 === None, None,
+      With[{q = realNum[cnumAt[nq, x, #1]], p = realNum[cnumAt[np, x, #1]]},
+        If[q === None || p === None || (q == 0 && p == 0), None, {#1, Arg[q + I p]}]]] &, dom];
+  Do[If[v === None,
+       If[cur =!= {}, AppendTo[pieces, cur]]; cur = {}; prev = None,
+       If[prev === None, cur = {v}; prev = v[[2]],
+         With[{d = Mod[v[[2]] - Mod[prev, 2 N[Pi], -N[Pi]] + N[Pi], 2 N[Pi]] - N[Pi]},
+           (* h through 0 between the two points: a new piece *)
+           If[Abs[d] > 0.97 N[Pi],
+             AppendTo[pieces, cur]; cur = {v}; prev = v[[2]],
+             prev = prev + d; AppendTo[cur, {v[[1]], prev}]]]]],
+     {v, vals}];
+  If[cur =!= {}, AppendTo[pieces, cur]];
+  Select[pieces, Length[#] >= 2 &]];
+(* how often theta takes the level lev (mod 2 Pi) on the pieces *)
+levelCount[pieces_List, lev_] := Total[Function[pc,
+    Total[Function[pr, With[{a = Min[pr[[1, 2]], pr[[2, 2]]], b = Max[pr[[1, 2]], pr[[2, 2]]]},
+        (* the k with a <= lev + 2 Pi k < b *)
+        Max[0, Ceiling[(b - lev)/(2 N[Pi])] - Ceiling[(a - lev)/(2 N[Pi])]]]] /@ Partition[pc, 2, 1]]] /@ pieces];
+(* levelCount for many levels: the coverage of the circle as a sorted table  *)
+(* {{v1, n1}, {v2, n2}, ...}, theta taking each level in [v_i, v_(i+1)) n_i  *)
+(* times (full turns of a step counted on every level, the rest of the step  *)
+(* an arc), read by coverageAt                                              *)
+coverageTable[pieces_List] := Module[{tp = 2 N[Pi], base = 0, ev = {}, cur, out = {}},
+  Do[With[{a = Min[pr[[1, 2]], pr[[2, 2]]], b = Max[pr[[1, 2]], pr[[2, 2]]]},
+      With[{m = Floor[(b - a)/tp]}, base += m;
+        With[{a0 = Mod[a, tp, -N[Pi]], r = (b - a) - m tp},
+          If[r > 0, If[a0 + r <= N[Pi], ev = Join[ev, {{a0, 1}, {a0 + r, -1}}],
+            base += 1; ev = Join[ev, {{a0 + r - tp, -1}, {a0, 1}}]]]]]],
+    {pr, Join @@ (Partition[#, 2, 1] & /@ pieces)}];
+  (* a step [a0, a0 + r) crossing Pi counts on [-Pi, a0 + r - 2 Pi) and [a0, Pi) *)
+  cur = base;
+  out = {{-N[Pi], base}};
+  Do[cur += e[[2]]; AppendTo[out, {e[[1]], cur}], {e, SortBy[ev, {First, Last}]}];
+  out];
+coverageAt[tab_List, lev_] := With[{v = Mod[lev, 2 N[Pi], -N[Pi]]},
+  Last[Last[Select[tab, #[[1]] <= v &]]]];
+(* a direction (in (-Pi, Pi]) theta never takes, with the width of its gap, or None *)
+argGap[pieces_List] := Module[{arcs, cov, gaps},
+  arcs = Join @@ (Function[pr, With[{a = Min[pr[[1, 2]], pr[[2, 2]]], b = Max[pr[[1, 2]], pr[[2, 2]]]},
+      If[b - a >= 2 N[Pi], {{-N[Pi], N[Pi]}},
+        With[{a0 = Mod[a, 2 N[Pi], -N[Pi]]}, With[{b0 = a0 + (b - a)},
+          If[b0 <= N[Pi], {{a0, b0}}, {{a0, N[Pi]}, {-N[Pi], b0 - 2 N[Pi]}}]]]]]] /@ Join @@ (Partition[#, 2, 1] & /@ pieces));
+  cov = Fold[If[#1 =!= {} && #2[[1]] <= #1[[-1, 2]], ReplacePart[#1, -1 -> {#1[[-1, 1]], Max[#1[[-1, 2]], #2[[2]]]}], Append[#1, #2]] &,
+    {}, SortBy[arcs, First]];
+  If[cov === {}, Return[None]];
+  gaps = Join[Table[{cov[[i, 2]], cov[[i + 1, 1]]}, {i, Length[cov] - 1}], {{cov[[-1, 2]], cov[[1, 1]] + 2 N[Pi]}}];
+  gaps = Select[gaps, #[[2]] - #[[1]] > 10^-3 &];
+  If[gaps === {}, None, With[{g = First[SortBy[gaps, -(#[[2]] - #[[1]]) &]]}, {(g[[1]] + g[[2]])/2, g[[2]] - g[[1]]}]]];
+(* a rational point near x0 between lo and hi *)
+nearRational[x0_, lo_, hi_] := Module[{r = None},
+  Do[With[{c = Rationalize[x0, tol (1 + Abs[x0])]}, If[lo < c < hi, r = c; Break[]]], {tol, {0.1, 0.03, 0.01, 0.001, 10^-4}}];
+  If[r === None, Rationalize[x0, 0], r]];
+(* the summand c Arg[Q + I P] with a continuous cut (and its step), or None *)
+pinnedTerm[c_, Q_, P_, f_, x_Symbol, dom_List, crit_] := Module[{pieces, gap, cv = realNum[N[c]]},
+  If[cv === None, Return[None]];
+  pieces = unwrapArg[Q, P, f, x, dom, crit];
+  If[pieces === {}, Return[None]];
+  gap = argGap[pieces];
+  If[gap =!= None,
+    (* rotate the cut into the gap: Arg[rho] = Pi - direction *)
+    Return[Module[{phi = N[Pi] - gap[[1]], k = 10, A, B},
+      While[k <= pinMaxRotation[],
+        A = Round[k Cos[phi]]; B = Round[k Sin[phi]];
+        If[{A, B} =!= {0, 0} && Abs[Mod[Arg[A + I B] - phi, 2 N[Pi], -N[Pi]]] < gap[[2]]/4, Break[]];
+        k = 10 k];
+      If[k > pinMaxRotation[], None, c ArcTan[A Q - B P, B Q + A P]]], Module]];
+  (* the rational points whose level is taken once; the simplest one *)
+  Module[{cands = {}, best, nh = Quiet[N[Q + I P]], tab = coverageTable[pieces], qs = {}},
+    (* the sample points whose level is taken once, as nearby rationals *)
+    Do[Do[If[coverageAt[tab, pc[[i, 2]]] === 1,
+        AppendTo[qs, {nearRational[pc[[i, 1]], pc[[i - 1, 1]], pc[[i + 1, 1]]], pc, i}]],
+        {i, 2, Length[pc] - 1}], {pc, pieces}];
+    (* the simplest first, each checked at its own level *)
+    Do[If[Length[cands] >= pinMaxPoints[], Break[]];
+       With[{q = cq[[1]], pc = cq[[2]], i = cq[[3]]}, Module[{th},
+         th = With[{v = cnumAt[nh, x, N[q]]}, If[NumberQ[v] && v != 0, Arg[v], None]];
+         If[th =!= None,
+           (* unwrapped beside its neighbours *)
+           th = th + 2 N[Pi] Round[(pc[[i, 2]] - th)/(2 N[Pi])];
+           If[levelCount[pieces, th] === 1 && !MemberQ[First /@ cands, q],
+             AppendTo[cands, {q, pc[[i + 1, 2]] > pc[[i - 1, 2]]}]]]]],
+       {cq, SortBy[DeleteDuplicatesBy[qs, First], {Denominator[#[[1]]], Abs[Numerator[#[[1]]]]} &]}];
+    If[cands === {}, Return[None, Module]];
+    (* rho = -Conjugate[h(q)] divided by |Q(q)| (a positive factor, which    *)
+    (* Arg ignores): -s + I tau, s = Sign[Q(q)], tau = s P(q)/Q(q) one        *)
+    (* constant; I Sign[P(q)] when Q(q) = 0.  The rotation of the simplest    *)
+    (* constant among the pinMaxPoints[] simplest points (q = 0 on            *)
+    (* (x^2 + 1)^(1/4), where the radical is 1)                              *)
+    best = First[SortBy[Function[cq, With[{q = cq[[1]]}, Module[{Qq = Q /. x -> q, Pq = P /. x -> q, s},
+        {cq, If[Abs[N[Qq, 30]] < 10^-20 && TrueQ[PossibleZeroQ[Qq]], {0, Sign[N[Pq]]}, s = Sign[N[Qq]]; {-s, Together[s Pq/Qq]}]}]]] /@
+      Take[SortBy[DeleteDuplicates[cands], {Denominator[#[[1]]], Abs[Numerator[#[[1]]]]} &], UpTo[pinMaxPoints[]]],
+      {LeafCount[#[[2]]], Denominator[#[[1, 1]]]} &]];
+    With[{q = best[[1, 1]], inc = best[[1, 2]], A = best[[2, 1]], B = best[[2, 2]]},
+      (* rho h = (A + I B)(Q + I P) *)
+      c ArcTan[A Q - B P, B Q + A P] - 2 Pi c If[inc, UnitStep[q - x], UnitStep[x - q]]]]];
+pinMaxPoints[] := 6;        (* candidate points whose rotation constants are compared *)
+(* pinnedCuts[f, G, x]: G with each summand that jumps rewritten by pinnedTerm *)
+pinnedCuts[f_, G_, x_Symbol] := Module[{dom = domainSample[f, x], H = G, t1, t2},
+  t1 = arcTanTerms[G, x]; t2 = atan2Terms[G, x];
+  Do[If[termJumps[t, f, x, dom] =!= {},
+       With[{a = t[[2]]}, With[{nt = pinnedTerm[t[[1]], Denominator[a], Numerator[a], f, x, dom, t[[2]]]},
+         If[nt =!= None, H = H /. ArcTan[t[[2]]] -> nt/t[[1]]]]]],
+     {t, t1}];
+  Do[If[atan2Jumps[t, f, x, dom] =!= {},
+       With[{nt = pinnedTerm[t[[1]], t[[2]], t[[3]], f, x, dom, Together[t[[3]]/t[[2]]]]},
+         If[nt =!= None, H = H /. ArcTan[t[[2]], t[[3]]] -> nt/t[[1]]]]],
+     {t, t2}];
+  H];
 
 (* the jumps of a sum compared: fewer, else smaller in total *)
 jumpScore[j_List] := {Length[j], Total[Abs[j[[All, 2]]]]};
@@ -1464,10 +1625,24 @@ continuousForm[f_, G_, x_Symbol, ok_, t_] := Module[{r},
     With[{v = Quiet[MemoryConstrained[Internal`CPUTimeConstrained[ContinuityRepair[f, G, x], t, $Failed], maxMemory[], $Failed]]},
       (* on expiry, the repair so far *)
       If[v === $Failed && $repairState[[1]] =!= G, Take[$repairState, 2], v]]];
-  Which[
+  r = Which[
     r === $Failed, {G, Quiet[Internal`CPUTimeConstrained[RealJumps[f, G, x], repairTime[], $Failed]]},
     r[[1]] === G || ok[r[[1]]], r,
-    True, {G, Quiet[Internal`CPUTimeConstrained[RealJumps[f, G, x], repairTime[], $Failed]]}]];
+    True, {G, Quiet[Internal`CPUTimeConstrained[RealJumps[f, G, x], repairTime[], $Failed]]}];
+  (* jumps left: the pinned cuts, kept when continuous and verified *)
+  (* on the repaired form and on G as it came (the repair's forms of a        *)
+  (* winding summand are larger and wind all the same), the smaller kept     *)
+  If[ListQ[r[[2]]] && r[[2]] =!= {} && TrueQ[$PinnedCuts],
+    Module[{found = {}},
+      Do[With[{H = dbgTime["pinned cuts", Quiet[MemoryConstrained[Internal`CPUTimeConstrained[Block[{$fAt = <||>}, pinnedCuts[f, K, x]], pinTime[], $Failed], maxMemory[], $Failed]]]},
+          dbg["pinned: ", If[H === $Failed, "FAILED", {LeafCount[H], Cases[H, _UnitStep, Infinity]}]];
+          If[H =!= $Failed && H =!= K &&
+             dbgTime["pinned jumps", Quiet[Internal`CPUTimeConstrained[RealJumps[f, H, x], pinTime[], $Failed]]] === {} && ok[H],
+            AppendTo[found, H]]],
+        {K, DeleteDuplicates[{G, r[[1]]}]}];
+      If[found =!= {}, r = {First[SortBy[found, LeafCount]], {}}]]];
+  r];
+$PinnedCuts = True;   (* RootSumPresent`Private`$PinnedCuts = False: no pinned cuts *)
 
 PresentContinuous[f_, F_, x_Symbol, verify_] := PresentContinuous[f, F, x, verify, repairTime[]];
 PresentContinuous[f_, F_, x_Symbol, verify_, t_] := critScoped[presentContinuous[f, F, x, verify, t]];

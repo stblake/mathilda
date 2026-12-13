@@ -168,10 +168,24 @@ static void test_real_continuous(void) {
      * limit); now real, over (2 Sqrt[3] - 3)^(1/4) and (2 Sqrt[3] + 3)^(1/4).
      * 1316 leaves at v0.7116, deterministic since the RealJumps memo is scoped
      * to one presentation (it straddled 1300 with the session-wide memo).
-     * Its jumps are SI II example E1 (docs/notes/SI2_EXAMPLES.md). */
+     * Its jumps are SI II example E1 (docs/notes/SI2_EXAMPLES.md): eight, at
+     * +-1.0008, +-1.0066, +-1.946, +-8.750, one ArcTan winding all the way
+     * round on x > 1.  Since the pinned cuts (RootSumPresent`pinnedCuts) none:
+     * each winding summand is a two-argument ArcTan rotated so that its cut
+     * is crossed once, at a rational point, with a UnitStep there.  1973-2665
+     * leaves measured (which repaired form the cuts start from depends on the
+     * repair's CPU budget), so the bound is 4000; the continuity is checked
+     * independently: across +-10^-4 of each former jump point (given to 8
+     * digits; a jump there is >= 0.0588, the integrand's change < 10^-4) and
+     * across +-10^-7 of each step. */
     TR_TRUE("With[{f = (x^4 (x^2 - 1)^(1/4))/(3 x^4 - 4)}, With[{r = Integrate[f, x, Method -> \"Trager\"]},"
-            " ggOK[f, r] && ggReal[r] && LeafCount[r] <= 1400 &&"
-            " !FreeQ[r, (-3 + 2 Sqrt[3])^(1/4)] && !FreeQ[r, (3 + 2 Sqrt[3])^(1/4)]]]");
+            " ggOK[f, r] && ggReal[r] && LeafCount[r] <= 4000 &&"
+            " !FreeQ[r, (-3 + 2 Sqrt[3])^(1/4)] && !FreeQ[r, (3 + 2 Sqrt[3])^(1/4)] &&"
+            " RootSumPresent`RealJumps[f, r, x] === {} &&"
+            " AllTrue[{-8.7496277, -1.9463506, -1.0065959, -1.0008342, 1.0008342, 1.0065959, 1.9463506, 8.7496277},"
+            "   With[{c = Rationalize[#, 0]}, Abs[N[(r /. x -> c + 10^-4) - (r /. x -> c - 10^-4), 30]] < 5 10^-3] &] &&"
+            " AllTrue[Cases[r, UnitStep[a_] :> (x /. First[Solve[a == 0, x]]), {0, Infinity}],"
+            "   Abs[N[(r /. x -> # + 10^-7) - (r /. x -> # - 10^-7), 30]] < 10^-4 &]]]");
     /* (3 - x^2)/((1 - x^2) (x^4 - 6 x^2 + 1)^(1/4)), the sibling of Euler's
      * integral: ArcTan[8 x y/(-1 - 8 x^2 + x^4 + (3 + x^2) y^2)]/2 jumped by
      * Pi/2 at x = +-0.330, +-2.478, where its denominator vanishes on the

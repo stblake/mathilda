@@ -53,6 +53,38 @@ as `JUMPS LEFT UNREPAIRED: 8 … at x = …`. Until v0.7096,
 *successful* repair. The claim was false, and the adversarial review found it
 (finding C04, 2026-12-13).
 
+**Status (after v0.7116, unreleased "pinned cuts").** Continuous on $|x| \ge 1$,
+verified by `PossibleZeroQ`, with two steps at rational points (e.g.
+`- 2 Pi c UnitStep[x - 2]`): 1973–2665 leaves, against 952 with eight jumps.
+What was learned on the way, for the chapter:
+
+- *The genus-0 route is closed for a reason one can state.* Trager's logand for
+  the residues $c_1 i^k$ is $g = N(x, y)/N(x, -y)$ up to a constant, with
+  $N(-x, y) = N(x, -y)$. So $g$ is anti-invariant under $y \mapsto -y$ and
+  under $x \mapsto -x$, while the genus-0 subfields $\mathbb{Q}(x, y^2)$ (a
+  conic) and $\mathbb{Q}(x^2, y)$ are fixed by them; the involutions
+  $(x, y) \mapsto (\pm x/y^2, i^k/y)$ do not fix it either. No rational
+  parameter carries $g$, so no parameter-Rioboo.
+- *The norm moves the winding but does not remove it.*
+  $\arg g = 2 \arg N(x, y) - \arg\bigl(N(x, y) N(x, -y)\bigr)$, and the second
+  factor lies in $\mathbb{Q}[\sqrt{x^2 - 1}]$, where Rioboo applies. But on
+  $x < -1$, $N(x, y) = N(|x|, -y)$, which winds 7.9 rad: the symmetry hands the
+  winding from one factor to the other.
+- *What closes it: the cut placed where we choose.* The continuous
+  $\theta = \arg h$ of a summand $c \arctan(P/Q)$, $h = Q + iP$, is unwrapped on
+  the real domain (exactly, between neighbouring critical points, where $h$
+  stays in one quadrant). A rational point $q$ whose level $\theta(q)$ is taken
+  only once (mod $2\pi$) gives the rotation $\rho = -\overline{h(q)}$; then
+  $c \arctan_2(\operatorname{Re} \rho h, \operatorname{Im} \rho h) - 2\pi c\,
+  \mathrm{UnitStep}(q - x)$ is continuous. This is the Jeffrey–Rich correction,
+  with its step at a rational point rather than at an algebraic crossing point
+  (a root of a norm of degree about 100 here).
+
+The companion family $(\alpha x^2 + \beta)/((3x^4 - 4)(x^2 + 1)^{1/4})$, also
+genus 1, went from twelve jumps to none the same way (steps at $0, \pm 3/4$).
+The exercise for the piecewise correction stands, now with Mathilda's answer to
+compare against.
+
 **Companion (solved).** The genus-0 cube-root integrals of the same finding:
 
 | integrand | jump before v0.7096 |

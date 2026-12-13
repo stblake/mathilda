@@ -23,7 +23,7 @@
 
 static void define_helpers(void) {
     char* r = tr_eval(
-        "fiF[al_, be_] := (al x^2 + be)/((3 x^4 - 4) (x^2 + 1)^(1/4)); fiMaxLeaf = 3500; "
+        "fiF[al_, be_] := (al x^2 + be)/((3 x^4 - 4) (x^2 + 1)^(1/4)); fiMaxLeaf = 5000; "
         "fiUnDirect[e_] := e /. HoldPattern[FLINT`FiniteFieldReduce[z__, \"Direct\" -> False]] :> FLINT`FiniteFieldReduce[z]; "
         "fiSame[e_, p_] := FLINT`FiniteFieldReduce[e, Modulus -> p] === fiUnDirect[FLINT`FiniteFieldReduce[e, Modulus -> p, \"Direct\" -> False]]; "
         "fiSameQ[e_, p_, mu_] := FLINT`FiniteFieldReduce[e, Modulus -> p, Extension -> {t, mu}] === "
@@ -31,6 +31,15 @@ static void define_helpers(void) {
         /* run f, time it, verify it: {seconds, LeafCount, verified} */
         "fiRun[f_] := Module[{t, r}, {t, r} = AbsoluteTiming[Integrate[f, x, Method -> \"Trager\"]];"
         "  {t, LeafCount[r], FreeQ[r, Integrate] && TrueQ[PossibleZeroQ[D[r, x] - f]], r}]; "
+        /* continuous on the real line: RealJumps, and independently on either
+         * side of the former jump points (v0.7116: +-0.21086, +-1.31763,
+         * +-1.75345, +-2.02992, +-7.12738, +-27.3018) and of the steps */
+        "fiJump[r_, x0_, d_] := With[{c = Rationalize[x0, 0]}, Abs[N[(r /. x -> c + d) - (r /. x -> c - d), 30]]]; "
+        "fiCont[f_, r_] := RootSumPresent`RealJumps[f, r, x] === {} &&"
+        /* the former points to 5 digits: a window of +-10^-4, where a jump
+         * (>= 0.011 in this family) would show over the integrand's own change */
+        "  AllTrue[Join[#, -#] &[{0.21086, 1.31763, 1.75345, 2.02992, 7.12738, 27.3018}], fiJump[r, #, 10^-4] < 5 10^-3 &] &&"
+        "  AllTrue[Cases[r, UnitStep[a_] :> (x /. First[Solve[a == 0, x]]), {0, Infinity}], fiJump[r, #, 10^-7] < 10^-4 &]; "
         "True");
     free(r);
 }
@@ -131,7 +140,7 @@ static void test_fixtures(void) {
      * now writes it as a real form over (+-249003 + 143762 Sqrt[3])^(1/4),
      * leaf ~1700: RootSumPresent.m prefers a verified real form whatever its
      * size) */
-    TR_TRUE("Module[{r = fiRun[fiF[4, -5]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= fiMaxLeaf &&"
+    TR_TRUE("Module[{r = fiRun[fiF[4, -5]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= fiMaxLeaf && fiCont[fiF[4, -5], r[[4]]] &&"
             " FreeQ[r[[4]], RootSum | Complex]]");
     /* the family (alpha x^2 + beta)/((3 x^4 - 4) (x^2 + 1)^(1/4)): every
      * member is elementary.  The size of the real form is not deterministic:
@@ -140,10 +149,14 @@ static void test_fixtures(void) {
      * changes the ranking.  Measured on one build (v0.7107 + C06/C14/C15),
      * one session: x^2/(...) 1708, 1881, 1912 and 2324 leaves, 1/(...) 1912,
      * 2297 and 2741.  So the bound (fiMaxLeaf) is 3500, above the measured
-     * spread; verification, no RootSum and no complex constant are exact */
-    TR_TRUE("Module[{r = fiRun[fiF[1, 0]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= fiMaxLeaf && FreeQ[r[[4]], RootSum | Complex]]");  /* real, leaf ~1700 (a RootSum, <= 400, through v0.7067) */
-    TR_TRUE("Module[{r = fiRun[fiF[0, 1]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= fiMaxLeaf && FreeQ[r[[4]], RootSum | Complex]]");  /* real (a RootSum, <= 400, through v0.7067) */
-    TR_TRUE("Module[{r = fiRun[fiF[2, 3]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= fiMaxLeaf && FreeQ[r[[4]], RootSum | Complex]]");  /* real (a RootSum, <= 400, through v0.7067) */
+     * spread; verification, no RootSum and no complex constant are exact.
+     * Each member jumped 10-12 times on the real line through v0.7116 (one
+     * ArcTan winding round 0); since the pinned cuts (RootSumPresent.m) none:
+     * fiCont.  3291-3307 leaves measured with the steps (UnitStep at 0 and
+     * +-3/4), so fiMaxLeaf is 5000 */
+    TR_TRUE("Module[{r = fiRun[fiF[1, 0]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= fiMaxLeaf && fiCont[fiF[1, 0], r[[4]]] && FreeQ[r[[4]], RootSum | Complex]]");  /* real, leaf ~1700 (a RootSum, <= 400, through v0.7067) */
+    TR_TRUE("Module[{r = fiRun[fiF[0, 1]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= fiMaxLeaf && fiCont[fiF[0, 1], r[[4]]] && FreeQ[r[[4]], RootSum | Complex]]");  /* real (a RootSum, <= 400, through v0.7067) */
+    TR_TRUE("Module[{r = fiRun[fiF[2, 3]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= fiMaxLeaf && fiCont[fiF[2, 3], r[[4]]] && FreeQ[r[[4]], RootSum | Complex]]");  /* real (a RootSum, <= 400, through v0.7067) */
     /* with symbolic alpha, beta: > 120 s over Q(alpha, beta) before, by the
      * parameter split now */
     /* The leaf count is not deterministic: the answer is al F1 + be F2 over
@@ -155,13 +168,21 @@ static void test_fixtures(void) {
      * constant, and a bound of two pieces at the former fixture bound (2 x 2500)
      * plus 1000 for the combination: 6000 (with the pieces at fiMaxLeaf the
      * sum can exceed it in principle; not seen in the measurements). */
-    TR_TRUE("Module[{r = fiRun[(al x^2 + be)/((3 x^4 - 4) (x^2 + 1)^(1/4))]}, r[[3]] && r[[1]] < 60 && r[[2]] <= 6000 && FreeQ[r[[4]], RootSum | Complex]]");  /* real, leaf 3600-5500 (RootSums, <= 800, through v0.7067) */
+    /* With the pinned cuts each piece carries its steps (6587 leaves
+     * measured, al F1 + be F2 with F1, F2 ~3300 each), so the bound is two
+     * pieces at fiMaxLeaf. */
+    TR_TRUE("Module[{r = fiRun[(al x^2 + be)/((3 x^4 - 4) (x^2 + 1)^(1/4))]}, r[[3]] && r[[1]] < 60 && r[[2]] <= 2 fiMaxLeaf && FreeQ[r[[4]], RootSum | Complex]]");  /* real, leaf 3600-5500 (RootSums, <= 800, through v0.7067) */
 }
 
 #define FI_TIMED(fn) do { clock_t c0 = clock(); fn(); \
     fprintf(stderr, "  %-30s %6.2f s\n", #fn, (double)(clock() - c0) / CLOCKS_PER_SEC); } while (0)
 
 int main(void) {
+    /* five fixtures of the genus-1 family, each now presented continuous
+     * (pinned cuts: 12-16 s apiece, 8-10 s before); with the ideal tests
+     * the suite runs past the 120 s unit watchdog of test_utils.h (91 s at
+     * v0.7116) */
+    alarm(300);
     tr_init();
     define_helpers();
     FI_TIMED(test_ffreduce_direct);

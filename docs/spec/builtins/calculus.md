@@ -2152,7 +2152,24 @@ monotonically down.
      real line (a diagnostic only; the repair is verified again by `PossibleZeroQ`).
      The repair is bounded (3 CPU seconds per answer), so not every jump is
      repaired: a summand whose curve `Q + I P` winds around `0` on the real domain
-     has no continuous form among these, and an answer left with jumps says so in
+     has no continuous form among these. **Pinned cuts (unreleased).** For such a
+     summand `c ArcTan[P/Q]` the last resort unwraps `theta = Arg[Q + I P]` on the
+     sample (exact between neighbouring critical points, where `Q + I P` stays in one
+     quadrant) and either rotates the cut into a direction `theta` never takes
+     (`c ArcTan[A Q - B P, B Q + A P]`, `A`, `B` rational), or, when every direction
+     is taken, places the cut at a rational point `q` whose level `theta(q)` is
+     taken once: `c ArcTan[Re[rho h], Im[rho h]] - 2 Pi c UnitStep[q - x]` (or
+     `UnitStep[x - q]`), `rho = -Conjugate[h(q)]`, a Jeffrey–Rich piecewise-constant
+     correction at a rational point rather than at an algebraic crossing point. So
+     `Integrate[(x^4 (x^2 - 1)^(1/4))/(3 x^4 - 4), x, Method -> "Trager"]` (genus 1;
+     its logand is anti-invariant under `y -> -y` and `x -> -x`, so it lies in no
+     genus-0 subfield and no parameter-Rioboo applies) is continuous on `|x| >= 1`
+     with steps at `x = -7, 2`, where it jumped at eight points, and
+     `1/((3 x^4 - 4) (x^2 + 1)^(1/4))` and its family with steps at `0, +-3/4`, where
+     they jumped at twelve. The rewrite is kept only when it verifies
+     (`PossibleZeroQ`) and `RealJumps` finds no jump left
+     (`RootSumPresent\`Private\`$PinnedCuts = False` skips it). An answer still left
+     with jumps says so in
      the trace (`Trager\`$VerboseLevel = 1`: `JUMPS LEFT UNREPAIRED: n ... at x = ...`;
      until fix C04 it read "no jump to repair"). So
      `Integrate[x^(1/3)/(1 + x), x, Method -> "Trager"]` is
