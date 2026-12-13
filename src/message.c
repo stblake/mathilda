@@ -516,6 +516,7 @@ Expr* builtin_check(Expr* res) {
     g_checks[frame].spec = owned_spec ? owned_spec
                          : argc == 3 ? res->data.function.args[2] : NULL;
     g_check_depth = frame + 1;
+    bool unwinding_before = eval_overflow_unwinding();
     Expr* val = evaluate(res->data.function.args[0]);
     int fired = g_check_depth > frame && g_checks[frame].fired;
     g_check_depth = frame;
@@ -523,6 +524,12 @@ Expr* builtin_check(Expr* res) {
     if (val && eval_is_inflight_unwind(val)) return val;
     if (fired) {
         if (val) expr_free(val);
+        /* A $RecursionLimit overflow inside expr that Check has caught is
+         * contained here: end its unwinding mode, so the fallback and the
+         * evaluation around this Check run normally (user rules fire).
+         * eval_overflow_fired still reports it to C callers that decline
+         * results produced across an overflow. */
+        if (!unwinding_before && eval_overflow_unwinding()) eval_overflow_contain();
         return evaluate(res->data.function.args[1]);
     }
     return val;

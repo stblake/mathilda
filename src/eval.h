@@ -142,6 +142,13 @@ int  eval_get_recursion_depth(void);
  * and after to tell whether its result was produced in that degraded mode. */
 bool eval_overflow_fired(void);
 void eval_overflow_clear(void);   /* a caller that contained an overflow; see eval.c */
+/* The overflow's UNWINDING mode alone (no user rule fires, every fixed-point
+ * loop bails after one rewrite): set by the overflow, ended at the next
+ * top-level evaluation or by eval_overflow_contain -- which Check calls when it
+ * has caught the overflow, so its fallback runs normally.  eval_overflow_fired
+ * stays true after a contain. */
+bool eval_overflow_unwinding(void);
+void eval_overflow_contain(void);
 
 /* Force the internal recursion-depth counter back to `n`, clearing the
  * sticky overflow flag.  Intended ONLY for siglongjmp-based unwinds

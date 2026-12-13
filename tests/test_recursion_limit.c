@@ -95,6 +95,9 @@ static void test_memoised_recursion_unwinds_linearly(void) {
     assert_eval_eq("Quiet[g[300]; 1 + 1]", "2", 0);
     assert_eval_eq("Clear[ff]; ff[n_] := ff[n + 1] + 1; Quiet[Check[ff[1], 2 + 3]]", "5", 0);
     assert_eval_eq("Quiet[Catch[ff[1]; Throw[7]]]", "7", 0);
+    /* Check contains a caught overflow: its fallback, and the rules around
+     * it, fire normally. */
+    assert_eval_eq("Clear[uf]; uf[y_] := {y}; uf[Quiet[Check[ff[1], uf[2]]]]", "{{2}}", 0);
     assert_eval_eq("$RecursionLimit = 1024", "1024", 0);
     assert_eval_eq("Clear[g]; g[0] = 0; g[1] = 1; g[n_] := g[n] = g[n-1] + g[n-2]; g[100]",
                    "354224848179261915075", 0);

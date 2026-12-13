@@ -95,6 +95,12 @@ static int  eval_recursion_limit = DEFAULT_RECURSION_LIMIT;
  * outer iterations at every level of the unwind. The flag is cleared
  * at the top of each top-level evaluate() call. */
 static bool eval_overflow = false;
+/* Did an overflow fire at all in this top-level evaluation?  eval_overflow is
+ * the UNWINDING mode above, which a Check that caught the overflow ends
+ * (eval_overflow_contain) so that its fallback and its callers' rules run
+ * again; this flag survives that, so a C caller that declines any result
+ * produced across an overflow (Integrate's stages) still sees it. */
+static bool eval_overflow_seen = false;
 
 /* Bumped every time the packed-list gate (step 2.7) materialises an argument.
  * Monotonic and never reset: evaluate()'s fixed-point test brackets each
@@ -105,7 +111,9 @@ static uint64_t g_pack_gate_ticks = 0;
 
 int  eval_get_recursion_limit(void) { return eval_recursion_limit; }
 int  eval_get_recursion_depth(void) { return eval_recursion_depth; }
-bool eval_overflow_fired(void) { return eval_overflow; }
+bool eval_overflow_fired(void) { return eval_overflow || eval_overflow_seen; }
+bool eval_overflow_unwinding(void) { return eval_overflow; }
+void eval_overflow_contain(void) { eval_overflow = false; }
 /* A caller that CONTAINS an overflow -- it ran a nested computation that hit
  * $RecursionLimit and has turned that computation's result into a decline --
  * clears the sticky flag, so the evaluation around it is not left in the
@@ -114,7 +122,7 @@ bool eval_overflow_fired(void) { return eval_overflow; }
  * Quiet[GRTable`Private`runIndef[...]] -- one rewrite of a declining table
  * lookup -- as an antiderivative, and Linearity sum the failure objects of its
  * sub-integrals into "the answer" (integration shootout, 2026-11-12). */
-void eval_overflow_clear(void) { eval_overflow = false; }
+void eval_overflow_clear(void) { eval_overflow = false; eval_overflow_seen = false; }
 void eval_set_recursion_limit(int n) {
     eval_recursion_limit = (n >= MIN_RECURSION_LIMIT) ? n : DEFAULT_RECURSION_LIMIT;
 }
@@ -130,6 +138,7 @@ void eval_reset_recursion_depth(int n) {
     if (n < 0) n = 0;
     eval_recursion_depth = n;
     eval_overflow = false;
+    eval_overflow_seen = false;
     eval_unwind_consumed();   /* a parked sentinel from the abandoned frames */
 }
 
@@ -5555,7 +5564,7 @@ static Expr* evaluate_core(Expr* e) {
     }
 
     bool is_top_level = (eval_recursion_depth == 0);
-    if (is_top_level) { eval_overflow = false; g_toplevel_eval_id++; }
+    if (is_top_level) { eval_overflow = false; eval_overflow_seen = false; g_toplevel_eval_id++; }
 
     /* Guard the C stack: when nested evaluate() calls would exceed the
      * recursion limit, wrap the input in Hold[] so it stops re-entering
@@ -5592,6 +5601,7 @@ static Expr* evaluate_core(Expr* e) {
                             eval_recursion_depth);
         }
         eval_overflow = true;
+        eval_overflow_seen = true;
         Expr** wrap = malloc(sizeof(Expr*));
         wrap[0] = expr_copy(e);
         Expr* held = expr_new_function(expr_new_symbol(SYM_Hold), wrap, 1);
