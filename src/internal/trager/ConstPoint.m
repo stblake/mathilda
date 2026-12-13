@@ -141,11 +141,14 @@ constPointBlock[body_] := With[{vals = Last /@ tragerConstPoint},
          tragerGeneralConstants = !AllTrue[vals, # === I || (Head[#] === Power && rationalNumberQ[#[[1]]]) &]}, body]];
 
 constPointCertificate::usage = "constPointCertificate[data] is the certificate of Theorem GC for one component (data: \"m\", \"B\" the shifted record, \"r\" the remainder, \"genus\", \"w\", \"N\", \"E\", \"res\" its residue data or None): it throws a NonElementary that holds at s = theta, or returns Null (no good point, or no certificate of the kinds (i)-(iii) at the first good point).";
-constPointCertificate[data_Association] := Module[{ps, sigma, v, consts = First /@ tragerConstPoint},
+constPointCertificate[data_Association] := constPointSearch[constPointAt[data, #] &];
+
+constPointSearch::usage = "constPointSearch[at] runs the point search of Theorem GC (and of Theorem GC' on general curves, generalConstPointCertificate): at[sigma] for the points sigma = (p0, theta), p0 from paramSpecializationPoint, each under tragerOption[\"ConstPointBudget\"] CPU seconds. at returns $Failed for a point that is not good, throws a NonElementary that holds at s = theta, or returns anything else (a good point without a certificate). The first good point decides: its certificate is thrown with the point in the reason (tragerConstPointHit), and a good point without one, a decline there or its budget spent ends the search with Null (no verdict).";
+constPointSearch[at_] := Module[{ps, sigma, v, consts = First /@ tragerConstPoint},
   ps = Complement[tragerParams, consts];
   Do[
     sigma = Join[If[ps === {}, {}, paramSpecializationPoint[ps, 7 try + 3]], tragerConstPoint];
-    v = Quiet[Internal`CPUTimeConstrained[catchTrager[constPointAt[data, sigma]],
+    v = Quiet[Internal`CPUTimeConstrained[catchTrager[at[sigma]],
           tragerOption["ConstPointBudget"], $Aborted]];
     tragerVerbose[If[v === $Failed, 2, 1], "constant point (Theorem GC, ConstPoint.m)", "point" -> sigma,
       "outcome" -> Which[v === $Failed, "not good", v === $Aborted, "past its budget", tragerFailQ[v], v[[1]] <> ": " <> v[[2]], True, "good: no certificate of kinds (i)-(iii)"]];
@@ -220,4 +223,139 @@ constPointAt[data_Association, sigma_List] := Module[
     lt = catchTrager[tragerLogTerms[full]];
     If[tragerFailQ[lt] && lt[[1]] === "NonElementary", Throw[lt, "TragerFail"]];
     If[tragerFailQ[lt] && lt[[1]] === "Internal", Return[$Failed, Module]];
+    Null]];
+
+(* -------------------------------------------------------------------------- *)
+(* Theorem GC' -- the certificate at s = theta on a GENERAL curve             *)
+(* (TRAGER_PARAMETERS section 33.2).  The general engine (GeneralPipeline.m)  *)
+(* runs on the shifted curve g(z, Y) over Q(p, s) with record B, algebraic    *)
+(* part v and Hermite remainder r dz; Dn is the squarefree denominator of r   *)
+(* and R(Z) its residue polynomial (residueFromNorm).  At a point             *)
+(* P0 = (p0, theta) the curve g(P0), the remainder r(P0) (carried as an       *)
+(* expression in z and Y, specialised, and read on the record of g(P0) built  *)
+(* from scratch over K = Q(theta) as a number field) and the residue data are *)
+(* rebuilt over K, as Theorem G does over Q.  P0 is GOOD when                 *)
+(*   (C0) the denominators of g, r, v, Dn, R are nonzero at P0 (so the        *)
+(*        identity f = dv + r specialises to xi and to P0);                   *)
+(*   (G1) g(P0) has the degrees of g in z and Y; its record over K exists     *)
+(*        (z = infinity ordinary: generalCurve checks it), has the genus of B *)
+(*        and dimL1 = 1 (g(P0) absolutely irreducible);                       *)
+(*   (G2) Dn(P0) has the degree of Dn and is squarefree, and so is the        *)
+(*        denominator of r(P0) on the record over K;                          *)
+(*   (G3) R(P0) has the degree of R, is squarefree with no zero root, and the *)
+(*        residue polynomial of r(P0) dz computed over K is R(P0) (monic).    *)
+(* The verdicts taken at a good P0 are those of Theorem GC: (i) a pole at     *)
+(* infinity, here and over Q(p, s); (ii) no residues, here and over Q(p, s);  *)
+(* (iii) a Q-basis coordinate divisor of the residues of infinite order (the  *)
+(* number-field construction generalLogPart over K: its NonElementary         *)
+(* certificates "residue divisor of infinite order").  The residual           *)
+(* certificate is NOT taken: its transfer would need the log terms to         *)
+(* specialise.  Proof: Theorem GC's three points eta -> xi -> P0 with         *)
+(* Theorem G's conditions in place of (C1)-(C3).  Every condition is the      *)
+(* non-vanishing at P0 of an element of Q[p, s], or the equality at eta and   *)
+(* at P0 of a degree or a genus, which can only drop under specialisation; so *)
+(* it holds at xi, which lies between, and Theorem G's argument (simultaneous *)
+(* normalisation of an equigeneric family over the regular local ring of      *)
+(* Z = {s = theta} at P0, separatedness of the relative Picard functor) runs  *)
+(* with xi as the generic point.  tragerOption["ConstPointGeneral"] -> False  *)
+(* restores the decline.                                                      *)
+(* -------------------------------------------------------------------------- *)
+
+tragerOption["ConstPointGeneral"] = True;
+
+generalConstPointActiveQ::usage = "generalConstPointActiveQ[B] is True when the general engine is to take the certificate of Theorem GC' (generalConstPointCertificate) on the record B over Q(p, s): tragerConstantsAsParameters' second run (tragerConstPoint set) on one of its integrands (tragerConstPointG), positive genus, the base field Q(p, s) itself.";
+generalConstPointActiveQ[B_Association] := tragerConstPoint =!= None && TrueQ[tragerOption["ConstPointCertificate"]] &&
+  TrueQ[tragerOption["ConstPointGeneral"]] && tragerBaseOverride === None && tragerParams =!= {} &&
+  MemberQ[tragerConstPointG, tragerBodyIntegrand] && TrueQ[B["genus"] > 0];
+
+generalConstPointCertificate::usage = "generalConstPointCertificate[B, v, r] is the certificate of Theorem GC' (see above) for the general record B over Q(p, s) with algebraic part v and Hermite remainder r: it throws a NonElementary that holds at s = theta, or returns Null (no good point, or a good point without a certificate of the kinds (i)-(iii)).";
+generalConstPointCertificate[B_Association, v_List, r_List] := Module[
+  {F = baseField[], z = B["x"], Yv = B["y"], Z = Unique["Zc"], pole, Dn = None, R = None, G, nrm, Yr, Ya},
+  If[afZeroQ[F, r], Return[Null, Module]];
+  pole = !differentialRegularAtInfinityQ[F, B, r];
+  If[!pole,
+    Dn = commonDenominator[r, z];
+    G = kc[F, Together[# Dn]] & /@ r;
+    nrm = generalResidueNorm[F, B, G, Dn, Z];
+    R = residueFromNorm[B, nrm, Dn, Z];
+    (* Dn is defined up to a unit of Q(p, s): its content in z (here a
+       polynomial in s vanishing at s = Sqrt[2] on 1/((x - b) Sqrt[x +
+       Sqrt[2] Sqrt[x^3 + 1]])) says nothing about its roots, so the
+       primitive part is specialised *)
+    Dn = With[{dn = Expand[Numerator[Together[Dn]]]},
+      Expand[Together[dn/(PolynomialGCD @@ CoefficientList[dn, z])]]]];
+  Yr = Together[afToY[B, r, Yv]];
+  Ya = Together[afToY[B, v, Yv]];
+  constPointSearch[generalConstPointAt[B, Yr, Ya, pole, Dn, R, Z, #] &]];
+
+generalConstPointAt::usage = "generalConstPointAt[B, Yr, Ya, pole, Dn, R, Z, sigma] is one point of generalConstPointCertificate: $Failed when sigma is not good ((C0), (G1)-(G3) of Theorem GC'); a thrown NonElementary of kind (i), (ii) or (iii); Null otherwise. Yr and Ya are the remainder and the algebraic part as expressions in z and Y; pole is True when r has a pole at infinity over Q(p, s) (then Dn = R = None).";
+cpBad::usage = "cpBad[why] ends generalConstPointAt with $Failed (the point is not good), tracing the failed condition why at level 2.";
+cpBad[why_String] := (tragerVerbose[2, "constant point (general): not good", "condition" -> why]; Throw[$Failed, "cpBad"]);
+generalConstPointAt[B_Association, Yr_, Ya_, pole_, Dn_, R_, Z_Symbol, sigma_List] :=
+  Catch[generalConstPointAt0[B, Yr, Ya, pole, Dn, R, Z, sigma], "cpBad"];
+generalConstPointAt0[B_Association, Yr_, Ya_, pole_, Dn_, R_, Z_Symbol, sigma_List] := Module[
+  {z = B["x"], Yv = B["y"], g = B["g"], g0, r0e, a0e, Dns, Rs, K0, B0n, B0, r0n, r0, Dn0n, R0, lt, n, dz, reg0},
+  (* (C0) *)
+  {g0, r0e, a0e} = constPointSpec[#, sigma] & /@ {g, Yr, Ya};
+  If[MemberQ[{g0, r0e, a0e}, $Failed], cpBad["(C0): a denominator of g, r or v vanishes"]];
+  If[!pole,
+    Dns = constPointSpec[Dn, sigma]; Rs = constPointSpec[R, sigma];
+    If[Dns === $Failed || Rs === $Failed, cpBad["(C0): a denominator of Dn or R vanishes"]]];
+  n = Exponent[g, Yv]; dz = Exponent[Expand[Numerator[Together[g]]], z];
+  constPointBlock[
+    K0 = constNF[];
+    g0 = Expand[Numerator[Together[g0]]];
+    If[constPointDeg[g0, Yv] =!= n || constPointDeg[g0, z] =!= dz, cpBad["(G1): g drops a degree"]];
+    If[!pole,
+      Dns = Expand[Numerator[Together[Dns]]];
+      If[constPointDeg[Dns, z] =!= Exponent[Dn, z] || (Exponent[Dn, z] > 1 && constPointZeroQ[Discriminant[Dns, z]]),
+        cpBad["(G2): Dn drops its degree or is not squarefree"]];
+      If[R =!= 1,
+        Rs = Expand[Numerator[Together[Rs]]];
+        If[constPointDeg[Rs, Z] =!= Exponent[R, Z] || constPointZeroQ[Rs /. Z -> 0] ||
+           (Exponent[R, Z] > 1 && constPointZeroQ[Discriminant[Rs, Z]]), cpBad["(G3): R drops its degree, is not squarefree or has a zero root"]];
+        Rs = Expand[Rs/Coefficient[Rs, Z, Exponent[R, Z]]]]];
+    (* (G1): the record over K, built from scratch in K's generator *)
+    B0n = Block[{tragerBaseOverride = K0, generalBaseMemo = <||>},
+      generalCurve[kc[K0, fieldSubI[K0, g0]], Yv, z, B["kinf"], K0]];
+    If[B0n["genus"] =!= B["genus"] || B0n["dimL1"] =!= 1, cpBad["(G1): genus or constant field"]];
+    r0n = Block[{tragerBaseOverride = K0}, elementFromExpr[K0, B0n, Together[fieldSubI[K0, r0e]], Yv]];
+    If[Block[{tragerBaseOverride = K0}, afZeroQ[K0, r0n]], cpBad["(C0): the remainder vanishes"]];
+    B0 = generalNFRecordBack[K0, B0n];
+    r0 = generalNFBackK[K0, #] & /@ r0n;
+    (* (i) a pole at infinity, here and over Q(p, s) *)
+    reg0 = Block[{tragerBaseOverride = K0}, differentialRegularAtInfinityQ[K0, B0n, r0n]];
+    If[pole,
+      If[reg0, cpBad["(i): no pole at infinity at the point"]];
+      throwNonElementary["the Hermite remainder has a pole at infinity"]];
+    If[!reg0, cpBad["(i): a pole at infinity at the point only"]];
+    (* (G2) the denominator of r(P0) on the record over K: over a number
+       field the coordinates keep their denominators in Q[z] (rc), so this is
+       the norm of the denominator over K, a multiple of Dn(P0) by its
+       conjugates (whose places carry no residue: R excludes the root 0).
+       It must be squarefree (simple poles: the residue formula) and a
+       multiple of Dn(P0) *)
+    Dn0n = Block[{tragerBaseOverride = K0}, commonDenominator[r0n, z]];
+    If[Block[{tragerBaseOverride = K0},
+         kDeg[K0, kGCD[K0, Dn0n, kc[K0, D[Dn0n, z]], z], z] > 0 ||
+         kDeg[K0, kGCD[K0, Dn0n, kc[K0, fieldSubI[K0, Dns]], z], z] =!= Exponent[Dn, z]],
+      cpBad["(G2): the denominator over K"]];
+    (* (G3) the residue polynomial over K is R(P0) *)
+    R0 = With[{G0n = Block[{tragerBaseOverride = K0}, kc[K0, Together[# Dn0n]] & /@ r0n]},
+      residueFromNorm[B0,
+        generalNFBack[B0, generalNFRun[B0, Function[{K, Bn}, kc[K, generalResidueNorm[K, Bn, G0n, Dn0n, Z]]]]],
+        generalNFBackK[K0, Dn0n], Z]];
+    (* (ii) no residues, here and over Q(p, s) *)
+    If[R === 1,
+      If[R0 =!= 1, cpBad["(ii): residues at the point only"]];
+      throwNonElementary["the Hermite remainder is a nonzero holomorphic differential (no residues)"]];
+    If[R0 === 1 || Exponent[R0, Z] =!= Exponent[R, Z] ||
+       !AllTrue[CoefficientList[Expand[R0 - Rs], Z], constPointZeroQ], cpBad["(G3): the residue polynomial over K is not R(P0)"]];
+    (* (iii) the number-field construction at P0, its divisor certificates
+       only: a Q-basis coordinate divisor of infinite order *)
+    lt = catchTrager[generalLogPart[B0, r0, Unique["Yc"]]];
+    If[tragerFailQ[lt] && lt[[1]] === "NonElementary" &&
+       StringContainsQ[lt[[2]], "infinite order" | "not a torsion point"],
+      Throw[lt, "TragerFail"]];
+    If[tragerFailQ[lt] && lt[[1]] === "Internal", cpBad["an internal failure at the point"]];
     Null]];

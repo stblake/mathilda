@@ -187,13 +187,24 @@ residueResultantModD[K_Association, B_Association, nrm_, D_, f_, Z_Symbol] := Mo
   nr = Sum[kRem[K, kc[K, cs[[i + 1]]], Dk, x] Z^i, {i, 0, d}];
   kRem[K, kc[K, Resultant[nr, f, Z]], Dk, x]];
 
-generalTraceCertificate::usage = "generalTraceCertificate[B, r, Dn, G, nrm, R, Z] looks for a non-elementarity certificate over the field Q(gamma) of ONE residue, as traceCertificate does on radical curves: if r = Sum c_j du_j/u_j then for every Q-linear lambda on the residues' span Sum lambda(alpha) delta_alpha is torsion.  lambda_j(alpha) = Tr(alpha gamma^j) is constant on the roots of each irreducible factor f_k of R over Q(gamma), so its divisor Sum_k lambda_k Delta(f_k) (residueFactorIdeal) is defined over Q(gamma), of degree deg q instead of that of the splitting field. Each is tested by two good primes (generalTorsionOrder: orders that disagree are a certificate) and, when it is not principal, by one exact test of its only possible multiple N; a certificate is thrown, otherwise Null (no verdict). Not over Q(i), radical constants or parameters, where the trace is not Q-valued.";
-generalTraceCertificate[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := Module[{qs, disc},
-  If[TrueQ[tragerConstantI] || tragerAlgConstants =!= {} || tragerParams =!= {}, Return[Null, Module]];
+generalTraceCertificate::usage = "generalTraceCertificate[B, r, Dn, G, nrm, R, Z] looks for a non-elementarity certificate over the field Q(gamma) of ONE residue, as traceCertificate does on radical curves: if r = Sum c_j du_j/u_j then for every Q-linear lambda on the residues' span Sum lambda(alpha) delta_alpha is torsion.  lambda_j(alpha) = Tr(alpha gamma^j) is constant on the roots of each irreducible factor f_k of R over Q(gamma), so its divisor Sum_k lambda_k Delta(f_k) (residueFactorIdeal) is defined over Q(gamma), of degree deg q instead of that of the splitting field. Each is tested by two good primes (generalTorsionOrder: orders that disagree are a certificate) and, when it is not principal, by one exact test of its only possible multiple N; a certificate is thrown, otherwise Null (no verdict). Not over Q(i) or parameters. Over Q(constants) (generalConstantsQ, the record over the number field K0 carried as B[\"NF\"]) the field of one residue is built absolute (fieldOfRoot under tragerAbsoluteFields), so that its trace is Q-valued: lambda_j(alpha) = Tr_(L/Q)(alpha gamma^j), L the splitting field, is still a Q-linear functional on the residues' span, constant on the roots of each factor of R over K0(gamma) (TRAGER_PARAMETERS section 33.3; tragerOption[\"GeneralTraceConstants\"]).";
+tragerOption["GeneralTraceConstants"] = True;
+generalTraceConstantsQ::usage = "generalTraceConstantsQ[B] is True when generalTraceCertificate runs over the constant field K0 = Q(constants) (radical, Root or Gaussian constants, no parameters) of the record B over the number field K0 (B[\"NF\"]): tragerOption[\"GeneralTraceConstants\"].";
+generalTraceConstantsQ[B_Association] := TrueQ[tragerOption["GeneralTraceConstants"]] && tragerParams === {} &&
+  tragerBaseOverride === None && KeyExistsQ[B, "NF"] && (tragerAlgConstants =!= {} || TrueQ[tragerConstantI]);
+generalTraceCertificate[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := Module[{qs, disc, consts},
+  consts = generalTraceConstantsQ[B];
+  If[!consts && (TrueQ[tragerConstantI] || tragerParams =!= {} || tragerAlgConstants =!= {}), Return[Null, Module]];
   If[baseField[]["Type"] =!= "Q", Return[Null, Module]];
   qs = SortBy[tragerMonic[#, Z] & /@ (First /@ Select[tragerFactorList[R], !FreeQ[#[[1]], Z] &]), Exponent[#, Z] &];
   disc = generalCurveDiscriminant[baseField[], B];
-  Do[generalTraceCertificateAt[B, r, Dn, G, nrm, R, Z, q, qs, disc], {q, qs}]];
+  (* over Q(constants) a failure inside (a field or a reduction the layer
+     does not take) is no verdict, never an error: only a certificate leaves *)
+  Do[If[!consts,
+      generalTraceCertificateAt[B, r, Dn, G, nrm, R, Z, q, qs, disc],
+      With[{res = catchTrager[generalTraceCertificateAt[B, r, Dn, G, nrm, R, Z, q, qs, disc]]},
+        If[tragerFailQ[res] && res[[1]] === "NonElementary", Throw[res, "TragerFail"]]]],
+    {q, qs}]];
 
 (* -------------------------------------------------------------------------- *)
 (* The trace certificate over Q(params) on a general curve (TRAGER_PARAMETERS *)
@@ -273,11 +284,22 @@ generalTraceCertificateAt0[B_, r_, Dn_, G_, nrm_, R_, Z_] := (generalTraceCertif
 
 generalTraceCertificateAt::usage ="generalTraceCertificateAt[B, r, Dn, G, nrm, R, Z, q, qs, disc] is one step of generalTraceCertificate: gamma a root of q, the factors f_k of every q' in qs over Q(gamma), and the trace functionals lambda_j, j < deg q (traceCertificateAt).";
 generalTraceCertificateAt[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol, q_, qs_List, disc_] := Module[
-  {x = B["x"], m = B["m"], n = Exponent[q, Z], t = Unique["tg"], K, gamma, facs, lams, deltas, degs, ctx, mds},
-  If[n === 1,
-    K = fieldQ[]; gamma = -Coefficient[q, Z, 0]; facs = qs,
-    K = fieldNF[t, q /. Z -> t, None]; gamma = t;
-    facs = kMonic[K, #, Z] & /@ (Join @@ (factorOverField[K, #, Z] & /@ qs))];
+  {x = B["x"], m = B["m"], n = Exponent[q, Z], t = Unique["tg"], K, gamma, facs, lams, deltas, degs, ctx, mds, BK,
+   consts = generalTraceConstantsQ[B]},
+  Which[
+    (* over Q(constants): K0 itself for a residue in K0, else the absolute
+       field K0(gamma) (Q-valued traces); the factors of R over K0(gamma) *)
+    consts && n === 1,
+      K = constNF[]; gamma = kc[K, -Coefficient[q, Z, 0]]; facs = kMonic[K, kc[K, #], Z] & /@ qs,
+    consts,
+      With[{fr = Block[{tragerAbsoluteFields = True}, kauersFieldOfRoot[q, Z]]}, K = fr["F"]; gamma = fr["gamma"]];
+      facs = kMonic[K, #, Z] & /@ (Join @@ (factorOverField[K, kc[K, #], Z] & /@ qs)),
+    n === 1,
+      K = fieldQ[]; gamma = -Coefficient[q, Z, 0]; facs = qs,
+    True,
+      K = fieldNF[t, q /. Z -> t, None]; gamma = t;
+      facs = kMonic[K, #, Z] & /@ (Join @@ (factorOverField[K, #, Z] & /@ qs))];
+  BK = generalRecordIn[K, B];
   lams = Table[
     Table[With[{d = Exponent[f, Z]}, kTrace[K, gamma^j (-Coefficient[f, Z, d - 1])]/(n d)], {f, facs}],
     {j, 0, n - 1}];
@@ -289,10 +311,10 @@ generalTraceCertificateAt[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol
      pre-check, generalTraceDivisorPrincipalQ, the affordable ones) *)
   lams = SortBy[lams, Norm];
   deltas = Table[
-    With[{Df = residueFactorSupport[K, B, nrm, Dn, f, Z]},
-      residueFactorIdeal[K, B, G, Dn, Df, f, Z, If[kDeg[K, kGCD[K, Df, kc[K, disc], x], x] <= 0, 1, m]]],
+    With[{Df = residueFactorSupport[K, BK, nrm, Dn, f, Z]},
+      residueFactorIdeal[K, BK, G, Dn, Df, f, Z, If[kDeg[K, kGCD[K, Df, kc[K, disc], x], x] <= 0, 1, m]]],
     {f, facs}];
-  degs = idealNormDegree[K, B, #] & /@ deltas;
+  degs = idealNormDegree[K, BK, #] & /@ deltas;
   ctx = <|"B" -> B, "r" -> r, "Dn" -> Dn, "K" -> K, "polys" -> facs, "R" -> R, "Z" -> Z, "degs" -> degs|>;
   mds = None;
   Do[
@@ -305,10 +327,10 @@ generalTraceCertificateAt[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol
          of a principal divisor at once; tragerOption["TracePrincipalPrecheck"]
          restores it (small b only) *)
       If[!(TrueQ[tragerOption["TracePrincipalPrecheck"]] && Max[Abs[b]] <= 6 &&
-           generalTraceDivisorPrincipalQ[K, B, deltas, b]),
+           generalTraceDivisorPrincipalQ[K, BK, deltas, b]),
       If[mds === None,
         mds = catchTrager[generalGoodPrimes[ctx, 2]];
-        If[tragerFailQ[mds], If[tragerRetryableQ[mds], Return[Null, Module], Throw[mds, "TragerFail"]]]];
+        If[tragerFailQ[mds], If[consts || tragerRetryableQ[mds], Return[Null, Module], Throw[mds, "TragerFail"]]]];
       (* orders mod two primes that disagree, or the only possible order
          refuted at a third: a certificate; otherwise no verdict for b (the
          divisor itself, delta^b over Q(gamma), is never formed: with b like
@@ -318,7 +340,7 @@ generalTraceCertificateAt[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol
         If[Nb[[1]] === "NonElementary",
           throwNonElementary["a trace functional of the residues gives a divisor of infinite order over Q(gamma), deg " <>
             ToString[n] <> " (" <> Nb[[2]] <> ")", Nb[[3]]],
-          Throw[Nb, "TragerFail"]]]]],
+          If[consts, Return[Null, Module], Throw[Nb, "TragerFail"]]]]]],
     {b, lams}]];
 
 generalTraceDivisorPrincipalQ::usage = "generalTraceDivisorPrincipalQ[K, B, deltas, b] is True when Sum_k b_k Delta_k (the ideals deltas over K) is principal.";
@@ -876,6 +898,11 @@ integrateGeneralCurve[f_, Fxy0_, y_Symbol, x_Symbol, method_String] := Module[
     B = generalNFRecordBack[K0, B];
     v = generalNFBackK[K0, #] & /@ v; r = generalNFBackK[K0, #] & /@ r;
     lc = generalNFBackK[K0, lc]];
+  (* constants taken as parameters (tragerConstantsAsParameters' second run):
+     the certificate at s = theta, read at a good point (p0, theta) over the
+     number field Q(theta) (Theorem GC', ConstPoint.m), before the generic
+     certificates, which prove nothing at s = theta *)
+  If[K0 === None && generalConstPointActiveQ[B], generalConstPointCertificate[B, v, r]];
   logs = {};
   If[!afZeroQ[baseField[], r], logs = If[method === "Kauers",
     (* over Q(params) the heuristic runs within tragerOption["KauersBudget"]
@@ -1119,6 +1146,9 @@ generalBaseStage[f_, Fxy_, y_Symbol, x_Symbol] := Module[
   r = her["Remainder"];
   tragerVerbose[1, "hermiteReduce (general record)", "algebraic part" -> her["Algebraic"], "remainder" -> r];
   If[!differentialRegularAtInfinityQ[F, B, r],
+    (* constants taken as parameters: the certificate at s = theta first
+       (Theorem GC', ConstPoint.m); the generic one proves nothing there *)
+    If[generalConstPointActiveQ[B], generalConstPointCertificate[B, her["Algebraic"], r]];
     throwNonElementary["the Hermite remainder has a pole at infinity"]];
   {B, her["Algebraic"], r, a, k, lc, Yv, z}];
 

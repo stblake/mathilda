@@ -2143,3 +2143,117 @@ Leaf counts: kc-03/a, b, ab 194, 194, 222 -> 19, 19, 21; kc-06/a, b, ab 94, 192,
 4. **Speed of the general engine over Q(params)** beyond mp-05/abc: the nr and gp families
    are still 5-20 times their baselines, and `2 D[Log[x + y]] + D[Log[y - x^2]]` with
    y = Sqrt[a + Sqrt[x^3 + 1]] takes over 120 s.
+
+## 33. Round 6: the three blockers
+
+Round 6 takes the three items of 32.3 that stood between the engine and full support of
+integrands over Q(theta)(p)(x) (item 3, Kauers' bases, is not one: Trager's construction
+answers there). Tests: `tests/test_trager_param_round6.c`.
+
+### 33.1 Notation
+
+As in section 27.2: f(x; p, theta) is the integrand, theta a tuple of algebraic constants;
+tragerConstantsAsParameters writes it g(x; p, s) with f = g|_(s = theta). Three points of
+Spec Q[p, s]: eta, the generic point (field Q(p, s), where the engine computes); xi, the
+generic point of Z = {s = theta} (field Q(theta)(p), where the question lives); P0 =
+(p0, theta), p0 rational (field K = Q(theta), where the number-field engine runs). eta
+specialises to xi and xi to P0.
+
+### 33.2 Theorem GC' (general curves)
+
+The general engine (GeneralPipeline.m) works on the shifted plane curve g(z, Y) = 0 over
+Q(p, s): record B (integral basis normal at infinity), algebraic part v and Hermite remainder
+r dz, Dn the squarefree denominator of r (taken primitive in z over Q[p, s]), R(Z) its
+residue polynomial.
+
+**Definition (good point).** P0 is good when
+- (C0) the denominators of g, r, v (as expressions in z and Y), Dn and R are nonzero at P0;
+- (G1) g(P0) has the degrees of g in z and Y, and its record over K, built from scratch,
+  exists (z = infinity is an ordinary point: `generalCurve` checks it), has the genus of B
+  and dimL1 = 1 (g(P0) is absolutely irreducible);
+- (G2) Dn(P0) has the degree of Dn and is squarefree; the denominator of r(P0) on the record
+  over K is squarefree and divisible by Dn(P0);
+- (G3) R(P0) has the degree of R, is squarefree and has no zero root, and the residue
+  polynomial of r(P0) dz computed over K is R(P0) (both monic).
+
+**Lemma S (specialisation through xi).** Let h in Q[p, s] and let d be a degree, a genus or
+the multiplicity profile of a squarefree decomposition attached to the data. If h(P0) != 0
+then h(xi) != 0; if d(eta) = d(P0) then d(xi) = d(eta).
+
+*Proof.* The closure of xi contains P0, so a function vanishing at xi vanishes at P0. Each d
+of the list is lower semicontinuous along specialisation (it can only drop: a leading
+coefficient or a discriminant may vanish, a genus drops under degeneration of a family of
+plane curves of fixed degree), and xi lies between eta and P0: d(eta) >= d(xi) >= d(P0). QED.
+
+**Theorem GC'.** If at a good point P0 the remainder r(P0) dz on the record over K
+(i) has a pole at infinity, and so has r over Q(p, s); or (ii) has no residues, and neither
+has r; or (iii) has a residue divisor D_lambda0 of infinite order for a Q-linear functional
+lambda0 on the span V0 of its residues, then the integral of f is not elementary over the
+algebraic closure of Q(theta)(p).
+
+*Proof.* By Lemma S, (C0)-(G3) hold at xi. By (C0) the identity f = dv + r over Q(p, s)
+specialises to xi (a ring homomorphism from the localisation of Q[p, s] at the denominators),
+so r(xi) dz differs from f(xi) dx by an exact differential, and they have the same residue
+divisors. The rest is Theorem G (section 16.6) with xi in place of the generic point: by
+(G3) the residues specialise bijectively, s : alpha -> alpha(P0), and every Q-linear relation
+among them specialises, so lambda = lambda0 o s is Q-linear on V; by (G2) the places over
+the roots of Dn stay distinct and distinct residues stay distinct, so the closure of
+D_lambda in the family has special fibre D_lambda0; by (G1) the fibres over xi and P0 have
+the same geometric genus and degree n over the z-line, so the smooth models form a smooth
+proper family over a neighbourhood of P0 in Z (simultaneous normalisation of an equigeneric
+family over the regular local ring O_(Z, P0), Z an affine space over K); the relative Picard
+functor is separated, so N D_lambda principal on the generic fibre gives N D_lambda0
+principal, against (iii). Kinds (i) and (ii) are those of Theorem GC: the order of r at a
+place can only rise under specialisation, and a nonzero holomorphic differential has no
+elementary integral. Finally f is g(x, y0) on the curve F(xi) (y0 the primitive element of
+the radicals at s = theta, by continuity of the principal branches), and an integral
+elementary over the field of all the radicals is elementary over its subfield Q(theta)(p)(x,
+y0) (Liouville, the trace down a finite extension). QED.
+
+A residual certificate at P0 (the remainder minus the logarithmic part nonzero) is not
+taken: its transfer would need the log terms to specialise. Such a point gives no verdict.
+
+**Implementation.** `generalConstPointCertificate` (ConstPoint.m), called by
+`integrateGeneralCurve` after the base stage and by `generalBaseStage` before its pole
+certificate, whenever `generalConstPointActiveQ` (the second run of
+tragerConstantsAsParameters, on one of its integrands, positive genus). The point search is
+`constPointSearch`, shared with Theorem GC: points p0 from `paramSpecializationPoint`, theta
+fixed, each under `tragerOption["ConstPointBudget"]`; the first good point decides. Over K
+the record is built in K's generator (tragerBaseOverride, as the K0 path of
+`integrateGeneralCurve`) and read back; kind (iii) is `generalLogPart` over K, of which only
+the certificates "residue divisor of infinite order" are taken. Each failed condition is
+traced at level 2 ("constant point (general): not good"). Option
+`tragerOption["ConstPointGeneral"]`.
+
+Two traps found on the way. The content of Dn in z can vanish at s = theta (on
+`1/((x - b) Sqrt[x + Sqrt[2] Sqrt[x^3 + 1]])` it is -16 s^2 (s^6 - 14 s^4 - 40 s^2 + 128),
+zero at s = Sqrt[2]): Dn is defined up to a unit, so its primitive part is specialised. And
+over a number field the coordinates keep their denominators in Q[z] (`rc` rationalises by
+the norm), so the denominator of r(P0) over Q(2^(1/3)) is the norm of Dn(P0), a multiple by
+conjugate factors whose places carry no residue: (G2) asks for divisibility, not equality.
+
+### 33.3 The trace certificate over Q(constants)
+
+On a general curve over K0 = Q(theta) (no parameters), the field of all residues can be
+large: on `1/((x - 4) Sqrt[Sqrt[2] + Sqrt[x^3 + 1]])` the residue polynomial is irreducible
+of degree 4 over Q(Sqrt[2]), and the Q-basis construction over its splitting field took
+36.8 s (28 s to build the field). `generalTraceCertificate` declined over constants, "where
+the trace is not Q-valued".
+
+**Lemma T0.** Let K0 be a number field, R in K0[Z] squarefree, q an irreducible factor of
+R over K0 with root gamma, K = K0(gamma), L the Galois closure over Q of the splitting field
+of R. For j >= 0, lambda_j(alpha) = Tr_(L/Q)(alpha gamma^j) is a Q-linear functional on the
+Q-span of the roots of R, and for a root alpha of an irreducible factor f of R over K,
+lambda_j(alpha) = ([L : K]/deg f) Tr_(K/Q)(gamma^j sigma_1(f)), sigma_1(f) the sum of the
+roots of f.
+
+*Proof.* Tr_(L/Q) is Q-linear, and Tr_(L/Q)(alpha gamma^j) = Tr_(K/Q)(gamma^j Tr_(L/K)(alpha))
+since gamma is in K. L is Galois over K, so Tr_(L/K)(alpha) = ([L : K]/deg f) times the sum
+of the conjugates of alpha over K, the roots of f. QED.
+
+So the divisor of lambda_j is Sum_f lambda_j(f) Delta(f), defined over K, as over Q: the
+existing construction runs with K built absolute (`fieldOfRoot` under
+`tragerAbsoluteFields`, so that `kTrace` is the trace to Q) and the factors of R over K. A
+failure inside (a field or a reduction the layer does not take) is no verdict.
+`1/((x - 4) Sqrt[Sqrt[2] + Sqrt[x^3 + 1]])`: 36.8 s -> 3.9 s. It is also the certificate
+Theorem GC' reads at its points. Option `tragerOption["GeneralTraceConstants"]`.

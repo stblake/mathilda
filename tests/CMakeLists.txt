@@ -7261,6 +7261,13 @@ add_test(NAME trager_param_round5_speed_tests COMMAND trager_param_round5_tests 
 add_test(NAME trager_param_round5_kauers_tests COMMAND trager_param_round5_tests kauers)
 add_test(NAME trager_param_round5_residues_tests COMMAND trager_param_round5_tests residues)
 add_test(NAME trager_param_round5_present_tests COMMAND trager_param_round5_tests present)
+# Trager over Q(params), round 6 (docs/notes/TRAGER_PARAMETERS.md section 33):
+# Theorem GC' on general curves, constants in canonical form, nr/gp speed
+add_executable(trager_param_round6_tests test_trager_param_round6.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_param_round6_tests PRIVATE ../src)
+add_test(NAME trager_param_round6_tests COMMAND trager_param_round6_tests constants)
+add_test(NAME trager_param_round6_constants2_tests COMMAND trager_param_round6_tests constants2)
+add_test(NAME trager_param_round6_speed_tests COMMAND trager_param_round6_tests speed)
 add_executable(trager_presentation_tests test_trager_presentation.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_presentation_tests PRIVATE ../src)
 add_test(NAME trager_presentation_tests COMMAND trager_presentation_tests)
