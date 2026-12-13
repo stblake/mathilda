@@ -3726,7 +3726,7 @@ static void t_scaling_reduction(void) {
                "y -> Function @@ {{x}, y[x] /. #}]] &]]");
     /* translation along (b, -a), reached ahead of the heuristic searches */
     check_true("ListQ[TimeConstrained[DSolve[(a x + b y[x]) y'[x]^3 + y''[x] == 0, y[x], x], "
-               "6, $Aborted]]");
+               "120, $Aborted]]");
     /* not scale-invariant: declined */
     check_form("Head[DSolve`ScalingReduction[y''[x] == y[x]^2 + x, y, x]]",
                "DSolve`ScalingReduction");

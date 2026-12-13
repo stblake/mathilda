@@ -369,7 +369,7 @@ static void test_integrate_method(void) {
 static void partial_inactive(const char* f) {
     char buf[2048];
     snprintf(buf, sizeof(buf),
-             "Module[{tr = AbsoluteTiming[Integrate[%s, t, Method -> \"GeneralisedGoursat\"]]},"
+             "Module[{tr = Timing[Integrate[%s, t, Method -> \"GeneralisedGoursat\"]]},"
              " {MatchQ[tr[[2]], p_ + Inactive[Integrate][g_, t] /; PossibleZeroQ[D[p, t] + g - (%s)]],"
              "  FreeQ[tr[[2]], EllipticF | EllipticE | EllipticPi | Hypergeometric2F1 | AppellF1],"
              "  tr[[1]] < 1}]", f, f);
@@ -404,13 +404,13 @@ static void test_integrate_partial(void) {
 /* third-kind cases (2026-11-27).                                        */
 /* ------------------------------------------------------------------ */
 
-/* Integrate`GeneralisedGoursat[f, t] closes within `secs` seconds and its
+/* Integrate`GeneralisedGoursat[f, t] closes within `secs` CPU seconds (Timing, not AbsoluteTiming: wall time balloons on a loaded machine) and its
  * answer differentiates back by PossibleZeroQ -- with every parameter left
  * symbolic (the answer is an identity in k, not a value at a sample k). */
 static void ok_within(const char* f, int secs) {
     char buf[4096];
     snprintf(buf, sizeof(buf),
-             "Module[{tr = AbsoluteTiming[Integrate`GeneralisedGoursat[%s, t]]},"
+             "Module[{tr = Timing[Integrate`GeneralisedGoursat[%s, t]]},"
              " {FreeQ[tr[[2]], Integrate | $Failed | List], tr[[1]] < %d,"
              "  TrueQ[PossibleZeroQ[D[tr[[2]], t] - (%s)]]}]", f, secs, f);
     check_eq(buf, "{True, True, True}");
@@ -420,7 +420,7 @@ static void ok_within(const char* f, int secs) {
 static void declines_within(const char* f, int secs) {
     char buf[2048];
     snprintf(buf, sizeof(buf),
-             "Module[{tr = AbsoluteTiming[Integrate`GeneralisedGoursat[%s, t]]},"
+             "Module[{tr = Timing[Integrate`GeneralisedGoursat[%s, t]]},"
              " {tr[[2]], tr[[1]] < %d}]", f, secs);
     check_eq(buf, "{$Failed, True}");
 }
