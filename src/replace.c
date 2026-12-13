@@ -1252,6 +1252,14 @@ static Expr* dispatch_unwrap(Expr* rules_expr, bool* indexed) {
     return rules_expr;
 }
 
+/* A plain rule list this long is indexed as if it were wrapped in Dispatch.
+ * The index is exact -- candidates are merged in original rule order, so the
+ * first rule that matches is the one the linear scan finds -- and costs one
+ * O(rules) build per ReplaceAll, against O(nodes x rules) rule attempts
+ * without it: Range[n] /. Table[i -> i + 1, {i, n}] was quadratic (2*10^4
+ * rules, 1.35 s).  Below the threshold the scan is as fast as a lookup. */
+enum { RULE_INDEX_AUTO_MIN = 16 };
+
 static Expr* apply_replace_all_nested(Expr* expr, Expr* rules_expr, bool indexed) {
     if (ll_rule_sets(rules_expr)) {                /* a LinkedList of rule sets */
         LinkedList* snap = ll_copy(rules_expr->data.llist);
@@ -1286,7 +1294,7 @@ static Expr* apply_replace_all_nested(Expr* expr, Expr* rules_expr, bool indexed
     Expr* result;
     if (num_rules == 0) {
         result = expr_copy(expr);
-    } else if (indexed) {
+    } else if (indexed || num_rules >= RULE_INDEX_AUTO_MIN) {
         RuleIndex ix;
         rule_index_build(&ix, rules, num_rules);
         result = do_replace_all_idx(expr, rules, &ix);

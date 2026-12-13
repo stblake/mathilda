@@ -512,6 +512,9 @@ the rules that could match it, instead of every rule.
 - `Replace`, `ReplaceList` and `ReplaceAt` accept it as their rules.
 - A list of rule lists gives a list of results, as with plain rules.
 - `Normal[Dispatch[rules]]` gives `rules`.
+- A plain rule list of 16 or more rules is indexed the same way without
+  `Dispatch` (`Range[n] /. Table[i -> i + 1, {i, n}]` is linear, not
+  quadratic). The index is exact, so the answer never depends on it.
 - `Dispatch[rule]` is `Dispatch[{rule}]`, and `Dispatch[Dispatch[r]]` is
   `Dispatch[r]`. Anything else stays unevaluated. `Protected`.
 
@@ -752,6 +755,9 @@ Out[3]= x
 - Both accept a list of specs (`Protect[{s1, s2, ...}]`) and return the list of
   names (as strings) whose protection state actually changed — `{}` when nothing
   changed.
+- A string is a `Names`-style pattern; one that names no symbol
+  (`Protect["nomatch*"]`) is `{}` with no message. Only a spec that is neither
+  a symbol nor a string is `::ssym`.
 
 **Features**:
 - Both have attributes `{HoldAll, Protected}` and hold their arguments.
