@@ -45,10 +45,34 @@ static void test_number_atoms(void) {
              "{False, True, False}");
 }
 
+/* A Throw (or Abort) raised by a rule's right-hand side leaves
+ * ReplaceRepeated at once: the next scan used to apply the rules to the
+ * in-flight sentinel itself, so x_Integer :> Throw[x + 1] rewrote Throw[2] to
+ * Throw[3] ... for all 65536 scans and Catch got 65537 (review W13). */
+static void test_replace_repeated_inflight_throw(void) {
+    run_test("Catch[ReplaceRepeated[1, x_Integer :> Throw[x + 1]]]", "2");
+    run_test("Catch[{a, 1} //. x_Integer :> Throw[x + 1, t], t]", "2");
+    run_test("{1, 2} //. 2 -> 3", "{1, 3}");
+}
+
+/* A long plain rule list is indexed like Dispatch (exact: candidates are
+ * merged in original rule order, so the first matching rule still wins). */
+static void test_long_rule_list_indexed(void) {
+    run_test("Range[200] /. Table[i -> i + 1, {i, 200}] == Range[2, 201]", "True");
+    /* first matching rule wins, literal before a later pattern and after an
+     * earlier one */
+    run_test("{1, 2, 3, f[1]} /. Join[{f[_] -> g}, Table[i -> -i, {i, 20}], {_Integer -> 0, 2 -> 99}]",
+             "{-1, -2, -3, g}");
+    run_test("{5, 25} /. Join[Table[i -> a[i], {i, 20}], {x_ /; x > 20 -> big}]", "{a[5], big}");
+    run_test("Range[30] //. Table[i -> i + 1, {i, 29}]", "{30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30}");
+}
+
 int main() {
     symtab_init();
     core_init();
     test_number_atoms();
+    test_replace_repeated_inflight_throw();
+    test_long_rule_list_indexed();
     
     // ReplacePart[expr, i -> new]
     run_test("ReplacePart[{a, b, c, d}, 2 -> x]", "{a, x, c, d}");

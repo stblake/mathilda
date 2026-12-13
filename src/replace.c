@@ -1367,6 +1367,15 @@ static Expr* apply_replace_repeated_nested(Expr* expr, Expr* rules_expr, int64_t
     for (int64_t scans = 0; max_scans < 0 || scans < max_scans; scans++) {
         Expr* next_raw = apply_replace_all_nested(current, rules_expr, indexed);
         Expr* next = eval_and_free(next_raw);
+        /* A Throw / Abort / Return raised by a delayed right-hand side is in
+         * flight: leave at once with the sentinel.  Scanning it again would
+         * apply the rules to the sentinel's own payload (x_Integer :>
+         * Throw[x + 1] rewrote Throw[2] to Throw[3], ...) instead of letting
+         * the enclosing Catch see the first throw. */
+        if (eval_is_inflight_unwind(next)) {
+            expr_free(current);
+            return next;
+        }
         if (expr_eq(current, next)) {
             expr_free(next);
             return current;
