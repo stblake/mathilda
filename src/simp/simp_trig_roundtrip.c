@@ -34,7 +34,7 @@
 /* Trig/exp roundtrip composite                                            */
 /* ----------------------------------------------------------------------- */
 
-Expr* transform_trig_roundtrip(const Expr* e) {
+static Expr* trig_roundtrip_raw(const Expr* e) {
     bool dbg = simp_debug_enabled();
     clock_t t0 = dbg ? clock() : 0;
 
@@ -143,6 +143,53 @@ Expr* transform_trig_roundtrip(const Expr* e) {
     }
 
     if (dbg) simp_debug_log("TrigRoundtrip", e, d, simp_debug_elapsed_ms(t0));
+    return d;
+}
+
+/* Circular or hyperbolic head (Sin ... Csch). */
+static bool is_trig_or_hyp_head(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.arg_count != 1
+        || e->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    return h == SYM_Sin || h == SYM_Cos || h == SYM_Tan || h == SYM_Cot
+        || h == SYM_Sec || h == SYM_Csc || h == SYM_Sinh || h == SYM_Cosh
+        || h == SYM_Tanh || h == SYM_Coth || h == SYM_Sech || h == SYM_Csch;
+}
+static bool mentions_i(const Expr* e) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == SYM_I;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (head_is(e, SYM_Complex)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (mentions_i(e->data.function.args[i])) return true;
+    return false;
+}
+/* Does `e` contain a circular/hyperbolic function of a complex argument? */
+static bool has_complex_trig_arg(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (is_trig_or_hyp_head(e) && mentions_i(e->data.function.args[0])) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (has_complex_trig_arg(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* TrigToExp -> Together -> Cancel -> ExpToTrig.  An exponential factor of the
+ * input stays an exponential: when the input carries an E^u and only real
+ * circular/hyperbolic arguments, a result that folded the exponential into a
+ * complex argument is refused (the input is returned).  Without this,
+ * Simplify[Cos[2 t]/E^t - I Sin[2 t]/E^t] went through E^((-1 - 2 I) t) to
+ * Cosh[(1 + 2 I) t] - Sinh[(1 + 2 I) t]: the complex exponential in disguise
+ * that Simplify does not otherwise introduce (see the exponential-form gate in
+ * simp_search).  Products of circular and hyperbolic functions with no
+ * exponential still combine (Cos[x] Sinh[y] + I Sin[x] Cosh[y] ->
+ * Sinh[I x + y]). */
+Expr* transform_trig_roundtrip(const Expr* e) {
+    Expr* d = trig_roundtrip_raw(e);
+    if (d && contains_exp_form(e) && !has_complex_trig_arg(e)
+        && has_complex_trig_arg(d)) {
+        expr_free(d);
+        return expr_copy((Expr*)e);
+    }
     return d;
 }
 

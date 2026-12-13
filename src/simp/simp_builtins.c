@@ -2643,7 +2643,20 @@ static Expr* simp_ll_assumptions(const Expr* res) {
     return out;
 }
 
+static Expr* builtin_simplify_impl(Expr* res);
+
+/* Simplify's entry: the exponential-form gate (simp_search.c) is set from the
+ * whole input for the duration of the call. */
 Expr* builtin_simplify(Expr* res) {
+    int saved = (res->type == EXPR_FUNCTION && res->data.function.arg_count >= 1)
+              ? simp_exp_gate_enter(res->data.function.args[0])
+              : *simp_exp_gate_slot();
+    Expr* out = builtin_simplify_impl(res);
+    simp_exp_gate_leave(saved);
+    return out;
+}
+
+static Expr* builtin_simplify_impl(Expr* res) {
     /* A LinkedList expression maps as a List does: one call per element, the
      * answers in a new LinkedList (linkedlist.h, ll_map_arg). */
     if (res->type == EXPR_FUNCTION && res->data.function.arg_count >= 1 &&

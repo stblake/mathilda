@@ -189,6 +189,18 @@ Separable[e_] := Module[{p, r},
 ];
 
 (* ---------------------------------------------------------------------- *)
+(* Exponential form. Simplify keeps circular and hyperbolic forms unless the *)
+(* input already carries an exponential: Simplify[Cos[x] + I Sin[x]] and     *)
+(* Simplify[Cosh[x] + Sinh[x]] are left alone. FullSimplify offers TrigToExp *)
+(* as a transformation of its own, kept (like every candidate) only when the *)
+(* whole expression gets strictly simpler: Cos[x] + I Sin[x] -> E^(I x),     *)
+(* Cosh[x] + Sinh[x] -> E^x, Cosh[x] - Sinh[x] -> E^(-x).                    *)
+(* ---------------------------------------------------------------------- *)
+ExpForm[expr_] := If[FreeQ[expr, Sin | Cos | Tan | Cot | Sec | Csc |
+                                 Sinh | Cosh | Tanh | Coth | Sech | Csch],
+                     {}, {TrigToExp}];
+
+(* ---------------------------------------------------------------------- *)
 (* Consolidation sweep. Simplify only keeps a candidate of STRICTLY lower    *)
 (* complexity, so an identity that merely re-packages an expression at equal *)
 (* complexity (e.g. z Gamma[z] == Gamma[z+1], where both forms have the same *)
@@ -245,7 +257,7 @@ Core[expr_, allOpts_List] := Module[
     (* {Automatic, Separable, <relevant>, <user-supplied>}: Automatic keeps the
        entire built-in Simplify pipeline, guaranteeing FullSimplify >= Simplify;
        Separable (above) gates itself, so it costs a non-polynomial little. *)
-    allTF = Join[{Automatic}, WrapLocal[Prepend[relevant, Separable], tLoc],
+    allTF = Join[{Automatic}, WrapLocal[Join[{Separable}, ExpForm[expr], relevant], tLoc],
                  WrapLocal[userTF, tLoc]];
 
     (* The positional assumption (if any) is put in force by binding

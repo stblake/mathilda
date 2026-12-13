@@ -147,15 +147,12 @@ static const char* SIMP_TRANSFORMS[] = {
      * count is no greater than the parent's, which is the typical case
      * for genuine angle-addition shapes. */
     "TrigReduce",
-    /* TrigToExp surfaces the exp form directly so that hyperbolic
-     * combinations whose exp form is strictly simpler (e.g. Sinh[x] +
-     * Cosh[x] -> E^x) win the score tiebreak. The full trig roundtrip
-     * (TrigToExp -> Together -> Cancel -> ExpToTrig) ends with ExpToTrig
-     * and converts E^x back to Cosh[x] + Sinh[x], hiding the simpler
-     * intermediate; offering TrigToExp as its own seed avoids that. For
-     * pure trig inputs, TrigToExp yields a complex-coefficient exp form
-     * with strictly higher complexity than the original, so the original
-     * still wins -- no regression on Sin/Cos identities. */
+    /* TrigToExp surfaces the exp form directly, as a seed: an exponential
+     * intermediate can collapse (Log[Cosh[x] + Sinh[x]] - x under x > 0 ->
+     * 0; (Cosh[x] + Sinh[x])/E^x -> 1), which the full roundtrip, ending in
+     * ExpToTrig, would hide.  The exponential form itself wins only where
+     * the exponential-form gate allows it (an input that already carries an
+     * exponential): Simplify[Cosh[x] + Sinh[x]] stays, as in the reference. */
     "TrigToExp"
     /* RootReduce is NOT a general round transform (it would introduce Root[]
      * objects on subexpressions).  It runs as a filtered pre-pass in
@@ -164,6 +161,30 @@ static const char* SIMP_TRANSFORMS[] = {
 };
 static const size_t SIMP_TRANSFORM_COUNT =
     sizeof(SIMP_TRANSFORMS) / sizeof(SIMP_TRANSFORMS[0]);
+
+/* Does `e` mention the imaginary unit (I, or a Complex number)? */
+static bool mentions_imaginary(const Expr* e) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == SYM_I;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (head_is(e, SYM_Complex)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (mentions_imaginary(e->data.function.args[i])) return true;
+    return false;
+}
+/* True iff `e` contains a complex exponential E^u whose exponent u carries
+ * the imaginary unit (E^(I x), E^((-1 + 2 I) t)). */
+static bool contains_complex_exp(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (head_is(e, SYM_Power) && e->data.function.arg_count == 2
+        && e->data.function.args[0]->type == EXPR_SYMBOL
+        && e->data.function.args[0]->data.symbol.name == SYM_E
+        && mentions_imaginary(e->data.function.args[1]))
+        return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (contains_complex_exp(e->data.function.args[i])) return true;
+    return false;
+}
 
 /* Returns true if the expression contains any Power with a non-integer
  * exponent (e.g. Sqrt forms, Rational exponents, symbolic exponents).
@@ -420,6 +441,50 @@ bool transform_can_fire(const char* name, const Expr* e,
     return true;
 }
 
+/* The exponential-form gate of the current Simplify call.  Simplify keeps
+ * circular and hyperbolic forms, as the reference does even where the
+ * exponential is smaller: Simplify[Cos[x] + I Sin[x]] and Simplify[Cosh[x] +
+ * Sinh[x]] stay as they are, and Simplify[ExpToTrig[e]] no longer undoes the
+ * ExpToTrig.  So no candidate may introduce an exponential that the input of
+ * the Simplify call lacks:
+ *   EXPGATE_NO_EXP      the input has no E^u: no candidate with an E^u wins;
+ *   EXPGATE_NO_COMPLEX  the input has only real E^u: no candidate with a
+ *                       complex E^(I u) wins (E^-t (Cos[2 t] + I Sin[2 t])
+ *                       keeps its trig factor, not E^((-1 + 2 I) t));
+ *   EXPGATE_OPEN        the input already has a complex exponential, or the
+ *                       search was not entered through Simplify.
+ * The gate is set from the WHOLE input by builtin_simplify (simp_exp_gate_enter)
+ * and read by every candidate test here, so a subexpression of a mixed input
+ * may still go exponential: Log[E^(I x)] - Log[Cos[x] + I Sin[x]] -> 0.
+ * TrigToExp still runs and seeds the search, so an exponential intermediate
+ * that collapses to an exponential-free form is kept: Log[Cosh[x] + Sinh[x]]
+ * - x under x > 0 is 0, and mixed inputs still convert ((Cosh[x] +
+ * Sinh[x])/E^x -> 1, E^(2 x) + Cosh[x] + Sinh[x] -> E^x + E^(2 x)).
+ * FullSimplify offers TrigToExp as a transformation function of its own,
+ * applied outside this search, so it does give E^(I x) and E^x. */
+enum { EXPGATE_UNSET = -1, EXPGATE_OPEN = 0, EXPGATE_NO_EXP = 1,
+       EXPGATE_NO_COMPLEX = 2 };
+static int g_simp_exp_gate = EXPGATE_UNSET;
+int* simp_exp_gate_slot(void) { return &g_simp_exp_gate; }
+
+int simp_exp_gate_enter(const Expr* input) {
+    int saved = g_simp_exp_gate;
+    int own = !contains_exp_form(input) ? EXPGATE_NO_EXP
+            : contains_complex_exp(input) ? EXPGATE_OPEN
+            : EXPGATE_NO_COMPLEX;
+    /* A Simplify nested inside another (on a piece of the outer input) is no
+     * stricter than the outer one. */
+    g_simp_exp_gate = (saved == EXPGATE_UNSET || own < saved) ? own : saved;
+    return saved;
+}
+void simp_exp_gate_leave(int saved) { g_simp_exp_gate = saved; }
+
+static bool exp_gate_rejects(const Expr* c) {
+    if (g_simp_exp_gate == EXPGATE_NO_EXP) return contains_exp_form(c);
+    if (g_simp_exp_gate == EXPGATE_NO_COMPLEX) return contains_complex_exp(c);
+    return false;
+}
+
 /* Score a candidate; if it beats the running best, replace best. The
  * candidate `c` is *borrowed* (caller still owns the source); `best` is
  * a slot the caller manages. */
@@ -430,7 +495,7 @@ bool transform_can_fire(const char* name, const Expr* e,
  * native scorer and a full evaluate() under a custom ComplexityFunction. */
 static void update_best_scored(Expr** best, size_t* best_score, const Expr* c,
                                size_t s) {
-    if (s < *best_score) {
+    if (s < *best_score && !exp_gate_rejects(c)) {
         expr_free(*best);
         *best = expr_copy((Expr*)c);
         *best_score = s;

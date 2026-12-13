@@ -115,6 +115,22 @@ it can seed the next round.
   `Factor`, `FactorSquareFree`, `Apart`, `TrigExpand`, `TrigFactor`, a
   `TrigToExp`/`ExpToTrig` roundtrip, and per-variable `Collect`, keeping the
   smallest result.
+- **Circular and hyperbolic forms are kept.** No candidate may introduce an
+  exponential that the input of the `Simplify` call lacks: none at all when the
+  input has no `E^u`, and no complex `E^(I u)` when it has only real ones.
+  `TrigToExp` still seeds the search, so an exponential intermediate that
+  collapses to an exponential-free form still wins
+  (`Simplify[Log[Cosh[x] + Sinh[x]] - x, x > 0]` is 0, and so is
+  `Simplify[Log[E^(I x)] - Log[Cos[x] + I Sin[x]]]`). The roundtrip may not
+  fold an exponential factor into a complex trig argument either. So
+  `Simplify[Cos[x] + I Sin[x]]`, `Simplify[Cosh[x] + Sinh[x]]` and
+  `Simplify[ExpToTrig[E^(I x)]]` are left as they are, as in the reference,
+  even though the exponential form is smaller. `Simplify[E^(-t) (Cos[2 t] + I
+  Sin[2 t])]` is `(Cos[t] + I Sin[t])^2/E^t`. Mixed inputs still convert:
+  `(Cosh[x] + Sinh[x])/E^x -> 1`, `E^(2 x) + Cosh[x] + Sinh[x] -> E^x + E^(2 x)`.
+  `FullSimplify` offers `TrigToExp` as one of its own transformation functions,
+  so `FullSimplify[Cos[x] + I Sin[x]]` is `E^(I x)` and
+  `FullSimplify[Cosh[x] - Sinh[x]]` is `E^(-x)`.
 - The default complexity measure is `SimplifyCount` — total subexpression count
   plus the decimal-digit count of integer leaves — so `100 Log[2]` is preferred
   over its expanded `Log[2^100]` form.

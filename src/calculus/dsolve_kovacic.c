@@ -355,6 +355,19 @@ static Expr* realify(Expr* body) {
     body = ds_simplify(body);
     if (!has_imaginary(body)) return body;
     Expr* ce = ds_simplify(fn1("ComplexExpand", body));
+    if (has_imaginary(ce)) {
+        /* Still complex: the solution is a genuine complex exponential, which
+         * ComplexExpand wrote as Cos[u] + I Sin[u].  Simplify keeps that trig
+         * form (it no longer trades it for E^(I u)), so take the exponential
+         * form explicitly when it is smaller. */
+        Expr* ex = ds_simplify(fn1("TrigToExp", expr_copy(ce)));
+        Expr* lc = fn1("LeafCount", expr_copy(ce));
+        Expr* lx = fn1("LeafCount", expr_copy(ex));
+        bool smaller = lc->type == EXPR_INTEGER && lx->type == EXPR_INTEGER
+                    && lx->data.integer < lc->data.integer;
+        expr_free(lc); expr_free(lx);
+        if (smaller) { expr_free(ce); ce = ex; } else expr_free(ex);
+    }
     return apply_rules(ce, "Cosh[a_] + Sinh[a_] :> E^a");
 }
 

@@ -1002,6 +1002,48 @@ void test_simplify_cosh_plus_sinh_cubed(void) {
         "Simplify[(Cosh[x]+Sinh[x])^3 - (Cosh[3 x]+Sinh[3 x])]", "0", 0);
 }
 
+/* Simplify keeps circular and hyperbolic forms: no candidate may introduce an
+ * exponential (a complex one, when the input has real ones) that the input
+ * lacks.  Expected values are the reference's (wolframscript, 2026-12-14),
+ * except the last two zeros, where the reference leaves the input. */
+void test_simplify_keeps_trig_forms(void) {
+    assert_eval_eq("Simplify[ExpToTrig[(E^(I x) + E^(-I x))/2]]", "Cos[x]", 0);
+    assert_eval_eq("Simplify[ExpToTrig[E^(I x)]]", "Cos[x] + I Sin[x]", 0);
+    assert_eval_eq("Simplify[Cos[x] + I Sin[x]]", "Cos[x] + I Sin[x]", 0);
+    assert_eval_eq("Simplify[Cos[x] - I Sin[x]]", "Cos[x] - I Sin[x]", 0);
+    assert_eval_eq("Simplify[Cos[x] + I Sin[x], Element[x, Reals]]", "Cos[x] + I Sin[x]", 0);
+    assert_eval_eq("Simplify[Sinh[x] + Cosh[x]]", "Cosh[x] + Sinh[x]", 0);
+    assert_eval_eq("Simplify[Cosh[x] - Sinh[x]]", "Cosh[x] - Sinh[x]", 0);
+    assert_eval_eq("Simplify[Sinh[x] + Cosh[x], x > 0]", "Cosh[x] + Sinh[x]", 0);
+    assert_eval_eq("Simplify[2 Cosh[x] + 2 Sinh[x]]", "2 (Cosh[x] + Sinh[x])", 0);
+    assert_eval_eq("Simplify[(Cosh[x] + Sinh[x])^2]", "(Cosh[x] + Sinh[x])^2", 0);
+    assert_eval_eq("Simplify[Log[Cosh[x] + Sinh[x]]]", "Log[Cosh[x] + Sinh[x]]", 0);
+    assert_eval_eq("Simplify[a Cos[x] + I a Sin[x]]", "a (Cos[x] + I Sin[x])", 0);
+    assert_eval_eq("Simplify[(Cos[x] + I Sin[x])^2]", "(Cos[x] + I Sin[x])^2", 0);
+    assert_eval_eq("Simplify[1 + Cos[x] + I Sin[x]]", "1 + Cos[x] + I Sin[x]", 0);
+    assert_eval_eq("Simplify[ExpToTrig[E^(2 I x) - 1]]", "-1 + Cos[2 x] + I Sin[2 x]", 0);
+    /* A real exponential factor is not merged into a complex exponent. */
+    assert_eval_eq("Simplify[E^x Cos[y] + I E^x Sin[y]]", "E^x (Cos[y] + I Sin[y])", 0);
+    assert_eval_eq("Simplify[E^(-t) (Cos[2 t] + I Sin[2 t])]", "(Cos[t] + I Sin[t])^2/E^t", 0);
+    assert_eval_eq("Simplify[Cos[2 t]/E^t - I Sin[2 t]/E^t]", "(Cos[t] - I Sin[t])^2/E^t", 0);
+    /* Mixed exponential/trig inputs still convert and cancel. */
+    assert_eval_eq("Simplify[E^(-x) (Cosh[x] + Sinh[x])]", "1", 0);
+    assert_eval_eq("Simplify[E^x - Cosh[x] - Sinh[x]]", "0", 0);
+    assert_eval_eq("Simplify[E^(I x) (Cos[x] - I Sin[x])]", "1", 0);
+    assert_eval_eq("Simplify[I Sin[x] + Cos[x] - E^(I x)]", "0", 0);
+    assert_eval_eq("Simplify[E^(2 x) + Cosh[x] + Sinh[x]]", "E^x + E^(2 x)", 0);
+    /* FullSimplify offers TrigToExp itself and takes the smaller form. */
+    assert_eval_eq("FullSimplify[Cos[x] + I Sin[x]]", "E^(I x)", 0);
+    assert_eval_eq("FullSimplify[Cosh[x] + Sinh[x]]", "E^x", 0);
+    assert_eval_eq("FullSimplify[Cosh[x] - Sinh[x]]", "E^(-x)", 0);
+    assert_eval_eq("FullSimplify[1 + Cos[x] + I Sin[x]]", "1 + E^(I x)", 0);
+    assert_eval_eq("FullSimplify[(Cos[2 t] + I Sin[2 t])/E^t]", "E^((-1 + 2*I) t)", 0);
+    assert_eval_eq("FullSimplify[Cos[x] + Sin[x]]", "Cos[x] + Sin[x]", 0);
+    /* An exponential intermediate that collapses still wins. */
+    assert_eval_eq("Simplify[Log[Cosh[x] + Sinh[x]] - x, x > 0]", "0", 0);
+    assert_eval_eq("Simplify[Log[E^(I x)] - Log[Cos[x] + I Sin[x]]]", "0", 0);
+}
+
 void test_simplify_cos_cube_minus_sin_cube_factor(void) {
     /* Cos[x]^3 - Sin[x]^3 - (Cos[x]-Sin[x])(1+Sin[x]Cos[x]) = 0
      * by the difference-of-cubes factorisation a^3-b^3=(a-b)(a^2+ab+b^2)
@@ -1488,6 +1530,7 @@ int main(void) {
     TEST(test_simplify_cyclotomic);
     TEST(test_simplify_trig_rational_pi_products);
     TEST(test_simplify_exponential_leak_free);
+    TEST(test_simplify_keeps_trig_forms);
 
     printf("All Simplify tests passed!\n");
     return 0;

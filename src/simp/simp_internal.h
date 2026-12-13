@@ -372,6 +372,13 @@ Expr* builtin_simplify(Expr* res);
 int* simp_ui_depth_counter(void);
 int* simp_zero_factor_depth_counter(void);
 int* simp_shift_depth_counter(void);
+/* simp_search's exponential-form gate, restored after a TimeConstrained unwind. */
+int* simp_exp_gate_slot(void);
+/* Set the exponential-form gate from a Simplify call's whole input (never
+ * stricter than an enclosing call's); returns the value to restore with
+ * simp_exp_gate_leave.  See simp_search.c. */
+int  simp_exp_gate_enter(const Expr* input);
+void simp_exp_gate_leave(int saved);
 int* simp_sign_bridge_depth_counter(void);   /* simp_assume.c */
 Expr* builtin_simplify_count(Expr* res);
 Expr* builtin_assuming(Expr* res);
