@@ -14,6 +14,7 @@
 #include "message.h"   /* mth_message: Cases::innf */
 #include "print.h"     /* expr_to_string */
 #include "options.h"   /* options_is_option_arg, options_find */
+#include "common.h"    /* head_is */
 #include <stdlib.h>
 #include <string.h>
 
@@ -1138,18 +1139,67 @@ Expr* builtin_count(Expr* res) {
 }
 
 
+/* An atomic MemberQ form -- a number, string or symbol -- matches only an
+ * expression identical to itself, so MemberQ compares instead of allocating
+ * a binding environment and running the matcher per element (MemberQ[list, k]
+ * over a 10^4 list, 10^4 times, cost ~20-50 ns per element).  Decided per call
+ * from the form alone, O(1), with no state that an unwind could strand. */
+static bool member_form_is_atom(const Expr* p) {
+    switch (p->type) {
+        case EXPR_INTEGER: case EXPR_REAL: case EXPR_BIGINT: case EXPR_STRING:
+        case EXPR_SYMBOL:
+#ifdef USE_MPFR
+        case EXPR_MPFR:
+#endif
+            return true;
+        default:
+            return false;
+    }
+}
+
+/* A compound form that, like an atom, can match only an expression identical
+ * to itself: no pattern construct, no Flat or Orderless head (those match a
+ * sub-sequence or a permutation) and no association, at any depth. */
+static bool member_form_is_exact(const Expr* p) {
+    if (member_form_is_atom(p)) return true;
+    if (p->type != EXPR_FUNCTION) return false;
+    const Expr* hd = p->data.function.head;
+    if (hd->type == EXPR_SYMBOL) {
+        const char* h = hd->data.symbol.name;
+        if (h == SYM_Blank || h == SYM_BlankSequence || h == SYM_BlankNullSequence ||
+            h == SYM_Pattern || h == SYM_Alternatives || h == SYM_Except ||
+            h == SYM_PatternTest || h == SYM_Condition || h == SYM_Optional ||
+            h == SYM_Repeated || h == SYM_RepeatedNull || SYM_IS_HOLDPATTERN(h) ||
+            h == SYM_Verbatim || h == SYM_Longest || h == SYM_Shortest ||
+            h == SYM_OptionsPattern || h == SYM_PatternSequence ||
+            h == SYM_OrderlessPatternSequence || h == SYM_KeyValuePattern ||
+            h == SYM_Association)
+            return false;
+        if (get_attributes(h) & (ATTR_FLAT | ATTR_ORDERLESS)) return false;
+    } else if (!member_form_is_exact(hd)) {
+        return false;
+    }
+    for (size_t i = 0; i < p->data.function.arg_count; i++)
+        if (!member_form_is_exact(p->data.function.args[i])) return false;
+    return true;
+}
+
 static bool do_member_at_level(Expr* e, int64_t current_level, int64_t min_l, int64_t max_l, bool heads, Expr* pattern) {
     if (min_l >= 0 && max_l >= 0 && current_level > max_l) return false;
 
     bool match_level = in_level_spec(e, current_level, min_l, max_l, heads);
 
     if (match_level) {
-        MatchEnv* env = env_new();
-        if (match(e, pattern, env)) {
+        if (member_form_is_atom(pattern)) {
+            if (expr_eq(e, pattern)) return true;
+        } else {
+            MatchEnv* env = env_new();
+            if (match(e, pattern, env)) {
+                env_free(env);
+                return true;
+            }
             env_free(env);
-            return true;
         }
-        env_free(env);
         /* With Heads -> True, a number's head counts at the number's own
          * level, as FreeQ sees it: MemberQ[f[1/2], Rational, {1}, Heads -> True]
          * is True. Its parts are never visible. */
@@ -1208,11 +1258,17 @@ Expr* builtin_memberq(Expr* res) {
     pat_level_args(res, &min_l, &max_l, &heads, &lvl_ok);
     if (!lvl_ok) return NULL;
 
-    if (do_member_at_level(expr, 0, min_l, max_l, heads, pattern)) {
-        return expr_new_symbol(SYM_True);
-    } else {
+    /* The common call, MemberQ[list, form] with an exact form: one pass of
+     * comparisons over the elements (the form's shape is checked once here,
+     * not per element). */
+    if (min_l == 1 && max_l == 1 && !heads && head_is(expr, SYM_List) &&
+        member_form_is_exact(pattern)) {
+        for (size_t i = 0; i < expr->data.function.arg_count; i++)
+            if (expr_eq(expr->data.function.args[i], pattern)) return expr_new_symbol(SYM_True);
         return expr_new_symbol(SYM_False);
     }
+    bool hit = do_member_at_level(expr, 0, min_l, max_l, heads, pattern);
+    return expr_new_symbol(hit ? SYM_True : SYM_False);
 }
 
 void patterns_init(void) {

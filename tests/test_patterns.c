@@ -114,6 +114,19 @@ void test_memberq() {
     assert_eval_eq("MemberQ[f[a,b,c],b]", "True", 0);
     assert_eval_eq("MemberQ[f[a,b,c],d]", "False", 0);
     assert_eval_eq("MemberQ[1]", "Function[MemberQ[Slot[1], 1]]", 1);
+    /* An atomic or exact compound form is compared, not matched; the
+     * answers are those of the matcher: identical only, never numerically
+     * equal, and a Flat/Orderless or association form still goes through
+     * the matcher. */
+    assert_eval_eq("{MemberQ[{1.}, 1], MemberQ[{1}, 1.], MemberQ[{x}, x], MemberQ[{\"a\"}, \"a\"]}",
+                   "{False, False, True, True}", 0);
+    assert_eval_eq("{MemberQ[{1/2, f[x, {1}]}, f[x, {1}]], MemberQ[{f[x]}, x], "
+                   "MemberQ[{f[x]}, x, Infinity], MemberQ[{1, 2}, 2, {0}]}",
+                   "{True, False, True, False}", 0);
+    assert_eval_eq("{MemberQ[{a + b}, b + a], MemberQ[{<|1 -> 2|>}, <|1 -> 2|>], "
+                   "MemberQ[f[a, b], f, Heads -> True]}", "{True, True, True}", 0);
+    assert_eval_eq("lst = Table[x[i], {i, 300}]; {MemberQ[lst, x[300]], MemberQ[lst, x[301]]}",
+                   "{True, False}", 0);
 }
 
 int main() {
