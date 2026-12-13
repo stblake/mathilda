@@ -173,6 +173,10 @@ logDerivativeRecombine[f_, F_, x_Symbol] := Module[{terms, A, T, g, T2, F2},
     With[{h = If[A === 0, f, Together[f - D[A, x]]]}, If[h === 0, None, {h, logDerivativeScreenRun[h, x, {f}]}]],
     tragerOption["LogDerivativeScreenBudget"], None]];
   If[!ListQ[T2] || T2[[2]] === None || !FreeQ[T2, $Failed | $Aborted], Return[F, Module]];
+  (* never a RootSum or a complex number where the answer had none: a real,
+     continuity-repaired presentation is worth more than the leaves saved *)
+  If[(!FreeQ[T2[[2]], RootSum] && FreeQ[F, RootSum]) || (!FreeQ[T2[[2]], Complex] && FreeQ[F, Complex]),
+    Return[F, Module]];
   F2 = A + T2[[2]];
   If[LeafCount[F2] >= LeafCount[F] || !antiderivativeQ[f, F2, x], Return[F, Module]];
   tragerVerbose[1, "logarithmic part recombined (logDerivativeRecombine)", "leaves before -> after" -> {LeafCount[F], LeafCount[F2]}];
@@ -226,7 +230,7 @@ ldRootSumKernel::usage = "ldRootSumKernel[P, j, z] is T_j(z) = Sum over the root
 ldRootSumKernel[P_, j_Integer, z_Symbol] := Module[{qr = PolynomialQuotientRemainder[Expand[z^j D[P, z]], P, z]},
   qr[[2]]/P];
 
-ldDecompose::usage = "ldDecompose[u, vs] is {P, L, z} with u = P(L), P a polynomial over Q in the fresh symbol z of degree k >= 2 and L a polynomial in the variables of u, found as the k-th approximate root of u in one of the variables vs (whose leading coefficient in u is a rational number) followed by the L-adic expansion of u, every digit of which must be a rational number; the largest such k. None when no variable gives one.";
+ldDecompose::usage = "ldDecompose[u, vs] is {P, L, z} with u = P(L), P a polynomial over Q in the fresh symbol z of degree k >= 2 and L a polynomial in the variables of u, found as the k-th approximate root of u in one of the variables vs (whose leading coefficient in u is a rational number) followed by the L-adic expansion of u, every digit of which must be a rational number, and L must involve at least two of the variables (in one variable it is only a partial fraction decomposition); the largest such k. None when no variable gives one.";
 ldDecompose[u_, vs_List] := Module[{z = Unique["Trager`Private`ldz"], d, lc, um, A, e, rem, qr, digits, okQ, i, k, v},
   Do[
     d = Exponent[u, v];
@@ -245,7 +249,12 @@ ldDecompose[u_, vs_List] := Module[{z = Unique["Trager`Private`ldz"], d, lc, um,
         If[!rationalNumberQ[Expand[qr[[2]]]], okQ = False; Break[]];
         AppendTo[digits, Expand[qr[[2]]]]; rem = Expand[qr[[1]]],
         {k}];
-      If[okQ && rationalNumberQ[rem],
+      (* L must involve two of the variables (x + y, not y alone or x alone):
+         a factor P(y) is a polynomial in one radical, and its "RootSum" is
+         only a partial fraction decomposition over Q-bar, which the
+         algorithm's real form presents better (3/(x^(5/3) (1 + x^2)): RootSums
+         over x^(1/3) for an ArcTan and a Log) *)
+      If[okQ && rationalNumberQ[rem] && Count[vs, _?(!FreeQ[A, #] &)] >= 2,
         Return[{Expand[lc (digits . z^Range[0, k - 1] + rem z^k)], A, z}, Module]],
       {k, Reverse[Select[Divisors[d], # >= 2 &]]}],
     {v, vs}];

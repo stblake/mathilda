@@ -1340,9 +1340,11 @@ tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
   tragerVerbose[1, "the components reassembled", "antiderivative" -> total];
   (* the components' logarithms recombined into the few they equal, before
      the presentation passes spend seconds on the long form (LogDerivative.m;
-     verified there, so it is returned as it is) *)
-  If[tragerParams === {} && n > 2,
-    With[{rcb = logDerivativeRecombine[f, total, x]}, If[rcb =!= total, Return[rcb, Module]]]];
+     verified there).  The recombined form then goes through the same
+     presentation as any other answer -- the real form and the continuity
+     repair included (returning it directly skipped them: RootSums over
+     x^(1/3) for the C04 reproducer 3/(x^(5/3) (1 + x^2))) *)
+  If[tragerParams === {} && n > 2, total = logDerivativeRecombine[f, total, x]];
   (* the exact check on the PRESENTED answer, which is what is returned and
      is usually much smaller (G-s11-sqrt-klein-022: 0.6 s against 20 s on the
      raw sum of degree-12 logands); when PossibleZeroQ cannot confirm the
