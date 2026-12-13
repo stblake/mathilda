@@ -260,6 +260,17 @@ over Q.
 
 ## D10 (bloat and ill-conditioning). Pinned-cut answers have 3300 leaves and lose all accuracy in machine precision
 
+**Status: open.** Cause found: E1's family carries an ArcTanh[P/Q] whose norm Q^2 - P^2 has the
+content (3 x^2 - 2 Sqrt[3])^12 in y, so P/Q -> 1 like (x - x0)^12 and 1 - P/Q underflows the machine
+mantissa within 0.05 of the pole (1 - P/Q = 10^-29 at x = -1.084). The well-conditioned spelling,
+(1/2) Log[(Q + P)^2] - (1/2) Log[Q^2 - P^2] with the norm factored, was built and verified for the
+other ArcTanh of that answer; for this one the rest of the norm is not a unit (its zeros are not among
+the poles and radicands of f), and factoring it exactly needs canonical arithmetic over the nested
+constant field Q(Sqrt[2], 3^(1/4), (285 + 554 Sqrt[3])^(1/4)). The pass also changed the Automatic
+answer of D04 in a way that broke its Newton-Leibniz value on the complex stretch [0, 4], and cost
+time under the Goursat budgets, so it was not committed. The pinned-cut bloat (the rotation constants
+P(q)/Q(q) in K(y(q))) is unchanged. The exact values and limits at the pins are right (D01/D02).
+
 ```
 f = (3 + x^2)/((1 + x^2)^(1/4) (3 x^4 - 4)); F = Integrate[f, x, Method -> "Trager"];   (* 3309 leaves, 11 s *)
 N[F /. x -> -1.084]      (* 0.770483          F to 30 digits: 1.398213... *)
@@ -271,6 +282,15 @@ check). The E1 answer is 1973 leaves against 952 before pinning (SI2_EXAMPLES). 
 Chebyshev form of D04 (ArcTanh with argument -> -1) is the same kind of conditioning problem.
 
 ## D11 (perf)
+
+**Status: open (profiled).** 44.8 s in this tree (117 s in the review under heavier load; 0.75 s at
+t = 2). The largest stage is the canonical form of the integrand over Q(Sqrt[2]) (10.5 s:
+Together with Extension -> Automatic on the order-7 Kubert integrand), then the route, the
+residue polynomial and the presentation. Combining in the primitive element without cancellation
+(tragerCombineConstNF) took the total to 19 s but its answer did not verify (a zero left
+uncombined derails the reduction), so it is not used; a canonical form over Q[t]/(mu) with exact
+cancellation is the fix that remains. D05's parametric case 9 (lifted from points over Q(Sqrt[2]),
+each ~6.7 s) waits on the same speed.
 
 | input | time | note |
 |---|---|---|
