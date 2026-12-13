@@ -102,6 +102,29 @@ static void test_real_logands(void) {
     TR_TRUE("realLogands[1/x, Log[x - 2], x] === Log[x - 2]");
 }
 
+/* Adversarial C06: residue polynomials whose roots in #^2 are complex
+ * (1 + 16 #^2 + 80 #^4: w = -1/10 +- I/20) were left as RootSums; their
+ * square roots are radicals by the half-angle formula (complexKthRoots,
+ * RootSumPresent.m), so the answer is real ArcTan/ArcTanh, continuous on the
+ * real domain (RealJumps) and agreeing with NIntegrate between sample points. */
+static void test_complex_biquadratic_residues(void) {
+    TR_TRUE("LoadModule[\"algebraic/RootSumPresent.m\"]");
+    /* the square roots of w = -1/10 + I/20 (|w| = 1/Sqrt[80]) by the half angle */
+    TR_TRUE("With[{rs = RootSumPresent`Private`complexKthRoots[-1/10, 1/20, 1/Sqrt[80], 2]}, ListQ[rs] && Length[rs] === 2 &&"
+            " FreeQ[rs, Root] && AllTrue[rs, Abs[N[#^2 - (-1/10 + I/20)]] < 10^-12 &] && Abs[N[rs[[1]] + rs[[2]]]] < 10^-12]");
+    TR_TRUE("AllTrue[{1/((1 + x^2) Sqrt[x + 2]), 1/((1 + x^2) Sqrt[x/(4 + x)]), 1/((x^2 + 2) Sqrt[x^2 - 2 x + 3]),"
+            " 1/(x Sqrt[1 + (x^3 + 1)^(1/3)]), 1/(Sqrt[4 + 3 x] (2 + 2 x + x^2))},"
+            " Function[f, With[{r = prRun[f]}, prOK[f, r] && FreeQ[r, RootSum | Complex] && LeafCount[r] < 160 &&"
+            "   RootSumPresent`RealJumps[f, r, x] === {}]]]");
+    /* F(b) - F(a) against NIntegrate on the real domain x > -2 */
+    TR_TRUE("With[{f = 1/((1 + x^2) Sqrt[x + 2])}, With[{r = prRun[f]},"
+            " AllTrue[{{-1.9, -1.}, {-1., 0.3}, {0.3, 2.}, {2., 9.}},"
+            "   Abs[N[(r /. x -> #[[2]]) - (r /. x -> #[[1]])] - NIntegrate[f, {x, #[[1]], #[[2]]}]] < 10^-8 &]]]");
+    /* a cube root of a complex number (the casus irreducibilis: no real
+     * radical form) is left as a RootSum */
+    TR_TRUE("With[{f = 1/((1 + x^2) (x + 2)^(1/3))}, With[{r = prRun[f]}, prOK[f, r]]]");
+}
+
 int main(void) {
     tr_init();
     define_helpers();
@@ -113,6 +136,7 @@ int main(void) {
     TC_TIMED(test_rootsum_content);
     TC_TIMED(test_verified_or_kept);
     TC_TIMED(test_real_logands);
+    TC_TIMED(test_complex_biquadratic_residues);
     printf("trager_presentation: %d assertions passed\n", tr_assertions);
     return 0;
 }

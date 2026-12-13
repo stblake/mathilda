@@ -22,7 +22,12 @@
 (*        a #^n + b, biquadratics, the trinomials a #^(2k) + b #^k + c; each    *)
 (*        root written rho^(1/k) (Cos[phi] + I Sin[phi]) with rho > 0 and phi a *)
 (*        rational multiple of Pi whose cosine and sine are radicals (half     *)
-(*        angles: Cos[Pi/8] = Sqrt[2 + Sqrt[2]]/2).                            *)
+(*        angles: Cos[Pi/8] = Sqrt[2 + Sqrt[2]]/2).  Roots in #^k that are     *)
+(*        complex off the axes (w = A + I B), for k a power of two, by half    *)
+(*        angles: Sqrt[w] = +-(P + I B/(2 P)), P = Sqrt[(|w| + A)/2]           *)
+(*        (complexKthRoots; 1 + 16 #^2 + 80 #^4, adversarial C06).  A cube    *)
+(*        root of such a w has no real radical form (casus irreducibilis):    *)
+(*        that RootSum is kept.                                               *)
 (*        Symbolic parameters (Q(params) coefficients): only binomials          *)
 (*        #^k - C and quadratics.  The k roots of #^k = C are c zeta^j for ANY  *)
 (*        c with c^k = C, so {C^(1/k) zeta^j} is the root set for every value   *)
@@ -99,7 +104,7 @@
 
 BeginPackage["RootSumPresent`", {"Mathilda`"}];
 
-PresentRootSums::usage = "PresentRootSums[f, F, x, verify] is the antiderivative F of f with its small RootSums (polynomials of degree <= 2 in #^k over Q, quartics in #^k (k <= 2) split over a real quadratic field; binomials #^k - C and quadratics over Q(params)) written as explicit real ArcTan, ArcTanh and Log terms (RootSumPresent.m), logarithms combined and conjugate pairs as ArcTanh, and the jumps of its ArcTans on the real domain of f repaired (ContinuityRepair): the smallest verified fully real candidate without jumps (else with the fewest), else the best candidate (BetterQ) for which verify[G] is True, else F; the jumps of the ArcTans of the answer returned are repaired whether or not it keeps a RootSum.";
+PresentRootSums::usage = "PresentRootSums[f, F, x, verify] is the antiderivative F of f with its small RootSums (polynomials of degree <= 2 in #^k over Q -- complex roots in #^k by half angles for k a power of two --, quartics in #^k (k <= 2) split over a real quadratic field; binomials #^k - C and quadratics over Q(params)) written as explicit real ArcTan, ArcTanh and Log terms (RootSumPresent.m), logarithms combined and conjugate pairs as ArcTanh, and the jumps of its ArcTans on the real domain of f repaired (ContinuityRepair): the smallest verified fully real candidate without jumps (else with the fewest), else the best candidate (BetterQ) for which verify[G] is True, else F; the jumps of the ArcTans of the answer returned are repaired whether or not it keeps a RootSum.";
 RootSumCandidates::usage = "RootSumCandidates[f, F, x] is the list of the unverified candidates of PresentRootSums: the expandable RootSums of F expanded (each spelling of the parametric roots), the result in real form and combined; the other RootSums kept as they were.";
 ExplicitRootSum::usage = "ExplicitRootSum[RootSum[q, body], v] is the explicit sum of body over the roots of every factor of q of degree <= 2 in #^k (numeric coefficients; binomials and quadratics over Q(params)), the other factors left as a RootSum; v (1, 2, ...) picks the spelling of a parametric root, $Failed when there is no such spelling.";
 ExplicitRoots::usage = "ExplicitRoots[p, z, v] is the list of the roots of the polynomial p in z, written in radicals (see RootSumPresent.m), or None.  v picks among the equivalent spellings of the roots of a parametric binomial z^k = C (1: C^(1/k) times the k-th roots of 1; 2, k even: (-C)^(1/k) times the k-th roots of -1); $Failed when there is no spelling v.";
@@ -463,14 +468,47 @@ ExplicitRoots[p_, z_Symbol, v_Integer] := Module[{e, k, cl, d, ws, rs},
         sd[[1]] === 1, {(-cl[[2]] + Sqrt[d])/(2 cl[[3]]), (-cl[[2]] - Sqrt[d])/(2 cl[[3]])},
         True, {(-cl[[2]] + I Sqrt[sd[[2]]])/(2 cl[[3]]), (-cl[[2]] - I Sqrt[sd[[2]]])/(2 cl[[3]])}]]];
   rs = If[k === 1, tidyConst /@ ws,
-    If[MemberQ[polarForm /@ ws, None], Return[None]];
-    With[{kr = kthRoots[polarForm[#], k] & /@ ws}, If[MemberQ[kr, None], Return[None], Join @@ kr]]];
+    With[{kr = Function[w, With[{pf = polarForm[w]},
+          Which[pf =!= None, kthRoots[pf, k],
+                (* a complex w = A + I B off the axes (the biquadratic         *)
+                (* 1 + 16 #^2 + 80 #^4: w = -1/10 +- I/20): by half angles when *)
+                (* k is a power of two, |w| = Sqrt[c0/c2] for the quadratic   *)
+                (* c2 w^2 + c1 w + c0 in w.  Rational coefficients only: over  *)
+                (* Q(Sqrt[2]) the half angles nest three deep and the real     *)
+                (* form ran to 1026 leaves in 8 s (1/(Sqrt[1 + x] (Sqrt[2] +   *)
+                (* x^2)), bronstein_nf_tests)                                  *)
+                Length[cl] === 3 && IntegerQ[Log[2, k]] && AllTrue[cl, rationalQ],
+                  complexKthRoots[tidyConst[-cl[[2]]/(2 cl[[3]])], tidyConst[Together[(w + cl[[2]]/(2 cl[[3]]))/I]],
+                    tidyConst[Sqrt[cl[[1]]/cl[[3]]]], k],
+                True, None]]] /@ ws},
+      If[MemberQ[kr, None], Return[None], Join @@ kr]]];
   (* a work guard, not a size veto: a root that stays a large nested radical   *)
   (* (the roots in z^k of a trinomial with large coefficients) puts constants  *)
   (* into every logand on which Together and the combination pass run inside  *)
   (* calls the CPU budget cannot interrupt; left as a RootSum (with formal     *)
   (* radicals, rootMaxLeaves[] bounds the constant beside them)               *)
   If[!FreeQ[rs, None] || Max[LeafCount /@ rs] > If[ListQ[$radicals], 2, 1] rootMaxLeaves[], None, rs]];
+
+(* The k distinct k-th roots of the complex number w = A + I B (A, B real,      *)
+(* B != 0, m = |w| > 0), k a power of two, by repeated half angles: a square   *)
+(* root of A + I B is +-(P + I Q) with P = Sqrt[(m + A)/2] and Q = B/(2 P)     *)
+(* (= Sign[B] Sqrt[(m - A)/2], the principal one), |P + I Q| = Sqrt[m];        *)
+(* the other k-th roots are r0 times the k-th roots of unity (radicals for k a  *)
+(* power of two).  Real constants and I, which the real form separates.  None  *)
+(* when a sign cannot be read off.  The quartic in #^2 1 + 16 #^2 + 80 #^4 of   *)
+(* 1/((1 + x^2) Sqrt[x + 2]) (adversarial C06): w = -1/10 +- I/20.            *)
+complexKthRoots[A0_, B0_, m0_, k_Integer] := Module[{A = A0, B = B0, m = m0, P, Q, j = k, us},
+  While[j > 1,
+    If[realSign[B] === None || realSign[m] === None, Return[None, Module]];
+    P = sqrtConst[tidyConst[(m + A)/2]];
+    (* Q = B/(2 P) (P Q = B/2, P > 0 as B != 0): ONE new radical per pair of *)
+    (* conjugate roots, not two -- Sqrt[(m - A)/2] is P times a number of     *)
+    (* Q(m, A, B), and as a second atom the real form cannot combine them     *)
+    Q = With[{q = Together[B/(2 P)]}, If[NumericQ[q], tidyConst[q], q]];
+    {A, B, m} = {P, Q, tidyConst[Sqrt[m]]};
+    j = j/2];
+  us = Table[unitRoot[2 i/k], {i, 0, k - 1}];
+  If[MemberQ[us, None], None, Expand[(A + I B) #] & /@ us]];
 
 (* The roots of p(z), of degree 3 or 4 in w = z^k (k = 1, 2) over Q, when p   *)
 (* in w splits into factors of degree <= 2 over a real quadratic field Q(g)    *)
@@ -646,7 +684,10 @@ irrationalRootsQ[e_] := AnyTrue[Cases[e, RootSum[q_, _] :> q, {0, Infinity}],
     (* the quartics in #^k (k <= 2) of abelianRoots too *)
     If[k <= 2 && MemberQ[{3, 4}, Exponent[p, z]/k], Return[True, Module]];
     If[k < 2 || Exponent[p, z] =!= 2 k, Return[False, Module]];
-    With[{d = cl[[k + 1]]^2 - 4 cl[[1]] cl[[2 k + 1]]}, d > 0 && !rationalQ[Sqrt[d]]]]] &];
+    (* complex roots in #^k (d < 0) for k a power of two: the half angles of  *)
+    (* complexKthRoots write each root with a nested radical P, which as a    *)
+    (* formal symbol keeps the logands polynomial in P                        *)
+    With[{d = cl[[k + 1]]^2 - 4 cl[[1]] cl[[2 k + 1]]}, (d > 0 && !rationalQ[Sqrt[d]]) || (d < 0 && IntegerQ[Log[2, k]])]]] &];
 numericRootSumQ[e_] := AnyTrue[Cases[e, RootSum[q_, _] :> q, {0, Infinity}],
   With[{z = Unique["nz"]}, PolynomialQ[#[z], z] && AllTrue[CoefficientList[#[z], z], NumericQ]] &];
 
@@ -713,8 +754,12 @@ spellingCandidates[rsT_, plain_, gens_, params_, x_Symbol, v_Integer] := Block[{
     If[$radicals === {}, noteCandidates[{left + ex}]];
     ex = Quiet[Internal`CPUTimeConstrained[TidyConstants[left + ex], buildTime[], left + ex]];
     dbg["  tidy ", TimeUsed[], " ", LeafCount[ex], "\n", InputForm[ex], "\n", $radicals];
+    (* once written back, the constants tidied again: a product of two radicals *)
+    (* of one field (Sqrt[9/10 + 2/Sqrt[5]] Sqrt[-2 + Sqrt[5]], the half angles *)
+    (* of complexKthRoots) was a symbol times a number before                  *)
     Map[Function[G, If[$radicals === {}, G,
-        Quiet[Internal`CPUTimeConstrained[Trager`Private`arcTanhOrient[G, x], buildTime[], G]]]],
+        Quiet[Internal`CPUTimeConstrained[Trager`Private`arcTanhOrient[
+          Quiet[Internal`CPUTimeConstrained[TidyConstants[G], buildTime[], G]], x], buildTime[], G]]]],
       backSubstitute[ex, $radicals]]]];
 
 (* ---- continuity on the real line ------------------------------------------- *)

@@ -88,13 +88,17 @@ static void test_decline_reaches_trager(void) {
 }
 
 /* A real answer beats a RootSum: GeneralisedGunther's answer to FriCAS corpus
- * evensub-005 keeps a RootSum of degree 4 (61 leaves), so it is only held;
- * Trager's real ArcTan + ArcTanh (79 leaves) is returned, as before the stage
- * existed.  With Trager's budget (nearly) gone the cascade still answers. */
+ * evensub-005 kept a RootSum of degree 4 (61 leaves), so it was only held and
+ * Trager's real ArcTan + ArcTanh (79 leaves) returned.  Its residue polynomial
+ * has complex roots in #^2, which the shared presentation now writes in real
+ * radicals by half angles (RootSumPresent.m, adversarial C06): Gunther's own
+ * answer is real, ArcTan[(1 + x^2)/Sqrt[1 + x^4]]/2 - ArcTanh[...]/(2 Sqrt[3]),
+ * 53 leaves.  With Trager's budget (nearly) gone the cascade still answers. */
 static void test_real_beats_rootsum(void) {
     const char* f = "x/((x^4 + x^2 + 1) Sqrt[x^4 + 1])";
     char buf[1024];
-    snprintf(buf, sizeof buf, "Count[Integrate`GeneralisedGunther[%s, x], _RootSum, {0, Infinity}] > 0", f);
+    snprintf(buf, sizeof buf, "With[{F = Integrate`GeneralisedGunther[%s, x]}, FreeQ[F, RootSum | Complex] &&"
+             " PossibleZeroQ[D[F, x] - (%s)] && LeafCount[F] < 70]", f, f);
     BR_TRUE(buf);
     snprintf(buf, sizeof buf,
              "With[{F = Integrate[%s, x]}, FreeQ[F, RootSum | Integrate] && !FreeQ[F, ArcTan] &&"
