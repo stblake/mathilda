@@ -113,14 +113,17 @@ bool iter_real_value(const Expr* e, double* out) {
     return ok && isfinite(*out);
 }
 
-bool iter_normalize_bounds(const Expr* imin, Expr** imax, const Expr* di) {
+/* exact_lattice: the caller is an iterator (Table, Do, Sum, Product), not
+ * Range.  An iterator with an exact start and step and only the bound
+ * inexact ({i, 1, 3.5}) is an EXACT lattice: it starts at the exact imin and
+ * steps by the exact di, the bound only says where to stop, so the bound is
+ * replaced by the last exact point (3) and the loop runs on exact values
+ * (Table[i, {i, 1, 3.5}] is {1, 2, 3}).  Range is different: any inexact
+ * argument makes every element inexact (Range[5.] is {1., ..., 5.}). */
+static bool normalize_bounds_impl(const Expr* imin, Expr** imax, const Expr* di,
+                                  bool exact_lattice) {
     if (!imin || !imax || !*imax || !di) return false;
-    /* An exact start and step with only the bound inexact ({i, 1, 3.5}) is
-     * an EXACT lattice: the iterator starts at the exact imin and steps by
-     * the exact di, the bound only says where to stop, so it is replaced by
-     * the last exact point (3) and the loop runs on exact values
-     * (Table[i, {i, 1, 3.5}] is {1, 2, 3}). */
-    bool inexact_bound_only = (*imax)->type == EXPR_REAL
+    bool inexact_bound_only = exact_lattice && (*imax)->type == EXPR_REAL
         && imin->type != EXPR_REAL && di->type != EXPR_REAL
         && iter_is_explicit_number(imin) && iter_is_explicit_number(di);
     if (!inexact_bound_only && iter_is_explicit_number(imin)
@@ -168,6 +171,10 @@ bool iter_normalize_bounds(const Expr* imin, Expr** imax, const Expr* di) {
     expr_free(*imax);
     *imax = hi_e;
     return true;
+}
+
+bool iter_normalize_bounds(const Expr* imin, Expr** imax, const Expr* di) {
+    return normalize_bounds_impl(imin, imax, di, false);
 }
 
 Expr* iter_symbolic_lattice(const Expr* imin, const Expr* imax, const Expr* di, int64_t cap) {
@@ -427,7 +434,7 @@ bool iter_spec_parse_lattice(Expr* spec, IterSpec* out) {
     g_iter_allow_indexed = false;
     if (!ok) return false;
     if (out->kind == ITER_KIND_RANGE)
-        iter_normalize_bounds(out->imin, &out->imax, out->di);
+        normalize_bounds_impl(out->imin, &out->imax, out->di, true);
     return true;
 }
 

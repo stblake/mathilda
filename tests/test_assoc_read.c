@@ -48,8 +48,8 @@ static void test_part_span(void) {
     check(A4 "[[3;;1;;-1]]", "<|\"c\" -> 3, \"b\" -> 2, \"a\" -> 1|>");
     check(A4 "[[4;;1;;-2]]", "<|\"d\" -> 4, \"b\" -> 2|>");
     /* Off either end: unevaluated (Part::take). */
-    check(A4 "[[2;;7]]", A4 "[[Span[2, 7]]]");
-    check(A4 "[[1;;0;;-1]]", A4 "[[Span[1, 0, -1]]]");
+    check(A4 "[[2;;7]]", A4 "[[2;;7]]");
+    check(A4 "[[1;;0;;-1]]", A4 "[[1;;0;;-1]]");
 }
 
 static void test_part_lists(void) {

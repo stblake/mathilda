@@ -570,6 +570,9 @@ static void test_inexact_bound_exact_lattice(void) {
     assert_eval_eq("Sum[i, {i, 1, 3.5}]", "6", 0);
     assert_eval_eq("Product[i, {i, 1, 4.9}]", "24", 0);
     assert_eval_eq("r = {}; Do[AppendTo[r, i], {i, 1, 2.5}]; r", "{1, 2}", 0);
+    /* Range is not an iterator: any inexact argument makes it inexact */
+    assert_eval_eq("Range[5.]", "{1.0, 2.0, 3.0, 4.0, 5.0}", 0);
+    assert_eval_eq("Range[1, 3.5]", "{1.0, 2.0, 3.0}", 0);
     /* an inexact start or step still iterates in machine reals */
     assert_eval_eq("Table[i, {i, 1., 3}]", "{1.0, 2.0, 3.0}", 0);
     assert_eval_eq("Table[i, {i, 0, 1, 0.5}]", "{0.0, 0.5, 1.0}", 0);

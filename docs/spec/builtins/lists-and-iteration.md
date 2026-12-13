@@ -207,7 +207,8 @@ and step the iterator starts at the exact `imin` and steps by the exact `di`,
 and an inexact bound only says where to stop: `Table[i, {i, 1, 3.5}]` is
 `{1, 2, 3}` (it was `{1., 2., 3.}`), `Sum[i, {i, 1, 3.5}]` is `6`. The bound is
 replaced by the last exact point of the lattice before the loop runs; `Do`,
-`Sum` and `Product` share the rule.
+`Sum` and `Product` share the rule. `Range` does not: any inexact argument makes
+every element of `Range` inexact (`Range[1, 3.5]` is `{1., 2., 3.}`).
 
 Generates a list of expressions.
 - `Table[expr, n]`
