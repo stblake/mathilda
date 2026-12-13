@@ -1358,7 +1358,7 @@ HarmonicNumber[0., r] is 0. for every order (the empty sum). FunctionExpand[Harm
 **Poles.** A negative integer `n` is a pole of `H_n^(r)` for `Re r > 0` (the
 term `(k + n)^-r` at `k = -n`): an inexact call is `ComplexInfinity`
 (`HarmonicNumber[-2., 2.5]`, `N[HarmonicNumber[-2, 5/2]]`, as `HarmonicNumber[-2.]`
-already was), the exact call stays unevaluated (as `HarmonicNumber[-2]` does). The
+already was), and so is the exact call (`HarmonicNumber[-2]`, since review 2026-12). The
 `Zeta[r] - Zeta[r, n + 1]` reduction gave `-1.` there, because `Zeta[r, a]` at a
 non-positive integer `a` skips that term. For `Re r <= 0` the value is finite.
 
@@ -1380,6 +1380,8 @@ ordinary arguments, ~2 us per value. `r <= 0` (a regularized, cancelling sum),
 `INT64_MIN` and allocated `2^63` terms.
 
 Small arguments: for `|x| < 1/2` the machine value is the non-cancelling sum `Sum_k x/(k (k + x))` (Euler-Maclaurin tail), not `PolyGamma[0, 1 + x] + EulerGamma`, so `HarmonicNumber[1.*^-15]` = `1.64493*^-15` (`~ zeta(2) x`) and `HarmonicNumber[1.*^-100]` is no longer `0.`; an arbitrary-precision small `x` carries the cancelled digits as guard digits.
+
+Exact poles and infinite orders: a negative integer `n` is a pole of every order with `Re r > 0` (`HarmonicNumber[-1]` = `ComplexInfinity`), and the order `Infinity` is the term-by-term limit: `HarmonicNumber[n, Infinity]` = `1` for `n >= 1`, `HarmonicNumber[n, -Infinity]` = `Infinity` for `n >= 2`.
 
 ## PolyGamma
 

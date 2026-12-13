@@ -441,6 +441,23 @@ Expr* builtin_harmonicnumber(Expr* res) {
             }
         }
         result = eval_and_free(hn_fn1("Zeta", expr_copy(r)));
+    } else if (hn_negative_integer(n) &&
+               hn_true(hn_fn2("Greater", hn_fn1("Re", expr_copy(r)), hn_int(0)))) {
+        /* A negative integer n is a pole of every order with Re r > 0: the
+         * k = -n term of Sum_k (k^-r - (k + n)^-r) is 0^-r (HarmonicNumber[-1]
+         * stayed unevaluated; the inexact route already said ComplexInfinity). */
+        result = expr_new_symbol(SYM_ComplexInfinity);
+    } else if (is_infinity_sym(r) && hn_nonneg_int(n, &ni)) {
+        /* Order +Infinity: 1^-Infinity = 1 and k^-Infinity = 0 for k >= 2,
+         * so H_n^(Infinity) = 1 for n >= 1 (the term-by-term limit; the
+         * finite sum would form 1^-Infinity, Indeterminate). */
+        result = hn_int(ni >= 1 ? 1 : 0);
+    } else if (hn_nonneg_int(n, &ni) && r->type == EXPR_FUNCTION &&
+               hn_true(hn_fn2("SameQ", expr_copy(r),
+                              hn_fn2("Times", hn_int(-1), expr_new_symbol(SYM_Infinity))))) {
+        /* Order -Infinity: 1^Infinity -> 1 and k^Infinity diverges from k = 2
+         * on, so H_0 = 0, H_1 = 1 and every larger n gives Infinity. */
+        result = ni <= 1 ? hn_int(ni) : expr_new_symbol(SYM_Infinity);
     } else if (n->type == EXPR_REAL && hn_is_one(r)) {
         /* Machine-real n, order 1: the ND kernel's own helper, so the scalar
          * answer bit-matches the packed / NDArray / Compile surfaces.  A pole

@@ -205,8 +205,9 @@ void test_hn_symbolic() {
     assert_eval_eq("HarmonicNumber[x, 2.5]", "HarmonicNumber[x, 2.5]", 0);
     /* exact non-integer n stays symbolic until N */
     assert_eval_eq("HarmonicNumber[1/17, 5]", "HarmonicNumber[1/17, 5]", 0);
-    /* negative integer n is not a finite sum -- stays symbolic */
-    assert_eval_eq("HarmonicNumber[-2, 3]", "HarmonicNumber[-2, 3]", 0);
+    /* a negative integer n is a pole for Re r > 0: the k = -n term of
+     * Sum_k (k^-r - (k + n)^-r) is 0^-r (review 2026-12) */
+    assert_eval_eq("HarmonicNumber[-2, 3]", "ComplexInfinity", 0);
 }
 
 /* ---- derivatives ---------------------------------------------------- */
@@ -271,13 +272,12 @@ static void test_hn_machine_surfaces(void) {
     assert_eval_eq("Abs[HarmonicNumber[10, 2.5] - N[HarmonicNumber[10, 5/2], 30]] < 10^-15", "True", 0);
     assert_eval_eq("Normal[HarmonicNumber[NDArray[{0.3, 0.7}], 2.5]] === "
                    "{HarmonicNumber[0.3, 2.5], HarmonicNumber[0.7, 2.5]}", "True", 0);
-    /* a negative integer n is a pole for Re r > 0, machine or N (the exact
-     * call stays unevaluated, as HarmonicNumber[-2] does); for r <= 0 the
-     * value is finite */
+    /* a negative integer n is a pole for Re r > 0, machine, N or exact (the
+     * exact call too since review 2026-12); for r <= 0 the value is finite */
     assert_eval_eq("{HarmonicNumber[-2., 2.5], N[HarmonicNumber[-2, 5/2]], HarmonicNumber[-2, 2.5], "
                    "HarmonicNumber[-3., 2], HarmonicNumber[-2.], HarmonicNumber[-2, 5/2]}",
                    "{ComplexInfinity, ComplexInfinity, ComplexInfinity, ComplexInfinity, ComplexInfinity, "
-                   "HarmonicNumber[-2, 5/2]}", 0);
+                   "ComplexInfinity}", 0);
     assert_eval_eq("NumberQ[HarmonicNumber[-3., -1.5]] && HarmonicNumber[-2, -1] == 1", "True", 0);
     /* r <= 0 keeps the analytic route */
     assert_eval_eq("Abs[HarmonicNumber[2.5, -1.5] - N[HarmonicNumber[5/2, -3/2], 30]] < 10^-13", "True", 0);
@@ -303,6 +303,20 @@ void test_hn_small_argument() {
     assert_eval_eq("Precision[HarmonicNumber[1`30 10^-20]] == 30", "True", 0);
 }
 
+/* Review 2026-12: a negative integer is a pole of every order with Re r > 0
+ * (HarmonicNumber[-1] stayed unevaluated), and the order Infinity is the
+ * term-by-term limit 1 + 0 + ... (HarmonicNumber[2, Infinity] was
+ * Indeterminate after a 1^-Infinity message). */
+void test_hn_poles_and_infinite_order() {
+    assert_eval_eq("HarmonicNumber[-1]", "ComplexInfinity", 0);
+    assert_eval_eq("HarmonicNumber[-3, 2]", "ComplexInfinity", 0);
+    assert_eval_eq("HarmonicNumber[-1, -2]", "0", 0);
+    assert_eval_eq("HarmonicNumber[2, Infinity]", "1", 0);
+    assert_eval_eq("HarmonicNumber[0, Infinity]", "0", 0);
+    assert_eval_eq("HarmonicNumber[1, -Infinity]", "1", 0);
+    assert_eval_eq("HarmonicNumber[3, -Infinity]", "Infinity", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -322,6 +336,7 @@ int main() {
     TEST(test_hn_attributes);
     TEST(test_hn_machine_surfaces);
     TEST(test_hn_small_argument);
+    TEST(test_hn_poles_and_infinite_order);
 
     printf("All HarmonicNumber tests passed.\n");
     return 0;
