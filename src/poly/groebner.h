@@ -193,6 +193,13 @@ GBPoly* gb_poly_mul_by_monomial(const GBPoly* a, const int* exps, const mpq_t c)
 /* Scale by the multiplicative inverse of the leading coefficient,
  * yielding a monic polynomial in-place. */
 void gb_poly_make_monic(GBPoly* p);
+/* Scale p (in place) to integer coefficients with content 1 and a positive
+ * leading coefficient: the normal form of a basis element over Q. */
+void gb_poly_make_primitive_z(GBPoly* p);
+/* The exponent row of term i (borrowed). */
+static inline int* gb_exp_at(const GBPoly* p, size_t i) {
+    return p->exps + i * (size_t)p->n_vars;
+}
 
 /* ------------------------------------------------------------------ */
 /*  Buchberger primitives                                              */

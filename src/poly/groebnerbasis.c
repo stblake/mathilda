@@ -33,6 +33,7 @@
 #include "gb_f4.h"     /* gb_f4_off_counter, gb_f4_hits */
 #include "gb_f5.h"     /* gb_f5_counter, gb_f5_hits */
 #include "gb_prof.h"   /* MATHILDA_GB_PROFILE */
+#include "gb_ratfun.h" /* gb_ratfun_modular: RationalFunctions by interpolation */
 #include "core.h"      /* tc_register_unwind_counter */
 #include "groebner.h"
 #include "internal.h"
@@ -1758,6 +1759,10 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
      * produced no basis at all (an order, domain or form it does not cover).
      * Both are nesting counters the TimeConstrained unwind restores. */
     GBMethodToken mtok;
+    /* the field route over Q(params): parameters, the plain form, Lex */
+    bool rf_field = opt.domain == GB_DOM_RATIONAL_FUNCTIONS && n_params > 0 && n_elim == 0;
+    bool rf_basis = false;
+    int rf_timed_out = 0;
     gb_method_enter(opt.method, opt.certify, &mtok);
     bool declined = false;          /* no basis for what was asked: unevaluated */
     if (opt.modulus != 0) {
@@ -1861,6 +1866,19 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
          * most of its time. */
     } else if (opt.method == GB_METHOD_WALK && n_elim == 0 && n_params == 0) {
         G = gb_groebner_walk(F, nF, use_order, wmat_ptr, &out_n);
+    } else if (rf_field && gb_ratfun_modular(F, nF, (int)n_main, &G, &out_n, &rf_timed_out)) {
+        /* CoefficientDomain -> RationalFunctions: the reduced basis over
+         * Q(params) itself, read off specialisations of the parameters and
+         * certified (gb_ratfun.c) -- not the ring basis over Q[params], a
+         * basis of the ideal in all the variables under an eliminating block
+         * order, which is a far larger object (Kauers' system from the
+         * algebraic integrator: no answer in minutes that way, 8 ms this
+         * way).  Already in the field normal form: no autoreduction below. */
+        rf_basis = true;
+    } else if (rf_timed_out) {
+        /* the deadline passed in the modular route: no other engine now */
+        tc_note_deadline();
+        G = NULL; out_n = 0;
     } else {
         G = gb_buchberger(F, nF, &out_n);
     }
@@ -1938,7 +1956,7 @@ static Expr* gb_core(Expr* res, size_t n_pos, GBOptions* optp, const Expr* pv, s
      * meaningful when parameters are present (Q() over no params is just
      * Q) and in the plain form (no elimination block). */
     if (opt.domain == GB_DOM_RATIONAL_FUNCTIONS && n_params > 0
-        && n_elim == 0) {
+        && n_elim == 0 && !rf_basis) {
         int n_field_main = (int)(n_vars - n_params);
         gb_rational_function_reduce(G, &out_n, n_field_main);
     }

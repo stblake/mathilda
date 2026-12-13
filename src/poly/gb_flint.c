@@ -1477,6 +1477,11 @@ static int gf_engine_from_z(Gf* G, const fmpz_mpoly_struct* Fz, slong n, const f
  * nl exponent vectors lms[k * stride + 0..nv), or -1 when it is not
  * zero-dimensional or the count exceeds maxd. */
 static slong gf_count_standard(const ulong* lms, slong nl, slong stride, slong nv, slong maxd) {
+    for (slong i = 0; i < nl; i++) {                      /* 1 in the ideal: none */
+        slong v = 0;
+        while (v < nv && lms[i * stride + v] == 0) v++;
+        if (v == nv) return 0;
+    }
     for (slong v = 0; v < nv; v++) {                      /* a pure power per variable */
         int pure = 0;
         for (slong i = 0; i < nl && !pure; i++) {
@@ -4373,6 +4378,61 @@ int gb_flint_buchberger_mod(GBPoly* const* F, size_t n, uint64_t p,
                             GBPoly*** out, size_t* out_n) {
     if (p < 2 || p > (uint64_t)UWORD_MAX || !n_is_prime((ulong)p)) return 0;
     return gf_basis(F, n, (ulong)p, out, out_n);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Services for the Q(params) route (gb_ratfun.c)                     */
+/* ------------------------------------------------------------------ */
+
+int gb_flint_nmod_basis(const nmod_mpoly_struct* F, slong n, const nmod_mpoly_ctx_t M,
+                        nmod_mpoly_struct** B, slong* nb, int* timed_out) {
+    slong nv = M->minfo->nvars;
+    ulong p = M->mod.n;
+    *B = NULL; *nb = 0; *timed_out = 0;
+    Gf G; gf_init(&G, 1, p, nv, (int)M->minfo->ord);
+    ulong* ex = flint_malloc((size_t)(nv ? nv : 1) * sizeof(ulong));
+    /* into G's own context term by term (the engine consumes its inputs) */
+    nmod_mpoly_struct* in = flint_malloc((size_t)(n ? n : 1) * sizeof(nmod_mpoly_struct));
+    for (slong i = 0; i < n; i++) {
+        nmod_mpoly_init(in + i, G.M);
+        for (slong t = 0; t < F[i].length; t++) {
+            nmod_mpoly_get_term_exp_ui(ex, F + i, t, M);
+            nmod_mpoly_push_term_ui_ui(in + i, F[i].coeffs[t], ex, G.M);
+        }
+        nmod_mpoly_sort_terms(in + i, G.M);
+        nmod_mpoly_combine_like_terms(in + i, G.M);
+    }
+    slong* idx = NULL; slong nr = 0;
+    int ok = gf_engine_mod_polys(&G, in, n, &idx, &nr, timed_out);
+    if (ok) {
+        nmod_mpoly_struct* R = flint_malloc((size_t)(nr ? nr : 1) * sizeof(nmod_mpoly_struct));
+        for (slong i = 0; i < nr; i++) {
+            const nmod_mpoly_struct* g = G.mb + idx[i];
+            nmod_mpoly_init(R + i, M);
+            for (slong t = 0; t < g->length; t++) {
+                nmod_mpoly_get_term_exp_ui(ex, g, t, G.M);
+                nmod_mpoly_push_term_ui_ui(R + i, g->coeffs[t], ex, M);
+            }
+            nmod_mpoly_sort_terms(R + i, M);
+            nmod_mpoly_combine_like_terms(R + i, M);
+            nmod_mpoly_make_monic(R + i, R + i, M);
+        }
+        *B = R; *nb = nr;
+    }
+    flint_free(idx);
+    flint_free(ex);
+    gf_clear(&G);
+    return ok;
+}
+
+slong gb_flint_count_standard(const ulong* lms, slong nl, slong nv, slong maxd) {
+    return gf_count_standard(lms, nl, nv, nv, maxd);
+}
+
+slong gb_flint_homog_count(const fmpz_mpoly_struct* Fz, slong n, const fmpz_mpoly_ctx_struct* Zc,
+                           ulong p, slong maxd, int* timed_out) {
+    *timed_out = 0;
+    return gf_homog_count(Fz, n, Zc, p, maxd, timed_out);
 }
 
 #else  /* !USE_FLINT */

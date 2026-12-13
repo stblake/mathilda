@@ -2743,8 +2743,44 @@ Otherwise the exact basis is computed and rounded.  Either way the exponent
 vectors are the exact basis's.
 
 `CoefficientDomain -> RationalFunctions` computes the basis over the field
-Q(params), where the parameters (the non-main symbols) are units.  The
-ring basis over Q[params][main vars] is computed under a block order (lex
+Q(params), where the parameters (the non-main symbols) are units.
+
+**By interpolation (unreleased: rf-modular).** The reduced basis is read off
+specialisations of the parameters (`src/poly/gb_ratfun.c`):
+
+1. At random points mod 62-bit primes, the GF(p) engine computes the
+   reduced Lex basis of the specialised system. F4 learns its trace once and
+   replays it at every later point. Images whose leading monomials differ
+   from the majority's are unlucky and dropped.
+2. Every coefficient is rebuilt as a rational function of the parameters.
+   Along a line `a = s + t z` it is a univariate rational function of `t`,
+   found by rational reconstruction. With several parameters, its `t^i`
+   coefficients are homogeneous in `z` and are interpolated over a grid of
+   directions.
+3. The coefficients are lifted over Q by CRT and rational reconstruction.
+4. The candidate is **certified exactly** over Q(params), so no answer is
+   probabilistic. Every S-pair reduces to 0 and every input reduces to 0, so
+   the input ideal lies in the candidate's. The reverse inclusion:
+   - zero-dimensional: the homogenised inputs, specialised mod a fresh prime,
+     bound the dimension of the quotient by the candidate's number of
+     standard monomials;
+   - solutions at infinity (that bound is then not sharp: two circles,
+     `{x^2 - a, x y - 1}`): the dimension comes from the DRL basis of the
+     homogenised ideal `<F^h>` over Q(params), lifted the same way. For a
+     homogeneous ideal the two reductions alone certify it;
+   - positive-dimensional: every candidate element reduces to 0 by that DRL
+     basis, dehomogenised.
+
+The answer is the basis the ring route returns, normalised the same way.
+Kauers' logarithmic-part system for `D[Log[x + y]]` on
+`(y^2 - a)^2 = x^3 + 1` (three generators in `x`, `y`, `Z22`) took over
+90 s that way and takes 0.01 s this way. The unit ideal is proven by the
+dimension bound alone. Small systems that took 0.2 ms by the ring route take
+about 1 ms. `TimeConstrained` stops the route at the next image. It declines,
+and the ring route answers, only when its budgets run out: degrees in the
+parameters, grid size, number of primes.
+
+**The ring route.** The ring basis over Q[params][main vars] is computed under a block order (lex
 on the main variables, then degree-reverse-lex on the parameters; full lex
 on all of them cost over a minute on a 4-unknown, 4-parameter system that
 now takes ~0.1 s) and interreduced over Q(params) with FLINT

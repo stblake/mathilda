@@ -1031,6 +1031,7 @@ set(COMMON_SRC
     ../src/poly/irrpolyq.c
     ../src/poly/gbmod.c
     ../src/poly/gb_flint.c
+    ../src/poly/gb_ratfun.c
     ../src/poly/gb_f4.c
     ../src/poly/gb_f5.c
     ../src/poly/gb_dense.c
@@ -2357,6 +2358,12 @@ target_include_directories(groebner_tests PRIVATE ../src)
 
 add_executable(groebner_methods_tests test_groebner_methods.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(groebner_methods_tests PRIVATE ../src)
+
+# CoefficientDomain -> RationalFunctions by evaluation and interpolation
+# (src/poly/gb_ratfun.c): the modular route against the ring route, its
+# declines, forced unlucky specialisations, TimeConstrained.
+add_executable(groebner_ratfun_tests test_groebner_ratfun.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(groebner_ratfun_tests PRIVATE ../src ../src/poly)
 
 # G3.6: the GF(2) engine (src/poly/gb_gf2.c) -- the bit-matrix kernel against a
 # plain elimination, the boolean engine against the word kernels and Buchberger.
