@@ -7269,6 +7269,10 @@ add_executable(goursat_presentation_tests test_goursat_presentation.c $<TARGET_O
 target_include_directories(goursat_presentation_tests PRIVATE ../src)
 add_test(NAME goursat_presentation_tests COMMAND goursat_presentation_tests)
 
+add_executable(trager_continuity_tests test_trager_continuity.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_continuity_tests PRIVATE ../src)
+add_test(NAME trager_continuity_tests COMMAND trager_continuity_tests)
+
 # ?Trager`* / ?Bronstein`* in a fresh kernel: Names loads a lazily loaded
 # package whose context the pattern names (src/loadmodule.c).
 add_executable(trager_lazy_context_tests test_trager_lazy_context.c $<TARGET_OBJECTS:mathilda_common>)

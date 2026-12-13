@@ -67,7 +67,10 @@ static void test_answers_fast(void) {
 
 /* A sum of two pullbacks with shared poles: GeneralisedGunther declines in
  * ~0.1 s and the cascade goes on to Trager, which gives the answer the cascade
- * gave before the stage existed. */
+ * gave before the stage existed -- up to its first ArcTan, which the continuity
+ * repair now writes on the parameter t = x/(1 + x^3)^(1/3) (fix C04):
+ * ArcTan[(1 + 2^(2/3) t)/Sqrt[3]], 187 leaves where the rotation it chose
+ * before had 216; both continuous on x > -1. */
 static void test_decline_reaches_trager(void) {
     const char* f = "-(x^2 + 1)/((x^3 + 2) (x^3 + 1)^(1/3))";
     char buf[2048];
@@ -76,8 +79,7 @@ static void test_decline_reaches_trager(void) {
     snprintf(buf, sizeof buf, "Integrate`GeneralisedGunther[%s, x]", f);
     BR_EQ(buf, "$Failed");
     snprintf(buf, sizeof buf,
-             "Integrate[%s, x] === -ArcTan[(-2^(2/3) (1 + Sqrt[3]) x - 4 (1 + x^3)^(1/3))/"
-             "(2^(2/3) (-1 + Sqrt[3]) x - 4 (1 + x^3)^(1/3))]/(2^(2/3) Sqrt[3]) + "
+             "Integrate[%s, x] === -ArcTan[1/Sqrt[3] + (2^(2/3) x)/(Sqrt[3] (1 + x^3)^(1/3))]/(2^(2/3) Sqrt[3]) + "
              "ArcTan[1/Sqrt[3] - (2 (1 + x^3)^(1/3))/Sqrt[3]]/Sqrt[3] + "
              "ArcTanh[(-x^2 - 4 2^(1/3) x (1 + x^3)^(1/3) - 2^(2/3) (1 + x^3)^(2/3))/"
              "(3 (x^2 + 2^(2/3) (1 + x^3)^(2/3)))]/(3 2^(2/3)) + 1/3 Log[1 + (1 + x^3)^(1/3)] - "

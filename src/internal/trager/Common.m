@@ -431,15 +431,22 @@ tragerVerbosePass[F_, {label_String, pass_}] := If[!tragerVerboseQ[1], pass[F],
       If[tragerVerboseQ[2] && G =!= F, "form" -> G, Sequence @@ {}]];
     G]];
 
-tragerVerboseRootSums::usage = "tragerVerboseRootSums[f, G, x, expr] is expr, the shared RootSum presentation and continuity repair of G (RootSumPresent`PresentRootSums); with the trace on it prints whether the result was kept and its leaf count, and at level 2 the jumps of the ArcTans on the real domain of f before and after (RootSumPresent`RealJumps, a numeric diagnostic). HoldRest.";
+tragerVerboseRootSums::usage = "tragerVerboseRootSums[f, G, x, expr] is expr, the shared RootSum presentation and continuity repair of G (RootSumPresent`PresentRootSums); with the trace on it prints whether the result was kept and its leaf count, whether it is continuous on the real domain of f or which jumps are left unrepaired (RootSumPresent`RealJumps, under 5 CPU seconds), and at level 2 the jumps of the ArcTans on the real domain of f before and after (RootSumPresent`RealJumps, a numeric diagnostic). HoldRest.";
 SetAttributes[tragerVerboseRootSums, HoldRest];
 tragerVerboseRootSums[f_, G_, x_, expr_] := If[!tragerVerboseQ[1], expr,
   With[{H = expr},
-    tragerVerbose[1, "PresentRootSums (explicit real RootSums, ArcTan continuity repair; RootSumPresent.m)",
-      If[H === G, "unchanged (no smaller verified real form, no jump to repair)",
-        "kept: " <> ToString[LeafCount[G]] <> " -> " <> ToString[LeafCount[H]] <> " leaves"],
-      If[tragerVerboseQ[2], Sequence @@ {"real jumps before" -> Quiet[RootSumPresent`RealJumps[f, G, x]],
-        "real jumps after" -> Quiet[RootSumPresent`RealJumps[f, H, x]]}, Sequence @@ {}]];
+    (* the jumps left are measured whenever the trace is on: "unchanged" used *)
+    (* to read "no jump to repair" while RealJumps saw one (fix C04)         *)
+    With[{jH = Quiet[Internal`CPUTimeConstrained[RootSumPresent`RealJumps[f, H, x], 5, $Failed]]},
+      tragerVerbose[1, "PresentRootSums (explicit real RootSums, ArcTan continuity repair; RootSumPresent.m)",
+        If[H === G, "unchanged (no smaller verified real form)",
+          "kept: " <> ToString[LeafCount[G]] <> " -> " <> ToString[LeafCount[H]] <> " leaves"],
+        Which[jH === {}, "continuous on the real domain of f (RealJumps)",
+              ListQ[jH], "JUMPS LEFT UNREPAIRED: " <> ToString[Length[jH]] <> " on the real domain of f, at x = " <>
+                ToString[InputForm[jH[[All, 1]]]] <> " (no continuous form found within the repair's budget)",
+              True, "jumps not measured (symbolic parameters, or out of time)"],
+        If[tragerVerboseQ[2], Sequence @@ {"real jumps before" -> Quiet[RootSumPresent`RealJumps[f, G, x]],
+          "real jumps after" -> jH}, Sequence @@ {}]]];
     H]];
 
 tragerVerboseFail::usage ="tragerVerboseFail[class, reason, info] prints a failure where it is thrown (throwNonElementary, throwDecline, ...): its class, the reason (for a NonElementary verdict, the certificate) and the trace stage it was thrown after; info at level 2.";

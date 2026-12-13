@@ -2139,13 +2139,28 @@ monotonically down.
      if it avoids a root sum and is real and continuous. A verified fully real form
      now replaces a `RootSum` whatever its size (only time and memory bound the
      candidates), and the `ArcTan`s of every presented answer (Trager's and
-     GeneralisedGoursat's) are repaired where they jump on the real domain of the
+     GeneralisedGoursat's) go through a continuity repair on the real domain of the
      integrand: `ArcTan[P/Q]` jumps by `Pi` where `Q` changes sign, so each such
      summand is replaced by the form of the same derivative with the fewest jumps
-     (rotations `ArcTan[(P - k Q)/(Q + k P)]`, Rioboo's sum of `ArcTan`s of
-     polynomials, half angles over the radical tower, two summands merged by the
-     addition formula), the jumps located on a sample of the real line (a
-     diagnostic only; the repair is verified again by `PossibleZeroQ`). The sample
+     (Rioboo's sum of `ArcTan`s of polynomials and the half angle on a uniformising
+     parameter `t` -- `t = b^(1/n)` for a linear radicand, `t = x/b^(1/n)` or
+     `b^(1/n)/x` for `b = c x^n + d` -- which cannot jump where `t` is real
+     (fix C04, unreleased); rotations `ArcTan[(P - k Q)/(Q + k P)]`, Rioboo in `x`
+     or a radical, half angles over the radical tower; the two-argument
+     `ArcTan[q, p]`, which jumps only where `p` changes sign with `q < 0`; two
+     summands merged by the addition formula), the jumps located on a sample of the
+     real line (a diagnostic only; the repair is verified again by `PossibleZeroQ`).
+     The repair is bounded (3 CPU seconds per answer), so not every jump is
+     repaired: a summand whose curve `Q + I P` winds around `0` on the real domain
+     has no continuous form among these, and an answer left with jumps says so in
+     the trace (`Trager\`$VerboseLevel = 1`: `JUMPS LEFT UNREPAIRED: n ... at x = ...`;
+     until fix C04 it read "no jump to repair"). So
+     `Integrate[x^(1/3)/(1 + x), x, Method -> "Trager"]` is
+     `3 x^(1/3) - Sqrt[3] ArcTan[(2 x^(1/3) - 1)/Sqrt[3]] - Log[...]/2`, continuous
+     for `x > 0`, where the half angle `Sqrt[3]/2 ArcTan[Sqrt[3] (2 x^(1/3) - 1)/(2 x^(2/3) - 2 x^(1/3) - 1)]`
+     jumped by `Pi Sqrt[3]/2` at `x = 2.549` (the repair had run Rioboo over
+     `x^(1/3)`, `x^(2/3)` and `x` as three independent symbols, and every piece kept a
+     pole). The sample
      is refined at each argument's exact critical points -- the real roots of the
      norms of its numerator and denominator over its radicals, and of its radicands,
      each bracketed by sample points -- so a pole and a zero between two grid points
@@ -2156,8 +2171,13 @@ monotonically down.
      skipped (adversarial fixes B, unreleased). Roots also
      come from quartics in `#^k` (k <= 2) that split over a real quadratic field.
      So `Integrate[(x^4 (x^2 - 1)^(1/4))/(3 x^4 - 4), x, Method -> "Trager"]` is
-     real over `(2 Sqrt[3] - 3)^(1/4)` and `(2 Sqrt[3] + 3)^(1/4)` (leaf 968; a
-     `RootSum` over `#^8 + 216 #^4 - 3888` before), and
+     real over `(2 Sqrt[3] - 3)^(1/4)` and `(2 Sqrt[3] + 3)^(1/4)` (leaf 952; a
+     `RootSum` over `#^8 + 216 #^4 - 3888` before) -- real but not continuous: it
+     jumps by `0.080` at `x = +-1.0066, +-1.946, +-8.750` and by `0.059` at
+     `+-1.0008`. Its arguments lie in no subfield `Q(x^i y^j)`, one of its three
+     `ArcTan`s winds around `0` on `x > 1.075`, and the repair, which given more
+     than its budget reaches 2 jumps, leaves all 8 within it (open; the trace
+     reports them). And
      `Integrate[(3 - x^2)/((1 - x^2) (x^4 - 6 x^2 + 1)^(1/4)), x, Method -> "Trager"]`
      is `ArcTan[4 x y/(y^4 + (1 + x^2) y^2)] + Log[...]/2` (`y` the radical),
      continuous where the former `ArcTan[8 x y/(...)]/2` jumped at `x = +-0.330, +-2.478`.

@@ -82,8 +82,14 @@
 (*      radicals and constants independent symbols: each step is the addition *)
 (*      formula), its pieces repaired one level down, half angles              *)
 (*      2 ArcTan[P/(r + Q)] with r^2 = P^2 + Q^2 in the radical tower, and two *)
-(*      summands +-c ArcTan merged by the addition formula.  The repair is     *)
-(*      verified again by the caller's verifier; among the verified real       *)
+(*      summands +-c ArcTan merged by the addition formula.  First of all      *)
+(*      (fix C04), on a uniformising parameter t of the argument's curve       *)
+(*      (t = b^(1/n), b linear; t = x/b^(1/n), b = c x^n + d) the argument is  *)
+(*      rational in t and Rioboo's algorithm for real rational functions       *)
+(*      gives ArcTans of polynomials in t, continuous where t is real; last,   *)
+(*      the two-argument ArcTan[q, p], which jumps only where p changes sign   *)
+(*      with q < 0.  A jump left is reported by the Trager trace.  The repair  *)
+(*      is verified again by the caller's verifier; among the verified real    *)
 (*      candidates the smallest continuous one is taken, else the one with the *)
 (*      fewest jumps.  Bounded by repairTime[] (the progress kept on expiry).  *)
 (* The combination pass only sees the summands free of RootSum and the explicit *)
@@ -103,7 +109,7 @@ TidyConstants::usage = "TidyConstants[e] is e with every maximal numeric subexpr
 BoundedCandidates::usage = "BoundedCandidates[f, F, x, t] is RootSumCandidates[f, F, x] under t CPU seconds and maxMemory[] bytes; on expiry, the candidates built so far.";
 RootSumCount::usage = "RootSumCount[e] is the number of RootSums in e.";
 RealJumps::usage = "RealJumps[f, F, x] is the list {{x0, J}, ...} of the jumps J of the antiderivative F at the points x0 of the real domain of f (where f is real and finite): the ArcTan summands whose argument crosses the branch cut of ArcTan there (a real argument through infinity), and the summands c Log[a] with c not real whose argument crosses the negative real axis, located on a sample of the real line refined at the argument's critical points (the real roots of the norms of its numerator and denominator and of its radicands, bracketed exactly), each jump measured, coincident jumps added. A numeric diagnostic, never a certificate; $Failed with symbolic parameters.";
-ContinuityRepair::usage = "ContinuityRepair[f, F, x] is {G, jumps}: F with each ArcTan summand that jumps on the real domain of f replaced, one at a time, by the form with the same derivative and the fewest jumps of the sum (rotations ArcTan[(P - k Q)/(Q + k P)], Rioboo's sum of ArcTans of polynomials in x or in a radical, half angles over the radical tower), and the jumps RealJumps of G. Unverified.";
+ContinuityRepair::usage = "ContinuityRepair[f, F, x] is {G, jumps}: F with each ArcTan summand that jumps on the real domain of f replaced, one at a time, by the form with the same derivative and the fewest jumps of the sum (Rioboo's sum of ArcTans of polynomials and the half angle on a uniformising parameter t of the argument's curve, rotations ArcTan[(P - k Q)/(Q + k P)], Rioboo's sum in x or in a radical, half angles over the radical tower, the two-argument ArcTan[q, p], two summands merged by the addition formula; the cheap forms for every summand first, then all of them), and the jumps RealJumps of G. Unverified.";
 PresentProgress::usage = "PresentProgress[f, verify, t, jumping] is the best verified real presentation of an antiderivative of f that the last PresentRootSums on f reached before its caller's budget expired: a continuous one (no jumps measured on the real domain of f); else the continuity repair's progress when it has fewer jumps and verify accepts it within t CPU seconds; else the last candidate built (recorded before its constants are tidied) that verifies, when it is continuous; else, when jumping is True, the verified real form with the fewest jumps once one more repair of it (repairTime[]) makes it continuous; else None.  Only continuous forms are returned. ResetPresentProgress[] forgets it.";
 ResetPresentProgress::usage = "ResetPresentProgress[] forgets the progress of PresentRootSums (see PresentProgress).";
 PresentContinuous::usage = "PresentContinuous[f, F, x, verify] is the verified antiderivative F with its jumps on the real domain of f repaired (ContinuityRepair) when the repaired form verifies (verify), else F. PresentContinuous[f, F, x, verify, t] spends at most t CPU seconds on the repair (default 3), keeping its progress on expiry.";
@@ -726,6 +732,12 @@ arcTanTerms[e_, x_Symbol] := Module[{ts = Join @@ (summandsX[#, x] & /@ Trager`P
   Join @@ (Function[t, With[{as = Cases[{t}, ArcTan[a_] /; !FreeQ[a, x], {0, Infinity}]},
      If[Length[as] === 1 && FreeQ[Together[t/as[[1]]], x], {{Together[t/as[[1]]], as[[1, 1]]}}, {}]]] /@ ts)];
 
+(* the summands c ArcTan[q, p] (the two-argument ArcTan, Arg[q + I p]) of e,  *)
+(* c free of x: {{c, q, p}, ...} (the last resort of the repair, atan2Forms)  *)
+atan2Terms[e_, x_Symbol] := Module[{ts = Join @@ (summandsX[#, x] & /@ Trager`Private`presentTerms[e, x])},
+  Join @@ (Function[t, With[{as = Cases[{t}, ArcTan[q_, p_] /; !FreeQ[{q, p}, x], {0, Infinity}]},
+     If[Length[as] === 1 && FreeQ[Together[t/as[[1]]], x], {{Together[t/as[[1]]], as[[1, 1]], as[[1, 2]]}}, {}]]] /@ ts)];
+
 realNum[v_] := If[NumberQ[v] && Abs[Im[v]] <= 10^-9 (1 + Abs[v]), Re[v], None];
 numAt[e_, x_Symbol, x0_] := realNum[Quiet[N[e /. x -> x0]]];
 
@@ -886,11 +898,11 @@ sumJumps[js_List] := Module[{s = SortBy[js, First], cl = {}},
 domainSample[f_, x_Symbol] := With[{pts = jumpPoints[]}, {pts, numAt[f, x, #] & /@ pts}];
 
 RealJumps[f_, F_, x_Symbol] := Block[{$fAt = <||>}, realJumps[f, F, x]];
-realJumps[f_, F_, x_Symbol] := Module[{ts = arcTanTerms[F, x], ls = logTerms[F, x], js, dom},
-  If[ts === {} && ls === {}, Return[{}]];
+realJumps[f_, F_, x_Symbol] := Module[{ts = arcTanTerms[F, x], ls = logTerms[F, x], t2 = atan2Terms[F, x], js, dom},
+  If[ts === {} && ls === {} && t2 === {}, Return[{}]];
   If[Trager`Private`tragerParamsOf[f, x] =!= {}, Return[$Failed]];
   dom = domainSample[f, x];
-  js = Join[termJumps[#, f, x, dom] & /@ ts, logTermJumps[#, f, x, dom] & /@ ls];
+  js = Join[termJumps[#, f, x, dom] & /@ ts, logTermJumps[#, f, x, dom] & /@ ls, atan2Jumps[#, f, x, dom] & /@ t2];
   If[MemberQ[js, $Failed], $Failed, sumJumps[Join @@ js]]];
 
 (* The summands c Log[a] of e whose coefficient is not real: {{c, a}, ...}.   *)
@@ -912,9 +924,10 @@ logTerms[e_, x_Symbol] := Join @@ (Function[t, With[{ls = Cases[{t}, Log[a_] /; 
 (* critical points of a added), bisected and measured as                      *)
 (* Re[c (Log[a(x0+)] - Log[a(x0-)])], kept when it is a jump (about           *)
 (* 2 Pi |Im c|) and f is smooth there.                                         *)
-logTermJumps[{c_, a_}, f_, x_Symbol, dom0_List] := Module[{cv = Quiet[N[c]], dom, pts, av, an, out = {}, lo, hi, alo, ahi, ok, J},
+logTermJumps[{c_, a_}, f_, x_Symbol, dom0_List] := logTermJumps[{c, a}, f, x, dom0, a];
+logTermJumps[{c_, a_}, f_, x_Symbol, dom0_List, crit_] := Module[{cv = Quiet[N[c]], dom, pts, av, an, out = {}, lo, hi, alo, ahi, ok, J},
   If[!NumberQ[cv], Return[$Failed]];
-  dom = withCritical[dom0, a, f, x];
+  dom = withCritical[dom0, crit, f, x];
   pts = dom[[1]];
   an = Quiet[N[a]];
   av = MapThread[If[#2 === None, None, cnumAt[an, x, #1]] &, dom];
@@ -935,6 +948,25 @@ logTermJumps[{c_, a_}, f_, x_Symbol, dom0_List] := Module[{cv = Quiet[N[c]], dom
            AppendTo[out, {(lo + hi)/2, J}]]]],
      {i, Length[pts] - 1}];
   out];
+
+(* The jumps of c ArcTan[q, p] = Re[-I c Log[q + I p]] (c real): 2 Pi c where  *)
+(* p changes sign with q < 0 (logTermJumps), the sample refined at the        *)
+(* critical points of p/q (its zeros and poles: those of q + I p are complex). *)
+atan2Jumps[{c_, q_, p_}, f_, x_Symbol, dom_List] := logTermJumps[{-I c, q + I p}, f, x, dom, Together[p/q]];
+
+(* The two-argument forms of ArcTan[a], a = P/Q: ArcTan[s (Q + k P), s (P - k Q)] *)
+(* = ArcTan[P/Q] - ArcTan[k] (mod Pi), the same derivative, s = +-1, k = 0, 1, *)
+(* -1 and Infinity (ArcTan[s P, -s Q]).  The last resort of the repair (fix   *)
+(* C04): ArcTan[q, p] jumps only where p changes sign with q < 0, so a summand *)
+(* whose closed forms all keep a jump, because Q + I P never vanishes there    *)
+(* but crosses every axis (no rational parameter: (x^2 - 1)^(1/4), whose        *)
+(* arguments lie in no subfield Q(x^i y^j)), still has a direction its curve   *)
+(* q + I p never crosses on the real domain, unless it winds around 0.         *)
+atan2Forms[a_, x_Symbol] := Module[{sym, sback, P, Q},
+  {sym, sback} = atomize[a, x];
+  sym = Together[sym]; P = Numerator[sym]; Q = Denominator[sym];
+  Join @@ Table[With[{qk = If[k === Infinity, P, Expand[Q + k P]], pk = If[k === Infinity, -Q, Expand[P - k Q]]},
+      ArcTan[s qk, s pk] /. sback], {k, {0, Infinity, 1, -1}}, {s, {1, -1}}]];
 
 (* Rioboo: a sum of ArcTans of polynomials in g with the derivative of         *)
 (* I Log[(A + I B)/(A - I B)] = -2 ArcTan[B/A]' (RiobooAtan of               *)
@@ -982,16 +1014,112 @@ atomize[e_, x_Symbol] := Module[{cs, rx, syms, rules},
   syms = Table[Unique["at"], {Length[rules]}];
   {e /. Thread[rules -> syms], Thread[syms -> rules]}];
 
+(* ---- Rioboo on a uniformising parameter (fix C04) -------------------------- *)
+(* atomize makes x^(1/3) and x^(2/3) two independent symbols and keeps x      *)
+(* beside them, so Rioboo "in a radical" ran over Q(x, x^(2/3))[x^(1/3)]: its  *)
+(* gcd steps divided by polynomials in the other symbols, and every piece kept *)
+(* a pole (ArcTan[(2 - 8 x^(1/3) + 2 x^(2/3))/(2 Sqrt[3] (x^(2/3) - 1))] for   *)
+(* x^(1/3)/(1 + x), jumping at x = 1).  The half angle needed P^2 + Q^2 to be  *)
+(* a square, which it is in Q[t] (4 (t^2 - t + 1)^2, t = x^(1/3)) but not after *)
+(* t^3 was reduced to x.  On a curve with a rational parameter t the argument  *)
+(* is a rational function of t alone, and Rioboo's algorithm for real rational *)
+(* functions applies as it stands: a sum of ArcTans of polynomials in t, which *)
+(* cannot jump where t is real and finite (Rioboo 1991; Bronstein, Symbolic    *)
+(* Integration I, section 2.8), and the half angle 2 ArcTan[P/(Q -+ r)],       *)
+(* r^2 = P^2 + Q^2 in Q[t], likewise.  The parameters found here:             *)
+(*   - one radical b^(1/n) with b = alpha x + beta: t = b^(1/n),               *)
+(*     x = (t^n - beta)/alpha;                                                 *)
+(*   - one radical b^(1/n) with b = c x^n + d: t = x/b^(1/n) and t = b^(1/n)/x *)
+(*     (x^n = d t^n/(1 - c t^n), resp. d/(t^n - c)), when the argument lies in *)
+(*     their field: every power of x in numerator and denominator in one class *)
+(*     mod n once b^(1/n) is written x/t (x t^-1 ...), as for (x^3 + 1)^(1/3)/x^2. *)
+(* The numeric constants are independent symbols (atomize), so each step is an *)
+(* identity whatever their values; the forms are verified by the caller.       *)
+(* {A(t), t, back}: A a rational function of the parameter t and of constant  *)
+(* symbols, back the rules writing t and the constants back.                  *)
+uniformizations[a_, x_Symbol] := Module[{rx, bs, b, n, out = {}, cs, csyms, crules, e, t = Unique["ut"], sub},
+  rx = DeleteDuplicates[Cases[{a}, Power[bb_, _Rational] /; !FreeQ[bb, x], {0, Infinity}]];
+  bs = DeleteDuplicates[Expand[First[#]] & /@ rx];
+  If[Length[bs] =!= 1 || !PolynomialQ[bs[[1]], x], Return[{}]];
+  b = bs[[1]];
+  If[!FreeQ[b, Power[_, _Rational]] || !AllTrue[CoefficientList[b, x], rationalQ], Return[{}]];
+  n = LCM @@ (Denominator[Last[#]] & /@ rx);
+  (* every power of the radical as a power of a symbol y (y^n = b) *)
+  e = a /. Power[bb_, r_Rational] /; Expand[bb] === b :> sub^(r n);
+  If[!FreeQ[e, Power[bb_, _Rational] /; !FreeQ[bb, x]], Return[{}]];
+  (* the numeric constants as symbols *)
+  cs = DeleteDuplicates[Cases[{e}, c_ /; NumericQ[c] && !AtomQ[c] && !rationalQ[c] && !MatchQ[c, Complex[_, _]], {0, Infinity}]];
+  cs = Select[cs, Function[c, !AnyTrue[cs, # =!= c && !FreeQ[#, c] &]]];
+  If[!FreeQ[e, Complex], Return[{}]];
+  csyms = Table[Unique["uc"], {Length[cs]}];
+  crules = Thread[csyms -> cs];
+  e = e /. Thread[cs -> csyms];
+  With[{cl = CoefficientList[b, x]},
+    Which[
+      Length[cl] === 2,
+        (* b = alpha x + beta *)
+        AppendTo[out, {Together[e /. sub -> t /. x -> (t^n - cl[[1]])/cl[[2]]], t, Join[{t -> b^(1/n)}, crules]}],
+      Length[cl] === n + 1 && Count[cl, 0] === n - 1 && cl[[1]] =!= 0,
+        (* b = c x^n + d, d = cl[[1]], c = cl[[n + 1]] *)
+        Module[{c = cl[[n + 1]], d = cl[[1]], try, inXn},
+          (* a polynomial in x whose exponents are multiples of n, as a polynomial in xn = x^n *)
+          inXn[p_, xn_] := With[{cl = CoefficientList[p, x]}, Sum[cl[[k + 1]] xn^(k/n), {k, 0, Length[cl] - 1, n}]];
+          try[ysub_, xn_, back_] := Module[{w = Together[e /. sub -> ysub], N0, D0, eN, eD, r},
+            N0 = Expand[Numerator[w]]; D0 = Expand[Denominator[w]];
+            If[!PolynomialQ[N0, x] || !PolynomialQ[D0, x], Return[Null, Module]];
+            eN = Exponent[N0, x, List]; eD = Exponent[D0, x, List];
+            If[Length[DeleteDuplicates[Mod[Join[eN, eD], n]]] =!= 1, Return[Null, Module]];
+            r = Min[Join[eN, eD]];
+            AppendTo[out, {Together[inXn[Expand[N0/x^r], xn]/inXn[Expand[D0/x^r], xn]], t, Join[{t -> back}, crules]}]];
+          (* x^k with k = n j: x^n = xn, so x -> xn^(1/n) is exact on these monomials *)
+          try[x/t, d t^n/(1 - c t^n), x/b^(1/n)];
+          try[t x, d/(t^n - c), b^(1/n)/x]]]];
+  Select[out, Function[u, FreeQ[u[[1]], x] && FreeQ[u[[1]], Power[bb_, _Rational] /; !FreeQ[bb, t]]]]];
+
+(* Rioboo's ArcTan arguments, polynomials in t, with each coefficient written *)
+(* over its constants (back without its first rule) as one fraction, radicals *)
+(* atoms: ((3 - Sqrt[3])^(2/3)/(3 (3 - Sqrt[3])^(2/3) + Sqrt[3] (3 - Sqrt[3])^(2/3)) *)
+(* is 1/(3 + Sqrt[3])); the sum in t is kept (the parameter written back later) *)
+tidyUniform[r_, t_Symbol, back_List] := r /. ArcTan[z_] :> With[{e = Together[z]},
+  If[!PolynomialQ[Numerator[e], t] || !FreeQ[Denominator[e], t], ArcTan[z],
+    ArcTan[With[{cl = CoefficientList[Numerator[e], t]},
+      Sum[Trager`Private`togetherAtoms[(cl[[k + 1]]/Denominator[e]) /. Rest[back]] t^k, {k, 0, Length[cl] - 1}]]]]];
+
+(* The forms of ArcTan[A(t)] on a uniformising parameter: Rioboo's sum of     *)
+(* ArcTans of polynomials in t, and the half angles 2 ArcTan[P/(Q -+ r)] with *)
+(* r^2 = P^2 + Q^2 a square in Q[t] (the constants written back first: the    *)
+(* square needs Sqrt[3]^2 = 3), each written back in x.                       *)
+uniformForms[a_, x_Symbol] := Module[{out = {}},
+  Do[Module[{A = u[[1]], t = u[[2]], back = u[[3]], P, Q, r, S, P1, Q1},
+      P = Numerator[A]; Q = Denominator[A];
+      If[PolynomialQ[P, t] && PolynomialQ[Q, t],
+        r = rioboo[Q, P, t];
+        (* Rioboo's constant ArcTans (2 ArcTan[1/c]) are constants of integration *)
+        If[r =!= $Failed, AppendTo[out, With[{g = Expand[-(tidyUniform[r, t, back] /. back)/2]},
+          If[Head[g] === Plus, Select[g, !FreeQ[#, x] &], g]]]]];
+      (* the half angle over the constants written back *)
+      {P1, Q1} = Together[{P, Q} /. Rest[back]];
+      S = Expand[P1^2 + Q1^2];
+      If[PolynomialQ[S, t] && AllTrue[CoefficientList[S, t], rationalQ],
+        r = Trager`Private`squareRootPoly[Factor[S]];
+        If[r =!= None,
+          out = Join[out, {2 ArcTan[Together[P1/(Q1 - r)]], 2 ArcTan[Together[P1/(Q1 + r)]]} /. First[back]]]]],
+    {u, uniformizations[a, x]}];
+  out];
+
 (* The forms of ArcTan[a] (the same derivative, other jumps): rotations,      *)
 (* Rioboo in x and in each radical generator (the radicals and the numeric    *)
 (* constants independent symbols), half angles 2 ArcTan[P/(r + Q)],           *)
 (* r^2 = P^2 + Q^2 in the radical tower.  Each under formTime[].             *)
 arcTanForms[a_, gens_List, x_Symbol] := Quiet[Module[{t = a, out = {}, at, rel, back, n0, d0, sym, sback, P, Q, add},
+  (* HoldAll: the form is built under formTime[] (evaluated as the argument, *)
+  (* Rioboo in x over the radicals ran unbounded, 4 s of a 3 s repair, fix C04) *)
+  SetAttributes[add, HoldAll];
   add[e_] := With[{v = Internal`CPUTimeConstrained[e, formTime[], $Failed]},
     If[v =!= $Failed && FreeQ[v, Complex | $Failed], AppendTo[out, v]]];
   {sym, sback} = atomize[t, x];
   sym = Together[sym]; P = Numerator[sym]; Q = Denominator[sym];
-  Do[add[rotate[sym, k] /. sback], {k, rotations[]}];
+  (* the rotations: rotationForms, tried first by bestForm *)
   Do[If[!FreeQ[{P, Q}, g] && PolynomialQ[P, g] && PolynomialQ[Q, g],
        add[With[{r = rioboo[Q, P, g]}, If[r === $Failed, $Failed, Expand[-(r /. sback)/2]]]]],
      {g, Join[{x}, Select[First /@ sback, !FreeQ[# /. sback, x] &]]}];
@@ -1014,20 +1142,30 @@ arcTanForms[a_, gens_List, x_Symbol] := Quiet[Module[{t = a, out = {}, at, rel, 
   out = Flatten[out];
   DeleteDuplicates[DeleteCases[out, ArcTan[a]]]]];
 
+(* the rotations ArcTan[(P - k Q)/(Q + k P)] of ArcTan[a] (rotate), cheap *)
+rotationForms[a_, x_Symbol] := Module[{sym, sback},
+  {sym, sback} = atomize[a, x];
+  sym = Together[sym];
+  DeleteDuplicates[DeleteCases[Select[(rotate[sym, #] /. sback) & /@ rotations[], FreeQ[#, Complex] &], ArcTan[a]]]];
+
 (* The best form of one summand c ArcTan[a] given the jumps of the others     *)
 (* (rest): each form, and each ArcTan of a multi-term form (Rioboo) rotated   *)
 (* in turn; {form, its jumps, total} with the fewest jumps of the sum, ties    *)
 (* to the smaller form.                                                       *)
 maxDepth[] := 2;
-bestForm[{c_, a_}, rest_List, f_, x_Symbol, dom_List, gens_List, depth_: 1] := Module[{best, cur, try},
+bestForm[{c_, a_}, rest_List, f_, x_Symbol, dom_List, gens_List, depth_: 1] := Module[{best, cur, try, recurse = False, multi = {}, forms},
   cur = termJumps[{c, a}, f, x, dom];
   best = {ArcTan[a], cur, sumJumps[Join[rest, cur]]};
-  try[form_] := Module[{pcs = arcTanTerms[c form, x], pj, g = form},
+  try[form_] := Module[{pcs = arcTanTerms[c form, x], pj, g = form, p2},
     pj = termJumps[#, f, x, dom] & /@ pcs;
-    If[MemberQ[pj, $Failed] || !FreeQ[form, Complex], Return[Null, Module]];
+    (* a two-argument form (atan2Forms) measured as a whole *)
+    p2 = atan2Jumps[#, f, x, dom] & /@ atan2Terms[c form, x];
+    If[MemberQ[pj, $Failed] || MemberQ[p2, $Failed] || !FreeQ[form, Complex], Return[Null, Module]];
+    If[p2 =!= {}, pj = Join[pj, p2]; pcs = {}];
     (* the pieces of a sum (Rioboo) that still jump given their best forms in   *)
     (* turn, one level down                                                    *)
-    If[Length[pcs] > 1 && depth < maxDepth[],
+    If[Length[pcs] > 1 && depth < maxDepth[] && !recurse, AppendTo[multi, form]];
+    If[Length[pcs] > 1 && depth < maxDepth[] && recurse,
       Do[If[pj[[i]] =!= {},
            With[{sb = bestForm[pcs[[i]], Join[rest, Join @@ Drop[pj, {i}]], f, x, dom, gens, depth + 1]},
              If[sb[[1]] =!= ArcTan[pcs[[i, 2]]] && scoreLess[sb[[3]], sumJumps[Join[rest, Join @@ pj]]],
@@ -1036,10 +1174,43 @@ bestForm[{c_, a_}, rest_List, f_, x_Symbol, dom_List, gens_List, depth_: 1] := M
     With[{tj = sumJumps[Join[rest, Join @@ pj]]},
       If[scoreLess[tj, best[[3]]] || (!scoreLess[best[[3]], tj] && best[[1]] =!= ArcTan[a] && LeafCount[g] < LeafCount[best[[1]]]),
         best = {g, Join @@ pj, tj}]]];
+  (* first Rioboo and the half angle on a uniformising parameter (fix C04):   *)
+  (* cheap, and continuous wherever the parameter is real; the other forms    *)
+  (* can spend all of 8 formTime[] on heavy constants ((1 - 3 x)^(1/3)/        *)
+  (* (-3 + 2 x + 3 x^2) at x = 0.2849), so they wait for the second pass      *)
+  Do[With[{t0 = TimeUsed[]}, Quiet[Internal`CPUTimeConstrained[try[form], 4 formTime[], Null]];
+       dbg[StringRepeat["  ", depth], "uniform form ", LeafCount[form], " ", TimeUsed[] - t0, " -> ", Length[best[[3]]]]],
+     {form, dbgTime["uniform forms", Quiet[Internal`CPUTimeConstrained[
+        Select[uniformForms[a, x], FreeQ[#, Complex] &], 2 formTime[], {}]]]}];
+  (* then the rotations, cheap too: the smaller one when both are continuous *)
+  Do[If[best[[3]] === {} && best[[1]] =!= ArcTan[a] && Length[arcTanTerms[best[[1]], x]] === 1, Break[]];
+     With[{t0 = TimeUsed[]}, Quiet[Internal`CPUTimeConstrained[try[form], 4 formTime[], Null]];
+       dbg[StringRepeat["  ", depth], "rotation ", LeafCount[form], " ", TimeUsed[] - t0, " -> ", Length[best[[3]]]]],
+     {form, Quiet[Internal`CPUTimeConstrained[rotationForms[a, x], 2 formTime[], {}]]}];
+  (* the quick pass of the repair stops here (continuityRepair, pass 1) *)
+  If[TrueQ[$quickForms], Return[best, Module]];
+  (* the other forms, each measured as it stands (the pieces of a sum are    *)
+  (* repaired one level down only in the last pass: 2 s each on a curve with *)
+  (* heavy constants, where the whole repair has repairTime[] = 3 s)         *)
+  forms = dbgTime["forms", Quiet[Internal`CPUTimeConstrained[arcTanForms[a, gens, x], 8 formTime[], {}]]];
   Do[If[best[[3]] === {} && best[[1]] =!= ArcTan[a] && Length[arcTanTerms[best[[1]], x]] === 1, Break[]];
      With[{t0 = TimeUsed[]}, Quiet[Internal`CPUTimeConstrained[try[form], 4 formTime[], Null]];
        dbg[StringRepeat["  ", depth], "form ", LeafCount[form], " ", TimeUsed[] - t0, " -> ", Length[best[[3]]]]],
-     {form, dbgTime["forms", Quiet[Internal`CPUTimeConstrained[arcTanForms[a, gens, x], 8 formTime[], {}]]]}];
+     {form, forms}];
+  (* while this summand still jumps: the two-argument ArcTan, closed and     *)
+  (* continuous wherever its curve q + I p avoids the cut (atan2Forms)       *)
+  If[best[[2]] =!= {} && depth === 1,
+    Do[If[best[[2]] === {}, Break[]];
+       With[{t0 = TimeUsed[]}, Quiet[Internal`CPUTimeConstrained[try[form], 4 formTime[], Null]];
+         dbg[StringRepeat["  ", depth], "atan2 form ", LeafCount[form], " ", TimeUsed[] - t0, " -> ", Length[best[[3]]]]],
+       {form, Quiet[Internal`CPUTimeConstrained[atan2Forms[a, x], 2 formTime[], {}]]}]];
+  (* last, the sums (Rioboo) with their pieces repaired one level down *)
+  If[best[[2]] =!= {} && multi =!= {},
+    recurse = True;
+    Do[If[best[[2]] === {}, Break[]];
+       With[{t0 = TimeUsed[]}, Quiet[Internal`CPUTimeConstrained[try[form], 4 formTime[], Null]];
+         dbg[StringRepeat["  ", depth], "sum form ", LeafCount[form], " ", TimeUsed[] - t0, " -> ", Length[best[[3]]]]],
+       {form, multi}]];
   best];
 
 (* ContinuityRepair[f, F, x]: {G, jumps}, G the antiderivative F with each of  *)
@@ -1047,36 +1218,62 @@ bestForm[{c_, a_}, rest_List, f_, x_Symbol, dom_List, gens_List, depth_: 1] := M
 (* time, by the form with the fewest jumps of the sum; jumps those of G       *)
 (* ($Failed when they cannot be measured: symbolic parameters).  Unverified.   *)
 ContinuityRepair[f_, F_, x_Symbol] := Block[{$fAt = <||>}, continuityRepair[f, F, x]];
-continuityRepair[f_, F_, x_Symbol] := Module[{ts, gens, js, cur, dom, G = F, b},
+continuityRepair[f_, F_, x_Symbol] := Module[{ts, gens, js, cur, dom, G = F, b, j2},
   ts = arcTanTerms[F, x];
-  If[ts === {}, Return[{F, {}}]];
+  If[ts === {}, Return[{F, wholeJumps[f, F, x, domainSample[f, x]]}]];
   If[Trager`Private`tragerParamsOf[f, x] =!= {}, Return[{F, $Failed}]];
   gens = Trager`Private`radicalGenerators[f, x];
   dom = domainSample[f, x];
   js = termJumps[#, f, x, dom] & /@ ts;
-  If[MemberQ[js, $Failed], Return[{F, $Failed}]];
+  (* the two-argument ArcTans of an earlier repair, left as they are *)
+  j2 = atan2Jumps[#, f, x, dom] & /@ atan2Terms[F, x];
+  If[MemberQ[js, $Failed] || MemberQ[j2, $Failed], Return[{F, $Failed}]];
+  If[j2 =!= {}, js = Join[js, j2]; ts = Join[ts, Table[{0, Null}, {Length[j2]}]]];
   cur = sumJumps[Join @@ js];
   $repairState = {F, cur, Length[cur]};
-  Do[If[cur === {}, Break[]];
-     If[js[[i]] === {}, Continue[]];
-     b = bestForm[ts[[i]], Join @@ Drop[js, {i}], f, x, dom, gens];
-     If[scoreLess[b[[3]], cur],
-       G = G /. ArcTan[ts[[i, 2]]] -> b[[1]];
-       js[[i]] = b[[2]]; cur = b[[3]];
-       (* the progress kept for a caller whose budget expires *)
-       If[Length[cur] < $repairState[[3]], $repairState = {G, cur, Length[cur]}; noteRepair[f, G, cur]]],
-     {i, Length[ts]}];
+  (* Two passes over the summands that jump.  The first tries only the cheap  *)
+  (* forms (a uniformising parameter, the rotations: bestForm under           *)
+  (* $quickForms), so a summand whose repair is kept before the budget can   *)
+  (* run out in the others' expensive forms; the second tries every form of  *)
+  (* each summand that jumped, and takes it when it has fewer jumps, or as    *)
+  (* many and fewer leaves than the first pass's (the half angle, 60 leaves,  *)
+  (* where the parameter's Rioboo sum had 201: (-2 x)^(1/3)/(1 + x - x^2 - x^3)). *)
+  Module[{jumped = Map[# =!= {} &, js], rep = Table[None, {Length[ts]}], cand, apply},
+    apply[i_, b_] := (rep[[i]] = b[[1]];
+      G = F /. Dispatch[Join @@ Table[If[rep[[k]] === None, {}, {ArcTan[ts[[k, 2]]] -> rep[[k]]}], {k, Length[ts]}]];
+      js[[i]] = b[[2]]; cur = b[[3]];
+      (* the progress kept for a caller whose budget expires *)
+      If[Length[cur] < $repairState[[3]], $repairState = {G, cur, Length[cur]}; noteRepair[f, G, cur]]);
+    Do[If[cur === {}, Break[]];
+       If[js[[i]] === {} || ts[[i, 2]] === Null, Continue[]];
+       b = Block[{$quickForms = True}, bestForm[ts[[i]], Join @@ Drop[js, {i}], f, x, dom, gens]];
+       If[scoreLess[b[[3]], cur], apply[i, b]],
+       {i, Length[ts]}];
+    Do[If[!jumped[[i]] || ts[[i, 2]] === Null, Continue[]];
+       b = bestForm[ts[[i]], Join @@ Drop[js, {i}], f, x, dom, gens];
+       cand = If[rep[[i]] === None, ArcTan[ts[[i, 2]]], rep[[i]]];
+       If[b[[1]] =!= cand && (scoreLess[b[[3]], cur] || (!scoreLess[cur, b[[3]]] && LeafCount[b[[1]]] < LeafCount[cand])),
+         apply[i, b]],
+       {i, Length[ts]}]];
   (* two summands c ArcTan[u] +- c ArcTan[v] that still jump, as one,         *)
   (* c ArcTan[(u +- v)/(1 -+ u v)] (the addition formula), in its best form   *)
-  If[cur =!= {}, Module[{ts2 = arcTanTerms[G, x], js2, done = False},
-    js2 = termJumps[#, f, x, dom] & /@ ts2;
+  (* A two-argument ArcTan[q, p] of the repair (atan2Forms) takes part as the *)
+  (* ArcTan[p/q] it differs from by a constant: c ArcTan[u] - c ArcTan[v],     *)
+  (* each jumping by c Pi at the same point once repaired alone, merges into  *)
+  (* one continuous term ((x^4 (x^2 - 1)^(1/4))/(3 x^4 - 4) at x = +-3.36).   *)
+  If[cur =!= {}, Module[{ts2, js2, done = False},
+    ts2 = Join[Append[#, ArcTan[#[[2]]]] & /@ arcTanTerms[G, x],
+               {#[[1]], Together[#[[3]]/#[[2]]], ArcTan[#[[2]], #[[3]]]} & /@ atan2Terms[G, x]];
+    js2 = If[Length[#] === 3 && MatchQ[#[[3]], ArcTan[_, _]], atan2Jumps[{#[[1]], #[[3, 1]], #[[3, 2]]}, f, x, dom],
+             termJumps[Most[#], f, x, dom]] & /@ ts2;
     Do[If[done || cur === {}, Break[]];
-       If[i < j && js2[[i]] =!= {} && js2[[j]] =!= {} && MemberQ[{1, -1}, Together[ts2[[j, 1]]/ts2[[i, 1]]]],
+       If[i < j && ListQ[js2[[i]]] && ListQ[js2[[j]]] && js2[[i]] =!= {} && js2[[j]] =!= {} &&
+          MemberQ[{1, -1}, Together[ts2[[j, 1]]/ts2[[i, 1]]]],
          Module[{sg = Together[ts2[[j, 1]]/ts2[[i, 1]]], u = ts2[[i, 2]], v = ts2[[j, 2]], w, sb},
            w = With[{av = atomize[{u, v}, x]}, Together[(av[[1, 1]] + sg av[[1, 2]])/(1 - sg av[[1, 1]] av[[1, 2]])] /. av[[2]]];
            sb = bestForm[{ts2[[i, 1]], w}, Join @@ Delete[js2, {{i}, {j}}], f, x, dom, gens];
            If[scoreLess[sb[[3]], cur],
-             G = G /. {ArcTan[u] -> sb[[1]], ArcTan[v] -> 0}; cur = sb[[3]]; done = True;
+             G = G /. {ts2[[i, 3]] -> sb[[1]], ts2[[j, 3]] -> 0}; cur = sb[[3]]; done = True;
              If[Length[cur] < $repairState[[3]], $repairState = {G, cur, Length[cur]}; noteRepair[f, G, cur]]]]],
        {i, Length[ts2]}, {j, Length[ts2]}]]];
   (* the new arguments collected in the powers of the radicals, as the       *)
@@ -1085,7 +1282,7 @@ continuityRepair[f_, F_, x_Symbol] := Module[{ts, gens, js, cur, dom, G = F, b},
   (* its pieces were added up term by term; a collected argument is the same *)
   (* function, but the sample sees it afresh): the repair is kept only when  *)
   (* the whole has fewer jumps than F                                        *)
-  Module[{j0 = sumJumps[Join @@ (termJumps[#, f, x, dom] & /@ ts)], gc, jg, jc},
+  Module[{j0 = wholeJumps[f, F, x, dom], gc, jg, jc},
     If[G === F, Return[{F, j0}, Module]];
     gc = With[{old = Cases[F, ArcTan[a_] :> a, {0, Infinity}]},
       G /. ArcTan[a_] /; !FreeQ[a, x] && !MemberQ[old, a] :> ArcTan[collectArg1[a, gens, x, 5/4]]];
@@ -1097,7 +1294,8 @@ continuityRepair[f_, F_, x_Symbol] := Module[{ts, gens, js, cur, dom, G = F, b},
     With[{ok = Select[{{gc, jc}, {G, jg}}, ListQ[#[[2]]] && Length[#[[2]]] < Length[j0] && !FreeQ[#[[1]], x] &&
                  Count[#[[1]], ArcTan | ArcTanh | Log, {0, Infinity}, Heads -> True] > 0 &]},
       If[ok === {}, {F, j0}, First[SortBy[ok, {Length[#[[2]]], LeafCount[#[[1]]]} &]]]]]];
-wholeJumps[f_, G_, x_Symbol, dom_List] := With[{js = termJumps[#, f, x, dom] & /@ arcTanTerms[G, x]},
+wholeJumps[f_, G_, x_Symbol, dom_List] := With[{js = Join[termJumps[#, f, x, dom] & /@ arcTanTerms[G, x],
+                                                            atan2Jumps[#, f, x, dom] & /@ atan2Terms[G, x]]},
   If[MemberQ[js, $Failed], $Failed, sumJumps[Join @@ js]]];
 
 (* the jumps of a sum compared: fewer, else smaller in total *)
@@ -1111,6 +1309,7 @@ scoreLess[j1_List, j2_List] := With[{s1 = jumpScore[j1], s2 = jumpScore[j2]},
 (* ($Failed: not measured, symbolic parameters).  Under repairTime[] and       *)
 (* maxMemory[]; on expiry G with its jumps.                                    *)
 $repairState = {None, {}, Infinity};
+$quickForms = False;        (* bestForm: the cheap forms only (continuityRepair's first pass) *)
 continuousForm[f_, G_, x_Symbol, ok_] := continuousForm[f, G, x, ok, repairTime[]];
 continuousForm[f_, G_, x_Symbol, ok_, t_] := Module[{r},
   If[FreeQ[G, ArcTan], Return[{G, {}}]];
