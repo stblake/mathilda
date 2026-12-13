@@ -2086,7 +2086,10 @@ static Expr* core_protect_unprotect(Expr* res, bool protecting) {
             const char* one = NULL;
             if (spec->type == EXPR_STRING) keys = names_match_keys(spec, &nk);
             else { one = core_symbol_name_of(spec); nk = one ? 1 : 0; }
-            if (!keys && !one)
+            /* A string that names no symbol is a valid pattern matching
+             * nothing (Protect["nomatch*"] is {}), not a malformed spec;
+             * names_match_keys answers NULL for it, so test the type. */
+            if (spec->type != EXPR_STRING && !one)
                 core_ssym_message(protecting ? "Protect" : "Unprotect", spec);
             for (size_t k = 0; k < nk; k++) {
                 const char* name = keys ? keys[k] : one;

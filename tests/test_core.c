@@ -1466,9 +1466,36 @@ static void test_listable_tdlen_funnel(void) {
     assert_eval_eq("Check[tdlenF[{1, 2}, {1, 2, 3}], failed]", "tdlenF[{1, 2}, {1, 2, 3}]", 0);
 }
 
+/* Protect / Unprotect of a string pattern that names no symbol is {} with no
+ * message: it is a valid pattern, not a malformed spec (review item 12). */
+static void test_protect_nomatch_pattern(void) {
+    assert_eval_eq("Check[Protect[\"nomatchZZQ*\"], failed]", "{}", 0);
+    assert_eval_eq("Check[Unprotect[\"nomatchZZQ*\"], failed]", "{}", 0);
+    assert_eval_eq("Quiet[Check[Protect[1], failed]]", "failed", 0);
+}
+
+/* Append / Prepend accumulators: a numeric List packs once it is long, so
+ * l = Append[l, i] is bandwidth-bound; a one-entry Append to an association
+ * keeps the entries' stamps.  Values are those of the plain loop. */
+static void test_append_accumulators(void) {
+    assert_eval_eq("l = {}; Do[l = Append[l, i], {i, 600}]; {Length[l], Total[l], l[[-1]]}",
+                   "{600, 180300, 600}", 0);
+    assert_eval_eq("l = {}; Do[l = Prepend[l, i], {i, 600}]; {l[[1]], l[[-1]]}", "{600, 1}", 0);
+    assert_eval_eq("l = Range[300]; l = Append[l, 1/2]; {Length[l], l[[-1]]}", "{301, 1/2}", 0);
+    assert_eval_eq("l = Range[300]; l = Append[l, 2.5]; l[[{1, -1}]]", "{1, 2.5}", 0);
+    assert_eval_eq("as = <||>; Do[as = Append[as, i -> i^2], {i, 400}]; {Length[as], as[400], as[7]}",
+                   "{400, 160000, 49}", 0);
+    assert_eval_eq("Append[<|1 -> u, 2 -> v|>, 1 -> w]", "<|2 -> v, 1 -> w|>", 0);
+    assert_eval_eq("Prepend[<|1 -> u, 2 -> v|>, 2 -> w]", "<|2 -> w, 1 -> u|>", 0);
+    assert_eval_eq("Append[<|1 -> u|>, {2 -> v, 2 -> w}]", "<|1 -> u, 2 -> w|>", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
+
+    TEST(test_protect_nomatch_pattern);
+    TEST(test_append_accumulators);
 
     TEST(test_numberq);
     TEST(test_numericq);
