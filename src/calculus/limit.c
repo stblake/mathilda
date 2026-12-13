@@ -55,6 +55,7 @@
 #include "numeric.h"   /* expr_is_numeric_quantity: Limit::ivar */
 #include "zero_test.h" /* zero_test_decide: closed-form series coefficients */
 #include "flint_num_bridge.h" /* flint_cert_real_sign: a cut side proved */
+#include "poly/flint_qqbar.h"  /* flint_qqbar_part_sign: an exact zero */
 /* Note: Series and D are invoked symbolically (through the evaluator),
  * not via direct C calls, so series.h / deriv.h are intentionally not
  * included here. Adding the Series and Derivative symbols to the symbol
@@ -1196,6 +1197,46 @@ static bool has_undecided_zero_power(Expr* e, LimitCtx* ctx) {
     return false;
 }
 
+/* An exact constant that is zero, proved: a ball evaluation that cannot
+ * separate it from 0 at its top precision, then the minimal polynomial of a
+ * constant algebraic number (flint_qqbar_part_sign, both parts).  A literal
+ * number is read directly; anything undecided is not a zero. */
+static bool lim_exact_zero(const Expr* v) {
+    if (!v) return false;
+    if (is_lit_zero((Expr*)v)) return true;
+    if (v->type != EXPR_FUNCTION || !expr_is_numeric_quantity(v) || arg_is_inexact(v)) return false;
+    int rs, is;
+    if (flint_cert_parts_sign(v, &rs, &is) && ((rs != 2 && rs != 0) || (is != 2 && is != 0)))
+        return false;                                /* certified nonzero */
+    return flint_qqbar_part_sign(v, 0) == 0 && flint_qqbar_part_sign(v, 1) == 0;
+}
+
+/* True when e has a negative power b^p of a base b that vanishes at the point
+ * exactly but not visibly: the polynomial D of an ArcTanh argument N/D at its
+ * own root Root[D, k] is an unsimplified 0, so substitution read a finite
+ * ArcTanh[N(r)/D(r)] where the argument is infinite and the one-sided limits
+ * differ by I Pi (the Newton-Leibniz breakpoints of TRAGER_ADVERSARIAL_R3
+ * D04).  Only a base whose value is not a plain number is tested: a literal
+ * zero is already caught by the checks that follow. */
+static bool has_hidden_zero_denominator_at(Expr* e, LimitCtx* ctx) {
+    if (!e || e->type != EXPR_FUNCTION || free_of(e, ctx->x)) return false;
+    if (head_is(e, SYM_Power) && e->data.function.arg_count == 2) {
+        Expr* p = e->data.function.args[1];
+        bool neg = (p->type == EXPR_INTEGER && p->data.integer < 0) ||
+                   (head_is(p, SYM_Rational) && p->data.function.args[0]->type == EXPR_INTEGER &&
+                    p->data.function.args[0]->data.integer < 0);
+        if (neg && !free_of(e->data.function.args[0], ctx->x)) {
+            Expr* b0 = subst_eval(e->data.function.args[0], ctx->x, ctx->point);
+            bool z = b0 && b0->type == EXPR_FUNCTION && lim_exact_zero(b0);
+            if (b0) expr_free(b0);
+            if (z) return true;
+        }
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (has_hidden_zero_denominator_at(e->data.function.args[i], ctx)) return true;
+    return false;
+}
+
 static Expr* try_numeric_point_substitution(Expr* f, LimitCtx* ctx) {
     if (!is_numeric_literal_point(ctx->point)) return NULL;
     if (has_undecided_zero_power(f, ctx)) return NULL;
@@ -1311,6 +1352,13 @@ static Expr* layer1_fast_paths(Expr* f, LimitCtx* ctx) {
 
     /* f is exactly the variable: answer is the target point. */
     if (expr_eq(f, ctx->x)) return expr_copy(ctx->point);
+
+    /* An exact zero denominator that evaluation does not see (a polynomial at
+     * its own Root): no substitution layer may run. */
+    if (!is_numeric_literal_point(ctx->point) && !is_infinity_sym(ctx->point) &&
+        !is_neg_infinity(ctx->point) && !is_complex_infinity(ctx->point) &&
+        expr_is_numeric_quantity(ctx->point) && has_hidden_zero_denominator_at(f, ctx))
+        return NULL;
 
     /* Layer 1a: cheap numeric-point substitution. Skips Together entirely,
      * so expressions that happen to be analytic at a numeric point return

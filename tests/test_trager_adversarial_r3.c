@@ -78,6 +78,28 @@ static void test_d03(void) {
     TR_TRUE("RootSumPresent`StepCertificate[x + Sqrt[x^2 + 1] + ArcTan[-1, x - 1] + 2 Pi UnitStep[1 - x], x]");
 }
 
+/* D04: Integrate[x/Sqrt[x^4 + 10x^2 - 96x - 71], {x, 4, 10}] said
+ * Integrate::idiv.  The integrand is imaginary on [4, 4.152) alone, which the
+ * seven samples of nl_complex_valued_inside missed, so the complex value was
+ * taken for a divergence; and on [0, 4] the ArcTanh argument passes through
+ * infinity (at the real roots of its denominator, where Limit did not see the
+ * hidden zero D(Root[D, k])), so the value declined.  Each is compared with
+ * NIntegrate, with no message. */
+static void test_d04(void) {
+    char* r = tr_eval(
+        "r3f4 = x/Sqrt[x^4 + 10 x^2 - 96 x - 71]; "
+        "r3D4[a_, b_] := Module[{v = Check[Integrate[r3f4, {x, a, b}], $Failed]},"
+        "  FreeQ[v, Integrate | $Failed] && Abs[N[v, 20] - NIntegrate[r3f4, {x, a, b}, WorkingPrecision -> 20]] < 10^-10]; True");
+    free(r);
+    TR_TRUE("r3D4[4, 10]");
+    TR_TRUE("r3D4[0, 4]");
+    TR_TRUE("r3D4[-1/2, 4]");
+    TR_TRUE("r3D4[4, 5] && r3D4[5, 10]");
+    /* the one-sided limits of the ArcTanh form at a pole of its argument */
+    TR_TRUE("With[{F = Integrate[r3f4, x], r = Root[10001 + 3124 #^2 - 1408 #^3 + 54 #^4 - 128 #^5 + 20 #^6 + #^8 &, 1]},"
+            " Abs[N[Limit[F, x -> r, Direction -> \"FromBelow\"] - Limit[F, x -> r, Direction -> \"FromAbove\"]] + I Pi/8] < 10^-10]");
+}
+
 #define R3_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -89,6 +111,7 @@ int main(int argc, char** argv) {
     R3_GROUP("d01", test_d01);
     R3_GROUP("d02", test_d02);
     R3_GROUP("d03", test_d03);
+    R3_GROUP("d04", test_d04);
     printf("trager_adversarial_r3 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;
 }

@@ -382,6 +382,12 @@ Out[8]= 4 Cos[r^2] - 4 r^2 Sin[r^2]
 
 ## Limit
 
+**Exact constants (unreleased, review R3 D02/D04).** A sign or a zero that decides a limit is
+proved, never read off a machine value: the side of a branch cut (`cut_numeric_sign`) and a
+denominator that vanishes at an algebraic point only as an unsimplified expression (a
+polynomial at its own `Root`, `has_hidden_zero_denominator_at`, which keeps substitution from
+running) are decided by ball arithmetic and, for an algebraic zero, its minimal polynomial.
+
 **Audit wave 4.** One-sided limits of `Sign`, `UnitStep` and `HeavisideTheta` at a jump are the head at the sign of the argument on that side (`Limit[UnitStep[x], x -> 0, Direction -> "FromBelow"]` is 0).
 
 
@@ -4186,6 +4192,16 @@ exposed explicitly as `Integrate\`NewtonLeibniz[f, {x, xmin, xmax}]` and as
    pole family that `Solve` returns periodically (`Pi/2 + C[1] Pi`) is enumerated
    to its concrete interior members. A continuous `f` has an antiderivative that
    is pole-free where `f` is, so only `f`'s own poles bound the segments.
+   **Cuts and complex stretches (unreleased, review R3 D04).** The real poles of an
+   `ArcTanh`/`ArcCoth` argument are breakpoints too, taken by their one-sided limits
+   (`ArcTanh[I t] = I ArcTan[t]` jumps by `I Pi` where `t` passes through infinity), and an
+   integrand counts as complex inside the interval when a radicand is negative on any
+   subinterval, found from the radicand's real roots rather than from a few samples. So
+   `Integrate[x/Sqrt[x^4 + 10 x^2 - 96 x - 71], {x, 4, 10}]`, imaginary on `[4, 4.152)`
+   alone, is `-I/8 ArcTan[71 Sqrt[13/3]] + 1/8 ArcTanh[39563/1316721 Sqrt[3323/3]]`
+   (it said `Integrate::idiv`), and `{x, 0, 4}` is
+   `-I Pi/4 + I/8 ArcTan[71 Sqrt[13/3]] - I/8 ArcTan[781/10001 Sqrt[71]]` (it declined). A
+   constant algebraic factor read at an algebraic breakpoint is reduced (`RootReduce`).
 3. Split `[xmin, xmax]` at those poles and form the telescoping sum
    `Σ (F(p_{i+1}⁻) − F(p_i⁺))`, evaluating each boundary through the `Limit`
    engine: a plain limit at infinite endpoints, a one-sided limit

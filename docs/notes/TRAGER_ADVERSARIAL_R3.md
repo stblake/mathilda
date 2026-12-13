@@ -104,6 +104,12 @@ ArcTan2 term differ by 2 Pi c (sign known from `inc`).
 
 ## D04 (wrong verdict, definite integral). False `Integrate::idiv` on a convergent integral
 
+**Status: fixed (d04).** The complex-inside test reads the radicands' sign regions off their real
+roots (it sampled 7 points and missed [4, 4.152)); ArcTanh argument poles are Newton-Leibniz
+breakpoints; Limit no longer substitutes through a denominator that is an unsimplified zero at a
+Root point. {4, 10}, {0, 4}, {-1/2, 4} all evaluate and match NIntegrate. The ArcTanh -> -1
+conditioning is handled under D10.
+
 **Reproducer**
 ```
 Integrate[x/Sqrt[x^4 + 10 x^2 - 96 x - 71], {x, 4, 10}]

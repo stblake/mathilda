@@ -56,6 +56,7 @@
 #include "numeric.h"
 #include "integrate_sample.h"   /* integrate_sample_region_point, the numeric probe */
 #include "integrate_converge.h"  /* integrate_conv_point: the shared certificate */
+#include "poly/flint_qqbar.h"     /* flint_qqbar_is_constant_algebraic */
 
 #include <stdbool.h>
 #include <stdlib.h>
@@ -679,6 +680,20 @@ static void nl_collect_cuts(Expr* e, Expr* x, Expr* a, Expr* b, PoleSet* s, Expr
     if (head_name_is(e, "ArcTan") && ac == 2 &&
         contains_symbol(e->data.function.args[1], x)) {
         nl_add_zero_roots(e->data.function.args[1], x, a, b, s, as);
+    } else if ((head_name_is(e, "ArcTanh") || head_name_is(e, "ArcCoth")) && ac == 1 &&
+               contains_symbol(e->data.function.args[0], x)) {
+        /* ArcTanh[u] jumps where u passes through infinity: by I Pi for an
+         * imaginary u (ArcTanh[I t] = I ArcTan[t]), by the branch residue for
+         * a real one.  -ArcTanh[Sqrt[r] N/D]/8, the antiderivative of
+         * x/Sqrt[x^4 + 10x^2 - 96x - 71], has Sqrt[r] imaginary on [0, 4] and
+         * D = 0 at 2.708 and 3.999: substituted at 0 and 4 alone it lost
+         * 2 (I Pi/8) and the integral declined (TRAGER_ADVERSARIAL_R3 D04).
+         * The real poles of u are breakpoints, F taken there by its one-sided
+         * limits. */
+        Expr* den = eval_take(mk_fn1("Denominator",
+                        mk_fn1("Together", expr_copy(e->data.function.args[0]))));
+        if (den && contains_symbol(den, x)) nl_add_zero_roots(den, x, a, b, s, as);
+        if (den) expr_free(den);
     } else if ((head_name_is(e, "Log") || head_name_is(e, "Arg") ||
                 (head_name_is(e, "Power") && ac == 2 &&
                  !contains_symbol(e->data.function.args[1], x) &&
@@ -1015,9 +1030,102 @@ static bool nl_complex_double(Expr* e, double* re, double* im) {
  * or a Log of a negative argument is complex there, so its definite integral is
  * legitimately complex -- not the artifact of a branch crossing that a complex
  * value of a REAL integrand is (step 4b'). */
+static int nl_eval_num_at(Expr* expr, Expr* x, double xv, double* out);
+static bool nl_is_fractional_exponent(const Expr* e);
+
+/* True when the radicand g (a rational function of x) is negative somewhere
+ * strictly inside (av, bv): the real roots of its numerator and denominator
+ * (NSolve over the reals) cut (av, bv) into regions of constant sign, and g is
+ * read at the middle of each.  A radicand that is not a rational function of x
+ * is scanned on a grid instead (nl_expr_interior_zero's spacing). */
+static bool nl_radicand_negative_inside(Expr* g, const Expr* x, double av, double bv) {
+    Expr* tog = eval_take(mk_fn1("Together", expr_copy(g)));
+    if (!tog) return false;
+    Expr* parts[2] = {
+        eval_take(mk_fn1("Numerator", expr_copy(tog))),
+        eval_take(mk_fn1("Denominator", expr_copy(tog))) };
+    expr_free(tog);
+    double* cut = malloc(2 * sizeof(double));
+    size_t nc = 0, capc = 2;
+    cut[nc++] = av; cut[nc++] = bv;
+    bool rational = true;
+    for (int k = 0; k < 2 && rational; k++) {
+        Expr* p = parts[k];
+        if (!p || !contains_symbol(p, x)) continue;
+        Expr* pq = eval_take(mk_fn2("PolynomialQ", expr_copy(p), expr_copy((Expr*)x)));
+        bool poly = pq && pq->type == EXPR_SYMBOL && strcmp(pq->data.symbol.name, "True") == 0;
+        if (pq) expr_free(pq);
+        if (!poly) { rational = false; break; }
+        /* x /. NSolve[p == 0, x, Reals] */
+        Expr* sol = eval_take(mk_fn1("Quiet", mk_fn2("ReplaceAll", expr_copy((Expr*)x),
+                        mk_fn3("NSolve", mk_fn2("Equal", expr_copy(p), expr_new_integer(0)),
+                               expr_copy((Expr*)x), mk_sym("Reals")))));
+        if (!sol || !head_name_is(sol, "List")) { if (sol) expr_free(sol); rational = false; break; }
+        for (size_t i = 0; i < sol->data.function.arg_count; i++) {
+            double r;
+            if (nl_numeric(sol->data.function.args[i], &r) == 1 && r > av && r < bv) {
+                if (nc == capc) { capc *= 2; cut = realloc(cut, capc * sizeof(double)); }
+                cut[nc++] = r;
+            }
+        }
+        expr_free(sol);
+    }
+    for (int k = 0; k < 2; k++) if (parts[k]) expr_free(parts[k]);
+    bool neg = false;
+    if (rational) {
+        /* sort the cut points (few: insertion sort) */
+        for (size_t i = 1; i < nc; i++) {
+            double t = cut[i]; size_t j = i;
+            while (j > 0 && cut[j - 1] > t) { cut[j] = cut[j - 1]; j--; }
+            cut[j] = t;
+        }
+        for (size_t i = 0; i + 1 < nc && !neg; i++) {
+            if (cut[i + 1] - cut[i] <= 1e-12 * (1.0 + fabs(cut[i]))) continue;
+            double gv;
+            if (nl_eval_num_at(g, (Expr*)x, 0.5 * (cut[i] + cut[i + 1]), &gv) == 1 && gv < 0.0)
+                neg = true;
+        }
+    } else {
+        const int N = 256;
+        for (int i = 1; i < N && !neg; i++) {
+            double gv;
+            if (nl_eval_num_at(g, (Expr*)x, av + (bv - av) * ((double)i / N), &gv) == 1 && gv < 0.0)
+                neg = true;
+        }
+    }
+    free(cut);
+    return neg;
+}
+
+/* Does e hold a fractional power Power[g, p] of a radicand g that is negative
+ * somewhere inside (av, bv) (so e, its principal value, is complex there)? */
+static bool nl_negative_radicand_inside(Expr* e, const Expr* x, double av, double bv) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (head_name_is(e, "Power") && e->data.function.arg_count == 2) {
+        Expr* base = e->data.function.args[0];
+        if (nl_is_fractional_exponent(e->data.function.args[1]) && contains_symbol(base, x)) {
+            arith_warnings_mute_push();
+            bool neg = nl_radicand_negative_inside(base, x, av, bv);
+            arith_warnings_mute_pop();
+            if (neg) return true;
+        }
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (nl_negative_radicand_inside(e->data.function.args[i], x, av, bv)) return true;
+    return false;
+}
+
 static bool nl_complex_valued_inside(Expr* f, Expr* x, Expr* a, Expr* b) {
     double av, bv;
     if (nl_numeric(a, &av) != 1 || nl_numeric(b, &bv) != 1) return false;
+    if (bv < av) { double t = av; av = bv; bv = t; }
+    /* A radicand negative on a subinterval makes f complex there however thin
+     * the subinterval: x/Sqrt[x^4 + 10x^2 - 96x - 71] on [4, 10] is imaginary
+     * on [4, 4.152) alone, which the seven samples below all missed, and the
+     * complex value of the convergent integral was refused as a divergence
+     * (Integrate::idiv; TRAGER_ADVERSARIAL_R3 D04).  The sign regions of each
+     * radicand are read off its real roots. */
+    if (nl_negative_radicand_inside(f, x, av, bv)) return true;
     bool found = false;
     arith_warnings_mute_push();
     for (int i = 0; i < 7 && !found; i++) {
@@ -1155,6 +1263,52 @@ static bool nl_find_radical_hazard(Expr* F, const Expr* x, Expr* a, Expr* b) {
     double av, bv;
     if (nl_numeric(a, &av) != 1 || nl_numeric(b, &bv) != 1) return false;
     return nl_radical_hazard_walk(F, x, av, bv);
+}
+
+/* e with each constant algebraic subexpression that holds a Root object
+ * reduced by RootReduce (a Times keeps its non-algebraic factors, Pi and the
+ * like, and has the product of its algebraic ones reduced); a new expression,
+ * evaluated, or NULL when nothing changed. */
+static Expr* nl_reduce_root_factors_rec(Expr* e, bool* changed) {
+    if (!e || e->type != EXPR_FUNCTION || !contains_head(e, "Root")) return expr_copy(e);
+    if (flint_qqbar_is_constant_algebraic(e)) {
+        Expr* r = eval_take(mk_fn1("RootReduce", expr_copy(e)));
+        if (r && !expr_eq(r, e)) { *changed = true; return r; }
+        if (r) expr_free(r);
+        return expr_copy(e);
+    }
+    size_t n = e->data.function.arg_count;
+    Expr** args = malloc((n ? n : 1) * sizeof(Expr*));
+    if (head_name_is(e, "Times")) {
+        Expr** alg = malloc((n ? n : 1) * sizeof(Expr*));
+        size_t na = 0, nr = 0;
+        for (size_t i = 0; i < n; i++) {
+            Expr* a = e->data.function.args[i];
+            if (a->type != EXPR_SYMBOL && flint_qqbar_is_constant_algebraic(a)) alg[na++] = expr_copy(a);
+            else args[nr++] = nl_reduce_root_factors_rec(a, changed);
+        }
+        if (na > 0) {
+            Expr* prod = expr_new_function(mk_sym("Times"), alg, na);
+            Expr* r = eval_take(mk_fn1("RootReduce", expr_copy(prod)));
+            if (r && !expr_eq(r, prod)) *changed = true;
+            args[nr++] = r ? r : expr_copy(prod);
+            expr_free(prod);
+        }
+        free(alg);
+        Expr* out = eval_take(expr_new_function(mk_sym("Times"), args, nr));
+        free(args);
+        return out;
+    }
+    for (size_t i = 0; i < n; i++) args[i] = nl_reduce_root_factors_rec(e->data.function.args[i], changed);
+    Expr* out = eval_take(expr_new_function(expr_copy(e->data.function.head), args, n));
+    free(args);
+    return out;
+}
+static Expr* nl_reduce_root_factors(Expr* e) {
+    bool changed = false;
+    Expr* r = nl_reduce_root_factors_rec(e, &changed);
+    if (!changed) { expr_free(r); return NULL; }
+    return r;
 }
 
 /* -------------------------------------------------------------------------
@@ -2201,6 +2355,17 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
             if (same) { expr_free(total); total = ce; ce = NULL; }
         }
         if (ce) expr_free(ce);
+    }
+
+    /* 4b-alg.  Algebraic constants at algebraic breakpoints.  A one-sided
+     * limit at a breakpoint Root[p, k] (a pole of an ArcTanh argument, a cut
+     * crossing) is written in that Root: the D04 value of
+     * Integrate[x/Sqrt[x^4 + 10x^2 - 96x - 71], {x, 0, 4}] carried
+     * Pi Sqrt[<polynomials in Root[p, 1]>] for -I Pi/16.  Each constant
+     * algebraic factor that holds a Root is reduced (RootReduce), exactly. */
+    if (contains_head(total, "Root")) {
+        Expr* red = nl_reduce_root_factors(total);
+        if (red) { expr_free(total); total = red; }
     }
 
     /* 4c. Continuity guard.  A finite value is trusted only if a numeric
