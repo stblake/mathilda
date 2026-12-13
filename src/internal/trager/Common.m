@@ -360,6 +360,9 @@ canonicalRadicalGenerators[atoms_List] := canonicalRadicalGenerators[atoms] = Mo
     {g, gens}];
   chosen];
 
+slotSubstitute::usage = "slotSubstitute[body, v] is the body of a pure function (a RootSum summand) with its slot #1 replaced by v, leaving the slots of NESTED pure functions alone: a Root object among the constants, Root[#^3 - # - 1 &, 1], has a slot of its own, and body /. Slot[1] -> s rewrote it as Root[-1 - s + s^3 &, 1], a malformed number that leaked into the answer when the summand was taken apart (C02).";
+slotSubstitute[body_, v_] := body /. {fn_Function :> fn, Slot[1] -> v};
+
 tragerGeneralConstants::usage = "tragerGeneralConstants is True while the constant field of the integrand is a number field that radicals of rationals do not present: nested radicals (Sqrt[1 + Sqrt[2]]), Root objects, AlgebraicNumber (prepareConstantField, Constants.m). It widens the constant atoms (tragerConstAtomQ) from radicals of rationals to every exact algebraic atom of the constant field; False otherwise, so the radical-of-rational pipeline is unchanged.";
 tragerGeneralConstants = False;
 

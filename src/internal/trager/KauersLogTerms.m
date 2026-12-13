@@ -164,10 +164,17 @@ logDerivativeNF[K_Association, B_Association, P_, Y_Symbol] := Module[
 kauersTraceRel::usage = "kauersTraceRel[ctx, q, p] is kauersTraceNF for a factor q whose coefficients carry algebraic constants (radicals, Root objects) while tragerAlgConstants is in use: Tr_{K/K0}(gamma p'/p) computed in the ABSOLUTE field K = K0(gamma) of fieldOfRoot (number-field kernels, a rational norm) and taken down to K0 = Q(constants) by relTrace. The log argument p, written relative to K0 (a polynomial in the root symbol Z, relToZ), is mapped to K by Z -> gamma and the constants' representations (fieldSubI). None when q has no algebraic constant, or the absolute field has no relative structure (the caller keeps the relative presentation).";
 kauersTraceRel[ctx_Association, q_, p_] := Module[
   {B = ctx["B"], Z = ctx["Z"], qm, fr, F, gamma, tp, toF, L},
+  (* the constants may sit in the log argument p alone, q having rational
+     coefficients (the orbit 1/9 + Z/3 + Z^2 of D[Log[x + (r x^3 + 1)^(1/3)], x],
+     r = Root[#^3 - # - 1 &, 1]): the relative presentation Q[Z]/(q) then
+     carries r as a literal symbol through every norm and adjugate (past 400 s,
+     C02); the absolute field K0(gamma) is built for it as for a q over K0 *)
   If[tragerAlgConstants === {} ||
-     FreeQ[q, (Power[b_, _Rational] /; rationalNumberQ[b]) | _Root | (_Power | _Root)?tragerConstAtomQ], Return[None, Module]];
+     FreeQ[{q, p}, (Power[b_, _Rational] /; rationalNumberQ[b]) | _Root | (_Power | _Root)?tragerConstAtomQ], Return[None, Module]];
   qm = tragerMonic[q, Z];
-  fr = kauersFieldOfRoot[qm, Z];
+  fr = If[FreeQ[q, (Power[b_, _Rational] /; rationalNumberQ[b]) | _Root | (_Power | _Root)?tragerConstAtomQ],
+    Block[{tragerAbsoluteFields = True}, kauersFieldOfRoot[qm, Z]],
+    kauersFieldOfRoot[qm, Z]];
   F = fr["F"]; gamma = fr["gamma"];
   If[!KeyExistsQ[F, "rel"] || F["Type"] =!= "NF", Return[None, Module]];
   tp = Together[p];

@@ -51,7 +51,16 @@ hermiteReduce[B_Association, f0_List] := Module[
   <|"Algebraic" -> v, "Remainder" -> f|>];
 
 commonDenominator::usage = "commonDenominator[f, x] is the least common multiple of the denominators of the coordinates of f.";
-commonDenominator[f_List, x_Symbol] := Module[{dens = Denominator[rc[baseField[], #]] & /@ f},
+commonDenominator[f_List, x_Symbol] := Module[{F = baseField[], dens},
+  dens = Denominator[rc[F, #]] & /@ f;
+  (* over Q with algebraic constants the field is Q(constants): PolynomialLCM
+     over Q takes a constant for an opaque coefficient and multiplies two
+     denominators equal over Q(constants) but written differently -- the
+     remainder on y^3 = Root[#^3 - # - 1 &, 1] x^3 + 1 got (z^3 + 1 + r)^2 for
+     z^3 + 1 + r, and the residue resultant vanished (C02).  The lcm there is
+     taken over the number field (kGCD, qConstViaNF) *)
+  If[F["Type"] === "Q" && qConstDataQ[dens],
+    Return[Fold[Function[{a, b}, kc[F, kExactQuo[F, kc[F, a b], kGCD[F, a, b, x], x]]], 1, kMonic[F, #, x] & /@ dens], Module]];
   Expand[PolynomialLCM @@ Join[{1}, dens]]];
 
 hermiteSolve::usage = "hermiteSolve[A, C, V, x] solves B C == A (mod V) for the polynomial B of degree < deg V, where C is a rational function whose denominator is prime to V and whose numerator is invertible modulo V. A non-invertible C is an internal error (it contradicts [T] Ch 4 Sec 2).";

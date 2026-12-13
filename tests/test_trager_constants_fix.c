@@ -69,6 +69,38 @@ static void test_c01_noncanonical_field(void) {
     TR_TRUE("IntegerQ[tragerOption[\"GoodPrimeSearchMax\"]] && tragerOption[\"GoodPrimeSearchMax\"] > 1000");
 }
 
+static void test_c02_curve_constants(void) {
+    /* formerly internal kExactQuoRemainder: a remainder zero over Q(Sqrt[2])
+     * left unreduced by PolynomialRemainder over Q */
+    TR_TRUE("Block[{tragerAlgConstants = {Sqrt[2]}}, kDivRem[fieldQ[],"
+            " -594 - 420 Sqrt[2] - 3462/(-3 - 2 Sqrt[2]) - 2448 Sqrt[2]/(-3 - 2 Sqrt[2]), 1 + Sqrt[2] + z^3, z] === {0, 0}]");
+    TR_TRUE("Block[{tragerAlgConstants = {Sqrt[2]}}, kDivRem[fieldQ[], z^2 - 2, z - Sqrt[2], z] === {z + Sqrt[2], 0}]");
+    TR_TRUE("Module[{F = y^3 - Sqrt[2] x^3 - 1, f}, f = Together[D[Log[y + x], x] - D[Log[y + x], y] D[F, x]/D[F, y]];"
+            " With[{r = TragerIntegrateCurve[f, {F, y}, x]}, !ListQ[r] && curveAntiderivativeQ[f, r, F, y, x]]]");
+    TR_TRUE("Module[{F = y^3 - 2^(1/3) x^3 - 1, f}, f = Together[D[Log[y + x], x] - D[Log[y + x], y] D[F, x]/D[F, y]];"
+            " With[{r = TragerIntegrateCurve[f, {F, y}, x]}, !ListQ[r] && curveAntiderivativeQ[f, r, F, y, x]]]");
+    /* formerly internal generalResidueResultantZero: the lcm of two
+     * denominators equal over Q(r) but written differently was their product */
+    TR_TRUE("Module[{F = y^3 - Root[#^3 - # - 1 &, 1] x^3 - 1, f}, f = Together[D[Log[y + x], x] - D[Log[y + x], y] D[F, x]/D[F, y]];"
+            " With[{r = TragerIntegrateCurve[f, {F, y}, x]}, !ListQ[r] && curveAntiderivativeQ[f, r, F, y, x]]]");
+    TR_TRUE("Module[{F = y^3 - Root[#^3 - # - 1 &, 1] x^3 - 1, f}, f = Together[D[Log[y - 1], x] - D[Log[y - 1], y] D[F, x]/D[F, y]];"
+            " With[{r = TragerIntegrateCurve[f, {F, y}, x]}, !ListQ[r] && curveAntiderivativeQ[f, r, F, y, x]]]");
+    /* a Root object in a radicand: formerly internal specFrameClassDegree
+     * (0.46 s), then past 400 s in the orbit trace over Q[Z]/(q) with r literal
+     * (q rational, r in the log argument only), then a zero orbit residual read
+     * as nonzero (rc does not reduce Root powers) and a malformed
+     * Root[-1 - s + s^3 &, 1] from a RootSum summand taken apart */
+    TR_TRUE("With[{f = Together[D[Log[x + (Root[#^3 - # - 1 &, 1] x^3 + 1)^(1/3)], x]]},"
+            " With[{r = Integrate[f, x, Method -> \"Trager\"]}, FreeQ[r, Integrate] && !ListQ[r] &&"
+            "  Cases[r, rt_Root /; !FreeQ[rt, s_Symbol /; Context[s] =!= \"System`\"], {0, Infinity}] === {} &&"
+            "  PossibleZeroQ[D[r, x] - f] &&"
+            "  AllTrue[{1/3 + 2 I/7, -2 + I}, Abs[N[(D[r, x] - f) /. x -> #, 30]] < 10^-20 &]]]");
+    TR_TRUE("slotSubstitute[Log[x + Root[#^3 - # - 1 &, 1] #], s] === Log[x + Root[#^3 - # - 1 &, 1] s]");
+    /* the control */
+    TR_TRUE("Module[{F = y^2 - Root[#^3 - # - 1 &, 1] x^3 - 1, f}, f = Together[D[Log[y + x], x] - D[Log[y + x], y] D[F, x]/D[F, y]];"
+            " With[{r = TragerIntegrateCurve[f, {F, y}, x]}, !ListQ[r] && curveAntiderivativeQ[f, r, F, y, x]]]");
+}
+
 #define TF_TIMED(fn) do { clock_t c0 = clock(); fn(); \
     fprintf(stderr, "  %-34s %6.2f s\n", #fn, (double)(clock() - c0) / CLOCKS_PER_SEC); } while (0)
 
@@ -84,6 +116,7 @@ int main(int argc, char** argv) {
         TF_TIMED(test_c01_noncanonical_field);
     }
     if (all || strcmp(g, "curves") == 0) {
+        TF_TIMED(test_c02_curve_constants);
     }
     printf("trager_constants_fix (%s): %d assertions passed\n", g, tr_assertions);
     return 0;

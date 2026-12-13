@@ -346,6 +346,14 @@ tragerOrbitLogPart[ctx_Association, r_List, Y_Symbol] := Module[{orb = tragerOrb
     tragerNoteRoute["SpecializedResidual"];
     Return[kauersLogExpressions[ctx, orb, Y], Module]];
   res = kauersResidual[ctx, r, orb];
+  (* over Q with a Root object among the constants, rc (Together over the
+     extension) does not reduce the Root's powers by its minimal polynomial: a
+     zero residual can read as nonzero.  The exact zero test in the number
+     field constNF[] decides then (rc there reduces modulo mu and rationalises
+     the denominator: zero, and only zero, maps to 0) *)
+  If[!afZeroQ[baseField[], res] && baseField[]["Type"] === "Q" && qConstDataQ[res] && !FreeQ[res, _Root] &&
+     afZeroQ[constNF[], res],
+    res = afZero[ctx["B"]]];
   If[!afZeroQ[baseField[], res],
     (* a nonzero residual certifies only when its zero test is exact over K0:
        every algebraic constant a power of ONE rational base (1, b^(1/n), ...
@@ -452,7 +460,7 @@ componentExpression[res_Association, sub_, tidy_] := Module[{Y = res["Y"]},
 
 tidyRootSum::usage = "tidyRootSum[RootSum[q, Function[body]], tidy] applies tidy to every logand inside the (held) body of the RootSum: the slot is replaced by a fresh symbol, the logands are tidied, and the slot is put back.";
 tidyRootSum[RootSum[q_, Function[body_]], tidy_] := Module[{s = Unique["s"], nb},
-  nb = (body /. Slot[1] -> s) /. Log[a_] :> Log[tidy[a]];
+  nb = slotSubstitute[body, s] /. Log[a_] :> Log[tidy[a]];
   With[{b2 = nb /. s -> Slot[1]}, RootSum[q, Function[b2]]]];
 tidyRootSum[e_, tidy_] := e;
 
@@ -1354,7 +1362,7 @@ tragerIntegrateUnnested[f_, x_Symbol, un_List, method_String] := Module[{g, u, b
 
 evaluateRootSumBodies::usage ="evaluateRootSumBodies[e] evaluates the (held) body of every RootSum in e, so that substitutions made into it -- the user's radical for the curve generator -- are simplified like the rest of the answer.";
 evaluateRootSumBodies[e_] := e /. RootSum[q_, Function[b_]] :> Module[{s = Unique["s"], b1},
-  b1 = b /. Slot[1] -> s;
+  b1 = slotSubstitute[b, s];
   With[{b2 = b1 /. s -> Slot[1]}, RootSum[q, Function[b2]]]];
 
 presentable::usage = "presentable[f, F, x] is the verified antiderivative F as presented: its real form (presentReal) between two parameter tidies (tragerParamPresent), then its Log and ArcTan arguments simplified and collected in the powers of the integrand's radicals (collectLogArgs, LogToArcTan.m), then the logarithmic part rewritten as FriCAS and Goursat present it (presentLogs: RootSum content, combined logarithms, ArcTanh, half angles), each step kept only when it verifies again.";
@@ -1497,7 +1505,7 @@ tragerRootSum2[q_, body_, split_] := Module[{s = Unique["s"], cl, d, disc},
   cl = CoefficientList[q[s], s];     (* {e, b, c} *)
   disc = Together[cl[[2]]^2 - 4 cl[[1]] cl[[3]]];
   d = If[TrueQ[split], tragerParamRadSplit[disc, 1/2], Sqrt[disc]];
-  Total[(body /. Slot[1] -> #) & /@ {(-cl[[2]] + d)/(2 cl[[3]]), (-cl[[2]] - d)/(2 cl[[3]])}]];
+  Total[slotSubstitute[body, #] & /@ {(-cl[[2]] + d)/(2 cl[[3]]), (-cl[[2]] - d)/(2 cl[[3]])}]];
 
 tragerParamMonic::usage = "tragerParamMonic[p, xs] is p, a polynomial in the atoms xs (x and its radicals) with coefficients in Q(params) and their radicals, divided by its leading coefficient and collected in xs with factored coefficients; a p free of xs is 1.";
 tragerParamMonic[p_, xs_List] := Module[{cr = CoefficientRules[Expand[p], xs], lc},

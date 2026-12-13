@@ -7174,6 +7174,7 @@ add_test(NAME trager_constants_form_tests COMMAND trager_constants_form_tests)
 add_executable(trager_constants_fix_tests test_trager_constants_fix.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_constants_fix_tests PRIVATE ../src)
 add_test(NAME trager_constants_fix_tests COMMAND trager_constants_fix_tests fields)
+add_test(NAME trager_constants_fix_curves_tests COMMAND trager_constants_fix_tests curves)
 
 # Root constants without a ToNumberField primitive element (Trager
 # completeness item 3): the coefficient field, Trager's primitive element, the

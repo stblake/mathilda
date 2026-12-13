@@ -631,7 +631,7 @@ presentReduce[p_, rel_List] := Fold[reduceYDegree[#1, #2[[1]], #2[[2]], #2[[3]]]
 
 rootSumContent::usage = "rootSumContent[q, body, gens, x] is RootSum[q, Function[body]] with, in each term c Log[a] of the body (c free of x), the factors of numerator and denominator of a that are free of the root taken out of the family: RootSum[q, c Log[a/h]] + RootSum[q, c] Log[h] (identity 1 of presentLogs).";
 rootSumContent[q_, body_, gens_List, x_Symbol] := Module[{s = Unique["s"], b, terms, out = 0, fam = 0},
-  b = Expand[body /. Slot[1] -> s];
+  b = Expand[slotSubstitute[body, s]];
   terms = If[Head[b] === Plus, List @@ b, {b}];
   Do[
     Module[{lg = Cases[{rsTerm}, Log[_], {2}], c, a, at, rel, back, num, den, hn, hd, w, tr},
