@@ -102,6 +102,7 @@ extern const char* SYM_Composites;
 extern const char* SYM_Composition;
 extern const char* SYM_RightComposition;
 extern const char* SYM_StringTemplate;
+extern const char* SYM_TemplateObject;
 extern const char* SYM_BaseForm;
 extern const char* SYM_CompoundExpression;
 extern const char* SYM_MessageName;

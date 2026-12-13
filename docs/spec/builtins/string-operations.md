@@ -1349,15 +1349,33 @@ Out[3]= 26
   single ASCII characters are shared, refcounted strings.
 
 
-## StringTemplate, TemplateApply
-- `StringTemplate["text"]` is inert; applying it fills its slots:
-  `StringTemplate[s][args...]` or `TemplateApply[StringTemplate[s], args]` (a plain template
-  string works too). `` `name` `` is the value at key `"name"` of an Association argument,
-  `` `n` `` the `n`-th argument (or the `n`-th element / value of a single List or Association
-  argument), and ``` `` ``` the next positional argument. Values are inserted as their
-  `TextString`. A missing value inserts nothing.
-- Not implemented: template expressions `<* ... *>`, `TemplateSlot` / `TemplateIf` objects,
-  and options; those parts are copied literally.
+## StringTemplate, TemplateApply, TemplateObject
+- `StringTemplate["text", opts]` evaluates to its parsed form,
+  `TemplateObject[{part, ...}, CombinerFunction -> StringJoin, InsertionFunction -> TextString,
+  MetaInformation -> <||>]` (options given override the defaults). The parts are literal strings,
+  `TemplateSlot[n]` (from `` `n` ``, and ``` `` ``` numbered left to right), `TemplateSlot["name"]`
+  (from `` `name` ``) and `TemplateExpression[expr]` (from `<* expr *>`, every `#`, `#n` and
+  `#name` of `expr` outside a pure function rewritten to the matching `TemplateSlot`).
+  `TemplateExpression` is `HoldAll`, so `expr` is evaluated only when the template is applied.
+  An unmatched `` ` `` or `<*`, or a `<* *>` that does not parse, is literal text.
+- Applying it: `StringTemplate[s][args...]` (that is, `TemplateObject[...][args...]`) or
+  `TemplateApply[t, args]`. `TemplateSlot[n]` is the `n`-th argument -- an Association or a List
+  argument is one argument (`StringTemplate["`1`"][{5, 6}]` inserts `{5, 6}`);
+  `TemplateSlot["name"]` is the value at the string key `"name"` of the first argument, an
+  Association (a symbol key does not match); `TemplateExpression[e]` is `e` with those values
+  substituted, evaluated. A value goes through the `InsertionFunction` (a String verbatim under
+  the default `TextString`) and the list of parts through the `CombinerFunction`
+  (`CombinerFunction -> List` gives the list). A slot with no value inserts `""`.
+  `TemplateApply[t, {a, b, ...}]` spreads the list over the positional slots; `TemplateApply[t,
+  v]` with any other `v` passes it as the one argument; a template string is made a
+  `StringTemplate` first. A `TemplateObject` written without options returns the list of filled
+  parts, as the reference does.
+- Matches the reference on every probe of the regression tests, except that a non-string value
+  is inserted as Mathilda's `TextString` (its printed form, `1/2`), where the reference's
+  script-mode `TextString` gives `0.5` / `Power[x, 2]`. `TemplateIf`, `TemplateSequence` and the
+  `<|...|>`-valued `MetaInformation` are not interpreted. `StringTemplate`, `TemplateApply`,
+  `TemplateObject`, `TemplateSlot`, `CombinerFunction`, `InsertionFunction` are `Protected`;
+  `TemplateExpression` is `HoldAll`, `Protected`.
 
 ## TextString
 - `TextString[expr]` gives the plain-text form of `expr` as a string (its printed form); a

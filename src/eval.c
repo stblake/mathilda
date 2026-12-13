@@ -5256,8 +5256,9 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                     return applied;
                 }
             } else if (head->type == EXPR_FUNCTION && head->data.function.head->type == EXPR_SYMBOL &&
-                       head->data.function.head->data.symbol.name == SYM_StringTemplate) {
-                /* 7c'. StringTemplate[s][args...] -> s with its slots filled
+                       head->data.function.head->data.symbol.name == SYM_TemplateObject) {
+                /* 7c'. TemplateObject[parts, opts][args...] (what
+                 * StringTemplate[s] evaluates to) -> its slots filled
                  * (src/strings/stringtemplate.c); NULL keeps the application. */
                 Expr* applied = stringtemplate_apply(head, res->data.function.args,
                                                      res->data.function.arg_count);

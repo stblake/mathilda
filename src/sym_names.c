@@ -117,6 +117,7 @@ const char* SYM_Composites = NULL;
 const char* SYM_Composition = NULL;
 const char* SYM_RightComposition = NULL;
 const char* SYM_StringTemplate = NULL;
+const char* SYM_TemplateObject = NULL;
 const char* SYM_BaseForm = NULL;
 const char* SYM_CompoundExpression = NULL;
 const char* SYM_MessageName = NULL;
@@ -1399,6 +1400,7 @@ void sym_names_init(void) {
     SYM_Composition                = intern_symbol("Composition");
     SYM_RightComposition           = intern_symbol("RightComposition");
     SYM_StringTemplate             = intern_symbol("StringTemplate");
+    SYM_TemplateObject             = intern_symbol("TemplateObject");
     SYM_BaseForm                   = intern_symbol("BaseForm");
     SYM_CompoundExpression         = intern_symbol("CompoundExpression");
     SYM_MessageName                = intern_symbol("MessageName");

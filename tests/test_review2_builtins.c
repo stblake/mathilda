@@ -9,7 +9,10 @@
  *
  * Expected values are derived from the definitions (recurrences, closed
  * forms, truth tables) and cross-checked inside the tests against an
- * independent formula wherever one exists, never against an external oracle. */
+ * independent formula wherever one exists, never against an external oracle.
+ * The follow-up sections (StringTemplate, BinCounts, the transform tables)
+ * carry the reference's results for the same inputs as literals; the tests
+ * themselves run Mathilda only. */
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -351,6 +354,74 @@ static void test_transforms(void) {
     check("Normal[InverseSeries[Series[Exp[x], {x, 0, 4}], y] - Series[Log[y], {y, 1, 4}]]", "0");
 }
 
+/* ---- StringTemplate: TemplateObject, <* *> expressions, options ----------
+ * Expected strings are the reference's for the same inputs (TextString of a
+ * non-string value aside: the reference's script-mode TextString prints
+ * FullForm, Mathilda's the output form). */
+
+static void test_string_templates(void) {
+    check("StringTemplate[\"a `x` b `y`\"][<|\"x\" -> 1, \"y\" -> 2|>]",
+          "\"a 1 b 2\"");
+    check("StringTemplate[\"a `1` b `2`\"][{5, 6}]",
+          "\"a {5, 6} b \"");
+    check("StringTemplate[\"a <* #x + 1 *> b\"][<|\"x\" -> 1|>]",
+          "\"a 2 b\"");
+    check("StringTemplate[\"a <* #1^2 *> b `2`\"][3, 4]",
+          "\"a 9 b 4\"");
+    check("StringTemplate[\"a <* Range[#n] *> b\"][<|\"n\" -> 3|>]",
+          "\"a {1, 2, 3} b\"");
+    check("StringTemplate[\"v=<* #a *>\"][<|a -> 7|>]",
+          "\"v=\"");
+    check("StringTemplate[\"`a`\"][<|a -> 1|>]",
+          "\"\"");
+    check("TemplateApply[StringTemplate[\"a `1` b `2`\"], {1, 2}]",
+          "\"a 1 b 2\"");
+    check("TemplateApply[StringTemplate[\"`` and ``\"], {1, 2}]",
+          "\"1 and 2\"");
+    check("TemplateApply[StringTemplate[\"<*#2*>\"], {1, 2}]",
+          "\"2\"");
+    check("TemplateApply[StringTemplate[\"a `` b\"]]",
+          "\"a  b\"");
+    check("TemplateApply[StringTemplate[\"a `1` b\"], 5]",
+          "\"a 5 b\"");
+    check("TemplateApply[\"`a`-`b`\", <|\"a\" -> 1, \"b\" -> 2|>]",
+          "\"1-2\"");
+    check("StringTemplate[\"`a` and `b`\", InsertionFunction -> (ToUpperCase[ToString[#]] &)][<|\"a\" -> \"x\", \"b\" -> y|>]",
+          "\"X and Y\"");
+    check("StringTemplate[\"`a` and `b`\", CombinerFunction -> List][<|\"a\" -> \"x\", \"b\" -> \"y\"|>]",
+          "{{\"x\", \" and \", \"y\"}}");
+    check("StringTemplate[\"`a`!\", CombinerFunction -> g, InsertionFunction -> h][<|\"a\" -> 1, \"b\" -> 2|>]",
+          "g[{h[1], \"!\"}]");
+    check("StringTemplate[\"x=`2`\"][1]",
+          "\"x=\"");
+    check("StringTemplate[\"x=<*1+1*>\"][]",
+          "\"x=2\"");
+    check("StringTemplate[\"x=<*#*>\"][7]",
+          "\"x=7\"");
+    check("StringTemplate[\"x=`a`\"]",
+          "TemplateObject[{\"x=\", TemplateSlot[\"a\"]}, CombinerFunction -> StringJoin, InsertionFunction -> TextString, MetaInformation -> <||>]");
+    check("FullForm[StringTemplate[\"<*#*> <*#2*> <* #x *> `` `3`\"]]",
+          "TemplateObject[List[TemplateExpression[TemplateSlot[1]], \" \", TemplateExpression[TemplateSlot[2]], \" \", TemplateExpression[TemplateSlot[\"x\"]], \" \", TemplateSlot[1], \" \", TemplateSlot[3]], Rule[CombinerFunction, StringJoin], Rule[InsertionFunction, TextString], Rule[MetaInformation, Association[]]]");
+    check("TemplateObject[{\"x=\", TemplateSlot[\"a\"]}][<|\"a\" -> 3|>]",
+          "{\"x=\", 3}");
+    check("StringTemplate[\"<*If[#a > 0, \\\"pos\\\", \\\"neg\\\"]*>\"][<|\"a\" -> -1|>]",
+          "\"neg\"");
+    check("StringTemplate[\"`a`\"][<|\"a\" -> \"q\"|>, <|\"a\" -> 3|>]",
+          "\"q\"");
+    check("StringTemplate[\"`` ``\"][a, b, c]",
+          "\"a b\"");
+    check("StringTemplate[x]",
+          "StringTemplate[x]");
+    check("StringTemplate[\"`a\"][<|\"a\" -> 1|>]",
+          "\"`a\"");
+    check("StringTemplate[\"<* 1 + \"][<|\"a\" -> 1|>]",
+          "\"<* 1 + \"");
+    check("StringTemplate[\"<* Map[#^2 &, {1, 2}] *>-`1`\"][5]",
+          "\"{1, 4}-5\"");
+    check("Attributes[TemplateExpression]",
+          "{HoldAll, Protected}");
+}
+
 /* ---- Minimize / Maximize: smooth transcendental and periodic ------------- */
 
 static void test_minimize_transcendental(void) {
@@ -395,6 +466,7 @@ int main(void) {
     TEST(test_stats_vectors);
     TEST(test_special_functions);
     TEST(test_transforms);
+    TEST(test_string_templates);
     TEST(test_minimize_transcendental);
 
     if (g_fail) { printf("%d review2 builtin checks failed\n", g_fail); return 1; }
