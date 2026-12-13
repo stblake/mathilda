@@ -3652,6 +3652,11 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
                 so_free(bs);
                 return r;
             }
+            /* A constant base 0 or infinity has no Log: c^exp is locally
+             * constant in exp (0 / ComplexInfinity / Infinity by the sign of
+             * Re exp) and has no power series.  The rewrite below read 0^x
+             * as Exp[x Log[0]] = 1 - Infinity x + ... (#151). */
+            if (!base_has_x && (is_lit_zero(base) || has_infinity(base))) return NULL;
             /* Exponent depends on x: rewrite as Exp[exp * Log[base]] and recurse. */
             Expr* log_base = mk_fn1("Log", expr_copy(base));
             Expr* prod = mk_times(expr_copy(exp), log_base);

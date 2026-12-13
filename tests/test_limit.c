@@ -1383,10 +1383,74 @@ static void test_limit_puiseux_special_and_numeric_factor(void) {
     check("Integrate[(1 - Cos[x^2])/x^3, {x, 0, Infinity}]", "1/4 Pi");
 }
 
+/* #151: a constant 0 or infinity raised to an x-dependent power is locally
+ * constant (0 / ComplexInfinity / Infinity by the sign of Re of the
+ * exponent), and an infinite constant times g(x) is the infinity in
+ * direction Sign[g].  The cascade read 0^t as Exp[t Log[0]] and Series as
+ * 1 - Infinity t + ..., so every one of these was 1 (or 0 / Infinity). */
+static void test_limit_degenerate_constant_power(void) {
+    check("Limit[0^t, t -> 0]", "Indeterminate");
+    check("Limit[0^t, t -> 0, Direction -> -1]", "0");
+    check("Limit[0^t, t -> 0, Direction -> 1]", "ComplexInfinity");
+    check("Limit[0^t, t -> 0, Direction -> \"FromAbove\"]", "0");
+    check("Limit[0^t, t -> 0, Direction -> \"FromBelow\"]", "ComplexInfinity");
+    check("Limit[0^t, t -> 0, Direction -> Reals]", "Indeterminate");
+    check("Limit[0^t, t -> 0, Direction -> Complexes]", "Indeterminate");
+    check("Limit[0^t, t -> Infinity]", "0");
+    check("Limit[0^t, t -> -Infinity]", "ComplexInfinity");
+    check("Limit[0^t, t -> -1]", "ComplexInfinity");
+    check("Limit[0^t, t -> 1]", "0");
+    check("Limit[0^(t^2), t -> 0]", "0");
+    check("Limit[0^(-t^2), t -> 0]", "ComplexInfinity");
+    check("Limit[0^(I t), t -> 0]", "Indeterminate");
+    check("Limit[0^Abs[t], t -> 0]", "0");
+    check("Limit[0^(1/t), t -> 0]", "Indeterminate");
+    check("Limit[0^(1/t), t -> 0, Direction -> 1]", "ComplexInfinity");
+    check("Limit[0^(1/t), t -> Infinity]", "0");
+    check("Limit[0^Sin[t], t -> 0, Direction -> 1]", "ComplexInfinity");
+    check("Limit[0^t + 1, t -> 0, Direction -> -1]", "1");
+    check("Limit[0^t Sin[t], t -> 0]", "Indeterminate");
+    check("Limit[(0^t)^2, t -> 0, Direction -> -1]", "0");
+    check("Limit[Log[0^t], t -> 0, Direction -> -1]", "-Infinity");
+    check("Limit[0.^t, t -> 0, Direction -> -1]", "0.0");
+    check("Limit[Infinity^t, t -> 0]", "Indeterminate");
+    check("Limit[Infinity^t, t -> 0, Direction -> -1]", "Infinity");
+    check("Limit[Infinity^t, t -> 0, Direction -> 1]", "0");
+    check("Limit[ComplexInfinity^t, t -> 0]", "Indeterminate");
+    check("Limit[Exp[t Log[0]], t -> 0]", "Indeterminate");
+    check("Limit[Exp[t Log[0]], t -> 0, Direction -> -1]", "0");
+    check("Limit[t Infinity, t -> 0, Direction -> -1]", "Infinity");
+    check("Limit[t Infinity, t -> 0, Direction -> 1]", "-Infinity");
+    /* A parameter exponent limit: the generic value c^e0; an undecided sign
+     * at a zero of the exponent stays unevaluated; an assumption decides. */
+    check("Limit[0^(x + y), x -> 0]", "0^y");
+    check("Limit[Limit[0^(x + y), x -> 0], y -> 0]", "Indeterminate");
+    check("Limit[0^(a t), t -> 0]", "Limit[0^(a t), t -> 0]");
+    check("Limit[0^(a t), t -> 0, Direction -> -1, Assumptions -> a > 0]", "0");
+    /* Complex approach: along the ray, or every direction. */
+    check("Limit[0^(t^2), t -> 0, Direction -> I]", "ComplexInfinity");
+    check("Limit[0^(t^2), t -> 0, Direction -> Complexes]", "Indeterminate");
+    check("Limit[0^(t - 1), t -> 0, Direction -> Complexes]", "ComplexInfinity");
+    /* Series has no expansion for a constant degenerate base. */
+    check("Series[0^t, {t, 0, 3}]", "Series[0^t, {t, 0, 3}]");
+    /* Unchanged: x-dependent bases still go through the log reduction. */
+    check("Limit[t^t, t -> 0, Direction -> -1]", "1");
+    check("Limit[t^(1/t), t -> 0, Direction -> -1]", "0");
+    check("Limit[(1 + 1/x)^x, x -> Infinity]", "E");
+    check("Limit[(-1)^t, t -> 0]", "1");
+    /* b(x)^(+-Infinity): locally 0 / Infinity / ComplexInfinity by |b| vs 1. */
+    check("Limit[(1 + x)^Infinity, x -> 0]", "Indeterminate");
+    check("Limit[(1 + x)^Infinity, x -> 0, Direction -> -1]", "Infinity");
+    check("Limit[(1 + x)^Infinity, x -> 0, Direction -> 1]", "0");
+    check("Limit[(1 + x^2)^Infinity, x -> 0]", "Infinity");
+    check("Limit[(1/2 + x)^Infinity, x -> 0]", "0");
+}
+
 int main(void) {
     symtab_init();
     core_init();
     TEST(test_limit_log_type_special_cut);
+    TEST(test_limit_degenerate_constant_power);
     TEST(test_limit_parametric_zero_power);
     TEST(test_limit_dominant_exact_growth);
 

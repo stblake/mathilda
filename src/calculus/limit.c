@@ -2022,6 +2022,18 @@ static Expr* log_contribution(Expr* factor) {
     return mk_fn1("Log", expr_copy(factor));
 }
 
+/* +1 / -1 for a numeric real of that sign, 0 for a numeric zero, 2 when
+ * not a numeric real (symbolic, complex, unknown).  Consumes v. */
+static int lim_numeric_sign(Expr* v) {
+    if (!v) return 2;
+    Expr* n = simp(mk_fn1("N", v));
+    int r = 2;
+    if (n && n->type == EXPR_INTEGER) r = n->data.integer > 0 ? 1 : n->data.integer < 0 ? -1 : 0;
+    else if (n && n->type == EXPR_REAL) r = n->data.real > 0 ? 1 : n->data.real < 0 ? -1 : 0;
+    if (n) expr_free(n);
+    return r;
+}
+
 /* Post-process a log-limit into a finite/zero/Infinity answer.
  * Returns NULL when the value is ambiguous (ComplexInfinity, Indeterminate). */
 static Expr* exp_of_limit(Expr* lim_log) {
@@ -4897,6 +4909,337 @@ static Expr* layer_lhopital_symbolic(Expr* f, LimitCtx* ctx) {
     return out;
 }
 
+/* ---------------------------------------------------------------------- */
+/* Layer -- degenerate constant powers and infinite constant factors       */
+/*                                                                         */
+/* A power c^e(x) whose base c is a constant 0 or infinity is not a        */
+/* continuous function of its exponent: for every exponent with Re e != 0  */
+/* it is LOCALLY CONSTANT,                                                 */
+/*     0^e        = 0 (Re e > 0),   ComplexInfinity (Re e < 0),            */
+/*     Infinity^e = Infinity (e real > 0, else ComplexInfinity for         */
+/*                  Re e > 0),      0 (Re e < 0),                          */
+/* and undefined (Indeterminate) on Re e = 0.  Likewise an infinite        */
+/* constant times g(x) is the constant infinity in direction Sign[g]       */
+/* wherever g != 0.  Nothing in the analytic cascade knows this: the       */
+/* log reduction reads 0^t as Exp[t Log[0]] = Exp[-(t Infinity)], Series   */
+/* differentiates 0^t into 1 - Infinity t + ..., and substitution meets    */
+/* 0^0 -- so Limit[0^t, t -> 0] was 1 from every direction (issue #151),   */
+/* where the answer is 0 from above, ComplexInfinity from below and        */
+/* Indeterminate two-sided.                                                */
+/*                                                                         */
+/* The layer decides the sign of Re e (of g) on the approach side, swaps   */
+/* the node for its constant value there -- which IS the function on a     */
+/* one-sided punctured neighbourhood, so the swap is exact -- and takes    */
+/* the limit of what is left.  Two-sided limits at a finite point take     */
+/* both sides and agree only if they do.  A node whose side sign cannot    */
+/* be decided stops the cascade (unevaluated): every layer below would     */
+/* read it as an ordinary analytic power and answer wrongly.  The one      */
+/* exception is a symbolic exponent limit e0 (a parameter, 0^(x + y) at    */
+/* x -> 0): the power is then c^e0 for every e0 off Re e0 = 0, the         */
+/* generic answer, as for any parameter.                                   */
+/* ---------------------------------------------------------------------- */
+
+/* An x-free constant 0 (exact or inexact) or infinity of any direction. */
+static bool dp_degenerate_const(Expr* c) {
+    return is_lit_zero(c) || is_infinity_sym(c) || is_neg_infinity(c) ||
+           is_complex_infinity(c) || is_directed_infinity(c);
+}
+
+/* An infinite factor of a product: Infinity, ComplexInfinity, or
+ * DirectedInfinity[d] (a scaled infinity is split into its factors). */
+static bool dp_infinite_factor(Expr* a) {
+    return is_infinity_sym(a) || is_complex_infinity(a) ||
+           head_is(a, SYM_DirectedInfinity);
+}
+
+/* True for c^e with c a degenerate constant and e depending on x. */
+static bool dp_is_power_node(Expr* e, Expr* x) {
+    return head_is(e, SYM_Power) && e->data.function.arg_count == 2 &&
+           free_of(e->data.function.args[0], x) &&
+           dp_degenerate_const(e->data.function.args[0]) &&
+           !free_of(e->data.function.args[1], x);
+}
+
+/* True for a product holding an infinite constant factor and a factor
+ * depending on x. */
+static bool dp_is_times_node(Expr* e, Expr* x) {
+    if (!head_is(e, SYM_Times) || free_of(e, x)) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (dp_infinite_factor(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* True for b(x)^E with E the constant Infinity or -Infinity: by |b| against
+ * 1 (and the sign of b) it is locally 0, Infinity or ComplexInfinity. */
+static bool dp_is_infexp_node(Expr* e, Expr* x) {
+    return head_is(e, SYM_Power) && e->data.function.arg_count == 2 &&
+           !free_of(e->data.function.args[0], x) &&
+           (is_infinity_sym(e->data.function.args[1]) ||
+            is_neg_infinity(e->data.function.args[1]));
+}
+
+/* The innermost degenerate node of e (borrowed), or NULL. */
+static Expr* dp_find(Expr* e, Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION || free_of(e, x)) return NULL;
+    for (size_t i = 0; i < e->data.function.arg_count; i++) {
+        Expr* n = dp_find(e->data.function.args[i], x);
+        if (n) return n;
+    }
+    if (dp_is_power_node(e, x) || dp_is_times_node(e, x) || dp_is_infexp_node(e, x)) return e;
+    return NULL;
+}
+
+/* A copy of e with every occurrence of node replaced by val (copied). */
+static Expr* dp_replace(Expr* e, Expr* node, Expr* val) {
+    if (expr_eq(e, node)) return expr_copy(val);
+    if (e->type != EXPR_FUNCTION) return expr_copy(e);
+    size_t n = e->data.function.arg_count;
+    Expr** a = (Expr**)malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) a[i] = dp_replace(e->data.function.args[i], node, val);
+    Expr* r = expr_new_function(dp_replace(e->data.function.head, node, val), a, n);
+    free(a);
+    return r;
+}
+
+/* True iff e holds the imaginary unit or a Complex literal. */
+static bool dp_has_complex(const Expr* e) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == SYM_I;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (head_is((Expr*)e, SYM_Complex)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (dp_has_complex(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* True iff e holds a symbol other than x that is not a numeric constant. */
+static bool dp_has_param(const Expr* e, const Expr* x) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL)
+        return e->data.symbol.name != x->data.symbol.name &&
+               !expr_is_numeric_quantity(e);
+    if (e->type != EXPR_FUNCTION) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (dp_has_param(e->data.function.args[i], x)) return true;
+    return false;
+}
+
+/* Re e for real x (owned), or NULL when it cannot be formed soundly: e is
+ * its own real part when it holds no imaginary unit (a parameter is then
+ * decided only through an assumption that makes it real); with an imaginary
+ * unit and no parameter, ComplexExpand under x real. */
+static Expr* dp_real_part(Expr* e, Expr* x) {
+    if (!dp_has_complex(e)) return expr_copy(e);
+    if (dp_has_param(e, x)) return NULL;
+    Expr* re = simp(mk_fn2("Refine", mk_fn1("ComplexExpand", mk_fn1("Re", expr_copy(e))),
+                           mk_fn2("Element", expr_copy(x), mk_sym("Reals"))));
+    if (re && dp_has_complex(re)) { expr_free(re); return NULL; }
+    return re;
+}
+
+/* The one-sided context of side s (+1 above, -1 below); at an infinite
+ * point the approach is already one-sided and the direction is kept. */
+static LimitCtx dp_side_ctx(LimitCtx* ctx, int s) {
+    LimitCtx sub = *ctx;
+    sub.depth += 1;
+    if (!is_divergent(ctx->point)) sub.dir = s > 0 ? LIMIT_DIR_FROMABOVE : LIMIT_DIR_FROMBELOW;
+    return sub;
+}
+
+/* Sign of a real-valued g on the approach side (+1 / -1; 0 undecided), from
+ * its leading behaviour: the first k with g / d^k tending to a nonzero
+ * constant or an infinity, d the positive infinitesimal of the approach
+ * (s (x - x0), or 1/|x| at an infinite point).  The k = 0 limit (g's own,
+ * owned) is handed back through *lim0 when lim0 is not NULL. */
+static int dp_side_sign(Expr* g, LimitCtx* ctx, int s, Expr** lim0) {
+    if (lim0) *lim0 = NULL;
+    LimitCtx sub = dp_side_ctx(ctx, s);
+    Expr* d;
+    if (is_infinity_sym(ctx->point))      d = mk_fn2("Power", expr_copy(ctx->x), mk_int(-1));
+    else if (is_neg_infinity(ctx->point)) d = mk_neg(mk_fn2("Power", expr_copy(ctx->x), mk_int(-1)));
+    else if (is_divergent(ctx->point))    return 0;
+    else d = mk_times(mk_int(s), mk_fn2("Plus", expr_copy(ctx->x), mk_neg(expr_copy(ctx->point))));
+    d = simp(d);
+    int sign = 0;
+    for (int k = 0; k <= 6; k++) {
+        Expr* q = k == 0 ? expr_copy(g)
+                         : simp(mk_times(expr_copy(g), mk_fn2("Power", expr_copy(d), mk_int(-k))));
+        Expr* c = compute_limit(q, &sub);
+        expr_free(q);
+        if (!c) break;
+        if (expr_contains(c, ctx->x)) { expr_free(c); break; }
+        if (k == 0 && lim0) *lim0 = expr_copy(c);
+        if (is_lit_zero(c)) { expr_free(c); continue; }
+        if (is_infinity_sym(c)) sign = +1;
+        else if (is_neg_infinity(c)) sign = -1;
+        else if (!is_divergent(c)) sign = literal_sign_ctx(c, ctx->assume);
+        expr_free(c);
+        break;
+    }
+    expr_free(d);
+    return sign;
+}
+
+/* x-free, finite, not a literal zero, and holding a parameter: the generic
+ * value of an exponent (or factor) limit whose sign no assumption decides. */
+static bool dp_generic_param(Expr* v, Expr* x) {
+    return v && !expr_contains(v, x) && !is_divergent(v) && !is_lit_zero(v) &&
+           dp_has_param(v, x);
+}
+
+/* The constant value of the degenerate node on side s (owned), or NULL when
+ * the side sign is undecided.  *generic is set when the value is the
+ * symbolic c^e0 / c e0 of an undecided parameter (see the section comment),
+ * which the caller holds behind a placeholder: the cascade would otherwise
+ * discard the 0^e0 husk as unresolved (lim_resolve_zero_power_husk). */
+static Expr* dp_node_value(Expr* node, LimitCtx* ctx, int s, bool* generic) {
+    *generic = false;
+    Expr* x = ctx->x;
+    if (dp_is_infexp_node(node, x)) {
+        /* b^(+-Infinity) for real b: the representative +-2 (|b| > 1) or
+         * +-1/2 (|b| < 1) raised to the same infinity has its value. */
+        Expr* b = node->data.function.args[0];
+        Expr* E = node->data.function.args[1];
+        if (dp_has_complex(b) || dp_find(b, x)) return NULL;
+        Expr* m = simp(mk_fn2("Plus", mk_fn2("Power", expr_copy(b), mk_int(2)), mk_int(-1)));
+        int sm = dp_side_sign(m, ctx, s, NULL);
+        expr_free(m);
+        if (sm == 0) return NULL;
+        bool to_inf = is_infinity_sym(E);
+        int sb = 1;
+        if ((to_inf && sm > 0) || (!to_inf && sm < 0)) {
+            sb = dp_side_sign(b, ctx, s, NULL);
+            if (sb == 0) return NULL;
+        }
+        Expr* rep = sm > 0 ? mk_int(2 * sb)
+                           : mk_fn2("Rational", mk_int(sb), mk_int(2));
+        return simp(mk_fn2("Power", simp(rep), expr_copy(E)));
+    }
+    if (head_is(node, SYM_Power)) {
+        Expr* c = node->data.function.args[0];
+        Expr* e = node->data.function.args[1];
+        if (dp_find(e, x)) return NULL;             /* nested degenerate: decline */
+        Expr* re = dp_real_part(e, x);
+        if (!re) return NULL;
+        if (is_lit_zero(re)) { expr_free(re); return mk_sym("Indeterminate"); }
+        Expr* re0 = NULL;
+        int sg = dp_side_sign(re, ctx, s, &re0);
+        expr_free(re);
+        if (sg == 0) {
+            /* A parameter exponent limit off the imaginary axis: c^e0. */
+            Expr* v = NULL;
+            if (dp_generic_param(re0, x)) {
+                LimitCtx sub = dp_side_ctx(ctx, s);
+                Expr* e0 = compute_limit(e, &sub);
+                if (dp_generic_param(e0, x)) {
+                    v = mk_fn2("Power", expr_copy(c), e0);
+                    *generic = true;
+                } else if (e0) expr_free(e0);
+            }
+            if (re0) expr_free(re0);
+            return v;
+        }
+        if (re0) expr_free(re0);
+        bool real_e = !dp_has_complex(e);
+        if (is_lit_zero(c)) {
+            if (sg < 0) return mk_sym("ComplexInfinity");
+            return c->type == EXPR_REAL ? expr_new_real(0.0) : mk_int(0);
+        }
+        if (sg < 0) return mk_int(0);
+        if (is_infinity_sym(c) && real_e) return mk_sym("Infinity");
+        return mk_sym("ComplexInfinity");
+    }
+    /* c1 ... ck g(x) with an infinite constant among the ci. */
+    size_t n = node->data.function.arg_count, nk = 0, ng = 0;
+    Expr** kf = (Expr**)malloc(n * sizeof(Expr*));
+    Expr** gf = (Expr**)malloc(n * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) {
+        Expr* a = node->data.function.args[i];
+        if (free_of(a, x)) kf[nk++] = expr_copy(a); else gf[ng++] = expr_copy(a);
+    }
+    Expr* k = expr_new_function(mk_sym("Times"), kf, nk);
+    Expr* g = simp(expr_new_function(mk_sym("Times"), gf, ng));
+    free(kf); free(gf);
+    Expr* v = NULL;
+    if (!dp_find(g, x)) {
+        /* g's own limit fixes the direction when it is not 0 (a continuous
+         * nonzero factor, or another infinity); only a vanishing g needs its
+         * side sign, and then g must be real. */
+        LimitCtx sub = dp_side_ctx(ctx, s);
+        Expr* g0 = compute_limit(g, &sub);
+        if (g0 && !expr_contains(g0, x) && !is_indeterminate(g0) && !is_lit_zero(g0)) {
+            if (!is_divergent(g0) && dp_has_param(g0, x) &&
+                literal_sign_ctx(g0, ctx->assume) == 0)
+                *generic = true;
+            v = simp(mk_times(expr_copy(k), expr_copy(g0)));
+        } else if (g0 && is_lit_zero(g0) && !dp_has_complex(g)) {
+            int sg = dp_side_sign(g, ctx, s, NULL);
+            if (sg != 0) v = simp(mk_times(expr_copy(k), mk_int(sg)));
+        }
+        if (g0) expr_free(g0);
+    }
+    expr_free(k); expr_free(g);
+    return v;
+}
+
+/* The limit from side s of f with its degenerate node swapped for its
+ * value there; NULL when undecided. */
+static Expr* dp_one_side(Expr* f, Expr* node, LimitCtx* ctx, int s) {
+    bool generic = false;
+    Expr* val = dp_node_value(node, ctx, s, &generic);
+    if (!val) return NULL;
+    Expr* ph = NULL;
+    if (generic) {
+        char name[48];
+        snprintf(name, sizeof name, "$LimitDegenerate%d$", ctx->depth);
+        ph = mk_sym(name);
+    }
+    Expr* g = simp(dp_replace(f, node, ph ? ph : val));
+    LimitCtx sub = *ctx;
+    if (!is_divergent(ctx->point)) sub.dir = s > 0 ? LIMIT_DIR_FROMABOVE : LIMIT_DIR_FROMBELOW;
+    Expr* r = compute_limit(g, &sub);
+    expr_free(g);
+    if (r && expr_contains(r, ctx->x)) { expr_free(r); r = NULL; }
+    if (r && ph) { Expr* t = subst_eval(r, ph, val); expr_free(r); r = t; }
+    if (ph) expr_free(ph);
+    expr_free(val);
+    return r;
+}
+
+/* Returns the limit, or NULL; *stop is set when f holds a degenerate node
+ * the layer could not decide, so the caller leaves the limit unevaluated. */
+static Expr* layer_degenerate_power(Expr* f, LimitCtx* ctx, bool* stop) {
+    *stop = false;
+    if (!ctx->x || ctx->x->type != EXPR_SYMBOL) return NULL;
+    Expr* node = dp_find(f, ctx->x);
+    if (!node) return NULL;
+    if (is_complex_infinity(ctx->point) || ctx->depth > LIMIT_MAX_DEPTH - 4) {
+        *stop = true;
+        return NULL;
+    }
+    Expr* r = NULL;
+    if (is_infinity_sym(ctx->point)) {
+        r = dp_one_side(f, node, ctx, -1);
+    } else if (is_neg_infinity(ctx->point)) {
+        r = dp_one_side(f, node, ctx, +1);
+    } else if (ctx->dir == LIMIT_DIR_FROMABOVE || ctx->dir == LIMIT_DIR_FROMBELOW) {
+        r = dp_one_side(f, node, ctx, ctx->dir);
+    } else {
+        /* Two-sided on the real line: both sides, Indeterminate unless they
+         * agree.  An Indeterminate side is already a proof of nonexistence. */
+        Expr* L = dp_one_side(f, node, ctx, -1);
+        Expr* R = L ? dp_one_side(f, node, ctx, +1) : NULL;
+        if (L && R) {
+            if (expr_eq(L, R)) { r = L; L = NULL; }
+            else r = mk_sym("Indeterminate");
+        }
+        if (L) expr_free(L);
+        if (R) expr_free(R);
+    }
+    if (!r) *stop = true;
+    return r;
+}
+
 /* A layer's answer that holds a 0^p husk (p symbolic; see
  * has_undecided_zero_power) is not a limit: some substitution inside the
  * layer read a parametric power at a zero of its base.  Refine under the
@@ -5014,6 +5357,17 @@ static Expr* compute_limit(Expr* f_in, LimitCtx* ctx) {
         expr_free(f);
         ctx->depth--;
         return NULL;
+    }
+
+    /* A constant 0 or infinity raised to an x-dependent power, or an
+     * infinite constant times an x-dependent factor, is locally constant off
+     * the zeros of (the real part of) its exponent / factor; every layer
+     * below would read it as analytic (#151).  Runs whatever the Method,
+     * since the remaining layers' answers on such shapes are wrong. */
+    {
+        bool dp_stop = false;
+        Expr* dp = layer_degenerate_power(f, ctx, &dp_stop);
+        if (dp || dp_stop) { expr_free(f); ctx->depth--; return dp; }
     }
 
     Expr* r = NULL;
@@ -6532,6 +6886,88 @@ static Expr* limit_preprocess(Expr* f, Expr** opts, size_t nopts) {
     return cur;
 }
 
+/* The limit of f along the ray x = a + d s, s -> 0+ (NULL if undecided). */
+static Expr* dp_ray_limit(Expr* f, Expr* x, Expr* point, Expr* d, int method,
+                          const AssumeCtx* actx) {
+    Expr* s = mk_sym("$LimitRay$");
+    Expr* xs = simp(mk_fn2("Plus", expr_copy(point), mk_times(expr_copy(d), expr_copy(s))));
+    Expr* g = subst_eval(f, x, xs);
+    expr_free(xs);
+    Expr* zero = mk_int(0);
+    LimitCtx ctx = { s, zero, LIMIT_DIR_FROMABOVE, 0, method, actx };
+    Expr* r = compute_limit(g, &ctx);
+    expr_free(g);
+    if (r && expr_contains(r, s)) { expr_free(r); r = NULL; }
+    expr_free(zero); expr_free(s);
+    return r;
+}
+
+/* True when every degenerate node of f is constant on a whole complex
+ * neighbourhood of the point: a power whose exponent has a numeric value
+ * with nonzero real part there, or an infinite constant times a factor with
+ * a finite nonzero numeric value there. */
+static bool dp_all_locally_constant(Expr* e, Expr* x, Expr* point) {
+    if (!e || e->type != EXPR_FUNCTION || free_of(e, x)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!dp_all_locally_constant(e->data.function.args[i], x, point)) return false;
+    Expr* v = NULL;
+    if (dp_is_power_node(e, x)) {
+        Expr* e0 = subst_eval(e->data.function.args[1], x, point);
+        v = mk_fn1("Re", e0);
+    } else if (dp_is_times_node(e, x)) {
+        Expr* g = mk_int(1);
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            if (!free_of(e->data.function.args[i], x))
+                g = mk_times(g, expr_copy(e->data.function.args[i]));
+        Expr* g0 = subst_eval(g, x, point);
+        expr_free(g);
+        v = mk_fn1("Abs", g0);
+    } else if (dp_is_infexp_node(e, x)) {
+        return false;
+    } else {
+        return true;
+    }
+    Expr* vv = simp(v);
+    bool ok = !is_divergent(vv) && expr_is_numeric_quantity(vv);
+    int sg = ok ? lim_numeric_sign(expr_copy(vv)) : 2;
+    expr_free(vv);
+    return ok && (sg == 1 || sg == -1);
+}
+
+/* Direction -> I (d the direction) or Complexes (d NULL) for an f holding a
+ * degenerate constant power (layer_degenerate_power): 0^(t^2) is 0 along the
+ * real axis but ComplexInfinity along the imaginary one, so a complex
+ * approach cannot be read off the real two-sided limit.  Direction -> d is
+ * the ray a + d s.  Complexes is every direction: rays that disagree prove
+ * Indeterminate; rays that agree prove the value only when every node is
+ * locally constant on a full neighbourhood (finitely many rays cannot see a
+ * high-order zero of the exponent), and otherwise the limit is undecided. */
+static Expr* dp_complex_direction_limit(Expr* f, Expr* x, Expr* point, Expr* d,
+                                        int method, const AssumeCtx* actx) {
+    if (d) return dp_ray_limit(f, x, point, d, method, actx);
+    static const int ray_re[4] = { 1, -1, 0, 0 };
+    static const int ray_im[4] = { 0, 0, 1, -1 };
+    Expr* common = NULL;
+    for (int i = 0; i < 4; i++) {
+        Expr* di = simp(mk_fn2("Complex", mk_int(ray_re[i]), mk_int(ray_im[i])));
+        Expr* r = dp_ray_limit(f, x, point, di, method, actx);
+        expr_free(di);
+        if (r && is_indeterminate(r)) {
+            if (common) expr_free(common);
+            return r;
+        }
+        if (!r) continue;
+        if (!common) { common = r; continue; }
+        if (!expr_eq(common, r)) {
+            expr_free(common); expr_free(r);
+            return mk_sym("Indeterminate");
+        }
+        expr_free(r);
+    }
+    if (common && !dp_all_locally_constant(f, x, point)) { expr_free(common); common = NULL; }
+    return common;
+}
+
 static Expr* builtin_limit_impl(Expr* res) {
     /* Contract: the evaluator frees `res` on a non-NULL return (see
      * src/eval.c); we must not free it ourselves. Return NULL to leave
@@ -6633,6 +7069,17 @@ static Expr* builtin_limit_impl(Expr* res) {
          * routed through LIMIT_DIR_TWOSIDED for the analytic layers --
          * they mostly only affect the branch-cut post-pass below, not
          * the series / L'Hospital computation itself. */
+        /* A degenerate constant power off the real line: the side sign of
+         * Re e along the complex approach decides it, so it is taken along
+         * rays x = a + d s, s -> 0+ (see dp_complex_direction_limit). */
+        if ((dir == LIMIT_DIR_IMAGINARY || dir == LIMIT_DIR_COMPLEX) &&
+            var->type == EXPR_SYMBOL && !is_divergent(point) && free_of(point, var) &&
+            dp_find(f, var)) {
+            out = dp_complex_direction_limit(f, var, point,
+                                             dir == LIMIT_DIR_IMAGINARY ? dir_opt : NULL,
+                                             method, actx);
+            goto cleanup;
+        }
         int inner_dir = dir;
         if (inner_dir == LIMIT_DIR_IMAGINARY || inner_dir == LIMIT_DIR_COMPLEX) {
             inner_dir = LIMIT_DIR_TWOSIDED;

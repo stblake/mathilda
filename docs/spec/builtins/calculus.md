@@ -414,6 +414,22 @@ Out[8]= 4 Cos[r^2] - 4 r^2 Sin[r^2]
   differ: `Limit[Sqrt[x^2]/x, x -> 0, Direction -> 1]` = `-1`,
   `Direction -> -1` = `1`, two-sided `Indeterminate`;
   `Limit[Sqrt[1 - Cos[x]]/x, x -> 0, Direction -> 1]` = `-1/Sqrt[2]`.
+- **Constant 0 or infinity to a variable power** (#151). `c^e(x)` with `c` a
+  constant 0 or infinity is locally constant: 0 / `ComplexInfinity` for
+  `Re e > 0` / `< 0` (`Infinity^e`: `Infinity` for real `e > 0`, 0 for
+  `Re e < 0`), undefined on `Re e = 0`. Likewise an infinite constant times
+  `g(x)` is the infinity in direction `Sign[g]`, and `b(x)^(+-Infinity)` is 0,
+  `Infinity` or `ComplexInfinity` according to `|b|` against 1. A pre-pass
+  that runs before the cascade, whatever the `Method`, decides the side sign
+  and swaps the node for its value on that side. A two-sided limit takes both
+  sides. `Limit[0^t, t -> 0]` is `Indeterminate`, `Direction -> -1` gives 0,
+  `Direction -> 1` gives `ComplexInfinity`. `Limit[0^(t^2), t -> 0]` is 0,
+  `Limit[0^(I t), t -> 0]` is `Indeterminate`, and
+  `Limit[Exp[t Log[0]], t -> 0, Direction -> -1]` is 0. An undecidable sign
+  leaves `Limit` unevaluated. A symbolic exponent limit gives the generic
+  `c^e0` (`Limit[0^(x + y), x -> 0]` is `0^y`). `Direction -> I` and
+  `Complexes` are taken along rays: `Limit[0^(t^2), t -> 0, Direction ->
+  Complexes]` is `Indeterminate`.
 - **Method** restricts the internal strategy cascade to a single named
   group. `Automatic` runs the full cascade in order; a named method runs
   only that group and leaves `Limit` unevaluated if it does not apply
