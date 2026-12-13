@@ -356,6 +356,21 @@ void test_bessely_attributes() {
     ASSERT_MSG((d->attributes & ATTR_PROTECTED) != 0, "BesselY not Protected");
 }
 
+/* Review 2026-12, F4: at a negative half-integer order the connection formula
+ * (J_nu cos(nu pi) - J_-nu)/sin(nu pi) multiplied the LARGE J_nu ~ z^nu by a
+ * rounded cos(nu pi) that should be exactly 0, so a tiny argument returned
+ * the rounding residue (BesselY[-0.5, 1.*^-200] was 3.8*^64). cos/sin of nu pi
+ * now reduce nu exactly. Y_{-1/2} = J_{1/2} = Sqrt[2/(Pi z)] Sin[z];
+ * mpmath: bessely(-1.5, 1e-300) = -2.6596152026762179e-451. */
+void test_bessely_negative_order_tiny_argument() {
+    assert_eval_eq("Abs[BesselY[-0.5, 1.*^-200]/(Sqrt[2/Pi] 1.*^-100) - 1] < 1.*^-14", "True", 0);
+    assert_eval_eq("Abs[BesselY[-1.5, 1.*^-300]/-2.6596152026762179*^-451 - 1] < 1.*^-14", "True", 0);
+    assert_eval_eq("Abs[N[BesselY[-1/2, 10^-100], 20]/N[Sqrt[2/Pi] 10^-50, 20] - 1] < 10^-18", "True", 0);
+    assert_eval_eq("Abs[BesselY[-0.5`30, 10^-100]/N[Sqrt[2/Pi] 10^-50, 30] - 1] < 10^-27", "True", 0);
+    assert_eval_eq("Abs[BesselY[-0.3, 1.*^-200]/-6.8909140613203185*^59 - 1] < 1.*^-14", "True", 0);
+    assert_eval_eq("BesselY[-0.5, {1.*^-200}] === {BesselY[-0.5, 1.*^-200]}", "True", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -377,6 +392,7 @@ int main() {
     TEST(test_bessely_large_order);
     TEST(test_bessely_argcount);
     TEST(test_bessely_attributes);
+    TEST(test_bessely_negative_order_tiny_argument);
 
     printf("All BesselY tests passed.\n");
     return 0;

@@ -3302,6 +3302,8 @@ In[3]:= BesselY[0, -1.0]
 Out[3]= 0.088257 + 1.5304*I
 ```
 
+Negative half-integer orders at tiny arguments: the connection formula's `cos(nu pi)`, `sin(nu pi)` reduce `nu` exactly (an exact zero at a half-integer), so the large `J_nu` term vanishes as it must: `BesselY[-0.5, 1.*^-200]` = `7.97885*^-101` (`= BesselJ[0.5, x]`), `N[BesselY[-1/2, 10^-100], 20]` = `7.9788456080286535588*^-51`.
+
 ## Hyperfactorial
 
 At a negative integer, from `H(z) = z^z H(z - 1)` and `0^0 = 1`:

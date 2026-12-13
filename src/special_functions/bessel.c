@@ -1323,6 +1323,43 @@ static void by_asymp(ncpx* Y, const ncpx* nu, const ncpx* z, mpfr_prec_t wp,
  * Both J's are summed by the shared bj_series power series; loses
  * ~ -log2|sin(nu pi)| bits near integer nu, which the caller's working
  * precision already absorbs. Output Y is init'd by the caller at prec wp. */
+/* sin(pi x), cos(pi x) for a real MPFR x with exact zeros at the integers and
+ * half-integers: x = q/2 + f with q = round(2x) and |f| <= 1/4 formed exactly
+ * (at x's own precision plus the bits of q), and only pi f rounds. */
+static void by_sincospi_real(mpfr_t s, mpfr_t c, const mpfr_t x, mpfr_prec_t wp) {
+    mpfr_prec_t xp = mpfr_get_prec(x);
+    mpfr_t q, f, pi;
+    mpfr_init2(q, xp + 2);
+    mpfr_mul_2ui(q, x, 1, MPFR_RNDN);                /* exact */
+    mpfr_rint(q, q, MPFR_RNDN);                       /* q = round(2x) */
+    mpfr_init2(f, xp + 2 + (mpfr_prec_t)(mpfr_get_exp(x) > 0 ? mpfr_get_exp(x) : 0));
+    mpfr_div_2ui(f, q, 1, MPFR_RNDN);
+    mpfr_sub(f, x, f, MPFR_RNDN);                     /* exact: |f| <= 1/4 */
+    long qm = 0;
+    if (!mpfr_zero_p(q)) {
+        mpfr_t r4; mpfr_init2(r4, xp + 2);
+        mpfr_fmod_ui(r4, q, 4, MPFR_RNDN);            /* exact, sign of q */
+        qm = mpfr_get_si(r4, MPFR_RNDN);
+        mpfr_clear(r4);
+        qm = ((qm % 4) + 4) % 4;
+    }
+    mpfr_t sf, cf;
+    mpfr_inits2(wp, sf, cf, pi, (mpfr_ptr)0);
+    if (mpfr_zero_p(f)) { mpfr_set_zero(sf, 1); mpfr_set_ui(cf, 1, MPFR_RNDN); }
+    else {
+        mpfr_const_pi(pi, MPFR_RNDN);
+        mpfr_mul(pi, pi, f, MPFR_RNDN);
+        mpfr_sin_cos(sf, cf, pi, MPFR_RNDN);
+    }
+    switch (qm) {                                     /* rotate by q pi/2 */
+        case 0:  mpfr_set(s, sf, MPFR_RNDN); mpfr_set(c, cf, MPFR_RNDN); break;
+        case 1:  mpfr_set(s, cf, MPFR_RNDN); mpfr_neg(c, sf, MPFR_RNDN); break;
+        case 2:  mpfr_neg(s, sf, MPFR_RNDN); mpfr_neg(c, cf, MPFR_RNDN); break;
+        default: mpfr_neg(s, cf, MPFR_RNDN); mpfr_set(c, sf, MPFR_RNDN); break;
+    }
+    mpfr_clears(q, f, sf, cf, pi, (mpfr_ptr)0);
+}
+
 static void by_connection(const ncpx* nu, const ncpx* z, ncpx* Y, mpfr_prec_t wp) {
     ncpx jpos, jneg, negnu, nupi, c, s, num;
     ncpx_init(&jpos, wp); ncpx_init(&jneg, wp); ncpx_init(&negnu, wp);
@@ -1335,9 +1372,19 @@ static void by_connection(const ncpx* nu, const ncpx* z, ncpx* Y, mpfr_prec_t wp
     ncpx_neg(&negnu, nu);
     bj_series(&jneg, &negnu, z, wp);      /* J_{-nu} */
 
-    ncpx_scale(&nupi, nu, pi);            /* nu pi */
-    ncpx_cos(&c, &nupi, wp);
-    ncpx_sin(&s, &nupi, wp);
+    if (mpfr_zero_p(nu->im)) {
+        /* A real order: cos(nu pi) is exactly 0 at a half-integer, where the
+         * J_nu cos(nu pi) term must vanish -- J_nu of a negative order is the
+         * LARGE solution there (~z^nu), so a rounded cos(nu pi) ~ 2^-wp left
+         * 2^-wp z^nu behind (N[BesselY[-1/2, 10^-100], 20] was 2.0*^-15,
+         * true 8.0*^-51; BUG F4). */
+        by_sincospi_real(s.re, c.re, nu->re, wp);
+        mpfr_set_zero(s.im, 1); mpfr_set_zero(c.im, 1);
+    } else {
+        ncpx_scale(&nupi, nu, pi);        /* nu pi */
+        ncpx_cos(&c, &nupi, wp);
+        ncpx_sin(&s, &nupi, wp);
+    }
 
     ncpx_mul(&num, &jpos, &c, wp);        /* J_nu cos(nu pi) */
     ncpx_sub(&num, &num, &jneg);          /* - J_{-nu} */
