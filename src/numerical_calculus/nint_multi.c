@@ -74,11 +74,17 @@ void ni_region_boundaries(const Expr* e, bool in_cond, Expr*** out,
         return;
     }
     bool cond = in_cond || hn == SYM_Boole;
-    if (cond && m == 2 && (hn == SYM_Less || hn == SYM_LessEqual ||
+    /* a relation, binary or a same-operator chain (1/4 <= r <= 1 parses to
+     * LessEqual[1/4, r, 1]): one boundary per adjacent pair, as for an
+     * Inequality below.  Missing the chain sent such a region to the generic
+     * Monte-Carlo path (61 s instead of 17 ms). */
+    if (cond && m >= 2 && (hn == SYM_Less || hn == SYM_LessEqual ||
                            hn == SYM_Greater || hn == SYM_GreaterEqual)) {
-        if (*n == *cap) { *cap = *cap ? 2 * *cap : 8; *out = realloc(*out, *cap * sizeof(Expr*)); }
-        (*out)[(*n)++] = expr_new_function(expr_new_symbol(SYM_Equal),
-            (Expr*[]){ expr_copy(e->data.function.args[0]), expr_copy(e->data.function.args[1]) }, 2);
+        for (size_t i = 0; i + 1 < m; i++) {
+            if (*n == *cap) { *cap = *cap ? 2 * *cap : 8; *out = realloc(*out, *cap * sizeof(Expr*)); }
+            (*out)[(*n)++] = expr_new_function(expr_new_symbol(SYM_Equal),
+                (Expr*[]){ expr_copy(e->data.function.args[i]), expr_copy(e->data.function.args[i + 1]) }, 2);
+        }
         return;
     }
     if (cond && hn == SYM_Inequality && m >= 3 && m % 2 == 1) {
