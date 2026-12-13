@@ -1930,6 +1930,8 @@ static void integrate_announce_incomplete(Expr* f, Expr* x, const Expr* result);
  * route behaves as before; only this message replaces Integrate::incomplete. */
 static void integrate_announce_outside_class(Expr* f, Expr* x, const Expr* result, int kind);
 static int intg_trager_outside_kind(void);
+static void integrate_announce_kind(Expr* f, Expr* x, const char* why, int kind);
+static const char* intg_failed_reason(const Expr* r);
 
 static MthLazyLoad trager_load;   /* attempt state; see mathilda_lazy_due */
 static bool trager_load_succeeded = false;
@@ -2018,6 +2020,13 @@ static Expr* integrate_trager_common(Expr* res, const char* engine) {
     if (outside)
         integrate_announce_outside_class(res->data.function.args[0],
                                          res->data.function.args[1], result, outside);
+    else if (g_integrate_pinned && intg_failed_reason(result))
+        /* the pinned method stopped with {"failed", reason} (an internal
+         * invariant, a heuristic that did not close): no verdict, so the call
+         * stays unevaluated -- say so, or Check[] would see a clean evaluation.
+         * The cascade's unpinned probe of the same symbol stays silent. */
+        integrate_announce_kind(res->data.function.args[0], res->data.function.args[1],
+                                intg_failed_reason(result), 3);
     else
         integrate_announce_incomplete(res->data.function.args[0],
                                       res->data.function.args[1], result);
@@ -5032,10 +5041,21 @@ static void intg_incomplete_message_kind(const char* fs, const char* xs, const c
                     "decides: %s.",
                     fs ? fs : "?", xs ? xs : "?", w);
     }
+    else if (kind == 3)
+        mth_message("Integrate", "tragerfail",
+                    "Method -> \"Trager\" stopped on the integrand %s in %s without an antiderivative or a "
+                    "non-elementarity certificate: %s.",
+                    fs ? fs : "?", xs ? xs : "?", why ? why : "?");
     else
         mth_message("Integrate", "incomplete",
                     "The integrand %s was not decided in %s: implementation incomplete (%s).",
                     fs ? fs : "?", xs ? xs : "?", why ? why : "?");
+}
+
+/* The message tag of an announcement kind (integrate_announce_kind): 0
+ * incomplete, 1 and 2 tragerclass, 3 tragerfail. */
+static const char* intg_incomplete_kind_tag(int kind) {
+    return kind == 3 ? "tragerfail" : kind ? "tragerclass" : "incomplete";
 }
 
 static void intg_incomplete_message(const char* fs, const char* xs, const char* why) {
@@ -5459,6 +5479,18 @@ static const char* intg_failure_reason(const Expr* r) {
     return a1->type == EXPR_STRING ? a1->data.string : "unspecified";
 }
 
+/* The reason string of a {"failed", reason} method result (no verdict), or
+ * NULL (borrowed from `r`). */
+static const char* intg_failed_reason(const Expr* r) {
+    if (!r || r->type != EXPR_FUNCTION || r->data.function.head->type != EXPR_SYMBOL
+        || r->data.function.head->data.symbol.name != SYM_List
+        || r->data.function.arg_count < 2) return NULL;
+    const Expr* a0 = r->data.function.args[0];
+    const Expr* a1 = r->data.function.args[1];
+    if (a0->type != EXPR_STRING || strcmp(a0->data.string, "failed") != 0) return NULL;
+    return a1->type == EXPR_STRING ? a1->data.string : "unspecified";
+}
+
 /* Trager`TragerOutsideClass[] after a Trager call: 1 ("Bronstein": a
  * transcendental integrand), 2 ("plain": not an algebraic function), 0
  * otherwise.  Read only when the call returned a failure list. */
@@ -5487,7 +5519,7 @@ static void integrate_announce_kind(Expr* f, Expr* x, const char* why, int kind)
     if (g_integrate_quiet != 0) return;
     if (g_integrate_depth == 1 && g_integrate_named_f) f = g_integrate_named_f;
     if (g_integrate_depth == 1 &&
-        mth_msg_quiet_cover("Integrate", kind ? "tragerclass" : "incomplete") >= g_integrate_cascade_quiet_depth) {
+        mth_msg_quiet_cover("Integrate", intg_incomplete_kind_tag(kind)) >= g_integrate_cascade_quiet_depth) {
         /* raised under a Quiet entered inside the cascade: never held past it
          * (see integrate_announce_nonelementary) */
         char* fs = expr_to_string(f);

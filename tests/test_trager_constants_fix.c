@@ -101,6 +101,25 @@ static void test_c02_curve_constants(void) {
             " With[{r = TragerIntegrateCurve[f, {F, y}, x]}, !ListQ[r] && curveAntiderivativeQ[f, r, F, y, x]]]");
 }
 
+static void test_c11_message(void) {
+    /* a pinned failure (here the good-prime bound forced to 1 prime) leaves the
+     * integral unevaluated WITH Integrate::tragerfail, so Check fires */
+    TR_TRUE("Module[{f = 1/(2x) + (-6 + 2^(1/3) x)/(8x Sqrt[9/4 - 3 2^(1/3) x/2 - 11 2^(2/3) x^2/4 + 2x^3]), old = tragerOption[\"GoodPrimeSearchMax\"], r},"
+            " tragerOption[\"GoodPrimeSearchMax\"] = 1;"
+            " r = Check[Integrate[f, x, Method -> \"Trager\"], \"fired\"];"
+            " tragerOption[\"GoodPrimeSearchMax\"] = old; r === \"fired\"]");
+    TR_TRUE("Module[{f = 1/(2x) + (-6 + 2^(1/3) x)/(8x Sqrt[9/4 - 3 2^(1/3) x/2 - 11 2^(2/3) x^2/4 + 2x^3]), old = tragerOption[\"GoodPrimeSearchMax\"], r},"
+            " tragerOption[\"GoodPrimeSearchMax\"] = 1;"
+            " r = Check[Quiet[Integrate[f, x, Method -> \"Trager\"]], \"fired\"];"
+            " tragerOption[\"GoodPrimeSearchMax\"] = old; Head[r] === Integrate]");
+    /* the method symbol unpinned inside an Automatic frame stays quiet: the
+     * failure list comes back, no message */
+    TR_TRUE("Module[{f = 1/(2x) + (-6 + 2^(1/3) x)/(8x Sqrt[9/4 - 3 2^(1/3) x/2 - 11 2^(2/3) x^2/4 + 2x^3]), old = tragerOption[\"GoodPrimeSearchMax\"], r},"
+            " tragerOption[\"GoodPrimeSearchMax\"] = 1;"
+            " r = Check[TragerIntegrate[f, x], \"fired\"];"
+            " tragerOption[\"GoodPrimeSearchMax\"] = old; MatchQ[r, {\"failed\", _String}]]");
+}
+
 #define TF_TIMED(fn) do { clock_t c0 = clock(); fn(); \
     fprintf(stderr, "  %-34s %6.2f s\n", #fn, (double)(clock() - c0) / CLOCKS_PER_SEC); } while (0)
 
@@ -114,6 +133,7 @@ int main(int argc, char** argv) {
         TF_TIMED(test_c01_canonical_generators);
         TF_TIMED(test_c01_reproducers);
         TF_TIMED(test_c01_noncanonical_field);
+        TF_TIMED(test_c11_message);
     }
     if (all || strcmp(g, "curves") == 0) {
         TF_TIMED(test_c02_curve_constants);
