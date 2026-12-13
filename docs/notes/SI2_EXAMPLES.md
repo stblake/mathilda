@@ -136,6 +136,28 @@ non-elementary companion keeps its certificate, through the trace certificate
 that runs before the logarithmic part, in 0.7 s:
 $\int dx/((x-2)y)$ on $y^4 - 2ay^2 + a^2 = x^3 + 1$.
 
+**Status (v0.7118): the heuristic now answers by itself.** `GroebnerBasis` over
+$\mathbb{Q}(a)$ now runs by evaluation and interpolation
+(`src/poly/gb_ratfun.c`):
+1. Compute the reduced lex basis at random points $a = a_i$ modulo 62-bit primes.
+2. Discard unlucky points, whose leading monomials disagree with the majority.
+3. Rebuild every coefficient as a rational function of $a$.
+4. Lift by CRT and rational reconstruction.
+5. Certify the candidate exactly over $\mathbb{Q}(a)$. Every S-pair and every
+   input must reduce to 0, and the reverse inclusion comes from a dimension
+   bound or a certified DRL basis of the homogenised ideal.
+
+For $(y^2-a)^2 = x^3+1$ the first basis went from more than 90 s to 0.008 s:
+
+$$\{Z - 1,\ y^4 + y^3 - 2ay^2 + a^2 - 1,\ x + y\}.$$
+
+With Trager's fallback switched off, Kauers alone gives the three answers above
+in 0.32 s, 0.06 s and 0.09 s. The book can therefore tell the story in two
+stages:
+- first the failure of naive coefficient arithmetic in $\mathbb{Q}(a)$;
+- then the modular-interpolation fix, which is this entry's exercise carried
+  out and certified.
+
 Source: `docs/notes/TRAGER_PARAMETERS.md` §29; tests in
 `tests/test_trager_param_round5.c` (group `kauers`).
 
