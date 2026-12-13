@@ -1396,7 +1396,9 @@ Exact real constants are Floor of the exact quotient: `Quotient[Pi, 1]` is 3,
 
 **Large operands (review 2, W23 and section 5 item 13).** The complex `Quotient` converts
 each rounded part through GMP, so `Quotient[1.*^300 + I, 1 + I]` is an exact big
-integer, not an undefined `double -> int64` cast. The three-argument machine `Mod`
+integer, not an undefined `double -> int64` cast; with exact Gaussian operands the
+quotient is computed exactly in rationals (`Quotient[2^63 - 1 + I, 1 + I]` is
+`2^62 - (2^62 - 1) I`, which the double path rounded to `2^62 - 2^62 I`). The three-argument machine `Mod`
 uses the two-argument kernel (`d + Mod[m - d, n]`), not `m - n Floor[m/n]`, which
 collapsed to 0 once `|m/n|` passed `2^53`.
 

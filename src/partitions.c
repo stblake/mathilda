@@ -42,6 +42,7 @@
 #include <math.h>
 #include <gmp.h>
 #include "message.h"   /* mth_message: Quiet/Check funnel */
+#include "checked_alloc.h" /* mth_exact_result_bits_ok */
 #ifdef USE_MPFR
 #include <mpfr.h>
 #endif
@@ -1486,6 +1487,11 @@ static Expr* partitions_scalar(bool distinct, Expr* res) {
         return expr_new_integer(v);
     /* The engines index by unsigned long, 32 bits on LLP64 Windows. */
     if ((uint64_t)n > (uint64_t)ULONG_MAX) return NULL;
+    /* log2 p(n) ~ Pi Sqrt[2n/3] / Log[2] (q(n): Pi Sqrt[n/3] / Log[2]): past the
+     * exact-result cap of the combinatorial heads the call stays symbolic
+     * (PartitionsP[2^63 - 1], 1.4 GB of digits, ran until killed). */
+    if (!mth_exact_result_bits_ok(M_PI * sqrt((distinct ? 1.0 : 2.0) * (double)n / 3.0) / log(2.0)))
+        return NULL;
     mpz_t out;
     mpz_init(out);
     if (partitions_count(distinct, n, out) != 0) { mpz_clear(out); return NULL; }

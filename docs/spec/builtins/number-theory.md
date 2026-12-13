@@ -1545,7 +1545,8 @@ Out[3]= 6927233917602120527467409170319882882996950147283323368445315320451
 **Large n (review 2, F11/H6).** Past the table, `p(n)` is FLINT's Hardy-Ramanujan-Rademacher
 evaluation (`partitions_fmpz_ui`) when FLINT is linked: `PartitionsP[10^10]` takes about a
 second and `PartitionsP[10^11]` a few, where the previous engine ran past 40 s.
-`PartitionsQ` keeps its Hagis series.
+`PartitionsQ` keeps its Hagis series. Past the exact-result cap of the combinatorial
+heads (`2^31` bits of answer, `n` near `3.4*10^17`) both stay symbolic.
 
 ## PartitionsQ
 

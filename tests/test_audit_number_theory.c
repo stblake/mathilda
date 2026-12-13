@@ -178,10 +178,16 @@ static void test_review2_number_theory_sizes(void) {
     audit_true("R2-F11", "PartitionsP[10^5] == PartitionsP[10^5]");
     audit_chk("R2-F11", "Mod[PartitionsP[10^10], 10^20]", "91181500460979179539");
     audit_chk("R2-F11", "PartitionsP[1000]", "24061467864032622473692149727991");
+    audit_chk("R2-F11", "PartitionsP[9223372036854775807]", "PartitionsP[9223372036854775807]");
     /* W23: a complex Quotient far outside int64 is an exact big integer. */
     audit_true("R2-W23", "Quotient[1.*^300 + I, 1 + I] == Quotient[1.*^300, 1 + I]");
     audit_true("R2-W23", "Re[Quotient[1.*^300 + I, 1 + I]] > 10^299 && Head[Re[Quotient[1.*^300 + I, 1 + I]]] === Integer");
     audit_chk("R2-W23", "Quotient[5 + 3 I, 2]", "2 + 2*I");
+    /* exact Gaussian operands are divided exactly, not through doubles */
+    audit_chk("R2-W23", "Quotient[9223372036854775807 + I, 1 + I]", "4611686018427387904 - 4611686018427387903*I");
+    audit_chk("R2-W23", "Quotient[10^30 + 7 I, 3 - 2 I, 1/2]",
+              "230769230769230769230769230768 + 153846153846153846153846153848*I");
+    audit_true("R2-W23", "Module[{m = 10^30 + 7 I, n = 3 - 2 I}, Abs[m - n Quotient[m, n]] < Abs[n]]");
     /* Section 5 item 13: the 3-argument machine Mod uses the 2-argument one. */
     audit_chk("R2-5.13", "Mod[10.^20 + 7, 3, 1]", "2.0");
     audit_chk("R2-5.13", "Mod[7.5, 2, 1]", "1.5");

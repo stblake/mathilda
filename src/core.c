@@ -5151,6 +5151,67 @@ static bool get_numeric_as_complex(Expr* e, Cplx* out) {
     return false;
 }
 
+/* An exact real or Gaussian rational (Integer, BigInt, Rational, or Complex of
+ * those) as re + im I in mpq (both initialised on true; nothing on false). */
+static bool quot_exact_parts(const Expr* e, mpq_t re, mpq_t im) {
+    Expr *r, *i;
+    if (is_complex((Expr*)e, &r, &i)) {
+        if (!is_rational_like(r) || !is_rational_like(i)) return false;
+        if (!mod_quot_expr_to_mpq(r, re)) { mpq_clear(re); return false; }
+        if (!mod_quot_expr_to_mpq(i, im)) { mpq_clears(re, im, NULL); return false; }
+        return true;
+    }
+    if (!is_rational_like(e)) return false;
+    if (!mod_quot_expr_to_mpq(e, re)) { mpq_clear(re); return false; }
+    mpq_init(im);
+    return true;
+}
+
+/* The nearest integer to x, ties to even (Round[]'s rule). */
+static void quot_round_half_even_mpq(mpz_t out, const mpq_t x) {
+    mpq_t t;
+    mpq_init(t);
+    mpq_set_ui(t, 1, 2);
+    mpq_add(t, t, x);                                   /* x + 1/2 */
+    mpz_fdiv_q(out, mpq_numref(t), mpq_denref(t));      /* floor */
+    if (mpz_cmp_ui(mpq_denref(t), 1) == 0 && mpz_odd_p(out))
+        mpz_sub_ui(out, out, 1);                        /* a tie: the even one */
+    mpq_clear(t);
+}
+
+/* Quotient[m, n, d] for exact Gaussian operands: the Gaussian integer nearest
+ * (m - d)/n, each part rounded half to even as the machine path does.  NULL
+ * when an operand is inexact or n is 0. */
+static Expr* quot_gaussian_exact(const Expr* m_e, const Expr* n_e, const Expr* d_e) {
+    mpq_t mr, mi, nr, ni, dr, di, t, u, den;
+    if (!quot_exact_parts(m_e, mr, mi)) return NULL;
+    if (!quot_exact_parts(n_e, nr, ni)) { mpq_clears(mr, mi, NULL); return NULL; }
+    if (d_e) {
+        if (!quot_exact_parts(d_e, dr, di)) { mpq_clears(mr, mi, nr, ni, NULL); return NULL; }
+    } else {
+        mpq_inits(dr, di, NULL);
+    }
+    Expr* out = NULL;
+    mpq_inits(t, u, den, NULL);
+    mpq_mul(den, nr, nr); mpq_mul(t, ni, ni); mpq_add(den, den, t);   /* |n|^2 */
+    if (mpq_sgn(den) != 0) {
+        mpq_sub(mr, mr, dr); mpq_sub(mi, mi, di);                     /* w = m - d */
+        mpz_t qr, qi;
+        mpz_inits(qr, qi, NULL);
+        /* w conj(n) / |n|^2 = (wr nr + wi ni + I (wi nr - wr ni)) / |n|^2 */
+        mpq_mul(t, mr, nr); mpq_mul(u, mi, ni); mpq_add(t, t, u); mpq_div(t, t, den);
+        quot_round_half_even_mpq(qr, t);
+        mpq_mul(t, mi, nr); mpq_mul(u, mr, ni); mpq_sub(t, t, u); mpq_div(t, t, den);
+        quot_round_half_even_mpq(qi, t);
+        Expr* re = expr_bigint_normalize(expr_new_bigint_from_mpz(qr));
+        if (mpz_sgn(qi) == 0) out = re;
+        else out = make_complex(re, expr_bigint_normalize(expr_new_bigint_from_mpz(qi)));
+        mpz_clears(qr, qi, NULL);
+    }
+    mpq_clears(mr, mi, nr, ni, dr, di, t, u, den, NULL);
+    return out;
+}
+
 /* An integer-valued double (a floored or rounded quotient) as an exact
  * Integer, or a BigInt past the int64 range: a plain (int64_t) cast of a value
  * outside [-2^63, 2^63) is undefined behaviour.  The double is an integer, so
@@ -5196,6 +5257,10 @@ Expr* builtin_quotient(Expr* res) {
     bool is_d_complex = d_expr ? is_complex(d_expr, NULL, NULL) : false;
 
     if (is_m_complex || is_n_complex || is_d_complex) {
+        /* Exact Gaussian operands: the quotient exactly (a double path lost
+         * the low bits: Quotient[2^63 - 1 + I, 1 + I] was 2^62 - 2^62 I). */
+        Expr* exact = quot_gaussian_exact(m_expr, n_expr, d_expr);
+        if (exact) return exact;
         Cplx m, n, d = {0.0, 0.0};
         if (!get_numeric_as_complex(m_expr, &m) || !get_numeric_as_complex(n_expr, &n)) return NULL;
         if (d_expr && !get_numeric_as_complex(d_expr, &d)) return NULL;
