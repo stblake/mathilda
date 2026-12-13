@@ -50,6 +50,7 @@
 #include "arithmetic.h"
 #include "sym_names.h"
 #include "print.h"
+#include "parse.h"     /* the RootSum expansion rule of nl_jump_corrected */
 #include "message.h"   /* mth_message: Quiet/Check funnel */
 #include "limit.h"     /* limit_head_has_finite_cut_at_infinity */
 #include "numeric.h"
@@ -61,6 +62,9 @@
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 
 /* -------------------------------------------------------------------------
  * Small expression-construction / evaluation helpers.
@@ -1533,6 +1537,265 @@ static bool nl_has_exp_polylog(const Expr* F, const Expr* x) {
     return false;
 }
 
+/* -------------------------------------------------------------------------
+ * Jump correction of a pinned Trager antiderivative (fix C17).
+ * -------------------------------------------------------------------------
+ * Trager's answer is an exact antiderivative on the curve: D[F] = f wherever
+ * F is differentiable.  On the real line its ArcTan and Log terms can still
+ * jump -- an ArcTan[u] term by +-Pi c where u passes through a pole, a Log[g]
+ * term by 2 Pi I c where g crosses the negative real axis, an ArcTan of a
+ * complex argument where it crosses its cut -- so F(b) - F(a) misses those
+ * jumps, and the continuity cross-check (rightly) refuses the value.  The
+ * fundamental theorem holds on each interval where F is continuous, so
+ *
+ *     Int_a^b f = F(b-) - F(a+) - Sum_{jumps t} (F(t+) - F(t-)).
+ *
+ * The jumps are found numerically: on each piece between the breakpoints the
+ * driver already uses (poles of f, cuts of F), a grid compares the increment
+ * of F over each cell with a Simpson estimate of the integral of f; a cell
+ * whose discrepancy survives bisection down to a width of 1e-13 holds a jump.
+ * The VALUE of each jump is exact, not numeric: every top-level term
+ * T = c h(x) of F (c free of x) jumps by an integer combination of c Pi and
+ * c Pi I (an inverse tangent by c Pi, a logarithm by 2 c Pi I, an inverse
+ * hyperbolic tangent by c Pi I), so its numeric jump divided by c Pi is a
+ * Gaussian integer, read off by rounding with a 1e-6 margin -- and refused
+ * when it is not one (a term whose jump is not of that form, x Log[g], a
+ * radical crossing its cut).  The corrected value then still has to pass the
+ * driver's NIntegrate cross-check.  Pinned Trager only: elsewhere the
+ * existing decline stands. */
+
+/* F at the machine real xv as a complex double. */
+static bool nl_cplx_at(Expr* F, Expr* x, double xv, double* re, double* im) {
+    Expr* sub = eval_take(mk_fn1("Quiet", mk_fn2("ReplaceAll", expr_copy(F),
+                                 mk_fn2("Rule", expr_copy(x), expr_new_real(xv)))));
+    bool ok = sub && nl_complex_double(sub, re, im);
+    if (sub) expr_free(sub);
+    return ok;
+}
+
+/* The discrepancy (F(v) - F(u)) - Simpson[f, u, v] as a complex double. */
+static bool nl_cell_disc(Expr* F, Expr* f, Expr* x, double u, double v,
+                         double* dre, double* dim) {
+    double fur, fui, fmr, fmi, fvr, fvi, Fur, Fui, Fvr, Fvi;
+    double m = 0.5 * (u + v), h = v - u;
+    if (!nl_cplx_at(f, x, u, &fur, &fui) || !nl_cplx_at(f, x, m, &fmr, &fmi) ||
+        !nl_cplx_at(f, x, v, &fvr, &fvi) || !nl_cplx_at(F, x, u, &Fur, &Fui) ||
+        !nl_cplx_at(F, x, v, &Fvr, &Fvi)) return false;
+    *dre = (Fvr - Fur) - h * (fur + 4.0 * fmr + fvr) / 6.0;
+    *dim = (Fvi - Fui) - h * (fui + 4.0 * fmi + fvi) / 6.0;
+    return true;
+}
+
+/* The exact jump of F across the cell [u, v] (width ~1e-13): the sum over the
+ * top-level terms c h of F of c Pi k, k the Gaussian integer the term's numeric
+ * jump divided by c Pi rounds to.  NULL when a term's jump is not of that form
+ * or the terms do not account for the whole numeric jump (Jre, Jim). */
+/* The additive terms of t times coef (consumed), with x-free factors
+ * distributed over sums: 1/3 (a ArcTan[u] + b Log[g]) gives the terms
+ * a/3 ArcTan[u] and b/3 Log[g], each of the c h(x) form nl_exact_jump values.
+ * Appended (unevaluated Times) to *v. */
+static void nl_split_terms(Expr* t, Expr* x, Expr* coef, Expr*** v, size_t* n, size_t* cap) {
+    if (head_name_is(t, "Plus")) {
+        for (size_t i = 0; i < t->data.function.arg_count; i++)
+            nl_split_terms(t->data.function.args[i], x, expr_copy(coef), v, n, cap);
+        expr_free(coef);
+        return;
+    }
+    if (head_name_is(t, "Times")) {
+        size_t nf = t->data.function.arg_count, ndep = 0;
+        Expr* dep = NULL;
+        for (size_t k = 0; k < nf; k++)
+            if (contains_symbol(t->data.function.args[k], x)) { ndep++; dep = t->data.function.args[k]; }
+        if (ndep == 1 && head_name_is(dep, "Plus")) {
+            Expr** cf = malloc((nf + 1) * sizeof(Expr*));
+            size_t nc = 0;
+            cf[nc++] = coef;
+            for (size_t k = 0; k < nf; k++)
+                if (t->data.function.args[k] != dep) cf[nc++] = expr_copy(t->data.function.args[k]);
+            Expr* c2 = expr_new_function(mk_sym("Times"), cf, nc);
+            free(cf);
+            nl_split_terms(dep, x, c2, v, n, cap);
+            return;
+        }
+    }
+    if (*n == *cap) { *cap = *cap ? 2 * *cap : 16; *v = realloc(*v, *cap * sizeof(Expr*)); }
+    (*v)[(*n)++] = mk_fn2("Times", coef, expr_copy(t));
+}
+
+static Expr* nl_exact_jump(Expr* F, Expr* x, double u, double v, double Jre, double Jim) {
+    bool plus = head_name_is(F, "Plus");
+    size_t nt = plus ? F->data.function.arg_count : 1;
+    Expr** parts = malloc((nt ? nt : 1) * sizeof(Expr*));
+    size_t np = 0;
+    double sre = 0.0, sim = 0.0;
+    bool ok = true;
+    for (size_t i = 0; i < nt && ok; i++) {
+        Expr* t = plus ? F->data.function.args[i] : F;
+        if (!contains_symbol(t, x)) continue;
+        double ur, ui, vr, vi;
+        if (!nl_cplx_at(t, x, u, &ur, &ui) || !nl_cplx_at(t, x, v, &vr, &vi)) { ok = false; break; }
+        double dr = vr - ur, di = vi - ui;
+        if (hypot(dr, di) <= 1e-7 * (1.0 + hypot(Jre, Jim))) continue;   /* continuous */
+        /* c: the x-free factors of the term */
+        Expr* c;
+        if (head_name_is(t, "Times")) {
+            size_t nf = t->data.function.arg_count;
+            Expr** cf = malloc((nf ? nf : 1) * sizeof(Expr*));
+            size_t nc = 0;
+            for (size_t k = 0; k < nf; k++)
+                if (!contains_symbol(t->data.function.args[k], x))
+                    cf[nc++] = expr_copy(t->data.function.args[k]);
+            c = eval_take(expr_new_function(mk_sym("Times"), cf, nc));
+            free(cf);
+        } else {
+            c = expr_new_integer(1);
+        }
+        double cr, ci;
+        if (!c || !nl_complex_double(c, &cr, &ci) || hypot(cr, ci) == 0.0) {
+            if (c) expr_free(c);
+            ok = false; break;
+        }
+        /* k = (dr + I di) / (c Pi) */
+        double den = (cr * cr + ci * ci) * M_PI;
+        double kr = (dr * cr + di * ci) / den, ki = (di * cr - dr * ci) / den;
+        double rr = nearbyint(kr), ri = nearbyint(ki);
+        if (fabs(kr - rr) > 1e-6 || fabs(ki - ri) > 1e-6 || (rr == 0.0 && ri == 0.0) ||
+            fabs(rr) > 1e6 || fabs(ri) > 1e6) {
+            expr_free(c);
+            ok = false; break;
+        }
+        sre += M_PI * (cr * rr - ci * ri);
+        sim += M_PI * (cr * ri + ci * rr);
+        parts[np++] = mk_fn3("Times", c, mk_sym("Pi"),
+                             mk_fn2("Complex", expr_new_integer((int64_t)rr),
+                                    expr_new_integer((int64_t)ri)));
+    }
+    if (ok && (np == 0 || hypot(sre - Jre, sim - Jim) > 1e-6 * (1.0 + hypot(Jre, Jim))))
+        ok = false;
+    if (!ok) {
+        for (size_t i = 0; i < np; i++) expr_free(parts[i]);
+        free(parts);
+        return NULL;
+    }
+    Expr* r = eval_take(expr_new_function(mk_sym("Plus"), parts, np));
+    free(parts);
+    return r;
+}
+
+#define NL_JUMP_GRID 192
+#define NL_JUMP_MAX 24
+
+/* Find the jumps of F inside (l, r) and add their exact values to *acc
+ * (owned).  depth bounds the recursion on a cell's remainder after one jump
+ * is taken out of it.  False when a jump cannot be valued exactly or F/f is
+ * not numeric on the grid. */
+static bool nl_scan_jumps(Expr* F, Expr* f, Expr* x, double l, double r,
+                          Expr** acc, int* njumps, int depth) {
+    if (!(r > l) || depth > 3) return depth <= 3;
+    double span = r - l;
+    double* t = malloc((NL_JUMP_GRID + 1) * sizeof(double));
+    for (int j = 0; j <= NL_JUMP_GRID; j++) t[j] = l + span * ((double)j / NL_JUMP_GRID);
+    /* stay off the breakpoints themselves: their one-sided limits are taken
+     * exactly by the driver, and an integrable singularity there is not a jump */
+    t[0] = l + span * 1e-9;
+    t[NL_JUMP_GRID] = r - span * 1e-9;
+    bool ok = true;
+    /* F and f at the nodes and f at the cell midpoints, evaluated once: the
+     * grid pass costs 3 N + 2 evaluations, the bisection only the flagged cells */
+    double* gv = malloc((size_t)(4 * (NL_JUMP_GRID + 1) + 2 * NL_JUMP_GRID) * sizeof(double));
+    double *Fr = gv, *Fi = Fr + NL_JUMP_GRID + 1, *fr = Fi + NL_JUMP_GRID + 1,
+           *fi = fr + NL_JUMP_GRID + 1, *mr = fi + NL_JUMP_GRID + 1, *mi = mr + NL_JUMP_GRID;
+    for (int j = 0; j <= NL_JUMP_GRID && ok; j++)
+        ok = nl_cplx_at(F, x, t[j], &Fr[j], &Fi[j]) && nl_cplx_at(f, x, t[j], &fr[j], &fi[j]) &&
+             (j == NL_JUMP_GRID || nl_cplx_at(f, x, 0.5 * (t[j] + t[j + 1]), &mr[j], &mi[j]));
+    for (int j = 0; j < NL_JUMP_GRID && ok; j++) {
+        double h = t[j + 1] - t[j];
+        double dre = (Fr[j + 1] - Fr[j]) - h * (fr[j] + 4.0 * mr[j] + fr[j + 1]) / 6.0;
+        double dim = (Fi[j + 1] - Fi[j]) - h * (fi[j] + 4.0 * mi[j] + fi[j + 1]) / 6.0;
+        if (hypot(dre, dim) <= 1e-4) continue;
+        /* bisect towards the larger discrepancy */
+        double u = t[j], v = t[j + 1];
+        for (int it = 0; it < 200 && v - u > 1e-13 * (1.0 + fabs(u)); it++) {
+            double m = 0.5 * (u + v), d1r, d1i, d2r, d2i;
+            if (!nl_cell_disc(F, f, x, u, m, &d1r, &d1i) ||
+                !nl_cell_disc(F, f, x, m, v, &d2r, &d2i)) { ok = false; break; }
+            if (hypot(d1r, d1i) >= hypot(d2r, d2i)) v = m; else u = m;
+        }
+        if (!ok) break;
+        double Fur, Fui, Fvr, Fvi;
+        if (!nl_cplx_at(F, x, u, &Fur, &Fui) || !nl_cplx_at(F, x, v, &Fvr, &Fvi)) { ok = false; break; }
+        double Jre = Fvr - Fur, Jim = Fvi - Fui;
+        if (hypot(Jre, Jim) <= 1e-4) {
+            /* the discrepancy vanished as the cell shrank: a steep but
+             * continuous F (or an integrable endpoint singularity) */
+            continue;
+        }
+        if (++*njumps > NL_JUMP_MAX) { ok = false; break; }
+        Expr* jv = nl_exact_jump(F, x, u, v, Jre, Jim);
+        if (!jv) { ok = false; break; }
+        *acc = eval_take(mk_fn2("Plus", *acc, jv));
+        /* a second jump in the same cell: the rest of the cell again */
+        if (hypot(dre - Jre, dim - Jim) > 1e-4 * (1.0 + hypot(Jre, Jim))) {
+            if (!nl_scan_jumps(F, f, x, t[j], u, acc, njumps, depth + 1) ||
+                !nl_scan_jumps(F, f, x, v, t[j + 1], acc, njumps, depth + 1)) { ok = false; break; }
+        }
+    }
+    free(gv);
+    free(t);
+    return ok;
+}
+
+/* total - (the exact jumps of F inside the pieces between consecutive
+ * breakpoints bpv[0..nbp-1], a sorted list of finite reals).  NULL when a jump
+ * cannot be valued exactly or none is found (nothing to correct). */
+static Expr* nl_jump_corrected(Expr* F, Expr* f, Expr* x, const double* bpv,
+                               size_t nbp, Expr* total) {
+    Expr* acc = expr_new_integer(0);
+    int njumps = 0;
+    bool ok = true;
+    arith_warnings_mute_push();
+    unsigned long fired = mth_msg_fired_count();
+    /* A RootSum[p, c(#) Log[u(#, x)] &] term jumps root by root: written out
+     * as Sum c(r_k) Log[u(r_k, x)] over the Root objects r_k = Root[p, k],
+     * each term is again c Log with c free of x, and its jump c Pi k is exact
+     * in the Root object.  (The pattern variables live in a private context,
+     * so a user symbol of the same name is never captured.) */
+    Expr* Fx = NULL;
+    if (contains_head(F, "RootSum")) {
+        Expr* rule = parse_expression(
+            "RootSum[Integrate`NLPrivate`p_, Integrate`NLPrivate`g_] :> "
+            "Sum[Integrate`NLPrivate`g[Root[Integrate`NLPrivate`p, Integrate`NLPrivate`k]], "
+            "{Integrate`NLPrivate`k, Exponent[Integrate`NLPrivate`p[Integrate`NLPrivate`z], "
+            "Integrate`NLPrivate`z]}]");
+        if (rule) Fx = eval_take(mk_fn2("ReplaceAll", expr_copy(F), rule));
+    } else {
+        Fx = expr_copy(F);
+    }
+    if (!Fx || contains_head(Fx, "RootSum")) ok = false;
+    if (ok) {
+        /* x-free factors distributed over the sums they multiply */
+        Expr** tv = NULL;
+        size_t nt = 0, cap = 0;
+        nl_split_terms(Fx, x, expr_new_integer(1), &tv, &nt, &cap);
+        expr_free(Fx);
+        Fx = eval_take(expr_new_function(mk_sym("Plus"), tv, nt));
+        free(tv);
+        if (!Fx) ok = false;
+    }
+    for (size_t i = 0; i + 1 < nbp && ok; i++)
+        ok = nl_scan_jumps(Fx, f, x, bpv[i], bpv[i + 1], &acc, &njumps, 0);
+    if (Fx) expr_free(Fx);
+    mth_msg_fired_restore(fired);
+    arith_warnings_mute_pop();
+    if (!ok || njumps == 0) { expr_free(acc); return NULL; }
+    return eval_take(mk_fn2("Plus", expr_copy(total), mk_fn2("Times", expr_new_integer(-1), acc)));
+}
+
+/* Method -> "Trager" or "TragerKauers". */
+static bool nl_method_is_trager(const char* method) {
+    return method && (strcmp(method, "Trager") == 0 || strcmp(method, "TragerKauers") == 0);
+}
+
 Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
                                       const char* method, bool principal_value,
                                       Expr* assumptions) {
@@ -1577,7 +1840,22 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
      * Cos[x/2] inside a Weierstrass ArcTan[Tan[x/2]]), which are not
      * discontinuities of F -- that is handled by the continuity guard below. */
     PoleSet poles; poleset_init(&poles);
-    nl_collect_poles(f, x, a, b, &poles, assumptions);
+    {
+        /* Surd[u, n] vanishes exactly where u^(1/n) does, and Solve places the
+         * zeros of the principal radical but not of Surd: the poles are
+         * located on the principal reading (fix C17: the branch point x = -1
+         * of 1/Surd[x^3 + 1, 3] is a breakpoint, not an undecided pole). */
+        Expr* fp = f;
+        if (contains_head(f, "Surd")) {
+            Expr* rule = parse_expression(
+                "Surd[Integrate`NLPrivate`u_, Integrate`NLPrivate`n_Integer] :> "
+                "Integrate`NLPrivate`u^(1/Integrate`NLPrivate`n)");
+            fp = rule ? eval_take(mk_fn2("ReplaceAll", expr_copy(f), rule)) : NULL;
+            if (!fp) fp = f;
+        }
+        nl_collect_poles(fp, x, a, b, &poles, assumptions);
+        if (fp != f) expr_free(fp);
+    }
     bool force_validate = false;
     if (poles.undecidable) {
         /* Solve could not place the poles symbolically.  Try to settle it
@@ -1660,6 +1938,20 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
                 bp_cut[i + 1] = true;
     }
     bp[nbp - 1] = b;                            /* borrowed */
+    /* The breakpoints as machine reals, for the jump correction of a pinned
+     * Trager antiderivative (nl_jump_corrected): finite numeric bounds and
+     * numeric poles only. */
+    double* bpv = NULL;
+    {
+        double av0, bv0;
+        if (nl_method_is_trager(method) && !poles.symbolic &&
+            nl_numeric(a, &av0) == 1 && nl_numeric(b, &bv0) == 1 && av0 < bv0) {
+            bpv = malloc(nbp * sizeof(double));
+            bpv[0] = av0;
+            for (size_t i = 0; i < poles.n; i++) bpv[i + 1] = poles.vals[i];
+            bpv[nbp - 1] = bv0;
+        }
+    }
     /* A finite endpoint can itself sit on a cut (ArcTan[-1 + ..., -5 Sin[2x]]
      * at x = 0): there too F's value is its one-sided limit, not the principal
      * value substitution reads on the cut. */
@@ -1717,9 +2009,11 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
                       || nl_find_radical_hazard(F, x, a, b)
                       || nl_has_exp_polylog(F, x)
                       || nl_has_elliptic_head(F, x);
-    expr_free(F);
+    /* F is kept (with bpv) for the jump correction of a pinned Trager
+     * antiderivative; every return below releases both. */
+#define NL_RELEASE_F() do { expr_free(F); free(bpv); } while (0)
 
-    if (failed || !total) { if (total) expr_free(total); return NULL; }
+    if (failed || !total) { if (total) expr_free(total); NL_RELEASE_F(); return NULL; }
 
     /* 4a. Genuine divergence: an interior pole (or a boundary blow-up) leaves a
      * divergence sentinel.  Warn as Mathematica does and leave the integral
@@ -1727,6 +2021,7 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
     if (nl_is_infinite(total) || is_indeterminate_sym(total)) {
         integrate_emit_idiv(f, a, b);
         expr_free(total);
+        NL_RELEASE_F();
         return NULL;
     }
 
@@ -1737,6 +2032,7 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
         head_name_is(total, "Interval") || contains_symbol(total, x) ||
         nl_contains_singular(total) || nl_contains_zero_power(total)) {
         expr_free(total);
+        NL_RELEASE_F();
         return NULL;
     }
 
@@ -1748,21 +2044,44 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
      * so the integral actually diverges (or needs a principal value).  Tested
      * NUMERICALLY (symbolic Im[.] cannot see the CosIntegral branch); emit idiv
      * and decline rather than return the complex artifact. */
-    bool f_complex = false;
+    bool f_complex = false, jump_fixed = false;
     if (!contains_head(f, "Complex") && nl_numeric_is_complex(total)) {
         /* ...unless the integrand is itself complex inside (a, b): then the
          * value is complex legitimately, and is accepted only if it agrees with
          * a complex NIntegrate (the branch convention of the antiderivative
          * must match the integrand's on the whole interval). */
         f_complex = nl_complex_valued_inside(f, x, a, b);
-        if (!f_complex) {
+        if (!f_complex && bpv) {
+            /* a pinned Trager antiderivative of a real integrand: a Log term
+             * whose argument crosses the negative axis jumps by 2 c Pi I, which
+             * is the imaginary part, not a divergence -- the jump-corrected
+             * value, when it agrees with NIntegrate */
+            Expr* jc = nl_jump_corrected(F, f, x, bpv, nbp, total);
+            if (jc && nl_crosscheck_ok(f, x, a, b, jc)) {
+                expr_free(total);
+                total = jc;              /* on to the real form (4b'') */
+                jc = NULL;
+                jump_fixed = true;
+            }
+            if (jc) expr_free(jc);
+        }
+        if (!f_complex && !jump_fixed) {
             integrate_emit_idiv(f, a, b);
             expr_free(total);
+            NL_RELEASE_F();
             return NULL;
         }
-        if (!nl_crosscheck_complex_ok(f, x, a, b, total)) {
+        if (f_complex && !nl_crosscheck_complex_ok(f, x, a, b, total)) {
+            /* a pinned Trager antiderivative with jumps on the real line: the
+             * value with its exact jumps taken out, when that one agrees */
+            Expr* jc = bpv ? nl_jump_corrected(F, f, x, bpv, nbp, total) : NULL;
             expr_free(total);
-            return NULL;
+            if (!jc || !nl_crosscheck_complex_ok(f, x, a, b, jc)) {
+                if (jc) expr_free(jc);
+                NL_RELEASE_F();
+                return NULL;
+            }
+            total = jc;
         }
     }
 
@@ -1806,10 +2125,19 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
         double av, bv;
         bool bounds_num = nl_numeric(a, &av) && nl_numeric(b, &bv);
         if (!bounds_num || !nl_crosscheck_ok(f, x, a, b, total)) {
+            /* as in 4b': a pinned Trager antiderivative's exact jumps */
+            Expr* jc = (bounds_num && bpv) ? nl_jump_corrected(F, f, x, bpv, nbp, total) : NULL;
             expr_free(total);
-            return NULL;
+            if (!jc || !nl_crosscheck_ok(f, x, a, b, jc)) {
+                if (jc) expr_free(jc);
+                NL_RELEASE_F();
+                return NULL;
+            }
+            total = jc;
         }
     }
+    NL_RELEASE_F();
+#undef NL_RELEASE_F
     return total;
 }
 

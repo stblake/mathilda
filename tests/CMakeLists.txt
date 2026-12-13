@@ -7263,6 +7263,11 @@ add_test(NAME trager_presentation_tests COMMAND trager_presentation_tests)
 add_executable(trager_surd_tests test_trager_surd.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_surd_tests PRIVATE ../src)
 add_test(NAME trager_surd_tests COMMAND trager_surd_tests)
+# Definite integrals through a pinned Trager method (fix C17): the jumps of
+# the antiderivative on the real line taken out exactly.
+add_executable(trager_definite_tests test_trager_definite.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_definite_tests PRIVATE ../src)
+add_test(NAME trager_definite_tests COMMAND trager_definite_tests)
 
 # The trace of the algorithm (Trager`$VerboseLevel): stage headers on stdout,
 # nothing when off, the same answer at every level.

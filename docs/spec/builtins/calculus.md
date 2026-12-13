@@ -4923,6 +4923,22 @@ and a `Log` in `Surd[1 + x^3, 3]`. A certificate holds for the same function fie
 Surd to Trager (its gate admits Power radicals only), so there such an integrand stays
 unevaluated unless an earlier stage answers it.
 
+**Definite integrals (unreleased: fix C17).** `Integrate[f, {x, a, b}, Method -> "Trager"]`
+(or `"TragerKauers"`) is Newton-Leibniz on Trager's antiderivative F. F is exact on the
+curve, but its ArcTan and Log terms can jump on the real line, at a pole of an ArcTan's
+argument or where a logarithm's argument crosses the negative axis. When the driver's
+NIntegrate cross-check refuses `F(b) - F(a)`, those jumps are taken out:
+- they are located numerically, by a grid and bisection on each piece between the poles of
+  f and the cuts of F;
+- each is valued exactly as `c Pi k`, for a term `c h(x)` and a Gaussian integer k;
+- a RootSum term is written out over its Root objects first;
+- the corrected value must pass the same cross-check.
+
+`Integrate[x^(1/3)/(1 + x^2), {x, -1, 1}, Method -> "Trager"]` is a complex closed form,
+`0.84048913775570440588 + 0.48525662993421239033 I`, equal to NIntegrate to 30 digits. The
+value is complex because x^(1/3) is the principal root, complex for x < 0. With `Surd[x, 3]`
+the value is real.
+
 **The log part over the field of one residue (unreleased: Trager minimal field).** When
 the residues of the Hermite remainder generate a field larger than the field of one
 residue, the logarithmic part is built one Galois orbit at a time over `K(gamma)`,
