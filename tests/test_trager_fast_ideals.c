@@ -140,7 +140,15 @@ static void test_fixtures(void) {
     TR_TRUE("Module[{r = fiRun[fiF[2, 3]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= 2500 && FreeQ[r[[4]], RootSum | Complex]]");  /* real (a RootSum, <= 400, through v0.7067) */
     /* with symbolic alpha, beta: > 120 s over Q(alpha, beta) before, by the
      * parameter split now */
-    TR_TRUE("Module[{r = fiRun[(al x^2 + be)/((3 x^4 - 4) (x^2 + 1)^(1/4))]}, r[[3]] && r[[1]] < 60 && r[[2]] <= 4000 && FreeQ[r[[4]], RootSum | Complex]]");  /* real, leaf ~3400 (RootSums, <= 800, through v0.7067) */
+    /* The leaf count is not deterministic: the answer is al F1 + be F2 over
+     * the parameter split, and each piece's real presentation runs under CPU
+     * budgets (the same piece measured 1726 and 1930 leaves on two runs).
+     * Measured on one build (v0.7107 + C06/C14/C15): 3598, 4241, 4653, 5428,
+     * 5487 leaves on five runs (the first call of a session and repeats
+     * differ).  So the assertion is verification, no RootSum and no complex
+     * constant, and a bound of two pieces at the fixture bound (2 x 2500)
+     * plus 1000 for the combination: 6000. */
+    TR_TRUE("Module[{r = fiRun[(al x^2 + be)/((3 x^4 - 4) (x^2 + 1)^(1/4))]}, r[[3]] && r[[1]] < 60 && r[[2]] <= 6000 && FreeQ[r[[4]], RootSum | Complex]]");  /* real, leaf 3600-5500 (RootSums, <= 800, through v0.7067) */
 }
 
 #define FI_TIMED(fn) do { clock_t c0 = clock(); fn(); \
