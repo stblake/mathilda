@@ -757,6 +757,17 @@ static void test_arity(void) {
     assert_eval("EllipticPi[1, 2, 3, 4]", "EllipticPi[1, 2, 3, 4]");
 }
 
+/* Review 2026-12: F and E are quasi-periodic in phi (the integrand depends on
+ * Sin[t]^2), F[k Pi/2, m] = k K[m] and E[k Pi/2, m] = k E[m]. */
+static void test_elliptic_quarter_period_multiples(void) {
+    assert_eval_eq("EllipticF[Pi, m]", "2 EllipticK[m]", 0);
+    assert_eval_eq("EllipticF[-3 Pi/2, m]", "-3 EllipticK[m]", 0);
+    assert_eval_eq("EllipticE[Pi, m]", "2 EllipticE[m]", 0);
+    assert_eval_eq("EllipticE[Pi, 1]", "2", 0);
+    assert_eval_eq("EllipticF[Pi, 1/2] == 2 EllipticK[1/2]", "True", 0);
+    assert_eval_eq("Abs[EllipticF[3.14159265358979, 0.3] - 2 EllipticK[0.3]] < 1.*^-12", "True", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -786,6 +797,7 @@ int main(void) {
     TEST(test_cut_timing);
     TEST(test_attributes);
     TEST(test_arity);
+    TEST(test_elliptic_quarter_period_multiples);
 
     printf("All elliptic integral tests passed.\n");
     return 0;

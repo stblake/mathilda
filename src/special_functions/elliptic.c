@@ -480,6 +480,33 @@ static bool ell_is_half_pi(const Expr* e) {
     return ell_is_sym(b, "Pi");
 }
 
+/* phi an exact integer multiple k of Pi/2 (Pi/2, Pi, -Pi/2, 3 Pi, ...): sets
+ * *k. F and E are quasi-periodic in phi -- the integrand depends on Sin[t]^2,
+ * which is symmetric about every multiple of Pi/2 -- so F[k Pi/2, m] =
+ * k K[m] and E[k Pi/2, m] = k E[m] for every m (EllipticF[Pi, 1/2] =
+ * 2 EllipticK[1/2]). */
+static bool ell_half_pi_multiple(const Expr* e, int64_t* k) {
+    if (ell_is_sym(e, "Pi")) { *k = 2; return true; }
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL ||
+        e->data.function.head->data.symbol.name != SYM_Times ||
+        e->data.function.arg_count != 2 || !ell_is_sym(e->data.function.args[1], "Pi"))
+        return false;
+    int64_t n, d;
+    if (!is_rational(e->data.function.args[0], &n, &d)) return false;
+    if (d == 1 && n > -(INT64_C(1) << 61) && n < (INT64_C(1) << 61)) { *k = 2 * n; return true; }
+    if (d == 2) { *k = n; return true; }
+    return false;
+}
+
+/* k K[m] (or k E[m]) for phi = k Pi/2, evaluated; NULL when phi is not one. */
+static Expr* ell_quarter_period(const Expr* phi, const Expr* m, const char* complete) {
+    int64_t k;
+    if (!ell_half_pi_multiple(phi, &k) || k == 0) return NULL;
+    Expr* c = expr_new_function(expr_new_symbol(complete), (Expr*[]){ expr_copy((Expr*)m) }, 1);
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
+                                           (Expr*[]){ expr_new_integer(k), c }, 2));
+}
+
 /* Does any argument carry an inexact number, i.e. should we evaluate at all?
  * Exact input stays symbolic, as in Wolfram. */
 static bool ell_any_inexact(Expr* const* args, size_t n) {
@@ -744,10 +771,8 @@ Expr* builtin_ellipticf(Expr* res) {
     if (ell_is_zero(phi)) return expr_new_integer(0);           /* F[0, m] = 0 */
     if (ell_is_zero(m))   return expr_copy(phi);                /* F[phi, 0] = phi */
     if (ell_is_infinite(m)) return expr_new_integer(0);         /* F[phi, Infinity] = 0 */
-    if (ell_is_half_pi(phi)) {                                  /* F[Pi/2, m] = K[m] */
-        Expr* a[1] = { expr_copy(m) };
-        return ell_call("EllipticK", a, 1);
-    }
+    { Expr* q = ell_quarter_period(phi, m, "EllipticK");       /* F[k Pi/2, m] = k K[m] */
+      if (q) return q; }
     { Expr* o = ell_odd_in_phi("EllipticF", res->data.function.args, 2, 0);
       if (o) return o; }
     return NULL;
@@ -788,10 +813,8 @@ static Expr* elliptice_incomplete(Expr* phi, Expr* m) {
         Expr* a[1] = { expr_copy(phi) };
         return ell_call("Sin", a, 1);
     }
-    if (ell_is_half_pi(phi)) {                                  /* E[Pi/2, m] = E[m] */
-        Expr* a[1] = { expr_copy(m) };
-        return ell_call("EllipticE", a, 1);
-    }
+    { Expr* q = ell_quarter_period(phi, m, "EllipticE");       /* E[k Pi/2, m] = k E[m] */
+      if (q) return q; }
     if (ell_is_infinite(m) || ell_is_infinite(phi))
         return expr_new_symbol(SYM_ComplexInfinity);
     { Expr* o = ell_odd_in_phi("EllipticE", two, 2, 0);
