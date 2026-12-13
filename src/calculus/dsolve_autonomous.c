@@ -530,7 +530,9 @@ static Expr** ar_reduce_compute(DSolveProblem* P, int* n_out, size_t* nb_out) {
  * first-order ODE (which can cost seconds) is solved once per equation.  A NULL
  * result (not autonomous / reduced ODE did not close) is cached too. */
 #define AR_CACHE_SLOTS 8
-typedef struct { uint64_t h; int n; size_t nb; Expr** b; } ARCache;
+/* `key` is a copy of the residual: a hit needs the hash AND expr_eq, so two
+ * equations whose hashes collide never share an answer. */
+typedef struct { uint64_t h; Expr* key; int n; size_t nb; Expr** b; } ARCache;
 static ARCache ar_cache[AR_CACHE_SLOTS];
 static int ar_cache_n = 0;
 static uint64_t ar_cache_epoch = 0;
@@ -540,6 +542,7 @@ static void ar_cache_sync(void) {
     for (int i = 0; i < ar_cache_n; i++) {
         for (size_t k = 0; k < ar_cache[i].nb; k++) expr_free(ar_cache[i].b[k]);
         free(ar_cache[i].b);
+        expr_free(ar_cache[i].key);
     }
     ar_cache_n = 0; ar_cache_epoch = tid;
 }
@@ -549,7 +552,8 @@ static Expr** ar_reduce(DSolveProblem* P, int* n_out, size_t* nb_out) {
     ar_cache_sync();
     uint64_t h = expr_hash(P->eq_residuals[0]);
     int slot = -1;
-    for (int i = 0; i < ar_cache_n; i++) if (ar_cache[i].h == h) { slot = i; break; }
+    for (int i = 0; i < ar_cache_n; i++)
+        if (ar_cache[i].h == h && expr_eq(ar_cache[i].key, P->eq_residuals[0])) { slot = i; break; }
     if (slot < 0) {
         int n = 0; size_t nb = 0;
         Expr** b = ar_reduce_compute(P, &n, &nb);
@@ -557,6 +561,7 @@ static Expr** ar_reduce(DSolveProblem* P, int* n_out, size_t* nb_out) {
         if (ar_cache_n < AR_CACHE_SLOTS && !eval_abort_raised()) {
             slot = ar_cache_n++;
             ar_cache[slot].h = h; ar_cache[slot].n = n;
+            ar_cache[slot].key = expr_copy(P->eq_residuals[0]);
             ar_cache[slot].nb = b ? nb : 0; ar_cache[slot].b = b;
         } else {
             *n_out = n; *nb_out = nb;
@@ -684,14 +689,19 @@ static Expr* ar_fit_stage1(const DSolveProblem* P, Expr* pbody, int n, const cha
  * each quadrature once. */
 #define AR_QUAD_SECS 2
 #define AR_QCACHE_SLOTS 16
-typedef struct { uint64_t h; Expr* F; bool closed; } ARQCache;  /* F NULL: not verified */
+/* F NULL: not verified.  `key` is the symbolized integrand: a hit needs the hash
+ * AND expr_eq (a bare hash collision would hand back another integrand's F). */
+typedef struct { uint64_t h; Expr* key; Expr* F; bool closed; } ARQCache;
 static ARQCache ar_qcache[AR_QCACHE_SLOTS];
 static int ar_qcache_n = 0;
 static uint64_t ar_qcache_epoch = 0;
 static void ar_qcache_sync(void) {
     uint64_t tid = eval_toplevel_id();
     if (tid == ar_qcache_epoch) return;
-    for (int i = 0; i < ar_qcache_n; i++) if (ar_qcache[i].F) expr_free(ar_qcache[i].F);
+    for (int i = 0; i < ar_qcache_n; i++) {
+        if (ar_qcache[i].F) expr_free(ar_qcache[i].F);
+        expr_free(ar_qcache[i].key);
+    }
     ar_qcache_n = 0; ar_qcache_epoch = tid;
 }
 static Expr* ar_symbolize_constants(Expr* e, int n, bool forward) {
@@ -727,7 +737,7 @@ static Expr* ar_try_quadrature(const Expr* invp, const char* Ysym, int n, bool* 
     Expr* sym = ar_symbolize_constants(expr_copy((Expr*)invp), n, true);
     uint64_t h = expr_hash(sym);
     ar_qcache_sync();
-    for (int i = 0; i < ar_qcache_n; i++) if (ar_qcache[i].h == h) {
+    for (int i = 0; i < ar_qcache_n; i++) if (ar_qcache[i].h == h && expr_eq(ar_qcache[i].key, sym)) {
         expr_free(sym);
         if (closed) *closed = ar_qcache[i].closed;
         return ar_qcache[i].F ? ar_symbolize_constants(expr_copy(ar_qcache[i].F), n, false)
@@ -735,14 +745,16 @@ static Expr* ar_try_quadrature(const Expr* invp, const char* Ysym, int n, bool* 
     }
     bool cl = false;
     Expr* F = ar_try_quadrature_raw(sym, Ysym, &cl);
-    expr_free(sym);
     if (closed) *closed = cl;
     if (ar_qcache_n < AR_QCACHE_SLOTS && !eval_abort_raised()) {   /* see ar_reduce */
         ar_qcache[ar_qcache_n].h = h;
+        ar_qcache[ar_qcache_n].key = sym;
+        sym = NULL;
         ar_qcache[ar_qcache_n].F = F ? expr_copy(F) : NULL;
         ar_qcache[ar_qcache_n].closed = cl;
         ar_qcache_n++;
     }
+    if (sym) expr_free(sym);
     return F ? ar_symbolize_constants(F, n, false) : NULL;
 }
 
