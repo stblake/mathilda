@@ -12,6 +12,7 @@
 #include "expr.h"
 #include "eval.h"
 #include "sym_intern.h"
+#include "risch_util.h"   /* rt_coefficient_list */
 
 #include <stdlib.h>
 
@@ -128,14 +129,16 @@ long risch_field_degree_t(const Expr* p, const Expr* t) {
     /* Length[CoefficientList[Expand[p], t]] - 1; the empty list (p == 0) maps
      * to -1. */
     Expr* ex = rf_call1("Expand", rf_cp(p));
-    Expr* cl = rf_call2("CoefficientList", ex, rf_cp(t));
+    /* quietly: a non-polynomial p (a radical of t left by a substitution)
+     * is degree -1, not a CoefficientList::poly leaking out of Integrate */
+    Expr* cl = rt_coefficient_list(ex, rf_cp(t));
     long deg = -1;
     if (cl && cl->type == EXPR_FUNCTION &&
         cl->data.function.head->type == EXPR_SYMBOL &&
         cl->data.function.head->data.symbol.name == intern_symbol("List")) {
         deg = (long)cl->data.function.arg_count - 1;
     }
-    expr_free(cl);
+    if (cl) expr_free(cl);
     return deg;
 }
 

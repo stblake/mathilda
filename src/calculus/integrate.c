@@ -498,6 +498,87 @@ static Expr* dd_unwind_inverse_compositions(Expr* r) {
     return out;
 }
 
+/* x occurs in e. */
+static bool saw_has(const Expr* e, const Expr* x) {
+    if (expr_eq((Expr*)e, (Expr*)x)) return true;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (saw_has(e->data.function.head, x)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (saw_has(e->data.function.args[i], x)) return true;
+    return false;
+}
+/* e mentions I or a Complex number. */
+static bool saw_has_i(const Expr* e) {
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == SYM_I;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (head_is(e, SYM_Complex)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (saw_has_i(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* c Inv[Fwd[u]], u = a x + b real-linear, Inv[Fwd] one of the circular
+ * compositions ArcSin[Sin], ArcCsc[Csc] (a triangle wave of mean 0),
+ * ArcCos[Cos], ArcSec[Sec] (a triangle wave of mean Pi/2) and ArcTan[Tan],
+ * ArcCot[Cot] (a sawtooth): the antiderivative that is CONTINUOUS on the real
+ * line.  With T = ArcSin[Sin[u]] and s = Sign[Cos[u]],
+ *     Int T du = s T^2/2 + Pi^2 (1 - s)/8,
+ * locally s T^2/2 (d/du = s^2 T = T), and the constant Pi^2 (1 - s)/8 makes
+ * the pieces meet where Cos[u] = 0 and T = +-Pi/2 (also at those points, where
+ * s = 0).  ArcCos[Cos[u]] = Pi/2 + ArcSin[Sin[u - Pi/2]] is that shifted, plus
+ * Pi u/2; the sawtooth's square is continuous across its jumps, so
+ * Int ArcTan[Tan[u]] du = ArcTan[Tan[u]]^2/2.  The cascade's answer for
+ * ArcSin[Sin[x]] was right only between the jumps and off by Pi^2/4 across
+ * each (Integrate[ArcSin[Sin[x]], x] went from Pi^2/8 to -Pi^2/8 at Pi/2).
+ * NULL for anything else. */
+static Expr* try_invtrig_sawtooth(Expr* f, Expr* x) {
+    if (!f || f->type != EXPR_FUNCTION) return NULL;
+    Expr* g = NULL;
+    if (head_is(f, SYM_Times)) {
+        for (size_t i = 0; i < f->data.function.arg_count; i++)
+            if (saw_has(f->data.function.args[i], x)) {
+                if (g) return NULL;
+                g = f->data.function.args[i];
+            }
+    } else g = f;
+    if (!g || g->type != EXPR_FUNCTION || g->data.function.arg_count != 1 ||
+        g->data.function.head->type != EXPR_SYMBOL) return NULL;
+    Expr* in = g->data.function.args[0];
+    if (in->type != EXPR_FUNCTION || in->data.function.arg_count != 1 ||
+        in->data.function.head->type != EXPR_SYMBOL) return NULL;
+    const char* ho = g->data.function.head->data.symbol.name;
+    const char* hi = in->data.function.head->data.symbol.name;
+    int kind = 0;                               /* 1 sin, 2 cos, 3 tan */
+    if ((ho == SYM_ArcSin && hi == SYM_Sin) || (ho == SYM_ArcCsc && hi == SYM_Csc)) kind = 1;
+    else if ((ho == SYM_ArcCos && hi == SYM_Cos) || (ho == SYM_ArcSec && hi == SYM_Sec)) kind = 2;
+    else if ((ho == SYM_ArcTan && hi == SYM_Tan) || (ho == SYM_ArcCot && hi == SYM_Cot)) kind = 3;
+    if (!kind) return NULL;
+    Expr* u = in->data.function.args[0];
+    if (saw_has_i(u)) return NULL;
+    Expr* a = eval_and_free(expr_new_function(expr_new_symbol("D"),
+                  (Expr*[]){ expr_copy(u), expr_copy(x) }, 2));
+    bool lin = a && !saw_has(a, x) && !(a->type == EXPR_INTEGER && a->data.integer == 0);
+    if (!lin) { if (a) expr_free(a); return NULL; }
+    const char* tmpl =
+        kind == 1 ? "(Sign[Cos[Integrate`SawU]] ArcSin[Sin[Integrate`SawU]]^2/2 + "
+                    "Pi^2 (1 - Sign[Cos[Integrate`SawU]])/8)/Integrate`SawA"
+      : kind == 2 ? "(Pi Integrate`SawU/2 + Sign[Sin[Integrate`SawU]] ArcSin[Cos[Integrate`SawU]]^2/2 + "
+                    "Pi^2 (1 - Sign[Sin[Integrate`SawU]])/8)/Integrate`SawA"
+      :             "Integrate`SawG^2/(2 Integrate`SawA)";
+    Expr* t = parse_expression(tmpl);
+    if (!t) { expr_free(a); return NULL; }
+    Expr* rules = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){
+        expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){ expr_new_symbol("Integrate`SawU"), expr_copy(u) }, 2),
+        expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){ expr_new_symbol("Integrate`SawA"), a }, 2),
+        expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){ expr_new_symbol("Integrate`SawG"), expr_copy(g) }, 2) }, 3);
+    Expr* G = eval_and_free(expr_new_function(expr_new_symbol("ReplaceAll"), (Expr*[]){ t, rules }, 2));
+    if (!G) return NULL;
+    /* f / g is the constant factor */
+    Expr* c = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_copy(f),
+                  expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ expr_copy(g), expr_new_integer(-1) }, 2) }, 2));
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ c, G }, 2));
+}
+
 static Expr* try_derivdivides(Expr* f, Expr* x) {
     Expr* r;
     if (has_pseudoelliptic_radical(f, x) || has_elliptic_sqrt_kernel(f, x))
@@ -5244,6 +5325,13 @@ static Expr* integrate_symbolic_bounds_conditional(Expr* res) {
         if (sym[k] && ies_has(f, bd[k])) { expr_free(den); return NULL; }
     Expr* eq = isb_f("Equal", 2, (Expr*[]){ den, expr_new_integer(0) });
     Expr* sol = isb_ev("Solve", 3, (Expr*[]){ eq, expr_copy(x), expr_new_symbol(SYM_Reals) });
+    /* No real root (1 + x^2): x /. {} is the atom x, and DeleteDuplicates[x]
+     * leaked DeleteDuplicates::normal out of Integrate[x/(1 + x^2), {x, 0,
+     * Infinity}].  Nothing to split then. */
+    if (!head_is(sol, SYM_List) || sol->data.function.arg_count == 0) {
+        expr_free(sol);
+        return NULL;
+    }
     Expr* roots = isb_ev("DeleteDuplicates", 1, (Expr*[]){
                       isb_ev("ReplaceAll", 2, (Expr*[]){ expr_copy(x), sol }) });
     if (!head_is(roots, SYM_List) || roots->data.function.arg_count == 0 ||
@@ -6190,6 +6278,7 @@ static Expr* builtin_integrate_body(Expr* res) {
              * EllipticF/E by definition -- a structural recogniser the cascade
              * would otherwise grind on for its whole budget. */
             if (!result) result = integrate_elliptic_trig_indefinite(effective_f, x);
+            if (!result) result = try_invtrig_sawtooth(effective_f, x);
             IP_STAGE(IP_RATIONAL,     try_rational(effective_f, x));
             IP_STAGE(IP_LINRAD,       try_linrad(effective_f, x));
             IP_STAGE(IP_QUADRAD,      try_quadrad(effective_f, x));

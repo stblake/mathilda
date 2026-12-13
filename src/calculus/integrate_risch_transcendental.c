@@ -1013,6 +1013,29 @@ Expr* builtin_rischtranscendental(Expr* res) {
     rv_leave(fr, "Integrate`RischTranscendental", r);
     return r;
 }
+/* The leaf count of TrigToExp[e], estimated from the tree (saturating at
+ * cap): a trigonometric or hyperbolic kernel is written with its argument
+ * twice (Sin[z] = I (E^(-I z) - E^(I z))/2), so a nest of k kernels grows as
+ * 2^k.  The tower is built from the exponential form, and for Nest[Sin, x, 30]
+ * that form has some 10^9 leaves: Integrate[Nest[Sin, x, 30], x] built it for
+ * ever.  A tree is not a DAG, so past the cap the decision is out of reach;
+ * the stage declines (the integral stays unevaluated). */
+#define RT_EXP_FORM_MAX_LEAVES 200000.0
+static double rt_exp_form_leaves(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return 1.0;
+    double sum = 1.0;
+    for (size_t i = 0; i < e->data.function.arg_count && sum <= RT_EXP_FORM_MAX_LEAVES; i++)
+        sum += rt_exp_form_leaves(e->data.function.args[i]);
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL && e->data.function.arg_count == 1) {
+        static const char* const trig[] = { "Sin", "Cos", "Tan", "Cot", "Sec", "Csc",
+            "Sinh", "Cosh", "Tanh", "Coth", "Sech", "Csch", NULL };
+        for (int i = 0; trig[i]; i++)
+            if (h->data.symbol.name == intern_symbol(trig[i])) { sum = 2.0 * sum + 6.0; break; }
+    }
+    return sum > 2.0 * RT_EXP_FORM_MAX_LEAVES ? 2.0 * RT_EXP_FORM_MAX_LEAVES : sum;
+}
+
 static Expr* builtin_rischtranscendental_body(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
     if (res->data.function.arg_count < 2) return NULL;
@@ -1022,6 +1045,10 @@ static Expr* builtin_rischtranscendental_body(Expr* res) {
 
     /* The integration variable must be a single symbol. */
     if (x->type != EXPR_SYMBOL) return NULL;
+    if (rt_exp_form_leaves(f) > RT_EXP_FORM_MAX_LEAVES) {
+        if (RV_ON(1)) rv_note(0, "exponential form too large", "a deep nest of trigonometric kernels; declined");
+        return NULL;
+    }
 
     /* Scope gate: the recursive transcendental Risch algorithm is a decision
      * procedure ONLY over a purely transcendental tower over C(x).  An algebraic
