@@ -309,6 +309,22 @@ static Expr* exp_integral(const Expr* w, const char* x) {
     bool ok = zq && zq->type == EXPR_SYMBOL && zq->data.symbol.name == SYM_True;
     expr_free(zq);
     if (!ok) { expr_free(integ); return NULL; }
+    /* An inverse-hyperbolic antiderivative is a logarithm in disguise:
+     * ArcTanh[u] == (Log[1 + u] - Log[1 - u])/2 and ArcCoth[u] likewise (the
+     * principal definitions, on all of C), so TrigToExp is an identity here.
+     * Integrate may spell a log integral either way (GeneralisedGunther returns
+     * Sqrt[5] ArcTanh[x Sqrt[1/(2 x + x^2)]] for the logarithm the other stages
+     * give), and only the Log spelling lets kovacic_deobfuscate turn Exp of it into
+     * the algebraic power the Wronskian integrals of variation of parameters can
+     * close: on (x^3+2x^2)y''-x y'+(1-x)y == x^2(x+1)^2 (DSolve corpus
+     * 2.2.35-3401) the ArcTanh basis cost 50-80 s of failing integrals and the
+     * answer fell back to an inert integral.  Gated, as ds_integrating_factor_form's
+     * twin is, to no circular inverse present (those rationalise to complex powers). */
+    if ((ds_contains(integ, SYM_ArcTanh) || ds_contains(integ, SYM_ArcCoth))
+        && !ds_contains(integ, SYM_ArcTan)
+        && !ds_contains(integ, SYM_ArcSin)
+        && !ds_contains(integ, SYM_ArcCos))
+        integ = eval_and_free(ds_call1("TrigToExp", integ));
     return fn1("Exp", integ);
 }
 
