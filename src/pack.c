@@ -1002,6 +1002,9 @@ static void pack_mark_aware_heads(void) {
         /* GeometricMean / HarmonicMean rewrite a float64 vector into Log / Power /
          * Mean, which stay on the buffer (src/stats/means_extra.c). */
         "GeometricMean", "HarmonicMean",
+        /* BinCounts counts a float64/int64 vector or k-column matrix straight
+         * off the buffer (src/stats/means_extra.c, bc_get). */
+        "BinCounts",
         /* FromDigits reads an int64 digit buffer straight into mpz_set_str
          * (src/int.c) and delists anything else itself. */
         "FromDigits",
@@ -1302,6 +1305,10 @@ static void pack_mark_aware_heads(void) {
          * COPIED out of the int64 buffer -- there is no arithmetic to be exact
          * about, and no element's head can change. */
         "Commonest",
+        /* BinCounts reads an int64 element with ndt_get_i and bins it in exact
+         * integer arithmetic against an exact spec (bc_bin), so no value is
+         * rounded through a double; the answer is a list of counts. */
+        "BinCounts",
         /* Exact int64 structure (src/ndstruct.c): Sort orders the buffer in
          * int64 -- through doubles, two integers past 2^53 would compare equal
          * and be reordered -- and Transpose moves elements by memcpy. Ordering

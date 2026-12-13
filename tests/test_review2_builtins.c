@@ -422,6 +422,99 @@ static void test_string_templates(void) {
           "{HoldAll, Protected}");
 }
 
+/* ---- BinCounts: automatic unit bins, dx, {min, max[, dx]}, edges, k-D -----
+ * Expected counts are the reference's for the same inputs: unit bins from
+ * Ceiling[min] - 1 to Floor[max] + 1, the bin opened by a computed edge
+ * (0.6 in [0.6, 0.9) for width 0.3), a SparseArray for >= 100 cells at most a
+ * tenth nonzero.  The packed cases also run on the buffer. */
+
+static void test_bincounts(void) {
+    check("BinCounts[{1, 3, 2, 1, 4, 5, 6, 2}]",
+          "{0, 2, 2, 1, 1, 1, 1}");
+    check("BinCounts[{1., 3, 2, 1, 4, 5, 6, 2}]",
+          "{0, 2, 2, 1, 1, 1, 1}");
+    check("BinCounts[{0.5, 0.7, 1.2, 3.3}]",
+          "{2, 1, 0, 1}");
+    check("BinCounts[{-3, 10, 25, 7}]",
+          "{0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}");
+    check("BinCounts[{-2.5, 1}]",
+          "{1, 0, 0, 0, 1}");
+    check("BinCounts[{5, 5, 5}]",
+          "{0, 3}");
+    check("BinCounts[{0.001, 0.002, 0.0035}]",
+          "{3}");
+    check("BinCounts[{1/2, 3/2, 7/3}]",
+          "{1, 1, 1}");
+    check("BinCounts[Range[1000]/7.] == Join[{6}, Table[7, 142]]",
+          "True");
+    check("BinCounts[{1, 3, 2, 1, 4, 5, 6, 2}, 2]",
+          "{2, 3, 2, 1}");
+    check("BinCounts[{1, 2, 3}, 1/2]",
+          "{0, 1, 0, 1, 0, 1}");
+    check("BinCounts[{1, 3, 2}, 2.5]",
+          "{2, 1}");
+    check("BinCounts[{-1.5, 2, 3}, 0.5]",
+          "{0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 1}");
+    check("BinCounts[Range[10]^2, 10]",
+          "{3, 1, 1, 1, 1, 0, 1, 0, 1, 0, 1}");
+    check("BinCounts[{0.3, 0.6, 0.9}, 0.3]",
+          "{0, 1, 1, 1}");
+    check("BinCounts[{1/3, 2/3, 1}, 1/3]",
+          "{0, 1, 1, 1}");
+    check("BinCounts[{1, 3, 2, 1, 4, 5, 6, 2}, {0, 10, 3}]",
+          "{4, 3, 1}");
+    check("BinCounts[{1, 2, 3}, {0, 5}]",
+          "{0, 1, 1, 1, 0}");
+    check("BinCounts[{1, 2, 3}, {0, 3.5, 1}]",
+          "{0, 1, 1}");
+    check("BinCounts[{1, 2, 3}, {3, 0, 1}]",
+          "{}");
+    check("BinCounts[{1, 2, 3}, {0, 4, 1/2}]",
+          "{0, 0, 1, 0, 1, 0, 1, 0}");
+    check("BinCounts[{0.3, 0.6, 0.9}, {0, 1, 0.3}]",
+          "{0, 1, 1}");
+    check("BinCounts[{1, 3, 2, 1, 4, 5, 6, 2}, {{0, 2, 5, 10}}]",
+          "{2, 4, 2}");
+    check("BinCounts[{1, 2, 3}, {{-Infinity, 2, Infinity}}]",
+          "{1, 2}");
+    check("BinCounts[{a, 1, 2}, 1]",
+          "{0, 1, 1}");
+    check("BinCounts[{1 + I, 2}]",
+          "{0, 1}");
+    check("BinCounts[{{1, 2}, {3, 4}, {1, 1}, {5, 0.5}}]",
+          "{{0, 0, 0, 0, 0}, {0, 1, 1, 0, 0}, {0, 0, 0, 0, 0}, {0, 0, 0, 0, 1}, {0, 0, 0, 0, 0}, {1, 0, 0, 0, 0}}");
+    check("BinCounts[{{1, 2}, {3, 4}, {1, 1}, {5, 0.5}}, {0, 6, 2}, {0, 6, 3}]",
+          "{{2, 0}, {0, 1}, {1, 0}}");
+    check("BinCounts[{{1, 2}, {3, 4}, {1, 1}, {5, 0.5}}, {{0, 2, 6}}, {{0, 3, 6}}]",
+          "{{2, 0}, {1, 1}}");
+    check("BinCounts[{{1, 2, 3}, {3, 4, 5}}, {0, 6, 2}, {0, 6, 2}, {0, 6, 3}]",
+          "{{{0, 0}, {0, 1}, {0, 0}}, {{0, 0}, {0, 0}, {0, 1}}, {{0, 0}, {0, 0}, {0, 0}}}");
+    check("BinCounts[{{1, a}, {2, 2}}, {0, 3, 1}, {0, 3, 1}]",
+          "{{0, 0, 0}, {0, 0, 0}, {0, 0, 1}}");
+    check("BinCounts[{{1, 2}, {2, 2}}, 1, 1]",
+          "{{0, 0}, {0, 1}, {0, 1}}");
+    check("BinCounts[{{1, 2}, {3, 4}}, 2]",
+          "BinCounts[{{1, 2}, {3, 4}}, 2]");
+    check("BinCounts[{1, 2}, x]",
+          "BinCounts[{1, 2}, x]");
+    check("BinCounts[{1, 2}, {0, 3, -1}]",
+          "BinCounts[{1, 2}, {0, 3, -1}]");
+    check("Head[BinCounts[{1, 2, 3, 10, 11, 12, 100}]]",
+          "SparseArray");
+    check("Normal[BinCounts[{1, 2, 3, 10, 11, 12, 100}]] == ReplacePart[Table[0, 101], {{2} -> 1, {3} -> 1, {4} -> 1, {11} -> 1, {12} -> 1, {13} -> 1, {101} -> 1}]",
+          "True");
+    check("{Head[BinCounts[{1, 98}]], Head[BinCounts[{1, 99}]], Head[BinCounts[Join[Range[19], {200}]]], Head[BinCounts[Join[Range[20], {200}]]]}",
+          "{List, SparseArray, SparseArray, List}");
+    check("Module[{d = N[Range[0, 99999]]/1000}, {NDArrayQ[d], BinCounts[d, {0, 100, 10}]}]",
+          "{True, {10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000}}");
+    check("Module[{d = Range[0, 99999]}, {NDArrayQ[d], BinCounts[d, {0, 100000, 25000}]}]",
+          "{True, {25000, 25000, 25000, 25000}}");
+    check("Module[{d = N[Range[0, 99999]]/1000}, BinCounts[d, 25] == BinCounts[Developer`FromPackedArray[d], 25]]",
+          "True");
+    check("Module[{m = Table[{i/100., Mod[i, 7]/7.}, {i, 0, 999}]}, {NDArrayQ[m], Total[BinCounts[m, {0, 10, 5}, {0, 1, 1/2}], 2]}]",
+          "{True, 1000}");
+}
+
 /* ---- Minimize / Maximize: smooth transcendental and periodic ------------- */
 
 static void test_minimize_transcendental(void) {
@@ -467,6 +560,7 @@ int main(void) {
     TEST(test_special_functions);
     TEST(test_transforms);
     TEST(test_string_templates);
+    TEST(test_bincounts);
     TEST(test_minimize_transcendental);
 
     if (g_fail) { printf("%d review2 builtin checks failed\n", g_fail); return 1; }

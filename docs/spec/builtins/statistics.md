@@ -520,9 +520,26 @@ Out[2]= 1
   `Compile[]` (recorded in `COMPILE_MISSING.md`'s sense as a known gap).
 
 ## BinCounts
-- `BinCounts[data, {min, max, dx}]` counts the elements in `[min + k dx, min + (k + 1) dx)`;
-  `BinCounts[data, {{b1, b2, ...}}]` uses the bins `[b_i, b_(i+1))`; `BinCounts[data, dx]` uses
-  width-`dx` bins at multiples of `dx` spanning the data. Exact data and exact bins are binned
-  exactly (`Floor`), machine data in doubles. Elements outside the bins and non-numeric
-  elements are not counted. The automatic-bin form `BinCounts[data]` and multidimensional
-  data are not implemented. `Protected`.
+- `BinCounts[data]` counts in unit bins `[k, k + 1)` covering the data, from `Ceiling[min] - 1` to
+  `Floor[max] + 1` -- the reference's automatic choice (it is integer bins, not a
+  Freedman-Diaconis width): `BinCounts[{1, 3, 2, 1, 4, 5, 6, 2}]` is `{0, 2, 2, 1, 1, 1, 1}`.
+  `BinCounts[data, dx]` uses width-`dx` bins at multiples of `dx`, from `dx (Ceiling[min/dx] - 1)`
+  to `dx (Floor[max/dx] + 1)`; `{min, max}` means unit bins from `min`, `Floor[max - min]` of them;
+  `{min, max, dx}` the bins `[min + j dx, min + (j + 1) dx)`, `Floor[(max - min)/dx]` of them
+  (none when `max < min`); `{{b1, b2, ...}}` the bins `[b_i, b_(i+1))`, the ends may be
+  `-Infinity` / `Infinity`.
+- Multidimensional data: `BinCounts[{{x1, y1, ...}, ...}, xspec, yspec, ...]` gives the array of
+  counts, one spec per coordinate (`BinCounts[pairs]` uses unit bins in each); the number of
+  specs must equal the tuple length (`BinCounts::dims` otherwise).
+- Exact data with exact bins is binned exactly (integer arithmetic on a common denominator, else
+  `Floor`); machine data in doubles, with the bin whose computed edges `min + j dx` bracket the
+  value, so a value equal to a computed edge lands in the bin it opens (`0.6` is in `[0.6, 0.9)`
+  for `dx = 0.3`, though `0.6/0.3` rounds below 2). Points with a non-real coordinate (symbols,
+  complex numbers) and points outside the bins are not counted. A count array of at least 100
+  cells with at most one in ten nonzero comes back as a `SparseArray`, as in the reference.
+- `BinCounts::bins` (a spec that is not a real or a list of 2 or 3 reals) and `BinCounts::step`
+  (a step `<= 0`) leave the call unevaluated.
+- A packed vector or k-column matrix (float64 or int64) is read straight off its buffer:
+  `BinCounts` is on `AWARE` and `INT64_OK` (an int64 element is binned in exact integer
+  arithmetic). It has no `Compile[]` lowering (its result length depends on the data and may be a
+  `SparseArray`; `EXEMPT` in `tools/compile_coverage.py`). `Protected`.

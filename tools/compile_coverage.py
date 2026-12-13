@@ -308,6 +308,7 @@ EXEMPT = {
     "Counts": "returns an Association, which has no compiled type",
     "Tally": "returns ragged {value, count} pairs; no uniform compiled type",
     "Commonest": "count-keyed selection; result length is data-dependent",
+    "BinCounts": "result length is data-dependent (automatic bins) and may be a SparseArray",
     "Union": "result length is data-dependent",
     "Intersection": "result length is data-dependent",
     "Complement": "result length is data-dependent",
