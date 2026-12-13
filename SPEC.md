@@ -10,7 +10,8 @@ built-in mathematical functions. The name pays homage to David Stoutemyer's
 PICOMATH-80.
 
 **Key characteristics:**
-- ~365 kLoC of C99 across ~550 source modules (≈915 files with headers).
+- ~900 kLoC of C99 (≈850 kLoC in `.c` files) across ~1,080 source modules
+  (≈1,700 files with headers), not counting `src/external/` (measured 2026-12-14).
 - Arbitrary-precision integers via GMP.
 - Interactive REPL with GNU Readline support.
 - Mathematica-compatible surface syntax and evaluation semantics.

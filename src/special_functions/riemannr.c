@@ -881,6 +881,11 @@ void riemannr_init(void) {
      * not a user numeric head: no NumericFunction (so no Compile surface is
      * owed; Compile of Derivative[1][RiemannR] is the inert derivative). */
     symtab_get_def("Internal`RiemannRPrime")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Internal`RiemannRPrime",
+        "Internal`RiemannRPrime[z]\n"
+        "\tInternal: the derivative R'(z) of RiemannR at an inexact z, reached\n"
+        "\tthrough Derivative[1][RiemannR][z]; unevaluated for an exact or\n"
+        "\tsymbolic z.");
     /* Derivative[1][RiemannR][z] at an inexact z has a value (R'(z)), while
      * D[RiemannR[x], x] stays the inert Derivative[1][RiemannR][x], as in the
      * reference.  Registered with the derivative registry (deriv.h), so it is

@@ -337,6 +337,25 @@ static void test_issue142_quick_and_long_help(void) {
     audit_chk("Issue142#wild", "(??i142f*) === (?i142f*) === {\"i142f\"}", "True");
 }
 
+/* Report 2026-12-11 section 9: internal helper heads registered with no
+ * attributes (Solve`* and Sum`*) or no docstring (Sum`*, Product`*, Internal`*). */
+static void test_internal_helper_attributes_docs(void) {
+    const char* heads[] = { "Solve`SolveIntegers", "Solve`CubeRootsMod", "Solve`SolveModular",
+                            "Solve`ThueSolveForm", "Sum`Hypergeometric", "Sum`Lambert" };
+    char buf[256];
+    for (size_t i = 0; i < sizeof heads / sizeof heads[0]; i++) {
+        snprintf(buf, sizeof buf, "MemberQ[Attributes[%s], Protected]", heads[i]);
+        audit_chk("Attributes#helpers", buf, "True");
+    }
+    const char* docs[] = { "Sum`Hypergeometric", "Sum`Lambert", "Product`RationalInfiniteReal",
+                           "Internal`RiemannRPrime" };
+    for (size_t i = 0; i < sizeof docs / sizeof docs[0]; i++) {
+        snprintf(buf, sizeof buf, "StringStartsQ[Information[%s, LongForm -> False], \"%s[\"]",
+                 docs[i], docs[i]);
+        audit_chk("Information#helpers", buf, "True");
+    }
+}
+
 int main(void) {
     audit_init();
     TEST(test_issue142_quick_and_long_help);
@@ -348,5 +367,6 @@ int main(void) {
     TEST(test_wave4_g4_expression);
     TEST(test_wave5_g4_expression);
     TEST(test_wave6_g1_expression);
+    TEST(test_internal_helper_attributes_docs);
     return audit_finish("audit_expression_information");
 }

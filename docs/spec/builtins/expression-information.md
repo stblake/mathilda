@@ -147,6 +147,25 @@ In[5]:= ValueQ /@ Unevaluated[{x, y}]   (* HoldAll preserved via Unevaluated *)
 Out[5]= {True, False}
 ```
 
+## BooleanQ
+`BooleanQ[expr]` gives `True` if `expr` is `True` or `False`, and `False`
+otherwise. Unlike `TrueQ` it asks whether the value is a Boolean, so
+`BooleanQ[False]` is `True`. Attributes: `Protected`.
+
+```mathematica
+In[1]:= {BooleanQ[True], BooleanQ[False], BooleanQ[x], BooleanQ[1 < 2]}
+Out[1]= {True, True, False, True}
+```
+
+## SymbolName
+`SymbolName[symbol]` gives the name of `symbol` as a string, with any context
+prefix removed. Attributes: `Protected`.
+
+```mathematica
+In[1]:= {SymbolName[Global`foo], SymbolName[System`Plus]}
+Out[1]= {"foo", "Plus"}
+```
+
 ## UpValues
 
 > Gated behind the `UP_VALUES` build flag (on by default).

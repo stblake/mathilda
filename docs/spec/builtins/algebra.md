@@ -1289,6 +1289,24 @@ In[11]:= IrreduciblePolynomialQ[x^7 + 12 x y - 11, Extension -> All]
 Out[11]= True
 ```
 
+## PolynomialSqrt
+`PolynomialSqrt[p]` gives a polynomial `s` with `s^2 == p` when `p` is a
+perfect square -- every non-constant irreducible factor has even multiplicity;
+the numeric content is carried through `Sqrt` -- and `$Failed` otherwise.
+`PolynomialSqrt[p, x]` treats `p` as a polynomial in `x`, so the other
+variables are part of the content. Attributes: `Protected`.
+
+```mathematica
+In[1]:= PolynomialSqrt[x^2 + 2 x + 1]
+Out[1]= 1 + x
+
+In[2]:= PolynomialSqrt[x^2 + 1]
+Out[2]= $Failed
+
+In[3]:= PolynomialSqrt[4 x^2 y^2, x]
+Out[3]= 2 x Sqrt[y^2]
+```
+
 ## MinimalPolynomial
 
 

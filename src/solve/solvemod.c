@@ -368,6 +368,7 @@ static Expr* builtin_solve_modular(Expr* res) {
 
 void solvemod_init(void) {
     symtab_add_builtin("Solve`SolveModular", builtin_solve_modular);
+    symtab_get_def("Solve`SolveModular")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Solve`SolveModular",
         "Solve`SolveModular[eqn, var, p]\n"
         "\tInternal: solves a single-variable polynomial equation eqn\n"

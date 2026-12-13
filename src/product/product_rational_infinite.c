@@ -387,6 +387,11 @@ static Expr* builtin_product_rational_infinite_real(Expr* res) {
 void product_rational_infinite_init(void) {
     symtab_add_builtin("Product`RationalInfiniteReal", builtin_product_rational_infinite_real);
     symtab_get_def("Product`RationalInfiniteReal")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Product`RationalInfiniteReal",
+        "Product`RationalInfiniteReal[f, i, imin, Infinity]\n"
+        "\tInternal Product stage: Product`RationalInfinite with all-real roots\n"
+        "\tadmitted as well (the Gamma canonical form, reduced by shift,\n"
+        "\tcancellation and reflection, checked numerically).");
     symtab_add_builtin("Product`RationalInfinite", builtin_product_rational_infinite);
     symtab_get_def("Product`RationalInfinite")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Product`RationalInfinite",

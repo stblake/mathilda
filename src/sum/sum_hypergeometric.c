@@ -974,4 +974,11 @@ static Expr* hg_stage(Expr* res) {
 
 void sum_hypergeometric_init(void) {
     symtab_add_builtin("Sum`Hypergeometric", builtin_sum_hypergeometric);
+    symtab_get_def("Sum`Hypergeometric")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Sum`Hypergeometric",
+        "Sum`Hypergeometric[f, k, imin, Infinity]\n"
+        "\tInternal Sum stage: an infinite sum whose term ratio is rational in k,\n"
+        "\tfrom an integer lower bound, as t(imin) HypergeometricPFQ[{a}, {b}, z]\n"
+        "\twith the parameters read off the factored term ratio.  Unevaluated for\n"
+        "\tany other shape or a divergent series.");
 }

@@ -103,4 +103,10 @@ Expr* builtin_sum_lambert(Expr* res) {
 
 void sum_lambert_init(void) {
     symtab_add_builtin("Sum`Lambert", builtin_sum_lambert);
+    symtab_get_def("Sum`Lambert")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Sum`Lambert",
+        "Sum`Lambert[f, n, 1, Infinity]\n"
+        "\tInternal Sum stage: the Lambert series Sum c n^s/(E^(2 Pi n) - 1) for\n"
+        "\ts = 1 (mod 4), from the Eisenstein series at tau = I (B_{s+1}/(2 s + 2)\n"
+        "\tfor s >= 5, 1/24 - 1/(8 Pi) for s = 1).  Unevaluated for any other summand.");
 }

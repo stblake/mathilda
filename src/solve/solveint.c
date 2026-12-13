@@ -490,6 +490,8 @@ static Expr* builtin_solve_integers(Expr* res) {
 void solveint_init(void) {
     symtab_add_builtin("Solve`SolveIntegers", builtin_solve_integers);
     symtab_add_builtin("Solve`CubeRootsMod", builtin_cube_roots_mod);
+    symtab_get_def("Solve`SolveIntegers")->attributes |= ATTR_PROTECTED;
+    symtab_get_def("Solve`CubeRootsMod")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Solve`CubeRootsMod",
         "Solve`CubeRootsMod[k, d]\n"
         "\tInternal: the sorted list of all r in [0, d) with r^3 == k (mod d),\n"

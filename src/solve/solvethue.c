@@ -1536,6 +1536,7 @@ static Expr* builtin_thue_solve_form(Expr* res) {
 
 void solvethue_init(void) {
     symtab_add_builtin("Solve`ThueSolveForm", builtin_thue_solve_form);
+    symtab_get_def("Solve`ThueSolveForm")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Solve`ThueSolveForm",
         "Solve`ThueSolveForm[{a0,...,an}, m, bound]\n"
         "\tInternal/testing: integer solutions {x,y} of the binary-form Thue\n"
