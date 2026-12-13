@@ -3359,6 +3359,8 @@ Out[4]= 0.743798 - 0.0953168 I
 
 Every machine argument is evaluated through arb with guard bits and rounded once (BarnesG[5.] = 12., BarnesG[-0.5] = -0.1701720698965615).
 
+Far to the left: a machine (or arbitrary-precision) real at a non-positive integer is the zero `0.` at its precision, and every double of magnitude `>= 2^52` is an integer, so `BarnesG[-1.*^50]` is `0.` (it used to segfault). A non-integer argument whose continuation would need more than 2000 unit shifts, and that arb cannot represent, is past the MPFR range: `Overflow[]` with `General::ovfl` (`BarnesG[-1.*^5 + 0.5]`).
+
 ## QPochhammer
 
 The finite form expands into an explicit product only for `|n| <= 10^5`; past that an exact or symbolic call stays in closed form (`QPochhammer[a, q, 10^7]`) and an inexact one is evaluated as `(a; q)_inf / (a q^n; q)_inf` (audit QPochhammer#6).

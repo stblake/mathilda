@@ -1118,6 +1118,20 @@ static void test_review2_special_function_sizes(void) {
     audit_true("R2-F11", "MatchQ[Quiet[StruveL[1, 1.*^15]], Overflow[] | _Real]");
 }
 
+/* Review 2026-12, F7: BarnesG at a far-left argument. Every double of size
+ * >= 2^52 is an integer, a zero of G (BarnesG[-1.*^50] segfaulted in a
+ * 10^50-factor shift); a far-left non-integer is past the MPFR range
+ * (Overflow[], not a minutes-long Gamma product); arb serves |w| >= 10^15. */
+static void test_review2_barnesg_far_left(void) {
+    const char* id = "BarnesG#review2";
+    audit_true(id, "BarnesG[-1.*^50] === 0. && BarnesG[-1.*^308] === 0. && BarnesG[-1.*^15] === 0.");
+    audit_true(id, "BarnesG[-1.*^12] === 0. && BarnesG[-3.] === 0.");
+    audit_true(id, "BarnesG[-3`20] == 0 && Head[BarnesG[-3`20]] === Real");
+    audit_true(id, "TimeConstrained[Quiet[BarnesG[-1.*^5 + 0.5]], 20] === Overflow[]");
+    audit_true(id, "TimeConstrained[Quiet[BarnesG[1.*^15 + 0.5 I]], 20] === Overflow[]");
+    audit_true(id, "Abs[BarnesG[-100.5]/N[BarnesG[-201/2], 30] - 1] < 10^-14");
+}
+
 int main(void) {
     audit_init();
     TEST(test_legendreq_type3);
@@ -1155,5 +1169,6 @@ int main(void) {
     TEST(test_wave6_g2);
     TEST(test_wave6_g5);
     TEST(test_review2_special_function_sizes);
+    TEST(test_review2_barnesg_far_left);
     return audit_finish("audit_special_functions");
 }

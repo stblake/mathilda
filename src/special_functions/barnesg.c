@@ -32,6 +32,8 @@
 
 /* Runaway guard on the superfactorial product. */
 #define BARNESG_MAX_N 2000
+/* Most unit shifts (Gamma factors) the asymptotic continuation may take. */
+#define BARNESG_MAX_SHIFT 2000.0
 
 /* ---- numeric (real/complex/arbitrary-precision) continuation ---------------
  *
@@ -140,7 +142,11 @@ static Expr* barnesg_numeric(Expr* w) {
         /* every machine argument, not only |w| > 8: the asymptotic path
          * below lost ~2 digits at small arguments too (BarnesG[5.] was
          * 12.000000000000195, BarnesG#5) */
-        if (bits <= 53 && az < 1.0e15) {
+        /* No upper cap on |w|: the shifted series below needs ~|w| Gamma
+         * factors, which at |w| >= 1e15 was a malloc of ~10^15 pointers and
+         * a segfault (BarnesG[-1.*^50]); arb's own large-argument expansion
+         * costs only the guard bits, ~2 log2|w|. */
+        if (bits <= 53) {
             long guard = 16 + 2 * (long)ceil(log2(az + 1.0)) +
                          (long)ceil(log2(fabs(log(az + 2.0)) + 1.0));
             NumericSpec hs;
@@ -164,7 +170,17 @@ static Expr* barnesg_numeric(Expr* w) {
     double D = (double)bits * 0.30103;                 /* target decimal digits */
     long R = (long)ceil(pow(10.0, (D + 4.0) / 24.0)) + 1;  /* shift so 12 terms reach D */
     if (R < 12) R = 12;
-    long m = (long)ceil((double)R - barnes_real_part(w) + 1.0);
+    double mshift = ceil((double)R - barnes_real_part(w) + 1.0);
+    /* The shift is one Gamma factor per unit of -Re w: a far-left argument
+     * the arb route above could not represent is not summed this way (it
+     * was ~10^12 factors at BarnesG[-1.*^12 + 0.5]). There log|G| grows like
+     * (w^2/2) log|w|, and arb declines it only where that is past the MPFR
+     * exponent range (|w| ~ 10^4 and beyond; the Gamma product itself took
+     * minutes at BarnesG[-1.*^5 + 0.5]) -- so the answer is an overflow,
+     * which the evaluator's non-finite net turns into Overflow[] with
+     * General::ovfl. */
+    if (!(mshift <= BARNESG_MAX_SHIFT)) return expr_new_real(HUGE_VAL);
+    long m = (long)mshift;
     if (m < 0) m = 0;
 
     Expr* Z = expr_new_function(expr_new_symbol(SYM_Plus),
@@ -272,6 +288,20 @@ Expr* builtin_barnesg(Expr* res) {
         mpz_clear(result);
         return r;
     }
+
+    /* An inexact real at a non-positive integer is a zero of G as well, at
+     * the argument's precision. Every double of magnitude >= 2^52 is an
+     * integer, so BarnesG[-1.*^50] is 0. -- it used to reach the shifted
+     * series below and segfault. */
+    if (arg->type == EXPR_REAL && arg->data.real <= 0.0 &&
+        arg->data.real == floor(arg->data.real))
+        return expr_new_real(0.0);
+#ifdef USE_MPFR
+    if (arg->type == EXPR_MPFR && mpfr_sgn(arg->data.mpfr) <= 0 &&
+        mpfr_integer_p(arg->data.mpfr)) {
+        return expr_new_mpfr_bits(mpfr_get_prec(arg->data.mpfr));   /* a zero */
+    }
+#endif
 
     /* Non-integer numeric argument (under N): asymptotic continuation. */
     if (barnes_is_inexact(arg)) {
