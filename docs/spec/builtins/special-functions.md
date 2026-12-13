@@ -139,6 +139,8 @@ In[3]:= Gamma[3, x]
 Out[3]= E^(-x) (2 + 2 x + x^2)
 ```
 
+Positive half-integer order, exact or symbolic `z`: expanded from `Gamma[1/2, z] = Sqrt[Pi] Erfc[Sqrt[z]]` by the recurrence `Gamma(b + 1, z) = b Gamma(b, z) + z^b E^-z`, like the positive integer orders: `Gamma[1/2, x]` = `Sqrt[Pi] Erfc[Sqrt[x]]`, `Gamma[3/2, x]` = `Sqrt[x]/E^x + 1/2 Sqrt[Pi] Erfc[Sqrt[x]]`. A negative half-integer order stays symbolic, like a negative integer: its closed form is a difference that cancels to the value, which `N` could not carry.
+
 ## Beta
 
 - `Beta[a, b]` — the Euler beta function B(a, b) = Γ(a)Γ(b)/Γ(a+b)

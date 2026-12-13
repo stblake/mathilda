@@ -112,10 +112,13 @@ void test_gamma_symbolic() {
     assert_eval_eq("Gamma[x]", "Gamma[x]", 0);
     assert_eval_eq("Gamma[1/3]", "Gamma[1/3]", 0);
     assert_eval_eq("Gamma[a, z]", "Gamma[a, z]", 0);
-    /* Exact non-integer incomplete gamma stays symbolic (no closed form). */
-    assert_eval_eq("Gamma[3/2, z]", "Gamma[3/2, z]", 0);
+    /* Exact non-half-integer incomplete gamma stays symbolic (no closed
+     * form); a half-integer order expands like an integer one (review
+     * 2026-12, see test_gamma_incomplete_half_integer). */
+    assert_eval_eq("Gamma[4/3, z]", "Gamma[4/3, z]", 0);
+    assert_eval_eq("Gamma[3/2, z]", "Sqrt[z]/E^z + 1/2 Sqrt[Pi] Erfc[Sqrt[z]]", 0);
     /* Exact complex incomplete gamma stays symbolic (no inexact part). */
-    assert_eval_eq("Gamma[3/2, I]", "Gamma[3/2, I]", 0);
+    assert_eval_eq("Gamma[4/3, I]", "Gamma[4/3, I]", 0);
 }
 
 /* ---- machine-precision numerics ------------------------------------- */
@@ -330,6 +333,17 @@ static void test_gamma_incomplete_large_argument(void) {
                    "/Gamma[4/3, z]] < 10^-9]", "True", 0);  /* E^216000 amplifies z's 1e-16 to ~2e-11 */
 }
 
+/* Review 2026-12: the incomplete gamma at a half-integer order expands like
+ * the integer orders, from Gamma[1/2, z] = Sqrt[Pi] Erfc[Sqrt[z]]. */
+void test_gamma_incomplete_half_integer() {
+    assert_eval_eq("Gamma[1/2, x]", "Sqrt[Pi] Erfc[Sqrt[x]]", 0);
+    assert_eval_eq("Gamma[3/2, x]", "Sqrt[x]/E^x + 1/2 Sqrt[Pi] Erfc[Sqrt[x]]", 0);
+    assert_eval_eq("Gamma[-1/2, x]", "Gamma[-1/2, x]", 0);       /* would cancel under N */
+    assert_eval_eq("Gamma[1/2, 0]", "Sqrt[Pi]", 0);
+    assert_eval_eq("Abs[N[Gamma[7/2, 2 + I], 30] - Gamma[3.5`30, 2 + I]] < 10^-25", "True", 0);
+    assert_eval_eq("Abs[N[Gamma[-5/2, 3/10], 30] - Gamma[-2.5`30, 3/10]] < 10^-25", "True", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -355,6 +369,7 @@ int main() {
     TEST(test_gamma_generalized);
     TEST(test_gamma_listable);
     TEST(test_gamma_attributes);
+    TEST(test_gamma_incomplete_half_integer);
 
     printf("All Gamma tests passed.\n");
     return 0;

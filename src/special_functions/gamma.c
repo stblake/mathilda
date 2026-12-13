@@ -879,6 +879,78 @@ static Expr* gamma_incomplete_int(int64_t n, Expr* z) {
                     (Expr*[]){ exp, poly }, 2));
 }
 
+/* Gamma[p/2, z] for odd p > 0, p/2 <= GAMMA_INT_EXPAND_CAP: the closed form
+ *   Gamma(p/2, z) = A Sqrt[Pi] Erfc[Sqrt[z]] + E^-z Sum_j c_j z^(j/2)
+ * from Gamma(1/2, z) = Sqrt[Pi] Erfc[Sqrt[z]] by the recurrence
+ *   Gamma(b + 1, z) = b Gamma(b, z) + z^b E^-z
+ * run up (b = 1/2, 3/2, ...) to p/2, on the exact rational coefficients A, c_j:
+ * Gamma[1/2, x] = Sqrt[Pi] Erfc[Sqrt[x]], Gamma[3/2, x] = Sqrt[x]/E^x +
+ * Sqrt[Pi] Erfc[Sqrt[x]]/2, shaped like the integer orders' E^-z (poly).
+ * Every piece is on the principal branch of Sqrt[z], so the form holds for
+ * complex z. NULL when a is not such a half-integer. */
+static Expr* gamma_incomplete_half_int(const Expr* a, Expr* z) {
+    int64_t p, d;
+    if (!is_rational(a, &p, &d) || d != 2) return NULL;
+    /* Positive orders only, as for the integers: a negative half-integer's
+     * form is a difference of two terms ~ z^(-1/2) E^-z that cancel to the
+     * value ~ z^(a-1) E^-z, so numericalising it (N, or a machine z) would
+     * lose ~ (1/2 - a) log10|z| digits, where the kernels lose none. */
+    if (p < 1 || p > 2 * GAMMA_INT_EXPAND_CAP) return NULL;
+    /* c[(j - 1) / 2] is the coefficient of z^(j/2), j odd, 1 <= j <= p - 2 */
+    int64_t lo = 1, hi = p - 2;
+    size_t nc = (size_t)((hi >= lo) ? (hi - lo) / 2 + 1 : 0);
+    mpq_t A, b, *c = nc ? (mpq_t*)malloc(nc * sizeof(mpq_t)) : NULL;
+    mpq_init(A); mpq_init(b);
+    mpq_set_ui(A, 1, 1);
+    for (size_t k = 0; k < nc; k++) mpq_init(c[k]);
+    #define GH_IDX(j) ((size_t)(((j) - lo) / 2))
+    for (int64_t q = 1; q < p; q += 2) {          /* up: b = q/2 -> b + 1 */
+        mpq_set_si(b, q, 2);
+        mpq_mul(A, A, b);
+        for (size_t k = 0; k < nc; k++) mpq_mul(c[k], c[k], b);
+        mpq_set_ui(b, 1, 1);
+        mpq_add(c[GH_IDX(q)], c[GH_IDX(q)], b);   /* + z^(q/2) E^-z */
+    }
+    #undef GH_IDX
+    Expr** terms = (Expr**)malloc((nc ? nc : 1) * sizeof(Expr*));
+    size_t nt = 0;
+    for (size_t k = 0; k < nc; k++) {
+        if (mpq_sgn(c[k]) == 0) continue;
+        int64_t j = lo + 2 * (int64_t)k;
+        terms[nt++] = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+            make_rational_mpz(mpq_numref(c[k]), mpq_denref(c[k])),
+            expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){
+                expr_copy(z), make_rational(j, 2) }, 2) }, 2);
+    }
+    Expr* erfc_part = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+        make_rational_mpz(mpq_numref(A), mpq_denref(A)),
+        expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){
+            expr_new_symbol(SYM_Pi), make_rational(1, 2) }, 2),
+        expr_new_function(expr_new_symbol(SYM_Erfc), (Expr*[]){
+            expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){
+                expr_copy(z), make_rational(1, 2) }, 2) }, 1) }, 3);
+    Expr* out;
+    if (nt == 0) {
+        free(terms);
+        out = erfc_part;
+    } else {
+        Expr* poly = (nt == 1) ? terms[0]
+                               : expr_new_function(expr_new_symbol(SYM_Plus), terms, nt);
+        free(terms);
+        Expr* ez = expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){
+            expr_new_symbol(SYM_E),
+            expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+                expr_new_integer(-1), expr_copy(z) }, 2) }, 2);
+        out = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
+            expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ ez, poly }, 2),
+            erfc_part }, 2);
+    }
+    for (size_t k = 0; k < nc; k++) mpq_clear(c[k]);
+    free(c);
+    mpq_clear(A); mpq_clear(b);
+    return eval_and_free(out);
+}
+
 #ifdef USE_MPFR
 /* Decompose a numeric value into borrowed (re, im) parts. A plain real value
  * yields (value, shared zero); a Complex[..] yields its two parts. */
@@ -1114,6 +1186,13 @@ static Expr* gamma_two_arg(Expr* a, Expr* z) {
      * numeric path below rather than building a float polynomial. */
     if (a->type == EXPR_INTEGER && a->data.integer >= 1 && !gamma_is_inexact(z)) {
         Expr* closed = gamma_incomplete_int(a->data.integer, z);
+        if (closed) return closed;
+    }
+    /* (arg_is_inexact, not gamma_is_inexact: a machine complex z must reach
+     * the numeric kernels -- a negative half-integer order's closed form
+     * cancels to ~ z^(a-1) E^-z, which machine arithmetic cannot carry) */
+    if (!arg_is_inexact(z) && !arg_is_inexact(a)) {
+        Expr* closed = gamma_incomplete_half_int(a, z);
         if (closed) return closed;
     }
 
