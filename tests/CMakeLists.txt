@@ -7267,6 +7267,7 @@ add_executable(trager_param_round6_tests test_trager_param_round6.c $<TARGET_OBJ
 target_include_directories(trager_param_round6_tests PRIVATE ../src)
 add_test(NAME trager_param_round6_tests COMMAND trager_param_round6_tests constants)
 add_test(NAME trager_param_round6_constants2_tests COMMAND trager_param_round6_tests constants2)
+add_test(NAME trager_param_round6_locus_tests COMMAND trager_param_round6_tests locus)
 add_test(NAME trager_param_round6_speed_tests COMMAND trager_param_round6_tests speed)
 add_executable(trager_presentation_tests test_trager_presentation.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_presentation_tests PRIVATE ../src)

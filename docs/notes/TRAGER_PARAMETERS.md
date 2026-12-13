@@ -2257,3 +2257,25 @@ existing construction runs with K built absolute (`fieldOfRoot` under
 failure inside (a field or a reduction the layer does not take) is no verdict.
 `1/((x - 4) Sqrt[Sqrt[2] + Sqrt[x^3 + 1]])`: 36.8 s -> 3.9 s. It is also the certificate
 Theorem GC' reads at its points. Option `tragerOption["GeneralTraceConstants"]`.
+
+### 33.4 Constants in canonical form (Blocker B, the spelling half)
+
+Section 27.5's soundness example, `b/(x Sqrt[x^3 + (1/(Sqrt[2] - 1) - 1 - Sqrt[2]) x^2 + b^2])`,
+declined: with s for Sqrt[2] the coefficient is (2 - s^2)/(s - 1), and s = theta lies on the
+special locus of the generic integral. The coefficient is 0. `constCanonicalForm`
+(Pipeline.m) writes the integrand in the canonical form over Q(theta) before the constants
+become parameters: the numerator and denominator of the integrand and of every radicand,
+collected in x, the parameters and the inner radicals, each coefficient reduced to the basis
+of Q(theta) by `kcConstQ`. Every radicand keeps its value, so the form is the same function
+on every branch. It is taken only when it has fewer constant atoms; with none left the
+integrand is one over Q(p), integrated as such and the answer verified against f. The
+example is now answered (`-Log[x^3/(2 b^2 + x^3 - 2 b Sqrt[b^2 + x^3])]/3`, 0.09 s).
+Option `tragerOption["ConstantsCanonical"]`.
+
+What this does not reach: a special locus that the canonical form still meets. On
+y^2 = x^3 + A x^2 + C x + b^2 the point (0, b) has order 3 exactly when A = C^2/(4 b^2).
+With A = 2 and C = 2 Sqrt[2] b, both canonical, the condition is 2 - s^2 = 0, true at
+s = Sqrt[2]: `b/(x Sqrt[x^3 + 2 x^2 + 2 Sqrt[2] b x + b^2])` is elementary, and for a generic
+s in place of Sqrt[2] it is not. It declines, never with a wrong verdict: the generic run says
+NONELEM, and the point (b0, Sqrt[2]) of Theorem GC finds the divisor torsion, so no
+certificate is thrown. An answer needs the computation over Q(theta)(p) itself (33.6).

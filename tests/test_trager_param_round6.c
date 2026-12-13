@@ -69,6 +69,33 @@ static void test_constants2(void) {
     TR_TRUE("r6GC[1/(x^2 Sqrt[Sqrt[2] + Sqrt[x^3 + b]])]");
 }
 
+/* ---- B. constants in canonical form; the special locus ------------------ */
+
+static void test_locus(void) {
+    /* section 27.5: the coefficient 1/(Sqrt[2] - 1) - 1 - Sqrt[2] is 0, the
+     * integral is elementary; it declined before round 6 */
+    TR_TRUE("Module[{f = b/(x Sqrt[x^3 + (1/(Sqrt[2] - 1) - 1 - Sqrt[2]) x^2 + b^2]), r},"
+            " r = r6Run[f]; r[[3]] && r[[2]] <= 60 && r6Num[f, r[[4]]]]");
+    /* the canonical form itself: the same function, without the constant */
+    TR_TRUE("Module[{f = b/(x Sqrt[x^3 + (1/(Sqrt[2] - 1) - 1 - Sqrt[2]) x^2 + b^2]), g},"
+            " g = constCanonicalForm[f, x];"
+            " FreeQ[g, Sqrt[2]] && Abs[N[(g - f) /. {x -> 37/17 + I/3, b -> 5/3}, 40]] < 10^-30]");
+    /* a zero constant factor in front of a non-elementary general-curve piece */
+    TR_TRUE("Module[{f = (1/(Sqrt[2] - 1) - 1 - Sqrt[2])/((x - b) Sqrt[Sqrt[3] + Sqrt[x^3 + 1]]) +"
+            " D[Log[x + Sqrt[x^3 + b]], x], r}, r = r6Run[f]; r[[3]]]");
+    /* nothing to do: f itself (no constant, or nothing smaller) */
+    TR_TRUE("constCanonicalForm[1/((x - b) Sqrt[x^3 + Sqrt[2]]), x] === 1/((x - b) Sqrt[x^3 + Sqrt[2]])");
+    TR_TRUE("constCanonicalForm[1/((x - b) Sqrt[x^3 + 1]), x] === 1/((x - b) Sqrt[x^3 + 1])");
+    /* a GENUINE special locus: (0, b) has order 3 on y^2 = x^3 + 2 x^2 +
+     * 2 Sqrt[2] b x + b^2 (A = C^2/(4 b^2) at s = Sqrt[2]), not for generic s.
+     * Never a NonElementary */
+    TR_TRUE("!MatchQ[Integrate`Trager[b/(x Sqrt[x^3 + 2 x^2 + 2 Sqrt[2] b x + b^2]), x], {\"not elementary\", _}]");
+    /* the switch */
+    TR_TRUE("Module[{r}, tragerOption[\"ConstantsCanonical\"] = False;"
+            " r = Integrate`Trager[b/(x Sqrt[x^3 + (1/(Sqrt[2] - 1) - 1 - Sqrt[2]) x^2 + b^2]), x];"
+            " tragerOption[\"ConstantsCanonical\"] = True; ListQ[r] && !MatchQ[r, {\"not elementary\", _}]]");
+}
+
 /* ---- C. speed of the nr/gp families ------------------------------------- */
 
 static void test_speed(void) {
@@ -85,6 +112,7 @@ int main(int argc, char** argv) {
     define_helpers();
     if (all || strcmp(g, "constants") == 0) T6_TIMED(test_constants);
     if (all || strcmp(g, "constants2") == 0) T6_TIMED(test_constants2);
+    if (all || strcmp(g, "locus") == 0) T6_TIMED(test_locus);
     if (all || strcmp(g, "speed") == 0) T6_TIMED(test_speed);
     printf("trager_param_round6 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;

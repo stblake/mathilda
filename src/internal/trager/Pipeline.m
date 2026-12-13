@@ -876,9 +876,59 @@ tragerParamMonomial[f_, x_Symbol, method_String] := Module[{ps = tragerParamsOf[
       {"failed", "parameters through one product: the answer did not verify after the product was written back"}]]];
 
 tragerConstantsAsParameters::usage = "tragerConstantsAsParameters[f, x, method] integrates f, with symbolic parameters and radical constants or I, by taking each constant as a further parameter (see above): the verified antiderivative, a decline list when the generic integral is not elementary or the answer does not specialise, or None when f has no such constant.";
-tragerConstantsAsParameters[f_, x_Symbol, method_String] := Module[{atoms, back = {}, g, r, F, ok},
+(* -------------------------------------------------------------------------- *)
+(* The constants in canonical form first (TRAGER_PARAMETERS section 33.4).    *)
+(* Taking theta as a parameter s is only as good as the spelling of the      *)
+(* integrand: (1/(Sqrt[2] - 1) - 1 - Sqrt[2]) x^2 is 0 x^2, but with s for    *)
+(* Sqrt[2] it is (2 - s^2)/(s - 1) x^2, and s = theta lies on the special     *)
+(* locus of the generic integral (section 27.5: elementary at theta, not for  *)
+(* generic s).  Written in the canonical form over Q(theta) -- every          *)
+(* coefficient of the numerator and denominator of every radicand and of the  *)
+(* integrand, as polynomials in x, the parameters and the radicals, reduced   *)
+(* to the basis of Q(theta) (kcConstQ) -- the coefficient is 0 and the        *)
+(* integral b/(x Sqrt[x^3 + b^2]) is answered.  The form is the same function *)
+(* (each radicand keeps its value, so every branch is kept).  It is taken     *)
+(* only when it has fewer constant atoms; tragerOption["ConstantsCanonical"]. *)
+(* -------------------------------------------------------------------------- *)
+
+tragerOption["ConstantsCanonical"] = True;
+
+constCanonicalForm::usage = "constCanonicalForm[f, x] is f with its radical constants and I in canonical form over Q(constants) (see above): the numerator and denominator of f and of every radicand depending on x collected in x, the parameters and the inner radicals, each coefficient put through kcConstQ. f itself when it has no such constant, carries Root objects or algebraic numbers, or the form is not smaller.";
+constCanonicalForm[f_, x_Symbol] := Module[{ps, consts, canon, atomsOf, g},
+  If[!TrueQ[tragerOption["ConstantsCanonical"]] || FreeQ[f, Power[_?rationalNumberQ, _Rational] | Complex] ||
+     !FreeQ[f, Root | AlgebraicNumber], Return[f, Module]];
+  ps = tragerParamsOf[f, x];
+  consts = Select[tragerConstantsOf[f], # =!= I &];
+  If[!AllTrue[consts, radicalOfRationalQ], Return[f, Module]];
+  atomsOf[e_] := Count[{e}, Power[_?rationalNumberQ, _Rational] | _Complex, Infinity];
+  g = Block[{tragerAlgConstants = consts, tragerConstantI = !FreeQ[f, Complex], tragerGeneralConstants = False},
+    canon[e_] := Module[{rules = {}, e1, t, vars, cp},
+      (* the outermost radicals of x as symbols, each radicand in canonical
+         form itself (innermost first through the recursion) *)
+      e1 = e /. Power[b_, r_Rational] /; !FreeQ[b, x] :>
+        With[{s = Unique["Trager`Private`ccr"]}, AppendTo[rules, s -> Power[canon[b], r]]; s];
+      vars = Join[{x}, ps, First /@ rules];
+      cp[p_] := Collect[Expand[p], vars, kcConstQ];
+      t = Together[e1];
+      (cp[Numerator[t]]/cp[Denominator[t]]) /. rules];
+    Quiet[catchTrager[canon[f]]]];
+  If[tragerFailQ[g] || !FreeQ[g, $Failed | ComplexInfinity | Indeterminate] || Together[Denominator[Together[g]]] === 0 ||
+     atomsOf[g] >= atomsOf[f], f, g]];
+
+tragerConstantsAsParameters[f_, x_Symbol, method_String] := Module[{atoms, back = {}, g, r, F, ok, fc},
   If[tragerParamsOf[f, x] === {}, Return[None, Module]];
-  g = f;
+  (* the constants in canonical form (see above); without any constant left
+     the integrand is one over Q(params), integrated as such (the same
+     function: the answer is checked against f, a certificate holds for f) *)
+  fc = constCanonicalForm[f, x];
+  If[fc =!= f,
+    tragerVerbose[1, "constants in canonical form (constCanonicalForm)", "integrand" -> fc];
+    If[FreeQ[fc, Power[_?rationalNumberQ, _Rational] | Complex],
+      tragerNoteRoute["ConstantsCanonical"];
+      r = TragerIntegrate[fc, x, method];
+      Return[If[ListQ[r] || TrueQ[antiderivativeQ[f, r, x]], r,
+        {"failed", "constants in canonical form: the answer was not verified against the integrand"}], Module]]];
+  g = fc;
   (* Root objects and radicals of algebraic numbers (Sqrt[1 + Sqrt[2]]): one
      parameter per atom, outermost first and before the radicals of rationals
      inside them (ConstPoint.m declares them as a general constant field at
