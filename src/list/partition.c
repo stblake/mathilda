@@ -6,6 +6,7 @@
 #include "partition.h"
 #include "assoc.h"      /* is_association */
 #include "linkedlist_seq.h" /* LLSeq: a LinkedList partitions from its slots */
+#include "checked_int.h"   /* ci_sub_i64: Partition alignment span */
 
 /* Level k of a Partition size/offset spec -- element k of a List or a
  * LinkedList of them, or a bare spec at level 0. New reference, or NULL. */
@@ -306,7 +307,10 @@ static Expr* partition_overhang(Expr* res) {
 
     /* Sublists i = 0 .. count-1 with s0 + i d <= len - kr + 1. */
     int64_t s0 = 2 - kl;
-    int64_t span = len - kr + 1 - s0;
+    /* len - kr + 1 - s0 = len - kr + kl - 1, overflow-checked: an alignment
+     * near 2^63 (Partition[l, 2, 1, {2^63 - 1, 1}]) wrapped it. */
+    int64_t span;
+    if (ci_sub_i64(len - kr + 1, s0, &span)) { llq_close(&lv); return NULL; }
     int64_t count = span < 0 ? 0 : span / d + 1;
     if (count > (int64_t)100000000 / (n > 0 ? n : 1)) { llq_close(&lv); return NULL; }  /* absurd size */
 

@@ -40,6 +40,7 @@
  */
 
 #include "poly.h"
+#include <limits.h>   /* INT_MAX: exponent bounds */
 #include "linkedlist.h"
 #include "common.h"
 #include "expr.h"
@@ -474,8 +475,13 @@ static bool rpoly_from_expr(const Expr* poly, Expr* const* mainvars, int k,
         int* exps = (int*)malloc(sizeof(int) * (size_t)(k > 0 ? k : 1));
         for (int j = 0; j < k; j++) {
             Expr* ee = ev->data.function.args[j];
-            exps[j] = (ee->type == EXPR_INTEGER) ? (int)ee->data.integer : 0;
+            /* an exponent outside int is not representable here: decline
+             * (the cast wrapped x^(2^32) to x^0) */
+            if (ee->type == EXPR_INTEGER && (ee->data.integer > INT_MAX || ee->data.integer < INT_MIN))
+                ok = false;
+            exps[j] = (ee->type == EXPR_INTEGER && ok) ? (int)ee->data.integer : 0;
         }
+        if (!ok) { free(exps); break; }
         rpoly_add_term(out, exps, field_norm(expr_copy(cf)));
         free(exps);
     }

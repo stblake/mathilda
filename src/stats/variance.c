@@ -107,6 +107,7 @@ Expr* stats_variance_vec(LLReader* rd) {
                     ci_sub_i64(t2, t3, &term_n) ||
                     ci_mul_i64((int64_t)n, sum_d, &t1) ||
                     ci_mul_i64(t1, cur_d, &term_d)) { overflow = true; break; }
+                if (term_n == INT64_MIN) { overflow = true; break; }   /* no |INT64_MIN| */
                 int64_t common = gcd(term_n < 0 ? -term_n : term_n, term_d);
                 term_n /= common; term_d /= common;
 
@@ -121,6 +122,7 @@ Expr* stats_variance_vec(LLReader* rd) {
                     ci_mul_i64(sq_sum_d, term_sq_d, &new_sq_sum_d)) {
                     overflow = true; break;
                 }
+                if (new_sq_sum_n == INT64_MIN) { overflow = true; break; }
                 common = gcd(new_sq_sum_n < 0 ? -new_sq_sum_n : new_sq_sum_n, new_sq_sum_d);
                 sq_sum_n = new_sq_sum_n / common;
                 sq_sum_d = new_sq_sum_d / common;

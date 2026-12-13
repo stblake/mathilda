@@ -35,6 +35,7 @@
  */
 
 #include "sum_internal.h"
+#include <limits.h>   /* INT_MAX: exponent bounds */
 #include "sum_euler_internal.h"
 #include "symtab.h"
 #include "eval.h"
@@ -273,7 +274,7 @@ static bool nl_is_harm(Expr* g, Expr* var, int* p_out) {
     if (!expr_eq(g->data.function.args[0], var)) return false;
     if (ac == 1) { *p_out = 1; return true; }
     Expr* pa = g->data.function.args[1];
-    if (pa->type != EXPR_INTEGER || pa->data.integer < 1) return false;
+    if (pa->type != EXPR_INTEGER || pa->data.integer < 1 || pa->data.integer > INT_MAX) return false;
     *p_out = (int)pa->data.integer;
     return true;
 }
@@ -283,7 +284,7 @@ static bool nl_is_polygamma(Expr* g, Expr* var, int* m_out) {
     if (h->type != EXPR_SYMBOL || h->data.symbol.name != SYM_PolyGamma) return false;
     if (g->data.function.arg_count != 2) return false;
     Expr* ma = g->data.function.args[0];
-    if (ma->type != EXPR_INTEGER || ma->data.integer < 1) return false;
+    if (ma->type != EXPR_INTEGER || ma->data.integer < 1 || ma->data.integer > INT_MAX) return false;
     if (!expr_eq(g->data.function.args[1], var)) return false;
     *m_out = (int)ma->data.integer;
     return true;

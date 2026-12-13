@@ -1976,7 +1976,9 @@ int get_degree_poly(Expr* e, Expr* var) {
             Expr* k = e->data.function.args[1];
             if (expr_eq(e->data.function.args[0], var)) {
                 if (k->type == EXPR_INTEGER) {
-                    return (int)k->data.integer;
+                    /* saturate: an int64 exponent past int (x^(2^40)) wrapped */
+                    int64_t kk = k->data.integer;
+                    return kk > INT32_MAX ? INT32_MAX : kk < INT32_MIN ? INT32_MIN : (int)kk;
                 }
             } else if (k->type == EXPR_INTEGER && k->data.integer > 0 &&
                        k->data.integer <= 1000000) {
@@ -1992,11 +1994,13 @@ int get_degree_poly(Expr* e, Expr* var) {
             }
             return max_deg;
         } else if (head == SYM_Times) {
-            int sum_deg = 0;
+            int64_t sum_deg = 0;              /* int64: no overflow of int terms */
             for (size_t i = 0; i < e->data.function.arg_count; i++) {
                 sum_deg += get_degree_poly(e->data.function.args[i], var);
+                if (sum_deg > INT32_MAX) sum_deg = INT32_MAX;
+                if (sum_deg < INT32_MIN) sum_deg = INT32_MIN;
             }
-            return sum_deg;
+            return (int)sum_deg;
         }
     }
     return 0;

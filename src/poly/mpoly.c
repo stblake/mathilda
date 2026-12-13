@@ -6,6 +6,7 @@
  */
 
 #include <stdio.h>
+#include <limits.h>   /* INT_MAX: exponent bounds */
 #include <stdlib.h>
 #include <string.h>
 #include <gmp.h>
@@ -651,7 +652,9 @@ static bool expr_term_to_mpoly(struct Expr* e, struct Expr** vars,
         struct Expr* exp  = e->data.function.args[1];
         int vi = find_var_index(base, vars, n_vars);
         if (vi < 0) return false;
-        if (exp->type != EXPR_INTEGER || exp->data.integer < 0) return false;
+        /* an exponent past int is not a representable monomial here */
+        if (exp->type != EXPR_INTEGER || exp->data.integer < 0 || exp->data.integer > INT_MAX)
+            return false;
         exps_out[vi] = (int)exp->data.integer;
         return true;
     }

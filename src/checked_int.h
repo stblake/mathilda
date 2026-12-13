@@ -93,11 +93,14 @@ static inline bool ci_abs(long long a, long long* out) {
 
 /* Binary exponentiation, overflow-checked at every step.  Mirrors the shape of
  * the unchecked `ipow_i` it replaces, so a folded constant and a computed value
- * still agree bit for bit.  `n` must be >= 0: a negative exponent on integers is
- * a Rational in the interpreter and is rejected before reaching here. */
+ * still agree bit for bit.  A negative exponent on integers is a Rational in
+ * the interpreter, not an integer: it is reported as an overflow (true, *out =
+ * 0) rather than silently answered 1, so a caller that forgot to reject it
+ * declines instead of returning a wrong value (b^-k == 1 only for b == 1). */
 static inline bool ci_powi(long long b, long long n, long long* out) {
     long long r = 1;
     bool ovf = false;
+    if (n < 0) { *out = 0; return true; }
     while (n > 0) {
         /* Accumulate the WRAPPED product on every step and OR the overflow flag,
          * never returning early: the contract is to write *out either way (ci_mul
@@ -163,9 +166,11 @@ static inline bool ci_abs_i64(int64_t a, int64_t* out) {
     *out = (a < 0) ? ((a == INT64_MIN) ? a : -a) : a;
     return a == INT64_MIN;
 }
+/* ci_powi on int64_t; the same contract (a negative exponent reports true). */
 static inline bool ci_powi_i64(int64_t b, int64_t n, int64_t* out) {
     int64_t r = 1;
     bool ovf = false;
+    if (n < 0) { *out = 0; return true; }
     while (n > 0) {
         /* Accumulate the wrapped product and OR the overflow flag rather than
          * returning early — the same write-*out-either-way contract as ci_powi. */

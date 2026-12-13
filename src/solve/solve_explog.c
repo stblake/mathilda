@@ -36,6 +36,10 @@
 #include "reduce_eq.h"   /* reduce_value_reality(): parameters real over Reals */
 #include "sym_intern.h"
 #include "sym_names.h"
+#include <math.h>
+#ifdef USE_MPFR
+#include <mpfr.h>
+#endif
 
 /* ------------------------------------------------------------------ *
  *  Small builders (each consumes its Expr* arguments).                *
@@ -706,6 +710,73 @@ static void atom_terms_free(AtomTerms* t) {
  *  5. Reading the matrix back as expressions.                         *
  * ================================================================== */
 
+/* prod p_k^w_k over pairwise coprime bases p and integer exponents w (the
+ * numerators of w[0..n)) is formed exactly only up to this many bits: an
+ * exponent is a user integer (mpz_get_ui truncated one past a word, and an
+ * honest 10^12 asked mpz_pow_ui for terabytes). */
+#define EL_EXACT_POW_BITS 16777216.0   /* 2 MB */
+
+/* log2 of prod |p_k^w_k|, as a double: the size the exact product would have. */
+static double el_pow_bits(const mpz_t* p, const mpq_t* w, size_t n) {
+    double bits = 0.0;
+    for (size_t k = 0; k < n; k++) {
+        if (mpq_sgn(w[k]) == 0) continue;
+        double e = fabs(mpz_get_d(mpq_numref(w[k])));
+        bits += e * (double)mpz_sizeinbase(p[k], 2);
+    }
+    return bits;
+}
+
+/* Sign of log(prod_{w>0} p^w / prod_{w<0} p^|w|) = sum_k w_k log p_k, i.e.
+ * mpz_cmp(num, den) of the exact products.  Exact while the products are
+ * small; otherwise in MPFR with a doubling precision until the sum clears its
+ * rounding bound -- it is nonzero for a nonzero w, because pairwise coprime
+ * primitive bases are multiplicatively independent.  0 only for w == 0 (or if
+ * the precision cap is reached, which independence rules out). */
+static int el_pow_ratio_sign(const mpz_t* p, const mpq_t* w, size_t n) {
+#ifdef USE_MPFR
+    if (el_pow_bits(p, w, n) > EL_EXACT_POW_BITS) {
+        int sign = 0;
+        for (mpfr_prec_t prec = 128; prec <= 65536 && sign == 0; prec *= 2) {
+            mpfr_t s, t, a, lg;
+            mpfr_inits2(prec, s, t, a, lg, (mpfr_ptr)0);
+            mpfr_set_zero(s, 1);
+            mpfr_set_zero(a, 1);
+            for (size_t k = 0; k < n; k++) {
+                if (mpq_sgn(w[k]) == 0) continue;
+                mpfr_set_z(lg, p[k], MPFR_RNDN);
+                mpfr_log(lg, lg, MPFR_RNDN);
+                mpfr_mul_z(t, lg, mpq_numref(w[k]), MPFR_RNDN);
+                mpfr_add(s, s, t, MPFR_RNDN);
+                mpfr_abs(t, t, MPFR_RNDN);
+                mpfr_add(a, a, t, MPFR_RNDU);
+            }
+            /* every operation is within 2^-prec relatively: the sum is off
+             * by at most (n + 4) 2^-prec sum |terms| */
+            mpfr_mul_ui(a, a, (unsigned long)(n + 4), MPFR_RNDU);
+            mpfr_div_2ui(a, a, (unsigned long)prec, MPFR_RNDU);
+            mpfr_abs(t, s, MPFR_RNDN);
+            if (mpfr_cmp(t, a) > 0) sign = mpfr_sgn(s);
+            mpfr_clears(s, t, a, lg, (mpfr_ptr)0);
+        }
+        return sign;
+    }
+#endif
+    mpz_t num, den, pw;
+    mpz_inits(num, den, pw, NULL);
+    mpz_set_ui(num, 1); mpz_set_ui(den, 1);
+    for (size_t k = 0; k < n; k++) {
+        int sg = mpq_sgn(w[k]);
+        if (!sg) continue;
+        mpz_abs(pw, mpq_numref(w[k]));
+        mpz_pow_ui(pw, p[k], mpz_get_ui(pw));
+        if (sg > 0) mpz_mul(num, num, pw); else mpz_mul(den, den, pw);
+    }
+    int c = mpz_cmp(num, den);
+    mpz_clears(num, den, pw, NULL);
+    return c > 0 ? 1 : c < 0 ? -1 : 0;
+}
+
 /* The logarithm  sum_k v_k Log[gen_k]  as an expression.  Over the rational
  * generators an integer vector is written as ONE logarithm, Log[prod p^v]
  * (Log[8] rather than 3 Log[2]), with a value below 1 written as -Log[1/q]. */
@@ -715,6 +786,10 @@ static Expr* log_combo(const GenTable* T, const QVec* v) {
     bool all_int = true;
     for (size_t k = 0; k < T->B.n; k++)
         if (mpz_cmp_ui(mpq_denref(v->q[k]), 1) != 0) { all_int = false; break; }
+    /* An integer vector is folded into ONE logarithm only while the product
+     * is small enough to write down; past that each term stays separate. */
+    if (all_int && el_pow_bits((const mpz_t*)T->B.p, (const mpq_t*)v->q, T->B.n) > EL_EXACT_POW_BITS)
+        all_int = false;
     if (all_int) {
         mpz_t num, den, pw;
         mpz_inits(num, den, pw, NULL);
@@ -1072,18 +1147,7 @@ bool explog_linearize(const Expr* residual, const Expr* var, ExplogLinear* out) 
             if (rat_only) {
                 /* log(prod p^w) = sum w_k log p_k: compare prod over w>0
                  * against prod over w<0 exactly. */
-                mpz_t num, den, pw;
-                mpz_inits(num, den, pw, NULL);
-                mpz_set_ui(num, 1); mpz_set_ui(den, 1);
-                for (size_t k = 0; k < T.B.n; k++) {
-                    int sg = mpq_sgn(w.q[k]);
-                    if (!sg) continue;
-                    mpz_abs(pw, mpq_numref(w.q[k]));
-                    mpz_pow_ui(pw, T.B.p[k], mpz_get_ui(pw));
-                    if (sg > 0) mpz_mul(num, num, pw); else mpz_mul(den, den, pw);
-                }
-                flip = mpz_cmp(num, den) < 0;
-                mpz_clears(num, den, pw, NULL);
+                flip = el_pow_ratio_sign((const mpz_t*)T.B.p, (const mpq_t*)w.q, T.B.n) < 0;
             } else {
                 for (size_t k = 0; k < ng; k++)
                     if (mpq_sgn(w.q[k]) != 0) { flip = mpq_sgn(w.q[k]) < 0; break; }
@@ -1357,16 +1421,7 @@ bool explog_kernel(const Expr* residual, const Expr* var, ExplogKernel* out) {
         mpq_canonicalize(s);
         for (size_t k = 0; k < nb; k++) mpq_mul(w[k], w[k], s);
         for (size_t i = 0; i < nt; i++) mpq_div(lam[i], lam[i], s);
-        mpz_set_ui(num, 1); mpz_set_ui(den, 1);
-        for (size_t k = 0; k < nb; k++) {
-            int sg = mpq_sgn(w[k]);
-            if (!sg) continue;
-            mpz_abs(pw, mpq_numref(w[k]));
-            mpz_pow_ui(pw, B.p[k], mpz_get_ui(pw));
-            if (sg > 0) mpz_mul(num, num, pw); else mpz_mul(den, den, pw);
-        }
-        if (mpz_cmp(num, den) < 0) {
-            mpz_swap(num, den);
+        if (el_pow_ratio_sign((const mpz_t*)B.p, (const mpq_t*)w, nb) < 0) {
             for (size_t i = 0; i < nt; i++) mpq_neg(lam[i], lam[i]);
         }
         /* delta = gcd of the lambdas; n_t = lambda_t / delta are integers. */

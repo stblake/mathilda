@@ -192,13 +192,18 @@ Expr* builtin_range(Expr* res) {
                 expr_free(imin_e); expr_free(imax_e); expr_free(di_e);
                 return expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
             }
-            /* span and s share a sign, so C99's truncation toward zero is
-             * floor() here. */
-            int64_t count = span / s + 1;
-            if (count > RANGE_MAX_ELEMENTS) {
-                range_too_large((double)count);
+            /* span and s share a sign, so the quotient of the magnitudes is
+             * floor(span / s).  Taken in uint64: span / s itself overflows for
+             * INT64_MIN / -1 (a SIGFPE: Range[2^63 - 1, -1, -1]), and the +1
+             * overflows for INT64_MAX / 1. */
+            uint64_t uspan = span < 0 ? (uint64_t)0 - (uint64_t)span : (uint64_t)span;
+            uint64_t us    = s < 0 ? (uint64_t)0 - (uint64_t)s : (uint64_t)s;
+            uint64_t ucount = uspan / us + 1u;      /* <= 2^63: no wrap */
+            if (ucount > (uint64_t)RANGE_MAX_ELEMENTS) {
+                range_too_large((double)ucount);
                 goto L_fail_range;          /* unevaluated, not truncated */
             }
+            int64_t count = (int64_t)ucount;
 
             /* MemoryConstrained: refused up front, before either representation
              * is built (the boxed fallback below would allocate even more). */

@@ -379,6 +379,11 @@ In[2]:= Range[Pi]
 Out[2]= {1, 2, 3}
 ```
 
+**Integer bounds (review 2, C3).** The element count of an integer range is taken in
+unsigned arithmetic, so `Range[2^63 - 1, -1, -1]` and `Range[0, -2^63, -1]` (whose
+`span / step` was `INT64_MIN / -1`, a SIGFPE) report `Range::toobig` and stay
+unevaluated; ranges that end at `2^63 - 1` or start at `-2^63` work.
+
 ## Subdivide
 `Subdivide[max, n]` starts at a zero shaped like `max`: `Subdivide[{1, 2}, 2]` is
 `{{0, 0}, {1/2, 1}, {1, 2}}`.

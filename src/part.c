@@ -87,6 +87,11 @@ static bool span_resolve(const Expr* span, int64_t len,
         if (!span_slot(span->data.function.args[2], len, 2, &st)) return false;
         if (st == 0) return false;
     }
+    /* A step longer than the container selects only the start: clamped to
+     * len + 1, so -st and every caller's `cur += step` stay inside int64
+     * (x[[1 ;; -1 ;; -2^63]] negated INT64_MIN). */
+    if (st > len) st = len + 1;
+    if (st < -len) st = -len - 1;
 
     int64_t n = 0;
     if (st > 0) {
@@ -470,6 +475,9 @@ static Expr* expr_part_assign_rec(Expr* expr, Expr** indices, size_t nindices, E
             if (sa >= 3 && idx->data.function.args[2]->type == EXPR_INTEGER) {
                 step = idx->data.function.args[2]->data.integer;
             }
+            /* |step| > len selects only the start: clamped, so `i += step`
+             * below cannot overflow int64 (a[[1 ;; -1 ;; 2^63 - 1]] = v) */
+            if (step > (int64_t)len) step = (int64_t)len + 1;
             if (step > 0) {
                 size_t nsel = 0;
                 for (int64_t i = start; i <= end && i >= 1 && i <= (int64_t)len; i += step) nsel++;
@@ -591,6 +599,10 @@ static Expr* expr_part_assign_rec(Expr* expr, Expr** indices, size_t nindices, E
             else if (a3->type == EXPR_SYMBOL && a3->data.symbol.name == SYM_All) step = 1;
         }
 
+        /* |step| > len selects only the start: clamped, so `i += step` below
+         * cannot overflow int64 (x[[1 ;; -1 ;; 2^63 - 1]] = v). */
+        if (step > (int64_t)len) step = (int64_t)len + 1;
+        if (step < -(int64_t)len) step = -(int64_t)len - 1;
         /* Count first: the rhs splits only when its length equals the count. */
         size_t nsel = 0, k = 0;
         if (step > 0) {
@@ -902,6 +914,8 @@ static int64_t* ll_part_positions(const char* head, Expr* llx, Expr* idx, int64_
         if (argc >= 2 && !span_slot(idx->data.function.args[1], len, 1, &e)) return NULL;
         if (argc == 3 && (!span_slot(idx->data.function.args[2], len, 2, &st) || st == 0))
             return NULL;
+        if (st > len) st = len + 1;           /* as span_resolve: no -INT64_MIN, */
+        if (st < -len) st = -len - 1;         /* no overflowing k += st below    */
         /* Valid: both ends inside the list, or the empty span one short of
          * the start in the step's direction (3;;2 is {}, 3;;1 is an error). */
         bool ok;

@@ -192,6 +192,14 @@ static void test_wave6_g2(void) {
     audit_chk("Median#7", "Median[{1, 2, 3, 4, 5, 6, 7}]", "4");
 }
 
+/* Review 2 (section 5 item 20): exact Variance whose int64 terms reach
+ * INT64_MIN declines to the bignum route instead of negating it. */
+static void test_review2_variance_int64(void) {
+    audit_chk("R2-5.20", "Variance[{-9223372036854775808, 9223372036854775807}]",
+              "340282366920938463426481119284349108225/2");
+    audit_chk("R2-5.20", "Variance[{1, 2, 3, 4}]", "5/3");
+}
+
 int main(void) {
     audit_init();
     TEST(test_median_numeric_order);
@@ -208,5 +216,6 @@ int main(void) {
     TEST(test_wave4_shapes_and_scale);
     TEST(test_wave5_g7_statistics);
     TEST(test_wave6_g2);
+    TEST(test_review2_variance_int64);
     return audit_finish("audit_statistics");
 }

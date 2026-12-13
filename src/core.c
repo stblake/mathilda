@@ -5101,10 +5101,12 @@ static Expr* mod_fast(Expr* res) {
                 !mod_operand_to_double(d_expr, &d_val))
                 return NULL;
             if (n_val == 0.0) return NULL;
-            double m_minus_d = m_val - d_val;
-            double mod_val = m_minus_d - n_val * floor(m_minus_d / n_val);
-            double result = d_val + mod_val;
-            return expr_new_real(result);
+            /* d + Mod[m - d, n] through the one machine Mod the 2-argument
+             * path uses: the textbook m - n floor(m/n) collapses to 0 once
+             * |m/n| passes 2^53 (numeric-tower review G3). */
+            double mod_val;
+            if (!mth_mod_machine(m_val - d_val, n_val, &mod_val)) return NULL;
+            return expr_new_real(d_val + mod_val);
         }
     }
     return NULL;
@@ -5146,6 +5148,22 @@ static bool get_numeric_as_complex(Expr* e, Cplx* out) {
         return true;
     }
     return false;
+}
+
+/* An integer-valued double (a floored or rounded quotient) as an exact
+ * Integer, or a BigInt past the int64 range: a plain (int64_t) cast of a value
+ * outside [-2^63, 2^63) is undefined behaviour.  The double is an integer, so
+ * mpz_set_d is exact.  NULL for a non-finite value (a tiny divisor). */
+static Expr* quot_integral_double(double q) {
+    if (!isfinite(q)) return NULL;
+    if (q >= -9223372036854775808.0 && q < 9223372036854775808.0)
+        return expr_new_integer((int64_t)q);
+    mpz_t qz;
+    mpz_init(qz);
+    mpz_set_d(qz, q);
+    Expr* out = expr_bigint_normalize(expr_new_bigint_from_mpz(qz));
+    mpz_clear(qz);
+    return out;
 }
 
 /* Banker's rounding (round half to even), matching Round[] exactly. Duplicated
@@ -5207,14 +5225,14 @@ Expr* builtin_quotient(Expr* res) {
          * in step; the real path it compiles still floors.) */
         Cplx result_cplx = { quot_round_half_even(z.re), quot_round_half_even(z.im) };
 
-        if (result_cplx.im == 0.0) {
-            return expr_new_integer((int64_t)result_cplx.re);
-        } else {
-            Expr* re_part = expr_new_integer((int64_t)result_cplx.re);
-            Expr* im_part = expr_new_integer((int64_t)result_cplx.im);
-            Expr* result = make_complex(re_part, im_part);
-            return result;
-        }
+        /* Each part is an integer-valued double that may lie far outside int64
+         * (Quotient[1.*^300 + I, 1 + I]): converted exactly, never cast. */
+        Expr* re_part = quot_integral_double(result_cplx.re);
+        if (!re_part) return NULL;
+        if (result_cplx.im == 0.0) return re_part;
+        Expr* im_part = quot_integral_double(result_cplx.im);
+        if (!im_part) { expr_free(re_part); return NULL; }
+        return make_complex(re_part, im_part);
     }
 
     /* Exact-integer fast path. Covers Integer and BigInt without ever
@@ -5334,15 +5352,7 @@ Expr* builtin_quotient(Expr* res) {
     } else {
         q = floor((m_val - d_val) / n_val);
     }
-    if (!isfinite(q)) return NULL;
-    if (q >= -9223372036854775808.0 && q < 9223372036854775808.0)
-        return expr_new_integer((int64_t)q);
-    mpz_t qz;
-    mpz_init(qz);
-    mpz_set_d(qz, q);
-    Expr* out = expr_bigint_normalize(expr_new_bigint_from_mpz(qz));
-    mpz_clear(qz);
-    return out;
+    return quot_integral_double(q);
 }
 
 /* Depth of e. An atomic association counts only its values and is never

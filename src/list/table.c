@@ -438,6 +438,7 @@ static bool tx_run(const TxProg* p, int64_t x, TxRat* stack, TxRat* out) {
                 } else {
                     if (k < 0) {
                         if (n == 0) return false;           /* 1/0: ComplexInfinity */
+                        if (k == INT64_MIN) return false;   /* -k does not exist */
                         int64_t t = n; n = d; d = t;        /* invert, sign to n */
                         if (d < 0) { n = -n; d = -d; }
                         k = -k;
@@ -701,6 +702,7 @@ static bool tx_run_mpq(const TxProg* p, int64_t x, TxMpqStack* st, mpq_ptr out) 
                 }
                 if (k < 0) {
                     if (mpq_sgn(b) == 0) return false;     /* 1/0 */
+                    if (k == LONG_MIN) return false;       /* -k does not exist */
                     mpq_inv(b, b);
                     k = -k;
                 }

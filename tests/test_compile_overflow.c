@@ -135,6 +135,26 @@ static void test_powi(void) {
         }
     }
     mpz_clear(za); mpz_clear(r);
+    /* A negative exponent has no integer answer (b^-k is a Rational): the
+     * helpers report it as an overflow instead of answering 1, so a caller
+     * that forgot to reject it -- or negated INT64_MIN into one -- declines. */
+    for (int i = 0; i < NVALS; i++) {
+        int64_t ns[3] = { -1, -2, INT64_MIN };
+        for (int j = 0; j < 3; j++) {
+            int64_t o = 7; long long ol = 7;
+            g_checks += 2;
+            if (!ci_powi_i64(kVals[i], ns[j], &o) || o != 0) {
+                printf("FAIL ci_powi_i64(%lld, %lld): negative exponent not reported\n",
+                       (long long)kVals[i], (long long)ns[j]);
+                g_fail++;
+            }
+            if (!ci_powi((long long)kVals[i], (long long)ns[j], &ol) || ol != 0) {
+                printf("FAIL ci_powi(%lld, %lld): negative exponent not reported\n",
+                       (long long)kVals[i], (long long)ns[j]);
+                g_fail++;
+            }
+        }
+    }
 }
 
 int main(void) {

@@ -1386,6 +1386,12 @@ the same expression giving different element heads either side of the
 Exact real constants are Floor of the exact quotient: `Quotient[Pi, 1]` is 3,
 `QuotientRemainder[10, Pi]` is `{3, 10 - 3 Pi}`.
 
+**Large operands (review 2, W23 and section 5 item 13).** The complex `Quotient` converts
+each rounded part through GMP, so `Quotient[1.*^300 + I, 1 + I]` is an exact big
+integer, not an undefined `double -> int64` cast. The three-argument machine `Mod`
+uses the two-argument kernel (`d + Mod[m - d, n]`), not `m - n Floor[m/n]`, which
+collapsed to 0 once `|m/n|` passed `2^53`.
+
 ## IntegerDigits
 
 - `IntegerDigits[n]`: List of the decimal digits of the integer `n`, most

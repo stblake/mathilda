@@ -29,6 +29,7 @@
  */
 
 #include "sum_internal.h"
+#include <limits.h>   /* INT_MAX: exponent bounds */
 #include "sum_euler_internal.h"
 #include "symtab.h"
 #include "eval.h"
@@ -179,7 +180,7 @@ static bool is_harmonic_factor(Expr* g, Expr* var, int* p_out) {
     if (!expr_eq(g->data.function.args[0], var)) return false;
     if (ac == 1) { *p_out = 1; return true; }
     Expr* pa = g->data.function.args[1];
-    if (pa->type != EXPR_INTEGER || pa->data.integer < 1) return false;
+    if (pa->type != EXPR_INTEGER || pa->data.integer < 1 || pa->data.integer > INT_MAX) return false;
     *p_out = (int)pa->data.integer;
     return true;
 }

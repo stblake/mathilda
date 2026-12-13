@@ -40,6 +40,7 @@
  */
 
 #include "sum_internal.h"
+#include <limits.h>   /* INT_MAX: exponent bounds */
 #include "symtab.h"
 #include "eval.h"
 #include "expr.h"
@@ -247,6 +248,7 @@ Expr* builtin_sum_dirichlet(Expr* res) {
             }
             /* g(k)^m with m a positive integer. */
             if (exp->type == EXPR_INTEGER && exp->data.integer > 0
+                && exp->data.integer <= INT_MAX       /* g_pow is an int */
                 && !sum_free_of(base, var)) {
                 if (g_base) { ok = false; break; }
                 g_base = base;

@@ -40,6 +40,7 @@
  */
 
 #include "irrpolyq.h"
+#include <limits.h>   /* INT_MAX: exponent bounds */
 #include "facpoly.h"
 #include "qafactor.h"
 #include "flint_trager.h"
@@ -207,6 +208,8 @@ static int count_nonconstant_factors(const Expr* f, Expr** vars, size_t v_count)
                  * but be defensive: treat the Power as a single opaque
                  * non-constant factor. */
                 if (sub == 0) sub = 1;
+                /* saturate: a huge exponent wrapped the int product */
+                if (exp->data.integer > INT_MAX / sub) return INT_MAX;
                 return sub * (int)exp->data.integer;
             }
         }
