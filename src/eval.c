@@ -5806,7 +5806,13 @@ static Expr* evaluate_core(Expr* e) {
     }
 
     if (iterations >= MAX_ITERATIONS) {
-        fprintf(stderr, "$IterationLimit exceeded\n");
+        /* Through the message funnel, so Quiet silences it and Check sees it.
+         * The unfinished expression comes back held, as at $RecursionLimit:
+         * returned live, the enclosing loop (the top level, after Quiet had
+         * returned) went on evaluating it and hit the limit again. */
+        mth_message("$IterationLimit", "itlim", "Iteration limit of %d exceeded.", MAX_ITERATIONS);
+        Expr* wrap[1] = { current };
+        current = expr_new_function(expr_new_symbol(SYM_Hold), wrap, 1);
     }
     eval_recursion_depth--;
     /* Trace: iteration-cap / overflow exit -- finalize this frame too. */
