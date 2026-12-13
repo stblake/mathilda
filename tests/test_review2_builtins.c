@@ -4,7 +4,8 @@
  * heads (IntegerSqrt, StirlingS1/S2, CatalanNumber, Subfactorial,
  * IntegerReverse, CarmichaelLambda, PerfectNumberQ, CompositeQ, DivisorSum),
  * the logic heads (Nand, Nor, Xnor, BooleanTable, TautologyQ, SatisfiableQ,
- * BooleanMinimize) and more.
+ * BooleanMinimize) and Minimize/Maximize of smooth transcendental and
+ * periodic univariate objectives.
  *
  * Expected values are derived from the definitions (recurrences, closed
  * forms, truth tables) and cross-checked inside the tests against an
@@ -327,6 +328,31 @@ static void test_special_functions(void) {
     check("Attributes[DawsonF]", "{Listable, NumericFunction, Protected}");
 }
 
+/* ---- Minimize / Maximize: smooth transcendental and periodic ------------- */
+
+static void test_minimize_transcendental(void) {
+    check("Minimize[Exp[x] + Exp[-x], x]", "{2, {x -> 0}}");
+    check("Maximize[Sin[x], x]", "{1, {x -> 1/2 Pi}}");
+    check("Minimize[Sin[x], x]", "{-1, {x -> -1/2 Pi}}");
+    check("Maximize[x Exp[-x^2], x]", "{1/(Sqrt[2] Sqrt[E]), {x -> 1/Sqrt[2]}}");
+    check("Minimize[Exp[x] - 2 x, x]", "{2 - 2 Log[2], {x -> Log[2]}}");
+    /* periodic with two critical families; the point comes back real */
+    check("Minimize[Cos[x] + Cos[2 x], x]", "{-9/8, {x -> -Pi + ArcTan[Sqrt[15]]}}");
+    check("Minimize[Cosh[x - 1], x]", "{1, {x -> 1}}");
+    check("First[Maximize[Sin[x] + Cos[x], x]] == Sqrt[2]", "True");
+    /* unbounded below: the minimum is not attained (natt) */
+    check("Quiet[Minimize[x - Sinh[x], x]]", "{-Infinity, {x -> Indeterminate}}");
+    /* an infimum that is never attained declines */
+    check("Minimize[Exp[x], x]", "Minimize[E^x, x]");
+    check("Minimize[ArcTan[x], x]", "Minimize[ArcTan[x], x]");
+    /* x + Sin[x] has infinitely many non-periodic critical points */
+    check("Minimize[x + 2 Sin[x], x]", "Minimize[x + 2 Sin[x], x]");
+    check("{MinValue[x^2 - 2 x, x], ArgMin[x^2 - 2 x, x], MaxValue[Sin[x], x], ArgMax[Sin[x], x]}",
+          "{-1, 1, 1, 1/2 Pi}");
+    check("ArgMin[(x - 1)^2 + (y + 2)^2, {x, y}]", "{1, -2}");
+    check("MinValue[Exp[x], x]", "MinValue[E^x, x]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -345,6 +371,7 @@ int main(void) {
     TEST(test_strings_formatting);
     TEST(test_stats_vectors);
     TEST(test_special_functions);
+    TEST(test_minimize_transcendental);
 
     if (g_fail) { printf("%d review2 builtin checks failed\n", g_fail); return 1; }
     printf("All review2 builtin tests passed!\n");

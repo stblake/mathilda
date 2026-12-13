@@ -9915,6 +9915,29 @@ Out[8]= {x -> 1.0}
 
 ## Minimize / Maximize
 
+**MinValue, MaxValue, ArgMin, ArgMax (review 2, section 7).** `MinValue[f, x]` /
+`MaxValue[f, x]` are the value part of the `Minimize` / `Maximize` answer and `ArgMin` /
+`ArgMax` the point (`ArgMin[f, {x, y}]` is `{x0, y0}`); they take every form `Minimize`
+takes (constraints, domains) and stay unevaluated when it does. `Protected`.
+
+**Smooth transcendental and periodic univariate objectives (review 2, section 7).** An
+unconstrained univariate objective built from `x`, constants, `Plus`, `Times`, integer powers,
+`c^g` with `c > 0` (so `Exp`), `Sin`, `Cos`, `Sinh`, `Cosh`, `Tanh`, `Sech` and `ArcTan` -- the
+class continuous on the whole real line -- now has a stage after the polynomial one:
+`Minimize[Exp[x] + Exp[-x], x]` is `{2, {x -> 0}}`, `Maximize[Sin[x], x]` is
+`{1, {x -> Pi/2}}`, `Minimize[Cos[x] + Cos[2 x], x]` is `{-9/8, {x -> -Pi + ArcTan[Sqrt[15]]}}`.
+The candidates are `Solve[f' == 0, x, Reals]`. A family `a + T C[k]` with real `T` is accepted
+only when `f` is `T`-periodic (`PossibleZeroQ[f[x + T] - f[x]]`), so its representative stands
+for every member; a family with an imaginary period keeps its one real member, if any. With no
+family, `Limit[f, x -> +-Infinity]` decides boundedness and attainment, and each limit is
+confirmed numerically at `|x| = 10^2, 10^3, 10^4` before it is used (`-Infinity` gives
+`Minimize::natt` and `{-Infinity, {x -> Indeterminate}}`). Because `Solve` may miss solutions
+(`Solve::ifun`), the answer is checked against 4001 samples over a period or over a window
+around the candidates, and any sample below it abandons the stage. It declines rather than
+guesses: an infimum that is not attained (`Exp[x]`), infinitely many non-periodic critical
+points (`x + 2 Sin[x]`), a critical equation `Solve` cannot do (`x^2 + Cos[x]`), parameters, or
+a limit that fails its numeric confirmation all leave the call unevaluated.
+
 **Audit wave 6.** A radical objective that is rational in the adjoined radicals takes the rational reformulation: `Minimize[(x^2 + 3)/Sqrt[x^2 + 2], x]` is `{3/Sqrt[2], {x -> 0}}`. A univariate `Max` / `Min` (`(a + b +- Abs[a - b])/2`) or a continuous two-piece `Piecewise` objective is rewritten in `Abs` and solved by the breakpoint method: `Maximize[Max[-x^2, -1], x]` is `{0, {x -> 0}}`, `Maximize[Piecewise[{{x, x < 1}}, 2 - x], x]` is `{1, {x -> 1}}`.
 
 

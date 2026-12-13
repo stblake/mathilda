@@ -63,6 +63,7 @@
 #include "mtime.h"              /* mth_cpu_seconds: the per-call CPU deadline */
 #include "reduce_real_util.h"   /* rru_is_polynomial / rru_sign_of / rru_sign_compare */
 #include "core.h"               /* leaf_count_internal (LeafCount) */
+#include "parse.h"              /* parse_expression: the transcendental-stage program */
 
 /* Numerator/denominator split of a rational expression (src/rat.c). */
 void extract_num_den(Expr* expr, Expr** num_out, Expr** den_out);
@@ -2234,11 +2235,151 @@ static Expr* mz_separable_min(const Expr* f, Expr* const* vars, size_t n,
     return result;
 }
 
+/* ------------------------------------------------------------------ *
+ *  Univariate smooth transcendental objective (entire elementary f)   *
+ * ------------------------------------------------------------------ */
+
+/* Is e continuous on the whole real line as a function of x?  Built only from
+ * x, constants free of x, Plus, Times, Power with a nonnegative integer
+ * exponent or a positive constant base (E^g, 2^g), and the everywhere-
+ * continuous Sin, Cos, Sinh, Cosh, Tanh, Sech and ArcTan.  This is the class
+ * for which a global extremum, when it exists, sits at a critical point. */
+static bool mz_entire_in(const Expr* e, Expr* x) {
+    Expr* xv[1] = { x };
+    if (!mz_contains_var(e, xv, 1)) return true;
+    if (expr_eq((Expr*)e, x)) return true;
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    size_t n = e->data.function.arg_count;
+    if (h == SYM_Plus || h == SYM_Times) {
+        for (size_t i = 0; i < n; i++)
+            if (!mz_entire_in(e->data.function.args[i], x)) return false;
+        return true;
+    }
+    if (h == SYM_Power && n == 2) {
+        const Expr* b = e->data.function.args[0];
+        const Expr* p = e->data.function.args[1];
+        if (!mz_contains_var(b, xv, 1)) {            /* c^g: c a positive constant */
+            bool pos = mz_is_sym(b, SYM_E) ||
+                       (b->type == EXPR_INTEGER && b->data.integer > 0);
+            return pos && mz_entire_in(p, x);
+        }
+        return p->type == EXPR_INTEGER && p->data.integer >= 0 && mz_entire_in(b, x);
+    }
+    if (n == 1 && (h == SYM_Sin || h == SYM_Cos || h == SYM_Sinh || h == SYM_Cosh ||
+                   h == SYM_Tanh || h == SYM_Sech || h == SYM_ArcTan))
+        return mz_entire_in(e->data.function.args[0], x);
+    return false;
+}
+
+/* The search, written in the language itself (it is a composition of Solve,
+ * Limit, PossibleZeroQ and N).  Returns {value, point}, "unbounded", or
+ * $Failed.  Every candidate comes from Solve[f' == 0, x, Reals]:
+ *  - a non-real solution is not a critical point on the real line and is
+ *    dropped; a real one written through complex logarithms is restated as
+ *    Simplify[ComplexExpand[Re[x0]]] when that is provably the same number; a family a + T C[k] with T purely imaginary has at most one
+ *    real member (C[k] = -Im[a]/Im[T] when that is an integer);
+ *  - a family with a real period T is admitted only when f is T-periodic
+ *    (PossibleZeroQ[f(x + T) - f(x)]); a periodic continuous f is bounded and
+ *    attains its extrema, so the families' representatives suffice;
+ *  - with no real family, the one-sided limits at +-Infinity decide:
+ *    -Infinity is "unbounded"; a best critical value above a limit is an
+ *    infimum that is not attained ($Failed); anything that is not a definite
+ *    limit fails.  Each limit is confirmed numerically at |x| = 10^2, 10^3,
+ *    10^4 before it is believed.
+ * Solve may miss solutions (Solve::ifun), so the answer is finally checked
+ * against 4001 samples over a period (periodic) or a window around every
+ * candidate; any sample below the claimed minimum abandons the stage.
+ * Module locals keep the program's names out of the caller's symbols. */
+static const char* MZ_TRANSC_PROGRAM =
+    "Function[{f, x}, Catch[Module[{g, sols, pts = {}, fams = {}, vals, nv, bi, bv, bvn, "
+    "    lp, lm, lo, hi, tol, cs, cc, tt, v, a, k, fn, fr, limok},"
+    "  g = D[f, x];"
+    "  sols = Quiet[Solve[g == 0, x, Reals]];"
+    "  If[Head[sols] =!= List, Throw[$Failed]];"
+    "  Do[v = x /. s;"
+    "    If[Head[v] === ConditionalExpression,"
+    "      cs = Union[Cases[v[[1]], C[_], {0, Infinity}]];"
+    "      If[Length[cs] != 1, Throw[$Failed]]; cc = First[cs];"
+    "      tt = Coefficient[v[[1]], cc];"
+    "      If[!FreeQ[tt, cc] || !NumericQ[tt] || !FreeQ[Expand[v[[1]] - tt cc], cc], Throw[$Failed]];"
+    "      a = Expand[v[[1]] /. cc -> 0];"
+    "      Which["
+    "        TrueQ[Im[N[tt]] == 0], AppendTo[fams, Abs[tt]]; AppendTo[pts, a],"
+    "        TrueQ[Re[N[tt]] == 0],"
+    "          k = -Im[a]/Im[tt];"
+    "          If[!NumericQ[k], Throw[$Failed]];"
+    "          If[IntegerQ[Simplify[k]], AppendTo[pts, Simplify[a + Simplify[k] tt]]],"
+    "        True, Throw[$Failed]],"
+    "      If[!NumericQ[v], Throw[$Failed]];"
+    "      If[TrueQ[Im[N[v]] == 0], AppendTo[pts, v]]],"
+    "    {s, sols}];"
+    "  If[pts === {}, Throw[$Failed]];"
+    "  If[fams =!= {}, Do[If[!TrueQ[PossibleZeroQ[(f /. x -> x + p) - f]], Throw[$Failed]], {p, Union[fams]}]];"
+    "  vals = (f /. x -> #) & /@ pts;"
+    "  vals = If[NumberQ[#], #, Simplify[#]] & /@ vals;"
+    "  pts = If[FreeQ[#, Complex], #, With[{r = Quiet[Simplify[ComplexExpand[Re[#]]]]},"
+    "          If[FreeQ[r, Complex] && TrueQ[Quiet[PossibleZeroQ[r - #]]], r, #]]] & /@ pts;"
+    "  nv = N[vals, 30];"
+    "  If[!VectorQ[nv, NumberQ] || !AllTrue[nv, TrueQ[Im[#] == 0] &], Throw[$Failed]];"
+    "  bi = First[Ordering[Re[nv], 1]]; bv = vals[[bi]]; bvn = Re[nv[[bi]]];"
+    "  fr = Function[{t}, Quiet[N[f /. x -> t, 20]]];"
+    "  limok = Function[{l, d}, Module[{y = fr[d #] & /@ {100, 1000, 10000}},"
+    "    VectorQ[y, NumberQ] && AllTrue[y, TrueQ[Im[#] == 0] &] && Which["
+    "      l === Infinity, TrueQ[y[[1]] < y[[2]] < y[[3]]] && TrueQ[y[[3]] > bvn + 1],"
+    "      l === -Infinity, TrueQ[y[[1]] > y[[2]] > y[[3]]] && TrueQ[y[[3]] < bvn - 1],"
+    "      True, TrueQ[Abs[y[[3]] - l] <= Abs[y[[1]] - l] + 10^-15] &&"
+    "            TrueQ[Abs[y[[3]] - l] < 1/20 (1 + Abs[N[l]])]]]];"
+    "  If[fams === {},"
+    "    lp = Quiet[Limit[f, x -> Infinity]]; lm = Quiet[Limit[f, x -> -Infinity]];"
+    "    Do[If[!(MatchQ[l[[1]], Infinity | -Infinity] || (NumericQ[l[[1]]] && TrueQ[Im[N[l[[1]]]] == 0])),"
+    "         Throw[$Failed]];"
+    "      If[!TrueQ[limok[l[[1]], l[[2]]]], Throw[$Failed]], {l, {{lp, 1}, {lm, -1}}}];"
+    "    If[lp === -Infinity || lm === -Infinity, Throw[\"unbounded\"]];"
+    "    Do[If[l =!= Infinity && TrueQ[N[l, 30] < bvn], Throw[$Failed]], {l, {lp, lm}}];"
+    "    lo = Min[N[pts]] - Max[10, 2 Max[Abs[N[pts]]]]; hi = Max[N[pts]] + Max[10, 2 Max[Abs[N[pts]]]],"
+    "    lo = 0; hi = N[Max[fams]]];"
+    "  tol = 10^-8 (1 + Abs[bvn]);"
+    "  fn = Function[{t}, Evaluate[N[f /. x -> t]]];"
+    "  Do[With[{y = Quiet[fn[lo + j (hi - lo)/4000]]}, If[NumberQ[y] && TrueQ[y < bvn - tol], Throw[$Failed]]], {j, 0, 4000}];"
+    "  {bv, pts[[bi]]}]]]";
+
+/* Minimize an unconstrained univariate objective of the mz_entire_in class
+ * that is not a polynomial (Exp[x] + Exp[-x], Sin[x], Cos[x] + Sin[2 x], ...).
+ * Maximize reaches it on -f.  NULL declines. */
+static Expr* mz_univar_transcendental(const Expr* f, Expr* x, const char* head) {
+    Expr* xv[1] = { x };
+    if (rru_is_polynomial(f, x) || !mz_contains_var(f, xv, 1) || !mz_entire_in(f, x))
+        return NULL;
+    Expr* prog = parse_expression(MZ_TRANSC_PROGRAM);
+    if (!prog) return NULL;
+    Expr* r = eval_and_free(expr_new_function(prog,
+                  (Expr*[]){ expr_copy((Expr*)f), expr_copy(x) }, 2));
+    if (r->type == EXPR_STRING && strcmp(r->data.string, "unbounded") == 0) {
+        expr_free(r);
+        mth_message(head, "natt",
+                "The %s is not attained at any point satisfying the given "
+                "constraints.", mz_noun(head));
+        return mz_result_indet(mz_neg_inf(), xv, 1);
+    }
+    if (r->type != EXPR_FUNCTION || !mz_is_sym(r->data.function.head, SYM_List) ||
+        r->data.function.arg_count != 2) {
+        expr_free(r);
+        return NULL;
+    }
+    Expr* val = expr_copy(r->data.function.args[0]);
+    Expr* pt[1] = { r->data.function.args[1] };
+    Expr* out = mz_result(val, xv, pt, 1);
+    expr_free(r);
+    return out;
+}
+
 static Expr* mz_unconstrained_min(const Expr* f, Expr* const* vars, size_t n,
                                   const char* head, int budget) {
     if (n == 1) {
         Expr* r = mz_univar_piecewise(f, vars[0], head, budget);
         if (!r) r = mz_univar_poly(f, vars[0], head, budget);
+        if (!r) r = mz_univar_transcendental(f, vars[0], head);
         return r;
     }
     Expr* r = mz_separable_min(f, vars, n, head, budget);
@@ -3081,6 +3222,36 @@ static Expr* mz_run(Expr* res, const char* head, bool is_max) {
 Expr* builtin_minimize(Expr* res) { return mz_run(res, "Minimize", false); }
 Expr* builtin_maximize(Expr* res) { return mz_run(res, "Maximize", true); }
 
+/* MinValue / MaxValue / ArgMin / ArgMax: the value or the point of the
+ * Minimize / Maximize answer.  The same arguments are handed to Minimize
+ * (or Maximize), so every form it accepts -- constraints, domains, several
+ * variables -- is accepted; when it stays unevaluated so does the wrapper.
+ * ArgMin[f, x] is the value of x, ArgMin[f, {x, y}] the list {x, y}. */
+static Expr* mz_wrapper(Expr* res, const char* engine, bool want_point) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 2) return NULL;
+    size_t n = res->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * n);
+    for (size_t i = 0; i < n; i++) a[i] = expr_copy(res->data.function.args[i]);
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(engine), a, n));
+    free(a);
+    if (r->type != EXPR_FUNCTION || !mz_is_sym(r->data.function.head, SYM_List) ||
+        r->data.function.arg_count != 2) { expr_free(r); return NULL; }
+    Expr* out;
+    if (!want_point) {
+        out = expr_copy(r->data.function.args[0]);
+    } else {
+        Expr* rules = r->data.function.args[1];
+        Expr* vars = res->data.function.args[1];
+        out = eval_and_free(fn2(SYM_ReplaceAll, expr_copy(vars), expr_copy(rules)));
+    }
+    expr_free(r);
+    return out;
+}
+Expr* builtin_minvalue(Expr* res) { return mz_wrapper(res, "Minimize", false); }
+Expr* builtin_maxvalue(Expr* res) { return mz_wrapper(res, "Maximize", false); }
+Expr* builtin_argmin(Expr* res)   { return mz_wrapper(res, "Minimize", true); }
+Expr* builtin_argmax(Expr* res)   { return mz_wrapper(res, "Maximize", true); }
+
 /* ------------------------------------------------------------------ *
  *  Registration (called from core_init, among the calculus modules)   *
  * ------------------------------------------------------------------ */
@@ -3095,4 +3266,21 @@ void minimize_init(void) {
     symtab_get_def("Minimize")->attributes |= ATTR_PROTECTED;
     symtab_add_builtin("Maximize", builtin_maximize);
     symtab_get_def("Maximize")->attributes |= ATTR_PROTECTED;
+    symtab_add_builtin("MinValue", builtin_minvalue);
+    symtab_add_builtin("MaxValue", builtin_maxvalue);
+    symtab_add_builtin("ArgMin", builtin_argmin);
+    symtab_add_builtin("ArgMax", builtin_argmax);
+    const char* w[] = { "MinValue", "MaxValue", "ArgMin", "ArgMax" };
+    for (int i = 0; i < 4; i++) symtab_get_def(w[i])->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("MinValue",
+        "MinValue[f, x] / MinValue[{f, cons}, vars]\n\tgives the global minimum value of f: the first part of\n"
+        "\tthe Minimize answer (it stays unevaluated when Minimize does).");
+    symtab_set_docstring("MaxValue",
+        "MaxValue[f, x] / MaxValue[{f, cons}, vars]\n\tgives the global maximum value of f (from Maximize).");
+    symtab_set_docstring("ArgMin",
+        "ArgMin[f, x] / ArgMin[{f, cons}, {x, y, ...}]\n\tgives a point where f attains its global minimum:\n"
+        "\tthe value of x, or the list of values of {x, y, ...} (from Minimize).");
+    symtab_set_docstring("ArgMax",
+        "ArgMax[f, x] / ArgMax[{f, cons}, {x, y, ...}]\n\tgives a point where f attains its global maximum\n"
+        "\t(from Maximize).");
 }
