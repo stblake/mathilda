@@ -1421,7 +1421,19 @@ bool explog_kernel(const Expr* residual, const Expr* var, ExplogKernel* out) {
         mpq_canonicalize(s);
         for (size_t k = 0; k < nb; k++) mpq_mul(w[k], w[k], s);
         for (size_t i = 0; i < nt; i++) mpq_div(lam[i], lam[i], s);
-        if (el_pow_ratio_sign((const mpz_t*)B.p, (const mpq_t*)w, nb) < 0) {
+        /* the kernel's base num/den is written out below, so it must be
+         * small enough to form exactly; past that the kernel declines */
+        if (el_pow_bits((const mpz_t*)B.p, (const mpq_t*)w, nb) > EL_EXACT_POW_BITS) ok = false;
+        mpz_set_ui(num, 1); mpz_set_ui(den, 1);
+        for (size_t k = 0; ok && k < nb; k++) {
+            int sg = mpq_sgn(w[k]);
+            if (!sg) continue;
+            mpz_abs(pw, mpq_numref(w[k]));
+            mpz_pow_ui(pw, B.p[k], mpz_get_ui(pw));
+            if (sg > 0) mpz_mul(num, num, pw); else mpz_mul(den, den, pw);
+        }
+        if (ok && mpz_cmp(num, den) < 0) {
+            mpz_swap(num, den);
             for (size_t i = 0; i < nt; i++) mpq_neg(lam[i], lam[i]);
         }
         /* delta = gcd of the lambdas; n_t = lambda_t / delta are integers. */
