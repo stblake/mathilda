@@ -143,12 +143,24 @@ static void test_machine_surfaces(void) {
     assert_eval_eq("Head[Fibonacci[2.5, 0.3 + I]]", "Complex", 0);
 }
 
+/* review_2 F8: an integer-valued machine order is the exact F_n rounded
+ * once (Fibonacci[10.] was 55.000000000000014), the same value on the scalar,
+ * packed and NDArray surfaces. */
+static void test_machine_integer_order(void) {
+    assert_eval_eq("Fibonacci[10.] == 55 && Fibonacci[10.] - 55 == 0", "True", 0);
+    assert_eval_eq("Fibonacci[-10.] - (-55)", "0.0", 0);
+    assert_eval_eq("Fibonacci[89.] - N[Fibonacci[89]]", "0.0", 0);
+    assert_eval_eq("Fibonacci[{10., 11., 89.}] - N[Fibonacci[{10, 11, 89}]]", "{0.0, 0.0, 0.0}", 0);
+    assert_eval_eq("Fibonacci[NDArray[{10., 20.}]] - NDArray[N[{55, 6765}]]", "NDArray[{0.0, 0.0}]", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
 
     TEST(test_small_numbers);
     TEST(test_bigint);
+    TEST(test_machine_integer_order);
     TEST(test_negative_order);
     TEST(test_listable);
     TEST(test_polynomials);

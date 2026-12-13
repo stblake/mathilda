@@ -147,12 +147,21 @@ static void test_machine_surfaces(void) {
                    "SetPrecision[-0.873482, Infinity]], 30] - 1] < 10^-14", "True", 0);
 }
 
+/* review_2 F8: an integer-valued machine order is the exact L_n rounded once. */
+static void test_machine_integer_order(void) {
+    assert_eval_eq("LucasL[10.] - 123", "0.0", 0);
+    assert_eval_eq("LucasL[-7.] - (-29)", "0.0", 0);
+    assert_eval_eq("LucasL[89.] - N[LucasL[89]]", "0.0", 0);
+    assert_eval_eq("LucasL[{10., 89.}] - N[LucasL[{10, 89}]]", "{0.0, 0.0}", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
 
     TEST(test_small_numbers);
     TEST(test_bigint);
+    TEST(test_machine_integer_order);
     TEST(test_negative_order);
     TEST(test_listable);
     TEST(test_polynomials);

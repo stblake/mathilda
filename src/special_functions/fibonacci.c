@@ -303,6 +303,13 @@ Expr* builtin_fibonacci(Expr* res) {
     if (argc == 1) {
         Expr* n = res->data.function.args[0];
         if (expr_is_integer_like(n))  return fib_number(n);
+        /* A machine-real order: the helper the packed / NDArray kernel
+         * runs, so the surfaces agree bit for bit (exact at an integer
+         * order); it declines an overflow, which takes the MPFR route. */
+        if (n->type == EXPR_REAL) {
+            double v;
+            if (sf_machine_fibonacci(n->data.real, &v)) return expr_new_real(v);
+        }
         if (contains_inexact(n))      return fib_number_numeric(n);
         return NULL;                  /* symbolic / exact non-integer */
     }

@@ -2208,6 +2208,11 @@ Evaluation:
   `Fibonacci[n, x]` builds the polynomial from the recurrence
   `F_k = x F_{k-1} + F_{k-2}` (Expand-ed each step). Negative orders use
   `F_{-n} = (-1)^{n+1} F_n` (and likewise for the polynomials).
+- Machine-real order: the machine helper `sf_machine_fibonacci` that the packed /
+  NDArray kernel also runs, so the surfaces agree bit for bit. An
+  integer-valued order `|n| <= 89` is the exact `F_n` rounded once
+  (`Fibonacci[10.]` is `55.`, not `55.000000000000014`); other orders use the
+  closed form below in doubles. `LucasL` follows the same rule.
 - Inexact / complex order (`Real`, MPFR, or `Complex`): the generalized closed
   forms — `Fibonacci[n] = (φ^n - Cos[π n] φ^{-n}) / Sqrt[5]` with
   `φ = GoldenRatio`, and `Fibonacci[n, x] = (β^n - Cos[π n] β^{-n}) / Sqrt[x²+4]`

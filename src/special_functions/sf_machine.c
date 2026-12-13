@@ -16,6 +16,7 @@
 #include <math.h>
 #include <complex.h>
 #include <float.h>
+#include <stdint.h>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -250,13 +251,32 @@ bool sf_machine_zeta(double s, double* out) {
 
 /* Fibonacci and Lucas continued to real argument, which is what the
  * interpreter does too (Fibonacci[2.5] is a Real, not an error). */
+/* An integer-valued x with |x| <= FL_EXACT_MAX is the exact integer F_x (or
+ * L_x), summed in int64 (the loop forms P_{m+1}, and L_90 is below 2^63) and rounded
+ * once, so Fibonacci[10.] is 55. exactly where the closed form, through
+ * pow's rounding, gave 55.000000000000014.  Negative orders reflect:
+ * F_{-m} = (-1)^(m+1) F_m, L_{-m} = (-1)^m L_m. */
+#define FL_EXACT_MAX 89.0   /* the loop also forms P_{m+1}: L_90 < 2^63 */
+static bool fl_exact_integer(int lucas, double x, double* out) {
+    if (!(x == floor(x) && fabs(x) <= FL_EXACT_MAX)) return false;
+    int m = (int)fabs(x);
+    int64_t a = lucas ? 2 : 0, b = 1;           /* P_0, P_1 */
+    for (int k = 0; k < m; k++) { int64_t t = a + b; a = b; b = t; }
+    /* a is now P_m */
+    if (x < 0 && (lucas ? (m % 2 == 1) : (m % 2 == 0))) a = -a;
+    *out = (double)a;
+    return true;
+}
+
 bool sf_machine_fibonacci(double x, double* out) {
+    if (fl_exact_integer(0, x, out)) return true;
     const double PHI = 1.61803398874989484820;
     double v = (pow(PHI, x) - cos(M_PI * x) * pow(PHI, -x)) / sqrt(5.0);
     *out = v;
     return isfinite(v);
 }
 bool sf_machine_lucasl(double x, double* out) {
+    if (fl_exact_integer(1, x, out)) return true;
     const double PHI = 1.61803398874989484820;
     double v = pow(PHI, x) + cos(M_PI * x) * pow(PHI, -x);
     *out = v;
