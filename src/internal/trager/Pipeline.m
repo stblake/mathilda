@@ -536,6 +536,46 @@ curveOverQQ::usage = "curveOverQQ[Fxy, x, y] is True when the polynomial Fxy has
 curveOverQQ[Fxy_, x_Symbol, y_Symbol] := PolynomialQ[Fxy, {x, y}] &&
   AllTrue[Flatten[{CoefficientList[Expand[Fxy], {x, y}]}], rationalNumberQ];
 
+(* the shape of the curve, checked once at the outermost entry (C16).  F of
+   degree 1 in y is no algebraic curve: y = -F_0/F_1 is a rational function of
+   x and the integrand is rational, integrated as such (rationalIntegral) and
+   verified on the curve.  A reducible F (over Q, or over the field of the
+   constants of F) is no curve the method takes: its function "field" is a
+   product of fields and an integrand is a function on each component apart --
+   said so plainly instead of the integral basis declining ("integralBasis").
+   A curve irreducible over Q that splits over a larger field is not this
+   case: the constant-field route takes it ([T] Ch 3) *)
+tragerCurveShapeChecked::usage = "tragerCurveShapeChecked is True while TragerIntegrateCurve runs below its outermost entry, where the shape of the curve (degree in y, reducibility) has been checked.";
+tragerCurveShapeChecked = False;
+
+curveFactorsOverConstants::usage = "curveFactorsOverConstants[Fxy, y] is the list {{F_k, e_k}, ...} of the factors of Fxy that involve y, over Q when Fxy has rational coefficients, over Q(constants of Fxy) otherwise (FactorList with Extension -> its radical, Root and AlgebraicNumber constants and I).";
+curveFactorsOverConstants[Fxy_, y_Symbol] := Module[{ext},
+  ext = DeleteDuplicates[Join[If[FreeQ[Fxy, _Complex], {}, {I}],
+    Cases[{Fxy}, (Power[b_, _Rational] /; NumericQ[b]) | _Root | _AlgebraicNumber, Infinity]]];
+  Select[Quiet[If[ext === {}, FactorList[Fxy], FactorList[Fxy, Extension -> ext]]], !FreeQ[#[[1]], y] &]];
+
+TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /;
+    !TrueQ[tragerCurveShapeChecked] && PolynomialQ[Fxy, {x, y}] := Module[{n = Exponent[Fxy, y], facs},
+  Which[
+    n === 0,
+      failToList[tragerFail["Decline", "outside Trager's class: the curve equation does not involve " <> ToString[y], <|"outside" -> "plain"|>]],
+    n === 1,
+      Module[{ry = Together[-Coefficient[Fxy, y, 0]/Coefficient[Fxy, y, 1]], g, r},
+        g = Together[f /. y -> ry];
+        r = catchTrager[If[!FreeQ[g, y], throwDecline["outside Trager's class: the integrand is not a function of x and " <> ToString[y], <|"outside" -> "plain"|>]];
+          rationalIntegral[g, x]];
+        Which[
+          tragerFailQ[r], failToList[r],
+          curveAntiderivativeQ[f, r, Fxy, y, x], r,
+          True, failToList[tragerFail["Internal", "linearCurveVerification", <||>]]]],
+    facs = curveFactorsOverConstants[Expand[Fxy], y];
+    Length[facs] > 1 || (Length[facs] === 1 && facs[[1, 2]] > 1),
+      failToList[tragerFail["Decline", "outside Trager's class: the curve " <> ToString[Fxy, InputForm] <>
+        " = 0 is reducible, " <> ToString[Times @@ (Power @@@ facs), InputForm] <>
+        " up to a constant; an integrand on one of its components is integrated on that factor", <|"outside" -> "plain"|>]],
+    True,
+      Block[{tragerCurveShapeChecked = True}, TragerIntegrateCurve[f, {Fxy, y}, x, method]]]];
+
 (* algebraic constants in the curve itself (y^2 - x^3 + Sqrt[2], y^3 - I x^3 - 1),
    or in the integrand (1/((x - Sqrt[2]) y) on y^3 = x^3 + 2): the constant field is
    declared as TragerIntegrate declares it -- radicals of rationals

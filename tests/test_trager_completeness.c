@@ -162,8 +162,9 @@ static void test_witnesses(void) {
     TR_TRUE("Trager`TragerIntegrateCurve[I/((x - 2) y), {y^3 - x^3 - 2, y}, x][[1]] === \"not elementary\"");
     TR_TRUE("tcCls[Trager`TragerIntegrateCurve[(1 + 2 I) (x^2 - 1)/((x^2 + 1) y), {y^2 - x^4 - 1, y}, x]] === \"ELEM\"");
     TR_TRUE("gaussianParts[(x + I)/(x - 2 I)] === {(x^2 - 2)/(x^2 + 4), 3 x/(x^2 + 4)}");
-    /* a reducible curve: the van Hoeij basis declines */
-    TR_TRUE("Trager`TragerIntegrateCurve[1/y, {y^2 - x^2, y}, x] === {\"failed\", \"integralBasis\"}");
+    /* a reducible curve: said so (formerly the van Hoeij basis declined with
+     * the opaque "integralBasis"; C16) */
+    TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[1/y, {y^2 - x^2, y}, x], {\"failed\", s_String /; StringContainsQ[s, \"reducible\"]}]");
     /* internal only: the radical torsion's search bound grows (Jacobian.m) */
     TR_TRUE("Trager`TragerIntegrate[1/((x - 2) Sqrt[x^9 + 5 x + 3]), x][[1]] === \"not elementary\"");
 }

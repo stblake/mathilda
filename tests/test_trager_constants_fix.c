@@ -120,6 +120,20 @@ static void test_c11_message(void) {
             " tragerOption[\"GoodPrimeSearchMax\"] = old; MatchQ[r, {\"failed\", _String}]]");
 }
 
+static void test_c16_degenerate_curves(void) {
+    /* linear in y: a rational integrand */
+    TR_TRUE("With[{r = TragerIntegrateCurve[1/(x + y), {y - x^2 - 1, y}, x]},"
+            " !ListQ[r] && curveAntiderivativeQ[1/(x + y), r, y - x^2 - 1, y, x]]");
+    TR_TRUE("With[{r = TragerIntegrateCurve[y/(x^2 + 1), {2 y - x^3, y}, x]},"
+            " !ListQ[r] && PossibleZeroQ[D[r, x] - x^3/(2 (x^2 + 1))]]");
+    /* reducible: said so */
+    TR_TRUE("MatchQ[TragerIntegrateCurve[1/y, {y^2 - x^2, y}, x], {\"failed\", s_String /; StringContainsQ[s, \"reducible\"]}]");
+    TR_TRUE("MatchQ[TragerIntegrateCurve[1/y, {(y^2 - x) (y^2 - x - 1), y}, x], {\"failed\", s_String /; StringContainsQ[s, \"reducible\"]}]");
+    /* irreducible over Q, split over Q(Sqrt[2]): the constant-field route, not
+     * the reducibility report */
+    TR_TRUE("!MatchQ[TragerIntegrateCurve[1/y, {y^4 - 2 (x^3 + 1)^2, y}, x], {_, s_String /; StringContainsQ[s, \"reducible\"]}]");
+}
+
 #define TF_TIMED(fn) do { clock_t c0 = clock(); fn(); \
     fprintf(stderr, "  %-34s %6.2f s\n", #fn, (double)(clock() - c0) / CLOCKS_PER_SEC); } while (0)
 
@@ -134,6 +148,7 @@ int main(int argc, char** argv) {
         TF_TIMED(test_c01_reproducers);
         TF_TIMED(test_c01_noncanonical_field);
         TF_TIMED(test_c11_message);
+        TF_TIMED(test_c16_degenerate_curves);
     }
     if (all || strcmp(g, "curves") == 0) {
         TF_TIMED(test_c02_curve_constants);
