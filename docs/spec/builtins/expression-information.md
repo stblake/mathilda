@@ -2414,6 +2414,7 @@ Out[2]= "custom note"
 - The first argument of `MemberQ` can have any head, not necessarily `List`.
 - Returns immediately upon finding the first match.
 - Standard level specifications are supported. The default value for `levelspec` in `MemberQ` is `{1}`.
+- **Atomic literal forms scan directly** (2026-12-14). At the default level an Integer, String or Symbol form matches an element exactly when the two are identical, so the elements are compared without a match environment each (3.6x on a 10^4-element List). `MemberQ` is on the packed-array `AWARE`/`INT64_OK` lists: over a packed or visible rank-1 int64/float64 buffer such a form is answered on the machine words (an Integer equals an int64 element; a Real element never matches an exact or symbolic atom), and every other call materialises its packed arguments in the builtin. `MemberQ[Range[10^4], k]` for 10^4 values of `k`: 5.1 s -> 0.064 s (the reference: 9.5 s packed, 2.4 s unpacked). `Compile` lowers `MemberQ[v, k]` (int or real vector, Integer `k`) to a delegate of the same builtin (`ND_REDS`).
 
 ```mathematica
 In[1]:= MemberQ[{1, 3, 4, 1, 2}, 2]

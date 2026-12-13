@@ -809,6 +809,9 @@ static void pack_mark_aware_heads(void) {
          * buffer dedups, on the machine words (setop_packed /
          * setop_packed_delete_duplicates); every other shape delists. */
         "IntersectingQ", "DuplicateFreeQ",
+        /* MemberQ[buffer, k] with an atomic literal k scans the machine words
+         * (src/patterns.c); every other form materialises in the builtin. */
+        "MemberQ",
         /* Signature sorts (value, index) pairs straight off an int64/float64
          * buffer (ndred_signature) -- the gate's 10^6 boxed elements cost more
          * than the sort. */
@@ -1382,7 +1385,7 @@ static void pack_mark_aware_heads(void) {
         "Union", "Intersection", "Complement", "DeleteDuplicates",
         /* The set predicates answer True/False, so an int64 buffer cannot
          * change any element's head. */
-        "IntersectingQ", "DuplicateFreeQ", "Signature",
+        "IntersectingQ", "DuplicateFreeQ", "Signature", "MemberQ",
         /* The narrowing kernels. Exact on an int64 buffer because that arm is
          * written in int64 throughout: Floor/Ceiling/Round/IntegerPart are the
          * identity on an integer, Sign and UnitStep are trivial comparisons, and

@@ -381,6 +381,44 @@ static void test_memberq_packed_and_wide(void) {
     run_cases(cs, sizeof cs / sizeof cs[0]);
 }
 
+/* The atomic-literal scan (a List compared element by element, a packed or
+ * visible buffer on its machine words), the packed general path (materialised
+ * in the builtin, since MemberQ is on AWARE), and the Compile[] delegate.
+ * Values checked against the reference kernel. */
+static void test_memberq_buffer_scan(void) {
+    static const Case cs[] = {
+        { "MemberQ[Range[-5, 5], -3]", "True" },
+        { "MemberQ[Range[5], 2^70]", "False" },
+        { "MemberQ[Range[5], \"a\"]", "False" },
+        { "MemberQ[Range[5], x]", "False" },
+        { "MemberQ[{x, y}, x]", "True" },
+        { "MemberQ[Table[ToString[i], {i, 100}], \"77\"]", "True" },
+        { "MemberQ[Table[ToString[i], {i, 100}], 77]", "False" },
+        { "MemberQ[{True, False, True}, True]", "True" },
+        { "MemberQ[{1. + I, 2.}, 2.]", "True" },
+        { "MemberQ[Developer`ToPackedArray[{1., 2.}], 1]", "False" },
+        { "MemberQ[NDArray[Range[300]], 5.]", "True" },
+        { "MemberQ[NDArray[Range[300]], 5]", "False" },
+        { "MemberQ[Range[5], 3, {0, 1}]", "True" },
+        { "MemberQ[Range[5], x_ /; x > 4]", "True" },
+        { "MemberQ[Range[5], x_ /; x > 5]", "False" },
+        { "MemberQ[Range[3], List, Heads -> True]", "True" },
+        { "MemberQ[Range[3], 2, Heads -> True]", "True" },
+        { "MemberQ[{{1, 2}, {3, 4}}, Range[2]]", "True" },
+        { "MemberQ[Range[5]][3]", "False" },
+        { "MemberQ[<|a -> 1|>, 1]", "True" },
+        { "MemberQ[1/2, 2]", "False" },
+        { "With[{l = Range[10^4]}, Count[Table[MemberQ[l, k], {k, 0, 10^4 + 1}], True]]", "10000" },
+        { "Compile[{{v, _Integer, 1}, {k, _Integer}}, MemberQ[v, k]][Range[5], 3]", "True" },
+        { "Compile[{{v, _Integer, 1}, {k, _Integer}}, MemberQ[v, k]][Range[5], 7]", "False" },
+        { "Compile[{{v, _Real, 1}, {k, _Integer}}, MemberQ[v, k]][{1., 2.}, 1]", "False" },
+        { "Compile[{{v, _Integer, 1}}, Table[If[MemberQ[v, i], 1, 0], {i, 1, 6}]][{2, 4, 6}]",
+          "{0, 1, 0, 1, 0, 1}" },
+        { "Lookup[CompileDiagnostics[{{v, _Integer, 1}, {k, _Integer}}, MemberQ[v, k]], \"Compiled\"]", "True" },
+    };
+    run_cases(cs, sizeof cs / sizeof cs[0]);
+}
+
 static void test_memberq_operator_form(void) {
     static const Case cs[] = {
         { "MemberQ[2][{1, 2}]", "True" },
@@ -409,6 +447,7 @@ int main() {
     TEST(test_memberq_never_subset_matches_flat_heads);
     TEST(test_memberq_holds_and_associations);
     TEST(test_memberq_packed_and_wide);
+    TEST(test_memberq_buffer_scan);
     TEST(test_memberq_operator_form);
     printf("All FreeQ/MemberQ tests passed!\n");
     return 0;

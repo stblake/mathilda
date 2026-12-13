@@ -211,7 +211,9 @@ EXEMPT = {
     "Cases": "is_ndarray in patterns.c is a materialise guard for the VISIBLE "
     "surface, not a fast path; the packed form must keep being "
     "materialised by the gate",
-    "MemberQ": "as Cases",
+    # MemberQ left this list (2026-12-14): it is on AWARE/INT64_OK with a real
+    # buffer path (an atomic literal scanned on the machine words) and
+    # materialises its packed arguments itself for every other form.
     "Count": "as Cases",
     "Position": "as Cases",
     "FirstPosition": "as Cases (delegates to Position; added v0.155)",

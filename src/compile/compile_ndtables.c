@@ -25,6 +25,7 @@
 #include "../convolutions.h"       /* builtin_list_convolve / _correlate */
 #include "../fourier.h"            /* fourier_compile / inverse_fourier_compile, DCT/DST */
 #include "../ndinteger.h"
+#include "../patterns.h"            /* builtin_memberq */
 #include "../list/setops.h"         /* IntersectingQ / DuplicateFreeQ */          /* ndint_powermod */
 #include "../sym_names.h"
 #include <string.h>
@@ -391,6 +392,10 @@ static const NdRedSpec ND_REDS[] = {
      * itself -- it answers an int64 buffer on the machine words and delists any
      * other operand, so it always returns True/False. */
     { "DuplicateFreeQ",    builtin_duplicatefreeq, true, 1, false, 0, true },
+    /* MemberQ[v, k] with an Integer k (nextra 1): a predicate delegated to the
+     * builtin, which scans the buffer's machine words (src/patterns.c) -- an
+     * int64 element equal to k matches, a Real element never does. */
+    { "MemberQ",           builtin_memberq,        true, 1, false, 1, true },
 };
 
 /* Name accessors for the disassembler; see compile_internal.h. */
