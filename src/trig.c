@@ -15,6 +15,7 @@
 #include "sym_intern.h"
 #include "sym_names.h"
 #include "message.h"   /* mth_message: ArcTan::indet */
+#include "flint_num_bridge.h"     /* flint_cert_real_sign: the certified quadrant */
 #include <math.h>
 #ifndef M_PI
 #define M_PI 3.14159265358979323846264338327950288
@@ -1503,12 +1504,32 @@ static int arctan_direction_sign(Expr* dir) {
  * Uses C standard math (catan and atan2) for numeric evaluations.
  */
 /* The sign of an exact real numeric quantity for the two-argument ArcTan:
- * -1, 0 (a literal zero), +1, or 2 when it is not an exact real number or
- * its sign is not resolved by its machine value. */
+ * -1, 0, +1, or 2 when it is not an exact real number or its sign is not
+ * certified.
+ *
+ * The sign picks the quadrant, so it must be proved, not read off a machine
+ * value: an exact constant that is zero only as an unsimplified radical
+ * expression evaluates to rounding noise of either sign, and ArcTan[-1, z]
+ * then came out -Pi where it is Pi (the value of a pinned-cut antiderivative
+ * at its own pin point, TRAGER_ADVERSARIAL_R3 D01).  The sign comes from the
+ * rigorous ball evaluator, a ball that still contains zero at its top
+ * precision decided exactly for a constant algebraic number (a zero certified
+ * by the minimal polynomial), else left undecided (flint_cert_real_sign).  Only a constant outside the
+ * ball evaluator's language (or a build without FLINT) falls back to the
+ * sign of its machine value, as before. */
 static int atan2_exact_sign(const Expr* e) {
     if (e->type == EXPR_INTEGER) return e->data.integer > 0 ? 1 : e->data.integer < 0 ? -1 : 0;
     if (e->type == EXPR_BIGINT) return mpz_sgn(e->data.bigint);
     if (arg_is_inexact(e) || !expr_is_numeric_quantity(e)) return 2;
+    if (head_is(e, SYM_Rational) && e->data.function.arg_count == 2) {
+        const Expr* n = e->data.function.args[0];
+        if (n->type == EXPR_INTEGER) return n->data.integer > 0 ? 1 : n->data.integer < 0 ? -1 : 0;
+        if (n->type == EXPR_BIGINT) return mpz_sgn(n->data.bigint);
+    }
+    {
+        int cs = flint_cert_real_sign(e);
+        if (cs != -2) return cs;                   /* proved, or undecided (2) */
+    }
     double v;
     if (!numeric_machine_value(e, &v)) {
         Expr* nv = numericalize_machine_unplanned(e);

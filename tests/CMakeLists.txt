@@ -7269,6 +7269,14 @@ add_test(NAME trager_param_round6_tests COMMAND trager_param_round6_tests consta
 add_test(NAME trager_param_round6_constants2_tests COMMAND trager_param_round6_tests constants2)
 add_test(NAME trager_param_round6_locus_tests COMMAND trager_param_round6_tests locus)
 add_test(NAME trager_param_round6_speed_tests COMMAND trager_param_round6_tests speed)
+
+# docs/notes/TRAGER_ADVERSARIAL_R3.md: one ctest per finding
+add_executable(trager_adversarial_r3_tests test_trager_adversarial_r3.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_adversarial_r3_tests PRIVATE ../src)
+add_test(NAME trager_adversarial_r3_tests COMMAND trager_adversarial_r3_tests d01)
+foreach(r3g d02)
+  add_test(NAME trager_adversarial_r3_${r3g}_tests COMMAND trager_adversarial_r3_tests ${r3g})
+endforeach()
 add_executable(trager_presentation_tests test_trager_presentation.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_presentation_tests PRIVATE ../src)
 add_test(NAME trager_presentation_tests COMMAND trager_presentation_tests)

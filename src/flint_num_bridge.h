@@ -376,6 +376,16 @@ bool flint_dirichlet_l_interval(double lo, double hi, uint64_t q, uint64_t den,
  * (1 + Sqrt[2])^2 - 3 - 2 Sqrt[2], reports 2 (undecided) and callers decline.
  * Read-only; false without FLINT. */
 bool flint_cert_parts_sign(const Expr* e, int* re_sgn, int* im_sgn);
+/* The certified sign of an exact real numeric constant: -1, 0 or +1, proved
+ * (the ball evaluator above; a ball still containing zero at its top
+ * precision is decided exactly by the minimal polynomial when e is a constant
+ * algebraic number, so an unsimplified radical zero such as
+ * (1 + Sqrt[2])^2 - 3 - 2 Sqrt[2] reports 0).  2 when undecided or non-real;
+ * -2 when e is outside the ball evaluator's language (or FLINT is off), where
+ * a caller may fall back to a heuristic of its own.  A quadrant or a branch
+ * side read off a machine value of such a constant is a coin toss
+ * (TRAGER_ADVERSARIAL_R3 D01/D02). */
+int flint_cert_real_sign(const Expr* e);
 /* Drop flint_cert_eval_real's variable binding.  It never calls the evaluator,
  * so no TimeConstrained body starts inside it: a timeout that jumps out of it
  * leaves a binding nothing owns, which tc_run_guarded clears. */

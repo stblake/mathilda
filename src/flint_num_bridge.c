@@ -5913,3 +5913,18 @@ Expr* flint_num_for_call(Expr* r, const Expr* call) {
     return r;
 #endif
 }
+
+/* See flint_num_bridge.h.  Both helpers have no-FLINT stubs (false / -2), so
+ * this compiles in every configuration and reports -2 there. */
+#include "poly/flint_qqbar.h"   /* flint_qqbar_part_sign */
+int flint_cert_real_sign(const Expr* e) {
+    int rs, is;
+    if (!e || !flint_cert_parts_sign(e, &rs, &is)) return -2;
+    if (rs != 2 && is == 0) return rs;
+    if (rs != 2 && is != 2) return 2;            /* certified non-real */
+    /* undecided at the top precision: an exact zero, or a real constant
+     * written with I -- decided exactly for a constant algebraic number */
+    int qr = flint_qqbar_part_sign(e, 0);
+    if (qr == -2) return 2;
+    return flint_qqbar_part_sign(e, 1) == 0 ? qr : 2;
+}

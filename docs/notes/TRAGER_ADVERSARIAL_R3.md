@@ -17,6 +17,11 @@ discontinuity > RootSum/bloat > perf.
 
 ## D01 (wrong answer). The value of a pinned-cut antiderivative at its own pin point q is wrong by 2 Pi c
 
+**Status: fixed (d01).** The two-argument ArcTan proves the quadrant of exact arguments
+(`flint_cert_real_sign`: ball arithmetic, then the minimal polynomial for an algebraic zero), so
+v(q) = 0 is seen as 0. E1 and the (1 + x^2)^(1/4) family are right at every pin point. A machine
+number exactly at q is evaluated on the cut (noise); see D10 for machine precision.
+
 **Reproducer**
 ```
 f = x^4 (x^2 - 1)^(1/4)/(3 x^4 - 4);
@@ -55,6 +60,9 @@ argument should be exactly 0 at q (multiply out with the exact rho), or the step
 the side explicitly, e.g. a Piecewise or a `UnitStep` with the value at q chosen to match.
 
 ## D02 (wrong answer). Limit of a pinned-cut answer at a pin point is wrong, even where the point value is right
+
+**Status: fixed (d01, same cause as D01).** Limit's branch-cut layer (`cut_numeric_sign`) now proves
+v(q) = 0 instead of reading N[v(q)], so the cut is seen and the side-continuous branch is used.
 
 **Reproducer** (F as in D01)
 ```

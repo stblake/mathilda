@@ -54,6 +54,7 @@
 #include "message.h"   /* mth_message: Quiet/Check funnel */
 #include "numeric.h"   /* expr_is_numeric_quantity: Limit::ivar */
 #include "zero_test.h" /* zero_test_decide: closed-form series coefficients */
+#include "flint_num_bridge.h" /* flint_cert_real_sign: a cut side proved */
 /* Note: Series and D are invoked symbolically (through the evaluator),
  * not via direct C calls, so series.h / deriv.h are intentionally not
  * included here. Adding the Series and Derivative symbols to the symbol
@@ -5963,6 +5964,15 @@ typedef enum { CUT_LOG, CUT_ARG, CUT_ATAN2, CUT_POW, CUT_EI, CUT_CI, CUT_CHI } C
  * 2 otherwise (symbolic, complex, unknown). */
 static int cut_numeric_sign(Expr* v) {
     if (!v) return 2;
+    /* An exact constant's sign is proved, not read off its machine value: an
+     * unsimplified radical zero (the second argument of a pinned-cut ArcTan
+     * at its pin point) is rounding noise of either sign, so the cut went
+     * unseen and the limit read the principal value from the wrong side
+     * (TRAGER_ADVERSARIAL_R3 D02). */
+    if (expr_is_numeric_quantity(v) && !arg_is_inexact(v)) {
+        int cs = flint_cert_real_sign(v);
+        if (cs != -2) return cs;
+    }
     Expr* n = simp(mk_fn1("N", expr_copy(v)));
     int r = 2;
     if (n && n->type == EXPR_INTEGER) r = n->data.integer > 0 ? 1 : n->data.integer < 0 ? -1 : 0;
