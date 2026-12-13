@@ -125,6 +125,17 @@ static void test_complex_biquadratic_residues(void) {
     TR_TRUE("With[{f = 1/((1 + x^2) (x + 2)^(1/3))}, With[{r = prRun[f]}, prOK[f, r]]]");
 }
 
+/* Adversarial C14: a coefficient that is a polynomial in the primitive element
+ * of the residue field (-5/3 + r + r^2/3 + 2 r^3/3, r a root of
+ * 2 - 4 z + 2 z^2 + z^4) written in its simplest radical form, (-1)^(3/4)
+ * (rootConstantsRadical, Pipeline.m). */
+static void test_root_constants_radical(void) {
+    TR_TRUE("With[{c = rootConstantRadical[-5/3 + Root[2 - 4 #1 + 2 #1^2 + #1^4 &, 4] + Root[2 - 4 #1 + 2 #1^2 + #1^4 &, 4]^2/3 +"
+            " 2 Root[2 - 4 #1 + 2 #1^2 + #1^4 &, 4]^3/3]}, FreeQ[c, Root] && LeafCount[c] < 10 && Abs[N[c - (-1)^(3/4)]] < 10^-12]");
+    TR_TRUE("rootConstantRadical[Root[-2 + #1^2 &, 2] + 1] === 1 + Sqrt[2]");
+    TR_TRUE("With[{f = 1/Sqrt[I x^2 + 1]}, With[{r = prRun[f]}, prOK[f, r] && FreeQ[r, Root] && LeafCount[r] < 50]]");
+}
+
 int main(void) {
     tr_init();
     define_helpers();
@@ -137,6 +148,7 @@ int main(void) {
     TC_TIMED(test_verified_or_kept);
     TC_TIMED(test_real_logands);
     TC_TIMED(test_complex_biquadratic_residues);
+    TC_TIMED(test_root_constants_radical);
     printf("trager_presentation: %d assertions passed\n", tr_assertions);
     return 0;
 }

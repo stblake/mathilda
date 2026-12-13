@@ -1494,12 +1494,45 @@ evaluateRootSumBodies[e_] := e /. RootSum[q_, Function[b_]] :> Module[{s = Uniqu
 
 presentable::usage = "presentable[f, F, x] is the verified antiderivative F as presented: its real form (presentReal) between two parameter tidies (tragerParamPresent), then its Log and ArcTan arguments simplified and collected in the powers of the integrand's radicals (collectLogArgs, LogToArcTan.m), then the logarithmic part rewritten as FriCAS and Goursat present it (presentLogs: RootSum content, combined logarithms, ArcTanh, half angles), each step kept only when it verifies again.";
 presentable[f_, Fx0_, x_Symbol] := Which[!tragerVerboseQ[1],
-  realLogands[f, presentLogs[f, collectLogArgs[f, tragerParamPresent[f, presentReal[f, tragerParamPresent[f, Fx0, x], x], x], x], x], x],
+  realLogands[f, rootConstantsRadical[f, presentLogs[f, collectLogArgs[f, tragerParamPresent[f, presentReal[f, tragerParamPresent[f, Fx0, x], x], x], x], x], x], x],
   (* the pipeline shared with other methods (GeneralisedGunther) is traced only inside a Trager descent *)
   tragerVerboseDepthNow[] === 0, Block[{Trager`$VerboseLevel = False}, presentable[f, Fx0, x]],
   True, Fold[tragerVerbosePass, Fx0, {{"tragerParamPresent", tragerParamPresent[f, #, x] &}, {"realForm (presentReal)", presentReal[f, #, x] &},
     {"tragerParamPresent", tragerParamPresent[f, #, x] &}, {"collectLogArgs", collectLogArgs[f, #, x] &}, {"presentLogs", presentLogs[f, #, x] &},
-    {"realLogands", realLogands[f, #, x] &}}]];
+    {"rootConstantsRadical", rootConstantsRadical[f, #, x] &}, {"realLogands", realLogands[f, #, x] &}}]];
+
+rootConstantsRadical::usage = "rootConstantsRadical[f, F, x] is the verified antiderivative F with every maximal numeric subexpression that carries a Root object (outside RootSums) written in its simplest form (rootConstantRadical), when that is no larger and verifies again (antiderivativeQ); else F.";
+(* Adversarial C14: a residue in the field of all residues is a polynomial in  *)
+(* its primitive element, and the coefficient of 1/Sqrt[I x^2 + 1] stayed       *)
+(* -5/3 + r + r^2/3 + 2 r^3/3 with r = Root[2 - 4 # + 2 #^2 + #^4 &, 4]: the    *)
+(* number (-1)^(3/4), a fourth root of -1.                                     *)
+rootConstantsRadical[f_, F_, x_Symbol] := Module[{G},
+  If[FreeQ[F /. _RootSum -> 0, Root], Return[F]];
+  G = Quiet[Internal`CPUTimeConstrained[
+    F /. {r_RootSum :> r, c_ /; NumericQ[c] && !AtomQ[c] && !FreeQ[c, Root] :> rootConstantRadical[c]},
+    tragerOption["RealFormTime"], F]];
+  If[G =!= F && LeafCount[G] <= LeafCount[F] &&
+     TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, G, x], 4 tragerOption["RealFormTime"], False]]],
+    G, F]];
+
+rootConstantRadical::usage = "rootConstantRadical[c] is the exact algebraic number c (with Root objects) as the smallest (LeafCount; a form free of Root wins a tie) of c and the forms of it free of Root: its RootReduce, the ToRadicals of that, and, when its minimal polynomial is a binomial a z^n + b, the radical (-b/a)^(1/n) times the n-th root of unity (-1)^(2 j/n) that gives c ((-1)^(3/4) for the root of z^4 + 1 in the second quadrant). Each step is bounded in time.";
+rootConstantRadical[c_] := Module[{r, cands = {c}, z = Unique["rcz"], p, n, cl, b, j, add},
+  (* only forms free of Root replace c: a new Root object (the RootReduce of
+     r^2/2 with r = Root[3 + #^4 &, 4]) is not simpler, and a caller that maps
+     its own Root generators back to radicals (complexRadicalRoots) would no
+     longer recognise it *)
+  add[e_] := If[e =!= $Failed && NumericQ[e] && FreeQ[e, Root], AppendTo[cands, e]];
+  r = Quiet[Internal`CPUTimeConstrained[RootReduce[c], 1, $Failed]];
+  add[r];
+  If[Head[r] === Root,
+    add[Quiet[Internal`CPUTimeConstrained[With[{t = ToRadicals[r]}, If[FreeQ[t, Root], t, $Failed]], 1, $Failed]]];
+    p = Expand[r[[1]][z]]; n = Exponent[p, z]; cl = CoefficientList[p, z];
+    If[n >= 2 && Count[cl, 0] === n - 1 && cl[[1]] =!= 0,
+      b = -cl[[1]]/cl[[-1]];
+      (* r = b^(1/n) (-1)^(2 j/n) for the j that matches numerically *)
+      j = SelectFirst[Range[0, n - 1], Abs[N[b^(1/n) (-1)^(2 #/n)] - N[r]] < 10^-10 (1 + Abs[N[r]]) &, None];
+      If[j =!= None, add[b^(1/n) (-1)^(2 j/n)]]]];
+  First[SortBy[DeleteDuplicates[cands], {LeafCount[#], If[FreeQ[#, Root], 0, 1]} &]]];
 
 realLogands::usage = "realLogands[f, F, x] is F with every logand g that is real and negative at every sample point of the real line where f is real written -g (Log[-g] has the derivative of Log[g]): an answer that takes the value Log[g] = Log[-g] + I Pi on the whole real domain of f is written real there.  A logand of changing sign is left as it is (Log, not Log[Abs]: the antiderivative stays valid as a complex function).  F unchanged with parameters or complex constants in f.";
 (* Adversarial S4: 62 of 116 Trager answers of the review's random families    *)

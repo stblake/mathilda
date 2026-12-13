@@ -52,9 +52,11 @@ static void test_reproducers(void) {
     TR_TRUE("With[{r = mfRun[(1 + 3 x^3)/(Sqrt[3 + x^3] (x + 2 x^4))]},"
             " PossibleZeroQ[D[r, x] - (1 + 3 x^3)/(Sqrt[3 + x^3] (x + 2 x^4))] && FreeQ[r, Root] &&"
             " !FreeQ[r, Sqrt[10] | Sqrt[5/2] | Sqrt[2/5]] && tragerLogRoutes === {\"Orbit\"}]");
-    /* the former route is kept */
+    /* the former route is kept (its Root constants, polynomials in the
+     * primitive element of the field of all residues, are written in radicals
+     * by the presentation since rootConstantsRadical, adversarial C14) */
     TR_TRUE("With[{r = mfOld[(1 + 3 x^3)/(Sqrt[3 + x^3] (x + 2 x^4))]},"
-            " PossibleZeroQ[D[r, x] - (1 + 3 x^3)/(Sqrt[3 + x^3] (x + 2 x^4))] && !FreeQ[r, Root] && MemberQ[tragerLogRoutes, \"QBasis\"]]");
+            " PossibleZeroQ[D[r, x] - (1 + 3 x^3)/(Sqrt[3 + x^3] (x + 2 x^4))] && FreeQ[r, Root] && MemberQ[tragerLogRoutes, \"QBasis\"]]");
 }
 
 static void test_scaled_orbits(void) {
