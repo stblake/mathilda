@@ -20,8 +20,13 @@
  *     unchanged whatever the separator is. This case is checked BEFORE the
  *     2n - 1 output sizing, because with n == 0 that expression underflows
  *     size_t to SIZE_MAX and the allocation would be nonsense.
- *   - separators past the last gap are never indexed, so
- *     Riffle[{a,b,c}, {x,y,z}] -> {a, x, b, y, c} simply never reaches z.
+ *   - separators past the last gap are never indexed when they cycle.
+ *
+ * ONE EXCEPTION: a separator List exactly as long as the list (k == n) is
+ * the documented "interleave two equal-length lists" form, and the last
+ * separator follows the last element, so the output has 2n slots:
+ *     Riffle[{a,b,c}, {x,y,z}] -> {a, x, b, y, c, z}
+ *     Riffle[{a}, {x}]         -> {a, x}
  *
  * An empty separator list has nothing to interleave, so it also passes the
  * list through unchanged; that check doubles as the guard that keeps the
@@ -141,10 +146,12 @@ Expr* builtin_riffle(Expr* res) {
     if (seq_sep) llq_open(sep, &sv);
     else         llq_open(NULL, &sv);
     size_t k = seq_sep ? sv.n : 1;
+    /* Equal lengths: the last separator trails the last element (header). */
+    bool trailing = seq_sep && k == n && n >= 1;
 
     /* No gaps (n <= 1), or nothing to put in them (k == 0): copy through.
      * Must precede the 2n - 1 sizing below — see the header comment. */
-    if (n <= 1 || k == 0) {
+    if ((n <= 1 && !trailing) || k == 0) {
         Expr* r;
         if (llq_linked(&lv)) {
             r = llq_range(&lv, 0, n);          /* a new list: the slots copied */
@@ -169,14 +176,16 @@ Expr* builtin_riffle(Expr* res) {
                 else         ll_push_back(ol, expr_copy(sep));
             }
         }
+        if (trailing) llq_push(ol, &sv, n - 1);
         result = expr_new_linkedlist(ol);
     } else {
-        size_t out_count = 2 * n - 1;
+        size_t out_count = 2 * n - (trailing ? 0 : 1);
         Expr** out = malloc(out_count * sizeof(Expr*));
         if (!out) { llq_close(&sv); llq_close(&lv); return NULL; }
         for (size_t i = 0; i < n; i++) {
             out[2 * i] = expr_copy(llq_peek(&lv, i));
-            if (i + 1 < n) out[2 * i + 1] = expr_copy(seq_sep ? llq_peek(&sv, i % k) : sep);
+            if (i + 1 < n || trailing)
+                out[2 * i + 1] = expr_copy(seq_sep ? llq_peek(&sv, i % k) : sep);
         }
         result = llq_result(&lv, out, out_count);
         free(out);

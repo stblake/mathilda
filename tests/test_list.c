@@ -935,8 +935,12 @@ void test_riffle() {
         /* A List separator is consumed cyclically, left to right: 3 gaps take
          * x, y, x. */
         {"Riffle[{a, b, c, d}, {x, y}]", "{a, x, b, y, c, x, d}"},
-        /* Only 2 gaps here, so z is never used. */
-        {"Riffle[{a, b, c}, {x, y, z}]", "{a, x, b, y, c}"},
+        /* Equal lengths interleave fully: the last separator trails the
+         * last element (W15 of review_2). */
+        {"Riffle[{a, b, c}, {x, y, z}]", "{a, x, b, y, c, z}"},
+        {"Riffle[{a}, {x}]", "{a, x}"},
+        {"Riffle[f[a, b], {x, y}]", "f[a, x, b, y]"},
+        {"Riffle[{1., 2.}, {3., 4.}]", "{1.0, 3.0, 2.0, 4.0}"},
         {"Riffle[{1, 2, 3}, {x}]", "{1, x, 2, x, 3}"},
         {"Riffle[{a}, {x, y}]", "{a}"},
         {"Riffle[{1, 2, 3}, {0, 0}]", "{1, 0, 2, 0, 3}"},
@@ -949,8 +953,8 @@ void test_riffle() {
         {"Riffle[{}, {x, y}]", "{}"},
         /* More separators than gaps: both z and w go unused. */
         {"Riffle[{a, b, c}, {x, y, z, w}]", "{a, x, b, y, c}"},
-        /* Exactly one gap, which takes only the first separator. */
-        {"Riffle[{a, b}, {x, y}]", "{a, x, b}"},
+        /* Two separators for two elements: interleaved, trailing y. */
+        {"Riffle[{a, b}, {x, y}]", "{a, x, b, y}"},
         /* The head of the first argument is preserved, not forced to List. */
         {"Riffle[f[a, b], x]", "f[a, x, b]"},
     };

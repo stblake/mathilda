@@ -650,12 +650,14 @@ end), so `Riffle[{a, b, c, d, e}, x, {1, -1, 2}]` is
 - `Protected`.
 - Separators go only **between** consecutive elements — never before the first
   and never after the last. A list of $n$ elements has exactly $n - 1$ gaps, so
-  the result has $2n - 1$ elements.
+  the result has $2n - 1$ elements. The one exception is a `List` of exactly
+  $n$ separators: the two lists interleave completely, the last separator
+  following the last element ($2n$ elements; `Riffle[{a}, {x}]` is `{a, x}`).
 - A list of length 0 or 1 has no gaps, so it comes back **unchanged** whatever
-  the separator is.
+  the separator is (save the equal-length case above).
 - With a `List` separator of length $k$, gap $i$ (1-based) receives
-  `x[((i - 1) mod k) + 1]`. Separators beyond the last gap are simply unused, so
-  `Riffle[{a, b, c}, {x, y, z}]` never places `z`.
+  `x[((i - 1) mod k) + 1]`. When $k \ne n$, separators beyond the last gap are
+  simply unused, so `Riffle[{a, b, c}, {x, y, z, w}]` never places `z` or `w`.
 - An **empty** separator list supplies nothing, so the list passes through
   unchanged.
 - Only a `List` second argument cycles. Any other head is a single separator, so
@@ -671,7 +673,7 @@ In[2]:= Riffle[{a, b, c, d}, {x, y}]
 Out[2]= {a, x, b, y, c, x, d}
 
 In[3]:= Riffle[{a, b, c}, {x, y, z}]
-Out[3]= {a, x, b, y, c}
+Out[3]= {a, x, b, y, c, z}
 
 In[4]:= Riffle[{a}, {x, y}]
 Out[4]= {a}
