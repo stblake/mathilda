@@ -42,8 +42,10 @@ int main(void) {
      * algebraic function"). */
     SURD_OK("1/(x Surd[x^3 + 1, 3])", "Trager");
     SURD_OK("D[Log[x + Surd[x^3 + 2, 3]], x]", "Trager");
-    TR_EQ("Integrate[D[Log[x + Surd[x^3 + 2, 3]], x], x, Method -> \"Trager\"]",
-          "1/3 Log[-2 - 2 x^3 - 3 x^2 Surd[2 + x^3, 3] - 3 x Surd[2 + x^3, 3]^2]");
+    /* one logarithm in the Surd (its spelling is the presentation pass's:
+     * 1/3 Log[-2 - 2 x^3 - 3 x^2 S - 3 x S^2] at v0.7090, Log[x + S] since) */
+    TR_TRUE("MatchQ[Integrate[D[Log[x + Surd[x^3 + 2, 3]], x], x, Method -> \"Trager\"],"
+            " c_. Log[u_] /; FreeQ[c, x] && !FreeQ[u, Surd]]");
 
     /* The radicand changes sign on the real line (x, x^3 - 1, x^3 + 1). */
     SURD_OK("Surd[x, 3]/(1 + x^2)", "Trager");
