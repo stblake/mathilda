@@ -52,6 +52,7 @@
 #include "fresnel.h"
 #include "elliptic.h"
 #include "sinc.h"
+#include "sf_extra.h"
 #include "surd.h"
 #include "hash_digest.h"   /* Hash[s, "SHA256", ...] digests */
 #include "riemannr.h"
@@ -99,6 +100,8 @@
 #include "bessel.h"
 #include "comparisons.h"
 #include "boolean.h"
+#include "logic.h"
+#include "funcutil.h"
 #include "names.h"
 #include "quit.h"
 #include "list.h"
@@ -485,6 +488,8 @@ void core_init(void) {
     symtab_get_def("InverseFunction")->attributes |= ATTR_NHOLDALL | ATTR_PROTECTED;
     symtab_add_builtin("Composition", builtin_composition);
     symtab_get_def("Composition")->attributes |= ATTR_FLAT | ATTR_ONEIDENTITY | ATTR_PROTECTED;
+    symtab_add_builtin("RightComposition", builtin_right_composition);
+    symtab_get_def("RightComposition")->attributes |= ATTR_FLAT | ATTR_ONEIDENTITY | ATTR_PROTECTED;
     symtab_add_builtin("ComposeList", builtin_compose_list);
     symtab_get_def("ComposeList")->attributes |= ATTR_PROTECTED;
     symtab_add_builtin("Length", builtin_length);
@@ -1088,6 +1093,7 @@ void core_init(void) {
     carlsonrf_init();      /* CarlsonRF[x, y, z] */
     jacobizeta_init();     /* JacobiZeta[phi, m] */
     sinc_init();
+    sf_extra_init();   /* Haversine, DawsonF, GammaRegularized, ... */
     surd_init();
     riemannr_init();
     kroneckerdelta_init();
@@ -1151,6 +1157,8 @@ void core_init(void) {
     comparisons_init();
     interval_init();
     boolean_init();
+    logic_init();
+    funcutil_init();
     names_init();
     quit_init();
     list_init();
@@ -1281,6 +1289,7 @@ void core_init(void) {
     imagethin_init();
     imagecolor_init();
     datetime_init();
+    datestring_init();
     linalg_init();
     ml_init();      /* src/ml -- PrincipalComponents, Standardize */
     void matsol_init(void);
@@ -3691,14 +3700,16 @@ Expr* builtin_inverse_function(Expr* res) {
     }
     if (head_is(f, SYM_InverseFunction) && f->data.function.arg_count == 1)
         return expr_copy(f->data.function.args[0]);
-    if (head_is(f, SYM_Composition) && f->data.function.arg_count >= 2) {
+    if ((head_is(f, SYM_Composition) || head_is(f, SYM_RightComposition)) &&
+        f->data.function.arg_count >= 2) {
+        const char* hs = f->data.function.head->data.symbol.name;
         size_t n = f->data.function.arg_count;
         Expr** inv = malloc(sizeof(Expr*) * n);
         for (size_t i = 0; i < n; i++) {
             Expr* a = expr_copy(f->data.function.args[n - 1 - i]);
             inv[i] = expr_new_function(expr_new_symbol(SYM_InverseFunction), &a, 1);
         }
-        Expr* out = expr_new_function(expr_new_symbol(SYM_Composition), inv, n);
+        Expr* out = expr_new_function(expr_new_symbol(hs), inv, n);
         free(inv);
         return out;
     }
@@ -3711,7 +3722,23 @@ Expr* builtin_inverse_function(Expr* res) {
  * directly (see eval.c). This builtin only performs the algebraic
  * simplifications: Composition[]  -> Identity, Composition[f] -> f, drop
  * Identity arguments, and cancel adjacent f / InverseFunction[f] pairs. */
+static Expr* composition_simplify(Expr* res, const char* head_sym);
+
 Expr* builtin_composition(Expr* res) {
+    return composition_simplify(res, SYM_Composition);
+}
+
+/* RightComposition[f1, f2, ...] is the composition applied left to right:
+ * RightComposition[f, g, h][x] is h[g[f[x]]] (the evaluator unrolls the
+ * application, see eval.c 7c).  It shares Composition's algebra exactly --
+ * RightComposition[] is Identity, a single argument is itself, Identity
+ * arguments drop, and adjacent f / InverseFunction[f] pairs cancel, since
+ * cancellation of a neighbouring pair is independent of direction. */
+Expr* builtin_right_composition(Expr* res) {
+    return composition_simplify(res, SYM_RightComposition);
+}
+
+static Expr* composition_simplify(Expr* res, const char* head_sym) {
     if (res->type != EXPR_FUNCTION) return NULL;
     size_t n = res->data.function.arg_count;
 
@@ -3787,7 +3814,7 @@ Expr* builtin_composition(Expr* res) {
         return NULL;
     }
     for (size_t i = 0; i < out_count; i++) copies[i] = expr_copy(out[i]);
-    Expr* result = expr_new_function(expr_new_symbol(SYM_Composition), copies, out_count);
+    Expr* result = expr_new_function(expr_new_symbol(head_sym), copies, out_count);
     free(copies);
     free(out);
     return result;

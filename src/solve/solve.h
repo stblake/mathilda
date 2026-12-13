@@ -18,6 +18,7 @@ Expr* builtin_solve(Expr* res);
 /* Register Solve, the option-name docstrings, and the polynomial-
  * equality specialist.  Idempotent. */
 void solve_init(void);
+void roots_init(void);   /* Roots[] (src/solve/roots.c), registered by solve_init */
 
 /* Solve#6: true when this Solve call may report Solve::ifun (once per
  * top-level Solve); marks it reported. */

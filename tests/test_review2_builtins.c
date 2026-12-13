@@ -1,0 +1,352 @@
+/* test_review2_builtins.c -- regression tests for the builtins added or
+ * repaired from the review_2 bug report, section 7 ("missing or unimplemented
+ * functions"): RightComposition (the slash-star operator), the combinatorial / number-theory
+ * heads (IntegerSqrt, StirlingS1/S2, CatalanNumber, Subfactorial,
+ * IntegerReverse, CarmichaelLambda, PerfectNumberQ, CompositeQ, DivisorSum),
+ * the logic heads (Nand, Nor, Xnor, BooleanTable, TautologyQ, SatisfiableQ,
+ * BooleanMinimize) and more.
+ *
+ * Expected values are derived from the definitions (recurrences, closed
+ * forms, truth tables) and cross-checked inside the tests against an
+ * independent formula wherever one exists, never against an external oracle. */
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include "expr.h"
+#include "eval.h"
+#include "core.h"
+#include "symtab.h"
+#include "parse.h"
+#include "print.h"
+#include "test_utils.h"
+
+static int g_fail = 0;
+
+static void check(const char* input, const char* expected) {
+    Expr* e = parse_expression(input);
+    if (!e) { printf("FAIL parse: %s\n", input); g_fail++; return; }
+    Expr* r = evaluate(e);
+    char* s = expr_to_string(r);
+    if (strcmp(s, expected) != 0) {
+        printf("FAIL: %s\n  expected: %s\n  got:      %s\n", input, expected, s);
+        g_fail++;
+    }
+    free(s);
+    expr_free(e);
+    expr_free(r);
+}
+
+/* ---- RightComposition ---------------------------------------------------- */
+
+static void test_right_composition(void) {
+    check("(f /* g)[x]", "g[f[x]]");
+    check("(f /* g /* h)[x, y]", "h[g[f[x, y]]]");
+    /* slash-star binds one step looser than @* */
+    check("(f @* g /* h)[x]", "h[f[g[x]]]");
+    check("FullForm[Hold[f /* g /* h]]", "Hold[RightComposition[f, g, h]]");
+    check("RightComposition[]", "Identity");
+    check("RightComposition[f]", "f");
+    check("RightComposition[f, Identity, g]", "RightComposition[f, g]");
+    check("RightComposition[f, InverseFunction[f]]", "Identity");
+    check("InverseFunction[f /* g]",
+          "RightComposition[InverseFunction[g], InverseFunction[f]]");
+    check("Attributes[RightComposition]", "{Flat, OneIdentity, Protected}");
+    check("Compile[{{x, _Real}}, Map[Sin /* Cos, {x, x}]][1.0] == "
+          "{Cos[Sin[1.0]], Cos[Sin[1.0]]}", "True");
+    /* a division and a comment still lex as before */
+    check("6/(* c *)3", "2");
+    check("6/ 3", "2");
+}
+
+/* ---- combinatorial numbers ---------------------------------------------- */
+
+static void test_stirling(void) {
+    check("Table[StirlingS1[n, k], {n, 0, 5}, {k, 0, n}]",
+          "{{1}, {0, 1}, {0, -1, 1}, {0, 2, -3, 1}, {0, -6, 11, -6, 1}, "
+          "{0, 24, -50, 35, -10, 1}}");
+    check("Table[StirlingS2[n, k], {n, 0, 5}, {k, 0, n}]",
+          "{{1}, {0, 1}, {0, 1, 1}, {0, 1, 3, 1}, {0, 1, 7, 6, 1}, {0, 1, 15, 25, 10, 1}}");
+    /* past int64: the GMP paths against independent formulas */
+    check("StirlingS2[100, 50] == Sum[(-1)^j Binomial[50, j] (50 - j)^100, {j, 0, 50}]/50!",
+          "True");
+    check("StirlingS1[25, 3] == Coefficient[Expand[FactorialPower[x, 25]], x, 3]", "True");
+    check("StirlingS1[40, 20] == Coefficient[Expand[Product[x - k, {k, 0, 39}]], x, 20]", "True");
+    check("StirlingS2[3, 5]", "0");
+    check("StirlingS2[-1, 2]", "StirlingS2[-1, 2]");
+    check("StirlingS1[{5, 6}, 2]", "{-50, 274}");
+}
+
+static void test_catalan_subfactorial(void) {
+    check("CatalanNumber[Range[0, 10]]",
+          "{1, 1, 2, 5, 14, 42, 132, 429, 1430, 4862, 16796}");
+    check("CatalanNumber[40] == Binomial[80, 40]/41", "True");
+    check("CatalanNumber[35] == Binomial[70, 35]/36", "True");   /* int64 edge */
+    check("CatalanNumber[36] == Binomial[72, 36]/37", "True");   /* first bignum */
+    check("CatalanNumber[-1]", "-1/2");
+    check("CatalanNumber[-3]", "0");
+    check("CatalanNumber[1/2] == 8/(3 Pi)", "True");
+    check("Abs[CatalanNumber[2.5] - 4^2.5 Gamma[3.] /(Sqrt[Pi] Gamma[4.5])] < 10^-12", "True");
+    check("CatalanNumber[n]", "CatalanNumber[n]");
+    check("Subfactorial[Range[0, 10]]",
+          "{1, 0, 1, 2, 9, 44, 265, 1854, 14833, 133496, 1334961}");
+    /* !n = round(n!/E) for n >= 1, an independent formula */
+    check("Subfactorial[25] == Round[25!/E]", "True");
+    check("Subfactorial[-1]", "Subfactorial[-1]");
+    check("Attributes[CatalanNumber]", "{Listable, NumericFunction, Protected}");
+}
+
+static void test_integer_heads(void) {
+    check("IntegerSqrt[{0, 1, 2, 3, 4, 15, 16, 17, 99/4, 10.5}]",
+          "{0, 1, 1, 1, 2, 3, 4, 4, 4, 3}");
+    check("IntegerSqrt[10^20]", "10000000000");
+    check("With[{r = IntegerSqrt[2^127]}, r^2 <= 2^127 < (r + 1)^2]", "True");
+    check("IntegerSqrt[9223372036854775807]", "3037000499");
+    check("IntegerSqrt[-4]", "IntegerSqrt[-4]");
+    check("IntegerReverse[{1234, -1234, 1200, 0}]", "{4321, -4321, 21, 0}");
+    check("IntegerReverse[6, 2]", "3");
+    check("IntegerReverse[12, 10, 4]", "2100");
+    check("IntegerReverse[9223372036854775807]", "7085774586302733229");
+    check("IntegerReverse[98765432109876543210]", "1234567890123456789");
+    check("CarmichaelLambda[Range[1, 20]]",
+          "{1, 1, 2, 2, 4, 2, 6, 2, 6, 4, 10, 2, 12, 6, 4, 4, 16, 6, 18, 4}");
+    check("CarmichaelLambda[0]", "0");
+    check("CarmichaelLambda[-15]", "4");
+    check("CarmichaelLambda[2^70 + 1] == LCM @@ ((#[[1]]^(#[[2]] - 1) (#[[1]] - 1)) & /@ "
+          "FactorInteger[2^70 + 1])", "True");
+    check("Select[Range[10000], PerfectNumberQ]", "{6, 28, 496, 8128}");
+    check("PerfectNumberQ[2^60 (2^61 - 1)]", "True");
+    check("PerfectNumberQ[{x, 6., -6}]", "{False, False, False}");
+    check("CompositeQ[{-4, -3, -1, 0, 1, 2, 4, 9, 2^61 - 1, 2^64, 3.}]",
+          "{True, False, False, False, False, False, True, True, False, True, False}");
+    check("DivisorSum[12, #^2 &]", "210");
+    check("DivisorSum[20, # &, # < 10 &]", "12");
+    check("DivisorSum[6, f]", "f[1] + f[2] + f[3] + f[6]");
+    check("DivisorSum[1, f]", "f[1]");
+    check("DivisorSum[0, f]", "DivisorSum[0, f]");
+}
+
+/* The buffer and Compile surfaces must agree with the scalar path element for
+ * element, including where the int64 helper declines (bignum answers). */
+static void test_integer_surfaces(void) {
+    check("CatalanNumber[Developer`ToPackedArray[Range[0, 40]]] === "
+          "Table[CatalanNumber[n], {n, 0, 40}]", "True");
+    check("StirlingS2[Developer`ToPackedArray[Range[0, 30]], 4] === "
+          "Table[StirlingS2[n, 4], {n, 0, 30}]", "True");
+    check("CarmichaelLambda[NDArray[{8, 9, 10}, DataType -> \"int64\"]]", "NDArray[{2, 6, 4}]");
+    check("Lookup[CompileDiagnostics[{{n, _Integer}}, CarmichaelLambda[n]], \"Compiled\"]", "True");
+    check("Lookup[CompileDiagnostics[{{v, _Integer, 1}}, Subfactorial[v]], \"Compiled\"]", "True");
+    check("Lookup[CompileDiagnostics[{{n, _Integer}}, StirlingS1[n, 3]], \"Compiled\"]", "True");
+    check("Compile[{{n, _Integer}}, CatalanNumber[n]] /@ {5, 35, 36} === CatalanNumber[{5, 35, 36}]",
+          "True");
+    check("Compile[{{v, _Integer, 1}}, IntegerSqrt[v]][{1, 4, 10, 99}]", "{1, 2, 3, 9}");
+}
+
+/* ---- logic --------------------------------------------------------------- */
+
+static void test_logic_connectives(void) {
+    check("{Nand[True, True], Nand[True, False], Nand[], Nand[True, a], Nand[False, a]}",
+          "{False, True, False, !a, True}");
+    check("{Nor[False, False], Nor[True, a], Nor[], Nor[False, a]}",
+          "{True, False, True, !a}");
+    check("{Xnor[True, True], Xnor[True, False], Xnor[], Xnor[a], Xnor[True, a], Xnor[a, a]}",
+          "{True, False, True, !a, a, True}");
+    check("Nand[a, b]", "Nand[a, b]");
+    check("Xnor[True, a, b]", "Xor[a, b]");
+}
+
+static void test_truth_tables(void) {
+    check("BooleanTable[a && b, {a, b}]", "{True, False, False, False}");
+    check("BooleanTable[Implies[a, b], {a, b}]", "{True, False, True, True}");
+    check("BooleanTable[a || b]", "{True, True, True, False}");
+    check("BooleanTable[If[a, 1, 0], {a}]", "{1, 0}");
+    check("TautologyQ[a || !a]", "True");
+    check("TautologyQ[a || b]", "False");
+    check("TautologyQ[Implies[a && Implies[a, b], b]]", "True");
+    check("TautologyQ[Equivalent[Nand[a, b], !a || !b]]", "True");
+    check("TautologyQ[Xnor[a, b] == Equivalent[a, b]]", "False");   /* Equal is not a connective */
+    check("SatisfiableQ[a && !a]", "False");
+    check("SatisfiableQ[Xor[a, b, c] && Nor[a, b]]", "True");
+    /* past one 64-row word: 10 variables, the parity function is satisfiable
+     * and not a tautology; x1 || ... || x10 || !x1 is */
+    check("SatisfiableQ[Xor @@ Array[q, 10]]", "True");
+    check("TautologyQ[Or @@ Array[q, 10] || !q[1]]", "True");
+    check("TautologyQ[Or @@ Array[q, 10]]", "False");
+}
+
+static void test_boolean_minimize(void) {
+    check("BooleanMinimize[(a && b) || (a && !b)]", "a");
+    check("BooleanMinimize[a || !a]", "True");
+    check("BooleanMinimize[a && !a]", "False");
+    check("BooleanMinimize[(a && b && c) || (a && b && !c) || (a && !b && c)]",
+          "a && b || a && c");
+    /* the result is equivalent to the input, and no longer */
+    check("With[{e = Xor[a, b, c]}, TautologyQ[Equivalent[BooleanMinimize[e], e]]]", "True");
+    check("With[{e = (a || b) && (!a || c)}, TautologyQ[Equivalent[BooleanMinimize[e], e]]]",
+          "True");
+}
+
+/* ---- Roots ---------------------------------------------------------------- */
+
+static void test_roots(void) {
+    check("Roots[x^3 - 6 x^2 + 11 x - 6 == 0, x]", "x == 1 || x == 2 || x == 3");
+    /* multiplicity is kept: Or must not merge the repeated root */
+    check("Roots[(x - 1)^2 (x + 2) == 0, x]", "x == -2 || x == 1 || x == 1");
+    check("Roots[x^2 == 2, x]", "x == -Sqrt[2] || x == Sqrt[2]");
+    check("Roots[x == 3, x]", "x == 3");
+    check("Roots[0 == 0, x]", "True");
+    check("Roots[1 == 0, x]", "False");
+    check("Roots[Sin[x] == 0, x]", "Roots[Sin[x] == 0, x]");
+}
+
+/* ---- functional and sequence utilities ------------------------------------ */
+
+static void test_functional(void) {
+    check("FoldPairList[{#1 + #2, #1 #2} &, 1, {1, 2, 3}]", "{2, 3, 5}");
+    check("FoldPair[{#1 + #2, #1 #2} &, 1, {1, 2, 3}]", "5");
+    check("FoldPairList[{#1, #1 + #2} &, 0, {1, 2, 3}, Last]", "{1, 3, 6}");
+    check("FoldWhile[Plus, 0, {1, 2, 3, 4}, # < 5 &]", "6");
+    check("FoldWhileList[Plus, 0, {1, 2, 3, 4}, # < 5 &]", "{0, 1, 3, 6}");
+    check("FoldWhile[Plus, 0, {1, 2}, # < 100 &]", "3");
+    check("BlockMap[Total, {1, 2, 3, 4, 5}, 2]", "{3, 7}");
+    check("BlockMap[f, {1, 2, 3, 4}, 2, 1]", "{f[{1, 2}], f[{2, 3}], f[{3, 4}]}");
+    check("SequenceCases[{1, 2, 3, 1, 2}, {1, 2}]", "{{1, 2}, {1, 2}}");
+    check("SequenceCases[{1, 2, 3, 4, 5}, {x_, y_} /; y > x]", "{{1, 2}, {3, 4}}");
+    check("SequenceCases[{1, 2, 3, 1, 2}, {1, x_} -> x]", "{2, 2}");
+    check("SequenceCases[{1, 1, 1}, {1, 1}, Overlaps -> True]", "{{1, 1}, {1, 1}}");
+    check("SequenceCases[{1, 2, 3}, {__}]", "{{1, 2, 3}}");
+    check("SequenceReplace[{1, 2, 3, 1, 2}, {1, 2} -> x]", "{x, 3, x}");
+    check("SequenceReplace[{a, b, c, a, b}, {a, b} -> z, 1]", "{z, c, a, b}");
+    check("SequencePosition[{1, 2, 3, 1, 2}, {1, 2}]", "{{1, 2}, {4, 5}}");
+    check("Assert[1 == 1]", "Null");
+    check("Check[Assert[1 == 2], \"caught\"]", "\"caught\"");
+    check("Attributes[Assert]", "{HoldAll, Protected}");
+}
+
+/* ---- strings, formatting, dates -------------------------------------------- */
+
+static void test_strings_formatting(void) {
+    check("StringTemplate[\"a `x` b `y`\"][<|\"x\" -> 1, \"y\" -> \"z\"|>]", "\"a 1 b z\"");
+    check("StringTemplate[\"`1` and `2`\"][p, q]", "\"p and q\"");
+    check("StringTemplate[\"`` then ``\"][1, 2]", "\"1 then 2\"");
+    check("TemplateApply[StringTemplate[\"v=`v`\"], <|\"v\" -> 3|>]", "\"v=3\"");
+    check("TemplateApply[\"`1`+`2`\", {a, b}]", "\"a+b\"");
+    check("{PrintableASCIIQ[\"abc\"], PrintableASCIIQ[\"a\\tb\"], PrintableASCIIQ[1]}",
+          "{True, False, False}");
+    check("TextString[1/2] === \"1/2\"", "True");
+    check("TextString[\"s\"] === \"s\"", "True");
+    check("BaseForm[10, 2]", "2^^1010");
+    check("BaseForm[255, 16]", "16^^ff");
+    check("BaseForm[-5, 2]", "-2^^101");
+    check("BaseForm[0.75, 2]", "2^^0.11");
+    check("BaseForm[{1, 2/3}, 3]", "{3^^1, 3^^2/3^^10}");
+    check("BaseForm[2^70, 16]", "16^^400000000000000000");
+    check("DateString[{2020, 1, 2, 3, 4, 5}]", "\"Thu 02 Jan 2020 03:04:05\"");
+    check("DateString[{2020, 1, 2, 3, 4, 5}, \"ISODate\"]", "\"2020-01-02\"");
+    check("DateString[{2026, 12, 14}, {\"DayName\", \", \", \"MonthName\", \" \", \"DayShort\"}]",
+          "\"Monday, December 14\"");
+    check("DateString[{2026, 12, 14, 0, 0, 0}, \"ISODateTime\"]", "\"2026-12-14T00:00:00\"");
+    /* rollover is DateList's: month 13 is January of the next year */
+    check("DateString[{2026, 13, 1}, \"ISODate\"]", "\"2027-01-01\"");
+    check("StringLength[DateString[]]", "24");
+}
+
+/* ---- statistics and vectors -------------------------------------------------- */
+
+static void test_stats_vectors(void) {
+    check("GeometricMean[{1, 2, 4}]", "2");
+    check("HarmonicMean[{1, 2, 4}]", "12/7");
+    check("GeometricMean[{a, b, c}]", "(a b c)^(1/3)");
+    check("GeometricMean[{1., 2., 4.}]", "2.0");
+    check("Abs[HarmonicMean[{1., 2., 4.}] - 12/7] < 10^-14", "True");
+    check("GeometricMean[{{1, 4}, {4, 9}}]", "{2, 6}");
+    check("Abs[GeometricMean[N[Range[1000]]] - Exp[Mean[Log[N[Range[1000]]]]]] < 10^-10", "True");
+    check("BinCounts[{1, 2, 3, 4, 5}, {0, 6, 2}]", "{1, 2, 2}");
+    check("BinCounts[{1, 2, 3, 4, 5}, {{0, 1, 3, 10}}]", "{0, 2, 3}");
+    check("BinCounts[{0.1, 0.2, 1.5, 2.7}, 1]", "{2, 1, 1}");
+    check("BinCounts[{1/2, 3/2, 2}, {0, 3, 1}]", "{1, 1, 1}");
+    check("BinCounts[{x, 1, 7}, {0, 6, 2}]", "{1, 0, 0}");
+    check("VectorAngle[{1, 0}, {0, 1}]", "1/2 Pi");
+    check("VectorAngle[{1, 1}, {1, 0}]", "1/4 Pi");
+    check("VectorAngle[{1., 2.}, {2., 4.}]", "0.0");
+    check("Abs[VectorAngle[{1., 0.}, {-1., 0.}] - N[Pi]] < 10^-15", "True");
+    check("VectorAngle[{0, 0}, {1, 0}]", "VectorAngle[{0, 0}, {1, 0}]");
+}
+
+/* ---- special functions -------------------------------------------------------
+ * Machine values are checked against the same function's own 30-digit template
+ * (an independent evaluation path) and against closed forms. */
+
+static void test_special_functions(void) {
+    check("{Haversine[Pi/3], Haversine[x], InverseHaversine[1/2]}", "{1/4, Haversine[x], 1/2 Pi}");
+    check("Abs[Haversine[1.] - Sin[0.5]^2] < 10^-16", "True");
+    check("Abs[Haversine[1. + I] - N[Haversine[1 + I], 30]] < 10^-15", "True");
+    check("{Gudermannian[0], Gudermannian[Infinity], InverseGudermannian[0]}", "{0, 1/2 Pi, 0}");
+    check("Abs[InverseGudermannian[Gudermannian[0.7]] - 0.7] < 10^-15", "True");
+    check("Abs[Gudermannian[1.] - ArcTan[Sinh[1.]]] < 10^-15", "True");
+    check("DawsonF[0]", "0");
+    check("Abs[DawsonF[1.] - N[DawsonF[1], 30]]/DawsonF[1.] < 10^-15", "True");
+    check("Abs[DawsonF[2.5] - N[DawsonF[5/2], 30]]/DawsonF[2.5] < 10^-14", "True");
+    check("Abs[DawsonF[30.] - N[DawsonF[30], 40]]/DawsonF[30.] < 10^-15", "True");
+    check("Abs[DawsonF[1. + 0.5 I] - N[DawsonF[1 + I/2], 30]] < 10^-14", "True");
+    check("GammaRegularized[2, 1]", "2/E");
+    check("GammaRegularized[2, 1, 2]", "-3/E^2 + 2/E");
+    check("GammaRegularized[a, 0]", "1");
+    check("Abs[GammaRegularized[1/2, 2.] - Erfc[Sqrt[2.]]] < 10^-15", "True");
+    check("Abs[Hypergeometric2F1Regularized[1, 2, 3, 0.5] - Hypergeometric2F1[1, 2, 3, 0.5]/2] < 10^-15",
+          "True");
+    /* the c = 0 limit: z 2F1(2, 2; 2; z) = z/(1 - z)^2 */
+    check("Hypergeometric2F1Regularized[1, 1, 0, 0.5]", "2.0");
+    check("Hypergeometric2F1Regularized[a, b, c, z]", "Hypergeometric2F1Regularized[a, b, c, z]");
+    check("{EllipticNomeQ[0], EllipticNomeQ[1], EllipticNomeQ[1/2]}", "{0, 1, E^(-Pi)}");
+    check("Abs[InverseEllipticNomeQ[EllipticNomeQ[0.3]] - 0.3] < 10^-14", "True");
+    check("Abs[InverseEllipticNomeQ[N[Exp[-Pi], 30]] - 1/2] < 10^-28", "True");
+    check("{KleinInvariantJ[I], Abs[KleinInvariantJ[2.0 I] - (11/2)^3] < 10^-10}", "{1, True}");
+    check("Abs[KleinInvariantJ[N[Exp[2 Pi I/3]]]] < 10^-12", "True");
+    check("DedekindEta[I]", "Gamma[1/4]/(2 Pi^(3/4))");
+    check("Abs[DedekindEta[1.0 I] - N[Gamma[1/4]/(2 Pi^(3/4))]] < 10^-15", "True");
+    check("Abs[DedekindEta[0.1 + 1.0 I] - N[DedekindEta[1/10 + I], 30]] < 10^-15", "True");
+    check("ClebschGordan[{1/2, 1/2}, {1/2, -1/2}, {1, 0}]", "1/Sqrt[2]");
+    check("ClebschGordan[{1, 1}, {1, -1}, {0, 0}]", "1/Sqrt[3]");
+    check("ClebschGordan[{1, 0}, {1, 0}, {1, 0}]", "0");
+    check("ClebschGordan[{1, 1}, {1, 1}, {1, 0}]", "0");
+    check("SphericalHarmonicY[1, 0, t, p]", "Sqrt[3/(4 Pi)] Cos[t]");
+    check("SphericalHarmonicY[1, 1, t, p]", "-E^(I p) Sqrt[3/(8 Pi)] Sin[t]");
+    check("SphericalHarmonicY[2, 3, t, p]", "0");
+    /* orthonormality of Y_2^1 */
+    check("Integrate[Abs[SphericalHarmonicY[2, 1, t, p]]^2 Sin[t] /. Abs[z_]^2 :> z Conjugate[z] // "
+          "ComplexExpand, {t, 0, Pi}, {p, 0, 2 Pi}]", "1");
+    /* the buffer and Compile surfaces agree with the scalar */
+    check("With[{v = Developer`ToPackedArray[{0.1, 0.5, 1.2}]}, "
+          "{Haversine[v] == Haversine /@ Normal[v], DawsonF[v] == DawsonF /@ Normal[v]}]",
+          "{True, True}");
+    check("Lookup[CompileDiagnostics[{{x, _Real}}, DawsonF[x] + Haversine[x] + Gudermannian[x] + "
+          "EllipticNomeQ[x]], \"Compiled\"]", "True");
+    check("Lookup[CompileDiagnostics[{{a, _Real}, {x, _Real}}, GammaRegularized[a, x]], \"Compiled\"]",
+          "True");
+    check("Compile[{{x, _Real}}, DawsonF[x]][1.] == DawsonF[1.]", "True");
+    check("Attributes[DawsonF]", "{Listable, NumericFunction, Protected}");
+}
+
+int main(void) {
+    symtab_init();
+    core_init();
+    test_mute_messages();
+
+    TEST(test_right_composition);
+    TEST(test_stirling);
+    TEST(test_catalan_subfactorial);
+    TEST(test_integer_heads);
+    TEST(test_integer_surfaces);
+    TEST(test_logic_connectives);
+    TEST(test_truth_tables);
+    TEST(test_boolean_minimize);
+    TEST(test_roots);
+    TEST(test_functional);
+    TEST(test_strings_formatting);
+    TEST(test_stats_vectors);
+    TEST(test_special_functions);
+
+    if (g_fail) { printf("%d review2 builtin checks failed\n", g_fail); return 1; }
+    printf("All review2 builtin tests passed!\n");
+    return 0;
+}

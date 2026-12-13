@@ -988,6 +988,17 @@ static void pack_mark_aware_heads(void) {
         "GCD", "LCM", "DivisorSigma", "EulerPhi", "MoebiusMu", "JacobiSymbol", "KroneckerSymbol",
         "IntegerLength", "BitLength", "BitXor", "BitAnd", "BitOr", "BitNot", "BitSet", "BitClear", "BitGet", "BitShiftLeft", "BitShiftRight", "PowerMod", "Prime", "IntegerDigits",
         "IntegerExponent", "PartitionsP", "PartitionsQ",
+        /* The combinatorial / integer-root heads of src/ndinteger.c: exact int64
+         * kernels that abandon the array where the answer leaves int64. */
+        "IntegerSqrt", "IntegerReverse", "CarmichaelLambda", "CatalanNumber",
+        "Subfactorial", "StirlingS1", "StirlingS2",
+        /* src/special_functions/sf_extra.c: double kernels, real and complex. */
+        "Haversine", "InverseHaversine", "Gudermannian", "InverseGudermannian",
+        "DawsonF", "GammaRegularized", "Hypergeometric2F1Regularized",
+        "EllipticNomeQ", "InverseEllipticNomeQ", "KleinInvariantJ", "DedekindEta",
+        /* GeometricMean / HarmonicMean rewrite a float64 vector into Log / Power /
+         * Mean, which stay on the buffer (src/stats/means_extra.c). */
+        "GeometricMean", "HarmonicMean",
         /* FromDigits reads an int64 digit buffer straight into mpz_set_str
          * (src/int.c) and delists anything else itself. */
         "FromDigits",
@@ -1414,6 +1425,8 @@ static void pack_mark_aware_heads(void) {
         "IntegerLength", "BitLength", "BitXor", "BitAnd", "BitOr", "BitNot", "BitSet", "BitClear", "BitGet", "BitShiftLeft", "BitShiftRight", "PowerMod", "Prime", "IntegerDigits",
         "CoprimeQ", "Divisible", "PrimeQ", "IntegerExponent", "FromDigits",
         "PartitionsP", "PartitionsQ",
+        "IntegerSqrt", "IntegerReverse", "CarmichaelLambda", "CatalanNumber",
+        "Subfactorial", "StirlingS1", "StirlingS2",
         /* The sign predicates answer with True/False, which no dtype holds --
          * but they READ an int64 buffer exactly, by comparison, and comparison
          * is the one operation on integers that needs no arithmetic to be

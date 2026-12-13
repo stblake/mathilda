@@ -2682,3 +2682,12 @@ explicit radical formulas.
 - `Quartics -> True`: emit closed-form radicals via Ferrari's resolvent-cubic
   method (Complexes only; a `Reals` request still yields `Root[]`, since a
   faithful real/non-real split of quartic radicals is not attempted).
+
+## Roots
+- `Roots[lhs == rhs, var]` gives the roots of a polynomial equation as a disjunction
+  `var == r1 || var == r2 || ...`, each root repeated by its multiplicity:
+  `Roots[(x - 1)^2 (x + 2) == 0, x]` is `x == -2 || x == 1 || x == 1`.
+- The roots are `Solve`'s (radicals through degree four, `Root` objects beyond, the generic
+  quadratic formula for symbolic coefficients). An equation that already evaluated to `True`
+  or `False` gives `True` / `False`; a non-polynomial equation draws `Roots::poly` and stays
+  unevaluated. Options such as `Cubics -> False` are accepted and ignored. `Protected`.

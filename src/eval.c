@@ -34,6 +34,7 @@
 #include "numloop.h"                 /* $AutoCompilation also gates numloop */
 #include "plot_common.h"             /* $RaylibVerbose backing flag (raylib-free) */
 #include "opform.h"                  /* h[o...][x] operator (curried) forms */
+#include "strings/stringtemplate.h"  /* StringTemplate[s][args] */
 #include "numeric.h"                 /* numeric_sanitize_nonfinite -- no inf/nan leaks */
 #include "infinity_rules.h"          /* numeric special values: Indeterminate, infinities */
 #include <string.h>
@@ -5177,27 +5178,29 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                     return reduced;
                 }
             } else if (head->type == EXPR_FUNCTION && head->data.function.head->type == EXPR_SYMBOL &&
-                       head->data.function.head->data.symbol.name == SYM_Composition &&
+                       (head->data.function.head->data.symbol.name == SYM_Composition ||
+                        head->data.function.head->data.symbol.name == SYM_RightComposition) &&
                        head->data.function.arg_count >= 1) {
-                /* 7c. Composition[f1, ..., fn][args...] -> f1[f2[...[fn[args...]]]].
+                /* 7c. Composition[f1, ..., fn][args...] -> f1[f2[...[fn[args...]]]],
+                 * and RightComposition[f1, ..., fn][args...] -> fn[...[f2[f1[args...]]]].
                  * The innermost call carries all the user-supplied arguments;
-                 * each outer fk wraps the previous result as a single argument. */
+                 * each outer function wraps the previous result as a single
+                 * argument.  `order(j)` is the j-th function applied (0 first). */
+                bool right = head->data.function.head->data.symbol.name == SYM_RightComposition;
                 size_t nf = head->data.function.arg_count;
                 size_t na = res->data.function.arg_count;
-                Expr** call_args = malloc(sizeof(Expr*) * na);
+#define COMPOSE_FN(j) head->data.function.args[right ? (j) : nf - 1 - (j)]
+                Expr** call_args = malloc(sizeof(Expr*) * (na ? na : 1));
                 for (size_t i = 0; i < na; i++) {
                     call_args[i] = expr_copy(res->data.function.args[i]);
                 }
-                Expr* inner = expr_new_function(
-                    expr_copy(head->data.function.args[nf - 1]),
-                    call_args, na);
+                Expr* inner = expr_new_function(expr_copy(COMPOSE_FN(0)), call_args, na);
                 free(call_args);
-                for (size_t k = nf - 1; k > 0; k--) {
+                for (size_t j = 1; j < nf; j++) {
                     Expr* one[1] = { inner };
-                    inner = expr_new_function(
-                        expr_copy(head->data.function.args[k - 1]),
-                        one, 1);
+                    inner = expr_new_function(expr_copy(COMPOSE_FN(j)), one, 1);
                 }
+#undef COMPOSE_FN
                 expr_free(res);
                 *changed = true; /* Composition unrolled */
                 return inner;
@@ -5226,6 +5229,17 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                 if (applied) {
                     expr_free(res);
                     *changed = true; /* AlgebraicCurve property */
+                    return applied;
+                }
+            } else if (head->type == EXPR_FUNCTION && head->data.function.head->type == EXPR_SYMBOL &&
+                       head->data.function.head->data.symbol.name == SYM_StringTemplate) {
+                /* 7c'. StringTemplate[s][args...] -> s with its slots filled
+                 * (src/strings/stringtemplate.c); NULL keeps the application. */
+                Expr* applied = stringtemplate_apply(head, res->data.function.args,
+                                                     res->data.function.arg_count);
+                if (applied) {
+                    expr_free(res);
+                    *changed = true;
                     return applied;
                 }
             } else if (head->type == EXPR_FUNCTION && res->data.function.arg_count == 1 &&

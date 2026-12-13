@@ -75,6 +75,19 @@ bool ndint_euler_phi_i64(int64_t n, int64_t* out);
 #define NDINT_MAX_FACTORS 64
 bool ndint_factor_i64(int64_t n, int64_t* p, int* e, int* np);
 bool ndint_moebius_mu_i64(int64_t n, int64_t* out);
+
+/* Machine helpers for IntegerSqrt, IntegerReverse, CarmichaelLambda,
+ * CatalanNumber, Subfactorial, StirlingS1 and StirlingS2 -- shared by the
+ * element kernels, Compile (KERN_II / KERN2_II) and the scalar builtins
+ * (src/numbertheory/combinatorial.c).  Each returns false where the exact
+ * answer leaves int64 or the builtin leaves the call unevaluated. */
+bool ndint_isqrt_i64(int64_t n, int64_t* out);
+bool ndint_integer_reverse_i64(int64_t n, int64_t base, int64_t* out);
+bool ndint_carmichael_lambda_i64(int64_t n, int64_t* out);
+bool ndint_catalan_i64(int64_t n, int64_t* out);
+bool ndint_subfactorial_i64(int64_t n, int64_t* out);
+bool ndint_stirling1_i64(int64_t n, int64_t k, int64_t* out);
+bool ndint_stirling2_i64(int64_t n, int64_t k, int64_t* out);
 int64_t ndint_kronecker_i64(int64_t a, int64_t n);
 
 /* ModularInverse[a, m] in int64: the r with a r == 1 (mod m), in [0, m) for

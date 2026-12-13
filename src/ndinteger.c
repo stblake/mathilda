@@ -1397,6 +1397,170 @@ Expr* ndint_binary_predicate(Expr* res, NDBinPred which) {
     return out;
 }
 
+/* ---- combinatorial numbers and integer roots ---------------------------- *
+ *
+ * The machine helpers behind IntegerSqrt, IntegerReverse, CarmichaelLambda,
+ * CatalanNumber, Subfactorial, StirlingS1 and StirlingS2.  Each is shared by
+ * the element kernel, Compile's KERN_II / KERN2_II and the scalar builtin's
+ * int64 path (src/numbertheory/combinatorial.c), so the three surfaces agree
+ * by construction.  Every one returns false -- declining to the GMP path --
+ * where the exact answer leaves int64, or where the scalar builtin would leave
+ * the call unevaluated. */
+
+/* floor(sqrt(n)) for n >= 0: a double estimate corrected by exact integer
+ * comparisons (the estimate can be off by one near 2^53 and above). */
+bool ndint_isqrt_i64(int64_t n, int64_t* out) {
+    if (n < 0) return false;
+    int64_t r = (int64_t)sqrt((double)n);
+    if (r > INT64_C(3037000499)) r = INT64_C(3037000499);   /* floor(sqrt(2^63-1)) */
+    while (r > 0 && r * r > n) r--;
+    while (r < INT64_C(3037000499) && (r + 1) * (r + 1) <= n) r++;
+    *out = r;
+    return true;
+}
+
+/* The digits of |n| in base b (b >= 2) read backwards, with the sign of n
+ * kept.  Declines on overflow (the reversal of a 19-digit int64 may not fit). */
+bool ndint_integer_reverse_i64(int64_t n, int64_t b, int64_t* out) {
+    if (b < 2 || n == INT64_MIN) return false;
+    int64_t m = n < 0 ? -n : n, r = 0;
+    while (m > 0) {
+        if (ci_mul_i64(r, b, &r) || ci_add_i64(r, m % b, &r)) return false;
+        m /= b;
+    }
+    *out = n < 0 ? -r : r;
+    return true;
+}
+
+/* Carmichael's lambda: the exponent of (Z/nZ)^*, the lcm over the prime
+ * powers p^k || n of lambda(p^k) = p^(k-1) (p - 1), except lambda(2^k) =
+ * 2^(k-2) for k >= 3.  lambda(-n) = lambda(n), lambda(1) = 1, lambda(0) = 0. */
+bool ndint_carmichael_lambda_i64(int64_t n, int64_t* out) {
+    if (n == 0) { *out = 0; return true; }
+    int64_t p[NDI_MAX_FACTORS]; int e[NDI_MAX_FACTORS]; int np;
+    if (!ndi_factor(n, p, e, &np)) return false;
+    int64_t lam = 1;
+    for (int i = 0; i < np; i++) {
+        int64_t t;
+        if (p[i] == 2) t = e[i] == 1 ? 1 : e[i] == 2 ? 2 : (INT64_C(1) << (e[i] - 2));
+        else {
+            t = p[i] - 1;
+            for (int j = 1; j < e[i]; j++) t *= p[i];      /* <= |n|: no overflow */
+        }
+        int64_t g = ndi_gcd_u(lam, t);
+        if (ci_mul_i64(lam / g, t, &lam)) return false;
+    }
+    *out = lam;
+    return true;
+}
+
+/* The Catalan number C(n) = Binomial[2n, n]/(n + 1) for n >= 0 (exact in
+ * int64 through n = 35), by C(k+1) = C(k) * 2(2k+1)/(k+2), whose division is
+ * always exact.  For a negative integer the continuation through Gamma is 0
+ * (n <= -2) or -1/2 (n = -1, not an integer: declined). */
+bool ndint_catalan_i64(int64_t n, int64_t* out) {
+    if (n == -1) return false;
+    if (n < -1) { *out = 0; return true; }
+    if (n > 35) return false;
+    int64_t c = 1;
+    for (int64_t k = 0; k < n; k++) {
+        int64_t num;
+        if (ci_mul_i64(c, 2 * (2 * k + 1), &num)) return false;
+        c = num / (k + 2);
+    }
+    *out = c;
+    return true;
+}
+
+/* The subfactorial !n, the number of derangements of n objects, by
+ * !n = n * !(n-1) + (-1)^n with !0 = 1 (exact in int64 through n = 20).
+ * Negative n is declined (the builtin leaves it unevaluated). */
+bool ndint_subfactorial_i64(int64_t n, int64_t* out) {
+    if (n < 0 || n > 20) return false;
+    int64_t d = 1;
+    for (int64_t k = 1; k <= n; k++) d = k * d + ((k & 1) ? -1 : 1);
+    *out = d;
+    return true;
+}
+
+/* Stirling numbers by the triangle recurrence, restricted to the band of
+ * entries (i, j), j in [k - (n - i), min(i, k)], that S(n, k) depends on.
+ * Every banded entry is at most |S(n, k)| (the recurrences have nonnegative
+ * coefficients), so an overflow in the band is an overflow of the answer.
+ * first_kind selects |s(n,k)|: s(i,j) = (i-1) s(i-1,j) + s(i-1,j-1); the
+ * second kind is S(i,j) = j S(i-1,j) + S(i-1,j-1).  The band is n - k + 1
+ * wide, so the int64 path is O(n (n - k)) and the large-n cases it cannot
+ * finish are exactly those whose answer overflows long before. */
+static bool ndi_stirling(int64_t n, int64_t k, bool first_kind, int64_t* out) {
+    if (n < 0 || k < 0) return false;
+    if (k > n) { *out = 0; return true; }
+    if (k == n) { *out = 1; return true; }
+    if (k == 0) { *out = 0; return true; }       /* n > 0 */
+    int64_t w = n - k;                            /* band width - 1 */
+    if (w > 4096 || n > (INT64_C(1) << 24)) return false;
+    /* Two rows of the band, indexed by j - lo(i), lo(i) = max(0, k - (n - i)). */
+    int64_t* prev = calloc((size_t)w + 2, sizeof(int64_t));
+    int64_t* cur = calloc((size_t)w + 2, sizeof(int64_t));
+    if (!prev || !cur) { free(prev); free(cur); return false; }
+    int64_t lo_prev = 0, hi_prev = 0;
+    prev[0] = 1;                                  /* S(0, 0) = 1 */
+    bool ok = true;
+    for (int64_t i = 1; i <= n && ok; i++) {
+        int64_t lo = k - (n - i); if (lo < 0) lo = 0;
+        int64_t hi = i < k ? i : k;
+        for (int64_t j = lo; j <= hi; j++) {
+            int64_t a = (j >= lo_prev && j <= hi_prev) ? prev[j - lo_prev] : 0;
+            int64_t b = (j - 1 >= lo_prev && j - 1 <= hi_prev) ? prev[j - 1 - lo_prev] : 0;
+            int64_t v;
+            if (ci_mul_i64(first_kind ? i - 1 : j, a, &v) || ci_add_i64(v, b, &v)) {
+                ok = false; break;
+            }
+            cur[j - lo] = v;
+        }
+        int64_t* t = prev; prev = cur; cur = t;
+        lo_prev = lo; hi_prev = hi;
+    }
+    int64_t r = ok ? prev[k - lo_prev] : 0;
+    free(prev); free(cur);
+    if (!ok) return false;
+    if (first_kind && ((n - k) & 1)) r = -r;     /* s(n,k) = (-1)^(n-k) |s(n,k)| */
+    *out = r;
+    return true;
+}
+
+bool ndint_stirling1_i64(int64_t n, int64_t k, int64_t* out) {
+    return ndi_stirling(n, k, true, out);
+}
+bool ndint_stirling2_i64(int64_t n, int64_t k, int64_t* out) {
+    return ndi_stirling(n, k, false, out);
+}
+
+static bool ndk_IntegerSqrt_ii(int64_t n, int64_t* o)      { return ndint_isqrt_i64(n, o); }
+static bool ndk_IntegerReverse_ii(int64_t n, int64_t* o)   { return ndint_integer_reverse_i64(n, 10, o); }
+static bool ndk_IntegerReverse2_ii(int64_t n, int64_t b, int64_t* o) { return ndint_integer_reverse_i64(n, b, o); }
+static bool ndk_CarmichaelLambda_ii(int64_t n, int64_t* o) { return ndint_carmichael_lambda_i64(n, o); }
+static bool ndk_CatalanNumber_ii(int64_t n, int64_t* o)    { return ndint_catalan_i64(n, o); }
+static bool ndk_Subfactorial_ii(int64_t n, int64_t* o)     { return ndint_subfactorial_i64(n, o); }
+static bool ndk_StirlingS1_ii(int64_t n, int64_t k, int64_t* o) { return ndint_stirling1_i64(n, k, o); }
+static bool ndk_StirlingS2_ii(int64_t n, int64_t k, int64_t* o) { return ndint_stirling2_i64(n, k, o); }
+
+static const NDUnaryKernel NDKU_IntegerSqrt =
+    { NULL, NULL, false, false, NULL, ndk_IntegerSqrt_ii, true, NULL };
+static const NDUnaryKernel NDKU_IntegerReverse =
+    { NULL, NULL, false, false, NULL, ndk_IntegerReverse_ii, true, NULL };
+static const NDUnaryKernel NDKU_CarmichaelLambda =
+    { NULL, NULL, false, false, NULL, ndk_CarmichaelLambda_ii, true, NULL };
+static const NDUnaryKernel NDKU_CatalanNumber =
+    { NULL, NULL, false, false, NULL, ndk_CatalanNumber_ii, true, NULL };
+static const NDUnaryKernel NDKU_Subfactorial =
+    { NULL, NULL, false, false, NULL, ndk_Subfactorial_ii, true, NULL };
+static const NDBinaryKernel NDKB_IntegerReverse =
+    { NULL, false, NULL, ndk_IntegerReverse2_ii, true, NULL, NULL };
+static const NDBinaryKernel NDKB_StirlingS1 =
+    { NULL, false, NULL, ndk_StirlingS1_ii, true, NULL, NULL };
+static const NDBinaryKernel NDKB_StirlingS2 =
+    { NULL, false, NULL, ndk_StirlingS2_ii, true, NULL, NULL };
+
 /* ---- registration ------------------------------------------------------- */
 
 void ndinteger_init(void) {
@@ -1440,4 +1604,12 @@ void ndinteger_init(void) {
     symtab_set_ndarray_binary_kernel("KroneckerSymbol", &NDKB_JacobiSymbol);
     symtab_set_ndarray_binary_kernel("IntegerExponent", &NDKB_IntegerExponent);
     symtab_set_ndarray_unary_kernel("IntegerExponent", &NDKU_IntegerExponent);
+    symtab_set_ndarray_unary_kernel("IntegerSqrt",      &NDKU_IntegerSqrt);
+    symtab_set_ndarray_unary_kernel("IntegerReverse",   &NDKU_IntegerReverse);
+    symtab_set_ndarray_binary_kernel("IntegerReverse",  &NDKB_IntegerReverse);
+    symtab_set_ndarray_unary_kernel("CarmichaelLambda", &NDKU_CarmichaelLambda);
+    symtab_set_ndarray_unary_kernel("CatalanNumber",    &NDKU_CatalanNumber);
+    symtab_set_ndarray_unary_kernel("Subfactorial",     &NDKU_Subfactorial);
+    symtab_set_ndarray_binary_kernel("StirlingS1",      &NDKB_StirlingS1);
+    symtab_set_ndarray_binary_kernel("StirlingS2",      &NDKB_StirlingS2);
 }

@@ -550,6 +550,7 @@ set(COMMON_SRC
     ../src/numbertheory/mangoldtlambda.c
     ../src/numbertheory/primeomega.c
     ../src/numbertheory/primenu.c
+    ../src/numbertheory/combinatorial.c
     ../src/numbertheory/jacobisymbol.c
     ../src/numbertheory/prime.c
     ../src/numbertheory/primecount.c
@@ -580,6 +581,7 @@ set(COMMON_SRC
     ../src/special_functions/fresnel.c
     ../src/special_functions/elliptic.c
     ../src/special_functions/sinc.c
+    ../src/special_functions/sf_extra.c
     ../src/special_functions/sf_machine_nielsen.c
     ../src/special_functions/surd.c
     ../src/special_functions/riemannr.c
@@ -692,6 +694,8 @@ set(COMMON_SRC
     ../src/wavelets.c
     ../src/numloop.c
     ../src/boolean.c
+    ../src/logic.c
+    ../src/funcutil.c
     ../src/names.c
     ../src/quit.c
     ../src/list/table.c
@@ -806,6 +810,7 @@ set(COMMON_SRC
     ../src/linkedlist_struct.c
     ../src/linkedlist_seq.c
     ../src/stats/stats.c
+    ../src/stats/means_extra.c
     ../src/stats/stats_common.c
     ../src/stats/stats_ll.c
     ../src/stats/mean.c
@@ -855,6 +860,7 @@ set(COMMON_SRC
     ../src/parfrac.c
     ../src/contfrac.c
     ../src/datetime.c
+    ../src/datestring.c
     ../src/mtime.c
     ../src/linalg/linalg.c
     ../src/linalg/linsolvefn.c
@@ -957,6 +963,7 @@ set(COMMON_SRC
     ../src/strings/stringpad.c
     ../src/strings/stringriffle.c
     ../src/strings/strings_init.c
+    ../src/strings/stringtemplate.c
     ../src/strings/utf8.c
     ../src/strings/strings_common.c
     ../src/strings/stringcase.c
@@ -1222,6 +1229,7 @@ set(COMMON_SRC
     ../src/radicals.c
     ../src/poly/poly_eval_mpfr.c
     ../src/solve/solve.c
+    ../src/solve/roots.c
     ../src/solve/solvealways.c
     ../src/solve/reduce.c
     ../src/solve/reduce_opts.c
@@ -1855,6 +1863,12 @@ add_test(NAME primeomega_tests COMMAND primeomega_tests)
 add_executable(primenu_tests test_primenu.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(primenu_tests PRIVATE ../src ../src/numbertheory)
 add_test(NAME primenu_tests COMMAND primenu_tests)
+
+# review_2 section 7: builtins that were missing (RightComposition, the
+# combinatorial / logic heads, Minimize of transcendental objectives, ...).
+add_executable(review2_builtins_tests test_review2_builtins.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(review2_builtins_tests PRIVATE ../src ../src/numbertheory)
+add_test(NAME review2_builtins_tests COMMAND review2_builtins_tests)
 
 add_executable(prime_tests test_prime.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(prime_tests PRIVATE ../src)

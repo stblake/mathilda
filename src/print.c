@@ -173,6 +173,67 @@ static int g_inputform_depth = 0;
  * NumberForm wrappers compose. */
 static const NumberFormCtx* g_numberform_ctx = NULL;
 
+/* The active BaseForm[expr, b] base (2..36), or 0.  While it is set every
+ * integer and machine-real leaf prints in base b, as b^^digits (the input
+ * syntax for a number in base b, so the printed form reads back): BaseForm[10,
+ * 2] prints 2^^1010, BaseForm[0.75, 2] prints 2^^0.11, and a Rational prints
+ * its numerator and denominator that way.  Digits above 9 are a-z. */
+static int g_baseform_base = 0;
+
+/* Print integer / bigint / machine-real leaf e in base b; false declines. */
+static bool baseform_render(const Expr* e, int b) {
+    mpz_t v;
+    if (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT) {
+        if (e->type == EXPR_INTEGER) { mpz_init(v); mpz_set_si(v, 0);
+            /* int64 -> mpz without assuming long is 64-bit */
+            int64_t x = e->data.integer;
+            uint64_t ux = x < 0 ? (uint64_t)0 - (uint64_t)x : (uint64_t)x;
+            mpz_set_ui(v, (unsigned long)(ux >> 32));
+            mpz_mul_2exp(v, v, 32);
+            mpz_add_ui(v, v, (unsigned long)(ux & 0xffffffffu));
+            if (x < 0) mpz_neg(v, v);
+        } else mpz_init_set(v, e->data.bigint);
+        bool neg = mpz_sgn(v) < 0;
+        mpz_abs(v, v);
+        char* digits = mpz_get_str(NULL, b, v);
+        printf("%s%d^^%s", neg ? "-" : "", b, digits);
+        void (*freefunc)(void*, size_t);
+        mp_get_memory_functions(NULL, NULL, &freefunc);
+        freefunc(digits, strlen(digits) + 1);
+        mpz_clear(v);
+        return true;
+    }
+    if (e->type == EXPR_REAL) {
+        double x = e->data.real;
+        if (!isfinite(x)) return false;
+        bool neg = x < 0;
+        if (neg) x = -x;
+        double ip = floor(x), fp = x - ip;
+        mpz_init_set_d(v, ip);
+        char* digits = mpz_get_str(NULL, b, v);
+        printf("%s%d^^%s.", neg ? "-" : "", b, digits);
+        void (*freefunc)(void*, size_t);
+        mp_get_memory_functions(NULL, NULL, &freefunc);
+        freefunc(digits, strlen(digits) + 1);
+        mpz_clear(v);
+        /* as many fraction digits as the 53-bit mantissa carries in base b */
+        int maxd = (int)ceil(53.0 / log2((double)b));
+        char buf[80];
+        int nd = 0;
+        for (int i = 0; i < maxd && fp > 0; i++) {
+            fp *= b;
+            int d = (int)floor(fp);
+            fp -= d;
+            buf[nd++] = (char)(d < 10 ? '0' + d : 'a' + d - 10);
+        }
+        while (nd > 0 && buf[nd - 1] == '0') nd--;
+        buf[nd] = '\0';
+        printf("%s", buf);
+        return true;
+    }
+    return false;
+}
+
 /* True for the atomic numeric types NumberForm knows how to reformat. */
 static bool nf_reformattable_atom(const Expr* e) {
     if (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT || e->type == EXPR_REAL) return true;
@@ -1567,6 +1628,8 @@ static void print_standard_impl(Expr* e, int parent_prec) {
         if (g_numberform_ctx && nf_reformattable_atom(e)
             && numberform_render_number(e, g_numberform_ctx))
             return;
+        if (g_baseform_base && baseform_render(e, g_baseform_base))
+            return;
         expr_print_fullform(e);
         return;
     }
@@ -1642,6 +1705,17 @@ static void print_standard_impl(Expr* e, int parent_prec) {
         else if ((head == SYM_TraditionalForm || head == SYM_StandardForm)
                  && e->data.function.arg_count == 1 && g_inputform_depth == 0) {
             print_standard(e->data.function.args[0], parent_prec);
+        }
+        else if (head == SYM_BaseForm && e->data.function.arg_count == 2
+                 && e->data.function.args[1]->type == EXPR_INTEGER
+                 && e->data.function.args[1]->data.integer >= 2
+                 && e->data.function.args[1]->data.integer <= 36
+                 && g_inputform_depth == 0) {
+            /* BaseForm[expr, b]: print expr with its numbers in base b. */
+            int saved = g_baseform_base;
+            g_baseform_base = (int)e->data.function.args[1]->data.integer;
+            print_standard(e->data.function.args[0], parent_prec);
+            g_baseform_base = saved;
         }
         else if (head == SYM_NumberForm && e->data.function.arg_count >= 1
                  && g_inputform_depth == 0) {

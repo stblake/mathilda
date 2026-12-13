@@ -15,5 +15,6 @@ Expr* builtin_session_time(Expr* res);
 Expr* builtin_time_used(Expr* res);
 
 void datetime_init(void);
+void datestring_init(void);   /* DateString (src/datestring.c) */
 
 #endif // DATETIME_H

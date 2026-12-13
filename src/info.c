@@ -3170,6 +3170,16 @@ void info_init(void) {
         "\tComposition[f]                      ->  f\n"
         "\tComposition[f, Identity, g]         ->  Composition[f, g]\n"
         "\tComposition[f, InverseFunction[f]]  ->  Identity.");
+    symtab_set_docstring("RightComposition",
+        "RightComposition[f1, f2, f3, ...]\n"
+        "\trepresents a composition on the right of the functions f1, f2, f3, ....\n"
+        "\n"
+        "Applied to arguments it acts left to right, f1 first:\n"
+        "\tRightComposition[f, g, h][x, y]  ->  h[g[f[x, y]]].\n"
+        "RightComposition can be entered as f1 /* f2 /* ...; it binds one step\n"
+        "looser than @*. It has the attributes Flat and OneIdentity and the\n"
+        "same simplifications as Composition (Identity dropped, adjacent\n"
+        "f / InverseFunction[f] pairs cancelled, RightComposition[] -> Identity).");
     symtab_set_docstring("ComposeList",
         "ComposeList[{f1, f2, ...}, x]\n"
         "\tgenerates a list of the form {x, f1[x], f2[f1[x]], ...}.\n"

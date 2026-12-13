@@ -1445,6 +1445,7 @@ typedef enum {
     OP_DIVIDEBY,
     OP_DERIVATIVE,
     OP_COMPOSITION,
+    OP_RIGHTCOMPOSITION, /* f slash-star g -> RightComposition[f, g] */
     OP_PUT,
     OP_PUTAPPEND,
     OP_NONCOMMULT,    /* a ** b ** c -> NonCommutativeMultiply[a, b, c] */
@@ -1547,6 +1548,13 @@ static OperatorDef get_operator(const char* pos) {
         def.type = OP_APPLY; def.prec = 7000; def.right_assoc = 1; def.head_name = "Apply"; def.len = 2;
     } else if (strncmp(pos, "@*", 2) == 0) {
         def.type = OP_COMPOSITION; def.prec = 7200; def.right_assoc = 0; def.head_name = "Composition"; def.len = 2;
+    } else if (strncmp(pos, "/*", 2) == 0) {
+        /* RightComposition: the slash-star operator, f SLASHSTAR g, is
+         * RightComposition[f, g], applied as g[f[x]].  One step looser than
+         * @*, so f @* g SLASHSTAR h groups as
+         * RightComposition[Composition[f, g], h], and tighter than infix ~.
+         * Checked before "/" so Divide never sees it. */
+        def.type = OP_RIGHTCOMPOSITION; def.prec = 7190; def.right_assoc = 0; def.head_name = "RightComposition"; def.len = 2;
     } else if (strncmp(pos, "/@", 2) == 0) {
         def.type = OP_MAP; def.prec = 7000; def.right_assoc = 1; def.head_name = "Map"; def.len = 2;
     } else if (strncmp(pos, ":>", 2) == 0) {
@@ -2750,7 +2758,11 @@ infix_loop:
                       * FullForm#4); all three heads are Flat, so only held
                       * forms see the difference */
                      strcmp(op_def.head_name, "And") == 0 || strcmp(op_def.head_name, "Or") == 0 ||
-                     strcmp(op_def.head_name, "Dot") == 0))
+                     strcmp(op_def.head_name, "Dot") == 0 ||
+                     /* f @* g @* h and the slash-star chain parse n-ary, as both
+                      * heads are Flat */
+                     strcmp(op_def.head_name, "Composition") == 0 ||
+                     strcmp(op_def.head_name, "RightComposition") == 0))
                     left_flat_head = op_def.head_name;
             }
         }

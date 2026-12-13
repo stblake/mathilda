@@ -7,6 +7,7 @@
  */
 
 #include "picostrings.h"
+#include "stringtemplate.h"
 #include "symtab.h"
 #include "attr.h"
 
@@ -15,6 +16,7 @@
  * Registers string builtins with appropriate attributes and docstrings.
  */
 void strings_init(void) {
+    stringtemplate_init();   /* StringTemplate, TemplateApply, TextString, PrintableASCIIQ */
     symtab_add_builtin("StringLength", builtin_stringlength);
     symtab_get_def("StringLength")->attributes |= ATTR_LISTABLE | ATTR_PROTECTED;
     symtab_set_docstring("StringLength",

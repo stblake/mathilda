@@ -1255,6 +1255,28 @@ In[5]:= Composition[f, g] @* Composition[a, b]
 Out[5]= Composition[f, g, a, b]
 ```
 
+## RightComposition
+- `RightComposition[f1, f2, f3, ...]` represents the composition of the functions applied
+  left to right: `RightComposition[f, g, h][x, y]` -> `h[g[f[x, y]]]`.
+- Attributes: `Flat`, `OneIdentity`, `Protected`.
+- The same simplifications as `Composition`: `RightComposition[]` -> `Identity`,
+  `RightComposition[f]` -> `f`, `Identity` arguments drop, adjacent `f` /
+  `InverseFunction[f]` pairs cancel, and `InverseFunction[f /* g]` is
+  `RightComposition[InverseFunction[g], InverseFunction[f]]`.
+- Infix syntax: `f1 /* f2 /* ...` parses as `RightComposition[f1, f2, ...]`, n-ary even in a
+  held expression. It binds one step looser than `@*` (ladder 7190 against 7200), so
+  `f @* g /* h` is `RightComposition[Composition[f, g], h]`.
+- `Compile[]` lowers an applied `RightComposition` wherever it lowers `Composition` (as the
+  function argument of `Map`, `Nest`, `Fold`, ...), in the reversed order.
+
+```mathematica
+In[1]:= (f /* g /* h)[x]
+Out[1]= h[g[f[x]]]
+
+In[2]:= (f @* g /* h)[x]
+Out[2]= h[f[g[x]]]
+```
+
 ## ComposeList
 - `ComposeList[{f1, f2, ..., fn}, x]` generates the list `{x, f1[x], f2[f1[x]], ..., fn[...f2[f1[x]]...]}`. The output has `n + 1` elements.
 - Attributes: `Protected`.

@@ -41,6 +41,7 @@ typedef bool (*kfn_c)(double, double, double*, double*);
 /* A narrowing kernel arm (NDUnaryKernel.to_int_r): real in, exact integer
  * out; false declines (the program falls back to the interpreter). */
 typedef bool (*kfn_ri)(double, int64_t*);
+typedef bool (*kfn_ii)(int64_t, int64_t*);   /* an exact-integer kernel's to_int_i */
 typedef bool (*kfn_c2)(double, double, double, double, double*, double*);
 /* A binary narrowing kernel's arms (NDBinaryKernel.to_int_r / .to_int_i). */
 typedef bool (*kfn_ri2)(double, double, int64_t*);
@@ -264,6 +265,7 @@ enum {
     X(ERF_R, K_UN)    X(ERFC_R, K_UN)                                      \
     X(KERN_RR, K_KERN1) X(KERN_R2R, K_KERN1) X(KERN_RC, K_KERN1)           \
     X(KERN_CC, K_KERN1) X(KERN_CR, K_KERN1) X(KERN_RI, K_KERN1)            \
+    X(KERN_II, K_KERN1)                                                    \
     X(KERN2_RR, K_KERN2) X(KERN2_RC, K_KERN2) X(KERN2_CC, K_KERN2)         \
     X(KERN2_RI, K_KERN2) X(KERN2_II, K_KERN2)                              \
     X(LT_I, K_BIN)    X(LT_R, K_BIN)   X(LE_I, K_BIN)   X(LE_R, K_BIN)     \

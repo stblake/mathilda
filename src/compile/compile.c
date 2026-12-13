@@ -971,7 +971,7 @@ bool fn_resolve(const Expr* f, int want_arity, FnSpec* out) {
     Expr* const* A = f->data.function.args;
     size_t na = f->data.function.arg_count;
 
-    if (h == SYM_Composition) {
+    if (h == SYM_Composition || h == SYM_RightComposition) {
         /* Composition[] and Composition[f] never survive evaluation (they
          * normalise to Identity and f — src/core.c:1956-1957), so the general
          * form is the only one that reaches a body. */
@@ -1268,6 +1268,11 @@ bool try_kernel(Ctx* c, const char* h, Expr** A, size_t na, Val* out) {
              * other narrowing kernel with a real arm runs that arm itself
              * (OP_KERN_RI), which declines where the interpreter would leave
              * the call unevaluated. */
+            if (a.type == CT_INT && k->to_int_i) {
+                /* An exact-integer kernel over an Integer: its int64 arm. */
+                *out = kern_unop(c, OP_KERN_II, a, CT_INT, (const void*)k->to_int_i);
+                return c->ok;
+            }
             if (!k->to_int_r || a.type == CT_COMPLEX || a.type == CT_BOOL) return false;
             coerce(c, &a, CT_REAL);
             *out = kern_unop(c, OP_KERN_RI, a, CT_INT, (const void*)k->to_int_r);
@@ -1831,17 +1836,20 @@ static bool emit_apply_core(Ctx* c, const FnSpec* s, const Val* argv, int n, Val
              * takes every argument, each outer takes one (src/eval.c:1449). */
             Expr* const* F = s->fexpr->data.function.args;
             size_t nf = s->fexpr->data.function.arg_count;
+            bool rc = s->fexpr->data.function.head->data.symbol.name == SYM_RightComposition;
+#define FN_AT(j) F[rc ? (j) : nf - 1 - (j)]   /* j-th applied; RightComposition reversed */
             FnSpec inner; Val v;
-            if (!fn_resolve(F[nf - 1], n, &inner)) { c->ok = false; return false; }
+            if (!fn_resolve(FN_AT(0), n, &inner)) { c->ok = false; return false; }
             if (!emit_apply(c, &inner, argv, n, &v)) return false;
-            for (size_t k = nf - 1; k > 0; k--) {
+            for (size_t j = 1; j < nf; j++) {
                 FnSpec g;
-                if (!fn_resolve(F[k - 1], 1, &g)) { c->ok = false; return false; }
+                if (!fn_resolve(FN_AT(j), 1, &g)) { c->ok = false; return false; }
                 Val r;
                 if (!emit_apply(c, &g, &v, 1, &r)) return false;
                 free_if_tmp(c, v);
                 v = r;
             }
+#undef FN_AT
             *out = v; return c->ok;
         }
 

@@ -366,3 +366,17 @@ Out[2]= Real
 The value is machine-dependent, but on a standard POSIX host `CLOCKS_PER_SEC` is
 `1000000`, so `$TimeUnit` is `1.*10^-6`.
 
+
+## DateString
+- `DateString[]` gives the current local date and time, `"Mon 14 Dec 2026 00:58:50"`;
+  `DateString[date]` formats `date` (any input `DateList` accepts: `{y, m, d, h, mi, s}` with
+  elision and rollover, an absolute time, a date string).
+- `DateString[elems]` / `DateString[date, elems]` format by one element name or a list of
+  element names and literal strings: `"DateTime"` (the default), `"DateTimeShort"`, `"Date"`,
+  `"DateShort"`, `"Time"`, `"ISODate"`, `"ISODateTime"`, `"Year"`, `"YearShort"`, `"Month"`,
+  `"MonthShort"`, `"MonthName"`, `"MonthNameShort"`, `"MonthNameInitial"`, `"Day"`,
+  `"DayShort"`, `"DayName"`, `"DayNameShort"`, `"DayNameInitial"`, `"Hour"`, `"Hour12"`,
+  `"Hour24"`, `"HourShort"`, `"Hour12Short"`, `"AMPM"`, `"AMPMLowerCase"`, `"Minute"`,
+  `"MinuteShort"`, `"Second"`, `"SecondShort"`, `"Millisecond"`, `"Quarter"`. Any other
+  string in an element list is copied literally. Local time, no time zones (as `DateList`).
+  `Protected`.

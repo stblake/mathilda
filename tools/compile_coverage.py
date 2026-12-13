@@ -415,6 +415,10 @@ BASELINE = {
     # scalar separator), so the table's shape does not reach them yet.  Riffle is
     # array + SEPARATOR (a scalar or list), not two arrays, so A_NDFN2 does not
     # fit it — it belongs with this group, not §3.
+    # The interpreter rewrites a float64 vector to Exp[Mean[Log[v]]] /
+    # 1/Mean[1/v], each of which lowers; the lowering wants a compile-time
+    # rewrite of the same identity (review_2, section 7: new heads).
+    "GeometricMean", "HarmonicMean",
     "Riffle", "Partition", "PadLeft", "PadRight", "Append", "Prepend",
     "Catenate", "Extract", "Rescale",
     "ExponentialMovingAverage",
@@ -536,7 +540,7 @@ PREC_EXEMPT = {
                          "BitXor",
                          "DivisorSigma", "EulerPhi", "GCD", "LCM",
                          "IntegerExponent", "IntegerLength", "JacobiSymbol",
-                         "MoebiusMu", "PartitionsP", "PartitionsQ", "Quotient",
+                         "MoebiusMu", "PartitionsP", "PartitionsQ", "Quotient", "Subfactorial",
                          "QuotientRemainder", "DigitSum", "KroneckerDelta", "Mod")},
     **{h: _PW for h in ("Ceiling", "Floor", "Round", "IntegerPart",
                         "FractionalPart", "Sign", "UnitStep", "UnitBox", "Ramp",
@@ -546,6 +550,10 @@ PREC_EXEMPT = {
     **{h: _ZERO for h in ("AiryAiZero", "AiryBiZero", "AiryAiPrimeZero",
                           "AiryBiPrimeZero", "BesselJZero", "BesselYZero",
                           "ZetaZero")},
+    "KleinInvariantJ": "defined only for Im tau > 0: the audit's real working-precision "
+                       "argument is outside the domain (complex tau lowers through the "
+                       "machine kernel; no MPFR lowering yet)",
+    "DedekindEta": "defined only for Im tau > 0, as KleinInvariantJ",
     "Plus": "arithmetic: lowered natively (MG_RBIN / MG_CBIN)",
     "Times": "arithmetic: lowered natively",
     "Power": "arithmetic: lowered natively",

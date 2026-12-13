@@ -1440,3 +1440,17 @@ rules added with it:
   `ArcTanh[-1.]` `-Infinity`, `ArcCot[1. I]` `-I Infinity` -- never `Overflow[]`.
 - `0^(I b)` for a real nonzero `b` has no limit: `Indeterminate` with `Power::indet`.
 
+
+## Haversine, InverseHaversine
+- `Haversine[z]` is `Sin[z/2]^2` (computed that way, not as `(1 - Cos[z])/2`, so small `z` keeps
+  its digits); `InverseHaversine[z]` is `2 ArcSin[Sqrt[z]]`. `Haversine[Pi/3]` is `1/4`,
+  `InverseHaversine[1/2]` is `Pi/2`; `Haversine[1]` stays unevaluated. The machine kernels are
+  real and complex for `Haversine`, real on `[0, 1]` for `InverseHaversine` (complex values go
+  through the template). `Listable`, `NumericFunction`, `Protected`.
+- Surfaces: the raw-double helper in `src/special_functions/sf_extra.c` is the scalar path for machine arguments, the packed / `NDArray` element kernel (on `AWARE`) and the `Compile[]` lowering; other inexact arguments (MPFR working precision, or where the helper declines) evaluate the defining template, which is also the `WorkingPrecision -> n` lowering (`compile_mgd_special.c`). Exact arguments are kept only when the template closes; otherwise the call stays unevaluated.
+
+## Gudermannian, InverseGudermannian
+- `Gudermannian[z]` is `2 ArcTan[Tanh[z/2]]` (`ArcTan[Sinh[z]]` on the real line),
+  `Gudermannian[Infinity]` is `Pi/2`; `InverseGudermannian[z]` is `2 ArcTanh[Tan[z/2]]`. Real
+  machine kernels (`|z| < Pi/2` for the inverse); complex arguments use the template.
+  `Listable`, `NumericFunction`, `Protected`.

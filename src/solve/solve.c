@@ -1954,6 +1954,7 @@ solve_finish:
 
 void solve_init(void) {
     symtab_add_builtin("Solve", builtin_solve);
+    roots_init();
     tc_register_unwind_counter(&g_solve_depth);
     SymbolDef* def = symtab_get_def("Solve");
     if (def) def->attributes |= ATTR_PROTECTED;

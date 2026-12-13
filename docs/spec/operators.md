@@ -18,6 +18,7 @@ and, in lockstep, by the printer's parenthesiser (`get_expr_prec` in
 | `'`      | `Derivative` | 7700 | Left |
 | `++`, `--` | `Increment`, `Decrement` | 7500 | Left |
 | `@*`     | `Composition` | 7200 | Left |
+| `/*`     | `RightComposition` | 7190 | Left |
 | `@`      | `Prefix` | 7000 | Right |
 | `@@`     | `Apply` | 7000 | Right |
 | `/@`     | `Map`   | 7000 | Right |

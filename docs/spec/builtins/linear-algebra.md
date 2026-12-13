@@ -4209,3 +4209,9 @@ Out[3]= {0.2, 0.6}
 In[4]:= LinearSolve[{{1, I}, {0, 2}}][{1, 1}, "C"]
 Out[4]= {1, 1/2 + 1/2*I}
 ```
+
+## VectorAngle
+- `VectorAngle[u, v]` is the angle between two nonzero vectors: `ArcCos[u . v/(Norm[u] Norm[v])]`
+  for exact vectors (`VectorAngle[{1, 0}, {0, 1}]` is `Pi/2`), and for inexact ones the
+  cancellation-free `2 ArcTan[Norm[u^ + v^], Norm[u^ - v^]]` with `u^ = u/Norm[u]`, so parallel
+  vectors give `0.` rather than `2.1*^-8`. A zero vector leaves it unevaluated. `Protected`.

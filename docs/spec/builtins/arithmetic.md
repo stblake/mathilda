@@ -2203,6 +2203,30 @@ In[3]:= Multinomial[1.5, 2, a]
 Out[3]= 4.375 Binomial[3.5 + a, a]
 ```
 
+## StirlingS1, StirlingS2
+- `StirlingS1[n, k]` is the signed Stirling number of the first kind `s(n, k)`, the
+  coefficient of `x^k` in `x (x - 1) ... (x - n + 1)`; `StirlingS2[n, k]` the number of
+  partitions of an `n`-set into `k` nonempty blocks. Nonnegative integer arguments;
+  `S(n, k) = 0` for `k > n`. `Listable`, `Protected`.
+- int64 path: the triangle recurrence restricted to the band of `n - k + 1` entries the answer
+  depends on, every one bounded by the answer, so an overflow in the band is an overflow of
+  the answer and the call falls to GMP: the explicit alternating sum for the second kind,
+  the banded recurrence for the first (`n <= 10^6`). The int64 helper is also the packed /
+  `NDArray` kernel and the `Compile[]` lowering (`KERN2_II`).
+
+## CatalanNumber
+- `CatalanNumber[n]` is `Binomial[2 n, n]/(n + 1)` for an integer `n >= 0`. Any other number
+  goes through `4^n Gamma[n + 1/2]/(Sqrt[Pi] Gamma[n + 2])`: `CatalanNumber[1/2]` is
+  `8/(3 Pi)`, `CatalanNumber[2.5]` is `3.10428`, `CatalanNumber[-1]` is `-1/2` (the limit)
+  and the other negative integers give `0`. `Listable`, `NumericFunction`, `Protected`.
+- int64 kernel through `n = 35`, shared by the scalar path, the buffers and `Compile[]`.
+
+## Subfactorial
+- `Subfactorial[n]` is `!n`, the number of permutations of `n` objects with no fixed point:
+  `!n = n !(n - 1) + (-1)^n`, `!0 = 1` (equivalently `Round[n!/E]` for `n >= 1`). Defined for
+  nonnegative integers; anything else stays unevaluated. `Listable`, `NumericFunction`,
+  `Protected`. int64 kernel through `n = 20`, GMP beyond.
+
 ## Fibonacci
 
 - `Fibonacci[n]`: the `n`th Fibonacci number `F_n`.

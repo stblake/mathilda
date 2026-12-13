@@ -1348,3 +1348,29 @@ Out[3]= 26
   buffer; results are handed to the String constructor without a second copy;
   single ASCII characters are shared, refcounted strings.
 
+
+## StringTemplate, TemplateApply
+- `StringTemplate["text"]` is inert; applying it fills its slots:
+  `StringTemplate[s][args...]` or `TemplateApply[StringTemplate[s], args]` (a plain template
+  string works too). `` `name` `` is the value at key `"name"` of an Association argument,
+  `` `n` `` the `n`-th argument (or the `n`-th element / value of a single List or Association
+  argument), and ``` `` ``` the next positional argument. Values are inserted as their
+  `TextString`. A missing value inserts nothing.
+- Not implemented: template expressions `<* ... *>`, `TemplateSlot` / `TemplateIf` objects,
+  and options; those parts are copied literally.
+
+## TextString
+- `TextString[expr]` gives the plain-text form of `expr` as a string (its printed form); a
+  String is returned unchanged. `Protected`.
+
+## PrintableASCIIQ
+- `PrintableASCIIQ[s]` is `True` when every character of the string `s` has a code from 32 to
+  126, `False` otherwise and for a non-string. `Listable`, `Protected`.
+
+## BaseForm
+- `BaseForm[expr, b]` (`b` from 2 to 36) is a printing wrapper: every integer and machine real
+  in `expr` prints in base `b`. The printer is one-line, so the number is written in the
+  `b^^digits` input syntax instead of the two-dimensional subscript form, and digits above 9
+  are `a`-`z`: `BaseForm[10, 2]` prints `2^^1010`, `BaseForm[255, 16]` prints `16^^ff`,
+  `BaseForm[0.75, 2]` prints `2^^0.11`, and a Rational prints as numerator / denominator
+  (`3^^2/3^^10`). `Protected`.

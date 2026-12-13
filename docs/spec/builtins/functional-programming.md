@@ -1593,3 +1593,33 @@ pass-through positions of this kind.
 ## MinimalBy
 
 - f-values are ranked numerically, and `MinimalBy[list, f, n]` / `UpTo[n]` gives the n smallest, smallest first, ties by position (audit MinimalBy#1).
+
+## FoldPairList, FoldPair
+- `FoldPairList[f, y0, {a1, ..., an}]` gives `{x1, ..., xn}` where each step evaluates
+  `f[y_(i-1), a_i] = {x_i, y_i}`: `x_i` is emitted and `y_i` is the state passed on.
+  `FoldPairList[f, y0, list, g]` emits `g[{x_i, y_i}]` instead.
+- `FoldPair[f, y0, list]` (and `FoldPair[f, y0, list, g]`) gives the last emitted value.
+- A step that does not return a two-element list leaves the call unevaluated. `Protected`.
+
+## FoldWhile, FoldWhileList
+- `FoldWhile[f, x, {a1, a2, ...}, test]` folds `f` from `x` while `test` of the current value
+  is `True`, and returns the first value for which it is not (or the last value when the list
+  runs out): `FoldWhile[Plus, 0, {1, 2, 3, 4}, # < 5 &]` is `6`.
+- `FoldWhileList` gives every value visited, `x` first. The multi-value test forms are not
+  implemented. `Protected`.
+
+## BlockMap
+- `BlockMap[f, list, n]` is `Map[f, Partition[list, n]]`; `BlockMap[f, list, n, d]` uses
+  offset `d`. The blocks are `Partition`'s, so nested lists and block-size lists work wherever
+  `Partition` does. `Protected`.
+
+## SequenceCases, SequencePosition, SequenceReplace
+- `SequenceCases[list, patt]` gives the contiguous sublists of `list` matching the list
+  pattern `patt` (`{x_, y_} /; y > x`, `{1, __}`, ...); `SequenceCases[list, patt -> rhs]`
+  gives `rhs` for each; a third argument `n` stops after `n`. Matching is `MatchQ`'s, scanned
+  left to right, longest match first at each position, non-overlapping unless
+  `Overlaps -> True`.
+- `SequencePosition[list, patt]` gives the `{start, end}` spans of those matches.
+- `SequenceReplace[list, patt -> rhs]` replaces each matching sublist by the single element
+  `rhs`; a list of rules is tried in order at each position, and a third argument limits the
+  number of replacements. All `Protected`.

@@ -372,6 +372,56 @@ In[3]:= LogicalExpand[Implies[p, q]]
 Out[3]= Not[p] || q
 ```
 
+## Nand, Nor, Xnor
+The negated n-ary connectives.
+- `Nand[e1, e2, ...]` is `Not[And[e1, e2, ...]]`: `True` as soon as an argument is `False`,
+  `False` when all are `True`. `True` arguments drop; a single survivor `e` gives `!e`;
+  `Nand[]` is `False`.
+- `Nor[e1, e2, ...]` is `Not[Or[e1, e2, ...]]`: `False` as soon as an argument is `True`,
+  `True` when all are `False`. `False` arguments drop; `Nor[e]` is `!e`; `Nor[]` is `True`.
+- `Xnor[e1, e2, ...]` is `Not[Xor[e1, e2, ...]]`: `True` when an even number of the
+  arguments are `True`. Literals fold into a parity and duplicate pairs cancel; `Xnor[]` is
+  `True`, `Xnor[e]` is `!e`, and `Xnor[True, a, b]` is `Xor[a, b]`.
+
+**Attributes**: `Orderless`, `Protected`. Symbolic arguments with nothing to fold stay
+unevaluated (`Nand[a, b]`).
+
+## BooleanTable
+- `BooleanTable[expr, {a1, ..., an}]` gives the values of `expr` for the `2^n` assignments of
+  `True`/`False` to the `ai`, in the order of `Tuples[{True, False}, n]` (all `True` first).
+- `BooleanTable[expr]` uses the Boolean variables of `expr` (the maximal subexpressions that
+  are not `And`/`Or`/`Not`/`Xor`/`Nand`/`Nor`/`Xnor`/`Implies`/`Equivalent`), in canonical
+  order.
+- `HoldAll`, `Protected`. Each row is evaluated as `Block[{a1 = v1, ...}, expr]`, so `expr`
+  may have non-Boolean parts: `BooleanTable[If[a, 1, 0], {a}]` is `{1, 0}`. Up to 20
+  variables.
+
+## TautologyQ, SatisfiableQ
+- `TautologyQ[bf]` is `True` if the Boolean expression `bf` is `True` for every assignment of
+  `True`/`False` to its Boolean variables; `SatisfiableQ[bf]` is `True` if some assignment
+  makes it `True`. Both answer `False` otherwise.
+- `TautologyQ[bf, {a1, ...}]` / `SatisfiableQ[bf, {a1, ...}]` use the given variables; a part
+  of `bf` that is neither a connective nor one of them makes the answer `False`.
+- Decided by a bit-parallel truth table: each variable is a 64-bit word holding its value in
+  64 assignments, so a 20-variable table is 16384 tree walks of word operations. Up to 28
+  variables; past that the call stays unevaluated. `Protected`.
+
+## BooleanMinimize
+- `BooleanMinimize[expr]` (or `BooleanMinimize[expr, "DNF"]`) gives a minimal disjunctive
+  normal form of the Boolean expression `expr`: fewest terms, then fewest literals. A
+  constant function gives `True` or `False`.
+- Quine-McCluskey prime implicants, then an exact set cover by branch and bound (a greedy
+  cover past a 200000-node budget). Literals appear in canonical variable order. Up to 16
+  Boolean variables; other forms (`"CNF"`, ...) stay unevaluated. `Protected`.
+
+```mathematica
+In[1]:= BooleanMinimize[(a && b) || (a && !b)]
+Out[1]= a
+
+In[2]:= BooleanMinimize[(a && b && c) || (a && b && !c) || (a && !b && c)]
+Out[2]= a && b || a && c
+```
+
 ## TrueQ
 Tests whether an expression evaluates explicitly to `True`.
 - `TrueQ[expr]`: Yields `True` if `expr` is `True`, and `False` otherwise.
@@ -1698,3 +1748,11 @@ Out[2]= f[a] -> f[b]
 In[3]:= ParallelMap[#^2 &, Range[5], Method -> "CoarsestGrained"]
 Out[3]= {1, 4, 9, 16, 25}
 ```
+
+## Assert
+- `Assert[test]` evaluates `test` and, unless it gives `True`, issues `Assert::asrtf`
+  ("Assertion test failed.", naming the unevaluated test); `Assert[test, tag]` issues
+  `Assert::asrtfl` naming the tag. The result is always `Null`.
+- `HoldAll`, `Protected`. The message goes through the message funnel, so `Quiet[...]` and
+  `Off[Assert::asrtf]` silence it and `Check[Assert[False], alt]` returns `alt`. Assertions are
+  always on (there is no `$AssertFunction`).

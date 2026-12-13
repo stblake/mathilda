@@ -509,3 +509,20 @@ Out[1]= 1
 In[2]:= MedianDeviation[{1, 2, 3, 10}]
 Out[2]= 1
 ```
+
+## GeometricMean, HarmonicMean
+- `GeometricMean[list]` is `(Times @@ list)^(1/n)` for exact or symbolic data and
+  `Exp[Mean[Log[list]]]` for inexact data (no overflow of the product);
+  `HarmonicMean[list]` is `n / Total[1/list]`. A matrix gives the column-wise means, as `Mean`.
+- `Protected`. They are written over `Log`, `Power`, `Mean` and `Total`, so a visible float64
+  `NDArray` stays on its buffer through those heads; a packed list is materialised by the
+  transparency gate first (the heads are not on `AWARE`), and neither head lowers in
+  `Compile[]` (recorded in `COMPILE_MISSING.md`'s sense as a known gap).
+
+## BinCounts
+- `BinCounts[data, {min, max, dx}]` counts the elements in `[min + k dx, min + (k + 1) dx)`;
+  `BinCounts[data, {{b1, b2, ...}}]` uses the bins `[b_i, b_(i+1))`; `BinCounts[data, dx]` uses
+  width-`dx` bins at multiples of `dx` spanning the data. Exact data and exact bins are binned
+  exactly (`Floor`), machine data in doubles. Elements outside the bins and non-numeric
+  elements are not counted. The automatic-bin form `BinCounts[data]` and multidimensional
+  data are not implemented. `Protected`.

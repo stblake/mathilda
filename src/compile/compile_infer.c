@@ -1026,7 +1026,13 @@ bool infer_type(Ctx* c, const Expr* e, CompileType* out) {
          * infers here and emits there disagrees about the element type. */
         if (k->to_int_r) { IT(0, ta); if (CT_IS_ARRAY(ta) && CT_ELEM(ta) != CT_COMPLEX) { *out = CT_ARRAY(CT_INT, CT_RANK(ta)); return true; }
             /* the scalar twin: try_kernel's OP_KERN_RI */
-            if (!k->cplx && !k->real && (ta == CT_REAL || ta == CT_INT)) { *out = CT_INT; return true; } } } }
+            if (!k->cplx && !k->real && (ta == CT_REAL || ta == CT_INT)) { *out = CT_INT; return true; } }
+        /* An exact-integer kernel (to_int_i only: CarmichaelLambda,
+         * IntegerSqrt, ...): an Integer scalar (try_kernel's OP_KERN_II) or an
+         * integer array (nd_unary_elem's int64 arm). */
+        else if (!k->cplx && !k->real && k->to_int && k->to_int_i) { IT(0, ta);
+            if (ta == CT_INT) { *out = CT_INT; return true; }
+            if (CT_IS_ARRAY(ta) && CT_ELEM(ta) == CT_INT) { *out = CT_ARRAY(CT_INT, CT_RANK(ta)); return true; } } } }
     if (na >= 3 && na <= 8) {
         SymbolDef* d = symtab_lookup(h);
         if (d && d->ndarray_nary_kernel) {
@@ -1180,15 +1186,20 @@ static bool infer_apply_core(Ctx* c, const FnSpec* s, const CompileType* argt, i
         case FN_COMPOSE: {
             /* Composition[f1,...,fk][a...] = f1[f2[...fk[a...]]] — the INNERMOST
              * takes every argument, each outer takes one (src/eval.c:1449). */
+            /* RightComposition applies its arguments in the opposite order:
+             * fn_at(j) is the j-th function applied, 0 the innermost. */
             Expr* const* F = s->fexpr->data.function.args;
             size_t nf = s->fexpr->data.function.arg_count;
+            bool rc = s->fexpr->data.function.head->data.symbol.name == SYM_RightComposition;
+#define FN_AT(j) F[rc ? (j) : nf - 1 - (j)]
             CompileType t; FnSpec inner;
-            if (!fn_resolve(F[nf - 1], n, &inner) || !infer_apply(c, &inner, argt, n, &t))
+            if (!fn_resolve(FN_AT(0), n, &inner) || !infer_apply(c, &inner, argt, n, &t))
                 return false;
-            for (size_t k = nf - 1; k > 0; k--) {
+            for (size_t j = 1; j < nf; j++) {
                 FnSpec g;
-                if (!fn_resolve(F[k - 1], 1, &g) || !infer_apply(c, &g, &t, 1, &t)) return false;
+                if (!fn_resolve(FN_AT(j), 1, &g) || !infer_apply(c, &g, &t, 1, &t)) return false;
             }
+#undef FN_AT
             *out = t; return true;
         }
 

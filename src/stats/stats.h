@@ -24,5 +24,6 @@ Expr* builtin_moving_median(Expr* res);
 Expr* builtin_exponential_moving_average(Expr* res);
 
 void stats_init(void);
+void means_extra_init(void);   /* src/stats/means_extra.c */
 
 #endif

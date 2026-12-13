@@ -6225,3 +6225,61 @@ Infinity]`, and inexact poles answering the exact call's infinity -- `Factorial[
 - `WaveletPhi` and `WaveletPsi` at `Indeterminate` are `Indeterminate` (not the `0` of a
   point outside the support).
 
+
+## DawsonF
+- `DawsonF[z]` is the Dawson integral `Exp[-z^2] Integrate[Exp[t^2], {t, 0, z}] =
+  Sqrt[Pi]/2 Exp[-z^2] Erfi[z]`; `DawsonF[0]` is `0`, `DawsonF[Infinity]` is `0`. The real
+  kernel splits `x^2` exactly (Dekker) so `Exp[-x^2]` carries no argument rounding, and past
+  `|x| = 26` (where `Erfi` overflows) sums the asymptotic series; the complex kernel is the
+  `Erfi` product. `Listable`, `NumericFunction`, `Protected`.
+- Surfaces: the raw-double helper in `src/special_functions/sf_extra.c` is the scalar path for machine arguments, the packed / `NDArray` element kernel (on `AWARE`) and the `Compile[]` lowering; other inexact arguments (MPFR working precision, or where the helper declines) evaluate the defining template, which is also the `WorkingPrecision -> n` lowering (`compile_mgd_special.c`). Exact arguments are kept only when the template closes; otherwise the call stays unevaluated.
+
+## GammaRegularized
+- `GammaRegularized[a, z]` is `Gamma[a, z]/Gamma[a]` and `GammaRegularized[a, z0, z1]` is
+  `Gamma[a, z0, z1]/Gamma[a]`. `GammaRegularized[2, 1]` is `2/E`, `GammaRegularized[a, 0]` is `1`,
+  `GammaRegularized[a, Infinity]` is `0`. Binary kernel through the shared upper-incomplete-gamma
+  and Lanczos helpers (real in, real out; it declines at a pole of `Gamma[a]`, where the
+  template's limit answers). `Listable`, `NumericFunction`, `Protected`.
+
+## Hypergeometric2F1Regularized
+- `Hypergeometric2F1Regularized[a, b, c, z]` is `Hypergeometric2F1[a, b, c, z]/Gamma[c]`, finite
+  at `c = -m`: `(a)_(m+1) (b)_(m+1)/(m+1)! z^(m+1) 2F1(a+m+1, b+m+1; m+2; z)`. A four-argument
+  kernel over the shared 2F1 helper (declining at `c = 0, -1, ...`, where the template answers).
+  Symbolic arguments stay unevaluated. `Listable`, `NumericFunction`, `Protected`.
+
+## EllipticNomeQ, InverseEllipticNomeQ
+- `EllipticNomeQ[m]` is the nome `Exp[-Pi EllipticK[1 - m]/EllipticK[m]]`
+  (`EllipticNomeQ[1/2]` is `E^(-Pi)`, `[0]` is `0`, `[1]` is `1`); the real kernel covers
+  `0 <= m < 1`, the complex one any `m` through the complex `EllipticK` helper.
+- `InverseEllipticNomeQ[q]` is the parameter `m = (EllipticTheta[2, 0, q]/EllipticTheta[3, 0, q])^4`,
+  `|q| < 1`, summed as `16 q (Sum q^(n(n+1)))^4/(1 + 2 Sum q^(n^2))^4` (real for real `q`); it
+  declines within about `10^-9` of the unit circle. Both `Listable`, `NumericFunction`,
+  `Protected`.
+
+## KleinInvariantJ, DedekindEta
+- `KleinInvariantJ[tau]` is Klein's absolute invariant for `Im tau > 0`,
+  `4/27 (1 - l + l^2)^3/(l^2 (1 - l)^2)` with `l = InverseEllipticNomeQ[Exp[I Pi tau]]`:
+  `KleinInvariantJ[I]` is `1`, `KleinInvariantJ[2 I]` is `(11/2)^3`, it vanishes at
+  `Exp[2 Pi I/3]`.
+- `DedekindEta[tau]` is `q^(1/24) Product[1 - q^n]`, `q = Exp[2 Pi I tau]`, `Im tau > 0`:
+  `DedekindEta[I]` is `Gamma[1/4]/(2 Pi^(3/4))`; MPFR arguments go through `QPochhammer`.
+- Complex-only machine kernels (a real `tau` is outside the domain and stays unevaluated).
+  Exact arguments other than `I` stay unevaluated. Neither has a `WorkingPrecision` lowering
+  yet (exempt in `tools/compile_coverage.py`: the audit's real probe point is outside the
+  domain). `Listable`, `NumericFunction`, `Protected`.
+
+## ClebschGordan
+- `ClebschGordan[{j1, m1}, {j2, m2}, {j, m}]` is the Clebsch-Gordan coefficient
+  `<j1 m1 j2 m2 | j m>` by Racah's formula, exact for integer and half-integer arguments, and
+  `0` when `m != m1 + m2` or a triangle / range condition fails. Symbolic arguments stay
+  unevaluated. Exact-only (no machine kernel: the arguments are spins, not real variables).
+  `Protected`.
+
+## SphericalHarmonicY
+- `SphericalHarmonicY[l, m, theta, phi]` for an integer `l >= 0` is
+  `Sqrt[(2l+1)/(4 Pi) (l-|m|)!/(l+|m|)!] (s Sin[theta])^|m| P_l^(|m|)'(Cos[theta]) E^(I m phi)`,
+  `s = -1` for `m > 0` (Condon-Shortley phase), written as an explicit trigonometric expression:
+  `SphericalHarmonicY[1, 1, t, p]` is `-E^(I p) Sqrt[3/(8 Pi)] Sin[t]`; `|m| > l` gives `0`.
+  Because the value is elementary, array angles run on the `Sin` / `Cos` / `Exp` buffer kernels;
+  the head itself has no kernel or `Compile[]` lowering (non-integer `l` is not implemented).
+  `Listable`, `NumericFunction`, `Protected`.

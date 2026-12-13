@@ -1313,6 +1313,48 @@ In[6]:= PrimeNu[105, GaussianIntegers -> True]
 Out[6]= 4
 ```
 
+## CarmichaelLambda
+- `CarmichaelLambda[n]`: Carmichael's function lambda(n), the smallest `m` with
+  `a^m == 1 (mod n)` for every `a` coprime to `n` -- the exponent of `(Z/nZ)^*`. It is the
+  `LCM` of `lambda(p^k) = p^(k-1) (p - 1)` over `p^k || n`, except `lambda(2^k) = 2^(k-2)`
+  for `k >= 3`.
+- `CarmichaelLambda[-n] = CarmichaelLambda[n]`, `CarmichaelLambda[1]` is `1` and
+  `CarmichaelLambda[0]` is `0` (as `EulerPhi[0]`). `Listable`, `Protected`.
+- Surfaces: an int64 kernel (`src/ndinteger.c`, trial division to `10^12`) behind the scalar
+  path, packed and `NDArray` int64 buffers, and `Compile[]` (`KERN_II` / the array kernel);
+  past the ceiling GMP and `FactorInteger` answer.
+
+## PerfectNumberQ
+- `PerfectNumberQ[n]` is `True` when `n` is a positive integer equal to the sum of its proper
+  divisors (`DivisorSigma[1, n] == 2 n`), and `False` for anything else. `Listable`,
+  `Protected`.
+
+## CompositeQ
+- `CompositeQ[n]` is `True` when `n` is an integer with `|n| > 1` that is not prime (`PrimeQ`
+  treats `-p` as prime, so `CompositeQ[-4]` is `True` and `CompositeQ[-3]` is `False`), and
+  `False` for anything else, including `0`, `+-1` and inexact numbers. `Listable`,
+  `Protected`.
+
+## DivisorSum
+- `DivisorSum[n, form]` is the sum of `form[d]` over the positive divisors `d` of the positive
+  integer `n`; `DivisorSum[n, form, cond]` keeps only the `d` with `cond[d]` `True`.
+  `DivisorSum[12, #^2 &]` is `210`. A non-positive or symbolic `n` stays unevaluated.
+  `Protected`.
+
+## IntegerSqrt
+- `IntegerSqrt[n]` is `Floor[Sqrt[n]]` for a nonnegative number, computed exactly: since
+  `floor(sqrt(x)) = isqrt(floor(x))`, a Rational or Real is floored first
+  (`IntegerSqrt[99/4]` is `4`). Negative and symbolic arguments stay unevaluated.
+  `Listable`, `Protected`. int64 kernel shared by the scalar path, the buffers and
+  `Compile[]`; GMP `mpz_sqrt` beyond.
+
+## IntegerReverse
+- `IntegerReverse[n]`, `IntegerReverse[n, b]`, `IntegerReverse[n, b, len]` give
+  `FromDigits[Reverse[IntegerDigits[n, b, len]], b]` with the sign of `n` kept: the base-`b`
+  digits (default 10) read backwards, the last `len` of them zero-padded on the left when
+  `len` is given (`IntegerReverse[12, 10, 4]` is `2100`). `Listable`, `Protected`; int64
+  kernels (unary, and binary for an explicit base) with GMP past the int64 range.
+
 ## EulerPhi
 
 Gives the Euler totient function $\phi(n)$.

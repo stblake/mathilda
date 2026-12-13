@@ -51,4 +51,5 @@ void stats_init(void) {
     symtab_get_def("MovingAverage")->attributes |= ATTR_PROTECTED;
     symtab_get_def("MovingMedian")->attributes |= ATTR_PROTECTED;
     symtab_get_def("ExponentialMovingAverage")->attributes |= ATTR_PROTECTED;
+    means_extra_init();   /* GeometricMean, HarmonicMean, BinCounts, VectorAngle */
 }
