@@ -1977,7 +1977,7 @@ static Expr* resolve_maxmin(const Expr* e, const Expr* x, int* failed) {
     return r;
 }
 
-Expr* gruntz_limit(Expr* f, Expr* x, Expr* point, int dir, int depth) {
+static Expr* gruntz_limit_impl(Expr* f, Expr* x, Expr* point, int dir, int depth) {
     if (!f || !x || !point) return NULL;
     if (x->type != EXPR_SYMBOL) return NULL;
 
@@ -2066,6 +2066,60 @@ Expr* gruntz_limit(Expr* f, Expr* x, Expr* point, int dir, int depth) {
     return r;
 }
 
+/* gruntz_limit is re-entrant.  The engine keeps its state in file statics
+ * (the failure flag, the depth and work counters, the semi-tractable
+ * coefficient and the three memo tables keyed on expressions in the limit
+ * variable), and every evaluate() it makes can run user code -- a rule, an
+ * Integrate, a Series -- that calls Limit again.  The inner call used to reset
+ * all of it on entry: the outer call's g_fail and g_work were zeroed, its
+ * caches (keyed in ITS variable) were freed under it, and memo entries of the
+ * inner variable were left for it to find.  A nested call therefore runs on a
+ * fresh state and the outer state is put back afterwards.  The tables are
+ * moved to the heap only when a call is nested, so the common case costs
+ * nothing.  g_gruntz_active is a registered unwind counter. */
+static int g_gruntz_active = 0;
+
+typedef struct {
+    int fail, depth, semi_c;
+    long work;
+    CNode* limit_tbl[GZ_CACHE_BUCKETS];
+    CNode* sign_tbl[GZ_CACHE_BUCKETS];
+    CNode* lt_tbl[GZ_CACHE_BUCKETS];
+} GzSavedState;
+
+Expr* gruntz_limit(Expr* f, Expr* x, Expr* point, int dir, int depth) {
+    GzSavedState* saved = NULL;
+    if (g_gruntz_active > 0) {
+        saved = (GzSavedState*)malloc(sizeof(GzSavedState));
+        if (!saved) return NULL;
+        saved->fail = g_fail; saved->depth = g_depth;
+        saved->semi_c = g_semi_c; saved->work = g_work;
+        memcpy(saved->limit_tbl, g_cache_limit, sizeof g_cache_limit);
+        memcpy(saved->sign_tbl,  g_cache_sign,  sizeof g_cache_sign);
+        memcpy(saved->lt_tbl,    g_cache_lt,    sizeof g_cache_lt);
+        memset(g_cache_limit, 0, sizeof g_cache_limit);
+        memset(g_cache_sign,  0, sizeof g_cache_sign);
+        memset(g_cache_lt,    0, sizeof g_cache_lt);
+        g_semi_c = 1;
+    }
+    g_gruntz_active++;
+    Expr* r = gruntz_limit_impl(f, x, point, dir, depth);
+    g_gruntz_active--;
+    if (saved) {
+        cache_clear_all();
+        g_fail = saved->fail; g_depth = saved->depth;
+        g_semi_c = saved->semi_c; g_work = saved->work;
+        memcpy(g_cache_limit, saved->limit_tbl, sizeof g_cache_limit);
+        memcpy(g_cache_sign,  saved->sign_tbl,  sizeof g_cache_sign);
+        memcpy(g_cache_lt,    saved->lt_tbl,    sizeof g_cache_lt);
+        free(saved);
+    }
+    return r;
+}
+
 /* Called from limit_init. g_depth is the mrv recursion depth: a timeout
  * unwinding out of a Limit skips its decrement, and nothing else resets it. */
-void gruntz_init(void) { tc_register_unwind_counter(&g_depth); }
+void gruntz_init(void) {
+    tc_register_unwind_counter(&g_depth);
+    tc_register_unwind_counter(&g_gruntz_active);
+}
