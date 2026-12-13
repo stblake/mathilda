@@ -6751,8 +6751,9 @@ void integrate_init(void) {
         "{\"not elementary\", reason} -- a proof, also announced as Integrate::nonelem "
         "-- {\"implementation incomplete\", reason} -- a site not implemented yet "
         "(some combinations of symbolic parameters with constants, Pi and E together), "
-        "announced as Integrate::incomplete -- or {\"failed\", reason}; an integrand "
-        "that is not an algebraic function of x is announced as Integrate::tragerclass.");
+        "announced as Integrate::incomplete -- or {\"failed\", reason}, announced under "
+        "a pinned method as Integrate::tragerfail; an integrand that is not an algebraic "
+        "function of x is announced as Integrate::tragerclass.");
     symtab_add_builtin("Integrate`TragerKauers", builtin_integrate_trager_kauers);
     symtab_get_def("Integrate`TragerKauers")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Integrate`TragerKauers",
