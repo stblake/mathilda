@@ -633,10 +633,10 @@ static void test_reals_family_collapse(void) {
              "{{x -> ConditionalExpression[-ArcCosh[a], a >= 1]}, "
              "{x -> ConditionalExpression[ArcCosh[a], a >= 1]}}", "True");
     run_test("Solve[Tanh[x] == a, x, Reals] === "
-             "{{x -> ConditionalExpression[ArcTanh[a], -1 < a < 1]}}", "True");
+             "{{x -> ConditionalExpression[ArcTanh[a], Inequality[-1, Less, a, Less, 1]]}}", "True");
     run_test("Solve[Sin[x] == a, x, Reals] === "
-             "{{x -> ConditionalExpression[Pi - ArcSin[a] + 2 Pi C[1], -1 <= a <= 1 && Element[C[1], Integers]]}, "
-             "{x -> ConditionalExpression[ArcSin[a] + 2 Pi C[1], -1 <= a <= 1 && Element[C[1], Integers]]}}", "True");
+             "{{x -> ConditionalExpression[Pi - ArcSin[a] + 2 Pi C[1], Inequality[-1, LessEqual, a, LessEqual, 1] && Element[C[1], Integers]]}, "
+             "{x -> ConditionalExpression[ArcSin[a] + 2 Pi C[1], Inequality[-1, LessEqual, a, LessEqual, 1] && Element[C[1], Integers]]}}", "True");
     /* Real period, non-real offset: no real member. */
     run_test("Solve[Sin[x] == 2, x, Reals]", "List[]");
     /* Real families are kept whole; the default domain is unchanged. */
@@ -646,8 +646,8 @@ static void test_reals_family_collapse(void) {
              "{x -> ConditionalExpression[1 + 2 I Pi C[1], Element[C[1], Integers]]}}", "True");
     /* Reduce re-collapses Solve's collapsed rows: conditions appear once. */
     run_test("Reduce[Sin[x] == a, x, Reals] === "
-             "(-1 <= a <= 1 && Element[C[1], Integers] && x == Pi - ArcSin[a] + 2 Pi C[1] || "
-             "-1 <= a <= 1 && Element[C[1], Integers] && x == ArcSin[a] + 2 Pi C[1])", "True");
+             "(Inequality[-1, LessEqual, a, LessEqual, 1] && Element[C[1], Integers] && x == Pi - ArcSin[a] + 2 Pi C[1] || "
+             "Inequality[-1, LessEqual, a, LessEqual, 1] && Element[C[1], Integers] && x == ArcSin[a] + 2 Pi C[1])", "True");
     run_test("Reduce[Sinh[x - 1] == 0, x, Reals]", "Equal[x, 1]");
 }
 
