@@ -702,7 +702,12 @@ Out[8]= 4 Cos[r^2] - 4 r^2 Sin[r^2]
   `r`-limit is taken, and the resulting angular form is inspected — an
   angle-free constant is the limit, while two probe directions that disagree
   yield `Indeterminate`. Direction sampling of the original integrand is used
-  only as a fallback when the polar analysis is inconclusive.
+  only as a fallback when the polar analysis is inconclusive. A value found
+  at the origin is checked on each coordinate hyperplane through it, where
+  `f` may be a different function that the generic angle cannot see. A
+  restriction that is undefined throughout (`Sin[x y]/(x y)` at `x = 0`) is
+  skipped. `Limit[x^y, {x, y} -> {0, 0}]` is `Indeterminate`, because `0^y`
+  on `x = 0` has no limit.
 - May return a finite value, `Infinity`, `-Infinity`, `ComplexInfinity`,
   `Indeterminate`, an `Interval[{lo, hi}]`, or the original expression
   unevaluated when the limit cannot be determined.

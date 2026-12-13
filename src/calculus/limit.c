@@ -6815,6 +6815,53 @@ static Expr* run_multivariate(Expr* f_in, Expr* vars, Expr* points) {
         result = sample_joint_limit(f, vars_arr, n, kind);
     }
 
+    /* The polar form reads the angle generically, so a direction on which
+     * f is a different function is invisible to it: x^y is (r Cos[t])^(r
+     * Sin[t]) -> 1 for every Cos[t] != 0, but on the axis x = 0 it is 0^y,
+     * which has no limit (0 above, ComplexInfinity below).  Restrict f to
+     * each coordinate hyperplane through the point and take the limit
+     * there; a different value, or none, proves the joint limit does not
+     * exist.  A restriction undefined identically (Sin[x y]/(x y) at x = 0
+     * is 0/0) is a hole in f's domain, not a path, and is skipped. */
+    if (kind == 0 && result && !is_indeterminate(result)) {
+        for (size_t i = 0; i < n && result && !is_indeterminate(result); i++) {
+            Expr* g = subst_eval(f, vars->data.function.args[i], points->data.function.args[i]);
+            bool usable = !is_divergent(g);
+            Expr* li = NULL;
+            if (usable) {
+                if (n == 2) {
+                    size_t j = 1 - i;
+                    LimitCtx ctx = { vars->data.function.args[j], points->data.function.args[j],
+                                     LIMIT_DIR_TWOSIDED, 0, LIMIT_M_AUTOMATIC, NULL };
+                    li = compute_limit(g, &ctx);
+                    if (li && expr_contains(li, vars->data.function.args[j])) {
+                        expr_free(li); li = NULL;
+                    }
+                } else {
+                    Expr** vv = (Expr**)malloc((n - 1) * sizeof(Expr*));
+                    Expr** pp = (Expr**)malloc((n - 1) * sizeof(Expr*));
+                    for (size_t j = 0, k = 0; j < n; j++) {
+                        if (j == i) continue;
+                        vv[k] = expr_copy(vars->data.function.args[j]);
+                        pp[k] = expr_copy(points->data.function.args[j]);
+                        k++;
+                    }
+                    Expr* vl = expr_new_function(mk_sym("List"), vv, n - 1);
+                    Expr* pl = expr_new_function(mk_sym("List"), pp, n - 1);
+                    free(vv); free(pp);
+                    li = run_multivariate(g, vl, pl);
+                    expr_free(vl); expr_free(pl);
+                }
+            }
+            expr_free(g);
+            if (li && !expr_eq(li, result)) {
+                expr_free(result);
+                result = mk_sym("Indeterminate");
+            }
+            if (li) expr_free(li);
+        }
+    }
+
     free(vars_arr);
     expr_free(r_sym); expr_free(t_sym);
     expr_free(f);

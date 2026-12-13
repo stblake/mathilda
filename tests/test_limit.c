@@ -1466,12 +1466,23 @@ static void test_limit_complex_constant_base_at_infinity(void) {
     check("Limit[-x + Log[2 + E^x], x -> Infinity]", "0");
 }
 
+/* The polar form reads the angle generically; a coordinate hyperplane on
+ * which f is a different function (x^y is 0^y on x = 0) must agree. */
+static void test_limit_multivariate_axis_restriction(void) {
+    check("Limit[x^y, {x, y} -> {0, 0}]", "Indeterminate");
+    check("Limit[(x^2 + y^2)^(x^2 y^2), {x, y} -> {0, 0}]", "1");
+    check("Limit[Sin[x y]/(x y), {x, y} -> {0, 0}]", "1");
+    check("Limit[x y/(x^2 + y^2), {x, y} -> {0, 0}]", "Indeterminate");
+    check("Limit[x^2 y/(x^2 + y^2), {x, y} -> {0, 0}]", "0");
+}
+
 int main(void) {
     symtab_init();
     core_init();
     TEST(test_limit_log_type_special_cut);
     TEST(test_limit_degenerate_constant_power);
     TEST(test_limit_complex_constant_base_at_infinity);
+    TEST(test_limit_multivariate_axis_restriction);
     TEST(test_limit_parametric_zero_power);
     TEST(test_limit_dominant_exact_growth);
 
