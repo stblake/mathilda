@@ -115,10 +115,20 @@ Expr* alg_thread_call(const Expr* res);
  * allocation) for anything else, a binary comparison included.  Owned. */
 Expr* comparison_chain_as_inequality(const Expr* e);
 
-/* `e` with every such chain under the logical connectives (And, Or, Not)
- * rewritten by comparison_chain_as_inequality; other subtrees are shared
- * (copied by reference).  Always returns an owned expression. */
+/* Does `e` hold such a chain, at its top or under the condition-bearing heads
+ * (the logical connectives, List, ForAll, Exists)? */
+bool expr_has_comparison_chain(const Expr* e);
+
+/* `e` with every such chain under those heads rewritten by
+ * comparison_chain_as_inequality; other subtrees are shared (copied by
+ * reference).  Always returns an owned expression. */
 Expr* comparison_chains_as_inequalities(const Expr* e);
+
+/* For a builtin whose condition-processing is written against Inequality
+ * (Solve, Reduce, NSolve, FindInstance, Minimize, ...): `res` with argument
+ * `argi` rewritten as above, to return for re-evaluation -- or NULL when that
+ * argument has no chain (so the rewrite never loops).  Owned. */
+Expr* comparison_chains_call(const Expr* res, size_t argi);
 
 /* Result of common_scan_inexact.
  *

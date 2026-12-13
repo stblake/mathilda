@@ -1857,13 +1857,28 @@ static void test_reduce_input_normalisation(void) {
 /* A Root printed at six digits (or typed by hand) still certifies: the
  * window widens while interval Newton keeps the root unique, and the body is
  * canonicalised so a re-read Root is SameQ to the original. */
+/* A same-operator chain parses to the variadic head (1 < x < 4 is
+ * Less[1, x, 4]); the solvers read it as the Inequality it abbreviates. */
+static void test_variadic_chain_constraints(void) {
+    run_test("Reduce[1 < x < 4, x, Integers]", "Or[Equal[x, 2], Equal[x, 3]]");
+    run_test("Reduce[0 < x < 1 && x^2 > 1/4, x]", "Inequality[Rational[1, 2], Less, x, Less, 1]");
+    run_test("Solve[2^x + 3^y == 5 && 0 <= x <= 10 && 0 <= y <= 10, {x, y}, Integers]",
+             "List[List[Rule[x, 2], Rule[y, 0]], List[Rule[x, 1], Rule[y, 1]]]");
+    run_test("FindInstance[1 < x < 3, x, Integers]", "List[List[Rule[x, 2]]]");
+    run_test("Maximize[{x (1 - x), 0 <= x <= 1}, x]",
+             "List[Rational[1, 4], List[Rule[x, Rational[1, 2]]]]");
+}
+
 static void test_transcendental_root_readback(void) {
     run_test("Abs[N[Root[{#1 - 2 Sin[#1] &, 1.89549}], 20] - 1.8954942670339809471`20] < 10^-18",
              "True");
     run_test("Abs[N[Root[{#1 - 2 Sin[#1] &, 1.9}], 20] - 1.8954942670339809471`20] < 10^-18",
              "True");
     run_test("Check[Root[{#1 - 2 Sin[#1] &, 1.5}], caught]", "caught");
-    run_test("With[{r = Reduce[Sin[x] > x/2, x, Reals]}, ToExpression[ToString[r, InputForm]] === r]",
+    /* Compared as printed text: a Reduce interval Inequality[a, Less, x, Less, b]
+     * prints as a < x < b, which reads back as the variadic Less[a, x, b]. */
+    run_test("With[{r = Reduce[Sin[x] > x/2, x, Reals]}, "
+             "ToString[ToExpression[ToString[r, InputForm]], InputForm] === ToString[r, InputForm]]",
              "True");
 }
 
@@ -1951,6 +1966,7 @@ int main(void) {
     TEST(test_transcendental_root_object);
     TEST(test_reduce_input_normalisation);
     TEST(test_transcendental_root_readback);
+    TEST(test_variadic_chain_constraints);
     TEST(test_no_ifun_message);
     TEST(test_real_inequalities);
     TEST(test_rational_inequalities);

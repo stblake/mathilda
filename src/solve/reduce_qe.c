@@ -32,6 +32,7 @@
 #include "eval.h"
 #include "symtab.h"
 #include "sym_names.h"
+#include "common.h"   /* comparison_chains_call */
 
 /* ------------------------------------------------------------------ *
  *  Small helpers                                                      *
@@ -435,6 +436,9 @@ Expr* reduce_qe_eliminate_inner(const Expr* e, Expr* dom) {
 }
 
 Expr* builtin_resolve(Expr* res) {
+    /* Its condition logic is written against Inequality: a same-operator
+     * chain (0 <= x <= 10, parsed as LessEqual[0, x, 10]) is read as one. */
+    { Expr* cc = comparison_chains_call(res, 0); if (cc) return cc; }
     if (!res || res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
     if (argc < 1 || argc > 2) return NULL;

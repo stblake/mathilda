@@ -64,6 +64,7 @@
 #include "reduce_real_util.h"   /* rru_is_polynomial / rru_sign_of / rru_sign_compare */
 #include "core.h"               /* leaf_count_internal (LeafCount) */
 #include "parse.h"              /* parse_expression: the transcendental-stage program */
+#include "common.h"   /* comparison_chains_call */
 
 /* Numerator/denominator split of a rational expression (src/rat.c). */
 void extract_num_den(Expr* expr, Expr** num_out, Expr** den_out);
@@ -3219,8 +3220,16 @@ static Expr* mz_run(Expr* res, const char* head, bool is_max) {
     return r;
 }
 
-Expr* builtin_minimize(Expr* res) { return mz_run(res, "Minimize", false); }
-Expr* builtin_maximize(Expr* res) { return mz_run(res, "Maximize", true); }
+/* Their constraint logic is written against Inequality: a same-operator
+ * chain (1 <= x <= 2, parsed as LessEqual[1, x, 2]) is read as one. */
+Expr* builtin_minimize(Expr* res) {
+    Expr* cc = comparison_chains_call(res, 0);
+    return cc ? cc : mz_run(res, "Minimize", false);
+}
+Expr* builtin_maximize(Expr* res) {
+    Expr* cc = comparison_chains_call(res, 0);
+    return cc ? cc : mz_run(res, "Maximize", true);
+}
 
 /* MinValue / MaxValue / ArgMin / ArgMax: the value or the point of the
  * Minimize / Maximize answer.  The same arguments are handed to Minimize

@@ -110,17 +110,52 @@ Expr* comparison_chain_as_inequality(const Expr* e) {
     return out;
 }
 
+/* The heads whose arguments are themselves conditions: the logical
+ * connectives, a List of conditions (Solve's equation list), and the
+ * quantifiers (whose condition and body arguments are walked; the variable
+ * slot holds no comparison). */
+static bool chain_walk_head(const char* h) {
+    return h == SYM_And || h == SYM_Or || h == SYM_Not || h == SYM_Xor ||
+           h == SYM_Nand || h == SYM_Nor || h == SYM_Implies || h == SYM_Equivalent ||
+           h == SYM_List || h == SYM_ForAll || h == SYM_Exists;
+}
+
+bool expr_has_comparison_chain(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL)
+        return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    if (e->data.function.arg_count >= 3 &&
+        (h == SYM_Less || h == SYM_LessEqual || h == SYM_Greater ||
+         h == SYM_GreaterEqual || h == SYM_Equal))
+        return true;
+    if (!chain_walk_head(h)) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (expr_has_comparison_chain(e->data.function.args[i])) return true;
+    return false;
+}
+
 Expr* comparison_chains_as_inequalities(const Expr* e) {
     Expr* chain = comparison_chain_as_inequality(e);
     if (chain) return chain;
-    if (!e || e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL)
-        return expr_copy((Expr*)e);
+    if (!expr_has_comparison_chain(e)) return expr_copy((Expr*)e);
     const char* h = e->data.function.head->data.symbol.name;
-    if (h != SYM_And && h != SYM_Or && h != SYM_Not) return expr_copy((Expr*)e);
     size_t n = e->data.function.arg_count;
     Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
     for (size_t i = 0; i < n; i++) a[i] = comparison_chains_as_inequalities(e->data.function.args[i]);
     Expr* out = expr_new_function(expr_new_symbol(h), a, n);
+    free(a);
+    return out;
+}
+
+Expr* comparison_chains_call(const Expr* res, size_t argi) {
+    if (!res || res->type != EXPR_FUNCTION || argi >= res->data.function.arg_count) return NULL;
+    if (!expr_has_comparison_chain(res->data.function.args[argi])) return NULL;
+    size_t n = res->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * n);
+    for (size_t i = 0; i < n; i++)
+        a[i] = i == argi ? comparison_chains_as_inequalities(res->data.function.args[i])
+                         : expr_copy(res->data.function.args[i]);
+    Expr* out = expr_new_function(expr_copy(res->data.function.head), a, n);
     free(a);
     return out;
 }

@@ -38,6 +38,7 @@
 #include "message.h"           /* mth_msg_suppress_push/pop: quiet internal probes */
 #include "numeric.h"           /* numeric_min_inexact_bits */
 #include "reduce_real_util.h"   /* rru_rational_between, rru_sign_of, rru_approx_double */
+#include "common.h"   /* comparison_chains_call */
 
 /* ------------------------------------------------------------------ *
  *  Small Expr helpers                                                 *
@@ -2554,6 +2555,9 @@ static Expr* fi_run_search(Expr* expr, Expr* vars, Expr* dom, long nWanted,
 static Expr* builtin_find_instance_core(Expr* res);
 
 Expr* builtin_find_instance(Expr* res) {
+    /* Its condition logic is written against Inequality: a same-operator
+     * chain (0 <= x <= 10, parsed as LessEqual[0, x, 10]) is read as one. */
+    { Expr* cc = comparison_chains_call(res, 0); if (cc) return cc; }
     /* A list of constraints is their conjunction (audit FindInstance#4):
      * FindInstance[{x > 1, x < 2}, x] is FindInstance[x > 1 && x < 2, x]. */
     if (res && res->type == EXPR_FUNCTION && res->data.function.arg_count >= 2 &&

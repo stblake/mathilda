@@ -45,6 +45,7 @@
 #include "sym_names.h"
 #include "numeric.h"         /* numeric_machine_value, expr_is_numeric_quantity */
 #include "simp_internal.h"   /* is_real_constant_symbol: exclude Pi/E/... from inferred vars */
+#include "common.h"   /* comparison_chains_call */
 
 /* ------------------------------------------------------------------ *
  *  Small helpers                                                      *
@@ -1192,6 +1193,9 @@ static Expr* reduce_fallbacks(Expr* res) {
 }
 
 Expr* builtin_reduce(Expr* res) {
+    /* Its condition logic is written against Inequality: a same-operator
+     * chain (0 <= x <= 10, parsed as LessEqual[0, x, 10]) is read as one. */
+    { Expr* cc = comparison_chains_call(res, 0); if (cc) return cc; }
     if (res && res->type == EXPR_FUNCTION && res->data.function.arg_count >= 1) {
         bool reals = false;
         for (size_t i = 1; i < res->data.function.arg_count; i++) {
