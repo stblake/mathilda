@@ -747,11 +747,43 @@ void test_latex_integer_coefficient_over_denominator() {
     }
 }
 
+/* review_2 section 8: the input-syntax operators print as they are typed,
+ * not in functional form, and read back to the same expression; a
+ * CompoundExpression body keeps its parentheses in Definition. */
+static void test_operator_forms(void) {
+    assert_eval_eq("ToString[Hold[f /@ x]]", "\"Hold[f /@ x]\"", 0);
+    assert_eval_eq("ToString[Hold[f @@ x]]", "\"Hold[f @@ x]\"", 0);
+    assert_eval_eq("ToString[Hold[f //@ x]]", "\"Hold[f //@ x]\"", 0);
+    assert_eval_eq("ToString[Hold[x /. a -> b]]", "\"Hold[x /. a -> b]\"", 0);
+    assert_eval_eq("ToString[Hold[x //. a -> b]]", "\"Hold[x //. a -> b]\"", 0);
+    assert_eval_eq("ToString[Hold[a; b]]", "\"Hold[a; b]\"", 0);
+    assert_eval_eq("ToString[Hold[a; b;]]", "\"Hold[a; b;]\"", 0);
+    assert_eval_eq("ToString[Hold[i++, i--, ++i, --i]]", "\"Hold[i++, i--, ++i, --i]\"", 0);
+    assert_eval_eq("ToString[Hold[i += 2, i -= 2, i *= 2, i /= 2]]",
+                   "\"Hold[i += 2, i -= 2, i *= 2, i /= 2]\"", 0);
+    assert_eval_eq("ToString[Hold[x[[1;;2]], x[[1;;-1;;2]]]]", "\"Hold[x[[1;;2]], x[[1;;-1;;2]]]\"", 0);
+    assert_eval_eq("ToString[InputForm[Hold[\"a\" <> s]]]", "\"Hold[\\\"a\\\" <> s]\"", 0);
+    /* precedence: operands parenthesise only where the parser needs it */
+    assert_eval_eq("ToString[Hold[(#+1&) /@ x]]", "\"Hold[(#1 + 1 &) /@ x]\"", 0);
+    assert_eval_eq("ToString[Hold[f /@ g /@ x]]", "\"Hold[f /@ g /@ x]\"", 0);
+    assert_eval_eq("ToString[Hold[(a; b) + c]]", "\"Hold[(a; b) + c]\"", 0);
+    assert_eval_eq("ToString[Hold[(x /. a -> b) /. c -> d]]", "\"Hold[x /. a -> b /. c -> d]\"", 0);
+    /* every one reads back as the same expression */
+    assert_eval_eq("h = Hold[f /@ x; g @@ y; x /. r; i++; ++j; k += 1; x[[1;;2]]; s <> t]; "
+                   "ToExpression[ToString[h, InputForm]] === h", "True", 0);
+    /* Definition: a compound body keeps its parentheses */
+    assert_eval_eq("ClearAll[gdef]; gdef[x_] := (y = x; y^2); ToString[Definition[gdef]]",
+                   "\"gdef[x_] := (y = x; y^2)\"", 0);
+    assert_eval_eq("ClearAll[hdef]; hdef[x_] := f /@ x; ToString[Definition[hdef]]",
+                   "\"hdef[x_] := f /@ x\"", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
 
     TEST(test_print_basic);
+    TEST(test_operator_forms);
     TEST(test_fullform_wrapper);
     TEST(test_inputform_wrapper);
     TEST(test_negative_bigint_in_plus);

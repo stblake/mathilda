@@ -934,6 +934,7 @@ const char* SYM_StringStartsQ = NULL;
 const char* SYM_StringEndsQ = NULL;
 const char* SYM_StringQ = NULL;
 const char* SYM_StringExpression = NULL;
+const char* SYM_StringJoin = NULL;
 const char* SYM_Whitespace = NULL;
 const char* SYM_WhitespaceCharacter = NULL;
 const char* SYM_WordCharacter = NULL;
@@ -2215,6 +2216,7 @@ void sym_names_init(void) {
     SYM_StringEndsQ                = intern_symbol("StringEndsQ");
     SYM_StringQ                    = intern_symbol("StringQ");
     SYM_StringExpression           = intern_symbol("StringExpression");
+    SYM_StringJoin                 = intern_symbol("StringJoin");
     SYM_Whitespace                 = intern_symbol("Whitespace");
     SYM_WhitespaceCharacter        = intern_symbol("WhitespaceCharacter");
     SYM_WordCharacter              = intern_symbol("WordCharacter");

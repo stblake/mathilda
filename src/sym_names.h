@@ -942,6 +942,7 @@ extern const char* SYM_StringQ;
  * regex string family (StringSplit / StringCases / StringCount / StringReplace /
  * StringMatchQ). */
 extern const char* SYM_StringExpression;
+extern const char* SYM_StringJoin;
 extern const char* SYM_Whitespace;
 extern const char* SYM_WhitespaceCharacter;
 extern const char* SYM_WordCharacter;

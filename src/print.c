@@ -292,7 +292,84 @@ static int get_expr_prec(Expr* e) {
      * Mathematica places "&" just above Postfix; on our scale that is 1000
      * (Postfix 800). */
     if (head == SYM_Function && e->data.function.arg_count == 1) return 1000;
+    /* The operator forms print_operator_form spells, at the parser's levels
+     * (docs/spec/operators.md); any other argument count stays functional. */
+    {
+        size_t argc = e->data.function.arg_count;
+        if (head == SYM_CompoundExpression && argc >= 2) return 100;
+        if ((head == SYM_Map || head == SYM_Apply || head == SYM_MapAll) && argc == 2)
+            return 7000;
+        if ((head == SYM_ReplaceAll || head == SYM_ReplaceRepeated) && argc == 2) return 1200;
+        if ((head == SYM_Increment || head == SYM_Decrement ||
+             head == SYM_PreIncrement || head == SYM_PreDecrement) && argc == 1) return 7500;
+        if ((head == SYM_AddTo || head == SYM_SubtractFrom || head == SYM_TimesBy ||
+             head == SYM_DivideBy) && argc == 2) return 500;
+        if (head == SYM_Span && (argc == 2 || argc == 3)) return 3200;
+        if (head == SYM_StringJoin && argc >= 2) return 6700;
+    }
     return 9500;
+}
+
+static void print_standard(Expr* e, int parent_prec);
+
+/* The input-syntax operators that used to fall back to functional form --
+ * f /@ x, f @@ x, f //@ x, x /. r, x //. r, a; b, i++, i--, ++i, --i,
+ * x += d (-=, *=, /=), i;;j;;k, s <> t -- printed as they are typed, so a
+ * held body (Definition, Hold, InputForm) reads like its source and parses
+ * back to the same expression.  Called with my_prec = get_expr_prec(e); the
+ * caller has opened any parentheses.  False when e is not one of these
+ * shapes (get_expr_prec gave it the application level 9500). */
+static bool print_operator_form(Expr* e, const char* head, int my_prec) {
+    if (my_prec == 9500) return false;
+    size_t argc = e->data.function.arg_count;
+    Expr** a = e->data.function.args;
+    if (head == SYM_CompoundExpression) {
+        /* a; b; c -- a trailing Null is the bare `a;` of the source */
+        size_t n = argc;
+        bool trailing = a[n - 1]->type == EXPR_SYMBOL && a[n - 1]->data.symbol.name == SYM_Null;
+        if (trailing) n--;
+        for (size_t i = 0; i < n; i++) {
+            if (i > 0) printf("; ");
+            print_standard(a[i], my_prec + 1);
+        }
+        if (trailing) printf(";");
+        return true;
+    }
+    if (head == SYM_Map || head == SYM_Apply || head == SYM_MapAll ||
+        head == SYM_ReplaceAll || head == SYM_ReplaceRepeated ||
+        head == SYM_AddTo || head == SYM_SubtractFrom || head == SYM_TimesBy ||
+        head == SYM_DivideBy) {
+        const char* op = head == SYM_Map ? " /@ " : head == SYM_Apply ? " @@ "
+                       : head == SYM_MapAll ? " //@ " : head == SYM_ReplaceAll ? " /. "
+                       : head == SYM_ReplaceRepeated ? " //. " : head == SYM_AddTo ? " += "
+                       : head == SYM_SubtractFrom ? " -= " : head == SYM_TimesBy ? " *= "
+                       : " /= ";
+        /* /@ @@ //@ and the assignments group to the right, /. //. left */
+        bool left_assoc = (head == SYM_ReplaceAll || head == SYM_ReplaceRepeated);
+        print_standard(a[0], left_assoc ? my_prec : my_prec + 1);
+        printf("%s", op);
+        print_standard(a[1], left_assoc ? my_prec + 1 : my_prec);
+        return true;
+    }
+    if (head == SYM_Increment || head == SYM_Decrement) {
+        print_standard(a[0], my_prec + 1);
+        printf(head == SYM_Increment ? "++" : "--");
+        return true;
+    }
+    if (head == SYM_PreIncrement || head == SYM_PreDecrement) {
+        printf(head == SYM_PreIncrement ? "++" : "--");
+        print_standard(a[0], my_prec + 1);
+        return true;
+    }
+    if (head == SYM_Span || head == SYM_StringJoin) {
+        const char* op = head == SYM_Span ? ";;" : " <> ";
+        for (size_t i = 0; i < argc; i++) {
+            if (i > 0) printf("%s", op);
+            print_standard(a[i], my_prec + 1);
+        }
+        return true;
+    }
+    return false;
 }
 
 /* Print a string literal with surrounding quotes, re-escaping everything the
@@ -998,7 +1075,7 @@ static void print_rule_parts(const Rule* r, const char* op, const char* tag) {
     if (tag) printf("%s /: ", tag);
     print_standard(lhs, 0);
     printf("%s", op);
-    print_standard(rhs, 0);
+    print_standard(rhs, 500);   /* the assignment level: (a; b) keeps its parentheses */
     expr_free(lhs);
     expr_free(rhs);
 }
@@ -1028,7 +1105,7 @@ static void print_definition_extra(const char* name, int* any) {
         if ((*any)++) printf("\n");
         print_standard(shown, 0);
         printf("%s", r->delayed ? " := " : " = ");
-        print_standard(rhs, 0);
+        print_standard(rhs, 500);   /* the assignment level: (a; b) keeps its parentheses */
         if (shown != lhs) expr_free(shown);
         expr_free(lhs);
         expr_free(rhs);
@@ -1062,7 +1139,7 @@ static void print_definition_extra(const char* name, int* any) {
             g_apply_formats = false;
             print_standard(f, 0);
             printf("%s", r->delayed ? " := " : " = ");
-            print_standard(rhs, 0);
+            print_standard(rhs, 500);   /* the assignment level: (a; b) keeps its parentheses */
             g_apply_formats = saved_af;
             expr_free(f);
         }
@@ -1991,6 +2068,9 @@ static void print_standard_impl(Expr* e, int parent_prec) {
             print_definition_body(e->data.function.args[0]->data.symbol.name);
         }
 #endif
+        else if (print_operator_form(e, head, my_prec)) {
+            /* printed: an input-syntax operator form (see the helper) */
+        }
         else if (head == SYM_Not && e->data.function.arg_count == 1) {
             /* Not[a] -> !a. The operand binds at least as tightly as a
              * comparison; a nested Not is parenthesised, !(!a), since `!!`

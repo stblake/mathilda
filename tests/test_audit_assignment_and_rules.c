@@ -89,7 +89,7 @@ static void test_wave4_g4_assignment(void) {
     audit_chk("Replace#1", "Quiet[{Replace[{a, b}, {a -> 1, b}], Replace[x, {x -> 1, {x -> 2}}]}]", "{Replace[{a, b}, {a -> 1, b}], Replace[x, {x -> 1, {x -> 2}}]}");
     audit_chk("Replace#1", "Replace[x, {{x -> 1}, {x -> 2}}]", "{1, 2}");
     audit_chk("ReplaceAll#1", "Check[{x, y} /. 5, fired, ReplaceAll::reps]", "fired");
-    audit_chk("ReplaceAll#1", "Quiet[{{x, y} /. {x -> 1, 7}, x /. a}]", "{ReplaceAll[{x, y}, {x -> 1, 7}], ReplaceAll[x, a]}");
+    audit_chk("ReplaceAll#1", "Quiet[{{x, y} /. {x -> 1, 7}, x /. a}]", "{{x, y} /. {x -> 1, 7}, x /. a}");
     audit_chk("ReplaceAll#1", "{x /. {}, x /. {{x -> 1}, {}}}", "{x, {1, x}}");
     audit_chk("ReplaceRepeated#1", "ReplaceRepeated[x -> y][x]", "y");
     audit_chk("ReplaceRepeated#1", "ReplaceRepeated[{x -> a, a -> b}][{x}]", "{b}");
@@ -160,7 +160,7 @@ static void test_wave5_g4_assignment(void) {
     audit_chk("Unprotect#3", "Check[Unprotect[1], fired, Unprotect::ssym]", "fired");
     audit_chk("Unprotect#3", "Quiet[Unprotect[1]]", "{}");
     audit_chk("ReplaceAll#2", "Check[x /. {{x -> 1}, x -> 2}, fired, ReplaceAll::rmix]", "fired");
-    audit_chk("ReplaceAll#2", "Quiet[x /. {{x -> 1}, x -> 2}]", "ReplaceAll[x, {{x -> 1}, x -> 2}]");
+    audit_chk("ReplaceAll#2", "Quiet[x /. {{x -> 1}, x -> 2}]", "x /. {{x -> 1}, x -> 2}");
     audit_chk("ReplaceAll#4", "{x, y} /. {Dispatch[{x -> 1}], Dispatch[{x -> 2}]}", "{{1, y}, {2, y}}");
     audit_chk("ReplaceAll#4", "{x, y} /. {{x -> 1}, {x -> 2}}", "{{1, y}, {2, y}}");
     audit_chk("ReplaceAll#4", "Replace[x, {Dispatch[{x -> 1}], {x -> 2}}]", "{1, 2}");

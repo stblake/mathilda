@@ -740,7 +740,7 @@ void test_disasm_arrays(void) {
 
     char* p = disasm_of("Compile[{{v, _Real, 1}}, v[[2 ;; 3]]]");
     has(p, "A_PART", "general Part opcode");
-    has(p, "Span[2, 3]", "literal subscript rendered from the PartSpec");
+    has(p, "2;;3", "literal subscript rendered from the PartSpec");
     free(p);
 
     /* A delegated head must say WHICH head.  Before the name accessors an

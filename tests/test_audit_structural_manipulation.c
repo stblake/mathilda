@@ -444,7 +444,7 @@ static void test_wave4_structural_batch1(void) {
     audit_chk("Max#1", "Max[Interval[{1,3}]]", "3");
     /* a Span running off the end is Part::take, unevaluated */
     audit_chk("Part#1", "Quiet[Check[{a, b, c, d, e}[[2;;10]], fired, Part::take]]", "fired");
-    audit_chk("Part#1", "Quiet[{a, b, c, d, e}[[2;;10]]]", "{a, b, c, d, e}[[Span[2, 10]]]");
+    audit_chk("Part#1", "Quiet[{a, b, c, d, e}[[2;;10]]]", "{a, b, c, d, e}[[2;;10]]");
     audit_chk("Part#1", "Quiet[Check[<|\"a\" -> 1, \"b\" -> 2|>[[1;;5]], fired, Part::take]]", "fired");
     audit_chk("Part#1", "{a, b, c}[[3;;2]]", "{}");
     audit_chk("Part#1", "{a, b, c}[[2;;3]]", "{b, c}");

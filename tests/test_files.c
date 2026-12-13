@@ -608,14 +608,13 @@ void test_fileprint_unevaluated_on_bad_args(void) {
 
 void test_fileprint_zero_step_is_unevaluated(void) {
     /* Span with step 0 is mathematically ill-formed; leaving the call
-     * unevaluated is safer than infinite-looping.  The printer falls
-     * back to FullForm-ish Span[...] notation for the zero-step case,
-     * so we pin that exact rendering. */
+     * unevaluated is safer than infinite-looping.  The Span prints in its
+     * input syntax, 1;;5;;0, so we pin that exact rendering. */
     const char* path = fileprint_make_input("fp_zero_step", FP_FIVE);
     char expr[512];
     char expected[512];
     snprintf(expr,     sizeof(expr),     "FilePrint[\"%s\", 1;;5;;0]", path);
-    snprintf(expected, sizeof(expected), "FilePrint[\"%s\", Span[1, 5, 0]]", path);
+    snprintf(expected, sizeof(expected), "FilePrint[\"%s\", 1;;5;;0]", path);
     assert_eval_eq(expr, expected, 0);
     unlink(path);
 }
