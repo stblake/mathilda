@@ -121,6 +121,63 @@ static void test_d05(void) {
             " !ListQ[G] && G =!= $Failed && !FreeQ[G, Log] && Trager`Private`curveAntiderivativeQ[r3f8, G, r3F8, y, x]]");
 }
 
+/* The generators of the review (its "Generators" section): Miller functions
+ * on the Kubert curves, their plane-cubic models X = x - s y. */
+static void define_generators(void) {
+    char* r = tr_eval(
+        "r3ecAdd[{A2_, A4_, A6_}, P_, Q_] := Module[{x1, y1, x2, y2, lam, x3},"
+        "  If[P === None, Return[Q]]; If[Q === None, Return[P]]; {x1, y1} = P; {x2, y2} = Q;"
+        "  If[Together[x1 - x2] === 0 && Together[y1 + y2] === 0, Return[None]];"
+        "  lam = Together[If[Together[x1 - x2] === 0, (3 x1^2 + 2 A2 x1 + A4)/(2 y1), (y2 - y1)/(x2 - x1)]];"
+        "  x3 = Together[lam^2 - A2 - x1 - x2]; {x3, Together[-(y1 + lam (x3 - x1))]}]; "
+        "r3ecLine[{A2_, A4_, A6_}, P_, Q_, xx_, YY_] := Module[{x1, y1, x2, y2, lam}, {x1, y1} = P; {x2, y2} = Q;"
+        "  If[Together[x1 - x2] === 0 && Together[y1 + y2] === 0, Return[xx - x1]];"
+        "  lam = Together[If[Together[x1 - x2] === 0, (3 x1^2 + 2 A2 x1 + A4)/(2 y1), (y2 - y1)/(x2 - x1)]];"
+        "  YY - y1 - lam (xx - x1)]; "
+        "r3miller[cs_, P_, N_, xx_, YY_] := Module[{g = 1, T = P, T2},"
+        "  Do[T2 = r3ecAdd[cs, T, P]; g = g r3ecLine[cs, T, P, xx, YY]/If[T2 === None, 1, xx - T2[[1]]]; T = T2, {N - 1}]; g]; "
+        "r3kub[N_, t_] := Module[{b, c, a1, C},"
+        "  {b, c} = Switch[N, 4, {t, 0}, 5, {t, t}, 6, {t + t^2, t}, 7, {t^3 - t^2, t^2 - t}];"
+        "  a1 = 1 - c; C = Expand[Together[x^3 - b x^2 + (a1 x - b)^2/4]];"
+        "  {Together[{Coefficient[C, x, 2], Coefficient[C, x, 1], Coefficient[C, x, 0]}], C, {0, Together[-b/2]}}]; "
+        "r3plane[N_, t_, s_] := Module[{cs, C, P, g, Fc, yp},"
+        "  {cs, C, P} = r3kub[N, t];"
+        "  Fc = Numerator[Together[y^2 - (C /. x -> x - s y)]];"
+        "  g = r3miller[cs, P, N, x, Yv] /. {x -> x - s y, Yv -> y};"
+        "  yp = -D[Fc, x]/D[Fc, y];"
+        "  {Expand[Fc], Together[(D[g, x] + D[g, y] yp)/(N g)]}]; "
+        "r3hidden[N_, t_] := Module[{cs, C, P, g, e, num, den},"
+        "  {cs, C, P} = r3kub[N, t];"
+        "  g = r3miller[cs, P, N, x, Yv];"
+        "  e = Together[(D[g, x] + D[g, Yv] D[C, x]/(2 Yv))/(N g)];"
+        "  num = Numerator[e]; den = Denominator[e];"
+        "  num = Expand[num (den /. Yv -> -Yv)]; den = Expand[den (den /. Yv -> -Yv)];"
+        "  num = PolynomialRemainder[num, Yv^2 - C, Yv]; den = PolynomialRemainder[den, Yv^2 - C, Yv];"
+        "  Together[Coefficient[num, Yv, 0]/den] + Together[Coefficient[num, Yv, 1] C/den]/Sqrt[C]]; "
+        "True");
+    free(r);
+}
+
+/* D06: the order-5 Kubert integrand on a plane cubic over Q(a) timed out.
+ * Two causes: the Hermite forms over Q(a)[z] ran the Euclidean remainder
+ * sequence over the rational function field (ff_hnf_param now specialises
+ * the parameter and certifies the reconstruction), and the ideal power I^N0
+ * grows in degree in a with N0 although its generator is small (the generator
+ * is now lifted from specialisations, verified by the residual).  Case 7, the
+ * same differential times b: the factor b is taken out (linearity). */
+static void test_d06(void) {
+    /* the kernel: the same certified form as the direct elimination */
+    TR_TRUE("With[{rows = {{(z + 2/a)^2, 0, 0}, {a z/(a - 3), z + 2/a, 0}, {1/(a + 1), z, (z + 2/a)^3}}, DD = Expand[(z + 2/a)^6]},"
+            " FLINT`PolynomialHermiteForm[rows, z, \"DeterminantMultiple\" -> DD, \"Parameters\" -> {a}] ==="
+            " FLINT`PolynomialHermiteForm[rows, z, \"DeterminantMultiple\" -> DD, \"Parameters\" -> {a}, \"Modular\" -> False]]");
+    TR_TRUE("Module[{F4, f4, G}, {F4, f4} = r3plane[5, a, 1]; Integrate`Trager[x, x];"
+            " G = Trager`TragerIntegrateCurve[f4, {F4, y}, x];"
+            " !ListQ[G] && !FreeQ[G, Log] && Trager`Private`curveAntiderivativeQ[f4, G, F4, y, x]]");
+    TR_TRUE("Module[{F4, f4, G}, {F4, f4} = r3plane[5, a, 1];"
+            " G = Trager`TragerIntegrateCurve[b f4, {F4, y}, x];"
+            " !ListQ[G] && !FreeQ[G, b] && Trager`Private`curveAntiderivativeQ[b f4, G, F4, y, x]]");
+}
+
 #define R3_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -129,11 +186,13 @@ int main(int argc, char** argv) {
     int all = strcmp(g, "all") == 0;
     tr_init();
     define_helpers();
+    define_generators();
     R3_GROUP("d01", test_d01);
     R3_GROUP("d02", test_d02);
     R3_GROUP("d03", test_d03);
     R3_GROUP("d04", test_d04);
     R3_GROUP("d05", test_d05);
+    R3_GROUP("d06", test_d06);
     printf("trager_adversarial_r3 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;
 }

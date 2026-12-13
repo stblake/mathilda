@@ -686,7 +686,28 @@ static int pm_poly_to_qt(ff_qtpoly_struct* a, const gr_poly_struct* P, PmField* 
  * the form in the first c rows of M; 0 leaves M untouched (the caller runs the
  * direct elimination).  "Modular" -> False switches it off (tests). */
 static int g_pm_modular = 1;
+static int pm_try_modular_q(PmMat* M, const gr_poly_t D, PmField* F);
+/* Over Q(theta)(a) with entries that involve the parameter: the form by
+ * specialisation and reconstruction, certified over K (ff_hnf_param). */
 static int pm_try_modular(PmMat* M, const gr_poly_t D, PmField* F) {
+    int r = pm_try_modular_q(M, D, F);
+    if (r != 0 || !g_pm_modular || F->kind != PM_FN) return r;
+    slong c = M->c, nr = M->r - c;
+    if (nr < 1) return 0;
+    gr_poly_struct* H = malloc((size_t)(c * c) * sizeof(gr_poly_struct));
+    for (slong i = 0; i < c * c; i++) gr_poly_init(H + i, F->K);
+    int ok = ff_hnf_param(H, M->e, nr, c, D, F->K);
+    if (ok) {
+        int st = GR_SUCCESS;
+        for (slong i = 0; i < M->r * c; i++) st |= gr_poly_zero(M->e + i, F->K);
+        for (slong i = 0; i < c * c; i++) gr_poly_swap(M->e + i, H + i, F->K);
+        if (st != GR_SUCCESS) ok = -1;
+    }
+    for (slong i = 0; i < c * c; i++) gr_poly_clear(H + i, F->K);
+    free(H);
+    return ok;
+}
+static int pm_try_modular_q(PmMat* M, const gr_poly_t D, PmField* F) {
     if (!g_pm_modular || F->kind == PM_GF || F->kind == PM_FQ) return 0;
     slong c = M->c, nr = M->r - c;
     if (nr < 1) return 0;

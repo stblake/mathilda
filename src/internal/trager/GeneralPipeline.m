@@ -695,7 +695,10 @@ generalBasisLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := M
        primes ([T] Ch 6 Sec 3, TorsionGeneral.m), then one exact test of N delta *)
     (* over Q(params): the order at a good specialisation (Theorem T4) *)
     If[u === None && tragerParams =!= {} && TrueQ[tragerOption["ParamGeneralTorsion"]],
-      {Nj, u} = generalParamBasisTorsion[ctx, qb["coeffs"][[All, j]], K, BK, Ij]];
+      {Nj, u} = generalParamBasisTorsion[ctx, qb["coeffs"][[All, j]], K, BK, Ij];
+      (* a generator lifted from specialisations is checked by the residual
+         below, never read as a certificate (generalParamLifted) *)
+      If[TrueQ[generalParamLifted], shortcut = True]];
     If[u === None,
       (* the primes with an inert frame first, as before the split frames:
          where there are none, the small multiples from images below were
@@ -780,45 +783,17 @@ tragerOption["ParamGeneralTorsion"] = True;
 
 generalParamBasisTorsion::usage = "generalParamBasisTorsion[ctx, c, K, BK, Ij] is {N, u} over Q(params) for the Q-basis divisor Sum_i c_i delta_i (ideal Ij over the residue field K over Q(params), ctx as in generalBasisLogPart): N0, its order at the first good specialisation of the parameters (Theorem T4, TRAGER_PARAMETERS section 21), then u a generator of N0 delta over Q(params). A NonElementary certificate when the order at the specialisation is infinite or N0 delta is not principal; a Decline when no specialisation is good.";
 generalParamBasisTorsion[ctx_Association, c_List, K_Association, BK_Association, Ij_Association] := Module[
-  {B = ctx["B"], z, Yv, Yexpr, R = ctx["R"], Z = ctx["Z"], Dn = ctx["Dn"], degsR, try = 0, s, res, N0, u},
-  z = B["x"]; Yv = B["y"];
+  {B = ctx["B"], Yv, Yexpr, R = ctx["R"], Z = ctx["Z"], degsR, try = 0, s, res, N0, u},
+  Yv = B["y"];
   Yexpr = Together[afToY[B, ctx["r"], Yv]];
   degsR = Sort[Exponent[#, Z] & /@ (First /@ Select[tragerFactorList[R], !FreeQ[#[[1]], Z] &])];
+  generalParamLifted = False;
   While[try < tragerOption["SpecializationTries"],
     try++;
     s = paramSpecializationPoint[tragerParams, 71 try + 29];
     res = catchTrager[Catch[Block[{tragerParams = {}, generalBaseMemo = <||>},
-      Module[{g0, B0, rExpr, r0, Dn0, Dns, G0, nrm0, R0, Rs, K0, roots0, ctx0, mds0, n0},
-        g0 = paramSpecializeValue[B["g"], s];
-        rExpr = paramSpecializeValue[Yexpr, s];
-        Rs = paramSpecializeValue[R, s];
-        Dns = paramSpecializeValue[Dn, s];
-        If[MemberQ[{g0, rExpr, Rs, Dns}, $Failed], Throw[None, "gpt4"]];
-        (* (G2) *)
-        If[Exponent[Dns, z] =!= Exponent[Dn, z] || Exponent[PolynomialGCD[Dns, D[Dns, z]], z] > 0, Throw[None, "gpt4"]];
-        (* the residue field and the residues: K's minimal polynomial stays
-           irreducible of its degree, the residues stay distinct and nonzero *)
-        K0 = paramSpecializedField[K, s];
-        If[K0 === $Failed, Throw[None, "gpt4"]];
-        roots0 = Module[{v = paramSpecializeValue[#, s]}, If[v === $Failed, Throw[None, "gpt4"], kc[K0, v]]] & /@ ctx["roots"];
-        If[MemberQ[roots0, 0] || !DuplicateFreeQ[roots0], Throw[None, "gpt4"]];
-        B0 = generalCurve[Expand[Numerator[Together[g0]]], Yv, z, B["kinf"], fieldQ[]];
-        (* (G1) *)
-        If[B0["genus"] =!= B["genus"] || B0["dimL1"] =!= 1, Throw[None, "gpt4"]];
-        r0 = elementFromExpr[fieldQ[], B0, rExpr, Yv];
-        Dn0 = commonDenominator[r0, z];
-        If[Exponent[Dn0, z] =!= Exponent[Dn, z], Throw[None, "gpt4"]];
-        G0 = Expand[Together[# Dn0]] & /@ r0;
-        nrm0 = generalResidueNorm[fieldQ[], B0, G0, Dn0, Z];
-        R0 = residueFromNorm[B0, nrm0, Dn0, Z];
-        (* (G3) *)
-        If[R0 === 1 || Expand[R0 - tragerMonic[Together[Rs], Z]] =!= 0 ||
-           Sort[Exponent[#, Z] & /@ (First /@ Select[FactorList[R0], !FreeQ[#[[1]], Z] &])] =!= degsR,
-          Throw[None, "gpt4"]];
-        (* the reductions modulo primes also require each residue divisor to
-           keep its generic degree (ctx["degs"], generalModPData) *)
-        ctx0 = <|"B" -> B0, "r" -> r0, "Dn" -> Dn0, "K" -> K0, "roots" -> roots0, "R" -> R0, "Z" -> Z,
-                 "degs" -> ctx["degs"]|>;
+      Module[{ctx0 = generalParamPointCtx[ctx, K, s, degsR, Yexpr], mds0, n0},
+        If[ctx0 === None, Throw[None, "gpt4"]];
         mds0 = catchTrager[generalGoodPrimes[ctx0, 2]];
         If[tragerFailQ[mds0], Throw[None, "gpt4"]];
         n0 = generalTorsionOrder[ctx0, mds0, c];
@@ -831,12 +806,153 @@ generalParamBasisTorsion[ctx_Association, c_List, K_Association, BK_Association,
       (* a degenerate point the checks did not see only makes it unusable *)
       True, Null]];
   If[!IntegerQ[N0], throwDecline["no good specialisation of the parameters for the torsion order of a residue divisor"]];
+  (* the generator of N0 delta lifted from the specialisations (one parameter):
+     the caller verifies it exactly (the residual of the log part) and runs
+     the exact route below when it fails (generalParamLifted) *)
+  If[N0 > 1 && !TrueQ[generalNoGaloisImages] && TrueQ[tragerOption["ParamGeneratorLift"]],
+    u = generalParamLiftGenerator[ctx, c, K, BK, N0, degsR, Yexpr];
+    If[u =!= $Failed, generalParamLifted = True; Return[{N0, u}, Module]]];
   (* N0 = 1: Ij itself was found not principal by the caller *)
   u = If[N0 > 1, principalGenerator[K, BK, idealPower[K, BK, Ij, N0]], None];
   If[u === None,
     throwNonElementary["residue divisor of infinite order over Q(parameters): N delta is not principal for the only possible order N (read at a good specialisation)",
       <|"N" -> N0, "Specialization" -> s|>]];
   {N0, u}];
+
+generalParamPointCtx::usage = "generalParamPointCtx[ctx, K, s, degsR, Yexpr] is the residue-divisor context ctx of generalBasisLogPart over Q(params) specialised at the point s (rules for the parameters), built from scratch over Q -- the record B0, the remainder r0, Dn0, G0, the residue norm nrm0 and polynomial R0, the residue field K0 = paramSpecializedField[K, s] and the residues -- when s is a good point: (G1) the record has the genus of B and dimL1 = 1, (G2) Dn keeps its degree and stays squarefree, (G3) R keeps its degree and factor degrees degsR, the residues stay distinct and nonzero. None otherwise. Called with tragerParams = {}.";
+generalParamPointCtx[ctx_Association, K_Association, s_List, degsR_List, Yexpr_] := Catch[Module[
+  {B = ctx["B"], z, Yv, R = ctx["R"], Z = ctx["Z"], Dn = ctx["Dn"], g0, B0, rExpr, r0, Dn0, Dns, G0, nrm0, R0, Rs, K0, roots0},
+  z = B["x"]; Yv = B["y"];
+  g0 = paramSpecializeValue[B["g"], s];
+  rExpr = paramSpecializeValue[Yexpr, s];
+  Rs = paramSpecializeValue[R, s];
+  Dns = paramSpecializeValue[Dn, s];
+  If[MemberQ[{g0, rExpr, Rs, Dns}, $Failed], Throw[None, "gppc"]];
+  (* (G2) *)
+  If[Exponent[Dns, z] =!= Exponent[Dn, z] || Exponent[PolynomialGCD[Dns, D[Dns, z]], z] > 0, Throw[None, "gppc"]];
+  (* the residue field and the residues: K's minimal polynomial stays
+     irreducible of its degree, the residues stay distinct and nonzero *)
+  K0 = paramSpecializedField[K, s];
+  If[K0 === $Failed, Throw[None, "gppc"]];
+  roots0 = Module[{v = paramSpecializeValue[#, s]}, If[v === $Failed, Throw[None, "gppc"], kc[K0, v]]] & /@ ctx["roots"];
+  If[MemberQ[roots0, 0] || !DuplicateFreeQ[roots0], Throw[None, "gppc"]];
+  B0 = generalCurve[Expand[Numerator[Together[g0]]], Yv, z, B["kinf"], fieldQ[]];
+  (* (G1) *)
+  If[B0["genus"] =!= B["genus"] || B0["dimL1"] =!= 1, Throw[None, "gppc"]];
+  r0 = elementFromExpr[fieldQ[], B0, rExpr, Yv];
+  Dn0 = commonDenominator[r0, z];
+  If[Exponent[Dn0, z] =!= Exponent[Dn, z], Throw[None, "gppc"]];
+  G0 = Expand[Together[# Dn0]] & /@ r0;
+  nrm0 = generalResidueNorm[fieldQ[], B0, G0, Dn0, Z];
+  R0 = residueFromNorm[B0, nrm0, Dn0, Z];
+  (* (G3) *)
+  If[R0 === 1 || Expand[R0 - tragerMonic[Together[Rs], Z]] =!= 0 ||
+     Sort[Exponent[#, Z] & /@ (First /@ Select[FactorList[R0], !FreeQ[#[[1]], Z] &])] =!= degsR,
+    Throw[None, "gppc"]];
+  (* the reductions modulo primes also require each residue divisor to
+     keep its generic degree (ctx["degs"], generalModPData) *)
+  <|"B" -> B0, "r" -> r0, "Dn" -> Dn0, "K" -> K0, "roots" -> roots0, "R" -> R0, "Z" -> Z,
+    "degs" -> ctx["degs"], "G" -> G0, "nrm" -> nrm0|>], "gppc"];
+
+(* -------------------------------------------------------------------------- *)
+(* The generator of N0 delta over Q(a) lifted from specialisations           *)
+(* (TRAGER_ADVERSARIAL_R3 D06).  Over Q(params) the ideal I^N0 is formed by    *)
+(* Hermite forms over Q(a)[z], whose entries grow in degree in a with N0      *)
+(* (the order-5 Kubert divisor on a plane cubic, t = a: I^4 has entries of    *)
+(* degree ~30 in a, and idealPower did not finish in 400 s), although the     *)
+(* generator u it yields -- the Miller function -- is small.  Over Q each    *)
+(* specialisation a = v is fast (native kernels), and u is unique up to a    *)
+(* constant: normalised (the numerator of u as an expression in z and Y,    *)
+(* leading coefficient 1 in the lexicographic order Y > z > t), u(v) is the *)
+(* specialisation of the normalised generic u at every good point but        *)
+(* finitely many.  Each coefficient is reconstructed as a rational function *)
+(* of a (interpolation and the extended Euclidean algorithm, on the fewest   *)
+(* points that reproduce all the others, two of them at least).  Nothing    *)
+(* here is a certificate: the caller verifies the log part exactly (its     *)
+(* residual) and reruns the exact construction when it fails.                *)
+(* tragerOption["ParamGeneratorLift"] -> False skips it.                     *)
+(* -------------------------------------------------------------------------- *)
+tragerOption["ParamGeneratorLift"] = True;
+generalParamLifted::usage = "generalParamLifted is True when generalParamBasisTorsion returned a generator lifted from specialisations (generalParamLiftGenerator), not one formed exactly: the caller must verify the log part and may not read a nonzero residual as a certificate.";
+generalParamLifted = False;
+
+generalParamLiftGenerator::usage = "generalParamLiftGenerator[ctx, c, K, BK, N0, degsR, Yexpr] is the generator of N0 delta (delta = Sum_i c_i delta_i, the residue divisors of ctx over K, one parameter) as coordinates on BK, its coefficients reconstructed from its normalised specialisations at good points (see above), or $Failed. Unverified.";
+generalParamLiftGenerator[ctx_Association, c_List, K_Association, BK_Association, N0_Integer, degsR_List, Yexpr_] := Module[
+  {p, Yv = ctx["B"]["y"], z = ctx["B"]["x"], Z = ctx["Z"], tsym, pts = {}, vals = {}, k = 0, target = 8, sig, keep, monos,
+   rec, num, den, u, tries = 0},
+  If[Length[tragerParams] =!= 1, Return[$Failed, Module]];
+  p = First[tragerParams];
+  tsym = If[fieldExtQ[K], K["t"], Unique["tlift"]];
+  While[target <= 64,
+    While[Length[pts] < target + 2 && tries < 4 (target + 2) + 16,
+      tries++; k++;
+      With[{v = (-1)^(k + 1) (6 + k)},
+        With[{e = generalParamGeneratorAt[ctx, c, K, N0, {p -> v}, degsR, Yexpr, tsym]},
+          If[AssociationQ[e], AppendTo[pts, v]; AppendTo[vals, e]]]]];
+    If[Length[pts] < 4, Return[$Failed, Module]];
+    (* the monomial support of the most frequent shape: a bad point loses terms *)
+    sig = Commonest[Sort[Keys[#]] & /@ vals, 1][[1]];
+    keep = Flatten[Position[Sort[Keys[#]] & /@ vals, sig, {1}, Heads -> False]];
+    rec = Catch[Association[Table[mono -> With[{r = paramRatRecon[pts[[keep]], Lookup[vals[[#]], Key[mono]] & /@ keep, p]},
+        If[r === $Failed, Throw[$Failed, "plift"], r]], {mono, sig}]], "plift"];
+    If[AssociationQ[rec],
+      num = Total[KeyValueMap[If[#1[[1]] === "N", #2 Times @@ ({Yv, z, tsym}^#1[[2]]), 0] &, rec]];
+      den = Total[KeyValueMap[If[#1[[1]] === "D", #2 Times @@ ({Yv, z, tsym}^#1[[2]]), 0] &, rec]];
+      If[den =!= 0,
+        u = Quiet[Check[elementFromExpr[K, BK, Together[num/den] /. (If[fieldExtQ[K], {}, {tsym -> 1}]), Yv], $Failed]];
+        If[ListQ[u] && FreeQ[u, $Failed | ComplexInfinity | Indeterminate], Return[u, Module]]]];
+    target *= 2];
+  $Failed];
+
+generalParamGeneratorAt::usage = "generalParamGeneratorAt[ctx, c, K, N0, s, degsR, Yexpr, tsym] is the normalised generator of N0 delta at the good point s (an association {\"N\" | \"D\", exponents of {Y, z, t}} -> coefficient of the numerator and denominator of u as an expression), computed over Q(theta) with the native kernels, or None when s is not good or N0 delta is not principal there.";
+generalParamGeneratorAt[ctx_Association, c_List, K_Association, N0_Integer, s_List, degsR_List, Yexpr_, tsym_Symbol] :=
+  Quiet[catchTrager[Block[{tragerParams = {}, generalBaseMemo = <||>},
+    Module[{ctx0 = generalParamPointCtx[ctx, K, s, degsR, Yexpr], K0, B0, BK0, Yv, z, Z, m, disc0, deltas0, Ij0, u0, e0, t0, num, den, cr, lc},
+      If[ctx0 === None, Return[None, Module]];
+      K0 = ctx0["K"]; B0 = ctx0["B"]; BK0 = generalRecordIn[K0, B0];
+      Yv = B0["y"]; z = B0["x"]; Z = ctx0["Z"]; m = B0["m"];
+      disc0 = generalCurveDiscriminant[fieldQ[], B0];
+      deltas0 = Table[
+        With[{Da = residueSupport[K0, BK0, ctx0["nrm"], ctx0["Dn"], al, Z]},
+          residueDivisorIdeal[K0, BK0, ctx0["G"], ctx0["Dn"], Da, al,
+            If[kDeg[K0, kGCD[K0, Da, kc[K0, disc0], z], z] <= 0, 1, m]]],
+        {al, ctx0["roots"]}];
+      If[(idealNormDegree[K0, BK0, #] & /@ deltas0) =!= ctx["degs"], Return[None, Module]];
+      Ij0 = idealUnit[BK0];
+      Do[If[c[[i]] =!= 0, Ij0 = idealTimesTwoGenerator[K0, BK0, Ij0, idealPower[K0, BK0, deltas0[[i]], c[[i]]]]], {i, Length[deltas0]}];
+      u0 = principalGenerator[K0, BK0, idealPower[K0, BK0, Ij0, N0]];
+      If[u0 === None, Return[None, Module]];
+      e0 = afToY[BK0, u0, Yv];
+      If[fieldExtQ[K0], e0 = e0 /. K0["t"] -> tsym];
+      t0 = Together[e0];
+      num = Expand[Numerator[t0]]; den = Expand[Denominator[t0]];
+      cr = CoefficientRules[num, {Yv, z, tsym}, "Lexicographic"];
+      If[cr === {}, Return[None, Module]];
+      lc = cr[[1, 2]];
+      Association[Join[
+        ({"N", #[[1]]} -> #[[2]]/lc) & /@ cr,
+        ({"D", #[[1]]} -> #[[2]]/lc) & /@ CoefficientRules[den, {Yv, z, tsym}, "Lexicographic"]]]]]]];
+
+paramRatRecon::usage = "paramRatRecon[xs, ys, p] is a rational function R of p with R(xs_i) = ys_i at every point, of the least size found: interpolation on the first n points and the extended Euclidean algorithm (degrees ((n - 1)/2, n - 1 - (n - 1)/2)), n growing, accepted when it reproduces ALL the points (two beyond the n at least); $Failed when none does.";
+paramRatRecon[xs_List, ys_List, p_Symbol] := Module[{n = Length[xs], nt = 1, r},
+  If[n === 0, Return[$Failed, Module]];
+  If[Equal @@ ys, Return[First[ys], Module]];
+  While[nt <= n - 2,
+    r = paramRatReconN[xs, ys, p, nt];
+    If[r =!= $Failed, Return[r, Module]];
+    nt = If[nt < 4, nt + 1, Min[nt + Quotient[nt, 2], If[nt === n - 2, n - 1, n - 2]]]];
+  $Failed];
+paramRatReconN::usage = "paramRatReconN[xs, ys, p, n] is the rational reconstruction of paramRatRecon on the first n points, checked at all of them, or $Failed.";
+paramRatReconN[xs_List, ys_List, p_Symbol, nt_Integer] := Module[{V, M, k = Quotient[nt - 1, 2], r0, r1, w0, w1, q, rm, R},
+  V = Expand[InterpolatingPolynomial[Transpose[{Take[xs, nt], Take[ys, nt]}], p]];
+  M = Expand[Times @@ (p - Take[xs, nt])];
+  r0 = M; r1 = V; w0 = 0; w1 = 1;
+  While[r1 =!= 0 && Exponent[r1, p] > k,
+    {q, rm} = PolynomialQuotientRemainder[r0, r1, p];
+    {r0, r1} = {r1, Expand[rm]}; {w0, w1} = {w1, Expand[w0 - q w1]}];
+  If[w1 === 0 || Exponent[w1, p] > nt - 1 - k, Return[$Failed, Module]];
+  R = Together[r1/w1];
+  If[AllTrue[Range[Length[xs]], With[{d = Denominator[R] /. p -> xs[[#]]}, d =!= 0 && (R /. p -> xs[[#]]) === ys[[#]]] &], R, $Failed]];
 
 generalSmallMultipleModular::usage = "generalSmallMultipleModular[K, B, I, Nmax] is {N, u}: the least N in 2..Nmax for which the divisor of the ideal I (Hermite form, over the number field K or Q) times N is principal, and its generator u (coordinates), the row of the weak Popov form of the Hermite form of I^N that is regular at infinity -- all read from images modulo primes (FLINT`PolynomialPowerPrincipalRow), so that no ideal power over K is formed. NOT certified: the caller verifies what it builds from u. None when two primes show no such N; $Failed when the kernel declines or tragerOption[\"ModularSmallMultiples\"] is False. The element is the one the exact route (idealTimes, principalGenerator) finds when the primes are good: the chain ideal -> Hermite form -> weak Popov form -> row commutes with reduction at all but finitely many primes.";
 generalSmallMultipleModular[K_Association, B_Association, I_Association, Nmax_Integer] := Module[{pr},

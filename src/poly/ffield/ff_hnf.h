@@ -64,5 +64,26 @@ int ff_hnf_gr(gr_poly_struct* e, slong nr, slong nc, const gr_poly_struct* D, gr
 int ff_hnf_modular(ff_qtpoly_struct* H, const ff_qtpoly_struct* rows, slong nr, slong nc,
                    const ff_qtpoly_struct* D, const fmpq_poly_struct* mu, ff_mm_stats* stats);
 
+/* The Hermite form H (nc*nc entries, initialised by the caller) of
+ * span(rows) + D K[u]^nc over K = Q(theta)(a), an ff_fnx ring with ONE
+ * parameter a and mu over Q (deg mu = 1: Q(a)).  The parameter is specialised
+ * at integers a = v; at each the form over Q(theta) is ff_hnf_modular's
+ * (certified); the points of the least total diagonal degree and the most
+ * frequent profile give each coefficient (entry, power of u, power of t) as a
+ * rational function of a, by interpolation and the extended Euclidean
+ * algorithm, checked at two further points; the candidate is then certified
+ * exactly over K: (a) Hermite shape, (b) every generator of the module reduces
+ * to 0 by it (so L' lies in L(H)), (c) at the specialisations used, where the
+ * generators are defined, the form over Q(theta) has the total diagonal
+ * degree of H, and deg det only rises under specialisation (a rank of the
+ * matrix of the u^k r mod D only drops), so deg det L' <= deg det L(H): hence
+ * L(H) = L'.  Doubling the points (up to 32) until it is; 0 to
+ * decline (the caller runs the direct elimination).  The direct elimination
+ * over Q(a) runs the Euclidean remainder sequence over the rational function
+ * field, whose coefficients swell: a 12 x 3 form modulo a degree-6 D took
+ * 4-6 s (TRAGER_ADVERSARIAL_R3 D06). */
+int ff_hnf_param(gr_poly_struct* H, const gr_poly_struct* rows, slong nr, slong nc,
+                 const gr_poly_struct* D, gr_ctx_t K);
+
 #endif /* USE_FLINT */
 #endif /* FF_HNF_H */

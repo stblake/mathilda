@@ -159,6 +159,13 @@ That prime should be rejected as bad, not abort the run.
 
 ## D06 (hang). A parametric elliptic integral on a plane-cubic model times out; the radical model takes 1-2 s
 
+**Status: fixed (d06).** Two causes, profiled: the Hermite forms over Q(a)[z] (the Euclidean
+remainder sequence over the rational function field: one 12 x 3 form took 6.3 s) and the ideal
+power I^5 over Q(a) (entries of degree ~30 in a, idealPower > 400 s). Now `ff_hnf_param`
+(specialisation + reconstruction, certified over Q(theta)(a); 0.08 s) and the generator of
+N0 delta lifted from specialisations (verified by the log part's residual). Case 4: 8.5 s, case 7
+(times b: the constant factor is taken out): 8.4 s, both verified on the curve.
+
 **Reproducer** (gcurve.m case 4: order-5 Kubert family t = a, X = x - y, Y = y; f4 is printed in
 full by the generator, 765 leaves)
 ```

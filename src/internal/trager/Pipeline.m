@@ -649,6 +649,24 @@ TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /
         TragerIntegrateCurve[pc["f"][[1]], {pc["f"][[2]], y}, x, method]]},
       If[ListQ[r], r, r /. crr[[2]]]]];
 
+(* a factor of the integrand free of x and y (a parameter b in b f) takes no
+   part in the function field: the integral is that factor times the integral
+   of the rest, which has one parameter fewer.  The order-5 Kubert function on
+   a plane cubic over Q(a) times b ran past 200 s over Q(a, b), where over
+   Q(a) it takes seconds (TRAGER_ADVERSARIAL_R3 D06, case 7).  A verdict for
+   the rest is one for f (the same differential up to a nonzero constant).
+   tragerOption["CurveConstantFactor"] -> False skips it *)
+tragerOption["CurveConstantFactor"] = True;
+curveConstantFactor::usage = "curveConstantFactor[f, x, y] is {c, g} with f = c g, c the product of the factors of f (a product) that are free of x and y and not numbers, g the rest; {1, f} when there is none.";
+curveConstantFactor[f_, x_Symbol, y_Symbol] := If[Head[f] =!= Times, {1, f},
+  With[{cs = Select[List @@ f, FreeQ[#, x] && FreeQ[#, y] && !NumericQ[#] &]},
+    If[cs === {}, {1, f}, {Times @@ cs, Times @@ Select[List @@ f, !(FreeQ[#, x] && FreeQ[#, y] && !NumericQ[#]) &]}]]];
+TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /;
+    TrueQ[tragerOption["CurveConstantFactor"]] && tragerParams === {} && PolynomialQ[Fxy, {x, y}] &&
+    curveConstantFactor[f, x, y][[1]] =!= 1 :=
+  With[{cg = curveConstantFactor[f, x, y]},
+    With[{r = TragerIntegrateCurve[cg[[2]], {Fxy, y}, x, method]}, If[ListQ[r], r, cg[[1]] r]]];
+
 (* symbolic parameters in the curve or the integrand (adversarial review C09:
    D[Log[y + a x], x] on y^3 + a x y + x^3 + 1 = 0 declined integralBasis):
    declared as TragerIntegrate declares them, so the general engine runs over
