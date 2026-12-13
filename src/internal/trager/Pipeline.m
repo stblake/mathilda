@@ -649,6 +649,61 @@ TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /
         TragerIntegrateCurve[pc["f"][[1]], {pc["f"][[2]], y}, x, method]]},
       If[ListQ[r], r, r /. crr[[2]]]]];
 
+(* one parameter beside algebraic constants on a plane curve: the answer lifted
+   from the constant points (tragerCurveParamConstantsLift, as
+   tragerParamConstantsLift for a radical; TRAGER_ADVERSARIAL_R3 D05 case 9,
+   the order-5 Kubert function on X = x - Sqrt[2] y with t = a, which declined
+   for want of an integral basis over Q(Sqrt[2])(a)) *)
+tragerCurveParamConstantsLift::usage = "tragerCurveParamConstantsLift[f, Fxy, y, x, method] is the antiderivative of f on the curve Fxy = 0, one symbolic parameter beside algebraic constants (radicals of rationals, I), lifted from the points of the parameter over Q(theta) (TragerIntegrateCurve there; logands and algebraic part reduced modulo the curve, normalised, every coordinate reconstructed) and proved by curveAntiderivativeQ; None otherwise.";
+tragerCurveParamConstantsLift[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Module[
+  {ps = DeleteCases[tragerParamsOf[{f, Fxy}, x], y], p, atoms, n, lcy, atPoint, assemble, verify},
+  If[!TrueQ[tragerOption["ParamConstantsLift"]] || Length[ps] =!= 1, Return[None, Module]];
+  p = First[ps];
+  atoms = DeleteDuplicates[Join[tragerConstantsOf[{f, Fxy}], If[FreeQ[{f, Fxy}, Complex], {}, {I}]]];
+  If[atoms === {} || !AllTrue[DeleteCases[atoms, I], radicalOfRationalQ], Return[None, Module]];
+  n = Exponent[Fxy, y]; lcy = Coefficient[Fxy, y, n];
+  (* the reduction modulo the curve needs a leading coefficient free of x *)
+  If[n < 2 || !FreeQ[lcy, x], Return[None, Module]];
+  atPoint[v_] := Module[{Fv = Expand[Fxy /. p -> v], fv = f /. p -> v, res, red, terms, logs, alg, groups, data = {}, hit = True},
+    If[Exponent[Fv, y] =!= n || Exponent[Fv, x] =!= Exponent[Fxy, x] || (lcy /. p -> v) === 0, Return[None, Module]];
+    res = Quiet[Internal`CPUTimeConstrained[Block[{tragerParams = {}, tragerAlgConstants = {}, tragerConstantI = False,
+        tragerGeneralConstants = False, tragerCurveConstantsDeclared = False}, TragerIntegrateCurve[fv, {Fv, y}, x, method]], 6, $Aborted]];
+    If[ListQ[res] || res === $Aborted || !FreeQ[res, ArcTan | ArcTanh | RootSum | Integrate], Return[None, Module]];
+    red = Function[e, With[{t = Together[e]},
+      PolynomialRemainder[Expand[Numerator[t]], Fv, y]/PolynomialRemainder[Expand[Denominator[t]], Fv, y]]];
+    terms = If[Head[res] === Plus, List @@ res, {res}];
+    logs = Cases[terms, c_. Log[u_] /; FreeQ[c, x] && FreeQ[c, y] :> {c, u}];
+    alg = Total[Select[terms, FreeQ[#, Log] &]];
+    If[Length[logs] + Length[Select[terms, FreeQ[#, Log] &]] =!= Length[terms], Return[None, Module]];
+    groups = GroupBy[logs, First -> Last];
+    KeyValueMap[Function[{c, us},
+      With[{nf = liftNormalForm[red[Times @@ us], {y, x}, atoms, "Log"]},
+        If[nf === $Failed, hit = False,
+          data = Join[data, ({{"L", c}, #[[1, 1]], #[[1, 2]], #[[1, 3]]} -> #[[2]]) & /@ nf]]]], groups];
+    If[!hit, Return[None, Module]];
+    If[alg =!= 0,
+      With[{nf = liftNormalForm[red[alg], {y, x}, atoms, "D"]},
+        If[nf === $Failed, Return[None, Module]];
+        data = Join[data, ({"A", #[[1, 1]], #[[1, 2]], #[[1, 3]]} -> #[[2]]) & /@ nf]]];
+    Association[data]];
+  assemble[rec_] := Module[{tags = DeleteDuplicates[First /@ Keys[rec]], F = 0},
+    Do[With[{pc = liftAssemblePiece[rec, tg, {y, x}, atoms]},
+        If[pc === $Failed, Return[$Failed, Module]];
+        F += If[tg === "A", pc, tg[[2]] Log[pc]]],
+      {tg, tags}];
+    F];
+  verify[F_] := TrueQ[Quiet[Internal`CPUTimeConstrained[curveAntiderivativeQ[f, F, Fxy, y, x], 4 tragerOption["ParamRadicalsCheckBudget"], False]]];
+  Quiet[Internal`CPUTimeConstrained[paramLiftAnswer[p, atPoint, assemble, verify], tragerOption["ParamConstantsLiftBudget"], None]]];
+TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /;
+    TrueQ[tragerOption["ParamConstantsLift"]] && tragerParams === {} && !TrueQ[tragerCurveConstantsDeclared] &&
+    PolynomialQ[Fxy, {x, y}] && Length[DeleteCases[tragerParamsOf[{f, Fxy}, x], y]] === 1 &&
+    (tragerConstantsOf[{f, Fxy}] =!= {} || !FreeQ[{f, Fxy}, Complex]) &&
+    FreeQ[{f, Fxy}, _Real | _Root | _AlgebraicNumber] :=
+  With[{r = tragerCurveParamConstantsLift[f, Fxy, y, x, method]},
+    If[r =!= None, r,
+      failToList[tragerFail["Unimplemented", "symbolic parameters together with radical constants or I on a general curve: no answer lifted from the constant points",
+        <|"site" -> "Trager:curve-parameters-with-constants"|>]]]];
+
 (* a factor of the integrand free of x and y (a parameter b in b f) takes no
    part in the function field: the integral is that factor times the integral
    of the rest, which has one parameter fewer.  The order-5 Kubert function on
@@ -981,6 +1036,8 @@ tragerConstantsAsParameters[f_, x_Symbol, method_String] := Module[{atoms, back 
         Return[{"not elementary", "with the constants at their values, " <>
           StringReplace[r2[[1, 2]], (ToString[#[[1]], InputForm] -> ToString[#[[2]], InputForm]) & /@ back]}, Module]]]];
   If[ListQ[r],
+    With[{lift = tragerParamConstantsLift[f, x, method]},
+      If[lift =!= None, tragerNoteRoute["ParamConstantsLift"]; Return[lift, Module]]];
     Return[{"implementation incomplete", "symbolic parameters together with radical constants or I: " <>
       If[r[[1]] === "not elementary",
         "not elementary when the constants are taken as parameters, which proves nothing at their values",
@@ -992,6 +1049,133 @@ tragerConstantsAsParameters[f_, x_Symbol, method_String] := Module[{atoms, back 
   If[TrueQ[ok], F,
     {"failed", "symbolic parameters together with radical constants or I: the specialised answer was not verified"}]];
 tragerOption["ParamRadicalsCheckBudget"] = 5;
+
+(* -------------------------------------------------------------------------- *)
+(* One parameter beside algebraic constants: the answer lifted from the       *)
+(* constant points (TRAGER_ADVERSARIAL_R3 D07).  Over Q(theta)(a) the engine   *)
+(* takes the constants as parameters too, and an integrand whose constants    *)
+(* have been expanded (the normal form a user or Simplify writes) lands on    *)
+(* the special locus of that family: elementary at s = theta, not for generic *)
+(* s.  At a point a = v the integrand is one over Q(theta), which the number-  *)
+(* field engine decides (its torsion tests land in Q(theta)), in well under a *)
+(* second.  An elementary integral over Q(theta)(a) is A + Sum_c c Log[U_c],   *)
+(* the c the distinct coefficients (constants), U_c the product of the        *)
+(* logands of c -- unique up to a constant factor -- and A unique up to an    *)
+(* additive constant; specialised at a good point they are the answer at the  *)
+(* point.  Each piece is normalised (U_c: the numerator's leading coefficient *)
+(* 1, lexicographic in the radical, then x; A: its denominator's leading      *)
+(* coefficient 1), every coefficient written on the basis of Q(theta)         *)
+(* (kcConstQ: the canonical form, its coordinates in the constant atoms and  *)
+(* I), and each coordinate reconstructed as a rational function of a          *)
+(* (paramRatRecon).  The candidate is returned only when antiderivativeQ      *)
+(* proves it; nothing here is a certificate, and a point that is not          *)
+(* elementary, or an answer of another shape, is skipped.                     *)
+(* tragerOption["ParamConstantsLift"] -> False skips it.                      *)
+(* -------------------------------------------------------------------------- *)
+tragerOption["ParamConstantsLift"] = True;
+tragerOption["ParamConstantsLiftBudget"] = 60;
+
+paramLiftAnswer::usage = "paramLiftAnswer[p, atPoint, assemble, verify] is the answer lifted from the points p -> v (see above): atPoint[v] the normalised data of the answer at v (an association key -> rational number) or None, assemble[rec] the candidate from the reconstructed coordinates (key -> rational function of p), verify[F] its proof. The points are doubled (from 6, to 48) until a reconstruction verifies; None when none does.";
+paramLiftAnswer[p_Symbol, atPoint_, assemble_, verify_] := Module[{pts = {}, vals = {}, k = 0, target = 6, tries = 0, sig, keep, rec, F},
+  While[target <= 48,
+    While[Length[pts] < target + 2 && tries < 3 (target + 2) + 12,
+      tries++; k++;
+      With[{v = (-1)^(k + 1) (2 + k)},
+        With[{e = atPoint[v]}, If[AssociationQ[e], AppendTo[pts, v]; AppendTo[vals, e]]]]];
+    If[Length[pts] < 3, Return[None, Module]];
+    (* the shape of most points: a bad point loses or gains terms *)
+    sig = Commonest[Sort[Keys[#]] & /@ vals, 1][[1]];
+    keep = Flatten[Position[Sort[Keys[#]] & /@ vals, sig, {1}, Heads -> False]];
+    If[Length[keep] >= 3,
+      rec = Catch[Association[Table[key -> With[{r = paramRatRecon[pts[[keep]], Lookup[vals[[#]], Key[key]] & /@ keep, p]},
+          If[r === $Failed, Throw[$Failed, "plift"], r]], {key, sig}]], "plift"];
+      If[AssociationQ[rec],
+        F = Quiet[Check[assemble[rec], $Failed]];
+        If[F =!= $Failed && FreeQ[F, ComplexInfinity | Indeterminate] && TrueQ[verify[F]], Return[F, Module]]]];
+    target *= 2];
+  None];
+
+constCoordinates::usage = "constCoordinates[c, atoms] is the list {{j} -> q_j, ...} of the coordinates of the exact constant c on the power basis of the primitive element of Q(atoms) (constNF[]: radicals of rationals, and I when atoms contains I); $Failed when c is not in it.";
+constCoordinates[c_, atoms_List] := Module[{pr, cr},
+  pr = Block[{tragerAlgConstants = DeleteCases[atoms, I], tragerConstantI = MemberQ[atoms, I]},
+    With[{F = constNF[]}, {F["t"], Expand[rc[F, c]]}]];
+  cr = CoefficientRules[pr[[2]], {pr[[1]]}];
+  If[!AllTrue[cr[[All, 2]], rationalNumberQ], $Failed, cr]];
+
+liftNormalForm::usage = "liftNormalForm[e, vars, atoms, scale] is the rational function e of vars (the radical symbol first, then x) as {{\"N\" | \"D\", exponents, const exponents} -> rational, ...}: numerator and denominator expanded, divided by the leading coefficient in lexicographic order of the numerator (scale = \"N\"), of the denominator (\"D\"), or each by its own (\"Log\": a logand, up to a constant factor), each coefficient by its coordinates over Q(atoms). $Failed when a coefficient is not a constant of Q(atoms).";
+liftNormalForm[e_, vars_List, atoms_List, scale_String] := Catch[Module[{t = Together[e], num, den, crn, crd, lc, out = {}},
+  num = Expand[Numerator[t]]; den = Expand[Denominator[t]];
+  crn = CoefficientRules[num, vars, "Lexicographic"]; crd = CoefficientRules[den, vars, "Lexicographic"];
+  If[crn === {} || crd === {}, Throw[$Failed, "lnf"]];
+  (* "Log": numerator and denominator each over its own leading coefficient
+     (a constant factor of a logand is no part of it) *)
+  lc = Switch[scale, "N", {crn[[1, 2]], crn[[1, 2]]}, "D", {crd[[1, 2]], crd[[1, 2]]}, _, {crn[[1, 2]], crd[[1, 2]]}];
+  Do[Do[With[{cc = constCoordinates[rule[[2]]/If[part[[1]] === "N", lc[[1]], lc[[2]]], atoms]},
+          If[cc === $Failed, Throw[$Failed, "lnf"]];
+          Do[AppendTo[out, {part[[1]], rule[[1]], q[[1]]} -> q[[2]]], {q, cc}]],
+       {rule, part[[2]]}],
+     {part, {{"N", crn}, {"D", crd}}}];
+  out], "lnf"];
+
+liftAssemblePiece::usage = "liftAssemblePiece[rec, tag, vars, atoms] is the rational function of vars whose normal form liftNormalForm the reconstructed coordinates rec carry under the key prefix tag.";
+liftAssemblePiece[rec_Association, tag_, vars_List, atoms_List] := Module[{num = 0, den = 0, F, back},
+  {F, back} = Block[{tragerAlgConstants = DeleteCases[atoms, I], tragerConstantI = MemberQ[atoms, I]},
+    With[{K0 = constNF[]}, {K0, Function[j, constFieldReadback[K0, K0["t"]^j]]}]];
+  KeyValueMap[Function[{key, val},
+    If[MatchQ[key, {tag, _, _, _}],
+      With[{term = val (Times @@ (vars^key[[3]])) back[key[[4, 1]]]},
+        If[key[[2]] === "N", num += term, den += term]]]], rec];
+  If[den === 0, $Failed, num/den]];
+
+tragerParamConstantsLift::usage = "tragerParamConstantsLift[f, x, method] is the antiderivative of f, one symbolic parameter beside algebraic constants (radicals of rationals, I) and one radical B^(1/n) of x, lifted from its points over Q(theta) (see above) and proved by antiderivativeQ; None otherwise.";
+tragerParamConstantsLift[f_, x_Symbol, method_String] := Module[
+  {ps = tragerParamsOf[f, x], p, rads, B, n, Y = Unique["Trager`Private`ly"], atoms, atPoint, assemble, verify},
+  If[!TrueQ[tragerOption["ParamConstantsLift"]] || Length[ps] =!= 1, Return[None, Module]];
+  p = First[ps];
+  rads = DeleteDuplicates[Cases[{f}, Power[b_, r_Rational] /; !FreeQ[b, x] :> {Together[b], Denominator[r]}, {0, Infinity}]];
+  If[Length[DeleteDuplicates[First /@ rads]] =!= 1, Return[None, Module]];
+  B = rads[[1, 1]]; n = LCM @@ (Last /@ rads);
+  If[!PolynomialQ[B, x], Return[None, Module]];
+  atoms = DeleteDuplicates[Join[tragerConstantsOf[f], If[FreeQ[f, Complex], {}, {I}]]];
+  If[atoms === {} || !AllTrue[DeleteCases[atoms, I], radicalOfRationalQ], Return[None, Module]];
+  atPoint[v_] := Module[{fv, Bv = Together[B /. p -> v], res, E, terms, logs, alg, groups, data = {}, hit},
+    If[Exponent[Bv, x] =!= Exponent[B, x] || Bv === 0, Return[None, Module]];
+    fv = f /. p -> v;
+    res = Quiet[Internal`CPUTimeConstrained[Block[{tragerParams = {}, tragerAlgConstants = {}, tragerConstantI = False,
+        tragerGeneralConstants = False}, TragerIntegrate[fv, x, method]], 4, $Aborted]];
+    If[ListQ[res] || res === $Aborted || !FreeQ[res, ArcTan | ArcTanh | RootSum | Integrate], Return[None, Module]];
+    (* the answer's radical is lambda Bv up to a constant lambda (its content
+       taken out: Sqrt[4 Bv] for Sqrt[Bv]): (lambda Bv)^r = lambda^r Y^(r n) *)
+    E = res /. Power[b_, r_Rational] /; !FreeQ[b, x] :>
+      With[{lam = Block[{tragerAlgConstants = DeleteCases[atoms, I], tragerConstantI = MemberQ[atoms, I]}, tragerTogether[b/Bv]]},
+        If[FreeQ[lam, x], lam^r Y^(r n), Power[b, r]]];
+    If[!FreeQ[E /. Y -> 1, Power[b_, _Rational] /; !FreeQ[b, x]], Return[None, Module]];
+    terms = If[Head[E] === Plus, List @@ E, {E}];
+    logs = Cases[terms, c_. Log[u_] /; FreeQ[c, x] && FreeQ[c, Y] :> {c, u}];
+    alg = Total[Select[terms, FreeQ[#, Log] &]];
+    If[Length[logs] + Length[Select[terms, FreeQ[#, Log] &]] =!= Length[terms], Return[None, Module]];
+    groups = GroupBy[logs, First -> Last];
+    hit = True;
+    KeyValueMap[Function[{c, us},
+      With[{U = PolynomialRemainder[Expand[Numerator[Together[Times @@ us]]], Y^n - Bv, Y]/
+                 PolynomialRemainder[Expand[Denominator[Together[Times @@ us]]], Y^n - Bv, Y]},
+        With[{nf = liftNormalForm[U, {Y, x}, atoms, "Log"]},
+          If[nf === $Failed, hit = False,
+            data = Join[data, ({{"L", c}, #[[1, 1]], #[[1, 2]], #[[1, 3]]} -> #[[2]]) & /@ nf]]]]], groups];
+    If[!hit, Return[None, Module]];
+    If[alg =!= 0,
+      With[{nf = liftNormalForm[alg, {Y, x}, atoms, "D"]},
+        If[nf === $Failed, Return[None, Module]];
+        data = Join[data, ({"A", #[[1, 1]], #[[1, 2]], #[[1, 3]]} -> #[[2]]) & /@ nf]]];
+    Association[data]];
+  assemble[rec_] := Module[{tags = DeleteDuplicates[First /@ Keys[rec]], F = 0, rad = B^(1/n)},
+    Do[With[{pc = liftAssemblePiece[rec, tg, {Y, x}, atoms]},
+        If[pc === $Failed, Return[$Failed, Module]];
+        F += If[tg === "A", pc, tg[[2]] Log[pc]]],
+      {tg, tags}];
+    F /. Y -> rad];
+  verify[F_] := TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, F, x], 4 tragerOption["ParamRadicalsCheckBudget"], False]]];
+  Quiet[Internal`CPUTimeConstrained[paramLiftAnswer[p, atPoint, assemble, verify], tragerOption["ParamConstantsLiftBudget"], None]]];
 
 generalTorsionFallback::usage = "generalTorsionFallback[f, x, method] integrates f, a rational function of x and one radical b^(1/n) over Q, by the general engine on the curve q Y^n - p = 0 (b = p/q): the route TragerIntegrate takes when the radical torsion's baby-step giant-step search is beyond its budget (tragerOption[\"RadicalTorsionBudget\"]). The general torsion reduces at the first prime with its class number from the L-polynomial (and primes of degree f of the residue field, the curve's own infinity), the second prime without one. Returns the antiderivative in x (Y mapped back to the radical, checked by antiderivativeQ), {\"not elementary\", reason}, or None (another failure: the radical engine's decline stands).";
 generalTorsionFallback[f_, x_Symbol, method_String] := Module[{rad, b, n, p, q, Y = Unique["Y"], fy, r, F},

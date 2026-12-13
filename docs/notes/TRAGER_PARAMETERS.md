@@ -2285,10 +2285,17 @@ Option `tragerOption["ConstantsCanonical"]`.
 What this does not reach: a special locus that the canonical form still meets. On
 y^2 = x^3 + A x^2 + C x + b^2 the point (0, b) has order 3 exactly when A = C^2/(4 b^2).
 With A = 2 and C = 2 Sqrt[2] b, both canonical, the condition is 2 - s^2 = 0, true at
-s = Sqrt[2]: `b/(x Sqrt[x^3 + 2 x^2 + 2 Sqrt[2] b x + b^2])` is elementary, and for a generic
-s in place of Sqrt[2] it is not. It declines, never with a wrong verdict: the generic run says
-NONELEM, and the point (b0, Sqrt[2]) of Theorem GC finds the divisor torsion, so no
-certificate is thrown. An answer needs the computation over Q(theta)(p) itself (33.6).
+s = Sqrt[2]: there the divisor (0, b) - (0, -b) is torsion, and for a generic s in place of
+Sqrt[2] it is not. *Correction (adversarial review R3, D07):* the integrand
+`b/(x Sqrt[x^3 + 2 x^2 + 2 Sqrt[2] b x + b^2])` this note named is NOT elementary even at
+s = Sqrt[2]: torsion of the residue divisor is necessary, not sufficient, and
+D[Log[(y - b - Sqrt[2] x)/(y + b + Sqrt[2] x)]/3, x] = b/(x y) + Sqrt[2]/(3 y) leaves the
+holomorphic part -Sqrt[2]/(3 y) dx, exactly the residual the engine reports. The elementary
+member of the family is `(3 b + Sqrt[2] x)/(3 x Sqrt[x^3 + 2 x^2 + 2 Sqrt[2] b x + b^2])`.
+It declined, never with a wrong verdict; it is now answered by the lift from the constant
+points (`tragerParamConstantsLift`, Pipeline.m: the number-field engine at b = v, the pieces of
+the answer reconstructed as rational functions of b, the candidate proved by
+antiderivativeQ), `Log[...]/3` in 2.6 s.
 
 ### 33.5 Speed of the nr and gp families (Blocker C)
 

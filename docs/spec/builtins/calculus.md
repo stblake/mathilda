@@ -5279,7 +5279,7 @@ sections 9 to 15).
   `D[Log[Sqrt[x - a] + Sqrt[x - b] + x], x]` has leaf 21 (it had 222).
   Option: `tragerOption["KummerOwnLogand"]`.
 
-**Parameters, adversarial review R3 (unreleased: d06).** See `docs/notes/TRAGER_ADVERSARIAL_R3.md`.
+**Parameters, adversarial review R3 (unreleased: d06, d07).** See `docs/notes/TRAGER_ADVERSARIAL_R3.md`.
 - *Hermite forms over Q(theta)(a).* With one parameter and entries that involve it, the
   native kernel (`FLINT`PolynomialHermiteForm` modulo D) specialises the parameter at
   integers, takes the certified multi-modular form over Q(theta) at each point, reconstructs
@@ -5301,6 +5301,19 @@ sections 9 to 15).
   is answered in 8.5 s (it timed out at 280 s). Option `tragerOption["ParamGeneratorLift"]`.
 - *A constant factor of a curve integrand.* `TragerIntegrateCurve[b f, ...]` with b free of x
   and y integrates f and multiplies (`tragerOption["CurveConstantFactor"]`).
+- *One parameter beside algebraic constants: answers lifted from the constant points.* When
+  the integral over Q(p, s) (constants as parameters) is not elementary and no certificate is
+  read at a constant point, the answer is lifted from the points a = v
+  (`tragerParamConstantsLift`, Pipeline.m; `tragerCurveParamConstantsLift` on a plane curve):
+  the number-field engine decides each point over Q(theta), its torsion tests landing there;
+  the pieces of the answer (one logand per coefficient, up to a constant, and the algebraic
+  part) are normalised, every coordinate on the power basis of the primitive element of
+  Q(theta) is reconstructed as a rational function of a, and the candidate is returned only
+  when `antiderivativeQ` proves it. Never a certificate. The Kubert integrands of orders 4
+  and 5 at t = a + Sqrt[2] and t = a + I in the expanded form A + B/Y, which lie on the
+  special locus of the constants-as-parameters family, are answered in 2-7 s (they declined,
+  or timed out at 255 s). Options `tragerOption["ParamConstantsLift"]`,
+  `["ParamConstantsLiftBudget"]` (60 CPU s).
 
 **Presentation (unreleased: Trager presentation).** The verified answer of the radical
 engine goes through a last pass, `presentLogs` (LogToArcTan.m). Each step is an identity

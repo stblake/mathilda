@@ -178,6 +178,29 @@ static void test_d06(void) {
             " !ListQ[G] && !FreeQ[G, b] && Trager`Private`curveAntiderivativeQ[b f4, G, F4, y, x]]");
 }
 
+/* D07: elementary integrands over Q(Sqrt[2])(a) and Q(i)(a) whose constants
+ * are expanded (the hidden form A + B/Y of the Kubert integrands at
+ * t = a + Sqrt[2], a + I) declined or timed out: with the constants taken as
+ * parameters they lie on the special locus of that family.  The answer is now
+ * lifted from the points a = v, where the number-field engine decides them,
+ * and proved by antiderivativeQ. */
+static void test_d07(void) {
+    char* r = tr_eval(
+        "r3D7[N_, t_] := Module[{f = r3hidden[N, t], F}, F = Integrate[f, x, Method -> \"Trager\"];"
+        "  FreeQ[F, Integrate] && !FreeQ[F, Log] && TrueQ[PossibleZeroQ[D[F, x] - f]]]; True");
+    free(r);
+    TR_TRUE("r3D7[4, a + Sqrt[2]]");
+    TR_TRUE("r3D7[5, a + Sqrt[2]]");
+    TR_TRUE("r3D7[4, a + I]");
+    TR_TRUE("r3D7[5, a + I]");
+    /* the special locus of TRAGER_PARAMETERS 33.4 (the residue divisor is
+     * torsion at Sqrt[2] only): its elementary member, and the integrand that
+     * note named, which leaves a holomorphic part and stays not elementary */
+    TR_TRUE("Module[{f = (3 b + Sqrt[2] x)/(3 x Sqrt[x^3 + 2 x^2 + 2 Sqrt[2] b x + b^2]), F},"
+            " F = Integrate[f, x, Method -> \"Trager\"]; FreeQ[F, Integrate] && TrueQ[PossibleZeroQ[D[F, x] - f]]]");
+    TR_TRUE("MatchQ[Integrate`Trager[3/(x Sqrt[x^3 + 2 x^2 + 6 Sqrt[2] x + 9]), x], {\"not elementary\", _}]");
+}
+
 #define R3_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -193,6 +216,7 @@ int main(int argc, char** argv) {
     R3_GROUP("d04", test_d04);
     R3_GROUP("d05", test_d05);
     R3_GROUP("d06", test_d06);
+    R3_GROUP("d07", test_d07);
     printf("trager_adversarial_r3 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;
 }
