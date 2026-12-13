@@ -180,7 +180,7 @@ Out[13]= 2 x + 2 y D[y, x, NonConstants -> {y}] == 0
 **Wave 5 (2026-11).** `D[f]` (no variables) is `f`. A positive bigint order differentiates until the tree vanishes (`D[x^2, {x, 10^30}]` is 0); a function that never vanishes stays `D[f, {x, n}]`. `D::dvar` routes through the message funnel.
 
 **High integer orders (review 2, H4).** `D[f, {x, n}]` no longer steps `n` times when
-the answer is reached sooner: an iterate free of `x` ends it (`D[x, {x, 10^10}]` is
+the answer is reached sooner: an iterate that is 0 ends it (`D[x, {x, 10^10}]` is
 `0`), an iterate equal to one at most 8 steps back ends it by its period
 (`D[x^3 + Sin[x], {x, 10^10}]` is `Sin[x]`), an iterate `c Derivative[k][g][x]` takes
 all remaining orders at once (`D[f[x], {x, 10^10}]` is `Derivative[10^10][f][x]`),

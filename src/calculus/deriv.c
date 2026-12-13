@@ -4010,8 +4010,8 @@ static Expr* hop_derivative_jump(const Expr* cur, const Expr* x, int64_t rest) {
  *
  * The order is a user integer (D[x, {x, 10^10}]), so the loop must not run
  * `order` times when the answer is reached sooner:
- *   - an iterate free of x has every later derivative 0 -- a polynomial of
- *     degree d finishes after d + 1 steps;
+ *   - an iterate that is 0 stays 0 -- a polynomial of degree d finishes
+ *     after d + 1 steps;
  *   - an iterate equal to one at most HOP_CYCLE_WINDOW steps back repeats
  *     with that period (D[Sin[x] + x^3, {x, 10^10}] is Sin[x] once the
  *     polynomial part has died), so the answer is the iterate at the
@@ -4038,10 +4038,10 @@ static Expr* higher_order_partial(Expr* f, Expr* x, int64_t order,
     Expr* current = expr_copy(f);
     Expr* hist[HOP_CYCLE_WINDOW];          /* hist[i % W] = iterate i */
     int64_t nhist = 0;
-    /* "Free of x means constant" holds only for the plain partial D: under
-     * Dt (total mode) or NonConstants a symbol free of x still depends on it
-     * (Dt[x^2, f[x]] is 2 x Dt[x, f[x]], not 0). The cycle test is exact
-     * equality and holds everywhere. */
+    /* "Free of x means constant" (the Derivative jump's other slots) holds
+     * only for the plain partial D: under Dt (total mode) or NonConstants a
+     * symbol free of x still depends on it (Dt[x^2, f[x]] is 2 x Dt[x, f[x]],
+     * not 0). The cycle and zero tests are exact and hold everywhere. */
     bool free_is_const = !g_dt_total_mode && nonconsts == NULL;
     for (int64_t i = 0; i < order; i++) {
         /* `current` is iterate i; at least one order remains.  An in-flight
@@ -4051,10 +4051,13 @@ static Expr* higher_order_partial(Expr* f, Expr* x, int64_t order,
             hop_free_hist(hist, nhist);
             return current;
         }
-        if (free_is_const && expr_free_of(current, x)) {
+        /* An iterate that is exactly 0 stays 0 for every remaining order (a
+         * polynomial of degree d finishes after d + 1 steps).  Only a literal
+         * 0: an x-free iterate is not enough -- D[Indeterminate, x] is
+         * Indeterminate, and under Dt / NonConstants free symbols vary. */
+        if (i > 0 && current->type == EXPR_INTEGER && current->data.integer == 0) {
             hop_free_hist(hist, nhist);
-            expr_free(current);
-            return mk_int(0);
+            return current;
         }
         if (free_is_const && i > 0) {
             Expr* jump = hop_derivative_jump(current, x, order - i);
