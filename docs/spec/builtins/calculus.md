@@ -5318,6 +5318,12 @@ sections 9 to 15).
 **Presentation (unreleased: Trager presentation).** The verified answer of the radical
 engine goes through a last pass, `presentLogs` (LogToArcTan.m). Each step is an identity
 up to a constant, and the result is kept only when it is no larger and verifies again.
+- *Coefficients (unreleased, review R3 D12).* At the outermost entry the answer is written as
+  its algebraic part plus Sum c_i h_i over its transcendental atoms, each x-free coefficient in
+  its smallest exact form (`tidyCoefficients`), kept when smaller and verified:
+  `Integrate[(1 + Sqrt[2])/(x Sqrt[x^3 + 3 + 2 Sqrt[2]]), x, Method -> "Trager"]` is
+  `Log[...]/3`, where it carried `(-1 + Sqrt[2]) (1 + Sqrt[2])`, and the a + Sqrt[2] variant
+  `-Log[x^3]/3 + Log[...]/3`, where a factor `Sqrt[2] + a` cancelled.
 - *Algebraic part.* Collected in the powers of the radical: `x^5 (3 x^2 + 2)^(3/2)` gives
   `((2 + 3 x^2)^(5/2) (32 - 120 x^2 + 315 x^4))/8505`.
 - *RootSum families.* Factors free of the root, the construction's reference poles,

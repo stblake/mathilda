@@ -18,6 +18,9 @@
  */
 
 #include "nint_internal.h"
+#include "integrate_converge.h"   /* integrate_conv_certify: a divergence proved */
+#include "message.h"
+#include "print.h"
 
 static Expr* ni_dispatch_1d_impl(Expr* body, const char* var,
                                  Expr* amin, Expr* amax, const NiOpts* o);
@@ -570,8 +573,66 @@ static bool ni_check_specs(Expr* res, size_t pos_end) {
     return true;
 }
 
+/* True when e is built from x, exact rational numbers, Plus, Times and Power
+ * with rational exponents alone: an algebraic function of x whose singular
+ * orders the convergence certificate reads exactly. */
+static bool ni_exact_algebraic_in(const Expr* e, const char* x) {
+    if (!e) return false;
+    if (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT) return true;
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == x;
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    if (h == SYM_Rational) return true;
+    if (h != SYM_Plus && h != SYM_Times && h != SYM_Power) return false;
+    if (h == SYM_Power && e->data.function.arg_count == 2) {
+        const Expr* p = e->data.function.args[1];
+        if (!(p->type == EXPR_INTEGER || head_is(p, SYM_Rational))) return false;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!ni_exact_algebraic_in(e->data.function.args[i], x)) return false;
+    return true;
+}
+
+/* NIntegrate[f, {x, a, b}] of an exact algebraic f over a finite exact real
+ * range that the convergence certificate proves DIVERGENT (a non-integrable
+ * interior pole or endpoint): the quadrature has no value to approach, and
+ * the adaptive rule's extrapolation settled on a finite number with no
+ * message -- 0.46116 for x^4 (x^2 - 1)^(1/4)/(3 x^4 - 4) on [1, 2], which has
+ * a simple pole at (4/3)^(1/4) (TRAGER_ADVERSARIAL_R3 D12).  NIntegrate::idiv
+ * is emitted; the estimate is still returned, as for NIntegrate::slwcon (a
+ * divergent NIntegrate warns and gives its estimate).  N[Integrate[..]] of
+ * such an integral is refused before NIntegrate is called (numeric.c,
+ * n_definite_fallback). */
+static bool ni_proved_divergent(Expr* res) {
+    if (res->data.function.arg_count != 2) return false;
+    Expr* f = res->data.function.args[0];
+    Expr* sp = res->data.function.args[1];
+    if (!head_is(sp, SYM_List) || sp->data.function.arg_count != 3) return false;
+    Expr* x = sp->data.function.args[0];
+    Expr* a = sp->data.function.args[1];
+    Expr* b = sp->data.function.args[2];
+    if (x->type != EXPR_SYMBOL || !ni_exact_algebraic_in(f, x->data.symbol.name)) return false;
+    const Expr* ends[2] = { a, b };
+    for (int k = 0; k < 2; k++) {
+        const Expr* e = ends[k];
+        if (!(e->type == EXPR_INTEGER || e->type == EXPR_BIGINT || head_is(e, SYM_Rational))) return false;
+    }
+    if (expr_compare(a, b) >= 0) return false;
+    if (integrate_conv_certify(f, x, a, b, NULL, NULL) != ICONV_DIVERGES) return false;
+    Expr* fe = eval_and_free(expr_copy(f));
+    char* fs = expr_to_string(fe ? fe : f);
+    if (fe) expr_free(fe);
+    char* as = expr_to_string(a);
+    char* bs = expr_to_string(b);
+    mth_message("NIntegrate", "idiv", "Integral of %s does not converge on {%s, %s}.",
+                fs ? fs : "?", as ? as : "?", bs ? bs : "?");
+    free(fs); free(as); free(bs);
+    return true;
+}
+
 Expr* builtin_nintegrate(Expr* res) {
     if (!res || res->type != EXPR_FUNCTION) return NULL;
+    (void)ni_proved_divergent(res);   /* a warning: the estimate follows */
     Expr* r = nintegrate_core(res);
     double d = r ? ni_sub_machine_wp(res) : 0.0;
     if (d > 0.0 && expr_is_numeric_quantity(r)) {

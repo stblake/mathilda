@@ -201,6 +201,24 @@ static void test_d07(void) {
     TR_TRUE("MatchQ[Integrate`Trager[3/(x Sqrt[x^3 + 2 x^2 + 6 Sqrt[2] x + 9]), x], {\"not elementary\", _}]");
 }
 
+/* D12: coefficients that cancel, and NIntegrate (N[Integrate[..]]) of a
+ * proved-divergent integral returning a number. */
+static void test_d12(void) {
+    TR_TRUE("Module[{F = Integrate[(1 + Sqrt[2])/(x Sqrt[x^3 + 3 + 2 Sqrt[2]]), x, Method -> \"Trager\"]},"
+            " FreeQ[F, (-1 + Sqrt[2]) (1 + Sqrt[2])] && MatchQ[F, Log[_]/3]]");
+    TR_TRUE("Module[{f = (a + Sqrt[2])/(x Sqrt[x^3 + (a + Sqrt[2])^2]), F}, F = Integrate[f, x, Method -> \"Trager\"];"
+            " TrueQ[PossibleZeroQ[D[F, x] - f]] && LeafCount[F] < 60]");
+    /* a simple pole at (4/3)^(1/4) inside [1, 2]: N[Integrate[..]] gives no
+     * number; NIntegrate gives its estimate with NIntegrate::idiv (it was
+     * silent) */
+    TR_TRUE("Module[{f = x^4 (x^2 - 1)^(1/4)/(3 x^4 - 4)}, !NumberQ[Quiet[N[Integrate[f, {x, 1, 2}]]]] &&"
+            " Check[NIntegrate[f, {x, 1, 2}]; False, True, NIntegrate::idiv]]");
+    TR_TRUE("!NumberQ[Quiet[N[Integrate[1/(x - 3/2), {x, 1, 2}]]]] && Check[NIntegrate[1/(x - 3/2), {x, 1, 2}]; False, True, NIntegrate::idiv]");
+    /* convergent integrals keep their values: an integrable endpoint, no pole */
+    TR_TRUE("Abs[NIntegrate[1/Sqrt[x - 1], {x, 1, 2}] - 2] < 10^-8");
+    TR_TRUE("Abs[NIntegrate[x^4 (x^2 - 1)^(1/4)/(3 x^4 - 4), {x, 2, 3}] - 0.5229221456665423] < 10^-8");
+}
+
 #define R3_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -217,6 +235,7 @@ int main(int argc, char** argv) {
     R3_GROUP("d05", test_d05);
     R3_GROUP("d06", test_d06);
     R3_GROUP("d07", test_d07);
+    R3_GROUP("d12", test_d12);
     printf("trager_adversarial_r3 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;
 }

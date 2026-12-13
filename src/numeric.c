@@ -38,6 +38,7 @@
 #include "print.h"     /* expr_to_string: N::meprec text */
 #include "stieltjesgamma.h" /* numeric_stieltjes_n: N of an NHoldFirst constant */
 #include "flint_qqbar.h"  /* flint_qqbar_part_sign: the side of a branch cut */
+#include "calculus/integrate_converge.h"  /* integrate_conv_certify: N of a divergent Integrate */
 #include "flint_num_bridge.h"  /* flint_num_elliptic_inc_sided */
 #if defined(USE_FLINT) && defined(USE_MPFR)
 #include <flint/arb.h>   /* arb twins of the MPFR elementary functions */
@@ -1553,6 +1554,18 @@ static Expr* n_definite_fallback(const Expr* e, NumericSpec spec) {
         const Expr* sp = e->data.function.args[1];
         if (!n_limit_ok(sp->data.function.args[1], spec)
             || !n_limit_ok(sp->data.function.args[2], spec)) return NULL;
+    }
+    /* A one-dimensional Integrate whose divergence the convergence
+     * certificate proves has no numerical value: NIntegrate's estimate of it
+     * is a number all the same (N of the integral Integrate had just called
+     * divergent gave 0.46116; TRAGER_ADVERSARIAL_R3 D12), so N leaves it. */
+    if (hn == SYM_Integrate && n == 2) {
+        const Expr* sp = e->data.function.args[1];
+        if (expr_compare(sp->data.function.args[1], sp->data.function.args[2]) < 0 &&
+            integrate_conv_certify(e->data.function.args[0], sp->data.function.args[0],
+                                   sp->data.function.args[1], sp->data.function.args[2],
+                                   NULL, NULL) == ICONV_DIVERGES)
+            return NULL;
     }
     bool mp = spec.mode != NUMERIC_MODE_MACHINE;
     size_t na = n + (mp ? 1 : 0);

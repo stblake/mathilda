@@ -271,6 +271,11 @@ Chebyshev form of D04 (ArcTanh with argument -> -1) is the same kind of conditio
 
 ## D12 (cosmetic)
 
+**Status: fixed (d12).** `tidyCoefficients` at TragerIntegrate's outermost entry: `Log[...]/3` and
+`-Log[x^3]/3 + Log[...]/3`. N of a 1-D Integrate proved divergent (integrate_conv_certify) stays
+unevaluated; NIntegrate of an exact algebraic integrand proved divergent warns `NIntegrate::idiv`
+(it was silent) and keeps its estimate, as the reference semantics of a divergent NIntegrate do.
+
 - `Integrate[(1 + Sqrt[2])/(x Sqrt[x^3 + 3 + 2 Sqrt[2]]), x, Method -> "Trager"]` carries the
   factor `(-1 + Sqrt[2]) (1 + Sqrt[2])` (= 1) unsimplified.
 - `Integrate[(a + Sqrt[2])/(x Sqrt[x^3 + (a + Sqrt[2])^2]), x, Method -> "Trager"]` returns

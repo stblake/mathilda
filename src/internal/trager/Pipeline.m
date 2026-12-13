@@ -1290,6 +1290,10 @@ generalCurvesQ[] := Switch[Trager`$GeneralCurves, True, True, False, False,
    algorithm runs unchanged (tragerLDScreened keeps nested calls out) *)
 TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] /; !TrueQ[tragerLDScreened] :=
   Block[{tragerLDScreened = True},
+    (* the answer's coefficients in their smallest form, once, at the
+       outermost entry: the wrappers (an x-free factor taken out, radical
+       content, constants written back) multiply after the presentation *)
+    tidyAnswer[f0, x,
     With[{ld = If[MemberQ[{"Trager", "Kauers"}, method] && tragerParams === {} && tragerAlgConstants === {} &&
                    !TrueQ[tragerGeneralConstants],
                  tragerDescent[logDerivativeScreen[f0, x]], None]},
@@ -1299,7 +1303,9 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] /; !TrueQ[tragerLDScree
              component, is one combination of logarithms in disguise *)
           If[ListQ[r] || !MemberQ[{"Trager", "Kauers"}, method] || tragerParams =!= {} || tragerAlgConstants =!= {} ||
              TrueQ[tragerGeneralConstants], r,
-            tragerDescent[logDerivativeRecombine[f0, r, x]]]]]]];
+            tragerDescent[logDerivativeRecombine[f0, r, x]]]]]]]];
+tidyAnswer::usage = "tidyAnswer[f, x, r] is r when it is a failure list, else tidyCoefficients[f, r, x] (under tragerDescent).";
+tidyAnswer[f_, x_Symbol, r_] := If[ListQ[r] || !FreeQ[r, $Failed | $Aborted], r, tragerDescent[tidyCoefficients[f, r, x]]];
 TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Module[{r, f = tragerExtractRadicalContent[f0, x], pc = None, ls},
   Trager`$LastEngine = "Radical";
   tragerVerbose[1, "TragerIntegrate", "integrand" -> f0, "x" -> x, "method" -> method];
@@ -1847,12 +1853,30 @@ evaluateRootSumBodies[e_] := e /. RootSum[q_, Function[b_]] :> Module[{s = Uniqu
 
 presentable::usage = "presentable[f, F, x] is the verified antiderivative F as presented: its real form (presentReal) between two parameter tidies (tragerParamPresent), then its Log and ArcTan arguments simplified and collected in the powers of the integrand's radicals (collectLogArgs, LogToArcTan.m), then the logarithmic part rewritten as FriCAS and Goursat present it (presentLogs: RootSum content, combined logarithms, ArcTanh, half angles), each step kept only when it verifies again.";
 presentable[f_, Fx0_, x_Symbol] := Which[!tragerVerboseQ[1],
-  realLogands[f, rootConstantsRadical[f, presentLogs[f, collectLogArgs[f, tragerParamPresent[f, presentReal[f, tragerParamPresent[f, Fx0, x], x], x], x], x], x], x],
+  tidyCoefficients[f, realLogands[f, rootConstantsRadical[f, presentLogs[f, collectLogArgs[f, tragerParamPresent[f, presentReal[f, tragerParamPresent[f, Fx0, x], x], x], x], x], x], x], x],
   (* the pipeline shared with other methods (GeneralisedGunther) is traced only inside a Trager descent *)
   tragerVerboseDepthNow[] === 0, Block[{Trager`$VerboseLevel = False}, presentable[f, Fx0, x]],
   True, Fold[tragerVerbosePass, Fx0, {{"tragerParamPresent", tragerParamPresent[f, #, x] &}, {"realForm (presentReal)", presentReal[f, #, x] &},
     {"tragerParamPresent", tragerParamPresent[f, #, x] &}, {"collectLogArgs", collectLogArgs[f, #, x] &}, {"presentLogs", presentLogs[f, #, x] &},
-    {"rootConstantsRadical", rootConstantsRadical[f, #, x] &}, {"realLogands", realLogands[f, #, x] &}}]];
+    {"rootConstantsRadical", rootConstantsRadical[f, #, x] &}, {"realLogands", realLogands[f, #, x] &},
+    {"tidyCoefficients", tidyCoefficients[f, #, x] &}}]];
+
+tidyCoefficients::usage = "tidyCoefficients[f, F, x] is the verified antiderivative F written as its algebraic part plus Sum c_i h_i, h_i its transcendental atoms (Log, ArcTan, ArcTanh, RootSum, UnitStep), each x-free coefficient c_i in its smallest exact form (Together, Expand, rootConstantRadical), when that is smaller and verifies again (antiderivativeQ); else F. A coefficient that cancels, ((Sqrt[2] + a) (Log[u]/(Sqrt[2] + a)))/3, or a product of conjugates, (-1 + Sqrt[2]) (1 + Sqrt[2]), is written as the number it is (TRAGER_ADVERSARIAL_R3 D12).";
+tidyCoefficients[f_, F_, x_Symbol] := Module[{atoms, syms, Fs, coefs, alg, G, small},
+  atoms = DeleteDuplicates[Cases[F, (Log | ArcTan | ArcTanh | RootSum | UnitStep)[__] ? (!FreeQ[#, x] &), {0, Infinity}]];
+  If[atoms === {} || AnyTrue[atoms, !FreeQ[List @@ #, Log | ArcTan | ArcTanh | RootSum | UnitStep] &], Return[F]];
+  syms = Table[Unique["Trager`Private`tca"], {Length[atoms]}];
+  Fs = F /. Thread[atoms -> syms];
+  coefs = D[Fs, #] & /@ syms;
+  If[!FreeQ[coefs, x] || !And @@ (FreeQ[coefs, #] & /@ syms), Return[F]];
+  small[c_] := First[SortBy[DeleteDuplicates[Join[{c, Together[c], Expand[c]},
+      If[NumericQ[c] && !AtomQ[c], {rootConstantRadical[c], Quiet[Internal`CPUTimeConstrained[RootReduce[c], 1, c]]}, {}]]],
+    {LeafCount[#], If[FreeQ[#, Root], 0, 1]} &]];
+  alg = Fs /. Thread[syms -> 0];
+  G = alg + Total[MapThread[small[#1] #2 &, {coefs, atoms}]];
+  If[LeafCount[G] < LeafCount[F] && FreeQ[G, Root] === FreeQ[F, Root] &&
+     TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, G, x], 4 tragerOption["RealFormTime"], False]]],
+    G, F]];
 
 rootConstantsRadical::usage = "rootConstantsRadical[f, F, x] is the verified antiderivative F with every maximal numeric subexpression that carries a Root object (outside RootSums) written in its simplest form (rootConstantRadical), when that is no larger and verifies again (antiderivativeQ); else F.";
 (* Adversarial C14: a residue in the field of all residues is a polynomial in  *)
