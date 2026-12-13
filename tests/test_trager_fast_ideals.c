@@ -23,7 +23,7 @@
 
 static void define_helpers(void) {
     char* r = tr_eval(
-        "fiF[al_, be_] := (al x^2 + be)/((3 x^4 - 4) (x^2 + 1)^(1/4)); "
+        "fiF[al_, be_] := (al x^2 + be)/((3 x^4 - 4) (x^2 + 1)^(1/4)); fiMaxLeaf = 3500; "
         "fiUnDirect[e_] := e /. HoldPattern[FLINT`FiniteFieldReduce[z__, \"Direct\" -> False]] :> FLINT`FiniteFieldReduce[z]; "
         "fiSame[e_, p_] := FLINT`FiniteFieldReduce[e, Modulus -> p] === fiUnDirect[FLINT`FiniteFieldReduce[e, Modulus -> p, \"Direct\" -> False]]; "
         "fiSameQ[e_, p_, mu_] := FLINT`FiniteFieldReduce[e, Modulus -> p, Extension -> {t, mu}] === "
@@ -131,13 +131,19 @@ static void test_fixtures(void) {
      * now writes it as a real form over (+-249003 + 143762 Sqrt[3])^(1/4),
      * leaf ~1700: RootSumPresent.m prefers a verified real form whatever its
      * size) */
-    TR_TRUE("Module[{r = fiRun[fiF[4, -5]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= 2500 &&"
+    TR_TRUE("Module[{r = fiRun[fiF[4, -5]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= fiMaxLeaf &&"
             " FreeQ[r[[4]], RootSum | Complex]]");
     /* the family (alpha x^2 + beta)/((3 x^4 - 4) (x^2 + 1)^(1/4)): every
-     * member is elementary */
-    TR_TRUE("Module[{r = fiRun[fiF[1, 0]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= 2500 && FreeQ[r[[4]], RootSum | Complex]]");  /* real, leaf ~1700 (a RootSum, <= 400, through v0.7067) */
-    TR_TRUE("Module[{r = fiRun[fiF[0, 1]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= 2500 && FreeQ[r[[4]], RootSum | Complex]]");  /* real (a RootSum, <= 400, through v0.7067) */
-    TR_TRUE("Module[{r = fiRun[fiF[2, 3]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= 2500 && FreeQ[r[[4]], RootSum | Complex]]");  /* real (a RootSum, <= 400, through v0.7067) */
+     * member is elementary.  The size of the real form is not deterministic:
+     * the presentation ranks its candidates under CPU budgets (RealJumps
+     * within 1 s each, the repair within repairTime[]), and a warm memo
+     * changes the ranking.  Measured on one build (v0.7107 + C06/C14/C15),
+     * one session: x^2/(...) 1708, 1881, 1912 and 2324 leaves, 1/(...) 1912,
+     * 2297 and 2741.  So the bound (fiMaxLeaf) is 3500, above the measured
+     * spread; verification, no RootSum and no complex constant are exact */
+    TR_TRUE("Module[{r = fiRun[fiF[1, 0]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= fiMaxLeaf && FreeQ[r[[4]], RootSum | Complex]]");  /* real, leaf ~1700 (a RootSum, <= 400, through v0.7067) */
+    TR_TRUE("Module[{r = fiRun[fiF[0, 1]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= fiMaxLeaf && FreeQ[r[[4]], RootSum | Complex]]");  /* real (a RootSum, <= 400, through v0.7067) */
+    TR_TRUE("Module[{r = fiRun[fiF[2, 3]]}, r[[3]] && r[[1]] < 60 && r[[2]] <= fiMaxLeaf && FreeQ[r[[4]], RootSum | Complex]]");  /* real (a RootSum, <= 400, through v0.7067) */
     /* with symbolic alpha, beta: > 120 s over Q(alpha, beta) before, by the
      * parameter split now */
     /* The leaf count is not deterministic: the answer is al F1 + be F2 over
@@ -146,8 +152,9 @@ static void test_fixtures(void) {
      * Measured on one build (v0.7107 + C06/C14/C15): 3598, 4241, 4653, 5428,
      * 5487 leaves on five runs (the first call of a session and repeats
      * differ).  So the assertion is verification, no RootSum and no complex
-     * constant, and a bound of two pieces at the fixture bound (2 x 2500)
-     * plus 1000 for the combination: 6000. */
+     * constant, and a bound of two pieces at the former fixture bound (2 x 2500)
+     * plus 1000 for the combination: 6000 (with the pieces at fiMaxLeaf the
+     * sum can exceed it in principle; not seen in the measurements). */
     TR_TRUE("Module[{r = fiRun[(al x^2 + be)/((3 x^4 - 4) (x^2 + 1)^(1/4))]}, r[[3]] && r[[1]] < 60 && r[[2]] <= 6000 && FreeQ[r[[4]], RootSum | Complex]]");  /* real, leaf 3600-5500 (RootSums, <= 800, through v0.7067) */
 }
 
