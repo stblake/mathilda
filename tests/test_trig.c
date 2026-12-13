@@ -527,6 +527,56 @@ static void test_mpfr_complex_forward_huge(void) {
     assert_all_true(cases);
 }
 
+/* Values from the reference kernel (2026-12 review, agent R): a rational
+ * multiple of Pi with no closed form is reduced to (0, Pi/4] with the
+ * co-function, and the inverses undo it on the principal branch. */
+static void test_trig_reference_canonical_angle(void) {
+    assert_eval_eq("Cos[3 Pi/8]", "Sin[1/8 Pi]", 0);
+    assert_eval_eq("Sin[3 Pi/8]", "Cos[1/8 Pi]", 0);
+    assert_eval_eq("Sin[5 Pi/8]", "Cos[1/8 Pi]", 0);
+    assert_eval_eq("Cos[5 Pi/8]", "-Sin[1/8 Pi]", 0);
+    assert_eval_eq("Cos[7 Pi/8]", "-Cos[1/8 Pi]", 0);
+    assert_eval_eq("Sin[11 Pi/8]", "-Cos[1/8 Pi]", 0);
+    assert_eval_eq("Cos[-3 Pi/8]", "Sin[1/8 Pi]", 0);
+    assert_eval_eq("Sin[-3 Pi/8]", "-Cos[1/8 Pi]", 0);
+    assert_eval_eq("Sin[6 Pi/7]", "Sin[1/7 Pi]", 0);
+    assert_eval_eq("Sin[15 Pi/7]", "Sin[1/7 Pi]", 0);
+    assert_eval_eq("Cos[13 Pi/7]", "Cos[1/7 Pi]", 0);
+    assert_eval_eq("Cos[-6 Pi/7]", "-Cos[1/7 Pi]", 0);
+    assert_eval_eq("Sin[2 Pi/7]", "Cos[3/14 Pi]", 0);
+    assert_eval_eq("Sin[100 Pi/7]", "Cos[3/14 Pi]", 0);
+    assert_eval_eq("Tan[2 Pi/7]", "Cot[3/14 Pi]", 0);
+    assert_eval_eq("Tan[6 Pi/7]", "-Tan[1/7 Pi]", 0);
+    assert_eval_eq("Cot[5 Pi/7]", "-Tan[3/14 Pi]", 0);
+    assert_eval_eq("Sec[5 Pi/7]", "-Csc[3/14 Pi]", 0);
+    assert_eval_eq("Csc[2 Pi/7]", "Sec[3/14 Pi]", 0);
+    assert_eval_eq("Sec[-3 Pi/8]", "Csc[1/8 Pi]", 0);
+    assert_eval_eq("Csc[-3 Pi/8]", "-Sec[1/8 Pi]", 0);
+    assert_eval_eq("Sin[1000001 Pi/2000000]", "Cos[1/2000000 Pi]", 0);
+    /* already canonical, Degree left alone, and tables untouched */
+    assert_eval_eq("Sin[Pi/7]", "Sin[1/7 Pi]", 0);
+    assert_eval_eq("Cos[2 Pi/9]", "Cos[2/9 Pi]", 0);
+    assert_eval_eq("Sin[70 Degree]", "Sin[70 Degree]", 0);
+    assert_eval_eq("Sin[5 Pi/12]", "1/4 (Sqrt[2] + Sqrt[6])", 0);
+    assert_eval_eq("Tan[Pi/8]", "Tan[1/8 Pi]", 0);
+    /* the inverses */
+    assert_eval_eq("ArcSin[Cos[Pi/8]]", "3/8 Pi", 0);
+    assert_eval_eq("ArcCos[Sin[Pi/8]]", "3/8 Pi", 0);
+    assert_eval_eq("ArcCos[Sin[Pi/7]]", "5/14 Pi", 0);
+    assert_eval_eq("ArcSin[Sin[3 Pi/7]]", "3/7 Pi", 0);
+    assert_eval_eq("ArcCos[Cos[6 Pi/7]]", "6/7 Pi", 0);
+    assert_eval_eq("ArcTan[Tan[Pi/7]]", "1/7 Pi", 0);
+    assert_eval_eq("ArcTan[Cot[Pi/8]]", "3/8 Pi", 0);
+    assert_eval_eq("ArcCot[Tan[Pi/8]]", "3/8 Pi", 0);
+    assert_eval_eq("ArcSec[Csc[Pi/8]]", "3/8 Pi", 0);
+    assert_eval_eq("ArcCsc[Sec[Pi/8]]", "3/8 Pi", 0);
+    assert_eval_eq("ArcSin[-Cos[Pi/8]]", "-3/8 Pi", 0);
+    assert_eval_eq("ArcCos[-Sin[Pi/8]]", "5/8 Pi", 0);
+    assert_eval_eq("ArcSin[Sin[x]]", "ArcSin[Sin[x]]", 0);
+    /* numerically the same function */
+    assert_eval_eq("Chop[N[{Cos[3 Pi/8] - Sin[Pi/8], Sec[5 Pi/7] + Csc[3 Pi/14]}, 30]]", "{0, 0}", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -545,6 +595,7 @@ int main() {
     TEST(test_mpfr_complex_forward_huge);
     TEST(test_elementary_argx);
     TEST(test_trig_degree);
+    TEST(test_trig_reference_canonical_angle);
 
     return 0;
 }

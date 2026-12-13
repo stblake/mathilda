@@ -549,10 +549,9 @@ static Expr* exact_tan(int64_t n, int64_t d) {
         else if (n == 2) res = make_sqrt_expr(make_plus(expr_new_integer(5), make_times(expr_new_integer(2), make_sqrt(5))));
     }
     else if (d == 6) res = make_power(expr_new_integer(3), make_rational(-1, 2));
-    else if (d == 8) {
-        if (n == 1) res = make_plus(expr_new_integer(-1), make_sqrt(2));
-        else if (n == 3) res = make_plus(expr_new_integer(1), make_sqrt(2));
-    }
+    /* No d == 8 row: the reference leaves Tan[Pi/8] (and Cot) unevaluated,
+     * Tan[3 Pi/8] -> Cot[Pi/8] (trig_reduce_pi_multiple), and so does
+     * ArcTan[1 + Sqrt[2]]; FunctionExpand gives the radicals. */
     else if (d == 10) {
         if (n == 1) res = make_sqrt_expr(make_plus(expr_new_integer(1), make_times(make_rational(-2, 5), make_sqrt(5))));
         else if (n == 3) res = make_sqrt_expr(make_plus(expr_new_integer(1), make_times(make_rational(2, 5), make_sqrt(5))));
@@ -599,10 +598,9 @@ static Expr* exact_cot(int64_t n, int64_t d) {
         else if (n == 2) res = make_sqrt_expr(make_plus(expr_new_integer(1), make_times(make_rational(-2, 1), make_power(expr_new_integer(5), make_rational(-1, 2)))));
     }
     else if (d == 6) res = make_sqrt(3);
-    else if (d == 8) {
-        if (n == 1) res = make_plus(expr_new_integer(1), make_sqrt(2));
-        else if (n == 3) res = make_plus(expr_new_integer(-1), make_sqrt(2));
-    }
+    /* No d == 8 row: the reference leaves Tan[Pi/8] (and Cot) unevaluated,
+     * Tan[3 Pi/8] -> Cot[Pi/8] (trig_reduce_pi_multiple), and so does
+     * ArcTan[1 + Sqrt[2]]; FunctionExpand gives the radicals. */
     else if (d == 10) {
         if (n == 1) res = make_sqrt_expr(make_plus(expr_new_integer(5), make_times(expr_new_integer(2), make_sqrt(5))));
         else if (n == 3) res = make_sqrt_expr(make_plus(expr_new_integer(5), make_times(expr_new_integer(-2), make_sqrt(5))));
@@ -725,6 +723,76 @@ static Expr* exact_csc(int64_t n, int64_t d) {
  * variable). We deliberately do NOT fold the opposite direction
  * (ArcSin[Sin[x]], etc.) because those only reduce to x on each function's
  * principal domain. */
+/*
+ * trig_reduce_pi_multiple:
+ * f[r Pi] for an exact rational r with no closed form in the tables, put in
+ * the reference's canonical form: the angle reduced by the period and the
+ * reflections to (0, Pi/4], an angle in (Pi/4, Pi/2) turned into the
+ * co-function of its complement, the sign pulled out.
+ *   Cos[3 Pi/8] -> Sin[Pi/8]     Sin[5 Pi/8] -> Cos[Pi/8]
+ *   Cos[7 Pi/8] -> -Cos[Pi/8]    Sin[15 Pi/7] -> Sin[Pi/7]
+ *   Tan[2 Pi/7] -> Cot[3 Pi/14]  Sec[5 Pi/7] -> -Csc[3 Pi/14]
+ * (every value here is the reference kernel's).  `head` is the interned name
+ * of the calling head; (n, d) the multiple of Pi, d > 0.  NULL when f[r Pi]
+ * is already canonical (Sin[Pi/7], Cos[2 Pi/9]) and `literal` says the
+ * argument is written as that reduced n/d (not a bignum multiple reduced by
+ * the period).  The result is unevaluated.
+ */
+static Expr* trig_reduce_pi_multiple(const char* head, int64_t n, int64_t d, bool literal) {
+    if (d <= 1 || d > INT64_MAX / 8) return NULL;
+    /* kind: 0 Sin-like (Sin, Csc), 1 Cos-like (Cos, Sec), 2 Tan-like (Tan, Cot);
+     * co: the co-function head of `head` */
+    int kind;
+    const char* co;
+    if (head == SYM_Sin)      { kind = 0; co = SYM_Cos; }
+    else if (head == SYM_Csc) { kind = 0; co = SYM_Sec; }
+    else if (head == SYM_Cos) { kind = 1; co = SYM_Sin; }
+    else if (head == SYM_Sec) { kind = 1; co = SYM_Csc; }
+    else if (head == SYM_Tan) { kind = 2; co = SYM_Cot; }
+    else if (head == SYM_Cot) { kind = 2; co = SYM_Tan; }
+    else return NULL;
+    int sign = 1;
+    int64_t m;                                   /* the angle is m/d Pi */
+    if (kind == 2) {                             /* period Pi, odd */
+        m = n % d; if (m < 0) m += d;
+        if (2 * m > d) { m = d - m; sign = -sign; }
+    } else {                                     /* period 2 Pi */
+        m = n % (2 * d); if (m < 0) m += 2 * d;
+        if (kind == 0) {                         /* Sin odd about Pi, even about Pi/2 */
+            if (m >= d) { m -= d; sign = -sign; }
+            if (2 * m > d) m = d - m;
+        } else {                                 /* Cos even about 0, odd about Pi/2 */
+            if (m > d) m = 2 * d - m;
+            if (2 * m > d) { m = d - m; sign = -sign; }
+        }
+    }
+    /* now 0 <= m/d <= 1/2; past 1/4, the co-function of the complement */
+    const char* f = head;
+    int64_t num = m, den = d;
+    if (4 * m > d) { f = co; num = d - 2 * m; den = 2 * d; }
+    if (num == 0) return NULL;                   /* a table value; not reached */
+    int64_t g = gcd(num, den);
+    num /= g; den /= g;
+    if (literal && f == head && sign == 1 && num == n && den == d) return NULL;
+    Expr* ang = make_times(make_rational(num, den), expr_new_symbol(SYM_Pi));
+    Expr* v = expr_new_function(expr_new_symbol(f), &ang, 1);
+    return sign < 0 ? make_times(expr_new_integer(-1), v) : v;
+}
+
+/* trig_reduce_pi_multiple for a Pi multiple only (a Degree argument, Sin[20
+ * Degree], is left as written). */
+static Expr* trig_reduce_arg(Expr* arg, const char* head, int64_t n, int64_t d) {
+    if (arg->type == EXPR_SYMBOL && arg->data.symbol.name == SYM_Degree) return NULL;
+    if (head_is(arg, SYM_Times) && arg->data.function.arg_count == 2 &&
+        arg->data.function.args[1]->type == EXPR_SYMBOL &&
+        arg->data.function.args[1]->data.symbol.name == SYM_Degree) return NULL;
+    int64_t a = 1, b = 1;
+    bool literal = (arg->type == EXPR_SYMBOL) ||
+                   (head_is(arg, SYM_Times) && arg->data.function.arg_count == 2 &&
+                    is_rational(arg->data.function.args[0], &a, &b));
+    return trig_reduce_pi_multiple(head, n, d, literal && a == n && b == d);
+}
+
 /*
  * trig_quarter_shift:
  * f[theta + k Pi/2] for an integer k (a Plus argument whose one exact
@@ -850,6 +918,8 @@ Expr* builtin_sin(Expr* res) {
     if (extract_pi_multiplier(arg, &n, &d)) {
         Expr* exact = exact_sin(n, d);
         if (exact) return exact;
+        Expr* red = trig_reduce_arg(arg, SYM_Sin, n, d);
+        if (red) return red;
     }
     
 #ifdef USE_MPFR
@@ -907,6 +977,8 @@ Expr* builtin_cos(Expr* res) {
     if (extract_pi_multiplier(arg, &n, &d)) {
         Expr* exact = exact_cos(n, d);
         if (exact) return exact;
+        Expr* red = trig_reduce_arg(arg, SYM_Cos, n, d);
+        if (red) return red;
     }
     
     // Approximate numerical evaluation
@@ -969,6 +1041,8 @@ Expr* builtin_tan(Expr* res) {
     if (extract_pi_multiplier(arg, &n, &d)) {
         Expr* exact = exact_tan(n, d);
         if (exact) return exact;
+        Expr* red = trig_reduce_arg(arg, SYM_Tan, n, d);
+        if (red) return red;
     }
     
     // Approximate numerical evaluation
@@ -1026,6 +1100,8 @@ Expr* builtin_cot(Expr* res) {
     if (extract_pi_multiplier(arg, &n, &d)) {
         Expr* exact = exact_cot(n, d);
         if (exact) return exact;
+        Expr* red = trig_reduce_arg(arg, SYM_Cot, n, d);
+        if (red) return red;
     }
     
     // Approximate numerical evaluation
@@ -1081,6 +1157,8 @@ Expr* builtin_sec(Expr* res) {
     if (extract_pi_multiplier(arg, &n, &d)) {
         Expr* exact = exact_sec(n, d);
         if (exact) return exact;
+        Expr* red = trig_reduce_arg(arg, SYM_Sec, n, d);
+        if (red) return red;
     }
     
     // Approximate numerical evaluation
@@ -1136,6 +1214,8 @@ Expr* builtin_csc(Expr* res) {
     if (extract_pi_multiplier(arg, &n, &d)) {
         Expr* exact = exact_csc(n, d);
         if (exact) return exact;
+        Expr* red = trig_reduce_arg(arg, SYM_Csc, n, d);
+        if (red) return red;
     }
     
     // Approximate numerical evaluation
@@ -1242,7 +1322,51 @@ static Expr* exact_arcsin_pi8(Expr* arg, bool cosine) {
     return NULL;
 }
 
+/* ArcF[G[r Pi]] for an exact rational r, G = F or its co-function: the
+ * principal angle, as the reference gives it (ArcSin[Cos[Pi/8]] = 3 Pi/8,
+ * ArcCos[Sin[Pi/7]] = 5 Pi/14, ArcSin[Sin[3 Pi/7]] = 3 Pi/7, ArcTan[Cot[Pi/8]]
+ * = 3 Pi/8).  The canonical forms trig_reduce_pi_multiple produces (Cos[Pi/8]
+ * for Sin[3 Pi/8]) need it to invert at all.  which: 0 ArcSin, 1 ArcCos,
+ * 2 ArcTan, 3 ArcCot, 4 ArcSec, 5 ArcCsc.  NULL when arg is not such a call
+ * or the angle is a pole. */
+static Expr* arc_of_trig_pi(int which, Expr* arg) {
+    static const char* const* fwd[6] = { &SYM_Sin, &SYM_Cos, &SYM_Tan, &SYM_Cot, &SYM_Sec, &SYM_Csc };
+    static const char* const* cof[6] = { &SYM_Cos, &SYM_Sin, &SYM_Cot, &SYM_Tan, &SYM_Csc, &SYM_Sec };
+    if (arg->type != EXPR_FUNCTION || arg->data.function.arg_count != 1 ||
+        arg->data.function.head->type != EXPR_SYMBOL) return NULL;
+    const char* g = arg->data.function.head->data.symbol.name;
+    bool same = (g == *fwd[which]), co = (g == *cof[which]);
+    if (!same && !co) return NULL;
+    Expr* x = arg->data.function.args[0];
+    int64_t n, d;
+    if (!extract_pi_multiplier(x, &n, &d) || d <= 0 || d > INT64_MAX / 16) return NULL;
+    if (x->type == EXPR_SYMBOL && x->data.symbol.name == SYM_Degree) return NULL;
+    if (head_is(x, SYM_Times) && x->data.function.arg_count == 2 &&
+        x->data.function.args[1]->type == EXPR_SYMBOL &&
+        x->data.function.args[1]->data.symbol.name == SYM_Degree) return NULL;
+    /* psi in units of Pi/(2d): Pi/2 = d units, Pi = 2d, 2 Pi = 4d */
+    const int64_t h = d, pi = 2 * d, tau = 4 * d;
+    int64_t P = 2 * (n % (2 * d));               /* r Pi, reduced by 2 Pi first */
+    if (co) P = h - P;                           /* G(theta) = F(Pi/2 - theta) */
+    if (which == 0 || which == 5) {              /* ArcSin, ArcCsc: [-Pi/2, Pi/2] */
+        P %= tau; if (P > pi) P -= tau; if (P <= -pi) P += tau;   /* (-Pi, Pi] */
+        if (P > h) P = pi - P;
+        else if (P < -h) P = -pi - P;
+        if (which == 5 && P == 0) return NULL;
+    } else if (which == 1 || which == 4) {       /* ArcCos, ArcSec: [0, Pi] */
+        P %= tau; if (P < 0) P += tau;
+        if (P > pi) P = tau - P;
+        if (which == 4 && P == h) return NULL;
+    } else {                                     /* ArcTan, ArcCot: (-Pi/2, Pi/2] */
+        P %= pi; if (P > h) P -= pi; if (P <= -h) P += pi;
+        if (which == 2 && P == h) return NULL;
+        if (which == 3 && P == 0) return NULL;
+    }
+    return make_times(make_rational(P, 2 * d), expr_new_symbol(SYM_Pi));
+}
+
 static Expr* exact_arcsin(Expr* arg) {
+    { Expr* t = arc_of_trig_pi(0, arg); if (t) return t; }
     if (exact_inverse_table_cannot_match(arg)) return NULL;
     int64_t ds[] = {1, 2, 3, 4, 5, 6, 10, 12};
     for (int i = 0; i < 8; i++) {
@@ -1257,6 +1381,7 @@ static Expr* exact_arcsin(Expr* arg) {
 }
 
 static Expr* exact_arccos(Expr* arg) {
+    { Expr* t = arc_of_trig_pi(1, arg); if (t) return t; }
     if (exact_inverse_table_cannot_match(arg)) return NULL;
     int64_t ds[] = {1, 2, 3, 4, 5, 6, 10, 12};
     for (int i = 0; i < 8; i++) {
@@ -1271,6 +1396,7 @@ static Expr* exact_arccos(Expr* arg) {
 }
 
 static Expr* exact_arctan(Expr* arg) {
+    { Expr* t = arc_of_trig_pi(2, arg); if (t) return t; }
     if (exact_inverse_table_cannot_match(arg)) return NULL;
     int64_t ds[] = {1, 2, 3, 4, 5, 6, 8, 10, 12};
     for (int i = 0; i < 9; i++) {
@@ -1291,6 +1417,7 @@ static Expr* exact_arctan(Expr* arg) {
 }
 
 static Expr* exact_arccot(Expr* arg) {
+    { Expr* t = arc_of_trig_pi(3, arg); if (t) return t; }
     if (exact_inverse_table_cannot_match(arg)) return NULL;
     int64_t ds[] = {1, 2, 3, 4, 5, 6, 8, 10, 12};
     for (int i = 0; i < 9; i++) {
@@ -1311,6 +1438,7 @@ static Expr* exact_arccot(Expr* arg) {
 }
 
 static Expr* exact_arcsec(Expr* arg) {
+    { Expr* t = arc_of_trig_pi(4, arg); if (t) return t; }
     if (exact_inverse_table_cannot_match(arg)) return NULL;
     int64_t ds[] = {1, 2, 3, 4, 5, 6, 10, 12};
     for (int i = 0; i < 8; i++) {
@@ -1331,6 +1459,7 @@ static Expr* exact_arcsec(Expr* arg) {
 }
 
 static Expr* exact_arccsc(Expr* arg) {
+    { Expr* t = arc_of_trig_pi(5, arg); if (t) return t; }
     if (exact_inverse_table_cannot_match(arg)) return NULL;
     int64_t ds[] = {1, 2, 3, 4, 5, 6, 10, 12};
     for (int i = 0; i < 8; i++) {

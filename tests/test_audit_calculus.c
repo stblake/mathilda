@@ -205,10 +205,13 @@ static void test_wave4_calculus(void) {
     audit_chk("Sin#1", "Sin[(10^30 + 1/2) Pi]", "1");
     audit_chk("Sec#1", "Sec[10^30 Pi]", "1");
     audit_chk("Sec#1", "Sec[(10^30 + 1) Pi]", "-1");
-    /* Tan#1: Tan at odd multiples of Pi/8 */
-    audit_chk("Tan#1", "Tan[Pi/8]", "-1 + Sqrt[2]");
-    audit_chk("Tan#1", "Tan[3 Pi/8]", "1 + Sqrt[2]");
-    audit_chk("Tan#1", "ArcTan[-1 + Sqrt[2]]", "1/8 Pi");
+    /* Tan#1 reverted (2026-12 review, agent R): the reference kernel leaves
+     * Tan at odd multiples of Pi/8 unevaluated, in canonical form, and so
+     * ArcTan[-1 + Sqrt[2]] */
+    audit_chk("Tan#1", "Tan[Pi/8]", "Tan[1/8 Pi]");
+    audit_chk("Tan#1", "Tan[3 Pi/8]", "Cot[1/8 Pi]");
+    audit_chk("Tan#1", "Cot[3 Pi/8]", "Tan[1/8 Pi]");
+    audit_chk("Tan#1", "ArcTan[Cot[Pi/8]]", "3/8 Pi");
     /* Complex#2: symbolic parts are not a number */
     audit_chk("Complex#2", "NumberQ[Complex[a, b]]", "False");
     audit_chk("Complex#2", "Complex[a, b] - a", "-a + Complex[a, b]");
@@ -312,7 +315,8 @@ static void test_wave5_g5(void) {
     audit_chk("Residue#3", "Residue[1/z, {z, Infinity}]", "-1");
     audit_chk("Residue#4", "{Residue[1.0/z, {z, 0}], Residue[2.5/z, {z, 0}]}", "{1.0, 2.5}");
     audit_chk("ArcTan#2", "{ArcTan[1, 2], ArcTan[-1, 2]}", "{ArcTan[2], Pi - ArcTan[2]}");
-    audit_chk("ArcTan#5", "{ArcTan[Sqrt[2] - 1], ArcTan[1 - Sqrt[2]], ArcTan[1 + Sqrt[2]]}", "{1/8 Pi, -1/8 Pi, 3/8 Pi}");
+    /* ArcTan#5 reverted with Tan#1: the reference leaves these unevaluated */
+    audit_true("ArcTan#5", "FreeQ[{ArcTan[Sqrt[2] - 1], ArcTan[1 - Sqrt[2]], ArcTan[1 + Sqrt[2]]}, Pi]");
     audit_chk("Csch#5", "{Csch[ArcSinh[x]], Csch[ArcCosh[x]], Csch[ArcTanh[x]]}", "{1/x, 1/(Sqrt[-1 + x] Sqrt[1 + x]), Sqrt[1 - x^2]/x}");
     audit_chk("DifferenceDelta#3", "DifferenceDelta[i^2 j^2, i, j]", "1 + 2 i + 2 j + 4 i j");
     audit_chk("Grad#2", "Grad[{x^2, y}, {x, y}, \"Cartesian\"]", "{{2 x, 0}, {0, 1}}");
