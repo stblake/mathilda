@@ -328,6 +328,29 @@ static void test_special_functions(void) {
     check("Attributes[DawsonF]", "{Listable, NumericFunction, Protected}");
 }
 
+/* ---- transforms and series reversion ----------------------------------------- */
+
+static void test_transforms(void) {
+    check("InverseLaplaceTransform[1/(s + 1), s, t]", "E^(-t)");
+    check("InverseLaplaceTransform[1/(s^2 + 1), s, t]", "Sin[t]");
+    check("InverseLaplaceTransform[s/(s^2 + 2 s + 5), s, t]", "Cos[2 t]/E^t - Sin[2 t]/(2 E^t)");
+    /* the forward transform of each answer is the input */
+    check("Simplify[LaplaceTransform[InverseLaplaceTransform[s/(s^2 + 2 s + 5), s, t], t, s] - "
+          "s/(s^2 + 2 s + 5)]", "0");
+    check("Simplify[LaplaceTransform[InverseLaplaceTransform[1/(s (s + 1)^2), s, t], t, s] - "
+          "1/(s (s + 1)^2)]", "0");
+    check("InverseLaplaceTransform[Exp[-2 s]/s, s, t]", "HeavisideTheta[-2 + t]");
+    check("InverseLaplaceTransform[Sqrt[s], s, t]", "InverseLaplaceTransform[Sqrt[s], s, t]");
+    check("FourierTransform[Exp[-x^2], x, w]", "1/(Sqrt[2] E^(1/4 w^2))");
+    check("FourierTransform[Exp[-Abs[x]], x, w]", "Sqrt[2]/(Sqrt[Pi] (1 + w^2))");
+    check("InverseFourierTransform[FourierTransform[Exp[-x^2], x, w], w, x]", "E^(-x^2)");
+    check("InverseSeries[Series[Sin[x], {x, 0, 7}]] - Series[ArcSin[x], {x, 0, 7}]", "O[x]^8");
+    check("InverseSeries[Series[Tan[x], {x, 0, 8}]] - Series[ArcTan[x], {x, 0, 8}]", "O[x]^9");
+    check("InverseSeries[Series[x + x^2, {x, 0, 5}]] - Series[(-1 + Sqrt[1 + 4 x])/2, {x, 0, 5}]",
+          "O[x]^6");
+    check("Normal[InverseSeries[Series[Exp[x], {x, 0, 4}], y] - Series[Log[y], {y, 1, 4}]]", "0");
+}
+
 /* ---- Minimize / Maximize: smooth transcendental and periodic ------------- */
 
 static void test_minimize_transcendental(void) {
@@ -371,6 +394,7 @@ int main(void) {
     TEST(test_strings_formatting);
     TEST(test_stats_vectors);
     TEST(test_special_functions);
+    TEST(test_transforms);
     TEST(test_minimize_transcendental);
 
     if (g_fail) { printf("%d review2 builtin checks failed\n", g_fail); return 1; }

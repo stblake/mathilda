@@ -454,3 +454,12 @@ whose coefficients are not all rational (`Log[2]`, `Pi`, parameters) use the
 O(n^2) recurrences of `E' = u' E` and `(1 + v) L' = v'`, each coefficient
 expanded in packed FLINT arithmetic, in place of composing the kernel:
 `Series[((2^x + 3^x + 5^x)/3)^(1/x), {x, 0, 4}]` takes 0.25 s (it took 24 s).
+
+## InverseSeries
+- `InverseSeries[s]` gives the series of the inverse function of a power series
+  `s = a0 + a1 (x - x0) + ...` with `a1 != 0`, to the same order, by reversion:
+  `a1 b_n = [n == 1] - [z^n] s~(g_(n-1)(z))`. The result is in powers of `x - a0` and starts
+  at `x0`: `InverseSeries[Series[Sin[x], {x, 0, 7}]]` is the `ArcSin` series,
+  `InverseSeries[Series[Exp[x], {x, 0, 4}], y]` the `Log[y]` series about `y = 1`.
+  `InverseSeries[s, y]` names the variable. Puiseux series (denominator not 1) and `a1 == 0`
+  stay unevaluated. `Protected`.

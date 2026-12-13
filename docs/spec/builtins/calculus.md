@@ -10205,3 +10205,23 @@ Out[3]= 2 Sqrt[x Log[x]]
 In[4]:= {Integrate`CascadeGateQ["Trager", x/Sqrt[x^4 + 1], x], Integrate`CascadeGateQ["Bronstein", Sin[x] Sqrt[Log[x]], x]}
 Out[4]= {True, False}
 ```
+
+## InverseLaplaceTransform
+- `InverseLaplaceTransform[F, s, t]` for `F` a proper rational function of `s`, optionally times
+  `E^(-a s)` with `a >= 0` free of `s`, and sums of such terms. The rational part is inverted as
+  the sum of the residues of `F E^(s t)` at the roots of the denominator (`Solve`, with
+  multiplicity), restated in real form by `ComplexExpand` when the coefficients are real
+  (`s/(s^2 + 2 s + 5)` gives `Cos[2 t]/E^t - Sin[2 t]/(2 E^t)`); `E^(-a s)` gives
+  `HeavisideTheta[t - a] f(t - a)`. Coverage is exactly that: improper rational functions,
+  non-rational transforms (`Sqrt[s]`, `Log[s]`, special functions) and denominators `Solve`
+  cannot factor stay unevaluated (no table of non-rational pairs yet). `Protected`.
+
+## FourierTransform, InverseFourierTransform
+- `FourierTransform[f, t, w]` is `1/Sqrt[2 Pi] Integrate[f E^(I w t), {t, -Infinity, Infinity}]`
+  and `InverseFourierTransform[F, w, t]` the same with `E^(-I w t)`: the default
+  `FourierParameters -> {0, 1}` only (the option is not implemented). The integral is
+  `Integrate`'s, under `w` real; a `ConditionalExpression` answer is kept only when its condition
+  holds at the sample frequencies `1/3`, `-7/5`, `11/4`, and anything `Integrate` cannot close
+  leaves the transform unevaluated. Coverage is therefore `Integrate`'s: Gaussians, `E^(-|t|)`,
+  rational functions, `UnitBox`, ... -- not distributions (`FourierTransform[1, t, w]` is not
+  `DiracDelta`). `Protected`.

@@ -986,6 +986,7 @@ set(COMMON_SRC
     ../src/calculus/series_numeric.c
     ../src/calculus/deriv.c
     ../src/calculus/minimize.c
+    ../src/calculus/transforms_extra.c
     ../src/calculus/limit.c
     ../src/calculus/limit_leadterm.c
     ../src/calculus/limit_osc.c
