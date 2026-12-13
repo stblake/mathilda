@@ -661,6 +661,17 @@ static void test_dot_infix(void) {
 /* PatternTest[p, test] prints infix as p?test, at the parser's PatternTest
  * level: a compound pattern or test is parenthesised and the text reads back
  * to the same tree (in both OutputForm and InputForm). */
+/* A unary minus followed by a factor whose text begins with '-' is
+ * parenthesised: "--a" reads back as Decrement[a] (review W22). */
+static void test_unary_minus_of_negative(void) {
+    assert_eval_eq("ToString[Hold[-(-a)]]", "\"Hold[-(-a)]\"", 0);
+    assert_eval_eq("Hold[-(-2)]", "Hold[-(-2)]", 0);
+    assert_eval_eq("ToExpression[ToString[Hold[-(-a)/b]]] === Hold[-(-a)/b]", "True", 0);
+    assert_eval_eq("ToExpression[ToString[Hold[-(-a)]]] === Hold[-(-a)]", "True", 0);
+    assert_eval_eq("ToExpression[ToString[InputForm[Hold[-(-a)]]]] === Hold[-(-a)]", "True", 0);
+    assert_eval_eq("Hold[-a b]", "Hold[-a b]", 0);
+}
+
 static void test_patterntest_infix(void) {
     assert_eval_eq("k[x_?EvenQ] := 1; DownValues[k]", "{HoldPattern[k[x_?EvenQ]] :> 1}", 0);
     assert_eval_eq("ToString[DownValues[k], InputForm]",
@@ -802,6 +813,7 @@ int main() {
     TEST(test_inputform_real_roundtrip);
     TEST(test_dot_infix);
     TEST(test_patterntest_infix);
+    TEST(test_unary_minus_of_negative);
 #ifdef USE_MPFR
     TEST(test_mpfr_display_digits);
 #endif

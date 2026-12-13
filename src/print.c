@@ -127,6 +127,7 @@ void  mth_out_pop(FILE* prev) { g_print_sink = prev; }
 #define putchar(c)  putc((c), MTH_POUT)
 
 static void print_standard(Expr* e, int parent_prec);
+static void print_after_unary_minus(Expr* e, int parent_prec);
 static void print_series_data(Expr* e, int parent_prec);
 static bool print_plus_spliced_series(Expr* e);
 static void print_tex(Expr* e, int parent_prec);
@@ -2058,7 +2059,8 @@ static void print_standard_impl(Expr* e, int parent_prec) {
             if (den_count == 0) {
                 for (size_t i = 0; i < num_count; i++) {
                     if (i > 0) printf(" ");
-                    print_standard(num_args[i], 4500);
+                    if (i == 0 && flipped_sign) print_after_unary_minus(num_args[i], 4500);
+                    else print_standard(num_args[i], 4500);
                 }
             } else {
                 Expr* num = NULL;
@@ -2080,7 +2082,8 @@ static void print_standard_impl(Expr* e, int parent_prec) {
                     free(dc);
                 }
                 
-                print_standard(num, 5000);
+                if (flipped_sign) print_after_unary_minus(num, 5000);
+                else print_standard(num, 5000);
                 printf("/");
                 /* 5001: the right operand of a left-associative `/` (see the
                  * Power branch) -- a quotient-valued denominator factor must
@@ -2709,6 +2712,25 @@ static char* str_capture_finish(StrCapture* c) {
     fclose(c->f);          /* flushes; finalises buf/len, NUL-terminated */
     return c->buf;
 #endif
+}
+
+/* Print `e`, the factor that follows a unary minus the Times branch has just
+ * emitted.  A factor whose own text begins with '-' (a negative number, or a
+ * nested Times[-1, ...] in a held form such as Hold[-(-a)]) is parenthesised:
+ * written bare, the two signs would join into "--", which reads back as the
+ * Decrement operator.  The factor is rendered once into a capture buffer to
+ * learn its first character, then copied out. */
+static void print_after_unary_minus(Expr* e, int parent_prec) {
+    StrCapture* c = str_capture_open();
+    if (!c) { print_standard(e, parent_prec); return; }
+    FILE* prev = mth_out_push(c->f);
+    print_standard(e, parent_prec);
+    mth_out_pop(prev);
+    char* s = str_capture_finish(c);
+    if (!s) return;
+    if (s[0] == '-') printf("(%s)", s);
+    else fputs(s, MTH_POUT);
+    free(s);
 }
 
 /* See print.h.  The mark is taken where a non-local exit can land
