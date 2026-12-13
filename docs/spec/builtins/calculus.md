@@ -5318,6 +5318,12 @@ sections 9 to 15).
 **Presentation (unreleased: Trager presentation).** The verified answer of the radical
 engine goes through a last pass, `presentLogs` (LogToArcTan.m). Each step is an identity
 up to a constant, and the result is kept only when it is no larger and verifies again.
+- *Cubic residue fields (unreleased, review R3 D09).* A RootSum over an irreducible rational
+  cubic is written out: Cardano's real root (formal radicals while the candidate is built) and
+  the complex pair for one real root, Viete's `2 Sqrt[-P/3] Cos[(phi - 2 Pi j)/3]` for three
+  (`cubicRoots`, RootSumPresent.m). The logarithmic-derivative screen's answers go through the
+  same presentation, and a RootSum-free real form is kept whatever its size. A quartic residue
+  polynomial with two real roots is still left as a RootSum.
 - *Coefficients (unreleased, review R3 D12).* At the outermost entry the answer is written as
   its algebraic part plus Sum c_i h_i over its transcendental atoms, each x-free coefficient in
   its smallest exact form (`tidyCoefficients`), kept when smaller and verified:

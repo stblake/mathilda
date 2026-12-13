@@ -36,8 +36,9 @@ static void test_explicit_roots(void) {
             " Length[rs] === 4 && AllTrue[rs, PossibleZeroQ[#^4 - 6 #^2 + 7] &]]");
     TR_TRUE("With[{rs = RootSumPresent`ExplicitRoots[z^6 + 1/12, z]},"
             " Length[rs] === 6 && AllTrue[rs, PossibleZeroQ[#^6 + 1/12] &]]");
-    /* a cubic that is not a binomial has no root in this shape */
-    TR_TRUE("RootSumPresent`ExplicitRoots[z^3 - z - 1, z] === None");
+    /* a cubic that is not a binomial: Cardano's roots (review R3 D09; it had none) */
+    TR_TRUE("With[{rs = RootSumPresent`ExplicitRoots[z^3 - z - 1, z]},"
+            " Length[rs] === 3 && Max[Abs[N[rs^3 - rs - 1, 30]]] < 10^-25]");
     /* a symbolic parameter: a binomial gets one formal radical; a
      * biquadratic is written +-Sqrt[(-c2 +- s)/(2 c4)], s^2 its discriminant
      * (Trager parameters round 3: any choice of the square roots gives the

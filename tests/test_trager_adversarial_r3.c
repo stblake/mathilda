@@ -219,6 +219,24 @@ static void test_d12(void) {
     TR_TRUE("Abs[NIntegrate[x^4 (x^2 - 1)^(1/4)/(3 x^4 - 4), {x, 2, 3}] - 0.5229221456665423] < 10^-8");
 }
 
+/* D09: cubic residue fields stayed RootSums.  The log-derivative screen
+ * left a RootSum over a cubic unpresented, and ExplicitRoots had no roots for
+ * a general cubic; now Cardano (one real root) and Viete's angle (three real
+ * roots) write it out, and a RootSum-free real form is kept whatever its size. */
+static void test_d09(void) {
+    char* r = tr_eval(
+        "r3D9[F_, f_] := FreeQ[F, RootSum | Integrate | Complex] && TrueQ[PossibleZeroQ[D[F, x] - f]]; True");
+    free(r);
+    TR_TRUE("Module[{f = (2 + 6 x^2 + 12 x (x + x^3)^(2/3))/(2 (x + x^3)^(2/3) + x^6 (x + x^3)^(2/3) + 3 x^4 (x + x^3)"
+            " + 3 x^2 (x + x^3)^(4/3) + (x + x^3)^(5/3))}, r3D9[Integrate[f, x, Method -> \"Trager\"], f]]");
+    TR_TRUE("Module[{f = D[RootSum[#^3 - # - 1 &, # Log[Sqrt[x^3 + 1] + #] &], x]}, r3D9[Integrate[f, x, Method -> \"Trager\"], f]]");
+    TR_TRUE("Module[{f = D[RootSum[#^3 - 3 # - 1 &, # Log[Sqrt[x^3 + 1] + #] &], x]}, r3D9[Integrate[f, x, Method -> \"Trager\"], f]]");
+    /* the roots themselves: Cardano's real root, and the angles */
+    TR_TRUE("With[{r = RootSumPresent`ExplicitRoots[z^3 - z - 1, z]}, Length[r] === 3 && Max[Abs[N[r^3 - r - 1, 30]]] < 10^-25 &&"
+            " Min[Abs[N[{r[[1]] - r[[2]], r[[2]] - r[[3]], r[[1]] - r[[3]]}, 20]]] > 1/10 && Count[N[r], _Real] === 1]");
+    TR_TRUE("With[{r = RootSumPresent`ExplicitRoots[z^3 - 3 z - 1, z]}, FreeQ[r, Complex] && Max[Abs[N[r^3 - 3 r - 1, 30]]] < 10^-25]");
+}
+
 #define R3_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -235,6 +253,7 @@ int main(int argc, char** argv) {
     R3_GROUP("d05", test_d05);
     R3_GROUP("d06", test_d06);
     R3_GROUP("d07", test_d07);
+    R3_GROUP("d09", test_d09);
     R3_GROUP("d12", test_d12);
     printf("trager_adversarial_r3 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;

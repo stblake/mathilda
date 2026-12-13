@@ -228,6 +228,12 @@ behaviour for x/(1 + x^3)^(2/3).
 
 ## D09 (RootSum where a real form exists). Cubic residue fields stay RootSums, even pure cubes
 
+**Status: fixed for cubics (d09).** The screen's `ldPresent` now presents RootSums of any degree
+and keeps a RootSum-free real form whatever its size; `ExplicitRoots` writes rational cubics out
+(Cardano's real root with formal radicals for one real root, Viete's angles for three). x^3 + 2,
+c^3 - c - 1 and c^3 - 3c - 1 are real forms, verified. The quartic c^4 + c - 1 (two real roots) is
+still a RootSum (no Ferrari resolvent).
+
 The integrand is the sum over roots c of p of c d/dx Log[A + c] (rs.m), elementary by construction.
 Every answer below verifies:
 ```

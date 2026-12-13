@@ -463,6 +463,7 @@ ExplicitRoots[p_, z_Symbol, v_Integer] := Module[{e, k, cl, d, ws, rs},
   If[v =!= 1, Return[$Failed]];
   If[e === 1, Return[{-Coefficient[p, z, 0]/Coefficient[p, z, 1]}]];
   k = GCD @@ (First /@ Select[Transpose[{Range[0, e], CoefficientList[p, z]}], #[[2]] =!= 0 &]);
+  If[e === 3 && AllTrue[CoefficientList[p, z], rationalQ] && k === 1, Return[cubicRoots[p, z]]];
   If[e/k > 2, Return[If[e/k <= 4 && k <= 2 && AllTrue[CoefficientList[p, z], rationalQ], abelianRoots[p, z, k], None]]];
   cl = CoefficientList[p, z][[1 ;; -1 ;; k]];   (* p as a polynomial in w = z^k *)
   ws = If[Length[cl] === 2, {-cl[[1]]/cl[[2]]},
@@ -497,6 +498,43 @@ ExplicitRoots[p_, z_Symbol, v_Integer] := Module[{e, k, cl, d, ws, rs},
   (* radicals, rootMaxLeaves[] bounds the constant beside them).  A trigRoot  *)
   (* counts by its modulus: its angle is one atom of each Cos and Sin         *)
   If[!FreeQ[rs, None] || Max[LeafCount /@ (rs /. trigRoot[r_, __] :> r)] > If[ListQ[$radicals], 2, 1] rootMaxLeaves[], None, rs]];
+
+(* ---- the roots of an irreducible cubic over Q (TRAGER_ADVERSARIAL_R3 D09) - *)
+(* p = a z^3 + b z^2 + c z + d, z = t - b/(3 a): t^3 + P t + Q = 0, and its     *)
+(* discriminant's sign decides.  D = (Q/2)^2 + (P/3)^3 > 0: one real root,     *)
+(* Cardano's u + v with u^3 = -Q/2 + Sqrt[D] taken real (the real cube root,    *)
+(* written Sign[w] Abs[w]^(1/3): a principal cube root of a negative number is  *)
+(* complex) and v = -P/(3 u), the complex pair -(u + v)/2 +- I Sqrt[3] (u - v)/2.*)
+(* D < 0, the casus irreducibilis: three real roots and no real radical form;   *)
+(* t_j = 2 Sqrt[-P/3] Cos[(phi - 2 Pi j)/3], phi = ArcCos[(3 Q/(2 P)) Sqrt[-3/P]] *)
+(* (Viete), real constants the real form keeps as atoms.  The RootSum over     *)
+(* c^3 - c - 1 (one real root) and c^3 - 3 c - 1 (three) are then sums of        *)
+(* explicit logarithms, verified as every candidate is.  None when the root    *)
+(* signs cannot be read.                                                       *)
+cubicRoots[p_, z_Symbol] := Module[{cl = CoefficientList[p, z], a, b, c, d, P, Q, D0, w, sw, u, v, sh, ph, rr, sD},
+  {d, c, b, a} = cl;
+  P = Together[(3 a c - b^2)/(3 a^2)]; Q = Together[(2 b^3 - 9 a b c + 27 a^2 d)/(27 a^3)];
+  sh = -b/(3 a);
+  D0 = Together[(Q/2)^2 + (P/3)^3];
+  Which[
+    D0 > 0,
+      (* Sqrt[D] and the real cube root are formal symbols when the candidate
+         is built formally (the expansion over Cardano's nested radicals ran
+         past two minutes); v = -P/(3 u) = 9 u^2 (-Q/2 - Sqrt[D])/P^2, from
+         w (-Q/2 - Sqrt[D]) = -P^3/27, polynomial in the formal symbols *)
+      sw = realSign[-Q/2 + Sqrt[D0]];
+      If[sw === None || sw[[1]] === 0, Return[None, Module]];
+      sD = sqrtConst[D0];
+      w = Expand[sw[[1]] (-Q/2 + sD)];
+      u = sw[[1]] If[ListQ[$radicals] && TrueQ[$formal] && !rationalQ[w], formalRadical[w, 3], tidyConst[w^(1/3)]];
+      v = If[P === 0, 0, Expand[9 u^2 (-Q/2 - sD)/P^2]];
+      With[{s3 = sqrtConst[3]},
+        {Expand[u + v + sh], Expand[-(u + v)/2 + sh + I s3 (u - v)/2], Expand[-(u + v)/2 + sh - I s3 (u - v)/2]}],
+    D0 < 0 && P < 0,
+      ph = ArcCos[Together[(3 Q/(2 P)) Sqrt[-3/P]]];
+      rr = tidyConst[2 Sqrt[-P/3]];
+      Table[rr Cos[(ph - 2 Pi j)/3] + sh, {j, 0, 2}],
+    True, None]];
 
 (* ---- the casus irreducibilis: k-th roots of a complex number, k odd ------ *)
 (* A root w = A + I B (A, B rational, B != 0) of c2 w^2 + c1 w + c0 in w = z^k, *)

@@ -7274,7 +7274,7 @@ add_test(NAME trager_param_round6_speed_tests COMMAND trager_param_round6_tests 
 add_executable(trager_adversarial_r3_tests test_trager_adversarial_r3.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_adversarial_r3_tests PRIVATE ../src)
 add_test(NAME trager_adversarial_r3_tests COMMAND trager_adversarial_r3_tests d01)
-foreach(r3g d02 d03 d04 d05 d06 d07 d12)
+foreach(r3g d02 d03 d04 d05 d06 d07 d09 d12)
   add_test(NAME trager_adversarial_r3_${r3g}_tests COMMAND trager_adversarial_r3_tests ${r3g})
 endforeach()
 add_executable(trager_presentation_tests test_trager_presentation.c $<TARGET_OBJECTS:mathilda_common>)

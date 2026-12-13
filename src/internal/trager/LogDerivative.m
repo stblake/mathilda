@@ -184,12 +184,16 @@ logDerivativeRecombine[f_, F_, x_Symbol] := Module[{terms, A, T, g, T2, F2},
   A + ldPresent[f - D[A, x], T2[[2]], x]];
 tragerOption["LogDerivativeRecombineMinLeaves"] = 60;
 
-ldPresent::usage ="ldPresent[f, F, x] is the screen's verified answer F as presented: a RootSum over a quadratic (whose roots are explicit) goes through the shared presentation (presentable: real form, ArcTan), and so does an answer with complex numbers; a RootSum over an irreducible polynomial of degree 3 or more is left as it is -- the presentation would expand it over its splitting field (radicals of a cubic, nothing at all for a quintic). The presented form is kept when it is not much larger (every presentation pass verifies its own result).";
+ldPresent::usage ="ldPresent[f, F, x] is the screen's verified answer F as presented: an answer with a RootSum or complex numbers goes through the shared presentation (presentable: explicit roots, real form, ArcTan continuity), which writes a RootSum out where its roots have a radical or trigonometric form (quadratics, binomials, cubics) and leaves it otherwise. A presented form free of RootSum and of I is kept whatever its size (a real answer beats a RootSum); another one when it is not much larger (every presentation pass verifies its own result).";
 ldPresent[f_, F_, x_Symbol] := Module[{G},
-  If[FreeQ[F, Complex] && FreeQ[F, RootSum[q_Function, _] /; ldQuadraticQ[q]], Return[F, Module]];
-  If[!FreeQ[F, RootSum[q_Function, _] /; !ldQuadraticQ[q]], Return[F, Module]];
-  G = Quiet[Internal`CPUTimeConstrained[presentable[f, F, x], tragerOption["RealFormTime"], F]];
-  If[G =!= F && FreeQ[G, $Failed | $Aborted] && LeafCount[G] <= 4 LeafCount[F] + 40, G, F]];
+  If[FreeQ[F, Complex] && FreeQ[F, RootSum], Return[F, Module]];
+  G = Quiet[Internal`CPUTimeConstrained[presentable[f, F, x], 2 tragerOption["RealFormTime"], F]];
+  Which[
+    G === F || !FreeQ[G, $Failed | $Aborted], F,
+    (* the cubic residue fields of TRAGER_ADVERSARIAL_R3 D09: a real form, larger *)
+    FreeQ[G, RootSum | Complex] && !FreeQ[F, RootSum | Complex], G,
+    LeafCount[G] <= 4 LeafCount[F] + 40, G,
+    True, F]];
 
 ldQuadraticQ::usage = "ldQuadraticQ[q] is True when the pure function q is a polynomial of degree 2 in its argument.";
 ldQuadraticQ[q_Function] := With[{s = Unique["Trager`Private`lds"]}, Exponent[q[s], s] === 2];
