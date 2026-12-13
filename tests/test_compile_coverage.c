@@ -73,6 +73,8 @@ static const Gap KNOWN_GAPS[] = {
     { "DigitSum",             "exact integer semantics; not a double kernel" },
     { "ReIm",                 "returns a list, not one machine number" },
     { "QuotientRemainder",    "returns a list, not one machine number" },
+    { "Subfactorial",         "exact integer semantics (a Real stays unevaluated); int64 kernel" },
+    { "SphericalHarmonicY",   "evaluates to an explicit trigonometric expression, not a kernel" },
     /* (c) no machine kernel ON PURPOSE, because the correct machine answer is
      * not a real number over the range callers actually use. */
     /* (d) special functions with a numeric path but no Compile[] lowering
@@ -83,6 +85,8 @@ static const Gap KNOWN_GAPS[] = {
     { "BarnesG",              "evaluates on reals; no machine kernel yet" },
     { "Hyperfactorial",       "evaluates on reals; no machine kernel yet" },
     { "Factorial2",           "evaluates on reals; no machine kernel yet" },
+    { "CatalanNumber",        "evaluates on reals (Gamma continuation); its kernel is int64-only, "
+                              "and a real arm would turn the compiled Integer result Real" },
 };
 static const size_t NGAPS = sizeof KNOWN_GAPS / sizeof KNOWN_GAPS[0];
 
