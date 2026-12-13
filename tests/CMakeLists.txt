@@ -683,6 +683,7 @@ set(COMMON_SRC
     ../src/special_functions/zetazero.c
     ../src/special_functions/airyzero.c
     ../src/special_functions/mathieu_char.c
+    ../src/special_functions/mathieu_exponent.c
     ../src/poly/countroots.c
     ../src/power.c
     ../src/funcprog.c
@@ -4923,6 +4924,10 @@ add_test(NAME weierstrass_tests COMMAND weierstrass_tests)
 add_executable(mathieu_tests test_mathieu.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(mathieu_tests PRIVATE ../src)
 add_test(NAME mathieu_tests COMMAND mathieu_tests)
+
+add_executable(mathieu_exponent_tests test_mathieu_exponent.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(mathieu_exponent_tests PRIVATE ../src)
+add_test(NAME mathieu_exponent_tests COMMAND mathieu_exponent_tests)
 
 add_executable(special_zeros_tests test_special_zeros.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(special_zeros_tests PRIVATE ../src)

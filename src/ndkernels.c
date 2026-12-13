@@ -62,6 +62,7 @@
 #include "special_functions/riemannr.h"      /* RiemannR unary kernel */
 #include "special_functions/besseljzero.h"   /* BesselJZero binary kernel */
 #include "special_functions/mathieu_char.h"  /* MathieuCharacteristicA/B kernels */
+#include "special_functions/mathieu_exponent.h" /* MathieuCharacteristicExponent */
 #include "special_functions/riemann_siegel.h" /* RiemannSiegelZ / Theta unary kernels */
 #include "special_functions/stieltjesgamma.h" /* sf_machine_stieltjes */
 #include "special_functions/carlsonrf.h"      /* sf_machine_carlson_rf */
@@ -1010,6 +1011,14 @@ NDK_BIN2(BesselJZero,       sf_bessel_j_zero_r) /* BesselJZero[n, k]: real n, in
 NDK_BIN2(BesselYZero,       sf_bessel_y_zero_r) /* BesselYZero[n, k]: real n >= 0 */
 NDK_BIN2(MathieuCharacteristicA, sf_mathieu_char_a_r) /* real r, real q */
 NDK_BIN2(MathieuCharacteristicB, sf_mathieu_char_b_r)
+/* MathieuCharacteristicExponent[a, q]: complex in both slots, and a real pair
+ * leaves the reals in an instability band (r + I t), so not real-closed. */
+static bool ndk_MathieuCharacteristicExponent_c(double are, double aim, double bre, double bim,
+                                                double* rr, double* ri) {
+    return sf_mathieu_exponent(are, aim, bre, bim, rr, ri);
+}
+static const NDBinaryKernel NDKB_MathieuCharacteristicExponent =
+    { ndk_MathieuCharacteristicExponent_c, false, NULL, NULL, false, NULL, NULL };
 #undef NDK_BIN2
 
 /* PolyLog[s, z]: written out because it has a machine COMPLEX arm. A wholly
@@ -1582,6 +1591,7 @@ void ndkernels_init(void) {
     REG_B(BesselYZero, NDKB_BesselYZero); /* real n >= 0, integer-valued k */
     REG_B(MathieuCharacteristicA, NDKB_MathieuCharacteristicA); /* sf_mathieu_char_r */
     REG_B(MathieuCharacteristicB, NDKB_MathieuCharacteristicB);
+    REG_B(MathieuCharacteristicExponent, NDKB_MathieuCharacteristicExponent); /* sf_mathieu_exponent */
 
     /* Exponential-integral family (sf_machine.c) + two already-existing
      * double algorithms that were simply never registered. */

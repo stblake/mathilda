@@ -1147,6 +1147,7 @@ void core_init(void) {
     void zetazero_init(void);       zetazero_init();
     void airyzero_init(void);       airyzero_init();
     void mathieu_char_init(void);   mathieu_char_init();
+    void mathieu_exponent_init(void); mathieu_exponent_init();
     void countroots_init(void);     countroots_init();
     fibonacci_init();
     lucas_init();

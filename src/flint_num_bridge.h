@@ -265,6 +265,9 @@ Expr* flint_num_kelvin(const Expr* nu, const Expr* z, int which);
  * special_functions/mathieu_arb.c, run inside the precision ladder. NULL when
  * the kernel cannot answer (no machine plan, degenerate normalization). */
 Expr* flint_num_mathieu(const Expr* a, const Expr* q, const Expr* z, int odd, int deriv);
+/* MathieuCharacteristicExponent[a, q] at arbitrary precision (the Taylor
+ * monodromy of special_functions/mathieu_exponent.c in arb, in the ladder). */
+Expr* flint_num_mathieu_exponent(const Expr* a, const Expr* q);
 
 /* Hypergeometric2F1[a, b, c, z] at arbitrary precision (acb_hypgeom_2f1, with
  * its transformations near z = 1). Used by HypergeometricPFQ's MPFR path. */

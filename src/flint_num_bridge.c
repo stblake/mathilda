@@ -31,6 +31,7 @@
 #include <flint/acb.h>
 #include <flint/acb_dirichlet.h>
 #include "special_functions/mathieu_arb.h"   /* mathieu_acb */
+#include "special_functions/mathieu_exponent.h"  /* mathieu_exponent_acb */
 #include "special_functions/weierstrass.h"   /* sf_wp_normalize */
 #include "special_functions/appell.h"        /* appell_acb */
 #include <flint/dirichlet.h>
@@ -3308,6 +3309,11 @@ Expr* flint_num_mathieu(const Expr* a, const Expr* q, const Expr* z, int odd, in
                    : (deriv ? nb_mathieu_cp : nb_mathieu_c);
     return nb_eval3(a, q, z, f);
 }
+/* MathieuCharacteristicExponent[a, q]: the kernel reports the difference of
+ * two working precisions as its radius, which is what this ladder climbs on. */
+Expr* flint_num_mathieu_exponent(const Expr* a, const Expr* q) {
+    return nb_eval2(a, q, mathieu_exponent_acb);
+}
 
 static void nb_struve_h(acb_t r, const acb_t nu, const acb_t z, slong prec) {
     nb_struve_hl(r, nu, z, 0, prec);
@@ -5824,6 +5830,9 @@ Expr* flint_num_kelvin(const Expr* nu, const Expr* z, int which) {
 }
 Expr* flint_num_mathieu(const Expr* a, const Expr* q, const Expr* z, int odd, int deriv) {
     (void)a; (void)q; (void)z; (void)odd; (void)deriv; return NULL;
+}
+Expr* flint_num_mathieu_exponent(const Expr* a, const Expr* q) {
+    (void)a; (void)q; return NULL;
 }
 Expr* flint_num_hyp2f1(const Expr* a, const Expr* b, const Expr* c, const Expr* z) {
     (void)a; (void)b; (void)c; (void)z; return NULL;

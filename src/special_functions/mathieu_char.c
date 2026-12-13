@@ -254,6 +254,37 @@ bool sf_mathieu_char_match(double a, double q, int* odd, int64_t* r) {
     return true;
 }
 
+/* How many characteristic values a_r(q) (r >= 0) and b_r(q) (r >= 1) lie
+ * strictly below a, for real q: the sum of the Sturm counts of the four
+ * integer-class matrices. Their union is the band structure of the stability
+ * chart (a_0 < b_1 < a_1 < b_2 < ... for q > 0, the same set for -q), so the
+ * count names the band of a: 2r for the instability band below a_r
+ * (exponent r + i t), 2r + 1 for the stability band (a_r, b_{r+1}) (exponent
+ * in (r, r + 1)). -1 on a non-finite input, or a size beyond the truncation
+ * limit. Used by MathieuCharacteristicExponent (mathieu_exponent.c). */
+int64_t sf_mathieu_char_count_below(double a, double q) {
+    if (!isfinite(a) || !isfinite(q)) return -1;
+    double s = sqrt(fabs(a)) + 2.0;
+    int64_t K = mc_size(s, fabs(q), 53);
+    if (K < 0) return -1;
+    static const int classes[4] = { MC_A_EVEN, MC_A_ODD, MC_B_ODD, MC_B_EVEN };
+    int64_t total = 0;
+    for (int ci = 0; ci < 4; ci++) {
+        double *d, *e2;
+        int64_t n = mc_build_d(classes[ci], 0.0, q, K, &d, &e2);
+        if (n < 0) return -1;
+        double emax = 0.0;
+        for (int64_t i = 0; i + 1 < n; i++) if (e2[i] > emax) emax = e2[i];
+        double pivmin = DBL_MIN * (emax > 1.0 ? emax : 1.0);
+        int64_t c = mc_count_d(d, e2, n, a, pivmin);
+        free(d); free(e2);
+        /* every eigenvalue counted: the truncation must reach past a */
+        if (c + 2 >= n) return -1;
+        total += c;
+    }
+    return total;
+}
+
 bool sf_mathieu_char_a_r(double r, double q, double* out) { return sf_mathieu_char_r(0, r, q, out); }
 bool sf_mathieu_char_b_r(double r, double q, double* out) { return sf_mathieu_char_r(1, r, q, out); }
 

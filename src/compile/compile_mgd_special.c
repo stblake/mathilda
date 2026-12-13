@@ -164,6 +164,7 @@ static const MgdSpecialEntry g_table[] = {
     { "MathieuCPrime",          3, 3, RC_ },
     { "MathieuCharacteristicA", 2, 2, R_  },
     { "MathieuCharacteristicB", 2, 2, R_  },
+    { "MathieuCharacteristicExponent", 2, 2, RCO_ },  /* r + I t for real a, q */
     { "MathieuS",               3, 3, RC_ },
     { "MathieuSPrime",          3, 3, RC_ },
     { "MeijerG",                3, 4, RC_ },   /* literal parameter Lists */

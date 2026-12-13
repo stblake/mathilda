@@ -4729,6 +4729,78 @@ A sub-machine arbitrary-precision q keeps its precision (Precision[MathieuCharac
 
 A non-integer arbitrary-precision order within 2^-53 of an integer n is classified and seeded from the neighbouring double on its side: the value tends to a_n from above and to b_n from below (MathieuCharacteristicB[2.00000000000000000001`30, 1.`30] = a_2(1)).
 
+## MathieuCharacteristicExponent
+
+`MathieuCharacteristicExponent[a, q]` is the characteristic (Floquet) exponent
+`nu` of Mathieu's equation `y'' + (a - 2 q cos 2z) y = 0`: the Floquet
+solutions are `e^{i nu z} P(z)` with `P` of period `π`, and
+`Cos[Pi nu] = y1(Pi)` for the even solution with `y1(0) = 1`, `y1'(0) = 0`.
+The multiplier fixes `nu` only up to `nu -> -nu`, `nu -> nu + 2k`; the
+representative returned is:
+
+- **`q = 0`**: `Sqrt[a]`, exactly and for any `a`
+  (`MathieuCharacteristicExponent[x^2, 0] = Sqrt[x^2]`, `[-4, 0] = 2 I`).
+  Other exact arguments stay unevaluated; `N` evaluates them.
+- **Real `a`, real `q`: the band rule.** With `N` the number of characteristic
+  values `a_r(q)`, `b_r(q)` below `a` (the band of `a` in the stability chart):
+  `N = 2r + 1` (a stability band `(a_r, b_{r+1})`) gives a real `nu` in
+  `(r, r + 1)`, with `MathieuCharacteristicA[nu, q] == a`; `N = 2r` (an
+  instability band) gives `r + I t`, `t > 0` for `q > 0` and `t < 0` for
+  `q < 0`. The real part is the rotation number: continuous and nondecreasing in
+  `a`. At a band edge `nu` is the integer `r`, up to the square-root
+  conditioning there (`~1e-8` at machine precision).
+- **Complex `a` or `q`**: the equivalent exponent nearest `Sqrt[a]`, negated
+  when its real part is negative; a tie (`Sqrt[a]` an integer) goes to the
+  larger real part.
+
+```
+In[1]:= MathieuCharacteristicExponent[2., 1.]
+Out[1]= 1.21658
+In[2]:= MathieuCharacteristicExponent[1., 1.]
+Out[2]= 1. + 0.453454 I
+In[3]:= MathieuCharacteristicExponent[-1., -1.]
+Out[3]= 0. - 0.844246 I
+In[4]:= N[MathieuCharacteristicExponent[2, 1], 30]
+Out[4]= 1.21657625654787725170779212017
+In[5]:= MathieuCharacteristicExponent[2. + I, 1.]
+Out[5]= 1.41003 + 0.434455 I
+```
+
+- **Differences from the reference.** The reference agrees with the band rule
+  on most real points, but its representative is not monotone inside a
+  stability band: `(2, 5)` gives `0.4295` (= `2 - nu`, outside the band
+  `(1, 2)` that holds `a`), `(3, 3)` gives `2.3623` between `1.4195` at
+  `a = 2.75` and `1.8995` at `a = 3.25`. At a large `q` its real part in an
+  instability band sometimes trails the band index by 2 (`(1, 100)` gives
+  `3 + 5.104 I`, band 5), and at `(1, 1000)` its imaginary part is off by
+  `1.6e-5` from its own `NDSolve` monodromy. These are equivalent exponents
+  that fail `MathieuCharacteristicA[nu, q] == a`. For complex arguments with
+  `Re q < 0` the reference sometimes returns the conjugate of the correct
+  exponent: at `(-3 + I, -1)` it gives `0.2995 - 1.7230 I`, whose `Cos[Pi nu]`
+  is the conjugate of `y1(Pi)`. `Cos[Pi nu]` is even in `q`, so Mathilda
+  returns the value for `(-3 + I, 1)`, `0.2995 + 1.7230 I`.
+- **Method.** A high-order Taylor integration of the equation over a half period
+  (step `h sqrt(|a| + 2|q|) <= 1.5`). It yields `P1 = y1 y2'` and
+  `P2 = -y1' y2` at `π/2`, which equal `cos^2(π nu/2)` and `sin^2(π nu/2)`.
+  Both are products, so there is no `acos` cancellation near `Cos[Pi nu] = +-1`.
+  In a stability band `nu` comes from `atan2(sqrt P2, sqrt P1)`. In an
+  instability band `sinh^2(π t/2)` is `-P2` or `-P1`. The band count comes from
+  the Sturm counts of the `MathieuCharacteristicA`/`B` matrices
+  (`sf_mathieu_char_count_below`).
+  - **Machine.** `sf_mathieu_exponent` in complex doubles is the one helper
+    behind the scalar path, the packed / `NDArray` map and `Compile[]`
+    (`CompileDiagnostics[{{v, _Real, 1}}, MathieuCharacteristicExponent[v, 3.]]`
+    compiles), so all of them agree bit for bit. A real array gives a complex
+    result when any element lies in an instability band.
+  - **Arbitrary precision.** The same integration in arb, at two working
+    precisions. Their difference is the radius the precision ladder reads.
+    `WorkingPrecision -> 30` compiles through the generic special-function
+    opcode.
+  - **Range.** The machine and arb kernels decline beyond
+    `sqrt(|a| + 2|q|) = 2 10^4`, where the call stays unevaluated.
+
+Attributes: `Listable`, `NumericFunction`, `Protected`.
+
 ## MathieuS and MathieuSPrime
 
 `MathieuS[a, q, z]` gives the odd Mathieu function with characteristic value `a`
