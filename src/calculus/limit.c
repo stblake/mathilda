@@ -515,7 +515,8 @@ static Expr* rewrite_hyperbolic_to_exp(Expr* e) {
             Expr* den = mk_fn2("Plus", ez2, enz2);
             return mk_fn2("Times", num, mk_fn2("Power", den, mk_int(-1)));
         }
-        expr_free(z);
+        /* other unary heads keep the rewritten argument (no 2^depth rework) */
+        return expr_new_function(expr_copy(e->data.function.head), (Expr*[]){ z }, 1);
     }
 
     Expr* head = rewrite_hyperbolic_to_exp(e->data.function.head);
@@ -579,7 +580,11 @@ static Expr* rewrite_reciprocal_trig(Expr* e) {
                                mk_fn2("Power", mk_fn1("Cosh", z), mk_int(-1)));
             return r;
         }
-        expr_free(z);
+        /* Any other unary head: keep the rewritten argument.  Freeing it and
+         * falling through to the generic recursion rewrote the argument a
+         * second time at every level -- 2^depth work, so Limit[Nest[Sin, x,
+         * 50], x -> 0] never finished. */
+        return expr_new_function(expr_copy(e->data.function.head), (Expr*[]){ z }, 1);
     }
 
     /* Generic recursion: rebuild the function node with rewritten children. */
@@ -730,6 +735,8 @@ static bool is_imaginary_direction(Expr* e) {
  * Returns true on success; false for an unrecognised / symbolic value.    */
 static bool parse_direction(Expr* dir, int* out) {
     if (!dir) { *out = LIMIT_DIR_TWOSIDED; return true; }
+    /* Direction -> Automatic is the default: the same as no Direction. */
+    if (is_sym(dir, "Automatic")) { *out = LIMIT_DIR_TWOSIDED; return true; }
     if (is_sym(dir, "Reals"))     { *out = LIMIT_DIR_REALS;     return true; }
     if (is_sym(dir, "TwoSided"))  { *out = LIMIT_DIR_TWOSIDED;  return true; }
     if (is_sym(dir, "Complexes")) { *out = LIMIT_DIR_COMPLEX;   return true; }
@@ -1237,9 +1244,57 @@ static bool has_hidden_zero_denominator_at(Expr* e, LimitCtx* ctx) {
     return false;
 }
 
+/* True when f holds a head that jumps at a FINITE argument value on the real
+ * line and its argument takes that value at the point: ArcCot[g] and
+ * ArcCoth[g] with g -> 0 (ArcCot[0+] = Pi/2, ArcCot[0-] = -Pi/2: the cut
+ * [-I, I] crosses the real axis there), ArcTan[a, b] with b -> 0 and a(point)
+ * <= 0 (the angle jumps from Pi to -Pi), Arg[g] with g(point) <= 0.  The
+ * evaluator folds the substituted node to its one value at the jump
+ * (ArcCot[0] = Pi/2), so substitution must not run: Limit[ArcCot[x], x -> 0,
+ * Direction -> 1] was Pi/2, its value from above.  Heads whose cut values
+ * diverge or whose jump needs a complex approach (Log, Sqrt at a negative
+ * real) are left to the divergent-argument and branch-cut-side layers. */
+static bool has_real_jump_at(Expr* e, LimitCtx* ctx) {
+    if (!e || e->type != EXPR_FUNCTION || free_of(e, ctx->x)) return false;
+    size_t n = e->data.function.arg_count;
+    if ((head_is(e, SYM_ArcCot) || head_is(e, SYM_ArcCoth) || head_is(e, SYM_Arg)) &&
+        n == 1 && !free_of(e->data.function.args[0], ctx->x)) {
+        Expr* g0 = subst_eval(e->data.function.args[0], ctx->x, ctx->point);
+        bool jump;
+        if (head_is(e, SYM_Arg)) {
+            Expr* c = simp(mk_fn1("Quiet", mk_fn2("Refine",
+                              mk_fn2("LessEqual", expr_copy(g0), mk_int(0)),
+                              mk_sym("$Assumptions"))));
+            jump = c && c->type == EXPR_SYMBOL && c->data.symbol.name == SYM_True;
+            if (c) expr_free(c);
+        } else {
+            jump = g0 && is_lit_zero(g0);
+        }
+        if (g0) expr_free(g0);
+        if (jump) return true;
+    }
+    if (head_is(e, SYM_ArcTan) && n == 2 && !free_of(e, ctx->x)) {
+        Expr* b0 = subst_eval(e->data.function.args[1], ctx->x, ctx->point);
+        bool bz = b0 && is_lit_zero(b0);
+        if (b0) expr_free(b0);
+        if (bz) {
+            Expr* a0 = subst_eval(e->data.function.args[0], ctx->x, ctx->point);
+            Expr* c = simp(mk_fn1("Quiet", mk_fn2("Refine",
+                              mk_fn2("Greater", a0, mk_int(0)), mk_sym("$Assumptions"))));
+            bool pos = c && c->type == EXPR_SYMBOL && c->data.symbol.name == SYM_True;
+            if (c) expr_free(c);
+            if (!pos) return true;
+        }
+    }
+    for (size_t i = 0; i < n; i++)
+        if (has_real_jump_at(e->data.function.args[i], ctx)) return true;
+    return false;
+}
+
 static Expr* try_numeric_point_substitution(Expr* f, LimitCtx* ctx) {
     if (!is_numeric_literal_point(ctx->point)) return NULL;
     if (has_undecided_zero_power(f, ctx)) return NULL;
+    if (has_real_jump_at(f, ctx)) return NULL;
 
     /* Refuse when any Power[_, exp] has x in the exponent AND exp diverges
      * at the point. That's the 1^inf / 0^0 / inf^0 indeterminate family
@@ -1293,6 +1348,7 @@ static Expr* try_continuous_substitution(Expr* f, LimitCtx* ctx) {
     /* Refuse exponential-indeterminate shapes; see has_var_in_exponent. */
     if (has_var_in_exponent(f, ctx->x)) return NULL;
     if (has_undecided_zero_power(f, ctx)) return NULL;
+    if (has_real_jump_at(f, ctx)) return NULL;
 
     /* Guard rails. Mathilda's evaluator aggressively folds 0 * ComplexInfinity
      * to 0 and 1/0 to ComplexInfinity, which would produce misleading
@@ -1641,6 +1697,21 @@ static bool series_coefs_mention(Expr* s, Expr* x) {
     return false;
 }
 
+/* s is SeriesData[v, v0, {0, ..., 0}, nmin, nmax, den] with nmax/den > 0: f
+ * is O((x - x0)^(nmax/den)), every computed coefficient literally zero. */
+static bool series_is_zero_positive_order(Expr* s) {
+    if (!head_is(s, SYM_SeriesData) || s->data.function.arg_count != 6) return false;
+    Expr* coefs = s->data.function.args[2];
+    Expr* nmax = s->data.function.args[4];
+    Expr* den = s->data.function.args[5];
+    if (!head_is(coefs, SYM_List) || nmax->type != EXPR_INTEGER ||
+        den->type != EXPR_INTEGER || den->data.integer <= 0 || nmax->data.integer <= 0)
+        return false;
+    for (size_t i = 0; i < coefs->data.function.arg_count; i++)
+        if (!is_lit_zero(coefs->data.function.args[i])) return false;
+    return true;
+}
+
 static Expr* series_probe_limit(Expr* f_use, Expr* x_use, Expr* x0_use,
                                 int effective_dir, LimitCtx* ctx,
                                 Expr* assum, bool* stuck_out, bool* sheeted_out) {
@@ -1661,6 +1732,12 @@ static Expr* series_probe_limit(Expr* f_use, Expr* x_use, Expr* x0_use,
         Expr* s    = simp(call);
         LimitCtx leaf = { x_use, x0_use, effective_dir, ctx->depth, ctx->method, ctx->assume };
         result = read_leading_term_limit(s, &leaf);
+        /* Under a side assumption the expansion is that side's, so an all-zero
+         * series of positive order is the limit 0 (Arg[x] at 0 from above is
+         * O[x]^k).  Without one it may be one sheet's cancellation only
+         * (Log[x^2] - 2 Log[x] vanishes for x > 0 alone), and the reader's
+         * decline stands. */
+        if (!result && assum && series_is_zero_positive_order(s)) result = mk_int(0);
         /* A genuine limit value is free of the expansion variable. If the
          * leading-term reader handed back something that still depends on it
          * -- e.g. the undecidable symbolic exponent in Log[x]/x^s, whose
@@ -1762,9 +1839,18 @@ static Expr* layer2_series(Expr* f, LimitCtx* ctx) {
      * the same on every sheet; re-deriving those re-entered this layer
      * recursively through the per-side probes of every Log-carrying
      * subterm, and limit_tests went from 9 s to over 120 s. */
+    /* An infinite value read off one sheet is the same on every sheet for a
+     * Log (Re -> -Infinity either side), but not for an odd function such as
+     * ArcCsch[x] = Log[2] - Log[x] + ... on x > 0, which is -Infinity from
+     * below: a REAL signed infinity is re-derived when the approach is not
+     * the x > a side (from below, or two-sided where the sides may differ). */
+    bool below_or_two = !y_sym && !is_divergent(ctx->point) &&
+        (ctx->dir == LIMIT_DIR_FROMBELOW || ctx->dir == LIMIT_DIR_TWOSIDED ||
+         ctx->dir == LIMIT_DIR_REALS);
     Expr* sheet_result = NULL;
     if (result && sheeted &&
         (is_indeterminate(result) ||
+         (below_or_two && (is_infinity_sym(result) || is_neg_infinity(result))) ||
          (!is_lit_zero(result) && !is_divergent(result) &&
           contains_imaginary_unit(result)))) {
         sheet_result = result;

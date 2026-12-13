@@ -3077,6 +3077,95 @@ static bool has_infinity(Expr* e) {
  * expression-size blow-up that hits non-trivial heads like ArcCos; tests
  * that truly need more terms should go through a direct kernel path. */
 #define MAX_NAIVE_ORDER 20
+
+/* Does g (an expression in x) vanish at x0?  The probe mutes arithmetic
+ * warnings: a pole in our substitution is not the user's. */
+static bool series_vanishes_at(Expr* g, Expr* x, Expr* x0) {
+    if (expr_free_of(g, x)) return false;
+    arith_warnings_mute_push();
+    Expr* v = eval_and_free(replace_all_of(g, x, x0));
+    arith_warnings_mute_pop();
+    bool z = is_lit_zero(v);
+    expr_free(v);
+    return z;
+}
+
+/* The difference a - b of two relation sides vanishes at x0. */
+static bool series_sides_meet_at(Expr* a, Expr* b, Expr* x, Expr* x0) {
+    Expr* d = mk_plus(expr_copy(a), mk_times(expr_new_integer(-1), expr_copy(b)));
+    bool z = series_vanishes_at(d, x, x0);
+    expr_free(d);
+    return z;
+}
+
+/* Is a condition (of Piecewise / If / Which / Boole) on its boundary at x0,
+ * i.e. do the two sides of one of its relations meet there? */
+static bool series_condition_boundary_at(Expr* c, Expr* x, Expr* x0) {
+    if (!c || c->type != EXPR_FUNCTION || expr_free_of(c, x)) return false;
+    const char* h = c->data.function.head->type == EXPR_SYMBOL
+                        ? c->data.function.head->data.symbol.name : NULL;
+    size_t n = c->data.function.arg_count;
+    if (h == SYM_Less || h == SYM_LessEqual || h == SYM_Greater ||
+        h == SYM_GreaterEqual || h == SYM_Equal || h == SYM_Unequal) {
+        for (size_t i = 0; i + 1 < n; i++)
+            if (series_sides_meet_at(c->data.function.args[i],
+                                     c->data.function.args[i + 1], x, x0)) return true;
+        return false;
+    }
+    if (h == SYM_Inequality) {
+        for (size_t i = 0; i + 2 < n; i += 2)
+            if (series_sides_meet_at(c->data.function.args[i],
+                                     c->data.function.args[i + 2], x, x0)) return true;
+        return false;
+    }
+    for (size_t i = 0; i < n; i++)
+        if (series_condition_boundary_at(c->data.function.args[i], x, x0)) return true;
+    return false;
+}
+
+/* True iff e switches branch AT x0: an Abs / Sign / UnitStep / HeavisideTheta /
+ * Ramp argument vanishing there, a Max / Min whose arguments meet there, or a
+ * Piecewise / If / Which / Boole condition on its boundary there.  There the
+ * function has no Taylor series -- Piecewise[{{x, x > 0}}, 0] is x on one side
+ * and 0 on the other -- yet Taylor-via-D evaluates every derivative AT x0,
+ * where each branch head picks one value, and built a series from them:
+ * Series[Piecewise[{{x, x > 0}}, 0], {x, 0, 3}] was O[x]^4.  Off its branch
+ * points such a function is locally one branch, and Taylor-via-D is right. */
+static bool series_branch_switch_at(Expr* e, Expr* x, Expr* x0) {
+    if (!e || e->type != EXPR_FUNCTION || expr_free_of(e, x)) return false;
+    const char* h = e->data.function.head->type == EXPR_SYMBOL
+                        ? e->data.function.head->data.symbol.name : NULL;
+    size_t n = e->data.function.arg_count;
+    if (h == SYM_Abs || h == SYM_Sign || h == SYM_UnitStep ||
+        h == SYM_HeavisideTheta || h == SYM_Ramp || h == SYM_Arg) {
+        for (size_t i = 0; i < n; i++)
+            if (series_vanishes_at(e->data.function.args[i], x, x0)) return true;
+    } else if (h == SYM_Max || h == SYM_Min) {
+        for (size_t i = 0; i < n; i++)
+            for (size_t j = i + 1; j < n; j++)
+                if (series_sides_meet_at(e->data.function.args[i],
+                                         e->data.function.args[j], x, x0)) return true;
+    } else if (h == SYM_Piecewise && n >= 1 &&
+               has_symbol_head(e->data.function.args[0], "List")) {
+        Expr* cl = e->data.function.args[0];
+        for (size_t i = 0; i < cl->data.function.arg_count; i++) {
+            Expr* p = cl->data.function.args[i];
+            if (has_symbol_head(p, "List") && p->data.function.arg_count == 2 &&
+                series_condition_boundary_at(p->data.function.args[1], x, x0))
+                return true;
+        }
+    } else if ((h == SYM_If || h == SYM_Boole) && n >= 1) {
+        if (series_condition_boundary_at(e->data.function.args[0], x, x0)) return true;
+    } else if (h == SYM_Which) {
+        for (size_t i = 0; i < n; i += 2)
+            if (series_condition_boundary_at(e->data.function.args[i], x, x0)) return true;
+    }
+    if (series_branch_switch_at(e->data.function.head, x, x0)) return true;
+    for (size_t i = 0; i < n; i++)
+        if (series_branch_switch_at(e->data.function.args[i], x, x0)) return true;
+    return false;
+}
+
 static SeriesObj* series_taylor_via_D(Expr* e, SeriesCtx* ctx) {
     /* Taylor coefficients are computed independently, so there is no benefit
      * to running beyond the user's requested order -- the padding that
@@ -3100,6 +3189,7 @@ static SeriesObj* series_taylor_via_D(Expr* e, SeriesCtx* ctx) {
     bool bad = has_infinity(probe);
     expr_free(probe);
     if (bad) return NULL;
+    if (series_branch_switch_at(e, ctx->x, ctx->x0)) return NULL;
 
     SeriesObj* s = so_alloc(ctx->x, ctx->x0, 0, n_iter, 1);
     Expr* current = expr_copy(e);
@@ -3181,6 +3271,11 @@ static bool series_has_nonanalytic_derivative(const Expr* e) {
 static SeriesObj* series_outer_taylor_compose(Expr* e, SeriesCtx* ctx) {
     if (!e || e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL)
         return NULL;
+    /* Not a function of its slot: a branch switch at x0, or a structural
+     * argument (Piecewise's clause list) that a placeholder cannot stand for. */
+    if (series_branch_switch_at(e, ctx->x, ctx->x0)) return NULL;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (has_symbol_head(e->data.function.args[i], "List")) return NULL;
     size_t n = e->data.function.arg_count, slot = n;
     for (size_t i = 0; i < n; i++) {
         if (expr_free_of(e->data.function.args[i], ctx->x)) continue;
@@ -3534,7 +3629,8 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
              * user's) and has_infinity rejects an argument that blows up at x0. */
             bool sign_head = (head == SYM_Abs ||
                               head == SYM_Sign ||
-                              head == SYM_UnitStep);
+                              head == SYM_UnitStep ||
+                              head == SYM_Arg);
             if (sign_head && !argpos && !argneg) {
                 arith_warnings_mute_push();
                 Expr* arg0 = eval_and_free(replace_all_of(arg, ctx->x, ctx->x0));
@@ -3570,6 +3666,14 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
                 if (argpos || argneg) {
                     int64_t v = argpos ? 1 : (is_sign ? -1 : 0);
                     Expr* c = expr_new_integer(v);
+                    SeriesObj* r = so_from_constant(c, ctx->x, ctx->x0, ctx->order, 1);
+                    expr_free(c);
+                    return r;
+                }
+            } else if (head == SYM_Arg) {
+                /* Arg of a signed real: 0 / Pi. */
+                if (argpos || argneg) {
+                    Expr* c = argpos ? expr_new_integer(0) : mk_symbol("Pi");
                     SeriesObj* r = so_from_constant(c, ctx->x, ctx->x0, ctx->order, 1);
                     expr_free(c);
                     return r;
@@ -4358,9 +4462,25 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
                         make_rational(1, 2)));
                     Expr* log2 = simp(mk_fn1("Log",
                                     simp(mk_plus(expr_new_integer(1), sqrt_term))));
-                    Expr* neg_log_v = simp(mk_times(expr_new_integer(-1),
-                                       simp(mk_fn1("Log", v))));
-                    Expr* rewrite = simp(mk_plus(neg_log_v, log2));
+                    /* The identity needs Re v > 0: for v < 0, Sqrt[1 + 1/v^2]
+                     * is -Sqrt[1 + v^2]/v, and ArcSinh is odd, so there
+                     * ArcSinh[1/v] = Log[-v] - Log[1 + Sqrt[1 + v^2]].  With
+                     * no sign known the Re v > 0 form is the expansion (as for
+                     * every one-sheet Log), but under v < 0 the former gave
+                     * Series[ArcCsch[x], {x, 0, 1}, Assumptions -> x < 0] =
+                     * -I Pi + Log[2] - Log[-x], not -Log[2] + Log[-x], and so
+                     * Limit[ArcCsch[x], x -> 0, Direction -> "FromBelow"] was
+                     * Infinity. */
+                    bool vneg = ctx->assume && assume_known_negative(ctx->assume, v);
+                    Expr* rewrite;
+                    if (vneg) {
+                        Expr* log_mv = simp(mk_fn1("Log", simp(mk_times(expr_new_integer(-1), v))));
+                        rewrite = simp(mk_plus(log_mv, simp(mk_times(expr_new_integer(-1), log2))));
+                    } else {
+                        Expr* neg_log_v = simp(mk_times(expr_new_integer(-1),
+                                           simp(mk_fn1("Log", v))));
+                        rewrite = simp(mk_plus(neg_log_v, log2));
+                    }
                     r = series_expand_nested(rewrite, ctx);
                     expr_free(rewrite);
                 }
@@ -4389,9 +4509,25 @@ static SeriesObj* series_expand(Expr* e, SeriesCtx* ctx) {
                     Expr* sqrt_term = simp(mk_power(one_minus_v2, make_rational(1, 2)));
                     Expr* log2 = simp(mk_fn1("Log",
                                     simp(mk_plus(expr_new_integer(1), sqrt_term))));
-                    Expr* neg_log_v = simp(mk_times(expr_new_integer(-1),
-                                       simp(mk_fn1("Log", v))));
-                    Expr* rewrite = simp(mk_plus(neg_log_v, log2));
+                    /* The identity needs Re v > 0: for v < 0, Sqrt[1 + 1/v^2]
+                     * is -Sqrt[1 + v^2]/v, and ArcSinh is odd, so there
+                     * ArcSinh[1/v] = Log[-v] - Log[1 + Sqrt[1 + v^2]].  With
+                     * no sign known the Re v > 0 form is the expansion (as for
+                     * every one-sheet Log), but under v < 0 the former gave
+                     * Series[ArcCsch[x], {x, 0, 1}, Assumptions -> x < 0] =
+                     * -I Pi + Log[2] - Log[-x], not -Log[2] + Log[-x], and so
+                     * Limit[ArcCsch[x], x -> 0, Direction -> "FromBelow"] was
+                     * Infinity. */
+                    bool vneg = ctx->assume && assume_known_negative(ctx->assume, v);
+                    Expr* rewrite;
+                    if (vneg) {
+                        Expr* log_mv = simp(mk_fn1("Log", simp(mk_times(expr_new_integer(-1), v))));
+                        rewrite = simp(mk_plus(log_mv, simp(mk_times(expr_new_integer(-1), log2))));
+                    } else {
+                        Expr* neg_log_v = simp(mk_times(expr_new_integer(-1),
+                                           simp(mk_fn1("Log", v))));
+                        rewrite = simp(mk_plus(neg_log_v, log2));
+                    }
                     r = series_expand_nested(rewrite, ctx);
                     expr_free(rewrite);
                 }
