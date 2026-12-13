@@ -261,7 +261,12 @@ static void test_inexact_fallback(void) {
 /* ------------------------------------------------------------------ */
 
 static void test_transcendental_declines(void) {
-    check_eq("Head[Minimize[Sin[x] + Cos[x], x]]", "Minimize");
+    /* Since v0.7162 the smooth periodic stage answers this one (the reference
+     * gives the value -Sqrt[2] at x -> -3 Pi/4; any minimiser is correct): check
+     * the value and that the point attains it, not the representative. */
+    check_eq("Module[{r = Minimize[Sin[x] + Cos[x], x]}, "
+             "{r[[1]], Simplify[(Sin[x] + Cos[x] /. r[[2]]) - r[[1]]]}]",
+             "List[Times[-1, Power[2, Rational[1, 2]]], 0]");
 }
 
 static void test_unbounded_constrained_declines(void) {
