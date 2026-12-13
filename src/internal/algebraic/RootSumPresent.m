@@ -508,7 +508,8 @@ complexKthRoots[A0_, B0_, m0_, k_Integer] := Module[{A = A0, B = B0, m = m0, P, 
     {A, B, m} = {P, Q, tidyConst[Sqrt[m]]};
     j = j/2];
   us = Table[unitRoot[2 i/k], {i, 0, k - 1}];
-  If[MemberQ[us, None], None, Expand[(A + I B) #] & /@ us]];
+  If[MemberQ[us, None], None, $halfAngle = True; Expand[(A + I B) #] & /@ us]];
+$halfAngle = False;  (* set when complexKthRoots wrote roots of the candidate being built *)
 
 (* The roots of p(z), of degree 3 or 4 in w = z^k (k = 1, 2) over Q, when p   *)
 (* in w splits into factors of degree <= 2 over a real quadratic field Q(g)    *)
@@ -699,7 +700,7 @@ BoundedCandidates[f_, F_, x_Symbol, t_] := Block[{$found = {}},
     maxMemory[], DeleteDuplicates[DeleteCases[$found, F]]]]];
 
 (* The candidates of spelling v: {} when no RootSum has one. *)
-spellingCandidates[rsT_, plain_, gens_, params_, x_Symbol, v_Integer] := Block[{$radicals = {}},
+spellingCandidates[rsT_, plain_, gens_, params_, x_Symbol, v_Integer] := Block[{$radicals = {}, $halfAngle = False},
   Module[{ex, ts, left, ps, raw, real},
     ex = Quiet[Internal`CPUTimeConstrained[
       Module[{bad = False, r},
@@ -754,12 +755,14 @@ spellingCandidates[rsT_, plain_, gens_, params_, x_Symbol, v_Integer] := Block[{
     If[$radicals === {}, noteCandidates[{left + ex}]];
     ex = Quiet[Internal`CPUTimeConstrained[TidyConstants[left + ex], buildTime[], left + ex]];
     dbg["  tidy ", TimeUsed[], " ", LeafCount[ex], "\n", InputForm[ex], "\n", $radicals];
-    (* once written back, the constants tidied again: a product of two radicals *)
-    (* of one field (Sqrt[9/10 + 2/Sqrt[5]] Sqrt[-2 + Sqrt[5]], the half angles *)
-    (* of complexKthRoots) was a symbol times a number before                  *)
+    (* once written back, the constants of half angles tidied again: a product *)
+    (* of two radicals of one field (Sqrt[9/10 + 2/Sqrt[5]] Sqrt[-2 + Sqrt[5]]) *)
+    (* was a symbol times a number before.  Only after complexKthRoots: on the *)
+    (* other formal families it costs a third of the presentation time for a  *)
+    (* few leaves ((a x^2 + b)/((3 x^4 - 4) (x^2 + 1)^(1/4)), fast_ideals)     *)
     Map[Function[G, If[$radicals === {}, G,
         Quiet[Internal`CPUTimeConstrained[Trager`Private`arcTanhOrient[
-          Quiet[Internal`CPUTimeConstrained[TidyConstants[G], buildTime[], G]], x], buildTime[], G]]]],
+          If[TrueQ[$halfAngle], Quiet[Internal`CPUTimeConstrained[TidyConstants[G], buildTime[], G]], G], x], buildTime[], G]]]],
       backSubstitute[ex, $radicals]]]];
 
 (* ---- continuity on the real line ------------------------------------------- *)
