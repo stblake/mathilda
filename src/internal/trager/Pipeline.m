@@ -894,26 +894,25 @@ tragerConstantsAsParameters::usage = "tragerConstantsAsParameters[f, x, method] 
 tragerOption["ConstantsCanonical"] = True;
 
 constCanonicalForm::usage = "constCanonicalForm[f, x] is f with its radical constants and I in canonical form over Q(constants) (see above): the numerator and denominator of f and of every radicand depending on x collected in x, the parameters and the inner radicals, each coefficient put through kcConstQ. f itself when it has no such constant, carries Root objects or algebraic numbers, or the form is not smaller.";
-constCanonicalForm[f_, x_Symbol] := Module[{ps, consts, canon, atomsOf, g},
+constCanonicalForm[f_, x_Symbol] := Module[{ps, consts, g, nAtoms},
   If[!TrueQ[tragerOption["ConstantsCanonical"]] || FreeQ[f, Power[_?rationalNumberQ, _Rational] | Complex] ||
      !FreeQ[f, Root | AlgebraicNumber], Return[f, Module]];
   ps = tragerParamsOf[f, x];
   consts = Select[tragerConstantsOf[f], # =!= I &];
   If[!AllTrue[consts, radicalOfRationalQ], Return[f, Module]];
-  atomsOf[e_] := Count[{e}, Power[_?rationalNumberQ, _Rational] | _Complex, Infinity];
+  nAtoms = Count[{#}, Power[_?rationalNumberQ, _Rational] | _Complex, Infinity] &;
   g = Block[{tragerAlgConstants = consts, tragerConstantI = !FreeQ[f, Complex], tragerGeneralConstants = False},
-    canon[e_] := Module[{rules = {}, e1, t, vars, cp},
-      (* the outermost radicals of x as symbols, each radicand in canonical
-         form itself (innermost first through the recursion) *)
-      e1 = e /. Power[b_, r_Rational] /; !FreeQ[b, x] :>
-        With[{s = Unique["Trager`Private`ccr"]}, AppendTo[rules, s -> Power[canon[b], r]]; s];
-      vars = Join[{x}, ps, First /@ rules];
-      cp[p_] := Collect[Expand[p], vars, kcConstQ];
-      t = Together[e1];
-      (cp[Numerator[t]]/cp[Denominator[t]]) /. rules];
-    Quiet[catchTrager[canon[f]]]];
+    Quiet[catchTrager[constCanonicalExpr[f, x, ps]]]];
   If[tragerFailQ[g] || !FreeQ[g, $Failed | ComplexInfinity | Indeterminate] || Together[Denominator[Together[g]]] === 0 ||
-     atomsOf[g] >= atomsOf[f], f, g]];
+     nAtoms[g] >= nAtoms[f], f, g]];
+
+constCanonicalExpr::usage = "constCanonicalExpr[e, x, ps] is the canonical form of constCanonicalForm for the expression e over the constant field in use (tragerAlgConstants, tragerConstantI): its outermost radicals of x replaced by symbols, each radicand in canonical form itself (innermost first, through the recursion), the numerator and denominator collected in x, the parameters ps and those symbols with each coefficient put through kcConstQ, and the radicals put back.";
+constCanonicalExpr[e_, x_Symbol, ps_List] := Module[{rules = {}, e1, t, vars},
+  e1 = e /. Power[b_, r_Rational] /; !FreeQ[b, x] :>
+    With[{s = Unique["ccr"]}, AppendTo[rules, s -> Power[constCanonicalExpr[b, x, ps], r]]; s];
+  vars = Join[{x}, ps, First /@ rules];
+  t = Together[e1];
+  (Collect[Expand[Numerator[t]], vars, kcConstQ]/Collect[Expand[Denominator[t]], vars, kcConstQ]) /. rules];
 
 tragerConstantsAsParameters[f_, x_Symbol, method_String] := Module[{atoms, back = {}, g, r, F, ok, fc},
   If[tragerParamsOf[f, x] === {}, Return[None, Module]];

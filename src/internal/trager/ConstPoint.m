@@ -293,6 +293,7 @@ cpBad::usage = "cpBad[why] ends generalConstPointAt with $Failed (the point is n
 cpBad[why_String] := (tragerVerbose[2, "constant point (general): not good", "condition" -> why]; Throw[$Failed, "cpBad"]);
 generalConstPointAt[B_Association, Yr_, Ya_, pole_, Dn_, R_, Z_Symbol, sigma_List] :=
   Catch[generalConstPointAt0[B, Yr, Ya, pole, Dn, R, Z, sigma], "cpBad"];
+generalConstPointAt0::usage = "generalConstPointAt0[B, Yr, Ya, pole, Dn, R, Z, sigma] is the body of generalConstPointAt: a failed goodness condition leaves it through cpBad (Throw to generalConstPointAt).";
 generalConstPointAt0[B_Association, Yr_, Ya_, pole_, Dn_, R_, Z_Symbol, sigma_List] := Module[
   {z = B["x"], Yv = B["y"], g = B["g"], g0, r0e, a0e, Dns, Rs, K0, B0n, B0, r0n, r0, Dn0n, R0, lt, n, dz, reg0},
   (* (C0) *)

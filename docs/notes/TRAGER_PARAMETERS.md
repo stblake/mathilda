@@ -3,6 +3,16 @@
 **Question.** Does `Integrate[f, x, Method -> "Trager"]` work as well on integrands with
 symbolic parameters as on the same integrands with rational constants?
 
+**After round 6 (section 33).** Certificates with algebraic constants beside parameters
+now hold on general curves too (Theorem GC', 33.2): `1/((x - b) Sqrt[Sqrt[2] + Sqrt[x^3 + 1]])`
+and its cube-root and pole-at-infinity variants are certified at a good point over Q(theta).
+The trace certificate runs over Q(constants) (Lemma T0, 33.3; 36.8 s -> 3.9 s on the b = 4
+specialisation). Constants are put in canonical form before they become parameters (33.4),
+which answers section 27.5's integrand. The 300 s timeout of 32.3 is a combination of the
+integrand's own logarithms, answered in 0.01 s (33.5). Still open (33.6): `I` as the constant
+on a general curve, a special locus that the canonical form still meets (this needs the engine
+over Q(theta)(p)), and the constant factors of the record and the presentation over Q(params).
+
 **After round 5 (sections 27 to 32).** Algebraic constants beside parameters are certified
 at a good point (p0, theta) over the number field Q(theta) (Theorem GC, section 27): the
 canonical `1/((x - b) Sqrt[x^3 + Sqrt[2]])` and its I, cube-root, Root and nested-radical
