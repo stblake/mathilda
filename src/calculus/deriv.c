@@ -66,6 +66,7 @@
 #include "parse.h"   /* parse_expression: the Jacobi derivative templates */
 #include "message.h" /* mth_message: D::ivar */
 #include "numeric.h" /* expr_is_numeric_quantity */
+#include "core.h"    /* tc_register_unwind_counter */
 
 /* ---------------------------------------------------------------------- */
 /* Tiny expression builders                                                */
@@ -311,8 +312,15 @@ static Expr* elementary_fprime(const char* name, Expr* g) {
         return mk_fn2("Power", mk_fn1("Sqrt", radicand), mk_int(-1));
     }
     if (name == SYM_ArcCosh) {
-        Expr* radicand = mk_fn2("Plus", mk_fn2("Power", expr_copy(g), mk_int(2)), mk_int(-1));
-        return mk_fn2("Power", mk_fn1("Sqrt", radicand), mk_int(-1));
+        /* 1/(Sqrt[g - 1] Sqrt[g + 1]), NOT 1/Sqrt[g^2 - 1]: the principal
+         * branch ArcCosh[z] = Log[z + Sqrt[z - 1] Sqrt[z + 1]] is cut along
+         * (-Infinity, 1), and the two radicals differ from Sqrt[g^2 - 1] by a
+         * sign for g < -1 (D[ArcCosh[x], x] at x = -2.3 is -0.4828, not
+         * +0.4828) and in half of the complex plane. */
+        Expr* gm = mk_fn2("Plus", expr_copy(g), mk_int(-1));
+        Expr* gp = mk_fn2("Plus", expr_copy(g), mk_int(1));
+        return mk_fn2("Power", mk_fn2("Times", mk_fn1("Sqrt", gm), mk_fn1("Sqrt", gp)),
+                      mk_int(-1));
     }
     if (name == SYM_ArcTanh) {
         Expr* denom = mk_fn2("Plus", mk_int(1), mk_neg(mk_fn2("Power", expr_copy(g), mk_int(2))));
@@ -323,10 +331,16 @@ static Expr* elementary_fprime(const char* name, Expr* g) {
         return mk_fn2("Power", denom, mk_int(-1));
     }
     if (name == SYM_ArcSech) {
+        /* ArcSech[z] = ArcCosh[1/z], so by the chain rule and the ArcCosh
+         * rule above: -1/(g^2 Sqrt[1/g - 1] Sqrt[1/g + 1]).  The former
+         * -1/(g^2 Sqrt[1/g^2 - 1]) had the wrong sign on -1 < g < 0
+         * (at g = -0.7 the derivative is +2.0004). */
         Expr* g2 = mk_fn2("Power", expr_copy(g), mk_int(2));
-        Expr* inv_g2 = mk_fn2("Power", expr_copy(g), mk_int(-2));
-        Expr* radicand = mk_fn2("Plus", inv_g2, mk_int(-1));
-        Expr* denom = mk_fn2("Times", g2, mk_fn1("Sqrt", radicand));
+        Expr* inv_g = mk_fn2("Power", expr_copy(g), mk_int(-1));
+        Expr* rm = mk_fn2("Plus", inv_g, mk_int(-1));
+        Expr* rp = mk_fn2("Plus", mk_fn2("Power", expr_copy(g), mk_int(-1)), mk_int(1));
+        Expr* denom = mk_fn2("Times", g2,
+                             mk_fn2("Times", mk_fn1("Sqrt", rm), mk_fn1("Sqrt", rp)));
         return mk_neg(mk_fn2("Power", denom, mk_int(-1)));
     }
     if (name == SYM_ArcCsch) {
@@ -3539,6 +3553,24 @@ static Expr* compute_deriv(Expr* f, Expr* x, Expr* nonconsts) {
             return mk_fn2("ConditionalExpression", dv, expr_copy(args[1]));
         }
 
+        /* --- If[c, a, b] / If[c, a, b, u] and Which[c1, v1, c2, v2, ...]:
+         *     differentiate each branch value; the conditions ride through,
+         *     as for Piecewise below: D[If[x > 0, x^2, x^3], x] =
+         *     If[x > 0, 2 x, 3 x^2].  Both heads hold their branches, so each
+         *     derivative is evaluated here.  The generic chain rule produced
+         *     Derivative[0, 0, 1][If][...] terms, differentiating the
+         *     condition and the held branches as if If were a smooth
+         *     function of three arguments. --- */
+        if ((h == SYM_If && n >= 2 && n <= 4) || (h == SYM_Which && n >= 2 && n % 2 == 0)) {
+            Expr** na = malloc(sizeof(Expr*) * n);
+            for (size_t i = 0; i < n; i++) {
+                bool is_cond = (h == SYM_If) ? (i == 0) : (i % 2 == 0);
+                na[i] = is_cond ? expr_copy(args[i])
+                                : eval_and_free(deriv_of(args[i], x, nonconsts));
+            }
+            return mk_fnN_adopt(h == SYM_If ? "If" : "Which", na, n);
+        }
+
         /* --- Piecewise[{{v1, c1}, ...}, default]: differentiate each value
          *     expression and the default; the conditions ride through
          *     unchanged. D[Piecewise[{{vi, ci}}, d], x]
@@ -5226,8 +5258,14 @@ static bool deriv_mentions_inert(const Expr* e, const char* fname) {
  * memoised per operator: the derivative of f[t1..tm] in placeholder slots, or
  * NULL when D has no closed form for it (D[BesselJ[n, z], n] stays inert). */
 #define DERIV_CF_MEMO 64
-static struct { Expr* dop; Expr* body; } deriv_cf_memo[DERIV_CF_MEMO];
+/* `pending`: the entry was reserved by a computation still in flight (or one
+ * that a TimeConstrained jump unwound -- then deriv_cf_active is back at 0 and
+ * the entry is stale, recomputed on the next lookup).  deriv_cf_active counts
+ * the deriv_cf_body computations on the C stack; it is a registered unwind
+ * counter, so a timeout jump restores it. */
+static struct { Expr* dop; Expr* body; bool pending; } deriv_cf_memo[DERIV_CF_MEMO];
 static int deriv_cf_memo_n = 0, deriv_cf_memo_next = 0;
+static int deriv_cf_active = 0;
 #define DERIV_CF_MAXARGS 8
 
 /* Derivative[n1..nm][f][a1..am] for a built-in NumericFunction f (Sin, Gamma,
@@ -5279,25 +5317,41 @@ static Expr* deriv_cf_body(const Expr* dop, size_t* m_out) {
             deriv_cf_slot[i] = intern_symbol(nb);
         }
 
+    int at = -1;
     for (int i = 0; i < deriv_cf_memo_n; i++)
-        if (expr_eq(deriv_cf_memo[i].dop, dop))
-            return deriv_cf_memo[i].body ? expr_copy(deriv_cf_memo[i].body) : NULL;
+        if (expr_eq(deriv_cf_memo[i].dop, dop)) {
+            if (!deriv_cf_memo[i].pending)
+                return deriv_cf_memo[i].body ? expr_copy(deriv_cf_memo[i].body) : NULL;
+            /* in flight: a genuine re-entry finds "no closed form" */
+            if (deriv_cf_active > 0) return NULL;
+            at = i;                         /* stale reservation: recompute */
+            break;
+        }
 
-    /* Reserve the entry as a decline BEFORE differentiating: D of f[t..]
-     * may itself produce Derivative[..][f][t..] (no closed form), whose
-     * evaluation re-enters here and must find "no closed form" rather
-     * than recurse without bound. */
-    int at;
-    if (deriv_cf_memo_n < DERIV_CF_MEMO) at = deriv_cf_memo_n++;
-    else {
-        at = deriv_cf_memo_next;
-        deriv_cf_memo_next = (deriv_cf_memo_next + 1) % DERIV_CF_MEMO;
+    /* Reserve the entry as PENDING (a decline to re-entrant lookups) BEFORE
+     * differentiating: D of f[t..] may itself produce Derivative[..][f][t..]
+     * (no closed form), whose evaluation re-enters here and must find "no
+     * closed form" rather than recurse without bound.  The decline is
+     * committed only when D finished normally: a TimeConstrained timeout or an
+     * abort inside D used to leave it permanent, so Derivative[1][Sin] never
+     * got its closed form again for the rest of the session. */
+    if (at < 0) {
+        if (deriv_cf_memo_n < DERIV_CF_MEMO) at = deriv_cf_memo_n++;
+        else {
+            at = deriv_cf_memo_next;
+            deriv_cf_memo_next = (deriv_cf_memo_next + 1) % DERIV_CF_MEMO;
+            expr_free(deriv_cf_memo[at].dop);
+            expr_free(deriv_cf_memo[at].body);
+        }
+    } else {
         expr_free(deriv_cf_memo[at].dop);
         expr_free(deriv_cf_memo[at].body);
     }
     Expr* key = expr_copy((Expr*)dop);
     deriv_cf_memo[at].dop = key;
     deriv_cf_memo[at].body = NULL;
+    deriv_cf_memo[at].pending = true;
+    deriv_cf_active++;
     Expr** fa = malloc(m * sizeof(Expr*));
     for (size_t i = 0; i < m; i++) fa[i] = expr_new_symbol(deriv_cf_slot[i]);
     Expr* g = expr_new_function(expr_copy((Expr*)f), fa, m);
@@ -5312,10 +5366,21 @@ static Expr* deriv_cf_body(const Expr* dop, size_t* m_out) {
     }
     Expr* r = eval_and_free(expr_new_function(mk_sym("D"), da, nspec));
     free(da);
+    deriv_cf_active--;
+    /* An abort (a timeout, an interrupt) cut D short: its value is not the
+     * derivative, and neither a closed form nor a decline may be memoised. */
+    bool aborted = eval_abort_raised() || (r && eval_is_inflight_unwind(r));
+    if (aborted) {
+        if (deriv_cf_memo[at].dop == key) deriv_cf_memo[at].pending = true;
+        if (r && !eval_is_inflight_unwind(r)) { expr_free(r); r = NULL; }
+        return r;
+    }
     if (r && deriv_mentions_inert(r, f->data.symbol.name)) { expr_free(r); r = NULL; }
     /* The slot may have been recycled by a nested insertion meanwhile. */
-    if (deriv_cf_memo[at].dop == key && !deriv_cf_memo[at].body)
+    if (deriv_cf_memo[at].dop == key && deriv_cf_memo[at].pending) {
         deriv_cf_memo[at].body = r ? expr_copy(r) : NULL;
+        deriv_cf_memo[at].pending = false;
+    }
     return r;
 }
 
@@ -5398,6 +5463,7 @@ Expr* deriv_apply_numeric(const Expr* call) {
 /* ---------------------------------------------------------------------- */
 
 void deriv_init(void) {
+    tc_register_unwind_counter(&deriv_cf_active);
     symtab_add_builtin("D", builtin_d);
     symtab_add_builtin("Dt", builtin_dt);
     symtab_add_builtin("Derivative", builtin_derivative);

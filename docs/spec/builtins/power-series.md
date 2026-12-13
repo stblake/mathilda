@@ -378,6 +378,16 @@ for numeric coefficients (`SeriesCoefficient[Series[1/(1 - x - x^2), {x, 0,
 early to bound expression growth, and the `O`-term then moves down to the
 last computed term.
 
+### Branch switches (unreleased: c-c3)
+
+- Series does not Taylor-expand at a point where its argument switches branch (an `Abs`,
+  `Sign`, `UnitStep`, `HeavisideTheta`, `Ramp` or `Arg` argument vanishes there, `Max`/`Min`
+  arguments meet, a `Piecewise`/`If`/`Which`/`Boole` condition is on its boundary):
+  `Series[Piecewise[{{x, x > 0}}, 0], {x, 0, 3}]` stays unevaluated.
+- Under a sign assumption `Arg` of a real argument is `0` or `Pi`, and `ArcSinh` at an
+  infinite argument uses the branch of that sign:
+  `Series[ArcCsch[x], {x, 0, 1}, Assumptions -> x < 0] = -Log[2] + Log[-x] + O[x]^2`.
+
 ## Normal
 Converts a `SeriesData` back into an ordinary expression by dropping its O-term.
 - `Normal[expr]`

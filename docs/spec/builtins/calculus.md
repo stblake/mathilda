@@ -188,6 +188,14 @@ and a sum distributes first. Anything else still steps once per order through th
 evaluator, so `TimeConstrained` stops it. A `Derivative` order at `2^63 - 1` advances
 to a big integer instead of wrapping negative.
 
+### Inverse functions, If and Which (unreleased: c-c1)
+
+- The inverse trigonometric and hyperbolic rules follow the principal branches:
+  `D[ArcCosh[x], x] = 1/(Sqrt[x - 1] Sqrt[x + 1])` (not `1/Sqrt[x^2 - 1]`, which has the
+  wrong sign for `x < -1`), `D[ArcSech[x], x] = -1/(x^2 Sqrt[1/x - 1] Sqrt[1/x + 1])`.
+- `D` threads into the branch values of `If` and `Which`, the conditions unchanged:
+  `D[If[x > 0, x^2, x^3], x]` is `If[x > 0, 2 x, 3 x^2]`.
+
 ## Dt
 
 **Audit wave 4.** A number or string as the variable is `Dt::ivar` and stays unevaluated (`Dt[x, 1]` recursed to the recursion limit). `Dt[s, f[x]]` (a compound variable) and `Dt[s, {x, n}]` are irreducible forms; in a total derivative `Dt[s, x]` differentiates to `Dt[s, {x, 2}]` (`Dt[x y, {x, 2}]` is `2 Dt[y, x] + x Dt[y, {x, 2}]`).
@@ -955,6 +963,14 @@ Series[ExpIntegralEi[x], {x, 0, 1}]   (* EulerGamma + (Log[x] - Log[1/x])/2 + x 
 
 **Wave 5 (2026-11).** At `Infinity`, `Fibonacci` and `LucasL` of the variable are read in Binet form: `Limit[Fibonacci[n + 1]/Fibonacci[n], n -> Infinity]` is `GoldenRatio`.
 
+### Real jumps and Direction -> Automatic (unreleased: c-c3)
+
+- At a point where a head jumps on the real line (`ArcCot[g]`, `ArcCoth[g]` at `g = 0`,
+  `ArcTan[a, b]` at `b = 0, a <= 0`, `Arg[g]` at `g <= 0`) the limit is never read by
+  substitution: `Limit[ArcCot[x], x -> 0, Direction -> 1]` is `-Pi/2`, from above `Pi/2`,
+  two-sided `Indeterminate`.
+- `Direction -> Automatic` is the default (two-sided).
+
 ## LaplaceTransform
 `LaplaceTransform[f, t, s]` and `LaplaceTransform[f, t, s, Assumptions -> a]`
 give the one-sided transform ∫₀^∞ f(t) e^(−st) dt. Attributes: `Protected`.
@@ -993,6 +1009,13 @@ ratios, which the Stirling/MRV machinery expands:
 `Limit[n!/(Sqrt[2 Pi n] (n/E)^n), n -> Infinity] = 1`.
 
 **Wave 5 (2026-11).** A numeric `s` gives the transform's value there (`LaplaceTransform[t^2, t, 3]` is `2/27`); constant factors come out of a held transform (`2 LaplaceTransform[f[t], t, s]`); a running integral `Integrate[g[u], {u, 0, t}]` transforms to `G(s)/s`.
+
+### A numeric s and the region of convergence (unreleased: c-c8)
+
+- At a numeric `s` the transform is the defining integral there: inside the region of
+  convergence it is `F(s)`; outside it the transform stays unevaluated
+  (`LaplaceTransform[1, t, -1]`); where the region is only bounded sufficiently the
+  defining integral at that point decides (`LaplaceTransform[1/(1 + t^2), t, 0] = Pi/2`).
 
 ## Residue
 
@@ -7854,6 +7877,22 @@ Regression coverage: `tests/test_mathar_regressions.c`; corpus: `tests/MatharDef
   sign uses the real ArcTan form.
 
 **Wave 5 (2026-11).** Definite integrals of `Floor`, `Ceiling`, `IntegerPart`, `FractionalPart` and `Round` of an argument linear in `x` over a finite numeric range are split at the jumps (`Integrate[Floor[x], {x, 0, 3}]` is 3). A divergent even integrand over the whole line reports one `Integrate::idiv`, naming the user's interval.
+
+### review_2 calculus fixes (unreleased: c-c2, c-c5, c-c6, c-c7)
+
+- Piecewise definite integrals find transcendental breakpoints: a Solve root family spelled
+  with `I` (`Log[3] + 2 I Pi C[1]`) contributes its real members; an undecided realness
+  leaves the integral unevaluated. `Integrate[Abs[Exp[x] - 3], {x, 0, 2}] = -11 + E^2 + 6 Log[3]`.
+- A convergence condition is reduced over the reals with each `Re[u]`, `Im[u]` an independent
+  real variable, and an undecided phase class converges under decay or pure oscillation:
+  `Integrate[Cos[a x]/(1 + x^2), {x, -Infinity, Infinity}]` carries `Im[a] == 0`.
+- The King reflection looks for a simpler reflected sum in its exponential normal form;
+  Simplify only for an integrand with an opaque kernel.
+- `ArcSin[Sin[u]]`, `ArcCsc[Csc[u]]`, `ArcCos[Cos[u]]`, `ArcSec[Sec[u]]`, `ArcTan[Tan[u]]`,
+  `ArcCot[Cot[u]]` (u linear in x) integrate to their continuous real antiderivatives, e.g.
+  `Integrate[ArcSin[Sin[x]], x] = Sign[Cos[x]] ArcSin[Sin[x]]^2/2 + Pi^2 (1 - Sign[Cos[x]])/8`.
+- The transcendental Risch stage declines an integrand whose exponential form exceeds 200000
+  leaves (a deep trig nest: `Nest[Sin, x, 30]`).
 
 ## Integrate`ConvergenceCertificate
 

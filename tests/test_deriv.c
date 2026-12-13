@@ -421,6 +421,38 @@ static void test_constant_base_power(void) {
     check("D[x^x, x] === x^(-1 + x) (x + x Log[x])", "True");
 }
 
+/* Every inverse trig / hyperbolic derivative agrees with a central finite
+ * difference of the principal-branch function, at real points on both sides
+ * of every cut and at complex points (review_2 W2, W3: D[ArcCosh[x], x] was
+ * +0.4828 at -2.3 and D[ArcSech[x], x] was -2.0004 at -0.7). */
+static void test_inverse_derivative_branches(void) {
+    check("Module[{fs = {ArcSin, ArcCos, ArcTan, ArcCot, ArcSec, ArcCsc, ArcSinh, ArcCosh, "
+          "ArcTanh, ArcCoth, ArcSech, ArcCsch}, pts = {-2.3, -0.7, 0.4, 1.9, -2.3 + 0.1 I, "
+          "-0.7 + 0.1 I, 0.4 - 0.3 I, 1.9 - 0.2 I, 0.3 I}, h = 10^-6}, "
+          "Max[Flatten[Table[Abs[(D[f[x], x] /. x -> p) - (f[p + h] - f[p - h])/(2 h)], "
+          "{f, fs}, {p, pts}]]] < 10^-4]", "True");
+    check("Sign[N[D[ArcCosh[x], x] /. x -> -23/10]]", "-1");
+    check("Sign[Re[N[D[ArcSech[x], x] /. x -> -7/10]]]", "1");
+    /* Series reuses the derivative: ArcCosh at -3 */
+    check("Abs[(Normal[Series[ArcCosh[x], {x, -3, 1}]] /. x -> -3.001) - ArcCosh[-3.001]] < 10^-5",
+          "True");
+}
+
+/* D threads into the branches of If / Which (W8): no Derivative[0, 0, 1][If]. */
+static void test_if_which_deriv(void) {
+    check("D[If[x > 0, x^2, x^3], x] === If[x > 0, 2 x, 3 x^2]", "True");
+    check("D[Which[x < 0, Sin[x], True, x^2], x] === Which[x < 0, Cos[x], True, 2 x]", "True");
+    check("FreeQ[D[If[x > 0, x^2, x^3], {x, 2}], Derivative]", "True");
+}
+
+/* A timeout inside the closed-form memo's D must not leave a permanent
+ * decline (review_2 section 5 item 5): after the cut-short call the closed
+ * form of the same operator is still found. */
+static void test_closed_form_memo_after_abort(void) {
+    check("TimeConstrained[Derivative[0, 14][BesselJ][n, z], 0.002, Null]; "
+          "FreeQ[Derivative[0, 14][BesselJ][n, z], Derivative]", "True");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -443,6 +475,9 @@ int main(void) {
     TEST(test_d_through_sum);
     TEST(test_builtin_applied_derivative);
     TEST(test_constant_base_power);
+    TEST(test_inverse_derivative_branches);
+    TEST(test_if_which_deriv);
+    TEST(test_closed_form_memo_after_abort);
 
     printf("All derivative tests passed.\n");
     return 0;
