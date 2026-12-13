@@ -978,8 +978,11 @@ Expr* builtin_arcsech(Expr* res) {
     /* ArcSech[z] = ArcCosh[1/z] -> ArcCosh[0] = I Pi/2 for every infinite z. */
     if (is_any_infinity(arg)) return half_i_pi(+1);
     /* ArcSech#3: an exact rational z at which ArcCosh[1/z] has an exact value
-     * (ArcSech[-1] = I Pi, ArcSech[2] = I Pi/3, ArcSech[-2] = 2 I Pi/3). */
-    if (arg->type == EXPR_INTEGER || head_is(arg, SYM_Rational)) {
+     * (ArcSech[-1] = I Pi, ArcSech[2] = I Pi/3, ArcSech[-2] = 2 I Pi/3), and
+     * likewise an exact algebraic z, as the reference does (ArcSech[Sqrt[2]] =
+     * I Pi/4, ArcSech[2/Sqrt[3]] = I Pi/6, ArcSech[-Sqrt[2]] = 3 I Pi/4). */
+    if (arg->type == EXPR_INTEGER || head_is(arg, SYM_Rational) ||
+        (arg->type == EXPR_FUNCTION && !arg_is_inexact(arg) && expr_is_numeric_quantity(arg))) {
         Expr* ac = eval_and_free(expr_new_function(expr_new_symbol(SYM_ArcCosh),
                        (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Power),
                                       (Expr*[]){ expr_copy(arg), expr_new_integer(-1) }, 2) }, 1));

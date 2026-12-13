@@ -227,6 +227,19 @@ void test_arc_hyperbolic_mpfr_complex(void) {
     free(sR); expr_free(eR); expr_free(rR);
 }
 
+/* ArcSech at exact algebraic points, as the reference gives them (2026-12
+ * review, agent R); ArcCosh[I] and ArcSech[I] stay unevaluated there too. */
+static void test_arcsech_reference_algebraic(void) {
+    assert_eval_eq("ArcSech[Sqrt[2]]", "(1/4*I) Pi", 0);
+    assert_eval_eq("ArcSech[2/Sqrt[3]]", "(1/6*I) Pi", 0);
+    assert_eval_eq("ArcSech[-Sqrt[2]]", "(3/4*I) Pi", 0);
+    assert_eval_eq("ArcSech[Pi]", "ArcSech[Pi]", 0);
+    assert_eval_eq("ArcSech[I]", "ArcSech[I]", 0);
+    assert_eval_eq("ArcCosh[I]", "ArcCosh[I]", 0);
+    assert_eval_eq("{ArcSinh[I], ArcTanh[I], ArcCoth[I], ArcCsch[I]}",
+                   "{(1/2*I) Pi, (1/4*I) Pi, (-1/4*I) Pi, (-1/2*I) Pi}", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -236,6 +249,7 @@ int main() {
     TEST(test_hyperbolic_forward_of_inverse);
     TEST(test_hyperbolic_mpfr_complex);
     TEST(test_arc_hyperbolic_mpfr_complex);
+    TEST(test_arcsech_reference_algebraic);
 
     return 0;
 }
