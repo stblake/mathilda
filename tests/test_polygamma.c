@@ -221,6 +221,16 @@ static void test_polygamma_fractional_machine(void) {
     assert_eval_eq("Abs[PolyGamma[2.5, 5.] / N[PolyGamma[5/2, 5], 25] - 1] < 10^-15", "True", 0);
 }
 
+/* Review 2026-12, F5: the digamma reflection reduced the cotangent's
+ * argument with x - floor(x), which rounds for x = -1e-9 (relative error
+ * 2.8e-8 in PolyGamma[0, -1.*^-9]); x - round(x) is exact. mpmath:
+ * digamma(-1e-9) = 999999999.4227843. */
+void test_polygamma_digamma_near_pole() {
+    assert_eval_eq("Abs[PolyGamma[0, -1.*^-9]/999999999.4227843 - 1] < 1.*^-15", "True", 0);
+    assert_eval_eq("Abs[PolyGamma[0, -3.0000001]/N[PolyGamma[0, SetPrecision[-3.0000001, 40]], 40] - 1]"
+                   " < 1.*^-14", "True", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -241,6 +251,7 @@ int main() {
     TEST(test_polygamma_listable);
     TEST(test_polygamma_attributes);
     TEST(test_polygamma_fractional_machine);
+    TEST(test_polygamma_digamma_near_pole);
 
     printf("All PolyGamma tests passed.\n");
     return 0;

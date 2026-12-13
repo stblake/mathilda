@@ -1379,6 +1379,8 @@ ordinary arguments, ~2 us per value. `r <= 0` (a regularized, cancelling sum),
 `10^5` terms; past that the call stays symbolic. `HarmonicNumber[x, -2^63]` negated
 `INT64_MIN` and allocated `2^63` terms.
 
+Small arguments: for `|x| < 1/2` the machine value is the non-cancelling sum `Sum_k x/(k (k + x))` (Euler-Maclaurin tail), not `PolyGamma[0, 1 + x] + EulerGamma`, so `HarmonicNumber[1.*^-15]` = `1.64493*^-15` (`~ zeta(2) x`) and `HarmonicNumber[1.*^-100]` is no longer `0.`; an arbitrary-precision small `x` carries the cancelled digits as guard digits.
+
 ## PolyGamma
 
 **Attributes:** `Listable`, `NumericFunction`, `Protected`.
@@ -1493,6 +1495,8 @@ machine Hurwitz zeta. It declines (to arb) when its two pieces cancel by more th
 4x -- large `z` for positive `nu` -- so what it answers is within ~6 ulp; ~20-500 us
 per value against ~2-10 ms through arb.
 
+The machine digamma reduces the reflection's cotangent argument with `x - round(x)` (exact), not `x - floor(x)` (which rounds for a tiny negative `x`): `PolyGamma[0, -1.*^-9]` = `999999999.4227843` to the last digit.
+
 ## LogGamma
 
 `LogGamma[z]` is the log-gamma function log Γ(z) — the analytic continuation of
@@ -1554,6 +1558,8 @@ Out[3]= -41.1026 + 74.356*I
 ```
 
 A machine argument whose value leaves the double range gives the 53-bit extended-exponent real (LogGamma[1.*^307] ~ 7.05894*^309) instead of staying unevaluated.
+
+Machine reals on the negative axis: `log|Gamma(x)|` comes from the reflection `log(pi) - log|sin(pi x)| - LogGamma(1 - x)` with the exact distance `|x - round(x)|`, so the digits next to a negative integer survive (`LogGamma[-0.999999999]` = `20.723265865651125 - 3.14159 I`; libm's `lgamma` gave `...576333472`). The scalar, packed, NDArray and `Compile[]` surfaces share the helper.
 
 ## Pochhammer
 

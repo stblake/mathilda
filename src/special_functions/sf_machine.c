@@ -160,7 +160,15 @@ bool sf_machine_digamma(double x, double* out) {
     return sfg_digamma(x, out);
 }
 
+static bool hn_em_sum(double n, double r, double* out);
+
+/* HarmonicNumber[x] = psi(1 + x) + EulerGamma. Near x = 0 the two terms
+ * cancel to a value ~ zeta(2) x (HarmonicNumber[1.*^-15] came out 15% off,
+ * HarmonicNumber[1.*^-100] 0.; BUG F5), so for |x| < 1/2 the sum
+ * Sum_k x/(k (k + x)) is taken instead (hn_em_sum below), whose every term
+ * has the sign of x and which therefore keeps full relative precision. */
 bool sf_machine_harmonic(double x, double* out) {
+    if (fabs(x) < 0.5) return hn_em_sum(x, 1.0, out);
     double d;
     if (!sf_machine_digamma(x + 1.0, &d)) return false;
     *out = d + EI_EULER;
@@ -202,6 +210,12 @@ static double hn_diff(double k, double n, double s) {    /* k^-s - (k+n)^-s */
 bool sf_machine_harmonic2(double n, double r, double* out) {
     if (!isfinite(n) || !isfinite(r) || n <= -1.0 || !(r > 0.0) || r > 1000.0) return false;
     if (r == 1.0) return sf_machine_harmonic(n, out);
+    return hn_em_sum(n, r, out);
+}
+
+/* The Euler-Maclaurin sum described above, for -1 < n, 0 < r <= 1000. At
+ * r = 1 the tail integral Int_M^Inf (1/t - 1/(t + n)) dt is log1p(n/M). */
+static bool hn_em_sum(double n, double r, double* out) {
     if (n == 0.0) { *out = 0.0; return true; }
     static const double B2J[] = {            /* B_{2j} / (2j)! */
         1.0 / 12.0, -1.0 / 720.0, 1.0 / 30240.0, -1.0 / 1209600.0,
@@ -212,7 +226,7 @@ bool sf_machine_harmonic2(double n, double r, double* out) {
     double sum = 0.0;
     for (double k = M - 1.0; k >= 1.0; k -= 1.0) sum += hn_diff(k, n, r);  /* small first */
     double L = log1p(n / M);
-    double tail = pow(M, 1.0 - r) * -expm1((1.0 - r) * L) / (r - 1.0)
+    double tail = (r == 1.0 ? L : pow(M, 1.0 - r) * -expm1((1.0 - r) * L) / (r - 1.0))
                 + 0.5 * hn_diff(M, n, r);
     /* - sum_j B_{2j}/(2j)! f^(2j-1)(M);  f^(m)(M) = (-1)^m (r)_m [M^-(r+m) - (M+n)^-(r+m)] */
     double rise = r;                         /* (r)_1 */

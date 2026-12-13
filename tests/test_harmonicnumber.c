@@ -283,6 +283,26 @@ static void test_hn_machine_surfaces(void) {
     assert_eval_eq("Abs[HarmonicNumber[2.5, -1.5] - N[HarmonicNumber[5/2, -3/2], 30]] < 10^-13", "True", 0);
 }
 
+/* Review 2026-12, F5: HarmonicNumber[x] = psi(1 + x) + EulerGamma cancels as
+ * x -> 0 (HarmonicNumber[1.*^-15] was 1.887*^-15, HarmonicNumber[1.*^-100]
+ * 0.); |x| < 1/2 now sums the non-cancelling series Sum x/(k (k + x)).
+ * H(x) ~ zeta(2) x near 0 (mpmath: harmonic(1e-15) = 1.6449340668482253e-15).
+ * The packed / Compile[] surfaces share the helper. An arbitrary-precision
+ * small x is widened by the digits the reduction cancels. */
+void test_hn_small_argument() {
+    assert_eval_eq("Abs[HarmonicNumber[1.*^-15]/1.6449340668482253*^-15 - 1] < 1.*^-15", "True", 0);
+    assert_eval_eq("Abs[HarmonicNumber[1.*^-100]/1.6449340668482264*^-100 - 1] < 1.*^-15", "True", 0);
+    assert_eval_eq("Abs[HarmonicNumber[-1.*^-15]/-1.6449340668482283*^-15 - 1] < 1.*^-15", "True", 0);
+    assert_eval_eq("Abs[HarmonicNumber[0.3] - N[HarmonicNumber[3/10], 30]] < 1.*^-15", "True", 0);
+    assert_eval_eq("HarmonicNumber[{1.*^-15, 0.3}] === {HarmonicNumber[1.*^-15], HarmonicNumber[0.3]}",
+                   "True", 0);
+    assert_eval_eq("Compile[{{x, _Real}}, HarmonicNumber[x]][1.*^-15] === HarmonicNumber[1.*^-15]",
+                   "True", 0);
+    assert_eval_eq("Abs[HarmonicNumber[1`30 10^-20]/(16449340668482264364603945976/10^48) - 1] < 10^-27",
+                   "True", 0);
+    assert_eval_eq("Precision[HarmonicNumber[1`30 10^-20]] == 30", "True", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -301,6 +321,7 @@ int main() {
     TEST(test_hn_argt);
     TEST(test_hn_attributes);
     TEST(test_hn_machine_surfaces);
+    TEST(test_hn_small_argument);
 
     printf("All HarmonicNumber tests passed.\n");
     return 0;

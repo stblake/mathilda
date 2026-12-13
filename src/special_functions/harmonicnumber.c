@@ -342,7 +342,23 @@ static Expr* hn_numeric(const Expr* n, const Expr* r) {
      * HarmonicNumber[10^5, 2.5]) is numericized first: left exact,
      * PolyGamma[0, n+1] and Zeta[r, n+1] would evaluate to their exact
      * closed forms -- an n-term sum -- before the outer N ever ran. */
+    /* Both reductions cancel as n -> 0: H_n^(r) ~ r zeta(r+1) n is the
+     * difference of two O(1) values, so an arbitrary-precision n of size
+     * 10^-k loses k digits (the machine helper sums non-cancelling terms
+     * instead). Carry that many guard digits, then round to the input's. */
+    long guard = 0;
+#ifdef USE_MPFR
+    if (digits > 0 && n->type == EXPR_MPFR && !mpfr_zero_p(n->data.mpfr)) {
+        long ex = mpfr_get_exp(n->data.mpfr);            /* |n| < 2^ex */
+        if (ex < 0) guard = (long)ceil(-(double)ex * 0.30103) + 3;
+        if (guard > 100000) guard = 100000;
+    }
+#endif
+    /* (n itself is widened first: n + 1 at n's precision would already have
+     * dropped the digits of a small n.) */
     Expr* nv = expr_copy((Expr*)n);
+    if (guard > 0)
+        nv = eval_and_free(hn_fn2("SetPrecision", nv, hn_int(digits + guard)));
     if (n->type == EXPR_INTEGER || n->type == EXPR_BIGINT)
         nv = eval_and_free(digits > 0 ? hn_fn2("N", nv, hn_int(digits))
                                       : hn_fn1("N", nv));
@@ -359,8 +375,10 @@ static Expr* hn_numeric(const Expr* n, const Expr* r) {
         reduction = hn_fn2("Plus", zr, neg);
     }
 
-    Expr* ncall = digits > 0 ? hn_fn2("N", reduction, hn_int(digits))
+    Expr* ncall = digits > 0 ? hn_fn2("N", reduction, hn_int(digits + guard))
                              : hn_fn1("N", reduction);
+    if (guard > 0)
+        ncall = hn_fn2("N", ncall, hn_int(digits));
     return eval_and_free(ncall);
 }
 

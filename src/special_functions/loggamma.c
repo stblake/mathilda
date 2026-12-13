@@ -241,7 +241,33 @@ static double complex lg_lanczos(double complex z) {
  * the same continuous branch). The Lanczos series above remains only as the
  * fallback for what that kernel declines (Re z < -30, the negative real axis),
  * so those inputs behave exactly as before. */
+/* log|Gamma(x)| for a machine real x < 0 off the poles, by the reflection
+ *     log|Gamma(x)| = log(pi) - log|sin(pi x)| - log Gamma(1 - x).
+ * libm's lgamma loses about half its digits next to a negative integer
+ * (LogGamma[-0.999999999] was off by 1e-7, BUG F6): there the true value is
+ * ~ -log|x - n| and lgamma(x) does not see the small distance x - n exactly.
+ * Here the distance is exact: t = |x - round(x)| <= 1/2 is exactly
+ * representable for every double (Sterbenz for |x| >= 1/2, t = |x| below),
+ * so sin(pi t) = |sin(pi x)| carries only the rounding of pi t. 1 - x > 1 is
+ * where lgamma is accurate. Declines at a pole or an overflow. */
+static bool lg_neg_real_logabs(double x, double* out) {
+    if (!(x < 0.0) || !isfinite(x) || x == floor(x)) return false;
+    double t = fabs(x - round(x));                 /* exact, 0 < t <= 1/2 */
+    double s = sin(M_PI * t);                      /* |sin(pi x)| > 0 */
+    double v = log(M_PI) - log(s) - lgamma(1.0 - x);
+    if (!isfinite(v)) return false;
+    *out = v;
+    return true;
+}
+
 bool loggamma_machine_complex(double are, double aim, double* ore, double* oim) {
+    /* The negative real axis: log|Gamma| by the reflection above with the
+     * branch term -Pi Ceiling[-x], the convention the scalar builtin uses
+     * too (so a packed or NDArray argument gives the same bits). */
+    if (aim == 0.0 && are < 0.0 && lg_neg_real_logabs(are, ore)) {
+        *oim = -M_PI * ceil(-are);
+        return true;
+    }
     if (sfg_loggamma_c(are, aim, ore, oim)) return true;
     double complex r = lg_lanczos(are + aim * I);
     *ore = creal(r); *oim = cimag(r);
@@ -698,10 +724,12 @@ static Expr* loggamma_one_arg(Expr* arg) {
             return expr_new_real(r);
         }
         if (v == floor(v)) return expr_new_symbol(SYM_ComplexInfinity); /* pole */
-        /* z < 0 non-integer: log|Gamma| + branch term -> complex. */
-        double re = lgamma(v);
-        double im = -M_PI * ceil(-v);
-        return make_complex(expr_new_real(re), expr_new_real(im));
+        /* z < 0 non-integer: log|Gamma| + branch term -> complex, through
+         * the machine helper the packed / NDArray / Compile surfaces share. */
+        double re, im;
+        if (loggamma_machine_complex(v, 0.0, &re, &im))
+            return make_complex(expr_new_real(re), expr_new_real(im));
+        return NULL;
     }
 
     /* 0b. Complex argument (Complex[..] with an inexact part), also ahead of the

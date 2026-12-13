@@ -236,6 +236,23 @@ void test_loggamma_attributes() {
     ASSERT_MSG((d->attributes & ATTR_PROTECTED) != 0, "LogGamma must be Protected");
 }
 
+/* Review 2026-12, F6: next to a negative integer libm's lgamma lost half the
+ * digits (LogGamma[-0.999999999] was 20.72326576333472). The reflection with
+ * the exact distance |x - round(x)| keeps them; mpmath at the same double:
+ * 20.723265865651127343984811..., and the imaginary part is -Pi Ceiling[-x].
+ * The packed and Compile[] surfaces use the same helper, bit for bit. */
+void test_loggamma_near_negative_integers() {
+    assert_eval_eq("Abs[Re[LogGamma[-0.999999999]] - 20.723265865651127] < 1.*^-14", "True", 0);
+    assert_eval_eq("Im[LogGamma[-0.999999999]] == -Pi", "True", 0);
+    assert_eval_eq("Abs[Re[LogGamma[-2.000000001]] - "
+                   "Re[N[LogGamma[SetPrecision[-2.000000001, 40]], 40]]] < 1.*^-13", "True", 0);
+    assert_eval_eq("Abs[Re[LogGamma[-1.*^-20]] - 46.051701859880914] < 1.*^-13", "True", 0);
+    assert_eval_eq("LogGamma[{-0.999999999, -2.5}] === {LogGamma[-0.999999999], LogGamma[-2.5]}",
+                   "True", 0);
+    assert_eval_eq("Compile[{{x, _Real}}, LogGamma[x]][-0.999999999] === LogGamma[-0.999999999]",
+                   "True", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -246,6 +263,7 @@ int main() {
     TEST(test_loggamma_listable);
     TEST(test_loggamma_machine_real);
     TEST(test_loggamma_machine_real_negative);
+    TEST(test_loggamma_near_negative_integers);
     TEST(test_loggamma_machine_complex);
     TEST(test_loggamma_complex_branch);
     TEST(test_loggamma_arbitrary_precision_real);

@@ -2882,9 +2882,11 @@ bool sfg_digamma(double x, double* out) {
         double fl = floor(x);
         if (x == fl || x < -1.0e15) return false;          /* pole / no digits left */
         /* psi(x) = psi(1-x) - pi cot(pi x); reduce the cotangent's argument to
-         * r = x - nearest integer, which is exact. */
-        double r = x - fl;
-        if (r > 0.5) r -= 1.0;
+         * r = x - nearest integer, which is exact. (x - floor(x) is not: for
+         * x = -1e-9 it rounds 0.999999999, and r - 1 then carried a relative
+         * error ~1e-8 into the 1/x-sized pole term; PolyGamma[0, -1.*^-9],
+         * BUG F5.) */
+        double r = x - round(x);
         double a = M_PI * r;
         double up;
         if (!sfg_digamma(1.0 - x, &up)) return false;
