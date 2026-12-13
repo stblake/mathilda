@@ -388,6 +388,29 @@ static void test_phase1_robustness(void) {
         "a -> 1, b -> 7/10, c -> 13/10");
 }
 
+/* An inner integral the engine leaves unevaluated is a decline, taken BEFORE
+ * the Simplify[J, assumptions] that follows it: Simplify re-evaluates the
+ * subexpressions it rewrites, and every re-evaluation of the inert
+ * Integrate[...] ran the whole definite cascade again.  Roach R08-03
+ * (2008 paper) spent ~300 of its 310 CPU s in this stage on an inner J that
+ * was then discarded; the stage now declines in seconds.  The bound is CPU
+ * time and deliberately generous (load-independent; it guards the 300 s
+ * regression, not the exact cost). */
+static void test_unclosed_inner_declines_fast(void) {
+    assert_eval_hard(
+        "With[{t = Timing[Integrate`DiffUnderInt[(a^2 - x^2)^(n - 1/2), {x, 0, a}, "
+        "Assumptions -> a > 0 && n > 0]]}, "
+        "{t[[1]] < 120, Head[t[[2]]] === Integrate`DiffUnderInt}]",
+        "{True, True}");
+    /* and the full cascade still answers it, in the reference's value
+     * a^(2n) Pi^(3/2) Sec[n Pi]/(2 Gamma[1/2 - n] Gamma[1 + n]) (equal by the
+     * reflection formula) */
+    assert_eval_hard(
+        "Integrate[(a^2 - x^2)^(n - 1/2), {x, 0, a}, Assumptions -> a > 0 && n > 0] === "
+        "a^(2 n) Sqrt[Pi] Gamma[1/2 + n]/(2 Gamma[1 + n])",
+        "True");
+}
+
 void test_integrate_diffunderint(void) {
     symtab_init();
     core_init();
@@ -411,6 +434,7 @@ void test_integrate_diffunderint(void) {
     TEST(test_repeated_quadrature);
     TEST(test_finalize_quality);
     TEST(test_no_spurious_nonelem);
+    TEST(test_unclosed_inner_declines_fast);
 
     printf("All Integrate DiffUnderInt tests passed!\n");
 }

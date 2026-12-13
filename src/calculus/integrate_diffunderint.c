@@ -401,7 +401,17 @@ static Expr* integrate_definite_of(const Expr* g, const Expr* x, const Expr* a,
         call = mk_fn2("Integrate", expr_copy((Expr*)g), spec);
     /* Callers gate this to engine-safe integrands only (see inner_definite);
      * TimeConstrained is not used because it does not bound a nested evaluate. */
-    return eval_take(call);
+    Expr* r = eval_take(call);
+    /* An inner integral the engine left (wholly or partly) unevaluated is a
+     * decline: every caller rejects a value containing Integrate.  It must be
+     * rejected HERE, before the callers' Simplify[J, assumptions]: Simplify
+     * re-evaluates the subexpressions it rewrites (Together's exponent
+     * abstraction, the bottom-up pass), and each re-evaluation of the inert
+     * Integrate[...] runs the whole definite cascade again.  On
+     * Integrate[(a^2 - x^2)^(n - 1/2), {x, 0, a}] that was ~300 s of the 310 s
+     * the call took, for an inner J that was discarded anyway. */
+    if (r && contains_head(r, "Integrate")) { expr_free(r); return NULL; }
+    return r;
 }
 
 /* Gaussian parameter back-integration -> Erf (the engine cannot integrate a

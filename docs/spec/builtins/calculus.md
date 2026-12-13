@@ -3828,7 +3828,11 @@ unsound as well as costly (under `x > 0`, `Exp[−x t]/t²` on `{1, ∞}` at
 `x = −1` is exponentially divergent). The whole stage is an internal probe region:
 the `Integrate::idiv` from a speculative inner integral is neither printed nor
 seen by `Check[]`. Its re-entry depth is restored when a `TimeConstrained`
-timeout unwinds out of it.
+timeout unwinds out of it. An inner integral the engine leaves wholly or partly
+unevaluated is a decline of that probe, taken before the result is simplified:
+`Simplify` re-evaluates the subexpressions it rewrites, and each re-evaluation of
+an inert `Integrate[...]` would run the whole definite cascade again (Roach R08-03,
+`Integrate[(a^2 - x^2)^(n - 1/2), {x, 0, a}]`, spent ~300 CPU s that way).
 
 Two stages solve that ODE. **Stage A (`lambda = 0`, pure quadrature)**: when the
 inner integral `J` closes to an x-free form, `I = Integral J dp + const`. **Stage
