@@ -385,6 +385,61 @@ static void test_review2_high_order_d(void) {
     audit_chk("R2-H4", "D[y, {x, 1}, NonConstants -> {y}]", "D[y, x, NonConstants -> {y}]");
 }
 
+/* review_2 (bug report of 2026-12-11), calculus. */
+static void test_review2_calculus(void) {
+    /* W1/W1b: a transcendental breakpoint (Log[3], Log[2]) is found, not
+     * dropped because Solve spells the root family with 2 I Pi C[1]. */
+    audit_true("W1", "Abs[N[Integrate[Abs[Exp[x] - 3], {x, 0, 2}]] - 2.98073] < 10^-4");
+    audit_chk("W1", "Integrate[Abs[Exp[x] - 3], {x, 0, 2}]", "-11 + E^2 + 6 Log[3]");
+    audit_chk("W1b", "Integrate[Sign[Exp[x] - 2], {x, 0, 2}]", "2 - 2 Log[2]");
+    audit_chk("W1b", "Integrate[Boole[Exp[x] > 2], {x, 0, 2}]", "2 - Log[2]");
+    audit_chk("W1b", "Integrate[HeavisideTheta[Exp[x] - 2], {x, 0, 2}]", "2 - Log[2]");
+    audit_true("W1b", "Abs[N[Integrate[Max[Exp[x], 2], {x, 0, 2}]] - NIntegrate[Max[Exp[x], 2], {x, 0, 2}]] < 10^-6");
+    audit_true("W1b", "Abs[N[Integrate[Min[Exp[x], 2], {x, 0, 2}]] - NIntegrate[Min[Exp[x], 2], {x, 0, 2}]] < 10^-6");
+    audit_true("W1b", "Abs[N[Integrate[Sqrt[(Exp[x] - 2)^2], {x, 0, 2}]] - 3.16164] < 10^-4");
+    /* W4: one-sided limits at a real jump of the head */
+    audit_chk("W4", "Limit[ArcCot[x], x -> 0, Direction -> 1]", "-1/2 Pi");
+    audit_chk("W4", "Limit[ArcCot[x], x -> 0, Direction -> -1]", "1/2 Pi");
+    audit_chk("W4", "Limit[ArcCot[x], x -> 0]", "Indeterminate");
+    audit_chk("W4", "Limit[ArcCoth[x], x -> 0, Direction -> \"FromBelow\"]", "(1/2*I) Pi");
+    audit_chk("W4", "Limit[ArcTan[x - 1, x^2 - 1], x -> -1, Direction -> \"FromAbove\"]", "-Pi");
+    audit_chk("W4", "Limit[Arg[x], x -> 0, Direction -> \"FromBelow\"]", "Pi");
+    audit_chk("W4", "Limit[Arg[x], x -> 0, Direction -> \"FromAbove\"]", "0");
+    audit_chk("W4", "Limit[ArcCsch[x], x -> 0, Direction -> \"FromBelow\"]", "-Infinity");
+    audit_chk("W4", "Limit[ArcCsch[x], x -> 0]", "Indeterminate");
+    audit_chk("W4", "Series[ArcCsch[x], {x, 0, 1}, Assumptions -> x < 0]", "(-Log[2] + Log[-x]) + O[x]^2");
+    /* section 7: Direction -> Automatic is the default */
+    audit_chk("Limit-Automatic", "Limit[1/x, x -> 0, Direction -> Automatic] === Limit[1/x, x -> 0]", "True");
+    /* H7: no 2^depth rewrite of a nested unary head */
+    audit_chk("H7", "Limit[Nest[Sin, x, 50], x -> 0]", "0");
+    /* W5: never an unsatisfiable condition */
+    audit_chk("W5", "Integrate[Cos[a x]/(1 + x^2), {x, -Infinity, Infinity}][[2]]", "Im[a] == 0");
+    audit_true("W5", "FreeQ[Integrate[Cos[a x]/(1 + x^2), {x, 0, Infinity}], Im[a] < 0 && Im[a] > 0]");
+    /* W6: the continuous real antiderivative of the triangle / sawtooth waves */
+    audit_true("W6", "Module[{r = Integrate[ArcSin[Sin[x]], x]}, Max[Table[Abs[(r /. x -> p) - (r /. x -> 0.) - "
+                     "NIntegrate[ArcSin[Sin[x]], {x, 0, p}]], {p, {-4.3, 1.2, 3.1, 4.6, 7.7}}]] < 10^-6]");
+    audit_true("W6", "Module[{r = Integrate[ArcCos[Cos[2 x]], x]}, Max[Table[Abs[(r /. x -> p) - (r /. x -> 0.) - "
+                     "NIntegrate[ArcCos[Cos[2 x]], {x, 0, p}]], {p, {-4.3, 1.2, 3.1, 4.6, 7.7}}]] < 10^-6]");
+    audit_chk("W6", "Check[Integrate[ArcSin[Sin[x]], x]; ok, msg]", "ok");
+    /* W7: no Taylor series at a branch switch */
+    audit_chk("W7", "Quiet[Series[Piecewise[{{x, x > 0}}, 0], {x, 0, 3}]]",
+              "Series[Piecewise[{{x, x > 0}}, 0], {x, 0, 3}]");
+    audit_chk("W7", "Check[Series[Piecewise[{{x, x > 0}}, 0], {x, 0, 3}]; ok, msg]", "ok");
+    audit_chk("W7", "Normal[Series[Piecewise[{{x^2, x > 1}}, x], {x, 0, 2}]]", "x");
+    /* section 8: no stray DeleteDuplicates::normal */
+    audit_chk("S8", "Check[Integrate[x/(1 + x^2), {x, 0, Infinity}], msg, DeleteDuplicates::normal]",
+              "Integrate[x/(1 + x^2), {x, 0, Infinity}]");
+    /* S1: King's averaging probe does not grind ahead of Newton-Leibniz */
+    audit_true("S1", "Abs[N[Integrate[Cos[x]/(1 + Sin[x]^2), {x, 0, 1}]] - ArcTan[Sin[1.]]] < 10^-10");
+    /* section 5 item 17: a numeric s outside the region of convergence */
+    audit_chk("LaplaceTransform-ROC", "LaplaceTransform[1, t, -1]", "LaplaceTransform[1, t, -1]");
+    audit_chk("LaplaceTransform-ROC", "LaplaceTransform[E^(3 t), t, 2]", "LaplaceTransform[E^(3 t), t, 2]");
+    audit_chk("LaplaceTransform-ROC", "LaplaceTransform[E^(3 t), t, 4]", "1");
+    audit_chk("LaplaceTransform-ROC", "LaplaceTransform[E^(-2 t), t, -1]", "1");
+    audit_chk("LaplaceTransform-ROC", "LaplaceTransform[1/(1 + t^2), t, 0]", "1/2 Pi");
+    audit_chk("LaplaceTransform-ROC", "LaplaceTransform[1, t, 2 a]", "1/(2 a)");
+}
+
 int main(void) {
     audit_init();
     TEST(test_d_numeric_variable);
@@ -400,5 +455,6 @@ int main(void) {
     TEST(test_wave5_g5);
     TEST(test_wave6_g3);
     TEST(test_review2_high_order_d);
+    TEST(test_review2_calculus);
     return audit_finish("audit_calculus");
 }

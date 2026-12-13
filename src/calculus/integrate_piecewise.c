@@ -302,6 +302,98 @@ static void enum_periodic_root(const Expr* body, const Expr* param,
 static void collect_breakpoints(const Expr* e, const Expr* x, const Expr* a,
                                 const Expr* b, BPSet* s);
 static bool has_branch_head(const Expr* e, const Expr* x);
+
+/* Does `e` mention I (a Complex number or the symbol I)? */
+static bool mentions_i(const Expr* e) {
+    return contains_head(e, "Complex") || contains_symbol_name(e, "I");
+}
+
+/* Is the root r of a breakpoint equation real?  1: real, with *real_form set to
+ * an I-free spelling of it (owned by the caller); 0: provably non-real;
+ * -1: undecided.  A root spelled with I is not necessarily complex -- a
+ * casus-irreducibilis cubic root, or the C[1] = 0 member Log[3] of the family
+ * Log[3] + 2 I Pi C[1] -- so "has a Complex in it" is no proof of "not real",
+ * and skipping such a root silently dropped a breakpoint (Integrate[Abs[E^x -
+ * 3], {x, 0, 2}] was -0.389, the integral of 3 - E^x over the whole range). */
+static int root_real_status(const Expr* r, Expr** real_form) {
+    *real_form = NULL;
+    if (!mentions_i(r)) { *real_form = cp(r); return 1; }
+    /* numeric: a clearly nonzero imaginary part is a proof (to 30 digits) */
+    Expr* im = eval_take(mk_fn2("N", mk_fn1("Im", cp(r)), expr_new_integer(30)));
+    Expr* mag = eval_take(mk_fn2("N", mk_fn1("Abs", cp(r)), expr_new_integer(30)));
+    double dim = 0.0, dmag = 0.0;
+    bool num = im && mag && num_double(im, &dim) && num_double(mag, &dmag);
+    if (im) expr_free(im);
+    if (mag) expr_free(mag);
+    if (num && fabs(dim) > 1e-12 * (dmag > 1.0 ? dmag : 1.0)) return 0;
+    /* numerically real (or symbolic): an exact real form is the proof */
+    Expr* rf = eval_take(mk_fn1("Simplify", mk_fn1("ComplexExpand", cp(r))));
+    if (rf && !mentions_i(rf)) { *real_form = rf; return 1; }
+    if (rf) expr_free(rf);
+    return -1;
+}
+
+/* The real members, inside (a, b), of a root family body(param) (param an
+ * integer) whose spelling holds I: Solve[E^x == 3, x] is Log[3] + 2 I Pi C[1],
+ * whose only real member is C[1] = 0.  body is linear in param over the
+ * family Solve returns, so with A = body(0), B = body(1) - A, a member is real
+ * iff Im[A] + k Im[B] = 0: one k when Im[B] != 0, every k (a real periodic
+ * family) or none when Im[B] = 0.  Anything undecided marks s incomplete. */
+static void enum_complex_family(const Expr* body, const Expr* param,
+                                const Expr* a, const Expr* b, BPSet* s) {
+    Expr* z = expr_new_integer(0);
+    Expr* one = expr_new_integer(1);
+    Expr* A = subst(body, param, z);
+    Expr* A1 = subst(body, param, one);
+    expr_free(z); expr_free(one);
+    Expr* B = eval_take(mk_fn2("Plus", A1, neg_of(cp(A))));
+    Expr* imA = eval_take(mk_fn1("Simplify", mk_fn1("ComplexExpand", mk_fn1("Im", cp(A)))));
+    Expr* imB = eval_take(mk_fn1("Simplify", mk_fn1("ComplexExpand", mk_fn1("Im", cp(B)))));
+    /* linear in param: body(2) == A + 2 B */
+    Expr* two = expr_new_integer(2);
+    Expr* lin = eval_take(mk_fn1("Simplify", mk_fn2("Plus", subst(body, param, two),
+                    neg_of(mk_fn2("Plus", cp(A), mk_fn2("Times", expr_new_integer(2), cp(B)))))));
+    expr_free(two);
+    bool linear = lin && lin->type == EXPR_INTEGER && lin->data.integer == 0;
+    if (lin) expr_free(lin);
+    double vA = 0.0, vB = 0.0;
+    bool nA = imA && num_double(imA, &vA), nB = imB && num_double(imB, &vB);
+    bool zA = imA && imA->type == EXPR_INTEGER && imA->data.integer == 0;
+    bool zB = imB && imB->type == EXPR_INTEGER && imB->data.integer == 0;
+    if (!linear || !nA || !nB) {
+        s->incomplete = true;
+    } else if (zB) {
+        if (zA) {
+            /* every member real: the real part is the periodic family */
+            Expr* rb = eval_take(mk_fn1("Simplify", mk_fn1("ComplexExpand", cp(body))));
+            if (rb && !mentions_i(rb)) enum_periodic_root(rb, param, a, b, s);
+            else s->incomplete = true;
+            if (rb) expr_free(rb);
+        } else if (vA == 0.0) {
+            s->incomplete = true;          /* Im[A] not proved nonzero */
+        }
+        /* else Im[A] != 0 = Im[B]: no real member */
+    } else if (vB != 0.0) {
+        Expr* k = eval_take(mk_fn1("Simplify", mk_fn2("Times", expr_new_integer(-1),
+                     mk_fn2("Times", cp(imA), mk_fn2("Power", cp(imB), expr_new_integer(-1))))));
+        if (k && (k->type == EXPR_INTEGER || k->type == EXPR_BIGINT)) {
+            Expr* root = subst(body, param, k);
+            Expr* rf = NULL;
+            int st = root ? root_real_status(root, &rf) : -1;
+            if (st == 1) bp_add(s, rf);
+            else { if (rf) expr_free(rf); if (st != 0) s->incomplete = true; }
+            if (root) expr_free(root);
+        } else if (!(k && (head_name_is(k, "Rational") || k->type == EXPR_REAL))) {
+            s->incomplete = true;          /* k not decided to be a non-integer */
+        }
+        if (k) expr_free(k);
+    } else {
+        s->incomplete = true;
+    }
+    expr_free(A); expr_free(B);
+    if (imA) expr_free(imA);
+    if (imB) expr_free(imB);
+}
 static Expr* resolve_at(const Expr* e, const Expr* x, const Expr* m,
                         const Expr* as, bool* ok);
 static void solve_roots_piecewise(const Expr* g, const Expr* x, const Expr* a,
@@ -333,16 +425,20 @@ static void solve_roots(const Expr* g, const Expr* x, const Expr* a,
                     root->data.function.arg_count == 2) {
                     Expr* body = root->data.function.args[0];
                     const Expr* param = integer_param_of(root->data.function.args[1]);
-                    if (param && !contains_symbol(body, x) &&
-                        !contains_head(body, "Complex"))
+                    if (param && !contains_symbol(body, x) && !mentions_i(body))
                         enum_periodic_root(body, param, a, b, s);
-                    else if (!contains_head(body, "Complex"))
+                    else if (param && !contains_symbol(body, x))
+                        enum_complex_family(body, param, a, b, s);
+                    else
                         s->incomplete = true;
                     continue;
                 }
-                if (contains_head(root, "Complex")) continue;   /* not real */
                 if (contains_symbol(root, x)) { s->incomplete = true; continue; }
-                bp_add(s, cp(root));
+                Expr* rf = NULL;
+                int st = root_real_status(root, &rf);
+                if (st == 1) bp_add(s, rf);
+                else if (st < 0) s->incomplete = true;   /* realness undecided */
+                /* st == 0: provably not real, no breakpoint */
             }
         }
     } else {
