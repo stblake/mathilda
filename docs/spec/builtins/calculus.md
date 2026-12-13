@@ -430,6 +430,14 @@ Out[8]= 4 Cos[r^2] - 4 r^2 Sin[r^2]
   `c^e0` (`Limit[0^(x + y), x -> 0]` is `0^y`). `Direction -> I` and
   `Complexes` are taken along rays: `Limit[0^(t^2), t -> 0, Direction ->
   Complexes]` is `Indeterminate`.
+- **Negative and complex constant bases at infinity.** If the log of `f`
+  tends to an infinity in direction `d` off the real axis, `f` tends to
+  `ComplexInfinity` when `Re d > 0` and to 0 when `Re d < 0`. For a purely
+  imaginary `d`, the limit of `Re[Log[f]]` decides: `+-Infinity` gives
+  `ComplexInfinity` / 0, and a finite value gives `Indeterminate`, since the
+  phase winds without bound. `Limit[(-2)^t, t -> Infinity]` is
+  `ComplexInfinity`, `Limit[(-1)^t, t -> Infinity]` is `Indeterminate`, and
+  `Limit[x (-1)^x, x -> Infinity]` is `ComplexInfinity`.
 - **Method** restricts the internal strategy cascade to a single named
   group. `Automatic` runs the full cascade in order; a named method runs
   only that group and leaves `Limit` unevaluated if it does not apply

@@ -175,11 +175,10 @@ static void test_imaginary_exponent(void) {
     check("Limit[E^(I x), x -> Infinity]", "Indeterminate");
     check("Limit[E^(I x)/x, x -> Infinity]", "0");
     check("Limit[E^(I x) + E^(-I x), x -> Infinity]", "Indeterminate");
-    /* Unmated and unbounded: |f| -> Infinity with a rotating direction, so
-     * ComplexInfinity is arguably the answer and the layer abstains rather
-     * than pick one. */
-    check("Limit[x E^(I x), x -> Infinity]",
-          "Limit[E^(I x) x, x -> Infinity]");
+    /* Unmated and unbounded: |f| -> Infinity with a rotating direction.  The
+     * oscillatory layer abstains; the log reduction reads the modulus
+     * (Re[Log[f]] = Log[x] -> Infinity) and answers ComplexInfinity. */
+    check("Limit[x E^(I x), x -> Infinity]", "ComplexInfinity");
 }
 
 /* ----------------------------------------------------------------- */

@@ -392,6 +392,8 @@ static bool  contains_bounded_head(Expr* e);
 static bool  contains_head_symbol(Expr* e, const char* head_sym);
 static Expr* layer_maxmin_bounded(Expr* f, LimitCtx* ctx);
 static Expr* layer_param_power(Expr* f, LimitCtx* ctx);
+static bool  dp_has_param(const Expr* e, const Expr* x);
+static bool  dp_has_complex(const Expr* e);
 static Expr* layer_branch_cut_side(Expr* f, LimitCtx* ctx);
 static Expr* layer_logsingular_special(Expr* f, LimitCtx* ctx);
 #define LIMIT_UNKNOWN_GROWTH INT64_MAX
@@ -2068,8 +2070,9 @@ static Expr* layer5_log_reduction(Expr* f, LimitCtx* ctx) {
         top_ok = true;
         for (size_t i = 0; i < f->data.function.arg_count; i++) {
             Expr* a = f->data.function.args[i];
-            bool is_factor_power = head_is(a, SYM_Power) &&
-                                   a->data.function.arg_count == 2;
+            bool is_factor_power = (head_is(a, SYM_Power) &&
+                                    a->data.function.arg_count == 2) ||
+                                   expr_eq(a, ctx->x);   /* x = x^1 */
             if (!is_factor_power && !free_of(a, ctx->x)) { top_ok = false; break; }
         }
     }
@@ -2098,10 +2101,47 @@ static Expr* layer5_log_reduction(Expr* f, LimitCtx* ctx) {
 
     LimitCtx sub = *ctx; sub.depth += 1;
     Expr* lim_log = compute_limit(log_s, &sub);
-    expr_free(log_s);
 
-    if (!lim_log) { expr_free(cfac); return NULL; }
-    if (expr_contains(lim_log, ctx->x)) { expr_free(lim_log); expr_free(cfac); return NULL; }
+    if (!lim_log) { expr_free(log_s); expr_free(cfac); return NULL; }
+    if (expr_contains(lim_log, ctx->x)) {
+        expr_free(lim_log); expr_free(log_s); expr_free(cfac); return NULL;
+    }
+
+    /* The log tends to an infinity off the real axis, in direction d: the
+     * modulus E^Re[log] goes to Infinity (Re d > 0) or 0 (Re d < 0) while
+     * the phase turns, so f tends to ComplexInfinity or 0.  (-2)^t at
+     * Infinity has log t (Log[2] + I Pi), and the Exp of that infinity is
+     * no value, so the limit was left unevaluated.  A purely imaginary
+     * direction is decided only when Re[log] itself converges: the modulus
+     * then settles while the phase winds without bound, and no limit
+     * exists -- (-1)^t, I^t at Infinity. */
+    if (is_directed_infinity(lim_log)) {
+        Expr* d = infinity_direction(lim_log);
+        int rs = d ? lim_numeric_sign(simp(mk_fn1("Re", d))) : 2;
+        Expr* verdict = NULL;
+        if (rs == 1) verdict = mk_sym("ComplexInfinity");
+        else if (rs == -1) verdict = mk_int(0);
+        else if (rs == 0 && !dp_has_param(log_s, ctx->x)) {
+            /* Purely imaginary: the modulus E^Re[log] decides alone when
+             * Re[log] diverges (x (-1)^x -> ComplexInfinity, (-1)^x/x -> 0). */
+            Expr* re = simp(mk_fn2("Refine",
+                                   mk_fn1("ComplexExpand", mk_fn1("Re", expr_copy(log_s))),
+                                   mk_fn2("Element", expr_copy(ctx->x), mk_sym("Reals"))));
+            Expr* lre = compute_limit(re, &sub);
+            expr_free(re);
+            if (lre && !expr_contains(lre, ctx->x)) {
+                if (is_infinity_sym(lre)) verdict = mk_sym("ComplexInfinity");
+                else if (is_neg_infinity(lre)) verdict = mk_int(0);
+                else if (!is_divergent(lre)) verdict = mk_sym("Indeterminate");
+            }
+            if (lre) expr_free(lre);
+        }
+        if (verdict) {
+            expr_free(lim_log); expr_free(log_s); expr_free(cfac);
+            return verdict;
+        }
+    }
+    expr_free(log_s);
 
     Expr* out = exp_of_limit(lim_log);
     expr_free(lim_log);
@@ -2488,6 +2528,11 @@ static Expr* layer_bounded_envelope(Expr* f, LimitCtx* ctx) {
 static Expr* layer_log_merge(Expr* f, LimitCtx* ctx) {
     if (!is_infinity_sym(ctx->point) && !is_neg_infinity(ctx->point)) return NULL;
     if (!head_is(f, SYM_Plus)) return NULL;
+    /* Log[a] + Log[b] = Log[a b] and h = Log[E^h] hold only on the real
+     * line: a non-real summand moves the sum by 2 Pi I k, and I Pi x +
+     * Log[x] (the log of x (-1)^x, which tends to I Infinity) was merged
+     * into Log[x E^(I Pi x)], whose limit is Infinity. */
+    if (dp_has_complex(f)) return NULL;
     size_t n = f->data.function.arg_count;
 
     bool has_x_log = false;

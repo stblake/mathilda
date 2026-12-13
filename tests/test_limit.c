@@ -1446,11 +1446,32 @@ static void test_limit_degenerate_constant_power(void) {
     check("Limit[(1/2 + x)^Infinity, x -> 0]", "0");
 }
 
+/* A log tending to an infinity off the real axis: the modulus decides
+ * (ComplexInfinity / 0), or, with a purely imaginary direction and a
+ * convergent real part, the phase winds and no limit exists.  The log/
+ * polynomial merge no longer combines non-real summands. */
+static void test_limit_complex_constant_base_at_infinity(void) {
+    check("Limit[(-2)^t, t -> Infinity]", "ComplexInfinity");
+    check("Limit[(-2)^t, t -> -Infinity]", "0");
+    check("Limit[(-1/2)^t, t -> -Infinity]", "ComplexInfinity");
+    check("Limit[(1 + I)^t, t -> Infinity]", "ComplexInfinity");
+    check("Limit[(-1)^t, t -> Infinity]", "Indeterminate");
+    check("Limit[I^t, t -> Infinity]", "Indeterminate");
+    check("Limit[(I/2)^t, t -> Infinity]", "0");
+    check("Limit[(-1)^x x, x -> Infinity]", "ComplexInfinity");
+    check("Limit[x E^(I Pi x), x -> Infinity]", "ComplexInfinity");
+    check("Limit[(-1)^x/x, x -> Infinity]", "0");
+    check("Limit[(-1/2)^x x, x -> Infinity]", "0");
+    check("Limit[(-2)^x/x, x -> Infinity]", "ComplexInfinity");
+    check("Limit[-x + Log[2 + E^x], x -> Infinity]", "0");
+}
+
 int main(void) {
     symtab_init();
     core_init();
     TEST(test_limit_log_type_special_cut);
     TEST(test_limit_degenerate_constant_power);
+    TEST(test_limit_complex_constant_base_at_infinity);
     TEST(test_limit_parametric_zero_power);
     TEST(test_limit_dominant_exact_growth);
 
