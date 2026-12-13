@@ -592,6 +592,7 @@ typedef struct {
     uint64_t* used;      /* the current column set (W words) */
     void* acc;           /* per-level accumulator, n elements */
     void* tmp;           /* per-level product, n elements */
+    bool det;            /* alternating signs: the determinant (linalg_det_mpoly) */
 } MemoState;
 
 /* perm of rows row..n-1 restricted to the columns not in st->used, into out. */
@@ -612,8 +613,10 @@ static bool memo_rec(MemoState* st, int row, void* out) {
     void* acc = EL(R, st->acc, row);
     void* tmp = EL(R, st->tmp, row);
     bool any = false;
+    int pos = -1;                             /* j's place among the free columns */
     for (int j = 0; j < n; j++) {
         if (BS_HAS(st->used, j)) continue;
+        pos++;
         const void* a = AT(c, row, j);
         if (R->is_zero(R, a)) continue;       /* a zero entry prunes the subtree */
         BS_SET(st->used, j);
@@ -622,8 +625,13 @@ static bool memo_rec(MemoState* st, int row, void* out) {
         if (!ok) return false;
         if (R->is_zero(R, tmp)) continue;
         R->mul(R, tmp, a, tmp);
-        if (!any) { R->set(R, acc, tmp); any = true; }
-        else R->add(R, acc, acc, tmp);
+        /* the cofactor sign of the minor's (1, pos + 1) entry */
+        bool neg = st->det && (pos & 1);
+        if (!any && !neg) { R->set(R, acc, tmp); any = true; }
+        else {
+            if (!any) { R->clear(R, acc); R->init(R, acc); any = true; }
+            if (neg) R->sub(R, acc, acc, tmp); else R->add(R, acc, acc, tmp);
+        }
         if (R->heavy && !pc_tick(c)) return false;
     }
     if (!any) {                               /* every branch was zero */
@@ -640,11 +648,12 @@ static bool memo_rec(MemoState* st, int row, void* out) {
     return true;
 }
 
-static bool perm_memo(PCtx* c, void* out) {
+static bool perm_memo_run(PCtx* c, void* out, bool det) {
     PRing* R = c->R;
     int n = c->n, W = (n + 63) / 64;
     MemoState st;
     st.c = c;
+    st.det = det;
     bs_init(&st.memo, R, W, 64);
     st.used = calloc((size_t)W, sizeof(uint64_t));
     st.acc = pr_alloc(R, (size_t)n);
@@ -656,6 +665,8 @@ static bool perm_memo(PCtx* c, void* out) {
     bs_free(&st.memo);
     return ok;
 }
+
+static bool perm_memo(PCtx* c, void* out) { return perm_memo_run(c, out, false); }
 
 /* ------------------------------------------------------------------ */
 /*  MixedCoefficient                                                   */
@@ -1996,6 +2007,50 @@ static Expr* perm_mpoly(Expr** P, int n, PermMethod m) {
     free(T.atom); free(T.hash);
     return res;
 }
+
+/* Det of an n x n matrix whose entries are polynomials over Q in their atoms
+ * (see above), expanded: the memoised cofactor expansion (n 2^(n-1) minors;
+ * a zero entry prunes its subtree, so a sparse matrix visits only its
+ * reachable column sets) in fmpq_mpoly, rendered by mq_to_expr -- built in
+ * canonical order and stamped when the atoms are plain.  The same polynomial
+ * as expanding the Expr cofactor expansion, which spent nearly all its time
+ * evaluating the n! rendered monomials: Det of the generic 9 x 9 took
+ * 2.9 s.  NULL to decline: a non-rational number, no atom, or a deadline. */
+Expr* linalg_det_mpoly(Expr** flat, int n) {
+    if (n < 2 || n > 62) return NULL;
+    size_t nn = (size_t)n * (size_t)n;
+    AtomTab T; memset(&T, 0, sizeof T);
+    bool ok = true;
+    for (size_t k = 0; k < nn && ok; k++) ok = mq_collect(flat[k], &T);
+    if (ok && T.n > 1) {
+        qsort(T.atom, T.n, sizeof(Expr*), atom_cmp);
+        for (size_t i = 0; i < T.n; i++) T.hash[i] = (uint64_t)expr_hash(T.atom[i]);
+    }
+    Expr* res = NULL;
+    if (ok && T.n > 0) {
+        fmpq_mpoly_ctx_t ctx;
+        fmpq_mpoly_ctx_init(ctx, (slong)T.n, ORD_LEX);
+        PRing R;
+        ring_mpoly(&R, ctx);
+        void* M = pr_alloc(&R, nn);
+        for (size_t k = 0; k < nn && ok; k++) ok = mq_from_expr(flat[k], (fmpq_mpoly_struct*)EL(&R, M, k), &T, ctx);
+        void* out = pr_alloc(&R, 1);
+        if (ok) {
+            PCtx c = { &R, n, M, 0, false, 0.0, 0.0, false };
+            abort_protect_push();
+            ok = perm_memo_run(&c, out, true);
+            abort_protect_pop();
+            if (ok) res = mq_to_expr((fmpq_mpoly_struct*)out, &T, ctx);
+        }
+        pr_free(&R, out, 1);
+        pr_free(&R, M, nn);
+        fmpq_mpoly_ctx_clear(ctx);
+    }
+    free(T.atom); free(T.hash);
+    return res;
+}
+#else
+Expr* linalg_det_mpoly(Expr** flat, int n) { (void)flat; (void)n; return NULL; }
 #endif
 
 static Expr* perm_symbolic(Expr** flat, const int* order, int n, PermMethod m, const Expr* matrix) {

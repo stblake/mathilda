@@ -62,6 +62,9 @@ bool linalg_is_exact_constant(const Expr* e);
 int   get_tensor_dims(Expr* e, int64_t* dims);
 void  flatten_tensor(Expr* e, Expr** flat, size_t* idx);
 Expr* laplace_det(Expr** flat, int original_n, int n, int row, int* cols);
+/* Expanded Det of a matrix of polynomials over Q in their atoms, in FLINT
+ * (permanent.c); NULL to decline.  `flat` is borrowed, row-major. */
+Expr* linalg_det_mpoly(Expr** flat, int n);
 Expr* exact_div_wrapper(Expr* num, Expr* den);
 /* dot2: internal tensor-contraction helper used by Dot, MatrixPower, and the
  * eigenvalue solver.  Returns a freshly-allocated Expr*, or NULL on shape

@@ -209,6 +209,22 @@ Expr* builtin_det(Expr* res) {
         return mdet;
     }
 
+    /* Polynomial entries (a[i, j], x + 1, Subscript[b, i, j]): the expanded
+     * answer straight from FLINT multivariate arithmetic over the entries'
+     * atoms, rendered in canonical order (permanent.c).  The cofactor
+     * expansion below plus Expand reached the same polynomial by evaluating
+     * all n! rendered monomials: 2.9 s for the generic 9 x 9, against about
+     * 0.6 s here.  A sum in a denominator keeps the cofactor form (see the
+     * expansion note below), as do inexact and complex entries. */
+    if (!det_has_sum_denominator(arg)) {
+        Expr* pd = linalg_det_mpoly(flat, n);
+        if (pd || tc_deadline_passed()) {
+            for (size_t i = 0; i < idx; i++) expr_free(flat[i]);
+            free(flat);
+            return pd;
+        }
+    }
+
     int* cols = malloc(sizeof(int) * n);
     for (int i = 0; i < n; i++) cols[i] = i;
 
