@@ -67,6 +67,18 @@ Begin["Transforms`Private`"];
 (* ---------------------------------------------------------------- shared *)
 
 (* c and r with term == c r, c free of x *)
+(* Simplify for a time-domain result: Simplify rewrites a sum of real
+   exponentials as Cosh/Sinh where that scores lower, which the reference's
+   transforms never return (InverseLaplaceTransform[Log[(s + a)/(s + b)], s, t]
+   is (-E^(-a t) + E^(-b t))/t).  A hyperbolic function the input did not
+   carry is written back as exponentials, in the smaller of the expanded and
+   cancelled forms. *)
+$tHyp = Sinh | Cosh | Tanh | Coth | Sech | Csch;
+tsimp[e_] := Module[{r = Simplify[e], c},
+  If[!FreeQ[e, $tHyp] || FreeQ[r, $tHyp], Return[r]];
+  c = {Expand[TrigToExp[r]], Cancel[TrigToExp[r]]};
+  First[SortBy[c, LeafCount]]];
+
 splitConst[term_, x_] := Module[{fs},
   fs = If[Head[term] === Times, List @@ term, {term}];
   {Times @@ Select[fs, FreeQ[#, x] &], Times @@ Select[fs, !FreeQ[#, x] &]}];
@@ -115,7 +127,7 @@ iltRational[R0_, s_, t_] := Module[{R = Together[R0], num, den, roots, res = 0, 
   Do[res += residue[R, s, t, q[[1]], q[[2]]], {q, Tally[roots]}];
   If[!FreeQ[res, Limit] || !FreeQ[res, Indeterminate], Return[$Failed]];
   out = If[FreeQ[{num, den}, Complex] && !FreeQ[res, Complex],
-    ComplexExpand[res], Simplify[res]];
+    ComplexExpand[res], tsimp[res]];
   If[!FreeQ[out, Indeterminate], Return[$Failed]];
   poly + out];
 
@@ -216,13 +228,13 @@ iltTerm[F_, s_, t_, depth_] := Module[{c, r, g, Fp, fs, tau, g1, g2, n, sym},
     Fp = Together[D[r, s]];
     If[TrueQ[Quiet[Limit[r, s -> Infinity]] == 0],
       g = iltSum[Fp, s, t, depth + 1];
-      If[g =!= $Failed, Return[Simplify[-c g/t]]]]];
+      If[g =!= $Failed, Return[tsimp[-c g/t]]]]];
   (* 5. division by s: a factor s^-m peeled one power at a time *)
   If[MemberQ[If[Head[r] === Times, List @@ r, {r}], s^_?Negative],
     g1 = iltTerm[Together[r s], s, t, depth + 1];
     If[g1 =!= $Failed,
       g = iltIntegrate[g1 /. t -> tau, {tau, 0, t}];
-      If[g =!= $Failed, Return[c Simplify[g]]]]];
+      If[g =!= $Failed, Return[c tsimp[g]]]]];
   (* 6. convolution (and division by s for a lone 1/s factor) *)
   fs = If[Head[r] === Times, List @@ r, {r}];
   If[Length[fs] >= 2,
@@ -235,7 +247,7 @@ iltTerm[F_, s_, t_, depth_] := Module[{c, r, g, Fp, fs, tau, g1, g2, n, sym},
             g2 = iltTerm[B, s, t, depth + 1];
             g = If[g2 === $Failed, $Failed,
               iltIntegrate[(g1 /. t -> tau) (g2 /. t -> t - tau), {tau, 0, t}]]];
-          If[g =!= $Failed, Return[c Simplify[g], Module]]]],
+          If[g =!= $Failed, Return[c tsimp[g], Module]]]],
       {sub, Subsets[Range[Length[fs]], {1, Length[fs] - 1}]}]];
   $Failed];
 
