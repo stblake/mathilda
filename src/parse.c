@@ -522,9 +522,15 @@ static Expr* build_precision_literal(const char* mantissa_str, double digits,
          * (Accuracy[0``a] = a), so it takes no extra digit. */
         double lead_digit = mpfr_zero_p(tmp) ? 0.0 : 1.0;
         if (!mpfr_zero_p(tmp)) {
+            /* The logarithm is taken in MPFR, not of the value rounded to a
+             * double: a mantissa past the double range (a 400-digit ``a
+             * literal) rounded to inf, the digit count became inf, and its
+             * conversion to a bit count was undefined -- in practice a
+             * precision that exhausted GMP and aborted the kernel. */
             mpfr_t abs_t; mpfr_init2(abs_t, 128);
             mpfr_abs(abs_t, tmp, MPFR_RNDN);
-            log10_abs = floor(log10(mpfr_get_d(abs_t, MPFR_RNDN)));
+            mpfr_log10(abs_t, abs_t, MPFR_RNDN);
+            log10_abs = floor(mpfr_get_d(abs_t, MPFR_RNDN));
             mpfr_clear(abs_t);
         }
         double total_digits = digits + log10_abs + lead_digit;
@@ -559,11 +565,14 @@ static Expr* build_precision_literal(const char* mantissa_str, double digits,
  * (possibly promoting to BigInt), Integer with negative exp becomes a
  * reduced Rational. MPFR mantissas multiply/divide by 10^|exp| at the
  * mantissa's own precision. */
+static Expr* pow10_deferred(Expr* m, long exp, bool inexact);
 static Expr* apply_pow10_scale(Expr* val, long exp) {
     if (val == NULL) return NULL;
 
     if (val->type == EXPR_REAL) {
         double d = val->data.real * pow(10.0, (double)exp);
+        if (!isfinite(d) || (d == 0.0 && val->data.real != 0.0))
+            return pow10_deferred(val, exp, true);   /* never a raw inf / flush */
         expr_free(val);
         return expr_new_real(d);
     }
@@ -582,6 +591,11 @@ static Expr* apply_pow10_scale(Expr* val, long exp) {
             mpfr_div(out->data.mpfr, val->data.mpfr, pow10, MPFR_RNDN);
         }
         mpfr_clear(pow10);
+        if (!mpfr_number_p(out->data.mpfr)
+            || (mpfr_zero_p(out->data.mpfr) && !mpfr_zero_p(val->data.mpfr))) {
+            expr_free(out);                  /* outside MPFR's exponent range */
+            return pow10_deferred(val, exp, true);
+        }
         expr_free(val);
         return out;
     }
@@ -631,11 +645,28 @@ static Expr* apply_pow10_scale(Expr* val, long exp) {
     }
 
     /* Fallback for any other numeric atom: leave it to the evaluator. */
-    Expr* p_args[2] = { expr_new_integer(10), expr_new_integer((int64_t)exp) };
+    return pow10_deferred(val, exp, false);
+}
+
+/* m * 10^exp as an expression for the evaluator to compute (consumes m): the
+ * base is 10. when the literal is inexact, so the result has the precision
+ * and the overflow behaviour of a real Power. */
+static Expr* pow10_deferred(Expr* m, long exp, bool inexact) {
+    Expr* p_args[2] = { inexact ? expr_new_real(10.0) : expr_new_integer(10),
+                        expr_new_integer((int64_t)exp) };
     Expr* p = expr_new_function(expr_new_symbol(SYM_Power), p_args, 2);
-    Expr* t_args[2] = { val, p };
+    Expr* t_args[2] = { m, p };
     return expr_new_function(expr_new_symbol(SYM_Times), t_args, 2);
 }
+
+/* The largest |exponent| an exact `m*^e` is scaled by in the parser.  10^e has
+ * e log2(10) bits: at 10^6 that is 3.3 Mbit and a millisecond, but
+ * 1*^999999999 asked the parser for a 415 MB power, computed before the input
+ * could even begin to evaluate -- so neither TimeConstrained nor an interrupt
+ * could stop it.  Past this bound the power is left to the evaluator
+ * (pow10_deferred), where it is the same exact Integer, computed under the
+ * evaluation's own budgets. */
+#define PARSE_POW10_EXACT_MAX 1000000L
 
 // Parses numbers (integers, reals, scientific notation), plus optional
 // Mathematica-style precision/accuracy suffix (`n, ``n) and optional
@@ -645,7 +676,14 @@ static Expr* apply_pow10_scale(Expr* val, long exp) {
  * Hold), flushes to 0 (1.*^-400 -> 0.), or keeps a subnormal with fewer than
  * 53 bits (1.*^-320). None of those is a machine number: with MPFR the same
  * decimal is read once, correctly rounded, at machine precision (53 bits)
- * with MPFR's exponent range -- what Exp[1000.] already returns. */
+ * with MPFR's exponent range -- what Exp[1000.] already returns.
+ *
+ * A decimal outside even MPFR's range (1.*^999999999: about 10^+-323228496
+ * is the end of it) is not a number the parser can build at all.  It used to
+ * come back as the raw double inf (or MPFR's flush to zero).  It is left to
+ * the evaluator instead, as m * 10.^e (pow10_deferred), whose real-base Power
+ * answers Overflow[] / Underflow[] with General::ovfl / General::unfl --
+ * exactly what 10.^999999999 typed directly gives. */
 static Expr* machine_real_from_decimal(const char* text) {
     double d = strtod(text, NULL);
 #ifdef USE_MPFR
@@ -656,9 +694,19 @@ static Expr* machine_real_from_decimal(const char* text) {
             if (*c >= '1' && *c <= '9') { degenerate = true; break; }
     }
     if (degenerate) {
+        /* degenerate means the value is nonzero, so an MPFR zero is a flush */
         Expr* m = expr_new_mpfr_from_str(text, DBL_MANT_DIG);
-        if (m && mpfr_number_p(m->data.mpfr)) return m;
+        if (m && mpfr_regular_p(m->data.mpfr)) return m;
         if (m) expr_free(m);
+        const char* ep = strpbrk(text, "eE");
+        size_t ml = ep ? (size_t)(ep - text) : 0;
+        if (ep && ml > 0 && ml < 128) {
+            char mant[128];
+            memcpy(mant, text, ml);
+            mant[ml] = '\0';
+            Expr* mm = machine_real_from_decimal(mant);   /* no exponent: finite */
+            return pow10_deferred(mm, strtol(ep + 1, NULL, 10), true);
+        }
     }
 #endif
     return expr_new_real(d);
@@ -1019,7 +1067,15 @@ static Expr* parse_number(ParserState* s) {
                    || mantissa_start[mlen] == '.' || mantissa_start[mlen] == '-'
                    || mantissa_start[mlen] == '+'))
             mlen++;
-        if (result && result->type == EXPR_REAL && mlen > 0 && mlen < 96
+        bool inexact = result && (result->type == EXPR_REAL
+#ifdef USE_MPFR
+                                  || result->type == EXPR_MPFR
+#endif
+                                  );
+        if (result && !inexact
+            && (exp_val > PARSE_POW10_EXACT_MAX || exp_val < -PARSE_POW10_EXACT_MAX)) {
+            result = pow10_deferred(result, exp_val, false);   /* see the bound */
+        } else if (result && result->type == EXPR_REAL && mlen > 0 && mlen < 96
             && (mantissa_start[mlen] == '`' || mantissa_start + mlen == save)) {
             char tbuf[128];
             snprintf(tbuf, sizeof tbuf, "%.*se%ld", (int)mlen, mantissa_start, exp_val);
@@ -1036,7 +1092,15 @@ static Expr* parse_number(ParserState* s) {
             char tbuf[128];
             snprintf(tbuf, sizeof tbuf, "%.*se%ld", (int)mlen, mantissa_start, exp_val);
             Expr* scaled = expr_new_mpfr_from_str(tbuf, mpfr_get_prec(result->data.mpfr));
-            if (scaled) {
+            if (scaled && !mpfr_number_p(scaled->data.mpfr)) {
+                /* beyond MPFR's exponent range: see machine_real_from_decimal */
+                expr_free(scaled);
+                result = pow10_deferred(result, exp_val, true);
+            } else if (scaled && mpfr_zero_p(scaled->data.mpfr)
+                       && !mpfr_zero_p(result->data.mpfr)) {
+                expr_free(scaled);                         /* an underflow's flush */
+                result = pow10_deferred(result, exp_val, true);
+            } else if (scaled) {
                 expr_free(result);
                 result = scaled;
             } else {

@@ -608,6 +608,28 @@ void test_parse_scaled_scientific() {
     assert_parse_eq("5*^0", "5");              /* zero exponent */
     assert_parse_eq("2*^3", "2000");           /* simple integer scale */
     assert_parse_eq("-1.5*^2", "-150.0");      /* signed mantissa */
+    /* A huge exact exponent is not computed in the parser (1*^999999999 asked
+     * it for a 415 MB power before evaluation could begin, beyond the reach of
+     * TimeConstrained): it is left to the evaluator as the same exact value. */
+    assert_eval_eq("Hold[1*^999999999]", "Hold[Times[1, Power[10, 999999999]]]", 1);
+    assert_eval_eq("Hold[3*^-2000000]", "Hold[Times[3, Power[10, -2000000]]]", 1);
+    assert_eval_eq("IntegerLength[3*^1000001]", "1000002", 0);
+    /* A real outside even MPFR's exponent range is never a raw inf (or a
+     * flush to zero): it is what 10.^e is, Overflow[] with General::ovfl. */
+    assert_eval_eq("Hold[1.*^999999999]", "Hold[Times[1.0, Power[10.0, 999999999]]]", 1);
+    assert_eval_eq("Quiet[1.*^999999999]", "Overflow[]", 1);
+    assert_eval_eq("Quiet[1`20*^999999999]", "Overflow[]", 1);
+    assert_eval_eq("Quiet[1.5e999999999]", "Overflow[]", 1);
+    assert_eval_eq("Hold[1.*^400]", "Hold[1.0*^400]", 1);    /* inside MPFR's range: a number */
+}
+
+/* An accuracy literal whose mantissa is past the double range: its magnitude
+ * is measured in MPFR, not through a double that rounds to inf -- that made
+ * the precision infinite, and its conversion to bits aborted the kernel. */
+void test_parse_accuracy_literal_huge_mantissa(void) {
+    char buf[512];
+    snprintf(buf, sizeof buf, "410 <= Precision[1%0400d.``10] <= 412", 0);
+    assert_eval_eq(buf, "True", 0);
 }
 
 /* Part with any number of indices: a fixed Expr* args[64] was filled without
@@ -1562,6 +1584,7 @@ int main() {
     TEST(test_parse_repeated_tokens);
     TEST(test_repeated_print_roundtrip);
     TEST(test_parse_scaled_scientific);
+    TEST(test_parse_accuracy_literal_huge_mantissa);
     TEST(test_parse_part_many_indices);
     TEST(test_parse_deep_nesting);
     TEST(test_parentheses_break_comparison_chains);
