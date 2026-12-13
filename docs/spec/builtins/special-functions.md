@@ -226,6 +226,8 @@ two. That continued fraction (shared with `BetaRegularized`) is now evaluated
 backward from the depth forward Lentz finds, so its rounding no longer compounds
 per level (107 ulp at `a, b ~ 11` before, under 8 now).
 
+One huge positive argument: `Beta[a, b] = Gamma[b]/Pochhammer[a, b]` through the large-argument Pochhammer helper, so `Beta[1.*^15, 2.5]` = `4.20374*^-38` (was `Indeterminate`).
+
 ## Erf
 
 - `Erf[z]` — the error function erf(z) = (2/√π) ∫₀^z e^(−t²) dt.
@@ -1606,6 +1608,8 @@ Machine reals on the negative axis: `log|Gamma(x)|` comes from the reflection `l
 - All other arguments (e.g. `Pochhammer[a, n]`, `Pochhammer[a, 1/2]`,
   `Pochhammer[1/2, 1/3]`) stay unevaluated. (Derivatives and series, which
   the reference expresses through `PolyGamma`, are not yet implemented.)
+
+Large first argument: past `Gamma`'s double range the machine value of `Gamma(a + n)/Gamma(a)` comes from Stirling with the two large logarithms combined first, `n log(a + n) + (a - 1/2)(log1p(t) - t) - t/2 + dS` with `t = n/a`, so `Pochhammer[1.*^15, 2.5]` = `3.16228*^37` (was `Indeterminate`).
 
 ## HypergeometricPFQ
 
@@ -3216,6 +3220,8 @@ Out[2]= 1/2 (BesselI[-1 + n, x] + BesselI[1 + n, x])
 In[3]:= BesselI[1, -z]
 Out[3]= -BesselI[1, z]
 ```
+
+Past the MPFR exponent range (a real order `|nu| <= |x|/2`, `e^(0.87 |x|)` beyond `2^emax`) the value is an overflow: `BesselI[0, 1.*^10]` and `N[BesselI[0, 10^10], 20]` give `Overflow[]` with `General::ovfl`, as `Exp[1.*^10]` does, instead of staying unevaluated.
 
 ## BesselY
 

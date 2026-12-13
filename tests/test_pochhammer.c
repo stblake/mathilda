@@ -182,6 +182,20 @@ void test_poch_arity() {
     assert_eval_eq("Pochhammer[1, 2, 3]", "Pochhammer[1, 2, 3]", 0);
 }
 
+/* Review 2026-12, F12: past Gamma's double range (a > 171) the ratio
+ * Gamma(a + n)/Gamma(a) ~ a^n need not overflow, but the machine helper
+ * declined and the fallback divided two overflows (Pochhammer[1.*^15, 2.5]
+ * was Indeterminate). Stirling with the large logarithms combined first;
+ * mpmath: rf(1e15, 2.5) = 3.16227766016838526*10^37, rf(200.5, 3.25) =
+ * 30885554.4686879728, rf(1e6, -3.7) = 6.30962830685833894*10^-23. */
+void test_poch_large_first_argument() {
+    assert_eval_eq("Abs[Pochhammer[1.*^15, 2.5]/3.1622776601683853*^37 - 1] < 1.*^-14", "True", 0);
+    assert_eval_eq("Abs[Pochhammer[200.5, 3.25]/30885554.468687973 - 1] < 1.*^-14", "True", 0);
+    assert_eval_eq("Abs[Pochhammer[1.*^6, -3.7]/6.309628306858339*^-23 - 1] < 1.*^-14", "True", 0);
+    assert_eval_eq("Pochhammer[{200.5, 1.*^15}, 2.5] === {Pochhammer[200.5, 2.5], Pochhammer[1.*^15, 2.5]}",
+                   "True", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -200,6 +214,7 @@ int main() {
     TEST(test_poch_listable);
     TEST(test_poch_attributes);
     TEST(test_poch_arity);
+    TEST(test_poch_large_first_argument);
 
     printf("All Pochhammer tests passed.\n");
     return 0;

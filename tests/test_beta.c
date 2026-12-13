@@ -240,6 +240,15 @@ static void test_beta_incomplete_surfaces(void) {
     assert_eval_eq("Head[Beta[1.5, 2., 3.5]]", "Complex", 0);
 }
 
+/* Review 2026-12, F12: one huge argument, Beta(a, b) = Gamma(b)/(a)_b
+ * (Beta[1.*^15, 2.5] was Indeterminate). mpmath: beta(1e15, 2.5) =
+ * 4.20374341229843864*10^-38, beta(300, 0.5) = 0.102375318272009918. */
+void test_beta_one_huge_argument() {
+    assert_eval_eq("Abs[Beta[1.*^15, 2.5]/4.2037434122984386*^-38 - 1] < 1.*^-14", "True", 0);
+    assert_eval_eq("Abs[Beta[2.5, 1.*^15]/4.2037434122984386*^-38 - 1] < 1.*^-14", "True", 0);
+    assert_eval_eq("Abs[Beta[300., 0.5]/0.10237531827200992 - 1] < 1.*^-14", "True", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -263,6 +272,7 @@ int main() {
     TEST(test_beta_attributes);
     TEST(test_beta_arity);
     TEST(test_beta_incomplete_surfaces);
+    TEST(test_beta_one_huge_argument);
 
     printf("All Beta tests passed.\n");
     return 0;

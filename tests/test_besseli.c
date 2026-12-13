@@ -363,6 +363,16 @@ void test_besseli_attributes() {
     ASSERT_MSG((d->attributes & ATTR_PROTECTED) != 0, "BesselI not Protected");
 }
 
+/* Review 2026-12, F12: I_nu(x) ~ e^|x|/Sqrt[2 Pi x] past the MPFR exponent
+ * range is an overflow, as Exp[1.*^10] is (BesselI[0, 1.*^10] stayed
+ * unevaluated); within the range the extended-exponent value stands. */
+void test_besseli_beyond_mpfr_range() {
+    assert_eval_eq("Quiet[BesselI[0, 1.*^10]]", "Overflow[]", 0);
+    assert_eval_eq("Quiet[BesselI[1, -1.*^10]]", "Overflow[]", 0);
+    assert_eval_eq("Quiet[N[BesselI[0, 10^10], 20]]", "Overflow[]", 0);
+    assert_eval_eq("Abs[Log[BesselI[0, 1.*^8]] - (10^8 - Log[2 Pi 10^8]/2)] < 10^-6", "True", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -382,6 +392,7 @@ int main() {
     TEST(test_besseli_large_order);
     TEST(test_besseli_argcount);
     TEST(test_besseli_attributes);
+    TEST(test_besseli_beyond_mpfr_range);
 
     printf("All BesselI tests passed.\n");
     return 0;

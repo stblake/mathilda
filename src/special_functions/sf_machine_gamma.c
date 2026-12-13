@@ -68,6 +68,7 @@
 #include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <float.h>   /* DBL_MIN */
 
 /* M_PI is POSIX, not C99 -- provide a fallback (see CLAUDE.md). */
 #ifndef M_PI
@@ -3548,12 +3549,61 @@ static bool gamma_combo_c(int n, const double* zr, const double* zi, const int* 
 
 static inline bool nonpos_int(double x) { return x <= 0.0 && x == floor(x); }
 
+/* Gamma(a + n) / Gamma(a) for a large positive a, a + n >= 64 and |n| <= a/2,
+ * where Gamma(a) itself overflows a double (a > 171) but the ratio ~ a^n
+ * need not: Pochhammer[1.*^15, 2.5] = 3.16*^37 and Beta[1.*^15, 2.5] =
+ * 4.2*^-38 came back Indeterminate, a quotient of two overflows (BUG F12).
+ * Stirling for both Gammas, with the two large logarithms combined first:
+ *   lnGamma(s) - lnGamma(a) = n log s + (a - 1/2) log1p(t) - n + S(s) - S(a)
+ *                           = n log s + (a - 1/2)(log1p(t) - t) - t/2 + dS,
+ * t = n/a, S(x) = 1/(12x) - 1/(360x^3) + 1/(1260x^5) - 1/(1680x^7) (the next
+ * term is below 2^-53 for x >= 64). log1p(t) - t is summed as a series for
+ * small t, so nothing of size a is ever formed, and s^n comes from pow(). */
+static double stirling_tail(double x) {
+    double r = 1.0 / x, r2 = r * r;
+    return r * (1.0 / 12.0 - r2 * (1.0 / 360.0 - r2 * (1.0 / 1260.0 - r2 / 1680.0)));
+}
+static double log1p_minus_x(double t) {
+    if (fabs(t) >= 0.125) return log1p(t) - t;
+    double term = -t * t / 2.0, sum = term, tk = t * t;   /* -t^2/2 + t^3/3 - ... */
+    for (int k = 3; k <= 40; k++) {
+        tk *= -t;
+        term = -tk / (double)k;                           /* (-1)^(k+1) t^k / k */
+        sum += term;
+        if (fabs(term) < 1e-18 * fabs(sum)) break;
+    }
+    return sum;
+}
+static bool gamma_ratio_large(double a, double n, double* out) {
+    double sum_an = a + n;
+    if (!(a >= 64.0) || !(sum_an >= 64.0) || !(fabs(n) <= 0.5 * a) || !isfinite(a)) return false;
+    double t = n / a;
+    double small = (a - 0.5) * log1p_minus_x(t) - 0.5 * t
+                 + (stirling_tail(sum_an) - stirling_tail(a));
+    /* s = a + n rounds to s - e: n log s = n log(fl(s)) + n e / s to first
+     * order (every other term above uses the exact n and t). */
+    small += n * (two_sum_err(a, n, sum_an) / sum_an);
+    double p = pow(sum_an, n);
+    double v = p * exp(small);
+    if (!isfinite(v) || v == 0.0 || fabs(v) < DBL_MIN) return false;
+    *out = v;
+    return true;
+}
+
 bool sfg_beta(double a, double b, double* out) {
     if (!isfinite(a) || !isfinite(b)) return false;
     if (nonpos_int(a) || nonpos_int(b)) return false;      /* pole lattice: exact path */
     double s = a + b;
     if (nonpos_int(s)) return false;                        /* 1/Gamma(a+b) = 0 */
-    if (fabs(a) > 170.0 || fabs(b) > 170.0 || fabs(s) > 170.0) return false;
+    if (fabs(a) > 170.0 || fabs(b) > 170.0 || fabs(s) > 170.0) {
+        /* One huge positive argument: Beta(a, b) = Gamma(b) / (a)_b. */
+        double big = a > b ? a : b, sm = a > b ? b : a, r;
+        if (big > 170.0 && fabs(sm) <= 170.0 && gamma_ratio_large(big, sm, &r)) {
+            double v = tgamma(sm) / r;
+            if (isfinite(v) && v != 0.0 && fabs(v) >= DBL_MIN) { *out = v; return true; }
+        }
+        return false;
+    }
     double v = (tgamma(a) / tgamma(s)) * tgamma(b);
     /* Gamma(s + e) = Gamma(s) (1 + psi(s) e + O(e^2)): undo the rounding of a+b,
      * which psi(s) amplifies (to ~10 ulp at s ~ 10) if left alone. */
@@ -3654,7 +3704,7 @@ bool sfg_pochhammer(double a, double n, double* out) {
     if (nonpos_int(a)) return false;
     double s = a + n;
     if (nonpos_int(s)) return false;
-    if (fabs(a) > 170.0 || fabs(s) > 170.0) return false;
+    if (fabs(a) > 170.0 || fabs(s) > 170.0) return gamma_ratio_large(a, n, out);
     double v = tgamma(s) / tgamma(a);
     double e = two_sum_err(a, n, s);
     if (e != 0.0) {

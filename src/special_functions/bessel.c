@@ -2311,6 +2311,15 @@ Expr* builtin_besselk(Expr* res) {
                         res->data.function.args[1]), res);
 }
 
+#ifdef USE_MPFR
+/* A real number's double value, MPFR included (numeric_machine_value reads
+ * machine and exact numbers only). */
+static bool bi_real_d(const Expr* e, double* out) {
+    if (e->type == EXPR_MPFR) { *out = mpfr_get_d(e->data.mpfr, MPFR_RNDN); return true; }
+    return numeric_machine_value(e, out);
+}
+#endif
+
 static Expr* besseli_two_arg(Expr* order, Expr* z) {
     /* Exact special value at the origin. */
     if (z->type == EXPR_INTEGER && z->data.integer == 0)
@@ -2325,6 +2334,24 @@ static Expr* besseli_two_arg(Expr* order, Expr* z) {
         mpfr_prec_t P = bj_out_prec(order, z);
         Expr* out = bi_eval(order, z, P);
         if (out) return out;
+        /* I_nu(x) ~ e^|Re x| / Sqrt[2 Pi |x|] for a large real part: past the
+         * MPFR exponent range the kernels decline, and the call stayed
+         * unevaluated (BesselI[0, 1.*^10], where Exp[1.*^10] and BesselK say
+         * Overflow[] / Underflow[]). The answer there is an overflow, which
+         * the evaluator's non-finite net turns into Overflow[]. */
+        /* (A real order |nu| <= |x|/2 keeps the exponent above 0.87 |x|:
+         * x (Sqrt[1 + t^2] - t ArcSinh[t]) at t = nu/x <= 1/2.) */
+        double xr, xi = 0.0, nv;
+        Expr *zr_e, *zi_e;
+        bool zc = is_complex(z, &zr_e, &zi_e);
+        if (bi_real_d(zc ? zr_e : z, &xr) && (!zc || bi_real_d(zi_e, &xi)) &&
+            bi_real_d(order, &nv) && fabs(nv) <= 0.5 * fabs(xr)) {
+            double ax = fabs(xr), r = hypot(xr, xi);
+            double log2mag = (0.87 * ax - 0.5 * log(2.0 * M_PI * (r > 1.0 ? r : 1.0))) / M_LN2;
+            if (isfinite(log2mag) && log2mag > (double)mpfr_get_emax() &&
+                fabs(xi) < ax)
+                return expr_new_real(HUGE_VAL);
+        }
     }
 #endif
 
