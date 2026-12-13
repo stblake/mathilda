@@ -124,7 +124,7 @@ logDerivativeScreenRun[f_, x_Symbol, extra_List : {}] := Module[
   If[fl === {} || Length[fl] > tragerOption["LogDerivativeMaxCandidates"], Return[None, Module]];
   (* the candidate functions h_j, as expressions in x, and the terms H_j they
      integrate to (up to the coefficient) *)
-  Do[With[{dec = None, ux = u /. back},
+  Do[With[{dec = ldDecompose[u, Join[ysyms, {x}]], ux = u /. back},
       If[dec === None,
         AppendTo[cols, Together[D[ux, x]]/ux]; AppendTo[terms, {"Log", ux}],
         With[{P = dec[[1]], Lx = dec[[2]] /. back, z = dec[[3]]},

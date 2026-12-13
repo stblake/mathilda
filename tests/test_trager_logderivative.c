@@ -4,7 +4,8 @@
  * (src/internal/trager/LogDerivative.m) and the residue resultant over a
  * constant field (Residues.m, residueResultantConstants): adversarial
  * findings C05 (an algebraic constant next to a cube root cost 100-1000x),
- * C07 (fifth to seventh roots slow, S2).
+ * C07 (fifth to seventh roots slow, S2) and C08 (residues in degree-5 and
+ * degree-7 fields bloated the answer).
  *
  * Every antiderivative is checked by PossibleZeroQ[D[F, x] - f] and at three
  * complex points to 30 digits.  Times are bounded by generous TimeConstrained
@@ -50,6 +51,26 @@ static void test_c07_high_roots(void) {
     TR_TRUE("ldCheck[Together[D[Log[x - (1 + x^2)^(3/5)], x]], 20]");
 }
 
+/* C08: residues in an irreducible quintic or septic field: ONE RootSum. */
+static void test_c08_rootsum(void) {
+    TR_TRUE("With[{f = Together[With[{s = x + Sqrt[x^3 + 1]}, D[s, x] (s (5 s^4 - 1)/(s^5 - s - 1) - 5)]]},"
+            " With[{F = ldRun[f, 120]}, ldOK[f, F, 40] && Count[F, _RootSum, {0, Infinity}] === 1]]");
+    TR_TRUE("With[{f = Together[With[{s = x + (x^3 + 1)^(1/3)}, D[s, x] (s (5 s^4 - 1)/(s^5 - s - 1) - 5)]]},"
+            " With[{F = ldRun[f, 120]}, ldOK[f, F, 40] && Count[F, _RootSum, {0, Infinity}] === 1]]");
+    TR_TRUE("With[{f = Together[With[{s = x + Sqrt[x^3 + 2]}, D[s, x] (s (7 s^6 - 1)/(s^7 - s - 1) - 7)]]},"
+            " With[{F = ldRun[f, 120]}, ldOK[f, F, 40] && Count[F, _RootSum, {0, Infinity}] === 1]]");
+    /* the RootSum of the decomposition P(L) itself */
+    TR_TRUE("Module[{z}, With[{d = ldDecompose[Expand[(x + y)^5 - (x + y) - 1], {y, x}]},"
+            " Expand[d[[1]] - (d[[3]]^5 - d[[3]] - 1)] === 0 && Expand[d[[2]] - (x + y)] === 0]]");
+    TR_TRUE("ldDecompose[x^2 + y^3 + 1, {y, x}] === None");
+}
+
+/* A quadratic P(L): the RootSum is presented in real form. */
+static void test_quadratic_real_form(void) {
+    TR_TRUE("With[{f = Together[D[ArcTan[(x^3 + 1)^(1/3) + x], x]]}, With[{F = ldRun[f, 120]},"
+            " ldOK[f, F, 20] && FreeQ[F, RootSum | Complex]]]");
+}
+
 /* An algebraic part beside the logarithm: the screen does not apply, the
  * algorithm runs, and its component-wise logarithms are recombined
  * (logDerivativeRecombine).  The residue resultant over Q(Sqrt[2]) is
@@ -59,6 +80,8 @@ static void test_recombine_after_algorithm(void) {
     TR_TRUE("With[{f = Together[D[Log[x + Sqrt[2] + (x^3 + 1)^(1/3)] + x (x^3 + 1)^(1/3), x]]},"
             " With[{F = ldRun[f, 300]}, ldOK[f, F, 40] &&"
             " MemberQ[tragerLogRoutes, \"ResidueResultantConstants\"] && MemberQ[tragerLogRoutes, \"LogDerivativeRecombine\"]]]");
+    TR_TRUE("With[{f = Together[With[{s = x + Sqrt[x^3 + 1]}, D[s, x] (s (5 s^4 - 1)/(s^5 - s - 1) - 5)] + D[x Sqrt[x^3 + 1], x]]},"
+            " With[{F = ldRun[f, 300]}, ldOK[f, F, 50] && Count[F, _RootSum, {0, Infinity}] === 1]]");
 }
 
 /* The constant-field resultant equals the literal one. */
@@ -91,6 +114,8 @@ int main(void) {
     define_helpers();
     test_c05_single_log();
     test_c07_high_roots();
+    test_c08_rootsum();
+    test_quadratic_real_form();
     test_recombine_after_algorithm();
     test_residue_resultant_constants();
     test_verdicts_unchanged();
