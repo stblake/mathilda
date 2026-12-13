@@ -187,6 +187,13 @@ curveFromAtoms[f_, x_Symbol, y_Symbol, atoms_, ts_, rules_, rels_, c_List, x0_, 
 
 tragerIntegrateGeneralSurface::usage = "tragerIntegrateGeneralSurface[f, x, method] integrates f, whose radicals the simple-radical, Kummer and Unnest routes declined, as a function on one plane curve (curveFromRadicals, integrateGeneralCurve). The antiderivative is mapped back to the radicals and returned only when antiderivativeQ confirms it; a certificate on the curve is a certificate for f (the same field and differential). Throws a Decline when no curve is built.";
 tragerIntegrateGeneralSurface[f_, x_Symbol, method_String] := Module[{y = Unique["yg"], cv, pieces, F, all = tragerAlgConstants},
+  (* over Q(params): f a rational combination of the logarithmic derivatives
+     of its own radical denominators, screened numerically and proved
+     (kummerOwnLogand, TRAGER_PARAMETERS 33.5), before the engine over
+     Q(params) -- whose residue data and divisor ideals over Q(params)[z]
+     are its slow part.  An answer only: a failed screen decides nothing *)
+  If[tragerParams =!= {},
+    With[{own = kummerOwnLogand[f, None, x]}, If[own =!= None, Return[own, Module]]]];
   cv = curveFromRadicals[f, x, y];
   If[cv === None, throwDecline["general curve: the radicals do not give a plane curve (primitive element)"]];
   Trager`$LastEngine = "General";

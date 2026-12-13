@@ -2279,3 +2279,52 @@ s = Sqrt[2]: `b/(x Sqrt[x^3 + 2 x^2 + 2 Sqrt[2] b x + b^2])` is elementary, and 
 s in place of Sqrt[2] it is not. It declines, never with a wrong verdict: the generic run says
 NONELEM, and the point (b0, Sqrt[2]) of Theorem GC finds the divisor torsion, so no
 certificate is thrown. An answer needs the computation over Q(theta)(p) itself (33.6).
+
+### 33.5 Speed of the nr and gp families (Blocker C)
+
+Measured per process (`./Mathilda -file`, one integrand each, the machine shared with three
+other sessions, so times are indicative; the round-4 baselines of section 32.1 in brackets):
+
+| case | time | where it goes |
+|---|---|---|
+| nr-01/a | 2.8 s (0.44) | presentation |
+| nr-07/a | 11.6 s (0.73) | integration 1.0 s; presentation 10 s: `tragerParamPresent` 2.4, `presentLogs` 3.2, `PresentRootSums` 3.9 (318 -> 793 leaves: the parametric biquadratic RootSum written out), the back-substituted pass 1.8; five `antiderivativeQ` of a 1400-leaf parametric answer, 1.2 s each |
+| nr-08/a | 3.6 s (0.41) | presentation |
+| gp-01/a, gp-05/a | 1.5-1.8 s (0.07-0.10) | the record over Q(a): Round 2 (`paramRound2Step`, 7 steps, 1.4 s), of which `kc` over Q(a) is half (2691 calls, 683 distinct) |
+| gp-02, 04, 06, 07 /a | 1.8-3.9 s (0.13-1.0) | the record, then Theorem G at its specialisations |
+| `2 D[Log[x + y]] + D[Log[y - x^2]]`, y = Sqrt[a + Sqrt[x^3 + 1]] | over 300 s | the residue polynomial by specialisation (`generalResidueParam`, 26 s: a residue norm of 84000 leaves specialised, and the proof c(h)^m = 0 over Q(a)[z]/(Dn)); the trace certificate at seven points (each N = 1, no verdict, 17 s); the residue divisor ideals over Q(a)[z] (`residueDivisorIdeal`, 74 calls, 29 s in `hnfModDet`); then the construction past the limit |
+
+So the Q(params) arithmetic does not blow up in one place. In the nr family the integration is
+1 s and the rest is the presentation and verification of a parametric answer five times the
+size of its baseline. In the gp family the record over Q(a) (exact Round 2, section 16.3) costs
+about 1.5 s against the van Hoeij kernel's 0.05 s over Q. In the timeout, the residue data and
+divisor ideals over Q(a)[z] are the cost.
+
+**The own logarithms.** The timeout is a rational combination of the logarithmic derivatives
+of the integrand's own radical denominators. Section 31's `kummerOwnLogand` took one such
+logarithm; `kummerOwnLogandCombination` (Pipeline.m) takes two to four: the coefficients
+solve a k x k linear system at k numeric points (the parameters fixed), two further points
+check them, they must be small rationals, and `antiderivativeQ` proves the answer. It runs in
+the general surface route over Q(params) before the engine (`tragerIntegrateGeneralSurface`).
+A screen that fails decides nothing. The timeout is answered in 0.01 s (43 leaves:
+`2 Log[x + y] + Log[y - x^2]`), and so is `D[Log[x + y]] - 3/2 D[Log[1 + x y]]`.
+
+**Tried and dropped.** A memo of `kcFn` per descent (three calls in four repeat an argument)
+made gp-05/a 5x slower (1.7 s -> 9.3 s): each update of a Block-scoped association copies it.
+
+### 33.6 What is still open
+
+1. **I as the constant on a general curve.** `1/((x - b) Sqrt[I + Sqrt[x^3 + 1]])`: the
+   construction at the point (b0, I) over Q(i) does not finish in 300 s (the trace
+   certificate over Q(i) builds absolute fields of degree 8); it declines.
+2. **A special locus the canonical form meets** (33.4): an answer needs the engine over
+   Q(theta)(p) -- the base field `fieldFn[params, {t, mu, theta}]` (the field layer has it),
+   the specialisations of Theorem T4 landing in Q(theta) rather than Q, and the principality
+   test of N0 D there. At a good point the number-field engine gives N0, the only possible
+   order (specialisation is injective on torsion); what is missing is the ideal arithmetic and
+   the torsion screens over Q(theta)(p) through the whole pipeline.
+3. **The record over Q(params)** (Round 2 in the language, `kc` per coefficient) and **the
+   presentation of large parametric answers** (several exact verifications of a 1400-leaf
+   answer) keep the gp and nr families 10-20 times their baselines. Neither is a blow-up of the
+   arithmetic; both are constant factors of the language over native kernels.
+

@@ -99,6 +99,20 @@ static void test_locus(void) {
 /* ---- C. speed of the nr/gp families ------------------------------------- */
 
 static void test_speed(void) {
+    /* section 32.3 item 4: over 300 s in the general engine over Q(a); now
+     * the integrand's own logarithms (kummerOwnLogandCombination), proved */
+    TR_TRUE("Module[{f = 2 D[Log[x + Sqrt[a + Sqrt[x^3 + 1]]], x] + D[Log[Sqrt[a + Sqrt[x^3 + 1]] - x^2], x], r},"
+            " r = r6Run[f]; r[[3]] && r[[2]] <= 60 && r6Num[f, r[[4]]]]");
+    TR_TRUE("Module[{f = D[Log[x + Sqrt[a + Sqrt[x^3 + 1]]], x] - 3 D[Log[1 + x Sqrt[a + Sqrt[x^3 + 1]]], x]/2, r},"
+            " r = r6Run[f]; r[[3]] && r[[2]] <= 60 && r6Num[f, r[[4]]]]");
+    /* the screen itself: the coefficients found, and nothing when f is not
+     * such a combination (a non-elementary integrand) */
+    TR_TRUE("Block[{tragerParams = {a}}, With[{L1 = x + Sqrt[a + Sqrt[x^3 + 1]], L2 = 1 + x Sqrt[x^3 + a]},"
+            " kummerOwnLogand[2 D[L1, x]/L1 - D[L2, x]/(3 L2), None, x] === 2 Log[L1] - Log[L2]/3]]");
+    TR_TRUE("Block[{tragerParams = {a}}, kummerOwnLogand[1/(x + Sqrt[a + Sqrt[x^3 + 1]]) + 1/(x - Sqrt[x^3 + a]), None, x] === None]");
+    /* the general engine's answers are unchanged where the screen declines */
+    TR_TRUE("Module[{r = r6Run[D[x Sqrt[a + Sqrt[x^3 + 1]], x]]}, r[[3]] && r[[2]] <= 40]");
+    TR_TRUE("MatchQ[Integrate`Trager[1/((x - 2) Sqrt[a + Sqrt[x^3 + 1]]), x], {\"not elementary\", _}]");
 }
 
 #define T6_TIMED(fn) do { clock_t c0 = clock(); fn(); \

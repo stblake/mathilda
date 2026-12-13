@@ -1256,7 +1256,32 @@ kummerOwnLogand[f_, Fx_, x_Symbol] := Module[{cands, ps = tragerParamsOf[f, x], 
             "leaves" -> {LeafCount[Fx], LeafCount[G]}];
           Return[G, Module]]]],
     {L, cands}];
+  (* a rational combination Sum_i c_i L_i'/L_i of two to four of them
+     (TRAGER_PARAMETERS 33.5): 2 D[Log[x + y]] + D[Log[y - x^2]] with
+     y = Sqrt[a + Sqrt[x^3 + 1]] ran past 300 s in the general engine over
+     Q(a) (the residue polynomial by specialisation and the residue divisor
+     ideals over Q(a)[z]) *)
+  If[2 <= Length[cands] <= 4, Return[kummerOwnLogandCombination[f, Fx, x, cands, pt], Module]];
   None];
+
+kummerOwnLogandCombination::usage = "kummerOwnLogandCombination[f, F, x, cands, pt] is Sum_i c_i Log[L_i], L_i in cands (two to four radical denominators of f), when f = Sum_i c_i L_i'/L_i with rational c_i: solved at numeric points (the parameters at pt), proved by antiderivativeQ, and smaller than F (F = None: before any answer); None otherwise.";
+kummerOwnLogandCombination[f_, Fx_, x_Symbol, cands_List, pt_List] :=
+    Module[{k = Length[cands], ptsk, A, bv, cs, G},
+      ptsk = Table[Append[pt, x -> (0.6180339887 + 0.37 j) + (0.3141592654 - 0.23 j) I], {j, k + 2}];
+      A = Quiet[Check[Table[(D[L, x]/L) /. p, {p, ptsk}, {L, cands}], $Failed]];
+      bv = Quiet[Check[(f /. #) & /@ ptsk, $Failed]];
+      If[A === $Failed || bv === $Failed || !MatrixQ[A, NumericQ] || !VectorQ[bv, NumericQ], Return[None, Module]];
+      cs = Quiet[Check[LinearSolve[Take[A, k], Take[bv, k]], $Failed]];
+      If[!VectorQ[cs, NumericQ] || Norm[A . cs - bv] > 10^-8 (1 + Norm[bv]) ||
+         Max[Abs[Im[cs]]] > 10^-8 (1 + Max[Abs[cs]]), Return[None, Module]];
+      cs = Rationalize[Chop[Re[#], 10^-9], 10^-9] & /@ cs;
+      If[!AllTrue[cs, Head[#] === Integer || (Head[#] === Rational && Denominator[#] <= 64) &] || AllTrue[cs, # === 0 &],
+        Return[None, Module]];
+      G = Total[MapThread[#1 Log[#2] &, {cs, cands}]];
+      If[(Fx === None || LeafCount[G] < LeafCount[Fx]) && antiderivativeQ[f, G, x],
+        tragerVerbose[1, "presentation: a rational combination of the logarithms of the integrand's own denominators (kummerOwnLogand)",
+          "coefficients" -> cs, "leaves" -> {LeafCount[Fx], LeafCount[G]}];
+        G, None]];
 
 perfectPowerRadicals::usage = "perfectPowerRadicals[f, x, method] integrates f when the radicand b of one of its radicals b^(m/q) (q the least common denominator of the exponents b carries in f) has a perfect q-th power factor, b = H^q R with H in Q(x) not constant: s = b^(1/q)/H is an exact algebraic function with s^q = R and s' = R' s/(q R) on every branch (b^(m/q) = (H s)^m, principal branches), so f is integrated with s written R^(1/q) and s put back in the answer; when R is free of x or R^(1/q) is itself a radical of f, s is a parameter u of the integration instead (u' = 0: s is then a locally constant multiple of R^(1/q)) and u is put back. The answer is verified (antiderivativeQ) against f as given. None when f has no such radical, the integration fails, or the answer carries a radical of R that is not a power of R^(1/q).";
 (* Adversarial C15: ((x + 1)^3)^(1/3) is x + 1 only for x > -1 on the principal *)
