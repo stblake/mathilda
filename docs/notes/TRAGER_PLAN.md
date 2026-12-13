@@ -680,8 +680,10 @@ The certificate is unchanged. The residual `r - Sum (orbit log terms)` is still 
 exactly in `K(x)(Y)`, and every answer still passes `PossibleZeroQ[D[F, x] - f]`.
 `test_trager_high_index` asserts an answer within 30 s of CPU time
 (`Internal`CPUTimeConstrained`, independent of load), verified exactly and to 25 digits at
-three complex points, for the review's cases. `test_trager_high_index_stress` (nightly)
-sweeps n = 2..30 and k = 2..20.
+three complex points, for a few cases of each family (n = 10, 12, 20; index 12 after
+`u = x^12`; k = 13 after the shift), with the kernels against their references.
+`test_trager_high_index_stress` (nightly) sweeps n = 2..30 and k = 2..20, with
+`(x^2 + 1)^(1/50)/x` and the index-24 case.
 
 ## Completeness audit (current)
 

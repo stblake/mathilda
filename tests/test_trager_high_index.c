@@ -27,8 +27,10 @@
  * Every answer must arrive within 30 s of CPU time (Internal`CPUTimeConstrained,
  * so machine load does not matter), have no Integrate left, and verify by
  * PossibleZeroQ[D[F, x] - f] AND numerically to 25 digits at three complex
- * points.  The full sweep n = 2 .. 30 is test_trager_high_index_stress
- * (nightly).
+ * points.  This push-tier suite keeps a few cases of each family (about 25 s of
+ * CPU, inside the harness's 120 s watchdog under load); the full sweep, n =
+ * 2 .. 30, k = 2 .. 20, (x^2 + 1)^(1/50)/x and the index-24 case, is
+ * test_trager_high_index_stress (nightly).
  */
 #include "trager_test_utils.h"
 
@@ -50,21 +52,15 @@ static void define_check(void) {
 static void test_linear_radicand(void) {
     TR_TRUE("c03Check[(x + 1)^(1/10)/x]");
     TR_TRUE("c03Check[(x + 1)^(1/12)/x]");
-    TR_TRUE("c03Check[(x + 1)^(1/16)/x]");
     TR_TRUE("c03Check[(x + 1)^(1/20)/x]");
-    TR_TRUE("c03Check[(x + 1)^(1/30)/x]");
     /* the orbit route itself: no Q-basis construction over the splitting field */
     TR_TRUE("Block[{}, tragerLogRoutes = {}; Trager`TragerIntegrate[(x + 1)^(1/12)/x, x]; MemberQ[tragerLogRoutes, \"Orbit\"] && !MemberQ[tragerLogRoutes, \"QBasis\"]]");
 }
 
 /* The radicand reduced to a linear one first. */
 static void test_reduced(void) {
-    TR_TRUE("c03Check[(x^2 + 1)^(1/50)/x]");
     TR_TRUE("c03Check[1/(x (x^12 + 1)^(1/12))]");
-    TR_TRUE("c03Check[1/(x (x^24 + 1)^(1/24))]");
-    TR_TRUE("c03Check[((x + 1)^2 + 1)^(1/10)/(x + 1)]");
     TR_TRUE("c03Check[((x + 1)^2 + 1)^(1/13)/(x + 1)]");
-    TR_TRUE("c03Check[((x + 1)^2 + 1)^(1/20)/(x + 1)]");
     /* the shift: c read from the radicand, which must then be a polynomial in
      * (x + c)^k; the answer in the integrand's own radicand */
     TR_TRUE("shiftedPowerReduce[((x + 1)^2 + 1)^(1/13)/(x + 1), x][[{1, 4}]] === {2, 1}");

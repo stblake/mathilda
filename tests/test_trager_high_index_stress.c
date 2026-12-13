@@ -2,7 +2,8 @@
  *
  * The full sweep behind test_trager_high_index (adversarial finding C03):
  * (x + 1)^(1/n)/x for every n = 2 .. 30, and ((x + 1)^2 + 1)^(1/k)/(x + 1)
- * for k = 2 .. 20.  At v0.7090 the first family timed out (60 s) for
+ * for k = 2 .. 20, with (x^2 + 1)^(1/50)/x and 1/(x (x^24 + 1)^(1/24)).  At
+ * v0.7090 the first family timed out (60 s) for
  * n = 10, 12, 14, 16 .. 24, 26, 28 .. 30 -- the cliff followed the divisors of
  * n (cyclotomic factors pairing up as q(Z), q(-Z)), not n -- and the second for
  * every k tried.  Each answer must arrive within 30 s of CPU time and verify
@@ -12,6 +13,7 @@
 #include "trager_test_utils.h"
 
 int main(void) {
+    alarm(0);                              /* nightly: no 120 s unit watchdog */
     tr_init();
     char* r = tr_eval(
         "c03Check[f_] := Module[{F = Internal`CPUTimeConstrained[Integrate[f, x, Method -> \"Trager\"], 30, $Failed], d},"
@@ -31,6 +33,9 @@ int main(void) {
         snprintf(buf, sizeof buf, "c03Check[((x + 1)^2 + 1)^(1/%d)/(x + 1)]", k);
         TR_TRUE(buf);
     }
+    /* the review's other reduced cases (u = x^k first) */
+    TR_TRUE("c03Check[(x^2 + 1)^(1/50)/x]");
+    TR_TRUE("c03Check[1/(x (x^24 + 1)^(1/24))]");
     printf("trager_high_index_stress: %d assertions passed\n", tr_assertions);
     return 0;
 }
