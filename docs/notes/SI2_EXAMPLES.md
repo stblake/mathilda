@@ -72,7 +72,75 @@ All five are continuous since v0.7096. The repair:
 Placed side by side, the two show exactly where genus enters the real
 presentation problem.
 
-**Book placement.** The chapter on real and continuous presentation of the
+**Book placement (E1).** The chapter on real and continuous presentation of the
 logarithmic part (LogToArcTan, Rioboo, continuity), as its closing example:
 first the solved genus-0 companion, then E1 as the open genus-1 case, with an
 exercise asking for the piecewise correction.
+
+---
+
+## E2. Kauers' heuristic over Q(a): a correct answer the heuristic can't reach in time
+
+Three logarithmic derivatives on general plane curves over $\mathbb{Q}(a)$,
+built as $f = u'/u$ with $u' = u_x - u_y F_x/F_y$, so that $\int f\,dx = \log u$.
+
+| curve $F(x, y) = 0$ | genus at $a = 2$ | $u$ | integrand $f$ |
+|---|---|---|---|
+| $(y^2 - a)^2 = x^3 + 1$ | 3 | $x + y$ | $\dfrac{-3x^2 + 4ay - 4y^3}{4y(x+y)(a-y^2)}$ |
+| $y^3 = x^3 + a$ | 1 | $1 + x - y$ | $\dfrac{y^2 - x^2}{(1+x-y)\,y^2}$ |
+| $y^3 + axy + x^3 + 1 = 0$ | 1 | $y + ax$ | $\dfrac{a^2x - 3x^2 - ay + 3ay^2}{(ax+y)(ax+3y^2)}$ |
+
+The fourth case in the round-5 set is the nested radical
+$\frac{d}{dx}\log\bigl(x + \sqrt{x + a\sqrt{x^3+1}}\bigr)$, run through
+`Integrate[..., Method -> "TragerKauers"]`.
+
+**Input.**
+`Trager`TragerIntegrateCurve[f, {F, y}, x, "Kauers"]`. The Trager package must
+be loaded first, for instance by any `Integrate[..., Method -> "Trager"]` call.
+
+**Why it is instructive.** It is the cleanest example of the difference between
+Kauers' heuristic and Trager's decision procedure. The two differ in **cost**,
+not in correctness.
+
+- **Where the heuristic gets stuck.** Kauers computes the logarithmic part by
+  computing an ideal $\langle F,\ D,\ G - Z D',\ q\rangle$ and looking for the
+  least power $k$ at which it becomes principal. Over $\mathbb{Q}$ this is fast.
+  Over $\mathbb{Q}(a)$ it is not.
+  - Specialise $a$ to a number and the screen finds $k_0 = 1$ in 0.02 s.
+  - But the first Gröbner basis over $\mathbb{Q}(a)$ for $(y^2-a)^2 = x^3+1$
+    does not finish in 100 s, because of coefficient growth in the parameter.
+- **Why Trager still answers.** Trager's construction computes the residue
+  divisor, tests whether a multiple of it is principal, and builds the
+  generator. Every step stays within the integral basis, so it does not need
+  that Gröbner basis. It answers in about 3 s.
+- **How Mathilda combines them.**
+  1. The heuristic runs within a budget (`tragerOption["KauersBudget"]`).
+  2. If it declines or runs out of time, Trager's construction takes that
+     component.
+
+  This is the same arrangement radical curves have used since v0.7088. Under
+  the `"Kauers"` method the three curves went from TIMEOUT (100 s) to answered
+  and verified: `Log[x + y]`, `Log[1 + x - y]` and `Log[(a x + y)/a]`.
+- **The lesson for the book.** A heuristic that is right whenever it finishes
+  still needs a complete method behind it. The specialised screen ("there is a
+  principal power, at $k_0 = 1$") is cheap and informative. The trouble is
+  lifting that answer from a specialisation back to $\mathbb{Q}(a)$. A block
+  order over $\mathbb{Q}[a]$ with interreduction over $\mathbb{Q}(a)$, or a
+  modular lift from many specialisations, is the natural way to make the
+  heuristic itself answer.
+
+**Status (v0.7093, rechecked at v0.7097).** All three curves above answer
+under `"Kauers"`. Times at load average 16: 10.8 s, 5.0 s and 5.6 s, against
+4.5–7.7 s on a quieter machine. Each answer is verified on the curve. A
+non-elementary companion keeps its certificate, through the trace certificate
+that runs before the logarithmic part, in 0.7 s:
+$\int dx/((x-2)y)$ on $y^4 - 2ay^2 + a^2 = x^3 + 1$.
+
+Source: `docs/notes/TRAGER_PARAMETERS.md` §29; tests in
+`tests/test_trager_param_round5.c` (group `kauers`).
+
+**Book placement (E2).** The chapter on Kauers' Gröbner-basis method, as the
+example that motivates pairing the heuristic with Trager's construction. Use it
+again in the parameters chapter, to show why arithmetic over $\mathbb{Q}(a)$ is
+the bottleneck. Exercise: run the heuristic at several specialisations of $a$,
+then reconstruct the $\mathbb{Q}(a)$ generator by rational interpolation.
