@@ -531,7 +531,15 @@ It does not get "implementation incomplete", with one exception, listed under
 - the constants: explicit algebraic numbers, that is rationals, I, radicals (also of
   negative and complex numbers, nested), Root objects (any number, with or without a
   ToNumberField primitive element) and AlgebraicNumber. They may appear anywhere in
-  the integrand or in F.
+  the integrand or in F. Until the constants fix (C01/C02, 2026-12-13) this was not
+  true: a constant the evaluator writes with a negative exponent (2^(2/3)/2 =
+  2^(-1/3)) gave internal `kExactQuoRemainder`, an endless good-prime search, or a
+  timeout; a constant in a cubic curve equation (`y^3 - Sqrt[2] x^3 - 1`) or a Root
+  object in it or in a radicand gave internal `kExactQuoRemainder`,
+  `generalResidueResultantZero` or `specFrameClassDegree`. The causes and the fixes
+  are under "Constants: one generator per field, arithmetic in the number field"
+  below. The curve itself must be irreducible: a reducible F is reported as such,
+  and an F linear in y is a rational integrand.
 
 **Verification and certificates.**
 - An antiderivative is checked exactly: `PossibleZeroQ[D[F, x] - f]`, or `curveZeroQ`
@@ -563,7 +571,12 @@ It does not get "implementation incomplete", with one exception, listed under
   binomials with an exponent not prime to m -- is closed by Tuitman's algorithm (see
   "General plane curves: Tuitman's algorithm").
 - The good-prime search is complete: it has no cap, and it provably ends ("The
-  good-prime bound", Theorems G, T, S). Every condition it tests holds outside an
+  good-prime bound", Theorems G, T, S). (This is the general engine's search,
+  `TorsionGeneral.m`. The radical engine's `goodPrimes`, `TorsionModP.m`, ends by
+  the same density argument once every datum is reduced by one homomorphism of a
+  canonical constant field -- which C01 showed was not always so -- and carries a
+  defensive bound, `tragerOption["GoodPrimeSearchMax"]`, past which it is the
+  internal failure `goodPrimeSearchBound`.) Every condition it tests holds outside an
   explicit finite set of primes (`generalCurveBound`, `c["TuitmanBadPrimes"]`), or on a
   set of positive density (Chebotarev). `TorsionGeneral:no-good-primes` is an internal
   invariant (`throwInternal`). A failure outside the bad set is an internal error
@@ -1447,6 +1460,71 @@ code path (the same first prime and Lagrange assertion), not by a dedicated witn
 prime above the place-count range for any plane curve, and `generalLPolynomial` takes
 the kernel ("Automatic", which also sends a binomial with an exponent not prime to m to
 Tuitman).
+
+### Constants: one generator per field, arithmetic in the number field (C01/C02)
+
+**The failures** (adversarial review, 2026-12). Every one was a constant field
+that the arithmetic did not treat as one field:
+- `D[Log[x + Sqrt[x^3 + x/2^(1/3) + 1]], x]`: internal `kExactQuoRemainder`.
+- `1/(2x) + (-6 + 2^(1/3) x)/(8x Sqrt[9/4 - 3 2^(1/3) x/2 - 11 2^(2/3) x^2/4 + 2x^3])`
+  (torsion 4): every prime from 3 to past 98 000 rejected, no end.
+- The same with `x/2^(1/4)`, `x/2^(1/5)`: timeouts.
+- `{y^3 - Sqrt[2] x^3 - 1, y}`, `{y^3 - 2^(1/3) x^3 - 1, y}`: `kExactQuoRemainder`;
+  `{y^3 - Root[#^3 - # - 1 &, 1] x^3 - 1, y}`: `generalResidueResultantZero`;
+  `D[Log[x + (Root[#^3 - # - 1 &, 1] x^3 + 1)^(1/3)], x]`: `specFrameClassDegree`.
+
+**Causes and fixes.**
+1. *Several generators for one field.* The evaluator writes 2^(2/3)/2 as 2^(-1/3),
+   so 2^(1/3), 2^(-1/3) and 2^(-2/3) were all "constants" of one integrand.
+   `gfConstField` found no single one generating the others and took the
+   primitive element Root[-16 + #^3 &, 1]. Elements read back as polynomials in
+   that Root object, which is no constant atom: kc and the zero tests no longer saw
+   them as constants. Fix: `tragerConstantsOf` returns canonical generators
+   (`canonicalRadicalGenerators`, Common.m): each radical b^(p/q) becomes b^(1/q)
+   (b^(p/q) = (b^(1/q))^p on the principal branch, and b^(1/q) = (b^(p/q))^s b^t
+   with p s + q t = 1, so the field is unchanged), and a generator lying in the
+   field of the others is dropped. A consumer that writes the constants in the
+   primitive element must then map every atom, not only the generators
+   (`constantLinearSplit`, which otherwise recursed on 1/((x^2 - 2^(2/3)) Sqrt[x + 1])). Parameter-agnostic: it
+   sees constants only.
+2. *A field whose primitive element is a Root object* (a caller declaring its own
+   constants keeps them) is now read back in the tower basis of its generators
+   (`gfConstField` adds "render"), never in the Root object. Without this, the
+   three-generator field gave a FALSE non-elementarity certificate on the torsion-4
+   integrand: the principality of N delta was missed.
+3. *gfMod reduces every element of the field.* A Root object is mapped through
+   `gfConstImage` (ToNumberField against the primitive element); an algebraic number
+   left over is the internal `gfModUnreducedConstant`, never a variable of GF(p)[x].
+   The frame root 3 Root[-16 + #^3 &, 1]^2/32 had reduced to 27 Root[...]^2, never a
+   root of G mod p: that was the endless search.
+4. *Division over Q(constants).* `kDivRem`, `kInv` and `kExtGCD` over the field Q
+   with constants (the radical engine's convention) used PolynomialRemainder over Q,
+   which takes a constant for an opaque coefficient: a remainder zero in Q(Sqrt[2])
+   came back as -594 - 420 Sqrt[2] - (3462 + 2448 Sqrt[2])/(-3 - 2 Sqrt[2]). They now
+   run in constNF[] (`qConstViaNF`, Field.m) and read back. So does the lcm of the
+   Hermite remainder's denominators (`commonDenominator`): PolynomialLCM over Q
+   squared z^3 + 1 + r, the residue resultant vanished.
+5. *A Root object in the log argument only.* The orbit trace over Q[Z]/(q), q
+   rational, carried r as a literal symbol through every norm (past 400 s);
+   `kauersTraceRel` now builds the absolute field K0(gamma) then too. Its zero
+   residual read as nonzero (Together over the extension does not reduce a Root's
+   powers); the exact zero test in constNF[] decides before the orbit route is
+   abandoned. And a RootSum summand taken apart wrote Root[#^3 - # - 1 &, 1] as
+   Root[-1 - s + s^3 &, 1] (`slotSubstitute` leaves nested pure functions alone).
+
+**Termination of the radical good-prime search.** Each condition `goodPrime` tests
+either fails at the divisors of a fixed nonzero number (denominators, discriminants,
+resultants, leading coefficients, the reduced genus) or asks for a degree-1 prime of
+the constant field K and of the residue field F above the chosen prime of K: a set of
+primes of positive density (Chebotarev in the Galois closure of F). With every datum
+reduced by the homomorphism `gfConstRoot` fixes, the search therefore ends. The bound
+`tragerOption["GoodPrimeSearchMax"]` (20000 primes) is defensive: reaching it means a
+datum escaped that homomorphism, and it is reported as the internal failure
+`goodPrimeSearchBound` (`Integrate::tragerfail` under the pinned method).
+
+**Messages (C11).** A pinned Trager call that ends in `{"failed", reason}` now issues
+`Integrate::tragerfail` through the funnel; the cascade's unpinned probes stay
+silent.
 
 ### The good-prime bound (v0.7068)
 

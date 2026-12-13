@@ -5384,8 +5384,14 @@ its constant field K0, including K0 = Q(i) and Q(Sqrt[-3]).
 - **Non-algebraic integrands** (`x^Sqrt[2]`, `Sqrt[x] Sin[x]`, an unknown `g[x]`) are
   declined as outside Trager's class. Integrate comes back unevaluated, or points to
   `Method -> "Bronstein"` for Log/Exp towers.
-- **Curves that are reducible over Q** (`{y^2 - x^2, y}`) decline with `integralBasis`.
-  The integrand is not a function on an irreducible curve. A reducible radical
+- **Curves that are reducible over Q** (`{y^2 - x^2, y}`), or over the field of the constants
+  of F, decline with a reason that says so: `outside Trager's class: the curve ... = 0 is
+  reducible, (x - y)*(x + y) up to a constant; ...` (formerly the opaque `integralBasis`).
+  The integrand is not a function on an irreducible curve; integrate it on the factor it lives
+  on. A curve irreducible over Q that splits over a larger field is not this case: the
+  constant-field route takes it. A curve **linear in y** is no algebraic curve: y = -F_0/F_1,
+  the integrand is rational and is integrated as such, verified on the curve (formerly internal
+  `generalCurveDegree`). A reducible radical
   declines in the same way when the denominator vanishes on a component.
 
 *Inside the class, but not yet decided* (v0.7068). One narrow
@@ -5580,12 +5586,27 @@ language in `src/internal/trager/` (one file per stage, every function with a
 **Results.** An antiderivative is returned only after it has been verified. The
 method symbol returns `{"not elementary", reason}` (also announced as
 `Integrate::nonelem`, which `Quiet` silences and `Check` catches) or
-`{"failed", reason}`. `Integrate` leaves both unevaluated.
+`{"failed", reason}`. `Integrate` leaves both unevaluated. Under the pinned
+`Method -> "Trager"` (or `"TragerKauers"`) a `{"failed", reason}` -- an internal invariant, a
+heuristic that did not close -- is announced as `Integrate::tragerfail`, so `Check` fires on an
+integral the method left without a verdict (routed through the message funnel: `Quiet`
+silences it). The cascade's unpinned probes of the same method stay silent.
 
 **No search is capped.** Shift points, good primes, torsion orders and residue
 fields are searched or built for as long as the problem needs. Every such loop
 provably ends: finitely many bad points, a positive density of good primes, the
-Weil bound, and a splitting field of finite degree. Large splitting fields that
+Weil bound, and a splitting field of finite degree. The good-prime argument needs
+every datum reduced by ONE homomorphism of the constant field: the constants are
+first canonicalised (`canonicalRadicalGenerators`: b^(p/q) -> b^(1/q), so 2^(1/3),
+2^(-1/3), 2^(-2/3) -> 2^(1/3); a generator the others give is dropped), and
+`gfMod` reduces every element of the field, a Root-object spelling included. Until
+then 2^(-1/3) (the evaluator's spelling of 2^(2/3)/2) made a three-generator field
+whose primitive element was a Root object; the frame root, written in it, reduced to
+no root mod p, and the radical engine's search (`goodPrimes`, `TorsionModP.m`)
+rejected every prime to past 98 000. That search also carries a defensive bound,
+`tragerOption["GoodPrimeSearchMax"]` (20000 primes): reaching it is an internal
+failure (`goodPrimeSearchBound`, announced by `Integrate::tragerfail`), never an
+endless loop or a verdict. Large splitting fields that
 `ToNumberField` cannot build come from an algebraic tower (`residueFieldTower`).
 The tower adjoins one root of a nonlinear factor at a time, factors over the
 current field by Trager's norm method, and takes the primitive element
