@@ -1011,6 +1011,13 @@ In[1]:= Append[{a, b}, c]
 Out[1]= {a, b, c}
 ```
 
+- A List result that a buffer can hold is offered to the packer, so an
+  accumulator `l = Append[l, i]` over machine numbers packs once it is long and
+  each later step is two `memcpy`s (2*10^4 steps: 34 s before, 0.13 s now).
+- On an association a single new rule is one pass over the entries (an equal
+  key is dropped from its old place); the result keeps its entries' evaluation
+  stamps, so the evaluator does not re-walk them.
+
 ## AppendTo, PrependTo
 Updates a variable by appending or prepending an element.
 - `AppendTo[symbol, elem]`

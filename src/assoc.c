@@ -134,7 +134,7 @@ static Expr* rule_val(const Expr* rule) { return rule->data.function.args[1]; }
  * insertion-ordered Association.  First occurrence fixes position; last
  * occurrence fixes value.  Amortised O(count) via the KeyIndex.
  *
- * `rules` are borrowed; the result contains deep copies.
+ * `rules` are borrowed; the result shares them (refcount copies).
  * ====================================================================== */
 Expr* assoc_from_rules(Expr** rules, size_t count) {
     KeyIndex ki;
@@ -147,22 +147,25 @@ Expr* assoc_from_rules(Expr** rules, size_t count) {
 
     for (size_t i = 0; i < count; i++) {
         Expr* k = rule_key(rules[i]);
-        Expr* v = rule_val(rules[i]);
         size_t slot;
         size_t idx = ki_lookup(&ki, keys, k, &slot);
         if (idx == SIZE_MAX) {
             keys[nout] = k;
             value_slot[nout] = nout;
             ki_insert(&ki, slot, nout);
-            /* Keep the entry's own head, so a RuleDelayed stays delayed. */
-            out[nout] = assoc_entry_with_value(rules[i], expr_copy(v));
+            /* The entry node itself is shared (a refcount bump), not rebuilt
+             * around its key and value: entries are immutable, and a shared
+             * node keeps its evaluation stamp.  Rebuilt, every entry of the
+             * result was a fresh unstamped Rule the evaluator then re-walked,
+             * so a = Append[a, k -> v] in a loop re-evaluated all n entries per
+             * step (~0.6 us each; 8000 steps took 84 s). */
+            out[nout] = expr_copy(rules[i]);
             nout++;
         } else {
             /* Key already present: overwrite the stored value (last wins). */
             size_t p = value_slot[idx];
-            Expr* newrule = assoc_entry_with_value(rules[i], expr_copy(v));
             expr_free(out[p]);
-            out[p] = newrule;
+            out[p] = expr_copy(rules[i]);
         }
     }
 

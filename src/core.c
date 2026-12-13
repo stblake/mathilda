@@ -3097,19 +3097,70 @@ static Expr* assoc_add_rules(const Expr* assoc, Expr* elem, bool prepend) {
     size_t n = assoc->data.function.arg_count;
     for (size_t i = 0; i < n; i++) if (!is_rule2(assoc->data.function.args[i])) return NULL;
 
-    Expr* newset = assoc_from_rules(nr, nn);
-    Expr** out = malloc(sizeof(Expr*) * (n + nn + 1));
-    size_t k = 0;
-    if (prepend) for (size_t j = 0; j < nn; j++) out[k++] = nr[j];
-    for (size_t i = 0; i < n; i++) {
-        Expr* r = assoc->data.function.args[i];
-        if (!assoc_lookup_value(newset, r->data.function.args[0])) out[k++] = r;
+    Expr* result = NULL;
+    if (nn == 1) {
+        /* One new entry -- the accumulator loop a = Append[a, k -> v].  The
+         * association is canonical (it is an evaluated argument), so the
+         * result is its entries, minus the one whose key equals k, plus the
+         * new entry: one pass of key comparisons and refcount copies, with no
+         * key index built for the new set or for the result. */
+        const Expr* key = nr[0]->data.function.args[0];
+        Expr** o = malloc(sizeof(Expr*) * (n + 1));
+        size_t k = 0;
+        if (prepend) o[k++] = expr_copy(nr[0]);
+        for (size_t i = 0; i < n; i++) {
+            Expr* r = assoc->data.function.args[i];
+            if (expr_eq(r->data.function.args[0], (Expr*)key)) continue;
+            o[k++] = expr_copy(r);
+        }
+        if (!prepend) o[k++] = expr_copy(nr[0]);
+        result = expr_new_function(expr_new_symbol(SYM_Association), o, k);
+        free(o);
+    } else {
+        Expr* newset = assoc_from_rules(nr, nn);
+        Expr** out = malloc(sizeof(Expr*) * (n + nn + 1));
+        size_t k = 0;
+        if (prepend) for (size_t j = 0; j < nn; j++) out[k++] = nr[j];
+        for (size_t i = 0; i < n; i++) {
+            Expr* r = assoc->data.function.args[i];
+            if (!assoc_lookup_value(newset, r->data.function.args[0])) out[k++] = r;
+        }
+        if (!prepend) for (size_t j = 0; j < nn; j++) out[k++] = nr[j];
+        result = assoc_from_rules(out, k);     /* copies; collapses repeated new keys */
+        free(out);
+        expr_free(newset);
     }
-    if (!prepend) for (size_t j = 0; j < nn; j++) out[k++] = nr[j];
-    Expr* result = assoc_from_rules(out, k);     /* copies; collapses repeated new keys */
-    free(out);
-    expr_free(newset);
+    /* The result is canonical by construction, so when every
+     * entry is itself a settled fixed point it is one too: stamp it, and the
+     * evaluator does not re-walk all n entries and re-run Association's
+     * canonicaliser on them only to find nothing changed -- per step of an
+     * a = Append[a, k -> v] loop, that was most of the cost. */
+    if (result) {
+        bool settled = true;
+        for (size_t i = 0; settled && i < result->data.function.arg_count; i++)
+            settled = eval_node_reusable(result->data.function.args[i]);
+        if (settled) eval_mark_fixed_point(result);
+    }
     return result;
+}
+
+/* Offer a List that Append / Prepend just grew by `elem` to the packer, as the
+ * List producers do.  An accumulator loop over machine numbers -- `l =
+ * Append[l, i]` or `AppendTo[l, i]` -- then packs once it crosses the
+ * threshold, and every later call takes ndstruct_append's two memcpys instead
+ * of copying n Expr pointers, bumping n refcounts, re-walking the new list and
+ * freeing the old n-node one (~15-85 ns/element; l = Append[l, i] for 2*10^4
+ * steps took 34 s).  Still O(n) per call -- the value is immutable -- but
+ * bandwidth-bound, not miss-bound.  Gated on the appended element being
+ * something a buffer can hold, so a symbolic accumulator never pays the
+ * packer's probe walk.  Consumes and returns `list`. */
+static Expr* append_offer_pack(Expr* list, const Expr* elem) {
+    if (list->type == EXPR_FUNCTION && list->data.function.head->type == EXPR_SYMBOL
+        && list->data.function.head->data.symbol.name == SYM_List
+        && (elem->type == EXPR_INTEGER || elem->type == EXPR_REAL
+            || expr_is_number_atom(elem) || elem->type == EXPR_FUNCTION || is_ndarray(elem)))
+        return pack_offer(list);
+    return list;
 }
 
 Expr* builtin_append(Expr* res) {
@@ -3146,7 +3197,7 @@ Expr* builtin_append(Expr* res) {
     new_args[new_count - 1] = expr_copy(elem);
     Expr* final_res = expr_new_function(expr_copy(expr->data.function.head), new_args, new_count);
     free(new_args);
-    return final_res;
+    return append_offer_pack(final_res, elem);
 }
 
 Expr* builtin_prepend(Expr* res) {
@@ -3172,7 +3223,7 @@ Expr* builtin_prepend(Expr* res) {
     }
     Expr* final_res = expr_new_function(expr_copy(expr->data.function.head), new_args, new_count);
     free(new_args);
-    return final_res;
+    return append_offer_pack(final_res, elem);
 }
 
 /* Assign new_val back to the target `sym`. For a plain symbol this is a direct
@@ -3370,20 +3421,8 @@ static Expr* append_to_impl(Expr* res, bool prepend) {
     Expr* new_val = prepend ? builtin_prepend(call) : builtin_append(call);
     expr_free(call);
     if (!new_val) return NULL;
-    /* Offer the grown List to the packer, as the List producers do. An
-     * accumulator loop `Do[AppendTo[l, x], ...]` over machine numbers then
-     * packs once it crosses the threshold, and every later call takes
-     * ndstruct_append's two memcpys instead of copying n Expr pointers, bumping
-     * n refcounts and freeing the old n-node list (~15-45 ns/element, 90% of
-     * the cost; 10^5 appends went from 225 s to a few seconds). Still O(n) per
-     * call -- the value is immutable -- but bandwidth-bound, not miss-bound.
-     * Gated on the appended element being something a buffer can hold, so a
-     * symbolic accumulator never pays the packer's probe walk. */
-    if (new_val->type == EXPR_FUNCTION && new_val->data.function.head->type == EXPR_SYMBOL
-        && new_val->data.function.head->data.symbol.name == SYM_List
-        && (elem->type == EXPR_INTEGER || elem->type == EXPR_REAL
-            || expr_is_number_atom(elem) || elem->type == EXPR_FUNCTION || is_ndarray(elem)))
-        new_val = pack_offer(new_val);
+    /* builtin_append / builtin_prepend have already offered the grown List to
+     * the packer (append_offer_pack). */
     return inplace_assign_back(sym, new_val);
 }
 
