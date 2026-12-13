@@ -110,12 +110,18 @@ static const char* MC_HELPERS[] = {
      * domain and is skipped; when no point is real the three positive points
      * decide, as before. */
     "LoadModule[\"IntegralTableCheck.m\"]",
-    "MatharCorpus`indeferr[r_, f_, x_, inst_] := Module[{g = D[MatharCorpus`strip[r], x], "
+    /* The antiderivative is specialised to the instance BEFORE it is
+     * differentiated: an answer continuous in its parameters can have a
+     * derivative with a removable 0/0 at the instance -- SinIntegral[(b - a) x]
+     * at a = b differentiates to (b - a) Sin[(b - a) x]/((b - a) x), which is
+     * Indeterminate there, while SinIntegral[0 x] is 0 (M10998 read NONNUMERIC
+     * for a correct answer). */
+    "MatharCorpus`indeferr[r_, f_, x_, inst_] := Module[{g = D[MatharCorpus`strip[r] /. inst, x], "
     "MatharCorpus`pts}, "
     "MatharCorpus`pts = Select[IntegralTableCheck`Points, "
     "IntegralTableCheck`RealNumberQ[N[(f /. inst) /. x -> #, 20]] &]; "
     "If[MatharCorpus`pts === {}, MatharCorpus`pts = {31/100, 77/100, 143/100}]; "
-    "Max[Table[N[Abs[((g - f) /. inst) /. x -> MatharCorpus`pt]/"
+    "Max[Table[N[Abs[(g - (f /. inst)) /. x -> MatharCorpus`pt]/"
     "Max[1, Abs[(f /. inst) /. x -> MatharCorpus`pt]]], "
     "{MatharCorpus`pt, MatharCorpus`pts}]]]",
     NULL
