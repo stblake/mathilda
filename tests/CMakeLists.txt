@@ -7185,6 +7185,9 @@ add_test(NAME trager_primitive_element_tests COMMAND trager_primitive_element_te
 add_executable(trager_minimal_field_tests test_trager_minimal_field.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_minimal_field_tests PRIVATE ../src)
 add_test(NAME trager_minimal_field_tests COMMAND trager_minimal_field_tests)
+add_executable(trager_logderivative_tests test_trager_logderivative.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_logderivative_tests PRIVATE ../src)
+add_test(NAME trager_logderivative_tests COMMAND trager_logderivative_tests)
 
 # fast ideal and divisor arithmetic (TRAGER_PLAN.md, "Fast ideal and divisor
 # arithmetic: literature and design"): direct scalar reduction, reduced classes

@@ -48,7 +48,10 @@ residuePolynomialCompute[N_, E_, m_Integer, G_, x_Symbol, Z_Symbol] := Module[{B
      its size (d-10/ab: leaf 68789 for (4 W - 1)^7) *)
   S = If[tragerParams =!= {} && TrueQ[tragerOption["ResidueBySpecialization"]],
     residueMinimalPolynomial[N, E, m, G, Bp, x, W], None];
-  If[S === None, S = Expand[Resultant[W D[E, x]^m - N^m G, Bp, x]], tragerNoteRoute["ResidueBySpecialization"]];
+  If[S =!= None, tragerNoteRoute["ResidueBySpecialization"]];
+  (* over Q(constants): the resultant in the generator of the constant field *)
+  If[S === None, S = residueResultantConstants[N, E, m, G, Bp, x, W]];
+  If[S === None, S = Expand[Resultant[W D[E, x]^m - N^m G, Bp, x]]];
   If[S === 0, throwInternal["ResidueResultantZero"]];
   k = Exponent[S, W, Min];
   S = Expand[tragerTogether[S/W^k]];
@@ -57,7 +60,32 @@ residuePolynomialCompute[N_, E_, m_Integer, G_, x_Symbol, Z_Symbol] := Module[{B
   sf = Times @@ (First /@ Select[tragerFactorList[R], !FreeQ[#[[1]], Z] &]);
   tragerMonic[sf, Z]];
 
-residueMinimalPolynomial::usage = "residueMinimalPolynomial[N, E, m, G, Bp, x, W] is, over Q(params), the minimal polynomial mu(W) of the residue function h = N^m G/E'^m in A = Q(params)[x]/(Bp) -- the squarefree part of the residue resultant Res_x(W E'^m - N^m G, Bp) -- when it has rational coefficients: read at two good specialisations of the parameters and proved by mu(h) = 0 in A (see below). None otherwise (the caller computes the resultant).";
+residueResultantConstants::usage = "residueResultantConstants[N, E, m, G, Bp, x, W] is the residue resultant Res_x(W E'^m - N^m G, Bp) over the constant field K0 = Q(constants) (radical, Root or Gaussian constants; no parameters), computed in K0's primitive element g: both polynomials written over Q[g] by rc (numerators reduced modulo mu(g), denominators rational), the resultant of the numerators taken over Q[g, W] (a polynomial resultant), divided by the denominators' powers, reduced modulo mu and read back to explicit constants. None when there are no constants in the data or a denominator depends on x.";
+(* The resultant is the Sylvester determinant, a polynomial in the           *)
+(* coefficients, so it commutes with the ring map Q[g] -> Q[g]/(mu) = K0 as  *)
+(* long as the degrees in x are kept: the leading coefficients are reduced   *)
+(* nonzero elements of K0, nonzero modulo mu.  With literal constants the     *)
+(* same resultant went through generic expression arithmetic: 31 s per       *)
+(* component for a cubic Bp over Q(Sqrt[2]) (adversarial C05,                *)
+(* D[Log[x + Sqrt[2] + (x^3 + 1)^(1/3)]] plus an algebraic part).            *)
+(* tragerOption["ResidueResultantConstants"] -> False restores it.           *)
+tragerOption["ResidueResultantConstants"] = True;
+residueResultantConstants[N_, E_, m_Integer, G_, Bp_, x_Symbol, W_Symbol] := Module[
+  {K0, g, ra, rb, a, b, S},
+  If[!TrueQ[tragerOption["ResidueResultantConstants"]] || tragerParams =!= {}, Return[None, Module]];
+  If[tragerAlgConstants === {} && !TrueQ[tragerConstantI] && !TrueQ[tragerGeneralConstants], Return[None, Module]];
+  If[FreeQ[{N, E, G, Bp}, (_Power | _Root)?tragerConstAtomQ | _Complex], Return[None, Module]];
+  K0 = constNF[]; g = K0["t"];
+  ra = rc[K0, W D[E, x]^m - N^m G]; rb = rc[K0, Bp];
+  If[!FreeQ[Denominator[ra], x | W | g] || !FreeQ[Denominator[rb], x | W | g], Return[None, Module]];
+  a = Expand[Numerator[ra]]; b = Expand[Numerator[rb]];
+  If[Exponent[b, x] =!= Exponent[Bp, x] || Exponent[a, x] =!= Exponent[Expand[W D[E, x]^m - N^m G], x], Return[None, Module]];
+  S = Expand[Resultant[a, b, x]]/(Denominator[ra]^Exponent[b, x] Denominator[rb]^Exponent[a, x]);
+  S = kc[K0, Expand[S]];
+  tragerNoteRoute["ResidueResultantConstants"];
+  Expand[constFieldReadback[K0, S]]];
+
+residueMinimalPolynomial::usage ="residueMinimalPolynomial[N, E, m, G, Bp, x, W] is, over Q(params), the minimal polynomial mu(W) of the residue function h = N^m G/E'^m in A = Q(params)[x]/(Bp) -- the squarefree part of the residue resultant Res_x(W E'^m - N^m G, Bp) -- when it has rational coefficients: read at two good specialisations of the parameters and proved by mu(h) = 0 in A (see below). None otherwise (the caller computes the resultant).";
 (* The resultant S(W) = Res_x(W E'^m - N^m G, Bp) is c Prod_i (W - h(x_i)),   *)
 (* x_i the roots of Bp and c = Res_x(E'^m, Bp) up to sign and a power of     *)
 (* lc(Bp).  Its roots are the values of h = N^m G/E'^m on the roots of Bp, so *)
