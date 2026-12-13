@@ -136,6 +136,57 @@ static void test_wave5_g7_number_theory(void) {
     audit_chk("PrimePi#1", "PrimePi[2*10^9, Method -> \"Legendre\"]", "98222287");
 }
 
+/* Review 2 (C4, C8, C10, H1, H6, F11, W23; section 5 item 13): exact
+ * results sized up front, large orders computed directly. */
+static void test_review2_number_theory_sizes(void) {
+    /* C4: (n/d)^k pulled out of a radical with k = 10^12 aborted inside GMP. */
+    audit_chk("R2-C4", "Quiet[(-12)^(3000000000001/3)]", "Overflow[]");
+    audit_chk("R2-C4", "(-12)^(7/3)", "144 (-3)^(1/3) 2^(2/3)");
+    /* C8: DivisorSigma with a k whose answer no memory holds. */
+    audit_chk("R2-C8", "Quiet[DivisorSigma[9223372036854775807, 12]]", "Overflow[]");
+    audit_chk("R2-C8", "Quiet[DivisorSigma[-9223372036854775808, 12]]", "Overflow[]");
+    audit_chk("R2-C8", "DivisorSigma[-9223372036854775808, 1]", "1");
+    audit_chk("R2-C8", "{DivisorSigma[3, 12], DivisorSigma[-2, 12]}", "{2044, 35/24}");
+    /* C10 / H6: Binomial, Multinomial, Factorial2, Fibonacci, LucasL past the
+     * exact-result cap stay symbolic; Factorial2 uses mpz_2fac_ui. */
+    audit_chk("R2-C10", "Binomial[9223372036854775807, 4611686018427387904]",
+              "Binomial[9223372036854775807, 4611686018427387904]");
+    audit_chk("R2-C10", "Binomial[10^30, 10^30 - 2]", "499999999999999999999999999999500000000000000000000000000000");
+    audit_chk("R2-C10", "{Binomial[100, 3], Binomial[-5, 3], Binomial[-2, -5]}", "{161700, -35, -4}");
+    audit_chk("R2-H6", "Multinomial[10^10, 10^10]", "Binomial[20000000000, 10000000000]");
+    audit_chk("R2-H6", "Factorial2[9223372036854775807]", "Factorial2[9223372036854775807]");
+    audit_chk("R2-H6", "{Factorial2[25], Factorial2[-7], Factorial2[-9223372036854775808]}",
+              "{7905853580625, -1/15, ComplexInfinity}");
+    audit_true("R2-F11", "Factorial2[10^5 + 1] == Product[k, {k, 1, 10^5 + 1, 2}]");
+    audit_chk("R2-H6", "Fibonacci[10^12]", "Fibonacci[1000000000000]");
+    audit_chk("R2-H6", "LucasL[9223372036854775807]", "LucasL[9223372036854775807]");
+    audit_chk("R2-H6", "Fibonacci[10^12, x]", "Fibonacci[1000000000000, x]");
+    audit_true("R2-H6", "Fibonacci[1000] == Fibonacci[999] + Fibonacci[998]");
+    audit_true("R2-H6", "LucasL[1000] == Fibonacci[999] + Fibonacci[1001]");
+    /* H1: NextPrime with a large k indexes the primes (p_(pi(x) + k)). */
+    audit_chk("R2-H1", "NextPrime[2, 10^6]", "15485867");
+    audit_chk("R2-H1", "NextPrime[2, -10^6]", "-15485863");
+    audit_true("R2-H1", "NextPrime[10^6, 10^5 + 1] == Prime[PrimePi[10^6] + 10^5 + 1]");
+    audit_true("R2-H1", "NextPrime[100, -200000] == -Prime[200000 - PrimePi[99]]");
+    audit_true("R2-H1", "NextPrime[-100, -200000] == -Prime[PrimePi[100] + 200000]");
+    audit_true("R2-H1", "NextPrime[-100, 200000] == Prime[200000 - PrimePi[99]]");
+    audit_chk("R2-H1", "NextPrime[2, 10^18]", "NextPrime[2, 1000000000000000000]");
+    audit_chk("R2-H1", "NextPrime[2, -10^18]", "NextPrime[2, -1000000000000000000]");
+    audit_chk("R2-H1", "Table[NextPrime[x, k], {x, {-10, -2, 0, 3}}, {k, {-3, -1, 1, 3}}]",
+              "{{-17, -11, -7, -3}, {-7, -3, 2, 5}, {-5, -2, 2, 5}, {-3, 2, 5, 11}}");
+    /* F11 / H6: PartitionsP for large n (FLINT's Rademacher evaluation). */
+    audit_true("R2-F11", "PartitionsP[10^5] == PartitionsP[10^5]");
+    audit_chk("R2-F11", "Mod[PartitionsP[10^10], 10^20]", "91181500460979179539");
+    audit_chk("R2-F11", "PartitionsP[1000]", "24061467864032622473692149727991");
+    /* W23: a complex Quotient far outside int64 is an exact big integer. */
+    audit_true("R2-W23", "Quotient[1.*^300 + I, 1 + I] == Quotient[1.*^300, 1 + I]");
+    audit_true("R2-W23", "Re[Quotient[1.*^300 + I, 1 + I]] > 10^299 && Head[Re[Quotient[1.*^300 + I, 1 + I]]] === Integer");
+    audit_chk("R2-W23", "Quotient[5 + 3 I, 2]", "2 + 2*I");
+    /* Section 5 item 13: the 3-argument machine Mod uses the 2-argument one. */
+    audit_chk("R2-5.13", "Mod[10.^20 + 7, 3, 1]", "2.0");
+    audit_chk("R2-5.13", "Mod[7.5, 2, 1]", "1.5");
+}
+
 int main(void) {
     audit_init();
     TEST(test_primitive_root_list_huge_phi);
@@ -145,5 +196,6 @@ int main(void) {
     TEST(test_s11_special_values);
     TEST(test_wave4_numbertheory);
     TEST(test_wave5_g7_number_theory);
+    TEST(test_review2_number_theory_sizes);
     return audit_finish("audit_number_theory");
 }

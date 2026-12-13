@@ -3469,7 +3469,13 @@ static Expr* nb_eval2_series(const Expr* nu, const Expr* z, nb_fn2 f) {
  * started at 1.4e8 bits and never returned (audit StruveH#1). Applies when z
  * is large against the precision and the order (the terms then fall below
  * 2^-prec long before they turn); res is indeterminate otherwise. */
-static void nb_struve_h_large(acb_t res, const acb_t nu, const acb_t z, slong prec) {
+/* `modified` selects L_nu = I_nu + M_nu instead (DLMF 11.6.2): M_nu is the
+ * same series with alternating signs (-1)^(k+1).  For L the convergent 1F2
+ * has no cancellation but needs ~z/2 terms, so StruveL[1, 1.*^15] never
+ * returned; here I_nu ~ e^z / Sqrt[2 Pi z] dominates M_nu by far more than
+ * 2^prec in the regime admitted (z > 2 prec + 64), so the truncation bound of
+ * M_nu -- the first neglected term, as for K_nu -- only has to be crude. */
+static void nb_struve_large(acb_t res, const acb_t nu, const acb_t z, int modified, slong prec) {
     if (!acb_is_real(nu) || !acb_is_real(z)) { acb_indeterminate(res); return; }
     arb_t N, Z, h, w, t, K, g, e, f;
     arb_init(N); arb_init(Z);
@@ -3493,14 +3499,16 @@ static void nb_struve_h_large(acb_t res, const acb_t nu, const acb_t z, slong pr
     arb_mul(t, t, g, prec);
     arb_const_sqrt_pi(f, prec);
     arb_div(t, t, f, prec);
+    if (modified) arb_neg(t, t);                       /* M_nu: t_0 carries (-1)^1 */
     arb_set(K, t);
     for (slong k = 0; k < 4 * prec + 1000; k++) {
-        /* t_{k+1} = t_k (k + 1/2)(nu - 1/2 - k) / (z/2)^2 */
+        /* t_{k+1} = t_k (k + 1/2)(nu - 1/2 - k) / (z/2)^2, negated for M_nu */
         arb_set_d(e, (double)k + 0.5);
         arb_sub(f, N, e, prec);                        /* nu - 1/2 - k */
         arb_mul(t, t, f, prec);
         arb_mul(t, t, e, prec);
         arb_div(t, t, w, prec);
+        if (modified) arb_neg(t, t);
         if (arb_is_zero(t)) { ok = 1; break; }         /* terminated: an exact sum */
         /* t is the first neglected term once it is negligible and l = k + 1
          * satisfies l >= nu - 1/2 */
@@ -3518,7 +3526,8 @@ static void nb_struve_h_large(acb_t res, const acb_t nu, const acb_t z, slong pr
         arb_add(K, K, t, prec);
     }
     if (ok) {
-        acb_hypgeom_bessel_y(res, nu, z, prec);
+        if (modified) acb_hypgeom_bessel_i(res, nu, z, prec);
+        else          acb_hypgeom_bessel_y(res, nu, z, prec);
         arb_add(acb_realref(res), acb_realref(res), K, prec);
         arb_zero(acb_imagref(res));
     }
@@ -3527,6 +3536,13 @@ done:
     arb_clear(N); arb_clear(Z);
     arb_clear(h); arb_clear(w); arb_clear(t); arb_clear(K); arb_clear(g); arb_clear(e);
     arb_clear(f);
+}
+
+static void nb_struve_h_large(acb_t res, const acb_t nu, const acb_t z, slong prec) {
+    nb_struve_large(res, nu, z, 0, prec);
+}
+static void nb_struve_l_large(acb_t res, const acb_t nu, const acb_t z, slong prec) {
+    nb_struve_large(res, nu, z, 1, prec);
 }
 
 Expr* flint_num_struveh(const Expr* nu, const Expr* z) {
@@ -3538,6 +3554,9 @@ Expr* flint_num_struveh(const Expr* nu, const Expr* z) {
 }
 
 Expr* flint_num_struvel(const Expr* nu, const Expr* z) {
+    /* the same asymptotic route first, for large real z */
+    Expr* v = nb_eval2(nu, z, nb_struve_l_large);
+    if (v) return v;
     return nb_eval2_series(nu, z, nb_struve_l);
 }
 

@@ -360,6 +360,31 @@ static void test_wave6_g3(void) {
 }
 /* ---- Wave 6 G3 END ---- */
 
+/* Review 2 (H4): D[f, {x, n}] for a user order n stopped stepping n times:
+ * an x-free iterate ends it (0), a repeating one ends it by its period, an
+ * undefined function's Derivative takes the remaining orders at once, and a
+ * sum distributes first. */
+static void test_review2_high_order_d(void) {
+    audit_chk("R2-H4", "D[x, {x, 10^10}]", "0");
+    audit_chk("R2-H4", "D[x^3 + Sin[x], {x, 10^10}]", "Sin[x]");
+    audit_chk("R2-H4", "D[Cos[x], {x, 10^10 + 3}]", "Sin[x]");
+    audit_chk("R2-H4", "D[Exp[x], {x, 10^12}]", "E^x");
+    audit_chk("R2-H4", "D[f[x], {x, 10^10}]", "Derivative[10000000000][f][x]");
+    audit_chk("R2-H4", "D[3 f[x, y], {x, 10^10}]", "3 Derivative[10000000000, 0][f][x, y]");
+    audit_chk("R2-H4", "D[f[x] + Sin[x], {x, 10^9 + 1}]", "Cos[x] + Derivative[1000000001][f][x]");
+    audit_chk("R2-H4", "D[Derivative[9223372036854775807][f][x], {x, 2}]",
+              "Derivative[9223372036854775809][f][x]");
+    audit_chk("R2-H4", "D[x^5 + y, {x, 3}]", "60 x^2");
+    audit_true("R2-H4", "D[Exp[2 x] Sin[x], {x, 30}] === Nest[D[#, x] &, Exp[2 x] Sin[x], 30]");
+    audit_true("R2-H4", "D[f[x, x], {x, 4}] === Nest[D[#, x] &, f[x, x], 4]");
+    audit_chk("R2-H4", "D[f[2 x], {x, 3}]", "8 Derivative[3][f][2 x]");
+    /* a growing derivative still steps, interruptibly */
+    audit_chk("R2-H4", "TimeConstrained[D[x f[x], {x, 10^7}], 1]", "$Aborted");
+    /* the x-free shortcut is the plain partial D only */
+    audit_chk("R2-H4", "Dt[x^2, {f[x], 1}]", "2 x Dt[x, f[x]]");
+    audit_chk("R2-H4", "D[y, {x, 1}, NonConstants -> {y}]", "D[y, x, NonConstants -> {y}]");
+}
+
 int main(void) {
     audit_init();
     TEST(test_d_numeric_variable);
@@ -374,5 +399,6 @@ int main(void) {
     TEST(test_wave4_calculus);
     TEST(test_wave5_g5);
     TEST(test_wave6_g3);
+    TEST(test_review2_high_order_d);
     return audit_finish("audit_calculus");
 }

@@ -265,22 +265,28 @@ Expr* builtin_prime(Expr* res) {
         return NULL;              /* symbolic: leave unevaluated */
     }
 
+    int64_t p = prime_nth(n);
+    return p > 0 ? expr_new_integer(p) : NULL;
+}
+
+int64_t prime_nth(int64_t n) {
+    if (n <= 0) return -1;
     /* Small n: read the answer straight out of the prime table. */
+    primecount_init();
     int64_t table_size = primecount_small_table_size();
-    if (n <= table_size)
-        return expr_new_integer((int64_t)primecount_small_prime(n));
+    if (n <= table_size) return (int64_t)primecount_small_prime(n);
 
     /* Large n: estimate p_n from Riemann's R, count exactly there (a second
      * count only if the estimate was unexpectedly far off), then sieve. */
     double est = prime_estimate((double)n);
-    if (!(est <= (double)PI_COUNT_MAX)) return NULL;   /* out of range / NaN */
+    if (!(est <= (double)PI_COUNT_MAX)) return -1;     /* out of range / NaN */
 
     int64_t x = (int64_t)(est + 0.5);
     if (x < 2) x = 2;
     if (x > PI_COUNT_MAX) x = PI_COUNT_MAX;
 
     int64_t c = prime_count(x, PC_AUTOMATIC);
-    if (c < 0) return NULL;
+    if (c < 0) return -1;
 
     for (int iter = 0;
          iter < PRIME_NEWTON_MAX && llabs(n - c) > PRIME_WALK_LIMIT;
@@ -293,10 +299,10 @@ Expr* builtin_prime(Expr* res) {
         if (nx == x) break;
         x = nx;
         c = prime_count(x, PC_AUTOMATIC);
-        if (c < 0) return NULL;
+        if (c < 0) return -1;
     }
 
     /* Sieve the gap (O(sqrt x) numbers from the R estimate) to the n-th prime. */
     int64_t p = primecount_nth_from(x, c, n);
-    return p > 0 ? expr_new_integer(p) : NULL;
+    return p > 0 ? p : -1;
 }

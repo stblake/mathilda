@@ -41,6 +41,7 @@
 #include "arithmetic.h"   /* is_rational, make_complex, is_complex */
 #include "numeric.h"      /* numeric_min_inexact_bits */
 #include "flint_num_bridge.h" /* flint_num_erfi: arb kernel for large |z| */
+#include "checked_alloc.h"    /* mth_overflow_result */
 #include "attr.h"
 #include "eval.h"         /* eval_and_free */
 #include "expr.h"
@@ -511,6 +512,29 @@ static Expr* erfi_one_arg(Expr* arg) {
         if (s != 0)                                       /* +-I Infinity -> +-I */
             return make_complex(expr_new_integer(0), expr_new_integer(s));
     }
+
+#ifdef USE_MPFR
+    /* Large real |x|: the Maclaurin series below runs ~2 x^2 terms
+     * (Erfi[1.*^4] ran 2*10^8 MPFR steps, Erfi[1.5*^9] would never end);
+     * arb's kernel switches to the asymptotic expansion there and is
+     * milliseconds, with an unbounded exponent (the value is e^(x^2)/(x Sqrt[Pi])
+     * to leading order, far past the double range).  Same threshold and
+     * lowering as the complex path in step 4. */
+    if (arg->type == EXPR_REAL || arg->type == EXPR_MPFR) {
+        double xd = 0.0;
+        (void)erfi_to_double(arg, &xd);
+        if (!(xd * xd <= ERFI_ARB_Z2) && !isnan(xd)) {
+            Expr* v = flint_num_erfi(arg);
+            if (v) return arg->type == EXPR_REAL ? numeric_lower_mpfr_to_machine(v) : v;
+            /* arb could not represent it: e^(x^2) is past every exponent
+             * range (Erfi[1.*^200]); the series below would never end. */
+            Expr* ov = mth_overflow_result();
+            if (xd > 0) return ov;                      /* Erfi is odd */
+            return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
+                        (Expr*[]){ expr_new_integer(-1), ov }, 2));
+        }
+    }
+#endif
 
     /* 2. Machine real. */
     if (arg->type == EXPR_REAL) {

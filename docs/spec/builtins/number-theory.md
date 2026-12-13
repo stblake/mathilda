@@ -717,6 +717,13 @@ Out[3]= {4, 25}
 - A non-integer `k` leaves the call unevaluated. A wrong argument count draws `NextPrime::argt`.
 - Checked against the reference on the full grid $x \in [-15, 15]$, $k \in [-3, 3]$, plus non-integer starts.
 
+**Large k (review 2, H1).** For `|k| > 10^5` the answer is indexed directly: with
+`P = PrimePi`, `NextPrime[x, k]` is `Prime[P[x] + k]` for `x >= 0` (and the signed
+analogues for negative `x` or `k`), one prime count and one gap sieve instead of `k`
+steps. When the start or the answer lies past the prime counter's range (`5*10^13`)
+the call stays unevaluated -- `NextPrime[2, 10^18]` used to step `10^18` times. A
+walk of up to `10^5` steps over large numbers polls `TimeConstrained` and interrupts.
+
 ## FactorInteger
 
 - `FactorInteger[n]`: the prime factorisation `{{p1, e1}, {p2, e2}, ...}`, primes ascending.
@@ -1534,6 +1541,11 @@ Out[2]= 190569292
 In[3]:= PartitionsP[4096]
 Out[3]= 6927233917602120527467409170319882882996950147283323368445315320451
 ```
+
+**Large n (review 2, F11/H6).** Past the table, `p(n)` is FLINT's Hardy-Ramanujan-Rademacher
+evaluation (`partitions_fmpz_ui`) when FLINT is linked: `PartitionsP[10^10]` takes about a
+second and `PartitionsP[10^11]` a few, where the previous engine ran past 40 s.
+`PartitionsQ` keeps its Hagis series.
 
 ## PartitionsQ
 

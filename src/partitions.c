@@ -45,6 +45,13 @@
 #ifdef USE_MPFR
 #include <mpfr.h>
 #endif
+#ifdef USE_FLINT
+#include <flint/flint.h>
+#include <flint/fmpz.h>
+/* FLINT's <flint/partitions.h> shares this module's PARTITIONS_H include
+ * guard, so its one prototype used here is declared directly. */
+void partitions_fmpz_ui(fmpz_t p, ulong n);
+#endif
 
 /* M_PI is POSIX, not C99; glibc hides it under -std=c99. */
 #ifndef M_PI
@@ -1442,6 +1449,21 @@ static int partitions_count(bool distinct, int64_t n, mpz_t out) {
         mpz_set(out, distinct ? g_qtab[n] : g_ptab[n]);
         return 0;
     }
+#ifdef USE_FLINT
+    /* p(n) past the table: FLINT's Hardy-Ramanujan-Rademacher evaluation,
+     * with its tuned precision schedule and fast exponential sums, is the
+     * reference implementation (p(10^10) in well under a second, where the
+     * engine below ran past 40 s and PartitionsP[10^11] never returned).
+     * PartitionsQ keeps the Hagis series below; FLINT has no q(n). */
+    if (!distinct) {
+        fmpz_t f;
+        fmpz_init(f);
+        partitions_fmpz_ui(f, (ulong)n);
+        fmpz_get_mpz(out, f);
+        fmpz_clear(f);
+        return 0;
+    }
+#endif
     int rc = distinct ? partitionsq_hrr((unsigned long)n, out)
                       : partitionsp_hrr((unsigned long)n, out);
     if (rc != 0)

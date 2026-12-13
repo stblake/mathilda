@@ -50,6 +50,7 @@
 #include "linkedlist.h"
 #include "deriv.h"
 #include "eval.h"
+#include "checked_int.h"   /* ci_add_i64: Derivative order jump */
 #include "symtab.h"
 #include "attr.h"
 #include "sym_names.h"
@@ -687,7 +688,8 @@ static Expr* deriv_of_derivative_form(Expr* f, Expr* x, Expr* nonconsts) {
         for (size_t j = 0; j < m; j++) {
             Expr* orig = outer->data.function.args[j];
             if (j == k) {
-                if (orig->type == EXPR_INTEGER) {
+                /* INT64_MAX + 1 would wrap negative: Plus makes it a BigInt */
+                if (orig->type == EXPR_INTEGER && orig->data.integer < INT64_MAX) {
                     new_idx[j] = mk_int(orig->data.integer + 1);
                 } else {
                     new_idx[j] = mk_fn2("Plus", expr_copy(orig), mk_int(1));
@@ -3932,23 +3934,161 @@ static Expr* compute_deriv(Expr* f, Expr* x, Expr* nonconsts) {
 /* Higher-order: D[f, {x, n}]                                              */
 /* ---------------------------------------------------------------------- */
 
+/* How many earlier derivatives higher_order_partial remembers to recognise a
+ * cycle: Exp[x] has period 1, Sin/Cos 4, and a product such as Exp[x] Sin[x]
+ * does not cycle at all (it scales), so a short window suffices. */
+#define HOP_CYCLE_WINDOW 8
+
+/* Free the remembered iterates hist[max(0, n - W) .. n). */
+static void hop_free_hist(Expr** hist, int64_t n) {
+    for (int64_t g = n > HOP_CYCLE_WINDOW ? n - HOP_CYCLE_WINDOW : 0; g < n; g++)
+        expr_free(hist[g % HOP_CYCLE_WINDOW]);
+}
+
+/* `cur` = Derivative[n1, ..., nm][g][a1, ..., am] with exactly one slot
+ * a_j == x and the others free of x: its `rest`-th derivative in x is the same
+ * call with n_j + rest (D[f[x], {x, 10^10}] is Derivative[10^10][f][x], one
+ * step instead of 10^10).  NULL when cur has another shape or n_j + rest
+ * leaves int64. */
+static Expr* hop_derivative_jump(const Expr* cur, const Expr* x, int64_t rest) {
+    if (cur->type != EXPR_FUNCTION) return NULL;
+    /* c Derivative[..][g][..] with c free of x: the constant rides along */
+    if (is_sym(cur->data.function.head, "Times")) {
+        size_t n = cur->data.function.arg_count, dep = n;
+        for (size_t i = 0; i < n; i++) {
+            if (expr_free_of(cur->data.function.args[i], (Expr*)x)) continue;
+            if (dep != n) return NULL;
+            dep = i;
+        }
+        if (dep == n) return NULL;
+        Expr* inner = hop_derivative_jump(cur->data.function.args[dep], x, rest);
+        if (!inner) return NULL;
+        Expr** fa = malloc(sizeof(Expr*) * n);
+        for (size_t i = 0; i < n; i++)
+            fa[i] = i == dep ? inner : expr_copy(cur->data.function.args[i]);
+        Expr* out = expr_new_function(expr_new_symbol(SYM_Times), fa, n);
+        free(fa);
+        return out;
+    }
+    const Expr* h = cur->data.function.head;               /* Derivative[n..][g] */
+    if (h->type != EXPR_FUNCTION || h->data.function.arg_count != 1) return NULL;
+    const Expr* d = h->data.function.head;                  /* Derivative[n..] */
+    if (d->type != EXPR_FUNCTION || !is_sym(d->data.function.head, "Derivative")) return NULL;
+    size_t m = cur->data.function.arg_count;
+    if (m == 0 || d->data.function.arg_count != m) return NULL;
+    size_t slot = m;
+    for (size_t j = 0; j < m; j++) {
+        const Expr* a = cur->data.function.args[j];
+        if (expr_eq((Expr*)a, (Expr*)x)) {
+            if (slot != m) return NULL;                      /* x in two slots */
+            slot = j;
+        } else if (!expr_free_of((Expr*)a, (Expr*)x)) {
+            return NULL;                                     /* x inside an argument */
+        }
+    }
+    if (slot == m) return NULL;
+    const Expr* nj = d->data.function.args[slot];
+    int64_t newn;
+    if (nj->type != EXPR_INTEGER || nj->data.integer < 0 ||
+        ci_add_i64(nj->data.integer, rest, &newn)) return NULL;
+    /* rebuild Derivative[..., n_j + rest, ...][g][a1, ..., am] */
+    Expr** orders = malloc(sizeof(Expr*) * m);
+    for (size_t j = 0; j < m; j++)
+        orders[j] = j == slot ? mk_int(newn) : expr_copy(d->data.function.args[j]);
+    Expr* nd = expr_new_function(expr_new_symbol(SYM_Derivative), orders, m);
+    free(orders);
+    Expr* nh = expr_new_function(nd, (Expr*[]){ expr_copy(h->data.function.args[0]) }, 1);
+    Expr** args = malloc(sizeof(Expr*) * m);
+    for (size_t j = 0; j < m; j++) args[j] = expr_copy(cur->data.function.args[j]);
+    Expr* out = expr_new_function(nh, args, m);
+    free(args);
+    return out;
+}
+
 /* Returns a new expression representing the n-th partial derivative of
- * f with respect to x. For n == 0 the input is deep-copied. */
+ * f with respect to x. For n == 0 the input is deep-copied.
+ *
+ * The order is a user integer (D[x, {x, 10^10}]), so the loop must not run
+ * `order` times when the answer is reached sooner:
+ *   - an iterate free of x has every later derivative 0 -- a polynomial of
+ *     degree d finishes after d + 1 steps;
+ *   - an iterate equal to one at most HOP_CYCLE_WINDOW steps back repeats
+ *     with that period (D[Sin[x] + x^3, {x, 10^10}] is Sin[x] once the
+ *     polynomial part has died), so the answer is the iterate at the
+ *     matching phase;
+ *   - an iterate Derivative[n][g][x] (an undefined g) takes all remaining
+ *     orders at once (hop_derivative_jump).
+ * Anything else still steps once per order; each step goes through the
+ * evaluator, so TimeConstrained and an interrupt stop it. */
 static Expr* higher_order_partial(Expr* f, Expr* x, int64_t order,
                                   Expr* nonconsts) {
     if (order <= 0) return expr_copy(f);
+    /* Linearity first: each summand reaches its own shortcut (D[f[x] +
+     * Sin[x], {x, 10^9}] is a jump plus a cycle, where the sum as a whole
+     * has neither). */
+    if (f->type == EXPR_FUNCTION && is_sym(f->data.function.head, "Plus") && order > 1) {
+        size_t n = f->data.function.arg_count;
+        Expr** parts = malloc(sizeof(Expr*) * (n ? n : 1));
+        for (size_t i = 0; i < n; i++)
+            parts[i] = higher_order_partial(f->data.function.args[i], x, order, nonconsts);
+        Expr* sum = expr_new_function(expr_new_symbol(SYM_Plus), parts, n);
+        free(parts);
+        return eval_and_free(sum);
+    }
     Expr* current = expr_copy(f);
+    Expr* hist[HOP_CYCLE_WINDOW];          /* hist[i % W] = iterate i */
+    int64_t nhist = 0;
+    /* "Free of x means constant" holds only for the plain partial D: under
+     * Dt (total mode) or NonConstants a symbol free of x still depends on it
+     * (Dt[x^2, f[x]] is 2 x Dt[x, f[x]], not 0). The cycle test is exact
+     * equality and holds everywhere. */
+    bool free_is_const = !g_dt_total_mode && nonconsts == NULL;
     for (int64_t i = 0; i < order; i++) {
+        /* `current` is iterate i; at least one order remains.  An in-flight
+         * Abort/Throw (a timeout inside a step) is handed up as it is: it is
+         * free of x, and must not read as a vanished derivative. */
+        if (eval_is_inflight_unwind(current)) {
+            hop_free_hist(hist, nhist);
+            return current;
+        }
+        if (free_is_const && expr_free_of(current, x)) {
+            hop_free_hist(hist, nhist);
+            expr_free(current);
+            return mk_int(0);
+        }
+        if (free_is_const && i > 0) {
+            Expr* jump = hop_derivative_jump(current, x, order - i);
+            if (jump) {
+                hop_free_hist(hist, nhist);
+                expr_free(current);
+                return jump;
+            }
+        }
+        for (int64_t h = nhist > HOP_CYCLE_WINDOW ? nhist - HOP_CYCLE_WINDOW : 0; h < nhist; h++) {
+            if (!expr_eq(hist[h % HOP_CYCLE_WINDOW], current)) continue;
+            /* Iterate h == iterate i: period p = i - h, and the answer,
+             * iterate `order`, equals iterate h + (order - h) mod p. */
+            int64_t p = i - h;
+            int64_t want = h + (order - h) % p;
+            Expr* ans = expr_copy(hist[want % HOP_CYCLE_WINDOW]);
+            hop_free_hist(hist, nhist);
+            expr_free(current);
+            return ans;
+        }
+        if (nhist >= HOP_CYCLE_WINDOW) expr_free(hist[nhist % HOP_CYCLE_WINDOW]);
+        hist[nhist % HOP_CYCLE_WINDOW] = expr_copy(current);
+        nhist++;
         Expr* nxt = compute_deriv(current, x, nonconsts);
         if (!nxt) {
             /* Cannot differentiate further -- leave as D[current, x]
              * and wrap any remaining orders as nested D calls. In
              * practice this only occurs for truly opaque heads. */
-            Expr* wrap = mk_fn2("D", current, expr_copy(x));
-            for (int64_t k = i + 1; k < order; k++) {
-                wrap = mk_fn2("D", wrap, expr_copy(x));
-            }
-            return wrap;
+            hop_free_hist(hist, nhist);
+            /* The remaining orders as one spec, D[current, {x, k}]: a nest
+             * of order - i D calls is unbounded for a user order. */
+            int64_t rest = order - i;
+            if (rest == 1) return mk_fn2("D", current, expr_copy(x));
+            return mk_fn2("D", current, mk_fn2("List", expr_copy(x), mk_int(rest)));
         }
         /* The outer evaluator will also reduce the final expression,
          * but we need a simplified form between iterations so that
@@ -3960,6 +4100,7 @@ static Expr* higher_order_partial(Expr* f, Expr* x, int64_t order,
         expr_free(current);
         current = reduced;
     }
+    hop_free_hist(hist, nhist);
     return current;
 }
 

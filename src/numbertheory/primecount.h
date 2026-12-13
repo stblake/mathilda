@@ -41,6 +41,11 @@ uint32_t primecount_small_prime(int64_t n); /* nth prime, 1-indexed (n in range)
  * (forward if n > c, backward otherwise). -1 on failure. */
 int64_t primecount_nth_from(int64_t x, int64_t c, int64_t n);
 
+/* The n-th prime p_n (n >= 1) -- Prime[n]'s engine -- or -1 when p_n lies
+ * past PI_COUNT_MAX (or n <= 0).  Also NextPrime[x, k]'s direct route for a
+ * large k: p_(pi(x) + k), one count and one gap sieve instead of k steps. */
+int64_t prime_nth(int64_t n);
+
 /* Force Deleglise-Rivat's alpha (> 0) for tests; < 0 (default) is automatic. */
 extern double primecount_dr_alpha;
 

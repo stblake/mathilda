@@ -427,6 +427,12 @@ Out[3]= -0.70136 - 1.84683*I
 
 An arbitrary-precision argument below machine precision gives a result at that precision (Precision[Erfi[1.5`3]] is 3.), as Erf does.
 
+**Large real arguments (review 2, F11).** For `x^2 > 400` a real `Erfi[x]` (machine or
+arbitrary precision) goes to arb's kernel, which switches to the asymptotic
+expansion: `Erfi[1.*^4]` is `8.74481*^43429443` at once, where the Maclaurin series
+needed `2*10^8` MPFR steps. A value past every exponent range (`Erfi[1.*^200]`) is
+`Overflow[]`.
+
 ## ExpIntegralEi
 
 - `ExpIntegralEi[z]` — the exponential integral Ei(z), the principal value of
@@ -689,6 +695,12 @@ Out[2]= 166.928466768913900120706714408
 ```
 
 An inexact negative half-odd order at z = 0 gives an inexact zero (StruveL[-1.5, 0] = 0.).
+
+**Large real arguments (review 2, F11).** For a real order and a real `z > 2 prec + 64`,
+`L_nu(z) = I_nu(z) + M_nu(z)` with arb's `I_nu` and the asymptotic series of `M_nu`
+(DLMF 11.6.2), the route StruveH already took. The convergent `1F2` needed about
+`z/2` terms: `StruveL[1, 1.*^15]` never returned; it is now immediate (`Overflow[]`,
+since `e^z` is past the exponent range).
 
 ## AngerJ / WeberE
 

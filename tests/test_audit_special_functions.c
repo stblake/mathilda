@@ -1092,6 +1092,32 @@ static void test_wave6_g5(void) {
                                   "Abs[w[1/10] - w[3/5]] < 10^-25 Abs[w[1/10]]]");
 }
 
+/* Review 2 (C5, H2, H9, F11): special functions with a user-sized order or a
+ * huge argument -- polynomial expansions capped, asymptotic evaluation. */
+static void test_review2_special_function_sizes(void) {
+    /* C5: HarmonicNumber[x, INT64_MIN] negated INT64_MIN and malloc'ed 2^63 terms. */
+    audit_chk("R2-C5", "HarmonicNumber[x, -9223372036854775808]", "HarmonicNumber[x, -9223372036854775808]");
+    audit_chk("R2-C5", "HarmonicNumber[n, -3]", "1/4 n^2 + 1/2 n^3 + 1/4 n^4");
+    audit_chk("R2-C5", "HarmonicNumber[5, -3]", "225");
+    /* H2: WeberE of a huge integer order stays symbolic (LegendreP's cap). */
+    audit_chk("R2-H2", "WeberE[1000000000000, x]", "WeberE[1000000000000, x]");
+    audit_chk("R2-H2", "WeberE[3, x]", "2/(3 Pi) + (2 x^2)/(15 Pi) - StruveH[3, x]");
+    /* H9: terminating series with 10^8 / 10^9 terms are not expanded. */
+    audit_chk("R2-H9", "HypergeometricPFQ[{-100000000, a}, {b}, z]", "HypergeometricPFQ[{-100000000, a}, {b}, z]");
+    audit_chk("R2-H9", "HypergeometricU[-1000000000, b, z]", "HypergeometricU[-1000000000, b, z]");
+    audit_chk("R2-H9", "HypergeometricPFQ[{-9223372036854775808, a}, {b}, z]",
+              "HypergeometricPFQ[{-9223372036854775808, a}, {b}, z]");
+    audit_chk("R2-H9", "HypergeometricU[-2, b, z]", "b + b^2 - 2 z - 2 b z + z^2");
+    /* F11: Erfi / StruveL at huge real arguments: arb's asymptotic route. */
+    audit_true("R2-F11", "Abs[Erfi[30.]/1.3790472056353983*^389 - 1] < 10^-14");
+    audit_true("R2-F11", "Erfi[30.] + Erfi[-30.] == 0");
+    audit_true("R2-F11", "Abs[Log[Erfi[1.*^4]] - (10^8 - Log[10^4 Sqrt[Pi]])] < 10^-6");
+    audit_chk("R2-F11", "Quiet[Erfi[1.*^200]]", "Overflow[]");
+    audit_true("R2-F11", "Abs[StruveL[1, 100.]/1.0683693903381627*^42 - 1] < 10^-14");
+    audit_true("R2-F11", "Abs[StruveL[1, 2000.]/N[StruveL[1, 2000], 30] - 1] < 10^-14");
+    audit_true("R2-F11", "MatchQ[Quiet[StruveL[1, 1.*^15]], Overflow[] | _Real]");
+}
+
 int main(void) {
     audit_init();
     TEST(test_legendreq_type3);
@@ -1128,5 +1154,6 @@ int main(void) {
     TEST(test_wave5_more);
     TEST(test_wave6_g2);
     TEST(test_wave6_g5);
+    TEST(test_review2_special_function_sizes);
     return audit_finish("audit_special_functions");
 }

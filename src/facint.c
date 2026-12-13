@@ -20,6 +20,10 @@
 #include "ndarray.h"
 #include "ndinteger.h"
 #include "numeric.h"     /* expr_is_numeric_quantity */
+#include "primecount.h"   /* prime_count, prime_nth: NextPrime with a large k */
+#include "core.h"          /* tc_deadline_passed, tc_note_deadline */
+#include "checked_int.h"   /* ci_add_i64 */
+#include "term/term_interrupt.h" /* mth_interrupt_pending */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -599,6 +603,58 @@ static void np_down(mpz_t cur) {
     mpz_neg(cur, cur);
 }
 
+/* Largest |k| NextPrime walks prime by prime; past it the answer is indexed
+ * directly through the prime counter (np_direct). */
+#define NP_STEP_MAX 100000
+
+/* The |k|-th signed prime strictly above (k > 0) or below (k < 0) the integer
+ * `cur`, by counting: the signed primes in order are ..., -5, -3, -2, 2, 3,
+ * 5, ..., and with P(m) = PrimePi[m] and p_j = Prime[j],
+ *   up from cur >= 0:   p_(P(cur) + k)
+ *   up from cur < 0:    N = P(|cur| - 1) negative primes lie above cur:
+ *                       -p_(N - k + 1) for k <= N, else p_(k - N)
+ *   down from cur > 0:  P' = P(cur - 1) positive primes lie below cur:
+ *                       p_(P' - |k| + 1) for |k| <= P', else -p_(|k| - P')
+ *   down from cur <= 0: -p_(P(|cur|) + |k|).
+ * 1 with *out set; 0 when cur or the answer lies past the counter's range
+ * (PI_COUNT_MAX) or an index overflows. */
+static int np_direct(const mpz_t cur, int64_t k, int64_t* out) {
+    int64_t c;
+    if (!expr_mpz_get_int64(cur, &c)) return 0;
+    if (c > PI_COUNT_MAX || c < -PI_COUNT_MAX) return 0;
+    int64_t ac = c < 0 ? -c : c;
+    int64_t idx, ak;
+    int sign = 1;
+    if (k > 0) {
+        if (c >= 0) {
+            int64_t pc = prime_count(c, PC_AUTOMATIC);
+            if (pc < 0 || ci_add_i64(pc, k, &idx)) return 0;
+        } else {
+            int64_t nneg = prime_count(ac - 1, PC_AUTOMATIC);
+            if (nneg < 0) return 0;
+            if (k <= nneg) { idx = nneg - k + 1; sign = -1; }
+            else idx = k - nneg;
+        }
+    } else {
+        if (k == INT64_MIN) return 0;
+        ak = -k;
+        if (c > 0) {
+            int64_t npos = prime_count(c - 1, PC_AUTOMATIC);
+            if (npos < 0) return 0;
+            if (ak <= npos) idx = npos - ak + 1;
+            else { idx = ak - npos; sign = -1; }
+        } else {
+            int64_t pc = prime_count(ac, PC_AUTOMATIC);
+            if (pc < 0 || ci_add_i64(pc, ak, &idx)) return 0;
+            sign = -1;
+        }
+    }
+    int64_t p = prime_nth(idx);
+    if (p <= 0) return 0;
+    *out = sign * p;
+    return 1;
+}
+
 /* NextPrime[x] / NextPrime[x, k]: the k-th prime after x (k > 0) or before it
  * (k < 0), counting the NEGATIVE primes too:
  * NextPrime[-10] is -7, NextPrime[3, -2] is -2. NextPrime[x, 0] is x when x is
@@ -707,8 +763,28 @@ Expr* builtin_nextprime(Expr* res) {
         return prime ? expr_copy(x_expr) : NULL;
     }
 
-    if (k > 0) for (int64_t i = 0; i < k; i++) np_up(cur);
-    else       for (int64_t i = 0; i > k; i--) np_down(cur);
+    /* A large |k| (NextPrime[2, 10^18] stepped 10^18 times): when the start
+     * lies in the prime counter's range, index straight into the primes. */
+    if (k > NP_STEP_MAX || k < -NP_STEP_MAX) {
+        int64_t p;
+        int r = np_direct(cur, k, &p);
+        if (r <= 0) {               /* the answer lies past the counter: stays */
+            mpz_clear(cur);
+            return NULL;
+        }
+        mpz_clear(cur);
+        return expr_new_integer(p);
+    }
+
+    /* Step |k| times (|k| <= NP_STEP_MAX), interruptible: TimeConstrained or
+     * a user interrupt stops a long walk over large numbers. */
+    for (int64_t i = 0; i < (k > 0 ? k : -k); i++) {
+        if ((i & 255) == 255) {
+            if (tc_deadline_passed()) { tc_note_deadline(); mpz_clear(cur); return NULL; }
+            if (mth_interrupt_pending()) { mpz_clear(cur); return NULL; }
+        }
+        if (k > 0) np_up(cur); else np_down(cur);
+    }
 
     Expr* result = expr_bigint_normalize(expr_new_bigint_from_mpz(cur));
     mpz_clear(cur);
