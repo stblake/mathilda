@@ -115,8 +115,16 @@ bool iter_real_value(const Expr* e, double* out) {
 
 bool iter_normalize_bounds(const Expr* imin, Expr** imax, const Expr* di) {
     if (!imin || !imax || !*imax || !di) return false;
-    if (iter_is_explicit_number(imin) && iter_is_explicit_number(*imax)
-        && iter_is_explicit_number(di)) return false;
+    /* An exact start and step with only the bound inexact ({i, 1, 3.5}) is
+     * an EXACT lattice: the iterator starts at the exact imin and steps by
+     * the exact di, the bound only says where to stop, so it is replaced by
+     * the last exact point (3) and the loop runs on exact values
+     * (Table[i, {i, 1, 3.5}] is {1, 2, 3}). */
+    bool inexact_bound_only = (*imax)->type == EXPR_REAL
+        && imin->type != EXPR_REAL && di->type != EXPR_REAL
+        && iter_is_explicit_number(imin) && iter_is_explicit_number(di);
+    if (!inexact_bound_only && iter_is_explicit_number(imin)
+        && iter_is_explicit_number(*imax) && iter_is_explicit_number(di)) return false;
     double lo, hi, st;
     if (!iter_real_value(imin, &lo) || !iter_real_value(*imax, &hi)
         || !iter_real_value(di, &st) || st == 0.0) return false;
@@ -142,7 +150,10 @@ bool iter_normalize_bounds(const Expr* imin, Expr** imax, const Expr* di) {
         n = num / den;
         if ((num % den != 0) && ((num < 0) != (den < 0))) n--;   /* floor */
     } else if (iter_real_value(ratio, &r) && fabs(r) < 9.0e15) {
-        n = (int64_t)floor(r + 1e-12 * (fabs(r) > 1.0 ? fabs(r) : 1.0));
+        /* an explicit inexact bound gets the real loop's own slack
+         * (iter_real_slack), not the wider one a symbolic bound needs */
+        double rel = inexact_bound_only ? 1e-14 : 1e-12;
+        n = (int64_t)floor(r + rel * (fabs(r) > 1.0 ? fabs(r) : 1.0));
     } else {
         ok = false;
     }

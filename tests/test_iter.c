@@ -560,12 +560,28 @@ static void test_iter_symbolic_numeric_bounds(void) {
     assert_eval_eq("Product[i, {i, 1, E}]", "2", 0);
 }
 
+/* review_2 section 8: only the bound inexact -- the iterator still starts at
+ * the exact imin and steps by the exact di, so the values stay exact. */
+static void test_inexact_bound_exact_lattice(void) {
+    assert_eval_eq("Table[i, {i, 1, 3.5}]", "{1, 2, 3}", 0);
+    assert_eval_eq("Table[i, {i, 1, 3.5, 1/2}]", "{1, 3/2, 2, 5/2, 3, 7/2}", 0);
+    assert_eval_eq("Table[i, {i, 10, 1.5, -3}]", "{10, 7, 4}", 0);
+    assert_eval_eq("Table[i, {i, 1, 0.5}]", "{}", 0);
+    assert_eval_eq("Sum[i, {i, 1, 3.5}]", "6", 0);
+    assert_eval_eq("Product[i, {i, 1, 4.9}]", "24", 0);
+    assert_eval_eq("r = {}; Do[AppendTo[r, i], {i, 1, 2.5}]; r", "{1, 2}", 0);
+    /* an inexact start or step still iterates in machine reals */
+    assert_eval_eq("Table[i, {i, 1., 3}]", "{1.0, 2.0, 3.0}", 0);
+    assert_eval_eq("Table[i, {i, 0, 1, 0.5}]", "{0.0, 0.5, 1.0}", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
 
     TEST(test_do);
     TEST(test_for);
+    TEST(test_inexact_bound_exact_lattice);
 
     TEST(test_break_in_all_loops);
     TEST(test_continue_in_all_loops);

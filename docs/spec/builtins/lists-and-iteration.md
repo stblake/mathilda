@@ -202,6 +202,13 @@ accumulated sum: `Table[i, {i, 0., 1., 0.01}]` ends at `1.` and equals
 `Range[0., 1., 0.01]`. Bounds that are not numbers, or a zero step, are
 `Table::iterb` and the call stays unevaluated.
 
+Only an inexact `imin` or `di` makes the iterator inexact. With an exact start
+and step the iterator starts at the exact `imin` and steps by the exact `di`,
+and an inexact bound only says where to stop: `Table[i, {i, 1, 3.5}]` is
+`{1, 2, 3}` (it was `{1., 2., 3.}`), `Sum[i, {i, 1, 3.5}]` is `6`. The bound is
+replaced by the last exact point of the lattice before the loop runs; `Do`,
+`Sum` and `Product` share the rule.
+
 Generates a list of expressions.
 - `Table[expr, n]`
 - `Table[expr, {i, imax}]`
