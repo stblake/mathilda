@@ -1722,6 +1722,41 @@ static void test_rootsum_opaque_summand(void) {
     assert_eval_eq("PossibleZeroQ[RootSum[1 + #1^2 &, f[x] #1 &]]", "True", 0);
 }
 
+/* A malformed Root or RootSum -- no slot (the constant function), the slot
+ * under a foreign head, an index out of range -- denotes no number the sampler
+ * can reach; it stayed symbolic at every point, the decision was UNKNOWN, and
+ * PossibleZeroQ answered True, so malformed Trager answers passed the
+ * D[F, x] - f verifier.  It is an opaque atom now; well-formed and parametric
+ * Roots are still sampled, and their true identities stay True. */
+static void test_malformed_root_is_opaque(void) {
+    assert_eval_eq("PossibleZeroQ[Root[-1 - s + s^3 &, 1] - 1]", "False", 0);
+    assert_eval_eq("PossibleZeroQ[Root[RootSumPresent`Private`tidyProducts[#^3 - # - 1] &, 1]]",
+                   "False", 0);
+    assert_eval_eq("PossibleZeroQ[Root[RootSumPresent`Private`tidyProducts[#^3 - # - 1] &, 1] - 1]",
+                   "False", 0);
+    assert_eval_eq("Quiet[PossibleZeroQ[Root[#^3 - # - 1 &, 7] - 1]]", "False", 0);
+    assert_eval_eq("PossibleZeroQ[Root[Sin[#] &, 1] - 1]", "False", 0);
+    assert_eval_eq("PossibleZeroQ[Root[#^3 + Sin[#] &, 1] - 1]", "False", 0);
+    assert_eval_eq("PossibleZeroQ[Root[f, 1] - 1]", "False", 0);
+    assert_eval_eq("PossibleZeroQ[RootSum[g[#] &, Log[x - #] &] - 3]", "False", 0);
+    assert_eval_eq("PossibleZeroQ[RootSum[-1 - s + s^3 &, Log[x - #] &] - 3]", "False", 0);
+    /* N of a malformed Root stays unevaluated, never 0 */
+    assert_eval_eq("N[Root[-1 - s + s^3 &, 1]]", "Root[-1 - s + s^3 &, 1]", 0);
+    /* a named pure function is Root's slot form, and is sampled */
+    assert_eval_eq("Root[Function[{v}, v^3 - v - 1], 1]", "Root[#1^3 - #1 - 1 &, 1]", 0);
+    assert_eval_eq("PossibleZeroQ[Root[Function[{v}, v^3 - v - 1], 1] - 1]", "False", 0);
+    /* a parametric Root is well formed: sampled through a */
+    assert_eval_eq("PossibleZeroQ[Root[#^3 - a # - 1 &, 1] - 1]", "False", 0);
+    /* true zeros stay True */
+    assert_eval_eq("PossibleZeroQ[Root[#^3 - # - 1 &, 1]^3 - Root[#^3 - # - 1 &, 1] - 1]",
+                   "True", 0);
+    assert_eval_eq("PossibleZeroQ[Root[#^3 - a # - 1 &, 1]^3 - a Root[#^3 - a # - 1 &, 1] - 1]",
+                   "True", 0);
+    assert_eval_eq("PossibleZeroQ[Root[-1 - s + s^3 &, 1] - Root[-1 - s + s^3 &, 1]]", "True", 0);
+    assert_eval_eq("PossibleZeroQ[Root[Function[{v}, v^3 - v - 1], 1]^3 - "
+                   "Root[Function[{v}, v^3 - v - 1], 1] - 1]", "True", 0);
+}
+
 /* The formal parameters of a named pure function are bound, not free: the
  * sampler gave v in RootSum[p, Function[{v}, b]] a random value like x, so
  * the summand became a constant of the root and an identically zero residual
@@ -2124,6 +2159,7 @@ int main(void) {
     TEST(test_distributions);
     TEST(test_trigexp_opaque_false_untrusted);
     TEST(test_rootsum_opaque_summand);
+    TEST(test_malformed_root_is_opaque);
     TEST(test_function_parameters_are_bound);
     TEST(test_goursat_bound_function_residuals);
     TEST(test_nonholomorphic_conjugate_minus_x);

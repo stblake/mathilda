@@ -4165,12 +4165,142 @@ static Expr* pzq_bool(ZeroTestResult r) {
 
 typedef struct { Expr** from; Expr** to; size_t n, cap; } PzqAtoms;
 
+/* ---- malformed Root / RootSum objects -------------------------------------
+ * Root and RootSum are builtins, so they are not opaque by the head test
+ * below -- the sampler is trusted to numericalise them.  It can only do that
+ * for a well-formed object: Root[p &, k] with p a polynomial in #1 of degree
+ * d >= 1 and an integer index 1 <= k <= d; RootSum[p, f] with such a p.  A
+ * malformed one stays symbolic at every sample point, the decision ends
+ * UNKNOWN, and the builtin answered True:
+ *   Root[-1 - s + s^3 &, 1] - 1          (no slot: the constant function, so
+ *                                         no roots -- s is a free symbol)
+ *   Root[pkg`tidyProducts[#^3 - # - 1] &, 1]   (the slot under a foreign head)
+ *   Root[#^3 - # - 1 &, 7]               (index out of range)
+ * each read as zero, and Trager answers carrying such objects passed the
+ * D[F, x] - f verifier.  A malformed object denotes no number the sampler
+ * can reach, so it is an independent quantity: an opaque atom (equal
+ * objects still share one atom, so r - r stays True).
+ *
+ * Well-formedness is read off the HELD body structurally -- the slot may
+ * occur only under Plus, Times and non-negative integer Powers, exactly the
+ * shape Root's numerics accept -- and the degree by Exponent, which is safe
+ * to evaluate once that shape is confirmed.  A coefficient free of the slot
+ * may be anything (a parameter a, Sqrt[2], ...): a parametric Root is
+ * well-formed and sampled through its parameters. */
+
+/* Does `e` mention the symbol `t`? */
+static bool pzq_mentions_sym(const Expr* e, const char* t) {
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == t;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (pzq_mentions_sym(e->data.function.head, t)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (pzq_mentions_sym(e->data.function.args[i], t)) return true;
+    return false;
+}
+
+/* Is `e` polynomial in the symbol `t` by shape: t occurs only under Plus,
+ * Times and Power[base, n] with n a non-negative machine integer? */
+static bool pzq_poly_shape(const Expr* e, const char* t) {
+    if (!pzq_mentions_sym(e, t)) return true;               /* a coefficient */
+    if (e->type == EXPR_SYMBOL) return true;                /* t itself */
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL)
+        return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    if (h == SYM_Plus || h == SYM_Times) {
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            if (!pzq_poly_shape(e->data.function.args[i], t)) return false;
+        return true;
+    }
+    if (h == SYM_Power && e->data.function.arg_count == 2) {
+        const Expr* n = e->data.function.args[1];
+        return n->type == EXPR_INTEGER && n->data.integer >= 0 &&
+               pzq_poly_shape(e->data.function.args[0], t);
+    }
+    return false;
+}
+
+/* Owned copy of `e` with Slot[1] replaced by `t`, not descending into a
+ * nested slot-form Function (its slots are its own). */
+static Expr* pzq_slot_to_sym(const Expr* e, const Expr* t) {
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL && h->data.symbol.name == SYM_Slot &&
+        e->data.function.arg_count == 1 &&
+        e->data.function.args[0]->type == EXPR_INTEGER &&
+        e->data.function.args[0]->data.integer == 1)
+        return expr_copy((Expr*)t);
+    if (h->type == EXPR_SYMBOL && h->data.symbol.name == SYM_Function &&
+        e->data.function.arg_count == 1)
+        return expr_copy((Expr*)e);
+    size_t n = e->data.function.arg_count;
+    Expr** a = (Expr**)malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) a[i] = pzq_slot_to_sym(e->data.function.args[i], t);
+    Expr* out = expr_new_function(pzq_slot_to_sym(h, t), a, n);
+    free(a);
+    return out;
+}
+
+/* Degree in its root variable of the polynomial pure function `fn` --
+ * p(#1) & or Function[v, p(v)] / Function[{v}, p(v)] -- or 0 when `fn` is
+ * not one (a non-Function, a slot under a foreign head, a constant). */
+static int64_t pzq_root_poly_degree(const Expr* fn, bool slot_form_only) {
+    if (fn->type != EXPR_FUNCTION || fn->data.function.head->type != EXPR_SYMBOL ||
+        fn->data.function.head->data.symbol.name != SYM_Function)
+        return 0;
+    Expr* body;
+    const char* t;
+    if (fn->data.function.arg_count == 1) {
+        t = intern_symbol("PossibleZeroQ`Private`rootvar");
+        Expr* ts = expr_new_symbol(t);
+        body = pzq_slot_to_sym(fn->data.function.args[0], ts);
+        expr_free(ts);
+    } else if (!slot_form_only && fn->data.function.arg_count == 2) {
+        const Expr* p = fn->data.function.args[0];
+        if (p->type == EXPR_FUNCTION && p->data.function.head->type == EXPR_SYMBOL &&
+            p->data.function.head->data.symbol.name == SYM_List &&
+            p->data.function.arg_count == 1)
+            p = p->data.function.args[0];
+        if (p->type != EXPR_SYMBOL) return 0;
+        t = p->data.symbol.name;
+        body = expr_copy(fn->data.function.args[1]);
+    } else {
+        return 0;
+    }
+    int64_t d = 0;
+    if (pzq_mentions_sym(body, t) && pzq_poly_shape(body, t)) {
+        Expr* dg = eval_and_free(expr_new_function(expr_new_symbol(SYM_Exponent),
+                       (Expr*[]){ expr_copy(body), expr_new_symbol(t) }, 2));
+        if (dg && dg->type == EXPR_INTEGER && dg->data.integer >= 1) d = dg->data.integer;
+        if (dg) expr_free(dg);
+    }
+    expr_free(body);
+    return d;
+}
+
+/* Is `e` a Root (polynomial form) or RootSum the sampler cannot evaluate? */
+static bool pzq_root_malformed(const Expr* e) {
+    const char* nm = e->data.function.head->data.symbol.name;
+    size_t n = e->data.function.arg_count;
+    if (nm == SYM_RootSum)
+        return n != 2 || pzq_root_poly_degree(e->data.function.args[0], false) < 1;
+    /* Root: the transcendental form Root[{f, x0}] has its own reader. */
+    if (n == 1) return false;
+    /* Root's numerics read only Root[p(#1) &, k] -- builtin_root rewrites a
+     * named Function to that slot form -- so anything else, the three-argument
+     * Root[p &, k, 0] included, is never sampled and must be an atom. */
+    if (n != 2) return true;
+    int64_t d = pzq_root_poly_degree(e->data.function.args[0], true);
+    const Expr* k = e->data.function.args[1];
+    return d < 1 || k->type != EXPR_INTEGER || k->data.integer < 1 || k->data.integer > d;
+}
+
 static bool pzq_opaque_call(const Expr* e) {
     if (e->type != EXPR_FUNCTION) return false;
     const Expr* h = e->data.function.head;
     if (h->type != EXPR_SYMBOL) return true;
     const char* nm = h->data.symbol.name;
     if (nm == SYM_Complex || nm == SYM_Rational) return false;
+    if (nm == SYM_Root || nm == SYM_RootSum) return pzq_root_malformed(e);
     /* A List is a container, not a quantity: its elements are abstracted (or
      * sampled) one by one.  Read as opaque, the clause list of a Piecewise --
      * D[Floor[g]] is Piecewise[{{0, g > Floor[g]}}, Indeterminate] -- became one

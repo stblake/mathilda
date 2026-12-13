@@ -318,6 +318,20 @@ that are *equal as values*, proved by the same procedure. Spelling is not the
 key, so `PossibleZeroQ[f[2 (x + 1)] - f[2 x + 2]]` is `True`, while
 `f[x] - f[y]` and `f[a] - g[a]` stay `False` (v0.6499).
 
+**A malformed `Root` or `RootSum` is a variable too (pzqroot).** `Root` and
+`RootSum` are builtins, so the sampler numericalises them. It can do that only
+for a well-formed object: `Root[p &, k]` whose body `p` is a polynomial in `#1`
+of degree `d >= 1` (the slot only under `Plus`, `Times` and non-negative integer
+powers, with any slot-free coefficients) and an integer index `1 <= k <= d`, or
+`RootSum[p, f]` with such a `p`. Any other one is abstracted to a fresh symbol
+like an inert call. Before, it stayed symbolic at every sample point and the test
+answered `True`. So `PossibleZeroQ[Root[-1 - s + s^3 &, 1] - 1]` is now `False`;
+it has no slot, so it is the constant function. So are a `Root` whose slot sits
+under a foreign head (`Root[pkg`tidyProducts[#^3 - # - 1] &, 1]`), one with an
+out-of-range index, and `RootSum[g[#] &, f] - 3`. Equal objects share one symbol,
+so `r - r` stays `True`. A parametric `Root[#^3 - a # - 1 &, 1]` is well formed
+and is sampled through `a`.
+
 **Inert integrals are linear (v0.6949).** Before that abstraction, every sum
 has its inert definite integrals `Inactive[Integrate][g, {K, a, b}]` merged into
 `Inactive[Integrate][Σ c_i g_i, {K, a, b}]`. Only integrals over the same

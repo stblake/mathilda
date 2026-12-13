@@ -1969,6 +1969,14 @@ Held symbolic representation of an indexed root of a univariate polynomial.
 - The polynomial is kept with a positive leading coefficient, as in the
   reference: `Root[-#^3 - 2 # + 1 &, 1]` is `Root[-1 + 2 #1 + #1^3 &, 1]`; the
   roots and their index are unchanged (v0.591).
+- A named pure function is rewritten to the slot form:
+  `Root[Function[{v}, v^3 - v - 1], 1]` is `Root[#1^3 - #1 - 1 &, 1]`. Until
+  pzqroot it was kept named, and no reader of Root saw a polynomial, so it never
+  numericalised.
+- A Root that is not a polynomial in `#1` stays unevaluated, as does its `N`.
+  Such a Root is a constant function (`Root[-1 - s + s^3 &, 1]`, which has no
+  slot), or has the slot under a non-polynomial head (`Root[f[#^3 - # - 1] &, 1]`).
+  `PossibleZeroQ` treats it as an opaque quantity, never as zero.
 
 **Canonical index `k`** (matches the reference):
 

@@ -55,6 +55,7 @@ static Expr* rootsum_radical_field_form(const Expr* q);
  * we get here.  Only canonical forms are computed (the transcendental x0, the
  * sign of the polynomial form); NULL preserves the input verbatim. */
 static Expr* subst_slot1(const Expr* e, const Expr* replacement);   /* fwd */
+static Expr* rootsum_slot_form(const Expr* f);                      /* fwd */
 
 /* True when Variables[body] is {t}: a polynomial in t with numeric
  * coefficients, whose degree is the number of its roots. */
@@ -150,6 +151,21 @@ static Expr* builtin_root(Expr* res) {
      * unchanged. A non-numeric leading coefficient is left alone. */
     if (res->data.function.arg_count >= 2) {
         Expr* fn = res->data.function.args[0];
+        /* Root[Function[v, p(v)], k] and Root[Function[{v}, p(v)], k] are the
+         * slot form Root[p(#1) &, k]: the parameter's name is immaterial.  Kept
+         * named, no reader of Root (its numerics, the index check below) saw a
+         * polynomial, so the object never numericalised and PossibleZeroQ could
+         * not sample it. */
+        Expr* slot_fn = rootsum_slot_form(fn);
+        if (slot_fn) {
+            size_t n = res->data.function.arg_count;
+            Expr** a = malloc(sizeof(Expr*) * n);
+            a[0] = slot_fn;
+            for (size_t i = 1; i < n; i++) a[i] = expr_copy(res->data.function.args[i]);
+            Expr* out = expr_new_function(expr_new_symbol(SYM_Root), a, n);
+            free(a);
+            return out;
+        }
         if (fn->type != EXPR_FUNCTION || fn->data.function.head->type != EXPR_SYMBOL ||
             fn->data.function.head->data.symbol.name != SYM_Function ||
             fn->data.function.arg_count != 1)
