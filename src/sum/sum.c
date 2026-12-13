@@ -105,6 +105,7 @@ typedef enum {
     SUM_METHOD_EULER,
     SUM_METHOD_ALTERNATING,
     SUM_METHOD_TRIGONOMETRIC,
+    SUM_METHOD_ZEILBERGER,
     SUM_METHOD_INVALID
 } SumMethod;
 
@@ -138,6 +139,7 @@ static SumMethod parse_method_option(const Expr* opt) {
     if (strcmp(m, "Euler") == 0)                     return SUM_METHOD_EULER;
     if (strcmp(m, "Alternating") == 0)               return SUM_METHOD_ALTERNATING;
     if (strcmp(m, "Trigonometric") == 0)             return SUM_METHOD_TRIGONOMETRIC;
+    if (strcmp(m, "Zeilberger") == 0)                return SUM_METHOD_ZEILBERGER;
     return SUM_METHOD_INVALID;
 }
 
@@ -182,6 +184,21 @@ static Expr* try_indef(const char* head, Expr* f, Expr* var) {
     return r;
 }
 
+/* True iff e still holds a generalized hypergeometric function (the pFq
+ * stage's answer when no summation theorem closed it). */
+static bool sum_has_pfq(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_SYMBOL) {
+        const char* h = e->data.function.head->data.symbol.name;
+        if (h == SYM_HypergeometricPFQ || h == SYM_Hypergeometric0F1 ||
+            h == SYM_Hypergeometric1F1 || h == SYM_Hypergeometric2F1) return true;
+    }
+    if (sum_has_pfq(e->data.function.head)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (sum_has_pfq(e->data.function.args[i])) return true;
+    return false;
+}
+
 /* Run the Automatic cascade (or a single strict stage) for a definite sum. */
 static Expr* dispatch_def_stages(SumMethod method, Expr* f, Expr* var,
                                  Expr* imin, Expr* imax) {
@@ -206,6 +223,15 @@ static Expr* dispatch_def_stages(SumMethod method, Expr* f, Expr* var,
             if (!r) r = try_def("Sum`Euler", f, var, imin, imax);
             if (!r) r = try_def("Sum`EulerNonlinear", f, var, imin, imax);
             if (!r) r = try_def("Sum`Hypergeometric", f, var, imin, imax);
+            /* A sum to a finite symbolic bound that the pFq theorems leave as
+             * a pFq (or do not read at all) goes to creative telescoping:
+             * Zeilberger's recurrence and its hypergeometric solutions decide
+             * whether a closed form exists (sum_zeilberger.c). */
+            if ((!r || sum_has_pfq(r)) && !is_infinity_sym(imax)
+                && imax->type != EXPR_INTEGER) {
+                Expr* z = try_def("Sum`Zeilberger", f, var, imin, imax);
+                if (z) { if (r) expr_free(r); r = z; }
+            }
             if (!r) r = try_def("Sum`Lambert", f, var, imin, imax);
             return r;
         }
@@ -216,6 +242,7 @@ static Expr* dispatch_def_stages(SumMethod method, Expr* f, Expr* var,
         case SUM_METHOD_EULER:        return try_def("Sum`Euler",      f, var, imin, imax);
         case SUM_METHOD_ALTERNATING:  return try_def("Sum`Alternating", f, var, imin, imax);
         case SUM_METHOD_TRIGONOMETRIC: return try_def("Sum`Trigonometric", f, var, imin, imax);
+        case SUM_METHOD_ZEILBERGER:   return try_def("Sum`Zeilberger", f, var, imin, imax);
         default:                    return NULL;
     }
 }
@@ -1189,7 +1216,9 @@ void sum_init(void) {
         "Sum[f, {i, {i1, i2, ...}}] use the standard iterator forms; multiple "
         "iterators give nested sums. Sum[f, i] gives the indefinite sum "
         "(antidifference). Symbolic and infinite sums are evaluated in closed "
-        "form via Method -> \"Polynomial\" | \"Geometric\" | \"Gosper\".");
+        "form via Method -> \"Polynomial\" | \"Geometric\" | \"Gosper\" | "
+        "\"Zeilberger\" (creative telescoping with Hyper, for definite "
+        "hypergeometric sums to a symbolic bound).");
 
     /* Sub-algorithm stages (registered as Sum`Polynomial, Sum`Geometric,
      * Sum`Gosper). Added incrementally; the cascade tolerates absent stages. */
@@ -1225,4 +1254,6 @@ void sum_init(void) {
     sum_logrational_init();
     void sum_hurwitz_init(void);
     sum_hurwitz_init();
+    void sum_zeilberger_init(void);
+    sum_zeilberger_init();
 }

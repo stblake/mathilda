@@ -8875,7 +8875,7 @@ step-aware closed form, so a symbolic (or otherwise non-expandable) range
 with a non-unit step — e.g. `Sum[i, {i, 1, n, 2}]` — is returned
 unevaluated rather than reduced to the (wrong) unit-step result.
 `Method -> "Polynomial" | "Geometric" | "Gosper" | "Rational" | "Euler" |
-"Alternating"` forces a single algorithm (strict, no fallback), and now also
+"Alternating" | "Zeilberger"` forces a single algorithm (strict, no fallback), and now also
 takes effect on finite unit-step integer ranges.
 
 **Machine fast path.** When the term-by-term fallback would otherwise evaluate
@@ -9136,6 +9136,47 @@ In[4]:= Sum[2^k/Binomial[2 k, k], {k, 1, Infinity}]
 Out[4]= 1 + Pi/2
 In[5]:= Sum[1/Binomial[2 k, k], {k, 0, Infinity}]
 Out[5]= 4/3 + 2 Pi/(9 Sqrt[3])
+```
+
+### Sum`Zeilberger
+
+Definite sums `Sum[F(n, k), {k, l, u(n)}]` to a symbolic bound. Here `n` is the
+single symbol of the bounds, `u(n) = s n + beta`, a lower bound affine in `n` is
+shifted to a constant, and `F` is a hypergeometric term in both `n` and `k`. The
+stage is the decision method for a closed form that is a linear combination of
+hypergeometric terms in `n` (Petkovsek–Wilf–Zeilberger, *A = B*, ch. 6 and 8):
+
+1. **Creative telescoping.** For `J = 1 .. 3` it looks for
+   `Sum_j a_j(n) F(n+j, k) = G(n, k+1) - G(n, k)` with `G = R F`. It runs Gosper's
+   algorithm with the `a_j` as unknowns, solves the linear key equation over
+   Q(n, params) with `a_J = 1`, and checks the certificate as a rational identity.
+2. **The recurrence** `Sum_j a_j S(n+j) = G(n, u+1) - G(n, l) + (terms past u)`.
+   Each boundary value's rational factor is reduced before substitution, so a
+   natural boundary cancels `0 * oo`. A hypergeometric right side costs one more
+   order.
+3. **Hyper.** It finds the hypergeometric solutions
+   `C(n) Z^n Prod Gamma(n + alpha)/Prod Gamma(n + beta)` from the monic linear
+   divisors of the end coefficients, a rational `Z`, and a polynomial `C` of
+   bounded degree.
+4. **Initial values.** The combination of solutions is fitted to direct
+   enumeration and checked on a window past the integer roots of the leading
+   coefficient. Agreement on `J` consecutive values proves the identity for all
+   larger `n`. The result is presented like `Sum`Hypergeometric`'s and
+   spot-checked from `n = 0`.
+
+The cascade tries the stage after `Sum`Hypergeometric` when that stage declines
+or leaves a pFq. A sum without such a closed form stays unevaluated, never a
+wrong answer: Franel's `Sum[Binomial[n, k]^3, {k, 0, n}]` (its recurrence has no
+hypergeometric solution over Q), `Sum[k!, {k, 0, n}]`, and
+`Sum[1/Binomial[n, k], {k, 0, n}]`.
+
+```mathematica
+In[1]:= Sum[Binomial[n, k]/(k + 1), {k, 0, n}]
+Out[1]= (-1 + 2^(1 + n))/(1 + n)
+In[2]:= Sum[Binomial[n + k, k]/2^k, {k, 0, n}]
+Out[2]= 2^n
+In[3]:= Sum[Binomial[n, k] p^k q^(n - k), {k, 0, n}, Method -> "Zeilberger"]
+Out[3]= (p + q)^n
 ```
 
 ### Sum`Rational

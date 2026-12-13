@@ -433,6 +433,27 @@ int main(void) {
     /* internal probes at poles stay silent (Check sees no message) */
     check("Check[Sum[Binomial[n, k] p^k q^(n - k), {k, 1, n}], fail]", "-q^n + (p + q)^n");
 
+    /* ---- #150: Zeilberger + Hyper (Sum`Zeilberger) ----
+     * creative telescoping finds the recurrence, Hyper its hypergeometric
+     * solutions, initial values fix the combination, enumeration checks it */
+    check("Sum[Binomial[n, k]/(k + 1), {k, 0, n}]", "(-1 + 2^(1 + n))/(1 + n)");
+    check("Sum[Binomial[n + k, k]/2^k, {k, 0, n}]", "2^n");
+    check("Sum[Binomial[n, k] p^k q^(n - k), {k, 0, n}, Method -> \"Zeilberger\"]", "(p + q)^n");
+    check("Sum`Zeilberger[Binomial[n, k]^2, k, 0, n]", "Binomial[2 n, n]");
+    check("Sum`Zeilberger[Binomial[n, k], k, 1, n]", "-1 + 2^n");
+    check("Sum`Zeilberger[Binomial[n, k] p^k q^(n - k), k, 0, n]", "(p + q)^n");
+    same("Sum[Binomial[2 n, k], {k, 0, n}]", "(4^n + Binomial[2 n, n])/2");
+    /* a recurrence with no hypergeometric solution over Q(params) (Franel),
+     * or one the sum is not a combination of: unevaluated, never wrong */
+    check("Sum`Zeilberger[Binomial[n, k]^3, k, 0, n]",
+          "Sum`Zeilberger[Binomial[n, k]^3, k, 0, n]");
+    check("Sum[k!, {k, 0, n}]", "Sum[Factorial[k], {k, 0, n}]");
+    check("Sum[1/Binomial[n, k], {k, 0, n}]", "Sum[1/Binomial[n, k], {k, 0, n}]");
+    check("Sum`Zeilberger[(-1)^k Binomial[n, k]^2, k, 0, 2 n]",
+          "Sum`Zeilberger[(-1)^k Binomial[n, k]^2, k, 0, 2 n]");
+    check("Check[Sum[Binomial[n, k]/(k + 1), {k, 0, n}], fail]", "(-1 + 2^(1 + n))/(1 + n)");
+    check("Check[Sum[Binomial[n, k] (-1)^k k^2, {k, 0, n}], fail]", "0");
+
     if (failures) {
         fprintf(stderr, "\n%d/%d sum checks FAILED\n", failures, checks);
         return 1;
