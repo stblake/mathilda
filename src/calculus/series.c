@@ -58,6 +58,7 @@
 #include "simp_internal.h" /* assume_reduce_entails: deep sign of a compound
                             * argument at the expansion point (Times, Plus, ...)
                             * that the cheap prov_* layer deliberately skips. */
+#include "common.h"   /* comparison_chains_assumptions_call */
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -9280,6 +9281,9 @@ static Expr* series_restore_exact_points(Expr* out, const Expr* res) {
 }
 
 Expr* builtin_series(Expr* res) {
+    /* An Assumptions -> lo < x < hi option is read as the Inequality it
+     * abbreviates (the assumption readers are written against Inequality). */
+    { Expr* cc = comparison_chains_assumptions_call(res); if (cc) return cc; }
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 2) return NULL;
 
     {

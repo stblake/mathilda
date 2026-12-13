@@ -504,6 +504,9 @@ static Expr* dsolve_run_pde_cascade(DSolveProblem* P, int m) {
 }
 
 Expr* builtin_dsolve(Expr* res) {
+    /* An Assumptions -> lo < x < hi option is read as the Inequality it
+     * abbreviates (the assumption readers are written against Inequality). */
+    { Expr* cc = comparison_chains_assumptions_call(res); if (cc) return cc; }
     if (!res || res->type != EXPR_FUNCTION) return NULL;
     if (res->data.function.arg_count < 3) return NULL;
     {

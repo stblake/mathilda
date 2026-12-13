@@ -99,9 +99,13 @@ static void test_threading(void) {
     run_test("PowerExpand[Sqrt[x y] == Sqrt[z]]",
              "Equal[Times[Power[x, Rational[1, 2]], Power[y, Rational[1, 2]]], "
              "Power[z, Rational[1, 2]]]");
+    /* a same-operator chain parses to the variadic Less (review W12) */
     run_test("PowerExpand[1 < Sqrt[x y] < 2]",
+             "Less[1, Times[Power[x, Rational[1, 2]], "
+             "Power[y, Rational[1, 2]]], 2]");
+    run_test("PowerExpand[1 < Sqrt[x y] <= 2]",
              "Inequality[1, Less, Times[Power[x, Rational[1, 2]], "
-             "Power[y, Rational[1, 2]]], Less, 2]");
+             "Power[y, Rational[1, 2]]], LessEqual, 2]");
     run_test("PowerExpand[Log[a b] && Log[c d]]",
              "And[Plus[Log[a], Log[b]], Plus[Log[c], Log[d]]]");
 }

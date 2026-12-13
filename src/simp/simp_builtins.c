@@ -3890,6 +3890,9 @@ static Expr* builtin_simplify_core(Expr* res) {
 /* ----------------------------------------------------------------------- */
 
 Expr* builtin_assuming(Expr* res) {
+    /* Assuming[lo < x < hi, ...]: the assumption is installed as the
+     * Inequality it abbreviates, which every assumption reader understands. */
+    { Expr* cc = comparison_chains_call(res, 0); if (cc) return cc; }
     if (res->type != EXPR_FUNCTION) return NULL;
     if (res->data.function.arg_count != 2) return NULL;
 

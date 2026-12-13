@@ -160,6 +160,37 @@ Expr* comparison_chains_call(const Expr* res, size_t argi) {
     return out;
 }
 
+Expr* comparison_chains_assumptions_call(const Expr* res) {
+    if (!res || res->type != EXPR_FUNCTION) return NULL;
+    size_t n = res->data.function.arg_count, hit = n;
+    for (size_t i = 0; i < n; i++) {
+        const Expr* o = res->data.function.args[i];
+        if (o->type == EXPR_FUNCTION && o->data.function.arg_count == 2 &&
+            o->data.function.head->type == EXPR_SYMBOL &&
+            (o->data.function.head->data.symbol.name == SYM_Rule ||
+             o->data.function.head->data.symbol.name == SYM_RuleDelayed) &&
+            o->data.function.args[0]->type == EXPR_SYMBOL &&
+            o->data.function.args[0]->data.symbol.name == SYM_Assumptions &&
+            expr_has_comparison_chain(o->data.function.args[1])) { hit = i; break; }
+    }
+    if (hit == n) return NULL;
+    Expr** a = malloc(sizeof(Expr*) * n);
+    for (size_t i = 0; i < n; i++) {
+        const Expr* o = res->data.function.args[i];
+        if (i == hit) {
+            Expr* ra[2] = { expr_copy(o->data.function.args[0]),
+                            comparison_chains_as_inequalities(o->data.function.args[1]) };
+            a[i] = expr_new_function(expr_copy(o->data.function.head), ra, 2);
+        } else {
+            a[i] = expr_copy((Expr*)o);
+        }
+    }
+    Expr* out = expr_new_function(expr_copy(res->data.function.head), a, n);
+    free(a);
+    /* any further Assumptions option is rewritten when this call is evaluated */
+    return out;
+}
+
 bool expr_is_number_atom(const Expr* e) {
     return e && e->type == EXPR_FUNCTION && e->data.function.arg_count == 2 &&
            e->data.function.head->type == EXPR_SYMBOL &&

@@ -7439,6 +7439,9 @@ static Expr* limit_gamma_rewrite(Expr* e, Expr* v) {
 }
 
 Expr* builtin_limit(Expr* res) {
+    /* An Assumptions -> lo < x < hi option is read as the Inequality it
+     * abbreviates (the assumption readers are written against Inequality). */
+    { Expr* cc = comparison_chains_assumptions_call(res); if (cc) return cc; }
     /* A number is not a limit variable: Block[{x}, x = 5; Limit[f, x -> 0]]
      * asks for Limit[f, 5 -> 0], which the reference rejects with Limit::ivar
      * and leaves unevaluated (so Check[...] takes its failure branch). */

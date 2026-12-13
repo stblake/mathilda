@@ -130,6 +130,11 @@ Expr* comparison_chains_as_inequalities(const Expr* e);
  * argument has no chain (so the rewrite never loops).  Owned. */
 Expr* comparison_chains_call(const Expr* res, size_t argi);
 
+/* The same for an `Assumptions -> cond` option among res's arguments (one
+ * rewritten per call; the evaluator re-runs the call).  NULL when no
+ * Assumptions value holds a chain.  Owned. */
+Expr* comparison_chains_assumptions_call(const Expr* res);
+
 /* Result of common_scan_inexact.
  *
  *   has_inexact: true iff `e` contains any inexact numeric leaf

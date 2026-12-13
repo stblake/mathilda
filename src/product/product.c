@@ -789,6 +789,9 @@ static Expr* product_spec_scoped(Expr* f, IterSpec s, ProdMethod method) {
 /* ------------------------------------------------------------------ */
 
 Expr* builtin_product(Expr* res) {
+    /* An Assumptions -> lo < x < hi option is read as the Inequality it
+     * abbreviates (the assumption readers are written against Inequality). */
+    { Expr* cc = comparison_chains_assumptions_call(res); if (cc) return cc; }
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 2)
         return NULL;
 

@@ -6035,6 +6035,9 @@ static Expr* integrate_real_exp_form(const Expr* f, Expr* r) {
 }
 
 Expr* builtin_integrate(Expr* res) {
+    /* An Assumptions -> lo < x < hi option is read as the Inequality it
+     * abbreviates (the assumption readers are written against Inequality). */
+    { Expr* cc = comparison_chains_assumptions_call(res); if (cc) return cc; }
     {
         Expr* gc = integrate_strip_generate_conditions(res);
         if (gc) return gc;
