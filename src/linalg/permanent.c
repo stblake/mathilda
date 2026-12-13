@@ -2022,6 +2022,14 @@ Expr* linalg_det_mpoly(Expr** flat, int n) {
     AtomTab T; memset(&T, 0, sizeof T);
     bool ok = true;
     for (size_t k = 0; k < nn && ok; k++) ok = mq_collect(flat[k], &T);
+    /* Only plain atoms (symbols, inert calls such as a[i, j] or Subscript[b,
+     * i, j]): the polynomial ring treats every atom as an indeterminate, which
+     * is exact only when the evaluator would relate no two of them.  A Power
+     * atom (x^-1, (1 + x^2)^(1/4)) or a builtin call has relations the ring
+     * cannot see, and its determinant goes the evaluator-arithmetic way, whose
+     * form Trager's norms (Field.m, Arithmetic.m) were built on: rendering
+     * those through FLINT cost the E1 family its continuity repair (v0.7200). */
+    for (size_t v = 0; v < T.n && ok; v++) ok = mq_atom_plain(T.atom[v]);
     if (ok && T.n > 1) {
         qsort(T.atom, T.n, sizeof(Expr*), atom_cmp);
         for (size_t i = 0; i < T.n; i++) T.hash[i] = (uint64_t)expr_hash(T.atom[i]);
