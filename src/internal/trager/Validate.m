@@ -156,3 +156,73 @@ canonicalForm[f_, x_Symbol] := Module[{rad, b, n, p, q, g, y, yh, fy, t, num, de
 
 radicalExpression::usage = "radicalExpression[cf] is the explicit expression for the symbol cf[\"y\"] of a canonical form: q b^(1/n).";
 radicalExpression[cf_Association] := cf["q"] cf["b"]^(1/cf["n"]);
+
+(* -------------------------------------------------------------------------- *)
+(* The real root Surd[u, n] (fix C12).                                         *)
+(*                                                                            *)
+(* Surd[u, n] is algebraic: y = Surd[u, n] satisfies y^n = u, and so does the *)
+(* principal radical u^(1/n).  The two differ only in the branch: for odd n   *)
+(* Surd is the real root (-(-u)^(1/n) for u < 0), for even n it is u^(1/n) on *)
+(* u >= 0 and undefined elsewhere.  The algorithm never chooses a branch: an  *)
+(* answer is a rational expression R(x, y) (with Log, ArcTan, RootSum of such) *)
+(* that satisfies D[R] = f as an identity in the function field              *)
+(* Q(x)[y]/(y^n - u), where the derivation is y' = u' y/(n u).  Every         *)
+(* differentiable solution of y^n = u -- the principal branch or the real one *)
+(* -- satisfies that derivation, so the identity holds for either once the     *)
+(* answer is written in y.  Hence: Surd[u, n] -> u^(1/n), integrate, then     *)
+(* every power of u in the answer back to a power of Surd[u, n].  The mapping *)
+(* back is only trusted when it is complete (no other radical related to u is *)
+(* left), and the result is verified twice: exactly (PossibleZeroQ, reading   *)
+(* Surd as the principal radical, which checks the identity in the function   *)
+(* field), and numerically on the real line with Surd's own values, at points *)
+(* with u < 0 as well as u > 0.                                               *)
+(* -------------------------------------------------------------------------- *)
+
+surdRadicals::usage = "surdRadicals[f, x] is {f1, surds}: f with every real root Surd[u, n] (n >= 2 an integer, u depending on x) written as the principal radical u^(1/n), and surds the list of the Surd[u, n] replaced. None when f has no such Surd.";
+surdRadicals[f_, x_Symbol] := Module[{surds},
+  surds = DeleteDuplicates[Cases[f, Surd[u_, n_Integer] /; n >= 2 && !FreeQ[u, x], {0, Infinity}]];
+  If[surds === {}, None,
+    {f /. (s : Surd[u_, n_Integer] /; MemberQ[surds, s]) :> Power[u, 1/n], surds}]];
+
+surdMapBack::usage = "surdMapBack[F, surds, allowed, x] writes every radical b^r of the answer F whose base is a positive rational multiple k u of the radicand u of some Surd[u, n] in surds (r n an integer) as k^r Surd[u, n]^(r n) -- the identity (k u)^r = k^r u^r holds on every branch for k > 0. It returns the mapped answer, or None when a radical of x is left whose base is not one of allowed (the integrand's own principal radicals): the answer is then not written in the real roots alone.";
+surdMapBack[F_, surds_List, allowed_List, x_Symbol] := Module[{one, G, left},
+  one[b_, r_] := Module[{hit = None},
+    Do[With[{u = s[[1]], n = s[[2]]},
+         If[hit === None && IntegerQ[r n],
+           With[{k = Together[b/u]},
+             If[MatchQ[k, _Integer | _Rational] && k > 0,
+               hit = k^r Surd[u, n]^(r n),
+               With[{k2 = Together[b u]},
+                 If[MatchQ[k2, _Integer | _Rational] && k2 > 0,
+                   hit = k2^r Surd[u, n]^(-r n)]]]]]],
+       {s, surds}];
+    If[hit === None, Power[b, r], hit]];
+  G = F /. Power[b_, r_Rational] /; !FreeQ[b, x] && FreeQ[b, Surd] :> one[b, r];
+  left = Cases[G, Power[b_, r_Rational] /; !FreeQ[b, x] && FreeQ[b, Surd], {0, Infinity}];
+  If[AllTrue[left, MemberQ[allowed, Together[#[[1]]]] &], G, None]];
+
+surdRealLineQ::usage = "surdRealLineQ[f, F, x] is True when D[F, x] agrees with f numerically, reading Surd as the real root, at every one of a fixed set of rational sample points on the real line where both are finite (at least two such points are required).";
+surdRealLineQ[f_, F_, x_Symbol] := Module[{dF = D[F, x], pts, vals},
+  pts = {-37/10, -13/7, -3/7, -1/9, 2/9, 5/7, 11/10, 29/7};
+  vals = Quiet[Table[With[{a = N[dF /. x -> t, 30], b = N[f /. x -> t, 30]},
+      If[NumberQ[a] && NumberQ[b], Abs[a - b] <= 10^-12 (1 + Abs[b]), None]], {t, pts}]];
+  Count[vals, True] >= 2 && FreeQ[vals, False]];
+
+surdIntegrate::usage = "surdIntegrate[f, x, integrate] integrates f, whose radicals include real roots Surd[u, n] of x, by integrate[f1] on the integrand f1 = f with each Surd written as the principal radical (surdRadicals), and maps the answer back (surdMapBack). The answer is returned only when it checks exactly in the function field (PossibleZeroQ on the principal reading) and numerically on the real line (surdRealLineQ); a failure list from integrate (a certificate holds for the same function field) is returned as it is; None when f has no Surd of x.";
+surdIntegrate[f_, x_Symbol, integrate_] := Module[{sr, r, allowed, G},
+  sr = surdRadicals[f, x];
+  If[sr === None, Return[None, Module]];
+  tragerVerbose[1, "route: real roots Surd[u, n] as principal radicals (surdIntegrate)", "Surd" -> sr[[2]], "integrand" -> sr[[1]]];
+  r = integrate[sr[[1]]];
+  If[ListQ[r], Return[r, Module]];
+  allowed = Together /@ (First /@ radicalPowers[f /. _Surd -> 1, x]);
+  G = surdMapBack[r, sr[[2]], allowed, x];
+  tragerVerbose[1, "Surd: the answer mapped back", "answer" -> r, "in Surd" -> G];
+  Which[
+    G === None,
+      {"failed", "Surd: the answer has a radical of x that is not a power of a real root of the integrand"},
+    !TrueQ[Quiet[PossibleZeroQ[(D[G, x] - f) /. Surd[u_, n_Integer] :> Power[u, 1/n]]]],
+      {"failed", "Surd: the answer written in the real roots does not check in the function field"},
+    !surdRealLineQ[f, G, x],
+      {"failed", "Surd: the answer written in the real roots does not check on the real line"},
+    True, G]];

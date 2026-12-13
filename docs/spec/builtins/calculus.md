@@ -4908,6 +4908,21 @@ shift (unreleased: fix C03): when a radicand `R` of degree `n` becomes a polynom
 `Y^13 = (x + 1)^2 + 1` has genus 6). Every answer must satisfy
 `PossibleZeroQ[D[F, x] - f, Assumptions -> Element[x, Complexes]]` (v0.6093).
 
+**The real root `Surd[u, n]` (unreleased: fix C12).** `Surd[u, n]` of x is taken as the
+principal radical `u^(1/n)`. That is the same element of the function field, and the
+algorithm chooses no branch, so an answer written in y holds for the real branch too. The
+answer is mapped back to `Surd` (`(k u)^r -> k^r Surd[u, n]^(r n)`, k a positive rational),
+and is returned only when three checks pass:
+- the mapping is complete;
+- it checks exactly (`PossibleZeroQ`);
+- it checks numerically on the real line with Surd's values, where u < 0 as well as u > 0.
+
+For example, `Integrate[1/(x Surd[x^3 + 1, 3]), x, Method -> "Trager"]` gives an `ArcTan`
+and a `Log` in `Surd[1 + x^3, 3]`. A certificate holds for the same function field, so
+`1/((x - 2) Surd[x^3 + 1, 3])` is `Integrate::nonelem`. The Automatic cascade does not route
+Surd to Trager (its gate admits Power radicals only), so there such an integrand stays
+unevaluated unless an earlier stage answers it.
+
 **The log part over the field of one residue (unreleased: Trager minimal field).** When
 the residues of the Hermite remainder generate a field larger than the field of one
 residue, the logarithmic part is built one Galois orbit at a time over `K(gamma)`,
@@ -5361,6 +5376,7 @@ answer, except in the one case under "Inside the class, but not yet decided" bel
 Two forms of input are covered:
 - `f` written with radicals in `x`. This includes one radical, several radicals (Kummer
   split and compositum curve), and nested radicals (Unnest, then a general curve).
+  A real root `Surd[u, n]` counts as a radical (fix C12).
   This is `Integrate[f, x, Method -> "Trager"]` and `Trager`TragerIntegrate[f, x]`.
 - `f(x, y)` on a plane curve `F(x, y) = 0`, via `Trager`TragerIntegrateCurve[f, {F, y}, x]`.
 

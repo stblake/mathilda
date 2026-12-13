@@ -1052,6 +1052,13 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] /; !TrueQ[tragerLDScree
 TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Module[{r, f = tragerExtractRadicalContent[f0, x], pc = None, ls},
   Trager`$LastEngine = "Radical";
   tragerVerbose[1, "TragerIntegrate", "integrand" -> f0, "x" -> x, "method" -> method];
+  (* real roots Surd[u, n] of x: the principal radical u^(1/n) is the same
+     element of the function field, so the integral is taken on it and mapped
+     back to Surd, verified exactly and on the real line (surdIntegrate,
+     Validate.m; fix C12) *)
+  If[!FreeQ[f0, Surd],
+    With[{sr = surdIntegrate[f0, x, TragerIntegrate[#, x, method] &]},
+      If[sr =!= None, Return[sr, Module]]]];
   (* complex radical constants ((-3)^(1/4), (1 + I)^(1/3)) as powers of Root
      objects, which the evaluator never splits into atoms outside their field
      (complexRadicalRoots); the answer is mapped back exactly (the same

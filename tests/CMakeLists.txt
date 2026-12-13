@@ -7258,6 +7258,12 @@ add_executable(trager_presentation_tests test_trager_presentation.c $<TARGET_OBJ
 target_include_directories(trager_presentation_tests PRIVATE ../src)
 add_test(NAME trager_presentation_tests COMMAND trager_presentation_tests)
 
+# The real root Surd[u, n] under Method -> "Trager" (fix C12): mapped to the
+# principal radical, integrated, mapped back, checked on the real line.
+add_executable(trager_surd_tests test_trager_surd.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_surd_tests PRIVATE ../src)
+add_test(NAME trager_surd_tests COMMAND trager_surd_tests)
+
 # The trace of the algorithm (Trager`$VerboseLevel): stage headers on stdout,
 # nothing when off, the same answer at every level.
 add_executable(trager_verbose_tests test_trager_verbose.c $<TARGET_OBJECTS:mathilda_common>)
