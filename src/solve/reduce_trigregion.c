@@ -423,6 +423,21 @@ static Expr* tr_periodic_region_parametric(const Expr* sols, const Expr* peq,
         const Expr* param = NULL;
         if (head_is(val, SYM_ConditionalExpression) && val->data.function.arg_count == 2) {
             const Expr* cond = val->data.function.args[1];
+            /* Solve's Reals funnel conjoins a parametric offset's reality
+             * condition (-1 <= a <= 1 && Element[C[1], Integers]).  It needs
+             * no handling here: every candidate is conditioned exactly
+             * against `full` by tr_param_candidate. */
+            if (head_is(cond, SYM_And)) {
+                const Expr* el = NULL;
+                size_t nel = 0;
+                for (size_t j = 0; j < cond->data.function.arg_count; j++) {
+                    const Expr* cj = cond->data.function.args[j];
+                    if (head_is(cj, SYM_Element) && cj->data.function.arg_count == 2) {
+                        el = cj; nel++;
+                    }
+                }
+                if (nel == 1) cond = el;
+            }
             if (!(head_is(cond, SYM_Element) && cond->data.function.arg_count == 2)) {
                 declined = true; break;          /* an unrecognised side condition */
             }

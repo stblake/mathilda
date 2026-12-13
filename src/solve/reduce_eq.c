@@ -539,6 +539,105 @@ static Expr* realify_cond(const Expr* c) {
     return r;
 }
 
+/* realify_cond of an owned (possibly NULL) condition. */
+static Expr* realify_cond_owned(Expr* c) {
+    if (!c) return NULL;
+    Expr* r = realify_cond(c);
+    expr_free(c);
+    return r;
+}
+
+/* Element[C[k], Integers]: the condition that makes a value a family. */
+static bool is_family_element(const Expr* c) {
+    return is_head(c, SYM_Element) && c->data.function.arg_count == 2
+        && c->data.function.args[1]->type == EXPR_SYMBOL
+        && c->data.function.args[1]->data.symbol.name == SYM_Integers;
+}
+
+/* Append the conjuncts of `c` (borrowed; an And is flattened) to the list
+ * `xs` of length *n, skipping any already present.  `xs` has room for them. */
+static void conj_push_unique(Expr** xs, size_t* n, const Expr* c) {
+    if (!c) return;
+    if (is_head(c, SYM_And)) {
+        for (size_t i = 0; i < c->data.function.arg_count; i++)
+            conj_push_unique(xs, n, c->data.function.args[i]);
+        return;
+    }
+    if (c->type == EXPR_SYMBOL && c->data.symbol.name == SYM_True) return;
+    for (size_t i = 0; i < *n; i++) if (expr_eq(xs[i], c)) return;
+    xs[(*n)++] = expr_copy((Expr*)c);
+}
+static size_t conj_count(const Expr* c) {
+    if (!c) return 0;
+    if (!is_head(c, SYM_And)) return 1;
+    size_t k = 0;
+    for (size_t i = 0; i < c->data.function.arg_count; i++)
+        k += conj_count(c->data.function.args[i]);
+    return k;
+}
+/* And of the conjuncts of `a` and `b` (both adopted, either NULL), each
+ * conjunct once and in first-seen order; NULL when nothing remains.  Makes the
+ * collapse idempotent: Reduce re-collapses the rows Solve's Reals funnel has
+ * already collapsed, and must not conjoin a parameter condition twice. */
+static Expr* rc_and_unique(Expr* a, Expr* b) {
+    size_t cap = conj_count(a) + conj_count(b);
+    Expr** xs = (Expr**)malloc((cap ? cap : 1) * sizeof(Expr*));
+    size_t n = 0;
+    conj_push_unique(xs, &n, a);
+    conj_push_unique(xs, &n, b);
+    expr_free(a); expr_free(b);
+    Expr* out = NULL;
+    if (n == 1) out = xs[0];
+    else if (n > 1) out = expr_new_function(expr_new_symbol(SYM_And), xs, n);
+    free(xs);
+    return out;
+}
+
+/* The integer member of the family v0 + p C (parameter-free, borrowed) with a
+ * NON-real period p: for integer C the value is real iff
+ *     Im[v0] + Im[p] C == 0,
+ * so the only candidate is C = -Im[v0]/Im[p].  Returns 1 with *member set
+ * (owned) when that C is an integer and the member is provably real, 0 when
+ * the family provably has no real member (C is certified non-integral), and -1
+ * when undecided.  The candidate is not always C = 0: Sinh[x] == 0 written as
+ * -2 I Pi + 2 I Pi C has its real member x = 0 at C = 1. */
+static int nonreal_period_member(const Expr* v0, const Expr* p, Expr** member) {
+    *member = NULL;
+    Expr* c = eval_and_free(expr_new_function(expr_new_symbol(SYM_N),
+        (Expr*[]){ rc_fn2(SYM_Times, expr_new_integer(-1),
+                       rc_fn2(SYM_Times,
+                           expr_new_function(expr_new_symbol(SYM_Im),
+                               (Expr*[]){ expr_copy((Expr*)v0) }, 1),
+                           rc_fn2(SYM_Power,
+                               expr_new_function(expr_new_symbol(SYM_Im),
+                                   (Expr*[]){ expr_copy((Expr*)p) }, 1),
+                               expr_new_integer(-1)))),
+                   expr_new_integer(40) }, 2));
+    Expr* k = eval_and_free(expr_new_function(expr_new_symbol(SYM_Round),
+        (Expr*[]){ expr_copy(c) }, 1));
+    int rc = -1;
+    if (k->type == EXPR_INTEGER) {
+        Expr* dist = eval_and_free(rc_fn2(SYM_Plus, expr_copy(c),
+            rc_fn2(SYM_Times, expr_new_integer(-1), expr_copy(k))));
+        ZeroTestResult zd = zero_test_decide(dist);
+        expr_free(dist);
+        if (zd == ZERO_TEST_FALSE) {
+            rc = 0;                                   /* no integer C */
+        } else {
+            Expr* v = eval_and_free(rc_fn2(SYM_Plus, expr_copy((Expr*)v0),
+                rc_fn2(SYM_Times, expr_copy((Expr*)p), expr_copy(k))));
+            Expr* vc = NULL;
+            int r = reduce_value_reality(v, &vc);
+            expr_free(vc);
+            if (r == 1) { *member = v; rc = 1; }
+            else if (r == 0) { expr_free(v); rc = 0; }
+            else expr_free(v);
+        }
+    }
+    expr_free(c); expr_free(k);
+    return rc;
+}
+
 /* A `{lhs -> ConditionalExpression[value, cond]}` row (`value` and `cond`
  * adopted; a NULL cond gives the plain `{lhs -> value}` row). */
 static Expr* cond_row(const Expr* lhs, Expr* value, Expr* cond) {
@@ -553,17 +652,28 @@ static Expr* cond_row(const Expr* lhs, Expr* value, Expr* cond) {
  * a real period with a NON-real offset (e.g. ArcSin[2] + 2 Pi C[k], where
  * ArcSin[2] is complex) has every member non-real and is dropped, so
  * Reduce[Sin[x]==2,x,Reals] -> False.  A non-real period (imaginary, e.g.
- * Sinh/Exp's 2 I Pi C[k]) has a single candidate real member at C[k]=0 (kept if
- * real, else dropped): Reduce[Sinh[y]==0,y,Reals] -> y==0 and
- * Reduce[Exp[y]==3,y,Reals] -> y==Log[3].
+ * Sinh/Exp's 2 I Pi C[k]) has at most one real member, at the integer
+ * C[k] = -Im[a]/Im[b] (kept if real, else dropped): Reduce[Sinh[y]==0,y,Reals]
+ * -> y==0 and Reduce[Exp[y]==3,y,Reals] -> y==Log[3]; for a parametric offset
+ * the candidate is C[k] = 0.
+ *
+ * Shared by Reduce and by Solve's Reals funnel (Solve[Sinh[x-1]==0,x,Reals] ->
+ * {{x -> 1}}).  Idempotent: Reduce re-collapses rows Solve has collapsed, so a
+ * family whose condition is `extra && Element[C[k], Integers]` is recognised
+ * and its conditions are conjoined once.
  *
  * A PARAMETRIC offset (ArcSin[a], Log[a]) is real exactly when its reality
  * condition on the real parameters holds, and that condition is conjoined onto
  * the row: Reduce[Sin[x]==a,x,Reals] -> -1 <= a <= 1 && C[1] in Integers &&
  * ..., Reduce[Exp[x]==a,x,Reals] -> a > 0 && x == Log[a].  Returns NULL
  * (decline) when the reality of some value can be neither proved nor
- * conditioned.  Consumes `sols`. */
-Expr* reduce_collapse_reals_families(Expr* sols) {
+ * conditioned.  Consumes `sols`.
+ *
+ * `families_only` (Solve's Reals funnel): only the periodic families are
+ * collapsed; any other row is kept as it is, since Solve answers a generic
+ * value without its reality condition (Solve[a/x + b == 0, x, Reals] is
+ * -a/b, not ConditionalExpression[-a/b, b != 0]) and never declines on one. */
+static Expr* collapse_reals_families(Expr* sols, bool families_only) {
     if (!is_head(sols, SYM_List)) return sols;
     size_t n = sols->data.function.arg_count;
     Expr** kept = (Expr**)malloc((n ? n : 1) * sizeof(Expr*));
@@ -585,14 +695,34 @@ Expr* reduce_collapse_reals_families(Expr* sols) {
         const Expr* value = val;
         const Expr* param = NULL;
         const Expr* row_cond = NULL;      /* the row's own (non-family) condition */
+        Expr* fam_extra = NULL;           /* a family's other conjuncts (owned) */
         if (is_head(val, SYM_ConditionalExpression)
             && val->data.function.arg_count == 2) {
             value = val->data.function.args[0];
             Expr* cond = val->data.function.args[1];
-            if (is_head(cond, SYM_Element) && cond->data.function.arg_count == 2)
+            if (is_family_element(cond)) {
                 param = cond->data.function.args[0];
-            else
+            } else if (is_head(cond, SYM_And)) {
+                /* A family Solve's Reals funnel already collapsed carries its
+                 * parameter condition beside Element[C[k], Integers]. */
+                size_t nc = cond->data.function.arg_count, nfam = 0;
+                for (size_t j = 0; j < nc; j++)
+                    if (is_family_element(cond->data.function.args[j])) {
+                        param = cond->data.function.args[j]->data.function.args[0];
+                        nfam++;
+                    }
+                if (nfam == 1) {
+                    for (size_t j = 0; j < nc; j++)
+                        if (!is_family_element(cond->data.function.args[j]))
+                            fam_extra = rc_and_unique(fam_extra,
+                                expr_copy(cond->data.function.args[j]));
+                } else {
+                    param = NULL;
+                    row_cond = cond;
+                }
+            } else {
                 row_cond = cond;
+            }
         }
         if (param) {
             Expr* coeff = eval_and_free(expr_new_function(
@@ -607,28 +737,46 @@ Expr* reduce_collapse_reals_families(Expr* sols) {
                                           expr_new_integer(0) }, 2) }, 2));
             Expr* pc = NULL;
             int period = reduce_value_reality(coeff, &pc);
-            expr_free(coeff);
             if (period == 2 || period == -1) {   /* parametric / unknown period */
-                expr_free(pc); expr_free(v0);
+                expr_free(pc); expr_free(v0); expr_free(coeff); expr_free(fam_extra);
                 declined = true; break;
             }
+            if (period != 1 && !has_free_symbol(v0) && !has_free_symbol(coeff)) {
+                /* Non-real period, constant family: its one candidate member. */
+                Expr* m = NULL;
+                int mr = nonreal_period_member(v0, coeff, &m);
+                if (mr == 1)
+                    kept[nk++] = cond_row(lhs, m, realify_cond_owned(fam_extra));
+                else
+                    expr_free(fam_extra);
+                expr_free(v0); expr_free(coeff);
+                if (mr == -1) { declined = true; break; }
+                continue;
+            }
+            expr_free(coeff);
             Expr* oc = NULL;
             int off = reduce_value_reality(v0, &oc);
-            if (off == -1) { expr_free(v0); declined = true; break; }
+            if (off == -1) { expr_free(v0); expr_free(fam_extra); declined = true; break; }
             if (period == 1) {
                 /* Real period: the whole family is real iff the offset is (a
                  * real period cannot cancel a complex offset). */
                 expr_free(v0);
+                expr_free(fam_extra);
                 if (off == 1)
                     kept[nk++] = expr_copy(row);
                 else if (off == 2)
                     kept[nk++] = cond_row(lhs, expr_copy((Expr*)value),
-                        rc_and(oc, expr_copy(val->data.function.args[1])));
+                        rc_and_unique(oc, expr_copy(val->data.function.args[1])));
             } else {                                   /* non-real period */
-                if (off == 1)      kept[nk++] = cond_row(lhs, v0, NULL);
-                else if (off == 2) kept[nk++] = cond_row(lhs, v0, oc);
-                else               expr_free(v0);
+                /* A parametric offset: its member at C[k] = 0 (Sinh[x] == a,
+                 * whose other branch I Pi - ArcSinh[a] is never real). */
+                Expr* extra = realify_cond_owned(fam_extra);
+                if (off == 1)      kept[nk++] = cond_row(lhs, v0, extra);
+                else if (off == 2) kept[nk++] = cond_row(lhs, v0, rc_and_unique(oc, extra));
+                else             { expr_free(v0); expr_free(extra); }
             }
+        } else if (families_only) {
+            kept[nk++] = expr_copy(row);
         } else {
             Expr* vc = NULL;
             int r = reduce_value_reality(value, &vc);
@@ -656,6 +804,13 @@ Expr* reduce_collapse_reals_families(Expr* sols) {
     free(kept);
     expr_free(sols);
     return out;
+}
+
+Expr* reduce_collapse_reals_families(Expr* sols) {
+    return collapse_reals_families(sols, false);
+}
+Expr* reduce_collapse_reals_family_values(Expr* sols) {
+    return collapse_reals_families(sols, true);
 }
 
 Expr* reduce_eq_transcendental(const Expr* poly, const Expr* var,

@@ -39,6 +39,7 @@
 #include "solvenlsys.h"
 #include "solvepoly.h"
 #include "reduce_zerodim.h"
+#include "reduce_eq.h"     /* reduce_collapse_reals_family_values: real members of a family */
 #include "solverad.h"
 #include "solvetrig.h"
 #include "solvetrigpair.h"
@@ -1882,6 +1883,19 @@ solve_finish:
         && (dom->data.symbol.name == SYM_Reals
             || dom->data.symbol.name == SYM_Integers
             || dom->data.symbol.name == SYM_Rationals)) {
+        /* Periodic families first: an inverse-function family a + b C[k] is
+         * not a provably non-real VALUE, so the filter below keeps it whole --
+         * Solve[Sinh[x - 1] == 0, x, Reals] used to return the complex
+         * families 1 + 2 I Pi C[1] and 1 + I Pi + 2 I Pi C[1].  Collapse each
+         * to its real members (the one integer member of an imaginary-period
+         * family, the whole of a real family, nothing for Sin[x] == 2) with
+         * Reduce's collapse, which also conjoins a parametric offset's reality
+         * condition (Sin[x] == a -> -1 <= a <= 1).  It declines (NULL) when
+         * some value's reality is undecided; the answer is then kept as it was. */
+        if (head_is(out, SYM_List)) {
+            Expr* coll = reduce_collapse_reals_family_values(expr_copy(out));
+            if (coll) { expr_free(out); out = coll; }
+        }
         out = filter_reals_solutions(out);
     }
 

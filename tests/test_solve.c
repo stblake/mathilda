@@ -594,6 +594,63 @@ static void test_inverse_tan(void) {
                  "Element[C[1], Integers]]]]]");
 }
 
+/* Over Reals a periodic family reduces to its real members: an imaginary
+ * period (Sinh/Cosh/Tanh/Coth/Sech/Csch, Exp: 2 I Pi C[k] or I Pi C[k]) leaves
+ * at most one, at C[k] = -Im[offset]/Im[period]; a real period keeps the whole
+ * family when its offset is real and drops it otherwise.  Expected values are
+ * the reference's (wolframscript, 2026-12-14), up to the spelling of
+ * ArcSech[1/2] (= ArcCosh[2]) and ArcCsch[2] (= ArcSinh[1/2]). */
+static void test_reals_family_collapse(void) {
+    run_test("Solve[Sinh[x - 1] == 0, x, Reals] === {{x -> 1}}", "True");
+    run_test("Solve[Sinh[x] == 2, x, Reals] === {{x -> ArcSinh[2]}}", "True");
+    run_test("Solve[Cosh[x] == 2, x, Reals] === {{x -> -ArcCosh[2]}, {x -> ArcCosh[2]}}", "True");
+    run_test("Solve[Cosh[x] == 1/2, x, Reals]", "List[]");
+    run_test("Solve[Cosh[x] == -2, x, Reals]", "List[]");
+    run_test("Solve[Cosh[x] == 1, x, Reals] === {{x -> 0}}", "True");
+    run_test("Solve[Tanh[x] == 1/2, x, Reals] === {{x -> ArcTanh[1/2]}}", "True");
+    run_test("Solve[Tanh[x] == 2, x, Reals]", "List[]");
+    run_test("Solve[Coth[x] == 2, x, Reals] === {{x -> ArcCoth[2]}}", "True");
+    run_test("Solve[Coth[x] == 1/2, x, Reals]", "List[]");
+    run_test("Solve[Coth[x] == -3, x, Reals] === {{x -> -ArcCoth[3]}}", "True");
+    run_test("Solve[Sech[x] == 1/2, x, Reals] === {{x -> -ArcSech[1/2]}, {x -> ArcSech[1/2]}}", "True");
+    run_test("Solve[Sech[x] == 2, x, Reals]", "List[]");
+    run_test("Solve[Csch[x] == 2, x, Reals] === {{x -> ArcCsch[2]}}", "True");
+    run_test("Solve[Csch[x] == -1, x, Reals] === {{x -> -ArcCsch[1]}}", "True");
+    run_test("Solve[Sin[I x] == 0, x, Reals] === {{x -> 0}}", "True");
+    run_test("Solve[Cos[I x] == 2, x, Reals] === {{x -> -ArcCosh[2]}, {x -> ArcCosh[2]}}", "True");
+    run_test("Solve[Sinh[x]^2 == 1, x, Reals] === {{x -> -ArcSinh[1]}, {x -> ArcSinh[1]}}", "True");
+    run_test("Solve[Sinh[x]^2 == -1, x, Reals]", "List[]");
+    run_test("Solve[Cosh[x]^2 == 4, x, Reals] === {{x -> -ArcCosh[2]}, {x -> ArcCosh[2]}}", "True");
+    run_test("Solve[Sinh[2 x] == 0, x, Reals] === {{x -> 0}}", "True");
+    run_test("Solve[Sinh[x] + 1 == 0, x, Reals] === {{x -> -ArcSinh[1]}}", "True");
+    run_test("Solve[Cosh[x - 2] == 1, x, Reals] === {{x -> 2}}", "True");
+    run_test("Solve[Cosh[x] == 2 && x > 0, x, Reals] === {{x -> ArcCosh[2]}}", "True");
+    run_test("Solve[Sinh[x - 1] == 0 && x > 0, x] === {{x -> 1}}", "True");
+    run_test("Solve[{Sinh[x] == y, y == 1}, {x, y}, Reals] === {{x -> ArcSinh[1], y -> 1}}", "True");
+    /* Parametric offsets carry their reality condition. */
+    run_test("Solve[Sinh[x] == a, x, Reals] === {{x -> ArcSinh[a]}}", "True");
+    run_test("Solve[Cosh[x] == a, x, Reals] === "
+             "{{x -> ConditionalExpression[-ArcCosh[a], a >= 1]}, "
+             "{x -> ConditionalExpression[ArcCosh[a], a >= 1]}}", "True");
+    run_test("Solve[Tanh[x] == a, x, Reals] === "
+             "{{x -> ConditionalExpression[ArcTanh[a], -1 < a < 1]}}", "True");
+    run_test("Solve[Sin[x] == a, x, Reals] === "
+             "{{x -> ConditionalExpression[Pi - ArcSin[a] + 2 Pi C[1], -1 <= a <= 1 && Element[C[1], Integers]]}, "
+             "{x -> ConditionalExpression[ArcSin[a] + 2 Pi C[1], -1 <= a <= 1 && Element[C[1], Integers]]}}", "True");
+    /* Real period, non-real offset: no real member. */
+    run_test("Solve[Sin[x] == 2, x, Reals]", "List[]");
+    /* Real families are kept whole; the default domain is unchanged. */
+    run_test("Length[Solve[Sin[x] == 1/2, x, Reals]]", "2");
+    run_test("Solve[Sinh[x - 1] == 0, x] === "
+             "{{x -> ConditionalExpression[1 + I Pi + 2 I Pi C[1], Element[C[1], Integers]]}, "
+             "{x -> ConditionalExpression[1 + 2 I Pi C[1], Element[C[1], Integers]]}}", "True");
+    /* Reduce re-collapses Solve's collapsed rows: conditions appear once. */
+    run_test("Reduce[Sin[x] == a, x, Reals] === "
+             "(-1 <= a <= 1 && Element[C[1], Integers] && x == Pi - ArcSin[a] + 2 Pi C[1] || "
+             "-1 <= a <= 1 && Element[C[1], Integers] && x == ArcSin[a] + 2 Pi C[1])", "True");
+    run_test("Reduce[Sinh[x - 1] == 0, x, Reals]", "Equal[x, 1]");
+}
+
 /* Additive isolation: 2 Sin[x] - 1 == 0  ->  Sin[x] == 1/2.
  * Both factors of the Times and the additive shift are stripped
  * cleanly before the head dispatch. */
@@ -1547,6 +1604,7 @@ int main(void) {
     TEST(test_inverse_sin);
     TEST(test_inverse_sin_concrete);
     TEST(test_inverse_tan);
+    TEST(test_reals_family_collapse);
     TEST(test_inverse_isolation);
     TEST(test_inverse_log_composite);
     TEST(test_inverse_arcsin);

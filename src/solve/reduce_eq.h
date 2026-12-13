@@ -59,12 +59,17 @@ int reduce_value_reality(const Expr* v, Expr** cond_out);
 
 /* Over Reals, reduce a Solve rule list `{{var -> v}, ...}` (consumed) to its
  * real members: a periodic family a + b C[k] is kept whole when its period and
- * offset are real, collapsed to its C[k] = 0 member when the period is not
- * real, and dropped when it has no real member.  A value that is real only for
+ * offset are real, collapsed to its one candidate member, C[k] =
+ * -Im[a]/Im[b], when the period is not real, and dropped when it has no real member.  A value that is real only for
  * some values of the (real) parameters -- ArcSin[a], Log[a] -- is kept with
  * its exact reality condition conjoined onto the row's ConditionalExpression.
  * Returns NULL (the caller declines) when the reality of a value can be
  * neither decided nor expressed as a condition. */
 Expr* reduce_collapse_reals_families(Expr* sols);
+
+/* The same collapse restricted to the periodic families (Solve's Reals
+ * funnel): rows that are not a family are kept unchanged, without a reality
+ * condition and without declining.  Consumes `sols`; NULL on decline. */
+Expr* reduce_collapse_reals_family_values(Expr* sols);
 
 #endif /* REDUCE_EQ_H */

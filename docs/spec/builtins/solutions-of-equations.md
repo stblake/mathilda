@@ -18,6 +18,29 @@ the same family twice), `Solve[Cos[x] == -1, x]` is `Pi + 2 Pi C[1]`,
 Attempts to solve an equation or system of equations for one or more variables.
 - `Solve[expr, vars]`: Solve `expr` for `vars` over the complex numbers (default).
 - `Solve[expr, vars, dom]`: Solve over the domain `dom`. Supported: `Complexes` (default), `Reals`, `Integers`.
+- **Periodic families over the Reals.** Over `Reals` (and its subsets) every
+  family `a + b C[k]` an inverse function produces is reduced to its real
+  members, with the same collapse `Reduce` uses:
+  - An imaginary period (`Sinh`, `Cosh`, `Tanh`, `Coth`, `Sech`, `Csch`, `Exp`:
+    `2 I Pi C[k]` or `I Pi C[k]`) leaves at most one member, at the integer
+    `C[k] = -Im[a]/Im[b]`. `Solve[Sinh[x - 1] == 0, x, Reals]` is `{{x -> 1}}`
+    (it was the two complex families `1 + 2 I Pi C[1]` and
+    `1 + I Pi + 2 I Pi C[1]`); `Solve[Cosh[x] == 2, x, Reals]` is
+    `{{x -> -ArcCosh[2]}, {x -> ArcCosh[2]}}`; `Cosh[x] == 1/2`,
+    `Tanh[x] == 2`, `Sech[x] == 2` and `Sinh[x]^2 == -1` have no real solution.
+  - A real period keeps the whole family when its offset is real and drops it
+    otherwise: `Solve[Sin[x] == 2, x, Reals]` is `{}`.
+  - A parametric offset keeps its reality condition: `Sinh[x] == a` gives
+    `ArcSinh[a]`, `Cosh[x] == a` gives `±ArcCosh[a]` under `a >= 1`,
+    `Tanh[x] == a` gives `ArcTanh[a]` under `-1 < a < 1`, and `Sin[x] == a`
+    conjoins `-1 <= a <= 1` onto both families.
+  - A value whose reality cannot be decided leaves the answer as it was
+    (`Sinh[x] == Sqrt[a]`). Systems and constrained equations go through the
+    same collapse (`Solve[Cosh[x] == 2 && x > 0, x, Reals]` is
+    `{{x -> ArcCosh[2]}}`).
+  - Unlike the reference, which declines with `Solve::nddc`, an equation
+    with a non-real constant is still solved over the Reals:
+    `Solve[Sin[I x] == I, x, Reals]` is `{{x -> ArcSinh[1]}}`.
 - **Exact exponential equations (v0.6577).** An equation in which the
   variable appears only in exponents of numeric bases,
   `c1 prod b_i^g_i(x) == c2 prod b_j^g_j(x)` or `... == K`, is solved
