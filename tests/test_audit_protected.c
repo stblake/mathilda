@@ -47,7 +47,9 @@ static void test_attribute_corrections(void) {
     audit_true("Join#2", "SubsetQ[Attributes[Join], {Flat, OneIdentity}]");
     audit_chk("Join#2", "Join[{1}, Join[{2}, {3}]]", "{1, 2, 3}");
     audit_chk("Join#2", "Join[{{1}}, {{2}}, 2]", "{{1, 2}}");
-    audit_true("Subtract#2", "MemberQ[Attributes[Subtract], OneIdentity]");
+    /* Subtract#2 was reverted: the reference kernel answers {Listable,
+     * NumericFunction, Protected} (no OneIdentity), as for Divide and Minus. */
+    audit_chk("Subtract#2", "Attributes[Subtract]", "{Listable, NumericFunction, Protected}");
     audit_chk("Attributes#4", "Attributes[{Sin, Hold}]",
               "{{Listable, NumericFunction, Protected}, {HoldAll, Protected}}");
     audit_chk("S7-protected", "PossibleZeroQ[{0, 1, Sin[Pi]}]", "{True, False, True}");
