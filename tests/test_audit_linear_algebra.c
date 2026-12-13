@@ -660,9 +660,24 @@ static void test_wave6_g3(void) {
 }
 /* ---- Wave 6 G3 END ---- */
 
+/* Report 2026-12-11 S3: exact rational Det of a wide-entry matrix uses
+ * FLINT's divisor-accelerated multimodular determinant (n >= 25).  The value
+ * must be the exact determinant: checked against the inverse and an 80-digit
+ * numerical determinant, below and above the switch-over size. */
+static void test_rational_det_accelerated(void) {
+    audit_chk("Det#S3", "hl[n_] := Table[1/(i + j + 1) + If[i == j, 1, 0], {i, n}, {j, n}]; "
+              "Table[Det[hl[n]] Det[Inverse[hl[n]]], {n, {10, 24, 25, 40}}]", "{1, 1, 1, 1}");
+    audit_chk("Det#S3", "Table[Abs[Det[hl[n]]/Det[N[hl[n], 80]] - 1] < 10^-60, {n, {24, 25, 40}}]",
+              "{True, True, True}");
+    audit_chk("Det#S3", "r = Table[Mod[7 i^2 + 3 j + i j, 11] - 5 + If[i == j, 20, 0], {i, 30}, {j, 30}]; "
+              "Det[r] == Round[Det[N[r, 100]]]", "True");
+    audit_chk("Det#S3", "h30 = Table[1/(i + j - 1), {i, 30}, {j, 30}]; Det[h30] Det[Inverse[h30]]", "1");
+}
+
 int main(void) {
     audit_init();
     TEST(test_wave4_linear_algebra);
+    TEST(test_rational_det_accelerated);
     TEST(test_fit_general_norm);
     TEST(test_identity_matrix_size_overflow);
     TEST(test_diagonal_matrix_size_overflow);
