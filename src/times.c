@@ -250,8 +250,8 @@ static Expr* multiply_numbers(Expr* a, Expr* b) {
          * (0 N[Pi, 20] is 0): the product is zero whatever the factor's
          * digits, so it has no precision to report. This is what keeps the
          * zero part of Complex[0, y] exact through a product, Complex[0, 1]
-         * N[Pi, 20] being Complex[0, 3.14...`20]. A machine Real keeps the
-         * machine rule (0 2.5 is 0.). A non-finite MPFR is not a number. */
+         * N[Pi, 20] being Complex[0, 3.14...`20]. A machine Real follows the
+         * same rule below (0 2.5 is 0). A non-finite MPFR is not a number. */
         if (((a->type == EXPR_INTEGER && a->data.integer == 0 && b->type == EXPR_MPFR
               && mpfr_number_p(b->data.mpfr))
              || (b->type == EXPR_INTEGER && b->data.integer == 0 && a->type == EXPR_MPFR
@@ -270,6 +270,16 @@ static Expr* multiply_numbers(Expr* a, Expr* b) {
         if (r) return r;
     }
 #endif
+    /* An exact 0 times a finite machine real is the exact 0, as it is for an
+     * MPFR factor above: the product is zero whatever the factor's digits,
+     * so there is no rounding for an inexact result to record (0 1.5 is 0,
+     * 0. 1.5 stays 0.). A non-finite double is not a number and falls
+     * through. */
+    if ((a->type == EXPR_INTEGER && a->data.integer == 0 && b->type == EXPR_REAL
+         && isfinite(b->data.real))
+        || (b->type == EXPR_INTEGER && b->data.integer == 0 && a->type == EXPR_REAL
+            && isfinite(a->data.real)))
+        return expr_new_integer(0);
     if (a->type == EXPR_REAL || b->type == EXPR_REAL) {
         /* Correctly rounded operand values: an exact BigInt or Rational of
          * any width (mpz_get_d truncated, and a Rational[BigInt, BigInt]
@@ -1726,6 +1736,44 @@ Expr* builtin_times(Expr* res) {
                 if (ci_mul_i64(acc, v, &acc)) { overflow = true; break; }
             }
             if (!overflow) return expr_new_integer(acc);
+        }
+    }
+
+    /* An exact 0 absorbs every finite inexact number: 0 1.5 is the exact 0,
+     * not 0., because the product is zero whatever the factor's digits (the
+     * rule multiply_numbers applies to a lone pair). The inexact factors are
+     * dropped here, before inexact contagion would turn the 0 into 0., and
+     * the exact remainder then reduces as usual (0 x 1.5 is 0). Not with an
+     * infinity, Indeterminate, an array or a series among the factors, which
+     * have rules of their own. */
+    {
+        bool has_zero = false, has_inexact = false, blocked = false;
+        for (size_t i = 0; i < n; i++) {
+            Expr* a = res->data.function.args[i];
+            if (a->type == EXPR_INTEGER && a->data.integer == 0) has_zero = true;
+            else if (a->type == EXPR_REAL) { if (isfinite(a->data.real)) has_inexact = true; else blocked = true; }
+#ifdef USE_MPFR
+            else if (a->type == EXPR_MPFR) { if (mpfr_number_p(a->data.mpfr)) has_inexact = true; else blocked = true; }
+#endif
+            else if (is_ndarray(a) || is_series_data(a) || is_indeterminate_sym(a) ||
+                     is_complex_infinity_sym(a) || is_infinity_sym(a) ||
+                     is_overflow(a) || numeric_is_underflow_expr(a)) blocked = true;
+        }
+        if (has_zero && has_inexact && !blocked) {
+            size_t m = 0;
+            for (size_t i = 0; i < n; i++) {
+                Expr* a = res->data.function.args[i];
+                if (a->type == EXPR_REAL
+#ifdef USE_MPFR
+                    || a->type == EXPR_MPFR
+#endif
+                   ) { expr_free(a); continue; }
+                res->data.function.args[m++] = a;
+            }
+            res->data.function.arg_count = m;
+            expr_invalidate_hash(res);
+            n = m;
+            if (n == 1) return expr_copy(res->data.function.args[0]);
         }
     }
 

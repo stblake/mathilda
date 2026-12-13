@@ -149,6 +149,16 @@ static void test_power_infinity_complex_exponent(void) {
     check_full("(-Infinity) ^ (-Infinity)", "0");
 }
 
+/* review_2 W19: an exact 0 times a finite inexact number is the exact 0. */
+static void test_times_exact_zero_inexact(void) {
+    check_full("0 * 1.5", "0");
+    check_full("Times[0, 1.5]", "0");
+    check_full("0 * x * 1.5", "0");
+    check_full("0 * N[Pi, 30]", "0");
+    check_full("0. * x", "0.0");
+    check_full("0. * 1.5", "0.0");
+}
+
 static void test_power_zero_to_infinity(void) {
     /* 0^Infinity = 0; 0^-Infinity = ComplexInfinity (with msg);
      * 0^ComplexInfinity = Indeterminate (with msg). */
@@ -210,6 +220,7 @@ int main(void) {
     TEST(test_power_infinity_inf_exponent);
     TEST(test_power_zero_to_infinity);
     TEST(test_power_infinity_complex_exponent);
+    TEST(test_times_exact_zero_inexact);
     TEST(test_power_infinity_finite_exponent);
     TEST(test_power_indeterminate);
 

@@ -840,6 +840,14 @@ Symbolic product.
   `Indeterminate` with `Infinity::indet`, as `0 Infinity` is. An inexact `0.`
   absorbs every finite factor (`0. 0^p` is `0.`). The test runs only when the
   coefficient is an exact 0, so other products pay nothing for it.
+- **An exact 0 times a finite inexact number is the exact 0** (`0 1.5` and
+  `0 x 1.5` are `0`, `0 N[Pi, 30]` is `0`): the product is zero whatever the
+  factor's digits, so there is no rounding for an inexact result to record.
+  The finite machine and MPFR factors are dropped before inexact contagion
+  would turn the 0 into `0.`. An inexact `0.` keeps its inexactness
+  (`0. 1.5` and `0. x` are `0.`), and a factor that is infinite, `Indeterminate`,
+  an array or a series keeps its own rules (`0 1.5 Infinity` is
+  `Indeterminate`).
 - **Exact rational radicals have one canonical form (v0.6697; `src/radcanon.c`).**
   The exact numbers of a product and its powers `r^e` of rationals with
   non-integer rational exponents are rewritten together. They are written over
