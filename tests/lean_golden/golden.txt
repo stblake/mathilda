@@ -1154,7 +1154,7 @@ Tier: 0
 TrustedSteps: {"the closed form is proved for integer n >= 1 only (Lean's statement is over n = 1 + m with m : Nat), as \"Theorem\" states"}
 Verified: Missing["NotChecked"]
 Summary: ProofObject[«ClosedFormSum» Verified: Missing[NotChecked] | Lean Tier 0 | T s]
-=== 52 HoldForm[CompoundExpression[gzLeakX = 5, With[{r = Certify[gzLeakX^2 == 25, Verify -> False]}, CompoundExpression[Clear[gzLeakX], r]]]]
+=== 52 HoldForm[gzLeakX = 5; With[{r = Certify[gzLeakX^2 == 25, Verify -> False]}, Clear[gzLeakX]; r]]
 Messages: {HoldForm[Certify::value]}
 Head: Symbol
 Value: $Failed
@@ -1162,7 +1162,7 @@ Value: $Failed
 Messages: {HoldForm[Certify::eval]}
 Head: Symbol
 Value: $Failed
-=== 54 HoldForm[CompoundExpression[gzLeakA = 0, With[{r = Certify[y == 7, Assumptions -> y*gzLeakA == 1, Verify -> False]}, CompoundExpression[Clear[gzLeakA], r]]]]
+=== 54 HoldForm[gzLeakA = 0; With[{r = Certify[y == 7, Assumptions -> y*gzLeakA == 1, Verify -> False]}, Clear[gzLeakA]; r]]
 Messages: {HoldForm[Certify::value]}
 Head: Symbol
 Value: $Failed
@@ -1288,7 +1288,7 @@ Tier: 0
 TrustedSteps: {"elementary derivative rules d log u = u'/u, d arctan u = u'/(1 + u^2), d artanh u = u'/(1 - u^2) and the quotient rule (applied symbolically by Mathilda; Lean checks only the resulting polynomial identity)", "polynomial differentiation by Mathilda's D (the derivatives written into the statement)", "Together normal form of the integrand (f = a/b), of each argument u_i = p_i/q_i and of the rational part R = r/w of the antiderivative", "the cleared denominators are not identically zero (checked by Mathilda; listed in \"Hypotheses\")", "the claim Integrate[f, x] == F is certified as D[F, x] == f (F is an antiderivative of f, shown in \"Theorem\"); Integrate[f, x] == F itself holds only up to an additive term with derivative 0, which is locally constant (constant on each interval where F and f are defined; it may differ across a point where they are not, as ArcTan[1/x] and -ArcTan[x] do at x = 0), not checked"}
 Verified: Missing["NotChecked"]
 Summary: ProofObject[«Antiderivative» Verified: Missing[NotChecked] | Lean Tier 0 | T s]
-=== 63 HoldForm[CompoundExpression[gzLeakT /: gzLeakT^2 = -1, With[{r = Certify[gzLeakT^2 == -1, Verify -> False]}, CompoundExpression[ClearAll[gzLeakT], r]]]]
+=== 63 HoldForm[gzLeakT /: gzLeakT^2 = -1; With[{r = Certify[gzLeakT^2 == -1, Verify -> False]}, ClearAll[gzLeakT]; r]]
 Messages: {HoldForm[Certify::value]}
 Head: Symbol
 Value: $Failed
@@ -1300,7 +1300,7 @@ Value: $Failed
 Messages: {HoldForm[Certify::eval]}
 Head: Symbol
 Value: $Failed
-=== 66 HoldForm[CompoundExpression[SetOptions[Certify, Assumptions -> x > 0], With[{r = Certify[x == x, Verify -> False]}, CompoundExpression[SetOptions[Certify, Assumptions -> {}], r]]]]
+=== 66 HoldForm[SetOptions[Certify, Assumptions -> x > 0]; With[{r = Certify[x == x, Verify -> False]}, SetOptions[Certify, Assumptions -> {}]; r]]
 Messages: {HoldForm[Certify::optdefault]}
 Head: Symbol
 Value: $Failed
@@ -1382,7 +1382,7 @@ Value: $Failed
 Messages: {HoldForm[LeanVerify::optx]}
 Head: Symbol
 Value: $Failed
-=== 73 HoldForm[CompoundExpression[gzLeakE = "zzz", With[{r = Certify[x == x, gzLeakE -> "Lean", Verify -> False]}, CompoundExpression[Clear[gzLeakE], r]]]]
+=== 73 HoldForm[gzLeakE = "zzz"; With[{r = Certify[x == x, gzLeakE -> "Lean", Verify -> False]}, Clear[gzLeakE]; r]]
 Messages: {HoldForm[Certify::optvalue]}
 Head: Symbol
 Value: $Failed
@@ -1780,11 +1780,11 @@ Tier: 0
 TrustedSteps: {}
 Verified: Missing["NotChecked"]
 Summary: ProofObject[«Identity» Verified: Missing[NotChecked] | Lean Tier 0 | T s]
-=== 96 HoldForm[CompoundExpression[gzLeanC = (x + 1)^2 == x^2 + 2*x + 1, With[{r = Certify[gzLeanC, Verify -> False]}, CompoundExpression[Clear[gzLeanC], r]]]]
+=== 96 HoldForm[gzLeanC = (x + 1)^2 == x^2 + 2*x + 1; With[{r = Certify[gzLeanC, Verify -> False]}, Clear[gzLeanC]; r]]
 Messages: {HoldForm[Certify::value]}
 Head: Symbol
 Value: $Failed
-=== 97 HoldForm[CompoundExpression[gzLeanC = (x + 1)^2 == x^2 + 2*x + 1, With[{r = Certify[Evaluate[gzLeanC], Verify -> False]}, CompoundExpression[Clear[gzLeanC], r]]]]
+=== 97 HoldForm[gzLeanC = (x + 1)^2 == x^2 + 2*x + 1; With[{r = Certify[Evaluate[gzLeanC], Verify -> False]}, Clear[gzLeanC]; r]]
 Messages: {}
 Head: ProofObject
 Axioms: {}
@@ -1878,7 +1878,7 @@ Tier: 0
 TrustedSteps: {"elementary derivative rules d log u = u'/u, d arctan u = u'/(1 + u^2), d artanh u = u'/(1 - u^2) and the quotient rule (applied symbolically by Mathilda; Lean checks only the resulting polynomial identity)", "polynomial differentiation by Mathilda's D (the derivatives written into the statement)", "Together normal form of the integrand (f = a/b), of each argument u_i = p_i/q_i and of the rational part R = r/w of the antiderivative", "the cleared denominators are not identically zero (checked by Mathilda; listed in \"Hypotheses\")"}
 Verified: Missing["NotChecked"]
 Summary: ProofObject[«Antiderivative» Verified: Missing[NotChecked] | Lean Tier 0 | T s]
-=== 107 HoldForm[CompoundExpression[Lean`Private`$antiderivOverride = ArcTan[x] + ArcTan[x^3], With[{r = Certify[Integrate[(x^4 - 3*x^2 + 6)/(x^6 - 5*x^4 + 5*x^2 + 4), x], Verify -> False]}, CompoundExpression[Lean`Private`$antiderivOverride = None, r]]]]
+=== 107 HoldForm[Lean`Private`$antiderivOverride = ArcTan[x] + ArcTan[x^3]; With[{r = Certify[Integrate[(x^4 - 3*x^2 + 6)/(x^6 - 5*x^4 + 5*x^2 + 4), x], Verify -> False]}, Lean`Private`$antiderivOverride = None; r]]
 Messages: {}
 Head: ProofObject
 Axioms: {}
@@ -2189,7 +2189,7 @@ Tier: "Heuristic"
 TrustedSteps: {"Mathilda's PossibleZeroQ / Simplify (a heuristic check, not a proof)"}
 Verified: Missing["Heuristic", False]
 Summary: ProofObject[«Identity» Verified: Missing[Heuristic, False] | Mathilda Heuristic | T s]
-=== 120 HoldForm[CompoundExpression[Lean`Private`$sosCalls = 0, With[{r = Certify[ForAll[{x, y}, x^2 + y^2 >= 2*x*y], Verify -> False]}, {r, Lean`Private`$sosCalls}]]]
+=== 120 HoldForm[Lean`Private`$sosCalls = 0; With[{r = Certify[ForAll[{x, y}, x^2 + y^2 >= 2*x*y], Verify -> False]}, {r, Lean`Private`$sosCalls}]]
 Messages: {}
 Head: List[2]
 --- 1
@@ -2785,15 +2785,15 @@ Value: $Failed
 Messages: {HoldForm[Certify::eval]}
 Head: Symbol
 Value: $Failed
-=== 178 HoldForm[CompoundExpression[gzX4 = 5, With[{r = ProofObject[gzX4^2 == 25, Verify -> False]}, CompoundExpression[Clear[gzX4], r]]]]
+=== 178 HoldForm[gzX4 = 5; With[{r = ProofObject[gzX4^2 == 25, Verify -> False]}, Clear[gzX4]; r]]
 Messages: {HoldForm[Certify::value]}
 Head: Symbol
 Value: $Failed
-=== 179 HoldForm[CompoundExpression[gzE4 = Simplify[(x^2 - 1)/(x - 1)], With[{r = ProofObject[gzE4 == x + 1, Verify -> False]}, CompoundExpression[Clear[gzE4], r]]]]
+=== 179 HoldForm[gzE4 = Simplify[(x^2 - 1)/(x - 1)]; With[{r = ProofObject[gzE4 == x + 1, Verify -> False]}, Clear[gzE4]; r]]
 Messages: {HoldForm[Certify::value]}
 Head: Symbol
 Value: $Failed
-=== 180 HoldForm[CompoundExpression[gzG4 = 0, With[{r = Certify[(a^2 - gzG4^2)/(a - gzG4) == a + gzG4, Verify -> False]}, CompoundExpression[Clear[gzG4], r]]]]
+=== 180 HoldForm[gzG4 = 0; With[{r = Certify[(a^2 - gzG4^2)/(a - gzG4) == a + gzG4, Verify -> False]}, Clear[gzG4]; r]]
 Messages: {HoldForm[Certify::value]}
 Head: Symbol
 Value: $Failed
@@ -2801,7 +2801,7 @@ Value: $Failed
 Messages: {HoldForm[Certify::eval]}
 Head: Symbol
 Value: $Failed
-=== 182 HoldForm[CompoundExpression[gzX4 = 5, With[{r = Certify[Evaluate[(gzX4 + x)^2 == x^2 + 10*x + 25], Verify -> False]}, CompoundExpression[Clear[gzX4], r]]]]
+=== 182 HoldForm[gzX4 = 5; With[{r = Certify[Evaluate[(gzX4 + x)^2 == x^2 + 10*x + 25], Verify -> False]}, Clear[gzX4]; r]]
 Messages: {}
 Head: ProofObject
 Axioms: {}
@@ -3123,43 +3123,43 @@ Tier: 0
 TrustedSteps: {"elementary derivative rules d log u = u'/u, d arctan u = u'/(1 + u^2), d artanh u = u'/(1 - u^2) and the quotient rule (applied symbolically by Mathilda; Lean checks only the resulting polynomial identity)", "polynomial differentiation by Mathilda's D (the derivatives written into the statement)", "Together normal form of the integrand (f = a/b), of each argument u_i = p_i/q_i and of the rational part R = r/w of the antiderivative", "the cleared denominators are not identically zero (checked by Mathilda; listed in \"Hypotheses\")"}
 Verified: Missing["NotChecked"]
 Summary: ProofObject[«Antiderivative» Verified: Missing[NotChecked] | Lean Tier 0 | T s]
-=== 204 HoldForm[CompoundExpression[gzP1 = Simplify[(x^2 - 1)/(x - 1)], Protect[gzP1], With[{r = Certify[gzP1 == x + 1, Verify -> False]}, CompoundExpression[Unprotect[gzP1], ClearAll[gzP1], r]]]]
+=== 204 HoldForm[gzP1 = Simplify[(x^2 - 1)/(x - 1)]; Protect[gzP1]; With[{r = Certify[gzP1 == x + 1, Verify -> False]}, Unprotect[gzP1]; ClearAll[gzP1]; r]]
 Messages: {HoldForm[Certify::value]}
 Head: Symbol
 Value: $Failed
-=== 205 HoldForm[CompoundExpression[gzP3 /: gzP3 + 1 = 0, With[{r = Certify[gzP3 + 1 == 0, Verify -> False]}, CompoundExpression[ClearAll[gzP3], r]]]]
+=== 205 HoldForm[gzP3 /: gzP3 + 1 = 0; With[{r = Certify[gzP3 + 1 == 0, Verify -> False]}, ClearAll[gzP3]; r]]
 Messages: {HoldForm[Certify::value]}
 Head: Symbol
 Value: $Failed
-=== 206 HoldForm[CompoundExpression[gzP4 = 5, Protect[gzP4], With[{r = Certify[Integrate[2*w, w] == w^2 + gzP4, Verify -> False]}, CompoundExpression[Unprotect[gzP4], ClearAll[gzP4], r]]]]
+=== 206 HoldForm[gzP4 = 5; Protect[gzP4]; With[{r = Certify[Integrate[2*w, w] == w^2 + gzP4, Verify -> False]}, Unprotect[gzP4]; ClearAll[gzP4]; r]]
 Messages: {HoldForm[Certify::value]}
 Head: Symbol
 Value: $Failed
-=== 207 HoldForm[CompoundExpression[gzP5 = 3, With[{r = Certify[Integrate[2*gzP5, gzP5] == gzP5^2, Verify -> False]}, CompoundExpression[ClearAll[gzP5], r]]]]
+=== 207 HoldForm[gzP5 = 3; With[{r = Certify[Integrate[2*gzP5, gzP5] == gzP5^2, Verify -> False]}, ClearAll[gzP5]; r]]
 Messages: {HoldForm[Certify::value]}
 Head: Symbol
 Value: $Failed
-=== 208 HoldForm[CompoundExpression[gzP6[y_] := y, With[{r = Certify[gzP6 == gzP6, Verify -> False]}, CompoundExpression[ClearAll[gzP6], r]]]]
+=== 208 HoldForm[gzP6[y_] := y; With[{r = Certify[gzP6 == gzP6, Verify -> False]}, ClearAll[gzP6]; r]]
 Messages: {HoldForm[Certify::value]}
 Head: Symbol
 Value: $Failed
-=== 209 HoldForm[CompoundExpression[gzP7[a_][b_] := a, With[{r = Certify[gzP7 + 1 == 1 + gzP7, Verify -> False]}, CompoundExpression[ClearAll[gzP7], r]]]]
+=== 209 HoldForm[gzP7[a_][b_] := a; With[{r = Certify[gzP7 + 1 == 1 + gzP7, Verify -> False]}, ClearAll[gzP7]; r]]
 Messages: {HoldForm[Certify::value]}
 Head: Symbol
 Value: $Failed
-=== 210 HoldForm[CompoundExpression[N[gzP8] = 2, With[{r = Certify[gzP8 == gzP8, Verify -> False]}, CompoundExpression[ClearAll[gzP8], r]]]]
+=== 210 HoldForm[N[gzP8] = 2; With[{r = Certify[gzP8 == gzP8, Verify -> False]}, ClearAll[gzP8]; r]]
 Messages: {HoldForm[Certify::value]}
 Head: Symbol
 Value: $Failed
-=== 211 HoldForm[CompoundExpression[SetAttributes[gzP9, Constant], With[{r = Certify[gzP9 + 1 == 1 + gzP9, Verify -> False]}, CompoundExpression[ClearAll[gzP9], r]]]]
+=== 211 HoldForm[SetAttributes[gzP9, Constant]; With[{r = Certify[gzP9 + 1 == 1 + gzP9, Verify -> False]}, ClearAll[gzP9]; r]]
 Messages: {HoldForm[Certify::value]}
 Head: Symbol
 Value: $Failed
-=== 212 HoldForm[CompoundExpression[gzP10 = 2, With[{r = Certify[Sum[gzP10, {gzP10, 1, n}] == n*((n + 1)/2), Verify -> False]}, CompoundExpression[ClearAll[gzP10], r]]]]
+=== 212 HoldForm[gzP10 = 2; With[{r = Certify[Sum[gzP10, {gzP10, 1, n}] == n*((n + 1)/2), Verify -> False]}, ClearAll[gzP10]; r]]
 Messages: {HoldForm[Certify::value]}
 Head: Symbol
 Value: $Failed
-=== 213 HoldForm[CompoundExpression[Protect[gzQ6], With[{r = Certify[gzQ6 + 1 == 1 + gzQ6, Verify -> False]}, CompoundExpression[Unprotect[gzQ6], r]]]]
+=== 213 HoldForm[Protect[gzQ6]; With[{r = Certify[gzQ6 + 1 == 1 + gzQ6, Verify -> False]}, Unprotect[gzQ6]; r]]
 Messages: {}
 Head: ProofObject
 Axioms: {}
@@ -3271,7 +3271,7 @@ Summary: ProofObject[«Antiderivative» Verified: Missing[NotChecked] | Lean Tie
 Messages: {HoldForm[Certify::eval]}
 Head: Symbol
 Value: $Failed
-=== 223 HoldForm[CompoundExpression[gzF6[y_] := y^2, With[{r = Certify[x == 1, Assumptions -> x == gzF6[2], Verify -> False]}, CompoundExpression[ClearAll[gzF6], r]]]]
+=== 223 HoldForm[gzF6[y_] := y^2; With[{r = Certify[x == 1, Assumptions -> x == gzF6[2], Verify -> False]}, ClearAll[gzF6]; r]]
 Messages: {HoldForm[Certify::eval]}
 Head: Symbol
 Value: $Failed
@@ -3309,11 +3309,11 @@ Tier: 0
 TrustedSteps: {}
 Verified: Missing["NotChecked"]
 Summary: ProofObject[«Identity» Verified: Missing[NotChecked] | Lean Tier 0 | T s]
-=== 228 HoldForm[CompoundExpression[SetOptions[Certify, Assumptions :> Reduce[x^2 == 1 && x > 0, x]], With[{r = Certify[x == 1, Verify -> False]}, CompoundExpression[SetOptions[Certify, Assumptions -> {}], r]]]]
+=== 228 HoldForm[SetOptions[Certify, Assumptions :> Reduce[x^2 == 1 && x > 0, x]]; With[{r = Certify[x == 1, Verify -> False]}, SetOptions[Certify, Assumptions -> {}]; r]]
 Messages: {HoldForm[Certify::optdefault]}
 Head: Symbol
 Value: $Failed
-=== 229 HoldForm[CompoundExpression[SetOptions[Certify, Assumptions -> x > 0], With[{r = Certify[x == x, Assumptions -> {}, Verify -> False]}, CompoundExpression[SetOptions[Certify, Assumptions -> {}], r]]]]
+=== 229 HoldForm[SetOptions[Certify, Assumptions -> x > 0]; With[{r = Certify[x == x, Assumptions -> {}, Verify -> False]}, SetOptions[Certify, Assumptions -> {}]; r]]
 Messages: {}
 Head: ProofObject
 Axioms: {}
@@ -3401,11 +3401,11 @@ Tier: 0
 TrustedSteps: {}
 Verified: Missing["NotChecked"]
 Summary: ProofObject[«Identity» Verified: Missing[NotChecked] | Lean Tier 0 | T s]
-=== 233 HoldForm[CompoundExpression[Engine = "zzz", With[{r = Certify[x == x, Engine -> "Lean", Verify -> False]}, CompoundExpression[Clear[Engine], r]]]]
+=== 233 HoldForm[Engine = "zzz"; With[{r = Certify[x == x, Engine -> "Lean", Verify -> False]}, Clear[Engine]; r]]
 Messages: {HoldForm[Certify::optvalue]}
 Head: Symbol
 Value: $Failed
-=== 234 HoldForm[CompoundExpression[Engine = "zzz", With[{r = Certify[x == x, "Engine" -> "Mathilda"]}, CompoundExpression[Clear[Engine], r]]]]
+=== 234 HoldForm[Engine = "zzz"; With[{r = Certify[x == x, "Engine" -> "Mathilda"]}, Clear[Engine]; r]]
 Messages: {}
 Head: ProofObject
 Axioms: {}
@@ -4125,7 +4125,7 @@ Tier: 1
 TrustedSteps: {}
 Verified: Missing["NotChecked"]
 Summary: ProofObject[«Antiderivative» Verified: Missing[NotChecked] | Lean Tier 1 | T s]
-=== 261 HoldForm[CompoundExpression[Lean`Private`$antiderivOverride = ArcTan[x] + Log[1 + x^2], With[{r = Certify[Integrate[(1 + x)/(1 + x^2), x], Tier -> 1, LeanProject -> "/nonexistent", Verify -> False]}, CompoundExpression[Lean`Private`$antiderivOverride = None, r]]]]
+=== 261 HoldForm[Lean`Private`$antiderivOverride = ArcTan[x] + Log[1 + x^2]; With[{r = Certify[Integrate[(1 + x)/(1 + x^2), x], Tier -> 1, LeanProject -> "/nonexistent", Verify -> False]}, Lean`Private`$antiderivOverride = None; r]]
 Messages: {}
 Head: ProofObject
 Axioms: {}
