@@ -64,6 +64,13 @@ bool eval_is_inflight_abort(const Expr* e);
 bool eval_is_inflight_unwind(const Expr* e);
 /* True (once) if an abort reached the top level since the last call. */
 bool eval_take_top_abort(void);
+/* True (once) if an uncaught Throw reached the top level since the last call
+ * (a -file script stops there, as an abort does). */
+bool eval_take_top_throw(void);
+/* An in-flight Throw whose tag is SystemException[...] (General::nomem's):
+ * a one-argument Catch does not catch it, and the top level reports it as
+ * Throw::sysexc. */
+bool eval_is_system_exception_throw(const Expr* e);
 /* Evaluate an assignment LHS's arguments as Set does (patterns and Hold
  * positions held, compound heads f[a][b] too).  Returns a new node with
  * *freed = true (caller frees), or `lhs` itself with *freed = false. */

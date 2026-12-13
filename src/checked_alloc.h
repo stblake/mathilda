@@ -10,9 +10,15 @@
  * found ~25 crashes of that one shape.
  *
  * The contract here is the reference one: a request that cannot be met
- * reports General::nomem and aborts the computation (the builtin returns
- * mth_nomem_abort(), the Abort[] sentinel, which the top level prints as
- * $Aborted and CheckAbort can catch).  "Cannot be met" means any of:
+ * reports General::nomem and ends the computation with a system exception
+ * (the builtin returns mth_nomem_abort(), the in-flight
+ * Throw[SystemException["MemoryAllocationFailure"],
+ *       SystemException["MemoryAllocationFailure", {}]]).  It is not an abort:
+ * CheckAbort, Check, AbortProtect, TimeConstrained and a one-argument Catch
+ * let it pass; Catch[expr, _SystemException] catches it; at the top level it
+ * is Throw::sysexc, and the input's value is SystemException[...].  Inside a
+ * MemoryConstrained the frame is tripped instead (no message), and its abort
+ * ends the body.  "Cannot be met" means any of:
  *   - a negative count, or count * size overflowing 64 bits;
  *   - more bytes than the machine's physical memory (meminfo_physical) --
  *     a buffer that large can only be paged, never computed with;
@@ -77,8 +83,14 @@ bool mth_exact_result_bits_ok(double bits);
 struct Expr* mth_overflow_result(void);
 
 /* Emit General::nomem (routed through mth_message, so Quiet and Check see
- * it) and return a fresh Abort[] sentinel for the builtin to return. */
+ * it) and return the fresh in-flight system exception for the builtin to
+ * return (see above; the Abort[] sentinel when a MemoryConstrained owns the
+ * failure, which then has no message). */
 struct Expr* mth_nomem_abort(void);
+
+/* The same sentinel without the message: for a caller whose failed
+ * mth_malloc_n / mth_calloc_n already reported General::nomem. */
+struct Expr* mth_nomem_exception(void);
 
 /* Emit General::nomem only. */
 void mth_nomem_message(void);
@@ -89,7 +101,7 @@ void mth_nomem_message(void);
  * there is no caller-visible way to continue, and the alternative, an
  * unchecked NULL dereferenced a few lines later, is undefined behaviour.
  * A size a USER chose goes through mth_malloc_n / mth_alloc_ok instead, which
- * fail softly into the Abort[] sentinel. */
+ * fail softly into the system-exception sentinel. */
 void* mth_xmalloc(size_t bytes);
 void* mth_xcalloc(size_t count, size_t elsize);
 void* mth_xrealloc(void* ptr, size_t bytes);

@@ -179,15 +179,17 @@ Expr* mathilda_run_file(const char* path, int* opened) {
             last_eval = evaluated;
         }
         expr_free(parsed);
-        /* An abort stops the read and travels on out of Get (its value is
-         * the in-flight Abort[] sentinel). */
-        if (eval_is_inflight_abort(last_eval)) break;
+        /* An abort or a Throw (General::nomem's system exception included)
+         * stops the read and travels on out of Get: its value is the
+         * in-flight sentinel (the reference: Catch[Get["f"]] of a file
+         * holding Throw[3] is 3, and nothing after the Throw runs). */
+        if (eval_is_inflight_abort(last_eval) || eval_is_inflight_throw(last_eval)) break;
         /* Quit[] inside the file ends the session: stop reading so the
          * top-level driver can shut down without running the rest. */
         if (mth_quit_requested()) break;
     }
     mth_input_file_leave(prev_input);
-    if (eval_is_inflight_abort(last_eval)) {
+    if (eval_is_inflight_abort(last_eval) || eval_is_inflight_throw(last_eval)) {
         context_unwind_to(ctx_depth);
         context_restore(saved_ctx, saved_path);
         context_reapply_endpackages(pkg_mark);

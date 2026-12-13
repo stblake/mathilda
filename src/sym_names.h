@@ -775,6 +775,7 @@ extern const char* SYM_Temporary;
 extern const char* SYM_Terms;
 extern const char* SYM_Thread;
 extern const char* SYM_Throw;
+extern const char* SYM_SystemException;
 extern const char* SYM_Catch;
 extern const char* SYM_Goto;
 extern const char* SYM_Label;

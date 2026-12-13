@@ -7,10 +7,10 @@
  * phi(phi(n)), checked: an impossible list aborts with General::nomem. */
 static void test_primitive_root_list_huge_phi(void) {
     audit_chk("PrimitiveRootList#1",
-              "Quiet[CheckAbort[TimeConstrained[PrimitiveRootList[3458764513820540933], 10], aborted]]",
+              "Quiet[Catch[TimeConstrained[PrimitiveRootList[3458764513820540933], 10], _SystemException, aborted &]]",
               "aborted");
     audit_chk("PrimitiveRootList#1",
-              "Quiet[Check[CheckAbort[PrimitiveRootList[3458764513820540933], 0], fired, General::nomem]]",
+              "Quiet[Check[Catch[PrimitiveRootList[3458764513820540933], _SystemException], fired, General::nomem]]",
               "fired");
     audit_chk("PrimitiveRootList#1", "PrimitiveRootList[13]", "{2, 6, 7, 11}");
     audit_chk("PrimitiveRootList#1", "PrimitiveRootList[54]", "{5, 11, 23, 29, 41, 47}");

@@ -180,8 +180,8 @@ static void test_wave6_g1_strings(void) {
 
 /* Review 2 (H6): a pad length past memory is General::nomem up front. */
 static void test_review2_stringpad_huge(void) {
-    audit_chk("R2-H6", "Quiet[Check[CheckAbort[StringPadLeft[\"abc\", 9223372036854775807], 0], fired, General::nomem]]", "fired");
-    audit_chk("R2-H6", "Quiet[Check[CheckAbort[StringPadRight[\"abc\", 10^12], 0], fired, General::nomem]]", "fired");
+    audit_chk("R2-H6", "Quiet[Check[Catch[StringPadLeft[\"abc\", 9223372036854775807], _SystemException], fired, General::nomem]]", "fired");
+    audit_chk("R2-H6", "Quiet[Check[Catch[StringPadRight[\"abc\", 10^12], _SystemException], fired, General::nomem]]", "fired");
     audit_chk("R2-H6", "StringPadLeft[\"abc\", 6]", "\"   abc\"");
 }
 

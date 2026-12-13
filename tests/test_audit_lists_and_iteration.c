@@ -11,9 +11,9 @@ static void test_unit_vector_option_only(void) {
     audit_chk("UnitVector#1", "UnitVector[3, 2]", "{0, 1, 0}");
     audit_true("UnitVector#1", "UnitVector[2, WorkingPrecision -> MachinePrecision] === {0., 1.}");
     /* A length past memory aborts with General::nomem, never mallocs it. */
-    audit_chk("UnitVector#1", "Quiet[CheckAbort[UnitVector[10^15, 1], aborted]]", "aborted");
+    audit_chk("UnitVector#1", "Quiet[Catch[UnitVector[10^15, 1], _SystemException, aborted &]]", "aborted");
     audit_chk("UnitVector#1",
-              "Quiet[Check[CheckAbort[UnitVector[10^15, 1], 0], fired, General::nomem]]",
+              "Quiet[Check[Catch[UnitVector[10^15, 1], _SystemException], fired, General::nomem]]",
               "fired");
 }
 
@@ -37,18 +37,18 @@ static void test_tuples_long_tuple(void) {
 /* Array#1 (high): Array[f, 10^15] segfaulted (unchecked malloc of the result
  * slots, which also wrapped at 2^61).  Every level's slot count is checked. */
 static void test_array_huge_dimension(void) {
-    audit_chk("Array#1", "Quiet[CheckAbort[Array[f, 10^15], aborted]]", "aborted");
-    audit_chk("Array#1", "Quiet[Check[CheckAbort[Array[f, 10^15], 0], fired, General::nomem]]",
+    audit_chk("Array#1", "Quiet[Catch[Array[f, 10^15], _SystemException, aborted &]]", "aborted");
+    audit_chk("Array#1", "Quiet[Check[Catch[Array[f, 10^15], _SystemException], fired, General::nomem]]",
               "fired");
-    audit_chk("Array#1", "Quiet[CheckAbort[Array[f, 2^61], aborted]]", "aborted");
-    audit_chk("Array#1", "Quiet[CheckAbort[Array[f, {10^15, 0}], aborted]]", "aborted");
-    audit_chk("Array#1", "Quiet[CheckAbort[Array[f, {2^32, 2^32}], aborted]]", "aborted");
+    audit_chk("Array#1", "Quiet[Catch[Array[f, 2^61], _SystemException, aborted &]]", "aborted");
+    audit_chk("Array#1", "Quiet[Catch[Array[f, {10^15, 0}], _SystemException, aborted &]]", "aborted");
+    audit_chk("Array#1", "Quiet[Catch[Array[f, {2^32, 2^32}], _SystemException, aborted &]]", "aborted");
     audit_chk("Array#1", "Array[f, 3]", "{f[1], f[2], f[3]}");
     audit_chk("Array#1", "Array[f, {2, 2}, 0]", "{{f[0, 0], f[0, 1]}, {f[1, 0], f[1, 1]}}");
     audit_chk("Array#1", "Array[f, {0, 10^15}]", "{}");
     /* The same class in ArrayReshape (List and packed paths). */
-    audit_chk("Array#1", "Quiet[CheckAbort[ArrayReshape[{1}, {10^15, 0}], aborted]]", "aborted");
-    audit_chk("Array#1", "Quiet[CheckAbort[ArrayReshape[Range[100], 2^61], aborted]]", "aborted");
+    audit_chk("Array#1", "Quiet[Catch[ArrayReshape[{1}, {10^15, 0}], _SystemException, aborted &]]", "aborted");
+    audit_chk("Array#1", "Quiet[Catch[ArrayReshape[Range[100], 2^61], _SystemException, aborted &]]", "aborted");
     audit_chk("Array#1", "ArrayReshape[Range[6], {2, 3}]", "{{1, 2, 3}, {4, 5, 6}}");
     audit_chk("Array#1", "ArrayReshape[{1, 2}, {2, 2}]", "{{1, 2}, {0, 0}}");
 }
@@ -302,22 +302,22 @@ static void test_review2_int_boundary_sizes(void) {
     audit_chk("R2-C3", "Range[-9223372036854775807 - 1, -9223372036854775806]",
               "{-9223372036854775808, -9223372036854775807, -9223372036854775806}");
     /* C6 / H5: Tuples whose answer no memory holds. */
-    audit_chk("R2-C6", "Quiet[Check[CheckAbort[Tuples[{1, 2}, 9223372036854775807], 0], fired, General::nomem]]", "fired");
-    audit_chk("R2-C6", "Quiet[Check[CheckAbort[Tuples[{1, 2}, 40], 0], fired, General::nomem]]", "fired");
-    audit_chk("R2-C6", "Quiet[Check[CheckAbort[Tuples[{a}, {9223372036854775807, 9223372036854775807}], 0], fired, General::nomem]]", "fired");
-    audit_chk("R2-C6", "Quiet[Check[CheckAbort[Tuples[{{1, 2}, Range[10^6], Range[10^6], Range[10^6]}], 0], fired, General::nomem]]", "fired");
+    audit_chk("R2-C6", "Quiet[Check[Catch[Tuples[{1, 2}, 9223372036854775807], _SystemException], fired, General::nomem]]", "fired");
+    audit_chk("R2-C6", "Quiet[Check[Catch[Tuples[{1, 2}, 40], _SystemException], fired, General::nomem]]", "fired");
+    audit_chk("R2-C6", "Quiet[Check[Catch[Tuples[{a}, {9223372036854775807, 9223372036854775807}], _SystemException], fired, General::nomem]]", "fired");
+    audit_chk("R2-C6", "Quiet[Check[Catch[Tuples[{{1, 2}, Range[10^6], Range[10^6], Range[10^6]}], _SystemException], fired, General::nomem]]", "fired");
     audit_chk("R2-C6", "Tuples[{a, b}, 2]", "{{a, a}, {a, b}, {b, a}, {b, b}}");
     audit_chk("R2-C6", "Length[Tuples[{a}, 10^5]]", "1");
     /* H5: Table / ConstantArray of a count past memory. */
-    audit_chk("R2-H5", "Quiet[Check[CheckAbort[Table[1, {10^12}], 0], fired, General::nomem]]", "fired");
-    audit_chk("R2-H5", "Quiet[Check[CheckAbort[ConstantArray[0, 10^12], 0], fired, General::nomem]]", "fired");
-    audit_chk("R2-H5", "Quiet[Check[CheckAbort[ConstantArray[0, {2^62, 0}], 0], fired, General::nomem]]", "fired");
+    audit_chk("R2-H5", "Quiet[Check[Catch[Table[1, {10^12}], _SystemException], fired, General::nomem]]", "fired");
+    audit_chk("R2-H5", "Quiet[Check[Catch[ConstantArray[0, 10^12], _SystemException], fired, General::nomem]]", "fired");
+    audit_chk("R2-H5", "Quiet[Check[Catch[ConstantArray[0, {2^62, 0}], _SystemException], fired, General::nomem]]", "fired");
     audit_chk("R2-H5", "ConstantArray[x, {2, 0}]", "{{}, {}}");
     audit_chk("R2-H5", "Table[1, {3}]", "{1, 1, 1}");
     /* C7: IntegerDigits / IntegerString padded to a length past memory. */
-    audit_chk("R2-C7", "Quiet[Check[CheckAbort[IntegerDigits[5, 2, 9223372036854775807], 0], fired, General::nomem]]", "fired");
-    audit_chk("R2-C7", "Quiet[Check[CheckAbort[IntegerDigits[5, 2, 10^10], 0], fired, General::nomem]]", "fired");
-    audit_chk("R2-C7", "Quiet[Check[CheckAbort[IntegerString[5, 2, 9223372036854775807], 0], fired, General::nomem]]", "fired");
+    audit_chk("R2-C7", "Quiet[Check[Catch[IntegerDigits[5, 2, 9223372036854775807], _SystemException], fired, General::nomem]]", "fired");
+    audit_chk("R2-C7", "Quiet[Check[Catch[IntegerDigits[5, 2, 10^10], _SystemException], fired, General::nomem]]", "fired");
+    audit_chk("R2-C7", "Quiet[Check[Catch[IntegerString[5, 2, 9223372036854775807], _SystemException], fired, General::nomem]]", "fired");
     audit_chk("R2-C7", "IntegerDigits[5, 2, 6]", "{0, 0, 0, 1, 0, 1}");
     /* Section 5 item 20: a Span step past the length, a Partition alignment
      * near 2^63 (int64 overflow in the step / span arithmetic). */

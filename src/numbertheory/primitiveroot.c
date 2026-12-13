@@ -521,7 +521,7 @@ Expr* builtin_primitiverootlist(Expr* res) {
         mpz_clears(g, two, cur, i_mpz, g_local, NULL);
         for (size_t i = 0; i < nprimes; i++) mpz_clear(primes[i]);
         mpz_clears(n, p, phi, NULL);
-        return expr_new_function(expr_new_symbol(SYM_Abort), NULL, 0);
+        return mth_nomem_exception();   /* General::nomem already issued */
     }
     size_t root_count = 0;
 

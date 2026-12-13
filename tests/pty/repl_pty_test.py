@@ -436,6 +436,71 @@ def invariance_file_tty(tmp):
     check(os.listdir(home) == [], "-file created files in $HOME: %r" % os.listdir(home))
 
 
+# An unwind that reaches the top level of a -file script ends the script, as
+# `wolframscript -file` does (it evaluates the whole file as one expression).
+# Each row: script, expected stdout, a substring stderr must contain (or
+# None).  The expected outputs are the reference's, recorded with
+# the reference's wolframscript on the same inputs (which prints $Aborted with no
+# trailing newline).
+FILE_UNWIND_CASES = [
+    # General::nomem is an uncaught system exception: Throw::sysexc, stop
+    ('Print[1]; Quiet[Check[SetPrecision[1, 10^15], "caught"]]; Print[2]\n'
+     'Print[3]\n', b"1\n", b"Throw::sysexc"),
+    # CheckAbort does not catch it
+    ('Print[1]\nPrint[CheckAbort[SetPrecision[1, 10^15], "caught"]]\nPrint[2]\n',
+     b"1\n", b"Throw::sysexc"),
+    # Catch[..., _SystemException] does, and the script goes on
+    ('Print[1]\nPrint[Catch[SetPrecision[1, 10^15], _SystemException, (#1 &)]]\n'
+     'Print[2]\n', b"1\nSystemException[MemoryAllocationFailure]\n2\n", b"General::nomem"),
+    # an uncaught Throw ends the script
+    ('Print[1]\nThrow[7]\nPrint[2]\n', b"1\n", b"Throw::nocatch"),
+    # Abort[] ends it with $Aborted, even mid-line
+    ('Print[1]; Abort[]; Print[2]\nPrint[3]\n', b"1\n$Aborted\n", None),
+    # caught unwinds and a TimeConstrained that answers do not
+    ('Print[CheckAbort[Abort[], "c"]]\nPrint[TimeConstrained[While[True], 0.2, "tc"]]\n'
+     'Print[Catch[Throw[5]]]\nPrint[MemoryConstrained[Table[i, {i, 10^7}], 10^5, "mf"]]\n'
+     'Print["end"]\n', b"c\ntc\n5\nmf\nend\n", None),
+]
+
+
+@case
+def file_unwinds_end_script(tmp):
+    home = os.path.join(tmp, "home")
+    os.makedirs(home)
+    env = base_env(home)
+    for i, (script, want_out, want_err) in enumerate(FILE_UNWIND_CASES):
+        path = os.path.join(tmp, "unwind%d.m" % i)
+        with open(path, "w") as f:
+            f.write(script)
+        rc, out, err = run_capture(["-file", path], env)
+        check(rc == 0, "case %d: exit status %d" % (i, rc))
+        check(normalise(out) == want_out,
+              "case %d: stdout %r, want %r" % (i, out, want_out))
+        if want_err is not None:
+            check(want_err in err, "case %d: stderr %r lacks %r" % (i, err, want_err))
+
+
+# The pipe protocol answers each request on its own: an unwind ends that
+# request only.
+@case
+def pipe_unwinds_end_request(tmp):
+    import json
+    home = os.path.join(tmp, "home")
+    os.makedirs(home)
+    reqs = ["SetPrecision[1, 10^15]", "Throw[7]", "Abort[]", "1 + 1"]
+    text = "".join(json.dumps({"id": i + 1, "expr": e}) + "\n" for i, e in enumerate(reqs))
+    rc, out, err = run_capture([], base_env(home), text.encode())
+    payload = {}
+    for line in out.decode().replace("\r\n", "\n").splitlines():
+        if line.startswith("{"):
+            rec = json.loads(line)
+            if rec.get("type") == "expr":
+                payload[rec["id"]] = rec["payload"]
+    want = {1: 'SystemException["MemoryAllocationFailure"]', 2: "Hold[Throw[7]]",
+            3: "$Aborted", 4: "2"}
+    check(payload == want, "pipe payloads %r, want %r (stdout %r)" % (payload, want, out))
+
+
 @case
 def smoke_interactive(tmp):
     s = new_session(tmp)

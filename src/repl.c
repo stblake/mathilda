@@ -1342,17 +1342,25 @@ static int run_script_file(const char* path) {
         /* evaluate() borrows its argument and returns a new tree; both are
          * ours to free. The result is discarded: a script speaks via
          * Print[], not via echoed values. */
-        (void)eval_take_top_abort();   /* clear any stale flag */
+        (void)eval_take_top_abort();   /* clear any stale flags */
+        (void)eval_take_top_throw();
         Expr* evaluated = evaluate(parsed);
         mth_block_graveyard_flush();   /* top-level boundary: nothing in flight */
         expr_free(evaluated);
         expr_free(parsed);
+        /* The reference runs a whole -file script as ONE evaluation, so
+         * anything that unwinds to its top level ends the script, not just
+         * the statement: an abort (Abort[], General::stack) prints $Aborted;
+         * an uncaught Throw (Throw::nocatch) or system exception
+         * (General::nomem, then Throw::sysexc) prints nothing more.  A
+         * TimeConstrained / MemoryConstrained that answers its failexpr, or
+         * a CheckAbort / Catch that takes the unwind, does not end it. */
+        bool top_throw = eval_take_top_throw();
         if (eval_take_top_abort()) {
-            /* Abort[] reached the top level: the script ends here, with
-             * $Aborted shown as the result. */
             printf("$Aborted\n");
             break;
         }
+        if (top_throw) break;
         if (mth_quit_requested()) {
             /* Quit[n] ends the script here, with exit status n. */
             status = mth_quit_status();

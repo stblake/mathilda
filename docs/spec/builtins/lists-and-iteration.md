@@ -60,8 +60,8 @@ Out[4]= {f[x, x], f[x, y], f[x, z], f[y, x], f[y, y], f[y, z], f[z, x], f[z, y],
 **Size limits (review 2, C6/H5).** The answer's size (`m^k` tuples of length `k`,
 or the product of the operand lengths) is computed with overflow-checked arithmetic
 before anything is built. A result no memory can hold -- `Tuples[{1, 2}, 40]`,
-`Tuples[{1, 2}, 2^63 - 1]` -- aborts with `General::nomem` (`$Aborted`, catchable by
-`CheckAbort`) instead of running until killed or overflowing `size_t`.
+`Tuples[{1, 2}, 2^63 - 1]` -- ends with `General::nomem` and the memory `SystemException` (catchable by
+`Catch[expr, _SystemException]`; see control-flow.md) instead of running until killed or overflowing `size_t`.
 
 ## Permutations
 Generates a list of all possible permutations of the elements in `list`.
@@ -474,7 +474,7 @@ Generates an array by applying a function to indices.
   threshold that is a rectangular block of uniformly exact or uniformly inexact
   machine numbers is returned as a [packed list](packed-arrays.md): an ordinary `List` held as a
   dense buffer, distinguishable only by `NDArrayQ`. Offered after building, not written directly:
-- Dimensions no machine can hold (`Array[f, 10^15]`) emit `General::nomem` and abort (`$Aborted`) (audit Array#1).
+- Dimensions no machine can hold (`Array[f, 10^15]`) emit `General::nomem` and throw the memory `SystemException` (audit Array#1).
 `Array` evaluates `f[i]` per leaf with no advance knowledge of the result type.
 
 ## ConstantArray
@@ -517,7 +517,7 @@ dimensions. Attributes: `Protected`.
   integer or a list of them) from the elements of `list` in row-major order.
 - `ArrayReshape[list, dims, padding]`: use the given padding scheme when `list`
   has too few elements.
-- Dimensions no machine can hold emit `General::nomem` and abort (`$Aborted`), on the List and the packed path alike (the Array#1 class).
+- Dimensions no machine can hold emit `General::nomem` and throw the memory `SystemException`, on the List and the packed path alike (the Array#1 class).
 
 Only a `List` is an array: `ArrayReshape[f[a, b, c, d], {2, 2}]` is
 `ArrayReshape::list`, unevaluated.
@@ -551,7 +551,7 @@ Attributes: `Protected`. Options: `InterpolationOrder -> 1`.
 - `ArrayPad[array, {{m1, n1}, {m2, n2}, ...}]`: per-level amounts; `{mi}` means
   `{mi, mi}`, and a negative amount removes elements from that side.
 - `ArrayPad[array, amounts, padding]`: fill with the given padding.
-- A padded size no machine can hold (`ArrayPad[{1}, 10^15]`, and likewise `PadLeft[{1}, 10^15]` / `PadRight`) emits `General::nomem` and aborts (`$Aborted`); amounts at `-2^63` no longer overflow (audit PadLeft#1).
+- A padded size no machine can hold (`ArrayPad[{1}, 10^15]`, and likewise `PadLeft[{1}, 10^15]` / `PadRight`) emits `General::nomem` and throws the memory `SystemException`; amounts at `-2^63` no longer overflow (audit PadLeft#1).
 - A per-level spec deeper than the array (its rectangular depth) gives
   `ArrayPad::depth` and stays unevaluated; it used to read the missing levels
   as pure padding and erase the data (audit ArrayPad#1).
@@ -593,7 +593,7 @@ call unevaluated. `UnitVector[]` and an options-only call
 (`UnitVector[WorkingPrecision -> MachinePrecision]`) report `UnitVector::argt`;
 a non-option argument beyond the required ones reports `UnitVector::nonopt`. A
 length the machine cannot hold (`UnitVector[10^15, 1]`) emits `General::nomem`
-and aborts (`$Aborted`, catchable by `CheckAbort`) instead of attempting the
+and throws the memory `SystemException` (catchable by `Catch[expr, _SystemException]`) instead of attempting the
 allocation (audit UnitVector#1, v0.6708).
 
 ```

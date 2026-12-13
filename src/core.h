@@ -177,6 +177,14 @@ void tc_install_alloc_guard(void);
  * reported) instead of aborting the process.  Transparent to the timeout of an
  * enclosing TimeConstrained. */
 Expr* tc_evaluate_fault_guarded(Expr* body, bool* faulted);
+/* evaluate(body) (borrowed) under a fault recovery point, the fault turned
+ * into the in-flight value it stands for once reported: General::nomem into
+ * the system-exception Throw (mth_nomem_exception), General::stack and
+ * FLINT::exc into the Abort[] sentinel.  For the constructs that must see a
+ * fault raised anywhere inside their body -- the top level, CheckAbort, and a
+ * Catch whose form matches SystemException[...] -- since the jump would
+ * otherwise carry it straight past them to the innermost enclosing frame. */
+Expr* tc_evaluate_unwinding_faults(Expr* body);
 /* The stack-overflow backstop (stack_guard.h) owns SIGSEGV and SIGBUS.  A
  * module that wants to run on a fatal one of those (the status line restoring
  * the terminal) registers `fatal` here instead of installing its own handler,

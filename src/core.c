@@ -7155,8 +7155,9 @@ static char tc_fault_msg[512];
  * default one prints "GMP memory exhausted" and calls abort() -- killing the
  * kernel for one over-large request (N[Pi, 10^14], a power of a few GB more
  * than the machine has).  Instead, on the main thread inside a recovery
- * region, unwind there exactly as a FLINT exception does: the evaluation ends
- * with General::nomem and $Aborted, and the kernel lives.  The jump is
+ * region, unwind there exactly as a FLINT exception does: General::nomem is
+ * issued, the frame turns the fault into the reference's system exception
+ * (tc_fault_sentinel), and the kernel lives.  The jump is
  * synchronous (the allocator itself called us; malloc has returned, so no
  * allocator lock is held).  A failed realloc leaves the old block owned by the
  * object being resized, so that object stays consistent; what the abandoned
@@ -7760,6 +7761,25 @@ Expr* tc_evaluate_fault_guarded(Expr* body, bool* faulted) {
     return NULL;
 }
 
+/* The in-flight value a fault becomes once its frame has landed and
+ * tc_fault_report has issued its message: an exhausted allocation is the
+ * reference's system exception (General::nomem is not an abort: CheckAbort
+ * lets it pass, Catch[expr, _SystemException] catches it); a stack overflow or
+ * a FLINT exception is an abort, which CheckAbort catches. */
+static Expr* tc_fault_sentinel(void) {
+    if (tc_fault_kind == TC_FAULT_NOMEM) return mth_nomem_exception();
+    return expr_new_function(expr_new_symbol(SYM_Abort), NULL, 0);
+}
+
+/* See core.h. */
+Expr* tc_evaluate_unwinding_faults(Expr* body) {
+    bool faulted = false;
+    Expr* r = tc_evaluate_fault_guarded(body, &faulted);
+    if (r) return r;
+    if (faulted) return tc_fault_sentinel();
+    return expr_new_symbol(SYM_DollarAborted);
+}
+
 /* Returns:
  *   +1  success, *out_seconds is a finite, possibly zero, possibly
  *       negative numeric time budget.
@@ -8000,6 +8020,10 @@ static Expr* tc_constrained(Expr* res, const char* head, bool cpu) {
      * not falsely "$RecursionLimit exceeded". */
     if (jumped) eval_reset_recursion_depth(saved_depth);
 
+    /* An exhausted allocation is not TimeConstrained's to answer: the
+     * system exception goes on to an enclosing Catch (or the top level), as
+     * in the reference. */
+    if (faulted && tc_fault_kind == TC_FAULT_NOMEM && tripped != me) return tc_fault_sentinel();
     if (tripped == me || faulted || (jumped && tripped < 0)) {
         /* Our timeout (or a fault inside the body): consume the abort and
          * answer failexpr, evaluated after the frame is gone -- under the

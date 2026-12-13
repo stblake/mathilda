@@ -378,8 +378,9 @@ once (`N[Pi, 99999999999999]`, 41 TB per number) aborts with `General::nomem`; s
 does `SetPrecision[x, p]`. A number literal with such a precision
 (``1`99999999999999``) is a syntax error. Each used to abort the process with "GMP
 memory exhausted". Independently, a GMP / MPFR / FLINT allocation that fails at run
-time now ends the evaluation with `General::nomem` and `$Aborted` (through the same
-recovery point as a FLINT exception) instead of `abort()`.
+time now ends the evaluation with `General::nomem` and the memory `SystemException`
+(through the same recovery point as a FLINT exception) instead of `abort()`; see
+control-flow.md, Catch / Throw.
 
 ## Overflow, Underflow
 

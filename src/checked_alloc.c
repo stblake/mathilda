@@ -83,16 +83,43 @@ void mth_nomem_message(void) {
                 "insufficient memory available to complete the computation.");
 }
 
+/* An open MemoryConstrained owns an allocation no memory can satisfy: any
+ * such request is over its budget too.  Trip it (its abort, not the
+ * exception, ends the body: MemoryConstrained[SetPrecision[1, 10^15], 10^6,
+ * "mf"] is "mf" in the reference, with no General::nomem).  False when no
+ * frame is open, or when an AbortProtect inside it defers the abort. */
+static bool nomem_owned_by_constraint(void) {
+    return g_mth_mem_active && !mth_mem_request(SIZE_MAX);
+}
+
+static Expr* nomem_throw(void) {
+    Expr* name = expr_new_string("MemoryAllocationFailure");
+    Expr* value = expr_new_function(expr_new_symbol(SYM_SystemException), &name, 1);
+    Expr* targs[2] = { expr_new_string("MemoryAllocationFailure"),
+                       expr_new_function(expr_new_symbol(SYM_List), NULL, 0) };
+    Expr* tag = expr_new_function(expr_new_symbol(SYM_SystemException), targs, 2);
+    Expr* thr[2] = { value, tag };
+    return expr_new_function(expr_new_symbol(SYM_Throw), thr, 2);
+}
+
+Expr* mth_nomem_exception(void) {
+    if (nomem_owned_by_constraint())
+        return expr_new_function(expr_new_symbol(SYM_Abort), NULL, 0);
+    return nomem_throw();
+}
+
 Expr* mth_nomem_abort(void) {
+    if (nomem_owned_by_constraint())
+        return expr_new_function(expr_new_symbol(SYM_Abort), NULL, 0);
     mth_nomem_message();
-    return expr_new_function(expr_new_symbol(SYM_Abort), NULL, 0);
+    return nomem_throw();
 }
 
 static void* alloc_n(int64_t count, size_t elsize, bool zero) {
     size_t bytes = 0;
     void* p;
     if (!mth_alloc_ok(count, elsize, &bytes)) {
-        mth_nomem_message();
+        if (!nomem_owned_by_constraint()) mth_nomem_message();
         return NULL;
     }
     if (bytes == 0) bytes = 1;

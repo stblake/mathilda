@@ -5,12 +5,12 @@
  * the buffer was under-allocated (SIGBUS), or the request ran for minutes.
  * Checked, an impossible size aborts at once with General::nomem. */
 static void test_random_image_huge_size(void) {
-    audit_chk("RandomImage#1", "Quiet[CheckAbort[RandomImage[1, {2^40, 2^40}], aborted]]", "aborted");
+    audit_chk("RandomImage#1", "Quiet[Catch[RandomImage[1, {2^40, 2^40}], _SystemException, aborted &]]", "aborted");
     audit_chk("RandomImage#1",
-              "Quiet[Check[CheckAbort[RandomImage[1, {4611686018427387904, 4}], 0], fired, General::nomem]]",
+              "Quiet[Check[Catch[RandomImage[1, {4611686018427387904, 4}], _SystemException], fired, General::nomem]]",
               "fired");
     audit_chk("RandomImage#1",
-              "Quiet[CheckAbort[RandomImage[1, {2^31, 2^31}, ColorSpace -> \"RGB\"], aborted]]", "aborted");
+              "Quiet[Catch[RandomImage[1, {2^31, 2^31}, ColorSpace -> \"RGB\"], _SystemException, aborted &]]", "aborted");
     audit_chk("RandomImage#1", "ImageDimensions[RandomImage[1, {4, 3}]]", "{4, 3}");
     audit_chk("RandomImage#1", "ImageDimensions[RandomImage[2, 5]]", "{5, 5}");
 }

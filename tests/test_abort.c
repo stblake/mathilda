@@ -10,8 +10,11 @@
 #include "test_utils.h"
 #include "symtab.h"
 #include "core.h"
+#include "stack_guard.h"
 
+#include <gmp.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -225,9 +228,109 @@ static void test_timeconstrained_abort(void) {
     assert_eval_eq("CheckAbort[Abort[], \"ab\"]", "\"ab\"", 0);
 }
 
+/* Test-only heads that raise the kernel's two jump-based faults on demand,
+ * deterministically (a real stack overflow depends on the build's stack):
+ * TestStackFault[] takes the General::stack unwind, TestAllocFault[] asks the
+ * guarded GMP allocator for more than any machine has, so it fails and takes
+ * the General::nomem unwind. */
+static Expr* builtin_test_stack_fault(Expr* res) {
+    (void)res;
+    mth_stack_exhausted();
+    return NULL;   /* reached only with no recovery frame live */
+}
+
+static Expr* builtin_test_alloc_fault(Expr* res) {
+    (void)res;
+    void* (*alloc)(size_t) = NULL;
+    mp_get_memory_functions(&alloc, NULL, NULL);
+    void* p = alloc((size_t)1 << 62);   /* unwinds; never returns NULL */
+    free(p);
+    return NULL;
+}
+
+/* General::nomem is the reference's system exception, not an abort: a
+ * Throw[SystemException["MemoryAllocationFailure"], SystemException[...]]
+ * that Catch[expr, _SystemException] takes and CheckAbort, Check,
+ * AbortProtect, TimeConstrained and a one-argument Catch let pass (each
+ * expected value is the reference's, from wolframscript).  Up-front size
+ * checks (SetPrecision, Table, Tuples) and a failed GMP allocation (the jump)
+ * behave alike. */
+static void test_nomem_is_a_system_exception(void) {
+    const char* nomem[] = { "SetPrecision[1, 10^15]", "Table[1, {10^12}]",
+                            "Tuples[{1, 2}, 40]", "TestAllocFault[]" };
+    char src[512];
+    for (size_t i = 0; i < sizeof nomem / sizeof nomem[0]; i++) {
+        const char* e = nomem[i];
+        snprintf(src, sizeof src, "Quiet[Catch[%s, _SystemException, List]]", e);
+        assert_eval_eq(src, "{SystemException[\"MemoryAllocationFailure\"], "
+                            "SystemException[\"MemoryAllocationFailure\", {}]}", 0);
+        snprintf(src, sizeof src, "Quiet[Catch[CheckAbort[%s, \"c\"], _SystemException, (#1 &)]]", e);
+        assert_eval_eq(src, "SystemException[\"MemoryAllocationFailure\"]", 0);
+        snprintf(src, sizeof src, "Quiet[Catch[TimeConstrained[%s, 100, \"tf\"], _SystemException, (#1 &)]]", e);
+        assert_eval_eq(src, "SystemException[\"MemoryAllocationFailure\"]", 0);
+        snprintf(src, sizeof src, "Quiet[Catch[Check[%s, \"chk\"], _SystemException, (#1 &)]]", e);
+        assert_eval_eq(src, "SystemException[\"MemoryAllocationFailure\"]", 0);
+        snprintf(src, sizeof src, "Quiet[Catch[Catch[%s], _, \"outer\" &]]", e);
+        assert_eval_eq(src, "\"outer\"", 0);
+        /* uncaught: Throw::sysexc, and the value is the exception */
+        snprintf(src, sizeof src, "Quiet[%s]", e);
+        assert_eval_eq(src, "SystemException[\"MemoryAllocationFailure\"]", 0);
+        /* the message is still General::nomem, which Check sees */
+        snprintf(src, sizeof src, "Quiet[Check[Catch[%s, _SystemException], \"fired\", General::nomem]]", e);
+        assert_eval_eq(src, "\"fired\"", 0);
+    }
+    /* nothing after the failure runs: not the rest of a list, not the rest of
+     * an AbortProtect body */
+    assert_eval_eq("sx = {}; Quiet[Catch[{SetPrecision[1, 10^15], AppendTo[sx, 1]}, _SystemException, 0 &]]; sx",
+                   "{}", 0);
+    assert_eval_eq("sx = {}; Quiet[Catch[AbortProtect[TestAllocFault[]; AppendTo[sx, 1]], _SystemException, 0 &]]; sx",
+                   "{}", 0);
+    /* a one-argument Catch passes every SystemException-tagged throw on */
+    assert_eval_eq("Quiet[Catch[Catch[Throw[1, SystemException[\"X\"]]], _SystemException]]", "1", 0);
+    assert_eval_eq("Catch[Throw[1, SystemException[\"X\"]], _SystemException]", "1", 0);
+    /* a MemoryConstrained owns the failure: its failexpr, no message */
+    assert_eval_eq("Check[MemoryConstrained[SetPrecision[1, 10^15], 10^6, \"mf\"], \"msg\"]", "\"mf\"", 0);
+    /* the session is intact */
+    assert_eval_eq("CheckAbort[Abort[], \"ab\"]", "\"ab\"", 0);
+    assert_eval_eq("Check[1/0, chk]", "chk", 0);
+}
+
+/* A stack overflow (General::stack) is an abort: CheckAbort catches it, even
+ * though the unwind jumps instead of returning; Catch does not. */
+static void test_stack_fault_is_an_abort(void) {
+    assert_eval_eq("Quiet[CheckAbort[TestStackFault[], \"c\"]]", "\"c\"", 0);
+    assert_eval_eq("Quiet[CheckAbort[{1, f[TestStackFault[]]}; 2, \"c\"]]", "\"c\"", 0);
+    assert_eval_eq("Quiet[CheckAbort[Catch[TestStackFault[], _], \"c\"]]", "\"c\"", 0);
+    assert_eval_eq("Quiet[TestStackFault[]]", "$Aborted", 0);
+    assert_eval_eq("Check[CheckAbort[TestStackFault[], \"c\"], \"chk\", General::stack]", "\"chk\"", 0);
+    /* scoping inside is restored, and the session goes on */
+    assert_eval_eq("sy = 1; {Quiet[CheckAbort[Block[{sy = 2}, TestStackFault[]], sy]], sy}", "{1, 1}", 0);
+    assert_eval_eq("CheckAbort[CheckAbort[TestStackFault[], \"in\"]; 9, \"out\"]", "9", 0);
+    assert_eval_eq("1 + 1", "2", 0);
+}
+
+/* Get stops at a Throw as it stops at an abort, and passes it on (the
+ * reference: nothing after the Throw runs). */
+static void test_get_stops_at_throw(void) {
+    char path[128], src[512];
+    snprintf(path, sizeof path, "/tmp/Mathilda_throw_%d.m", (int)getpid());
+    FILE* fp = fopen(path, "w");
+    ASSERT(fp != NULL);
+    fputs("gtA = 1;\nThrow[3];\ngtB = 2;\n", fp);
+    fclose(fp);
+    snprintf(src, sizeof src, "{Catch[Get[\"%s\"]], gtA, gtB}", path);
+    assert_eval_eq(src, "{3, 1, gtB}", 0);
+    unlink(path);
+}
+
 int main(void) {
     symtab_init();
     core_init();
+    symtab_add_builtin("TestStackFault", builtin_test_stack_fault);
+    symtab_add_builtin("TestAllocFault", builtin_test_alloc_fault);
+    TEST(test_nomem_is_a_system_exception);
+    TEST(test_stack_fault_is_an_abort);
+    TEST(test_get_stops_at_throw);
     TEST(test_basic);
     TEST(test_through_constructs);
     TEST(test_not_caught_by_others);

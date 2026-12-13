@@ -773,6 +773,7 @@ const char* SYM_Temporary = NULL;
 const char* SYM_Terms = NULL;
 const char* SYM_Thread = NULL;
 const char* SYM_Throw = NULL;
+const char* SYM_SystemException = NULL;
 const char* SYM_Catch = NULL;
 const char* SYM_Goto = NULL;
 const char* SYM_Label = NULL;
@@ -2061,6 +2062,7 @@ void sym_names_init(void) {
     SYM_Terms                      = intern_symbol("Terms");
     SYM_Thread                     = intern_symbol("Thread");
     SYM_Throw                      = intern_symbol("Throw");
+    SYM_SystemException            = intern_symbol("SystemException");
     SYM_Catch                      = intern_symbol("Catch");
     SYM_Goto                       = intern_symbol("Goto");
     SYM_Label                      = intern_symbol("Label");

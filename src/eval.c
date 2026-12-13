@@ -1046,6 +1046,22 @@ bool eval_take_top_abort(void) {
     return a;
 }
 
+/* Set when an uncaught Throw reaches the top level (see eval_take_top_throw). */
+static bool g_top_throw = false;
+
+bool eval_take_top_throw(void) {
+    bool t = g_top_throw;
+    g_top_throw = false;
+    return t;
+}
+
+bool eval_is_system_exception_throw(const Expr* e) {
+    if (!eval_is_inflight_throw(e) || e->data.function.arg_count < 2) return false;
+    const Expr* tag = e->data.function.args[1];
+    return tag->type == EXPR_FUNCTION && tag->data.function.head->type == EXPR_SYMBOL &&
+           tag->data.function.head->data.symbol.name == SYM_SystemException;
+}
+
 bool eval_is_inflight_goto(const Expr* e) {
     return e && e->type == EXPR_FUNCTION &&
            e->data.function.head->type == EXPR_SYMBOL &&
@@ -5414,6 +5430,17 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
  * $RecursionLimit/$IterationLimit (there is no Message[] builtin). Takes
  * ownership of `thr`. */
 static Expr* eval_report_uncaught_throw(Expr* thr) {
+    g_top_throw = true;
+    if (eval_is_system_exception_throw(thr)) {
+        /* A system exception (General::nomem's) has its own message, and the
+         * input's value is the exception itself, as in the reference. */
+        mth_message("Throw", "sysexc",
+                    "Uncaught SystemException returned to top level. "
+                    "Can be caught with Catch[\xe2\x80\xa6, _SystemException].");
+        Expr* v = expr_copy(thr->data.function.args[0]);
+        expr_free(thr);
+        return v;
+    }
     char* s = expr_to_string(thr);
     mth_message("Throw", "nocatch", "Uncaught %s returned to top level.", s ? s : "Throw[...]");
     free(s);
@@ -5498,11 +5525,15 @@ Expr* evaluate(Expr* e) {
     if (eval_recursion_depth == 0 && !g_fault_guard_active && e) {
         mth_message_new_calculation();      /* General::stop counts restart */
         g_fault_guard_active = true;
-        bool faulted = false;
-        Expr* g = tc_evaluate_fault_guarded(e, &faulted);
+        Expr* g = tc_evaluate_unwinding_faults(e);
         g_fault_guard_active = false;
-        if (g) return g;
-        return expr_new_symbol(SYM_DollarAborted);
+        /* A completed evaluation was reported by evaluate_core; a fault
+         * comes back as the in-flight value it stands for (General::nomem's
+         * system exception, General::stack's abort), reported here like any
+         * other that reaches the top level -- so a -file script stops at it
+         * exactly as it stops at an uncaught Throw or Abort[]. */
+        if (eval_is_inflight_unwind(g)) g = eval_report_uncaught(g);
+        return g;
     }
     Expr* r = evaluate_core(e);
     /* Module locals that escaped and have since been dropped are reclaimed

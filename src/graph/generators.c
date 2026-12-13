@@ -125,7 +125,7 @@ Expr* graph_generator_with_options(Expr* res, size_t max_pos,
     }
 
     Expr** pa = mth_malloc_n((int64_t)npos, sizeof(Expr*));
-    if (!pa) return mth_nomem_abort();
+    if (!pa) return mth_nomem_exception();
     for (size_t i = 0; i < npos; i++) pa[i] = expr_copy(res->data.function.args[i]);
     Expr* sub = expr_new_function(expr_copy(res->data.function.head), pa, npos);
     free(pa);
@@ -142,7 +142,7 @@ Expr* graph_generator_with_options(Expr* res, size_t max_pos,
     const Expr* edges = g->data.function.args[1];
     size_t ne = edges->data.function.arg_count;
     Expr** ea = mth_malloc_n((int64_t)(ne ? ne : 1), sizeof(Expr*));
-    if (!ea) { expr_free(g); return mth_nomem_abort(); }
+    if (!ea) { expr_free(g); return mth_nomem_exception(); }
     for (size_t k = 0; k < ne; k++) {
         const Expr* e = edges->data.function.args[k];
         const char* kind = graph_edge_kind(e);
@@ -164,7 +164,7 @@ Expr* graph_generator_with_options(Expr* res, size_t max_pos,
 
     size_t gargc = 2 + nkeep, gi = 0;
     Expr** ga = mth_malloc_n((int64_t)gargc, sizeof(Expr*));
-    if (!ga) { expr_free(elist); expr_free(g); return mth_nomem_abort(); }
+    if (!ga) { expr_free(elist); expr_free(g); return mth_nomem_exception(); }
     ga[gi++] = expr_copy(g->data.function.args[0]);
     ga[gi++] = elist;
     for (size_t i = npos; i < argc; i++) {
@@ -186,7 +186,7 @@ Expr* builtin_complete_graph(Expr* res) {
     int64_t ne = (n < 2) ? 0 : n * (n - 1) / 2;     /* n <= 1e8: no overflow */
     if (!family_fits(n, ne)) return NULL;
     Expr **verts, **edges;
-    if (!family_alloc(n, ne, &verts, &edges)) return mth_nomem_abort();
+    if (!family_alloc(n, ne, &verts, &edges)) return mth_nomem_exception();
     int64_t k = 0;
     for (int64_t i = 1; i <= n; i++)
         for (int64_t j = i + 1; j <= n; j++)
@@ -203,7 +203,7 @@ static Expr* cycle_graph_core(Expr* res, int directed) {
     int64_t ne = (n >= 3) ? n : (n >= 2 ? 1 : 0);
     if (!family_fits(n, ne)) return NULL;
     Expr **verts, **edges;
-    if (!family_alloc(n, ne, &verts, &edges)) return mth_nomem_abort();
+    if (!family_alloc(n, ne, &verts, &edges)) return mth_nomem_exception();
     int64_t k = 0;
     for (int64_t i = 1; i < n; i++) edges[k++] = undirected_edge(i, i + 1);
     if (n >= 3) edges[k++] = undirected_edge(n, 1);
@@ -239,7 +239,7 @@ static Expr* path_graph_core(Expr* res, int directed) {
     int64_t ne = (n > 0) ? n - 1 : 0;
     if (!family_fits(n, ne)) return NULL;
     Expr **verts, **edges;
-    if (!family_alloc(n, ne, &verts, &edges)) return mth_nomem_abort();
+    if (!family_alloc(n, ne, &verts, &edges)) return mth_nomem_exception();
     for (int64_t i = 1; i < n; i++) edges[i - 1] = undirected_edge(i, i + 1);
     return make_graph(verts, (size_t)n, edges, (size_t)ne);
 }
@@ -253,7 +253,7 @@ static Expr* star_graph_core(Expr* res, int directed) {
     int64_t ne = (n > 0) ? n - 1 : 0;
     if (!family_fits(n, ne)) return NULL;
     Expr **verts, **edges;
-    if (!family_alloc(n, ne, &verts, &edges)) return mth_nomem_abort();
+    if (!family_alloc(n, ne, &verts, &edges)) return mth_nomem_exception();
     for (int64_t i = 2; i <= n; i++) edges[i - 2] = undirected_edge(1, i);
     return make_graph(verts, (size_t)n, edges, (size_t)ne);
 }
@@ -358,7 +358,7 @@ static Expr* bernoulli_random_graph(const Expr* dist) {
     int64_t maxe = n < 2 ? 0 : n * (n - 1) / 2;
     if (n > GEN_FAMILY_MAX_VERTICES || !family_fits(n, maxe)) return NULL;
     Expr** es = mth_malloc_n(maxe > 0 ? maxe : 1, sizeof(Expr*));
-    if (!es) return mth_nomem_abort();
+    if (!es) return mth_nomem_exception();
     size_t m = 0;
     for (int64_t i = 1; i <= n; i++)
         for (int64_t j = i + 1; j <= n; j++)

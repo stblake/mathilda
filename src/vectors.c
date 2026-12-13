@@ -232,7 +232,7 @@ Expr* builtin_unit_vector(Expr* res) {
 
     /* Build the length-n list: 1 at position k, 0 elsewhere. */
     Expr** cells = mth_malloc_n(n, sizeof(Expr*));
-    if (!cells) return expr_new_function(expr_new_symbol(SYM_Abort), NULL, 0);
+    if (!cells) return mth_nomem_exception();   /* General::nomem already issued */
     for (int64_t i = 0; i < n; i++) {
         cells[i] = uv_component(i == k - 1, mode, bits);
     }

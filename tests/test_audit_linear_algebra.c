@@ -26,13 +26,13 @@ static void test_fit_general_norm(void) {
 /* Builtin-audit regressions: linear algebra (review/issues/; tests/test_audit.h). */
 #include "test_audit.h"
 
-/* An impossible size aborts with General::nomem: CheckAbort sees the abort and
- * Check sees the (routed) message. */
+/* An impossible size ends with General::nomem and the reference system exception
+ * (Catch[expr, _SystemException] takes it), and Check sees the (routed) message. */
 static void nomem_chk(const char* id, const char* expr) {
     char buf[512];
-    snprintf(buf, sizeof buf, "Quiet[CheckAbort[%s, aborted]]", expr);
+    snprintf(buf, sizeof buf, "Quiet[Catch[%s, _SystemException, aborted &]]", expr);
     audit_chk(id, buf, "aborted");
-    snprintf(buf, sizeof buf, "Quiet[Check[CheckAbort[%s, 0], fired, General::nomem]]", expr);
+    snprintf(buf, sizeof buf, "Quiet[Check[Catch[%s, _SystemException], fired, General::nomem]]", expr);
     audit_chk(id, buf, "fired");
 }
 

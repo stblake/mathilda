@@ -6,10 +6,10 @@
  * through.  The grid is checked first: past memory aborts with General::nomem. */
 static void test_plot3d_huge_plot_points(void) {
     audit_chk("Plot3D#1",
-              "Quiet[CheckAbort[Head[Plot3D[x + y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 2^32]], aborted]]",
+              "Quiet[Catch[Head[Plot3D[x + y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 2^32]], _SystemException, aborted &]]",
               "aborted");
     audit_chk("Plot3D#1",
-              "Quiet[Check[CheckAbort[Plot3D[x + y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 2^31], 0], "
+              "Quiet[Check[Catch[Plot3D[x + y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 2^31], _SystemException], "
               "fired, General::nomem]]",
               "fired");
     audit_chk("Plot3D#1", "Head[Plot3D[x + y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 10]]", "Graphics3D");
@@ -255,7 +255,7 @@ static void test_wave5_complexplot(void) {
 /* ContourPlot, DensityPlot, VectorPlot option handling. */
 static void test_wave5_field_plots(void) {
     audit_chk("ContourPlot#2", "Length[Cases[ContourPlot[x+y,{x,0,1},{y,0,1},Contours->{}],_Line,Infinity]]", "0");
-    audit_chk("DensityPlot#2", "CheckAbort[DensityPlot[x,{x,0,1},{y,0,1},PlotPoints->2^32+2], \"aborted\"]", "\"aborted\"");
+    audit_chk("DensityPlot#2", "Catch[DensityPlot[x,{x,0,1},{y,0,1},PlotPoints->2^32+2], _SystemException, \"aborted\" &]", "\"aborted\"");
     audit_chk("DensityPlot#3", "Cases[DensityPlot[z,{x,0,1},{y,0,1},PlotPoints->2,PlotLegends->Automatic], _$StreamColorBar, Infinity]",
               "{$StreamColorBar[0.0, 1.0, Automatic]}");
     audit_true("DensityPlot#4", "Min[Cases[DensityPlot[x,{x,-1,1},{y,-1,1},PlotPoints->2,ScalingFunctions->\"Log\"], Rectangle[a_, b_] :> Min[a, b], Infinity]] > -10");
@@ -283,7 +283,7 @@ static void test_wave5_charts(void) {
     audit_chk("BarChart#8", "Head[BarChart[<|\"a\" -> 1, \"b\" -> 2|>]]", "Graphics");
     audit_chk("BarChart#8", "Cases[BarChart[<|\"a\" -> 1, \"b\" -> 2|>], Rectangle[_, {_, h_}] :> h, Infinity]", "{1.0, 2.0}");
     audit_true("BarChart#8", "(List @@ First[Cases[BarChart[<|\"a\" -> 1, \"b\" -> 2|>], _$BarChartLabels, Infinity]])[[All, 2]] === {\"a\", \"b\"}");
-    audit_chk("Histogram#4", "CheckAbort[Histogram[{1,2,3,4}, 2^32+2], \"aborted\"]", "\"aborted\"");
+    audit_chk("Histogram#4", "Catch[Histogram[{1,2,3,4}, 2^32+2], _SystemException, \"aborted\" &]", "\"aborted\"");
     audit_chk("Histogram#5", "Length[Union[Cases[Histogram[{1,2,3,4,5,6,7,8}], _RGBColor, Infinity]]]", "1");
 }
 

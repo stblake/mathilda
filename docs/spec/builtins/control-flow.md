@@ -786,6 +786,39 @@ numeric loop never reaches.
 
 **Wave 5 G8.** `Throw[]` and `Throw` with more than three arguments are `Throw::argb` and stay unevaluated.
 
+**System exceptions (`General::nomem`).** A computation that runs out of
+memory -- a size checked up front (`Table[1, {10^12}]`, `Tuples[{1, 2}, 40]`,
+`N[Pi, 10^14]`, `SetPrecision[1, 10^15]`) or a GMP/MPFR/FLINT allocation that
+fails mid-computation -- issues `General::nomem` and then throws
+`Throw[SystemException["MemoryAllocationFailure"], SystemException["MemoryAllocationFailure", {}]]`,
+as the reference does. It is a `Throw`, not an abort:
+- `Catch[expr, _SystemException]` (or any form matching the tag, such as `_`)
+  catches it; `Catch[expr, _SystemException, f]` gives
+  `f[SystemException["MemoryAllocationFailure"], tag]`. Such a `Catch` runs its
+  body under a fault recovery point, so it also catches a failure raised deep
+  inside a C allocation.
+- A one-argument `Catch` does not catch a `SystemException`-tagged throw, even
+  one the user threw: `Catch[Throw[1, SystemException["X"]]]` is uncaught.
+- `CheckAbort`, `Check`, `Quiet`, `AbortProtect` and `TimeConstrained` let it
+  pass (`TimeConstrained` does not answer its failexpr). Inside a
+  `MemoryConstrained` the frame is tripped instead, with no message:
+  `MemoryConstrained[SetPrecision[1, 10^15], 10^6, "mf"]` is `"mf"`.
+- Uncaught at the top level it is `Throw::sysexc`, and the input's value is
+  `SystemException["MemoryAllocationFailure"]`. A `-file` script stops there.
+
+**Uncaught unwinds and `-file` scripts.** The reference runs a whole
+`wolframscript -file` script as one evaluation, so an uncaught `Throw`, an
+uncaught system exception and an abort all end the script, not just the
+statement; a `TimeConstrained` or `MemoryConstrained` that answers its failexpr,
+or a `CheckAbort`/`Catch` that takes the unwind, does not. Mathilda's `-file`
+does the same: `Throw::nocatch` / `Throw::sysexc` are printed and the script
+stops (an abort also prints `$Aborted`). `Get` stops reading at an abort or a
+`Throw` and passes it on (`Catch[Get["f"]]` of a file holding `Throw[3]` is
+`3`). The interactive REPL and the pipe protocol evaluate each input
+separately: an unwind ends that input only (`Hold[Throw[7]]`,
+`SystemException["MemoryAllocationFailure"]`, `$Aborted`), and the session
+carries on.
+
 ## Abort / CheckAbort / AbortProtect / $Aborted
 
 An `Abort[]` (or `Throw`) raised by an `NIntegrate` integrand unwinds the `NIntegrate` call; it is not taken as a non-numeric sample (audit Abort#1).
@@ -798,9 +831,18 @@ An `Abort[]` (or `Throw`) raised by an `NIntegrate` integrand unwinds the `NInte
     `$Aborted` and stops.
   - `Get` stops reading and passes the abort on, so the statement containing
     `Get` aborts too. `ToExpression`'s statements stop as well.
+  - `General::stack` and `FLINT::exc` end the evaluation the same way: at the
+    top level the result is `$Aborted`, and a `-file` script stops.
 - `CheckAbort[expr, failexpr]` gives `expr`'s value, or `failexpr` if an abort
   occurs inside it. Scoping inside `expr` is unwound before `failexpr` runs. A
-  `Throw` passes through unchanged. `HoldAll`.
+  `Throw` passes through unchanged, and so does the `General::nomem` system
+  exception (see Catch / Throw above): `CheckAbort[SetPrecision[1, 10^15], c]`
+  is uncaught, as in the reference. `HoldAll`.
+  - The kernel's own aborts are aborts here: a stack overflow
+    (`General::stack`) or a FLINT exception (`FLINT::exc`) anywhere inside
+    `expr` gives `failexpr`. `CheckAbort` runs `expr` under a fault recovery
+    point for that, since those unwinds jump rather than return. (The reference
+    has no such abort: its kernel exits on a stack overflow.)
   - `failexpr` is abort-protected, as in the reference: an abort raised while it
     runs (an `Abort[]`, Ctrl-C, a timeout or a memory overrun) waits until it
     ends and then propagates.

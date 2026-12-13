@@ -1682,7 +1682,13 @@ Expr* builtin_checkabort(Expr* res) {
     bool saved_pending = g_abort_pending;
     g_abort_protect_depth = 0;
     g_abort_pending = false;
-    Expr* r = evaluate(res->data.function.args[0]);
+    /* Under a fault recovery point: a stack overflow (General::stack) or a
+     * FLINT exception deep inside the body is an abort, and this is where it
+     * is caught -- the unwind would otherwise jump straight past us to the
+     * innermost enclosing frame.  An exhausted allocation comes back as the
+     * system exception, which is not an abort and passes on (the reference:
+     * CheckAbort[SetPrecision[1, 10^15], c] is Throw::sysexc, not c). */
+    Expr* r = tc_evaluate_unwinding_faults(res->data.function.args[0]);
     /* An Abort[] raised in the body whose sentinel some callee swallowed (a
      * numeric solver that saw a non-numeric objective and gave up) still
      * left the sticky abort flag set (builtin_abort): it counts as caught. */
@@ -1742,7 +1748,25 @@ Expr* builtin_catch(Expr* res) {
     size_t argc = res->data.function.arg_count;
     if (argc < 1 || argc > 3) return NULL;
 
-    Expr* result = evaluate(res->data.function.args[0]);   /* HoldFirst body */
+    /* A Catch whose form could take a system exception (_SystemException,
+     * _, ...) runs its body under a fault recovery point: General::nomem
+     * raised by an exhausted allocation deep inside the body is then caught
+     * here as the Throw it stands for, instead of the unwind jumping past.
+     * The probe is one match against a fixed tag, skipped for an atomic form
+     * (Catch[expr, "tag"], the common case), which cannot match it. */
+    bool catches_sysexc = false;
+    if (argc >= 2 && res->data.function.args[1]->type == EXPR_FUNCTION) {
+        Expr* targs[2] = { expr_new_string("MemoryAllocationFailure"),
+                           expr_new_function(expr_new_symbol(SYM_List), NULL, 0) };
+        Expr* probe = expr_new_function(expr_new_symbol(SYM_SystemException), targs, 2);
+        MatchEnv* env = env_new();
+        catches_sysexc = match(probe, res->data.function.args[1], env);
+        env_free(env);
+        expr_free(probe);
+    }
+    Expr* result = catches_sysexc
+        ? tc_evaluate_unwinding_faults(res->data.function.args[0])
+        : evaluate(res->data.function.args[0]);            /* HoldFirst body */
 
     if (!eval_is_inflight_throw(result))
         return result;   /* no throw -> Catch yields the evaluated body */
@@ -1751,8 +1775,11 @@ Expr* builtin_catch(Expr* res) {
     Expr* value = result->data.function.args[0];
     Expr* tag   = (targc >= 2) ? result->data.function.args[1] : NULL;
 
-    /* 1-arg Catch catches ANY throw; tag/handler are irrelevant. */
+    /* 1-arg Catch catches any throw but a system exception (the reference:
+     * Catch[Throw[1, SystemException["X"]]] is Throw::sysexc, uncaught);
+     * tag/handler are irrelevant. */
     if (argc == 1) {
+        if (eval_is_system_exception_throw(result)) return result;
         eval_unwind_consumed();
         Expr* out = expr_copy(value);
         expr_free(result);
