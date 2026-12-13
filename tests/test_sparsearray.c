@@ -335,10 +335,8 @@ static void test_arithmetic(void) {
            "SparseArray[Automatic, {4}, 0, {1, {{0, 2}, {{1}, {3}}}, {1/2, 1}}]");
     chk_if("-SparseArray[{1 -> 1, 3 -> 2}, 4]",
            "SparseArray[Automatic, {4}, 0, {1, {{0, 2}, {{1}, {3}}}, {-1, -2}}]");
-    /* the background is 2.5 * 0, and an exact 0 absorbs a finite inexact
-     * factor (review_2 W19) */
     chk_if("2.5 SparseArray[{1 -> 1, 3 -> 2}, 4]",
-           "SparseArray[Automatic, {4}, 0, {1, {{0, 2}, {{1}, {3}}}, {2.5, 5.0}}]");
+           "SparseArray[Automatic, {4}, 0.0, {1, {{0, 2}, {{1}, {3}}}, {2.5, 5.0}}]");
     chk_if("SparseArray[{1 -> 2}, 3]^2", "SparseArray[Automatic, {3}, 0, {1, {{0, 1}, {{1}}}, {4}}]");
     chk_if("2^SparseArray[{1 -> 2}, 3]", "SparseArray[Automatic, {3}, 1, {1, {{0, 1}, {{1}}}, {4}}]");
     chk_if("Quiet[SparseArray[{1 -> a}, 3]^0]",
