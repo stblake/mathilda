@@ -1142,6 +1142,13 @@ Exponentiation.
   `ComplexInfinity` (`Power::infy`); a zero real part is `Indeterminate`
   (`Power::indet`). These stayed unevaluated until 2026-11-28. An undecided
   sign keeps the power.
+- An infinite base (`Infinity`, `-Infinity`, `ComplexInfinity`) to a complex
+  power `a + b I` is read the same way: `|r^(a + b I)| = r^a` while the phase
+  `b Log[r]` winds, so it is `ComplexInfinity` for `a > 0`, `0` for `a < 0`
+  and `Indeterminate` (`Infinity::indet`) for `a == 0`: `Infinity^I` is
+  `Indeterminate` (it stayed unevaluated). `(-Infinity)^Infinity` is
+  `ComplexInfinity` and `(-Infinity)^-Infinity` is `0`. `Infinity^Infinity`
+  remains `ComplexInfinity`, the documented table.
 - A finite numeric base to `Infinity` / `-Infinity` is decided by the
   certified sign of `|b| - 1` (`b^-Infinity` is `(1/b)^Infinity`): `0` inside
   the unit circle, `Infinity` for a positive real base outside it and

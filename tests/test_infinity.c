@@ -137,6 +137,18 @@ static void test_power_infinity_inf_exponent(void) {
     check_full("Infinity ^ (-Infinity)", "0");
 }
 
+/* review_2 W16: an infinite base to a complex power a + b I: |r^z| = r^a
+ * while the phase b Log[r] winds, so Indeterminate on a == 0. */
+static void test_power_infinity_complex_exponent(void) {
+    check_full("Infinity ^ I", "Indeterminate");
+    check_full("Infinity ^ (2 I)", "Indeterminate");
+    check_full("Infinity ^ (1 + I)", "ComplexInfinity");
+    check_full("Infinity ^ (-1 + I)", "0");
+    check_full("ComplexInfinity ^ I", "Indeterminate");
+    check_full("(-Infinity) ^ Infinity", "ComplexInfinity");
+    check_full("(-Infinity) ^ (-Infinity)", "0");
+}
+
 static void test_power_zero_to_infinity(void) {
     /* 0^Infinity = 0; 0^-Infinity = ComplexInfinity (with msg);
      * 0^ComplexInfinity = Indeterminate (with msg). */
@@ -197,6 +209,7 @@ int main(void) {
     TEST(test_power_infinity_to_zero);
     TEST(test_power_infinity_inf_exponent);
     TEST(test_power_zero_to_infinity);
+    TEST(test_power_infinity_complex_exponent);
     TEST(test_power_infinity_finite_exponent);
     TEST(test_power_indeterminate);
 

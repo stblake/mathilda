@@ -1558,6 +1558,38 @@ Expr* builtin_power(Expr* res) {
             if (es < 0) return expr_new_integer(0);
         }
 
+        /* (-Infinity)^Infinity: the modulus grows without bound while the
+         * phase y Pi winds, so the limit is ComplexInfinity; the reciprocal
+         * (-Infinity)^-Infinity tends to 0. */
+        if (b_ninf) {
+            if (e_inf)  return expr_new_symbol(SYM_ComplexInfinity);
+            if (e_ninf) return expr_new_integer(0);
+        }
+
+        /* An infinite base to a complex power a + b I (b != 0):
+         * |r^(a + b I)| = r^a while the phase b Log[r] winds forever, so it
+         * is ComplexInfinity for a > 0, 0 for a < 0, and for a == 0 it stays
+         * on the unit circle without converging -- Indeterminate
+         * (Infinity^I). The same reading as 0^(I b) below. */
+        if (base_is_inf) {
+            Expr *ere, *eim;
+            if (is_complex(exp, &ere, &eim)) {
+                int rs = expr_numeric_sign(ere);
+                if (rs > 0) return expr_new_symbol(SYM_ComplexInfinity);
+                if (rs < 0) return expr_new_integer(0);
+                if ((ere->type == EXPR_INTEGER && ere->data.integer == 0) ||
+                    (ere->type == EXPR_REAL && ere->data.real == 0.0)) {
+                    char* bs = expr_to_string(base);
+                    char* es = expr_to_string(exp);
+                    mth_message_gated(g_arith_warnings_muted, "Infinity", "indet",
+                            "Indeterminate expression %s^%s encountered.",
+                            bs ? bs : "", es ? es : "");
+                    free(bs); free(es);
+                    return expr_new_symbol(SYM_Indeterminate);
+                }
+            }
+        }
+
         if (b_cinf) {
             if (e_inf)  return expr_new_symbol(SYM_ComplexInfinity);
             if (e_ninf) return expr_new_integer(0);
