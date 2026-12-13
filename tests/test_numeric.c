@@ -986,7 +986,7 @@ static void test_n_guard_bits_display(void) {
  * side effect of `If[...] == 2`. */
 static void test_n_does_not_evaluate_held_arguments(void) {
     assert_eval_eq("ClearAll[nhc, y]; nhc = 0; N[If[y == 2, nhc++, y + 1]]",
-                   "If[y == 2.0, Increment[nhc], y + 1.0]", 0);
+                   "If[y == 2.0, nhc++, y + 1.0]", 0);
     assert_eval_eq("nhc", "0", 0);
     assert_eval_eq("nhc = 0; If[y == 2, nhc++, y + 1] == 2; nhc", "0", 0);
     /* 0 -> 1 -> 2 -> 0 (nhc 1) -> 1 -> 2 -> 1 (nhc 2): only real visits count. */
