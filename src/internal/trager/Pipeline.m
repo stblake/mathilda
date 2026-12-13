@@ -1229,6 +1229,20 @@ xPowerReduce[f_, x_Symbol] := Catch[
       {k, {6, 5, 4, 3, 2}}];
     None], "xpow"];
 
+shiftedPowerReduce::usage = "shiftedPowerReduce[f, x] is {k, g, u, c} when f(x) = (x + c)^(k-1) g((x + c)^k) (xPowerReduce after the shift x -> x - c), so that Integrate[f, x] = G((x + c)^k)/k with G' = g: c = 0 is xPowerReduce itself; otherwise c is read from the first radicand R of degree n >= 2 (the shift removing its x^(n-1) term, c = R_(n-1)/(n R_n), the only shift under which R can become a polynomial in x^k), and is taken only when R(x - c) is a polynomial in x^k for some k >= 2. None otherwise. An exact identity for all complex x (x -> x + c and u = (x + c)^k are entire).";
+shiftedPowerReduce[f_, x_Symbol] := Module[{red = xPowerReduce[f, x], R, n, c, Rs, ks},
+  If[red =!= None, Return[Append[red, 0], Module]];
+  R = SelectFirst[Numerator[Together[First[#]]] & /@ radicalPowers[f, x], PolynomialQ[#, x] && Exponent[#, x] >= 2 &, None];
+  If[R === None, Return[None, Module]];
+  R = Expand[R]; n = Exponent[R, x];
+  c = Coefficient[R, x, n - 1]/(n Coefficient[R, x, n]);
+  If[c === 0 || !FreeQ[c, x], Return[None, Module]];
+  Rs = Expand[R /. x -> x - c];
+  ks = Flatten[Position[CoefficientList[Rs, x], e_ /; e =!= 0, {1}, Heads -> False]] - 1;
+  If[GCD @@ ks < 2, Return[None, Module]];
+  red = xPowerReduce[ExpandAll[f /. x -> x - c], x];
+  If[red === None, None, Append[red, c]]];
+
 tragerIntegrateBody::usage = "tragerIntegrateBody[f, x, method] is the body of TragerIntegrate: it throws instead of returning failure lists.";
 tragerIntegrateBody[f_, x_Symbol, method_String] := Block[{tragerBodyIntegrand = f},
   tragerVerboseNest["integrand",
@@ -1240,12 +1254,25 @@ tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
   (* u = x^k: integrate g(u) and substitute back, when f = x^(k-1) g(x^k); the
      reduced integrand has a radical of lower degree, or one radical where f
      looked like several.  On failure the normal path runs. *)
-  With[{red = xPowerReduce[f, x]},
+  (* u = (x + c)^k when the radicands are polynomials in (x + c)^k
+     (shiftedPowerReduce): ((x + 1)^2 + 1)^(1/k)/(x + 1) is (u + 1)^(1/k)/(2 u)
+     with u = (x + 1)^2, a rational curve, where Y^k = (x + 1)^2 + 1 has genus
+     about k/2 (C03: k = 10 took 143 s with a 4068-leaf answer, k = 13 and 20
+     no answer) *)
+  With[{red = shiftedPowerReduce[f, x]},
     If[red =!= None,
-      tragerVerbose[1, "route: u = x^k (xPowerReduce)", "k" -> red[[1]], "integrand in u" -> red[[2]]];
+      tragerVerbose[1, "route: u = (x + c)^k (xPowerReduce)", "k" -> red[[1]], "c" -> red[[4]], "integrand in u" -> red[[2]]];
       With[{r = catchTrager[tragerIntegrateBody[red[[2]], red[[3]], method]]},
         If[!tragerFailQ[r],
-          With[{F = (r /. red[[3]] -> x^red[[1]])/red[[1]]},   (* no Together: it can merge radicals across branches *)
+          (* no Together: it can merge radicals across branches.  After a
+             shift the radicands are expanded back, the integrand's own
+             spelling (Sqrt[x^2 + 2 x + 2], not Sqrt[1 + (1 + x)^2]) *)
+          (* (the rules carry the expanded radicands as values: a RootSum's
+             Function body is held, where an Expand on the right of :> would
+             stay unevaluated) *)
+          With[{F = If[red[[4]] === 0, #, # /. ((# -> Expand[#]) & /@ DeleteDuplicates[
+                      Cases[#, Power[b_, _Rational] /; !FreeQ[b, x] && PolynomialQ[b, x] :> b, {0, Infinity}]])] &[
+                      (r /. red[[3]] -> (x + red[[4]])^red[[1]])/red[[1]]]},
             If[antiderivativeQ[f, F, x], Return[F, Module]]]]]]];
   (* every radical a power of ONE radicand linear in x, with at least two
      different radicals ((x - 2)^(1/2) and (x - 2)^(1/3)): the curve

@@ -100,18 +100,13 @@ afMultMatrix[F_Association, B_Association, a_List] :=
 afNorm::usage = "afNorm[F, B, a] is the norm of a from K(x)(Y) to K(x): the determinant of its multiplication matrix.";
 afNorm[F_Association, B_Association, a_List] := rc[F, Det[afMultMatrix[F, B, a]]];
 
-afInverse::usage = "afInverse[B, a] is 1/a over Q: the solution c of c.M = e_0 with M the multiplication matrix of a (the ring is a field since Y^m - G is irreducible).";
-afInverse[B_Association, a_List] := Module[{M = afMultMatrix[baseField[], B, a], L, P, det, adj1},
-  (* c . M = e_0 means c is the first row of M^(-1).  Clear denominators   *)
-  (* (M = P/L, P polynomial) and use the cofactors of P: the first row of  *)
-  (* P^(-1) is (C_11, ..., C_m1)/det P.  This avoids LinearSolve over Q(x), *)
-  (* which stalled for m >= 4 on rational coordinates.                     *)
-  L = PolynomialLCM @@ Join[{1}, Denominator[Together[#]] & /@ Flatten[M]];
-  P = Map[Expand[Together[# L]] &, M, {2}];
-  det = Expand[Det[P]];
-  If[det === 0, throwInternal["afInverseZeroDivisor"]];
-  adj1 = If[B["m"] === 1, {1}, Table[(-1)^(1 + j) Det[Drop[P, {j}, {1}]], {j, B["m"]}]];
-  Together[# L/det] & /@ adj1];
+afInverse::usage = "afInverse[B, a] is 1/a over the base field (the ring is a field since Y^m - G is irreducible): rationalElementInverse, the first row of the adjugate of the multiplication matrix of the denominator-cleared a over its determinant, or the closed form of a two-term element on a radical record (radicalBinomialInverse).";
+(* the inverse by rationalElementInverse (the FLINT determinant/adjugate
+   kernel on the denominator-cleared element).  A symbolic Det of the m x m
+   multiplication matrix and its m minors over Q(x) took 29 s on the dense
+   orbit generator of (x + 1)^(1/10)/x and grows factorially in m (C03) *)
+afInverse[B_Association, a_List] := If[afZeroQ[baseField[], a], throwInternal["afInverseZeroDivisor"],
+  rationalElementInverse[baseField[], B, a]];
 
 afPolynomialQ::usage = "afPolynomialQ[F, a] is True when every coordinate of a is a polynomial in x (a is integral over K[x]): its denominator involves no symbol other than the scalars of F (fieldScalarSymbols; the symbols of a rational function field fieldFn are constants here).";
 afPolynomialQ[F_Association, a_List] := AllTrue[a, fieldScalarQ[F, Denominator[rc[F, #]]] &];

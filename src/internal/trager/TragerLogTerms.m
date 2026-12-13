@@ -137,8 +137,38 @@ combineGenerator[F_Association, B_Association, terms_List] := Module[{U = afOne[
     {t0, terms}, {e, {t0[[1]]}}, {u, {t0[[2]]}}];
   {{1, U}}];
 
+radicalBinomialInverse::usage = "radicalBinomialInverse[F, B, u] is 1/u in closed form when B is a radical record (Y^m = G, w_i = Y^i/d_i) and u = a + b Y^j has at most two nonzero coordinates, one of them the constant w_0: with g = gcd(j, m) and L = m/g, u Sum_{i<L} a^(L-1-i) (-b Y^j)^i = a^L - (-b)^L G^(j/g), each Y^(j i) written Y^(j i mod m) G^Floor[j i/m]. None for any other element (the caller takes the adjugate).";
+(* The commonest logand on a radical curve, Y - gamma in some frame.  The
+   adjugate of its m x m multiplication matrix is O(m^3) ring operations over
+   K[x] (2.8-3.8 s an inverse at m = 50 over Q(zeta_25), 20 such in the exact
+   residual of (x + 1)^(1/50)/x: C03); this is L products. *)
+radicalBinomialInverse[F_Association, B_Association, u_List] := Module[
+  {m = B["m"], nz, j, a, b, g, L, Nn, out, k, pa, pb, inv},
+  If[generalCurveQ[B] || Length[u] =!= m || m < 2, Return[None, Module]];
+  nz = Flatten[Position[u, c_ /; !rcZeroQ[F, c], {1}, Heads -> False]] - 1;
+  If[nz === {} || nz[[1]] =!= 0 || Length[nz] > 2, Return[None, Module]];
+  a = rc[F, u[[1]]/B["d"][[1]]];
+  If[Length[nz] === 1, Return[PadRight[{rc[F, 1/a]}, m], Module]];
+  j = nz[[2]];
+  b = rc[F, u[[j + 1]]/B["d"][[j + 1]]];
+  g = GCD[j, m]; L = m/g;
+  (* the powers one step at a time, each reduced (a literal (-b)^50 over a
+     degree-20 field expanded to degree 950 in the generator first: 6.7 s),
+     and 1/N formed once (its norm), not once per coordinate *)
+  pa = NestList[rc[F, # a] &, 1, L]; pb = NestList[rc[F, -# b] &, 1, L];
+  Nn = rc[F, pa[[L + 1]] - pb[[L + 1]] B["G"]^(j/g)];
+  If[rcZeroQ[F, Nn], Return[None, Module]];
+  inv = rc[F, 1/Nn];
+  out = Table[0, {m}];
+  Do[k = Mod[j i, m];
+    out[[k + 1]] = rc[F, B["d"][[k + 1]] pa[[L - i]] pb[[i + 1]] B["G"]^Quotient[j i, m] inv],
+    {i, 0, L - 1}];
+  out];
+
 rationalElementInverse::usage = "rationalElementInverse[F, B, u] is 1/u for an element with rational coordinates over F: u = P/d with P polynomial and d over the prime field, so 1/u = d adj(P)/Norm(P) (elementInverse).";
-rationalElementInverse[F_Association, B_Association, u_List] := Module[{d, P, inv},
+rationalElementInverse[F_Association, B_Association, u_List] := Module[{d, P, inv, bi},
+  bi = radicalBinomialInverse[F, B, u];
+  If[bi =!= None, Return[bi, Module]];
   d = Fold[PolynomialLCM, 1, Denominator[rc[F, #]] & /@ u];
   P = kc[F, Together[# d]] & /@ u;
   inv = elementInverse[F, B, P];
@@ -153,7 +183,17 @@ tragerOrbitLogTerms[ctx0_Association, sym_] := Module[
   (* the symmetrised orbit divisor (residueSymmetry) *)
   If[TrueQ[sym], msym = residueSymmetry[ctx["R"], Z]; rad = Times @@ (First /@ FactorInteger[msym])];
   facs = tragerMonic[#, Z] & /@ (First /@ Select[tragerFactorList[ctx["R"]], !FreeQ[#[[1]], Z] &]);
-  groups = If[TrueQ[tragerOption["ScaledOrbits"]], orbitScaleGroups[facs, Z], {#, {{1, #}}} & /@ facs];
+  (* the scaled grouping exists for positive genus, where Delta(gamma) and
+     Delta(3 gamma) can each have infinite order while their combination is
+     torsion.  In genus 0 every degree-0 divisor is principal, so each factor
+     alone succeeds -- and its generator is sparse (Y - gamma), where the
+     grouped divisor Delta(gamma) - Delta(-gamma) has the generator
+     (Y - gamma)/(Y + gamma), DENSE in the integral basis once 1/(Y + gamma)
+     is cleared: on (x + 1)^(1/10)/x it carried all ten coordinates, and the
+     exact residual and the presentation ground on it for over a minute (C03:
+     every index n whose residue factors pair up as q(Z), q(-Z), n = 10, 12,
+     20, ...) *)
+  groups = If[TrueQ[tragerOption["ScaledOrbits"]] && ctx0["genus"] =!= 0, orbitScaleGroups[facs, Z], {#, {{1, #}}} & /@ facs];
   Do[
     If[!failed,
       Module[{qm = grp[[1]], cs = grp[[2, All, 1]], K, gamma, gs, octx, kappas, L, bs, spec, scale, Nq, r},

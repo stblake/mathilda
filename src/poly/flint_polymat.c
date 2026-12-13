@@ -1219,6 +1219,44 @@ static int pm_det_adjugate_special(gr_poly_t det, PmMat* Adj, const PmMat* M, Pm
     return ok;
 }
 
+/* det and adjugate over a ring K[x] the specialised matrices do not cover
+ * (a number field, Q(params), GF(q)) by fraction-free elimination: det by
+ * gr_mat_det, then A X = den Id by FFLU (X / den = A^(-1)), and adj =
+ * X det / den, an exact division since X det = adj den.  O(n^3) ring
+ * operations where the cofactor expansion takes n^2 minor determinants: the
+ * 20 x 20 multiplication matrix of a two-term element over Q(i)[x] (Trager's
+ * residual check on (x + 1)^(1/20)/x, C03) went from 4.5 s to milliseconds.
+ * Returns 0 -- the caller then expands cofactors -- on a singular matrix or
+ * any operation the ring declines; det and adj are unique, so the answer is
+ * the same either way. */
+/* Below this size the cofactor expansion is the faster route: on dense random
+ * matrices over Q(zeta_12)[x], 20 calls took 0.03 s (cofactor) against 0.05 s
+ * (FFLU) at n = 3 and 0.12 s against 0.23 s at n = 4, while at n = 6 it was
+ * 2.9 s against 1.3 s and at n = 8 22.5 s against 6.4 s. */
+#define PM_ADJ_FFLU_MIN 5
+static int pm_adjugate_fflu(gr_mat_t adj, gr_poly_t det, const gr_mat_t A, gr_ctx_t Rx, gr_ctx_t K) {
+    slong n = A->r;
+    if (n < 2 || A->c != n) return 0;
+    int st = gr_mat_det(det, A, Rx);
+    if (st != GR_SUCCESS || gr_poly_is_zero(det, K) != T_FALSE) return 0;
+    gr_mat_t I, X;
+    gr_poly_t den, t;
+    gr_mat_init(I, n, n, Rx); gr_mat_init(X, n, n, Rx);
+    gr_poly_init(den, K); gr_poly_init(t, K);
+    st |= gr_mat_one(I, Rx);
+    if (st == GR_SUCCESS) st |= gr_mat_nonsingular_solve_den_fflu(X, den, A, I, Rx);
+    if (st == GR_SUCCESS && gr_poly_is_zero(den, K) != T_FALSE) st = GR_UNABLE;
+    for (slong i = 0; i < n && st == GR_SUCCESS; i++)
+        for (slong j = 0; j < n && st == GR_SUCCESS; j++) {
+            st |= gr_poly_mul(t, (const gr_poly_struct*)gr_mat_entry_srcptr(X, i, j, Rx), det, K);
+            if (st == GR_SUCCESS)
+                st |= gr_poly_divexact((gr_poly_struct*)gr_mat_entry_ptr(adj, i, j, Rx), t, den, K);
+        }
+    gr_poly_clear(den, K); gr_poly_clear(t, K);
+    gr_mat_clear(I, Rx); gr_mat_clear(X, Rx);
+    return st == GR_SUCCESS;
+}
+
 /* FLINT`PolynomialDetAdjugate[M, x, opts] -> {det, adj} (adj . M = det Id). */
 static Expr* builtin_flint_polynomialdetadjugate(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 2) return NULL;
@@ -1260,7 +1298,7 @@ static Expr* builtin_flint_polynomialdetadjugate(Expr* res) {
             if (n == 1) {
                 st |= gr_poly_set(det, PM_AT(&M, 0, 0), F.K);
                 st |= gr_poly_one((gr_poly_struct*)gr_mat_entry_ptr(adj, 0, 0, Rx), F.K);
-            } else {
+            } else if (st != GR_SUCCESS || n < PM_ADJ_FFLU_MIN || !pm_adjugate_fflu(adj, det, A, Rx, F.K)) {
                 st |= gr_mat_adjugate_cofactor(adj, det, A, Rx);
             }
             if (st == GR_SUCCESS) {

@@ -143,23 +143,21 @@ kauersTraceNF[ctx_Association, q_, p_] := Module[
       Together[(PadRight[CoefficientList[nd[[1]], Z], d] . tr)/nd[[2]]]],
     {i, B["m"]}]];
 
-logDerivativeNF::usage = "logDerivativeNF[K, B, P, Y] is P'/P as an element over K (coordinates with prime-field denominators) for P a POLYNOMIAL in x, Y and the field generator: the inverse of P is the first row of the adjugate of its multiplication matrix over its determinant, and that determinant is rationalised by its norm.";
-logDerivativeNF[K_Association, B_Association, P_, Y_Symbol] := Module[
-  {x = B["x"], pa, M, det, adj1, nrm, cof, pinv, dN, dD},
-  If[FreeQ[P, x] && FreeQ[P, Y], Return[afZero[B]]];
+logDerivativeNF::usage = "logDerivativeNF[K, B, P, Y] is P'/P as an element over K (coordinates with prime-field denominators) for P a POLYNOMIAL in x, Y and the field generator: P' times the inverse of P (rationalElementInverse: the first row of the adjugate of the multiplication matrix of the denominator-cleared P, by the FLINT kernel, over its determinant rationalised by its norm).";
+(* The inverse is rationalElementInverse's (elementInverse: FLINT`
+   PolynomialDetAdjugate on the denominator-cleared element, the exact
+   quotient of the norm taken on a POLYNOMIAL determinant).  It used to be a
+   symbolic Det of the multiplication matrix and m of its minors: harmless for
+   a sparse logand (Y - gamma), but an orbit generator from a Hermite form is
+   DENSE -- every coordinate nonzero -- and on (x + 1)^(1/10)/x the m = 10
+   determinant over Q(zeta_5)(x) never finished (C03: every radical of index
+   >= 10 whose residues form scaled orbits, gamma beside -gamma).  The
+   denominator is cleared first, as G-adv-t2 needs (schoolbook division of a
+   RATIONAL norm over a Gaussian residue field never terminated). *)
+logDerivativeNF[K_Association, B_Association, P_, Y_Symbol] := Module[{pa},
+  If[FreeQ[P, B["x"]] && FreeQ[P, Y], Return[afZero[B]]];
   pa = afFromY[K, B, P, Y];
-  M = afMultMatrix[K, B, pa];
-  (* det = dN/dD with dN, dD polynomials over K: 1/det = dD (Norm dN/dN)/Norm dN,
-     the exact quotient taken on the POLYNOMIAL numerator.  The integral basis
-     can give det a denominator ((1 + x)^2 for 1/((x^2 + I) Sqrt[x + 1])), and
-     schoolbook division of the rational Norm det over a Gaussian residue field
-     never terminated (G-adv-t2) *)
-  {dN, dD} = rcNumDen[K, Det[M]];
-  adj1 = If[B["m"] === 1, {1}, Table[kc[K, (-1)^(1 + j) Det[Drop[M, {j}, {1}]]], {j, B["m"]}]];
-  nrm = kNorm[K, dN];
-  cof = kExactQuo[K, nrm, dN, x];
-  pinv = rc[K, # dD cof/nrm] & /@ adj1;
-  afTimes[K, B, afD[K, B, pa], pinv]];
+  afTimes[K, B, afD[K, B, pa], rationalElementInverse[K, B, pa]]];
 
 kauersTraceRel::usage = "kauersTraceRel[ctx, q, p] is kauersTraceNF for a factor q whose coefficients carry algebraic constants (radicals, Root objects) while tragerAlgConstants is in use: Tr_{K/K0}(gamma p'/p) computed in the ABSOLUTE field K = K0(gamma) of fieldOfRoot (number-field kernels, a rational norm) and taken down to K0 = Q(constants) by relTrace. The log argument p, written relative to K0 (a polynomial in the root symbol Z, relToZ), is mapped to K by Z -> gamma and the constants' representations (fieldSubI). None when q has no algebraic constant, or the absolute field has no relative structure (the caller keeps the relative presentation).";
 kauersTraceRel[ctx_Association, q_, p_] := Module[

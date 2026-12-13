@@ -309,12 +309,37 @@ placeIdealAt[F_Association, B_Association, a_] := Module[{x = B["x"], m = B["m"]
   r0 = (s0 e - 1)/m;
   pi = ReplacePart[Table[0, {m}], s0 + 1 -> kExactQuo[F, B["d"][[s0 + 1]], kc[F, (x - a)^r0], x]];
   idealFromGenerators[F, B, {PadRight[{kc[F, x - a]}, m], pi}]];
+
+placeIdealTimes::usage = "placeIdealTimes[F, B, I, a, k] is the product I P^k of the fractional ideal I with the k-th power (any integer k) of the single totally ramified place P over x = a (placeIdealAt), in closed form: with k = q m + e, 0 <= e < m, P^k = (x - a)^q <x - a, pi^e> (pi the uniformiser of placeIdealAt), since P^m = (x - a) O and an ideal containing (x - a) O is the power of P given by its least order at P. One product of I with two generators (idealTimesGenerators), modulo the known determinant (x - a)^k of P^k.";
+(* The reference P^(-kappa) of an orbit divisor (specIdealX) was idealPower,
+   i.e. idealInverse: m^2 columns of multiplication matrices and their
+   Hermite form, then a full idealTimes -- 5-9 s per orbit at m = 30 on
+   (x + 1)^(1/30)/x (C03), growing like m^3. *)
+placeIdealTimes[F_Association, B_Association, I_Association, a_, k_Integer] := Module[
+  {x = B["x"], m = B["m"], q, e, mu, s0, r0, pi, xa, qp},
+  q = Floor[k/m]; e = k - q m; qp = Max[q, 0];
+  xa = kc[F, x - a];
+  If[e > 0,
+    mu = rootMultiplicity[F, B["G"], a, x];
+    If[mu === 0 || GCD[mu, m] =!= 1, throwInternal["placeIdealAtNotTotallyRamified"]];
+    s0 = SelectFirst[Range[1, m - 1], Mod[# mu - 1, m] === 0 &];
+    r0 = (s0 mu - 1)/m;
+    pi = ReplacePart[Table[0, {m}], s0 + 1 -> kExactQuo[F, B["d"][[s0 + 1]], kc[F, (x - a)^r0], x]]];
+  idealTimesGenerators[F, B, I,
+    {If[e > 0,
+       {PadRight[{kc[F, xa^(qp + 1)]}, m], kc[F, xa^qp #] & /@ afPower[F, B, pi, e]},
+       {PadRight[{kc[F, xa^qp]}, m]}],
+     kc[F, xa^Max[-q, 0]]},
+    kc[F, xa^(qp m + e)]]];
+placeIdealPower::usage = "placeIdealPower[F, B, a, k] is P^k, k any integer, for the single totally ramified place P over x = a: placeIdealTimes of the unit ideal (the same ideal as idealPower[F, B, placeIdealAt[F, B, a], k], in closed form).";
+placeIdealPower[F_Association, B_Association, a_, k_Integer] := placeIdealTimes[F, B, idealUnit[B], a, k];
+
 specIdealX[ctx_Association, spec_Association] := Module[
   {F = ctx["F"], B = ctx["B"], x, I, ref = spec["ref"], e},
   x = B["x"];
   I = specDivisorIdeal[F, B, spec, Identity, 1, ctx["N"], ctx["Ep"], ctx["Bp"]];
   If[ref =!= None && ref[[1]] === "Pinf" && ref[[2]] =!= 0,
-    I = idealTimes[F, B, I, idealPower[F, B, placeIdealAt[F, B, ctx["alpha"]], ref[[2]]]]];
+    I = placeIdealTimes[F, B, I, ctx["alpha"], ref[[2]]]];
   If[ref =!= None && ref[[1]] === "R0",
     e = ref[[3]];
     I = If[e >= 0,

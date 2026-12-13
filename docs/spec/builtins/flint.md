@@ -264,9 +264,16 @@ Over Q and GF(p) (v0.7042) it uses FLINT's
 specialised polynomial matrices (`fmpz_poly_mat`, `nmod_poly_mat`): the determinant
 by evaluation and interpolation, and the adjugate as `±Ainv` from the fraction-free
 inverse `Ainv/den` (`den = ±det`). Rational coefficients are cleared first (A = Az/D:
-det A = det Az / Dⁿ, adj A = adj Az / Dⁿ⁻¹). A singular matrix, and Q(θ), take the
-generic cofactor expansion. On the 8 × 8 multiplication matrix of a general curve
-this is 0.6 s instead of 3.3 s.
+det A = det Az / Dⁿ, adj A = adj Az / Dⁿ⁻¹). On the 8 × 8 multiplication matrix of a
+general curve this is 0.6 s instead of 3.3 s.
+
+Over the other rings, Q(θ)[x], Q(params)[x] and GF(q)[x] (unreleased: fix C03), it is
+fraction-free: the determinant, then `A X = den Id` by FFLU, then `adj = X det/den`, an
+exact division. That is O(n³) ring operations, where the cofactor expansion it replaces
+took n² minor determinants. On the 20 × 20 multiplication matrix of a two-term element
+over Q(i)[x] it is 0.1 s instead of 4.5 s. A singular matrix, or an operation the ring
+declines, takes the cofactor expansion. The determinant and the adjugate are unique, so
+the answer does not depend on the route.
 
 ```mathematica
 In[1]:= FLINT`PolynomialDetAdjugate[{{x^2 + 1, x}, {x, 1 + x}}, x]

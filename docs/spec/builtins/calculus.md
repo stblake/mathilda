@@ -4900,7 +4900,12 @@ integrand with no radical (a rational function, over Q or over a number field
 it used to decline. When `f = x^(k-1) g(x^k)` syntactically (k = 2..6), `g` is
 integrated in `u` and `G(x^k)/k` returned (v0.6095) -- an exact identity, valid for
 all complex x, that lowers the radical's degree or merges what looked like several
-radicals into one (ParallelMixedTower applies the same pre-pass). Every answer must satisfy
+radicals into one (ParallelMixedTower applies the same pre-pass). The same holds after a
+shift (unreleased: fix C03): when a radicand `R` of degree `n` becomes a polynomial in
+`x^k` under `x -> x - c`, `c = R_(n-1)/(n R_n)`, the integrand is reduced in
+`u = (x + c)^k` and the radicands of the answer are expanded back
+(`((x + 1)^2 + 1)^(1/13)/(x + 1)` is `(u + 1)^(1/13)/(2 u)`, a rational curve, where
+`Y^13 = (x + 1)^2 + 1` has genus 6). Every answer must satisfy
 `PossibleZeroQ[D[F, x] - f, Assumptions -> Element[x, Complexes]]` (v0.6093).
 
 **The log part over the field of one residue (unreleased: Trager minimal field).** When
@@ -4912,8 +4917,10 @@ factors become Log, ArcTan or ArcTanh over the quadratic field.
 - *Orbit divisors.* The plain divisor is `Delta(gamma) - kappa P`. For residues closed
   under the e-th roots of unity, e composite (`y^4 = G`: `gamma, I gamma, -gamma,
   -I gamma`), the symmetrised divisor `Sum_{d | rad e} (rad e/d) mu(d) Delta(Z^d -
-  gamma^d)` is used. Factors whose roots are rational multiples of each other are taken
-  together as one orbit class.
+  gamma^d)` is used. In positive genus, factors whose roots are rational multiples of
+  each other are taken together as one orbit class. In genus 0 each factor is taken
+  alone (unreleased: fix C03): every orbit divisor is principal there, and the grouped
+  divisor `Delta(gamma) - Delta(-gamma)` has a dense generator.
 - *Scope.* This applies over the constant field Q. With I, radical or Root constants the
   former order stays.
 - *Fallback.* Trager's Q-basis over the splitting field of the residue polynomial runs
@@ -4926,6 +4933,22 @@ factors become Log, ArcTan or ArcTanh over the quadratic field.
 - *Option.* `Trager`Private`tragerOption["MinimalFieldLogPart"] -> False` restores the
   former order. The derivation is in `docs/notes/TRAGER_PLAN.md`, "The minimal-field log
   part".
+
+**A single radical of large index (unreleased: fix C03).** `(x + 1)^(1/n)/x` timed out
+(60 s) for n = 10, 12, 14, 16-24, 26, 28-30, and `1/(x (x^12 + 1)^(1/12))`,
+`(x^2 + 1)^(1/50)/x` and `((x + 1)^2 + 1)^(1/k)/(x + 1)` (k = 10, 13, 20) did too, all in
+genus 0 or reducible to it. The cliff followed the divisors of n, not n: for even n the
+factors `q(Z)` and `q(-Z)` of `Z^n - 1` were grouped into one orbit, whose generator
+`(Y - gamma)/(Y + gamma)` is dense in the integral basis, and the exact residual inverted
+it by a symbolic determinant of its n x n multiplication matrix. Four changes, each where
+it lives: no scaled grouping in genus 0; inverses by `rationalElementInverse`, with a
+closed form for `a + b Y^j` on a radical curve and a fraction-free adjugate in the FLINT
+kernel over `K[x]` otherwise; the orbit's reference `P^(-kappa)` in closed form
+(`P^m = (x - a) O`) instead of an ideal inverse; the shifted `u = (x + c)^k` reduction
+above. Every n = 2..30 now answers in under 10 s of CPU time (n = 30: 9.7 s), the reduced
+families in 1-12 s. Each answer is still verified exactly by the residual in `K(x)(Y)`
+and by `PossibleZeroQ[D[F, x] - f]`. Tests: `test_trager_high_index` (push tier) and
+`test_trager_high_index_stress` (the full sweep, nightly).
 
 **Fast ideal and divisor arithmetic (v0.7065).**
 - *Reduced classes.* The class mod p of a divisor `Sum b_k Delta_k` with a large

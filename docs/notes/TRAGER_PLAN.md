@@ -615,7 +615,73 @@ unconditional: no search bound remains in the decision.
 
 **Costs.** A verdict can be slow. The known slow inputs are listed in the audit
 section ("Still without a verdict") and the p-adic section (first primes large because
-of residue fields). These are resources, not gaps.
+of residue fields). These are resources, not gaps. A cost that grows much faster than the
+problem is a defect, though, and is fixed where it lives: see "A single radical of large index"
+below (C03), where a genus-0 integrand timed out because of how the answer was represented.
+
+### A single radical of large index (unreleased: fix C03)
+
+The adversarial review found `(x + 1)^(1/n)/x` timing out at 60 s with Method -> "Trager"
+for n = 10, 12, 16, 20 and 30, while n = 11 took 0.6 s. All of these are genus 0. Every stage traced
+in under a second, and the stall came after "route: construction = Orbit". Measured at
+v0.7090 (60 s limit): n = 10, 12, 14 and 16-24, 26, 28-30 timed out, as did
+`(x^2 + 1)^(1/50)/x`, `1/(x (x^12 + 1)^(1/12))`, `1/(x (x^24 + 1)^(1/24))` and
+`((x + 1)^2 + 1)^(1/k)/(x + 1)` for k = 10, 13, 20.
+
+**Root cause.** The residue polynomial is `Z^n - 1`. For even n its cyclotomic factors pair
+up as `q(Z)` and `q(-Z)` (`Phi_5`, `Phi_10`; `Z - 1`, `Z + 1`), and `orbitScaleGroups`
+(Proposition 3 of the minimal-field log part) put each pair in one orbit class. The orbit divisor
+`Delta(gamma) - Delta(-gamma)` has the generator `(Y - gamma)/(Y + gamma)` in the shifted
+frame. Cleared of `1/(Y + gamma)`, that generator has all n coordinates nonzero. The exact
+residual (`kauersResidual`) then inverted it by a symbolic `Det` of its n x n multiplication
+matrix and n minors (`afInverse` over Q: 29 s at n = 10; `logDerivativeNF` over `Q(zeta_5)`:
+did not finish). The presentation pass then ground on a 1221-leaf answer. Odd n has no such
+pairs, which is why the cliff followed the divisors of n.
+
+**What changed.**
+1. *No scaled grouping in genus 0* (`tragerOrbitLogTerms`). The grouping exists for positive
+   genus, where `Delta(gamma)` and `Delta(3 gamma)` can each be of infinite order while their
+   combination is torsion. In genus 0 every degree-0 divisor is principal, so each factor
+   alone succeeds, and its generator is the sparse `Y - gamma`.
+2. *Inverses through `rationalElementInverse`* (`afInverse`, `logDerivativeNF`), the same
+   element inverse as the rest of the package, plus two kernels:
+   - `radicalBinomialInverse`: `a + b Y^j` on a radical record is inverted in closed form,
+     `u Sum_{i<L} a^(L-1-i) (-b Y^j)^i = a^L - (-b)^L G^(j/g)` with `L = m/g`,
+     `g = gcd(j, m)`. Its powers are reduced one step at a time, and `1/N` is formed once.
+     A literal `(-b)^50` over a degree-20 field had cost 6.7 s.
+   - `FLINT`PolynomialDetAdjugate` over a ring the specialised FLINT matrices do not cover
+     (`Q(theta)[x]`, `Q(params)[x]`, `GF(q)[x]`). It used to expand cofactors: n^2 minor
+     determinants. It now runs `pm_adjugate_fflu`: det, then `A X = den Id` by FFLU, then
+     `adj = X det/den`. That took 4.5 s down to 0.1 s on a 20 x 20 matrix over `Q(i)[x]`.
+3. *The reference `P^(-kappa)` in closed form* (`placeIdealTimes`). P is totally ramified,
+   so `P^m = (x - a) O` and `P^k = (x - a)^q <x - a, pi^e>` for `k = q m + e`. That is one
+   two-generator product of I, modulo the known determinant. It used to be `idealInverse`
+   (m^2 columns) followed by `idealTimes`, 5-9 s per orbit at m = 30.
+4. *`u = (x + c)^k` after a shift* (`shiftedPowerReduce`). The shift `c = R_(n-1)/(n R_n)`
+   that removes the radicand's subleading term is the only one under which `R` can become a
+   polynomial in `x^k`. `((x + 1)^2 + 1)^(1/13)/(x + 1)` becomes `(u + 1)^(1/13)/(2 u)`, a
+   rational curve; without the shift it is integrated as given, where `Y^13 = (x + 1)^2 + 1`
+   has genus 6. The radicands of the answer are expanded back to the integrand's spelling.
+
+**Timings** (CPU seconds; before: wall seconds at v0.7090, 60 s limit). In the before
+column, T is a timeout.
+
+| integrand | before | after |
+|---|---|---|
+| `(x+1)^(1/n)/x`, n = 2..9, 11, 13, 15, 25, 27 | 0.3-36 | 0.2-4.2 |
+| `(x+1)^(1/n)/x`, n = 10, 12, 14, 16-24, 26, 28, 29 | T | 0.9-6.3 |
+| `(x+1)^(1/30)/x` | T | 9.7 |
+| `(x^2+1)^(1/50)/x` | T | 11.7 |
+| `1/(x (x^12+1)^(1/12))` | T | 1.2 |
+| `1/(x (x^24+1)^(1/24))` | T | 6.0 |
+| `((x+1)^2+1)^(1/k)/(x+1)`, k = 10, 13, 20 | T | 1.6-4.4 |
+
+The certificate is unchanged. The residual `r - Sum (orbit log terms)` is still computed
+exactly in `K(x)(Y)`, and every answer still passes `PossibleZeroQ[D[F, x] - f]`.
+`test_trager_high_index` asserts an answer within 30 s of CPU time
+(`Internal`CPUTimeConstrained`, independent of load), verified exactly and to 25 digits at
+three complex points, for the review's cases. `test_trager_high_index_stress` (nightly)
+sweeps n = 2..30 and k = 2..20.
 
 ## Completeness audit (current)
 
@@ -2269,7 +2335,9 @@ another, `q_2(Z) = c^d q_1(Z/c)`, give residues `gamma` and `c gamma` in the sam
 `G-s11-sqrt-order3-006` has `176 Z^2 - 81` and `176 Z^2 - 9`, with residues `3 gamma` and
 `gamma`. Grouping such factors (`orbitScaleGroups`) and testing
 `Sum_j L c_j Delta(c_j gamma)`, with L the common denominator of the `c_j`, absorbs
-these relations (`tragerOption["ScaledOrbits"]`). On that case the answer went from a
+these relations (`tragerOption["ScaledOrbits"]`), in positive genus only: in genus 0 every
+orbit divisor is principal by itself, and the grouped divisor `Delta(gamma) - Delta(-gamma)`
+has a dense generator (C03, "A single radical of large index"). On that case the answer went from a
 degree-16 compositum (leaf 10795, 7 s) to one ArcTanh and one quartic `RootSum` (leaf 125,
 1 s; GeneralisedGoursat: leaf 314 over a degree-36 field).
 
