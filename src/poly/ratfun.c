@@ -2252,16 +2252,50 @@ static Expr* rf_apart_q(const fmpz_mpoly_t Nm, const fmpq_t Kc, RfApFac* F, slon
         fmpq_poly_pow(Pk + i, P + i, (ulong)F[i].k);
         fmpq_poly_mul(D, D, Pk + i);
     }
-    fmpq_poly_divrem(Qp, Rm, N, D);
+    /* The polynomial part only: the proper part's numerators are read off N
+     * modulo each P_i^k below (N = R mod D, so N = R mod P_i^k too). */
+    if (fmpq_poly_degree(N) >= fmpq_poly_degree(D)) fmpq_poly_div(Qp, N, D);
+
+    /* D = x^m + sg (sg = +-1), squarefree, split into cyclotomic factors (the
+     * shape rf_factor produces for 1/(x^m - 1)): every inverse below has a
+     * closed form.  From D = P_i m_i, D' = P_i' m_i mod P_i; and x^m = -sg
+     * mod P_i, so D' = m x^(m-1) = -sg m / x.  Hence
+     *     m_i^-1 = P_i' / D' = -sg x P_i' / m   (mod P_i),
+     * one multiplication and one remainder per factor, no extended gcd. */
+    slong dm = fmpq_poly_degree(D);
+    int binom = dm >= 1 && fmpz_is_one(fmpq_poly_denref(D)) &&
+                fmpz_is_one(D->coeffs + dm) && fmpz_is_pm1(D->coeffs + 0);
+    for (slong j = 1; j < dm && binom; j++) binom = fmpz_is_zero(D->coeffs + j);
+    for (slong i = 0; i < nf && binom; i++) binom = F[i].k == 1;
+    fmpq_t binv; fmpq_init(binv);           /* -sg / m */
+    if (binom) fmpq_set_si(binv, fmpz_is_one(D->coeffs + 0) ? -1 : 1, (ulong)dm);
 
     size_t cap = 16, nt = 0;
     Expr** terms = malloc(cap * sizeof(Expr*));
     int factored = rf_factored_form(), ok = 1;
     if (!fmpq_poly_is_zero(Qp)) terms[nt++] = rf_fmpq_poly_expr(Qp, C);
     for (slong i = 0; i < nf && ok; i++) {
-        /* B_i = R (m_i^-1 mod P_i^k) mod P_i^k,  m_i = D / P_i^k */
-        fmpq_poly_div(mi, D, Pk + i);
-        fmpq_poly_xgcd(g, s, t, Pk + i, mi);
+        /* B_i = N (m_i^-1 mod P_i^k) mod P_i^k,  m_i = D / P_i^k. */
+        fmpq_poly_rem(Rm, N, Pk + i);
+        if (binom) {
+            fmpq_poly_derivative(t, P + i);
+            fmpq_poly_shift_left(t, t, 1);
+            fmpq_poly_scalar_mul_fmpq(t, t, binv);
+        } else {
+            /* Everything is reduced modulo P_i^k before the inverse is
+             * taken: m_i mod P_i^k is the product of the other factors'
+             * residues, so the extended gcd runs at degree deg P_i^k rather
+             * than against the full cofactor of degree deg D - deg P_i^k.
+             * The inverse is unique, so the answer is the same. */
+            fmpq_poly_one(mi);
+            for (slong j = 0; j < nf; j++) {
+                if (j == i) continue;
+                fmpq_poly_rem(cur, Pk + j, Pk + i);
+                fmpq_poly_mul(mi, mi, cur);
+                fmpq_poly_rem(mi, mi, Pk + i);
+            }
+            fmpq_poly_xgcd(g, s, t, Pk + i, mi);
+        }
         fmpq_poly_mul(Bi, Rm, t);
         fmpq_poly_rem(Bi, Bi, Pk + i);
         /* P_i-adic digits c_0 .. c_{k-1}: B_i/P^k = sum_j c_{k-j} / P^j */
@@ -2295,6 +2329,7 @@ static Expr* rf_apart_q(const fmpz_mpoly_t Nm, const fmpq_t Kc, RfApFac* F, slon
     free(terms);
     for (slong i = 0; i < nf; i++) { fmpq_poly_clear(P + i); fmpq_poly_clear(Pk + i); }
     free(P); free(Pk);
+    fmpq_clear(binv);
     fmpq_poly_clear(N); fmpq_poly_clear(D); fmpq_poly_clear(Qp); fmpq_poly_clear(Rm);
     fmpq_poly_clear(mi); fmpq_poly_clear(g); fmpq_poly_clear(s); fmpq_poly_clear(t);
     fmpq_poly_clear(Bi); fmpq_poly_clear(cur); fmpq_poly_clear(quot); fmpq_poly_clear(rem);
@@ -2467,7 +2502,17 @@ static Expr* rf_apart_k(const fmpz_mpoly_t Nm, const Rf* Kc, RfApFac* F, slong n
     }
     for (slong i = 0; i < nf && ok; i++) {
         st = GR_SUCCESS;
-        st |= gr_poly_div(mi, D, Pk + i, K);
+        /* m_i = D / P_i^k reduced modulo P_i^k as the product of the other
+         * factors' residues (see rf_apart_q): the xgcd runs at degree
+         * deg P_i^k, over K where the coefficients of the full-degree
+         * cofactor swell fastest. */
+        st |= gr_poly_one(mi, K);
+        for (slong j = 0; j < nf; j++) {
+            if (j == i) continue;
+            st |= gr_poly_rem(cur, Pk + j, Pk + i, K);
+            st |= gr_poly_mul(mi, mi, cur, K);
+            st |= gr_poly_rem(mi, mi, Pk + i, K);
+        }
         st |= RF_GR_POLY_XGCD(g, s, t, Pk + i, mi, K);
         st |= gr_poly_mul(Bi, Rm, t, K);
         st |= gr_poly_rem(Bi, Bi, Pk + i, K);
@@ -2513,6 +2558,57 @@ static Expr* rf_apart_k(const fmpz_mpoly_t Nm, const Rf* Kc, RfApFac* F, slong n
     return out;
 }
 
+/* Factor p, a polynomial of the context, into irreducibles.  A binomial in
+ * x alone, c x^k (x^m +- 1), is split into cyclotomic polynomials directly:
+ * x^m - 1 = prod_{d | m} Phi_d and x^m + 1 = prod_{d | 2m, d !| m} Phi_d, each
+ * irreducible over Q (and over Q(params), which they do not involve).  The
+ * general factoriser finds the same factors by Zassenhaus recombination,
+ * which cost 12 s of Apart[1/(x^8000 - 1), x]; this costs microseconds.
+ * Factor has the same split (flint_univariate_factor). */
+static int rf_factor(fmpz_mpoly_factor_t fa, const fmpz_mpoly_t p, const RfCtx* C) {
+    if (p->length == 2) {
+        slong nv = (slong)C->n;
+        ulong* e0 = malloc((size_t)nv * sizeof(ulong));
+        ulong* e1 = malloc((size_t)nv * sizeof(ulong));
+        int bin = e0 && e1;
+        if (bin) {
+            fmpz_mpoly_get_term_exp_ui(e0, p, 0, C->ctx);
+            fmpz_mpoly_get_term_exp_ui(e1, p, 1, C->ctx);
+            for (slong v = 1; v < nv && bin; v++) bin = e0[v] == 0 && e1[v] == 0;
+            bin = bin && e0[0] != e1[0] &&
+                  fmpz_cmpabs(p->coeffs + 0, p->coeffs + 1) == 0;
+        }
+        if (bin) {
+            ulong hi = e0[0] > e1[0] ? e0[0] : e1[0];
+            ulong lo = e0[0] > e1[0] ? e1[0] : e0[0];
+            const fmpz* chi = p->coeffs + (e0[0] > e1[0] ? 0 : 1);
+            const fmpz* clo = p->coeffs + (e0[0] > e1[0] ? 1 : 0);
+            ulong m = hi - lo;
+            int plus = fmpz_sgn(chi) == fmpz_sgn(clo);      /* x^m + 1 */
+            ulong top = plus ? 2 * m : m;
+            fmpz_mpoly_factor_one(fa, C->ctx);
+            fmpz_set(fa->constant, chi);                     /* c x^lo (x^m +- 1) */
+            fmpz_mpoly_t q; fmpz_mpoly_init(q, C->ctx);
+            if (lo > 0) {
+                fmpz_mpoly_gen(q, 0, C->ctx);
+                fmpz_mpoly_factor_append_ui(fa, q, lo, C->ctx);
+            }
+            fmpz_poly_t phi; fmpz_poly_init(phi);
+            for (ulong d = 1; d <= top; d++) {
+                if (top % d != 0 || (plus && m % d == 0)) continue;
+                fmpz_poly_cyclotomic(phi, d);
+                fmpz_mpoly_set_fmpz_poly(q, phi, 0, C->ctx);
+                fmpz_mpoly_factor_append_ui(fa, q, 1, C->ctx);
+            }
+            fmpz_poly_clear(phi);
+            fmpz_mpoly_clear(q, C->ctx);
+        }
+        free(e0); free(e1);
+        if (bin) return 1;
+    }
+    return fmpz_mpoly_factor(fa, p, C->ctx);
+}
+
 Expr* ratfun_apart(const Expr* e, const Expr* x) {
     if (!e || !x || x->type != EXPR_SYMBOL) return NULL;
     RfCtx C;
@@ -2539,7 +2635,7 @@ Expr* ratfun_apart(const Expr* e, const Expr* x) {
                 fmpz_mpoly_clear(m, C.ctx);
                 continue;
             }
-            if (!fmpz_mpoly_factor(fa, &R.f[i].p, C.ctx)) { ok = 0; break; }
+            if (!rf_factor(fa, &R.f[i].p, &C)) { ok = 0; break; }
             fmpz_t cz; fmpz_init_set(cz, fa->constant);
             ok = rf_mul_fmpz_pow(Kc.c, cz, R.f[i].e);
             fmpz_clear(cz);

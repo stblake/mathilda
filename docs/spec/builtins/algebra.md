@@ -1003,6 +1003,17 @@ Gives the partial fraction decomposition of a rational expression.
 
 **Features**:
 - `Protected`, `Listable`.
+- **Cyclotomic denominators** (2026-12-14). A binomial denominator
+  `c x^k (x^m ± 1)` is split into cyclotomic polynomials directly
+  (`x^m - 1 = Prod_{d | m} Phi_d`), not by the general factoriser, and when the
+  whole denominator is such a squarefree binomial each numerator is read off in
+  closed form, `N (-s x P_i'/m) mod P_i` with `s = ±1`, without an extended
+  gcd. Every other denominator reduces the cofactor modulo each factor before
+  inverting it, so the gcd runs at the factor's degree. `Apart[1/(x^n - 1), x]`
+  cost about `n^2` (1.1 s at `n = 2000`, 3.6 s at `n = 4000`, nearly all of it
+  Zassenhaus recombination in the factoriser); it is now 0.03 s at `n = 10^5`
+  (36 terms). The reference returns `1/(x^n - 1)` unevaluated from
+  `n = 500` on. The answers are the same as before (the inverses are unique).
 - **Coefficients reduced over the number field** (2026-11-27). Over algebraic
   coefficients (`I`, `Sqrt[3]`, ...) each coefficient of the decomposition is
   reduced in the field (`Internal`NumberFieldCanonical`): the symbolic

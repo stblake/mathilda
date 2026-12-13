@@ -217,6 +217,30 @@ static void test_apart_variable_free_denominator(void) {
                    "1/((-1.0 + x) (2.0 + x)) + y[3]", 0);
 }
 
+/* x^m +- 1 is split into cyclotomic factors and each numerator read off in
+ * closed form (no general factoring, no extended gcd): degree 10^5 is
+ * milliseconds where it used to cost about n^2 (1.3 s at n = 2000). */
+static void test_apart_cyclotomic_binomial(void) {
+    assert_eval_eq("Apart[1/(x^12 - 1), x]",
+        "1/(12 (-1 + x)) - 1/(12 (1 + x)) - 1/(6 (1 + x^2)) + (-2 + x)/(12 (1 - x + x^2))"
+        " + (-2 - x)/(12 (1 + x + x^2)) + (-2 + x^2)/(6 (1 - x^2 + x^4))", 0);
+    assert_eval_eq("Apart[1/(4 - 4 x^6), x]",
+        "-1/(24 (-1 + x)) + 1/(24 (1 + x)) + (2 - x)/(24 (1 - x + x^2)) + (2 + x)/(24 (1 + x + x^2))", 0);
+    assert_eval_eq("Apart[1/(x^5 - x), x]",
+        "1/(4 (-1 + x)) - 1/x + 1/(4 (1 + x)) + x/(2 (1 + x^2))", 0);
+    assert_eval_eq("Apart[x^15/(x^12 - 1), x]",
+        "1/(12 (-1 + x)) + x^3 + 1/(12 (1 + x)) + x/(6 (1 + x^2)) + (2 - x)/(12 (1 - x + x^2))"
+        " + (-2 - x)/(12 (1 + x + x^2)) + (-x - x^3)/(6 (1 - x^2 + x^4))", 0);
+    assert_eval_eq("Apart[1/((x^6 - 1) y), x]",
+        "1/(6 (-1 + x) y) - 1/(6 (1 + x) y) + (-2 + x)/(6 (1 - x + x^2) y) + (-2 - x)/(6 (1 + x + x^2) y)", 0);
+    /* exact identities at rational points, and the large degrees */
+    assert_eval_eq("With[{r = Apart[1/(x^1000 - 1), x]}, {r /. x -> 3, r /. x -> 2/7} == {1/(3^1000 - 1), 1/((2/7)^1000 - 1)}]", "True", 0);
+    assert_eval_eq("With[{r = Apart[1/(x^1000 + 1), x]}, (r /. x -> 3) == 1/(3^1000 + 1)]", "True", 0);
+    assert_eval_eq("Together[Apart[(x^7 - 3 x + 5)/(2 x^60 - 2), x] - (x^7 - 3 x + 5)/(2 x^60 - 2)]", "0", 0);
+    assert_eval_eq("Together[Apart[1/(x^3 (x^12 - 1)^2), x] - 1/(x^3 (x^12 - 1)^2)]", "0", 0);
+    assert_eval_eq("Length[Apart[1/(x^100000 - 1), x]]", "36", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -229,6 +253,7 @@ int main(void) {
     TEST(test_apart_edge_cases);
     TEST(test_apart_radical_of_variable);
     TEST(test_apart_variable_free_denominator);
+    TEST(test_apart_cyclotomic_binomial);
     printf("All parfrac tests passed!\n");
     return 0;
 }
