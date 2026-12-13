@@ -2136,8 +2136,57 @@ static bool ct_intish(CompileType t) {
     if (CT_IS_ARRAY(t)) t = CT_ELEM(t);
     return t == CT_INT;
 }
+/* An EXACT constant the compiler would lower to a machine number: a tree with
+ * no argument, local or inexact leaf in it -- a Rational, a bignum, an exact
+ * Complex (I, 3 + I/2), a named constant (Pi, E, ...), or any head applied to
+ * such leaves (Power[1000, -1], Sqrt[2], Sin[1]).  The interpreter keeps every
+ * one of them exact or symbolic -- k/1000 is a Rational, k I is 3 I, k Pi is
+ * 3 Pi -- so under COMPILE_EXACT_INTS it counts as exact, never as an inexact
+ * operand that would license a machine-real result.  A bare Integer is not
+ * reported (it is already typed exact). */
+static bool exact_const_tree_rec(const Expr* e, int depth) {
+    if (!e || depth > 64) return false;
+    switch (e->type) {
+    case EXPR_INTEGER: case EXPR_BIGINT: return true;
+    case EXPR_SYMBOL: {
+        double v;
+        return e->data.symbol.name == SYM_I || named_const(e->data.symbol.name, &v);
+    }
+    case EXPR_FUNCTION:
+        if (e->data.function.head->type != EXPR_SYMBOL) return false;
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            if (!exact_const_tree_rec(e->data.function.args[i], depth + 1)) return false;
+        return true;
+    default: return false;          /* Real, MPFR, String, ... */
+    }
+}
+static bool exact_nonmachine_leaf(const Expr* e) {
+    return e && e->type != EXPR_INTEGER && exact_const_tree_rec(e, 0);
+}
+
+/* The value an expression hands back, followed through the statement heads:
+ * the last element of a CompoundExpression, the body of a Module / Block /
+ * With.  True when that value is an exact_nonmachine_leaf (f[k_] := 1/2, or
+ * Module[{...}; ...; Pi]), which the compiler would return as a machine number. */
+static bool value_is_exact_nonmachine(const Expr* e) {
+    for (int depth = 0; e && depth < 64; depth++) {
+        if (exact_nonmachine_leaf(e)) return true;
+        if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL
+            || e->data.function.arg_count == 0) return false;
+        const char* h = e->data.function.head->data.symbol.name;
+        size_t n = e->data.function.arg_count;
+        if (h == SYM_CompoundExpression) e = e->data.function.args[n - 1];
+        else if ((h == SYM_Module || h == SYM_Block || h == SYM_With) && n == 2)
+            e = e->data.function.args[1];
+        else return false;
+    }
+    return false;
+}
+
 static bool exact_ints_ok(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na) {
     if (h == SYM_N) return true;
+    if ((h == SYM_CompoundExpression || h == SYM_Module || h == SYM_Block || h == SYM_With)
+        && value_is_exact_nonmachine(e)) return false;
     if (h == SYM_Power && na == 2) {
         /* Integer^k is exact only for a literal k >= 0: 2^-3 is the Rational
          * 1/8 in the interpreter, whatever the compiler would type it. */
@@ -2152,6 +2201,7 @@ static bool exact_ints_ok(Ctx* c, const char* h, const Expr* e, Expr** A, size_t
         size_t stepn = h == SYM_If ? 1 : 2;
         for (size_t i = first; i < na; i += stepn) {
             CompileType t;
+            if (value_is_exact_nonmachine(A[i])) return false;   /* If[c, 1/2, ...] */
             if (!infer_type(c, A[i], &t)) continue;
             if ((int)t0 < 0) t0 = t;
             else if (t != t0 && (ct_inexact(t) || ct_inexact(t0))) return false;
@@ -2163,6 +2213,7 @@ static bool exact_ints_ok(Ctx* c, const char* h, const Expr* e, Expr** A, size_t
     bool any_int = false, any_inexact = false;
     for (size_t i = 0; i < na; i++) {
         CompileType at;
+        if (exact_nonmachine_leaf(A[i])) { any_int = true; continue; }   /* exact, not inexact */
         if (!infer_type(c, A[i], &at)) { any_inexact = true; continue; }   /* unknown: not judged */
         if (ct_inexact(at)) any_inexact = true;
         else if (ct_intish(at)) any_int = true;
@@ -2764,6 +2815,13 @@ CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_name
             }
             c.array_args = true;
         }
+    /* COMPILE_EXACT_INTS: a body whose value is an exact constant the compiler
+     * would return as a machine number (f[k_] := 1/2) has no exact compiled
+     * form; exact_ints_ok sees only nodes with a head, so check the root here. */
+    if ((flags & COMPILE_EXACT_INTS) && value_is_exact_nonmachine(body)) {
+        g_bail_reason = "exact constant in result position (COMPILE_EXACT_INTS)";
+        return NULL;
+    }
     c.flags = flags;
     c.ok = true; c.nlocals = (int)nargs; c.arg_types = arg_types;
     c.argdep = calloc(nargs ? nargs : 1, 1);

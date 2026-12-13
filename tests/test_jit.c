@@ -116,6 +116,33 @@ static void test_declines(void) {
     same("mixed local types", "{jmix[1], jmix[3], jmix[1], jmix[3]}");
 }
 
+/* Exact constants in a body: the interpreter keeps k/1000 a Rational, k I and
+ * k Pi exact, 1/2 a Rational and k + 10^20 a bignum, so the JIT must not lower
+ * them to machine numbers (from the second call they came back 0.002, 2. I,
+ * 6.28..., 0.5, 1.*^20).  Found through the Solve corpus, whose sample-point
+ * generator g[k_] := (Mod[...] - 3000)/1000 + I (...)/1000 went inexact. */
+static void test_exact_constants(void) {
+    run("jq1[k_] := k/1000; jq2[k_] := k I; jq3[k_] := k Pi; jq4[k_] := 1/2;"
+        "jq5[k_] := k + 100000000000000000000; jq6[k_] := (Mod[11 k + 5, 64] - 30)/1000;"
+        "jq7[k_] := Module[{a}, a = Mod[k, 7]; a/1000 + I a/7];"
+        "jq8[k_] := If[k > 2, 1/3, 1]; jq9[k_] := Module[{a = k}, a; E];");
+    same("k/1000 stays a Rational", "{jq1[3], jq1[2], jq1[5]}");
+    same("k I stays exact", "{jq2[3], jq2[2], jq2[5]}");
+    same("k Pi stays symbolic", "{jq3[3], jq3[2], jq3[5]}");
+    same("constant 1/2 body", "{jq4[3], jq4[2], jq4[5]}");
+    same("bignum constant", "{jq5[3], jq5[2], jq5[5]}");
+    same("Mod over 1000", "{jq6[3], jq6[2], jq6[5]}");
+    same("Module with exact Complex", "{jq7[3], jq7[2], jq7[5]}");
+    same("If branch 1/3", "{jq8[3], jq8[1], jq8[5]}");
+    same("Module value E", "{jq9[3], jq9[1], jq9[5]}");
+    if (!is_true("jq1[2] === 1/500 && jq2[2] === 2 I && jq4[2] === 1/2")) {
+        printf("FAIL: exact constants (absolute)\n"); failures++;
+    }
+    /* a genuinely real body still compiles */
+    run("jq10[x_] := x/2 + 0.5;");
+    same("real body still JIT", "{jq10[3.], jq10[2.], jq10[5.]}");
+}
+
 static void test_invalidation(void) {
     /* a global's value is read at every call */
     run("jc0 = 5; jk[x_] := x + 2 jc0;");
@@ -160,6 +187,7 @@ int main(void) {
     test_sha_like();
     test_destructuring_pattern();
     test_declines();
+    test_exact_constants();
     test_invalidation();
     test_trace();
     test_leaks();
