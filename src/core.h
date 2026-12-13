@@ -177,6 +177,14 @@ void tc_install_alloc_guard(void);
  * reported) instead of aborting the process.  Transparent to the timeout of an
  * enclosing TimeConstrained. */
 Expr* tc_evaluate_fault_guarded(Expr* body, bool* faulted);
+/* The stack-overflow backstop (stack_guard.h) owns SIGSEGV and SIGBUS.  A
+ * module that wants to run on a fatal one of those (the status line restoring
+ * the terminal) registers `fatal` here instead of installing its own handler,
+ * which would take the signal from the backstop: it is called, with the prior
+ * disposition already restored, for every fault the backstop does not
+ * recover.  False when the backstop is not installed for `sig` (install a
+ * handler as usual). */
+bool tc_stack_backstop_chain(int sig, void (*fatal)(int));
 
 // Initialize core builtins
 void core_init(void);

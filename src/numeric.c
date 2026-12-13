@@ -10,6 +10,7 @@
 
 #include "numeric.h"
 #include "infinity_rules.h"
+#include "stack_guard.h"
 
 #include "arithmetic.h"
 #include "attr.h"
@@ -2361,6 +2362,7 @@ static void scan_rational(const Expr* num, const Expr* den, ExactScan* s) {
 
 static void scan_exact_leaves(const Expr* e, ExactScan* s) {
     if (!e) return;
+    MTH_STACK_CHECK();   /* read-only and recursive: the shared depth guard */
     switch (e->type) {
         case EXPR_INTEGER: {
             if (e->data.integer == 0) { s->has_zero = true; break; }

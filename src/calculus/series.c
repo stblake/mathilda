@@ -25,6 +25,7 @@
 
 #include "infinity_rules.h"   /* infinity_direction: series about Infinity */
 #include "ds_ops.h"
+#include "stack_guard.h"
 #include "series.h"
 #include "checked_alloc.h"
 #include "checked_int.h"   /* ci_*_i64: the dense-grid exponent arithmetic */
@@ -5141,6 +5142,7 @@ static Expr* seriesdata_to_normal(Expr* arg) {
  * AiryAi, ...), so Normal must see through the wrapping rather than only
  * handling a top-level SeriesData. Returns a freshly allocated tree. */
 static Expr* normal_recurse(Expr* e) {
+    MTH_STACK_CHECK();   /* allocates before it descends: the shared depth guard */
     if (e->type == EXPR_FUNCTION &&
         has_symbol_head(e, "SeriesData") &&
         e->data.function.arg_count == 6) {

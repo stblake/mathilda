@@ -1,4 +1,6 @@
 #include "expr.h"
+#include "stack_guard.h"
+#include "checked_alloc.h"   /* mth_nomem_abort */
 #include "pvec.h"
 #include "arithmetic.h"
 #include "sym_intern.h"
@@ -344,6 +346,12 @@ Expr* expr_new_string_n(const char* s, size_t n) {
 
 // Create/allocate an expression: h[arg1, arg2, ...]
 Expr* expr_new_function(Expr* head, Expr** args, size_t arg_count) {
+    /* Every walker that builds a compound passes through here, so this one
+     * probe bounds the stack of all of them (stack_guard.h): a walker recursing
+     * past the margin is abandoned with General::stack instead of overflowing.
+     * Taken before anything is allocated, so the jump strands only what the
+     * caller already owned -- the bounded leak every recovery-frame unwind has. */
+    MTH_STACK_CHECK();
     Expr* e = expr_alloc_node();
     if (!e) return NULL;
 
@@ -1280,15 +1288,28 @@ static uint64_t hash_packed_level(const Expr* a, int level, size_t* idx) {
     return h;
 }
 
-uint64_t expr_hash(const Expr* e) {
-    if (!e) return 0;
-#ifndef MATHILDA_HASH_VERIFY
-    /* Memoized: the hash is a pure function of the node's structure, filled on
-     * first call and invalidated (expr_invalidate_hash) at every in-place
-     * mutation. A cached 0 is indistinguishable from "unhashed" and simply
-     * recomputes — harmless, since the recomputed value is identical. */
-    if (e->hash_cache) return e->hash_cache;
+/* Memoize `h` as e's hash.  Under MATHILDA_HASH_VERIFY a cache value that
+ * survives must equal the freshly computed hash, or an in-place mutation
+ * failed to invalidate. */
+static uint64_t hash_store(const Expr* e, uint64_t h) {
+#ifdef MATHILDA_HASH_VERIFY
+    if (e->hash_cache && e->hash_cache != h) {
+        fprintf(stderr,
+                "MATHILDA_HASH_VERIFY: stale hash_cache on node type %d: "
+                "cached %llu != computed %llu\n",
+                (int)e->type, (unsigned long long)e->hash_cache,
+                (unsigned long long)h);
+        abort();
+    }
 #endif
+    /* Benign mutable-cache write (like symbol.def / last_evaluated_at): store
+     * the memoized hash so the next call is O(1). */
+    ((Expr*)e)->hash_cache = h;
+    return h;
+}
+
+/* The hash of an atom (any node but EXPR_FUNCTION). */
+static uint64_t hash_atom(const Expr* e) {
     uint64_t h = 14695981039346656037ULL;
     const uint64_t prime = 1099511628211ULL;
 
@@ -1318,15 +1339,8 @@ uint64_t expr_hash(const Expr* e) {
             }
             break;
         }
-        case EXPR_FUNCTION: {
-            h ^= expr_hash(e->data.function.head);
-            h *= prime;
-            for (size_t i = 0; i < e->data.function.arg_count; i++) {
-                h ^= expr_hash(e->data.function.args[i]);
-                h *= prime;
-            }
-            break;
-        }
+        case EXPR_FUNCTION:
+            break;   /* never reached: expr_hash walks compounds itself */
         case EXPR_BIGINT: {
             /* An int64-sized BigInt (unnormalised: a 20-digit literal like
              * 000000000000000000001, or a producer that skipped
@@ -1411,21 +1425,78 @@ uint64_t expr_hash(const Expr* e) {
         }
 #endif
     }
-#ifdef MATHILDA_HASH_VERIFY
-    /* Recompute-and-compare: if a cache value survives here it must equal the
-     * freshly-computed hash, or an in-place mutation failed to invalidate. */
-    if (e->hash_cache && e->hash_cache != h) {
-        fprintf(stderr,
-                "MATHILDA_HASH_VERIFY: stale hash_cache on node type %d: "
-                "cached %llu != computed %llu\n",
-                (int)e->type, (unsigned long long)e->hash_cache,
-                (unsigned long long)h);
-        abort();
-    }
+    return hash_store(e, h);
+}
+
+/* A memoized hash, or 0 when it must be computed. */
+static inline uint64_t hash_cached(const Expr* e) {
+#ifndef MATHILDA_HASH_VERIFY
+    return e->hash_cache;
+#else
+    (void)e;
+    return 0;
 #endif
-    /* Benign mutable-cache write (like symbol.def / last_evaluated_at): store
-     * the memoized hash so the next call is O(1). */
-    ((Expr*)e)->hash_cache = h;
-    return h;
+}
+
+/* The structural hash.  A compound is
+ *     h = mix(mix(FNV basis, EXPR_FUNCTION), hash(head)),
+ *     then h = mix(h, hash(arg_i)) for each argument,
+ * with mix(h, x) = (h ^ x) * FNV prime.  The walk is iterative, over an
+ * explicit stack of (node, next child, running h) frames, so its depth is
+ * bounded by the heap rather than the C stack: hashing Nest[f, x, 10^5] (and
+ * so Union, DeleteDuplicates, an Association key of one) used to recurse once
+ * per level and overflow.  Memoized: the hash is a pure function of the node's
+ * structure, filled on first call and invalidated (expr_invalidate_hash) at
+ * every in-place mutation.  A cached 0 is indistinguishable from "unhashed"
+ * and simply recomputes -- harmless, since the recomputed value is identical. */
+uint64_t expr_hash(const Expr* e) {
+    if (!e) return 0;
+    uint64_t c = hash_cached(e);
+    if (c) return c;
+    if (e->type != EXPR_FUNCTION) return hash_atom(e);
+
+    const uint64_t basis = 14695981039346656037ULL;
+    const uint64_t prime = 1099511628211ULL;
+    typedef struct { const Expr* n; size_t next; uint64_t h; } HashFrame;
+    HashFrame local[64];
+    HashFrame* st = local;
+    size_t cap = sizeof local / sizeof local[0], top = 0;
+    st[0].n = e; st[0].next = 0; st[0].h = (basis ^ (uint64_t)EXPR_FUNCTION) * prime;
+    for (;;) {
+        HashFrame* f = &st[top];
+        if (f->next <= f->n->data.function.arg_count) {
+            /* next == 0 is the head, next == k the k-th argument */
+            const Expr* ch = f->next == 0 ? f->n->data.function.head
+                                          : f->n->data.function.args[f->next - 1];
+            f->next++;
+            uint64_t hc;
+            if (!ch) hc = 0;
+            else if ((hc = hash_cached(ch)) != 0) { /* memoized */ }
+            else if (ch->type != EXPR_FUNCTION) hc = hash_atom(ch);
+            else {
+                if (top + 1 == cap) {
+                    size_t ncap = cap * 2;
+                    HashFrame* ns = (HashFrame*)malloc(ncap * sizeof *ns);
+                    if (!ns) { mth_nomem_abort(); return 0; }
+                    memcpy(ns, st, cap * sizeof *ns);
+                    if (st != local) free(st);
+                    st = ns; cap = ncap;
+                }
+                top++;
+                st[top].n = ch; st[top].next = 0;
+                st[top].h = (basis ^ (uint64_t)EXPR_FUNCTION) * prime;
+                continue;
+            }
+            f->h = (f->h ^ hc) * prime;
+            continue;
+        }
+        uint64_t done = hash_store(f->n, f->h);
+        if (top == 0) {
+            if (st != local) free(st);
+            return done;
+        }
+        top--;
+        st[top].h = (st[top].h ^ done) * prime;
+    }
 }
 

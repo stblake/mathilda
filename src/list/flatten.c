@@ -1,4 +1,5 @@
 #include "list_common.h"
+#include "stack_guard.h"
 #include "flatten.h"
 #include "ndarray.h"
 #include "ndstruct.h"
@@ -6,6 +7,12 @@
 #include "linkedlist_seq.h" /* LLSeq: LinkedList levels flatten like List levels */
 
 static void flatten_rec(Expr* e, const char* h, int64_t level, Expr*** results, size_t* count, size_t* cap) {
+  /* The last argument of a flattened level is taken by the loop rather than a
+   * call, so a chain nested in its last slot -- Nest[f, x, 10^5], a deep
+   * {{{...}}} -- flattens in constant stack; any other nesting recurses under
+   * the shared depth guard (stack_guard.h). */
+  for (;;) {
+    MTH_STACK_CHECK();
     /* A visible NDArray nested inside an ordinary List. `head_is` is false for
      * it -- an EXPR_NDARRAY is not an EXPR_FUNCTION headed List -- so it was
      * collected as one opaque element and `Flatten[{ndA, ndB}]` answered with
@@ -41,16 +48,22 @@ static void flatten_rec(Expr* e, const char* h, int64_t level, Expr*** results, 
         return;
     }
     if (level != 0 && head_is(e, intern_symbol(h))) {
-        for (size_t i = 0; i < e->data.function.arg_count; i++) {
-            flatten_rec(e->data.function.args[i], h, level == -1 ? -1 : level - 1, results, count, cap);
-        }
-    } else {
-        if (*count == *cap) {
-            *cap *= 2;
-            *results = realloc(*results, sizeof(Expr*) * (*cap));
-        }
-        (*results)[(*count)++] = expr_copy(e);
+        size_t n = e->data.function.arg_count;
+        int64_t next = level == -1 ? -1 : level - 1;
+        if (n == 0) return;
+        for (size_t i = 0; i + 1 < n; i++)
+            flatten_rec(e->data.function.args[i], h, next, results, count, cap);
+        e = e->data.function.args[n - 1];
+        level = next;
+        continue;
     }
+    if (*count == *cap) {
+        *cap *= 2;
+        *results = realloc(*results, sizeof(Expr*) * (*cap));
+    }
+    (*results)[(*count)++] = expr_copy(e);
+    return;
+  }
 }
 
 /* flatten_rec for a LinkedList answer: each kept element pushed into `out`

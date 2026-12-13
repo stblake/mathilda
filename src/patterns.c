@@ -1,4 +1,5 @@
 #include "ds_ops.h"
+#include "stack_guard.h"
 #include "patterns.h"
 #include "linkedlist.h"
 #include "symtab.h"
@@ -594,6 +595,7 @@ Expr* builtin_cases(Expr* res) {
  * It is decremented only for positive budgets.
  */
 static Expr* do_delete_cases_at_level(Expr* e, int64_t current_level, int64_t min_l, int64_t max_l, bool heads, Expr* pattern, int64_t* count_remaining, bool* delete_me) {
+    MTH_STACK_CHECK();   /* allocates before it descends: the shared depth guard */
     *delete_me = false;
     Expr* result;
 
@@ -769,55 +771,71 @@ Expr* builtin_delete_cases(Expr* res) {
  * parallel to it and is non-NULL at a component that lies inside an atomic
  * association, where the component is Key[current_keys[i]] (a borrowed key)
  * instead of an integer: Position[{<|a -> 1|>}, 1] is {{1, Key[a]}}. */
-static void do_position_at_level(Expr* e, int64_t current_level, int64_t min_l, int64_t max_l, bool heads, Expr* pattern, Expr*** results, size_t* count, size_t* cap, int64_t max_results, int64_t* current_path, Expr** current_keys, size_t path_len) {
+/* The part specification of the subexpression being visited: index k of
+ * level k+1 (0 for a head), or the key when that level is an Association.
+ * ONE buffer for the whole walk, written at depth path_len and read below it:
+ * a child only ever extends its parent's path.  (Each level used to copy its
+ * parent's path into a fresh array that stayed live for the duration of its
+ * subtree, so a walk n levels deep held n(n+1)/2 entries at once -- Position
+ * on Nest[Sin, y, 10^5] asked for ~80 GB.) */
+typedef struct { int64_t* idx; Expr** keys; size_t cap; } PosPath;
+
+/* Room for entry `at`; false when out of memory. */
+static bool pos_path_reserve(PosPath* pp, size_t at) {
+    if (at < pp->cap) return true;
+    size_t ncap = pp->cap ? pp->cap * 2 : 16;
+    while (ncap <= at) ncap *= 2;
+    int64_t* ni = realloc(pp->idx, sizeof(int64_t) * ncap);
+    if (!ni) return false;
+    pp->idx = ni;
+    Expr** nk = realloc(pp->keys, sizeof(Expr*) * ncap);
+    if (!nk) return false;
+    pp->keys = nk;
+    pp->cap = ncap;
+    return true;
+}
+
+static void do_position_at_level(Expr* e, int64_t current_level, int64_t min_l, int64_t max_l, bool heads, Expr* pattern, Expr*** results, size_t* count, size_t* cap, int64_t max_results, PosPath* pp, size_t path_len) {
+    MTH_STACK_CHECK();   /* one C frame per level: the shared depth guard */
     if (max_results >= 0 && (int64_t)(*count) >= max_results) return;
 
     /* A LinkedList: element i is part {..., i}, as in the List; no head part. */
     if (e->type == EXPR_LINKEDLIST && !(min_l >= 0 && max_l >= 0 && current_level >= max_l)) {
         LinkedList* snap = ll_copy(e->data.llist);
         int64_t n = ll_length(snap);
-        int64_t* next_path = malloc(sizeof(int64_t) * (path_len + 1));
-        Expr** next_keys = malloc(sizeof(Expr*) * (path_len + 1));
-        if (path_len > 0) {
-            memcpy(next_path, current_path, sizeof(int64_t) * path_len);
-            memcpy(next_keys, current_keys, sizeof(Expr*) * path_len);
-        }
+        if (!pos_path_reserve(pp, path_len)) n = 0;
         for (int64_t i = 0; i < n; i++) {
             if (max_results >= 0 && (int64_t)(*count) >= max_results) break;
-            next_path[path_len] = i + 1;
-            next_keys[path_len] = NULL;
+            pp->idx[path_len] = i + 1;
+            pp->keys[path_len] = NULL;
             bool own;
             Expr* el = ll_elem_view(snap, i, &own);
-            do_position_at_level(el, current_level + 1, min_l, max_l, heads, pattern, results, count, cap, max_results, next_path, next_keys, path_len + 1);
+            do_position_at_level(el, current_level + 1, min_l, max_l, heads, pattern, results, count, cap, max_results, pp, path_len + 1);
             ll_elem_done(el, own);
         }
-        free(next_path);
-        free(next_keys);
         ll_release(snap);
     }
 
-    if (e->type == EXPR_FUNCTION && !pat_number_atom(e)) {
-        int64_t* next_path = malloc(sizeof(int64_t) * (path_len + 1));
-        Expr** next_keys = malloc(sizeof(Expr*) * (path_len + 1));
-        if (path_len > 0) {
-            memcpy(next_path, current_path, sizeof(int64_t) * path_len);
-            memcpy(next_keys, current_keys, sizeof(Expr*) * path_len);
-        }
+    /* No part below a non-negative max level can match: do not descend there
+     * (Position[expr, p, {1}] on a 10^5-deep expr walked all of it). */
+    bool below_max = min_l >= 0 && max_l >= 0 && current_level >= max_l;
+    if (e->type == EXPR_FUNCTION && !pat_number_atom(e) && !below_max && pos_path_reserve(pp, path_len)) {
         bool assoc = assoc_is_wellformed(e);   /* parts = values, at Key[k] */
 
         if (heads) {
-            next_path[path_len] = 0;
-            next_keys[path_len] = NULL;
-            do_position_at_level(e->data.function.head, current_level + 1, min_l, max_l, heads, pattern, results, count, cap, max_results, next_path, next_keys, path_len + 1);
+            pp->idx[path_len] = 0;
+            pp->keys[path_len] = NULL;
+            do_position_at_level(e->data.function.head, current_level + 1, min_l, max_l, heads, pattern, results, count, cap, max_results, pp, path_len + 1);
         }
         for (size_t i = 0; i < e->data.function.arg_count; i++) {
             if (max_results >= 0 && (int64_t)(*count) >= max_results) break;
-            next_path[path_len] = i + 1;
-            next_keys[path_len] = assoc ? e->data.function.args[i]->data.function.args[0] : NULL;
-            do_position_at_level(struct_part(e, i, assoc), current_level + 1, min_l, max_l, heads, pattern, results, count, cap, max_results, next_path, next_keys, path_len + 1);
+            /* re-written each time: the subtree just visited wrote only the
+             * entries past path_len, but a reserve there may have moved the
+             * buffer, so index through pp, never a cached pointer */
+            pp->idx[path_len] = (int64_t)i + 1;
+            pp->keys[path_len] = assoc ? e->data.function.args[i]->data.function.args[0] : NULL;
+            do_position_at_level(struct_part(e, i, assoc), current_level + 1, min_l, max_l, heads, pattern, results, count, cap, max_results, pp, path_len + 1);
         }
-        free(next_path);
-        free(next_keys);
     }
 
     if (max_results >= 0 && (int64_t)(*count) >= max_results) return;
@@ -831,11 +849,11 @@ static void do_position_at_level(Expr* e, int64_t current_level, int64_t min_l, 
             // Add path to results
             Expr** path_exprs = malloc(sizeof(Expr*) * (path_len ? path_len : 1));
             for (size_t i = 0; i < path_len; i++) {
-                if (current_keys[i]) {
-                    Expr* k = expr_copy(current_keys[i]);
+                if (pp->keys[i]) {
+                    Expr* k = expr_copy(pp->keys[i]);
                     path_exprs[i] = expr_new_function(expr_new_symbol(SYM_Key), &k, 1);
                 } else {
-                    path_exprs[i] = expr_new_integer(current_path[i]);
+                    path_exprs[i] = expr_new_integer(pp->idx[i]);
                 }
             }
             Expr* pos_expr = expr_new_function(expr_new_symbol(SYM_List), path_exprs, path_len);
@@ -905,7 +923,10 @@ Expr* builtin_position(Expr* res) {
     size_t cap = 16;
     Expr** results = malloc(sizeof(Expr*) * cap);
 
-    do_position_at_level(expr, 0, min_l, max_l, heads, pattern, &results, &count, &cap, max_results, NULL, NULL, 0);
+    PosPath pp = { NULL, NULL, 0 };
+    do_position_at_level(expr, 0, min_l, max_l, heads, pattern, &results, &count, &cap, max_results, &pp, 0);
+    free(pp.idx);
+    free(pp.keys);
 
     Expr* list = expr_new_function(expr_new_symbol(SYM_List), results, count);
     free(results);
@@ -919,11 +940,13 @@ static int64_t ds_descend(Expr* x, int64_t level, int64_t min_l, int64_t max_l,
                           bool heads, Expr* pattern, bool first_only);
 
 static void do_count_at_level(Expr* e, int64_t current_level, int64_t min_l, int64_t max_l, bool heads, Expr* pattern, size_t* count) {
+    MTH_STACK_CHECK();   /* one C frame per level: the shared depth guard */
     if (ds_descender(e->type))
         *count += (size_t)ds_descender(e->type)(e, current_level + 1, min_l, max_l, heads, pattern, false);
     else if (ds_has_each(e->type))
         *count += (size_t)ds_descend(e, current_level + 1, min_l, max_l, heads, pattern, false);
-    if (e->type == EXPR_FUNCTION && !pat_number_atom(e)) {
+    if (e->type == EXPR_FUNCTION && !pat_number_atom(e)
+        && !(min_l >= 0 && max_l >= 0 && current_level >= max_l)) {   /* nothing below matches */
         if (heads) {
             do_count_at_level(e->data.function.head, current_level + 1, min_l, max_l, heads, pattern, count);
         }

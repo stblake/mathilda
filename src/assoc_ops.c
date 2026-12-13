@@ -22,6 +22,7 @@
  * -------------------------------------------------------------------------- */
 
 #include "assoc_ops.h"
+#include "stack_guard.h"
 #include "linkedlist.h"
 #include "linkedlist_seq.h"
 #include "ndarray_internal.h"   /* nd_sort_i64_asc */
@@ -1118,6 +1119,7 @@ static Expr* call_orig(BuiltinFunc f, Expr* res) { return f ? f(res) : NULL; }
  * lists of rules; with f, each key/value is wrapped as f[k].  Returns NULL
  * (after an invrl message when `report`) for an invalid element. */
 static Expr* kv_extract(const Expr* x, bool keys, const Expr* f, const char* name, bool report) {
+    MTH_STACK_CHECK();   /* allocates before it descends: the shared depth guard */
     if (is_rule2(x)) {
         Expr* v = expr_copy(keys ? RKEY(x) : RVAL(x));
         return f ? mk_call1(f, v) : v;

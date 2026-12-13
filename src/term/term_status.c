@@ -35,6 +35,7 @@
 
 #include "expr.h"
 #include "eval.h"
+#include "core.h"      /* tc_stack_backstop_chain */
 #include "meminfo.h"
 #include "mtime.h"
 #include "context.h"
@@ -491,6 +492,9 @@ static void install_fatal(void) {
     for (int i = 0; i < N_FATAL; i++) {
         struct sigaction cur;
         if (sigaction(FATAL[i], NULL, &cur) != 0) continue;
+        /* SIGSEGV/SIGBUS belong to the stack-overflow backstop, which calls
+         * on_fatal for every fault it does not recover (core.h). */
+        if (tc_stack_backstop_chain(FATAL[i], on_fatal)) continue;
         if (cur.sa_handler != SIG_DFL || (cur.sa_flags & SA_SIGINFO)) continue;  /* someone else's */
         struct sigaction sa;
         memset(&sa, 0, sizeof sa);

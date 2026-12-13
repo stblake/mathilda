@@ -688,6 +688,7 @@ set(COMMON_SRC
     ../src/funcprog.c
     ../src/permutations.c
     ../src/tc_unwind_safe.c
+    ../src/stack_guard.c
     ../src/geometry.c
     ../src/geometry_curves.c
     ../src/geometry_regions.c

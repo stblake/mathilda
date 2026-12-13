@@ -28,6 +28,7 @@
  */
 
 #include "linkedlist.h"
+#include "stack_guard.h"
 #include "complex_expand.h"
 
 #include <stdio.h>
@@ -515,6 +516,7 @@ done:
 /* Core recursion. */
 static void cx_decompose(const Expr* e, const CxCtx* ctx, Expr** re, Expr** im) {
     if (!e) { *re = mk_int(0); *im = mk_int(0); return; }
+    MTH_STACK_CHECK();   /* allocates before it descends: the shared depth guard */
 
     /* Complex[a, b] literal (covers I = Complex[0,1]). */
     Expr *cre, *cim;

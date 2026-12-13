@@ -18,24 +18,35 @@
 #include "common.h"      /* head_is */
 #include <stdlib.h>
 
-int get_tensor_dims(Expr* e, int64_t* dims) {
-    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL || e->data.function.head->data.symbol.name != SYM_List) {
+/* Every caller holds dims in an int64_t[64], and each level recursed with
+ * dims + 1 and its own 64-entry scratch, unbounded: a List nested past 64
+ * levels wrote past the end of those arrays (Det, Inverse, Eigenvalues ... of
+ * Nest[List, x, 10^5] smashed the stack).  A level past TENSOR_MAX_RANK is
+ * read as a leaf, so the probe reports at most that many dimensions -- a
+ * "tensor" that deep is never a matrix, which is all any caller asks. */
+#define TENSOR_MAX_RANK 64
+static int tensor_dims_capped(Expr* e, int64_t* dims, int cap) {
+    if (cap <= 0 || e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL || e->data.function.head->data.symbol.name != SYM_List) {
         return 0; // rank 0
     }
     int64_t len = e->data.function.arg_count;
     dims[0] = len;
     if (len == 0) return 1;
 
-    int sub_rank = get_tensor_dims(e->data.function.args[0], dims + 1);
+    int sub_rank = tensor_dims_capped(e->data.function.args[0], dims + 1, cap - 1);
     for (int64_t i = 1; i < len; i++) {
-        int64_t cur_dims[64];
-        int cur_rank = get_tensor_dims(e->data.function.args[i], cur_dims);
+        int64_t cur_dims[TENSOR_MAX_RANK];
+        int cur_rank = tensor_dims_capped(e->data.function.args[i], cur_dims, cap - 1);
         if (cur_rank != sub_rank) return -1; // jagged
         for (int j = 0; j < sub_rank; j++) {
             if (cur_dims[j] != dims[j + 1]) return -1; // jagged
         }
     }
     return sub_rank + 1;
+}
+
+int get_tensor_dims(Expr* e, int64_t* dims) {
+    return tensor_dims_capped(e, dims, TENSOR_MAX_RANK);
 }
 
 void flatten_tensor(Expr* e, Expr** flat, size_t* idx) {

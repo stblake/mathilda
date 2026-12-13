@@ -610,6 +610,43 @@ void test_parse_scaled_scientific() {
     assert_parse_eq("-1.5*^2", "-150.0");      /* signed mantissa */
 }
 
+/* Part with any number of indices: a fixed Expr* args[64] was filled without
+ * a bound, so x[[1, ..., 1]] with 64 or more indices smashed the stack. */
+void test_parse_part_many_indices(void) {
+    char buf[1024];
+    size_t k = (size_t)snprintf(buf, sizeof buf, "x[[");
+    for (int i = 0; i < 200; i++) k += (size_t)snprintf(buf + k, sizeof buf - k, i ? ",1" : "1");
+    snprintf(buf + k, sizeof buf - k, "]]");
+    Expr* e = parse_expression(buf);
+    ASSERT(e != NULL && e->type == EXPR_FUNCTION);
+    ASSERT(e->data.function.arg_count == 201);
+    expr_free(e);
+    assert_eval_eq("Hold[x[[1,]]]", "Hold[Part[x, 1, Null]]", 1);
+    assert_eval_eq("Hold[x[[y[[1]], 2]]]", "Hold[Part[x, Part[y, 1], 2]]", 1);
+    assert_eval_eq("Hold[x[[1;;2, All]]]", "Hold[Part[x, Span[1, 2], All]]", 1);
+    assert_eval_eq("Hold[x[[ ]]]", "Hold[Part[x]]", 1);
+}
+
+/* Input nested deeper than the stack allows is a syntax error, not a SIGSEGV
+ * (stack_guard.h); nesting that fits still parses. */
+void test_parse_deep_nesting(void) {
+    size_t n = 1000000;
+    char* s = malloc(n + 2);
+    memset(s, '-', n);
+    s[n] = 'x'; s[n + 1] = '\0';
+    ASSERT(parse_expression(s) == NULL);
+    free(s);
+    n = 10000;
+    s = malloc(2 * n + 1);
+    memset(s, '{', n);
+    memset(s + n, '}', n);
+    s[2 * n] = '\0';
+    Expr* e = parse_expression(s);
+    ASSERT(e != NULL);
+    expr_free(e);
+    free(s);
+}
+
 void test_parse_dots() {
     assert_parse_eq(".1", "0.1");
     assert_parse_eq("-.1", "-0.1");
@@ -1525,6 +1562,8 @@ int main() {
     TEST(test_parse_repeated_tokens);
     TEST(test_repeated_print_roundtrip);
     TEST(test_parse_scaled_scientific);
+    TEST(test_parse_part_many_indices);
+    TEST(test_parse_deep_nesting);
     TEST(test_parentheses_break_comparison_chains);
     TEST(test_unparenthesised_chains_still_chain);
     TEST(test_long_string_literal_not_truncated);

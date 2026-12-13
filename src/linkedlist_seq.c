@@ -20,6 +20,7 @@
  * kernel on an ll_gather scratch buffer instead; see the individual heads.
  */
 #include "linkedlist_seq.h"
+#include "stack_guard.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +28,7 @@
 #include "sym_names.h"
 
 bool llq_open(const Expr* coll, LLSeq* q) {
+    MTH_STACK_CHECK();   /* list walkers open a level here before descending */
     q->a = NULL; q->snap = NULL; q->n = 0; q->head = NULL; q->ri = 0;
     for (int k = 0; k < LLQ_RING; k++) q->ring[k] = NULL;
     if (!coll) return false;

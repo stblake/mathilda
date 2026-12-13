@@ -8,6 +8,7 @@
 // Print
 
 #include "ds_ops.h"
+#include "stack_guard.h"
 #include "pvec.h"
 #include "print.h"
 #include "linkedlist.h"
@@ -633,6 +634,23 @@ static void print_string_literal(const char* s) {
     putchar('"');
 }
 
+/* The printers' share of the depth discipline (stack_guard.h).  Rendering
+ * recurses once per level, so a value nested deeper than the stack allows
+ * (Nest[f, x, 10^5]) is abandoned like any other walker: ToString and Print
+ * run inside an evaluation, which answers $Aborted with General::stack.  With
+ * no recovery frame live (the front end echoing a result after its evaluation
+ * has returned) the subtree is shown as the skeleton <<...>> instead, after a
+ * message saying why. */
+static bool print_too_deep(void) {
+    if (!mth_stack_low()) return false;
+    mth_stack_exhausted();
+    mth_message("General", "stack",
+                "The expression is nested too deeply for the available stack; "
+                "the part that does not fit is shown as <<...>>.");
+    printf("<<...>>");
+    return true;
+}
+
 /* Print a packed list as the nested List it stands for, STREAMING one element
  * at a time off the buffer. Materialising the whole tree first (as the visible
  * NDArray[...] path does) would allocate an Expr per element just to print --
@@ -1039,6 +1057,7 @@ static void print_real_display(double d) {
 
 void expr_print_fullform(Expr* e) {
     if (!e) { printf("Null"); return; }
+    if (print_too_deep()) return;
     switch (e->type) {
         case EXPR_INTEGER: printf("%" PRId64, e->data.integer); break;
         case EXPR_REAL: {
@@ -1559,6 +1578,7 @@ static bool print_complex_rational_im_inputform(Expr* e) {
 
 static void print_standard_impl(Expr* e, int parent_prec);
 static void print_standard(Expr* e, int parent_prec) {
+    if (print_too_deep()) return;
     bool hp = is_hold_pattern(e);
     if (hp) g_held_pattern_depth++;
     print_standard_impl(e, parent_prec);
@@ -3571,6 +3591,7 @@ static void print_tex_factor_sep(const Expr* next) {
 
 static void print_tex_impl(Expr* e, int parent_prec);
 static void print_tex(Expr* e, int parent_prec) {
+    if (print_too_deep()) return;
     bool hp = is_hold_pattern(e);
     if (hp) g_held_pattern_depth++;
     print_tex_impl(e, parent_prec);

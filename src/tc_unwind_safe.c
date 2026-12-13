@@ -191,6 +191,8 @@ static void read_context(const void* uc_, uintptr_t* pc, uintptr_t* fp,
 }
 #endif /* TC_UNWIND_LINUX */
 
+int tc_unwind_safe_ready(void) { return g_ready; }
+
 void tc_unwind_safe_init(void) {
     if (g_ready) return;
     find_ranges();
@@ -209,18 +211,23 @@ void tc_unwind_safe_init(void) {
 #else
 #  define TC_NO_ASAN
 #endif
-TC_NO_ASAN int tc_interrupted_in_libc(const void* ucontext) {
+/* `slack`: how far below the stack's lowest address the interrupted sp may lie
+ * and still count as the main thread's -- 0 for a timeout, more for a stack
+ * overflow, whose sp has typically just stepped into the guard region.  Only
+ * words at or above the lowest address are ever read. */
+TC_NO_ASAN static int in_libc_impl(const void* ucontext, uintptr_t slack) {
     if (!g_ready || !ucontext) return 0;
     uintptr_t pc, fp, sp, lr;
     read_context(ucontext, &pc, &fp, &sp, &lr);
     /* Not on the main thread's stack: a worker thread took the signal.  The
      * jump targets the main thread's frame, so it must not be taken here. */
-    if (g_stack_hi && (sp < g_stack_lo || sp >= g_stack_hi)) return 1;
+    if (g_stack_hi && (sp + slack < g_stack_lo || sp >= g_stack_hi)) return 1;
     if (in_ranges(pc) || in_ranges(lr)) return 1;
     /* x86-64: a leaf the signal caught before it pushed a frame has its
      * caller's return address at [sp]. */
 #if defined(__x86_64__)
-    if (sp && (sp & 7u) == 0 && in_ranges(*(const uintptr_t*)sp)) return 1;
+    if (sp && (sp & 7u) == 0 && (!g_stack_hi || sp >= g_stack_lo)
+        && in_ranges(*(const uintptr_t*)sp)) return 1;
 #endif
     /* Frame-pointer chain: [fp] = caller's fp, [fp + 8] = return address.
      * Each fp must lie on the stack, above the last, and be aligned. */
@@ -237,9 +244,61 @@ TC_NO_ASAN int tc_interrupted_in_libc(const void* ucontext) {
     return 0;
 }
 
+int tc_interrupted_in_libc(const void* ucontext) {
+    return in_libc_impl(ucontext, 0);
+}
+
+int tc_overflow_in_libc(const void* ucontext) {
+    return in_libc_impl(ucontext, (uintptr_t)1 << 20);
+}
+
+/* Resume the interrupted context at fn(), on a fresh stack top `sp`.  Leaving
+ * a signal handler by returning (rather than by a jump) is what lets the
+ * kernel take the thread off the alternate signal stack: macOS tracks that in
+ * a per-thread flag cleared only by sigreturn, so a handler that longjmp'd out
+ * left the thread "on" it, and the next fault was delivered on the exhausted
+ * stack and killed the process. */
+int tc_redirect_context(void* ucontext, void (*fn)(void), uintptr_t sp) {
+    if (!ucontext) return 0;
+    uintptr_t top = sp & ~(uintptr_t)15;
+    uintptr_t f = (uintptr_t)fn;
+#if defined(TC_UNWIND_MACOS) && defined(__x86_64__)
+    ucontext_t* uc = (ucontext_t*)ucontext;
+    uc->uc_mcontext->__ss.__rip = (uint64_t)f;
+    uc->uc_mcontext->__ss.__rsp = (uint64_t)(top - 8);   /* as if just called */
+    return 1;
+#elif defined(TC_UNWIND_MACOS) && !defined(__arm64e__)
+    ucontext_t* uc = (ucontext_t*)ucontext;
+    uc->uc_mcontext->__ss.__pc = (uint64_t)f;
+    uc->uc_mcontext->__ss.__sp = (uint64_t)top;
+    uc->uc_mcontext->__ss.__lr = 0;
+    return 1;
+#elif defined(TC_UNWIND_LINUX) && defined(__x86_64__)
+    ucontext_t* uc = (ucontext_t*)ucontext;
+    uc->uc_mcontext.gregs[REG_RIP] = (greg_t)f;
+    uc->uc_mcontext.gregs[REG_RSP] = (greg_t)(top - 8);
+    return 1;
+#elif defined(TC_UNWIND_LINUX)
+    ucontext_t* uc = (ucontext_t*)ucontext;
+    uc->uc_mcontext.pc = (uint64_t)f;
+    uc->uc_mcontext.sp = (uint64_t)top;
+    uc->uc_mcontext.regs[30] = 0;
+    return 1;
+#else
+    (void)top; (void)f;
+    return 0;
+#endif
+}
+
 #else /* no context access on this platform */
 
 void tc_unwind_safe_init(void) {}
+int tc_unwind_safe_ready(void) { return 0; }
 int tc_interrupted_in_libc(const void* ucontext) { (void)ucontext; return 0; }
+int tc_overflow_in_libc(const void* ucontext) { (void)ucontext; return 0; }
+int tc_redirect_context(void* ucontext, void (*fn)(void), uintptr_t sp) {
+    (void)ucontext; (void)fn; (void)sp;
+    return 0;
+}
 
 #endif

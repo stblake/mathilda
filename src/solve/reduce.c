@@ -12,6 +12,7 @@
  * wired on top of this skeleton in later phases.
  */
 #include "reduce.h"
+#include "stack_guard.h"
 #include "reduce_form.h"
 #include "reduce_opts.h"
 #include "reduce_eq.h"
@@ -297,6 +298,7 @@ static Expr* reduce_real_part_of(const char* part, const Expr* d) {
  * ComplexExpand leaves non-real). Owned. */
 static Expr* reduce_split_complex_ineqs(const Expr* e, bool* had) {
     if (!e || e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    MTH_STACK_CHECK();   /* allocates before it descends: the shared depth guard */
     const Expr* h = e->data.function.head;
     size_t n = e->data.function.arg_count;
     const char* hn = (h->type == EXPR_SYMBOL) ? h->data.symbol.name : NULL;

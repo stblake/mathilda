@@ -1077,9 +1077,73 @@ void test_listable_machine_binary(void) {
     assert_eval_eq("{1/2, 3} + 0.25", "{0.75, 3.25}", 0);
 }
 
+/* `input` must evaluate to True or to $Aborted (see below). */
+static void assert_eval_either(const char* input) {
+    Expr* p = parse_expression(input);
+    ASSERT(p != NULL);
+    Expr* r = evaluate(p);
+    expr_free(p);
+    char* str = expr_to_string(r);
+    if (strcmp(str, "True") != 0 && strcmp(str, "$Aborted") != 0) {
+        fprintf(stderr, "FAIL: %s\n  Expected: True or $Aborted\n  Actual:   %.200s\n", input, str);
+        abort();
+    }
+    free(str);
+    expr_free(r);
+}
+
+/* The shared depth discipline (src/stack_guard.h): an expression nested deeper
+ * than the C stack allows is either walked iteratively (Hash, Union, Flatten,
+ * Reverse) or abandoned cleanly with General::stack at the innermost recovery
+ * frame -- the top-level evaluation answers $Aborted, a TimeConstrained its
+ * failexpr -- and never kills the process.  Each walker below used to
+ * segfault on these inputs (bug report C11); Accuracy is one of the read-only
+ * walkers only the overflow backstop catches.  The session must be intact
+ * afterwards: messages print again (Check sees 1/0), recursion works. */
+void test_deep_expressions_stack_guard(void) {
+    assert_eval_eq("dpE = Nest[f, x, 100000]; dpS = Nest[Sin, y, 100000]; Depth[dpE]", "100001", 0);
+    /* iterative or level-bounded: the right answer */
+    assert_eval_eq("IntegerQ[Hash[dpE]]", "True", 0);
+    assert_eval_eq("Length[Union[{dpE, dpE}]]", "1", 0);
+    assert_eval_eq("Flatten[dpE]", "f[x]", 0);
+    assert_eval_eq("Reverse[dpE] === dpE", "True", 0);
+    assert_eval_eq("Length[Position[{dpE, x}, x, {1}]]", "1", 0);
+    assert_eval_eq("Count[{dpS, y}, y, {1}]", "1", 0);
+    /* answered (possibly with $RecursionLimit holds inside), or abandoned
+     * cleanly at the top-level frame ($Aborted) -- which one depends on how
+     * much stack the walker needs on this build; what may never happen is a
+     * crash */
+    assert_eval_either("Quiet[StringQ[ToString[dpE]]]");
+    assert_eval_either("Quiet[dpE /. f -> g; True]");
+    assert_eval_either("Quiet[IntegerQ[Count[dpS, y, Infinity]]]");
+    assert_eval_either("Quiet[ListQ[Position[dpS, y]]]");
+    assert_eval_either("Quiet[N[dpS]; True]");
+    assert_eval_either("Quiet[Accuracy[dpE]; True]");
+    /* ... or at a TimeConstrained, whose failexpr answers, and whose
+     * General::stack is a message Check sees.  Under ctest the stack can be
+     * larger than the default 8 MB, and the walk may then simply succeed. */
+    assert_eval_either("dpT = TimeConstrained[ToString[dpE], 1000, deepfail]; "
+                       "dpT === deepfail || StringQ[dpT]");
+    assert_eval_either("dpT = Check[TimeConstrained[ToString[dpE], 1000, deepfail], chk]; "
+                       "dpT === chk || StringQ[dpT]");
+    /* a read-only walker deep enough to overflow: only the SIGSEGV backstop
+     * can catch it (Accuracy builds nothing) */
+    assert_eval_either("Quiet[Accuracy[Nest[f, x, 10^6]]; True]");
+    /* evaluator recursion past the stack with a raised $RecursionLimit */
+    assert_eval_either("dpG[0] = 0; dpG[n_] := 1 + dpG[n - 1]; $RecursionLimit = 10^6; "
+                       "dpR = Quiet[TimeConstrained[dpG[300000], 1000, deepfail]]; "
+                       "$RecursionLimit = 1024; dpR === deepfail || dpR === 300000");
+    assert_eval_eq("$RecursionLimit = 1024", "1024", 0);
+    /* the session is intact */
+    assert_eval_eq("Check[1/0, chk]", "chk", 0);
+    assert_eval_eq("dpG[500]", "500", 0);
+    assert_eval_eq("ClearAll[dpE, dpS, dpG, dpR, dpT]; 1 + 1", "2", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
+    TEST(test_deep_expressions_stack_guard);
     TEST(test_hold);
     TEST(test_orderless);
     TEST(test_flat);

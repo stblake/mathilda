@@ -1,4 +1,5 @@
 #include "pvec.h"
+#include "stack_guard.h"
 #include "sort.h"
 #include "linkedlist_seq.h"
 #include "eval.h"
@@ -582,6 +583,7 @@ int expr_compare(const Expr* a, const Expr* b) {
      * each nested level used to walk the whole tier preamble. */
     if (a->type == EXPR_INTEGER && b->type == EXPR_INTEGER)
         return (a->data.integer > b->data.integer) - (a->data.integer < b->data.integer);
+    MTH_STACK_CHECK();   /* recursive on both trees: the shared depth guard */
     if (a->type == EXPR_FUNCTION && b->type == EXPR_FUNCTION) {
         const Expr* ha = a->data.function.head;
         const Expr* hb = b->data.function.head;

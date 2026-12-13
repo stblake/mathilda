@@ -1,4 +1,5 @@
 #include "match.h"
+#include "stack_guard.h"
 #include "symsum.h"
 #include "ds_ops.h"
 #include "options.h"   /* optionvalue_inject_context: OptionValue in /; guards */
@@ -626,6 +627,11 @@ static int match_recursion_depth = 0;
 int* match_recursion_depth_counter(void) { return &match_recursion_depth; }
 static bool match_internal(Expr* expr, Expr* pattern, MatchEnv* env, ParentMatch* parent) {
     if (match_recursion_depth >= eval_get_recursion_limit()) return false;
+    /* The stack can run out before the depth bound does (a raised
+     * $RecursionLimit, or a match entered from an already-deep walker): then
+     * the computation is abandoned with General::stack rather than answering
+     * a silent non-match (stack_guard.h). */
+    MTH_STACK_CHECK();
     match_recursion_depth++;
     bool r = match_internal_impl(expr, pattern, env, parent);
     match_recursion_depth--;

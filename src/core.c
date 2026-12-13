@@ -30,6 +30,7 @@
 #include "frontend.h"   /* frontend_init(): SlashCommand, Monitor */
 #include "permutations.h" /* permutations_init(): Cycles, PermutationGroup */
 #include "tc_unwind_safe.h" /* may the SIGPROF handler unwind here? */
+#include "stack_guard.h"
 #include "parse.h"
 #include "arithmetic.h"
 #include "numbertheory.h"
@@ -447,6 +448,9 @@ static void system_constants_init(void) {
 }
 
 static Expr* builtin_timeconstrained_remaining(Expr* res);   /* defined with the TimeConstrained deadline state */
+#ifndef _WIN32
+static void tc_install_stack_backstop(void);   /* with the fault frames below */
+#endif
 
 void core_init(void) {
     /* Route GMP/MPFR allocation through the guarded wrappers before anything
@@ -454,6 +458,10 @@ void core_init(void) {
      * unwind out of a held libmalloc lock (see tc_install_alloc_guard). */
     tc_install_alloc_guard();
     tc_unwind_safe_init();
+    mth_stack_guard_init();
+#ifndef _WIN32
+    tc_install_stack_backstop();
+#endif
     /* The arithmetic-warning probe mute (arith_warnings_mute_push/pop) is a
      * nesting counter like any other: a timeout unwinding out of a muted probe
      * (Limit, Integrate's stages) would skip the pop and silence Power::infy /
@@ -2474,6 +2482,7 @@ static Expr* chop_ll_elem(const Expr* el, void* ctx) {
 
 static Expr* chop_recursive(Expr* e, double delta) {
     if (!e) return NULL;
+    MTH_STACK_CHECK();   /* allocates before it descends: the shared depth guard */
     /* A LinkedList is the List of its elements: chopped element by element
      * into a new LinkedList (the list itself when nothing chops). */
     if (e->type == EXPR_LINKEDLIST) return ll_walk(e, chop_ll_elem, &delta);
@@ -7525,9 +7534,13 @@ static Expr* tc_run_guarded(Expr* body) { return tc_run_guarded_mode(body, 1); }
  * nowhere to go and FLINT's default behaviour is kept. */
 /* (tc_fault_pending / tc_fault_kind / tc_fault_muted / tc_fault_msg are
  * defined above the allocators, which raise the TC_FAULT_NOMEM kind.) */
+static const char* tc_fault_head = "FLINT";        /* the message a TC_FAULT_FLINT unwind issues */
+static const char* tc_fault_tag = "exc";
 
 /* Reported after the unwind, where an enclosing Quiet may already have been
- * popped -- so the mute is the one captured when FLINT threw. */
+ * popped -- so the mute is the one captured when the fault was raised.  (Also
+ * where the stack is deep again: a fault raised because the stack ran low
+ * must not print its message at the fault point.) */
 static void tc_fault_report(void) {
     /* re-establish the Quiet of the throw site (exactly as a message emitted
      * there would have been: silent, yet still visible to Check) */
@@ -7536,23 +7549,137 @@ static void tc_fault_report(void) {
     if (tc_fault_kind == TC_FAULT_NOMEM)
         mth_nomem_message();
     else
-        mth_message("FLINT", "exc", "FLINT raised an exception: %s; the computation was abandoned.",
-                    tc_fault_msg);
+        mth_message(tc_fault_head, tc_fault_tag, "%s", tc_fault_msg);
     if (requiet) mth_msg_suppress_pop();
 }
+
+/* Take the innermost recovery frame for a synchronous fault: record the
+ * message it will issue and jump.  Returns only when there is no live frame on
+ * this thread, leaving the caller to cope. */
+static void tc_raise_fault(const char* head, const char* tag, const char* msg) {
+    if (!(tc_body_live && tc_on_main_thread())) return;
+    snprintf(tc_fault_msg, sizeof tc_fault_msg, "%s", msg);
+    tc_fault_head = head;
+    tc_fault_tag = tag;
+    tc_fault_kind = TC_FAULT_FLINT;
+    tc_fault_muted = mth_msg_suppressed() ? 1 : 0;
+    tc_fault_pending = 1;
+    TC_LONGJMP(tc_jmp_env);
+}
+
+/* See stack_guard.h.  The jump is synchronous (our own code asked, at a point
+ * where no allocator or stdio lock is held), exactly like the FLINT one. */
+static const char k_stack_msg[] =
+    "The expression is nested too deeply for the available stack; "
+    "the computation was abandoned.";
+
+void mth_stack_exhausted(void) {
+    tc_raise_fault("General", "stack", k_stack_msg);
+}
+
+#ifndef _WIN32
+/* ---- The stack-overflow backstop ---------------------------------------
+ * The probes (MTH_STACK_CHECK at the substrate every builder, matcher and
+ * comparison passes through) leave one class uncovered: a walker that only
+ * READS an expression -- a free-of test, a precision scan, Chop's descent --
+ * recurses without building, matching or evaluating, and there are hundreds
+ * of them.  For those the overflow itself is caught: SIGSEGV/SIGBUS is taken
+ * on an alternate signal stack, and a fault whose address lies in the guard
+ * region just below the main thread's stack (and nowhere else) is turned into
+ * the same unwind the probes take -- General::stack at the innermost recovery
+ * frame -- when that is safe: a frame is live on this thread, and the
+ * interrupted stack is not inside the C library (whose locks a jump would
+ * abandon; tc_overflow_in_libc, the SIGPROF handler's own test).  Every
+ * other fault -- a wild pointer, an overflow inside malloc, one with no frame
+ * to resume -- is passed to the disposition that was there before, and so
+ * crashes exactly as it did.
+ *
+ * The handler does not jump itself: it points the interrupted context at
+ * tc_stack_fault_resume, on a stack top inside the dead part of the main stack
+ * (everything below the recovery frame is about to be discarded anyway), and
+ * returns.  The kernel's sigreturn then takes the thread off the alternate
+ * stack -- which a longjmp out of the handler does not do on macOS, where the
+ * next fault was then delivered on the exhausted stack and killed the process
+ * with SIGILL. */
+static struct sigaction tc_segv_old, tc_bus_old;
+static void (*tc_fatal_hook)(int) = NULL;
+static volatile sig_atomic_t tc_backstop_on = 0;
+
+/* Runs on the main stack, out of the handler: the unwind proper. */
+static void tc_stack_fault_resume(void) {
+    TC_LONGJMP(tc_jmp_env);
+}
+
+static void tc_stack_fault_handler(int sig, siginfo_t* si, void* uctx) {
+    uintptr_t a = (uintptr_t)si->si_addr;
+    uintptr_t lo = g_mth_stack_lo;
+    bool user = si->si_code <= 0 || si->si_code == SI_USER || si->si_code == SI_QUEUE;
+    bool overflow = !user && g_mth_stack_margin != 0
+                    && a < lo + ((uintptr_t)64 << 10) && a + ((uintptr_t)1 << 20) >= lo;
+    if (overflow && tc_body_live && tc_on_main_thread() && !tc_overflow_in_libc(uctx)
+        && tc_redirect_context(uctx, tc_stack_fault_resume, lo + g_mth_stack_margin / 2)) {
+        /* async-signal-safe: plain stores and a memcpy */
+        memcpy(tc_fault_msg, k_stack_msg, sizeof k_stack_msg);
+        tc_fault_head = "General";
+        tc_fault_tag = "stack";
+        tc_fault_kind = TC_FAULT_FLINT;
+        tc_fault_muted = mth_msg_suppressed() ? 1 : 0;
+        tc_fault_pending = 1;
+        return;                       /* resumes in tc_stack_fault_resume */
+    }
+    /* Not ours to recover: put the previous disposition back and let the
+     * fault recur under it once this returns (a raise() is re-raised). */
+    sigaction(sig, sig == SIGSEGV ? &tc_segv_old : &tc_bus_old, NULL);
+    if (tc_fatal_hook) tc_fatal_hook(sig);
+    if (user) raise(sig);
+}
+
+static void tc_install_stack_backstop(void) {
+    /* Only where the libc test works: without it a jump could leave the
+     * allocator's lock held. */
+    if (tc_backstop_on || !g_mth_stack_margin || !tc_unwind_safe_ready()) return;
+    static char altstack[(size_t)128 << 10];
+    stack_t ss;
+    memset(&ss, 0, sizeof ss);
+    ss.ss_sp = altstack;
+    ss.ss_size = sizeof altstack;
+    if (sigaltstack(&ss, NULL) != 0) return;
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_sigaction = tc_stack_fault_handler;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    if (sigaction(SIGSEGV, &sa, &tc_segv_old) != 0) return;
+    if (sigaction(SIGBUS, &sa, &tc_bus_old) != 0) {
+        sigaction(SIGSEGV, &tc_segv_old, NULL);
+        return;
+    }
+    tc_backstop_on = 1;
+}
+
+/* See core.h. */
+bool tc_stack_backstop_chain(int sig, void (*fatal)(int)) {
+    if (!tc_backstop_on || (sig != SIGSEGV && sig != SIGBUS)) return false;
+    tc_fatal_hook = fatal;
+    return true;
+}
+#else
+bool tc_stack_backstop_chain(int sig, void (*fatal)(int)) { (void)sig; (void)fatal; return false; }
+#endif /* !_WIN32 */
 
 #ifdef MATHILDA_FLINT_SET_THROW
 static void tc_flint_throw(flint_err_t exc, const char* fmt, va_list ap) {
     (void)exc;
     if (tc_body_live && tc_on_main_thread()) {
-        vsnprintf(tc_fault_msg, sizeof tc_fault_msg, fmt, ap);
-        size_t n = strlen(tc_fault_msg);
-        while (n > 0 && (tc_fault_msg[n - 1] == '\n' || tc_fault_msg[n - 1] == ' '))
-            tc_fault_msg[--n] = '\0';
-        tc_fault_muted = mth_msg_suppressed() ? 1 : 0;
-        tc_fault_kind = TC_FAULT_FLINT;
-        tc_fault_pending = 1;
-        TC_LONGJMP(tc_jmp_env);
+        char m[400];
+        vsnprintf(m, sizeof m, fmt, ap);
+        size_t n = strlen(m);
+        while (n > 0 && (m[n - 1] == '\n' || m[n - 1] == ' '))
+            m[--n] = '\0';
+        char full[512];
+        snprintf(full, sizeof full,
+                 "FLINT raised an exception: %s; the computation was abandoned.", m);
+        tc_raise_fault("FLINT", "exc", full);
     }
     fputs("FLINT exception: ", stderr);
     vfprintf(stderr, fmt, ap);

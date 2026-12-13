@@ -43,6 +43,7 @@
  */
 
 #include "radicals.h"
+#include "stack_guard.h"
 
 #include <stdbool.h>
 #include <stdlib.h>
@@ -861,6 +862,7 @@ static Expr* radicals_rootsum(const Expr* e) {
 static Expr* radicals_walk(const Expr* e, bool* failed) {
     if (!e) return NULL;
     if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    MTH_STACK_CHECK();   /* allocates before it descends: the shared depth guard */
 
     if (head_is(e, SYM_Root)) {
         Expr* converted = convert_root_to_radical(e);

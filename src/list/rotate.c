@@ -1,4 +1,5 @@
 #include "list_common.h"
+#include "stack_guard.h"
 #include "ndarray.h"    /* is_ndarray */
 #include "ndstruct.h"   /* ndstruct_delist_repack — packed-argument fallback */
 #include "rotate.h"
@@ -41,6 +42,7 @@ static bool rotate_spec_ok(const Expr* n_spec) {
  * negating the int64 spec overflowed). */
 static Expr* rotate_rec(Expr* expr, Expr* n_spec, size_t level_idx, bool right) {
     if (expr->type != EXPR_FUNCTION && expr->type != EXPR_LINKEDLIST) return expr_copy(expr);
+    MTH_STACK_CHECK();   /* allocates before it descends: the shared depth guard */
 
     int64_t n = 0;
     if (n_spec->type == EXPR_INTEGER) {

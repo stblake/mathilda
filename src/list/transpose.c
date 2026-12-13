@@ -5,21 +5,31 @@
 #include "message.h"
 #include "linkedlist.h"
 
-static int get_array_dimensions(Expr* e, int64_t* dims, const char* head_name) {
-    if (!head_is(e, intern_symbol(head_name))) {
+/* The depth to which `e` is rectangular, at most ARRAY_MAX_DEPTH: every
+ * caller's dims, and each level's scratch, is an int64_t[64], so a level past
+ * that is read as a leaf instead of being written past the end (Transpose of
+ * Nest[List, x, 10^5] smashed the stack).  Transpose permutes the top levels
+ * only, so a rectangular depth reported as "at least 64" loses nothing. */
+#define ARRAY_MAX_DEPTH 64
+static int array_dims_capped(Expr* e, int64_t* dims, const char* head_name, int cap) {
+    if (cap <= 0 || !head_is(e, intern_symbol(head_name))) {
         return 0;
     }
     dims[0] = (int64_t)e->data.function.arg_count;
     if (dims[0] == 0) return 1;
-    int64_t sub_dims[64];
-    int depth = get_array_dimensions(e->data.function.args[0], sub_dims, head_name);
+    int64_t sub_dims[ARRAY_MAX_DEPTH];
+    int depth = array_dims_capped(e->data.function.args[0], sub_dims, head_name, cap - 1);
     for (size_t i = 1; i < e->data.function.arg_count; i++) {
-        int64_t cur_dims[64];
-        if (get_array_dimensions(e->data.function.args[i], cur_dims, head_name) != depth) return 1;
+        int64_t cur_dims[ARRAY_MAX_DEPTH];
+        if (array_dims_capped(e->data.function.args[i], cur_dims, head_name, cap - 1) != depth) return 1;
         for (int j = 0; j < depth; j++) if (cur_dims[j] != sub_dims[j]) return 1;
     }
     for (int i = 0; i < depth; i++) dims[i + 1] = sub_dims[i];
     return depth + 1;
+}
+
+static int get_array_dimensions(Expr* e, int64_t* dims, const char* head_name) {
+    return array_dims_capped(e, dims, head_name, ARRAY_MAX_DEPTH);
 }
 
 /* For the 1-arg Transpose the top two levels must be rectangular -- a List of
@@ -193,25 +203,29 @@ static int64_t seq_n(const Expr* e) {
 
 /* get_array_dimensions over Lists and LinkedLists: the depth to which `e` is
  * rectangular. */
-static int ll_array_dimensions(const Expr* e, int64_t* dims) {
-    if (!ll_is_seq(e)) return 0;
+static int ll_array_dims_capped(const Expr* e, int64_t* dims, int cap) {
+    if (cap <= 0 || !ll_is_seq(e)) return 0;
     dims[0] = seq_n(e);
     if (dims[0] == 0) return 1;
     if (e->type == EXPR_LINKEDLIST && ll_kind(e->data.llist) != LL_BOXED) return 1;
     int64_t sub[64], cur[64];
     bool own;
     Expr* el = ll_seq_view(e, 0, &own);
-    int depth = ll_array_dimensions(el, sub);
+    int depth = ll_array_dims_capped(el, sub, cap - 1);
     ll_elem_done(el, own);
     for (int64_t i = 1; i < dims[0]; i++) {
         el = ll_seq_view(e, i, &own);
-        int d = ll_array_dimensions(el, cur);
+        int d = ll_array_dims_capped(el, cur, cap - 1);
         ll_elem_done(el, own);
         if (d != depth) return 1;
         for (int j = 0; j < depth; j++) if (cur[j] != sub[j]) return 1;
     }
     for (int i = 0; i < depth; i++) dims[i + 1] = sub[i];
     return depth + 1;
+}
+
+static int ll_array_dimensions(const Expr* e, int64_t* dims) {
+    return ll_array_dims_capped(e, dims, ARRAY_MAX_DEPTH);
 }
 
 static Expr* transpose_ll(Expr* res) {

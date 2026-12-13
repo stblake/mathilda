@@ -11,6 +11,8 @@
 #ifndef MATHILDA_TC_UNWIND_SAFE_H
 #define MATHILDA_TC_UNWIND_SAFE_H
 
+#include <stdint.h>
+
 /* Record the code ranges of the allocator and C library images.  Call once,
  * outside any signal handler, before the first SIGPROF can arrive.  Cheap to
  * call again (later calls return at once). */
@@ -22,5 +24,19 @@ void tc_unwind_safe_init(void);
  * where the context cannot be read (the handler then behaves as before).
  * Async-signal-safe: reads registers and stack words only. */
 int tc_interrupted_in_libc(const void* ucontext);
+
+/* Nonzero once init has found the library ranges, i.e. when
+ * tc_interrupted_in_libc can actually see the C library (zero on a platform
+ * where it always answers "clear"). */
+int tc_unwind_safe_ready(void);
+
+/* tc_interrupted_in_libc for a stack-overflow fault, whose sp may lie just
+ * below the stack's lowest address (in the guard region). */
+int tc_overflow_in_libc(const void* ucontext);
+
+/* From a SA_SIGINFO handler: make the interrupted context resume at fn() with
+ * stack pointer `sp` (aligned here) once the handler returns.  Nonzero on
+ * success; zero where the context cannot be written. */
+int tc_redirect_context(void* ucontext, void (*fn)(void), uintptr_t sp);
 
 #endif /* MATHILDA_TC_UNWIND_SAFE_H */

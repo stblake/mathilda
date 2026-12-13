@@ -1,4 +1,5 @@
 #include "ds_ops.h"
+#include "stack_guard.h"
 #include "list_common.h"
 #include "reverse.h"
 #include "ndarray.h"
@@ -28,8 +29,27 @@ static bool is_number_atom(const Expr* e) {
            (head_is(e, SYM_Rational) || head_is(e, SYM_Complex));
 }
 
-static Expr* reverse_rec(Expr* expr, Expr* level_spec, size_t current_level) {
-    if (expr->type != EXPR_FUNCTION || is_number_atom(expr)) return expr_copy(expr);
+/* The deepest level the spec reverses (validated by reverse_levels_ok). */
+static size_t deepest_level(const Expr* level_spec) {
+    if (!level_spec) return 1;
+    if (level_spec->type == EXPR_INTEGER) return (size_t)level_spec->data.integer;
+    size_t m = 0;
+    if (level_spec->type == EXPR_FUNCTION)
+        for (size_t i = 0; i < level_spec->data.function.arg_count; i++) {
+            const Expr* a = level_spec->data.function.args[i];
+            if (a->type == EXPR_INTEGER && (size_t)a->data.integer > m) m = (size_t)a->data.integer;
+        }
+    return m;
+}
+
+/* Below the deepest reversed level a subtree is unchanged and is shared, not
+ * rebuilt: Reverse[Nest[f, x, 10^5]] reverses one level, and descending the
+ * other 10^5 to copy them node by node overflowed the C stack.  Within the
+ * reversed levels the shared depth guard applies (stack_guard.h). */
+static Expr* reverse_rec(Expr* expr, Expr* level_spec, size_t current_level, size_t deepest) {
+    if (expr->type != EXPR_FUNCTION || is_number_atom(expr) || current_level > deepest)
+        return expr_copy(expr);
+    MTH_STACK_CHECK();
 
     size_t len = expr->data.function.arg_count;
     Expr** new_args = malloc(sizeof(Expr*) * len);
@@ -44,9 +64,9 @@ static Expr* reverse_rec(Expr* expr, Expr* level_spec, size_t current_level) {
         Expr* child = expr->data.function.args[src_idx];
         if (assoc && is_rule2(child))
             new_args[i] = assoc_entry_with_value(child,
-                reverse_rec(child->data.function.args[1], level_spec, current_level + 1));
+                reverse_rec(child->data.function.args[1], level_spec, current_level + 1, deepest));
         else
-            new_args[i] = reverse_rec(child, level_spec, current_level + 1);
+            new_args[i] = reverse_rec(child, level_spec, current_level + 1, deepest);
     }
 
     Expr* result = expr_new_function(expr_copy(expr->data.function.head), new_args, len);
@@ -104,5 +124,5 @@ Expr* builtin_reverse(Expr* res) {
 #endif
         ) return builtin_normal_error("Reverse", res, 1);
 
-    return reverse_rec(expr, level_spec, 1);
+    return reverse_rec(expr, level_spec, 1, deepest_level(level_spec));
 }

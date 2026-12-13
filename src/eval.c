@@ -9,6 +9,7 @@
  */
 
 #include "pvec_ops.h"
+#include "stack_guard.h"            /* mth_stack_low: the shared depth discipline */
 #include "eval.h"
 #include "eval_fused.h"
 #include "linkedlist.h"
@@ -5556,7 +5557,11 @@ static Expr* evaluate_core(Expr* e) {
      * guard must agree with it, or the shape of an overflow result would
      * depend on whether the symbol node had its definition cached or a
      * trace was active. */
-    if (eval_recursion_depth >= eval_recursion_limit) {
+    /* The same stop, for the same reason, when the C stack itself is nearly
+     * spent before the depth limit is reached (a raised $RecursionLimit, or a
+     * builtin that recursed deeply in C between two evaluator levels): see
+     * stack_guard.h. */
+    if (eval_recursion_depth >= eval_recursion_limit || mth_stack_low()) {
         if (e->type == EXPR_SYMBOL) {
             SymbolDef* sd = symtab_node_def(e);
             if (sd && !sd->own_values) {
@@ -5565,7 +5570,12 @@ static Expr* evaluate_core(Expr* e) {
             }
         }
         if (!eval_overflow) {
-            mth_message("$RecursionLimit", "reclim", "Recursion depth of %d exceeded.", eval_recursion_limit);
+            if (eval_recursion_depth >= eval_recursion_limit)
+                mth_message("$RecursionLimit", "reclim", "Recursion depth of %d exceeded.", eval_recursion_limit);
+            else
+                mth_message("$RecursionLimit", "reclim",
+                            "Recursion depth of %d exceeded: the stack is exhausted.",
+                            eval_recursion_depth);
         }
         eval_overflow = true;
         Expr** wrap = malloc(sizeof(Expr*));

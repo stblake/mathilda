@@ -1,4 +1,5 @@
 #include "parse.h"
+#include "stack_guard.h"   /* mth_stack_low: the parser's depth bound */
 #include "utf8.h"   /* \[Name] / \:hhhh escapes in string literals */
 #include "linear_boxes.h"   /* \!\( ... \) */
 #include "common.h"
@@ -71,7 +72,9 @@ int parse_set_quiet(int quiet) {
     return prev;
 }
 
+static unsigned g_parse_err_count = 0;   /* errors reported so far */
 static void parse_err(const char* fmt, ...) {
+    g_parse_err_count++;
     if (g_parse_quiet) return;
     va_list ap;
     va_start(ap, fmt);
@@ -1268,7 +1271,8 @@ static Expr** parse_sequence(ParserState* s, char close, const char* what,
 
             if (*s->pos == ',') { s->pos++; continue; }
             if (*s->pos == close) break;
-            parse_err( "Expected '%c' to close %s\n", close, what);
+            if (strcmp(what, "part") == 0) parse_err( "Expected ']]'\n");
+            else parse_err( "Expected '%c' to close %s\n", close, what);
             goto fail;                                  /* junk or EOF */
         }
     }
@@ -2095,6 +2099,15 @@ static bool flat_continuation(const Expr* left, const OperatorDef* op) {
 
 // Pratt parser for operator precedence
 static Expr* parse_expression_prec(ParserState* s, int min_prec) {
+    /* Every nested operand -- a bracket, a call's argument, a prefix
+     * operator's operand -- re-enters here, so this one probe bounds the
+     * parser's recursion (stack_guard.h): input nested deeper than the stack
+     * allows (10^4 braces, 10^6 unary minuses) is a syntax error rather than a
+     * SIGSEGV. */
+    if (mth_stack_low()) {
+        parse_err("Expression nested too deeply to parse\n");
+        return NULL;
+    }
     s->chain_head = NULL;
     const char* left_start;
     Expr* left = NULL;
@@ -2384,31 +2397,38 @@ infix_loop:
         }
 
         if (op_def.type == OP_PART) {
-            Expr* args[64];
-            size_t count = 0;
-            args[count++] = left;
+            /* The indices are an ordinary comma sequence, read by the same
+             * growing parse_sequence as f[...] and {...}: there is no limit on
+             * their number (a fixed Expr* args[64] here was filled without a
+             * bound, and x[[1, 1, ..., 1]] with 64 or more indices smashed the
+             * stack), and an empty slot is Null as everywhere else
+             * (x[[1,]] is Part[x, 1, Null]).  The sequence stops at the first
+             * ']' at this level, which must be the first of the closing ']]'. */
             s->bracket_depth++;
-
-            while (*s->pos && strncmp(s->pos, "]]", 2) != 0) {
-                skip_whitespace(s);
-                if (count > 1 && *s->pos == ',') s->pos++;
-                
-                Expr* arg = parse_expression_state(s);
-                if (!arg) {
-                    while (count--) expr_free(args[count]);
-                    return NULL;
-                }
-                args[count++] = arg;
-                skip_whitespace(s);
+            size_t nidx = 0;
+            unsigned errs = g_parse_err_count;
+            Expr** idx = parse_sequence(s, ']', "part", &nidx);
+            if (!idx) {
+                /* input that ends inside the brackets: the inner parse found
+                 * nothing to read and said nothing */
+                if (!*s->pos && g_parse_err_count == errs) parse_err( "Expected ']]'\n");
+                expr_free(left);
+                return NULL;
             }
-            if (strncmp(s->pos, "]]", 2) != 0) {
+            if (s->pos[1] != ']') {
                 parse_err( "Expected ']]'\n");
-                while (count--) expr_free(args[count]);
+                while (nidx--) expr_free(idx[nidx]);
+                free(idx);
+                expr_free(left);
                 return NULL;
             }
             s->pos += 2; // skip ']]'
             close_bracket(s);
-            left = expr_new_function(expr_new_symbol(SYM_Part), args, count);
+            Expr* part = expr_new_function(expr_new_symbol(SYM_Part), NULL, nidx + 1);
+            part->data.function.args[0] = left;
+            if (nidx) memcpy(part->data.function.args + 1, idx, nidx * sizeof(Expr*));
+            free(idx);
+            left = part;
             continue;
         } else if (op_def.type == OP_CALL) {
             s->pos--; // parse_function expects '[' to be there
