@@ -1068,6 +1068,13 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Modu
       If[crr[[2]] =!= {},
         tragerVerbose[1, "route: complex radical constants as Root objects (complexRadicalRoots)", "rules back" -> crr[[2]]];
         Return[With[{r1 = TragerIntegrate[crr[[1]], x, method]}, If[ListQ[r1], r1, r1 /. crr[[2]]]], Module]]]];
+  (* a radical whose radicand has a perfect-power factor (((x + 1)^3)^(1/3),
+     Sqrt[x^3]): the exact algebraic function b^(1/q)/H as the generator
+     (perfectPowerRadicals); only at the outermost entry *)
+  If[tragerParams === {} && tragerAlgConstants === {} && !TrueQ[tragerGeneralConstants] &&
+     TrueQ[tragerOption["PerfectPowerRadicals"]],
+    With[{pp = perfectPowerRadicals[f0, x, method]},
+      If[pp =!= None, Return[pp, Module]]]];
   (* an x-free factor c of f (Sqrt[Pi], Sqrt[2] beside a parameter, ...):
      Int c g = c Int g, and c g is elementary exactly when g is (c != 0) *)
   With[{cg = tragerConstantFactor[f0, x]},
@@ -1200,6 +1207,70 @@ kummerOwnLogand[f_, Fx_, x_Symbol] := Module[{cands, ps = tragerParamsOf[f, x], 
           Return[G, Module]]]],
     {L, cands}];
   None];
+
+perfectPowerRadicals::usage = "perfectPowerRadicals[f, x, method] integrates f when the radicand b of one of its radicals b^(m/q) (q the least common denominator of the exponents b carries in f) has a perfect q-th power factor, b = H^q R with H in Q(x) not constant: s = b^(1/q)/H is an exact algebraic function with s^q = R and s' = R' s/(q R) on every branch (b^(m/q) = (H s)^m, principal branches), so f is integrated with s written R^(1/q) and s put back in the answer; when R is free of x or R^(1/q) is itself a radical of f, s is a parameter u of the integration instead (u' = 0: s is then a locally constant multiple of R^(1/q)) and u is put back. The answer is verified (antiderivativeQ) against f as given. None when f has no such radical, the integration fails, or the answer carries a radical of R that is not a power of R^(1/q).";
+(* Adversarial C15: ((x + 1)^3)^(1/3) is x + 1 only for x > -1 on the principal *)
+(* branch, and the curve Y^3 = (x + 1)^3 is reducible: Trager's answer for      *)
+(* 1/(x ((x + 1)^3)^(1/3) + 1) ran to 2135 leaves of Sqrt[21] constants (the    *)
+(* conjugate components).  With u = ((x + 1)^3)^(1/3)/(x + 1) (u^3 = 1, u' = 0) *)
+(* it is the rational 1/(u x^2 + u x + 1); likewise Sqrt[x^3] = x s with         *)
+(* s = Sqrt[x^3]/x, s^2 = x: 2 x/(Sqrt[x^3] + 1) is 2 x/(x s + 1) (317 leaves). *)
+perfectPowerRadicals[f_, x_Symbol, method_String] := Module[
+  {pows, bases, data, rules = {}, back = {}, params = {}, f1, F1, F, rads, split, ok = True},
+  pows = radicalPowers[f, x];
+  If[pows === {} || !FreeQ[f, _Complex | _Real] || tragerParamsOf[f, x] =!= {}, Return[None, Module]];
+  bases = DeleteDuplicates[Together[First[#]] & /@ pows];
+  (* nested radicals are Unnest's *)
+  If[!AllTrue[bases, rationalFunctionQ[#, x] &], Return[None, Module]];
+  (* b = H^q R: every factor of numerator and denominator whose multiplicity
+     is at least q goes to H with Quotient[e, q] (the content stays in R).  A
+     denominator of lower multiplicity stays: Sqrt[(1 + x)/(x - 1)] is
+     already Trager's q^(n-1) p form, not a perfect power *)
+  split[b_, q_] := Module[{h = 1, fl},
+    fl = Join[FactorList[Numerator[b]], {#[[1]], -#[[2]]} & /@ FactorList[Denominator[b]]];
+    Do[If[!FreeQ[fc[[1]], x], h = h fc[[1]]^(Sign[fc[[2]]] Quotient[Abs[fc[[2]]], q])], {fc, fl}];
+    {h, Together[b/h^q]}];
+  data = Function[b, With[{q = LCM @@ (Denominator[#[[2]]] & /@ Select[pows, Together[First[#]] === b &])},
+    Append[split[b, q], q]]] /@ bases;
+  (* {b, H, R, q} with a perfect power taken out *)
+  data = Select[MapThread[Prepend[#2, #1] &, {bases, data}], !FreeQ[#[[2]], x] &];
+  If[data === {} || !AllTrue[data, rationalFunctionQ[#[[3]], x] &], Return[None, Module]];
+  Do[With[{b = d[[1]], H = d[[2]], R = d[[3]], q = d[[4]],
+           (* the radicand as f writes it ((1 + x)^3, not its expansion) *)
+           b0 = SelectFirst[pows, Together[First[#]] === d[[1]] &][[1]]},
+      If[FreeQ[R, x] || MemberQ[bases, r_ /; rationalNumberQ[Together[r/R]]] ||
+         MemberQ[DeleteCases[data, d][[All, 3]], r_ /; rationalNumberQ[Together[r/R]]],
+        (* s a parameter: R^(1/q) free of x, or already a radical of f *)
+        With[{u = Unique["Trager`Private`ppu"]},
+          AppendTo[params, u];
+          AppendTo[rules, Power[bb_, e_Rational] /; Together[bb] === b :> (H u If[FreeQ[R, x], 1, R^(1/q)])^(e q)];
+          AppendTo[back, u -> b0^(1/q)/(H If[FreeQ[R, x], 1, R^(1/q)])]],
+        AppendTo[rules, Power[bb_, e_Rational] /; Together[bb] === b :> (H R^(1/q))^(e q)];
+        AppendTo[back, {R, q, b0^(1/q)/H}]]],
+    {d, data}];
+  f1 = Together[f /. rules];
+  tragerVerbose[1, "route: radicals of perfect powers (perfectPowerRadicals)", "integrand" -> f1,
+    "back" -> back];
+  F1 = If[params === {}, TragerIntegrate[f1, x, method],
+    Block[{tragerParams = Sort[params]}, TragerIntegrate[f1, x, method]]];
+  If[ListQ[F1] || !FreeQ[F1, TragerIntegrate | Integrate | $Failed], Return[None, Module]];
+  (* the radicals of R written back as powers of s: B^t with B = kappa R,
+     kappa > 0 rational, t q an integer, is kappa^t s^(t q) *)
+  (* over the parameters each one written back is a radical expression:   *)
+  (* their polynomials factored first (Sqrt[16 u - 4 u^2] is 2 Sqrt[u (4 - u)]) *)
+  If[params =!= {},
+    With[{F2 = Quiet[Internal`CPUTimeConstrained[F1 /. {r_RootSum :> r,
+          c_ /; FreeQ[c, x] && !FreeQ[c, Alternatives @@ params] && !AtomQ[c] && MatchQ[c, _Plus] :> Factor[c],
+          (h : Log | ArcTan | ArcTanh)[a_] :> h[Factor[a]]}, tragerOption["RealFormTime"], F1]]},
+      If[LeafCount[F2] < LeafCount[F1], F1 = F2]]];
+  F = F1 /. Cases[back, _Rule];
+  Do[With[{R = bk[[1]], q = bk[[2]], s = bk[[3]]},
+      F = F /. Power[B_, t_Rational] /; !FreeQ[B, x] && FreeQ[B, Power[_, _Rational]] :>
+        With[{k = Together[B/R]}, If[rationalNumberQ[k] && k > 0 && IntegerQ[t q], k^t s^(t q), ok = False; Power[B, t]]]],
+    {bk, Cases[back, _List]}];
+  If[!ok || !TrueQ[antiderivativeQ[f, F, x]], Return[None, Module]];
+  tragerNoteRoute["PerfectPowerRadicals"];
+  F];
 
 linearRadicandRational::usage = "linearRadicandRational[f, x] is an antiderivative of f when every radical of f is a power of one radicand a x + b (at least two different radicals): with t = (a x + b)^(1/N), N the least common denominator of the exponents, x = (t^N - b)/a makes f dx a rational g(t) dt; its integral is substituted back and verified (antiderivativeQ). None otherwise.";
 linearRadicandRational[f_, x_Symbol] := Module[{pows, bases, b0, nn, a, b, t = Unique["Trager`Private`lrt"], g, G, F},

@@ -247,6 +247,8 @@ tragerOption["LogPresentation"] = True;
 tragerOption["ReducedSpecClass"] = True;
 tragerOption["DirectScalars"] = True;
 tragerOption["ParamLinearSplit"] = True;
+(* unreleased (adversarial C15): radicals of perfect powers reduced (perfectPowerRadicals, Pipeline.m) *)
+tragerOption["PerfectPowerRadicals"] = True;
 
 tragerLogRoutes::usage = "tragerLogRoutes is the list of the constructions that built the logarithmic parts since it was last reset to {} (a diagnostic for tests and tools/trager_form_compare.py): \"Orbit\", \"SymmetrisedOrbit\" (one Galois orbit of residues at a time over K(gamma)), \"OrbitFailed\" (an orbit divisor not shown torsion; the former route follows), \"QBasis\" (Trager's Q-basis over the field of all residues), \"QuadraticOrbitBasis\".";
 tragerLogRoutes = {};

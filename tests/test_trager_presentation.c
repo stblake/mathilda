@@ -136,6 +136,22 @@ static void test_root_constants_radical(void) {
     TR_TRUE("With[{f = 1/Sqrt[I x^2 + 1]}, With[{r = prRun[f]}, prOK[f, r] && FreeQ[r, Root] && LeafCount[r] < 50]]");
 }
 
+/* Adversarial C15: a radicand with a perfect-power factor, b = H^q R: the
+ * generator s = b^(1/q)/H (s^q = R; a parameter when R is constant), so the
+ * principal branch is kept ((x + 1)^3)^(1/3) is not x + 1 for x < -1) and the
+ * answer is compact (perfectPowerRadicals, Pipeline.m). */
+static void test_perfect_power_radicals(void) {
+    TR_TRUE("With[{f = 1/(x ((x + 1)^3)^(1/3) + 1)}, With[{r = prRun[f]}, prOK[f, r] && LeafCount[r] < 200 &&"
+            " FreeQ[r, Sqrt[21]] &&"
+            /* x < -1, where the integrand is complex: F(b) - F(a) against NIntegrate */
+            " Abs[N[(r /. x -> -3/2) - (r /. x -> -4)] - NIntegrate[f, {x, -4, -3/2}]] < 10^-8 &&"
+            " Abs[N[(r /. x -> 3) - (r /. x -> 0)] - NIntegrate[f, {x, 0, 3}]] < 10^-8]]");
+    TR_TRUE("With[{f = Sqrt[x] Sqrt[4 x]/(Sqrt[x^3] + 1)}, With[{r = prRun[f]}, prOK[f, r] && LeafCount[r] < 160 &&"
+            " Abs[N[(r /. x -> 5) - (r /. x -> 1/2)] - NIntegrate[f, {x, 1/2, 5}]] < 10^-8]]");
+    /* the route declines where no radicand has a perfect power */
+    TR_TRUE("perfectPowerRadicals[1/Sqrt[x^2 + 1], x, \"Trager\"] === None");
+}
+
 int main(void) {
     tr_init();
     define_helpers();
@@ -149,6 +165,7 @@ int main(void) {
     TC_TIMED(test_real_logands);
     TC_TIMED(test_complex_biquadratic_residues);
     TC_TIMED(test_root_constants_radical);
+    TC_TIMED(test_perfect_power_radicals);
     printf("trager_presentation: %d assertions passed\n", tr_assertions);
     return 0;
 }
