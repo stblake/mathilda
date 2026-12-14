@@ -171,6 +171,19 @@ typedef struct {
 
 static void ord_set(Ord* o, Expr* p, long k, bool exact) { o->p = p; o->k = k; o->exact = exact; }
 
+/* Regime conditions an order was read under.  The order of Log[1 + x^a] at
+ * x = 0 is a when Re[a] > 0 (the argument tends to 1 and Log[1 + u] ~ u) and a
+ * logarithm otherwise, a piecewise order that Ord cannot hold.  When the
+ * regime is undecided, ord_at reads the order under the regime's condition and
+ * records it here; point_verdict then makes the verdict conditional on it (a
+ * sufficient condition: PROVED becomes CONDITIONAL, DIVERGES becomes UNKNOWN,
+ * since it was shown only inside the regime).  Owned And-chain or NULL; saved
+ * and restored around each point verdict. */
+static Expr* g_ord_req = NULL;
+static void ord_require(Expr* c) {
+    g_ord_req = g_ord_req ? mk_fn2("And", g_ord_req, c) : c;
+}
+
 #define ORD_MAX_DERIV 10
 
 /* Order of an ANALYTIC factor g at c: the first non-vanishing derivative.  An
@@ -269,15 +282,33 @@ static bool ord_at(const Expr* e, const Expr* x, const Expr* c, Expr* as, Ord* o
     }
     if (head_is(e, "Log") && argc_of(e) == 1) {
         Ord og;
-        if (!ord_at(arg_of(e, 0), x, c, as, &og)) return false;
-        double v;
-        bool num = ord_numeric(&og, &v);
-        expr_free(og.p);
-        if (num && og.exact && og.k == 0 && v != 0.0) {    /* Log of a zero or a pole */
-            ord_set(o, mk_int(0), 1, true);
-            return true;
+        if (ord_at(arg_of(e, 0), x, c, as, &og)) {
+            double v;
+            bool num = ord_numeric(&og, &v);
+            expr_free(og.p);
+            if (num && og.exact && og.k == 0 && v != 0.0) {    /* Log of a zero or a pole */
+                ord_set(o, mk_int(0), 1, true);
+                return true;
+            }
+            if (ord_analytic(e, x, c, as, o)) return true;    /* Log of a nonzero value */
         }
-        return ord_analytic(e, x, c, as, o);              /* Log of a nonzero value */
+        /* Log[h] with h - 1 ~ C (x - c)^q, q symbolic (h = 1 + x^a): when
+         * Re q > 0, h -> 1 and Log[h] ~ h - 1 has the exact order q. */
+        Expr* hm1 = simp(Pls(cp(arg_of(e, 0)), mk_int(-1)));
+        Ord oq;
+        bool got = hm1 && has_x(hm1, x) && ord_at(hm1, x, c, as, &oq);
+        if (hm1) expr_free(hm1);
+        if (!got) return false;
+        if (!oq.exact || oq.k != 0) { expr_free(oq.p); return false; }
+        Expr* resid = NULL;
+        int t = tri(mk_fn2("Greater", mk_fn1("Re", cp(oq.p)), mk_int(0)), as, &resid);
+        if (t == -1) { expr_free(oq.p); return false; }
+        if (t == 0) {
+            if (!resid) { expr_free(oq.p); return false; }
+            ord_require(resid);
+        } else if (resid) expr_free(resid);
+        ord_set(o, oq.p, 0, true);
+        return true;
     }
     if ((head_is(e, "BesselJ") || head_is(e, "BesselI") || head_is(e, "BesselY") ||
          head_is(e, "BesselK")) && argc_of(e) == 2)
@@ -479,13 +510,25 @@ static int point_verdict(const Expr* f, const Expr* x, const Expr* c, Side side,
                          Expr* as, Expr** cond) {
     *cond = NULL;
     Ord o;
-    if (ord_at(f, x, c, as, &o)) {
+    Expr* saved_req = g_ord_req;
+    g_ord_req = NULL;
+    bool have = ord_at(f, x, c, as, &o);
+    Expr* req = g_ord_req;
+    g_ord_req = saved_req;
+    if (have) {
         Expr* thr = mk_int(-1);
         int v = exponent_verdict(o.p, o.k, o.exact, +1, thr, -1, as, cond);
         expr_free(thr);
         expr_free(o.p);
+        if (req) {
+            /* the order holds only in the regime `req`: a sufficient condition */
+            if (v == ICONV_PROVED) { v = ICONV_CONDITIONAL; *cond = req; req = NULL; }
+            else if (v == ICONV_CONDITIONAL) { *cond = mk_fn2("And", req, *cond); req = NULL; }
+            else { if (*cond) { expr_free(*cond); *cond = NULL; } v = ICONV_UNKNOWN; }
+        }
+        if (req) expr_free(req);
         if (v != ICONV_UNKNOWN) return v;
-    }
+    } else if (req) expr_free(req);
     /* No order, or only a bound that decides nothing: the limit fallback. */
     if (side != SIDE_BOTH) return point_limit_verdict(f, x, c, side, as);
     int lo = point_limit_verdict(f, x, c, SIDE_BELOW, as);

@@ -3879,14 +3879,39 @@ still closes in `b`. Moving the limits to `{0, 1}` first would also make the
 derivative exact, but it was measured to send the finite-region engine into
 integrals it grinds on for over 60 s.
 
-**Numeric spot-check.** The final closed form is compared with a silent
-`NIntegrate` of the *original* integral (its limits included) at up to three
-admissible parameter points of the assumption region, with relative tolerance
-1e-5. Any point where both values are finite and they disagree declines the
-answer. A point is skipped when either value is not finite, or when the
-quadrature warned (`ncvb`, `slwcon`, `eincr`: a divergent or unresolved integral
-there, whose estimate proves nothing). The symbolic certificate then stands
-alone. The probe is muted and invisible to `Check[]`.
+**Convergence region.** A formula is the integral's value only where the
+integral converges. Elsewhere it is an analytic continuation, which gives a
+finite number for a divergent integral. So every answer is passed through the
+shared convergence certificate (`Integrate\`ConvergenceCertificate`), applied to
+the original integrand and limits.
+- A proved-convergent integral keeps a bare value.
+- A conditional one becomes `ConditionalExpression[value, cond]`, combined with
+  any condition the stage attached itself. It is left plain when the
+  Assumptions imply the condition.
+- A proved-divergent one is declined.
+
+Examples:
+- `Csc[2x]^2 Log[1 + Tan[x]^a]` on `{0, π/4}` gives
+  `ConditionalExpression[(π Csc[π/a] − a)/4, Re[a] > 1]`, which is plain under
+  `a > 1`.
+- `Exp[−a x] Sin[b x]/x` gives `ConditionalExpression[ArcTan[b/a], Re[a] > |Im[b]|]`.
+- The Frullani integral `(Exp[−a x] − Exp[−b x])/x` gives
+  `ConditionalExpression[Log[b] − Log[a], Re[a] > 0 && Re[b] > 0]`.
+
+The certificate reads the order of `Log[h]` with `h − 1 ~ C x^q`, `q` symbolic
+(`Log[1 + x^a]`), as `q` under `Re[q] > 0`, a sufficient regime condition.
+
+**Numeric spot-check.** The value is compared with a silent `NIntegrate` of the
+*original* integral (its limits included). The sample points are drawn from
+`Assumptions && region`, so a point outside the convergence region is never
+used. The relative tolerance is 1e-5.
+- Any point where both values are finite and disagree declines the answer.
+- At least one point must agree. An answer with no admissible point, or with
+  no point where the quadrature runs clean, is declined.
+- A point is skipped when the value is not finite there, or when the quadrature
+  warned (`ncvb`, `slwcon`, `eincr`).
+
+The probe is muted and invisible to `Check[]`.
 
 **Base points and probes.** A base point `p₀ ∈ {0, 1, −1}` is tried only when it
 lies in the closure of the parameter's assumed range: `I(p) = I(p₀) + ∫I'` holds
@@ -4023,7 +4048,7 @@ correct-by-construction against the value-independent `Csc[2x]² = (1+Tan[x]²)�
 Tan[x]²)` identity and the exact rational anchor `a₀ = 3`. Examples:
 `Integrate[Log[1 + x^(3/2)]/(x Sqrt[1 - x^3]), {x,0,1}, Method->"DiffUnderInt"]` → `π²/12`;
 `Integrate[Sec[2x] Log[1 + Sqrt[1 - Tan[x]^2]], {x,0,π/4}, Method->"DiffUnderInt"]` → `π²/8`;
-`Integrate[Csc[2x]^2 Log[1 + Tan[x]^a], {x,0,π/4}, Method->"DiffUnderInt"]` → `(π Csc[π/a] − a)/4`.
+`Integrate[Csc[2x]^2 Log[1 + Tan[x]^a], {x,0,π/4}, Method->"DiffUnderInt"]` → `ConditionalExpression[(π Csc[π/a] − a)/4, Re[a] > 1]`.
 (Family 3 requires the explicit `Method -> "DiffUnderInt"`; under the fully
 automatic cascade an earlier method attempts the — separately hang-prone —
 indefinite integral first.)

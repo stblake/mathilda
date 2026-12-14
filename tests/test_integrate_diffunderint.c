@@ -229,13 +229,15 @@ static void test_finite_secant_radical(void) {
  * {0,Pi/4} -> (Pi Csc[Pi/a] - a)/4 (direct Beta/digamma reflection).  The
  * general symbolic-a result is the strongest anti-overfit check. */
 static void test_finite_tangent_power(void) {
-    /* General a (the reported case), symbolic. */
-    assert_closes("Integrate[Log[1 + Tan[x]^a]/Sin[2 x]^2, {x, 0, Pi/4}, "
-                  "Method -> \"DiffUnderInt\"]", "(Pi Csc[Pi/a] - a)/4", "");
-    /* Same, with the Assumptions variant. */
-    assert_closes("Integrate[Log[1 + Tan[x]^a]/Sin[2 x]^2, {x, 0, Pi/4}, "
-                  "Method -> \"DiffUnderInt\", Assumptions -> Re[a] > 0]",
-                  "(Pi Csc[Pi/a] - a)/4", "Re[a] > 0");
+    /* General a (the reported case), symbolic.  The integral converges only
+     * for Re[a] > 1 (k-diui-convergence), and the value carries that region. */
+    assert_closes_cond("Integrate[Log[1 + Tan[x]^a]/Sin[2 x]^2, {x, 0, Pi/4}, "
+                       "Method -> \"DiffUnderInt\"]", "(Pi Csc[Pi/a] - a)/4",
+                       "a > 2", "a < 1");
+    /* Same, with Assumptions that do not imply the region. */
+    assert_closes_cond("Integrate[Log[1 + Tan[x]^a]/Sin[2 x]^2, {x, 0, Pi/4}, "
+                       "Method -> \"DiffUnderInt\", Assumptions -> Re[a] > 0]",
+                       "(Pi Csc[Pi/a] - a)/4", "a > 2", "0 < a < 1");
     /* Concrete exponents, integer and rational. */
     assert_closes("Integrate[Csc[2 x]^2 Log[1 + Tan[x]^2], {x, 0, Pi/4}, "
                   "Method -> \"DiffUnderInt\"]", "(Pi - 2)/4", "");
@@ -439,6 +441,54 @@ static void test_limit_parameter_not_differentiated(void) {
                      "True");
 }
 
+/* (unreleased: k-diui-convergence) Every answer carries its convergence
+ * region.  The tangent-power family returned (Pi Csc[Pi/a] - a)/4 bare.  At
+ * x = 0 the integrand is ~ x^(a - 2)/4 for Re[a] > 0 and ~ a Log[x]/(4 x^2)
+ * otherwise, so the integral converges only for Re[a] > 1.  The Laplace-sinc
+ * and Frullani families returned ArcTan[b/a] and Log[b] - Log[a] bare.
+ * Reference values:
+ *   Integrate[Csc[2x]^2 Log[1 + Tan[x]^3], {x, 0, Pi/4}] = (-9 + 2 Sqrt[3] Pi)/12
+ *   Integrate[Csc[2x]^2 Log[1 + Tan[x]^(1/2)], {x, 0, Pi/4}]: Integrate::idiv
+ *   Integrate[Exp[-a x] Sin[b x]/x, {x, 0, Infinity}] =
+ *     ConditionalExpression[ArcTan[b/a], Abs[Im[b]] <= Re[a] && Re[a] > 0]
+ *   Integrate[(Exp[-a x] - Exp[-b x])/x, {x, 0, Infinity}] =
+ *     ConditionalExpression[-Log[a] + Log[b], Re[a] > 0 && Re[b] > 0] */
+static void test_convergence_region(void) {
+    /* the region; plain when the Assumptions imply it */
+    assert_eval_hard("Integrate`DiffUnderInt[Csc[2 x]^2 Log[1 + Tan[x]^a], {x, 0, Pi/4}] === "
+                     "ConditionalExpression[(Pi Csc[Pi/a] - a)/4, Re[a] > 1]", "True");
+    assert_eval_hard("Integrate`DiffUnderInt[Csc[2 x]^2 Log[1 + Tan[x]^a], {x, 0, Pi/4}, "
+                     "Assumptions -> a > 1] === (Pi Csc[Pi/a] - a)/4", "True");
+    assert_eval_hard("Integrate`DiffUnderInt[Csc[2 x]^2 Log[1 + Tan[x]^a], {x, 0, Pi/4}, "
+                     "Assumptions -> a > 0] === "
+                     "ConditionalExpression[(Pi Csc[Pi/a] - a)/4, a > 1]", "True");
+    /* the reference's value at a = 3 */
+    assert_closes("Integrate`DiffUnderInt[Csc[2 x]^2 Log[1 + Tan[x]^3], {x, 0, Pi/4}]",
+                  "(-9 + 2 Sqrt[3] Pi)/12", "");
+    /* a divergent exponent: no value (the reference reports idiv) */
+    assert_head_unevaluated("Integrate`DiffUnderInt[Csc[2 x]^2 Log[1 + Tan[x]^(1/2)], {x, 0, Pi/4}]",
+                            "Integrate`DiffUnderInt");
+    /* both sides of the boundary a = 1 */
+    assert_eval_hard("Module[{r = Integrate`DiffUnderInt[Csc[2 x]^2 Log[1 + Tan[x]^a], {x, 0, Pi/4}]}, "
+                     "{r[[2]] /. a -> 101/100, r[[2]] /. a -> 99/100}]", "{True, False}");
+    assert_closes_num("Integrate`DiffUnderInt[Csc[2 x]^2 Log[1 + Tan[x]^a], {x, 0, Pi/4}][[1]]",
+                      "NIntegrate[Csc[2 x]^2 Log[1 + Tan[x]^(3/2)], {x, 0, Pi/4}]", "a -> 3/2");
+    /* Laplace-sinc and Frullani: the reference's regions */
+    assert_eval_hard("Module[{r = Integrate`DiffUnderInt[Exp[-a x] Sin[b x]/x, {x, 0, Infinity}]}, "
+                     "{Head[r], r[[1]], r[[2]] /. {a -> 1, b -> 2}, r[[2]] /. {a -> -1, b -> 2}, "
+                     "r[[2]] /. {a -> 1, b -> 2 I}}]",
+                     "{ConditionalExpression, ArcTan[b/a], True, False, False}");
+    assert_eval_hard("Integrate`DiffUnderInt[(Exp[-a x] - Exp[-b x])/x, {x, 0, Infinity}] === "
+                     "ConditionalExpression[-Log[a] + Log[b], Re[a] > 0 && Re[b] > 0]", "True");
+    assert_eval_hard("Integrate`DiffUnderInt[(Exp[-a x] - Exp[-b x])/x, {x, 0, Infinity}, "
+                     "Assumptions -> a > 0 && b > 0] === -Log[a] + Log[b]", "True");
+    /* the certificate itself reads Log[1 + x^a] at x = 0 */
+    assert_eval_hard("Integrate`ConvergenceCertificate[Log[1 + t^a]/t^2, {t, 0, 1/2}]",
+                     "Re[a] > 1");
+    assert_eval_hard("Integrate`ConvergenceCertificate[Log[1 + t^a]/t^2, {t, 0, 1/2}, "
+                     "Assumptions -> a > 0]", "a > 1");
+}
+
 void test_integrate_diffunderint(void) {
     symtab_init();
     core_init();
@@ -464,6 +514,7 @@ void test_integrate_diffunderint(void) {
     TEST(test_no_spurious_nonelem);
     TEST(test_unclosed_inner_declines_fast);
     TEST(test_limit_parameter_not_differentiated);
+    TEST(test_convergence_region);
 
     printf("All Integrate DiffUnderInt tests passed!\n");
 }

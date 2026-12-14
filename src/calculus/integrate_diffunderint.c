@@ -31,6 +31,7 @@
 #include "core.h"     /* tc_register_unwind_counter */
 #include "numeric.h"  /* numeric_machine_value */
 #include "integrate_sample.h"  /* integrate_nintegrate_probe */
+#include "integrate_converge.h" /* the convergence certificate */
 
 #include <stdbool.h>
 #include <stdlib.h>
@@ -3065,44 +3066,55 @@ static bool finite_interior_pole(const Expr* f, const Expr* x,
 }
 
 /* -------------------------------------------------------------------------
- * Independent numeric spot-check of the final closed form.
+ * Convergence region and independent numeric spot-check of the final answer.
  *
- * Each stage verifies its own construction symbolically (D[I,p] == J, an exact
- * base), but such a check is blind to an error in what it is checked AGAINST:
- * the missing Leibniz boundary terms (param_in_limits) passed it.  So the final
- * answer is compared with NIntegrate of the ORIGINAL integral (original
- * integrand and limits) at up to three admissible sample points of its
- * parameters.  Any point where both sides are finite and they disagree
- * declines the answer; a point where the quadrature or the value does not come
- * out finite, or the quadrature warned (a divergent integral at that point:
- * the tangent-power family's formula is stated without its a > 1 condition and
- * NIntegrate then reports ncvb with a junk estimate) is skipped -- the
- * symbolic certificate stands alone there, as before.  The quadrature runs as
- * a silent probe (integrate_nintegrate_probe_clean: Quiet, fired count
- * restored), so it neither prints nor trips an enclosing Check[].  The tolerance
- * is loose (1e-5 relative) because it guards against WRONG formulas, whose
- * error is O(1), not against the last digits of a machine quadrature.
+ * The stages evaluate formulas.  A formula is the integral's value only where
+ * the integral converges.  Elsewhere it is an analytic continuation, which gives
+ * a finite number for a DIVERGENT integral.  The tangent-power family returned
+ * (Pi Csc[Pi/a] - a)/4 for Csc[2x]^2 Log[1 + Tan[x]^a] on {0, Pi/4} with no
+ * condition, but that integral converges only for Re[a] > 1.  At x = 0 the
+ * integrand is ~ x^(a - 2)/4 when Re[a] > 0, and ~ a Log[x]/(4 x^2) otherwise.
+ * The Laplace-sinc and Frullani families likewise returned ArcTan[b/a] and
+ * Log[b] - Log[a] bare.  Those hold only for Re[a] > |Im[b]|, and for
+ * Re[a] > 0 && Re[b] > 0, respectively.
+ *
+ * So every answer goes through the shared convergence certificate
+ * (integrate_converge.c), applied to the ORIGINAL integrand and limits.  It
+ * reads the integrand's leading order at each endpoint and interior
+ * singularity, and its decay or oscillation at Infinity.
+ *   - PROVED leaves the value bare.
+ *   - CONDITIONAL gives ConditionalExpression[value, cond].  The condition is
+ *     combined with any the stage attached itself (an inner integral's region),
+ *     and the value is left plain when the Assumptions imply it.
+ *   - DIVERGES declines, and records the divergence for the cascade.
+ *   - UNKNOWN keeps only the stage's own region, so the spot-check below must
+ *     then confirm the value.
+ *
+ * The spot-check compares the value with NIntegrate of the original integral
+ * at sample points drawn from Assumptions && region, so a point outside the
+ * region is never sampled.
+ *   - Any point where both sides are finite and disagree declines the answer.
+ *   - At least one point must agree.  An answer with no admissible point, or
+ *     with no point where the quadrature runs clean, is declined.
+ *   - A point is skipped when the value is not finite there, or when the
+ *     quadrature warns (ncvb, slwcon, eincr: integrate_nintegrate_probe_clean).
+ * The tolerance is loose (1e-5 relative).  It guards against WRONG formulas,
+ * whose error is O(1), not against the last digits of a machine quadrature.
+ * Everything here runs as a quiet internal probe, invisible to Check[].
  * ---------------------------------------------------------------------- */
-#define DIUI_SPOT_POINTS 3
+#define DIUI_SPOT_TRIES 6      /* sample points drawn at most */
+#define DIUI_SPOT_AGREE 3      /* stop once this many points agree */
 
 static Expr* integrate_diffunderint_core(Expr* f, Expr* x, Expr* a, Expr* b,
                                          Expr* assumptions);
 
+/* N[val /. pt] as a complex double.  Borrowed arguments. */
 static bool diui_value_at(const Expr* val, const Expr* pt, double* re, double* im) {
     Expr* v = eval_take(mk_fn1("N", mk_fn2("ReplaceAll", expr_copy((Expr*)val),
                                            expr_copy((Expr*)pt))));
     if (!v) return false;
     bool ok = false;
     *re = 0.0; *im = 0.0;
-    if (head_name_is(v, "ConditionalExpression") && v->data.function.arg_count == 2) {
-        /* only where the condition holds at the point */
-        Expr* c = v->data.function.args[1];
-        if (!(c->type == EXPR_SYMBOL && c->data.symbol.name == SYM_True)) {
-            expr_free(v); return false;
-        }
-        Expr* inner = expr_copy(v->data.function.args[0]);
-        expr_free(v); v = inner;
-    }
     Expr *rp = NULL, *ip = NULL;
     if (is_complex(v, &rp, &ip))
         ok = numeric_machine_value(rp, re) && numeric_machine_value(ip, im);
@@ -3112,29 +3124,37 @@ static bool diui_value_at(const Expr* val, const Expr* pt, double* re, double* i
     return ok && isfinite(*re) && isfinite(*im);
 }
 
-/* True unless some sample point shows `val` != INT_a^b f dx.  Borrowed args. */
+/* True iff at least one admissible point of `region` confirms
+ * val == INT_a^b f dx and no point contradicts it.  `region` is
+ * Assumptions && the convergence region; NULL means everything.
+ * Borrowed arguments. */
 static bool diui_spot_check(const Expr* val, const Expr* f, const Expr* x,
-                            const Expr* a, const Expr* b, const Expr* assumptions) {
+                            const Expr* a, const Expr* b, const Expr* region) {
     Expr* whole = mk_fn3("List", expr_copy((Expr*)f), expr_copy((Expr*)a),
                          expr_copy((Expr*)b));
     const Expr* params[8];
     size_t np = integrate_sample_collect_params(whole, x, params, 8);
-    bool ok = true;
+    int agreed = 0;
+    bool contradicted = false;
     if (np <= 7) {
-        int npts = np ? DIUI_SPOT_POINTS : 1;
-        for (int k = 0; k < npts && ok; k++) {
-            Expr* pt = integrate_sample_region_point(assumptions, params, np, k);
+        int tries = np ? DIUI_SPOT_TRIES : 1;
+        for (int k = 0; k < tries && !contradicted && agreed < DIUI_SPOT_AGREE; k++) {
+            Expr* pt = integrate_sample_region_point(region, params, np, k);
             if (!pt) break;
             double vr, vi, qr, qi;
             if (diui_value_at(val, pt, &vr, &vi)) {
                 Expr* fn = eval_take(mk_fn2("ReplaceAll", expr_copy((Expr*)f), expr_copy(pt)));
                 Expr* an = eval_take(mk_fn2("ReplaceAll", expr_copy((Expr*)a), expr_copy(pt)));
                 Expr* bn = eval_take(mk_fn2("ReplaceAll", expr_copy((Expr*)b), expr_copy(pt)));
-                if (fn && an && bn && integrate_nintegrate_probe_clean(fn, x, an, bn, &qr, &qi) &&
-                    hypot(vr - qr, vi - qi) > 1e-5 * fmax(1.0, hypot(qr, qi)))
-                    ok = false;
+                if (fn && an && bn && integrate_nintegrate_probe_clean(fn, x, an, bn, &qr, &qi)) {
+                    if (hypot(vr - qr, vi - qi) > 1e-5 * fmax(1.0, hypot(qr, qi)))
+                        contradicted = true;
+                    else
+                        agreed++;
+                }
 #ifdef DIUI_DEBUG
-                fprintf(stderr, "DIUI: spot-check point %d: %s\n", k, ok ? "ok" : "DISAGREE");
+                fprintf(stderr, "DIUI: spot-check point %d: agreed=%d contradicted=%d\n",
+                        k, agreed, (int)contradicted);
 #endif
                 if (fn) expr_free(fn);
                 if (an) expr_free(an);
@@ -3144,7 +3164,71 @@ static bool diui_spot_check(const Expr* val, const Expr* f, const Expr* x,
         }
     }
     expr_free(whole);
-    return ok;
+    return !contradicted && agreed > 0;
+}
+
+/* The stage's answer `r` (consumed), carrying its convergence region and
+ * confirmed numerically; NULL to decline.  f, x, a, b and assumptions are
+ * borrowed. */
+static Expr* diui_certify_answer(Expr* r, Expr* f, Expr* x, Expr* a, Expr* b,
+                                 Expr* assumptions) {
+    /* the stage's own region (an inner integral's condition) */
+    Expr* val = r;
+    Expr* region = NULL;
+    if (head_name_is(r, "ConditionalExpression") && r->data.function.arg_count == 2) {
+        val = expr_copy(r->data.function.args[0]);
+        region = expr_copy(r->data.function.args[1]);
+        expr_free(r);
+    }
+    Expr* cc = NULL;
+    IConvVerdict v = integrate_conv_certify(f, x, a, b, assumptions, &cc);
+    if (v == ICONV_DIVERGES) {
+        integrate_conv_report_divergence(f, x, a, b, assumptions);
+        expr_free(val);
+        if (region) expr_free(region);
+        if (cc) expr_free(cc);
+        return NULL;
+    }
+    if (v == ICONV_CONDITIONAL && cc) {
+        region = region ? mk_fn2("And", region, cc) : cc;
+        cc = NULL;
+    }
+    if (cc) expr_free(cc);
+    if (region) {
+        Expr* rs = simplify_with(region, assumptions);
+        expr_free(region);
+        region = rs;
+        if (!region || dui_is_bool(region, false)) {
+            expr_free(val);
+            if (region) expr_free(region);
+            return NULL;
+        }
+        if (dui_is_bool(region, true)) { expr_free(region); region = NULL; }
+    }
+    /* the sampling region: Assumptions && region (a List of assumptions is
+     * their conjunction; the sampler evaluates the region to True/False) */
+    Expr* as_and = NULL;
+    if (assumptions) {
+        if (head_name_is(assumptions, "List")) {
+            size_t n = assumptions->data.function.arg_count;
+            Expr** v = malloc((n ? n : 1) * sizeof(Expr*));
+            for (size_t i = 0; i < n; i++) v[i] = expr_copy(assumptions->data.function.args[i]);
+            as_and = expr_new_function(mk_sym("And"), v, n);
+            free(v);
+        } else as_and = expr_copy(assumptions);
+    }
+    Expr* sample = NULL;
+    if (as_and && region) sample = eval_take(mk_fn2("And", as_and, expr_copy(region)));
+    else if (as_and) sample = eval_take(as_and);
+    else if (region) sample = expr_copy(region);
+    bool ok = diui_spot_check(val, f, x, a, b, sample);
+    if (sample) expr_free(sample);
+    if (!ok) {
+        expr_free(val);
+        if (region) expr_free(region);
+        return NULL;
+    }
+    return integrate_conv_wrap(val, region);   /* consumes both; NULL region: bare */
 }
 
 Expr* integrate_diffunderint_try(Expr* f, Expr* x, Expr* a, Expr* b,
@@ -3154,11 +3238,10 @@ Expr* integrate_diffunderint_try(Expr* f, Expr* x, Expr* a, Expr* b,
         unsigned long fired0 = mth_msg_fired_count();
         mth_msg_suppress_push();
         arith_warnings_mute_push();
-        bool ok = diui_spot_check(r, f, x, a, b, assumptions);
+        r = diui_certify_answer(r, f, x, a, b, assumptions);
         arith_warnings_mute_pop();
         mth_msg_suppress_pop();
         mth_msg_fired_restore(fired0);
-        if (!ok) { expr_free(r); r = NULL; }
     }
     return r;
 }
