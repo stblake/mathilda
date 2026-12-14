@@ -1398,6 +1398,48 @@ static void test_zero_product_systems(void) {
              "List[0, 0, 0, 0]");
 }
 
+/* Issue #165: a factor u^e with a non-rational exponent is zero only
+ * conditionally (Re e > 0), and Solve's generic answer drops it, as the
+ * reference does; positive rational powers keep their base's roots, and a
+ * lone x^a == 0 keeps the inverse-function answer (expected values are the
+ * reference's). */
+static void test_zero_product_symbolic_powers(void) {
+    run_test("Solve[x^a (1 - x)^b (2 - 3 x) == 0, x]",
+             "List[List[Rule[x, Rational[2, 3]]]]");
+    run_test("Solve[x^a (x - 2) == 0, x]",
+             "List[List[Rule[x, 2]]]");
+    run_test("Solve[x^a (1 - x)^b == 0, x]",
+             "List[]");
+    run_test("Solve[x^a (1 - x) == 0, x]",
+             "List[List[Rule[x, 1]]]");
+    run_test("Solve[x^2 (1 - x)^b (2 - 3 x) == 0, x]",
+             "List[List[Rule[x, 0]], List[Rule[x, Rational[2, 3]]]]");
+    run_test("Solve[x^Pi (x - 4) == 0, x]",
+             "List[List[Rule[x, 4]]]");
+    run_test("Solve[x^(-a) (x - 4) == 0, x]",
+             "List[List[Rule[x, 4]]]");
+    run_test("Solve[x^x (x - 2) == 0, x]",
+             "List[List[Rule[x, 2]]]");
+    run_test("Solve[x^a (x - 2) (x - 3) == 0, x]",
+             "List[List[Rule[x, 2]], List[Rule[x, 3]]]");
+    run_test("Solve[(x - 1)^a (x + 1) == 0, x]",
+             "List[List[Rule[x, -1]]]");
+    run_test("Solve[Sqrt[x] (x - 4) == 0, x]",
+             "List[List[Rule[x, 0]], List[Rule[x, 4]]]");
+    run_test("Solve[x^(1/3) (x - 2) == 0, x]",
+             "List[List[Rule[x, 0]], List[Rule[x, 2]]]");
+    run_test("Solve[Sqrt[x - 1] (x - 4) == 0, x]",
+             "List[List[Rule[x, 1]], List[Rule[x, 4]]]");
+    run_test("Solve[x^a == 0, x]",
+             "List[List[Rule[x, Power[0, Power[a, -1]]]]]");
+    run_test("Solve[x^a (x - 3) == 0 && x > 0, x]",
+             "List[List[Rule[x, 3]]]");
+    run_test("Solve[{x^a (2 - 3 x) == 0, y == x}, {x, y}]",
+             "List[List[Rule[x, Rational[2, 3]], Rule[y, Rational[2, 3]]]]");
+    run_test("Solve[x^(-2) (x - 4) == 0, x]",
+             "List[List[Rule[x, 4]]]");
+}
+
 /* The Rationals domain keeps only the provably-rational roots
  * (Integer / BigInt / Rational), mirroring the Integers policy but
  * admitting non-integer rationals. */
@@ -1825,6 +1867,7 @@ int main(void) {
     TEST(test_integers_rational);
     TEST(test_integers_edge_cases);
     TEST(test_integers_inverse_families);
+    TEST(test_zero_product_symbolic_powers);
     TEST(test_zero_product_systems);
     TEST(test_special_function_inverses);
     TEST(test_piecewise_heads);

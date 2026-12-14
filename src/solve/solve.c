@@ -1594,7 +1594,7 @@ static Expr* solve_zero_product(const Expr* eq, const Expr* var, const Expr* dom
         int k = zero_factor_kind(f, var);
         if (k == ZF_NONE || k == ZF_NEVER) continue;
         if (k == ZF_POLE) { ok = false; break; }
-        if (k == ZF_COND) { ok = false; break; }
+        if (k == ZF_COND) { if (complexes) continue; ok = false; break; }
         const Expr* g = (k == ZF_BASE) ? f->data.function.args[0] : f;
         Expr** args = (Expr**)malloc(3 * sizeof(Expr*));
         size_t na = 0;
@@ -1644,7 +1644,7 @@ static Expr* solve_system_product_split(const Expr* sys, const Expr* vars, const
         int k = zero_factor_kind(f, vars);
         if (k == ZF_NONE || k == ZF_NEVER) continue;
         if (k == ZF_POLE) { ok = false; break; }
-        if (k == ZF_COND) { ok = false; break; }
+        if (k == ZF_COND) { if (complexes) continue; ok = false; break; }
         const Expr* g = (k == ZF_BASE) ? f->data.function.args[0] : f;
         Expr** eqs = (Expr**)malloc(n * sizeof(Expr*));
         for (size_t i = 0; i < n; i++)
