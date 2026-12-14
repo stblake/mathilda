@@ -191,6 +191,164 @@ Expr* comparison_chains_assumptions_call(const Expr* res) {
     return out;
 }
 
+/* ------------------------------------------------------------------------
+ * Equations between lists (issue #161)
+ *
+ * A solver reads `{a, b} == {c, d}` as `a == c && b == d`: Equal is threaded
+ * over lists of equal length, recursively (nested lists, matrices), with a
+ * non-list member broadcast against every element (`{x, y} == 0`).  Lists of
+ * different lengths can never be equal, so that comparison is False.
+ * `{a, b} != {c, d}` is its negation, `a != c || b != d` (True for unequal
+ * lengths).  Equal's own evaluation is untouched: `{x, y} == {1, 2}` stays an
+ * Equal of lists everywhere except where a solver reads its equations.
+ * ---------------------------------------------------------------------- */
+
+static bool is_list_expr(const Expr* e) { return head_is(e, SYM_List); }
+
+/* An Equal (any arity >= 2) or binary Unequal with a List member -- with
+ * every member a List when `bc` (broadcast a non-list member) is false. */
+static bool is_list_equation(const Expr* e, bool bc) {
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL)
+        return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    size_t n = e->data.function.arg_count;
+    if (!((h == SYM_Equal && n >= 2) || (h == SYM_Unequal && n == 2))) return false;
+    size_t lists = 0;
+    for (size_t i = 0; i < n; i++)
+        if (is_list_expr(e->data.function.args[i])) lists++;
+    return bc ? lists > 0 : lists == n;
+}
+
+bool expr_has_list_equation(const Expr* e, bool bc) {
+    if (is_list_equation(e, bc)) return true;
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL)
+        return false;
+    if (!chain_walk_head(e->data.function.head->data.symbol.name)) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (expr_has_list_equation(e->data.function.args[i], bc)) return true;
+    return false;
+}
+
+/* Growable argument buffer for the splicing below. */
+typedef struct { Expr** a; size_t n, cap; } EqBuf;
+
+static void eqbuf_push(EqBuf* b, Expr* e) {
+    if (b->n == b->cap) {
+        b->cap = b->cap ? 2 * b->cap : 8;
+        b->a = realloc(b->a, sizeof(Expr*) * b->cap);
+    }
+    b->a[b->n++] = e;
+}
+
+/* Push `e` into `b`; when `e` has head `splice` its arguments are pushed
+ * instead (and its shell freed), so a threaded conjunction flattens into the
+ * enclosing And / List rather than nesting inside it. */
+static void eqbuf_push_spliced(EqBuf* b, Expr* e, const char* splice) {
+    if (head_is(e, splice)) {
+        for (size_t i = 0; i < e->data.function.arg_count; i++) {
+            eqbuf_push(b, e->data.function.args[i]);
+            e->data.function.args[i] = NULL;
+        }
+        expr_free(e);
+        return;
+    }
+    eqbuf_push(b, e);
+}
+
+/* Build head[b...]; an empty buffer gives `empty`, a single member itself. */
+static Expr* eqbuf_finish(EqBuf* b, const char* head, const char* empty) {
+    Expr* out;
+    if (b->n == 0) out = expr_new_symbol(empty);
+    else if (b->n == 1) out = b->a[0];
+    else out = expr_new_function(expr_new_symbol(head), b->a, b->n);
+    free(b->a);
+    return out;
+}
+
+/* Thread one Equal/Unequal whose members may be lists.  Owned. */
+static Expr* thread_list_equation(const Expr* e, bool bc) {
+    const char* h = e->data.function.head->data.symbol.name;
+    bool eq = (h == SYM_Equal);
+    size_t k = e->data.function.arg_count;
+    const Expr* const* m = (const Expr* const*)e->data.function.args;
+    /* the common length of the List members */
+    size_t len = 0;
+    bool have = false;
+    for (size_t i = 0; i < k; i++) {
+        if (!is_list_expr(m[i])) continue;
+        size_t l = m[i]->data.function.arg_count;
+        if (have && l != len) return expr_new_symbol(eq ? SYM_False : SYM_True);
+        len = l; have = true;
+    }
+    if (!have) return expr_copy((Expr*)e);
+    /* Equal: the conjunction over positions; Unequal: the disjunction. */
+    const char* join = eq ? SYM_And : SYM_Or;
+    EqBuf b = { NULL, 0, 0 };
+    Expr** fa = malloc(sizeof(Expr*) * k);
+    for (size_t j = 0; j < len; j++) {
+        for (size_t i = 0; i < k; i++)
+            fa[i] = expr_copy((Expr*)(is_list_expr(m[i]) ? m[i]->data.function.args[j] : m[i]));
+        Expr* cmp = expr_new_function(expr_new_symbol(h), fa, k);
+        Expr* t = is_list_equation(cmp, bc) ? thread_list_equation(cmp, bc) : expr_copy(cmp);
+        expr_free(cmp);
+        eqbuf_push_spliced(&b, t, join);
+    }
+    free(fa);
+    return eqbuf_finish(&b, join, eq ? SYM_True : SYM_False);
+}
+
+/* `e` with its list equations threaded, under the condition-bearing heads;
+ * a threaded conjunction flattens into an enclosing And or List.  Owned. */
+static Expr* thread_list_equations_in(const Expr* e, bool bc) {
+    if (is_list_equation(e, bc)) return thread_list_equation(e, bc);
+    if (!expr_has_list_equation(e, bc)) return expr_copy((Expr*)e);
+    const char* h = e->data.function.head->data.symbol.name;
+    bool flat = (h == SYM_And || h == SYM_List);
+    EqBuf b = { NULL, 0, 0 };
+    for (size_t i = 0; i < e->data.function.arg_count; i++) {
+        Expr* t = thread_list_equations_in(e->data.function.args[i], bc);
+        if (flat) eqbuf_push_spliced(&b, t, SYM_And);
+        else eqbuf_push(&b, t);
+    }
+    Expr* out = expr_new_function(expr_new_symbol(h), b.a, b.n);
+    free(b.a);
+    return out;
+}
+
+Expr* expr_thread_list_equations(const Expr* e, bool bc) {
+    /* A threaded top-level Equal is handed on as a List of equations, the
+     * form every solver reads; an Unequal stays the Or it threads to. */
+    Expr* t = thread_list_equations_in(e, bc);
+    if (head_is(e, SYM_Equal) && head_is(t, SYM_And)) {
+        EqBuf b = { NULL, 0, 0 };
+        eqbuf_push_spliced(&b, t, SYM_And);
+        t = expr_new_function(expr_new_symbol(SYM_List), b.a, b.n);
+        free(b.a);
+    }
+    return t;
+}
+
+Expr* equation_lists_call(const Expr* res, size_t argi, bool bc) {
+    if (!res || res->type != EXPR_FUNCTION || argi >= res->data.function.arg_count) return NULL;
+    const Expr* eqs = res->data.function.args[argi];
+    if (!expr_has_list_equation(eqs, bc)) return NULL;
+    size_t n = res->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * n);
+    for (size_t i = 0; i < n; i++)
+        a[i] = i == argi ? expr_thread_list_equations(eqs, bc)
+                         : expr_copy(res->data.function.args[i]);
+    Expr* out = expr_new_function(expr_copy(res->data.function.head), a, n);
+    free(a);
+    return out;
+}
+
+Expr* solver_equations_call(const Expr* res, size_t argi) {
+    /* a comparison chain left after threading is rewritten when the threaded
+     * call is evaluated */
+    Expr* t = equation_lists_call(res, argi, true);
+    return t ? t : comparison_chains_call(res, argi);
+}
+
 bool expr_is_number_atom(const Expr* e) {
     return e && e->type == EXPR_FUNCTION && e->data.function.arg_count == 2 &&
            e->data.function.head->type == EXPR_SYMBOL &&

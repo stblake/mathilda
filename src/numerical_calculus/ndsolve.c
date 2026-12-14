@@ -885,6 +885,8 @@ static Expr* nd_vector_unknowns(Expr* res) {
 }
 
 Expr* builtin_ndsolve(Expr* res) {
+    /* {a, b} == {c, d} is read as a == c && b == d (issue #161). */
+    { Expr* te = equation_lists_call(res, 0, false); if (te) return te; }
     { Expr* l = nd_and_to_list(res); if (l) return l; }
     { Expr* v = nd_vector_unknowns(res); if (v) return v; }
     return ndsolve_core(res, NULL);

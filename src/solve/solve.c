@@ -2160,7 +2160,7 @@ static Expr* solve_int_eq_constrained(const Expr* expr, const Expr* var) {
 Expr* builtin_solve(Expr* res) {
     /* Its condition logic is written against Inequality: a same-operator
      * chain (0 <= x <= 10, parsed as LessEqual[0, x, 10]) is read as one. */
-    { Expr* cc = comparison_chains_call(res, 0); if (cc) return cc; }
+    { Expr* cc = solver_equations_call(res, 0); if (cc) return cc; }
     if (g_solve_depth == 0) g_solve_ifun_fired = false;
     g_solve_depth++;
     Expr* r = builtin_solve_impl(res);

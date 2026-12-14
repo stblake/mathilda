@@ -2,6 +2,7 @@
  * Split from the original findmin.c; shared declarations in
  * findmin_internal.h. Do not add cross-file helpers here without a
  * prototype in that header. */
+#include "common.h"   /* equation_lists_call */
 #include "findmin_internal.h"
 
 
@@ -764,6 +765,8 @@ cleanup:
 }
 
 Expr* builtin_nminimize(Expr* res) {
+    /* {a, b} == {c, d} is read as a == c && b == d (issue #161). */
+    { Expr* te = equation_lists_call(res, 0, false); if (te) return te; }
     return nm_minimize_driver(res, "NMinimize");
 }
 
@@ -771,6 +774,8 @@ Expr* builtin_nminimize(Expr* res) {
  * FindMaximum → FindMinimum wrapper above. */
 Expr* builtin_nmaximize(Expr* res) {
     if (!res || res->type != EXPR_FUNCTION) return NULL;
+    /* {a, b} == {c, d} is read as a == c && b == d (issue #161). */
+    { Expr* te = equation_lists_call(res, 0, false); if (te) return te; }
     size_t argc = res->data.function.arg_count;
     if (argc < 2) {
         fm_warn("NMaximize", "argt", "needs at least 2 arguments; got %zu", argc);

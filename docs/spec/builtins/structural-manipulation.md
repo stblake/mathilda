@@ -2982,6 +2982,9 @@ Out[7]= {{x}, 6 x}
 Eliminates variables between a set of simultaneous equations.
 - `Eliminate[eqns, vars]`
 - `Eliminate[eqns, var]` — single-symbol shorthand for `Eliminate[eqns, {var}]`.
+- An equation between lists is read elementwise (issue #161):
+  `Eliminate[{x, y} == {2 t + 1, t - 3}, t]` is `7 + 2 y == x`. See
+  *Equations between lists* under `Solve` in `solutions-of-equations.md`.
 - `Eliminate[eqns, vars, Method -> m]` (v0.6967) selects the engine of the
   elimination's Gröbner basis. `m` is `GroebnerBasis`'s vocabulary with the
   same meanings: `Automatic` (default), `"F4"`, `"F5"`, `"Buchberger"`

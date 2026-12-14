@@ -19,6 +19,7 @@
  * SPEC.md §4 for the builtin ownership rule.
  */
 
+#include "common.h"   /* equation_lists_call */
 #include "rationalize.h"   /* internal_args_contain_inexact */
 #include "poly.h"          /* is_polynomial, contains_any_symbol_from */
 #include "numeric.h"       /* expr_is_numeric_quantity */
@@ -46,12 +47,7 @@
 /*  Small shape predicates                                             */
 /* ------------------------------------------------------------------ */
 
-static bool head_is(const Expr* e, const char* sym) {
-    return e && e->type == EXPR_FUNCTION
-        && e->data.function.head
-        && e->data.function.head->type == EXPR_SYMBOL
-        && e->data.function.head->data.symbol.name == sym;
-}
+/* head_is: common.h */
 
 static bool is_list(const Expr* e)  { return head_is(e, SYM_List); }
 static bool is_and(const Expr* e)   { return head_is(e, SYM_And); }
@@ -1825,6 +1821,8 @@ static bool inv_substitute_all(Expr** eqs, size_t n_eq,
 
 Expr* builtin_eliminate(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
+    /* {a, b} == {c, d} is read as a == c && b == d (issue #161). */
+    { Expr* te = equation_lists_call(res, 0, true); if (te) return te; }
     size_t argc = res->data.function.arg_count;
     if (argc < 2) {
         emit_argt(argc);

@@ -2557,7 +2557,7 @@ static Expr* builtin_find_instance_core(Expr* res);
 Expr* builtin_find_instance(Expr* res) {
     /* Its condition logic is written against Inequality: a same-operator
      * chain (0 <= x <= 10, parsed as LessEqual[0, x, 10]) is read as one. */
-    { Expr* cc = comparison_chains_call(res, 0); if (cc) return cc; }
+    { Expr* cc = solver_equations_call(res, 0); if (cc) return cc; }
     /* A list of constraints is their conjunction (audit FindInstance#4):
      * FindInstance[{x > 1, x < 2}, x] is FindInstance[x > 1 && x < 2, x]. */
     if (res && res->type == EXPR_FUNCTION && res->data.function.arg_count >= 2 &&

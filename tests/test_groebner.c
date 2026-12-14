@@ -1123,6 +1123,18 @@ static void test_inexact_numeric_fglm_matches_exact(void) {
     check_true("Precision[GroebnerBasis[eqs6, {x, y, z, w}, CoefficientDomain -> InexactNumbers[40]][[1, 1]]] >= 39");
 }
 
+/* Issue #161: a solver reads an equation between lists as the equations
+ * between their elements -- {a, b} == {c, d} is a == c && b == d, recursively,
+ * a non-list member broadcast, lists of unequal length False.  Expected values
+ * are the reference kernel's answers. */
+static void test_list_equations_thread(void) {
+    check_eq("GroebnerBasis[{x, y} == {2 t + 1, t - 3}, {x, y, t}]",
+             "List[Plus[3, Times[-1, t], y], Plus[-1, Times[-2, t], x]]");
+    check_eq("GroebnerBasis[{{x, y} == {2 t + 1, t - 3}}, {x, y, t}]",
+             "List[Plus[3, Times[-1, t], y], Plus[-1, Times[-2, t], x]]");
+    check_eq("GroebnerBasis[{x, y} == 0, {x, y}]", "List[y, x]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1196,6 +1208,7 @@ int main(void) {
     TEST(test_lex_modulus_by_fglm);
     TEST(test_method_f4_buchberger);
     TEST(test_memory_smoke);
+    TEST(test_list_equations_thread);
 
     printf("All GroebnerBasis tests passed!\n");
     return 0;

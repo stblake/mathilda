@@ -877,7 +877,7 @@ static Expr* nsolve_ll_system(const Expr* e) {
 Expr* builtin_nsolve(Expr* res) {
     /* Its condition logic is written against Inequality: a same-operator
      * chain (0 <= x <= 10, parsed as LessEqual[0, x, 10]) is read as one. */
-    { Expr* cc = comparison_chains_call(res, 0); if (cc) return cc; }
+    { Expr* cc = solver_equations_call(res, 0); if (cc) return cc; }
     if (!res || res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
     if (argc < 1) return NULL;

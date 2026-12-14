@@ -257,6 +257,21 @@ static void test_poly_systems_complete(void) {
                 "Max[Abs[s - Sort[{{-I, 3 - I}, {I, 3 + I}}]]] < 10^-14]");
 }
 
+/* Issue #161: a solver reads an equation between lists as the equations
+ * between their elements -- {a, b} == {c, d} is a == c && b == d, recursively,
+ * a non-list member broadcast, lists of unequal length False.  Expected values
+ * are the reference kernel's answers. */
+static void test_list_equations_thread(void) {
+    char* s = eval_str("NSolve[{x + y, x - y} == {3, 1}, {x, y}]");
+    ASSERT_STR_EQ(s, "{{x -> 2.0, y -> 1.0}}"); free(s);
+    s = eval_str("NSolve[{x, y} == {1, 2}, {x, y}, Reals]");
+    ASSERT_STR_EQ(s, "{{x -> 1.0, y -> 2.0}}"); free(s);
+    s = eval_str("NSolve[{x, y} == {1, 2, 3}, {x, y}]");
+    ASSERT_STR_EQ(s, "{}"); free(s);
+    s = eval_str("NSolve[{{x, y} == {1, 2}, z == 3}, {x, y, z}]");
+    ASSERT_STR_EQ(s, "{{x -> 1.0, y -> 2.0, z -> 3.0}}"); free(s);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -275,6 +290,7 @@ int main(void) {
     TEST(test_transcendental_seed);
     TEST(test_attributes);
     TEST(test_memory_loop);
+    TEST(test_list_equations_thread);
 
     printf("All nsolve_tests passed.\n");
     return 0;

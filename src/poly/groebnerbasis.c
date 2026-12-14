@@ -17,6 +17,7 @@
  *                         (gb_flint.h, gb_flint_unproven_enter)
  */
 
+#include "common.h"   /* equation_lists_call */
 #include "groebnerbasis.h"
 #include "linkedlist.h"
 
@@ -986,6 +987,8 @@ Expr* builtin_groebner_basis(Expr* res) {
 
 static Expr* gb_builtin_body(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
+    /* {a, b} == {c, d} is read as a == c && b == d (issue #161). */
+    { Expr* te = equation_lists_call(res, 0, true); if (te) return te; }
     size_t argc = res->data.function.arg_count;
     if (argc >= 1) {
         Expr* ga = gb_with_generalised_atoms(res, builtin_groebner_basis);

@@ -4020,6 +4020,17 @@ static void t_undetcoeff_residual_expand(void) {
                "PossibleZeroQ[(y''[t] + 3 y'[t] + 2 y[t] - t^2 Cos[12 t]) /. s[[1]]]]");
 }
 
+/* Issue #161: a solver reads an equation between lists as the equations
+ * between their elements -- {a, b} == {c, d} is a == c && b == d, recursively,
+ * a non-list member broadcast, lists of unequal length False.  Expected values
+ * are the reference kernel's answers. */
+static void t_list_equations_thread(void) {
+    check_form("DSolve[{x'[t], y'[t]} == {y[t], -x[t]}, {x, y}, t]",
+               "{{x -> Function[{t}, C[1]*Cos[t] + C[2]*Sin[t]], y -> Function[{t}, C[2]*Cos[t] - C[1]*Sin[t]]}}");
+    check_form("DSolve[{{x'[t], y'[t]} == {y[t], -x[t]}, {x[0], y[0]} == {0, 1}}, {x, y}, t]",
+               "{{x -> Function[{t}, Sin[t]], y -> Function[{t}, Cos[t]]}}");
+}
+
 int main(void) {
     /* The shared alarm(120) in test_utils.h is too short for this suite:
      * 293 tests, ~175 s measured (2026-10-26); the heavy ones are no-crash and
@@ -4360,6 +4371,7 @@ int main(void) {
     TEST(t_exp_log_answer_algebraic);
     TEST(t_integrating_factor_algebraic);
     TEST(t_undetcoeff_residual_expand);
+    TEST(t_list_equations_thread);
     TEST(t_curvature_generic_branch);
 
     printf("\nAll DSolve tests passed.\n");

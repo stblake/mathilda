@@ -323,6 +323,21 @@ static void test_ndsolvevalue(void) {
     check_head("Attributes[NDSolveValue]", "List[Protected]");
 }
 
+/* Issue #161: a solver reads an equation between lists as the equations
+ * between their elements -- {a, b} == {c, d} is a == c && b == d, recursively,
+ * a non-list member broadcast, lists of unequal length False.  Expected values
+ * are the reference kernel's answers. */
+static void test_list_equations_thread(void) {
+    /* reference: x(1) = 0.8414709608359352, y(1) = 0.540302319628085 */
+    check_close("x[1.] /. First[NDSolve[{{x'[t], y'[t]} == {y[t], -x[t]}, {x[0], y[0]} == {0, 1}}, "
+                "{x, y}, {t, 0, 1}]]", 0.8414709848, 1e-6);
+    check_close("y[1.] /. First[NDSolve[{{x'[t], y'[t]} == {y[t], -x[t]}, {x[0], y[0]} == {0, 1}}, "
+                "{x, y}, {t, 0, 1}]]", 0.5403023059, 1e-6);
+    /* a vector-valued unknown: x[0] == {0, 1} is one equation, never broadcast */
+    check_close("(x[1.] /. First[NDSolve[{x'[t] == {{0, 1}, {-1, 0}} . x[t], x[0] == {0, 1}}, x, {t, 0, 1}]])[[1]]",
+                0.8414709848, 1e-6);
+}
+
 int main(void) {
     mute_stderr_once();
     symtab_init();
@@ -342,6 +357,7 @@ int main(void) {
     TEST(test_bvp);
     TEST(test_events);
     TEST(test_ndsolvevalue);
+    TEST(test_list_equations_thread);
     TEST(test_unlisted_unknowns);
 
     if (failures == 0) printf("\nAll NDSolve tests passed.\n");

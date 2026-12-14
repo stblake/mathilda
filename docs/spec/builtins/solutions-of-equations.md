@@ -4,6 +4,21 @@ The equation solver and its supporting machinery: `Solve`, `Reduce`, the quantif
 
 ## Solve
 
+**Equations between lists (issue #161).** Every solver reads an equation
+between lists as the equations between their elements: `{a, b} == {c, d}` is
+`a == c && b == d`, recursively for nested lists and matrices, inside `And`,
+`Or`, `Not` and lists of equations, and with a non-list member broadcast
+(`{x, y} == 0` is `x == 0 && y == 0`). Lists of different lengths are never
+equal (`False`); `{a, b} != {c, d}` is `a != c || b != d` (`True` for different
+lengths). `Solve[{x, y} == {2 t + 1, t - 3}, {x, y}]` is
+`{{x -> 1 + 2 t, y -> -3 + t}}`, `Reduce[{x, y} == {1, 2, 3}, {x, y}]` is
+`False`. The reader is one helper, `equation_lists_call` (`src/common.c`),
+called on entry by `Solve`, `Reduce`, `Resolve`, `NSolve`, `FindInstance`,
+`Minimize`/`Maximize`, `Eliminate`, `GroebnerBasis` and `SolveAlways`, and by
+`DSolve`, `NDSolve`, `FindRoot`, `NMinimize`/`NMaximize` without the broadcast
+(there `x[0] == {0, 1}` is one equation in a vector-valued unknown). `Equal`
+itself never threads: `{x, y} == {1, 2}` stays an `Equal` of lists.
+
 **Coincident inverse-trig branches.** `Sin`, `Cos`, `Sec`, `Csc`, `Sinh` and
 `Cosh` equations give two families sharing one `C[k]`; when their offsets
 differ by a whole number of periods they are one family and only the principal

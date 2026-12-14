@@ -135,6 +135,34 @@ Expr* comparison_chains_call(const Expr* res, size_t argi);
  * Assumptions value holds a chain.  Owned. */
 Expr* comparison_chains_assumptions_call(const Expr* res);
 
+/* Equations between lists (issue #161).  Does `e` hold an Equal (or binary
+ * Unequal) with a List member, at its top or under the condition-bearing
+ * heads (logical connectives, List, ForAll, Exists)?  With `bc` false only a
+ * comparison whose members are ALL lists counts: the readers of DSolve,
+ * NDSolve, FindRoot and NMinimize, where `x[0] == {0, 1}` is one equation in
+ * a vector-valued unknown, never broadcast a non-list member. */
+bool expr_has_list_equation(const Expr* e, bool bc);
+
+/* `e` with each such comparison threaded over its lists: `{a, b} == {c, d}`
+ * is `a == c && b == d` (recursively for nested lists; a non-list member is
+ * broadcast when `bc`; lists of different lengths give False), `{a, b} != {c, d}` is
+ * `a != c || b != d` (True for different lengths).  Conjunctions splice into
+ * an enclosing And or List, and a threaded top-level Equal comes back as a
+ * List of equations.  Owned. */
+Expr* expr_thread_list_equations(const Expr* e, bool bc);
+
+/* The equation reader every solver calls first (Solve, Reduce, Resolve,
+ * NSolve, FindInstance, Minimize/Maximize, Eliminate, GroebnerBasis, DSolve,
+ * NDSolve, FindRoot, NMinimize/NMaximize, SolveAlways): `res` with argument
+ * `argi` threaded as above, to return for re-evaluation -- or NULL when that
+ * argument holds no list equation (so the rewrite never loops).  Equal's own
+ * evaluation never threads; only a solver reading its equations does.  Owned. */
+Expr* equation_lists_call(const Expr* res, size_t argi, bool bc);
+
+/* equation_lists_call (broadcasting), else comparison_chains_call: for the solvers whose
+ * condition logic is also written against Inequality.  Owned or NULL. */
+Expr* solver_equations_call(const Expr* res, size_t argi);
+
 /* Result of common_scan_inexact.
  *
  *   has_inexact: true iff `e` contains any inexact numeric leaf

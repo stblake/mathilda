@@ -1848,6 +1848,51 @@ static void test_square_under_content(void) {
                    "{a -> 3, b -> 1, c -> 1}]]", "0", 0);
 }
 
+/* Issue #161: a solver reads an equation between lists as the equations
+ * between their elements -- {a, b} == {c, d} is a == c && b == d, recursively,
+ * a non-list member broadcast, lists of unequal length False.  Expected values
+ * are the reference kernel's answers. */
+static void test_list_equations_thread(void) {
+    run_test("Solve[{x, y} == {2 t + 1, t - 3}, {x, y}]",
+             "List[List[Rule[x, Plus[1, Times[2, t]]], Rule[y, Plus[-3, t]]]]");
+    run_test("Solve[{x + y, x - y} == {3, 1}, {x, y}]", "List[List[Rule[x, 2], Rule[y, 1]]]");
+    /* unequal lengths: never equal */
+    run_test("Solve[{x, y} == {1, 2, 3}, {x, y}]", "List[]");
+    run_test("Solve[{x, y} == {1, 2, 3} && z == 1, {x, y, z}]", "List[]");
+    /* a scalar member is broadcast */
+    run_test("Solve[{x, y} == 0, {x, y}]", "List[List[Rule[x, 0], Rule[y, 0]]]");
+    run_test("Solve[{x, y} == a, {x, y}]", "List[List[Rule[x, a], Rule[y, a]]]");
+    run_test("Solve[{{x, y}, {z, w}} == {1, 2}, {x, y, z, w}]",
+             "List[List[Rule[x, 1], Rule[y, 1], Rule[z, 2], Rule[w, 2]]]");
+    /* nested lists and matrices */
+    run_test("Solve[{{x, y}, {z, w}} == {{1, 2}, {3, 4}}, {x, y, z, w}]",
+             "List[List[Rule[x, 1], Rule[y, 2], Rule[z, 3], Rule[w, 4]]]");
+    run_test("Solve[{x, {y, z}} == {1, {2, 3}}, {x, y, z}]",
+             "List[List[Rule[x, 1], Rule[y, 2], Rule[z, 3]]]");
+    /* inside a list of equations, And, Or; a three-member Equal */
+    run_test("Solve[{{x, y} == {1, 2}, z == 3}, {x, y, z}]",
+             "List[List[Rule[x, 1], Rule[y, 2], Rule[z, 3]]]");
+    run_test("Solve[{x, y} == {1, 2} && z == 3, {x, y, z}]",
+             "List[List[Rule[x, 1], Rule[y, 2], Rule[z, 3]]]");
+    run_test("Solve[{x, y} == {1, 2} || {x, y} == {3, 4}, {x, y}]",
+             "List[List[Rule[x, 1], Rule[y, 2]], List[Rule[x, 3], Rule[y, 4]]]");
+    run_test("Solve[Equal[{x, y}, {1, 2}, {1, 2}], {x, y}]",
+             "List[List[Rule[x, 1], Rule[y, 2]]]");
+    /* with a domain */
+    run_test("Solve[{x^2, y} == {1, 2}, {x, y}, Reals]",
+             "List[List[Rule[x, -1], Rule[y, 2]], List[Rule[x, 1], Rule[y, 2]]]");
+    run_test("Solve[{x, y} == {1, 2}, {x, y}, Integers]", "List[List[Rule[x, 1], Rule[y, 2]]]");
+    run_test("Solve[{x, y} == {1, 2}, x]", "List[]");
+    /* the other readers: Minimize, FindInstance, SolveAlways */
+    run_test("Minimize[{x^2 + y^2, {x, y} == {1, 2}}, {x, y}]",
+             "List[5, List[Rule[x, 1], Rule[y, 2]]]");
+    run_test("FindInstance[{x, y} == {1, 2}, {x, y}]", "List[List[Rule[x, 1], Rule[y, 2]]]");
+    run_test("SolveAlways[{a, b} == {x, 0}, x]", "List[]");
+    /* Equal itself does not thread */
+    run_test("{x, y} == {1, 2}", "Equal[List[x, y], List[1, 2]]");
+    run_test("{1, 2} == {1, 2}", "True");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1855,6 +1900,7 @@ int main(void) {
     printf("Running solve tests...\n");
     TEST(test_linear);
     TEST(test_square_under_content);
+    TEST(test_list_equations_thread);
     TEST(test_one_element_list_and_radical_kernel);
     TEST(test_quadratic_real);
     TEST(test_quadratic_complex_and_reals);

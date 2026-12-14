@@ -3223,11 +3223,11 @@ static Expr* mz_run(Expr* res, const char* head, bool is_max) {
 /* Their constraint logic is written against Inequality: a same-operator
  * chain (1 <= x <= 2, parsed as LessEqual[1, x, 2]) is read as one. */
 Expr* builtin_minimize(Expr* res) {
-    Expr* cc = comparison_chains_call(res, 0);
+    Expr* cc = solver_equations_call(res, 0);
     return cc ? cc : mz_run(res, "Minimize", false);
 }
 Expr* builtin_maximize(Expr* res) {
-    Expr* cc = comparison_chains_call(res, 0);
+    Expr* cc = solver_equations_call(res, 0);
     return cc ? cc : mz_run(res, "Maximize", true);
 }
 

@@ -36,6 +36,7 @@
  * are removed before returning, even on the error path.
  */
 
+#include "common.h"   /* equation_lists_call */
 #include "findroot.h"
 #include "deriv.h"         /* deriv_numeric_for: registered numeric derivatives */
 #include "../modular.h"
@@ -2917,6 +2918,8 @@ static Expr* fr_solve_scalar(const FrScalarProblem* P, FrVarBind* bind,
 
 Expr* builtin_findroot(Expr* res) {
     if (!res || res->type != EXPR_FUNCTION) return NULL;
+    /* {a, b} == {c, d} is read as a == c && b == d (issue #161). */
+    { Expr* te = equation_lists_call(res, 0, false); if (te) return te; }
     size_t argc = res->data.function.arg_count;
     if (argc < 2) {
         fr_warn("argt", "needs at least 2 arguments; got %zu", argc);

@@ -1943,6 +1943,33 @@ static void test_no_ifun_message(void) {
     printf("PASS: Reduce suppresses Solve::ifun; bare Solve retains it\n");
 }
 
+/* Issue #161: a solver reads an equation between lists as the equations
+ * between their elements -- {a, b} == {c, d} is a == c && b == d, recursively,
+ * a non-list member broadcast, lists of unequal length False.  Expected values
+ * are the reference kernel's answers. */
+static void test_list_equations_thread(void) {
+    /* The reference orders this conjunction x == 1 && y == 2; Reduce over the
+     * Complexes orders a solved linear system last variable first (also for
+     * the plain x == 1 && y == 2), so the members are compared as a set. */
+    run_test("Sort[List @@ Reduce[{x, y} == {1, 2}, {x, y}]]", "List[Equal[x, 1], Equal[y, 2]]");
+    run_test("Sort[List @@ Reduce[{x, y} == 0, {x, y}]]", "List[Equal[x, 0], Equal[y, 0]]");
+    run_test("Sort[List @@ Reduce[{x, y} == {1, 2} == {z, w}, {x, y, z, w}]]",
+             "List[Equal[w, 2], Equal[x, 1], Equal[y, 2], Equal[z, 1]]");
+    run_test("Reduce[{x, y} == {1, 2}, {x, y}, Reals]", "And[Equal[x, 1], Equal[y, 2]]");
+    run_test("Reduce[{x, y} == {1, 2}, {x, y}, Integers]", "And[Equal[x, 1], Equal[y, 2]]");
+    run_test("Reduce[{x, y} == {1, 2, 3}, {x, y}]", "False");
+    run_test("Reduce[{{x, y}, {z, w}} == {{1, 2}, {3}}, {x, y, z, w}]", "False");
+    run_test("Reduce[{x, y} == {1, 2} || x == 3, {x, y}]",
+             "Or[And[Equal[y, 2], Equal[x, 1]], Equal[x, 3]]");
+    run_test("Reduce[{x, y} == {1, 2} || {x, y} == {3, 4}, {x, y}]",
+             "Or[And[Equal[y, 2], Equal[x, 1]], And[Equal[y, 4], Equal[x, 3]]]");
+    /* Unequal between lists of unequal length always holds */
+    run_test("Reduce[{x, y} != {1, 2, 3}, {x, y}]", "True");
+    /* a threaded Unequal is the Or of the elementwise Unequals */
+    run_same("Reduce[{x, y} != {1, 2}, {x, y}, Reals]", "Reduce[x != 1 || y != 2, {x, y}, Reals]");
+    run_same("Reduce[{x, y} != 0, {x, y}, Reals]", "Reduce[x != 0 || y != 0, {x, y}, Reals]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1968,6 +1995,7 @@ int main(void) {
     TEST(test_transcendental_root_readback);
     TEST(test_variadic_chain_constraints);
     TEST(test_no_ifun_message);
+    TEST(test_list_equations_thread);
     TEST(test_real_inequalities);
     TEST(test_rational_inequalities);
     TEST(test_linear_systems);

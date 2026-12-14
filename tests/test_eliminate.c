@@ -720,6 +720,23 @@ static void test_inv_memory_smoke(void) {
 
 /* ------------------------------------------------------------------ */
 
+/* Issue #161: a solver reads an equation between lists as the equations
+ * between their elements -- {a, b} == {c, d} is a == c && b == d, recursively,
+ * a non-list member broadcast, lists of unequal length False.  Expected values
+ * are the reference kernel's answers. */
+static void test_list_equations_thread(void) {
+    check_eq("Eliminate[{x, y} == {2 t + 1, t - 3}, t]", "Equal[Plus[7, Times[2, y]], x]");
+    check_eq("Eliminate[{x, y} == 0, x]", "Equal[y, 0]");
+    check_eq("Eliminate[{x, y} == {1, 2, 3}, x]", "False");
+    /* the reference answers x == 1 + 2 z && y == -3 + z: the same solution set */
+    check_eq("Solve[Eliminate[{{x, y} == {2 t + 1, t - 3}, z == t}, t], {x, y}]",
+             "List[List[Rule[x, Plus[1, Times[2, z]]], Rule[y, Plus[-3, z]]]]");
+    /* the reference answers 1 - 2 x + x^2 - 4 y == 0 */
+    check_true("Module[{e = Eliminate[{x, y} == {2 t + 1, t^2}, t]}, "
+               "Expand[e[[1]] - e[[2]]] === 1 - 2 x + x^2 - 4 y || "
+               "Expand[e[[2]] - e[[1]]] === 1 - 2 x + x^2 - 4 y]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -784,6 +801,7 @@ int main(void) {
     TEST(test_inv_arccos_dt_substitution);
     TEST(test_inv_single_equation_shorthand);
     TEST(test_inv_memory_smoke);
+    TEST(test_list_equations_thread);
 
     printf("All Eliminate tests passed!\n");
     return 0;

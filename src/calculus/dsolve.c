@@ -508,6 +508,8 @@ Expr* builtin_dsolve(Expr* res) {
      * abbreviates (the assumption readers are written against Inequality). */
     { Expr* cc = comparison_chains_assumptions_call(res); if (cc) return cc; }
     if (!res || res->type != EXPR_FUNCTION) return NULL;
+    /* {a, b} == {c, d} is read as a == c && b == d (issue #161). */
+    { Expr* te = equation_lists_call(res, 0, false); if (te) return te; }
     if (res->data.function.arg_count < 3) return NULL;
     {
         bool handled = false;

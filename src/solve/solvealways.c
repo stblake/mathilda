@@ -18,6 +18,7 @@
  *     `Series` strip are NOT handled here; they are deferred.
  */
 
+#include "common.h"   /* equation_lists_call */
 #include "sort.h"   /* expr_orderless_sort */
 #include "solvealways.h"
 
@@ -39,13 +40,7 @@
 /*  Tiny utilities                                                     */
 /* ------------------------------------------------------------------ */
 
-static bool head_is(const Expr* e, const char* sym) {
-    return e
-        && e->type == EXPR_FUNCTION
-        && e->data.function.head
-        && e->data.function.head->type == EXPR_SYMBOL
-        && e->data.function.head->data.symbol.name == sym;
-}
+/* head_is: common.h */
 
 static bool is_list(const Expr* e)  { return head_is(e, SYM_List); }
 static bool is_and(const Expr* e)   { return head_is(e, SYM_And); }
@@ -623,6 +618,8 @@ static Expr* sa_solve_transcendental(Expr** eqs, size_t n_eq, Expr* const* vars,
 
 Expr* builtin_solvealways(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
+    /* {a, b} == {c, d} is read as a == c && b == d (issue #161). */
+    { Expr* te = equation_lists_call(res, 0, true); if (te) return te; }
     size_t argc = res->data.function.arg_count;
     if (argc != 2) {
         emit_argt(argc);

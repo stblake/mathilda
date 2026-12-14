@@ -721,6 +721,22 @@ static void test_root_compiled_derivative(void) {
                "And @@ Table[Abs[cf[v] - (d /. x -> v)] <= 10^-12 Abs[d /. x -> v], {v, {0.5, 7.25, 20.85, 21.}}]]");
 }
 
+/* Issue #161: a solver reads an equation between lists as the equations
+ * between their elements -- {a, b} == {c, d} is a == c && b == d, recursively,
+ * a non-list member broadcast, lists of unequal length False.  Expected values
+ * are the reference kernel's answers. */
+static void test_list_equations_thread(void) {
+    check_true("Module[{r = FindRoot[{x + y, x - y} == {3, 1}, {{x, 0}, {y, 0}}]}, "
+               "Abs[(x /. r) - 2] < 1.*^-10 && Abs[(y /. r) - 1] < 1.*^-10]");
+    /* reference: {x -> 0.7681691567367961, y -> 0.6948196907307876} */
+    check_true("Module[{r = FindRoot[{x, y} == {Cos[y], Sin[x]}, {{x, 0}, {y, 0}}]}, "
+               "Abs[(x /. r) - 0.7681691567367961] < 1.*^-9 && Abs[(y /. r) - 0.6948196907307876] < 1.*^-9]");
+    /* NMinimize / NMaximize constraints read the same way (reference {5., {x -> 1., y -> 2.}}) */
+    check_true("Module[{r = NMinimize[{x^2 + y^2, {x, y} == {1, 2}}, {x, y}]}, "
+               "Abs[r[[1]] - 5] < 1.*^-6 && Abs[(x /. r[[2]]) - 1] < 1.*^-6 && Abs[(y /. r[[2]]) - 2] < 1.*^-6]");
+    check_true("Module[{r = NMaximize[{-x^2 - y^2, {x, y} == {1, 2}}, {x, y}]}, Abs[r[[1]] + 5] < 1.*^-6]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -731,6 +747,7 @@ int main(void) {
     TEST(test_system_shooting_ndsolve);
     TEST(test_newton_backtracks_into_domain);
     TEST(test_bigint_rational_coefficients);
+    TEST(test_list_equations_thread);
 
     TEST(test_root_quadratic);
     TEST(test_root_sin);
