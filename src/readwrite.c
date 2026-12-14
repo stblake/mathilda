@@ -135,7 +135,8 @@ char* readwrite_resolve(const char* spec) {
 Expr* readwrite_get(const char* spec) {
     char* path = readwrite_resolve(spec);
     int opened = 0;
-    Expr* last_eval = path ? mathilda_run_file(path, &opened) : NULL;
+    /* $Input is the name as the caller spelled it (issue #152). */
+    Expr* last_eval = path ? mathilda_run_file_as(path, spec, &opened) : NULL;
     free(path);
     if (!opened) {
         mth_message("Get", "noopen", "Cannot open %s.", spec);

@@ -4857,7 +4857,11 @@ void info_init(void) {
         "\tgives the directory for temporary files, from TMPDIR (or TEMP / TMP), else /tmp.");
     symtab_set_docstring("$InputFileName",
         "$InputFileName\n"
-        "\tis the absolute path of the file currently being read by -file or Get, or \"\" when no file is being read.");
+        "\tis the absolute path of the file currently being read by -file or Get, or \"\" when no file is being read.\n"
+        "System`Private`$InputFileName carries the same value.");
+    symtab_set_docstring("$Input",
+        "$Input\n"
+        "\tis the name of the file currently being read by Get, as given to Get, or \"\" when no file is being read.");
     symtab_set_docstring("FileNameJoin",
         "FileNameJoin[{\"name1\", \"name2\", ...}]\n"
         "\tjoins the namei into a file name suitable for your current operating system.\n"

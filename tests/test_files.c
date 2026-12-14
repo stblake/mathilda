@@ -1237,6 +1237,67 @@ void test_inputfilename_get(void) {
     unlink(path);
 }
 
+/* Issue #152: System`Private`$InputFileName (how Rubi finds its folder) and
+ * $Input are swapped with $InputFileName during Get / Needs / <<, nested
+ * reads included, and restored afterwards -- also after a Throw out of the
+ * file.  Reference (wolframscript): inside Get["inner.m"] the three are
+ * {abs, abs, "inner.m"}; Context[System`Private`$InputFileName] is
+ * "System`Private`" and the symbol prints in full. */
+void test_inputfilename_private_and_input(void) {
+    char outer[256], inner[256], thr[256], src[1024];
+    scratch_path(outer, sizeof(outer), "ifn_outer.m");
+    scratch_path(inner, sizeof(inner), "ifn_inner.m");
+    scratch_path(thr, sizeof(thr), "ifn_thr.m");
+    FILE* fp = fopen(inner, "w");
+    ASSERT(fp != NULL);
+    fputs("ifnIn = {$InputFileName, System`Private`$InputFileName, $Input};\n", fp);
+    fclose(fp);
+    fp = fopen(outer, "w");
+    ASSERT(fp != NULL);
+    fprintf(fp, "ifnOut1 = {$InputFileName === System`Private`$InputFileName, $Input};\n"
+                "Get[\"%s\"];\n"
+                "ifnOut2 = {$InputFileName === System`Private`$InputFileName, $Input};\n", inner);
+    fclose(fp);
+    fp = fopen(thr, "w");
+    ASSERT(fp != NULL);
+    fputs("Throw[7]\n", fp);
+    fclose(fp);
+
+    assert_eval_eq("{$InputFileName, System`Private`$InputFileName, $Input}", "{\"\", \"\", \"\"}", 0);
+    snprintf(src, sizeof src, "Get[\"%s\"]; {ifnOut1, ifnOut2}", outer);
+    {
+        char want[600];
+        snprintf(want, sizeof want, "{{True, \"%s\"}, {True, \"%s\"}}", outer, outer);
+        assert_eval_eq(src, want, 0);
+    }
+    /* The inner file sees its own name in all three; DirectoryName works. */
+    assert_eval_eq("ifnIn[[1]] === ifnIn[[2]] && StringEndsQ[ifnIn[[1]], \"ifn_inner.m\"] && "
+                   "DirectoryName[ifnIn[[2]]] =!= \"\"", "True", 0);
+    {
+        char want[300];
+        snprintf(want, sizeof want, "\"%s\"", inner);
+        assert_eval_eq("ifnIn[[3]]", want, 0);
+    }
+    /* << is Get. */
+    snprintf(src, sizeof src, "ifnIn = 0; << \"%s\"; ifnIn[[1]] === ifnIn[[2]]", inner);
+    assert_eval_eq(src, "True", 0);
+    /* A Throw out of the file restores all three. */
+    snprintf(src, sizeof src, "{Catch[Get[\"%s\"]], $InputFileName, System`Private`$InputFileName, $Input}", thr);
+    assert_eval_eq(src, "{7, \"\", \"\", \"\"}", 0);
+    /* A value set by hand before Get is put back afterwards. */
+    snprintf(src, sizeof src, "System`Private`$InputFileName = \"manual\"; Get[\"%s\"]; "
+             "{System`Private`$InputFileName, $InputFileName}", inner);
+    assert_eval_eq(src, "{\"manual\", \"\"}", 0);
+    assert_eval_eq("System`Private`$InputFileName = \"\"", "\"\"", 0);
+    /* Naming: the context is System`Private`, not Private`. */
+    assert_eval_eq("Context[System`Private`$InputFileName]", "\"System`Private`\"", 0);
+    assert_eval_eq("ToString[HoldForm[System`Private`zzq], InputForm]", "\"HoldForm[System`Private`zzq]\"", 0);
+    assert_eval_eq("{Context[System`Private`zzq], SymbolName[System`Private`zzq], System`Private`zzq === Private`zzq}",
+                   "{\"System`Private`\", \"zzq\", False}", 0);
+    assert_eval_eq("{System`Sin === Sin, Context[System`Sin]}", "{True, \"System`\"}", 0);
+    unlink(outer); unlink(inner); unlink(thr);
+}
+
 /* $TemporaryDirectory: a Protected System` string with no trailing separator,
  * naming an existing directory. */
 static void test_temporary_directory(void) {
@@ -1356,6 +1417,7 @@ int main(void) {
     TEST(test_filenames_tree);
     TEST(test_filenames_bad_args);
     TEST(test_inputfilename_get);
+    TEST(test_inputfilename_private_and_input);
     TEST(test_directory_stack);
     TEST(test_environment);
     TEST(test_parentdirectory);

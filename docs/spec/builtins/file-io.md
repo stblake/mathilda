@@ -1091,6 +1091,17 @@ The absolute path of the file currently being read, or `""` when none is.
 - The path is made absolute with `realpath` (`_fullpath` on Windows). If that
   fails, the path is used as given.
 - No attributes, as in WL.
+- ``System`Private`$InputFileName`` carries the same value and is swapped and
+  restored with it (`Get`, `Needs`, `<<`, nested reads, a read stopped by a
+  `Throw` or an abort). Packages locate their own folder through it: Rubi's
+  `Rubi.m` reads ``DirectoryName[System`Private`$InputFileName]``. Its context
+  is ``System`Private` `` and it prints in full, as in the reference.
+
+## $Input
+The name of the file currently being read by `Get` (or `Needs`, `<<`) as the
+caller gave it — `Get["inner.m"]` reads with `$Input` = `"inner.m"` while
+`$InputFileName` is the absolute path — or `""` when no file is being read
+(including at the top level of a `-file` script). Restored after each read.
 
 ## FileNameJoin
 Assembles a file name from a list of path components (or canonicalizes a lone name).

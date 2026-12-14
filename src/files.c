@@ -25,7 +25,8 @@
  *   DeleteFile             — path manipulation and deletion.
  *   $PathnameSeparator     — the host pathname separator ("/" or "\\").
  *
- * Also initialises $InputFileName to "" (loadmodule.c swaps it in and out
+ * Also initialises $InputFileName, System`Private`$InputFileName and $Input
+ * to "" (loadmodule.c swaps them in and out
  * around every file read).
  *
  * Both string builtins follow the POSIX convention: the path
@@ -62,6 +63,7 @@
 #include "print.h"
 #include "regex_common.h"
 #include "assoc.h"       /* is_rule2 */
+#include "loadmodule.h"  /* mth_input_file_vars_init */
 
 #include <dirent.h>
 #include <sys/stat.h>
@@ -2273,10 +2275,7 @@ void files_init(void) {
         symtab_get_def("$PathnameSeparator")->attributes |= ATTR_PROTECTED;
     }
 
-    /* $InputFileName: "" outside any file read (see mth_input_file_enter). */
-    Expr* ifn_sym = expr_new_symbol("$InputFileName");
-    Expr* ifn_val = expr_new_string("");
-    symtab_add_own_value("$InputFileName", ifn_sym, ifn_val);
-    expr_free(ifn_sym);
-    expr_free(ifn_val);
+    /* $InputFileName, System`Private`$InputFileName, $Input: "" outside any
+     * file read (see mth_input_file_enter_as). */
+    mth_input_file_vars_init();
 }

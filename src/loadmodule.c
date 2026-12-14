@@ -56,17 +56,44 @@
 /* Longest module path we build; comfortably above any real filesystem path. */
 #define LM_PATH_MAX 2048
 
-/* Set $InputFileName's OwnValue to `val` (borrowed). */
-static void input_file_set(Expr* val) {
-    Expr* sym = expr_new_symbol("$InputFileName");
-    symtab_add_own_value("$InputFileName", sym, val);
+/* The file variables a reader swaps in and out (issue #152): the public
+ * $InputFileName, its internal twin System`Private`$InputFileName (packages
+ * such as Rubi find their own folder with
+ * DirectoryName[System`Private`$InputFileName]), and $Input, the file name as
+ * the caller spelled it.  All three are "" outside any read. */
+#define IFN_SYM     "$InputFileName"
+#define IFN_PRIVATE "System`Private`$InputFileName"
+#define INPUT_SYM   "$Input"
+
+/* Set `name`'s OwnValue to `val` (borrowed). */
+static void file_var_set(const char* name, Expr* val) {
+    Expr* sym = expr_new_symbol(name);
+    symtab_add_own_value(name, sym, val);
     expr_free(sym);
 }
 
-Expr* mth_input_file_enter(const char* path) {
-    Rule* r = symtab_get_own_values("$InputFileName");
-    Expr* prev = (r && r->replacement) ? expr_copy(r->replacement)
-                                       : expr_new_string("");
+/* `name`'s current OwnValue (an owned copy), "" when it has none. */
+static Expr* file_var_get(const char* name) {
+    Rule* r = symtab_get_own_values(name);
+    return (r && r->replacement) ? expr_copy(r->replacement) : expr_new_string("");
+}
+
+void mth_input_file_vars_init(void) {
+    Expr* empty = expr_new_string("");
+    file_var_set(IFN_SYM, empty);
+    file_var_set(IFN_PRIVATE, empty);
+    file_var_set(INPUT_SYM, empty);
+    expr_free(empty);
+}
+
+Expr* mth_input_file_enter_as(const char* path, const char* given) {
+    /* The previous values, put back by mth_input_file_leave: a List of all
+     * three, or of the first two when $Input is not swapped. */
+    Expr* prev[3];
+    size_t nprev = 0;
+    prev[nprev++] = file_var_get(IFN_SYM);
+    prev[nprev++] = file_var_get(IFN_PRIVATE);
+    if (given) prev[nprev++] = file_var_get(INPUT_SYM);
 #ifdef _WIN32
     char* abs = _fullpath(NULL, path, 0);
 #else
@@ -74,13 +101,28 @@ Expr* mth_input_file_enter(const char* path) {
 #endif
     Expr* val = expr_new_string(abs ? abs : path);   /* fall back to as given */
     free(abs);
-    input_file_set(val);
+    file_var_set(IFN_SYM, val);
+    file_var_set(IFN_PRIVATE, val);
     expr_free(val);
-    return prev;
+    if (given) {
+        Expr* g = expr_new_string(given);
+        file_var_set(INPUT_SYM, g);
+        expr_free(g);
+    }
+    return expr_new_function(expr_new_symbol(SYM_List), prev, nprev);
+}
+
+Expr* mth_input_file_enter(const char* path) {
+    return mth_input_file_enter_as(path, NULL);
 }
 
 void mth_input_file_leave(Expr* prev) {
-    input_file_set(prev);
+    static const char* const names[3] = { IFN_SYM, IFN_PRIVATE, INPUT_SYM };
+    if (prev && prev->type == EXPR_FUNCTION) {
+        size_t n = prev->data.function.arg_count;
+        for (size_t i = 0; i < n && i < 3; i++)
+            file_var_set(names[i], prev->data.function.args[i]);
+    }
     expr_free(prev);
 }
 
@@ -117,6 +159,10 @@ static void lm_syntax_message(const char* buffer, const char* err, const char* p
 }
 
 Expr* mathilda_run_file(const char* path, int* opened) {
+    return mathilda_run_file_as(path, NULL, opened);
+}
+
+Expr* mathilda_run_file_as(const char* path, const char* given, int* opened) {
     FILE* fp = fopen(path, "r");
     if (!fp) {
         if (opened) *opened = 0;
@@ -143,7 +189,7 @@ Expr* mathilda_run_file(const char* path, int* opened) {
     fclose(fp);
 
     Expr* last_eval = expr_new_symbol(SYM_Null);
-    Expr* prev_input = mth_input_file_enter(path);
+    Expr* prev_input = mth_input_file_enter_as(path, given);
     /* The context state at entry, put back if an abort stops the read: the
      * file's End[] / EndPackage[] never run, and the session would be left in
      * the package's private context (every later bare symbol a fresh

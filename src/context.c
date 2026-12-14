@@ -420,7 +420,10 @@ char* context_resolve_name(const char* raw) {
         char* out;
         const char* glb = "Global`";
         size_t gn = 7; /* strlen("Global`") */
-        if (strncmp(q, sys, sn) == 0 && q[sn] != '\0')
+        /* Only a DIRECT System` member is bare: System`Private`x lives in
+         * the context System`Private` (the reference reports that context
+         * and prints the full name), not in Private` (issue #152). */
+        if (strncmp(q, sys, sn) == 0 && q[sn] != '\0' && !has_backtick(q + sn))
             out = ctx_strdup(q + sn);
         else if (strncmp(q, mth, mn) == 0 && q[mn] != '\0' && intern_is_mathilda(q + mn))
             out = ctx_strdup(q + mn);                 /* Mathilda`Foo is stored bare too */

@@ -42,6 +42,19 @@ Expr* mth_input_file_enter(const char* path);
 void  mth_input_file_leave(Expr* prev);
 
 /*
+ * As mth_input_file_enter, also swapping System`Private`$InputFileName (always:
+ * both forms) and, when `given` is non-NULL, $Input -- the file name as the
+ * caller of Get spelled it (the reference: Get["inner.m"] reads with
+ * $Input = "inner.m").  The returned token is opaque; pass it to
+ * mth_input_file_leave.  mth_input_file_vars_init sets all three to "".
+ */
+Expr* mth_input_file_enter_as(const char* path, const char* given);
+void  mth_input_file_vars_init(void);
+
+/* mathilda_run_file, with $Input set to `given` (NULL: left as it is). */
+Expr* mathilda_run_file_as(const char* path, const char* given, int* opened);
+
+/*
  * Resolve the internal module named by `relpath` (e.g. "simp/FullSimplify.m",
  * relative to the source tree's src/internal directory) to a readable file on
  * disk, writing the located path into `out` (a buffer of `outsz` bytes).
