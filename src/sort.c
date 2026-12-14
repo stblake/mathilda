@@ -157,27 +157,69 @@ static void real_atom_mpq(const Expr* e, int s, mpq_t out) {
  * Strings compare on three levels, each lexicographic with the shorter
  * sequence first; a later level is consulted only on a tie:
  *
- *   L1  the PRIMARY characters alone -- digits < letters (case-folded) <
- *       non-ASCII (by code point) < `$`; punctuation and space are ignored.
- *   L2  the per-character mask punctuation = 0 / primary = 1, so leading
+ *   L1  the PRIMARY characters alone, by collation group: digits < Latin
+ *       letters (case and accents folded: a = A = \u00e4 = \u00c5) < script /
+ *       Gothic / double-struck letters < Greek < Hebrew-letter symbols < `$` <
+ *       the named symbol characters, the latter ordered by their long name
+ *       (\[ClubSuit] < \[DiamondSuit] < \[HeartSuit] < \[SpadeSuit]).  Every
+ *       other character -- ASCII punctuation, space, controls and most of
+ *       Unicode -- is IGNORABLE at this level.
+ *   L2  the per-character mask ignorable = 0 / primary = 1, so leading
  *       punctuation sorts first: "!-0" < "!0" < "0", and "" < "!" < "!@".
- *   L3  per character: a punctuation mark's rank in PUNCT_ORDER below, or a
- *       letter's case (lowercase first); the first differing position wins.
+ *   L3  per character: an ignorable character's rank, or a primary
+ *       character's place in its group (a < \u00e1 < ... < A < \u00c1); the
+ *       first differing position wins.
  *
  * So "a" < "A" < "a!" < "a1", "a_b" < "a-b" < "ab" < "aB" < "Ab" < "ab.",
- * and ".hid" sorts beside "hid".  The model reproduces the reference sort
- * exactly on 5,233 random printable-ASCII strings.  Equal keys mean equal
- * strings; a final byte comparison guarantees that for malformed UTF-8.
+ * and ".hid" sorts beside "hid".  The weights are measured, not designed:
+ * src/sort_collation_table.h records, for every BMP code point, its group
+ * and rank, read off the reference's Sort of all 63,487 one-character
+ * strings (two characters share a group when c2<>"a" sorts before c1<>"b").
+ * The model reproduces the reference's Ordering on random strings drawn from
+ * ASCII, accented Latin, Greek, CJK and the named symbols.  Code points
+ * above the BMP are ignorable and rank after every BMP character.  Equal
+ * keys mean equal strings; a final byte comparison guarantees that for
+ * malformed UTF-8.
  */
 
-/* Punctuation (and space) in collation order. */
-static const char PUNCT_ORDER[] = "!@#%^&*()_-+=~`{[}]|\\<>.,;\"?'/: ";
+#include "sort_collation_table.h"
 
 /* Collation weights of one character. */
 typedef struct {
-    uint32_t prim;   /* 0 = punctuation (ignored at L1), else primary weight */
-    uint32_t tert;   /* L3 weight: punctuation rank, or 1 for an uppercase letter */
+    uint32_t prim;   /* 0 = ignorable at L1, else the collation group */
+    uint32_t tert;   /* L3 weight: ignorable rank, or place within the group */
 } CollChar;
+
+/* Weights of a non-ASCII code point (binary searches over the tables). */
+static void coll_lookup(uint32_t cp, CollChar* out) {
+    if (cp <= 0xFFFF) {
+        size_t lo = 0, hi = sizeof COLL_PRIM / sizeof COLL_PRIM[0];
+        while (lo < hi) {
+            size_t mid = (lo + hi) / 2;
+            if (COLL_PRIM[mid].cp < cp) lo = mid + 1; else hi = mid;
+        }
+        if (lo < sizeof COLL_PRIM / sizeof COLL_PRIM[0] && COLL_PRIM[lo].cp == cp) {
+            out->prim = COLL_PRIM[lo].group;
+            out->tert = COLL_PRIM[lo].sub;
+            return;
+        }
+        /* Last ignorable run starting at or below cp. */
+        lo = 0; hi = sizeof COLL_IGN / sizeof COLL_IGN[0];
+        while (lo < hi) {
+            size_t mid = (lo + hi) / 2;
+            if (COLL_IGN[mid].lo <= cp) lo = mid + 1; else hi = mid;
+        }
+        if (lo > 0 && cp <= COLL_IGN[lo - 1].hi) {
+            out->prim = 0;
+            out->tert = COLL_IGN[lo - 1].rank0 + (cp - COLL_IGN[lo - 1].lo);
+            return;
+        }
+    }
+    /* Astral plane, a surrogate, or an invalid byte: ignorable, after every
+     * BMP character, in code-point order. */
+    out->prim = 0;
+    out->tert = COLL_NIGNORABLE + cp;
+}
 
 /* Read the character at *p (UTF-8 decoded; an invalid byte stands for
  * itself), advance *p, and fill `out`.  Returns 0 at end of string. */
@@ -187,33 +229,23 @@ static int coll_next(const unsigned char** p, CollChar* out) {
     if (c == 0) return 0;
     if (c < 0x80) {
         *p = s + 1;
-        out->tert = 0;
-        if (c >= '0' && c <= '9') {
-            out->prim = 1 + (c - '0');
-        } else if (c >= 'a' && c <= 'z') {
-            out->prim = 11 + (c - 'a');
-        } else if (c >= 'A' && c <= 'Z') {
-            out->prim = 11 + (c - 'A');
-            out->tert = 1;
-        } else if (c == '$') {
-            out->prim = UINT32_MAX;
-        } else {
-            const char* r = strchr(PUNCT_ORDER, (int)c);
-            out->prim = 0;
-            /* Control characters rank after every listed mark. */
-            out->tert = r ? (uint32_t)(r - PUNCT_ORDER) : (uint32_t)(sizeof PUNCT_ORDER + c);
-        }
+        out->prim = COLL_ASCII_PRIM[c];
+        out->tert = COLL_ASCII_TERT[c];
         return 1;
     }
-    /* Multi-byte UTF-8 sequence -> code point; non-ASCII is primary. */
+    /* Multi-byte UTF-8 sequence -> code point. */
     int n = (c >= 0xF0) ? 3 : (c >= 0xE0) ? 2 : (c >= 0xC0) ? 1 : 0;
     uint32_t cp = n ? (c & (0x3Fu >> n)) : c;
     int i = 1;
     for (; i <= n && (s[i] & 0xC0) == 0x80; i++) cp = (cp << 6) | (s[i] & 0x3Fu);
     if (i <= n) { cp = c; i = 1; }      /* truncated sequence: the byte alone */
     *p = s + i;
-    out->prim = 64 + cp;
-    out->tert = 0;
+    if (n == 0) {                       /* stray continuation byte */
+        out->prim = 0;
+        out->tert = COLL_NIGNORABLE + 0x110000u + c;
+        return 1;
+    }
+    coll_lookup(cp, out);
     return 1;
 }
 

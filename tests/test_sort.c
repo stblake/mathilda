@@ -187,6 +187,23 @@ void test_sort_string_collation() {
     run_test("Order[\"a\", \"a\"]", "0");
 }
 
+/* Non-ASCII collation (issue #160), reference values: the named symbol
+ * characters order by their long names (ClubSuit < DiamondSuit < HeartSuit <
+ * SpadeSuit), accented letters fold into their base letter's group, Greek
+ * follows the Latin letters, and the Hebrew letters and most of Unicode are
+ * ignorable at the first level. */
+void test_sort_string_collation_unicode() {
+    run_test("(ToCharacterCode[Sort[{\"\\[HeartSuit]\", \"\\[SpadeSuit]\", \"\\[ClubSuit]\", \"\\[DiamondSuit]\"}]]) === {{9827}, {9826}, {9825}, {9824}}", "True");
+    run_test("(ToCharacterCode /@ Sort[FromCharacterCode /@ {233, 101, 102, 69, 201, 232, 234, 235, 122, 228, 97, 246, 111, 223, 115}]) === {{97}, {228}, {101}, {233}, {232}, {234}, {235}, {69}, {201}, {102}, {111}, {246}, {115}, {223}, {122}}", "True");
+    run_test("(ToCharacterCode /@ Sort[FromCharacterCode /@ {945, 946, 913, 914, 97, 98, 122, 90, 937, 969, 960, 1488, 8747, 8721}]) === {{1488}, {97}, {98}, {122}, {90}, {945}, {913}, {946}, {914}, {960}, {969}, {937}, {8747}, {8721}}", "True");
+    run_test("(ToCharacterCode /@ Sort[FromCharacterCode /@ {{128512}, {120120}, {97}, {33}, {36}, {65533}, {9824}, {1488}, {48}}]) === {{33}, {1488}, {120120}, {128512}, {48}, {97}, {36}, {9824}, {65533}}", "True");
+    run_test("Sort[{\"ss\", FromCharacterCode[223], \"sa\", \"st\", \"s\", \"sz\"}] === {\"s\", FromCharacterCode[223], \"sa\", \"ss\", \"st\", \"sz\"}", "True");
+    run_test("OrderedQ[{\"\\[ClubSuit]\", \"\\[SpadeSuit]\"}]", "True");
+    run_test("Order[\"\\[HeartSuit]\", \"\\[DiamondSuit]\"]", "-1");
+    /* Control characters sort before the space. */
+    run_test("(ToCharacterCode /@ Sort[{\" \", FromCharacterCode[1], \":\"}]) === {{58}, {1}, {32}}", "True");
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -197,6 +214,7 @@ int main() {
 
     TEST(test_sort_canonical);
     TEST(test_sort_string_collation);
+    TEST(test_sort_string_collation_unicode);
     TEST(test_sort_custom);
     TEST(test_orderedq);
     TEST(test_order);

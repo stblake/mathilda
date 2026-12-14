@@ -603,17 +603,31 @@ Sorts elements of an expression into canonical order.
 - Custom ordering function `p` can return `1`, `0`, `-1`, `True`, or `False`.
 
 **String order.** This is the same collation as WL's, checked against its sort
-of 5,233 random printable-ASCII strings. The three levels:
+of 5,233 random printable-ASCII strings and of 1,040 random strings mixing
+ASCII, accented Latin, Greek, CJK, the named symbol characters and random BMP
+code points (issue #160). The weight of every BMP character is a measured
+table, `src/sort_collation_table.h`, read off the reference's sort of all
+63,487 one-character strings. The three levels:
 
-1. **Primary characters only.** Digits come before letters, letters are
-   compared case-insensitively, then non-ASCII characters (by code point),
-   then `$`. Punctuation and space are ignored at this level.
-2. **Where the punctuation falls.** A string with more leading punctuation
-   sorts first (`"!-0" < "!0" < "0"`). Among punctuation-only strings, the
-   shorter comes first.
-3. **Position by position.** Punctuation is compared by its rank in
-   ``! @ # % ^ & * ( ) _ - + = ~ ` { [ } ] | \ < > . , ; " ? ' / :`` and then
-   space. A lowercase letter comes before its uppercase form.
+1. **Primary characters only.** Digits come before letters; Latin letters
+   are compared with case and accents folded (`a`, `A`, `ä`, `Å` are one
+   letter; `ß` is an `s`); then the script, Gothic and double-struck letters,
+   Greek (`ϵ`, `ε`, `Ε` together), the Hebrew-letter symbols `ℵ`..`ℸ`, then
+   `$`, then the named symbol characters ordered by their long name
+   (`\[ClubSuit]` < `\[DiamondSuit]` < `\[HeartSuit]` < `\[SpadeSuit]`,
+   `\[Cent]` < `\[Copyright]` < ...). About 930 BMP characters have such a
+   weight; every other character -- ASCII punctuation, space, controls, CJK,
+   Hebrew, most of Unicode, and anything above the BMP -- is ignored at this
+   level.
+2. **Where the ignored characters fall.** A string with more leading
+   punctuation sorts first (`"!-0" < "!0" < "0"`). Among punctuation-only
+   strings, the shorter comes first.
+3. **Position by position.** An ignored character is compared by its rank:
+   ``! @ # % ^ & * ( ) _ - + = ~ ` { [ } ] | \ < > . , ; " ? ' / :``, then the
+   control characters, then space, then the rest of Unicode (mostly by code
+   point). A letter is compared by its place in its group: lowercase before
+   uppercase, the plain letter before its accented forms
+   (`e < é < è < ê < ë < E < É`).
 
 The result: `"a" < "A" < "a!" < "a1"`,
 `"a_b" < "a-b" < "a.b" < "ab" < "aB" < "Ab" < "ab."`, and `".hid"` sorts
