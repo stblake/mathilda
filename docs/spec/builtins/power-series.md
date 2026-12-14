@@ -119,9 +119,9 @@ Out[5]= Sqrt[x] + 2 x + 3 x^(3/2) + O[x]^(7/2)
 - **Integration w.r.t. the series variable** raises each term: the coefficient
   is multiplied by `den/(nmin+i+den)` and the exponent rises by one. Both `nmin`
   and `nmax` increase by `den`. The constant of integration is taken to be `0`.
-  A genuine `(x - x0)^-1` term (nonzero residue) integrates to a `Log` that
-  `SeriesData` cannot represent, so `Integrate` is left **unevaluated** in that
-  case.
+  A genuine `(x - x0)^-1` term (nonzero residue) integrates to a `Log`, which
+  becomes the coefficient of `(x - x0)^0`, as in the reference:
+  `Integrate[Series[1/x + x, {x, 0, 3}], x]` is `Log[x] + x^2/2 + O[x]^5`.
 - **With respect to a different variable** (when the expansion point `x0` is
   free of that variable), `D`/`Integrate` thread into the coefficients and keep
   the powers of `(x - x0)` unchanged. A coefficient that becomes zero (e.g. the

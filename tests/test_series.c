@@ -1723,13 +1723,13 @@ static void test_series_integrate_laurent(void) {
         "SeriesData[x, 0, List[-2], -3, 3, 1]");
 }
 
-/* A genuine (x)^-1 residue term has no SeriesData antiderivative (it is a
- * Log), so Integrate must stay unevaluated rather than return garbage. */
+/* A genuine (x)^-1 residue term integrates to a Log, which becomes the
+ * coefficient of x^0 (the reference: Log[x] + x + O[x]^5). */
 static void test_series_integrate_residue_unevaluated(void) {
     setup_full();
     assert_fullform(
-        "Head[Integrate[Series[1/x + 1, {x, 0, 3}], x]]",
-        "Integrate");
+        "Integrate[Series[1/x + 1, {x, 0, 3}], x]",
+        "SeriesData[x, 0, List[Log[x], 1], 0, 5, 1]");
 }
 
 /* Differentiating / integrating with respect to a variable other than the
@@ -1875,10 +1875,10 @@ static void test_series_integrate_laurent_and_residue(void) {
     assert_fullform(
         "Integrate[Series[1/x^2 + 3, {x, 0, 2}], x]",
         "SeriesData[x, 0, List[-1, 0, 3], -1, 4, 1]");
-    /* A deep Laurent tail with a real 1/x term: residue guard -> unevaluated. */
+    /* A deep Laurent tail with a real 1/x term: its Log sits at x^0. */
     assert_fullform(
-        "Head[Integrate[Series[1/x^3 + 1/x + x, {x, 0, 4}], x]]",
-        "Integrate");
+        "Integrate[Series[1/x^3 + 1/x + x, {x, 0, 4}], x]",
+        "SeriesData[x, 0, List[Rational[-1, 2], 0, Log[x], 0, Rational[1, 2]], -2, 6, 1]");
 }
 
 /* ----------------------------------------------------------------------------
@@ -2922,6 +2922,16 @@ static void test_series_multivariate_nesting(void) {
           "SeriesData[t, 0, {SeriesData[y, 0, {1, 1}, 0, 3, 1], 1}, 0, 2, 1]");
 }
 
+/* Integrate of a series with an (x - x0)^-1 term: c Log[x - x0] as the
+ * coefficient of (x - x0)^0. */
+static void test_series_integrate_residue(void) {
+    setup_full();
+    SAMEQ("Integrate[Series[1/x + x, {x, 0, 3}], x]", "SeriesData[x, 0, {Log[x], 0, 1/2}, 0, 5, 1]");
+    SAMEQ("Integrate[SeriesData[x, 0, {1, 1, 1}, -2, 3, 1], x]", "SeriesData[x, 0, {-1, Log[x], 1}, -1, 4, 1]");
+    SAMEQ("Integrate[SeriesData[x, 0, {1, 1, 1}, -2, 3, 2], x]", "SeriesData[x, 0, {Log[x], 2, 1}, 0, 5, 2]");
+    SAMEQ("Integrate[SeriesData[x, 0, {a, b}, -1, 3, 1], x]", "SeriesData[x, 0, {a*Log[x], b}, 0, 4, 1]");
+}
+
 #undef SAMEQ
 
 /* Products and powers of SeriesData with machine-real coefficients run in
@@ -3194,6 +3204,7 @@ int main(void) {
     TEST(test_series_function_of_series);
     TEST(test_series_order_term);
     TEST(test_series_multivariate_nesting);
+    TEST(test_series_integrate_residue);
 
     printf("All series tests passed.\n");
     return 0;

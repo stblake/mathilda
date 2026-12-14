@@ -4731,13 +4731,9 @@ static Expr* series_integrate_impl(Expr* sd, Expr* var) {
         return out;
     }
 
-    /* Residue guard: a nonzero (x-x0)^-1 term would integrate to a Log. */
-    for (size_t i = 0; i < s->coef_count; i++) {
-        if (s->nmin + (int64_t)i + s->den == 0 && !is_lit_zero(s->coefs[i])) {
-            so_free(s);
-            return NULL;
-        }
-    }
+    /* A (x - x0)^-1 term integrates to a Log: c Log[x - x0] becomes the
+     * coefficient of (x - x0)^0, the reference's form (Integrate[1/x + x +
+     * O[x]^4, x] is Log[x] + x^2/2 + O[x]^5). */
 
     /* Power rule: a_i (x-x0)^((nmin+i)/den)
      *   ->  a_i * den/(nmin+i+den) * (x-x0)^((nmin+i+den)/den). */
@@ -4745,9 +4741,11 @@ static Expr* series_integrate_impl(Expr* sd, Expr* var) {
     for (size_t i = 0; i < s->coef_count && i < r->coef_count; i++) {
         int64_t denom = s->nmin + (int64_t)i + s->den;  /* new exponent numerator */
         if (denom == 0) {
-            /* The (x-x0)^-1 slot: its coefficient is zero (guaranteed by the
-             * residue guard above), so the integrated coefficient is zero. */
-            so_set_coef(r, i, expr_new_integer(0));
+            /* The (x-x0)^-1 slot: c (x - x0)^-1 -> c Log[x - x0]. */
+            if (is_lit_zero(s->coefs[i])) continue;
+            Expr* t = is_lit_zero(s->x0) ? expr_copy(s->x)
+                    : mk_plus(expr_copy(s->x), mk_times(expr_new_integer(-1), expr_copy(s->x0)));
+            so_set_coef(r, i, simp(mk_times(expr_copy(s->coefs[i]), mk_fn1("Log", t))));
             continue;
         }
         Expr* factor = make_rational(s->den, denom);    /* den/(nmin+i+den) */
