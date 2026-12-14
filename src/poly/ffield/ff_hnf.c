@@ -334,6 +334,44 @@ static void ffp_set_ratfun(fmpz_mpoly_q_struct* x, const fmpq_poly_t num, const 
     fmpz_mpoly_q_canonicalise(x, Dd->mctx);
 }
 
+/* The polynomial of degree < n through (xs[m], ys[m]), m < n, by Newton's
+ * divided differences over Q.  FLINT's fmpq_poly_interpolate_fmpz_fmpq_vec
+ * does this but arrived after FLINT 3.0 (Ubuntu 24.04 LTS ships 3.0.1), so the
+ * few lines are kept here.  0 when two abscissae coincide. */
+static int ffp_interpolate(fmpq_poly_t V, const fmpz* xs, const fmpq* ys, slong n) {
+    for (slong i = 0; i < n; i++)
+        for (slong j = i + 1; j < n; j++)
+            if (fmpz_equal(xs + i, xs + j)) return 0;
+    fmpq* c = _fmpq_vec_init(n);
+    for (slong i = 0; i < n; i++) fmpq_set(c + i, ys + i);
+    fmpq_t d; fmpq_init(d);
+    fmpz_t dx; fmpz_init(dx);
+    for (slong k = 1; k < n; k++)
+        for (slong i = n - 1; i >= k; i--) {
+            fmpq_sub(d, c + i, c + i - 1);
+            fmpz_sub(dx, xs + i, xs + i - k);
+            fmpq_div_fmpz(c + i, d, dx);
+        }
+    fmpq_poly_t lin; fmpq_poly_init(lin);
+    fmpq_poly_zero(V);
+    fmpq_poly_set_fmpq(V, c + n - 1);
+    for (slong i = n - 2; i >= 0; i--) {
+        fmpq_poly_zero(lin);
+        fmpq_poly_set_coeff_si(lin, 1, 1);
+        fmpz_neg(dx, xs + i);
+        fmpq_poly_set_coeff_fmpz(lin, 0, dx);
+        fmpq_poly_mul(V, V, lin);
+        fmpq_poly_t cst; fmpq_poly_init(cst);
+        fmpq_poly_set_fmpq(cst, c + i);
+        fmpq_poly_add(V, V, cst);
+        fmpq_poly_clear(cst);
+    }
+    fmpq_poly_clear(lin);
+    fmpz_clear(dx); fmpq_clear(d);
+    _fmpq_vec_clear(c, n);
+    return 1;
+}
+
 /* A rational function R of degree type (k, n - 1 - k), k = (n - 1)/2, through
  * the first n of the N points (xs, ys), by the extended Euclidean algorithm on
  * (prod (x - x_m), the interpolating polynomial), checked at the remaining
@@ -350,7 +388,7 @@ static int ffp_ratrecon(fmpq_poly_t num, fmpq_poly_t den, const fmpz* xs, const 
     fmpq_poly_t V, r0, r1, w0, w1, q, tmp, lin;
     fmpq_poly_init(V); fmpq_poly_init(r0); fmpq_poly_init(r1); fmpq_poly_init(w0);
     fmpq_poly_init(w1); fmpq_poly_init(q); fmpq_poly_init(tmp); fmpq_poly_init(lin);
-    int ok = fmpq_poly_interpolate_fmpz_fmpq_vec(V, xs, ys, n);
+    int ok = ffp_interpolate(V, xs, ys, n);
     if (ok) {
         fmpq_poly_one(r0);
         for (slong m = 0; m < n; m++) {
