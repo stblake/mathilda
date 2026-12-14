@@ -50,9 +50,10 @@ static void test_set_shape(void) {
     assert_eval_eq("Check[{s1, s2} = {1}, \"caught\"]", "\"caught\"", 0);
     assert_eval_eq("Quiet[{p1, p2} := {1}]", "$Failed", 0);
     assert_eval_eq("Check[{q1, {q2, q3}} = {1, {2}}, \"caught\"]", "\"caught\"", 0);
-    /* matching shapes and threading are unchanged */
+    /* matching shapes are unchanged; a scalar right side does not thread
+     * (reference: Set::shape, nothing bound) */
     assert_eval_eq("Module[{g1, g2}, {g1, g2} = {5, 6}; {g1, g2}]", "{5, 6}", 0);
-    assert_eval_eq("Module[{h1, h2}, {h1, h2} = 7; {h1, h2}]", "{7, 7}", 0);
+    assert_eval_eq("Module[{h1, h2, r}, r = Quiet[{h1, h2} = 7]; {r, h1 === h2}]", "{7, False}", 0);
 }
 
 static void test_sign_predicates_infinity(void) {
