@@ -6268,11 +6268,24 @@ static Expr* increment_core(Expr* lhs, Expr* dx, int mode, bool pre, const char*
      * evaluated once, and it must have a value -- the call must evaluate to
      * something other than itself (audit AddTo#2, SubtractFrom#2, TimesBy#2,
      * DivideBy#2). */
-    bool indexed = !sym && lhs->type == EXPR_FUNCTION &&
+    /* A List l-value {a, h[1], m[[2]]} += d is {..} = {..} + d, as in the
+     * reference: every target is built once (its arguments and Part indices
+     * evaluated), the list of their values is combined with d, and the result
+     * is assigned back through Set's list-of-targets path.  No ::rvalue: an
+     * element with no value takes part symbolically, as it would written out. */
+    bool is_list = head_is(lhs, SYM_List);
+    bool indexed = !sym && !is_list && lhs->type == EXPR_FUNCTION &&
                    lhs->data.function.head->type == EXPR_SYMBOL;
     Expr* frozen = NULL;
     Expr* old_val = NULL;
-    if (indexed) {
+    if (is_list) {
+        bool tfreed = false;
+        Expr* t = eval_assignment_target(lhs, &tfreed);
+        frozen = tfreed ? t : expr_copy(t);
+        old_val = evaluate(frozen);
+        if (eval_is_inflight_unwind(old_val)) { expr_free(frozen); return old_val; }
+        lhs = frozen;
+    } else if (indexed) {
         size_t n = lhs->data.function.arg_count;
         frozen = expr_new_function(expr_copy(lhs->data.function.head), NULL, n);
         for (size_t i = 0; i < n; i++) frozen->data.function.args[i] = NULL;
@@ -6309,7 +6322,7 @@ static Expr* increment_core(Expr* lhs, Expr* dx, int mode, bool pre, const char*
         return NULL;
     }
 
-    if (!indexed) {
+    if (!indexed && !is_list) {
         /* Evaluate a Part target's indices once: the read and the write below
          * must address the same element. */
         Expr* unwind = NULL;

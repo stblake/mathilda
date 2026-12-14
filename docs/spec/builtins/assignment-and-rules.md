@@ -126,6 +126,7 @@ Out[2]= {1.0, 2.0, 0.75}
 `Increment` (`++`), `Decrement` (`--`), `PreIncrement` and `PreDecrement` share
 the same machinery; the first two return the **old** value, the rest the new one.
 - The target may be an indexed value: a DownValue `f[1]` or a key `asc["a"]` of an association in a variable (audit AddTo#2, SubtractFrom#2, TimesBy#2, DivideBy#2).
+- The target may be a List of targets, as in the reference: `{a, b} += d` is `{a, b} = {a, b} + d`, with every element built once (its arguments and `Part` indices evaluated) and assigned through `Set`'s list path. `{a, b} = {1, 2}; {a, b} += {10, 20}` gives `{11, 22}`; `{a, b}++` returns `{1, 2}` and leaves `{2, 3}`; `{h[1], m[[2]]} *= 2` works the same way. No `::rvalue` is checked for the elements: one with no value takes part symbolically.
 
 ## Unset (=.)
 

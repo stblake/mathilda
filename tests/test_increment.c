@@ -378,6 +378,48 @@ static void test_prefix_binds_tighter_than_plus(void) {
     reset("a");
 }
 
+/* ---------- A List l-value: {a, b} += d is {a, b} = {a, b} + d ----------
+ * As in the reference, the targets are read as a list, combined, and assigned
+ * back through Set's list-of-targets path.  It used to be ::rvalue ("{1, 2} is
+ * not a variable with a value") and stay unevaluated.  Expected values are the
+ * reference's. */
+static void test_list_lvalue_operators(void) {
+    reset("a"); reset("b");
+    assert_eval_eq("{a, b} = {1, 2}; {a, b} += {10, 20}", "{11, 22}", 0);
+    assert_eval_eq("{a, b}", "{11, 22}", 0);
+    assert_eval_eq("a = 1; b = 2; {a, b} += 1", "{2, 3}", 0);
+    assert_eval_eq("a = 6; b = 8; {a, b} -= {1, 2}", "{5, 6}", 0);
+    assert_eval_eq("a = 1; b = 2; {a, b} *= 3", "{3, 6}", 0);
+    assert_eval_eq("{a, b}", "{3, 6}", 0);
+    assert_eval_eq("a = 6; b = 8; {a, b} /= 2", "{3, 4}", 0);
+    assert_eval_eq("{a, b}", "{3, 4}", 0);
+    assert_eval_eq("a = 1; b = 2; {a, b}++", "{1, 2}", 0);
+    assert_eval_eq("{a, b}", "{2, 3}", 0);
+    assert_eval_eq("a = 1; b = 2; {a, b}--", "{1, 2}", 0);
+    assert_eval_eq("{a, b}", "{0, 1}", 0);
+    assert_eval_eq("a = 1; b = 2; ++{a, b}", "{2, 3}", 0);
+    assert_eval_eq("a = 1; b = 2; --{a, b}", "{0, 1}", 0);
+    assert_eval_eq("{a, b}", "{0, 1}", 0);
+    assert_eval_eq("a = 1; b = 2; {a, b} += {xs, ys}", "{1 + xs, 2 + ys}", 0);
+    assert_eval_eq("{a, b}", "{1 + xs, 2 + ys}", 0);
+    /* nested, and a one-element list */
+    assert_eval_eq("{a, b} = {1, 2}; {{a}, b} += 1", "{{2}, 3}", 0);
+    assert_eval_eq("{a, b}", "{2, 3}", 0);
+    assert_eval_eq("a = 1; {a} += {1}", "{2}", 0);
+    assert_eval_eq("a", "2", 0);
+    reset("a"); reset("b");
+}
+
+/* Indexed values and parts as list elements (issue #155's targets). */
+static void test_list_lvalue_indexed_and_parts(void) {
+    reset("h"); reset("m");
+    assert_eval_eq("h[1] = 1; h[2] = 2; {h[1], h[2]} += 10", "{11, 12}", 0);
+    assert_eval_eq("{h[1], h[2]}", "{11, 12}", 0);
+    assert_eval_eq("m = {1, 2, 3}; {m[[1]], m[[2]]}++", "{1, 2}", 0);
+    assert_eval_eq("m", "{2, 3, 3}", 0);
+    reset("h"); reset("m");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -430,6 +472,9 @@ int main(void) {
 
     TEST(test_postfix_and_binary_coexist);
     TEST(test_prefix_binds_tighter_than_plus);
+
+    TEST(test_list_lvalue_operators);
+    TEST(test_list_lvalue_indexed_and_parts);
 
     printf("All increment/decrement/addto/subtractfrom tests passed!\n");
     return 0;
