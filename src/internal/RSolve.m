@@ -353,11 +353,48 @@ realForm[e_, n_] := Module[{r},
 
 (* ------------------------------------------------- polynomial coefficients *)
 
+(* homogeneous basis from Hyper (and reduction of order at order 2) *)
+hyperBasis[ps_, n_] := Module[{d = Length[ps] - 1, ys, y1, r, rho, z, j, k, zz, b, j0},
+  ys = Sum`HyperSolutions[ps, n];
+  If[!ListQ[ys], fail["hyperBasis/1"]];
+  ys = rsTidy /@ ys;
+  If[Length[ys] >= d, Return[Take[ys, d], Module]];
+  If[d != 2 || Length[ys] != 1, fail["hyperBasis/2"]];
+  y1 = ys[[1]];
+  (* a = y1 b, z = Delta b: z(n+1) = rho(n) z(n) *)
+  r = hratio[y1, n];
+  If[!FreeQ[r, Gamma | Pochhammer | Factorial | Power[_, n]], fail["hyperBasis/3"]];
+  rho = Together[-(ps[[3]] r (r /. n -> n + 1) + ps[[2]] r)/(ps[[3]] r (r /. n -> n + 1))];
+  j0 = startIndex[rho, n];
+  z = Quiet[Product[rho /. n -> j, {j, j0, n - 1}]];
+  If[!FreeQ[z, Product], fail["hyperBasis/4"]];
+  b = rsSum[z /. n -> k, k, j0, n - 1];
+  {y1, rsTidy[y1 b]}];
+
 (* least nonnegative integer past the integer roots of num and den of rho *)
 startIndex[rho_, n_] := Module[{rs, nd = Numerator[rho] Denominator[rho]},
   rs = Quiet[n /. Solve[nd == 0, n]];
   rs = If[ListQ[rs], Select[rs, IntegerQ], {}];
   If[rs === {}, 0, Max[0, Max[rs] + 1]]];
+
+(* particular solution for a hypergeometric right side h by annihilation *)
+hyperParticular[ps_, f_, n_] := Module[{rh, d = Length[ps] - 1, ext, den, ys, Lf, k, pick},
+  rh = hratio[f, n];
+  If[!FreeQ[rh, Gamma | Pochhammer | Factorial | Power[_, n]], fail["hyperParticular/1"]];
+  (* L y(n+1) - rh L y(n) = 0 *)
+  ext = Together[Join[{0}, ps] - rh Join[ps, {0}]];
+  den = PolynomialLCM @@ (Denominator /@ ext);
+  ext = Expand[Together[# den]] & /@ ext;
+  If[Length[ext] > 5, fail["hyperParticular/2"]];
+  ys = Sum`HyperSolutions[ext, n];
+  If[!ListQ[ys], fail["hyperParticular/3"]];
+  Catch[
+    Do[Module[{Ly, lam},
+        Ly = Sum[ps[[k + 1]] (y /. n -> n + k), {k, 0, d}];
+        lam = Together[intPow[gammaReduce[intPow[Ly/f, n]], n]];
+        If[FreeQ[lam, n] && !zeroQ[lam], Throw[rsTidy[y/lam], hpTag]]],
+      {y, ys}];
+    fail["hyperParticular/4"], hpTag]];
 
 (* -------------------------------------------------- single equation solve *)
 
@@ -377,7 +414,37 @@ solveSingle[eq_, h_, n_, cname_] := Module[{lf, d, cs, f, sol, consts, p, q, bas
     basis = constBasis[cs, n];
     part = constParticular[cs, f, n];
     Return[{part + basis . consts, consts}, Module]];
-  fail["solveSingle/2"]];
+  (* two terms a(n + d) = p(n) a(n), p rational: Gamma functions of (n + a)/d *)
+  If[f === 0 && And @@ (# === 0 & /@ cs[[2 ;; d]]),
+    basis = twoTermBasis[Together[-cs[[1]]/cs[[d + 1]]], n, d];
+    Return[{basis . consts, consts}, Module]];
+  (* polynomial coefficients *)
+  den = PolynomialLCM @@ (Denominator /@ Together[Append[cs, f]]);
+  ps = Expand[Together[# den]] & /@ cs;
+  f = Together[f den];
+  If[!And @@ (PolynomialQ[#, n] & /@ ps), fail["solveSingle/2"]];
+  basis = hyperBasis[ps, n];
+  part = If[f === 0, 0, hyperParticular[ps, f, n]];
+  {part + basis . consts, consts}];
+
+(* a(n + d) = p(n) a(n): with p = c Prod (n + al)^e / Prod (n + be)^e,
+   y(n) = (c d^(deg num - deg den))^(n/d) Prod Gamma((n + al)/d)^e /
+   Prod Gamma((n + be)/d)^e, normalised by y(0) when that is finite and
+   nonzero, times w^n for the d-th roots of unity w (the reference's
+   C[1] y + C[2] (-1)^n y at d = 2). *)
+twoTermBasis[p_, n_, d_] := Module[{fl, c = 1, g = 1, dg = 0, y, y0, ws, x},
+  Do[Module[{num = pr[[1]], ex = pr[[2]], s = pr[[3]], u, v},
+      If[FreeQ[num, n], c = c num^(s ex),
+        If[Exponent[num, n] != 1, fail["twoTerm"]];
+        u = Coefficient[num, n, 1]; v = Coefficient[num, n, 0];
+        c = c u^(s ex); dg = dg + s ex;
+        g = g Gamma[(n + v/u)/d]^(s ex)]],
+    {pr, Join[Append[#, 1] & /@ FactorList[Numerator[p]], Append[#, -1] & /@ FactorList[Denominator[p]]]}];
+  y = (c d^dg)^(n/d) g;
+  y0 = Quiet[y /. n -> 0];
+  If[NumericQ[y0] && FreeQ[y0, ComplexInfinity | Indeterminate | DirectedInfinity] && y0 =!= 0, y = y/y0];
+  ws = charRoots[x^d - 1, x];
+  Table[If[w[[1]] === 1, y, w[[1]]^n y], {w, ws}]];
 
 (* ---------------------------------------------------------- verification *)
 

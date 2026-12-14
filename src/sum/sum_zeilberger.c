@@ -996,7 +996,51 @@ static Expr* zb_stage(Expr* res) {
     return r;
 }
 
+/* Sum`HyperSolutions[{p0, ..., pJ}, n]: the hypergeometric solutions y(n) of
+ * the homogeneous recurrence Sum_j p_j(n) y(n + j) = 0, p_j polynomials in n
+ * over Q(parameters), 1 <= J <= ZB_MAX_ORDER + 1, by Hyper above: a list of
+ * pairwise dissimilar terms C(n) Z^n Prod Gamma(n + a)^(+-1), possibly empty.
+ * Only rational Z are tried (see zb_plain_root), so the list may be shorter
+ * than the full hypergeometric basis over an extension.  Used by RSolve
+ * (src/calculus/rsolve.c, src/internal/RSolve.m), which verifies every
+ * answer it builds from these terms. */
+static Expr* builtin_sum_hypersolutions(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 2) return NULL;
+    Expr* L = res->data.function.args[0];
+    Expr* n = res->data.function.args[1];
+    if (!zb_head(L, SYM_List) || n->type != EXPR_SYMBOL) return NULL;
+    size_t m = L->data.function.arg_count;
+    if (m < 2 || m > ZB_MAX_ORDER + 2) return NULL;
+    int J = (int)m - 1;
+    Expr* pj[ZB_MAX_ORDER + 2];
+    bool ok = true;
+    for (int j = 0; j <= J; j++) {
+        pj[j] = zc("Expand", 1, cp(L->data.function.args[j]));
+        if (!zb_poly_in(pj[j], n)) ok = false;
+    }
+    if (ok && (zb_is_int(pj[0], 0) || zb_is_int(pj[J], 0))) ok = false;
+    Expr* out = NULL;
+    if (ok) {
+        ZbSol sols[ZB_MAX_SOLS];
+        mth_msg_suppress_push();
+        int ns = zb_hyper(pj, J, n, sols, ZB_MAX_SOLS);
+        mth_msg_suppress_pop();
+        Expr** ys = malloc(sizeof(Expr*) * (size_t)(ns ? ns : 1));
+        for (int i = 0; i < ns; i++) { ys[i] = sols[i].y; expr_free(sols[i].ratio); }
+        out = sum_eval("List", ys, (size_t)ns);
+        free(ys);
+    }
+    for (int j = 0; j <= J; j++) expr_free(pj[j]);
+    return out;
+}
+
 void sum_zeilberger_init(void) {
+    symtab_add_builtin("Sum`HyperSolutions", builtin_sum_hypersolutions);
+    symtab_get_def("Sum`HyperSolutions")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Sum`HyperSolutions",
+        "Sum`HyperSolutions[{p0, ..., pJ}, n] gives the hypergeometric solutions "
+        "y(n) of Sum_j p_j(n) y(n + j) == 0 (p_j polynomials in n, J <= 4) found by "
+        "Petkovsek's Hyper over the rationals, as a list.");
     symtab_add_builtin("Sum`Zeilberger", builtin_sum_zeilberger);
     symtab_get_def("Sum`Zeilberger")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Sum`Zeilberger",

@@ -151,6 +151,25 @@ static void test_first_order_variable(void) {
     check_family("RSolve[a[n + 1] == n a[n], a[n], n]", "a", "c1*Pochhammer[1, -1 + n]");
 }
 
+/* (c) polynomial coefficients: Hyper, reduction of order, two-term. */
+static void test_polynomial_coefficients(void) {
+    check("RSolve[2 (n + 1) a[n + 1] - (n + 2) a[n + 2] == 0, a[n], n]", "{{a[n] -> (2^(-1 + n) C[1])/n}}");
+    check("RSolve[(n + 2) a[n + 2] - (n + 1) a[n] == 0, a[n], n]",
+          "{{a[n] -> (C[1] Gamma[1/2 (1 + n)])/(Sqrt[Pi] Gamma[1/2 (2 + n)])"
+          " + ((-1)^n C[2] Gamma[1/2 (1 + n)])/(Sqrt[Pi] Gamma[1/2 (2 + n)])}}");
+    check("RSolve[a[n + 2] == (n + 1) a[n], a[n], n]",
+          "{{a[n] -> (2^(1/2 n) C[1] Gamma[1/2 (1 + n)])/Sqrt[Pi]"
+          " + ((-1)^n 2^(1/2 n) C[2] Gamma[1/2 (1 + n)])/Sqrt[Pi]}}");
+    check_family("RSolve[(n + 2) a[n + 2] - (2 n + 3) a[n + 1] + (n + 1) a[n] == 0, a[n], n]", "a",
+                 "c1 + c2*(EulerGamma + PolyGamma[0, 1 + n])");
+    check_family("RSolve[a[n + 2] - (n + 1) (a[n + 1] + a[n]) == 0, a[n], n]", "a",
+                 "c1*n! + (2*c2*n!*(-E + Gamma[1 + n, -1]/Gamma[1 + n]))/E");
+    check_family("RSolve[(n + 1) (n + 2) a[n + 2] - 3 (n + 1) a[n + 1] + 2 a[n] == 0, a[n], n]", "a",
+                 "(2*c1)/n! + (2^n*c2)/n!");
+    check("RSolve[{(n + 2) a[n + 2] - (2 n + 3) a[n + 1] + (n + 1) a[n] == 0, a[0] == 0, a[1] == 1}, a[n], n]",
+          "{{a[n] -> HarmonicNumber[n]}}");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -160,6 +179,7 @@ int main(void) {
     TEST(test_constant_homogeneous);
     TEST(test_constant_inhomogeneous);
     TEST(test_first_order_variable);
+    TEST(test_polynomial_coefficients);
     if (g_fail) { printf("%d RSolve check(s) failed\n", g_fail); return 1; }
     printf("All RSolve tests passed.\n");
     return 0;
