@@ -402,7 +402,7 @@ hyperParticular[ps_, f_, n_] := Module[{rh, d = Length[ps] - 1, ext, den, ys, Lf
 solveSingle[eq_, h_, n_, cname_] := Module[{lf, d, cs, f, sol, consts, p, q, basis, part, ps, den},
   lf = linearForm[eq, h, n];
   If[lf === $Failed, fail["solveSingle/1"]];
-  If[lf[[1]] === "nonlinear", fail["solveSingle/nonlinear"]];
+  If[lf[[1]] === "nonlinear", Return[solveNonlinear[lf, n, cname], Module]];
   {d, cs, f} = Rest[lf];
   consts = Table[cname[i], {i, d}];
   If[d == 1,
@@ -445,6 +445,36 @@ twoTermBasis[p_, n_, d_] := Module[{fl, c = 1, g = 1, dg = 0, y, y0, ws, x},
   If[NumericQ[y0] && FreeQ[y0, ComplexInfinity | Indeterminate | DirectedInfinity] && y0 =!= 0, y = y/y0];
   ws = charRoots[x^d - 1, x];
   Table[If[w[[1]] === 1, y, w[[1]]^n y], {w, ws}]];
+
+(* ------------------------------------------------------------ nonlinear *)
+
+solveNonlinear[lf_, n_, cname_] := Module[{d = lf[[2]], ex = lf[[3]], y = lf[[4]], s, F, c, k, al, be, ga, de, num, dnm, A, sol},
+  If[d != 1, fail["solveNonlinear/1"]];
+  s = Quiet[Solve[ex == 0, y[1]]];
+  If[!ListQ[s] || Length[s] != 1, fail["solveNonlinear/2"]];
+  F = Together[y[1] /. s[[1]]];
+  If[!FreeQ[F, n], fail["solveNonlinear/3"]];
+  (* c y^k *)
+  If[MatchQ[F, (cc_.) y[0]^(kk_) /; FreeQ[{cc, kk}, y] && kk =!= 1],
+    {c, k} = F /. (cc_.) y[0]^(kk_) :> {cc, kk};
+    Return[{c^(1/(1 - k)) Exp[k^n cname[1]], {cname[1]}}, Module]];
+  (* Chebyshev maps T_k(a): a = Cos[k^n C] *)
+  Do[If[Expand[F - ChebyshevT[kk, y[0]]] === 0,
+      Return[{Cos[kk^n cname[1]], {cname[1]}}, Module]], {kk, 2, 6}];
+  (* Mobius *)
+  num = Numerator[F]; dnm = Denominator[F];
+  If[PolynomialQ[num, y[0]] && PolynomialQ[dnm, y[0]] && Exponent[num, y[0]] <= 1 && Exponent[dnm, y[0]] == 1,
+    al = Coefficient[num, y[0], 1]; be = Coefficient[num, y[0], 0];
+    ga = Coefficient[dnm, y[0], 1]; de = Coefficient[dnm, y[0], 0];
+    If[be === 0 && al =!= 0,
+      (* b = 1/a: b(n+1) = ga/al + (de/al) b(n) *)
+      sol = firstOrder[de/al, ga/al, n, cname[1]];
+      Return[{rsTidy[1/sol], {cname[1]}}, Module]];
+    (* a = u(n+1)/(ga u(n)) - de/ga, u'' - (al + de) u' + (al de - be ga) u = 0 *)
+    With[{basis = constBasis[{al de - be ga, -(al + de), 1}, n]},
+      With[{u = basis[[1]] + cname[1] basis[[2]]},
+        Return[{rsTidy[(u /. n -> n + 1)/(ga u) - de/ga], {cname[1]}}, Module]]]];
+  fail["solveNonlinear/4"]];
 
 (* --------------------------------------------------------------- systems *)
 

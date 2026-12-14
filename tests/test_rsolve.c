@@ -191,6 +191,17 @@ static void test_systems(void) {
           "{{a[n] -> -1 + 2^n - n, b[n] -> -1/4 - 1/12 (-1)^n + 1/3 2^n - 1/2 n}}");
 }
 
+/* (e) nonlinear first order. */
+static void test_nonlinear(void) {
+    check("RSolve[a[n + 1] == a[n]^2, a[n], n]", "{{a[n] -> E^(2^n C[1])}}");
+    check("RSolve[a[n + 1] == 3 a[n]^2, a[n], n]", "{{a[n] -> 1/3 E^(2^n C[1])}}");
+    check("RSolve[{a[n + 1] == a[n]^2, a[0] == 2}, a[n], n]", "{{a[n] -> 2^2^n}}");
+    check("RSolve[a[n + 1] == a[n]/(1 + a[n]), a[n], n]", "{{a[n] -> 1/(n + C[1])}}");
+    check("RSolve[{a[n + 1] == 2 a[n]/(1 + a[n]), a[0] == 1/3}, a[n], n]", "{{a[n] -> 2^n/(2 + 2^n)}}");
+    check("RSolve[a[n + 1] == 2 a[n]^2 - 1, a[n], n]", "{{a[n] -> Cos[2^n C[1]]}}");
+    check_family("RSolve[a[n + 1] == a[n]/(2 + a[n]), a[n], n]", "a", "2/(-2 + 2^(1 + n) + 2^n*c1)");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -202,6 +213,7 @@ int main(void) {
     TEST(test_first_order_variable);
     TEST(test_polynomial_coefficients);
     TEST(test_systems);
+    TEST(test_nonlinear);
     if (g_fail) { printf("%d RSolve check(s) failed\n", g_fail); return 1; }
     printf("All RSolve tests passed.\n");
     return 0;
