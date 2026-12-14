@@ -13,6 +13,9 @@
  *      whatever the exponential rate a.
  *   3. A t-free remainder is c/s; a derivative f^(n)(t) of an undefined f is
  *      s^n F(s) - s^(n-1) f(0) - ... - f^(n-1)(0), F held.
+ *   3'. Operational rules around a held transform of an unspecified function
+ *      (issue #167): convolution, t^n g, g/t, f(a t), a delayed step (see
+ *      lt_moment / lt_scaled / lt_step_shift / lt_convolution).
  *   4. Otherwise the defining integral, under the user's assumptions and
  *      s > 0 (the abscissa of convergence of the shifted g is 0 for every
  *      transform of exponential order 0 that Integrate closes).  A result
@@ -181,6 +184,221 @@ static Expr* lt_derivative(const Expr* r, const Expr* t, const Expr* s) {
     return out;
 }
 
+/* ---- operational rules for unspecified functions (issue #167) ------------
+ * An unspecified function is an application h[...] whose head symbol carries
+ * no builtin and no definitions, or the inert Derivative[n][h] such an h
+ * leaves.  Its transform is held, LaplaceTransform[f[t], t, s], and the
+ * operational rules are applied around it:
+ *   t^n g(t)            -> (-1)^n D[G(s), {s, n}]
+ *   g(t)/t              -> Integrate[G(K[1]), {K[1], s, Infinity}]
+ *   f(a t)              -> F(s/a)/a                     (a not negative)
+ *   g(t - a) UnitStep[t - a] -> E^(-a s) G(s)           (a >= 0 decided)
+ *   Integrate[g1(u) g2(t - u), {u, 0, t}] -> G1(s) G2(s)  (convolution)
+ * with the derivative and exponential-shift rules of lt_transform.  The
+ * defining integral is not tried on an unspecified function: Integrate has
+ * nothing to work with, and declining is what keeps the transform held. */
+
+static bool lt_undef_head(const Expr* h) {
+    if (h->type == EXPR_FUNCTION)                    /* Derivative[n][f] */
+        return head_is(h->data.function.head, SYM_Derivative);
+    if (h->type != EXPR_SYMBOL) return false;
+    SymbolDef* d = symtab_lookup(h->data.symbol.name);
+    return !d || (!d->builtin_func && !d->down_values && !d->own_values
+                  && !(d->attributes & ATTR_PROTECTED));
+}
+
+/* e contains an application of an unspecified function to arguments that
+ * involve t */
+static bool lt_has_undef(const Expr* e, const Expr* t) {
+    if (e->type != EXPR_FUNCTION) return false;
+    if (lt_undef_head(e->data.function.head) && lt_has(e, t)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (lt_has_undef(e->data.function.args[i], t)) return true;
+    return false;
+}
+
+static Expr* lt_held(const Expr* g, const Expr* t, const Expr* s) {
+    return lt_fn(SYM_LaplaceTransform, (Expr*[]){ expr_copy((Expr*)g), expr_copy((Expr*)t),
+                                                  expr_copy((Expr*)s) }, 3);
+}
+
+/* f(a t), f an unspecified symbol or a derivative Derivative[n][f] of one,
+ * applied to the single argument a t: L[f(t)](s/a)/a (F(s/a)/a; for f^(n),
+ * (s/a)^n F(s/a)/a - ...).  NULL when r is not of that form or a is not
+ * positive. */
+static Expr* lt_derivative(const Expr* r, const Expr* t, const Expr* s);
+static Expr* lt_scaled(const Expr* r, const Expr* t, const Expr* s) {
+    if (r->type != EXPR_FUNCTION || r->data.function.arg_count != 1
+        || !lt_undef_head(r->data.function.head))
+        return NULL;
+    Expr* u = lt_eval(lt_fn(SYM_Expand, (Expr*[]){ expr_copy(r->data.function.args[0]) }, 1));
+    Expr *a0 = NULL, *a1 = NULL;
+    bool lin = lt_linear(u, t, &a0, &a1);
+    expr_free(u);
+    if (!lin) return NULL;
+    bool ok = a0->type == EXPR_INTEGER && a0->data.integer == 0
+              && !(a1->type == EXPR_INTEGER && a1->data.integer == 1);   /* f[t]: held */
+    if (ok && expr_is_numeric_quantity(a1)) {          /* a number: a > 0 */
+        Expr* pos = lt_eval(lt_fn2(SYM_Greater, expr_copy(a1), expr_new_integer(0)));
+        ok = pos->type == EXPR_SYMBOL && pos->data.symbol.name == SYM_True;
+        expr_free(pos);
+    }
+    expr_free(a0);
+    if (!ok) { expr_free(a1); return NULL; }
+    Expr* ft = expr_new_function(expr_copy(r->data.function.head),
+                                 (Expr*[]){ expr_copy((Expr*)t) }, 1);
+    Expr* G = r->data.function.head->type == EXPR_SYMBOL ? lt_held(ft, t, s)
+                                                         : lt_derivative(ft, t, s);
+    expr_free(ft);
+    if (!G) { expr_free(a1); return NULL; }
+    Expr* q = lt_fn2(SYM_Times, expr_copy((Expr*)s),
+                     lt_fn2(SYM_Power, expr_copy(a1), expr_new_integer(-1)));
+    Expr* Gq = lt_eval(lt_fn2(SYM_ReplaceAll, G, lt_fn2(SYM_Rule, expr_copy((Expr*)s), q)));
+    return lt_eval(lt_fn2(SYM_Times, lt_fn2(SYM_Power, a1, expr_new_integer(-1)), Gq));
+}
+
+/* True when the assumptions decide the relation rel[x, 0] (rel = Greater,
+ * GreaterEqual, ...) */
+static bool lt_decide(const char* rel, const Expr* x, const Expr* as) {
+    Expr* q = lt_fn2(rel, expr_copy((Expr*)x), expr_new_integer(0));
+    Expr* v = lt_eval(lt_fn2(SYM_Simplify, q, expr_copy((Expr*)as)));
+    bool yes = v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_True;
+    expr_free(v);
+    return yes;
+}
+
+/* r = h(t) UnitStep[t - a] (or HeavisideTheta): E^(-a s) L[h(t + a)] when
+ * a >= 0 is decided; L[h] when a <= 0 is (the step is 1 on t > 0).  NULL
+ * when r has no such factor or the sign of a is open. */
+static Expr* lt_step_shift(const Expr* r, const Expr* t, const Expr* s, const Expr* as) {
+    size_t nf = head_is(r, SYM_Times) ? r->data.function.arg_count : 1;
+    Expr* const* fac = head_is(r, SYM_Times) ? r->data.function.args : (Expr* const*)&r;
+    for (size_t i = 0; i < nf; i++) {
+        const Expr* x = fac[i];
+        if (!((head_is(x, SYM_UnitStep) || head_is(x, SYM_HeavisideTheta))
+              && x->data.function.arg_count == 1))
+            continue;
+        Expr* u = lt_eval(lt_fn(SYM_Expand, (Expr*[]){ expr_copy(x->data.function.args[0]) }, 1));
+        Expr *q0 = NULL, *q1 = NULL;
+        bool lin = lt_linear(u, t, &q0, &q1);
+        expr_free(u);
+        if (!lin) continue;
+        if (!lt_decide(SYM_Greater, q1, as)) { expr_free(q0); expr_free(q1); continue; }
+        /* the step is at a = -q0/q1 */
+        Expr* a = lt_eval(lt_fn2(SYM_Times, expr_new_integer(-1),
+                                 lt_fn2(SYM_Times, q0, lt_fn2(SYM_Power, q1, expr_new_integer(-1)))));
+        int side = lt_decide(SYM_LessEqual, a, as) ? -1 : lt_decide(SYM_GreaterEqual, a, as) ? 1 : 0;
+        if (side == 0) { expr_free(a); continue; }
+        Expr** hv = malloc(sizeof(Expr*) * nf);
+        size_t nh = 0;
+        for (size_t j = 0; j < nf; j++) if (j != i) hv[nh++] = expr_copy(fac[j]);
+        Expr* h = lt_eval(lt_fn(SYM_Times, hv, nh));
+        free(hv);
+        Expr* out;
+        if (side < 0) {
+            out = lt_or_held(h, t, s, as);
+        } else {
+            Expr* hs = lt_eval(lt_fn2(SYM_ReplaceAll, expr_copy(h),
+                lt_fn2(SYM_Rule, expr_copy((Expr*)t),
+                       lt_fn2(SYM_Plus, expr_copy((Expr*)t), expr_copy(a)))));
+            Expr* G = lt_or_held(hs, t, s, as);
+            expr_free(hs);
+            /* a known h whose shifted transform does not close: the defining
+             * integral of the original is tried instead */
+            if (sf_contains_head(G, SYM_LaplaceTransform) && !lt_has_undef(h, t)) {
+                expr_free(G); expr_free(h); expr_free(a);
+                return NULL;
+            }
+            out = lt_eval(lt_fn2(SYM_Times, lt_fn2(SYM_Power, expr_new_symbol(SYM_E),
+                lt_fn(SYM_Times, (Expr*[]){ expr_new_integer(-1), expr_copy(a),
+                                            expr_copy((Expr*)s) }, 3)), G));
+        }
+        expr_free(h); expr_free(a);
+        return out;
+    }
+    return NULL;
+}
+
+/* One term of a convolution integrand: c A(u) B(t - u) -> c L[A] L[B].
+ * NULL when a factor depends on u and t other than through t - u. */
+static Expr* lt_conv_term(const Expr* e, const Expr* u, const Expr* t, const Expr* s,
+                          const Expr* as) {
+    size_t nf = head_is(e, SYM_Times) ? e->data.function.arg_count : 1;
+    Expr* const* fac = head_is(e, SYM_Times) ? e->data.function.args : (Expr* const*)&e;
+    Expr* w = expr_new_symbol("LaplaceTransform`Private`w$");
+    Expr** cv = malloc(sizeof(Expr*) * (nf + 1));
+    Expr** av = malloc(sizeof(Expr*) * (nf + 1));
+    Expr** bv = malloc(sizeof(Expr*) * (nf + 1));
+    size_t nc = 0, na = 0, nb = 0;
+    bool ok = true;
+    for (size_t i = 0; i < nf && ok; i++) {
+        const Expr* x = fac[i];
+        bool ht = lt_has(x, t), hu = lt_has(x, u);
+        if (!ht && !hu) { cv[nc++] = expr_copy((Expr*)x); continue; }
+        if (!ht) {                                           /* A(u) -> A(t) */
+            av[na++] = lt_eval(lt_fn2(SYM_ReplaceAll, expr_copy((Expr*)x),
+                                      lt_fn2(SYM_Rule, expr_copy((Expr*)u), expr_copy((Expr*)t))));
+            continue;
+        }
+        /* B(t - u): with t = w + u it is free of u */
+        Expr* y = lt_eval(lt_fn2(SYM_ReplaceAll, expr_copy((Expr*)x),
+            lt_fn2(SYM_Rule, expr_copy((Expr*)t), lt_fn2(SYM_Plus, expr_copy(w), expr_copy((Expr*)u)))));
+        if (lt_has(y, u)) {
+            Expr* ye = lt_eval(lt_fn(SYM_Expand, (Expr*[]){ y }, 1));
+            y = ye;
+        }
+        if (lt_has(y, u)) { expr_free(y); ok = false; break; }
+        bv[nb++] = lt_eval(lt_fn2(SYM_ReplaceAll, y, lt_fn2(SYM_Rule, expr_copy(w), expr_copy((Expr*)t))));
+    }
+    expr_free(w);
+    Expr* out = NULL;
+    if (ok) {
+        Expr* A = lt_eval(lt_fn(SYM_Times, av, na));
+        Expr* B = lt_eval(lt_fn(SYM_Times, bv, nb));
+        Expr* LA = lt_or_held(A, t, s, as);
+        Expr* LB = lt_or_held(B, t, s, as);
+        expr_free(A); expr_free(B);
+        out = lt_eval(lt_fn(SYM_Times, (Expr*[]){ lt_fn(SYM_Times, cv, nc), LA, LB }, 3));
+    } else {
+        for (size_t i = 0; i < nc; i++) expr_free(cv[i]);
+        for (size_t i = 0; i < na; i++) expr_free(av[i]);
+        for (size_t i = 0; i < nb; i++) expr_free(bv[i]);
+    }
+    free(cv); free(av); free(bv);
+    return out;
+}
+
+/* Integrate[k(u, t), {u, 0, t}] where k is a sum of terms c A(u) B(t - u):
+ * the convolution theorem, L = Sum c L[A] L[B] (a running integral of g(u)
+ * is the convolution of g with 1, G(s)/s).  NULL otherwise. */
+static Expr* lt_convolution(const Expr* r, const Expr* t, const Expr* s, const Expr* as) {
+    if (!(head_is(r, SYM_Integrate) && r->data.function.arg_count == 2)) return NULL;
+    const Expr* it = r->data.function.args[1];
+    if (!(head_is(it, SYM_List) && it->data.function.arg_count == 3)) return NULL;
+    const Expr* u = it->data.function.args[0];
+    if (u->type != EXPR_SYMBOL || expr_eq(u, t)
+        || !(it->data.function.args[1]->type == EXPR_INTEGER && it->data.function.args[1]->data.integer == 0)
+        || !expr_eq(it->data.function.args[2], t))
+        return NULL;
+    const Expr* k = r->data.function.args[0];
+    Expr* v = lt_conv_term(k, u, t, s, as);
+    if (v || !head_is(k, SYM_Plus)) return v;
+    /* a sum that is not one product: term by term */
+    size_t n = k->data.function.arg_count;
+    Expr** tv = malloc(sizeof(Expr*) * n);
+    for (size_t i = 0; i < n; i++) {
+        tv[i] = lt_conv_term(k->data.function.args[i], u, t, s, as);
+        if (!tv[i]) {
+            for (size_t j = 0; j < i; j++) expr_free(tv[j]);
+            free(tv);
+            return NULL;
+        }
+    }
+    v = lt_eval(lt_fn(SYM_Plus, tv, n));
+    free(tv);
+    return v;
+}
+
 /* ConditionalExpression[F, cond] -> F, simplified under cond (where it was
  * derived: s/Sqrt[(b^2 + s^2)^2] under b > 0 is s/(b^2 + s^2)); anything
  * else is returned as is.  Consumes v. */
@@ -225,6 +443,49 @@ static Expr* lt_hyper_to_exp(const Expr* e, const Expr* t, bool* hit) {
     size_t n = e->data.function.arg_count;
     Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
     for (size_t i = 0; i < n; i++) a[i] = lt_hyper_to_exp(e->data.function.args[i], t, hit);
+    Expr* out = expr_new_function(expr_copy(e->data.function.head), a, n);
+    free(a);
+    return out;
+}
+
+/* e with every Sin[p1 t + p0] / Cos[p1 t + p0], p0 != 0 free of t, split by
+ * the addition formula (Sin[p1 t] Cos[p0] + Cos[p1 t] Sin[p0]): the defining
+ * integral closes Sin[b t] but not Sin[b t + c], which a delayed step
+ * (Sin[t] UnitStep[t - 1] -> E^-s L[Sin[t + 1]]) produces.  *hit is set when
+ * anything was rewritten.  Returns a new expression. */
+static Expr* lt_trig_split(const Expr* e, const Expr* t, bool* hit) {
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    if ((head_is(e, SYM_Sin) || head_is(e, SYM_Cos)) && e->data.function.arg_count == 1
+        && lt_has(e->data.function.args[0], t)) {
+        Expr* u = lt_eval(lt_fn(SYM_Expand, (Expr*[]){ expr_copy(e->data.function.args[0]) }, 1));
+        Expr *u0 = NULL, *u1 = NULL;
+        bool lin = u && lt_linear(u, t, &u0, &u1);
+        if (u) expr_free(u);
+        if (lin && !(u0->type == EXPR_INTEGER && u0->data.integer == 0)) {
+            *hit = true;
+            Expr* bt = lt_fn2(SYM_Times, u1, expr_copy((Expr*)t));
+            Expr* sb = lt_fn(SYM_Sin, (Expr*[]){ expr_copy(bt) }, 1);
+            Expr* cb = lt_fn(SYM_Cos, (Expr*[]){ bt }, 1);
+            Expr* sc = lt_fn(SYM_Sin, (Expr*[]){ expr_copy(u0) }, 1);
+            Expr* cc = lt_fn(SYM_Cos, (Expr*[]){ u0 }, 1);
+            if (head_is(e, SYM_Sin))       /* Sin[x + c] = Sin x Cos c + Cos x Sin c */
+                return lt_fn2(SYM_Plus, lt_fn2(SYM_Times, sb, cc), lt_fn2(SYM_Times, cb, sc));
+            /* Cos[x + c] = Cos x Cos c - Sin x Sin c */
+            return lt_fn2(SYM_Plus, lt_fn2(SYM_Times, cb, cc),
+                          lt_fn(SYM_Times, (Expr*[]){ expr_new_integer(-1), sb, sc }, 3));
+        }
+        if (lin) { expr_free(u0); expr_free(u1); }
+        return expr_copy((Expr*)e);
+    }
+    /* only through sums, products and integer powers: inside Abs, Floor, ...
+     * the atom is the periodic transform's to read */
+    if (!(head_is(e, SYM_Plus) || head_is(e, SYM_Times)
+          || (head_is(e, SYM_Power) && e->data.function.arg_count == 2
+              && e->data.function.args[1]->type == EXPR_INTEGER)))
+        return expr_copy((Expr*)e);
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) a[i] = lt_trig_split(e->data.function.args[i], t, hit);
     Expr* out = expr_new_function(expr_copy(e->data.function.head), a, n);
     free(a);
     return out;
@@ -281,6 +542,47 @@ static Expr* lt_delta_at_origin(const Expr* r, const Expr* t, const Expr* s) {
                                  expr_new_integer(-1))));
 }
 
+/* t^n g(t) (n >= 1) and g(t)/t, g carrying an unspecified function:
+ * (-1)^n D[G(s), {s, n}] and Integrate[G(K[1]), {K[1], s, Infinity}].  g
+ * keeps every other factor, exponentials included, so a shift is applied
+ * inside the derivative (L[t E^(a t) f[t]] = -D[F(s - a), s]).  NULL when g
+ * (a product, Expand-ed) has no such power of t. */
+static Expr* lt_moment(const Expr* g, const Expr* t, const Expr* s, const Expr* as) {
+    size_t nf = head_is(g, SYM_Times) ? g->data.function.arg_count : 1;
+    Expr* const* fac = head_is(g, SYM_Times) ? g->data.function.args : (Expr* const*)&g;
+    int64_t n = 0;
+    size_t at = 0;
+    for (size_t i = 0; i < nf && n == 0; i++) {
+        const Expr* x = fac[i];
+        if (expr_eq(x, t)) { n = 1; at = i; }
+        else if (head_is(x, SYM_Power) && x->data.function.arg_count == 2
+                 && expr_eq(x->data.function.args[0], t)
+                 && x->data.function.args[1]->type == EXPR_INTEGER) {
+            int64_t e = x->data.function.args[1]->data.integer;
+            if ((e >= 1 && e <= 32) || e == -1) { n = e; at = i; }
+        }
+    }
+    if (n == 0) return NULL;
+    Expr** hv = malloc(sizeof(Expr*) * nf);
+    size_t nh = 0;
+    for (size_t j = 0; j < nf; j++) if (j != at) hv[nh++] = expr_copy(fac[j]);
+    Expr* h = lt_eval(lt_fn(SYM_Times, hv, nh));
+    free(hv);
+    if (!lt_has_undef(h, t)) { expr_free(h); return NULL; }
+    Expr* G = lt_or_held(h, t, s, as);
+    expr_free(h);
+    if (n > 0) {
+        Expr* d = lt_fn2(SYM_D, G, lt_fn(SYM_List, (Expr*[]){ expr_copy((Expr*)s),
+                                                             expr_new_integer(n) }, 2));
+        return lt_eval(lt_fn2(SYM_Times, expr_new_integer(n % 2 ? -1 : 1), d));
+    }
+    /* L[g/t] = Integral_s^Infinity G(sigma) d sigma, in the dummy K[1] */
+    Expr* K = lt_fn("K", (Expr*[]){ expr_new_integer(1) }, 1);
+    Expr* GK = lt_eval(lt_fn2(SYM_ReplaceAll, G, lt_fn2(SYM_Rule, expr_copy((Expr*)s), expr_copy(K))));
+    return lt_eval(lt_fn2(SYM_Integrate, GK, lt_fn(SYM_List, (Expr*[]){ K, expr_copy((Expr*)s),
+                                                     expr_new_symbol(SYM_Infinity) }, 3)));
+}
+
 static Expr* lt_transform(const Expr* f, const Expr* t, const Expr* s, const Expr* as) {
     bool hyper = false;
     Expr* fx = lt_hyper_to_exp(f, t, &hyper);
@@ -293,6 +595,19 @@ static Expr* lt_transform(const Expr* f, const Expr* t, const Expr* s, const Exp
         return v;
     }
     expr_free(fx);
+    bool split = false;
+    Expr* fs = lt_trig_split(f, t, &split);
+    if (split) {
+        /* the transform of the split form, over a common denominator:
+         * L[Sin[t + 1]] = (Cos[1] + s Sin[1])/(1 + s^2) */
+        Expr* fe = lt_eval(fs);
+        Expr* v = lt_transform(fe, t, s, as);
+        expr_free(fe);
+        if (v && !sf_contains_head(v, SYM_LaplaceTransform))
+            v = lt_eval(lt_fn(SYM_Together, (Expr*[]){ v }, 1));
+        return v;
+    }
+    expr_free(fs);
     Expr* g = lt_eval(lt_fn(SYM_Expand, (Expr*[]){ expr_copy((Expr*)f) }, 1));
     if (!g) return NULL;
     Expr* out = NULL;
@@ -303,6 +618,11 @@ static Expr* lt_transform(const Expr* f, const Expr* t, const Expr* s, const Exp
         for (size_t i = 0; i < n; i++) v[i] = lt_or_held(g->data.function.args[i], t, s, as);
         out = lt_eval(lt_fn(head_is(g, SYM_List) ? SYM_List : SYM_Plus, v, n));
         free(v);
+        expr_free(g);
+        return out;
+    }
+    /* 1b. t^n g and g/t for an unspecified function in g */
+    if ((out = lt_moment(g, t, s, as)) != NULL) {
         expr_free(g);
         return out;
     }
@@ -337,11 +657,16 @@ static Expr* lt_transform(const Expr* f, const Expr* t, const Expr* s, const Exp
         Expr* outer_sigma = g_lt_sigma;
         g_lt_sigma = NULL;
         Expr* v = lt_transform(r, t, s, as);
+        /* an unspecified function: its held transform shifts, F(s - a) */
+        if (!v && lt_has_undef(r, t) && !lt_has(r, s)) v = lt_or_held(r, t, s, as);
         if (g_lt_sigma)                       /* Re (s - p1) > sigma */
             g_lt_sigma = lt_eval(lt_fn2(SYM_Plus, g_lt_sigma,
                                         lt_fn(SYM_Re, (Expr*[]){ expr_copy(p1) }, 1)));
         { Expr* inner = g_lt_sigma; g_lt_sigma = outer_sigma; if (inner) lt_roc_add(inner, true); }
-        if (v && !sf_contains_head(v, SYM_LaplaceTransform)) {
+        /* (s is not bound anywhere in v: no D or Integrate over it) */
+        if (v && (!sf_contains_head(v, SYM_LaplaceTransform)
+                  || (lt_has_undef(r, t) && !sf_contains_head(v, SYM_D)
+                      && !sf_contains_head(v, SYM_Integrate)))) {
             Expr* sh = lt_fn2(SYM_Plus, expr_copy((Expr*)s),
                               lt_fn2(SYM_Times, expr_new_integer(-1), expr_copy(p1)));
             Expr* vs = lt_eval(lt_fn2(SYM_ReplaceAll, v, lt_fn2(SYM_Rule, expr_copy((Expr*)s), sh)));
@@ -355,30 +680,26 @@ static Expr* lt_transform(const Expr* f, const Expr* t, const Expr* s, const Exp
     } else if ((v_der = lt_delta_at_origin(r, t, s)) != NULL) {
         /* 3b. a delta at the origin, taken from 0- */
         out = lt_eval(lt_fn2(SYM_Times, expr_copy(c), v_der));
-    } else if (head_is(r, SYM_Integrate) && r->data.function.arg_count == 2 &&
-               head_is(r->data.function.args[1], SYM_List) &&
-               r->data.function.args[1]->data.function.arg_count == 3 &&
-               r->data.function.args[1]->data.function.args[0]->type == EXPR_SYMBOL &&
-               r->data.function.args[1]->data.function.args[1]->type == EXPR_INTEGER &&
-               r->data.function.args[1]->data.function.args[1]->data.integer == 0 &&
-               expr_eq(r->data.function.args[1]->data.function.args[2], (Expr*)t) &&
-               !lt_has(r->data.function.args[0], t)) {
-        /* 3c. LaplaceTransform#7: the running integral Integrate[g[u], {u, 0, t}]
-         * transforms to G(s)/s (it was sent to the defining integral, which
-         * raised Power::infy at the u = 0 end). */
-        Expr* u = r->data.function.args[1]->data.function.args[0];
-        Expr* gt = lt_eval(lt_fn2(SYM_ReplaceAll, expr_copy(r->data.function.args[0]),
-                                  lt_fn2(SYM_Rule, expr_copy(u), expr_copy((Expr*)t))));
-        Expr* G = lt_or_held(gt, t, s, as);
-        expr_free(gt);
-        out = lt_eval(lt_fn(SYM_Times, (Expr*[]){ expr_copy(c), G,
-                      lt_fn2(SYM_Power, expr_copy((Expr*)s), expr_new_integer(-1)) }, 3));
-        lt_roc_add(expr_new_integer(0), true);
+    } else if ((v_der = lt_scaled(r, t, s)) != NULL) {
+        /* 3c. f(a t), f unspecified: F(s/a)/a */
+        out = lt_eval(lt_fn2(SYM_Times, expr_copy(c), v_der));
+    } else if ((v_der = lt_step_shift(r, t, s, as)) != NULL) {
+        /* 3d. a delayed step: h(t) UnitStep[t - a] -> E^(-a s) L[h(t + a)] */
+        out = lt_eval(lt_fn2(SYM_Times, expr_copy(c), v_der));
+    } else if ((v_der = lt_convolution(r, t, s, as)) != NULL) {
+        /* 3e. the convolution theorem; LaplaceTransform#7: the running
+         * integral Integrate[g[u], {u, 0, t}] is the convolution with 1,
+         * G(s)/s (it was sent to the defining integral, which raised
+         * Power::infy at the u = 0 end) */
+        out = lt_eval(lt_fn2(SYM_Times, expr_copy(c), v_der));
     } else if (r->type == EXPR_INTEGER && r->data.integer == 1) {
         /* 3. a t-free remainder */
         lt_roc_add(expr_new_integer(0), true);
         out = lt_eval(lt_fn2(SYM_Times, expr_copy(c),
                              lt_fn2(SYM_Power, expr_copy((Expr*)s), expr_new_integer(-1))));
+    } else if (lt_has_undef(r, t)) {
+        /* an unspecified function no rule reaches: held (the defining
+         * integral has nothing to work with) */
     } else {
         /* 4. the defining integral under s > 0 */
         Expr* ker = lt_fn2(SYM_Times, expr_copy(r), lt_fn2(SYM_Power, expr_new_symbol(SYM_E),
@@ -509,6 +830,8 @@ static Expr* builtin_laplace_transform(Expr* res) {
         if (g) expr_free(g);
     }
     if (tru) expr_free(tru);
+    /* the held transform of an unspecified function is the input itself */
+    if (r && expr_eq(r, res)) { expr_free(r); r = NULL; }
     return r;
 }
 

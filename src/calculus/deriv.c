@@ -3796,6 +3796,29 @@ static Expr* compute_deriv(Expr* f, Expr* x, Expr* nonconsts) {
         if (h == SYM_Hold || h == SYM_HoldForm || h == SYM_HoldComplete ||
             h == SYM_HoldPattern)
             return NULL;
+        /* A held Laplace transform (one LaplaceTransform could not close)
+         * stays an inert D[...], as in the reference: the transform of
+         * t f[t] is -D[LaplaceTransform[f[t], t, s], s]. */
+        if (h == SYM_LaplaceTransform && (n == 3 || n == 4))
+            return NULL;
+        /* ... and its derivative orders add: D[D[F, s], s] = D[F, {s, 2}] */
+        if (h == SYM_D && n == 2 && args[0]->type == EXPR_FUNCTION
+            && args[0]->data.function.head->type == EXPR_SYMBOL
+            && args[0]->data.function.head->data.symbol.name == SYM_LaplaceTransform) {
+            const Expr* sp = args[1];
+            int64_t m = 0;
+            if (expr_eq(sp, x)) m = 1;
+            else if (sp->type == EXPR_FUNCTION && sp->data.function.head->type == EXPR_SYMBOL
+                     && sp->data.function.head->data.symbol.name == SYM_List
+                     && sp->data.function.arg_count == 2
+                     && expr_eq(sp->data.function.args[0], x)
+                     && sp->data.function.args[1]->type == EXPR_INTEGER)
+                m = sp->data.function.args[1]->data.integer;
+            if (m >= 1)
+                return mk_fn2("D", expr_copy(args[0]),
+                              mk_fn2("List", expr_copy(x), mk_int(m + 1)));
+            return NULL;
+        }
 
         /* --- Known elementary unary function: F'(g) * D[g, x]. --- */
         if (n == 1) {

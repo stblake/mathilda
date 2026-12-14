@@ -991,6 +991,22 @@ give the one-sided transform ∫₀^∞ f(t) e^(−st) dt. Attributes: `Protecte
 - The transform integrates from 0-: a delta at the origin counts in full,
   `DiracDelta[a t] h(t)` → h(0)/Abs[a] (`LaplaceTransform[DiracDelta[t], t, s]`
   is 1; the defining integral from 0 would split it and give 1/2).
+- Operational rules for an unspecified function f (a head with no
+  definitions), around the held F = `LaplaceTransform[f[t], t, s]`:
+  - convolution: `Integrate[g1[u] g2[t - u], {u, 0, t}]` → G1(s) G2(s), in
+    either order, with constant factors, any dummy variable, and term by term
+    over a sum (`(t - u) f[u]` → F/s^2; the running integral
+    `Integrate[f[u], {u, 0, t}]` → F/s);
+  - `t^n g` → (−1)^n `D[G, {s, n}]`, the held derivative staying inert as in
+    the reference (`t f[t]` → `-D[LaplaceTransform[f[t], t, s], s]`);
+  - `g/t` → `Integrate[G(K[1]), {K[1], s, Infinity}]`;
+  - an exponential shifts the held transform: `E^(a t) f[t]` →
+    `LaplaceTransform[f[t], t, -a + s]`;
+  - scaling: `f[a t]` → F(s/a)/a, also for a derivative (`f'[2 t]` →
+    (s F(s/2)/2 − f(0))/2);
+  - a delayed step: `h[t] UnitStep[t - a]` (or `HeavisideTheta`) →
+    E^(−a s) L[h(t + a)] when a ≥ 0 is decided (a ≤ 0: the step is 1), for
+    any h (`t UnitStep[t - 1]` → `(s^-2 + s^-1)/E^s`).
 - Not yet closed: `UnitStep[t - a]` with no sign for a, and
   `DiracDelta[t - a]` with no sign for a.
 

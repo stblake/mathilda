@@ -455,6 +455,70 @@ static void test_review2_calculus(void) {
                "(r /. x -> -3.) - NIntegrate[f, {x, -3, p}]], {p, {-2.5, -0.7, 0.3, 1.5, 4.}}]] < 10^-6]");
 }
 
+
+/* issue #167: operational rules for an unspecified function, around the held
+ * LaplaceTransform[f[t], t, s].  Expected values are the reference's. */
+static void lt_same(const char* id, const char* in, const char* out) {
+    char buf[768];
+    snprintf(buf, sizeof buf, "LaplaceTransform[%s, t, s] === (%s)", in, out);
+    audit_true(id, buf);
+}
+static void lt_equal(const char* id, const char* in, const char* out) {
+    char buf[768];
+    snprintf(buf, sizeof buf, "PossibleZeroQ[LaplaceTransform[%s, t, s] - (%s)]", in, out);
+    audit_true(id, buf);
+}
+
+static void test_laplace_operational(void) {
+    const char* id = "LaplaceTransform-167";
+    const char* FG = "LaplaceTransform[f[t], t, s] LaplaceTransform[g[t], t, s]";
+    lt_same(id, "Integrate[f[u] g[t - u], {u, 0, t}]", FG);
+    lt_same(id, "Integrate[f[t - u] g[u], {u, 0, t}]", FG);
+    lt_same(id, "3 Integrate[f[u] g[t - u], {u, 0, t}]",
+            "3 LaplaceTransform[f[t], t, s] LaplaceTransform[g[t], t, s]");
+    lt_same(id, "Integrate[a f[x] g[t - x], {x, 0, t}]",
+            "a LaplaceTransform[f[t], t, s] LaplaceTransform[g[t], t, s]");
+    lt_same(id, "Integrate[Sin[u] f[t - u], {u, 0, t}]", "LaplaceTransform[f[t], t, s]/(1 + s^2)");
+    lt_same(id, "Integrate[Exp[-(t - u)] f[u], {u, 0, t}]", "LaplaceTransform[f[t], t, s]/(1 + s)");
+    lt_same(id, "Integrate[f[u] f[t - u], {u, 0, t}]", "LaplaceTransform[f[t], t, s]^2");
+    lt_same(id, "Integrate[(t - u) f[u], {u, 0, t}]", "LaplaceTransform[f[t], t, s]/s^2");
+    lt_same(id, "Integrate[f'[u] g[t - u], {u, 0, t}]",
+            "(-f[0] + s LaplaceTransform[f[t], t, s]) LaplaceTransform[g[t], t, s]");
+    lt_same(id, "t f[t]", "-D[LaplaceTransform[f[t], t, s], s]");
+    lt_same(id, "t^2 f[t]", "D[LaplaceTransform[f[t], t, s], {s, 2}]");
+    lt_same(id, "t f'[t]", "-(s D[LaplaceTransform[f[t], t, s], s]) - LaplaceTransform[f[t], t, s]");
+    lt_same(id, "t^2 f'[t]",
+            "2 D[LaplaceTransform[f[t], t, s], s] + s D[LaplaceTransform[f[t], t, s], {s, 2}]");
+    lt_same(id, "E^(a t) f[t]", "LaplaceTransform[f[t], t, -a + s]");
+    lt_same(id, "E^(a t) f'[t]", "-f[0] + (-a + s) LaplaceTransform[f[t], t, -a + s]");
+    lt_same(id, "t E^(a t) f[t]", "-D[LaplaceTransform[f[t], t, -a + s], s]");
+    lt_same(id, "f[t - 2] UnitStep[t - 2]", "LaplaceTransform[f[t], t, s]/E^(2 s)");
+    lt_same(id, "E^(-t) f[t - 1] UnitStep[t - 1]", "E^(-1 - s) LaplaceTransform[f[t], t, 1 + s]");
+    lt_same(id, "f[t - a] UnitStep[t - a]", "LaplaceTransform[f[t - a] UnitStep[t - a], t, s]");
+    lt_same(id, "f[a t]", "LaplaceTransform[f[t], t, s/a]/a");
+    lt_same(id, "f[t/3]", "3 LaplaceTransform[f[t], t, 3 s]");
+    lt_same(id, "E^(-t) f[2 t]", "LaplaceTransform[f[t], t, (1 + s)/2]/2");
+    lt_same(id, "f[t]/t", "Integrate[LaplaceTransform[f[t], t, K[1]], {K[1], s, Infinity}]");
+    lt_same(id, "f''[t] + 3 f'[t] + 2 f[t]",
+            "-(s f[0]) + 2 LaplaceTransform[f[t], t, s] + s^2 LaplaceTransform[f[t], t, s] + "
+            "3 (-f[0] + s LaplaceTransform[f[t], t, s]) - f'[0]");
+    lt_same(id, "Sin[t] f[t]", "LaplaceTransform[Sin[t] f[t], t, s]");
+    /* a delayed step and a shifted angle, for known functions too */
+    lt_same(id, "t UnitStep[t - 1]", "(s^-2 + s^-1)/E^s");
+    lt_same(id, "t^2 UnitStep[t - 3]", "(2/s^3 + 6/s^2 + 9/s)/E^(3 s)");
+    lt_same(id, "Sin[t] UnitStep[t - 1]", "(Cos[1] + s Sin[1])/(E^s (1 + s^2))");
+    lt_same(id, "Sin[t] Sin[t + 1]", "(2 Cos[1] + s Sin[1])/(4 s + s^3)");
+    lt_equal(id, "Cos[2 t - Pi/3]", "(2 Sqrt[3] + s)/(8 + 2 s^2)");
+    audit_chk(id, "LaplaceTransform[f[t], t, s]", "LaplaceTransform[f[t], t, s]");
+    /* f'(2 t): L = (s F(s/2)/2 - f(0))/2 -- with f = Sin, L[Cos[2 t]] */
+    audit_true(id, "PossibleZeroQ[(LaplaceTransform[f'[2 t], t, s] /. f -> Sin) - s/(4 + s^2)]");
+    /* the rules agree with the closed forms once f is known */
+    audit_true(id, "PossibleZeroQ[(LaplaceTransform[Integrate[f[u] g[t - u], {u, 0, t}], t, s] /. "
+                   "{f -> Cos, g -> Exp}) - s/((1 + s^2) (-1 + s))]");
+    audit_true(id, "PossibleZeroQ[(LaplaceTransform[t E^(-2 t) f[t], t, s] /. f -> Sin) - "
+                   "LaplaceTransform[t E^(-2 t) Sin[t], t, s]]");
+}
+
 int main(void) {
     audit_init();
     TEST(test_d_numeric_variable);
@@ -471,5 +535,6 @@ int main(void) {
     TEST(test_wave6_g3);
     TEST(test_review2_high_order_d);
     TEST(test_review2_calculus);
+    TEST(test_laplace_operational);
     return audit_finish("audit_calculus");
 }
