@@ -2053,18 +2053,39 @@ static Expr* solve_piecewise_via_reduce(const Expr* expr, const Expr* vars, cons
  * (Reduce[rels, x, Integers]).  NULL (decline) when a relation is undecided at
  * a value, or a family meets an unbounded relation set. */
 static Expr* solve_int_eq_constrained(const Expr* expr, const Expr* var) {
-    if (!head_is(expr, SYM_And) || var->type != EXPR_SYMBOL) return NULL;
+    if ((!head_is(expr, SYM_And) && !head_is(expr, SYM_List)) || var->type != EXPR_SYMBOL)
+        return NULL;
     size_t n = expr->data.function.arg_count, ieq = n, neq = 0;
     for (size_t i = 0; i < n; i++) {
         const Expr* c = expr->data.function.args[i];
-        if (head_is(c, SYM_Equal)) { ieq = i; neq++; }
+        if (head_is(c, SYM_Equal)) { if (ieq == n) ieq = i; neq++; }
         else if (!is_relation_conjunct(c)) return NULL;
     }
-    if (neq != 1 || n < 2) return NULL;
-    Expr* sols = eval_and_free(expr_new_function(expr_new_symbol(SYM_Solve),
-        (Expr*[]){ expr_copy(expr->data.function.args[ieq]), expr_copy((Expr*)var),
-                   expr_new_symbol(SYM_Integers) }, 3));
-    if (!head_is(sols, SYM_List)) { expr_free(sols); return NULL; }
+    if (neq == 0 || n < 2) return NULL;
+    Expr* sols = NULL;
+    if (neq == 1) {
+        sols = eval_and_free(expr_new_function(expr_new_symbol(SYM_Solve),
+            (Expr*[]){ expr_copy(expr->data.function.args[ieq]), expr_copy((Expr*)var),
+                       expr_new_symbol(SYM_Integers) }, 3));
+    } else {
+        /* Several equations in one variable ({Sin[Pi x] == 0, x^2 == 4}): the
+         * first whose integer solutions are a finite list supplies the
+         * candidates; every other conjunct is then decided at each. */
+        Expr* phead = expr_new_symbol(SYM_C);
+        for (size_t i = 0; i < n && !sols; i++) {
+            if (!head_is(expr->data.function.args[i], SYM_Equal)) continue;
+            Expr* si = eval_and_free(expr_new_function(expr_new_symbol(SYM_Solve),
+                (Expr*[]){ expr_copy(expr->data.function.args[i]), expr_copy((Expr*)var),
+                           expr_new_symbol(SYM_Integers) }, 3));
+            Expr* fq = head_is(si, SYM_List) ? eval_and_free(expr_new_function(
+                expr_new_symbol(SYM_FreeQ), (Expr*[]){ expr_copy(si), expr_copy(phead) }, 2)) : NULL;
+            bool finite = fq && fq->type == EXPR_SYMBOL && fq->data.symbol.name == SYM_True;
+            expr_free(fq);
+            if (finite) { sols = si; ieq = i; } else expr_free(si);
+        }
+        expr_free(phead);
+    }
+    if (!sols || !head_is(sols, SYM_List)) { expr_free(sols); return NULL; }
     Expr** rels = (Expr**)malloc(n * sizeof(Expr*));
     size_t nr = 0;
     for (size_t i = 0; i < n; i++)

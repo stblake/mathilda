@@ -1483,6 +1483,18 @@ static void test_elimination_form(void) {
              "List[]");
 }
 
+/* Integers: several equations in one variable -- the finite solution set of
+ * one supplies the candidates, decided against the rest (the reference's
+ * answers). */
+static void test_integers_one_var_systems(void) {
+    run_test("Solve[{Sin[Pi x] == 0, x^2 == 4}, x, Integers]",
+             "List[List[Rule[x, -2]], List[Rule[x, 2]]]");
+    run_test("Solve[{Sin[x] == 0, x^2 == 4}, x, Integers]",
+             "List[]");
+    run_test("Solve[Sin[Pi x] == 0 && x^2 == 4 && x > 0, x, Integers]",
+             "List[List[Rule[x, 2]]]");
+}
+
 /* The Rationals domain keeps only the provably-rational roots
  * (Integer / BigInt / Rational), mirroring the Integers policy but
  * admitting non-integer rationals. */
@@ -1910,6 +1922,7 @@ int main(void) {
     TEST(test_integers_rational);
     TEST(test_integers_edge_cases);
     TEST(test_integers_inverse_families);
+    TEST(test_integers_one_var_systems);
     TEST(test_elimination_form);
     TEST(test_zero_product_symbolic_powers);
     TEST(test_zero_product_systems);
