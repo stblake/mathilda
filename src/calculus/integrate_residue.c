@@ -1531,6 +1531,14 @@ static Expr* residue_family_contour_param(Expr* f, Expr* x, Expr* a, Expr* b,
     Expr* G = ev1("Simplify", mk_fn2("Times", raw,
                     mk_fn2("Power", mk_fn2("Times", mk_sym(SYM_I), expr_copy(u)), mk_int(-1))));
     if (!G) { expr_free(u); return NULL; }
+    /* Simplify may answer E^(I L) as Cos[L] + I Sin[L] (L a Laurent polynomial
+     * in u): put the exponential back, the form the classifier and the
+     * essential-singularity residue read. */
+    if (contains_head(G, "Sin") || contains_head(G, "Cos")) {
+        Expr* Ge = ev1("Factor", ev1("Together", ev1("ExpandAll", ev1("TrigToExp", expr_copy(G)))));
+        if (Ge && !contains_head(Ge, "Sin") && !contains_head(Ge, "Cos")) { expr_free(G); G = Ge; }
+        else if (Ge) expr_free(Ge);
+    }
     if (contains_symbol(G, x)) { expr_free(u); expr_free(G); return NULL; }
 
     /* Every singularity of G must be classified: the nonzero roots of Dpoly are
