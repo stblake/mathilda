@@ -111,6 +111,7 @@ static void module_number_peek(void) {
 }
 
 static int blk_unwinding;   /* defined with the Block graveyard below */
+static Expr* builtin_inherited_block(Expr* res);
 
 void modular_init(void) {
     /* nesting counters a TimeConstrained unwind must restore */
@@ -118,6 +119,11 @@ void modular_init(void) {
     symsum_init();   /* the scoping walkers' binder summaries (symsum.h) */
     symtab_add_builtin("Module", builtin_module);
     symtab_add_builtin("Block", builtin_block);
+    symtab_add_builtin("Internal`InheritedBlock", builtin_inherited_block);
+    symtab_get_def("Internal`InheritedBlock")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("Internal`InheritedBlock",
+        "Internal`InheritedBlock[{x, y, ...}, expr] evaluates expr like Block, but with x, y, ...\n"
+        "keeping their current values, definitions and attributes; changes are undone on exit.");
     symtab_add_builtin("With", builtin_with);
     symtab_add_builtin("Unique", builtin_unique);
     symtab_add_builtin("Internal`ModuleNumber", builtin_internal_module_number);
@@ -1655,6 +1661,55 @@ Expr* builtin_block(Expr* res) {
         }
     }
 
+    mth_block_leave(frame);
+    return final_res;
+}
+
+/* Re-install copies of the rules of `list` (a detached OwnValue / DownValue
+ * list) on `name`, in list order, keeping each rule's delayed flag. */
+static void inherit_rules(const char* name, const Rule* list, bool own) {
+    for (const Rule* r = list; r; r = r->next) {
+        Expr* lhs = expr_copy(r->pattern);
+        Expr* rhs = expr_copy(r->replacement);
+        if (own) symtab_add_own_value_as(name, lhs, rhs, r->delayed != 0);
+        else     symtab_add_down_value_as(name, lhs, rhs, r->delayed != 0);
+        expr_free(lhs);
+        expr_free(rhs);
+    }
+}
+
+/* Internal`InheritedBlock[{x, y = v, ...}, body]: Block, except that each
+ * local symbol starts out with its current definition -- OwnValues,
+ * DownValues, attributes and built-in code -- instead of none.  Whatever the
+ * body changes is undone on exit, exactly as for Block (the frame restores the
+ * original rule lists; the copies made here are discarded).  An initialised
+ * entry (y = v) keeps v as its value and inherits the rest. */
+static Expr* builtin_inherited_block(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 2) return NULL;
+    static const char* const head = "Internal`InheritedBlock";
+    Expr* vars = res->data.function.args[0];
+    Expr* body = res->data.function.args[1];
+
+    if (scoping_reject_non_list(head, vars)) return NULL;
+    if (scoping_reject_bad_specs(head, vars, false)) return NULL;
+    if (scoping_reject_duplicates(head, vars, false)) return NULL;
+    if (block_reject_locked(vars)) return NULL;
+
+    BlockFrame* frame = mth_block_enter(vars->data.function.args, vars->data.function.arg_count);
+    Expr* thrown = mth_block_thrown(frame);
+    if (!thrown) {
+        for (size_t i = 0; i < frame->count; i++) {
+            BlockSavedVar* sv = &frame->saved[i];
+            if (!sv->name) continue;
+            SymbolDef* def = symtab_get_def(sv->name);
+            def->attributes = sv->old_attrs;
+            def->builtin_func = sv->old_builtin;
+            if (!def->own_values) inherit_rules(sv->name, sv->old_own, true);
+            inherit_rules(sv->name, sv->old_down, false);
+            eval_bump_definition_swap(def, true);
+        }
+    }
+    Expr* final_res = thrown ? thrown : evaluate(body);
     mth_block_leave(frame);
     return final_res;
 }

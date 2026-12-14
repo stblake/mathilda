@@ -118,6 +118,21 @@ Implements dynamic scoping by temporarily overriding symbol values.
   issues `Block::lockv` and `Block[{s = v}, ...]` `Block::lockt`, and the Block stays
   unevaluated. `Table`, `Module` and `With` are not affected.
 
+## Internal`InheritedBlock
+`Internal`InheritedBlock[{x, y = v, ...}, body]` is `Block`, except that each
+local symbol starts with its current definition -- OwnValues, DownValues,
+attributes and built-in code -- instead of none; everything the body changes is
+undone on exit (`src/modular.c`, issue #127). An initialised entry keeps its
+new value. `HoldAll`, `Protected`. UpValues are shadowed as in `Block`, not
+inherited.
+
+```mathematica
+In[1]:= x = 1; Internal`InheritedBlock[{x}, x = x + 1; x]
+Out[1]= 2
+In[2]:= x
+Out[2]= 1
+```
+
 ## With
 
 Capture-avoiding: a nested `Function`, `Module` or `With` binding a name that occurs free in a substituted value has that local renamed first: `With[{y = x}, Function[x, x + y][10]]` is `10 + x` (audit With#1).

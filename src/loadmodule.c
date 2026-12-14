@@ -666,9 +666,31 @@ void loadmodule_init(void) {
         Expr* val = expr_new_string(dir);
         symtab_add_own_value("$InstallationDirectory", sym, val);
         expr_free(sym);
+        /* $TopDirectory is the same directory under its older name. */
+        sym = expr_new_symbol("$TopDirectory");
+        symtab_add_own_value("$TopDirectory", sym, val);
+        expr_free(sym);
         expr_free(val);
     }
     symtab_get_def("$InstallationDirectory")->attributes |= ATTR_PROTECTED;
+    symtab_get_def("$TopDirectory")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("$TopDirectory",
+        "$TopDirectory\n"
+        "\tgives the top-level directory of your Mathilda installation; the same as $InstallationDirectory.");
+    /* $LaunchDirectory -- the directory holding the running executable. */
+    if (lm_exe_dir(dir, sizeof(dir))) {
+        size_t n = strlen(dir);
+        while (n > 1 && dir[n - 1] == '/') dir[--n] = '\0';
+        Expr* sym = expr_new_symbol("$LaunchDirectory");
+        Expr* val = expr_new_string(dir);
+        symtab_add_own_value("$LaunchDirectory", sym, val);
+        expr_free(sym);
+        expr_free(val);
+    }
+    symtab_get_def("$LaunchDirectory")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("$LaunchDirectory",
+        "$LaunchDirectory\n"
+        "\tgives the directory containing the Mathilda executable that is running, as a string.");
     symtab_set_docstring("$InstallationDirectory",
         "$InstallationDirectory\n"
         "\tgives the top-level directory in which your Mathilda installation resides, as the full\n"

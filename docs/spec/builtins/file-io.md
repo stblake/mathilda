@@ -1061,6 +1061,24 @@ Left unset when there is no home directory. `Protected`.
 (* {"/Users/user/Library/Mathilda", "/Users/user/Documents"} *)
 ```
 
+## More directory variables
+Added for issue #127, mapped to the Mathilda counterparts of the reference's
+directories (`src/files.c`, `src/loadmodule.c`). All are `Protected` strings.
+| Variable | Value |
+|---|---|
+| `$TopDirectory` | the same as `$InstallationDirectory` |
+| `$LaunchDirectory` | the directory holding the running executable |
+| `$InitialDirectory` | the working directory when Mathilda started |
+| `$RootDirectory` | `"/"` (the system drive's root on Windows) |
+| `$AddOnsDirectory` | `$BaseDirectory` |
+| `$UserAddOnsDirectory` | `$UserBaseDirectory` |
+| `$BasePacletsDirectory` | `FileNameJoin[{$BaseDirectory, "Paclets"}]` |
+| `$UserBasePacletsDirectory` | `FileNameJoin[{$UserBaseDirectory, "Paclets"}]` |
+| `$CacheBaseDirectory` | `~/Library/Caches/Mathilda` (macOS), `$XDG_CACHE_HOME/Mathilda` or `~/.cache/Mathilda` (Unix), `%LOCALAPPDATA%\Mathilda` (Windows); `MATHILDA_CACHE` overrides |
+
+The reference's cloud and product-documents directories have no Mathilda
+counterpart.
+
 ## $PathnameSeparator
 The separator between directory names in a file name: `"/"`, or `"\\"` on
 Windows. It is the default separator `FileNameJoin` uses. `Protected`.

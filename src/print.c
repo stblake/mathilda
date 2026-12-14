@@ -4237,6 +4237,25 @@ static void print_tex_impl(Expr* e, int parent_prec) {
                 printf("}");
             }
         }
+        else if (head == SYM_Indexed && argc == 2 &&
+                 e->data.function.args[1]->type == EXPR_FUNCTION &&
+                 e->data.function.args[1]->data.function.head->type == EXPR_SYMBOL &&
+                 e->data.function.args[1]->data.function.head->data.symbol.name == SYM_List &&
+                 e->data.function.args[1]->data.function.arg_count >= 1) {
+            /* Indexed[x, {i, j}] is x_{i\, j}, as the reference typesets it. */
+            const Expr* ix = e->data.function.args[1];
+            print_tex(e->data.function.args[0], 9500);
+            printf("_");
+            if (ix->data.function.arg_count == 1) tex_subscript(ix->data.function.args[0]);
+            else {
+                printf("{");
+                for (size_t i = 0; i < ix->data.function.arg_count; i++) {
+                    if (i > 0) printf("\\, ");
+                    print_tex(ix->data.function.args[i], 0);
+                }
+                printf("}");
+            }
+        }
         else if (head == SYM_Dot && argc >= 2) {
             for (size_t i = 0; i < argc; i++) {
                 if (i > 0) printf(".");

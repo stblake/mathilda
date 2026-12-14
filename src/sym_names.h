@@ -980,6 +980,7 @@ extern const char* SYM_DollarPackages;
 extern const char* SYM_DollarContextAliases;
 extern const char* SYM_DollarPath;
 extern const char* SYM_Needs;
+extern const char* SYM_Indexed;
 extern const char* SYM_InternalDeclarePackageLoad;
 extern const char* SYM_DollarLine;
 extern const char* SYM_DollarIgnoreEOF;

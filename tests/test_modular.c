@@ -310,6 +310,23 @@ void test_iterator_heads_not_lexical() {
     run_test("Clear[itg, ith, itl, itp, itd, it2, it3, it4, itf, itm]", "Null");
 }
 
+/* Internal`InheritedBlock (issue #127): like Block, but the locals keep their
+ * definitions inside; reference values. */
+static void test_inherited_block(void) {
+    assert_eval_eq("ibx = 1; Internal`InheritedBlock[{ibx}, ibx = ibx + 1; ibx]", "2", 0);
+    assert_eval_eq("ibx", "1", 0);
+    assert_eval_eq("ibf[1] = 1; Internal`InheritedBlock[{ibf}, ibf[2] = 2; DownValues[ibf]]",
+                   "{HoldPattern[ibf[1]] :> 1, HoldPattern[ibf[2]] :> 2}", 0);
+    assert_eval_eq("DownValues[ibf]", "{HoldPattern[ibf[1]] :> 1}", 0);
+    assert_eval_eq("ibg[1] = 1; Attributes[ibg] = {Listable}; "
+                   "Internal`InheritedBlock[{ibg}, Attributes[ibg]]", "{Listable}", 0);
+    assert_eval_eq("Internal`InheritedBlock[{iby = 3}, iby]", "3", 0);
+    assert_eval_eq("Internal`InheritedBlock[{Plus}, Unprotect[Plus]; Plus[ibz_, ibz_] := 7; a + a]", "7", 0);
+    assert_eval_eq("a + a", "2 a", 0);
+    assert_eval_eq("Internal`InheritedBlock[{Sin}, Sin[0]]", "0", 0);
+    assert_eval_eq("Attributes[Internal`InheritedBlock]", "{HoldAll, Protected}", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -325,6 +342,7 @@ int main() {
     TEST(test_powermod_bignum);
     TEST(test_powermod_modular_root);
     TEST(test_powermod_listable);
+    TEST(test_inherited_block);
 
     printf("All modular tests passed!\n");
     return 0;

@@ -2272,6 +2272,22 @@ In[1]:= Foo`bar = 1; AppendTo[$ContextPath, "Foo`"]; {Names["bar"], Hold[Foo`bar
 Out[1]= {{"bar"}, Hold[bar]}
 ```
 
+## Internal`ExceptionFreeQ
+`Internal`ExceptionFreeQ[e1, e2, ...]` is `True` unless some `ei` contains
+`Indeterminate`, an infinity (`Infinity`, `ComplexInfinity`, any
+`DirectedInfinity`, or the bare symbol `DirectedInfinity`), `$Failed`, or an
+`Overflow[]` / `Underflow[]` call (`src/internal_utils.c`, issue #127). The
+search includes heads and held parts (`Hold[Infinity]` is not exception-free)
+but not the atomic Association. Strings, `$Aborted`, `Missing[]` and a bare
+`Overflow` symbol are not exceptions -- all as in the reference. `Protected`.
+
+## Internal`PartitionRagged
+`Internal`PartitionRagged[list, {n1, n2, ...}]` splits `list` into consecutive
+sublists of lengths `ni` when those are non-negative integers adding up to
+`Length[list]`, and otherwise stays unevaluated (`src/internal_utils.c`).
+`Internal`PartitionRagged[{a, b, c, d, e, f}, {2, 3, 1}]` is
+`{{a, b}, {c, d, e}, {f}}`. Each sublist is offered for packing. `Protected`.
+
 ## DeclarePackage
 Declares that a package is to be loaded the first time one of its symbols is
 used (`src/context.c`).

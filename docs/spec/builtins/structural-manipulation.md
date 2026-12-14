@@ -33,6 +33,24 @@ In[3]:= 123[[0]]
 Out[3]= Integer
 ```
 
+## Indexed
+`Indexed[expr, i]` or `Indexed[expr, {i, j, ...}]` is the component of `expr`
+with those indices (`src/indexed.c`, issue #127).
+- A single index becomes a list: `Indexed[x, 1]` is `Indexed[x, {1}]`;
+  `Indexed[x, {}]` is `x`.
+- While `expr` is not a List, it stays symbolic and works as a variable:
+  `D[Indexed[x, 1]^2, Indexed[x, 1]]` is `2 Indexed[x, {1}]`.
+- Once `expr` is a List (packed or not), the integer indices are applied one at
+  a time: `Indexed[{a, b, c}, 2]` is `b`, `Indexed[x, 1] /. x -> {a, b}` is `a`.
+  The walk stops at the first index that is not an integer, keeping the rest:
+  `Indexed[{{a, b}, {c, d}}, {1, All}]` is `Indexed[{a, b}, {All}]`.
+- A zero or non-integer numeric index emits `Indexed::ind`, an index past the
+  end `Indexed::partw`; the call then stays as entered. An Association is left
+  alone.
+- `TeXForm` gives `x_{1\, 2}`. Attributes `NHoldRest`, `Protected` (the
+  reference also has `ReadProtected`, which Mathilda never sets). Structural:
+  no numeric kernel or `Compile` lowering applies.
+
 ## Extract
 Extracts the part of an expression at the position specified by `pos`.
 - `Extract[expr, pos]`

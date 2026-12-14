@@ -941,6 +941,8 @@ set(COMMON_SRC
     ../src/readwrite.c
     ../src/loadmodule.c
     ../src/files.c
+    ../src/indexed.c
+    ../src/internal_utils.c
     ../src/io/readlist.c
     ../src/io/read.c
     ../src/io/streams.c

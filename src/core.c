@@ -1347,6 +1347,10 @@ void core_init(void) {
     read_init();
     loadmodule_init();
     files_init();
+    void indexed_init(void);
+    indexed_init();
+    void internal_utils_init(void);
+    internal_utils_init();
     random_init();
     strings_init();
     regex_init();

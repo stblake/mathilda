@@ -1278,6 +1278,23 @@ static void test_base_directories(void) {
 #endif
 }
 
+/* The $...Directory variables added for issue #127. */
+static void test_more_directories(void) {
+    assert_eval_eq("Union[Attributes /@ {\"$AddOnsDirectory\", \"$UserAddOnsDirectory\", "
+                   "\"$BasePacletsDirectory\", \"$UserBasePacletsDirectory\", \"$CacheBaseDirectory\", "
+                   "\"$RootDirectory\", \"$InitialDirectory\", \"$TopDirectory\", \"$LaunchDirectory\"}]",
+                   "{{Protected}}", 0);
+    assert_eval_eq("$AddOnsDirectory === $BaseDirectory && $UserAddOnsDirectory === $UserBaseDirectory", "True", 0);
+    assert_eval_eq("$BasePacletsDirectory === FileNameJoin[{$BaseDirectory, \"Paclets\"}]", "True", 0);
+    assert_eval_eq("$UserBasePacletsDirectory === FileNameJoin[{$UserBaseDirectory, \"Paclets\"}]", "True", 0);
+    assert_eval_eq("$TopDirectory === $InstallationDirectory", "True", 0);
+    assert_eval_eq("DirectoryQ[$InitialDirectory] && DirectoryQ[$LaunchDirectory]", "True", 0);
+    assert_eval_eq("StringQ[$CacheBaseDirectory] && StringEndsQ[$CacheBaseDirectory, \"Mathilda\"]", "True", 0);
+#if !defined(_WIN32)
+    assert_eval_eq("$RootDirectory", "\"/\"", 0);
+#endif
+}
+
 /* DirectoryQ: True only for an existing directory; String or File[...],
  * `~` expanded; any other argument (a list included) is False; a wrong
  * argument count is DirectoryQ::argx and unevaluated.  FileType and
@@ -1418,6 +1435,7 @@ int main(void) {
     TEST(test_temporary_directory);
     TEST(test_base_directories);
     TEST(test_directoryq);
+    TEST(test_more_directories);
 
     printf("All tests passed!\n");
     return 0;

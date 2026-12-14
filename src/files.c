@@ -2094,6 +2094,61 @@ static char* documentsdir_from_env(void) {
     return r;
 }
 
+/* $CacheBaseDirectory: the per-user directory for cached data.
+ * MATHILDA_CACHE overrides; else
+ *   macOS   ~/Library/Caches/Mathilda
+ *   Windows %LOCALAPPDATA%\Mathilda     (<home>\AppData\Local when unset)
+ *   Unix    $XDG_CACHE_HOME/Mathilda, else ~/.cache/Mathilda
+ * NULL (left unset) when there is no home directory.  Caller frees. */
+static char* cachedir_from_env(void) {
+    const char* e = getenv("MATHILDA_CACHE");
+    if (e && *e) return dir_join(e, NULL);
+#if defined(_WIN32)
+    const char* la = getenv("LOCALAPPDATA");
+    if (la && *la) return dir_join(la, "Mathilda");
+#elif !defined(__APPLE__)
+    const char* xc = getenv("XDG_CACHE_HOME");
+    if (xc && *xc) return dir_join(xc, "Mathilda");
+#endif
+    char* home = home_from_env();
+    if (!home) return NULL;
+#if defined(__APPLE__)
+    char* mid = dir_join(home, "Library/Caches");
+#elif defined(_WIN32)
+    char* mid = dir_join(home, "AppData\\Local");
+#else
+    char* mid = dir_join(home, ".cache");
+#endif
+    char* r = mid ? dir_join(mid, "Mathilda") : NULL;
+    free(mid);
+    free(home);
+    return r;
+}
+
+/* `dir` (consumed; NULL passes through) with the leaf "Paclets" appended. */
+static char* paclets_of(char* dir) {
+    if (!dir) return NULL;
+    char* r = dir_join(dir, "Paclets");
+    free(dir);
+    return r;
+}
+
+/* $RootDirectory: the root of the file system -- "/", or the system drive's
+ * root ("C:\") on Windows.  Caller frees. */
+static char* rootdir_string(void) {
+#if defined(_WIN32)
+    const char* d = getenv("SystemDrive");
+    if (!d || !*d) d = "C:";
+    char* r = malloc(strlen(d) + 2);
+    if (r) { strcpy(r, d); strcat(r, "\\"); }
+    return r;
+#else
+    char* r = malloc(2);
+    if (r) strcpy(r, "/");
+    return r;
+#endif
+}
+
 /* Install `value` (consumed; may be NULL = leave unset) as the OwnValue of the
  * Protected system variable `name`. */
 static void set_dir_variable(const char* name, char* value) {
@@ -2197,6 +2252,15 @@ void files_init(void) {
      * system on every platform; MATHILDA_USERBASE therefore moves both. */
     set_dir_variable("$PreferencesDirectory", userbasedir_from_env());
     set_dir_variable("$UserDocumentsDirectory", documentsdir_from_env());
+    /* The add-on and paclet trees live under the base directories, as on the
+     * reference system; $InitialDirectory is the working directory at start. */
+    set_dir_variable("$AddOnsDirectory", basedir_from_env());
+    set_dir_variable("$UserAddOnsDirectory", userbasedir_from_env());
+    set_dir_variable("$BasePacletsDirectory", paclets_of(basedir_from_env()));
+    set_dir_variable("$UserBasePacletsDirectory", paclets_of(userbasedir_from_env()));
+    set_dir_variable("$CacheBaseDirectory", cachedir_from_env());
+    set_dir_variable("$RootDirectory", rootdir_string());
+    set_dir_variable("$InitialDirectory", cwd_dup());
 
     /* $PathnameSeparator: the host separator FileNameJoin uses by default. */
     {

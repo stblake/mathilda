@@ -656,8 +656,60 @@ void test_appendto_packed() {
     assert_eval_eq("ClearAll[a, b, m, t]", "Null", 0);
 }
 
+/* Indexed and the Internal` helpers of issue #127; expected values are the
+ * reference's. */
+static void test_indexed(void) {
+    assert_eval_eq("Indexed[x, 1]", "Indexed[x, {1}]", 0);
+    assert_eval_eq("Indexed[x, {1, 2}]", "Indexed[x, {1, 2}]", 0);
+    assert_eval_eq("Indexed[{a, b, c}, 2]", "b", 0);
+    assert_eval_eq("Indexed[{{a, b}, {c, d}}, {2, 1}]", "c", 0);
+    assert_eval_eq("Indexed[{a, b, c}, -1]", "c", 0);
+    assert_eval_eq("Indexed[x, {}]", "x", 0);
+    assert_eval_eq("Indexed[x, i] /. i -> 2", "Indexed[x, {2}]", 0);
+    assert_eval_eq("Indexed[x, 1] /. x -> {a, b}", "a", 0);
+    assert_eval_eq("Indexed[{a, b, c}, {1, 2}]", "Indexed[a, {2}]", 0);
+    assert_eval_eq("Indexed[{{a, b}, {c, d}}, {1, All}]", "Indexed[{a, b}, {All}]", 0);
+    assert_eval_eq("Indexed[f[a, b], 2]", "Indexed[f[a, b], {2}]", 0);
+    assert_eval_eq("Quiet[Indexed[{a, b, c}, 5]]", "Indexed[{a, b, c}, 5]", 0);
+    assert_eval_eq("Check[Indexed[{a, b}, {0}], failed]", "failed", 0);
+    assert_eval_eq("Quiet[Indexed[{{a, b}, {c, d}}, {1, 3}]]", "Indexed[{a, b}, {3}]", 0);
+    assert_eval_eq("Indexed[Range[5], 2]", "2", 0);
+    assert_eval_eq("D[Indexed[x, 1]^2, Indexed[x, 1]]", "2 Indexed[x, {1}]", 0);
+    assert_eval_eq("N[Indexed[x, 1]]", "Indexed[x, {1}]", 0);
+    assert_eval_eq("Attributes[Indexed]", "{NHoldRest, Protected}", 0);
+    assert_eval_eq("ToString[Indexed[x, {1, 2}], TeXForm]", "\"x_{1\\\\, 2}\"", 0);
+}
+
+static void test_partition_ragged(void) {
+    assert_eval_eq("Internal`PartitionRagged[{a, b, c, d, e, f}, {2, 3, 1}]",
+                   "{{a, b}, {c, d, e}, {f}}", 0);
+    assert_eval_eq("Internal`PartitionRagged[{a, b, c}, {0, 3}]", "{{}, {a, b, c}}", 0);
+    assert_eval_eq("Internal`PartitionRagged[{}, {}]", "{}", 0);
+    assert_eval_eq("Head[Internal`PartitionRagged[{a, b, c}, {2, 3}]]", "Internal`PartitionRagged", 0);
+    assert_eval_eq("Internal`PartitionRagged[Range[6], {2, 4}]", "{{1, 2}, {3, 4, 5, 6}}", 0);
+}
+
+static void test_exception_free_q(void) {
+    assert_eval_eq("Quiet[Internal`ExceptionFreeQ[1/0]]", "False", 0);
+    assert_eval_eq("Internal`ExceptionFreeQ[{1, 2, x}]", "True", 0);
+    assert_eval_eq("Internal`ExceptionFreeQ[{1, Indeterminate}]", "False", 0);
+    assert_eval_eq("Internal`ExceptionFreeQ[f[DirectedInfinity[I]]]", "False", 0);
+    assert_eval_eq("Internal`ExceptionFreeQ[{1, {2, {3, $Failed}}}]", "False", 0);
+    assert_eval_eq("Internal`ExceptionFreeQ[$Aborted]", "True", 0);
+    assert_eval_eq("Internal`ExceptionFreeQ[Overflow[]]", "False", 0);
+    assert_eval_eq("Internal`ExceptionFreeQ[Overflow]", "True", 0);
+    assert_eval_eq("Internal`ExceptionFreeQ[Hold[Infinity]]", "False", 0);
+    assert_eval_eq("Internal`ExceptionFreeQ[Hold[1/0]]", "True", 0);
+    assert_eval_eq("Internal`ExceptionFreeQ[<|a -> Indeterminate|>]", "True", 0);
+    assert_eval_eq("Internal`ExceptionFreeQ[1, Indeterminate]", "False", 0);
+    assert_eval_eq("Internal`ExceptionFreeQ[]", "True", 0);
+}
+
 // Part-specific test runner
 void run_part_tests() {
+    TEST(test_indexed);
+    TEST(test_partition_ragged);
+    TEST(test_exception_free_q);
     TEST(test_extract);
     TEST(test_span_parsing);
     TEST(test_span_assignment);

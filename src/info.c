@@ -4829,6 +4829,29 @@ void info_init(void) {
         "$UserDocumentsDirectory\n"
         "\tgives the user's default directory for documents, as a string: ~/Documents (or\n"
         "\tXDG_DOCUMENTS_DIR on Unix), else the home directory when there is no Documents folder.");
+    symtab_set_docstring("$AddOnsDirectory",
+        "$AddOnsDirectory\n"
+        "\tgives the system-wide directory for add-ons to Mathilda; the same as $BaseDirectory.");
+    symtab_set_docstring("$UserAddOnsDirectory",
+        "$UserAddOnsDirectory\n"
+        "\tgives the per-user directory for add-ons to Mathilda; the same as $UserBaseDirectory.");
+    symtab_set_docstring("$BasePacletsDirectory",
+        "$BasePacletsDirectory\n"
+        "\tgives the system-wide directory for installed paclets: the Paclets folder of $BaseDirectory.");
+    symtab_set_docstring("$UserBasePacletsDirectory",
+        "$UserBasePacletsDirectory\n"
+        "\tgives the per-user directory for installed paclets: the Paclets folder of $UserBaseDirectory.");
+    symtab_set_docstring("$CacheBaseDirectory",
+        "$CacheBaseDirectory\n"
+        "\tgives the per-user directory for cached data: ~/Library/Caches/Mathilda on macOS,\n"
+        "\t$XDG_CACHE_HOME/Mathilda (else ~/.cache/Mathilda) on Unix, %LOCALAPPDATA%\\Mathilda on\n"
+        "\tWindows. The MATHILDA_CACHE environment variable overrides it.");
+    symtab_set_docstring("$RootDirectory",
+        "$RootDirectory\n"
+        "\tgives the root directory of the file system: \"/\", or the system drive's root on Windows.");
+    symtab_set_docstring("$InitialDirectory",
+        "$InitialDirectory\n"
+        "\tgives the working directory at the time Mathilda was started, as a string.");
     symtab_set_docstring("$TemporaryDirectory",
         "$TemporaryDirectory\n"
         "\tgives the directory for temporary files, from TMPDIR (or TEMP / TMP), else /tmp.");
