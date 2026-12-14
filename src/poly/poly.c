@@ -1597,6 +1597,44 @@ static bool poly_var_occurs(const Expr* e, const Expr* v) {
     return false;
 }
 
+/* Is b^m an integer power (b^k)^q, q >= 1, of the power variable b^k?  Sets
+ * *q.  Exponents may be symbolic: x^(2 n) is (x^n)^2. */
+static bool power_var_multiple(const Expr* m, const Expr* k, int64_t* q) {
+    if (m->type == EXPR_INTEGER && k->type == EXPR_INTEGER) {
+        if (k->data.integer <= 0 || m->data.integer <= 0) return false;
+        if (m->data.integer % k->data.integer != 0) return false;
+        *q = m->data.integer / k->data.integer;
+        return true;
+    }
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+        expr_copy((Expr*)m),
+        expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ expr_copy((Expr*)k), expr_new_integer(-1) }, 2) }, 2));
+    bool ok = r->type == EXPR_INTEGER && r->data.integer >= 1;
+    if (ok) *q = r->data.integer;
+    expr_free(r);
+    return ok;
+}
+
+/* Is the power e = b^m an integer power of one of the power variables b^k in
+ * V?  x^4 is a polynomial in x^2, as in the reference
+ * (PolynomialQ[e + g x^2 + i x^4 + k x^6, x^2] is True). */
+static bool power_of_power_var(const Expr* e, const PolyVars* V) {
+    const Expr* b = e->data.function.args[0];
+    const Expr* m = e->data.function.args[1];
+    for (size_t i = 0; i < V->n; i++) {
+        bool o;
+        Expr* v = pv_get(V, i, &o);
+        bool hit = false;
+        int64_t q;
+        if (head_is(v, SYM_Power) && v->data.function.arg_count == 2 &&
+            expr_eq((Expr*)b, v->data.function.args[0]))
+            hit = power_var_multiple(m, v->data.function.args[1], &q);
+        ll_elem_done(v, o);
+        if (hit) return true;
+    }
+    return false;
+}
+
 static bool is_polynomial_v(Expr* e, const PolyVars* V) {
     if (!e) return false;
     size_t var_count = V->n;
@@ -1635,6 +1673,8 @@ static bool is_polynomial_v(Expr* e, const PolyVars* V) {
         if (head == SYM_Power && e->data.function.arg_count == 2) {
             Expr* base = e->data.function.args[0];
             Expr* exp = e->data.function.args[1];
+
+            if (power_of_power_var(e, V)) return true;   /* x^4 in x^2 */
 
             // Power[base, exp] is a polynomial if exp is a non-negative
             // integer AND base is a polynomial.
@@ -6147,6 +6187,81 @@ static Expr* coefficientlist_of_list(Expr* polys, Expr* vars_expr) {
     return out;
 }
 
+/* e with every integer power (b^k)^q of the power variable b^k written T^q
+ * (T a fresh symbol).  *rest is set when b still occurs elsewhere (x^3 in
+ * the variable x^2). */
+static Expr* cl_subst_power_var(const Expr* e, const Expr* b, const Expr* k, const Expr* T, bool* rest) {
+    if (expr_eq((Expr*)e, (Expr*)b)) { *rest = true; return expr_copy((Expr*)e); }
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    int64_t q;
+    if (head_is((Expr*)e, SYM_Power) && e->data.function.arg_count == 2 &&
+        expr_eq(e->data.function.args[0], (Expr*)b) &&
+        power_var_multiple(e->data.function.args[1], k, &q))
+        return q == 1 ? expr_copy((Expr*)T)
+                      : expr_new_function(expr_new_symbol(SYM_Power),
+                                          (Expr*[]){ expr_copy((Expr*)T), expr_new_integer(q) }, 2);
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) a[i] = cl_subst_power_var(e->data.function.args[i], b, k, T, rest);
+    Expr* out = expr_new_function(expr_copy(e->data.function.head), a, n);
+    free(a);
+    return out;
+}
+
+/* CoefficientList[p, vars] with power variables b^k among vars: the
+ * coefficients of p as a polynomial in b^k, as in the reference
+ * (CoefficientList[e + g x^2 + i x^4 + k x^6, x^2] is {e, g, i, k};
+ * CoefficientList[x^2 + y x^4, {x^2, y}] is {{0, 0}, {1, 0}, {0, 1}}).  Rubi's
+ * PolyQ[u, x^v] reads it.  Each power variable becomes a fresh symbol; NULL
+ * when there is none, or when some b occurs other than in such powers (the
+ * general path then answers). */
+static Expr* coefficientlist_power_var(Expr* p, Expr* vars) {
+    bool list = head_is(vars, SYM_List);
+    size_t n = list ? vars->data.function.arg_count : 1;
+    Expr** vs = list ? vars->data.function.args : &vars;
+    bool any = false;
+    for (size_t i = 0; i < n; i++)
+        if (head_is(vs[i], SYM_Power) && vs[i]->data.function.arg_count == 2 &&
+            !(vs[i]->data.function.args[1]->type == EXPR_INTEGER &&
+              vs[i]->data.function.args[1]->data.integer == 1)) any = true;
+    if (!any || n == 0) return NULL;
+    Expr** nv = malloc(sizeof(Expr*) * n);
+    Expr* sub = expr_copy(p);
+    bool ok = true;
+    for (size_t i = 0; i < n; i++) {
+        if (!(head_is(vs[i], SYM_Power) && vs[i]->data.function.arg_count == 2)) {
+            nv[i] = expr_copy(vs[i]);
+            continue;
+        }
+        char name[80];
+        snprintf(name, sizeof name, "System`Private`$CoefficientListPowerVariable%u", (unsigned)i);
+        nv[i] = expr_new_symbol(name);
+        Expr* b = vs[i]->data.function.args[0];
+        bool rest = false;
+        Expr* next = eval_and_free(cl_subst_power_var(sub, b, vs[i]->data.function.args[1], nv[i], &rest));
+        expr_free(sub);
+        sub = next;
+        if (rest || contains_any_symbol_from(sub, b)) ok = false;
+    }
+    Expr* out = NULL;
+    if (ok) {
+        Expr* nvl = list ? expr_new_function(expr_new_symbol(SYM_List), nv, n) : nv[0];
+        out = eval_and_free(expr_new_function(expr_new_symbol(SYM_CoefficientList),
+                                              (Expr*[]){ sub, expr_copy(nvl) }, 2));
+        sub = NULL;
+        bool clean = head_is(out, SYM_List);
+        for (size_t i = 0; clean && i < n; i++)
+            if (nv[i]->type == EXPR_SYMBOL && contains_any_symbol_from(out, nv[i])) clean = false;
+        if (!clean) { expr_free(out); out = NULL; }
+        expr_free(nvl);   /* owns nv[] when list; nv[0] otherwise */
+    } else {
+        for (size_t i = 0; i < n; i++) expr_free(nv[i]);
+    }
+    if (sub) expr_free(sub);
+    free(nv);
+    return out;
+}
+
 Expr* builtin_coefficientlist(Expr* res) {
     /* CoefficientList[poly, vars, dims]: the coefficient array padded with
      * zeros, or truncated, to dims -- PadRight of the two-argument answer
@@ -6176,6 +6291,8 @@ Expr* builtin_coefficientlist(Expr* res) {
     if (expr->type == EXPR_INTEGER && expr->data.integer == 0) {
         return expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
     }
+
+    { Expr* pv = coefficientlist_power_var(expr, vars_expr); if (pv) return pv; }
 
     PolyVars V = { &vars_expr, NULL, 1, false };
     if (vars_expr->type == EXPR_LINKEDLIST) {

@@ -1560,6 +1560,11 @@ Gives a list of coefficients of powers of variables in a polynomial.
 with 0 to one common shape (`CoefficientList[{1 + x, 1 + x^2}, x]` is
 `{{1, 1, 0}, {1, 0, 1}}`).
 
+A power variable `b^k` reads `b^(q k)` as its `q`-th power, as in the
+reference: `CoefficientList[e + g x^2 + i x^4 + k x^6, x^2]` is
+`{e, g, i, k}`, `CoefficientList[a + b x^n + c x^(2 n), x^n]` is `{a, b, c}`,
+`CoefficientList[x^2 + y x^4, {x^2, y}]` is `{{0, 0}, {1, 0}, {0, 1}}`.
+
 **Features**:
 - `Protected`.
 - Gives an array of coefficients starting with power 0.
@@ -2297,6 +2302,11 @@ A power with a positive BigInt exponent (`x^(10^20)`) is a monomial, and a
 compound variable occurs only as a whole subexpression: `x[2]` is free of
 `x[1]`, `Cos[x]` of `Sin[x]` (`PolynomialQ[Cos[x] + Sin[x]^2, Sin[x]]` is
 `True`).
+
+A power variable `b^k` takes `b^(q k)` as its `q`-th power (issue #153, as in
+the reference): `PolynomialQ[e + g x^2 + i x^4 + k x^6, x^2]` and
+`PolynomialQ[x^(2 n) + x^n, x^n]` are `True`; `PolynomialQ[x^3, x^2]` and
+`PolynomialQ[x, x^2]` are `False`.
 
 **Features**:
 - `Protected`.

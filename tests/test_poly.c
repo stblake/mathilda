@@ -440,6 +440,24 @@ static void test_collect_zero_base_power(void) {
  * (wolframscript; every expected value below is its output): the remainder is
  * N Q^-1 mod d and the quotient (p - R)/d, so p == quot d + rem holds.  Rubi's
  * rule 1.2.1.7 divides (d + e x)^m Pq by a quadratic with m < 0 this way. */
+/* Issue #153: a power variable x^k takes x^(q k) as its q-th power, in
+ * PolynomialQ and CoefficientList, as in the reference (wolframscript; the
+ * expected values below are its output).  Rubi's PolyQ[Pq, x^2] reads both;
+ * when it was False for e + g x^2 + i x^4 + k x^6, Rubi's rule splitting Pq
+ * into even and odd parts rewrote the integral to itself, without end. */
+static void test_power_variable_polynomial(void) {
+    assert_eval_eq("ClearAll[a, b, c, d, e, f, g, h, i, k, n, x, y]", "Null", 0);  /* earlier tests assign a */
+    assert_eval_eq("{PolynomialQ[e + g x^2 + i x^4 + k x^6, x^2], PolynomialQ[x^4, x^2], PolynomialQ[x^3, x^2], "
+                   "PolynomialQ[1 + x^2, x^2], PolynomialQ[x^2 + y^2 x^4, x^2], PolynomialQ[x^4 + Sqrt[x], x^2]}",
+                   "{True, True, False, True, True, False}", 0);
+    assert_eval_eq("{PolynomialQ[x^6 + 2 x^3, x^3], PolynomialQ[x^(2 n) + x^n, x^n], PolynomialQ[(1 + x^2)^2, x^2], "
+                   "PolynomialQ[x, x^2], PolynomialQ[a, x^2]}", "{True, True, True, False, True}", 0);
+    assert_eval_eq("{CoefficientList[e + g x^2 + i x^4 + k x^6, x^2], Exponent[e + g x^2 + i x^4 + k x^6, x^2], "
+                   "Coefficient[e + g x^2 + i x^4 + k x^6, x^2, 2]}", "{{e, g, i, k}, 3, i}", 0);
+    assert_eval_eq("CoefficientList[a + b x^n + c x^(2 n), x^n]", "{a, b, c}", 0);
+    assert_eval_eq("CoefficientList[(1 + x^2)^2, x^2]", "{1, 2, 1}", 0);
+}
+
 static void test_rational_dividend_division(void) {
     assert_eval_eq("ClearAll[a, b, c, d, e, f, g, h, i, k, n, x, y]", "Null", 0);  /* earlier tests assign a */
     assert_eval_eq("{PolynomialQuotient[(x^5+1)/x, x^2+1, x], PolynomialRemainder[(x^5+1)/x, x^2+1, x]}",
@@ -525,6 +543,7 @@ int main() {
     TEST(test_number_content_leak_free);
     TEST(test_dense_q_division);
     TEST(test_rational_dividend_division);
+    TEST(test_power_variable_polynomial);
 
     printf("All polynomial tests passed!\n");
     return 0;
