@@ -19,6 +19,7 @@
  * never a wrong formula.
  */
 #include "reduce_qe.h"
+#include "reduce.h"      /* reduce_cx_bound_complex */
 #include "reduce_form.h"
 #include "reduce_cad.h"
 #include "reduce_realfn.h"
@@ -349,6 +350,16 @@ Expr* reduce_qe_dispatch(const Expr* qexpr, const Expr* dom) {
         free(FV); free(B); expr_free(M);
         if (r && is_head(r, SYM_Reduce)) { expr_free(r); return NULL; }
         return r;
+    }
+
+    /* Over the default domain a bound variable that occurs in an inequality
+     * only inside a non-algebraic subterm (3^x, E^x, Sin[x]) ranges over the
+     * complex numbers, where that subterm need not be real: the real-variable
+     * elimination below would answer ForAll[x, 3^(x + 2) > 3^x] with True
+     * (false at x = I Pi/Log[3]).  Decline instead, as the reference does. */
+    if (!dom && reduce_cx_bound_complex(M, B, nb)) {
+        free(B); expr_free(M);
+        return NULL;
     }
 
     /* Free vars = leaf symbols of the matrix minus the bound vars (a bound var

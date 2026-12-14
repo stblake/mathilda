@@ -628,6 +628,360 @@ static Expr* reduce_infer_var_list(const Expr* expr) {
  *  builtin                                                            *
  * ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ *
+ *  Inequalities over the default (complex) domain                     *
+ *                                                                     *
+ *  With no domain, Reduce assumes that the quantities appearing       *
+ *  ALGEBRAICALLY in inequalities are real and everything else is      *
+ *  complex.  A variable that occurs algebraically (through Plus,      *
+ *  Times and numeric powers) in some inequality is a real variable;   *
+ *  a variable that occurs in inequalities only inside a non-algebraic *
+ *  subterm -- 3^x, E^x, Sin[x], Abs[x], Log[x] -- stays complex, and  *
+ *  that subterm is the real quantity.  So Reduce[3^(x + 2) > 3^x]     *
+ *  constrains the reals 3^x and 3^(x + 2), not x: the inequality is   *
+ *  false at x = I Pi/Log[3], where it reads -9 > -1, and the answer   *
+ *  is not True but 3^x < 3^(2 + x) (the reference writes it           *
+ *  Element[3^x, Reals] && 3^(2 + x) > 3^x).  A real quantity the      *
+ *  answer does not constrain is stated real: Reduce[x^2 > -1] is      *
+ *  Element[x, Reals], Reduce[E^x + 1 > E^x] is Element[E^x, Reals].   *
+ *                                                                     *
+ *  reduce_cx_ineq substitutes a fresh real symbol for each such       *
+ *  subterm, reduces over the Reals and substitutes back.  The subterms *
+ *  are treated as independent reals, which is what the reference does *
+ *  (Reduce[E^x > E^(x - 1)] keeps both).  It applies only when every  *
+ *  occurrence of a complex variable lies inside such a subterm of an  *
+ *  inequality; a complex variable that also occurs in an equation     *
+ *  takes the ordinary path.                                           *
+ * ------------------------------------------------------------------ */
+
+static bool cx_is_ineq(const Expr* e) {
+    return is_head(e, SYM_Less) || is_head(e, SYM_LessEqual) || is_head(e, SYM_Greater) ||
+           is_head(e, SYM_GreaterEqual) || is_head(e, SYM_Inequality);
+}
+
+/* A numeric power exponent keeps its base algebraic: x^2, Sqrt[x], x^(-1/3). */
+static bool cx_numeric_exponent(const Expr* e) {
+    return reduce_real_number(e);
+}
+
+/* Does any of the vars occur in `e`? */
+static bool cx_has_any(const Expr* e, Expr** v, int nv) {
+    for (int i = 0; i < nv; i++) if (reduce_contains_var(e, v[i])) return true;
+    return false;
+}
+
+/* Mark (in alg[]) the vars that occur algebraically in the term `e`. */
+static void cx_mark_algebraic(const Expr* e, Expr** v, int nv, bool* alg) {
+    if (e->type == EXPR_SYMBOL) {
+        for (int i = 0; i < nv; i++)
+            if (v[i]->data.symbol.name == e->data.symbol.name) alg[i] = true;
+        return;
+    }
+    if (is_head(e, SYM_Plus) || is_head(e, SYM_Times)) {
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            cx_mark_algebraic(e->data.function.args[i], v, nv, alg);
+    } else if (is_head(e, SYM_Power) && e->data.function.arg_count == 2 &&
+               cx_numeric_exponent(e->data.function.args[1])) {
+        cx_mark_algebraic(e->data.function.args[0], v, nv, alg);
+    }
+}
+
+/* Walk the logical structure of the statement and mark the vars that occur
+ * algebraically on a side of some inequality. */
+static void cx_scan(const Expr* e, Expr** v, int nv, bool* alg) {
+    if (is_head(e, SYM_And) || is_head(e, SYM_Or) || is_head(e, SYM_Not) ||
+        is_head(e, SYM_Implies) || is_head(e, SYM_Xor)) {
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            cx_scan(e->data.function.args[i], v, nv, alg);
+        return;
+    }
+    if (cx_is_ineq(e)) {
+        size_t n = e->data.function.arg_count;
+        bool chain = is_head(e, SYM_Inequality);
+        for (size_t i = 0; i < n; i++) {
+            if (chain && (i % 2) == 1) continue;           /* the relation symbols */
+            cx_mark_algebraic(e->data.function.args[i], v, nv, alg);
+        }
+    }
+}
+
+/* Does `var` occur inside one of the statement's inequalities? */
+static bool cx_in_ineq(const Expr* e, const Expr* var) {
+    if (is_head(e, SYM_And) || is_head(e, SYM_Or) || is_head(e, SYM_Not) ||
+        is_head(e, SYM_Implies) || is_head(e, SYM_Xor)) {
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            if (cx_in_ineq(e->data.function.args[i], var)) return true;
+        return false;
+    }
+    return cx_is_ineq(e) && reduce_contains_var(e, var);
+}
+
+/* Does a complex var occur in the statement outside an inequality? */
+static bool cx_outside_ineq(const Expr* e, Expr** cv, int ncv) {
+    if (is_head(e, SYM_And) || is_head(e, SYM_Or) || is_head(e, SYM_Not) ||
+        is_head(e, SYM_Implies) || is_head(e, SYM_Xor)) {
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            if (cx_outside_ineq(e->data.function.args[i], cv, ncv)) return true;
+        return false;
+    }
+    if (cx_is_ineq(e)) return false;
+    return cx_has_any(e, cv, ncv);
+}
+
+typedef struct {
+    Expr** atom;   /* owned: the non-algebraic subterms */
+    Expr** sym;    /* owned: their stand-in real symbols */
+    int n, cap;
+} CxAtoms;
+
+/* Copy of the term `e` with every maximal non-algebraic subterm that mentions a
+ * complex var replaced by its stand-in (registered in `at`). */
+static Expr* cx_subst_term(const Expr* e, Expr** cv, int ncv, CxAtoms* at) {
+    if (!cx_has_any(e, cv, ncv)) return expr_copy((Expr*)e);
+    bool alg = is_head(e, SYM_Plus) || is_head(e, SYM_Times) ||
+               (is_head(e, SYM_Power) && e->data.function.arg_count == 2 &&
+                cx_numeric_exponent(e->data.function.args[1]));
+    if (alg) {
+        size_t n = e->data.function.arg_count;
+        Expr** a = (Expr**)malloc(n * sizeof(Expr*));
+        for (size_t i = 0; i < n; i++) a[i] = cx_subst_term(e->data.function.args[i], cv, ncv, at);
+        Expr* out = expr_new_function(expr_copy(e->data.function.head), a, n);
+        free(a);
+        return out;
+    }
+    for (int i = 0; i < at->n; i++)
+        if (expr_eq(at->atom[i], (Expr*)e)) return expr_copy(at->sym[i]);
+    if (at->n == at->cap) {
+        at->cap = at->cap ? 2 * at->cap : 4;
+        at->atom = (Expr**)realloc(at->atom, (size_t)at->cap * sizeof(Expr*));
+        at->sym = (Expr**)realloc(at->sym, (size_t)at->cap * sizeof(Expr*));
+    }
+    char nm[64];
+    snprintf(nm, sizeof nm, "Reduce`Private`cxq$%d", at->n + 1);
+    at->atom[at->n] = expr_copy((Expr*)e);
+    at->sym[at->n] = expr_new_symbol(nm);
+    return expr_copy(at->sym[at->n++]);
+}
+
+/* The statement with the subterms substituted inside its inequalities. */
+static Expr* cx_subst_stmt(const Expr* e, Expr** cv, int ncv, CxAtoms* at) {
+    if (is_head(e, SYM_And) || is_head(e, SYM_Or) || is_head(e, SYM_Not) ||
+        is_head(e, SYM_Implies) || is_head(e, SYM_Xor) || cx_is_ineq(e)) {
+        bool chain = is_head(e, SYM_Inequality);
+        bool rel = cx_is_ineq(e);
+        size_t n = e->data.function.arg_count;
+        Expr** a = (Expr**)malloc((n ? n : 1) * sizeof(Expr*));
+        for (size_t i = 0; i < n; i++) {
+            const Expr* c = e->data.function.args[i];
+            a[i] = (chain && (i % 2) == 1) ? expr_copy((Expr*)c)
+                 : rel ? cx_subst_term(c, cv, ncv, at)
+                       : cx_subst_stmt(c, cv, ncv, at);
+        }
+        Expr* out = expr_new_function(expr_copy(e->data.function.head), a, n);
+        free(a);
+        return out;
+    }
+    return expr_copy((Expr*)e);
+}
+
+static bool cx_stmt_has_ineq(const Expr* e) {
+    if (cx_is_ineq(e)) return true;
+    if (is_head(e, SYM_And) || is_head(e, SYM_Or) || is_head(e, SYM_Not) ||
+        is_head(e, SYM_Implies) || is_head(e, SYM_Xor))
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            if (cx_stmt_has_ineq(e->data.function.args[i])) return true;
+    return false;
+}
+
+bool reduce_cx_bound_complex(const Expr* stmt, const char** names, int n) {
+    if (n <= 0 || !cx_stmt_has_ineq(stmt)) return false;
+    Expr** v = (Expr**)malloc((size_t)n * sizeof(Expr*));
+    bool* alg = (bool*)calloc((size_t)n, sizeof(bool));
+    for (int i = 0; i < n; i++) v[i] = expr_new_symbol(names[i]);
+    cx_scan(stmt, v, n, alg);
+    bool hit = false;
+    for (int i = 0; i < n && !hit; i++)
+        if (!alg[i] && cx_in_ineq(stmt, v[i])) hit = true;
+    for (int i = 0; i < n; i++) expr_free(v[i]);
+    free(v); free(alg);
+    return hit;
+}
+
+static Expr* reduce_cx_ineq(const Expr* expr, Expr* vars, bool* handled);
+
+/* An And whose conjuncts fall into two groups sharing no variable -- those
+ * holding an inequality and those that do not -- is reduced group by group:
+ * the equations over the complex numbers, the inequalities by reduce_cx_ineq.
+ * So Reduce[x^2 == -1 && y > 0] is (x == -I || x == I) && y > 0, where reading
+ * x as real gave False.  Anything else takes the ordinary path. */
+static Expr* cx_split_conjunction(const Expr* expr, Expr** v, int nv, bool* handled) {
+    *handled = false;
+    if (!is_head(expr, SYM_And)) return NULL;
+    size_t n = expr->data.function.arg_count;
+    Expr** ineq = (Expr**)malloc(n * sizeof(Expr*));
+    Expr** other = (Expr**)malloc(n * sizeof(Expr*));
+    size_t ni = 0, no = 0;
+    for (size_t i = 0; i < n; i++) {
+        Expr* c = expr->data.function.args[i];
+        if (cx_stmt_has_ineq(c)) ineq[ni++] = c; else other[no++] = c;
+    }
+    Expr* out = NULL;
+    bool disjoint = ni > 0 && no > 0;
+    Expr** iv = (Expr**)malloc((size_t)(nv ? nv : 1) * sizeof(Expr*));
+    Expr** ov = (Expr**)malloc((size_t)(nv ? nv : 1) * sizeof(Expr*));
+    int niv = 0, nov = 0;
+    for (int k = 0; disjoint && k < nv; k++) {
+        bool in_i = false, in_o = false;
+        for (size_t i = 0; i < ni; i++) if (reduce_contains_var(ineq[i], v[k])) in_i = true;
+        for (size_t i = 0; i < no; i++) if (reduce_contains_var(other[i], v[k])) in_o = true;
+        if (in_i && in_o) disjoint = false;
+        else if (in_i) iv[niv++] = expr_copy(v[k]);
+        else if (in_o) ov[nov++] = expr_copy(v[k]);
+    }
+    if (disjoint && niv > 0 && nov > 0) {
+        Expr** a = (Expr**)malloc(ni * sizeof(Expr*));
+        for (size_t i = 0; i < ni; i++) a[i] = expr_copy(ineq[i]);
+        Expr* istmt = ni == 1 ? a[0] : expr_new_function(expr_new_symbol(SYM_And), a, ni);
+        free(a);
+        Expr* ivl = expr_new_function(expr_new_symbol(SYM_List), iv, (size_t)niv);
+        niv = 0;
+        bool h2 = false;
+        Expr* r1 = reduce_cx_ineq(istmt, ivl, &h2);
+        if (!h2) {
+            r1 = eval_and_free(expr_new_function(expr_new_symbol(SYM_Reduce),
+                (Expr*[]){ expr_copy(istmt), expr_copy(ivl), expr_new_symbol(SYM_Reals) }, 3));
+        }
+        expr_free(istmt);
+        expr_free(ivl);
+        a = (Expr**)malloc(no * sizeof(Expr*));
+        for (size_t i = 0; i < no; i++) a[i] = expr_copy(other[i]);
+        Expr* ostmt = no == 1 ? a[0] : expr_new_function(expr_new_symbol(SYM_And), a, no);
+        free(a);
+        Expr* ovl = expr_new_function(expr_new_symbol(SYM_List), ov, (size_t)nov);
+        nov = 0;
+        Expr* r2 = eval_and_free(expr_new_function(expr_new_symbol(SYM_Reduce),
+            (Expr*[]){ ostmt, ovl }, 2));
+        bool good1 = r1 && !is_head(r1, SYM_Reduce) && !eval_is_inflight_unwind(r1);
+        bool good2 = r2 && !is_head(r2, SYM_Reduce) && !eval_is_inflight_unwind(r2);
+        *handled = true;
+        if (good1 && good2) {
+            out = eval_and_free(expr_new_function(expr_new_symbol(SYM_And),
+                (Expr*[]){ r2, r1 }, 2));
+        } else {
+            expr_free(r1);
+            expr_free(r2);
+        }
+    }
+    for (int k = 0; k < niv; k++) expr_free(iv[k]);
+    for (int k = 0; k < nov; k++) expr_free(ov[k]);
+    free(iv); free(ov); free(ineq); free(other);
+    return out;
+}
+
+/* Reduce `expr` (borrowed) in `vars` over the default domain when it holds an
+ * inequality.  Sets *handled and returns the answer (NULL = leave Reduce
+ * unevaluated); leaves *handled false to take the ordinary path. */
+static Expr* reduce_cx_ineq(const Expr* expr, Expr* vars, bool* handled) {
+    *handled = false;
+    if (!cx_stmt_has_ineq(expr)) return NULL;
+    int nv = 0;
+    Expr** v = collect_vars(vars, &nv);
+    bool syms = nv > 0;
+    for (int i = 0; i < nv; i++) if (v[i]->type != EXPR_SYMBOL) syms = false;
+    if (!syms) { free(v); return NULL; }
+    bool* alg = (bool*)calloc((size_t)nv, sizeof(bool));
+    cx_scan(expr, v, nv, alg);
+
+    /* Complex vars: in an inequality, but only non-algebraically. */
+    Expr** cv = (Expr**)malloc((size_t)nv * sizeof(Expr*));
+    int ncv = 0;
+    bool any_real = false;
+    for (int i = 0; i < nv; i++) {
+        if (alg[i]) { any_real = true; continue; }
+        if (reduce_contains_var(expr, v[i])) cv[ncv++] = v[i];
+    }
+    /* Every var mentioned must be real or a complex var confined to the
+     * inequalities; otherwise (a complex var in an equation) take the
+     * ordinary path. */
+    bool ok = (any_real || ncv > 0) && !(ncv > 0 && cx_outside_ineq(expr, cv, ncv));
+    for (int i = 0; ok && i < nv; i++)
+        if (!alg[i] && reduce_contains_var(expr, v[i])) {
+            bool in_cv = false;
+            for (int j = 0; j < ncv; j++) if (cv[j] == v[i]) in_cv = true;
+            if (!in_cv) ok = false;
+        }
+    if (!ok) {
+        free(alg); free(cv);
+        Expr* r = cx_split_conjunction(expr, v, nv, handled);
+        free(v);
+        return r;
+    }
+
+    CxAtoms at = { NULL, NULL, 0, 0 };
+    Expr* stmt = ncv ? cx_subst_stmt(expr, cv, ncv, &at) : expr_copy((Expr*)expr);
+    /* A complex var left outside every substituted subterm cannot happen (it
+     * would have been algebraic); guard anyway. */
+    if (ncv && cx_has_any(stmt, cv, ncv)) {
+        expr_free(stmt);
+        for (int i = 0; i < at.n; i++) { expr_free(at.atom[i]); expr_free(at.sym[i]); }
+        free(at.atom); free(at.sym); free(alg); free(cv); free(v);
+        return NULL;
+    }
+
+    /* The real unknowns: the algebraic vars, then the stand-ins. */
+    int nr = 0;
+    Expr** rv = (Expr**)malloc((size_t)(nv + at.n) * sizeof(Expr*));
+    for (int i = 0; i < nv; i++) if (alg[i]) rv[nr++] = expr_copy(v[i]);
+    for (int i = 0; i < at.n; i++) rv[nr++] = expr_copy(at.sym[i]);
+    Expr* rlist = expr_new_function(expr_new_symbol(SYM_List), rv, (size_t)nr);
+    free(rv);
+
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_Reduce),
+        (Expr*[]){ stmt, expr_copy(rlist), expr_new_symbol(SYM_Reals) }, 3));
+    *handled = true;
+    Expr* out = NULL;
+    if (r && !is_head(r, SYM_Reduce) && !eval_is_inflight_unwind(r)) {
+        /* State real every real unknown the answer does not constrain. */
+        if (!is_sym(r, SYM_False)) {
+            size_t k = 0, nl = rlist->data.function.arg_count;
+            Expr** parts = (Expr**)malloc((nl + 1) * sizeof(Expr*));
+            for (size_t i = 0; i < nl; i++) {
+                Expr* u = rlist->data.function.args[i];
+                if (!reduce_contains_var(r, u))
+                    parts[k++] = expr_new_function(expr_new_symbol(SYM_Element),
+                        (Expr*[]){ expr_copy(u), expr_new_symbol(SYM_Reals) }, 2);
+            }
+            if (k > 0) {
+                if (!is_sym(r, SYM_True)) parts[k++] = expr_copy(r);
+                expr_free(r);
+                r = eval_and_free(k == 1 ? parts[0]
+                                         : expr_new_function(expr_new_symbol(SYM_And), parts, k));
+                if (k == 1) parts[0] = NULL;
+            }
+            free(parts);
+        }
+        /* Back from the stand-ins to the subterms. */
+        if (at.n > 0) {
+            Expr** rules = (Expr**)malloc((size_t)at.n * sizeof(Expr*));
+            for (int i = 0; i < at.n; i++)
+                rules[i] = expr_new_function(expr_new_symbol(SYM_Rule),
+                    (Expr*[]){ expr_copy(at.sym[i]), expr_copy(at.atom[i]) }, 2);
+            Expr* rl = expr_new_function(expr_new_symbol(SYM_List), rules, (size_t)at.n);
+            free(rules);
+            r = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
+                (Expr*[]){ r, rl }, 2));
+        }
+        out = r;
+    } else {
+        if (r && eval_is_inflight_unwind(r)) out = r;
+        else expr_free(r);
+    }
+    expr_free(rlist);
+    for (int i = 0; i < at.n; i++) { expr_free(at.atom[i]); expr_free(at.sym[i]); }
+    free(at.atom); free(at.sym); free(alg); free(cv); free(v);
+    return out;
+}
+
 static Expr* reduce_impl(Expr* res);
 
 /* Reduce is, by definition, the complete-solution path.  Bracket the whole
@@ -1348,6 +1702,18 @@ static Expr* reduce_impl(Expr* res) {
         expr_free(owned_list);
         expr_free(owned_vars);
         return r;
+    }
+
+    /* No domain and an inequality: real only what appears algebraically in
+     * the inequalities (see reduce_cx_ineq). */
+    if (dom == NULL) {
+        bool handled = false;
+        Expr* r = reduce_cx_ineq(expr, vars, &handled);
+        if (handled) {
+            expr_free(owned_list);
+            expr_free(owned_vars);
+            return r;
+        }
     }
 
     int nv = 0;

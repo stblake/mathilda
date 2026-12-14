@@ -1049,12 +1049,32 @@ gives the Pell family, indexed by `Element[C[1], Integers] && C[1] >= 1`.
 Reduces a statement of equations and inequalities to a complete, quantifier-free
 logical description of its solution set.
 
-- `Reduce[expr, vars]`: reduce `expr` over the complex numbers (default), **or
-  over the reals when `expr` contains an ordering inequality** (`<`, `<=`, `>`,
-  `>=`) — ordering is undefined over the complexes, so an inequality with no
-  explicit domain defaults to `Reals` (as in the reference). Equations (`==`) and
-  `Unequal` (`!=`) keep the `Complexes` default. Thus
-  `Reduce[-5 < 3 x + 7 <= 22, x]` solves as `Reduce[-5 < 3 x + 7 <= 22, x, Reals]`.
+- `Reduce[expr, vars]`: reduce `expr` over the complex numbers (default). An
+  ordering inequality (`<`, `<=`, `>`, `>=`) holds only where its sides are
+  real, so with no domain the quantities that appear **algebraically** in an
+  inequality are taken real and everything else stays complex (as in the
+  reference). A variable that occurs through `Plus`, `Times` or a numeric power
+  in some inequality is real: `Reduce[-5 < 3 x + 7 <= 22, x]` solves as over
+  `Reals`. A variable that occurs in the inequalities only inside a
+  non-algebraic subterm (`3^x`, `E^x`, `Sin[x]`, `Abs[x]`, `Log[x]`, `Floor[x]`)
+  stays complex, and the subterm is the real quantity: each such subterm is
+  replaced by a real stand-in, the statement is reduced over the Reals, and the
+  subterms are put back (`src/solve/reduce.c`, `reduce_cx_ineq`). A real
+  quantity the answer does not constrain is stated real. Equations (`==`) and
+  `Unequal` (`!=`) keep the `Complexes` default; an `And` whose inequality and
+  equation conjuncts share no variable is reduced group by group. Examples
+  (reference values): `Reduce[x^2 > -1]` is `Element[x, Reals]`;
+  `Reduce[3^(x + 2) > 3^x]` is `3^x < 3^(2 + x)` (the reference writes
+  `Element[3^x, Reals] && 3^(2 + x) > 3^x`), not `True` -- it fails at
+  `x = I Pi/Log[3]`; `Reduce[E^x + 1 > E^x]` is `Element[E^x, Reals]`;
+  `Reduce[Exp[x] > 0]`, `Reduce[Abs[x] > 1]`, `Reduce[Sin[x] > 2]` stay as they
+  are; `Reduce[x^2 == -1 && y > 0]` is `(x == -I || x == I) && y > 0`.
+  `Resolve`/`Reduce` of a quantified statement over the default domain declines
+  when a bound variable is complex in this sense
+  (`Resolve[ForAll[x, 3^(x + 2) > 3^x]]` stays unevaluated, as in the
+  reference). With an explicit variable the complex inversion is not done:
+  `Reduce[3^(x + 2) > 3^x, x]` gives the same `3^x < 3^(2 + x)` where the
+  reference solves `Im[x] == 2 Pi C[1]/Log[3]`.
 - `Reduce[expr, vars, dom]`: reduce over `dom` (`Complexes`, `Reals`, `Integers`,
   or `Rationals`).
 - **Variables pinned real over `Complexes`** (v0.6139). An ordering inequality asserts that its value is real. So an atom linear in one variable alone (`x > 0`, `2 x + 1 <= 3`) makes that variable real. When every variable is pinned that way, the statement is reduced over the reals: `Reduce[x > 0 && y < 0 && x == y, {x, y}, Complexes]` is `False`, as in the reference. `x^2 < 1` and `x + y > 0` pin nothing (`x = I` satisfies the first) and stay on the complex path.

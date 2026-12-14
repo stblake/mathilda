@@ -1970,9 +1970,46 @@ static void test_list_equations_thread(void) {
     run_same("Reduce[{x, y} != 0, {x, y}, Reals]", "Reduce[x != 0 || y != 0, {x, y}, Reals]");
 }
 
+/* Issue #157: with no domain, only the quantities appearing algebraically in
+ * an inequality are real.  Reference values (in comments where Mathilda's
+ * form differs but is equivalent):
+ *   Reduce[3^(x + 2) > 3^x]  -> Element[3^x, Reals] && 3^(2 + x) > 3^x
+ *   Reduce[x^2 > -1]         -> Element[x, Reals]
+ *   Reduce[Exp[x] > 0]       -> E^x > 0
+ *   Reduce[E^x + 1 > E^x]    -> Element[E^x, Reals]
+ *   Reduce[Abs[x] > 1]       -> Abs[x] > 1;  Reduce[Sin[x] > 2] -> Sin[x] > 2
+ *   Reduce[Floor[x] > 1]     -> Floor[x] > 1; Reduce[Max[x, 1] > 2] unchanged
+ *   Reduce[x^2 + y^2 > -1]   -> Element[x | y, Reals]
+ *   Reduce[x^2 == -1 && y > 0] -> y > 0 && (x == -I || x == I)
+ *   Resolve[ForAll[x, 3^(x + 2) > 3^x]] stays unevaluated. */
+static void test_cx_default_domain_ineq(void) {
+    run_test("Reduce[3^(x + 2) > 3^x] === (3^x < 3^(2 + x))", "True");
+    run_test("Reduce[3^(x + 2) > 3^x, x, Reals]", "True");
+    run_test("Reduce[x^2 > -1]", "Element[x, Reals]");
+    run_test("Reduce[x^2 > -1, x]", "Element[x, Reals]");
+    run_test("Reduce[x^2 >= 0]", "Element[x, Reals]");
+    run_test("Reduce[x^2 > 1] === (x < -1 || x > 1)", "True");
+    run_test("Reduce[Exp[x] > 0]", "Greater[Power[E, x], 0]");
+    run_test("Reduce[Exp[x] > 0, x, Reals]", "True");
+    run_test("Reduce[Exp[x] + 1 > Exp[x]]", "Element[Power[E, x], Reals]");
+    run_test("Reduce[2^x > 0]", "Greater[Power[2, x], 0]");
+    run_test("Reduce[Abs[x] > 1]", "Greater[Abs[x], 1]");
+    run_test("Reduce[Sin[x] > 2]", "Greater[Sin[x], 2]");
+    run_test("Reduce[Floor[x] > 1]", "Greater[Floor[x], 1]");
+    run_test("Reduce[Sqrt[x] > 1]", "Greater[x, 1]");
+    run_test("Reduce[x^2 + y^2 > -1]", "And[Element[x, Reals], Element[y, Reals]]");
+    run_test("Reduce[x^2 == -1 && y > 0] === ((x == -I || x == I) && y > 0)", "True");
+    run_test("Reduce[x > 0 || Exp[y] > 1] === (x > 0 || E^y > 1)", "True");
+    run_test("Reduce[x Exp[x] > 1]", "Greater[x, ProductLog[1]]");
+    run_test("Head[Resolve[ForAll[x, 3^(x + 2) > 3^x]]]", "Resolve");
+    run_test("Resolve[ForAll[x, x^2 + 1 > 0]]", "True");
+}
+
 int main(void) {
     symtab_init();
     core_init();
+
+    TEST(test_cx_default_domain_ineq);
 
     TEST(test_decides_true);
     TEST(test_decides_false);

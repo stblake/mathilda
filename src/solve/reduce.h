@@ -18,6 +18,10 @@
 #include "expr.h"
 
 Expr* builtin_reduce(Expr* res);
+/* True when one of the n variables `names` occurs in an inequality of the
+ * statement `stmt` but nowhere algebraically in one -- over the default domain
+ * such a variable is complex (see reduce_cx_ineq in reduce.c). */
+bool reduce_cx_bound_complex(const Expr* stmt, const char** names, int n);
 
 /* Register Reduce (Protected) and its docstring.  Idempotent. */
 void reduce_init(void);
