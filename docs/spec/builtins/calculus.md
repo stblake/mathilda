@@ -1168,6 +1168,17 @@ is the same statement and for a nonlinear family is the family over the
 reals) and each initial condition must hold. A candidate that fails is
 dropped; when no method succeeds the call stays unevaluated, with no message.
 
+**Unevaluated** (the reference answers these): sums with no closed form in
+the tree are kept as an inert `Sum[..., {K[1], lo, -1 + n}]` (the reference
+writes `a[n + 1] == a[n] + n!` with `Subfactorial`); a d'Alembertian solution
+through a zero of the hypergeometric solution (the reference uses `LerchPhi`);
+q-difference and divide-and-conquer equations (`a[q n] == 2 a[n]`, `a[2 n] == a[n] + 1`);
+Bessel-type recurrences; multivalued maps (`a[n + 1]^2 == a[n]`).
+`RSolve` is symbolic: it has no packed-array, NDArray or `Compile` surface.
+
+**Benchmark.** `benchmarks/274-rsolve/`: 192 recurrences in nine categories
+against the stored outputs of the reference; see its REPORT.md.
+
 ## DSolve (symbolic differential equations)
 
 **Audit wave 6.** `GeneratedParameters -> f` with a non-symbol `f` (`K[# + 1] &`) names the constants `f[1], f[2], ...`: `DSolve[y'[x] == y[x], y[x], x, GeneratedParameters -> (K[#+1]&)]` is `{{y[x] -> E^x K[2]}}`. An inexact coefficient no longer leaves `2.71828^(...)` or `0. + C[1]`: `DSolve[y'[x] == 0.5 y[x], y[x], x]` is `{{y[x] -> E^(0.5 x) C[1]}}`. Sinusoidal forcing gives a real trigonometric answer.

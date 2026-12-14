@@ -1,0 +1,192 @@
+{"id":"I01","status":"ok","time":0.113841,"output":"{{a[n] -> 2*3^n}}"}
+{"id":"I02","status":"ok","time":6.337e-3,"output":"{{a[n] -> (-1)^n*C[1] + 2^n*C[2]}}"}
+{"id":"I03","status":"ok","time":4.461e-3,"output":"{{a[n] -> ((-1)^n + 2^(1 + n))\/3}}"}
+{"id":"H01","status":"ok","time":6.639e-3,"output":"{{a[n] -> 2^(-1 + n)*C[1]}}"}
+{"id":"H02","status":"ok","time":8.728e-3,"output":"{{a[n] -> (-1)^(-1 + n)*C[1]}}"}
+{"id":"H03","status":"ok","time":1.8113e-2,"output":"{{a[n] -> k^(-1 + n)*C[1]}}"}
+{"id":"H04","status":"ok","time":8.391e-3,"output":"{{a[n] -> 3*5^n}}"}
+{"id":"H05","status":"ok","time":8.114e-3,"output":"{{a -> Function[{n}, 3*5^(-2 + n)]}}"}
+{"id":"H06","status":"ok","time":4.5e-3,"output":"{{a[n] -> 2^n*C[1] + 3^n*C[2]}}"}
+{"id":"H07","status":"ok","time":6.221e-3,"output":"{{a -> Function[{n}, 2^n*C[1] + 3^n*C[2]]}}"}
+{"id":"H08","status":"ok","time":5.8e-3,"output":"{{a[n] -> -2^n + 2*3^n}}"}
+{"id":"H09","status":"ok","time":3.024e-3,"output":"{{a[n] -> C[1] + (-1)^n*C[2]}}"}
+{"id":"H10","status":"ok","time":2.523e-3,"output":"{{a[n] -> I^n*C[1] + (-I)^n*C[2]}}"}
+{"id":"H11","status":"ok","time":2.642e-3,"output":"{{a[n] -> (2*I)^n*C[1] + (-2*I)^n*C[2]}}"}
+{"id":"H12","status":"ok","time":3.085e-3,"output":"{{a[n] -> (1 - I)^n*C[1] + (1 + I)^n*C[2]}}"}
+{"id":"H13","status":"ok","time":3.279e-3,"output":"{{a[n] -> 2^n*C[1] + 2^n*n*C[2]}}"}
+{"id":"H14","status":"ok","time":4.982e-3,"output":"{{a[n] -> 2^(-1 + n)*(2 + n)}}"}
+{"id":"H15","status":"ok","time":4.555e-3,"output":"{{a[n] -> C[1] + n*C[2] + n^2*C[3]}}"}
+{"id":"H16","status":"ok","time":6.467e-3,"output":"{{a[n] -> C[1] + 2^n*C[2] + 3^n*C[3]}}"}
+{"id":"H17","status":"ok","time":5.779e-3,"output":"{{a[n] -> -2^n + 3^n}}"}
+{"id":"H18","status":"ok","time":5.376e-3,"output":"{{a[n] -> C[1] + (-1\/2 + (I\/2)*Sqrt[3])^n*C[2] + (-1\/2 - (I\/2)*Sqrt[3])^n*C[3]}}"}
+{"id":"H19","status":"ok","time":3.099e-3,"output":"{{a[n] -> C[1] + I^n*C[2] + (-1)^n*C[3] + (-I)^n*C[4]}}"}
+{"id":"H20","status":"ok","time":6.717e-3,"output":"{{a[n] -> ((1 + I)^n*C[1])\/2^(n\/2) + ((-1 + I)^n*C[2])\/2^(n\/2) + ((-1 - I)^n*C[3])\/2^(n\/2) + ((1 - I)^n*C[4])\/2^(n\/2)}}"}
+{"id":"H21","status":"ok","time":7.275e-3,"output":"{{a[n] -> (1\/2 - Sqrt[13]\/2)^n*C[1] + (1\/2 + Sqrt[13]\/2)^n*C[2]}}"}
+{"id":"H22","status":"ok","time":3.846e-3,"output":"{{a[n] -> (1 - Sqrt[2])^n*C[1] + (1 + Sqrt[2])^n*C[2]}}"}
+{"id":"H23","status":"ok","time":5.213e-3,"output":"{{a[n] -> C[1]*Root[-1 - #1 + #1^3 & , 1, 0]^n + C[2]*Root[-1 - #1 + #1^3 & , 2, 0]^n + C[3]*Root[-1 - #1 + #1^3 & , 3, 0]^n}}"}
+{"id":"H24","status":"ok","time":5.05e-3,"output":"{{a[n] -> ((x - Sqrt[-4 + x^2])^n*C[1])\/2^n + ((x + Sqrt[-4 + x^2])^n*C[2])\/2^n}}"}
+{"id":"H25","status":"ok","time":3.957e-3,"output":"{{a[n] -> q^n*C[1] + p^n*C[2]}}"}
+{"id":"H26","status":"ok","time":3.615e-3,"output":"{{a[n] -> 3^n*C[1] + 3^n*n*C[2]}}"}
+{"id":"H27","status":"ok","time":3.849e-3,"output":"{{a[n] -> 3^n*(1 + n)}}"}
+{"id":"H28","status":"ok","time":3.718e-3,"output":"{{a[n] -> (-1)^n*C[1] + (-1)^n*n*C[2] + C[3] + n*C[4]}}"}
+{"id":"H29","status":"ok","time":3.928e-3,"output":"{{a[n] -> (-1\/2 - (I\/2)*Sqrt[3])^n*C[1] + (-1\/2 + (I\/2)*Sqrt[3])^n*C[2]}}"}
+{"id":"H30","status":"ok","time":3.193e-3,"output":"{{a[n] -> (-3)^n*C[1] + C[2] + 2^n*C[3]}}"}
+{"id":"H31","status":"ok","time":3.822e-3,"output":"{{a[n] -> ((-1)^n*2^(1 + n) + 3^(1 + n))\/5}}"}
+{"id":"H32","status":"ok","time":3.02e-3,"output":"{{a[n] -> C[1]\/2^n + C[2]}}"}
+{"id":"H33","status":"ok","time":4.157e-3,"output":"{{a[n] -> (1 + n)\/2^n}}"}
+{"id":"H34","status":"ok","time":3.871e-3,"output":"{{a[n] -> c^n*C[1] + c^n*n*C[2]}}"}
+{"id":"H35","status":"ok","time":3.293e-3,"output":"{{a[n] -> (-1)^n*C[1] + C[2] + 2^n*C[3]}}"}
+{"id":"H36","status":"ok","time":3.638e-3,"output":"{{a[n] -> 2^(n\/2)*C[1] + (-1)^n*2^(n\/2)*C[2]}}"}
+{"id":"H37","status":"ok","time":3.513e-3,"output":"{{a[n] -> ((-3*I)^n + (3*I)^n)\/2}}"}
+{"id":"H38","status":"ok","time":3.51e-3,"output":"{{a[n] -> (-2)^n*C[1] + (-1)^n*C[2] + C[3] + 2^n*C[4]}}"}
+{"id":"N01","status":"ok","time":8.8697e-2,"output":"{{a[n] -> -1 + 2^n + 2^(-1 + n)*C[1]}}"}
+{"id":"N02","status":"ok","time":3.2737e-2,"output":"{{a[n] -> -1 + 2^n - n + 2^(-1 + n)*C[1]}}"}
+{"id":"N03","status":"ok","time":1.0211e-2,"output":"{{a[n] -> 2^(-1 + n)*n + 2^(-1 + n)*C[1]}}"}
+{"id":"N04","status":"ok","time":1.0849e-2,"output":"{{a[n] -> ((-1 + n)*n)\/2 + C[1]}}"}
+{"id":"N05","status":"ok","time":1.4765e-2,"output":"{{a[n] -> ((-1 + n)*n*(-n + n^2))\/4 + C[1]}}"}
+{"id":"N06","status":"ok","time":3.292e-2,"output":"{{a[n] -> 2 - 2^(1 + n) + 2^n*n + C[1]}}"}
+{"id":"N07","status":"ok","time":1.4596e-2,"output":"{{a[n] -> n^2}}"}
+{"id":"N08","status":"ok","time":3.2965e-2,"output":"{{a[n] -> (-3^n + 5^n)\/2 + 3^(-1 + n)*C[1]}}"}
+{"id":"N09","status":"ok","time":4.653e-3,"output":"{{a[n] -> (5 + 3*n + n^2)\/2 + 2^n*C[1] + 3^n*C[2]}}"}
+{"id":"N10","status":"ok","time":5.9059e-2,"output":"{{a[n] -> 3^(-1 + n)*(-3 + n) + 2^n*C[1] + 3^n*C[2]}}"}
+{"id":"N11","status":"ok","time":7.993e-3,"output":"{{a[n] -> 2^(-1 + 2*n) + 2^n*C[1] + 3^n*C[2]}}"}
+{"id":"N12","status":"ok","time":2.746e-2,"output":"{{a[n] -> 2^(-3 + n)*(-1 + n)*n + 2^n*C[1] + 2^n*n*C[2]}}"}
+{"id":"N13","status":"ok","time":3.296e-3,"output":"{{a[n] -> n^2\/2 + C[1] + n*C[2]}}"}
+{"id":"N14","status":"ok","time":3.848e-3,"output":"{{a[n] -> ((-3 + n)*n^2)\/6 + C[1] + n*C[2]}}"}
+{"id":"N15","status":"ok","time":2.8571e-2,"output":"{{a[n] -> I^n*C[1] + (-I)^n*C[2] + (Cos[n] + Sin[n]*Tan[1])\/2}}"}
+{"id":"N16","status":"ok","time":8.1962e-2,"output":"{{a[n] -> C[1] + (Cot[1\/2] - Cos[n]*Cot[1\/2] - Sin[n])\/2}}"}
+{"id":"N17","status":"ok","time":3.094e-3,"output":"{{a[n] -> ((-2 + n)*n)\/4 + C[1] + (-1)^n*C[2]}}"}
+{"id":"N18","status":"ok","time":7.5959e-2,"output":"{{a[n] -> (2^(-2 + n)*(8*(-1)^n - 21*(-1)^n*n + 9*(-1)^n*n^2))\/(27*(-1)^n) + (-1)^n*C[1] + 2^n*C[2]}}"}
+{"id":"N19","status":"ok","time":4.945e-3,"output":"{{a[n] -> -1 + 2^n - n}}"}
+{"id":"N20","status":"ok","time":3.5069e-2,"output":"{{a[n] -> 3*(-2^n + 3^n) + 2^(-1 + n)*C[1]}}"}
+{"id":"N21","status":"ok","time":3.3925e-2,"output":"{{a[n] -> (2^(-1 + n)*n*(-4 + 3*n + n^2))\/3}}"}
+{"id":"N22","status":"ok","time":1.9308e-2,"output":"{{a[n] -> (1 - (-1)^n)\/2 + C[1]}}"}
+{"id":"N23","status":"ok","time":3.183e-3,"output":"{{a[n] -> -5\/4 + (-3)^n*C[1] + 2^n*C[2]}}"}
+{"id":"N24","status":"ok","time":0.720821,"output":"{{a[n] -> (-2 + 3^n - n - n^2)\/2 + C[1] + 2^n*C[2]}}"}
+{"id":"N25","status":"ok","time":9.7507e-2,"output":"{{a[n] -> (-(-1)^n + 2^n)\/3 + 2^(-1 + n)*C[1]}}"}
+{"id":"N26","status":"ok","time":1.6181e-2,"output":"{{a[n] -> ((-1)^(-1 + n)*(-1 + n)*n)\/2 + (-1)^(-1 + n)*C[1]}}"}
+{"id":"N27","status":"ok","time":4.937e-3,"output":"{{a[n] -> n\/3 + C[1] + (-1\/2 + (I\/2)*Sqrt[3])^n*C[2] + (-1\/2 - (I\/2)*Sqrt[3])^n*C[3]}}"}
+{"id":"N28","status":"ok","time":3.2808e-2,"output":"{{a[n] -> (2*I)^n*C[1] + (-2*I)^n*C[2] - (Sin[2 - n] - 4*Sin[n])\/(17 + 8*Cos[2])}}"}
+{"id":"N29","status":"ok","time":0.123025,"output":"{{a[n] -> (-6 + 3*2^(1 + n) + n - 3*n^2 + 2*n^3)\/6 + C[1]}}"}
+{"id":"N30","status":"ok","time":2.6042e-2,"output":"{{a[n] -> 1 + 4*3^n}}"}
+{"id":"N31","status":"ok","time":3.1855e-2,"output":"{{a[n] -> -(((1 - b^n)*c)\/(-1 + b)) + b^(-1 + n)*C[1]}}"}
+{"id":"N32","status":"ok","time":3.009e-3,"output":"{{a[n] -> -1 + C[1]*Fibonacci[n] + C[2]*LucasL[n]}}"}
+{"id":"N33","status":"ok","time":4.8961e-2,"output":"{{a[n] -> -15*2^n + 5*3^(1 + n) - 2*3^(1 + n)*n + 3^n*n^2 + 2^(-1 + n)*C[1]}}"}
+{"id":"N34","status":"differenceroot","time":3.352627,"output":"{{a[n] -> I^n*C[1] + (-I)^n*C[2] + (-(I^n*Floor[(-3 + n)\/4]) - I^n*Floor[(-1 + n)\/4] + I*(-I)^n*DifferenceRoot[Function[{\\[FormalY], \\[FormalN]}, {\\[FormalY][\\[FormalN]] - \\[FormalY][1 + \\[FormalN]] - \\[FormalY][4 + \\[FormalN]] + \\[FormalY][5 + \\[FormalN]] == 0, \\[FormalY][0] == 0, \\[FormalY][1] == 0, \\[FormalY][2] == I, \\[FormalY][3] == I, \\[FormalY][4] == 2*I}]][1 + n])\/2}}"}
+{"id":"C01","status":"ok","time":3.257e-3,"output":"{{f[n] -> Fibonacci[n]}}"}
+{"id":"C02","status":"ok","time":3.049e-3,"output":"{{f[n] -> Fibonacci[n]}}"}
+{"id":"C03","status":"ok","time":2.156e-3,"output":"{{f -> Function[{n}, C[1]*Fibonacci[n] + C[2]*LucasL[n]]}}"}
+{"id":"C04","status":"ok","time":2.925e-3,"output":"{{l[n] -> LucasL[n]}}"}
+{"id":"C05","status":"ok","time":5.65e-3,"output":"{{p[n] -> -1\/2*((1 - Sqrt[2])^n - (1 + Sqrt[2])^n)\/Sqrt[2]}}"}
+{"id":"C06","status":"ok","time":3.966e-3,"output":"{{j[n] -> (-(-1)^n + 2^n)\/3}}"}
+{"id":"C07","status":"ok","time":2.495e-2,"output":"{{t[n] -> -1 + 2^n}}"}
+{"id":"C08","status":"ok","time":1.260039,"output":"{{t[n] -> Root[-1 - #1 - #1^2 + #1^3 & , 1, 0]^n*Root[-1 + 4*#1 + 44*#1^3 & , 1, 0] + Root[-1 - #1 - #1^2 + #1^3 & , 2, 0]^n*Root[-1 + 4*#1 + 44*#1^3 & , 2, 0] + Root[-1 - #1 - #1^2 + #1^3 & , 3, 0]^n*Root[-1 + 4*#1 + 44*#1^3 & , 3, 0]}}"}
+{"id":"C09","status":"ok","time":1.554195,"output":"{{p[n] -> Root[-1 - #1 + #1^3 & , 1, 0]^n*Root[-1 + 6*#1 - 23*#1^2 + 23*#1^3 & , 1, 0] + Root[-1 - #1 + #1^3 & , 3, 0]^n*Root[-1 + 6*#1 - 23*#1^2 + 23*#1^3 & , 2, 0] + Root[-1 - #1 + #1^3 & , 2, 0]^n*Root[-1 + 6*#1 - 23*#1^2 + 23*#1^3 & , 3, 0]}}"}
+{"id":"C10","status":"ok","time":3.7648e-2,"output":"{{p[n] -> Root[-1 - #1 + #1^3 & , 1, 0]^n + Root[-1 - #1 + #1^3 & , 2, 0]^n + Root[-1 - #1 + #1^3 & , 3, 0]^n}}"}
+{"id":"C11","status":"ok","time":4.3521e-2,"output":"{{c[n] -> (4^(-1 + n)*Pochhammer[3\/2, -1 + n])\/Pochhammer[3, -1 + n]}}"}
+{"id":"C12","status":"ok","time":0.336332,"output":"{{d[n] -> Gamma[1 + n, -1]\/E}}"}
+{"id":"C13","status":"ok","time":0.404713,"output":"{{d[n] -> Gamma[1 + n, -1]\/E}}"}
+{"id":"C14","status":"ok","time":1.5485e-2,"output":"{{l[n] -> (2 + n + n^2)\/2}}"}
+{"id":"C15","status":"ok","time":1.7153e-2,"output":"{{q[n] -> n^2}}"}
+{"id":"C16","status":"ok","time":1.6551e-2,"output":"{{s[n] -> ((1 + n)*(n + 2*n^2))\/6}}"}
+{"id":"C17","status":"ok","time":1.1604e-2,"output":"{{f[n] -> Pochhammer[1, n]}}"}
+{"id":"C18","status":"ok","time":1.9533e-2,"output":"{{h[n] -> EulerGamma + PolyGamma[0, 1 + n]}}"}
+{"id":"C19","status":"ok","time":6.005e-3,"output":"{{a[n] -> -1 + 2^n}}"}
+{"id":"C20","status":"ok","time":2.7574e-2,"output":"{{a[n] -> -1 + 2^n}}"}
+{"id":"C21","status":"ok","time":4.664e-3,"output":"{{y[n] -> 2^n}}"}
+{"id":"C22","status":"ok","time":6.295e-3,"output":"{{u[n] -> ((2 - Sqrt[3])^n + (2 + Sqrt[3])^n)\/2}}"}
+{"id":"C23","status":"ok","time":3.6233e-2,"output":"{{w[n] -> -1 + 2^(1 + n) - n}}"}
+{"id":"C24","status":"ok","time":1.102e-2,"output":"{{x[n] -> (1 + n)^(-1)}}"}
+{"id":"C25","status":"ok","time":3.8236e-2,"output":"{{g[n] -> -2^(1 + n) + 3^(1 + n)}}"}
+{"id":"C26","status":"ok","time":0.126695,"output":"{{a[n] -> E*Gamma[1 + n, 1]}}"}
+{"id":"C27","status":"ok","time":6.029e-3,"output":"{{a[n] -> 3^n}}"}
+{"id":"C28","status":"ok","time":1.1239e-2,"output":"{{y[n] -> 2.\/0.6666666666666666^(1.*n)}}"}
+{"id":"C29","status":"ok","time":2.5634e-2,"output":"{{m -> Function[{n}, -1 + 2^n]}}"}
+{"id":"C30","status":"ok","time":1.7956e-2,"output":"Fibonacci[n]"}
+{"id":"V01","status":"ok","time":8.938e-3,"output":"{{a[n] -> C[1]*Pochhammer[1, n]}}"}
+{"id":"V02","status":"ok","time":8.799e-3,"output":"{{a[n] -> C[1]*Pochhammer[1, -1 + n]}}"}
+{"id":"V03","status":"ok","time":1.2223e-2,"output":"{{a[n] -> (1 + n)*C[1]}}"}
+{"id":"V04","status":"ok","time":2.9025e-2,"output":"{{a[n] -> (4^(-1 + n)*C[1]*Pochhammer[3\/2, -1 + n])\/Pochhammer[2, -1 + n]}}"}
+{"id":"V05","status":"ok","time":1.6082e-2,"output":"{{a[n] -> EulerGamma + C[1] + PolyGamma[0, 1 + n]}}"}
+{"id":"V06","status":"ok","time":0.111969,"output":"{{a[n] -> -1 + C[1] + (E*Gamma[1 + n, 1])\/Gamma[1 + n]}}"}
+{"id":"V07","status":"ok","time":2.7326e-2,"output":"{{a[n] -> n\/(1 + n) + C[1]}}"}
+{"id":"V08","status":"ok","time":9.761e-2,"output":"{{a[n] -> E*Gamma[1 + n, 1]}}"}
+{"id":"V09","status":"ok","time":1.4143e-2,"output":"{{a[n] -> 2^n*C[1]*Pochhammer[1, n]}}"}
+{"id":"V10","status":"ok","time":1.0485e-2,"output":"{{a[n] -> C[1]*Pochhammer[1, n]^2}}"}
+{"id":"V11","status":"ok","time":1.6082e-2,"output":"{{a[n] -> C[1]\/Pochhammer[2, -1 + n]}}"}
+{"id":"V12","status":"ok","time":1.18e-2,"output":"{{a[n] -> n*Pochhammer[1, n]}}"}
+{"id":"V13","status":"ok","time":0.106782,"output":"{{a[n] -> C[1] - Subfactorial[-1] + (-1)^n*n!*Subfactorial[-1 - n]}}"}
+{"id":"V14","status":"ok","time":7.997e-3,"output":"{{a[n] -> C[1]*Pochhammer[1, 2 + n]}}"}
+{"id":"V15","status":"ok","time":2.207e-2,"output":"{{a[n] -> 1 + (2*C[1])\/((-1 + n)*n)}}"}
+{"id":"V16","status":"ok","time":1.0834e-2,"output":"{{a[n] -> 2^(-1 + n)*C[1]*Pochhammer[3\/2, -1 + n]}}"}
+{"id":"V17","status":"ok","time":3.2203e-2,"output":"{{a[n] -> C[1] + (I\/2)*(PolyGamma[0, -I] - PolyGamma[0, I] - PolyGamma[0, -I + n] + PolyGamma[0, I + n])}}"}
+{"id":"V18","status":"ok","time":1.0971e-2,"output":"{{a[n] -> 2\/((1 + n)*(2 + n))}}"}
+{"id":"V19","status":"ok","time":3.4326e-2,"output":"{{a[n] -> 2^(((-1 + n)*n)\/2)*C[1]}}"}
+{"id":"V20","status":"ok","time":1.7798e-2,"output":"{{a[n] -> Pi^2\/6 + C[1] - PolyGamma[1, 1 + n]}}"}
+{"id":"V21","status":"ok","time":3.8187e-2,"output":"{{a[n] -> 2*(1 - 2^n + 2^n*n)}}"}
+{"id":"V22","status":"ok","time":5.9478e-2,"output":"{{a[n] -> C[1]*Pochhammer[1, n] + ((-1 - n + (1 + n)!)*Pochhammer[1, n])\/(1 + n)!}}"}
+{"id":"V23","status":"ok","time":1.4484e-2,"output":"{{a[n] -> 1 + C[1]\/n}}"}
+{"id":"V24","status":"ok","time":2.2576e-2,"output":"{{a[n] -> (x^(-1 + n)*C[1])\/Pochhammer[2, -1 + n]}}"}
+{"id":"V25","status":"ok","time":1.1342e-2,"output":"{{a[n] -> 2\/(n*(1 + n))}}"}
+{"id":"V26","status":"ok","time":1.8204e-2,"output":"{{a[n] -> (n*(2 - 3*n + n^2))\/6 + C[1]}}"}
+{"id":"P01","status":"ok","time":2.2918e-2,"output":"{{a[n] -> C[1] + C[2]*(EulerGamma + PolyGamma[0, 1 + n])}}"}
+{"id":"P02","status":"ok","time":0.372722,"output":"{{a[n] -> C[1]*n! + (2*C[2]*n!*(-E + Gamma[1 + n, -1]\/Gamma[1 + n]))\/E}}"}
+{"id":"P03","status":"ok","time":0.398687,"output":"{{a[n] -> C[1]*n! + (2*C[2]*n!*(-E + Gamma[1 + n, -1]\/Gamma[1 + n]))\/E}}"}
+{"id":"P04","status":"ok","time":0.105665,"output":"{{a[n] -> C[1] + C[2]*(-Subfactorial[-1] + (-1)^n*n!*Subfactorial[-1 - n])}}"}
+{"id":"P05","status":"ok","time":1.5595e-2,"output":"{{a[n] -> C[1]*LegendreP[0, n, 3, 3\/Sqrt[5]] + C[2]*LegendreQ[0, n, 3, 3\/Sqrt[5]]}}"}
+{"id":"P06","status":"ok","time":0.149824,"output":"{{a[n] -> 2^n*n*C[1] + C[2]*(-4 + 2^(1 + n)*n + 2*n*LerchPhi[1\/2, 1, 1 + n] - 2^(1 + n)*n*(-1 + 2*Log[2]))}}"}
+{"id":"P07","status":"differenceroot","time":4.4551e-2,"output":"{{a[n] -> DifferenceRoot[Function[{\\[FormalY], \\[FormalN]}, {(-1 + \\[FormalN]^2)*\\[FormalY][\\[FormalN]] - 2*\\[FormalN]*\\[FormalY][1 + \\[FormalN]] + \\[FormalY][2 + \\[FormalN]] == 0, \\[FormalY][0] == C[1], \\[FormalY][1] == C[2]}]][n]}}"}
+{"id":"P08","status":"ok","time":2.3559e-2,"output":"{{a[n] -> C[1] + C[2]*(-1 + EulerGamma + PolyGamma[0, 2 + n])}}"}
+{"id":"P09","status":"ok","time":0.127102,"output":"{{a[n] -> C[1]*n! + C[2]*n!*(EulerGamma + PolyGamma[0, 1 + n])}}"}
+{"id":"P10","status":"ok","time":0.125999,"output":"{{a[n] -> C[1] + (E*C[2]*Gamma[-1 + n, 1])\/Gamma[-1 + n]}}"}
+{"id":"P11","status":"ok","time":0.190332,"output":"{{a[n] -> C[1] + C[2]*(-2 + (2*E*Gamma[1 + n, 1])\/Gamma[1 + n])}}"}
+{"id":"P12","status":"ok","time":0.127557,"output":"{{a[n] -> C[1] + C[2]*(Subfactorial[-2] - (-1)^n*Gamma[2 + n]*Subfactorial[-2 - n])}}"}
+{"id":"P13","status":"ok","time":9.2367e-2,"output":"{{a[n] -> (2*C[1])\/n! + (2^n*C[2])\/n!}}"}
+{"id":"P14","status":"ok","time":2.8988e-2,"output":"{{a[n] -> EulerGamma + PolyGamma[0, 1 + n]}}"}
+{"id":"P15","status":"ok","time":0.358849,"output":"{{a[n] -> C[1]*n! + (2*C[2]*n!*(-E + Gamma[1 + n, -1]\/Gamma[1 + n]))\/E}}"}
+{"id":"P16","status":"ok","time":3.0526e-2,"output":"{{a[n] -> (2^(-1 + n)*C[1])\/n}}"}
+{"id":"P17","status":"ok","time":5.9498e-2,"output":"{{a[n] -> (C[1]*Gamma[(1 + n)\/2])\/(Sqrt[Pi]*Gamma[(2 + n)\/2]) + ((-1)^n*C[2]*Gamma[(1 + n)\/2])\/(Sqrt[Pi]*Gamma[(2 + n)\/2])}}"}
+{"id":"P18","status":"ok","time":2.9825e-2,"output":"{{a[n] -> 2^n*C[1] + 2^n*n*C[2] + 2^(-2 + n)*n*(-1 + PolyGamma[0, 1 + n])}}"}
+{"id":"P19","status":"ok","time":0.160551,"output":"{{a[n] -> C[2]*Pochhammer[1, -1 + n] + (E*C[1]*Gamma[n, 1]*Pochhammer[1, -1 + n])\/Gamma[n]}}"}
+{"id":"P20","status":"ok","time":2.4514e-2,"output":"{{a[n] -> C[1] - ((-1 - n)*n*C[2])\/2}}"}
+{"id":"P21","status":"ok","time":1.2827e-2,"output":"{{a[n] -> (2^(n\/2)*C[1]*Gamma[(1 + n)\/2])\/Sqrt[Pi] + ((-1)^n*2^(n\/2)*C[2]*Gamma[(1 + n)\/2])\/Sqrt[Pi]}}"}
+{"id":"P22","status":"differenceroot","time":1.8544e-2,"output":"{{a[n] -> DifferenceRoot[Function[{\\[FormalY], \\[FormalN]}, {(-1 - \\[FormalN])*\\[FormalY][\\[FormalN]] - \\[FormalY][1 + \\[FormalN]] + \\[FormalY][2 + \\[FormalN]] == 0, \\[FormalY][0] == C[1], \\[FormalY][1] == C[2]}]][n]}}"}
+{"id":"S01","status":"ok","time":1.366442,"output":"{{a -> Function[{n}, -1\/5*(2^(-1 - n)*(-5*(1 - Sqrt[5])^n + Sqrt[5]*(1 - Sqrt[5])^n - 5*(1 + Sqrt[5])^n - Sqrt[5]*(1 + Sqrt[5])^n)*C[1]) - ((((1 - Sqrt[5])\/2)^n - ((1 + Sqrt[5])\/2)^n)*C[2])\/Sqrt[5]], b -> Function[{n}, -(((((1 - Sqrt[5])\/2)^n - ((1 + Sqrt[5])\/2)^n)*C[1])\/Sqrt[5]) + (2^(-1 - n)*((1 - Sqrt[5])^n + Sqrt[5]*(1 - Sqrt[5])^n - (1 + Sqrt[5])^n + Sqrt[5]*(1 + Sqrt[5])^n)*C[2])\/Sqrt[5]]}}"}
+{"id":"S02","status":"ok","time":0.110439,"output":"{{a[n] -> (1 + 3^n)\/2, b[n] -> (-1 + 3^n)\/2}}"}
+{"id":"S03","status":"ok","time":0.206593,"output":"{{x -> Function[{n}, ((1 + (-1)^n)*C[1])\/(2*E^((I\/2)*n*Pi)) - ((I\/2)*(-1 + (-1)^n)*C[2])\/E^((I\/2)*n*Pi)], y -> Function[{n}, ((I\/2)*(-1 + (-1)^n)*C[1])\/E^((I\/2)*n*Pi) + ((1 + (-1)^n)*C[2])\/(2*E^((I\/2)*n*Pi))]}}"}
+{"id":"S04","status":"ok","time":0.124536,"output":"{{x[n] -> 2^n, y[n] -> 2^n}}"}
+{"id":"S05","status":"ok","time":0.1592,"output":"{{a[n] -> (-2^n + 2*3^n)*C[1] + 2*(2^n - 3^n)*C[2], b[n] -> (-2^n + 3^n)*C[1] + (2^(1 + n) - 3^n)*C[2]}}"}
+{"id":"S06","status":"ok","time":0.205533,"output":"{{a[n] -> (-(-1)^n + 3*2^(1 + 2*n))\/5, b[n] -> ((-1)^n + 9*4^n)\/5}}"}
+{"id":"S07","status":"ok","time":2.008047,"output":"{{a[n] -> ((-1)^(2\/3)*(-1 + E^(((2*I)\/3)*(2 + n)*Pi))*(1 + (-1)^(2\/3) + (-1)^(2\/3)*E^(((2*I)\/3)*(2 + n)*Pi))*C[1])\/(3*E^(((2*I)\/3)*n*Pi)) - ((-1 + (-1)^(1\/3) - E^(((2*I)\/3)*(1 + n)*Pi))*(-1 + E^(((2*I)\/3)*(1 + n)*Pi))*C[2])\/(3*E^(((2*I)\/3)*n*Pi)) + ((-1 + E^(((2*I)\/3)*n*Pi))*(1 + (-1)^(2\/3) + (-1)^(2\/3)*E^(((2*I)\/3)*n*Pi))*C[3])\/(3*E^(((2*I)\/3)*n*Pi)), b[n] -> ((-1 + E^(((2*I)\/3)*n*Pi))*(1 + (-1)^(2\/3) + (-1)^(2\/3)*E^(((2*I)\/3)*n*Pi))*C[1])\/(3*E^(((2*I)\/3)*n*Pi)) + ((-1)^(2\/3)*(-1 + E^(((2*I)\/3)*(2 + n)*Pi))*(1 + (-1)^(2\/3) + (-1)^(2\/3)*E^(((2*I)\/3)*(2 + n)*Pi))*C[2])\/(3*E^(((2*I)\/3)*n*Pi)) - ((-1 + (-1)^(1\/3) - E^(((2*I)\/3)*(1 + n)*Pi))*(-1 + E^(((2*I)\/3)*(1 + n)*Pi))*C[3])\/(3*E^(((2*I)\/3)*n*Pi)), c[n] -> -1\/3*((-1 + (-1)^(1\/3) - E^(((2*I)\/3)*(1 + n)*Pi))*(-1 + E^(((2*I)\/3)*(1 + n)*Pi))*C[1])\/E^(((2*I)\/3)*n*Pi) + ((-1 + E^(((2*I)\/3)*n*Pi))*(1 + (-1)^(2\/3) + (-1)^(2\/3)*E^(((2*I)\/3)*n*Pi))*C[2])\/(3*E^(((2*I)\/3)*n*Pi)) + ((-1)^(2\/3)*(-1 + E^(((2*I)\/3)*(2 + n)*Pi))*(1 + (-1)^(2\/3) + (-1)^(2\/3)*E^(((2*I)\/3)*(2 + n)*Pi))*C[3])\/(3*E^(((2*I)\/3)*n*Pi))}}"}
+{"id":"S08","status":"ok","time":0.174095,"output":"{{a[n] -> 2*n, b[n] -> 1}}"}
+{"id":"S09","status":"ok","time":0.135472,"output":"{{a[n] -> -1 + 2^n - n, b[n] -> (-3 - (-1)^n + 2^(2 + n) - 6*n)\/12}}"}
+{"id":"S10","status":"ok","time":0.11906,"output":"{{u[n] -> 1 + 3^n, v[n] -> 1 - 3^n}}"}
+{"id":"S11","status":"ok","time":0.993479,"output":"{{a[n] -> ((-3*(2 - Sqrt[3])^n + Sqrt[3]*(2 - Sqrt[3])^n + 3*(2 + Sqrt[3])^n + Sqrt[3]*(2 + Sqrt[3])^n)*C[1])\/(2*Sqrt[3]) - (Sqrt[3]*((2 - Sqrt[3])^n - (2 + Sqrt[3])^n)*C[2])\/2, b[n] -> (((2 - Sqrt[3])^n - (2 + Sqrt[3])^n)*C[1])\/Sqrt[3] + ((3*(2 - Sqrt[3])^n + Sqrt[3]*(2 - Sqrt[3])^n - 3*(2 + Sqrt[3])^n + Sqrt[3]*(2 + Sqrt[3])^n)*C[2])\/(2*Sqrt[3])}}"}
+{"id":"S12","status":"ok","time":4.051e-2,"output":"{{x[n] -> n, y[n] -> 1}}"}
+{"id":"S13","status":"ok","time":2.375373,"output":"{{a[n] -> (-3 - (-1)^n + (-1)^(2*n)*2^(2 + n))\/6, b[n] -> (-3 + (-1)^n + (-1)^(2*n)*2^(1 + n))\/6}}"}
+{"id":"S14","status":"ok","time":0.187172,"output":"{(1 + 3^n)\/2, (-1 + 3^n)\/2}"}
+{"id":"S15","status":"ok","time":0.110248,"output":"{{a[n] -> 2^(-1 + n)*(2 + n), b[n] -> -(2^(-1 + n)*n)}}"}
+{"id":"L01","status":"ok","time":9.65e-3,"output":"{{a[n] -> E^(2^n*C[1])}}"}
+{"id":"L02","status":"ok","time":9.7143e-2,"output":"{{a[n] -> 2^2^n}}"}
+{"id":"L03","status":"ok","time":6.595e-3,"output":"{{a[n] -> E^(2^n*C[1])\/3}}"}
+{"id":"L04","status":"ok","time":7.375e-3,"output":"{{a[n] -> (n + C[1])^(-1)}}"}
+{"id":"L05","status":"ok","time":7.007e-3,"output":"{{a[n] -> -(((-1\/3)^n - 3*(-1)^n*C[1])\/((-1\/3)^n + 3*(-1)^n*C[1]))}}"}
+{"id":"L06","status":"ok","time":4.463e-3,"output":"{{a[n] -> (((1 - Sqrt[5])\/2)^n + ((1 + Sqrt[5])\/2)^n*C[1])\/(((1 - Sqrt[5])\/2)^(1 + n) + (2\/(1 + Sqrt[5]))^(-1 - n)*C[1])}}"}
+{"id":"L07","status":"ok","time":9.668e-3,"output":"{{a[n] -> -E^(I*3^n*(Pi - I*Log[2]))}}"}
+{"id":"L08","status":"ok","time":2.4736e-2,"output":"{{a[n] -> 2\/(-2 + 2^(1 + n) + 2^n*C[1])}}"}
+{"id":"L09","status":"ok","time":2.5165e-2,"output":"{{a[n] -> 2^n\/(2 + 2^n)}}"}
+{"id":"L10","status":"ok","time":1.8822e-2,"output":"{{a[n] -> E^(2^(1 - n)*C[1])}}"}
+{"id":"L11","status":"ok","time":5.605e-3,"output":"{{a[n] -> ((-1)^n + C[1])\/((-1)^(1 + n) + C[1])}}"}
+{"id":"L12","status":"ok","time":1.3121e-2,"output":"{{a[n] -> Cos[2^n*C[1]]}}"}
+{"id":"L13","status":"ok","time":4.583e-3,"output":"{{a[n] -> ((-1)^n + C[1])\/((-1)^(1 + n) + C[1])}}"}
+{"id":"L14","status":"ok","time":1.1318e-2,"output":"{{a[n] -> 2^(1 + 2^n)}}"}
+{"id":"O01","status":"ok","time":2.4349e-2,"output":"{{a[n] -> 2^(-1 + Log[n]\/Log[q])*C[1]}}"}
+{"id":"O02","status":"ok","time":0.126411,"output":"{{a[n] -> C[1] + Log[n]\/Log[2]}}"}
+{"id":"O03","status":"ok","time":4.459e-3,"output":"{{a[n] -> C[1]*Root[-1 - #1 - #1^2 + #1^3 & , 1, 0]^n + C[2]*Root[-1 - #1 - #1^2 + #1^3 & , 2, 0]^n + C[3]*Root[-1 - #1 - #1^2 + #1^3 & , 3, 0]^n}}"}
+{"id":"O04","status":"ok","time":0.150551,"output":"{{a[n] -> C[1] + Sum[Log[2 + K[1]]^(-1), {K[1], 0, -1 + n}]}}"}
+{"id":"O05","status":"ok","time":6.01e-3,"output":"{{a[n] -> BesselI[-1 + n, -2]*C[1] + BesselK[-1 + n, 2]*C[2]}}"}
+{"id":"O06","status":"ok","time":0.112939,"output":"{}"}
+{"id":"O07","status":"unevaluated","time":9.6487e-2,"output":"RSolve[a[1 + n] == n + a[n], a[n], m]"}
+{"id":"O08","status":"ok","time":8.9529e-2,"output":"{{a[n] -> E^(2^(1 - n)*C[1])}, {a[n] -> E^((-I)*2^(1 - n)*(1 - 2^n)*Pi + 2^(1 - n)*C[1])}}"}
+{"id":"O09","status":"ok","time":4.6961e-2,"output":"{{a[n] -> (-1 + 2^n)*b}}"}
+{"id":"O10","status":"ok","time":1.6446e-2,"output":"{{a[n] -> C[1]*(Cos[t] - I*Sin[t])^n + C[2]*(Cos[t] + I*Sin[t])^n}}"}

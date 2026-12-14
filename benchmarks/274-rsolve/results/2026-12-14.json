@@ -1,0 +1,3458 @@
+[
+ {
+  "id": "I01",
+  "cat": "issue",
+  "input": "RSolve[{a[n] == 3 a[n - 1], a[0] == 2}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.0193770001642406,
+   "output": "{{a[n] -> 2*3^n}}"
+  },
+  "reference": {
+   "id": "I01",
+   "status": "ok",
+   "time": 0.113841,
+   "output": "{{a[n] -> 2*3^n}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "I02",
+  "cat": "issue",
+  "input": "RSolve[a[n] == a[n - 1] + 2 a[n - 2], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.02253199997358024,
+   "output": "{{a[n] -> (-1)^n*C[1] + 2^n*C[2]}}"
+  },
+  "reference": {
+   "id": "I02",
+   "status": "ok",
+   "time": 0.006337,
+   "output": "{{a[n] -> (-1)^n*C[1] + 2^n*C[2]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "I03",
+  "cat": "issue",
+  "input": "RSolve[{a[n] == a[n - 1] + 2 a[n - 2], a[0] == a[1] == 1}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.018303000135347247,
+   "output": "{{a[n] -> ((-1)^n + 2^(1 + n))/3}}"
+  },
+  "reference": {
+   "id": "I03",
+   "status": "ok",
+   "time": 0.004461,
+   "output": "{{a[n] -> ((-1)^n + 2^(1 + n))/3}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H01",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 1] == 2 a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.012137999990954995,
+   "output": "{{a[n] -> 2^(-1 + n)*C[1]}}"
+  },
+  "reference": {
+   "id": "H01",
+   "status": "ok",
+   "time": 0.006639,
+   "output": "{{a[n] -> 2^(-1 + n)*C[1]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H02",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 1] == -a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.011764999944716692,
+   "output": "{{a[n] -> (-1)^(-1 + n)*C[1]}}"
+  },
+  "reference": {
+   "id": "H02",
+   "status": "ok",
+   "time": 0.008728,
+   "output": "{{a[n] -> (-1)^(-1 + n)*C[1]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H03",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 1] == k a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.011996000073850155,
+   "output": "{{a[n] -> k^(-1 + n)*C[1]}}"
+  },
+  "reference": {
+   "id": "H03",
+   "status": "ok",
+   "time": 0.018113,
+   "output": "{{a[n] -> k^(-1 + n)*C[1]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H04",
+  "cat": "cc-hom",
+  "input": "RSolve[{a[n + 1] == 5 a[n], a[0] == 3}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.015993000008165836,
+   "output": "{{a[n] -> 3*5^n}}"
+  },
+  "reference": {
+   "id": "H04",
+   "status": "ok",
+   "time": 0.008391,
+   "output": "{{a[n] -> 3*5^n}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H05",
+  "cat": "cc-hom",
+  "input": "RSolve[{a[n + 1] == 5 a[n], a[2] == 3}, a, n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.01677599991671741,
+   "output": "{{a -> Function[{n}, 3*5^(-2 + n)]}}"
+  },
+  "reference": {
+   "id": "H05",
+   "status": "ok",
+   "time": 0.008114,
+   "output": "{{a -> Function[{n}, 3*5^(-2 + n)]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H06",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 2] - 5 a[n + 1] + 6 a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.016256999922916293,
+   "output": "{{a[n] -> 2^n*C[1] + 3^n*C[2]}}"
+  },
+  "reference": {
+   "id": "H06",
+   "status": "ok",
+   "time": 0.0045,
+   "output": "{{a[n] -> 2^n*C[1] + 3^n*C[2]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H07",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 2] - 5 a[n + 1] + 6 a[n] == 0, a, n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.015065000159665942,
+   "output": "{{a -> Function[{n}, 2^n*C[1] + 3^n*C[2]]}}"
+  },
+  "reference": {
+   "id": "H07",
+   "status": "ok",
+   "time": 0.006221,
+   "output": "{{a -> Function[{n}, 2^n*C[1] + 3^n*C[2]]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H08",
+  "cat": "cc-hom",
+  "input": "RSolve[{a[n + 2] - 5 a[n + 1] + 6 a[n] == 0, a[0] == 1, a[1] == 4}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.015995000023394823,
+   "output": "{{a[n] -> -2^n + 2*3^n}}"
+  },
+  "reference": {
+   "id": "H08",
+   "status": "ok",
+   "time": 0.0058,
+   "output": "{{a[n] -> -2^n + 2*3^n}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H09",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 2] == a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.012284999946132302,
+   "output": "{{a[n] -> C[1] + (-1)^n*C[2]}}"
+  },
+  "reference": {
+   "id": "H09",
+   "status": "ok",
+   "time": 0.003024,
+   "output": "{{a[n] -> C[1] + (-1)^n*C[2]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H10",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 2] + a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.01269600004889071,
+   "output": "{{a[n] -> I^n*C[1] + (-I)^n*C[2]}}"
+  },
+  "reference": {
+   "id": "H10",
+   "status": "ok",
+   "time": 0.002523,
+   "output": "{{a[n] -> I^n*C[1] + (-I)^n*C[2]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H11",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 2] == -4 a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.015440999995917082,
+   "output": "{{a[n] -> (2*I)^n*C[1] + (-2*I)^n*C[2]}}"
+  },
+  "reference": {
+   "id": "H11",
+   "status": "ok",
+   "time": 0.002642,
+   "output": "{{a[n] -> (2*I)^n*C[1] + (-2*I)^n*C[2]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H12",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 2] - 2 a[n + 1] + 2 a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.01719100004993379,
+   "output": "{{a[n] -> (1 - I)^n*C[1] + (1 + I)^n*C[2]}}"
+  },
+  "reference": {
+   "id": "H12",
+   "status": "ok",
+   "time": 0.003085,
+   "output": "{{a[n] -> (1 - I)^n*C[1] + (1 + I)^n*C[2]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H13",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 2] - 4 a[n + 1] + 4 a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.012688999995589256,
+   "output": "{{a[n] -> 2^n*C[1] + 2^n*n*C[2]}}"
+  },
+  "reference": {
+   "id": "H13",
+   "status": "ok",
+   "time": 0.003279,
+   "output": "{{a[n] -> 2^n*C[1] + 2^n*n*C[2]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H14",
+  "cat": "cc-hom",
+  "input": "RSolve[{a[n + 2] - 4 a[n + 1] + 4 a[n] == 0, a[0] == 1, a[1] == 3}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.021363000152632594,
+   "output": "{{a[n] -> 2^(-1 + n)*(2 + n)}}"
+  },
+  "reference": {
+   "id": "H14",
+   "status": "ok",
+   "time": 0.004982,
+   "output": "{{a[n] -> 2^(-1 + n)*(2 + n)}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H15",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 3] - 3 a[n + 2] + 3 a[n + 1] - a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.008673000149428844,
+   "output": "{{a[n] -> C[1] + n*C[2] + n^2*C[3]}}"
+  },
+  "reference": {
+   "id": "H15",
+   "status": "ok",
+   "time": 0.004555,
+   "output": "{{a[n] -> C[1] + n*C[2] + n^2*C[3]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H16",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 3] - 6 a[n + 2] + 11 a[n + 1] - 6 a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.013061000034213066,
+   "output": "{{a[n] -> C[1] + 2^n*C[2] + 3^n*C[3]}}"
+  },
+  "reference": {
+   "id": "H16",
+   "status": "ok",
+   "time": 0.006467,
+   "output": "{{a[n] -> C[1] + 2^n*C[2] + 3^n*C[3]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H17",
+  "cat": "cc-hom",
+  "input": "RSolve[{a[n + 3] - 6 a[n + 2] + 11 a[n + 1] - 6 a[n] == 0, a[0] == 0, a[1] == 1, a[2] == 5}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.014383000088855624,
+   "output": "{{a[n] -> -2^n + 3^n}}"
+  },
+  "reference": {
+   "id": "H17",
+   "status": "ok",
+   "time": 0.005779,
+   "output": "{{a[n] -> -2^n + 3^n}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H18",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 3] == a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.08093499997630715,
+   "output": "{{a[n] -> C[1] + (-1/2 + (I/2)*Sqrt[3])^n*C[2] + (-1/2 + (-1/2*I)*Sqrt[3])^n*C[3]}}"
+  },
+  "reference": {
+   "id": "H18",
+   "status": "ok",
+   "time": 0.005376,
+   "output": "{{a[n] -> C[1] + (-1/2 + (I/2)*Sqrt[3])^n*C[2] + (-1/2 - (I/2)*Sqrt[3])^n*C[3]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H19",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 4] == a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.011907000094652176,
+   "output": "{{a[n] -> C[1] + I^n*C[2] + (-1)^n*C[3] + (-I)^n*C[4]}}"
+  },
+  "reference": {
+   "id": "H19",
+   "status": "ok",
+   "time": 0.003099,
+   "output": "{{a[n] -> C[1] + I^n*C[2] + (-1)^n*C[3] + (-I)^n*C[4]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H20",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 4] == -a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.01181399985216558,
+   "output": "{{a[n] -> ((1 + I)/Sqrt[2])^n*C[1] + ((-1 + I)/Sqrt[2])^n*C[2] + ((-1 - I)/Sqrt[2])^n*C[3] + ((1 - I)/Sqrt[2])^n*C[4]}}"
+  },
+  "reference": {
+   "id": "H20",
+   "status": "ok",
+   "time": 0.006717,
+   "output": "{{a[n] -> ((1 + I)^n*C[1])/2^(n/2) + ((-1 + I)^n*C[2])/2^(n/2) + ((-1 - I)^n*C[3])/2^(n/2) + ((1 - I)^n*C[4])/2^(n/2)}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "H21",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 2] - a[n + 1] - 3 a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.0926590000744909,
+   "output": "{{a[n] -> (1/2 - Sqrt[13]/2)^n*C[1] + (1/2 + Sqrt[13]/2)^n*C[2]}}"
+  },
+  "reference": {
+   "id": "H21",
+   "status": "ok",
+   "time": 0.007275,
+   "output": "{{a[n] -> (1/2 - Sqrt[13]/2)^n*C[1] + (1/2 + Sqrt[13]/2)^n*C[2]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H22",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 2] == 2 a[n + 1] + a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.020304000005126,
+   "output": "{{a[n] -> (1 - Sqrt[2])^n*C[1] + (1 + Sqrt[2])^n*C[2]}}"
+  },
+  "reference": {
+   "id": "H22",
+   "status": "ok",
+   "time": 0.003846,
+   "output": "{{a[n] -> (1 - Sqrt[2])^n*C[1] + (1 + Sqrt[2])^n*C[2]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H23",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 3] - a[n + 1] - a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.16436599986627698,
+   "output": "{{a[n] -> C[1]*Root[-1 - #1 + #1^3 &, 1]^n + C[2]*Root[-1 - #1 + #1^3 &, 2]^n + C[3]*Root[-1 - #1 + #1^3 &, 3]^n}}"
+  },
+  "reference": {
+   "id": "H23",
+   "status": "ok",
+   "time": 0.005213,
+   "output": "{{a[n] -> C[1]*Root[-1 - #1 + #1^3 & , 1, 0]^n + C[2]*Root[-1 - #1 + #1^3 & , 2, 0]^n + C[3]*Root[-1 - #1 + #1^3 & , 3, 0]^n}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "H24",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 2] == x a[n + 1] - a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.09096299996599555,
+   "output": "{{a[n] -> ((x - Sqrt[-4 + x^2])^n*C[1])/2^n + ((x + Sqrt[-4 + x^2])^n*C[2])/2^n}}"
+  },
+  "reference": {
+   "id": "H24",
+   "status": "ok",
+   "time": 0.00505,
+   "output": "{{a[n] -> ((x - Sqrt[-4 + x^2])^n*C[1])/2^n + ((x + Sqrt[-4 + x^2])^n*C[2])/2^n}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H25",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 2] - (p + q) a[n + 1] + p q a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.015202000038698316,
+   "output": "{{a[n] -> p^n*C[1] + q^n*C[2]}}"
+  },
+  "reference": {
+   "id": "H25",
+   "status": "ok",
+   "time": 0.003957,
+   "output": "{{a[n] -> q^n*C[1] + p^n*C[2]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "H26",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n] == 6 a[n - 1] - 9 a[n - 2], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.014677999773994088,
+   "output": "{{a[n] -> 3^n*C[1] + 3^n*n*C[2]}}"
+  },
+  "reference": {
+   "id": "H26",
+   "status": "ok",
+   "time": 0.003615,
+   "output": "{{a[n] -> 3^n*C[1] + 3^n*n*C[2]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H27",
+  "cat": "cc-hom",
+  "input": "RSolve[{a[n] == 6 a[n - 1] - 9 a[n - 2], a[0] == 1, a[1] == 6}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.017578000202775,
+   "output": "{{a[n] -> 3^n*(1 + n)}}"
+  },
+  "reference": {
+   "id": "H27",
+   "status": "ok",
+   "time": 0.003849,
+   "output": "{{a[n] -> 3^n*(1 + n)}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H28",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 4] - 2 a[n + 2] + a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.012975000077858567,
+   "output": "{{a[n] -> (-1)^n*C[1] + (-1)^n*n*C[2] + C[3] + n*C[4]}}"
+  },
+  "reference": {
+   "id": "H28",
+   "status": "ok",
+   "time": 0.003718,
+   "output": "{{a[n] -> (-1)^n*C[1] + (-1)^n*n*C[2] + C[3] + n*C[4]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H29",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 2] + a[n + 1] + a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.0871949999127537,
+   "output": "{{a[n] -> (-(-1)^(1/3))^n*C[1] + (-1)^((2*n)/3)*C[2]}}"
+  },
+  "reference": {
+   "id": "H29",
+   "status": "ok",
+   "time": 0.003928,
+   "output": "{{a[n] -> (-1/2 - (I/2)*Sqrt[3])^n*C[1] + (-1/2 + (I/2)*Sqrt[3])^n*C[2]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "H30",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 3] - 7 a[n + 1] + 6 a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.013787999982014298,
+   "output": "{{a[n] -> (-3)^n*C[1] + C[2] + 2^n*C[3]}}"
+  },
+  "reference": {
+   "id": "H30",
+   "status": "ok",
+   "time": 0.003193,
+   "output": "{{a[n] -> (-3)^n*C[1] + C[2] + 2^n*C[3]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H31",
+  "cat": "cc-hom",
+  "input": "RSolve[{a[n + 2] == a[n + 1] + 6 a[n], a[0] == a[1] == 1}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.0228110000025481,
+   "output": "{{a[n] -> ((-1)^n*2^(1 + n) + 3^(1 + n))/5}}"
+  },
+  "reference": {
+   "id": "H31",
+   "status": "ok",
+   "time": 0.003822,
+   "output": "{{a[n] -> ((-1)^n*2^(1 + n) + 3^(1 + n))/5}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H32",
+  "cat": "cc-hom",
+  "input": "RSolve[2 a[n + 2] - 3 a[n + 1] + a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.0167539999820292,
+   "output": "{{a[n] -> C[1]/2^n + C[2]}}"
+  },
+  "reference": {
+   "id": "H32",
+   "status": "ok",
+   "time": 0.00302,
+   "output": "{{a[n] -> C[1]/2^n + C[2]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H33",
+  "cat": "cc-hom",
+  "input": "RSolve[{4 a[n + 2] - 4 a[n + 1] + a[n] == 0, a[0] == 1, a[1] == 1}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.024908999912440777,
+   "output": "{{a[n] -> (1 + n)/2^n}}"
+  },
+  "reference": {
+   "id": "H33",
+   "status": "ok",
+   "time": 0.004157,
+   "output": "{{a[n] -> (1 + n)/2^n}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H34",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 2] - 2 c a[n + 1] + c^2 a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.014743000036105514,
+   "output": "{{a[n] -> c^n*C[1] + c^n*n*C[2]}}"
+  },
+  "reference": {
+   "id": "H34",
+   "status": "ok",
+   "time": 0.003871,
+   "output": "{{a[n] -> c^n*C[1] + c^n*n*C[2]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H35",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 3] - 2 a[n + 2] - a[n + 1] + 2 a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.014568999875336885,
+   "output": "{{a[n] -> (-1)^n*C[1] + C[2] + 2^n*C[3]}}"
+  },
+  "reference": {
+   "id": "H35",
+   "status": "ok",
+   "time": 0.003293,
+   "output": "{{a[n] -> (-1)^n*C[1] + C[2] + 2^n*C[3]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H36",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 2] == 2 a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.02476499998010695,
+   "output": "{{a[n] -> 2^(n/2)*C[1] + (-Sqrt[2])^n*C[2]}}"
+  },
+  "reference": {
+   "id": "H36",
+   "status": "ok",
+   "time": 0.003638,
+   "output": "{{a[n] -> 2^(n/2)*C[1] + (-1)^n*2^(n/2)*C[2]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "H37",
+  "cat": "cc-hom",
+  "input": "RSolve[{a[n + 2] + 9 a[n] == 0, a[0] == 1, a[1] == 0}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.018069999990984797,
+   "output": "{{a[n] -> ((-3*I)^n + (3*I)^n)/2}}"
+  },
+  "reference": {
+   "id": "H37",
+   "status": "ok",
+   "time": 0.003513,
+   "output": "{{a[n] -> ((-3*I)^n + (3*I)^n)/2}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "H38",
+  "cat": "cc-hom",
+  "input": "RSolve[a[n + 4] - 5 a[n + 2] + 4 a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.014783999882638454,
+   "output": "{{a[n] -> (-2)^n*C[1] + (-1)^n*C[2] + C[3] + 2^n*C[4]}}"
+  },
+  "reference": {
+   "id": "H38",
+   "status": "ok",
+   "time": 0.00351,
+   "output": "{{a[n] -> (-2)^n*C[1] + (-1)^n*C[2] + C[3] + 2^n*C[4]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "N01",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 1] == 2 a[n] + 1, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.034333000192418694,
+   "output": "{{a[n] -> -1 + 2^n + 2^(-1 + n)*C[1]}}"
+  },
+  "reference": {
+   "id": "N01",
+   "status": "ok",
+   "time": 0.088697,
+   "output": "{{a[n] -> -1 + 2^n + 2^(-1 + n)*C[1]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "N02",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 1] - 2 a[n] == n, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.03574100020341575,
+   "output": "{{a[n] -> -1 + 2^n - n + 2^(-1 + n)*C[1]}}"
+  },
+  "reference": {
+   "id": "N02",
+   "status": "ok",
+   "time": 0.032737,
+   "output": "{{a[n] -> -1 + 2^n - n + 2^(-1 + n)*C[1]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "N03",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 1] - 2 a[n] == 2^n, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.027525000041350722,
+   "output": "{{a[n] -> 2^(-1 + n)*(n + C[1])}}"
+  },
+  "reference": {
+   "id": "N03",
+   "status": "ok",
+   "time": 0.010211,
+   "output": "{{a[n] -> 2^(-1 + n)*n + 2^(-1 + n)*C[1]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "N04",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 1] - a[n] == n, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.013198999920859933,
+   "output": "{{a[n] -> ((-1 + n)*n)/2 + C[1]}}"
+  },
+  "reference": {
+   "id": "N04",
+   "status": "ok",
+   "time": 0.010849,
+   "output": "{{a[n] -> ((-1 + n)*n)/2 + C[1]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "N05",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 1] - a[n] == n^3, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.013192000100389123,
+   "output": "{{a[n] -> ((-1 + n)^2*n^2)/4 + C[1]}}"
+  },
+  "reference": {
+   "id": "N05",
+   "status": "ok",
+   "time": 0.014765,
+   "output": "{{a[n] -> ((-1 + n)*n*(-n + n^2))/4 + C[1]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "N06",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 1] - a[n] == n 2^n, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.022956999950110912,
+   "output": "{{a[n] -> 2 + 2^n*(-2 + n) + C[1]}}"
+  },
+  "reference": {
+   "id": "N06",
+   "status": "ok",
+   "time": 0.03292,
+   "output": "{{a[n] -> 2 - 2^(1 + n) + 2^n*n + C[1]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "N07",
+  "cat": "cc-inh",
+  "input": "RSolve[{a[n + 1] - a[n] == 2 n + 1, a[0] == 0}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.013374999864026904,
+   "output": "{{a[n] -> n^2}}"
+  },
+  "reference": {
+   "id": "N07",
+   "status": "ok",
+   "time": 0.014596,
+   "output": "{{a[n] -> n^2}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "N08",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 1] - 3 a[n] == 5^n, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.049469999969005585,
+   "output": "{{a[n] -> 5^n/2 + 3^n*(-1/2 + C[1]/3)}}"
+  },
+  "reference": {
+   "id": "N08",
+   "status": "ok",
+   "time": 0.032965,
+   "output": "{{a[n] -> (-3^n + 5^n)/2 + 3^(-1 + n)*C[1]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "N09",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 2] - 5 a[n + 1] + 6 a[n] == n^2, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.016515000024810433,
+   "output": "{{a[n] -> 5/2 + (3*n)/2 + n^2/2 + 2^n*C[1] + 3^n*C[2]}}"
+  },
+  "reference": {
+   "id": "N09",
+   "status": "ok",
+   "time": 0.004653,
+   "output": "{{a[n] -> (5 + 3*n + n^2)/2 + 2^n*C[1] + 3^n*C[2]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "N10",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 2] - 5 a[n + 1] + 6 a[n] == 3^n, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.015024000080302358,
+   "output": "{{a[n] -> 3^(-1 + n)*n + 2^n*C[1] + 3^n*C[2]}}"
+  },
+  "reference": {
+   "id": "N10",
+   "status": "ok",
+   "time": 0.059059,
+   "output": "{{a[n] -> 3^(-1 + n)*(-3 + n) + 2^n*C[1] + 3^n*C[2]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "N11",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 2] - 5 a[n + 1] + 6 a[n] == 4^n, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.044538000132888556,
+   "output": "{{a[n] -> 2^(-1 + 2*n) + 2^n*C[1] + 3^n*C[2]}}"
+  },
+  "reference": {
+   "id": "N11",
+   "status": "ok",
+   "time": 0.007993,
+   "output": "{{a[n] -> 2^(-1 + 2*n) + 2^n*C[1] + 3^n*C[2]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "N12",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 2] - 4 a[n + 1] + 4 a[n] == 2^n, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.016934999963268638,
+   "output": "{{a[n] -> 2^(-3 + n)*n^2 + 2^n*C[1] + 2^n*n*C[2]}}"
+  },
+  "reference": {
+   "id": "N12",
+   "status": "ok",
+   "time": 0.02746,
+   "output": "{{a[n] -> 2^(-3 + n)*(-1 + n)*n + 2^n*C[1] + 2^n*n*C[2]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "N13",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 2] - 2 a[n + 1] + a[n] == 1, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.014876000117510557,
+   "output": "{{a[n] -> n^2/2 + C[1] + n*C[2]}}"
+  },
+  "reference": {
+   "id": "N13",
+   "status": "ok",
+   "time": 0.003296,
+   "output": "{{a[n] -> n^2/2 + C[1] + n*C[2]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "N14",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 2] - 2 a[n + 1] + a[n] == n, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.013803000096231699,
+   "output": "{{a[n] -> -1/2*n^2 + n^3/6 + C[1] + n*C[2]}}"
+  },
+  "reference": {
+   "id": "N14",
+   "status": "ok",
+   "time": 0.003848,
+   "output": "{{a[n] -> ((-3 + n)*n^2)/6 + C[1] + n*C[2]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "N15",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 2] + a[n] == Cos[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.17759699979797006,
+   "output": "{{a[n] -> I^n*C[1] + (-I)^n*C[2] + (Cos[2 - n] + Cos[n])/(2 + 2*Cos[2])}}"
+  },
+  "reference": {
+   "id": "N15",
+   "status": "ok",
+   "time": 0.028571,
+   "output": "{{a[n] -> I^n*C[1] + (-I)^n*C[2] + (Cos[n] + Sin[n]*Tan[1])/2}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "N16",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 1] - a[n] == Sin[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 1.3491579999681562,
+   "output": "{{a[n] -> C[1] + (-Sin[1] + Sin[1 - n] + Sin[n])/(-2 + 2*Cos[1])}}"
+  },
+  "reference": {
+   "id": "N16",
+   "status": "ok",
+   "time": 0.081962,
+   "output": "{{a[n] -> C[1] + (Cot[1/2] - Cos[n]*Cot[1/2] - Sin[n])/2}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "N17",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 2] - a[n] == n, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.011083999881520867,
+   "output": "{{a[n] -> -1/2*n + n^2/4 + C[1] + (-1)^n*C[2]}}"
+  },
+  "reference": {
+   "id": "N17",
+   "status": "ok",
+   "time": 0.003094,
+   "output": "{{a[n] -> ((-2 + n)*n)/4 + C[1] + (-1)^n*C[2]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "N18",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 2] - a[n + 1] - 2 a[n] == 2^n n, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.02391300001181662,
+   "output": "{{a[n] -> 2^n*((-7*n)/36 + n^2/12) + (-1)^n*C[1] + 2^n*C[2]}}"
+  },
+  "reference": {
+   "id": "N18",
+   "status": "ok",
+   "time": 0.075959,
+   "output": "{{a[n] -> (2^(-2 + n)*(8*(-1)^n - 21*(-1)^n*n + 9*(-1)^n*n^2))/(27*(-1)^n) + (-1)^n*C[1] + 2^n*C[2]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "N19",
+  "cat": "cc-inh",
+  "input": "RSolve[{a[n + 2] - 3 a[n + 1] + 2 a[n] == 1, a[0] == 0, a[1] == 0}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.016093000071123242,
+   "output": "{{a[n] -> -1 + 2^n - n}}"
+  },
+  "reference": {
+   "id": "N19",
+   "status": "ok",
+   "time": 0.004945,
+   "output": "{{a[n] -> -1 + 2^n - n}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "N20",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n] == 2 a[n - 1] + 3^n, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.03942000004462898,
+   "output": "{{a[n] -> 3^(1 + n) + 2^n*(-3 + C[1]/2)}}"
+  },
+  "reference": {
+   "id": "N20",
+   "status": "ok",
+   "time": 0.035069,
+   "output": "{{a[n] -> 3*(-2^n + 3^n) + 2^(-1 + n)*C[1]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "N21",
+  "cat": "cc-inh",
+  "input": "RSolve[{a[n] == 4 a[n - 1] - 4 a[n - 2] + n 2^n, a[0] == 0, a[1] == 0}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.03511199983768165,
+   "output": "{{a[n] -> (2^(-1 + n)*(-1 + n)*n*(4 + n))/3}}"
+  },
+  "reference": {
+   "id": "N21",
+   "status": "ok",
+   "time": 0.033925,
+   "output": "{{a[n] -> (2^(-1 + n)*n*(-4 + 3*n + n^2))/3}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "N22",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 1] == a[n] + (-1)^n, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.026488000061362982,
+   "output": "{{a[n] -> 1/2 - (-1)^n/2 + C[1]}}"
+  },
+  "reference": {
+   "id": "N22",
+   "status": "ok",
+   "time": 0.019308,
+   "output": "{{a[n] -> (1 - (-1)^n)/2 + C[1]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "N23",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 2] + a[n + 1] - 6 a[n] == 5, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.02976100007072091,
+   "output": "{{a[n] -> -5/4 + (-3)^n*C[1] + 2^n*C[2]}}"
+  },
+  "reference": {
+   "id": "N23",
+   "status": "ok",
+   "time": 0.003183,
+   "output": "{{a[n] -> -5/4 + (-3)^n*C[1] + 2^n*C[2]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "N24",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 2] - 3 a[n + 1] + 2 a[n] == 3^n + n, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.018198000034317374,
+   "output": "{{a[n] -> 3^n/2 - n/2 - n^2/2 + C[1] + 2^n*C[2]}}"
+  },
+  "reference": {
+   "id": "N24",
+   "status": "ok",
+   "time": 0.720821,
+   "output": "{{a[n] -> (-2 + 3^n - n - n^2)/2 + C[1] + 2^n*C[2]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "N25",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 1] - 2 a[n] == Cos[Pi n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.061482000164687634,
+   "output": "{{a[n] -> (-(-1)^n + 2^n)/3 + 2^(-1 + n)*C[1]}}"
+  },
+  "reference": {
+   "id": "N25",
+   "status": "ok",
+   "time": 0.097507,
+   "output": "{{a[n] -> (-(-1)^n + 2^n)/3 + 2^(-1 + n)*C[1]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "N26",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 1] + a[n] == n (-1)^n, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.028814000077545643,
+   "output": "{{a[n] -> ((-1)^n*(-((-1 + n)*n) - 2*C[1]))/2}}"
+  },
+  "reference": {
+   "id": "N26",
+   "status": "ok",
+   "time": 0.016181,
+   "output": "{{a[n] -> ((-1)^(-1 + n)*(-1 + n)*n)/2 + (-1)^(-1 + n)*C[1]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "N27",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 3] - a[n] == 1, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.13773400010541081,
+   "output": "{{a[n] -> n/3 + C[1] + (-1/2 + (I/2)*Sqrt[3])^n*C[2] + (-1/2 + (-1/2*I)*Sqrt[3])^n*C[3]}}"
+  },
+  "reference": {
+   "id": "N27",
+   "status": "ok",
+   "time": 0.004937,
+   "output": "{{a[n] -> n/3 + C[1] + (-1/2 + (I/2)*Sqrt[3])^n*C[2] + (-1/2 - (I/2)*Sqrt[3])^n*C[3]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "N28",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 2] + 4 a[n] == Sin[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.3502289999742061,
+   "output": "{{a[n] -> (2*I)^n*C[1] + (-2*I)^n*C[2] + (Sin[-2 + n] + 4*Sin[n])/(17 + 8*Cos[2])}}"
+  },
+  "reference": {
+   "id": "N28",
+   "status": "ok",
+   "time": 0.032808,
+   "output": "{{a[n] -> (2*I)^n*C[1] + (-2*I)^n*C[2] - (Sin[2 - n] - 4*Sin[n])/(17 + 8*Cos[2])}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "N29",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 1] - a[n] == n^2 + 2^n, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.024401000002399087,
+   "output": "{{a[n] -> -1 + 2^n + ((-1 + n)*n*(-1 + 2*n))/6 + C[1]}}"
+  },
+  "reference": {
+   "id": "N29",
+   "status": "ok",
+   "time": 0.123025,
+   "output": "{{a[n] -> (-6 + 3*2^(1 + n) + n - 3*n^2 + 2*n^3)/6 + C[1]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "N30",
+  "cat": "cc-inh",
+  "input": "RSolve[{a[n + 1] == 3 a[n] - 2, a[0] == 5}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.04378700000233948,
+   "output": "{{a[n] -> 1 + 4*3^n}}"
+  },
+  "reference": {
+   "id": "N30",
+   "status": "ok",
+   "time": 0.026042,
+   "output": "{{a[n] -> 1 + 4*3^n}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "N31",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 1] - b a[n] == c, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.04326900001615286,
+   "output": "{{a[n] -> ((-1 + b^n)*c)/(-1 + b) + b^(-1 + n)*C[1]}}"
+  },
+  "reference": {
+   "id": "N31",
+   "status": "ok",
+   "time": 0.031855,
+   "output": "{{a[n] -> -(((1 - b^n)*c)/(-1 + b)) + b^(-1 + n)*C[1]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "N32",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 2] - a[n + 1] - a[n] == 1, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.055096999974921346,
+   "output": "{{a[n] -> -1 + C[1]*Fibonacci[n] + C[2]*LucasL[n]}}"
+  },
+  "reference": {
+   "id": "N32",
+   "status": "ok",
+   "time": 0.003009,
+   "output": "{{a[n] -> -1 + C[1]*Fibonacci[n] + C[2]*LucasL[n]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "N33",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 1] - 2 a[n] == n^2 3^n, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.08894799998961389,
+   "output": "{{a[n] -> 3^n*(15 - 6*n + n^2) + 2^n*(-15 + C[1]/2)}}"
+  },
+  "reference": {
+   "id": "N33",
+   "status": "ok",
+   "time": 0.048961,
+   "output": "{{a[n] -> -15*2^n + 5*3^(1 + n) - 2*3^(1 + n)*n + 3^n*n^2 + 2^(-1 + n)*C[1]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "N34",
+  "cat": "cc-inh",
+  "input": "RSolve[a[n + 2] + a[n] == Cos[Pi n/2], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.06664200010709465,
+   "output": "{{a[n] -> I^n*C[1] + (-I)^n*C[2] - (n*Cos[(n*Pi)/2])/2}}"
+  },
+  "reference": {
+   "id": "N34",
+   "status": "differenceroot",
+   "time": 3.352627,
+   "output": "{{a[n] -> I^n*C[1] + (-I)^n*C[2] + (-(I^n*Floor[(-3 + n)/4]) - I^n*Floor[(-1 + n)/4] + I*(-I)^n*DifferenceRoot[Function[{\\[FormalY], \\[FormalN]}, {\\[FormalY][\\[FormalN]] - \\[FormalY][1 + \\[FormalN]] - \\[FormalY][4 + \\[FormalN]] + \\[FormalY][5 + \\[FormalN]] == 0, \\[FormalY][0] == 0, \\[FormalY][1] == 0, \\[FormalY][2] == I, \\[FormalY][3] == I, \\[FormalY][4] == 2*I}]][1 + n])/2}}"
+  },
+  "cls": "REF-FAIL",
+  "note": "differenceroot"
+ },
+ {
+  "id": "C01",
+  "cat": "classic",
+  "input": "RSolve[{f[n + 2] == f[n + 1] + f[n], f[0] == 0, f[1] == 1}, f[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.02966899983584881,
+   "output": "{{f[n] -> Fibonacci[n]}}"
+  },
+  "reference": {
+   "id": "C01",
+   "status": "ok",
+   "time": 0.003257,
+   "output": "{{f[n] -> Fibonacci[n]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "C02",
+  "cat": "classic",
+  "input": "RSolve[{f[n + 2] == f[n + 1] + f[n], f[1] == 1, f[2] == 1}, f[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.02901099994778633,
+   "output": "{{f[n] -> Fibonacci[n]}}"
+  },
+  "reference": {
+   "id": "C02",
+   "status": "ok",
+   "time": 0.003049,
+   "output": "{{f[n] -> Fibonacci[n]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "C03",
+  "cat": "classic",
+  "input": "RSolve[f[n + 2] == f[n + 1] + f[n], f, n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.07620799983851612,
+   "output": "{{f -> Function[{n}, C[1]*Fibonacci[n] + C[2]*LucasL[n]]}}"
+  },
+  "reference": {
+   "id": "C03",
+   "status": "ok",
+   "time": 0.002156,
+   "output": "{{f -> Function[{n}, C[1]*Fibonacci[n] + C[2]*LucasL[n]]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "C04",
+  "cat": "classic",
+  "input": "RSolve[{l[n + 2] == l[n + 1] + l[n], l[0] == 2, l[1] == 1}, l[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.02186099998652935,
+   "output": "{{l[n] -> LucasL[n]}}"
+  },
+  "reference": {
+   "id": "C04",
+   "status": "ok",
+   "time": 0.002925,
+   "output": "{{l[n] -> LucasL[n]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "C05",
+  "cat": "classic",
+  "input": "RSolve[{p[n + 2] == 2 p[n + 1] + p[n], p[0] == 0, p[1] == 1}, p[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.04131000000052154,
+   "output": "{{p[n] -> (-(1 - Sqrt[2])^n + (1 + Sqrt[2])^n)/(2*Sqrt[2])}}"
+  },
+  "reference": {
+   "id": "C05",
+   "status": "ok",
+   "time": 0.00565,
+   "output": "{{p[n] -> -1/2*((1 - Sqrt[2])^n - (1 + Sqrt[2])^n)/Sqrt[2]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "C06",
+  "cat": "classic",
+  "input": "RSolve[{j[n + 2] == j[n + 1] + 2 j[n], j[0] == 0, j[1] == 1}, j[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.027088999981060624,
+   "output": "{{j[n] -> (-(-1)^n + 2^n)/3}}"
+  },
+  "reference": {
+   "id": "C06",
+   "status": "ok",
+   "time": 0.003966,
+   "output": "{{j[n] -> (-(-1)^n + 2^n)/3}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "C07",
+  "cat": "classic",
+  "input": "RSolve[{t[n] == 2 t[n - 1] + 1, t[0] == 0}, t[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.035549000138416886,
+   "output": "{{t[n] -> -1 + 2^n}}"
+  },
+  "reference": {
+   "id": "C07",
+   "status": "ok",
+   "time": 0.02495,
+   "output": "{{t[n] -> -1 + 2^n}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "C08",
+  "cat": "classic",
+  "input": "RSolve[{t[n + 3] == t[n + 2] + t[n + 1] + t[n], t[0] == 0, t[1] == 0, t[2] == 1}, t[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.21396500011906028,
+   "output": "{{t[n] -> Root[-1 - #1 - #1^2 + #1^3 &, 1]^n*Root[-1 + 4*#1 + 44*#1^3 &, 1] + Root[-1 - #1 - #1^2 + #1^3 &, 2]^n*Root[-1 + 4*#1 + 44*#1^3 &, 2] + Root[-1 - #1 - #1^2 + #1^3 &, 3]^n*Root[-1 + 4*#1 + 44*#1^3 &, 3]}}"
+  },
+  "reference": {
+   "id": "C08",
+   "status": "ok",
+   "time": 1.260039,
+   "output": "{{t[n] -> Root[-1 - #1 - #1^2 + #1^3 & , 1, 0]^n*Root[-1 + 4*#1 + 44*#1^3 & , 1, 0] + Root[-1 - #1 - #1^2 + #1^3 & , 2, 0]^n*Root[-1 + 4*#1 + 44*#1^3 & , 2, 0] + Root[-1 - #1 - #1^2 + #1^3 & , 3, 0]^n*Root[-1 + 4*#1 + 44*#1^3 & , 3, 0]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "C09",
+  "cat": "classic",
+  "input": "RSolve[{p[n + 3] == p[n + 1] + p[n], p[0] == p[1] == p[2] == 1}, p[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.1596379999537021,
+   "output": "{{p[n] -> Root[-1 - #1 + #1^3 &, 1]^n*Root[-1 + 6*#1 - 23*#1^2 + 23*#1^3 &, 1] + Root[-1 - #1 + #1^3 &, 3]^n*Root[-1 + 6*#1 - 23*#1^2 + 23*#1^3 &, 2] + Root[-1 - #1 + #1^3 &, 2]^n*Root[-1 + 6*#1 - 23*#1^2 + 23*#1^3 &, 3]}}"
+  },
+  "reference": {
+   "id": "C09",
+   "status": "ok",
+   "time": 1.554195,
+   "output": "{{p[n] -> Root[-1 - #1 + #1^3 & , 1, 0]^n*Root[-1 + 6*#1 - 23*#1^2 + 23*#1^3 & , 1, 0] + Root[-1 - #1 + #1^3 & , 3, 0]^n*Root[-1 + 6*#1 - 23*#1^2 + 23*#1^3 & , 2, 0] + Root[-1 - #1 + #1^3 & , 2, 0]^n*Root[-1 + 6*#1 - 23*#1^2 + 23*#1^3 & , 3, 0]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "C10",
+  "cat": "classic",
+  "input": "RSolve[{p[n + 3] == p[n + 1] + p[n], p[0] == 3, p[1] == 0, p[2] == 2}, p[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.13025299995206296,
+   "output": "{{p[n] -> Root[-1 - #1 + #1^3 &, 1]^n + Root[-1 - #1 + #1^3 &, 2]^n + Root[-1 - #1 + #1^3 &, 3]^n}}"
+  },
+  "reference": {
+   "id": "C10",
+   "status": "ok",
+   "time": 0.037648,
+   "output": "{{p[n] -> Root[-1 - #1 + #1^3 & , 1, 0]^n + Root[-1 - #1 + #1^3 & , 2, 0]^n + Root[-1 - #1 + #1^3 & , 3, 0]^n}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "C11",
+  "cat": "classic",
+  "input": "RSolve[{c[n + 1] == (4 n + 2)/(n + 2) c[n], c[0] == 1}, c[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.11228100000880659,
+   "output": "{{c[n] -> (4^n*Pochhammer[2 + n, -3/2])/Sqrt[Pi]}}"
+  },
+  "reference": {
+   "id": "C11",
+   "status": "ok",
+   "time": 0.043521,
+   "output": "{{c[n] -> (4^(-1 + n)*Pochhammer[3/2, -1 + n])/Pochhammer[3, -1 + n]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "C12",
+  "cat": "classic",
+  "input": "RSolve[{d[n] == n d[n - 1] + (-1)^n, d[0] == 1}, d[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.09885000018402934,
+   "output": "{{d[n] -> Gamma[1 + n, -1]/E}}"
+  },
+  "reference": {
+   "id": "C12",
+   "status": "ok",
+   "time": 0.336332,
+   "output": "{{d[n] -> Gamma[1 + n, -1]/E}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "C13",
+  "cat": "classic",
+  "input": "RSolve[{d[n] == (n - 1) (d[n - 1] + d[n - 2]), d[0] == 1, d[1] == 0}, d[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.09405199997127056,
+   "output": "{{d[n] -> Gamma[1 + n, -1]/E}}"
+  },
+  "reference": {
+   "id": "C13",
+   "status": "ok",
+   "time": 0.404713,
+   "output": "{{d[n] -> Gamma[1 + n, -1]/E}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "C14",
+  "cat": "classic",
+  "input": "RSolve[{l[n] == l[n - 1] + n, l[0] == 1}, l[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.01579799992032349,
+   "output": "{{l[n] -> (2 + n + n^2)/2}}"
+  },
+  "reference": {
+   "id": "C14",
+   "status": "ok",
+   "time": 0.015485,
+   "output": "{{l[n] -> (2 + n + n^2)/2}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "C15",
+  "cat": "classic",
+  "input": "RSolve[{q[n] == q[n - 1] + 2 n - 1, q[0] == 0}, q[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.01834800001233816,
+   "output": "{{q[n] -> n^2}}"
+  },
+  "reference": {
+   "id": "C15",
+   "status": "ok",
+   "time": 0.017153,
+   "output": "{{q[n] -> n^2}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "C16",
+  "cat": "classic",
+  "input": "RSolve[{s[n] == s[n - 1] + n^2, s[0] == 0}, s[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.02090600016526878,
+   "output": "{{s[n] -> (n*(1 + n)*(1 + 2*n))/6}}"
+  },
+  "reference": {
+   "id": "C16",
+   "status": "ok",
+   "time": 0.016551,
+   "output": "{{s[n] -> ((1 + n)*(n + 2*n^2))/6}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "C17",
+  "cat": "classic",
+  "input": "RSolve[{f[n] == n f[n - 1], f[0] == 1}, f[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.0215100001078099,
+   "output": "{{f[n] -> Gamma[1 + n]}}"
+  },
+  "reference": {
+   "id": "C17",
+   "status": "ok",
+   "time": 0.011604,
+   "output": "{{f[n] -> Pochhammer[1, n]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "C18",
+  "cat": "classic",
+  "input": "RSolve[{h[n] == h[n - 1] + 1/n, h[1] == 1}, h[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.025834999978542328,
+   "output": "{{h[n] -> HarmonicNumber[n]}}"
+  },
+  "reference": {
+   "id": "C18",
+   "status": "ok",
+   "time": 0.019533,
+   "output": "{{h[n] -> EulerGamma + PolyGamma[0, 1 + n]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "C19",
+  "cat": "classic",
+  "input": "RSolve[{a[n + 2] == 3 a[n + 1] - 2 a[n], a[0] == 0, a[1] == 1}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.015494999941438437,
+   "output": "{{a[n] -> -1 + 2^n}}"
+  },
+  "reference": {
+   "id": "C19",
+   "status": "ok",
+   "time": 0.006005,
+   "output": "{{a[n] -> -1 + 2^n}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "C20",
+  "cat": "classic",
+  "input": "RSolve[{a[n] == 2 a[n - 1] + 1, a[1] == 1}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.03038899996317923,
+   "output": "{{a[n] -> -1 + 2^n}}"
+  },
+  "reference": {
+   "id": "C20",
+   "status": "ok",
+   "time": 0.027574,
+   "output": "{{a[n] -> -1 + 2^n}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "C21",
+  "cat": "classic",
+  "input": "RSolve[{y[n + 2] - y[n + 1] - 2 y[n] == 0, y[0] == 1, y[1] == 2}, y[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.011572000104933977,
+   "output": "{{y[n] -> 2^n}}"
+  },
+  "reference": {
+   "id": "C21",
+   "status": "ok",
+   "time": 0.004664,
+   "output": "{{y[n] -> 2^n}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "C22",
+  "cat": "classic",
+  "input": "RSolve[{u[n + 2] == 4 u[n + 1] - u[n], u[0] == 1, u[1] == 2}, u[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.033589000115171075,
+   "output": "{{u[n] -> ((2 - Sqrt[3])^n + (2 + Sqrt[3])^n)/2}}"
+  },
+  "reference": {
+   "id": "C22",
+   "status": "ok",
+   "time": 0.006295,
+   "output": "{{u[n] -> ((2 - Sqrt[3])^n + (2 + Sqrt[3])^n)/2}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "C23",
+  "cat": "classic",
+  "input": "RSolve[{w[n + 1] == 2 w[n] + n, w[0] == 1}, w[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.033460000064224005,
+   "output": "{{w[n] -> -1 + 2^(1 + n) - n}}"
+  },
+  "reference": {
+   "id": "C23",
+   "status": "ok",
+   "time": 0.036233,
+   "output": "{{w[n] -> -1 + 2^(1 + n) - n}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "C24",
+  "cat": "classic",
+  "input": "RSolve[{x[n + 1] == x[n]/(1 + x[n]), x[0] == 1}, x[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.01497299992479384,
+   "output": "{{x[n] -> (1 + n)^(-1)}}"
+  },
+  "reference": {
+   "id": "C24",
+   "status": "ok",
+   "time": 0.01102,
+   "output": "{{x[n] -> (1 + n)^(-1)}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "C25",
+  "cat": "classic",
+  "input": "RSolve[{g[n] == 3 g[n - 1] + 2^n, g[0] == 1}, g[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.04844400007277727,
+   "output": "{{g[n] -> -2^(1 + n) + 3^(1 + n)}}"
+  },
+  "reference": {
+   "id": "C25",
+   "status": "ok",
+   "time": 0.038236,
+   "output": "{{g[n] -> -2^(1 + n) + 3^(1 + n)}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "C26",
+  "cat": "classic",
+  "input": "RSolve[{a[n + 1] == (n + 1) a[n] + 1, a[0] == 1}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.07375400001183152,
+   "output": "{{a[n] -> E*Gamma[1 + n, 1]}}"
+  },
+  "reference": {
+   "id": "C26",
+   "status": "ok",
+   "time": 0.126695,
+   "output": "{{a[n] -> E*Gamma[1 + n, 1]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "C27",
+  "cat": "classic",
+  "input": "RSolve[{a[n + 2] == 6 a[n + 1] - 9 a[n], a[0] == 1, a[1] == 3}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.014888000208884478,
+   "output": "{{a[n] -> 3^n}}"
+  },
+  "reference": {
+   "id": "C27",
+   "status": "ok",
+   "time": 0.006029,
+   "output": "{{a[n] -> 3^n}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "C28",
+  "cat": "classic",
+  "input": "RSolve[{y[n + 1] == 1.5 y[n], y[0] == 2}, y[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.03552899998612702,
+   "output": "{{y[n] -> 3.0*1.5^(-1.0 + n)}}"
+  },
+  "reference": {
+   "id": "C28",
+   "status": "ok",
+   "time": 0.011239,
+   "output": "{{y[n] -> 2./0.6666666666666666^(1.*n)}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "C29",
+  "cat": "classic",
+  "input": "RSolve[{m[n + 1] == 2 m[n] + 1, m[1] == 1}, m, n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.03359300014562905,
+   "output": "{{m -> Function[{n}, -1 + 2^n]}}"
+  },
+  "reference": {
+   "id": "C29",
+   "status": "ok",
+   "time": 0.025634,
+   "output": "{{m -> Function[{n}, -1 + 2^n]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "C30",
+  "cat": "classic",
+  "input": "RSolveValue[{f[n + 2] == f[n + 1] + f[n], f[0] == 0, f[1] == 1}, f[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.028793999925255775,
+   "output": "Fibonacci[n]"
+  },
+  "reference": {
+   "id": "C30",
+   "status": "ok",
+   "time": 0.017956,
+   "output": "Fibonacci[n]"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "V01",
+  "cat": "var1",
+  "input": "RSolve[a[n + 1] == (n + 1) a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.051310000009834766,
+   "output": "{{a[n] -> C[1]*Gamma[1 + n]}}"
+  },
+  "reference": {
+   "id": "V01",
+   "status": "ok",
+   "time": 0.008938,
+   "output": "{{a[n] -> C[1]*Pochhammer[1, n]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "V02",
+  "cat": "var1",
+  "input": "RSolve[a[n + 1] == n a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.04260799987241626,
+   "output": "{{a[n] -> C[1]*Factorial[-1 + n]}}"
+  },
+  "reference": {
+   "id": "V02",
+   "status": "ok",
+   "time": 0.008799,
+   "output": "{{a[n] -> C[1]*Pochhammer[1, -1 + n]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "V03",
+  "cat": "var1",
+  "input": "RSolve[a[n + 1] == (n + 2)/(n + 1) a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.012890000129118562,
+   "output": "{{a[n] -> ((1 + n)*C[1])/2}}"
+  },
+  "reference": {
+   "id": "V03",
+   "status": "ok",
+   "time": 0.012223,
+   "output": "{{a[n] -> (1 + n)*C[1]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "V04",
+  "cat": "var1",
+  "input": "RSolve[(n + 1) a[n + 1] == 2 (2 n + 1) a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.11252099997363985,
+   "output": "{{a[n] -> (4^(-1 + n)*C[1]*Pochhammer[3/2, -1 + n])/Pochhammer[2, -1 + n]}}"
+  },
+  "reference": {
+   "id": "V04",
+   "status": "ok",
+   "time": 0.029025,
+   "output": "{{a[n] -> (4^(-1 + n)*C[1]*Pochhammer[3/2, -1 + n])/Pochhammer[2, -1 + n]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "V05",
+  "cat": "var1",
+  "input": "RSolve[a[n + 1] == a[n] + 1/(n + 1), a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.09013100014999509,
+   "output": "{{a[n] -> C[1] + HarmonicNumber[n]}}"
+  },
+  "reference": {
+   "id": "V05",
+   "status": "ok",
+   "time": 0.016082,
+   "output": "{{a[n] -> EulerGamma + C[1] + PolyGamma[0, 1 + n]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "V06",
+  "cat": "var1",
+  "input": "RSolve[a[n + 1] == a[n] + 1/(n + 1)!, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.09707899997010827,
+   "output": "{{a[n] -> -1 + C[1] + (E*Gamma[1 + n, 1])/Gamma[1 + n]}}"
+  },
+  "reference": {
+   "id": "V06",
+   "status": "ok",
+   "time": 0.111969,
+   "output": "{{a[n] -> -1 + C[1] + (E*Gamma[1 + n, 1])/Gamma[1 + n]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "V07",
+  "cat": "var1",
+  "input": "RSolve[a[n + 1] == a[n] + 1/((n + 1) (n + 2)), a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.01413699984550476,
+   "output": "{{a[n] -> n/(1 + n) + C[1]}}"
+  },
+  "reference": {
+   "id": "V07",
+   "status": "ok",
+   "time": 0.027326,
+   "output": "{{a[n] -> n/(1 + n) + C[1]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "V08",
+  "cat": "var1",
+  "input": "RSolve[{a[n + 1] == (n + 1) a[n] + 1, a[0] == 1}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.05192699981853366,
+   "output": "{{a[n] -> E*Gamma[1 + n, 1]}}"
+  },
+  "reference": {
+   "id": "V08",
+   "status": "ok",
+   "time": 0.09761,
+   "output": "{{a[n] -> E*Gamma[1 + n, 1]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "V09",
+  "cat": "var1",
+  "input": "RSolve[a[n + 1] == 2 (n + 1) a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.0475830000359565,
+   "output": "{{a[n] -> 2^(-1 + n)*C[1]*Gamma[1 + n]}}"
+  },
+  "reference": {
+   "id": "V09",
+   "status": "ok",
+   "time": 0.014143,
+   "output": "{{a[n] -> 2^n*C[1]*Pochhammer[1, n]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "V10",
+  "cat": "var1",
+  "input": "RSolve[a[n + 1] == (n + 1)^2 a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.17742800014093518,
+   "output": "{{a[n] -> C[1]*Gamma[1 + n]^2}}"
+  },
+  "reference": {
+   "id": "V10",
+   "status": "ok",
+   "time": 0.010485,
+   "output": "{{a[n] -> C[1]*Pochhammer[1, n]^2}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "V11",
+  "cat": "var1",
+  "input": "RSolve[a[n + 1] == a[n]/(n + 1), a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.20869200001470745,
+   "output": "{{a[n] -> C[1]/Gamma[1 + n]}}"
+  },
+  "reference": {
+   "id": "V11",
+   "status": "ok",
+   "time": 0.016082,
+   "output": "{{a[n] -> C[1]/Pochhammer[2, -1 + n]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "V12",
+  "cat": "var1",
+  "input": "RSolve[{a[n + 1] == (n + 1) a[n] + (n + 1)!, a[0] == 0}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.06812399998307228,
+   "output": "{{a[n] -> n*Factorial[n]}}"
+  },
+  "reference": {
+   "id": "V12",
+   "status": "ok",
+   "time": 0.0118,
+   "output": "{{a[n] -> n*Pochhammer[1, n]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "V13",
+  "cat": "var1",
+  "input": "RSolve[a[n + 1] == a[n] + n!, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.04367200005799532,
+   "output": "{{a[n] -> C[1] + Sum[Factorial[K[1]], {K[1], 0, -1 + n}]}}"
+  },
+  "reference": {
+   "id": "V13",
+   "status": "ok",
+   "time": 0.106782,
+   "output": "{{a[n] -> C[1] - Subfactorial[-1] + (-1)^n*n!*Subfactorial[-1 - n]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "V14",
+  "cat": "var1",
+  "input": "RSolve[a[n + 1] == (n + 3) a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.04844400007277727,
+   "output": "{{a[n] -> C[1]*Pochhammer[4, -1 + n]}}"
+  },
+  "reference": {
+   "id": "V14",
+   "status": "ok",
+   "time": 0.007997,
+   "output": "{{a[n] -> C[1]*Pochhammer[1, 2 + n]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "V15",
+  "cat": "var1",
+  "input": "RSolve[n a[n] == (n - 2) a[n - 1] + 2, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.03115799999795854,
+   "output": "{{a[n] -> 1 + (2*C[1])/((-1 + n)*n)}}"
+  },
+  "reference": {
+   "id": "V15",
+   "status": "ok",
+   "time": 0.02207,
+   "output": "{{a[n] -> 1 + (2*C[1])/((-1 + n)*n)}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "V16",
+  "cat": "var1",
+  "input": "RSolve[a[n + 1] == (2 n + 1) a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.07478399993851781,
+   "output": "{{a[n] -> 2^(-1 + n)*C[1]*Pochhammer[3/2, -1 + n]}}"
+  },
+  "reference": {
+   "id": "V16",
+   "status": "ok",
+   "time": 0.010834,
+   "output": "{{a[n] -> 2^(-1 + n)*C[1]*Pochhammer[3/2, -1 + n]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "V17",
+  "cat": "var1",
+  "input": "RSolve[a[n + 1] == a[n] + 1/(n^2 + 1), a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.3863069999497384,
+   "output": "{{a[n] -> C[1] + (-1/2*I)*(-PolyGamma[0, -I] + PolyGamma[0, -I + n]) + (I/2)*(-PolyGamma[0, I] + PolyGamma[0, I + n])}}"
+  },
+  "reference": {
+   "id": "V17",
+   "status": "ok",
+   "time": 0.032203,
+   "output": "{{a[n] -> C[1] + (I/2)*(PolyGamma[0, -I] - PolyGamma[0, I] - PolyGamma[0, -I + n] + PolyGamma[0, I + n])}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "V18",
+  "cat": "var1",
+  "input": "RSolve[{a[n + 1] == (n + 1)/(n + 3) a[n], a[0] == 1}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.01692399987950921,
+   "output": "{{a[n] -> 2/(2 + 3*n + n^2)}}"
+  },
+  "reference": {
+   "id": "V18",
+   "status": "ok",
+   "time": 0.010971,
+   "output": "{{a[n] -> 2/((1 + n)*(2 + n))}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "V19",
+  "cat": "var1",
+  "input": "RSolve[a[n + 1] == 2^n a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.033170999959111214,
+   "output": "{{a[n] -> 2^(((-1 + n)*n)/2)*C[1]}}"
+  },
+  "reference": {
+   "id": "V19",
+   "status": "ok",
+   "time": 0.034326,
+   "output": "{{a[n] -> 2^(((-1 + n)*n)/2)*C[1]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "V20",
+  "cat": "var1",
+  "input": "RSolve[a[n + 1] == a[n] + 1/(n + 1)^2, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.38105199998244643,
+   "output": "{{a[n] -> C[1] + HarmonicNumber[n, 2]}}"
+  },
+  "reference": {
+   "id": "V20",
+   "status": "ok",
+   "time": 0.017798,
+   "output": "{{a[n] -> Pi^2/6 + C[1] - PolyGamma[1, 1 + n]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "V21",
+  "cat": "var1",
+  "input": "RSolve[{a[n] == a[n - 1] + n 2^n, a[0] == 0}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.04016899992711842,
+   "output": "{{a[n] -> 2 + 2^n*(-2 + 2*n)}}"
+  },
+  "reference": {
+   "id": "V21",
+   "status": "ok",
+   "time": 0.038187,
+   "output": "{{a[n] -> 2*(1 - 2^n + 2^n*n)}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "V22",
+  "cat": "var1",
+  "input": "RSolve[a[n + 1] == (n + 1) a[n] + n, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.09653099998831749,
+   "output": "{{a[n] -> -1 + (1 + C[1])*Gamma[1 + n]}}"
+  },
+  "reference": {
+   "id": "V22",
+   "status": "ok",
+   "time": 0.059478,
+   "output": "{{a[n] -> C[1]*Pochhammer[1, n] + ((-1 - n + (1 + n)!)*Pochhammer[1, n])/(1 + n)!}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "V23",
+  "cat": "var1",
+  "input": "RSolve[(n + 1) a[n + 1] - n a[n] == 1, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.014974000165238976,
+   "output": "{{a[n] -> (n + C[1])/n}}"
+  },
+  "reference": {
+   "id": "V23",
+   "status": "ok",
+   "time": 0.014484,
+   "output": "{{a[n] -> 1 + C[1]/n}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "V24",
+  "cat": "var1",
+  "input": "RSolve[a[n + 1] == x/(n + 1) a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.07117099990136921,
+   "output": "{{a[n] -> (x^(-1 + n)*C[1])/Gamma[1 + n]}}"
+  },
+  "reference": {
+   "id": "V24",
+   "status": "ok",
+   "time": 0.022576,
+   "output": "{{a[n] -> (x^(-1 + n)*C[1])/Pochhammer[2, -1 + n]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "V25",
+  "cat": "var1",
+  "input": "RSolve[{(n + 2) a[n + 1] == n a[n], a[1] == 1}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.015679000178352,
+   "output": "{{a[n] -> 2/(n + n^2)}}"
+  },
+  "reference": {
+   "id": "V25",
+   "status": "ok",
+   "time": 0.011342,
+   "output": "{{a[n] -> 2/(n*(1 + n))}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "V26",
+  "cat": "var1",
+  "input": "RSolve[a[n + 1] == a[n] + Binomial[n, 2], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.014208999928086996,
+   "output": "{{a[n] -> ((-2 + n)*(-1 + n)*n)/6 + C[1]}}"
+  },
+  "reference": {
+   "id": "V26",
+   "status": "ok",
+   "time": 0.018204,
+   "output": "{{a[n] -> (n*(2 - 3*n + n^2))/6 + C[1]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "P01",
+  "cat": "poly",
+  "input": "RSolve[(n + 2) a[n + 2] - (2 n + 3) a[n + 1] + (n + 1) a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.044062000000849366,
+   "output": "{{a[n] -> C[1] + C[2]*HarmonicNumber[n]}}"
+  },
+  "reference": {
+   "id": "P01",
+   "status": "ok",
+   "time": 0.022918,
+   "output": "{{a[n] -> C[1] + C[2]*(EulerGamma + PolyGamma[0, 1 + n])}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "P02",
+  "cat": "poly",
+  "input": "RSolve[a[n + 2] - (n + 1) (a[n + 1] + a[n]) == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.16531500010751188,
+   "output": "{{a[n] -> C[1]*Gamma[1 + n] + C[2]*(Gamma[1 + n] - Gamma[1 + n, -1]/E)}}"
+  },
+  "reference": {
+   "id": "P02",
+   "status": "ok",
+   "time": 0.372722,
+   "output": "{{a[n] -> C[1]*n! + (2*C[2]*n!*(-E + Gamma[1 + n, -1]/Gamma[1 + n]))/E}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "P03",
+  "cat": "poly",
+  "input": "RSolve[a[n] == (n - 1) (a[n - 1] + a[n - 2]), a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.18145400006324053,
+   "output": "{{a[n] -> C[1]*Gamma[1 + n] + C[2]*(Gamma[1 + n] - Gamma[1 + n, -1]/E)}}"
+  },
+  "reference": {
+   "id": "P03",
+   "status": "ok",
+   "time": 0.398687,
+   "output": "{{a[n] -> C[1]*n! + (2*C[2]*n!*(-E + Gamma[1 + n, -1]/Gamma[1 + n]))/E}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "P04",
+  "cat": "poly",
+  "input": "RSolve[a[n + 2] - (n + 2) a[n + 1] + (n + 1) a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.07222500001080334,
+   "output": "{{a[n] -> C[1] + C[2]*Sum[Factorial[K[1]], {K[1], 0, -1 + n}]}}"
+  },
+  "reference": {
+   "id": "P04",
+   "status": "ok",
+   "time": 0.105665,
+   "output": "{{a[n] -> C[1] + C[2]*(-Subfactorial[-1] + (-1)^n*n!*Subfactorial[-1 - n])}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "P05",
+  "cat": "poly",
+  "input": "RSolve[a[n + 2] - 3 (n + 1) a[n + 1] + 2 n (n + 1) a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.30150899989530444,
+   "output": "{{a[n] -> C[1]*Gamma[n] + 2^n*C[2]*Gamma[n]}}"
+  },
+  "reference": {
+   "id": "P05",
+   "status": "ok",
+   "time": 0.015595,
+   "output": "{{a[n] -> C[1]*LegendreP[0, n, 3, 3/Sqrt[5]] + C[2]*LegendreQ[0, n, 3, 3/Sqrt[5]]}}"
+  },
+  "cls": "DIFFERENT-BUT-CORRECT",
+  "note": "another family"
+ },
+ {
+  "id": "P06",
+  "cat": "poly",
+  "input": "RSolve[(n + 1) a[n + 2] - (3 n + 4) a[n + 1] + 2 (n + 1) a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "unevaluated",
+   "time": 0.06237900000996888,
+   "output": "RSolve[2*(1 + n)*a[n] - (4 + 3*n)*a[1 + n] + (1 + n)*a[2 + n] == 0, a[n], n]"
+  },
+  "reference": {
+   "id": "P06",
+   "status": "ok",
+   "time": 0.149824,
+   "output": "{{a[n] -> 2^n*n*C[1] + C[2]*(-4 + 2^(1 + n)*n + 2*n*LerchPhi[1/2, 1, 1 + n] - 2^(1 + n)*n*(-1 + 2*Log[2]))}}"
+  },
+  "cls": "UNEVALUATED",
+  "note": ""
+ },
+ {
+  "id": "P07",
+  "cat": "poly",
+  "input": "RSolve[a[n + 2] - 2 n a[n + 1] + (n^2 - 1) a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "unevaluated",
+   "time": 0.009851000038906932,
+   "output": "RSolve[(-1 + n^2)*a[n] - 2*n*a[1 + n] + a[2 + n] == 0, a[n], n]"
+  },
+  "reference": {
+   "id": "P07",
+   "status": "differenceroot",
+   "time": 0.044551,
+   "output": "{{a[n] -> DifferenceRoot[Function[{\\[FormalY], \\[FormalN]}, {(-1 + \\[FormalN]^2)*\\[FormalY][\\[FormalN]] - 2*\\[FormalN]*\\[FormalY][1 + \\[FormalN]] + \\[FormalY][2 + \\[FormalN]] == 0, \\[FormalY][0] == C[1], \\[FormalY][1] == C[2]}]][n]}}"
+  },
+  "cls": "REF-FAIL",
+  "note": "both decline a closed form (reference: DifferenceRoot)"
+ },
+ {
+  "id": "P08",
+  "cat": "poly",
+  "input": "RSolve[(n + 3) a[n + 2] - (2 n + 5) a[n + 1] + (n + 2) a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.04746200004592538,
+   "output": "{{a[n] -> C[1] + 2*C[2]*(-1 + HarmonicNumber[1 + n])}}"
+  },
+  "reference": {
+   "id": "P08",
+   "status": "ok",
+   "time": 0.023559,
+   "output": "{{a[n] -> C[1] + C[2]*(-1 + EulerGamma + PolyGamma[0, 2 + n])}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "P09",
+  "cat": "poly",
+  "input": "RSolve[a[n + 2] - (2 n + 3) a[n + 1] + (n + 1)^2 a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.39245799998752773,
+   "output": "{{a[n] -> C[1]*Gamma[1 + n] + C[2]*Gamma[1 + n]*HarmonicNumber[n]}}"
+  },
+  "reference": {
+   "id": "P09",
+   "status": "ok",
+   "time": 0.127102,
+   "output": "{{a[n] -> C[1]*n! + C[2]*n!*(EulerGamma + PolyGamma[0, 1 + n])}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "P10",
+  "cat": "poly",
+  "input": "RSolve[n a[n + 2] - (n + 1) a[n + 1] + a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.3781700001563877,
+   "output": "{{a[n] -> C[1] + (E*C[2]*Gamma[-1 + n, 1])/Gamma[-1 + n]}}"
+  },
+  "reference": {
+   "id": "P10",
+   "status": "ok",
+   "time": 0.125999,
+   "output": "{{a[n] -> C[1] + (E*C[2]*Gamma[-1 + n, 1])/Gamma[-1 + n]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "P11",
+  "cat": "poly",
+  "input": "RSolve[(n + 2) a[n + 2] - (n + 3) a[n + 1] + a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.7281780000776052,
+   "output": "{{a[n] -> C[1] + C[2]*(-1 + (E*Gamma[1 + n, 1])/Gamma[1 + n])}}"
+  },
+  "reference": {
+   "id": "P11",
+   "status": "ok",
+   "time": 0.190332,
+   "output": "{{a[n] -> C[1] + C[2]*(-2 + (2*E*Gamma[1 + n, 1])/Gamma[1 + n])}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "P12",
+  "cat": "poly",
+  "input": "RSolve[a[n + 2] - (n + 3) a[n + 1] + (n + 2) a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.049233000027015805,
+   "output": "{{a[n] -> C[1] + C[2]*Sum[Pochhammer[2, K[1]], {K[1], 0, -1 + n}]}}"
+  },
+  "reference": {
+   "id": "P12",
+   "status": "ok",
+   "time": 0.127557,
+   "output": "{{a[n] -> C[1] + C[2]*(Subfactorial[-2] - (-1)^n*Gamma[2 + n]*Subfactorial[-2 - n])}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "P13",
+  "cat": "poly",
+  "input": "RSolve[(n + 1) (n + 2) a[n + 2] - 3 (n + 1) a[n + 1] + 2 a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.4427010000217706,
+   "output": "{{a[n] -> C[1]/Gamma[1 + n] + (2^n*C[2])/Gamma[1 + n]}}"
+  },
+  "reference": {
+   "id": "P13",
+   "status": "ok",
+   "time": 0.092367,
+   "output": "{{a[n] -> (2*C[1])/n! + (2^n*C[2])/n!}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "P14",
+  "cat": "poly",
+  "input": "RSolve[{(n + 2) a[n + 2] - (2 n + 3) a[n + 1] + (n + 1) a[n] == 0, a[0] == 0, a[1] == 1}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.03971099993214011,
+   "output": "{{a[n] -> HarmonicNumber[n]}}"
+  },
+  "reference": {
+   "id": "P14",
+   "status": "ok",
+   "time": 0.028988,
+   "output": "{{a[n] -> EulerGamma + PolyGamma[0, 1 + n]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "P15",
+  "cat": "poly",
+  "input": "RSolve[a[n + 2] - (n + 1) a[n + 1] - (n + 1) a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 1.3918649998959154,
+   "output": "{{a[n] -> C[1]*Gamma[1 + n] + C[2]*(Gamma[1 + n] - Gamma[1 + n, -1]/E)}}"
+  },
+  "reference": {
+   "id": "P15",
+   "status": "ok",
+   "time": 0.358849,
+   "output": "{{a[n] -> C[1]*n! + (2*C[2]*n!*(-E + Gamma[1 + n, -1]/Gamma[1 + n]))/E}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "P16",
+  "cat": "poly",
+  "input": "RSolve[2 (n + 1) a[n + 1] - (n + 2) a[n + 2] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.07891799998469651,
+   "output": "{{a[n] -> (2^(-1 + n)*C[1])/n}}"
+  },
+  "reference": {
+   "id": "P16",
+   "status": "ok",
+   "time": 0.030526,
+   "output": "{{a[n] -> (2^(-1 + n)*C[1])/n}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "P17",
+  "cat": "poly",
+  "input": "RSolve[(n + 2) a[n + 2] - (n + 1) a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.17119799996726215,
+   "output": "{{a[n] -> (C[1]*Gamma[(1 + n)/2])/(Sqrt[Pi]*Gamma[(2 + n)/2]) + ((-1)^n*C[2]*Gamma[(1 + n)/2])/(Sqrt[Pi]*Gamma[(2 + n)/2])}}"
+  },
+  "reference": {
+   "id": "P17",
+   "status": "ok",
+   "time": 0.059498,
+   "output": "{{a[n] -> (C[1]*Gamma[(1 + n)/2])/(Sqrt[Pi]*Gamma[(2 + n)/2]) + ((-1)^n*C[2]*Gamma[(1 + n)/2])/(Sqrt[Pi]*Gamma[(2 + n)/2])}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "P18",
+  "cat": "poly",
+  "input": "RSolve[a[n + 2] - 4 a[n + 1] + 4 a[n] == 2^n/(n + 1), a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.10800500004552305,
+   "output": "{{a[n] -> 2^n*C[1] + 2^n*n*C[2] + 2^(-2 + n)*n*(-1 + HarmonicNumber[n])}}"
+  },
+  "reference": {
+   "id": "P18",
+   "status": "ok",
+   "time": 0.029825,
+   "output": "{{a[n] -> 2^n*C[1] + 2^n*n*C[2] + 2^(-2 + n)*n*(-1 + PolyGamma[0, 1 + n])}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "P19",
+  "cat": "poly",
+  "input": "RSolve[a[n + 2] - (n + 2) a[n + 1] + n a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.1070399999152869,
+   "output": "{{a[n] -> C[1]*Gamma[n] + E*C[2]*Gamma[n, 1]}}"
+  },
+  "reference": {
+   "id": "P19",
+   "status": "ok",
+   "time": 0.160551,
+   "output": "{{a[n] -> C[2]*Pochhammer[1, -1 + n] + (E*C[1]*Gamma[n, 1]*Pochhammer[1, -1 + n])/Gamma[n]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "P20",
+  "cat": "poly",
+  "input": "RSolve[(n + 1) a[n + 2] - (2 n + 3) a[n + 1] + (n + 2) a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.025689000030979514,
+   "output": "{{a[n] -> n*(1 + n)*C[1] + (3*(-1 + n)*(2 + n)*C[2])/2}}"
+  },
+  "reference": {
+   "id": "P20",
+   "status": "ok",
+   "time": 0.024514,
+   "output": "{{a[n] -> C[1] - ((-1 - n)*n*C[2])/2}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "P21",
+  "cat": "poly",
+  "input": "RSolve[a[n + 2] == (n + 1) a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.4164570001885295,
+   "output": "{{a[n] -> (2^(n/2)*C[1]*Gamma[(1 + n)/2])/Sqrt[Pi] + ((-1)^n*2^(n/2)*C[2]*Gamma[(1 + n)/2])/Sqrt[Pi]}}"
+  },
+  "reference": {
+   "id": "P21",
+   "status": "ok",
+   "time": 0.012827,
+   "output": "{{a[n] -> (2^(n/2)*C[1]*Gamma[(1 + n)/2])/Sqrt[Pi] + ((-1)^n*2^(n/2)*C[2]*Gamma[(1 + n)/2])/Sqrt[Pi]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "P22",
+  "cat": "poly",
+  "input": "RSolve[a[n + 2] - a[n + 1] - (n + 1) a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "unevaluated",
+   "time": 0.008818999864161015,
+   "output": "RSolve[-((1 + n)*a[n]) - a[1 + n] + a[2 + n] == 0, a[n], n]"
+  },
+  "reference": {
+   "id": "P22",
+   "status": "differenceroot",
+   "time": 0.018544,
+   "output": "{{a[n] -> DifferenceRoot[Function[{\\[FormalY], \\[FormalN]}, {(-1 - \\[FormalN])*\\[FormalY][\\[FormalN]] - \\[FormalY][1 + \\[FormalN]] + \\[FormalY][2 + \\[FormalN]] == 0, \\[FormalY][0] == C[1], \\[FormalY][1] == C[2]}]][n]}}"
+  },
+  "cls": "REF-FAIL",
+  "note": "both decline a closed form (reference: DifferenceRoot)"
+ },
+ {
+  "id": "S01",
+  "cat": "sys",
+  "input": "RSolve[{a[n + 1] == a[n] + b[n], b[n + 1] == a[n]}, {a, b}, n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.48063600016757846,
+   "output": "{{a -> Function[{n}, (2^(-1 - n)*((1 - Sqrt[5])^n*(5 - Sqrt[5]) + (1 + Sqrt[5])^n*(5 + Sqrt[5]))*C[1])/5 + ((-(1 - Sqrt[5])^n + (1 + Sqrt[5])^n)*C[2])/(2^n*Sqrt[5])], b -> Function[{n}, ((-(1 - Sqrt[5])^n + (1 + Sqrt[5])^n)*C[1])/(2^n*Sqrt[5]) + (2^(-1 - n)*((5 - Sqrt[5])*(1 + Sqrt[5])^n + (1 - Sqrt[5])^n*(5 + Sqrt[5]))*C[2])/5]}}"
+  },
+  "reference": {
+   "id": "S01",
+   "status": "ok",
+   "time": 1.366442,
+   "output": "{{a -> Function[{n}, -1/5*(2^(-1 - n)*(-5*(1 - Sqrt[5])^n + Sqrt[5]*(1 - Sqrt[5])^n - 5*(1 + Sqrt[5])^n - Sqrt[5]*(1 + Sqrt[5])^n)*C[1]) - ((((1 - Sqrt[5])/2)^n - ((1 + Sqrt[5])/2)^n)*C[2])/Sqrt[5]], b -> Function[{n}, -(((((1 - Sqrt[5])/2)^n - ((1 + Sqrt[5])/2)^n)*C[1])/Sqrt[5]) + (2^(-1 - n)*((1 - Sqrt[5])^n + Sqrt[5]*(1 - Sqrt[5])^n - (1 + Sqrt[5])^n + Sqrt[5]*(1 + Sqrt[5])^n)*C[2])/Sqrt[5]]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "S02",
+  "cat": "sys",
+  "input": "RSolve[{a[n + 1] == 2 a[n] + b[n], b[n + 1] == a[n] + 2 b[n], a[0] == 1, b[0] == 0}, {a[n], b[n]}, n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.028594000032171607,
+   "output": "{{a[n] -> (1 + 3^n)/2, b[n] -> (-1 + 3^n)/2}}"
+  },
+  "reference": {
+   "id": "S02",
+   "status": "ok",
+   "time": 0.110439,
+   "output": "{{a[n] -> (1 + 3^n)/2, b[n] -> (-1 + 3^n)/2}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "S03",
+  "cat": "sys",
+  "input": "RSolve[{x[n + 1] == y[n], y[n + 1] == -x[n]}, {x, y}, n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.05665499996393919,
+   "output": "{{x -> Function[{n}, (((-I)^n + I^n)*C[1])/2 + ((I/2)*(-I)^n + (-1/2*I)*I^n)*C[2]], y -> Function[{n}, ((-1/2*I)*(-I)^n + (I/2)*I^n)*C[1] + (((-I)^n + I^n)*C[2])/2]}}"
+  },
+  "reference": {
+   "id": "S03",
+   "status": "ok",
+   "time": 0.206593,
+   "output": "{{x -> Function[{n}, ((1 + (-1)^n)*C[1])/(2*E^((I/2)*n*Pi)) - ((I/2)*(-1 + (-1)^n)*C[2])/E^((I/2)*n*Pi)], y -> Function[{n}, ((I/2)*(-1 + (-1)^n)*C[1])/E^((I/2)*n*Pi) + ((1 + (-1)^n)*C[2])/(2*E^((I/2)*n*Pi))]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "S04",
+  "cat": "sys",
+  "input": "RSolve[{x[n + 1] == 3 x[n] - y[n], y[n + 1] == x[n] + y[n], x[0] == 1, y[0] == 1}, {x[n], y[n]}, n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.05008700001053512,
+   "output": "{{x[n] -> 2^n, y[n] -> 2^n}}"
+  },
+  "reference": {
+   "id": "S04",
+   "status": "ok",
+   "time": 0.124536,
+   "output": "{{x[n] -> 2^n, y[n] -> 2^n}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "S05",
+  "cat": "sys",
+  "input": "RSolve[{a[n + 1] == 4 a[n] - 2 b[n], b[n + 1] == a[n] + b[n]}, {a[n], b[n]}, n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.038397000171244144,
+   "output": "{{a[n] -> (-2^n + 2*3^n)*C[1] + (2^(1 + n) - 2*3^n)*C[2], b[n] -> (-2^n + 3^n)*C[1] + (2^(1 + n) - 3^n)*C[2]}}"
+  },
+  "reference": {
+   "id": "S05",
+   "status": "ok",
+   "time": 0.1592,
+   "output": "{{a[n] -> (-2^n + 2*3^n)*C[1] + 2*(2^n - 3^n)*C[2], b[n] -> (-2^n + 3^n)*C[1] + (2^(1 + n) - 3^n)*C[2]}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "S06",
+  "cat": "sys",
+  "input": "RSolve[{a[n + 1] == a[n] + 2 b[n], b[n + 1] == 3 a[n] + 2 b[n], a[0] == 1, b[0] == 2}, {a[n], b[n]}, n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.05915099987760186,
+   "output": "{{a[n] -> (-(-1)^n + 3*2^(1 + 2*n))/5, b[n] -> ((-1)^n + 9*4^n)/5}}"
+  },
+  "reference": {
+   "id": "S06",
+   "status": "ok",
+   "time": 0.205533,
+   "output": "{{a[n] -> (-(-1)^n + 3*2^(1 + 2*n))/5, b[n] -> ((-1)^n + 9*4^n)/5}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "S07",
+  "cat": "sys",
+  "input": "RSolve[{a[n + 1] == b[n], b[n + 1] == c[n], c[n + 1] == a[n]}, {a[n], b[n], c[n]}, n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 2.227718000067398,
+   "output": "{{a[n] -> ((1 + (-1/2 + (-1/2*I)*Sqrt[3])^n + (-1/2 + (I/2)*Sqrt[3])^n)*C[1])/3 + ((36 + (-1/2 + (I/2)*Sqrt[3])^n*(-18 - (18*I)*Sqrt[3]) + (-1/2 + (-1/2*I)*Sqrt[3])^n*(-18 + (18*I)*Sqrt[3]))*C[2])/108 + ((36 + (-1/2 + (-1/2*I)*Sqrt[3])^n*(-18 - (18*I)*Sqrt[3]) + (-1/2 + (I/2)*Sqrt[3])^n*(-18 + (18*I)*Sqrt[3]))*C[3])/108, b[n] -> ((36 + (-1/2 + (-1/2*I)*Sqrt[3])^n*(-18 - (18*I)*Sqrt[3]) + (-1/2 + (I/2)*Sqrt[3])^n*(-18 + (18*I)*Sqrt[3]))*C[1])/108 + ((1 + (-1/2 + (-1/2*I)*Sqrt[3])^n + (-1/2 + (I/2)*Sqrt[3])^n)*C[2])/3 + ((36 + (-1/2 + (I/2)*Sqrt[3])^n*(-18 - (18*I)*Sqrt[3]) + (-1/2 + (-1/2*I)*Sqrt[3])^n*(-18 + (18*I)*Sqrt[3]))*C[3])/108, c[n] -> ((36 + (-1/2 + (I/2)*Sqrt[3])^n*(-18 - (18*I)*Sqrt[3]) + (-1/2 + (-1/2*I)*Sqrt[3])^n*(-18 + (18*I)*Sqrt[3]))*C[1])/108 + ((36 + (-1/2 + (-1/2*I)*Sqrt[3])^n*(-18 - (18*I)*Sqrt[3]) + (-1/2 + (I/2)*Sqrt[3])^n*(-18 + (18*I)*Sqrt[3]))*C[2])/108 + ((1 + (-1/2 + (-1/2*I)*Sqrt[3])^n + (-1/2 + (I/2)*Sqrt[3])^n)*C[3])/3}}"
+  },
+  "reference": {
+   "id": "S07",
+   "status": "ok",
+   "time": 2.008047,
+   "output": "{{a[n] -> ((-1)^(2/3)*(-1 + E^(((2*I)/3)*(2 + n)*Pi))*(1 + (-1)^(2/3) + (-1)^(2/3)*E^(((2*I)/3)*(2 + n)*Pi))*C[1])/(3*E^(((2*I)/3)*n*Pi)) - ((-1 + (-1)^(1/3) - E^(((2*I)/3)*(1 + n)*Pi))*(-1 + E^(((2*I)/3)*(1 + n)*Pi))*C[2])/(3*E^(((2*I)/3)*n*Pi)) + ((-1 + E^(((2*I)/3)*n*Pi))*(1 + (-1)^(2/3) + (-1)^(2/3)*E^(((2*I)/3)*n*Pi))*C[3])/(3*E^(((2*I)/3)*n*Pi)), b[n] -> ((-1 + E^(((2*I)/3)*n*Pi))*(1 + (-1)^(2/3) + (-1)^(2/3)*E^(((2*I)/3)*n*Pi))*C[1])/(3*E^(((2*I)/3)*n*Pi)) + ((-1)^(2/3)*(-1 + E^(((2*I)/3)*(2 + n)*Pi))*(1 + (-1)^(2/3) + (-1)^(2/3)*E^(((2*I)/3)*(2 + n)*Pi))*C[2])/(3*E^(((2*I)/3)*n*Pi)) - ((-1 + (-1)^(1/3) - E^(((2*I)/3)*(1 + n)*Pi))*(-1 + E^(((2*I)/3)*(1 + n)*Pi))*C[3])/(3*E^(((2*I)/3)*n*Pi)), c[n] -> -1/3*((-1 + (-1)^(1/3) - E^(((2*I)/3)*(1 + n)*Pi))*(-1 + E^(((2*I)/3)*(1 + n)*Pi))*C[1])/E^(((2*I)/3)*n*Pi) + ((-1 + E^(((2*I)/3)*n*Pi))*(1 + (-1)^(2/3) + (-1)^(2/3)*E^(((2*I)/3)*n*Pi))*C[2])/(3*E^(((2*I)/3)*n*Pi)) + ((-1)^(2/3)*(-1 + E^(((2*I)/3)*(2 + n)*Pi))*(1 + (-1)^(2/3) + (-1)^(2/3)*E^(((2*I)/3)*(2 + n)*Pi))*C[3])/(3*E^(((2*I)/3)*n*Pi))}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "S08",
+  "cat": "sys",
+  "input": "RSolve[{a[n + 1] == a[n] + b[n] + 1, b[n + 1] == b[n], a[0] == 0, b[0] == 1}, {a[n], b[n]}, n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.029846999794244766,
+   "output": "{{a[n] -> 2*n, b[n] -> 1}}"
+  },
+  "reference": {
+   "id": "S08",
+   "status": "ok",
+   "time": 0.174095,
+   "output": "{{a[n] -> 2*n, b[n] -> 1}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "S09",
+  "cat": "sys",
+  "input": "RSolve[{a[n + 1] == 2 a[n] + n, b[n + 1] == a[n] - b[n], a[0] == 0, b[0] == 0}, {a[n], b[n]}, n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.045089999912306666,
+   "output": "{{a[n] -> -1 + 2^n - n, b[n] -> (-3 - (-1)^n + 2^(2 + n) - 6*n)/12}}"
+  },
+  "reference": {
+   "id": "S09",
+   "status": "ok",
+   "time": 0.135472,
+   "output": "{{a[n] -> -1 + 2^n - n, b[n] -> (-3 - (-1)^n + 2^(2 + n) - 6*n)/12}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "S10",
+  "cat": "sys",
+  "input": "RSolve[{u[n + 1] == 2 u[n] - v[n], v[n + 1] == -u[n] + 2 v[n], u[0] == 2, v[0] == 0}, {u[n], v[n]}, n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.028108999831601977,
+   "output": "{{u[n] -> 1 + 3^n, v[n] -> 1 - 3^n}}"
+  },
+  "reference": {
+   "id": "S10",
+   "status": "ok",
+   "time": 0.11906,
+   "output": "{{u[n] -> 1 + 3^n, v[n] -> 1 - 3^n}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "S11",
+  "cat": "sys",
+  "input": "RSolve[{a[n + 1] == 5 a[n] + 3 b[n], b[n + 1] == -2 a[n] - b[n]}, {a[n], b[n]}, n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.258390000090003,
+   "output": "{{a[n] -> (((1 - Sqrt[3])*(2 - Sqrt[3])^n + (1 + Sqrt[3])*(2 + Sqrt[3])^n)*C[1])/2 + (Sqrt[3]*(-(2 - Sqrt[3])^n + (2 + Sqrt[3])^n)*C[2])/2, b[n] -> (((2 - Sqrt[3])^n - (2 + Sqrt[3])^n)*C[1])/Sqrt[3] + (((2 - Sqrt[3])^n*(1 + Sqrt[3]) + (1 - Sqrt[3])*(2 + Sqrt[3])^n)*C[2])/2}}"
+  },
+  "reference": {
+   "id": "S11",
+   "status": "ok",
+   "time": 0.993479,
+   "output": "{{a[n] -> ((-3*(2 - Sqrt[3])^n + Sqrt[3]*(2 - Sqrt[3])^n + 3*(2 + Sqrt[3])^n + Sqrt[3]*(2 + Sqrt[3])^n)*C[1])/(2*Sqrt[3]) - (Sqrt[3]*((2 - Sqrt[3])^n - (2 + Sqrt[3])^n)*C[2])/2, b[n] -> (((2 - Sqrt[3])^n - (2 + Sqrt[3])^n)*C[1])/Sqrt[3] + ((3*(2 - Sqrt[3])^n + Sqrt[3]*(2 - Sqrt[3])^n - 3*(2 + Sqrt[3])^n + Sqrt[3]*(2 + Sqrt[3])^n)*C[2])/(2*Sqrt[3])}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "S12",
+  "cat": "sys",
+  "input": "RSolve[{x[n + 1] == x[n] + y[n], y[n + 1] == y[n], x[0] == 0, y[0] == 1}, {x[n], y[n]}, n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.01827099989168346,
+   "output": "{{x[n] -> n, y[n] -> 1}}"
+  },
+  "reference": {
+   "id": "S12",
+   "status": "ok",
+   "time": 0.04051,
+   "output": "{{x[n] -> n, y[n] -> 1}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "S13",
+  "cat": "sys",
+  "input": "RSolve[{a[n + 1] == b[n] + 2^n, b[n + 1] == a[n], a[0] == 0, b[0] == 0}, {a[n], b[n]}, n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.040052999975159764,
+   "output": "{{a[n] -> (-3 - (-1)^n + 2^(2 + n))/6, b[n] -> (-3 + (-1)^n + 2^(1 + n))/6}}"
+  },
+  "reference": {
+   "id": "S13",
+   "status": "ok",
+   "time": 2.375373,
+   "output": "{{a[n] -> (-3 - (-1)^n + (-1)^(2*n)*2^(2 + n))/6, b[n] -> (-3 + (-1)^n + (-1)^(2*n)*2^(1 + n))/6}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "S14",
+  "cat": "sys",
+  "input": "RSolveValue[{a[n + 1] == 2 a[n] + b[n], b[n + 1] == a[n] + 2 b[n], a[0] == 1, b[0] == 0}, {a[n], b[n]}, n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.02856400003656745,
+   "output": "{(1 + 3^n)/2, (-1 + 3^n)/2}"
+  },
+  "reference": {
+   "id": "S14",
+   "status": "ok",
+   "time": 0.187172,
+   "output": "{(1 + 3^n)/2, (-1 + 3^n)/2}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "S15",
+  "cat": "sys",
+  "input": "RSolve[{a[n + 1] == 3 a[n] + b[n], b[n + 1] == -a[n] + b[n], a[0] == 1, b[0] == 0}, {a[n], b[n]}, n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.043355000205338,
+   "output": "{{a[n] -> 2^(-1 + n)*(2 + n), b[n] -> -(2^(-1 + n)*n)}}"
+  },
+  "reference": {
+   "id": "S15",
+   "status": "ok",
+   "time": 0.110248,
+   "output": "{{a[n] -> 2^(-1 + n)*(2 + n), b[n] -> -(2^(-1 + n)*n)}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "L01",
+  "cat": "nonlin",
+  "input": "RSolve[a[n + 1] == a[n]^2, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.009803000139072537,
+   "output": "{{a[n] -> E^(2^n*C[1])}}"
+  },
+  "reference": {
+   "id": "L01",
+   "status": "ok",
+   "time": 0.00965,
+   "output": "{{a[n] -> E^(2^n*C[1])}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "L02",
+  "cat": "nonlin",
+  "input": "RSolve[{a[n + 1] == a[n]^2, a[0] == 2}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.014620000030845404,
+   "output": "{{a[n] -> 2^2^n}}"
+  },
+  "reference": {
+   "id": "L02",
+   "status": "ok",
+   "time": 0.097143,
+   "output": "{{a[n] -> 2^2^n}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "L03",
+  "cat": "nonlin",
+  "input": "RSolve[a[n + 1] == 3 a[n]^2, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.008962000021710992,
+   "output": "{{a[n] -> E^(2^n*C[1])/3}}"
+  },
+  "reference": {
+   "id": "L03",
+   "status": "ok",
+   "time": 0.006595,
+   "output": "{{a[n] -> E^(2^n*C[1])/3}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "L04",
+  "cat": "nonlin",
+  "input": "RSolve[a[n + 1] == a[n]/(1 + a[n]), a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.01634499989449978,
+   "output": "{{a[n] -> (n + C[1])^(-1)}}"
+  },
+  "reference": {
+   "id": "L04",
+   "status": "ok",
+   "time": 0.007375,
+   "output": "{{a[n] -> (n + C[1])^(-1)}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "L05",
+  "cat": "nonlin",
+  "input": "RSolve[a[n + 1] == (2 a[n] + 1)/(a[n] + 2), a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.033177000004798174,
+   "output": "{{a[n] -> 1 - 2/(1 + 3^n*C[1])}}"
+  },
+  "reference": {
+   "id": "L05",
+   "status": "ok",
+   "time": 0.007007,
+   "output": "{{a[n] -> -(((-1/3)^n - 3*(-1)^n*C[1])/((-1/3)^n + 3*(-1)^n*C[1]))}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "L06",
+  "cat": "nonlin",
+  "input": "RSolve[a[n + 1] == 1/(1 + a[n]), a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.08041499997489154,
+   "output": "{{a[n] -> (Fibonacci[-1 + n] + C[1]*LucasL[-1 + n])/(Fibonacci[n] + C[1]*LucasL[n])}}"
+  },
+  "reference": {
+   "id": "L06",
+   "status": "ok",
+   "time": 0.004463,
+   "output": "{{a[n] -> (((1 - Sqrt[5])/2)^n + ((1 + Sqrt[5])/2)^n*C[1])/(((1 - Sqrt[5])/2)^(1 + n) + (2/(1 + Sqrt[5]))^(-1 - n)*C[1])}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "L07",
+  "cat": "nonlin",
+  "input": "RSolve[{a[n + 1] == a[n]^3, a[0] == 2}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.01269000000320375,
+   "output": "{{a[n] -> 2^3^n}}"
+  },
+  "reference": {
+   "id": "L07",
+   "status": "ok",
+   "time": 0.009668,
+   "output": "{{a[n] -> -E^(I*3^n*(Pi - I*Log[2]))}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "L08",
+  "cat": "nonlin",
+  "input": "RSolve[a[n + 1] == a[n]/(2 + a[n]), a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.03974999999627471,
+   "output": "{{a[n] -> (-1 + 2^n + 2^(-1 + n)*C[1])^(-1)}}"
+  },
+  "reference": {
+   "id": "L08",
+   "status": "ok",
+   "time": 0.024736,
+   "output": "{{a[n] -> 2/(-2 + 2^(1 + n) + 2^n*C[1])}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "L09",
+  "cat": "nonlin",
+  "input": "RSolve[{a[n + 1] == 2 a[n]/(1 + a[n]), a[0] == 1/3}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.039797999896109104,
+   "output": "{{a[n] -> 2^n/(2 + 2^n)}}"
+  },
+  "reference": {
+   "id": "L09",
+   "status": "ok",
+   "time": 0.025165,
+   "output": "{{a[n] -> 2^n/(2 + 2^n)}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "L10",
+  "cat": "nonlin",
+  "input": "RSolve[a[n + 1] == Sqrt[a[n]], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.20102000003680587,
+   "output": "{{a[n] -> E^(C[1]/2^n)}}"
+  },
+  "reference": {
+   "id": "L10",
+   "status": "ok",
+   "time": 0.018822,
+   "output": "{{a[n] -> E^(2^(1 - n)*C[1])}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "L11",
+  "cat": "nonlin",
+  "input": "RSolve[a[n + 1] == 1/a[n], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.010122000006958842,
+   "output": "{{a[n] -> E^((-1)^n*C[1])}}"
+  },
+  "reference": {
+   "id": "L11",
+   "status": "ok",
+   "time": 0.005605,
+   "output": "{{a[n] -> ((-1)^n + C[1])/((-1)^(1 + n) + C[1])}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "L12",
+  "cat": "nonlin",
+  "input": "RSolve[a[n + 1] == 2 a[n]^2 - 1, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.043722999980673194,
+   "output": "{{a[n] -> Cos[2^n*C[1]]}}"
+  },
+  "reference": {
+   "id": "L12",
+   "status": "ok",
+   "time": 0.013121,
+   "output": "{{a[n] -> Cos[2^n*C[1]]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "L13",
+  "cat": "nonlin",
+  "input": "RSolve[a[n + 1] a[n] == 1, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.009809999959543347,
+   "output": "{{a[n] -> E^((-1)^n*C[1])}}"
+  },
+  "reference": {
+   "id": "L13",
+   "status": "ok",
+   "time": 0.004583,
+   "output": "{{a[n] -> ((-1)^n + C[1])/((-1)^(1 + n) + C[1])}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "L14",
+  "cat": "nonlin",
+  "input": "RSolve[{a[n + 1] == a[n]^2/2, a[0] == 4}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.01382200000807643,
+   "output": "{{a[n] -> 2^(1 + 2^n)}}"
+  },
+  "reference": {
+   "id": "L14",
+   "status": "ok",
+   "time": 0.011318,
+   "output": "{{a[n] -> 2^(1 + 2^n)}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "O01",
+  "cat": "other",
+  "input": "RSolve[a[q n] == 2 a[n], a[n], n]",
+  "mathilda": {
+   "status": "unevaluated",
+   "time": 0.008333999896422029,
+   "output": "RSolve[a[n*q] == 2*a[n], a[n], n]"
+  },
+  "reference": {
+   "id": "O01",
+   "status": "ok",
+   "time": 0.024349,
+   "output": "{{a[n] -> 2^(-1 + Log[n]/Log[q])*C[1]}}"
+  },
+  "cls": "UNEVALUATED",
+  "note": ""
+ },
+ {
+  "id": "O02",
+  "cat": "other",
+  "input": "RSolve[a[2 n] == a[n] + 1, a[n], n]",
+  "mathilda": {
+   "status": "unevaluated",
+   "time": 0.00546000013127923,
+   "output": "RSolve[a[2*n] == 1 + a[n], a[n], n]"
+  },
+  "reference": {
+   "id": "O02",
+   "status": "ok",
+   "time": 0.126411,
+   "output": "{{a[n] -> C[1] + Log[n]/Log[2]}}"
+  },
+  "cls": "UNEVALUATED",
+  "note": ""
+ },
+ {
+  "id": "O03",
+  "cat": "other",
+  "input": "RSolve[a[n + 1] == a[n] + a[n - 1] + a[n - 2], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.2153410001192242,
+   "output": "{{a[n] -> C[1]*Root[-1 - #1 - #1^2 + #1^3 &, 1]^n + C[2]*Root[-1 - #1 - #1^2 + #1^3 &, 2]^n + C[3]*Root[-1 - #1 - #1^2 + #1^3 &, 3]^n}}"
+  },
+  "reference": {
+   "id": "O03",
+   "status": "ok",
+   "time": 0.004459,
+   "output": "{{a[n] -> C[1]*Root[-1 - #1 - #1^2 + #1^3 & , 1, 0]^n + C[2]*Root[-1 - #1 - #1^2 + #1^3 & , 2, 0]^n + C[3]*Root[-1 - #1 - #1^2 + #1^3 & , 3, 0]^n}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ },
+ {
+  "id": "O04",
+  "cat": "other",
+  "input": "RSolve[a[n + 1] == a[n] + 1/Log[n + 2], a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.017173000145703554,
+   "output": "{{a[n] -> C[1] + Sum[Log[2 + K[1]]^(-1), {K[1], 0, -1 + n}]}}"
+  },
+  "reference": {
+   "id": "O04",
+   "status": "ok",
+   "time": 0.150551,
+   "output": "{{a[n] -> C[1] + Sum[Log[2 + K[1]]^(-1), {K[1], 0, -1 + n}]}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "O05",
+  "cat": "other",
+  "input": "RSolve[a[n + 2] == n a[n + 1] + a[n], a[n], n]",
+  "mathilda": {
+   "status": "unevaluated",
+   "time": 0.009137000190094113,
+   "output": "RSolve[a[2 + n] == a[n] + n*a[1 + n], a[n], n]"
+  },
+  "reference": {
+   "id": "O05",
+   "status": "ok",
+   "time": 0.00601,
+   "output": "{{a[n] -> BesselI[-1 + n, -2]*C[1] + BesselK[-1 + n, 2]*C[2]}}"
+  },
+  "cls": "UNEVALUATED",
+  "note": ""
+ },
+ {
+  "id": "O06",
+  "cat": "other",
+  "input": "RSolve[{a[n + 1] - a[n] == 0, a[0] == 1, a[0] == 2}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.0132039999589324,
+   "output": "{}"
+  },
+  "reference": {
+   "id": "O06",
+   "status": "ok",
+   "time": 0.112939,
+   "output": "{}"
+  },
+  "cls": "SAME",
+  "note": "no solution"
+ },
+ {
+  "id": "O07",
+  "cat": "other",
+  "input": "RSolve[a[n + 1] == a[n] + n, a[n], m]",
+  "mathilda": {
+   "status": "unevaluated",
+   "time": 0.008901000022888184,
+   "output": "RSolve[a[1 + n] == n + a[n], a[n], m]"
+  },
+  "reference": {
+   "id": "O07",
+   "status": "unevaluated",
+   "time": 0.096487,
+   "output": "RSolve[a[1 + n] == n + a[n], a[n], m]"
+  },
+  "cls": "SAME",
+  "note": "both unevaluated"
+ },
+ {
+  "id": "O08",
+  "cat": "other",
+  "input": "RSolve[a[n + 1]^2 == a[n], a[n], n]",
+  "mathilda": {
+   "status": "unevaluated",
+   "time": 0.009856999851763248,
+   "output": "RSolve[a[1 + n]^2 == a[n], a[n], n]"
+  },
+  "reference": {
+   "id": "O08",
+   "status": "ok",
+   "time": 0.089529,
+   "output": "{{a[n] -> E^(2^(1 - n)*C[1])}, {a[n] -> E^((-I)*2^(1 - n)*(1 - 2^n)*Pi + 2^(1 - n)*C[1])}}"
+  },
+  "cls": "UNEVALUATED",
+  "note": ""
+ },
+ {
+  "id": "O09",
+  "cat": "other",
+  "input": "RSolve[{a[n + 1] == 2 a[n] + b, a[0] == 0}, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.04344199993647635,
+   "output": "{{a[n] -> (-1 + 2^n)*b}}"
+  },
+  "reference": {
+   "id": "O09",
+   "status": "ok",
+   "time": 0.046961,
+   "output": "{{a[n] -> (-1 + 2^n)*b}}"
+  },
+  "cls": "SAME",
+  "note": ""
+ },
+ {
+  "id": "O10",
+  "cat": "other",
+  "input": "RSolve[a[n + 2] - 2 Cos[t] a[n + 1] + a[n] == 0, a[n], n]",
+  "mathilda": {
+   "status": "ok",
+   "time": 0.09080499992705882,
+   "output": "{{a[n] -> (C[1]*(2*Cos[t] - Sqrt[-4 + 4*Cos[t]^2])^n)/2^n + (C[2]*(2*Cos[t] + Sqrt[-4 + 4*Cos[t]^2])^n)/2^n}}"
+  },
+  "reference": {
+   "id": "O10",
+   "status": "ok",
+   "time": 0.016446,
+   "output": "{{a[n] -> C[1]*(Cos[t] - I*Sin[t])^n + C[2]*(Cos[t] + I*Sin[t])^n}}"
+  },
+  "cls": "EQUIVALENT",
+  "note": ""
+ }
+]
