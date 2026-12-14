@@ -476,6 +476,13 @@ static void test_format_values(void) {
     assert_eval_eq("Format[fq4[x_]] := fq5[x]; Format[fq5[x_]] := 9; {ToString[fq4[1]], ToString[Hold[fq4[1]]]}",
                    "{\"9\", \"Hold[9]\"}", 0);
     assert_eval_eq("Format[fq6[x_], OutputForm] := 5; FormatValues[fq6]", "{HoldPattern[fq6[x_]] :> 5}", 0);
+    /* Format[HoldPattern[f[...]], ...] is keyed on f, as in the reference
+     * (Rubi's ShowStepFormatting.m); it was SetDelayed::write on HoldPattern. */
+    assert_eval_eq("Quiet[Check[Format[HoldPattern[fq7[u_, v_, _]], TraditionalForm] := HoldForm[u v], fired]]",
+                   "Null", 0);
+    assert_eval_eq("Format[HoldPattern[fq8[u_]]] := HoldForm[gq8[u]]; "
+                   "{Length[FormatValues[fq7]], Length[FormatValues[fq8]], ToString[fq8[3]], ToString[fq7[a, b, c]]}",
+                   "{1, 2, \"gq8[3]\", \"fq7[a, b, c]\"}", 0);
     /* FormatValues[f] = {} and FormatValues[f] =. clear; so does Clear. */
     assert_eval_eq("FormatValues[fq2] = {}; FormatValues[fq2]", "{}", 0);
     assert_eval_eq("FormatValues[fq3] =.; FormatValues[fq3]", "{}", 0);

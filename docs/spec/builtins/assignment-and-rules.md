@@ -697,7 +697,9 @@ Out[2]= {1.25, 1.2500000000000000000}
 
 **Features**:
 - An untagged `Format` is keyed on the symbol of `expr`, or on its innermost
-  head. The stored rules are the reference's:
+  head; a `HoldPattern` wrapper is looked through (`Format[HoldPattern[f[u_]],
+  TraditionalForm] := ...` is keyed on `f`, as in the reference; Rubi's
+  `ShowStepFormatting.m` uses it). The stored rules are the reference's:
   `Format[k[x_]] := x + 1` gives `{HoldPattern[MakeBoxes[k[x_], FormatType_]] :>
   Format[x + 1, FormatType], HoldPattern[k[x_]] :> x + 1}`.
   `Format[k[x_], OutputForm] := ...` stores only the plain rule, and other

@@ -2255,6 +2255,12 @@ static Expr* hoist_rhs_conditions(Expr* lhs, Expr* rhs, Expr** body) {
 /* The symbol a Format target is keyed on: the symbol itself, or the innermost
  * symbol head of a call (k[x_] -> k, k[a][b_] -> k). NULL otherwise. */
 static const char* format_target_tag(const Expr* e) {
+    /* Format[HoldPattern[f[...]], form] is keyed on f, as in the reference
+     * (Rubi's ShowStepFormatting.m formats HoldPattern[Dist[u_, v_, _]]). */
+    while (e && e->type == EXPR_FUNCTION && e->data.function.arg_count == 1 &&
+           e->data.function.head->type == EXPR_SYMBOL &&
+           e->data.function.head->data.symbol.name == SYM_HoldPattern)
+        e = e->data.function.args[0];
     while (e && e->type == EXPR_FUNCTION) e = e->data.function.head;
     return (e && e->type == EXPR_SYMBOL) ? e->data.symbol.name : NULL;
 }
