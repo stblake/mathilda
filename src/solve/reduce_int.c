@@ -67,6 +67,7 @@ static Expr* tuple_to_conj(const Expr* tuple, const Expr* dom, bool* all_values)
     if (nr == 0) { *all_values = true; return NULL; }
 
     Expr** params = NULL; int npar = 0;
+    Expr** extra = NULL; int nextra = 0;
     Expr** eqs = malloc(nr * sizeof(Expr*));
     for (size_t i = 0; i < nr; i++) {
         Expr* rule = tuple->data.function.args[i];
@@ -74,25 +75,41 @@ static Expr* tuple_to_conj(const Expr* tuple, const Expr* dom, bool* all_values)
             || rule->data.function.arg_count != 2) {
             for (size_t j = 0; j < i; j++) expr_free(eqs[j]);
             for (int j = 0; j < npar; j++) expr_free(params[j]);
-            free(eqs); free(params);
+            for (int j = 0; j < nextra; j++) expr_free(extra[j]);
+            free(eqs); free(params); free(extra);
             return NULL;
         }
         Expr* var = rule->data.function.args[0];
         Expr* val = rule->data.function.args[1];
+        /* An inverse-function family arrives as ConditionalExpression[v,
+         * Element[C[k], Integers]]: the equation is var == v, and the family
+         * condition is the Element conjunct emitted for C[k] below (any other
+         * condition is kept as its own conjunct). */
+        if (is_head(val, SYM_ConditionalExpression) && val->data.function.arg_count == 2) {
+            const Expr* c = val->data.function.args[1];
+            bool family = is_head(c, SYM_Element) && c->data.function.arg_count == 2
+                && is_head(c->data.function.args[0], SYM_C);
+            if (!family) {
+                extra = realloc(extra, (size_t)(nextra + 1) * sizeof(Expr*));
+                extra[nextra++] = expr_copy((Expr*)c);
+            }
+            val = val->data.function.args[0];
+        }
         collect_params(val, &params, &npar);
         eqs[i] = expr_new_function(expr_new_symbol(SYM_Equal),
             (Expr*[]){ expr_copy(var), expr_copy(val) }, 2);
     }
 
     /* Element[C[k], dom] conjuncts first, then the var == val atoms. */
-    int total = npar + (int)nr;
+    int total = npar + nextra + (int)nr;
     Expr** parts = malloc((size_t)total * sizeof(Expr*));
     int p = 0;
     for (int i = 0; i < npar; i++)
         parts[p++] = expr_new_function(expr_new_symbol(SYM_Element),
             (Expr*[]){ params[i], expr_copy((Expr*)dom) }, 2);
+    for (int i = 0; i < nextra; i++) parts[p++] = extra[i];
     for (size_t i = 0; i < nr; i++) parts[p++] = eqs[i];
-    free(eqs); free(params);
+    free(eqs); free(params); free(extra);
 
     Expr* conj = (total == 1) ? parts[0]
         : expr_new_function(expr_new_symbol(SYM_And), parts, (size_t)total);

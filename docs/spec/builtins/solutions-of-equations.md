@@ -18,6 +18,21 @@ the same family twice), `Solve[Cos[x] == -1, x]` is `Pi + 2 Pi C[1]`,
 Attempts to solve an equation or system of equations for one or more variables.
 - `Solve[expr, vars]`: Solve `expr` for `vars` over the complex numbers (default).
 - `Solve[expr, vars, dom]`: Solve over the domain `dom`. Supported: `Complexes` (default), `Reals`, `Integers`.
+- **Inverse-function families over the Integers.** A transcendental equation
+  is solved over the Complexes and each family `a + p C[k]` is intersected
+  with Z exactly (`src/solve/solve_intfam.c`): with `a`, `p` polynomials in
+  `Pi` over the Gaussian rationals, Pi's transcendence pins `k` or leaves a
+  linear congruence, whose solutions are merged into the fewest residue
+  classes; a non-real period admits one real member; a symbolic period keeps
+  only the members independent of the parameter (generic answer). An
+  undecidable family leaves Solve unevaluated, never `{}`.
+  `Solve[Sin[x] == 0, x, Integers]` is `{{x -> 0}}`, `Solve[Sin[Pi x] == 0, x,
+  Integers]` is `C[1]`, `Solve[Sin[Pi x/2] == 1, x, Integers]` is `1 + 4 C[1]`,
+  `Solve[Cos[x] == Cos[2], x, Integers]` is `{{x -> -2}, {x -> 2}}`,
+  `Solve[Sin[a x] == 0, x, Integers]` is `{{x -> 0}}`. Side relations keep the
+  members that satisfy them: `Solve[Sin[Pi x/2] == 1 && 0 < x < 10, x,
+  Integers]` is `{{x -> 1}, {x -> 5}, {x -> 9}}`. `Reduce` over the Integers
+  reformats the same families (`Element[C[1], Integers] && x == 1 + 4 C[1]`).
 - **Periodic families over the Reals.** Over `Reals` (and its subsets) every
   family `a + b C[k]` an inverse function produces is reduced to its real
   members, with the same collapse `Reduce` uses:

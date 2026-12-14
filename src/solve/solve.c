@@ -33,6 +33,8 @@
 #include "internal.h"
 #include "print.h"
 #include "solveinv.h"
+#include "solve_intfam.h"
+#include "solve_explog.h"   /* explog_linearize: exact exponential Integers path */  /* integer members of inverse-function families */
 #include "solvelinsys.h"
 #include "solvemod.h"
 #include "solveint.h"
@@ -1359,6 +1361,127 @@ bool solve_ifun_claim(void) {
 
 static Expr* builtin_solve_impl(Expr* res);
 
+/* True for a relation conjunct (Less/.../Unequal/Inequality). */
+static bool is_relation_conjunct(const Expr* e) {
+    return head_is(e, SYM_Less) || head_is(e, SYM_LessEqual) || head_is(e, SYM_Greater)
+        || head_is(e, SYM_GreaterEqual) || head_is(e, SYM_Unequal)
+        || head_is(e, SYM_Inequality);
+}
+
+/* x0 + N C[k] (N a nonzero integer, x0 an integer) inside
+ * ConditionalExpression[_, Element[C[k], Integers]]: sets *x0 / *n (borrowed
+ * evaluation results, owned by the caller) and returns true. */
+static bool int_family_parts(const Expr* v, Expr** x0, Expr** n) {
+    if (!head_is(v, SYM_ConditionalExpression) || v->data.function.arg_count != 2) return false;
+    const Expr* c = v->data.function.args[1];
+    if (!head_is(c, SYM_Element) || c->data.function.arg_count != 2
+        || !head_is(c->data.function.args[0], SYM_C)) return false;
+    const Expr* ck = c->data.function.args[0];
+    const Expr* body = v->data.function.args[0];
+    Expr* a = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
+        (Expr*[]){ expr_copy((Expr*)body),
+                   expr_new_function(expr_new_symbol(SYM_Rule),
+                       (Expr*[]){ expr_copy((Expr*)ck), expr_new_integer(0) }, 2) }, 2));
+    Expr* p = eval_and_free(expr_new_function(expr_new_symbol(SYM_Coefficient),
+        (Expr*[]){ expr_copy((Expr*)body), expr_copy((Expr*)ck) }, 2));
+    if ((a->type == EXPR_INTEGER) && p->type == EXPR_INTEGER && p->data.integer != 0) {
+        *x0 = a; *n = p;
+        return true;
+    }
+    expr_free(a); expr_free(p);
+    return false;
+}
+
+/* Solve[eq && rel1 && ..., x, Integers] for a single equation the Diophantine
+ * pre-pass declined (a transcendental eq: Sin[Pi x/2] == 1 && 0 < x < 10).
+ * Solve the equation alone over the Integers, then keep the members that
+ * satisfy the relations: a finite value is substituted and decided; an integer
+ * family x0 + N C is intersected with the finite integer set of the relations
+ * (Reduce[rels, x, Integers]).  NULL (decline) when a relation is undecided at
+ * a value, or a family meets an unbounded relation set. */
+static Expr* solve_int_eq_constrained(const Expr* expr, const Expr* var) {
+    if (!head_is(expr, SYM_And) || var->type != EXPR_SYMBOL) return NULL;
+    size_t n = expr->data.function.arg_count, ieq = n, neq = 0;
+    for (size_t i = 0; i < n; i++) {
+        const Expr* c = expr->data.function.args[i];
+        if (head_is(c, SYM_Equal)) { ieq = i; neq++; }
+        else if (!is_relation_conjunct(c)) return NULL;
+    }
+    if (neq != 1 || n < 2) return NULL;
+    Expr* sols = eval_and_free(expr_new_function(expr_new_symbol(SYM_Solve),
+        (Expr*[]){ expr_copy(expr->data.function.args[ieq]), expr_copy((Expr*)var),
+                   expr_new_symbol(SYM_Integers) }, 3));
+    if (!head_is(sols, SYM_List)) { expr_free(sols); return NULL; }
+    Expr** rels = (Expr**)malloc(n * sizeof(Expr*));
+    size_t nr = 0;
+    for (size_t i = 0; i < n; i++)
+        if (i != ieq) rels[nr++] = expr_copy(expr->data.function.args[i]);
+    Expr* cons = expr_new_function(expr_new_symbol(SYM_And), rels, nr);
+    free(rels);
+
+    Expr* pts = NULL;            /* Reduce[cons, x, Integers], computed lazily */
+    size_t ns = sols->data.function.arg_count, nk = 0;
+    Expr** kept = NULL;
+    bool ok = true;
+    for (size_t i = 0; i < ns && ok; i++) {
+        const Expr* row = sols->data.function.args[i];
+        const Expr* rule = (head_is(row, SYM_List) && row->data.function.arg_count == 1)
+                         ? row->data.function.args[0] : NULL;
+        if (!rule || !head_is(rule, SYM_Rule) || rule->data.function.arg_count != 2) { ok = false; break; }
+        const Expr* v = rule->data.function.args[1];
+        Expr* x0 = NULL; Expr* m = NULL;
+        if (int_family_parts(v, &x0, &m)) {
+            if (!pts) {
+                pts = eval_and_free(expr_new_function(expr_new_symbol(SYM_Reduce),
+                    (Expr*[]){ expr_copy(cons), expr_copy((Expr*)var),
+                               expr_new_symbol(SYM_Integers) }, 3));
+            }
+            const Expr* const* alts = NULL;
+            size_t na = 0;
+            if (pts->type == EXPR_SYMBOL && pts->data.symbol.name == SYM_False) na = 0;
+            else if (head_is(pts, SYM_Or)) { alts = (const Expr* const*)pts->data.function.args;
+                                             na = pts->data.function.arg_count; }
+            else if (head_is(pts, SYM_Equal)) { alts = (const Expr* const*)&pts; na = 1; }
+            else ok = false;
+            for (size_t j = 0; j < na && ok; j++) {
+                const Expr* eqj = alts[j];
+                if (!head_is(eqj, SYM_Equal) || eqj->data.function.arg_count != 2
+                    || !expr_eq(eqj->data.function.args[0], var)
+                    || eqj->data.function.args[1]->type != EXPR_INTEGER) { ok = false; break; }
+                int64_t t = eqj->data.function.args[1]->data.integer;
+                int64_t mm = m->data.integer < 0 ? -m->data.integer : m->data.integer;
+                int64_t d = (t - x0->data.integer) % mm;
+                if (d == 0) {
+                    kept = (Expr**)realloc(kept, (nk + 1) * sizeof(Expr*));
+                    kept[nk++] = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){
+                        expr_new_function(expr_new_symbol(SYM_Rule),
+                            (Expr*[]){ expr_copy((Expr*)var), expr_new_integer(t) }, 2) }, 1);
+                }
+            }
+            expr_free(x0); expr_free(m);
+            continue;
+        }
+        Expr* test = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
+            (Expr*[]){ expr_copy(cons), expr_copy((Expr*)rule) }, 2));
+        if (test->type == EXPR_SYMBOL && test->data.symbol.name == SYM_True) {
+            kept = (Expr**)realloc(kept, (nk + 1) * sizeof(Expr*));
+            kept[nk++] = expr_copy((Expr*)row);
+        } else if (!(test->type == EXPR_SYMBOL && test->data.symbol.name == SYM_False)) {
+            ok = false;
+        }
+        expr_free(test);
+    }
+    expr_free(pts); expr_free(cons); expr_free(sols);
+    if (!ok) {
+        for (size_t i = 0; i < nk; i++) expr_free(kept[i]);
+        free(kept);
+        return NULL;
+    }
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), kept, nk);
+    free(kept);
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Union), &out, 1));
+}
+
 Expr* builtin_solve(Expr* res) {
     /* Its condition logic is written against Inequality: a same-operator
      * chain (0 <= x <= 10, parsed as LessEqual[0, x, 10]) is read as one. */
@@ -1702,6 +1825,17 @@ static Expr* builtin_solve_impl(Expr* res) {
             out = iout;
             goto solve_finish;
         }
+        /* A transcendental equation with side relations (Sin[Pi x/2] == 1 &&
+         * 0 < x < 10): its integer members that satisfy them. */
+        if (vars->type == EXPR_SYMBOL) {
+            Expr* cout = solve_int_eq_constrained(expr, vars);
+            if (cout) {
+                integer_prepass_used = true;
+                expr_free(expr);
+                out = cout;
+                goto solve_finish;
+            }
+        }
         /* solveint declined.  Remember whether this was a lone multivariable
          * equation so the shared tail can suppress a spurious `{}` fabricated
          * by the Complexes-oriented parametric dispatch (see the guard at
@@ -1803,6 +1937,36 @@ static Expr* builtin_solve_impl(Expr* res) {
             && expr->data.function.head->data.symbol.name == SYM_Equal
             && expr->data.function.arg_count == 2) {
             out = solvepoly_solve_polynomial_equality(expr, var, dom, &opts.poly);
+            /* Over the Integers the transcendental solvers below answer over
+             * the Complexes (tdom = NULL) and their families a + p C[k] are
+             * then intersected with Z exactly (solve_intfam_restrict): handing
+             * them the Integers domain made the inner x == 2 Pi C[1] step drop
+             * every family, so Solve[Sin[x] == 0, x, Integers] returned {}.
+             * The reference reports no Solve::ifun for an integer answer, so
+             * the message is pre-claimed. */
+            bool int_dom = dom && dom->type == EXPR_SYMBOL
+                        && dom->data.symbol.name == SYM_Integers;
+            Expr* tdom = int_dom ? NULL : dom;
+            bool from_poly = out != NULL, from_trans = false;
+            if (!out && int_dom) g_solve_ifun_fired = true;
+            /* Exponentials of numeric bases keep their exact Integers path in
+             * solveinv (independence of the basis logarithms decides the
+             * rational solutions, e.g. 2^(x^2) == 16 -> x = +-2, whose
+             * Complexes families are not affine in C[k]). */
+            if (!out && int_dom && opts.inv.enabled) {
+                Expr* resid = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
+                    (Expr*[]){ expr_copy(expr->data.function.args[0]),
+                               expr_new_function(expr_new_symbol(SYM_Times),
+                                   (Expr*[]){ expr_new_integer(-1),
+                                              expr_copy(expr->data.function.args[1]) }, 2) }, 2));
+                ExplogLinear L;
+                if (explog_linearize(resid, var, &L)) {
+                    explog_linear_free(&L);
+                    out = solveinv_solve_inverse_equality(expr, var, dom, &opts.inv);
+                    from_poly = out != NULL;    /* already an integer answer */
+                }
+                expr_free(resid);
+            }
             /* Polynomial specialist returns NULL when the equation is
              * not a polynomial in `var` -- typically because it carries
              * a transcendental head over var (Sin, Log, ...) or radical
@@ -1812,7 +1976,7 @@ static Expr* builtin_solve_impl(Expr* res) {
             if (!out && opts.inv.enabled
                 && solveinv_looks_invertible(expr, var)) {
                 out = solveinv_solve_inverse_equality(
-                    expr, var, dom, &opts.inv);
+                    expr, var, tdom, &opts.inv);
             }
             /* Argument-pair reducer (primary trig path): generalized
              * two-argument equations f[A(y)] +/- g[B(y)] == c that the
@@ -1821,7 +1985,7 @@ static Expr* builtin_solve_impl(Expr* res) {
              * coefficients and yields clean periodic output. */
             if (!out && opts.inv.enabled
                 && solvetrigpair_looks_applicable(expr, var)) {
-                out = solvetrigpair_solve(expr, var, dom, &opts.inv);
+                out = solvetrigpair_solve(expr, var, tdom, &opts.inv);
             }
             /* Trig canonicalisation fallback: TrigToExp polynomial-in-u
              * for equations whose arguments are integer multiples of a
@@ -1830,7 +1994,7 @@ static Expr* builtin_solve_impl(Expr* res) {
             if (!out && opts.inv.enabled
                 && solvetrig_has_trig(expr, var)) {
                 out = solvetrig_solve_trig_equality(
-                    expr, var, dom, &opts.inv);
+                    expr, var, tdom, &opts.inv);
             }
             /* Polynomial in a single transcendental kernel g(x) -- e.g.
              * E^(2x)-3E^x+2 (u=E^x) or Log[x]^2-3Log[x]+2 (u=Log[x]):
@@ -1839,10 +2003,21 @@ static Expr* builtin_solve_impl(Expr* res) {
              * peel and multi-trig passes have declined. */
             if (!out && opts.inv.enabled) {
                 out = solvetrig_solve_poly_in_kernel(
-                    expr, var, dom, &opts.inv);
+                    expr, var, tdom, &opts.inv);
             }
+            from_trans = out != NULL && !from_poly;
             if (!out) {
                 out = solverad_solve_radicals_equality(expr, var, dom);
+            }
+            if (out && from_trans && int_dom) {
+                out = solve_intfam_restrict(out);
+                if (!out) {                 /* membership undecided: unevaluated */
+                    expr_free(expr);
+                    expr_free(vars_subst);
+                    free(subs);
+                    expr_free(verify_eq);
+                            return NULL;
+                }
             }
         }
         expr_free(expr);

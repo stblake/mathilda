@@ -1287,6 +1287,7 @@ set(COMMON_SRC
     ../src/solve/solverad.c
     ../src/solve/solveinv.c
     ../src/solve/solve_explog.c
+    ../src/solve/solve_intfam.c
     ../src/solve/solvetrig.c
     ../src/solve/solvetrigpair.c
     ../src/solve/solvemod.c

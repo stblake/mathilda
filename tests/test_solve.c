@@ -402,6 +402,7 @@ static void test_abs_zero_shortcut(void) {
              "Solve[Equal[Abs[x], 1], x]");
 }
 
+
 /* Non-polynomial input with no peelable head over var: Solve leaves
  * the call unevaluated.  (Sin[x] == 0 used to land here; it is now
  * handled by the inverse-function specialist -- see test_inverse_*.) */
@@ -1213,6 +1214,51 @@ static void test_integers_edge_cases(void) {
              "Solve[Equal[Plus[x, Sin[x]], 0], x, Integers]");
 }
 
+/* Inverse-function families intersected with the integers (expected values
+ * are the reference's).  Sin[x] == 0 is x == 0 (Pi is irrational); a rational
+ * period and offset give a residue class; a symbolic period keeps only the
+ * parameter-independent member; an undecidable membership stays unevaluated. */
+static void test_integers_inverse_families(void) {
+    run_test("Solve[Sin[x] == 0, x, Integers]", "List[List[Rule[x, 0]]]");
+    run_test("Solve[Cosh[x] == 1, x, Integers]", "List[List[Rule[x, 0]]]");
+    run_test("Solve[Sinh[x] == 0, x, Integers]", "List[List[Rule[x, 0]]]");
+    run_test("Solve[Sin[x] == 1, x, Integers]", "List[]");
+    run_test("Solve[Cos[x] == 1/2, x, Integers]", "List[]");
+    run_test("Solve[Sin[Pi x] == 0, x, Integers]",
+             "List[List[Rule[x, ConditionalExpression[C[1], Element[C[1], Integers]]]]]");
+    run_test("Solve[Sin[Pi x/2] == 1, x, Integers]",
+             "List[List[Rule[x, ConditionalExpression[Plus[1, Times[4, C[1]]], "
+             "Element[C[1], Integers]]]]]");
+    run_test("Solve[Sin[Pi x/2] == -1, x, Integers]",
+             "List[List[Rule[x, ConditionalExpression[Plus[3, Times[4, C[1]]], "
+             "Element[C[1], Integers]]]]]");
+    run_test("Solve[Cos[Pi x/3] == 1/2, x, Integers]",
+             "List[List[Rule[x, ConditionalExpression[Plus[1, Times[6, C[1]]], "
+             "Element[C[1], Integers]]]], List[Rule[x, ConditionalExpression[Plus[5, "
+             "Times[6, C[1]]], Element[C[1], Integers]]]]]");
+    run_test("Solve[Tan[Pi x/4] == 1, x, Integers]",
+             "List[List[Rule[x, ConditionalExpression[Plus[1, Times[4, C[1]]], "
+             "Element[C[1], Integers]]]]]");
+    run_test("Solve[E^x == 2, x, Integers]", "List[]");
+    run_test("Solve[E^x == E^3, x, Integers]", "List[List[Rule[x, 3]]]");
+    run_test("Solve[Sin[a x] == 0, x, Integers]", "List[List[Rule[x, 0]]]");
+    run_test("Solve[Sin[x] == Sin[1], x, Integers]", "List[List[Rule[x, 1]]]");
+    run_test("Solve[Cos[x] == Cos[2], x, Integers]",
+             "List[List[Rule[x, -2]], List[Rule[x, 2]]]");
+    run_test("Solve[Sin[Pi x^2] == 0, x, Integers]",
+             "Solve[Equal[Sin[Times[Pi, Power[x, 2]]], 0], x, Integers]");
+    /* Side relations: the members that satisfy them. */
+    run_test("Solve[Sin[x] == 0 && x > 0, x, Integers]", "List[]");
+    run_test("Solve[Sin[Pi x/2] == 1 && 0 < x < 10, x, Integers]",
+             "List[List[Rule[x, 1]], List[Rule[x, 5]], List[Rule[x, 9]]]");
+    /* Reduce reformats the same families. */
+    run_test("Reduce[Sin[x] == 0, x, Integers]", "Equal[x, 0]");
+    run_test("Reduce[Sin[Pi x] == 0, x, Integers]",
+             "And[Element[C[1], Integers], Equal[x, C[1]]]");
+    run_test("Reduce[Sin[Pi x/2] == 1, x, Integers]",
+             "And[Element[C[1], Integers], Equal[x, Plus[1, Times[4, C[1]]]]]");
+}
+
 /* The Rationals domain keeps only the provably-rational roots
  * (Integer / BigInt / Rational), mirroring the Integers policy but
  * admitting non-integer rationals. */
@@ -1639,6 +1685,7 @@ int main(void) {
     TEST(test_integers_parametric);
     TEST(test_integers_rational);
     TEST(test_integers_edge_cases);
+    TEST(test_integers_inverse_families);
     TEST(test_rationals_domain);
     TEST(test_modulus_domain);
     TEST(test_verify_solutions);
