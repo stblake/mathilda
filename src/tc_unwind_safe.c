@@ -235,7 +235,10 @@ TC_NO_ASAN static int in_libc_impl(const void* ucontext, uintptr_t slack) {
     uintptr_t prev = sp;
     for (int i = 0; i < TC_MAX_FRAMES; i++) {
         if (fp == 0 || (fp & 7u) != 0 || fp < prev) break;
-        if (fp < g_stack_lo || fp + 16 > g_stack_hi) break;
+        /* fp > hi - 16, not fp + 16 > hi: optimised code (FLINT's) keeps a
+         * plain value in rbp, and fp = 0xfff...f0 wrapped fp + 16 to 0, passed
+         * the check and read address 0xfff...f8 (SIGSEGV in the handler) */
+        if (fp < g_stack_lo || g_stack_hi < 16 || fp > g_stack_hi - 16) break;
         uintptr_t ret = ((const uintptr_t*)fp)[1];
         if (in_ranges(ret)) return 1;
         prev = fp;
