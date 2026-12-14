@@ -265,20 +265,47 @@ static bool probe_leaf_double(const Expr* e, double* out) {
     return numeric_machine_value(e, out);
 }
 
+static bool nintegrate_probe_impl(const Expr* f, const Expr* x, const Expr* a,
+                                  const Expr* b, double* re, double* im,
+                                  bool require_clean);
+
 bool integrate_nintegrate_probe(const Expr* f, const Expr* x, const Expr* a,
                                 const Expr* b, double* re, double* im) {
+    return nintegrate_probe_impl(f, x, a, b, re, im, false);
+}
+
+bool integrate_nintegrate_probe_clean(const Expr* f, const Expr* x, const Expr* a,
+                                      const Expr* b, double* re, double* im) {
+    return nintegrate_probe_impl(f, x, a, b, re, im, true);
+}
+
+static bool nintegrate_probe_impl(const Expr* f, const Expr* x, const Expr* a,
+                                  const Expr* b, double* re, double* im,
+                                  bool require_clean) {
     if (!f || !x || !a || !b) return false;
     if (integrate_has_undefined_function(f, x)) return false;
     unsigned long fired = mth_msg_fired_count();
     mth_msg_suppress_push();
-    arith_warnings_mute_push();
+    /* The internal-probe mute silences NIntegrate's convergence verdicts at
+     * the source (ni_warn gates on it), so they would never be counted.  A
+     * clean probe instead lifts the mute for the quadrature and relies on the
+     * Quiet depth (no print) and the fired-count restore below (invisible to
+     * Check[]); the mute is a TimeConstrained unwind counter, so a timeout
+     * inside restores it. */
+    int saved_mute = g_arith_warnings_muted;
+    if (require_clean) g_arith_warnings_muted = 0;
+    else arith_warnings_mute_push();
     Expr* spec = expr_new_function(expr_new_symbol(SYM_List),
         (Expr*[]){ expr_copy((Expr*)x), expr_copy((Expr*)a), expr_copy((Expr*)b) }, 3);
     Expr* ni = eval_take(mk_fn2("NIntegrate", expr_copy((Expr*)f), spec));
-    arith_warnings_mute_pop();
+    /* a quadrature that warned (ncvb, slwcon, eincr: a divergent or
+     * unresolved integral) is not evidence of a value */
+    bool warned = mth_msg_fired_count() != fired;
+    g_arith_warnings_muted = saved_mute;
     mth_msg_suppress_pop();
     mth_msg_fired_restore(fired);
     if (!ni) return false;
+    if (require_clean && warned) { expr_free(ni); return false; }
     double r = 0.0, i = 0.0;
     Expr* rp = NULL; Expr* ip = NULL;
     bool ok;

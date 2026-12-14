@@ -3,9 +3,8 @@
  * Tests for definite integration by differentiation under the integral sign
  * (Integrate`DiffUnderInt, Method -> "DiffUnderInt" / "DifferentiationUnder-
  * Integral").  Correctness is asserted by Simplify[<integral> - <expected>,
- * <assumptions>] === 0 (numeric comparison would violate the project rule that
- * Integrate performs no NIntegrate crosscheck; here the check is symbolic and
- * lives in the test, not the method).
+ * <assumptions>] === 0 (the method's own silent NIntegrate spot-check only
+ * declines on disagreement; the tests assert the closed forms symbolically).
  *
  * The method computes the standard parameter-dependent families -- Laplace /
  * Fourier half-line, sinc / Frullani, and even-rational half-line -- via its own
@@ -91,7 +90,7 @@ static void assert_closes_cond(const char* integral, const char* expected,
 /* Assert |N[(<integral> - <expected>) /. subst]| < 1e-8.  Used where the result
  * is correct but Simplify cannot PROVE the two forms equal (e.g. it does not
  * know ArcTan[b/a] + ArcTan[a/b] == Pi/2, or combine a split Log).  This is a
- * test-side numeric check; the method itself performs no numeric integration. */
+ * test-side numeric check. */
 static void assert_closes_num(const char* integral, const char* expected,
                              const char* subst) {
     char buf[1400];
@@ -411,6 +410,35 @@ static void test_unclosed_inner_declines_fast(void) {
         "True");
 }
 
+/* (unreleased: k-diui-limit-param) A parameter that also occurs in a limit
+ * was differentiated without the Leibniz boundary terms
+ *   f(v,p) v' - f(u,p) u',
+ * and the stage's own D[I,p] == J check could not see it.  The stage
+ * returned a^3/6 for INT_0^a a x dx (= a^3/2) and 7 a^4/12 for
+ * INT_a^2a a x^2 dx (= 7 a^4/3).  Such a parameter is now never a
+ * differentiation parameter, so with no other parameter the stage declines.
+ * The full cascade still answers these through Newton-Leibniz. */
+static void test_limit_parameter_not_differentiated(void) {
+    assert_head_unevaluated("Integrate`DiffUnderInt[a x, {x, 0, a}]",
+                            "Integrate`DiffUnderInt");
+    assert_head_unevaluated("Integrate`DiffUnderInt[a x^2, {x, a, 2 a}, Assumptions -> a > 0]",
+                            "Integrate`DiffUnderInt");
+    assert_head_unevaluated("Integrate[a x, {x, 0, a}, Method -> \"DiffUnderInt\"]",
+                            "Integrate");
+    assert_eval_hard("Integrate[a x^2, {x, a, 2 a}] === 7 a^4/3", "True");
+    /* A parameter that occurs only in a limit is harmless: the stage
+     * differentiates with respect to the integrand's own parameter b and keeps
+     * c fixed.  INT_0^c x Exp[-b x] dx = (1 - (1 + b c) Exp[-b c])/b^2. */
+    assert_closes("Integrate`DiffUnderInt[x Exp[-b x], {x, 0, c}, Assumptions -> b > 0 && c > 0]",
+                  "(1 - (1 + b c) Exp[-b c])/b^2", "b > 0 && c > 0");
+    assert_closes("Integrate`DiffUnderInt[x^b, {x, 0, c}, Assumptions -> b > 0 && c > 0]",
+                  "c^(1 + b)/(1 + b)", "b > 0 && c > 0");
+    /* The safety net is silent: the spot-check probe never trips Check[]. */
+    assert_eval_hard("Check[Integrate`DiffUnderInt[Log[1 + a^2 x^2]/(1 + x^2), "
+                     "{x, 0, Infinity}, Assumptions -> a > 0], failed] === Pi Log[1 + a]",
+                     "True");
+}
+
 void test_integrate_diffunderint(void) {
     symtab_init();
     core_init();
@@ -435,6 +463,7 @@ void test_integrate_diffunderint(void) {
     TEST(test_finalize_quality);
     TEST(test_no_spurious_nonelem);
     TEST(test_unclosed_inner_declines_fast);
+    TEST(test_limit_parameter_not_differentiated);
 
     printf("All Integrate DiffUnderInt tests passed!\n");
 }

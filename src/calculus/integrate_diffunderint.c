@@ -12,10 +12,13 @@
  *     with the existing engine, integrate J(p) back over the parameter, and fix
  *     the constant with an EXACT base value I(p0).
  *
- * Verification is symbolic and correct-by-construction (PossibleZeroQ[D[I,p]-J]
- * plus an exact base).  No NIntegrate anywhere (project rule): the conditional-
- * convergence pitfall (Conrad section 12) is caught for free -- a non-integrable
- * D[f,p] makes the inner Integrate fail to close, so that parameter is skipped.
+ * Verification is symbolic (PossibleZeroQ[D[I,p]-J] plus an exact base): the
+ * conditional-convergence pitfall (Conrad section 12) is caught for free -- a
+ * non-integrable D[f,p] makes the inner Integrate fail to close, so that
+ * parameter is skipped.  A parameter that also occurs in a limit is never
+ * differentiated (param_in_limits: the Leibniz boundary terms are not modelled).
+ * The final answer is additionally spot-checked against a silent NIntegrate of
+ * the original integral (diui_spot_check), which declines on disagreement.
  */
 
 #include "integrate_diffunderint.h"
@@ -124,6 +127,28 @@ static bool contains_symbol_name(const Expr* e, const char* name) {
 /* True iff the symbol `x` occurs anywhere in `e`. */
 static bool contains_symbol(const Expr* e, const Expr* x) {
     return contains_symbol_name(e, x->data.symbol.name);
+}
+
+/* True iff the parameter `name` occurs in a limit of {x, a, b}.  Such a
+ * parameter is never differentiated with respect to.  Every stage
+ * differentiates the INTEGRAND and treats the limits as constants.  When p is
+ * also in a limit, the Leibniz rule has boundary terms,
+ *   d/dp INT_{u(p)}^{v(p)} f dx = f(v,p) v' - f(u,p) u' + INT_u^v D[f,p] dx,
+ * which the stages never add.  Their own check D[I,p] == J cannot see the
+ * omission, because J is the derivative they integrated.  Before this gate,
+ * Integrate`DiffUnderInt[a x, {x, 0, a}] returned a^3/6 (true value a^3/2) and
+ * a x^2 on {x, a, 2 a} returned 7 a^4/12 (true value 7 a^4/3).
+ *
+ * An affine move of the limits to {0, 1} / {0, Infinity} (x -> u + (v - u) x)
+ * would make the derivative exact, but it was measured to hand the finite-region
+ * engine integrands it grinds on.  Three integrals that declined in under a
+ * second ran past 60 s: ArcTan[a x]/(x (1 + x^2)) and
+ * Log[1 + a^2 x^2]/(1 + x^2) on {x, 0, a}, and (x^a - 1)/Log[x] on {x, a, 1}.
+ * The move also closed nothing the rest of the cascade did not already close.
+ * Holding such a parameter fixed is exact: differentiating with respect to any
+ * OTHER parameter leaves the limits constant. */
+static bool param_in_limits(const char* name, const Expr* a, const Expr* b) {
+    return contains_symbol_name(a, name) || contains_symbol_name(b, name);
 }
 
 /* True iff `e` contains Power[x, p] with p a constant other than 0 or 1 -- a
@@ -2586,6 +2611,7 @@ static Expr* stage_quadrature(const Expr* f, const Expr* x, const Expr* a,
     for (int pass = 0; pass < 2; pass++) {
         bool zero_base_only = (pass == 0);
         for (size_t pi = 0; pi < np; pi++) {
+            if (param_in_limits(pb[pi].sym, a, b)) continue;   /* no boundary terms */
             Expr* p = mk_sym(pb[pi].sym);
 #ifdef DIUI_DEBUG
             fprintf(stderr, "DIUI: [%.0fms] try param %s (zb=%d)\n",
@@ -2802,6 +2828,7 @@ static Expr* stage_repeated_quadrature(const Expr* f, const Expr* x, const Expr*
     if (mmax < 2) return NULL;                     /* single diff suffices (Stage A) */
     long cap = mmax < 4 ? mmax : 4;
     for (size_t pi = 0; pi < np; pi++) {
+        if (param_in_limits(pb[pi].sym, a, b)) continue;       /* no boundary terms */
         Expr* p = mk_sym(pb[pi].sym);
         for (long k = 2; k <= cap; k++) {
             Expr* gk = deriv_k(f, p, k, assumptions);
@@ -2896,10 +2923,13 @@ static long strip_log_x_power(const Expr* f, const Expr* x, Expr** h_out) {
 
 /* The parameter `a` (owned) with d/da h = Log[x] h, else NULL. */
 static Expr* find_log_derivative_param(const Expr* h, const Expr* x,
+                                       const Expr* a, const Expr* b,
                                        const Expr* assumptions) {
     ParamBound pb[16];
     size_t np = collect_params((Expr*)h, (Expr*)x, pb, 16, 0);
     for (size_t i = 0; i < np; i++) {
+        /* d^k/dp^k of INT h would miss the limits' derivatives */
+        if (param_in_limits(pb[i].sym, a, b)) continue;
         Expr* p = mk_sym(pb[i].sym);
         Expr* d = t_add(deriv(h, p),
                         t_neg(t_mul(mk_fn1("Log", expr_copy((Expr*)x)), expr_copy((Expr*)h))));
@@ -2974,7 +3004,7 @@ static Expr* stage_reverse_feynman(const Expr* f, const Expr* x, const Expr* a,
     Expr* h = NULL;
     long k = strip_log_x_power(f, x, &h);
     if (k == 0) return NULL;
-    Expr* p = find_log_derivative_param(h, x, assumptions);
+    Expr* p = find_log_derivative_param(h, x, a, b, assumptions);
     if (!p) { expr_free(h); return NULL; }
     ParamBound pb[16];
     size_t np = collect_params((Expr*)h, (Expr*)x, pb, 16, 0);
@@ -3034,8 +3064,108 @@ static bool finite_interior_pole(const Expr* f, const Expr* x,
     return pole;
 }
 
+/* -------------------------------------------------------------------------
+ * Independent numeric spot-check of the final closed form.
+ *
+ * Each stage verifies its own construction symbolically (D[I,p] == J, an exact
+ * base), but such a check is blind to an error in what it is checked AGAINST:
+ * the missing Leibniz boundary terms (param_in_limits) passed it.  So the final
+ * answer is compared with NIntegrate of the ORIGINAL integral (original
+ * integrand and limits) at up to three admissible sample points of its
+ * parameters.  Any point where both sides are finite and they disagree
+ * declines the answer; a point where the quadrature or the value does not come
+ * out finite, or the quadrature warned (a divergent integral at that point:
+ * the tangent-power family's formula is stated without its a > 1 condition and
+ * NIntegrate then reports ncvb with a junk estimate) is skipped -- the
+ * symbolic certificate stands alone there, as before.  The quadrature runs as
+ * a silent probe (integrate_nintegrate_probe_clean: Quiet, fired count
+ * restored), so it neither prints nor trips an enclosing Check[].  The tolerance
+ * is loose (1e-5 relative) because it guards against WRONG formulas, whose
+ * error is O(1), not against the last digits of a machine quadrature.
+ * ---------------------------------------------------------------------- */
+#define DIUI_SPOT_POINTS 3
+
+static Expr* integrate_diffunderint_core(Expr* f, Expr* x, Expr* a, Expr* b,
+                                         Expr* assumptions);
+
+static bool diui_value_at(const Expr* val, const Expr* pt, double* re, double* im) {
+    Expr* v = eval_take(mk_fn1("N", mk_fn2("ReplaceAll", expr_copy((Expr*)val),
+                                           expr_copy((Expr*)pt))));
+    if (!v) return false;
+    bool ok = false;
+    *re = 0.0; *im = 0.0;
+    if (head_name_is(v, "ConditionalExpression") && v->data.function.arg_count == 2) {
+        /* only where the condition holds at the point */
+        Expr* c = v->data.function.args[1];
+        if (!(c->type == EXPR_SYMBOL && c->data.symbol.name == SYM_True)) {
+            expr_free(v); return false;
+        }
+        Expr* inner = expr_copy(v->data.function.args[0]);
+        expr_free(v); v = inner;
+    }
+    Expr *rp = NULL, *ip = NULL;
+    if (is_complex(v, &rp, &ip))
+        ok = numeric_machine_value(rp, re) && numeric_machine_value(ip, im);
+    else
+        ok = numeric_machine_value(v, re);
+    expr_free(v);
+    return ok && isfinite(*re) && isfinite(*im);
+}
+
+/* True unless some sample point shows `val` != INT_a^b f dx.  Borrowed args. */
+static bool diui_spot_check(const Expr* val, const Expr* f, const Expr* x,
+                            const Expr* a, const Expr* b, const Expr* assumptions) {
+    Expr* whole = mk_fn3("List", expr_copy((Expr*)f), expr_copy((Expr*)a),
+                         expr_copy((Expr*)b));
+    const Expr* params[8];
+    size_t np = integrate_sample_collect_params(whole, x, params, 8);
+    bool ok = true;
+    if (np <= 7) {
+        int npts = np ? DIUI_SPOT_POINTS : 1;
+        for (int k = 0; k < npts && ok; k++) {
+            Expr* pt = integrate_sample_region_point(assumptions, params, np, k);
+            if (!pt) break;
+            double vr, vi, qr, qi;
+            if (diui_value_at(val, pt, &vr, &vi)) {
+                Expr* fn = eval_take(mk_fn2("ReplaceAll", expr_copy((Expr*)f), expr_copy(pt)));
+                Expr* an = eval_take(mk_fn2("ReplaceAll", expr_copy((Expr*)a), expr_copy(pt)));
+                Expr* bn = eval_take(mk_fn2("ReplaceAll", expr_copy((Expr*)b), expr_copy(pt)));
+                if (fn && an && bn && integrate_nintegrate_probe_clean(fn, x, an, bn, &qr, &qi) &&
+                    hypot(vr - qr, vi - qi) > 1e-5 * fmax(1.0, hypot(qr, qi)))
+                    ok = false;
+#ifdef DIUI_DEBUG
+                fprintf(stderr, "DIUI: spot-check point %d: %s\n", k, ok ? "ok" : "DISAGREE");
+#endif
+                if (fn) expr_free(fn);
+                if (an) expr_free(an);
+                if (bn) expr_free(bn);
+            }
+            expr_free(pt);
+        }
+    }
+    expr_free(whole);
+    return ok;
+}
+
 Expr* integrate_diffunderint_try(Expr* f, Expr* x, Expr* a, Expr* b,
                                  Expr* assumptions) {
+    Expr* r = integrate_diffunderint_core(f, x, a, b, assumptions);
+    if (r) {
+        unsigned long fired0 = mth_msg_fired_count();
+        mth_msg_suppress_push();
+        arith_warnings_mute_push();
+        bool ok = diui_spot_check(r, f, x, a, b, assumptions);
+        arith_warnings_mute_pop();
+        mth_msg_suppress_pop();
+        mth_msg_fired_restore(fired0);
+        if (!ok) { expr_free(r); r = NULL; }
+    }
+    return r;
+}
+
+/* The stages; their answer is spot-checked by integrate_diffunderint_try. */
+static Expr* integrate_diffunderint_core(Expr* f, Expr* x, Expr* a, Expr* b,
+                                         Expr* assumptions) {
     if (!f || !x || !a || !b || x->type != EXPR_SYMBOL) return NULL;
     if (!contains_symbol(f, x)) return NULL;          /* no x: not our business */
     if (diui_depth >= DIUI_MAX_DEPTH) return NULL;

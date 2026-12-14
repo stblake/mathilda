@@ -35,12 +35,15 @@
  * Families 1 and 2 share the ArcCos[q]/Sqrt[1-q^2] inner integral; family 3 is a
  * direct Beta/digamma reflection with a rational anchor (a0 = 3) self-check.
  *
- * Verification is SYMBOLIC and correct-by-construction: PossibleZeroQ[
- * D[I,p] - J] plus an exact base value.  There is NO numeric (NIntegrate)
- * crosscheck anywhere in this code path (project rule).  The conditional-
- * convergence pitfall (Conrad section 12) is caught automatically: a
- * non-integrable D[f,p] makes the inner Integrate fail to close, so that
- * parameter is skipped.
+ * Verification is SYMBOLIC: PossibleZeroQ[D[I,p] - J] plus an exact base
+ * value.  The conditional-convergence pitfall (Conrad section 12) is caught
+ * automatically: a non-integrable D[f,p] makes the inner Integrate fail to
+ * close, so that parameter is skipped.  A parameter that also occurs in a
+ * limit is never a differentiation parameter (the Leibniz boundary terms are
+ * not modelled, and D[I,p] == J cannot see them missing).  As an independent
+ * safety net, the final closed form is compared with a silent NIntegrate of the
+ * original integral at up to three admissible parameter points; any finite
+ * disagreement declines the answer.
  *
  * Reachable three ways:
  *   Integrate[f, {x,a,b}]                                 (automatic cascade,

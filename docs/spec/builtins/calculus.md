@@ -3864,10 +3864,29 @@ integral `J(p) = Integrate[D[f,p], {x,a,b}]`, integrates `J(p)` back over the
 parameter, and fixes the constant of integration from an **exact** base value
 `I(p0)` (a `p` where `f` vanishes identically, or reduces to a directly-
 integrable form). The general case is the first-order linear ODE
-`I'(p) = lambda(p) I(p) + M(p)` (Boulnois 2023). Verification is symbolic and
-correct-by-construction (`Simplify[D[I,p] - (lambda I + M)] === 0` plus the exact
-base) — there is **no** numeric crosscheck. Assumptions (`a > 0`, …) are honoured
-and used to clean the closed forms.
+`I'(p) = lambda(p) I(p) + M(p)` (Boulnois 2023). Verification is symbolic
+(`Simplify[D[I,p] - (lambda I + M)] === 0` plus the exact base). Assumptions
+(`a > 0`, …) are honoured and used to clean the closed forms.
+
+**Parameters in a limit.** A parameter that also occurs in a limit (`a` in
+`{x, 0, a}`) is never a differentiation parameter. Differentiating such an
+integral needs the Leibniz boundary terms `f(v,p) v' − f(u,p) u'`. The stages
+never add them, and the `D[I,p]` check cannot notice they are missing. Before
+this gate, `Integrate[a x, {x, 0, a}, Method -> "DiffUnderInt"]` gave `a^3/6`
+(true value `a^3/2`). Differentiating with respect to any *other* parameter is
+exact, because the limits do not depend on it: `x Exp[-b x]` on `{x, 0, c}`
+still closes in `b`. Moving the limits to `{0, 1}` first would also make the
+derivative exact, but it was measured to send the finite-region engine into
+integrals it grinds on for over 60 s.
+
+**Numeric spot-check.** The final closed form is compared with a silent
+`NIntegrate` of the *original* integral (its limits included) at up to three
+admissible parameter points of the assumption region, with relative tolerance
+1e-5. Any point where both values are finite and they disagree declines the
+answer. A point is skipped when either value is not finite, or when the
+quadrature warned (`ncvb`, `slwcon`, `eincr`: a divergent or unresolved integral
+there, whose estimate proves nothing). The symbolic certificate then stands
+alone. The probe is muted and invisible to `Check[]`.
 
 **Base points and probes.** A base point `p₀ ∈ {0, 1, −1}` is tried only when it
 lies in the closure of the parameter's assumed range: `I(p) = I(p₀) + ∫I'` holds

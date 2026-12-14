@@ -80,4 +80,12 @@ bool integrate_has_undefined_function(const Expr* e, const Expr* x);
 bool integrate_nintegrate_probe(const Expr* f, const Expr* x, const Expr* a,
                                 const Expr* b, double* re, double* im);
 
+/* As integrate_nintegrate_probe, but false also when the quadrature emitted
+ * any message (NIntegrate::ncvb / slwcon / eincr ...): its estimate of a
+ * divergent or unresolved integral is then a number that proves nothing.  For
+ * a cross-check that DECLINES on disagreement, where a spurious estimate would
+ * reject a correct answer. */
+bool integrate_nintegrate_probe_clean(const Expr* f, const Expr* x, const Expr* a,
+                                      const Expr* b, double* re, double* im);
+
 #endif /* MATHILDA_INTEGRATE_SAMPLE_H */
