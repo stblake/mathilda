@@ -1239,8 +1239,11 @@ static void test_accgl_states_goal(void) {
     FILE* sink = freopen(path, "w+", stderr);
     ASSERT(sink != NULL);
     /* a 2-D cubature shortfall: no specific tag applies (a 1-D one reports
-     * ncvb / maxp / eincr / slwcon, see test_nint_options.c) */
-    char* r = eval_str("NIntegrate[Abs[Sin[30 x y]], {x, 0, 1}, {y, 0, 1}]");
+     * ncvb / maxp / eincr / slwcon, see test_nint_options.c).  Spelled
+     * Sqrt[Sin[..]^2]: as Abs[Sin[30 x y]] it is a piecewise integrand, which
+     * the nested rule splits at its kinks and settles (issue #159; see
+     * test_piecewise_integrands in test_nint_multi.c) */
+    char* r = eval_str("NIntegrate[Sqrt[Sin[30 x y]^2], {x, 0, 1}, {y, 0, 1}]");
     fflush(stderr);
     if (saved != -1) { dup2(saved, STDERR_FILENO); close(saved); }
     free(r);

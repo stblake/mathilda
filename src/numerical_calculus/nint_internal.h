@@ -716,6 +716,11 @@ bool ni_body_has_region(const Expr* e);
 Expr* ni_region_to_piecewise(const Expr* e);
 void ni_region_boundaries(const Expr* e, bool in_cond, Expr*** out,
                                  size_t* n, size_t* cap);
+/* A lattice head's argument u (borrowed): it jumps where u = off + k period
+ * (period, off owned exact expressions). */
+typedef struct { const Expr* u; Expr* period; Expr* off; } NiLattice;
+void ni_region_lattice(const Expr* e, NiLattice** out, size_t* n, size_t* cap);
+bool ni_body_piecewise(const Expr* body, Expr** specs, size_t d);
 Expr* ni_run_mc(Expr* body, Expr** specs, size_t d, const NiOpts* o, NiMethod method);
 bool ni_cub_mpfr_goal_ok(const NiOpts* o);
 Expr* ni_try_cubature(Expr* body, Expr** specs, size_t d, const NiOpts* o, int mode);

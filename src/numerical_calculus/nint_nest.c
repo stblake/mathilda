@@ -52,7 +52,8 @@
 #define NI_NEST_HEADROOM     0.1       /* each level's goal, relative to the run's */
 #define NI_NEST_RETRY_SUBDIV 200       /* plain GK bisections behind a QAGS miss */
 #define NI_NEST_DEFAULT_EVALS 40000000L /* a few seconds of compiled samples   */
-#define NI_NEST_MAX_EQS      32        /* boundary equations, with projections */
+#define NI_NEST_MAX_EQS      48        /* boundary equations, with projections */
+#define NI_NEST_MAX_LEVELS   16        /* lattice levels placed as exact boundaries */
 #define NI_NEST_MAX_DEG      8         /* polynomial boundaries solved exactly */
 #define NI_NEST_MAX_BRK      64        /* breakpoints of one inner integral    */
 #define NI_NEST_SCAN         32        /* sign-change scan of other boundaries */
@@ -590,6 +591,79 @@ static void nest_region_boundaries(const Expr* body, Expr*** gs, size_t* ng) {
     free(eqs);
 }
 
+/* The level sets of the lattice heads (Floor[u], Round[u], Mod[u, c], ...;
+ * ni_region_lattice) as boundary functions, queued on Q.  The levels u
+ * reaches are read off an interval enclosure of u over the integration
+ * region (each variable an Interval over its range, a dependent range
+ * enclosed through the Intervals of the variables it depends on), so none
+ * is missed; each level off + k period becomes the boundary u - level, which
+ * is polynomial when u is and so gets exact roots and projections.  Beyond
+ * NI_NEST_MAX_LEVELS levels, or when u is not enclosed, the jumps are the
+ * sign changes of Sin[Pi (u - off)/period], which the scan finds. */
+static void nest_lattice_boundaries(NiNest2* N, NestQueue* Q, const Expr* body, Expr** specs) {
+    NiLattice* lat = NULL; size_t nl = 0, cap = 0;
+    ni_region_lattice(body, &lat, &nl, &cap);
+    if (nl == 0) { free(lat); return; }
+    /* the enclosure rules  x_j -> Interval[{min lo_j, max hi_j}] */
+    size_t d = N->d;
+    Expr** rules = malloc(d * sizeof(Expr*));
+    size_t nr = 0;
+    for (size_t j = 0; j < d; j++) {
+        Expr* rl = expr_new_function(expr_new_symbol(SYM_List), NULL, nr);
+        for (size_t q = 0; q < nr; q++) rl->data.function.args[q] = expr_copy(rules[q]);
+        Expr* lo = nest_call2(SYM_ReplaceAll, expr_copy(specs[j]->data.function.args[1]), expr_copy(rl));
+        Expr* hi = nest_call2(SYM_ReplaceAll, expr_copy(specs[j]->data.function.args[2]), rl);
+        Expr* mn = nest_call1(SYM_Min, nest_call1(SYM_N, lo));
+        Expr* mx = nest_call1(SYM_Max, nest_call1(SYM_N, hi));
+        Expr* iv = nest_call1(SYM_Interval, expr_new_function(expr_new_symbol(SYM_List),
+                                                              (Expr*[]){ mn, mx }, 2));
+        rules[nr++] = expr_new_function(expr_new_symbol(SYM_Rule),
+                                        (Expr*[]){ expr_new_symbol(nest_var(N, j)), iv }, 2);
+    }
+    Expr* rl = expr_new_function(expr_new_symbol(SYM_List), rules, nr);
+    free(rules);
+    for (size_t i = 0; i < nl; i++) {
+        NiLattice* L = &lat[i];
+        if (nest_level_of(N, L->u) < 0) continue;
+        double umin = NAN, umax = NAN, p = NAN, off = NAN;
+        Expr* rg = nest_call1(SYM_N, nest_call2(SYM_ReplaceAll, expr_copy((Expr*)L->u), expr_copy(rl)));
+        Expr* a = nest_call1(SYM_Min, expr_copy(rg));
+        Expr* b = nest_call1(SYM_Max, rg);
+        Expr* pn = nest_call1(SYM_N, expr_copy(L->period));
+        Expr* on = nest_call1(SYM_N, expr_copy(L->off));
+        bool ok = ni_to_double_real(a, &umin) && ni_to_double_real(b, &umax)
+               && ni_to_double_real(pn, &p) && ni_to_double_real(on, &off)
+               && isfinite(umin) && isfinite(umax) && p != 0.0 && isfinite(p) && isfinite(off);
+        expr_free(a); expr_free(b); expr_free(pn); expr_free(on);
+        double kmin = 0.0, kmax = -1.0;
+        if (ok) {
+            p = fabs(p);
+            kmin = ceil((umin - off) / p);
+            kmax = floor((umax - off) / p);
+        }
+        if (ok && kmax < kmin) continue;               /* u stays inside one level */
+        if (ok && kmax - kmin + 1.0 <= NI_NEST_MAX_LEVELS) {
+            Expr* pe = nest_call1(SYM_Abs, expr_copy(L->period));
+            for (double k = kmin; k <= kmax; k += 1.0) {
+                /* u - (off + k |period|) */
+                Expr* lev = nest_call2(SYM_Plus, expr_copy(L->off),
+                                       nest_call2(SYM_Times, expr_new_integer((int64_t)k), expr_copy(pe)));
+                nest_enqueue(N, Q, nest_call2(SYM_Subtract, expr_copy((Expr*)L->u), lev), false);
+            }
+            expr_free(pe);
+        } else {
+            Expr* arg = nest_call2(SYM_Times, expr_new_symbol(SYM_Pi),
+                            nest_call2(SYM_Divide, nest_call2(SYM_Subtract, expr_copy((Expr*)L->u),
+                                                              expr_copy(L->off)),
+                                       expr_copy(L->period)));
+            nest_enqueue(N, Q, nest_call1(SYM_Sin, arg), false);
+        }
+    }
+    expr_free(rl);
+    for (size_t i = 0; i < nl; i++) { expr_free(lat[i].period); expr_free(lat[i].off); }
+    free(lat);
+}
+
 Expr* ni_try_nested(Expr* body, Expr** specs, size_t d, const NiOpts* o, bool region) {
     if (d < 2 || d > NI_MAX_VARS || o->prec_mpfr || o->exclusions) return NULL;
     for (size_t j = 0; j < d; j++) {
@@ -644,6 +718,7 @@ Expr* ni_try_nested(Expr* body, Expr** specs, size_t d, const NiOpts* o, bool re
         NestQueue Q; Q.n = 0; Q.total = 0;
         for (size_t i = 0; i < ng; i++) nest_enqueue(&N, &Q, gs[i], false);
         free(gs);
+        nest_lattice_boundaries(&N, &Q, body, specs);
         /* breadth-first: the projections of a boundary are queued behind it */
         for (int qi = 0; qi < Q.n; qi++) {
             Expr* g = Q.v[qi];

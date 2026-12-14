@@ -1,0 +1,79 @@
+{"id": "A01", "group": "1-D", "dim": 1, "status": "OK", "value": "0.3333333333333337", "digits": 14.96, "time_s": 0.011289, "messages": []}
+{"id": "A02", "group": "1-D", "dim": 1, "status": "OK", "value": "0.7071067811865482", "digits": 15.02, "time_s": 0.020328, "messages": []}
+{"id": "A03", "group": "1-D", "dim": 1, "status": "OK", "value": "1.3684230208830437", "digits": 14.94, "time_s": 0.009745, "messages": []}
+{"id": "A04", "group": "1-D", "dim": 1, "status": "OK", "value": "0.16666666666666685", "digits": 14.96, "time_s": 0.011655, "messages": []}
+{"id": "A05", "group": "1-D", "dim": 1, "status": "OK", "value": "0.27777777777777807", "digits": 14.98, "time_s": 0.015909, "messages": []}
+{"id": "A06", "group": "1-D", "dim": 1, "status": "OK", "value": "1.0000000000000013", "digits": 14.89, "time_s": 0.022045, "messages": []}
+{"id": "A07", "group": "1-D", "dim": 1, "status": "OK", "value": "0.5000000000000007", "digits": 14.85, "time_s": 0.015489, "messages": []}
+{"id": "A08", "group": "1-D", "dim": 1, "status": "OK", "value": "0.7500000000000008", "digits": 14.97, "time_s": 0.01342, "messages": []}
+{"id": "B01", "group": "2-D region", "dim": 2, "status": "OK", "value": "3.1415926509824335", "digits": 9.08, "time_s": 0.020739, "messages": []}
+{"id": "B02", "group": "2-D region", "dim": 2, "status": "OK", "value": "0.7853981627456084", "digits": 9.08, "time_s": 0.01748, "messages": []}
+{"id": "B03", "group": "2-D region", "dim": 2, "status": "OK", "value": "3.1415926509824335", "digits": 9.08, "time_s": 0.014341, "messages": []}
+{"id": "B04", "group": "2-D region", "dim": 2, "status": "OK", "value": "0.8465735909719534", "digits": 9.09, "time_s": 0.02059, "messages": []}
+{"id": "B05", "group": "2-D region", "dim": 2, "status": "OK", "value": "0.4999999999999999", "digits": 15.7, "time_s": 0.010616, "messages": []}
+{"id": "B06", "group": "2-D region", "dim": 2, "status": "OK", "value": "0.04166666666666666", "digits": 15.8, "time_s": 0.010997, "messages": []}
+{"id": "B07", "group": "2-D region", "dim": 2, "status": "OK", "value": "0.3333333333333333", "digits": 16.0, "time_s": 0.012957, "messages": []}
+{"id": "B08", "group": "2-D region", "dim": 2, "status": "OK", "value": "0.333333333735009", "digits": 8.92, "time_s": 0.016561, "messages": []}
+{"id": "B09", "group": "2-D region", "dim": 2, "status": "INACCURATE", "value": "0.5000100073209823", "digits": 4.7, "time_s": 0.996, "messages": ["NIntegrate::eincr"]}
+{"id": "B10", "group": "2-D region", "dim": 2, "status": "OK", "value": "0.09817477017268936", "digits": 8.59, "time_s": 0.020071, "messages": []}
+{"id": "B11", "group": "2-D region", "dim": 2, "status": "OK", "value": "2.3561944901381895", "digits": 10.64, "time_s": 0.030496, "messages": []}
+{"id": "B12", "group": "2-D region", "dim": 2, "status": "OK", "value": "1.9999999999999996", "digits": 15.7, "time_s": 0.011483, "messages": []}
+{"id": "B13", "group": "2-D region", "dim": 2, "status": "OK", "value": "2.25", "digits": 16.0, "time_s": 0.025393, "messages": []}
+{"id": "B14", "group": "2-D region", "dim": 2, "status": "OK", "value": "1.6137056382648354", "digits": 9.42, "time_s": 0.014267, "messages": []}
+{"id": "B15", "group": "2-D region", "dim": 2, "status": "OK", "value": "0.3333333333333333", "digits": 16.0, "time_s": 0.014643, "messages": []}
+{"id": "B16", "group": "2-D region", "dim": 2, "status": "OK", "value": "0.7853981627456084", "digits": 9.08, "time_s": 0.014379, "messages": []}
+{"id": "B17", "group": "2-D region", "dim": 2, "status": "OK", "value": "2.221441467235502", "digits": 9.08, "time_s": 0.018097, "messages": []}
+{"id": "B18", "group": "2-D region", "dim": 2, "status": "OK", "value": "0.3490658499549099", "digits": 8.9, "time_s": 0.02149, "messages": []}
+{"id": "B19", "group": "2-D region", "dim": 2, "status": "OK", "value": "2.", "digits": 16.0, "time_s": 0.022772, "messages": []}
+{"id": "B20", "group": "2-D region", "dim": 2, "status": "OK", "value": "0.24999999999999994", "digits": 15.62, "time_s": 0.013417, "messages": []}
+{"id": "C01", "group": "2-D kink", "dim": 2, "status": "OK", "value": "0.33333333333333326", "digits": 15.66, "time_s": 0.015338, "messages": []}
+{"id": "C02", "group": "2-D kink", "dim": 2, "status": "OK", "value": "0.6666666666666666", "digits": 16.0, "time_s": 0.018798, "messages": []}
+{"id": "C03", "group": "2-D kink", "dim": 2, "status": "OK", "value": "0.3333333333333333", "digits": 16.0, "time_s": 0.013699, "messages": []}
+{"id": "C04", "group": "2-D kink", "dim": 2, "status": "OK", "value": "0.16666666666666666", "digits": 16.0, "time_s": 0.014799, "messages": []}
+{"id": "C05", "group": "2-D kink", "dim": 2, "status": "OK", "value": "0.4999999999999999", "digits": 15.7, "time_s": 0.019588, "messages": []}
+{"id": "C06", "group": "2-D kink", "dim": 2, "status": "OK", "value": "0.5", "digits": 16.0, "time_s": 0.042637, "messages": []}
+{"id": "C07", "group": "2-D kink", "dim": 2, "status": "OK", "value": "1.", "digits": 16.0, "time_s": 0.025754, "messages": []}
+{"id": "C08", "group": "2-D kink", "dim": 2, "status": "OK", "value": "0.16666666666666666", "digits": 16.0, "time_s": 0.011148, "messages": []}
+{"id": "C09", "group": "2-D kink", "dim": 2, "status": "OK", "value": "0.452064854079167", "digits": 7.27, "time_s": 0.034431, "messages": []}
+{"id": "C10", "group": "2-D kink", "dim": 2, "status": "OK", "value": "0.5910912649867369", "digits": 9.71, "time_s": 1.566, "messages": []}
+{"id": "D01", "group": "infinite", "dim": 1, "status": "OK", "value": "0.8646647167633884", "digits": 14.9, "time_s": 0.011214, "messages": []}
+{"id": "D02", "group": "infinite", "dim": 2, "status": "OK", "value": "0.26424111807373496", "digits": 8.8, "time_s": 0.011866, "messages": []}
+{"id": "D03", "group": "infinite", "dim": 2, "status": "OK", "value": "1.9858653094126013", "digits": 8.55, "time_s": 0.015971, "messages": []}
+{"id": "D04", "group": "infinite", "dim": 2, "status": "OK", "value": "1.5707962756700575", "digits": 7.49, "time_s": 0.042888, "messages": []}
+{"id": "D05", "group": "infinite", "dim": 2, "status": "OK", "value": "0.7357588988385872", "digits": 7.65, "time_s": 0.018578, "messages": []}
+{"id": "D06", "group": "infinite", "dim": 2, "status": "OK", "value": "1.5707963286595337", "digits": 8.93, "time_s": 0.017561, "messages": []}
+{"id": "D07", "group": "smooth x indicator", "dim": 2, "status": "OK", "value": "0.26424111807373496", "digits": 8.8, "time_s": 0.012757, "messages": []}
+{"id": "D08", "group": "smooth x indicator", "dim": 2, "status": "OK", "value": "0.9999999999354476", "digits": 10.19, "time_s": 0.017408, "messages": []}
+{"id": "D09", "group": "smooth x indicator", "dim": 2, "status": "OK", "value": "3.2076591485562522", "digits": 9.06, "time_s": 0.031855, "messages": []}
+{"id": "D10", "group": "infinite", "dim": 3, "status": "OK", "value": "0.08030139691246536", "digits": 8.7, "time_s": 0.050759, "messages": []}
+{"id": "E01", "group": "non-polynomial", "dim": 1, "status": "OK", "value": "2.094395102393198", "digits": 14.92, "time_s": 0.061463, "messages": []}
+{"id": "E02", "group": "non-polynomial", "dim": 2, "status": "OK", "value": "2.0000000000338716", "digits": 10.77, "time_s": 0.066203, "messages": []}
+{"id": "E03", "group": "non-polynomial", "dim": 2, "status": "OK", "value": "0.864664716858903", "digits": 9.96, "time_s": 1.862, "messages": []}
+{"id": "E04", "group": "non-polynomial", "dim": 2, "status": "OK", "value": "6.28318534877134", "digits": 8.18, "time_s": 0.097638, "messages": []}
+{"id": "E05", "group": "non-polynomial", "dim": 2, "status": "OK", "value": "0.5216069592233732", "digits": 9.76, "time_s": 0.063843, "messages": []}
+{"id": "E06", "group": "non-polynomial", "dim": 2, "status": "OK", "value": "2.4506273813302624", "digits": 8.71, "time_s": 0.070583, "messages": []}
+{"id": "E07", "group": "non-polynomial", "dim": 2, "status": "OK", "value": "0.3862943609036171", "digits": 9.25, "time_s": 0.046725, "messages": []}
+{"id": "F01", "group": "3-D", "dim": 3, "status": "OK", "value": "0.8333333333333333", "digits": 16.0, "time_s": 0.015841, "messages": []}
+{"id": "F02", "group": "3-D", "dim": 3, "status": "OK", "value": "4.188790200805602", "digits": 9.02, "time_s": 0.039579, "messages": []}
+{"id": "F03", "group": "3-D", "dim": 3, "status": "OK", "value": "0.16666666666666669", "digits": 15.85, "time_s": 0.015898, "messages": []}
+{"id": "F04", "group": "3-D", "dim": 3, "status": "OK", "value": "0.001388888889883714", "digits": 9.14, "time_s": 0.028735, "messages": []}
+{"id": "F05", "group": "3-D", "dim": 3, "status": "OK", "value": "0.7499999999999998", "digits": 15.57, "time_s": 0.049714, "messages": []}
+{"id": "F06", "group": "3-D", "dim": 3, "status": "OK", "value": "0.24999999999999997", "digits": 15.92, "time_s": 0.048942, "messages": []}
+{"id": "F07", "group": "3-D", "dim": 3, "status": "OK", "value": "0.5833333333333333", "digits": 16.0, "time_s": 0.028612, "messages": []}
+{"id": "F08", "group": "3-D", "dim": 3, "status": "OK", "value": "0.6551850086844199", "digits": 8.18, "time_s": 0.053157, "messages": []}
+{"id": "F09", "group": "3-D", "dim": 3, "status": "OK", "value": "0.16666666666666663", "digits": 15.66, "time_s": 0.019243, "messages": []}
+{"id": "F10", "group": "3-D", "dim": 3, "status": "OK", "value": "0.9999999999999999", "digits": 16.0, "time_s": 0.054288, "messages": []}
+{"id": "F11", "group": "3-D", "dim": 3, "status": "OK", "value": "0.6666666666666665", "digits": 15.6, "time_s": 0.032973, "messages": []}
+{"id": "F12", "group": "3-D", "dim": 3, "status": "OK", "value": "0.26179937701221867", "digits": 7.39, "time_s": 0.053292, "messages": []}
+{"id": "F13", "group": "3-D", "dim": 3, "status": "OK", "value": "0.7291666666666665", "digits": 15.64, "time_s": 0.059096, "messages": []}
+{"id": "F14", "group": "3-D", "dim": 3, "status": "OK", "value": "2.5132741145623223", "digits": 8.48, "time_s": 0.071455, "messages": []}
+{"id": "G01", "group": "4-D", "dim": 4, "status": "OK", "value": "0.04166666666666665", "digits": 15.4, "time_s": 0.029555, "messages": []}
+{"id": "G02", "group": "4-D", "dim": 4, "status": "OK", "value": "4.934802270348672", "digits": 7.85, "time_s": 0.614, "messages": []}
+{"id": "G03", "group": "4-D", "dim": 4, "status": "OK", "value": "0.9583333333333333", "digits": 16.0, "time_s": 0.039982, "messages": []}
+{"id": "G04", "group": "4-D", "dim": 4, "status": "OK", "value": "0.7999999999662728", "digits": 10.38, "time_s": 0.232695, "messages": []}
+{"id": "G05", "group": "4-D", "dim": 4, "status": "OK", "value": "0.11111111111111108", "digits": 15.55, "time_s": 0.049868, "messages": []}
+{"id": "G06", "group": "4-D", "dim": 4, "status": "OK", "value": "0.49999998468474827", "digits": 7.51, "time_s": 3.051, "messages": []}
+{"id": "H01", "group": "dependent", "dim": 2, "status": "OK", "value": "0.16666666666666666", "digits": 16.0, "time_s": 0.013317, "messages": []}
+{"id": "H02", "group": "dependent", "dim": 2, "status": "OK", "value": "0.16666666666666663", "digits": 15.66, "time_s": 0.025454, "messages": []}
+{"id": "H03", "group": "WorkingPrecision", "dim": 2, "status": "OK", "value": "0.4999999999999999999999999999999999999999999999999999999997`30.", "digits": 30.0, "time_s": 0.013201, "messages": []}
+{"id": "H04", "group": "WorkingPrecision", "dim": 2, "status": "OK", "value": "3.1415926535897932384626437200851536746227200557340346318169`30.", "digits": 24.97, "time_s": 2.637, "messages": []}

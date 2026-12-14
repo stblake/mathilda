@@ -56,47 +56,165 @@ Expr* ni_region_to_piecewise(const Expr* e) {
     return out;
 }
 
-/* The boundary equations of the conditions of a region integrand: each
- * ordering relation l < r (<=, >, >=, Inequality chains) of a Boole or
- * UnitStep contributes l == r.  These are where the integrand jumps. */
+/* Push l == r (both consumed) onto the boundary list. */
+static void ni_rb_push(Expr*** out, size_t* n, size_t* cap, Expr* l, Expr* r) {
+    if (*n == *cap) { *cap = *cap ? 2 * *cap : 8; *out = realloc(*out, *cap * sizeof(Expr*)); }
+    (*out)[(*n)++] = expr_new_function(expr_new_symbol(SYM_Equal), (Expr*[]){ l, r }, 2);
+}
+
+/* u == p/q (u borrowed). */
+static void ni_rb_push_rat(Expr*** out, size_t* n, size_t* cap, const Expr* u, int64_t p, int64_t q) {
+    Expr* c = (q == 1) ? expr_new_integer(p)
+            : eval_and_free(expr_new_function(expr_new_symbol(SYM_Rational),
+                                              (Expr*[]){ expr_new_integer(p), expr_new_integer(q) }, 2));
+    ni_rb_push(out, n, cap, expr_copy((Expr*)u), c);
+}
+
+static bool ni_rb_is_list(const Expr* e) {
+    return e && e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL
+        && e->data.function.head->data.symbol.name == SYM_List;
+}
+
+/* The boundaries of a piecewise integrand: the manifolds l == r across which
+ * it jumps or has a kink, read off its heads.
+ *   - the ordering relations l < r (<=, >, >=, same-operator chains,
+ *     Inequality) of a condition -- the argument of Boole, the first argument
+ *     of If, the odd arguments of Which, the conditions of Piecewise (in_cond:
+ *     inside one of them);
+ *   - UnitStep / HeavisideTheta at each argument = 0; Abs, Sign and Ramp at
+ *     their argument = 0; UnitBox / HeavisidePi at u = -+1/2, UnitTriangle /
+ *     HeavisideLambda at u = 0, -+1; Clip at its bounds; Max / Min (2 to 4
+ *     arguments) where two arguments cross.
+ * The lattice heads (Floor, Round, Mod, ...) jump on a family of level sets
+ * and are collected separately (ni_region_lattice).  The 1-D rule reads the
+ * same set off a single variable (ni_sing_collect, nint_preproc.c). */
 void ni_region_boundaries(const Expr* e, bool in_cond, Expr*** out,
                                  size_t* n, size_t* cap) {
     if (!e || e->type != EXPR_FUNCTION) return;
     const Expr* h = e->data.function.head;
     const char* hn = h->type == EXPR_SYMBOL ? h->data.symbol.name : NULL;
     size_t m = e->data.function.arg_count;
-    if (hn == SYM_UnitStep) {
-        for (size_t i = 0; i < m; i++) {
-            if (*n == *cap) { *cap = *cap ? 2 * *cap : 8; *out = realloc(*out, *cap * sizeof(Expr*)); }
-            (*out)[(*n)++] = expr_new_function(expr_new_symbol(SYM_Equal),
-                (Expr*[]){ expr_copy(e->data.function.args[i]), expr_new_integer(0) }, 2);
-        }
-        return;
-    }
-    bool cond = in_cond || hn == SYM_Boole;
+    Expr** A = e->data.function.args;
     /* a relation, binary or a same-operator chain (1/4 <= r <= 1 parses to
      * LessEqual[1/4, r, 1]): one boundary per adjacent pair, as for an
      * Inequality below.  Missing the chain sent such a region to the generic
      * Monte-Carlo path (61 s instead of 17 ms). */
-    if (cond && m >= 2 && (hn == SYM_Less || hn == SYM_LessEqual ||
-                           hn == SYM_Greater || hn == SYM_GreaterEqual)) {
-        for (size_t i = 0; i + 1 < m; i++) {
-            if (*n == *cap) { *cap = *cap ? 2 * *cap : 8; *out = realloc(*out, *cap * sizeof(Expr*)); }
-            (*out)[(*n)++] = expr_new_function(expr_new_symbol(SYM_Equal),
-                (Expr*[]){ expr_copy(e->data.function.args[i]), expr_copy(e->data.function.args[i + 1]) }, 2);
-        }
+    if (in_cond && m >= 2 && (hn == SYM_Less || hn == SYM_LessEqual ||
+                              hn == SYM_Greater || hn == SYM_GreaterEqual)) {
+        for (size_t i = 0; i + 1 < m; i++)
+            ni_rb_push(out, n, cap, expr_copy(A[i]), expr_copy(A[i + 1]));
         return;
     }
-    if (cond && hn == SYM_Inequality && m >= 3 && m % 2 == 1) {
-        for (size_t i = 0; i + 2 < m; i += 2) {
-            if (*n == *cap) { *cap = *cap ? 2 * *cap : 8; *out = realloc(*out, *cap * sizeof(Expr*)); }
-            (*out)[(*n)++] = expr_new_function(expr_new_symbol(SYM_Equal),
-                (Expr*[]){ expr_copy(e->data.function.args[i]), expr_copy(e->data.function.args[i + 2]) }, 2);
-        }
+    if (in_cond && hn == SYM_Inequality && m >= 3 && m % 2 == 1) {
+        for (size_t i = 0; i + 2 < m; i += 2)
+            ni_rb_push(out, n, cap, expr_copy(A[i]), expr_copy(A[i + 2]));
         return;
     }
-    for (size_t i = 0; i < m; i++)
-        ni_region_boundaries(e->data.function.args[i], cond, out, n, cap);
+    if (hn == SYM_UnitStep || hn == SYM_HeavisideTheta
+        || ((hn == SYM_Abs || hn == SYM_Sign || hn == SYM_Ramp) && m == 1)) {
+        for (size_t i = 0; i < m; i++) ni_rb_push_rat(out, n, cap, A[i], 0, 1);
+    } else if (hn == SYM_UnitBox || hn == SYM_HeavisidePi) {
+        for (size_t i = 0; i < m; i++) {
+            ni_rb_push_rat(out, n, cap, A[i], -1, 2);
+            ni_rb_push_rat(out, n, cap, A[i], 1, 2);
+        }
+    } else if (hn == SYM_UnitTriangle || hn == SYM_HeavisideLambda) {
+        for (size_t i = 0; i < m; i++) {
+            ni_rb_push_rat(out, n, cap, A[i], -1, 1);
+            ni_rb_push_rat(out, n, cap, A[i], 0, 1);
+            ni_rb_push_rat(out, n, cap, A[i], 1, 1);
+        }
+    } else if (hn == SYM_Clip && m == 1) {
+        ni_rb_push_rat(out, n, cap, A[0], -1, 1);
+        ni_rb_push_rat(out, n, cap, A[0], 1, 1);
+    } else if (hn == SYM_Clip && m >= 2 && ni_rb_is_list(A[1]) && A[1]->data.function.arg_count == 2) {
+        ni_rb_push(out, n, cap, expr_copy(A[0]), expr_copy(A[1]->data.function.args[0]));
+        ni_rb_push(out, n, cap, expr_copy(A[0]), expr_copy(A[1]->data.function.args[1]));
+    } else if ((hn == SYM_Max || hn == SYM_Min) && m >= 2 && m <= 4) {
+        bool lists = false;
+        for (size_t i = 0; i < m; i++) lists = lists || ni_rb_is_list(A[i]);
+        if (!lists)
+            for (size_t i = 0; i < m; i++)
+                for (size_t j = i + 1; j < m; j++)
+                    ni_rb_push(out, n, cap, expr_copy(A[i]), expr_copy(A[j]));
+    }
+    /* the arguments: a condition is walked with in_cond set, the rest as
+     * they are (a value of If / Piecewise may itself be piecewise) */
+    for (size_t i = 0; i < m; i++) {
+        bool c = in_cond;
+        if (hn == SYM_Boole) c = true;
+        else if (hn == SYM_If && i == 0) c = true;
+        else if (hn == SYM_Which && i % 2 == 0) c = true;
+        if (hn == SYM_Piecewise && i == 0 && ni_rb_is_list(A[0])) {
+            for (size_t k = 0; k < A[0]->data.function.arg_count; k++) {
+                const Expr* pr = A[0]->data.function.args[k];
+                if (ni_rb_is_list(pr) && pr->data.function.arg_count == 2) {
+                    ni_region_boundaries(pr->data.function.args[0], in_cond, out, n, cap);
+                    ni_region_boundaries(pr->data.function.args[1], true, out, n, cap);
+                } else {
+                    ni_region_boundaries(pr, in_cond, out, n, cap);
+                }
+            }
+            continue;
+        }
+        ni_region_boundaries(A[i], c, out, n, cap);
+    }
+}
+
+/* The lattice heads of e: Floor, Ceiling, IntegerPart, FractionalPart[u]
+ * (and u/c with a second argument c) jump where u crosses a multiple of c,
+ * Round[u, c] at the odd multiples of c/2, Mod / Quotient[u, c, d] at
+ * d + k c.  Each is recorded as u with its period and offset (exact
+ * expressions; u borrowed from e). */
+void ni_region_lattice(const Expr* e, NiLattice** out, size_t* n, size_t* cap) {
+    if (!e || e->type != EXPR_FUNCTION) return;
+    const Expr* h = e->data.function.head;
+    const char* hn = h->type == EXPR_SYMBOL ? h->data.symbol.name : NULL;
+    size_t m = e->data.function.arg_count;
+    Expr** A = e->data.function.args;
+    bool fl = (hn == SYM_Floor || hn == SYM_Ceiling || hn == SYM_IntegerPart
+               || hn == SYM_FractionalPart || hn == SYM_Round) && m >= 1 && m <= 2;
+    bool md = (hn == SYM_Mod || hn == SYM_Quotient) && m >= 2 && m <= 3;
+    if (fl || md) {
+        if (*n == *cap) { *cap = *cap ? 2 * *cap : 4; *out = realloc(*out, *cap * sizeof(NiLattice)); }
+        NiLattice* L = &(*out)[(*n)++];
+        L->u = A[0];
+        L->period = (m >= 2) ? expr_copy(A[1]) : expr_new_integer(1);
+        if (hn == SYM_Round)
+            L->off = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
+                         (Expr*[]){ eval_and_free(expr_new_function(expr_new_symbol(SYM_Rational),
+                                        (Expr*[]){ expr_new_integer(1), expr_new_integer(2) }, 2)),
+                                    expr_copy(L->period) }, 2));
+        else L->off = (md && m == 3) ? expr_copy(A[2]) : expr_new_integer(0);
+    }
+    for (size_t i = 0; i < m; i++) ni_region_lattice(A[i], out, n, cap);
+}
+
+/* Is the integrand piecewise in the integration variables: does one of its
+ * boundaries (ni_region_boundaries) or lattice arguments mention one?  Such
+ * an integrand jumps or kinks on a manifold, which no cubature resolves by
+ * subdivision (the hypercube rule's error estimate is scaled for an analytic
+ * integrand, and the manifold is not aligned with any subregion): it is
+ * integrated by the nested rule with the manifold as breakpoints. */
+bool ni_body_piecewise(const Expr* body, Expr** specs, size_t d) {
+    Expr** eqs = NULL; size_t ne = 0, cap = 0;
+    ni_region_boundaries(body, false, &eqs, &ne, &cap);
+    NiLattice* lat = NULL; size_t nl = 0, lcap = 0;
+    ni_region_lattice(body, &lat, &nl, &lcap);
+    bool hit = false;
+    for (size_t j = 0; j < d && !hit; j++) {
+        const Expr* sp = specs[j];
+        if (sp->type != EXPR_FUNCTION || sp->data.function.arg_count < 1
+            || sp->data.function.args[0]->type != EXPR_SYMBOL) continue;
+        const char* v = sp->data.function.args[0]->data.symbol.name;
+        for (size_t i = 0; i < ne && !hit; i++) hit = ni_mentions(eqs[i], v);
+        for (size_t i = 0; i < nl && !hit; i++) hit = ni_mentions(lat[i].u, v);
+    }
+    for (size_t i = 0; i < ne; i++) expr_free(eqs[i]);
+    free(eqs);
+    for (size_t i = 0; i < nl; i++) { expr_free(lat[i].period); expr_free(lat[i].off); }
+    free(lat);
+    return hit;
 }
 
 /* Box vertex cancellation guard (see ni_mc_vertex_guard). */
@@ -1449,6 +1567,23 @@ Expr* ni_multidim(Expr* res, size_t argc, size_t pos_end, const NiOpts* o, bool*
      * must see every sample with all the variables bound) */
     if (m == NI_AUTO && cbox && !o->exclusions && !o->monitor) {
         Expr* r = ni_try_separable(res, argc, pos_end);
+        if (r) { *done = true; return r; }
+    }
+
+    /* Any other piecewise integrand (If, Piecewise, Which, Abs, Max, Sign,
+     * Floor, ... of the variables): the nested rule with its jumps and kinks
+     * as breakpoints, as for a Boole region -- the automatic piecewise
+     * subdivision ("SymbolicPiecewiseSubdivision").  The Genz-Malik cubature
+     * the smooth path takes cannot see a jump across a manifold that no
+     * subregion boundary follows: If[z < x + y, 1, 0] on the unit cube came
+     * back with 2 digits after 6 s (issue #159).  Above
+     * NI_NEST_REGION_MAX_DIM dimensions over a box the smooth path keeps it
+     * (a kink is integrable there; an indicator goes to randomised QMC
+     * below). */
+    if (!region && m == NI_AUTO && NI_AUTO_PW(o) && nspecs >= 2 && !o->prec_mpfr
+        && !o->exclusions && (dependent || nspecs <= NI_NEST_REGION_MAX_DIM)
+        && ni_body_piecewise(body, specs, nspecs)) {
+        Expr* r = ni_try_nested(body, specs, nspecs, o, true);
         if (r) { *done = true; return r; }
     }
 

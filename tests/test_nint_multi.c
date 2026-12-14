@@ -216,6 +216,64 @@ static void test_boole_regions(void) {
                  "{b, -1, 1}, {c, -1, 1}, {d, -1, 1}, {e, -1, 1}]]", "8 Pi^2/15", 1e-2);
 }
 
+/* Piecewise integrands other than Boole / UnitStep (issue #159): If,
+ * Piecewise, Which, HeavisideTheta, Sign, Abs, Max, Min, Ramp, Clip and the
+ * lattice heads, whose jumps and kinks the nested rule takes as breakpoints
+ * (the Genz-Malik cubature gave the issue's input 2 digits and accgl).  Exact
+ * values derived by hand (benchmarks/275-nintegrate-piecewise/cases.py). */
+static void test_piecewise_integrands(void) {
+    /* the issue: P(z < x + y) on the unit cube */
+    ASSERT_CLOSE("NIntegrate[If[z < x + y, 1, 0], {x, 0, 1}, {y, 0, 1}, {z, 0, 1}]", "5/6", 1e-12);
+    ASSERT_SILENT("NIntegrate[If[z < x + y, 1, 0], {x, 0, 1}, {y, 0, 1}, {z, 0, 1}]");
+    ASSERT_CLOSE("NIntegrate[If[x^2 + y^2 < 1, 1, 0], {x, -1, 1}, {y, -1, 1}]", "Pi", 1e-10);
+    ASSERT_CLOSE("NIntegrate[If[y < x, 1, 0], {x, 0, 1}, {y, 0, 1}]", "1/2", 1e-12);
+    ASSERT_CLOSE("NIntegrate[If[x + y < 1, x y, 0], {x, 0, 1}, {y, 0, 1}]", "1/24", 1e-12);
+    ASSERT_CLOSE("NIntegrate[If[(x - 1/2)^2 + (y - 1/2)^2 < 1/9, 1, 0], {x, 0, 1}, {y, 0, 1}]",
+                 "Pi/9", 1e-10);
+    ASSERT_CLOSE("NIntegrate[If[x > y && x + y < 1, 1, 0], {x, 0, 1}, {y, 0, 1}]", "1/4", 1e-12);
+    ASSERT_CLOSE("NIntegrate[Piecewise[{{1, x < y^2}}, 0], {x, 0, 1}, {y, 0, 1}]", "1/3", 1e-12);
+    ASSERT_CLOSE("NIntegrate[Piecewise[{{x, x > y + z}, {y, y > z}}, z], {x, 0, 1}, {y, 0, 1}, "
+                 "{z, 0, 1}]", "35/48", 1e-12);
+    ASSERT_CLOSE("NIntegrate[If[x + y + z < 1, x y z, 0], {x, 0, 1}, {y, 0, 1}, {z, 0, 1}]",
+                 "1/720", 1e-14);
+    ASSERT_CLOSE("NIntegrate[If[w < x + y + z, 1, 0], {x, 0, 1}, {y, 0, 1}, {z, 0, 1}, {w, 0, 1}]",
+                 "23/24", 1e-10);
+    /* kinks */
+    ASSERT_CLOSE("NIntegrate[Abs[x - y], {x, 0, 1}, {y, 0, 1}]", "1/3", 1e-12);
+    ASSERT_CLOSE("NIntegrate[Max[x, y, z], {x, 0, 1}, {y, 0, 1}, {z, 0, 1}]", "3/4", 1e-12);
+    ASSERT_CLOSE("NIntegrate[Min[x, y, z], {x, 0, 1}, {y, 0, 1}, {z, 0, 1}]", "1/4", 1e-12);
+    ASSERT_CLOSE("NIntegrate[Abs[x + y - 2 z], {x, 0, 1}, {y, 0, 1}, {z, 0, 1}]", "7/12", 1e-12);
+    ASSERT_CLOSE("NIntegrate[Ramp[x - y], {x, 0, 1}, {y, 0, 1}]", "1/6", 1e-12);
+    ASSERT_CLOSE("NIntegrate[Abs[x^2 + y^2 - 1], {x, 0, 1}, {y, 0, 1}]", "Pi/4 - 1/3", 1e-10);
+    /* jumps of Sign, HeavisideTheta */
+    ASSERT_CLOSE("NIntegrate[Sign[x - y] x, {x, 0, 1}, {y, 0, 1}]", "1/6", 1e-12);
+    ASSERT_CLOSE("NIntegrate[Sign[x + y - z], {x, 0, 1}, {y, 0, 1}, {z, 0, 1}]", "2/3", 1e-12);
+    ASSERT_CLOSE("NIntegrate[HeavisideTheta[x - y], {x, 0, 1}, {y, 0, 1}]", "1/2", 1e-12);
+    /* lattice heads: every level the argument reaches (interval enclosure) */
+    ASSERT_CLOSE("NIntegrate[Floor[x + y], {x, 0, 1}, {y, 0, 1}]", "1/2", 1e-12);
+    ASSERT_CLOSE("NIntegrate[Floor[4 x y], {x, 0, 1}, {y, 0, 1}]",
+                 "Sum[1 - k/4 + k/4 Log[k/4], {k, 1, 3}]", 1e-10);
+    ASSERT_CLOSE("NIntegrate[Floor[x + y + z], {x, 0, 1}, {y, 0, 1}, {z, 0, 1}]", "1", 1e-12);
+    ASSERT_CLOSE("NIntegrate[Round[3 x + y], {x, 0, 1}, {y, 0, 1}]", "2", 1e-12);
+    /* non-polynomial conditions (scanned boundaries) */
+    ASSERT_CLOSE("NIntegrate[Abs[Sin[x + y]], {x, 0, Pi}, {y, 0, Pi}]", "2 Pi", 1e-10);
+    ASSERT_CLOSE("NIntegrate[Abs[Sin[30 x y]], {x, 0, 1}, {y, 0, 1}]",
+                 "0.62363472959297793201", 1e-10);   /* mpmath; accgl from the cubature before */
+    ASSERT_CLOSE("NIntegrate[Boole[Cos[x y] > 1/2], {x, 0, 2}, {y, 0, 2}]",
+                 "Pi/3 (1 + Log[12/Pi])", 1e-10);
+    /* dependent bounds */
+    ASSERT_CLOSE("NIntegrate[If[y > x^2, 1, 0], {x, 0, 1}, {y, 0, x}]", "1/6", 1e-12);
+    ASSERT_CLOSE("NIntegrate[Abs[x - 2 y], {x, 0, 1}, {y, 0, x}]", "1/6", 1e-12);
+    /* infinite ranges: the indicator inside the mapped ranges */
+    ASSERT_CLOSE("NIntegrate[Exp[-x - y] If[x + y > 1, 1, 0], {x, 0, Infinity}, {y, 0, Infinity}]",
+                 "2/E", 1e-10);
+    /* Method -> {"SymbolicPreprocessing", "SymbolicPiecewiseSubdivision" -> False}
+     * leaves the cubature to it (the reference: 0.834, eincr) */
+    test_mute_messages();
+    ASSERT_WARNS("NIntegrate[If[z < x + y, 1, 0], {x, 0, 1}, {y, 0, 1}, {z, 0, 1}, "
+                 "Method -> {\"SymbolicPreprocessing\", \"SymbolicPiecewiseSubdivision\" -> False}]");
+}
+
 /* Variable bounds: the nested rule in C (compiled bounds, compiled body). */
 static void test_dependent_bounds(void) {
     ASSERT_CLOSE("NIntegrate[x y, {x, 0, 1}, {y, 0, 1 - x}]", "1/24", 1e-14);
@@ -527,6 +585,7 @@ int main(void) {
     TEST(test_polynomial_exactness);
     TEST(test_separable);
     TEST(test_boole_regions);
+    TEST(test_piecewise_integrands);
     TEST(test_dependent_bounds);
     TEST(test_infinite);
     TEST(test_high_dimension);
