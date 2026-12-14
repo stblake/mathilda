@@ -78,6 +78,7 @@ I, 30]]` is `I`, not `Indeterminate`.
   contributes an extra factor of `1/180`. `Degree` remains an opaque numeric
   constant everywhere else (`30 Degree` does not auto-expand to `Pi/6`).
 - `ArcTan[x, y]` computes the quadrant-aware inverse tangent.
+- `ArcTan[x, y]` with an inexact complex `x` or `y` is `-I Log[(x + I y)/Sqrt[x^2 + y^2]]` at the arguments' precision, as in the reference (`ArcTan[0.6, -1.6 I]` is `-1.5707963267948966 - 0.39422868018213514 I`).
 - Numeric evaluation on `Complex[MPFR, MPFR]` (and out-of-real-domain
   MPFR arguments like `ArcSin[N[2, 50]]`) is carried at MPFR precision
   via the `numeric_mpfr_apply_complex_unary` helper rather than coerced

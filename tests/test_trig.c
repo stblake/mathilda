@@ -545,6 +545,19 @@ static void test_trig_imaginary_sum_fold(void) {
                    "{I Sin[c + d x], I Tan[c + d x], Cos[c + d x]}", 0);
 }
 
+/* Two-argument ArcTan of an inexact complex x or y: -I Log[(x + I y)/Sqrt[x^2 + y^2]],
+ * as in the reference (wolframscript: ArcTan[0.6, -1.6 I] =
+ * -1.5707963267948966 - 0.39422868018213514 I, ArcTan[1.5 + I, 2] =
+ * 0.847575660670829 - 0.31042828307719567 I).  It stayed unevaluated, which
+ * left Rubi's elliptic antiderivatives without a numeric value. */
+static void test_arctan2_inexact_complex(void) {
+    assert_eval_eq("Abs[ArcTan[0.6, -1.6 I] - (-1.5707963267948966 - 0.39422868018213514 I)] < 10^-14", "True", 0);
+    assert_eval_eq("Abs[ArcTan[1.5 + I, 2] - (0.847575660670829 - 0.31042828307719567 I)] < 10^-14", "True", 0);
+    assert_eval_eq("Abs[ArcTan[6/10`30, -16/10`30 I] - (-1.57079632679489661923132169164 - "
+                   "0.394228680182135084730592122369 I)] < 10^-27", "True", 0);
+    assert_eval_eq("{Head[ArcTan[x, 2.0 I]], ArcTan[0.5, 0.3]}", "{ArcTan, 0.54042}", 0);
+}
+
 static void test_trig_reference_canonical_angle(void) {
     assert_eval_eq("Cos[3 Pi/8]", "Sin[1/8 Pi]", 0);
     assert_eval_eq("Sin[3 Pi/8]", "Cos[1/8 Pi]", 0);
@@ -612,6 +625,7 @@ int main() {
     TEST(test_trig_degree);
     TEST(test_trig_reference_canonical_angle);
     TEST(test_trig_imaginary_sum_fold);
+    TEST(test_arctan2_inexact_complex);
 
     return 0;
 }

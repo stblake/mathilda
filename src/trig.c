@@ -15,6 +15,7 @@
 #include "sym_intern.h"
 #include "sym_names.h"
 #include "message.h"   /* mth_message: ArcTan::indet */
+#include "rationalize.h" /* internal_contains_inexact */
 #include "flint_num_bridge.h"     /* flint_cert_real_sign: the certified quadrant */
 #include <math.h>
 #ifndef M_PI
@@ -1861,6 +1862,19 @@ Expr* builtin_arctan(Expr* res) {
             if (cimag(cx) == 0.0 && cimag(cy) == 0.0) {
                 return expr_new_real(atan2(creal(cy), creal(cx)));
             }
+        }
+        /* An inexact complex x or y: ArcTan[x, y] = -I Log[(x + I y)/Sqrt[x^2 + y^2]],
+         * at the arguments' precision (machine or MPFR).  The reference:
+         * ArcTan[0.6, -1.6 I] = -1.5707963267948966 - 0.39422868018213514 I. */
+        if ((expr_is_number_atom(x) || (expr_is_plain_atom(x) && x->type != EXPR_SYMBOL && x->type != EXPR_STRING)) &&
+            (expr_is_number_atom(y) || (expr_is_plain_atom(y) && y->type != EXPR_SYMBOL && y->type != EXPR_STRING)) &&
+            (head_is(x, SYM_Complex) || head_is(y, SYM_Complex)) &&
+            (internal_contains_inexact(x) || internal_contains_inexact(y))) {
+            Expr* xiy = make_plus(expr_copy(x), make_times(make_complex(expr_new_integer(0), expr_new_integer(1)), expr_copy(y)));
+            Expr* r2 = make_plus(make_power(expr_copy(x), expr_new_integer(2)), make_power(expr_copy(y), expr_new_integer(2)));
+            Expr* ratio = make_times(xiy, make_power(r2, make_rational(-1, 2)));
+            Expr* lg = expr_new_function(expr_new_symbol(SYM_Log), &ratio, 1);
+            return eval_and_free(make_times(make_complex(expr_new_integer(0), expr_new_integer(-1)), lg));
         }
     }
     return NULL;
