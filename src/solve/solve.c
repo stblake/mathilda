@@ -1760,6 +1760,7 @@ static Expr* builtin_solve_impl(Expr* res) {
      *   False -> {}     (contradiction: no solutions)             */
     Expr* out = NULL;
     Expr* verify_eq = NULL;   /* owned copy of the equation for VerifySolutions */
+    Expr* reals_assume = NULL; /* Reals: the parameter condition the equation forces */
     bool integer_prepass_used = false;  /* solveint returned a (possibly empty) answer */
     bool lone_multivar_int_eq = false;  /* Integers + lone Equal in >= 2 vars */
     if (expr->type == EXPR_SYMBOL && expr->data.symbol.name == SYM_True) {
@@ -1863,6 +1864,13 @@ static Expr* builtin_solve_impl(Expr* res) {
      * PossibleZeroQ filter can back-substitute against it. */
     if (opts.verify_on) verify_eq = expr_copy(expr);
 
+    /* Over the Reals, f(x) == g with f real at every real x forces g real
+     * (Sinh[x] == Sqrt[a] needs a >= 0): the family collapse below decides
+     * parametric offsets under that condition. */
+    if (dom && dom->type == EXPR_SYMBOL && dom->data.symbol.name == SYM_Reals
+        && vars->type == EXPR_SYMBOL && head_is(expr, SYM_Equal))
+        reals_assume = reduce_reals_rhs_assumption(expr, vars);
+
     /* Dispatch.
      *
      *   Multi-var single Equal  ->  linear-system specialist.
@@ -1929,6 +1937,7 @@ static Expr* builtin_solve_impl(Expr* res) {
             expr_free(vars_subst);
             free(subs);
             expr_free(verify_eq);
+            expr_free(reals_assume);
             return NULL;
         }
 
@@ -2016,7 +2025,8 @@ static Expr* builtin_solve_impl(Expr* res) {
                     expr_free(vars_subst);
                     free(subs);
                     expr_free(verify_eq);
-                            return NULL;
+                    expr_free(reals_assume);
+                    return NULL;
                 }
             }
         }
@@ -2068,11 +2078,13 @@ solve_finish:
          * condition (Sin[x] == a -> -1 <= a <= 1).  It declines (NULL) when
          * some value's reality is undecided; the answer is then kept as it was. */
         if (head_is(out, SYM_List)) {
-            Expr* coll = reduce_collapse_reals_family_values(expr_copy(out));
+            Expr* coll = reduce_collapse_reals_assuming(expr_copy(out), true, reals_assume);
             if (coll) { expr_free(out); out = coll; }
         }
         out = filter_reals_solutions(out);
     }
+    expr_free(reals_assume);
+    reals_assume = NULL;
 
     /* Integers-domain: additionally drop any binding to a provably-non-integer
      * value.  The dedicated integer solver already emits only integers, so this

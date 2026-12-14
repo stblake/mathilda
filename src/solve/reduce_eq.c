@@ -422,6 +422,58 @@ static Expr* real_value_cond_rec(const Expr* e) {
     return rc_and(cu, dom);
 }
 
+/* Collect the free leaf symbols of `e` (unique) into `out`. */
+static void free_symbols_rec(const Expr* e, Expr*** out, size_t* n) {
+    if (!e) return;
+    if (e->type == EXPR_SYMBOL) {
+        if (!has_free_symbol(e)) return;
+        for (size_t i = 0; i < *n; i++) if (expr_eq((*out)[i], e)) return;
+        *out = (Expr**)realloc(*out, (*n + 1) * sizeof(Expr*));
+        (*out)[(*n)++] = expr_copy((Expr*)e);
+        return;
+    }
+    if (e->type != EXPR_FUNCTION) return;
+    if (e->data.function.head->type == EXPR_FUNCTION)
+        free_symbols_rec(e->data.function.head, out, n);
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        free_symbols_rec(e->data.function.args[i], out, n);
+}
+
+/* Reduce[c, {params of c}, Reals] (owned).  The parameters are named
+ * explicitly: the implicit-variable form solved -1 <= Sqrt[a] <= 1 to the
+ * redundant 0 <= a <= 1 || a == 1. */
+static Expr* reduce_in_params(const Expr* c) {
+    Expr** ps = NULL;
+    size_t np = 0;
+    free_symbols_rec(c, &ps, &np);
+    Expr* vl = expr_new_function(expr_new_symbol(SYM_List), ps, np);
+    free(ps);
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Reduce),
+        (Expr*[]){ expr_copy((Expr*)c), vl, expr_new_symbol(SYM_Reals) }, 3));
+}
+
+/* The reality condition the equation itself imposes on the parameters, in
+ * force while a collapse runs (see reduce_reals_rhs_assumption): NULL outside
+ * one.  Borrowed. */
+static const Expr* g_assume_real = NULL;
+
+/* Does the active equation assumption imply the (evaluated) condition `c`?
+ * Exact: `c` is the assumption itself, one of its conjuncts, or Reduce proves
+ * the implication over the reals. */
+static bool assumption_implies(const Expr* c) {
+    if (!g_assume_real || !c) return false;
+    if (expr_eq(c, g_assume_real)) return true;
+    if (is_head(g_assume_real, SYM_And))
+        for (size_t i = 0; i < g_assume_real->data.function.arg_count; i++)
+            if (expr_eq(c, g_assume_real->data.function.args[i])) return true;
+    Expr* imp = rc_fn2(SYM_Implies, expr_copy((Expr*)g_assume_real), expr_copy((Expr*)c));
+    Expr* r = reduce_in_params(imp);
+    expr_free(imp);
+    bool ok = r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_True;
+    expr_free(r);
+    return ok;
+}
+
 /* Realness of a solution value over Reals: 1 real, 0 never real, 2 real
  * exactly when the owned, evaluated *cond_out holds (a condition on the real
  * parameters), -1 undecidable (the caller must decline).
@@ -448,8 +500,7 @@ int reduce_value_reality(const Expr* v, Expr** cond_out) {
             /* Restate the condition in its solved form over the parameters
              * (ArcSin[-1 - a] gives -1 <= -1 - a <= 1, i.e. -2 <= a <= 0) when
              * Reduce decides it; otherwise keep it as built. */
-            Expr* red = eval_and_free(expr_new_function(expr_new_symbol(SYM_Reduce),
-                (Expr*[]){ expr_copy(rc), expr_new_symbol(SYM_Reals) }, 2));
+            Expr* red = reduce_in_params(rc);
             if (is_head(red, SYM_Reduce)) {
                 expr_free(red);
             } else {
@@ -487,7 +538,8 @@ int reduce_value_reality(const Expr* v, Expr** cond_out) {
         bool rest_real = false;
         if (rrc) {
             rrc = eval_and_free(rrc);
-            rest_real = (rrc->type == EXPR_SYMBOL && rrc->data.symbol.name == SYM_True);
+            rest_real = (rrc->type == EXPR_SYMBOL && rrc->data.symbol.name == SYM_True)
+                     || assumption_implies(rrc);
             expr_free(rrc);
         }
         int verdict = -1;
@@ -638,6 +690,24 @@ static int nonreal_period_member(const Expr* v0, const Expr* p, Expr** member) {
     return rc;
 }
 
+/* `c` (adopted) without its Unequal conjuncts; NULL when nothing remains. */
+static Expr* drop_unequal_conjuncts(Expr* c) {
+    if (!c) return NULL;
+    if (is_head(c, SYM_Unequal)) { expr_free(c); return NULL; }
+    if (!is_head(c, SYM_And)) return c;
+    size_t n = c->data.function.arg_count, k = 0;
+    Expr** xs = (Expr**)malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++)
+        if (!is_head(c->data.function.args[i], SYM_Unequal))
+            xs[k++] = expr_copy(c->data.function.args[i]);
+    expr_free(c);
+    Expr* out = NULL;
+    if (k == 1) out = xs[0];
+    else if (k > 1) out = expr_new_function(expr_new_symbol(SYM_And), xs, k);
+    free(xs);
+    return out;
+}
+
 /* A `{lhs -> ConditionalExpression[value, cond]}` row (`value` and `cond`
  * adopted; a NULL cond gives the plain `{lhs -> value}` row). */
 static Expr* cond_row(const Expr* lhs, Expr* value, Expr* cond) {
@@ -757,6 +827,12 @@ static Expr* collapse_reals_families(Expr* sols, bool families_only) {
             Expr* oc = NULL;
             int off = reduce_value_reality(v0, &oc);
             if (off == -1) { expr_free(v0); expr_free(fam_extra); declined = true; break; }
+            /* Solve answers for generic parameter values: a measure-zero
+             * exclusion (ArcSinh[1/a]: a != 0) is not part of its condition. */
+            if (off == 2 && families_only) {
+                oc = drop_unequal_conjuncts(oc);
+                if (!oc) off = 1;
+            }
             if (period == 1) {
                 /* Real period: the whole family is real iff the offset is (a
                  * real period cannot cancel a complex offset). */
@@ -813,6 +889,76 @@ Expr* reduce_collapse_reals_family_values(Expr* sols) {
     return collapse_reals_families(sols, true);
 }
 
+Expr* reduce_collapse_reals_assuming(Expr* sols, bool families_only,
+                                     const Expr* assume) {
+    const Expr* saved = g_assume_real;
+    g_assume_real = assume;
+    Expr* out = collapse_reals_families(sols, families_only);
+    g_assume_real = saved;
+    return out;
+}
+
+/* Does `e` mention `var`? */
+static bool mentions_var(const Expr* e, const Expr* var) {
+    if (!e) return false;
+    if (expr_eq(e, var)) return true;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (mentions_var(e->data.function.head, var)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (mentions_var(e->data.function.args[i], var)) return true;
+    return false;
+}
+
+Expr* reduce_reals_rhs_assumption(const Expr* eq, const Expr* var) {
+    if (!eq || !var) return NULL;
+    Expr* resid;
+    if (is_head(eq, SYM_Equal) && eq->data.function.arg_count == 2)
+        resid = eval_and_free(rc_fn2(SYM_Plus, expr_copy(eq->data.function.args[0]),
+            rc_fn2(SYM_Times, expr_new_integer(-1), expr_copy(eq->data.function.args[1]))));
+    else
+        resid = expr_copy((Expr*)eq);
+    size_t n = is_head(resid, SYM_Plus) ? resid->data.function.arg_count : 1;
+    Expr** dep = (Expr**)malloc(n * sizeof(Expr*));
+    Expr** fre = (Expr**)malloc(n * sizeof(Expr*));
+    size_t nd = 0, nf = 0;
+    for (size_t i = 0; i < n; i++) {
+        Expr* t = is_head(resid, SYM_Plus) ? resid->data.function.args[i] : resid;
+        if (mentions_var(t, var)) dep[nd++] = expr_copy(t);
+        else                      fre[nf++] = expr_copy(t);
+    }
+    expr_free(resid);
+    Expr* d = expr_new_function(expr_new_symbol(SYM_Plus), dep, nd);
+    Expr* f = expr_new_function(expr_new_symbol(SYM_Plus), fre, nf);
+    free(dep); free(fre);
+    Expr* out = NULL;
+    if (nd > 0 && nf > 0 && has_free_symbol(f)) {
+        /* The var side must be real at every real var (every head real on the
+         * reals: Sinh, Exp, Sin, a real polynomial, ...). */
+        Expr* dc = real_value_cond_rec(d);
+        if (dc) dc = eval_and_free(dc);
+        bool dep_real = dc && dc->type == EXPR_SYMBOL && dc->data.symbol.name == SYM_True;
+        expr_free(dc);
+        Expr* fc = dep_real ? real_value_cond_rec(f) : NULL;
+        if (fc) {
+            fc = eval_and_free(fc);
+            if (fc->type == EXPR_SYMBOL) {
+                expr_free(fc);                 /* True / False: no assumption */
+            } else {
+                Expr* red = reduce_in_params(fc);
+                if (is_head(red, SYM_Reduce) || red->type == EXPR_SYMBOL) {
+                    expr_free(red);
+                    out = fc;
+                } else {
+                    expr_free(fc);
+                    out = red;
+                }
+            }
+        }
+    }
+    expr_free(d); expr_free(f);
+    return out;
+}
+
 Expr* reduce_eq_transcendental(const Expr* poly, const Expr* var,
                                const Expr* dom, const ReduceOpts* opts) {
     /* Re-enter Solve[poly == 0, var (, dom)]; base args are adopted by the
@@ -833,7 +979,9 @@ Expr* reduce_eq_transcendental(const Expr* poly, const Expr* var,
 
     /* Over Reals, keep only the real members of each periodic family. */
     if (dom && dom->type == EXPR_SYMBOL && dom->data.symbol.name == SYM_Reals) {
-        sols = reduce_collapse_reals_families(sols);
+        Expr* assume = reduce_reals_rhs_assumption(poly, var);
+        sols = reduce_collapse_reals_assuming(sols, false, assume);
+        expr_free(assume);
         if (!sols) return NULL;          /* a value of undecidable reality */
     }
 

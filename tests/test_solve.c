@@ -1259,6 +1259,32 @@ static void test_integers_inverse_families(void) {
              "And[Element[C[1], Integers], Equal[x, Plus[1, Times[4, C[1]]]]]");
 }
 
+/* Over the Reals a parametric right side carries its reality condition (the
+ * reference's answers): f(x) == g with f real on the reals forces g real, so
+ * the never-real branch I Pi - ArcSinh[Sqrt[a]] is dropped. */
+static void test_reals_parametric_offsets(void) {
+    run_test("Solve[Sinh[x] == Sqrt[a], x, Reals]",
+             "List[List[Rule[x, ConditionalExpression[ArcSinh[Power[a, Rational[1, 2]]], "
+             "GreaterEqual[a, 0]]]]]");
+    run_test("Solve[Cosh[x] == Sqrt[a], x, Reals]",
+             "List[List[Rule[x, ConditionalExpression[Times[-1, ArcCosh[Power[a, Rational[1, 2]]]], "
+             "GreaterEqual[a, 1]]]], List[Rule[x, ConditionalExpression[ArcCosh[Power[a, "
+             "Rational[1, 2]]], GreaterEqual[a, 1]]]]]");
+    run_test("Solve[Tanh[x] == a^2, x, Reals]",
+             "List[List[Rule[x, ConditionalExpression[ArcTanh[Power[a, 2]], "
+             "Inequality[-1, Less, a, Less, 1]]]]]");
+    run_test("Solve[E^x == Sqrt[a], x, Reals]",
+             "List[List[Rule[x, ConditionalExpression[Log[Power[a, Rational[1, 2]]], "
+             "Greater[a, 0]]]]]");
+    run_test("Solve[Sinh[x] == 1/a, x, Reals]",
+             "List[List[Rule[x, ArcSinh[Power[a, -1]]]]]");
+    run_test("Solve[Sinh[x] == a, x, Reals]", "List[List[Rule[x, ArcSinh[a]]]]");
+    run_test("Reduce[Sinh[x] == Sqrt[a], x, Reals]",
+             "And[GreaterEqual[a, 0], Equal[x, ArcSinh[Power[a, Rational[1, 2]]]]]");
+    run_test("Reduce[E^x == Sqrt[a], x, Reals]",
+             "And[Greater[a, 0], Equal[x, Log[Power[a, Rational[1, 2]]]]]");
+}
+
 /* The Rationals domain keeps only the provably-rational roots
  * (Integer / BigInt / Rational), mirroring the Integers policy but
  * admitting non-integer rationals. */
@@ -1686,6 +1712,7 @@ int main(void) {
     TEST(test_integers_rational);
     TEST(test_integers_edge_cases);
     TEST(test_integers_inverse_families);
+    TEST(test_reals_parametric_offsets);
     TEST(test_rationals_domain);
     TEST(test_modulus_domain);
     TEST(test_verify_solutions);

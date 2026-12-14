@@ -33,6 +33,12 @@ Attempts to solve an equation or system of equations for one or more variables.
   members that satisfy them: `Solve[Sin[Pi x/2] == 1 && 0 < x < 10, x,
   Integers]` is `{{x -> 1}, {x -> 5}, {x -> 9}}`. `Reduce` over the Integers
   reformats the same families (`Element[C[1], Integers] && x == 1 + 4 C[1]`).
+- **Parametric right sides over the Reals.** For `f(x) == g` with `f` real on
+  the reals, a real solution forces `g` real; the family collapse decides
+  offsets under that condition, so `Solve[Sinh[x] == Sqrt[a], x, Reals]` is
+  `{{x -> ConditionalExpression[ArcSinh[Sqrt[a]], a >= 0]}}` (it returned the
+  complex families). A measure-zero exclusion (`a != 0` for `ArcSinh[1/a]`)
+  is not part of Solve's generic condition.
 - **Periodic families over the Reals.** Over `Reals` (and its subsets) every
   family `a + b C[k]` an inverse function produces is reduced to its real
   members, with the same collapse `Reduce` uses:

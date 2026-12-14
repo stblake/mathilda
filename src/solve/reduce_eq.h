@@ -72,4 +72,22 @@ Expr* reduce_collapse_reals_families(Expr* sols);
  * condition and without declining.  Consumes `sols`; NULL on decline. */
 Expr* reduce_collapse_reals_family_values(Expr* sols);
 
+/* The reality condition an equation imposes on its parameters over the Reals:
+ * for `f(var) == g` (or the residual f(var) - g) where f is real at every real
+ * var (Sinh, Exp, Sin, a real polynomial, ...), a real var forces g = f(var) to
+ * be real, so every real solution lies where g is real.  Returns that
+ * condition (owned, evaluated, in Reduce's solved form when it has one --
+ * Sinh[x] == Sqrt[a] gives a >= 0), or NULL when there is none to assume (g
+ * free of parameters, unconditionally real, or f possibly non-real). */
+Expr* reduce_reals_rhs_assumption(const Expr* eq, const Expr* var);
+
+/* reduce_collapse_reals_families (families_only false) or
+ * reduce_collapse_reals_family_values (true) under the equation assumption
+ * `assume` (borrowed, may be NULL): a parametric offset whose non-family part
+ * is real wherever `assume` holds is decided as if real.  The I Pi -
+ * ArcSinh[Sqrt[a]] branch of Sinh[x] == Sqrt[a] is then never real, and only
+ * ArcSinh[Sqrt[a]] (with a >= 0) remains. */
+Expr* reduce_collapse_reals_assuming(Expr* sols, bool families_only,
+                                     const Expr* assume);
+
 #endif /* REDUCE_EQ_H */

@@ -1050,6 +1050,17 @@ bool explog_linearize(const Expr* residual, const Expr* var, ExplogLinear* out) 
             rcond = ev(fn2("Greater", expr_copy(CD.R), expr_new_integer(0)));
             if (is_sym(rcond, SYM_True)) { expr_free(rcond); rcond = NULL; rhs = EXPLOG_RHS_POSITIVE; }
             else if (is_sym(rcond, SYM_False)) { expr_free(rcond); rcond = NULL; rhs = EXPLOG_RHS_NONE; }
+            else {
+                /* State it over the parameters (Sqrt[a] > 0 is a > 0) when
+                 * Reduce solves it; otherwise keep it as built. */
+                Expr* red = ev(fn2("Reduce", expr_copy(rcond), expr_new_symbol(SYM_Reals)));
+                if (red->type == EXPR_FUNCTION && !(red->data.function.head->type == EXPR_SYMBOL
+                        && red->data.function.head->data.symbol.name == SYM_Reduce)) {
+                    expr_free(rcond); rcond = red;
+                } else {
+                    expr_free(red);
+                }
+            }
         }
     }
 
