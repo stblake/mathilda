@@ -2900,6 +2900,28 @@ static void test_series_order_term(void) {
     assert_eval_eq("1 + O[x]", "1 + O[x]", 0);
 }
 
+/* Series in different variables: the canonically first variable is the outer
+ * series and the other series become coefficients.  Normal keeps that
+ * nesting; Series in the coefficient variable expands the coefficients. */
+static void test_series_multivariate_nesting(void) {
+    setup_full();
+    SAMEQ("Series[Sin[x], {x, 0, 5}] + Series[Sin[y], {y, 0, 3}]",
+          "SeriesData[x, 0, {SeriesData[y, 0, {1, 0, -1/6}, 1, 4, 1], 1, 0, -1/6, 0, 1/120}, 0, 6, 1]");
+    SAMEQ("Series[Sin[x], {x, 0, 5}] Series[Sin[y], {y, 0, 3}]",
+          "SeriesData[x, 0, {SeriesData[y, 0, {1, 0, -1/6}, 1, 4, 1], 0, "
+          "SeriesData[y, 0, {-1/6, 0, 1/36}, 1, 4, 1], 0, SeriesData[y, 0, {1/120, 0, -1/720}, 1, 4, 1]}, 1, 6, 1]");
+    /* Same variable, different point: no common series. */
+    assert_eval_eq("Head[Series[Sin[x], {x, 0, 5}] + Series[Sin[x], {x, 1, 3}]]", "Plus", 0);
+    assert_eval_eq("Normal[Series[Sin[x] Cos[y], {x, 0, 3}, {y, 0, 2}]]",
+                   "x (1 - 1/2 y^2) + x^3 (-1/6 + 1/12 y^2)", 0);
+    SAMEQ("Series[Series[Sin[x y], {x, 0, 3}], {y, 0, 3}]",
+          "SeriesData[x, 0, {SeriesData[y, 0, {1}, 1, 4, 1], 0, SeriesData[y, 0, {-1/6}, 3, 4, 1]}, 1, 4, 1]");
+    SAMEQ("Series[SeriesData[x, 0, {Sin[y], Cos[y]}, 0, 2, 1], {y, 0, 2}]",
+          "SeriesData[x, 0, {SeriesData[y, 0, {1}, 1, 3, 1], SeriesData[y, 0, {1, 0, -1/2}, 0, 3, 1]}, 0, 2, 1]");
+    SAMEQ("SeriesData[x, 0, {SeriesData[y, 0, {1, 1}, 0, 3, 1], 1}, 0, 2, 1] /. x -> Series[t + t^2, {t, 0, 3}]",
+          "SeriesData[t, 0, {SeriesData[y, 0, {1, 1}, 0, 3, 1], 1}, 0, 2, 1]");
+}
+
 #undef SAMEQ
 
 /* Products and powers of SeriesData with machine-real coefficients run in
@@ -3171,6 +3193,7 @@ int main(void) {
     TEST(test_series_canonical_form);
     TEST(test_series_function_of_series);
     TEST(test_series_order_term);
+    TEST(test_series_multivariate_nesting);
 
     printf("All series tests passed.\n");
     return 0;

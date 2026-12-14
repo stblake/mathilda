@@ -154,9 +154,17 @@ order of the operands.
   the full engine. Mixed exact/approximate coefficients (integer, bigint,
   rational, machine real, MPFR) combine per-coefficient, so adding a real folds
   it into `a0` while leaving the other coefficients exact, as in the reference.
-- **Incompatible operands** — series about a different variable or expansion
-  point — leave the `Plus`/`Times`/`Power` **unevaluated** (a symbolic sum or
-  product of the `SeriesData` objects).
+- **A series in another variable** that does not involve `x` is a constant of
+  the `x`-series: it becomes a coefficient, the canonically first variable
+  outermost, as in the reference (`Series[Sin[x], {x, 0, 5}] + Series[Sin[y],
+  {y, 0, 3}]` is a series in `x` whose constant coefficient is the `y`-series).
+  `Normal` keeps that nesting (`x (1 - y^2/2) + x^3 (-1/6 + y^2/12)`), and
+  `Series[s, {y, ...}]` of a series in `x` whose coefficients depend on `y`
+  expands each coefficient.
+- **Incompatible operands** — a series about the same variable at a different
+  point, or one whose variable occurs in the other — leave the
+  `Plus`/`Times`/`Power` **unevaluated** (a symbolic sum or product of the
+  `SeriesData` objects).
 - **Power**: integer exponents (including negative, via series inversion) and
   exponents free of the series variable are handled directly. An exponent that
   depends on the series variable, or an ordinary base raised to a series

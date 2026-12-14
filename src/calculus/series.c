@@ -4823,7 +4823,16 @@ static SeriesObj* operand_to_series(Expr* op, Expr* x, Expr* x0,
                                     int64_t min_nmin,
                                     bool* incompatible) {
     SeriesObj* s = NULL;
-    if (is_series_data(op)) {
+    Expr* op_bv = series_base_var(x);
+    if (is_series_data(op) && !expr_eq(op->data.function.args[0], x) &&
+        expr_free_of(op, op_bv ? op_bv : x)) {
+        /* A series in another variable (Sin[y] + O[y]^4 next to a series in x)
+         * is a constant of the x-series: it becomes a coefficient, as in the
+         * reference -- a multivariate series is a series in x whose
+         * coefficients are series in y. */
+        int64_t const_order = order_num - (min_nmin < 0 ? min_nmin : 0);
+        s = so_from_constant(op, x, x0, const_order, den);
+    } else if (is_series_data(op)) {
         s = so_from_seriesdata(op);
         if (!s) { *incompatible = true; return NULL; }
         if (!expr_eq(s->x, x) || !expr_eq(s->x0, x0)) {
@@ -4909,15 +4918,33 @@ static Expr* series_combine(Expr* const* args, size_t n,
     Expr* x0 = NULL;
     int64_t den = 1;
     int64_t order_num = INT64_MAX;
+    /* Series in different variables nest, the canonically first variable
+     * outermost (x before y, as the reference orders them). */
+    Expr* xv = NULL;
+    for (size_t i = 0; i < n; i++) {
+        if (!is_series_data(args[i])) continue;
+        Expr* v = args[i]->data.function.args[0];
+        if (!xv || expr_compare(v, xv) < 0) xv = v;
+    }
     for (size_t i = 0; i < n; i++) {
         if (!is_series_data(args[i])) continue;
         Expr** sa = args[i]->data.function.args;
         if (sa[3]->type != EXPR_INTEGER || sa[4]->type != EXPR_INTEGER ||
             sa[5]->type != EXPR_INTEGER || sa[5]->data.integer <= 0) return NULL;
-        if (!x) {
+        if (!x && expr_eq(sa[0], xv)) {
             x = sa[0]; x0 = sa[1]; den = sa[5]->data.integer;
+        }
+    }
+    for (size_t i = 0; i < n && x; i++) {
+        if (!is_series_data(args[i])) continue;
+        Expr** sa = args[i]->data.function.args;
+        if (!expr_eq(sa[0], x)) {
+            /* Another variable: a coefficient (operand_to_series), when it does
+             * not involve x at all. */
+            Expr* bv = series_base_var(x);
+            if (!expr_free_of(args[i], bv ? bv : x)) return NULL;
         } else {
-            if (!expr_eq(sa[0], x) || !expr_eq(sa[1], x0)) return NULL;
+            if (!expr_eq(sa[1], x0)) return NULL;
             den = lcm_i64(den, sa[5]->data.integer);
         }
     }
@@ -4929,7 +4956,7 @@ static Expr* series_combine(Expr* const* args, size_t n,
      * truncated to order_num + nmin (see operand_to_series constant branch). */
     int64_t min_nmin = 0;
     for (size_t i = 0; i < n; i++) {
-        if (!is_series_data(args[i])) continue;
+        if (!is_series_data(args[i]) || !expr_eq(args[i]->data.function.args[0], x)) continue;
         Expr** sa = args[i]->data.function.args;
         int64_t scale = den / sa[5]->data.integer;
         int64_t o = sa[4]->data.integer * scale;
@@ -5695,11 +5722,18 @@ static Expr* seriesdata_to_normal(Expr* arg) {
         if (is_lit_zero(coef)) continue;
         int64_t num = nmin + (int64_t)i;
         Expr* exp_e = (den == 1) ? expr_new_integer(num) : make_rational(num, den);
+        /* A coefficient that is a series in another variable (a multivariate
+         * series) is made normal first: multiplied by (x - x0)^k as a series it
+         * would absorb the power and turn the nesting inside out
+         * (x - x^3/6 + (-x/2 + x^3/12) y^2 for the reference's
+         * x (1 - y^2/2) + x^3 (-1/6 + y^2/12)). */
+        Expr* cn = series_mentions_head(coef, SYM_SeriesData)
+                 ? simp(mk_fn1("Normal", expr_copy(coef))) : expr_copy(coef);
         Expr* term;
-        if (is_lit_zero(exp_e)) { expr_free(exp_e); term = expr_copy(coef); }
+        if (is_lit_zero(exp_e)) { expr_free(exp_e); term = cn; }
         else {
             Expr* p = simp(mk_power(expr_copy(base), exp_e));
-            term = simp(mk_times(expr_copy(coef), p));
+            term = simp(mk_times(cn, p));
         }
         terms[tc++] = term;
     }
@@ -8805,6 +8839,34 @@ static Expr* do_series_single_dense(Expr* f, Expr* x, Expr* x0, int64_t n, bool 
     if (expr_free_of(f_eval, x)) {
         expr_free(x0_eval);
         return f_eval;
+    }
+
+    /* A series in another variable whose coefficients depend on x:
+     * Series[SeriesData[y, .., {Sin[x], ..}, ..], {x, ..}] expands each
+     * coefficient, a series in y with series-in-x coefficients, as the
+     * reference does.  The variable and point of the outer series must not
+     * involve x. */
+    if (is_series_data(f_eval) && expr_free_of(f_eval->data.function.args[0], x) &&
+        expr_free_of(f_eval->data.function.args[1], x) &&
+        has_symbol_head(f_eval->data.function.args[2], "List")) {
+        Expr* cl = f_eval->data.function.args[2];
+        size_t k = cl->data.function.arg_count;
+        Expr** nc = malloc(sizeof(Expr*) * (k ? k : 1));
+        for (size_t i = 0; i < k; i++) {
+            Expr* spec_args[3] = { expr_copy(x), expr_copy(x0_eval), expr_new_integer(n) };
+            nc[i] = simp(mk_fn2("Series", expr_copy(cl->data.function.args[i]),
+                                mk_fn(mk_symbol("List"), spec_args, 3)));
+        }
+        Expr* list = expr_new_function(mk_symbol("List"), nc, k);
+        free(nc);
+        Expr* sargs[6] = { expr_copy(f_eval->data.function.args[0]),
+                           expr_copy(f_eval->data.function.args[1]), list,
+                           expr_copy(f_eval->data.function.args[3]),
+                           expr_copy(f_eval->data.function.args[4]),
+                           expr_copy(f_eval->data.function.args[5]) };
+        expr_free(f_eval);
+        expr_free(x0_eval);
+        return simp(mk_fn(mk_symbol("SeriesData"), sargs, 6));
     }
 
     /* The expansion is dense: a SeriesObj holds one coefficient slot per
