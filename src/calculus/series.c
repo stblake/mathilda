@@ -5091,6 +5091,282 @@ Expr* series_apply_unary(Expr* call) {
     return r;
 }
 
+/* ----------------------------------------------------------------------------
+ * Composition: SeriesData[S, x0, {c_k}, nmin, N, d] with S itself a SeriesData
+ *
+ * Substituting a series S (in t about t0) for the variable of a series F (in x
+ * about x0) -- Series[Sin[x], {x, 0, 5}] /. x -> Series[t + t^2, {t, 0, 5}],
+ * or ComposeSeries[F, S] -- must give the composed series in t, not a series
+ * nested inside a series (issue #158).  With u = S - x0 (u = 1/S when x0 is
+ * infinite, the series variable then being 1/x):
+ *
+ *     F(S) = sum_k c_k u^((nmin + k)/d) + O(u^(N/d)).
+ *
+ * u must vanish at t0: its constant term has to match x0 (SeriesData::scmp
+ * otherwise) and it may not be a Laurent series (SeriesData::scmn), the two
+ * conditions under which the reference leaves the nested form alone.
+ *
+ * Puiseux exponents: with u = c t^v (1 + w), the d-th root is taken with the
+ * t-power split off, y = c^(1/d) t^(v/d) (1 + w)^(1/d) -- the reference's
+ * convention ((t^2 + t^3 + O[t]^6) composed with Sqrt gives t + ..., not
+ * Sqrt[t^2] + ...).  Then F = y^nmin P(y) with P a power series in y, which is
+ * evaluated by Horner's rule through the SeriesData arithmetic of Plus, Times
+ * and Power.  That arithmetic carries the O-term (the relative accuracy of u
+ * propagates term by term, so a Laurent leading term y^nmin moves it down), it
+ * keeps symbolic coefficients, and a coefficient that is itself a series in t
+ * (a Log[x] coefficient after the substitution) combines with the rest instead
+ * of nesting.  The outer O-term contributes O(t^(v N/d)).
+ *
+ * The exponent denominator of the result is lcm(q, den(v/d)), q being S's.
+ * ------------------------------------------------------------------------- */
+
+typedef enum { SC_OK, SC_DECLINE, SC_MISMATCH, SC_NEGATIVE } SeriesComposeStatus;
+
+static bool sc_is_infinite_point(const Expr* x0) {
+    if (!x0) return false;
+    if (x0->type == EXPR_SYMBOL)
+        return x0->data.symbol.name == SYM_Infinity || x0->data.symbol.name == SYM_ComplexInfinity;
+    return x0->type == EXPR_FUNCTION && x0->data.function.head->type == EXPR_SYMBOL &&
+           x0->data.function.head->data.symbol.name == SYM_DirectedInfinity;
+}
+
+/* a == b as expansion points: structurally, or because Together[a - b] is 0. */
+static bool sc_same_point(Expr* a, Expr* b) {
+    if (expr_eq(a, b)) return true;
+    Expr* d = simp(mk_fn1("Together",
+                          mk_plus(expr_copy(a), mk_times(expr_new_integer(-1), expr_copy(b)))));
+    bool z = is_lit_zero(d);
+    expr_free(d);
+    return z;
+}
+
+/* Reduce a series on denominator s->den to the coarser denominator new_den
+ * (which divides s->den).  Every nonzero coefficient must sit on the coarse
+ * grid (it does by construction for the callers); the O-term is floored onto
+ * it, which only weakens the claim.  NULL if a coefficient is off the grid. */
+static SeriesObj* sc_coarsen(SeriesObj* s, int64_t new_den) {
+    int64_t r = s->den / new_den;
+    if (r <= 1) return so_rescale(s, s->den);
+    if (s->coef_count > 0 && s->nmin % r != 0) return NULL;
+    for (size_t i = 0; i < s->coef_count; i++)
+        if ((int64_t)i % r != 0 && !is_lit_zero(s->coefs[i])) return NULL;
+    int64_t nmin = s->coef_count > 0 ? s->nmin / r : 0;
+    int64_t ord = s->order >= 0 ? s->order / r : -((-s->order + r - 1) / r);
+    if (s->coef_count == 0) nmin = ord;
+    SeriesObj* c = so_alloc(s->x, s->x0, nmin, ord, new_den);
+    for (size_t i = 0; i < s->coef_count; i += (size_t)r) {
+        int64_t at = (s->nmin + (int64_t)i) / r - nmin;
+        if (at >= 0 && (size_t)at < c->coef_count) so_set_coef(c, (size_t)at, expr_copy(s->coefs[i]));
+    }
+    return c;
+}
+
+/* y = u^(1/d) for u = c t^v (1 + w) with u.coef_count > 0, on the grid of
+ * denominator q d, then coarsened to D = lcm(q, den(v/(q d))). */
+static SeriesObj* sc_root(SeriesObj* u, int64_t d) {
+    int64_t q = u->den, dw;
+    if (ci_mul_i64(q, d, &dw)) return NULL;
+    int64_t D = lcm_i64(q, dw / gcd_i64(u->nmin, dw));
+    if (d == 1) return so_rescale(u, u->den);
+    /* W = 1 + w = u / (c t^v), on denominator q. */
+    Expr* c = u->coefs[0];
+    SeriesObj* W = so_alloc(u->x, u->x0, 0, u->order - u->nmin, q);
+    if (W->coef_count > 0) so_set_coef(W, 0, expr_new_integer(1));
+    for (size_t i = 1; i < u->coef_count && i < W->coef_count; i++)
+        if (!is_lit_zero(u->coefs[i]))
+            so_set_coef(W, i, simp(mk_times(expr_copy(u->coefs[i]),
+                                            mk_power(expr_copy(c), expr_new_integer(-1)))));
+    Expr* we = so_to_expr(W);
+    so_free(W);
+    if (!we) return NULL;
+    Expr* wd = simp(mk_power(we, make_rational(1, d)));
+    SeriesObj* R = is_series_data(wd) ? so_from_seriesdata(wd) : NULL;
+    expr_free(wd);
+    if (!R || dw % R->den != 0) { so_free(R); return NULL; }
+    SeriesObj* Rs = so_rescale(R, dw);
+    so_free(R);
+    /* Shift by t^(v/(q d)) -- v grid steps of 1/(q d) -- and scale by c^(1/d). */
+    int64_t lo, hi;
+    if (ci_add_i64(Rs->nmin, u->nmin, &lo) || ci_add_i64(Rs->order, u->nmin, &hi)) {
+        so_free(Rs);
+        return NULL;
+    }
+    SeriesObj* Y = so_alloc(u->x, u->x0, lo, hi, dw);
+    Expr* cr = simp(mk_power(expr_copy(c), make_rational(1, d)));
+    for (size_t i = 0; i < Rs->coef_count && i < Y->coef_count; i++)
+        if (!is_lit_zero(Rs->coefs[i]))
+            so_set_coef(Y, i, simp(mk_times(expr_copy(cr), expr_copy(Rs->coefs[i]))));
+    expr_free(cr);
+    so_free(Rs);
+    SeriesObj* out = sc_coarsen(Y, D);
+    so_free(Y);
+    return out;
+}
+
+/* F(u) when u = O(t^m) carries no coefficient: each term c_k u^e (e != 0) is
+ * O(t^(e m)), the constant term survives below that.  The reference's reading
+ * (Sin[x] + .. /. x -> O[t]^2 is O[t]^2, x^-1 + .. gives O[t]^-2). */
+static Expr* sc_compose_empty(Expr* const* cf, size_t n, int64_t nmin, int64_t N, int64_t d,
+                              SeriesObj* u) {
+    int64_t q = u->den, dw, m = u->order;
+    if (ci_mul_i64(q, d, &dw)) return NULL;
+    int64_t D = lcm_i64(q, dw / gcd_i64(m, dw));
+    int64_t ord;                                 /* on the dw grid */
+    if (ci_mul_i64(N, m, &ord)) return NULL;
+    Expr* c0 = NULL;
+    for (size_t k = 0; k < n; k++) {
+        if (is_lit_zero(cf[k])) continue;
+        int64_t e = nmin + (int64_t)k, eo;
+        if (e == 0) { c0 = cf[k]; continue; }
+        if (ci_mul_i64(e, m, &eo)) return NULL;
+        if (eo < ord) ord = eo;
+    }
+    bool keep = c0 && ord > 0;
+    SeriesObj* r = so_alloc(u->x, u->x0, keep ? 0 : ord, ord, dw);
+    if (keep && r->coef_count > 0) so_set_coef(r, 0, expr_copy(c0));
+    SeriesObj* rc = sc_coarsen(r, D);
+    so_free(r);
+    if (!rc) return NULL;
+    Expr* out = so_to_expr(rc);
+    so_free(rc);
+    return out;
+}
+
+static Expr* series_compose_impl(Expr* outer, Expr* inner, SeriesComposeStatus* st) {
+    *st = SC_DECLINE;
+    if (!is_series_data(outer) || !is_series_data(inner)) return NULL;
+    Expr** oa = outer->data.function.args;
+    if (!has_symbol_head(oa[2], "List") || oa[3]->type != EXPR_INTEGER ||
+        oa[4]->type != EXPR_INTEGER || oa[5]->type != EXPR_INTEGER || oa[5]->data.integer <= 0)
+        return NULL;
+    Expr* x0 = oa[1];
+    int64_t nmin = oa[3]->data.integer, N = oa[4]->data.integer, d = oa[5]->data.integer;
+    /* Coefficients past the O-term carry no information. */
+    size_t n = oa[2]->data.function.arg_count;
+    if (N - nmin < (int64_t)n) n = N > nmin ? (size_t)(N - nmin) : 0;
+    Expr* const* cf = oa[2]->data.function.args;
+
+    SeriesObj* S = so_from_seriesdata(inner);
+    if (!S) return NULL;
+    so_trim_leading(S);
+
+    SeriesObj* u = NULL;
+    if (sc_is_infinite_point(x0)) {
+        /* The variable of a series at infinity is 1/x: S must diverge. */
+        if (S->coef_count == 0 || S->nmin >= 0) { so_free(S); *st = SC_MISMATCH; return NULL; }
+        u = so_inv(S);
+        so_free(S);
+        if (!u) return NULL;
+        so_trim_leading(u);
+    } else {
+        if (S->order < 0 || (S->coef_count > 0 && S->nmin < 0)) {
+            so_free(S);
+            *st = SC_NEGATIVE;
+            return NULL;
+        }
+        if (S->order > 0) {
+            Expr* s0 = (S->coef_count > 0 && S->nmin == 0) ? S->coefs[0] : NULL;
+            Expr* zero = expr_new_integer(0);
+            bool same = sc_same_point(s0 ? s0 : zero, x0);
+            expr_free(zero);
+            if (!same) { so_free(S); *st = SC_MISMATCH; return NULL; }
+            if (s0) so_set_coef(S, 0, expr_new_integer(0));
+            so_trim_leading(S);
+        }
+        u = S;
+    }
+
+    Expr* out = NULL;
+    if (u->coef_count == 0) {
+        out = sc_compose_empty(cf, n, nmin, N, d, u);
+        so_free(u);
+        if (out) *st = SC_OK;
+        return out;
+    }
+
+    SeriesObj* Y = sc_root(u, d);
+    so_free(u);
+    if (!Y) return NULL;
+    int64_t cap;                                 /* the outer O-term, O(y^(N - 0)) */
+    bool ovf = ci_mul_i64(N, Y->nmin, &cap);
+    Expr* ye = ovf ? NULL : so_to_expr(Y);
+    if (!ye) { so_free(Y); return NULL; }
+
+    /* P(y) = sum_k c_k y^k by Horner, through the SeriesData arithmetic. */
+    Expr* acc = NULL;
+    for (size_t k = n; k-- > 0;) {
+        if (!acc) {
+            if (!is_lit_zero(cf[k])) acc = expr_copy(cf[k]);
+            continue;
+        }
+        acc = simp(mk_plus(expr_copy(cf[k]), mk_times(expr_copy(ye), acc)));
+    }
+    if (acc && nmin != 0)
+        acc = simp(mk_times(mk_power(expr_copy(ye), expr_new_integer(nmin)), acc));
+    SeriesObj* O = so_alloc(Y->x, Y->x0, cap, cap, Y->den);
+    Expr* oterm = so_to_expr(O);
+    so_free(O);
+    so_free(Y);
+    expr_free(ye);
+    if (!oterm) { if (acc) expr_free(acc); return NULL; }
+    out = acc ? simp(mk_plus(acc, oterm)) : oterm;
+    if (!is_series_data(out)) { expr_free(out); return NULL; }
+    *st = SC_OK;
+    return out;
+}
+
+static void sc_warn(SeriesComposeStatus st, Expr* outer, Expr* inner) {
+    if (st != SC_MISMATCH && st != SC_NEGATIVE) return;
+    char* si = expr_to_string(inner);
+    if (st == SC_NEGATIVE) {
+        mth_message("SeriesData", "scmn", "Order of series %s is negative.", si ? si : "?");
+    } else {
+        char* so = expr_to_string(outer);
+        mth_message("SeriesData", "scmp",
+                    "The constant term of series %s does not match the expansion point of %s.",
+                    si ? si : "?", so ? so : "?");
+        free(so);
+    }
+    free(si);
+}
+
+/* Public face: outer with its variable replaced by the series inner.  NULL
+ * (and a SeriesData::scmp / ::scmn message) when the two do not compose. */
+Expr* series_compose(Expr* outer, Expr* inner) {
+    int saved = so_guard_enter();
+    SeriesComposeStatus st;
+    Expr* r = series_compose_impl(outer, inner, &st);
+    so_guard_leave(saved);
+    if (!r) sc_warn(st, outer, inner);
+    return r;
+}
+
+/* SeriesData[x, x0, coefs, nmin, nmax, den]: a series whose variable has been
+ * replaced by another series composes (see series_compose). */
+static Expr* builtin_seriesdata(Expr* res) {
+    if (res->data.function.arg_count != 6) return NULL;
+    Expr* var = res->data.function.args[0];
+    if (!is_series_data(var)) return NULL;
+    return series_compose(res, var);
+}
+
+/* ComposeSeries[s1, s2, ...]: s1 with its variable replaced by s2, whose
+ * variable is replaced by s3, ... */
+static Expr* builtin_composeseries(Expr* res) {
+    size_t n = res->data.function.arg_count;
+    if (n < 2) return NULL;
+    for (size_t i = 0; i < n; i++)
+        if (!is_series_data(res->data.function.args[i])) return NULL;
+    Expr* acc = expr_copy(res->data.function.args[n - 1]);
+    for (size_t i = n - 1; i-- > 0;) {
+        Expr* r = series_compose(res->data.function.args[i], acc);
+        expr_free(acc);
+        if (!r) return NULL;
+        acc = r;
+    }
+    return acc;
+}
+
 static Expr* seriesdata_to_normal(Expr* arg) {
     Expr* x      = arg->data.function.args[0];
     Expr* x0     = arg->data.function.args[1];
@@ -9759,7 +10035,14 @@ Expr* builtin_seriescoefficient(Expr* res) {
  * -------------------------------------------------------------------------- */
 
 void series_init(void) {
+    symtab_add_builtin("SeriesData", builtin_seriesdata);
     symtab_get_def("SeriesData")->attributes |= ATTR_PROTECTED;
+    symtab_add_builtin("ComposeSeries", builtin_composeseries);
+    symtab_get_def("ComposeSeries")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("ComposeSeries",
+        "ComposeSeries[s1, s2, ...]\n\tcomposes the power series s1, s2, ...: the variable of "
+        "s1 is replaced by s2, whose variable is replaced by s3, and so on. Each inner series "
+        "must vanish at, or tend to, the expansion point of the one it is substituted into.");
     symtab_add_builtin("Series", builtin_series);
 
     /* Series and SeriesCoefficient do NOT hold their arguments in Mathematica --

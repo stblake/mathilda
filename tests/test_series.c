@@ -2820,6 +2820,76 @@ static void test_series_outer_taylor_puiseux(void) {
     assert_outputform("Series[g[Sqrt[x]], {x, 0, 1}]", "Series[g[Sqrt[x]], {x, 0, 1}]");
 }
 
+/* Issue #158: a SeriesData whose variable has been replaced by another series
+ * composes (SeriesData builtin, ComposeSeries).  Expected values are the
+ * reference's, as literals.  The inner series must vanish at the outer point
+ * (constant term == x0) and must not be Laurent: otherwise the nested form
+ * stays, with SeriesData::scmp / ::scmn (routed, so Check sees them). */
+static void test_series_compose_substitution(void) {
+    setup_full();
+#define SAMEQ(in, ref) assert_eval_eq("(" in ") === " ref, "True", 0)
+    SAMEQ("Series[Sin[x], {x, 0, 5}] /. x -> Series[t + t^2, {t, 0, 5}]",
+          "SeriesData[t, 0, {1, 1, -1/6, -1/2, -59/120}, 1, 6, 1]");
+    /* O-term: the shorter of the two orders wins. */
+    SAMEQ("Series[Sin[x], {x, 0, 5}] /. x -> Series[t + t^2, {t, 0, 3}]",
+          "SeriesData[t, 0, {1, 1, -1/6}, 1, 4, 1]");
+    SAMEQ("Series[Sin[x], {x, 0, 3}] /. x -> Series[t + t^2, {t, 0, 5}]",
+          "SeriesData[t, 0, {1, 1, -1/6}, 1, 4, 1]");
+    SAMEQ("Series[Exp[x], {x, 0, 4}] /. x -> Series[Sin[t], {t, 0, 4}]",
+          "SeriesData[t, 0, {1, 1, 1/2, 0, -1/8}, 0, 5, 1]");
+    /* Nonzero expansion point matched by the inner constant term. */
+    SAMEQ("Series[Exp[x], {x, 1, 4}] /. x -> Series[1 + t, {t, 0, 4}]",
+          "SeriesData[t, 0, {E, E, E/2, E/6, E/24}, 0, 5, 1]");
+    SAMEQ("Series[Exp[x], {x, 1, 3}] /. x -> Series[1 + t + t^2, {t, 0, 4}]",
+          "SeriesData[t, 0, {E, E, (3*E)/2, (7*E)/6}, 0, 4, 1]");
+    SAMEQ("SeriesData[x, c, {a, b}, 0, 2, 1] /. x -> SeriesData[t, 0, {(1 + c)^2 - 1 - c^2 - c, 1}, 0, 3, 1]",
+          "SeriesData[t, 0, {a, b}, 0, 2, 1]");
+    /* Puiseux inner series, symbolic coefficients, undefined functions. */
+    SAMEQ("Series[Sin[x], {x, 0, 5}] /. x -> Series[Sqrt[t] + t, {t, 0, 3}]",
+          "SeriesData[t, 0, {1, 1, -1/6, -1/2, -59/120}, 1, 6, 2]");
+    SAMEQ("Series[Sin[x], {x, 0, 5}] /. x -> Series[a t + b t^2, {t, 0, 4}]",
+          "SeriesData[t, 0, {a, b, -1/6*a^3, -1/2*(a^2*b)}, 1, 5, 1]");
+    SAMEQ("Series[f[x], {x, 0, 3}] /. x -> Series[t + t^2, {t, 0, 4}]",
+          "SeriesData[t, 0, {f[0], Derivative[1][f][0], Derivative[1][f][0] + "
+          "Derivative[2][f][0]/2, Derivative[2][f][0] + Derivative[3][f][0]/6}, 0, 4, 1]");
+    /* Inner series about another point; Laurent outer. */
+    SAMEQ("Series[Sin[x], {x, 0, 5}] /. x -> Series[t - 1, {t, 1, 3}]",
+          "SeriesData[t, 1, {1, 0, -1/6}, 1, 4, 1]");
+    SAMEQ("Series[1/x + 1 + x, {x, 0, 3}] /. x -> Series[t^2 + t^3, {t, 0, 6}]",
+          "SeriesData[t, 0, {1, -1, 2, -1, 2}, -2, 3, 1]");
+    SAMEQ("Series[1/(1 - x), {x, 0, 4}] /. x -> Series[t/(1 - t), {t, 0, 4}]",
+          "SeriesData[t, 0, {1, 1, 2, 4, 8}, 0, 5, 1]");
+    /* Zero inner series: c_k u^e is O(t^(e m)), the constant term survives. */
+    SAMEQ("Series[Sin[x], {x, 0, 5}] /. x -> SeriesData[t, 0, {}, 2, 5, 1]",
+          "SeriesData[t, 0, {}, 5, 5, 1]");
+    SAMEQ("SeriesData[x, 0, {a, b, c}, -1, 4, 1] /. x -> SeriesData[t, 0, {}, 2, 2, 1]",
+          "SeriesData[t, 0, {}, -2, -2, 1]");
+    /* A coefficient that becomes a series in t combines instead of nesting. */
+    SAMEQ("Series[Log[x], {x, 0, 2}] /. x -> Series[t + t^2, {t, 0, 3}]",
+          "SeriesData[t, 0, {Log[t], 1, -1/2}, 0, 3, 1]");
+    SAMEQ("Series[x^x, {x, 0, 2}] /. x -> Series[t, {t, 0, 3}]",
+          "SeriesData[t, 0, {1, Log[t], Log[t]^2/2}, 0, 3, 1]");
+    /* Puiseux outer: the root keeps the t-power real (t, not Sqrt[t^2]).  The
+     * O-term is the exact one, O(t^5); the reference reports O(t^4) here. */
+    SAMEQ("Series[Sqrt[x] (1 + x), {x, 0, 3}] /. x -> Series[t^2 + t^3, {t, 0, 5}]",
+          "SeriesData[t, 0, {1, 1/2, 7/8, 25/16}, 1, 5, 1]");
+    /* ComposeSeries composes right to left. */
+    SAMEQ("ComposeSeries[Series[Sin[x], {x, 0, 5}], Series[t + t^2, {t, 0, 5}]]",
+          "SeriesData[t, 0, {1, 1, -1/6, -1/2, -59/120}, 1, 6, 1]");
+    SAMEQ("ComposeSeries[Series[Sin[x], {x, 0, 5}], Series[Sqrt[t] + t, {t, 0, 3}]]",
+          "SeriesData[t, 0, {1, 1, -1/6, -1/2, -59/120}, 1, 6, 2]");
+    /* No composition: constant term off the point, or a Laurent inner series. */
+    assert_eval_eq("Check[Series[Exp[x], {x, 0, 4}] /. x -> Series[1 + t, {t, 0, 4}], fail]",
+                   "fail", 0);
+    assert_eval_eq("Head[First[Quiet[Series[Exp[x], {x, 0, 4}] /. x -> Series[1 + t, {t, 0, 4}]]]]",
+                   "SeriesData", 0);
+    assert_eval_eq("Check[Series[Sin[x], {x, 0, 5}] /. x -> Series[1/t, {t, 0, 3}], fail]",
+                   "fail", 0);
+    assert_eval_eq("Head[Quiet[ComposeSeries[Series[Exp[x], {x, 0, 4}], Series[1 + t, {t, 0, 4}]]]]",
+                   "ComposeSeries", 0);
+#undef SAMEQ
+}
+
 /* Products and powers of SeriesData with machine-real coefficients run in
  * doubles (so_mul_machine); the coefficients must equal the generic loop's,
  * which multiplies and adds in the same order: compare against the
@@ -3084,6 +3154,7 @@ int main(void) {
     TEST(test_series_rational_power_exact);
     TEST(test_series_special_compositions);
     TEST(test_series_outer_taylor_puiseux);
+    TEST(test_series_compose_substitution);
 
     printf("All series tests passed.\n");
     return 0;

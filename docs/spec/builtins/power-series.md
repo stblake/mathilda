@@ -13,8 +13,22 @@ missing trailing coefficients are zero, so
 
 **Features**:
 - `Protected`.
-- `SeriesData` is a pure data head; it has no evaluator and is normally
-  produced by `Series`.
+- `SeriesData` is normally produced by `Series`. Its evaluator composes: when
+  the variable has been replaced by another series `s` (in `t` about `t0`) --
+  `Series[Sin[x], {x, 0, 5}] /. x -> Series[t + t^2, {t, 0, 5}]` -- the result is
+  the composed series in `t`, `t + t^2 - t^3/6 - t^4/2 - 59/120 t^5 + O[t]^6`.
+  `s` must tend to the expansion point: its constant term must equal `x0`
+  (`SeriesData::scmp` otherwise) and it may not be a Laurent series
+  (`SeriesData::scmn`); then the nested form stays. For `x0 = Infinity` the
+  variable is `1/x`, so `s` must diverge. Puiseux outer series take the root
+  with the `t`-power split off (`Sqrt` of `t^2 + t^3 + O[t]^6` is
+  `t + t^2/2 + ...`), Laurent outer series move the O-term down by their
+  leading exponent, symbolic coefficients are kept, and a coefficient that
+  becomes a series in `t` combines with the rest. The O-term is exact: where
+  the reference reports a shorter one for a Puiseux outer series composed
+  with an inner series of valuation above 1 (`O[t]^4` for
+  `Sqrt[x] (1 + x) + O[x]^(7/2)` at `x -> t^2 + t^3 + O[t]^6`), Mathilda keeps
+  the term it knows (`25/16 t^4 + O[t]^5`).
 - A one-argument numeric function of a `SeriesData` composes to the series'
   order: `Sin[Series[x, {x, 0, 3}]]` is `x - x^3/6 + O[x]^4`, and likewise
   `Cos`, `Log`, `Sinh`, `ArcTan`, ... (only `Power`/`Exp` composed before).
@@ -473,3 +487,12 @@ expanded in packed FLINT arithmetic, in place of composing the kernel:
   `InverseSeries[Series[Exp[x], {x, 0, 4}], y]` the `Log[y]` series about `y = 1`.
   `InverseSeries[s, y]` names the variable. Puiseux series (denominator not 1) and `a1 == 0`
   stay unevaluated. `Protected`.
+
+## ComposeSeries
+- `ComposeSeries[s1, s2, ...]` composes power series: the variable of `s1` is
+  replaced by `s2`, whose variable is replaced by `s3`, and so on (the same
+  composition as substituting a series for a `SeriesData` variable).
+  `ComposeSeries[Series[Sin[x], {x, 0, 5}], Series[t + t^2, {t, 0, 5}]]` is
+  `t + t^2 - t^3/6 - t^4/2 - 59/120 t^5 + O[t]^6`. An inner series whose
+  constant term is not the outer expansion point leaves the call unevaluated
+  with `SeriesData::scmp`. `Protected`.

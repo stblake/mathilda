@@ -103,5 +103,8 @@ Expr* series_power(Expr* base, Expr* exp);
 /* f[s], f a one-argument numeric function, s a SeriesData: the composed
  * series to s's order, or NULL (the call stays unevaluated). */
 Expr* series_apply_unary(Expr* call);
+/* outer with its variable replaced by the series inner (issue #158); NULL when
+ * they do not compose (SeriesData::scmp / ::scmn). Borrows both. */
+Expr* series_compose(Expr* outer, Expr* inner);
 
 #endif // SERIES_H
