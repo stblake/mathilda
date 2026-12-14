@@ -59,6 +59,7 @@
                             * argument at the expansion point (Times, Plus, ...)
                             * that the cheap prov_* layer deliberately skips. */
 #include "common.h"   /* comparison_chains_assumptions_call */
+#include "core.h"     /* tc_register_unwind_counter */
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -10463,6 +10464,9 @@ Expr* builtin_seriescoefficient(Expr* res) {
  * -------------------------------------------------------------------------- */
 
 void series_init(void) {
+    /* restored on a TimeConstrained timeout unwind (a deadline check can fire
+     * inside the expander that g_apply_unary_depth guards) */
+    tc_register_unwind_counter(&g_apply_unary_depth);
     symtab_add_builtin("SeriesData", builtin_seriesdata);
     symtab_get_def("SeriesData")->attributes |= ATTR_PROTECTED;
     symtab_add_builtin("O", builtin_O);
