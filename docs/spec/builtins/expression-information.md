@@ -2272,6 +2272,38 @@ In[1]:= Foo`bar = 1; AppendTo[$ContextPath, "Foo`"]; {Names["bar"], Hold[Foo`bar
 Out[1]= {{"bar"}, Hold[bar]}
 ```
 
+## DeclarePackage
+Declares that a package is to be loaded the first time one of its symbols is
+used (`src/context.c`).
+- `DeclarePackage["ctx`", {"name1", "name2", ...}]` (or a single name string):
+  returns `"ctx`"`, puts `ctx`` at the front of `$ContextPath`, and creates the
+  symbols `ctx`name1`, ... (a name that already carries a context is taken as
+  given). The first evaluation of any of them -- alone or as the head of a call
+  -- runs `Needs["ctx`"]` and then evaluates the symbol against what the
+  package defined. When the package file is missing, `Get::noopen` and
+  `Needs::nocont` are reported once and the symbols stay inert, as in the
+  reference.
+- Errors: `DeclarePackage::cxt` for an invalid context, `DeclarePackage::strs`
+  for a second argument that is not a string or a non-empty list of strings;
+  the call stays unevaluated.
+- `Protected`.
+- The trigger is a stub OwnValue,
+  `ctx`name :> Internal`DeclarePackageLoad["ctx`", ctx`name]`, removed from
+  every symbol of `ctx`` when any of them fires; it is visible in `OwnValues`
+  (the reference uses a `Stub` attribute), and assigning to a symbol that is
+  still stubbed replaces the stub without loading the package first (the
+  reference loads, then assigns). A symbol that already has a definition gets
+  no stub.
+
+```mathematica
+In[1]:= DeclarePackage["FreshTestPkg`", {"freshTestF"}]
+Out[1]= "FreshTestPkg`"
+In[2]:= freshTestF[1]
+Get::noopen: Cannot open FreshTestPkg`.
+Needs::nocont: Context FreshTestPkg` was not created when Needs was evaluated.
+Out[2]= freshTestF[1]
+```
+
 ## Needs
 Loads a package once and makes its context available.
 - `Needs["ctx`"]`: `Get["ctx`"]` unless `ctx`` is already in `$Packages`, then

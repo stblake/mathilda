@@ -13,6 +13,35 @@
 #include <stdio.h>
 #include <string.h>
 
+/* DeclarePackage (issue #169), as in the reference: returns the context, puts
+ * it on $ContextPath, creates the symbols there; the first use of one Needs the
+ * package (Get::noopen / Needs::nocont when the file is missing, then the
+ * symbol stays inert), and a present package defines them on first use. */
+static void test_declare_package(void) {
+    assert_eval_eq("DeclarePackage[\"FreshTestPkg`\", {\"freshTestF\", \"freshTestG\"}]",
+                   "\"FreshTestPkg`\"", 0);
+    assert_eval_eq("First[$ContextPath]", "\"FreshTestPkg`\"", 0);
+    assert_eval_eq("Names[\"FreshTestPkg`*\"]", "{\"freshTestF\", \"freshTestG\"}", 0);
+    assert_eval_eq("Context[freshTestF]", "\"FreshTestPkg`\"", 0);
+    assert_eval_eq("Quiet[freshTestF[1]]", "freshTestF[1]", 0);
+    assert_eval_eq("Check[freshTestG[2], failed]", "freshTestG[2]", 0);   /* stubs gone */
+    /* A missing package reports through Needs, so Check sees it. */
+    assert_eval_eq("DeclarePackage[\"MissingPkg`\", \"missingQ\"]", "\"MissingPkg`\"", 0);
+    assert_eval_eq("Check[missingQ, failed]", "failed", 0);
+    /* A package that exists is loaded on first use. */
+    assert_eval_eq("dpDir = $TemporaryDirectory; WriteString[FileNameJoin[{dpDir, \"DPTest.m\"}], "
+                   "\"BeginPackage[\\\"DPTest`\\\"]; dpf::usage = \\\"u\\\"; Begin[\\\"`Private`\\\"]; "
+                   "dpf[x_] := x^2; End[]; EndPackage[];\"]; Close[FileNameJoin[{dpDir, \"DPTest.m\"}]]; "
+                   "PrependTo[$Path, dpDir]; DeclarePackage[\"DPTest`\", {\"dpf\"}]", "\"DPTest`\"", 0);
+    assert_eval_eq("dpf[3]", "9", 0);
+    assert_eval_eq("MemberQ[$Packages, \"DPTest`\"]", "True", 0);
+    assert_eval_eq("Quiet[DeleteFile[FileNameJoin[{dpDir, \"DPTest.m\"}]]]", "Null", 0);
+    /* Argument errors leave the call unevaluated. */
+    assert_eval_eq("Quiet[DeclarePackage[1, {\"a\"}]]", "DeclarePackage[1, {\"a\"}]", 0);
+    assert_eval_eq("Quiet[DeclarePackage[\"Foo`\", {}]]", "DeclarePackage[\"Foo`\", {}]", 0);
+    assert_eval_eq("Attributes[DeclarePackage]", "{Protected}", 0);
+}
+
 /* ---- Direct API (non-parser) tests ---- */
 
 static void test_initial_state(void) {
@@ -467,6 +496,7 @@ int main(void) {
     TEST(test_developer_packing_aliases);
     TEST(test_bare_name_path_order);
     TEST(test_context_assignment);
+    TEST(test_declare_package);
 
     printf("All context tests passed!\n");
     return 0;

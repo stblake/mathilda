@@ -972,6 +972,7 @@ const char* SYM_DollarPackages = NULL;
 const char* SYM_DollarContextAliases = NULL;
 const char* SYM_DollarPath = NULL;
 const char* SYM_Needs = NULL;
+const char* SYM_InternalDeclarePackageLoad = NULL;
 const char* SYM_DollarLine = NULL;
 const char* SYM_DollarIgnoreEOF = NULL;
 const char* SYM_DollarMessageList = NULL;
@@ -2265,6 +2266,7 @@ void sym_names_init(void) {
     SYM_DollarContextAliases       = intern_symbol("$ContextAliases");
     SYM_DollarPath                 = intern_symbol("$Path");
     SYM_Needs                      = intern_symbol("Needs");
+    SYM_InternalDeclarePackageLoad = intern_symbol("Internal`DeclarePackageLoad");
     SYM_DollarLine                 = intern_symbol("$Line");
     SYM_DollarIgnoreEOF            = intern_symbol("$IgnoreEOF");
     SYM_DollarMessageList          = intern_symbol("$MessageList");

@@ -1025,6 +1025,151 @@ static Expr* builtin_needs(Expr* res) {
     return expr_new_symbol(SYM_Null);
 }
 
+/* -------------------- DeclarePackage -------------------- */
+
+/* DeclarePackage["ctx`", {"name1", ...}] declares that the package ctx` is to
+ * be loaded the first time any of the names is used.  Each name becomes the
+ * symbol ctx`name (a name that already carries a context is taken as given),
+ * ctx` goes to the front of $ContextPath so the bare spelling reaches it, and
+ * the symbol receives a STUB: the delayed OwnValue
+ *
+ *     ctx`name :> Internal`DeclarePackageLoad["ctx`", ctx`name]
+ *
+ * Evaluating the symbol -- alone or as the head of a call -- therefore runs the
+ * loader, which removes the stubs of every symbol declared for ctx`, calls
+ * Needs["ctx`"] (whose Get::noopen / Needs::nocont report a missing file), and
+ * hands the symbol back to the evaluator, which re-evaluates it against
+ * whatever the package defined.  A symbol that already has a definition gets
+ * no stub.  The stub is an ordinary OwnValue so the evaluator needs no hook;
+ * the cost is that an assignment to a still-stubbed symbol replaces the stub
+ * without loading the package first (the reference loads, then assigns). */
+
+typedef struct {
+    char* ctx;    /* the declared package context */
+    char* name;   /* full name of the stubbed symbol */
+} DeclStub;
+
+static DeclStub* g_decl = NULL;
+static size_t    g_decl_n = 0, g_decl_cap = 0;
+
+/* Is `r` (an OwnValue rule) a DeclarePackage stub? */
+static bool decl_rule_is_stub(const Rule* r) {
+    return r && r->replacement && r->replacement->type == EXPR_FUNCTION &&
+           r->replacement->data.function.head->type == EXPR_SYMBOL &&
+           r->replacement->data.function.head->data.symbol.name == SYM_InternalDeclarePackageLoad;
+}
+
+static void decl_record(const char* ctx, const char* name) {
+    for (size_t i = 0; i < g_decl_n; i++)
+        if (strcmp(g_decl[i].name, name) == 0) {        /* re-declared: move it */
+            free(g_decl[i].ctx);
+            g_decl[i].ctx = ctx_strdup(ctx);
+            return;
+        }
+    if (g_decl_n == g_decl_cap) {
+        size_t cap = g_decl_cap ? 2 * g_decl_cap : 8;
+        DeclStub* nd = (DeclStub*)realloc(g_decl, cap * sizeof *nd);
+        if (!nd) return;
+        g_decl = nd;
+        g_decl_cap = cap;
+    }
+    g_decl[g_decl_n].ctx = ctx_strdup(ctx);
+    g_decl[g_decl_n].name = ctx_strdup(name);
+    g_decl_n++;
+}
+
+/* Remove the stubs of every symbol declared for `ctx` (and forget them). */
+static void decl_unstub(const char* ctx) {
+    size_t k = 0;
+    for (size_t i = 0; i < g_decl_n; i++) {
+        if (strcmp(g_decl[i].ctx, ctx) != 0) { g_decl[k++] = g_decl[i]; continue; }
+        SymbolDef* d = symtab_lookup(g_decl[i].name);
+        if (d && decl_rule_is_stub(d->own_values)) {
+            Expr* lhs = expr_new_symbol(g_decl[i].name);
+            symtab_remove_matching_rule(g_decl[i].name, lhs, true);
+            expr_free(lhs);
+        }
+        free(g_decl[i].ctx);
+        free(g_decl[i].name);
+    }
+    g_decl_n = k;
+}
+
+static void declpkg_msg(const char* tag, const char* fmt, Expr* res) {
+    char* txt = expr_to_string_outputform(res);
+    mth_message("DeclarePackage", tag, fmt, txt ? txt : "DeclarePackage[...]");
+    free(txt);
+}
+
+static Expr* builtin_declare_package(Expr* res) {
+    size_t argc = res->data.function.arg_count;
+    if (argc != 2) return builtin_arg_error("DeclarePackage", argc, 2, 2);
+    Expr* c = res->data.function.args[0];
+    Expr* names = res->data.function.args[1];
+    if (c->type != EXPR_STRING || !is_valid_context_name(c->data.string)) {
+        declpkg_msg("cxt", "Invalid context specified at position 1 in %s. A context must consist "
+                    "of valid symbol names separated by and ending with `.", res);
+        return NULL;
+    }
+    Expr* one[1] = { names };
+    Expr** items = one;
+    size_t n = 1;
+    if (names->type == EXPR_FUNCTION && names->data.function.head->type == EXPR_SYMBOL &&
+        names->data.function.head->data.symbol.name == SYM_List) {
+        items = names->data.function.args;
+        n = names->data.function.arg_count;
+    }
+    bool ok = n > 0;
+    for (size_t i = 0; ok && i < n; i++)
+        ok = items[i]->type == EXPR_STRING && items[i]->data.string[0] != '\0';
+    if (!ok) {
+        declpkg_msg("strs", "String or non-empty list of strings is expected at position 2 in %s.", res);
+        return NULL;
+    }
+
+    const char* ctx = c->data.string;
+    path_prepend(ctx);
+    for (size_t i = 0; i < n; i++) {
+        const char* nm = items[i]->data.string;
+        char* full = strchr(nm, '`') ? ctx_strdup(nm) : ctx_concat(ctx, nm);
+        if (!full) continue;
+        SymbolDef* d = symtab_get_def(full);
+        if (d && !d->own_values && !d->down_values && !d->builtin_func) {
+            Expr* lhs = expr_new_symbol(full);
+            Expr* args[2] = { expr_new_string(ctx), expr_new_symbol(full) };
+            Expr* rhs = expr_new_function(expr_new_symbol(SYM_InternalDeclarePackageLoad), args, 2);
+            symtab_add_own_value_as(full, lhs, rhs, true);
+            expr_free(lhs);
+            expr_free(rhs);
+            decl_record(ctx, full);
+        }
+        free(full);
+    }
+    return expr_copy(c);
+}
+
+/* Internal`DeclarePackageLoad["ctx`", sym] (HoldAll): the stub's body. */
+static Expr* builtin_declare_package_load(Expr* res) {
+    if (res->data.function.arg_count != 2) return NULL;
+    Expr* c = res->data.function.args[0];
+    Expr* sym = res->data.function.args[1];
+    if (c->type != EXPR_STRING || sym->type != EXPR_SYMBOL) return NULL;
+    char* ctx = ctx_strdup(c->data.string);
+    Expr* back = expr_copy(sym);
+    decl_unstub(ctx);                  /* first: the package may use its own names */
+    Expr* call = expr_new_function(expr_new_symbol(SYM_Needs),
+                                   (Expr*[]){ expr_new_string(ctx) }, 1);
+    Expr* r = evaluate(call);
+    expr_free(call);
+    free(ctx);
+    if (r && (eval_is_inflight_unwind(r) || eval_is_inflight_goto(r))) {
+        expr_free(back);
+        return r;                      /* an Abort/Throw during the load wins */
+    }
+    expr_free(r);
+    return back;
+}
+
 /* -------------------- Init / Shutdown -------------------- */
 
 void context_init(void) {
@@ -1037,6 +1182,8 @@ void context_init(void) {
     symtab_add_builtin("End",           builtin_end);
     symtab_add_builtin("EndPackage",    builtin_end_package);
     symtab_add_builtin("Needs",         builtin_needs);
+    symtab_add_builtin("DeclarePackage", builtin_declare_package);
+    symtab_add_builtin("Internal`DeclarePackageLoad", builtin_declare_package_load);
 
     /* Attributes. Context must not evaluate its symbol argument. */
     symtab_get_def("Context")->attributes      |= ATTR_HOLDFIRST | ATTR_PROTECTED;
@@ -1045,6 +1192,8 @@ void context_init(void) {
     symtab_get_def("End")->attributes          |= ATTR_PROTECTED;
     symtab_get_def("EndPackage")->attributes   |= ATTR_PROTECTED;
     symtab_get_def("Needs")->attributes        |= ATTR_PROTECTED;
+    symtab_get_def("DeclarePackage")->attributes |= ATTR_PROTECTED;
+    symtab_get_def("Internal`DeclarePackageLoad")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
 
     /* Docstrings. */
     symtab_set_docstring("Context",
@@ -1056,6 +1205,13 @@ void context_init(void) {
         "$ContextPath to {\"ctx`\", \"System`\"}, matching the standard package\n"
         "prologue.\nBeginPackage[\"ctx`\", {\"need1`\", ...}] additionally prepends the\n"
         "listed contexts to $ContextPath.");
+    symtab_set_docstring("DeclarePackage",
+        "DeclarePackage[\"context`\", {\"name1\", \"name2\", ...}] declares that Needs[\"context`\"]\n"
+        "should automatically be executed if a symbol with any of the specified names is ever used.\n"
+        "The symbols are created in context`, which is put on $ContextPath; returns \"context`\".");
+    symtab_set_docstring("Internal`DeclarePackageLoad",
+        "Internal`DeclarePackageLoad[\"context`\", sym] is the stub DeclarePackage installs on sym:\n"
+        "it removes the stubs of context`, calls Needs[\"context`\"] and returns sym.");
     symtab_set_docstring("Begin",
         "Begin[\"ctx`\"] sets the current context ($Context) to \"ctx`\", saving\n"
         "the previous value for End[] to restore. If the argument starts with a\n"
@@ -1102,6 +1258,9 @@ void context_shutdown(void) {
     for (size_t i = 0; i < g_endpkg_n; i++) free(g_endpkg_log[i]);
     free(g_endpkg_log);
     g_endpkg_log = NULL; g_endpkg_n = g_endpkg_cap = 0;
+    for (size_t i = 0; i < g_decl_n; i++) { free(g_decl[i].ctx); free(g_decl[i].name); }
+    free(g_decl);
+    g_decl = NULL; g_decl_n = g_decl_cap = 0;
     for (size_t i = 0; i < g_kernel_n; i++) free(g_kernel_ctx[i]);
     free(g_kernel_ctx);
     g_kernel_ctx = NULL; g_kernel_n = g_kernel_cap = 0;
