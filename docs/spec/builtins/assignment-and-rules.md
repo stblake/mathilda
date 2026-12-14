@@ -179,7 +179,14 @@ Out[3]= {HoldPattern[fact[n_]] :> n fact[n - 1]}
   `HoldAll` (its `rhs` is held and re-evaluated on each use); both are `Protected`.
 - The head of a pattern-constrained argument also counts: `a_mod + b_mod ^:= …`
   keys on `mod` (the head of the `Blank`), so the rule fires for `mod[…] + mod[…]`.
-- An UpValue on a `Protected` symbol is refused with a message.
+- An UpValue on a `Protected` symbol is refused with `UpSet::write` ("Tag b in
+  f[b] is Protected."); the other operands are still tagged. An atomic operand's
+  tag is its head, as in the reference: `f[1] ^= 2` reports "Tag Integer in
+  f[1] is Protected.", and `f[a, 1] ^= 2` tags `a` and reports `Integer`. A left
+  side with no operand to tag (`f[x_]`, `f[]`) is `UpSet::nosym` ("f[x_] does
+  not contain a symbol to attach a rule to."). `UpSet` answers its right side
+  in every case; `UpSetDelayed` answers `Null` when a rule was installed and
+  `$Failed` otherwise.
 
 ```mathematica
 In[1]:= area[square] ^= s^2; UpValues[square]

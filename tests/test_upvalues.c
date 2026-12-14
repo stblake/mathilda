@@ -292,6 +292,31 @@ static void test_upset_nosym(void) {
     assert_eval_eq("gnos28[5]", "gnos28[5]", 0);
 }
 
+/* ---- UpSet tags an atomic operand by its head; the value is rhs ----
+ * Reference: f[1] ^= 2 is UpSet::write ("Tag Integer in f[1] is Protected.")
+ * and 2; f[1] ^:= 2 is $Failed; f[a, 1] ^= 2 still tags a; f[x_] ^= 2 is
+ * UpSet::nosym and 2.  They used to be ::nosym and left unevaluated. */
+static void test_upset_atomic_operand_tags(void) {
+    assert_eval_eq("Quiet[fat31[1] ^= 2]", "2", 0);
+    assert_eval_eq("fat31[1]", "fat31[1]", 0);
+    assert_eval_eq("Quiet[fat31[1] ^:= 2]", "$Failed", 0);
+    assert_eval_eq("Quiet[fat31[aat31, 1] ^= 2]", "2", 0);
+    assert_eval_eq("fat31[aat31, 1]", "2", 0);
+    assert_eval_eq("UpValues[aat31]", "{HoldPattern[fat31[aat31, 1]] :> 2}", 0);
+    assert_eval_eq("Quiet[fat31[bat31, 1] ^:= 3]", "Null", 0);
+    assert_eval_eq("Quiet[fat31[x_] ^= 2]", "2", 0);
+    assert_eval_eq("Quiet[fat31[] ^:= 2]", "$Failed", 0);
+    /* the message names the tag and the left side */
+    assert_eval_eq("Check[fat31[\"s\", 1.5] ^= 2, failed]", "failed", 0);
+    ev("Protect[pat31]");
+    assert_eval_eq("Quiet[fat31[pat31] ^= 2]", "2", 0);
+    assert_eval_eq("fat31[pat31]", "fat31[pat31]", 0);
+    ev("Unprotect[pat31]");
+    /* an element with a value is evaluated in an UpSet List left side */
+    ev("fat31[cat31] = 1");
+    assert_eval_eq("Quiet[{fat31[cat31]} ^= {2}]", "{2}", 0);
+}
+
 /* ---- regression: upvalues on an Orderless head see WMA's sorted order ---- */
 static void test_orderless_before_upvalue(void) {
     ev("rga29 /: rga29[x_] + rga29[y_] := rpl29[x, y]");
@@ -516,6 +541,7 @@ int main(void) {
     TEST(test_protected_list_setter);
     TEST(test_upset_no_blank_pollution);
     TEST(test_upset_nosym);
+    TEST(test_upset_atomic_operand_tags);
     TEST(test_orderless_before_upvalue);
     TEST(test_tagunset_condition_no_corruption);
     TEST(test_downvalue_unset_condition_no_corruption);

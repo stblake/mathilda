@@ -3190,36 +3190,66 @@ static Expr* move_rhs_condition(Expr* lhs, Expr* rhs, bool is_delayed,
     return pat;
 }
 
-/* lhs ^= rhs / lhs ^:= rhs : install the rule on the up_values of every distinct
- * level-one symbol of lhs. rhs is already evaluated (UpSet is HoldFirst) or held
- * (UpSetDelayed is HoldAll); either way symtab_add_up_value copies it in.
- * Returns true if there was at least one symbol to attach to. */
+/* lhs ^= rhs / lhs ^:= rhs : install the rule on the up_values of the tag of
+ * every level-one operand of lhs, in order, each tag once.  rhs is already
+ * evaluated (UpSet is HoldFirst) or held (UpSetDelayed is HoldAll); either way
+ * symtab_add_up_value copies it in.  As in the reference, an atomic operand's
+ * tag is its head (f[1] ^= 2 tries Integer), and a Protected tag is refused
+ * with ::write ("Tag Integer in f[1] is Protected.") while the other tags are
+ * still assigned; an lhs with no operand tag at all (f[x_], f[]) is ::nosym.
+ * Returns true when a rule was installed: UpSet answers rhs either way,
+ * UpSetDelayed Null or $Failed. */
 static bool apply_up_assignment(Expr* lhs, Expr* rhs, bool is_delayed) {
-    const char* syms[UP_MAX_LEVEL1];
-    int n = collect_level_one_symbols(lhs, syms, UP_MAX_LEVEL1);
-    if (n == 0) {
-        /* No argument symbol to attach to (e.g. `f[x_] ^= rhs`): message + leave
-         * the UpSet unevaluated, matching Mathematica's UpSet::nosym. */
-        mth_message(is_delayed ? "UpSetDelayed" : "UpSet", "nosym",
-                    "No new symbol was found on which to place the up-value.");
-        return false;
-    }
-    bool owned; Expr* body;
-    Expr* pat = move_rhs_condition(lhs, rhs, is_delayed, &owned, &body);
-    for (int i = 0; i < n; i++) {
-        if (get_attributes(syms[i]) & ATTR_PROTECTED) {
-            mth_message(is_delayed ? "UpSetDelayed" : "UpSet", "write",
-                        "Tag %s in the assignment is Protected.", syms[i]);
+    Expr* expr_head(Expr* e);                  /* part.c */
+    const char* who = is_delayed ? "UpSetDelayed" : "UpSet";
+    Expr* ops = lhs;
+    while (ops->type == EXPR_FUNCTION && ops->data.function.head->type == EXPR_SYMBOL &&
+           (ops->data.function.head->data.symbol.name == SYM_Condition ||
+            SYM_IS_HOLDPATTERN(ops->data.function.head->data.symbol.name)) &&
+           ops->data.function.arg_count >= 1)
+        ops = ops->data.function.args[0];
+    const char* seen[UP_MAX_LEVEL1];
+    int ns = 0;
+    bool installed = false;
+    bool owned = false;
+    Expr* body = NULL;
+    Expr* pat = NULL;
+    char* shown = NULL;
+    size_t nargs = ops->type == EXPR_FUNCTION ? ops->data.function.arg_count : 0;
+    for (size_t i = 0; i < nargs && ns < UP_MAX_LEVEL1; i++) {
+        Expr* a = ops->data.function.args[i];
+        const char* tag = element_dispatch_head(a);
+        if (!tag && a->type != EXPR_SYMBOL && a->type != EXPR_FUNCTION) {
+            Expr* h = expr_head(a);                 /* 1 -> Integer, "s" -> String */
+            if (h && h->type == EXPR_SYMBOL) tag = h->data.symbol.name;
+            if (h) expr_free(h);
+        }
+        if (!tag) continue;
+        bool dup = false;
+        for (int k = 0; k < ns; k++) if (seen[k] == tag) { dup = true; break; }
+        if (dup) continue;
+        seen[ns++] = tag;
+        if (get_attributes(tag) & ATTR_PROTECTED) {
+            if (!shown) shown = expr_to_string_outputform(lhs);
+            mth_message(who, "write", "Tag %s in %s is Protected.", tag, shown ? shown : "");
             continue;
         }
-        if (is_n_target(pat)) install_n_value(syms[i], pat, body, is_delayed);   /* N[z] ^= v */
+        if (!pat) pat = move_rhs_condition(lhs, rhs, is_delayed, &owned, &body);
+        if (is_n_target(pat)) install_n_value(tag, pat, body, is_delayed);   /* N[z] ^= v */
         else {
             if (owned) symtab_mark_next_rule_rhs_conditions(eval_rhs_condition_count(rhs));
-            symtab_add_up_value_as(syms[i], pat, body, is_delayed);
+            symtab_add_up_value_as(tag, pat, body, is_delayed);
         }
+        installed = true;
     }
-    if (owned) expr_free(pat);
-    return true;
+    if (ns == 0) {
+        shown = expr_to_string_outputform(lhs);
+        mth_message(who, "nosym", "%s does not contain a symbol to attach a rule to.",
+                    shown ? shown : "");
+    }
+    free(shown);
+    if (pat && owned) expr_free(pat);
+    return installed;
 }
 
 /* Does symbol `tag` (interned) occur anywhere in e, heads included? */
@@ -4943,14 +4973,16 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                     int is_delayed = (head_name == SYM_UpSetDelayed);
                     bool free_target = false;
                     Expr* target_lhs = build_assignment_target_ex(lhs, &free_target, false);
-                    if (apply_up_assignment(target_lhs, rhs, is_delayed)) {
-                        Expr* ret = is_delayed ? expr_new_symbol(SYM_Null) : evaluate(rhs);
-                        if (free_target) expr_free(target_lhs);
-                        expr_free(res);
-                        *changed = true;
-                        return ret;
-                    }
+                    /* The value is rhs for UpSet even when nothing could be
+                     * tagged (::write / ::nosym reported), as in the reference;
+                     * UpSetDelayed answers Null, or $Failed then. */
+                    bool installed = apply_up_assignment(target_lhs, rhs, is_delayed);
+                    Expr* ret = !is_delayed ? evaluate(rhs)
+                              : expr_new_symbol(installed ? SYM_Null : SYM_DollarFailed);
                     if (free_target) expr_free(target_lhs);
+                    expr_free(res);
+                    *changed = true;
+                    return ret;
                 }
                 /* 6c. TagSet / TagSetDelayed (f /: lhs = / := rhs). Both HoldAll,
                  * so for the immediate case evaluate rhs here before storing. */
