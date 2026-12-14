@@ -280,6 +280,23 @@ static void test_refine_zero_power(void) {
  * unrelated assumption (p > 0) a complex `a` made a^2 >= 0 and Im[a] < 1
  * "True".  A statement that sees a complex quantity only through Re / Im /
  * Abs / Arg is still decided, over those real parts. */
+/* With no assumption, Refine[lhs == rhs] is decided by the zero test alone:
+ * Reduce read Solve's generic "all values" for a branch-cut radical as an
+ * identity (Reduce[(a^3)^(1/3) == a, a] was True; false at a = -1), and Rubi's
+ * EqQ, which asks Refine, took a rule whose condition fails (Rubi test
+ * Int[(2 a x + x^2)/(a^3 - x^3), x] gave a wrong antiderivative).  Reference
+ * (wolframscript): the equation is left alone. */
+static void test_refine_equation_no_assumption(void) {
+    check("Refine[(-1)^(1/3) a (a^3)^(1/3) + (a^3)^(2/3) == 0]",
+          "(-1)^(1/3) a (a^3)^(1/3) + (a^3)^(2/3) == 0");
+    check("Refine[(-1)^(1/3) a (a^3)^(1/3) + (a^3)^(2/3) != 0]",
+          "(-1)^(1/3) a (a^3)^(1/3) + (a^3)^(2/3) != 0");
+    /* assumptions still decide */
+    check("Refine[x == -1, x > 0]", "False");
+    check("Refine[x^2 == -1, Element[x, Reals]]", "False");
+    check("Refine[a == b, a - b == 0]", "True");
+}
+
 static void test_refine_unconstrained_symbols_not_real(void) {
     check("Refine[a^2 >= 0, p > 0]", "a^2 >= 0");
     check("Refine[Im[a] < 1, p > 0]", "Im[a] < 1");
@@ -323,6 +340,7 @@ int main(void) {
     test_stress_fixes();
     TEST(test_refine_re_of_real_terms);
     TEST(test_pattern_name_capture);
+    TEST(test_refine_equation_no_assumption);
     test_directed_infinity();
     printf("All Refine tests passed.\n");
     return 0;

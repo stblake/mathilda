@@ -528,7 +528,17 @@ static Expr* refine_decide_predicate(const Expr* P, const AssumeCtx* ctx,
             if (zr == ZERO_TEST_TRUE) { expr_free(diff); return bool_sym(is_eq ? 1 : 0); }
         }
         expr_free(diff);
-        int r = reduce_entail_predicate(Aconj, P, "Complexes", b);
+        /* No assumption to entail from: the question is whether lhs == rhs is
+         * an identity, which the zero test above has answered as far as it
+         * can.  Reduce would only re-ask it, and Reduce reads Solve's generic
+         * "all values" for a branch-cut radical as an identity:
+         * Reduce[(a^3)^(1/3) == a, a] was True (false at a = -1), so
+         * Refine[(-1)^(1/3) a (a^3)^(1/3) + (a^3)^(2/3) == 0] was True and Rubi's
+         * EqQ picked a rule whose condition fails.  The reference leaves both.
+         * (The Reals step below still runs: Element[x, Reals] makes
+         * x^2 == -1 False.) */
+        bool no_relational = Aconj->type == EXPR_SYMBOL && Aconj->data.symbol.name == SYM_True;
+        int r = no_relational ? -1 : reduce_entail_predicate(Aconj, P, "Complexes", b);
         if (r == 1) return bool_sym(1);
         if (r == 0) return bool_sym(0);
         /* Both sides real under the assumptions (an inequality assumption

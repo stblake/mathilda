@@ -1012,7 +1012,7 @@ Gives the form an expression would take if its symbols satisfied the assumptions
 - `Refine[expr]` — uses the default assumptions from any enclosing `Assuming`
   construct (`$Assumptions`).
 
-**Equations** (v0.6139). A symbolic equation is not falsified because its two sides differ: `Refine[m == a]` and `Refine[m == Sqrt[a^2]]` stay as they are, as in the reference (they were `False`). The zero test's non-zero verdict decides an equation only when the difference is a constant (`Refine[Sqrt[2] == 1]` is `False`). Otherwise the Reduce entailment decides. When an inequality assumption makes both sides real, it decides over the reals: `Refine[a == b, a > b]` and `Refine[x^2 == -1, x > 0]` are `False`. The Reduce probe is silent.
+**Equations** (v0.6139). A symbolic equation is not falsified because its two sides differ: `Refine[m == a]` and `Refine[m == Sqrt[a^2]]` stay as they are, as in the reference (they were `False`). The zero test's non-zero verdict decides an equation only when the difference is a constant (`Refine[Sqrt[2] == 1]` is `False`). Otherwise the Reduce entailment decides. When an inequality assumption makes both sides real, it decides over the reals: `Refine[a == b, a > b]` and `Refine[x^2 == -1, x > 0]` are `False`. The Reduce probe is silent. With no relational assumption at all the Reduce entailment over the complexes is skipped, so only the zero test decides: `Refine[(-1)^(1/3) a (a^3)^(1/3) + (a^3)^(2/3) == 0]` stays, as in the reference (it was `True`, because Reduce read Solve's generic "all values" for a branch-cut radical as an identity).
 
 **Options**:
 - `Assumptions` (default `$Assumptions`) — default assumptions to append to
