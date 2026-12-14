@@ -179,6 +179,16 @@ In[5]:= 2^Series[x, {x, 0, 3}]
 Out[5]= 1 + Log[2] x + Log[2]^2/2 x^2 + Log[2]^3/6 x^3 + O[x]^4
 ```
 
+## O
+- `O[x]^n` represents a term of order `x^n`; `O[x, x0]^n` one of order
+  `(x - x0)^n`. `O[x]` is `SeriesData[x, 0, {}, 1, 1, 1]`, so it combines with
+  the series arithmetic: `x + O[x]^3`, `Sin[x] + O[x]^4` (`x - x^3/6 + O[x]^4`),
+  `O[x]^3 + O[x]^5` (`O[x]^3`), `O[x]^3 x` (`O[x]^4`), `O[x] + O[y]`. A series
+  with no coefficient raised to a rational power `p/q` is `O[x]^(n p/q)`;
+  a negative power also reports `Series::sbyc`, as in the reference. At an
+  infinite point the series variable is `1/x` (`O[x, Infinity]` is `O[1/x]`).
+  The O-term of order 1 prints as `O[x]`. `Protected`.
+
 ## Series
 
 **Audit wave 4.** An equation or inequality threads: `Series[x == Sin[x], {x, 0, 3}]` is `(x + O[x]^4) == (x - x^3/6 + O[x]^4)`. `Normal` drops the O-terms of the coefficients of a multivariate series too, and `SeriesCoefficient[f, {x, x0, m}, {y, y0, n}]` is the iterated coefficient.

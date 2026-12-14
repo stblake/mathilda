@@ -240,7 +240,7 @@ void test_besselk_series_zero() {
     assert_eval_eq("Series[BesselK[1, x], {x, 0, 1}]",
         "1/x + 1/4 (-1 + 2 EulerGamma - 2 Log[2] + 2 Log[x]) x + O[x]^2", 0);
     assert_eval_eq("Series[BesselK[2, x], {x, 0, 0}]",
-        "2/x^2 - 1/2 + O[x]^1", 0);
+        "2/x^2 - 1/2 + O[x]", 0);
 }
 
 /* ---- Series at Infinity --------------------------------------------- */

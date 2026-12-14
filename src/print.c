@@ -3245,9 +3245,13 @@ Expr* series_data_to_display_expr(Expr* e) {
         int64_t n  = nmax / g;
         int64_t d  = den  / g;
         if (d < 0) { d = -d; n = -n; }
-        Expr* exp_expr = (d == 1) ? expr_new_integer(n) : make_rational(n, d);
-        Expr* pargs[2] = { o_call, exp_expr };
-        terms[tcount++] = expr_new_function(expr_new_symbol(SYM_Power), pargs, 2);
+        if (n == 1 && d == 1) {
+            terms[tcount++] = o_call;          /* O[x], not O[x]^1 */
+        } else {
+            Expr* exp_expr = (d == 1) ? expr_new_integer(n) : make_rational(n, d);
+            Expr* pargs[2] = { o_call, exp_expr };
+            terms[tcount++] = expr_new_function(expr_new_symbol(SYM_Power), pargs, 2);
+        }
     }
 
     Expr* sum;

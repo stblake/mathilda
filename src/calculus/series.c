@@ -5029,6 +5029,26 @@ static Expr* series_power_impl(Expr* base, Expr* exp) {
             so_trim_leading(b);
             int64_t p, q;
             bool rat = is_rational(exp, &p, &q) && q > 0;
+            /* A series with no coefficient (O[x]^n): O[x]^(n p/q), the
+             * reference's reading -- O[x]^-2 is O[x]^-2, with Series::sbyc. */
+            if (b->coef_count == 0) {
+                Expr* out = NULL;
+                int64_t nd, no;
+                if (rat && !ci_mul_i64(b->den, q, &nd) && !ci_mul_i64(b->order, p, &no)) {
+                    if (p < 0) {
+                        char* shown = expr_to_string(base);
+                        mth_message("Series", "sbyc",
+                                    "Division by a series with no coefficients in %s.",
+                                    shown ? shown : "?");
+                        free(shown);
+                    }
+                    SeriesObj* r = so_alloc(b->x, b->x0, no, no, nd);
+                    out = so_to_expr(r);
+                    so_free(r);
+                }
+                so_free(b);
+                return out;
+            }
             if (!rat && b->nmin != 0) {
                 Expr* out = series_power_split_lead(b, exp);
                 so_free(b);
@@ -5605,6 +5625,33 @@ static Expr* builtin_seriesdata(Expr* res) {
         return v;
     }
     return out;
+}
+
+/* O[x] / O[x, x0]: the order term (x - x0)^1, a series with no coefficient,
+ * SeriesData[x, x0, {}, 1, 1, 1], so that O[x]^3, x + O[x]^3 and
+ * Series[...] + O[x]^n combine through the SeriesData arithmetic.  At an
+ * infinite point the series variable is 1/x (Mathilda's form of a series at
+ * Infinity), and O[1/x] reads the same way. */
+static Expr* builtin_O(Expr* res) {
+    size_t n = res->data.function.arg_count;
+    if (n != 1 && n != 2) return NULL;
+    Expr* x = res->data.function.args[0];
+    Expr* bv = series_base_var(x);
+    if (!bv || expr_is_numeric_like(x)) return NULL;
+    Expr* x0 = n == 2 ? res->data.function.args[1] : NULL;
+    Expr* var;
+    Expr* point;
+    if (x0 && sc_is_infinite_point(x0)) {
+        if (x->type != EXPR_SYMBOL) return NULL;
+        var = mk_power(expr_copy(x), expr_new_integer(-1));
+        point = expr_new_integer(0);
+    } else {
+        var = expr_copy(x);
+        point = x0 ? expr_copy(x0) : expr_new_integer(0);
+    }
+    Expr* args[6] = { var, point, expr_new_function(mk_symbol("List"), NULL, 0),
+                      expr_new_integer(1), expr_new_integer(1), expr_new_integer(1) };
+    return mk_fn(mk_symbol("SeriesData"), args, 6);
 }
 
 /* ComposeSeries[s1, s2, ...]: s1 with its variable replaced by s2, whose
@@ -10294,6 +10341,13 @@ Expr* builtin_seriescoefficient(Expr* res) {
 void series_init(void) {
     symtab_add_builtin("SeriesData", builtin_seriesdata);
     symtab_get_def("SeriesData")->attributes |= ATTR_PROTECTED;
+    symtab_add_builtin("O", builtin_O);
+    symtab_get_def("O")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("O",
+        "O[x]^n\n\trepresents a term of order x^n, the truncation of a power series about x = 0.\n"
+        "O[x, x0]^n\n\trepresents a term of order (x - x0)^n.\n"
+        "O[x] is SeriesData[x, 0, {}, 1, 1, 1]: added to an expression it makes a series "
+        "(x + Sin[x] + O[x]^4).");
     symtab_add_builtin("ComposeSeries", builtin_composeseries);
     symtab_get_def("ComposeSeries")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("ComposeSeries",

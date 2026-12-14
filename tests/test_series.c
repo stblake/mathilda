@@ -350,7 +350,8 @@ static void test_series_at_infinity_printing(void) {
      * the negative reals, where a -Infinity expansion lives. */
     assert_outputform("Series[Sqrt[x + 1], {x, Infinity, 1}]",
                       "1/Sqrt[1/x] + 1/2 Sqrt[1/x] + O[1/x]^(3/2)");
-    /* Round trip: the printed text, O-terms dropped, equals Normal. */
+    /* Round trip: the printed text reads back (O[...] is a series again) to the
+     * same Normal. */
     static const char* const rt[] = {
         "Series[x + 1/x, {x, Infinity, 2}]",
         "Series[x^3/(x - 1), {x, Infinity, 2}]",
@@ -361,8 +362,8 @@ static void test_series_at_infinity_printing(void) {
     for (size_t i = 0; i < sizeof(rt) / sizeof(rt[0]); i++) {
         char buf[512];
         snprintf(buf, sizeof buf,
-                 "With[{s = %s}, Simplify[(ToExpression[ToString[s]] /. "
-                 "{O[_]^_ :> 0, O[_] :> 0}) - Normal[s]] === 0]", rt[i]);
+                 "With[{s = %s}, Simplify[Normal[ToExpression[ToString[s]]] "
+                 "- Normal[s]] === 0]", rt[i]);
         assert_eval_eq(buf, "True", 0);
     }
 }
@@ -2102,7 +2103,7 @@ static void test_series_ivar_decline(void) {
 static void test_series_high_order_pole_precision(void) {
     setup_full();
     assert_outputform("Series[Sqrt[(1 + e)^2 + e^6]/(e^7 (1 + e)), {e, 0, 0}]",
-                      "1/e^7 + 1/(2 e) - 1 + O[e]^1");
+                      "1/e^7 + 1/(2 e) - 1 + O[e]");
     assert_fullform("Series[Sqrt[(1 + e)^2 + e^6]/(e^7 (1 + e)), {e, 0, 3}][[5]]", "4");
     assert_fullform("Series[Sqrt[(1 + e)^2 + e^6]/(e^7 (1 + e)), {e, 0, 6}][[5]]", "7");
     assert_fullform("Series[Exp[e]/e^14, {e, 0, 0}][[5]]", "1");
@@ -2530,10 +2531,10 @@ static void test_series_gamma_family_poles(void) {
     check_quiet("Series[Gamma[s], {s, 0, 1}]",
                 "1/s - EulerGamma + 1/2 (EulerGamma^2 + 1/6 Pi^2) s + O[s]^2");
     check_quiet("Series[Gamma[s], {s, -2, 0}]",
-                "1/(2 (s + 2)) + (3/4 - 1/2 EulerGamma) + O[s + 2]^1");
+                "1/(2 (s + 2)) + (3/4 - 1/2 EulerGamma) + O[s + 2]");
     check_quiet("Series[PolyGamma[s], {s, 0, 1}]", "-1/s - EulerGamma + 1/6 Pi^2 s + O[s]^2");
-    check_quiet("Series[PolyGamma[0, s], {s, -1, 0}]", "-1/(s + 1) + (1 - EulerGamma) + O[s + 1]^1");
-    check_quiet("Series[PolyGamma[1, s], {s, 0, 0}]", "1/s^2 + 1/6 Pi^2 + O[s]^1");
+    check_quiet("Series[PolyGamma[0, s], {s, -1, 0}]", "-1/(s + 1) + (1 - EulerGamma) + O[s + 1]");
+    check_quiet("Series[PolyGamma[1, s], {s, 0, 0}]", "1/s^2 + 1/6 Pi^2 + O[s]");
     check_quiet("Series[Beta[s, 1], {s, 0, 1}]", "1/s + O[s]^2");
     /* Away from a pole Beta keeps its Taylor expansion. */
     check_quiet("Series[Beta[s, 2], {s, 1, 1}]", "1/2 - 3/4 (s - 1) + O[s - 1]^2");
@@ -2880,6 +2881,25 @@ static void test_series_function_of_series(void) {
           "SeriesData[x, 0, {1, Log[2], Log[2]^2/2, Log[2]^3/6, Log[2]^4/24}, 0, 5, 1]");
 }
 
+/* O[x]: the empty series SeriesData[x, 0, {}, 1, 1, 1]. */
+static void test_series_order_term(void) {
+    setup_full();
+    assert_eval_eq("InputForm[O[x]]", "SeriesData[x, 0, {}, 1, 1, 1]", 0);
+    assert_eval_eq("InputForm[O[x, 2]]", "SeriesData[x, 2, {}, 1, 1, 1]", 0);
+    assert_eval_eq("InputForm[O[x]^3 + O[x]^5]", "SeriesData[x, 0, {}, 3, 3, 1]", 0);
+    assert_eval_eq("InputForm[O[x]^3 x]", "SeriesData[x, 0, {}, 4, 4, 1]", 0);
+    assert_eval_eq("InputForm[Series[Sin[x], {x, 0, 5}] + O[x]^3]", "SeriesData[x, 0, {1}, 1, 3, 1]", 0);
+    assert_eval_eq("InputForm[1 + O[x]^2]", "SeriesData[x, 0, {1}, 0, 2, 1]", 0);
+    assert_eval_eq("O[x]^0", "1", 0);
+    assert_eval_eq("InputForm[Quiet[O[x]^(-1)]]", "SeriesData[x, 0, {}, -1, -1, 1]", 0);
+    assert_eval_eq("Check[O[x]^(-1), fail]", "fail", 0);
+    assert_eval_eq("InputForm[O[x]^(1/2)]", "SeriesData[x, 0, {}, 1, 1, 2]", 0);
+    assert_eval_eq("InputForm[Sin[x] + O[x]^4]", "SeriesData[x, 0, {1, 0, -1/6}, 1, 4, 1]", 0);
+    assert_eval_eq("InputForm[O[x] + O[y]]", "SeriesData[x, 0, {SeriesData[y, 0, {}, 1, 1, 1]}, 0, 1, 1]", 0);
+    assert_eval_eq("x + O[x]^3", "x + O[x]^3", 0);
+    assert_eval_eq("1 + O[x]", "1 + O[x]", 0);
+}
+
 #undef SAMEQ
 
 /* Products and powers of SeriesData with machine-real coefficients run in
@@ -3150,6 +3170,7 @@ int main(void) {
     TEST(test_series_compose_substitution);
     TEST(test_series_canonical_form);
     TEST(test_series_function_of_series);
+    TEST(test_series_order_term);
 
     printf("All series tests passed.\n");
     return 0;
