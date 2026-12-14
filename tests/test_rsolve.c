@@ -135,6 +135,22 @@ static void test_constant_inhomogeneous(void) {
                  "(2^(-2 + n)*(8*(-1)^n - 21*(-1)^n*n + 9*(-1)^n*n^2))/(27*(-1)^n) + (-1)^n*c1 + 2^n*c2");
 }
 
+/* (b) first order, variable coefficients: product and sum. */
+static void test_first_order_variable(void) {
+    check("RSolve[(n + 1) a[n + 1] == 2 (2 n + 1) a[n], a[n], n]",
+          "{{a[n] -> (4^(-1 + n) C[1] Pochhammer[3/2, -1 + n])/Pochhammer[2, -1 + n]}}");
+    check("RSolve[a[n + 1] == a[n] + 1/((n + 1) (n + 2)), a[n], n]", "{{a[n] -> n/(1 + n) + C[1]}}");
+    check("RSolve[n a[n] == (n - 2) a[n - 1] + 2, a[n], n]", "{{a[n] -> 1 + (2 C[1])/((-1 + n) n)}}");
+    check("RSolve[a[n + 1] == (2 n + 1) a[n], a[n], n]", "{{a[n] -> 2^(-1 + n) C[1] Pochhammer[3/2, -1 + n]}}");
+    check("RSolve[a[n + 1] == 2^n a[n], a[n], n]", "{{a[n] -> 2^(1/2 (-1 + n) n) C[1]}}");
+    /* derangements, and Sum 1/k!: incomplete Gamma */
+    check("RSolve[{d[n] == n d[n - 1] + (-1)^n, d[0] == 1}, d[n], n]", "{{d[n] -> Gamma[1 + n, -1]/E}}");
+    check("RSolve[{a[n + 1] == (n + 1) a[n] + 1, a[0] == 1}, a[n], n]", "{{a[n] -> E Gamma[1 + n, 1]}}");
+    check_family("RSolve[a[n + 1] == a[n] + 1/(n + 1), a[n], n]", "a",
+                 "EulerGamma + c1 + PolyGamma[0, 1 + n]");
+    check_family("RSolve[a[n + 1] == n a[n], a[n], n]", "a", "c1*Pochhammer[1, -1 + n]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -143,6 +159,7 @@ int main(void) {
     TEST(test_registration);
     TEST(test_constant_homogeneous);
     TEST(test_constant_inhomogeneous);
+    TEST(test_first_order_variable);
     if (g_fail) { printf("%d RSolve check(s) failed\n", g_fail); return 1; }
     printf("All RSolve tests passed.\n");
     return 0;

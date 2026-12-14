@@ -1153,7 +1153,7 @@ conditions fix the constants (by Solve); inconsistent ones give `{}`.
 
 | class | method | example |
 |---|---|---|
-| linear, first order, any coefficients | `a(n) = P(n) (C[1] + Sum_{k=j0-1}^{n-1} q(k)/P(k+1))`, `P(n) = Prod_{j=j0}^{n-1} p(j)`, `j0 = 1`; the sum term by term, trigonometric terms through exponentials | `RSolve[a[n] == 3 a[n - 1], a, n]` is `{{a -> Function[{n}, 3^(-1 + n) C[1]]}}` |
+| linear, first order, any coefficients | `a(n) = P(n) (C[1] + Sum_{k=j0-1}^{n-1} q(k)/P(k+1))`, `P(n) = Prod_{j=j0}^{n-1} p(j)`, `j0 = 1` or past the last positive integer zero/pole of `p`; the sum term by term, trigonometric terms through exponentials, `Sum x^k/(k+m)!` as `E^x Gamma[N, x]/Gamma[N]` | `RSolve[a[n] == 3 a[n - 1], a, n]` is `{{a -> Function[{n}, 3^(-1 + n) C[1]]}}`; `RSolve[{d[n] == n d[n - 1] + (-1)^n, d[0] == 1}, d[n], n]` is `{{d[n] -> Gamma[1 + n, -1]/E}}` |
 | linear, constant coefficients, order >= 2 | characteristic roots `r` with multiplicity `m` give `n^j r^n` (`j < m`); radicals for degree <= 2 factors, `Root` objects for irreducible factors of degree >= 3; a binomial `x^d - c` in the order `r w^k` of its principal root; `x^2 - x - 1` gives `Fibonacci[n]`, `LucasL[n]`. Right sides `Sum P(n) b^n` (trigonometric terms through exponentials, the answer written back with Sin/Cos) by undetermined coefficients `n^m Q(n) b^n` | `RSolve[a[n] == a[n - 1] + 2 a[n - 2], a[n], n]` is `{{a[n] -> (-1)^n C[1] + 2^n C[2]}}`; `RSolve[a[n + 4] == a[n], a[n], n]` is `{{a[n] -> C[1] + I^n C[2] + (-1)^n C[3] + (-I)^n C[4]}}` |
 
 **Verification.** Every answer is substituted back before it is returned:

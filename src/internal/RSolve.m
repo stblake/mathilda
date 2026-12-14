@@ -65,8 +65,36 @@ intPow[e_, n_] := e //. {Power[Power[b_, k_Integer], x_] /; intValuedQ[x, n] :> 
     Power[Power[b_, x_], k_Integer] /; intValuedQ[x, n] :> Power[b, Expand[k x]],
     Power[Times[u_, v__], x_] /; intValuedQ[x, n] && !NumericQ[Times[u, v]] :> Power[u, x] Power[Times[v], x]};
 
+(* Gamma-family terms reduced against each other: Factorial, Pochhammer and
+   Binomial are written with Gamma, and in each class of Gamma arguments
+   differing by integers every Gamma[b + d] (d a positive integer) becomes
+   Gamma[b] (b)(b + 1)...(b + d - 1), b the class's least member; Together then
+   cancels.  Turns the term ratio of a hypergeometric term into a rational
+   function (FunctionExpand leaves Gamma[2 + k]/Gamma[3 + k]). *)
+gammaReduce[e0_] := Module[{e, args, reps = {}, done = {}},
+  e = e0 /. {Factorial[x_] :> Gamma[x + 1], Pochhammer[a_, b_] :> Gamma[a + b]/Gamma[a],
+      Binomial[a_, b_] :> Gamma[a + 1]/(Gamma[b + 1] Gamma[a - b + 1])};
+  args = Union[Cases[e, Gamma[x_] :> x, {0, Infinity}]];
+  Do[If[!MemberQ[done, u],
+      Module[{cls = Select[args, IntegerQ[Expand[# - u]] &], b},
+        b = First[SortBy[cls, Expand[# - u] &]];
+        done = Join[done, cls];
+        Do[With[{d = Expand[v - b]},
+            If[d > 0, AppendTo[reps, Gamma[v] -> Gamma[b] Product[b + i, {i, 0, d - 1}]]]],
+          {v, cls}]]],
+    {u, args}];
+  Together[e /. reps]];
+
+(* the term ratio t(k + 1)/t(k), as a rational function where t is
+   hypergeometric *)
+hratio[t_, k_] := Together[intPow[gammaReduce[intPow[(t /. k -> k + 1)/t, k]], k]];
+
 (* exact zero test of a residual *)
 zeroQ[e0_] := Module[{t, e = e0, sums},
+  If[!FreeQ[e, Inactive[Sum]],
+    e = sumNormalise[e, $n];
+    sums = Union[Cases[e, Inactive[Sum][__], {0, Infinity}]];
+    e = e /. Thread[sums -> Table[Unique["rsS"], {Length[sums]}]]];
   (* a large residual (radical bases to the power n) goes to PossibleZeroQ
      first: Together on it costs seconds *)
   If[LeafCount[e] > 300 && TrueQ[Quiet[PossibleZeroQ[e]]], Return[True, Module]];
@@ -181,7 +209,7 @@ linearForm[eq_, h_, n_] := Module[{e, occ, sh, m, M, y, ex, cs, f, lin},
    pole of p (n a[n] == (n - 2) a[n - 1] + 2: p = (n - 1)/(n + 1), j0 = 2), and
    the sum at j0 - 1, as the reference's normalisation does. *)
 firstOrder[p_, q_, n_, c_] := Module[{j, k, P, S, Pn, j0},
-  j0 = 1;
+  j0 = Max[1, startIndex[Together[p], n]];
   P = Quiet[Product[p /. n -> j, {j, j0, n - 1}]];
   If[!FreeQ[P, Product], fail["firstOrder/1"]];
   P = rsTidy[P];
@@ -200,11 +228,48 @@ rsSum[f0_, k_, lo_, hi_] := Module[{f, ts, out = 0, open = 0, trig, K1},
   ts = terms[f];
   Do[Module[{r},
       r = Quiet[Sum[t, {k, lo, hi}]];
-      If[!FreeQ[r, Sum], open = open + t, out = out + r]],
+      If[!FreeQ[r, Sum], r = expSeriesSum[t, k, lo, hi]];
+      If[!FreeQ[r, Sum] || r === $Failed, open = open + t, out = out + r]],
     {t, ts}];
   If[trig && FreeQ[f0, Complex], out = realForm[out, $n]];
-  If[open =!= 0, fail["rsSum/1"]];
-  out];
+  If[open === 0, Return[out, Module]];
+  (* no closed form: an inert sum over the reference's dummy K[1], as the
+     reference returns (verified through sumNormalise) *)
+  K1 = dummyK[];
+  If[K1 === $Failed, fail["rsSum/1"]];
+  out + Inactive[Sum][Together[open /. k -> K1], {K1, lo, hi}]];
+
+(* K[1] when the user has not given K a value; the inert sums are written
+   Inactive[Sum] while the answer is built and verified, and activated at the
+   end (an active Sum with a symbolic bound would re-run Sum's cascade at every
+   evaluation) *)
+dummyK[] := If[ValueQ[Global`K] || DownValues[Global`K] =!= {}, $Failed, Global`K[1]];
+
+(* every inert Sum[g, {k, lo, n + s}] rewritten with the upper bound n - 1 and
+   the boundary terms explicit, so that the sums in a residual cancel as
+   symbols *)
+sumNormalise[e_, n_] := e /. Inactive[Sum][g_, {k_, lo_, hi_}] /; IntegerQ[Expand[hi - n + 1]] :>
+  With[{s = Expand[hi - n + 1]},
+    Inactive[Sum][g, {k, lo, n - 1}] +
+      Which[s > 0, Sum[g /. k -> n - 1 + i, {i, 1, s}],
+            s < 0, -Sum[g /. k -> n + i, {i, s, -1}],
+            True, 0]];
+
+(* t = c x^k/(k + m)! (c, x free of k, m an integer): with
+   E(N) = Sum_{j=0}^{N-1} x^j/j! = E^x Gamma[N, x]/Gamma[N],
+   Sum_{k=lo}^{hi} t = c x^-m (E(hi + m + 1) - E(lo + m)), the second term a
+   finite sum (lo + m is an integer). *)
+expSeriesSum[t_, k_, lo_, hi_] := Module[{r, x, a, m, c, j},
+  If[!IntegerQ[lo], Return[$Failed, Module]];
+  r = hratio[t, k];
+  x = Numerator[r]; a = Denominator[r];
+  If[!FreeQ[x, k] || !PolynomialQ[a, k] || Exponent[a, k] != 1, Return[$Failed, Module]];
+  x = x/Coefficient[a, k, 1]; a = Expand[a/Coefficient[a, k, 1]];
+  m = Coefficient[a, k, 0] - 1;
+  If[!IntegerQ[m] || lo + m < 0, Return[$Failed, Module]];
+  c = Together[intPow[gammaReduce[t Gamma[k + m + 1]/x^k], k]];
+  If[!FreeQ[c, k], Return[$Failed, Module]];
+  c x^(-m) (E^x Gamma[hi + m + 1, x]/Gamma[hi + m + 1] - Sum[x^j/j!, {j, 0, lo + m - 1}])];
 
 rsTidy[e0_] := Module[{a, b, cands, e = intPow[e0, $n]},
   cands = {e, Quiet[Together[e]], Quiet[Expand[e]]};
@@ -287,6 +352,12 @@ realForm[e_, n_] := Module[{r},
   rsTidy[r]];
 
 (* ------------------------------------------------- polynomial coefficients *)
+
+(* least nonnegative integer past the integer roots of num and den of rho *)
+startIndex[rho_, n_] := Module[{rs, nd = Numerator[rho] Denominator[rho]},
+  rs = Quiet[n /. Solve[nd == 0, n]];
+  rs = If[ListQ[rs], Select[rs, IntegerQ], {}];
+  If[rs === {}, 0, Max[0, Max[rs] + 1]]];
 
 (* -------------------------------------------------- single equation solve *)
 
