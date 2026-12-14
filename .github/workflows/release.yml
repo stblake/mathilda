@@ -635,7 +635,9 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/kernel"
           case "${{ matrix.platform }}" in
-            windows-*) (cd "$RUNNER_TEMP/kernel" && unzip -q "$GITHUB_WORKSPACE/kernel-pkg/mathilda-${{ matrix.platform }}.zip") ;;
+            # Git Bash on windows-latest no longer ships unzip (December
+            # 2026); 7-Zip is on the image, as windows-old-cpu relies on.
+            windows-*) 7z x "kernel-pkg/mathilda-${{ matrix.platform }}.zip" -o"$RUNNER_TEMP/kernel" -y > /dev/null ;;
             *)         tar -xzf "kernel-pkg/mathilda-${{ matrix.platform }}.tar.gz" -C "$RUNNER_TEMP/kernel" ;;
           esac
           ls "$RUNNER_TEMP/kernel/mathilda"
