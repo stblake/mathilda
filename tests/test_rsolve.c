@@ -170,6 +170,27 @@ static void test_polynomial_coefficients(void) {
           "{{a[n] -> HarmonicNumber[n]}}");
 }
 
+/* (d) systems with constant coefficients: constants are the initial values. */
+static void test_systems(void) {
+    check("RSolve[{a[n + 1] == 2 a[n] + b[n], b[n + 1] == a[n] + 2 b[n], a[0] == 1, b[0] == 0}, {a[n], b[n]}, n]",
+          "{{a[n] -> 1/2 (1 + 3^n), b[n] -> 1/2 (-1 + 3^n)}}");
+    check("RSolve[{x[n + 1] == 3 x[n] - y[n], y[n + 1] == x[n] + y[n], x[0] == 1, y[0] == 1}, {x[n], y[n]}, n]",
+          "{{x[n] -> 2^n, y[n] -> 2^n}}");
+    check("RSolve[{a[n + 1] == a[n] + b[n] + 1, b[n + 1] == b[n], a[0] == 0, b[0] == 1}, {a[n], b[n]}, n]",
+          "{{a[n] -> 2 n, b[n] -> 1}}");
+    check("RSolve[{a[n + 1] == 3 a[n] + b[n], b[n + 1] == -a[n] + b[n], a[0] == 1, b[0] == 0}, {a[n], b[n]}, n]",
+          "{{a[n] -> 2^(-1 + n) (2 + n), b[n] -> -2^(-1 + n) n}}");
+    check("RSolveValue[{a[n + 1] == 2 a[n] + b[n], b[n + 1] == a[n] + 2 b[n], a[0] == 1, b[0] == 0}, {a[n], b[n]}, n]",
+          "{1/2 (1 + 3^n), 1/2 (-1 + 3^n)}");
+    /* the reference's answer, same constants (C[i] = x_i(0)) */
+    run("rsS5 = RSolve[{a[n + 1] == 4 a[n] - 2 b[n], b[n + 1] == a[n] + b[n]}, {a[n], b[n]}, n]");
+    check("PossibleZeroQ[(a[n] /. First[rsS5]) - ((-2^n + 2*3^n)*C[1] + 2*(2^n - 3^n)*C[2])]", "True");
+    check("PossibleZeroQ[(b[n] /. First[rsS5]) - ((-2^n + 3^n)*C[1] + (2^(1 + n) - 3^n)*C[2])]", "True");
+    check("RSolve[{a[n + 1] == 2 a[n] + n, b[n + 1] == a[n] - b[n], a[0] == 0, b[0] == 0}, {a[n], b[n]}, n] /. "
+          "r_Rule :> (r[[1]] -> Expand[r[[2]]])",
+          "{{a[n] -> -1 + 2^n - n, b[n] -> -1/4 - 1/12 (-1)^n + 1/3 2^n - 1/2 n}}");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -180,6 +201,7 @@ int main(void) {
     TEST(test_constant_inhomogeneous);
     TEST(test_first_order_variable);
     TEST(test_polynomial_coefficients);
+    TEST(test_systems);
     if (g_fail) { printf("%d RSolve check(s) failed\n", g_fail); return 1; }
     printf("All RSolve tests passed.\n");
     return 0;

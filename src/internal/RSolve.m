@@ -446,6 +446,76 @@ twoTermBasis[p_, n_, d_] := Module[{fl, c = 1, g = 1, dg = 0, y, y0, ws, x},
   ws = charRoots[x^d - 1, x];
   Table[If[w[[1]] === 1, y, w[[1]]^n y], {w, ws}]];
 
+(* --------------------------------------------------------------- systems *)
+
+solveSystem[recs_, hs_, n_, cname_] := Module[{es, occ, sh, m, ex, y, x, Mx, chi, rs, basis, nb, u, ans, eqs, s,
+    free, ords, ivs, cs, part, rhs, lin, K, sols, cnt},
+  If[Length[recs] != Length[hs], fail["solveSystem/1"]];
+  es = (#[[1]] - #[[2]]) & /@ recs;
+  occ = occurrences[es, hs];
+  sh = shiftOf[#[[1]], n] & /@ occ;
+  If[MemberQ[sh, $Failed], fail["solveSystem/2"]];
+  m = Min[sh];
+  es = es /. n -> n - m;
+  ex = es /. (h_)[a_] /; MemberQ[hs, h] :> y[h, shiftOf[a, n]];
+  If[!FreeQ[ex, Alternatives @@ hs] && !FreeQ[ex /. y[__] -> 0, Alternatives @@ hs], fail["solveSystem/3"]];
+  (* linear with constant coefficients *)
+  lin = Cases[ex, y[__], Infinity] // DeleteDuplicates;
+  Do[If[!FreeQ[D[e, v], y] || !FreeQ[D[e, v], n], fail["solveSystem/4"]], {e, ex}, {v, lin}];
+  ords = Table[Max[Append[Cases[lin, y[h, k_] :> k], 0]], {h, hs}];
+  Mx = Table[Sum[Coefficient[e, y[h, k]] x^k, {k, 0, Max[ords]}], {e, ex}, {h, hs}];
+  chi = Expand[Det[Mx]];
+  rs = charRoots[chi, x];
+  If[rs === $Failed, fail["solveSystem/5"]];
+  basis = Flatten[Table[n^j If[r[[1]] === 1, 1, r[[1]]^n], {r, rs}, {j, 0, r[[2]] - 1}]];
+  nb = Length[basis];
+  rhs = -(ex /. y[__] -> 0);
+  (* particular solution: exp-poly right sides per component *)
+  part = sysParticular[ex, hs, y, rhs, chi, x, n];
+  ans = Table[Sum[u[h, j] basis[[j]], {j, nb}], {h, hs}] + part;
+  (* impose the equations at enough points *)
+  (* nb consecutive points determine the coefficient of every basis
+     function (the Casoratian of the basis is nonzero) *)
+  K = nb + Max[ords];
+  eqs = Flatten[Table[(ex /. n -> t) /. y[h_, k_] :> (ans[[First[First[Position[hs, h]]]]] /. n -> t + k), {t, 0, K}]];
+  eqs = Together /@ eqs;
+  free = Flatten[Table[u[h, j], {h, hs}, {j, nb}]];
+  s = Quiet[Solve[Thread[eqs == 0], free]];
+  If[!ListQ[s] || s === {}, fail["solveSystem/6"]];
+  ans = ans /. First[s];
+  free = Select[free, !FreeQ[ans, #] &];
+  (* constants: the initial values x_i(0 .. ord_i - 1) *)
+  ivs = Flatten[Table[{h, k}, {h, Transpose[{hs, Range[Length[hs]]}]}, {k, 0, ords[[h[[2]]]] - 1}], 1];
+  cs = Table[cname[i], {i, Length[ivs]}];
+  If[Length[ivs] == Length[free],
+    s = Quiet[Solve[Table[(ans[[ivs[[i, 1, 2]]]] /. n -> ivs[[i, 2]]) == cs[[i]], {i, Length[ivs]}], free]];
+    If[ListQ[s] && Length[s] == 1, ans = ans /. First[s], ans = ans /. Thread[free -> Take[cs, Length[free]]]],
+    cs = Table[cname[i], {i, Length[free]}];
+    ans = ans /. Thread[free -> cs]];
+  {collectTidy[#, cs] & /@ (ans /. n -> n + m), cs}];
+
+(* an expression linear in the constants cs, tidied coefficient by coefficient *)
+collectTidy[e_, cs_] := Module[{ex = Expand[e], rest},
+  rest = ex /. Thread[cs -> 0];
+  rsTidy[rest] + Sum[rsTidy[Coefficient[ex, c]] c, {c, cs}]];
+
+sysParticular[ex_, hs_, y_, rhs_, chi_, x_, n_] := Module[{gs, all = {}, part, w, eqs, s, vars = {}, cnt = 0},
+  If[And @@ (# === 0 & /@ rhs), Return[Table[0, {Length[hs]}], Module]];
+  gs = Join @@ (expPolyGroups[#, n] & /@ Select[rhs, # =!= 0 &]);
+  gs = DeleteDuplicates[gs[[All, 1]], zeroQ[#1 - #2] &];
+  part = Table[0, {Length[hs]}];
+  Do[Module[{m = rootMult[chi, x, b], pd},
+      pd = Max[0, Max[Exponent[#, n] & /@ (Expand[TrigToExp[rhs]] /. Power[_, _. n + _.] -> 1)]] + m;
+      Do[Module[{poly = 0},
+          Do[cnt++; AppendTo[vars, w[cnt]]; poly = poly + w[cnt] n^i, {i, 0, pd}];
+          part[[ih]] = part[[ih]] + poly If[b === 1, 1, b^n]],
+        {ih, Length[hs]}]],
+    {b, gs}];
+  eqs = Flatten[Table[(ex /. n -> t) /. y[h_, k_] :> (part[[First[First[Position[hs, h]]]]] /. n -> t + k), {t, 0, 2 Length[vars] + 4}]];
+  s = Quiet[Solve[Thread[Together /@ eqs == 0], vars]];
+  If[!ListQ[s] || s === {}, fail["sysParticular/1"]];
+  (part /. First[s]) /. w[_] -> 0];
+
 (* ---------------------------------------------------------- verification *)
 
 verify[recs_, ics_, hs_, sols_, n_] := Module[{rules, res, v},
@@ -490,7 +560,7 @@ mainImpl[eqns_, funcs_, n_, opts_, valueQ_] := Module[{eqs, fl, hs, forms, recs,
     If[Length[recs] != 1, fail["mainImpl/5"]];
     {gen, consts} = solveSingle[recs[[1]], hs[[1]], n, cname];
     gen = {gen},
-    fail["mainImpl/systems"]];
+    {gen, consts} = solveSystem[recs, hs, n, cname]];
   (* initial conditions *)
   If[ics =!= {},
     Module[{ceqs},
