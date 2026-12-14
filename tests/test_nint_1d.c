@@ -302,6 +302,26 @@ static void test_lattice_heads(void) {
                   "Sum[k (Exp[(k + 1)/3] - Exp[k/3]), {k, 0, 2}]", 25);
 }
 
+/* Infinite ranges with interior jumps or kinks: cut at the exact roots and
+ * at the Exclusions points, each piece a NIntegrate of its own (issue #159
+ * battery D01: 5 digits and NIntegrate::slwcon before). */
+static void test_infinite_piecewise(void) {
+    ASSERT_DIGITS("NIntegrate[Exp[-x] Boole[x < 2], {x, 0, Infinity}]", "1 - Exp[-2]", 14);
+    ASSERT_DIGITS("NIntegrate[Exp[-x] If[x < 2, 1, 0], {x, 0, Infinity}]", "1 - Exp[-2]", 14);
+    ASSERT_DIGITS("NIntegrate[Exp[-x] UnitStep[2 - x], {x, 0, Infinity}]", "1 - Exp[-2]", 14);
+    ASSERT_DIGITS("NIntegrate[Exp[-x^2] Sign[x - 1], {x, -Infinity, Infinity}]",
+                  "-Sqrt[Pi] Erf[1]", 13);
+    ASSERT_DIGITS("NIntegrate[Exp[-Abs[x - 3]], {x, -Infinity, Infinity}]", "2", 13);
+    ASSERT_DIGITS("NIntegrate[Exp[-x] Piecewise[{{x, x < 1}, {1, x < 3}}, 0], {x, 0, Infinity}]",
+                  "1 - 2/E + 1/E - Exp[-3]", 13);
+    ASSERT_DIGITS("NIntegrate[Exp[-x] Boole[1 < x < 2], {x, 0, Infinity}]",
+                  "Exp[-1] - Exp[-2]", 14);
+    /* the piece where the integrand vanishes does not say izero */
+    ASSERT_NO_MSG("NIntegrate[Exp[-x] Boole[x < 2], {x, 0, Infinity}]");
+    /* an integral that is 0 still does */
+    ASSERT_MSG_TAG("NIntegrate[If[x > 10^30, 1, 0] Exp[-x], {x, 0, Infinity}]", "izero");
+}
+
 static void test_smooth_sample_counts(void) {
     /* a smooth integrand is settled in one or a few panels; the bound leaves
      * room for the oscillation probe a black box needs (~46 samples) */
@@ -388,6 +408,7 @@ int main(void) {
     TEST(test_phase_substitution);
     TEST(test_halfline_cascade);
     TEST(test_lattice_heads);
+    TEST(test_infinite_piecewise);
     TEST(test_smooth_sample_counts);
     TEST(test_oscillatory_wp);
     TEST(test_divergent_no_finite_part);

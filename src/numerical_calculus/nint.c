@@ -262,6 +262,97 @@ static Expr* ni_integrate_axis(Expr* res, size_t argc, size_t pos_end,
     return ni_integrate_axis_run(res, argc, pos_end, op, eff_body);
 }
 
+/* An infinite real range with interior jumps or kinks: the sum of the
+ * integrals over the pieces between them.  The finite-range rules split at
+ * the jumps of the piecewise heads (and at Exclusions) themselves, but the
+ * half-line and whole-line rules map the range onto a finite one and know of
+ * no interior point: Exp[-x] Boole[x < 2] on [0, oo) came back with 5 digits
+ * and NIntegrate::slwcon.  The points are the real roots of the polynomial
+ * boundaries of the piecewise heads (exact, ni_interior_singular_points) and
+ * the Exclusions points; each piece is a NIntegrate of its own (with the
+ * call's options), so a finite piece gets the finite-range splitting and the
+ * outer ones have no interior jump left.  NULL: no such point, or a piece
+ * did not come back a number (the caller's rules then run unchanged). */
+static Expr* ni_infinite_piecewise_split(Expr* res, size_t argc, const NiOpts* o,
+                                         const Expr* lo_e, const Expr* hi_e,
+                                         double lo, double hi) {
+    Expr* body = res->data.function.args[0];
+    const char* var = res->data.function.args[1]->data.function.args[0]->data.symbol.name;
+    Expr* roots[NI_MAX_EXCLUSIONS];
+    double vals[NI_MAX_EXCLUSIONS];
+    /* a finite window wide enough for every double root: the routine keeps
+     * roots strictly inside it; the range's own ends are applied below */
+    int nr = ni_interior_singular_points(body, var, -1e300, 1e300, roots, vals,
+                                         NI_MAX_EXCLUSIONS, NI_SING_PIECEWISE);
+    double ex[NI_MAX_EXCLUSIONS];
+    int ne = 0;
+    if (o->exclusions) ni_extract_points(o->exclusions, var, lo, hi, ex, &ne, NI_MAX_EXCLUSIONS);
+    /* the cut points inside (lo, hi): exact roots, then Exclusions points */
+    Expr* cut[2 * NI_MAX_EXCLUSIONS];
+    double cv[2 * NI_MAX_EXCLUSIONS];
+    int nc = 0;
+    for (int i = 0; i < nr; i++) {
+        if (vals[i] > lo && vals[i] < hi) { cut[nc] = roots[i]; cv[nc++] = vals[i]; }
+        else expr_free(roots[i]);
+    }
+    for (int i = 0; i < ne; i++) {
+        bool dup = false;
+        for (int k = 0; k < nc && !dup; k++) dup = fabs(cv[k] - ex[i]) <= 1e-14 * (1.0 + fabs(ex[i]));
+        if (!dup) { cut[nc] = expr_new_real(ex[i]); cv[nc++] = ex[i]; }
+    }
+    if (nc == 0) return NULL;
+    for (int i = 1; i < nc; i++)                       /* insertion sort */
+        for (int k = i; k > 0 && cv[k - 1] > cv[k]; k--) {
+            double t = cv[k]; cv[k] = cv[k - 1]; cv[k - 1] = t;
+            Expr* e = cut[k]; cut[k] = cut[k - 1]; cut[k - 1] = e;
+        }
+    Expr* sum = NULL;
+    bool ok = true, any_izero = false;
+    for (int i = 0; i <= nc && ok; i++) {
+        const Expr* a = (i == 0) ? lo_e : cut[i - 1];
+        const Expr* b = (i == nc) ? hi_e : cut[i];
+        Expr** v = malloc(argc * sizeof(Expr*));
+        v[0] = expr_copy(body);
+        v[1] = expr_new_function(expr_new_symbol(SYM_List),
+                   (Expr*[]){ expr_new_symbol(var), expr_copy((Expr*)a), expr_copy((Expr*)b) }, 3);
+        for (size_t k = 2; k < argc; k++) v[k] = expr_copy(res->data.function.args[k]);
+        Expr* call = expr_new_function(expr_new_symbol(SYM_NIntegrate), v, argc);
+        free(v);
+        /* A piece's messages are its own business only when it matters: a
+         * piece on which the integrand vanishes (the tail of Exp[-x]
+         * Boole[x < 2]) says NIntegrate::izero, which is not true of the
+         * integral.  Each piece runs muted; one that fired a message and is
+         * not an exact 0 is re-run aloud, so a goal it missed is reported. */
+        unsigned long fired = mth_msg_fired_count();
+        mth_msg_suppress_push();
+        Expr* r = evaluate(call);
+        mth_msg_suppress_pop();
+        bool spoke = mth_msg_fired_count() != fired;
+        mth_msg_fired_restore(fired);
+        double _Complex z;
+        bool num = r && ni_to_complex(r, &z) && isfinite(creal(z)) && isfinite(cimag(z));
+        if (spoke && !(num && z == 0.0)) {
+            expr_free(r);
+            r = evaluate(call);
+            num = r && ni_to_complex(r, &z) && isfinite(creal(z)) && isfinite(cimag(z));
+        }
+        if (num && z == 0.0 && spoke) any_izero = true;
+        expr_free(call);
+        if (!num) {
+            ok = false;
+            expr_free(r);
+            break;
+        }
+        sum = sum ? eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
+                                                    (Expr*[]){ sum, r }, 2)) : r;
+    }
+    for (int i = 0; i < nc; i++) expr_free(cut[i]);
+    if (!ok) { expr_free(sum); return NULL; }
+    double _Complex zs;
+    if (any_izero && ni_to_complex(sum, &zs) && zs == 0.0) ni_warn_izero(o);
+    return sum;
+}
+
 static Expr* ni_integrate_axis_run(Expr* res, size_t argc, size_t pos_end,
                                    NiOpts* op, Expr* eff_body) {
     NiOpts o = *op;
@@ -424,7 +515,22 @@ static Expr* ni_integrate_axis_run(Expr* res, size_t argc, size_t pos_end,
                            : ni_dispatch_1d(eff_body, var, amin, amax, &o);
             free(nodes);
         } else {
-            out = ni_dispatch_1d(eff_body, var, amin, amax, &o);
+            NiBound blo, bhi;
+            ni_classify(amin, &blo);
+            ni_classify(amax, &bhi);
+            bool real_inf = !real_finite && nspecs == 1 && eff_body == res->data.function.args[0]
+                && NI_AUTO_PW(&o) && !o.monitor
+                && (blo.kind == NI_B_FIN || blo.kind == NI_B_NINF)
+                && (bhi.kind == NI_B_FIN || bhi.kind == NI_B_PINF)
+                && (blo.kind != NI_B_FIN || cimag(blo.z) == 0.0)
+                && (bhi.kind != NI_B_FIN || cimag(bhi.z) == 0.0);
+            if (real_inf) {
+                double lo = blo.kind == NI_B_NINF ? -INFINITY : creal(blo.z);
+                double hi = bhi.kind == NI_B_PINF ? INFINITY : creal(bhi.z);
+                out = ni_infinite_piecewise_split(res, argc, &o, spec0->data.function.args[1],
+                                                  spec0->data.function.args[2], lo, hi);
+            }
+            if (!out) out = ni_dispatch_1d(eff_body, var, amin, amax, &o);
         }
         expr_free(amin);
         expr_free(amax);
