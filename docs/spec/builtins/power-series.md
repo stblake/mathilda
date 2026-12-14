@@ -527,8 +527,14 @@ expanded in packed FLINT arithmetic, in place of composing the kernel:
   `a1 b_n = [n == 1] - [z^n] s~(g_(n-1)(z))`. The result is in powers of `x - a0` and starts
   at `x0`: `InverseSeries[Series[Sin[x], {x, 0, 7}]]` is the `ArcSin` series,
   `InverseSeries[Series[Exp[x], {x, 0, 4}], y]` the `Log[y]` series about `y = 1`.
-  `InverseSeries[s, y]` names the variable. Puiseux series (denominator not 1) and `a1 == 0`
-  stay unevaluated. `Protected`.
+  `InverseSeries[s, y]` names the variable. A leading exponent `p/q` other than 1
+  (`a1 == 0`, or a Puiseux series) gives a Puiseux inverse: with `tau = t^(1/q)`,
+  `r = (s - a0)^(1/p)` is a power series in `tau` of valuation 1 (the root taken
+  with the `t`-power split off), its reversion `R` gives `t = R(u)^q` at
+  `u = (y - a0)^(1/p)`. `InverseSeries[Series[x^2 + x^3, {x, 0, 6}]]` is
+  `Sqrt[x] - x/2 + 5/8 x^(3/2) - x^2 + 231/128 x^(5/2) + O[x]^3`. The O-term is the
+  exact one; where the reference stops earlier (`Sqrt[x] + x + O[x]^(5/2)`: the
+  reference gives `x^2 - 2 x^3 + O[x]^4`) the terms it gives agree. `Protected`.
 
 ## ComposeSeries
 - `ComposeSeries[s1, s2, ...]` composes power series: the variable of `s1` is

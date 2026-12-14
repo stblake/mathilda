@@ -106,5 +106,8 @@ Expr* series_apply_unary(Expr* call);
 /* outer with its variable replaced by the series inner (issue #158); NULL when
  * they do not compose (SeriesData::scmp / ::scmn). Borrows both. */
 Expr* series_compose(Expr* outer, Expr* inner);
+/* InverseSeries of a series whose leading exponent is not 1 (a Puiseux
+ * inverse); NULL to decline. Borrows both. */
+Expr* series_inverse_puiseux(Expr* sd, Expr* y);
 
 #endif // SERIES_H

@@ -19,6 +19,7 @@
 #include "parse.h"
 #include "message.h"
 #include "loadmodule.h"
+#include "series.h"   /* series_inverse_puiseux */
 #include <stdlib.h>
 #include <string.h>
 
@@ -199,7 +200,13 @@ Expr* builtin_inverseseries(Expr* res) {
     Expr* S = res->data.function.args[0];
     if (S->type != EXPR_FUNCTION || S->data.function.arg_count != 6) return NULL;
     Expr* a[2] = { S, n == 2 ? res->data.function.args[1] : S->data.function.args[0] };
-    return tx_run(INVSER_PROGRAM, a, 2);
+    Expr* r = tx_run(INVSER_PROGRAM, a, 2);
+    /* A leading exponent other than 1 (x^2 + x^3, Sqrt[x] + x): a Puiseux
+     * inverse, built in series.c on top of this reversion. */
+    if (!r && S->data.function.head->type == EXPR_SYMBOL &&
+        S->data.function.head->data.symbol.name == SYM_SeriesData)
+        r = series_inverse_puiseux(S, a[1]);
+    return r;
 }
 
 void transforms_extra_init(void) {

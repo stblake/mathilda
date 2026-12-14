@@ -5652,6 +5652,70 @@ static Expr* builtin_seriesdata(Expr* res) {
     return out;
 }
 
+/* InverseSeries of s = a0 + c t^(p/q) (1 + w), t = x - x0, when the leading
+ * exponent p/q is not 1 (x^2 + x^3, Sqrt[x] + x): the inverse is a Puiseux
+ * series in y - a0.  With tau = t^(1/q), r = (s - a0)^(1/p) = c^(1/p) tau (1 +
+ * w)^(1/p) is a power series in tau of valuation 1 (sc_root splits the
+ * t-power off, so r is real for real t > 0, the reference's branch).  Its
+ * reversion tau = R(r) (the ordinary InverseSeries) gives t = R(u)^q at
+ * u = r = (y - a0)^(1/p): the coefficients of R(u)^q with every exponent
+ * divided by p.  The O-term is the one these steps carry,
+ * (q + N - p)/p for s known to O(t^(N/q)).  NULL to decline. */
+Expr* series_inverse_puiseux(Expr* sd, Expr* y) {
+    if (!is_series_data(sd)) return NULL;
+    int saved = so_guard_enter();
+    Expr* out = NULL;
+    SeriesObj* S = so_from_seriesdata(sd);
+    if (!S) goto done;
+    so_trim_leading(S);
+    Expr* a0 = (S->coef_count > 0 && S->nmin == 0) ? expr_copy(S->coefs[0]) : expr_new_integer(0);
+    if (S->coef_count > 0 && S->nmin == 0) { so_set_coef(S, 0, expr_new_integer(0)); so_trim_leading(S); }
+    int64_t p = S->nmin, q = S->den;
+    if (S->coef_count == 0 || p <= 0 || (p == 1 && q == 1) || sc_is_infinite_point(S->x0)) {
+        so_free(S); expr_free(a0); goto done;
+    }
+    {
+        int64_t g = gcd_i64(p, q);
+        SeriesObj* R = sc_root(S, p);          /* den q, valuation 1 grid step */
+        if (!R || R->den != q || R->coef_count == 0 || R->nmin != 1 || g < 1) {
+            so_free(R); so_free(S); expr_free(a0); goto done;
+        }
+        /* R as a power series in tau: same coefficients, denominator 1. */
+        Expr* tau = mk_symbol("$SeriesInverseVar");
+        Expr** cl = malloc(sizeof(Expr*) * R->coef_count);
+        for (size_t i = 0; i < R->coef_count; i++) cl[i] = expr_copy(R->coefs[i]);
+        Expr* list = expr_new_function(mk_symbol("List"), cl, R->coef_count);
+        free(cl);
+        Expr* rargs[6] = { expr_copy(tau), expr_new_integer(0), list, expr_new_integer(R->nmin),
+                           expr_new_integer(R->order), expr_new_integer(1) };
+        Expr* Rsd = mk_fn(mk_symbol("SeriesData"), rargs, 6);
+        so_free(R);
+        Expr* inv = simp(mk_fn2("InverseSeries", Rsd, expr_copy(tau)));
+        Expr* T = is_series_data(inv) ? simp(mk_power(inv, expr_new_integer(q))) : inv;
+        SeriesObj* Ts = is_series_data(T) && expr_eq(T->data.function.args[0], tau)
+                      ? so_from_seriesdata(T) : NULL;
+        expr_free(T);
+        expr_free(tau);
+        if (Ts && Ts->den == 1) {
+            Expr** tl = malloc(sizeof(Expr*) * (Ts->coef_count ? Ts->coef_count : 1));
+            for (size_t i = 0; i < Ts->coef_count; i++) tl[i] = expr_copy(Ts->coefs[i]);
+            Expr* tlist = expr_new_function(mk_symbol("List"), tl, Ts->coef_count);
+            free(tl);
+            Expr* oargs[6] = { expr_copy(y), expr_copy(a0), tlist, expr_new_integer(Ts->nmin),
+                               expr_new_integer(Ts->order), expr_new_integer(p) };
+            out = simp(mk_fn(mk_symbol("SeriesData"), oargs, 6));
+            if (!is_lit_zero(S->x0)) out = simp(mk_plus(out, expr_copy(S->x0)));
+        }
+        so_free(Ts);
+        so_free(S);
+        expr_free(a0);
+    }
+done:
+    so_guard_leave(saved);
+    if (out && !is_series_data(out)) { expr_free(out); out = NULL; }
+    return out;
+}
+
 /* O[x] / O[x, x0]: the order term (x - x0)^1, a series with no coefficient,
  * SeriesData[x, x0, {}, 1, 1, 1], so that O[x]^3, x + O[x]^3 and
  * Series[...] + O[x]^n combine through the SeriesData arithmetic.  At an

@@ -2932,6 +2932,20 @@ static void test_series_integrate_residue(void) {
     SAMEQ("Integrate[SeriesData[x, 0, {a, b}, -1, 3, 1], x]", "SeriesData[x, 0, {a*Log[x], b}, 0, 4, 1]");
 }
 
+/* InverseSeries of a series whose leading exponent is not 1: a Puiseux
+ * inverse.  Reference values; where the reference stops at a shorter O-term
+ * (Sqrt[x] + x) the terms it does give agree. */
+static void test_series_inverse_puiseux(void) {
+    setup_full();
+    SAMEQ("InverseSeries[Series[x^2 + x^3, {x, 0, 6}]]",
+          "SeriesData[x, 0, {1, -1/2, 5/8, -1, 231/128}, 1, 6, 2]");
+    SAMEQ("InverseSeries[SeriesData[x, 0, {1, 1}, 3, 6, 2]]", "SeriesData[x, 0, {1, -2/3, 7/9}, 2, 5, 3]");
+    SAMEQ("InverseSeries[SeriesData[x, 0, {a, 1}, 2, 6, 1]]",
+          "SeriesData[x, 0, {1/Sqrt[a], -1/2*1/a^2, 5/(8*a^(7/2)), -a^(-5)}, 1, 5, 2]");
+    SAMEQ("InverseSeries[Series[Sqrt[x] + x, {x, 0, 2}]]", "SeriesData[x, 0, {1, -2, 5, -14}, 2, 6, 1]");
+    SAMEQ("InverseSeries[Series[Sin[x], {x, 0, 7}]]",
+          "SeriesData[x, 0, {1, 0, 1/6, 0, 3/40, 0, 5/112}, 1, 8, 1]");
+}
 #undef SAMEQ
 
 /* Products and powers of SeriesData with machine-real coefficients run in
@@ -3205,6 +3219,7 @@ int main(void) {
     TEST(test_series_order_term);
     TEST(test_series_multivariate_nesting);
     TEST(test_series_integrate_residue);
+    TEST(test_series_inverse_puiseux);
 
     printf("All series tests passed.\n");
     return 0;
