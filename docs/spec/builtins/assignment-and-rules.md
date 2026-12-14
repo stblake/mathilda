@@ -21,6 +21,15 @@
   `HoldPattern` (also under a guard, `HoldPattern[f[x_]] /; c := ...`, or with
   one inside); `HoldPattern[s] = v` is an OwnValue of `s`. Before v0.591 the
   rule silently landed on `HoldPattern`.
+- **A List left side is a list of left sides.** Each element is a target in
+  its own right, built as it would be alone: a symbol stays a symbol, and a
+  compound element (`h[1]`, `m[[2]]`, `Subscript[x, 1]`, a nested list) has
+  its arguments evaluated but is never evaluated itself. So `{h[1], h[2]} =
+  {x, 5}` replaces values `h[1]` and `h[2]` already have, `{m[[1]], m[[2]]} =
+  {{5, 6}, {7, 8}}` replaces two rows of `m`, and `{h[i], h[i + 1]} = {1, 2}`
+  with `i = 2` defines `h[2]` and `h[3]`. `Unset` (`{h[1], h[2]} =.`) treats
+  its List the same way. Before the fix for issue #155 an element with a value
+  was evaluated to it, and the assignment silently did nothing.
 - **List destructuring.** `{a, b} = {1, 2}` assigns element by element and
   `{a, b} = c` threads `c` to each target. Lists of different lengths are
   `Set::shape` ("Lists {a, b} and {1} are not the same shape.") and nothing is

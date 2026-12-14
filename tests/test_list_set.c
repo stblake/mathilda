@@ -402,6 +402,129 @@ static void test_thread_literal_lhs(void) {
     assert_eval_eq("a", "a", 0);
 }
 
+/* ------------------------------------------------------------------------
+ * Issue #155: a compound element of a List left side (h[1], m[[1]],
+ * Subscript[x, 1]) is a target in its own right.  Its arguments are evaluated,
+ * the element itself never is.  Before the fix the element was evaluated whole,
+ * so once h[1] had a value {h[1], h[2]} = {x, 5} became {2, 3} = {x, 5} and
+ * nothing was assigned.  Expected values are the reference's.
+ * --------------------------------------------------------------------------- */
+
+static void test_issue155_indexed_reassignment(void) {
+    const char* syms[] = {"h", "g", "x"};
+    clear_symbols(syms, 3);
+
+    eval_and_discard("{h[1], h[2]} = {2, 3}");
+    eval_and_discard("{h[1], h[2]} = {x, 5}");
+    assert_eval_eq("{h[1], h[2]}", "{x, 5}", 0);
+
+    /* one element with a value used to block the others as well */
+    eval_and_discard("g[1] = 1");
+    eval_and_discard("{g[1], g[2]} = {7, 8}");
+    assert_eval_eq("{g[1], g[2]}", "{7, 8}", 0);
+
+    /* SetDelayed takes the same path */
+    eval_and_discard("{h[1], h[2]} := {9, 10}");
+    assert_eval_eq("{h[1], h[2]}", "{9, 10}", 0);
+}
+
+/* The matrix case from the issue: rows stored as indexed values, or as parts
+ * of one matrix, replaced through a List left side. */
+static void test_issue155_matrix_rows(void) {
+    const char* syms[] = {"mat", "m"};
+    clear_symbols(syms, 2);
+
+    eval_and_discard("mat[1] = {1, 2}; mat[2] = {3, 4}");
+    eval_and_discard("{mat[1], mat[2]} = {{5, 6}, {7, 8}}");
+    assert_eval_eq("{mat[1], mat[2]}", "{{5, 6}, {7, 8}}", 0);
+
+    eval_and_discard("m = {{1, 2}, {3, 4}}");
+    assert_eval_eq("{m[[1]], m[[2]]} = {{5, 6}, {7, 8}}", "{{5, 6}, {7, 8}}", 0);
+    assert_eval_eq("m", "{{5, 6}, {7, 8}}", 0);
+    eval_and_discard("{m[[1]], m[[2]]} = {{9, 9}, {0, 0}}");
+    assert_eval_eq("m", "{{9, 9}, {0, 0}}", 0);
+
+    eval_and_discard("m = {{1, 2}, {3, 4}}");
+    eval_and_discard("{m[[1, 1]], m[[2, 2]]} = {0, 0}");
+    eval_and_discard("{m[[1, 1]], m[[2, 2]]} = {7, 8}");
+    assert_eval_eq("m", "{{7, 2}, {3, 8}}", 0);
+}
+
+/* Symbols, indexed values, Subscript and Part forms mixed in one left side,
+ * nested, and with old values that are lists themselves. */
+static void test_issue155_mixed_targets(void) {
+    const char* syms[] = {"a", "b", "h", "m", "x"};
+    clear_symbols(syms, 5);
+
+    eval_and_discard("m = {0, 0}");
+    eval_and_discard("{a, h[1], m[[2]]} = {1, 2, 3}");
+    eval_and_discard("{a, h[1], m[[2]]} = {4, 5, 6}");
+    assert_eval_eq("{a, h[1], m}", "{4, 5, {0, 6}}", 0);
+
+    eval_and_discard("{Subscript[x, 1], Subscript[x, 2]} = {1, 2}");
+    eval_and_discard("{Subscript[x, 1], Subscript[x, 2]} = {3, 4}");
+    assert_eval_eq("{Subscript[x, 1], Subscript[x, 2]}", "{3, 4}", 0);
+
+    symtab_clear_symbol("h");
+    eval_and_discard("h[1] = {1, 2}");
+    eval_and_discard("{h[1], h[2]} = {{3, 4}, 5}");
+    assert_eval_eq("{h[1], h[2]}", "{{3, 4}, 5}", 0);
+
+    eval_and_discard("h[1] = 0");
+    eval_and_discard("{a, {h[1], b}} = {1, {2, 3}}");
+    assert_eval_eq("{a, h[1], b}", "{1, 2, 3}", 0);
+}
+
+/* The right side is evaluated once, before any assignment, so swaps work
+ * through indexed values and parts too. */
+static void test_issue155_swaps(void) {
+    const char* syms[] = {"h", "a"};
+    clear_symbols(syms, 2);
+
+    eval_and_discard("h[1] = 1; h[2] = 2");
+    eval_and_discard("{h[1], h[2]} = {h[2], h[1]}");
+    assert_eval_eq("{h[1], h[2]}", "{2, 1}", 0);
+
+    eval_and_discard("a = {1, 2, 3}");
+    assert_eval_eq("{a[[1]], a[[2]]} = {a[[2]], a[[1]]}", "{2, 1}", 0);
+    assert_eval_eq("a", "{2, 1, 3}", 0);
+}
+
+/* An element's arguments and a head with a value are still evaluated, once,
+ * as for a lone f[args] = v; scoping constructs see the same behaviour. */
+static void test_issue155_argument_evaluation_and_scoping(void) {
+    const char* syms[] = {"h", "k", "i"};
+    clear_symbols(syms, 3);
+
+    eval_and_discard("i = 2");
+    eval_and_discard("{h[i], h[i + 1]} = {1, 2}");
+    assert_eval_eq("{h[2], h[3]}", "{1, 2}", 0);
+
+    symtab_clear_symbol("h");
+    eval_and_discard("k = h");
+    eval_and_discard("{k[1], k[2]} = {1, 2}");
+    assert_eval_eq("{h[1], h[2], DownValues[k]}", "{1, 2, {}}", 0);
+
+    symtab_clear_symbol("h");
+    assert_eval_eq("Block[{h}, {h[1], h[2]} = {1, 2}; {h[1], h[2]} = {3, 4}; {h[1], h[2]}]",
+                   "{3, 4}", 0);
+    assert_eval_eq("Module[{p, q}, {p, q} = {1, 2}; {p, q} = {3, 4}; {p, q}]", "{3, 4}", 0);
+}
+
+/* Unset of a List left side unsets each element as a target. */
+static void test_issue155_unset(void) {
+    const char* syms[] = {"h"};
+    clear_symbols(syms, 1);
+
+    eval_and_discard("{h[1], h[2]} = {1, 2}");
+    assert_eval_eq("{h[1], h[2]} =.", "{Null, Null}", 0);
+    assert_eval_eq("{h[1], h[2]}", "{h[1], h[2]}", 0);
+
+    eval_and_discard("h[1] = 1; h[2] = 2");
+    assert_eval_eq("{{h[1]}, h[2]} =.", "{{Null}, Null}", 0);
+    assert_eval_eq("{h[1], h[2]}", "{h[1], h[2]}", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -439,6 +562,14 @@ int main(void) {
     TEST(test_thread_nested);
     TEST(test_thread_no_list_corruption);
     TEST(test_thread_literal_lhs);
+
+    /* Issue #155: compound elements of a List left side. */
+    TEST(test_issue155_indexed_reassignment);
+    TEST(test_issue155_matrix_rows);
+    TEST(test_issue155_mixed_targets);
+    TEST(test_issue155_swaps);
+    TEST(test_issue155_argument_evaluation_and_scoping);
+    TEST(test_issue155_unset);
 
     printf("All tests passed!\n");
     return 0;

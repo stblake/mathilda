@@ -3013,8 +3013,10 @@ static bool apply_assignment(Expr* lhs, Expr* rhs, bool is_delayed) {
  * (so `f[x] = v` with x=c installs f[c]=v, while a pattern LHS is preserved).
  * Returns a new node (sets *freed=true, caller frees it) or `lhs` unchanged
  * (*freed=false) when lhs is not a function. Shared by Set and, under UP_VALUES,
- * by UpSet / TagSet / TagUnset. */
-static Expr* build_assignment_target(Expr* lhs, bool* freed) {
+ * by UpSet / TagSet / TagUnset.  list_of_targets: a List left side is a list of
+ * targets, each built recursively (Set, SetDelayed, Unset); false keeps the
+ * plain f[args] treatment UpSet and TagSet give List. */
+static Expr* build_assignment_target_ex(Expr* lhs, bool* freed, bool list_of_targets) {
     *freed = false;
     if (lhs->type != EXPR_FUNCTION) return lhs;
 
@@ -3037,11 +3039,26 @@ static Expr* build_assignment_target(Expr* lhs, bool* freed) {
         bool fold = !hold && lhs_arg_contains_pattern(lhs->data.function.args[i]) &&
                     !lhs_pattern_mentions_valued_symbol(lhs->data.function.args[i]);
         if (is_list) {
+            /* A List left side of Set, SetDelayed or Unset is a list of left
+             * sides: each element is a target in its own right, built exactly
+             * as it would be alone.  A symbol stays a symbol; a compound
+             * element (h[i], m[[i]], Subscript[x, 1], a nested {..}) has its
+             * ARGUMENTS evaluated and is never evaluated itself.  Evaluating
+             * the element whole turned an h[1] that already had a value into
+             * that value, so {h[1], h[2]} = {x, 5} became {2, 3} = {x, 5} and
+             * assigned nothing (issue #155).  UpSet and TagSet do not thread
+             * a List (the reference stores {..} ^= v as an up-value of List's
+             * arguments), so for them only symbols and nested Lists are held,
+             * as before. */
             Expr* child = lhs->data.function.args[i];
-            if (child->type == EXPR_SYMBOL) hold = true;
-            else if (child->type == EXPR_FUNCTION &&
-                     child->data.function.head->type == EXPR_SYMBOL &&
-                     child->data.function.head->data.symbol.name == SYM_List) hold = true;
+            if (list_of_targets && child->type == EXPR_FUNCTION) {
+                bool cfreed = false;
+                Expr* ct = build_assignment_target_ex(child, &cfreed, true);
+                eval_args[i] = cfreed ? ct : expr_copy(ct);
+                continue;
+            }
+            if (child->type == EXPR_SYMBOL || list_of_targets) hold = true;
+            else if (head_is(child, SYM_List)) hold = true;
         }
         eval_args[i] = hold ? expr_copy(lhs->data.function.args[i])
                      : fold ? lhs_fold_pattern_free(lhs->data.function.args[i])
@@ -3052,7 +3069,7 @@ static Expr* build_assignment_target(Expr* lhs, bool* freed) {
     Expr* head;
     if (lhs->data.function.head->type == EXPR_FUNCTION) {
         bool hfreed = false;
-        head = build_assignment_target(lhs->data.function.head, &hfreed);
+        head = build_assignment_target_ex(lhs->data.function.head, &hfreed, list_of_targets);
         if (!hfreed) head = expr_copy(head);
     } else {
         head = expr_copy(lhs->data.function.head);
@@ -3083,10 +3100,10 @@ Expr* eval_hoist_rhs_conditions(Expr* lhs, Expr* rhs, Expr** body) {
     return hoist_rhs_conditions(lhs, rhs, body);
 }
 
-/* Public face of build_assignment_target for Unset, which lives in core.c:
+/* Public face of build_assignment_target_ex for Unset, which lives in core.c:
  * `f[i] =.` with i = 2 removes the f[2] rule, exactly as `f[i] = v` set it. */
 Expr* eval_assignment_target(Expr* lhs, bool* freed) {
-    return build_assignment_target(lhs, freed);
+    return build_assignment_target_ex(lhs, freed, true);
 }
 
 #if UP_VALUES
@@ -4886,7 +4903,7 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                     /* Evaluate the LHS arguments to canonical form (so f[x]=1 with
                      * x=c defines f[c]=1), holding patterns and Hold positions. */
                     bool free_target = false;
-                    Expr* target_lhs = build_assignment_target(lhs, &free_target);
+                    Expr* target_lhs = build_assignment_target_ex(lhs, &free_target, true);
 
                     g_set_shape_error = false;
                     g_set_refused = false;
@@ -4985,7 +5002,7 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                     Expr* rhs = res->data.function.args[1];
                     int is_delayed = (head_name == SYM_UpSetDelayed);
                     bool free_target = false;
-                    Expr* target_lhs = build_assignment_target(lhs, &free_target);
+                    Expr* target_lhs = build_assignment_target_ex(lhs, &free_target, false);
                     if (apply_up_assignment(target_lhs, rhs, is_delayed)) {
                         Expr* ret = is_delayed ? expr_new_symbol(SYM_Null) : evaluate(rhs);
                         if (free_target) expr_free(target_lhs);
@@ -5004,7 +5021,7 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                     Expr* rhs = res->data.function.args[2];
                     int is_delayed = (head_name == SYM_TagSetDelayed);
                     bool free_target = false;
-                    Expr* target_lhs = build_assignment_target(lhs, &free_target);
+                    Expr* target_lhs = build_assignment_target_ex(lhs, &free_target, false);
                     Expr* store_rhs = is_delayed ? rhs : evaluate(rhs); /* owned iff immediate */
                     bool installed = apply_tag_assignment(tag, target_lhs, store_rhs, is_delayed);
                     Expr* ret = !is_delayed ? store_rhs
@@ -5019,7 +5036,7 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                     Expr* tag = res->data.function.args[0];
                     Expr* lhs = res->data.function.args[1];
                     bool free_target = false;
-                    Expr* target_lhs = build_assignment_target(lhs, &free_target);
+                    Expr* target_lhs = build_assignment_target_ex(lhs, &free_target, false);
                     apply_tag_unset(tag, target_lhs);
                     if (free_target) expr_free(target_lhs);
                     expr_free(res);
