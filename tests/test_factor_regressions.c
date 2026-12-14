@@ -192,6 +192,20 @@ static void test_huge_radical_index(void) {
     check_true("First[AbsoluteTiming[Simplify[k^(1 + 1/3000)/(1 + k)^(1 + 1/3000)]]] < 10");
 }
 
+/* A numerator with a term that is not polynomial in its one variable
+ * (2 Sqrt[2 - a] Sqrt[a] in a) lost that term: the univariate reader
+ * (expr_to_zupoly) skipped what get_coeff could not read, and
+ * Factor[1/2 + (2 a - a^2)/(4 Sqrt[2 - a] Sqrt[a])] was
+ * -(-2 + a) Sqrt[a]/(4 Sqrt[2 - a]), the 1/2 gone.  Simplify and Rubi's Simp
+ * inherited it (a wrong EllipticF modulus in a Rubi antiderivative). */
+static void test_nonpolynomial_term_kept(void) {
+    check_true("Module[{e = 1/2 + (2 a - a^2)/(4 Sqrt[2 - a] Sqrt[a])}, "
+               "PossibleZeroQ[Factor[e] - e] && PossibleZeroQ[Simplify[e] - e]]");
+    check_true("Module[{e = 1/2 - (-1 - 2 a + a^2)/(4 Sqrt[2 - a] Sqrt[a])}, "
+               "Abs[N[(Factor[e] - e) /. a -> 1/2]] < 10^-12 && "
+               "Abs[N[(Simplify[e] - e) /. a -> 1/2]] < 10^-12]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -206,6 +220,7 @@ int main(void) {
     test_kernel_generators();
     test_gaussian_cancel();
     test_huge_radical_index();
+    test_nonpolynomial_term_kept();
 
     if (failures) {
         printf("%d factor regression test(s) FAILED\n", failures);

@@ -518,6 +518,13 @@ ZUPoly* expr_to_zupoly(const struct Expr* e, const struct Expr* var) {
      * c[0..deg] from `e` viewed as a polynomial in `var`.  Any non-
      * integer coefficient causes a NULL return. */
     Expr* expanded = expr_expand((Expr*)e);
+    /* A term that is not polynomial in var (2 Sqrt[2 - a] Sqrt[a] in a) has
+     * no coefficient get_coeff can read: it was silently dropped, and
+     * Factor[1/2 + (2 a - a^2)/(4 Sqrt[2 - a] Sqrt[a])] lost its 1/2. */
+    {
+        Expr* vv[1] = { (Expr*)var };
+        if (!is_polynomial(expanded, vv, 1)) { expr_free(expanded); return NULL; }
+    }
     int deg = get_degree_poly(expanded, (Expr*)var);
     if (deg < 0) {
         expr_free(expanded);
