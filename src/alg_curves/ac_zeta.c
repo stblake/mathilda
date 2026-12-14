@@ -154,7 +154,7 @@ int ac_place_counts_enum(const ac_bpoly_t f, ulong p, slong rmax, slong* N) {
         AcNF* K;
         {
             fq_nmod_ctx_t tmp;
-            fq_nmod_ctx_init_ui(tmp, p, k, "t");
+            mth_fq_nmod_ctx_init_ui(tmp, p, k, "t");
             K = ac_nf_new_fq(p, fq_nmod_ctx_modulus(tmp));
             fq_nmod_ctx_clear(tmp);
         }
@@ -260,7 +260,7 @@ static void fq_eval_nmod_poly(fq_nmod_t r, const nmod_poly_t c, const fq_nmod_t 
  * layer, most of the former cost). */
 static void nm_frob_table(fq_nmod_poly_struct* pw, const fq_nmod_poly_t P, slong d,
                           const fq_nmod_ctx_t ctx) {
-    ulong p = fq_nmod_ctx_prime(ctx);
+    ulong p = mth_fq_nmod_ctx_prime(ctx);
     fq_nmod_poly_struct* A = pw + 1;
     fq_nmod_poly_one(pw + 0, ctx);
     fq_nmod_poly_gen(A, ctx);
@@ -501,7 +501,7 @@ static void zech_eval(fq_zech_t r, const fq_zech_struct* cz, slong len, const fq
 static int ordinary_counts_zech(const nmod_poly_struct* cf, slong n, const nmod_poly_t bad,
                                 ulong p, slong e, slong rmax, slong* A, slong* cnt) {
     fq_zech_ctx_t ctx;
-    fq_zech_ctx_init_ui(ctx, p, e, "t");
+    mth_fq_zech_ctx_init_ui(ctx, p, e, "t");
     ulong q = n_pow(p, (ulong)e), qm1 = q - 1;
     slong J = rmax / e, ok = 1;
     fmpz_t Q;
@@ -608,7 +608,7 @@ static int place_counts_closed(const ac_bpoly_t f, ulong p, slong rmax, slong* N
             continue;
         }
         fq_nmod_ctx_t ctx;
-        fq_nmod_ctx_init_ui(ctx, p, e, "t");
+        mth_fq_nmod_ctx_init_ui(ctx, p, e, "t");
         ulong q = n_pow(p, (ulong)e);
         slong J = rmax / e;
         fmpz_t Q;
@@ -656,7 +656,7 @@ static int place_counts_closed(const ac_bpoly_t f, ulong p, slong rmax, slong* N
         AcNF* K;
         {
             fq_nmod_ctx_t tmpc;
-            fq_nmod_ctx_init_ui(tmpc, p, k, "t");
+            mth_fq_nmod_ctx_init_ui(tmpc, p, k, "t");
             K = ac_nf_new_fq(p, fq_nmod_ctx_modulus(tmpc));
             fq_nmod_ctx_clear(tmpc);
         }

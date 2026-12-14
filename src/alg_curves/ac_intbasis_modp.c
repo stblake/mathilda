@@ -135,7 +135,7 @@ static int pmpoly_series(gr_poly_t out, const nmod_mpoly_t P, const nmod_mpoly_c
         ulong c = nmod_mpoly_get_term_coeff_ui(P, i, ctx);
         nmod_mpoly_get_term_exp_ui(e, P, i, ctx);
         st |= gr_poly_mullow(t, PX + e[0], PW + e[1], n, K);
-        st |= gr_poly_mul_ui(t, t, c, K);
+        st |= mth_gr_poly_mul_ui(t, t, c, K);
         st |= gr_poly_add(out, out, t, K);
     }
     gr_poly_clear(t, K);
@@ -150,7 +150,7 @@ static int pcompose(gr_poly_t out, const nmod_poly_t q, const gr_poly_t X, slong
     for (slong i = nmod_poly_degree(q); i >= 0; i--) {
         st |= gr_poly_mullow(out, out, X, n, K);
         st |= gr_set_ui(c, nmod_poly_get_coeff_ui(q, i), K);
-        st |= gr_poly_add_scalar(out, out, c, K);
+        st |= mth_gr_poly_add_scalar(out, out, c, K);
     }
     ac_nf_elem_free(c, F);
     return st == GR_SUCCESS;

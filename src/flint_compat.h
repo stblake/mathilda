@@ -22,6 +22,57 @@ static inline gr_ptr mth_gr_poly_coeff_ptr(gr_poly_struct* poly, slong i, gr_ctx
 static inline gr_srcptr mth_gr_poly_coeff_srcptr(const gr_poly_struct* poly, slong i, gr_ctx_struct* ctx) {
     return GR_ENTRY(poly->coeffs, i, ctx->sizeof_elem);
 }
+
+/* Scalar arithmetic on generic-ring polynomials, written on gr_poly_add /
+ * gr_poly_mul_scalar / gr_poly_set_scalar, which FLINT 3.0 already has
+ * (gr_poly_{add,mul}_{si,ui,fmpz,scalar} arrived later). */
+static inline int mth_gr_poly_mul_si(gr_poly_struct* res, const gr_poly_struct* poly, slong c, gr_ctx_struct* ctx) {
+    int st; gr_ptr t; GR_TMP_INIT(t, ctx);
+    st = gr_set_si(t, c, ctx);
+    st |= gr_poly_mul_scalar(res, poly, t, ctx);
+    GR_TMP_CLEAR(t, ctx); return st;
+}
+static inline int mth_gr_poly_mul_ui(gr_poly_struct* res, const gr_poly_struct* poly, ulong c, gr_ctx_struct* ctx) {
+    int st; gr_ptr t; GR_TMP_INIT(t, ctx);
+    st = gr_set_ui(t, c, ctx);
+    st |= gr_poly_mul_scalar(res, poly, t, ctx);
+    GR_TMP_CLEAR(t, ctx); return st;
+}
+static inline int mth_gr_poly_mul_fmpz(gr_poly_struct* res, const gr_poly_struct* poly, const fmpz_t c, gr_ctx_struct* ctx) {
+    int st; gr_ptr t; GR_TMP_INIT(t, ctx);
+    st = gr_set_fmpz(t, c, ctx);
+    st |= gr_poly_mul_scalar(res, poly, t, ctx);
+    GR_TMP_CLEAR(t, ctx); return st;
+}
+static inline int mth_gr_poly_add_scalar(gr_poly_struct* res, const gr_poly_struct* poly, gr_srcptr c, gr_ctx_struct* ctx) {
+    int st; gr_poly_t k; gr_poly_init(k, ctx);
+    st = gr_poly_set_scalar(k, c, ctx);
+    st |= gr_poly_add(res, poly, k, ctx);
+    gr_poly_clear(k, ctx); return st;
+}
+static inline int mth_gr_poly_add_si(gr_poly_struct* res, const gr_poly_struct* poly, slong c, gr_ctx_struct* ctx) {
+    int st; gr_ptr t; GR_TMP_INIT(t, ctx);
+    st = gr_set_si(t, c, ctx);
+    st |= mth_gr_poly_add_scalar(res, poly, t, ctx);
+    GR_TMP_CLEAR(t, ctx); return st;
+}
+
+/* Finite-field contexts from a word-size prime: the _ui initialisers and a
+ * ulong-valued fq_nmod_ctx_prime arrived after FLINT 3.0, whose
+ * fq_nmod_ctx_prime is a macro returning a const fmpz *. */
+#include <flint/fq_nmod.h>
+#include <flint/fq_zech.h>
+static inline void mth_fq_nmod_ctx_init_ui(fq_nmod_ctx_t ctx, ulong p, slong d, const char* var) {
+    fmpz_t P; fmpz_init_set_ui(P, p);
+    fq_nmod_ctx_init(ctx, P, d, var);
+    fmpz_clear(P);
+}
+static inline void mth_fq_zech_ctx_init_ui(fq_zech_ctx_t ctx, ulong p, slong d, const char* var) {
+    fmpz_t P; fmpz_init_set_ui(P, p);
+    fq_zech_ctx_init(ctx, P, d, var);
+    fmpz_clear(P);
+}
+static inline ulong mth_fq_nmod_ctx_prime(const fq_nmod_ctx_t ctx) { return ctx->mod.n; }
 #endif
 
 #endif /* MTH_FLINT_COMPAT_H */

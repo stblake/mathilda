@@ -710,7 +710,7 @@ static int fq_one_root(fq_nmod_t r, const fq_nmod_poly_t P, const fq_nmod_ctx_t 
 static AcNF* fq_extend(AcNF* K, const gr_poly_t psi, gr_ptr* theta_img, gr_ptr* xi_img) {
     slong l = psi->length - 1;
     fq_nmod_ctx_t tmp;
-    fq_nmod_ctx_init_ui(tmp, K->p, K->deg * l, "t");
+    mth_fq_nmod_ctx_init_ui(tmp, K->p, K->deg * l, "t");
     AcNF* E = ac_nf_new_fq(K->p, fq_nmod_ctx_modulus(tmp));
     fq_nmod_ctx_clear(tmp);
     const fq_nmod_ctx_struct* ectx = E->fq;

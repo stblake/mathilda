@@ -227,7 +227,7 @@ static int etale_lift(AcEtale* E, const gr_poly_struct* c, slong len) {
     }
     for (slong j = 1; j < len; j++) {
         gr_poly_init(Sd + j - 1, R);
-        st |= gr_poly_mul_si(Sd + j - 1, S + j, j, R);
+        st |= mth_gr_poly_mul_si(Sd + j - 1, S + j, j, R);
     }
     E->W = flint_malloc((size_t)n * sizeof(gr_poly_struct));
     for (slong t = 0; t < n; t++) gr_poly_init(E->W + t, R);
@@ -384,7 +384,7 @@ static int try_ordinary(const AcLoc* G, AcNF* F, gr_srcptr alpha, gr_srcptr y0, 
                 fmpz_bin_uiui(bin, (ulong)j, (ulong)l);
                 st |= gr_poly_zero(xp, R);
                 st |= gr_poly_set_coeff_scalar(xp, j - l, c, R);
-                st |= gr_poly_mul_fmpz(xp, xp, bin, R);
+                st |= mth_gr_poly_mul_fmpz(xp, xp, bin, R);
                 st |= gr_poly_divrem(q, r, xp, phi, R);
                 st |= gr_poly_add(H[l] + t, H[l] + t, r, R);
             }

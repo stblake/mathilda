@@ -154,7 +154,7 @@ static int leaf_series(gr_poly_t V, const AcLoc* G, slong prec) {
          * with this D mod U^cur; one Newton step doubles it to p <= 2 cur */
         st |= gr_poly_mullow(E1, D, Dinv, p, K);
         st |= gr_poly_neg(E1, E1, K);
-        st |= gr_poly_add_si(E1, E1, 1, K);                  /* 1 - D Dinv */
+        st |= mth_gr_poly_add_si(E1, E1, 1, K);                  /* 1 - D Dinv */
         st |= gr_poly_mullow(E1, E1, Dinv, p, K);
         st |= gr_poly_add(Dinv, Dinv, E1, K);
         st |= gr_poly_truncate(Dinv, Dinv, p, K);
