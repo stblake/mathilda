@@ -1047,6 +1047,28 @@ Gives the partial fraction decomposition of a rational expression.
   One variable over Q(i) or a number field factors the denominator with the
   Trager engine and decomposes in `gr_poly` over the field (10 Gaussian linear
   factors 27 ms → 1.7 ms). `Extension` keeps the classical path.
+- **Radical denominators are rationalised** (unreleased, ap-apart-rationalise),
+  as the reference does: `Apart[1/(1 + Sqrt[1 + x^2])]` is
+  `-x^(-2) + Sqrt[1 + x^2]/x^2`. A kernel is `b^(p/q)` whose base is a sum,
+  product or power that depends on the variable (on `x` in `Apart[e, x]`; on
+  any non-numeric symbol in `Apart[e]`): `Sqrt[c + d x]`, `(1 + x)^(1/3)`,
+  `Sqrt[E^x]`, `Sqrt[1 + Sin[x]]`, `Sqrt[x/(1 + x)]`, nested ones
+  (`Sqrt[1 + Sqrt[1 + x]]`) and several at once. When one occurs in a
+  denominator, the denominator is multiplied by the norm cofactor over the
+  radical's field (the conjugate for a square root, `1 - r + r^2` for a cube
+  root; in general the inverse modulo `den(b) g^L - num(b)`, from
+  `PolynomialExtendedGCD`), the numerator is reduced modulo the same relation,
+  and the rational function in `x` is decomposed with the radicals as
+  parameters; a term is spread over the radical monomials of its numerator.
+  Radicals over one base share a generator (`Sqrt[1 + x]` and `(1 + x)^(1/3)`
+  are powers of `(1 + x)^(1/6)`). Left alone, as in the reference: a symbol
+  base (`Sqrt[x]`, which the generator pass decomposes in `x^(1/2)`), a number
+  (`Sqrt[2]`), a bare kernel (`Sqrt[Sin[x]]`, `Sqrt[Log[x]]`), `Sqrt[c x]`
+  with a number `c > 0`, a radical in the numerator only, and a denominator
+  whose norm vanishes (`x + Sqrt[x^2]`). Deviation: in `Apart[e, x]` a radical
+  constant in `x` (`Sqrt[1 + a]`) stays a coefficient over `Q(Sqrt[1 + a])`,
+  where the reference rationalises it too. The gate is one read-only scan; a
+  rational function never passes it.
 - **`Apart[expr]` picks the last variable** in canonical order, as the reference
   does. When the denominator is free of it, the answer is a polynomial in that
   variable with coefficients in Q(params), each kept as one factored fraction

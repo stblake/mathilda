@@ -19,6 +19,7 @@
 #include "algfield.h"
 #include "ratfun.h"
 #include "sym_intern.h"
+#include "numeric.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -194,6 +195,360 @@ static Expr* apart_with_radical_coefficients(Expr* res) {
     if (abs) expr_free(abs);
     for (size_t i = 0; i < t.n; i++) { expr_free(t.from[i]); expr_free(t.to[i]); }
     free(t.from); free(t.to);
+    return out;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Rationalising radical denominators                                 */
+/* ------------------------------------------------------------------ */
+
+/* Apart[1/(1 + Sqrt[1 + x^2])] is -1/x^2 + Sqrt[1 + x^2]/x^2 in the
+ * reference: a denominator algebraic over Q(x) is rationalised by the norm
+ * of its field, and the radicals are then numerator parameters of the
+ * partial-fraction decomposition.  The rule, read off ~140 reference probes:
+ *
+ *   - A *kernel* is r = b^(p/q), q >= 2, whose base b is compound (a Plus,
+ *     Times or Power) and depends on the variable (on x in Apart[e, x]; on
+ *     any non-numeric symbol in Apart[e]).  Sqrt[x], x^(1/3) (symbol bases)
+ *     are generators of the existing pass in apart_impl; Sqrt[2],
+ *     Sqrt[Sin[x]] and Sqrt[Log[x]] are left alone; Sqrt[1 + Sin[x]],
+ *     Sqrt[E^x], Sqrt[-x], Sqrt[x/(1 + x)] are kernels.  Sqrt[c x] with a
+ *     number c > 0 is not (the reference evaluates it to Sqrt[c] Sqrt[x]).
+ *   - Kernels with one base share the generator g = b^(1/L), L the lcm of
+ *     their denominators, so (1 + x)^(1/2) and (1 + x)^(1/3) are g^3, g^2
+ *     with g = (1 + x)^(1/6).  A kernel inside another's base is a
+ *     generator of its own (nested radicals).
+ *   - Each generator g, outermost first, is eliminated from the denominator
+ *     D: with the relation den(b) g^L - num(b), the inverse of D modulo it
+ *     comes from PolynomialExtendedGCD (the conjugate for a square root, the
+ *     norm cofactor 1 - r + r^2 for a cube root), and the numerator is
+ *     reduced modulo the relation.  When the gcd still involves g -- D
+ *     shares a factor with the relation, as x + Sqrt[x^2] -- the reference
+ *     leaves the input alone, and so does this pass.
+ *   - The rational function in x, with the generators as parameters, is
+ *     decomposed by the ordinary Apart; a term whose numerator involves a
+ *     generator is spread over its monomials, the reference's spelling
+ *     (-1/(3 (-1 + x)) + Sqrt[x^3]/(3 (-1 + x)), not (-1 + r)/(3 (-1 + x))).
+ *
+ * Deliberate deviation: in Apart[e, x] a radical constant in x (Sqrt[1 + a])
+ * is not rationalised, though the reference does it (1/((x - Sqrt[1 + a])
+ * (x + 2)) becomes a five-term sum over 1 + a - x^2).  Integrate relies on
+ * the split over Q(Sqrt[1 + a]) that Apart gives today.
+ *
+ * Cost: the gate is one read-only walk that stops at the first kernel in a
+ * denominator; a rational function never gets past it. */
+
+#define AP_RAD_MAX_GENS 4
+#define AP_RAD_MAX_DEGREE 24   /* product of the generators' degrees */
+
+static bool ap_head_is(const Expr* e, const char* name) {
+    return e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL
+        && e->data.function.head->data.symbol.name == name;
+}
+
+/* Is `e` a kernel b^(p/q) (see above)?  `var` NULL means the 1-arg form. */
+static bool ap_rad_is_kernel(const Expr* e, Expr* var) {
+    if (!ap_head_is(e, SYM_Power) || e->data.function.arg_count != 2) return false;
+    const Expr* b = e->data.function.args[0];
+    if (!ap_head_is(e->data.function.args[1], SYM_Rational)) return false;
+    if (!(ap_head_is(b, SYM_Plus) || ap_head_is(b, SYM_Times) || ap_head_is(b, SYM_Power)))
+        return false;
+    /* c x^k with a positive number c: the reference evaluates Sqrt[2 x] to
+     * Sqrt[2] Sqrt[x], a symbol-base radical */
+    if (ap_head_is(b, SYM_Times) && b->data.function.arg_count == 2) {
+        const Expr* c = b->data.function.args[0];
+        const Expr* s = b->data.function.args[1];
+        bool pos = (c->type == EXPR_INTEGER && c->data.integer > 0)
+                || (c->type == EXPR_BIGINT && mpz_sgn(c->data.bigint) > 0)
+                || (ap_head_is(c, SYM_Rational) && c->data.function.args[0]->type == EXPR_INTEGER
+                    && c->data.function.args[0]->data.integer > 0);
+        if (pos && (s->type == EXPR_SYMBOL
+                    || (ap_head_is(s, SYM_Power) && s->data.function.args[0]->type == EXPR_SYMBOL)))
+            return false;
+    }
+    if (var) return contains_any_symbol_from((Expr*)b, var);
+    return !expr_is_numeric_quantity(b);
+}
+
+/* Negative exponent: an integer < 0, or a Rational p/q with p < 0. */
+static bool ap_rad_negative_exponent(const Expr* x) {
+    if (x->type == EXPR_INTEGER) return x->data.integer < 0;
+    if (x->type == EXPR_BIGINT) return mpz_sgn(x->data.bigint) < 0;
+    if (ap_head_is(x, SYM_Rational)) {
+        const Expr* p = x->data.function.args[0];
+        return (p->type == EXPR_INTEGER && p->data.integer < 0)
+            || (p->type == EXPR_BIGINT && mpz_sgn(p->data.bigint) < 0);
+    }
+    return false;
+}
+
+/* The gate: does a kernel occur in a denominator of `e`?  Read-only. */
+static bool ap_rad_in_denominator(const Expr* e, Expr* var, bool in_den) {
+    if (e->type != EXPR_FUNCTION) return false;
+    if (ap_head_is(e, SYM_Power) && e->data.function.arg_count == 2) {
+        bool neg = ap_rad_negative_exponent(e->data.function.args[1]);
+        if ((in_den || neg) && ap_rad_is_kernel(e, var)) return true;
+        return ap_rad_in_denominator(e->data.function.args[0], var, in_den || neg);
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (ap_rad_in_denominator(e->data.function.args[i], var, in_den)) return true;
+    return false;
+}
+
+typedef struct {
+    Expr* base[AP_RAD_MAX_GENS];   /* the original base b */
+    int64_t L[AP_RAD_MAX_GENS];    /* lcm of the kernels' denominators */
+    Expr* g[AP_RAD_MAX_GENS];      /* the generator's fresh symbol */
+    Expr* rel[AP_RAD_MAX_GENS];    /* b with inner kernels substituted */
+    size_t n;
+    bool overflow;
+} ApGens;
+
+static int64_t ap_gcd64(int64_t a, int64_t b) {
+    while (b) { int64_t t = a % b; a = b; b = t; }
+    return a;
+}
+
+/* Collect the kernels of `e`, inner ones first. */
+static void ap_rad_collect(const Expr* e, Expr* var, ApGens* t) {
+    if (e->type != EXPR_FUNCTION || t->overflow) return;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        ap_rad_collect(e->data.function.args[i], var, t);
+    if (!ap_rad_is_kernel(e, var)) return;
+    const Expr* q = e->data.function.args[1]->data.function.args[1];
+    if (q->type != EXPR_INTEGER || q->data.integer < 2 || q->data.integer > 64) {
+        t->overflow = true;
+        return;
+    }
+    const Expr* b = e->data.function.args[0];
+    for (size_t i = 0; i < t->n; i++) {
+        if (expr_eq(t->base[i], (Expr*)b)) {
+            t->L[i] = t->L[i] / ap_gcd64(t->L[i], q->data.integer) * q->data.integer;
+            return;
+        }
+    }
+    if (t->n == AP_RAD_MAX_GENS) { t->overflow = true; return; }
+    t->base[t->n] = expr_copy((Expr*)b);
+    t->L[t->n] = q->data.integer;
+    t->g[t->n] = NULL;
+    t->rel[t->n] = NULL;
+    t->n++;
+}
+
+/* `e` with every kernel b^(p/q) replaced by g^(p L / q).  Unevaluated. */
+static Expr* ap_rad_subst(const Expr* e, Expr* var, const ApGens* t) {
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    if (ap_rad_is_kernel(e, var)) {
+        const Expr* b = e->data.function.args[0];
+        const Expr* pq = e->data.function.args[1];
+        const Expr* p = pq->data.function.args[0];
+        const Expr* q = pq->data.function.args[1];
+        for (size_t i = 0; i < t->n && p->type == EXPR_INTEGER && q->type == EXPR_INTEGER; i++) {
+            if (!expr_eq(t->base[i], (Expr*)b)) continue;
+            int64_t k = p->data.integer * (t->L[i] / q->data.integer);
+            return expr_new_function(expr_new_symbol(SYM_Power),
+                                     (Expr*[]){ expr_copy(t->g[i]), expr_new_integer(k) }, 2);
+        }
+    }
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) a[i] = ap_rad_subst(e->data.function.args[i], var, t);
+    Expr* out = expr_new_function(expr_copy(e->data.function.head), a, n);
+    free(a);
+    return out;
+}
+
+static bool ap_rad_free_of_gens(Expr* e, const ApGens* t) {
+    for (size_t i = 0; i < t->n; i++)
+        if (t->g[i] && contains_any_symbol_from(e, t->g[i])) return false;
+    return true;
+}
+
+static Expr* ap_call1(const char* h, Expr* a) {
+    return eval_and_free(expr_new_function(expr_new_symbol(h), (Expr*[]){ a }, 1));
+}
+static Expr* ap_call3(const char* h, Expr* a, Expr* b, Expr* c) {
+    return eval_and_free(expr_new_function(expr_new_symbol(h), (Expr*[]){ a, b, c }, 3));
+}
+/* a * d^-1, unevaluated; consumes both */
+static Expr* ap_over(Expr* a, Expr* d) {
+    return expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+        a, expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ d, expr_new_integer(-1) }, 2) }, 2);
+}
+
+/* Spread a term (consumed) whose numerator involves a generator over the
+ * numerator's monomials; the generator-free monomials stay one term. */
+static Expr* ap_rad_spread_term(Expr* term, const ApGens* t) {
+    if (ap_rad_free_of_gens(term, t)) return term;
+    Expr* den = ap_call1(SYM_Denominator, expr_copy(term));
+    Expr* ex = ap_call1(SYM_Expand, ap_call1(SYM_Numerator, expr_copy(term)));
+    if (!ap_head_is(ex, SYM_Plus)) { expr_free(ex); expr_free(den); return term; }
+    size_t n = ex->data.function.arg_count;
+    Expr** parts = malloc(sizeof(Expr*) * (n + 1));
+    Expr** free_terms = malloc(sizeof(Expr*) * n);
+    size_t np = 0, nf = 0;
+    for (size_t i = 0; i < n; i++) {
+        Expr* m = ex->data.function.args[i];
+        if (ap_rad_free_of_gens(m, t)) free_terms[nf++] = expr_copy(m);
+        else parts[np++] = ap_over(expr_copy(m), expr_copy(den));
+    }
+    if (nf > 0) {
+        Expr* fs = nf == 1 ? free_terms[0]
+                           : expr_new_function(expr_new_symbol(SYM_Plus), free_terms, nf);
+        parts[np++] = ap_over(fs, expr_copy(den));
+    }
+    free(free_terms);
+    expr_free(ex); expr_free(den); expr_free(term);
+    Expr* out = expr_new_function(expr_new_symbol(SYM_Plus), parts, np);
+    free(parts);
+    return out;
+}
+
+/* One elimination step: `cur` (consumed) = N/D with D free of g afterwards
+ * and N reduced modulo the relation of generator k.  NULL when D shares a
+ * factor with the relation. */
+static Expr* ap_rad_eliminate(Expr* cur, const ApGens* t, size_t k) {
+    Expr* g = t->g[k];
+    /* the relation den(b) g^L - num(b) */
+    Expr* rel = ap_call1(SYM_Expand, expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
+        expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+            ap_call1(SYM_Denominator, expr_copy(t->rel[k])),
+            expr_new_function(expr_new_symbol(SYM_Power),
+                (Expr*[]){ expr_copy(g), expr_new_integer(t->L[k]) }, 2) }, 2),
+        expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+            expr_new_integer(-1), ap_call1(SYM_Numerator, expr_copy(t->rel[k])) }, 2) }, 2));
+    Expr* num = ap_call1(SYM_Numerator, expr_copy(cur));
+    Expr* den = ap_call1(SYM_Denominator, cur);
+    if (contains_any_symbol_from(den, g)) {
+        Expr* eg = ap_call3(SYM_PolynomialExtendedGCD, ap_call1(SYM_Expand, den),
+                            expr_copy(rel), expr_copy(g));
+        den = NULL;
+        bool ok = ap_head_is(eg, SYM_List) && eg->data.function.arg_count == 2
+            && ap_head_is(eg->data.function.args[1], SYM_List)
+            && eg->data.function.args[1]->data.function.arg_count == 2
+            && !contains_any_symbol_from(eg->data.function.args[0], g)
+            && !expr_is_numeric_zero(eg->data.function.args[0]);
+        if (ok) {
+            /* N/D = N s / gcd  (mod the relation) */
+            num = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+                num, expr_copy(eg->data.function.args[1]->data.function.args[0]) }, 2));
+            den = expr_copy(eg->data.function.args[0]);
+        }
+        expr_free(eg);
+        if (!ok) { expr_free(num); expr_free(rel); return NULL; }
+    }
+    num = ap_call3(SYM_PolynomialRemainder, ap_call1(SYM_Expand, num), rel, expr_copy(g));
+    return ap_call1(SYM_Together, eval_and_free(ap_over(num, den)));
+}
+
+/* The decomposition variable of the 1-arg form: the last symbol in canonical
+ * order that is not a generator, as the classical path picks it.  The
+ * reference decomposes in that variable too (Apart[1/(x^2 (a + b Sqrt[c +
+ * d x]))] splits over x^2); some of its 1-arg results differ from ours only
+ * in the sign a denominator is normalised to (a/(a^2 - b^2 c - b^2 d x) for
+ * our -(a/(-a^2 + b^2 c + b^2 d x))). */
+static Expr* ap_rad_pick_variable(Expr* e, const ApGens* t) {
+    size_t vc = 0, vcap = 16;
+    Expr** vs = malloc(sizeof(Expr*) * vcap);
+    collect_variables(e, &vs, &vc, &vcap);
+    if (vc > 1) qsort(vs, vc, sizeof(Expr*), compare_expr_ptrs);
+    Expr* v = NULL;
+    for (size_t i = vc; i-- > 0 && !v;) {
+        if (vs[i]->type != EXPR_SYMBOL) continue;
+        bool is_gen = false;
+        for (size_t j = 0; j < t->n; j++)
+            if (vs[i]->data.symbol.name == t->g[j]->data.symbol.name) is_gen = true;
+        if (!is_gen) v = expr_copy(vs[i]);
+    }
+    for (size_t i = 0; i < vc; i++) expr_free(vs[i]);
+    free(vs);
+    return v;
+}
+
+/* Apart of an expression with a radical kernel in a denominator: the
+ * rationalised decomposition, or NULL to keep the existing path.  `var` is
+ * the variable of Apart[e, x], NULL for Apart[e]. */
+static Expr* apart_rationalise_radicals(const Expr* expr, Expr* var) {
+    if (!ap_rad_in_denominator(expr, var, false)) return NULL;
+    ApGens t;
+    memset(&t, 0, sizeof t);
+    ap_rad_collect(expr, var, &t);
+    Expr* out = NULL;
+    Expr* cur = NULL;
+    int64_t deg = 1;
+    for (size_t i = 0; i < t.n && !t.overflow; i++) {
+        deg *= t.L[i];
+        if (deg > AP_RAD_MAX_DEGREE) t.overflow = true;
+    }
+    if (t.overflow || t.n == 0) goto done;
+    for (size_t i = 0; i < t.n; i++) {
+        char name[48];
+        snprintf(name, sizeof name, "Apart`Private`rad%zu", i + 1);
+        t.g[i] = expr_new_symbol(intern_symbol(name));
+    }
+    /* an input that already holds the fresh names is left to the old path */
+    if (!ap_rad_free_of_gens((Expr*)expr, &t)) goto done;
+    for (size_t i = 0; i < t.n; i++)
+        t.rel[i] = ap_call1(SYM_Together, ap_rad_subst(t.base[i], var, &t));
+    cur = ap_call1(SYM_Together, ap_rad_subst(expr, var, &t));
+
+    /* Eliminate the generators, outermost (last collected) first: an inner
+     * generator's relation never involves an outer one, so none returns. */
+    for (size_t k = t.n; k-- > 0 && cur;)
+        cur = ap_rad_eliminate(cur, &t, k);
+    if (!cur) goto done;
+    {
+        Expr* den = ap_call1(SYM_Denominator, expr_copy(cur));
+        bool clean = ap_rad_free_of_gens(den, &t);
+        expr_free(den);
+        if (!clean) goto done;
+    }
+
+    /* Decompose in the variable, the generators being parameters; spread
+     * each term over its radical monomials; put the radicals back. */
+    {
+        Expr* v = var ? expr_copy(var) : ap_rad_pick_variable(cur, &t);
+        Expr* ap;
+        if (v) {
+            ap = eval_and_free(expr_new_function(expr_new_symbol(SYM_Apart),
+                                                 (Expr*[]){ expr_copy(cur), v }, 2));
+            if (ap_head_is(ap, SYM_Apart)) { expr_free(ap); goto done; }
+        } else {
+            ap = ap_call1(SYM_Expand, expr_copy(cur));
+        }
+        if (ap_head_is(ap, SYM_Plus)) {
+            size_t n = ap->data.function.arg_count;
+            Expr** a = malloc(sizeof(Expr*) * n);
+            for (size_t i = 0; i < n; i++) a[i] = ap_rad_spread_term(expr_copy(ap->data.function.args[i]), &t);
+            expr_free(ap);
+            ap = expr_new_function(expr_new_symbol(SYM_Plus), a, n);
+            free(a);
+        } else {
+            ap = ap_rad_spread_term(ap, &t);
+        }
+        ApRad back = { NULL, NULL, 0, 0 };
+        back.from = malloc(sizeof(Expr*) * t.n);
+        back.to = malloc(sizeof(Expr*) * t.n);
+        for (size_t i = 0; i < t.n; i++) {
+            back.from[i] = expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){
+                expr_copy(t.base[i]),
+                expr_new_function(expr_new_symbol(SYM_Rational),
+                    (Expr*[]){ expr_new_integer(1), expr_new_integer(t.L[i]) }, 2) }, 2);
+            back.to[i] = expr_copy(t.g[i]);
+        }
+        back.n = t.n;
+        out = ap_restore_checked(ap_restore(ap, &back));
+        expr_free(ap);
+        for (size_t i = 0; i < back.n; i++) { expr_free(back.from[i]); expr_free(back.to[i]); }
+        free(back.from); free(back.to);
+    }
+done:
+    if (cur) expr_free(cur);
+    for (size_t i = 0; i < t.n; i++) {
+        expr_free(t.base[i]);
+        if (t.g[i]) expr_free(t.g[i]);
+        if (t.rel[i]) expr_free(t.rel[i]);
+    }
     return out;
 }
 
@@ -377,6 +732,16 @@ static Expr* apart_impl(Expr* res, size_t apart_argc, const Expr* apart_alpha) {
             Expr* ret = eval_and_free(expr_new_function(expr_copy(expr->data.function.head), args, expr->data.function.arg_count));
             free(args);
             return ret;
+        }
+    }
+
+    /* A radical kernel in a denominator (1/(1 + Sqrt[1 + x^2])) is
+     * rationalised first, as in the reference; one read-only scan gates it. */
+    if (!apart_alpha) {
+        Expr* v = apart_argc == 2 ? res->data.function.args[1] : NULL;
+        if (!v || v->type == EXPR_SYMBOL) {
+            Expr* rr = apart_rationalise_radicals(expr, v);
+            if (rr) return rr;
         }
     }
 

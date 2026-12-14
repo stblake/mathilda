@@ -241,6 +241,158 @@ static void test_apart_cyclotomic_binomial(void) {
     assert_eval_eq("Length[Apart[1/(x^100000 - 1), x]]", "36", 0);
 }
 
+/* A radical kernel in a denominator is rationalised by the norm of its
+ * field, as in the reference (Rubi's SmartApart relies on it).  Expected
+ * values are the reference's InputForm, literally; each result is also
+ * proved equal to its input by PossibleZeroQ of the difference. */
+static void ap_rad_case(const char* call, const char* ref) {
+    char buf[4096];
+    snprintf(buf, sizeof buf, "ToString[%s, InputForm]", call);
+    Expr* e = parse_expression(buf);
+    Expr* res = evaluate(e);
+    bool ok = res->type == EXPR_STRING && strcmp(res->data.string, ref) == 0;
+    if (!ok) {
+        char* got = expr_to_string(res);
+        printf("FAIL: %s\n  expected: %s\n  got:      %s\n", call, ref, got);
+        free(got);
+    }
+    expr_free(e); expr_free(res);
+    ASSERT(ok);
+    /* the identity: Apart[e, ...] - e is zero */
+    snprintf(buf, sizeof buf,
+             "With[{in = Hold[%s][[1, 1]]}, PossibleZeroQ[(%s) - in]]", call, call);
+    assert_eval_eq(buf, "True", 0);
+}
+
+static void test_apart_rationalise_radical_denominator(void) {
+    ap_rad_case("Apart[1/(1 + Sqrt[1 + x^2])]",
+                "-x^(-2) + Sqrt[1 + x^2]/x^2");
+    ap_rad_case("Apart[1/(1 + Sqrt[1 + x^2]), x]",
+                "-x^(-2) + Sqrt[1 + x^2]/x^2");
+    ap_rad_case("Apart[1/(1 + Sqrt[1 - x^2])]",
+                "x^(-2) - Sqrt[1 - x^2]/x^2");
+    ap_rad_case("Apart[1/(1 + Sqrt[1 - x^2]), x]",
+                "x^(-2) - Sqrt[1 - x^2]/x^2");
+    ap_rad_case("Apart[1/(x + Sqrt[1 + x^2])]",
+                "-x + Sqrt[1 + x^2]");
+    ap_rad_case("Apart[1/(x + Sqrt[1 + x^2]), x]",
+                "-x + Sqrt[1 + x^2]");
+    ap_rad_case("Apart[1/(x (1 + Sqrt[1 + x^2]))]",
+                "-x^(-3) + Sqrt[1 + x^2]/x^3");
+    ap_rad_case("Apart[1/(x (1 + Sqrt[1 + x^2])), x]",
+                "-x^(-3) + Sqrt[1 + x^2]/x^3");
+    ap_rad_case("Apart[1/(1 + Sqrt[1 + x^2])^2]",
+                "2/x^4 + x^(-2) - (2*Sqrt[1 + x^2])/x^4");
+    ap_rad_case("Apart[1/(1 + Sqrt[1 + x^2])^2, x]",
+                "2/x^4 + x^(-2) - (2*Sqrt[1 + x^2])/x^4");
+    ap_rad_case("Apart[1/(1 + (1 + x)^(1/3))]",
+                "(2 + x)^(-1) - (1 + x)^(1/3)/(2 + x) + (1 + x)^(2/3)/(2 + x)");
+    ap_rad_case("Apart[1/(1 + (1 + x)^(1/3)), x]",
+                "(2 + x)^(-1) - (1 + x)^(1/3)/(2 + x) + (1 + x)^(2/3)/(2 + x)");
+    ap_rad_case("Apart[1/(Sqrt[x] + Sqrt[1 + x])]",
+                "-Sqrt[x] + Sqrt[1 + x]");
+    ap_rad_case("Apart[1/(Sqrt[x] + Sqrt[1 + x]), x]",
+                "-Sqrt[x] + Sqrt[1 + x]");
+    ap_rad_case("Apart[1/(1 + Sqrt[x] + Sqrt[1 + x])]",
+                "1/2 + 1/(2*Sqrt[x]) - Sqrt[1 + x]/(2*Sqrt[x])");
+    ap_rad_case("Apart[1/(1 + Sqrt[x] + Sqrt[1 + x]), x]",
+                "1/2 + 1/(2*Sqrt[x]) - Sqrt[1 + x]/(2*Sqrt[x])");
+    ap_rad_case("Apart[1/(1 + Sqrt[1 + Sqrt[x]])]",
+                "-(1/Sqrt[x]) + Sqrt[1 + Sqrt[x]]/Sqrt[x]");
+    ap_rad_case("Apart[1/(1 + Sqrt[1 + Sqrt[x]]), x]",
+                "-(1/Sqrt[x]) + Sqrt[1 + Sqrt[x]]/Sqrt[x]");
+    ap_rad_case("Apart[1/(1 + Sqrt[x^3])]",
+                "-1/3*1/(-1 + x) + Sqrt[x^3]/(3*(-1 + x)) - (2*Sqrt[x^3])/(3*(1 + x + x^2)) - (x*Sqrt[x^3])/(3*(1 + x + x^2)) + (2 + x)/(3*(1 + x + x^2))");
+    ap_rad_case("Apart[1/(1 + Sqrt[x^3]), x]",
+                "-1/3*1/(-1 + x) + Sqrt[x^3]/(3*(-1 + x)) - (2*Sqrt[x^3])/(3*(1 + x + x^2)) - (x*Sqrt[x^3])/(3*(1 + x + x^2)) + (2 + x)/(3*(1 + x + x^2))");
+    ap_rad_case("Apart[1/(1 + Sqrt[E^x])]",
+                "-(-1 + E^x)^(-1) + Sqrt[E^x]/(-1 + E^x)");
+    ap_rad_case("Apart[1/(1 + Sqrt[E^x]), x]",
+                "-(-1 + E^x)^(-1) + Sqrt[E^x]/(-1 + E^x)");
+    ap_rad_case("Apart[1/(1 + Sqrt[x - 1])]",
+                "-(-2 + x)^(-1) + Sqrt[-1 + x]/(-2 + x)");
+    ap_rad_case("Apart[1/(1 + Sqrt[x - 1]), x]",
+                "-(-2 + x)^(-1) + Sqrt[-1 + x]/(-2 + x)");
+    ap_rad_case("Apart[1/(1 + Sqrt[-x])]",
+                "(1 + x)^(-1) - Sqrt[-x]/(1 + x)");
+    ap_rad_case("Apart[1/(1 + Sqrt[-x]), x]",
+                "(1 + x)^(-1) - Sqrt[-x]/(1 + x)");
+    ap_rad_case("Apart[1/(1 + Sqrt[x]/Sqrt[1 + x])]",
+                "1 + x - Sqrt[x]*Sqrt[1 + x]");
+    ap_rad_case("Apart[1/(1 + Sqrt[x]/Sqrt[1 + x]), x]",
+                "1 + x - Sqrt[x]*Sqrt[1 + x]");
+    ap_rad_case("Apart[1/(1 + Sqrt[x/(1 + x)])]",
+                "1 + x - Sqrt[x/(1 + x)] - x*Sqrt[x/(1 + x)]");
+    ap_rad_case("Apart[1/(1 + Sqrt[x/(1 + x)]), x]",
+                "1 + x - Sqrt[x/(1 + x)] - x*Sqrt[x/(1 + x)]");
+    ap_rad_case("Apart[1/(1 + Sqrt[1/x])]",
+                "1 + (-1 + x)^(-1) - Sqrt[x^(-1)] - Sqrt[x^(-1)]/(-1 + x)");
+    ap_rad_case("Apart[1/(1 + Sqrt[1/x]), x]",
+                "1 + (-1 + x)^(-1) - Sqrt[x^(-1)] - Sqrt[x^(-1)]/(-1 + x)");
+    ap_rad_case("Apart[x^2/(1 + Sqrt[1 + x^2])]",
+                "-1 + Sqrt[1 + x^2]");
+    ap_rad_case("Apart[x^2/(1 + Sqrt[1 + x^2]), x]",
+                "-1 + Sqrt[1 + x^2]");
+    ap_rad_case("Apart[1/(1 + Sqrt[1 + E^x])]",
+                "-E^(-x) + Sqrt[1 + E^x]/E^x");
+    ap_rad_case("Apart[1/(1 + Sqrt[1 + Sin[x]])]",
+                "-Csc[x] + Csc[x]*Sqrt[1 + Sin[x]]");
+    ap_rad_case("Apart[1/(1 + Sqrt[1 + x^2] + Sqrt[1 - x^2])]",
+                "-(-3 + 4*x^4)^(-1) - Sqrt[1 - x^2]/(-3 + 4*x^4) - (2*x^2*Sqrt[1 - x^2])/(-3 + 4*x^4) - Sqrt[1 + x^2]/(-3 + 4*x^4) + (2*x^2*Sqrt[1 + x^2])/(-3 + 4*x^4) + (2*Sqrt[1 - x^2]*Sqrt[1 + x^2])/(-3 + 4*x^4)");
+    ap_rad_case("Apart[1/(1 + Sqrt[1 + x] + x)]",
+                "x^(-1) + 1/Sqrt[1 + x] - Sqrt[1 + x]/x");
+    ap_rad_case("Apart[1/(1 + 2 (1 + x)^(1/3) + (1 + x)^(2/3))]",
+                "3/(2 + x)^2 - (3*(1 + x)^(1/3))/(2 + x)^2 + (3*(1 + x)^(2/3))/(2 + x)^2 - 2/(2 + x) + (1 + x)^(1/3)/(2 + x)");
+    ap_rad_case("Apart[1/(Sqrt[1 + x] (2 + x))]",
+                "1/Sqrt[1 + x] - Sqrt[1 + x]/(2 + x)");
+    ap_rad_case("Apart[1/(2 + Sqrt[3 + x])^3]",
+                "-32/(-1 + x)^3 - 6/(-1 + x)^2 + (16*Sqrt[3 + x])/(-1 + x)^3 + Sqrt[3 + x]/(-1 + x)^2");
+    ap_rad_case("Apart[1/(a + b (c + d x)^(1/3))]",
+                "a^2/(a^3 + b^3*c + b^3*d*x) - (a*b*(c + d*x)^(1/3))/(a^3 + b^3*c + b^3*d*x) + (b^2*(c + d*x)^(2/3))/(a^3 + b^3*c + b^3*d*x)");
+    ap_rad_case("Apart[1/(Sqrt[x - 1] Sqrt[x + 1] + x)]",
+                "x - Sqrt[-1 + x]*Sqrt[1 + x]");
+    ap_rad_case("Apart[1/(1 + Sqrt[1 + x])^2]",
+                "2/x^2 + x^(-1) - (2*Sqrt[1 + x])/x^2");
+    ap_rad_case("Apart[(1 + Sqrt[1 + x])/(1 - Sqrt[1 + x])]",
+                "-1 - 2/x - (2*Sqrt[1 + x])/x");
+    ap_rad_case("Apart[1/(1 + Sqrt[1 + x^2]^3)]",
+                "-1/3*1/x^2 + Sqrt[1 + x^2]/(3*x^2) - (x^2*Sqrt[1 + x^2])/(3*(3 + 3*x^2 + x^4)) + (3 + x^2)/(3*(3 + 3*x^2 + x^4))");
+    ap_rad_case("Apart[1/((1 + x^2)^(3/2) (1 + x))]",
+                "1/(2*(1 + x^2)^(3/2)) - x/(2*(1 + x^2)^(3/2)) + 1/(4*Sqrt[1 + x^2]) - x/(4*Sqrt[1 + x^2]) + Sqrt[1 + x^2]/(4*(1 + x))");
+    ap_rad_case("Apart[1/(x Sqrt[1 + x^2])]",
+                "-(x/Sqrt[1 + x^2]) + Sqrt[1 + x^2]/x");
+    ap_rad_case("Apart[1/(x^2 Sqrt[1 + x^2])]",
+                "-(1/Sqrt[1 + x^2]) + Sqrt[1 + x^2]/x^2");
+    ap_rad_case("Apart[1/(Sqrt[1 + x] Sqrt[1 - x])]",
+                "Sqrt[1 - x]/(2*Sqrt[1 + x]) - (Sqrt[1 - x]*Sqrt[1 + x])/(2*(-1 + x))");
+    ap_rad_case("Apart[1/(1 + Sqrt[1 + x] Sqrt[1 - x])]",
+                "x^(-2) - (Sqrt[1 - x]*Sqrt[1 + x])/x^2");
+    ap_rad_case("Apart[1/(Sqrt[a + b x] + Sqrt[c + d x])]",
+                "Sqrt[a + b*x]/(a - c + b*x - d*x) - Sqrt[c + d*x]/(a - c + b*x - d*x)");
+    ap_rad_case("Apart[1/(x^2 (a + b Sqrt[c + d x]))]",
+                "a/((a^2 - b^2*c)*x^2) + (a*b^2*d)/((a^2 - b^2*c)^2*x) - (b*Sqrt[c + d*x])/((a^2 - b^2*c)*x^2) - (b^3*d*Sqrt[c + d*x])/((a^2 - b^2*c)^2*x) - (a*b^4*d^2)/((a^2 - b^2*c)^2*(-a^2 + b^2*c + b^2*d*x)) + (b^5*d^2*Sqrt[c + d*x])/((a^2 - b^2*c)^2*(-a^2 + b^2*c + b^2*d*x))");
+    ap_rad_case("Apart[1/(x + Sqrt[x + 1] + Sqrt[x - 1])]",
+                "(-2*Sqrt[-1 + x])/(4 - 4*x^3 + x^4) - (Sqrt[-1 + x]*x^2)/(4 - 4*x^3 + x^4) + (2*Sqrt[1 + x])/(4 - 4*x^3 + x^4) + (2*Sqrt[-1 + x]*x*Sqrt[1 + x])/(4 - 4*x^3 + x^4) - (x^2*Sqrt[1 + x])/(4 - 4*x^3 + x^4) + (-2*x^2 + x^3)/(4 - 4*x^3 + x^4)");
+    ap_rad_case("Apart[1/(1 + Sqrt[1 + Sqrt[1 + x]])]",
+                "-(1/Sqrt[1 + x]) + Sqrt[1 + Sqrt[1 + x]]/Sqrt[1 + x]");
+    ap_rad_case("Apart[1/(1 + (1 + x)^(1/5))]",
+                "(2 + x)^(-1) - (1 + x)^(1/5)/(2 + x) + (1 + x)^(2/5)/(2 + x) - (1 + x)^(3/5)/(2 + x) + (1 + x)^(4/5)/(2 + x)");
+    /* left alone, as in the reference: the norm vanishes (x + Sqrt[x^2]),
+     * the radicand is a bare kernel (Sin[x]) or a number (Sqrt[2]) */
+    assert_eval_eq("Apart[1/(x + Sqrt[x^2])]", "1/(x + Sqrt[x^2])", 0);
+    assert_eval_eq("Apart[1/(1 + Sqrt[Sin[x]])]", "1/(1 + Sqrt[Sin[x]])", 0);
+    assert_eval_eq("Apart[1/(1 + Sqrt[Log[x]]), x]", "1/(1 + Sqrt[Log[x]])", 0);
+    assert_eval_eq("Apart[1/(x + Sqrt[2]), x]", "1/(Sqrt[2] + x)", 0);
+    assert_eval_eq("Apart[(1 + x^2)^(-3/2), x]", "1/(1 + x^2)^(3/2)", 0);
+    /* a radical in the numerator only keeps the existing path */
+    assert_eval_eq("ToString[Apart[Sqrt[1 + x^2]/(x^2 - 1), x], InputForm]",
+                   "\"Sqrt[1 + x^2]/(2*(-1 + x)) - Sqrt[1 + x^2]/(2*(1 + x))\"", 0);
+    /* deliberate deviation: a radical constant in x stays a coefficient of
+     * Apart[e, x] (the reference rationalises it too) */
+    assert_eval_eq("Apart[1/((x - Sqrt[1 + a]) (x + 2)), x]",
+                   "1/((-2 - Sqrt[1 + a]) (2 + x)) + 1/((2 + Sqrt[1 + a]) (-Sqrt[1 + a] + x))", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -254,6 +406,7 @@ int main(void) {
     TEST(test_apart_radical_of_variable);
     TEST(test_apart_variable_free_denominator);
     TEST(test_apart_cyclotomic_binomial);
+    TEST(test_apart_rationalise_radical_denominator);
     printf("All parfrac tests passed!\n");
     return 0;
 }
