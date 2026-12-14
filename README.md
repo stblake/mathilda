@@ -107,7 +107,6 @@ newest release.
 |---|---|---|
 | Linux x86_64 (glibc 2.35+) | [mathilda-linux-x86_64.tar.gz](https://github.com/stblake/mathilda/releases/latest/download/mathilda-linux-x86_64.tar.gz) | [AppImage](https://github.com/stblake/mathilda/releases/latest/download/mathilda-linux-x86_64.AppImage) |
 | macOS Apple silicon | [mathilda-macos-arm64.tar.gz](https://github.com/stblake/mathilda/releases/latest/download/mathilda-macos-arm64.tar.gz) | [.pkg](https://github.com/stblake/mathilda/releases/latest/download/mathilda-macos-arm64.pkg) |
-| macOS Intel | [mathilda-macos-x86_64.tar.gz](https://github.com/stblake/mathilda/releases/latest/download/mathilda-macos-x86_64.tar.gz) | [.pkg](https://github.com/stblake/mathilda/releases/latest/download/mathilda-macos-x86_64.pkg) |
 | Windows x86_64 | [mathilda-windows-x86_64.zip](https://github.com/stblake/mathilda/releases/latest/download/mathilda-windows-x86_64.zip) | [setup.exe](https://github.com/stblake/mathilda/releases/latest/download/mathilda-windows-x86_64-setup.exe) |
 | The Mathilda Book (PDF) | [TheMathildaBook.pdf](https://github.com/stblake/mathilda/releases/latest/download/TheMathildaBook.pdf) | |
 
@@ -117,8 +116,10 @@ The **Mathilda Notebook** desktop app, with the same kernel built in:
 |---|---|
 | Linux x86_64 | [AppImage](https://github.com/stblake/mathilda/releases/latest/download/mathilda-notebook-linux-x86_64.AppImage) · [.deb](https://github.com/stblake/mathilda/releases/latest/download/mathilda-notebook-linux-x86_64.deb) |
 | macOS Apple silicon | [mathilda-notebook-macos-arm64.dmg](https://github.com/stblake/mathilda/releases/latest/download/mathilda-notebook-macos-arm64.dmg) |
-| macOS Intel | [mathilda-notebook-macos-x86_64.dmg](https://github.com/stblake/mathilda/releases/latest/download/mathilda-notebook-macos-x86_64.dmg) |
 | Windows x86_64 | [setup.exe](https://github.com/stblake/mathilda/releases/latest/download/mathilda-notebook-windows-x86_64-setup.exe) |
+
+Intel Macs are not covered by the prebuilt releases (Homebrew no longer
+ships Intel macOS bottles); build from source as below.
 
 Checksums are in [SHA256SUMS.txt](https://github.com/stblake/mathilda/releases/latest/download/SHA256SUMS.txt).
 To run:

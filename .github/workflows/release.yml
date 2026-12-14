@@ -16,14 +16,13 @@ name: Release (prebuilt binaries)
 # Assets:
 #   mathilda-linux-x86_64.tar.gz      mathilda-linux-x86_64.AppImage
 #   mathilda-macos-arm64.tar.gz       mathilda-macos-arm64.pkg
-#   mathilda-macos-x86_64.tar.gz      mathilda-macos-x86_64.pkg
 #   mathilda-windows-x86_64.zip       mathilda-windows-x86_64-setup.exe
 #   TheMathildaBook.pdf               SHA256SUMS.txt
 #
 # and the Mathilda Notebook app (frontend/, tools/package/notebook.sh) around
 # each platform's kernel bundle:
 #   mathilda-notebook-linux-x86_64.AppImage   mathilda-notebook-linux-x86_64.deb
-#   mathilda-notebook-macos-arm64.dmg         mathilda-notebook-macos-x86_64.dmg
+#   mathilda-notebook-macos-arm64.dmg
 #   mathilda-notebook-windows-x86_64-setup.exe
 #
 # Every package names the libraries it must carry (SMOKE_EXPECT, checked
@@ -308,7 +307,10 @@ jobs:
   # macOS: Homebrew GCC and libraries, bundled into lib/ with rewritten load
   # paths and ad-hoc signatures. macos-13 and macos-14 have been retired
   # (macos-14 now fails with "configuration ... is not supported"); macos-15 is
-  # the arm64 image and macos-15-intel the x86_64 one. A bundle runs on
+  # the arm64 image. Intel macOS (macos-15-intel) was dropped on 2026-12-15:
+  # Homebrew no longer ships x86_64 macOS bottles, so the leg built 17
+  # formulae, gcc among them, from source and timed out at 90 minutes on
+  # every run. A bundle runs on
   # the macOS version of its runner and newer, since that is what the Homebrew
   # bottles it carries were built for.
   macos:
@@ -319,8 +321,6 @@ jobs:
         include:
           - runner: macos-15
             arch: arm64
-          - runner: macos-15-intel
-            arch: x86_64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     env:
@@ -590,9 +590,6 @@ jobs:
           - runner: macos-15
             platform: macos-arm64
             expect: MPFR FLINT ECM Accelerate SuiteSparse ARPACK FFTW PCRE2 Readline
-          - runner: macos-15-intel
-            platform: macos-x86_64
-            expect: MPFR FLINT ECM Accelerate SuiteSparse ARPACK FFTW PCRE2 Readline
           - runner: windows-latest
             platform: windows-x86_64
             expect: MPFR FLINT ECM LAPACK SuiteSparse ARPACK FFTW PCRE2
@@ -795,10 +792,9 @@ jobs:
         run: |
           expected="mathilda-linux-x86_64.tar.gz mathilda-linux-x86_64.AppImage
                     mathilda-macos-arm64.tar.gz mathilda-macos-arm64.pkg
-                    mathilda-macos-x86_64.tar.gz mathilda-macos-x86_64.pkg
                     mathilda-windows-x86_64.zip mathilda-windows-x86_64-setup.exe
                     mathilda-notebook-linux-x86_64.AppImage mathilda-notebook-linux-x86_64.deb
-                    mathilda-notebook-macos-arm64.dmg mathilda-notebook-macos-x86_64.dmg
+                    mathilda-notebook-macos-arm64.dmg
                     mathilda-notebook-windows-x86_64-setup.exe
                     TheMathildaBook.pdf"
           for f in $expected; do
@@ -814,7 +810,6 @@ jobs:
             echo "|---|---|---|"
             echo "| Linux x86_64 (glibc 2.35+) | \`mathilda-linux-x86_64.tar.gz\` | \`mathilda-linux-x86_64.AppImage\` |"
             echo "| macOS Apple silicon (15+) | \`mathilda-macos-arm64.tar.gz\` | \`mathilda-macos-arm64.pkg\` |"
-            echo "| macOS Intel (15+) | \`mathilda-macos-x86_64.tar.gz\` | \`mathilda-macos-x86_64.pkg\` |"
             echo "| Windows x86_64 | \`mathilda-windows-x86_64.zip\` | \`mathilda-windows-x86_64-setup.exe\` |"
             echo
             echo "**Mathilda Notebook**, the desktop notebook app, with the same kernel built in:"
@@ -823,7 +818,6 @@ jobs:
             echo "|---|---|"
             echo "| Linux x86_64 | \`mathilda-notebook-linux-x86_64.AppImage\`, \`mathilda-notebook-linux-x86_64.deb\` |"
             echo "| macOS Apple silicon | \`mathilda-notebook-macos-arm64.dmg\` |"
-            echo "| macOS Intel | \`mathilda-notebook-macos-x86_64.dmg\` |"
             echo "| Windows x86_64 | \`mathilda-notebook-windows-x86_64-setup.exe\` |"
             echo
             echo "Every package includes The Mathilda Book (\`TheMathildaBook.pdf\`, also attached on its own)."

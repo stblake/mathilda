@@ -271,8 +271,12 @@ installers, and `notebook.sh` builds the notebook app.
 |---|---|---|---|
 | Linux x86_64 | Ubuntu 22.04 (runs on glibc 2.35+) | `mathilda-linux-x86_64.tar.gz` | `mathilda-linux-x86_64.AppImage` |
 | macOS arm64 | macOS 15 (runs on 15+) | `mathilda-macos-arm64.tar.gz` | `mathilda-macos-arm64.pkg` |
-| macOS x86_64 | macOS 15 Intel (runs on 15+) | `mathilda-macos-x86_64.tar.gz` | `mathilda-macos-x86_64.pkg` |
 | Windows x86_64 | MSYS2 UCRT64 | `mathilda-windows-x86_64.zip` | `mathilda-windows-x86_64-setup.exe` |
+
+Intel macOS was dropped from the release on 2026-12-15: Homebrew no longer
+ships x86_64 macOS bottles, so the `macos-15-intel` leg built 17 formulae (gcc
+among them) from source and timed out on every run. Intel Macs build from
+source.
 
 Every archive unpacks to one `mathilda/` directory with the same layout `make
 install` creates, so the module lookup (see [How the binary finds its modules](#how-the-binary-finds-its-modules)) finds `share/` with no environment
