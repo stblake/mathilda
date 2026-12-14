@@ -164,29 +164,15 @@ static void test_length_mismatch(void) {
     assert_eval_eq("{a, b}", "{7, 8}", 0);
 }
 
-/* Literal-integer LHS element: {1, a} = {1, 2} -- the prior code would
- * silently return {1, 2} and leave a unbound. Post-fix, the destructuring
- * reports failure, so the Set expression is returned unevaluated (or, at
- * minimum, 'a' does NOT get set to 2 via the literal path).
- *
- * We assert only the observable invariant: that `a` was not assigned to.
- */
-static void test_literal_lhs_element_does_not_pretend_success(void) {
+/* Literal-integer LHS element: {1, a} = {1, 2}.  Each element is assigned
+ * on its own, as in the reference: the literal is Set::setraw and a is still
+ * bound; the value of the Set is the right side. */
+static void test_literal_lhs_element_reports_and_others_assign(void) {
     const char* syms[] = {"a"};
     clear_symbols(syms, 1);
 
-    Expr* parsed = parse_expression("{1, a} = {1, 2}");
-    Expr* evaluated = evaluate(parsed);
-    expr_free(parsed);
-    expr_free(evaluated);
-
-    /* Because the literal 1-vs-1 child recursion fails, the whole
-     * destructuring is now treated as a failure and 'a' is untouched.
-     * (Mathematica's own behavior here is to emit an error and leave a
-     * unbound; we accept "a stays symbolic" as the correct outcome.) */
-    char* s = eval_to_string("a");
-    ASSERT_STR_EQ(s, "a");
-    free(s);
+    assert_eval_eq("{1, a} = {1, 2}", "{1, 2}", 0);
+    assert_eval_eq("a", "2", 0);
 }
 
 /* Destructuring must not leak or corrupt when assigning in a loop (smoke
@@ -308,15 +294,14 @@ static void test_packed_length_mismatch(void) {
     assert_eval_eq("{a, b}", "{7, 8}", 0);
 }
 
-/* A literal on the LHS fails the pre-flight even with a packed RHS, so nothing
- * is bound (no partial assignment past the failure). */
+/* A literal on the LHS is refused on its own with a packed RHS too; the other
+ * elements are bound from the array (reference: a = 1, c = 3, d = 4). */
 static void test_packed_literal_lhs(void) {
     const char* syms[] = {"a", "c", "d"};
     clear_symbols(syms, 3);
 
-    eval_and_discard("{a, 7, c, d} = Range[4]");
-    assert_eval_eq("a", "a", 0);
-    assert_eval_eq("c", "c", 0);
+    assert_eval_eq("{a, 7, c, d} = Range[4]", "{1, 2, 3, 4}", 0);
+    assert_eval_eq("{a, c, d}", "{1, 3, 4}", 0);
 }
 
 /* A nested-List LHS deeper than the packed array's rank is not an assignable
@@ -400,6 +385,79 @@ static void test_thread_literal_lhs(void) {
 
     eval_and_discard("{a, 7} = 5");
     assert_eval_eq("a", "a", 0);
+}
+
+/* ------------------------------------------------------------------------
+ * A List left side is a list of independent assignments (reference
+ * semantics): a refused element reports its own message and the others are
+ * still assigned; a shape mismatch assigns nothing at its own level but the
+ * levels around it are assigned.  SetDelayed answers a list of the same shape,
+ * Null per element assigned and $Failed per element refused.
+ * --------------------------------------------------------------------------- */
+
+static void test_refused_element_others_assigned(void) {
+    const char* syms[] = {"a", "b", "c", "h", "m", "u"};
+    clear_symbols(syms, 6);
+
+    eval_and_discard("Protect[b]");
+    assert_eval_eq("{a, b, c} = {1, 2, 3}", "{1, 2, 3}", 0);
+    eval_and_discard("Unprotect[b]");
+    assert_eval_eq("{a, b, c}", "{1, b, 3}", 0);
+
+    clear_symbols(syms, 6);
+    assert_eval_eq("{a, Sin, c} := {1, 2, 3}", "{Null, $Failed, Null}", 0);
+    assert_eval_eq("{a, c}", "{1, 3}", 0);
+
+    clear_symbols(syms, 6);
+    assert_eval_eq("{a, h[1], 3, b} = {1, 2, 3, 4}", "{1, 2, 3, 4}", 0);
+    assert_eval_eq("{a, h[1], b}", "{1, 2, 4}", 0);
+    clear_symbols(syms, 6);
+    assert_eval_eq("{a, h[1], 3, b} := {1, 2, 3, 4}", "{Null, Null, $Failed, Null}", 0);
+    assert_eval_eq("{a, h[1], b}", "{1, 2, 4}", 0);
+
+    /* a part that does not exist, and a part of a symbol with no value */
+    clear_symbols(syms, 6);
+    eval_and_discard("m = {1, 2}");
+    assert_eval_eq("{a, m[[5]], b} = {1, 2, 3}", "{1, 2, 3}", 0);
+    assert_eval_eq("{a, m, b}", "{1, {1, 2}, 3}", 0);
+    clear_symbols(syms, 6);
+    assert_eval_eq("{a, u[[1]]} = {1, 2}", "{1, 2}", 0);
+    assert_eval_eq("a", "1", 0);
+}
+
+static void test_nested_shape_mismatch_binds_outer_level(void) {
+    const char* syms[] = {"a", "b", "c", "d"};
+    clear_symbols(syms, 4);
+
+    assert_eval_eq("{a, {b, c}} = {1, {2}}", "{1, {2}}", 0);
+    assert_eval_eq("{a, b, c}", "{1, b, c}", 0);
+
+    clear_symbols(syms, 4);
+    eval_and_discard("{a, {b, c}, d} = {1, {2}, 4}");
+    assert_eval_eq("{a, b, c, d}", "{1, b, c, 4}", 0);
+
+    clear_symbols(syms, 4);
+    assert_eval_eq("{a, {b, c}} := {1, {2}}", "{Null, $Failed}", 0);
+    assert_eval_eq("{a, b}", "{1, b}", 0);
+}
+
+static void test_delayed_list_value(void) {
+    const char* syms[] = {"a", "b", "c", "f", "g", "x"};
+    clear_symbols(syms, 6);
+
+    assert_eval_eq("{f[x_], g[x_]} := {x, x^2}", "{Null, Null}", 0);
+    assert_eval_eq("{f[3], g[3]}", "{3, 9}", 0);
+    /* a second definition replaces the first rule */
+    eval_and_discard("{f[x_], g[x_]} := {2 x, x^3}");
+    assert_eval_eq("{f[3], g[3]}", "{6, 27}", 0);
+
+    assert_eval_eq("{{a, b}, c} := {{1, 2}, 3}", "{{Null, Null}, Null}", 0);
+    assert_eval_eq("{a, b, c}", "{1, 2, 3}", 0);
+
+    /* a top-level mismatch is still SetDelayed::shape and $Failed */
+    clear_symbols(syms, 6);
+    assert_eval_eq("{a, b} := {1, 2, 3}", "$Failed", 0);
+    assert_eval_eq("{a, b}", "{a, b}", 0);
 }
 
 /* ------------------------------------------------------------------------
@@ -541,7 +599,7 @@ int main(void) {
     TEST(test_downvalue_destructuring);
     TEST(test_pattern_downvalue_destructuring);
     TEST(test_length_mismatch);
-    TEST(test_literal_lhs_element_does_not_pretend_success);
+    TEST(test_literal_lhs_element_reports_and_others_assign);
     TEST(test_repeated_reassignment_smoke);
 
     /* Packed-array RHS destructuring (automatic-packing regression). */
@@ -562,6 +620,11 @@ int main(void) {
     TEST(test_thread_nested);
     TEST(test_thread_no_list_corruption);
     TEST(test_thread_literal_lhs);
+
+    /* Independent element assignment and SetDelayed's list value. */
+    TEST(test_refused_element_others_assigned);
+    TEST(test_nested_shape_mismatch_binds_outer_level);
+    TEST(test_delayed_list_value);
 
     /* Issue #155: compound elements of a List left side. */
     TEST(test_issue155_indexed_reassignment);

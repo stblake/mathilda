@@ -35,9 +35,15 @@
   `Set::shape` ("Lists {a, b} and {1} are not the same shape.") and nothing is
   assigned; the value of the `Set` is the evaluated right side, and of a
   `SetDelayed`, `$Failed` (v0.6144; it previously stayed unevaluated in
-  silence). A mismatch nested inside a List is reported the same way. Here the
-  reference still binds the siblings matched before the mismatch; Mathilda binds
-  none of them.
+  silence).
+- **Each element is an assignment of its own**, as in the reference. A refused
+  element reports its own message (`Set::setraw`, `Set::wrsym`, `Set::partw`,
+  `Set::noval`) and the others are still assigned: `{h[1], 3} = {5, 6}` sets
+  `h[1]`. A shape mismatch nested inside the List assigns nothing at its own
+  level, but the levels around it are assigned: `{a, {b, c}} = {1, {2}}` binds
+  `a`. The value of a `SetDelayed` with a List left side is a list of the same
+  shape, `Null` for each target assigned and `$Failed` for each refused:
+  `{a, Sin, c} := {1, 2, 3}` is `{Null, $Failed, Null}`.
 - **Protected targets.** Assigning to a protected symbol is `Set::wrsym`
   ("Symbol Pi is Protected."); a rule for a protected tag is `Set::write`
   ("Tag Sin in Sin[x] is Protected."), as in the reference. The value of the

@@ -2210,74 +2210,6 @@ static const char* assignment_target_symbol(Expr* lhs) {
     return NULL;
 }
 
-/*
- * lhs_matches_nd_shape:
- * Validate a (possibly nested) List LHS against the rectangular shape of a
- * packed array, starting at axis `axis`. A packed array is always a rectangular
- * block of numbers, so the only thing that can be malformed in `{...} = <array>`
- * is the LHS -- which this checks from the shape alone, materialising nothing.
- * A symbol binds the whole remaining sub-array (or scalar); a non-List function
- * head is a DownValue target and is accepted; a List LHS must line up
- * element-for-element with `axis`'s extent and recurse one axis deeper; anything
- * else (a literal on the LHS, or a List deeper than the array's rank) is not an
- * assignable target.
- */
-static bool lhs_matches_nd_shape(const Expr* lhs, const Expr* nd, int axis) {
-    if (!lhs) return false;
-    if (lhs->type == EXPR_SYMBOL) return true;
-    if (lhs->type != EXPR_FUNCTION) return false;
-    if (lhs->data.function.head->type != EXPR_SYMBOL) return false;
-    if (lhs->data.function.head->data.symbol.name != SYM_List) return true;
-    if (axis >= nd->data.ndarray.rank) return false;
-    if ((int64_t)lhs->data.function.arg_count != nd->data.ndarray.dims[axis]) return false;
-    for (size_t i = 0; i < lhs->data.function.arg_count; i++)
-        if (!lhs_matches_nd_shape(lhs->data.function.args[i], nd, axis + 1)) return false;
-    return true;
-}
-
-/*
- * is_assignable_lhs:
- * Validate that `lhs` shaped against `rhs` is a structurally legal target
- * for a Set/SetDelayed, including all destructured sub-elements. Used as a
- * pre-flight check on List destructuring so a malformed element (e.g. a
- * literal integer on the LHS) cannot land partial assignments before being
- * detected by the in-loop failure path.
- */
-static bool is_assignable_lhs(Expr* lhs, Expr* rhs) {
-    if (!lhs) return false;
-    if (lhs->type == EXPR_SYMBOL) return true;
-    if (lhs->type != EXPR_FUNCTION) return false;
-    if (lhs->data.function.head->type != EXPR_SYMBOL) return false;
-    const char* h = lhs->data.function.head->data.symbol.name;
-    if (h != SYM_List) return true; /* downvalue / part / etc. handled in apply_assignment */
-
-    /* A packed-list RHS (an EXPR_NDARRAY presenting as List) destructures like
-     * the List it stands for -- see apply_assignment. Validate the LHS against
-     * the array's rectangular shape without materialising any element. */
-    if (is_packed_list(rhs)) return lhs_matches_nd_shape(lhs, rhs, 0);
-
-    if (rhs->type == EXPR_FUNCTION &&
-        rhs->data.function.head->type == EXPR_SYMBOL &&
-        rhs->data.function.head->data.symbol.name == SYM_List) {
-        /* List RHS: destructure element-wise -- lengths must match. */
-        if (lhs->data.function.arg_count != rhs->data.function.arg_count) return false;
-        for (size_t i = 0; i < lhs->data.function.arg_count; i++) {
-            if (!is_assignable_lhs(lhs->data.function.args[i], rhs->data.function.args[i])) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /* Non-List RHS: Set threads it over the targets ({a, b} = c binds a = c,
-     * b = c), so every element must be assignable against the WHOLE rhs. A
-     * nested List element threads recursively. */
-    for (size_t i = 0; i < lhs->data.function.arg_count; i++) {
-        if (!is_assignable_lhs(lhs->data.function.args[i], rhs)) return false;
-    }
-    return true;
-}
-
 /* `lhs := body /; t1 /; t2` -- the delayed RHS Condition[Condition[body, t1], t2]
  * -- is stored as the pattern Condition[Condition[lhs, t1], t2] with RHS body,
  * so the guards run at match time, innermost first, exactly as the same chain
@@ -2418,34 +2350,97 @@ static bool g_set_shape_error = false;
  * right-hand side (Pi = 3 is 3). */
 static bool g_set_refused = false;
 
-/* Find the first List-vs-List length mismatch in a destructuring target and
- * report it as Set::shape (SetDelayed::shape), naming the innermost pair as the
- * reference does.  Returns true when one was reported.  Unlike the reference,
- * a nested mismatch binds nothing: the pre-flight rejects the whole target, so
- * no sibling is left half-assigned. */
-static bool report_set_shape(Expr* lhs, Expr* rhs, bool is_delayed) {
-    if (!lhs || !rhs || lhs->type != EXPR_FUNCTION || rhs->type != EXPR_FUNCTION ||
-        lhs->data.function.head->type != EXPR_SYMBOL ||
-        rhs->data.function.head->type != EXPR_SYMBOL ||
-        lhs->data.function.head->data.symbol.name != SYM_List ||
-        rhs->data.function.head->data.symbol.name != SYM_List)
-        return false;
-    size_t n = lhs->data.function.arg_count;
-    if (n == rhs->data.function.arg_count) {
-        for (size_t i = 0; i < n; i++)
-            if (report_set_shape(lhs->data.function.args[i],
-                                 rhs->data.function.args[i], is_delayed))
-                return true;
-        return false;
+static bool apply_assignment(Expr* lhs, Expr* rhs, bool is_delayed);
+
+/* A left side that can carry no definition: a raw object (3 = 4, "a" := 1) is
+ * ::setraw, and a part assignment to a symbol with no value (undef[[1]] = 2)
+ * is ::noval (audit Set#3, Set#4, SetDelayed#2).  `lhs` is the left side as
+ * written, `target` the one built from it.  Returns true when one was
+ * reported. */
+static bool report_unassignable(bool is_delayed, Expr* lhs, Expr* target) {
+    const char* sh = is_delayed ? "SetDelayed" : "Set";
+    if ((lhs->type != EXPR_SYMBOL && lhs->type != EXPR_FUNCTION) ||
+        expr_is_number_atom(lhs)) {
+        char* ls = expr_to_string_outputform(lhs);
+        mth_message(sh, "setraw", "Cannot assign to raw object %s.", ls ? ls : "");
+        free(ls);
+        return true;
     }
-    char* ls = expr_to_string(lhs);
-    char* rs = expr_to_string(rhs);
-    mth_message(is_delayed ? "SetDelayed" : "Set", "shape",
-                "Lists %s and %s are not the same shape.",
-                ls ? ls : "", rs ? rs : "");
-    free(ls); free(rs);
-    g_set_shape_error = true;
-    return true;
+    if (head_is(target, SYM_Part) && target->data.function.arg_count >= 2 &&
+        target->data.function.args[0]->type == EXPR_SYMBOL &&
+        !symtab_get_own_values(target->data.function.args[0]->data.symbol.name)) {
+        mth_message(sh, "noval",
+                    "Symbol %s in part assignment does not have an immediate value.",
+                    target->data.function.args[0]->data.symbol.name);
+        return true;
+    }
+    return false;
+}
+
+/* {t1, ..., tn} = {v1, ..., vn} (and :=), with every ti already built as a
+ * target (build_assignment_target_ex).  As in the reference, a List left side
+ * is a list of independent assignments: each ti = vi is made exactly as it
+ * would be alone, a nested List recursing.  A target that refuses (Protected,
+ * a raw object, a part of a symbol with no value) reports its own message and
+ * the others are still assigned -- {a, b, c} = {1, 2, 3} with b Protected
+ * binds a and c.  A level whose right side is not a List of the same length
+ * is Set::shape and assigns nothing at that level; the levels around it are
+ * still assigned ({a, {b, c}} = {1, {2}} binds a).  A non-List right side is
+ * threaded: {a, b} = c binds a = c and b = c.
+ *
+ * Returns what SetDelayed answers: a List of the same shape holding Null for
+ * each target assigned and $Failed for each one refused, or $Failed for a
+ * mismatch at this level, which also sets *shape_failed.
+ *
+ * A packed right side (an EXPR_NDARRAY presenting as a List) is split into its
+ * top-level slices, which stay packed, so {xc, yc} = {Range[m], Range[n]} binds
+ * packed vectors without materialising one Expr per element. */
+static Expr* assign_list_targets(Expr* lhs, Expr* rhs, bool is_delayed, bool* shape_failed) {
+    *shape_failed = false;
+    Expr* rhs_ds = rhs;
+    bool own_rhs_ds = false;
+    if (is_packed_list(rhs)) {
+        Expr* sliced = ndarray_unpack_top_level(rhs);
+        if (sliced) { rhs_ds = sliced; own_rhs_ds = true; }
+    }
+    size_t n = lhs->data.function.arg_count;
+    bool rhs_is_list = head_is(rhs_ds, SYM_List);
+    if (rhs_is_list && rhs_ds->data.function.arg_count != n) {
+        char* ls = expr_to_string(lhs);
+        char* rs = expr_to_string(rhs);
+        mth_message(is_delayed ? "SetDelayed" : "Set", "shape",
+                    "Lists %s and %s are not the same shape.", ls ? ls : "", rs ? rs : "");
+        free(ls); free(rs);
+        if (own_rhs_ds) expr_free(rhs_ds);
+        *shape_failed = true;
+        return expr_new_symbol(SYM_DollarFailed);
+    }
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), NULL, n);
+    for (size_t i = 0; i < n; i++) {
+        Expr* t = lhs->data.function.args[i];
+        Expr* v = rhs_is_list ? rhs_ds->data.function.args[i] : rhs_ds;
+        Expr* r;
+        if (head_is(t, SYM_List)) {
+            bool sub_failed = false;
+            r = assign_list_targets(t, v, is_delayed, &sub_failed);
+        } else {
+            /* g_set_refused belongs to the whole assignment; an element's
+             * refusal is recorded in its own slot instead. */
+            bool outer_refused = g_set_refused;
+            g_set_refused = false;
+            bool ok = apply_assignment(t, v, is_delayed);
+            bool refused = g_set_refused;
+            g_set_refused = outer_refused;
+            if (!ok) {
+                report_unassignable(is_delayed, t, t);
+                refused = true;
+            }
+            r = expr_new_symbol(refused ? SYM_DollarFailed : SYM_Null);
+        }
+        out->data.function.args[i] = r;
+    }
+    if (own_rhs_ds) expr_free(rhs_ds);
+    return out;
 }
 
 static bool apply_assignment(Expr* lhs, Expr* rhs, bool is_delayed) {
@@ -2778,62 +2773,14 @@ static bool apply_assignment(Expr* lhs, Expr* rhs, bool is_delayed) {
     } else if (lhs->type == EXPR_FUNCTION &&
                lhs->data.function.head->type == EXPR_SYMBOL &&
                lhs->data.function.head->data.symbol.name == SYM_List) {
-        /* A List LHS is either DESTRUCTURED (a List RHS of matching length,
-         * element for element) or THREADED (any other RHS is broadcast to each
-         * target: {a, b} = c binds a = c, b = c -- Wolfram Set semantics). It
-         * NEVER installs a DownValue on List, so this branch always returns
-         * here rather than falling through below.
-         *
-         * A packed-array RHS is an EXPR_NDARRAY (present_as List), not a List
-         * node. Set is a packed-aware head so a whole-value binding
-         * (x = Range[10^6]) keeps its argument packed; but destructuring is the
-         * one assignment path that reads the RHS *structure*, and the
-         * transparency gate leaves a packed argument intact for an aware head.
-         * So normalise a packed RHS to a List of its top-level slices first --
-         * slices stay packed, so {xc, yc} = {Range[m], Range[n]} binds packed
-         * vectors rather than materialising one Expr per element. */
-        Expr* rhs_ds = rhs;
-        bool own_rhs_ds = false;
-        if (is_packed_list(rhs)) {
-            Expr* sliced = ndarray_unpack_top_level(rhs);
-            if (sliced) { rhs_ds = sliced; own_rhs_ds = true; }
-        }
-
-        bool rhs_is_list = (rhs_ds->type == EXPR_FUNCTION &&
-                            rhs_ds->data.function.head->type == EXPR_SYMBOL &&
-                            rhs_ds->data.function.head->data.symbol.name == SYM_List);
-
-        /* Pre-flight every element so a malformed target (e.g. a literal
-         * integer on the LHS) fails the whole assignment before any sibling is
-         * bound -- partial assignments would otherwise leak past the failure.
-         * In the threaded case each element pairs with the whole rhs; in the
-         * destructured case with the matching rhs element. */
-        bool all_ok = true;
-        size_t n = lhs->data.function.arg_count;
-        if (rhs_is_list && n != rhs_ds->data.function.arg_count) {
-            report_set_shape(lhs, rhs_ds, is_delayed);   /* Set::shape */
-            all_ok = false;
-        } else {
-            for (size_t i = 0; i < n; i++) {
-                Expr* rhs_i = rhs_is_list ? rhs_ds->data.function.args[i] : rhs_ds;
-                if (!is_assignable_lhs(lhs->data.function.args[i], rhs_i)) {
-                    if (!g_set_shape_error)
-                        report_set_shape(lhs->data.function.args[i], rhs_i, is_delayed);
-                    all_ok = false;
-                    break;
-                }
-            }
-            if (all_ok) {
-                for (size_t i = 0; i < n; i++) {
-                    Expr* rhs_i = rhs_is_list ? rhs_ds->data.function.args[i] : rhs_ds;
-                    if (!apply_assignment(lhs->data.function.args[i], rhs_i, is_delayed)) {
-                        all_ok = false;
-                    }
-                }
-            }
-        }
-        if (own_rhs_ds) expr_free(rhs_ds);
-        return all_ok;
+        /* A List left side is a list of independent assignments (see
+         * assign_list_targets; the Set primitive calls it directly, for the
+         * value SetDelayed answers).  It never installs a DownValue on List.
+         * A shape mismatch at the top level is the caller's Set::shape case. */
+        bool shape_failed = false;
+        expr_free(assign_list_targets(lhs, rhs, is_delayed, &shape_failed));
+        if (shape_failed) g_set_shape_error = true;
+        return !shape_failed;
     } else if (lhs->type == EXPR_FUNCTION) {
         if (lhs->data.function.head->type == EXPR_SYMBOL && lhs->data.function.head->data.symbol.name == SYM_Part) {
             Expr* expr_part_assign(Expr* lhs, Expr* rhs); // Forward declare or include part.h
@@ -4907,7 +4854,23 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
 
                     g_set_shape_error = false;
                     g_set_refused = false;
-                    if (apply_assignment(target_lhs, rhs, is_delayed)) {
+                    /* A List target is a list of assignments; SetDelayed then
+                     * answers their per-element Null / $Failed list. */
+                    Expr* list_value = NULL;
+                    bool assigned;
+                    if (head_is(target_lhs, SYM_List)) {
+                        bool shape_failed = false;
+                        list_value = assign_list_targets(target_lhs, rhs, is_delayed, &shape_failed);
+                        if (shape_failed) {
+                            expr_free(list_value);
+                            list_value = NULL;
+                            g_set_shape_error = true;
+                        }
+                        assigned = !shape_failed;
+                    } else {
+                        assigned = apply_assignment(target_lhs, rhs, is_delayed);
+                    }
+                    if (assigned) {
                         if (g_set_refused && is_delayed) {
                             /* SetDelayed::write / ::wrsym reported */
                             g_set_refused = false;
@@ -4939,47 +4902,25 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                                            ((rhs->type == EXPR_FUNCTION &&
                                              eval_node_reusable(rhs)) ||
                                             !eval_mentions_symbols_of(rhs, target_lhs));
-                        Expr* ret = is_delayed ? expr_new_symbol(SYM_Null)
+                        Expr* ret = is_delayed ? (list_value ? list_value : expr_new_symbol(SYM_Null))
                                   : final_value ? expr_copy(rhs) : evaluate(rhs);
+                        if (list_value && !is_delayed) expr_free(list_value);
                         if (free_target) expr_free(target_lhs);
                         expr_free(res);
                         *changed = true; /* Set/SetDelayed installed a rule */
                         if (final_value) g_step_settled_depth = eval_recursion_depth;
                         return ret;
                     }
-                    /* A left side that can carry no definition: a raw object
-                     * (3 = 4, "a" := 1) is ::setraw, and a part assignment to a
-                     * symbol with no value (undef[[1]] = 2) is ::noval.  The
-                     * value is the right side, $Failed for SetDelayed (audit
-                     * Set#3, Set#4, SetDelayed#2). */
-                    {
-                        const char* sh = is_delayed ? "SetDelayed" : "Set";
-                        bool refused = false;
-                        if ((lhs->type != EXPR_SYMBOL && lhs->type != EXPR_FUNCTION) ||
-                            expr_is_number_atom(lhs)) {
-                            char* ls = expr_to_string_outputform(lhs);
-                            mth_message(sh, "setraw", "Cannot assign to raw object %s.",
-                                        ls ? ls : "");
-                            free(ls);
-                            refused = true;
-                        } else if (head_is(target_lhs, SYM_Part) &&
-                                   target_lhs->data.function.arg_count >= 2 &&
-                                   target_lhs->data.function.args[0]->type == EXPR_SYMBOL &&
-                                   !symtab_get_own_values(
-                                       target_lhs->data.function.args[0]->data.symbol.name)) {
-                            mth_message(sh, "noval",
-                                        "Symbol %s in part assignment does not have an immediate value.",
-                                        target_lhs->data.function.args[0]->data.symbol.name);
-                            refused = true;
-                        }
-                        if (refused) {
-                            if (free_target) expr_free(target_lhs);
-                            Expr* ret = is_delayed ? expr_new_symbol(SYM_DollarFailed)
-                                                   : expr_copy(rhs);
-                            expr_free(res);
-                            *changed = true;
-                            return ret;
-                        }
+                    /* A left side that can carry no definition (::setraw,
+                     * ::noval): the value is the right side, $Failed for
+                     * SetDelayed. */
+                    if (report_unassignable(is_delayed, lhs, target_lhs)) {
+                        if (free_target) expr_free(target_lhs);
+                        Expr* ret = is_delayed ? expr_new_symbol(SYM_DollarFailed)
+                                               : expr_copy(rhs);
+                        expr_free(res);
+                        *changed = true;
+                        return ret;
                     }
                     if (free_target) expr_free(target_lhs);
                     if (g_set_shape_error) {
