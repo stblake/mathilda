@@ -17,12 +17,14 @@ static void test_series_huge_order(void) {
 }
 
 /* SeriesData#1 (high): a one-argument numeric function of a SeriesData
- * composes (only Power/Exp did). Expected values are the Taylor series. */
+ * composes (only Power/Exp did). Expected values are the reference's: the
+ * O-term is what the argument's accuracy determines (Cos[x + O[x]^4] is known
+ * to O[x]^5, since the first correction is -Sin[x] O[x]^4). */
 static void test_seriesdata_function_composition(void) {
     audit_true("SeriesData#1",
                "Sin[Series[x, {x, 0, 3}]] === SeriesData[x, 0, {1, 0, -1/6}, 1, 4, 1]");
     audit_true("SeriesData#1",
-               "Cos[Series[x, {x, 0, 3}]] === SeriesData[x, 0, {1, 0, -1/2, 0}, 0, 4, 1]");
+               "Cos[Series[x, {x, 0, 3}]] === SeriesData[x, 0, {1, 0, -1/2, 0, 1/24}, 0, 5, 1]");
     audit_true("SeriesData#1",
                "Log[Series[1 + x, {x, 0, 3}]] === SeriesData[x, 0, {1, -1/2, 1/3}, 1, 4, 1]");
     audit_true("SeriesData#1",
@@ -38,19 +40,20 @@ static void test_seriesdata_function_composition(void) {
 /* SeriesData#2 (high): Exp of a series u with nmin not dividing the order took
  * floor(order/nmin) kernel terms, one short: Exp[x^2 + O[x]^3] lost its x^2,
  * and so did base^x = Exp[x Log[base]]. (1+x)^x = Exp[x^2 - x^3/2 + x^4/3 ...]
- * = 1 + x^2 - x^3/2 + 5/6 x^4 + O[x]^5. */
+ * = 1 + x^2 - x^3/2 + 5/6 x^4 + O[x]^5.  The O-term is the reference's: x Log[1 + x
+ * + O[x]^n] is known to O[x]^(n+1), one past the operands. */
 static void test_seriesdata_exp_kernel_terms(void) {
     audit_true("SeriesData#2",
-               "SeriesData[x, 0, {1, 1, 0}, 0, 3, 1]^x === SeriesData[x, 0, {1, 0, 1}, 0, 3, 1]");
+               "SeriesData[x, 0, {1, 1, 0}, 0, 3, 1]^x === SeriesData[x, 0, {1, 0, 1, -1/2}, 0, 4, 1]");
     audit_true("SeriesData#2",
-               "SeriesData[x, 0, {1, 1, 0}, 0, 3, 1]^x === Series[(1 + x)^x, {x, 0, 2}]");
+               "SeriesData[x, 0, {1, 1, 0}, 0, 3, 1]^x - Series[(1 + x)^x, {x, 0, 3}] === SeriesData[x, 0, {}, 4, 4, 1]");
     audit_true("SeriesData#2",
                "SeriesData[x, 0, {1, 1, 0, 0, 0}, 0, 5, 1]^x === "
-               "SeriesData[x, 0, {1, 0, 1, -1/2, 5/6}, 0, 5, 1]");
+               "SeriesData[x, 0, {1, 0, 1, -1/2, 5/6, -3/4}, 0, 6, 1]");
     audit_true("SeriesData#2",
                "Exp[SeriesData[x, 0, {1}, 2, 3, 1]] === SeriesData[x, 0, {1, 0, 1}, 0, 3, 1]");
     audit_true("SeriesData#2",
-               "SeriesData[x, 0, {1, 1, 0, 0}, 0, 4, 1]^x === SeriesData[x, 0, {1, 0, 1, -1/2}, 0, 4, 1]");
+               "SeriesData[x, 0, {1, 1, 0, 0}, 0, 4, 1]^x === SeriesData[x, 0, {1, 0, 1, -1/2, 5/6}, 0, 5, 1]");
 }
 
 /* ================================================================== */

@@ -261,9 +261,9 @@ void test_besseli_series_infinity() {
      * with a_k sqrt(1/(2pi)) coefficients (n = 0 here, so E^{I n Pi} = 1). */
     /* the constant I is absorbed into the series' coefficients: the series
      * carries implicit trailing zeros, which its arithmetic now accepts
-     * (audit SeriesData#3) */
+     * (audit SeriesData#3); the E^-x term sorts first, as in the reference */
     assert_eval_eq("Series[BesselI[0, x], {x, Infinity, 2}]",
-        "E^x (Sqrt[1/x]/Sqrt[2 Pi] + (1/x)^(3/2)/(8 Sqrt[2 Pi]) + O[1/x]^(5/2)) + ((I Sqrt[1/x])/Sqrt[2 Pi] + ((-1/8*I) (1/x)^(3/2))/Sqrt[2 Pi] + O[1/x]^(5/2))/E^x", 0);
+        "((I Sqrt[1/x])/Sqrt[2 Pi] + ((-1/8*I) (1/x)^(3/2))/Sqrt[2 Pi] + O[1/x]^(5/2))/E^x + E^x (Sqrt[1/x]/Sqrt[2 Pi] + (1/x)^(3/2)/(8 Sqrt[2 Pi]) + O[1/x]^(5/2))", 0);
 }
 
 /* ---- stress --------------------------------------------------------- */

@@ -105,7 +105,7 @@ static void test_expansion_variable_sign(void) {
     assert_fullform("Assuming[x < 0, Series[ExpIntegralEi[x], {x, 0, 2}]]",
         "SeriesData[x, 0, List[Plus[EulerGamma, Log[Times[-1, x]]], 1, Rational[1, 4]], 0, 3, 1]");
     assert_fullform("Block[{$Assumptions = x < 0}, Series[Abs[x], {x, 0, 2}]]",
-        "SeriesData[x, 0, List[0, -1, 0], 0, 3, 1]");
+        "SeriesData[x, 0, List[-1], 1, 3, 1]");
 }
 
 /* Multivariate forwarding: the option reaches the inner-variable recursion. */
@@ -123,9 +123,9 @@ static void test_multivariate_forwarding(void) {
 static void test_abs_sign_at_point(void) {
     setup_full();
     assert_fullform("Series[Abs[x - a], {x, 0, 2}, Assumptions -> a > 0]",
-        "SeriesData[x, 0, List[a, -1, 0], 0, 3, 1]");                      /* a - x */
+        "SeriesData[x, 0, List[a, -1], 0, 3, 1]");                      /* a - x */
     assert_fullform("Series[Abs[x - a], {x, 0, 2}, Assumptions -> a < 0]",
-        "SeriesData[x, 0, List[Times[-1, a], 1, 0], 0, 3, 1]");           /* x - a */
+        "SeriesData[x, 0, List[Times[-1, a], 1], 0, 3, 1]");           /* x - a */
     /* negative control: no assumption => legacy Derivative-of-Abs husk (its
      * value term is Abs[a]: Abs[-a] evaluates, a product's numeric factor
      * coming out of Abs) */
@@ -141,9 +141,9 @@ static void test_abs_sign_at_point(void) {
 static void test_even_order_root_sign(void) {
     setup_full();
     assert_fullform("Series[Sqrt[1 - Cos[x]], {x, 0, 2}, Assumptions -> x > 0]",
-        "SeriesData[x, 0, List[Power[2, Rational[-1, 2]], 0], 1, 3, 1]");       /* x/Sqrt2 */
+        "SeriesData[x, 0, List[Power[2, Rational[-1, 2]]], 1, 3, 1]");       /* x/Sqrt2 */
     assert_fullform("Series[Sqrt[1 - Cos[x]], {x, 0, 2}, Assumptions -> x < 0]",
-        "SeriesData[x, 0, List[Times[-1, Power[2, Rational[-1, 2]]], 0], 1, 3, 1]"); /* -x/Sqrt2 */
+        "SeriesData[x, 0, List[Times[-1, Power[2, Rational[-1, 2]]]], 1, 3, 1]"); /* -x/Sqrt2 */
     assert_fullform("Series[Sqrt[x^4 + a x^2], {x, 0, 3}, Assumptions -> a > 0 && x > 0]",
         "SeriesData[x, 0, List[Power[a, Rational[1, 2]], 0, "
         "Times[Rational[1, 2], Power[a, Rational[-1, 2]]]], 1, 4, 1]");

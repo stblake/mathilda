@@ -320,11 +320,16 @@ static Expr* residue_coeff_once(Expr* expr, Expr* svar, Expr* spt,
 
     if (pole_m) *pole_m = (nmin <= -1) ? -nmin : 0;
 
+    /* The coefficient list is canonical (SeriesData drops trailing zeros), so
+     * the O-term, not the list length, says whether exponent -1 is known: a
+     * known exponent past the last listed coefficient has coefficient 0. */
     int64_t len   = (int64_t)coefs->data.function.arg_count;
+    int64_t nmax  = nmax_e->data.integer;
+    if (len == 0) nmin = nmax;
     int64_t index = -1 - nmin;
-    if (index < 0) { expr_free(sd); *status = 1; return NULL; }  /* analytic */
-    if (index < len) {
-        Expr* r = expr_copy(coefs->data.function.args[index]);
+    if (index < 0 && -1 < nmax) { expr_free(sd); *status = 1; return NULL; }  /* analytic */
+    if (index >= 0 && -1 < nmax) {
+        Expr* r = index < len ? expr_copy(coefs->data.function.args[index]) : expr_new_integer(0);
         expr_free(sd);
         *status = 0;
         return r;

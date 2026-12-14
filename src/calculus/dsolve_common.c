@@ -2104,7 +2104,10 @@ static Expr* ds_singular_condition(const Expr* e, const char* xvar, const Expr* 
             if (num == 0) have0 = true;
             expr_free(cl);
         }
-        if (!have0 && nmin > 0) {
+        /* No t^0 coefficient listed but t^0 below the O-term: it is 0 (the
+         * canonical SeriesData drops leading and trailing zeros). */
+        if (!have0 && ser->data.function.args[4]->type == EXPR_INTEGER &&
+            ser->data.function.args[4]->data.integer > 0) {
             if (n == cap) { cap *= 2; eqs = mth_xrealloc(eqs, sizeof(Expr*) * cap); }
             eqs[n++] = ds_call2(SYM_Equal, expr_new_integer(0), expr_copy((Expr*)v));
         }
