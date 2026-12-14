@@ -2042,6 +2042,7 @@ static Expr* solve_piecewise_via_reduce(const Expr* expr, const Expr* vars, cons
     if (g_solve_piecewise_depth > 0) g_solve_piecewise_depth--;
     Expr* out = head_is(r, SYM_Reduce) ? NULL : reduce_answer_to_rules(r, vars);
     expr_free(r);
+    if (out) out = eval_and_free(expr_new_function(expr_new_symbol(SYM_Sort), &out, 1));
     return out;
 }
 

@@ -432,6 +432,11 @@ static void test_piecewise_heads(void) {
     run_test("Solve[Abs[x] == -1, x]", "List[]");
     run_test("Solve[Piecewise[{{x, x < 0}}, x^2] == 4, x, Integers]",
              "List[List[Rule[x, 2]]]");
+    /* Systems: the points in canonical order, as the reference lists them. */
+    run_test("Solve[Abs[x] + Abs[y] == 2 && x == y, {x, y}, Reals]",
+             "List[List[Rule[x, -1], Rule[y, -1]], List[Rule[x, 1], Rule[y, 1]]]");
+    run_test("Solve[{Abs[x] == 2, x + y == 1}, {x, y}, Reals]",
+             "List[List[Rule[x, -2], Rule[y, 3]], List[Rule[x, 2], Rule[y, -1]]]");
 }
 
 /* Non-polynomial input with no peelable head over var: Solve leaves
