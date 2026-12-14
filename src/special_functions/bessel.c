@@ -1338,7 +1338,10 @@ static void by_sincospi_real(mpfr_t s, mpfr_t c, const mpfr_t x, mpfr_prec_t wp)
     long qm = 0;
     if (!mpfr_zero_p(q)) {
         mpfr_t r4; mpfr_init2(r4, xp + 2);
-        mpfr_fmod_ui(r4, q, 4, MPFR_RNDN);            /* exact, sign of q */
+        /* mpfr_fmod with an exact 4 (mpfr_fmod_ui is MPFR >= 4.2 only) */
+        mpfr_t four; mpfr_init2(four, 8); mpfr_set_ui(four, 4, MPFR_RNDN);
+        mpfr_fmod(r4, q, four, MPFR_RNDN);            /* exact, sign of q */
+        mpfr_clear(four);
         qm = mpfr_get_si(r4, MPFR_RNDN);
         mpfr_clear(r4);
         qm = ((qm % 4) + 4) % 4;
