@@ -25,6 +25,15 @@
 #include "sym_names.h"
 
 #ifdef USE_FLINT
+#include <flint/flint.h>
+#endif
+/* acb_theta (and acb_siegel_reduce) arrived in FLINT 3.1; FLINT 3.0, which
+ * Ubuntu 24.04 LTS ships, gets the "requires FLINT" stubs below. */
+#if defined(USE_FLINT) && __FLINT_RELEASE >= 30100
+#define MTH_HAVE_ACB_THETA 1
+#endif
+
+#ifdef MTH_HAVE_ACB_THETA
 
 #include <flint/arb_mat.h>
 #include <flint/fmpz_mat.h>
@@ -260,17 +269,17 @@ static Expr* builtin_siegel_reduce(Expr* res) {
 
 static Expr* builtin_siegel_theta(Expr* res) {
     (void)res;
-    mth_message("SiegelTheta", "noflint", "%s", "SiegelTheta requires FLINT.");
+    mth_message("SiegelTheta", "noflint", "%s", "SiegelTheta requires FLINT 3.1 or later (acb_theta).");
     return NULL;
 }
 
 static Expr* builtin_siegel_reduce(Expr* res) {
     (void)res;
-    mth_message("SiegelReduce", "noflint", "%s", "SiegelReduce requires FLINT.");
+    mth_message("SiegelReduce", "noflint", "%s", "SiegelReduce requires FLINT 3.1 or later (acb_siegel_reduce).");
     return NULL;
 }
 
-#endif /* USE_FLINT */
+#endif /* MTH_HAVE_ACB_THETA */
 
 static const char* DOC_THETA =
     "SiegelTheta[W, s] gives the Riemann (Siegel) theta function sum over n in Z^g of "

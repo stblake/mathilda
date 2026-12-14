@@ -625,6 +625,7 @@ Out[2]= {{0.125 + 0.992157*I, 0.25 - 0.661438*I, -0.625 + 0.330719*I}, ...}
   and out to P.
 
 ## SiegelTheta / SiegelReduce
+- **Requires FLINT 3.1 or later** (`acb_theta`, `acb_siegel_reduce`). Built against FLINT 3.0 (Ubuntu 24.04 LTS), both heads emit `::noflint` and stay unevaluated.
 - `SiegelTheta[W, s]`, `SiegelTheta[{a, b}, W, s]`: Riemann theta functions,
   optionally with characteristics, through FLINT's `acb_theta`.
 - `SiegelReduce[W]`: `{W', M}` with M ∈ Sp(2g, Z), through
