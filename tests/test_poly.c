@@ -436,6 +436,46 @@ static void test_collect_zero_base_power(void) {
 /* v0.7001: dense univariate division over Q on FLINT fmpq_poly (degree >= 16).
  * Held to the definition, across the gate and for the negacyclic ring reduce
  * that took 1.1 s on the classical path. */
+/* Issue #154: a RATIONAL dividend divides too, as in the reference
+ * (wolframscript; every expected value below is its output): the remainder is
+ * N Q^-1 mod d and the quotient (p - R)/d, so p == quot d + rem holds.  Rubi's
+ * rule 1.2.1.7 divides (d + e x)^m Pq by a quadratic with m < 0 this way. */
+static void test_rational_dividend_division(void) {
+    assert_eval_eq("ClearAll[a, b, c, d, e, f, g, h, i, k, n, x, y]", "Null", 0);  /* earlier tests assign a */
+    assert_eval_eq("{PolynomialQuotient[(x^5+1)/x, x^2+1, x], PolynomialRemainder[(x^5+1)/x, x^2+1, x]}",
+                   "{(1 - x + x^3)/x, 1 - x}", 0);
+    assert_eval_eq("PolynomialQuotientRemainder[(x^5+1)/(x+2), x^2+1, x]",
+                   "{(-1/5 - x + x^3)/(2 + x), 3/5 + 1/5 x}", 0);
+    assert_eval_eq("PolynomialQuotientRemainder[1/(x+2), x^2+1, x]", "{1/(5 (2 + x)), 2/5 - 1/5 x}", 0);
+    assert_eval_eq("PolynomialQuotientRemainder[(x^2+3)/(x^2+2x+5), x+1, x]", "{-2/(5 + 2 x + x^2), 1}", 0);
+    assert_eval_eq("PolynomialQuotientRemainder[1/x^3, x^2+1, x]", "{(1 - x^2)/x^3, x}", 0);
+    assert_eval_eq("PolynomialQuotientRemainder[(8 a^3 + 40 a^3 x^2)/x^4, 1+x^2, x]",
+                   "{(8 a^3 + 32 a^3 x^2)/x^4, -32 a^3}", 0);
+    /* Symbolic and radical coefficients (the issue's input). */
+    assert_eval_eq("PolynomialQuotientRemainder[(d+e x+f x^2)/(g+h x), a+b x+c x^2, x] === "
+                   "{((f g^2)/(c g^2 - b g h + a h^2) - (e g h)/(c g^2 - b g h + a h^2) + (d h^2)/(c g^2 - b g h + a h^2))/(g + h x), "
+                   "(c d g)/(c g^2 - b g h + a h^2) - (a f g)/(c g^2 - b g h + a h^2) - (b d h)/(c g^2 - b g h + a h^2) + "
+                   "(a e h)/(c g^2 - b g h + a h^2) + ((c e g)/(c g^2 - b g h + a h^2) - (b f g)/(c g^2 - b g h + a h^2) - "
+                   "(c d h)/(c g^2 - b g h + a h^2) + (a f h)/(c g^2 - b g h + a h^2)) x}", "True", 0);
+    assert_eval_eq("PolynomialQuotientRemainder[(x+3)/(x+Sqrt[2]), x^2+1, x]",
+                   "{(1 - 1/3 Sqrt[2])/(Sqrt[2] + x), 1/3 + Sqrt[2] + (-1 + 1/3 Sqrt[2]) x}", 0);
+    assert_eval_eq("PolynomialQuotient[1/(x+2), Sqrt[3] x + 1, x]", "-1/((-1 + 2 Sqrt[3]) (2 + x))", 0);
+    assert_eval_eq("PolynomialQuotientRemainder[1/x + x^2, x + 1, x]", "{(1 - x + x^2)/x, 0}", 0);
+    assert_eval_eq("PolynomialQuotientRemainder[(x+3)/(x+1), a, x]", "{(3/a + x/a)/(1 + x), 0}", 0);
+    /* Q and d sharing a factor g: reduce modulo d/g (values as the
+     * reference's; its denominators are printed partly factored). */
+    assert_eval_eq("PolynomialQuotientRemainder[1/x, x, x]", "{1/x^2, 0}", 0);
+    assert_eval_eq("Module[{qr = PolynomialQuotientRemainder[1/(x(x+1)), x(x+2), x]}, "
+                   "{Together[qr[[1]] - 1/(x (x + x^2))], qr[[2]]}]", "{0, -1/x}", 0);
+    assert_eval_eq("Module[{qr = PolynomialQuotientRemainder[(x+3)/(x+y), x^2+x y, x]}, "
+                   "{Together[qr[[1]] - (x + y)^-2], qr[[2]]}]", "{0, 3/(x + y)}", 0);
+    /* Still ::poly: inexact coefficients, radicals of x, division by 0. */
+    assert_eval_eq("Quiet[PolynomialQuotient[(x+3.)/(x+1), x^2+1, x]]",
+                   "PolynomialQuotient[(3.0 + x)/(1 + x), 1 + x^2, x]", 0);
+    assert_eval_eq("Quiet[Check[PolynomialQuotient[Sqrt[x] + x^2, x+1, x], fired]]", "fired", 0);
+    assert_eval_eq("Quiet[PolynomialQuotient[(x+3)/(x+1), 0, x]]", "PolynomialQuotient[(3 + x)/(1 + x), 0, x]", 0);
+}
+
 static void test_dense_q_division(void) {
     assert_eval_eq("SeedRandom[8]; ok = True; Do[With[{p = RandomInteger[{-9, 9}, dp + 1] . x^Range[0, dp] / "
                    "RandomInteger[{1, 5}], d = RandomInteger[{-9, 9}, dq] . x^Range[0, dq - 1] + 3/2 x^dq}, "
@@ -484,6 +524,7 @@ int main() {
     TEST(test_polynomial_modulus);
     TEST(test_number_content_leak_free);
     TEST(test_dense_q_division);
+    TEST(test_rational_dividend_division);
 
     printf("All polynomial tests passed!\n");
     return 0;

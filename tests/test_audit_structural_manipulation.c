@@ -481,7 +481,9 @@ static void test_wave4_structural_batch1(void) {
     audit_chk("Partition#3", "Quiet[Check[Partition[{1,2,3,4}, 2, 0], fired, Partition::ilsmp]]", "fired");
     /* PolynomialQuotient of non-polynomials: ::poly, unevaluated */
     audit_chk("PolynomialQuotient#1", "Quiet[PolynomialQuotient[x^2.5, x, x]]", "PolynomialQuotient[x^2.5, x, x]");
-    audit_chk("PolynomialQuotient#1", "Quiet[Check[PolynomialQuotient[1/x + x^2, x+1, x], fired, PolynomialQuotient::poly]]", "fired");
+    /* ... but a RATIONAL function of x divides (issue #154; the reference
+     * gives (1 - x + x^2)/x with no message). */
+    audit_chk("PolynomialQuotient#1", "Check[PolynomialQuotient[1/x + x^2, x+1, x], fired]", "(1 - x + x^2)/x");
     audit_chk("PolynomialQuotient#1", "Quiet[PolynomialQuotient[Sqrt[x] + x^2, x+1, x]]", "PolynomialQuotient[Sqrt[x] + x^2, 1 + x, x]");
     audit_chk("PolynomialQuotient#2", "Quiet[PolynomialQuotient[x^2, Sqrt[x], x]]", "PolynomialQuotient[x^2, Sqrt[x], x]");
     audit_chk("PolynomialQuotient#2", "Quiet[PolynomialQuotient[x^2+1, 1/x, x]]", "PolynomialQuotient[1 + x^2, 1/x, x]");

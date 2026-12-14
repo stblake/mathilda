@@ -2885,6 +2885,151 @@ static Expr* poly_divrem_modulus(Expr* p, Expr* q, Expr* x, Expr* m, int which) 
     return out;
 }
 
+/* Evaluate head[args...] (the args are consumed). */
+static Expr* pq_ev(const char* head, Expr** args, size_t n) {
+    return eval_and_free(expr_new_function(expr_new_symbol(head), args, n));
+}
+
+/* Sum_k Expand[Together[c_k]] x^k for e a polynomial in x: each coefficient
+ * over one common denominator, distributed -- the form the reference gives a
+ * rational-dividend quotient and remainder in.  Consumes e. */
+static Expr* pq_tidy_coeffs(Expr* e, Expr* x) {
+    Expr* cl = pq_ev("CoefficientList", (Expr*[]){ e, expr_copy(x) }, 2);
+    if (!head_is(cl, SYM_List)) return cl;            /* not expected: as is */
+    size_t n = cl->data.function.arg_count;
+    Expr** terms = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t k = 0; k < n; k++) {
+        Expr* c = pq_ev("Together", (Expr*[]){ expr_copy(cl->data.function.args[k]) }, 1);
+        c = pq_ev("Expand", (Expr*[]){ c }, 1);
+        terms[k] = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+            c, expr_new_function(expr_new_symbol(SYM_Power),
+                                 (Expr*[]){ expr_copy(x), expr_new_integer((int64_t)k) }, 2) }, 2);
+    }
+    expr_free(cl);
+    Expr* out = pq_ev("Plus", terms, n);
+    free(terms);
+    return out;
+}
+
+/* Division of a RATIONAL function by a polynomial (issue #154).  The
+ * reference extends PolynomialQuotient / PolynomialRemainder from p in K[x]
+ * to p = N/Q in K(x): the remainder is the residue of p modulo d,
+ *     R = N Q^-1 mod d,   deg R < deg d,
+ * and the quotient is (p - R)/d, a rational function with denominator Q --
+ * so p == quotient d + remainder still holds, with a polynomial remainder.
+ * The reference (wolframscript, 2026-12-14):
+ *     PolynomialQuotient[(x^5 + 1)/x, x^2 + 1, x]  ->  (1 - x + x^3)/x
+ *     PolynomialRemainder[(x^5 + 1)/x, x^2 + 1, x] ->  1 - x
+ *     PolynomialQuotient[1/(x + 2), x^2 + 1, x]    ->  1/(5 (2 + x))
+ * Rubi divides (d + e x)^m Pq by a quadratic with m < 0 this way (rule
+ * 1.2.1.7, guarded by c d^2 - b d e + a e^2 != 0, i.e. a unit Q).
+ *
+ * When Q and d share a factor g = gcd(Q, d) = s Q + t d, Q has no inverse
+ * modulo d; the reference then reduces modulo d/g instead,
+ *     R = (N s mod d/g) / g,   quotient = (p - R)/d,
+ * a remainder that is rational too (reference: PolynomialQuotientRemainder of
+ * 1/(x (x + 1)) by x (x + 2) is {1/(x (x + x^2)), -1/x}; of (x + 3)/(x + y)
+ * by x^2 + x y it is {(x + y)^-2, 3/(x + y)}; 1/x by x gives {x^-2, 0}).  The
+ * result is independent of the cofactor s chosen (s is fixed modulo d/g) and
+ * of the scale of g.
+ *
+ * Fires only when N, Q and d are polynomials in the symbol x with exact
+ * coefficients (an inexact one is PolynomialQuotient::poly in the reference
+ * too).  `which`: 0 -> {quot, rem}, 1 -> quot, 2 -> rem.  Returns NULL to
+ * decline. */
+static Expr* polydiv_rational_dividend(Expr* p, Expr* d, Expr* x, int which) {
+    if (x->type != EXPR_SYMBOL) return NULL;
+    Expr* xv[1] = { x };
+    if (is_polynomial(p, xv, 1) || !is_polynomial(d, xv, 1)) return NULL;
+    if (is_zero_poly(d)) return NULL;                       /* division by 0 */
+    if (internal_contains_inexact(p) || internal_contains_inexact(d)) return NULL;
+
+    Expr* T = pq_ev("Together", (Expr*[]){ expr_copy(p) }, 1);
+    Expr* N = pq_ev("Numerator", (Expr*[]){ expr_copy(T) }, 1);
+    Expr* Q = pq_ev("Denominator", (Expr*[]){ T }, 1);
+    Expr* result = NULL;
+    Expr* eg = NULL;
+    if (!is_polynomial(N, xv, 1) || !is_polynomial(Q, xv, 1) ||
+        !contains_any_symbol_from(Q, x))
+        goto done;
+
+    /* s Q + t d == g with g free of x: Q^-1 = s/g modulo d. */
+    eg = pq_ev("PolynomialExtendedGCD", (Expr*[]){ expr_copy(Q), expr_copy(d), expr_copy(x) }, 3);
+    if (!head_is(eg, SYM_List) || eg->data.function.arg_count != 2) goto done;
+    Expr* g = eg->data.function.args[0];
+    Expr* st = eg->data.function.args[1];
+    if (!head_is(st, SYM_List) || st->data.function.arg_count != 2) goto done;
+    if (is_zero_poly(g)) goto done;
+    Expr* s = st->data.function.args[0];
+
+    if (contains_any_symbol_from(g, x)) {
+        /* Shared factor: reduce modulo d/g (see the head comment). */
+        Expr* d1 = pq_ev("PolynomialQuotient", (Expr*[]){ expr_copy(d), expr_copy(g), expr_copy(x) }, 3);
+        if (!is_polynomial(d1, xv, 1)) { expr_free(d1); goto done; }
+        Expr* Ns = pq_ev("Expand", (Expr*[]){ pq_ev("Times", (Expr*[]){ expr_copy(N), expr_copy(s) }, 2) }, 1);
+        Expr* Rpp = pq_ev("PolynomialRemainder", (Expr*[]){ Ns, d1, expr_copy(x) }, 3);
+        if (!is_polynomial(Rpp, xv, 1)) { expr_free(Rpp); goto done; }
+        Expr* rem = pq_ev("Times", (Expr*[]){ pq_tidy_coeffs(Rpp, x),
+            pq_ev("Power", (Expr*[]){ expr_copy(g), expr_new_integer(-1) }, 2) }, 2);
+        Expr* quot = NULL;
+        if (which != 2) {
+            Expr* diff = pq_ev("Plus", (Expr*[]){ expr_copy(p),
+                pq_ev("Times", (Expr*[]){ expr_new_integer(-1), expr_copy(rem) }, 2) }, 2);
+            quot = pq_ev("Together", (Expr*[]){ pq_ev("Times", (Expr*[]){ diff,
+                pq_ev("Power", (Expr*[]){ expr_copy(d), expr_new_integer(-1) }, 2) }, 2) }, 1);
+        }
+        if (which == 0)
+            result = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ quot, rem }, 2);
+        else if (which == 1) { result = quot; expr_free(rem); }
+        else result = rem;
+        goto done;
+    }
+
+    /* R' = N s mod d, so R = R'/g; and g N - R' Q is divisible by d. */
+    Expr* Ns = pq_ev("Expand", (Expr*[]){ pq_ev("Times", (Expr*[]){ expr_copy(N), expr_copy(s) }, 2) }, 1);
+    Expr* Rp = pq_ev("PolynomialRemainder", (Expr*[]){ Ns, expr_copy(d), expr_copy(x) }, 3);
+    if (!is_polynomial(Rp, xv, 1)) { expr_free(Rp); goto done; }
+    Expr* num = pq_ev("Expand", (Expr*[]){ pq_ev("Plus", (Expr*[]){
+        pq_ev("Times", (Expr*[]){ expr_copy(g), expr_copy(N) }, 2),
+        pq_ev("Times", (Expr*[]){ expr_new_integer(-1), expr_copy(Rp), expr_copy(Q) }, 3) }, 2) }, 1);
+    Expr* Ap = pq_ev("PolynomialQuotient", (Expr*[]){ num, expr_copy(d), expr_copy(x) }, 3);
+    if (!is_polynomial(Ap, xv, 1)) { expr_free(Rp); expr_free(Ap); goto done; }
+
+    Expr* ginv = pq_ev("Power", (Expr*[]){ expr_copy(g), expr_new_integer(-1) }, 2);
+    Expr* quot = NULL;
+    Expr* rem = NULL;
+    if (which != 2) {
+        Expr* A = pq_tidy_coeffs(pq_ev("Times", (Expr*[]){ Ap, expr_copy(ginv) }, 2), x);
+        quot = pq_ev("Times", (Expr*[]){ A, pq_ev("Power", (Expr*[]){ expr_copy(Q), expr_new_integer(-1) }, 2) }, 2);
+    } else {
+        expr_free(Ap);
+    }
+    if (which != 1)
+        rem = pq_tidy_coeffs(pq_ev("Times", (Expr*[]){ Rp, expr_copy(ginv) }, 2), x);
+    else
+        expr_free(Rp);
+    expr_free(ginv);
+    if (which == 0)
+        result = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ quot, rem }, 2);
+    else
+        result = (which == 1) ? quot : rem;
+
+done:
+    if (eg) expr_free(eg);
+    expr_free(N);
+    expr_free(Q);
+    return result;
+}
+
+/* The rational-dividend arm for a plain 3-argument call (no Modulus /
+ * Extension option); NULL otherwise or when it declines. */
+static Expr* polydiv_rational_dispatch(Expr* res, int which) {
+    if (res->data.function.arg_count != 3) return NULL;
+    return polydiv_rational_dividend(res->data.function.args[0],
+                                     res->data.function.args[1],
+                                     res->data.function.args[2], which);
+}
+
 /* PolynomialQuotient[p, q, x] divides polynomials in x: a dividend or
  * divisor that is not one (x^2.5, 1/x + x^2, Sqrt[x], a List) is
  * PolynomialQuotient::poly and the call stays unevaluated, rather than having
@@ -2911,6 +3056,7 @@ static bool polyquot_args_polynomial(Expr* res) {
 
 Expr* builtin_polynomialquotient(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 3) return NULL;
+    { Expr* rq = polydiv_rational_dispatch(res, 1); if (rq) return rq; }
     if (!polyquot_args_polynomial(res)) return NULL;
 
     /* Modulus -> m: quotient over F_p (A3). */
@@ -3004,6 +3150,7 @@ Expr* builtin_polynomialquotient(Expr* res) {
 
 Expr* builtin_polynomialremainder(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 3) return NULL;
+    { Expr* rr = polydiv_rational_dispatch(res, 2); if (rr) return rr; }
 
     /* Modulus -> m: remainder over F_p (A3). */
     {
@@ -3091,6 +3238,7 @@ Expr* builtin_polynomialremainder(Expr* res) {
 /* BronsteinRational pipeline (ExtendedEuclidean).                         */
 Expr* builtin_polynomialquotientremainder(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 3) return NULL;
+    { Expr* rqr = polydiv_rational_dispatch(res, 0); if (rqr) return rqr; }
 
     /* Modulus -> m: {quotient, remainder} over F_p (A3). */
     {

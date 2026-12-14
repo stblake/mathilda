@@ -68,7 +68,7 @@ static void test_maximize_complex_equality(void) {
 /* PolynomialQuotientRemainder#1: p == Q q + R must hold. */
 static void test_pqr_nonpolynomial_terms(void) {
     audit_chk("PolynomialQuotientRemainder#1",
-              "PolynomialQuotientRemainder[1/x + x^2, x + 1, x]", "{-1 + x, 1 + 1/x}");
+              "PolynomialQuotientRemainder[1/x + x^2, x + 1, x]", "{(1 - x + x^2)/x, 0}");  /* reference; issue #154 */
     audit_chk("PolynomialQuotientRemainder#1",
               "PolynomialQuotientRemainder[Sqrt[x] + x^2, x + 1, x]", "{-1 + x, 1 + Sqrt[x]}");
     audit_true("PolynomialQuotientRemainder#1",

@@ -2208,7 +2208,20 @@ Gives the quotient of $p$ and $q$, treated as polynomials in $x$, with any remai
 - `PolynomialQuotient[p, q, x, Extension -> alpha]` -- divide over $\mathbb{Q}(\alpha)$.
 
 A dividend or divisor that is not a polynomial in the variable (`x^2.5`,
-`1/x + x^2`, `Sqrt[x]`, a List) is `PolynomialQuotient::poly`, unevaluated.
+`Sqrt[x]`, a List) is `PolynomialQuotient::poly`, unevaluated.
+
+**Rational dividend** (as in the reference; issue #154). A dividend `p = N/Q`
+that is a rational function of `x` with exact coefficients divides too, here
+and in `PolynomialRemainder` / `PolynomialQuotientRemainder`: the remainder
+is the residue `R = N Q^-1 mod q` (`deg R < deg q`) and the quotient is
+`(p - R)/q`, a rational function with denominator `Q`, so `p == quotient q +
+remainder` still holds. `PolynomialQuotient[(x^5 + 1)/x, x^2 + 1, x]` is
+`(1 - x + x^3)/x` with remainder `1 - x`; `1/x + x^2` by `x + 1` is
+`(1 - x + x^2)/x` with remainder 0. Coefficients may be symbolic or carry
+radicals. When `Q` and `q` share a factor `g = s Q + t q`, the residue is
+taken modulo `q/g`: `R = (N s mod q/g)/g` (`1/x` by `x` gives `{x^-2, 0}`). An
+inexact coefficient is still `::poly`. Rubi divides `(d + e x)^m Pq` by a
+quadratic with `m < 0` this way (rule 1.2.1.7).
 Under `Modulus -> m` a divisor whose leading coefficient is not a unit modulo
 `m` (`2 x + 1` modulo 4) leaves the call unevaluated.
 
