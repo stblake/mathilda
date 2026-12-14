@@ -2535,6 +2535,17 @@ input.
   `Csch`), their inverses (`ArcSin`, `ArcCos`, ..., `ArcCsch`), and
   `Power[g, n]` for integer `n >= 2`.  Also recognises `Power[E, g(x)]`
   as the canonical form of `Exp[g(x)]`.
+- Special functions with a named inverse, in the variable argument (issue
+  #163): `Erf`/`InverseErf`, `Erfc`/`InverseErfc`,
+  `GammaRegularized[a, z]`/`InverseGammaRegularized[a, c]`,
+  `BetaRegularized[z, a, b]`/`InverseBetaRegularized[c, a, b]`,
+  `JacobiAmplitude`/`EllipticF`, `JacobiSN`/`CN`/`DN` and their inverses, and
+  `ProductLog[z] == c` -> `z == c E^c`, each with `Solve::ifun`; nested
+  arguments are solved through (`Erf[2 z + 1] == c` -> `(-1 + InverseErf[c])/2`),
+  `Erf[z] == Erf[3]` gives `3`, and over the Reals the solution carries the
+  inverse's real range (`Erf[z] == c` -> `-1 < c < 1`, `Erfc`: `0 < c < 2`,
+  `ProductLog`: `c >= -1`). A power of a transcendental base is split into its
+  roots (`Erf[z]^2 == c` -> `InverseErf[+-Sqrt[c]]`).
 - Exponentials of numeric bases are handled first, exactly and by domain, by
   the log-linear stage `solve_explog.c` (see Solve above). Constant bases
   that are symbolic parameters (`a^x == 3`) keep the generic `Exp` peel.

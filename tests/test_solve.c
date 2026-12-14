@@ -1316,6 +1316,46 @@ static void test_reals_parametric_offsets(void) {
              "And[Greater[a, 0], Equal[x, Log[Power[a, Rational[1, 2]]]]]");
 }
 
+/* Issue #163: special functions with a named inverse (expected values are the
+ * reference's; Erf[z]^2 == c is the reference's InverseErf[-Sqrt[c]] after
+ * InverseErf's odd-symmetry canonicalisation). */
+static void test_special_function_inverses(void) {
+    run_test("Solve[Erf[z] == c, z]",
+             "List[List[Rule[z, InverseErf[c]]]]");
+    run_test("Solve[Erfc[z] == c, z]",
+             "List[List[Rule[z, InverseErfc[c]]]]");
+    run_test("Solve[Erf[2 z + 1] == c, z]",
+             "List[List[Rule[z, Times[Rational[1, 2], Plus[-1, InverseErf[c]]]]]]");
+    run_test("Solve[Erf[z] == c, z, Reals]",
+             "List[List[Rule[z, ConditionalExpression[InverseErf[c], Inequality[-1, Less, c, Less, 1]]]]]");
+    run_test("Solve[Erf[z] == 2, z, Reals]",
+             "List[]");
+    run_test("Solve[InverseErf[z] == c, z]",
+             "List[List[Rule[z, Erf[c]]]]");
+    run_test("Solve[Erf[z] == Erf[3], z]",
+             "List[List[Rule[z, 3]]]");
+    run_test("Solve[Erf[z]^2 == c, z]",
+             "List[List[Rule[z, Times[-1, InverseErf[Power[c, Rational[1, 2]]]]]], List[Rule[z, InverseErf[Power[c, Rational[1, 2]]]]]]");
+    run_test("Solve[GammaRegularized[a, z] == c, z]",
+             "List[List[Rule[z, InverseGammaRegularized[a, c]]]]");
+    run_test("Solve[BetaRegularized[z, a, b] == c, z]",
+             "List[List[Rule[z, InverseBetaRegularized[c, a, b]]]]");
+    run_test("Solve[JacobiAmplitude[u, m] == c, u]",
+             "List[List[Rule[u, EllipticF[c, m]]]]");
+    run_test("Solve[EllipticF[p, m] == c, p]",
+             "List[List[Rule[p, JacobiAmplitude[c, m]]]]");
+    run_test("Solve[ProductLog[z] == c, z]",
+             "List[List[Rule[z, Times[c, Power[E, c]]]]]");
+    run_test("Solve[ProductLog[z] == c, z, Reals]",
+             "List[List[Rule[z, ConditionalExpression[Times[c, Power[E, c]], GreaterEqual[c, -1]]]]]");
+    run_test("Solve[JacobiSN[u, m] == c, u]",
+             "List[List[Rule[u, InverseJacobiSN[c, m]]]]");
+    run_test("Solve[{Erf[x] == c, y == x}, {x, y}]",
+             "List[List[Rule[x, InverseErf[c]], Rule[y, InverseErf[c]]]]");
+    run_test("Solve[Gamma[z] == c, z]",
+             "Solve[Equal[Gamma[z], c], z]");
+}
+
 /* The Rationals domain keeps only the provably-rational roots
  * (Integer / BigInt / Rational), mirroring the Integers policy but
  * admitting non-integer rationals. */
@@ -1743,6 +1783,7 @@ int main(void) {
     TEST(test_integers_rational);
     TEST(test_integers_edge_cases);
     TEST(test_integers_inverse_families);
+    TEST(test_special_function_inverses);
     TEST(test_piecewise_heads);
     TEST(test_reals_parametric_offsets);
     TEST(test_rationals_domain);

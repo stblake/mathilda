@@ -789,6 +789,9 @@ static PeelFn lookup_peel(const char* head_interned) {
  *  solvepoly's output is already in the canonical Sqrt-bearing form. *
  * ------------------------------------------------------------------ */
 
+static Expr* concat_lists(Expr* a, Expr* b);
+static bool has_transcendental_in(const Expr* e, const Expr* var);
+
 static Expr* peel_power_n(Expr* g, int64_t n, Expr* a, Expr* var,
                           SolveInvCtx* ctx) {
     /* g^n == 0  <=>  g == 0  for any positive integer n.  Reducing here
@@ -804,6 +807,37 @@ static Expr* peel_power_n(Expr* g, int64_t n, Expr* a, Expr* var,
         Expr* sols = solve_inner_equation(inner_eq, var, ctx);
         expr_free(inner_eq);
         return sols;
+    }
+
+    /* A transcendental base (Erf[z]^2 == c): the binomial is not a
+     * polynomial in var, and re-entering the inner solver would peel the
+     * same power again until the depth cap.  Take the n roots of u^n == a
+     * and solve g == root for each (Erf[z] == -Sqrt[c], Erf[z] == Sqrt[c]). */
+    if (has_transcendental_in(g, var)) {
+        Expr* u = mk_sym("Solve`PowerRoot");
+        Expr* ueq = mk_fn2("Equal", mk_pow(expr_copy(u), mk_int(n)), expr_copy(a));
+        SolvePolyOpts po = { false, false };
+        Expr* roots = solvepoly_solve_polynomial_equality(ueq, u, NULL, &po);
+        expr_free(ueq); expr_free(u);
+        if (!roots || !head_is(roots, SYM_List)) { expr_free(roots); return NULL; }
+        Expr* agg = NULL;
+        bool ok = true;
+        for (size_t i = 0; i < roots->data.function.arg_count && ok; i++) {
+            Expr* row = roots->data.function.args[i];
+            if (!head_is(row, SYM_List) || row->data.function.arg_count != 1
+                || !head_is(row->data.function.args[0], SYM_Rule)) { ok = false; break; }
+            Expr* r = row->data.function.args[0]->data.function.args[1];
+            Expr* ieq = eval_and_free(mk_fn2("Equal", expr_copy(g), expr_copy(r)));
+            ctx->depth++;
+            Expr* s = solve_inner_equation(ieq, var, ctx);
+            ctx->depth--;
+            expr_free(ieq);
+            if (!s) { ok = false; break; }
+            agg = concat_lists(agg, s);
+        }
+        expr_free(roots);
+        if (!ok) { expr_free(agg); return NULL; }
+        return agg ? agg : expr_new_function(mk_sym("List"), NULL, 0);
     }
 
     /* Hand the inner binomial Equal[g^n, a] directly to the recursive
@@ -985,7 +1019,90 @@ typedef struct {
     Expr* new_rhs;      /* freshly owned                              */
     const char* head;   /* interned                                   */
     int64_t pow_n;      /* nonzero only for Power[g, n] case          */
+    bool named;         /* new_rhs is a named special-function inverse */
+    Expr* real_cond;    /* named: condition for a real value (owned) or NULL */
 } Isolation;
+
+/* Special functions with a named inverse in the variable argument.  `pos` is
+ * the argument holding the variable, `arity` the argument count, `inv` the
+ * inverse head and `inv_pos` where the right side c goes in it (the other
+ * arguments keep their order).  ProductLog (w E^w) is built separately. */
+static const struct {
+    const char* head; size_t arity; size_t pos; const char* inv; size_t inv_pos;
+} NAMED_INV[] = {
+    { "Erf", 1, 0, "InverseErf", 0 },
+    { "Erfc", 1, 0, "InverseErfc", 0 },
+    { "InverseErf", 1, 0, "Erf", 0 },
+    { "InverseErfc", 1, 0, "Erfc", 0 },
+    { "GammaRegularized", 2, 1, "InverseGammaRegularized", 1 },
+    { "InverseGammaRegularized", 2, 1, "GammaRegularized", 1 },
+    { "BetaRegularized", 3, 0, "InverseBetaRegularized", 0 },
+    { "InverseBetaRegularized", 3, 0, "BetaRegularized", 0 },
+    { "JacobiAmplitude", 2, 0, "EllipticF", 0 },
+    { "EllipticF", 2, 0, "JacobiAmplitude", 0 },
+    { "JacobiSN", 2, 0, "InverseJacobiSN", 0 },
+    { "JacobiCN", 2, 0, "InverseJacobiCN", 0 },
+    { "JacobiDN", 2, 0, "InverseJacobiDN", 0 },
+    { "InverseJacobiSN", 2, 0, "JacobiSN", 0 },
+    { "InverseJacobiCN", 2, 0, "JacobiCN", 0 },
+    { "InverseJacobiDN", 2, 0, "JacobiDN", 0 },
+};
+
+/* The value of the variable argument of `payload` (a head[...] whose only
+ * variable-carrying argument is the inverted one) at payload == c, or NULL
+ * when the head has no named inverse there.  A right side that is the same
+ * function at another point (Erf[z] == Erf[3]) gives that point. */
+static Expr* named_inverse_rhs(const Expr* payload, const Expr* var, const Expr* c) {
+    if (payload->type != EXPR_FUNCTION || payload->data.function.head->type != EXPR_SYMBOL)
+        return NULL;
+    const char* h = payload->data.function.head->data.symbol.name;
+    size_t n = payload->data.function.arg_count, nvar = 0, vpos = 0;
+    for (size_t i = 0; i < n; i++)
+        if (contains_var(payload->data.function.args[i], var)) { nvar++; vpos = i; }
+    if (nvar != 1) return NULL;
+    /* ProductLog[z] / ProductLog[k, z] == c  ->  z == c E^c. */
+    if (h == SYM_ProductLog && vpos == n - 1 && (n == 1 || n == 2))
+        return eval_and_free(mk_fn2("Times", expr_copy((Expr*)c),
+                                    mk_pow(mk_E(), expr_copy((Expr*)c))));
+    for (size_t t = 0; t < sizeof(NAMED_INV) / sizeof(NAMED_INV[0]); t++) {
+        if (intern_symbol(NAMED_INV[t].head) != h || NAMED_INV[t].arity != n
+            || NAMED_INV[t].pos != vpos) continue;
+        /* c == head[..., w, ...] with the same other arguments: w. */
+        if (head_is(c, h) && c->data.function.arg_count == n) {
+            bool same = true;
+            for (size_t i = 0; i < n && same; i++)
+                if (i != vpos && !expr_eq(c->data.function.args[i], payload->data.function.args[i]))
+                    same = false;
+            if (same) return expr_copy(c->data.function.args[vpos]);
+        }
+        Expr** a = (Expr**)malloc(n * sizeof(Expr*));
+        size_t k = 0;
+        for (size_t i = 0; i < n; i++) {
+            if (i == vpos) continue;
+            if (k == NAMED_INV[t].inv_pos) k++;
+            a[k++] = expr_copy(payload->data.function.args[i]);
+        }
+        a[NAMED_INV[t].inv_pos] = expr_copy((Expr*)c);
+        Expr* r = eval_and_free(expr_new_function(mk_sym(NAMED_INV[t].inv), a, n));
+        free(a);
+        return r;
+    }
+    return NULL;
+}
+
+/* The real-range condition on c under which a named inverse at c is real
+ * (InverseErf: -1 < c < 1), or NULL when none is known.  Over the Reals the
+ * solution carries it (the reference's ConditionalExpression). */
+static Expr* named_inverse_real_cond(const Expr* inv) {
+    if (!inv || inv->type != EXPR_FUNCTION) return NULL;
+    if (head_is(inv, intern_symbol("InverseErf")) && inv->data.function.arg_count == 1)
+        return mk_fn5("Inequality", mk_int(-1), mk_sym("Less"),
+                      expr_copy(inv->data.function.args[0]), mk_sym("Less"), mk_int(1));
+    if (head_is(inv, intern_symbol("InverseErfc")) && inv->data.function.arg_count == 1)
+        return mk_fn5("Inequality", mk_int(0), mk_sym("Less"),
+                      expr_copy(inv->data.function.args[0]), mk_sym("Less"), mk_int(2));
+    return NULL;
+}
 
 static bool isolate_residual(Expr* residual, Expr* var, Isolation* out);
 
@@ -1043,6 +1160,7 @@ static bool split_coeff_payload(Expr* term, Expr* var,
 static bool isolate_residual(Expr* residual, Expr* var, Isolation* out) {
     if (!residual || !var || !out) return false;
     out->g = NULL; out->new_rhs = NULL; out->head = NULL; out->pow_n = 0;
+    out->named = false; out->real_cond = NULL;
 
     Expr* var_part = NULL;
     Expr* free_part = NULL;
@@ -1179,6 +1297,31 @@ static bool isolate_residual(Expr* residual, Expr* var, Isolation* out) {
         return false;
     }
 
+    /* A special function with a named inverse (Erf -> InverseErf,
+     * GammaRegularized[a, z] -> InverseGammaRegularized[a, c], ...): the
+     * variable argument equals the inverse at the right side, principal
+     * branch, with Solve::ifun -- the same shape as the symbolic-power
+     * inversion (pow_n = -1). */
+    {
+        Expr* inv = named_inverse_rhs(payload, var, new_rhs);
+        if (inv) {
+            size_t vpos = 0;
+            for (size_t i = 0; i < payload->data.function.arg_count; i++)
+                if (contains_var(payload->data.function.args[i], var)) vpos = i;
+            out->g = expr_copy(payload->data.function.args[vpos]);
+            out->new_rhs = inv;
+            out->head = SYM_Power;
+            out->pow_n = -1;
+            out->named = true;
+            out->real_cond = (h == SYM_ProductLog)
+                ? mk_fn2("GreaterEqual", expr_copy(new_rhs), mk_int(-1))
+                : named_inverse_real_cond(inv);
+            expr_free(new_rhs);
+            expr_free(payload);
+            return true;
+        }
+    }
+
     /* Generic single-arg invertible head[g(x)]. */
     if (payload->data.function.arg_count == 1) {
         Expr* g = payload->data.function.args[0];
@@ -1219,6 +1362,11 @@ bool solveinv_looks_invertible(const Expr* expr, const Expr* var) {
                 && expr->data.function.arg_count == 1
                 && contains_var(expr->data.function.args[0], var)) {
                 return true;
+            }
+            if (contains_var(expr, var)) {
+                if (h == SYM_ProductLog) return true;
+                for (size_t t = 0; t < sizeof(NAMED_INV) / sizeof(NAMED_INV[0]); t++)
+                    if (intern_symbol(NAMED_INV[t].head) == h) return true;
             }
             if (h == SYM_Power
                 && expr->data.function.arg_count == 2) {
@@ -1895,12 +2043,28 @@ static Expr* solveinv_drive_core(Expr* equation, Expr* var,
 
     /* Power with a symbolic exponent: g == rhs^(1/p), principal branch. */
     if (iso.head == SYM_Power && iso.pow_n == -1) {
+        /* A named inverse over the Reals is real only on its range:
+         * Erf[z] == c gives InverseErf[c] when -1 < c < 1. */
+        Expr* rc = NULL;
+        if (iso.real_cond) {
+            const char* dn = ctx_dom_name(ctx);
+            if (dn == SYM_Reals) rc = eval_and_free(iso.real_cond);
+            else expr_free(iso.real_cond);
+            iso.real_cond = NULL;
+            if (rc && rc->type == EXPR_SYMBOL && rc->data.symbol.name == SYM_False) {
+                expr_free(rc); expr_free(iso.g); expr_free(iso.new_rhs);
+                return empty_list();
+            }
+            if (rc && rc->type == EXPR_SYMBOL) { expr_free(rc); rc = NULL; }
+        }
         emit_ifun(ctx);
         Expr* inner = mk_fn2("Equal", iso.g, iso.new_rhs);   /* consumes both */
         ctx->depth++;
         Expr* sols = solve_inner_equation(inner, var, ctx);
         ctx->depth--;
         expr_free(inner);
+        if (sols && rc) sols = wrap_solutions_with_cond(sols, rc);
+        else expr_free(rc);
         return sols;
     }
 
