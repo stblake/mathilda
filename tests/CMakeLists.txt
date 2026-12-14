@@ -989,6 +989,7 @@ set(COMMON_SRC
     ../src/calculus/deriv.c
     ../src/calculus/minimize.c
     ../src/calculus/transforms_extra.c
+    ../src/calculus/rsolve.c
     ../src/calculus/limit.c
     ../src/calculus/limit_leadterm.c
     ../src/calculus/limit_osc.c
@@ -1873,6 +1874,11 @@ add_test(NAME primenu_tests COMMAND primenu_tests)
 add_executable(review2_builtins_tests test_review2_builtins.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(review2_builtins_tests PRIVATE ../src ../src/numbertheory)
 add_test(NAME review2_builtins_tests COMMAND review2_builtins_tests)
+
+# RSolve / RSolveValue (issue #166): src/calculus/rsolve.c, src/internal/RSolve.m
+add_executable(rsolve_tests test_rsolve.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(rsolve_tests PRIVATE ../src)
+add_test(NAME rsolve_tests COMMAND rsolve_tests)
 
 add_executable(prime_tests test_prime.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(prime_tests PRIVATE ../src)

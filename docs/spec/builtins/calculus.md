@@ -1131,6 +1131,39 @@ Consistency with Cauchy's theorem: for a contour enclosing only the pole,
 
 **Wave 5 (2026-11).** `Residue[f, {z, Infinity}]` is `-Residue[f(1/w)/w^2, {w, 0}]` (`Residue[z^2/(z - 1), {z, Infinity}]` is -1). An inexact integrand gives an inexact residue (`Residue[1.0/z, {z, 0}]` is `1.`).
 
+## RSolve, RSolveValue (recurrence equations)
+
+`RSolve[eqns, a[n], n]` solves recurrence equations for `a[n]` and returns
+`{{a[n] -> expr}}`; `RSolve[eqns, a, n]` returns `{{a -> Function[{n}, expr]}}`;
+a list of functions `{a, b, ...}` (or `{a[n], b[n], ...}`) solves a system.
+`RSolveValue` returns only the value: the expression, the pure function, or a
+list of them for a list of functions. Free constants are `C[1], C[2], ...`
+(`GeneratedParameters -> K` renames them). Attributes: `{Protected}` for both,
+as the reference (which also has `ReadProtected` on `RSolveValue`, which
+Mathilda does not use). The methods are in `src/internal/RSolve.m`, read on the
+first call; `src/calculus/rsolve.c` is the entry point. Issue #166.
+
+**Input.** Equations may be a list or an `And`; a chained equation
+`a[0] == a[1] == 1` is split into `a[0] == a[1]` and `a[1] == 1`. An equation is
+a recurrence when every occurrence of an unknown function has an argument
+`n + k` with `k` an integer (so `a[n]`, `a[n + 2]`, `a[n - 1]` mix freely: the
+equation is shifted so that its least shift is 0), and an initial condition
+when every argument is free of `n` (`a[0] == 2`, `a[1] == a[2]`). Initial
+conditions fix the constants (by Solve); inconsistent ones give `{}`.
+
+| class | method | example |
+|---|---|---|
+| linear, first order, any coefficients | `a(n) = P(n) (C[1] + Sum_{k=j0-1}^{n-1} q(k)/P(k+1))`, `P(n) = Prod_{j=j0}^{n-1} p(j)`, `j0 = 1`; the sum term by term, trigonometric terms through exponentials | `RSolve[a[n] == 3 a[n - 1], a, n]` is `{{a -> Function[{n}, 3^(-1 + n) C[1]]}}` |
+| linear, constant coefficients, order >= 2 | characteristic roots `r` with multiplicity `m` give `n^j r^n` (`j < m`); radicals for degree <= 2 factors, `Root` objects for irreducible factors of degree >= 3; a binomial `x^d - c` in the order `r w^k` of its principal root; `x^2 - x - 1` gives `Fibonacci[n]`, `LucasL[n]`. Right sides `Sum P(n) b^n` (trigonometric terms through exponentials, the answer written back with Sin/Cos) by undetermined coefficients `n^m Q(n) b^n` | `RSolve[a[n] == a[n - 1] + 2 a[n - 2], a[n], n]` is `{{a[n] -> (-1)^n C[1] + 2^n C[2]}}`; `RSolve[a[n + 4] == a[n], a[n], n]` is `{{a[n] -> C[1] + I^n C[2] + (-1)^n C[3] + (-I)^n C[4]}}` |
+
+**Verification.** Every answer is substituted back before it is returned:
+each recurrence's residual must be zero (Together, then the integer-exponent
+power rules `(b^k)^n -> b^(k n)`, then PossibleZeroQ; last, Simplify for
+integer `n` and real constants, which for a residual linear in the constants
+is the same statement and for a nonlinear family is the family over the
+reals) and each initial condition must hold. A candidate that fails is
+dropped; when no method succeeds the call stays unevaluated, with no message.
+
 ## DSolve (symbolic differential equations)
 
 **Audit wave 6.** `GeneratedParameters -> f` with a non-symbol `f` (`K[# + 1] &`) names the constants `f[1], f[2], ...`: `DSolve[y'[x] == y[x], y[x], x, GeneratedParameters -> (K[#+1]&)]` is `{{y[x] -> E^x K[2]}}`. An inexact coefficient no longer leaves `2.71828^(...)` or `0. + C[1]`: `DSolve[y'[x] == 0.5 y[x], y[x], x]` is `{{y[x] -> E^(0.5 x) C[1]}}`. Sinusoidal forcing gives a real trigonometric answer.

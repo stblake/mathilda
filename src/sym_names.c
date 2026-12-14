@@ -152,6 +152,8 @@ const char* SYM_DeleteCases = NULL;
 const char* SYM_DeleteDuplicates = NULL;
 const char* SYM_Derivative = NULL;
 const char* SYM_DSolve = NULL;
+const char* SYM_RSolve = NULL;
+const char* SYM_RSolveValue = NULL;
 const char* SYM_DiagonalMatrixQ = NULL;
 const char* SYM_Differences = NULL;
 const char* SYM_Direct = NULL;
@@ -1435,6 +1437,8 @@ void sym_names_init(void) {
     SYM_DeleteDuplicates           = intern_symbol("DeleteDuplicates");
     SYM_Derivative                 = intern_symbol("Derivative");
     SYM_DSolve                     = intern_symbol("DSolve");
+    SYM_RSolve                     = intern_symbol("RSolve");
+    SYM_RSolveValue                = intern_symbol("RSolveValue");
     SYM_DiagonalMatrixQ            = intern_symbol("DiagonalMatrixQ");
     SYM_Differences                = intern_symbol("Differences");
     SYM_Direct                     = intern_symbol("Direct");

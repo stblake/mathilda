@@ -1356,6 +1356,8 @@ void core_init(void) {
     minimize_init();
     void transforms_extra_init(void);   /* src/calculus/transforms_extra.c */
     transforms_extra_init();
+    void rsolve_init(void);             /* src/calculus/rsolve.c */
+    rsolve_init();
     vectoranal_init();
     limit_init();
     void residue_init(void);

@@ -137,6 +137,8 @@ extern const char* SYM_DeleteCases;
 extern const char* SYM_DeleteDuplicates;
 extern const char* SYM_Derivative;
 extern const char* SYM_DSolve;
+extern const char* SYM_RSolve;
+extern const char* SYM_RSolveValue;
 extern const char* SYM_DiagonalMatrixQ;
 extern const char* SYM_Differences;
 extern const char* SYM_Direct;

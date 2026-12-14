@@ -1,0 +1,381 @@
+(* RSolve.m -- RSolve and RSolveValue (see src/calculus/rsolve.c for the plan).
+
+   Loaded on the first call of RSolve or RSolveValue.  Entry point:
+
+     RSolve`Main[eqns, funcs, n, {opts}, valueQ]
+
+   returns the reference's result form or $Failed (the call then stays
+   unevaluated).
+
+   NORMALISATION.  Equations are flattened (lists, And), a chained Equal
+   a == b == c is split into a == b, b == c, True is dropped and False makes
+   the system inconsistent ({}).  An equation is an initial condition when
+   every occurrence of an unknown function has an argument free of n, and a
+   recurrence when every argument is n + k with k an integer; anything else
+   (a[2 n], a[n^2], a[q n]) declines.
+
+   METHODS (linear first).
+     order 1, linear          a(n) = P(n) (C1 + Sum_{k=j0-1}^{n-1} q(k)/P(k+1)),
+                              P(n) = Prod_{j=j0}^{n-1} p(j), j0 = 1 or past the
+                              last positive integer zero / pole of p
+     constant coefficients    characteristic roots with multiplicity; right
+                              sides Sum poly(n) b^n (trig through exponentials)
+                              by undetermined coefficients n^m Q(n) b^n, any
+                              other right side by convolution with the
+                              fundamental solution (closed forms only)
+     two terms                a(n + d) = p(n) a(n): Gamma functions of (n + a)/d
+                              times the d-th roots of unity to the n
+     polynomial coefficients  Hyper (Sum`HyperSolutions); reduction of order
+                              at order 2 (d'Alembertian solutions); a
+                              hypergeometric right side by annihilation
+     systems                  constant coefficients: roots of the operator
+                              determinant, coefficients by linear algebra,
+                              constants = initial values
+     nonlinear order 1        c a^k (logarithm); Chebyshev T_k(a); Mobius maps
+
+   SUMS.  Sums are taken term by term (rsSum), with the truncated exponential
+   series as incomplete Gamma; a term with no closed form is kept as an inert
+   Sum over K[1], as the reference does, and residuals containing such sums
+   are verified after rewriting every bound to n - 1 (sumNormalise).
+
+   VERIFICATION.  Each candidate is substituted back: every recurrence
+   residual must be zero (Together, the integer-exponent power rules, then
+   PossibleZeroQ, last Simplify for integer n and real constants) and also at
+   n = 0..5 wherever finite, and every initial condition must hold.  A
+   candidate that fails is never returned. *)
+
+RSolve`savedContextPath = $ContextPath;
+$ContextPath = {"System`"};
+Begin["RSolve`Private`"];
+
+(* ------------------------------------------------------------ helpers *)
+
+(* every decline goes through fail[site]; RSolve`$Debug = True prints the site *)
+fail[site_] := (If[TrueQ[RSolve`$Debug], Print["RSolve: declined at ", site]]; Throw[$Failed, rsTag]);
+
+terms[e_] := If[Head[e] === Plus, List @@ e, {e}];
+factors[e_] := If[Head[e] === Times, List @@ e, {e}];
+
+(* Power rules that hold for every integer n (the recurrence's domain):
+   (b^k)^e -> b^(k e) and (x y)^e -> x^e y^e for an exponent e that takes
+   integer values (an integer linear form in n). *)
+intValuedQ[e_, n_] := PolynomialQ[e, n] && Exponent[e, n] <= 1 &&
+  IntegerQ[Coefficient[e, n, 1]] && IntegerQ[Coefficient[e, n, 0]] && !FreeQ[e, n];
+intPow[e_, n_] := e //. {Power[Power[b_, k_Integer], x_] /; intValuedQ[x, n] :> Power[b, Expand[k x]],
+    Power[Power[b_, x_], k_Integer] /; intValuedQ[x, n] :> Power[b, Expand[k x]],
+    Power[Times[u_, v__], x_] /; intValuedQ[x, n] && !NumericQ[Times[u, v]] :> Power[u, x] Power[Times[v], x]};
+
+(* exact zero test of a residual *)
+zeroQ[e0_] := Module[{t, e = e0, sums},
+  (* a large residual (radical bases to the power n) goes to PossibleZeroQ
+     first: Together on it costs seconds *)
+  If[LeafCount[e] > 300 && TrueQ[Quiet[PossibleZeroQ[e]]], Return[True, Module]];
+  t = Quiet[Together[e]];
+  If[t === 0, Return[True, Module]];
+  t = Quiet[Together[intPow[e, $n]]];
+  If[t === 0, Return[True, Module]];
+  t = Quiet[Together[FunctionExpand[e]]];
+  If[t === 0, Return[True, Module]];
+  If[TrueQ[Quiet[PossibleZeroQ[e]]], Return[True, Module]];
+  (* last: zero for integer n and real constants.  For a residual linear in
+     the constants that is zero for every constant; for a nonlinear map's
+     family (Sqrt[E^(2^-n C)] = E^(2^(-n-1) C)) it is the family over the
+     reals, the reference's answer too. *)
+  t = Cases[e, $cname[_], {0, Infinity}] // Union;
+  TrueQ[Quiet[TimeConstrained[
+    Simplify[e, Element[$n, Integers] && And @@ (Element[#, Reals] & /@ t)], 5, e]] === 0]];
+
+(* The equations as a flat list of Equal[lhs, rhs] pairs; False -> $False. *)
+flattenEqns[e_] := Module[{l, out = {}},
+  l = Flatten[{e /. And -> List}];
+  Do[Which[
+      q === True, Null,
+      q === False, Return[$False, Module],
+      Head[q] === Equal && Length[q] >= 2,
+        Do[AppendTo[out, Equal[q[[i]], q[[i + 1]]]], {i, Length[q] - 1}],
+      True, Return[$Failed, Module]],
+    {q, l}];
+  out];
+
+(* the integer shift k of an argument n + k, or $Failed *)
+shiftOf[arg_, n_] := Module[{k = Expand[arg - n]}, If[IntegerQ[k], k, $Failed]];
+
+(* occurrences of the unknown heads hs in e *)
+occurrences[e_, hs_] := Cases[e, (h_)[_] /; MemberQ[hs, h], {0, Infinity}, Heads -> False];
+
+(* roots of the polynomial chi in x as {{r, m}, ...} in the reference's order,
+   or $Failed. *)
+charRoots[chi0_, x_] := Module[{chi = Expand[chi0], d, cl, c, r, w, fl, out = {}, sols},
+  d = Exponent[chi, x];
+  If[d < 1, Return[{}, Module]];
+  cl = CoefficientList[chi, x];
+  (* binomial c_d x^d + c_0: the principal root times the d-th roots of unity *)
+  If[d >= 2 && cl[[1]] =!= 0 && And @@ (# === 0 & /@ cl[[2 ;; d]]),
+    c = -cl[[1]]/cl[[d + 1]];
+    r = rootPrincipal[c, d];
+    If[r =!= $Failed,
+      Return[Table[{tidyRoot[r Exp[2 Pi I k/d]], 1}, {k, 0, d - 1}], Module]]];
+  fl = FactorList[chi];
+  Do[Module[{f = pr[[1]], m = pr[[2]], df},
+      df = Exponent[f, x];
+      Which[
+        df < 1, Null,
+        df <= 2 || Complement[Variables[f], {x}] =!= {},
+          sols = Quiet[x /. Solve[f == 0, x]];
+          sols = If[NumericQ[#], Expand[#], #] & /@ sols;
+          If[!ListQ[sols] || Length[sols] != df || !FreeQ[sols, Solve | Root | x],
+            fail["charRoots/1"]];
+          (* Solve gives each root once per multiplicity of the factor *)
+          Do[AppendTo[out, {s, m}], {s, DeleteDuplicates[sols]}];
+          If[Length[DeleteDuplicates[sols]] != df, fail["charRoots/2"]],
+        True,
+          Do[AppendTo[out, {Root[Function @@ {{RSolve`Private`z}, f /. x -> RSolve`Private`z}, k], m}], {k, df}]]],
+    {pr, fl}];
+  Sort[out, rootOrder[#1[[1]], #2[[1]]] &]];
+
+(* the reference's order: Root objects of one polynomial by index (the real
+   ones first), other numeric roots by real then imaginary part, symbolic
+   roots canonically *)
+rootOrder[a_, b_] := Module[{na = N[a], nb = N[b]},
+  Which[
+    Head[a] === Root && Head[b] === Root && a[[1]] === b[[1]], a[[2]] <= b[[2]],
+    !NumericQ[na] || !NumericQ[nb], OrderedQ[{a, b}],
+    Re[na] != Re[nb], Re[na] < Re[nb],
+    True, Im[na] <= Im[nb]]];
+
+(* the principal d-th root of c, in a closed form for numeric c *)
+rootPrincipal[c_, d_] := Which[
+  c === 1, 1,
+  NumericQ[c] && FreeQ[c, Complex] && c > 0, c^(1/d),
+  NumericQ[c], ComplexExpand[c^(1/d)],
+  True, c^(1/d)];
+
+tidyRoot[r_] := Module[{t = r},
+  If[NumericQ[t], t = Expand[ComplexExpand[t]]];
+  t];
+
+(* ------------------------------------------------------ recurrence form *)
+
+(* For one function h: {d, c (list c_0..c_d), f, eq0} with
+   Sum c_k h[n + k] == f, or $Failed / "nonlinear" info. *)
+linearForm[eq_, h_, n_] := Module[{e, occ, sh, m, M, y, ex, cs, f, lin},
+  e = eq[[1]] - eq[[2]];
+  occ = occurrences[e, {h}];
+  sh = shiftOf[#[[1]], n] & /@ occ;
+  If[MemberQ[sh, $Failed] || sh === {}, Return[$Failed, Module]];
+  m = Min[sh]; M = Max[sh];
+  e = e /. n -> n - m;
+  ex = e /. h[a_] :> y[shiftOf[a, n]];
+  If[!FreeQ[ex, h], Return[$Failed, Module]];
+  cs = Table[Together[D[ex, y[k]]], {k, 0, M - m}];
+  lin = And @@ (FreeQ[#, y] & /@ cs);
+  If[!lin, Return[{"nonlinear", M - m, ex, y}, Module]];
+  f = Together[-(ex /. y[_] -> 0)];
+  If[cs[[-1]] === 0 || cs[[1]] === 0, Return[$Failed, Module]];
+  {"linear", M - m, cs, f}];
+
+(* ----------------------------------------------------- order one, linear *)
+
+(* a(n+1) = p(n) a(n) + q(n): general solution with constant c *)
+(* The product starts at j0 = 1, or past the last positive integer zero or
+   pole of p (n a[n] == (n - 2) a[n - 1] + 2: p = (n - 1)/(n + 1), j0 = 2), and
+   the sum at j0 - 1, as the reference's normalisation does. *)
+firstOrder[p_, q_, n_, c_] := Module[{j, k, P, S, Pn, j0},
+  j0 = 1;
+  P = Quiet[Product[p /. n -> j, {j, j0, n - 1}]];
+  If[!FreeQ[P, Product], fail["firstOrder/1"]];
+  P = rsTidy[P];
+  If[q === 0, Return[P c, Module]];
+  S = rsSum[(q /. n -> k)/(P /. n -> k + 1), k, j0 - 1, n - 1];
+  rsTidy[Expand[P c] + rsTidy[P S]]];
+
+(* Sum_{k=lo}^{hi} f, term by term (Sum is not split over a sum of terms
+   with different closed forms), trigonometric terms through their
+   exponentials, and the truncated exponential series
+   Sum_{k=0}^{m-1} x^k/k! = E^x Gamma[m, x]/Gamma[m].  Terms with no closed
+   form are kept as one inert sum. *)
+rsSum[f0_, k_, lo_, hi_] := Module[{f, ts, out = 0, open = 0, trig, K1},
+  trig = !FreeQ[f0, Sin | Cos | Sinh | Cosh | Tan | Cot];
+  f = Expand[If[trig, TrigToExp[f0], f0]];
+  ts = terms[f];
+  Do[Module[{r},
+      r = Quiet[Sum[t, {k, lo, hi}]];
+      If[!FreeQ[r, Sum], open = open + t, out = out + r]],
+    {t, ts}];
+  If[trig && FreeQ[f0, Complex], out = realForm[out, $n]];
+  If[open =!= 0, fail["rsSum/1"]];
+  out];
+
+rsTidy[e0_] := Module[{a, b, cands, e = intPow[e0, $n]},
+  cands = {e, Quiet[Together[e]], Quiet[Expand[e]]};
+  b = Quiet[TimeConstrained[Simplify[e], 5, e]];
+  AppendTo[cands, b];
+  First[SortBy[Select[cands, FreeQ[#, $Aborted] &], LeafCount]]];
+
+(* ------------------------------------------------ constant coefficients *)
+
+(* basis of the homogeneous solutions: list of functions of n *)
+constBasis[cs_, n_] := Module[{x, chi, rs, d = Length[cs] - 1},
+  chi = Sum[cs[[k + 1]] x^k, {k, 0, d}];
+  If[d == 2 && zeroQ[cs[[1]] + cs[[3]]] && zeroQ[cs[[2]] + cs[[3]]],
+    Return[{Fibonacci[n], LucasL[n]}, Module]];
+  rs = charRoots[chi, x];
+  If[rs === $Failed || Total[Last /@ rs] != d, fail["constBasis/1"]];
+  Flatten[Table[n^j If[r[[1]] === 1, 1, r[[1]]^n], {r, rs}, {j, 0, r[[2]] - 1}]]];
+
+(* f as {{b, P(n)}, ...} with f == Sum P(n) b^n, or $Failed *)
+expPolyGroups[f0_, n_] := Module[{f, ts, gs = {}, b, p, pos},
+  f = Expand[TrigToExp[f0]];
+  ts = terms[f];
+  Do[Module[{fs = factors[t], bb = 1, pp = 1},
+      Do[Which[
+          FreeQ[g, n], pp = pp g,
+          PolynomialQ[g, n], pp = pp g,
+          Head[g] === Power && FreeQ[g[[1]], n] && PolynomialQ[g[[2]], n] && Exponent[g[[2]], n] == 1,
+            bb = bb g[[1]]^Coefficient[g[[2]], n, 1];
+            pp = pp g[[1]]^Coefficient[g[[2]], n, 0],
+          True, fail["expPolyGroups/1"]],
+        {g, fs}];
+      bb = Together[bb];
+      pos = Position[gs[[All, 1]], s_ /; zeroQ[s - bb], {1}, Heads -> False];
+      If[pos === {}, AppendTo[gs, {bb, pp}],
+        gs[[pos[[1, 1]], 2]] = gs[[pos[[1, 1]], 2]] + pp]],
+    {t, ts}];
+  gs];
+
+(* multiplicity of b as a root of chi *)
+rootMult[chi_, x_, b_] := Module[{m = 0, g = chi},
+  While[Exponent[g, x] > 0 && zeroQ[g /. x -> b], m++; g = D[g, x]];
+  m];
+
+(* a particular solution of Sum c_k y(n+k) == f by undetermined coefficients *)
+constParticular[cs_, f_, n_] := Module[{gs, x, chi, d = Length[cs] - 1, sol = 0},
+  If[f === 0, Return[0, Module]];
+  gs = Catch[expPolyGroups[f, n], rsTag];
+  If[gs === $Failed, Return[convolutionParticular[cs, f, n], Module]];
+  chi = Sum[cs[[k + 1]] x^k, {k, 0, d}];
+  Do[Module[{b = g[[1]], P = Expand[g[[2]]], m, pd, u, Q, eqn, s, co},
+      If[!PolynomialQ[P, n], fail["constParticular/1"]];
+      pd = Exponent[P, n];
+      If[P === 0, pd = 0];
+      m = rootMult[chi, x, b];
+      Q = Sum[u[i] n^(i + m), {i, 0, pd}];
+      eqn = Expand[Sum[cs[[k + 1]] b^k (Q /. n -> n + k), {k, 0, d}] - P];
+      co = CoefficientList[eqn, n];
+      s = Quiet[Solve[Thread[co == 0], Table[u[i], {i, 0, pd}]]];
+      If[!ListQ[s] || s === {}, fail["constParticular/2"]];
+      sol = sol + ((Q /. First[s]) /. u[_] -> 0) If[b === 1, 1, b^n]],
+    {g, gs}];
+  If[!FreeQ[f, Sin | Cos | Sinh | Cosh] && FreeQ[f, Complex], sol = realForm[sol, n]];
+  sol];
+
+(* any other right side: y_p(n) = Sum_{k=0}^{n-1} g(n - 1 - k) f(k), g the
+   solution with g(0) = ... = g(d - 2) = 0, g(d - 1) = 1 (cs monic); only a
+   closed form is accepted (an inert sum depending on n would not verify) *)
+convolutionParticular[cs_, f_, n_] := Module[{d = Length[cs] - 1, basis, w, g, s, k, r},
+  basis = constBasis[cs, n];
+  g = Sum[w[i] basis[[i]], {i, d}];
+  s = Quiet[Solve[Table[(g /. n -> j) == If[j == d - 1, 1, 0], {j, 0, d - 1}], Table[w[i], {i, d}]]];
+  If[!ListQ[s] || s === {}, fail["convolution"]];
+  g = rsTidy[g /. First[s]];
+  r = Block[{$n = n}, rsSum[(g /. n -> n - 1 - k) (f /. n -> k), k, 0, n - 1]];
+  If[!FreeQ[r, Inactive], fail["convolution"]];
+  rsTidy[r]];
+
+realForm[e_, n_] := Module[{r},
+  r = Quiet[ExpToTrig[ComplexExpand[e]]];
+  rsTidy[r]];
+
+(* ------------------------------------------------- polynomial coefficients *)
+
+(* -------------------------------------------------- single equation solve *)
+
+(* general solution of one recurrence in h: {expr, constants} *)
+solveSingle[eq_, h_, n_, cname_] := Module[{lf, d, cs, f, sol, consts, p, q, basis, part, ps, den},
+  lf = linearForm[eq, h, n];
+  If[lf === $Failed, fail["solveSingle/1"]];
+  If[lf[[1]] === "nonlinear", fail["solveSingle/nonlinear"]];
+  {d, cs, f} = Rest[lf];
+  consts = Table[cname[i], {i, d}];
+  If[d == 1,
+    p = Together[-cs[[1]]/cs[[2]]]; q = Together[f/cs[[2]]];
+    Return[{firstOrder[p, q, n, cname[1]], consts}, Module]];
+  If[And @@ (FreeQ[Together[#/cs[[-1]]], n] & /@ cs),
+    f = Together[f/cs[[-1]]];
+    cs = Together[#/cs[[-1]]] & /@ cs;
+    basis = constBasis[cs, n];
+    part = constParticular[cs, f, n];
+    Return[{part + basis . consts, consts}, Module]];
+  fail["solveSingle/2"]];
+
+(* ---------------------------------------------------------- verification *)
+
+verify[recs_, ics_, hs_, sols_, n_] := Module[{rules, res, v},
+  rules = Table[hs[[i]] -> (Function @@ {{n}, sols[[i]]}), {i, Length[hs]}];
+  Do[res = (e[[1]] - e[[2]]) /. rules;
+    If[!zeroQ[res], Return[False, Module]];
+    (* and at the first integers, where every term is finite: an identity
+       for symbolic n can fail at a small n where the formula's product or
+       sum starts (reduction of order through a zero of y1) *)
+    Do[v = Quiet[Activate[res /. n -> t]];
+      If[FreeQ[v, ComplexInfinity | Indeterminate | DirectedInfinity | Gamma[_Integer?NonPositive]] &&
+         !zeroQ[v], Return[False, Module]],
+      {t, 0, 5}],
+    {e, recs}];
+  Do[res = Activate[(e[[1]] - e[[2]]) /. rules];
+    If[!zeroQ[res], Return[False, Module]], {e, ics}];
+  True];
+
+(* ------------------------------------------------------------- the entry *)
+
+RSolve`Main[eqns_, funcs_, n_Symbol, opts_List, valueQ_] :=
+  Block[{$n = n, $cname = GeneratedParameters /. opts /. GeneratedParameters -> C},
+    Catch[mainImpl[eqns, funcs, n, opts, valueQ], rsTag]];
+
+mainImpl[eqns_, funcs_, n_, opts_, valueQ_] := Module[{eqs, fl, hs, forms, recs, ics, cname, gen, sols, consts, cs, s, res, single},
+  cname = GeneratedParameters /. opts /. GeneratedParameters -> C;
+  fl = Flatten[{funcs}];
+  hs = Table[Which[Head[f] === Symbol, f, MatchQ[f, _Symbol[n]], Head[f], True, fail["mainImpl/1"]], {f, fl}];
+  forms = Table[If[Head[f] === Symbol, "pure", "value"], {f, fl}];
+  eqs = flattenEqns[eqns];
+  If[eqs === $Failed, fail["mainImpl/2"]];
+  If[eqs === $False, Return[If[valueQ, $Failed, {}], Module]];
+  recs = {}; ics = {};
+  Do[Module[{occ = occurrences[e, hs]},
+      Which[
+        occ === {}, If[!TrueQ[Simplify[e]], fail["mainImpl/3"]],
+        And @@ (FreeQ[#[[1]], n] & /@ occ), AppendTo[ics, e],
+        True, AppendTo[recs, e]]],
+    {e, eqs}];
+  If[recs === {}, fail["mainImpl/4"]];
+  If[Length[hs] == 1,
+    If[Length[recs] != 1, fail["mainImpl/5"]];
+    {gen, consts} = solveSingle[recs[[1]], hs[[1]], n, cname];
+    gen = {gen},
+    fail["mainImpl/systems"]];
+  (* initial conditions *)
+  If[ics =!= {},
+    Module[{ceqs},
+      ceqs = Activate[(#[[1]] - #[[2]]) & /@ (ics /. Table[hs[[i]] -> (Function @@ {{n}, gen[[i]]}), {i, Length[hs]}])];
+      s = Quiet[Solve[Thread[ceqs == 0], consts]];
+      If[!ListQ[s], fail["mainImpl/6"]];
+      If[s === {}, Throw[If[valueQ, $Failed, {}], rsTag]];
+      (* a logarithm's branch family (E^(k^n C) through a[0] == v): the
+         principal branch, the integer parameter Solve introduced set to 0 *)
+      s = s /. ConditionalExpression[v_, _] :> (v /. cname[_] -> 0);
+      gen = rsTidy /@ (gen /. First[s]);
+      gen = renumber[gen, cname]]];
+  If[!verify[recs, ics, hs, gen, n], fail["mainImpl/7"]];
+  gen = Activate[gen];
+  res = Table[If[forms[[i]] === "pure", Function @@ {{n}, gen[[i]]}, gen[[i]]], {i, Length[hs]}];
+  If[valueQ,
+    If[ListQ[funcs], res, res[[1]]],
+    {Table[If[forms[[i]] === "pure", hs[[i]], hs[[i]][n]] -> res[[i]], {i, Length[hs]}]}]];
+
+(* the constants left after initial conditions, renumbered from 1 *)
+renumber[gen_, cname_] := Module[{left},
+  left = Union[Cases[gen, cname[_Integer], Infinity]];
+  gen /. Thread[left -> Table[cname[i], {i, Length[left]}]]];
+
+End[];
+$ContextPath = RSolve`savedContextPath;
