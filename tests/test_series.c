@@ -1981,12 +1981,13 @@ static void test_series_power_scalar_base(void) {
         "Times[Rational[1, 6], Power[Log[2], 3]]], 0, 4, 1]");
 }
 
-/* Exponent that depends on the series variable: (Exp[x])^x = Exp[x^2]. */
+/* Exponent that depends on the series variable: (Exp[x])^x = Exp[x^2], known
+ * to O[x]^5 (x Log[E^x] is x^2 + O[x]^5), as in the reference. */
 static void test_series_power_series_exponent(void) {
     setup_full();
     assert_fullform(
         "Series[Exp[x], {x, 0, 3}]^Series[x, {x, 0, 3}]",
-        "SeriesData[x, 0, List[1, 0, 1], 0, 4, 1]");
+        "SeriesData[x, 0, List[1, 0, 1, 0, Rational[1, 2]], 0, 5, 1]");
 }
 
 /* Division composes Times[a, Power[b,-1]]; (x Exp[x])/(Exp[x]/x) = x^2. */
@@ -2848,6 +2849,37 @@ static void test_series_canonical_form(void) {
     assert_eval_eq("Limit[Series[Sin[x]/x, {x, 0, 5}], x -> 0]", "1", 0);
 }
 
+/* f[S], b^S and S^a for a series S.  An analytic f composes its own series
+ * about S's constant term with S -- Gamma[1 + x + O[x]^4] ran into
+ * $RecursionLimit through the expander's Taylor-via-D fallback.  Functions of
+ * a divergent (Laurent) series other than Log stay, as E^(1/x + ..) does. */
+static void test_series_function_of_series(void) {
+    setup_full();
+    SAMEQ("Gamma[Series[1 + x, {x, 0, 3}]]",
+          "SeriesData[x, 0, {1, -EulerGamma, (EulerGamma^2 + Pi^2/6)/2, "
+          "(-EulerGamma^3 - (EulerGamma*Pi^2)/2 + PolyGamma[2, 1])/6}, 0, 4, 1]");
+    SAMEQ("Gamma[Series[x, {x, 0, 2}]]", "SeriesData[x, 0, {1, -EulerGamma}, -1, 1, 1]");
+    SAMEQ("Sin[Series[x + x^2, {x, 0, 5}]]", "SeriesData[x, 0, {1, 1, -1/6, -1/2, -59/120}, 1, 6, 1]");
+    SAMEQ("Cos[Series[Sqrt[x], {x, 0, 3}]]",
+          "SeriesData[x, 0, {1, 0, -1/2, 0, 1/24, 0, -1/720}, 0, 8, 2]");
+    SAMEQ("Log[Series[Sin[x], {x, 0, 6}]]", "SeriesData[x, 0, {Log[x], 0, -1/6, 0, -1/180}, 0, 6, 1]");
+    SAMEQ("Log[SeriesData[x, 0, {1, 1}, -1, 4, 1]]",
+          "SeriesData[x, 0, {Log[x^(-1)], 1, -1/2, 1/3, -1/4}, 0, 5, 1]");
+    SAMEQ("Exp[SeriesData[x, 0, {1}, -1, 4, 1]]", "E^SeriesData[x, 0, {1}, -1, 4, 1]");
+    SAMEQ("Sin[SeriesData[x, 0, {1}, -1, 4, 1]]", "Sin[SeriesData[x, 0, {1}, -1, 4, 1]]");
+    SAMEQ("Abs[Series[x, {x, 0, 3}]]", "Abs[SeriesData[x, 0, {1}, 1, 4, 1]]");
+    /* A symbolic or inexact power keeps the leading monomial outside. */
+    assert_eval_eq("Normal[Series[Sin[x], {x, 0, 5}]^a / x^a] - "
+                   "(1 - a x^2/6 + (-2 a + 5 a^2)/360 x^4) // Expand", "0", 0);
+    assert_eval_eq("Head[Series[Sin[x], {x, 0, 5}]^a]", "Times", 0);
+    /* An exponent that depends on x: the O-term of exp Log[base]. */
+    SAMEQ("Series[1 + x, {x, 0, 4}]^Series[x, {x, 0, 4}]",
+          "SeriesData[x, 0, {1, 0, 1, -1/2, 5/6, -3/4}, 0, 6, 1]");
+    SAMEQ("x^Series[x, {x, 0, 3}]", "SeriesData[x, 0, {1, Log[x], Log[x]^2/2, Log[x]^3/6}, 0, 4, 1]");
+    SAMEQ("2^Series[x, {x, 0, 4}]",
+          "SeriesData[x, 0, {1, Log[2], Log[2]^2/2, Log[2]^3/6, Log[2]^4/24}, 0, 5, 1]");
+}
+
 #undef SAMEQ
 
 /* Products and powers of SeriesData with machine-real coefficients run in
@@ -3117,6 +3149,7 @@ int main(void) {
     TEST(test_series_outer_taylor_puiseux);
     TEST(test_series_compose_substitution);
     TEST(test_series_canonical_form);
+    TEST(test_series_function_of_series);
 
     printf("All series tests passed.\n");
     return 0;

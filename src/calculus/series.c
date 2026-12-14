@@ -4980,6 +4980,40 @@ Expr* series_combine_times(Expr* const* args, size_t n) {
     return r;
 }
 
+static Expr* sc_compose_template(Expr* fz, Expr* sd, const char* fname);
+
+/* (c t^v (1 + w))^a for a non-rational a (symbol, machine real) and v != 0:
+ * the power of the leading monomial stays outside, t^(v a) times the series
+ * c^a (1 + w)^a -- the reference's x^a SeriesData[x, 0, {1, 0, -a/6, ..}, 0, 5,
+ * 1] for (x - x^3/6 + O[x]^6)^a.  t is x - x0 (x for x0 = 0, and the formal
+ * variable itself, 1/x, for a series at infinity).  b is trimmed. */
+static Expr* series_power_split_lead(SeriesObj* b, Expr* a) {
+    Expr* c = b->coefs[0];
+    SeriesObj* W = so_alloc(b->x, b->x0, 0, b->order - b->nmin, b->den);
+    for (size_t i = 0; i < b->coef_count && i < W->coef_count; i++)
+        so_set_coef(W, i, i == 0 ? expr_new_integer(1)
+                                 : simp(mk_times(expr_copy(b->coefs[i]),
+                                                 mk_power(expr_copy(c), expr_new_integer(-1)))));
+    int tsign = (b->x->type == EXPR_SYMBOL) ? 0 : 1;
+    SeriesObj* R = so_pow_expr(W, a, tsign, NULL);
+    so_free(W);
+    if (!R) return NULL;
+    Expr* ca = simp(mk_power(expr_copy(c), expr_copy(a)));
+    if (!(ca->type == EXPR_INTEGER && ca->data.integer == 1))
+        for (size_t i = 0; i < R->coef_count; i++)
+            if (!is_lit_zero(R->coefs[i]))
+                so_set_coef(R, i, simp(mk_times(expr_copy(ca), expr_copy(R->coefs[i]))));
+    expr_free(ca);
+    so_trim_leading(R);
+    Expr* rs = so_to_expr(R);
+    so_free(R);
+    if (!rs) return NULL;
+    Expr* t = is_lit_zero(b->x0) ? expr_copy(b->x)
+            : mk_plus(expr_copy(b->x), mk_times(expr_new_integer(-1), expr_copy(b->x0)));
+    Expr* lead = mk_power(t, mk_times(make_rational(b->nmin, b->den), expr_copy(a)));
+    return simp(mk_times(lead, rs));
+}
+
 static Expr* series_power_impl(Expr* base, Expr* exp) {
     bool base_series = is_series_data(base);
     bool exp_series  = is_series_data(exp);
@@ -4992,6 +5026,14 @@ static Expr* series_power_impl(Expr* base, Expr* exp) {
         SeriesObj* b = so_from_seriesdata(base);
         if (!b) return NULL;
         if (expr_free_of(exp, b->x)) {
+            so_trim_leading(b);
+            int64_t p, q;
+            bool rat = is_rational(exp, &p, &q) && q > 0;
+            if (!rat && b->nmin != 0) {
+                Expr* out = series_power_split_lead(b, exp);
+                so_free(b);
+                return out;
+            }
             /* A symbol variable is a finite-point series whose side is
              * unknown here (phase kept symbolic); a compound one (1/x) is the
              * +Infinity form, where t = 1/x > 0. */
@@ -5007,19 +5049,48 @@ static Expr* series_power_impl(Expr* base, Expr* exp) {
         so_free(b);
     }
 
-    /* General path: the exponent depends on the series variable, or the base is
-     * an ordinary expression raised to a series exponent (e.g. 2^series).
-     * Rewrite base^exp = Exp[exp * Log[base]] and re-expand. The controlling
-     * (x, x0, order, den) comes from whichever operand is the series. */
     Expr* sd = base_series ? base : exp;
     Expr* x   = sd->data.function.args[0];
     Expr* x0  = sd->data.function.args[1];
     SeriesObj* probe = so_from_seriesdata(sd);
     if (!probe) return NULL;
+    /* A constant raised to a divergent series (E^(1/x + O[x]^4)) has an
+     * essential singularity, no Laurent series: it stays, as in the
+     * reference.  Expanding the Exp[exp Log[base]] rewrite instead re-entered
+     * this function through Power[E, SeriesData] until $RecursionLimit. */
+    if (!base_series) {
+        so_trim_leading(probe);
+        if (probe->coef_count > 0 && probe->nmin < 0) { so_free(probe); return NULL; }
+    }
     int64_t order_num = probe->order;
     int64_t den = probe->den;
     so_free(probe);
 
+    Expr* bv = series_base_var(x);
+    if (!base_series && expr_free_of(base, bv ? bv : x)) {
+        /* A constant base, b^S: the series of b^z composed with S. */
+        Expr* r = sc_compose_template(mk_power(expr_copy(base), mk_symbol("$SeriesComposeVar")),
+                                      exp, NULL);
+        if (r) return r;
+    } else {
+        /* The exponent depends on x: base^exp = E^(exp Log[base]), each step
+         * through the SeriesData arithmetic, so the O-term is the one the
+         * product exp Log[base] really has ((1 + x + O[x]^5)^(x + O[x]^5) is
+         * known to O[x]^6, not to the operands' O[x]^5). */
+        Expr* t = simp(mk_times(expr_copy(exp), mk_fn1("Log", expr_copy(base))));
+        if (is_series_data(t)) {
+            Expr* r = sc_compose_template(mk_power(mk_symbol("E"), mk_symbol("$SeriesComposeVar")),
+                                          t, NULL);
+            expr_free(t);
+            if (r) return r;
+        } else {
+            expr_free(t);
+        }
+    }
+
+    /* Otherwise rewrite base^exp = Exp[exp * Log[base]] and re-expand. The
+     * controlling (x, x0, order, den) comes from whichever operand is the
+     * series. */
     Expr* rewrite = mk_fn1("Exp",
         mk_times(expr_copy(exp), mk_fn1("Log", expr_copy(base))));
     bool incompatible = false;
@@ -5080,9 +5151,118 @@ Expr* series_power(Expr* base, Expr* exp) {
     return r;
 }
 
+static Expr* series_compose_impl(Expr* outer, Expr* inner, int* st);
+
+/* f[S] by composition: the series of f[z] about S's constant term s0, to the
+ * order S's accuracy calls for, composed with S (series_compose_impl).  This
+ * is the route that cannot recurse: series_expand's Taylor-via-D fallback,
+ * handed f[S] itself, differentiates the composite, and every derivative
+ * (PolyGamma[0, S] Gamma[S], ...) is again a function of a SeriesData that
+ * eval sends back here -- Gamma[1 + x + O[x]^4] ran into $RecursionLimit and
+ * never returned.  Taken only where it is exact: S not Laurent, f[z] a
+ * Taylor/Laurent series about s0 (denominator 1) with coefficients free of z,
+ * so no branch convention is involved (Sqrt, Log at a branch point keep the
+ * expander, which writes their phase).  NULL to fall through. */
+/* True when e contains Derivative[...][f] for the head named f: a Taylor
+ * series written with unevaluated derivatives of f itself (Abs, Sign at 0,
+ * where no derivative exists) is not a series f has. */
+static bool sc_mentions_derivative_of(const Expr* e, const char* f) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_FUNCTION && h->data.function.head->type == EXPR_SYMBOL &&
+        h->data.function.head->data.symbol.name == SYM_Derivative) {
+        for (size_t i = 0; i < e->data.function.arg_count; i++) {
+            const Expr* a = e->data.function.args[i];
+            if (a->type == EXPR_SYMBOL && a->data.symbol.name == f) return true;
+        }
+    }
+    if (sc_mentions_derivative_of(h, f)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (sc_mentions_derivative_of(e->data.function.args[i], f)) return true;
+    return false;
+}
+
+/* g(S) for g given as an expression in the reserved symbol $SeriesComposeVar
+ * (fz, consumed): the series of g about S's constant term, composed with S.
+ * `fname`, when not NULL, is the head whose unevaluated derivatives disqualify
+ * the series (see sc_mentions_derivative_of). */
+static Expr* sc_compose_template(Expr* fz, Expr* sd, const char* fname) {
+    SeriesObj* S = so_from_seriesdata(sd);
+    if (!S) { expr_free(fz); return NULL; }
+    so_trim_leading(S);
+    if (S->order <= 0 || (S->coef_count > 0 && S->nmin < 0)) { so_free(S); expr_free(fz); return NULL; }
+    Expr* s0 = (S->coef_count > 0 && S->nmin == 0) ? expr_copy(S->coefs[0]) : expr_new_integer(0);
+    /* Valuation of S - s0 (q-grid steps); O(z^(K+1)) must reach S's order. */
+    int64_t v = S->order;
+    for (size_t i = 0; i < S->coef_count; i++) {
+        int64_t e = S->nmin + (int64_t)i;
+        if (e > 0 && !is_lit_zero(S->coefs[i])) { v = e; break; }
+    }
+    int64_t K = (S->order + v - 1) / v;
+    so_free(S);
+    if (K < 1) K = 1;
+    if (K > 4096) { expr_free(s0); expr_free(fz); return NULL; }
+    Expr* z = mk_symbol("$SeriesComposeVar");
+    Expr* spec_args[3] = { expr_copy(z), expr_copy(s0), expr_new_integer(K) };
+    Expr* spec = mk_fn(mk_symbol("List"), spec_args, 3);
+    Expr* F = simp(mk_fn2("Series", fz, spec));
+    Expr* out = NULL;
+    if (is_series_data(F) && expr_eq(F->data.function.args[0], z) &&
+        expr_eq(F->data.function.args[1], s0) &&
+        F->data.function.args[5]->type == EXPR_INTEGER && F->data.function.args[5]->data.integer == 1 &&
+        expr_free_of(F->data.function.args[2], z) &&
+        !(fname && sc_mentions_derivative_of(F->data.function.args[2], fname))) {
+        int st;
+        out = series_compose_impl(F, sd, &st);
+    }
+    expr_free(F);
+    expr_free(z);
+    expr_free(s0);
+    return out;
+}
+
+static Expr* series_apply_unary_by_composition(Expr* call) {
+    Expr* head = call->data.function.head;
+    if (head->type != EXPR_SYMBOL || head->data.symbol.name == SYM_Power) return NULL;
+    Expr* fz = mk_fn1(head->data.symbol.name, mk_symbol("$SeriesComposeVar"));
+    return sc_compose_template(fz, call->data.function.args[0], head->data.symbol.name);
+}
+
+/* Re-entry guard for the expander path of f[S] (see above): a nested f'[S]
+ * met while it runs is left alone instead of recursing. */
+static int g_apply_unary_depth = 0;
+
 Expr* series_apply_unary(Expr* call) {
     int saved = so_guard_enter();
-    Expr* r = series_apply_unary_impl(call);
+    Expr* r = NULL;
+    if (call->type == EXPR_FUNCTION && call->data.function.arg_count == 1 &&
+        is_series_data(call->data.function.args[0]))
+        r = series_apply_unary_by_composition(call);
+    /* f of a divergent series (Sin[1/x + O[x]^4], Gamma[...]) has no series
+     * unless f itself is logarithmic at infinity: only Log expands there, as in
+     * the reference.  The expander's Taylor-via-D fallback otherwise
+     * differentiated the composite at the pole for a minute. */
+    bool laurent = false;
+    if (!r && call->type == EXPR_FUNCTION && call->data.function.arg_count == 1 &&
+        is_series_data(call->data.function.args[0])) {
+        SeriesObj* S = so_from_seriesdata(call->data.function.args[0]);
+        if (S) {
+            so_trim_leading(S);
+            laurent = S->coef_count > 0 && S->nmin < 0;
+            so_free(S);
+        }
+        Expr* h = call->data.function.head;
+        if (laurent && !(h->type == EXPR_SYMBOL && h->data.symbol.name == SYM_Log)) {
+            so_guard_leave(saved);
+            return NULL;
+        }
+    }
+    if (!r && g_apply_unary_depth == 0) {
+        g_so_overflow = 0;
+        g_apply_unary_depth++;
+        r = series_apply_unary_impl(call);
+        g_apply_unary_depth--;
+    }
     so_guard_leave(saved);
     return r;
 }
@@ -5228,7 +5408,7 @@ static Expr* sc_compose_empty(Expr* const* cf, size_t n, int64_t nmin, int64_t N
     return out;
 }
 
-static Expr* series_compose_impl(Expr* outer, Expr* inner, SeriesComposeStatus* st) {
+static Expr* series_compose_impl(Expr* outer, Expr* inner, int* st) {
     *st = SC_DECLINE;
     if (!is_series_data(outer) || !is_series_data(inner)) return NULL;
     Expr** oa = outer->data.function.args;
@@ -5311,7 +5491,7 @@ static Expr* series_compose_impl(Expr* outer, Expr* inner, SeriesComposeStatus* 
     return out;
 }
 
-static void sc_warn(SeriesComposeStatus st, Expr* outer, Expr* inner) {
+static void sc_warn(int st, Expr* outer, Expr* inner) {
     if (st != SC_MISMATCH && st != SC_NEGATIVE) return;
     char* si = expr_to_string(inner);
     if (st == SC_NEGATIVE) {
@@ -5330,7 +5510,7 @@ static void sc_warn(SeriesComposeStatus st, Expr* outer, Expr* inner) {
  * (and a SeriesData::scmp / ::scmn message) when the two do not compose. */
 Expr* series_compose(Expr* outer, Expr* inner) {
     int saved = so_guard_enter();
-    SeriesComposeStatus st;
+    int st;
     Expr* r = series_compose_impl(outer, inner, &st);
     so_guard_leave(saved);
     if (!r) sc_warn(st, outer, inner);

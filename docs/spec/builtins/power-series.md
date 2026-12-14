@@ -32,6 +32,18 @@ missing trailing coefficients are zero, so
 - A one-argument numeric function of a `SeriesData` composes to the series'
   order: `Sin[Series[x, {x, 0, 3}]]` is `x - x^3/6 + O[x]^4`, and likewise
   `Cos`, `Log`, `Sinh`, `ArcTan`, ... (only `Power`/`Exp` composed before).
+  Where `f` has a Taylor or Laurent series about the constant term `s0` of the
+  argument, that series is composed with the argument
+  (`Gamma[1 + x + O[x]^4]` is `1 - EulerGamma x + ...`, `Gamma[x + O[x]^3]` is
+  `1/x - EulerGamma + O[x]`); branch points (`Log` at 0) keep the expander. A
+  function of a divergent (Laurent) series stays unevaluated, except `Log`
+  (`Sin[1/x + O[x]^4]`, `E^(1/x + O[x]^4)`), as in the reference.
+- A symbolic or inexact power of a series with a nonzero leading exponent keeps
+  the leading monomial outside: `(x - x^3/6 + O[x]^6)^a` is
+  `x^a (1 - a/6 x^2 + ... + O[x]^5)`. An exponent that depends on the series
+  variable is computed as `E^(exp Log[base])` through the series arithmetic, so
+  `(1 + x + O[x]^5)^(x + O[x]^5)` is known to `O[x]^6`; a constant base
+  (`2^S`) composes the series of `b^z` with `S`.
 - `Exp` of a series `u` with leading exponent `nmin` keeps every kernel term
   `u^k` with `k nmin < order`; one was missing when `nmin` did not divide the
   order, so `Exp[x^2 + O[x]^3]` and `SeriesData[x, 0, {1, 1, 0}, 0, 3, 1]^x`
