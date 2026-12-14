@@ -1392,6 +1392,173 @@ static bool int_family_parts(const Expr* v, Expr** x0, Expr** n) {
     return false;
 }
 
+/* ---- Piecewise heads via Reduce ---------------------------------------- */
+
+/* Nesting depth of solve_piecewise_via_reduce: Reduce over the Integers itself
+ * asks Solve first, which must then decline instead of asking Reduce again. */
+static int g_solve_piecewise_depth = 0;
+
+static bool is_piecewise_head(const Expr* e) {
+    return head_is(e, SYM_Abs) || head_is(e, SYM_Max) || head_is(e, SYM_Min)
+        || head_is(e, SYM_Sign) || head_is(e, SYM_UnitStep)
+        || head_is(e, SYM_Piecewise) || head_is(e, SYM_Clip);
+}
+
+/* Does `e` contain a piecewise head applied to an expression in `vars`?
+ * *only_abs is cleared by any other piecewise head; Abs atoms are collected
+ * (distinct) into abs/nabs (borrowed pointers into `e`, at most 2 kept). */
+static bool scan_piecewise(const Expr* e, const Expr* vars, bool* only_abs,
+                           const Expr** abs, size_t* nabs) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    bool found = false;
+    if (is_piecewise_head(e) && mentions_any_solve_var(e, vars)) {
+        found = true;
+        if (!head_is(e, SYM_Abs)) *only_abs = false;
+        else {
+            bool dup = false;
+            for (size_t i = 0; i < *nabs && i < 2; i++) if (expr_eq(abs[i], e)) dup = true;
+            if (!dup) { if (*nabs < 2) abs[*nabs] = e; (*nabs)++; }
+        }
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (scan_piecewise(e->data.function.args[i], vars, only_abs, abs, nabs)) found = true;
+    return found;
+}
+
+/* Reduce's answer `r` (borrowed) as a Solve rule list over `vars`, or NULL
+ * when it is not a finite union of points (an interval, a family, a residual
+ * condition). */
+static Expr* reduce_answer_to_rules(const Expr* r, const Expr* vars) {
+    if (r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_False)
+        return expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
+    Expr* const* vs = (vars->type == EXPR_SYMBOL) ? (Expr* const*)&vars
+                                                   : (Expr* const*)vars->data.function.args;
+    size_t nv = (vars->type == EXPR_SYMBOL) ? 1 : vars->data.function.arg_count;
+    const Expr* const* ds = head_is(r, SYM_Or) ? (const Expr* const*)r->data.function.args
+                                               : (const Expr* const*)&r;
+    size_t nd = head_is(r, SYM_Or) ? r->data.function.arg_count : 1;
+    Expr** rows = (Expr**)malloc((nd ? nd : 1) * sizeof(Expr*));
+    Expr** rules = (Expr**)malloc((nv ? nv : 1) * sizeof(Expr*));
+    size_t nr = 0;
+    bool ok = nv > 0;
+    for (size_t i = 0; i < nd && ok; i++) {
+        const Expr* d = ds[i];
+        const Expr* const* cs = head_is(d, SYM_And) ? (const Expr* const*)d->data.function.args
+                                                    : (const Expr* const*)&d;
+        size_t nc = head_is(d, SYM_And) ? d->data.function.arg_count : 1;
+        if (nc != nv) { ok = false; break; }
+        for (size_t j = 0; j < nv; j++) rules[j] = NULL;
+        for (size_t k = 0; k < nc && ok; k++) {
+            const Expr* c = cs[k];
+            if (!head_is(c, SYM_Equal) || c->data.function.arg_count != 2
+                || mentions_any_solve_var(c->data.function.args[1], vars)) { ok = false; break; }
+            size_t j = 0;
+            while (j < nv && !expr_eq(vs[j], c->data.function.args[0])) j++;
+            if (j == nv || rules[j]) { ok = false; break; }
+            rules[j] = expr_new_function(expr_new_symbol(SYM_Rule),
+                (Expr*[]){ expr_copy(vs[j]), expr_copy(c->data.function.args[1]) }, 2);
+        }
+        if (!ok) { for (size_t j = 0; j < nv; j++) expr_free(rules[j]); break; }
+        rows[nr++] = expr_new_function(expr_new_symbol(SYM_List), rules, nv);
+    }
+    free(rules);
+    if (!ok) {
+        for (size_t i = 0; i < nr; i++) expr_free(rows[i]);
+        free(rows);
+        return NULL;
+    }
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), rows, nr);
+    free(rows);
+    return out;
+}
+
+/* Abs[u] == c over the Complexes, with one Abs atom: u == c or u == -c, the
+ * reference's inverse-function answer (Abs[x^2 - 4] == 5 gives +-3 and +-I),
+ * reported with Solve::ifun.  NULL when the equation is not of that shape. */
+static Expr* solve_single_abs_complex(const Expr* expr, const Expr* vars, const Expr* absat) {
+    if (!head_is(expr, SYM_Equal) || expr->data.function.arg_count != 2) return NULL;
+    Expr* resid = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
+        (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Plus),
+            (Expr*[]){ expr_copy(expr->data.function.args[0]),
+                       expr_new_function(expr_new_symbol(SYM_Times),
+                           (Expr*[]){ expr_new_integer(-1),
+                                      expr_copy(expr->data.function.args[1]) }, 2) }, 2) }, 1));
+    Expr* coef = eval_and_free(expr_new_function(expr_new_symbol(SYM_Coefficient),
+        (Expr*[]){ expr_copy(resid), expr_copy((Expr*)absat) }, 2));
+    Expr* rest = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
+        (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Plus),
+            (Expr*[]){ expr_copy(resid), expr_new_function(expr_new_symbol(SYM_Times),
+                (Expr*[]){ expr_new_integer(-1), expr_copy(coef), expr_copy((Expr*)absat) }, 3) }, 2) }, 1));
+    expr_free(resid);
+    Expr* out = NULL;
+    if (!mentions_any_solve_var(coef, vars) && !mentions_any_solve_var(rest, vars)
+        && !(coef->type == EXPR_INTEGER && coef->data.integer == 0)) {
+        Expr* c = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
+            (Expr*[]){ expr_new_integer(-1), expr_copy(rest),
+                       expr_new_function(expr_new_symbol(SYM_Power),
+                           (Expr*[]){ expr_copy(coef), expr_new_integer(-1) }, 2) }, 3));
+        double cv;
+        if (solve_concrete_double(c, &cv)) {
+            if (cv < 0) {
+                out = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
+            } else {
+                Expr* u = absat->data.function.args[0];
+                Expr* disj = expr_new_function(expr_new_symbol(SYM_Or), (Expr*[]){
+                    expr_new_function(expr_new_symbol(SYM_Equal), (Expr*[]){ expr_copy(u), expr_copy(c) }, 2),
+                    expr_new_function(expr_new_symbol(SYM_Equal), (Expr*[]){ expr_copy(u),
+                        expr_new_function(expr_new_symbol(SYM_Times),
+                            (Expr*[]){ expr_new_integer(-1), expr_copy(c) }, 2) }, 2) }, 2);
+                Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_Solve),
+                    (Expr*[]){ disj, expr_copy((Expr*)vars) }, 2));
+                if (head_is(r, SYM_List)) {
+                    out = eval_and_free(expr_new_function(expr_new_symbol(SYM_Sort), &r, 1));
+                    if (!mth_msg_ifun_suppressed() && solve_ifun_claim())
+                        mth_message("Solve", "ifun",
+                            "Inverse functions are being used by Solve, "
+                            "so some solutions may not be found; "
+                            "use Reduce for complete solution information.");
+                } else {
+                    expr_free(r);
+                }
+            }
+        }
+        expr_free(c);
+    }
+    expr_free(coef); expr_free(rest);
+    return out;
+}
+
+/* Solve over the Integers / Reals of an equation system with piecewise heads
+ * of the variables, through Reduce: the finite union of points Reduce returns
+ * becomes the rule list.  Over the Complexes a single Abs[u] == c is inverted
+ * (u == +-c); any other piecewise system is solved over the Reals (the
+ * piecewise heads are real-argument functions; the reference does the same).
+ * NULL when not applicable or Reduce's answer is not a finite point set. */
+static Expr* solve_piecewise_via_reduce(const Expr* expr, const Expr* vars, const Expr* dom) {
+    if (g_solve_piecewise_depth > 0) return NULL;
+    const char* d = (dom && dom->type == EXPR_SYMBOL) ? dom->data.symbol.name : NULL;
+    if (dom && d != SYM_Integers && d != SYM_Reals && d != SYM_Complexes) return NULL;
+    bool only_abs = true;
+    const Expr* abs[2] = { NULL, NULL };
+    size_t nabs = 0;
+    if (!scan_piecewise(expr, vars, &only_abs, abs, &nabs)) return NULL;
+    bool complexes = !d || d == SYM_Complexes;
+    if (complexes && only_abs && nabs == 1) {
+        Expr* r = solve_single_abs_complex(expr, vars, abs[0]);
+        if (r) return r;
+    }
+    Expr* rdom = expr_new_symbol(complexes ? SYM_Reals : d);
+    g_solve_piecewise_depth++;
+    mth_msg_suppress_push();
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_Reduce),
+        (Expr*[]){ expr_copy((Expr*)expr), expr_copy((Expr*)vars), rdom }, 3));
+    mth_msg_suppress_pop();
+    if (g_solve_piecewise_depth > 0) g_solve_piecewise_depth--;
+    Expr* out = head_is(r, SYM_Reduce) ? NULL : reduce_answer_to_rules(r, vars);
+    expr_free(r);
+    return out;
+}
+
 /* Solve[eq && rel1 && ..., x, Integers] for a single equation the Diophantine
  * pre-pass declined (a transcendental eq: Sin[Pi x/2] == 1 && 0 < x < 10).
  * Solve the equation alone over the Integers, then keep the members that
@@ -1859,6 +2026,16 @@ static Expr* builtin_solve_impl(Expr* res) {
         if (cout) { expr_free(expr); out = cout; goto solve_finish; }
     }
 
+    /* Piecewise heads of the variables (Abs, Max, Min, Sign, UnitStep,
+     * Piecewise, Clip): no specialist below splits on their cases, while
+     * Reduce does, so Solve reuses Reduce and reads its finite answer back as
+     * rules (Solve[Abs[x - 3] + Abs[x + 1] == 10, x, Integers] stayed
+     * unevaluated while Reduce gave x == -4 || x == 6). */
+    {
+        Expr* pout = solve_piecewise_via_reduce(expr, vars, dom);
+        if (pout) { expr_free(expr); out = pout; goto solve_finish; }
+    }
+
     /* VerifySolutions -> True: snapshot the (substituted / rationalised)
      * equation now, before dispatch frees `expr`, so the post-dispatch
      * PossibleZeroQ filter can back-substitute against it. */
@@ -2160,6 +2337,7 @@ void solve_init(void) {
     symtab_add_builtin("Solve", builtin_solve);
     roots_init();
     tc_register_unwind_counter(&g_solve_depth);
+    tc_register_unwind_counter(&g_solve_piecewise_depth);
     SymbolDef* def = symtab_get_def("Solve");
     if (def) def->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Solve",

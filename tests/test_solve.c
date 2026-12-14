@@ -396,12 +396,43 @@ static void test_abs_zero_shortcut(void) {
     /* Reversed orientation: 0 == Abs[u] is the same shortcut. */
     run_test("Solve[0 == Abs[x^2 - 3 x + 2], x]",
              "List[List[Rule[x, 1]], List[Rule[x, 2]]]");
-    /* Abs[u] == c for c != 0 is NOT rewritten (Mathilda would need
-     * Reals-specific case-split); leave unevaluated. */
+    /* Abs[u] == c for c > 0 is inverted to u == +-c (the reference's
+     * answer, with Solve::ifun). */
     run_test("Solve[Abs[x] == 1, x]",
-             "Solve[Equal[Abs[x], 1], x]");
+             "List[List[Rule[x, -1]], List[Rule[x, 1]]]");
 }
 
+/* Piecewise heads split on their cases through Reduce (expected values are the
+ * reference's): Solve agrees with Reduce over Integers / Reals, and over the
+ * Complexes a single Abs[u] == c is inverted to u == +-c. */
+static void test_piecewise_heads(void) {
+    run_test("Solve[Abs[x - 3] + Abs[x + 1] == 10, x, Integers]",
+             "List[List[Rule[x, -4]], List[Rule[x, 6]]]");
+    run_test("Solve[Abs[x - 3] + Abs[x + 1] == 10, x, Reals]",
+             "List[List[Rule[x, -4]], List[Rule[x, 6]]]");
+    run_test("Solve[Abs[x - 3] + Abs[x + 1] == 10, x]",
+             "List[List[Rule[x, -4]], List[Rule[x, 6]]]");
+    run_test("Solve[Abs[2 x - 1] == 5, x, Integers]",
+             "List[List[Rule[x, -2]], List[Rule[x, 3]]]");
+    run_test("Solve[Abs[2 x - 1] == 5, x]", "List[List[Rule[x, -2]], List[Rule[x, 3]]]");
+    run_test("Solve[Abs[x^2 - 4] == 5, x, Reals]", "List[List[Rule[x, -3]], List[Rule[x, 3]]]");
+    run_test("Solve[Abs[x^2 - 4] == 5, x]",
+             "List[List[Rule[x, -3]], List[Rule[x, Complex[0, -1]]], "
+             "List[Rule[x, Complex[0, 1]]], List[Rule[x, 3]]]");
+    run_test("Solve[Abs[x] + Abs[y] == 2, {x, y}, Integers]",
+             "List[List[Rule[x, -2], Rule[y, 0]], List[Rule[x, -1], Rule[y, -1]], "
+             "List[Rule[x, -1], Rule[y, 1]], List[Rule[x, 0], Rule[y, -2]], "
+             "List[Rule[x, 0], Rule[y, 2]], List[Rule[x, 1], Rule[y, -1]], "
+             "List[Rule[x, 1], Rule[y, 1]], List[Rule[x, 2], Rule[y, 0]]]");
+    run_test("Solve[Max[x, 3] == 5, x, Integers]", "List[List[Rule[x, 5]]]");
+    run_test("Solve[Max[x, 3] == 5, x]", "List[List[Rule[x, 5]]]");
+    run_test("Solve[Min[x, 2] == 1, x, Reals]", "List[List[Rule[x, 1]]]");
+    run_test("Solve[x > 0 && x < 5 && Abs[x - 2] == 1, x, Integers]",
+             "List[List[Rule[x, 1]], List[Rule[x, 3]]]");
+    run_test("Solve[Abs[x] == -1, x]", "List[]");
+    run_test("Solve[Piecewise[{{x, x < 0}}, x^2] == 4, x, Integers]",
+             "List[List[Rule[x, 2]]]");
+}
 
 /* Non-polynomial input with no peelable head over var: Solve leaves
  * the call unevaluated.  (Sin[x] == 0 used to land here; it is now
@@ -1712,6 +1743,7 @@ int main(void) {
     TEST(test_integers_rational);
     TEST(test_integers_edge_cases);
     TEST(test_integers_inverse_families);
+    TEST(test_piecewise_heads);
     TEST(test_reals_parametric_offsets);
     TEST(test_rationals_domain);
     TEST(test_modulus_domain);

@@ -39,6 +39,14 @@ Attempts to solve an equation or system of equations for one or more variables.
   `{{x -> ConditionalExpression[ArcSinh[Sqrt[a]], a >= 0]}}` (it returned the
   complex families). A measure-zero exclusion (`a != 0` for `ArcSinh[1/a]`)
   is not part of Solve's generic condition.
+- **Piecewise heads.** An equation or system with `Abs`, `Max`, `Min`,
+  `Sign`, `UnitStep`, `Piecewise` or `Clip` of the variables is solved through
+  `Reduce`, whose finite answer is read back as rules:
+  `Solve[Abs[x - 3] + Abs[x + 1] == 10, x, Integers]` is
+  `{{x -> -4}, {x -> 6}}`, as Reduce gives. Over the Complexes a single
+  `Abs[u] == c` (c > 0) is inverted to `u == +-c` with `Solve::ifun`
+  (`Solve[Abs[x^2 - 4] == 5, x]` gives `-3, -I, I, 3`); any other piecewise
+  system is solved over the Reals.
 - **Periodic families over the Reals.** Over `Reals` (and its subsets) every
   family `a + b C[k]` an inverse function produces is reduced to its real
   members, with the same collapse `Reduce` uses:
