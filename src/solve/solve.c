@@ -1392,6 +1392,278 @@ static bool int_family_parts(const Expr* v, Expr** x0, Expr** n) {
     return false;
 }
 
+/* ---- Zero products and principal inverses ------------------------------ */
+
+/* Nesting depth of a zero-product split over the Complexes.  While it is
+ * positive a transcendental factor is solved by its PRINCIPAL inverse values
+ * (the reference: y Cos[y^2] == 0 gives y^2 == +-Pi/2, not the families). */
+static int g_solve_principal = 0;
+
+static Expr* sv_fn1(const char* h, Expr* a) {
+    return expr_new_function(expr_new_symbol(h), (Expr*[]){ a }, 1);
+}
+static Expr* sv_fn2(const char* h, Expr* a, Expr* b) {
+    return expr_new_function(expr_new_symbol(h), (Expr*[]){ a, b }, 2);
+}
+static Expr* sv_neg(Expr* a) { return sv_fn2(SYM_Times, expr_new_integer(-1), a); }
+
+static bool sv_is_true(const Expr* e) {
+    return e && e->type == EXPR_SYMBOL && e->data.symbol.name == SYM_True;
+}
+
+/* lhs - rhs of an Equal (owned, evaluated), or NULL. */
+static Expr* sv_residual(const Expr* eq) {
+    if (!head_is(eq, SYM_Equal) || eq->data.function.arg_count != 2) return NULL;
+    return eval_and_free(sv_fn2(SYM_Plus, expr_copy(eq->data.function.args[0]),
+                                sv_neg(expr_copy(eq->data.function.args[1]))));
+}
+
+/* Is `e` a polynomial in every solve variable of `vars`? */
+static bool sv_polynomial(const Expr* e, const Expr* vars) {
+    Expr* q = eval_and_free(sv_fn2(SYM_PolynomialQ, expr_copy((Expr*)e), expr_copy((Expr*)vars)));
+    bool p = sv_is_true(q);
+    expr_free(q);
+    return p;
+}
+
+/* The principal inverse values of head h at c: the values u with h[u] == c
+ * the reference's inverse-function answer takes, one per principal branch
+ * (an even function contributes +-), or NULL when h has none here. */
+static Expr* principal_inverse_values(const char* h, const Expr* c) {
+    const char* inv = NULL;
+    bool even = false;
+    if (h == SYM_Sin) inv = SYM_ArcSin;
+    else if (h == SYM_Cos) { inv = SYM_ArcCos; even = true; }
+    else if (h == SYM_Tan) inv = SYM_ArcTan;
+    else if (h == SYM_Cot) inv = SYM_ArcCot;
+    else if (h == SYM_Sec) { inv = SYM_ArcSec; even = true; }
+    else if (h == SYM_Csc) inv = SYM_ArcCsc;
+    else if (h == SYM_Sinh) inv = SYM_ArcSinh;
+    else if (h == SYM_Cosh) { inv = SYM_ArcCosh; even = true; }
+    else if (h == SYM_Tanh) inv = SYM_ArcTanh;
+    else if (h == SYM_Coth) inv = SYM_ArcCoth;
+    else if (h == SYM_Sech) { inv = SYM_ArcSech; even = true; }
+    else if (h == SYM_Csch) inv = SYM_ArcCsch;
+    else if (h == SYM_Exp) inv = SYM_Log;
+    if (!inv) return NULL;
+    if (h == SYM_Exp && c->type == EXPR_INTEGER && c->data.integer == 0)
+        return expr_new_function(expr_new_symbol(SYM_List), NULL, 0);   /* E^u != 0 */
+    Expr* v = eval_and_free(sv_fn1(inv, expr_copy((Expr*)c)));
+    if (!even) return sv_fn1(SYM_List, v);
+    Expr* l = sv_fn2(SYM_List, eval_and_free(sv_neg(expr_copy(v))), v);
+    return eval_and_free(sv_fn1(SYM_DeleteDuplicates, l));
+}
+
+/* Solve lhs == rhs in one variable by principal inverse values: the single
+ * term a h[u] carrying the variable, with h periodic or Exp, gives
+ * u == v for each principal value v of h at the isolated right side, and
+ * each is solved in turn.  NULL when the equation is not of that shape. */
+static Expr* solve_principal_single(const Expr* eq, const Expr* var) {
+    Expr* r = sv_residual(eq);
+    if (!r || sv_polynomial(r, var)) { expr_free(r); return NULL; }
+    size_t n = head_is(r, SYM_Plus) ? r->data.function.arg_count : 1;
+    Expr* t = NULL;
+    Expr** rest = (Expr**)malloc(n * sizeof(Expr*));
+    size_t nr = 0;
+    bool ok = true;
+    for (size_t i = 0; i < n; i++) {
+        Expr* ti = head_is(r, SYM_Plus) ? r->data.function.args[i] : r;
+        if (mentions_any_solve_var(ti, var)) { if (t) ok = false; t = ti; }
+        else rest[nr++] = expr_copy(ti);
+    }
+    Expr* b = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), rest, nr));
+    free(rest);
+    Expr* out = NULL;
+    Expr* a = NULL; const Expr* hterm = NULL;
+    if (ok && t) {
+        if (head_is(t, SYM_Times)) {
+            size_t nf = t->data.function.arg_count, nv = 0;
+            Expr** cs = (Expr**)malloc(nf * sizeof(Expr*));
+            size_t nc = 0;
+            for (size_t i = 0; i < nf; i++) {
+                if (mentions_any_solve_var(t->data.function.args[i], var)) { nv++; hterm = t->data.function.args[i]; }
+                else cs[nc++] = expr_copy(t->data.function.args[i]);
+            }
+            a = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), cs, nc));
+            free(cs);
+            if (nv != 1) ok = false;
+        } else {
+            hterm = t;
+            a = expr_new_integer(1);
+        }
+    }
+    const char* h = NULL;
+    Expr* u = NULL;
+    if (ok && hterm && hterm->type == EXPR_FUNCTION && hterm->data.function.head->type == EXPR_SYMBOL) {
+        if (head_is(hterm, SYM_Power) && hterm->data.function.arg_count == 2
+            && !mentions_any_solve_var(hterm->data.function.args[0], var)) {
+            const Expr* base = hterm->data.function.args[0];
+            h = SYM_Exp;
+            u = (base->type == EXPR_SYMBOL && base->data.symbol.name == SYM_E)
+              ? expr_copy(hterm->data.function.args[1])
+              : eval_and_free(sv_fn2(SYM_Times, expr_copy(hterm->data.function.args[1]),
+                                     sv_fn1(SYM_Log, expr_copy((Expr*)base))));
+        } else if (hterm->data.function.arg_count == 1) {
+            h = hterm->data.function.head->data.symbol.name;
+            u = expr_copy(hterm->data.function.args[0]);
+        }
+    }
+    Expr* vals = NULL;
+    if (h && u) {
+        Expr* c = eval_and_free(sv_fn2(SYM_Times, sv_neg(expr_copy(b)),
+                                       sv_fn2(SYM_Power, expr_copy(a), expr_new_integer(-1))));
+        vals = principal_inverse_values(h, c);
+        expr_free(c);
+    }
+    if (vals) {
+        Expr* agg = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
+        bool good = true;
+        for (size_t i = 0; i < vals->data.function.arg_count && good; i++) {
+            Expr* s = eval_and_free(expr_new_function(expr_new_symbol(SYM_Solve), (Expr*[]){
+                sv_fn2(SYM_Equal, expr_copy(u), expr_copy(vals->data.function.args[i])),
+                expr_copy((Expr*)var) }, 2));
+            if (!head_is(s, SYM_List)) { good = false; expr_free(s); break; }
+            agg = eval_and_free(sv_fn2(SYM_Join, agg, s));
+        }
+        if (good) {
+            out = eval_and_free(sv_fn1(SYM_Sort, eval_and_free(sv_fn1(SYM_DeleteDuplicates, agg))));
+            if (!mth_msg_ifun_suppressed() && solve_ifun_claim())
+                mth_message("Solve", "ifun",
+                    "Inverse functions are being used by Solve, "
+                    "so some solutions may not be found; "
+                    "use Reduce for complete solution information.");
+        } else {
+            expr_free(agg);
+        }
+        expr_free(vals);
+    }
+    expr_free(u); expr_free(a); expr_free(b); expr_free(r);
+    return out;
+}
+
+/* How a factor of a zero product contributes, for the solve variables:
+ *   ZF_NONE   free of the variables (a nonzero constant factor);
+ *   ZF_NEVER  never zero: b^u with a variable-free base;
+ *   ZF_POLE   u^e with a numeric e < 0: a denominator, whose zeros must be
+ *             excluded from the other factors' -- the rational-function
+ *             path's business, so the split declines (x^2 - 1)/(x - 1);
+ *   ZF_COND   u^e with a non-rational exponent (x^a, x^Pi, x^x): zero only
+ *             conditionally (Re e > 0), which Solve's generic answer drops,
+ *             as the reference does (x^a (2 - 3 x) == 0 gives x == 2/3);
+ *   ZF_BASE   u^e with a positive rational e: zero exactly where u is;
+ *   ZF_SOLVE  any other factor: solved as it stands. */
+enum { ZF_NONE, ZF_NEVER, ZF_POLE, ZF_COND, ZF_BASE, ZF_SOLVE };
+
+static int zero_factor_kind(const Expr* f, const Expr* vars) {
+    if (!mentions_any_solve_var(f, vars)) return ZF_NONE;
+    if (head_is(f, SYM_Power) && f->data.function.arg_count == 2) {
+        const Expr* b = f->data.function.args[0];
+        const Expr* e = f->data.function.args[1];
+        if (!mentions_any_solve_var(b, vars)) return ZF_NEVER;
+        if (e->type == EXPR_INTEGER) return e->data.integer > 0 ? ZF_BASE : ZF_POLE;
+        if (head_is(e, SYM_Rational) && e->data.function.arg_count == 2
+            && e->data.function.args[0]->type == EXPR_INTEGER)
+            return e->data.function.args[0]->data.integer > 0 ? ZF_BASE : ZF_POLE;
+        return ZF_COND;
+    }
+    return ZF_SOLVE;
+}
+
+/* Solve f1 f2 ... fk == 0 in one variable factor by factor (a product that is
+ * not a polynomial: x Sin[x], y Cos[y^2], x^a (1 - x)^b (2 - 3 x)).  Over the
+ * Complexes a transcendental factor gives its principal inverse values; over
+ * a domain the factors are solved over it, and a conditional symbolic-power
+ * factor declines.  NULL when not a product or a factor declines. */
+static Expr* solve_zero_product(const Expr* eq, const Expr* var, const Expr* dom) {
+    Expr* r = sv_residual(eq);
+    if (!r || !head_is(r, SYM_Times) || sv_polynomial(r, var)) { expr_free(r); return NULL; }
+    size_t n = r->data.function.arg_count, nvf = 0;
+    for (size_t i = 0; i < n; i++)
+        if (mentions_any_solve_var(r->data.function.args[i], var)) nvf++;
+    bool complexes = !dom || (dom->type == EXPR_SYMBOL && dom->data.symbol.name == SYM_Complexes);
+    if (nvf < 2) {
+        /* One factor carrying the variable: only a conditional power with a
+         * constant cofactor is ours (x^a y == 0 keeps the inverse path). */
+        expr_free(r); return NULL;
+    }
+    Expr* agg = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
+    bool ok = true;
+    if (complexes) g_solve_principal++;
+    for (size_t i = 0; i < n && ok; i++) {
+        const Expr* f = r->data.function.args[i];
+        int k = zero_factor_kind(f, var);
+        if (k == ZF_NONE || k == ZF_NEVER) continue;
+        if (k == ZF_POLE) { ok = false; break; }
+        if (k == ZF_COND) { ok = false; break; }
+        const Expr* g = (k == ZF_BASE) ? f->data.function.args[0] : f;
+        Expr** args = (Expr**)malloc(3 * sizeof(Expr*));
+        size_t na = 0;
+        args[na++] = sv_fn2(SYM_Equal, expr_copy((Expr*)g), expr_new_integer(0));
+        args[na++] = expr_copy((Expr*)var);
+        if (dom) args[na++] = expr_copy((Expr*)dom);
+        Expr* s = eval_and_free(expr_new_function(expr_new_symbol(SYM_Solve), args, na));
+        free(args);
+        if (!head_is(s, SYM_List)) { ok = false; expr_free(s); break; }
+        agg = eval_and_free(sv_fn2(SYM_Join, agg, s));
+    }
+    if (complexes && g_solve_principal > 0) g_solve_principal--;
+    expr_free(r);
+    if (!ok) { expr_free(agg); return NULL; }
+    /* The reference lists the union in canonical order. */
+    return eval_and_free(sv_fn1(SYM_Sort, eval_and_free(sv_fn1(SYM_DeleteDuplicates, agg))));
+}
+
+/* A system with a zero-product equation, solved branch by branch: the
+ * equation is replaced by each of its factors == 0 and the resulting systems
+ * are solved with the same variables and domain (the substitution across the
+ * system is the ordinary system solve of each branch).  {x == 0,
+ * y Cos[y^2] == 0} is {x == 0, y == 0} or {x == 0, Cos[y^2] == 0}.  NULL when
+ * no equation is a product of two or more variable factors, or a branch
+ * declines. */
+static Expr* solve_system_product_split(const Expr* sys, const Expr* vars, const Expr* dom) {
+    if (!head_is(sys, SYM_List) && !head_is(sys, SYM_And)) return NULL;
+    size_t n = sys->data.function.arg_count, ip = n;
+    Expr* r = NULL;
+    for (size_t i = 0; i < n && ip == n; i++) {
+        Expr* ri = sv_residual(sys->data.function.args[i]);
+        if (ri && head_is(ri, SYM_Times)) {
+            size_t nvf = 0;
+            for (size_t j = 0; j < ri->data.function.arg_count; j++)
+                if (zero_factor_kind(ri->data.function.args[j], vars) >= ZF_COND) nvf++;
+            if (nvf >= 2 && !sv_polynomial(ri, vars)) { ip = i; r = ri; continue; }
+        }
+        expr_free(ri);
+    }
+    if (ip == n) return NULL;
+    bool complexes = !dom || (dom->type == EXPR_SYMBOL && dom->data.symbol.name == SYM_Complexes);
+    Expr* agg = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
+    bool ok = true;
+    if (complexes) g_solve_principal++;
+    for (size_t j = 0; j < r->data.function.arg_count && ok; j++) {
+        const Expr* f = r->data.function.args[j];
+        int k = zero_factor_kind(f, vars);
+        if (k == ZF_NONE || k == ZF_NEVER) continue;
+        if (k == ZF_POLE) { ok = false; break; }
+        if (k == ZF_COND) { ok = false; break; }
+        const Expr* g = (k == ZF_BASE) ? f->data.function.args[0] : f;
+        Expr** eqs = (Expr**)malloc(n * sizeof(Expr*));
+        for (size_t i = 0; i < n; i++)
+            eqs[i] = (i == ip) ? sv_fn2(SYM_Equal, expr_copy((Expr*)g), expr_new_integer(0))
+                               : expr_copy(sys->data.function.args[i]);
+        Expr* nsys = expr_new_function(expr_new_symbol(SYM_List), eqs, n);
+        free(eqs);
+        Expr* sargs[3] = { nsys, expr_copy((Expr*)vars), dom ? expr_copy((Expr*)dom) : NULL };
+        Expr* s = eval_and_free(expr_new_function(expr_new_symbol(SYM_Solve), sargs, dom ? 3 : 2));
+        if (!head_is(s, SYM_List)) { ok = false; expr_free(s); break; }
+        agg = eval_and_free(sv_fn2(SYM_Join, agg, s));
+    }
+    if (complexes && g_solve_principal > 0) g_solve_principal--;
+    expr_free(r);
+    if (!ok) { expr_free(agg); return NULL; }
+    /* The reference lists the union in canonical order. */
+    return eval_and_free(sv_fn1(SYM_Sort, eval_and_free(sv_fn1(SYM_DeleteDuplicates, agg))));
+}
+
 /* ---- Piecewise heads via Reduce ---------------------------------------- */
 
 /* Nesting depth of solve_piecewise_via_reduce: Reduce over the Integers itself
@@ -2090,6 +2362,9 @@ static Expr* builtin_solve_impl(Expr* res) {
         /* A system with a variable inside a transcendental or radical kernel
          * is no algebraic specialist's (both declined): eliminate one
          * variable at a time through the single-equation solvers. */
+        /* A zero-product equation in the system: solve branch by branch. */
+        if (!out && conj && opts.inv.enabled)
+            out = solve_system_product_split(expr, vars_list, dom);
         if (!out && conj && head_is(vars_list, SYM_List)) {
             Expr* const* vs = vars_list->data.function.args;
             size_t nv = vars_list->data.function.arg_count;
@@ -2122,7 +2397,15 @@ static Expr* builtin_solve_impl(Expr* res) {
             && expr->data.function.head->type == EXPR_SYMBOL
             && expr->data.function.head->data.symbol.name == SYM_Equal
             && expr->data.function.arg_count == 2) {
-            out = solvepoly_solve_polynomial_equality(expr, var, dom, &opts.poly);
+            /* Inside a zero-product split over the Complexes a transcendental
+             * factor takes its principal inverse values; a zero product itself
+             * is split factor by factor (issues #164, #165). */
+            if (g_solve_principal > 0 && opts.inv.enabled)
+                out = solve_principal_single(expr, var);
+            if (!out && opts.inv.enabled)
+                out = solve_zero_product(expr, var, dom);
+            if (!out)
+                out = solvepoly_solve_polynomial_equality(expr, var, dom, &opts.poly);
             /* Over the Integers the transcendental solvers below answer over
              * the Complexes (tdom = NULL) and their families a + p C[k] are
              * then intersected with Z exactly (solve_intfam_restrict): handing
@@ -2338,6 +2621,7 @@ void solve_init(void) {
     roots_init();
     tc_register_unwind_counter(&g_solve_depth);
     tc_register_unwind_counter(&g_solve_piecewise_depth);
+    tc_register_unwind_counter(&g_solve_principal);
     SymbolDef* def = symtab_get_def("Solve");
     if (def) def->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Solve",

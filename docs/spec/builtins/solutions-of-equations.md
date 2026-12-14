@@ -39,6 +39,19 @@ Attempts to solve an equation or system of equations for one or more variables.
   `{{x -> ConditionalExpression[ArcSinh[Sqrt[a]], a >= 0]}}` (it returned the
   complex families). A measure-zero exclusion (`a != 0` for `ArcSinh[1/a]`)
   is not part of Solve's generic condition.
+- **Zero products (issues #164, #165).** A product equation that is not a
+  polynomial is solved factor by factor, in one variable and inside systems
+  (each branch replaces the product by one factor `== 0` and is solved with
+  the rest of the system). Over the Complexes a transcendental factor gives
+  its principal inverse values with `Solve::ifun`, as the reference does:
+  `Solve[{x == 0, y Cos[y^2] == 0}, {x, y}]` gives `y -> 0, +-Sqrt[Pi/2],
+  +-I Sqrt[Pi/2]`, `Solve[x Sin[x] == 0, x]` gives `{{x -> 0}}`,
+  `Solve[(y^2 - 1) Cos[y] == 0, y]` gives `-1, 1, -Pi/2, Pi/2`. The union is
+  listed in canonical order. A factor `b^u` with a constant base is never zero.
+  A factor with a negative power is a denominator, so the split declines and
+  the rational-function path answers. Over the Reals a family that is not
+  affine in `C[k]` keeps the integer range on which its members are real
+  (`Solve[Cos[y^2] == 0, y, Reals]`: `C[1] >= 0` / `C[1] >= 1`).
 - **Piecewise heads.** An equation or system with `Abs`, `Max`, `Min`,
   `Sign`, `UnitStep`, `Piecewise` or `Clip` of the variables is solved through
   `Reduce`, whose finite answer is read back as rules:

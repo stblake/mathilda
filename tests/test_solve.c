@@ -1356,6 +1356,48 @@ static void test_special_function_inverses(void) {
              "Solve[Equal[Gamma[z], c], z]");
 }
 
+/* Issue #164: zero products split factor by factor, in one variable and in
+ * systems; over the Complexes a transcendental factor gives its principal
+ * inverse values (the reference's answers). */
+static void test_zero_product_systems(void) {
+    /* The reference prints the nonzero roots as +-Sqrt[Pi/2], +-I Sqrt[Pi/2];
+     * Mathilda's radical normal form is Sqrt[8 Pi]/4, so compare values. */
+    run_test("Simplify[(y /. Solve[{x == 0, y Cos[y^2] == 0}, {x, y}]) - "
+             "{0, -Sqrt[Pi/2], -I Sqrt[Pi/2], I Sqrt[Pi/2], Sqrt[Pi/2]}]",
+             "List[0, 0, 0, 0, 0]");
+    run_test("x /. Solve[{x == 0, y Cos[y^2] == 0}, {x, y}]", "List[0, 0, 0, 0, 0]");
+    run_test("Simplify[(y /. Solve[y Cos[y^2] == 0, y]) - "
+             "{0, -Sqrt[Pi/2], -I Sqrt[Pi/2], I Sqrt[Pi/2], Sqrt[Pi/2]}]",
+             "List[0, 0, 0, 0, 0]");
+    run_test("Solve[x Sin[x] == 0, x]",
+             "List[List[Rule[x, 0]]]");
+    run_test("Solve[{x == y, x Sin[x] == 0}, {x, y}]",
+             "List[List[Rule[x, 0], Rule[y, 0]]]");
+    run_test("Solve[{x + y == 1, (x - 1) Exp[y] == 0}, {x, y}]",
+             "List[List[Rule[x, 1], Rule[y, 0]]]");
+    run_test("Solve[(y^2 - 1) Cos[y] == 0, y]",
+             "List[List[Rule[y, -1]], List[Rule[y, 1]], List[Rule[y, Times[Rational[-1, 2], Pi]]], List[Rule[y, Times[Rational[1, 2], Pi]]]]");
+    run_test("Solve[E^x (x - 1) == 0, x]",
+             "List[List[Rule[x, 1]]]");
+    run_test("Solve[2^x (x^2 - 1) == 0, x]",
+             "List[List[Rule[x, -1]], List[Rule[x, 1]]]");
+    run_test("Solve[Log[x] (x - 2) == 0, x]",
+             "List[List[Rule[x, 1]], List[Rule[x, 2]]]");
+    /* A denominator factor is the rational-function path's: x = 1 is a pole. */
+    run_test("Solve[(x^2-1)/(x-1) == 0, x]",
+             "List[List[Rule[x, -1]]]");
+    /* Over the Reals the non-affine families carry the reference's ranges
+     * (C[1] >= 1 for the -Pi/2 branch, C[1] >= 0 for the +Pi/2 branch). */
+    run_test("Last /@ (y /. Solve[Cos[y^2] == 0, y, Reals])",
+             "List[And[Element[C[1], Integers], GreaterEqual[C[1], 1]], "
+             "And[Element[C[1], Integers], GreaterEqual[C[1], 1]], "
+             "And[Element[C[1], Integers], GreaterEqual[C[1], 0]], "
+             "And[Element[C[1], Integers], GreaterEqual[C[1], 0]]]");
+    run_test("Chop[N[(First /@ (y /. Solve[Cos[y^2] == 0, y, Reals])) /. C[1] -> 2] - "
+             "N[{-Sqrt[-Pi/2 + 4 Pi], Sqrt[-Pi/2 + 4 Pi], -Sqrt[Pi/2 + 4 Pi], Sqrt[Pi/2 + 4 Pi]}]]",
+             "List[0, 0, 0, 0]");
+}
+
 /* The Rationals domain keeps only the provably-rational roots
  * (Integer / BigInt / Rational), mirroring the Integers policy but
  * admitting non-integer rationals. */
@@ -1783,6 +1825,7 @@ int main(void) {
     TEST(test_integers_rational);
     TEST(test_integers_edge_cases);
     TEST(test_integers_inverse_families);
+    TEST(test_zero_product_systems);
     TEST(test_special_function_inverses);
     TEST(test_piecewise_heads);
     TEST(test_reals_parametric_offsets);

@@ -690,6 +690,116 @@ static int nonreal_period_member(const Expr* v0, const Expr* p, Expr** member) {
     return rc;
 }
 
+/* Is `value` affine in the family parameter `param` (a + b C[k])? */
+static bool family_affine(const Expr* value, const Expr* param) {
+    Expr* ex = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand),
+        (Expr*[]){ expr_copy((Expr*)value) }, 1));
+    Expr* d2 = eval_and_free(rc_fn2(SYM_D, expr_copy(ex),
+        expr_new_function(expr_new_symbol(SYM_List),
+            (Expr*[]){ expr_copy((Expr*)param), expr_new_integer(2) }, 2)));
+    expr_free(ex);
+    bool aff = d2->type == EXPR_INTEGER && d2->data.integer == 0;
+    if (!aff) aff = zero_test_decide(d2) == ZERO_TEST_TRUE;
+    expr_free(d2);
+    return aff;
+}
+
+/* An integer bound on k from `k rel c` (c numeric): *lo / *hi (owned
+ * integers) tightened accordingly.  False when `rel` is not such a relation. */
+static bool int_bound_from(const Expr* rel, const Expr* k, Expr** lo, Expr** hi) {
+    if (rel->type != EXPR_FUNCTION || rel->data.function.arg_count != 2) return false;
+    const Expr* a = rel->data.function.args[0];
+    const Expr* b = rel->data.function.args[1];
+    bool kl = expr_eq(a, k), kr = expr_eq(b, k);
+    if (kl == kr) return false;
+    const Expr* c = kl ? b : a;
+    if (has_free_symbol(c)) return false;
+    const char* h = rel->data.function.head->type == EXPR_SYMBOL
+                  ? rel->data.function.head->data.symbol.name : NULL;
+    /* Normalise to k OP c. */
+    if (kr) {
+        if (h == SYM_Less) h = SYM_Greater;
+        else if (h == SYM_Greater) h = SYM_Less;
+        else if (h == SYM_LessEqual) h = SYM_GreaterEqual;
+        else if (h == SYM_GreaterEqual) h = SYM_LessEqual;
+    }
+    Expr* v = NULL; bool lower = false;
+    if (h == SYM_GreaterEqual) { v = expr_new_function(expr_new_symbol(SYM_Ceiling), (Expr*[]){ expr_copy((Expr*)c) }, 1); lower = true; }
+    else if (h == SYM_Greater) { v = rc_fn2(SYM_Plus, expr_new_function(expr_new_symbol(SYM_Floor), (Expr*[]){ expr_copy((Expr*)c) }, 1), expr_new_integer(1)); lower = true; }
+    else if (h == SYM_LessEqual) v = expr_new_function(expr_new_symbol(SYM_Floor), (Expr*[]){ expr_copy((Expr*)c) }, 1);
+    else if (h == SYM_Less) v = rc_fn2(SYM_Plus, expr_new_function(expr_new_symbol(SYM_Ceiling), (Expr*[]){ expr_copy((Expr*)c) }, 1), expr_new_integer(-1));
+    else return false;
+    v = eval_and_free(v);
+    if (v->type != EXPR_INTEGER) { expr_free(v); return false; }
+    Expr** slot = lower ? lo : hi;
+    if (*slot) {
+        bool better = lower ? v->data.integer > (*slot)->data.integer
+                            : v->data.integer < (*slot)->data.integer;
+        if (better) { expr_free(*slot); *slot = v; } else expr_free(v);
+    } else {
+        *slot = v;
+    }
+    return true;
+}
+
+/* The integers C[k] = `param` for which every member of the non-affine family
+ * `value` is real.  *st: 1 all, 0 none, 2 a range (returned, owned: C[k] >= lo,
+ * C[k] <= hi or lo <= C[k] <= hi), -1 undecided. */
+static Expr* nonaffine_family_range(const Expr* value, const Expr* param, int* st) {
+    *st = -1;
+    Expr* k = expr_new_symbol("Solve`famk");
+    Expr* vk = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
+        (Expr*[]){ expr_copy((Expr*)value), rc_fn2(SYM_Rule, expr_copy((Expr*)param), expr_copy(k)) }, 2));
+    Expr* rc = real_value_cond_rec(vk);
+    expr_free(vk);
+    Expr* out = NULL;
+    if (rc) {
+        rc = eval_and_free(rc);
+        if (rc->type == EXPR_SYMBOL && rc->data.symbol.name == SYM_True) *st = 1;
+        else if (rc->type == EXPR_SYMBOL && rc->data.symbol.name == SYM_False) *st = 0;
+        else {
+            Expr* red = eval_and_free(expr_new_function(expr_new_symbol(SYM_Reduce),
+                (Expr*[]){ expr_copy(rc), expr_copy(k), expr_new_symbol(SYM_Reals) }, 3));
+            Expr* lo = NULL; Expr* hi = NULL;
+            bool ok = true;
+            if (is_head(red, SYM_Inequality) && red->data.function.arg_count == 5
+                && expr_eq(red->data.function.args[2], k)) {
+                Expr* r1 = rc_fn2(red->data.function.args[1]->data.symbol.name,
+                                  expr_copy(red->data.function.args[0]), expr_copy(k));
+                Expr* r2 = rc_fn2(red->data.function.args[3]->data.symbol.name,
+                                  expr_copy(k), expr_copy(red->data.function.args[4]));
+                ok = int_bound_from(r1, k, &lo, &hi) && int_bound_from(r2, k, &lo, &hi);
+                expr_free(r1); expr_free(r2);
+            } else if (is_head(red, SYM_And)) {
+                for (size_t i = 0; i < red->data.function.arg_count && ok; i++)
+                    ok = int_bound_from(red->data.function.args[i], k, &lo, &hi);
+            } else if (red->type == EXPR_SYMBOL && red->data.symbol.name == SYM_True) {
+                *st = 1; ok = false;
+            } else if (red->type == EXPR_SYMBOL && red->data.symbol.name == SYM_False) {
+                *st = 0; ok = false;
+            } else {
+                ok = int_bound_from(red, k, &lo, &hi);
+            }
+            if (ok && (lo || hi)) {
+                if (lo && hi && lo->data.integer > hi->data.integer) *st = 0;
+                else {
+                    *st = 2;
+                    if (lo && hi)
+                        out = expr_new_function(expr_new_symbol(SYM_Inequality), (Expr*[]){
+                            expr_copy(lo), expr_new_symbol(SYM_LessEqual), expr_copy((Expr*)param),
+                            expr_new_symbol(SYM_LessEqual), expr_copy(hi) }, 5);
+                    else if (lo) out = rc_fn2(SYM_GreaterEqual, expr_copy((Expr*)param), expr_copy(lo));
+                    else         out = rc_fn2(SYM_LessEqual, expr_copy((Expr*)param), expr_copy(hi));
+                }
+            }
+            expr_free(lo); expr_free(hi); expr_free(red);
+        }
+        expr_free(rc);
+    }
+    expr_free(k);
+    return out;
+}
+
 /* `c` (adopted) without its Unequal conjuncts; NULL when nothing remains. */
 static Expr* drop_unequal_conjuncts(Expr* c) {
     if (!c) return NULL;
@@ -793,6 +903,24 @@ static Expr* collapse_reals_families(Expr* sols, bool families_only) {
             } else {
                 row_cond = cond;
             }
+        }
+        if (param && !family_affine(value, param)) {
+            /* A family not affine in C[k] (Cos[y^2] == 0: y == +-Sqrt[Pi/2 +
+             * Pi C[1]]): its members are real exactly for the integers C[k]
+             * in the range its reality condition gives (C[1] >= 0). */
+            int st = 0;
+            Expr* rng = nonaffine_family_range(value, param, &st);
+            if (st < 0) { expr_free(fam_extra); declined = true; break; }
+            if (st == 1) {                                     /* every member real */
+                kept[nk++] = expr_copy(row);
+            } else if (st == 2) {
+                kept[nk++] = cond_row(lhs, expr_copy((Expr*)value),
+                    rc_and_unique(expr_copy(val->data.function.args[1]), rng));
+                rng = NULL;
+            }
+            expr_free(rng);
+            expr_free(fam_extra);
+            continue;
         }
         if (param) {
             Expr* coeff = eval_and_free(expr_new_function(
