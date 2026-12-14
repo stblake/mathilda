@@ -181,6 +181,19 @@ static void test_unset_nonexistent_is_harmless(void) {
     assert_eval_eq("uNever", "uNever", 0);
 }
 
+/* A DownValue that is not there is Unset::norep and $Failed, as in the
+ * reference ("Assignment on h for h[2] not found."); a symbol with no value
+ * still unsets silently.  It answered Null in silence. */
+static void test_unset_missing_rule_norep(void) {
+    run("ClearAll[unr]");
+    assert_eval_eq("Quiet[unr[2] =.]", "$Failed", 0);
+    assert_eval_eq("Check[unr[2] =., failed]", "failed", 0);
+    run("unr[1] = 1");
+    assert_eval_eq("Quiet[{unr[1], unr[2]} =.]", "{Null, $Failed}", 0);
+    assert_eval_eq("unr[1]", "unr[1]", 0);
+    assert_eval_eq("Check[unrSym =., failed]", "Null", 0);
+}
+
 static void test_unset_returns_null(void) {
     run("urn = 1");
     assert_eval_eq("urn =.", "Null", 0);
@@ -268,6 +281,7 @@ int main(void) {
     /* No-ops / guards / return value */
     TEST(test_unset_nonexistent_is_harmless);
     TEST(test_unset_returns_null);
+    TEST(test_unset_missing_rule_norep);
     TEST(test_unset_protected_is_blocked);
     TEST(test_unset_does_not_break_builtin);
 

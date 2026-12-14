@@ -1926,7 +1926,16 @@ static Expr* unset_lhs(Expr* lhs) {
             return expr_new_symbol(SYM_Null);
         }
     }
-    symtab_remove_matching_rule(symbol_name, lhs, own_value);
+    /* A symbol with no value unsets silently (x =. is Null), but a rule that
+     * is not there is ::norep and $Failed, as in the reference: h[2] =. with
+     * no h[2] rule, and so the h[2] of {h[1], h[2]} =. (issue #155 review). */
+    if (!symtab_remove_matching_rule(symbol_name, lhs, own_value) && !own_value) {
+        char* shown = expr_to_string_outputform(lhs);
+        mth_message("Unset", "norep", "Assignment on %s for %s not found.",
+                    symbol_name, shown ? shown : "");
+        free(shown);
+        return expr_new_symbol(SYM_DollarFailed);
+    }
     return expr_new_symbol(SYM_Null);
 }
 

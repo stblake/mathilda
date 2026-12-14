@@ -147,7 +147,11 @@ the same machinery; the first two return the **old** value, the rest the new one
 - The *arguments* of `lhs` are evaluated exactly as `Set` evaluates them, so
   `i = 2; f[i] = 1; f[i] =.` removes the `f[2]` rule, and `sv[i][j] =.` finds a
   SubValue at every level. Patterns and Hold-attributed positions stay held.
-- Always returns `Null`, whether or not a matching rule was found.
+- Returns `Null`. A function form with no matching rule is `Unset::norep`
+  ("Assignment on h for h[2] not found.") and `$Failed`, as in the reference; a
+  bare symbol with no value unsets silently (`Null`). A List unsets each
+  element: `h[1] = 1; {h[1], h[2]} =.` is `{Null, $Failed}`, with the message
+  for `h[2]`.
 
 ```mathematica
 In[1]:= x = 5; x =.; x
