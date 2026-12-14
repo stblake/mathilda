@@ -138,6 +138,16 @@ static void test_exact_constants(void) {
     if (!is_true("jq1[2] === 1/500 && jq2[2] === 2 I && jq4[2] === 1/2")) {
         printf("FAIL: exact constants (absolute)\n"); failures++;
     }
+    /* an Integer reciprocal inside a product: Times lowers x y^-1 as a
+     * division without visiting the Power node (k/(5 + k) gave
+     * 0.2857142857142857 from the second call, found through RSolve's
+     * benchmark classifier) */
+    run("jq11[k_] := k/(5 + k); jq12[k_] := 1 + k^2/(5 + k)^2;");
+    same("k/(5 + k) stays a Rational", "{jq11[1], jq11[2], jq11[3]}");
+    same("1 + k^2/(5 + k)^2 stays a Rational", "{jq12[1], jq12[2], jq12[3]}");
+    if (!is_true("jq11[2] === 2/7 && jq12[2] === 53/49")) {
+        printf("FAIL: integer reciprocal in a product (absolute)\n"); failures++;
+    }
     /* a genuinely real body still compiles */
     run("jq10[x_] := x/2 + 0.5;");
     same("real body still JIT", "{jq10[3.], jq10[2.], jq10[5.]}");

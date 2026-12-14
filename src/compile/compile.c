@@ -2214,6 +2214,20 @@ static bool exact_ints_ok(Ctx* c, const char* h, const Expr* e, Expr** A, size_t
     for (size_t i = 0; i < na; i++) {
         CompileType at;
         if (exact_nonmachine_leaf(A[i])) { any_int = true; continue; }   /* exact, not inexact */
+        /* Integer^k with k not a literal >= 0 (the 1/(5 + k) of k/(5 + k)) is
+         * a Rational in the interpreter, not an inexact operand: Times lowers
+         * x y^-1 as a division without visiting the Power node, so the Power
+         * rule above never sees it.  f[k_] := k/(5 + k) gave 0.2857... for
+         * f[2] from the second call on. */
+        if (A[i]->type == EXPR_FUNCTION && A[i]->data.function.head->type == EXPR_SYMBOL
+            && A[i]->data.function.head->data.symbol.name == SYM_Power
+            && A[i]->data.function.arg_count == 2) {
+            Expr* pb = A[i]->data.function.args[0];
+            Expr* pe = A[i]->data.function.args[1];
+            CompileType tb;
+            if (infer_type(c, pb, &tb) && ct_intish(tb)
+                && !(pe->type == EXPR_INTEGER && pe->data.integer >= 0)) { any_int = true; continue; }
+        }
         if (!infer_type(c, A[i], &at)) { any_inexact = true; continue; }   /* unknown: not judged */
         if (ct_inexact(at)) any_inexact = true;
         else if (ct_intish(at)) any_int = true;
