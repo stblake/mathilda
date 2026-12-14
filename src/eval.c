@@ -4749,14 +4749,17 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                         }
                     }
                     /* 5b. A numeric function of one SeriesData composes:
-                     * Sin[Series[x, {x, 0, 3}]] is x - x^3/6 + O[x]^4. One pointer test
-                     * on the declined path; Plus/Times/Power do their own. */
+                     * Sin[Series[x, {x, 0, 3}]] is x - x^3/6 + O[x]^4, and with a
+                     * parameter first, BesselJ[0, Series[x, {x, 0, 4}]]. One pointer
+                     * test on the declined path; Plus/Times/Power do their own. */
                     if (!ret && (attrs & ATTR_NUMERICFUNCTION) && !(attrs & ATTR_FLAT) &&
-                        res->type == EXPR_FUNCTION && res->data.function.arg_count == 1 &&
-                        res->data.function.args[0]->type == EXPR_FUNCTION &&
-                        res->data.function.args[0]->data.function.head->type == EXPR_SYMBOL &&
-                        res->data.function.args[0]->data.function.head->data.symbol.name == SYM_SeriesData) {
-                        ret = series_apply_unary(res);
+                        res->type == EXPR_FUNCTION &&
+                        (res->data.function.arg_count == 1 || res->data.function.arg_count == 2)) {
+                        Expr* last = res->data.function.args[res->data.function.arg_count - 1];
+                        if (last->type == EXPR_FUNCTION &&
+                            last->data.function.head->type == EXPR_SYMBOL &&
+                            last->data.function.head->data.symbol.name == SYM_SeriesData)
+                            ret = series_apply_unary(res);
                     }
                     /* 5c. A numeric builtin that declined an inexact call
                      * sitting exactly on a pole (Factorial2[-2.], BesselK[1,

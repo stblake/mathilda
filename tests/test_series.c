@@ -2879,6 +2879,11 @@ static void test_series_function_of_series(void) {
     SAMEQ("x^Series[x, {x, 0, 3}]", "SeriesData[x, 0, {1, Log[x], Log[x]^2/2, Log[x]^3/6}, 0, 4, 1]");
     SAMEQ("2^Series[x, {x, 0, 4}]",
           "SeriesData[x, 0, {1, Log[2], Log[2]^2/2, Log[2]^3/6, Log[2]^4/24}, 0, 5, 1]");
+    /* A parameter first: f[a, S].  The reference gives the same coefficients
+     * to O[x]^5; J0 is even, so x + O[x]^5 fixes it to O[x]^6. */
+    SAMEQ("BesselJ[0, Series[x, {x, 0, 4}]]", "SeriesData[x, 0, {1, 0, -1/4, 0, 1/64}, 0, 6, 1]");
+    assert_eval_eq("Integrate[Series[Cos[x], {x, 0, 5}], {x, 0, a}]", "a - 1/6 a^3 + 1/120 a^5", 0);
+    assert_eval_eq("Check[Integrate[Series[Cos[x], {x, 0, 5}], {x, 0, 1}], fail]", "101/120", 0);
 }
 
 /* O[x]: the empty series SeriesData[x, 0, {}, 1, 1, 1]. */

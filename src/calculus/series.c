@@ -5281,6 +5281,21 @@ static int g_apply_unary_depth = 0;
 Expr* series_apply_unary(Expr* call) {
     int saved = so_guard_enter();
     Expr* r = NULL;
+    /* f[a, S] with a parameter a free of the series (BesselJ[0, S],
+     * PolyGamma[1, S]): composition only. */
+    if (call->type == EXPR_FUNCTION && call->data.function.arg_count == 2) {
+        Expr* a = call->data.function.args[0];
+        Expr* sd = call->data.function.args[1];
+        Expr* h = call->data.function.head;
+        Expr* bv = is_series_data(sd) ? series_base_var(sd->data.function.args[0]) : NULL;
+        if (bv && h->type == EXPR_SYMBOL && h->data.symbol.name != SYM_Power &&
+            !series_mentions_head(a, SYM_SeriesData) && expr_free_of(a, bv)) {
+            Expr* fz = mk_fn2(h->data.symbol.name, expr_copy(a), mk_symbol("$SeriesComposeVar"));
+            r = sc_compose_template(fz, sd, h->data.symbol.name);
+        }
+        so_guard_leave(saved);
+        return r;
+    }
     if (call->type == EXPR_FUNCTION && call->data.function.arg_count == 1 &&
         is_series_data(call->data.function.args[0]))
         r = series_apply_unary_by_composition(call);

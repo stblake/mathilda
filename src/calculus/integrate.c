@@ -6151,6 +6151,31 @@ static Expr* builtin_integrate_body(Expr* res) {
         }
     }
 
+    /* A definite integral of a series in its own variable integrates the
+     * truncated polynomial, as the reference does (Integrate[Series[Cos[x],
+     * {x, 0, 5}], {x, 0, a}] is a - a^3/6 + a^5/120).  The definite machinery
+     * would otherwise sample the series antiderivative at numbers, where a
+     * SeriesData has no value (SeriesData::ssdn). */
+    {
+        Expr* f0 = res->data.function.args[0];
+        Expr* sp = res->data.function.args[1];
+        if (f0->type == EXPR_FUNCTION && f0->data.function.head->type == EXPR_SYMBOL &&
+            f0->data.function.head->data.symbol.name == SYM_SeriesData &&
+            f0->data.function.arg_count == 6 &&
+            sp->type == EXPR_FUNCTION && sp->data.function.head->type == EXPR_SYMBOL &&
+            sp->data.function.head->data.symbol.name == SYM_List &&
+            sp->data.function.arg_count == 3 &&
+            expr_eq(sp->data.function.args[0], f0->data.function.args[0])) {
+            Expr** na = malloc(sizeof(Expr*) * argc);
+            na[0] = eval_and_free(expr_new_function(expr_new_symbol(intern_symbol("Normal")),
+                                                    (Expr*[]){ expr_copy(f0) }, 1));
+            for (size_t i = 1; i < argc; i++) na[i] = expr_copy(res->data.function.args[i]);
+            Expr* out = expr_new_function(expr_new_symbol(SYM_Integrate), na, argc);
+            free(na);
+            return out;
+        }
+    }
+
     /* Definite form: the second argument is a `{x, a, b}` range spec or a
      * `{x, z0, ..., zn}` complex line/contour spec.  Handles the iterated
      * multi-spec form too. */

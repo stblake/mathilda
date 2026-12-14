@@ -38,6 +38,9 @@ missing trailing coefficients are zero, so
   `1/x - EulerGamma + O[x]`); branch points (`Log` at 0) keep the expander. A
   function of a divergent (Laurent) series stays unevaluated, except `Log`
   (`Sin[1/x + O[x]^4]`, `E^(1/x + O[x]^4)`), as in the reference.
+- A numeric function of a parameter and a series, `f[a, S]` with `a` free of
+  the series, composes the same way: `BesselJ[0, x + O[x]^5]` is
+  `1 - x^2/4 + x^4/64 + O[x]^6`.
 - A symbolic or inexact power of a series with a nonzero leading exponent keeps
   the leading monomial outside: `(x - x^3/6 + O[x]^6)^a` is
   `x^a (1 - a/6 x^2 + ... + O[x]^5)`. An exponent that depends on the series
@@ -119,6 +122,9 @@ Out[5]= Sqrt[x] + 2 x + 3 x^(3/2) + O[x]^(7/2)
 - **Integration w.r.t. the series variable** raises each term: the coefficient
   is multiplied by `den/(nmin+i+den)` and the exponent rises by one. Both `nmin`
   and `nmax` increase by `den`. The constant of integration is taken to be `0`.
+  A definite integral over the series variable integrates the truncated
+  polynomial (`Normal`), as the reference does:
+  `Integrate[Series[Cos[x], {x, 0, 5}], {x, 0, a}]` is `a - a^3/6 + a^5/120`.
   A genuine `(x - x0)^-1` term (nonzero residue) integrates to a `Log`, which
   becomes the coefficient of `(x - x0)^0`, as in the reference:
   `Integrate[Series[1/x + x, {x, 0, 3}], x]` is `Log[x] + x^2/2 + O[x]^5`.
