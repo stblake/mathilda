@@ -1440,6 +1440,45 @@ static void test_zero_product_symbolic_powers(void) {
              "List[List[Rule[x, 4]]]");
 }
 
+/* Issue #162: Solve[eqns, vars, elims] eliminates elims and solves for vars
+ * (expected values are the reference's). */
+static void test_elimination_form(void) {
+    run_test("Solve[{x == t + 1, y == t^2}, y, {t}]",
+             "List[List[Rule[y, Power[Plus[-1, x], 2]]]]");
+    run_test("Solve[{x == t + 1, y == t^2}, y, t]",
+             "List[List[Rule[y, Power[Plus[-1, x], 2]]]]");
+    run_test("Solve[{x == s + t, y == s - t, z == s t}, z, {s, t}]",
+             "List[List[Rule[z, Times[Rational[1, 4], Plus[Power[x, 2], Times[-1, Power[y, 2]]]]]]]");
+    run_test("Solve[{x == 1, y == 2}, y, {t}]",
+             "List[]");
+    run_test("Solve[{x + y == t, x - y == 1}, {x, y}, t]",
+             "List[List[Rule[y, Plus[-1, x]]]]");
+    run_test("Solve[{x == Cos[t], y == Sin[t]}, y, {t}]",
+             "List[List[Rule[y, Times[-1, Power[Plus[1, Times[-1, Power[x, 2]]], Rational[1, 2]]]]], List[Rule[y, Power[Plus[1, Times[-1, Power[x, 2]]], Rational[1, 2]]]]]");
+    run_test("Solve[{a == b + c, b == 2 c}, a, c]",
+             "List[List[Rule[a, Times[Rational[3, 2], b]]]]");
+    run_test("Solve[{x == t + 1, y == t^2, z == y + t}, {y, z}, {t}]",
+             "List[List[Rule[y, Power[Plus[-1, x], 2]], Rule[z, Times[Plus[-1, x], x]]]]");
+    run_test("Solve[{x^2 + y^2 == 1, y == t x}, x, {y}]",
+             "List[List[Rule[x, Times[-1, Power[Plus[1, Power[t, 2]], Rational[-1, 2]]]]], List[Rule[x, Power[Plus[1, Power[t, 2]], Rational[-1, 2]]]]]");
+    run_test("Solve[{x == t + 1, y == t^2}, {x, y}, {t}]",
+             "List[List[Rule[y, Power[Plus[-1, x], 2]]]]");
+    run_test("Solve[{x == E^t, y == t^2}, y, {t}]",
+             "List[List[Rule[y, Power[Log[x], 2]]]]");
+    run_test("Solve[{x == t^2 + 1, y == t^4}, y, {t}]",
+             "List[List[Rule[y, Power[Plus[-1, x], 2]]]]");
+    run_test("Solve[{x + y + z == 1, x - y == t, z == 2 t}, {x, y}, {t, z}]",
+             "List[List[Rule[y, Plus[-1, Times[3, x]]]]]");
+    run_test("Solve[{x == t + 1}, y, {t}]",
+             "List[List[]]");
+    run_test("Solve[x == t + 1 && y == t^2, y, t]",
+             "List[List[Rule[y, Power[Plus[-1, x], 2]]]]");
+    run_test("Solve[{x == Sin[t], y == Cos[t]^2}, y, {t}]",
+             "List[List[Rule[y, Plus[1, Times[-1, Power[x, 2]]]]]]");
+    run_test("Solve[{x == t + 1, y == t^2}, y, {s}]",
+             "List[]");
+}
+
 /* The Rationals domain keeps only the provably-rational roots
  * (Integer / BigInt / Rational), mirroring the Integers policy but
  * admitting non-integer rationals. */
@@ -1867,6 +1906,7 @@ int main(void) {
     TEST(test_integers_rational);
     TEST(test_integers_edge_cases);
     TEST(test_integers_inverse_families);
+    TEST(test_elimination_form);
     TEST(test_zero_product_symbolic_powers);
     TEST(test_zero_product_systems);
     TEST(test_special_function_inverses);

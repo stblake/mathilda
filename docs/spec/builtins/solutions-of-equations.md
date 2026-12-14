@@ -18,6 +18,18 @@ the same family twice), `Solve[Cos[x] == -1, x]` is `Pi + 2 Pi C[1]`,
 Attempts to solve an equation or system of equations for one or more variables.
 - `Solve[expr, vars]`: Solve `expr` for `vars` over the complex numbers (default).
 - `Solve[expr, vars, dom]`: Solve over the domain `dom`. Supported: `Complexes` (default), `Reals`, `Integers`.
+- `Solve[expr, vars, elims]` / `Solve[expr, vars, elims, dom]` (issue #162): a
+  third argument that is not a domain names variables to eliminate (a symbol
+  or a list). They are removed with `Eliminate`, the Groebner-basis engine,
+  and the remainder is solved for the variables of `vars`; an underdetermined
+  remainder is solved for the last listed variable, as the reference does.
+  `Solve[{x == t + 1, y == t^2}, y, {t}]` is `{{y -> (-1 + x)^2}}`;
+  `Solve[{x == Cos[t], y == Sin[t]}, y, {t}]` is `y -> +-Sqrt[1 - x^2]`;
+  `Solve[{x == 1, y == 2}, y, {t}]` is `{}` (x == 1 does not hold for a
+  generic x); `Solve[{x == t + 1}, y, {t}]` is `{{}}`. When `Eliminate` cannot
+  remove the variables, vars and elims are solved together and the principal
+  member of each family is kept (`{x == E^t, y == t^2}` gives
+  `y -> Log[x]^2`).
 - **Inverse-function families over the Integers.** A transcendental equation
   is solved over the Complexes and each family `a + p C[k]` is intersected
   with Z exactly (`src/solve/solve_intfam.c`): with `a`, `p` polynomials in

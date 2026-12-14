@@ -1664,6 +1664,198 @@ static Expr* solve_system_product_split(const Expr* sys, const Expr* vars, const
     return eval_and_free(sv_fn1(SYM_Sort, eval_and_free(sv_fn1(SYM_DeleteDuplicates, agg))));
 }
 
+/* ---- Elimination: Solve[eqns, vars, elims] ------------------------------ */
+
+static bool is_domain_symbol(const Expr* e) {
+    if (!e || e->type != EXPR_SYMBOL) return false;
+    const char* n = e->data.symbol.name;
+    return n == SYM_Reals || n == SYM_Integers || n == SYM_Complexes || n == SYM_Rationals
+        || n == SYM_Algebraics || n == SYM_Booleans || n == SYM_Primes;
+}
+
+/* A symbol (not a domain) or a non-empty List of symbols. */
+static bool is_elimination_spec(const Expr* e) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) return !is_domain_symbol(e) && !is_real_constant_symbol(e->data.symbol.name);
+    if (!head_is(e, SYM_List) || e->data.function.arg_count == 0) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++) {
+        const Expr* v = e->data.function.args[i];
+        if (v->type != EXPR_SYMBOL || is_domain_symbol(v)) return false;
+    }
+    return true;
+}
+
+/* Replace every C[k] by 0 and strip a family's Element condition: the
+ * principal member, as the reference's elimination answers (Log[x]^2 for
+ * {x == E^t, y == t^2}).  Owned result. */
+static Expr* elim_principal(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    if (head_is(e, SYM_C) && e->data.function.arg_count == 1) return expr_new_integer(0);
+    if (head_is(e, SYM_ConditionalExpression) && e->data.function.arg_count == 2) {
+        const Expr* c = e->data.function.args[1];
+        if (head_is(c, SYM_Element) && c->data.function.arg_count == 2
+            && head_is(c->data.function.args[0], SYM_C))
+            return elim_principal(e->data.function.args[0]);
+    }
+    size_t n = e->data.function.arg_count;
+    Expr** a = (Expr**)malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) a[i] = elim_principal(e->data.function.args[i]);
+    Expr* out = expr_new_function(expr_copy(e->data.function.head), a, n);
+    free(a);
+    return out;
+}
+
+/* Solve[eqns, vars, elims (, dom)]: eliminate `elims` (Eliminate, the
+ * Groebner-basis engine) and solve what remains for the variables of `vars`
+ * not eliminated.  When Eliminate cannot remove them (a transcendental
+ * system Eliminate declines), solve for vars and elims together and keep the
+ * principal member of each family with the elimination rules dropped.
+ * Unevaluated when neither works. */
+static Expr* solve_with_elimination(Expr* res, size_t pos_end) {
+    Expr* eqns = res->data.function.args[0];
+    Expr* vars = res->data.function.args[1];
+    Expr* elims = res->data.function.args[2];
+    Expr* dom = pos_end == 4 ? res->data.function.args[3] : NULL;
+    Expr* elist = elims->type == EXPR_SYMBOL ? sv_fn1(SYM_List, expr_copy(elims)) : expr_copy(elims);
+    Expr* vlist = vars->type == EXPR_SYMBOL ? sv_fn1(SYM_List, expr_copy(vars)) : expr_copy(vars);
+    if (!head_is(vlist, SYM_List)) { expr_free(elist); expr_free(vlist); return NULL; }
+    /* vars that are eliminated are not solved for */
+    {
+        size_t n = vlist->data.function.arg_count, k = 0;
+        Expr** keep = (Expr**)malloc((n ? n : 1) * sizeof(Expr*));
+        for (size_t i = 0; i < n; i++) {
+            bool el = false;
+            for (size_t j = 0; j < elist->data.function.arg_count; j++)
+                if (expr_eq(vlist->data.function.args[i], elist->data.function.args[j])) el = true;
+            if (!el) keep[k++] = expr_copy(vlist->data.function.args[i]);
+        }
+        expr_free(vlist);
+        vlist = expr_new_function(expr_new_symbol(SYM_List), keep, k);
+        free(keep);
+    }
+    Expr* sys = head_is(eqns, SYM_And) ? expr_new_function(expr_new_symbol(SYM_List),
+                    NULL, 0) : NULL;
+    if (sys) {
+        expr_free(sys);
+        size_t n = eqns->data.function.arg_count;
+        Expr** a = (Expr**)malloc(n * sizeof(Expr*));
+        for (size_t i = 0; i < n; i++) a[i] = expr_copy(eqns->data.function.args[i]);
+        sys = expr_new_function(expr_new_symbol(SYM_List), a, n);
+        free(a);
+    } else {
+        sys = head_is(eqns, SYM_List) ? expr_copy(eqns) : sv_fn1(SYM_List, expr_copy(eqns));
+    }
+    Expr* out = NULL;
+    Expr* red = eval_and_free(sv_fn2(SYM_Eliminate, expr_copy(sys), expr_copy(elist)));
+    bool elim_ok = !head_is(red, SYM_Eliminate) && !mentions_any_solve_var(red, elist);
+    if (elim_ok) {
+        if (red->type == EXPR_SYMBOL && red->data.symbol.name == SYM_True)
+            out = sv_fn1(SYM_List, expr_new_function(expr_new_symbol(SYM_List), NULL, 0));
+        else if (red->type == EXPR_SYMBOL && red->data.symbol.name == SYM_False)
+            out = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
+        else {
+            Expr* sargs[3] = { expr_copy(red), expr_copy(vlist), dom ? expr_copy(dom) : NULL };
+            out = eval_and_free(expr_new_function(expr_new_symbol(SYM_Solve), sargs, dom ? 3 : 2));
+            if (!head_is(out, SYM_List)) { expr_free(out); out = NULL; }
+            /* An underdetermined remainder is solved for the LAST listed
+             * variable, as the reference does ({x == t + 1, y == t^2} for
+             * {x, y} gives y -> (-1 + x)^2).  When the answer leaves the last
+             * variable free, solve with the list reversed and restore the
+             * listed order in each row. */
+            size_t nvl = vlist->data.function.arg_count;
+            bool last_free = out && nvl > 1 && out->data.function.arg_count > 0;
+            for (size_t i = 0; last_free && i < out->data.function.arg_count; i++) {
+                const Expr* row = out->data.function.args[i];
+                for (size_t j = 0; head_is(row, SYM_List) && j < row->data.function.arg_count; j++) {
+                    const Expr* r = row->data.function.args[j];
+                    if (head_is(r, SYM_Rule) && expr_eq(r->data.function.args[0],
+                                                        vlist->data.function.args[nvl - 1]))
+                        last_free = false;
+                }
+            }
+            if (last_free) {
+                Expr* rev = eval_and_free(sv_fn1(SYM_Reverse, expr_copy(vlist)));
+                Expr* rargs[3] = { expr_copy(red), rev, dom ? expr_copy(dom) : NULL };
+                Expr* alt = eval_and_free(expr_new_function(expr_new_symbol(SYM_Solve), rargs, dom ? 3 : 2));
+                if (head_is(alt, SYM_List)) { expr_free(out); out = alt; } else expr_free(alt);
+            }
+            if (out) {
+                for (size_t i = 0; i < out->data.function.arg_count; i++) {
+                    Expr* row = out->data.function.args[i];
+                    if (head_is(row, SYM_List) && row->data.function.arg_count > 1) {
+                        Expr* srt = eval_and_free(sv_fn2(SYM_SortBy, expr_copy(row),
+                            sv_fn1(SYM_Function, sv_fn2(SYM_Position, expr_copy(vlist),
+                                expr_new_function(expr_new_symbol(SYM_Part), (Expr*[]){
+                                    sv_fn1(SYM_Slot, expr_new_integer(1)), expr_new_integer(1) }, 2)))));
+                        expr_free(out->data.function.args[i]);
+                        out->data.function.args[i] = srt;
+                    }
+                }
+            }
+            if (out && !dom) {
+                /* Eliminate returns the relations expanded; the reference
+                 * states the values simplified ((-1 + x)^2, not 1 - 2 x + x^2). */
+                for (size_t i = 0; i < out->data.function.arg_count; i++) {
+                    Expr* row = out->data.function.args[i];
+                    for (size_t j = 0; head_is(row, SYM_List) && j < row->data.function.arg_count; j++) {
+                        Expr* r = row->data.function.args[j];
+                        if (!head_is(r, SYM_Rule) || r->data.function.arg_count != 2) continue;
+                        Expr* ov = r->data.function.args[1];
+                        Expr* nv = eval_and_free(sv_fn1(SYM_Simplify, expr_copy(ov)));
+                        Expr* lo = eval_and_free(sv_fn1(SYM_LeafCount, expr_copy(ov)));
+                        Expr* ln = eval_and_free(sv_fn1(SYM_LeafCount, expr_copy(nv)));
+                        /* only a clearly smaller form ((-1 + x)^2), not a
+                         * reshuffle ((x^2 - y^2)/4 stays). */
+                        bool take = lo->type == EXPR_INTEGER && ln->type == EXPR_INTEGER
+                                 && ln->data.integer + 2 <= lo->data.integer;
+                        expr_free(lo); expr_free(ln);
+                        if (!take) { expr_free(nv); nv = expr_copy(ov); }
+                        Expr* nr = sv_fn2(SYM_Rule, expr_copy(r->data.function.args[0]), nv);
+                        expr_free(row->data.function.args[j]);
+                        row->data.function.args[j] = nr;
+                    }
+                }
+            }
+        }
+    } else {
+        Expr* all = eval_and_free(sv_fn2(SYM_Join, expr_copy(vlist), expr_copy(elist)));
+        Expr* sargs[3] = { expr_copy(sys), all, dom ? expr_copy(dom) : NULL };
+        Expr* s = eval_and_free(expr_new_function(expr_new_symbol(SYM_Solve), sargs, dom ? 3 : 2));
+        if (head_is(s, SYM_List)) {
+            size_t n = s->data.function.arg_count;
+            Expr** rows = (Expr**)malloc((n ? n : 1) * sizeof(Expr*));
+            size_t nr = 0;
+            bool ok = true;
+            for (size_t i = 0; i < n && ok; i++) {
+                const Expr* row = s->data.function.args[i];
+                if (!head_is(row, SYM_List)) { ok = false; break; }
+                size_t m = row->data.function.arg_count, k = 0;
+                Expr** rs = (Expr**)malloc((m ? m : 1) * sizeof(Expr*));
+                for (size_t j = 0; j < m; j++) {
+                    const Expr* r = row->data.function.args[j];
+                    if (head_is(r, SYM_Rule) && r->data.function.arg_count == 2
+                        && mentions_any_solve_var(r->data.function.args[0], elist)) continue;
+                    rs[k++] = eval_and_free(elim_principal(r));
+                }
+                Expr* nrow = expr_new_function(expr_new_symbol(SYM_List), rs, k);
+                free(rs);
+                if (mentions_any_solve_var(nrow, elist)) { expr_free(nrow); ok = false; break; }
+                rows[nr++] = nrow;
+            }
+            if (ok) {
+                Expr* l = expr_new_function(expr_new_symbol(SYM_List), rows, nr);
+                out = eval_and_free(sv_fn1(SYM_DeleteDuplicates, l));
+            } else {
+                for (size_t i = 0; i < nr; i++) expr_free(rows[i]);
+            }
+            free(rows);
+        }
+        expr_free(s);
+    }
+    expr_free(red); expr_free(sys); expr_free(elist); expr_free(vlist);
+    return out;
+}
+
 /* ---- Piecewise heads via Reduce ---------------------------------------- */
 
 /* Nesting depth of solve_piecewise_via_reduce: Reduce over the Integers itself
@@ -1993,6 +2185,12 @@ static Expr* builtin_solve_impl(Expr* res) {
             return call;
         }
     }
+
+    /* Solve[eqns, vars, elims (, dom)]: a third argument that is not a domain
+     * names variables to eliminate (issue #162). */
+    if ((pos_end == 3 || pos_end == 4) && is_elimination_spec(res->data.function.args[2])
+        && (pos_end == 3 || is_domain_symbol(res->data.function.args[3])))
+        return solve_with_elimination(res, pos_end);
 
     /* Positional args: expr [, vars [, dom]] */
     if (pos_end < 2 || pos_end > 3) {
@@ -2630,6 +2828,9 @@ void solve_init(void) {
         "\tvariables vars.\n"
         "Solve[expr]  |  Solve[expr, {}]\n"
         "\tSolves for every variable expr mentions.\n"
+        "Solve[expr, vars, elims]  |  Solve[expr, vars, elims, dom]\n"
+        "\tEliminates the variables elims (a symbol or list) and solves\n"
+        "\tthe remaining system for vars.\n"
         "Solve[expr, vars, dom]\n"
         "\tSolves over the domain dom.  Default Complexes; Reals filters\n"
         "\tdown to real roots via per-degree discriminant and sign tests;\n"
