@@ -1664,6 +1664,28 @@ static Expr* solve_system_product_split(const Expr* sys, const Expr* vars, const
     return eval_and_free(sv_fn1(SYM_Sort, eval_and_free(sv_fn1(SYM_DeleteDuplicates, agg))));
 }
 
+/* Does `e` contain a free parameter: a symbol that is neither a solve
+ * variable nor a numeric constant?  Over the Integers the parameter is integer
+ * too (the reference parametrises it), so an empty answer from the
+ * Complexes-oriented specialists is no proof: Solve[y == x^2, y, Integers]
+ * returned {}. */
+static bool has_free_parameter(const Expr* e, const Expr* vars) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) {
+        if (mentions_any_solve_var(e, vars)) return false;
+        const char* n = e->data.symbol.name;
+        if (is_real_constant_symbol(n) || n == SYM_I || n == SYM_True || n == SYM_False
+            || n == SYM_Infinity || n == SYM_ComplexInfinity) return false;
+        return true;
+    }
+    if (e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_FUNCTION
+        && has_free_parameter(e->data.function.head, vars)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (has_free_parameter(e->data.function.args[i], vars)) return true;
+    return false;
+}
+
 /* ---- Elimination: Solve[eqns, vars, elims] ------------------------------ */
 
 static bool is_domain_symbol(const Expr* e) {
@@ -2400,6 +2422,7 @@ static Expr* builtin_solve_impl(Expr* res) {
     Expr* reals_assume = NULL; /* Reals: the parameter condition the equation forces */
     bool integer_prepass_used = false;  /* solveint returned a (possibly empty) answer */
     bool lone_multivar_int_eq = false;  /* Integers + lone Equal in >= 2 vars */
+    bool int_has_params = false;        /* Integers + a free parameter symbol */
     if (expr->type == EXPR_SYMBOL && expr->data.symbol.name == SYM_True) {
         Expr* empty = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
         out = expr_new_function(expr_new_symbol(SYM_List),
@@ -2479,6 +2502,7 @@ static Expr* builtin_solve_impl(Expr* res) {
          * by the Complexes-oriented parametric dispatch (see the guard at
          * solve_finish). */
         lone_multivar_int_eq = is_single_multivar_equation(expr, vars);
+        int_has_params = has_free_parameter(expr, vars);
     }
 
     /* Equations-with-constraints pre-pass (Complexes / Reals): Solve[eqns &&
@@ -2767,7 +2791,7 @@ solve_finish:
      * is never touched here; a fully-determined concrete set that filters to
      * `{}` is a real proof and is not flagged parametric.) */
     if (out && !integer_prepass_used
-        && (lone_multivar_int_eq || parametric_int_family)
+        && (lone_multivar_int_eq || parametric_int_family || int_has_params)
         && out->type == EXPR_FUNCTION
         && out->data.function.head->type == EXPR_SYMBOL
         && out->data.function.head->data.symbol.name == SYM_List

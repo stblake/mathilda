@@ -1210,14 +1210,18 @@ static void test_integers_multiplicity(void) {
                   "List[Rule[x, 2]]]");
 }
 
-/* Parametric over Integers: the symbolic answer `Times[...]` is not
- * EXPR_INTEGER → dropped.  This matches Mathematica's "cannot prove
- * integer-valued" stance. */
+/* Parametric over Integers: the parameters are integers too, and the
+ * reference answers with a parametrised family (Solve[a x + b == 0, x,
+ * Integers] is x -> C[1] with a, C[1] integers and b + a C[1] == 0), so the
+ * {} the Complexes-oriented specialists produced was wrong; until the family
+ * is built, Solve stays unevaluated. */
 static void test_integers_parametric(void) {
     run_test("Solve[a x + b == 0, x, Integers]",
-             "List[]");
+             "Solve[Equal[Plus[b, Times[a, x]], 0], x, Integers]");
     run_test("Solve[a/x + b == 0, x, Integers]",
-             "List[]");
+             "Solve[Equal[Plus[b, Times[a, Power[x, -1]]], 0], x, Integers]");
+    run_test("Solve[y == x^2, y, Integers]",
+             "Solve[Equal[y, Power[x, 2]], y, Integers]");
 }
 
 /* Rational equations under Integers: the cross-multiplication
