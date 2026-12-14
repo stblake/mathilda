@@ -267,6 +267,10 @@ static void test_piecewise_integrands(void) {
     /* infinite ranges: the indicator inside the mapped ranges */
     ASSERT_CLOSE("NIntegrate[Exp[-x - y] If[x + y > 1, 1, 0], {x, 0, Infinity}, {y, 0, Infinity}]",
                  "2/E", 1e-10);
+    /* the sample budget spent at the default goal: the rerun at a looser
+     * goal, its error stated (accgl), within it (4 digits from QMC before) */
+    ASSERT_CLOSE("Quiet[NIntegrate[Boole[x y < z w], {x, 0, 1}, {y, 0, 1}, {z, 0, 1}, {w, 0, 1}]]",
+                 "1/2", 1e-6);
     /* Method -> {"SymbolicPreprocessing", "SymbolicPiecewiseSubdivision" -> False}
      * leaves the cubature to it (the reference: 0.834, eincr) */
     test_mute_messages();

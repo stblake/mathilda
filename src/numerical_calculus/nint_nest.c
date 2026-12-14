@@ -57,6 +57,7 @@
 #define NI_NEST_MAX_DEG      8         /* polynomial boundaries solved exactly */
 #define NI_NEST_MAX_BRK      64        /* breakpoints of one inner integral    */
 #define NI_NEST_SCAN         32        /* sign-change scan of other boundaries */
+#define NI_NEST_RELAX        1e3       /* goal relaxation of the run behind a spent budget */
 
 /* A function of the outer coordinates x[0..nv-1]: a constant, a compiled
  * program, or (when the program does not compile) an expression evaluated by
@@ -747,7 +748,26 @@ Expr* ni_try_nested(Expr* body, Expr** specs, size_t d, const NiOpts* o, bool re
         double a = L0->lo_kind ? (L0->lo_kind > 0 ? INFINITY : -INFINITY) : L0->lo.c;
         double b = L0->hi_kind ? (L0->hi_kind > 0 ? INFINITY : -INFINITY) : L0->hi.c;
         double _Complex val; double err; bool conv;
-        if (nest_integrate(&N, 0, a, b, &val, &err, &conv) && !N.aborted) {
+        bool done = nest_integrate(&N, 0, a, b, &val, &err, &conv) && !N.aborted;
+        /* The budget ran out (not a non-numeric sample, not a MaxPoints the
+         * user set): the goal is out of the rule's reach in the time it was
+         * given -- four levels of endpoint singularities, Boole[x y < z w]
+         * on the unit 4-cube, cost ~10^9 samples at the default goal.  Run
+         * once more at NI_NEST_RELAX times the goal on a fresh budget, and
+         * report the error that run achieves against the call's goal: a
+         * value good to the error it states, where the fallback (randomised
+         * QMC) gave 4 digits. */
+        if (!done && N.aborted && N.n_eval > N.max_eval && o->max_points <= 0) {
+            N.aborted = false;
+            N.n_eval = 0;
+            N.miss = 0.0;
+            N.noconv_inf = 0;
+            for (size_t j = 0; j < d; j++) N.lev[j].maxw = 0.0;
+            N.rq *= NI_NEST_RELAX;
+            N.aq *= NI_NEST_RELAX;
+            done = nest_integrate(&N, 0, a, b, &val, &err, &conv) && !N.aborted;
+        }
+        if (done) {
             double total_err = err + (N.miss > 0.0 ? N.miss * cabs(val) : 0.0);
             bool met = total_err <= fmax(abstol, reltol * cabs(val));
             if (N.noconv_inf > 0)
