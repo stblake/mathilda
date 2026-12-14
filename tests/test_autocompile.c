@@ -233,15 +233,15 @@ void test_table_real_complex_fallback(void) {
     assert_eval_eq("Chop[Table[Sqrt[x], {x, -1., 1., 1.}] - {I, 0., 1.}] == {0, 0, 0}", "True", 0);
 }
 
-/* list-LHS Set threading ({a, b} = c binds a = c, b = c) must AUTO-COMPILE
- * through the very API Table uses -- agreement via the interpreter fallback would
- * be vacuous. A destructuring List RHS is not lowered and must decline (NULL),
- * falling back to the interpreter that handles it. */
+/* list-LHS Set through the very API Table uses.  A destructuring rank-1 RHS
+ * AUTO-COMPILES; a scalar RHS does not thread ({a, b} = c is Set::shape in the
+ * interpreter, binding nothing), so it must decline (NULL) and fall back to the
+ * interpreter, which reports it. */
 void test_list_thread_autocompiles(void) {
     Expr* xs = parse_expression("x");
     struct { const char* body; int compiles; } cases[] = {
-        { "Module[{a = 0., b = 0.}, {a, b} = x; a + b]",                  1 },
-        { "Module[{a = 0., b = 0., c = 0.}, {a, {b, c}} = x; a + b + c]", 1 },
+        { "Module[{a = 0., b = 0.}, {a, b} = x; a + b]",                  0 },
+        { "Module[{a = 0., b = 0., c = 0.}, {a, {b, c}} = x; a + b + c]", 0 },
         { "Module[{a = 0., b = 0.}, {a, b} = {x, 2 x}; a + b]",           1 }, /* destructure */
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
@@ -258,14 +258,19 @@ void test_list_thread_autocompiles(void) {
     expr_free(xs);
 }
 
-/* End-to-end: threaded assignment inside an auto-compiled Table body (real
- * iterator) gives the same values as the interpreter. */
+/* End-to-end: list assignment inside a Table body (real iterator).  The
+ * destructuring form auto-compiles; a scalar right side is Set::shape (nothing
+ * bound, the locals keep 0.) and runs in the interpreter -- the reference gives
+ * {0., 0., 0., 0.}. */
 void test_list_thread_table_parity(void) {
     assert_eval_eq(
-        "Table[Module[{a = 0., b = 0.}, {a, b} = x; a + b], {x, 1., 4.}] == {2., 4., 6., 8.}",
+        "Table[Module[{a = 0., b = 0.}, {a, b} = {x, 2 x}; a + b], {x, 1., 4.}] == {3., 6., 9., 12.}",
         "True", 0);
     assert_eval_eq(
-        "Table[Module[{a = 0., b = 0., c = 0.}, {a, {b, c}} = x; a + b + c], {x, 1., 3.}] == {3., 6., 9.}",
+        "Quiet[Table[Module[{a = 0., b = 0.}, {a, b} = x; a + b], {x, 1., 4.}]] == {0., 0., 0., 0.}",
+        "True", 0);
+    assert_eval_eq(
+        "Quiet[Table[Module[{a = 0., b = 0., c = 0.}, {a, {b, c}} = x; a + b + c], {x, 1., 3.}]] == {0., 0., 0.}",
         "True", 0);
 }
 

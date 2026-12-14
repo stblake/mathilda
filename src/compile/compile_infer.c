@@ -749,16 +749,17 @@ bool infer_type(Ctx* c, const Expr* e, CompileType* out) {
         && A[0]->type == EXPR_SYMBOL) {
         CompileType vt; if (scope_find(c, A[0]->data.symbol.name, &vt, NULL) < 0) return false; *out = vt; return true;
     }
-    /* Threaded list assignment {a, b, ...} = scalar: its value is the RHS (which
-     * emit_list_thread broadcasts to each target). A List RHS (destructuring) or
-     * an array RHS is not lowered -- report non-compilable so the whole body
-     * bails to the interpreter, matching emit_ctrl. */
+    /* List assignment {a, b, ...} = rhs: only a rank-1 RHS destructuring into
+     * flat scalar locals of its element type is lowered.  A scalar RHS does
+     * not thread ({a, b} = c is Set::shape in the interpreter), so it is
+     * non-compilable and the body bails, matching emit_ctrl. */
     if (h == SYM_Set && na == 2 && A[0]->type == EXPR_FUNCTION
         && A[0]->data.function.head->type == EXPR_SYMBOL
         && A[0]->data.function.head->data.symbol.name == SYM_List) {
         CompileType vt;
         if (!infer_type(c, A[1], &vt)) return false;
-        if (CT_IS_ARRAY(vt)) {
+        if (!CT_IS_ARRAY(vt)) return false;     /* {a, b} = scalar: Set::shape */
+        {
             /* destructuring: a rank-1 RHS into flat scalar locals of its type */
             if (CT_RANK(vt) != 1) return false;
             const Expr* L = A[0];

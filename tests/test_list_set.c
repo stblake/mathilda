@@ -329,39 +329,44 @@ static void test_packed_vs_unpacked_equivalence(void) {
 }
 
 /* ------------------------------------------------------------------------
- * Scalar-threading over a list LHS (Wolfram Set semantics).
+ * A non-List right side does not thread over a List left side.
  *
- * {a, b} = c with a non-List c binds a = c and b = c and returns c. Before the
- * fix it returned c without binding anything AND installed a garbage
+ * {a, b} = c is Set::shape in the reference: nothing is bound and the value is
+ * c ($Failed for SetDelayed).  Mathilda used to bind a = c and b = c.  Before
+ * that it returned c without binding anything AND installed a garbage
  * DownValues[List] = {c -> c}, corrupting the List head globally.
  * --------------------------------------------------------------------------- */
 
-/* {a, b} = scalar threads the scalar to both, returns the scalar. */
+/* {a, b} = scalar is Set::shape: the value is the scalar, nothing is bound. */
 static void test_thread_scalar(void) {
     const char* syms[] = {"a", "b"};
     clear_symbols(syms, 2);
 
     assert_eval_eq("{a, b} = 5", "5", 0);
-    assert_eval_eq("{a, b}", "{5, 5}", 0);
+    assert_eval_eq("{a, b}", "{a, b}", 0);
+    assert_eval_eq("{a, b} := 5", "$Failed", 0);
+    assert_eval_eq("{a, b}", "{a, b}", 0);
 }
 
-/* A non-atomic, non-List RHS threads whole (each target gets the expression). */
+/* A non-atomic, non-List right side is no list either. */
 static void test_thread_nonatomic(void) {
     const char* syms[] = {"c", "d"};
     clear_symbols(syms, 2);
 
-    eval_and_discard("{c, d} = g[1, 2]");
-    assert_eval_eq("c", "g[1, 2]", 0);
-    assert_eval_eq("d", "g[1, 2]", 0);
+    assert_eval_eq("{c, d} = g[1, 2]", "g[1, 2]", 0);
+    assert_eval_eq("{c, d}", "{c, d}", 0);
 }
 
-/* Threading recurses into a nested-List target: {p, {q, s}, t} = 9. */
+/* Nested: {p, {q, s}, t} = 9 binds nothing; {{a, b}, c} = {1, 2} binds c only
+ * ({a, b} = 1 is the mismatch). */
 static void test_thread_nested(void) {
-    const char* syms[] = {"p", "q", "s", "t"};
-    clear_symbols(syms, 4);
+    const char* syms[] = {"p", "q", "s", "t", "a", "b", "c"};
+    clear_symbols(syms, 7);
 
-    eval_and_discard("{p, {q, s}, t} = 9");
-    assert_eval_eq("{p, q, s, t}", "{9, 9, 9, 9}", 0);
+    assert_eval_eq("{p, {q, s}, t} = 9", "9", 0);
+    assert_eval_eq("{p, q, s, t}", "{p, q, s, t}", 0);
+    assert_eval_eq("{{a, b}, c} = {1, 2}", "{1, 2}", 0);
+    assert_eval_eq("{a, b, c}", "{a, b, 2}", 0);
 }
 
 /* The regression that mattered: threading must NOT install a DownValue on the
@@ -377,8 +382,7 @@ static void test_thread_no_list_corruption(void) {
     assert_eval_eq("{10, 20, 30}", "{10, 20, 30}", 0);
 }
 
-/* A literal on the LHS fails the pre-flight even in the threaded case, so
- * nothing is bound. */
+/* {a, 7} = 5 is a shape mismatch before any element is looked at. */
 static void test_thread_literal_lhs(void) {
     const char* syms[] = {"a"};
     clear_symbols(syms, 1);
@@ -614,7 +618,7 @@ int main(void) {
     TEST(test_packed_lhs_deeper_than_rank);
     TEST(test_packed_vs_unpacked_equivalence);
 
-    /* Scalar threading over a list LHS (Wolfram Set semantics). */
+    /* A non-List right side does not thread (Set::shape). */
     TEST(test_thread_scalar);
     TEST(test_thread_nonatomic);
     TEST(test_thread_nested);

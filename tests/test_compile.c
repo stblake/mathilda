@@ -1652,20 +1652,19 @@ int main(void) {
         }
     }
 
-    /* ---- list-LHS Set: thread a scalar RHS over the targets (Wolfram Set
-     * semantics, {a, b} = c binds a = c and b = c; nested LHS recurses). This
-     * must LOWER, not bail -- the interpreter fix made {a,b}=c thread, and the
-     * compiler/auto-compiler have to agree. A destructuring List RHS is not
-     * lowered and must bail to the interpreter (which handles it). Bodies are
-     * parsed UNEVALUATED so the Module survives to the compiler. ---- */
+    /* ---- list-LHS Set.  A rank-1 RHS destructures into flat scalar locals and
+     * is lowered.  A scalar RHS does not thread: {a, b} = c is the interpreter's
+     * Set::shape (nothing bound), so the compiler must bail and let the
+     * interpreter report it.  Bodies are parsed UNEVALUATED so the Module
+     * survives to the compiler. ---- */
     {
         const char* in1[1] = { intern_symbol("x") };
         CompileType ty1[1] = { CT_REAL };
         struct { const char* nm; const char* body; int compiles; } tc[] = {
-            { "list Set thread scalar", "Module[{a = 0., b = 0.}, {a, b} = x; a + b]",                 1 },
-            { "list Set thread nested", "Module[{a = 0., b = 0., c = 0.}, {a, {b, c}} = x; a + b + c]", 1 },
-            { "list Set thread expr",   "Module[{a = 0., b = 0.}, {a, b} = x + 1.; a b]",              1 },
-            { "list Set returns rhs",   "Module[{a = 0., b = 0., r = 0.}, r = ({a, b} = x); r]",       1 },
+            { "list Set thread scalar", "Module[{a = 0., b = 0.}, {a, b} = x; a + b]",                 0 },
+            { "list Set thread nested", "Module[{a = 0., b = 0., c = 0.}, {a, {b, c}} = x; a + b + c]", 0 },
+            { "list Set thread expr",   "Module[{a = 0., b = 0.}, {a, b} = x + 1.; a b]",              0 },
+            { "list Set returns rhs",   "Module[{a = 0., b = 0., r = 0.}, r = ({a, b} = x); r]",       0 },
             { "list Set destructure",   "Module[{a = 0., b = 0.}, {a, b} = {x, 2 x}; a + b]",       1 },
         };
         for (size_t k = 0; k < sizeof tc / sizeof tc[0]; k++) {
@@ -1673,7 +1672,7 @@ int main(void) {
             CompiledProgram* p = compile_expr(b, in1, ty1, 1);
             if (!tc[k].compiles) {
                 if (p) { printf("FAIL: %-30s -> compiled but must bail\n", tc[k].nm); failures++; compiled_free(p); }
-                else printf("ok:   %-30s bails (interpreter handles destructure)\n", tc[k].nm);
+                else printf("ok:   %-30s bails (interpreter reports Set::shape)\n", tc[k].nm);
                 expr_free(b); continue;
             }
             if (!p) { printf("FAIL: %-30s -> did not compile\n", tc[k].nm); failures++; expr_free(b); continue; }

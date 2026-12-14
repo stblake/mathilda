@@ -18,37 +18,6 @@ static void join_coerce(Ctx* c, Val* v, CompileType t) {
     coerce(c, v, t);
 }
 
-/* Thread an already-emitted scalar `val` into every target of a (possibly
- * nested) List LHS -- Wolfram Set semantics for a non-List RHS: {a, b} = c
- * binds a = c and b = c, and {a, {b, c}} = c recurses. Each leaf target must be
- * a scoped numeric local. `val` is BORROWED (left intact) so the caller can
- * return it as the Set's value and free it exactly once; the per-target widening
- * copy is coerced into its own temp and freed here (LIFO). Returns false with
- * c->ok = false on any target that is not a compilable local, so the whole body
- * bails to the interpreter (which threads correctly). */
-static bool emit_list_thread(Ctx* c, const Expr* lhs, Val val) {
-    Slot z; memset(&z, 0, sizeof z);
-    for (size_t i = 0; i < lhs->data.function.arg_count; i++) {
-        const Expr* t = lhs->data.function.args[i];
-        if (t->type == EXPR_SYMBOL) {
-            CompileType vt;
-            int vreg = scope_find(c, t->data.symbol.name, &vt, NULL);
-            if (vreg < 0 || vt == CT_BOOL) { c->ok = false; return false; }
-            Val cp = { val.reg, false, val.type, false };
-            join_coerce(c, &cp, vt);            /* widen a borrowed copy to the target */
-            if (!c->ok) return false;
-            ins(c, OP_MOVE, (uint32_t)vreg, (uint32_t)cp.reg, 0, z);
-            if (cp.reg != val.reg) c->temp_top--;   /* free the coercion temp */
-        } else if (t->type == EXPR_FUNCTION && t->data.function.head->type == EXPR_SYMBOL
-                   && t->data.function.head->data.symbol.name == SYM_List) {
-            if (!emit_list_thread(c, t, val)) return false;
-        } else {
-            c->ok = false; return false;         /* not a compilable target */
-        }
-    }
-    return true;
-}
-
 /* ------------------------------------------------------------------ *
  *  First-match-wins conditional ladders: Which / Switch / Piecewise    *
  * ------------------------------------------------------------------ *
@@ -669,12 +638,10 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
             return c->ok ? 1 : -1;
         }
 
-        /* List LHS {a, b, ...} = rhs.  A non-List RHS THREADS (Wolfram Set
-         * semantics: {a, b} = c binds a = c, b = c); this is lowered here. A
-         * List RHS is DESTRUCTURING and an array RHS is the same shape -- neither
-         * is lowered, so bail and let the interpreter (which handles both) take
-         * the whole body. Only plain `Set` threads; AddTo/... on a list LHS is
-         * not a Wolfram form. */
+        /* List LHS {a, b, ...} = rhs.  A rank-1 RHS DESTRUCTURES into flat
+         * scalar locals (below).  A scalar RHS does not thread: {a, b} = c is
+         * the interpreter's Set::shape, binding nothing, so it is not lowered
+         * and the body bails to the interpreter, which reports it. */
         if (kind == 0 && na == 2 && A[0]->type == EXPR_FUNCTION
             && A[0]->data.function.head->type == EXPR_SYMBOL
             && A[0]->data.function.head->data.symbol.name == SYM_List) {
@@ -721,10 +688,7 @@ int emit_ctrl(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* ou
                 *out = val;                          /* Set returns the RHS */
                 return c->ok ? 1 : -1;
             }
-            if (CT_NOT_SCALAR(val.type)) { free_if_tmp(c, val); c->ok = false; return -1; }
-            if (!emit_list_thread(c, A[0], val)) { free_if_tmp(c, val); return -1; }
-            *out = val;                              /* Set returns the RHS value */
-            return c->ok ? 1 : -1;
+            free_if_tmp(c, val); c->ok = false; return -1;    /* {a, b} = scalar: Set::shape */
         }
 
         /* v = rhs on a PVector local (compile_pvec.c): rebinding to a new value. */

@@ -30,12 +30,15 @@
   with `i = 2` defines `h[2]` and `h[3]`. `Unset` (`{h[1], h[2]} =.`) treats
   its List the same way. Before the fix for issue #155 an element with a value
   was evaluated to it, and the assignment silently did nothing.
-- **List destructuring.** `{a, b} = {1, 2}` assigns element by element and
-  `{a, b} = c` threads `c` to each target. Lists of different lengths are
-  `Set::shape` ("Lists {a, b} and {1} are not the same shape.") and nothing is
-  assigned; the value of the `Set` is the evaluated right side, and of a
-  `SetDelayed`, `$Failed` (v0.6144; it previously stayed unevaluated in
-  silence).
+- **List destructuring.** `{a, b} = {1, 2}` assigns element by element. Lists
+  of different lengths are `Set::shape` ("Lists {a, b} and {1} are not the same
+  shape.") and nothing is assigned; the value of the `Set` is the evaluated
+  right side, and of a `SetDelayed`, `$Failed` (v0.6144; it previously stayed
+  unevaluated in silence). A right side that is not a list does not thread:
+  `{a, b} = 5` is `Set::shape` too ("Lists {a, b} and 5 are not the same
+  shape."), as in the reference; Mathilda bound `a = b = 5` until the review
+  of issue #155. `Compile[]` lowers only the destructuring form (a rank-1 right
+  side into flat scalar locals).
 - **Each element is an assignment of its own**, as in the reference. A refused
   element reports its own message (`Set::setraw`, `Set::wrsym`, `Set::partw`,
   `Set::noval`) and the others are still assigned: `{h[1], 3} = {5, 6}` sets

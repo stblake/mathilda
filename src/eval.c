@@ -2385,8 +2385,8 @@ static bool report_unassignable(bool is_delayed, Expr* lhs, Expr* target) {
  * the others are still assigned -- {a, b, c} = {1, 2, 3} with b Protected
  * binds a and c.  A level whose right side is not a List of the same length
  * is Set::shape and assigns nothing at that level; the levels around it are
- * still assigned ({a, {b, c}} = {1, {2}} binds a).  A non-List right side is
- * threaded: {a, b} = c binds a = c and b = c.
+ * still assigned ({a, {b, c}} = {1, {2}} binds a).  There is no threading: a
+ * non-List right side ({a, b} = 5) is a shape mismatch too.
  *
  * Returns what SetDelayed answers: a List of the same shape holding Null for
  * each target assigned and $Failed for each one refused, or $Failed for a
@@ -2404,8 +2404,7 @@ static Expr* assign_list_targets(Expr* lhs, Expr* rhs, bool is_delayed, bool* sh
         if (sliced) { rhs_ds = sliced; own_rhs_ds = true; }
     }
     size_t n = lhs->data.function.arg_count;
-    bool rhs_is_list = head_is(rhs_ds, SYM_List);
-    if (rhs_is_list && rhs_ds->data.function.arg_count != n) {
+    if (!head_is(rhs_ds, SYM_List) || rhs_ds->data.function.arg_count != n) {
         char* ls = expr_to_string(lhs);
         char* rs = expr_to_string(rhs);
         mth_message(is_delayed ? "SetDelayed" : "Set", "shape",
@@ -2418,7 +2417,7 @@ static Expr* assign_list_targets(Expr* lhs, Expr* rhs, bool is_delayed, bool* sh
     Expr* out = expr_new_function(expr_new_symbol(SYM_List), NULL, n);
     for (size_t i = 0; i < n; i++) {
         Expr* t = lhs->data.function.args[i];
-        Expr* v = rhs_is_list ? rhs_ds->data.function.args[i] : rhs_ds;
+        Expr* v = rhs_ds->data.function.args[i];
         Expr* r;
         if (head_is(t, SYM_List)) {
             bool sub_failed = false;
