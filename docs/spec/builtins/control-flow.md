@@ -1050,7 +1050,7 @@ expression would.
 - **The object** (v0.6060). `Head` gives `CompiledFunction`, so does part 0,
   and `_CompiledFunction` matches it. The `CompiledFunction` symbol is
   `HoldAll`, `NHoldAll` and `Protected`, as in the reference less
-  `ReadProtected`, which Mathilda does not have.
+  `ReadProtected`, which no Mathilda builtin carries.
   - **Deliberate difference.** The object is an atom (`AtomQ` is `True`). The
     reference's is a normal expression with nine parts of bytecode data, which
     Mathilda's opaque object does not have.

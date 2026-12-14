@@ -19,11 +19,17 @@
 #define ATTR_NHOLDREST      (1 << 9)
 #define ATTR_NHOLDFIRST     (1 << 15)
 #define ATTR_NHOLDALL       (ATTR_NHOLDFIRST | ATTR_NHOLDREST)
-/* bit 10 was ATTR_LOCKED; removed — Mathilda is open source and never seals a
- * symbol away. Every builtin is instead guarded by ATTR_PROTECTED, which the
- * user can lift with Unprotect. */
-/* bit 11 was ATTR_READPROTECTED; removed — Mathilda is fully open source and
- * never hides a symbol's definition. */
+/* Locked: the symbol's attributes can no longer be changed -- SetAttributes,
+ * ClearAttributes, Attributes[s] = ..., Protect, Unprotect, ClearAll, Remove
+ * and Block all refuse it (issue #170).  Its values stay assignable when it
+ * is not Protected.  Builtins carry it only where the reference does (List,
+ * True, False, I, Symbol, Remove, $Version, ...). */
+#define ATTR_LOCKED          (1 << 10)
+/* ReadProtected: Definition, Information, ?s and ??s show only the symbol's
+ * attributes, defaults and options, never its values; evaluation and
+ * DownValues[s] etc. are unaffected (issue #170).  Mathilda's own builtins
+ * never carry it: their definitions stay readable. */
+#define ATTR_READPROTECTED   (1 << 11)
 #define ATTR_TEMPORARY       (1 << 12)
 #define ATTR_SEQUENCEHOLD    (1 << 13)
 #define ATTR_CONSTANT        (1 << 14)
@@ -55,5 +61,9 @@ Expr* builtin_clear_attributes(Expr* res);
 
 // Initialize attributes
 void attr_init(void);
+
+// Give the reference's Locked System symbols (List, True, $Version, ...)
+// ATTR_LOCKED; called by core_init after every builtin is registered.
+void attr_seed_locked(void);
 
 #endif // ATTR_H

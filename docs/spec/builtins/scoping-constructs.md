@@ -114,6 +114,9 @@ Implements dynamic scoping by temporarily overriding symbol values.
   made while the symbol was blocked survived the restore, so these came back
   as `x + y` and `f[3]`.
 - **A malformed local is rejected** (audit Block#2): `Block[{1}, 2]` issues `Block::lvsym` and stays unevaluated.
+- **A Locked symbol cannot be localized** (issue #170), as in the reference: `Block[{s}, ...]`
+  issues `Block::lockv` and `Block[{s = v}, ...]` `Block::lockt`, and the Block stays
+  unevaluated. `Table`, `Module` and `With` are not affected.
 
 ## With
 

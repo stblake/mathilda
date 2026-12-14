@@ -1461,6 +1461,10 @@ void core_init(void) {
     void arity_table_init(void);
     arity_table_init();
 
+    /* Locked on the reference's Locked System heads (List, True, I, $Version,
+     * ...), once all of them exist; see attr_seed_locked. */
+    attr_seed_locked();
+
     /* Flag every symbol interned so far as a System symbol. At this point in
      * startup the interner holds exactly the kernel's built-in names (cached
      * SYM_* pointers, registered builtins, option names with docstrings, ...).
@@ -1945,11 +1949,17 @@ static const char* core_symbol_name_of(const Expr* e) {
 /* ClearAll[s]: drop all OwnValues/DownValues, attributes and the usage
  * message (docstring) for s -- unless s is Protected, which ClearAll never
  * touches. The builtin C function pointer (if any) is left intact; the
- * Protected guard already shields every builtin. */
+ * Protected guard already shields every builtin.  A Locked s (not Protected)
+ * is refused whole with ClearAll::locked, its values kept, as the reference
+ * does -- also when a string pattern names it (issue #170). */
 static void core_clear_all_one(const char* name) {
     if (!name) return;
     uint32_t attrs = get_attributes(name);
     if (attrs & ATTR_PROTECTED) return;
+    if (attrs & ATTR_LOCKED) {
+        mth_message("ClearAll", "locked", "Symbol %s is locked.", context_display_name(name));
+        return;
+    }
 
     symtab_clear_symbol(name);          /* values */
     SymbolDef* def = symtab_get_def(name);
@@ -1973,6 +1983,11 @@ static void core_clear_all_one(const char* name) {
 static void core_remove_one(const char* name) {
     if (!name) return;
     uint32_t attrs = get_attributes(name);
+    if (attrs & ATTR_LOCKED) {       /* before Protected, as the reference */
+        mth_message("Remove", "rmlck", "Symbol %s is Locked and cannot be removed.",
+                    context_display_name(name));
+        return;
+    }
     if (attrs & ATTR_PROTECTED) {
         mth_message("Remove", "rmptc", "Symbol %s is Protected and cannot be removed.",
                     context_display_name(name));
@@ -1983,11 +1998,20 @@ static void core_remove_one(const char* name) {
     symtab_remove_symbol(name);
 }
 
+/* Protect::locked: a Locked symbol's Protected state cannot change.  The
+ * reference reports it under Protect for Unprotect too (issue #170). */
+static bool core_protect_refuse_locked(const char* name, const SymbolDef* def) {
+    if (!(def->attributes & ATTR_LOCKED)) return false;
+    mth_message("Protect", "locked", "Symbol %s is locked.", context_display_name(name));
+    return true;
+}
+
 /* Protect[s]: set the Protected attribute. Returns true iff the bit was
  * newly set (so the caller can report the changed name, as WL does). */
 static bool core_protect_one(const char* name) {
     if (!name) return false;
     SymbolDef* def = symtab_get_def(name);
+    if (core_protect_refuse_locked(name, def)) return false;
     if (def->attributes & ATTR_PROTECTED) return false;
     def->attributes |= ATTR_PROTECTED;
     eval_rule_epoch_bump();
@@ -1999,6 +2023,7 @@ static bool core_protect_one(const char* name) {
 static bool core_unprotect_one(const char* name) {
     if (!name) return false;
     SymbolDef* def = symtab_get_def(name);
+    if (core_protect_refuse_locked(name, def)) return false;
     if (!(def->attributes & ATTR_PROTECTED)) return false;
     def->attributes &= ~ATTR_PROTECTED;
     eval_rule_epoch_bump();

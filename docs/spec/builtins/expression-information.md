@@ -14,7 +14,9 @@ Out[1]= {Flat, Listable, NumericFunction, OneIdentity, Orderless}
 ```
 - `Attributes[s] = {attr, ...}` sets exactly those attributes (audit Attributes#1, Set#2). `ClearAttributes` treats `HoldAll` as one attribute (audit ClearAttributes#1/#2).
 - `Attributes[HoldPattern[s]]` is accepted; any other non-symbol argument gives `Attributes::ssle` and stays unevaluated.
-- `SetAttributes` / `ClearAttributes` refuse (unevaluated) a non-symbol target (`::sym`) and an unknown attribute name (`::attnf`). `ReadProtected`, `Locked` and `Stub` are accepted and not stored. `ClearAttributes["name", ...]` never creates the symbol.
+- `SetAttributes` / `ClearAttributes` refuse (unevaluated) a non-symbol target (`::sym`) and an unknown attribute name (`::attnf`). `Stub` is accepted and not stored. `ClearAttributes["name", ...]` never creates the symbol.
+- `ReadProtected` and `Locked` are stored and honoured (issue #170); see their own sections. The attribute list is sorted as the reference sorts it: `{Constant, Flat, HoldAll, HoldAllComplete, Listable, Locked, NHoldAll, NumericFunction, OneIdentity, Orderless, Protected, ReadProtected, SequenceHold, Temporary}`.
+- On a `Locked` symbol, `SetAttributes`, `ClearAttributes` and `Attributes[s] = ...` change nothing and emit `Attributes::locked` ("Symbol s is locked."); setting `Locked` again is refused the same way. `Attributes[s] = spec` still returns `spec`. With a list of targets, `SetAttributes[{u, s, w}, Flat]` sets `u` and `w` and reports `s`.
 
 ## ClearAttributes
 Removes attributes from symbols.
@@ -256,6 +258,7 @@ In[5]:= fd[x_] := x^2; FullForm[Definition[fd]]   (* display only *)
 Out[5]= Definition[fd]
 ```
 - Shows an `Attributes[f] = {...}` line first and an `Options[f] = {...}` line last (audit Definition#1); `Information` includes them (audit Information#1).
+- For a `ReadProtected` symbol only the attributes, `Default[f]` values and options are shown; own-, up-, down-, sub-, N- and Format values are hidden, in `Definition`, `ToString[Definition[f]]`, `Information` and `?`/`??` alike (issue #170).
 
 ## NumericQ
 `NumericQ[expr]` is `True` when `expr` is a numeric quantity: a number, a
@@ -1745,6 +1748,70 @@ In[3]:= splice[x_] := Sequence[x, x, x]; {a, splice[b], c}
 Out[3]= {a, b, b, b, c}
 ```
 
+## ReadProtected (attribute)
+An attribute that hides a symbol's values from display. Since issue #170.
+
+- `Definition[f]`, `ToString[Definition[f]]`, `Information[f]`, `?f` and `??f`
+  show the usage message (if any), the attributes, the `Default[f]` values and
+  `Options[f]`, never the own-, up-, down-, sub-, N- or Format values.
+- Evaluation is unaffected, and so are `OwnValues[f]`, `DownValues[f]`,
+  `UpValues[f]`, `SubValues[f]`, `NValues[f]`, `DefaultValues[f]` and
+  `Options[f]`, which still read the rules back (as in the reference).
+- `ClearAttributes[f, ReadProtected]` makes the values visible again; `Unprotect`
+  does not touch it.
+- **Documented difference.** No Mathilda builtin carries `ReadProtected`
+  (the reference gives it to about 4100 System symbols, `I` and `Information`
+  among them). Mathilda is open source, and `??Integrate` keeps showing every
+  rule Mathilda has. `Attributes[ReadProtected]` is `{Protected}`.
+- `FullDefinition`, `Save` and `DumpSave` do not exist in Mathilda.
+
+```mathematica
+In[1]:= g[x_] := x^2; Options[g] = {opt -> 1}; Default[g] = 7;
+        SetAttributes[g, ReadProtected]; Definition[g]
+Out[1]= Attributes[g] = {ReadProtected}
+
+        Default[g] = 7
+
+        Options[g] = {opt -> 1}
+
+In[2]:= {g[3], DownValues[g]}
+Out[2]= {9, {HoldPattern[g[x_]] :> x^2}}
+```
+
+## Locked (attribute)
+An attribute that freezes a symbol's attributes. Since issue #170.
+
+- `SetAttributes`, `ClearAttributes`, `Attributes[s] = ...`: refused with
+  `Attributes::locked` ("Symbol s is locked."), setting `Locked` again too.
+  `SetAttributes[s, {Locked, ...}]` on a symbol that is not yet Locked sets
+  them all.
+- `Protect[s]`, `Unprotect[s]`: return `{}` with `Protect::locked` (the
+  reference uses the `Protect` tag for both).
+- `ClearAll[s]`: `ClearAll::locked`, and nothing is cleared, values included
+  (a Locked and Protected `s` gives `ClearAll::wrsym`). `Clear[s]` still
+  clears the values of an unprotected `s`, keeping the attributes.
+- `Remove[s]`: `Remove::rmlck` ("Symbol s is Locked and cannot be removed."),
+  checked before `Protected`.
+- `Block[{s}, ...]` / `Block[{s = v}, ...]`: stays unevaluated with
+  `Block::lockv` / `Block::lockt`. `Table`, `Module` and `With` are unaffected.
+- The values of an unprotected Locked symbol can still be assigned.
+- Builtins carrying it, as in the reference (restricted to the ones Mathilda
+  has): `False`, `I`, `List`, `Locked`, `Remove`, `Symbol`, `True`, `$Aborted`,
+  `$System`, `$SystemID`, `$SystemMemory`, `$SystemWordLength`, `$TimeUnit`,
+  `$Version`, `$VersionNumber`. `Unprotect[List]` is therefore `{}`, with
+  `Protect::locked`.
+
+```mathematica
+In[1]:= SetAttributes[f, {Listable, Locked}]; SetAttributes[f, Orderless]
+Attributes::locked: Symbol f is locked.
+In[2]:= Attributes[f]
+Out[2]= {Listable, Locked}
+In[3]:= f[x_] := x + 1; f[2]
+Out[3]= 3
+In[4]:= Remove[f]
+Remove::rmlck: Symbol f is Locked and cannot be removed.
+```
+
 ## InputForm
 - `InputForm[expr]` causes `expr` to be printed in a form suitable for input.
 - **Layout of products** (v0.6133), as the reference writes it: factors are joined by an explicit
@@ -2275,6 +2342,9 @@ Returns a formatted string describing a symbol.
 `Information[x, LongForm -> True]`. A system constant's internal OwnValue
 (`I` held as `Complex[0, 1]`) is not shown as a definition. A symbol with
 nothing to show gives `No information available for symbol "x".`
+For a `ReadProtected` symbol the definition lines are only the attributes,
+`Default` values and options (issue #170); the usage message is still shown.
+No builtin is ReadProtected, so `??Integrate` shows everything Mathilda has.
 
 ```mathematica
 In[1]:= ?Range

@@ -5,6 +5,7 @@
 #include "message.h"   /* mth_message */
 #include "print.h"     /* expr_to_string */
 #include "common.h"    /* head_is */
+#include "context.h"   /* context_display_name */
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -200,7 +201,8 @@ static SymbolAttr builtin_attrs[] = {
      * List#1, Blank#1, Head#1, Append#1, First#1, ...).  Every System symbol
      * that is not a user-settable variable is Protected, as in the reference:
      * an unprotected `List = 5` turned every list in the session into
-     * 5[...].  (Locked is deliberately not modelled; see attr.h.)  Settable
+     * 5[...].  (Locked is added to the reference's Locked heads by
+     * attr_seed_locked, once every builtin is registered.)  Settable
      * on purpose and so absent here: the $-variables ($Context, $Path,
      * $RecursionLimit, ...), MakeBoxes and Derivative (users attach rules to
      * them), and Default (assignments to it go through Set's own check). */
@@ -252,6 +254,8 @@ static SymbolAttr builtin_attrs[] = {
     {"Orderless", ATTR_PROTECTED},
     {"Protected", ATTR_PROTECTED},
     {"Temporary", ATTR_PROTECTED},
+    {"ReadProtected", ATTR_PROTECTED},
+    {"Locked", ATTR_LOCKED | ATTR_PROTECTED},
     {"Number", ATTR_PROTECTED},
     {"Character", ATTR_PROTECTED},
     {"Word", ATTR_PROTECTED},
@@ -350,7 +354,19 @@ static uint32_t string_to_attribute(const char* name) {
     if (strcmp(name, "Temporary") == 0) return ATTR_TEMPORARY;
     if (strcmp(name, "SequenceHold") == 0) return ATTR_SEQUENCEHOLD;
     if (strcmp(name, "Constant") == 0) return ATTR_CONSTANT;
+    if (strcmp(name, "Locked") == 0) return ATTR_LOCKED;
+    if (strcmp(name, "ReadProtected") == 0) return ATTR_READPROTECTED;
     return ATTR_NONE;
+}
+
+/* Attributes::locked for a Locked symbol, whose attributes cannot change:
+ * SetAttributes, ClearAttributes and Attributes[s] = ... all refuse it,
+ * setting Locked again included (issue #170). */
+static bool attr_refuse_locked(const char* symbol_name, const SymbolDef* def) {
+    if (!def || !(def->attributes & ATTR_LOCKED)) return false;
+    mth_message("Attributes", "locked", "Symbol %s is locked.",
+                context_display_name(symbol_name));
+    return true;
 }
 
 /* Attributes[s] = spec: replace s's attributes by exactly those named in
@@ -374,6 +390,8 @@ bool attr_assign(const char* symbol_name, Expr* spec) {
         if (b == ATTR_NONE) return false;
         bits |= b;
     }
+    /* A Locked s keeps its attributes; the assignment still gives its rhs. */
+    if (attr_refuse_locked(symbol_name, symtab_lookup(symbol_name))) return true;
     set_attributes(symbol_name, bits);
     return true;
 }
@@ -426,12 +444,10 @@ static void add_single_attribute(SymbolDef* def, Expr* attr_expr) {
 }
 
 /* Is `name` an attribute the language knows but Mathilda does not store?
- * ReadProtected (deliberately absent: ?f always shows definitions), Locked and
- * Stub.  SetAttributes / ClearAttributes accept them as no-ops rather than
- * reporting them as unknown (packages routinely set ReadProtected). */
+ * Only Stub (Mathilda has no autoloading stubs).  SetAttributes /
+ * ClearAttributes accept it as a no-op rather than reporting it as unknown. */
 static bool attr_known_unstored(const char* name) {
-    return strcmp(name, "ReadProtected") == 0 || strcmp(name, "Locked") == 0
-        || strcmp(name, "Stub") == 0;
+    return strcmp(name, "Stub") == 0;
 }
 
 /* Validate an attribute spec (one name or a List of names) for head `head`
@@ -476,6 +492,7 @@ static const char* attr_target_name(const char* head, Expr* sym_expr) {
 static void set_attributes_for_symbol(const char* sym_name, Expr* attr_spec) {
     SymbolDef* def = symtab_get_def(sym_name);
     if (!def) return;
+    if (attr_refuse_locked(sym_name, def)) return;
 
     // Attribute spec can be a single attribute or a list of attributes
     if (attr_spec->type == EXPR_SYMBOL || attr_spec->type == EXPR_STRING) {
@@ -492,6 +509,7 @@ static void clear_attributes_for_symbol(const char* sym_name, Expr* attr_spec) {
      * not exist has nothing to clear (audit ClearAttributes#6). */
     SymbolDef* def = symtab_lookup(sym_name);
     if (!def) return;
+    if (attr_refuse_locked(sym_name, def)) return;
 
     // Attribute spec can be a single attribute or a list of attributes
     if (attr_spec->type == EXPR_SYMBOL || attr_spec->type == EXPR_STRING) {
@@ -601,6 +619,8 @@ static Expr* attributes_of(Expr* arg) {
     if (attrs & ATTR_FLAT) count++;
     if (attrs & ATTR_ORDERLESS) count++;
     if (attrs & ATTR_LISTABLE) count++;
+    if (attrs & ATTR_LOCKED) count++;
+    if (attrs & ATTR_READPROTECTED) count++;
     if (attrs & ATTR_NUMERICFUNCTION) count++;
     if (attrs & ATTR_PROTECTED) count++;
     if (attrs & ATTR_ONEIDENTITY) count++;
@@ -625,6 +645,7 @@ static Expr* attributes_of(Expr* arg) {
     }
     if (attrs & ATTR_HOLDALLCOMPLETE) attr_list[i++] = expr_new_symbol(SYM_HoldAllComplete);
     if (attrs & ATTR_LISTABLE) attr_list[i++] = expr_new_symbol(SYM_Listable);
+    if (attrs & ATTR_LOCKED) attr_list[i++] = expr_new_symbol(SYM_Locked);
     /* Alphabetical, case-insensitively: NHold* sorts before NumericFunction. */
     if ((attrs & ATTR_NHOLDALL) == ATTR_NHOLDALL) {
         attr_list[i++] = expr_new_symbol(SYM_NHoldAll);
@@ -636,6 +657,7 @@ static Expr* attributes_of(Expr* arg) {
     if (attrs & ATTR_ONEIDENTITY) attr_list[i++] = expr_new_symbol(SYM_OneIdentity);
     if (attrs & ATTR_ORDERLESS) attr_list[i++] = expr_new_symbol(SYM_Orderless);
     if (attrs & ATTR_PROTECTED) attr_list[i++] = expr_new_symbol(SYM_Protected);
+    if (attrs & ATTR_READPROTECTED) attr_list[i++] = expr_new_symbol(SYM_ReadProtected);
     if (attrs & ATTR_SEQUENCEHOLD) attr_list[i++] = expr_new_symbol(SYM_SequenceHold);
     if (attrs & ATTR_TEMPORARY) attr_list[i++] = expr_new_symbol(SYM_Temporary);
     
@@ -655,5 +677,22 @@ void attr_init(void) {
     for (int i = 0; builtin_attrs[i].name != NULL; i++) {
         SymbolDef* def = symtab_get_def(builtin_attrs[i].name);
         if (def) def->attributes |= builtin_attrs[i].attrs;
+    }
+}
+
+/* The System symbols the reference locks (Select[Names["System`*"],
+ * MemberQ[Attributes[#], Locked] &] there), restricted to those Mathilda
+ * defines.  Run by core_init once every builtin is registered: a name with no
+ * SymbolDef yet is skipped, never created.  Mathilda gives no builtin
+ * ReadProtected (its System definitions stay readable). */
+void attr_seed_locked(void) {
+    static const char* const locked[] = {
+        "False", "I", "List", "Locked", "Remove", "Symbol", "True",
+        "$Aborted", "$System", "$SystemID", "$SystemMemory", "$SystemWordLength",
+        "$TimeUnit", "$Version", "$VersionNumber", NULL
+    };
+    for (int i = 0; locked[i]; i++) {
+        SymbolDef* def = symtab_lookup(locked[i]);
+        if (def) def->attributes |= ATTR_LOCKED | ATTR_PROTECTED;
     }
 }

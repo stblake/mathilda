@@ -482,7 +482,7 @@ static void test_attributes(void) {
           "{HoldFirst, Protected}");
     CHECK("Attributes[Key]",
           "{Protected}");
-    /* Mathematica adds ReadProtected, which Mathilda does not implement. */
+    /* The reference adds ReadProtected, which no Mathilda builtin carries. */
     CHECK("Attributes[Missing]",
           "{Protected}");
     CHECK("Attributes[JoinAcross]",

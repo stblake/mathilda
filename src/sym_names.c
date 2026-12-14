@@ -677,6 +677,8 @@ const char* SYM_Scale = NULL;
 const char* SYM_Scan = NULL;
 const char* SYM_Sequence = NULL;
 const char* SYM_SequenceHold = NULL;
+const char* SYM_Locked = NULL;
+const char* SYM_ReadProtected = NULL;
 const char* SYM_SequenceLimit = NULL;
 const char* SYM_SeriesData = NULL;
 const char* SYM_Set = NULL;
@@ -1966,6 +1968,8 @@ void sym_names_init(void) {
     SYM_Scan                       = intern_symbol("Scan");
     SYM_Sequence                   = intern_symbol("Sequence");
     SYM_SequenceHold               = intern_symbol("SequenceHold");
+    SYM_Locked                     = intern_symbol("Locked");
+    SYM_ReadProtected              = intern_symbol("ReadProtected");
     SYM_SequenceLimit              = intern_symbol("SequenceLimit");
     SYM_SeriesData                 = intern_symbol("SeriesData");
     SYM_Set                        = intern_symbol("Set");

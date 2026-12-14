@@ -1167,8 +1167,8 @@ static void print_rule_parts(const Rule* r, const char* op, const char* tag) {
  * ... (stored as the display rule, MakeBoxes twins of a plain Format being
  * implementation detail), Default[f] = 0 (stored on Default).  `any` counts
  * the lines printed so far. */
-static void print_definition_extra(const char* name, int* any) {
-    for (Rule* r = symtab_get_n_values(name); r; r = r->next) {
+static void print_definition_extra(const char* name, int* any, bool values) {
+    for (Rule* r = values ? symtab_get_n_values(name) : NULL; r; r = r->next) {
         Expr *lhs, *rhs;
         symtab_rule_display_parts(r, &lhs, &rhs);
         Expr* shown = lhs;
@@ -1191,7 +1191,7 @@ static void print_definition_extra(const char* name, int* any) {
         expr_free(lhs);
         expr_free(rhs);
     }
-    for (Rule* r = symtab_get_format_values(name); r; r = r->next) {
+    for (Rule* r = values ? symtab_get_format_values(name) : NULL; r; r = r->next) {
         Expr *lhs, *rhs;
         symtab_rule_display_parts(r, &lhs, &rhs);
         Expr* target = lhs;
@@ -1234,8 +1234,8 @@ static void print_definition_extra(const char* name, int* any) {
     }
 }
 
-static bool has_definition_extra(const char* name) {
-    if (symtab_get_n_values(name) || symtab_get_format_values(name)) return true;
+static bool has_definition_extra(const char* name, bool values) {
+    if (values && (symtab_get_n_values(name) || symtab_get_format_values(name))) return true;
     for (Rule* r = symtab_get_down_values(SYM_Default); r; r = r->next)
         if (symtab_default_value_rule(r, name)) return true;
     return false;
@@ -1248,9 +1248,14 @@ static bool has_definition_extra(const char* name) {
 static bool g_definition_omit_own = false;
 
 static void print_definition_body(const char* name) {
-    Rule* ov = g_definition_omit_own ? NULL : symtab_get_own_values(name);
-    Rule* dv = symtab_get_down_values(name);
-    Rule* uv = symtab_get_up_values(name);
+    /* ReadProtected hides the values -- own, up, down, sub, N and Format --
+     * leaving the attributes, defaults and options, as the reference shows
+     * them (issue #170).  Evaluation and DownValues[s] etc. are unaffected. */
+    bool values = !(get_attributes(name) & ATTR_READPROTECTED);
+    Rule* ov = (g_definition_omit_own || !values) ? NULL : symtab_get_own_values(name);
+    Rule* dv = values ? symtab_get_down_values(name) : NULL;
+    Rule* uv = values ? symtab_get_up_values(name) : NULL;
+    Rule* sv = values ? symtab_get_sub_values(name) : NULL;
     int any = 0;
     /* The attributes lead and the options close the definition, each set off
      * by a blank line, as the reference shows them (audit Definition#1,
@@ -1267,7 +1272,7 @@ static void print_definition_body(const char* name) {
             any++;
         }
     }
-    bool rules = ov || dv || uv || symtab_get_sub_values(name) || has_definition_extra(name);
+    bool rules = ov || dv || uv || sv || has_definition_extra(name, values);
     if (any && rules) printf("\n\n");
     int nattr = any;
     any = 0;
@@ -1286,11 +1291,11 @@ static void print_definition_body(const char* name) {
         if (any++) printf("\n");
         print_rule_parts(r, r->delayed ? " := " : " = ", NULL);
     }
-    for (Rule* r = symtab_get_sub_values(name); r; r = r->next) {   /* f[x_][y_] := ... */
+    for (Rule* r = sv; r; r = r->next) {   /* f[x_][y_] := ... */
         if (any++) printf("\n");
         print_rule_parts(r, r->delayed ? " := " : " = ", NULL);
     }
-    print_definition_extra(name, &any);
+    print_definition_extra(name, &any, values);
     Expr* opts = symtab_get_options(name);            /* borrowed */
     if (opts && opts->type == EXPR_FUNCTION && opts->data.function.arg_count > 0) {
         if (any || nattr) printf("\n\n");

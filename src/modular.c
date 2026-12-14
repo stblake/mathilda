@@ -973,6 +973,35 @@ static bool scoping_reject_duplicates(const char* head, Expr* vars, bool is_with
     return false;
 }
 
+/* Does Block's binding list `vars` name a Locked symbol?  Then report
+ * Block::lockv (a bare symbol) or Block::lockt (an assignment) and return
+ * true: the Block stays unevaluated, as in the reference -- a Locked symbol
+ * cannot be localized (issue #170).  Runs after scoping_reject_bad_specs, so
+ * every entry names a symbol. */
+static bool block_reject_locked(Expr* vars) {
+    size_t n = vars->data.function.arg_count;
+    for (size_t i = 0; i < n; i++) {
+        Expr* v = vars->data.function.args[i];
+        const char* a = scoping_entry_name(v, false);
+        if (!a || !(get_attributes(a) & ATTR_LOCKED)) continue;
+        char* spec = expr_to_string(vars);
+        if (v->type == EXPR_SYMBOL) {
+            mth_message(SYM_Block, "lockv",
+                        "Cannot localize locked symbol %s in local variable specification %s.",
+                        a, spec ? spec : "");
+        } else {
+            char* as = expr_to_string(v);
+            mth_message(SYM_Block, "lockt",
+                        "Cannot localize locked symbol %s in assignment %s from local variable specification %s.",
+                        a, as ? as : "", spec ? spec : "");
+            free(as);
+        }
+        free(spec);
+        return true;
+    }
+    return false;
+}
+
 /* Is every entry of the binding list `vars` a well-formed local spec (a Symbol
  * or Set[sym, v] for Module/Block; Set/SetDelayed[sym, v] for With)?  Else
  * report Head::lvsym (Module, Block) or With::lvset and return true: the
@@ -1609,6 +1638,7 @@ Expr* builtin_block(Expr* res) {
     if (scoping_reject_non_list(SYM_Block, vars)) return NULL;
     if (scoping_reject_bad_specs(SYM_Block, vars, false)) return NULL;
     if (scoping_reject_duplicates(SYM_Block, vars, false)) return NULL;
+    if (block_reject_locked(vars)) return NULL;
 
     void* frame = mth_block_enter(vars->data.function.args, vars->data.function.arg_count);
 

@@ -303,7 +303,8 @@ static void test_holdall_protect_targets_symbol(void) {
 
 static void test_head_attributes(void) {
     assert_eval_eq("Attributes[ClearAll]", "{HoldAll, Protected}", 0);
-    assert_eval_eq("Attributes[Remove]", "{HoldAll, Protected}", 0);
+    /* Remove is Locked in the reference too (issue #170). */
+    assert_eval_eq("Attributes[Remove]", "{HoldAll, Locked, Protected}", 0);
     assert_eval_eq("Attributes[Protect]", "{HoldAll, Protected}", 0);
     assert_eval_eq("Attributes[Unprotect]", "{HoldAll, Protected}", 0);
 }
@@ -369,6 +370,126 @@ static void test_string_pattern_specs(void) {
     assert_eval_eq("Clear[\"Pi\"]; N[Pi] > 3", "True", 0);
 }
 
+/* ------------------------------------------------------------------------
+ *  ReadProtected and Locked (issue #170).  Expected values are the
+ *  reference's, recorded as literals.
+ * ---------------------------------------------------------------------- */
+
+static void test_readprotected_recognised(void) {
+    /* The issue's reproducer: True, and no SetAttributes::attnf. */
+    assert_eval_eq("Check[SetAttributes[rpF, ReadProtected]; "
+                   "MemberQ[Attributes[rpF], ReadProtected], \"msg\"]", "True", 0);
+    assert_eval_eq("ClearAttributes[rpF, ReadProtected]; Attributes[rpF]", "{}", 0);
+    assert_eval_eq("Attributes[rpF] = {ReadProtected, Listable}; Attributes[rpF]",
+                   "{Listable, ReadProtected}", 0);
+    /* The reference's canonical order, every attribute at once. */
+    run("SetAttributes[rpAll, {ReadProtected, Listable, Protected, Orderless, Flat, HoldAll, "
+        "NHoldAll, OneIdentity, Constant, Temporary, SequenceHold, NumericFunction, "
+        "HoldAllComplete, Locked}]");
+    assert_eval_eq("Attributes[rpAll]",
+                   "{Constant, Flat, HoldAll, HoldAllComplete, Listable, Locked, NHoldAll, "
+                   "NumericFunction, OneIdentity, Orderless, Protected, ReadProtected, "
+                   "SequenceHold, Temporary}", 0);
+    assert_eval_eq("Attributes[ReadProtected]", "{Protected}", 0);
+    assert_eval_eq("Attributes[Locked]", "{Locked, Protected}", 0);
+}
+
+static void test_readprotected_hides_values(void) {
+    run("rpG[x_] := x^2; rpG /: rpH[rpG] := 1; N[rpG] = 3.; Options[rpG] = {opt -> 1}; "
+        "Default[rpG] = 7; rpG::usage = \"rpG is a test.\"");
+    run("SetAttributes[rpG, ReadProtected]");
+    /* Reference: Attributes, then Default, then Options; no rule lines (the
+     * reference separates them with "\n \n", Mathilda with a blank line). */
+    assert_eval_eq("ToString[Definition[rpG]] === \"Attributes[rpG] = {ReadProtected}\\n\\n"
+                   "Default[rpG] = 7\\n\\nOptions[rpG] = {opt -> 1}\"", "True", 0);
+    assert_eval_eq("StringFreeQ[ToString[Information[rpG]], \"x^2\" | \"rpH\" | \"3.\"]", "True", 0);
+    assert_eval_eq("StringContainsQ[ToString[Information[rpG]], \"rpG is a test.\"]", "True", 0);
+    assert_eval_eq("Information[rpG, LongForm -> False]", "\"rpG is a test.\"", 0);
+    /* Evaluation and the *Values readers are unaffected. */
+    assert_eval_eq("{rpG[3], rpH[rpG], DownValues[rpG], UpValues[rpG], Options[rpG]}",
+                   "{9, 1, {HoldPattern[rpG[x_]] :> x^2}, {HoldPattern[rpH[rpG]] :> 1}, "
+                   "{opt -> 1}}", 0);
+    /* An OwnValue alone. */
+    run("rpK = 5; SetAttributes[rpK, {ReadProtected, Listable}]");
+    assert_eval_eq("ToString[Definition[rpK]]", "\"Attributes[rpK] = {Listable, ReadProtected}\"", 0);
+    assert_eval_eq("rpK", "5", 0);
+    /* Clearing the attribute shows the values again; Unprotect does not. */
+    run("rpM[x_] := x; SetAttributes[rpM, {ReadProtected, Protected}]; Unprotect[rpM]");
+    assert_eval_eq("ToString[Definition[rpM]]", "\"Attributes[rpM] = {ReadProtected}\"", 0);
+    run("ClearAttributes[rpM, ReadProtected]");
+    assert_eval_eq("ToString[Definition[rpM]]", "\"rpM[x_] := x\"", 0);
+    assert_eval_eq("Names[\"rpM\"]", "{\"rpM\"}", 0);
+    /* Builtins are never ReadProtected (documented difference). */
+    assert_eval_eq("MemberQ[Attributes[Information], ReadProtected]", "False", 0);
+}
+
+static void test_locked_attributes_frozen(void) {
+    run("SetAttributes[lkF, {Listable, Locked}]");
+    assert_eval_eq("Attributes[lkF]", "{Listable, Locked}", 0);
+    assert_eval_eq("Check[SetAttributes[lkF, Orderless], \"failed\", Attributes::locked]", "\"failed\"", 0);
+    assert_eval_eq("Check[ClearAttributes[lkF, Listable], \"failed\", Attributes::locked]", "\"failed\"", 0);
+    assert_eval_eq("Check[ClearAttributes[lkF, Locked], \"failed\", Attributes::locked]", "\"failed\"", 0);
+    assert_eval_eq("Check[SetAttributes[lkF, Locked], \"failed\", Attributes::locked]", "\"failed\"", 0);
+    /* Attributes[s] = spec still returns spec, changing nothing. */
+    assert_eval_eq("Quiet[Attributes[lkF] = {Flat}]", "{Flat}", 0);
+    assert_eval_eq("Check[Attributes[lkF] = {}, \"failed\", Attributes::locked]", "\"failed\"", 0);
+    assert_eval_eq("Quiet[SetAttributes[lkF, Orderless]]", "Null", 0);
+    assert_eval_eq("Attributes[lkF]", "{Listable, Locked}", 0);
+    /* Protect / Unprotect: {} with Protect::locked (that tag for both). */
+    assert_eval_eq("Quiet[{Protect[lkF], Unprotect[lkF]}]", "{{}, {}}", 0);
+    assert_eval_eq("Check[Unprotect[lkF], \"failed\", Protect::locked]", "\"failed\"", 0);
+    assert_eval_eq("Attributes[lkF]", "{Listable, Locked}", 0);
+    /* The values of an unprotected Locked symbol stay assignable. */
+    run("lkF[x_] := x + 1");
+    assert_eval_eq("lkF[2]", "3", 0);
+    /* With several targets, the unlocked ones still change. */
+    run("Quiet[SetAttributes[{lkU, lkF, lkW}, Flat]]");
+    assert_eval_eq("Attributes[{lkU, lkF, lkW}]", "{{Flat}, {Listable, Locked}, {Flat}}", 0);
+    /* Locked together with other attributes on a fresh symbol sets them all. */
+    assert_eval_eq("SetAttributes[lkR, Flat]; SetAttributes[lkR, {Locked, Orderless}]; Attributes[lkR]",
+                   "{Flat, Locked, Orderless}", 0);
+    assert_eval_eq("Attributes[lkS] = {Locked, Listable}; Attributes[lkS]", "{Listable, Locked}", 0);
+}
+
+static void test_locked_clear_clearall_remove(void) {
+    run("SetAttributes[lkC, {Listable, Locked}]; lkC = 3");
+    /* Clear clears the values, keeping the attributes. */
+    assert_eval_eq("Clear[lkC]; {lkC, Attributes[lkC]}", "{lkC, {Listable, Locked}}", 0);
+    run("lkC[x_] := x + 2");
+    /* ClearAll::locked, and nothing is cleared. */
+    assert_eval_eq("Check[ClearAll[lkC], \"failed\", ClearAll::locked]", "\"failed\"", 0);
+    assert_eval_eq("{Attributes[lkC], DownValues[lkC]}",
+                   "{{Listable, Locked}, {HoldPattern[lkC[x_]] :> x + 2}}", 0);
+    assert_eval_eq("Quiet[ClearAll[\"lkC*\"]]; lkC[1]", "3", 0);
+    /* Remove::rmlck, before the Protected check. */
+    assert_eval_eq("Check[Remove[lkC], \"failed\", Remove::rmlck]", "\"failed\"", 0);
+    assert_eval_eq("Names[\"lkC\"]", "{\"lkC\"}", 0);
+    run("SetAttributes[lkP, {Locked, Protected}]");
+    assert_eval_eq("Check[ClearAll[lkP], \"failed\", ClearAll::wrsym]", "\"failed\"", 0);
+    assert_eval_eq("Check[Remove[lkP], \"failed\", Remove::rmlck]", "\"failed\"", 0);
+    assert_eval_eq("Attributes[lkP]", "{Locked, Protected}", 0);
+}
+
+static void test_locked_block(void) {
+    run("SetAttributes[lkB, Locked]");
+    assert_eval_eq("Check[Block[{lkB}, 1], \"failed\", Block::lockv]", "\"failed\"", 0);
+    assert_eval_eq("Quiet[Block[{lkB}, 1]]", "Block[{lkB}, 1]", 0);
+    assert_eval_eq("Check[Block[{lkB = 2}, lkB], \"failed\", Block::lockt]", "\"failed\"", 0);
+    assert_eval_eq("{Table[lkB, {lkB, 2}], Module[{lkB}, 1], With[{lkB = 1}, lkB]}", "{{1, 2}, 1, 1}", 0);
+}
+
+static void test_locked_builtins(void) {
+    /* The reference's Locked System symbols Mathilda has. */
+    assert_eval_eq("Attributes[{List, True, False, I, Symbol, $Version, $VersionNumber, $Aborted}]",
+                   "{{Locked, Protected}, {Locked, Protected}, {Locked, Protected}, "
+                   "{Locked, Protected}, {Locked, Protected}, {Locked, Protected}, "
+                   "{Locked, Protected}, {Locked, Protected}}", 0);
+    assert_eval_eq("Check[Unprotect[True], \"failed\", Protect::locked]", "\"failed\"", 0);
+    assert_eval_eq("Quiet[Unprotect[List]]", "{}", 0);
+    assert_eval_eq("Check[SetAttributes[List, Flat], \"failed\", Attributes::locked]", "\"failed\"", 0);
+    assert_eval_eq("{1, {2}}", "{1, {2}}", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -417,6 +538,14 @@ int main(void) {
     TEST(test_define_clear_loop);
     TEST(test_remove_loop);
     TEST(test_string_pattern_specs);
+
+    /* ReadProtected and Locked (issue #170) */
+    TEST(test_readprotected_recognised);
+    TEST(test_readprotected_hides_values);
+    TEST(test_locked_attributes_frozen);
+    TEST(test_locked_clear_clearall_remove);
+    TEST(test_locked_block);
+    TEST(test_locked_builtins);
 
     printf("All clearall_remove_protect_tests passed.\n");
     return 0;

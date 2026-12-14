@@ -720,8 +720,9 @@ Out[3]= {{}, {HoldPattern[MakeBoxes[f, TraditionalForm]] :> F}}
   symbol of the same name. `Remove[{s1, s2, ...}]` accepts a list of specs.
 
 **Features**:
-- `ClearAll` and `Remove` both have attributes `{HoldAll, Protected}`. Both hold
-  their arguments, so they operate on the symbol, not its current value.
+- `ClearAll` has attributes `{HoldAll, Protected}`, `Remove`
+  `{HoldAll, Locked, Protected}` (as in the reference). Both hold their
+  arguments, so they operate on the symbol, not its current value.
 - Neither affects symbols with the attribute `Protected`. This is what prevents
   `Remove`/`ClearAll` from ever deleting or wiping a built-in.
 - `ClearAll`, unlike `Clear`, also removes attributes and the usage message.
@@ -734,6 +735,10 @@ Out[3]= {{}, {HoldPattern[MakeBoxes[f, TraditionalForm]] :> F}}
   without its context, names that one symbol.
 - `Remove` emits `Remove::rmnsm` when a string spec matches nothing, and
   `Remove::rmptc` for each `Protected` symbol it skips.
+- A `Locked` symbol (issue #170): `ClearAll` emits `ClearAll::locked` and
+  clears nothing, values included (an explicitly named Locked and Protected
+  symbol gives `ClearAll::wrsym`); `Remove` emits `Remove::rmlck` ("Symbol s
+  is Locked and cannot be removed."), before the Protected check.
 
 ```mathematica
 In[1]:= f[x_] := x^2; SetAttributes[f, Listable]; Attributes[f]
@@ -761,6 +766,10 @@ Out[3]= x
 
 **Features**:
 - Both have attributes `{HoldAll, Protected}` and hold their arguments.
+- A `Locked` symbol's protection cannot change: `Protect[s]` and `Unprotect[s]`
+  return `{}` with `Protect::locked` (the tag is `Protect` for both, as in the
+  reference). `Unprotect[List]`, `Unprotect[True]` and the other Locked
+  builtins are refused this way (issue #170).
 - The typical sequence for adding rules to an existing symbol is
   `Unprotect[f]; definition; Protect[f]`.
 - This applies to builtins too: `Unprotect[Sin]` really removes `Protected`, so

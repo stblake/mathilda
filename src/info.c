@@ -3146,6 +3146,18 @@ void info_init(void) {
         "\tis an attribute which specifies that Sequence objects appearing in the\n"
         "\targuments of a function should not automatically be flattened out.\n"
         "\tThe attribute HoldAllComplete implies SequenceHold.");
+    symtab_set_docstring("ReadProtected",
+        "ReadProtected\n"
+        "\tis an attribute that prevents values associated with a symbol from\n"
+        "\tbeing seen: Definition, Information, ?s and ??s show only its\n"
+        "\tattributes, defaults and options. Evaluation, DownValues[s] and the\n"
+        "\tother *Values are unaffected. No Mathilda builtin carries it.");
+    symtab_set_docstring("Locked",
+        "Locked\n"
+        "\tis an attribute that prevents the attributes of a symbol from being\n"
+        "\tmodified: SetAttributes, ClearAttributes, Attributes[s] = ...,\n"
+        "\tProtect, Unprotect, ClearAll, Remove and Block all refuse a Locked\n"
+        "\tsymbol. Its values can still be assigned when it is not Protected.");
     symtab_set_docstring("InverseFunction",
         "InverseFunction[f]\n\trepresents the inverse of the function f, so that\n"
         "\tInverseFunction[f][y] gives the x for which f[x] is y. It stays symbolic;\n"

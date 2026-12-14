@@ -674,6 +674,8 @@ extern const char* SYM_Sec;
 extern const char* SYM_Sech;
 extern const char* SYM_Sequence;
 extern const char* SYM_SequenceHold;
+extern const char* SYM_Locked;
+extern const char* SYM_ReadProtected;
 extern const char* SYM_SequenceLimit;
 extern const char* SYM_SeriesData;
 extern const char* SYM_Set;

@@ -1308,7 +1308,7 @@ fills gaps with `Missing["KeyAbsent", k]` and `JoinAcross` with
 - Test with [`MissingQ`](#missingq); remove with [`DeleteMissing`](#deletemissing).
 
 **Features**: an inert head; attributes `{Protected}` (the reference also sets
-`ReadProtected`, which Mathilda does not implement).
+`ReadProtected`, which no Mathilda builtin carries).
 
 ```mathematica
 In[1]:= <|"a" -> 1|>["q"]

@@ -189,7 +189,7 @@ static void test_wave5_g4_expression(void) {
     audit_run("ClearAll[w5h, w5f]");
     audit_chk("SetAttributes#1", "Check[SetAttributes[w5h, Foo], fired, SetAttributes::attnf]", "fired");
     audit_chk("SetAttributes#1", "Quiet[SetAttributes[w5h, Foo]]; Attributes[w5h]", "{}");
-    audit_chk("SetAttributes#1", "SetAttributes[w5h, {Listable, ReadProtected}]; Attributes[w5h]", "{Listable}");
+    audit_chk("SetAttributes#1", "SetAttributes[w5h, {Listable, ReadProtected}]; Attributes[w5h]", "{Listable, ReadProtected}");
     audit_chk("SetAttributes#2", "Check[SetAttributes[1, Flat], fired, SetAttributes::sym]", "fired");
     audit_chk("SetAttributes#2", "Quiet[SetAttributes[f[x], Flat]]", "SetAttributes[f[x], Flat]");
     audit_chk("ClearAttributes#3", "Check[ClearAttributes[w5h, Foo], fired, ClearAttributes::attnf]", "fired");
