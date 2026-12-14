@@ -217,18 +217,18 @@ static Expr* odd_fold(Expr* arg, const char* head_name) {
 }
 
 /*
- * peel_imaginary_unit:
- * If `arg` is a pure-imaginary-unit-scaled expression -- Complex[0, k]
- * (k > 0) or Times[Complex[0, k], rest...] (k > 0) -- return a newly
- * allocated, evaluated expression equal to `arg / I` (the "real"
- * coefficient). Otherwise NULL. Assumes sign-extraction has already
- * canonicalised the leading imaginary coefficient to positive.
+ * peel_i_term:
+ * If `arg` is Complex[0, k] or Times[Complex[0, k], rest...] with k != 0 (or
+ * k > 0 when `positive_only`), return a newly allocated, evaluated
+ * expression equal to arg / I. Otherwise NULL.
  */
-static Expr* peel_imaginary_unit(Expr* arg) {
+static Expr* peel_i_term(Expr* arg, bool positive_only) {
     Expr* re; Expr* im;
+    int min_sign = positive_only ? 1 : -1;
     if (is_complex(arg, &re, &im)) {
         if (expr_numeric_sign(re) != 0) return NULL;
-        if (expr_numeric_sign(im) <= 0) return NULL;
+        int sg = expr_numeric_sign(im);
+        if (sg == 0 || sg < min_sign) return NULL;
         return expr_copy(im);
     }
     if (arg->type == EXPR_FUNCTION && arg->data.function.head->type == EXPR_SYMBOL &&
@@ -238,7 +238,8 @@ static Expr* peel_imaginary_unit(Expr* arg) {
         Expr* fre; Expr* fim;
         if (!is_complex(first, &fre, &fim)) return NULL;
         if (expr_numeric_sign(fre) != 0) return NULL;
-        if (expr_numeric_sign(fim) <= 0) return NULL;
+        int sg = expr_numeric_sign(fim);
+        if (sg == 0 || sg < min_sign) return NULL;
         size_t n = arg->data.function.arg_count;
         if (n == 1) return expr_copy(fim);
         Expr** new_args = (Expr**)malloc(sizeof(Expr*) * n);
@@ -250,6 +251,45 @@ static Expr* peel_imaginary_unit(Expr* arg) {
     }
     return NULL;
 }
+
+/*
+ * trig_peel_imaginary (shared with hyperbolic.c):
+ * If `arg` is I*y -- Complex[0, k] or Times[Complex[0, k], rest...] with
+ * k > 0 (sign extraction has already made the leading imaginary coefficient
+ * positive) -- or a SUM every term of which is such a multiple of I (of
+ * either sign: I c - I d x), return a newly allocated, evaluated expression
+ * equal to arg / I. Otherwise NULL.
+ *
+ * The sum form is the reference's automatic rewrite too (wolframscript,
+ * 2026-12-14): Sin[I c + I d x] -> I Sinh[c + d x], Tan[I c + I d x] ->
+ * I Tanh[c + d x], Cos[I c + I d x] -> Cosh[c + d x],
+ * Sin[(2 I/3) c + I d x] -> I Sinh[(2 c)/3 + d x],
+ * ArcTan[Tan[I c + I d x]] -> I ArcTanh[Tanh[c + d x]]; a sum with a real
+ * term stays (Sin[1 + I x]).  Rubi's hyperbolic rules integrate through
+ * f[I c + I d x] and rely on it to return to hyperbolic form.
+ */
+Expr* trig_peel_imaginary(Expr* arg) {
+    if (arg->type == EXPR_FUNCTION && arg->data.function.head->type == EXPR_SYMBOL &&
+        arg->data.function.head->data.symbol.name == SYM_Plus &&
+        arg->data.function.arg_count > 1) {
+        size_t n = arg->data.function.arg_count;
+        Expr** ys = (Expr**)malloc(sizeof(Expr*) * n);
+        for (size_t i = 0; i < n; i++) {
+            ys[i] = peel_i_term(arg->data.function.args[i], false);
+            if (!ys[i]) {
+                for (size_t j = 0; j < i; j++) expr_free(ys[j]);
+                free(ys);
+                return NULL;
+            }
+        }
+        Expr* sum = expr_new_function(expr_new_symbol(SYM_Plus), ys, n);
+        free(ys);
+        return eval_and_free(sum);
+    }
+    return peel_i_term(arg, true);
+}
+
+static Expr* peel_imaginary_unit(Expr* arg) { return trig_peel_imaginary(arg); }
 
 /*
  * trig_i_fold:

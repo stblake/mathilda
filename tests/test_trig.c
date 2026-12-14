@@ -530,6 +530,21 @@ static void test_mpfr_complex_forward_huge(void) {
 /* Values from the reference kernel (2026-12 review, agent R): a rational
  * multiple of Pi with no closed form is reduced to (0, Pi/4] with the
  * co-function, and the inverses undo it on the principal branch. */
+/* f[I c + I d x]: a sum every term of which is a multiple of I folds to the
+ * hyperbolic (or trig) counterpart, as a single I y does.  Reference values
+ * (wolframscript).  Rubi's hyperbolic rules integrate through f[I c + I d x]
+ * and rely on this to come back to hyperbolic form (issue #154, input b). */
+static void test_trig_imaginary_sum_fold(void) {
+    assert_eval_eq("{Sin[I c + I d x], Tan[I c + I d x], Cot[I c + I d x], Cos[I c + I d x], "
+                   "Sec[I c + I d x], Csc[I c + I d x]}",
+                   "{I Sinh[c + d x], I Tanh[c + d x], -I Coth[c + d x], Cosh[c + d x], "
+                   "Sech[c + d x], -I Csch[c + d x]}", 0);
+    assert_eval_eq("{Sin[(2 I/3) c + I d x], Sin[I c - I d x], Sin[1 + I x], ArcTan[Tan[I c + I d x]]}",
+                   "{I Sinh[2/3 c + d x], I Sinh[c - d x], Sin[1 + I x], I ArcTanh[Tanh[c + d x]]}", 0);
+    assert_eval_eq("{Sinh[I c + I d x], Tanh[I c + I d x], Cosh[I c + I d x]}",
+                   "{I Sin[c + d x], I Tan[c + d x], Cos[c + d x]}", 0);
+}
+
 static void test_trig_reference_canonical_angle(void) {
     assert_eval_eq("Cos[3 Pi/8]", "Sin[1/8 Pi]", 0);
     assert_eval_eq("Sin[3 Pi/8]", "Cos[1/8 Pi]", 0);
@@ -596,6 +611,7 @@ int main() {
     TEST(test_elementary_argx);
     TEST(test_trig_degree);
     TEST(test_trig_reference_canonical_angle);
+    TEST(test_trig_imaginary_sum_fold);
 
     return 0;
 }

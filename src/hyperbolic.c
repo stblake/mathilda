@@ -4,6 +4,7 @@
 #include <complex.h>
 #include <stdint.h>
 #include "hyperbolic.h"
+#include "trig.h"        /* trig_peel_imaginary */
 #include "mth_machine_elem.h"   /* the one machine elementary function (scalar/ND/VM) */
 #include "symtab.h"
 #include "eval.h"
@@ -160,36 +161,11 @@ static Expr* odd_fold(Expr* arg, const char* head_name) {
 
 /*
  * peel_imaginary_unit:
- * If `arg` is of the form I*y (Complex[0, k] or Times[Complex[0, k], ...])
- * with k > 0, return a new evaluated expression equal to arg / I. Otherwise
- * NULL. Sign-extraction runs first, so k is always positive here.
+ * arg / I when `arg` is I*y (sign extraction has made the coefficient
+ * positive) or a sum of multiples of I (Sinh[I c + I d x] -> I Sin[c + d x],
+ * as in the reference); NULL otherwise.  Shared with trig.c.
  */
-static Expr* peel_imaginary_unit(Expr* arg) {
-    Expr* re; Expr* im;
-    if (is_complex(arg, &re, &im)) {
-        if (expr_numeric_sign(re) != 0) return NULL;
-        if (expr_numeric_sign(im) <= 0) return NULL;
-        return expr_copy(im);
-    }
-    if (arg->type == EXPR_FUNCTION && arg->data.function.head->type == EXPR_SYMBOL &&
-        arg->data.function.head->data.symbol.name == SYM_Times &&
-        arg->data.function.arg_count > 0) {
-        Expr* first = arg->data.function.args[0];
-        Expr* fre; Expr* fim;
-        if (!is_complex(first, &fre, &fim)) return NULL;
-        if (expr_numeric_sign(fre) != 0) return NULL;
-        if (expr_numeric_sign(fim) <= 0) return NULL;
-        size_t n = arg->data.function.arg_count;
-        if (n == 1) return expr_copy(fim);
-        Expr** new_args = (Expr**)malloc(sizeof(Expr*) * n);
-        new_args[0] = expr_copy(fim);
-        for (size_t i = 1; i < n; i++) new_args[i] = expr_copy(arg->data.function.args[i]);
-        Expr* t = expr_new_function(expr_new_symbol(SYM_Times), new_args, n);
-        free(new_args);
-        return eval_and_free(t);
-    }
-    return NULL;
-}
+static Expr* peel_imaginary_unit(Expr* arg) { return trig_peel_imaginary(arg); }
 
 /*
  * hyp_i_fold:
