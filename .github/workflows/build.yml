@@ -351,3 +351,74 @@ jobs:
             echo "::error::MaxMemoryUsed[] (GetProcessMemoryInfo) did not return a positive value"
             exit 1
           }
+
+  # build-windows above links no FLINT (USE_FLINT=0), so it never runs a binary
+  # against the FLINT the release ships. That FLINT is built from source by
+  # tools/package/windows-flint.sh (issue #148), and one built with GCC LTO got
+  # an import library that made every FLINT call a 32-bit runtime
+  # pseudo-relocation: Mathilda.exe linked, then died before main with
+  # "32 bit pseudo relocation ... out of range" once ASLR loaded the DLL more
+  # than 2 GB away, and only the weekly release noticed. This job builds against
+  # that same FLINT (restored from cache unless windows-flint.sh changed),
+  # checks Mathilda.exe's pseudo-relocation table statically, and runs it on
+  # inputs that call FLINT.
+  build-windows-flint:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up MSYS2 (UCRT64)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-gmp
+            mingw-w64-ucrt-x86_64-mpfr
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-python
+
+      - name: Restore the release FLINT
+        uses: actions/cache@v4
+        with:
+          path: flint-cache
+          key: windows-flint-${{ hashFiles('tools/package/windows-flint.sh') }}
+
+      - name: FLINT (the release's build, tools/package/windows-flint.sh)
+        run: FLINT_CACHE=flint-cache tools/package/windows-flint.sh
+
+      - name: Build (FLINT on)
+        run: |
+          make -j4 USE_ECM=0 USE_READLINE=0 USE_GRAPHICS=0 \
+                   USE_LAPACK=0 USE_REGEX=0 USE_FFTW=0
+          # Static: no 32-bit pseudo-relocation, wherever ASLR puts the DLLs.
+          python tools/package/check-pseudo-relocs.py Mathilda.exe
+
+      # Dynamic: the binary starts (a bad relocation aborts it before main) and
+      # FLINT answers.
+      - name: Smoke test (FLINT)
+        run: |
+          ./Mathilda.exe -v | tee version.txt
+          grep -q FLINT version.txt || {
+            echo "::error::Mathilda.exe -v does not name FLINT: the build did not link it"
+            exit 1
+          }
+          out=$(printf '%s\n' \
+            '{"id": 1, "expr": "Factor[x^4 - 1]"}' \
+            '{"id": 2, "expr": "PolynomialGCD[x^3 - 1, x^2 - 1]"}' \
+            '{"id": 3, "expr": "Integrate[x^2, x]"}' \
+            '{"type": "quit"}' | ./Mathilda.exe)
+          echo "$out"
+          for want in '(-1 + x) (1 + x) (1 + x^2)' '-1 + x' '1/3 x^3'; do
+            echo "$out" | grep -qF "\"payload\":\"$want\"" || {
+              echo "::error::Windows FLINT build: no payload \"$want\""
+              exit 1
+            }
+          done
