@@ -1501,6 +1501,104 @@ static Expr* try_scoped_condition(Expr* bound) {
     return v;
 }
 
+/* The guard of a scoped-condition right-hand side as a test: the rewrite of
+ * scoped_condition_rewrite with the value replaced by True and the failure
+ * sentinel by False (the statements before the guard and the scoping locals
+ * kept, so the guard sees what it sees in the rule). */
+static Expr* scoped_guard_test(Expr* rhs) {
+    Expr* rw = scoped_condition_rewrite(rhs);
+    /* Walk to the If chain the rewrite left in tail position. */
+    Expr** slot = &rw;
+    Expr** next;
+    while ((next = scoped_tail_slot(slot)) != NULL) slot = next;
+    Expr* cur = *slot;
+    while (head_sym_is(cur, SYM_If, 3)) {
+        Expr* fail = cur->data.function.args[2];
+        if (fail->type == EXPR_SYMBOL && fail->data.symbol.name == SYM_ScopedConditionFail) {
+            expr_free(fail);
+            cur->data.function.args[2] = expr_new_symbol(SYM_False);
+        }
+        Expr* val = cur->data.function.args[1];
+        if (head_sym_is(val, SYM_If, 3)) { cur = val; continue; }
+        expr_free(val);
+        cur->data.function.args[1] = expr_new_symbol(SYM_True);
+        break;
+    }
+    return rw;
+}
+
+/* A scoped guard that fails rejects THIS match, not the rule: the matcher
+ * backtracks to the next way the pattern matches, as the reference does
+ * (f[u_ y_^m_.] := With[{q = t[y]}, {u, y, m} /; q] on a g[x] h[x] with
+ * t[y_] := y === g[x] gives {a h[x], g[x], 1}; Rubi's derivative-divides rule
+ * Int[u_ y_^m_., x_] := With[{q = DerivativeDivides[y, u, x]}, ... /; !FalseQ[q]]
+ * relies on it).  Called after the first match's guard failed: matches the
+ * pattern again with the guard as a pattern Condition, so the matcher's own
+ * backtracking finds the first match whose guard holds, and evaluates the
+ * rule there.  NULL when there is none. */
+/* Does `e` contain a pattern object (_, __, ___, x_)? */
+static bool pm_has_pattern(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    const Expr* hd = e->data.function.head;
+    if (hd && hd->type == EXPR_SYMBOL) {
+        const char* h = hd->data.symbol.name;
+        if (h == SYM_Blank || h == SYM_BlankSequence || h == SYM_BlankNullSequence ||
+            h == SYM_Pattern)
+            return true;
+    }
+    if (pm_has_pattern(hd)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (pm_has_pattern(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* Can `p` match one expression in more than one way?  Only then can a
+ * second match succeed where the first one's guard failed: a sequence or
+ * optional pattern, Alternatives, or a pattern object among the arguments of
+ * an Orderless or Flat head (u_*y_^m_.).  A pattern such as f[x_] matches at
+ * most once, so its guard (and the statements before it) runs once, as in
+ * the reference. */
+static bool pattern_may_rematch(const Expr* p) {
+    if (!p || p->type != EXPR_FUNCTION) return false;
+    const Expr* hd = p->data.function.head;
+    if (hd && hd->type == EXPR_SYMBOL) {
+        const char* h = hd->data.symbol.name;
+        if (h == SYM_BlankSequence || h == SYM_BlankNullSequence || h == SYM_Optional ||
+            h == SYM_Repeated || h == SYM_RepeatedNull || h == SYM_Alternatives ||
+            h == SYM_PatternSequence || h == SYM_OrderlessPatternSequence)
+            return true;
+        if (h == SYM_Blank || h == SYM_Verbatim) return false;
+        if (p->data.function.arg_count >= 2) {
+            SymbolDef* d = symtab_lookup(h);
+            if (d && (d->attributes & (ATTR_ORDERLESS | ATTR_FLAT))) {
+                for (size_t i = 0; i < p->data.function.arg_count; i++)
+                    if (pm_has_pattern(p->data.function.args[i])) return true;
+            }
+        }
+    }
+    if (pattern_may_rematch(hd)) return true;
+    for (size_t i = 0; i < p->data.function.arg_count; i++)
+        if (pattern_may_rematch(p->data.function.args[i])) return true;
+    return false;
+}
+
+static Expr* scoped_condition_backtrack(Expr* expr, Rule* rule, const char* head) {
+    if (!pattern_may_rematch(rule->pattern)) return NULL;
+    Expr* test = scoped_guard_test(rule->replacement);
+    Expr* pat = expr_new_function(expr_new_symbol(SYM_Condition),
+                                  (Expr*[]){ expr_copy(rule->pattern), test }, 2);
+    MatchEnv* env = env_new();
+    const char* prev_head = match_set_rule_head(head);
+    Expr* bound = match(expr, pat, env) ? replace_bindings_stored(rule->replacement, env) : NULL;
+    match_set_rule_head(prev_head);
+    env_free(env);
+    expr_free(pat);
+    if (!bound) return NULL;
+    Expr* v = try_scoped_condition(bound);
+    expr_free(bound);
+    return v;
+}
+
 bool  symtab_rhs_has_scoped_condition(Expr* rhs) { return rhs_has_scoped_condition(rhs); }
 Expr* symtab_try_scoped_condition(Expr* bound)   { return try_scoped_condition(bound); }
 
@@ -2686,6 +2784,8 @@ Expr* apply_sub_values(SymbolDef* def, Expr* expr) {
         if (rule->scoped_cond) {
             Expr* v = try_scoped_condition(result);
             expr_free(result);
+            if (!v && !rule_mentions_optionvalue(rule))
+                v = scoped_condition_backtrack(expr, rule, def->symbol_name);
             if (v) return v;
             continue;
         }
@@ -2994,6 +3094,8 @@ Expr* apply_down_values_def(SymbolDef* def, Expr* expr) {
             Expr* v = try_scoped_condition(result);
             expr_free(result);
             env_free(env);
+            if (!v && !rule_mentions_optionvalue(rule))
+                v = scoped_condition_backtrack(expr, rule, def->symbol_name);
             if (v) return v;
             continue;                       /* guard failed: next rule */
         }
@@ -3168,6 +3270,10 @@ static Expr* apply_up_values_for_def(SymbolDef* def, Expr* expr, bool orderless)
             Expr* v = try_scoped_condition(result);
             expr_free(result);
             env_free(env);
+            if (!v && !rule_mentions_optionvalue(rule))
+                v = scoped_condition_backtrack(expr, rule,
+                    (expr->data.function.head && expr->data.function.head->type == EXPR_SYMBOL)
+                        ? expr->data.function.head->data.symbol.name : def->symbol_name);
             if (v) return v;
             continue;
         }

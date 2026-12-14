@@ -491,6 +491,13 @@ Applies a rule or list of rules to transform each subpart of an expression.
   after the statements before it (v0.7022). The same
   holds for `Replace`, `ReplaceRepeated`, `ReplaceList` and `Cases`. A `Rule`
   (`->`) keeps a `Condition` value (v0.586).
+- **A failing scoped guard of a definition backtracks too** (2026-12): for
+  `f[u_*y_^m_.] := With[{q = t[y]}, {u, y, m} /; q]` the matcher goes on to the
+  next way the pattern matches until a guard holds, as in the reference
+  (`t[y_] := y === g[x]` gives `f[a g[x] h[x]] = {a h[x], g[x], 1}`; it used to
+  stay unevaluated when the first assignment's guard failed). This applies to
+  DownValues, SubValues and UpValues; Rubi's derivative-divides rule depends on
+  it.
 - **Unevaluated replacements.** The outer `Unevaluated` of a replacement is
   removed as it is inserted: `x /. d -> Unevaluated[Sequence[]]` deletes `d`
   (also in `d^2`, giving `Power[2]` = `2`), and `Hold[d] /. d :> Unevaluated[1 + 1]`

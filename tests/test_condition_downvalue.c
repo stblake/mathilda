@@ -423,6 +423,23 @@ static void test_condition_chain_left_assoc(void) {
  * CONDITIONAL: the guard is tested inside the scope, a failing guard falls
  * through to the next rule (side effects already made remain), and a later
  * same-LHS definition does not replace it. */
+/* A failing scoped guard rejects the match, not the rule: the matcher goes on
+ * to the next way the pattern matches.  Reference (wolframscript): with
+ * tst[y_] := y === g[x], f1[u_*y_^m_.] := With[{q = tst[y]}, {u, y, m} /; q]
+ * gives f1[a g[x] h[x]] = {a h[x], g[x], 1} and f1[g[x] h[x]/k] =
+ * {h[x]/k, g[x], 1}; Rubi's derivative-divides rule (With[{q =
+ * DerivativeDivides[y, u, x]}, ... /; !FalseQ[q]]) is of this shape. */
+static void test_scoped_condition_backtracks(void) {
+    eval_and_drop("ClearAll[scbt, scbf, scbg]");
+    eval_and_drop("scbt[y_] := y === g[x]");
+    eval_and_drop("scbf[u_*y_^m_.] := With[{q = scbt[y]}, {u, y, m} /; q]");
+    assert_eval_eq("scbf[a g[x] h[x]]", "{a h[x], g[x], 1}", 0);
+    assert_eval_eq("scbf[g[x] h[x]/k]", "{h[x]/k, g[x], 1}", 0);
+    assert_eval_eq("scbf[a h[x]]", "scbf[a h[x]]", 0);       /* no match has a true guard */
+    eval_and_drop("scbg[u_*y_^m_.] := Module[{q = y === ExpIntegralEi[b z]}, {u, y, m} /; q]");
+    assert_eval_eq("scbg[E^(b z) ExpIntegralEi[b z]/z]", "{E^(b z)/z, ExpIntegralEi[b z], 1}", 0);
+}
+
 static void test_scoped_condition_rules(void) {
     eval_and_drop("ClearAll[scm, scw, scb, scc, scn, sco, scSide]");
     eval_and_drop("scm[x_] := Module[{t = x^2}, t /; t > 3]");
@@ -577,6 +594,7 @@ int main(void) {
     TEST(test_crc_table_formula_fires);
 
     TEST(test_scoped_condition_rules);
+    TEST(test_scoped_condition_backtracks);
     TEST(test_compound_tail_condition_rules);
     TEST(test_condition_chain_left_assoc);
     printf("All Condition-DownValue dispatch tests passed!\n");
