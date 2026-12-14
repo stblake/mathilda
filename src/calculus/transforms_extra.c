@@ -73,6 +73,15 @@ static Expr* tx_call(const char* head, Expr** args, size_t n) {
     return r;
 }
 
+/* head[args] for a program of the Transforms.m package, loading it on first
+ * use; NULL when the package is missing, the program returns $Failed, or the
+ * call stays unevaluated.  Used by src/calculus/laplace.c (Transforms`LTPeriodic). */
+Expr* transforms_pkg_call(const char* head, Expr** args, size_t n);
+Expr* transforms_pkg_call(const char* head, Expr** args, size_t n) {
+    if (!tx_ensure_loaded()) return NULL;
+    return tx_call(head, args, n);
+}
+
 /* InverseLaplaceTransform[F, s, t]: Transforms`ILT (see Transforms.m).
  * A list F is threaded over. */
 Expr* builtin_inverselaplacetransform(Expr* res) {

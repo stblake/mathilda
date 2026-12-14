@@ -16,6 +16,9 @@
  *   3'. Operational rules around a held transform of an unspecified function
  *      (issue #167): convolution, t^n g, g/t, f(a t), a delayed step (see
  *      lt_moment / lt_scaled / lt_step_shift / lt_convolution).
+ *   3''. A periodic or step function -- Floor, Mod, SquareWave, Abs[Sin[t]]
+ *      ... -- by the periodic-function formula and step sums
+ *      (Transforms`LTPeriodic, issue #168); a Sum of steps term by term.
  *   4. Otherwise the defining integral, under the user's assumptions and
  *      s > 0 (the abscissa of convergence of the shifted g is 0 for every
  *      transform of exponential order 0 that Integrate closes).  A result
@@ -32,6 +35,8 @@
 #include "attr.h"
 #include "simp_sf_engine.h" /* sf_contains_head */
 #include "sym_names.h"
+#include "sym_intern.h"  /* intern_symbol */
+#include "parse.h"       /* parse_expression */
 #include "common.h"     /* head_is */
 #include "numeric.h"    /* expr_is_numeric_quantity */
 #include <stdlib.h>
@@ -198,10 +203,19 @@ static Expr* lt_derivative(const Expr* r, const Expr* t, const Expr* s) {
  * defining integral is not tried on an unspecified function: Integrate has
  * nothing to work with, and declining is what keeps the transform held. */
 
+/* the waveform heads, interned in laplace_init */
+static const char* g_lt_saw = NULL;
+static const char* g_lt_sq = NULL;
+static const char* g_lt_tri = NULL;
+
 static bool lt_undef_head(const Expr* h) {
     if (h->type == EXPR_FUNCTION)                    /* Derivative[n][f] */
         return head_is(h->data.function.head, SYM_Derivative);
     if (h->type != EXPR_SYMBOL) return false;
+    /* the waveforms are known periodic functions (Transforms`LTPeriodic) */
+    if (h->data.symbol.name == g_lt_saw || h->data.symbol.name == g_lt_sq
+        || h->data.symbol.name == g_lt_tri)
+        return false;
     SymbolDef* d = symtab_lookup(h->data.symbol.name);
     return !d || (!d->builtin_func && !d->down_values && !d->own_values
                   && !(d->attributes & ATTR_PROTECTED));
@@ -399,6 +413,32 @@ static Expr* lt_convolution(const Expr* r, const Expr* t, const Expr* s, const E
     return v;
 }
 
+/* r carries a periodic or step-function head of t -- Floor, Ceiling, Round,
+ * IntegerPart, FractionalPart, Mod, SawtoothWave, SquareWave, TriangleWave --
+ * or Abs / Sign / UnitStep / HeavisideTheta / Max / Min of a trigonometric
+ * function of t: Transforms`LTPeriodic's class (issue #168). */
+static bool lt_periodic_candidate(const Expr* e, const Expr* t, bool in_kink) {
+    if (e->type != EXPR_FUNCTION) return false;
+    if (!lt_has(e, t)) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL) {
+        const char* n = h->data.symbol.name;
+        if (n == SYM_Floor || n == SYM_Ceiling || n == SYM_Round || n == SYM_IntegerPart
+            || n == SYM_FractionalPart || n == SYM_Mod || n == g_lt_saw || n == g_lt_sq
+            || n == g_lt_tri)
+            return true;
+        if (in_kink && (n == SYM_Sin || n == SYM_Cos)) return true;
+        if (n == SYM_Abs || n == SYM_Sign || n == SYM_UnitStep || n == SYM_HeavisideTheta
+            || n == SYM_Max || n == SYM_Min)
+            in_kink = true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (lt_periodic_candidate(e->data.function.args[i], t, in_kink)) return true;
+    return false;
+}
+
+Expr* transforms_pkg_call(const char* head, Expr** args, size_t n);   /* transforms_extra.c */
+
 /* ConditionalExpression[F, cond] -> F, simplified under cond (where it was
  * derived: s/Sqrt[(b^2 + s^2)^2] under b > 0 is s/(b^2 + s^2)); anything
  * else is returned as is.  Consumes v. */
@@ -542,6 +582,18 @@ static Expr* lt_delta_at_origin(const Expr* r, const Expr* t, const Expr* s) {
                                  expr_new_integer(-1))));
 }
 
+/* Transforms`LTPeriodic[r, t, s, as]: the periodic / step-function class
+ * (see Transforms.m).  NULL outside it.  Its region is Re s > 0, only
+ * sufficient (a zero-mean periodic function converges no further left, but
+ * the defining integral at a point decides). */
+static Expr* lt_periodic(const Expr* r, const Expr* t, const Expr* s, const Expr* as) {
+    if (!lt_periodic_candidate(r, t, false) || lt_has_undef(r, t)) return NULL;
+    Expr* v = transforms_pkg_call("Transforms`LTPeriodic",
+                                  (Expr*[]){ (Expr*)r, (Expr*)t, (Expr*)s, (Expr*)as }, 4);
+    if (v) lt_roc_add(expr_new_integer(0), false);
+    return v;
+}
+
 /* t^n g(t) (n >= 1) and g(t)/t, g carrying an unspecified function:
  * (-1)^n D[G(s), {s, n}] and Integrate[G(K[1]), {K[1], s, Infinity}].  g
  * keeps every other factor, exponentials included, so a shift is applied
@@ -583,6 +635,41 @@ static Expr* lt_moment(const Expr* g, const Expr* t, const Expr* s, const Expr* 
                                                      expr_new_symbol(SYM_Infinity) }, 3)));
 }
 
+/* Sum[h(k, t), {k, k0, k1}]: the transform term by term, h transformed
+ * with k an integer in [k0, k1] -- a train of steps or pulses,
+ * Sum[(-1)^k UnitStep[t - k], {k, 0, Infinity}] -> 1/(s (1 + E^-s)).  NULL
+ * when r is no such sum, a term does not close, or the sum stays open. */
+static Expr* lt_sum(const Expr* r, const Expr* t, const Expr* s, const Expr* as) {
+    if (!(head_is(r, SYM_Sum) && r->data.function.arg_count == 2)) return NULL;
+    const Expr* it = r->data.function.args[1];
+    if (!(head_is(it, SYM_List) && it->data.function.arg_count == 3)) return NULL;
+    const Expr* k = it->data.function.args[0];
+    const Expr* k0 = it->data.function.args[1];
+    const Expr* k1 = it->data.function.args[2];
+    if (k->type != EXPR_SYMBOL || lt_has(k0, t) || lt_has(k1, t) || expr_eq(k, t) || expr_eq(k, s))
+        return NULL;
+    Expr* as2 = lt_fn(SYM_And, (Expr*[]){ expr_copy((Expr*)as),
+        lt_fn2(SYM_Element, expr_copy((Expr*)k), expr_new_symbol(SYM_Integers)),
+        lt_fn2(SYM_GreaterEqual, expr_copy((Expr*)k), expr_copy((Expr*)k0)),
+        lt_fn2(SYM_LessEqual, expr_copy((Expr*)k), expr_copy((Expr*)k1)) }, 4);
+    Expr* as2e = lt_eval(as2);
+    Expr* H = lt_transform(r->data.function.args[0], t, s, as2e);
+    expr_free(as2e);
+    if (!H || sf_contains_head(H, SYM_LaplaceTransform)) { if (H) expr_free(H); return NULL; }
+    Expr* v = lt_eval(lt_fn("Quiet", (Expr*[]){ lt_fn2(SYM_Sum, H, expr_copy((Expr*)it)) }, 1));
+    if (sf_contains_head(v, SYM_Sum)) { expr_free(v); return NULL; }
+    /* Sum writes a geometric series in Cosh / Sinh; the transform's
+     * exponentials are kept (1/(s (1 + E^-s)), not 1/(s + s Cosh[s] - ...)) */
+    if (!sf_contains_head(r, SYM_Cosh) && !sf_contains_head(r, SYM_Sinh)) {
+        Expr* rules = parse_expression("{Cosh[LaplaceTransform`Private`x_] :> "
+            "(E^LaplaceTransform`Private`x + E^-LaplaceTransform`Private`x)/2, "
+            "Sinh[LaplaceTransform`Private`x_] :> "
+            "(E^LaplaceTransform`Private`x - E^-LaplaceTransform`Private`x)/2}");
+        if (rules) v = lt_eval(lt_fn2(SYM_ReplaceAll, v, lt_eval(rules)));
+    }
+    return lt_eval(lt_fn(SYM_Together, (Expr*[]){ v }, 1));
+}
+
 static Expr* lt_transform(const Expr* f, const Expr* t, const Expr* s, const Expr* as) {
     bool hyper = false;
     Expr* fx = lt_hyper_to_exp(f, t, &hyper);
@@ -611,6 +698,12 @@ static Expr* lt_transform(const Expr* f, const Expr* t, const Expr* s, const Exp
     Expr* g = lt_eval(lt_fn(SYM_Expand, (Expr*[]){ expr_copy((Expr*)f) }, 1));
     if (!g) return NULL;
     Expr* out = NULL;
+    /* 0b. a sum carrying a periodic or step function is taken whole first:
+     * t - Floor[t] is the sawtooth, periodic where its terms are not */
+    if (head_is(g, SYM_Plus) && (out = lt_periodic(g, t, s, as)) != NULL) {
+        expr_free(g);
+        return out;
+    }
     if (head_is(g, SYM_List) || head_is(g, SYM_Plus)) {
         /* 1. linearity */
         size_t n = g->data.function.arg_count;
@@ -692,6 +785,9 @@ static Expr* lt_transform(const Expr* f, const Expr* t, const Expr* s, const Exp
          * G(s)/s (it was sent to the defining integral, which raised
          * Power::infy at the u = 0 end) */
         out = lt_eval(lt_fn2(SYM_Times, expr_copy(c), v_der));
+    } else if ((v_der = lt_sum(r, t, s, as)) != NULL) {
+        /* 3f. a sum over steps or pulses, term by term */
+        out = lt_eval(lt_fn2(SYM_Times, expr_copy(c), v_der));
     } else if (r->type == EXPR_INTEGER && r->data.integer == 1) {
         /* 3. a t-free remainder */
         lt_roc_add(expr_new_integer(0), true);
@@ -700,6 +796,9 @@ static Expr* lt_transform(const Expr* f, const Expr* t, const Expr* s, const Exp
     } else if (lt_has_undef(r, t)) {
         /* an unspecified function no rule reaches: held (the defining
          * integral has nothing to work with) */
+    } else if ((v_der = lt_periodic(r, t, s, as)) != NULL) {
+        /* 3g. a periodic or step function (Transforms`LTPeriodic) */
+        out = lt_eval(lt_fn2(SYM_Times, expr_copy(c), v_der));
     } else {
         /* 4. the defining integral under s > 0 */
         Expr* ker = lt_fn2(SYM_Times, expr_copy(r), lt_fn2(SYM_Power, expr_new_symbol(SYM_E),
@@ -836,6 +935,9 @@ static Expr* builtin_laplace_transform(Expr* res) {
 }
 
 void laplace_init(void) {
+    g_lt_saw = intern_symbol("SawtoothWave");
+    g_lt_sq = intern_symbol("SquareWave");
+    g_lt_tri = intern_symbol("TriangleWave");
     symtab_add_builtin(SYM_LaplaceTransform, builtin_laplace_transform);
     symtab_get_def(SYM_LaplaceTransform)->attributes |= ATTR_PROTECTED;
     symtab_set_docstring(SYM_LaplaceTransform,

@@ -7,6 +7,8 @@
    Transforms`FT[f, t, w, {a, b}, kind].  Either returns $Failed for an input
    outside its coverage, and the builtin then stays unevaluated (or, for the
    Fourier family, falls back to the defining integral through Integrate).
+   The forward LaplaceTransform (src/calculus/laplace.c) calls
+   Transforms`LTPeriodic for periodic and step functions (end of the file).
 
    INVERSE LAPLACE.  F is split into terms (linearity, constant factors out).
    A term is inverted, in this order, by
@@ -426,6 +428,264 @@ Transforms`FT[f_, t_Symbol, w_, {a_, b_}, kind_] := Module[{g, x, fac, e},
   g = terms[Expand[g]];
   Simplify[Total[Select[g, FreeQ[#, DiracDelta] &]]] +
     Total[Simplify /@ Select[g, !FreeQ[#, DiracDelta] &]]];
+
+(* ------------------------------------- forward Laplace: periodic functions *)
+
+(* Transforms`LTPeriodic[f, t, s, as]: the Laplace transform of a function
+   that is periodic, or periodic up to a polynomial in the period index -- a
+   step function -- called by src/calculus/laplace.c for a factor carrying
+   Floor, Ceiling, Round, IntegerPart, FractionalPart, Mod, SawtoothWave,
+   SquareWave, TriangleWave, or Abs / Sign / UnitStep / HeavisideTheta /
+   Max / Min of a trigonometric function.  $Failed outside that class.
+
+   1. Everything is written with Floor, Abs and Sign:  Ceiling[u] = Floor[u] + 1,
+      Round[u] = Floor[u + 1/2], Mod[u, m] = u - m Floor[u/m],
+      SawtoothWave[u] = u - Floor[u], SquareWave[u] = (-1)^Floor[2 u],
+      TriangleWave[u] = 1 - 4 Abs[u - 1/4 - Floor[u + 1/4]],
+      Max[a, b] = (a + b + Abs[a - b])/2, UnitStep[g] = (1 + Sign[g])/2 (each
+      up to a set of measure zero, which the integral does not see).
+   2. Each Floor[c t + d] has the lattice period 1/|c|, each Sin / Cos[c t + d]
+      the period Pi/|c| up to a sign; the period T is their least common
+      multiple (the periods must be commensurable).
+   3. With t = k T + tau, 0 < tau < T, the period index k an integer >= 0:
+      Floor[c t + d] = c T k + Floor[c tau + d] and Sin[c t + d] =
+      (-1)^(c T k/Pi) Sin[c tau + d].  (0, T) is cut where some Floor jumps,
+      some Sin / Cos vanishes, or the argument of an Abs / Sign changes sign;
+      on each piece every Floor is a constant and every Abs / Sign is resolved
+      by its sign at the midpoint, so f = phi_i(k, tau), polynomial in k up
+      to factors (-1)^(j k).
+   4. F(s) = Sum_k E^(-s T k) Sum_i Integrate[phi_i(k, tau) E^(-s tau),
+      {tau, T x_i, T x_(i+1)}]; each term c k^m z^k sums to c (z d/dz)^m
+      1/(1 - z), |z| = E^(-s T) < 1 for s > 0.  A purely periodic f has m = 0
+      throughout: this is the formula F(s) = Integral over one period /
+      (1 - E^(-s T)).
+   5. The result is written in the smaller of its exponential form and its
+      hyperbolic form (ltpHyp): LaplaceTransform[t - Floor[t], t, s] =
+      (2 + s - s Coth[s/2])/(2 s^2), LaplaceTransform[Floor[t], t, s] =
+      1/((-1 + E^s) s). *)
+
+ltpRules = {
+  Ceiling[u_] :> Floor[u] + 1,
+  Round[u_] :> Floor[u + 1/2],
+  IntegerPart[u_] :> Floor[u],
+  FractionalPart[u_] :> u - Floor[u],
+  Mod[u_, m_] :> u - m Floor[u/m],
+  Mod[u_, m_, d_] :> u - m Floor[(u - d)/m],
+  SawtoothWave[u_] :> u - Floor[u],
+  SquareWave[u_] :> (-1)^Floor[2 u],
+  TriangleWave[u_] :> 1 - 4 Abs[u - 1/4 - Floor[u + 1/4]],
+  Max[a_, b_] :> (a + b + Abs[a - b])/2,
+  Min[a_, b_] :> (a + b - Abs[a - b])/2,
+  UnitStep[g_] :> (1 + Sign[g])/2,
+  HeavisideTheta[g_] :> (1 + Sign[g])/2};
+
+(* {c, d} with u == c x + d, c != 0 free of x; $Failed otherwise *)
+ltpLinear[u_, x_] := Module[{e = Expand[u], c, d},
+  c = Coefficient[e, x]; d = Expand[e - c x];
+  If[c === 0 || !FreeQ[{c, d}, x], $Failed, {c, d}]];
+
+(* |c| for a c whose sign the assumptions decide *)
+ltpAbs[c_, as_] := Which[TrueQ[Simplify[c > 0, as]], c,
+                         TrueQ[Simplify[c < 0, as]], -c, True, Throw[$Failed, ltp]];
+
+ltpNum[e_] := With[{v = N[e]}, If[NumericQ[v] && Im[v] == 0, Re[v], Throw[$Failed, ltp]]];
+
+(* the points x in (0, 1) where u == c (T x) + d meets off + j (j an
+   integer), the lattice having the spacing per *)
+ltpLattice[{c_, d_}, T_, per_, off_] := Module[{n = Together[c T/per], lo, hi, x0},
+  If[!IntegerQ[n] || Abs[n] > 400, Throw[$Failed, ltp]];
+  x0 = Together[(d - off)/per];
+  lo = ltpNum[Min[x0, x0 + n]]; hi = ltpNum[Max[x0, x0 + n]];
+  Select[Table[(j - x0)/n, {j, Ceiling[lo], Floor[hi]}],
+         0 < ltpNum[#] < 1 &]];
+
+(* the zeros in (a, b) (x units, tau = T x) of the factor q of an Abs / Sign
+   argument; Automatic when q is of no recognised kind *)
+ltpZeros[q_, tau_, T_, a_, b_] := Module[{lin, r, xs},
+  Which[
+    FreeQ[q, tau], {},
+    PolynomialQ[q, tau],
+      r = Quiet[tau /. Solve[q == 0, tau]];
+      If[!ListQ[r] || !FreeQ[r, tau], Return[Automatic]];
+      xs = Select[Together[#/T] & /@ r, NumericQ[N[#]] && Im[N[#]] == 0 &];
+      Select[xs, ltpNum[a] < ltpNum[#] < ltpNum[b] &],
+    MatchQ[q, (Sin | Cos)[_]] && (lin = ltpLinear[q[[1]], tau]) =!= $Failed,
+      (* zeros of Sin at j Pi, of Cos at Pi/2 + j Pi *)
+      xs = Table[(j Pi + If[Head[q] === Cos, Pi/2, 0] - lin[[2]])/(lin[[1]] T),
+                 {j, Ceiling[ltpNum[Min[lin[[1]] T a, lin[[1]] T b] + lin[[2]]]/Pi - 1],
+                     Floor[ltpNum[Max[lin[[1]] T a, lin[[1]] T b] + lin[[2]]]/Pi + 1]}];
+      Select[xs, ltpNum[a] < ltpNum[#] < ltpNum[b] &],
+    MatchQ[q, _^_Integer], ltpZeros[q[[1]], tau, T, a, b],
+    True, Automatic]];
+
+(* Abs[g] (sgn False) or Sign[g] (sgn True) on the piece (a, b) *)
+ltpAbsSign[g0_, sgn_, k_, tau_, T_, a_, b_] := Module[{g, fs, ks, rest, z, v, pts},
+  g = ltpResolveAS[g0, k, tau, T, a, b];
+  fs = If[Head[g] === Times, List @@ g, {g}];
+  ks = Select[fs, MatchQ[#, _ltpSgn] &];
+  rest = Times @@ Select[fs, !MatchQ[#, _ltpSgn] &];
+  If[!FreeQ[rest, k], rest = Expand[rest]];          (* k - k cancels *)
+  If[!FreeQ[rest, k], Throw[$Failed, ltp]];
+  (* a sign change inside the piece: cut it there *)
+  Do[z = ltpZeros[q, tau, T, a, b];
+     If[z === Automatic, Continue[]];
+     If[z =!= {}, Throw[First[z], ltpSplit]],
+     {q, If[Head[rest] === Times, List @@ rest, {rest}]}];
+  pts = Table[a + (b - a) j/8, {j, 1, 7}];
+  v = Sign[ltpNum[rest /. tau -> T #]] & /@ pts;
+  If[Length[Union[v]] != 1 || v[[1]] == 0, Throw[$Failed, ltp]];
+  If[sgn, v[[1]] Times @@ ks, v[[1]] rest]];
+
+ltpResolveAS[e_, k_, tau_, T_, a_, b_] :=
+  e /. {Abs[g_] :> ltpAbsSign[g, False, k, tau, T, a, b],
+        Sign[g_] :> ltpAbsSign[g, True, k, tau, T, a, b]};
+
+(* f(k T + tau) on the piece (a, b) of (0, 1), every Floor / Abs / Sign
+   resolved *)
+ltpPiece[h_, k_, tau_, T_, a_, b_] := Module[{h1, h2, eps = (b - a)/10^6},
+  h1 = h /. Floor[u_] :> Module[{l = ltpLinear[u, k], al, be, f1, f2},
+    {al, be} = If[l === $Failed, {0, Expand[u]}, l];
+    If[!FreeQ[be, k] || !IntegerQ[Together[al]], Throw[$Failed, ltp]];
+    f1 = Floor[ltpNum[be /. tau -> T (a + eps)]];
+    f2 = Floor[ltpNum[be /. tau -> T (b - eps)]];
+    If[f1 != f2, Throw[$Failed, ltp]];
+    al k + f1];
+  h2 = h1 /. (hd : Sin | Cos)[u_] /; !FreeQ[u, k] :> Module[{l = ltpLinear[u, k], m},
+    If[l === $Failed || !FreeQ[l[[2]], k], Throw[$Failed, ltp]];
+    m = Together[l[[1]]/Pi];
+    If[!IntegerQ[m], Throw[$Failed, ltp]];
+    ltpSgn[m k] hd[l[[2]]]];
+  (* (-1)^(j k) stays the inert ltpSgn[j k] until the sum: k is not known
+     real, and Abs[(-1)^k] would not be 1 *)
+  h2 = h2 /. (-1)^e_ /; !FreeQ[e, k] :> ltpSgn[e];
+  ltpResolveAS[h2, k, tau, T, a, b]];
+
+(* F, rational in E^w (every exponential of s a power of one), written with
+   hyperbolic functions of w: numerator and denominator, polynomials in
+   q = E^(w/2), are each divided by q to the power at the centre of their
+   exponent range, so a q^j + b q^-j becomes (a + b) Cosh[j w/2] +
+   (a - b) Sinh[j w/2]; whatever power of q is left over stays an
+   exponential.  1/(E^s - 1) - 1/s ... -> Coth[s/2], E^(s/2)/(E^s - 1) ->
+   Csch[s/2]/2.  F itself when it is not of that form. *)
+(* {w, the exponents of s in F as integer multiples of w}, or $Failed *)
+ltpBase[F_, s_] := Module[{es, r},
+  es = Union[Cases[{F}, E^e_ /; !FreeQ[e, s] :> e, Infinity]];
+  If[es === {}, Return[$Failed]];
+  r = Together[#/es[[1]]] & /@ es;
+  If[!AllTrue[r, MatchQ[#, _Integer | _Rational] &], Return[$Failed]];
+  (* oriented so that E^w grows with s *)
+  With[{w = es[[1]] (GCD @@ Numerator[r])/(LCM @@ Denominator[r])},
+    If[TrueQ[Coefficient[Expand[w], s] < 0], -w, w]]];
+
+(* F factored as a rational function of E^w: E^(3 s) - 1 is not split into
+   cyclotomic factors, (-1 + E^s)^3 is kept *)
+ltpFactor[F_, s_] := Module[{w = ltpBase[F, s], q},
+  If[w === $Failed, Return[Factor[F]]];
+  Factor[Together[F /. E^e_ /; !FreeQ[e, s] :> q^Together[e/w]]] /. q -> E^w];
+
+ltpHyp[F_, s_] := Module[{w = ltpBase[F, s], q, R, toH, nh, dh},
+  If[w === $Failed, Return[F]];
+  R = Together[F /. E^e_ /; !FreeQ[e, s] :> q^(2 Together[e/w])];
+  If[!PolynomialQ[Numerator[R], q] || !PolynomialQ[Denominator[R], q], Return[F]];
+  toH[p_] := Module[{cl = CoefficientList[p, q], nz, c},
+    nz = Select[Range[0, Length[cl] - 1], cl[[# + 1]] =!= 0 &];
+    c = (Min[nz] + Max[nz])/2;
+    {Sum[cl[[j + 1]] (Cosh[(j - c) w/2] + Sinh[(j - c) w/2]), {j, 0, Length[cl] - 1}], c}];
+  nh = toH[Numerator[R]]; dh = toH[Denominator[R]];
+  (* the hyperbolic factor of the denominator is divided into the numerator
+     term by term: Cosh/Sinh -> Coth, 1/Sinh -> Csch *)
+  With[{df = Factor[Expand[dh[[1]]]]},
+    With[{fs = If[Head[df] === Times, List @@ df, {df}]},
+      With[{H = Times @@ Select[fs, !FreeQ[#, Sinh | Cosh] &],
+            P = Times @@ Select[fs, FreeQ[#, Sinh | Cosh] &]},
+        With[{x = Together[Expand[Expand[nh[[1]]]/H]]},
+          (* the numeric content cancels: (2 + 2 s - 2 s Coth[s])/(2 s^2) *)
+          With[{n = Expand[Numerator[x]], d = Expand[Denominator[x] P]},
+            With[{c = GCD[ltpContent[n], ltpContent[d]]},
+              Expand[n/c]/Expand[d/c]]]]]]] E^((nh[[2]] - dh[[2]]) w/2)];
+
+(* the gcd of the rational coefficients of the terms of an expanded p *)
+ltpContent[p_] := Module[{ts = If[Head[p] === Plus, List @@ p, {p}]},
+  Abs[GCD @@ Map[Which[NumberQ[#], #,
+                       Head[#] === Times && NumberQ[First[#]], First[#],
+                       True, 1] &, ts]]];
+
+(* Sum_{k >= 0} k^m z^k *)
+ltpGeo[m_, z_] := Module[{Z}, Nest[Together[Z D[#, Z]] &, 1/(1 - Z), m] /. Z -> z];
+
+(* Sum_{k >= 0} of the expanded summand e, a sum of c k^m z^k *)
+ltpSum[e_, k_] := Total[Map[Function[term, Module[{fs, c = 1, m = 0, z = 1, l},
+    fs = If[Head[term] === Times, List @@ term, {term}];
+    Do[Which[
+         FreeQ[x, k], c = c x,
+         x === k, m = m + 1,
+         MatchQ[x, k^_Integer?Positive], m = m + x[[2]],
+         MatchQ[x, _^_] && FreeQ[x[[1]], k] && (l = ltpLinear[x[[2]], k]) =!= $Failed &&
+           FreeQ[l, k],
+           c = c x[[1]]^l[[2]]; z = z x[[1]]^l[[1]],
+         True, Throw[$Failed, ltp]], {x, fs}];
+    c ltpGeo[m, z]]], If[Head[e] === Plus, List @@ e, {e}]]];
+
+$ltpHeads = Floor | Ceiling | Round | IntegerPart | FractionalPart | Mod |
+            SawtoothWave | SquareWave | TriangleWave;
+
+Transforms`LTPeriodic[f_, t_Symbol, s_, as_] := Catch[Module[
+  {g, fl, tr, pers, T, xs, k, tau, h, pieces, total, F, cands, x, split},
+  (* IntegerPart and FractionalPart are Floor forms for a nonnegative argument *)
+  Do[If[!TrueQ[Simplify[u >= 0, t > 0 && as]], Throw[$Failed, ltp]],
+     {u, Cases[{f}, (IntegerPart | FractionalPart)[u_] :> u, Infinity]}];
+  g = f //. ltpRules;
+  fl = Union[Cases[{g}, Floor[u_] /; !FreeQ[u, t] :> u, Infinity]];
+  tr = Union[Cases[{g}, (hd : Sin | Cos)[u_] /; !FreeQ[u, t] && FreeQ[u, Floor] :> {hd, u},
+                   Infinity]];
+  (* nothing periodic is left (Ceiling[t] - Floor[t] is 1): the transform of
+     what is *)
+  If[FreeQ[g, Floor | Abs | Sign] && FreeQ[f, Abs | Sign | Max | Min | UnitStep | HeavisideTheta],
+    Throw[If[TrueQ[as], LaplaceTransform[g, t, s],
+                        LaplaceTransform[g, t, s, Assumptions -> as]], ltp]];
+  If[fl === {} && FreeQ[g, Abs | Sign], Throw[$Failed, ltp]];
+  fl = ltpLinear[#, t] & /@ fl;
+  tr = With[{l = ltpLinear[#[[2]], t]}, If[l === $Failed, $Failed,
+                                              {l, If[#[[1]] === Cos, Pi/2, 0]}]] & /@ tr;
+  If[MemberQ[fl, $Failed] || MemberQ[tr, $Failed] || fl === {} && tr === {}, Throw[$Failed, ltp]];
+  pers = Join[1/ltpAbs[#[[1]], as] & /@ fl, Pi/ltpAbs[#[[1, 1]], as] & /@ tr];
+  (* the least common multiple of commensurable periods *)
+  With[{r = Together[#/pers[[1]]] & /@ pers},
+    If[!AllTrue[r, MatchQ[#, _Integer | _Rational] &], Throw[$Failed, ltp]];
+    T = pers[[1]] (LCM @@ Numerator[r])/(GCD @@ Denominator[r])];
+  (* the cuts of (0, 1): Floor jumps and trigonometric zeros *)
+  xs = Join[{0, 1},
+    Flatten[ltpLattice[#, T, 1, 0] & /@ fl],
+    Flatten[ltpLattice[#[[1]], T, Pi, #[[2]]] & /@ tr]];
+  h = g /. t -> k T + tau;
+  Do[
+    xs = SortBy[DeleteDuplicatesBy[xs, Round[ltpNum[#] 10^10] &], ltpNum];
+    If[Length[xs] > 400, Throw[$Failed, ltp]];
+    split = Catch[
+      pieces = Table[{xs[[i]], xs[[i + 1]], ltpPiece[h, k, tau, T, xs[[i]], xs[[i + 1]]]},
+                     {i, Length[xs] - 1}];
+      None, ltpSplit];
+    If[split === None, Break[]];
+    AppendTo[xs, split];
+    If[it == 40, Throw[$Failed, ltp]],
+    {it, 40}];
+  If[!FreeQ[pieces[[All, 3]], Floor | Abs | Sign | $ltpHeads | Max | Min | UnitStep | HeavisideTheta | t],
+    Throw[$Failed, ltp]];
+  total = Total[Map[Function[pc, Module[{v},
+      v = Integrate[pc[[3]] E^(-s tau), {tau, T pc[[1]], T pc[[2]]},
+                    Assumptions -> s > 0 && as];
+      If[Head[v] === ConditionalExpression, v = v[[1]]];
+      If[!FreeQ[v, Integrate | Indeterminate | DirectedInfinity | ComplexInfinity],
+        Throw[$Failed, ltp]];
+      v]], pieces]];
+  F = Together[ltpSum[Expand[E^(-s T k) total /. ltpSgn[e_] :> (-1)^e], k]];
+  If[!FreeQ[F, k | tau], Throw[$Failed, ltp]];
+  (* the exponential form or its hyperbolic rewriting, whichever is smaller *)
+  F = ltpFactor[F, s];
+  (* the hyperbolic form when it leaves no exponential and is not much
+     larger: Coth[s/2] for the sawtooth, 1/((-1 + E^s) s) for Floor[t] *)
+  With[{hy = ltpHyp[F, s]},
+    If[FreeQ[hy, E^_] && LeafCount[hy] <= 3/2 LeafCount[F], hy, F]]], ltp];
 
 End[];
 $ContextPath = Transforms`savedContextPath;

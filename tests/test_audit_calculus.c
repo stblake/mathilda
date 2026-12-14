@@ -519,6 +519,67 @@ static void test_laplace_operational(void) {
                    "LaplaceTransform[t E^(-2 t) Sin[t], t, s]]");
 }
 
+/* issue #168: periodic and step functions through the periodic-function
+ * formula and step sums.  lt_same: the reference's form; lt_equal: equal to
+ * the reference's (or, where it stays unevaluated, the derived) value. */
+static void test_laplace_periodic(void) {
+    const char* id = "LaplaceTransform-168";
+    lt_same(id, "t - Floor[t]", "(2 + s - s Coth[s/2])/(2 s^2)");
+    lt_same(id, "Floor[t]", "1/((-1 + E^s) s)");
+    lt_same(id, "Ceiling[t]", "E^s/((-1 + E^s) s)");
+    lt_same(id, "Round[t]", "Csch[s/2]/(2 s)");
+    lt_same(id, "Mod[t, 2]", "(1 + s - s Coth[s])/s^2");
+    lt_same(id, "Floor[2 t]", "1/((-1 + E^(s/2)) s)");
+    lt_same(id, "Floor[t/3]", "1/((-1 + E^(3 s)) s)");
+    lt_same(id, "Floor[t]^2", "(1 + E^s)/((-1 + E^s)^2 s)");
+    lt_same(id, "E^(-t) Floor[t]", "1/((-1 + E^(1 + s)) (1 + s))");
+    lt_same(id, "t Floor[t]", "(-1 + E^s + E^s s)/((-1 + E^s)^2 s^2)");
+    lt_same(id, "t^2 Floor[t]", "(2 - 4 E^s + 2 E^(2 s) - 2 E^s s + 2 E^(2 s) s + E^s s^2 + "
+                                "E^(2 s) s^2)/((-1 + E^s)^3 s^3)");
+    lt_same(id, "SawtoothWave[t]", "(2 + s - s Coth[s/2])/(2 s^2)");
+    lt_same(id, "SawtoothWave[2 t]", "(4 + s - s Coth[s/4])/(2 s^2)");
+    lt_same(id, "SquareWave[t]", "Tanh[s/4]/s");
+    lt_same(id, "SquareWave[t/2]", "Tanh[s/2]/s");
+    lt_same(id, "Abs[Sin[t]]", "Coth[Pi s/2]/(1 + s^2)");
+    lt_same(id, "Abs[Sin[2 t]]", "2 Coth[Pi s/4]/(4 + s^2)");
+    lt_same(id, "Abs[Sin[Pi t]]", "Pi Coth[s/2]/(Pi^2 + s^2)");
+    lt_same(id, "E^(-t) Abs[Sin[t]]", "Coth[Pi (1 + s)/2]/(1 + (1 + s)^2)");
+    lt_same(id, "Sign[Sin[t]]", "Tanh[Pi s/2]/s");
+    lt_same(id, "Floor[t + 1/2]", "Csch[s/2]/(2 s)");
+    lt_same(id, "Floor[Pi t]", "1/((-1 + E^(s/Pi)) s)");
+    lt_same(id, "Ceiling[t] - Floor[t]", "1/s");
+    lt_same(id, "Sin[Mod[t, 2 Pi]]", "1/(1 + s^2)");
+    lt_same(id, "SquareWave[t] E^(-t)", "Tanh[(1 + s)/4]/(1 + s)");
+    lt_same(id, "UnitStep[t - 1] Floor[t]", "1/((-1 + E^s) s)");
+    lt_equal(id, "Mod[t, 1]", "(1 - s/(-1 + E^s))/s^2");
+    lt_equal(id, "Mod[t, 1]^2", "(2 - (s (2 + s))/(-1 + E^s))/s^3");
+    lt_equal(id, "TriangleWave[t]", "(4 - 4 Sech[s/4])/s^2");
+    lt_equal(id, "TriangleWave[3 t]", "-12 (-1 + Sech[s/12])/s^2");
+    lt_equal(id, "Abs[Cos[t]]", "(s + Csch[Pi s/2])/(1 + s^2)");
+    lt_equal(id, "(-1)^Floor[t]", "(-1 + E^s)/((1 + E^s) s)");
+    lt_equal(id, "Max[Sin[t], 0]", "1/(1 + s^2 - (1 + s^2)/E^(Pi s))");
+    lt_equal(id, "UnitStep[Sin[t]]", "1/(s + s/E^(Pi s))");
+    lt_equal(id, "Mod[t, 1] - 1/2", "-1/2 (2 + E^s (-2 + s) + s)/((-1 + E^s) s^2)");
+    lt_equal(id, "Ceiling[2 t] - 2 Floor[t]", "(1 + 1/(1 + E^(s/2)))/s");
+    lt_equal(id, "Mod[t, 1] E^(-2 t)", "(1 + (2 + s)/(1 - E^(2 + s)))/(2 + s)^2");
+    /* beyond the reference, which leaves these unevaluated */
+    lt_equal(id, "FractionalPart[t]", "(1 - s/(-1 + E^s))/s^2");
+    lt_equal(id, "IntegerPart[t]", "1/((-1 + E^s) s)");
+    lt_equal(id, "Floor[t] Sin[2 Pi t]", "2 Pi/((-1 + E^s) (4 Pi^2 + s^2))");
+    lt_equal(id, "Sum[(-1)^k UnitStep[t - k], {k, 0, Infinity}]", "1/(s (1 + E^-s))");
+    lt_equal(id, "Sum[UnitStep[t - 2 k] - UnitStep[t - 2 k - 1], {k, 0, Infinity}]",
+             "1/(s (1 + E^-s))");
+    audit_true(id, "PossibleZeroQ[LaplaceTransform[Mod[t, a], t, s, Assumptions -> a > 0] - "
+                   "(1 - a s/(-1 + E^(a s)))/s^2]");
+    /* left alone: no sign for a, incommensurable periods */
+    audit_chk(id, "LaplaceTransform[Mod[t, a], t, s]", "LaplaceTransform[Mod[t, a], t, s]");
+    audit_chk(id, "LaplaceTransform[Sin[t] Floor[t], t, s]", "LaplaceTransform[Floor[t] Sin[t], t, s]");
+    /* a point inside the region, and the defining integral against it */
+    audit_chk(id, "LaplaceTransform[Floor[t], t, 2]", "1/(2 (-1 + E^2))");
+    audit_true(id, "Abs[N[LaplaceTransform[t - Floor[t], t, 3/2]] - "
+                   "Sum[NIntegrate[(t - k) E^(-3/2 t), {t, k, k + 1}], {k, 0, 40}]] < 10^-8");
+}
+
 int main(void) {
     audit_init();
     TEST(test_d_numeric_variable);
@@ -536,5 +597,6 @@ int main(void) {
     TEST(test_review2_high_order_d);
     TEST(test_review2_calculus);
     TEST(test_laplace_operational);
+    TEST(test_laplace_periodic);
     return audit_finish("audit_calculus");
 }

@@ -1007,6 +1007,21 @@ give the one-sided transform ∫₀^∞ f(t) e^(−st) dt. Attributes: `Protecte
   - a delayed step: `h[t] UnitStep[t - a]` (or `HeavisideTheta`) →
     E^(−a s) L[h(t + a)] when a ≥ 0 is decided (a ≤ 0: the step is 1), for
     any h (`t UnitStep[t - 1]` → `(s^-2 + s^-1)/E^s`).
+- Periodic and step functions (`Transforms`LTPeriodic` in
+  `src/internal/Transforms.m`): `Floor`, `Ceiling`, `Round`, `IntegerPart`,
+  `FractionalPart`, `Mod`, `SawtoothWave`, `SquareWave`, `TriangleWave`, and
+  `Abs` / `Sign` / `UnitStep` / `HeavisideTheta` / `Max` / `Min` of `Sin` /
+  `Cos`, times polynomials and exponentials. With t = kT + τ over the common
+  period T, each piece of the period is integrated and the sum over k is
+  closed: a periodic f gives ∫₀ᵀ f e^(−sτ) dτ / (1 − e^(−sT)), a step function
+  a series Σ k^m z^k. The result is written in its hyperbolic form when no
+  exponential is left over (`t - Floor[t]` → `(2 + s - s Coth[s/2])/(2 s^2)`,
+  `SquareWave[t]` → `Tanh[s/4]/s`, `Abs[Sin[t]]` → `Coth[Pi s/2]/(1 + s^2)`),
+  else factored (`Floor[t]` → `1/((-1 + E^s) s)`). A sum carrying such a head
+  is taken whole (`Ceiling[t] - Floor[t]` → `1/s`). The periods must be
+  commensurable and their signs decided (`Mod[t, a]` needs `a > 0`).
+- `Sum[h(k, t), {k, k0, k1}]` is transformed term by term and summed:
+  `Sum[(-1)^k UnitStep[t - k], {k, 0, Infinity}]` → `E^s/(s + E^s s)`.
 - Not yet closed: `UnitStep[t - a]` with no sign for a, and
   `DiracDelta[t - a]` with no sign for a.
 
