@@ -124,11 +124,9 @@ static void test_series_large_puiseux_denominator(void) {
                     "True");
     /* a cofactor too long to re-index stays behind the peeled power */
     assert_fullform("Series[x^(1/1000000) Sin[x], {x, 0, 4}]",
-                    "Times[Power[x, Rational[1, 1000000]], SeriesData[x, 0, "
-                    "List[0, 1, 0, Rational[-1, 6], 0], 0, 5, 1]]");
+                    "Times[Power[x, Rational[1, 1000000]], SeriesData[x, 0, List[1, 0, Rational[-1, 6]], 1, 5, 1]]");
     assert_fullform("Series[(x - 1)^(1/1000000) Cos[x - 1], {x, 1, 3}]",
-                    "Times[Power[Plus[-1, x], Rational[1, 1000000]], SeriesData[x, 1, "
-                    "List[1, 0, Rational[-1, 2], 0], 0, 4, 1]]");
+                    "Times[Power[Plus[-1, x], Rational[1, 1000000]], SeriesData[x, 1, List[1, 0, Rational[-1, 2]], 0, 4, 1]]");
     /* an intrinsically fine grid is declined with Series::pgrid, not a crash */
     assert_fullform("Quiet[Check[Series[x^(1/1000000) + x, {x, 0, 2}], \"pgrid\", Series::pgrid]]",
                     "\"pgrid\"");
@@ -154,8 +152,7 @@ static void test_series_sin_cos(void) {
     setup_full();
     assert_fullform(
         "Series[Sin[x], {x, 0, 5}]",
-        "SeriesData[x, 0, List[0, 1, 0, Rational[-1, 6], 0, Rational[1, 120]], "
-        "0, 6, 1]");
+        "SeriesData[x, 0, List[1, 0, Rational[-1, 6], 0, Rational[1, 120]], 1, 6, 1]");
     assert_fullform(
         "Series[Cos[x], {x, 0, 6}]",
         "SeriesData[x, 0, List[1, 0, Rational[-1, 2], 0, Rational[1, 24], "
@@ -178,9 +175,7 @@ static void test_series_laurent(void) {
     setup_full();
     assert_fullform(
         "Series[Cos[x]/x, {x, 0, 10}]",
-        "SeriesData[x, 0, List[1, 0, Rational[-1, 2], 0, Rational[1, 24], "
-        "0, Rational[-1, 720], 0, Rational[1, 40320], 0, "
-        "Rational[-1, 3628800], 0], -1, 11, 1]");
+        "SeriesData[x, 0, List[1, 0, Rational[-1, 2], 0, Rational[1, 24], 0, Rational[-1, 720], 0, Rational[1, 40320], 0, Rational[-1, 3628800]], -1, 11, 1]");
 }
 
 /* 4b. Regression: a scalar times a Laurent SeriesData (nmin < 0) must PRESERVE
@@ -209,7 +204,7 @@ static void test_series_leading_term(void) {
     setup_full();
     assert_fullform(
         "Series[Exp[Sin[x]-x]^3, x -> 0]",
-        "SeriesData[x, 0, List[1, 0, 0], 0, 3, 1]");
+        "SeriesData[x, 0, List[1], 0, 3, 1]");
 }
 
 /* 6. Puiseux: Sqrt[Sin[x]] has fractional-power expansion. */
@@ -222,9 +217,7 @@ static void test_series_puiseux_sqrt_sin(void) {
      * in Puiseux representation, which is numerator 21 in den=2). */
     assert_fullform(
         "Series[Sqrt[Sin[x]], {x, 0, 10}]",
-        "SeriesData[x, 0, List[1, 0, 0, 0, Rational[-1, 12], 0, 0, 0, "
-        "Rational[1, 1440], 0, 0, 0, Rational[-1, 24192], 0, 0, 0, "
-        "Rational[-67, 29030400], 0, 0, 0], 1, 21, 2]");
+        "SeriesData[x, 0, List[1, 0, 0, 0, Rational[-1, 12], 0, 0, 0, Rational[1, 1440], 0, 0, 0, Rational[-1, 24192], 0, 0, 0, Rational[-67, 29030400]], 1, 21, 2]");
 }
 
 /* 7. Logarithmic expansion: x^x = Exp[x Log[x]]. Coefficients carry Log[x]
@@ -277,9 +270,7 @@ static void test_series_at_infinity(void) {
     setup_full();
     assert_fullform(
         "Series[Sin[1/x], {x, Infinity, 10}]",
-        "SeriesData[Power[x, -1], 0, List[0, 1, 0, Rational[-1, 6], 0, "
-        "Rational[1, 120], 0, Rational[-1, 5040], 0, Rational[1, 362880], 0], "
-        "0, 11, 1]");
+        "SeriesData[Power[x, -1], 0, List[1, 0, Rational[-1, 6], 0, Rational[1, 120], 0, Rational[-1, 5040], 0, Rational[1, 362880]], 1, 11, 1]");
 }
 
 /* 10b. Stirling asymptotic expansion of LogGamma at Infinity: an additive
@@ -436,13 +427,15 @@ static void test_series_list_threading(void) {
 /* 13. Approximate numeric coefficients flow through series arithmetic. */
 static void test_series_approximate_numbers(void) {
     setup_full();
-    /* Compute Series[Sin[2.5 x], {x, 0, 5}] and check the x^1 coef is 2.5. */
+    /* Compute Series[Sin[2.5 x], {x, 0, 5}] and check the x^1 coef is 2.5 (the
+     * first coefficient: SeriesData drops the leading zero, nmin is 1). */
     Expr* e = parse_expression("Series[Sin[2.5 x], {x, 0, 5}]");
     Expr* r = evaluate(e);
     expr_free(e);
     ASSERT(strcmp(r->data.function.head->data.symbol.name, "SeriesData") == 0);
     Expr* coefs = r->data.function.args[2];
-    Expr* c1 = coefs->data.function.args[1];
+    ASSERT(r->data.function.args[3]->type == EXPR_INTEGER && r->data.function.args[3]->data.integer == 1);
+    Expr* c1 = coefs->data.function.args[0];
     ASSERT(c1->type == EXPR_REAL);
     ASSERT(c1->data.real > 2.49 && c1->data.real < 2.51);
     expr_free(r);
@@ -506,7 +499,7 @@ static void test_series_identity(void) {
     setup_full();
     assert_fullform(
         "Series[x, {x, 0, 3}]",
-        "SeriesData[x, 0, List[0, 1, 0, 0], 0, 4, 1]");
+        "SeriesData[x, 0, List[1], 1, 4, 1]");
 }
 
 /* 18. Expansion around a non-zero point for a Taylor-nice function. */
@@ -563,7 +556,7 @@ static void test_series_fibonacci_gf(void) {
     setup_full();
     assert_fullform(
         "Series[x/(1-x-x^2), {x, 0, 7}]",
-        "SeriesData[x, 0, List[0, 1, 1, 2, 3, 5, 8, 13], 0, 8, 1]");
+        "SeriesData[x, 0, List[1, 1, 2, 3, 5, 8, 13], 1, 8, 1]");
 }
 
 /* Polynomial-plus-Laurent at nonzero point: Series[x + 1/x, {x, 1, 3}]. */
@@ -624,7 +617,7 @@ static void test_series_rational_at_infinity(void) {
     setup_full();
     assert_fullform(
         "Series[x^3/(x^4 + 4 x - 5), {x, Infinity, 6}]",
-        "SeriesData[Power[x, -1], 0, List[1, 0, 0, -4, 5, 0], 1, 7, 1]");
+        "SeriesData[Power[x, -1], 0, List[1, 0, 0, -4, 5], 1, 7, 1]");
 }
 
 /* 19. Protected: Series cannot be reassigned. */
@@ -652,8 +645,7 @@ static void test_series_arctan(void) {
     setup_full();
     assert_fullform(
         "Series[ArcTan[x], {x, 0, 7}]",
-        "SeriesData[x, 0, List[0, 1, 0, Rational[-1, 3], 0, Rational[1, 5], 0, "
-        "Rational[-1, 7]], 0, 8, 1]");
+        "SeriesData[x, 0, List[1, 0, Rational[-1, 3], 0, Rational[1, 5], 0, Rational[-1, 7]], 1, 8, 1]");
 }
 /* ArcTan[x] at x = Infinity: the asymptotic series Pi/2 - 1/x + 1/(3x^3) - ...
  * (x -> +oo). Unlike ArcCot/ArcCsc/ArcSec, the reciprocal-argument value
@@ -675,20 +667,19 @@ static void test_series_arctanh(void) {
     setup_full();
     assert_fullform(
         "Series[ArcTanh[x], {x, 0, 7}]",
-        "SeriesData[x, 0, List[0, 1, 0, Rational[1, 3], 0, Rational[1, 5], 0, "
-        "Rational[1, 7]], 0, 8, 1]");
+        "SeriesData[x, 0, List[1, 0, Rational[1, 3], 0, Rational[1, 5], 0, Rational[1, 7]], 1, 8, 1]");
 }
 static void test_series_arcsin(void) {
     setup_full();
     assert_fullform(
         "Series[ArcSin[x], {x, 0, 5}]",
-        "SeriesData[x, 0, List[0, 1, 0, Rational[1, 6], 0, Rational[3, 40]], 0, 6, 1]");
+        "SeriesData[x, 0, List[1, 0, Rational[1, 6], 0, Rational[3, 40]], 1, 6, 1]");
 }
 static void test_series_arcsinh(void) {
     setup_full();
     assert_fullform(
         "Series[ArcSinh[x], {x, 0, 5}]",
-        "SeriesData[x, 0, List[0, 1, 0, Rational[-1, 6], 0, Rational[3, 40]], 0, 6, 1]");
+        "SeriesData[x, 0, List[1, 0, Rational[-1, 6], 0, Rational[3, 40]], 1, 6, 1]");
 }
 static void test_series_arccos(void) {
     setup_full();
@@ -723,7 +714,7 @@ static void test_series_arccoth_of_xsquared(void) {
     assert_fullform(
         "Series[ArcCoth[x^2], {x, 0, 3}]",
         /* x^2 > 0 on either side: -I Pi/2 (was +I Pi/2, wrong; v0.6162). */
-        "SeriesData[x, 0, List[Times[Complex[0, Rational[-1, 2]], Pi], 0, 1, 0], 0, 4, 1]");
+        "SeriesData[x, 0, List[Times[Complex[0, Rational[-1, 2]], Pi], 0, 1], 0, 4, 1]");
 }
 /* Previously: infinite "1/0" errors because naive Taylor substituted
  * x -> 0 in an expression with ArcCoth[ComplexInfinity]. Now the
@@ -733,15 +724,13 @@ static void test_series_arccoth_of_inverse(void) {
     setup_full();
     assert_fullform(
         "Series[ArcCoth[1/x], {x, 0, 12}]",
-        "SeriesData[x, 0, List[0, 1, 0, Rational[1, 3], 0, Rational[1, 5], 0, "
-        "Rational[1, 7], 0, Rational[1, 9], 0, Rational[1, 11], 0], 0, 13, 1]");
+        "SeriesData[x, 0, List[1, 0, Rational[1, 3], 0, Rational[1, 5], 0, Rational[1, 7], 0, Rational[1, 9], 0, Rational[1, 11]], 1, 13, 1]");
 }
 static void test_series_arccot_of_inverse(void) {
     setup_full();
     assert_fullform(
         "Series[ArcCot[1/x], {x, 0, 12}]",
-        "SeriesData[x, 0, List[0, 1, 0, Rational[-1, 3], 0, Rational[1, 5], 0, "
-        "Rational[-1, 7], 0, Rational[1, 9], 0, Rational[-1, 11], 0], 0, 13, 1]");
+        "SeriesData[x, 0, List[1, 0, Rational[-1, 3], 0, Rational[1, 5], 0, Rational[-1, 7], 0, Rational[1, 9], 0, Rational[-1, 11]], 1, 13, 1]");
 }
 
 /* Sec, Csc, Cot, Sech, Csch, Coth: previously hung (naive Taylor through
@@ -806,13 +795,7 @@ static void test_series_arccosh_branch_point(void) {
     setup_full();
     assert_fullform(
         "Series[ArcCosh[x+1], {x, 0, 5}]",
-        "Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], "
-        "Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[x]]]]]], "
-        "SeriesData[x, 0, List[0, Power[2, Rational[1, 2]], 0, "
-        "Times[Rational[-1, 6], Power[2, Rational[-1, 2]]], 0, "
-        "Times[Rational[3, 80], Power[2, Rational[-1, 2]]], 0, "
-        "Times[Rational[-5, 448], Power[2, Rational[-1, 2]]], 0, "
-        "Times[Rational[35, 9216], Power[2, Rational[-1, 2]]], 0], 0, 11, 2]]");
+        "Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[x]]]]]], SeriesData[x, 0, List[Power[2, Rational[1, 2]], 0, Times[Rational[-1, 6], Power[2, Rational[-1, 2]]], 0, Times[Rational[3, 80], Power[2, Rational[-1, 2]]], 0, Times[Rational[-5, 448], Power[2, Rational[-1, 2]]], 0, Times[Rational[35, 9216], Power[2, Rational[-1, 2]]]], 1, 11, 2]]");
 }
 
 /* ====================================================================
@@ -835,14 +818,7 @@ static void test_series_arcsinh_branch_point_pos_i(void) {
     setup_full();
     assert_fullform(
         "Series[ArcSinh[x], {x, I, 3}]",
-        "Plus[Times[Complex[0, Rational[1, 2]], Pi], "
-        "Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], "
-        "Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[Complex[0, -1], x]]]]]]], "
-        "SeriesData[x, Complex[0, 1], "
-        "List[0, Times[2, Power[Complex[0, Rational[-1, 2]], Rational[1, 2]]], 0, "
-        "Times[Complex[0, Rational[1, 6]], Power[Complex[0, Rational[-1, 2]], Rational[1, 2]]], 0, "
-        "Times[Rational[-3, 80], Power[Complex[0, Rational[-1, 2]], Rational[1, 2]]], 0], "
-        "0, 7, 2]]]");
+        "Plus[Times[Complex[0, Rational[1, 2]], Pi], Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[Complex[0, -1], x]]]]]]], SeriesData[x, Complex[0, 1], List[Times[2, Power[Complex[0, Rational[-1, 2]], Rational[1, 2]]], 0, Times[Complex[0, Rational[1, 6]], Power[Complex[0, Rational[-1, 2]], Rational[1, 2]]], 0, Times[Rational[-3, 80], Power[Complex[0, Rational[-1, 2]], Rational[1, 2]]]], 1, 7, 2]]]");
 }
 
 /* Family A — ArcSinh at -I (sign flip on the constant). */
@@ -850,14 +826,7 @@ static void test_series_arcsinh_branch_point_neg_i(void) {
     setup_full();
     assert_fullform(
         "Series[ArcSinh[x], {x, -I, 3}]",
-        "Plus[Times[Complex[0, Rational[-1, 2]], Pi], "
-        "Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], "
-        "Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[Complex[0, 1], x]]]]]]], "
-        "SeriesData[x, Complex[0, -1], "
-        "List[0, Times[2, Power[Complex[0, Rational[1, 2]], Rational[1, 2]]], 0, "
-        "Times[Complex[0, Rational[-1, 6]], Power[Complex[0, Rational[1, 2]], Rational[1, 2]]], 0, "
-        "Times[Rational[-3, 80], Power[Complex[0, Rational[1, 2]], Rational[1, 2]]], 0], "
-        "0, 7, 2]]]");
+        "Plus[Times[Complex[0, Rational[-1, 2]], Pi], Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[Complex[0, 1], x]]]]]]], SeriesData[x, Complex[0, -1], List[Times[2, Power[Complex[0, Rational[1, 2]], Rational[1, 2]]], 0, Times[Complex[0, Rational[-1, 6]], Power[Complex[0, Rational[1, 2]], Rational[1, 2]]], 0, Times[Rational[-3, 80], Power[Complex[0, Rational[1, 2]], Rational[1, 2]]]], 1, 7, 2]]]");
 }
 
 /* Family A — ArcCosh at +1 (additive constant = 0, hence no Plus wrapper). */
@@ -865,12 +834,7 @@ static void test_series_arccosh_branch_point_pos(void) {
     setup_full();
     assert_fullform(
         "Series[ArcCosh[x], {x, 1, 3}]",
-        "Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], "
-        "Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[-1, x]]]]]]], "
-        "SeriesData[x, 1, "
-        "List[0, Power[2, Rational[1, 2]], 0, "
-        "Times[Rational[-1, 6], Power[2, Rational[-1, 2]]], 0, "
-        "Times[Rational[3, 80], Power[2, Rational[-1, 2]]], 0], 0, 7, 2]]");
+        "Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[-1, x]]]]]]], SeriesData[x, 1, List[Power[2, Rational[1, 2]], 0, Times[Rational[-1, 6], Power[2, Rational[-1, 2]]], 0, Times[Rational[3, 80], Power[2, Rational[-1, 2]]]], 1, 7, 2]]");
 }
 
 /* Family A — ArcCosh at -1 (additive constant = I*Pi from principal-branch
@@ -879,13 +843,7 @@ static void test_series_arccosh_branch_point_neg(void) {
     setup_full();
     assert_fullform(
         "Series[ArcCosh[x], {x, -1, 3}]",
-        "Plus[Times[Complex[0, 1], Pi], "
-        "Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], "
-        "Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[1, x]]]]]]], "
-        "SeriesData[x, -1, "
-        "List[0, Times[Complex[0, -1], Power[2, Rational[1, 2]]], 0, "
-        "Times[Complex[0, Rational[-1, 6]], Power[2, Rational[-1, 2]]], 0, "
-        "Times[Complex[0, Rational[-3, 80]], Power[2, Rational[-1, 2]]], 0], 0, 7, 2]]]");
+        "Plus[Times[Complex[0, 1], Pi], Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[1, x]]]]]]], SeriesData[x, -1, List[Times[Complex[0, -1], Power[2, Rational[1, 2]]], 0, Times[Complex[0, Rational[-1, 6]], Power[2, Rational[-1, 2]]], 0, Times[Complex[0, Rational[-3, 80]], Power[2, Rational[-1, 2]]]], 1, 7, 2]]]");
 }
 
 /* Family B — ArcTanh at +1. Log[x-1] singularity with coefficient -1/2; the
@@ -946,13 +904,7 @@ static void test_series_arcsin_branch_point_pos(void) {
     setup_full();
     assert_fullform(
         "Series[ArcSin[x], {x, 1, 3}]",
-        "Plus[Times[Rational[1, 2], Pi], "
-        "Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], "
-        "Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[-1, x]]]]]]], "
-        "SeriesData[x, 1, "
-        "List[0, Times[Complex[0, -1], Power[2, Rational[1, 2]]], 0, "
-        "Times[Complex[0, Rational[1, 6]], Power[2, Rational[-1, 2]]], 0, "
-        "Times[Complex[0, Rational[-3, 80]], Power[2, Rational[-1, 2]]], 0], 0, 7, 2]]]");
+        "Plus[Times[Rational[1, 2], Pi], Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[-1, x]]]]]]], SeriesData[x, 1, List[Times[Complex[0, -1], Power[2, Rational[1, 2]]], 0, Times[Complex[0, Rational[1, 6]], Power[2, Rational[-1, 2]]], 0, Times[Complex[0, Rational[-3, 80]], Power[2, Rational[-1, 2]]]], 1, 7, 2]]]");
 }
 
 /* Composition: Sin[Series[ArcSinh[x], {x, I, 3}]] must evaluate without
@@ -1077,8 +1029,7 @@ static void test_series_sqrt_x_minus_xsquared(void) {
     setup_full();
     assert_fullform(
         "Series[Sqrt[x - x^2], {x, 0, 5}]",
-        "SeriesData[x, 0, List[1, 0, Rational[-1, 2], 0, Rational[-1, 8], 0, "
-        "Rational[-1, 16], 0, Rational[-5, 128], 0], 1, 11, 2]");
+        "SeriesData[x, 0, List[1, 0, Rational[-1, 2], 0, Rational[-1, 8], 0, Rational[-1, 16], 0, Rational[-5, 128]], 1, 11, 2]");
 }
 static void test_series_fourth_root(void) {
     setup_full();
@@ -1122,13 +1073,13 @@ static void test_series_arccsch_of_inverse(void) {
     setup_full();
     assert_fullform(
         "Series[ArcCsch[1/x], {x, 0, 5}]",
-        "SeriesData[x, 0, List[0, 1, 0, Rational[-1, 6], 0, Rational[3, 40]], 0, 6, 1]");
+        "SeriesData[x, 0, List[1, 0, Rational[-1, 6], 0, Rational[3, 40]], 1, 6, 1]");
 }
 static void test_series_arccsc_of_inverse(void) {
     setup_full();
     assert_fullform(
         "Series[ArcCsc[1/x], {x, 0, 5}]",
-        "SeriesData[x, 0, List[0, 1, 0, Rational[1, 6], 0, Rational[3, 40]], 0, 6, 1]");
+        "SeriesData[x, 0, List[1, 0, Rational[1, 6], 0, Rational[3, 40]], 1, 6, 1]");
 }
 static void test_series_arcsec_of_inverse(void) {
     setup_full();
@@ -1184,7 +1135,7 @@ static void test_series_leading_term_cancellation(void) {
     /* Sin[x] - x = -x^3/6 + x^5/120 - ... : leading is -x^3/6, next is x^5, so O-term at 5. */
     assert_fullform(
         "Series[Sin[x] - x, x -> 0]",
-        "SeriesData[x, 0, List[0, 0, 0, Rational[-1, 6], 0], 0, 5, 1]");
+        "SeriesData[x, 0, List[Rational[-1, 6]], 3, 5, 1]");
     /* Unknown f: report only the constant term. */
     assert_fullform(
         "Series[f[x], x -> 0]",
@@ -1348,7 +1299,7 @@ static void test_binomial_monomial_alpha_one(void) {
      * test just verifies the pass-through shape. */
     assert_fullform(
         "Series[(1 + x^2)^1, {x, 0, 4}]",
-        "SeriesData[x, 0, List[1, 0, 1, 0, 0], 0, 5, 1]");
+        "SeriesData[x, 0, List[1, 0, 1], 0, 5, 1]");
 }
 
 /* Stress: high-order rational-alpha expansion (should not blow up). */
@@ -1443,7 +1394,7 @@ static void test_apart_collapses_to_polynomial(void) {
     setup_full();
     assert_fullform(
         "Series[(1 - x^2)/(1 - x), {x, 0, 3}]",
-        "SeriesData[x, 0, List[1, 1, 0, 0], 0, 4, 1]");
+        "SeriesData[x, 0, List[1, 1], 0, 4, 1]");
 }
 
 /* Three distinct simple roots: 1/((1-x)(1-2x)(1-3x)). */
@@ -1565,9 +1516,7 @@ static void test_series_erf_at_infinity(void) {
     /* Order 2: leading -1/(Sqrt[Pi] x) term with O(1/x^3). */
     assert_fullform(
         "Series[Erf[x], {x, Infinity, 2}]",
-        "Plus[1, Times[Power[E, Times[-1, Power[x, 2]]], "
-        "SeriesData[Power[x, -1], 0, "
-        "List[Times[-1, Power[Pi, Rational[-1, 2]]], 0], 1, 3, 1]]]");
+        "Plus[1, Times[Power[E, Times[-1, Power[x, 2]]], SeriesData[Power[x, -1], 0, List[Times[-1, Power[Pi, Rational[-1, 2]]]], 1, 3, 1]]]");
     /* Order 5 exercises the 1/(2 Sqrt[Pi]) and -3/(4 Sqrt[Pi]) coefficients. */
     assert_fullform(
         "Series[Erf[x], {x, Infinity, 5}]",
@@ -1610,10 +1559,7 @@ static void test_series_logintegral_at_zero(void) {
     /* n = 2: x*(1/L + 1/L^2 + 2/L^3 + 6/L^4 + 24/L^5 + 120/L^6) + O[x]^3. */
     assert_fullform(
         "Series[LogIntegral[x], {x, 0, 2}]",
-        "SeriesData[x, 0, List[Times[Power[Log[x], -6], "
-        "Plus[120, Times[24, Log[x]], Times[6, Power[Log[x], "
-        "2]], Times[2, Power[Log[x], 3]], Power[Log[x], 4], "
-        "Power[Log[x], 5]]], 0], 1, 3, 1]");
+        "SeriesData[x, 0, List[Times[Power[Log[x], -6], Plus[120, Times[24, Log[x]], Times[6, Power[Log[x], 2]], Times[2, Power[Log[x], 3]], Power[Log[x], 4], Power[Log[x], 5]]]], 1, 3, 1]");
     /* n = 1: 2n+2 = 4 terms; only x^1 is present, O-term at x^2. */
     assert_fullform(
         "Series[LogIntegral[x], {x, 0, 1}]",
@@ -1623,20 +1569,12 @@ static void test_series_logintegral_at_zero(void) {
     /* Assumptions -> x > 0 yields the same principal form. */
     assert_fullform(
         "Series[LogIntegral[x], {x, 0, 2}, Assumptions -> x > 0]",
-        "SeriesData[x, 0, List[Times[Power[Log[x], -6], "
-        "Plus[120, Times[24, Log[x]], Times[6, Power[Log[x], "
-        "2]], Times[2, Power[Log[x], 3]], Power[Log[x], 4], "
-        "Power[Log[x], 5]]], 0], 1, 3, 1]");
+        "SeriesData[x, 0, List[Times[Power[Log[x], -6], Plus[120, Times[24, Log[x]], Times[6, Power[Log[x], 2]], Times[2, Power[Log[x], 3]], Power[Log[x], 4], Power[Log[x], 5]]]], 1, 3, 1]");
     /* Assumptions -> x < 0: every Log[x] becomes Log[-x] and an additive
      * I Pi leads the series at the x^0 slot (nmin drops to 0). */
     assert_fullform(
         "Series[LogIntegral[x], {x, 0, 2}, Assumptions -> x < 0]",
-        "SeriesData[x, 0, List[Times[Complex[0, 1], Pi], "
-        "Times[Power[Log[Times[-1, x]], -6], "
-        "Plus[120, Times[24, Log[Times[-1, x]]], Times[6, Power[Log[Times[-1, "
-        "x]], 2]], Times[2, Power[Log[Times[-1, "
-        "x]], 3]], Power[Log[Times[-1, x]], 4], "
-        "Power[Log[Times[-1, x]], 5]]], 0], 0, 3, 1]");
+        "SeriesData[x, 0, List[Times[Complex[0, 1], Pi], Times[Power[Log[Times[-1, x]], -6], Plus[120, Times[24, Log[Times[-1, x]]], Times[6, Power[Log[Times[-1, x]], 2]], Times[2, Power[Log[Times[-1, x]], 3]], Power[Log[Times[-1, x]], 4], Power[Log[Times[-1, x]], 5]]]], 0, 3, 1]");
 }
 
 /* ExpIntegralEi[x] at x = 0: the logarithmic series (DLMF 6.6.2)
@@ -1721,27 +1659,15 @@ static void test_series_arcsin_branch_point(void) {
     setup_full();
     assert_fullform(
         "Series[ArcSin[x], {x, 1, 1}]",
-        "Plus[Times[Rational[1, 2], Pi], "
-        "Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], "
-        "Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[-1, x]]]]]]], "
-        "SeriesData[x, 1, List[0, "
-        "Times[Complex[0, -1], Power[2, Rational[1, 2]]], 0], 0, 3, 2]]]");
+        "Plus[Times[Rational[1, 2], Pi], Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[-1, x]]]]]]], SeriesData[x, 1, List[Times[Complex[0, -1], Power[2, Rational[1, 2]]]], 1, 3, 2]]]");
     /* ArcSin at x = -1 is the real branch. */
     assert_fullform(
         "Series[ArcSin[x], {x, -1, 1}]",
-        "Plus[Times[Rational[-1, 2], Pi], "
-        "Times[Power[-1, "
-        "Floor[Times[Rational[1, 2], Power[Pi, -1], Plus[Times[Rational[1, "
-        "2], Pi], Times[-1, Arg[Plus[1, x]]]]]]], "
-        "SeriesData[x, -1, List[0, Power[2, Rational[1, 2]], 0], 0, 3, 2]]]");
+        "Plus[Times[Rational[-1, 2], Pi], Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[1, x]]]]]]], SeriesData[x, -1, List[Power[2, Rational[1, 2]]], 1, 3, 2]]]");
     /* ArcCos at x = -1: constant Pi, real coefficient. */
     assert_fullform(
         "Series[ArcCos[x], {x, -1, 1}]",
-        "Plus[Pi, "
-        "Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], "
-        "Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[1, x]]]]]]], "
-        "SeriesData[x, -1, "
-        "List[0, Times[-1, Power[2, Rational[1, 2]]], 0], 0, 3, 2]]]");
+        "Plus[Pi, Times[Power[-1, Floor[Times[Rational[1, 2], Power[Pi, -1], Plus[Times[Rational[1, 2], Pi], Times[-1, Arg[Plus[1, x]]]]]]], SeriesData[x, -1, List[Times[-1, Power[2, Rational[1, 2]]]], 1, 3, 2]]]");
 }
 
 /* ----------------------------------------------------------------------------
@@ -1789,11 +1715,11 @@ static void test_series_integrate_laurent(void) {
     setup_full();
     assert_fullform(
         "Integrate[Series[1/x^2 + 1, {x, 0, 3}], x]",
-        "SeriesData[x, 0, List[-1, 0, 1, 0, 0, 0], -1, 5, 1]");
+        "SeriesData[x, 0, List[-1, 0, 1], -1, 5, 1]");
     /* D of the same Laurent series: -2/x^3 + O[x]^3 (list spans x^-3..x^2). */
     assert_fullform(
         "D[Series[1/x^2 + 1, {x, 0, 3}], x]",
-        "SeriesData[x, 0, List[-2, 0, 0, 0, 0, 0], -3, 3, 1]");
+        "SeriesData[x, 0, List[-2], -3, 3, 1]");
 }
 
 /* A genuine (x)^-1 residue term has no SeriesData antiderivative (it is a
@@ -1811,8 +1737,7 @@ static void test_series_calculus_other_variable(void) {
     setup_full();
     assert_fullform(
         "D[Series[Exp[a x], {x, 0, 3}], a]",
-        "SeriesData[x, 0, List[0, 1, a, Times[Rational[1, 2], Power[a, 2]]], "
-        "0, 4, 1]");
+        "SeriesData[x, 0, List[1, a, Times[Rational[1, 2], Power[a, 2]]], 1, 4, 1]");
     assert_fullform(
         "Integrate[Series[Exp[a x], {x, 0, 3}], a]",
         "SeriesData[x, 0, List[a, Times[Rational[1, 2], Power[a, 2]], "
@@ -1839,18 +1764,15 @@ static void test_series_d_other_var_keeps_leading_zero(void) {
     setup_full();
     assert_fullform(
         "D[Series[Exp[a x], {x, 0, 3}], a]",
-        "SeriesData[x, 0, List[0, 1, a, Times[Rational[1, 2], Power[a, 2]]], "
-        "0, 4, 1]");
+        "SeriesData[x, 0, List[1, a, Times[Rational[1, 2], Power[a, 2]]], 1, 4, 1]");
     /* Two genuine leading zeros (x^0 and x^1 slots both vanish): keep both. */
     assert_fullform(
         "D[Series[Cos[b x], {x, 0, 5}], b]",
-        "SeriesData[x, 0, List[0, 0, Times[-1, b], 0, "
-        "Times[Rational[1, 6], Power[b, 3]], 0], 0, 6, 1]");
+        "SeriesData[x, 0, List[Times[-1, b], 0, Times[Rational[1, 6], Power[b, 3]]], 2, 6, 1]");
     /* A polynomial coefficient whose x^0 term is a-free -> zero, kept. */
     assert_fullform(
         "D[Series[a^2 x + a^3 x^2, {x, 0, 4}], a]",
-        "SeriesData[x, 0, List[0, Times[2, a], Times[3, Power[a, 2]], 0, 0], "
-        "0, 5, 1]");
+        "SeriesData[x, 0, List[Times[2, a], Times[3, Power[a, 2]]], 1, 5, 1]");
 }
 
 /* Higher-order and repeated differentiation w.r.t. the other variable keeps
@@ -1860,10 +1782,10 @@ static void test_series_d_other_var_higher_order(void) {
     /* d^2/da^2 Series[Exp[a x]] = Series[x^2 Exp[a x]]: two leading zeros. */
     assert_fullform(
         "D[D[Series[Exp[a x], {x, 0, 3}], a], a]",
-        "SeriesData[x, 0, List[0, 0, 1, a], 0, 4, 1]");
+        "SeriesData[x, 0, List[1, a], 2, 4, 1]");
     assert_fullform(
         "D[Series[Exp[a x], {x, 0, 3}], {a, 2}]",
-        "SeriesData[x, 0, List[0, 0, 1, a], 0, 4, 1]");
+        "SeriesData[x, 0, List[1, a], 2, 4, 1]");
 }
 
 /* Differentiating w.r.t. a variable the series does not depend on gives 0. */
@@ -1879,8 +1801,7 @@ static void test_series_integrate_other_var_keeps_leading_zero(void) {
     setup_full();
     assert_fullform(
         "Integrate[Series[Sin[b x], {x, 0, 4}], b]",
-        "SeriesData[x, 0, List[0, Times[Rational[1, 2], Power[b, 2]], 0, "
-        "Times[Rational[-1, 24], Power[b, 4]], 0], 0, 5, 1]");
+        "SeriesData[x, 0, List[Times[Rational[1, 2], Power[b, 2]], 0, Times[Rational[-1, 24], Power[b, 4]]], 1, 5, 1]");
     assert_fullform(
         "Integrate[Series[Cos[b x], {x, 0, 4}], b]",
         "SeriesData[x, 0, List[b, 0, Times[Rational[-1, 6], Power[b, 3]], 0, "
@@ -1893,7 +1814,7 @@ static void test_series_d_other_var_fractional_power(void) {
     setup_full();
     assert_fullform(
         "D[Series[Sqrt[x] Exp[a x], {x, 0, 2}], a]",
-        "SeriesData[x, 0, List[0, 0, 1, 0], 1, 5, 2]");
+        "SeriesData[x, 0, List[1], 3, 5, 2]");
 }
 
 /* Series expanded about a nonzero point: the other-variable identity still
@@ -1936,7 +1857,7 @@ static void test_series_same_var_power_rule_trims_phantom(void) {
      * x^1 slots from the shift are dropped). */
     assert_fullform(
         "D[Series[x^3, {x, 0, 6}], x]",
-        "SeriesData[x, 0, List[3, 0, 0, 0], 2, 6, 1]");
+        "SeriesData[x, 0, List[3], 2, 6, 1]");
     /* Integrate[Sin[x] series] = -Cos + const-0: lowest term is x^2. */
     assert_fullform(
         "Integrate[Series[Sin[x], {x, 0, 5}], x]",
@@ -1952,7 +1873,7 @@ static void test_series_integrate_laurent_and_residue(void) {
     /* 1/x^2 + 3 -> -1/x + 3 x + O[x]^4, full-length coefficient list. */
     assert_fullform(
         "Integrate[Series[1/x^2 + 3, {x, 0, 2}], x]",
-        "SeriesData[x, 0, List[-1, 0, 3, 0, 0], -1, 4, 1]");
+        "SeriesData[x, 0, List[-1, 0, 3], -1, 4, 1]");
     /* A deep Laurent tail with a real 1/x term: residue guard -> unevaluated. */
     assert_fullform(
         "Head[Integrate[Series[1/x^3 + 1/x + x, {x, 0, 4}], x]]",
@@ -2065,7 +1986,7 @@ static void test_series_power_series_exponent(void) {
     setup_full();
     assert_fullform(
         "Series[Exp[x], {x, 0, 3}]^Series[x, {x, 0, 3}]",
-        "SeriesData[x, 0, List[1, 0, 1, 0], 0, 4, 1]");
+        "SeriesData[x, 0, List[1, 0, 1], 0, 4, 1]");
 }
 
 /* Division composes Times[a, Power[b,-1]]; (x Exp[x])/(Exp[x]/x) = x^2. */
@@ -2073,7 +1994,7 @@ static void test_series_divide(void) {
     setup_full();
     assert_fullform(
         "Series[Exp[x]/x, {x, 0, 5}] / Series[x Exp[x], {x, 0, 4}]",
-        "SeriesData[x, 0, List[1, 0, 0, 0], -2, 2, 1]");
+        "SeriesData[x, 0, List[1], -2, 2, 1]");
 }
 
 /* A series variable whose OwnValue names another SYMBOL is resolved to it before
@@ -2125,7 +2046,7 @@ static void test_series_arguments_are_evaluated(void) {
     /* a named leading-term rule */
     assert_fullform(
         "Block[{r}, r = (x -> 0); Series[Sin[x] - x, r]]",
-        "SeriesData[x, 0, List[0, 0, 0, Rational[-1, 6], 0], 0, 5, 1]");
+        "SeriesData[x, 0, List[Rational[-1, 6]], 3, 5, 1]");
     /* Sequence splices into the argument list */
     assert_fullform(
         "Series[Exp[x], Sequence @@ {{x, 0, 2}}]",
@@ -2133,12 +2054,10 @@ static void test_series_arguments_are_evaluated(void) {
     /* a named list threads exactly like the literal list it stands for */
     assert_fullform(
         "Block[{l}, l = {Sin[x], Cos[x]}; Series[l, {x, 0, 2}]]",
-        "List[SeriesData[x, 0, List[0, 1, 0], 0, 3, 1], "
-        "SeriesData[x, 0, List[1, 0, Rational[-1, 2]], 0, 3, 1]]");
+        "List[SeriesData[x, 0, List[1], 1, 3, 1], SeriesData[x, 0, List[1, 0, Rational[-1, 2]], 0, 3, 1]]");
     assert_fullform(
         "Series[{Sin[x], Cos[x]}, {x, 0, 2}]",
-        "List[SeriesData[x, 0, List[0, 1, 0], 0, 3, 1], "
-        "SeriesData[x, 0, List[1, 0, Rational[-1, 2]], 0, 3, 1]]");
+        "List[SeriesData[x, 0, List[1], 1, 3, 1], SeriesData[x, 0, List[1, 0, Rational[-1, 2]], 0, 3, 1]]");
     /* a declined call echoes the evaluated argument, not the name */
     assert_fullform(
         "Block[{g}, g = Gamma[x]; Series[g, {x, Infinity, 3}]]",
@@ -2271,10 +2190,7 @@ static void test_series_stress_00(void) {
     assert_fullform("Series[ExpIntegralEi[x], {x, 0, 2}, Assumptions -> x > 0]",
         "SeriesData[x, 0, List[Plus[EulerGamma, Log[x]], 1, Rational[1, 4]], 0, 3, 1]");
     assert_fullform("Series[LogIntegral[x], {x, 0, 2}, Assumptions -> x < 0]",
-        "SeriesData[x, 0, List[Times[Complex[0, 1], Pi], Times[Power[Log[Times[-1, x]], -6], "
-        "Plus[120, Times[24, Log[Times[-1, x]]], Times[6, Power[Log[Times[-1, "
-        "x]], 2]], Times[2, Power[Log[Times[-1, x]], 3]], Power[Log[Times[-1, x]], 4], "
-        "Power[Log[Times[-1, x]], 5]]], 0], 0, 3, 1]");
+        "SeriesData[x, 0, List[Times[Complex[0, 1], Pi], Times[Power[Log[Times[-1, x]], -6], Plus[120, Times[24, Log[Times[-1, x]]], Times[6, Power[Log[Times[-1, x]], 2]], Times[2, Power[Log[Times[-1, x]], 3]], Power[Log[Times[-1, x]], 4], Power[Log[Times[-1, x]], 5]]]], 0, 3, 1]");
     assert_fullform("Series[CosIntegral[x], {x, 0, 4}, Assumptions -> x < 0]",
         "SeriesData[x, 0, List[Plus[EulerGamma, Log[Times[-1, x]]], 0, Rational[-1, 4], 0, Rational[1, 96]], 0, 5, 1]");
     assert_fullform("Series[CoshIntegral[x], {x, 0, 4}, Assumptions -> x < 0]",
@@ -2283,10 +2199,7 @@ static void test_series_stress_00(void) {
     assert_fullform("Assuming[x < 0, Series[ExpIntegralEi[x], {x, 0, 2}]]",
         "SeriesData[x, 0, List[Plus[EulerGamma, Log[Times[-1, x]]], 1, Rational[1, 4]], 0, 3, 1]");
     assert_fullform("Block[{$Assumptions = x < 0}, Series[LogIntegral[x], {x, 0, 2}]]",
-        "SeriesData[x, 0, List[Times[Complex[0, 1], Pi], Times[Power[Log[Times[-1, x]], -6], "
-        "Plus[120, Times[24, Log[Times[-1, x]]], Times[6, Power[Log[Times[-1, "
-        "x]], 2]], Times[2, Power[Log[Times[-1, x]], 3]], Power[Log[Times[-1, x]], 4], "
-        "Power[Log[Times[-1, x]], 5]]], 0], 0, 3, 1]");
+        "SeriesData[x, 0, List[Times[Complex[0, 1], Pi], Times[Power[Log[Times[-1, x]], -6], Plus[120, Times[24, Log[Times[-1, x]]], Times[6, Power[Log[Times[-1, x]], 2]], Times[2, Power[Log[Times[-1, x]], 3]], Power[Log[Times[-1, x]], 4], Power[Log[Times[-1, x]], 5]]]], 0, 3, 1]");
     assert_fullform("Series[ExpIntegralEi[x], {x, 0, 2}, Assumptions -> Element[x, Reals] && x < 0]",
         "SeriesData[x, 0, List[Plus[EulerGamma, Log[Times[-1, x]]], 1, Rational[1, 4]], 0, 3, 1]");
     assert_fullform("Assuming[x < 0, Series[CosIntegral[x], {x, 0, 4}]]",
@@ -2301,35 +2214,34 @@ static void test_series_stress_00(void) {
 static void test_series_stress_01(void) {
     setup_full();
     assert_fullform("Series[Abs[x], {x, 0, 3}, Assumptions -> x > 0]",
-        "SeriesData[x, 0, List[0, 1, 0, 0], 0, 4, 1]");
+        "SeriesData[x, 0, List[1], 1, 4, 1]");
     assert_fullform("Series[Abs[x], {x, 0, 3}, Assumptions -> x < 0]",
-        "SeriesData[x, 0, List[0, -1, 0, 0], 0, 4, 1]");
+        "SeriesData[x, 0, List[-1], 1, 4, 1]");
     assert_fullform("Series[Sign[x], {x, 0, 3}, Assumptions -> x > 0]",
-        "SeriesData[x, 0, List[1, 0, 0, 0], 0, 4, 1]");
+        "SeriesData[x, 0, List[1], 0, 4, 1]");
     assert_fullform("Series[Sign[x], {x, 0, 3}, Assumptions -> x < 0]",
-        "SeriesData[x, 0, List[-1, 0, 0, 0], 0, 4, 1]");
+        "SeriesData[x, 0, List[-1], 0, 4, 1]");
     assert_fullform("Series[UnitStep[x], {x, 0, 2}, Assumptions -> x > 0]",
-        "SeriesData[x, 0, List[1, 0, 0], 0, 3, 1]");
+        "SeriesData[x, 0, List[1], 0, 3, 1]");
     assert_fullform("Series[UnitStep[x], {x, 0, 2}, Assumptions -> x < 0]",
-        "SeriesData[x, 0, List[0, 0, 0], 0, 3, 1]");
+        "SeriesData[x, 0, List[], 3, 3, 1]");
     assert_fullform("Series[Conjugate[x], {x, 0, 2}, Assumptions -> Element[x, Reals]]",
-        "SeriesData[x, 0, List[0, 1, 0], 0, 3, 1]");
+        "SeriesData[x, 0, List[1], 1, 3, 1]");
     assert_fullform("Series[x Abs[x], {x, 0, 3}, Assumptions -> x > 0]",
-        "SeriesData[x, 0, List[0, 0, 1, 0], 0, 4, 1]");
+        "SeriesData[x, 0, List[1], 2, 4, 1]");
     assert_fullform("Series[Abs[x]^3, {x, 0, 4}, Assumptions -> x > 0]",
-        "SeriesData[x, 0, List[0, 0, 0, 1, 0], 0, 5, 1]");
+        "SeriesData[x, 0, List[1], 3, 5, 1]");
     assert_fullform("Series[Sign[x] x^2, {x, 0, 3}, Assumptions -> x > 0]",
-        "SeriesData[x, 0, List[0, 0, 1, 0], 0, 4, 1]");
+        "SeriesData[x, 0, List[1], 2, 4, 1]");
     assert_fullform("Series[Conjugate[x], {x, 0, 2}, Assumptions -> x > 0]",
-        "SeriesData[x, 0, List[0, 1, 0], 0, 3, 1]");
+        "SeriesData[x, 0, List[1], 1, 3, 1]");
     assert_fullform("Assuming[x > 0, Series[Abs[x], {x, 0, 3}]]",
-        "SeriesData[x, 0, List[0, 1, 0, 0], 0, 4, 1]");
+        "SeriesData[x, 0, List[1], 1, 4, 1]");
     assert_fullform("Series[UnitStep[x], {x, 0, 2}, Assumptions -> Element[x, Reals] && x > 0]",
-        "SeriesData[x, 0, List[1, 0, 0], 0, 3, 1]");
+        "SeriesData[x, 0, List[1], 0, 3, 1]");
     /* regression: with no assumption Abs[x] stays a symbolic Derivative Taylor row. */
     assert_fullform("Series[Abs[x], {x, 0, 3}]",
-        "SeriesData[x, 0, List[0, Derivative[1][Abs][0], Times[Rational[1, 2], Derivative[2][Abs][0]], "
-        "Times[Rational[1, 6], Derivative[3][Abs][0]]], 0, 4, 1]");
+        "SeriesData[x, 0, List[Derivative[1][Abs][0], Times[Rational[1, 2], Derivative[2][Abs][0]], Times[Rational[1, 6], Derivative[3][Abs][0]]], 1, 4, 1]");
 }
 
 /* Cat 2b -- more non-analytic-of-x shapes: scaled argument, ratios that cancel
@@ -2337,23 +2249,23 @@ static void test_series_stress_01(void) {
 static void test_series_stress_02(void) {
     setup_full();
     assert_fullform("Series[Abs[2 x], {x, 0, 3}, Assumptions -> x > 0]",
-        "SeriesData[x, 0, List[0, 2, 0, 0], 0, 4, 1]");
+        "SeriesData[x, 0, List[2], 1, 4, 1]");
     assert_fullform("Series[Abs[x]/x, {x, 0, 2}, Assumptions -> x > 0]",
-        "SeriesData[x, 0, List[0, 1, 0, 0], -1, 3, 1]");
+        "SeriesData[x, 0, List[1], 0, 3, 1]");
     assert_fullform("Series[x/Abs[x], {x, 0, 2}, Assumptions -> x < 0]",
-        "SeriesData[x, 0, List[0, -1, 0, 0], -1, 3, 1]");
+        "SeriesData[x, 0, List[-1], 0, 3, 1]");
     assert_fullform("Series[Abs[x] + x, {x, 0, 2}, Assumptions -> x < 0]",
-        "SeriesData[x, 0, List[0, 0, 0], 0, 3, 1]");
+        "SeriesData[x, 0, List[], 3, 3, 1]");
     assert_fullform("Series[Sqrt[x^2], {x, 0, 3}, Assumptions -> x < 0]",
-        "SeriesData[x, 0, List[0, -1, 0, 0], 0, 4, 1]");
+        "SeriesData[x, 0, List[-1], 1, 4, 1]");
     assert_fullform("Series[UnitStep[x] Cos[x], {x, 0, 2}, Assumptions -> x > 0]",
         "SeriesData[x, 0, List[1, 0, Rational[-1, 2]], 0, 3, 1]");
     assert_fullform("Series[Sign[x] Exp[x], {x, 0, 2}, Assumptions -> x < 0]",
         "SeriesData[x, 0, List[-1, -1, Rational[-1, 2]], 0, 3, 1]");
     assert_fullform("Series[Conjugate[x]^2, {x, 0, 3}, Assumptions -> Element[x, Reals]]",
-        "SeriesData[x, 0, List[0, 0, 1, 0], 0, 4, 1]");
+        "SeriesData[x, 0, List[1], 2, 4, 1]");
     assert_fullform("Series[Abs[a x], {x, 0, 2}, Assumptions -> a > 0 && x > 0]",
-        "SeriesData[x, 0, List[0, a, 0], 0, 3, 1]");
+        "SeriesData[x, 0, List[a], 1, 3, 1]");
 }
 
 /* Cat 3 -- parametric radical leading/coefficient: Sqrt[a^2] -> a for a > 0,
@@ -2413,28 +2325,28 @@ static void test_series_stress_04(void) {
     assert_fullform("Series[1/(1 - Abs[a] x), {x, 0, 2}, Assumptions -> a < 0]",
         "SeriesData[x, 0, List[1, Times[-1, a], Power[a, 2]], 0, 3, 1]");
     assert_fullform("Series[Log[1 + Sqrt[a^2] x], {x, 0, 2}, Assumptions -> a > 0]",
-        "SeriesData[x, 0, List[0, a, Times[Rational[-1, 2], Power[a, 2]]], 0, 3, 1]");
+        "SeriesData[x, 0, List[a, Times[Rational[-1, 2], Power[a, 2]]], 1, 3, 1]");
     assert_fullform("Series[Abs[a] Cos[x], {x, 0, 2}, Assumptions -> a > 0]",
         "SeriesData[x, 0, List[a, 0, Times[Rational[-1, 2], a]], 0, 3, 1]");
     assert_fullform("Series[Sin[Abs[a] x], {x, 0, 3}, Assumptions -> a > 0]",
-        "SeriesData[x, 0, List[0, a, 0, Times[Rational[-1, 6], Power[a, 3]]], 0, 4, 1]");
+        "SeriesData[x, 0, List[a, 0, Times[Rational[-1, 6], Power[a, 3]]], 1, 4, 1]");
     /* regression: no assumption keeps Abs[a] in the coefficients. */
     assert_fullform("Series[Exp[Abs[a] x], {x, 0, 2}]",
         "SeriesData[x, 0, List[1, Abs[a], Times[Rational[1, 2], Power[Abs[a], 2]]], 0, 3, 1]");
     assert_fullform("Series[Cos[Abs[a] x], {x, 0, 4}, Assumptions -> a > 0]",
         "SeriesData[x, 0, List[1, 0, Times[Rational[-1, 2], Power[a, 2]], 0, Times[Rational[1, 24], Power[a, 4]]], 0, 5, 1]");
     assert_fullform("Series[Abs[a]^2 x, {x, 0, 1}, Assumptions -> a > 0]",
-        "SeriesData[x, 0, List[0, Power[a, 2]], 0, 2, 1]");
+        "SeriesData[x, 0, List[Power[a, 2]], 1, 2, 1]");
     assert_fullform("Series[1/(1 + Abs[a] x), {x, 0, 2}, Assumptions -> a > 0]",
         "SeriesData[x, 0, List[1, Times[-1, a], Power[a, 2]], 0, 3, 1]");
     assert_fullform("Series[Sqrt[1 + Abs[a] x], {x, 0, 2}, Assumptions -> a > 0]",
         "SeriesData[x, 0, List[1, Times[Rational[1, 2], a], Times[Rational[-1, 8], Power[a, 2]]], 0, 3, 1]");
     assert_fullform("Series[Sinh[Abs[a] x], {x, 0, 3}, Assumptions -> a > 0]",
-        "SeriesData[x, 0, List[0, a, 0, Times[Rational[1, 6], Power[a, 3]]], 0, 4, 1]");
+        "SeriesData[x, 0, List[a, 0, Times[Rational[1, 6], Power[a, 3]]], 1, 4, 1]");
     assert_fullform("Series[Cosh[Abs[a] x], {x, 0, 2}, Assumptions -> a > 0]",
         "SeriesData[x, 0, List[1, 0, Times[Rational[1, 2], Power[a, 2]]], 0, 3, 1]");
     assert_fullform("Series[ArcTan[Abs[a] x], {x, 0, 3}, Assumptions -> a > 0]",
-        "SeriesData[x, 0, List[0, a, 0, Times[Rational[-1, 3], Power[a, 3]]], 0, 4, 1]");
+        "SeriesData[x, 0, List[a, 0, Times[Rational[-1, 3], Power[a, 3]]], 1, 4, 1]");
     assert_fullform("Series[Exp[-Abs[a] x], {x, 0, 2}, Assumptions -> a > 0]",
         "SeriesData[x, 0, List[1, Times[-1, a], Times[Rational[1, 2], Power[a, 2]]], 0, 3, 1]");
     assert_fullform("Series[Sqrt[Abs[a] + x], {x, 0, 1}, Assumptions -> a > 0]",
@@ -2476,7 +2388,7 @@ static void test_series_stress_06(void) {
     assert_fullform("Series[Cos[n Pi] + x, {x, 0, 1}]",
         "SeriesData[x, 0, List[Cos[Times[n, Pi]], 1], 0, 2, 1]");
     assert_fullform("Series[Sin[n Pi] + x, {x, 0, 1}, Assumptions -> Element[n, Integers]]",
-        "SeriesData[x, 0, List[0, 1], 0, 2, 1]");
+        "SeriesData[x, 0, List[1], 1, 2, 1]");
     assert_fullform("Series[Cos[n Pi]^2 + x, {x, 0, 1}, Assumptions -> Element[n, Integers]]",
         "SeriesData[x, 0, List[1, 1], 0, 2, 1]");
 }
@@ -2494,13 +2406,13 @@ static void test_series_stress_07(void) {
     assert_fullform("Assuming[a < 0, Series[Sqrt[a^2 + x], {x, 0, 1}, Assumptions -> a > 0]]",
         "SeriesData[x, 0, List[a, Times[Rational[1, 2], Power[a, -1]]], 0, 2, 1]");
     assert_fullform("Assuming[Element[x, Reals], Series[Conjugate[x], {x, 0, 2}]]",
-        "SeriesData[x, 0, List[0, 1, 0], 0, 3, 1]");
+        "SeriesData[x, 0, List[1], 1, 3, 1]");
     assert_fullform("Assuming[a > 0, Series[Abs[a] Cos[x], {x, 0, 2}]]",
         "SeriesData[x, 0, List[a, 0, Times[Rational[-1, 2], a]], 0, 3, 1]");
     assert_fullform("Assuming[a > 0, Series[Log[a^2 + x], {x, 0, 2}]]",
         "SeriesData[x, 0, List[Times[2, Log[a]], Power[a, -2], Times[Rational[-1, 2], Power[a, -4]]], 0, 3, 1]");
     assert_fullform("Block[{$Assumptions = x < 0}, Series[Abs[x], {x, 0, 2}]]",
-        "SeriesData[x, 0, List[0, -1, 0], 0, 3, 1]");
+        "SeriesData[x, 0, List[-1], 1, 3, 1]");
     assert_fullform("Assuming[a < 0, Series[Exp[Abs[a] x], {x, 0, 2}]]",
         "SeriesData[x, 0, List[1, Times[-1, a], Times[Rational[1, 2], Power[a, 2]]], 0, 3, 1]");
     assert_fullform("Assuming[Element[n, Integers], Series[Cos[n Pi] + x, {x, 0, 1}]]",
@@ -2510,7 +2422,7 @@ static void test_series_stress_07(void) {
     assert_fullform("Block[{$Assumptions = a > 0}, Series[Log[a^2 + x], {x, 0, 1}]]",
         "SeriesData[x, 0, List[Times[2, Log[a]], Power[a, -2]], 0, 2, 1]");
     assert_fullform("Assuming[x > 0, Series[Sign[x] x, {x, 0, 2}]]",
-        "SeriesData[x, 0, List[0, 1, 0], 0, 3, 1]");
+        "SeriesData[x, 0, List[1], 1, 3, 1]");
     assert_fullform("Assuming[a > 0, Series[Sqrt[a^2 + x^2], {x, 0, 2}]]",
         "SeriesData[x, 0, List[a, 0, Times[Rational[1, 2], Power[a, -1]]], 0, 3, 1]");
     assert_fullform("Assuming[Element[a, Reals], Series[Sqrt[a^2 + x], {x, 0, 1}]]",
@@ -2543,7 +2455,7 @@ static void test_series_stress_08(void) {
     assert_fullform("Series[Log[a^2 + x], {x, 0, 2}, Assumptions -> x > 0]",
         "SeriesData[x, 0, List[Log[Power[a, 2]], Power[a, -2], Times[Rational[-1, 2], Power[a, -4]]], 0, 3, 1]");
     assert_fullform("Series[Cos[x], {x, 0, 5}]",
-        "SeriesData[x, 0, List[1, 0, Rational[-1, 2], 0, Rational[1, 24], 0], 0, 6, 1]");
+        "SeriesData[x, 0, List[1, 0, Rational[-1, 2], 0, Rational[1, 24]], 0, 6, 1]");
     assert_fullform("Series[Abs[a] + x, {x, 0, 1}]",
         "SeriesData[x, 0, List[Abs[a], 1], 0, 2, 1]");
     /* Complexes: a could be complex, so Sqrt[a^2] must NOT collapse to a. */
@@ -2551,11 +2463,11 @@ static void test_series_stress_08(void) {
         "SeriesData[x, 0, List[Power[Power[a, 2], Rational[1, 2]], "
         "Times[Rational[1, 2], Power[a, -2], Power[Power[a, 2], Rational[1, 2]]]], 0, 2, 1]");
     assert_fullform("Series[Log[1 + x], {x, 0, 4}]",
-        "SeriesData[x, 0, List[0, 1, Rational[-1, 2], Rational[1, 3], Rational[-1, 4]], 0, 5, 1]");
+        "SeriesData[x, 0, List[1, Rational[-1, 2], Rational[1, 3], Rational[-1, 4]], 1, 5, 1]");
     assert_fullform("Series[Tan[x], {x, 0, 5}]",
-        "SeriesData[x, 0, List[0, 1, 0, Rational[1, 3], 0, Rational[2, 15]], 0, 6, 1]");
+        "SeriesData[x, 0, List[1, 0, Rational[1, 3], 0, Rational[2, 15]], 1, 6, 1]");
     assert_fullform("Series[Sinh[x], {x, 0, 4}]",
-        "SeriesData[x, 0, List[0, 1, 0, Rational[1, 6], 0], 0, 5, 1]");
+        "SeriesData[x, 0, List[1, 0, Rational[1, 6]], 1, 5, 1]");
     assert_fullform("Series[Sqrt[a^2 + x], {x, 0, 1}, Assumptions -> c < 0]",
         "SeriesData[x, 0, List[Power[Power[a, 2], Rational[1, 2]], "
         "Times[Rational[1, 2], Power[a, -2], Power[Power[a, 2], Rational[1, 2]]]], 0, 2, 1]");
@@ -2569,9 +2481,9 @@ static void test_series_stress_09(void) {
     assert_fullform("Series[Sqrt[a^2] + x + y, {x, 0, 1}, {y, 0, 1}, Assumptions -> a > 0]",
         "SeriesData[x, 0, List[SeriesData[y, 0, List[a, 1], 0, 2, 1], 1], 0, 2, 1]");
     assert_fullform("Series[Sqrt[a^2]*x + y, {x, 0, 1}, {y, 0, 1}, Assumptions -> a > 0]",
-        "SeriesData[x, 0, List[SeriesData[y, 0, List[0, 1], 0, 2, 1], a], 0, 2, 1]");
+        "SeriesData[x, 0, List[SeriesData[y, 0, List[1], 1, 2, 1], a], 0, 2, 1]");
     assert_fullform("Series[Sqrt[(x - a)^2], {x, 0, 2}, Assumptions -> a > 0]",
-        "SeriesData[x, 0, List[a, -1, 0], 0, 3, 1]");
+        "SeriesData[x, 0, List[a, -1], 0, 3, 1]");
 }
 
 /* Deferred (documented; NOT asserted):
@@ -2890,13 +2802,61 @@ static void test_series_compose_substitution(void) {
 #undef SAMEQ
 }
 
+#define SAMEQ(in, ref) assert_eval_eq("(" in ") === " ref, "True", 0)
+
+/* The canonical SeriesData form (the reference's): coefficients past the
+ * O-term dropped, trailing and leading zeros dropped (nmin advanced), an empty
+ * series has nmin == nmax.  Series output is canonical too, so SameQ against a
+ * literal holds and the O-term of a power reads the true leading exponent. */
+static void test_series_canonical_form(void) {
+    setup_full();
+    SAMEQ("Series[Sin[x], {x, 0, 5}]", "SeriesData[x, 0, {1, 0, -1/6, 0, 1/120}, 1, 6, 1]");
+    assert_eval_eq("InputForm[SeriesData[x, 0, {0, 0, 1, 2}, 0, 5, 1]]",
+                   "SeriesData[x, 0, {1, 2}, 2, 5, 1]", 0);
+    assert_eval_eq("InputForm[SeriesData[x, 0, {1, 2, 0, 0}, 0, 5, 1]]",
+                   "SeriesData[x, 0, {1, 2}, 0, 5, 1]", 0);
+    assert_eval_eq("InputForm[SeriesData[x, 0, {0, 0}, 0, 5, 1]]", "SeriesData[x, 0, {}, 5, 5, 1]", 0);
+    assert_eval_eq("InputForm[SeriesData[x, 0, {1, 2, 3, 4, 5, 6, 7}, 0, 3, 1]]",
+                   "SeriesData[x, 0, {1, 2, 3}, 0, 3, 1]", 0);
+    assert_eval_eq("InputForm[SeriesData[x, 0, {0, 2}, 0, 4, 2]]", "SeriesData[x, 0, {2}, 1, 4, 2]", 0);
+    assert_eval_eq("InputForm[SeriesData[x, 0, {1, 0, 2}, 0, 6, 2]]",
+                   "SeriesData[x, 0, {1, 0, 2}, 0, 6, 2]", 0);
+    assert_eval_eq("InputForm[SeriesData[x, 0, {0., 1., 0.}, 0, 3, 1]]",
+                   "SeriesData[x, 0, {1.0}, 1, 3, 1]", 0);
+    assert_eval_eq("InputForm[SeriesData[x, 0, {1, 2}, 3, 2, 1]]", "SeriesData[x, 0, {}, 2, 2, 1]", 0);
+    /* The O-term of a power follows the true leading exponent. */
+    SAMEQ("Series[Sin[x], {x, 0, 5}]^2", "SeriesData[x, 0, {1, 0, -1/3, 0, 2/45}, 2, 7, 1]");
+    SAMEQ("Series[Sqrt[x] + x, {x, 0, 3}]^2", "SeriesData[x, 0, {1, 2, 1}, 2, 8, 2]");
+    SAMEQ("Series[Sin[x], {x, 0, 5}] - x", "SeriesData[x, 0, {-1/6, 0, 1/120}, 3, 6, 1]");
+    SAMEQ("Series[Sin[x], {x, 0, 5}] - Series[Sin[x], {x, 0, 5}]", "SeriesData[x, 0, {}, 6, 6, 1]");
+    SAMEQ("Series[Exp[x], {x, 0, 4}] Series[Exp[-x], {x, 0, 4}]", "SeriesData[x, 0, {1}, 0, 5, 1]");
+    SAMEQ("Series[Sin[x], {x, 0, 5}] Series[1/x^2, {x, 0, 3}]",
+          "SeriesData[x, 0, {1, 0, -1/6, 0, 1/120}, -1, 4, 1]");
+    SAMEQ("Series[1/x, {x, 0, 3}] + Series[Sqrt[x], {x, 0, 3}]", "SeriesData[x, 0, {1, 0, 0, 1}, -2, 7, 2]");
+    SAMEQ("D[Series[Sin[a x], {x, 0, 5}], a]", "SeriesData[x, 0, {1, 0, -1/2*a^2, 0, a^4/24}, 1, 6, 1]");
+    SAMEQ("Integrate[Series[Sqrt[x], {x, 0, 3}], x]", "SeriesData[x, 0, {2/3}, 3, 9, 2]");
+    SAMEQ("Series[Series[Sin[x], {x, 0, 5}], {x, 0, 3}]", "SeriesData[x, 0, {1, 0, -1/6}, 1, 4, 1]");
+    SAMEQ("Series[Sin[x] Cos[y], {x, 0, 2}, {y, 0, 2}]",
+          "SeriesData[x, 0, {SeriesData[y, 0, {1, 0, -1/2}, 0, 3, 1]}, 1, 3, 1]");
+    /* A series at a number: the leading behaviour at the point, the sum of the
+     * coefficients at distance 1, Indeterminate (SeriesData::ssdn) elsewhere. */
+    assert_eval_eq("Series[Sin[x], {x, 0, 5}] /. x -> 0", "0", 0);
+    assert_eval_eq("Series[Sin[x], {x, 0, 5}] /. x -> 1", "101/120", 0);
+    assert_eval_eq("Quiet[Series[Sin[x], {x, 0, 5}] /. x -> 2]", "Indeterminate", 0);
+    assert_eval_eq("Check[Series[Sin[x], {x, 0, 5}] /. x -> 2, fail]", "fail", 0);
+    assert_eval_eq("Integrate[Series[Cos[x], {x, 0, 5}], {x, 0, 1}]", "101/120", 0);
+    assert_eval_eq("Limit[Series[Sin[x]/x, {x, 0, 5}], x -> 0]", "1", 0);
+}
+
+#undef SAMEQ
+
 /* Products and powers of SeriesData with machine-real coefficients run in
  * doubles (so_mul_machine); the coefficients must equal the generic loop's,
  * which multiplies and adds in the same order: compare against the
  * coefficients of the explicit convolution and Normal-based powers. */
 static void test_series_machine_product(void) {
     assert_eval_eq("lsS = Series[Exp[0.3 z] - 1., {z, 0, 12}]; lsC = CoefficientList[Normal[lsS], z]; "
-                   "Max[Abs[CoefficientList[Normal[lsS^5], z] - "
+                   "Max[Abs[Take[CoefficientList[Normal[lsS^5], z], 13] - "
                    "Take[CoefficientList[Expand[Normal[lsS]^5], z], 13]]] < 10^-15", "True", 0);
     assert_eval_eq("Head[Series[Exp[0.3 z], {z, 0, 6}]^3]", "SeriesData", 0);
     assert_eval_eq("Series[1.5 + 0.5 z, {z, 0, 2}]^2", "2.25 + 1.5 z + 0.25 z^2 + O[z]^3", 0);
@@ -2910,38 +2870,39 @@ static void test_series_machine_product(void) {
 static void test_series_inexact_numeric(void) {
     /* correctly rounded: (Log 2)^3 = 0.33302465198892947971..., the exact
      * round trip's N gave 0.33302465198892944 */
-    assert_eval_eq("ToString[Series[N[Sqrt[2]^(z + 2) - 2]^3, {z, 0, 5}][[3, 4]], InputForm] == "
+    assert_eval_eq("ToString[Series[N[Sqrt[2]^(z + 2) - 2]^3, {z, 0, 5}][[3, 1]], InputForm] == "
                    "\"0.3330246519889295\"", "True", 0);
     assert_eval_eq("ToString[Series[2.^x, {x, 1, 3}][[3, 3]], InputForm] == \"0.48045301391820144\"",
                    "True", 0);
-    /* the Schroeder-matrix power: Log[2]^30 at z^30, leading zeros kept as 0. */
+    /* the Schroeder-matrix power: Log[2]^30 at z^30, the only coefficient
+     * (SeriesData drops the leading zeros: nmin is 30). */
     assert_eval_eq("snS = Series[N[Sqrt[2]^(z + 2) - 2]^30, {z, 0, 30}]; "
-                   "{Length[snS[[3]]], snS[[3, 1]], Abs[snS[[3, 31]]/Log[2.]^30 - 1] < 10^-14}",
-                   "{31, 0.0, True}", 0);
+                   "{Length[snS[[3]]], snS[[4]], Abs[snS[[3, 1]]/Log[2.]^30 - 1] < 10^-14}",
+                   "{1, 30, True}", 0);
     /* 60-digit input stays at 60 digits; small powers cancel in Miller's
      * recurrence and are recomputed by convolution */
     assert_eval_eq("snW = Series[N[Sqrt[2]^(z + 2) - 2, 60]^2, {z, 0, 110}]; "
-                   "{Precision[snW[[3, 3]]], Abs[snW[[3, 111]] - SeriesCoefficient[Series[(Sqrt[2]^(z + 2) - 2)^2, {z, 0, 110}], 110]] < 10^-250}",
+                   "{Precision[snW[[3, 3]]], Abs[snW[[3, 109]] - SeriesCoefficient[Series[(Sqrt[2]^(z + 2) - 2)^2, {z, 0, 110}], 110]] < 10^-250}",
                    "{60.0, True}", 0);
-    /* an arbitrary-precision zero carries the round trip's guard accuracy (its
-     * exact zero numericalised inside the series), not a bare N[0, 30]: with
-     * accuracy 30 the hd20.9 Schroeder solve kept 49 of 60 digits */
+    /* the arbitrary-precision zeros of the round trip are dropped by SeriesData,
+     * as the reference drops 0``n: the series starts at x^2, 30 digits */
     assert_eval_eq("snZ = Series[N[x^2 Exp[x], 30], {x, 0, 4}]; "
-                   "{Accuracy[snZ[[3, 1]]] > 45, Precision[snZ[[3, 3]]]}", "{True, 30.0}", 0);
-    /* the format of the round trip: full list, nmin 0, zeros numericalised */
+                   "{snZ[[4]], Precision[snZ[[3, 1]]]}", "{2, 30.0}", 0);
+    /* the format of the round trip: zero coefficients numericalised, leading and
+     * trailing ones dropped by SeriesData (as in the reference) */
     assert_eval_eq("InputForm[Series[Sin[0.5 x] Cos[x], {x, 0, 4}]]",
-                   "SeriesData[x, 0, {0.0, 0.5, 0.0, -0.2708333333333333, 0.0}, 0, 5, 1]", 0);
+                   "SeriesData[x, 0, {0.5, 0.0, -0.2708333333333333}, 1, 5, 1]", 0);
     assert_eval_eq("InputForm[Series[Exp[x], {x, 0.5, 2}]]",
                    "SeriesData[x, 0.5, {1.6487212707001282, 1.6487212707001282, 0.8243606353500641}, 0, 3, 1]", 0);
     /* a cancellation to zero is an exact-path zero, not rounding noise */
     assert_eval_eq("InputForm[Series[Cos[x]^2 + Sin[x]^2 - 1., {x, 0, 3}]]",
-                   "SeriesData[x, 0, {0.0, 0.0, 0.0, 0.0}, 0, 4, 1]", 0);
+                   "SeriesData[x, 0, {}, 4, 4, 1]", 0);
     assert_eval_eq("InputForm[Series[(1. + x)^0.5, {x, 0, 3}]]",
                    "SeriesData[x, 0, {1.0, 0.5, -0.125, 0.0625}, 0, 4, 1]", 0);
     /* poles, branch points, symbolic and complex constants keep the exact path */
     assert_eval_eq("InputForm[Series[1/Sin[0.5 x], {x, 0, 1}]]",
                    "SeriesData[x, 0, {2.0, 0.0, 0.08333333333333333}, -1, 2, 1]", 0);
-    assert_eval_eq("InputForm[Series[a x + 1., {x, 0, 2}]]", "SeriesData[x, 0, {1.0, a, 0.0}, 0, 3, 1]", 0);
+    assert_eval_eq("InputForm[Series[a x + 1., {x, 0, 2}]]", "SeriesData[x, 0, {1.0, a}, 0, 3, 1]", 0);
     assert_eval_eq("InputForm[Series[Exp[2. I x], {x, 0, 2}]]",
                    "SeriesData[x, 0, {1.0, 0.0 + 2.0*I, -2.0}, 0, 3, 1]", 0);
 }
@@ -2952,13 +2913,13 @@ static void test_series_monomial_compose(void) {
     assert_eval_eq("InputForm[Series[Exp[z/3], {z, 0, 6}]]",
                    "SeriesData[z, 0, {1, 1/3, 1/18, 1/162, 1/1944, 1/29160, 1/524880}, 0, 7, 1]", 0);
     assert_eval_eq("InputForm[Series[Cos[2 z^2], {z, 0, 10}]]",
-                   "SeriesData[z, 0, {1, 0, 0, 0, -2, 0, 0, 0, 2/3, 0, 0}, 0, 11, 1]", 0);
+                   "SeriesData[z, 0, {1, 0, 0, 0, -2, 0, 0, 0, 2/3}, 0, 11, 1]", 0);
     assert_eval_eq("InputForm[Series[Sinh[-3 z], {z, 0, 7}]]",
-                   "SeriesData[z, 0, {0, -3, 0, -9/2, 0, -81/40, 0, -243/560}, 0, 8, 1]", 0);
+                   "SeriesData[z, 0, {-3, 0, -9/2, 0, -81/40, 0, -243/560}, 1, 8, 1]", 0);
     assert_eval_eq("InputForm[Series[Log[1 + z^3/2], {z, 0, 10}]]",
-                   "SeriesData[z, 0, {0, 0, 0, 1/2, 0, 0, -1/8, 0, 0, 1/24, 0}, 0, 11, 1]", 0);
+                   "SeriesData[z, 0, {1/2, 0, 0, -1/8, 0, 0, 1/24}, 3, 11, 1]", 0);
     assert_eval_eq("InputForm[Series[(2 Sin[z])^5, {z, 0, 12}]]",
-                   "SeriesData[z, 0, {0, 0, 0, 0, 0, 32, 0, -80/3, 0, 92/9, 0, -454/189, 0}, 0, 13, 1]", 0);
+                   "SeriesData[z, 0, {32, 0, -80/3, 0, 92/9, 0, -454/189}, 5, 13, 1]", 0);
 }
 
 int main(void) {
@@ -3155,6 +3116,7 @@ int main(void) {
     TEST(test_series_special_compositions);
     TEST(test_series_outer_taylor_puiseux);
     TEST(test_series_compose_substitution);
+    TEST(test_series_canonical_form);
 
     printf("All series tests passed.\n");
     return 0;

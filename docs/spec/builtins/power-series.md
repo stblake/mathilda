@@ -42,6 +42,21 @@ missing trailing coefficients are zero, so
   without the subtraction.
 - `InputForm[...]` switches to the literal `SeriesData[x, x0, {...},
   nmin, nmax, den]` form, which round-trips through the parser.
+- **Canonical form** (the reference's): coefficients at or past the O-term are
+  dropped, trailing zero coefficients are dropped, leading ones advance `nmin`,
+  and a series with no coefficient has `nmin == nmax`
+  (`SeriesData[x, 0, {0, 0, 1, 2}, 0, 5, 1]` is `SeriesData[x, 0, {1, 2}, 2, 5, 1]`,
+  `SeriesData[x, 0, {0, 0}, 0, 5, 1]` is `SeriesData[x, 0, {}, 5, 5, 1]`). Only
+  numeric zeros are dropped (`0`, `0.`, `0``45`); `den` is never reduced.
+  `Series` and the series arithmetic return the same form, so
+  `Series[Sin[x], {x, 0, 5}] === SeriesData[x, 0, {1, 0, -1/6, 0, 1/120}, 1, 6, 1]`
+  and the O-term of a product or power reads the true leading exponent
+  (`Series[Sin[x], {x, 0, 5}]^2` is known to `O[x]^7`).
+- **A series at a number** (what `/. x -> 2` makes) has a value only where the
+  truncation does not matter, as in the reference: at the expansion point the
+  leading behaviour (0, `a0`, or `Infinity`), at distance 1 the sum of the
+  coefficients (so `Integrate[Series[Cos[x], {x, 0, 5}], {x, 0, 1}]` is
+  `101/120`); anywhere else `SeriesData::ssdn` and `Indeterminate`.
 - `FullForm[...]` shows the raw tree structure.
 - `N[SeriesData[...]]` numericalises the variable, the point and the
   coefficients and leaves `nmin`, `nmax` and `den` exact, as the reference
@@ -97,13 +112,10 @@ Out[5]= Sqrt[x] + 2 x + 3 x^(3/2) + O[x]^(7/2)
   case.
 - **With respect to a different variable** (when the expansion point `x0` is
   free of that variable), `D`/`Integrate` thread into the coefficients and keep
-  the powers of `(x - x0)` unchanged. This branch introduces no exponent shift,
-  so a coefficient that becomes zero (e.g. the `a`-derivative of an
-  `a`-independent term) is a **genuine** zero coefficient and is retained —
-  `nmin` is not raised — exactly as `Series` keeps genuine leading zeros. This
-  makes `D[Series[f, {x, x0, n}], a]` equal `Series[D[f, a], {x, x0, n}]`.
-  (Only the same-variable power rule above trims a leading zero, because its
-  exponent shift opens a phantom boundary slot.)
+  the powers of `(x - x0)` unchanged. A coefficient that becomes zero (e.g. the
+  `a`-derivative of an `a`-independent term) is dropped at either end by the
+  canonical form, as `Series` drops it, so `D[Series[f, {x, x0, n}], a]` equals
+  `Series[D[f, a], {x, x0, n}]`.
 
 ```mathematica
 In[1]:= Integrate[Series[Exp[x], {x, 0, 8}], x]

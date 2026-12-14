@@ -4679,14 +4679,10 @@ static Expr* series_differentiate_impl(Expr* sd, Expr* var) {
 
     /* Differentiating with respect to a variable other than the series
      * variable: thread D into the coefficients (powers unchanged). Only valid
-     * when the expansion point does not itself depend on var. Do NOT trim
-     * leading zeros here: this branch introduces no exponent shift, so a zero
-     * coefficient is genuine (e.g. D of a constant coefficient is a real,
-     * zero x^k term). Keeping it preserves the identity D[Series[f], a] ==
-     * Series[D[f, a]] -- Series itself pins nmin to the expansion base and
-     * keeps genuine leading zeros -- and mirrors the Integrate branch below,
-     * which likewise does not trim. (The power-rule branch further down DOES
-     * trim, because its exponent shift creates a phantom boundary slot.) */
+     * when the expansion point does not itself depend on var. No trimming
+     * here: the SeriesData evaluator drops a coefficient that became zero at
+     * either end (the canonical form, builtin_seriesdata), exactly as it does
+     * for Series[D[f, a]], so D[Series[f], a] == Series[D[f, a]] holds. */
     if (!expr_eq(s->x, var)) {
         if (!expr_free_of(s->x0, var)) { so_free(s); return NULL; }
         SeriesObj* r = so_alloc(s->x, s->x0, s->nmin, s->order, s->den);
@@ -5341,13 +5337,94 @@ Expr* series_compose(Expr* outer, Expr* inner) {
     return r;
 }
 
-/* SeriesData[x, x0, coefs, nmin, nmax, den]: a series whose variable has been
- * replaced by another series composes (see series_compose). */
+/* A series evaluated at a number (SeriesData[2, 0, ...], what `/. x -> 2` makes).
+ * The reference answers only where the truncation does not matter: at the
+ * expansion point (h = x - x0 = 0: the leading behaviour) and at h = 1, where
+ * every O(h^n) is the same and the sum of the coefficients is returned;
+ * anywhere else the value is unknown, SeriesData::ssdn and Indeterminate.
+ * `a` is the already-normalized argument vector. */
+static Expr* sd_at_number(Expr* const* a) {
+    Expr* h = simp(mk_plus(expr_copy(a[0]), mk_times(expr_new_integer(-1), expr_copy(a[1]))));
+    Expr* coefs = a[2];
+    size_t n = coefs->data.function.arg_count;
+    int64_t nmin = a[3]->data.integer;
+    Expr* out = NULL;
+    if (is_lit_zero(h) && h->type != EXPR_REAL) {
+        if (n == 0 || nmin > 0) out = expr_new_integer(0);
+        else if (nmin == 0) out = expr_copy(coefs->data.function.args[0]);
+        else out = mk_symbol("Infinity");
+    } else if (h->type == EXPR_INTEGER && h->data.integer == 1) {
+        Expr* sum = expr_new_integer(0);
+        for (size_t i = 0; i < n; i++) sum = mk_plus(sum, expr_copy(coefs->data.function.args[i]));
+        out = simp(sum);
+    } else {
+        char* shown = expr_to_string(a[0]);
+        mth_message("SeriesData", "ssdn",
+                    "Attempt to evaluate a series at the number %s. Returning Indeterminate.",
+                    shown ? shown : "?");
+        free(shown);
+        out = mk_symbol("Indeterminate");
+    }
+    expr_free(h);
+    return out;
+}
+
+/* A coefficient SeriesData drops at either end: an exact or inexact numeric
+ * zero (0, 0., an arbitrary-precision 0``45), as the reference does. */
+static bool sd_coef_is_zero(Expr* c) {
+    if (is_lit_zero(c)) return true;
+    return c && c->type == EXPR_MPFR && mpfr_zero_p(c->data.mpfr);
+}
+
+/* SeriesData[x, x0, coefs, nmin, nmax, den].
+ *
+ *  - A series whose variable has been replaced by another series composes
+ *    (series_compose, issue #158).
+ *  - The canonical form, the reference's: coefficients at or past the O-term
+ *    are dropped (and nmax < nmin is the empty series O[x]^nmax), trailing zero
+ *    coefficients are dropped, leading ones advance nmin, and a series with no
+ *    coefficient has nmin == nmax.  Every producer -- Series, the arithmetic, a
+ *    literal typed by the user -- therefore yields one form, so SameQ, Part,
+ *    InputForm and the O-term bookkeeping of the arithmetic (which reads the
+ *    leading exponent from nmin) agree with the reference.  Only literal zeros
+ *    (0, 0., 0``n) are dropped; a coefficient that is zero only after simplification
+ *    stays, as in the reference.
+ *  - A series at a number: see sd_at_number.
+ * Already-canonical input returns NULL (no rebuild), the common case. */
 static Expr* builtin_seriesdata(Expr* res) {
     if (res->data.function.arg_count != 6) return NULL;
-    Expr* var = res->data.function.args[0];
-    if (!is_series_data(var)) return NULL;
-    return series_compose(res, var);
+    Expr** a = res->data.function.args;
+    if (is_series_data(a[0])) return series_compose(res, a[0]);
+    if (!has_symbol_head(a[2], "List") || a[3]->type != EXPR_INTEGER ||
+        a[4]->type != EXPR_INTEGER || a[5]->type != EXPR_INTEGER || a[5]->data.integer <= 0)
+        return NULL;
+    Expr* coefs = a[2];
+    size_t n = coefs->data.function.arg_count;
+    int64_t nmin = a[3]->data.integer, nmax = a[4]->data.integer;
+    size_t lo = 0, hi = n;                       /* kept coefficient range [lo, hi) */
+    if (nmax <= nmin) hi = 0;
+    else if ((uint64_t)(nmax - nmin) < (uint64_t)n) hi = (size_t)(nmax - nmin);
+    while (hi > 0 && sd_coef_is_zero(coefs->data.function.args[hi - 1])) hi--;
+    while (lo < hi && sd_coef_is_zero(coefs->data.function.args[lo])) lo++;
+    int64_t new_nmin = lo < hi ? nmin + (int64_t)lo : nmax;
+    bool numeric_var = expr_is_numeric_like(a[0]) && a[0]->type != EXPR_SYMBOL;
+    if (lo == 0 && hi == n && new_nmin == nmin) {
+        if (!numeric_var) return NULL;
+        return sd_at_number(a);
+    }
+    Expr** kept = hi > lo ? malloc(sizeof(Expr*) * (hi - lo)) : NULL;
+    for (size_t i = lo; i < hi; i++) kept[i - lo] = expr_copy(coefs->data.function.args[i]);
+    Expr* list = expr_new_function(mk_symbol("List"), kept, hi - lo);
+    free(kept);
+    Expr* args[6] = { expr_copy(a[0]), expr_copy(a[1]), list,
+                      expr_new_integer(new_nmin), expr_new_integer(nmax), expr_copy(a[5]) };
+    Expr* out = mk_fn(mk_symbol("SeriesData"), args, 6);
+    if (numeric_var) {
+        Expr* v = sd_at_number(out->data.function.args);
+        expr_free(out);
+        return v;
+    }
+    return out;
 }
 
 /* ComposeSeries[s1, s2, ...]: s1 with its variable replaced by s2, whose
