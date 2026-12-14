@@ -5614,7 +5614,11 @@ static Expr* sd_at_number(Expr* const* a) {
  * zero (0, 0., an arbitrary-precision 0``45), as the reference does. */
 static bool sd_coef_is_zero(Expr* c) {
     if (is_lit_zero(c)) return true;
+#ifdef USE_MPFR
     return c && c->type == EXPR_MPFR && mpfr_zero_p(c->data.mpfr);
+#else
+    return false;
+#endif
 }
 
 /* SeriesData[x, x0, coefs, nmin, nmax, den].

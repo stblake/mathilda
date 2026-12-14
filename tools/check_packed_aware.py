@@ -45,6 +45,13 @@ SRC = os.path.join(ROOT, "src")
 # and rejected" from "never noticed".
 # ---------------------------------------------------------------------------
 EXEMPT = {
+    "SeriesData": "structural (src/calculus/series.c): EXPR_NDARRAY appears only "
+                  "in a type switch that treats a buffer as an opaque atom while "
+                  "walking a coefficient; no buffer kernel.",
+    "ComposeSeries": "as SeriesData -- the same file and the same atom switch.",
+    "Indexed": "structural (src/indexed.c): reads one element of a packed list by "
+               "its dims for Part-style indexing; materialising the argument first "
+               "is correct and the result is a scalar.",
     "ReplaceAll": "representation tolerance, not a buffer kernel (src/replace.c): "
     "the Dispatch rule index keys a packed-list LHS, and looks up a packed node met "
     "while walking, under the List head so it hashes with its plain-List twin. A "
