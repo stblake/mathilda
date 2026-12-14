@@ -124,6 +124,17 @@ static void test_constant_inhomogeneous(void) {
     check("RSolve[a[n + 2] - a[n + 1] - a[n] == 1, a[n], n]",
           "{{a[n] -> -1 + C[1] Fibonacci[n] + C[2] LucasL[n]}}");
     check("RSolve[{a[n + 1] == 2 a[n] + b, a[0] == 0}, a[n], n]", "{{a[n] -> (-1 + 2^n) b}}");
+    /* Cos[Pi n] is (-1)^n, not two complex bases written back as Cos */
+    check("RSolve[a[n + 1] - 2 a[n] == Cos[Pi n], a[n], n]",
+          "{{a[n] -> 1/3 (-(-1)^n + 2^n) + 2^(-1 + n) C[1]}}");
+    /* the Padovan-type initial value problem: each coefficient one Root
+     * object (RootReduce), the reference's form */
+    check("RSolve[{p[n + 3] == p[n + 1] + p[n], p[0] == p[1] == p[2] == 1}, p[n], n]",
+          "{{p[n] -> Root[-1 - #1 + #1^3 &, 1]^n Root[-1 + 6 #1 - 23 #1^2 + 23 #1^3 &, 1]"
+          " + Root[-1 - #1 + #1^3 &, 3]^n Root[-1 + 6 #1 - 23 #1^2 + 23 #1^3 &, 2]"
+          " + Root[-1 - #1 + #1^3 &, 2]^n Root[-1 + 6 #1 - 23 #1^2 + 23 #1^3 &, 3]}}");
+    check("RSolve[{p[n + 3] == p[n + 1] + p[n], p[0] == 3, p[1] == 0, p[2] == 2}, p[n], n]",
+          "{{p[n] -> Root[-1 - #1 + #1^3 &, 1]^n + Root[-1 - #1 + #1^3 &, 2]^n + Root[-1 - #1 + #1^3 &, 3]^n}}");
     /* resonant exponential and trigonometric right sides: equivalent forms */
     check_family("RSolve[a[n + 2] - 5 a[n + 1] + 6 a[n] == 3^n, a[n], n]", "a",
                  "3^(-1 + n)*(-3 + n) + 2^n*c1 + 3^n*c2");

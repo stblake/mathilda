@@ -54,14 +54,22 @@ Begin["RSolve`Private`"];
 fail[site_] := (If[TrueQ[RSolve`$Debug], Print["RSolve: declined at ", site]]; Throw[$Failed, rsTag]);
 
 terms[e_] := If[Head[e] === Plus, List @@ e, {e}];
+
+(* TrigToExp with E^(I Pi x) written (-1)^x (an identity for every x):
+   Cos[Pi n] is (E^(I n Pi) + E^(-I n Pi))/2, which Sum and the
+   undetermined coefficients see as two complex bases *)
+trigToExp[e_] := TrigToExp[e] /. Power[E, x_] /; FreeQ[Expand[x/(I Pi)], I | Pi | E] && !FreeQ[x, Pi] :>
+  (-1)^Expand[x/(I Pi)];
 factors[e_] := If[Head[e] === Times, List @@ e, {e}];
 
 (* Power rules that hold for every integer n (the recurrence's domain):
-   (b^k)^e -> b^(k e) and (x y)^e -> x^e y^e for an exponent e that takes
-   integer values (an integer linear form in n). *)
+   (b^a)^e -> b^(a e) (an integer power of exp(a Log b) is exp(e a Log b), any
+   a: (E^I)^n is E^(I n)), (b^e)^k -> b^(e k) for an integer k, and
+   (x y)^e -> x^e y^e, for an exponent e that takes integer values (an integer
+   linear form in n). *)
 intValuedQ[e_, n_] := PolynomialQ[e, n] && Exponent[e, n] <= 1 &&
   IntegerQ[Coefficient[e, n, 1]] && IntegerQ[Coefficient[e, n, 0]] && !FreeQ[e, n];
-intPow[e_, n_] := e //. {Power[Power[b_, k_Integer], x_] /; intValuedQ[x, n] :> Power[b, Expand[k x]],
+intPow[e_, n_] := e //. {Power[Power[b_, k_], x_] /; intValuedQ[x, n] :> Power[b, Expand[k x]],
     Power[Power[b_, x_], k_Integer] /; intValuedQ[x, n] :> Power[b, Expand[k x]],
     Power[Times[u_, v__], x_] /; intValuedQ[x, n] && !NumericQ[Times[u, v]] :> Power[u, x] Power[Times[v], x]};
 
@@ -224,7 +232,7 @@ firstOrder[p_, q_, n_, c_] := Module[{j, k, P, S, Pn, j0},
    form are kept as one inert sum. *)
 rsSum[f0_, k_, lo_, hi_] := Module[{f, ts, out = 0, open = 0, trig, K1},
   trig = !FreeQ[f0, Sin | Cos | Sinh | Cosh | Tan | Cot];
-  f = Expand[If[trig, TrigToExp[f0], f0]];
+  f = Expand[If[trig, trigToExp[f0], f0]];
   ts = terms[f];
   Do[Module[{r},
       r = Quiet[Sum[t, {k, lo, hi}]];
@@ -273,8 +281,9 @@ expSeriesSum[t_, k_, lo_, hi_] := Module[{r, x, a, m, c, j},
 
 rsTidy[e0_] := Module[{a, b, cands, e = intPow[e0, $n]},
   cands = {e, Quiet[Together[e]], Quiet[Expand[e]]};
-  b = Quiet[TimeConstrained[Simplify[e], 5, e]];
-  AppendTo[cands, b];
+  (* Simplify is no help on Root objects and costs seconds there: their
+     coefficients are reduced by RootReduce when the constants are fitted *)
+  If[FreeQ[e, Root], AppendTo[cands, Quiet[TimeConstrained[Simplify[e], 5, e]]]];
   First[SortBy[Select[cands, FreeQ[#, $Aborted] &], LeafCount]]];
 
 (* ------------------------------------------------ constant coefficients *)
@@ -290,7 +299,7 @@ constBasis[cs_, n_] := Module[{x, chi, rs, d = Length[cs] - 1},
 
 (* f as {{b, P(n)}, ...} with f == Sum P(n) b^n, or $Failed *)
 expPolyGroups[f0_, n_] := Module[{f, ts, gs = {}, b, p, pos},
-  f = Expand[TrigToExp[f0]];
+  f = Expand[trigToExp[f0]];
   ts = terms[f];
   Do[Module[{fs = factors[t], bb = 1, pp = 1},
       Do[Which[
@@ -347,8 +356,11 @@ convolutionParticular[cs_, f_, n_] := Module[{d = Length[cs] - 1, basis, w, g, s
   If[!FreeQ[r, Inactive], fail["convolution"]];
   rsTidy[r]];
 
+(* a real form of a particular solution of a real trigonometric right side,
+   only when it is complex: (-1)^n stays (-1)^n, not Cos[n Pi] *)
 realForm[e_, n_] := Module[{r},
-  r = Quiet[ExpToTrig[ComplexExpand[e]]];
+  If[FreeQ[intPow[e, n], Complex], Return[e, Module]];
+  r = Quiet[ExpToTrig[ComplexExpand[intPow[e, n]]]];
   rsTidy[r]];
 
 (* ------------------------------------------------- polynomial coefficients *)
@@ -535,7 +547,7 @@ sysParticular[ex_, hs_, y_, rhs_, chi_, x_, n_] := Module[{gs, all = {}, part, w
   gs = DeleteDuplicates[gs[[All, 1]], zeroQ[#1 - #2] &];
   part = Table[0, {Length[hs]}];
   Do[Module[{m = rootMult[chi, x, b], pd},
-      pd = Max[0, Max[Exponent[#, n] & /@ (Expand[TrigToExp[rhs]] /. Power[_, _. n + _.] -> 1)]] + m;
+      pd = Max[0, Max[Exponent[#, n] & /@ (Expand[trigToExp[rhs]] /. Power[_, _. n + _.] -> 1)]] + m;
       Do[Module[{poly = 0},
           Do[cnt++; AppendTo[vars, w[cnt]]; poly = poly + w[cnt] n^i, {i, 0, pd}];
           part[[ih]] = part[[ih]] + poly If[b === 1, 1, b^n]],
@@ -601,6 +613,9 @@ mainImpl[eqns_, funcs_, n_, opts_, valueQ_] := Module[{eqs, fl, hs, forms, recs,
       (* a logarithm's branch family (E^(k^n C) through a[0] == v): the
          principal branch, the integer parameter Solve introduced set to 0 *)
       s = s /. ConditionalExpression[v_, _] :> (v /. cname[_] -> 0);
+      (* an algebraic constant (Root coefficients of the Perrin sequence) as
+         one Root object, the reference's form *)
+      s = s /. Rule[c_, v_] /; NumericQ[v] && !FreeQ[v, Root] :> Rule[c, RootReduce[v]];
       gen = rsTidy /@ (gen /. First[s]);
       gen = renumber[gen, cname]]];
   If[!verify[recs, ics, hs, gen, n], fail["mainImpl/7"]];
