@@ -51,7 +51,7 @@ static int ix_branch(void* ud, const AcBranchData* b) {
     st |= gr_poly_set_coeff_scalar(U, b->e, b->gamma, K);
     st |= gr_poly_set(V, b->v, K);
     if (V->length == 0) st |= gr_poly_set_scalar(V, b->carry[1], K);
-    else st |= gr_add(gr_poly_coeff_ptr(V, 0, K), gr_poly_coeff_ptr(V, 0, K), b->carry[1], K);
+    else st |= gr_add(mth_gr_poly_coeff_ptr(V, 0, K), mth_gr_poly_coeff_ptr(V, 0, K), b->carry[1], K);
     int ok = st == GR_SUCCESS && ac_series_eval_bpoly(W, C->g, U, V, b->prec, F);
     slong w = ok ? ac_series_val(W, F) : -1;
     if (w < 0) ok = 0;
@@ -137,7 +137,7 @@ static int ix_fibre_ex(IxOut* O, IxGen* gen, const ac_bpoly_t f, const ac_bpoly_
         if (r->length == 2) {
             y0 = ac_nf_elem_new(K0);
             a1 = ac_nf_elem_new(K0);
-            ok = gr_neg(y0, gr_poly_coeff_srcptr(r, 0, K0->K), K0->K) == GR_SUCCESS &&
+            ok = gr_neg(y0, mth_gr_poly_coeff_srcptr(r, 0, K0->K), K0->K) == GR_SUCCESS &&
                  gr_set(a1, a, K0->K) == GR_SUCCESS;
         } else {
             K1 = ac_nf_extend(K0, r, fac.norm + t, fac.shift[t], &th, &y0);

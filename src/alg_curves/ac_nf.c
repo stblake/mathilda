@@ -288,7 +288,7 @@ static void phi_to_mpoly(fmpq_mpoly_t P, const gr_poly_t phi, AcNF* F,
     fmpq_init(q);
     ulong e[2];
     for (slong k = 0; k < phi->length; k++) {
-        ac_nf_get_fmpq_poly(c, gr_poly_coeff_srcptr(phi, k, F->K), F);
+        ac_nf_get_fmpq_poly(c, mth_gr_poly_coeff_srcptr(phi, k, F->K), F);
         for (slong i = 0; i <= fmpq_poly_degree(c); i++) {
             fmpq_poly_get_coeff_fmpq(q, c, i);
             if (fmpq_is_zero(q)) continue;
@@ -414,7 +414,7 @@ static int nf_modular_ok(const AcNF* F, const gr_poly_t a, const gr_poly_t b) {
 static void poly_to_qt(ff_qtpoly_struct* q, const gr_poly_t a, AcNF* F) {
     ff_qtpoly_set_length(q, a->length);
     for (slong i = 0; i < a->length; i++)
-        ac_nf_get_fmpq_poly(q->c + i, gr_poly_coeff_srcptr(a, i, F->K), F);
+        ac_nf_get_fmpq_poly(q->c + i, mth_gr_poly_coeff_srcptr(a, i, F->K), F);
     ff_qtpoly_normalise(q);
 }
 
@@ -596,7 +596,7 @@ static int fq_factor(AcNFFactor* out, const gr_poly_t phi, AcNF* F) {
     fq_nmod_poly_t P;
     fq_nmod_poly_init(P, ctx);
     for (slong i = 0; i < phi->length; i++)
-        fq_nmod_poly_set_coeff(P, i, (const fq_nmod_struct*)gr_poly_coeff_srcptr(phi, i, F->K), ctx);
+        fq_nmod_poly_set_coeff(P, i, (const fq_nmod_struct*)mth_gr_poly_coeff_srcptr(phi, i, F->K), ctx);
     int ok = !fq_nmod_poly_is_zero(P, ctx);
     if (ok) {
         fq_nmod_poly_factor_t fac;
@@ -734,7 +734,7 @@ static AcNF* fq_extend(AcNF* K, const gr_poly_t psi, gr_ptr* theta_img, gr_ptr* 
     if (ok) {
         fq_nmod_poly_zero(P, ectx);
         for (slong i = 0; ok && i < psi->length; i++) {
-            ok = ac_nf_map(c, E, gr_poly_coeff_srcptr(psi, i, K->K), K, *theta_img) == GR_SUCCESS;
+            ok = ac_nf_map(c, E, mth_gr_poly_coeff_srcptr(psi, i, K->K), K, *theta_img) == GR_SUCCESS;
             fq_nmod_poly_set_coeff(P, i, c, ectx);
         }
         ok = ok && fq_one_root((fq_nmod_struct*)*xi_img, P, ectx);
@@ -800,7 +800,7 @@ static int theta_by_linear_algebra(AcNF* K, AcNF* E, const gr_poly_t psi, slong 
         }
         /* reduce xi^l = -sum psi_b xi^b */
         for (slong b = 0; b < l; b++) {
-            st |= gr_mul(tmp, NXT(l), gr_poly_coeff_srcptr(psi, b, R), R);
+            st |= gr_mul(tmp, NXT(l), mth_gr_poly_coeff_srcptr(psi, b, R), R);
             st |= gr_sub(NXT(b), NXT(b), tmp, R);
         }
         st |= gr_zero(NXT(l), R);
@@ -883,7 +883,7 @@ AcNF* ac_nf_extend(const AcNF* Kc, const gr_poly_t psi, const fmpz_poly_t norm,
         st |= gr_poly_zero(G, E->K);
         for (slong k = psi->length - 1; k >= 0; k--) {
             st |= gr_poly_mul(G, G, L, E->K);
-            ac_nf_get_fmpq_poly(c, gr_poly_coeff_srcptr(psi, k, K->K), K);
+            ac_nf_get_fmpq_poly(c, mth_gr_poly_coeff_srcptr(psi, k, K->K), K);
             st |= gr_poly_zero(ck, E->K);
             for (slong i = 0; i <= fmpq_poly_degree(c); i++) {
                 fmpq_poly_get_coeff_fmpq(q, c, i);
@@ -901,8 +901,8 @@ AcNF* ac_nf_extend(const AcNF* Kc, const gr_poly_t psi, const fmpz_poly_t norm,
         st |= gr_poly_gcd(g, Mt, G, E->K);
         if (st == GR_SUCCESS && g->length == 2) {
             /* t - theta: theta = -g0/g1 */
-            st |= gr_div(*theta_img, gr_poly_coeff_srcptr(g, 0, E->K),
-                         gr_poly_coeff_srcptr(g, 1, E->K), E->K);
+            st |= gr_div(*theta_img, mth_gr_poly_coeff_srcptr(g, 0, E->K),
+                         mth_gr_poly_coeff_srcptr(g, 1, E->K), E->K);
             st |= gr_neg(*theta_img, *theta_img, E->K);
             st |= gr_set(*xi_img, eta, E->K);
             st |= gr_submul_si(*xi_img, *theta_img, shift, E->K);

@@ -87,7 +87,7 @@ static int bad_fibre_count(const ac_bpoly_t f, AcNF* K, gr_srcptr x0, slong* out
         fq_nmod_poly_t P;
         fq_nmod_poly_init(P, K->fq);
         for (slong j = 0; j < fa->length; j++)
-            fq_nmod_poly_set_coeff(P, j, (const fq_nmod_struct*)gr_poly_coeff_srcptr(fa, j, R), K->fq);
+            fq_nmod_poly_set_coeff(P, j, (const fq_nmod_struct*)mth_gr_poly_coeff_srcptr(fa, j, R), K->fq);
         fq_nmod_poly_factor_t rt;
         fq_nmod_poly_factor_init(rt, K->fq);
         fq_nmod_poly_roots(rt, P, 0, K->fq);

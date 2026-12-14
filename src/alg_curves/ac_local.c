@@ -121,7 +121,7 @@ int ac_loc_from_gpoly_shift(AcLoc* G, const gr_poly_struct* c, slong len, AcNF* 
         if (Kc) {
             gr_poly_fit_length(T.c + j, c[j].length, F->K);
             for (slong i = 0; i < c[j].length; i++) {
-                st |= ac_nf_map_apply(m, &M, gr_poly_coeff_srcptr(c + j, i, Kc->K));
+                st |= ac_nf_map_apply(m, &M, mth_gr_poly_coeff_srcptr(c + j, i, Kc->K));
                 st |= gr_poly_set_coeff_scalar(T.c + j, i, m, F->K);
             }
         } else {
@@ -165,7 +165,7 @@ int ac_loc_from_bpoly_inf(AcLoc* G, const ac_bpoly_t f, gr_srcptr x0) {
 /* Lowest index with a nonzero coefficient; -1 for the zero polynomial. */
 slong ac_poly_val(const gr_poly_struct* p, gr_ctx_t K) {
     for (slong i = 0; i < p->length; i++)
-        if (gr_is_zero(gr_poly_coeff_srcptr(p, i, K), K) != T_TRUE) return i;
+        if (gr_is_zero(mth_gr_poly_coeff_srcptr(p, i, K), K) != T_TRUE) return i;
     return -1;
 }
 
@@ -289,7 +289,7 @@ int ac_loc_map(AcLoc* out, const AcLoc* G, AcNF* E, gr_srcptr theta_img) {
         const gr_poly_struct* p = G->c + j;
         gr_poly_fit_length(out->c + j, p->length, E->K);
         for (slong i = 0; i < p->length; i++) {
-            st |= ac_nf_map_apply(t, &M, gr_poly_coeff_srcptr(p, i, G->F->K));
+            st |= ac_nf_map_apply(t, &M, mth_gr_poly_coeff_srcptr(p, i, G->F->K));
             st |= gr_poly_set_coeff_scalar(out->c + j, i, t, E->K);
         }
     }
@@ -319,7 +319,7 @@ int ac_loc_child(AcLoc* G1, const AcLoc* G, gr_srcptr xi, slong m, slong q,
         const gr_poly_struct* p = G->c + j;
         st |= gr_one(pi, K);                 /* (xi^vp)^i */
         for (slong i = 0; i < p->length; i++) {
-            gr_srcptr a = gr_poly_coeff_srcptr(p, i, K);
+            gr_srcptr a = mth_gr_poly_coeff_srcptr(p, i, K);
             if (i > 0) st |= gr_mul(pi, pi, xv, K);
             if (gr_is_zero(a, K) == T_TRUE) continue;
             slong E = q * i + m * j - l;
@@ -396,7 +396,7 @@ static int analyze_factor(AcLocResult* R, const AcLoc* G, const AcNFFactor* fac,
     if (dpsi == 1) {
         xi = ac_nf_elem_new(F);
         /* monic: xi = -psi_0 */
-        ok = gr_neg(xi, gr_poly_coeff_srcptr(psi, 0, F->K), F->K) == GR_SUCCESS;
+        ok = gr_neg(xi, mth_gr_poly_coeff_srcptr(psi, 0, F->K), F->K) == GR_SUCCESS;
     } else {
         E = ac_nf_extend(F, psi, fac->norm + t, fac->shift[t], &theta_img, &xi);
         if (!E) return 0;
@@ -507,7 +507,7 @@ static int analyze_rec(AcLocResult* R, const AcLoc* G, int depth) {
                 slong j = ja + k * q, i = ia - k * m;
                 const gr_poly_struct* p = G->c + j;
                 if (i < p->length)
-                    st |= gr_poly_set_coeff_scalar(phi, k, gr_poly_coeff_srcptr(p, i, F->K), F->K);
+                    st |= gr_poly_set_coeff_scalar(phi, k, mth_gr_poly_coeff_srcptr(p, i, F->K), F->K);
             }
             AcNFFactor fac;
             ok = st == GR_SUCCESS && ac_nf_factor(&fac, phi, F);

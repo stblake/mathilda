@@ -192,7 +192,7 @@ int ac_etale_conditions(const AcEtale* E, slong d, slong dp, slong nK, gr_srcptr
     for (slong u = 0; ok && u < prec; u++)
         for (slong b = 0; b < E->m; b++) {
             for (slong j = 0; j <= nu; j++)
-                coef[j] = b < col[j][u].length ? gr_poly_coeff_srcptr(col[j] + u, b, R) : zero;
+                coef[j] = b < col[j][u].length ? mth_gr_poly_coeff_srcptr(col[j] + u, b, R) : zero;
             addrow(rows, coef, F);
         }
     ac_nf_elem_free(zero, F);
@@ -257,7 +257,7 @@ static int etale_lift(AcEtale* E, const gr_poly_struct* c, slong len) {
     int ok = st == GR_SUCCESS && gg->length == 1;
     if (ok) {
         gr_ptr gi = gr_heap_init(R);
-        st |= gr_inv(gi, gr_poly_coeff_srcptr(gg, 0, R), R);
+        st |= gr_inv(gi, mth_gr_poly_coeff_srcptr(gg, 0, R), R);
         st |= gr_poly_mul_scalar(inv0, u, gi, R);
         gr_heap_clear(gi, R);
         gr_poly_t q, r;
@@ -418,7 +418,7 @@ static int try_ordinary(const AcLoc* G, AcNF* F, gr_srcptr alpha, gr_srcptr y0, 
             ok = st == GR_SUCCESS && gg->length == 1;
             if (!ok) break;
             gr_ptr gi = gr_heap_init(R);
-            st |= gr_inv(gi, gr_poly_coeff_srcptr(gg, 0, R), R);
+            st |= gr_inv(gi, mth_gr_poly_coeff_srcptr(gg, 0, R), R);
             st |= gr_poly_mul_scalar(inv0, u, gi, R);
             gr_heap_clear(gi, R);
             st |= gr_poly_divrem(q, r, inv0, phi, R);
@@ -459,7 +459,7 @@ static int try_ordinary(const AcLoc* G, AcNF* F, gr_srcptr alpha, gr_srcptr y0, 
 #define XFER(dst, src) do { \
             gr_poly_fit_length(dst, (src)->length, RE); \
             for (slong _i = 0; _i < (src)->length; _i++) \
-                st |= ac_nf_elem_transfer(gr_poly_coeff_ptr(dst, _i, RE), E->F, gr_poly_coeff_srcptr(src, _i, R), F); \
+                st |= ac_nf_elem_transfer(mth_gr_poly_coeff_ptr(dst, _i, RE), E->F, mth_gr_poly_coeff_srcptr(src, _i, R), F); \
             _gr_poly_set_length(dst, (src)->length, RE); \
             _gr_poly_normalise(dst, RE); } while (0)
         XFER(E->s, phi);
@@ -544,7 +544,7 @@ int ac_fibre_split(AcNF* K0, gr_srcptr alpha, gr_srcptr extra, const gr_poly_str
                 y0 = ac_nf_elem_new(K0);
                 a1 = ac_nf_elem_new(K0);
                 x1 = ac_nf_elem_new(K0);
-                ok = gr_neg(y0, gr_poly_coeff_srcptr(r, 0, R), R) == GR_SUCCESS &&
+                ok = gr_neg(y0, mth_gr_poly_coeff_srcptr(r, 0, R), R) == GR_SUCCESS &&
                      gr_set(a1, alpha, R) == GR_SUCCESS &&
                      (extra ? gr_set(x1, extra, R) : gr_zero(x1, R)) == GR_SUCCESS;
             } else {
@@ -599,14 +599,14 @@ int ac_fibre_split(AcNF* K0, gr_srcptr alpha, gr_srcptr extra, const gr_poly_str
         /* s and the curve's coefficients in the clone */
         gr_poly_fit_length(E->s, s1->length, RE);
         for (slong i = 0; i < s1->length; i++)
-            st |= ac_nf_elem_transfer(gr_poly_coeff_ptr(E->s, i, RE), E->F, gr_poly_coeff_srcptr(s1, i, R), K0);
+            st |= ac_nf_elem_transfer(mth_gr_poly_coeff_ptr(E->s, i, RE), E->F, mth_gr_poly_coeff_srcptr(s1, i, R), K0);
         _gr_poly_set_length(E->s, s1->length, RE);
         gr_poly_struct* cc = flint_malloc((size_t)len * sizeof(gr_poly_struct));
         for (slong j = 0; j < len; j++) {
             gr_poly_init(cc + j, RE);
             gr_poly_fit_length(cc + j, c[j].length, RE);
             for (slong i = 0; i < c[j].length; i++)
-                st |= ac_nf_elem_transfer(gr_poly_coeff_ptr(cc + j, i, RE), E->F, gr_poly_coeff_srcptr(c + j, i, R), K0);
+                st |= ac_nf_elem_transfer(mth_gr_poly_coeff_ptr(cc + j, i, RE), E->F, mth_gr_poly_coeff_srcptr(c + j, i, R), K0);
             _gr_poly_set_length(cc + j, c[j].length, RE);
             _gr_poly_normalise(cc + j, RE);
         }

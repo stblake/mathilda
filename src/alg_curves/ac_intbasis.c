@@ -119,7 +119,7 @@ static int step_branch(void* ud, const AcBranchData* b) {
     gr_poly_init(W, K);
     st |= gr_poly_set(W, b->v, K);
     if (W->length == 0) st |= gr_poly_set_scalar(W, b->carry[1], K);
-    else st |= gr_add(gr_poly_coeff_ptr(W, 0, K), gr_poly_coeff_ptr(W, 0, K), b->carry[1], K);
+    else st |= gr_add(mth_gr_poly_coeff_ptr(W, 0, K), mth_gr_poly_coeff_ptr(W, 0, K), b->carry[1], K);
     st |= gr_poly_truncate(W, W, prec, K);
     /* X^t, t < dp */
     gr_poly_struct* PX = flint_malloc((size_t)(S->dp + 1) * sizeof(gr_poly_struct));
@@ -164,7 +164,7 @@ static int step_branch(void* ud, const AcBranchData* b) {
     st |= gr_zero(zero, K);
     for (slong s = 0; ok && s < prec; s++) {
         for (slong j = 0; j <= nu; j++)
-            coef[j] = s < col[j].length ? gr_poly_coeff_srcptr(col + j, s, K) : zero;
+            coef[j] = s < col[j].length ? mth_gr_poly_coeff_srcptr(col + j, s, K) : zero;
         acq_add_field_equation(&S->rows, coef, F);
     }
     ac_nf_elem_free(zero, F);

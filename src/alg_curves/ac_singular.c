@@ -85,7 +85,7 @@ static void kpoly_to_mpoly(fmpq_mpoly_t R, const gr_poly_t r, AcNF* K0, const fm
     fmpq_init(q);
     ulong e[2];
     for (slong k = 0; k < r->length; k++) {
-        ac_nf_get_fmpq_poly(c, gr_poly_coeff_srcptr(r, k, K0->K), K0);
+        ac_nf_get_fmpq_poly(c, mth_gr_poly_coeff_srcptr(r, k, K0->K), K0);
         for (slong i = 0; i <= fmpq_poly_degree(c); i++) {
             fmpq_poly_get_coeff_fmpq(q, c, i);
             if (fmpq_is_zero(q)) continue;
@@ -191,7 +191,7 @@ static int fibre_walk(const ac_bpoly_t f, const fmpz_poly_t p, WalkMode mode,
         gr_ptr y0 = NULL, a1 = NULL, th = NULL;
         if (dr == 1) {
             y0 = ac_nf_elem_new(K0);
-            ok = gr_neg(y0, gr_poly_coeff_srcptr(r, 0, K0->K), K0->K) == GR_SUCCESS;
+            ok = gr_neg(y0, mth_gr_poly_coeff_srcptr(r, 0, K0->K), K0->K) == GR_SUCCESS;
             a1 = ac_nf_elem_new(K0);
             ok = ok && gr_set(a1, alpha, K0->K) == GR_SUCCESS;
         } else {

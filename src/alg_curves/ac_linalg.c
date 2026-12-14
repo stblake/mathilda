@@ -154,7 +154,7 @@ int ac_series_at_binomial(gr_poly_t out, const gr_poly_t a, gr_srcptr alpha,
                 st |= gr_add(ACC(k), ACC(k), tmp, K);
             }
         }
-        st |= gr_add(ACC(0), ACC(0), gr_poly_coeff_srcptr(a, i, K), K);
+        st |= gr_add(ACC(0), ACC(0), mth_gr_poly_coeff_srcptr(a, i, K), K);
     }
     for (slong k = 0; k < kmax; k++)
         if (gr_is_zero(ACC(k), K) != T_TRUE)
@@ -189,7 +189,7 @@ int ac_series_compose_fmpz(gr_poly_t out, const fmpz_poly_t p, const gr_poly_t s
         fmpz_poly_get_coeff_fmpz(z, p, i);
         st |= gr_set_fmpz(c, z, K);
         if (out->length == 0) st |= gr_poly_set_scalar(out, c, K);
-        else st |= gr_add(gr_poly_coeff_ptr(out, 0, K), gr_poly_coeff_ptr(out, 0, K), c, K);
+        else st |= gr_add(mth_gr_poly_coeff_ptr(out, 0, K), mth_gr_poly_coeff_ptr(out, 0, K), c, K);
         _gr_poly_normalise(out, K);
     }
     st |= gr_poly_truncate(out, out, n, K);
@@ -216,7 +216,7 @@ int ac_series_eval_bpoly(gr_poly_t out, const ac_bpoly_t f, const gr_poly_t U,
 
 slong ac_series_val(const gr_poly_t s, AcNF* F) {
     for (slong i = 0; i < s->length; i++)
-        if (gr_is_zero(gr_poly_coeff_srcptr(s, i, F->K), F->K) != T_TRUE) return i;
+        if (gr_is_zero(mth_gr_poly_coeff_srcptr(s, i, F->K), F->K) != T_TRUE) return i;
     return -1;
 }
 

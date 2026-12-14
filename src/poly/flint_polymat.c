@@ -55,6 +55,7 @@
 #include <flint/nf_elem.h>
 #include <flint/gr.h>
 #include <flint/gr_poly.h>
+#include "flint_compat.h"
 #include <flint/gr_mat.h>
 #include <flint/nmod_poly.h>
 #include <flint/nmod_poly_factor.h>
@@ -2163,7 +2164,7 @@ static Expr* builtin_flint_polynomialcharacteristicpolynomial(Expr* res) {
                 Expr** cs = malloc((size_t)(n + 1) * sizeof(Expr*));
                 int ok = 1;
                 for (slong k = 0; k <= n; k++) {
-                    cs[k] = pm_to_expr((const gr_poly_struct*)gr_poly_coeff_srcptr(cp, k, Rx), &F);
+                    cs[k] = pm_to_expr((const gr_poly_struct*)mth_gr_poly_coeff_srcptr(cp, k, Rx), &F);
                     if (!cs[k]) { cs[k] = expr_new_integer(0); ok = 0; }
                 }
                 out = pm_list(cs, (size_t)(n + 1));

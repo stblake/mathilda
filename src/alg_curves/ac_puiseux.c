@@ -117,7 +117,7 @@ static int leaf_series(gr_poly_t V, const AcLoc* G, slong prec) {
     int st = gr_poly_zero(V, K);
     if (prec <= 0) return st == GR_SUCCESS;
     if (G->len < 2 || G->c[1].length == 0) return 0;
-    if (gr_is_zero(gr_poly_coeff_srcptr(G->c + 1, 0, K), K) == T_TRUE) return 0;
+    if (gr_is_zero(mth_gr_poly_coeff_srcptr(G->c + 1, 0, K), K) == T_TRUE) return 0;
     gr_poly_t R, D, Dinv, tmp, E1;
     gr_poly_init(R, K);
     gr_poly_init(D, K);
@@ -131,7 +131,7 @@ static int leaf_series(gr_poly_t V, const AcLoc* G, slong prec) {
      * that dominated deep Puiseux towers.) */
     {
         gr_ptr c0 = ac_nf_elem_new(F);
-        st |= gr_inv(c0, gr_poly_coeff_srcptr(G->c + 1, 0, K), K);
+        st |= gr_inv(c0, mth_gr_poly_coeff_srcptr(G->c + 1, 0, K), K);
         st |= gr_poly_set_scalar(Dinv, c0, K);
         ac_nf_elem_free(c0, F);
     }
@@ -199,7 +199,7 @@ static int compose_branch(gr_poly_t v, gr_ptr d, AcNF* F, const AcLoc* leaf,
         /* v_(k-1) = d^m T^(m E_k) (xi^up + v) */
         st |= gr_pow_si(ck, xi, s->up, K);
         st |= gr_poly_set(w, v, K);
-        if (w->length > 0) st |= gr_set(c0, gr_poly_coeff_srcptr(w, 0, K), K);
+        if (w->length > 0) st |= gr_set(c0, mth_gr_poly_coeff_srcptr(w, 0, K), K);
         else st |= gr_zero(c0, K);
         st |= gr_add(c0, c0, ck, K);
         st |= gr_poly_set_coeff_scalar(w, 0, c0, K);
@@ -288,7 +288,7 @@ static int pz_emit(PzCtx* C, AcNF* F, const AcLoc* leaf, const PzStep* steps,
             nb = kmax;
             b = _qqbar_vec_init(nb);
             for (slong k = 0; k < kmax && k < v->length; k++)
-                elem_qqbar(b + k, gr_poly_coeff_srcptr(v, k, K), F, eta);
+                elem_qqbar(b + k, mth_gr_poly_coeff_srcptr(v, k, K), F, eta);
             elem_qqbar(tmpq, y0, F, eta);
             qqbar_add(b + 0, b + 0, tmpq);
         } else {
@@ -298,14 +298,14 @@ static int pz_emit(PzCtx* C, AcNF* F, const AcLoc* leaf, const PzStep* steps,
             gr_poly_init(inv, K);
             st |= gr_poly_shift_right(wv, v, a, K);
             slong len = kmax + a;
-            if (wv->length == 0 || gr_is_zero(gr_poly_coeff_srcptr(wv, 0, K), K) == T_TRUE) ok = 0;
+            if (wv->length == 0 || gr_is_zero(mth_gr_poly_coeff_srcptr(wv, 0, K), K) == T_TRUE) ok = 0;
             else st |= gr_poly_inv_series(inv, wv, len, K);
             ok = ok && st == GR_SUCCESS;
             kmin = -a;
             nb = kmax - kmin;
             b = _qqbar_vec_init(nb);
             for (slong j = 0; ok && j < nb && j < inv->length; j++)
-                elem_qqbar(b + j, gr_poly_coeff_srcptr(inv, j, K), F, eta);
+                elem_qqbar(b + j, mth_gr_poly_coeff_srcptr(inv, j, K), F, eta);
             gr_poly_clear(wv, K);
             gr_poly_clear(inv, K);
         }
@@ -381,7 +381,7 @@ static int pz_factor(PzCtx* C, const AcLoc* G, const AcNFFactor* fac, slong t,
     int ok = 1;
     if (psi->length == 2) {
         xi = ac_nf_elem_new(F);
-        ok = gr_neg(xi, gr_poly_coeff_srcptr(psi, 0, F->K), F->K) == GR_SUCCESS;
+        ok = gr_neg(xi, mth_gr_poly_coeff_srcptr(psi, 0, F->K), F->K) == GR_SUCCESS;
     } else {
         E = ac_nf_extend(F, psi, fac->norm + t, fac->shift[t], &th, &xi);
         if (!E) return 0;
@@ -474,7 +474,7 @@ static int pz_rec(PzCtx* C, const AcLoc* G, PzStep* steps, gr_ptr* xis, gr_ptr* 
                 slong j = ja + k * q, i = ia - k * m;
                 const gr_poly_struct* p = G->c + j;
                 if (i < p->length)
-                    st |= gr_poly_set_coeff_scalar(phi, k, gr_poly_coeff_srcptr(p, i, F->K), F->K);
+                    st |= gr_poly_set_coeff_scalar(phi, k, mth_gr_poly_coeff_srcptr(p, i, F->K), F->K);
             }
             AcNFFactor fac;
             ok = st == GR_SUCCESS && ac_nf_factor(&fac, phi, F);
@@ -520,7 +520,7 @@ static int pz_fibre(PzCtx* C, const ac_bpoly_t f, const fmpq_t x0q) {
         if (r->length == 2) {
             y0 = ac_nf_elem_new(K0);
             a1 = ac_nf_elem_new(K0);
-            ok = gr_neg(y0, gr_poly_coeff_srcptr(r, 0, K0->K), K0->K) == GR_SUCCESS &&
+            ok = gr_neg(y0, mth_gr_poly_coeff_srcptr(r, 0, K0->K), K0->K) == GR_SUCCESS &&
                  gr_set(a1, a, K0->K) == GR_SUCCESS;
         } else {
             K1 = ac_nf_extend(K0, r, fac.norm + t, fac.shift[t], &th, &y0);
@@ -629,7 +629,7 @@ static int fibre_branches_in(const ac_bpoly_t f, AcNF* K0, slong prec,
         if (r->length == 2) {
             y0 = ac_nf_elem_new(K0);
             a1 = ac_nf_elem_new(K0);
-            ok = gr_neg(y0, gr_poly_coeff_srcptr(r, 0, K0->K), K0->K) == GR_SUCCESS &&
+            ok = gr_neg(y0, mth_gr_poly_coeff_srcptr(r, 0, K0->K), K0->K) == GR_SUCCESS &&
                  gr_set(a1, a, K0->K) == GR_SUCCESS;
         } else {
             K1 = ac_nf_extend(K0, r, fac.norm + t, fac.shift[t], &th, &y0);
@@ -716,8 +716,8 @@ int ac_branch_cache_add(void* ud, const AcBranchData* b) {
     }
     gr_poly_fit_length(c->v, b->v->length, c->F->K);
     for (slong i = 0; i < b->v->length; i++)
-        st |= ac_nf_elem_transfer(gr_poly_coeff_ptr(c->v, i, c->F->K), c->F,
-                                  gr_poly_coeff_srcptr(b->v, i, b->F->K), b->F);
+        st |= ac_nf_elem_transfer(mth_gr_poly_coeff_ptr(c->v, i, c->F->K), c->F,
+                                  mth_gr_poly_coeff_srcptr(b->v, i, b->F->K), b->F);
     _gr_poly_set_length(c->v, b->v->length, c->F->K);
     _gr_poly_normalise(c->v, c->F->K);
     C->num++;

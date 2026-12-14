@@ -163,6 +163,42 @@ jobs:
               libmathilda.a $libs -o ffi_cell_test
           MATHILDA_NO_WINDOW=1 ./ffi_cell_test ./src/internal
 
+  # Ubuntu 24.04 LTS ships FLINT 3.0.1, while ubuntu-latest has moved on (FLINT
+  # 3.4 at the time of writing). A FLINT API added after 3.0 compiles there and
+  # silently breaks on the LTS -- the gr_poly_coeff_srcptr accessor did (it is
+  # gr_poly_entry_srcptr in 3.0; an implicit declaration truncated the pointer on
+  # 64-bit Linux). This job builds the full tree against the LTS's own packages.
+  build-ubuntu-lts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgmp-dev libmpfr-dev libreadline-dev \
+            libecm-dev liblapacke-dev libopenblas-dev \
+            libflint-dev libpcre2-dev libfftw3-dev \
+            libsuitesparse-dev libarpack2-dev
+          dpkg -s libflint-dev | grep '^Version'
+
+      - name: Report toolchain
+        run: make print-cc
+
+      - name: Build (Ubuntu 24.04 LTS packages)
+        run: make -j"$(nproc)"
+
+      - name: Smoke test
+        run: |
+          out=$(printf '%s\n' \
+            '{"id": 1, "expr": "Factor[x^4 - 1]"}' \
+            '{"id": 2, "expr": "IntegralBasis[AlgebraicCurve[y^3 - x^2 - 1, {x, y}]]"}' \
+            '{"type": "quit"}' | ./Mathilda)
+          echo "$out"
+          echo "$out" | grep -q '"payload":"(-1 + x) (1 + x) (1 + x^2)"' || { echo "::error::LTS binary: Factor failed"; exit 1; }
+          echo "$out" | grep -q '"payload":"{1, y, y^2}"' || { echo "::error::LTS binary: IntegralBasis (FLINT gr_poly) failed"; exit 1; }
+
   # MPFR is on by default (USE_MPFR=1) and arbitrary-precision reals (EXPR_MPFR)
   # are used across ~130 files, so the `make USE_MPFR=0` graceful-degrade config
   # rots easily: a new unguarded EXPR_MPFR case or *_dispatch_mpfr branch builds

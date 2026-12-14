@@ -84,7 +84,7 @@ int ac_form_rows(AcQRows* rows, const gr_poly_t U, const gr_poly_t V, AcNF* F, i
     st |= gr_zero(zero, K);
     for (slong s = 0; s < target && st == GR_SUCCESS; s++) {
         for (slong k = 0; k < nm; k++)
-            coef[k] = s < M[k].length ? gr_poly_coeff_srcptr(M + k, s, K) : zero;
+            coef[k] = s < M[k].length ? mth_gr_poly_coeff_srcptr(M + k, s, K) : zero;
         acq_add_field_equation(rows, coef, F);
     }
     ac_nf_elem_free(zero, F);
@@ -106,7 +106,7 @@ int ac_branch_coords(gr_poly_t U, gr_poly_t V, const AcBranchData* b) {
     st |= gr_poly_set_coeff_scalar(U, b->e, b->gamma, K);
     st |= gr_poly_set(V, b->v, K);
     if (V->length == 0) st |= gr_poly_set_scalar(V, b->carry[1], K);
-    else st |= gr_add(gr_poly_coeff_ptr(V, 0, K), gr_poly_coeff_ptr(V, 0, K), b->carry[1], K);
+    else st |= gr_add(mth_gr_poly_coeff_ptr(V, 0, K), mth_gr_poly_coeff_ptr(V, 0, K), b->carry[1], K);
     return st == GR_SUCCESS;
 }
 
@@ -125,7 +125,7 @@ static int diff_branch(void* ud, const AcBranchData* b) {
     st |= gr_poly_set_coeff_scalar(U, b->e, b->gamma, K);
     st |= gr_poly_set(V, b->v, K);
     if (V->length == 0) st |= gr_poly_set_scalar(V, b->carry[1], K);
-    else st |= gr_add(gr_poly_coeff_ptr(V, 0, K), gr_poly_coeff_ptr(V, 0, K), b->carry[1], K);
+    else st |= gr_add(mth_gr_poly_coeff_ptr(V, 0, K), mth_gr_poly_coeff_ptr(V, 0, K), b->carry[1], K);
     int ok = st == GR_SUCCESS && ac_series_eval_bpoly(W, D->Gv, U, V, prec, F);
     slong w = ok ? ac_series_val(W, F) : -1;
     if (w < 0) ok = 0;                          /* precision too low */

@@ -779,7 +779,7 @@ static int laurent_branch(void* ud, const AcBranchData* b) {
             slong e = L->lo + j + vb;          /* index in q */
             fmpq* dst = fmpq_mat_entry(L->out, k, j);
             if (e < 0 || e >= q->length) { fmpq_zero(dst); continue; }
-            ac_nf_get_fmpq_poly(cp, gr_poly_coeff_srcptr(q, e, K), F);
+            ac_nf_get_fmpq_poly(cp, mth_gr_poly_coeff_srcptr(q, e, K), F);
             fmpq_poly_get_coeff_fmpq(cq, cp, 0);
             fmpq_mul(dst, cq, L->scale + k);
         }

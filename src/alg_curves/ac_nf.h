@@ -23,6 +23,7 @@
 #include <flint/nf_elem.h>
 #include <flint/gr.h>
 #include <flint/gr_poly.h>
+#include "flint_compat.h"
 #include <flint/nmod_poly.h>
 #include <flint/fq_nmod.h>
 

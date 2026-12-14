@@ -95,7 +95,7 @@ static Expr* kpoly_expr(const gr_poly_t a, AcNF* K, const Expr* x, const Expr* t
     Expr** terms = mth_xmalloc((size_t)(a->length + 1) * sizeof(Expr*));
     slong m = 0;
     for (slong i = 0; i < a->length; i++) {
-        gr_srcptr c = gr_poly_coeff_srcptr(a, i, K->K);
+        gr_srcptr c = mth_gr_poly_coeff_srcptr(a, i, K->K);
         if (gr_is_zero(c, K->K) == T_TRUE) continue;
         terms[m++] = ac_fn(SYM_Times, 2, kelem_expr(c, K, t),
                            ac_fn(SYM_Power, 2, expr_copy((Expr*)x), expr_new_integer((int64_t)i)));
@@ -122,7 +122,7 @@ static int nf_fibre_split(const NBasis* B, const gr_poly_t P, const fmpz_poly_t 
         th0 = ac_nf_elem_new(K);
         alpha = ac_nf_elem_new(K);
         st |= ac_nf_gen(th0, K);
-        st |= gr_neg(alpha, gr_poly_coeff_srcptr(P, 0, K->K), K->K);
+        st |= gr_neg(alpha, mth_gr_poly_coeff_srcptr(P, 0, K->K), K->K);
     } else {
         K0 = ac_nf_extend(K, P, norm, shift, &th0, &alpha);
         if (!K0) return 0;
@@ -134,7 +134,7 @@ static int nf_fibre_split(const NBasis* B, const gr_poly_t P, const fmpz_poly_t 
     for (slong j = 0; j <= B->n; j++) {
         gr_poly_init(c0 + j, K0->K);
         for (slong i = 0; i < B->g[j].length; i++) {
-            st |= ac_nf_map_apply(m, &M, gr_poly_coeff_srcptr(B->g + j, i, K->K));
+            st |= ac_nf_map_apply(m, &M, mth_gr_poly_coeff_srcptr(B->g + j, i, K->K));
             st |= gr_poly_set_coeff_scalar(c0 + j, i, m, K0->K);
         }
     }
@@ -164,7 +164,7 @@ static int kpoly_to(gr_poly_t out, const gr_poly_t a, const AcNFMap* M) {
     int st = gr_poly_zero(out, E->K);
     gr_ptr m = ac_nf_elem_new(E);
     for (slong i = 0; i < a->length; i++) {
-        st |= ac_nf_map_apply(m, M, gr_poly_coeff_srcptr(a, i, M->K->K));
+        st |= ac_nf_map_apply(m, M, mth_gr_poly_coeff_srcptr(a, i, M->K->K));
         st |= gr_poly_set_coeff_scalar(out, i, m, E->K);
     }
     ac_nf_elem_free(m, E);
@@ -205,7 +205,7 @@ static int nstep_branch(void* ud, const AcBranchData* b) {
     gr_poly_init(W, R);
     st |= gr_poly_set(W, b->v, R);
     if (W->length == 0) st |= gr_poly_set_scalar(W, b->carry[1], R);
-    else st |= gr_add(gr_poly_coeff_ptr(W, 0, R), gr_poly_coeff_ptr(W, 0, R), b->carry[1], R);
+    else st |= gr_add(mth_gr_poly_coeff_ptr(W, 0, R), mth_gr_poly_coeff_ptr(W, 0, R), b->carry[1], R);
     st |= gr_poly_truncate(W, W, prec, R);
     slong dK = K->deg, dp = S->dp;
     /* theta^k (k < dK) and X^t (t < dp) */
@@ -255,7 +255,7 @@ static int nstep_branch(void* ud, const AcBranchData* b) {
     st |= gr_zero(zero, R);
     for (slong s = 0; ok && s < prec; s++) {
         for (slong j = 0; j <= nu; j++)
-            coef[j] = s < col[j].length ? gr_poly_coeff_srcptr(col + j, s, R) : zero;
+            coef[j] = s < col[j].length ? mth_gr_poly_coeff_srcptr(col + j, s, R) : zero;
         acq_add_field_equation(&S->rows, coef, E);
     }
     ac_nf_elem_free(zero, E);
@@ -494,7 +494,7 @@ static Expr* nf_integral_basis(const fmpq_mpoly_t Fm, const fmpq_mpoly_ctx_t ctx
         ulong e[3];
         for (slong j = 0; j <= n; j++)
             for (slong i = 0; i < B.g[j].length; i++) {
-                ac_nf_get_fmpq_poly(cp, gr_poly_coeff_srcptr(B.g + j, i, R), K);
+                ac_nf_get_fmpq_poly(cp, mth_gr_poly_coeff_srcptr(B.g + j, i, R), K);
                 for (slong k = 0; k <= fmpq_poly_degree(cp); k++) {
                     fmpq_poly_get_coeff_fmpq(q, cp, k);
                     if (fmpq_is_zero(q)) continue;
