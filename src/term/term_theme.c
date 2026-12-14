@@ -161,6 +161,33 @@ static const Theme THEMES[] = {
         S(0,      37, 100, N, N),
         S(A_DIM,   0, 0, N, N),
     } },
+    /* The 1970s Commodore scientific calculator: brown case, orange and
+     * cream keys, a red LED display.  For dark backgrounds. */
+    { "commodore", "orange and cream keys, red LED digits on brown", false, {
+        S(A_BOLD, 33, 0, 0xF0A030, N),      /* In: orange key     */
+        S(A_BOLD, 93, 0, 0xF3E3B0, N),      /* Out: cream key     */
+        S(A_BOLD, 91, 0, 0xFF4A32, N),      /* Head::tag: LED red */
+        S(0,      90, 0, 0x9C8A70, N),      /* took note          */
+        S(0,      91, 0, 0xFF4A32, N),      /* spinner: LED       */
+        S(A_BOLD, 33, 0, 0xE8962A, N),      /* status label       */
+        S(0,      90, 0, 0x9C8A70, N),      /* status text        */
+        S(0,      33, 0, 0xE8962A, N),      /* progress bar       */
+        S(0,      33, 0, 0xF5B85A, N),      /* memory warn        */
+        S(A_BOLD, 91, 0, 0xFF4A32, N),      /* memory alert       */
+        S(0,      33, 0, 0xE8962A, N),      /* builtin: orange    */
+        S(0,      93, 0, 0xF3E3B0, N),      /* user symbol: cream */
+        S(0,      91, 0, 0xFF6A48, N),      /* number: LED digits */
+        S(0,      37, 0, 0xD8BF86, N),      /* string: tan        */
+        S(0,      90, 0, 0x8C7A62, N),      /* comment: case grey */
+        S(0,      93, 0, 0xF5C878, N),      /* pattern            */
+        S(0,      37, 0, 0xC9B48A, N),      /* bracket            */
+        S(A_BOLD | A_UNDER, 33, 0, 0xF0A030, N),          /* bracket match */
+        S(A_BOLD, 91, 0, 0xFF4A32, N),      /* stray closer       */
+        S(0,      93, 40, 0xF3E6B8, 0x3B2E22),            /* popup         */
+        S(A_BOLD, 30, 43, 0x2A1F16, 0xE8962A),            /* selection     */
+        S(0,      37, 40, 0xC9B48A, 0x3B2E22),            /* popup doc     */
+        S(0,      90, 0, 0x8C7A62, N),      /* editor dim         */
+    } },
 };
 
 #undef S

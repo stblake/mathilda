@@ -178,6 +178,7 @@ the status line, syntax colouring, brackets, popups -- comes from the theme.
 | `high-contrast` | bright, bold, never dim |
 | `mono` | no colour: bold, dim, underline and reverse only |
 | `ansi` | the terminal's own 16-colour palette |
+| `commodore` | orange and cream keys, red LED digits on brown: the 1970s Commodore scientific calculator, for dark backgrounds |
 
 `dark` uses its 24-bit colours only on a 24-bit terminal; below that it is
 exactly the REPL's original 16-colour palette, which follows the terminal's

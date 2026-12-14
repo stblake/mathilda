@@ -19,9 +19,11 @@
  * (truecolor / 24bit), else TERM (*-direct: 24, *256color*: 256, set: 16).
  *
  * Shipped themes: "dark" (the default), "light", "high-contrast", "mono"
- * (attributes only) and "ansi" (the terminal's own 16-colour palette; also
+ * (attributes only), "ansi" (the terminal's own 16-colour palette; also
  * what "dark" is below 24-bit colour, so a light 256-colour terminal still
- * gets colours that suit its background). The choice is read from
+ * gets colours that suit its background) and "commodore" (orange and cream
+ * keys, red LED digits on brown, after the 1970s Commodore scientific
+ * calculator). The choice is read from
  * MATHILDA_THEME, else the "theme" key of the config file (term_config.h),
  * and saved there by /theme.
  *
