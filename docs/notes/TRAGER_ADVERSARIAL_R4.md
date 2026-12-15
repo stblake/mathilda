@@ -85,6 +85,16 @@ constant mod p} to the key. `generalRationalModel` and `generalTuitmanBound` are
 way. Add a session-order test that runs both integrals in both orders. The Lagrange guard is what
 kept this from being a false verdict: keep it.
 
+**Status: fixed (w1, test group d01).** `generalClassNumberMemo` is keyed on the reduced curve
+`gfMod[g, p]` (table `generalClassNumberTable`), so a curve over Q(Sqrt[2]) and the same spelling over
+Q(2^(1/4)) are two keys. Both orders give the certificate; the hang variant takes 1.2 s after
+`1/((x - 3) y)`. Audit of the other memos: `generalRationalModel`, `generalTuitmanBound` and
+`generalCurveBoundMemo` are pure functions of their arguments (no constant-field state is read), as are
+`gfConstField`, `gfConstRoot[p, gens]`, `constInField`, `canonicalRadicalGenerators` and
+`$goodPrimeInvariants`; `gfConstImageMemo`, `residueDataMemo` and `generalBaseMemo` already carry the
+field. Two keys gained it defensively: `residuePolynomialMemo` (scoped to one descent) and
+`kauersFieldMemo` (`tragerExtension[]` instead of `tragerAlgConstants`, which missed I).
+
 #### R4-A01. Curves that split over a constant field into components of degree 1 in y: the "invariant" site is reachable
 - `TragerIntegrateCurve[1/(x (y+1)), {Expand[(y + x^2 - 1)^3 - 2 x^3], y}, x]` gives
   `internal: ConjugateComponentsLinear` after 24 s (reproduced by the coordinator).
@@ -352,15 +362,35 @@ Reviewers A and D independently flagged the first item.
    that fail to cancel at the fibre over x = c (the orbit route), would become a false NonElementary
    instead of an internal error. **Assert integrality at every finite place and at infinity before
    throwing.**
+
+   **Status: fixed (w2, test group hardening).** `assertHolomorphic` (Pipeline.m) runs before every
+   "nonzero holomorphic differential" certificate (radical: no residues, quadratic orbit, Q-basis,
+   orbit; general: no residues, orbit, Q-basis). With Dn the least denominator of the residual's
+   coordinates on the integral basis, a dx is holomorphic at the finite places exactly when Dn is
+   squarefree and G = Dn a vanishes at every place over a root of Dn (tested as G^n in Dn O); at
+   infinity `regularAtInfinityQ` / `differentialRegularAtInfinityQ`. A failure is the internal error
+   `CertificateResidualNotHolomorphic`. It found a false certificate at once: `TragerIntegrateCurve`
+   accepted an integrand that is not a function on the curve (a radical of x beside y,
+   `(1 + x^3)^(3/2)` on y^2 = x^3 + 1) and said "not elementary" for an elementary integrand. Such
+   integrands are now declined (`curveRationalFunctionQ`).
 2. **`curveAntiderivativeQ` for answers containing a RootSum** (Pipeline.m:765) is the only
    non-exact verifier on an answer path: 3 points, every branch, 1e-25. Replace it with an exact
    check (the RootSum derivative collapses; the degree >= 8 collapse is follow-up (f)), or add
    points and precision.
+
+   **Status: fixed (w2).** `rootSumTrace` replaces a RootSum whose summand is rational in its root by its
+   exact trace (inverse modulo q, Newton power sums), so the zero test modulo the curve is a proof. It is
+   bounded (degree <= 6, 2 CPU s: the extended gcd over Q(x, y) of a degree-8 summand did not finish in
+   60 s); past that the point test runs at 6 points, 60 digits, below 10^-40 (was 3, 40, 10^-25).
 3. **`generalOrderModPGiven`** reads the Weil bound's residue degree as `Lookup[md, "f", 1]`. A
    record that lacks "f" would silently use the bound for q instead of q^f. Assert that the key
    exists.
+
+   **Status: fixed (w2).** Both readers (`generalOrderModPGiven`, `generalModPClassNumber`) assert it.
 4. **`residuePolynomialMemo`** is keyed without the constant field. It is scoped to one descent, so
    this is probably harmless, but check it against the D01 lesson.
+
+   **Status: fixed (w1).** Keyed with `tragerExtension[]` as well.
 
 ## What held up (the next round can go elsewhere)
 

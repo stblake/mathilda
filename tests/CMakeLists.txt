@@ -7309,6 +7309,13 @@ add_test(NAME trager_adversarial_r3_tests COMMAND trager_adversarial_r3_tests d0
 foreach(r3g d02 d03 d04 d05 d06 d07 d08 d09 d12)
   add_test(NAME trager_adversarial_r3_${r3g}_tests COMMAND trager_adversarial_r3_tests ${r3g})
 endforeach()
+# docs/notes/TRAGER_ADVERSARIAL_R4.md: one ctest per finding
+add_executable(trager_adversarial_r4_tests test_trager_adversarial_r4.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_adversarial_r4_tests PRIVATE ../src)
+add_test(NAME trager_adversarial_r4_tests COMMAND trager_adversarial_r4_tests d01)
+foreach(r4g hardening)
+  add_test(NAME trager_adversarial_r4_${r4g}_tests COMMAND trager_adversarial_r4_tests ${r4g})
+endforeach()
 add_executable(trager_presentation_tests test_trager_presentation.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_presentation_tests PRIVATE ../src)
 add_test(NAME trager_presentation_tests COMMAND trager_presentation_tests)

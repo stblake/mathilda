@@ -27,9 +27,12 @@ branchFreeDenominator[E_, G_, x_Symbol] := Module[{g = tragerGCD[E, G]},
   Expand[tragerTogether[E/g]]];
 
 residuePolynomial::usage = "residuePolynomial[N, E, m, G, x, Z] is the monic squarefree polynomial over Q whose roots are the distinct NONZERO residues of the remainder (N/E) Y dx on Y^m = G (E squarefree): the squarefree part of S(Z^m) with S(W) = Res_x(W E'^m - N^m G, Bp), its zero roots removed. It is 1 when there are no nonzero residues.";
-residuePolynomial[N_, E_, m_Integer, G_, x_Symbol, Z_Symbol] := Module[{key = {N, E, m, G, x, tragerParams}, r},
+residuePolynomial[N_, E_, m_Integer, G_, x_Symbol, Z_Symbol] := Module[{key = {N, E, m, G, x, tragerParams, tragerExtension[]}, r},
   (* the same remainder asks twice (componentResiduePolynomial, then
-     componentResidues): one computation per descent *)
+     componentResidues): one computation per descent.  The key carries the
+     constant field too (R4-D01: a memo keyed by spelling, not by meaning, gave
+     answers that depended on what ran before); the memo is scoped to one
+     descent, so this is defensive. *)
   If[AssociationQ[residuePolynomialMemo] && KeyExistsQ[residuePolynomialMemo, key],
     Return[residuePolynomialMemo[key] /. residueMemoZ -> Z]];
   r = residuePolynomialCompute[N, E, m, G, x, Z];

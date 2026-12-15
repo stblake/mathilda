@@ -67,6 +67,7 @@ integrateComponent[c_, x_Symbol, m_Integer, G_, method_String] := Module[
     tragerVerbose[1, "componentResiduePolynomial (Residues.m)", "R(Z)" -> res["R"], "factored" -> tragerFactorList[res["R"]],
       "branch-free denominator Bp" -> res["Bp"]];
     If[res["R"] === 1,
+      assertHolomorphic[F, B, r, "componentNoResidues"];
       throwNonElementary["the Hermite remainder is a nonzero holomorphic differential (no residues)"]];
     ctx = Join[res, <|"B" -> B, "genus" -> genus, "N" -> num, "E" -> den,
                       "Ep" -> Expand[D[den, w]], "Ysym" -> Unique["Yk"]|>];
@@ -207,6 +208,26 @@ tragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{Z = ctx["Z"], degs, 
     throwUnimplemented["Trager:logpart", "logarithmic part over Q(parameters): an orbit divisor not shown torsion, and no Q-basis construction over the splitting field"]];
   tragerBasisLogPart[ctx, r, Y]];
 
+holomorphicDifferentialQ::usage = "holomorphicDifferentialQ[F, B, a] is True when the differential a dx (a a coordinate list over F on the integral basis of the record B, radical or general) has no pole at any place: with Dn the least common denominator of the coordinates and G = Dn a (integral), a dx is holomorphic at the finite places exactly when Dn is squarefree and G vanishes at every place over a root of Dn (ord_P(a dx) = ord_P(G) - e_P + (e_P - 1)); the latter is tested as G^n in Dn O (n = deg_y >= every ramification index), coordinatewise modulo Dn. At infinity: regularAtInfinityQ (radical record) or differentialRegularAtInfinityQ (general record, z = infinity unramified). Exact; used to make every \"nonzero holomorphic differential\" certificate self-checking.";
+holomorphicDifferentialQ[F_Association, B_Association, a_List] := Module[{x = B["x"], dens, Dn, G, P},
+  If[AllTrue[a, rcZeroQ[F, #] &], Return[True, Module]];
+  dens = Denominator[rc[F, #]] & /@ a;
+  Dn = Fold[Function[{u, v}, kc[F, kExactQuo[F, kc[F, u v], kGCD[F, u, v, x], x]]], 1, kMonic[F, #, x] & /@ dens];
+  (* a square in the least denominator is a pole of order >= 2 somewhere *)
+  If[kDeg[F, kGCD[F, Dn, D[Dn, x], x], x] > 0, Return[False, Module]];
+  If[kDeg[F, Dn, x] > 0,
+    G = kc[F, rc[F, # Dn]] & /@ a;
+    If[!AllTrue[G, PolynomialQ[#, x] &], Return[False, Module]];
+    P = G;
+    Do[P = kRem[F, #, Dn, x] & /@ afTimes[F, B, P, G], {B["m"] - 1}];
+    If[!AllTrue[P, kZeroQ[F, kRem[F, #, Dn, x]] &], Return[False, Module]]];
+  If[generalCurveQ[B], differentialRegularAtInfinityQ[F, B, a], regularAtInfinityQ[F, B, a]]];
+
+assertHolomorphic::usage = "assertHolomorphic[F, B, a, site] returns Null when the differential a dx is holomorphic (holomorphicDifferentialQ) and throws an internal failure otherwise: called before every NonElementary certificate that rests on \"a nonzero holomorphic differential\", so that a wrong principal generator or residues that fail to cancel become an internal error, never a false verdict (R4 hardening item 1).";
+assertHolomorphic[F_Association, B_Association, a_List, site_String] :=
+  If[!TrueQ[holomorphicDifferentialQ[F, B, a]],
+    throwInternal["CertificateResidualNotHolomorphic", <|"site" -> site|>]];
+
 quadraticOrbitBasisLogPart::usage = "quadraticOrbitBasisLogPart[ctx, r, Y] is the Q-basis construction (tragerBasisLogPart) for a residue polynomial R with ONE irreducible factor q over the constant field, of degree 2 and even (q(-Z) = q(Z) up to the leading coefficient): the residues are +-gamma, their Q-span is Q gamma (basis {gamma}, coordinates {1, -1}), and the field of all residues is the orbit field K0(gamma) of kauersFieldOfRoot. The log part is verified exactly as there (logSumResidual); a nonzero holomorphic difference proves non-elementarity. None when R has another shape.";
 quadraticOrbitBasisLogPart[ctx_Association, r_List, Y_Symbol] := Module[
   {Z = ctx["Z"], B = ctx["B"], facs, q, fr, F, g, full, logs},
@@ -220,8 +241,10 @@ quadraticOrbitBasisLogPart[ctx_Association, r_List, Y_Symbol] := Module[
   tragerNoteRoute["QuadraticOrbitBasis"];
   full = Join[ctx, <|"F" -> F, "residues" -> {g, kc[F, -g]}, "basis" -> {g}, "coeffs" -> {{1}, {-1}}|>];
   logs = tragerLogTerms[full];
-  If[!afZeroQ[F, logSumResidual[F, B, r, logs]],
-    throwNonElementary["the remainder minus the logarithmic part is a nonzero holomorphic differential"]];
+  With[{res = logSumResidual[F, B, r, logs]},
+    If[!afZeroQ[F, res],
+      assertHolomorphic[F, B, res, "quadraticOrbitBasis"];
+      throwNonElementary["the remainder minus the logarithmic part is a nonzero holomorphic differential"]]];
   tragerLogExpressions[F, B, logs, Y]];
 
 traceCertificate::usage = "traceCertificate[ctx] looks for a proof of non-elementarity that needs only the field Q(gamma) of ONE residue gamma, not the field of all of them. If the integral is elementary, r = Sum c_j du_j/u_j, and for every Q-linear lambda on the span of the residues Sum_i lambda(alpha_i) Delta(alpha_i) = Sum_j lambda(c_j) div(u_j) is a torsion divisor. lambda_gamma(alpha) = Tr(alpha gamma) is Q-linear and constant on the roots of each irreducible factor f_k of R over Q(gamma), so its divisor Sum_k lambda_k Delta(f_k) is defined over Q(gamma), of degree deg q instead of that of the splitting field. A residue gamma is taken from each irreducible factor q of R in turn; when its divisor is shown of infinite order (orders modulo two primes disagree, or the only possible order N fails torsionScreen) a NonElementary certificate is thrown. Otherwise (all lambda_gamma torsion, or zero) it returns Null without a verdict and the full construction follows.";
@@ -344,8 +367,10 @@ tragerBasisLogPart[ctx_Association, r_List, Y_Symbol] := Module[{B = ctx["B"], f
   tragerVerbose[1, "Q-basis construction over the field of all residues", "field" -> {full["F"]["Type"], Lookup[full["F"], "theta", None]},
     "residues" -> full["residues"], "Q-basis" -> full["basis"], "coordinates" -> full["coeffs"]];
   logs = tragerLogTerms[full];
-  If[!afZeroQ[full["F"], logSumResidual[full["F"], B, r, logs]],
-    throwNonElementary["the remainder minus the logarithmic part is a nonzero holomorphic differential"]];
+  With[{res = logSumResidual[full["F"], B, r, logs]},
+    If[!afZeroQ[full["F"], res],
+      assertHolomorphic[full["F"], B, res, "QBasis"];
+      throwNonElementary["the remainder minus the logarithmic part is a nonzero holomorphic differential"]]];
   tragerVerbose[1, "verification: r - Sum c du/u = 0 exactly (logSumResidual)", "log terms" -> Length[logs]];
   tragerLogExpressions[full["F"], B, logs, Y]];
 
@@ -392,6 +417,7 @@ tragerOrbitLogPart[ctx_Association, r_List, Y_Symbol] := Module[{orb = tragerOrb
        1] beside 2^(1/3)) read as nonzero and gave a FALSE "not elementary"
        for G-perf-4; otherwise no certificate ($Failed: the Q-basis route) *)
     If[!residualCanonicalQ[res], Return[$Failed, Module]];
+    assertHolomorphic[baseField[], ctx["B"], res, "orbit"];
     throwNonElementary["the remainder minus the logarithmic part is a nonzero holomorphic differential"]];
   tragerVerbose[1, "verification: r - Sum (orbit log terms) = 0 exactly (kauersResidual)", "orbits" -> Length[orb]];
   kauersLogExpressions[ctx, orb, Y]];
@@ -552,6 +578,11 @@ TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /
         With[{ad = rs[[1]] + I rs[[2]]},
           If[curveAntiderivativeQ[f, ad, Fxy, y, x], ad, {"failed", "internal: gaussianSplitVerification"}]]]];
 
+curveRationalFunctionQ::usage = "curveRationalFunctionQ[f, x, y] is True when f is a rational function of x and y over the constants (radicals, I, Root objects: not yet declared as a constant field), the shape check of TragerIntegrateCurve: every subexpression involving x or y is built by Plus, Times and integer powers.";
+curveRationalFunctionQ[f_, x_Symbol, y_Symbol] := FreeQ[f,
+  (Power[b_, e_] /; !FreeQ[b, x | y] && !IntegerQ[e]) |
+  (h_[args___] /; !MemberQ[{Plus, Times, Power}, h] && !FreeQ[{args}, x | y])];
+
 gaussianParts::usage = "gaussianParts[f] is {fr, fi}: the rational function f with Gaussian-rational coefficients written as fr + I fi, fr and fi with rational coefficients (numerator and denominator reduced modulo i^2 + 1, the denominator made real by its conjugate).";
 gaussianParts[f_] := Module[{ii = Unique["ii"], g, num, den, n0, n1, d0, d1, nr, dr},
   g = Together[f /. Complex[a_, b_] :> a + b ii];
@@ -587,6 +618,15 @@ curveFactorsOverConstants[Fxy_, y_Symbol] := Module[{ext},
 TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /;
     !TrueQ[tragerCurveShapeChecked] && PolynomialQ[Fxy, {x, y}] := Module[{n = Exponent[Fxy, y], facs},
   Which[
+    (* the integrand must be a function on the curve: rational in x and y over
+       the constants.  A radical of x beside y ((1 + x^3)^(3/2) on
+       y^2 = x^3 + 1) reached the engine as an opaque coefficient and gave a
+       FALSE "not elementary" (found by the holomorphy assertion of R4
+       hardening item 1) *)
+    !curveRationalFunctionQ[f, x, y],
+      failToList[tragerFail["Decline", "outside Trager's class: the integrand is not a rational function of " <>
+        ToString[x] <> " and " <> ToString[y] <> " (write every radical of " <> ToString[x] <> " in " <> ToString[y] <> ")",
+        <|"outside" -> "plain"|>]],
     n === 0,
       failToList[tragerFail["Decline", "outside Trager's class: the curve equation does not involve " <> ToString[y], <|"outside" -> "plain"|>]],
     n === 1,
@@ -761,17 +801,51 @@ presentCurveAnswer[f_, F_, Fxy_, y_Symbol, x_Symbol] := Module[{G},
   unitLogArcTan[f, G, x, curveZeroQ[Together[D[#, x] - D[#, y] D[Fxy, x]/D[Fxy, y]], Fxy, y] &,
     TrueQ[Quiet[Internal`CPUTimeConstrained[curveAntiderivativeQ[f, #, Fxy, y, x], 4 tragerOption["RealFormTime"], False]]] &]];
 
-curveAntiderivativeQ::usage = "curveAntiderivativeQ[f, F, Fxy, y, x] is True when d/dx F = f on the curve Fxy(x, y) = 0 (y' = -Fxy_x/Fxy_y): exactly, the numerator of the difference reduced modulo Fxy in y, when the derivative is a rational function of x and y; when a RootSum of the orbit construction survives differentiation (its summand rational in the root, but the sum not reduced to a rational function), at every point (x0, y0) of the curve over three rational x0, to 40 digits.";
+curveAntiderivativeQ::usage = "curveAntiderivativeQ[f, F, Fxy, y, x] is True when d/dx F = f on the curve Fxy(x, y) = 0 (y' = -Fxy_x/Fxy_y): exactly, the numerator of the difference reduced modulo Fxy in y, when the derivative is a rational function of x and y, every RootSum of degree at most 6 whose summand is rational in its root first replaced by its exact trace (rootSumTrace, within 2 CPU seconds); a RootSum that is not so replaced, at every point (x0, y0) of the curve over six rational x0, to 60 digits.";
 curveAntiderivativeQ[f_, ad_, Fxy_, y_Symbol, x_Symbol] := Module[{d},
   (* y a plain symbol, y' applied afterwards: a RootSum differentiated through
      yy[x] keeps yy'[x] in its summand and can never become rational *)
-  d = Together[D[ad, x] - D[ad, y] D[Fxy, x]/D[Fxy, y] - f];
+  d = D[ad, x] - D[ad, y] D[Fxy, x]/D[Fxy, y] - f;
+  (* a RootSum whose summand is rational in its root is the trace of that
+     summand: replaced by the trace, exactly (rootSumTrace), the difference is
+     a rational function of x and y and the zero test modulo the curve is a
+     proof (R4 hardening item 2: the point test was the only non-exact
+     verifier on an answer path) *)
+  (* bounded: the extended gcd over Q(x, y) of a degree-8 summand did not
+     finish in 60 s, where the point test below takes a second; past
+     degree 6 or 2 CPU seconds the point test decides, as before *)
+  If[!FreeQ[d, RootSum], d = d /. RootSum[q_, fn_] :> With[{t = If[rootSumDegree[q] <= 6,
+      Quiet[Internal`CPUTimeConstrained[rootSumTrace[q, fn], 2, $Failed]], $Failed]}, t /; t =!= $Failed]];
+  d = Together[d];
   If[FreeQ[d, RootSum],
     curveZeroQ[d, Fxy, y],
     (* the log part of a RootSum answer is certified exactly in the shifted
        coordinates (the trace residual of generalOrbitLogPart); this guard
        checks the change of variables and the presentation, at points *)
     curveAntiderivativeAtPointsQ[d, Fxy, y, x]]];
+
+rootSumDegree::usage = "rootSumDegree[q] is the degree of the polynomial of the RootSum function q (Infinity when it is not one).";
+rootSumDegree[q_] := Module[{Z = Unique["Trager`Private`rsD"], p}, p = Quiet[Expand[Numerator[Together[q[Z]]]]];
+  If[PolynomialQ[p, Z], Exponent[p, Z], Infinity]];
+
+rootSumTrace::usage = "rootSumTrace[q, fn] is RootSum[q, fn] as a rational function of the other symbols when fn's body is a rational function of its argument Z: with b(Z) = N(Z)/D(Z), D invertible modulo the squarefree polynomial q (exact gcd 1), b = c(Z) mod q with c = N D^(-1) mod q, and Sum_rho rho^j are the power sums of q (Newton's identities). $Failed when the body is not rational in Z or D shares a root with q.";
+rootSumTrace[q_, fn_] := Module[{Z = Unique["Trager`Private`rsZ"], qq, n, lc, b, num, den, eg, c, p, e},
+  qq = Expand[Numerator[Together[q[Z]]]];
+  If[!PolynomialQ[qq, Z] || (n = Exponent[qq, Z]) < 1, Return[$Failed, Module]];
+  lc = Coefficient[qq, Z, n];
+  qq = Expand[qq/lc];
+  b = Together[fn[Z]];
+  num = Numerator[b]; den = Denominator[b];
+  If[!PolynomialQ[num, Z] || !PolynomialQ[den, Z] || !FreeQ[{num, den}, RootSum | Log | ArcTan | ArcTanh], Return[$Failed, Module]];
+  eg = Quiet[PolynomialExtendedGCD[den, qq, Z]];
+  If[!MatchQ[eg, {_, {_, _}}] || Exponent[Together[eg[[1]]], Z] =!= 0 || Together[eg[[1]]] === 0, Return[$Failed, Module]];
+  c = PolynomialRemainder[Expand[Together[num eg[[2, 1]]/eg[[1]]]], qq, Z];
+  c = Together /@ CoefficientList[c, Z];
+  (* power sums p_0 = n, p_k = -(k e_k + Sum_{i<k} e_i' p_{k-i}) with qq = Z^n + a_(n-1) Z^(n-1) + ... *)
+  e = Table[Coefficient[qq, Z, n - i], {i, 0, n}];
+  p = Table[0, {n}]; p[[1]] = n;
+  Do[p[[k + 1]] = Together[-(k e[[k + 1]] + Sum[e[[i + 1]] p[[k - i + 1]], {i, 1, k - 1}])], {k, 1, n - 1}];
+  Together[Sum[c[[j]] p[[j]], {j, Length[c]}]]];
 
 curveZeroQ::usage = "curveZeroQ[d, Fxy, y] is True when the rational function d of x, y (with algebraic constants: radicals of rationals, I, Root objects) is proved to vanish on the curve Fxy(x, y) = 0 over Q: the numerator reduced modulo Fxy in y and, with constants, every constant atom replaced by a symbol with its own univariate relation over Q (s^q = r^p for r^(p/q), the Root's polynomial, i^2 = -1) and the remainder reduced by each relation in turn. A zero remainder holds at every point of that variety, the actual constants among them, so True is a proof; False only means not proved (the relations may not generate all relations among the constants). Together alone leaves such a zero unsimplified (the conjugate-component answers of integrateGeneralCurveConjugates).";
 curveZeroQ[d_, Fxy_, y_Symbol] := Module[{num, r, atoms, syms, rels, rg, k},
@@ -826,18 +900,18 @@ curveZeroQ[d_, Fxy_, y_Symbol] := Module[{num, r, atoms, syms, rels, rg, k},
     If[vars === {}, Return[TrueQ[Quiet[RootReduce[r]] === 0], Module]];
     AllTrue[CoefficientRules[r, vars][[All, 2]], TrueQ[Quiet[RootReduce[#]] === 0] &]]];
 
-curveAntiderivativeAtPointsQ::usage = "curveAntiderivativeAtPointsQ[d, Fxy, y, x] is True when the expression d vanishes, to 40 digits relative to 10^-25, at every point (x0, y0) of Fxy = 0 over the first three rationals x0 of 2/7, 5/3, -3/4, ... at which d is defined, Fxy(x0, y) keeps its degree and is squarefree.";
+curveAntiderivativeAtPointsQ::usage = "curveAntiderivativeAtPointsQ[d, Fxy, y, x] is True when the expression d vanishes, at 60 digits below 10^-40, at every point (x0, y0) of Fxy = 0 over the first six rationals x0 of 2/7, 5/3, -3/4, ... at which d is defined, Fxy(x0, y) keeps its degree and is squarefree.";
 curveAntiderivativeAtPointsQ[d_, Fxy_, y_Symbol, x_Symbol] := Module[{n = Exponent[Fxy, y], used = 0, ok = True},
   Do[
-    If[used < 3 && ok,
+    If[used < 6 && ok,
       With[{Fp = Expand[Fxy /. x -> x0]},
         If[Exponent[Fp, y] === n && Discriminant[Fp, y] =!= 0,
-          Module[{vals = Table[Quiet[N[d /. {x -> x0, y -> Root[Function[Evaluate[Fp /. y -> Slot[1]]], k]}, 40]], {k, n}]},
+          Module[{vals = Table[Quiet[N[d /. {x -> x0, y -> Root[Function[Evaluate[Fp /. y -> Slot[1]]], k]}, 60]], {k, n}]},
             If[AllTrue[vals, NumberQ],
               used++;
-              If[!AllTrue[vals, Abs[#] < 10^-25 &], ok = False]]]]]],
-    {x0, {2/7, 5/3, -3/4, 7/5, -5/2, 3/11, 11/4, -9/7}}];
-  ok && used === 3];
+              If[!AllTrue[vals, Abs[#] < 10^-40 &], ok = False]]]]]],
+    {x0, {2/7, 5/3, -3/4, 7/5, -5/2, 3/11, 11/4, -9/7, 13/6, -17/5, 19/13, -23/9}}];
+  ok && used === 6];
 
 tragerConstantFactor::usage = "tragerConstantFactor[f, x] is {c, g} with f = c g, c the product of the x-free factors of f (an exact nonzero constant other than 1: a radical, Pi, a parameter's radical, ...) and g carrying x, when c is not a rational number; None otherwise (nothing to take out, or f is not a product).";
 tragerConstantFactor[f_, x_Symbol] := Module[{fs, c, g},

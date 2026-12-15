@@ -531,7 +531,9 @@ generalLogPart[B_Association, r_List, Y_Symbol] := Module[
   If[R === None, R = residueFromNorm[B, nrm, Dn, Z], tragerNoteRoute["ResidueBySpecialization"]];
   tragerVerbose[1, "residues (general record)", "denominator Dn" -> Dn, "residue norm" -> nrm, "R(Z)" -> R,
     "factored" -> If[R === 1, {}, tragerFactorList[R]]];
-  If[R === 1, throwNonElementary["the Hermite remainder is a nonzero holomorphic differential (no residues)"]];
+  If[R === 1,
+    assertHolomorphic[F0, B, r, "generalNoResidues"];
+    throwNonElementary["the Hermite remainder is a nonzero holomorphic differential (no residues)"]];
   degs = Exponent[#, Z] & /@ (First /@ Select[tragerFactorList[R], !FreeQ[#[[1]], Z] &]);
   crude = Times @@ (Factorial /@ degs);
   (* the same policy as tragerComponentLogPart: genus 0 takes the orbits      *)
@@ -625,6 +627,7 @@ generalOrbitLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := M
         True, generalTraceToQ[K, L]]]],
     {o, out}];
   If[!afZeroQ[F0, acc],
+    assertHolomorphic[F0, B, acc, "generalOrbit"];
     throwNonElementary["the remainder minus the logarithmic part is a nonzero holomorphic differential"]];
   out];
 
@@ -747,6 +750,8 @@ generalBasisLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := M
     (* a certificate comes from the direct construction only *)
     If[shortcut,
       Return[Block[{generalNoGaloisImages = True}, generalBasisLogPart[B, r, Dn, G, nrm, R, Z]], Module]];
+    (* the residual itself (logPartResidual is P times it): checked holomorphic *)
+    assertHolomorphic[K, BK, logSumResidual[K, BK, r, logs], "generalQBasis"];
     throwNonElementary["the remainder minus the logarithmic part is a nonzero holomorphic differential"]];
   {K, logs}];
 

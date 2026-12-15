@@ -326,14 +326,26 @@ generalModPData[ctx_Association, p_Integer] := Module[
 generalModPClassNumber::usage = "generalModPClassNumber[md] is the class number h of the reduced curve of md (generalModPData): md[\"h\"] when it was computed with the prime, otherwise generalClassNumber now (memoised on the curve and prime). A Decline when the place counts are not available.";
 generalModPClassNumber[md_Association] := Module[{h = md["h"]},
   If[IntegerQ[h], Return[h, Module]];
-  h = generalClassNumberMemo[md["g"], md["Y"], md["z"], md["p"], md["genus"], Lookup[md, "f", 1]];
+  If[!KeyExistsQ[md, "f"], throwInternal["generalModPClassNumberNoResidueDegree", <|"p" -> md["p"]|>]];
+  h = generalClassNumberMemo[md["g"], md["Y"], md["z"], md["p"], md["genus"], md["f"]];
   If[!IntegerQ[h], throwUnimplemented["TorsionGeneral:class-number",
     "general torsion: no class number modulo " <> ToString[md["p"]] <> " (the place counts over GF(p^k), k <= genus, were not available)"]];
   h];
 
-generalClassNumberMemo::usage = "generalClassNumberMemo[g, y, z, p, genus] is generalClassNumber, memoised (the curve g is reduced mod p, so the key identifies the curve).";
-generalClassNumberMemo[g_, y_Symbol, z_Symbol, p_Integer, genus_Integer, f_Integer : 1] := generalClassNumberMemo[g, y, z, p, genus, f] =
-  generalClassNumber[g, y, z, p, genus, f];
+generalClassNumberMemo::usage = "generalClassNumberMemo[g, y, z, p, genus, f] is generalClassNumber, memoised on the REDUCED curve gfMod[g, p] (with y, z, p, genus, f): the reduction of a curve with algebraic constants depends on the constant field in use (gfConstImage maps Sqrt[2] through the degree-1 prime of tragerExtension[]), so the unreduced g does not identify the curve over GF(p) (R4-D01).";
+generalClassNumberMemo[g_, y_Symbol, z_Symbol, p_Integer, genus_Integer, f_Integer : 1] := Module[{key},
+  (* the key is what the class number is a function of: the curve over GF(p).
+     Keyed on the unreduced g, a curve over Q(Sqrt[2]) and the same spelling
+     over Q(2^(1/4)) (where Sqrt[2] reduces to r^2 for another root r) shared
+     one entry -- twists with different class numbers, h = 81 cached where
+     h = 33 was true at p = 7; only the Lagrange guard kept that from a false
+     verdict.  generalLPolynomial reduces g by the same gfMod first, so the key
+     adds one reduction of a polynomial (memoised per atom). *)
+  key = {gfMod[g, p], y, z, p, genus, f};
+  If[KeyExistsQ[generalClassNumberTable, key], generalClassNumberTable[key],
+    generalClassNumberTable[key] = generalClassNumber[g, y, z, p, genus, f]]];
+generalClassNumberTable::usage = "generalClassNumberTable is the memo of generalClassNumberMemo: an Association keyed by {reduced curve, y, z, p, genus, f}.";
+generalClassNumberTable = <||>;
 
 generalClassModP::usage = "generalClassModP[md, c] is the reduced class over GF(p) (md from generalModPData) of the divisor Sum_i c_i delta_i. Small c: the ideal Prod delta_i^c_i, reduced once. Large c (trace functionals reach c_i ~ 10^4): the degree-0 lattice route, generalClassModPLattice.";
 generalClassModP[md_Association, c_List] := Module[{Fp = md["F"], Bp = md["Bp"], J},
@@ -416,8 +428,12 @@ generalClassTimes[md_Association, cl_Association, N_Integer] :=
 generalOrderModPGiven::usage = "generalOrderModPGiven[md, c, op, p] is {n0q, pq}, the prime-to-pq part and the p-part of the order o_q of the class cl of Sum_i c_i delta_i at md's prime q, as far as generalTorsionOrder reads them, given the order op of the same divisor at the prime p -- without the class number at q. With M the prime-to-pq part of op and W = weilBound[q, genus] >= o_q: S = q^a M cl, q^a > W, has the order o_q / gcd(o_q, q^a M); pq is the least p^b <= W with p^b S = 0, and n0q = M exactly when such a b exists and (M/l) q^a pq cl != 0 for every prime l of M. Otherwise n0q is reported as None (the prime-to-pq parts differ).";
 generalOrderModPGiven[md_Association, c_List, op_Integer, p_Integer] := Module[
   {q = md["p"], W, cl, M, a, S, b = 0, T},
+  (* the Weil bound of the residue field GF(q^f): every record of
+     generalModPData carries "f"; a record without it would silently bound
+     over GF(q) instead (R4 hardening item 3) *)
+  If[!KeyExistsQ[md, "f"], throwInternal["generalOrderModPGivenNoResidueDegree", <|"p" -> q|>]];
   cl = jacWithGenerators[md["F"], md["Bp"], generalClassModP[md, c]];
-  W = weilBound[q^Lookup[md, "f", 1], md["genus"]];
+  W = weilBound[q^md["f"], md["genus"]];
   M = op/(pPart[op, p] pPart[op, q]);
   a = 1; While[q^a <= W, a++];
   S = generalClassTimes[md, cl, q^a M];

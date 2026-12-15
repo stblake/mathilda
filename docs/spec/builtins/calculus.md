@@ -5799,6 +5799,19 @@ found by an adversarial review (C03) is fixed (v0.7107, `docs/notes/TRAGER_PLAN.
 single radical of large index"). The audit table in TRAGER_PLAN.md ("Completeness audit
 (current)") lists every remaining site and its class.
 
+**Adversarial review R4 (unreleased: r4).** See `docs/notes/TRAGER_ADVERSARIAL_R4.md` for the
+findings and `tests/test_trager_adversarial_r4.c` (one ctest per finding) for the witnesses.
+- *Results independent of the session.* The class-number memo of the general torsion is keyed on
+  the curve reduced mod p, not on its spelling: a curve over Q(Sqrt[2]) and the same spelling over
+  Q(2^(1/4)) are different curves mod p (R4-D01).
+- *Self-checking certificates.* Every "nonzero holomorphic differential" certificate first checks
+  that the residual is holomorphic at every place (finite: squarefree least denominator on the
+  integral basis and a numerator vanishing at its places; infinity: the record's own test); a
+  failure is an internal error, never a verdict. The curve entry verifies a RootSum answer by the
+  exact trace of its summand (degree <= 6), the points test beyond. `TragerIntegrateCurve`
+  declines an integrand that is not a rational function of x and y (a radical of x beside y,
+  which gave a false "not elementary").
+
 **Symbolic parameters (Phase 4.4, v0.6574).** A symbol other than `x` (not a
 `System\`` constant: `Pi`, `E` and `Log[2]` are not parameters) is a transcendental
 constant with derivative 0, and the constant field is C = Q(a, b, ...). Every verdict

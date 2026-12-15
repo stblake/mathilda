@@ -1,0 +1,95 @@
+/* test_trager_adversarial_r4.c
+ *
+ * Regression tests for the fourth adversarial review of Integrate's
+ * Method -> "Trager" (docs/notes/TRAGER_ADVERSARIAL_R4.md, findings
+ * R4-A01..R4-E07 and the soundness-hardening items).  One group per finding,
+ * each its own ctest (argv[1] = the group name), so a slow group does not hide
+ * a fast one.
+ *
+ * Values are compared exactly or to many digits at exact points (never
+ * against a timing), so the suite is load-independent.  Antiderivatives are
+ * checked by PossibleZeroQ (r4Anti) and, independently, by |D[F, x] - f| at
+ * complex points to 40 digits (r4Num).
+ */
+#include "trager_test_utils.h"
+
+static void define_helpers(void) {
+    char* r = tr_eval(
+        "Integrate[1/Sqrt[x^3 + 1], x, Method -> \"Trager\"]; "
+        /* |D[F, x] - f| at five complex points, 40 digits */
+        "r4Num[F_, f_] := With[{d = D[F, x] - f}, AllTrue[{37/17 + I/3, -5/7 + 2 I, -3 - I/5, 1/9 - 7 I/4, 11/3},"
+        "  Function[p, With[{v = Quiet[N[d /. x -> p, 40]]}, NumberQ[v] && Abs[v] < 10^-25]]]]; "
+        "r4Anti[f_, m_ : \"Trager\"] := Module[{F = Integrate[f, x, Method -> m]},"
+        "  FreeQ[F, Integrate] && TrueQ[PossibleZeroQ[D[F, x] - f]] && r4Num[F, f]]; "
+        "r4NonElem[f_, m_ : \"Trager\"] := Module[{F = Integrate[f, x, Method -> m]}, !FreeQ[F, Integrate]]; "
+        "True");
+    free(r);
+}
+
+/* R4-D01: the class-number memo was keyed by the unreduced curve, so a curve
+ * over Q(Sqrt[2]) and the same spelling over Q(2^(1/4)) shared one entry
+ * (different twists, different class numbers): the second integral depended
+ * on the first.  Keyed on the reduced curve, both orders agree. */
+static void test_d01(void) {
+    char* r = tr_eval(
+        "r4F1 = y^2 - x^5 - Sqrt[2] x - 1; "
+        "r4D01a := Trager`TragerIntegrateCurve[1/((x - 2) y), {r4F1, y}, x]; "
+        "r4D01b := Trager`TragerIntegrateCurve[2^(1/4) x/((x - 3) y), {r4F1, y}, x]; True");
+    free(r);
+    /* first order */
+    TR_TRUE("MatchQ[r4D01a, {\"not elementary\", _}]");
+    TR_TRUE("MatchQ[r4D01b, {\"not elementary\", _}]");
+    /* the other order, from an empty memo */
+    TR_TRUE("Trager`Private`generalClassNumberTable = <||>; MatchQ[r4D01b, {\"not elementary\", _}]");
+    TR_TRUE("MatchQ[r4D01a, {\"not elementary\", _}]");
+    /* the key carries the reduced curve: one curve, two constant fields, two keys */
+    TR_TRUE("Length[Select[Keys[Trager`Private`generalClassNumberTable], #[[4]] === 7 &]] >= 2");
+    TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[1/((x - 3) y), {r4F1, y}, x], {\"not elementary\", _}] &&"
+            " MatchQ[Trager`TragerIntegrateCurve[1/((x^2 - 2^(1/4)) y), {r4F1, y}, x], {\"not elementary\", _}]");
+}
+
+/* Hardening items 1-3: the holomorphic-residual certificate is checked
+ * (holomorphicDifferentialQ, exact), the RootSum verifier of the curve entry is
+ * an exact trace, and an integrand that is not a function on the curve is
+ * declined (it gave a FALSE "not elementary": the assertion found it). */
+static void test_hardening(void) {
+    char* r = tr_eval(
+        "r4B2 = Trager`Private`curveBasis[2, x^3 + 1, x]; r4B3 = Trager`Private`curveBasis[3, x^4 + 1, x];"
+        " r4Q = Trager`Private`baseField[]; True");
+    free(r);
+    /* dx/y is holomorphic on y^2 = x^3 + 1; dx/((x - 2) y), x dx/y, dx/x, dx/y^3 are not */
+    TR_EQ("Trager`Private`holomorphicDifferentialQ[r4Q, r4B2, #] & /@ {{0, 1/(x^3 + 1)}, {0, 1/((x - 2) (x^3 + 1))},"
+          " {0, x/(x^3 + 1)}, {1/x, 0}, {0, 1/(x^3 + 1)^2}}", "{True, False, False, False, False}");
+    /* genus 3: dx/y^2, x dx/y^2, dx/y holomorphic (ramified at infinity); x dx/y, dx/(x y^2) not */
+    TR_EQ("Trager`Private`holomorphicDifferentialQ[r4Q, r4B3, #] & /@ {{0, 1/(x^4 + 1), 0}, {0, x/(x^4 + 1), 0},"
+          " {0, 0, 1/(x^4 + 1)}, {0, 0, x/(x^4 + 1)}, {0, 1/(x (x^4 + 1)), 0}}", "{True, True, True, False, False}");
+    /* the exact trace of a RootSum with a rational summand */
+    TR_EQ("Trager`Private`rootSumTrace[#^3 - # - 1 &, Function[z, z^2/(z + 2)]]", "2/7");
+    TR_TRUE("Together[Trager`Private`rootSumTrace[#^2 - 2 &, Function[z, (z u + 1)/(z + v)]] -"
+            " Sum[(z u + 1)/(z + v), {z, {Sqrt[2], -Sqrt[2]}}]] === 0");
+    TR_EQ("Trager`Private`rootSumTrace[#^2 - 2 &, Function[z, 1/(z^2 - 2)]]", "$Failed");
+    /* a RootSum answer on a genus-1 curve, verified by the exact trace */
+    TR_TRUE("Module[{g = Together[D[RootSum[#^3 - # - 1 &, # Log[yy[x] + # x] &], x] /. yy'[x] -> 3 x^2/(2 yy[x]) /. yy[x] -> y], G},"
+            " G = Trager`TragerIntegrateCurve[g, {y^2 - x^3 - 1, y}, x]; !ListQ[G] && !FreeQ[G, RootSum] &&"
+            " Trager`Private`curveAntiderivativeQ[g, G, y^2 - x^3 - 1, y, x]]");
+    /* a radical of x beside y is not a function on the curve: declined, no verdict */
+    TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[(-9 x^4 + 6 x (1 + x^3) - 4 (1 + x^3)^(3/2) + 6 x^3 y)/"
+            "(2 x^2 (1 + x^3) - 2 (1 + x^3)^2 - 2 x^3 y), {y^2 - x^3 - 1, y}, x], {_, s_String /; StringContainsQ[s, \"not a rational function\"]}]");
+    /* certificates still come out */
+    TR_TRUE("r4NonElem[1/((x^2 - 3) Sqrt[x^3 + 1])]");
+    TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[1/((x - 1) y), {y^3 + x y + x^4 + 1, y}, x], {\"not elementary\", _}]");
+}
+
+#define R4_GROUP(name, fn) \
+    if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
+
+int main(int argc, char** argv) {
+    const char* g = argc > 1 ? argv[1] : "all";
+    int all = strcmp(g, "all") == 0;
+    tr_init();
+    define_helpers();
+    R4_GROUP("d01", test_d01);
+    R4_GROUP("hardening", test_hardening);
+    printf("trager_adversarial_r4 (%s): %d assertions passed\n", g, tr_assertions);
+    return 0;
+}
