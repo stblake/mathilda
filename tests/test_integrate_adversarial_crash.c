@@ -74,6 +74,26 @@ int main(void) {
     /* Together still answers it, by its other path */
     TR_TRUE("LeafCount[Together[Nest[1/(1 + #) &, x, 1200]]] === 13");
 
+    /* Issue #172: a Gaussian over a difference of Erf terms, times a constant
+       multiple of that difference.  Rationalised, 0.7071067811865476^2 is not
+       1/2, and the Risch tower wrote the two Erf-derivative exponentials as
+       t^2982076586042449 and t^2982076586042450 of one generator; CoefficientList
+       of that degree overflowed (malloc abort).  Now the cancelling kernels are
+       removed first (integrate_cancel_kernels): the integrand is 45/188 E^(-y^2/2). */
+    TR_TRUE("Abs[Integrate[(1.5/(E^(0.5 y^2) (1.88 Erf[0.7071067811865476 y] - 1.88 Erf[0.7071067811865476 (y - 1.5)])))"
+            " (0.3 Erf[0.7071067811865476 y] - 0.3 Erf[0.7071067811865476 (y - 1.5)]), {y, 0, 2}]"
+            " - 0.2863455351038158] < 10^-12");
+    TR_TRUE("Abs[Integrate[(1/(E^(0.5 y^2) (Erf[0.7071067811865476 y] - Erf[0.7071067811865476 (y - 1.5)]))"
+            " - 1/(E^(0.5 (y - 1.5)^2) (Erf[0.7071067811865476 y] - Erf[0.7071067811865476 (y - 1.5)])))"
+            " (Erf[0.7071067811865476 y] - Erf[0.7071067811865476 (y - 1.5)]), {y, 0, 2}]"
+            " + 0.36949052330329235] < 10^-12");
+    /* the indefinite form, exact: the reduced integrand, no Erf of the input left */
+    TR_TRUE("Module[{r = 38613965/54608393, F},"
+            " F = Integrate[(3/2/(E^(y^2/2) (47/25 Erf[r y] - 47/25 Erf[r (y - 3/2)]))) (3/10 Erf[r y] - 3/10 Erf[r (y - 3/2)]), y];"
+            " FreeQ[F, Integrate] && FreeQ[F, r] && Simplify[D[F, y] - 45/(188 E^(y^2/2))] === 0]");
+    /* CoefficientList of a degree past a C int is left unevaluated, not overflowed */
+    TR_TRUE("MatchQ[CoefficientList[x^(10^16) + 1, x], _CoefficientList]");
+
     printf("integrate adversarial crash tests: %d assertions passed\n", tr_assertions);
     return 0;
 }

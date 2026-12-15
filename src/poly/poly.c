@@ -344,7 +344,9 @@ Expr* get_coeff_expanded(Expr* expanded, Expr* var, int n) {
 /* Returns false if `var` is not atomic.                                */
 bool get_all_coeffs_expanded(Expr* expanded, Expr* var, int max_deg,
                                     Expr*** out_coeffs) {
-    if (!var_is_atomic(var) || max_deg < 0) return false;
+    /* max_deg + 1 slots: INT_MAX (get_degree_poly's saturation value) would
+     * overflow the count (issue #172). */
+    if (!var_is_atomic(var) || max_deg < 0 || max_deg == INT_MAX) return false;
 
     bool is_plus = (expanded && expanded->type == EXPR_FUNCTION &&
                     expanded->data.function.head->type == EXPR_SYMBOL &&
@@ -6334,6 +6336,15 @@ Expr* builtin_coefficientlist(Expr* res) {
         int d = get_degree_poly(expanded, v);
         ll_elem_done(v, o);
         max_degrees[i] = (d < 0) ? 0 : d;
+        /* get_degree_poly saturates at INT_MAX: the true degree is past what a
+         * dense coefficient list can index (x^2982076586042450 arose inside
+         * Integrate's subresultant zero test, issue #172), and d + 1 would
+         * overflow the allocation below.  Leave the call unevaluated. */
+        if (max_degrees[i] == INT_MAX) {
+            free(max_degrees);
+            expr_free(expanded);
+            return NULL;
+        }
     }
 
     Expr* result = coeff_list_rec(expanded, &V, max_degrees, num_vars, 0);

@@ -2408,9 +2408,9 @@ static void test_integer_pipeline_stays_packed(void) {
                    "A = RandomInteger[{0, 3328}, {96, 80}]; "
                    "{Developer`PackedArrayQ[R . A], R . A === Table[Total[R[[i]] A[[All, j]]], {i, 64}, {j, 80}]}",
                    "{True, True}", 0);
-    assert_eval_eq("B = RandomInteger[{-2^40, 2^40}, {40, 30}]; C = RandomInteger[{-2^15, 2^15}, {30, 20}]; "
+    assert_eval_eq("B = RandomInteger[{-2^40, 2^40}, {40, 30}]; Cm = RandomInteger[{-2^15, 2^15}, {30, 20}]; "
                    "v = RandomInteger[{-2^40, 2^40}, 30]; w = RandomInteger[{-3, 3}, 40]; "
-                   "{B . C === Table[Total[B[[i]] C[[All, j]]], {i, 40}, {j, 20}], "
+                   "{B . Cm === Table[Total[B[[i]] Cm[[All, j]]], {i, 40}, {j, 20}], "
                    "B . v === Table[Total[B[[i]] v], {i, 40}], v . v === Total[v^2], "
                    "w . B === Table[Total[w B[[All, j]]], {j, 30}]}",
                    "{True, True, True, True}", 0);

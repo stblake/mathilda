@@ -1575,6 +1575,9 @@ reference: `CoefficientList[e + g x^2 + i x^4 + k x^6, x^2]` is
   `1/(1 + x)` -- is `CoefficientList::poly` and stays unevaluated; those terms
   used to be dropped silently. An opaque x-dependent kernel (`Sin[x]`, `E^x`)
   is still a coefficient.
+- A degree too large for a dense coefficient list to index (past `2^31 - 1`,
+  `CoefficientList[x^(10^16) + 1, x]`) leaves the call unevaluated; the
+  allocation size used to overflow and abort the process (issue #172).
 
 ```mathematica
 In[1]:= CoefficientList[1 + 6 x - x^4, x]

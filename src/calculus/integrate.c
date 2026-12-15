@@ -170,6 +170,138 @@ static bool integrate_split_constant(const Expr* f, const Expr* x,
     return true;
 }
 
+/* ---- Kernel cancellation: integrate over the integrand's own field ----
+ *
+ * The transcendental kernels of f (its maximal x-dependent subterms that are
+ * not built by +, * or an integer power: Erf[x], E^u, Log[u], Sqrt[u], ...)
+ * define the differential field every tower-based stage works in.  When a
+ * kernel occurs only in a factor that cancels (a sum K and a constant multiple
+ * c K of it, one in the numerator and one in the denominator), f actually
+ * lies in a SMALLER field -- and the larger one can be far harder.  Issue #172:
+ *   1.5/(E^(y^2/2) (1.88 Erf[r y] - 1.88 Erf[r (y - 1.5)]))
+ *        * (0.3 Erf[r y] - 0.3 Erf[r (y - 1.5)]),   r = 0.7071067811865476
+ * is (45/188) E^(-y^2/2).  Rationalised, r^2 = 1491038293021225/2982076586042449
+ * is not 1/2, so the Erf derivatives E^(-r^2 y^2) and E^(-y^2/2) are distinct
+ * commensurate exponentials and the Risch tower wrote them as powers
+ * t^2982076586042449, t^2982076586042450 of one generator: every polynomial
+ * algorithm over that tower is dense in the degree, and the integrand crashed
+ * CoefficientList.  Over its own field, {E^(-y^2/2)}, it is an Erf.
+ *
+ * Cancel is the reduction (it treats each kernel as an independent atom, as the
+ * towers do), and it is adopted only when it strictly shrinks the kernel set,
+ * so an integrand already over its own field is passed through untouched. */
+static Expr* apply1_eval(const char* head, const Expr* arg);
+
+static bool kernel_set_add(Expr*** ks, size_t* n, size_t* cap, Expr* k) {
+    for (size_t i = 0; i < *n; i++) if (expr_eq((*ks)[i], k)) return true;
+    if (*n == *cap) {
+        *cap = *cap ? 2 * *cap : 8;
+        *ks = realloc(*ks, *cap * sizeof(Expr*));
+    }
+    (*ks)[(*n)++] = k;                                   /* borrowed */
+    return true;
+}
+
+/* Collect the kernels of e (borrowed pointers into e).  `in_den` reports
+ * whether some kernel sits under a negative integer power. */
+static void kernel_collect(Expr* e, const Expr* x, Expr*** ks, size_t* n,
+                           size_t* cap, bool den, bool* in_den) {
+    if (!depends_on_var(e, x) || expr_eq(e, (Expr*)x)) return;
+    if (head_is(e, SYM_Plus) || head_is(e, SYM_Times)) {
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            kernel_collect(e->data.function.args[i], x, ks, n, cap, den, in_den);
+        return;
+    }
+    if (head_is(e, SYM_Power) && e->data.function.arg_count == 2) {
+        Expr* k = e->data.function.args[1];
+        if (k->type == EXPR_INTEGER) {
+            kernel_collect(e->data.function.args[0], x, ks, n, cap,
+                           den || k->data.integer < 0, in_den);
+            return;
+        }
+    }
+    if (den) *in_den = true;
+    kernel_set_add(ks, n, cap, e);
+}
+
+/* e with each kernel ks[i] replaced, structurally and unevaluated, by the
+ * symbol vs[i] -- the same walk as kernel_collect, so every kernel it collected
+ * is met. */
+static Expr* kernel_subst(const Expr* e, const Expr* x, Expr** ks, Expr** vs, size_t n) {
+    if (!depends_on_var((Expr*)e, x) || expr_eq((Expr*)e, (Expr*)x)) return expr_copy((Expr*)e);
+    bool arith = head_is((Expr*)e, SYM_Plus) || head_is((Expr*)e, SYM_Times)
+        || (head_is((Expr*)e, SYM_Power) && e->data.function.arg_count == 2
+            && e->data.function.args[1]->type == EXPR_INTEGER);
+    if (arith) {
+        size_t m = e->data.function.arg_count;
+        Expr** a = malloc(m * sizeof(Expr*));
+        for (size_t i = 0; i < m; i++)
+            a[i] = (head_is((Expr*)e, SYM_Power) && i == 1)
+                 ? expr_copy(e->data.function.args[i])
+                 : kernel_subst(e->data.function.args[i], x, ks, vs, n);
+        Expr* r = expr_new_function(expr_copy(e->data.function.head), a, m);
+        free(a);
+        return r;
+    }
+    for (size_t i = 0; i < n; i++)
+        if (expr_eq((Expr*)e, ks[i])) return expr_copy(vs[i]);
+    return expr_copy((Expr*)e);
+}
+
+/* The integrand over its own field (owned), or NULL when f already is. */
+static Expr* integrate_cancel_kernels(const Expr* f, const Expr* x) {
+    if (!head_is((Expr*)f, SYM_Times)) return NULL;
+    Expr** ks = NULL; size_t nk = 0, ck = 0;
+    bool in_den = false;
+    kernel_collect((Expr*)f, x, &ks, &nk, &ck, false, &in_den);
+    if (!in_den || nk == 0) { free(ks); return NULL; }
+    /* Each kernel an independent symbol: f is then a rational function of
+     * x and those symbols, and Together reduces it to lowest terms exactly. */
+    Expr** vs = malloc(nk * sizeof(Expr*));
+    for (size_t i = 0; i < nk; i++) {
+        char nm[64];
+        snprintf(nm, sizeof(nm), "Integrate`Private`kc$%zu", i);
+        vs[i] = expr_new_symbol(nm);
+    }
+    Expr* fs = kernel_subst(f, x, ks, vs, nk);
+    Expr* g = apply1_eval("Together", fs);
+    expr_free(fs);
+    Expr* out = NULL;
+    bool dropped = false;
+    for (size_t i = 0; g && i < nk && !dropped; i++)
+        if (!depends_on_var(g, vs[i])) dropped = true;
+    if (dropped) {
+        /* Back to the kernels, evaluated.  Re-collect: evaluation may merge
+         * what remains (E^a E^b -> E^(a + b)) into a kernel f did not have, and
+         * then the field has not shrunk. */
+        Expr** rl = malloc(nk * sizeof(Expr*));
+        for (size_t i = 0; i < nk; i++)
+            rl[i] = expr_new_function(expr_new_symbol(SYM_Rule),
+                        (Expr*[]){ expr_copy(vs[i]), expr_copy(ks[i]) }, 2);
+        Expr* rules = expr_new_function(expr_new_symbol(SYM_List), rl, nk);
+        free(rl);
+        Expr* h = eval_and_free(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
+                                                  (Expr*[]){ g, rules }, 2));
+        g = NULL;
+        Expr** kh = NULL; size_t nh = 0, chh = 0;
+        bool dummy = false;
+        kernel_collect(h, x, &kh, &nh, &chh, false, &dummy);
+        bool subset = nh < nk;
+        for (size_t i = 0; i < nh && subset; i++) {
+            bool found = false;
+            for (size_t j = 0; j < nk && !found; j++) found = expr_eq(kh[i], ks[j]);
+            subset = found;
+        }
+        free(kh);
+        if (subset) out = h; else expr_free(h);
+    }
+    if (g) expr_free(g);
+    for (size_t i = 0; i < nk; i++) expr_free(vs[i]);
+    free(vs);
+    free(ks);
+    return out;
+}
+
 /* c * r for the split constant c (borrowed) and an antiderivative r (owned).
  * Distributed over a top-level sum, the layout the cascade produced before the
  * split (c Sin[x] - c x Cos[x], not c (Sin[x] - x Cos[x])). */
@@ -6338,6 +6470,13 @@ static Expr* builtin_integrate_body(Expr* res) {
     } else if (g_integrate_depth == 0) {
         g_integrate_named_f = NULL;
     }
+    /* Over the integrand's own field: a kernel that cancels (issue #172). */
+    Expr* reduced_f = NULL;
+    if (method == METHOD_AUTOMATIC
+        && (reduced_f = integrate_cancel_kernels(effective_f, x)) != NULL) {
+        if (g_integrate_depth == 0 && !g_integrate_named_f) g_integrate_named_f = effective_f;
+        effective_f = reduced_f;
+    }
 
     const Expr* user_var_saved = g_integrate_user_var;
     if (g_integrate_depth == 0) g_integrate_user_var = x;
@@ -6789,6 +6928,7 @@ static Expr* builtin_integrate_body(Expr* res) {
     if (result) result = intsimp_finalize(result, x);   /* takes ownership */
     if (split_c) expr_free(split_c);
     if (split_g) expr_free(split_g);
+    if (reduced_f) expr_free(reduced_f);
 
     if (coerced) expr_free(coerced);
     if (method_sub) expr_free(method_sub);

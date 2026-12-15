@@ -1902,6 +1902,20 @@ contains a real-valued constant that cannot be coerced to an exact
 rational by `Rationalize` (e.g. `N[Pi]`); `4.5` and `3.125`-style
 exact-rational floats are silently coerced and processed.
 
+**Kernel cancellation (issue #172).** Before the cascade, an integrand with
+a transcendental kernel in a denominator is written with each of its kernels
+(maximal `x`-dependent subterms not built by `+`, `*` or an integer power:
+`Erf[u]`, `E^u`, `Log[u]`, `Sqrt[u]`, ...) as an independent symbol and put
+over a common denominator with `Together`.  When that drops a kernel, and the
+back-substituted form has strictly fewer kernels than the original, the
+reduced integrand is integrated instead: the integrand lies in a smaller field,
+and every tower-based stage is cheaper there.
+`1.5/(E^(0.5 y^2) (1.88 Erf[r y] - 1.88 Erf[r (y - 1.5)])) (0.3 Erf[r y] - 0.3 Erf[r (y - 1.5)])`
+with `r = 0.7071067811865476` is `45/188 E^(-y^2/2)`, an `Erf`.  Over the
+larger field the rationalised `r^2` (not `1/2`) made the Risch tower write two
+`Erf` derivatives as `t^2982076586042449` and `t^2982076586042450` of one
+generator, and the process aborted.
+
 **Inexact integrand handling**:
 ```mathematica
 In[?]:= Integrate[1/(4.5 x^4 - 3.125), x]
