@@ -5821,6 +5821,9 @@ findings and `tests/test_trager_adversarial_r4.c` (one ctest per finding) for th
   Trager stage is resumed after its budget (R4-C01, C02, C04, D03, A01; D02 in part).
 - *Ratchet.* A radical-torsion budget decline that the general engine does not settle is the
   counted site `TorsionModP:radical-budget`.
+- *The log part on the whole curve.* When at least two components a_i y^i of an integrand on a
+  radical of index n >= 3 have irrational residues, the general engine integrates it on y^n = g at
+  once (route `WholeCurve`); the per-component construction remains the fallback (R4-E01).
 
 **Symbolic parameters (Phase 4.4, v0.6574).** A symbol other than `x` (not a
 `System\`` constant: `Pi`, `E` and `Log[2]` are not parameters) is a transcendental

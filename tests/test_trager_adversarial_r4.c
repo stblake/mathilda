@@ -134,6 +134,20 @@ static void test_a01(void) {
     TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[y/(x^3 + 1), {y^4 - Sqrt[2] (x^3 + 1)^2, y}, x], {\"not elementary\", _}]");
 }
 
+/* R4-E01/E02 (W4): several components with irrational residues -- the log
+ * part on the whole curve (one residue polynomial, one log part). */
+static void test_e01(void) {
+    char* r = tr_eval(
+        "r4E01[m_] := With[{y = (x^2 + 3)^(1/m)}, Together[D[Sqrt[2] Log[(y + Sqrt[2] x)/(y - Sqrt[2] x)], x]]]; True");
+    free(r);
+    TR_TRUE("Module[{f = r4E01[5], F}, F = Integrate[f, x, Method -> \"Trager\"];"
+            " TrueQ[PossibleZeroQ[D[F, x] - f]] && r4Num[F, f] && LeafCount[F] < 300]");
+    TR_TRUE("Module[{f = r4E01[3], F}, F = Integrate[f, x, Method -> \"Trager\"];"
+            " TrueQ[PossibleZeroQ[D[F, x] - f]] && r4Num[F, f] && LeafCount[F] < 200 && MemberQ[tragerLogRoutes, \"WholeCurve\"]]");
+    TR_TRUE("Module[{f = Together[D[Log[x + Sqrt[2] + (x^3 + 1)^(1/3)] + x (x^3 + 1)^(1/3), x]], F},"
+            " F = Integrate[f, x, Method -> \"Trager\"]; TrueQ[PossibleZeroQ[D[F, x] - f]] && LeafCount[F] <= 30]");
+}
+
 #define R4_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -149,6 +163,7 @@ int main(int argc, char** argv) {
     R4_GROUP("c04", test_c04);
     R4_GROUP("d03", test_d03);
     R4_GROUP("a01", test_a01);
+    R4_GROUP("e01", test_e01);
     printf("trager_adversarial_r4 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;
 }

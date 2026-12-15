@@ -324,10 +324,26 @@ D[Sqrt[2] Log[(y + Sqrt[2] x)/(y - Sqrt[2] x)]] with y = (x^2+3)^(1/5):
   lie in Q(zeta_m, sqrt 2), each pays the trace certificate first (50 of the 60 s), and the log
   parts are never recombined. The M1 minimal-field claim holds per component, not end to end.
 
+**Status: fixed (w4, test group e01).** A radical of index n >= 3 with at least two components that have
+irrational residues goes to the general engine on the whole curve y^n = g (`wholeCurveIntegral`, gated by
+`wholeCurveGateQ`): one residue polynomial, one log part, the trace certificate after the constructive
+attempt; the answer is recombined, its logands stripped of constant factors, presented and verified; a
+decline falls back to the components. Measured (Trager, this machine, before -> after): m = 3 3.2 s /
+413 leaves -> 0.46 s / 81; m = 5 > 100 s -> 0.30 s / 114; m = 6 7.5 s / 4,893 -> 0.86 s / 116; m = 7 > 90 s
+-> 0.57 s / 147. Routing every integrand with an irrational residue (one component too) was measured
+first: it broke 14 suites on form (curated minimal-field and presentation answers, route tags) for no
+gain, since a single component's log part already is the whole log part.
+
 #### R4-E02. Square roots: a_0 integrated separately (Pipeline.m:1711), two RootSum families over one polynomial never merged
 - Residue polynomial Z^4 - Z - 1: 390 leaves; the curve engine gives 40, the minimum is 31.
 - At residue degree 10 the answer is 1,935 leaves.
 - Z^3 + 2: 1,106 leaves, against FriCAS 663 and the curve engine 36.
+
+**Status: open (measured, w4).** For n = 2 there is one component, so the whole-curve gate does not
+apply. Measured with the same route (wholeCurveIntegral, presented): Z^4 - Z - 1 390 -> 48 leaves
+(1.05 -> 0.21 s), Z^3 + 2 1,106 -> 223 (2.7 -> 1.2 s). The cost is in the presentation of the
+component route (two RootSum families over one polynomial, a_0 apart), W7's merge pass; enabling the
+whole-curve route for n = 2 is the alternative, to be decided against the n = 2 form suites.
 
 #### R4-E03. The real form of a cubic residue field repeats the Cardano constant ~100 times
 Z^3 - Z - 1: `PresentRootSums` takes 289 leaves to 5,496 and spends 8.1 of the 9.0 s. The real root

@@ -1743,6 +1743,66 @@ shiftedPowerReduce[f_, x_Symbol] := Module[{red = xPowerReduce[f, x], R, n, c, R
   If[red === None, None, Append[red, c]]];
 
 tragerIntegrateBody::usage = "tragerIntegrateBody[f, x, method] is the body of TragerIntegrate: it throws instead of returning failure lists.";
+tragerOption["WholeCurveLogPart"] = True;
+wholeCurveGateQ::usage = "wholeCurveGateQ[coeffs, n, g, x] is True when at least two components a_i y^i (i >= 1) of f = Sum a_i y^i on y^n = g have a residue that is not rational over the constant field: the residue polynomial of its Hermite remainder (componentCurve, the shift to infinity, hermiteReduce, componentResiduePolynomial) has an irreducible factor of degree >= 2. Those are the integrands whose per-component log parts live over Q(zeta_m, residues) and are never recombined (R4-E01).";
+wholeCurveGateQ[coeffs_List, n_Integer, g_, x_Symbol] := Module[{comps = Select[Range[n - 1], coeffs[[# + 1]] =!= 0 &]},
+  (* one component: its log part already is the whole log part (beside the
+     rational a_0), and the radical route's minimal-field orbits and
+     presentation are tuned for it; the defect is in recombining several *)
+  If[Length[comps] < 2, Return[False, Module]];
+  Count[comps, i_ /; Module[{cc = componentCurve[n, g, i, x], degs},
+    degs = Quiet[catchTrager[componentResidueDegrees[Together[coeffs[[i + 1]] cc["s"]], x, cc["m"], cc["G"]]]];
+    ListQ[degs] && AnyTrue[degs, # >= 2 &]]] >= 2];
+
+componentResidueDegrees::usage = "componentResidueDegrees[c, x, m, G] is the list of the degrees of the irreducible factors of the residue polynomial of c(x) Y dx on Y^m = G (the first steps of integrateComponent: the shift when infinity is not regular, Hermite reduction, componentResiduePolynomial), {} when there is no log part.";
+componentResidueDegrees[c_, x_Symbol, m_Integer, G_] := Module[{F = baseField[], B0, B, f, z, sh, w, her, cr, res, Z},
+  If[m < 2 || !reducedCurveQ[m, G, x], Return[{}, Module]];
+  B0 = curveBasis[m, G, x];
+  f = PadRight[{0, tragerTogether[c]}, m];
+  If[regularAtInfinityQ[F, B0, f], w = x; B = B0,
+    z = Unique["z"]; sh = shiftCurve[c, m, G, x, z]; w = z; B = curveBasis[m, sh["G"], z]; f = PadRight[{0, sh["c"]}, m]];
+  her = hermiteReduce[B, f];
+  cr = tragerTogether[her["Remainder"][[2]]];
+  If[cr === 0, Return[{}, Module]];
+  res = componentResiduePolynomial[Numerator[cr], Denominator[cr], m, B["G"], w];
+  If[res["R"] === 1, Return[{}, Module]];
+  Z = res["Z"];
+  Exponent[#[[1]], Z] & /@ Select[tragerFactorList[res["R"]], !FreeQ[#[[1]], Z] &]];
+
+stripLogConstants::usage = "stripLogConstants[F, x] removes the x-free factors from every logand c u of F (Log[c u] -> Log[u], a constant change), and writes a remaining sum whose terms are mostly negative as its negative.";
+stripLogConstants[F_, x_Symbol] := F /. Log[t_Times] :> Module[{v = Times @@ Select[List @@ t, !FreeQ[#, x] &], e},
+    e = Expand[v];
+    Log[If[Head[e] === Plus && 2 Count[List @@ e, w_ /; Internal`SyntacticNegativeQ[w]] > Length[e], Expand[-e], v]]] /;
+  AnyTrue[List @@ t, FreeQ[#, x] &];
+
+wholeCurveY::usage = "wholeCurveY is the curve variable of wholeCurveIntegral (one fixed symbol: no symbol interned per call).";
+wholeCurveIntegral::usage = "wholeCurveIntegral[f, coeffs, n, g, yexpr, x, method] integrates f = Sum a_i y^i (y = yexpr, y^n = g) by the general engine on the whole curve Y^n - g (TragerIntegrateCurve, which declares its own constant field): the answer with Y -> yexpr, verified (antiderivativeQ) and presented (presentable); a certificate thrown on; None otherwise (the component route follows).";
+wholeCurveIntegral[f_, coeffs_List, n_Integer, g_, yexpr_, x_Symbol, method_String] := Module[{Yw = wholeCurveY, gn, gd, fy, r, F},
+  gn = Numerator[Together[g]]; gd = Denominator[Together[g]];
+  (* y^n = gn/gd: with V = gd y, V^n = gn gd^(n-1), a polynomial curve *)
+  fy = Together[Sum[coeffs[[i + 1]] (Yw/gd)^i, {i, 0, n - 1}]];
+  r = Quiet[Block[{tragerAlgConstants = {}, tragerConstantI = False, tragerGeneralConstants = False,
+      tragerCurveConstantsDeclared = False, tragerCurveShapeChecked = False},
+    TragerIntegrateCurve[fy, {Expand[Yw^n - gn gd^(n - 1)], Yw}, x, method]]];
+  tragerVerbose[1, "route: the general engine on the whole curve (wholeCurveIntegral)", "value" -> r];
+  Which[
+    MatchQ[r, {"not elementary", _String}], tragerNoteRoute["WholeCurve"];
+      throwNonElementary["on the whole curve: " <> r[[2]]],
+    ListQ[r] || !FreeQ[r, Integrate | $Failed | $Aborted], tragerNoteRoute["WholeCurveDeclined"]; None,
+    True,
+      F = r /. Yw -> gd yexpr;
+      If[!antiderivativeQ[f, F, x], tragerNoteRoute["WholeCurveUnverified"]; Return[None, Module]];
+      tragerNoteRoute["WholeCurve"];
+      (* the logarithms recombined into the few they equal, as the component
+         route does before presentation (verified there) *)
+      F = logDerivativeRecombine[f, F, x];
+      (* x-free factors out of the logands (the curve engine writes its
+         generator up to a constant: Log[(-22 + 25/Sqrt[2]) (-Sqrt[2] - x - y)]),
+         a sign with them; kept when it verifies again *)
+      With[{F2 = stripLogConstants[F, x]},
+        If[F2 =!= F && LeafCount[F2] < LeafCount[F] && TrueQ[antiderivativeQ[f, F2, x]], F = F2]];
+      With[{pres = presentable[f, F, x]}, If[pres =!= F && antiderivativeQ[f, pres, x], pres, F]]]];
+
 tragerIntegrateBody[f_, x_Symbol, method_String] := Block[{tragerBodyIntegrand = f},
   tragerVerboseNest["integrand",
     tragerVerbose[1, "integrand", "f" -> f, "x" -> x]; tragerIntegrateBodyRun[f, x, method]]];
@@ -1843,6 +1903,18 @@ tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
     spotCheck[f, total, x];
     Return[total]];
   g = cf["g"]; yh = cf["y"]; yexpr = radicalExpression[cf];
+  (* the log part on the whole curve (R4-E01, W4): a radical of index n >= 3
+     whose components have irrational residues goes to the general engine on
+     y^n = g, which computes ONE residue polynomial and ONE log part for the
+     whole integrand and runs its trace certificate after the constructive
+     attempt.  Per component a_i y^i the residues lie in Q(zeta_n, ...), each
+     component paid the trace certificate first and the log parts were never
+     recombined: (x^2 + 3)^(1/5) took 100 s and 35,100 leaves where the curve
+     engine takes 0.3 s and 88 leaves.  A certificate there is one for f (the
+     same function field); a decline falls through to the components *)
+  If[n >= 3 && TrueQ[tragerOption["WholeCurveLogPart"]] && tragerParams === {} &&
+     wholeCurveGateQ[coeffs, n, g, x],
+    With[{wc = wholeCurveIntegral[f, coeffs, n, g, yexpr, x, method]}, If[wc =!= None, Return[wc, Module]]]];
   total = rationalIntegral[coeffs[[1]], x];
   Do[
     If[coeffs[[i + 1]] =!= 0,

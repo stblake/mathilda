@@ -79,7 +79,10 @@ static void test_quadratic_real_form(void) {
 static void test_recombine_after_algorithm(void) {
     TR_TRUE("With[{f = Together[D[Log[x + Sqrt[2] + (x^3 + 1)^(1/3)] + x (x^3 + 1)^(1/3), x]]},"
             " With[{F = ldRun[f, 300]}, ldOK[f, F, 40] &&"
-            " MemberQ[tragerLogRoutes, \"ResidueResultantConstants\"] && MemberQ[tragerLogRoutes, \"LogDerivativeRecombine\"]]]");
+            " MemberQ[tragerLogRoutes, \"ResidueResultantConstants\"] && LeafCount[F] <= 30 &&"
+            /* two components with irrational residues: since R4 W4 the log part is
+             * taken on the whole curve (one logarithm), no longer recombined */
+            " (MemberQ[tragerLogRoutes, \"LogDerivativeRecombine\"] || MemberQ[tragerLogRoutes, \"WholeCurve\"])]]");
     TR_TRUE("With[{f = Together[With[{s = x + Sqrt[x^3 + 1]}, D[s, x] (s (5 s^4 - 1)/(s^5 - s - 1) - 5)] + D[x Sqrt[x^3 + 1], x]]},"
             " With[{F = ldRun[f, 300]}, ldOK[f, F, 50] && Count[F, _RootSum, {0, Infinity}] === 1]]");
 }
