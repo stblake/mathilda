@@ -168,9 +168,13 @@ static void test_detect(void) {
     /* b^(1/2) and b^(1/3) are powers of b^(1/6) */
     TR_TRUE("detectRadical[Sqrt[x] + x^(1/3), x] === <|\"b\" -> x, \"n\" -> 6|>");
     TR_TRUE("detectRadical[(x + 1)^(1/3) + (x + 1)^(-1/2), x] === <|\"b\" -> 1 + x, \"n\" -> 6|>");
-    /* the reciprocal radicand 1/b is merged with b */
-    TR_TRUE("detectRadical[Sqrt[1/(x + 1)] + Sqrt[x + 1], x] === <|\"b\" -> 1/(1 + x), \"n\" -> 2|>");
-    TR_TRUE("detectRadical[((x - 1)/(x + 1))^(1/3) + ((x + 1)/(x - 1))^(1/3), x][\"n\"] === 3");
+    /* the reciprocal radicand 1/b is NOT merged with b: (1/b)^(1/2) =
+     * -1/Sqrt[b] where b < 0 (R4-B01); a second radicand, which
+     * radicalBasisReduce takes with a locally constant unit */
+    TR_TRUE("First[catchTrager[detectRadical[Sqrt[1/(x + 1)] + Sqrt[x + 1], x]]] === \"Incomplete\"");
+    TR_TRUE("First[catchTrager[detectRadical[((x - 1)/(x + 1))^(1/3) + ((x + 1)/(x - 1))^(1/3), x]]] === \"Incomplete\"");
+    TR_TRUE("Module[{f = Sqrt[1/(x + 1)] + Sqrt[x + 1], F}, F = TragerIntegrate[f, x]; !ListQ[F] && PossibleZeroQ[D[F, x] - f]]");
+    TR_TRUE("Module[{f = ((x - 1)/(x + 1))^(1/3) + ((x + 1)/(x - 1))^(1/3), F}, F = TragerIntegrate[f, x]; !ListQ[F] && PossibleZeroQ[D[F, x] - f]]");
     TR_TRUE("detectRadical[Sqrt[(x + 1)/(x - 1)] + 1/x, x] === <|\"b\" -> (1 + x)/(-1 + x), \"n\" -> 2|>");
     TR_TRUE("detectRadical[x^(5/2), x] === <|\"b\" -> x, \"n\" -> 2|>");
     TR_TRUE("detectRadical[(x^2 + 1)^(-3/4), x] === <|\"b\" -> 1 + x^2, \"n\" -> 4|>");
@@ -201,13 +205,14 @@ static void test_detect(void) {
 
 /* ---- Validate.m: substitution and the power basis ------------------------ */
 static void test_power_basis(void) {
-    /* x^(-3/2) = y^-3, Sqrt[1/x] = y^-1 (b = x, n = 2) */
+    /* x^(-3/2) = y^-3; Sqrt[1/x] is not y^-1 (b = x, n = 2): -1/Sqrt[x] for
+     * x < 0 (R4-B01), so it is left as written */
     TR_TRUE("substituteRadical[Sqrt[x] + x^(-3/2), x, x, 2, tyy] === tyy + tyy^-3");
-    TR_TRUE("Together[substituteRadical[Sqrt[x] + Sqrt[1/x], x, x, 2, tyy] - (tyy + 1/tyy)] === 0");
+    TR_TRUE("Together[substituteRadical[Sqrt[x] + Sqrt[1/x], x, x, 2, tyy] - (tyy + Sqrt[1/x])] === 0");
     /* b^(1/2), b^(1/3) with n = 6 -> y^3, y^2 */
     TR_TRUE("substituteRadical[Sqrt[x + 1] + (x + 1)^(1/3), x, 1 + x, 6, tyy] === tyy^2 + tyy^3");
-    /* a reciprocal radicand gives the negated power */
-    TR_TRUE("substituteRadical[Sqrt[1/(x + 1)] x, x, 1 + x, 2, tyy] === x/tyy");
+    /* a reciprocal radicand is left as written (R4-B01) */
+    TR_TRUE("substituteRadical[Sqrt[1/(x + 1)] x, x, 1 + x, 2, tyy] === x Sqrt[1/(1 + x)]");
     /* a constant radical is not touched */
     TR_TRUE("substituteRadical[x^2 + 1, x, x, 2, tyy] === x^2 + 1");
 
@@ -257,10 +262,9 @@ static void test_canonical_form(void) {
     TR_TRUE("Together[canonicalForm[(x^2 + 1)^(-3/4), x][\"coeffs\"] - {0, 1/(1 + x^2), 0, 0}] === {0, 0, 0, 0}");
     /* Sqrt[x] + x^(1/3) = y^3 + y^2 with y = x^(1/6) */
     TR_TRUE("canonicalForm[Sqrt[x] + x^(1/3), x][\"coeffs\"] === {0, 0, 1, 1, 0, 0}");
-    /* reciprocal radicand: b = 1/(1+x), q = 1+x, g = 1+x; Sqrt[1/(x+1)] = yh/(1+x),
-       Sqrt[x+1] = yh, so f = yh (2 + x)/(1 + x) */
-    TR_TRUE("Module[{tcf = canonicalForm[Sqrt[1/(x + 1)] + Sqrt[x + 1], x]}, Expand[tcf[\"g\"]] === 1 + x &&"
-            " Together[tcf[\"coeffs\"] - {0, (2 + x)/(1 + x)}] === {0, 0}]");
+    /* reciprocal radicand (R4-B01): 1/b beside b is two radicands, declined
+       here and taken by radicalBasisReduce with a locally constant unit */
+    TR_TRUE("First[catchTrager[canonicalForm[Sqrt[1/(x + 1)] + Sqrt[x + 1], x]]] === \"Incomplete\"");
     /* (x+1)^(5/2) = (1 + x)^2 y */
     TR_TRUE("Together[canonicalForm[(x + 1)^(5/2), x][\"coeffs\"] - {0, (1 + x)^2}] === {0, 0}");
     /* no radical: n = 1 */
@@ -274,7 +278,9 @@ static void test_canonical_form(void) {
     TR_TRUE("tRecon[(x + Sqrt[x^3 + 1])/(x - Sqrt[x^3 + 1])]");
     TR_TRUE("tRecon[1/(x^(1/3) + x^(1/2) + 1)]");
     TR_TRUE("tRecon[(x^2 + 1)^(2/3)/(x^3 + (x^2 + 1)^(1/3))]");
-    TR_TRUE("tRecon[Sqrt[(x - 1)/(x + 2)]/(1 + x Sqrt[(x + 2)/(x - 1)])]");
+    /* b and 1/b: two radicands since R4-B01 (canonicalForm declines; the
+     * integral goes through radicalBasisReduce, verified) */
+    TR_TRUE("First[catchTrager[canonicalForm[Sqrt[(x - 1)/(x + 2)]/(1 + x Sqrt[(x + 2)/(x - 1)]), x]]] === \"Incomplete\"");
     TR_TRUE("tRecon[x^2/(x^4 + 1)^(1/4) + (x^4 + 1)^(3/4)]");
     TR_TRUE("tRecon[1/(2 - (x^5 + x)^(1/5))]");
     TR_TRUE("tRecon[(3 x + 1)/(x^2 - 7)]");
@@ -284,8 +290,9 @@ static void test_canonical_form(void) {
     TR_TRUE("tNumCF[1/(1 + (x/(x + 1))^(1/3)), 5/2]");
     TR_TRUE("tNumCF[(x + Sqrt[x^3 + 1])/(x - Sqrt[x^3 + 1]), 2/3]");
     TR_TRUE("tNumCF[1/(x^(1/3) + x^(1/2) + 1), 7/3]");
-    TR_TRUE("tNumCF[Sqrt[(x - 1)/(x + 2)]/(1 + x Sqrt[(x + 2)/(x - 1)]), 4]");
-    TR_TRUE("tNumCF[Sqrt[1/(x + 1)] + Sqrt[x + 1], 1/3]");
+    TR_TRUE("Module[{f = Sqrt[(x - 1)/(x + 2)]/(1 + x Sqrt[(x + 2)/(x - 1)]), F}, F = TragerIntegrate[f, x];"
+            " !ListQ[F] && PossibleZeroQ[D[F, x] - f]]");
+    TR_TRUE("First[catchTrager[canonicalForm[Sqrt[1/(x + 1)] + Sqrt[x + 1], x]]] === \"Incomplete\""); /* R4-B01 */
     TR_TRUE("tNumCF[1/(2 - (x^5 + x)^(1/5)), 1/2]");
 
     /* g = q^(n-1) num(b) and yh^n = g */

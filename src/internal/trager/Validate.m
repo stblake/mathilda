@@ -58,7 +58,9 @@ detectRadical[f_, x_Symbol] := Module[{pows, bases, b0, exps, n},
   exps = MapThread[
     Which[
       Together[#1 - b0] === 0, #2,
-      Together[#1 b0 - 1] === 0, -#2,
+      (* 1/b beside b is NOT b^-1 under the principal branch (Sqrt[1/x]
+         = -1/Sqrt[x] for x < 0; R4-B01): a second radicand, which
+         radicalBasisReduce takes with a locally constant unit *)
       True, throwIncomplete[If[tragerParams =!= {},
                 "more than one radicand (a radical compositum) over Q(parameters): the general-curve engine does not take symbolic parameters",
                 "more than one radicand (a radical compositum)"],
@@ -71,7 +73,6 @@ substituteRadical::usage = "substituteRadical[f, x, b, n, y] replaces every powe
 substituteRadical[f_, x_Symbol, b_, n_Integer, y_Symbol] :=
   f /. Power[c_, r_Rational] /; !FreeQ[c, x] :>
     Which[tragerTogether[c - b] === 0, y^(r n),
-          tragerTogether[c b - 1] === 0, y^(-r n),
           True, Power[c, r]];
 
 reduceYDegree::usage = "reduceYDegree[p, y, n, g] rewrites the polynomial p in y modulo y^n - g, so that every power of y is below n.";

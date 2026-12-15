@@ -195,6 +195,10 @@ taken whole. The reproducer: 0.8 s (was > 120 s). Variants: I 2.1 s, 2^(1/3) 7.1
 **Cause.** Pipeline.m:1585-1595. **Direction.** Take the gcd of the exponents of x and try its
 divisors.
 
+**Status: fixed (w5, test group c03).** `xPowerCandidates`: k runs over the divisors (largest first) of the
+gcd of the exponents of x in x f, no longer over 6..2. `1/(x (x^7 + 1)^(1/11))` answers in 6.6 s
+(223 leaves, verified; was > 120 s), the 1/13 variant likewise.
+
 #### R4-A02. A rational part the rational integrator cannot finish
 The integrand is `RootSum[t^4 - 2, (t/5) dlog(t x^2 + (x + t) y - 1)]` with y = Sqrt[x^5 - x + 1]
 (reviewer A's `h1f.m`). `Method -> "Trager"` gives no answer in 1200 s. The trace stops after the
@@ -246,6 +250,12 @@ incomplete":
 
 Either enable the engine there or drop `TragerIntegrate` from the claim.
 
+**Status: fixed (w5) by narrowing the claim.** The direct `Trager`TragerIntegrate` entry is also the
+Automatic cascade's early Trager stage, which by design keeps the general engine out (it runs at stage
+16a, inside its budget); enabling it there would move every such integrand to the early stage. The
+claim (TRAGER_PLAN.md, "The claim") now names `Integrate[f, x, Method -> "Trager"]` and
+`TragerIntegrateCurve`, and `Trager`TragerIntegrate` with `Trager`$GeneralCurves = True`.
+
 #### R4-B02. Radicals that agree up to a root of unity are not reduced, and the decline reason is misleading
 Each of these is elementary, and each is declined as "more than one radicand (a radical compositum)":
 
@@ -264,6 +274,16 @@ curve (y^4 + 4 x^2 for the first). Assumptions do not help.
 The user's integrand lies on one component of the radical tower, but which component changes from
 region to region. Surface.m reads only the component at the sample point x0 = 37/17.
 
+**Status: fixed (w5, test group b01).** `radicalBasisReduce` (Pipeline.m), after the routes decline:
+radicands that share irreducible factors over Q are rewritten over those factors, each with a locally
+constant unit u (u^q = c, taken as a parameter: u' = 0); the generic answer over Q(u) is taken when it
+verifies, otherwise every tuple of unit values is integrated and the answers joined by Lagrange
+interpolation in the units (`radicalBasisInterpolate`; on x < 0, `Sqrt[x^3] = -x^(3/2)` and
+`1/(1 + x^(3/2) + Sqrt[x^3])` is 1 there, which no specialisation of the generic answer gives). A
+certificate is taken at the units' values near a generic point (f equals f1(x, u(x0)) on a
+neighbourhood). All six reproducers answer, verified (|D F - f| < 10^-30 at six complex points):
+0.13-1.7 s. Not rerun: the 30 s product `Sqrt[x] Sqrt[x-1] Sqrt[x+1]/(Sqrt[x^3 - x] (x^(1/3) + 1))`.
+
 **Direction.** Reduce the radicands to a multiplicative basis modulo q-th powers and constants. Each
 user radical then becomes a locally constant root of unity times a monomial in the basis radicals:
 `perfectPowerRadicals`' locally constant parameter (Pipeline.m:1493), generalised.
@@ -277,6 +297,11 @@ user radical then becomes a locally constant root of unity times a monomial in t
 Validate.m:61/74 treat Sqrt[1/x] as 1/Sqrt[x]. The final check catches it, which is good, but the
 integral is elementary (with u = Sqrt[x] Sqrt[1/x] = ±1, f = Sqrt[x]/(u + x)). Same remedy as B02.
 
+**Status: fixed (w5, test group b01).** Validate.m no longer identifies the radicand 1/b with b (that
+was the wrong answer the final check caught); such an integrand is a second radicand, and
+`radicalBasisReduce` takes it with the unit u = Sqrt[1/x] Sqrt[x]. All three reproducers answer,
+verified.
+
 #### R4-C06. Root objects in x are not taken as algebraic functions
 For `Root[#^5 + x # + 1 &, 1]`:
 - pinned Trager says "not an algebraic function of x" (Validate.m:118-129);
@@ -285,6 +310,13 @@ For `Root[#^5 + x # + 1 &, 1]`:
 `TragerIntegrateCurve[y, {y^5 + x y + 1, y}, x]` answers it in 0.06 s. The front end should turn a
 Root[poly(x, #)] into a curve. As with B02, the branch, here the root index, is locally constant
 only between discriminant zeros.
+
+**Status: fixed for Method -> "Trager" (w5, test group c06).** An integrand rational in x and one
+`Root[p(x, #), k]` goes to `TragerIntegrateCurve` on p(x, y) = 0 and y is mapped back; the answer is
+checked on the curve (an identity at every point of it), so it holds wherever the Root is analytic.
+`Integrate[Root[#^5 + x # + 1 &, 1], x, Method -> "Trager"]` = `Log[y] + 4/5 x y` (y the Root). Open:
+the Automatic cascade still says "implementation incomplete" (bronstein/Tower.m:71), and `D` does not
+differentiate a Root of x implicitly, so a user's own check of the answer needs the curve.
 
 ### Discontinuity (presentation)
 

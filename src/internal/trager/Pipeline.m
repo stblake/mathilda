@@ -1415,6 +1415,29 @@ generalCurvesQ[] := Switch[Trager`$GeneralCurves, True, True, False, False,
    call: an integrand that is visibly Sum c u'/u (+ RootSums of P(L)) is
    answered before the component split, verified exactly; otherwise the
    algorithm runs unchanged (tragerLDScreened keeps nested calls out) *)
+(* Root[p(x, #), k], an algebraic function given by its polynomial (R4-C06):
+   the integrand is a function on the curve p(x, y) = 0 (y = the Root), so
+   the curve entry integrates it there and y goes back to the Root.  The curve
+   entry's answer is checked on the curve (an identity at every point of it),
+   so it is an antiderivative wherever Root[p(x, #), k] is analytic: the root
+   index is a locally constant choice of branch between the zeros of the
+   discriminant.  One such Root (with its powers), integrand rational in x and
+   it; a certificate on the curve is one for f (the same function field) *)
+TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] /; TrueQ[tragerOption["RootCurve"]] &&
+    !FreeQ[f0, Root[fn_, _Integer] /; !FreeQ[fn, x]] && Length[DeleteDuplicates[Cases[f0, Root[fn_, _Integer] /; !FreeQ[fn, x], {0, Infinity}]]] === 1 :=
+  Module[{rt = First[Cases[f0, Root[fn_, _Integer] /; !FreeQ[fn, x], {0, Infinity}]], Yr = rootCurveY, P, fy, r},
+    P = Expand[Numerator[Together[rt[[1]][Yr]]]];
+    fy = f0 /. rt -> Yr;
+    If[!PolynomialQ[P, {x, Yr}] || !FreeQ[fy, Root[fn_, _Integer] /; !FreeQ[fn, x]] || !curveRationalFunctionQ[fy, x, Yr],
+      Return[{"failed", "outside Trager's class: a Root object of x that is not a root of a polynomial in x and its slot"}, Module]];
+    r = TragerIntegrateCurve[Together[fy], {P, Yr}, x, method];
+    Which[
+      MatchQ[r, {"not elementary", _String}], {"not elementary", "on the curve of the Root object: " <> r[[2]]},
+      ListQ[r], r,
+      True, tragerNoteRoute["RootCurve"]; r /. Yr -> rt]];
+tragerOption["RootCurve"] = True;
+rootCurveY::usage = "rootCurveY is the curve variable of the Root-object route of TragerIntegrate (one fixed symbol).";
+
 TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] /; !TrueQ[tragerLDScreened] :=
   Block[{tragerLDScreened = True},
     (* the answer's coefficients in their smallest form, once, at the
@@ -1551,6 +1574,13 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Modu
   If[MatchQ[r, tragerFail["Unimplemented", _, a_Association /; Lookup[a, "site", None] === "Trager:parameters-with-constants"]] &&
      TrueQ[tragerOption["ConstantsAsParameters"]],
     With[{g = tragerConstantsAsParameters[f0, x, method]}, If[g =!= None, Return[g, Module]]]];
+  (* radicands that share irreducible factors (Sqrt[-x] beside Sqrt[x],
+     Sqrt[1/x] beside Sqrt[x], Sqrt[x^2 - x] beside Sqrt[x] Sqrt[x - 1]):
+     every radical rewritten over the irreducible factors with a locally
+     constant unit (radicalBasisReduce, R4-B01/B02) *)
+  If[tragerFailQ[r] && r[[1]] =!= "NonElementary" && TrueQ[tragerOption["RadicalBasis"]] &&
+     tragerParams === {} && tragerAlgConstants === {} && !TrueQ[tragerConstantI],
+    With[{rb = radicalBasisReduce[f0, x, method]}, If[rb =!= None, Return[rb, Module]]]];
   If[tragerFailQ[r], Return[failToList[r], Module]];
   (* over a general constant field: the radicals of constants the log part
      wrote (the residues' square roots) with their rational content taken
@@ -1693,6 +1723,76 @@ perfectPowerRadicals[f_, x_Symbol, method_String] := Module[
   tragerNoteRoute["PerfectPowerRadicals"];
   F];
 
+tragerOption["RadicalBasis"] = True;
+radicalBasisReduce::usage = "radicalBasisReduce[f, x, method] integrates f whose radicands share irreducible factors over Q (R4-B01/B02): every radicand b = c Prod p_i^(e_i) (c rational, p_i irreducible) with q the least common denominator of its exponents in f is written b^(1/q) = u Prod p_i^(e_i/q), u = b^(1/q)/Prod p_i^(e_i/q) a LOCALLY CONSTANT unit (u^q = c: which root depends on the region, not on a formula), taken as a parameter of the integration over Q(u) (u' = 0).  The answer has u put back as that quotient and is verified against f as given (antiderivativeQ).  When the integration over Q(u) gives no answer, u = one root of u^q = c (an algebraic constant) is tried for a certificate only: f equals f1(x, u_k) on each region and the u_k are conjugate over Q, so a certificate for one is one for every region.  None otherwise (the decline stands).  Formerly Sqrt[1/x] was identified with 1/Sqrt[x] (false for x < 0: internal AntiderivativeCheckFailed) and Sqrt[-x] beside Sqrt[x] was a compositum decline.";
+radicalBasisReduce[f_, x_Symbol, method_String] := Module[
+  {pows, bases, fl, facs, shared, rules = {}, back = {}, params = {}, consts = {}, qs = {}, f1, F1, F, rcs},
+  pows = radicalPowers[f, x];
+  If[pows === {} || !FreeQ[f, _Complex | _Real] || tragerParamsOf[f, x] =!= {}, Return[None, Module]];
+  bases = DeleteDuplicates[Together[First[#]] & /@ pows];
+  If[Length[bases] < 2 || !AllTrue[bases, rationalFunctionQ[#, x] &], Return[None, Module]];
+  (* b = c Prod p^e over Q, p monic irreducible in x *)
+  fl[b_] := Module[{l = Join[FactorList[Numerator[b]], {#[[1]], -#[[2]]} & /@ FactorList[Denominator[b]]], c = 1, pe = {}},
+    Do[If[FreeQ[t[[1]], x], c = c t[[1]]^t[[2]],
+        With[{lc = Coefficient[t[[1]], x, Exponent[t[[1]], x]]},
+          c = c lc^t[[2]]; AppendTo[pe, {Expand[t[[1]]/lc], t[[2]]}]]], {t, l}];
+    {c, pe}];
+  facs = fl /@ bases;
+  shared = Length[Flatten[facs[[All, 2]][[All, All, 1]]]] > Length[DeleteDuplicates[Flatten[facs[[All, 2]][[All, All, 1]]]]];
+  If[!shared, Return[None, Module]];
+  Do[With[{b = bases[[j]], c = facs[[j, 1]], pe = facs[[j, 2]],
+           q = LCM @@ (Denominator[#[[2]]] & /@ Select[pows, Together[First[#]] === bases[[j]] &]),
+           b0 = SelectFirst[pows, Together[First[#]] === bases[[j]] &][[1]], u = Unique["Trager`Private`rbu"]},
+      With[{mono = Times @@ (Power[#[[1]], #[[2]]/q] & /@ pe)},
+        (* a monic irreducible radicand is its own basis element: u = 1 *)
+        If[c === 1 && Length[pe] === 1 && pe[[1, 2]] === 1,
+          AppendTo[rules, Power[bb_, e_Rational] /; Together[bb] === b :> mono^(e q)],
+          AppendTo[params, u]; AppendTo[consts, u -> c^(1/q)]; AppendTo[qs, q];
+          AppendTo[rules, Power[bb_, e_Rational] /; Together[bb] === b :> (u mono)^(e q)];
+          AppendTo[back, u -> b0^(1/q)/mono]]]],
+    {j, Length[bases]}];
+  If[params === {}, Return[None, Module]];
+  f1 = Together[f /. rules];
+  tragerVerbose[1, "route: radicands over their irreducible factors, units as parameters (radicalBasisReduce)", "integrand" -> f1, "back" -> back];
+  F1 = Quiet[Block[{tragerParams = Sort[params]}, TragerIntegrate[f1, x, method]]];
+  If[!ListQ[F1] && FreeQ[F1, TragerIntegrate | Integrate | $Failed],
+    F = F1 /. back;
+    If[TrueQ[antiderivativeQ[f, F, x]], tragerNoteRoute["RadicalBasis"]; Return[F, Module]]];
+  (* the generic answer may be singular at the units' actual values (on
+     x < 0, Sqrt[x^3] = -x^(3/2) and 1/(1 + x^(3/2) + Sqrt[x^3]) is 1): f1 at
+     EVERY tuple of unit values (u_j a root of u^q = c_j), joined by Lagrange
+     interpolation in the units -- which are locally constant, so the join is
+     F_t on the region where the units take the values t *)
+  With[{li = radicalBasisInterpolate[f, f1, back, consts, qs, x, method]}, If[li =!= None, Return[li, Module]]];
+  (* a certificate for f1 at the units' values near a generic point x0: f
+     equals f1(x, u(x0)) on a neighbourhood of x0, and an elementary
+     antiderivative of f would restrict to one there.  Each u(x0) is the root
+     zeta^k c^(1/q) of u^q = c its 50-digit value singles out *)
+  consts = Table[Module[{u = back[[j, 1]], ex = back[[j, 2]], c0 = consts[[j, 2]], q = qs[[j]], v, w, k},
+      v = Quiet[N[ex /. x -> 37/17 + 3 I/11, 50]];
+      w = If[NumberQ[v] && N[c0] != 0, v/N[c0, 50], None];
+      k = If[w === None, None, Mod[Round[q Arg[w]/(2 Pi)], q]];
+      u -> If[k === None || Abs[N[w - Exp[2 Pi I k/q], 40]] > 10^-30, $Failed, c0 (-1)^(2 k/q)]], {j, Length[back]}];
+  If[!FreeQ[consts, $Failed], Return[None, Module]];
+  rcs = Quiet[TragerIntegrate[f1 /. consts, x, method]];
+  If[MatchQ[rcs, {"not elementary", _String}], tragerNoteRoute["RadicalBasis"];
+    throwNonElementary["radicands over their irreducible factors (units u^q = c fixed at one root): " <> rcs[[2]]]];
+  None];
+
+radicalBasisInterpolate::usage = "radicalBasisInterpolate[f, f1, back, consts, qs, x, method] is radicalBasisReduce's join over the unit values: for every tuple t of roots (u_j^q_j = c_j, at most 16 tuples) f1(x, t) is integrated (constants), and F = Sum_t F_t Prod_j L_(j, t_j)(u_j) with L the Lagrange basis over the roots of u^q_j = c_j and u_j its locally constant expression; verified against f (antiderivativeQ). None when a tuple's integral is not an antiderivative or the check fails.";
+radicalBasisInterpolate[f_, f1_, back_List, consts_List, qs_List, x_Symbol, method_String] := Module[
+  {roots, tuples, Fs, lag, F},
+  roots = MapThread[Function[{cr, q}, Table[cr[[2]] (-1)^(2 k/q), {k, 0, q - 1}]], {consts, qs}];
+  tuples = Tuples[roots];
+  If[Length[tuples] > 16, Return[None, Module]];
+  Fs = Table[Quiet[TragerIntegrate[Together[f1 /. Thread[consts[[All, 1]] -> t]], x, method]], {t, tuples}];
+  If[AnyTrue[Fs, ListQ[#] || !FreeQ[#, TragerIntegrate | Integrate | $Failed] &], Return[None, Module]];
+  lag[j_, r_] := Product[If[rr === r, 1, (back[[j, 2]] - rr)/(r - rr)], {rr, roots[[j]]}];
+  F = Sum[Fs[[i]] Product[lag[j, tuples[[i, j]]], {j, Length[qs]}], {i, Length[tuples]}];
+  If[!TrueQ[antiderivativeQ[f, F, x]], Return[None, Module]];
+  tragerNoteRoute["RadicalBasisInterpolate"];
+  F];
+
 linearRadicandRational::usage = "linearRadicandRational[f, x] is an antiderivative of f when every radical of f is a power of one radicand a x + b (at least two different radicals): with t = (a x + b)^(1/N), N the least common denominator of the exponents, x = (t^N - b)/a makes f dx a rational g(t) dt; its integral is substituted back and verified (antiderivativeQ). None otherwise.";
 linearRadicandRational[f_, x_Symbol] := Module[{pows, bases, b0, nn, a, b, t = Unique["Trager`Private`lrt"], g, G, F},
   pows = radicalPowers[f, x];
@@ -1725,8 +1825,17 @@ xPowerReduce[f_, x_Symbol] := Catch[
          each step divides the radicand's exponents by k, so it terminates *)
       If[!FreeQ[e, x] && !FreeQ[e, Power[b_, _Rational] /; !FreeQ[b, x]] &&
          FreeQ[e /. rule, x], Throw[{k, e /. rule, u}, "xpow"]],
-      {k, {6, 5, 4, 3, 2}}];
+      {k, xPowerCandidates[f, x]}];
     None], "xpow"];
+
+xPowerCandidates::usage = "xPowerCandidates[f, x] is the list of the k >= 2 for which f may be x^(k-1) g(x^k), largest first: the divisors of the gcd of the exponents of x in x f (every occurrence of x is then a power x^p with k | p); {} when x occurs to a power with gcd 1. Formerly k ran over 6, ..., 2 only, so 1/(x (x^7 + 1)^(1/11)) (k = 7) was not reduced and took the general route at genus 30 (R4-C03).";
+xPowerCandidates[f_, x_Symbol] := Module[{h = ExpandAll[Together[x f]], pw, ex, k0},
+  h = h /. Power[x, p_Integer] :> pw[p];
+  If[!FreeQ[h, x], Return[{}, Module]];
+  ex = DeleteDuplicates[Cases[h, pw[p_] :> Abs[p], {0, Infinity}, Heads -> True]];
+  If[ex === {}, Return[{}, Module]];
+  k0 = GCD @@ ex;
+  If[k0 < 2, {}, Reverse[Rest[Divisors[k0]]]]];
 
 shiftedPowerReduce::usage = "shiftedPowerReduce[f, x] is {k, g, u, c} when f(x) = (x + c)^(k-1) g((x + c)^k) (xPowerReduce after the shift x -> x - c), so that Integrate[f, x] = G((x + c)^k)/k with G' = g: c = 0 is xPowerReduce itself; otherwise c is read from the first radicand R of degree n >= 2 (the shift removing its x^(n-1) term, c = R_(n-1)/(n R_n), the only shift under which R can become a polynomial in x^k), and is taken only when R(x - c) is a polynomial in x^k for some k >= 2. None otherwise. An exact identity for all complex x (x -> x + c and u = (x + c)^k are entire).";
 shiftedPowerReduce[f_, x_Symbol] := Module[{red = xPowerReduce[f, x], R, n, c, Rs, ks},

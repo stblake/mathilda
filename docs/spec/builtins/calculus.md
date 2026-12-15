@@ -5824,6 +5824,16 @@ findings and `tests/test_trager_adversarial_r4.c` (one ctest per finding) for th
 - *The log part on the whole curve.* When at least two components a_i y^i of an integrand on a
   radical of index n >= 3 have irrational residues, the general engine integrates it on y^n = g at
   once (route `WholeCurve`); the per-component construction remains the fallback (R4-E01).
+- *Dependent radicands.* Radicands that share irreducible factors are rewritten over them, each radical
+  with a locally constant unit (`Sqrt[-x] = u Sqrt[x]`, u = +-I by region), integrated over Q(units)
+  and put back (route `RadicalBasis`, or `RadicalBasisInterpolate` when the units' values must be taken
+  one by one). `Sqrt[1/x]` is no longer identified with `1/Sqrt[x]` (false for x < 0) (R4-B01/B02).
+- *u = x^k.* k is read from the gcd of the exponents of x (R4-C03).
+- *Root objects of x.* An integrand rational in x and one `Root[p(x, #), k]` is integrated on the curve
+  p(x, y) = 0 (`Method -> "Trager"`; R4-C06).
+- *The direct package entry.* `Trager`TragerIntegrate` takes the general-curve engine only with
+  `Trager`$GeneralCurves = True` (it is also the cascade's early Trager stage); the claim covers
+  `Integrate[f, x, Method -> "Trager"]` and `Trager`TragerIntegrateCurve` (R4-C05).
 
 **Symbolic parameters (Phase 4.4, v0.6574).** A symbol other than `x` (not a
 `System\`` constant: `Pi`, `E` and `Log[2]` are not parameters) is a transcendental

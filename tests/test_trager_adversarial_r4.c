@@ -148,6 +148,35 @@ static void test_e01(void) {
             " F = Integrate[f, x, Method -> \"Trager\"]; TrueQ[PossibleZeroQ[D[F, x] - f]] && LeafCount[F] <= 30]");
 }
 
+/* R4-C03 (W5): x^(k-1) g(x^k) with k from the gcd of the exponents of x. */
+static void test_c03(void) {
+    TR_EQ("Trager`Private`xPowerCandidates[1/(x (x^7 + 1)^(1/11)), x]", "{7}");
+    TR_EQ("Trager`Private`xPowerCandidates[x^5/(x^12 + 1)^(1/3), x]", "{6, 3, 2}");
+    TR_EQ("Trager`Private`xPowerCandidates[1/(x (x^7 + x + 1)^(1/11)), x]", "{}");
+    TR_TRUE("r4Anti[1/(x (x^7 + 1)^(1/11))]");
+    TR_TRUE("r4Anti[1/(x (x^7 + 1)^(1/13))]");
+}
+
+/* R4-B01/B02 (W5): radicands sharing irreducible factors, a locally
+ * constant unit per radicand. */
+static void test_b01(void) {
+    TR_TRUE("r4Anti[1/(Sqrt[1/x] + Sqrt[x])]");
+    TR_TRUE("r4Anti[1/(1 + Sqrt[1/x] + Sqrt[x])]");
+    TR_TRUE("r4Anti[1/(1 + Sqrt[-x] + Sqrt[x])]");
+    TR_TRUE("r4Anti[(-x)^(1/3)/(x (x^(1/3) + 1))]");
+    TR_TRUE("r4Anti[1/(1 + Sqrt[-2 x] + Sqrt[x])]");
+}
+
+/* R4-C06 (W5): a Root object of x is a function on the curve of its
+ * polynomial; the answer is checked there (D of a Root of x is not formed). */
+static void test_c06(void) {
+    TR_TRUE("Module[{rt = Root[#^5 + x # + 1 &, 1], F}, F = Integrate[rt, x, Method -> \"Trager\"];"
+            " FreeQ[F, Integrate] && Trager`Private`curveAntiderivativeQ[yr, F /. rt -> yr, yr^5 + x yr + 1, yr, x]]");
+    TR_TRUE("Module[{rt = Root[#^3 - x # - 1 &, 1], F}, F = Integrate[x rt^2, x, Method -> \"Trager\"];"
+            " FreeQ[F, Integrate] && Trager`Private`curveAntiderivativeQ[x yr^2, F /. rt -> yr, yr^3 - x yr - 1, yr, x]]");
+    TR_TRUE("r4NonElem[1/Root[#^3 + x # + x^4 + 1 &, 1]]");
+}
+
 #define R4_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -164,6 +193,9 @@ int main(int argc, char** argv) {
     R4_GROUP("d03", test_d03);
     R4_GROUP("a01", test_a01);
     R4_GROUP("e01", test_e01);
+    R4_GROUP("c03", test_c03);
+    R4_GROUP("b01", test_b01);
+    R4_GROUP("c06", test_c06);
     printf("trager_adversarial_r4 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;
 }

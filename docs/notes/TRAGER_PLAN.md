@@ -519,8 +519,10 @@ the residue ideals (3.5 s).
 
 **What is claimed.** An integrand that is an algebraic function of x over Qbar, with
 algebraic-number constants, gets one of two answers from
-`Integrate[f, x, Method -> "Trager"]`, `Trager`TragerIntegrate[f, x]` or
-`Trager`TragerIntegrateCurve[f, {F, y}, x]`:
+`Integrate[f, x, Method -> "Trager"]` or `Trager`TragerIntegrateCurve[f, {F, y}, x]`
+(and from `Trager`TragerIntegrate[f, x]` with `Trager`$GeneralCurves = True`: that entry is
+also the Automatic cascade's early Trager stage, which keeps the general engine for stage
+16a; adversarial review R4-C05):
 - a verified antiderivative, or
 - a certificate that none is elementary.
 
