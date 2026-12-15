@@ -11,8 +11,12 @@
  * {1,0} again -- a list that looks like a basis and is not one.
  *
  * This module post-processes a computed (eigenvalues, eigenvectors) pair.
- * Eigenvalues are grouped into clusters (single linkage, a gap tolerance
- * relative to the matrix scale); inside a cluster of m values the vectors
+ * Eigenvalues are grouped (single linkage) when they are indistinguishable
+ * at their own computed accuracy, |l_j - l_k| <= u_j + u_k with
+ * u = 4 (r kappa + eps |l|): r the componentwise backward error eps ||
+ * |A||v| || of the kernel and kappa the eigenvalue condition number from the
+ * inverse of the eigenvector matrix.  Well separated eigenvalues are never
+ * grouped, however parallel their eigenvectors; inside a group of m values the vectors
  * are run through a re-orthogonalised Gram-Schmidt and a vector whose
  * component outside the span of the earlier ones is below 10 eps^(1/m) is
  * numerically dependent -- an m-fold Jordan chain perturbs eigenvectors by
@@ -85,8 +89,111 @@ static bool defect_matrix_scale(const Expr* m, double* scale) {
     return true;
 }
 
+/* Complex Gram-Schmidt helper data for the conditioning analysis. */
+
+/* Per-vector eigenvalue uncertainty u[k] = C (r_k kappa_k + eps |lambda_k|):
+ * r_k is the componentwise backward-error scale eps * || |A| |v_k| || of the
+ * machine kernels (eps*scale when |A| is unavailable) and kappa_k the
+ * eigenvalue condition number, the norm of the k-th row of V^{-1} for the
+ * unit-column eigenvector matrix V (a duplicate vector gets kappa = 1: it is
+ * parallel to a kept one to rounding, so its eigenvalue differs from that
+ * one's by no more than O(r_k)).  Returns false on allocation failure. */
+static bool defect_uncertainty(size_t n, const double* lr, const double* li,
+                               const double* vr, const double* vi,
+                               const double* absA, double scale, double* u) {
+    const double C = 4.0;
+    size_t* sidx = (size_t*)malloc(sizeof(size_t) * n);
+    double* qr = (double*)malloc(sizeof(double) * n * n);
+    double* qi = (double*)malloc(sizeof(double) * n * n);
+    double* Rr = (double*)calloc(n * n, sizeof(double));
+    double* Ri = (double*)calloc(n * n, sizeof(double));
+    double* Xr = (double*)calloc(n * n, sizeof(double));
+    double* Xi = (double*)calloc(n * n, sizeof(double));
+    double* rk = (double*)malloc(sizeof(double) * n);
+    double* kap = (double*)malloc(sizeof(double) * n);
+    double* tv = (double*)malloc(sizeof(double) * n);
+    bool ok = sidx && qr && qi && Rr && Ri && Xr && Xi && rk && kap && tv;
+    if (ok) {
+        size_t ns = 0;
+        for (size_t k = 0; k < n; k++) {
+            double nrm = 0.0;
+            for (size_t i = 0; i < n; i++)
+                nrm += vr[k * n + i] * vr[k * n + i] + (vi ? vi[k * n + i] * vi[k * n + i] : 0.0);
+            nrm = sqrt(nrm);
+            kap[k] = 1.0;
+            /* componentwise residual scale of the unit vector */
+            if (absA && nrm > 0.0) {
+                double acc = 0.0;
+                for (size_t i = 0; i < n; i++)
+                    tv[i] = hypot(vr[k * n + i], vi ? vi[k * n + i] : 0.0) / nrm;
+                for (size_t i = 0; i < n; i++) {
+                    double t = 0.0;
+                    for (size_t j = 0; j < n; j++) t += absA[i * n + j] * tv[j];
+                    acc += t * t;
+                }
+                rk[k] = DBL_EPSILON * sqrt(acc);
+            } else rk[k] = DBL_EPSILON * scale;
+            if (!(nrm > 0.0)) { sidx[k] = (size_t)-1; continue; }
+            double* wr = &qr[ns * n];
+            double* wi = &qi[ns * n];
+            for (size_t i = 0; i < n; i++) {
+                wr[i] = vr[k * n + i] / nrm; wi[i] = (vi ? vi[k * n + i] : 0.0) / nrm;
+            }
+            for (int pass = 0; pass < 2; pass++)
+                for (size_t q = 0; q < ns; q++) {
+                    const double* ur = &qr[q * n];
+                    const double* ui = &qi[q * n];
+                    double dr = 0.0, di = 0.0;
+                    for (size_t i = 0; i < n; i++) {
+                        dr += ur[i] * wr[i] + ui[i] * wi[i];
+                        di += ur[i] * wi[i] - ui[i] * wr[i];
+                    }
+                    for (size_t i = 0; i < n; i++) {
+                        wr[i] -= dr * ur[i] - di * ui[i];
+                        wi[i] -= dr * ui[i] + di * ur[i];
+                    }
+                    Rr[q * n + ns] += dr; Ri[q * n + ns] += di;
+                }
+            double res = 0.0;
+            for (size_t i = 0; i < n; i++) res += wr[i] * wr[i] + wi[i] * wi[i];
+            res = sqrt(res);
+            if (res < 8.0 * DBL_EPSILON) { sidx[k] = (size_t)-1; continue; }
+            for (size_t i = 0; i < n; i++) { wr[i] /= res; wi[i] /= res; }
+            Rr[ns * n + ns] = res;
+            sidx[k] = ns++;
+        }
+        /* X = R^{-1} (upper triangular, ns x ns, leading dimension n). */
+        for (size_t c = 0; c < ns; c++) {
+            for (size_t r = c + 1; r-- > 0;) {
+                double sr = (r == c) ? 1.0 : 0.0, si = 0.0;
+                for (size_t j = r + 1; j <= c; j++) {
+                    double ar_ = Rr[r * n + j], ai_ = Ri[r * n + j];
+                    double xr = Xr[j * n + c], xi = Xi[j * n + c];
+                    sr -= ar_ * xr - ai_ * xi; si -= ar_ * xi + ai_ * xr;
+                }
+                double d = Rr[r * n + r];          /* real positive */
+                Xr[r * n + c] = sr / d; Xi[r * n + c] = si / d;
+            }
+        }
+        for (size_t k = 0; k < n; k++) {
+            if (sidx[k] != (size_t)-1) {
+                double acc = 0.0;
+                for (size_t j = sidx[k]; j < ns; j++)
+                    acc += Xr[sidx[k] * n + j] * Xr[sidx[k] * n + j]
+                         + Xi[sidx[k] * n + j] * Xi[sidx[k] * n + j];
+                kap[k] = sqrt(acc);
+            }
+            u[k] = C * (rk[k] * kap[k] + DBL_EPSILON * hypot(lr[k], li[k]));
+        }
+    }
+    free(sidx); free(qr); free(qi); free(Rr); free(Ri); free(Xr); free(Xi);
+    free(rk); free(kap); free(tv);
+    return ok;
+}
+
 size_t eigen_defect_zero_rows(size_t n, const double* lr, const double* li,
-                              double* vr, double* vi, double scale) {
+                              double* vr, double* vi, const double* absA,
+                              double scale) {
     if (n < 2) return 0;
     size_t zeroed = 0;
     int* mark = (int*)calloc(n, sizeof(int));      /* cluster visited flag */
@@ -96,24 +203,30 @@ size_t eigen_defect_zero_rows(size_t n, const double* lr, const double* li,
     double* basis_i = (double*)malloc(sizeof(double) * n * n);
     double* tmp = (double*)malloc(sizeof(double) * 2 * n * n);
     char* dep = (char*)calloc(n, 1);
-    if (mark && cl && stk && basis_r && basis_i && tmp && dep) {
+    double* unc = (double*)malloc(sizeof(double) * n);
+    if (mark && cl && stk && basis_r && basis_i && tmp && dep && unc) {
+        if (absA)
+            for (size_t q = 0; q < n * n; q++) if (absA[q] > scale) scale = absA[q];
         for (size_t k = 0; k < n; k++) {
             double a = hypot(lr[k], li[k]);
             if (a > scale) scale = a;
         }
         if (!(scale > 0.0)) scale = 1.0;
-        const double gap = 1e-4 * scale;
+        if (!defect_uncertainty(n, lr, li, vr, vi, absA, scale, unc)) {
+            for (size_t k = 0; k < n; k++) unc[k] = 1e-4 * scale;
+        }
 
         for (size_t s = 0; s < n; s++) {
             if (mark[s]) continue;
-            /* Single-linkage cluster of eigenvalues around s. */
+            /* Group eigenvalues that are indistinguishable at their own
+             * computed accuracy (|dl| <= u_j + u_k, single linkage). */
             size_t m_cl = 0, sp = 0;
             stk[sp++] = s; mark[s] = 1;
             while (sp) {
                 size_t u = stk[--sp];
                 cl[m_cl++] = u;
                 for (size_t w = 0; w < n; w++)
-                    if (!mark[w] && hypot(lr[u] - lr[w], li[u] - li[w]) <= gap) {
+                    if (!mark[w] && hypot(lr[u] - lr[w], li[u] - li[w]) <= unc[u] + unc[w]) {
                         mark[w] = 1; stk[sp++] = w;
                     }
             }
@@ -186,7 +299,7 @@ size_t eigen_defect_zero_rows(size_t n, const double* lr, const double* li,
             zeroed += m_cl - nk;
         }
     }
-    free(mark); free(cl); free(stk); free(basis_r); free(basis_i); free(tmp); free(dep);
+    free(mark); free(cl); free(stk); free(basis_r); free(basis_i); free(tmp); free(dep); free(unc);
     return zeroed;
 }
 
@@ -204,8 +317,21 @@ bool eigen_zero_dependent_vectors(const Expr* m, const Expr* a_or_null,
     double* li = (double*)malloc(sizeof(double) * n);
     double* vr = (double*)malloc(sizeof(double) * n * n);
     double* vi = (double*)malloc(sizeof(double) * n * n);
+    double* absA = NULL;      /* |m| row-major (standard problems only) */
     bool ok = lr && li && vr && vi;
     bool changed = false;
+    if (ok && !a_or_null && m->data.function.arg_count == n) {
+        absA = (double*)malloc(sizeof(double) * n * n);
+        for (size_t i = 0; absA && i < n; i++) {
+            const Expr* row = m->data.function.args[i];
+            if (row->data.function.arg_count != n) { free(absA); absA = NULL; break; }
+            for (size_t j = 0; j < n; j++) {
+                double re, im;
+                defect_leaf(row->data.function.args[j], &re, &im);
+                absA[i * n + j] = hypot(re, im);
+            }
+        }
+    }
     for (size_t k = 0; ok && k < n; k++) {
         if (!defect_leaf(vals->data.function.args[k], &lr[k], &li[k])) ok = false;
         const Expr* v = vecs->data.function.args[k];
@@ -214,7 +340,7 @@ bool eigen_zero_dependent_vectors(const Expr* m, const Expr* a_or_null,
             if (!defect_leaf(v->data.function.args[i], &vr[k * n + i], &vi[k * n + i]))
                 ok = false;
     }
-    if (ok && eigen_defect_zero_rows(n, lr, li, vr, vi, scale) > 0) {
+    if (ok && eigen_defect_zero_rows(n, lr, li, vr, vi, absA, scale) > 0) {
         /* Rebuild the vector list from the arrays (Real, or Complex when
          * the imaginary part is nonzero), as the kernels' builders do. */
         for (size_t k = 0; k < n; k++) {
@@ -232,6 +358,6 @@ bool eigen_zero_dependent_vectors(const Expr* m, const Expr* a_or_null,
         }
         changed = true;
     }
-    free(lr); free(li); free(vr); free(vi);
+    free(lr); free(li); free(vr); free(vi); free(absA);
     return changed;
 }

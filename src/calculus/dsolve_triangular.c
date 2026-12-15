@@ -27,6 +27,8 @@
 #include "../attr.h"
 #include "../internal.h"
 #include <stdlib.h>
+#include <stdio.h>
+#include "../sym_intern.h"
 #include "checked_alloc.h"   /* mth_x*alloc: internal buffers never NULL */
 
 /* A solved function's arbitrary constants must NOT sit in the C[] namespace
@@ -37,15 +39,29 @@
  * remap KHEAD[k] -> C[k] once at the very end. */
 #define KHEAD "DSolve`sysK"
 
-/* Rename src[j] -> dst[base+j] for j = 1..m in `body`; body consumed, owned. */
-static Expr* rename_params(Expr* body, const char* src, const char* dst, int base, int m) {
+/* Rename src[j] -> dst[base+j] for j = 1..m in `body`; body consumed, owned.
+ * The private KHEAD constants are parked as PLAIN SYMBOLS "DSolve`sysK<k>" rather
+ * than KHEAD[k] applications: with inexact coefficients the forward substitution
+ * is numericised, which would turn the integer index of KHEAD[1] into KHEAD[1.0]
+ * and leak an internal head into the answer.  A bare symbol has no index to
+ * numericise.  to_private selects the direction: C[j] -> sym(base+j) when true,
+ * sym(j) -> C[base+j] when false. */
+static Expr* rename_params(Expr* body, bool to_private, int base, int m) {
     if (m <= 0) return body;
     Expr** rules = mth_xmalloc((size_t)m * sizeof(Expr*));
     for (int j = 1; j <= m; j++) {
-        Expr* from = expr_new_function(expr_new_symbol(src),
-                         (Expr*[]){ expr_new_integer(j) }, 1);
-        Expr* to   = expr_new_function(expr_new_symbol(dst),
-                         (Expr*[]){ expr_new_integer(base + j) }, 1);
+        char nm[48];
+        Expr *from, *to;
+        if (to_private) {
+            snprintf(nm, sizeof(nm), KHEAD "%d", base + j);
+            from = expr_new_function(expr_new_symbol("C"), (Expr*[]){ expr_new_integer(j) }, 1);
+            to   = expr_new_symbol(intern_symbol(nm));
+        } else {
+            snprintf(nm, sizeof(nm), KHEAD "%d", j);
+            from = expr_new_symbol(intern_symbol(nm));
+            to   = expr_new_function(expr_new_symbol("C"),
+                       (Expr*[]){ expr_new_integer(base + j) }, 1);
+        }
         rules[j - 1] = expr_new_function(expr_new_symbol(SYM_Rule),
                            (Expr*[]){ from, to }, 2);
     }
@@ -107,7 +123,7 @@ Expr** dsolve_triangular_solve(DSolveProblem* P) {
 
             /* park this solution's fresh C[1..m] in KHEAD[offset+1..], disjoint
              * from the C[] the next scalar solve will generate */
-            bodies[j] = rename_params(body, "C", KHEAD, offset, P->max_order[j]);
+            bodies[j] = rename_params(body, true, offset, P->max_order[j]);
             offset += P->max_order[j];
             solved[j] = true; eq_used[e] = true; done++; progress = true;
 
@@ -130,7 +146,7 @@ Expr** dsolve_triangular_solve(DSolveProblem* P) {
     }
     /* remap the private constants back to a contiguous C[1..offset] */
     for (size_t j = 0; j < n; j++)
-        bodies[j] = rename_params(bodies[j], KHEAD, "C", 0, offset);
+        bodies[j] = rename_params(bodies[j], false, 0, offset);
     return bodies;
 }
 

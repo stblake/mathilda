@@ -403,7 +403,8 @@ static bool split_options_param(Expr* res, size_t opts_start, long default_plot_
         } else if (name == SYM_AspectRatio) {
             have_aspect = true;
             if (rhs->type == EXPR_SYMBOL
-                && (rhs->data.symbol.name == SYM_Automatic || rhs->data.symbol.name == SYM_Full)) {
+                && (rhs->data.symbol.name == SYM_Automatic || rhs->data.symbol.name == SYM_Full
+                    || rhs->data.symbol.name == SYM_None)) {
                 pass[n++] = expr_copy(arg);
             } else {
                 double v;

@@ -1060,8 +1060,19 @@ cleanup:
     return result_out;
 }
 
+/* {fmin, {x -> v, ...}} keeps its variables symbolic even when they carry a
+ * global value (x = 5; FindMinimum[(x - 1)^2, {x, 0}]).  The temporary bindings
+ * are restored before the driver returns, so the finished result is stamped as
+ * evaluated here, last, and the evaluator does not rewrite x -> 5. */
+static Expr* fm_stamp_result(Expr* out) {
+    if (out && head_is(out, SYM_List) && out->data.function.arg_count == 2
+        && head_is(out->data.function.args[1], SYM_List))
+        eval_mark_fixed_point(out);
+    return out;
+}
+
 Expr* builtin_findminimum(Expr* res) {
-    return findmin_driver(res, "FindMinimum");
+    return fm_stamp_result(findmin_driver(res, "FindMinimum"));
 }
 
 /* FindMaximum minimises -f, so a user-supplied Gradient -> g (the gradient of
@@ -1169,5 +1180,5 @@ Expr* builtin_findmaximum(Expr* res) {
             }
         }
     }
-    return min_result;
+    return fm_stamp_result(min_result);
 }

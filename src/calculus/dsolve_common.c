@@ -2695,6 +2695,15 @@ static int poly_root_multiplicity(const Expr* poly, const char* var, const Expr*
     return m;
 }
 
+/* Exported wrappers: tolerance-aware root multiplicity and inexact-literal test,
+ * shared with the undetermined-coefficients method so that a forcing exponent
+ * that equals a characteristic root only up to rounding is recognised as
+ * resonant. */
+int dsolve_root_multiplicity(const Expr* poly, const char* var, const Expr* root, int cap) {
+    return poly_root_multiplicity(poly, var, root, cap);
+}
+bool dsolve_has_inexact(const Expr* e) { return ds_has_inexact(e); }
+
 bool dsolve_analyze_roots(const Expr* poly, const char* var, int degree, DSolveRoots* out) {
     memset(out, 0, sizeof(*out));
     Expr* eq = expr_new_function(expr_new_symbol(SYM_Equal),
@@ -2705,16 +2714,31 @@ bool dsolve_analyze_roots(const Expr* poly, const char* var, int degree, DSolveR
     if (sol) expr_free(sol);
     if (!roots) return false;
 
+    /* With INEXACT coefficients a repeated root is computed as a cluster of
+     * nearby values (a double root 2 comes back as 2 +- 1e-8, a triple root as a
+     * ~1e-5 triangle), which the exact structural test calls distinct.  Merge a
+     * root into an existing representative when |ri - rj| <= 1e-5 max(1, |rj|)
+     * and remember the cluster size: it is the multiplicity (the derivative
+     * residual at a perturbed root is too large for poly_vanishes_at to see). */
+    bool inexact = ds_has_inexact(poly);
     Expr** dist = mth_xmalloc(nd * sizeof(Expr*));
+    int* cnt = mth_xcalloc(nd ? nd : 1, sizeof(int));
     size_t ndist = 0;
     for (size_t i = 0; i < nd; i++) {
-        bool dup = false;
-        for (size_t j = 0; j < ndist && !dup; j++) {
+        long dupj = -1;
+        for (size_t j = 0; j < ndist && dupj < 0; j++) {
             Expr* d = eval_and_free(ds_call2(SYM_Subtract, expr_copy(roots[i]), expr_copy(dist[j])));
-            if (ds_is_zero(d)) dup = true;
+            if (ds_is_zero(d)) dupj = (long)j;
+            else if (inexact) {
+                double dm, rm;
+                if (ds_abs_double(expr_copy(d), &dm)
+                    && ds_abs_double(expr_copy(dist[j]), &rm)
+                    && dm <= 1e-5 * (rm > 1.0 ? rm : 1.0)) dupj = (long)j;
+            }
             expr_free(d);
         }
-        if (dup) expr_free(roots[i]); else dist[ndist++] = roots[i];
+        if (dupj >= 0) { cnt[dupj]++; expr_free(roots[i]); }
+        else { cnt[ndist] = 1; dist[ndist++] = roots[i]; }
     }
     free(roots);
 
@@ -2725,10 +2749,12 @@ bool dsolve_analyze_roots(const Expr* poly, const char* var, int degree, DSolveR
     out->total = 0;
     for (size_t i = 0; i < ndist; i++) {
         out->mult[i] = poly_root_multiplicity(poly, var, dist[i], degree);
+        if (inexact && cnt[i] > out->mult[i]) out->mult[i] = cnt[i];
         out->total += out->mult[i];
         out->im[i] = eval_and_free(ds_call1("Im", expr_copy(dist[i])));
         out->isreal[i] = ds_is_zero(out->im[i]);
     }
+    free(cnt);
     return true;
 }
 

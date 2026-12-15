@@ -26,6 +26,7 @@
  * Attributes: Listable, NumericFunction, Protected.
  */
 #include "invgammareg.h"
+#include "ndarray.h"   /* NDBinaryKernel: machine-precision Compile[] / packed-array path */
 #include "sym_names.h"
 
 #include <math.h>
@@ -229,6 +230,29 @@ Expr* builtin_inversegammaregularized(Expr* res) {
 #endif
 }
 
+#ifdef USE_MPFR
+/* Machine-precision element kernel for Compile[] and packed arrays: a real
+ * a > 0 and real s in (0, 1).  s == 0, s == 1 and everything else decline, so
+ * the scalar builtin (exact Infinity / 0, or unevaluated) answers them. */
+static bool igr_kernel_c(double ar, double ai, double sr, double si,
+                         double* orr, double* oi) {
+    if (ai != 0.0 || si != 0.0) return false;
+    if (!(isfinite(ar) && ar > 0.0 && isfinite(sr) && sr > 0.0 && sr < 1.0)) return false;
+    mpfr_t A, S, R;
+    mpfr_init2(A, 53 + 64);
+    mpfr_init2(S, 53 + 64);
+    mpfr_init2(R, 53);
+    mpfr_set_d(A, ar, MPFR_RNDN);
+    mpfr_set_d(S, sr, MPFR_RNDN);
+    bool ok = igr_solve(R, A, S, 53);
+    if (ok) { *orr = mpfr_get_d(R, MPFR_RNDN); *oi = 0.0; ok = isfinite(*orr); }
+    mpfr_clears(A, S, R, (mpfr_ptr)0);
+    return ok;
+}
+static const NDBinaryKernel NDKB_InverseGammaRegularized =
+    { igr_kernel_c, true, NULL, NULL, false, NULL, NULL, false };
+#endif
+
 void invgammareg_init(void) {
     symtab_add_builtin("InverseGammaRegularized", builtin_inversegammaregularized);
     symtab_set_docstring("InverseGammaRegularized",
@@ -239,4 +263,7 @@ void invgammareg_init(void) {
         "\tInverseGammaRegularized[a, 1] = 0. Numeric at machine and arbitrary precision.");
     symtab_get_def("InverseGammaRegularized")->attributes |=
         (ATTR_LISTABLE | ATTR_NUMERICFUNCTION | ATTR_PROTECTED);
+#ifdef USE_MPFR
+    symtab_set_ndarray_binary_kernel("InverseGammaRegularized", &NDKB_InverseGammaRegularized);
+#endif
 }

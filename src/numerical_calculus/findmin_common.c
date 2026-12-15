@@ -1840,10 +1840,16 @@ bool fm_is_var_atom(const Expr* e) {
     /* An indexed accessor v[k] -- but never a numeric quantity: the held
      * spec {p, -1/10, 1/10} carries Times[-1, Power[10, -1]] and
      * Power[10, -1], which are starting values, not two more variables. */
-    return e->type == EXPR_FUNCTION
-        && e->data.function.head->type == EXPR_SYMBOL
-        && e->data.function.head->data.symbol.name != SYM_List
-        && !expr_is_numeric_quantity(e);
+    if (!(e->type == EXPR_FUNCTION
+          && e->data.function.head->type == EXPR_SYMBOL
+          && e->data.function.head->data.symbol.name != SYM_List
+          && !expr_is_numeric_quantity(e)))
+        return false;
+    /* A call to a kernel builtin (N[1, 30], Sqrt[2], ...) is a starting value
+     * waiting to be evaluated, never an indexed variable: the held spec
+     * {x, N[1, 30]} must not read as the two variables x and N[1, 30]. */
+    SymbolDef* hd = symtab_lookup(e->data.function.head->data.symbol.name);
+    return !(hd && hd->builtin_func);
 }
 
 FmSpecKind fm_parse_var_spec(Expr* spec, Expr** var_out,

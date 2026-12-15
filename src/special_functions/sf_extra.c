@@ -511,6 +511,22 @@ Expr* builtin_gammaregularized(Expr* res) {
         if (expr_is_numeric_zero(A[1]) && !sx_inexact(A[1])) return expr_new_integer(1);
         if (A[1]->type == EXPR_SYMBOL && A[1]->data.symbol.name == SYM_Infinity) return expr_new_integer(0);
     }
+    if (n == 3 && (sx_inexact(A[0]) || sx_inexact(A[1]) || sx_inexact(A[2]))) {
+        /* machine real a > 0, 0 <= z0, z1 <= Infinity: the regularized difference
+         * directly (no Gamma(a, z0) - Gamma(a, z1) cancellation). */
+        double v[3] = { 0.0, 0.0, 0.0 }, im, o;
+        bool ok = true, c;
+        for (int i = 0; i < 3 && ok; i++) {
+            if (i == 2 && A[2]->type == EXPR_SYMBOL && A[2]->data.symbol.name == SYM_Infinity) {
+                v[2] = INFINITY;
+            } else if (sx_machine(A[i], &v[i], &im, &c)) {
+                ok = !c && im == 0.0;
+            } else if (A[i]->type == EXPR_INTEGER) {
+                v[i] = (double)A[i]->data.integer;
+            } else ok = false;
+        }
+        if (ok && gamma_reg_diff_machine(v[0], v[1], v[2], &o)) return expr_new_real(o);
+    }
     for (size_t i = 0; i < n; i++) if (!sx_numeric(A[i])) return NULL;
     Expr* r = sx_template(n == 2 ? "Function[{a, z}, Gamma[a, z]/Gamma[a]]"
                                  : "Function[{a, z0, z1}, Gamma[a, z0, z1]/Gamma[a]]", A, n);

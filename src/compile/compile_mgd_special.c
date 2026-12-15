@@ -126,6 +126,7 @@ static const MgdSpecialEntry g_table[] = {
     { "InverseErf",             1, 1, R_  },
     { "InverseErfc",            1, 1, R_  },
     { "InverseEllipticNomeQ",   1, 1, RC_ },
+    { "InverseGammaRegularized", 2, 2, R_  },
     { "InverseGudermannian",    1, 1, RC_ },
     { "InverseHaversine",       1, 1, RC_ },
     { "InverseJacobiCN",        2, 2, RC_ },

@@ -3984,6 +3984,36 @@ static void t_decimal_constcoeff_roots(void) {
                "Length[s] == 1 && FreeQ[s, BesselJ]]");
 }
 
+/* Decimal resonance, decimal linear systems (constants C[k]; a Jordan block at a
+ * double eigenvalue that numerics computes as 2 +- 1e-8) and decimal Riccati: the
+ * solutions are checked by residual at a point, not by printed form. */
+static void t_decimal_resonance_and_systems(void) {
+    check_true("Module[{s = DSolve[y''[x] + 1.8 y'[x] - 0.88 y[x] == Exp[0.4 x], y[x], x], f}, "
+               "f = y[x] /. s[[1]]; Length[s] == 1 && "
+               "Abs[(D[f,{x,2}] + 1.8 D[f,x] - 0.88 f - Exp[0.4 x]) /. {C[1]->0.7, C[2]->-1.3, x->0.9}] < 10^-9 && "
+               "Abs[(f /. {C[1]->0, C[2]->0, x->1.}) - 0.0295858 E^0.4 8.] < 10^-3]");
+    check_true("Module[{s = DSolve[y''[x] + 0.2 y'[x] + 0.01 y[x] == Exp[-0.1 x], y[x], x], f}, "
+               "f = y[x] /. s[[1]]; Abs[(D[f,{x,2}] + 0.2 D[f,x] + 0.01 f - Exp[-0.1 x]) /. "
+               "{C[1]->0.7, C[2]->-1.3, x->0.9}] < 10^-9]");
+    check_true("Module[{s = DSolve[y''[x] - 0.4 y'[x] + 0.04 y[x] == Exp[0.2 x], y[x], x], f}, "
+               "f = y[x] /. s[[1]]; Abs[(D[f,{x,2}] - 0.4 D[f,x] + 0.04 f - Exp[0.2 x]) /. "
+               "{C[1]->0.7, C[2]->-1.3, x->0.9}] < 10^-9]");
+    check_true("Module[{s = DSolve[y'''[x] - 3.79 y'[x] + 2.31 y[x] == Exp[1.5 x], y[x], x], f}, "
+               "f = y[x] /. s[[1]]; Abs[(D[f,{x,3}] - 3.79 D[f,x] + 2.31 f - Exp[1.5 x]) /. "
+               "{C[1]->0.7, C[2]->-1.3, C[3]->0.4, x->0.9}] < 10^-9]");
+    check_true("Module[{s = DSolve[{x'[t] == 2.0 x[t] + y[t], y'[t] == 2.0 y[t]}, {x[t], y[t]}, t], "
+               "xs, ys}, xs = x[t] /. s[[1]]; ys = y[t] /. s[[1]]; FreeQ[s, sysK] && !FreeQ[s, C[2]] && "
+               "Abs[(D[xs, t] - 2.0 xs - ys) /. {C[1]->0.7, C[2]->0.2, t->0.3}] < 10^-9]");
+    check_true("Module[{s = DSolve[{x'[t] == 1.5 x[t] + y[t], y'[t] == 0.5 y[t]}, {x[t], y[t]}, t]}, "
+               "FreeQ[s, sysK] && !FreeQ[s, C[2]]]");
+    check_true("Module[{s = DSolve[{x'[t] == 3.0 x[t] - y[t], y'[t] == x[t] + y[t], x[0] == 1, y[0] == 2}, "
+               "{x[t], y[t]}, t]}, Abs[(x[t] /. s[[1]] /. t -> 0.5) - E^1. (1 - 0.5)] < 10^-6 && "
+               "Abs[(y[t] /. s[[1]] /. t -> 0.5) - E^1. (2 - 0.5)] < 10^-6]");
+    check_true("Module[{s = DSolve[y'[x] == 0.39 y[x] + 1.19 y[x]^2, y[x], x], f}, "
+               "f = y[x] /. s[[1]]; Length[s] == 1 && Abs[(D[f,x] - 0.39 f - 1.19 f^2) /. "
+               "{C[1]->0.7, x->0.9}] < 10^-9]");
+}
+
 /* The exact third-order ODE: no messages, and a combined held integrand. */
 static void t_nasser_exact_inert_tidy(void) {
     check_true("Module[{ode = Sin[x] y[x] - 2 Cos[x] y'[x] - Sin[x] y''[x] + y'''[x] == Log[x], s}, "
@@ -4391,6 +4421,7 @@ int main(void) {
     TEST(t_list_equations_thread);
     TEST(t_curvature_generic_branch);
     TEST(t_decimal_constcoeff_roots);
+    TEST(t_decimal_resonance_and_systems);
 
     printf("\nAll DSolve tests passed.\n");
     return 0;

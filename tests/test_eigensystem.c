@@ -187,6 +187,20 @@ static void test_defective(void) {
     chk_true("MatrixRank[Eigenvectors[{{2.,1.},{0.,2.000001}}]] == 2");
     chk_true("MatrixRank[Eigenvectors[{{4.,1.},{2.,3.}}]] == 2");
     chk_true("MatrixRank[Eigenvectors[{{2.,1.,1.},{1.,2.,1.},{1.,1.,2.}}]] == 3");
+    /* distinct eigenvalues with nearly parallel eigenvectors are NOT defective:
+     * the eigenvalue gap is large relative to its own computed accuracy */
+    chk_true("Module[{v = Eigenvectors[{{1.,10^8},{0,2}}]}, Norm[v[[1]]] > 0.9 && Norm[v[[2]]] > 0.9]");
+    chk_true("Module[{v = Eigenvectors[{{1.,1.*^8},{0,2}}]}, Norm[v[[1]]] > 0.9 && Norm[v[[2]]] > 0.9]");
+    chk_true("Module[{v = Eigenvectors[N[{{1,10^8},{10^-8,1}}]]}, Norm[v[[1]]] > 0.9 && Norm[v[[2]]] > 0.9]");
+    chk_true("Module[{v = Eigenvectors[{{1.,1},{0,1.+10^-7}}]}, Norm[v[[1]]] > 0.9 && Norm[v[[2]]] > 0.9]");
+    chk_true("Module[{v = Eigenvectors[{{1.,1},{0,1.+10^-6}}]}, Norm[v[[1]]] > 0.9 && Norm[v[[2]]] > 0.9]");
+    /* ... while gaps below the achievable accuracy stay defective */
+    chk_true("Norm[Eigenvectors[{{1.,1},{0,1.+10^-10}}][[2]]] == 0.");
+    /* disguised numeric Jordan blocks: a 5-fold chain is 1 vector + 4 zeros */
+    chk_true("Module[{p = {{1.,2,0,1,3},{0,1,1,2,1},{2,0,1,1,0},{1,1,0,1,2},{0,3,1,0,1}}, j, v}, "
+             "j = 2. IdentityMatrix[5] + DiagonalMatrix[{1,1,1,1}, 1]; "
+             "v = Eigenvectors[p . j . Inverse[p]]; "
+             "Count[Map[Norm[#] > 0.5 &, v], True] == 1]");
 }
 
 int main(void) {

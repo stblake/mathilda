@@ -36,6 +36,7 @@
 #include "../core.h"          /* leaf_count_internal */
 #include "../sym_names.h"
 #include "../eval.h"
+#include "../parse.h"
 #include "../sym_intern.h"
 #include "../symtab.h"
 #include "../attr.h"
@@ -424,8 +425,43 @@ static bool g_ls_trig_pass  = false;
 static bool g_ls_trig_fired = false;
 
 /* Y = tidy( e^{M t} . (C + Integrate[e^{-M t} b, x]) ).  See dsolve_linsys.h. */
+static Expr** linsys_assemble_exact(Expr* M, Expr* t, const char* xvar,
+                                    Expr* b, bool b_zero, size_t n);
+
+/* INEXACT data: JordanDecomposition of a decimal matrix cannot tell a double
+ * eigenvalue 2.0 (computed as 2 +- 1e-8) from two simple ones, so the defect is
+ * missed and the answer is huge cancelling terms (or identically 0).  Solve the
+ * Rationalize'd system exactly and numericise the result, as the exact input
+ * would be solved.  Falls back to the plain path when rationalising leaves
+ * inexact literals (no nearby simple rational). */
 Expr** dsolve_linsys_assemble(Expr* M, Expr* t, const char* xvar,
                               Expr* b, bool b_zero, size_t n) {
+    if (dsolve_has_inexact(M) || (b && dsolve_has_inexact(b))) {
+        Expr* Mr = eval_and_free(ds_call1("Rationalize", expr_copy(M)));
+        Expr* br = b ? eval_and_free(ds_call1("Rationalize", expr_copy(b))) : NULL;
+        bool still = dsolve_has_inexact(Mr) || (br && dsolve_has_inexact(br));
+        Expr** Y = still ? NULL
+                         : linsys_assemble_exact(Mr, t, xvar, br, b_zero, n);
+        expr_free(Mr);
+        if (br) expr_free(br);
+        if (Y) {
+            for (size_t i = 0; i < n; i++)
+                if (Y[i]) {
+                    /* N turns E into 2.71828...; fold it back so the answer reads
+                     * E^(2.0 t) like the other decimal paths. */
+                    Y[i] = eval_and_free(ds_call1("N", Y[i]));
+                    Expr* fold = parse_expression(
+                        "Power[bb_Real, uu_] /; bb == 2.718281828459045 :> E^uu");
+                    if (fold) Y[i] = eval_and_free(ds_call2("ReplaceAll", Y[i], fold));
+                }
+            return Y;
+        }
+    }
+    return linsys_assemble_exact(M, t, xvar, b, b_zero, n);
+}
+
+static Expr** linsys_assemble_exact(Expr* M, Expr* t, const char* xvar,
+                                    Expr* b, bool b_zero, size_t n) {
     Expr** Y = NULL;
     Expr* jd = ds_delist(eval_and_free(ds_call1("JordanDecomposition", expr_copy(M))));
     if (head_is(jd, SYM_List) && jd->data.function.arg_count == 2) {

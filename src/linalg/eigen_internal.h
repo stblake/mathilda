@@ -83,10 +83,12 @@ bool        eigen_matrix_is_inexact(Expr* m);
 /* The array core of the above: eigenvalues (lr, li) and the row-major n x n
  * eigenvector matrix (row k = vector of value k; vi NULL for real vectors),
  * in sorted order.  Dependent rows are zeroed and moved to the end of their
- * eigenvalue cluster, in place; `scale` is the matrix scale (max |entry|).
+ * eigenvalue group, in place; `absA` is the row-major n x n matrix of entry
+ * magnitudes |A| (NULL when unavailable) and `scale` a fallback matrix scale.
  * Returns the number of rows zeroed. */
 size_t      eigen_defect_zero_rows(size_t n, const double* lr, const double* li,
-                                    double* vr, double* vi, double scale);
+                                    double* vr, double* vi, const double* absA,
+                                    double scale);
 bool        eigen_zero_dependent_vectors(const Expr* m, const Expr* a_or_null,
                                           Expr* vals, Expr* vecs);
 Expr*       eigen_chop(Expr* val);

@@ -34,6 +34,9 @@
 #include "message.h"   /* mth_message: Quiet/Check funnel */
 #include "numeric.h"   /* expr_is_numeric_quantity */
 #include "rationalize.h" /* internal_contains_inexact */
+#include "common.h"      /* common_scan_inexact, common_rationalize_input */
+#include "sym_intern.h"
+#include "parse.h"       /* parse_expression */
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -875,6 +878,42 @@ static Expr* residue_tidy_constant(Expr* r) {
     return r;
 }
 
+/* Residue of an inexact rational function at an inexact (or exact) point near
+ * one of its poles.  Rationalises f, finds the exact roots of the denominator,
+ * picks the one nearest z0 (within 1e-6 relative) and returns N[Residue there].
+ * NULL (no ownership taken of the arguments) when f is not rational in z, the
+ * denominator cannot be solved in closed form, or no pole is near z0 -- the
+ * caller then runs the ordinary path.  The Mathilda-level helper is parsed
+ * once and applied via evaluation. */
+static Expr* residue_inexact_rational(Expr* f, Expr* z, Expr* z0) {
+    static const char* src =
+        "Function[{f, z, z0}, Module[{q, sols, d, k, p},"
+        " q = Denominator[Together[f]];"
+        " sols = Quiet[z /. Solve[q == 0, z]];"
+        " If[!ListQ[sols] || sols === {} || !FreeQ[sols, _Root | _Solve | _ConditionalExpression], $Failed,"
+        "  d = Abs[N[sols] - N[z0]];"
+        "  k = First[Ordering[d]];"
+        "  If[!NumberQ[d[[k]]] || d[[k]] > 10^-6 (1 + Abs[N[z0]]), $Failed,"
+        "   p = Residue[f, {z, sols[[k]]}];"
+        "   If[FreeQ[p, Residue] && NumericQ[p], N[p], $Failed]]]]]";
+    CommonInexactInfo info = common_scan_inexact(f);
+    long bits = info.has_inexact ? info.min_bits : 53;
+    Expr* rat = common_rationalize_input(f, bits);
+    if (!rat) return NULL;
+    if (!residue_is_rational_in(rat, z)) { expr_free(rat); return NULL; }
+    Expr* fn = parse_expression(src);
+    if (!fn) { expr_free(rat); return NULL; }
+    Expr* call = expr_new_function(fn,
+                     (Expr*[]){ rat, expr_copy(z), expr_copy(z0) }, 3);
+    Expr* out = eval_and_free(call);
+    if (!out) return NULL;
+    if (out->type == EXPR_SYMBOL && out->data.symbol.name == intern_symbol("$Failed")) {
+        expr_free(out);
+        return NULL;
+    }
+    return out;
+}
+
 Expr* builtin_residue(Expr* res) {
     if (!res || res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
@@ -922,6 +961,15 @@ Expr* builtin_residue(Expr* res) {
         expr_free(w);
         if (!clean) { if (r) expr_free(r); return NULL; }
         return residue_tidy_constant(r);
+    }
+
+    /* Inexact rational integrand: a float pole such as I Sqrt[1.5] is only
+     * near the exact pole of the rationalised function, so the exact zero
+     * tests (Q(z0) == 0) fail and the residue read 0.0.  Rationalise, solve
+     * the denominator, take the exact pole nearest z0 and N its residue. */
+    if (internal_contains_inexact(expr) || internal_contains_inexact(z0)) {
+        Expr* nr = residue_inexact_rational(expr, z, z0);
+        if (nr) return nr;
     }
 
     Expr* r = residue_tidy_constant(residue_compute(expr, z, z0));

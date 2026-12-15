@@ -409,7 +409,14 @@ Out[3]= {}
   (`GammaRegularized[k + 1, mu]` past 200 terms). Chi-square `PDF` is `x^(nu/2-1) E^(-x/2)/(2^(nu/2) Gamma[nu/2])` for
   `x > 0`, `CDF` is `GammaRegularized[nu/2, 0, x/2]`; its `Quantile` is a machine number for approximate input
   (a local Newton/bisection inversion), `-2 Log[1 - q]` for `nu = 2`, and stays unevaluated for exact `q`, `nu`
-  otherwise. Invalid numeric parameters give `BinomialDistribution::intnm` / `prbrng` or `::posprm` and stay
+  otherwise. Approximate input: discrete `PDF` is evaluated in log space (Loader saddle point, O(1) in `n`, no
+  overflow: `PDF[PoissonDistribution[10^8.], 10^8]`), discrete `Quantile` scans the lower tail for `q <= 1/2` and the
+  survival function `1 - q` (formed in the input's own precision) above it, with a `1e-12` relative tie tolerance so
+  `Quantile[BinomialDistribution[5, 0.5], 0.5]` is `2`; chi-square `Quantile` solves in log space (tails to `1e-300`,
+  upper tail through `1 - q`) and at arbitrary precision by Newton on `GammaRegularized` at a guarded working
+  precision. `PoissonDistribution[0]` is the point mass at 0. `PDF`/`CDF` at `+-Infinity` are `0` / `1` / `0`, and an
+  exact distribution at an approximate point gives a real. `StandardDeviation[dist]` is `Sqrt[Variance[dist]]` also
+  for approximate parameters. Invalid numeric parameters give `BinomialDistribution::intnm` / `prbrng` or `::posprm` and stay
   unevaluated. Symbolic `n` is left unevaluated.
 - `UniformDistribution[{{a1, b1}, ...}]`, the uniform distribution on a box: `PDF` is `1/Product[bi - ai]` inside, `0` outside; `CDF` the product of the coordinates' CDFs; `Mean` the midpoints.
 

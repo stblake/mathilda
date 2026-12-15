@@ -788,6 +788,28 @@ In[1]:= Show[Graphics[{Point[{0,0}]}], Axes -> True]
 Out[1]= -Graphics-
 ```
 
+## Notebook plot JSON (Plotly)
+
+`Graphics[...]` and `Graphics3D[...]` results are sent to the notebook as
+`{"data": [...], "layout": {...}, "meta": {...}}` (Plotly). The schema is
+additive: existing keys are unchanged. Option mapping (2D):
+
+| Option | JSON |
+|---|---|
+| `PlotLabel` | `layout.title.text` (also 3D) |
+| `AxesLabel -> {x, y}` | `layout.xaxis.title.text`, `layout.yaxis.title.text`; a single label titles y. With `Frame -> True`, `FrameLabel` takes precedence |
+| `PlotRange -> {ymin, ymax}` / `{{xmin, xmax}, {ymin, ymax}}` | `layout.yaxis.range` / `layout.xaxis.range`; `All`, `Automatic` and non-numeric entries leave the axis auto-ranged |
+| `Frame -> True` (or any `True` edge) | axes get `showline`, `mirror`, `ticks: "outside"`, the zero line is dropped, and `meta.frame = true` |
+| `ImageSize -> w` / `{w, h}` / `Small` etc. | `layout.width`, `layout.height` (height `w * AspectRatio` for a numeric ratio, else 350) |
+| `AspectRatio` | `Automatic`: `layout.yaxis.scaleanchor = "x"`, `scaleratio = 1`. A number, `Full`, `None` or absent: no scale lock. `meta.aspect` is `"automatic" \| "none" \| "full" \| "ratio" \| "default"`, plus `meta.aspectratio` for a number |
+| `PlotStyle` | trace `line.color` per curve (named colors, `RGBColor`, `GrayLevel`, `Hue`, `CMYKColor`, `Directive[...]`); a single style also colors uncolored primitives (`ListPlot`) |
+| `Thickness` / `AbsoluteThickness` / `Thick` / `Thin` | trace `line.width` (px; relative sizes use a nominal 500 px plot) |
+| `Dashing` / `Dashed` / `Dotted` / `DotDashed` | trace `line.dash` as a `"a,b,..."` px pattern |
+
+Styles set inside a `List` do not leak out of it. `AspectRatio -> None` is
+passed through by `Plot`, `ParametricPlot` and `ListPlot` (it used to be
+rewritten to `Automatic`).
+
 ## Plot
 A range spec is checked as the reference does: `{x, 0, 1, 0.5}` is `Plot::pllim`
 (not of the form `{x, xmin, xmax}`), a non-numeric bound `Plot::plln`, equal

@@ -76,6 +76,81 @@ void test_parametricplot_plotly_equal_scale(void) {
     free(j); expr_free(g);
 }
 
+/* Plotly JSON of `src` (a plot call); caller frees. */
+static char* json_of(const char* src) {
+    Expr* g = evaluate(parse_expression(src));
+    char* j = NULL;
+    if (g && g->type == EXPR_FUNCTION && g->data.function.head->type == EXPR_SYMBOL
+        && strcmp(g->data.function.head->data.symbol.name, "Graphics3D") == 0)
+        j = graphics3d_to_plotly_json(g);
+    else if (g)
+        j = graphics_to_plotly_json(g);
+    if (g) expr_free(g);
+    return j;
+}
+
+static void json_has(const char* src, const char* needle, int want) {
+    char* j = json_of(src);
+    if (!j) printf("  FAIL: no JSON for %s\n", src);
+    ASSERT(j != NULL);
+    if (j) {
+        int has = strstr(j, needle) != NULL;
+        if (has != want) printf("  FAIL: %s %s '%s'\n    %s\n", src, want ? "lacks" : "has", needle, j);
+        ASSERT(has == want);
+    }
+    free(j);
+}
+
+/* AspectRatio -> None / Automatic / numeric / default across plot kinds:
+ * only Automatic (and ParametricPlot's default) pins equal unit length. */
+void test_plotly_aspect_ratio_modes(void) {
+    const char* anchor = "\"scaleanchor\"";
+    json_has("Plot[Sin[x], {x, 0, 6}, AspectRatio -> None]", anchor, 0);
+    json_has("Plot[Sin[x], {x, 0, 6}, AspectRatio -> Automatic]", anchor, 1);
+    json_has("Plot[Sin[x], {x, 0, 6}, AspectRatio -> 1]", anchor, 0);
+    json_has("Plot[Sin[x], {x, 0, 6}, AspectRatio -> 1/2]", anchor, 0);
+    json_has("Plot[Sin[x], {x, 0, 6}]", anchor, 0);
+    json_has("ParametricPlot[{Cos[t], Sin[t]}, {t, 0, 6}]", anchor, 1);
+    json_has("ParametricPlot[{Cos[t], Sin[t]}, {t, 0, 6}, AspectRatio -> None]", anchor, 0);
+    json_has("ParametricPlot[{Cos[t], Sin[t]}, {t, 0, 6}, AspectRatio -> 1/2]", anchor, 0);
+    json_has("ListPlot[{1, 2, 3}, AspectRatio -> None]", anchor, 0);
+    json_has("ListPlot[{1, 2, 3}, AspectRatio -> Automatic]", anchor, 1);
+    json_has("ContourPlot[x y, {x, 0, 1}, {y, 0, 1}, AspectRatio -> None]", anchor, 0);
+    json_has("Graphics[{Line[{{0, 0}, {1, 1}}]}, AspectRatio -> None]", anchor, 0);
+    json_has("Graphics[{Line[{{0, 0}, {1, 1}}]}, AspectRatio -> Automatic]", anchor, 1);
+    json_has("Graphics[{Line[{{0, 0}, {1, 1}}]}, AspectRatio -> 2]", anchor, 0);
+    json_has("Graphics[{Disk[]}, AspectRatio -> None]", anchor, 0);
+    json_has("Graphics[{Disk[]}]", anchor, 1);
+    /* The requested mode is reported to the front end. */
+    json_has("Plot[Sin[x], {x, 0, 6}, AspectRatio -> None]", "\"aspect\":\"none\"", 1);
+    json_has("Plot[Sin[x], {x, 0, 6}, AspectRatio -> 1/2]", "\"aspectratio\":0.5", 1);
+}
+
+/* PlotLabel, AxesLabel, PlotRange, Frame, ImageSize, PlotStyle reach the JSON. */
+void test_plotly_option_keys(void) {
+    json_has("Plot[Sin[x], {x, 0, 6}, PlotLabel -> \"Hello\"]", "\"title\":{\"text\":\"Hello\"}", 1);
+    json_has("Plot[Sin[x], {x, 0, 6}, AxesLabel -> {\"xx\", \"yy\"}]", "\"text\":\"xx\"", 1);
+    json_has("Plot[Sin[x], {x, 0, 6}, AxesLabel -> {\"xx\", \"yy\"}]", "\"text\":\"yy\"", 1);
+    json_has("Plot[Sin[x], {x, 0, 6}, PlotRange -> {-2, 2}]", "\"range\":[-2,2]", 1);
+    json_has("Plot[Sin[x], {x, 0, 6}, PlotRange -> {{1, 2}, {-1, 0.5}}]", "\"range\":[1,2]", 1);
+    json_has("Plot[Sin[x], {x, 0, 6}, PlotRange -> {{1, 2}, {-1, 0.5}}]", "\"range\":[-1,0.5]", 1);
+    json_has("Plot[Sin[x], {x, 0, 6}, PlotRange -> All]", "\"range\"", 0);
+    json_has("Plot[Sin[x], {x, 0, 6}, PlotRange -> Automatic]", "\"range\"", 0);
+    json_has("Plot[Sin[x], {x, 0, 6}, Frame -> True]", "\"mirror\":true", 1);
+    json_has("Plot[Sin[x], {x, 0, 6}]", "\"mirror\"", 0);
+    json_has("Plot[Sin[x], {x, 0, 6}, ImageSize -> 400]", "\"width\":400", 1);
+    json_has("Plot[Sin[x], {x, 0, 6}, ImageSize -> {500, 200}]", "\"height\":200", 1);
+    json_has("Plot[Sin[x], {x, 0, 6}, PlotStyle -> Red]", "rgba(255,0,0,1.000)", 1);
+    json_has("ListPlot[{1, 2, 3}, PlotStyle -> Red]", "rgba(255,0,0,1.000)", 1);
+    json_has("Plot[{Sin[x], Cos[x]}, {x, 0, 6}, PlotStyle -> {Red, {Blue, Dashed, Thickness[0.01]}}]",
+             "rgba(0,0,255,1.000)", 1);
+    json_has("Plot[{Sin[x], Cos[x]}, {x, 0, 6}, PlotStyle -> {Red, {Blue, Dashed, Thickness[0.01]}}]",
+             "\"dash\":", 1);
+    json_has("Plot[Sin[x], {x, 0, 6}, PlotStyle -> Hue[0.6]]", "\"color\":\"rgba(", 1);
+    json_has("Plot[Sin[x], {x, 0, 6}]", "\"dash\"", 0);
+    json_has("Plot3D[Sin[x y], {x, 0, 1}, {y, 0, 1}, PlotLabel -> \"S\"]", "\"title\":{\"text\":\"S\"}", 1);
+}
+
 /* Default Axes -> True so the coordinate grid shows. */
 void test_parametricplot_default_axes_true(void) {
     Expr* g = evaluate(parse_expression(
@@ -644,6 +719,8 @@ int main(void) {
     TEST(test_parametricplot_invalid_args_unevaluated);
     TEST(test_parametricplot_default_aspectratio_automatic);
     TEST(test_parametricplot_plotly_equal_scale);
+    TEST(test_plotly_aspect_ratio_modes);
+    TEST(test_plotly_option_keys);
     TEST(test_parametricplot_default_axes_true);
     TEST(test_parametricplot_single_curve_has_line);
     TEST(test_parametricplot_maxrecursion0_exact_count);

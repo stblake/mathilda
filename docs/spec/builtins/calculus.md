@@ -18,6 +18,8 @@ below.
 
 **Audit wave 6.** A symbolic order keeps the x-free terms: `D[c, {x, n}]` is `c KroneckerDelta[n]`, so `D[x^2 + c, {x, n}] /. n -> 0` is `c + x^2`.
 
+**Decimal coefficients.** A resonant forcing is detected up to rounding: `DSolve[y''[x] + 1.8 y'[x] - 0.88 y[x] == Exp[0.4 x], y[x], x]` carries the `x E^(0.4 x)` particular term (the undetermined-coefficient shift starts at the tolerance-aware multiplicity of the forcing exponent as a characteristic root), and a decimal repeated root (a double root computed as `r +- 1e-8`) is merged into one root with its cluster size as multiplicity. A decimal linear system is solved through its `Rationalize`d exact system (so a defective eigenvalue is a Jordan block, not cancelling noise) and numericised, with constants `C[1], C[2]`; a scalar first-order ODE with decimal coefficients (Riccati/Bernoulli) is solved exactly after `Rationalize` and numericised.
+
 Partial derivative.
 - `D[f, x]` -- derivative of `f` with respect to `x` (treating all
   other symbols as constants).
@@ -1052,6 +1054,8 @@ ratios, which the Stirling/MRV machinery expands:
 
 **Audit wave 4.** The residue of an expression free of the variable is 0.
 
+Inexact input: for an inexact rational `f` (decimal coefficients) and a point near one of its poles (e.g. `I Sqrt[1.5]`), `f` is rationalised, the denominator is solved exactly, the nearest pole (within 1e-6 relative) is used and the residue is returned as `N[...]`. `Residue[1/(x^2+1.5), {x, I Sqrt[1.5]}]` is `-0.408248 I`, not `0.`.
+
 
 `Residue[f, {z, z0}]` gives the residue of `f` at the isolated singularity
 `z = z0` — the coefficient of `(z - z0)^-1` in the Laurent expansion of `f`
@@ -1633,6 +1637,8 @@ c0 Exp[Σ θ_m(t) x^m]. The family reduces the PDE to an ODE in t.
   Gaussians, Lamb–Oseen, Taylor–Green, Stokes I/II.
 
 ## Integrate (rational-function integration, Phase 1-8d)
+
+Definite integrals over an infinite range with inexact (decimal) coefficients are rationalised, integrated exactly and numericalised, so `Integrate[1/(x^2+1.5), {x, -Infinity, Infinity}]` is `2.5651` (the residue machinery's exact-zero tests do not hold for float poles). Piecewise integrands (`Abs`, `Sign`, `UnitStep`, `Boole`, `Piecewise`, `Max`, `Min`) whose branch switch is a transcendental root add the second Lambert (`ProductLog[-1, .]`) root and audit Solve's roots against a 400-point sign scan of the argument on finite ranges; a missed real root makes the integral decline (unevaluated) instead of choosing one branch for the whole range.
 
 **`$Assumptions` and a Pythagorean pre-pass (#182, #183).** A definite `Integrate` with no `Assumptions` option uses `$Assumptions` (so `Assuming[t > 2, Integrate[Log[x], {x, 2, t}]]` is `2 - t - 2 Log[2] + t Log[t]`); an explicit option overrides it, and the indefinite form does not yet consume assumptions. An integrand with a `Plus` holding both a `Sin[u]^even` and a `Cos[u]^even` term (`a Cos[v]^2 + a Sin[v]^2`, `1/(r^2 Cos[t]^2 + r^2 Sin[t]^2)`) is first sent through `Simplify`, the result kept only when smaller: `Integrate[a Cos[v]^2 + a Sin[v]^2, {v, 0, 2 Pi}]` is `2 a Pi`, and `Integrate[1/(r^2 Cos[t]^2 + r^2 Sin[t]^2), {t, 0, 1}]` is `1/r^2`. The symmetry stage's half-interval descent is capped at three nested levels.
 

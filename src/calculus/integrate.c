@@ -5958,7 +5958,51 @@ static int integrate_definite_method_pinned(const Expr* res) {
 
 /* integrate_definite, bracketed by the definite depth that silences
  * Integrate::nonelem (see g_integrate_definite_depth). */
+/* True when `e` is +-Infinity (the symbol or DirectedInfinity[+-1]). */
+static bool intg_is_infinite_bound(const Expr* e) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == SYM_Infinity;
+    return e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL &&
+           e->data.function.head->data.symbol.name == SYM_DirectedInfinity;
+}
+
+static bool integ_mentions_integrate(const Expr* e);
+static Expr* integrate_definite_scoped(Expr* res);
+
+/* Decimal coefficients on an infinite range: the residue / symmetry / limit
+ * machinery tests poles and terms for exact zero, which a float pole such as
+ * Sqrt[-1.5] never satisfies (Integrate[1/(x^2+1.5), {x,-Infinity,Infinity}]
+ * came back 0).  Follow the exact path instead: rationalise every inexact leaf,
+ * integrate the exact problem, numericalise the value.  Returns NULL when the
+ * input has no inexact leaf, the range is finite, or the exact problem does not
+ * close (the caller then runs the historical path). */
+static Expr* integrate_definite_inexact_infinite(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 2) return NULL;
+    Expr* sp = res->data.function.args[1];
+    if (!head_is(sp, SYM_List) || sp->data.function.arg_count != 3) return NULL;
+    if (!intg_is_infinite_bound(sp->data.function.args[1]) &&
+        !intg_is_infinite_bound(sp->data.function.args[2])) return NULL;
+    CommonInexactInfo info = common_scan_inexact(res);
+    if (!info.has_inexact) return NULL;
+    Expr* rat = common_rationalize_input(res, info.min_bits);
+    if (!rat) return NULL;
+    /* The rationalisation pass evaluates its result, so `rat` is normally the
+     * exact VALUE already; an Integrate head means it stayed unevaluated and
+     * the exact problem is run through the driver directly. */
+    Expr* ex = head_is(rat, SYM_Integrate) ? integrate_definite_scoped(rat) : expr_copy(rat);
+    expr_free(rat);
+    if (!ex) return NULL;
+    if (integ_mentions_integrate(ex)) { expr_free(ex); return NULL; }
+    Expr* num = common_numericalize_result(ex, info.min_bits);
+    expr_free(ex);
+    return num;
+}
+
 static Expr* integrate_definite_scoped(Expr* res) {
+    if (g_integrate_definite_depth == 0) {
+        Expr* ri = integrate_definite_inexact_infinite(res);
+        if (ri) return ri;
+    }
     g_integrate_definite_depth++;
     int pin_saved = integrate_pin_set(integrate_definite_method_pinned(res));
     Expr* r = integrate_definite(res);
