@@ -341,7 +341,10 @@ Attempts to solve an equation or system of equations for one or more variables.
   both as the rationalisation tolerance and as the output precision, so a
   pure 30-digit-MPFR input flows back out at 30 digits, while a mixed
   Real + MPFR input drops to machine precision (the lower of the two)
-  -- matching standard inexact-arithmetic semantics.
+  -- matching standard inexact-arithmetic semantics.  An unknown is never
+  numericalised: an indexed unknown keeps its index on both sides of the
+  rules (`Solve[1.5 f[2] == 3, f[2]]` is `{{f[2] -> 2.}}`, not `f[2.]`), so
+  `f[2] /. sol` matches.
 - Returns the solution set as a `List` of `List` of `Rule` pairs:
   - `{}` -- no solutions.
   - `{{}}` -- tautology (full-dimensional solution set).

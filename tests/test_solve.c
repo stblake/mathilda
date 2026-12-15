@@ -1792,6 +1792,22 @@ static void test_approx_linsys(void) {
              "List[List[Rule[x, 2.0], Rule[y, 1.5]]]");
 }
 
+/* #176: an indexed unknown keeps its integer index.  The inexact
+ * round trip numericalises the answer; it must do so while f[2] is still
+ * its fresh placeholder symbol, or N turns it into f[2.0] on the rule LHS
+ * and `f[2] /. sol` silently fails to match. */
+static void test_approx_indexed_unknowns_kept(void) {
+    run_test("Solve[1.5 f[2] == 3, f[2]]",
+             "List[List[Rule[f[2], 2.0]]]");
+    assert_eval_eq("{a[1], a[2]} /. Solve[{1.5 a[1] + a[2] == 3, "
+                   "a[1] - a[2] == 1}, {a[1], a[2]}]", "{{1.6, 0.6}}", 0);
+    assert_eval_eq("Solve[1.5 f[2]^2 == 3, f[2]][[All, 1, 1]]",
+                   "{f[2], f[2]}", 0);
+    /* a parametric answer keeps the free unknown on the RHS intact */
+    assert_eval_eq("FreeQ[Quiet[Solve[{1.5 a[1] + a[2] == 3}, {a[1], a[2]}]], 1.0]",
+                   "True", 0);
+}
+
 /* Exact integer input must pass straight through the preprocessor with
  * no numericalisation -- common_scan_inexact reports has_inexact ==
  * false, the post-process is skipped, the result stays exact-integer. */
@@ -2011,6 +2027,7 @@ int main(void) {
     TEST(test_approx_quadratic);
     TEST(test_approx_quadratic_rational_roots);
     TEST(test_approx_linsys);
+    TEST(test_approx_indexed_unknowns_kept);
     TEST(test_approx_pure_exact_untouched);
 #ifdef USE_MPFR
     TEST(test_approx_mpfr_precision_propagation);

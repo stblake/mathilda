@@ -2824,22 +2824,14 @@ solve_finish:
         return NULL;
     }
 
-    /* Unsubst pass: if we substituted any compound variables with
-     * fresh symbols on the way in, restore the user's original
-     * expression in every Rule LHS (and anywhere else the fresh
-     * symbol leaked through). */
-    if (n_subs > 0 && out) {
-        Expr* restored = unsubst_compound_vars(out, subs, n_subs);
-        expr_free(out);
-        out = restored;
-    }
-    expr_free(vars_subst);
-    free(subs);
-
     /* If we rationalised the input, round-trip the bindings back to
      * floating-point at the original (minimum) precision.  The
      * traversal recurses through List / Rule so {{x -> 1/2}} comes out
-     * as {{x -> 0.5}}; the unknown LHS symbols are left alone.  When
+     * as {{x -> 0.5}}.  It runs BEFORE the unsubst pass below, while a
+     * compound unknown such as f[2] is still its fresh placeholder
+     * symbol: N would otherwise rewrite it to f[2.0] on the rule LHS
+     * (and inside a parametric RHS), so `f[2] /. sol` would no longer
+     * match (#176).  When
      * the original inputs were MPFR at > 53 bits, the result also
      * carries MPFR precision. */
     if (inexact.has_inexact && out) {
@@ -2852,6 +2844,18 @@ solve_finish:
         out = shield_params(numeric, opts.inv.param_head, false);
         expr_free(numeric);
     }
+
+    /* Unsubst pass: if we substituted any compound variables with
+     * fresh symbols on the way in, restore the user's original
+     * expression in every Rule LHS (and anywhere else the fresh
+     * symbol leaked through). */
+    if (n_subs > 0 && out) {
+        Expr* restored = unsubst_compound_vars(out, subs, n_subs);
+        expr_free(out);
+        out = restored;
+    }
+    expr_free(vars_subst);
+    free(subs);
 
     return out;  /* evaluator frees res on non-NULL return */
 }
