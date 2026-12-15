@@ -971,7 +971,7 @@ void options_register_defaults(void) {
 
     /* ParametricPlot3D (parametricplot3d.c split_options_param3d) and
      * PolarPlot (polarplot.c, which forwards to ParametricPlot with
-     * PlotPoints -> 75 and AspectRatio -> 1): the defaults those parsers use
+     * PlotPoints -> 75 and AspectRatio -> Automatic): the defaults those parsers use
      * (audit ParametricPlot3D#4, PolarPlot#3). */
     ob_init(&b);
     ob_add(&b, r_sym("Axes", "True"));
@@ -989,7 +989,7 @@ void options_register_defaults(void) {
     ob_commit(&b, "ParametricPlot3D");
 
     ob_init(&b);
-    ob_add(&b, r_int("AspectRatio", 1));
+    ob_add(&b, r_sym("AspectRatio", "Automatic"));
     ob_add(&b, r_sym("Axes", "True"));
     ob_add(&b, r_sym("ColorFunction", "Automatic"));
     ob_add(&b, r_sym("ColorFunctionScaling", "True"));

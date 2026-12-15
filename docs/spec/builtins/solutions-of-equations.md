@@ -345,6 +345,14 @@ Attempts to solve an equation or system of equations for one or more variables.
   numericalised: an indexed unknown keeps its index on both sides of the
   rules (`Solve[1.5 f[2] == 3, f[2]]` is `{{f[2] -> 2.}}`, not `f[2.]`), so
   `f[2] /. sol` matches.
+- **Inexact input gives the principal branch.** When the equation contains an
+  inexact (machine or arbitrary-precision real) number and the domain is the
+  Complexes, every inverse function is taken at its principal value with
+  `Solve::ifun` and no `C[k]` family: `Solve[E^(0.3 x) == 5.5, x]` is
+  `{{x -> 5.68249}}` and `Solve[2.5 Sin[y] + 0.4 Cos[2. x] == 0.4, y]` is
+  `{{y -> ArcSin[0.4 (0.4 - 0.4 Cos[2. x])]}}`; an even head (`Cos`, `Cosh`,
+  `Sec`, `Sech`) gives its two values `+-ArcCos[c]`. The same equations with
+  exact coefficients keep the full `ConditionalExpression` families.
 - Returns the solution set as a `List` of `List` of `Rule` pairs:
   - `{}` -- no solutions.
   - `{{}}` -- tautology (full-dimensional solution set).

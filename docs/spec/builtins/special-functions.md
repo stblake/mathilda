@@ -6327,6 +6327,21 @@ Infinity]`, and inexact poles answering the exact call's infinity -- `Factorial[
   `GammaRegularized[a, Infinity]` is `0`. Binary kernel through the shared upper-incomplete-gamma
   and Lanczos helpers (real in, real out; it declines at a pole of `Gamma[a]`, where the
   template's limit answers). `Listable`, `NumericFunction`, `Protected`.
+- `D[GammaRegularized[a, z], z]` is `-z^(a - 1) E^-z/Gamma[a]` (chain rule applied; the
+  three-argument form differentiates as `Q(a, z0) - Q(a, z1)`). The derivative in `a` stays
+  `Derivative[1, 0][GammaRegularized][a, z]`, as in the reference system.
+
+## InverseGammaRegularized
+- `InverseGammaRegularized[a, s]` is the `x` with `GammaRegularized[a, x] == s` (the inverse of
+  the upper regularized incomplete gamma function). `InverseGammaRegularized[a, 0]` is `Infinity`
+  and `InverseGammaRegularized[a, 1]` is `0`. Numeric for real `a > 0` and real `0 < s < 1` when
+  at least one argument is inexact: machine arguments give a machine result, MPFR arguments the
+  lowest MPFR precision among them. Exact arguments, symbolic arguments, `a <= 0`, and `s`
+  outside `[0, 1]` stay unevaluated (no message). Algorithm (`src/special_functions/invgammareg.c`):
+  a closed-form seed (held as `ln x`, so a root below the double range does not underflow), then
+  safeguarded Halley iteration on `ln(Q(a, x)/s)` at an MPFR working precision raised by the bits
+  lost to the conditioning of `s` near 1. `Listable`, `NumericFunction`, `Protected`. The
+  three-argument form is not implemented.
 
 ## Hypergeometric2F1Regularized
 - `Hypergeometric2F1Regularized[a, b, c, z]` is `Hypergeometric2F1[a, b, c, z]/Gamma[c]`, finite

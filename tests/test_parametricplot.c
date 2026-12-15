@@ -8,6 +8,7 @@
 #include "symtab.h"
 #include "core.h"
 #include "test_utils.h"
+#include "graphics_json.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -40,28 +41,39 @@ void test_parametricplot_invalid_args_unevaluated(void) {
 
 /* ---- Default options in the returned Graphics ---- */
 
-/* Default AspectRatio is 1 (square), unlike Plot's 1/GoldenRatio. */
-void test_parametricplot_default_aspectratio_one(void) {
-    Expr* g = evaluate(parse_expression(
-        "ParametricPlot[{t, t}, {t, 0, 1}]"));
-    ASSERT(g && g->type == EXPR_FUNCTION);
+/* Default AspectRatio is Automatic (equal unit length on x and y), as in
+ * Mathematica -- not 1.0, which would squash an ellipse into a circle (#187). */
+void test_parametricplot_default_aspectratio_automatic(void) {
+    assert_eval_eq("Options[ParametricPlot[{7 Cos[t], 4 Sin[t]}, {t, 0, 2 Pi}], AspectRatio]",
+                   "{AspectRatio -> Automatic}", 0);
+    assert_eval_eq("Options[PolarPlot[1 + Cos[t], {t, 0, 2 Pi}], AspectRatio]",
+                   "{AspectRatio -> Automatic}", 0);
+    assert_eval_eq("Options[PolarPlot[{1, 2}, {t, 0, 2 Pi}], AspectRatio]",
+                   "{AspectRatio -> Automatic}", 0);
+    assert_eval_eq("Options[Show[ParametricPlot[{7 Cos[t], 4 Sin[t]}, {t, 0, 2 Pi}]], AspectRatio]",
+                   "{AspectRatio -> Automatic}", 0);
+    /* Explicit options are honoured; other plots keep their defaults. */
+    assert_eval_eq("Options[ParametricPlot[{t, t}, {t, 0, 1}, AspectRatio -> Automatic], AspectRatio]",
+                   "{AspectRatio -> Automatic}", 0);
+    assert_eval_eq("Options[ParametricPlot[{t, t}, {t, 0, 1}, AspectRatio -> 1], AspectRatio]",
+                   "{AspectRatio -> 1.0}", 0);
+    assert_eval_eq("Options[Plot[Sin[x], {x, 0, 1}], AspectRatio]",
+                   "{AspectRatio -> 0.618034}", 0);
+    assert_eval_eq("Options[ContourPlot[x y, {x, 0, 1}, {y, 0, 1}], AspectRatio]",
+                   "{AspectRatio -> 1}", 0);
+}
 
-    bool found = false;
-    for (size_t i = 1; i < g->data.function.arg_count; i++) {
-        Expr* opt = g->data.function.args[i];
-        if (opt->type != EXPR_FUNCTION || opt->data.function.arg_count != 2) continue;
-        Expr* lhs = opt->data.function.args[0];
-        Expr* rhs = opt->data.function.args[1];
-        if (lhs->type != EXPR_SYMBOL || strcmp(lhs->data.symbol.name, "AspectRatio") != 0)
-            continue;
-        double v = 0.0;
-        if      (rhs->type == EXPR_REAL)    v = rhs->data.real;
-        else if (rhs->type == EXPR_INTEGER) v = (double)rhs->data.integer;
-        found = (v > 0.99 && v < 1.01);
-        break;
-    }
-    ASSERT(found); /* AspectRatio -> 1 must be present */
-    expr_free(g);
+/* The notebook (Plotly) path must pin equal x/y unit length for an Automatic
+ * AspectRatio, and leave Plot (1/GoldenRatio) unconstrained. */
+void test_parametricplot_plotly_equal_scale(void) {
+    Expr* g = evaluate(parse_expression("ParametricPlot[{7 Cos[t], 4 Sin[t]}, {t, 0, 2 Pi}]"));
+    char* j = graphics_to_plotly_json(g);
+    ASSERT(j && strstr(j, "\"scaleanchor\":\"x\"") && strstr(j, "\"scaleratio\":1"));
+    free(j); expr_free(g);
+    g = evaluate(parse_expression("Plot[Sin[x], {x, 0, 1}]"));
+    j = graphics_to_plotly_json(g);
+    ASSERT(j && !strstr(j, "scaleanchor"));
+    free(j); expr_free(g);
 }
 
 /* Default Axes -> True so the coordinate grid shows. */
@@ -630,7 +642,8 @@ int main(void) {
 
     TEST(test_parametricplot_returns_graphics_head);
     TEST(test_parametricplot_invalid_args_unevaluated);
-    TEST(test_parametricplot_default_aspectratio_one);
+    TEST(test_parametricplot_default_aspectratio_automatic);
+    TEST(test_parametricplot_plotly_equal_scale);
     TEST(test_parametricplot_default_axes_true);
     TEST(test_parametricplot_single_curve_has_line);
     TEST(test_parametricplot_maxrecursion0_exact_count);

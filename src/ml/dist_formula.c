@@ -278,6 +278,12 @@ static Expr* fd_box(MlDistProp prop, const Expr* box, const Expr* x) {
 }
 
 Expr* ml_dist_closed_form(MlDistProp prop, const Expr* dist, const Expr* x) {
+    if (dist && dist->type == EXPR_FUNCTION && dist->data.function.head->type == EXPR_SYMBOL) {
+        const char* dh = dist->data.function.head->data.symbol.name;
+        if (dh == SYM_BinomialDistribution || dh == SYM_PoissonDistribution ||
+            dh == SYM_ChiSquareDistribution)
+            return ml_dist_extra(prop, dist, x);
+    }
     Expr *p0 = NULL, *p1 = NULL;
     FdKind k = fd_read(dist, &p0, &p1);
     if (k == FD_NONE) return NULL;

@@ -504,6 +504,22 @@ static void draw_prim_2d(State2D* s, const Expr* p) {
  * Main converter
  * --------------------------------------------------------------------- */
 
+/* True when the Graphics carries AspectRatio -> Automatic (equal unit length
+ * on x and y, Mathematica's default for ParametricPlot/PolarPlot). Plotly
+ * would otherwise stretch the data to the panel's own shape. */
+static int has_automatic_aspect(const Expr* g) {
+    for (size_t i = 1; i < g->data.function.arg_count; i++) {
+        const Expr* o = g->data.function.args[i];
+        if (!head_is(o, SYM_Rule) || o->data.function.arg_count != 2) continue;
+        const Expr* l = o->data.function.args[0];
+        const Expr* r = o->data.function.args[1];
+        if (l->type == EXPR_SYMBOL && l->data.symbol.name == SYM_AspectRatio
+            && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_Automatic)
+            return 1;
+    }
+    return 0;
+}
+
 char* graphics_to_plotly_json(const Expr* g) {
     if (!g || !head_is(g, SYM_Graphics) || g->data.function.arg_count < 1)
         return NULL;
@@ -557,14 +573,17 @@ char* graphics_to_plotly_json(const Expr* g) {
         buf_cat(&layout, anno_buf.buf);
         buf_cat(&layout, "}");
     } else {
-        buf_cat(&layout,
+        char lay2[512];
+        snprintf(lay2, sizeof(lay2),
             "{\"xaxis\":{\"showgrid\":true,\"zeroline\":true,"
             "\"zerolinecolor\":\"#aaa\",\"zerolinewidth\":1},"
             "\"yaxis\":{\"showgrid\":true,\"zeroline\":true,"
-            "\"zerolinecolor\":\"#aaa\",\"zerolinewidth\":1},"
+            "\"zerolinecolor\":\"#aaa\",\"zerolinewidth\":1%s},"
             "\"margin\":{\"l\":50,\"r\":20,\"t\":20,\"b\":50},"
             "\"height\":350,"
-            "\"plot_bgcolor\":\"#fff\",\"paper_bgcolor\":\"#fff\"}");
+            "\"plot_bgcolor\":\"#fff\",\"paper_bgcolor\":\"#fff\"}",
+            has_automatic_aspect(g) ? ",\"scaleanchor\":\"x\",\"scaleratio\":1" : "");
+        buf_cat(&layout, lay2);
     }
 
     /* Assemble the final JSON object. */

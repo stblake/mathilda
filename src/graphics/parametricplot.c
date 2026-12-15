@@ -430,7 +430,9 @@ static bool split_options_param(Expr* res, size_t opts_start, long default_plot_
         pass[n++] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
     }
     if (!have_aspect) {
-        Expr* a[2] = { expr_new_symbol(SYM_AspectRatio), expr_new_real(1.0) };
+        /* Automatic (true geometry: equal unit lengths on x and y), as in
+         * Mathematica; the renderer shapes the window from the data extent. */
+        Expr* a[2] = { expr_new_symbol(SYM_AspectRatio), expr_new_symbol(SYM_Automatic) };
         pass[n++] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
     }
     if (!have_style) {

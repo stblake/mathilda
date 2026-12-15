@@ -400,6 +400,17 @@ Out[3]= {}
 
 - Arbitrary-precision input keeps its precision (the closed form at the input precision). `PDF[dist][x]` and `CDF[dist][x]` are the operator forms.
 - `NormalDistribution[m, s]` with a numeric `s <= 0` is `NormalDistribution::posprm`, and decreasing uniform bounds `UniformDistribution::ordr`; the call stays unevaluated.
+- `BinomialDistribution[n, p]` (n a nonnegative integer, 0 <= p <= 1), `PoissonDistribution[mu]` (mu > 0) and
+  `ChiSquareDistribution[nu]` (nu > 0) support `PDF`, `CDF`, `Quantile`, `InverseCDF` (and `Mean`, `Variance`)
+  (`src/ml/dist_extra.c`). Discrete `PDF` is `0` off the integer support; discrete `CDF` is a step function
+  (`Floor[x]` for numeric `x`; a symbolic `x` gives a `Piecewise`); discrete `Quantile` is the least integer `k`
+  with `CDF[k] >= q` (`Quantile[d, 1]` is `n` / `Infinity`). Binomial `CDF` is the sum of the PDF (exact for exact
+  `p`), `BetaRegularized[1 - p, n - k, k + 1]` past 200 terms; Poisson `CDF` is `E^-mu Sum[mu^j/j!, {j, 0, k}]`
+  (`GammaRegularized[k + 1, mu]` past 200 terms). Chi-square `PDF` is `x^(nu/2-1) E^(-x/2)/(2^(nu/2) Gamma[nu/2])` for
+  `x > 0`, `CDF` is `GammaRegularized[nu/2, 0, x/2]`; its `Quantile` is a machine number for approximate input
+  (a local Newton/bisection inversion), `-2 Log[1 - q]` for `nu = 2`, and stays unevaluated for exact `q`, `nu`
+  otherwise. Invalid numeric parameters give `BinomialDistribution::intnm` / `prbrng` or `::posprm` and stay
+  unevaluated. Symbolic `n` is left unevaluated.
 - `UniformDistribution[{{a1, b1}, ...}]`, the uniform distribution on a box: `PDF` is `1/Product[bi - ai]` inside, `0` outside; `CDF` the product of the coordinates' CDFs; `Mean` the midpoints.
 
 ## CDF, Mean, Variance, Median, Quantile of a distribution

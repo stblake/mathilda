@@ -4528,6 +4528,68 @@ static Expr* try_roach_indefinite(Expr* f, Expr* x, int budget) {
     return roach_drop_additive_constant(r, x);
 }
 
+/* ---- Pythagorean pre-pass for definite integrands ------------------------
+ *
+ * a Cos[v]^2 + a Sin[v]^2 and 1/(r^2 Cos[t]^2 + r^2 Sin[t]^2) are constants /
+ * simple powers in disguise.  The symbolic coefficient hides the identity from
+ * the trig stages, and the interval stages then grind on a periodic integrand
+ * that is not what it seems.  The cure is the cheap one: let Simplify see the
+ * integrand first.
+ *
+ * Gate (structural, one tree walk, no allocation): a Plus node one of whose
+ * terms carries Sin[u(x)]^even and another Cos[u(x)]^even, i.e. the only shape
+ * where sin^2 + cos^2 can cancel.  Every other integrand -- the overwhelmingly
+ * common case -- pays that walk and nothing else.  The Simplify result is
+ * adopted only when it is strictly smaller, so the pre-pass can never make an
+ * integrand worse. */
+
+/* True iff `t` (a term) holds Sin/Cos[u]^k, k an even integer >= 2, u free of
+ * nothing in particular but containing x; sets *sin_or_cos to 1 (Sin) / 2 (Cos). */
+static int int_pyth_term_kind(const Expr* t, const Expr* x) {
+    if (t->type != EXPR_FUNCTION) return 0;
+    if (head_is(t, SYM_Power) && t->data.function.arg_count == 2) {
+        const Expr* b = t->data.function.args[0];
+        const Expr* e = t->data.function.args[1];
+        if (e->type == EXPR_INTEGER && e->data.integer >= 2 && e->data.integer % 2 == 0 &&
+            b->type == EXPR_FUNCTION && b->data.function.arg_count == 1 &&
+            (head_is(b, SYM_Sin) || head_is(b, SYM_Cos)) &&
+            depends_on_var(b->data.function.args[0], x))
+            return head_is(b, SYM_Sin) ? 1 : 2;
+        return 0;
+    }
+    int k = 0;
+    for (size_t i = 0; i < t->data.function.arg_count; i++)
+        k |= int_pyth_term_kind(t->data.function.args[i], x);
+    return k;
+}
+
+static bool int_pyth_gate(const Expr* e, const Expr* x) {
+    if (e->type != EXPR_FUNCTION) return false;
+    if (head_is(e, SYM_Plus)) {
+        int k = 0;
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            k |= int_pyth_term_kind(e->data.function.args[i], x);
+        if (k == 3) return true;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (int_pyth_gate(e->data.function.args[i], x)) return true;
+    return false;
+}
+
+/* Takes ownership of cur; returns cur, or its strictly smaller simplification. */
+static Expr* integrate_pythagorean_prepass(Expr* cur, const Expr* x) {
+    if (!int_pyth_gate(cur, x)) return cur;
+    Expr* s = eval_and_free(expr_new_function(expr_new_symbol(SYM_Simplify),
+                                              (Expr*[]){ expr_copy(cur) }, 1));
+    if (s && !result_contains_head(s, "Integrate") &&
+        leaf_count_internal(s, true) < leaf_count_internal(cur, true)) {
+        expr_free(cur);
+        return s;
+    }
+    if (s) expr_free(s);
+    return cur;
+}
+
 static Expr* integrate_definite(Expr* res) {
     size_t argc = res->data.function.arg_count;
     Expr* f = res->data.function.args[0];
@@ -4626,6 +4688,7 @@ static Expr* integrate_definite(Expr* res) {
             Expr* b = spec->data.function.args[2];
             r = NULL;
             bool diverges = false;
+            if (mech == METHOD_AUTOMATIC) cur = integrate_pythagorean_prepass(cur, x);
             /* Exact identities, ahead of every method: an empty interval
              * integrates to 0, and a DiracDelta[linear] integrand sifts to a
              * point value (impulse / Green's-function forcing).  DiracDelta is
@@ -6448,6 +6511,31 @@ static Expr* integrate_real_exp_form(const Expr* f, Expr* r) {
     return out;
 }
 
+/* The ambient $Assumptions (as extended by Assuming) when the call carries no
+ * Assumptions option and the ambient value is not the default True; an owned
+ * copy, else NULL.  The common case is one own-value lookup and a symbol test. */
+static Expr* integrate_ambient_assumptions(const Expr* res) {
+    Rule* r = symtab_get_own_values("$Assumptions");
+    if (!r || !r->replacement) return NULL;
+    const Expr* v = r->replacement;
+    if (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_True) return NULL;
+    for (size_t t = 2; t < res->data.function.arg_count; t++)
+        if (option_lhs_is(res->data.function.args[t], SYM_Assumptions)) return NULL;
+    return expr_copy((Expr*)v);
+}
+
+/* A copy of call with `name -> value` appended; takes ownership of value. */
+static Expr* integrate_with_option(const Expr* call, const char* name, Expr* value) {
+    size_t n = call->data.function.arg_count;
+    Expr** a = malloc((n + 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) a[i] = expr_copy(call->data.function.args[i]);
+    a[n] = expr_new_function(expr_new_symbol(SYM_Rule),
+               (Expr*[]){ expr_new_symbol(name), value }, 2);
+    Expr* out = expr_new_function(expr_copy(call->data.function.head), a, n + 1);
+    free(a);
+    return out;
+}
+
 Expr* builtin_integrate(Expr* res) {
     /* An Assumptions -> lo < x < hi option is read as the Inequality it
      * abbreviates (the assumption readers are written against Inequality). */
@@ -6593,8 +6681,18 @@ static Expr* builtin_integrate_body(Expr* res) {
     /* Definite form: the second argument is a `{x, a, b}` range spec or a
      * `{x, z0, ..., zn}` complex line/contour spec.  Handles the iterated
      * multi-spec form too. */
-    if (integrate_line_is_contour_spec(res->data.function.args[1]))
-        return integrate_definite_scoped(res);
+    if (integrate_line_is_contour_spec(res->data.function.args[1])) {
+        Expr* amb = integrate_ambient_assumptions(res);
+        if (!amb) return integrate_definite_scoped(res);
+        /* Assumptions defaults to $Assumptions: run the definite driver on a
+         * copy carrying the ambient value as an explicit option, so every
+         * stage reads it exactly as it reads the user's option.  res itself
+         * is untouched, so a declined call stays as written. */
+        Expr* res2 = integrate_with_option(res, SYM_Assumptions, amb);
+        Expr* r = integrate_definite_scoped(res2);
+        expr_free(res2);
+        return r;
+    }
 
     /* Trailing options are parsed as a loop below, so more than one is allowed
      * (`Integrate[f, x, Method -> "...", TimeConstraint -> 3]`).  The loop
@@ -6662,6 +6760,27 @@ static Expr* builtin_integrate_body(Expr* res) {
             }
             return NULL;
         }
+    }
+
+    /* Pythagorean pre-pass (see integrate_pythagorean_prepass): the indefinite
+     * form of 1/(r^2 Cos[t]^2 + r^2 Sin[t]^2) came back as an ArcTan[Tan[t/2]]
+     * + Floor[...] antiderivative of what is simply 1/r^2.  Re-enter with the
+     * simplified integrand; if that does not close either, leave the user's
+     * call as written. */
+    if (method == METHOD_AUTOMATIC && x->type == EXPR_SYMBOL && int_pyth_gate(f, x)) {
+        Expr* f2 = integrate_pythagorean_prepass(expr_copy(f), x);
+        if (!expr_eq(f2, f)) {
+            Expr** na = malloc(argc * sizeof(Expr*));
+            na[0] = f2;
+            for (size_t i = 1; i < argc; i++) na[i] = expr_copy(res->data.function.args[i]);
+            Expr* call = expr_new_function(expr_copy(res->data.function.head), na, argc);
+            free(na);
+            Expr* r = eval_and_free(call);
+            if (r && result_contains_head(r, "Integrate")) { expr_free(r); r = NULL; }
+            if (method_sub) expr_free(method_sub);
+            return r;
+        }
+        expr_free(f2);
     }
 
     /* A real variable (Assumptions -> Element[x, Reals], x > 0, ... or the

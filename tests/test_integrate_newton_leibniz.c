@@ -454,6 +454,45 @@ static void test_nl_parametric_power_endpoint(void) {
     }
 }
 
+/* #182: Assumptions defaults to $Assumptions, so Assuming[...] reaches a definite
+ * Integrate exactly as the option does.  Without it the symbolic bound gave the
+ * conditional t > 0 answer; with t > 2 in scope it is the plain value.  An
+ * explicit option still wins over the ambient value, and the scope is left on exit. */
+static void test_nl_assuming_default_assumptions(void) {
+    check_eq("Assuming[t > 2, Integrate[Log[x], {x, 2, t}]]",
+             "2 - t - 2 Log[2] + t Log[t]");
+    check_eq("Integrate[Log[x], {x, 2, t}]",
+             "ConditionalExpression[2 - t - 2 Log[2] + t Log[t], t > 0]");
+    check_eq("Assuming[t > 2, Assuming[t < 10, Integrate[Log[x], {x, 2, t}]]]",
+             "2 - t - 2 Log[2] + t Log[t]");
+    check_eq("Assuming[t > 2, Integrate[Log[x], {x, 2, t}, Assumptions -> t > 5]]",
+             "2 - t - 2 Log[2] + t Log[t]");
+    check_eq("Assuming[a > 0, Integrate[Exp[-a x], {x, 0, Infinity}]]", "1/a");
+    check_eq("$Assumptions", "True");
+}
+
+/* #183: sin^2 + cos^2 with a symbolic coefficient is a constant the interval
+ * stages could not see.  The 2 Pi forms did not return (the symmetry stage halved
+ * the period without end until $RecursionLimit), [0, 1] stayed unevaluated, and the
+ * iterated form aborted.  The integrand now meets Simplify first when a Plus
+ * carries both Sin^even and Cos^even; the symmetry descent is depth-capped. */
+static void test_nl_pythagorean_symbolic_coefficient(void) {
+    check_nomsg("Integrate[a Cos[v]^2 + a Sin[v]^2, {v, 0, 2 Pi}]", "2 a Pi");
+    check_nomsg("Integrate[1/(r^2 Cos[t]^2 + r^2 Sin[t]^2), {t, 0, 2 Pi}]", "(2 Pi)/r^2");
+    check_nomsg("Integrate[1/(r^2 Cos[t]^2 + r^2 Sin[t]^2), {t, 0, 1}]", "1/r^2");
+    check_nomsg("Integrate[1/(r^2 Cos[t]^2 + r^2 Sin[t]^2), t]", "t/r^2");
+    check_nomsg("Integrate[(w Cos[v])^2 w + (w Sin[v])^2 w, {w, 0, 2}, {v, 0, 2 Pi}]", "8 Pi");
+    check_nomsg("Integrate[a Cos[2 v]^2 + a Sin[2 v]^2, {v, 0, 2 Pi}]", "2 a Pi");
+    check_nomsg("Integrate[Sqrt[a Cos[t]^2 + a Sin[t]^2], {t, 0, 2 Pi}]", "2 Sqrt[a] Pi");
+    check_nomsg("Integrate[Cos[t]^4 + 2 b Cos[t]^2 Sin[t]^2 + Sin[t]^4, {t, 0, Pi}]",
+                "1/4 (3 + b) Pi");
+    /* the symmetry descent itself: a constant integrand has every period */
+    check_eq("Integrate[a Cos[2 v]^2 + a Sin[2 v]^2, {v, 0, 2 Pi}, Method -> \"Symmetry\"]",
+             "2 a Pi");
+    /* a genuinely trigonometric integrand is untouched */
+    check_nomsg("Integrate[Cos[v]^2 Cos[2 v], {v, 0, 2 Pi}]", "1/2 Pi");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -486,6 +525,8 @@ int main(void) {
     TEST(test_stress_numeric);
 
     TEST(test_nl_exponential_denominator);
+    TEST(test_nl_assuming_default_assumptions);
+    TEST(test_nl_pythagorean_symbolic_coefficient);
     printf("All Integrate NewtonLeibniz tests passed!\n");
     return 0;
 }

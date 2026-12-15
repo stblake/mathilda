@@ -232,10 +232,26 @@ void test_fit_errors(void) {
     assert_eval_eq("Fit[{}, {1, x}, x]", "Fit[{}, {1, x}, x]", 0);
 }
 
+void test_fit_exact_irrational_data(void) {
+    /* #180: exact non-rational data reduce through N before fitting. */
+    assert_eval_eq("N[Fit[{{1, Log[2]}, {2, Log[3]}, {3, Log[7]}}, {1, x}, x]]",
+                   "-0.0068731 + 0.626381 x", 0);
+    assert_eval_eq("Fit[{{1, Sqrt[2]}, {2, 3}, {3, 4}}, {1, x}, x]",
+                   "0.218951 + 1.29289 x", 0);
+    assert_eval_eq("Fit[{{Pi, 2}, {2 Pi, 5}, {3 Pi, 6}}, {1, x}, x]",
+                   "0.333333 + 0.63662 x", 0);
+}
+
+void test_fit_symbolic_data_not_numericized(void) {
+    assert_eval_eq("Head[Fit[{{1, 2}, {2, 3}, {3, 5}}, {1, a x}, x]]", "Fit", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
 
+    TEST(test_fit_exact_irrational_data);
+    TEST(test_fit_symbolic_data_not_numericized);
     TEST(test_fit_linear);
     TEST(test_fit_quadratic);
     TEST(test_fit_vars_as_list);

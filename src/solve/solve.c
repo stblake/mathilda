@@ -2163,7 +2163,25 @@ Expr* builtin_solve(Expr* res) {
     { Expr* cc = solver_equations_call(res, 0); if (cc) return cc; }
     if (g_solve_depth == 0) g_solve_ifun_fired = false;
     g_solve_depth++;
+    /* Inexact (machine / arbitrary precision real) data selects the principal
+     * branch of every inverse function over the Complexes: Solve[E^(0.3 x) ==
+     * 5.5, x] is x -> 5.68249 and Solve[2.5 Sin[y] == w, y] is y -> ArcSin[..],
+     * with Solve::ifun and no C[k] family (the reference's rule).  Exact data
+     * keeps the full ConditionalExpression families.  The inexact leaves are
+     * rationalised inside builtin_solve_impl, so the inner Solve calls the
+     * principal path makes see exact data: the flag is raised here, once, for
+     * the whole call.  A non-Complexes domain keeps its own handling. */
+    bool principal = false;
+    if (res->type == EXPR_FUNCTION && res->data.function.arg_count >= 1
+        && common_scan_inexact(res->data.function.args[0]).has_inexact) {
+        size_t ac = res->data.function.arg_count;
+        const Expr* d = ac >= 3 ? res->data.function.args[2] : NULL;
+        principal = !d || head_is(d, SYM_Rule) || head_is(d, SYM_RuleDelayed)
+                 || (d->type == EXPR_SYMBOL && d->data.symbol.name == SYM_Complexes);
+    }
+    if (principal) g_solve_principal++;
     Expr* r = builtin_solve_impl(res);
+    if (principal && g_solve_principal > 0) g_solve_principal--;
     if (g_solve_depth > 0) g_solve_depth--;
     return r;
 }

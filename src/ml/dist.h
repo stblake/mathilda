@@ -63,4 +63,10 @@ Expr* ml_dist_closed_form(MlDistProp prop, const Expr* dist, const Expr* x);
  * (dist.c). NULL when neither applies. The hook the stats heads call. */
 Expr* ml_dist_property(MlDistProp prop, Expr* dist, const Expr* x);
 
+/* PDF / CDF / Quantile / Mean / Variance of BinomialDistribution[n, p],
+ * PoissonDistribution[mu] and ChiSquareDistribution[nu] (dist_extra.c). NULL when
+ * `dist` is none of these, a parameter is invalid (a message is issued), or the
+ * input is not handled (the call then stays unevaluated). Arguments borrowed. */
+Expr* ml_dist_extra(MlDistProp prop, const Expr* dist, const Expr* x);
+
 #endif /* ML_DIST_H */

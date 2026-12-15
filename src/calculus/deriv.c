@@ -3330,6 +3330,56 @@ static Expr* compute_deriv(Expr* f, Expr* x, Expr* nonconsts) {
             return mk_fn2("Plus", terms[0], terms[1]);
         }
 
+        /* --- GammaRegularized[A, Z] and [A, Z0, Z1] (Q(a,z) = Gamma[a,z]/Gamma[a]):
+         *   dQ/dZ = -Z^(A-1) E^-Z / Gamma[A]      (elementary)
+         *   dQ/dA = Derivative[1,0][GammaRegularized][A,Z]  (no closed form
+         *           without a hypergeometric/MeijerG form; Mathematica leaves it
+         *           generic too).
+         * The three-argument form is Q(a,z0) - Q(a,z1), so its Z1 arm has the
+         * opposite sign of its Z0 arm and the A arm is the difference of the
+         * two partials. Zero-derivative arms are dropped. */
+        if (h && strcmp(h, "GammaRegularized") == 0 && (n == 2 || n == 3)) {
+            Expr* A = args[0];
+            Expr* dA = deriv_of(A, x, nonconsts);
+            Expr* terms[3];
+            size_t nt = 0;
+            for (size_t k = 1; k < n; k++) {
+                Expr* Z = args[k];
+                Expr* dZ = deriv_of(Z, x, nonconsts);
+                if (is_lit_zero(dZ)) { expr_free(dZ); continue; }
+                /* dQ(a, z)/dz = -z^(a-1) E^-z / Gamma[a]; for [a, z0, z1] the
+                 * z0 arm keeps that sign and the z1 arm is negated. */
+                Expr* zpow = mk_fn2("Power", expr_copy(Z),
+                                    mk_fn2("Plus", expr_copy(A), mk_int(-1)));
+                Expr* enz  = mk_fn1("Exp", mk_neg(expr_copy(Z)));
+                Expr* ig   = mk_fn2("Power", mk_fn1("Gamma", expr_copy(A)), mk_int(-1));
+                Expr* d    = mk_fn2("Times", mk_fn2("Times", zpow, enz), ig);
+                if (!(n == 3 && k == 2)) d = mk_neg(d);
+                terms[nt++] = mk_fn2("Times", d, dZ);
+            }
+            if (!is_lit_zero(dA)) {
+                Expr* op = expr_new_function(mk_sym("Derivative"),
+                              (Expr*[]){ mk_int(1), mk_int(0) }, 2);
+                Expr* op_g = mk_fn_head1(op, mk_sym("GammaRegularized"));
+                Expr* applied = expr_new_function(op_g,
+                              (Expr*[]){ expr_copy(A), expr_copy(args[1]) }, 2);
+                if (n == 3) {
+                    Expr* op2 = expr_new_function(mk_sym("Derivative"),
+                              (Expr*[]){ mk_int(1), mk_int(0) }, 2);
+                    Expr* applied2 = expr_new_function(
+                              mk_fn_head1(op2, mk_sym("GammaRegularized")),
+                              (Expr*[]){ expr_copy(A), expr_copy(args[2]) }, 2);
+                    applied = mk_fn2("Plus", applied, mk_neg(applied2));
+                }
+                terms[nt++] = mk_fn2("Times", applied, dA);
+            } else {
+                expr_free(dA);
+            }
+            if (nt == 0) return mk_int(0);
+            if (nt == 1) return terms[0];
+            return expr_new_function(mk_sym("Plus"), terms, nt);
+        }
+
         /* --- PolyGamma[N, Z] (the polygamma family): chain rule on both args.
          *   d/dZ PolyGamma[N, Z] = PolyGamma[N+1, Z]   (raises the order)
          *   d/dN PolyGamma[N, Z] = Derivative[1,0][PolyGamma][N,Z]  (generic; the

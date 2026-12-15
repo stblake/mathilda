@@ -440,8 +440,8 @@ static bool eigen_val_is_irrational_algebraic(const Expr* val) {
  * Eigensystem (want = BOTH): Banded / Arnoldi / FEAST / Direct in the same
  * preference order as builtin_eigenvalues.  NULL when no numerical kernel
  * answered (the caller then takes the symbolic path). */
-static Expr* eigen_numeric_dispatch(EigenOpts* o, Expr* m, Expr* a, int64_t n,
-                                    MateigenWant want) {
+static Expr* eigen_numeric_dispatch_raw(EigenOpts* o, Expr* m, Expr* a, int64_t n,
+                                        MateigenWant want) {
     EigenOpts opts = *o;
     {
         bool try_banded = (opts.method == MATEIGEN_BANDED)
@@ -483,6 +483,30 @@ static Expr* eigen_numeric_dispatch(EigenOpts* o, Expr* m, Expr* a, int64_t n,
         }
     }
     return NULL;
+}
+
+/* eigen_numeric_dispatch_raw plus the defective-matrix fix-up: the kernel is
+ * always asked for values AND vectors so the repeated eigenvalues are known,
+ * the vectors of a repeated eigenvalue that are numerically dependent become
+ * zero vectors (eigen_zero_dependent_vectors), and the requested part is
+ * returned.  Issue #175: Eigenvectors[{{2.,1.},{0.,2.}}] was {{1,0},{-1,~0}}
+ * where Mathematica (and the exact path) give {{1,0},{0,0}}. */
+static Expr* eigen_numeric_dispatch(EigenOpts* o, Expr* m, Expr* a, int64_t n,
+                                    MateigenWant want) {
+    Expr* out = eigen_numeric_dispatch_raw(o, m, a, n, MATEIGEN_WANT_BOTH);
+    if (!out) return NULL;
+    if (out->type == EXPR_FUNCTION && out->data.function.arg_count == 2) {
+        Expr* vals = out->data.function.args[0];
+        Expr* vecs = out->data.function.args[1];
+        eigen_zero_dependent_vectors(m, a, vals, vecs);
+        if (want == MATEIGEN_WANT_BOTH) return out;
+        if (want == MATEIGEN_WANT_VECTORS) {
+            out->data.function.args[1] = NULL;
+            expr_free(out);
+            return vecs;
+        }
+    }
+    return out;
 }
 
 /* The symbolic path of Eigenvectors and Eigensystem: eigenvalues from the

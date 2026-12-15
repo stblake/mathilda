@@ -3967,6 +3967,23 @@ static void t_curvature_generic_branch(void) {
                "y, x]}, Length[s] == 1 && PossibleZeroQ[(y[x] /. s[[1]]) - (2 - Sqrt[4 - x^2])]]");
 }
 
+/* #171: a DECIMAL characteristic polynomial.  The root of lam^2 + 1.3066666666666666
+ * leaves a 2.2e-16 residual, which the exact zero test calls nonzero, so every root
+ * had multiplicity 0 and LinearConstantCoefficients dropped its basis (the cascade
+ * then returned a Bessel form singular at t = 0 and the IVP came back {}). */
+static void t_decimal_constcoeff_roots(void) {
+    check_true("Module[{s = DSolve[{y''[t] + 1.3066666666666666 y[t] == 0, y[0] == 0.4, "
+               "y'[0] == 0.3}, y[t], t]}, Length[s] == 1 && FreeQ[s, BesselJ] && "
+               "Abs[(y[t] /. s[[1]] /. t -> 0.7) - (0.4 Cos[1.1430952132988164 0.7] + "
+               "0.2624453295839119 Sin[1.1430952132988164 0.7])] < 10^-9]");
+    check_true("Module[{s = DSolve[y''[t] + 1.3 y[t] == 0, y[t], t]}, Length[s] == 1 && "
+               "FreeQ[s, BesselJ] && !FreeQ[s, Cos]]");
+    check_true("Module[{s = DSolve[y''[t] - 1.3 y[t] == 0, y[t], t]}, Length[s] == 1 && "
+               "FreeQ[s, BesselJ]]");
+    check_true("Module[{s = DSolve[y''[t] + 0.3 y'[t] + 1.7 y[t] == 0, y[t], t]}, "
+               "Length[s] == 1 && FreeQ[s, BesselJ]]");
+}
+
 /* The exact third-order ODE: no messages, and a combined held integrand. */
 static void t_nasser_exact_inert_tidy(void) {
     check_true("Module[{ode = Sin[x] y[x] - 2 Cos[x] y'[x] - Sin[x] y''[x] + y'''[x] == Log[x], s}, "
@@ -4373,6 +4390,7 @@ int main(void) {
     TEST(t_undetcoeff_residual_expand);
     TEST(t_list_equations_thread);
     TEST(t_curvature_generic_branch);
+    TEST(t_decimal_constcoeff_roots);
 
     printf("\nAll DSolve tests passed.\n");
     return 0;

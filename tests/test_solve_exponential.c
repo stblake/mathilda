@@ -221,10 +221,28 @@ static void test_reduce_and_inexact(void) {
     run_test("Reduce[4^x - 3 2^x + 2 == 0, x, Reals]", "x == 0 || x == 1");
     run_test("Reduce[3^x == 81, x, Integers]", "x == 4");
     /* the generated parameter stays an exact name under numericalisation */
-    run_test("Solve[Exp[x] == 2.0, x]",
-        "{{x -> ConditionalExpression[0.6931471805599453 + (0.0 + 6.283185307179586*I)*C[1], "
-        "Element[C[1], Integers]]}}");
+    /* inexact data: the principal branch only, no C[1] family (#179) */
+    run_test("Solve[Exp[x] == 2.0, x]", "{{x -> 0.6931471805599453}}");
     run_test("Solve[2^x == 8.0, x, Reals]", "{{x -> 3.0}}");
+}
+
+/* #179: inexact coefficients select the principal inverse value (the
+ * reference's rule); exact coefficients keep the full families. */
+static void test_inexact_principal(void) {
+    run_test("Solve[E^(0.3 x) == 5.5, x]", "{{x -> 5.682493640794751}}");
+    run_test("Solve[2.5 Sin[y] + 0.4 Cos[2. x] == 0.4, y]",
+        "{{y -> ArcSin[0.4*(0.4 - 0.4*Cos[2.0*x])]}}");
+    run_test("Solve[2^x == 5.5, x]", "{{x -> 2.4594316186372973}}");
+    run_test("Solve[Tan[x] == 0.3, x]", "{{x -> 0.2914567944778671}}");
+    run_test("Solve[Cos[x] == 0.3, x]",
+        "{{x -> -1.266103672779499}, {x -> 1.266103672779499}}");
+    run_test("Solve[Sin[3 x] == 0.5, x]", "{{x -> 0.17453292519943295}}");
+    /* exact data is untouched */
+    run_test("Solve[Exp[3 x] == 2, x]",
+        "{{x -> ConditionalExpression[((2*I)/3)*Pi*C[1] + Log[2]/3, Element[C[1], Integers]]}}");
+    run_test("Solve[Sin[y] == w, y]",
+        "{{y -> ConditionalExpression[Pi - ArcSin[w] + 2*Pi*C[1], Element[C[1], Integers]]}, "
+        "{y -> ConditionalExpression[ArcSin[w] + 2*Pi*C[1], Element[C[1], Integers]]}}");
 }
 
 /* ------------------------------------------------------------------ *
@@ -263,6 +281,7 @@ int main(void) {
     TEST(test_nonlinear_and_kernels);
     TEST(test_constrained);
     TEST(test_reduce_and_inexact);
+    TEST(test_inexact_principal);
     TEST(test_backsubstitution);
 
     printf("All solve-exponential tests passed!\n");

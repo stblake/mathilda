@@ -2628,13 +2628,65 @@ static Expr* dsolve_assemble(const DSolveProblem* P, Expr** bodies, size_t nb) {
  *  Root analysis + variation of parameters (shared by the linear ODE  *
  *  methods: constant-coefficient and Euler-Cauchy)                    *
  * ------------------------------------------------------------------ */
+/* True iff e contains a machine-real (inexact) literal. */
+static bool ds_has_inexact(const Expr* e) {
+    if (!e) return false;
+    if (e->type == EXPR_REAL) return true;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (ds_has_inexact(e->data.function.head)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (ds_has_inexact(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* |e| as a double when e is a number after N; false otherwise.  Consumes e. */
+static bool ds_abs_double(Expr* e, double* out) {
+    Expr* a = eval_and_free(ds_call1("N", ds_call1("Abs", e)));
+    bool ok = true;
+    if (a->type == EXPR_REAL) *out = a->data.real;
+    else if (a->type == EXPR_INTEGER) *out = (double)a->data.integer;
+    else ok = false;
+    expr_free(a);
+    return ok;
+}
+
+/* Does the polynomial d (in var) vanish at `root`?  An exact test for exact data.
+ * With INEXACT data the residual is rounding noise (1.3 + (1.1430952132988164 I)^2
+ * leaves 2.2e-16, which the structural zero test rightly calls a nonzero real), so
+ * the verdict is relative: |d(root)| <= 1e-9 * sum_k |term_k(root)|, the cancellation
+ * scale of the evaluation itself.  Without this a decimal characteristic polynomial
+ * reports multiplicity 0 for every root, the const-coeff basis is dropped, and the
+ * cascade falls through to a (wrong, singular-at-0) Bessel form. */
+static bool poly_vanishes_at(const Expr* d, const char* var, const Expr* root) {
+    Expr* at = ds_subst(expr_copy((Expr*)d), expr_new_symbol(var), expr_copy((Expr*)root));
+    bool z = ds_is_zero(at);
+    if (!z && (ds_has_inexact(d) || ds_has_inexact(root))) {
+        double mag, scale = 0.0;
+        if (ds_abs_double(expr_copy(at), &mag)) {
+            Expr* ex = eval_and_free(ds_call1("Expand", expr_copy((Expr*)d)));
+            bool plus = head_is(ex, SYM_Plus);
+            size_t nt = plus ? ex->data.function.arg_count : 1;
+            bool ok = true;
+            for (size_t i = 0; i < nt && ok; i++) {
+                Expr* t = plus ? expr_copy(ex->data.function.args[i]) : expr_copy(ex);
+                double tm;
+                if (ds_abs_double(ds_subst(t, expr_new_symbol(var), expr_copy((Expr*)root)), &tm))
+                    scale += tm;
+                else ok = false;
+            }
+            expr_free(ex);
+            if (ok && isfinite(mag) && mag <= 1e-9 * scale) z = true;
+        }
+    }
+    expr_free(at);
+    return z;
+}
+
 static int poly_root_multiplicity(const Expr* poly, const char* var, const Expr* root, int cap) {
     int m = 0;
     Expr* d = expr_copy((Expr*)poly);
     while (m <= cap) {
-        Expr* at = ds_subst(expr_copy(d), expr_new_symbol(var), expr_copy((Expr*)root));
-        bool z = ds_is_zero(at);
-        expr_free(at);
+        bool z = poly_vanishes_at(d, var, root);
         if (!z) break;
         m++;
         d = ds_d(d, expr_new_symbol(var));
