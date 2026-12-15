@@ -364,6 +364,27 @@ static void test_wave6_g3(void) {
 }
 /* ---- Wave 6 G3 END ---- */
 
+/* Issue #181: a definite Integrate with a symbolic bound and no assumptions.
+ * An elementary integrand splits at its real poles AND branch points (Log at
+ * 0, a radicand's zeros), each gap integrated under an assumption placing the
+ * bound there; a bound symbol that occurs in the integrand is rescaled to
+ * [0, 1] and separated out of the radicals, an answer valid for every s. */
+static void test_issue181_symbolic_bounds(void) {
+    audit_chk("#181", "Integrate[Log[x], {x, 2, t}]", "ConditionalExpression[2 - t - 2 Log[2] + t Log[t], t > 0]");
+    audit_chk("#181", "Integrate[Sqrt[s^2 - x^2], {x, 0, s}]", "1/4 Pi s Sqrt[s^2]");
+    audit_chk("#181", "Integrate[Log[x], {x, 0, t}]", "ConditionalExpression[-t + t Log[t], t > 0]");
+    audit_chk("#181", "Integrate[Log[x], {x, a, b}]", "ConditionalExpression[a - b - a Log[a] + b Log[b], a > 0 && b > 0]");
+    audit_chk("#181", "Integrate[Sqrt[s^2 - x^2], {x, -s, s}]", "1/2 Pi s Sqrt[s^2]");
+    audit_chk("#181", "Integrate[1/Sqrt[s^2 - x^2], {x, 0, s}]", "(Pi s)/(2 Sqrt[s^2])");
+    audit_chk("#181", "Integrate[x Sqrt[s^2 - x^2], {x, 0, s}]", "1/3 (s^2)^(3/2)");
+    /* the sample s = 2 past the branch point was reported as a divergence */
+    audit_chk("#181", "Check[Integrate[Sqrt[1 - x^2], {x, 0, s}], fired, Integrate::idiv]", "ConditionalExpression[1/2 s Sqrt[1 - s^2] + 1/2 ArcSin[s], s > -1 && s < 1]");
+    audit_chk("#181", "Integrate[Sqrt[1 - x^2], {x, 0, s}, Assumptions -> -1 < s < 1]", "1/2 s Sqrt[1 - s^2] + 1/2 ArcSin[s]");
+    /* still unevaluated: a parameter outside the bounds, a head with poles */
+    audit_chk("#181", "Integrate[Sqrt[a^2 - x^2], {x, 0, s}]", "Integrate[Sqrt[a^2 - x^2], {x, 0, s}]");
+    audit_chk("#181", "Integrate[Tan[x], {x, 0, t}]", "Integrate[Tan[x], {x, 0, t}]");
+}
+
 /* Review 2 (H4): D[f, {x, n}] for a user order n stopped stepping n times:
  * an x-free iterate ends it (0), a repeating one ends it by its period, an
  * undefined function's Derivative takes the remaining orders at once, and a
@@ -582,6 +603,7 @@ static void test_laplace_periodic(void) {
 
 int main(void) {
     audit_init();
+    TEST(test_issue181_symbolic_bounds);
     TEST(test_d_numeric_variable);
     TEST(test_dt_constants_option);
     TEST(test_integrate_mixed_specs);

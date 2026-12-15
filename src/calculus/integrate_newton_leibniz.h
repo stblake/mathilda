@@ -71,6 +71,7 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
  * dispatcher so a Refine cleanup does not turn a real result (e.g.
  * Re[CosIntegral[a]-CosIntegral[-a]]) into a spurious complex one. */
 bool nl_numeric_is_complex(Expr* e);
+bool nl_numeric_is_complex_as(Expr* e, Expr* as);
 
 /* Emit the Mathematica-style `Integrate::idiv: Integral of <f> does not
  * converge on {<a>, <b>}.` warning to stderr.  Shared so other definite

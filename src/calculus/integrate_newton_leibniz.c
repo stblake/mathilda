@@ -1590,9 +1590,27 @@ static bool nl_realness_ok(Expr* pvval, Expr* as) {
  * flagged, so a legitimate symbolic answer is never rejected.  Exposed as
  * integrate_result_is_complex() so the dispatcher's Refine cleanup can avoid
  * INTRODUCING complexity (stripping a Re that was protecting realness). */
-bool nl_numeric_is_complex(Expr* e) {
+bool nl_numeric_is_complex(Expr* e) { return nl_numeric_is_complex_as(e, NULL); }
+
+/* As nl_numeric_is_complex, with the sample point taken inside the region of
+ * the assumptions `as` (the shared region sampler, as in nl_realness_ok):
+ * under -1 < s < 1 the placeholder s = 2 lies past the branch point of
+ * Sqrt[1 - s^2], where a convergent integral's value is complex. */
+bool nl_numeric_is_complex_as(Expr* e, Expr* as) {
     Expr** rules = NULL; size_t n = 0, cap = 0;
     nl_collect_vars(e, &rules, &n, &cap);
+    if (n > 0 && as) {
+        const Expr** ps = malloc(n * sizeof(*ps));
+        for (size_t k = 0; k < n; k++) ps[k] = rules[k]->data.function.args[0];
+        Expr* pt = integrate_sample_region_point(as, ps, n, 0);
+        free(ps);
+        for (size_t k = 0; pt && k < n; k++) {
+            expr_free(rules[k]->data.function.args[1]);
+            rules[k]->data.function.args[1] =
+                expr_copy(pt->data.function.args[k]->data.function.args[1]);
+        }
+        if (pt) expr_free(pt);
+    }
     Expr* subbed;
     /* An internal probe: instantiating at a sample can hit a transient
      * Power::infy (the all-2 sample is a pole of 1/(a - b)).  Quiet keeps it
@@ -2298,7 +2316,19 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
      * NUMERICALLY (symbolic Im[.] cannot see the CosIntegral branch); emit idiv
      * and decline rather than return the complex artifact. */
     bool f_complex = false, jump_fixed = false;
-    if (!contains_head(f, "Complex") && nl_numeric_is_complex(total)) {
+    if (!contains_head(f, "Complex") && nl_numeric_is_complex_as(total, assumptions)) {
+        /* With a symbolic bound the sample is a point of the bound's range,
+         * not evidence about the integrand: past a branch point the value of
+         * a convergent integral is complex (Sqrt[1 - x^2] on {0, s} at s = 2).
+         * Decline silently; the caller's split by gap
+         * (integrate_symbolic_bounds_conditional) asks again under an
+         * assumption that places the bound. */
+        double av_, bv_;
+        if (nl_numeric(a, &av_) != 1 || nl_numeric(b, &bv_) != 1) {
+            expr_free(total);
+            NL_RELEASE_F();
+            return NULL;
+        }
         /* ...unless the integrand is itself complex inside (a, b): then the
          * value is complex legitimately, and is accepted only if it agrees with
          * a complex NIntegrate (the branch convention of the antiderivative

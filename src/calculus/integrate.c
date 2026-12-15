@@ -5452,30 +5452,130 @@ static Expr* isb_f(const char* h, size_t n, Expr** a) {
 static Expr* isb_ev(const char* h, size_t n, Expr** a) { return eval_and_free(isb_f(h, n, a)); }
 static bool isb_true(const Expr* e) { return e && e->type == EXPR_SYMBOL && e->data.symbol.name == SYM_True; }
 
-/* Cheap structural gate: only numbers, symbols, Plus, Times and integer
- * powers -- a rational function on its face. */
-static bool isb_rational_shape(const Expr* e) {
-    if (e->type != EXPR_FUNCTION) return e->type != EXPR_STRING;
-    if (head_is(e, SYM_Rational) || head_is(e, SYM_Complex)) return true;
-    if (head_is(e, SYM_Power))
-        return e->data.function.arg_count == 2 &&
-               e->data.function.args[1]->type == EXPR_INTEGER &&
-               isb_rational_shape(e->data.function.args[0]);
-    if (!head_is(e, SYM_Plus) && !head_is(e, SYM_Times)) return false;
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (!isb_rational_shape(e->data.function.args[i])) return false;
+/* The real singular points of an elementary f, as "targets": expressions u
+ * whose real zeros (and real poles) are the points where f is not analytic on
+ * the real line.  A pole of f is a zero of the base of a negative power; a
+ * branch point is a zero of a radicand (non-integer power) or of a Log
+ * argument, or u = +/-1 under ArcSin/ArcCos/ArcTanh.  Off those points, along
+ * the real line, f is continuous (a Log or a radical of a negative real is on
+ * its cut but continuous along it).  Returns false for anything outside the
+ * recognised set (Tan, a symbolic exponent, a power of x to an x-power), so
+ * the caller declines rather than miss a singular point. */
+static bool isb_push(Expr*** z, size_t* n, size_t* cap, Expr* u) {
+    if (*n == *cap) {
+        *cap = *cap ? 2 * *cap : 8;
+        *z = realloc(*z, *cap * sizeof(Expr*));
+    }
+    (*z)[(*n)++] = u;
     return true;
 }
+static bool isb_sing_targets(const Expr* e, const Expr* x, Expr*** z, size_t* n, size_t* cap) {
+    if (!ies_has(e, x)) return true;
+    if (e->type != EXPR_FUNCTION) return e->type == EXPR_SYMBOL;   /* x itself */
+    size_t na = e->data.function.arg_count;
+    Expr* const* a = e->data.function.args;
+    if (head_is(e, SYM_Plus) || head_is(e, SYM_Times)) {
+        for (size_t i = 0; i < na; i++)
+            if (!isb_sing_targets(a[i], x, z, n, cap)) return false;
+        return true;
+    }
+    if (head_is(e, SYM_Power) && na == 2) {
+        if (!ies_has(a[0], x)) return isb_sing_targets(a[1], x, z, n, cap);  /* c^g(x) */
+        if (ies_has(a[1], x)) return false;
+        const Expr* k = a[1];
+        bool int_pos = k->type == EXPR_INTEGER && k->data.integer > 0;
+        bool num = k->type == EXPR_INTEGER || k->type == EXPR_REAL ||
+                   head_is(k, SYM_Rational);
+        if (!num) return false;
+        if (!int_pos) isb_push(z, n, cap, expr_copy(a[0]));
+        return isb_sing_targets(a[0], x, z, n, cap);
+    }
+    if (na != 1) return false;
+    if (head_is(e, SYM_Log)) {
+        isb_push(z, n, cap, expr_copy(a[0]));
+        return isb_sing_targets(a[0], x, z, n, cap);
+    }
+    if (head_is(e, SYM_ArcSin) || head_is(e, SYM_ArcCos) || head_is(e, SYM_ArcTanh)) {
+        isb_push(z, n, cap, isb_ev("Plus", 2, (Expr*[]){ expr_copy(a[0]), expr_new_integer(-1) }));
+        isb_push(z, n, cap, isb_ev("Plus", 2, (Expr*[]){ expr_copy(a[0]), expr_new_integer(1) }));
+        return isb_sing_targets(a[0], x, z, n, cap);
+    }
+    if (head_is(e, SYM_Sin) || head_is(e, SYM_Cos) || head_is(e, SYM_Sinh) ||
+        head_is(e, SYM_Cosh) || head_is(e, SYM_ArcTan) || head_is(e, SYM_ArcSinh) ||
+        head_is(e, SYM_Erf))
+        return isb_sing_targets(a[0], x, z, n, cap);
+    return false;
+}
 
-/* Integrate[f, {x, a, b}] with a symbolic bound and a rational f whose
- * denominator has numeric coefficients: the answer depends on where a and b
- * lie against f's real poles p1 < ... < pk, so the integral is taken under
+/* Is p a polynomial in x whose only variable is x (or a constant)? */
+static bool isb_numeric_poly(const Expr* p, const Expr* x) {
+    Expr* pq = isb_ev("PolynomialQ", 2, (Expr*[]){ expr_copy((Expr*)p), expr_copy((Expr*)x) });
+    Expr* vars = isb_ev("Variables", 1, (Expr*[]){ expr_copy((Expr*)p) });
+    bool ok = isb_true(pq) && head_is(vars, SYM_List) &&
+              (vars->data.function.arg_count == 0 ||
+               (vars->data.function.arg_count == 1 && expr_eq(vars->data.function.args[0], x)));
+    expr_free(pq); expr_free(vars);
+    return ok;
+}
+
+/* The distinct real singular points of f in x (see isb_sing_targets), as an
+ * evaluated List of exact reals; NULL when f is outside the recognised set or
+ * a target is not rational in x with numeric coefficients. */
+static Expr* isb_singular_points(const Expr* f, const Expr* x) {
+    Expr** z = NULL; size_t n = 0, cap = 0;
+    bool ok = isb_sing_targets(f, x, &z, &n, &cap);
+    Expr** pts = NULL; size_t np = 0, pcap = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (ok) {
+            Expr* tg  = isb_ev("Together", 1, (Expr*[]){ expr_copy(z[i]) });
+            Expr* nd[2] = { isb_ev("Numerator", 1, (Expr*[]){ expr_copy(tg) }),
+                            isb_ev("Denominator", 1, (Expr*[]){ tg }) };
+            for (int q = 0; q < 2; q++) {
+                if (ok && !isb_numeric_poly(nd[q], x)) ok = false;
+                if (ok && ies_has(nd[q], x)) {
+                    Expr* eq = isb_f("Equal", 2, (Expr*[]){ expr_copy(nd[q]), expr_new_integer(0) });
+                    Expr* sol = isb_ev("Solve", 3, (Expr*[]){ eq, expr_copy((Expr*)x),
+                                                               expr_new_symbol(SYM_Reals) });
+                    if (!head_is(sol, SYM_List)) ok = false;
+                    else if (sol->data.function.arg_count > 0) {
+                        Expr* r = isb_ev("ReplaceAll", 2, (Expr*[]){ expr_copy((Expr*)x), sol });
+                        sol = NULL;
+                        if (!head_is(r, SYM_List)) ok = false;
+                        else for (size_t j = 0; j < r->data.function.arg_count; j++)
+                            isb_push(&pts, &np, &pcap, expr_copy(r->data.function.args[j]));
+                        expr_free(r);
+                    }
+                    if (sol) expr_free(sol);
+                }
+                expr_free(nd[q]);
+            }
+        }
+        expr_free(z[i]);
+    }
+    free(z);
+    Expr* out = NULL;
+    if (ok) {
+        Expr* l = expr_new_function(expr_new_symbol(SYM_List), pts, np);
+        out = isb_ev("DeleteDuplicates", 1, (Expr*[]){ l });
+    } else {
+        for (size_t i = 0; i < np; i++) expr_free(pts[i]);
+    }
+    free(pts);
+    return out;
+}
+
+/* Integrate[f, {x, a, b}] with a symbolic bound and an elementary f whose
+ * real singular points (poles and branch points, isb_singular_points) are
+ * numeric: the answer depends on where a and b lie against those points
+ * p1 < ... < pk, so the integral is taken under
  * the assumption that both bounds lie in one gap (pj, pj+1), and the answer
  * proved on most gaps is returned with the condition that names them:
  * Integrate[1/x, {x, a, b}] is ConditionalExpression[-Log[a] + Log[b],
  * (a < 0 && b < 0) || (a > 0 && b > 0)] (audit Integrate#5: it stayed
- * unevaluated).  A gap's answer joins another's only when Simplify under that
- * gap's condition proves the difference 0.  NULL when nothing applies. */
+ * unevaluated), and Integrate[Log[x], {x, 2, t}] is
+ * ConditionalExpression[2 - t - 2 Log[2] + t Log[t], t > 0] (#181).  A gap's
+ * answer joins another's only when Simplify under that gap's condition proves
+ * the difference 0.  NULL when nothing applies. */
 static Expr* integrate_symbolic_bounds_conditional(Expr* res) {
     if (res->data.function.arg_count != 2) return NULL;
     Expr* spec = res->data.function.args[1];
@@ -5483,7 +5583,7 @@ static Expr* integrate_symbolic_bounds_conditional(Expr* res) {
     Expr* f = res->data.function.args[0];
     Expr* x = spec->data.function.args[0];
     Expr* bd[2] = { spec->data.function.args[1], spec->data.function.args[2] };
-    if (x->type != EXPR_SYMBOL || !isb_rational_shape(f)) return NULL;
+    if (x->type != EXPR_SYMBOL) return NULL;
     bool sym[2];
     double num[2] = { 0.0, 0.0 };
     for (int k = 0; k < 2; k++) {
@@ -5502,29 +5602,12 @@ static Expr* integrate_symbolic_bounds_conditional(Expr* res) {
         }
     }
     if (!sym[0] && !sym[1]) return NULL;
-    /* f rational in x, the denominator a polynomial in x alone. */
-    Expr* tg  = isb_ev("Together", 1, (Expr*[]){ expr_copy(f) });
-    Expr* den = isb_ev("Denominator", 1, (Expr*[]){ expr_copy(tg) });
-    Expr* num_ = isb_ev("Numerator", 1, (Expr*[]){ tg });
-    Expr* pq1 = isb_ev("PolynomialQ", 2, (Expr*[]){ expr_copy(num_), expr_copy(x) });
-    Expr* vars = isb_ev("Variables", 1, (Expr*[]){ expr_copy(den) });
-    bool rational = isb_true(pq1) && head_is(vars, SYM_List) &&
-                    vars->data.function.arg_count == 1 && expr_eq(vars->data.function.args[0], x);
-    expr_free(pq1); expr_free(vars); expr_free(num_);
-    if (!rational) { expr_free(den); return NULL; }
     for (int k = 0; k < 2; k++)
-        if (sym[k] && ies_has(f, bd[k])) { expr_free(den); return NULL; }
-    Expr* eq = isb_f("Equal", 2, (Expr*[]){ den, expr_new_integer(0) });
-    Expr* sol = isb_ev("Solve", 3, (Expr*[]){ eq, expr_copy(x), expr_new_symbol(SYM_Reals) });
-    /* No real root (1 + x^2): x /. {} is the atom x, and DeleteDuplicates[x]
-     * leaked DeleteDuplicates::normal out of Integrate[x/(1 + x^2), {x, 0,
-     * Infinity}].  Nothing to split then. */
-    if (!head_is(sol, SYM_List) || sol->data.function.arg_count == 0) {
-        expr_free(sol);
-        return NULL;
-    }
-    Expr* roots = isb_ev("DeleteDuplicates", 1, (Expr*[]){
-                      isb_ev("ReplaceAll", 2, (Expr*[]){ expr_copy(x), sol }) });
+        if (sym[k] && ies_has(f, bd[k])) return NULL;
+    /* f's real singular points: the poles of a rational f, and the branch
+     * points of an elementary one (Log[x] on {2, t} splits at 0). */
+    Expr* roots = isb_singular_points(f, x);
+    if (!roots) return NULL;
     if (!head_is(roots, SYM_List) || roots->data.function.arg_count == 0 ||
         roots->data.function.arg_count > 4) { expr_free(roots); return NULL; }
     size_t k = roots->data.function.arg_count;
@@ -5545,7 +5628,9 @@ static Expr* integrate_symbolic_bounds_conditional(Expr* res) {
     for (size_t j = 0; j < ng; j++) {
         bool fits = true;
         for (int q = 0; q < 2 && fits; q++)
-            if (!sym[q]) fits = (j == 0 || num[q] > pv[j - 1]) && (j == k || num[q] < pv[j]);
+            /* closed: a numeric bound on a singular point (Log[x] on {0, t})
+             * is an improper endpoint of both neighbouring gaps */
+            if (!sym[q]) fits = (j == 0 || num[q] >= pv[j - 1]) && (j == k || num[q] <= pv[j]);
         if (!fits) continue;
         Expr* cs[4]; size_t nc = 0;
         for (int q = 0; q < 2; q++) {
@@ -5601,6 +5686,196 @@ static Expr* integrate_symbolic_bounds_conditional(Expr* res) {
     }
     for (size_t j = 0; j < ng; j++) { if (cond[j]) expr_free(cond[j]); if (val[j]) expr_free(val[j]); }
     free(cond); free(val); free(covers);
+    return out;
+}
+
+/* ---- symbolic bounds that occur in the integrand: rescale to [0, 1] ---- */
+
+/* g rational in u with numeric coefficients, with no real zero or pole in the
+ * open interval (0, 1): +1 or -1 by its sign there, 0 otherwise. */
+static int isb_unit_sign(const Expr* g, const Expr* u) {
+    Expr* tg = isb_ev("Together", 1, (Expr*[]){ expr_copy((Expr*)g) });
+    Expr* nd[2] = { isb_ev("Numerator", 1, (Expr*[]){ expr_copy(tg) }),
+                    isb_ev("Denominator", 1, (Expr*[]){ tg }) };
+    bool ok = true;
+    for (int q = 0; q < 2 && ok; q++) {
+        if (!isb_numeric_poly(nd[q], u)) { ok = false; break; }
+        if (!ies_has(nd[q], u)) continue;
+        Expr* eq = isb_f("Equal", 2, (Expr*[]){ expr_copy(nd[q]), expr_new_integer(0) });
+        Expr* sol = isb_ev("Solve", 3, (Expr*[]){ eq, expr_copy((Expr*)u), expr_new_symbol(SYM_Reals) });
+        if (!head_is(sol, SYM_List)) { expr_free(sol); ok = false; break; }
+        if (sol->data.function.arg_count == 0) { expr_free(sol); continue; }
+        Expr* r = isb_ev("N", 1, (Expr*[]){
+                      isb_ev("ReplaceAll", 2, (Expr*[]){ expr_copy((Expr*)u), sol }) });
+        if (!head_is(r, SYM_List)) ok = false;
+        /* a zero or pole strictly inside (0, 1) changes the sign; one at an
+         * endpoint does not */
+        for (size_t j = 0; ok && j < r->data.function.arg_count; j++) {
+            const Expr* v = r->data.function.args[j];
+            if (v->type == EXPR_INTEGER) continue;
+            if (v->type != EXPR_REAL ||
+                (v->data.real > 1e-12 && v->data.real < 1.0 - 1e-12)) ok = false;
+        }
+        if (r) expr_free(r);
+    }
+    expr_free(nd[0]); expr_free(nd[1]);
+    if (!ok) return 0;
+    Expr* mid = isb_ev("N", 1, (Expr*[]){ isb_ev("ReplaceAll", 2, (Expr*[]){ expr_copy((Expr*)g),
+                    isb_f("Rule", 2, (Expr*[]){ expr_copy((Expr*)u), isb_ev("Rational", 2,
+                        (Expr*[]){ expr_new_integer(1), expr_new_integer(2) }) }) }) });
+    int sg = 0;
+    if (mid && mid->type == EXPR_REAL) sg = mid->data.real > 0 ? 1 : (mid->data.real < 0 ? -1 : 0);
+    else if (mid && mid->type == EXPR_INTEGER) sg = mid->data.integer > 0 ? 1 : (mid->data.integer < 0 ? -1 : 0);
+    if (mid) expr_free(mid);
+    return sg;
+}
+
+/* A copy of e (an integrand in u on [0, 1]) with each radical and Log split
+ * into its u-free and u-dependent parts: (c g)^r = c^r g^r and
+ * Log[c g] = Log[c] + Log[g], where g, the u-dependent factors of the factored
+ * argument, is a rational function of u that keeps one sign on (0, 1) (taken
+ * positive by moving a -1 into c).  Both identities hold for principal values
+ * whenever g > 0, whatever c is, complex included. */
+static Expr* isb_split_params(const Expr* e, const Expr* u) {
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) a[i] = isb_split_params(e->data.function.args[i], u);
+    Expr* r = expr_new_function(expr_copy(e->data.function.head), a, n);
+    free(a);
+    bool is_pow = head_is(r, SYM_Power) && n == 2 && !ies_has(r->data.function.args[1], u) &&
+                  (head_is(r->data.function.args[1], SYM_Rational) ||
+                   r->data.function.args[1]->type == EXPR_REAL);
+    bool is_log = head_is(r, SYM_Log) && n == 1;
+    if (!is_pow && !is_log) return r;
+    Expr* base = r->data.function.args[0];
+    if (!ies_has(base, u)) return r;
+    Expr* fac = isb_ev("Factor", 1, (Expr*[]){ expr_copy(base) });
+    size_t nf = head_is(fac, SYM_Times) ? fac->data.function.arg_count : 1;
+    Expr* const* fa = head_is(fac, SYM_Times) ? fac->data.function.args : &fac;
+    Expr** cs = malloc(sizeof(Expr*) * (nf + 1));
+    Expr** gs = malloc(sizeof(Expr*) * nf);
+    size_t nc = 0, ng = 0;
+    for (size_t i = 0; i < nf; i++)
+        if (ies_has(fa[i], u)) gs[ng++] = expr_copy(fa[i]); else cs[nc++] = expr_copy(fa[i]);
+    expr_free(fac);
+    Expr* g = isb_ev("Times", ng, gs);
+    int sg = nc ? isb_unit_sign(g, u) : 0;
+    if (sg == 0) {
+        expr_free(g);
+        for (size_t i = 0; i < nc; i++) expr_free(cs[i]);
+        free(cs); free(gs);
+        return r;
+    }
+    if (sg < 0) {
+        g = isb_ev("Times", 2, (Expr*[]){ expr_new_integer(-1), g });
+        cs[nc++] = expr_new_integer(-1);
+    }
+    Expr* c = isb_ev("Times", nc, cs);
+    free(cs); free(gs);
+    Expr* out;
+    if (is_pow) {
+        Expr* k = r->data.function.args[1];
+        out = isb_ev("Times", 2, (Expr*[]){
+                  isb_ev("Power", 2, (Expr*[]){ c, expr_copy(k) }),
+                  isb_ev("Power", 2, (Expr*[]){ g, expr_copy(k) }) });
+    } else {
+        out = isb_ev("Plus", 2, (Expr*[]){ isb_ev("Log", 1, (Expr*[]){ c }),
+                                           isb_ev("Log", 1, (Expr*[]){ g }) });
+    }
+    expr_free(r);
+    return out;
+}
+
+/* Is e, after the parameters are split off, free of every symbol but u and the
+ * numeric constants -- does it evaluate to a number at a sample u? */
+static bool isb_u_only(const Expr* e, const Expr* u) {
+    Expr* at = isb_ev("ReplaceAll", 2, (Expr*[]){ expr_copy((Expr*)e),
+                   isb_f("Rule", 2, (Expr*[]){ expr_copy((Expr*)u), isb_ev("Rational", 2,
+                       (Expr*[]){ expr_new_integer(3), expr_new_integer(7) }) }) });
+    Expr* nq = isb_ev("NumericQ", 1, (Expr*[]){ at });
+    bool ok = isb_true(nq);
+    expr_free(nq);
+    return ok;
+}
+
+/* Integrate[f, {x, a, b}] with a symbolic bound whose symbols occur in f:
+ * Integrate[Sqrt[s^2 - x^2], {x, 0, s}] (#181).  The substitution
+ * x = a + (b - a) u maps the segment onto [0, 1] -- an identity for the
+ * integral along the straight path, whatever a and b are -- and
+ * isb_split_params separates the parameters out of each radical and Log.  If
+ * every term of the result is then K(params) k(u) with k free of parameters,
+ * the answer is the sum of K times the parameter-free definite integrals of k
+ * on [0, 1], valid for every value of the parameters: (Pi s Sqrt[s^2])/4
+ * here, as the reference gives.  NULL when a term will not separate. */
+static Expr* integrate_symbolic_bounds_rescale(Expr* res) {
+    if (res->data.function.arg_count != 2) return NULL;
+    Expr* spec = res->data.function.args[1];
+    if (!head_is(spec, SYM_List) || spec->data.function.arg_count != 3) return NULL;
+    Expr* f = res->data.function.args[0];
+    Expr* x = spec->data.function.args[0];
+    Expr* a = spec->data.function.args[1];
+    Expr* b = spec->data.function.args[2];
+    if (x->type != EXPR_SYMBOL || ies_has(a, x) || ies_has(b, x)) return NULL;
+    /* some bound symbol occurs in f, and neither bound is infinite */
+    Expr* vars = isb_ev("Variables", 1, (Expr*[]){
+                     isb_f("List", 2, (Expr*[]){ expr_copy(a), expr_copy(b) }) });
+    bool shared = false;
+    for (size_t i = 0; head_is(vars, SYM_List) && i < vars->data.function.arg_count; i++)
+        if (ies_has(f, vars->data.function.args[i])) shared = true;
+    expr_free(vars);
+    if (!shared) return NULL;
+    for (int q = 0; q < 2; q++) {
+        Expr* fin = isb_ev("FreeQ", 2, (Expr*[]){ expr_copy(q ? b : a),
+                                                 expr_new_symbol(SYM_DirectedInfinity) });
+        bool ok = isb_true(fin);
+        expr_free(fin);
+        if (!ok) return NULL;
+    }
+    Expr* u = expr_new_symbol("Integrate`ISBPrivate`u");
+    Expr* len = isb_ev("Plus", 2, (Expr*[]){ expr_copy(b),
+                    isb_ev("Times", 2, (Expr*[]){ expr_new_integer(-1), expr_copy(a) }) });
+    Expr* xs = isb_ev("Plus", 2, (Expr*[]){ expr_copy(a),
+                    isb_ev("Times", 2, (Expr*[]){ expr_copy(len), expr_copy(u) }) });
+    Expr* h0 = isb_ev("Times", 2, (Expr*[]){ len,
+                    isb_ev("ReplaceAll", 2, (Expr*[]){ expr_copy(f),
+                        isb_f("Rule", 2, (Expr*[]){ expr_copy(x), xs }) }) });
+    Expr* h1 = isb_split_params(h0, u);
+    expr_free(h0);
+    Expr* h = isb_ev("Expand", 1, (Expr*[]){ h1 });
+    size_t nt = head_is(h, SYM_Plus) ? h->data.function.arg_count : 1;
+    Expr* const* ts = head_is(h, SYM_Plus) ? h->data.function.args : &h;
+    Expr** parts = malloc(sizeof(Expr*) * nt);
+    size_t np = 0;
+    bool ok = true;
+    Expr* range = isb_f("List", 3, (Expr*[]){ expr_copy(u), expr_new_integer(0), expr_new_integer(1) });
+    for (size_t i = 0; i < nt && ok; i++) {
+        const Expr* t = ts[i];
+        size_t nf = head_is(t, SYM_Times) ? t->data.function.arg_count : 1;
+        Expr* const* fa = head_is(t, SYM_Times) ? t->data.function.args : (Expr* const*)&t;
+        Expr** ks = malloc(sizeof(Expr*) * nf);
+        Expr** gs = malloc(sizeof(Expr*) * nf);
+        size_t nk = 0, ng = 0;
+        for (size_t j = 0; j < nf; j++)
+            if (ies_has(fa[j], u)) gs[ng++] = expr_copy(fa[j]); else ks[nk++] = expr_copy(fa[j]);
+        Expr* K = isb_ev("Times", nk, ks);
+        Expr* g = isb_ev("Times", ng, gs);
+        free(ks); free(gs);
+        if (!isb_u_only(g, u)) { ok = false; expr_free(K); expr_free(g); break; }
+        Expr* I = isb_ev("Integrate", 2, (Expr*[]){ g, expr_copy(range) });
+        if (!I || ies_has(I, u) ||
+            head_is(I, SYM_ConditionalExpression) || !isb_u_only(I, u)) {
+            ok = false; expr_free(K); if (I) expr_free(I); break;
+        }
+        parts[np++] = isb_ev("Times", 2, (Expr*[]){ K, I });
+    }
+    expr_free(range);
+    expr_free(h);
+    expr_free(u);
+    Expr* out = NULL;
+    if (ok) out = isb_ev("Plus", np, parts);
+    else for (size_t i = 0; i < np; i++) expr_free(parts[i]);
+    free(parts);
     return out;
 }
 
@@ -5660,6 +5935,8 @@ static Expr* integrate_definite_scoped(Expr* res) {
     }
     if (!r && g_integrate_definite_depth == 1 && res->type == EXPR_FUNCTION)
         r = integrate_symbolic_bounds_conditional(res);
+    if (!r && g_integrate_definite_depth == 1 && res->type == EXPR_FUNCTION)
+        r = integrate_symbolic_bounds_rescale(res);
     g_integrate_definite_depth--;
     return r;
 }

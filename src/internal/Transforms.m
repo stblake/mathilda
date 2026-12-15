@@ -191,10 +191,13 @@ iltTable[F_, s_, t_] := Module[{g},
    antiderivative A with A(t) - A(0+) (a limit, for a singular endpoint).
    Each Integrate has a budget of $IntegrateBudget seconds: these integrals
    are candidates (a convolution that does not close is a decline), and an
-   integrand Integrate grinds on must not hold the transform. *)
+   integrand Integrate grinds on must not hold the transform.  The time
+   variable is positive, so the integral is taken under t > 0: without it a
+   symbolic-bound integral is a ConditionalExpression on t's range (#181). *)
 $IntegrateBudget = 6;
 iltIntegrate[expr_, {x_, 0, t_}] := Module[{r, A, lo},
-  r = TimeConstrained[Quiet[Integrate[expr, {x, 0, t}]], $IntegrateBudget, $Failed];
+  r = TimeConstrained[Quiet[Integrate[expr, {x, 0, t}, Assumptions -> t > 0]],
+        $IntegrateBudget, $Failed];
   If[r =!= $Failed && FreeQ[r, Integrate], Return[r]];
   A = TimeConstrained[Quiet[Integrate[expr, x]], $IntegrateBudget, $Failed];
   If[A === $Failed || !FreeQ[A, Integrate], Return[$Failed]];
