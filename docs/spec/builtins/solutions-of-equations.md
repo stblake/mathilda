@@ -2790,6 +2790,19 @@ Out[10]= {{p -> u/Sqrt[1 - u^2]}}
 `p/Sqrt[1 + p^2] == u` only on the real rays `|u| > 1` (a measure-zero set
 of complex `u`) and is not returned.
 
+## C
+
+`C[i]` is the default form of the `i`-th constant or parameter a result
+introduces: `DSolve`'s constants of integration, and the integer parameters of
+`Solve` (inverse functions, periodic solutions) and `Reduce` (`Integers` /
+`Rationals` solutions). `GeneratedParameters -> h` selects another head.
+
+**Attributes**: `{NHoldAll, Protected}`. `NHoldAll` keeps `N` out of the index,
+so `N[C[1] + C[2]]` is `C[1] + C[2]` (not `C[1.0] + C[2.0]`) and a later
+`/. C[1] -> v` still finds the constant in a numericalised answer:
+`N[Solve[E^y == 2, y]]` gives `ConditionalExpression[0.693147 + (0.0 + 6.28319*I) C[1], Element[C[1], Integers]]`
+(issue #177). Unlike the reference, `C` is not `ReadProtected`; no builtin is.
+
 ## Cubics
 
 Option for `Solve` that controls whether cubic equations are solved via

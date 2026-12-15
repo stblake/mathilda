@@ -1045,10 +1045,21 @@ static void test_n_branch_cut_exact_straddle(void) {
 }
 #endif
 
+/* Issue #177: C, the head of generated constants, is NHoldAll | Protected, so
+ * N leaves the index exact and a later C[1] -> v replacement still matches. */
+static void test_n_generated_constant_c_nholdall(void) {
+    assert_eval_eq("Attributes[C]", "{NHoldAll, Protected}", 0);
+    assert_eval_eq("N[C[1] + C[2]]", "C[1] + C[2]", 0);
+    assert_eval_eq("N[C[1/3]]", "C[1/3]", 0);
+    assert_eval_eq("N[2 C[1]] /. C[1] -> 5", "10.0", 0);
+    assert_eval_eq("FreeQ[Quiet[N[Solve[E^y == 2, y]]], C[_Real]]", "True", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
 
+    TEST(test_n_generated_constant_c_nholdall);
     TEST(test_n_integer_leaf);
     TEST(test_n_rational_leaf);
     TEST(test_n_big_rational_leaf);

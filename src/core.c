@@ -494,6 +494,16 @@ void core_init(void) {
     symtab_get_def("Identity")->attributes |= ATTR_PROTECTED;
     symtab_add_builtin("InverseFunction", builtin_inverse_function);
     symtab_get_def("InverseFunction")->attributes |= ATTR_NHOLDALL | ATTR_PROTECTED;
+    /* C[i]: the default head for generated constants and parameters
+     * (DSolve, Solve, Reduce; GeneratedParameters -> C).  NHoldAll keeps
+     * N[...] from turning the index into a Real -- N[C[1]] is C[1], not
+     * C[1.0], so a later /. C[1] -> v still finds it (issue #177). */
+    symtab_get_def(SYM_C)->attributes |= ATTR_NHOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring(SYM_C,
+        "C[i]\n"
+        "  the default form for the i-th constant or parameter generated in a\n"
+        "  result by DSolve, Solve, Reduce and related functions\n"
+        "  (GeneratedParameters -> C).");
     symtab_add_builtin("Composition", builtin_composition);
     symtab_get_def("Composition")->attributes |= ATTR_FLAT | ATTR_ONEIDENTITY | ATTR_PROTECTED;
     symtab_add_builtin("RightComposition", builtin_right_composition);
