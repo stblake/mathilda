@@ -326,6 +326,8 @@ typedef struct {
 
 /* Solve poly == 0 for `var`, dedupe, and fill multiplicities (derivative test)
  * + Im parts.  Returns false (leaving *out zeroed) if no roots are found. */
+int   dsolve_root_multiplicity(const Expr* poly, const char* var, const Expr* root, int cap);
+bool  dsolve_has_inexact(const Expr* e);
 bool  dsolve_analyze_roots(const Expr* poly, const char* var, int degree, DSolveRoots* out);
 void  dsolve_roots_free(DSolveRoots* r);
 

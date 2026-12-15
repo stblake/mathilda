@@ -610,6 +610,7 @@ set(COMMON_SRC
     ../src/special_functions/sf_machine_bessel_tab.c
     ../src/special_functions/sf_machine_bessel_ktab.c
     ../src/special_functions/inverfc.c
+    ../src/special_functions/invgammareg.c
     ../src/special_functions/loggamma.c
     ../src/special_functions/polygamma.c
     ../src/special_functions/harmonicnumber.c
@@ -742,6 +743,7 @@ set(COMMON_SRC
     ../src/ml/mlutil.c
     ../src/ml/dist.c
     ../src/ml/dist_formula.c
+    ../src/ml/dist_extra.c
     ../src/ml/encode.c
     ../src/ml/tree.c
     ../src/ml/classify.c
@@ -918,6 +920,7 @@ set(COMMON_SRC
     ../src/linalg/negdef_q.c
     ../src/linalg/eigen.c
     ../src/linalg/eigen_common.c
+    ../src/linalg/eigen_defect.c
     ../src/linalg/charpoly.c
     ../src/linalg/eigen_direct.c
     ../src/linalg/eigen_arnoldi.c
@@ -4055,6 +4058,15 @@ else()
 endif()
 add_test(NAME integrate_newton_leibniz_tests COMMAND integrate_newton_leibniz_tests)
 
+add_executable(integrate_decimal_piecewise_tests test_integrate_decimal_piecewise.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(integrate_decimal_piecewise_tests PRIVATE ../src)
+if(USE_ECM)
+    target_link_libraries(integrate_decimal_piecewise_tests gmp m ${ECM_LIB})
+else()
+    target_link_libraries(integrate_decimal_piecewise_tests gmp m)
+endif()
+add_test(NAME integrate_decimal_piecewise_tests COMMAND integrate_decimal_piecewise_tests)
+
 add_executable(integrate_line_tests test_integrate_line.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(integrate_line_tests PRIVATE ../src)
 if(USE_ECM)
@@ -4917,6 +4929,10 @@ add_test(NAME hankel_spherical_tests COMMAND hankel_spherical_tests)
 add_executable(elliptic_theta_tests test_elliptic_theta.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(elliptic_theta_tests PRIVATE ../src)
 add_test(NAME elliptic_theta_tests COMMAND elliptic_theta_tests)
+
+add_executable(invgammareg_tests test_invgammareg.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(invgammareg_tests PRIVATE ../src)
+add_test(NAME invgammareg_tests COMMAND invgammareg_tests)
 
 add_executable(betaregularized_tests test_betaregularized.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(betaregularized_tests PRIVATE ../src)
@@ -7911,3 +7927,7 @@ foreach(_t IN LISTS _mathilda_family_tests)
         set_property(TEST ${_t} APPEND PROPERTY LABELS integrate-family)
     endif()
 endforeach()
+
+add_executable(ml_dist_extra_tests test_ml_dist_extra.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(ml_dist_extra_tests PRIVATE ../src)
+add_test(NAME ml_dist_extra_tests COMMAND ml_dist_extra_tests)

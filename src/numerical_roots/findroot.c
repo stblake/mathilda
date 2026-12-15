@@ -3087,7 +3087,7 @@ static Expr* fr_solve_scalar(const FrScalarProblem* P, FrVarBind* bind,
     }
 }
 
-Expr* builtin_findroot(Expr* res) {
+static Expr* findroot_impl(Expr* res) {
     if (!res || res->type != EXPR_FUNCTION) return NULL;
     /* {a, b} == {c, d} is read as a == c && b == d (issue #161). */
     { Expr* te = equation_lists_call(res, 0, false); if (te) return te; }
@@ -3440,6 +3440,22 @@ scalar_cleanup:
 /* ------------------------------------------------------------------ *
  *  Registration                                                       *
  * ------------------------------------------------------------------ */
+
+/* The solution {x -> v, ...} keeps its variables symbolic even when they carry a
+ * global value (x = 5; FindRoot[x^2 - 2, {x, 1}] is {x -> 1.41421}, as in the
+ * reference).  The bindings are restored before the builtin returns, so stamp
+ * the finished list as evaluated here -- last -- and the evaluator does not
+ * rewrite x -> 5 on the way out. */
+Expr* builtin_findroot(Expr* res) {
+    Expr* out = findroot_impl(res);
+    if (out && head_is(out, SYM_List)) {
+        bool all_rules = true;
+        for (size_t i = 0; i < out->data.function.arg_count; i++)
+            if (!head_is(out->data.function.args[i], SYM_Rule)) { all_rules = false; break; }
+        if (all_rules) eval_mark_fixed_point(out);
+    }
+    return out;
+}
 
 void findroot_init(void) {
     symtab_add_builtin("FindRoot", builtin_findroot);

@@ -344,6 +344,16 @@ static void test_transforms(void) {
           "1/(s (s + 1)^2)]", "0");
     check("InverseLaplaceTransform[Exp[-2 s]/s, s, t]", "HeavisideTheta[-2 + t]");
     check("InverseLaplaceTransform[Sqrt[s], s, t]", "InverseLaplaceTransform[Sqrt[s], s, t]");
+    /* #173: inexact coefficients with complex-conjugate poles. The residues are built from
+       the factored denominator (Cancel cannot remove an approximate root), and the result is
+       a clean real expression agreeing with the exact-rational transform. */
+    check("Chop[(InverseLaplaceTransform[(2.5 s + 1.0)/(s^2 + 3.0 s + 7.0), s, t] /. t -> 0.7) - "
+          "N[InverseLaplaceTransform[(5 s + 2)/(2 (s^2 + 3 s + 7)), s, t] /. t -> 0.7], 10^-8]", "0");
+    check("FreeQ[InverseLaplaceTransform[(2.5 s + 1.0)/(s^2 + 3.0 s + 7.0), s, t], Complex]", "True");
+    check("Chop[(InverseLaplaceTransform[(s + 2.0)/((s + 1.0)^2 (s + 3.0)), s, t] /. t -> 0.7) - "
+          "N[InverseLaplaceTransform[(s + 2)/((s + 1)^2 (s + 3)), s, t] /. t -> 0.7], 10^-8]", "0");
+    check("Chop[(InverseLaplaceTransform[1.0/(s^2 + 2.0 s + 5.0)^2, s, t] /. t -> 1.9) - "
+          "N[InverseLaplaceTransform[1/(s^2 + 2 s + 5)^2, s, t] /. t -> 1.9], 10^-8]", "0");
     check("FourierTransform[Exp[-x^2], x, w]", "1/(Sqrt[2] E^(1/4 w^2))");
     check("FourierTransform[Exp[-Abs[x]], x, w]", "Sqrt[2]/(Sqrt[Pi] (1 + w^2))");
     check("InverseFourierTransform[FourierTransform[Exp[-x^2], x, w], w, x]", "E^(-x^2)");

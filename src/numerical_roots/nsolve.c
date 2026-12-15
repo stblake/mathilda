@@ -39,6 +39,7 @@
  * success (the evaluator frees `res`) or NULL to leave NSolve unevaluated.
  */
 
+#include "print.h"
 #include "nroots.h"          /* builtin_nroots */
 
 #include <stdbool.h>
@@ -910,6 +911,20 @@ Expr* builtin_nsolve(Expr* res) {
         nsolve_apply_option(res->data.function.args[i], &opts);
 
     Expr* expr = res->data.function.args[0];
+
+    /* A numeric second argument is not a variable (x = 5; NSolve[x^2 == 2, x]
+     * evaluates x away): NSolve::ivar, left unevaluated, like Solve -- not the
+     * silent {} the False short-circuit below would return. */
+    if (pos_end >= 2) {
+        const Expr* v1 = res->data.function.args[1];
+        if (v1->type == EXPR_INTEGER || v1->type == EXPR_BIGINT ||
+            v1->type == EXPR_REAL || expr_is_numeric_quantity(v1)) {
+            char* shown = expr_to_string((Expr*)v1);
+            mth_message("NSolve", "ivar", "%s is not a valid variable.", shown ? shown : "?");
+            free(shown);
+            return NULL;
+        }
+    }
 
     /* Tautology / contradiction short-circuits (the equation system is
      * evaluated before NSolve sees it). */

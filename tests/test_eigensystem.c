@@ -159,12 +159,57 @@ static void test_messages(void) {
     chk_no_lower("CompileDiagnostics[{{m, _Real, 2}}, Eigensystem[m]]");
 }
 
+/* Defective inexact matrices: the vectors of a repeated eigenvalue that are
+ * numerically dependent are zero vectors, as in the reference and the exact path
+ * (issue #175); diagonalizable / symmetric repeated cases keep a basis. */
+static void test_defective(void) {
+    chk_true("Eigenvectors[{{2.,1.},{0.,2.}}] == {{1.,0.},{0.,0.}}");
+    chk_true("Eigensystem[{{2.,1.},{0.,2.}}] == {{2.,2.},{{1.,0.},{0.,0.}}}");
+    chk_true("Eigenvectors[{{2.,1.,0},{0,2,1},{0,0,2}}] == {{1.,0.,0.},{0.,0.,0.},{0.,0.,0.}}");
+    chk_true("Eigenvectors[{{2.,1.+I},{0.,2.}}] == {{1.,0.},{0.,0.}}");
+    /* a rotated Jordan block: no triangular structure to lean on */
+    chk_true("Module[{r = RotationMatrix[0.3], v}, "
+             "v = Eigenvectors[r . {{2.,1.},{0.,2.}} . Transpose[r]]; "
+             "Norm[v[[2]]] == 0. && Norm[v[[1]]] > 0.9]");
+    /* the zero vector closes the eigenvalue-3 group, ahead of the eigenvalue 1 */
+    chk_true("Module[{v = Eigenvectors[{{3.,1.,0.},{0.,3.,0.},{0.,0.,1.}}]}, "
+             "Norm[v[[1]]] > 0.9 && Norm[v[[2]]] == 0. && Norm[v[[3]]] > 0.9]");
+    chk_true("Eigenvectors[{{2.,1.},{0.,2.}}, 1] == {{1.,0.}}");
+    /* the same through the packed-array (NDArray) LAPACK route */
+    chk_true("Module[{m = N[RotationMatrix[0.3] . {{2,1},{0,2}} . Transpose[RotationMatrix[0.3]]], v, es}, "
+             "v = Eigenvectors[m]; es = Eigensystem[m]; "
+             "Norm[v[[2]]] == 0. && Norm[v[[1]]] > 0.9 && Norm[es[[2, 2]]] == 0. && Norm[es[[2, 1]]] > 0.9]");
+    chk_true("Eigenvectors[{{2. + I, 1.}, {0., 2. + I}}] == {{1., 0.}, {0., 0.}}");
+    /* guards: independent vectors survive */
+    chk_true("Eigenvectors[{{2.,0.},{0.,2.}}] == {{0.,1.},{1.,0.}} || Eigenvectors[{{2.,0.},{0.,2.}}] == {{1.,0.},{0.,1.}}");
+    chk_true("Eigenvectors[IdentityMatrix[3] 1.] == Eigenvectors[IdentityMatrix[3] 1.] && "
+             "MatrixRank[Eigenvectors[IdentityMatrix[3] 1.]] == 3");
+    chk_true("MatrixRank[Eigenvectors[{{2.,1.},{0.,2.000001}}]] == 2");
+    chk_true("MatrixRank[Eigenvectors[{{4.,1.},{2.,3.}}]] == 2");
+    chk_true("MatrixRank[Eigenvectors[{{2.,1.,1.},{1.,2.,1.},{1.,1.,2.}}]] == 3");
+    /* distinct eigenvalues with nearly parallel eigenvectors are NOT defective:
+     * the eigenvalue gap is large relative to its own computed accuracy */
+    chk_true("Module[{v = Eigenvectors[{{1.,10^8},{0,2}}]}, Norm[v[[1]]] > 0.9 && Norm[v[[2]]] > 0.9]");
+    chk_true("Module[{v = Eigenvectors[{{1.,1.*^8},{0,2}}]}, Norm[v[[1]]] > 0.9 && Norm[v[[2]]] > 0.9]");
+    chk_true("Module[{v = Eigenvectors[N[{{1,10^8},{10^-8,1}}]]}, Norm[v[[1]]] > 0.9 && Norm[v[[2]]] > 0.9]");
+    chk_true("Module[{v = Eigenvectors[{{1.,1},{0,1.+10^-7}}]}, Norm[v[[1]]] > 0.9 && Norm[v[[2]]] > 0.9]");
+    chk_true("Module[{v = Eigenvectors[{{1.,1},{0,1.+10^-6}}]}, Norm[v[[1]]] > 0.9 && Norm[v[[2]]] > 0.9]");
+    /* ... while gaps below the achievable accuracy stay defective */
+    chk_true("Norm[Eigenvectors[{{1.,1},{0,1.+10^-10}}][[2]]] == 0.");
+    /* disguised numeric Jordan blocks: a 5-fold chain is 1 vector + 4 zeros */
+    chk_true("Module[{p = {{1.,2,0,1,3},{0,1,1,2,1},{2,0,1,1,0},{1,1,0,1,2},{0,3,1,0,1}}, j, v}, "
+             "j = 2. IdentityMatrix[5] + DiagonalMatrix[{1,1,1,1}, 1]; "
+             "v = Eigenvectors[p . j . Inverse[p]]; "
+             "Count[Map[Norm[#] > 0.5 &, v], True] == 1]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
     test_mute_messages();
     test_exact();
     test_machine();
+    test_defective();
     test_hermitian();
     test_mpfr();
     test_storage();

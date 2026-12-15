@@ -98,7 +98,8 @@ rootsOf[p_, x_] := Module[{r},
 (* the residue of R E^(x z) at the pole p of order k: with g = (x - p)^k R,
    regular at p, it is E^(p z) Sum_j Binomial[k-1, j] g^(j)(p) z^(k-1-j)/(k-1)!,
    every g^(j)(p) a substitution (no limit) *)
-residue[R_, x_, z_, p_, k_] := Module[{g = Cancel[(x - p)^k R]},
+residue[R_, x_, z_, p_, k_] := residueG[Cancel[(x - p)^k R], x, z, p, k];
+residueG[g_, x_, z_, p_, k_] := Module[{},
   E^(p z) Sum[Binomial[k - 1, j] Together[D[g, {x, j}] /. x -> p] z^(k - 1 - j),
               {j, 0, k - 1}]/(k - 1)!];
 
@@ -115,7 +116,7 @@ delay[r_, s_] := Module[{es, c},
 
 (* inverse of a rational function of s: the polynomial part gives
    derivatives of DiracDelta[t], the proper part the residues; or $Failed *)
-iltRational[R0_, s_, t_] := Module[{R = Together[R0], num, den, roots, res = 0, out, q, poly = 0},
+iltRational[R0_, s_, t_] := Module[{R = Together[R0], num, den, roots, res = 0, out, q, poly = 0, tl, lc},
   num = Numerator[R]; den = Denominator[R];
   If[!PolynomialQ[num, s] || !PolynomialQ[den, s], Return[$Failed]];
   q = PolynomialQuotient[num, den, s];
@@ -126,10 +127,25 @@ iltRational[R0_, s_, t_] := Module[{R = Together[R0], num, den, roots, res = 0, 
   If[num === 0, Return[poly]];
   roots = rootsOf[den, s];
   If[roots === $Failed, Return[$Failed]];
-  Do[res += residue[R, s, t, q[[1]], q[[2]]], {q, Tally[roots]}];
+  tl = Tally[roots];
+  (* Inexact coefficients: the roots are only approximate, so Cancel cannot
+     remove (s - p)^k from R (the leftover denominator vanishes only to
+     rounding, and the residue is garbage).  Build g = (s - p)^k R from the
+     factored denominator instead: num / (lc Prod_{other roots} (s - r)^m). *)
+  If[!FreeQ[den, _Real],
+    lc = Coefficient[den, s, Exponent[den, s]];
+    Do[res += residueG[num/(lc Times @@ (((s - #[[1]])^#[[2]]) & /@ DeleteCases[tl, q])),
+                       s, t, q[[1]], q[[2]]], {q, tl}],
+    Do[res += residue[R, s, t, q[[1]], q[[2]]], {q, tl}]];
   If[!FreeQ[res, Limit] || !FreeQ[res, Indeterminate], Return[$Failed]];
   out = If[FreeQ[{num, den}, Complex] && !FreeQ[res, Complex],
-    ComplexExpand[res], tsimp[res]];
+    If[!FreeQ[den, _Real],
+      (* real data, real t: the conjugate poles give a real result, so keep
+         Re (the imaginary parts cancel to rounding) and drop the 0.0 + noise
+         that the complex splitting leaves in the arguments *)
+      tsimp[ComplexExpand[Re[res]]] /. Plus[z_Real, x__] /; z == 0 :> Plus[x],
+      ComplexExpand[res]],
+    tsimp[res]];
   If[!FreeQ[out, Indeterminate], Return[$Failed]];
   poly + out];
 

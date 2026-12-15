@@ -1375,8 +1375,9 @@ void ml_dist_init(void) {
     symtab_set_docstring("InverseCDF",
         "InverseCDF[dist, q] gives the inverse of the CDF of dist at the probability q: "
         "for the continuous univariate distributions here, Quantile[dist, q] "
-        "(NormalDistribution, UniformDistribution and a univariate SmoothKernel "
-        "LearnedDistribution).");
+        "(NormalDistribution, UniformDistribution, ExponentialDistribution, ChiSquareDistribution "
+        "and a univariate SmoothKernel LearnedDistribution); for BinomialDistribution and "
+        "PoissonDistribution the least integer k with CDF[k] >= q.");
 
     symtab_add_builtin("CDF", builtin_cdf);
     symtab_get_def("CDF")->attributes |= ATTR_PROTECTED;
@@ -1399,6 +1400,24 @@ void ml_dist_init(void) {
         "rate lambda > 0: PDF lambda E^(-lambda x) for x >= 0, Mean 1/lambda, Median "
         "Log[2]/lambda, Variance 1/lambda^2. Supported by PDF, CDF, Quantile, "
         "InverseCDF, Mean, Median, Variance and RandomVariate.");
+
+    symtab_get_def("BinomialDistribution")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("BinomialDistribution",
+        "BinomialDistribution[n, p] represents the binomial distribution of the number of "
+        "successes in n >= 0 trials of probability p: PDF Binomial[n, k] p^k (1-p)^(n-k), "
+        "Mean n p, Variance n p (1-p). Supported by PDF, CDF (a step function), Quantile "
+        "(least k with CDF >= q) and InverseCDF.");
+    symtab_get_def("PoissonDistribution")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("PoissonDistribution",
+        "PoissonDistribution[mu] represents the Poisson distribution with mean mu > 0: PDF "
+        "E^-mu mu^k/k!, Mean and Variance mu. Supported by PDF, CDF (a step function), "
+        "Quantile (least k with CDF >= q) and InverseCDF.");
+    symtab_get_def("ChiSquareDistribution")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("ChiSquareDistribution",
+        "ChiSquareDistribution[nu] represents the chi-square distribution with nu > 0 "
+        "degrees of freedom: PDF x^(nu/2-1) E^(-x/2)/(2^(nu/2) Gamma[nu/2]) for x > 0, CDF "
+        "GammaRegularized[nu/2, 0, x/2], Mean nu, Variance 2 nu. Quantile and InverseCDF "
+        "give a machine number for approximate input.");
 
     symtab_get_def("UniformDistribution")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("UniformDistribution",

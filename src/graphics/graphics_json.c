@@ -43,6 +43,8 @@
 #include "graphics_json.h"
 #include "sym_names.h"
 #include "numeric.h"
+#include "plot_common.h"
+#include "print.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -320,15 +322,72 @@ typedef struct {
     double cur_r, cur_g, cur_b;
     double cur_opacity;
     int    first_trace;
+    double cur_width;                 /* line width in px (Thickness)       */
+    int    cur_ndash;                 /* dash pattern length, 0 = solid     */
+    double cur_dash[GFX_MAX_DASH];    /* alternating on/off lengths in px   */
 } State2D;
+
+/* Nominal plot width (px) used to resolve relative Thickness/Dashing. */
+#define JSON_PLOT_W 500.0
+
+/* Apply a style directive (colour, Opacity, Directive[...], Thickness,
+ * AbsoluteThickness, Thick/Thin, Dashing/Dashed/Dotted/DotDashed) to the
+ * running state. Returns 1 when `p` was such a directive. */
+static int apply_style_2d(State2D* s, const Expr* p) {
+    if (!p) return 0;
+    double r, g_c, b, a, v;
+    if (resolve_color_rgb(p, &r, &g_c, &b, &a)) {
+        s->cur_r = r; s->cur_g = g_c; s->cur_b = b;
+        return 1;
+    }
+    if (head_is(p, SYM_Directive)) {
+        for (size_t i = 0; i < p->data.function.arg_count; i++)
+            apply_style_2d(s, p->data.function.args[i]);
+        return 1;
+    }
+    if (gfx_thickness_pts(p, JSON_PLOT_W, &v)) {
+        s->cur_width = v < 0.5 ? 0.5 : v;
+        return 1;
+    }
+    int nd;
+    double d[GFX_MAX_DASH];
+    if (gfx_dash_pts(p, JSON_PLOT_W, d, GFX_MAX_DASH, &nd)) {
+        s->cur_ndash = nd;
+        for (int i = 0; i < nd; i++) s->cur_dash[i] = d[i] < 0.5 ? 0.5 : d[i];
+        return 1;
+    }
+    return 0;
+}
+
+/* Append `"width":w` and, when dashed, `,"dash":"a,b,..."` for a line. */
+static void cat_line_style(State2D* s, Buf* b) {
+    char t[64];
+    snprintf(t, sizeof(t), "\"width\":%.3g", s->cur_width);
+    buf_cat(b, t);
+    if (s->cur_ndash > 0) {
+        buf_cat(b, ",\"dash\":\"");
+        for (int i = 0; i < s->cur_ndash; i++) {
+            snprintf(t, sizeof(t), "%s%.3g", i ? "," : "", s->cur_dash[i]);
+            buf_cat(b, t);
+        }
+        buf_cat(b, "\"");
+    }
+}
 
 /* Forward declaration for mutual recursion (List recurses into draw_prim_2d). */
 static void draw_prim_2d(State2D* s, const Expr* p);
 
 static void draw_prim_list_2d(State2D* s, const Expr* lst) {
     if (!head_is(lst, SYM_List)) return;
+    /* A List is a directive scope (as in the reference and render.c): styles
+     * set inside {...} do not leak past it. */
+    State2D saved = *s;
     for (size_t i = 0; i < lst->data.function.arg_count; i++)
         draw_prim_2d(s, lst->data.function.args[i]);
+    s->cur_r = saved.cur_r; s->cur_g = saved.cur_g; s->cur_b = saved.cur_b;
+    s->cur_opacity = saved.cur_opacity; s->cur_width = saved.cur_width;
+    s->cur_ndash = saved.cur_ndash;
+    memcpy(s->cur_dash, saved.cur_dash, sizeof(s->cur_dash));
 }
 
 static void draw_prim_2d(State2D* s, const Expr* p) {
@@ -340,14 +399,8 @@ static void draw_prim_2d(State2D* s, const Expr* p) {
         return;
     }
 
-    /* ----- Color directive (RGBColor / GrayLevel / Hue / CMYKColor) --- */
-    {
-        double r, g_c, b, a;
-        if (resolve_color_rgb(p, &r, &g_c, &b, &a)) {
-            s->cur_r = r; s->cur_g = g_c; s->cur_b = b;
-            return;
-        }
-    }
+    /* ----- Style directives: colour, Directive[...], Thickness, Dashing --- */
+    if (apply_style_2d(s, p)) return;
 
     /* ----- Opacity[n] — update fill opacity ----------------------- */
     if (head_is(p, SYM_Opacity) && p->data.function.arg_count >= 1) {
@@ -380,7 +433,9 @@ static void draw_prim_2d(State2D* s, const Expr* p) {
         append_coord_array(s->buf, pts, 1);
         buf_cat(s->buf, ",\"line\":{\"color\":\"");
         buf_cat(s->buf, color_str);
-        buf_cat(s->buf, "\",\"width\":1.5},\"showlegend\":false}");
+        buf_cat(s->buf, "\",");
+        cat_line_style(s, s->buf);
+        buf_cat(s->buf, "},\"showlegend\":false}");
         return;
     }
 
@@ -504,6 +559,157 @@ static void draw_prim_2d(State2D* s, const Expr* p) {
  * Main converter
  * --------------------------------------------------------------------- */
 
+/* -----------------------------------------------------------------------
+ * Graphics option readers (PlotLabel, AxesLabel, PlotRange, Frame,
+ * ImageSize, AspectRatio, PlotStyle)
+ * --------------------------------------------------------------------- */
+
+/* The value of option `sym` among Graphics' trailing Rule/RuleDelayed
+ * arguments (last one wins), or NULL. */
+static const Expr* json_find_option(const Expr* g, const char* sym) {
+    const Expr* found = NULL;
+    for (size_t i = 1; i < g->data.function.arg_count; i++) {
+        const Expr* o = g->data.function.args[i];
+        if (!(head_is(o, SYM_Rule) || head_is(o, SYM_RuleDelayed))
+            || o->data.function.arg_count != 2) continue;
+        const Expr* l = o->data.function.args[0];
+        if (l->type == EXPR_SYMBOL && l->data.symbol.name == sym)
+            found = o->data.function.args[1];
+    }
+    return found;
+}
+
+static int is_sym(const Expr* e, const char* sym) {
+    return e && e->type == EXPR_SYMBOL && e->data.symbol.name == sym;
+}
+
+/* Append `s` as a JSON string literal (with quotes). */
+static void buf_cat_json_str(Buf* b, const char* s) {
+    buf_cat(b, "\"");
+    for (; *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        char t[8];
+        if (c == '"')       buf_cat(b, "\\\"");
+        else if (c == '\\') buf_cat(b, "\\\\");
+        else if (c == '\n') buf_cat(b, "\\n");
+        else if (c == '\t') buf_cat(b, "\\t");
+        else if (c < 0x20)  { snprintf(t, sizeof(t), "\\u%04x", c); buf_cat(b, t); }
+        else { t[0] = (char)c; t[1] = 0; buf_cat(b, t); }
+    }
+    buf_cat(b, "\"");
+}
+
+/* Label text of a PlotLabel/AxesLabel entry: a String verbatim, None/Null/
+ * Automatic => NULL (no label), anything else its InputForm. Caller frees
+ * the result with free(). */
+static char* label_text(const Expr* e) {
+    if (!e || is_sym(e, SYM_None) || is_sym(e, SYM_Automatic)) return NULL;
+    if (e->type == EXPR_SYMBOL && strcmp(e->data.symbol.name, "Null") == 0) return NULL;
+    if (e->type == EXPR_STRING) {
+        size_t n = strlen(e->data.string);
+        char* r = malloc(n + 1);
+        if (r) memcpy(r, e->data.string, n + 1);
+        return r;
+    }
+    return expr_to_string((Expr*)e);
+}
+
+/* Parse a {lo, hi} pair of real numbers. */
+static int range_pair(const Expr* e, double* lo, double* hi) {
+    return head_is(e, SYM_List) && e->data.function.arg_count == 2
+        && expr_to_double(e->data.function.args[0], lo)
+        && expr_to_double(e->data.function.args[1], hi) && *lo < *hi;
+}
+
+/* PlotRange -> {ymin,ymax} | {{xmin,xmax},{ymin,ymax}} (Automatic/All and
+ * non-numeric entries leave that axis auto-ranged). */
+static void parse_plot_range(const Expr* pr, int* has_x, double* xr,
+                             int* has_y, double* yr) {
+    *has_x = *has_y = 0;
+    if (!head_is(pr, SYM_List) || pr->data.function.arg_count != 2) return;
+    const Expr* a0 = pr->data.function.args[0];
+    const Expr* a1 = pr->data.function.args[1];
+    if (head_is(a0, SYM_List) || head_is(a1, SYM_List)) {
+        *has_x = range_pair(a0, &xr[0], &xr[1]);
+        *has_y = range_pair(a1, &yr[0], &yr[1]);
+    } else {
+        *has_y = range_pair(pr, &yr[0], &yr[1]);
+    }
+}
+
+/* True unless the Frame value is False/None (any True entry in a per-edge
+ * spec counts). */
+static int frame_on(const Expr* f) {
+    if (!f) return 0;
+    if (is_sym(f, SYM_True)) return 1;
+    if (head_is(f, SYM_List)) {
+        for (size_t i = 0; i < f->data.function.arg_count; i++)
+            if (frame_on(f->data.function.args[i])) return 1;
+    }
+    return 0;
+}
+
+/* ImageSize -> pixel width/height (0 = unspecified). */
+static void parse_image_size(const Expr* v, double* w, double* h) {
+    *w = *h = 0;
+    if (!v) return;
+    double a, b;
+    if (v->type == EXPR_SYMBOL) {
+        const char* n = v->data.symbol.name;
+        if (n == SYM_Tiny) *w = 90; else if (n == SYM_Small) *w = 180;
+        else if (n == SYM_Medium) *w = 360; else if (n == SYM_Large) *w = 576;
+    } else if (expr_to_double(v, &a)) {
+        if (a > 0) *w = a;
+    } else if (head_is(v, SYM_List) && v->data.function.arg_count == 2) {
+        if (expr_to_double(v->data.function.args[0], &a) && a > 0) *w = a;
+        if (expr_to_double(v->data.function.args[1], &b) && b > 0) *h = b;
+    }
+}
+
+/* Aspect mode of the Graphics: 0 default (absent), 1 Automatic, 2 None,
+ * 3 Full, 4 numeric (ratio in *ratio). */
+enum { ASPECT_ABSENT = 0, ASPECT_AUTOMATIC, ASPECT_NONE, ASPECT_FULL, ASPECT_NUMERIC };
+static int parse_aspect(const Expr* g, double* ratio) {
+    const Expr* r = json_find_option(g, SYM_AspectRatio);
+    *ratio = 0;
+    if (!r) return ASPECT_ABSENT;
+    if (is_sym(r, SYM_Automatic)) return ASPECT_AUTOMATIC;
+    if (is_sym(r, SYM_None)) return ASPECT_NONE;
+    if (is_sym(r, SYM_Full)) return ASPECT_FULL;
+    if (expr_to_double(r, ratio) && *ratio > 0) return ASPECT_NUMERIC;
+    return ASPECT_ABSENT;
+}
+
+/* Append an axis object: `"xaxis":{...}`. `label` may be NULL. */
+static void cat_axis(Buf* b, const char* key, const char* label, int has_range,
+                     const double* range, int frame, int anchor) {
+    buf_cat(b, "\""); buf_cat(b, key); buf_cat(b, "\":{\"showgrid\":true,");
+    if (frame)
+        buf_cat(b, "\"zeroline\":false,\"showline\":true,\"mirror\":true,"
+                   "\"linecolor\":\"#444\",\"ticks\":\"outside\"");
+    else
+        buf_cat(b, "\"zeroline\":true,\"zerolinecolor\":\"#aaa\",\"zerolinewidth\":1");
+    if (has_range) {
+        buf_cat(b, ",\"range\":["); buf_catd(b, range[0]);
+        buf_cat(b, ","); buf_catd(b, range[1]); buf_cat(b, "]");
+    }
+    if (label) { buf_cat(b, ",\"title\":{\"text\":"); buf_cat_json_str(b, label); buf_cat(b, "}"); }
+    if (anchor) buf_cat(b, ",\"scaleanchor\":\"x\",\"scaleratio\":1");
+    buf_cat(b, "}");
+}
+
+/* Initial style of the plot's own primitives from PlotStyle (a single style,
+ * or a one-element list), mirroring render.c's apply_plot_style: with several
+ * styles each curve's own is already baked into the primitives. */
+static void apply_plot_style_option(State2D* st, const Expr* ps) {
+    if (!ps) return;
+    if (head_is(ps, SYM_List)) {
+        if (ps->data.function.arg_count != 1) return;
+        ps = ps->data.function.args[0];
+    }
+    apply_style_2d(st, ps);
+}
+
 char* graphics_to_plotly_json(const Expr* g) {
     if (!g || !head_is(g, SYM_Graphics) || g->data.function.arg_count < 1)
         return NULL;
@@ -533,7 +739,9 @@ char* graphics_to_plotly_json(const Expr* g) {
         .cur_r       = 0.2, .cur_g = 0.4, .cur_b = 0.8, /* Mathematica default blue */
         .cur_opacity = 0.3,
         .first_trace = 1,
+        .cur_width   = 1.5,
     };
+    apply_plot_style_option(&state, json_find_option(g, SYM_PlotStyle));
 
     buf_cat(&data_buf, "[");
     draw_prim_list_2d(&state, prim_list);
@@ -541,15 +749,21 @@ char* graphics_to_plotly_json(const Expr* g) {
     buf_cat(&anno_buf, "]");
 
     /* Build the layout object. */
+    char meta[128] = "";
     Buf layout;
     if (!buf_init(&layout, 1024)) { buf_free(&data_buf); buf_free(&anno_buf); return NULL; }
     if (diagram_mode) {
         /* Square, axis-free canvas with equal x/y scaling so a circular
-         * vertex layout stays circular. */
+         * vertex layout stays circular -- unless AspectRatio -> None asks
+         * for no constraint at all. */
+        double dratio;
+        int dasp = parse_aspect(g, &dratio);
         buf_cat(&layout,
             "{\"xaxis\":{\"visible\":false,\"showgrid\":false,\"zeroline\":false},"
-            "\"yaxis\":{\"visible\":false,\"showgrid\":false,\"zeroline\":false,"
-            "\"scaleanchor\":\"x\",\"scaleratio\":1},"
+            "\"yaxis\":{\"visible\":false,\"showgrid\":false,\"zeroline\":false");
+        if (dasp != ASPECT_NONE)
+            buf_cat(&layout, ",\"scaleanchor\":\"x\",\"scaleratio\":1");
+        buf_cat(&layout, "},"
             "\"margin\":{\"l\":20,\"r\":20,\"t\":20,\"b\":20},"
             "\"height\":400,\"showlegend\":false,"
             "\"plot_bgcolor\":\"#fff\",\"paper_bgcolor\":\"#fff\",");
@@ -557,19 +771,69 @@ char* graphics_to_plotly_json(const Expr* g) {
         buf_cat(&layout, anno_buf.buf);
         buf_cat(&layout, "}");
     } else {
-        buf_cat(&layout,
-            "{\"xaxis\":{\"showgrid\":true,\"zeroline\":true,"
-            "\"zerolinecolor\":\"#aaa\",\"zerolinewidth\":1},"
-            "\"yaxis\":{\"showgrid\":true,\"zeroline\":true,"
-            "\"zerolinecolor\":\"#aaa\",\"zerolinewidth\":1},"
-            "\"margin\":{\"l\":50,\"r\":20,\"t\":20,\"b\":50},"
-            "\"height\":350,"
-            "\"plot_bgcolor\":\"#fff\",\"paper_bgcolor\":\"#fff\"}");
+        double ratio, xr[2] = {0, 0}, yr[2] = {0, 0}, iw, ih;
+        int aspect = parse_aspect(g, &ratio);
+        int has_x, has_y;
+        const Expr* prv = json_find_option(g, SYM_PlotRange);
+        parse_plot_range(prv, &has_x, xr, &has_y, yr);
+        int frame = frame_on(json_find_option(g, SYM_Frame));
+        parse_image_size(json_find_option(g, SYM_ImageSize), &iw, &ih);
+
+        char* title = label_text(json_find_option(g, SYM_PlotLabel));
+        char* xlab = NULL; char* ylab = NULL;
+        const Expr* al = json_find_option(g, SYM_AxesLabel);
+        const Expr* fl = json_find_option(g, SYM_FrameLabel);
+        const Expr* lab = frame && fl && !is_sym(fl, SYM_None) ? fl : al;
+        if (head_is(lab, SYM_List) && lab->data.function.arg_count == 2) {
+            const Expr* l0 = lab->data.function.args[0];
+            const Expr* l1 = lab->data.function.args[1];
+            /* FrameLabel may be {{bottom,top},{left,right}}: take the first. */
+            if (head_is(l0, SYM_List) && l0->data.function.arg_count >= 1) l0 = l0->data.function.args[0];
+            if (head_is(l1, SYM_List) && l1->data.function.arg_count >= 1) l1 = l1->data.function.args[0];
+            xlab = label_text(l0); ylab = label_text(l1);
+        } else if (lab && !head_is(lab, SYM_List)) {
+            ylab = label_text(lab);     /* a single AxesLabel labels the y axis */
+        }
+
+        double height = 350;
+        if (ih > 0) height = ih;
+        else if (iw > 0 && aspect == ASPECT_NUMERIC) height = iw * ratio;
+        int tm = title ? 50 : 20, bm = xlab ? 65 : 50, lm = ylab ? 65 : 50;
+
+        buf_cat(&layout, "{");
+        cat_axis(&layout, "xaxis", xlab, has_x, xr, frame, 0);
+        buf_cat(&layout, ",");
+        /* Only Automatic locks equal x/y unit length; a numeric ratio, Full
+         * and None impose no scale lock. */
+        cat_axis(&layout, "yaxis", ylab, has_y, yr, frame, aspect == ASPECT_AUTOMATIC);
+        char t[160];
+        snprintf(t, sizeof(t), ",\"margin\":{\"l\":%d,\"r\":20,\"t\":%d,\"b\":%d},\"height\":%.0f",
+                 lm, tm, bm, height);
+        buf_cat(&layout, t);
+        if (iw > 0) { snprintf(t, sizeof(t), ",\"width\":%.0f", iw); buf_cat(&layout, t); }
+        if (title) {
+            buf_cat(&layout, ",\"title\":{\"text\":");
+            buf_cat_json_str(&layout, title);
+            buf_cat(&layout, "}");
+        }
+        buf_cat(&layout, ",\"plot_bgcolor\":\"#fff\",\"paper_bgcolor\":\"#fff\"}");
+
+        /* Additive "meta" block for front ends: the requested aspect. */
+        const char* amode = aspect == ASPECT_AUTOMATIC ? "automatic"
+            : aspect == ASPECT_NONE ? "none" : aspect == ASPECT_FULL ? "full"
+            : aspect == ASPECT_NUMERIC ? "ratio" : "default";
+        int mn = snprintf(meta, sizeof(meta), ",\"meta\":{\"aspect\":\"%s\"", amode);
+        if (aspect == ASPECT_NUMERIC)
+            mn += snprintf(meta + mn, sizeof(meta) - (size_t)mn, ",\"aspectratio\":%.6g", ratio);
+        if (frame)
+            mn += snprintf(meta + mn, sizeof(meta) - (size_t)mn, ",\"frame\":true");
+        snprintf(meta + mn, sizeof(meta) - (size_t)mn, "}");
+        free(title); free(xlab); free(ylab);
     }
 
     /* Assemble the final JSON object. */
     Buf out;
-    if (!buf_init(&out, data_buf.len + layout.len + 64)) {
+    if (!buf_init(&out, data_buf.len + layout.len + 256)) {
         buf_free(&data_buf); buf_free(&anno_buf); buf_free(&layout);
         return NULL;
     }
@@ -577,6 +841,7 @@ char* graphics_to_plotly_json(const Expr* g) {
     buf_cat(&out, data_buf.buf);
     buf_cat(&out, ",\"layout\":");
     buf_cat(&out, layout.buf);
+    buf_cat(&out, meta);
     buf_cat(&out, "}");
 
     buf_free(&data_buf);
@@ -809,7 +1074,10 @@ char* graphics3d_to_plotly_json(const Expr* g) {
     buf_cat(&data_buf, "]");
 
     /* 3D layout: scene with equal-ish axis ranges, no legend, tight margins. */
-    const char* layout =
+    char* title3 = label_text(json_find_option(g, SYM_PlotLabel));
+    Buf lay3;
+    if (!buf_init(&lay3, 512)) { buf_free(&data_buf); free(title3); return NULL; }
+    buf_cat(&lay3,
         "{\"scene\":{"
           "\"xaxis\":{\"showgrid\":true,\"zeroline\":false},"
           "\"yaxis\":{\"showgrid\":true,\"zeroline\":false},"
@@ -819,11 +1087,19 @@ char* graphics3d_to_plotly_json(const Expr* g) {
         "\"margin\":{\"l\":0,\"r\":0,\"t\":20,\"b\":0},"
         "\"height\":420,"
         "\"showlegend\":false,"
-        "\"paper_bgcolor\":\"#fff\"}";
+        "\"paper_bgcolor\":\"#fff\"");
+    if (title3) {
+        buf_cat(&lay3, ",\"title\":{\"text\":");
+        buf_cat_json_str(&lay3, title3);
+        buf_cat(&lay3, "}");
+    }
+    buf_cat(&lay3, "}");
+    free(title3);
+    const char* layout = lay3.buf;
 
     Buf out;
     if (!buf_init(&out, data_buf.len + 1024)) {
-        buf_free(&data_buf);
+        buf_free(&data_buf); buf_free(&lay3);
         return NULL;
     }
     buf_cat(&out, "{\"data\":");
@@ -833,5 +1109,6 @@ char* graphics3d_to_plotly_json(const Expr* g) {
     buf_cat(&out, "}");
 
     buf_free(&data_buf);
+    buf_free(&lay3);
     return out.buf;
 }

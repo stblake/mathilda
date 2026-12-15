@@ -679,6 +679,17 @@
       Plotly.react(node, spec.data ?? [spec], { ...(spec.layout ?? {}), ...layoutOverride }, {
         responsive: true, displayModeBar: true,
       });
+      // A numeric AspectRatio (kernel `meta.aspect === "ratio"`) cannot be enforced by Plotly itself:
+      // follow the container width, unless the kernel already fixed a height (ImageSize).
+      const ratio = spec.meta?.aspect === 'ratio' ? Number(spec.meta?.aspectratio) : NaN;
+      if (Number.isFinite(ratio) && ratio > 0 && spec.layout?.height === undefined) {
+        const fit = () => {
+          const w = node.clientWidth;
+          if (w > 0) Plotly.relayout(node, { height: Math.max(150, Math.min(900, Math.round(w * ratio))) });
+        };
+        fit();
+        if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fit).observe(node);
+      }
     });
   }
 

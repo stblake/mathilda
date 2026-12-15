@@ -133,6 +133,18 @@ static Expr* fit_list(Expr** elems, size_t n) {
     return l;
 }
 
+static bool fit_to_double(const Expr* e, double* out);
+/* Exact non-rational constants (Pi, E, Sqrt[2], Log[3], ...): reduce via the
+ * machine-precision N.  Succeeds only if the result is a single machine real,
+ * so genuinely symbolic or complex input is rejected (caller stays symbolic). */
+static bool fit_exact_to_double(const Expr* e, double* out) {
+    Expr* r = numericalize(e, numeric_machine_spec());
+    bool ok = false;
+    if (r && r->type == EXPR_REAL) { *out = r->data.real; ok = true; }
+    if (r) expr_free(r);
+    return ok;
+}
+
 /* Numeric atom -> double.  Handles Integer, Real, BigInt, MPFR and
  * Rational[n,d].  Returns false for anything non-numeric. */
 static bool fit_to_double(const Expr* e, double* out) {
@@ -153,7 +165,9 @@ static bool fit_to_double(const Expr* e, double* out) {
                     return true;
                 }
             }
-            return false;
+            return fit_exact_to_double(e, out);
+        case EXPR_SYMBOL:
+            return fit_exact_to_double(e, out);
         default: return false;
     }
 }

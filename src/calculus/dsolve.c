@@ -25,6 +25,7 @@
 #include "../arithmetic.h"
 #include "../message.h"         /* nested sub-solves run as a muted probe region */
 #include "../common.h"          /* head_is */
+#include "../parse.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -527,6 +528,37 @@ Expr* builtin_dsolve(Expr* res) {
     DSolveMethod method = P.method ? ds_method_from_string(P.method) : DS_AUTOMATIC;
     if (method == DS_INVALID)              { dsolve_problem_free(&P); return NULL; }
     if (ds_fail_seen(heq, hv, (int)method)) { dsolve_problem_free(&P); return NULL; }
+
+    /* A scalar first-order ODE with DECIMAL coefficients (Riccati/Bernoulli
+     * y' == 0.39 y + 1.19 y^2) sends the symbolic methods through inexact
+     * integrals and solves that do not terminate.  Solve the Rationalize'd
+     * (exact) equation and numericise the answer instead -- the same result the
+     * exact-rational input gives.  Declines (falls through to the ordinary
+     * cascade) when rationalising leaves a literal inexact or the exact solve
+     * returns nothing. */
+    if (!P.is_pde && P.nfun == 1 && P.max_order[0] == 1 && method == DS_AUTOMATIC
+        && dsolve_has_inexact(res->data.function.args[0])) {
+        Expr* ex0 = eval_and_free(ds_call1("Rationalize", expr_copy(res->data.function.args[0])));
+        if (!dsolve_has_inexact(ex0)) {
+            size_t argc = res->data.function.arg_count;
+            Expr** a = mth_xmalloc(argc * sizeof(Expr*));
+            a[0] = ex0;
+            for (size_t i = 1; i < argc; i++) a[i] = expr_copy(res->data.function.args[i]);
+            Expr* call = expr_new_function(expr_copy(res->data.function.head), a, argc);
+            free(a);
+            Expr* r = builtin_dsolve(call);
+            expr_free(call);
+            if (r && head_is(r, SYM_List)) {
+                r = eval_and_free(ds_call1("N", r));
+                Expr* fold = parse_expression(
+                    "Power[bb_Real, uu_] /; bb == 2.718281828459045 :> E^uu");
+                if (fold) r = eval_and_free(ds_call2("ReplaceAll", r, fold));
+                dsolve_problem_free(&P);
+                return r;
+            }
+            if (r) expr_free(r);
+        } else expr_free(ex0);
+    }
 
     /* A NESTED DSolve is a method's speculative sub-solve (a reduction recursing on
      * the reduced equation, a stage-2 quadrature, ...): its result may be discarded,

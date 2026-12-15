@@ -25,10 +25,13 @@
  */
 #include <stdlib.h>
 #include <stdbool.h>
+#include <math.h>
 
 #include "expr.h"
 #include "eval.h"
 #include "numeric.h"
+#include "parse.h"
+#include "numarray.h"
 #include "sym_names.h"
 #include "common.h"
 #include "dist.h"
@@ -152,14 +155,77 @@ static FdKind fd_read(const Expr* d, Expr** p0, Expr** p1) {
     return FD_NONE;
 }
 
+/* +1 / -1 for Infinity / -Infinity (also DirectedInfinity[+-1]), else 0. */
+static int fd_inf_sign(const Expr* e) {
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == SYM_Infinity ? 1 : 0;
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return 0;
+    const char* h = e->data.function.head->data.symbol.name;
+    if (h == SYM_DirectedInfinity && e->data.function.arg_count == 1) {
+        const Expr* a = e->data.function.args[0];
+        if (a->type == EXPR_INTEGER && (a->data.integer == 1 || a->data.integer == -1))
+            return (int)a->data.integer;
+    }
+    if (h == SYM_Times && e->data.function.arg_count == 2 &&
+        e->data.function.args[0]->type == EXPR_INTEGER && e->data.function.args[0]->data.integer == -1 &&
+        fd_inf_sign(e->data.function.args[1]) == 1) return -1;
+    return 0;
+}
+
+/* True iff e holds an MPFR (arbitrary-precision) number anywhere. */
+static bool fd_has_mpfr(const Expr* e) {
+#ifdef USE_MPFR
+    if (e->type == EXPR_MPFR) return true;
+#endif
+    if (e->type != EXPR_FUNCTION) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (fd_has_mpfr(e->data.function.args[i])) return true;
+    return false;
+}
+
 /* The unevaluated formula for one scalar point x (consumed). */
+static Expr* mk_apply(Expr* f, Expr** a, size_t n) { return expr_new_function(f, a, n); }
+
 static Expr* fd_point(MlDistProp prop, FdKind k, const Expr* p0, const Expr* p1, Expr* x) {
+    /* The tails: PDF[d, +-Infinity] = 0, CDF[d, Infinity] = 1, CDF[d, -Infinity] = 0. */
+    int isg = prop == ML_PROP_QUANTILE ? 0 : fd_inf_sign(x);
+    if (isg) {
+        expr_free(x);
+        return expr_new_integer(prop == ML_PROP_CDF && isg > 0 ? 1 : 0);
+    }
     if (k == FD_EXPONENTIAL) {
         Expr* l = expr_copy((Expr*)p0);
         /* Quantile: -Log[1 - q]/lambda (q = 1 gives Infinity) */
-        if (prop == ML_PROP_QUANTILE)
+        if (prop == ML_PROP_QUANTILE) {
+            /* machine q and lambda: -Log1p[-q]/lambda, so a tiny q (1.*^-20) keeps its digits
+             * instead of rounding 1 - q to 1 */
+            double qd, ld, im = 0.0;
+            if (expr_is_numeric_quantity(x) && expr_is_numeric_quantity(l) &&
+                (common_has_machine_real(x) || common_has_machine_real(l)) && !fd_has_mpfr(x) && !fd_has_mpfr(l) &&
+                na_read_scalar(x, &qd, &im) && im == 0.0 && na_read_scalar(l, &ld, &im) && im == 0.0 &&
+                qd >= 0.0 && qd < 1.0 && ld > 0.0) {
+                expr_free(x); expr_free(l);
+                return expr_new_real(-log1p(-qd) / ld);
+            }
+            /* arbitrary precision: -Log[1 - q] cancels the leading digits of a small q, so
+             * run it at precision + guard digits and round back */
+            if (expr_is_numeric_quantity(x) && expr_is_numeric_quantity(l) && fd_has_mpfr(x) &&
+                !common_has_machine_real(x) && !common_has_machine_real(l) &&
+                na_read_scalar(x, &qd, &im) && im == 0.0 && qd > 0.0 && qd < 1.0) {
+                CommonInexactInfo cx = common_scan_inexact(x), cl = common_scan_inexact(l);
+                long bits = cx.min_bits;
+                if (cl.has_inexact && cl.min_bits < bits) bits = cl.min_bits;
+                long od = (long)((double)bits * 0.30102999566398120);
+                long dg = od + (long)ceil(-log10(qd)) + 15;
+                Expr* f = parse_expression("Function[{q, l, dg, od}, SetPrecision[-Log[1 - "
+                                           "SetPrecision[q, dg]]/SetPrecision[l, dg], od]]");
+                if (f) {
+                    Expr* a4[4] = { x, l, expr_new_integer(dg), expr_new_integer(od) };
+                    return mk_apply(f, a4, 4);
+                }
+            }
             return mk3(SYM_Times, expr_new_integer(-1),
                        mk1(SYM_Log, sub(expr_new_integer(1), x)), inv(l));
+        }
         /* PDF: lambda E^(-lambda x); CDF: 1 - E^(-lambda x); both for x >= 0 */
         Expr* ex = mk2(SYM_Power, expr_new_symbol(SYM_E),
                        mk3(SYM_Times, expr_new_integer(-1), expr_copy(l), expr_copy(x)));
@@ -278,6 +344,12 @@ static Expr* fd_box(MlDistProp prop, const Expr* box, const Expr* x) {
 }
 
 Expr* ml_dist_closed_form(MlDistProp prop, const Expr* dist, const Expr* x) {
+    if (dist && dist->type == EXPR_FUNCTION && dist->data.function.head->type == EXPR_SYMBOL) {
+        const char* dh = dist->data.function.head->data.symbol.name;
+        if (dh == SYM_BinomialDistribution || dh == SYM_PoissonDistribution ||
+            dh == SYM_ChiSquareDistribution)
+            return ml_dist_extra(prop, dist, x);
+    }
     Expr *p0 = NULL, *p1 = NULL;
     FdKind k = fd_read(dist, &p0, &p1);
     if (k == FD_NONE) return NULL;

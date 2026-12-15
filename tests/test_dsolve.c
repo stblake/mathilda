@@ -3967,6 +3967,53 @@ static void t_curvature_generic_branch(void) {
                "y, x]}, Length[s] == 1 && PossibleZeroQ[(y[x] /. s[[1]]) - (2 - Sqrt[4 - x^2])]]");
 }
 
+/* #171: a DECIMAL characteristic polynomial.  The root of lam^2 + 1.3066666666666666
+ * leaves a 2.2e-16 residual, which the exact zero test calls nonzero, so every root
+ * had multiplicity 0 and LinearConstantCoefficients dropped its basis (the cascade
+ * then returned a Bessel form singular at t = 0 and the IVP came back {}). */
+static void t_decimal_constcoeff_roots(void) {
+    check_true("Module[{s = DSolve[{y''[t] + 1.3066666666666666 y[t] == 0, y[0] == 0.4, "
+               "y'[0] == 0.3}, y[t], t]}, Length[s] == 1 && FreeQ[s, BesselJ] && "
+               "Abs[(y[t] /. s[[1]] /. t -> 0.7) - (0.4 Cos[1.1430952132988164 0.7] + "
+               "0.2624453295839119 Sin[1.1430952132988164 0.7])] < 10^-9]");
+    check_true("Module[{s = DSolve[y''[t] + 1.3 y[t] == 0, y[t], t]}, Length[s] == 1 && "
+               "FreeQ[s, BesselJ] && !FreeQ[s, Cos]]");
+    check_true("Module[{s = DSolve[y''[t] - 1.3 y[t] == 0, y[t], t]}, Length[s] == 1 && "
+               "FreeQ[s, BesselJ]]");
+    check_true("Module[{s = DSolve[y''[t] + 0.3 y'[t] + 1.7 y[t] == 0, y[t], t]}, "
+               "Length[s] == 1 && FreeQ[s, BesselJ]]");
+}
+
+/* Decimal resonance, decimal linear systems (constants C[k]; a Jordan block at a
+ * double eigenvalue that numerics computes as 2 +- 1e-8) and decimal Riccati: the
+ * solutions are checked by residual at a point, not by printed form. */
+static void t_decimal_resonance_and_systems(void) {
+    check_true("Module[{s = DSolve[y''[x] + 1.8 y'[x] - 0.88 y[x] == Exp[0.4 x], y[x], x], f}, "
+               "f = y[x] /. s[[1]]; Length[s] == 1 && "
+               "Abs[(D[f,{x,2}] + 1.8 D[f,x] - 0.88 f - Exp[0.4 x]) /. {C[1]->0.7, C[2]->-1.3, x->0.9}] < 10^-9 && "
+               "Abs[(f /. {C[1]->0, C[2]->0, x->1.}) - 0.0295858 E^0.4 8.] < 10^-3]");
+    check_true("Module[{s = DSolve[y''[x] + 0.2 y'[x] + 0.01 y[x] == Exp[-0.1 x], y[x], x], f}, "
+               "f = y[x] /. s[[1]]; Abs[(D[f,{x,2}] + 0.2 D[f,x] + 0.01 f - Exp[-0.1 x]) /. "
+               "{C[1]->0.7, C[2]->-1.3, x->0.9}] < 10^-9]");
+    check_true("Module[{s = DSolve[y''[x] - 0.4 y'[x] + 0.04 y[x] == Exp[0.2 x], y[x], x], f}, "
+               "f = y[x] /. s[[1]]; Abs[(D[f,{x,2}] - 0.4 D[f,x] + 0.04 f - Exp[0.2 x]) /. "
+               "{C[1]->0.7, C[2]->-1.3, x->0.9}] < 10^-9]");
+    check_true("Module[{s = DSolve[y'''[x] - 3.79 y'[x] + 2.31 y[x] == Exp[1.5 x], y[x], x], f}, "
+               "f = y[x] /. s[[1]]; Abs[(D[f,{x,3}] - 3.79 D[f,x] + 2.31 f - Exp[1.5 x]) /. "
+               "{C[1]->0.7, C[2]->-1.3, C[3]->0.4, x->0.9}] < 10^-9]");
+    check_true("Module[{s = DSolve[{x'[t] == 2.0 x[t] + y[t], y'[t] == 2.0 y[t]}, {x[t], y[t]}, t], "
+               "xs, ys}, xs = x[t] /. s[[1]]; ys = y[t] /. s[[1]]; FreeQ[s, sysK] && !FreeQ[s, C[2]] && "
+               "Abs[(D[xs, t] - 2.0 xs - ys) /. {C[1]->0.7, C[2]->0.2, t->0.3}] < 10^-9]");
+    check_true("Module[{s = DSolve[{x'[t] == 1.5 x[t] + y[t], y'[t] == 0.5 y[t]}, {x[t], y[t]}, t]}, "
+               "FreeQ[s, sysK] && !FreeQ[s, C[2]]]");
+    check_true("Module[{s = DSolve[{x'[t] == 3.0 x[t] - y[t], y'[t] == x[t] + y[t], x[0] == 1, y[0] == 2}, "
+               "{x[t], y[t]}, t]}, Abs[(x[t] /. s[[1]] /. t -> 0.5) - E^1. (1 - 0.5)] < 10^-6 && "
+               "Abs[(y[t] /. s[[1]] /. t -> 0.5) - E^1. (2 - 0.5)] < 10^-6]");
+    check_true("Module[{s = DSolve[y'[x] == 0.39 y[x] + 1.19 y[x]^2, y[x], x], f}, "
+               "f = y[x] /. s[[1]]; Length[s] == 1 && Abs[(D[f,x] - 0.39 f - 1.19 f^2) /. "
+               "{C[1]->0.7, x->0.9}] < 10^-9]");
+}
+
 /* The exact third-order ODE: no messages, and a combined held integrand. */
 static void t_nasser_exact_inert_tidy(void) {
     check_true("Module[{ode = Sin[x] y[x] - 2 Cos[x] y'[x] - Sin[x] y''[x] + y'''[x] == Log[x], s}, "
@@ -4373,6 +4420,8 @@ int main(void) {
     TEST(t_undetcoeff_residual_expand);
     TEST(t_list_equations_thread);
     TEST(t_curvature_generic_branch);
+    TEST(t_decimal_constcoeff_roots);
+    TEST(t_decimal_resonance_and_systems);
 
     printf("\nAll DSolve tests passed.\n");
     return 0;

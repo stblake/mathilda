@@ -35,6 +35,12 @@ bool gamma_machine_complex(double are, double aim, double* ore, double* oim);
  * on overflow, and below DBL_MIN (the caller's MPFR route keeps the exponent). */
 bool gamma_upper_machine(double ar, double ai, double zr, double zi, double* rr, double* ri);
 
+/* Regularized difference Q(a, z0) - Q(a, z1) = P(a, z1) - P(a, z0) for real a > 0 and
+ * 0 <= z0, z1 <= Infinity, without the cancellation of subtracting two near-1 (or two
+ * huge) incomplete gammas: the lower series / Legendre fraction, whichever is the
+ * accurate tail.  False when out of range or a route declines (caller falls back). */
+bool gamma_reg_diff_machine(double a, double z0, double z1, double* out);
+
 void gamma_init(void);
 
 #endif /* GAMMA_H */

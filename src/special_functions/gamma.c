@@ -1130,6 +1130,57 @@ bool gamma_upper_machine(double ar, double ai, double zr, double zi, double* rr,
     return true;
 }
 
+/* x^a e^-x / Gamma(a) for real a > 0, x > 0 (the regularized prefactor): Gamma(a) as a
+ * double up to a = 170, the log-gamma form beyond.  False when the result is not a
+ * normal double (the caller declines to the MPFR route, which keeps the exponent). */
+static bool gr_pref(double a, double x, double* out) {
+    double p;
+    if (a <= 170.0 && gu_pref(a, x, &p)) {
+        double g = tgamma(a);
+        if (isfinite(g) && g > 0.0) {
+            *out = p / g;
+            return isfinite(*out) && *out >= DBL_MIN;
+        }
+    }
+    sdd y = sdd_sub(sdd_mul_d(sdd_log(sdd_from(x)), a), sdd_from(x));
+    double e = y.hi + y.lo - lgamma(a);
+    if (!(e > -707.0) || !(e < 709.0)) return false;
+    *out = exp(e);
+    return isfinite(*out) && *out >= DBL_MIN;
+}
+
+/* Regularized P(a, x) and Q(a, x) = 1 - P, real a > 0, 0 <= x <= Infinity, each as
+ * accurate (relatively) as its size allows: the positive-term lower series below
+ * a + 1 (P directly), Legendre's fraction above (Q directly), the other by
+ * complement. False when a route declines. */
+static bool gr_pq(double a, double x, double* P, double* Q) {
+    if (x == 0.0) { *P = 0.0; *Q = 1.0; return true; }
+    if (isinf(x)) { *P = 1.0; *Q = 0.0; return true; }
+    double pref, h;
+    if (!gr_pref(a, x, &pref)) return false;
+    if (x < a + 1.0) {
+        if (!gu_series(a, x, &h)) return false;
+        *P = pref * h; *Q = 1.0 - *P;
+    } else {
+        if (!gu_cf(a, x, &h)) return false;
+        *Q = pref * h; *P = 1.0 - *Q;
+    }
+    return true;
+}
+
+bool gamma_reg_diff_machine(double a, double z0, double z1, double* out) {
+    if (!(a > 0.0) || !isfinite(a) || !(z0 >= 0.0) || !(z1 >= 0.0) || isnan(z0) || isnan(z1))
+        return false;
+    double sign = 1.0, P0, Q0, P1, Q1;
+    if (z0 > z1) { double t = z0; z0 = z1; z1 = t; sign = -1.0; }
+    if (z0 == z1) { *out = 0.0; return true; }
+    if (!gr_pq(a, z0, &P0, &Q0) || !gr_pq(a, z1, &P1, &Q1)) return false;
+    double v = (z0 >= a + 1.0) ? Q0 - Q1 : P1 - P0;     /* Q(z0) - Q(z1) = P(z1) - P(z0) */
+    if (!isfinite(v)) return false;
+    *out = sign * v;
+    return true;
+}
+
 /* A machine-number leaf or a Complex of two (re, im in v), with whether any
  * part is inexact and whether it was a Complex.  An MPFR part is not machine. */
 static bool gamma_machine_parts(const Expr* e, double v[2], bool* inexact, bool* cplx) {
@@ -1354,6 +1405,27 @@ static Expr* gamma_two_arg(Expr* a, Expr* z) {
 /* ------------------------------------------------------------------ */
 
 static Expr* gamma_three_arg(Expr* a, Expr* z0, Expr* z1) {
+    /* Machine real a > 0 and 0 <= z0, z1: Gamma(a) times the regularized difference,
+     * with no cancellation of two huge Gamma(a, z)s (Gamma[50, 0, 5.] is 1.3*10^31,
+     * not a difference of 6*10^62's). */
+    {
+        double av[2] = { 0.0, 0.0 }, v0[2] = { 0.0, 0.0 }, v1[2] = { 0.0, 0.0 };
+        bool ia = false, i0 = false, i1 = false, ca = false, c0 = false, c1 = false;
+        bool inf1 = gamma_is_symbol(z1, "Infinity");
+        if (gamma_machine_parts(a, av, &ia, &ca) && !ca &&
+            gamma_machine_parts(z0, v0, &i0, &c0) && !c0 &&
+            (inf1 || (gamma_machine_parts(z1, v1, &i1, &c1) && !c1)) &&
+            (ia || i0 || i1)) {
+            double r, g = tgamma(av[0]);
+            if (inf1) v1[0] = INFINITY;
+            if (av[0] > 0.0 && av[0] <= 170.0 && isfinite(g) &&
+                gamma_reg_diff_machine(av[0], v0[0], v1[0], &r)) {
+                double val = r * g;
+                if (isfinite(val) && (val >= DBL_MIN || val <= -DBL_MIN || val == 0.0))
+                    return expr_new_real(val);
+            }
+        }
+    }
     Expr* g0 = expr_new_function(expr_new_symbol(SYM_Gamma),
                                  (Expr*[]){ expr_copy(a), expr_copy(z0) }, 2);
     Expr* g1 = expr_new_function(expr_new_symbol(SYM_Gamma),

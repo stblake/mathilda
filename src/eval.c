@@ -1260,6 +1260,22 @@ void eval_init(void) {
     expr_free(sym);
     expr_free(val);
 
+    /* $IterationLimit: read-only view of the evaluator's fixed-point cap
+     * (MAX_ITERATIONS, a compile-time constant). Assignment is not honoured. */
+    {
+        Expr* isym = expr_new_symbol("$IterationLimit");
+        Expr* ival = expr_new_integer(MAX_ITERATIONS);
+        symtab_add_own_value("$IterationLimit", isym, ival);
+        expr_free(isym);
+        expr_free(ival);
+        symtab_set_docstring("$IterationLimit",
+            "$IterationLimit\n"
+            "\tgives the maximum number of times an expression is re-evaluated\n"
+            "\tbefore a $IterationLimit::itlim message is issued (4096).\n"
+            "\n"
+            "The value is fixed; assigning to it does not change the limit.");
+    }
+
     symtab_set_docstring("$RecursionLimit",
         "$RecursionLimit\n"
         "\tgives the maximum length of the evaluation stack -- the maximum\n"

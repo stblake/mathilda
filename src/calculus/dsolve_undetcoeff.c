@@ -213,8 +213,34 @@ static Expr* uc_particular(const Expr* T, Expr** a, int n, const char* xvar) {
     Expr* cosfac = has_trig ? ds_call1("Cos", ds_call2(SYM_Times, expr_copy(beta), expr_new_symbol(xvar))) : NULL;
     Expr* sinfac = has_trig ? ds_call1("Sin", ds_call2(SYM_Times, expr_copy(beta), expr_new_symbol(xvar))) : NULL;
 
+    /* With inexact data the resonance shift cannot be found by trying s = 0, 1, ...:
+     * at a root that holds only up to rounding the s = 0 linear system is
+     * numerically singular, not inconsistent, and Solve returns noise (a 9e15
+     * coefficient).  Start at the tolerance-aware multiplicity of alpha + I beta
+     * in the characteristic polynomial instead (exact data keeps s = 0). */
+    int s0 = 0;
+    {
+        bool inex = dsolve_has_inexact(T);
+        for (int k = 0; k <= n && !inex; k++) inex = dsolve_has_inexact(a[k]);
+        if (inex) {
+            const char* lam = intern_symbol("DSolve`ucm");
+            Expr** ch = mth_xmalloc((size_t)(n + 1) * sizeof(Expr*));
+            for (int k = 0; k <= n; k++)
+                ch[k] = ds_call2(SYM_Times, expr_copy(a[k]),
+                            expr_new_function(expr_new_symbol(SYM_Power),
+                                (Expr*[]){ expr_new_symbol(lam), expr_new_integer(k) }, 2));
+            Expr* cp = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), ch, (size_t)(n + 1)));
+            free(ch);
+            Expr* root = eval_and_free(ds_call2(SYM_Plus, expr_copy(alpha),
+                             ds_call2(SYM_Times, expr_new_symbol(SYM_I), expr_copy(beta))));
+            s0 = dsolve_root_multiplicity(cp, lam, root, n);
+            if (s0 > n) s0 = n;
+            expr_free(cp); expr_free(root);
+        }
+    }
+
     Expr* yp = NULL;
-    for (int s = 0; s <= n && !yp; s++) {
+    for (int s = s0; s <= n && !yp; s++) {
         Expr** vars = NULL; size_t nv = 0;
         Expr* pa = uc_poly(uca, (int)d, xvar, &vars, &nv);
         Expr* trig_combo;

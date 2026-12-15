@@ -112,12 +112,36 @@ static bool is_neg_infinity(const Expr* a) {
 
 /* ---- assumption-aware predicate proving --------------------------------- */
 
-/* True iff Refine[pred, as] proves `pred` to the symbol True.  Consumes pred. */
+/* N[e] as a finite machine real; false if not a concrete real. */
+static bool num_double(const Expr* e, double* out);
+
+/* Numeric decision of `l < r` (want_less) / `l > r` for a constant comparison
+ * whose sides are real numbers once N'd.  Refine cannot order transcendental
+ * constants such as a ProductLog root against an endpoint; here the sign of the
+ * difference is accepted only when it clears a 1e-9 relative margin, far above
+ * machine round-off, so a near-tie stays undecided (and the caller declines). */
+static bool numeric_order_true(const Expr* pred) {
+    if (!pred || pred->type != EXPR_FUNCTION || pred->data.function.arg_count != 2) return false;
+    bool less = head_name_is(pred, "Less"), greater = head_name_is(pred, "Greater");
+    if (!less && !greater) return false;
+    double l, r;
+    if (!num_double(pred->data.function.args[0], &l) ||
+        !num_double(pred->data.function.args[1], &r)) return false;
+    double d = l - r;
+    if (!(fabs(d) > 1e-9 * (fabs(l) + fabs(r) + 1e-3))) return false;
+    return less ? d < 0.0 : d > 0.0;
+}
+
+/* True iff Refine[pred, as] proves `pred` to the symbol True, or (for a
+ * constant Less / Greater) the difference of its sides has a margin-certified
+ * numeric sign.  Consumes pred. */
 static bool refine_true(Expr* pred, const Expr* as) {
-    Expr* call = as ? mk_fn2("Refine", pred, cp(as)) : mk_fn1("Refine", pred);
+    Expr* call = as ? mk_fn2("Refine", cp(pred), cp(as)) : mk_fn1("Refine", cp(pred));
     Expr* r = eval_take(call);
     bool t = sym_is(r, "True");
     if (r) expr_free(r);
+    if (!t) t = numeric_order_true(pred);
+    expr_free(pred);
     return t;
 }
 
@@ -399,13 +423,170 @@ static Expr* resolve_at(const Expr* e, const Expr* x, const Expr* m,
 static void solve_roots_piecewise(const Expr* g, const Expr* x, const Expr* a,
                                   const Expr* b, BPSet* s);
 
+
+static void solve_roots_closed(const Expr* g, const Expr* x, const Expr* a,
+                               const Expr* b, BPSet* s);
+
+/* ---- Lambert-W branches and numeric root audit -------------------------- */
+
+/* Replace every one-argument ProductLog[z] in `e` by ProductLog[-1, z]
+ * (returns a fresh copy; NULL when `e` holds none). */
+static Expr* lambert_other_branch(const Expr* e, bool* found) {
+    if (!e || e->type != EXPR_FUNCTION) return cp(e);
+    size_t n = e->data.function.arg_count;
+    if (head_name_is(e, "ProductLog") && n == 1) {
+        *found = true;
+        return mk_fn2("ProductLog", expr_new_integer(-1),
+                      lambert_other_branch(e->data.function.args[0], found));
+    }
+    Expr** args = malloc((n ? n : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) args[i] = lambert_other_branch(e->data.function.args[i], found);
+    Expr* out = expr_new_function(lambert_other_branch(e->data.function.head, found), args, n);
+    free(args);
+    return out;
+}
+
+/* g(t) as a machine real at x = t (false when not a finite real there). */
+static bool eval_real_at(const Expr* g, const Expr* x, double t, double* out) {
+    Expr* tv = expr_new_real(t);
+    Expr* v = subst(g, x, tv);
+    expr_free(tv);
+    bool ok = false;
+    if (v) {
+        Expr* nv = eval_take(mk_fn1("N", v));
+        if (nv) {
+            if (nv->type == EXPR_REAL) { *out = nv->data.real; ok = isfinite(*out); }
+            else if (nv->type == EXPR_INTEGER) { *out = (double)nv->data.integer; ok = true; }
+            expr_free(nv);
+        }
+    }
+    return ok;
+}
+
+/* Solve returns only the principal Lambert branch of an equation such as
+ * E^x == x + 2 (x -> -2 - ProductLog[-1/E^2]) and warns that other solutions
+ * may exist.  The real equation a^x == p x + q has a second real root on the
+ * W[-1] branch.  When `root` holds ProductLog, add the W[-1] spelling to `s`
+ * provided it is numerically a real root of g (|g| tiny), so a spurious
+ * (complex or non-root) branch is never taken. */
+static void add_lambert_branch(const Expr* root, const Expr* g, const Expr* x, BPSet* s) {
+    bool found = false;
+    Expr* alt = lambert_other_branch(root, &found);
+    if (!found) { if (alt) expr_free(alt); return; }
+    Expr* altv = eval_take(alt);
+    double r, gv;
+    if (altv && num_double(altv, &r) && eval_real_at(g, x, r, &gv) &&
+        fabs(gv) <= 1e-8 * (1.0 + fabs(r)))
+        bp_add(s, altv);
+    else if (altv) expr_free(altv);
+}
+
+/* Is g built only from operations whose real roots Solve reports completely --
+ * rational functions and radicals of x (a Power whose exponent is free of x)?
+ * Anything else (x inside Exp, Log, trigonometric, a symbolic exponent...) has
+ * roots Solve may only partly return. */
+static bool root_set_trusted(const Expr* g, const Expr* x) {
+    if (!g || g->type != EXPR_FUNCTION) return true;
+    const char* h = g->data.function.head->type == EXPR_SYMBOL
+                      ? g->data.function.head->data.symbol.name : "";
+    size_t n = g->data.function.arg_count;
+    if (h == SYM_Plus || h == SYM_Times || head_name_is(g, "Rational") ||
+        head_name_is(g, "Complex")) {
+        for (size_t i = 0; i < n; i++)
+            if (!root_set_trusted(g->data.function.args[i], x)) return false;
+        return true;
+    }
+    if (h == SYM_Power && n == 2) {
+        if (contains_symbol(g->data.function.args[1], x)) return false;
+        return root_set_trusted(g->data.function.args[0], x);
+    }
+    return !contains_symbol(g, x);
+}
+
+#define ROOT_AUDIT_GRID 400
+
+/* Audit the real roots `loc` found for g == 0 on [a, b]: scan g on a fine grid
+ * and require every sign change to bracket a known root.  A sign change that
+ * brackets none, and bisects to a genuine zero of g (not a pole or jump), is a
+ * real root Solve missed -- the branches on its two sides would otherwise be
+ * decided by one test point and the integral silently take the wrong sign
+ * (Integrate[Abs[Exp[x] - x - 2], {x, 0, 3}] was 8.59; its roots are the two
+ * Lambert branches, 1.146 only on W[-1]).  Marks s incomplete in that case.
+ * Applies only to a finite numeric [a, b] and a transcendental g; a root pair
+ * closer than (b - a)/400 can still slip through the grid. */
+static void audit_roots(const Expr* g, const Expr* x, const Expr* a, const Expr* b,
+                        const BPSet* loc, BPSet* s) {
+    double da, db;
+    if (root_set_trusted(g, x) || !num_double(a, &da) || !num_double(b, &db) || !(da < db))
+        return;
+    double* rv = malloc(((size_t)loc->n + 1) * sizeof(double));
+    int nr = 0;
+    for (int i = 0; i < loc->n; i++) {
+        double r;
+        if (num_double(loc->pts[i], &r)) rv[nr++] = r;
+    }
+    double tprev = 0.0, vprev = 0.0;
+    bool have_prev = false;
+    for (int i = 0; i <= ROOT_AUDIT_GRID && !s->incomplete; i++) {
+        double t = da + (db - da) * ((double)i / ROOT_AUDIT_GRID);
+        double v;
+        if (!eval_real_at(g, x, t, &v)) { have_prev = false; continue; }
+        if (v == 0.0) { have_prev = false; continue; }  /* a root at a grid point */
+        if (have_prev && ((v < 0.0) != (vprev < 0.0))) {
+            double lo = tprev, hi = t, flo = vprev;
+            double tol = 1e-8 * (1.0 + fabs(lo) + fabs(hi));
+            bool matched = false;
+            for (int k = 0; k < nr; k++)
+                if (rv[k] >= lo - tol && rv[k] <= hi + tol) { matched = true; break; }
+            if (!matched) {
+                double mid = 0.5 * (lo + hi), fm = 0.0;
+                bool ok = true;
+                for (int it = 0; it < 80 && ok; it++) {
+                    mid = 0.5 * (lo + hi);
+                    if (!eval_real_at(g, x, mid, &fm)) { ok = false; break; }
+                    if (fm == 0.0) break;
+                    if ((fm < 0.0) == (flo < 0.0)) { lo = mid; flo = fm; } else hi = mid;
+                }
+                /* a genuine root, not a pole / jump: |g| collapses at the cut */
+                if (ok && fabs(fm) <= 1e-6 * (1.0 + fabs(v) + fabs(vprev)))
+                    s->incomplete = true;
+            }
+        }
+        tprev = t; vprev = v; have_prev = true;
+    }
+    free(rv);
+}
+
+/* Real roots of g == 0 in x inside [a, b], appended to s: the closed-form
+ * solutions (solve_roots_closed), the second Lambert branch of a ProductLog
+ * root, and a numeric audit that flags a root Solve did not return. */
+static void solve_roots(const Expr* g, const Expr* x, const Expr* a,
+                        const Expr* b, BPSet* s) {
+    if (has_branch_head(g, x)) { solve_roots_piecewise(g, x, a, b, s); return; }
+    BPSet loc; bp_init(&loc);
+    /* carry the periodic-family state through the local set: the period of a
+     * family seen here (and earlier) is what the half-line geometric-series
+     * path (periodic_exponential_halfline) needs from the caller's set */
+    loc.has_period = s->has_period; loc.period = s->period;
+    loc.period_exact = s->period_exact ? cp(s->period_exact) : NULL;
+    solve_roots_closed(g, x, a, b, &loc);
+    s->has_period = loc.has_period; s->period = loc.period;
+    if (s->period_exact) expr_free(s->period_exact);
+    s->period_exact = loc.period_exact; loc.period_exact = NULL;
+    if (loc.incomplete) s->incomplete = true;
+    if (!loc.incomplete) audit_roots(g, x, a, b, &loc, s);
+    for (int i = 0; i < loc.n; i++) { bp_add(s, loc.pts[i]); loc.pts[i] = NULL; }
+    loc.n = 0;
+    bp_free(&loc);
+}
+
 /* Real roots of g == 0 in x, appended to s.  Complex roots and roots that still
  * mention x are skipped; a periodic ConditionalExpression family is expanded to
  * its concrete members inside (a, b) via enum_periodic_root.  A g that itself
  * holds a branch head (the Abs[x] - 1 of Abs[Abs[x] - 1]) is solved piece by
  * piece (solve_roots_piecewise): Solve has no rule for an equation in Abs. */
-static void solve_roots(const Expr* g, const Expr* x, const Expr* a,
-                        const Expr* b, BPSet* s) {
+static void solve_roots_closed(const Expr* g, const Expr* x, const Expr* a,
+                               const Expr* b, BPSet* s) {
     if (has_branch_head(g, x)) { solve_roots_piecewise(g, x, a, b, s); return; }
     Expr* eq  = mk_fn2("Equal", cp(g), expr_new_integer(0));
     /* Quiet: Solve is an internal probe here; its Solve::ifun note on a
@@ -436,8 +617,10 @@ static void solve_roots(const Expr* g, const Expr* x, const Expr* a,
                 if (contains_symbol(root, x)) { s->incomplete = true; continue; }
                 Expr* rf = NULL;
                 int st = root_real_status(root, &rf);
-                if (st == 1) bp_add(s, rf);
-                else if (st < 0) s->incomplete = true;   /* realness undecided */
+                if (st == 1) {
+                    add_lambert_branch(rf, g, x, s);
+                    bp_add(s, rf);
+                } else if (st < 0) s->incomplete = true;   /* realness undecided */
                 /* st == 0: provably not real, no breakpoint */
             }
         }

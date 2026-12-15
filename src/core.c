@@ -60,6 +60,7 @@
 #include "kroneckerdelta.h"
 #include "inverf.h"
 #include "inverfc.h"
+#include "invgammareg.h"
 #include "loggamma.h"
 #include "polygamma.h"
 #include "harmonicnumber.h"
@@ -1117,6 +1118,7 @@ void core_init(void) {
     kroneckerdelta_init();
     inverf_init();
     inverfc_init();
+    invgammareg_init();
     loggamma_init();
     polygamma_init();
     harmonicnumber_init();

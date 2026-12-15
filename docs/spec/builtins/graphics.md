@@ -73,7 +73,7 @@ color directives) with 3-coordinate `{x,y,z}` points instead of 2-coordinate
 | `RegionFunction` | `Plot`, `ParametricPlot`, `Plot3D`, `ParametricPlot3D`, `DensityPlot`, `ContourPlot`, `VectorPlot`, `StreamPlot` |
 | `Filling` / `FillingStyle` | `Plot`, `ListPlot` |
 | `ScalingFunctions` | `Plot`, `ListPlot`, `DensityPlot`, `ContourPlot`, `VectorPlot`, `StreamPlot` |
-| `AspectRatio` | all 2D plotters (default `1/GoldenRatio` for Plot/ListPlot, `1` for field plots) |
+| `AspectRatio` | all 2D plotters (default `1/GoldenRatio` for Plot/ListPlot, `Automatic` -- equal x/y unit length -- for ParametricPlot/PolarPlot, `1` for field plots) |
 | `Axes` / `AxesLabel` / `AxesStyle` | all plotters (pass-through) |
 | `Frame` / `FrameLabel` / `FrameStyle` | all plotters (pass-through) |
 | `GridLines` / `GridLinesStyle` | all plotters (pass-through) |
@@ -788,6 +788,28 @@ In[1]:= Show[Graphics[{Point[{0,0}]}], Axes -> True]
 Out[1]= -Graphics-
 ```
 
+## Notebook plot JSON (Plotly)
+
+`Graphics[...]` and `Graphics3D[...]` results are sent to the notebook as
+`{"data": [...], "layout": {...}, "meta": {...}}` (Plotly). The schema is
+additive: existing keys are unchanged. Option mapping (2D):
+
+| Option | JSON |
+|---|---|
+| `PlotLabel` | `layout.title.text` (also 3D) |
+| `AxesLabel -> {x, y}` | `layout.xaxis.title.text`, `layout.yaxis.title.text`; a single label titles y. With `Frame -> True`, `FrameLabel` takes precedence |
+| `PlotRange -> {ymin, ymax}` / `{{xmin, xmax}, {ymin, ymax}}` | `layout.yaxis.range` / `layout.xaxis.range`; `All`, `Automatic` and non-numeric entries leave the axis auto-ranged |
+| `Frame -> True` (or any `True` edge) | axes get `showline`, `mirror`, `ticks: "outside"`, the zero line is dropped, and `meta.frame = true` |
+| `ImageSize -> w` / `{w, h}` / `Small` etc. | `layout.width`, `layout.height` (height `w * AspectRatio` for a numeric ratio, else 350) |
+| `AspectRatio` | `Automatic`: `layout.yaxis.scaleanchor = "x"`, `scaleratio = 1`. A number, `Full`, `None` or absent: no scale lock. `meta.aspect` is `"automatic" \| "none" \| "full" \| "ratio" \| "default"`, plus `meta.aspectratio` for a number |
+| `PlotStyle` | trace `line.color` per curve (named colors, `RGBColor`, `GrayLevel`, `Hue`, `CMYKColor`, `Directive[...]`); a single style also colors uncolored primitives (`ListPlot`) |
+| `Thickness` / `AbsoluteThickness` / `Thick` / `Thin` | trace `line.width` (px; relative sizes use a nominal 500 px plot) |
+| `Dashing` / `Dashed` / `Dotted` / `DotDashed` | trace `line.dash` as a `"a,b,..."` px pattern |
+
+Styles set inside a `List` do not leak out of it. `AspectRatio -> None` is
+passed through by `Plot`, `ParametricPlot` and `ListPlot` (it used to be
+rewritten to `Automatic`).
+
 ## Plot
 A range spec is checked as the reference does: `{x, 0, 1, 0.5}` is `Plot::pllim`
 (not of the form `{x, xmin, xmax}`), a non-numeric bound `Plot::plln`, equal
@@ -1012,12 +1034,12 @@ Samples and displays a parametric planar curve or filled region.
   All` overlays the grid lines.  The fill is **solid** by default; use
   `PlotStyle -> {color, Opacity[a]}` to get a transparent region.
 
-`HoldAll`, `Protected`. Options: see **Feature summary** above.
+`HoldAll`, `Protected`. Options: see **Feature summary** above. The default `AspectRatio` is `Automatic`, so one unit along x is as long as one unit along y (an ellipse stays an ellipse); an explicit `AspectRatio` is honoured.
 
 ```mathematica
 (* --- One-iterator: curves --- *)
 In[1]:= ParametricPlot[{Cos[t], Sin[t]}, {t, 0, 2 Pi}]
-Out[1]= -Graphics-  (* unit circle, AspectRatio -> 1 *)
+Out[1]= -Graphics-  (* unit circle, AspectRatio -> Automatic *)
 
 In[2]:= ParametricPlot[{Sin[2 t], Sin[3 t]}, {t, 0, 2 Pi}]
 Out[2]= -Graphics-  (* Lissajous figure *)
@@ -1050,7 +1072,7 @@ Out[9]= -Graphics-  (* with grid lines overlaid *)
 ```
 
 ## PolarPlot
-`Options[PolarPlot]` lists its defaults (`PlotPoints -> 75`, `AspectRatio -> 1`,
+`Options[PolarPlot]` lists its defaults (`PlotPoints -> 75`, `AspectRatio -> Automatic`,
 `PolarAxes -> False`, ...). A sample at a singular point (`1/t` at `t = 0`) is
 excluded without a message.
 
@@ -1062,7 +1084,7 @@ to Cartesian `{r*Cos[theta], r*Sin[theta]}` and sampling adaptively.  Returns a
 - `PolarPlot[{r1, r2, ...}, {theta, tmin, tmax}]` — multiple curves in
   distinct palette colours.
 
-`HoldAll`, `Protected`. Negative `r` values plot in the opposite direction. Default `AspectRatio -> 1`. Options: same as `ParametricPlot`; see **Feature summary** above. `PolarAxes -> True` is accepted but polar grid overlay is not yet rendered.
+`HoldAll`, `Protected`. Negative `r` values plot in the opposite direction. Default `AspectRatio -> Automatic` (equal unit length on x and y). Options: same as `ParametricPlot`; see **Feature summary** above. `PolarAxes -> True` is accepted but polar grid overlay is not yet rendered.
 
 ```mathematica
 In[1]:= PolarPlot[1, {t, 0, 2Pi}]

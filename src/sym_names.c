@@ -1325,6 +1325,9 @@ const char* SYM_TimesBy = NULL;
 const char* SYM_TrueQ = NULL;
 const char* SYM_UniformDistribution = NULL;
 const char* SYM_ExponentialDistribution = NULL;
+const char* SYM_BinomialDistribution = NULL;
+const char* SYM_PoissonDistribution = NULL;
+const char* SYM_ChiSquareDistribution = NULL;
 const char* SYM_UpperCaseQ = NULL;
 
 void sym_names_init(void) {
@@ -2651,6 +2654,9 @@ void sym_names_init(void) {
     SYM_TrueQ                      = intern_symbol("TrueQ");
     SYM_UniformDistribution        = intern_symbol("UniformDistribution");
     SYM_ExponentialDistribution    = intern_symbol("ExponentialDistribution");
+    SYM_BinomialDistribution       = intern_symbol("BinomialDistribution");
+    SYM_PoissonDistribution        = intern_symbol("PoissonDistribution");
+    SYM_ChiSquareDistribution      = intern_symbol("ChiSquareDistribution");
     SYM_UpperCaseQ                 = intern_symbol("UpperCaseQ");
     /* Algebraic-curves package (src/alg_curves/). */
     SYM_AlgebraicCurve                 = intern_symbol("AlgebraicCurve");

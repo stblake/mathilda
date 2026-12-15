@@ -3550,6 +3550,11 @@ Out[10]= {0.0, 0.0, 0.0}
 
 ## Fit
 
+Exact non-rational numeric data and coordinates (`Pi`, `E`, `Sqrt[2]`, `Log[3]`,
+...) are reduced with machine `N` before fitting, so
+`Fit[{{1, Log[2]}, {2, Log[3]}, {3, Log[7]}}, {1, x}, x]` gives machine reals
+(#180). Data that is symbolic or complex still takes the old paths.
+
 A basis function that does not reduce to a number at the data points (one in
 a variable that is not among `vars`) is `Fit::fitm`, and the call stays
 unevaluated, instead of a symbolic "fit" full of `Conjugate`.
@@ -3876,6 +3881,16 @@ Gives a list of the eigenvectors of a square matrix.
   `-k` or `UpTo[k]` (or an option): a Real, a symbol or a matrix is
   `Eigenvectors::seqs` and stays unevaluated, instead of being ignored.
 - `Eigenvectors[m, UpTo[k]]`: up to `k` eigenvectors.
+- **Defective inexact matrices.** For a repeated eigenvalue whose independent
+  eigenvectors are fewer than its multiplicity, the missing vectors are zero
+  vectors placed after the true ones of that eigenvalue, as for exact input:
+  `Eigenvectors[{{2., 1.}, {0., 2.}}]` is `{{1., 0.}, {0., 0.}}` (was the
+  vector twice, up to sign and rounding). Machine-precision results are
+  post-processed (`src/linalg/eigen_defect.c`): eigenvalues within `1e-4` of the
+  matrix scale form a cluster of `m`, and a vector whose component outside the
+  span of the earlier ones is below `10 eps^(1/m)` is dependent. Applies to
+  `Eigenvectors` and `Eigensystem` alike (real and complex, every Method);
+  arbitrary-precision kernels do their own test.
 
 **Features**:
 - `Protected`.
@@ -3941,6 +3956,9 @@ Out[5]= True
 ## Eigensystem
 - **Argument and option checks.** Calls are checked against the declared arity and `Options[Eigensystem]` before the C code runs (see `src/arity.h`): an unknown option is `Eigensystem::optx` ("Unknown option Foo in ..."), a non-option beyond the positional arguments is `Eigensystem::nonopt`, and a list of option rules is read as the rules themselves.
 Gives the eigenvalues and the matching eigenvectors of a square matrix.
+- A defective inexact matrix pads the missing eigenvectors with zero vectors,
+  exactly as `Eigenvectors` does (`Eigensystem[{{2., 1.}, {0., 2.}}]` is
+  `{{2., 2.}, {{1., 0.}, {0., 0.}}}`).
 - `Eigensystem[m]` — `{Eigenvalues[m], Eigenvectors[m]}`, sorted by decreasing
   absolute value.
 - `Eigensystem[m, k]` — the first `k` (`k < 0`: the last `|k|`); also

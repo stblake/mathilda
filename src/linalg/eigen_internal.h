@@ -76,6 +76,21 @@ bool        eigen_parse_args(Expr* res, EigenOpts* opts);
 bool        eigen_extract_matrix_pair(Expr* arg, Expr** m_out, Expr** a_out,
                                        int64_t* n_out);
 bool        eigen_matrix_is_inexact(Expr* m);
+/* Replace numerically dependent eigenvectors of a repeated (defective)
+ * machine-precision eigenvalue by zero vectors, in place; see eigen_defect.c.
+ * `vals`/`vecs` are the computed List of eigenvalues / List of eigenvectors in
+ * the same order.  Returns true when anything changed. */
+/* The array core of the above: eigenvalues (lr, li) and the row-major n x n
+ * eigenvector matrix (row k = vector of value k; vi NULL for real vectors),
+ * in sorted order.  Dependent rows are zeroed and moved to the end of their
+ * eigenvalue group, in place; `absA` is the row-major n x n matrix of entry
+ * magnitudes |A| (NULL when unavailable) and `scale` a fallback matrix scale.
+ * Returns the number of rows zeroed. */
+size_t      eigen_defect_zero_rows(size_t n, const double* lr, const double* li,
+                                    double* vr, double* vi, const double* absA,
+                                    double scale);
+bool        eigen_zero_dependent_vectors(const Expr* m, const Expr* a_or_null,
+                                          Expr* vals, Expr* vecs);
 Expr*       eigen_chop(Expr* val);
 void        eigen_sort_by_abs_desc(Expr** vals, size_t n);
 Expr**      eigen_null_space(Expr* M, int n, size_t* count_out);

@@ -272,7 +272,8 @@ static bool split_options(Expr* res, PlotSampleOpts* sopts,
              * reduce to a positive real falls back to Automatic. */
             have_aspect = true;
             if (rhs->type == EXPR_SYMBOL
-                && (rhs->data.symbol.name == SYM_Automatic || rhs->data.symbol.name == SYM_Full)) {
+                && (rhs->data.symbol.name == SYM_Automatic || rhs->data.symbol.name == SYM_Full
+                    || rhs->data.symbol.name == SYM_None)) {
                 passthrough[n++] = expr_copy(arg);
             } else {
                 double v;

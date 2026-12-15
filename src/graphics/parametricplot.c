@@ -403,7 +403,8 @@ static bool split_options_param(Expr* res, size_t opts_start, long default_plot_
         } else if (name == SYM_AspectRatio) {
             have_aspect = true;
             if (rhs->type == EXPR_SYMBOL
-                && (rhs->data.symbol.name == SYM_Automatic || rhs->data.symbol.name == SYM_Full)) {
+                && (rhs->data.symbol.name == SYM_Automatic || rhs->data.symbol.name == SYM_Full
+                    || rhs->data.symbol.name == SYM_None)) {
                 pass[n++] = expr_copy(arg);
             } else {
                 double v;
@@ -430,7 +431,9 @@ static bool split_options_param(Expr* res, size_t opts_start, long default_plot_
         pass[n++] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
     }
     if (!have_aspect) {
-        Expr* a[2] = { expr_new_symbol(SYM_AspectRatio), expr_new_real(1.0) };
+        /* Automatic (true geometry: equal unit lengths on x and y), as in
+         * the reference; the renderer shapes the window from the data extent. */
+        Expr* a[2] = { expr_new_symbol(SYM_AspectRatio), expr_new_symbol(SYM_Automatic) };
         pass[n++] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
     }
     if (!have_style) {

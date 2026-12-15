@@ -9,6 +9,8 @@
 #include "assoc.h"
 #include "ndreduce.h"
 #include "linkedlist.h" /* LLReader */
+#include "dist.h"       /* ml_dist_property: distribution moments */
+#include "common.h"     /* head_is */
 #include <math.h>
 #include <stdlib.h>
 
@@ -18,6 +20,18 @@ Expr* builtin_standard_deviation(Expr* res) {
 
     /* StandardDeviation[assoc] uses the association's values. */
     if (is_association(data)) { Expr* r = assoc_apply_over_values(res); if (r) return r; }
+
+    /* StandardDeviation of a distribution: Sqrt[Variance[dist]]. Must precede the data
+     * paths, or an approximate parameter (NormalDistribution[1, 2.]) is read as data. */
+    if (data->type == EXPR_FUNCTION && !head_is(data, SYM_List)) {
+        Expr* v = ml_dist_property(ML_PROP_VARIANCE, data, NULL);
+        if (v) {
+            Expr* sq = expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ v, make_rational(1, 2) }, 2);
+            Expr* out = evaluate(sq);
+            expr_free(sq);
+            return out;
+        }
+    }
 
     /* NDArray fast path (see ndreduce.c). */
     if (ndred_call_has_ndarray(res)) return ndred_std(res);

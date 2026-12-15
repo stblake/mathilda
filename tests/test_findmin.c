@@ -499,6 +499,23 @@ static void test_two_start_searches(void) {
     check_true("Abs[(x /. Last[FindMaximum[-x Cos[x], {x, 5, 8}]]) - 9.5293344054] < 1.*^-4");
 }
 
+static void test_arbprec_start_and_assigned_vars(void) {
+    /* {x, N[1, 30]}: the start is a value, not a second (indexed) variable. */
+    check_true("Length[Last[FindMinimum[(x - 3/2)^2 + 1, {x, N[1, 30]}]]] == 1");
+    check_true("Length[Last[FindMaximum[1 - (x - 3/2)^2, {x, N[1, 30]}]]] == 1");
+    check_true("Length[Last[FindMinimum[(x - 3/2)^2 + 1, {x, 1}, WorkingPrecision -> 30]]] == 1");
+    check_true("Last[FindMinimum[(x - 3/2)^2 + 1, {x, N[1]}]][[1, 1]] === x");
+    /* A global value on the variable must not leak into the answer rules. */
+    check_true("Block[{x = 5}, FindRoot[x^2 - 2, {x, 1}]][[1, 1]] === x");
+    check_true("Block[{x = 5}, FindMinimum[(x - 1)^2 + 3, {x, 0}]][[2, 1, 1]] === x");
+    check_true("Block[{x = 5}, FindMaximum[3 - (x - 1)^2, {x, 0}]][[2, 1, 1]] === x");
+    check_true("Block[{x = 5, y = 7}, FindRoot[{x^2 + y^2 - 2, x - y}, {{x, 1}, {y, 1}}]][[All, 1]] === {x, y}");
+    /* NSolve with an assigned variable: ::ivar, stays unevaluated (not {}). */
+    check_true("Block[{x = 5}, Head[NSolve[x^2 == 2, x]]] === NSolve");
+    /* $IterationLimit reads back the evaluator's limit. */
+    check_true("$IterationLimit === 4096");
+}
+
 static void test_start_values_evaluated(void) {
     /* HoldAll keeps the variable, but the starting value must evaluate: in a
      * Table the held spec is {x, s} with s bound by the iterator, which used
@@ -795,6 +812,7 @@ int main(void) {
     /* 14. Regressions (2026-09-28) */
     TEST(test_two_start_searches);
     TEST(test_start_values_evaluated);
+    TEST(test_arbprec_start_and_assigned_vars);
     TEST(test_option_values_evaluated);
     TEST(test_constraint_list_form);
     TEST(test_mpfr_bracket_domain_edge);

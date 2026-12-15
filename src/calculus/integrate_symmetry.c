@@ -27,6 +27,7 @@
 #include "sym_names.h"
 #include "integrate_newton_leibniz.h"   /* integrate_idiv_defer_begin */
 #include "integrate_converge.h"         /* the shared convergence certificate */
+#include "core.h"                       /* tc_register_unwind_counter */
 #include "arithmetic.h"                 /* arith_warnings_mute_push/pop */
 
 #include <string.h>
@@ -159,8 +160,20 @@ static bool interval_is_symmetric(const Expr* a, const Expr* b, bool* infinite) 
  * a PV whole-line integral must take its half as a principal value too, e.g.
  * Integrate[Cos[x]/(x^2-a^2), {x,-Inf,Inf}, PV] = 2 PV Integrate[..., {x,0,Inf}]
  * (the interior pole at x=a would otherwise make the ordinary half diverge). */
+/* Nesting depth of half_integral.  Each level re-enters the whole Integrate
+ * cascade, whose symmetry stage may reduce the half again: a periodic even f
+ * of period T goes [0, T] -> [-T/2, T/2] -> [0, T/2] -> ..., and an integrand
+ * with every period (a Sin^2 + Cos^2 in disguise) never stops -- the descent
+ * ran until $RecursionLimit and aborted.  A genuine reduction needs two or
+ * three levels (full period -> half period -> quarter period of the
+ * Fourier-type integrands); deeper than that declines.  Registered as an
+ * unwind counter so an abort cannot leave it raised. */
+#define SYM_MAX_HALF_DEPTH 3
+static int g_sym_half_depth = 0;
+
 static Expr* half_integral(const Expr* f, const Expr* x, const Expr* c,
                            const Expr* assumptions, bool principal_value) {
+    if (g_sym_half_depth >= SYM_MAX_HALF_DEPTH) return NULL;
     Expr* spec = expr_new_function(
         expr_new_symbol(SYM_List),
         (Expr*[]){ cp(x), expr_new_integer(0), cp(c) }, 3);
@@ -178,7 +191,9 @@ static Expr* half_integral(const Expr* f, const Expr* x, const Expr* c,
      * that follows (Newton-Leibniz names the user's {-Infinity, Infinity}), so
      * the half's own idiv -- naming {0, Infinity} -- is held and dropped. */
     bool saved = integrate_idiv_defer_begin();
+    g_sym_half_depth++;
     Expr* r = eval_take(call);
+    g_sym_half_depth--;
     (void)integrate_idiv_defer_end(saved);
     return r;
 }
@@ -365,6 +380,7 @@ Expr* builtin_integrate_symmetry(Expr* res) {
 }
 
 void integrate_symmetry_init(void) {
+    tc_register_unwind_counter(&g_sym_half_depth);
     symtab_add_builtin("Integrate`Symmetry", builtin_integrate_symmetry);
     symtab_get_def("Integrate`Symmetry")->attributes |=
         ATTR_PROTECTED;
