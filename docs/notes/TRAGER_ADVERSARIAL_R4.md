@@ -1,0 +1,459 @@
+# Trager integrator: adversarial review, round 4 (findings R4-A01 ... R4-E07)
+
+Reviewed at v0.7282 (main 19e1d1cbc, rebuilt at HEAD), 2026-12-15, macOS, shared machine
+(load 3-10, five reviewers in parallel), so times are indicative; ratios were measured back to back.
+Five independent reviewers, one area each:
+
+| reviewer | area | probes |
+|---|---|---|
+| A | soundness of NonElementary certificates (constructed-elementary integrands) | ~250 |
+| B | wrong antiderivatives: function field vs principal-branch radicals | ~150 |
+| C | completeness inside and outside the claimed class; cascade; cost cliffs | ~110 |
+| D | code-level audit of verdict-producing logic, caches, C kernels | ~80 |
+| E | answer form and performance vs FriCAS, sibling methods, minimal forms | ~150 |
+
+Every probe ran as its own `./Mathilda -file` process under `timeout` with a 6 GB RSS
+watchdog. Antiderivatives were checked independently of PossibleZeroQ: |D[F, x] - f| at
+5-14 complex points (all quadrants, both lips of the negative axis, both sides of branch
+points) at 40-60 digits; definite integrals against NIntegrate at 20-30 digits; real
+continuity on grids. Elementarity was by construction (f = D[g], g elementary), so a
+NonElementary verdict on those inputs would be provably false. FriCAS 1.3.6 was the second
+opinion. The headline reproducers (D01, B01, C01, C03, E04, A01) were re-run independently
+by the coordinator before this report was written.
+
+Raw probes and outputs: the session scratchpad `r4/{A,B,C,D,E}/` (not kept in the repo).
+
+Severity order: wrong answer > false certificate > crash/internal failure/hang > decline where
+decidable (inside the claim) > discontinuity > bloat > perf.
+
+---
+
+## Verdict
+
+**No wrong antiderivative and no false NonElementary certificate in ~740 adversarial probes.**
+The soundness design holds up under attack:
+- every presentation pass re-verifies its output (D audited each: presentReal, tidyCoefficients,
+  rootConstantsRadical, complexStretchForm, logDerivativeRecombine, ldPresent, presentCurveAnswer,
+  constRadicalTidy);
+- the Lagrange (h cl = 0) and Hasse-Weil guards turn every wrong class number into an internal
+  error, which D01 below demonstrates end to end;
+- the two-prime order logic, the Weil-bound loops and the weak Popov absence certificate are
+  exact as read;
+- an outer TimeConstrained/MemoryConstrained propagates through the inner budgets and is never
+  taken for a verdict;
+- the final PossibleZeroQ check caught the one real branch mis-model (B01) and turned it into an
+  internal failure rather than a wrong answer.
+
+**The completeness claim (TRAGER_PLAN.md "The claim") does not hold yet.** Inside the claimed class
+there are internal failures (A01, D02, D03), an internal failure that depends on what was integrated
+earlier in the session (D01), hangs (A02, A03, C01, C03), and declines where the engine already
+has the deciding route (C02, C04, C05, B02). Most of them come from one structural cause:
+**the radical engine's certificate routes and its fallbacks work over Q only, while the general-curve
+engine has constant-aware versions of the same routes.** The second cause is that the radical route
+**integrates each component a_i y^i separately** (E01, E02), which costs both time and answer size.
+
+---
+
+## Findings
+
+### Crash / internal failure / hang (inside the claimed class)
+
+#### R4-D01. The class-number memo is keyed by the unreduced curve, so the result depends on what ran before in the session
+```
+Integrate[1/Sqrt[x^3 + 1], x, Method -> "Trager"];             (* loads the package *)
+F = y^2 - x^5 - Sqrt[2] x - 1;
+Trager`TragerIntegrateCurve[1/((x - 2) y), {F, y}, x]          (* over Q(Sqrt[2]) *)
+Trager`TragerIntegrateCurve[2^(1/4) x/((x - 3) y), {F, y}, x]  (* over Q(2^(1/4)) *)
+```
+- The second integral alone: `{"not elementary", "... orders modulo 7 and 31 disagree"}`.
+- After the first: `{"failed", "internal: generalTorsionLagrange"}` (reproduced by the coordinator).
+- Hang variant: `1/((x^2 - 2^(1/4)) y)` takes 1.5 s alone, but over 500 s after `1/((x - 3) y)`.
+
+**Cause.** `generalClassNumberMemo[g, y, z, p, genus, f]` (TorsionGeneral.m:335) is
+session-global, and its key g still carries literal constants. `gfMod` maps Sqrt[2] through
+`gfConstImage`, which depends on `tragerExtension[]`: under Q(Sqrt[2]) it is a root of t^2 - 2,
+and under Q(2^(1/4)) it is r^2. The two reductions are twists with different class numbers. At
+p = 7 the cached h = 81, and the true h is 33. Measured for g = Y^2 - Z - Sqrt[2] Z^5 - Z^6:
+
+| p | first field: h | second field: h |
+|---|---|---|
+| 23 | Q(√2): 428 | Q(√2,√3): 576 |
+| 89 | Q(√2,√5): 9033 | Q(√2,i): 8340 |
+
+**Fix.** Key the memo on the reduced curve `gfMod[g, p]`, or add {constant field, image of each
+constant mod p} to the key. `generalRationalModel` and `generalTuitmanBound` are keyed the same
+way. Add a session-order test that runs both integrals in both orders. The Lagrange guard is what
+kept this from being a false verdict: keep it.
+
+#### R4-A01. Curves that split over a constant field into components of degree 1 in y: the "invariant" site is reachable
+- `TragerIntegrateCurve[1/(x (y+1)), {Expand[(y + x^2 - 1)^3 - 2 x^3], y}, x]` gives
+  `internal: ConjugateComponentsLinear` after 24 s (reproduced by the coordinator).
+- `TragerIntegrateCurve[1/(x y), {-1 - x - x^2 + 2x^3 + x^5 - x^6 + y + 4xy - x^4 y - 2y^2 - 3xy^2 + y^3, y}, x]`:
+  the components are lines over the field of t^3 - t - 1. The same internal failure, 25 s.
+- `TragerIntegrateCurve[1/(x (y+1)), {y^3 - 2 x^3, y}, x]` and `{(y-1)^3 - 2x^3, y}` with
+  1/(x y): over 200 s. The radical spelling `1/(x ((2x^3)^(1/3) + 1))` takes 0.007 s.
+
+The integrand is rational on each component. The comment at GeneralPipeline.m:1160 declares the
+None branch dead, on the grounds that "the interpolation in gamma(x, y) is exact". The pattern
+across the reproducers: the integrand's pole is at the point where all the conjugate lines meet.
+There gamma(x, y) (for example y/x) is 0/0, so fewer than d records are built. The same curves
+with the pole elsewhere pass.
+
+**Direction.** For components of degree 1 in y, integrate r(x) once over Q(c) and map c -> gamma,
+rather than building one record per root and interpolating.
+
+#### R4-D02. Curves irreducible over Q(constants) but reducible over Qbar, with constants in the equation
+Each of these is elementary by construction: on each component y = c Sqrt[x^3 + 1].
+
+| input | result |
+|---|---|
+| `TragerIntegrateCurve[1/(x y), {y^4 - 3 Sqrt[2] (x^3+1)^2, y}, x]` | internal `GeneralConstantFieldNotFound` |
+| `{y^6 - Sqrt[2] (x^3+1)^3, y}` | internal `ConstantOutsideResidueField` |
+| `{y^4 - I (x^3+1)^2, y}` | decline `integralBasis` |
+
+Controls: `{y^4 - 2 (x^3+1)^2, y}` (over Q) and `{y^2 - Sqrt[2] (x^3+1), y}` are answered correctly.
+
+**Cause.** `generalConstantField` / `integrateGeneralCurveK0` (GeneralPipeline.m:1060-1154) call
+`FactorList[Fxy, Extension -> gens1]` with the new constant only, not with the curve's own
+constants. Add these curves to tests/test_trager_completeness.c.
+
+#### R4-D03. `FieldOfRootToNumberField` on the curve entry when the residue field is large
+`TragerIntegrateCurve[1/((x - 3^(1/3)) y), {y^2 - x^5 - Sqrt[2] x - 1, y}, x]` gives an internal
+failure in 1.3 s; with `2 Sqrt[5]` the same failure takes 51-81 s. The radical spelling of the same
+integrand is decided (NonElementary).
+
+**Cause.** In `fieldOfRoot` (Residues.m:427-438), ToNumberField gives up on the absolute degree,
+and `primitiveFieldByNorm` returns None. Take the `primitiveFieldByNormK0` path over constNF.
+
+Related, perf only: `1/((x - Sqrt[3] - I) y)` on the same curve exceeds 150 s, while its neighbours
+take 1-30 s (R4-D04).
+
+#### R4-C01. The trace certificate is switched off when the integrand has an algebraic constant, and the Q-basis fallback does not finish
+- `Integrate[1/((x^3 - x - Sqrt[2]) Sqrt[x^3 + 1]), x, Method -> "Trager"]` is still running at
+  120 s (coordinator: still running at 60 s). Over Q it takes 0.07 s. The general engine certifies
+  the same curve in 0.41 s: `TragerIntegrateCurve[1/((x^3 - x - Sqrt[2]) y), {y^2 - x^3 - 1, y}, x]`.
+- The same with I or 2^(1/3) in place of Sqrt[2]; with x^d for d = 3, 4, 5, 6, 8; and with a cube
+  root, `1/((x^2 - x - Sqrt[2]) (x^3+1)^(1/3))`.
+
+**Cause.** Pipeline.m:235-239: `traceCertificate` returns Null when `tragerConstantI` or
+`tragerAlgConstants =!= {}`.
+
+**Direction.** Port `generalTraceCertificate`'s absolute-field trace (TRAGER_PARAMETERS §33.3), or
+hand such integrands to the general engine.
+
+#### R4-C03. A disguised genus-0 integrand hangs: `xPowerReduce` only tries k = 2..6
+- `Integrate[1/(x (x^7 + 1)^(1/11)), x, Method -> "Trager"]` does not finish in 120 s (coordinator:
+  still running at 60 s). Automatic answers it in 0.0 s.
+- The times grow with k: `1/(x (x^7+1)^(1/k))` takes 0.12 s at k = 2, 8.6 s at k = 5, 36.5 s at
+  k = 8, and over 60 s at k = 11, 13 and 29.
+
+**Cause.** Pipeline.m:1585-1595. **Direction.** Take the gcd of the exponents of x and try its
+divisors.
+
+#### R4-A02. A rational part the rational integrator cannot finish
+The integrand is `RootSum[t^4 - 2, (t/5) dlog(t x^2 + (x + t) y - 1)]` with y = Sqrt[x^5 - x + 1]
+(reviewer A's `h1f.m`). `Method -> "Trager"` gives no answer in 1200 s. The trace stops after the
+canonical form: the rational part a0 (`a0.m`) alone takes over 600 s in plain `Integrate[a0, x]`,
+although its resultant factors as (5000 Z^4 - 1)^6 in 0.009 s. **This is a rational-integration
+defect** (Lazard-Rioboo-Trager over a repeated residue factor), not a Trager defect, but Trager
+inherits it.
+
+#### R4-A03. Building the generator of an order-1 divisor over Q(sqrt(-3)) hangs at genus 4
+y = (x^3 (x^2 + 1))^(1/6), `f = D[Log[(x + y)^2 - 3 x^3], x]/3 + D[y/(x + 2), x]`: no answer in
+1500 s. Each part alone takes 0.02-0.3 s. The trace stops after "log part: the minimal field first"
+has found N = 1. A related integrand, `D[Log[1 + x^2 + x y]]/3 + D[y/(x+2)]`, takes 121 s.
+
+### Decline where decidable (inside the class)
+
+#### R4-C02. The fallback to the general engine is disabled when constants are present
+`Integrate[1/((x^2 - x - Sqrt[2]) Sqrt[x^9 + 1]), x, Method -> "Trager"]` ends with "failed:
+radical torsion ... beyond the budget". The general engine certifies it in 1.4 s; over Q
+(`... - 3`) it takes 0.13 s.
+- **Cause.** The order search passes its budget at p = 199 (TorsionModP.m:380), and then
+  `generalTorsionFallback` returns None whenever there are constants (Pipeline.m:1183).
+- **Not visible to the completeness ratchet.** This is a `throwDecline`, not a counted site. The
+  same holds at Jacobian.m:330/344. The ratchet should count budget declines inside the class.
+
+#### R4-C04. The Automatic cascade loses a verdict the pinned method reaches
+`Integrate[1/((x^2 - x - Sqrt[3]) Sqrt[x^7 + 2]), x]` stays unevaluated, with no message, after 20 s.
+Pinned Trager certifies it in 13 s. In integrate.c, `try_trager_constants` treats the expiry of
+`$TragerCascadeBudget` as final; the over-Q and nested stages resume. This is fixed by R4-C01/C02
+(the decision becomes fast) or by resuming the stage.
+
+#### R4-C05. `Trager`TragerIntegrate` is named in the claim but cannot reach the general engine
+`generalCurvesQ[]` (Pipeline.m:1284) is True only under a pinned Method or at the nested cascade
+stage, so a direct `TragerIntegrate` call on a compositum or nested radical reports "implementation
+incomplete":
+- `D[Sqrt[(x^3+2)^3+1] + Log[x + (x^3+2)^(2/3)], x]` (pinned: 1.25 s);
+- `Together[D[Log[1 + Sqrt[x + Sqrt[x^3+1]]], x]]` (pinned: 0.15 s).
+
+Either enable the engine there or drop `TragerIntegrate` from the claim.
+
+#### R4-B02. Radicals that agree up to a root of unity are not reduced, and the decline reason is misleading
+Each of these is elementary, and each is declined as "more than one radicand (a radical compositum)":
+
+| integrand | time |
+|---|---|
+| `1/(1 + Sqrt[-x] + Sqrt[x])` | 0.3 s |
+| `(-x)^(1/3)/(x (x^(1/3) + 1))` | 0.3 s |
+| `1/(1 + Sqrt[-2 x] + Sqrt[x])` | 0.4 s |
+| `1/(1 + Sqrt[x] Sqrt[x - 1] + Sqrt[x^2 - x])` | 0.3 s |
+| `1/(1 + x^(3/2) + Sqrt[x^3])` | 1.5 s |
+| `Sqrt[x] Sqrt[x-1] Sqrt[x+1]/(Sqrt[x^3 - x] (x^(1/3) + 1))` | 30 s |
+
+The real cause, from the verbose trace, is that the general engine builds an absolutely reducible
+curve (y^4 + 4 x^2 for the first). Assumptions do not help.
+
+The user's integrand lies on one component of the radical tower, but which component changes from
+region to region. Surface.m reads only the component at the sample point x0 = 37/17.
+
+**Direction.** Reduce the radicands to a multiplicative basis modulo q-th powers and constants. Each
+user radical then becomes a locally constant root of unity times a monomial in the basis radicals:
+`perfectPowerRadicals`' locally constant parameter (Pipeline.m:1493), generalised.
+
+#### R4-B01. Radicands b and 1/b are identified, which is false for b < 0
+- `Integrate[1/(Sqrt[1/x] + Sqrt[x]), x, Method -> "Trager"]` gives `internal:
+  AntiderivativeCheckFailed` (reproduced by the coordinator).
+- `1/(1 + Sqrt[1/x] + Sqrt[x])` and `1/((1/x)^(1/3) + x^(1/3))` fail the same way. Automatic
+  returns all three unevaluated.
+
+Validate.m:61/74 treat Sqrt[1/x] as 1/Sqrt[x]. The final check catches it, which is good, but the
+integral is elementary (with u = Sqrt[x] Sqrt[1/x] = ±1, f = Sqrt[x]/(u + x)). Same remedy as B02.
+
+#### R4-C06. Root objects in x are not taken as algebraic functions
+For `Root[#^5 + x # + 1 &, 1]`:
+- pinned Trager says "not an algebraic function of x" (Validate.m:118-129);
+- Automatic says "implementation incomplete" (bronstein/Tower.m:71).
+
+`TragerIntegrateCurve[y, {y^5 + x y + 1, y}, x]` answers it in 0.06 s. The front end should turn a
+Root[poly(x, #)] into a curve. As with B02, the branch, here the root index, is locally constant
+only between discriminant zeros.
+
+### Discontinuity (presentation)
+
+#### R4-B03. Jumps on the real line from a stray locally constant factor in the algebraic part
+- `Integrate[Sqrt[x - 2 Sqrt[x - 1]], x]` jumps by -2/3 at x = 2. With s = Sqrt[x - 1],
+  `Sqrt[x - 2 s] (s - 1) (2 s + 1)/3` verifies and is continuous.
+- `1/(x ((x + 1)^3)^(1/3) + 1)` (the perfectPowerRadicals route) jumps at x = -1.
+- `Sqrt[(1 - x)/(1 + x)] + 1/Sqrt[(1 + x)/(1 - x)]` is real on [-1/2, 3], but the answer jumps by 2 Pi.
+
+The definite integrals are correct.
+
+### Junk in the answer
+
+#### R4-E04. `TragerKauers` emits `ArcTanh[ComplexInfinity]`
+`Integrate[(3x - 3(1 + x^3)^(1/3))/(2 (1 + x^3)^(2/3)), x, Method -> "TragerKauers"]` gives
+`... - ArcTanh[ComplexInfinity]/2` (reproduced by the coordinator). The answer has no value at any
+point, and the definite integral stays unevaluated. The same happens with x^3 + 2. `arcTanhPair`
+(LogToArcTan.m:761-767) does not check that the reduced N + D is nonzero.
+
+### Bloat and cost (answer form)
+
+#### R4-E01. Radical index m >= 3 with irrational residues: per-component log parts
+`f = -12 (5 + x^2)/(5 (3 + x^2)^(4/5) (2x^2 - (3 + x^2)^(2/5)))`, which is
+D[Sqrt[2] Log[(y + Sqrt[2] x)/(y - Sqrt[2] x)]] with y = (x^2+3)^(1/5):
+
+| method | time | leaves |
+|---|---|---|
+| Method -> "Trager" | 40-46 s | 35,100 |
+| Automatic | 1.7 s | 1,213 |
+| TragerIntegrateCurve | 0.14 s | 89 |
+| FriCAS | 0.06 s | 57 |
+| minimal | | 27 |
+
+- In m, on (x^2 + 3)^(1/m): m = 3 takes 2.9 s (343 leaves), m = 6 7.5 s (4,893), and m = 7 over 90 s.
+- On (x^3 + 1)^(1/7), Trager and Automatic both time out at 100 s; the curve engine takes 0.35 s.
+- **Cause.** Pipeline.m:1702-1731 integrates each a_i y^i separately. Each component's residues
+  lie in Q(zeta_m, sqrt 2), each pays the trace certificate first (50 of the 60 s), and the log
+  parts are never recombined. The M1 minimal-field claim holds per component, not end to end.
+
+#### R4-E02. Square roots: a_0 integrated separately (Pipeline.m:1711), two RootSum families over one polynomial never merged
+- Residue polynomial Z^4 - Z - 1: 390 leaves; the curve engine gives 40, the minimum is 31.
+- At residue degree 10 the answer is 1,935 leaves.
+- Z^3 + 2: 1,106 leaves, against FriCAS 663 and the curve engine 36.
+
+#### R4-E03. The real form of a cubic residue field repeats the Cardano constant ~100 times
+Z^3 - Z - 1: `PresentRootSums` takes 289 leaves to 5,496 and spends 8.1 of the 9.0 s. The real root
+should be named once and shared.
+
+The welz integrand `x^6/((2 + x^4)(2 x^4 - 3)^(3/4))` regressed to 347 leaves and 3.4 s (TRAGER_PLAN
+records 123 leaves, 0.7 s). Related: `(x^4 - Sqrt[3])/((x^4 + Sqrt[3]) (x^4 + 1)^(1/4))` is 743
+leaves pinned and 379 under Automatic (TRAGER_PLAN records 171; reviewer C).
+
+#### R4-E05. A logand that is a perfect square modulo the curve is not recognised (the most common shape, 1.5-2x)
+Trager gives `-Sqrt[2] Log[(1 + 2x^2 + x^3 - 2 Sqrt[2] x y)/(1 - 2x^2 + x^3)]` where TragerKauers
+gives `2 Sqrt[2] ArcTanh[Sqrt[2] x/y]`. The ArcTanh candidate is not cancelled in Q(√2)[x, y]/(F),
+so the "keep only when smaller" test rejects it. Also seen in `1/(x Sqrt[x^5 + 1])` and
+`Sqrt[x^2 + 1]/x`.
+
+#### R4-E06. `tidyCoefficients` never looks inside function arguments
+`1/(x (x^3 + 1)^(1/3))` gives `ArcTan[-7/(12 - 7 Sqrt[3]) + ...]`, which equals (1 + 2y)/Sqrt[3]:
+130 leaves, against 71 for Automatic and 86 for FriCAS.
+
+#### R4-E07. Greedy presentation misses two-step simplifications
+D[Sqrt[3] ArcTan[(x + 2 (x^3 + 1)^(1/3))/(Sqrt[3] x)]] comes back as two ArcTans (107 leaves)
+instead of one (31). (x^4 + 1)^(-1/4) gives 85 leaves instead of 33. In both, the merge or
+half-angle step is rejected because its intermediate form is larger.
+
+#### R4-B05. Quartic Root constants inside logands where radicals suffice
+- `Sqrt[2 - Sqrt[3] x]/(x + 1)`: 2 Sqrt[b] - 2 Sqrt[2 + √3] ArcTanh[Sqrt[b]/Sqrt[2 + √3]] suffices.
+- `1/(1 + (I x)^(1/3))`: 2.8 s, and the answer carries several quartic Root constants.
+
+### Cost cliffs (perf)
+
+#### R4-C07. Super-polynomial growth
+| axis | input | growth |
+|---|---|---|
+| residue-field degree (genus 1) | `1/((x^d - x - 1) Sqrt[x^3+1])` | d = 8: 1.3 s, 10: 9.1 s, 12: 35-39 s, 14: over 120 s |
+| degree in y | `TragerIntegrateCurve[1/((x-2) y), {y^n + x y + x^3 + 1, y}, x]` | n = 7: 11.5 s, n = 8: over 120 s |
+| constants in the equation | `{y^4 + Sqrt[3] y + x^9 + 1}` (genus 12) | over 120 s, against 9.6 s over Q |
+| constants in the equation | `{y^3 + Sqrt[2] y + x^20 + 1}` (genus 19) | over 120 s, against 62-68 s over Q |
+
+There is no cliff in genus alone (about g^1.5; g = 40 takes 58 s), in coefficient height (up to
+10^1000 in under 0.1 s), or in the number of radicals.
+
+#### R4-A04 / A05. An algebraic part beside a log part is the expensive combination
+- A genus-25 cube-root curve with torsion of order 39: `dlog/13` alone takes 1.3 s (832 leaves).
+  `dlog/13 + D[x y^2]` takes 395 s and gives 67,546 leaves, 208 s of it in `complexStretchForm`.
+- `D[Log[1 + x y]]` plus an algebraic part, on 5th and 6th roots: 45-80 s, against about 0.1 s
+  without the log.
+
+### Definite integrals (minor)
+
+#### R4-B04
+- `1/((x - 1)^(2/3) x^(1/3))` on [-2, 3] stays unevaluated after 7.8 s. The true value is
+  -0.134881467469... - Pi I.
+- `Sqrt[x] Sqrt[x - 1]/(x^2 + 1)` on [-3, 3] stays unevaluated.
+- `Sqrt[1 + 1/x]/(x + 2)` on [-1, 1] stays unevaluated and leaks `Power::infy` and `Infinity::indet`.
+- `Sqrt[x^3]/(x + 1/2)` on [-3, 2] diverges, but is returned unevaluated with no `Integrate::idiv`.
+- Under `Method -> "Trager"`, `Sqrt[x - Sqrt[x^2 - 1]]/x` on [-3, -1/2] aborts at 40 s, and
+  `(x - Sqrt[x^2 - 1])^(1/3)/x` on [-4, -1/2] stays unevaluated. Automatic answers both correctly
+  in about 0.25 s.
+
+### Outside the claimed class (needed for completeness over Qbar(params)(x))
+
+#### R4-C08
+- `Together[D[Log[1 + Sqrt[x + Sqrt[x^3 + a]]], x]]` hangs: still running at 120 s, twice. With
+  a = 1 it takes 0.15 s. The run stalls after `generalBasisLogPart` over Q(a).
+- `1/(x (x^3 + a)^(1/3) Sqrt[x + 1])` spends 21 s before reporting incomplete (a compositum over
+  Q(params), Validate.m:62).
+- Pi together with E gives `Trager:radicand-not-rational`; `Sqrt[2 a]` gives
+  `Trager:algebraic-constant`. Both are as documented.
+
+---
+
+## Soundness hardening (no failing input; cheap and worth doing)
+
+Reviewers A and D independently flagged the first item.
+
+1. **The holomorphic-residual certificate is not self-checking.** Pipeline.m:390 and
+   GeneralPipeline.m:628/750 declare "the remainder minus the log part is a nonzero holomorphic
+   differential" after checking only that it is nonzero. A bug in a principal generator, or residues
+   that fail to cancel at the fibre over x = c (the orbit route), would become a false NonElementary
+   instead of an internal error. **Assert integrality at every finite place and at infinity before
+   throwing.**
+2. **`curveAntiderivativeQ` for answers containing a RootSum** (Pipeline.m:765) is the only
+   non-exact verifier on an answer path: 3 points, every branch, 1e-25. Replace it with an exact
+   check (the RootSum derivative collapses; the degree >= 8 collapse is follow-up (f)), or add
+   points and precision.
+3. **`generalOrderModPGiven`** reads the Weil bound's residue degree as `Lookup[md, "f", 1]`. A
+   record that lacks "f" would silently use the bound for q instead of q^f. Assert that the key
+   exists.
+4. **`residuePolynomialMemo`** is keyed without the constant field. It is scoped to one descent, so
+   this is probably harmless, but check it against the D01 lesson.
+
+## What held up (the next round can go elsewhere)
+
+- **Certificates.** No false NonElementary on any input built to be elementary:
+  - Abel/Pell units on hyperelliptic curves of genus 2-14, orders 5-29, including a forced rational
+    root of D (the reduced-frame route), Kedlaya at p = 23 and 29, constant multiples, and an added
+    exact part;
+  - superelliptic units with m = 3, 4, 5, up to order 39 at genus 25 (Gaudry-Guerel), and the same
+    unit on a sheared plane-curve model (the Tuitman range);
+  - residue fields of degree 4-8, including residues at branch places;
+  - constant-field-extension curves over Q(√2), Q(i), Q(√-3) and a sextic field;
+  - Hermite certificates on 8 non-monic or singular-at-infinity curves;
+  - elementary plus holomorphic parts;
+  - 25 fuzzed general curves with constants;
+  - bad small primes (the search correctly skipped to 59/73 and 79/83).
+- **Branches.** Products and quotients of radicals: Sqrt[x] Sqrt[x-1], (x^3)^(1/3), Sqrt[x^2],
+  Sqrt[1/x] alone, Sqrt[-2x], (I x)^(1/3), Sqrt[2 x^2]/x. Also Unnest.m denestings checked in all
+  quadrants, integrands that are zero or rational on one branch only, elementary composita, and 25
+  definite integrals (across jumps, with complex endpoints, and correct idiv refusals).
+- **Input forms.** AlgebraicNumber, Surd, Exp[Log[x]/3], Sqrt[x]^3, ((x^2)^(1/2))^(1/3),
+  (x + Sqrt[x])^(2/7) (NonElementary, as Chebyshev's criterion predicts), 10^300 coefficients, five
+  radicals, Root constants of degree 9-12, (1+2I)^(1/3), triple-nested constant radicals.
+- **Scaling** in genus, coefficient height and number of radicals. Kubert torsion orders 5-9 at
+  large heights take 0.3-0.6 s. Most textbook integrals come out at FriCAS's size or smaller.
+- **Session dependence** within one constant field (24 integrands over Q(√2) in one session).
+
+Notes for the next round:
+- A bare c dlog(u) is answered by the LogDerivative screen before any torsion code runs; add an
+  exact part or a second log to reach the certificates.
+- Together on answers with Root constants can show a spurious ~1e-6 residual from cancellation;
+  check the raw derivative.
+
+---
+
+## Roadmap to a complete implementation (prioritised)
+
+Ordered by severity times reach. Each workstream names its findings and the test to add.
+
+1. **Caches keyed by meaning, not by spelling** (R4-D01). Key `generalClassNumberMemo`,
+   `generalRationalModel` and `generalTuitmanBound` on the reduced curve (or on the constant field
+   and the images of its constants). Audit every `f[...] := f[...] =` memo in src/internal/trager
+   for the same fault. Test: both integration orders in one process. *Small; do first.*
+2. **Self-checking certificates** (the hardening items above). Make the holomorphic-residual
+   certificate assert regularity; make the RootSum verifier exact. *Small; closes the only
+   remaining paths from a bug to a false verdict.*
+3. **One constant-aware decision core** (R4-C01, C02, C04, D02, D03, A01). The radical engine's
+   `traceCertificate`, `generalTorsionFallback` and `rationalResiduePrincipalQ` work over Q only;
+   the general engine has constant-aware versions. Either delegate to them whenever constants are
+   present, or port them. Also:
+   - build K0 from the curve's own constants;
+   - in `fieldOfRoot`, take the norm route over constNF;
+   - for components of degree 1 in y, integrate once over Q(c) instead of interpolating.
+
+   Count in-class budget declines (TorsionModP.m:380, Jacobian.m:330/344) in the completeness
+   ratchet, so that a decline like C02 is visible.
+4. **Log part on the whole curve, not per component** (R4-E01, E02; the M1 claim end to end).
+   Keep Hermite reduction per component if that is cheaper, but compute one residue polynomial and
+   one log part for the whole integrand, and run the trace certificate once, after the constructive
+   attempt rather than before it. The general engine already does this and is 100-300x faster on
+   E01. **Evaluate routing every superelliptic integrand with an irrational residue to the curve
+   engine** before writing new code.
+5. **Front end: radicals as a multiplicative basis** (R4-B01, B02, C03, C06, C05).
+   - Reduce radicands modulo q-th powers and constants, with the root of unity between a user
+     radical and its basis monomial carried as a locally constant parameter (the
+     `perfectPowerRadicals` mechanism, generalised). This removes the false identification of b
+     with 1/b and the "compositum" declines for Sqrt[-x] beside Sqrt[x].
+   - Take k for `xPowerReduce` from the gcd of the exponents of x.
+   - Turn `Root[p(x, #), k]` into a curve with a piecewise-constant branch.
+   - Let `TragerIntegrate` reach the general engine, or narrow the claim.
+6. **Cost cliffs** (R4-C07, A02, A03, A04, A05, D04).
+   - A02 is in the rational integrator (Lazard-Rioboo-Trager on a repeated residue factor). Fix it
+     there, since every method inherits it.
+   - A03: profile the order-1 generator over Q(√-3).
+   - A04: `complexStretchForm` takes 208 s of 395 s.
+   - C07: residue degree 12-14 at genus 1, degree 8 in y, and constants in the curve equation
+     cost 2-12x the over-Q time.
+   - Use timestamped prints for profiling (trager_profile.m misses in-flight calls).
+7. **Presentation** (R4-E03, E04, E05, E06, E07, B03, B05; R3 D10 is still open).
+   - Name a shared real root once (E03).
+   - Guard `arcTanhPair` against N + D = 0 (E04; a one-line bug).
+   - Cancel the ArcTanh candidate modulo the curve before comparing sizes (E05).
+   - Tidy inside function arguments (E06).
+   - Allow a two-step lookahead in the merge and half-angle passes (E07).
+   - Make the algebraic part continuous by dropping the stray locally constant multiple (B03).
+   - Add a pass that merges RootSum families over the same polynomial.
+   - Present the curve engine's own answers: they currently come out as norm/generator.
+   - Recover the welz and (x^4 - Sqrt[3]) form regressions recorded in TRAGER_PLAN.
+8. **Definite integrals** (R4-B04). Find out why Newton-Leibniz declines on these Trager answers;
+   route `Integrate::idiv`; stop the `Power::infy` leak.
+9. **Outside the class, for completeness over Qbar(params)(x)** (R4-C08, TRAGER_PARAMETERS):
+   the log part over Q(a) for nested radicals, composita over Q(params), Pi together with E, and a
+   radical of a parameter.
+
+After workstreams 1-5 land, re-run this round's reproducers (the session scratchpad, or rebuild them
+from the inputs above) as tests/test_trager_adversarial_r4.c, one ctest group per finding, as round 3
+did.
