@@ -80,6 +80,60 @@ static void test_hardening(void) {
     TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[1/((x - 1) y), {y^3 + x y + x^4 + 1, y}, x], {\"not elementary\", _}]");
 }
 
+/* R4-C01: the radical trace certificate is off over algebraic constants and
+ * the Q-basis construction over the splitting field did not finish; the
+ * component's remainder goes to the general engine (constant-aware). */
+static void test_c01(void) {
+    TR_TRUE("r4NonElem[1/((x^3 - x - Sqrt[2]) Sqrt[x^3 + 1])]");
+    TR_TRUE("r4NonElem[1/((x^3 - x - I) Sqrt[x^3 + 1])]");
+    TR_TRUE("r4NonElem[1/((x^2 - x - Sqrt[2]) (x^3 + 1)^(1/3))]");
+    /* elementary with irrational residues over Q(Sqrt[2], Sqrt[3], Sqrt[5]) */
+    TR_TRUE("r4Anti[D[Sqrt[3] Log[(Sqrt[x^3 + 1] + Sqrt[3] x + Sqrt[2])/(Sqrt[x^3 + 1] - Sqrt[3] x - Sqrt[2])]"
+            " + Log[Sqrt[x^3 + 1] + Sqrt[5] x + 1] - Log[Sqrt[x^3 + 1] - Sqrt[5] x + 1], x]]");
+}
+
+/* R4-C02: the general fallback past the radical torsion's budget was off
+ * with constants (and read the radical before declaring them). */
+static void test_c02(void) {
+    TR_TRUE("MatchQ[Trager`Private`generalTorsionFallback[1/((x^2 - x - Sqrt[2]) Sqrt[x^9 + 1]), x, \"Trager\"], {\"not elementary\", _}]");
+    TR_TRUE("r4NonElem[1/((x^2 - x - Sqrt[2]) Sqrt[x^9 + 1])]");
+}
+
+/* R4-C04: the cascade's algebraic-constant stage resumes after its budget. */
+static void test_c04(void) {
+    /* the certificate is announced (Integrate::nonelem) even when the
+     * budgeted run expires at once: the stage is resumed */
+    TR_TRUE("MatchQ[Check[Block[{$TragerCascadeBudget = 1/1000}, Integrate[1/((x^2 - x - Sqrt[3]) Sqrt[x^7 + 2]), x]], $Failed,"
+            " Integrate::nonelem], $Failed]");
+    TR_TRUE("MatchQ[Check[Block[{$TragerCascadeBudget = 1/1000}, Integrate[1/((x^2 - x - Sqrt[2]) Sqrt[x^3 + 1]), x]], $Failed,"
+            " Integrate::nonelem], $Failed]");
+}
+
+/* R4-D03: fieldOfRoot over constants of several bases (Sqrt[2] in the curve,
+ * 3^(1/3) in the integrand): the primitive element by the norm over K0. */
+static void test_d03(void) {
+    TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[1/((x - 3^(1/3)) y), {y^2 - x^5 - Sqrt[2] x - 1, y}, x], {\"not elementary\", _}]");
+}
+
+/* R4-A01 / D02: curves over Q (or over their own constants) that split over a
+ * larger constant field.  Lines y = r(x, c): one integration over Q(s)(x), s
+ * -> gamma(x, y); checked here independently at points of every component. */
+static void test_a01(void) {
+    char* r = tr_eval(
+        "r4Curve[f_, F_] := Module[{G = Trager`TragerIntegrateCurve[f, {F, y}, x], d, n = Exponent[F, y]},"
+        "  If[ListQ[G], G, d = D[G, x] - D[G, y] D[F, x]/D[F, y] - f;"
+        "   Max[Flatten[Table[Abs[Quiet[N[d /. {x -> x0, y -> Root[Function[Evaluate[F /. {x -> x0, y -> #}]], k]}, 40]]],"
+        "     {x0, {2/7, -5/3, 11/4 + I/3}}, {k, n}]]] < 10^-20]]; True");
+    free(r);
+    TR_TRUE("r4Curve[1/(x (y + 1)), Expand[(y + x^2 - 1)^3 - 2 x^3]]");
+    TR_TRUE("r4Curve[1/(x y), -1 - x - x^2 + 2 x^3 + x^5 - x^6 + y + 4 x y - x^4 y - 2 y^2 - 3 x y^2 + y^3]");
+    TR_TRUE("r4Curve[1/(x (y + 1)), y^3 - 2 x^3]");
+    TR_TRUE("r4Curve[1/(x y), Expand[(y - 1)^3 - 2 x^3]]");
+    /* the curve's own constants (D02): K0 over Q(Sqrt[2]) */
+    TR_TRUE("Simplify[Trager`TragerIntegrateCurve[1/y, {y^4 - Sqrt[2] (x + 1)^2, y}, x] - y^7/(x + 1)^3] === 0");
+    TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[y/(x^3 + 1), {y^4 - Sqrt[2] (x^3 + 1)^2, y}, x], {\"not elementary\", _}]");
+}
+
 #define R4_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -90,6 +144,11 @@ int main(int argc, char** argv) {
     define_helpers();
     R4_GROUP("d01", test_d01);
     R4_GROUP("hardening", test_hardening);
+    R4_GROUP("c01", test_c01);
+    R4_GROUP("c02", test_c02);
+    R4_GROUP("c04", test_c04);
+    R4_GROUP("d03", test_d03);
+    R4_GROUP("a01", test_a01);
     printf("trager_adversarial_r4 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;
 }

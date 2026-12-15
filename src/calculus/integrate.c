@@ -3296,9 +3296,14 @@ static Expr* try_bronstein_cascade(Expr* f, Expr* x, bool* nonelem, bool* expire
  * 3 of 20 two-log integrands over Q(Sqrt[2], Sqrt[3], Sqrt[5], I) from it, in
  * a form 8-17x the size (Trager writes the combined constant field).  Its cost
  * is what it declines: one Trager run under $TragerCascadeBudget, on an
- * integrand no other stage closed; an expiry is a decline (no unbudgeted
- * resumption), and a certificate is announced as at "08b". */
-static Expr* try_trager_constants(Expr* f, Expr* x, bool* nonelem) {
+ * integrand no other stage closed, and a certificate is announced as at
+ * "08b".  An expiry is a deferral, as at every other budgeted decider stage
+ * (a budget must never stop the cascade): *expired is set, the remaining
+ * stages (Roach, the G&R table) run, and the method is resumed with no budget
+ * when they too leave the integrand open (try_cascade_resumed).  Formerly an
+ * expiry was final, so 1/((x^2 - x - Sqrt[3]) Sqrt[x^7 + 2]) stayed
+ * unevaluated where the pinned method certifies it (R4-C04). */
+static Expr* try_trager_constants(Expr* f, Expr* x, bool* nonelem, bool* expired) {
     bool has_rad = false;
     cg_params_begin("Trager");
     if (has_nested_x_radical(f, x) || !cg_has_alg_constant(f, x)) return NULL;
@@ -3308,7 +3313,7 @@ static Expr* try_trager_constants(Expr* f, Expr* x, bool* nonelem) {
     if (!in_class || !has_rad) return NULL;
     return run_cascade_decider("Integrate`Trager",
                                cascade_budget("$TragerCascadeBudget", TRAGER_CASCADE_BUDGET_DEFAULT),
-                               f, x, nonelem, NULL);
+                               f, x, nonelem, expired);
 }
 
 /* Block[{Integrate`$TragerNestedStage = True}, Integrate`Trager[f, x]], a new
@@ -6355,6 +6360,7 @@ static Expr* builtin_integrate_body(Expr* res) {
     bool cascade_nonelem = false;   /* a Trager/Bronstein certificate in this pass */
     bool trager_expired = false, bronstein_expired = false;   /* budget ran out: resume later */
     bool trager_nested_expired = false;   /* the nested-radical stage's budget ran out */
+    bool trager_const_expired = false;    /* the algebraic-constant stage's budget ran out */
     switch (method) {
         case METHOD_AUTOMATIC:
             /* Depth 1 only: a NESTED pass (a stage recursing into Integrate --
@@ -6626,7 +6632,8 @@ static Expr* builtin_integrate_body(Expr* res) {
             /* Trager on an algebraic-constant integrand that nothing above
              * closed, ParallelMixedSpecial included (try_trager_constants) */
             if (!g_integrate_no_special && !cascade_nonelem)
-                IP_STAGE(IP_TRAGERCONST, try_trager_constants(effective_f, x, &cascade_nonelem));
+                IP_STAGE(IP_TRAGERCONST, try_trager_constants(effective_f, x, &cascade_nonelem,
+                                                              &trager_const_expired));
             /* Adamchik-Marichev eq. 26 (Roach`RunIndefinite): x^s F(c x^q),
              * F with a Meijer G form, integrates to one G function, which
              * FunctionExpand writes as pFq or named functions. After every
@@ -6650,6 +6657,11 @@ static Expr* builtin_integrate_body(Expr* res) {
              * (tools/gr/build_table.py), a lookup is one hashed bucket, and
              * every answer is diff-checked before it is returned. */
             IP_STAGE(IP_GRTABLE,      try_grtable(effective_f, x));
+            /* the algebraic-constant stage resumed with no budget, after its
+             * budget ran out and nothing since closed the integrand (R4-C04).
+             * Outermost Integrate only, as the other resumed stages. */
+            if (trager_const_expired && !g_integrate_no_special && !cascade_nonelem && g_integrate_depth == 1)
+                IP_STAGE(IP_RESUMED, try_cascade_resumed("Integrate`Trager", effective_f, x, &cascade_nonelem));
             break;
         case METHOD_RATIONAL: {
             IntratMethodOptions saved_ro;

@@ -165,6 +165,23 @@ tragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{Z = ctx["Z"], degs, 
     If[tragerFailQ[attempt] && MemberQ[{"NonElementary", "Internal"}, attempt[[1]]], Throw[attempt, "TragerFail"]];
     If[!tragerFailQ[attempt] && attempt =!= $Failed, Return[attempt, Module]];
     tragerNoteRoute["OrbitFailed"]];
+  (* over a constant field other than Q (radical constants, I) the radical
+     trace certificate gives no verdict (traceCertificate) and the Q-basis
+     construction over the splitting field over K0 can be out of reach
+     (1/((x^3 - x - Sqrt[2]) Sqrt[x^3 + 1]): no answer in 120 s).  After the
+     minimal-field orbit attempt (which over constants only gives answers),
+     before the Q-basis construction: the
+     component's remainder goes to the general engine on the same curve,
+     which is constant-aware throughout (its absolute-field trace
+     certificate, orbits and Q-basis over constNF; R4-C01).  A certificate
+     there is one for the component; an answer is verified on the curve and
+     taken whole; anything else falls through to the former route *)
+  (* (a general constant field -- nested radicals, Root objects -- takes its
+     orbits first below, which answer there; the general engine over such a
+     field ran past 60 s on the elliptic example of test_trager_numberfield) *)
+  If[ctx["genus"] =!= 0 && crude > Max[degs] && tragerParams === {} && !TrueQ[tragerGeneralConstants] &&
+     (TrueQ[tragerConstantI] || tragerAlgConstants =!= {}) && TrueQ[tragerOption["ConstantGeneralLogPart"]],
+    With[{g = constantGeneralLogPart[ctx, r, Y]}, If[g =!= None, Return[g, Module]]]];
   attempt = If[basisFirst,
     catchTrager[tragerBasisLogPart[ctx, r, Y]],
     tragerFail["Decline", "skipped", <||>]];
@@ -227,6 +244,21 @@ assertHolomorphic::usage = "assertHolomorphic[F, B, a, site] returns Null when t
 assertHolomorphic[F_Association, B_Association, a_List, site_String] :=
   If[!TrueQ[holomorphicDifferentialQ[F, B, a]],
     throwInternal["CertificateResidualNotHolomorphic", <|"site" -> site|>]];
+
+tragerOption["ConstantGeneralLogPart"] = True;
+constantGeneralLogPart::usage = "constantGeneralLogPart[ctx, r, Y] integrates the remainder r[[2]] w_1 dw of the component ctx (radical curve Y^m = G(w), constants in the data) by the general engine on the same curve (TragerIntegrateCurve, which declares the constant field of its data): a NonElementary certificate is thrown on; an antiderivative (verified on the curve by the engine) is returned as one log-part term {1, F, \"RootSum\"} in w and Y; None otherwise (decline, incomplete or internal: the radical route follows).";
+constantGeneralLogPart[ctx_Association, r_List, Y_Symbol] := Module[{B = ctx["B"], w, Yc = Unique["Trager`Private`Yc"], rem, res},
+  w = B["x"];
+  rem = tragerTogether[r[[2]]/B["d"][[2]]] Yc;
+  tragerVerbose[1, "log part: the general engine on the same curve (constants in the data)", "curve" -> Yc^B["m"] - B["G"], "remainder" -> rem];
+  res = Quiet[Block[{tragerAlgConstants = {}, tragerConstantI = False, tragerGeneralConstants = False,
+      tragerCurveConstantsDeclared = False, tragerCurveShapeChecked = False},
+    TragerIntegrateCurve[rem, {Expand[Yc^B["m"] - B["G"]], Yc}, w]]];
+  tragerVerbose[1, "the general engine returned (constantGeneralLogPart)", "value" -> res];
+  Which[
+    MatchQ[res, {"not elementary", _String}], throwNonElementary["general engine over the constant field: " <> res[[2]]],
+    ListQ[res] || !FreeQ[res, Integrate | $Failed | $Aborted], tragerNoteRoute["ConstantGeneralDeclined"]; None,
+    True, tragerNoteRoute["ConstantGeneral"]; {{1, res /. Yc -> Y, "RootSum"}}]];
 
 quadraticOrbitBasisLogPart::usage = "quadraticOrbitBasisLogPart[ctx, r, Y] is the Q-basis construction (tragerBasisLogPart) for a residue polynomial R with ONE irreducible factor q over the constant field, of degree 2 and even (q(-Z) = q(Z) up to the leading coefficient): the residues are +-gamma, their Q-span is Q gamma (basis {gamma}, coordinates {1, -1}), and the field of all residues is the orbit field K0(gamma) of kauersFieldOfRoot. The log part is verified exactly as there (logSumResidual); a nonzero holomorphic difference proves non-elementarity. None when R has another shape.";
 quadraticOrbitBasisLogPart[ctx_Association, r_List, Y_Symbol] := Module[
@@ -775,7 +807,7 @@ TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /
   Block[{tragerParams = DeleteCases[tragerParamsOf[{f, Fxy}, x], y]},
     TragerIntegrateCurve[f, {Fxy, y}, x, method]];
 
-TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] := tragerDescent @ Module[{r},
+TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] := tragerDescent @ Block[{curveAnswerProved = None}, Module[{r},
   r = catchTrager[
     Trager`$LastEngine = "General";
     With[{ad = Module[{r1 = catchTrager[generalAntiderivative[integrateGeneralCurve[f, Fxy, y, x, method]]]},
@@ -784,9 +816,13 @@ TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] :
                    r1 = integrateGeneralCurveK0[f, Fxy, y, x, method]];
                  If[tragerFailQ[r1], Throw[r1, "TragerFail"]];
                  r1]},
-      If[!curveAntiderivativeQ[f, ad, Fxy, y, x], throwInternal["generalCurveVerification"]];
-      presentCurveAnswer[f, ad, Fxy, y, x]]];
-  If[tragerFailQ[r], failToList[r], r]];
+      (* an answer proved exactly by its route (linearComponentsOnce: radicals
+         of gamma(x, y), which curveZeroQ cannot read) is not re-checked *)
+      If[ad =!= curveAnswerProved && !curveAntiderivativeQ[f, ad, Fxy, y, x], throwInternal["generalCurveVerification"]];
+      If[ad === curveAnswerProved, ad, presentCurveAnswer[f, ad, Fxy, y, x]]]];
+  If[tragerFailQ[r], failToList[r], r]]];
+curveAnswerProved::usage = "curveAnswerProved is the antiderivative a route of the curve entry proved exactly by its own argument (linearComponentsOnce), or None: TragerIntegrateCurve does not re-check it (Block-scoped per call).";
+curveAnswerProved = None;
 
 presentCurveAnswer::usage = "presentCurveAnswer[f, F, Fxy, y, x] is the verified antiderivative F of f on the curve Fxy = 0 rewritten by the presentation pass of the radical engine (presentLogsRaw: logarithms combined, logarithms of powers reduced, ArcTanh pairs, half angles), y a plain symbol; kept only when no larger and verified again modulo the curve (curveAntiderivativeQ). tragerOption[\"CurvePresentation\"] -> False returns F as computed.";
 presentCurveAnswer[f_, F_, Fxy_, y_Symbol, x_Symbol] := Module[{G},
@@ -819,9 +855,9 @@ curveAntiderivativeQ[f_, ad_, Fxy_, y_Symbol, x_Symbol] := Module[{d},
   d = Together[d];
   If[FreeQ[d, RootSum],
     curveZeroQ[d, Fxy, y],
-    (* the log part of a RootSum answer is certified exactly in the shifted
-       coordinates (the trace residual of generalOrbitLogPart); this guard
-       checks the change of variables and the presentation, at points *)
+    (* a summand that is not rational in its root (it never is for a
+       derivative of the engine's own log terms): the change of variables
+       and the presentation checked at points, to 60 digits, at six x0 *)
     curveAntiderivativeAtPointsQ[d, Fxy, y, x]]];
 
 rootSumDegree::usage = "rootSumDegree[q] is the degree of the polynomial of the RootSum function q (Infinity when it is not one).";
@@ -1253,13 +1289,30 @@ tragerParamConstantsLift[f_, x_Symbol, method_String] := Module[
 
 generalTorsionFallback::usage = "generalTorsionFallback[f, x, method] integrates f, a rational function of x and one radical b^(1/n) over Q, by the general engine on the curve q Y^n - p = 0 (b = p/q): the route TragerIntegrate takes when the radical torsion's baby-step giant-step search is beyond its budget (tragerOption[\"RadicalTorsionBudget\"]). The general torsion reduces at the first prime with its class number from the L-polynomial (and primes of degree f of the residue field, the curve's own infinity), the second prime without one. Returns the antiderivative in x (Y mapped back to the radical, checked by antiderivativeQ), {\"not elementary\", reason}, or None (another failure: the radical engine's decline stands).";
 generalTorsionFallback[f_, x_Symbol, method_String] := Module[{rad, b, n, p, q, Y = Unique["Y"], fy, r, F},
-  rad = catchTrager[detectRadical[f, x]];
-  If[!AssociationQ[rad] || tragerParams =!= {} || tragerAlgConstants =!= {} || TrueQ[tragerConstantI], Return[None, Module]];
+  (* the radical is read with the integrand's constant field declared (as
+     TragerIntegrate declares it), else detectRadical stops at the first
+     algebraic constant *)
+  rad = If[tragerAlgConstants === {} && !TrueQ[tragerConstantI] && (tragerConstantsOf[f] =!= {} || !FreeQ[f, _Complex]),
+    Block[{tragerAlgConstants = tragerConstantsOf[f], tragerConstantI = !FreeQ[f, _Complex]}, catchTrager[detectRadical[f, x]]],
+    catchTrager[detectRadical[f, x]]];
+  If[!AssociationQ[rad] || tragerParams =!= {}, Return[None, Module]];
   b = Together[rad["b"]]; n = rad["n"];
   p = Numerator[b]; q = Denominator[b];
   fy = substituteRadical[f, x, b, n, Y];
-  If[!FreeQ[fy, Power[_, _Rational]], Return[None, Module]];
+  If[!FreeQ[fy, Power[c_, _Rational] /; !FreeQ[c, x]], Return[None, Module]];
   Trager`$LastEngine = "General";
+  (* algebraic constants (R4-C02): the curve entry declares the constant
+     field of {fy, curve} itself and runs the general engine over it
+     (constant-aware torsion), verifying on the curve; a certificate there is
+     one for f.  Formerly None, so the radical search's budget decline stood *)
+  If[!FreeQ[{fy, b}, _Complex] || tragerConstantsOf[{fy, b}] =!= {} || tragerAlgConstants =!= {} || TrueQ[tragerConstantI],
+    r = Block[{tragerAlgConstants = {}, tragerConstantI = False, tragerCurveConstantsDeclared = False, tragerCurveShapeChecked = False},
+      TragerIntegrateCurve[fy, {Expand[q Y^n - p], Y}, x, method]];
+    tragerVerbose[1, "the general engine on q Y^n - p with constants returned (generalTorsionFallback)", "curve" -> Expand[q Y^n - p], "value" -> r];
+    Return[Which[
+      MatchQ[r, {"not elementary" | "implementation incomplete", _String}], r,
+      ListQ[r], None,
+      True, With[{F1 = r /. Y -> b^(1/n)}, If[antiderivativeQ[f, F1, x], F1, None]]], Module]];
   r = catchTrager[generalAntiderivative[integrateGeneralCurve[fy, Expand[q Y^n - p], Y, x, method]]];
   tragerVerbose[1, "the general engine on q Y^n - p returned (generalTorsionFallback)", "curve" -> Expand[q Y^n - p], "value" -> r];
   Which[
@@ -1486,7 +1539,13 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Modu
      q Y^n = p (Y = (p/q)^(1/n)) by the general engine, mapped back and
      verified; a certificate there is one for f (the same function field) *)
   If[MatchQ[r, tragerFail["Decline", _, a_Association /; TrueQ[Lookup[a, "generalFallback", False]]]],
-    With[{g = generalTorsionFallback[f, x, method]}, If[g =!= None, Return[g, Module]]]];
+    With[{g = generalTorsionFallback[f, x, method]}, If[g =!= None, Return[g, Module]]];
+    (* neither engine decided an integrand inside the class: an in-scope
+       incomplete site, counted by the completeness ratchet
+       (tools/check_bronstein_completeness.py), not a silent budget decline
+       (R4-C02: such declines were invisible to it) *)
+    r = catchTrager[throwUnimplemented["TorsionModP:radical-budget",
+      r[[2]] <> ", and the general engine gave no verdict"]]];
   (* symbolic parameters together with radical constants or I: the constants
      as further parameters (tragerConstantsAsParameters, section 25) *)
   If[MatchQ[r, tragerFail["Unimplemented", _, a_Association /; Lookup[a, "site", None] === "Trager:parameters-with-constants"]] &&

@@ -5811,6 +5811,16 @@ findings and `tests/test_trager_adversarial_r4.c` (one ctest per finding) for th
   exact trace of its summand (degree <= 6), the points test beyond. `TragerIntegrateCurve`
   declines an integrand that is not a rational function of x and y (a radical of x beside y,
   which gave a false "not elementary").
+- *Constants.* Over a constant field other than Q, a component whose residue field is larger than
+  one residue's goes to the general engine (constant-aware trace certificate, orbits, Q-basis)
+  before the Q-basis construction over the splitting field; the general fallback past the radical
+  torsion's budget takes constants; the absolute field of a residue over constants of several
+  radical bases is built by the norm over K0; a curve over Q whose components are lines over a
+  constant field is integrated once over Q(s)(x), s -> gamma(x, y); a curve with constants in its
+  equation finds its constant field over those constants. Under Automatic, the algebraic-constant
+  Trager stage is resumed after its budget (R4-C01, C02, C04, D03, A01; D02 in part).
+- *Ratchet.* A radical-torsion budget decline that the general engine does not settle is the
+  counted site `TorsionModP:radical-budget`.
 
 **Symbolic parameters (Phase 4.4, v0.6574).** A symbol other than `x` (not a
 `System\`` constant: `Pi`, `E` and `Log[2]` are not parameters) is a transcendental

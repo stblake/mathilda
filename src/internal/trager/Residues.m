@@ -438,7 +438,13 @@ fieldOfRoot[q_, Z_Symbol, t_Symbol] := Module[{r1, gens, nf, gen, mu, F1, nc, ni
        primitive element by the norm needs only a resultant and a subresultant *)
     With[{pf = If[ni === 0, primitiveFieldByNorm[q, Z, t, r1, cs], None]},
       If[pf =!= None, Return[pf, Module]]];
-    throwInternal["FieldOfRootToNumberField", <|"q" -> q|>]];
+    (* constants of several bases, or I with radicals (Sqrt[2] in the curve,
+       3^(1/3) in the integrand, R4-D03): the same primitive element by the
+       norm over K0 = constNF[], the number field of every declared constant;
+       None when q carries a constant outside it *)
+    With[{pf = If[tragerAlgConstants =!= {}, Quiet[catchTrager[primitiveFieldByNormK0[q, Z, t, r1]]], None]},
+      If[AssociationQ[pf], Return[pf, Module]]];
+    throwInternal["FieldOfRootToNumberField", <|"q" -> q, "constants" -> cs, "declared" -> tragerAlgConstants|>]];
   gen = SelectFirst[nf, Head[#] === AlgebraicNumber &, None];
   If[gen === None, throwInternal["FieldOfRootNoGenerator", <|"q" -> q|>]];
   gen = gen[[1]];

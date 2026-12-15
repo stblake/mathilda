@@ -103,6 +103,10 @@ BASELINE_M = {
     # resource limits, reported as incomplete instead of a silent decline
     # (TorsionGeneral:no-good-primes is an internal invariant since the
     # good-prime search lost its cap: TRAGER_PLAN.md, "The good-prime bound")
+    # R4-C02: the radical torsion's budget decline when the general engine
+    # (constant-aware since R4) gives no verdict either -- counted here so
+    # that an in-class decline is visible; no witness is known
+    "TorsionModP:radical-budget",
     "TorsionGeneral:class-number",   # PlaceCounts declined at an accepted prime (not reached), or a first prime above the place-count range on a curve whose equation has algebraic constants (Tuitman runs on a lift) -> Tuitman over a number field
 }
 

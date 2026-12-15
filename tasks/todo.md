@@ -2965,9 +2965,9 @@ Trager, TragerKauers, Bertrand, Bronstein, GeneralisedGoursat and Roach are clea
 
 Report: docs/notes/TRAGER_ADVERSARIAL_R4.md. ~740 probes, 0 wrong answers, 0 false certificates;
 the completeness claim does not yet hold (internal failures, hangs, declines inside the class).
-- [ ] W1 caches keyed by the reduced curve: generalClassNumberMemo / generalRationalModel / generalTuitmanBound (R4-D01; session-order test)
-- [ ] W2 self-checking certificates: holomorphic residual asserts regularity (Pipeline.m:390, GeneralPipeline.m:628/750); exact RootSum verifier (Pipeline.m:765); assert "f" in generalOrderModPGiven
-- [ ] W3 one constant-aware decision core: trace certificate + general fallback with constants (R4-C01, C02, C04); K0 over the curve's own constants (D02); fieldOfRoot norm route (D03); linear conjugate components (A01); count budget declines in the ratchet
+- [x] W1 (815cf3004) caches keyed by the reduced curve: generalClassNumberMemo / generalRationalModel / generalTuitmanBound (R4-D01; session-order test)
+- [x] W2 (815cf3004; also caught a false certificate: a radical of x beside y in TragerIntegrateCurve, now declined) self-checking certificates: holomorphic residual asserts regularity (Pipeline.m:390, GeneralPipeline.m:628/750); exact RootSum verifier (Pipeline.m:765); assert "f" in generalOrderModPGiven
+- [x] W3 (C01, C02, C04, D03, A01 fixed; D02 partly: the constant field over the curve's own constants is found, the three reproducers still fail -- log constants beyond K0 on higher-degree components, see the R4 report) one constant-aware decision core: trace certificate + general fallback with constants (R4-C01, C02, C04); K0 over the curve's own constants (D02); fieldOfRoot norm route (D03); linear conjugate components (A01); count budget declines in the ratchet
 - [ ] W4 log part on the whole curve, not per component a_i y^i (R4-E01, E02); trace certificate after the constructive attempt
 - [ ] W5 front end: multiplicative radical basis with locally constant roots of unity (R4-B01, B02); xPowerReduce from gcd of exponents (C03); Root[p(x,#),k] as a curve (C06); TragerIntegrate reaches the general engine (C05)
 - [ ] W6 cost cliffs: rational integrator on repeated residue factor (A02); order-1 generator (A03); complexStretchForm (A04); C07 axes

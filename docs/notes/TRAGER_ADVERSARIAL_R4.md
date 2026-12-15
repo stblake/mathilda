@@ -112,6 +112,17 @@ with the pole elsewhere pass.
 **Direction.** For components of degree 1 in y, integrate r(x) once over Q(c) and map c -> gamma,
 rather than building one record per root and interpolating.
 
+**Status: fixed (w3, test group a01).** `linearComponentsOnce` (GeneralPipeline.m): with c replaced by a
+symbol s, f(x, r(x, s)) is integrated once over Q(s)(x) (Bronstein's rational algorithm), RootSums over
+polynomials in s are written out by their roots (degree <= 2, symmetric in the square root, so they
+follow every conjugate), and s becomes gamma(x, y). The proof is exact and three-part: gamma is constant
+on the curve, y = r(x, gamma) on it, and D_x A = f(x, r(x, s)) is an identity in s whose denominators are
+nonzero modulo the minimal polynomial of c (so it holds at every conjugate). All four reproducers answer
+in under 0.1 s, with |D F - f| < 10^-40 on every branch, complex points included. (A first version
+integrated over Q(c) with the presented answer and substituted c -> gamma: its `Sqrt[-2/(1 - c)]` does
+not follow c onto the complex conjugates, residual 7.98 at a complex point; the generic identity in s is
+what makes the substitution sound.)
+
 #### R4-D02. Curves irreducible over Q(constants) but reducible over Qbar, with constants in the equation
 Each of these is elementary by construction: on each component y = c Sqrt[x^3 + 1].
 
@@ -127,6 +138,19 @@ Controls: `{y^4 - 2 (x^3+1)^2, y}` (over Q) and `{y^2 - Sqrt[2] (x^3+1), y}` are
 `FactorList[Fxy, Extension -> gens1]` with the new constant only, not with the curve's own
 constants. Add these curves to tests/test_trager_completeness.c.
 
+**Status: partly fixed (w3).** `generalConstantField` works over the curve's own constant field
+K = constNF[] when the equation carries constants: the record over K, the characteristic polynomials
+read back and factored over K, the roots of mu over K in radicals, the points of the curve numerically,
+and the component's field K(c) with K's generators kept. New verdicts where such curves were internal
+failures: `TragerIntegrateCurve[1/y, {y^4 - Sqrt[2] (x + 1)^2, y}, x]` = `y^7/(x + 1)^3`; `y/(x^3 + 1)`
+on `y^4 - Sqrt[2] (x^3 + 1)^2` not elementary (test group a01). **Open:** the three reproducers.
+`1/(x y)` on `y^4 - 3 Sqrt[2] (x^3 + 1)^2` now finds K0 = K(Sqrt[3 Sqrt[2]]), but its log part on a
+component has residues in K0(Sqrt[c]), beyond K0, so it takes the conjugate interpolation, whose check
+fails (internal `ConjugateComponentsAnswer`, 85 s); the sextic gives `ConstantOutsideResidueField`;
+Q(i) in the equation still declines at the integral basis. Next step: the generic-symbol argument of
+A01 for components of higher degree (the general engine on F1 over Q(s, K) with s a parameter, then
+s -> gamma), which needs parameters together with constants in the general engine.
+
 #### R4-D03. `FieldOfRootToNumberField` on the curve entry when the residue field is large
 `TragerIntegrateCurve[1/((x - 3^(1/3)) y), {y^2 - x^5 - Sqrt[2] x - 1, y}, x]` gives an internal
 failure in 1.3 s; with `2 Sqrt[5]` the same failure takes 51-81 s. The radical spelling of the same
@@ -134,6 +158,10 @@ integrand is decided (NonElementary).
 
 **Cause.** In `fieldOfRoot` (Residues.m:427-438), ToNumberField gives up on the absolute degree,
 and `primitiveFieldByNorm` returns None. Take the `primitiveFieldByNormK0` path over constNF.
+
+**Status: fixed (w3, test group d03).** When ToNumberField gives up and the constants are not powers of
+one rational base, `fieldOfRoot` builds the absolute field by `primitiveFieldByNormK0` over constNF[].
+The reproducer is certified in 3.8 s; the `2 Sqrt[5]` variant in 122 s (cost, R4-D04).
 
 Related, perf only: `1/((x - Sqrt[3] - I) y)` on the same curve exceeds 150 s, while its neighbours
 take 1-30 s (R4-D04).
@@ -150,6 +178,13 @@ take 1-30 s (R4-D04).
 
 **Direction.** Port `generalTraceCertificate`'s absolute-field trace (TRAGER_PARAMETERS §33.3), or
 hand such integrands to the general engine.
+
+**Status: fixed (w3, test group c01).** Over a constant field other than Q, after the minimal-field orbit
+attempt and before the Q-basis construction over the splitting field, the component's remainder goes to
+the general engine on the same curve (`constantGeneralLogPart`, through `TragerIntegrateCurve`, which
+declares the constant field of its data): a certificate there is one for the component, an answer is
+taken whole. The reproducer: 0.8 s (was > 120 s). Variants: I 2.1 s, 2^(1/3) 7.1 s, x^4 11.8 s, x^5
+52 s, the cube root 0.6 s; all certified.
 
 #### R4-C03. A disguised genus-0 integrand hangs: `xPowerReduce` only tries k = 2..6
 - `Integrate[1/(x (x^7 + 1)^(1/11)), x, Method -> "Trager"]` does not finish in 120 s (coordinator:
@@ -184,11 +219,23 @@ radical torsion ... beyond the budget". The general engine certifies it in 1.4 s
 - **Not visible to the completeness ratchet.** This is a `throwDecline`, not a counted site. The
   same holds at Jacobian.m:330/344. The ratchet should count budget declines inside the class.
 
+**Status: fixed (w3, test group c02).** `generalTorsionFallback` takes constants: the radical is read with
+the integrand's constant field declared, and the curve q Y^n - p goes through `TragerIntegrateCurve`
+(constant-aware). The reproducer is certified in 14 s (12 of them the radical search up to its budget).
+The decline that remains when neither engine decides is the counted site `TorsionModP:radical-budget`
+(BASELINE_M of tools/check_bronstein_completeness.py; no witness known), no longer a silent decline;
+the search-bound declines of Jacobian.m:330/344 reach the same site.
+
 #### R4-C04. The Automatic cascade loses a verdict the pinned method reaches
 `Integrate[1/((x^2 - x - Sqrt[3]) Sqrt[x^7 + 2]), x]` stays unevaluated, with no message, after 20 s.
 Pinned Trager certifies it in 13 s. In integrate.c, `try_trager_constants` treats the expiry of
 `$TragerCascadeBudget` as final; the over-Q and nested stages resume. This is fixed by R4-C01/C02
 (the decision becomes fast) or by resuming the stage.
+
+**Status: fixed (w3, test group c04).** Both: the decision is fast now (C01/C02), and
+`try_trager_constants` (integrate.c) defers on expiry: after Roach and the G&R table, the stage is resumed
+with no budget at the outermost Integrate, as every other budgeted decider stage is. The reproducer:
+Integrate::nonelem in 12.7 s under Automatic, and also with `$TragerCascadeBudget = 1/1000`.
 
 #### R4-C05. `Trager`TragerIntegrate` is named in the claim but cannot reach the general engine
 `generalCurvesQ[]` (Pipeline.m:1284) is True only under a pinned Method or at the nested cascade

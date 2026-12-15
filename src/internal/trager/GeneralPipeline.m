@@ -1077,13 +1077,22 @@ generalConstantField::usage = "generalConstantField[Fxy, y, x] is <|\"c\" -> c, 
 generalConstantField[Fxy_, y_Symbol, x_Symbol] := generalConstantField[Fxy, y, x, False];
 generalConstantField[Fxy_, y_Symbol, x_Symbol, all_] := Module[
   {F = fieldQ[], n = Exponent[Fxy, y], lc, Fm, yh = Unique["yh"], k, a, z = Unique["z"], Yv = Unique["Yv"], g, B, d, T = Unique["T"],
-   cands, gam, mu, gexpr, x0, y0s, c, F1s, F1, cr, gens, gen, record, roots, recs},
+   cands, gam, mu, gexpr, x0, y0s, c, F1s, F1, cr, gens, gen, record, roots, recs, own, back},
+  (* the curve's own constants (R4-D02: y^4 - 3 Sqrt[2] (x^3 + 1)^2 is
+     irreducible over Q(Sqrt[2]) and splits over Q(Sqrt[3 Sqrt[2]])): the
+     record over K = constNF[], the characteristic polynomials factored over
+     K, the components' field K(c) with K's generators kept *)
+  own = If[(tragerAlgConstants =!= {} || TrueQ[tragerConstantI]) &&
+      (!FreeQ[Fxy, (_Power | _Root)?tragerConstAtomQ] || !FreeQ[Fxy, _Complex]), tragerExtension[], {}];
+  If[own =!= {}, F = constNF[]];
+  back[e_] := If[own === {}, e, constFieldReadback[F, e]];
   lc = Coefficient[Fxy, y, n];
   Fm = Expand[Together[lc^(n - 1) (Fxy /. y -> yh/lc)]];
   k = Max[0, Max[Table[Ceiling[Exponent[Coefficient[Fm, yh, j], x]/(n - j)], {j, 0, n - 1}]]];
   a = generalShiftPoint[Fxy, y, x, 1];
   g = Expand[Together[z^(n k) (Fm /. {x -> a + 1/z, yh -> Yv/z^k})]];
-  B = generalCurve[g, Yv, z, k, F];
+  B = If[own === {}, generalCurve[g, Yv, z, k, F],
+    Block[{tragerBaseOverride = F}, generalCurve[kc[F, fieldSubI[F, g]], Yv, z, k, F]]];
   d = B["dimL1"];
   If[d <= 1, Return[None, Module]];
   (* the constants: basis elements with delta = 0 (w_0 = 1 among them, or a
@@ -1102,11 +1111,14 @@ generalConstantField[Fxy_, y_Symbol, x_Symbol, all_] := Module[
           {k, 1, (Length[cands] - 2) d (d - 1)/2 + 1}], {}]],
     Function[el, Module[{cp = Together[Det[T IdentityMatrix[B["m"]] - afMultMatrix[F, B, el]]], sf},
       If[!FreeQ[cp, z], False,
-        sf = Select[FactorList[Numerator[cp]], !FreeQ[#[[1]], T] &];
+        (* over K: the characteristic polynomial read back in K's constants
+           and factored over K *)
+        sf = Select[If[own === {}, FactorList[Numerator[cp]],
+            Quiet[FactorList[Numerator[Together[back[rc[F, cp]]]], Extension -> own]]], !FreeQ[#[[1]], T] &];
         Length[sf] === 1 && Exponent[sf[[1, 1]], T] === d && (mu = sf[[1, 1]]; True)]]], None];
   If[gam === None, Return[None, Module]];
   (* gamma as a function of x and y: Yv = z^k lc y, z = 1/(x - a) *)
-  gexpr = Together[afToY[B, gam, Yv] /. {Yv -> (x - a)^(-k) lc y} /. z -> 1/(x - a)];
+  gexpr = Together[back[afToY[B, gam, Yv]] /. {Yv -> (x - a)^(-k) lc y} /. z -> 1/(x - a)];
   (* a branch: a rational x0 with lc, disc and gexpr's denominator nonzero *)
   (* a branch point: finitely many x0 are bad (roots of lc, of the
      discriminant and of the resultant with gexpr's denominator, all nonzero
@@ -1115,8 +1127,15 @@ generalConstantField[Fxy_, y_Symbol, x_Symbol, all_] := Module[
     (lc /. x -> xx) =!= 0 && Discriminant[Fxy /. x -> xx, y] =!= 0 &&
     Resultant[Expand[Denominator[gexpr] /. x -> xx], Expand[Fxy /. x -> xx], y] =!= 0], None];
   If[x0 === None, Return[None, Module]];
-  y0s = Table[Root[Function[Evaluate[Fxy /. {x -> x0, y -> Slot[1]}]], j], {j, n}];
-  roots = Table[Root[Function[Evaluate[mu /. T -> Slot[1]]], j], {j, d}];
+  y0s = If[own === {}, Table[Root[Function[Evaluate[Fxy /. {x -> x0, y -> Slot[1]}]], j], {j, n}],
+    (* a polynomial over K: its points numerically, to 60 digits (only the
+       choice of the component through each is read from them) *)
+    Quiet[y /. NSolve[Expand[Fxy /. x -> x0] == 0, y, WorkingPrecision -> 60]]];
+  roots = If[own === {}, Table[Root[Function[Evaluate[mu /. T -> Slot[1]]], j], {j, d}],
+    (* the roots of mu over K explicitly (radicals), or no record *)
+    Quiet[T /. Solve[mu == 0, T]]];
+  If[own =!= {} && (!ListQ[y0s] || Length[y0s] =!= n || !ListQ[roots] || Length[roots] =!= d || !FreeQ[roots, Root | T]),
+    Return[None, Module]];
   (* the record of the component through the point (x0, y0): c = gamma(x0, y0)
      (a root of mu), F1 its factor over Q(c) through that point *)
   record[y0_] := Module[{c1, cr1, gen1, gens1, F1s1, F11},
@@ -1138,10 +1157,15 @@ generalConstantField[Fxy_, y_Symbol, x_Symbol, all_] := Module[
         {False, DeleteDuplicates[Cases[{cr1}, Power[_?rationalNumberQ, _Rational], Infinity]]},
       True, {True, {c1}}];
     If[!gen1, c1 = cr1];
-    F1s1 = Select[First /@ FactorList[Fxy, Extension -> If[!gen1 && !FreeQ[cr1, _Complex], Prepend[gens1, I], gens1]], !FreeQ[#, y] &];
+    (* K's own generators stay in the component's constant field; a
+       generator of K(c) other than radicals of rationals and I is general *)
+    If[own =!= {},
+      gens1 = DeleteDuplicates[Join[DeleteCases[own, I], DeleteCases[gens1, I]]];
+      gen1 = gen1 || !AllTrue[gens1, MatchQ[#, Power[_?rationalNumberQ, _Rational]] &]];
+    F1s1 = Select[First /@ FactorList[Fxy, Extension -> If[(!gen1 && !FreeQ[cr1, _Complex]) || MemberQ[own, I], Prepend[gens1, I], gens1]], !FreeQ[#, y] &];
     F11 = SelectFirst[F1s1, Abs[Quiet[N[# /. {x -> x0, y -> y0}, 40]]] < 10^-25 &, None];
     If[F11 === None || Exponent[F11, y] =!= n/d, Return[None, Module]];
-    <|"c" -> c1, "gens" -> gens1, "general" -> gen1, "ci" -> (!gen1 && !FreeQ[cr1, _Complex]), "F1" -> Expand[F11], "gamma" -> gexpr|>];
+    <|"c" -> c1, "gens" -> gens1, "general" -> gen1, "ci" -> ((!gen1 && !FreeQ[cr1, _Complex]) || MemberQ[own, I]), "F1" -> Expand[F11], "gamma" -> gexpr|>];
   If[!TrueQ[all], Return[record[First[y0s]], Module]];
   (* all: one record per root of mu (per conjugate component), the first the
      one through the first point, as above *)
@@ -1160,6 +1184,15 @@ integrateGeneralCurveK0[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Module[{
   (* components of degree 1 in y (y = r(x) over K0): rational integrands, one
      per component, joined by the conjugate interpolation *)
   If[Exponent[cf["F1"], y] === 1,
+    (* once over Q(c), then c -> gamma(x, y) (R4-A01): the integrand is
+       rational on every component y = r(x, c_k), and one integration over
+       Q(c) serves them all.  The per-component records of the interpolation
+       below need gamma at a point of every component; where the integrand's
+       pole is the point all the conjugate lines share, fewer than d were
+       built (ConjugateComponentsLinear) or the rational integrals over the
+       complex conjugates did not finish *)
+    With[{lc = If[TrueQ[tragerOption["LinearComponentsOnce"]], linearComponentsOnce[f, Fxy, y, x, method, cf], None]},
+      If[lc =!= None, Return[lc, Module]]];
     With[{cs = If[TrueQ[tragerOption["ConjugateComponents"]], integrateGeneralCurveConjugates[f, Fxy, y, x, method], None]},
       (* every component y = r_k(x) carries a rational integrand over Q(c_k),
          whose integral is elementary and is returned (a failure inside is
@@ -1198,6 +1231,76 @@ integrateGeneralCurveK0[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Module[{
       throwInternal["ConjugateComponentsAnswer", <|"curve" -> Fxy|>],
       throwDecline["general curve over its constant field: the antiderivative on one component is not defined over Q (tragerOption[\"ConjugateComponents\"] -> False)"]]];
   ad];
+
+tragerOption["LinearComponentsOnce"] = True;
+linearComponentsOnce::usage = "linearComponentsOnce[f, Fxy, y, x, method, cf] integrates f(x, y) dx on a curve over Q whose absolutely irreducible components are lines y = r(x, c) over K0 = Q(c) (cf from generalConstantField): with c replaced by a symbol s, fr(x, s) = f(x, r(x, s)) is integrated once over Q(s)(x) (Bronstein's rational algorithm), A(x, s) with D_x A = fr checked as an identity in s; every RootSum over a polynomial in s is written out by its roots (degree <= 2, symmetric in the square root) and s becomes gamma(x, y). Proof on the curve: d/dx A(x, gamma) = A_x + A_s (gamma_x + gamma_y y'), the second factor 0 modulo the curve (curveZeroQ); A_x(x, s) = fr(x, s) holds for every s where A is defined, so at every conjugate c_k (no denominator of A in s vanishes there: checked against the minimal polynomial of c); and fr(x, gamma) = f(x, y) modulo the curve (y = r(x, gamma) there). Returns the antiderivative (recorded in curveAnswerProved), or None when a step does not apply or a check fails (the interpolation route follows).";
+linearComponentsOnce[f_, Fxy_, y_Symbol, x_Symbol, method_String, cf_Association] := Module[
+  {c = cf["c"], gm = cf["gamma"], cs = Unique["Trager`Private`lc"], sol, r, rs, fr, A, mu, dens, yp, toC},
+  sol = Quiet[Solve[cf["F1"] == 0, y]];
+  If[!MatchQ[sol, {{y -> _}}], Return[None, Module]];
+  r = Together[y /. sol[[1]]];
+  (* c as the symbol s: every power of a radical generator is a power of s *)
+  toC[e_] := e /. If[MatchQ[c, Power[_?rationalNumberQ, _Rational]],
+    With[{b = c[[1]], q = Denominator[c[[2]]]},
+      (# -> cs^(#[[2]] q)) & /@ DeleteDuplicates[Cases[{e}, Power[b, rr_Rational] /; IntegerQ[rr q], {0, Infinity}, Heads -> True]]],
+    {c -> cs}];
+  rs = toC[r];
+  (* r must be a rational function of x over Q(s): no other constant *)
+  If[!FreeQ[rs, c] || !FreeQ[rs, _Complex | Power[_?rationalNumberQ, _Rational] | _Root | _AlgebraicNumber], Return[None, Module]];
+  fr = Together[f /. y -> rs];
+  If[!FreeQ[fr, y] || !FreeQ[fr, _Complex | Power[_?rationalNumberQ, _Rational] | _Root | _AlgebraicNumber], Return[None, Module]];
+  A = Quiet[Integrate[fr, x, Method -> "BronsteinRational"]];
+  If[!FreeQ[A, Integrate | $Failed], Return[None, Module]];
+  A = A /. RootSum[q_, fn_] /; !FreeQ[q[Unique["rq"]], cs] :> explicitRootSumIn[q, fn, cs];
+  If[!FreeQ[A, $Failed] || !FreeQ[A, _Complex | Power[_?rationalNumberQ, _Rational] | _Root | _AlgebraicNumber], Return[None, Module]];
+  (* the identity in s, and A defined at every conjugate c_k: no denominator
+     (in s) of A shares a root with the minimal polynomial of c *)
+  If[!TrueQ[PossibleZeroQ[Together[D[A, x] - fr]]], Return[None, Module]];
+  mu = Quiet[MinimalPolynomial[c, cs]];
+  If[!PolynomialQ[mu, cs] || Exponent[mu, cs] < 1, Return[None, Module]];
+  dens = DeleteDuplicates[Cases[{A, fr}, Power[b_, e_?Negative] /; !FreeQ[b, cs] :> b, Infinity]];
+  (* b(x, s) nonzero modulo the irreducible mu: b(x, c) != 0 in Q(c)(x), so
+     b(x, c_k) != 0 at every conjugate (Galois) *)
+  If[!AllTrue[dens, PolynomialRemainder[Expand[Numerator[Together[#]]], mu, cs] =!= 0 &], Return[None, Module]];
+  yp = -D[Fxy, x]/D[Fxy, y];
+  (* gamma is constant on the curve, and y = r(x, gamma) on it *)
+  If[!curveZeroQ[Together[D[gm, x] + D[gm, y] yp], Fxy, y] ||
+     !curveZeroQ[Together[(rs /. cs -> gm) - y], Fxy, y], Return[None, Module]];
+  tragerNoteRoute["LinearComponentsOnce"];
+  (* the rational terms reduced modulo mu (a polynomial in s of degree
+     < deg mu): equal at every conjugate c_k, so still an antiderivative on
+     every component, and the form the radical spelling gives (x/s = x s/2
+     over s^2 = 2, so x/y on y^2 = 2 x^2 is y/2, not x^2/y) *)
+  A = If[Head[A] === Plus, Plus @@ (modMuReduce[#, mu, cs] & /@ List @@ A), modMuReduce[A, mu, cs]];
+  (* proved above, exactly: the curve entry's own check cannot read radicals
+     of gamma(x, y) (curveZeroQ takes constant atoms only) *)
+  curveAnswerProved = A /. cs -> gm;
+  curveAnswerProved];
+
+modMuReduce::usage = "modMuReduce[e, mu, s] is the term e, when it is a rational function of the other symbols and s, written as a polynomial in s of degree below deg mu with the inverse of its denominator modulo the irreducible mu (extended gcd): the same value at every root of mu. Other terms (logarithms, radicals, RootSums) and a denominator sharing a root with mu are returned unchanged.";
+modMuReduce[e_, mu_, s_Symbol] := Module[{t, num, den, eg},
+  If[FreeQ[e, s] || !FreeQ[e, Log | ArcTan | ArcTanh | RootSum | Power[_, _Rational]], Return[e, Module]];
+  t = Together[e]; num = Numerator[t]; den = Denominator[t];
+  If[FreeQ[den, s], Return[Together[PolynomialRemainder[Expand[num], mu, s]/den], Module]];
+  eg = Quiet[PolynomialExtendedGCD[den, mu, s]];
+  If[!MatchQ[eg, {_, {_, _}}] || !FreeQ[eg[[1]], s], Return[e, Module]];
+  Together[PolynomialRemainder[Expand[num Together[eg[[2, 1]]/eg[[1]]]], mu, s]]];
+
+explicitRootSumIn::usage = "explicitRootSumIn[q, fn, c] is RootSum[q, fn] with q a polynomial in its root over Q(c) (c a symbol): the sum over the factors of q, each of degree 1 or 2 in the root written out by its roots (radicals of expressions in c), a factor free of c kept as a RootSum; $Failed when a factor of degree >= 3 involves c.";
+explicitRootSumIn[q_, fn_, c_Symbol] := Module[{Z = Unique["Trager`Private`rz"], p, fl, out = 0, a2, a1, a0, dsc},
+  p = Expand[Numerator[Together[q[Z]]]];
+  fl = Select[FactorList[p], !FreeQ[#[[1]], Z] &];
+  Do[With[{g = fac[[1]], e = fac[[2]]},
+      If[e =!= 1, Return[$Failed, Module]];
+      Switch[Exponent[g, Z],
+        1, out += fn[Together[-Coefficient[g, Z, 0]/Coefficient[g, Z, 1]]],
+        2, {a2, a1, a0} = {Coefficient[g, Z, 2], Coefficient[g, Z, 1], Coefficient[g, Z, 0]};
+           dsc = Together[a1^2 - 4 a2 a0];
+           out += fn[(-a1 + Sqrt[dsc])/(2 a2)] + fn[(-a1 - Sqrt[dsc])/(2 a2)],
+        _, If[!FreeQ[g, c], Return[$Failed, Module]];
+           out += RootSum[Function @@ {g /. Z -> Slot[1]}, fn]]],
+    {fac, fl}];
+  out];
 
 integrateGeneralCurveConjugates::usage = "integrateGeneralCurveConjugates[f, Fxy, y, x, method] is an antiderivative of f(x, y) dx on a curve Fxy = 0 over Q that is not absolutely irreducible, when the antiderivative on one component has constants beyond the constant field K0 (they do not follow gamma onto the conjugate components). Every conjugate component F_k (gamma = c_k, the roots of the minimal polynomial of the constant c, generalConstantField[..., True]) is integrated on its own, giving ad_k, and the answer is Sum_k ad_k Prod_(j != k) (gamma - c_j)/(c_k - c_j), with gamma = gamma(x, y). On F_k the weights are 1 for k and 0 otherwise, and they are constant along the curve, so the derivative is f on every component: checked by curveAntiderivativeQ. None when a component gives no antiderivative (a certificate on one component is thrown: f is the same function there, so its integral is not elementary) or the check fails.";
 integrateGeneralCurveConjugates[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Module[{cfs, ads, cs, gm, F},
