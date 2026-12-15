@@ -162,7 +162,10 @@ static void test_wave5_g5(void) {
     audit_chk("Root#3", "Quiet[Check[N[Root[#^3 - 2 &, 1.5]], fired, Root::indx]]", "fired");
     audit_chk("Root#3", "Quiet[Check[N[Root[#^3 - 2 &, 4]], fired, Root::indx]]", "fired");
     audit_chk("Root#4", "N[Root[#^3 + # + 1 &, 2], 20] == 0.34116390191400966368`20 - 1.1615413999972519361`20 I", "True");
-    audit_chk("Solve#6", "Block[{$MessageList = {}}, Solve[Exp[2 x] - 3 Exp[x] + 2 == 0, x]; Length[$MessageList]]", "1");
+    /* Two principal branches in one call: one Solve::ifun.  Complete C[k]
+     * families carry none (#179); both counts are the reference's. */
+    audit_chk("Solve#6", "Block[{$MessageList = {}}, Solve[{x^p == y, z^q == w}, {x, z}]; Length[$MessageList]]", "1");
+    audit_chk("Solve#6b", "Block[{$MessageList = {}}, Solve[Exp[2 x] - 3 Exp[x] + 2 == 0, x]; Length[$MessageList]]", "0");
     audit_chk("FindInstance#5", "FindInstance[x^2 == 4, x, Reals, 10^20]", "{{x -> -2}, {x -> 2}}");
     audit_chk("LogicalExpand#2", "LogicalExpand[{a, b} == {c, d}]", "a == c && b == d");
     audit_chk("NotElement#2", "{Refine[NotElement[x, Reals], Element[x, Reals]], Simplify[NotElement[x, Reals], Element[x, Reals]]}", "{False, False}");

@@ -144,6 +144,15 @@ static void branches_free(Branch* arr, size_t n) {
 
 /* ------------------------------------------------------------------ *
  *  Solve::ifun emission.  One-shot per builtin_solve call.            *
+ *                                                                     *
+ *  The message means "an inverse function's principal value stood in  *
+ *  for a whole solution set, so some solutions may be missing".  It   *
+ *  is therefore emitted only where a principal branch is taken (a     *
+ *  symbolic-exponent root, a named inverse such as InverseErf, a      *
+ *  single Lambert branch).  The periodic peels (Exp, Sin, ..., Csch)  *
+ *  and the exp-log families return EVERY solution as a C[k] family,   *
+ *  so they emit nothing -- as the reference does for Exp[3 x] == 2    *
+ *  or Sin[y] == w (#179).                                             *
  * ------------------------------------------------------------------ */
 
 static void emit_ifun(SolveInvCtx* ctx) {
@@ -257,7 +266,6 @@ static bool peel_exp(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
                                             mk_sym("Integers")));
     expr_free(Ck);
     *n_out = 1;
-    emit_ifun(ctx);
     return true;
 }
 
@@ -323,7 +331,6 @@ static bool peel_sin(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
     expr_free(Ck);
     *n_out = 2;
     collapse_coincident_branches(out, n_out, mk_fn2("Times", mk_int(2), mk_pi()));
-    emit_ifun(ctx);
     return true;
 }
 
@@ -345,7 +352,6 @@ static bool peel_cos(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
     expr_free(Ck);
     *n_out = 2;
     collapse_coincident_branches(out, n_out, mk_fn2("Times", mk_int(2), mk_pi()));
-    emit_ifun(ctx);
     return true;
 }
 
@@ -362,7 +368,6 @@ static bool peel_tan(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
         mk_fn2("Element", expr_copy(Ck), mk_sym("Integers")));
     expr_free(Ck);
     *n_out = 1;
-    emit_ifun(ctx);
     return true;
 }
 
@@ -379,7 +384,6 @@ static bool peel_cot(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
         mk_fn2("Element", expr_copy(Ck), mk_sym("Integers")));
     expr_free(Ck);
     *n_out = 1;
-    emit_ifun(ctx);
     return true;
 }
 
@@ -401,7 +405,6 @@ static bool peel_sec(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
     expr_free(Ck);
     *n_out = 2;
     collapse_coincident_branches(out, n_out, mk_fn2("Times", mk_int(2), mk_pi()));
-    emit_ifun(ctx);
     return true;
 }
 
@@ -424,7 +427,6 @@ static bool peel_csc(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
     expr_free(Ck);
     *n_out = 2;
     collapse_coincident_branches(out, n_out, mk_fn2("Times", mk_int(2), mk_pi()));
-    emit_ifun(ctx);
     return true;
 }
 
@@ -460,7 +462,6 @@ static bool peel_sinh(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
     expr_free(Ck);
     *n_out = 2;
     collapse_coincident_branches(out, n_out, expr_new_function(mk_sym("Times"), (Expr*[]){ mk_int(2), mk_I(), mk_pi() }, 3));
-    emit_ifun(ctx);
     return true;
 }
 
@@ -482,7 +483,6 @@ static bool peel_cosh(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
     expr_free(Ck);
     *n_out = 2;
     collapse_coincident_branches(out, n_out, expr_new_function(mk_sym("Times"), (Expr*[]){ mk_int(2), mk_I(), mk_pi() }, 3));
-    emit_ifun(ctx);
     return true;
 }
 
@@ -500,7 +500,6 @@ static bool peel_tanh(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
         mk_fn2("Element", expr_copy(Ck), mk_sym("Integers")));
     expr_free(Ck);
     *n_out = 1;
-    emit_ifun(ctx);
     return true;
 }
 
@@ -518,7 +517,6 @@ static bool peel_coth(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
         mk_fn2("Element", expr_copy(Ck), mk_sym("Integers")));
     expr_free(Ck);
     *n_out = 1;
-    emit_ifun(ctx);
     return true;
 }
 
@@ -539,7 +537,6 @@ static bool peel_sech(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
     out[1].condition = cond_int;
     expr_free(Ck);
     *n_out = 2;
-    emit_ifun(ctx);
     return true;
 }
 
@@ -563,7 +560,6 @@ static bool peel_csch(Expr* g, Expr* a, Expr* var, SolveInvCtx* ctx,
     out[1].condition = cond_int;
     expr_free(Ck);
     *n_out = 2;
-    emit_ifun(ctx);
     return true;
 }
 
@@ -1920,12 +1916,10 @@ static Expr* explog_solve_linear(const ExplogLinear* L, Expr* var,
             expr_free(sols);
             *handled = true;
             if (rr < 0) { expr_free(Ck); return NULL; }
-            /* Rows that kept a whole family still carry C[k]. */
-            if (contains_var(real_rows, Ck->data.function.head)) {
-                emit_ifun(ctx);
-            } else {
+            /* Rows that kept a whole family still carry C[k]; otherwise the
+             * parameter was never used and its index is given back. */
+            if (!contains_var(real_rows, Ck->data.function.head))
                 ctx->param_counter--;
-            }
             expr_free(Ck);
             return real_rows;
         }
@@ -1933,7 +1927,6 @@ static Expr* explog_solve_linear(const ExplogLinear* L, Expr* var,
     sols = wrap_solutions_with_cond(sols,
         eval_and_free(mk_fn2("Element", expr_copy(Ck), mk_sym("Integers"))));
     expr_free(Ck);
-    emit_ifun(ctx);
     *handled = true;
     return sols;
 }

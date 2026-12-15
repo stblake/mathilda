@@ -1936,10 +1936,20 @@ static void test_no_ifun_message(void) {
     ASSERT(!emits_solve_ifun("Reduce[Cos[x] == 1/2, x]"));
     ASSERT(!emits_solve_ifun("Reduce[Exp[t] == 3, t]"));
 
-    /* Scoping: a bare Solve over the same kernel STILL emits the advisory, and
-     * the scope is popped so a Solve *after* a Reduce is unaffected. */
-    ASSERT(emits_solve_ifun("Solve[Sin[x] == 1/2, x]"));
-    ASSERT(emits_solve_ifun("Solve[Cos[x] == 1/2, x]"));
+    ASSERT(!emits_solve_ifun("Reduce[x Exp[x] == 1, x]"));
+
+    /* Scoping: a bare Solve that takes a principal branch STILL emits the
+     * advisory, and the scope is popped so a Solve *after* a Reduce is
+     * unaffected. */
+    ASSERT(emits_solve_ifun("Solve[x Exp[x] == 1, x]"));
+    ASSERT(emits_solve_ifun("Solve[x^p == y, x]"));
+    /* A complete C[k] family is no inverse-function answer: no advisory, as
+     * the reference (#179). */
+    ASSERT(!emits_solve_ifun("Solve[Sin[x] == 1/2, x]"));
+    ASSERT(!emits_solve_ifun("Solve[Cos[x] == 1/2, x]"));
+    ASSERT(!emits_solve_ifun("Solve[Exp[3 x] == 2, x]"));
+    ASSERT(!emits_solve_ifun("Solve[E^(0.3 x) == 5.5, x]"));
+    ASSERT(!emits_solve_ifun("Solve[2.5 Sin[y] + 0.4 Cos[2. x] == 0.4, y]"));
     printf("PASS: Reduce suppresses Solve::ifun; bare Solve retains it\n");
 }
 

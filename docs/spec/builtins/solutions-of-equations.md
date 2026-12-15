@@ -199,7 +199,10 @@ Attempts to solve an equation or system of equations for one or more variables.
     inverse trig/hyperbolic forms, and `Power[g, n]` for integer `n >= 2`.
     Multi-branch heads introduce a fresh integer parameter `C[k]` and wrap
     each solution in `ConditionalExpression[..., Element[C[k], Integers]]`.
-    Emits `Solve::ifun` on first use per call.  Before peeling, a residual with
+    Emits `Solve::ifun` (once per call) only where a principal branch stands
+    in for a solution set (symbolic-exponent roots, named inverses, a single
+    `ProductLog` branch); a complete `C[k]` family carries no advisory, as the
+    reference (#179).  Before peeling, a residual with
     two or more `Log` terms in the variable is fused into a single
     `Log[∏ uᵢ^{cᵢ}]` (`simp_log_fuse_all`, with a `Cancel` on the argument), so
     combined-logarithm equations such as `Log[2 t] - Log[x + t] == C[1]`,
