@@ -9930,10 +9930,31 @@ machine numbers.
 **Scalar line search (v0.6662).** The one-variable Newton iteration (real
 and complex, machine and `WorkingPrecision -> p`) backtracks too, with an
 Armijo test: a step is taken only if `|f|` falls by at least `10^-4 lambda`
-of itself (`lambda` the step fraction, 1, 1/2, 1/4, ...), and a step to a
-point where `f` is not a number is halved from the last good point. When 10
-halvings find no sufficient decrease, the search stops at the last good
-point with `FindRoot::lstol`, as the reference does.
+of itself (`lambda` the fraction of Newton's step), and a step to a
+point where `f` is not a number is halved from the last good point. When
+the search finds no sufficient decrease, it stops at the last good point
+with `FindRoot::lstol`, as the reference does.
+
+**Scale-free line search (v0.7288, issue #178).** Every Newton iteration
+(scalar and system, machine and `WorkingPrecision -> p`) shares one line
+search: a step is first capped at `10 (|x| + 1)` (max-norms for systems), the
+reference's bound, and a rejected trial is shortened by safeguarded quadratic
+interpolation of the residual (a factor 2-10: 10 after an overflow, 2 after a
+point outside `f`'s domain), until the step is within the step tolerance.
+That tolerance, not a count of halvings, is what ends the search with `::lstol`.
+A trial whose `|f|` is unchanged to the working precision is not a decrease.
+Line-search trials no longer count against `MaxIterations`.
+- `FindRoot[Exp[x] == 10^6, {x, 0}]` is `{x -> 13.8155}` and
+  `FindRoot[3^x == 100000, {x, 0}]` is `{x -> 10.4795}`; both used to return the
+  start point `0.` with `::lstol` (the first Newton step is 10^6 long and its
+  ten halvings still overflowed). The iterates are the reference's: 10, 54.4
+  (rejected), 14.44, 13.98, 13.83, ...
+- `FindRoot[x^2 == 10^10, {x, 1}]` is `{x -> 100000.}`; the systems
+  `FindRoot[{Exp[x] == 10^6, y == 1}, {{x, 0}, {y, 0}}]` (was `::nlnum`) and the
+  `WorkingPrecision -> 30` and complex-start forms converge too.
+- `FindRoot[Exp[x] == 10^200, {x, 0}]` stops at `0.` with `::lstol`, as the
+  reference does: `|E^x - 10^200|` is `10^200` to machine precision for every
+  `x` a capped step reaches, so the residual gives no direction.
 - `FindRoot[Zeta[z], {z, 1 + 300 I}]` is `{z -> 0.5 + 299.84 I}` (it was
   `FindRoot::nlnum`: the full step ran out to `-6.3*10^13`, where `Zeta` is
   `ComplexInfinity`), and at `WorkingPrecision -> 30` it agrees with the

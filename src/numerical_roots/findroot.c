@@ -890,10 +890,86 @@ static bool fr_overflowed(double v, const FrOpts* opts) {
  * the noise or followed the step-test pass (fr_accept_arrival), one more
  * evaluation that the finite-difference derivative of a black-box f needs. */
 #define FR_NOISE_ULPS 16
-/* Halvings a Newton step may take when it lands where f is not real or (for
- * systems) does not reduce the residual. */
-#define FR_LS_MAX 10
 #define FR_POLISH_MAX 8
+
+/* The backtracking line search shared by every Newton iteration (scalar and
+ * system, machine and MPFR).
+ *
+ * The step is first CLIPPED to FR_MAX_REL_STEP (|x| + 1) (max-norms for a
+ * system): far from a root, Newton's linear model says nothing about f a
+ * million times |x| away, and a trial there is at best wasted (an overflow, a
+ * pole) and at worst expensive (Zeta[627 + 10^189 I]).  This is the
+ * "maximum step" safeguard of Dennis & Schnabel (Numerical Methods for
+ * Unconstrained Optimization, A6.3.1); the bound FR_MAX_REL_STEP (|x| + 1)
+ * is the reference's, read off its iterates (a first step of exactly 10 from
+ * x = 0 and of 20 from x = 1, none from 9.42 + 101.05 I where Newton's 1022.6
+ * is just inside 1024.9).  fr_ls_clip returns the factor c <= 1 applied.  From
+ * x = 0 the first Newton step of Exp[x] == 10^6 is 10^6 long; clipped, the
+ * iterates are 10, 54.4 (rejected), 14.44, 13.98, ..., the reference's.
+ *
+ * A trial is then rejected (fr_newton_should_back_off for the scalar Newton
+ * iterations, "no decrease" for systems) and shortened from the last good
+ * point by fr_ls_next_lambda.  `mu` is the fraction of the clipped step being
+ * tried, so c mu is the fraction of Newton's step; `ratio` is r(trial)/r(0),
+ * the residual norm at the trial over the residual at the last good point:
+ * +Infinity when |f| overflowed there, NaN when f had no value there (a Log or
+ * a fractional power of an argument Newton overshot past zero, a pole).  Along the Newton direction every component of
+ * f is linear to first order, f(x + t p) = (1 - t) f(x) + O(t^2), so
+ * r(t)^2 / r(0)^2 = 1 - 2t + a t^2.  Fitting a to the rejected trial
+ * (t = c mu) and minimising gives
+ *     t* = t^2 / (ratio^2 - 1 + 2t),   mu* = t* / c,
+ * the quadratic-interpolation step of the same algorithm, safeguarded to
+ * [0.1, 0.5] mu so the search neither stalls nor jumps back towards the
+ * rejected point.  An overflowed trial is cut by the full factor 10 (the model
+ * says as much).  A trial with no value carries no model information, only
+ * that the edge of f's domain lies between it and x: that edge is found by
+ * bisection, which keeps x^(1/3) from x = 1 (Newton overshoots to -2 at every
+ * step) converging at the rate halving gave it, where a cut of 10 crawled.  The search ends when the step falls below the
+ * solver's step tolerance -- the condition ::lstol reports -- so it is free of
+ * any scale.
+ *
+ * Until v0.7288 there was neither: the step was taken whole, then halved at
+ * most 10 times, which bounds it below by 2^-10 of Newton's whatever the
+ * problem's scale.  FindRoot[Exp[x] == 10^6, {x, 0}] tried Exp[10^6/1024],
+ * which overflows, and stopped with ::lstol at the start point (issue #178). */
+#define FR_MAX_REL_STEP 10.0
+#define FR_LS_CUT_MIN 0.1
+#define FR_LS_CUT_MAX 0.5
+static double fr_ls_clip(double step_len, double x_len) {
+    double cap = FR_MAX_REL_STEP * (x_len + 1.0);
+    return step_len > cap && isfinite(step_len) ? cap / step_len : 1.0;
+}
+
+static double fr_ls_next_lambda(double mu, double c, double ratio) {
+    double lo = FR_LS_CUT_MIN * mu, hi = FR_LS_CUT_MAX * mu;
+    if (isnan(ratio)) return hi;
+    if (!isfinite(ratio)) return lo;
+    double t = c * mu;
+    double den = ratio * ratio - 1.0 + 2.0 * t;
+    if (!(den > 0.0) || !isfinite(den)) return lo;
+    double m = t * mu / den;
+    return m < lo ? lo : (m > hi ? hi : m);
+}
+
+#ifdef USE_MPFR
+/* fr_ls_clip at arbitrary precision: sets `scale` (init2'd by the caller) to
+ * the exact factor to multiply the step by (1 when it is not clipped) and
+ * returns it as a double for fr_ls_next_lambda's model, where an underflow to
+ * 0 is harmless.  The step itself must be scaled by `scale`, never by the
+ * double: a step of 10^400 from x = 1 has a factor that is 0 as a double. */
+static double fr_ls_clip_m(mpfr_t scale, const mpfr_t step_len, const mpfr_t x_len) {
+    mpfr_add_ui(scale, x_len, 1, MPFR_RNDN);
+    mpfr_mul_d(scale, scale, FR_MAX_REL_STEP, MPFR_RNDN);
+    if (mpfr_number_p(step_len) && mpfr_cmp(step_len, scale) > 0)
+        mpfr_div(scale, scale, step_len, MPFR_RNDN);
+    else
+        mpfr_set_ui(scale, 1, MPFR_RNDN);
+    return mpfr_get_d(scale, MPFR_RNDN);
+}
+#endif
+
+#define FR_LSTOL_MSG "The line search decreased the step size to within the " \
+    "tolerance but was unable to find a sufficient decrease in the merit function."
 
 /* Machine Newton: may a point whose residual and arriving step both pass be
  * returned?  Only when that step was already in the noise of x, or a step has
@@ -917,11 +993,16 @@ static bool fr_polish_done(double step, double prev, double noise, int polished)
 }
 
 /* Scalar Newton's line search: should the trial that produced residual `r`,
- * a fraction `lam` (1, 1/2, 1/4, ...) of the Newton step from a point whose
- * residual was `r_prev`, be halved again instead of taken?  When it fails the
- * Armijo condition |f| <= (1 - FR_ARMIJO lam) |f_prev|: a full Newton step
+ * a fraction `lam` of the Newton step from a point whose residual was
+ * `r_prev`, be shortened instead of taken (fr_ls_next_lambda)?  When it fails
+ * the Armijo condition |f| <= (1 - FR_ARMIJO lam) |f_prev|: a full Newton step
  * predicts |f| falling to 0, so a trial that does not deliver even a small
- * fraction of the predicted decrease is not progress.
+ * fraction of the predicted decrease is not progress.  And when |f| did not
+ * fall at all: once FR_ARMIJO lam is below the rounding of 1, the Armijo bound
+ * rounds to |f_prev| itself and would pass a trial where f is merely flat to
+ * the working precision (|Zeta| == 1. along the whole ray from 627 + 916 I).
+ * The ratio form takes |f| / |f_prev| directly, which is a double even when
+ * the residuals are not (the MPFR iterations).
  *
  * Before v0.6662 the scalar iteration took every step: FindRoot[Zeta[z], {z,
  * 1 + 300 I}] stepped 0.53 + 298.9 I -> 12.3 + 301.4 I -> 45 + 7410 I ->
@@ -933,10 +1014,15 @@ static bool fr_polish_done(double step, double prev, double noise, int polished)
  * Not once the step test has passed (`polished`), nor from a residual already
  * within the accuracy goal: there it is in the noise of f and need not fall. */
 #define FR_ARMIJO 1e-4
+static bool fr_newton_ratio_should_back_off(double ratio, double lam,
+                                            bool prev_above_goal, int polished) {
+    return polished < 0 && prev_above_goal
+        && !(ratio < 1.0 && ratio <= 1.0 - FR_ARMIJO * lam);
+}
 static bool fr_newton_should_back_off(double r, double r_prev, double lam,
                                       double tol_acc, int polished) {
-    return polished < 0 && r_prev >= tol_acc && isfinite(r_prev)
-        && !(r <= (1.0 - FR_ARMIJO * lam) * r_prev);
+    return isfinite(r_prev)
+        && fr_newton_ratio_should_back_off(r / r_prev, lam, r_prev >= tol_acc, polished);
 }
 
 /* Newton's step in the exponential regime.  Far from the root of a steep
@@ -989,11 +1075,12 @@ static Expr* fr_run_newton_real(Expr* f, Expr* df,
     int polished = -1;          /* < 0: the step test has not passed yet */
     double prev_step = INFINITY;
     double x_prev = x, last_step = 0.0;   /* for backing off a step (below) */
-    int backs = 0;
+    double lam = 1.0, clip = 1.0;         /* fr_ls_clip, fr_ls_next_lambda */
     bool have_pt = false;                 /* the last Newton point, for */
     double pt_x = 0.0, pt_f = 0.0, pt_d = 0.0;  /* fr_exp_regime_step  */
 
-    for (int64_t k = 0; k < opts->max_iter; k++) {
+    /* k counts Newton steps (MaxIterations); line-search trials do not. */
+    for (int64_t k = 0; k < opts->max_iter; ) {
         Expr* xv = expr_new_real(x);
         Expr* arr[1] = { xv };
         Expr* fv_expr = fr_eval_with_bindings(f, bind, arr, 1, opts);
@@ -1002,28 +1089,30 @@ static Expr* fr_run_newton_real(Expr* f, Expr* df,
         bool ok_f = fv_expr && fr_value_real_d(fv_expr, &fv);
         expr_free(fv_expr);
         bool weak = k > 0 && ok_f &&
-            fr_newton_should_back_off(fabs(fv), resid, ldexp(1.0, -backs), tol_acc, polished);
-        if (weak && backs >= FR_LS_MAX) {
-            /* No sufficient decrease within FR_LS_MAX halvings: stop at the
-             * last good point, as the reference does. */
-            fr_warn("lstol", "The line search decreased the step size to within the "
-                    "tolerance but was unable to find a sufficient decrease in the "
-                    "merit function.");
-            return expr_new_real(x_prev);
-        }
-        if (k > 0 && backs < FR_LS_MAX && (!ok_f || weak)) {
+            fr_newton_should_back_off(fabs(fv), resid, clip * lam, tol_acc, polished);
+        if (k > 0 && (!ok_f || weak)) {
             /* The step left the domain where f is real (a Log or a
              * fractional power of an argument Newton overshot past zero), or
-             * did not decrease the residual enough: halve it from the last
-             * good point instead of taking it (see fr_newton_should_back_off). */
-            backs++;
-            last_step *= 0.5;
+             * did not decrease the residual enough: shorten it from the last
+             * good point instead of taking it (fr_ls_next_lambda) -- until it
+             * is within the step tolerance, where the iteration stops at the
+             * last good point with ::lstol, as the reference does, whichever
+             * of the two rejected the last trial. */
+            double next = fr_ls_next_lambda(lam, clip, ok_f ? fabs(fv) / resid : NAN);
+            double full = fabs(last_step) / lam;
+            if (next * full < tol_acc + fabs(x_prev) * tol_prec) {
+                fr_warn("lstol", FR_LSTOL_MSG);
+                return expr_new_real(x_prev);
+            }
+            last_step *= next / lam;
+            lam = next;
             x = x_prev - last_step;
             prev_step = fabs(last_step);
             continue;
         }
         if (!ok_f) { fr_warn("nlnum", "non-real f during iteration"); return NULL; }
-        backs = 0;
+        lam = 1.0;
+        k++;
         if (fr_overflowed(fv, opts)) return NULL;
         resid = fabs(fv);
         /* Both tests at x (see above); prev_step is the step that arrived. */
@@ -1073,6 +1162,8 @@ static Expr* fr_run_newton_real(Expr* f, Expr* df,
                                    step, &es))
                 step = es;
         }
+        clip = fr_ls_clip(fabs(step), fabs(x));   /* the line search (above) */
+        step *= clip;
         have_pt = true;
         pt_x = x; pt_f = fv; pt_d = dv;
         x_prev = x;
@@ -1116,9 +1207,10 @@ static Expr* fr_run_newton_complex(Expr* f, Expr* df,
     int polished = -1;          /* see fr_polish_done */
     double prev_step = INFINITY;
     double complex z_prev = z, last_step = 0.0;   /* for backing off a step */
-    int backs = 0;
+    double lam = 1.0, clip = 1.0;      /* fr_ls_clip, fr_ls_next_lambda */
 
-    for (int64_t k = 0; k < opts->max_iter; k++) {
+    /* k counts Newton steps (MaxIterations); line-search trials do not. */
+    for (int64_t k = 0; k < opts->max_iter; ) {
         Expr* zv = fr_expr_from_complex_d(z);
         Expr* arr[1] = { zv };
         Expr* fv_expr = fr_eval_with_bindings(f, bind, arr, 1, opts);
@@ -1128,24 +1220,26 @@ static Expr* fr_run_newton_complex(Expr* f, Expr* df,
         expr_free(fv_expr);
         /* The line search of the real iteration (fr_newton_should_back_off):
          * a step to where f is not a number (Zeta's ComplexInfinity far out),
-         * or one that made |f| worse, is halved from the last good point. */
+         * or one that made |f| worse, is shortened from the last good point
+         * (fr_ls_next_lambda) until it is within the step tolerance. */
         bool weak = k > 0 && ok_f &&
-            fr_newton_should_back_off(cabs(fv), resid, ldexp(1.0, -backs), tol_acc, polished);
-        if (weak && backs >= FR_LS_MAX) {
-            fr_warn("lstol", "The line search decreased the step size to within the "
-                    "tolerance but was unable to find a sufficient decrease in the "
-                    "merit function.");
-            return fr_expr_from_complex_d(z_prev);
-        }
-        if (k > 0 && backs < FR_LS_MAX && (!ok_f || weak)) {
-            backs++;
-            last_step *= 0.5;
+            fr_newton_should_back_off(cabs(fv), resid, clip * lam, tol_acc, polished);
+        if (k > 0 && (!ok_f || weak)) {
+            double next = fr_ls_next_lambda(lam, clip, ok_f ? cabs(fv) / resid : NAN);
+            double full = cabs(last_step) / lam;
+            if (next * full < tol_acc + cabs(z_prev) * tol_prec) {
+                fr_warn("lstol", FR_LSTOL_MSG);
+                return fr_expr_from_complex_d(z_prev);
+            }
+            last_step *= next / lam;
+            lam = next;
             z = z_prev - last_step;
             prev_step = cabs(last_step);
             continue;
         }
         if (!ok_f) { fr_warn("nlnum", "non-numeric value"); return NULL; }
-        backs = 0;
+        lam = 1.0;
+        k++;
         resid = cabs(fv);
         bool resid_ok = cabs(fv) < tol_acc;       /* both tests, as in the real case */
         if (fv == 0.0 || (resid_ok && prev_step < tol_acc + cabs(z) * tol_prec
@@ -1178,6 +1272,8 @@ static Expr* fr_run_newton_complex(Expr* f, Expr* df,
             fr_warn("noconv", "divergence (non-finite step)");
             return NULL;
         }
+        clip = fr_ls_clip(cabs(step), cabs(z));   /* the line search */
+        step *= clip;
         z_prev = z;
         last_step = step;
         z -= step;
@@ -1445,36 +1541,51 @@ static Expr* fr_run_newton_mpfr_real(Expr* f, Expr* df,
     }
 
     mpfr_t x_prev, last_step;          /* backing off a step: see the machine twin */
-    mpfr_inits2(bits, x_prev, last_step, (mpfr_ptr)0);
+    mpfr_t resid_m;                    /* |f| at the last good point, for the */
+    mpfr_inits2(bits, x_prev, last_step, resid_m, (mpfr_ptr)0);  /* line search */
+    mpfr_set_inf(resid_m, +1);
     mpfr_set(x_prev, x, MPFR_RNDN);
     mpfr_set_zero(last_step, +1);
-    int backs = 0;
+    double lam = 1.0, clip = 1.0;      /* fr_ls_clip, fr_ls_next_lambda */
     bool have_pt = false;              /* the last Newton point: fr_exp_regime_step */
     mpfr_t pt_x, pt_f, pt_d;
     mpfr_inits2(bits, pt_x, pt_f, pt_d, (mpfr_ptr)0);
-    for (int64_t k = 0; k < opts->max_iter; k++) {
+    /* k counts Newton steps (MaxIterations); line-search trials do not. */
+    for (int64_t k = 0; k < opts->max_iter; ) {
         Expr* xv = expr_new_mpfr_copy(x);
         Expr* a0[1] = { xv };
         Expr* fv_e = fr_eval_with_bindings(f, bind, a0, 1, opts);
         expr_free(xv);
         bool ok_f = fr_value_real_m(fv_e, bits, fv);
         expr_free(fv_e);
-        /* The machine twin's line search (fr_newton_should_back_off), on the
-         * residual as a double: the test is a ratio, not a digit count. */
-        bool weak = k > 0 && ok_f &&
-            fr_newton_should_back_off(fabs(mpfr_get_d(fv, MPFR_RNDN)), resid,
-                                      ldexp(1.0, -backs), mpfr_get_d(tol_acc, MPFR_RNDN),
-                                      polished);
-        if (weak && backs >= FR_LS_MAX) {
-            fr_warn("lstol", "The line search decreased the step size to within the "
-                    "tolerance but was unable to find a sufficient decrease in the "
-                    "merit function.");
-            result = expr_new_mpfr_copy(x_prev);
-            goto cleanup;
+        /* The machine twin's line search (fr_newton_should_back_off,
+         * fr_ls_next_lambda), on the ratio of the residuals, which is a
+         * double even when they are not (|f| ~ 10^2000 far from the root). */
+        double ratio = NAN;
+        if (ok_f) {
+            mpfr_abs(tmp, fv, MPFR_RNDN);
+            mpfr_div(tmp, tmp, resid_m, MPFR_RNDN);
+            ratio = mpfr_get_d(tmp, MPFR_RNDN);
         }
-        if (k > 0 && backs < FR_LS_MAX && (!ok_f || weak)) {
-            backs++;
-            mpfr_mul_2si(last_step, last_step, -1, MPFR_RNDN);
+        bool weak = k > 0 && ok_f && mpfr_number_p(resid_m) &&
+            fr_newton_ratio_should_back_off(ratio, clip * lam,
+                                            mpfr_cmp(resid_m, tol_acc) >= 0, polished);
+        if (k > 0 && (!ok_f || weak)) {
+            double next = fr_ls_next_lambda(lam, clip, ratio);
+            /* tmp = the step tolerance at the last good point, step = the
+             * full Newton step times the next fraction */
+            mpfr_abs(tmp, x_prev, MPFR_RNDN);
+            mpfr_mul(tmp, tmp, tol_prec, MPFR_RNDN);
+            mpfr_add(tmp, tmp, tol_acc, MPFR_RNDN);
+            mpfr_abs(step, last_step, MPFR_RNDN);
+            mpfr_mul_d(step, step, next / lam, MPFR_RNDN);
+            if (mpfr_cmp(step, tmp) < 0) {
+                fr_warn("lstol", FR_LSTOL_MSG);
+                result = expr_new_mpfr_copy(x_prev);
+                goto cleanup;
+            }
+            mpfr_mul_d(last_step, last_step, next / lam, MPFR_RNDN);
+            lam = next;
             mpfr_sub(x, x_prev, last_step, MPFR_RNDN);
             mpfr_abs(prev_step, last_step, MPFR_RNDN);
             continue;
@@ -1482,9 +1593,11 @@ static Expr* fr_run_newton_mpfr_real(Expr* f, Expr* df,
         if (!ok_f) {
             fr_warn("nlnum", "non-real f during iteration"); goto cleanup;
         }
-        backs = 0;
+        lam = 1.0;
+        k++;
         /* Both tests at x (see fr_polish_done); prev_step arrived here. */
         mpfr_abs(tmp, fv, MPFR_RNDN);
+        mpfr_set(resid_m, tmp, MPFR_RNDN);
         resid = mpfr_get_d(tmp, MPFR_RNDN);
         bool resid_ok = mpfr_cmp(tmp, tol_acc) < 0;
         if (resid_ok || mpfr_zero_p(fv)) {
@@ -1549,6 +1662,15 @@ static Expr* fr_run_newton_mpfr_real(Expr* f, Expr* df,
             if (fr_exp_regime_step(h, rd, q, mpfr_get_d(step, MPFR_RNDN), &es))
                 mpfr_set_d(step, es, MPFR_RNDN);
         }
+        {   /* the line search's step clip (fr_ls_clip) */
+            mpfr_t sl, xl;
+            mpfr_inits2(bits, sl, xl, (mpfr_ptr)0);
+            mpfr_abs(sl, step, MPFR_RNDN);
+            mpfr_abs(xl, x, MPFR_RNDN);
+            clip = fr_ls_clip_m(tmp, sl, xl);
+            mpfr_mul(step, step, tmp, MPFR_RNDN);
+            mpfr_clears(sl, xl, (mpfr_ptr)0);
+        }
         have_pt = true;
         mpfr_set(pt_x, x, MPFR_RNDN);
         mpfr_set(pt_f, fv, MPFR_RNDN);
@@ -1600,7 +1722,7 @@ static Expr* fr_run_newton_mpfr_real(Expr* f, Expr* df,
     }
 cleanup:
     mpfr_clears(x, fv, dv, step, tmp, tol_acc, tol_prec, prev_step,
-                x_prev, last_step, pt_x, pt_f, pt_d, (mpfr_ptr)0);
+                x_prev, last_step, resid_m, pt_x, pt_f, pt_d, (mpfr_ptr)0);
     return result;
 }
 
@@ -1977,12 +2099,15 @@ static Expr* fr_run_newton_mpfr_complex(Expr* f, Expr* df,
     mpfr_t prev_step, zpr, zpi;        /* zp: the last good point, for backing off */
     mpfr_init2(prev_step, bits);
     mpfr_set_inf(prev_step, +1);
-    mpfr_inits2(bits, zpr, zpi, (mpfr_ptr)0);
+    mpfr_t resid_m;                    /* |f| at zp, for the line search */
+    mpfr_inits2(bits, zpr, zpi, resid_m, (mpfr_ptr)0);
+    mpfr_set_inf(resid_m, +1);
     mpfr_set(zpr, zr, MPFR_RNDN);
     mpfr_set(zpi, zi, MPFR_RNDN);
-    int backs = 0;
+    double lam = 1.0, clip = 1.0;      /* fr_ls_clip, fr_ls_next_lambda */
 
-    for (int64_t k = 0; k < opts->max_iter; k++) {
+    /* k counts Newton steps (MaxIterations); line-search trials do not. */
+    for (int64_t k = 0; k < opts->max_iter; ) {
         Expr* zv = fr_expr_from_complex_mpfr(zr, zi);
         Expr* a0[1] = { zv };
         Expr* fv_e = fr_eval_with_bindings(f, bind, a0, 1, opts);
@@ -1995,36 +2120,48 @@ static Expr* fr_run_newton_mpfr_complex(Expr* f, Expr* df,
             mpfr_add(tmp1, tmp1, tmp2, MPFR_RNDN);
             mpfr_sqrt(tmp1, tmp1, MPFR_RNDN);
         }
-        /* The machine twin's line search (fr_newton_should_back_off): a step
-         * to where f is not a number, or one without a sufficient decrease of
-         * |f|, is halved from the last good point (step_r/step_i still hold
-         * the step that was taken). */
-        bool weak = k > 0 && ok_f &&
-            fr_newton_should_back_off(mpfr_get_d(tmp1, MPFR_RNDN), resid,
-                                      ldexp(1.0, -backs), mpfr_get_d(tol_acc, MPFR_RNDN),
-                                      polished);
-        if (weak && backs >= FR_LS_MAX) {
-            fr_warn("lstol", "The line search decreased the step size to within the "
-                    "tolerance but was unable to find a sufficient decrease in the "
-                    "merit function.");
-            result = fr_expr_from_complex_mpfr(zpr, zpi);
-            goto cleanup;
+        /* The machine twin's line search (fr_newton_should_back_off,
+         * fr_ls_next_lambda): a step to where f is not a number, or one
+         * without a sufficient decrease of |f|, is shortened from the last
+         * good point (step_r/step_i hold the step that was taken) until it is
+         * within the step tolerance. */
+        double ratio = NAN;                    /* |f| / |f(zp)|, a double */
+        if (ok_f) {
+            mpfr_div(tmp2, tmp1, resid_m, MPFR_RNDN);
+            ratio = mpfr_get_d(tmp2, MPFR_RNDN);
         }
-        if (k > 0 && backs < FR_LS_MAX && (!ok_f || weak)) {
-            backs++;
-            mpfr_mul_2si(step_r, step_r, -1, MPFR_RNDN);
-            mpfr_mul_2si(step_i, step_i, -1, MPFR_RNDN);
+        bool weak = k > 0 && ok_f && mpfr_number_p(resid_m) &&
+            fr_newton_ratio_should_back_off(ratio, clip * lam,
+                                            mpfr_cmp(resid_m, tol_acc) >= 0, polished);
+        if (k > 0 && (!ok_f || weak)) {
+            double next = fr_ls_next_lambda(lam, clip, ratio);
+            /* tmp2 = the step tolerance at zp, tmp1 = the next step's length */
+            mpfr_hypot(tmp2, zpr, zpi, MPFR_RNDN);
+            mpfr_mul(tmp2, tmp2, tol_prec, MPFR_RNDN);
+            mpfr_add(tmp2, tmp2, tol_acc, MPFR_RNDN);
+            mpfr_hypot(tmp1, step_r, step_i, MPFR_RNDN);
+            mpfr_mul_d(tmp1, tmp1, next / lam, MPFR_RNDN);
+            if (mpfr_cmp(tmp1, tmp2) < 0) {
+                fr_warn("lstol", FR_LSTOL_MSG);
+                result = fr_expr_from_complex_mpfr(zpr, zpi);
+                goto cleanup;
+            }
+            mpfr_mul_d(step_r, step_r, next / lam, MPFR_RNDN);
+            mpfr_mul_d(step_i, step_i, next / lam, MPFR_RNDN);
+            lam = next;
             mpfr_sub(zr, zpr, step_r, MPFR_RNDN);
             mpfr_sub(zi, zpi, step_i, MPFR_RNDN);
-            mpfr_hypot(prev_step, step_r, step_i, MPFR_RNDN);
+            mpfr_abs(prev_step, tmp1, MPFR_RNDN);
             continue;
         }
         if (!ok_f) {
             fr_warn("nlnum", "non-numeric f during iteration"); goto cleanup;
         }
-        backs = 0;
+        lam = 1.0;
+        k++;
         /* Pre-step convergence on |f| (tmp1). */
         resid = mpfr_get_d(tmp1, MPFR_RNDN);
+        mpfr_set(resid_m, tmp1, MPFR_RNDN);
         bool resid_ok = mpfr_cmp(tmp1, tol_acc) < 0;
         bool f_zero = mpfr_zero_p(fr_) && mpfr_zero_p(fi);
         if (resid_ok || f_zero) {                 /* both tests, as in the real case */
@@ -2070,6 +2207,20 @@ static Expr* fr_run_newton_mpfr_complex(Expr* f, Expr* df,
         mpfr_mul(tmp2, step_i, step_i, MPFR_RNDN);
         mpfr_add(tmp1, tmp1, tmp2, MPFR_RNDN);
         mpfr_sqrt(tmp1, tmp1, MPFR_RNDN);          /* tmp1 = |step| */
+        {   /* the line search's step clip (fr_ls_clip): z = zp - step again */
+            mpfr_t zl;
+            mpfr_init2(zl, bits);
+            mpfr_hypot(zl, zpr, zpi, MPFR_RNDN);
+            clip = fr_ls_clip_m(tmp2, tmp1, zl);
+            if (mpfr_cmp_ui(tmp2, 1) < 0) {
+                mpfr_mul(step_r, step_r, tmp2, MPFR_RNDN);
+                mpfr_mul(step_i, step_i, tmp2, MPFR_RNDN);
+                mpfr_mul(tmp1, tmp1, tmp2, MPFR_RNDN);
+                mpfr_sub(zr, zpr, step_r, MPFR_RNDN);
+                mpfr_sub(zi, zpi, step_i, MPFR_RNDN);
+            }
+            mpfr_clear(zl);
+        }
         mpfr_t mag, scale;
         mpfr_init2(mag, bits); mpfr_init2(scale, bits);
         mpfr_mul(mag, zr, zr, MPFR_RNDN);
@@ -2114,7 +2265,7 @@ static Expr* fr_run_newton_mpfr_complex(Expr* f, Expr* df,
     }
 cleanup:
     mpfr_clears(zr, zi, fr_, fi, dr, di, step_r, step_i,
-                tol_acc, tol_prec, tmp1, tmp2, prev_step, zpr, zpi, (mpfr_ptr)0);
+                tol_acc, tol_prec, tmp1, tmp2, prev_step, zpr, zpi, resid_m, (mpfr_ptr)0);
     return result;
 }
 #endif /* USE_MPFR */
@@ -2506,22 +2657,25 @@ static Expr* fr_run_newton_system_real(FrSys* S, double* x_vec) {
                 goto done;
             }
         }
-        /* Backtracking: accept the first trial that reduces the residual. */
+        /* Backtracking: accept the first trial that reduces the residual,
+         * shortening the step by fr_ls_next_lambda until it is within the
+         * precision goal (the residual is then in the noise of f, where it
+         * need not fall), and keeping the best trial. */
         double lam = 1.0, best = INFINITY, best_lam = 0.0;
+        double clip = fr_ls_clip(fr_maxabs_d(dx, n), xmag);
+        for (size_t i = 0; i < n; i++) dx[i] *= clip;
+        double dmax = fr_maxabs_d(dx, n), steptol = (xmag + 1e-300) * tol_prec;
         bool have = false;
-        for (int ls = 0; ls <= FR_LS_MAX; ls++, lam *= 0.5) {
+        for (;;) {
             for (size_t i = 0; i < n; i++) xt[i] = x_vec[i] - lam * dx[i];
-            if (!fr_sys_resid_d(S, xt, Ft, false)) continue;
-            double rt = fr_maxabs_d(Ft, n);
+            double rt = fr_sys_resid_d(S, xt, Ft, false) ? fr_maxabs_d(Ft, n) : NAN;
             if (rt < best) {
                 best = rt; best_lam = lam; have = true;
                 memcpy(xb, xt, sizeof(double) * n);
                 memcpy(Fb, Ft, sizeof(double) * n);
             }
-            /* A decrease, or a step already within the precision goal (the
-             * residual is then in the noise of f, where it need not fall). */
-            if (rt < resid || lam * fr_maxabs_d(dx, n) < (xmag + 1e-300) * tol_prec)
-                break;
+            if (rt < resid || lam * dmax < steptol) break;
+            lam = fr_ls_next_lambda(lam, clip, rt / resid);
         }
         if (!have) {
             fr_warn("nlnum", "the function is not a list of real numbers near the iterate");
@@ -2757,36 +2911,53 @@ static Expr* fr_run_newton_system_mpfr(FrSys* S, Expr* const* x0s) {
         if (converged) break;
         fr_maxabs_m(dmax, dx, n);
         fr_maxabs_m(xmag, x, n);
+        /* the line search's step clip (fr_ls_clip), the factor into rt */
+        double clip = fr_ls_clip_m(rt, dmax, xmag);
+        if (mpfr_cmp_ui(rt, 1) < 0) {
+            for (size_t i = 0; i < n; i++) mpfr_mul(dx[i], dx[i], rt, MPFR_RNDN);
+            mpfr_mul(dmax, dmax, rt, MPFR_RNDN);
+        }
         /* step-goal tolerance at the current point: tol_acc + |x| tol_prec */
         mpfr_mul(lim, xmag, tol_prec, MPFR_RNDN);
         mpfr_add(lim, lim, tol_acc, MPFR_RNDN);
         mpfr_set_inf(best, +1);
         bool have = false;
-        long best_shift = 0;
-        for (long ls = 0; ls <= FR_LS_MAX; ls++) {
+        /* Backtracking as in the machine twin: shorten the step by
+         * fr_ls_next_lambda until a trial reduces the residual or the step is
+         * within the step goal, keeping the best trial. */
+        double lam = 1.0, best_lam = 0.0;
+        for (;;) {
             for (size_t i = 0; i < n; i++) {
-                mpfr_mul_2si(xt[i], dx[i], -ls, MPFR_RNDN);
+                mpfr_mul_d(xt[i], dx[i], lam, MPFR_RNDN);
                 mpfr_sub(xt[i], x[i], xt[i], MPFR_RNDN);
             }
-            if (!fr_sys_resid_m(S, xt, Ft, false)) continue;
-            fr_maxabs_m(rt, Ft, n);
-            if (mpfr_cmp(rt, best) < 0) {
-                mpfr_set(best, rt, MPFR_RNDN);
-                best_shift = ls; have = true;
-                for (size_t i = 0; i < n; i++) {
-                    mpfr_set(xb[i], xt[i], MPFR_RNDN);
-                    mpfr_set(Fb[i], Ft[i], MPFR_RNDN);
+            bool ok_t = fr_sys_resid_m(S, xt, Ft, false);
+            if (ok_t) {
+                fr_maxabs_m(rt, Ft, n);
+                if (mpfr_cmp(rt, best) < 0) {
+                    mpfr_set(best, rt, MPFR_RNDN);
+                    best_lam = lam; have = true;
+                    for (size_t i = 0; i < n; i++) {
+                        mpfr_set(xb[i], xt[i], MPFR_RNDN);
+                        mpfr_set(Fb[i], Ft[i], MPFR_RNDN);
+                    }
                 }
             }
-            mpfr_mul_2si(step, dmax, -ls, MPFR_RNDN);
-            if (mpfr_cmp(rt, resid) < 0 || mpfr_cmp(step, lim) < 0) break;
+            mpfr_mul_d(step, dmax, lam, MPFR_RNDN);
+            if ((ok_t && mpfr_cmp(rt, resid) < 0) || mpfr_cmp(step, lim) < 0) break;
+            double ratio = NAN;
+            if (ok_t) {                       /* rt / resid, as a double */
+                mpfr_div(rt, rt, resid, MPFR_RNDN);
+                ratio = mpfr_get_d(rt, MPFR_RNDN);
+            }
+            lam = fr_ls_next_lambda(lam, clip, ratio);
         }
         if (!have) {
             if (polished >= 0) { converged = true; break; }
             fr_warn("nlnum", "the function is not a list of real numbers near the iterate");
             goto done;
         }
-        mpfr_mul_2si(step, dmax, -best_shift, MPFR_RNDN);
+        mpfr_mul_d(step, dmax, best_lam, MPFR_RNDN);
         for (size_t i = 0; i < n; i++) {
             mpfr_set(x[i], xb[i], MPFR_RNDN);
             mpfr_set(F[i], Fb[i], MPFR_RNDN);

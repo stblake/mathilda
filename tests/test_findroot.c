@@ -690,6 +690,34 @@ static void test_scalar_newton_line_search(void) {
     check_true("Abs[(x /. FindRoot[Exp[x] - 1/2, {x, 5}]) + Log[2.]] < 10^-14");
 }
 
+/* v0.7288 (issue #178): the line search is scale-free -- a step capped at
+ * 10 (|x| + 1), trials cut by interpolation until the step tolerance, not by
+ * ten halvings.  The first Newton step of Exp[x] == 10^6 from 0 is 10^6 long,
+ * and its ten halvings still overflowed: ::lstol at the start point 0. */
+static void test_line_search_scale_free(void) {
+    check_true("Abs[(x /. FindRoot[Exp[x] == 10^6, {x, 0}]) - 13.815510557964274] < 10^-12");
+    check_true("Abs[(x /. FindRoot[3^x == 100000, {x, 0}]) - 10.479516371446923] < 10^-12");
+    check_eq("Check[FindRoot[Exp[x] == 10^6, {x, 0}]; ok, msg]", "ok");
+    /* the reference's iterates: 10 (capped), 54.4 (rejected), 14.44, ... */
+    check_true("Module[{xs = Reap[FindRoot[Exp[x] == 10^6, {x, 0}, "
+               "EvaluationMonitor :> Sow[x]]][[2, 1]]}, "
+               "Abs[xs[[3]] - 10] < 10^-12 && Abs[xs[[6]] - 14.439992976248485] < 10^-9]");
+    check_true("Abs[(x /. FindRoot[x^2 == 10^10, {x, 1}]) - 100000] < 10^-8");
+    /* complex start, WorkingPrecision, systems: the same line search */
+    check_true("Abs[(x /. FindRoot[Exp[x] == 10^6, {x, 0. + 0. I}]) - 13.815510557964274] < 10^-12");
+    check_true("Abs[(x /. FindRoot[Exp[x] == 10^6, {x, 0}, WorkingPrecision -> 30]) - "
+               "Log[10^6]] < 10^-25");
+    check_true("Abs[(x /. FindRoot[Exp[x] == 10^20, {x, 0}, WorkingPrecision -> 30]) - "
+               "Log[10^20]] < 10^-25");
+    check_true("Module[{r = FindRoot[{Exp[x] == 10^6, y == 1}, {{x, 0}, {y, 0}}]}, "
+               "Abs[(x /. r) - 13.815510557964274] < 10^-10 && Abs[(y /. r) - 1] < 10^-12]");
+    check_true("Module[{r = FindRoot[{Exp[x] == 10^6, y == 1}, {{x, 0}, {y, 0}}, "
+               "WorkingPrecision -> 30]}, Abs[(x /. r) - Log[10^6]] < 10^-25]");
+    /* a residual flat to the working precision gives no direction: ::lstol
+     * at the last good point, as the reference */
+    check_eq("Check[FindRoot[Exp[x] == 10^200, {x, 0}]; ok, lstol, FindRoot::lstol]", "lstol");
+}
+
 static void test_no_leak_many_calls(void) {
     /* Just exercise the code paths repeatedly.  valgrind / leak-checks
      * run as a separate `make valgrind` step (see CLAUDE.md). */
@@ -812,6 +840,7 @@ int main(void) {
     TEST(test_jacobian_matrix_forms);
 
     TEST(test_scalar_newton_line_search);
+    TEST(test_line_search_scale_free);
 
     TEST(test_no_leak_many_calls);
 
