@@ -177,6 +177,20 @@ static void test_c06(void) {
     TR_TRUE("r4NonElem[1/Root[#^3 + x # + x^4 + 1 &, 1]]");
 }
 
+/* R4-E04 (W7): no ArcTanh[ComplexInfinity] when N + D = 0 modulo the curve. */
+static void test_e04(void) {
+    TR_TRUE("Module[{f = (3 x - 3 (1 + x^3)^(1/3))/(2 (1 + x^3)^(2/3)), F}, F = Integrate[f, x, Method -> \"TragerKauers\"];"
+            " FreeQ[F, ComplexInfinity | Indeterminate] && TrueQ[PossibleZeroQ[D[F, x] - f]] && NumberQ[N[F /. x -> 2]]]");
+    TR_TRUE("Module[{f = (3 x - 3 (2 + x^3)^(1/3))/(2 (2 + x^3)^(2/3)), F}, F = Integrate[f, x, Method -> \"TragerKauers\"];"
+            " FreeQ[F, ComplexInfinity | Indeterminate] && TrueQ[PossibleZeroQ[D[F, x] - f]]]");
+}
+
+/* R4-B04 (W8): King's rule's midpoint probe leaked Power::infy and
+ * Infinity::indet past Check. */
+static void test_b04(void) {
+    TR_TRUE("Check[Integrate[Sqrt[1 + 1/x]/(x + 2), {x, -1, 1}]; True, False]");
+}
+
 #define R4_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -196,6 +210,8 @@ int main(int argc, char** argv) {
     R4_GROUP("c03", test_c03);
     R4_GROUP("b01", test_b01);
     R4_GROUP("c06", test_c06);
+    R4_GROUP("e04", test_e04);
+    R4_GROUP("b04", test_b04);
     printf("trager_adversarial_r4 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;
 }

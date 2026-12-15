@@ -2345,3 +2345,30 @@ made gp-05/a 5x slower (1.7 s -> 9.3 s): each update of a Block-scoped associati
    answer) keep the gp and nr families 10-20 times their baselines. Neither is a blow-up of the
    arithmetic; both are constant factors of the language over native kernels.
 
+
+## 34. Adversarial review R4: outside the class (R4-C08), recorded
+
+Nothing in this section changed in the R4 round (docs/notes/TRAGER_ADVERSARIAL_R4.md, workstream 9);
+it records where each case stops and what would close it.
+
+1. **The log part over Q(a) for a nested radical.** `Together[D[Log[1 + Sqrt[x + Sqrt[x^3 + a]]], x]]`
+   is still running at 120 s; with a = 1 it takes 0.15 s. The trace stops after `generalBasisLogPart`
+   over Q(a): the Q-basis construction over the splitting field of R(Z) over Q(a), where over Q the
+   orbit route answers. Direction: the minimal-field orbits over Q(a)(gamma) first, as over Q
+   (`tragerOrbitLogTerms` with the parameter field `fieldFn`), and the residual specialised at two good
+   points before the exact one (`paramResidualZeroQ`, which the general engine does not use yet).
+2. **A compositum over Q(params).** `1/(x (x^3 + a)^(1/3) Sqrt[x + 1])` reports "implementation
+   incomplete" after 21 s (Validate.m: more than one radicand over Q(parameters)). The Kummer split
+   applies only when the two radicals' exponents reduce to one class; here they do not, and the
+   general engine does not take symbolic parameters. Direction: the general engine over
+   `fieldFn[params]` (the record, Hermite and residues already run there for one radical); the torsion
+   by Theorem T4's good specialisations, as the radical engine does.
+3. **Pi together with E** (`Trager:radicand-not-rational`) stays outside: their algebraic independence
+   is open, so Q(Pi, E) cannot be taken as Q(a, b).
+4. **A radical of a parameter multiple** (`Sqrt[2 a]`, `Trager:algebraic-constant`): `Sqrt[a]` alone is
+   a new parameter (tragerParamRadicals); `Sqrt[2 a]` = `Sqrt[2] Sqrt[a]` needs constants together with
+   parameters (`Trager:parameters-with-constants`), i.e. item 2 of 33.6.
+
+The R4 multiplicative radical basis (`radicalBasisReduce`, Pipeline.m) is the natural front end for item
+2 once the engine takes parameters: radicands sharing factors over Q(a) are then one compositum with
+locally constant units, as over Q.

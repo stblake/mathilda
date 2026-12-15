@@ -5799,7 +5799,7 @@ found by an adversarial review (C03) is fixed (v0.7107, `docs/notes/TRAGER_PLAN.
 single radical of large index"). The audit table in TRAGER_PLAN.md ("Completeness audit
 (current)") lists every remaining site and its class.
 
-**Adversarial review R4 (unreleased: r4).** See `docs/notes/TRAGER_ADVERSARIAL_R4.md` for the
+**Adversarial review R4 (v0.7283-v0.7287).** See `docs/notes/TRAGER_ADVERSARIAL_R4.md` for the
 findings and `tests/test_trager_adversarial_r4.c` (one ctest per finding) for the witnesses.
 - *Results independent of the session.* The class-number memo of the general torsion is keyed on
   the curve reduced mod p, not on its spelling: a curve over Q(Sqrt[2]) and the same spelling over
@@ -5834,6 +5834,10 @@ findings and `tests/test_trager_adversarial_r4.c` (one ctest per finding) for th
 - *The direct package entry.* `Trager`TragerIntegrate` takes the general-curve engine only with
   `Trager`$GeneralCurves = True` (it is also the cascade's early Trager stage); the claim covers
   `Integrate[f, x, Method -> "Trager"]` and `Trager`TragerIntegrateCurve` (R4-C05).
+- *Presentation.* `arcTanhPair` (`TragerKauers`) takes the ArcTanh form only when N + D and N - D
+  are nonzero modulo the curve (no `ArcTanh[ComplexInfinity]`; R4-E04).
+- *Definite integrals.* King's rule's midpoint probe and Newton-Leibniz's sample and limit probes are
+  muted: a pole there no longer prints `Power::infy` / `Infinity::indet` or trips `Check` (R4-B04).
 
 **Symbolic parameters (Phase 4.4, v0.6574).** A symbol other than `x` (not a
 `System\`` constant: `Pi`, `E` and `Log[2]` are not parameters) is a transcendental

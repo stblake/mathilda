@@ -2969,8 +2969,21 @@ the completeness claim does not yet hold (internal failures, hangs, declines ins
 - [x] W2 (815cf3004; also caught a false certificate: a radical of x beside y in TragerIntegrateCurve, now declined) self-checking certificates: holomorphic residual asserts regularity (Pipeline.m:390, GeneralPipeline.m:628/750); exact RootSum verifier (Pipeline.m:765); assert "f" in generalOrderModPGiven
 - [x] W3 (C01, C02, C04, D03, A01 fixed; D02 partly: the constant field over the curve's own constants is found, the three reproducers still fail -- log constants beyond K0 on higher-degree components, see the R4 report) one constant-aware decision core: trace certificate + general fallback with constants (R4-C01, C02, C04); K0 over the curve's own constants (D02); fieldOfRoot norm route (D03); linear conjugate components (A01); count budget declines in the ratchet
 - [x] W4 (E01 fixed: whole-curve route when >= 2 components have irrational residues, 20-300x faster, 3-300x smaller; E02 (n = 2, one component) measured, left to the W7 merge pass) log part on the whole curve, not per component a_i y^i (R4-E01, E02); trace certificate after the constructive attempt
-- [ ] W5 front end: multiplicative radical basis with locally constant roots of unity (R4-B01, B02); xPowerReduce from gcd of exponents (C03); Root[p(x,#),k] as a curve (C06); TragerIntegrate reaches the general engine (C05)
-- [ ] W6 cost cliffs: rational integrator on repeated residue factor (A02); order-1 generator (A03); complexStretchForm (A04); C07 axes
-- [ ] W7 presentation: arcTanhPair N+D=0 guard (E04); shared real root (E03); ArcTanh mod curve (E05); tidy inside arguments (E06); two-step lookahead (E07); continuous algebraic part (B03); merge RootSum families; welz regression
-- [ ] W8 definite integrals (R4-B04); W9 parameters / Pi+E (R4-C08)
-- [ ] tests/test_trager_adversarial_r4.c from the reproducers
+- [x] W5 (B01, B02, C03, C06 fixed; C05 by narrowing the claim) front end: multiplicative radical basis with locally constant roots of unity (R4-B01, B02); xPowerReduce from gcd of exponents (C03); Root[p(x,#),k] as a curve (C06); TragerIntegrate reaches the general engine (C05)
+- [ ] W6 (open: A02 measured -- nfrat.c number-field inversions in the rational integrator, not Trager; A03-A05, C07, D04 not reached) cost cliffs: rational integrator on repeated residue factor (A02); order-1 generator (A03); complexStretchForm (A04); C07 axes
+- [ ] W7 (E04 fixed; the rest open, recorded) presentation: arcTanhPair N+D=0 guard (E04); shared real root (E03); ArcTanh mod curve (E05); tidy inside arguments (E06); two-step lookahead (E07); continuous algebraic part (B03); merge RootSum families; welz regression
+- [ ] W8 (Power::infy / Infinity::indet leak fixed: King's rule probe; the Newton-Leibniz declines open, analysed) definite integrals (R4-B04); W9 (recorded: TRAGER_PARAMETERS.md section 34) parameters / Pi+E (R4-C08)
+- [x] tests/test_trager_adversarial_r4.c from the reproducers (groups d01 hardening c01 c02 c04 d03 a01 e01 c03 b01 c06 e04 b04)
+
+### Review (R4 round, 2026-12-15)
+- Soundness: no wrong answer or false certificate was found in the reproducers; one false
+  certificate was found by the new holomorphy assertion (TragerIntegrateCurve on an integrand that
+  is not a function on the curve) and closed. Every NonElementary "holomorphic" certificate now
+  checks itself; the curve entry's RootSum verifier is exact up to degree 6.
+- Completeness: D01, C01-C06, A01, D03, B01, B02, E01, E04 fixed with tests; D02 in part.
+- Lessons: (1) a memo keyed by spelling is a session-dependence bug whenever the meaning depends on
+  dynamic state (the constant field); (2) substituting a constant c -> gamma(x, y) into a PRESENTED
+  answer is unsound across complex conjugates (radicals of c do not follow c): integrate over Q(s)
+  generically instead; (3) a routing change measured on its target family must also be measured
+  against the form suites before it is gated (the first W4 gate broke 14 suites for no gain).
+

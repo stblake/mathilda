@@ -763,8 +763,15 @@ arcTanhPair[c_, u_, gens_List, x_Symbol] := Module[{at, rel, back, num, den, res
   If[res === None && FreeQ[c, Complex],
     With[{n0 = Numerator[at], d0 = Denominator[at]},
       If[!FreeQ[n0, Alternatives @@ Join[{x}, First /@ rel]] && !FreeQ[d0, Alternatives @@ Join[{x}, First /@ rel]],
-        With[{t = Together[presentReduce[n0 - d0, rel]/presentReduce[n0 + d0, rel]] /. back},
-          If[t =!= 0 && LeafCount[2 c ArcTanh[t]] < LeafCount[c Log[u]], res = 2 c ArcTanh[t]]]]]];
+        (* N + D = 0 modulo the relations (u = -1, a constant on the curve)
+           has no ArcTanh form: ArcTanh[ComplexInfinity] was emitted for
+           (3 x - 3 (1 + x^3)^(1/3))/(2 (1 + x^3)^(2/3)) under TragerKauers
+           (R4-E04).  Likewise a reduced N - D = 0 (u = 1) *)
+        With[{sp = Together[presentReduce[n0 + d0, rel]], sm = Together[presentReduce[n0 - d0, rel]]},
+          If[sp =!= 0 && sm =!= 0,
+            With[{t = Together[sm/sp] /. back},
+              If[t =!= 0 && FreeQ[t, ComplexInfinity | Indeterminate | DirectedInfinity] &&
+                 LeafCount[2 c ArcTanh[t]] < LeafCount[c Log[u]], res = 2 c ArcTanh[t]]]]]]]];
   If[res === None, c Log[u], res]];
 
 arcTanhOrient::usage = "arcTanhOrient[e, x] replaces every ArcTanh[t] of e by ArcTanh[1/t] (the same derivative: the two differ by a constant on each interval) when |t| > 1 at most of the sample points where t is real, so that the presentation is real-valued where the integrand is: ArcTanh[(x^4 + 1)^(1/4)] becomes ArcTanh[(x^4 + 1)^(-1/4)].";

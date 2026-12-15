@@ -101,7 +101,11 @@ static int real_double(Expr* e, double* out) {
 }
 /* N[e /. x->pt] into a finite machine real. */
 static int real_double_at(Expr* e, Expr* x, Expr* pt, double* out) {
-    Expr* sub = eval_take(mk_fn2("ReplaceAll", cp(e), mk_fn2("Rule", cp(x), cp(pt))));
+    /* an internal sample: a pole of e at pt is a 1/0, not the user's
+     * message (Quiet for the terminal, the arithmetic mute for Check) */
+    arith_warnings_mute_push();
+    Expr* sub = eval_take(mk_fn1("Quiet", mk_fn2("ReplaceAll", cp(e), mk_fn2("Rule", cp(x), cp(pt)))));
+    arith_warnings_mute_pop();
     int ok = real_double(sub, out);
     expr_free(sub);
     return ok;
@@ -422,7 +426,12 @@ Expr* integrate_king_try(Expr* f, Expr* x, Expr* a, Expr* b, Expr* assumptions) 
 
     /* Candidate constant c = Simplify[h /. x -> (a+b)/2]. */
     Expr* mid = Times_(Plus_(cp(a), cp(b)), Rat_(1, 2));
-    Expr* c_at_mid = eval_take(mk_fn2("ReplaceAll", cp(h), mk_fn2("Rule", cp(x), mid)));
+    /* the midpoint can be a pole of f (x = 0 for Sqrt[1 + 1/x]/(x + 2) on
+     * [-1, 1]): its Power::infy / Infinity::indet leaked past Quiet and Check
+     * (R4-B04); a probe, muted like the samples below */
+    arith_warnings_mute_push();
+    Expr* c_at_mid = eval_take(mk_fn1("Quiet", mk_fn2("ReplaceAll", cp(h), mk_fn2("Rule", cp(x), mid))));
+    arith_warnings_mute_pop();
     Expr* c = assumptions ? simp2(c_at_mid, assumptions) : simp(c_at_mid);
     if (!c || contains_symbol(c, x) || mentions_nonfinite(c)) {
         if (c) expr_free(c);

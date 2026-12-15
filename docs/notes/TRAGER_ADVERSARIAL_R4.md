@@ -207,10 +207,22 @@ although its resultant factors as (5000 Z^4 - 1)^6 in 0.009 s. **This is a ratio
 defect** (Lazard-Rioboo-Trager over a repeated residue factor), not a Trager defect, but Trager
 inherits it.
 
+**Status: open (w6, measured).** a0 alone: its residue resultant factors as (5000 Z^4 - 1)^6 in
+0.018 s, and `Integrate[a0, x, Method -> "BronsteinRational"]` passes 60 s. The time is not in the
+subresultants: a sample of the run is in src/poly/nfrat.c, `nr_make_monic` -> `nr_const_inv` ->
+FLINT `nf_elem_inv` (`_fmpz_poly_xgcd_modular`), i.e. the number-field Together/Cancel over
+Q(alpha), alpha^4 = 1/5000, normalising pieces to be monic, with leading coefficients whose height
+explodes. Direction: keep the log argument non-monic over K (Rioboo's S_6(alpha, x) is only defined
+up to a constant), or take the content in Z[alpha] before inverting; and for a residue polynomial that
+is a perfect power, take the subresultant once over Q[Z]/(q) instead of the generic route.
+
 #### R4-A03. Building the generator of an order-1 divisor over Q(sqrt(-3)) hangs at genus 4
 y = (x^3 (x^2 + 1))^(1/6), `f = D[Log[(x + y)^2 - 3 x^3], x]/3 + D[y/(x + 2), x]`: no answer in
 1500 s. Each part alone takes 0.02-0.3 s. The trace stops after "log part: the minimal field first"
 has found N = 1. A related integrand, `D[Log[1 + x^2 + x y]]/3 + D[y/(x+2)]`, takes 121 s.
+
+**Status: open (w6, not reached).** Not measured in this round; the profile should use timestamped
+prints (tools/trager_profile.m misses in-flight calls).
 
 ### Decline where decidable (inside the class)
 
@@ -328,6 +340,9 @@ differentiate a Root of x implicitly, so a user's own check of the answer needs 
 
 The definite integrals are correct.
 
+**Status: open (w7).** Presentation; not reached in this round (the round went to soundness and
+completeness). Recorded in TRAGER_PLAN.md, "Completeness audit (current)", R4 update.
+
 ### Junk in the answer
 
 #### R4-E04. `TragerKauers` emits `ArcTanh[ComplexInfinity]`
@@ -335,6 +350,10 @@ The definite integrals are correct.
 `... - ArcTanh[ComplexInfinity]/2` (reproduced by the coordinator). The answer has no value at any
 point, and the definite integral stays unevaluated. The same happens with x^3 + 2. `arcTanhPair`
 (LogToArcTan.m:761-767) does not check that the reduced N + D is nonzero.
+
+**Status: fixed (w7, test group e04).** `arcTanhPair` takes the ArcTanh form only when both
+N + D and N - D are nonzero modulo the relations (and the argument is finite). Both reproducers now
+give a finite, verified answer (141 leaves).
 
 ### Bloat and cost (answer form)
 
@@ -385,24 +404,39 @@ The welz integrand `x^6/((2 + x^4)(2 x^4 - 3)^(3/4))` regressed to 347 leaves an
 records 123 leaves, 0.7 s). Related: `(x^4 - Sqrt[3])/((x^4 + Sqrt[3]) (x^4 + 1)^(1/4))` is 743
 leaves pinned and 379 under Automatic (TRAGER_PLAN records 171; reviewer C).
 
+**Status: open (w7).** Presentation; not reached in this round (the round went to soundness and
+completeness). Recorded in TRAGER_PLAN.md, "Completeness audit (current)", R4 update.
+
 #### R4-E05. A logand that is a perfect square modulo the curve is not recognised (the most common shape, 1.5-2x)
 Trager gives `-Sqrt[2] Log[(1 + 2x^2 + x^3 - 2 Sqrt[2] x y)/(1 - 2x^2 + x^3)]` where TragerKauers
 gives `2 Sqrt[2] ArcTanh[Sqrt[2] x/y]`. The ArcTanh candidate is not cancelled in Q(√2)[x, y]/(F),
 so the "keep only when smaller" test rejects it. Also seen in `1/(x Sqrt[x^5 + 1])` and
 `Sqrt[x^2 + 1]/x`.
 
+**Status: open (w7).** Presentation; not reached in this round (the round went to soundness and
+completeness). Recorded in TRAGER_PLAN.md, "Completeness audit (current)", R4 update.
+
 #### R4-E06. `tidyCoefficients` never looks inside function arguments
 `1/(x (x^3 + 1)^(1/3))` gives `ArcTan[-7/(12 - 7 Sqrt[3]) + ...]`, which equals (1 + 2y)/Sqrt[3]:
 130 leaves, against 71 for Automatic and 86 for FriCAS.
+
+**Status: open (w7).** Presentation; not reached in this round (the round went to soundness and
+completeness). Recorded in TRAGER_PLAN.md, "Completeness audit (current)", R4 update.
 
 #### R4-E07. Greedy presentation misses two-step simplifications
 D[Sqrt[3] ArcTan[(x + 2 (x^3 + 1)^(1/3))/(Sqrt[3] x)]] comes back as two ArcTans (107 leaves)
 instead of one (31). (x^4 + 1)^(-1/4) gives 85 leaves instead of 33. In both, the merge or
 half-angle step is rejected because its intermediate form is larger.
 
+**Status: open (w7).** Presentation; not reached in this round (the round went to soundness and
+completeness). Recorded in TRAGER_PLAN.md, "Completeness audit (current)", R4 update.
+
 #### R4-B05. Quartic Root constants inside logands where radicals suffice
 - `Sqrt[2 - Sqrt[3] x]/(x + 1)`: 2 Sqrt[b] - 2 Sqrt[2 + √3] ArcTanh[Sqrt[b]/Sqrt[2 + √3]] suffices.
 - `1/(1 + (I x)^(1/3))`: 2.8 s, and the answer carries several quartic Root constants.
+
+**Status: open (w7).** Presentation; not reached in this round (the round went to soundness and
+completeness). Recorded in TRAGER_PLAN.md, "Completeness audit (current)", R4 update.
 
 ### Cost cliffs (perf)
 
@@ -417,11 +451,18 @@ half-angle step is rejected because its intermediate form is larger.
 There is no cliff in genus alone (about g^1.5; g = 40 takes 58 s), in coefficient height (up to
 10^1000 in under 0.1 s), or in the number of radicals.
 
+**Status: open (w6).** Not reached. The residue-degree axis and the y-degree axis run through the
+general engine's residue fields and ideal arithmetic; the constants axis through constNF records
+(the 2-12x over-Q cost of TRAGER_PARAMETERS 33.5).
+
 #### R4-A04 / A05. An algebraic part beside a log part is the expensive combination
 - A genus-25 cube-root curve with torsion of order 39: `dlog/13` alone takes 1.3 s (832 leaves).
   `dlog/13 + D[x y^2]` takes 395 s and gives 67,546 leaves, 208 s of it in `complexStretchForm`.
 - `D[Log[1 + x y]]` plus an algebraic part, on 5th and 6th roots: 45-80 s, against about 0.1 s
   without the log.
+
+**Status: open (w6).** Not reached; `complexStretchForm` should get a cost guard tied to the answer's
+size (208 s of 395 s on A04) before any algorithmic change.
 
 ### Definite integrals (minor)
 
@@ -430,10 +471,21 @@ There is no cliff in genus alone (about g^1.5; g = 40 takes 58 s), in coefficien
   -0.134881467469... - Pi I.
 - `Sqrt[x] Sqrt[x - 1]/(x^2 + 1)` on [-3, 3] stays unevaluated.
 - `Sqrt[1 + 1/x]/(x + 2)` on [-1, 1] stays unevaluated and leaks `Power::infy` and `Infinity::indet`.
+
+  **Status: the leak is fixed (w8, test group b04).** It came from King's rule (integrate_king.c),
+  whose midpoint probe f(x) + f(a + b - x) at x = (a + b)/2 = 0 is a pole; the probe and its samples
+  are muted (Quiet and the arithmetic mute, so neither the terminal nor an enclosing Check sees them).
+  The Newton-Leibniz numeric samples and limit probes got the same mute. The value still declines.
 - `Sqrt[x^3]/(x + 1/2)` on [-3, 2] diverges, but is returned unevaluated with no `Integrate::idiv`.
 - Under `Method -> "Trager"`, `Sqrt[x - Sqrt[x^2 - 1]]/x` on [-3, -1/2] aborts at 40 s, and
   `(x - Sqrt[x^2 - 1])^(1/3)/x` on [-4, -1/2] stays unevaluated. Automatic answers both correctly
   in about 0.25 s.
+
+**Status: open (w8) except the leak.** The first case is a jump at two branch points: the antiderivative
+`-Sqrt[3] ArcTan[1/Sqrt[3] + 2 (x/(x - 1))^(1/3)/Sqrt[3]] - Log[...] + Log[...]/2` gives
+F(3) - F(-2) = -0.1349 + Pi I against the true -0.1349 - Pi I: Newton-Leibniz must add the jumps at
+x = 0 and x = 1 (total -2 Pi I), where `Limit` from both sides is what it needs and declines.
+`Sqrt[x^3]/(x + 1/2)` on [-3, 2] now says `Integrate::idiv`.
 
 ### Outside the claimed class (needed for completeness over Qbar(params)(x))
 
@@ -444,6 +496,9 @@ There is no cliff in genus alone (about g^1.5; g = 40 takes 58 s), in coefficien
   Q(params), Validate.m:62).
 - Pi together with E gives `Trager:radicand-not-rational`; `Sqrt[2 a]` gives
   `Trager:algebraic-constant`. Both are as documented.
+
+**Status: recorded (w9).** Design note in docs/notes/TRAGER_PARAMETERS.md, section 34. Nothing here
+changed in this round.
 
 ---
 

@@ -893,7 +893,15 @@ static Expr* nl_limit_raw(Expr* F, Expr* x, Expr* target, NLDir dir, Expr* as) {
             opts[no++] = mk_fn2("Rule", mk_sym("Assumptions"), expr_copy(as));
         call = expr_new_function(mk_sym("Limit"), opts, no);
     }
-    return eval_take(call);
+    /* every Limit here is an internal probe (the endpoints, the jumps at the
+     * breakpoints): an arithmetic warning inside it is not the user's, so it
+     * is kept from the terminal (Quiet) and from an enclosing Check (the
+     * arithmetic mute), as nl_eval_at already did for its own calls
+     * (hardening with R4-B04, whose leak was King's rule's midpoint probe) */
+    arith_warnings_mute_push();
+    Expr* r = eval_take(mk_fn1("Quiet", call));
+    arith_warnings_mute_pop();
+    return r;
 }
 
 /* Evaluate F at `target`, approaching per `dir`.  Uses direct substitution
@@ -1155,8 +1163,13 @@ static bool nl_crosscheck_complex_ok(Expr* f, Expr* x, Expr* a, Expr* b, Expr* V
 /* Evaluate `expr` with x := xv (a machine real), classifying like nl_numeric:
  * 0 = not a real number, 1 = finite real (in *out), 2/3 = +/-Infinity. */
 static int nl_eval_num_at(Expr* expr, Expr* x, double xv, double* out) {
-    Expr* sub = eval_take(mk_fn2("ReplaceAll", expr_copy(expr),
-                                 mk_fn2("Rule", expr_copy(x), expr_new_real(xv))));
+    /* an internal probe: a sample at a pole or a branch point of F is a
+     * 1/0 that is not the user's message.  Quiet for the terminal, the
+     * arithmetic mute for an enclosing Check (hardening with R4-B04) */
+    arith_warnings_mute_push();
+    Expr* sub = eval_take(mk_fn1("Quiet", mk_fn2("ReplaceAll", expr_copy(expr),
+                                 mk_fn2("Rule", expr_copy(x), expr_new_real(xv)))));
+    arith_warnings_mute_pop();
     if (!sub) return 0;
     int k = nl_numeric(sub, out);
     expr_free(sub);
