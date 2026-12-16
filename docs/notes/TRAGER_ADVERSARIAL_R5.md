@@ -49,7 +49,7 @@ Severity order: wrong answer > false certificate > crash, internal failure or ha
 
 **Status: fixed (v0.7299).** The `Root` form is now used only for spellings the evaluator splits: a root of unity times a radical, or a complex radical. Test group d01.
 
-The `"degrees"` mismatch on the `Root` path is not explained. It is the same symptom as R5-B01 and stays open there.
+The `"degrees"` mismatch on the `Root` path is the same symptom as R5-B01, and it had the same cause: `rc` over GF(p) cancelled before it mapped the constants. **Explained (v0.7303).** With the `Root` conversion forced for every general generator, D01 and group a pass on v0.7302. The narrowed conversion stays, because it keeps the v0.7295 form of the answers.
 
 ### Internal failure / hang inside the class
 
@@ -115,7 +115,7 @@ Test group b.
 **Status: fixed (v0.7301), with one variant open.**
 - **A03:** `generalConstantField` rejected every set of component constants that contained a `Root`, but radicals of the curve's own `Root` constant are explicit. It now rejects only foreign `Root`s. x^2/y and 1/(x y) on the Root curve are answered and verified in 0.2–0.9 s.
 - **A04:** a numeric constant factor that the curve does not carry is pulled out before the constants are declared (`curveConstantFactor` with the curve). 18^(1/4) x^2/y is answered in 0.1 s, as 2^(3/4) y^3/(3√3 (1 + x^3)).
-- **Open:** dlog(y − 18^(1/4) x), which is not a product with a constant.
+- **The variant dlog(y − 18^(1/4) x)**, in which the constant is not a factor (fixed, v0.7303). The integrand's constant 18^(1/4) splits the curve over Q(√2, 18^(1/4)) into y^2 ∓ 18^(1/4)(x^3+1). A new rule integrates f on each component F_k and joins the integrals G_k as Σ e_k G_k, with e_k = u_k P_k the component idempotents (P_k = ∏_{j≠k} F_j, u_k from the extended gcd over K(x)). Because the e_k are locally constant, d(Σ e_k G_k) = Σ e_k f dx = f dx. A verdict on one component is a verdict for f (`curveIntegrandSplit`/`curveSplitIntegrate` in Pipeline.m, switch `IntegrandSplitsCurve`). Answered and verified in 5.1 s. The answer has two log terms with idempotent coefficients, where Log[y − 18^(1/4) x] alone would do (form).
 
 Test group a34.
 
@@ -143,7 +143,7 @@ The Q(i) node witness with x^3 + 1 (D03) was decided only after 525 s, at primes
 - **B05 over Q(√2)**: past 180 s. **Open (cost).**
 
 #### R5-D06. Switching off `GenericComponents` turns old failures into hangs
-v0.7295's internal failures at 78–123 s now run past 200 s with the switch off. The direct route's answer goes to the conjugate interpolation, which is slow on those curves. **Recorded.**
+v0.7295's internal failures at 78–123 s now run past 200 s with the switch off. The direct route's answer goes to the conjugate interpolation, which is slow on those curves. **Recorded, not fixed.** The switch is diagnostic. With it on, the default, these curves are answered by the Q(s) route. With it off, the old route is restored, and with it the old cost. Nothing in the default path depends on the conjugate interpolation for these curves.
 
 ### Decline where decidable
 
@@ -170,7 +170,7 @@ dv(x y) now returns x y, and dlog(y^2 − (x^3+1)) returns −Log[1/(1 + x^3)] (
 This covers non-superelliptic curves over K with one or two logs: 30–250 s, against 0.07–0.14 s. **Open (cost).**
 
 #### R5-D07. `y^3/(x (x^3+1)^2)` on y^4 − 3√2 (x^3+1)^2 gives 3611 leaves
-On the curve it equals 3√2/(x y), whose answer has 119 leaves. **Open (answer form).**
+On the curve it equals 3√2/(x y), whose answer has 119 leaves. **Resolved by v0.7301's canonical log coefficients:** 141 leaves, verified. Test group a34 bounds the size at 200 leaves.
 
 ---
 

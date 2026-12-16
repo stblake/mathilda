@@ -816,6 +816,55 @@ TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /
   With[{cg = curveConstantFactor[f, x, y, Fxy]},
     With[{r = TragerIntegrateCurve[cg[[2]], {Fxy, y}, x, method]}, If[ListQ[r], r, cg[[1]] r]]];
 
+(* Constants of the integrand that split the curve (R5-A04 variant).  F is
+   irreducible over its own constants, but over K = Q(F's constants, f's
+   constants) it factors as F_1 ... F_r (dlog(y - 18^(1/4) x) on
+   y^4 - 3 Sqrt[2] (x^3 + 1)^2: 18^(1/4)^2 = 3 Sqrt[2]).  Then the function
+   field over K is the product of the components' function fields, and with
+   e_k the idempotents (e_k = 1 on F_k, 0 on F_j, j != k: e_k = u_k P_k,
+   P_k = prod_{j != k} F_j and u_k P_k = 1 mod F_k from the extended gcd over
+   K(x)) and G_k an antiderivative of f on F_k,
+     G = Sum_k e_k G_k
+   is one on F: the e_k are locally constant on the curve, so
+   dG = Sum_k e_k dG_k = Sum_k e_k f dx = f dx.  f is elementary iff every
+   restriction is, so a verdict on one component is one for f.  Each G_k
+   comes from the engine with F_k's constants, which include f's, so the rule
+   does not fire again.  tragerOption["IntegrandSplitsCurve"] -> False skips it *)
+tragerOption["IntegrandSplitsCurve"] = True;
+curveIntegrandSplit::usage = "curveIntegrandSplit[f, Fxy, x, y] is the list of the factors of Fxy (containing y) over the field of Fxy's and f's constants when f carries algebraic constants that Fxy does not and they split Fxy into two or more components; None otherwise (R5-A04 variant).";
+curveIntegrandSplit[f_, Fxy_, x_Symbol, y_Symbol] := Module[{own, ic, fl},
+  own = DeleteDuplicates[Join[Cases[{Fxy}, (_Power | _Root)?tragerConstAtomQ, {0, Infinity}], If[FreeQ[Fxy, _Complex], {}, {I}]]];
+  ic = DeleteDuplicates[Join[Select[Cases[{f}, (_Power | _Root)?tragerConstAtomQ, {0, Infinity}], !MemberQ[own, #] &],
+    If[!FreeQ[f, _Complex] && FreeQ[Fxy, _Complex], {I}, {}]]];
+  If[ic === {}, Return[None, Module]];
+  fl = Quiet[FactorList[Fxy, Extension -> Join[own, ic]]];
+  If[!ListQ[fl], Return[None, Module]];
+  fl = First /@ Select[fl, !FreeQ[#[[1]], y] &];
+  If[Length[fl] < 2, None, fl]];
+curveSplitIntegrate::usage = "curveSplitIntegrate[f, Fxy, comps, x, y, method] integrates f on the curve Fxy = 0 whose components over the integrand's constants are comps (curveIntegrandSplit): Sum_k e_k G_k with G_k the integral on comps[[k]] and e_k the idempotent of that component; the first component's verdict or failure when one is not elementary or fails.";
+curveSplitIntegrate[f_, Fxy_, comps_List, x_Symbol, y_Symbol, method_String] := Module[{Gs, es, ans},
+  tragerVerbose[1, "integrand constants split the curve (curveSplitIntegrate)", "components" -> comps];
+  Gs = {};
+  Do[With[{G = TragerIntegrateCurve[f, {Fk, y}, x, method]},
+      If[ListQ[G], Return[G, Module]]; AppendTo[Gs, G]], {Fk, comps}];
+  es = Table[With[{Pk = Times @@ Delete[comps, k]},
+      With[{eg = PolynomialExtendedGCD[Pk, comps[[k]], y]},
+        If[!ListQ[eg] || !FreeQ[eg[[1]], y], Return[{"failed", "internal: curveSplitIdempotent"}, Module]];
+        Together[eg[[2, 1]] Pk/eg[[1]]]]], {k, Length[comps]}];
+  ans = Sum[es[[k]] Gs[[k]], {k, Length[comps]}];
+  (* the identity is exact; a numeric check on every branch guards the
+     idempotents (an extended gcd over K(x) with radicals) *)
+  With[{d = D[ans, x] - D[ans, y] D[Fxy, x]/D[Fxy, y] - f},
+    If[!TrueQ[Quiet[AllTrue[{2/7, -5/3 + I/5}, Function[x0,
+         AllTrue[y /. NSolve[(Fxy /. x -> x0) == 0, y, WorkingPrecision -> 50],
+           Function[y0, With[{v = N[d /. {x -> x0, y -> y0}, 40]}, !NumericQ[v] || Abs[v] < 10^-15]]]]]]],
+      Return[{"failed", "internal: curveSplitCheck"}, Module]]];
+  ans];
+TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /;
+    TrueQ[tragerOption["IntegrandSplitsCurve"]] && tragerParams === {} && PolynomialQ[Fxy, {x, y}] &&
+    curveIntegrandSplit[f, Fxy, x, y] =!= None :=
+  curveSplitIntegrate[f, Fxy, curveIntegrandSplit[f, Fxy, x, y], x, y, method];
+
 (* symbolic parameters in the curve or the integrand (adversarial review C09:
    D[Log[y + a x], x] on y^3 + a x y + x^3 + 1 = 0 declined integralBasis):
    declared as TragerIntegrate declares them, so the general engine runs over

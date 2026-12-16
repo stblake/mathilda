@@ -74,6 +74,13 @@ static void test_a34(void) {
     TR_TRUE("r5Curve[x^2/y, y^4 - Root[#^3 - # - 1 &, 1] (x^3 + 1)^2]");
     TR_TRUE("r5Curve[1/(x y), y^4 - Root[#^3 - # - 1 &, 1] (x^3 + 1)^2]");
     TR_TRUE("r5Curve[18^(1/4) x^2/y, y^4 - 3 Sqrt[2] (x^3 + 1)^2]");
+    /* the A04 variant: 18^(1/4) inside the logand splits the curve; the
+     * integral on each component, joined by the idempotents */
+    TR_TRUE("With[{F = y^4 - 3 Sqrt[2] (x^3 + 1)^2}, r5Curve[r5dl[y - 18^(1/4) x, F], F]]");
+    /* R5-D07: y^3/(x (x^3 + 1)^2) = 3 Sqrt[2]/(x y) on the curve: 3611 leaves
+     * at v0.7298, 141 since the canonical log coefficients (v0.7301) */
+    TR_TRUE("With[{F = y^4 - 3 Sqrt[2] (x^3 + 1)^2}, r5Curve[y^3/(x (x^3 + 1)^2), F] &&"
+            " LeafCount[Trager`TragerIntegrateCurve[y^3/(x (x^3 + 1)^2), {F, y}, x]] <= 200]");
 }
 
 /* R5-B04/B05/B06/D03: residue fields under Q(i) with no radical constant.
