@@ -122,6 +122,10 @@ static void test_b07(void) {
     TR_TRUE("With[{F = y^4 + y^3 + Expand[(x - Sqrt[2])^2 (x^3 + 1)]},"
             " With[{f = r5dl[x + y, F] + Together[D[y/(x - Sqrt[2]), x] - D[y/(x - Sqrt[2]), y] D[F, x]/D[F, y]]},"
             "  r5Curve[f, F] && LeafCount[Trager`TragerIntegrateCurve[f, {F, y}, x]] <= 60]]");
+    /* rational residues under 2^(1/3): the residue field is the constant
+     * field (constNF[]), not Q with the radical an opaque atom that the native
+     * kernels could not read (67 s -> 2.4 s) */
+    TR_TRUE("With[{F = y^3 + y^2 + Expand[(x - 2^(1/3))^2 (x^3 + 1)]}, r5Curve[r5dl[x + y, F] + r5dl[y - x, F], F]]");
 }
 
 #define R5_GROUP(name, fn) \

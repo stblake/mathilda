@@ -167,7 +167,7 @@ v0.7295's internal failures at 78–123 s now run past 200 s with the switch off
 dv(x y) now returns x y, and dlog(y^2 − (x^3+1)) returns −Log[1/(1 + x^3)] (10 leaves, from 264).
 
 #### R5-B07. Number-field curves are 500–2500× slower than their Q analogues
-This covers non-superelliptic curves over K with one or two logs: 30–250 s, against 0.07–0.14 s. **Open (cost).** As of v0.7304 the residue stage is native (above). What remains is the basis-divisor stage, the principal-divisor search in the package over K: 161.7 of B05-over-Q(√2)'s 163 s, spent in GMP arithmetic driven from `.m` code. The next step is to move that stage's linear algebra over K to the native kernels (`FLINT`FieldRowReduce`, `PolynomialHermiteForm`).
+This covers non-superelliptic curves over K with one or two logs: 30–250 s, against 0.07–0.14 s. **Closed on the measured set (v0.7304–v0.7306; details below).** As of v0.7304 the residue stage is native (above). What remains is the basis-divisor stage, the principal-divisor search in the package over K: 161.7 of B05-over-Q(√2)'s 163 s, spent in GMP arithmetic driven from `.m` code. The next step is to move that stage's linear algebra over K to the native kernels (`FLINT`FieldRowReduce`, `PolynomialHermiteForm`).
 
 **Cause found and fixed for the residue-divisor stage (v0.7305).** On B05 over Q(√2) the residue values were {1, −5/4} and the Q-basis {1/4}, with coordinates {4, −5}. The value −5/4 is the residue −5 of one place of ramification index 4, which δ counts 4 times (δ_α = ⟨Da⟩ + J^e). So the basis divisor 4δ₁ − 5δ₂ was 4·div(x + y), and its generator was found as (x + y)⁴ in canonical form, with 130-digit coefficients: 161.7 s.
 
@@ -176,7 +176,21 @@ A pre-pass (`reducedResidueDivisors`, `reducedBasisGenerator`, switch `ReducedRe
 - It divides the basis divisor by g = gcd_i(c_i k_i) and searches for a generator of the quotient.
 - On a hit the term is (g b_j)·Log u′. It is marked as a shortcut: a nonzero residual reruns the direct construction, which skips the pre-pass.
 
-The generator u′ is no perfect power, so `logPower` left it expanded with its constant. A new `logContentFree` (LogToArcTan.m) offers the factored logand without numeric content when that is smaller, so Log[(3 + 3x + 2y + 2xy)/3] becomes Log[(1 + x)(3 + 2y)]. B05 over Q(√2): 163 s → 5.1 s, 97 → 18 leaves, verified. The miss on B05 over Q(2^(1/3)) costs 0.6 s, and that case stays at 67 s in its basis-divisor stage, where the coordinates share no ramification factor. **Remaining B07 cost** is the generator search itself on such divisors. Test group b07.
+The generator u′ is no perfect power, so `logPower` left it expanded with its constant. A new `logContentFree` (LogToArcTan.m) offers the factored logand without numeric content when that is smaller, so Log[(3 + 3x + 2y + 2xy)/3] becomes Log[(1 + x)(3 + 2y)]. B05 over Q(√2): 163 s → 5.1 s, 97 → 18 leaves, verified. The miss on B05 over Q(2^(1/3)) costs 0.6 s, and that case stays at 67 s in its basis-divisor stage, where the coordinates share no ramification factor. Test group b07.
+
+**The rest of B07 (v0.7306).** On B05 over Q(2^(1/3)) the 67 s were spent in two halves:
+- building δ₁³ δ₂⁻¹⁰;
+- `principalGenerator`, whose modular kernel `FLINT`PolynomialPrincipalRow` declined in 1 ms, so the full form at infinity ran.
+
+The decline had one cause. The residues were rational, so `residueField` (Residues.m) chose the field Q. The ideals then carried 2^(1/3) as an opaque atom: the native kernels cannot read it (`pm_from_expr` refused three entries of the Hermite form), and the package arithmetic carried the radical symbolically. Under Q(i) this had been fixed in v0.7302. Under radical constants, the field of rational residues is now the constant field `constNF[]`, with the constants as its generators (switch `RationalResiduesOverConstants`). A first version built it by ToNumberField of {roots, constants}, which chose a Root generator: an 885-leaf answer in Root[210681 + …]. With `constNF[]` the answer stays in 2^(1/3).
+
+| Case | v0.7305 | v0.7306 |
+|---|---|---|
+| B05 over Q(2^(1/3)) | 67 s, 326 leaves | 2.4 s, 303 leaves |
+| B05 over Q(√2) | 5.1 s | 1.4 s |
+| D04 | 3.2 s, 23 leaves | 1.5 s, 4 leaves |
+
+All are verified. The planned modular ideal powers and the kernel repair were not needed once the field was right. **B07: closed on the measured set**, every R5 reproducer within seconds except B06 (10 s, a NonElementary certificate).
 
 #### R5-D07. `y^3/(x (x^3+1)^2)` on y^4 − 3√2 (x^3+1)^2 gives 3611 leaves
 On the curve it equals 3√2/(x y), whose answer has 119 leaves. **Resolved by v0.7301's canonical log coefficients:** 141 leaves, verified. Test group a34 bounds the size at 200 leaves.
