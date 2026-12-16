@@ -4078,6 +4078,25 @@ static void t_list_equations_thread(void) {
                "{{x -> Function[{t}, Sin[t]], y -> Function[{t}, Cos[t]]}}");
 }
 
+/* Issue #189: a symbolic oscillator is written with Cos/Sin at a real-looking
+ * frequency (the roots +-Sqrt[-k m]/m never paired as conjugates), and a
+ * conjugate pair takes the positive frequency (+C[2] Sin[t], not -C[2] Sin[t]).
+ * A visibly complex frequency (y'''' == -k y) and a growth pair keep exponentials. */
+static void t_issue189_symbolic_oscillator(void) {
+    check_form("DSolve[y''[t] == -k/m y[t], y[t], t]",
+               "{{y[t] -> C[1] Cos[(Sqrt[k] t)/Sqrt[m]] + C[2] Sin[(Sqrt[k] t)/Sqrt[m]]}}");
+    check_form("DSolve[y''[t] == -y[t], y[t], t]",
+               "{{y[t] -> C[1] Cos[t] + C[2] Sin[t]}}");
+    check_form("DSolve[y''[t] + 2 y'[t] + 5 y[t] == 0, y[t], t]",
+               "{{y[t] -> C[1] Cos[2 t]/E^t + C[2] Sin[2 t]/E^t}}");
+    check_form("DSolve[{y''[t] == -k/m y[t], y[0] == 1, y'[0] == 0}, y[t], t]",
+               "{{y[t] -> Cos[(Sqrt[k] t)/Sqrt[m]]}}");
+    check_form("DSolve[y''[t] == k y[t], y[t], t]",
+               "{{y[t] -> C[1]/E^(Sqrt[k] t) + E^(Sqrt[k] t) C[2]}}");
+    check_form("DSolve[y''''[t] == -k y[t], y[t], t]",
+               "{{y[t] -> E^(-I (-k)^(1/4) t) C[1] + E^(I (-k)^(1/4) t) C[2] + C[3]/E^((-k)^(1/4) t) + E^((-k)^(1/4) t) C[4]}}");
+}
+
 int main(void) {
     /* The shared alarm(120) in test_utils.h is too short for this suite:
      * 293 tests, ~175 s measured (2026-10-26); the heavy ones are no-crash and
@@ -4422,6 +4441,7 @@ int main(void) {
     TEST(t_curvature_generic_branch);
     TEST(t_decimal_constcoeff_roots);
     TEST(t_decimal_resonance_and_systems);
+    TEST(t_issue189_symbolic_oscillator);
 
     printf("\nAll DSolve tests passed.\n");
     return 0;

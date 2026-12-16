@@ -17,6 +17,7 @@
 #include "../symtab.h"
 #include "../attr.h"            /* get_attributes: ds_free_of's moderate-point probe */
 #include "../eval.h"
+#include "../arithmetic.h"      /* expr_is_superficially_negative: oscillator pairs */
 #include "../common.h"
 #include "../internal.h"
 #include "../zero_test.h"
@@ -5529,6 +5530,20 @@ static Expr* hb_basis_trig(const char* xvar, int j, const Expr* a, const Expr* b
     return eval_and_free(ds_call2(SYM_Times, hb_xpow(xvar, j), prod));
 }
 
+/* True when e shows no complex number and no radical of a superficially
+ * negative base ((-1)^(1/4), Sqrt[-k]): a frequency that reads as real. */
+static bool hb_real_looking(const Expr* e) {
+    if (!e) return false;
+    if (e->type != EXPR_FUNCTION) return true;
+    if (head_is(e, SYM_Complex)) return false;
+    if (head_is(e, SYM_Power) && e->data.function.arg_count == 2
+        && expr_is_superficially_negative(e->data.function.args[0])
+        && !expr_is_integer_like(e->data.function.args[1])) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!hb_real_looking(e->data.function.args[i])) return false;
+    return true;
+}
+
 Expr** dsolve_homog_basis(const Expr* charpoly, const char* lam, const char* xvar,
                           int n, size_t* count) {
     *count = 0;
@@ -5541,6 +5556,56 @@ Expr** dsolve_homog_basis(const Expr* charpoly, const char* lam, const char* xva
         size_t bc = 0;
         for (size_t i = 0; i < R.ndist; i++) {
             if (used[i]) continue;
+            /* Symbolic oscillator pair (issue #189).  y'' == -k/m y has roots
+             * +-Sqrt[-k m]/m, on which neither Im[] nor Conjugate[] evaluates, so
+             * the conjugate pairing below fails and the pair would be written
+             * E^(+-Sqrt[-k m] t/m).  When the pair is +-r with r^2 SUPERFICIALLY
+             * NEGATIVE (-k/m, -a - b), the conventional reading is an
+             * oscillator: emit Cos[beta x], Sin[beta x] with
+             * beta = PowerExpand[Sqrt[-r^2]] (Sqrt[k]/Sqrt[m]), as the
+             * pure-imaginary branch below does.  beta^2 == -r^2 exactly, so the
+             * basis is correct for every value of the parameters; only the
+             * presentation changes.  Numeric roots are never touched, and a beta
+             * that is itself visibly complex ((-1)^(1/4) k^(1/4), from
+             * y == -k y) is declined: the exponential form reads better. */
+            if (!ds_has_inexact(R.roots[i])) {
+                Expr* r2 = eval_and_free(ds_call2(SYM_Power, expr_copy(R.roots[i]),
+                                                  expr_new_integer(2)));
+                Expr* isnum = eval_and_free(ds_call1("NumericQ", expr_copy(R.roots[i])));
+                bool numeric = isnum && isnum->type == EXPR_SYMBOL &&
+                               isnum->data.symbol.name == SYM_True;
+                expr_free(isnum);
+                long c = -1;
+                if (!numeric && (expr_is_superficially_negative(r2) || expr_is_negated_sum(r2))) {
+                    for (size_t k = 0; k < R.ndist && c < 0; k++) {
+                        if (k == i || used[k] || R.mult[k] != R.mult[i]) continue;
+                        Expr* s = eval_and_free(ds_call2(SYM_Plus, expr_copy(R.roots[k]),
+                                                         expr_copy(R.roots[i])));
+                        if (ds_is_zero(s)) c = (long)k;
+                        expr_free(s);
+                    }
+                }
+                Expr* beta = NULL;
+                if (c >= 0) {
+                    beta = eval_and_free(ds_call1("Simplify",
+                               ds_call1("PowerExpand",
+                                   ds_call1("Sqrt", ds_call2(SYM_Times,
+                                       expr_new_integer(-1), r2)))));
+                    r2 = NULL;
+                    if (!hb_real_looking(beta)) { expr_free(beta); beta = NULL; }
+                }
+                if (beta) {
+                    used[i] = used[(size_t)c] = true;
+                    Expr* zero = expr_new_integer(0);
+                    for (int j = 0; j < R.mult[i]; j++) {
+                        basis[bc++] = hb_basis_trig(xvar, j, zero, beta, "Cos");
+                        basis[bc++] = hb_basis_trig(xvar, j, zero, beta, "Sin");
+                    }
+                    expr_free(zero); expr_free(beta);
+                    continue;
+                }
+                expr_free(r2);
+            }
             if (R.isreal[i]) {
                 for (int j = 0; j < R.mult[i]; j++) basis[bc++] = hb_basis_exp(xvar, j, R.roots[i]);
                 used[i] = true;
@@ -5610,6 +5675,12 @@ Expr** dsolve_homog_basis(const Expr* charpoly, const char* lam, const char* xva
                             imv = beta;
                         }
                     }
+                    /* Take the conjugate with the positive frequency, so the
+                     * basis reads Cos[2 t], Sin[2 t] rather than Cos[2 t],
+                     * -Sin[2 t] (issue #189): Cos is even, Sin odd, so this
+                     * only flips the sign of the Sin basis element. */
+                    if (expr_is_superficially_negative(imv))
+                        imv = eval_and_free(ds_call2(SYM_Times, expr_new_integer(-1), imv));
                     for (int j = 0; j < R.mult[i]; j++) {
                         basis[bc++] = hb_basis_trig(xvar, j, a, imv, "Cos");
                         basis[bc++] = hb_basis_trig(xvar, j, a, imv, "Sin");
