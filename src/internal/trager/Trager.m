@@ -122,6 +122,7 @@ LoadModule["trager/ConstPoint.m"];     (* Theorem GC: certificates with algebrai
 LoadModule["trager/LogDerivative.m"];   (* the logarithmic-derivative screen before the component split *)
 LoadModule["trager/GeneralPipeline.m"];
 LoadModule["trager/TorsionGeneral.m"];   (* P7b: torsion on general curves by reduction mod p *)
+LoadModule["trager/TuitmanK.m"];        (* Tuitman over a number field: the class number at a first prime (Theorem T') *)
 LoadModule["trager/Surface.m"];
 LoadModule["trager/Conditions.m"];   (* GenericConditions: the exceptional parameter locus of an answer *)
 

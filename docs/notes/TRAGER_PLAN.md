@@ -1747,16 +1747,49 @@ lift of the reduction first, as before, which keeps every former timing. Only wh
 the lift fails is it run on the rational model, which Theorem T covers. The two give
 the same L-polynomial, the one of the reduction.
 
+**Theorem T′ (Tuitman over a number field, v0.7298).** Let the curve's equation have coefficients
+in a number field K = Q[t]/(μ) (`constNF[]`). Let 𝔭 be a degree-1 prime of K above p > n with
+p ∤ disc(μ) and the denominators of μ (`gfConstRoot[p]`), so that O_K/𝔭 = GF(p) and K embeds in
+Q_p by θ ↦ t_∞, the Hensel lift of the root ρ of μ mod p.
+- **Model.** Let R be the record of `tuitmanKRecord`: the general record's model over K (x = a + 1/z,
+  a monic Y, the basis normal at infinity, r, M, 1/Q_Y, the eigenvalues over the factors of r over K,
+  and the exponents and quotients r^k/del).
+- **Bad set.** Let q_1, ..., q_k be the integers of `tuitmanKBadNorms`:
+  - the norms to Q of lc_z disc_Y Q, of disc_z r, of the determinant of the leading matrix at
+    infinity, and of the discriminant of the fibre at infinity;
+  - the rational denominators of every K-coefficient of R, and disc(μ);
+  - the eigenvalue differences.
+
+Then at every such p dividing no q_i, the images of R in Z/p^N (N ≥ the kernel's working precision)
+meet every hypothesis of the kernel. Its checks pass whenever the computation is correct.
+
+*Proof.* Theorem T's proof, read at 𝔭 instead of p.
+- Each condition of Theorem T is the non-vanishing at 𝔭 of an element of K, or the 𝔭-integrality of
+  a coefficient. An element is a 𝔭-unit when its norm is prime to p, and its image under θ ↦ ρ is
+  then nonzero mod p. A coefficient with rational denominators prime to p is 𝔭-integral.
+- The Beckmann and Riemann–Hurwitz steps (the genus, and the index degree of the reduction) are
+  statements about the cover over the completion K_𝔭 = Q_p. They need only the branch points to stay
+  distinct (disc r) and finite (lc r = 1), ∞ to be unramified (the fibre's discriminant), and
+  p > n (tame).
+- The kernel reads R only through its images. Every exact quantity it cannot form on images (the
+  exponents k and the quotients r^k/del) comes from R exactly, and the precision guard
+  (`tm_run` returns -2) supplies more digits when needed. ∎
+
+The images are fed to `c["TuitmanLPolynomialData", data, p, N]`, where c is an integer lift of the
+curve mod 𝔭; the kernel reads only c's reduction. The checks against Q (the kernel on a curve over Q
+with K = Q(√2) declared: equal L-polynomials) and against place counts (curves whose genus drops by
+θ, at primes in range, and N_1..N_3 at p = 41 above it) are in `test_trager_tuitman_k`.
+
 **Theorem S (the search ends).** Assume the default options: split frames allowed, the
 second prime unbounded, and the kernels `KedlayaLPolynomial`, `TuitmanLPolynomial` and
 `KedlayaMixed` (the `"Automatic"` kernel, whose last resort is Tuitman's algorithm).
-Assume also that the curve's equation has rational coefficients, or that its first
-prime lies in the place-count range. Then `generalGoodPrimesScan[ctx, k, p0]` returns k
+The curve's equation may carry algebraic constants: Theorem T′ then plays the role of
+Theorem T (v0.7298). Then `generalGoodPrimesScan[ctx, k, p0]` returns k
 reductions.
 
 *Proof.* Let L be the Galois closure of K(constants, i) over Q, and let Σ be the set of
 primes that split completely in L, exceed P0, n and p0, and lie outside B_G, the
-finite set and the bad set of Theorem T. By Chebotarev, Σ has density 1/[L:Q] > 0, so
+finite set and the bad set of Theorem T (or T′). By Chebotarev, Σ has density 1/[L:Q] > 0, so
 it is infinite. Take p in Σ.
 - p = 1 mod 4 under I, since i is in L.
 - The constant field has a degree-1 prime above p.
@@ -1764,7 +1797,8 @@ it is infinite. Take p in Σ.
   field's chosen prime, so `residuePrimeModP` finds a compatible prime.
 - The finite conditions hold.
 - The derived conditions hold, by Theorem G.
-- The class number exists: by place counts in range, and above it by Theorem T.
+- The class number exists: by place counts in range, and above it by Theorem T, or by Theorem T′
+  when the equation carries algebraic constants.
 
 So every p in Σ is accepted, or else the search raises an internal error. Under the
 defaults the loop condition holds at every odd p > n (Tuitman's algorithm takes
@@ -1804,7 +1838,7 @@ is not a small number, and the search never needs to know it.
   back to the complete search, and the radical engine's hand-over (`Pipeline.m`)
   reports it as it reports an Unimplemented site.
 
-**The one case outside Theorem S.** The curve's equation carries algebraic constants
+**The one case outside Theorem S (closed in v0.7298 by Theorem T′).** The curve's equation carries algebraic constants
 (`{y^3 - Sqrt[2] x y - x^14 - 1, y}`), no prime of the place-count range is good, and
 the curve is not of Kedlaya's shapes. Tuitman's algorithm works over Q, so it is given
 the lift of the reduction mod 𝔭. That lift is a model over Q of a different curve, and
@@ -1833,6 +1867,11 @@ range, since 5^12 ≈ 2.4·10^8. Two things came out of measuring it:
 So the case outside Theorem S is real and reachable. It is closed only by Tuitman's algorithm over K at a
 degree-1 prime 𝔭: the exact phase over K (the general record already holds most of it), mapped to
 Z/p^W by θ ↦ the Hensel root of μ.
+
+**Closed (v0.7298).** With Theorem T′ the witness is decided, NONELEM at the primes 31 and 41, in 31 s.
+The same shape over Q(i), `y^3 + y^2 + (x^2 + 1)(x - I)(x^12 + x + 1)`, is decided in 79 s. A K-path
+failure at a prime outside T′'s bad set is the internal error `generalFirstPrimeKernelK`, as Theorem T's
+is for Q, and the 60-failure bound is no longer reached on this path.
 
 **The other prime searches.**
 - `TorsionModP.m` `goodPrimes` (radical curves): unbounded already. Its conditions are

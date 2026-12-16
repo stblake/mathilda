@@ -224,8 +224,21 @@ typedef struct TmData {
     char* lmask;              /* r_t (the projectors are built per factor)      */
     slong genus;
     int pinned;               /* the shift of c["TuitmanBadPrimes"]: tried first */
+    /* data SUPPLIED as images in Z/p^Nvalid (c["TuitmanLPolynomialData"]: the
+     * record of a curve over a number field K at a degree-1 prime, theta
+     * mapped to its Hensel root).  The exact divisibility r^k / del_j of
+     * tm_run is not available on images, so the exponents and quotients come
+     * with the data; 0 / NULL for a record built here over Q. */
+    slong Nvalid;             /* the precision of the images (0: exact)        */
+    slong* kd_given;          /* del_j | r^kd_given[j], quotient rkd_given[j]  */
+    slong* kg_given;          /* gden_j | r^kg_given[j], quotient rkg_given[j] */
+    fmpz_poly_struct* rkd_given;
+    fmpz_poly_struct* rkg_given;
     struct TmData* next;
 } TmData;
+
+/* the precision a supplied record needs (tm_run returned -2) */
+static slong tm_need_W = 0;
 
 static void tm_data_free(TmData* T) {
     while (T) {
@@ -246,6 +259,10 @@ static void tm_data_free(TmData* T) {
         flint_free(T->lam_e);
         if (T->rfac) { for (slong i = 0; i < T->nfac; i++) fmpz_poly_clear(T->rfac + i); flint_free(T->rfac); }
         flint_free(T->lmask);
+        flint_free(T->kd_given);
+        flint_free(T->kg_given);
+        if (T->rkd_given) { for (slong i = 0; i < n; i++) fmpz_poly_clear(T->rkd_given + i); flint_free(T->rkd_given); }
+        if (T->rkg_given) { for (slong i = 0; i < n; i++) fmpz_poly_clear(T->rkg_given + i); flint_free(T->rkg_given); }
         flint_free(T);
         T = nx;
     }
@@ -1602,7 +1619,14 @@ static int tm_run(const TmData* T, const AcCurve* c, ulong p, int level, slong s
     slong kmax = 0, kgmax = 0;
     for (slong j = 0; j < n; j++) {
         fmpz_poly_init(rkd + j); fmpz_poly_init(rkg + j);
-        for (int pass = 0; pass < 2 && ok; pass++) {
+        if (T->kd_given) {
+            /* a supplied record: the exponents and the quotients r^k / den
+             * were computed exactly over K and come as images */
+            kd[j] = T->kd_given[j]; kg[j] = T->kg_given[j];
+            fmpz_poly_set(rkd + j, T->rkd_given + j);
+            fmpz_poly_set(rkg + j, T->rkg_given + j);
+        }
+        for (int pass = 0; pass < 2 && ok && !T->kd_given; pass++) {
             const fmpz_poly_struct* den = pass == 0 ? T->del + j : T->gden + j;
             fmpz_poly_struct* out = pass == 0 ? rkd + j : rkg + j;
             slong* kk = pass == 0 ? kd + j : kg + j;
@@ -1638,6 +1662,15 @@ static int tm_run(const TmData* T, const AcCurve* c, ulong p, int level, slong s
     slong lam_i = tm_clog(4.0 * (double)p * (double)(dr + rhomax + 2) * (double)(n + 1) * (kmax + 2), p);
     slong sbud = lam_f + lam_i + 4 + sbud_extra;
     slong W = Pp + lam_f + lam_i + sbud + 2;
+    /* images valid only modulo p^Nvalid: the caller must supply them at the
+     * precision this run needs (the code -2, with tm_need_W) */
+    if (T->Nvalid > 0 && W > T->Nvalid) {
+        tm_need_W = W;
+        for (slong j = 0; j < n; j++) { fmpz_poly_clear(rkd + j); fmpz_poly_clear(rkg + j); }
+        flint_free(rkd); flint_free(rkg);
+        flint_free(kd); flint_free(kg);
+        return -2;
+    }
 #ifdef TM_PROFILE
     fprintf(stderr, "TMPAR g=%ld n=%ld dr=%ld Nt=%ld Pp=%ld K=%ld Lc=%ld W=%ld m=%ld NU=%ld kmax=%ld kg=%ld nlam=%ld\n", (long)g,(long)n,(long)dr,(long)Nt,(long)Pp,(long)K,(long)Lc,(long)W,(long)m,(long)NU,(long)kmax,(long)kgmax,(long)T->nlam);
 #endif
@@ -2792,6 +2825,198 @@ static Expr* prop_tm_bad_primes(AcCurve* c, Expr* const* r, size_t nr) {
     return NULL;
 }
 
+/* ================================================================== */
+/*  A record supplied as images (c["TuitmanLPolynomialData"])          */
+/* ================================================================== */
+/*
+ * Tuitman's algorithm over a number field K at a degree-1 prime P above p
+ * (docs/notes/TRAGER_PLAN.md, Theorem T').  The exact half of this file builds
+ * its record over Q; a curve whose equation carries algebraic constants has
+ * no model over Q to which Theorem T applies (every integer lift of a special
+ * member of a family has a larger genus).  The record over K is built by the
+ * general engine (src/internal/trager/TuitmanK.m): the same model (X = a +
+ * 1/x, a monic Y), an integral basis normal at infinity, the connection, r,
+ * the eigenvalues over the factors of r, the exponents and quotients r^k/den.
+ * Every K-element is then mapped to Z/p^N by theta -> its Hensel root at P,
+ * and the images, integers, are supplied here.  The p-adic half (tm_good_at,
+ * tm_run) reads its record only through maps to Z/p^W and mod p, so it runs
+ * unchanged on them as long as W <= N (tm_run returns -2 with tm_need_W
+ * otherwise, and the caller supplies more digits).  The curve c is an integer
+ * lift of the reduction mod P: tm_einf, tm_index_mod_p and the place-count
+ * checks read only its reduction, which is the curve mod P.
+ *
+ * data = {a, n, genus, sumdeg_vh, Q, A, del, Winv, rho, r, cst, M, gnum,
+ *         gden, lam_i, lam_e, rfac, lmask, kd, kg, rkd, rkg, kinf}
+ * with every polynomial a list of integer coefficients (low degree first):
+ * Q the n + 1 coefficients of Y^i, A and Winv n x n row-major, cst n^3, M
+ * n x n, del, gnum, gden, rkd, rkg n each, rfac one list per factor of r,
+ * lmask nfac x nlam row-major (0/1).
+ */
+static int tm_expr_ilist(const Expr* e, slong len, slong* out) {
+    if (!ac_is_head(e, SYM_List) || (len >= 0 && (slong)e->data.function.arg_count != len)) return 0;
+    for (size_t i = 0; i < e->data.function.arg_count; i++) {
+        const Expr* a = e->data.function.args[i];
+        if (a->type != EXPR_INTEGER) return 0;
+        out[i] = (slong)a->data.integer;
+    }
+    return 1;
+}
+
+static int tm_expr_zpoly(fmpz_poly_t out, const Expr* e) {
+    if (!ac_is_head(e, SYM_List)) return 0;
+    fmpz_poly_zero(out);
+    fmpq_t q;
+    fmpq_init(q);
+    int ok = 1;
+    for (size_t i = 0; ok && i < e->data.function.arg_count; i++) {
+        if (!ac_expr_to_fmpq(e->data.function.args[i], q) || !fmpz_is_one(fmpq_denref(q))) ok = 0;
+        else fmpz_poly_set_coeff_fmpz(out, (slong)i, fmpq_numref(q));
+    }
+    fmpq_clear(q);
+    return ok;
+}
+
+static int tm_expr_qpoly(fmpq_poly_t out, const Expr* e) {
+    fmpz_poly_t z;
+    fmpz_poly_init(z);
+    int ok = tm_expr_zpoly(z, e);
+    if (ok) fmpq_poly_set_fmpz_poly(out, z);
+    fmpz_poly_clear(z);
+    return ok;
+}
+
+/* a list of len polynomials into the vector v (fmpz or fmpq) */
+static int tm_expr_zvec(fmpz_poly_struct* v, slong len, const Expr* e) {
+    if (!ac_is_head(e, SYM_List) || (slong)e->data.function.arg_count != len) return 0;
+    for (slong i = 0; i < len; i++) if (!tm_expr_zpoly(v + i, e->data.function.args[i])) return 0;
+    return 1;
+}
+static int tm_expr_qvec(fmpq_poly_struct* v, slong len, const Expr* e) {
+    if (!ac_is_head(e, SYM_List) || (slong)e->data.function.arg_count != len) return 0;
+    for (slong i = 0; i < len; i++) if (!tm_expr_qpoly(v + i, e->data.function.args[i])) return 0;
+    return 1;
+}
+
+/* the TmData of a supplied record, or NULL when the data are malformed */
+static TmData* tm_data_from_expr(const Expr* D, slong N) {
+    if (!ac_is_head(D, SYM_List) || D->data.function.arg_count != 23) return NULL;
+    Expr* const* a = D->data.function.args;
+    for (int i = 0; i < 4; i++) if (a[i]->type != EXPR_INTEGER) return NULL;
+    slong n = (slong)a[1]->data.integer;
+    if (n < 2 || n > 64) return NULL;
+    if (a[22]->type != EXPR_INTEGER || a[22]->data.integer < 0 || a[22]->data.integer > 4096) return NULL;
+    TmData* T = flint_calloc(1, sizeof(TmData));
+    T->a = (slong)a[0]->data.integer;
+    T->n = n;
+    T->genus = (slong)a[2]->data.integer;
+    T->sumdeg_vh = (slong)a[3]->data.integer;
+    T->Nvalid = N;
+    ac_bpoly_init(T->Q);
+    /* Y = C y with C = x^kinf: the local basis at infinity is Y^k / x^(k kinf) */
+    fmpz_poly_init(T->C);
+    fmpz_poly_set_coeff_ui(T->C, (slong)a[22]->data.integer, 1);
+    fmpz_poly_init(T->r);
+    T->A = tm_qvec(n * n);
+    T->del = flint_malloc(sizeof(fmpz_poly_struct) * (size_t)n);
+    for (slong i = 0; i < n; i++) fmpz_poly_init(T->del + i);
+    T->Winv = tm_qvec(n * n);
+    T->cst = tm_qvec(n * n * n);
+    T->M = tm_qvec(n * n);
+    T->gnum = tm_qvec(n);
+    T->gden = flint_malloc(sizeof(fmpz_poly_struct) * (size_t)n);
+    for (slong i = 0; i < n; i++) fmpz_poly_init(T->gden + i);
+    T->rho = flint_calloc((size_t)n, sizeof(slong));
+    T->kd_given = flint_calloc((size_t)n, sizeof(slong));
+    T->kg_given = flint_calloc((size_t)n, sizeof(slong));
+    T->rkd_given = flint_malloc(sizeof(fmpz_poly_struct) * (size_t)n);
+    T->rkg_given = flint_malloc(sizeof(fmpz_poly_struct) * (size_t)n);
+    for (slong i = 0; i < n; i++) { fmpz_poly_init(T->rkd_given + i); fmpz_poly_init(T->rkg_given + i); }
+    int ok = 1;
+    /* Q: the coefficients of Y^0 .. Y^n */
+    if (!ac_is_head(a[4], SYM_List) || (slong)a[4]->data.function.arg_count != n + 1) ok = 0;
+    if (ok) {
+        ac_bpoly_fit_length(T->Q, n + 1);
+        T->Q->len = n + 1;
+        for (slong i = 0; ok && i <= n; i++) ok = tm_expr_zpoly(T->Q->c + i, a[4]->data.function.args[i]);
+        if (ok) ac_bpoly_normalise(T->Q);
+        if (ok && T->Q->len != n + 1) ok = 0;
+    }
+    ok = ok && tm_expr_qvec(T->A, n * n, a[5]) && tm_expr_zvec(T->del, n, a[6]) &&
+         tm_expr_qvec(T->Winv, n * n, a[7]) && tm_expr_ilist(a[8], n, T->rho) &&
+         tm_expr_zpoly(T->r, a[9]) && tm_expr_qvec(T->cst, n * n * n, a[10]) &&
+         tm_expr_qvec(T->M, n * n, a[11]) && tm_expr_qvec(T->gnum, n, a[12]) &&
+         tm_expr_zvec(T->gden, n, a[13]);
+    /* the eigenvalues and the factors of r */
+    if (ok && ac_is_head(a[14], SYM_List) && ac_is_head(a[15], SYM_List) &&
+        a[14]->data.function.arg_count == a[15]->data.function.arg_count && ac_is_head(a[16], SYM_List)) {
+        T->nlam = (slong)a[14]->data.function.arg_count;
+        T->nfac = (slong)a[16]->data.function.arg_count;
+        T->lam_i = flint_calloc((size_t)(T->nlam > 0 ? T->nlam : 1), sizeof(slong));
+        T->lam_e = flint_calloc((size_t)(T->nlam > 0 ? T->nlam : 1), sizeof(slong));
+        ok = tm_expr_ilist(a[14], T->nlam, T->lam_i) && tm_expr_ilist(a[15], T->nlam, T->lam_e);
+        T->rfac = flint_malloc(sizeof(fmpz_poly_struct) * (size_t)(T->nfac > 0 ? T->nfac : 1));
+        for (slong i = 0; i < T->nfac; i++) fmpz_poly_init(T->rfac + i);
+        if (ok) ok = tm_expr_zvec(T->rfac, T->nfac, a[16]);
+        T->lmask = flint_calloc((size_t)(T->nfac * T->nlam > 0 ? T->nfac * T->nlam : 1), 1);
+        if (ok) {
+            slong* lm = flint_calloc((size_t)(T->nfac * T->nlam > 0 ? T->nfac * T->nlam : 1), sizeof(slong));
+            ok = tm_expr_ilist(a[17], T->nfac * T->nlam, lm);
+            for (slong i = 0; ok && i < T->nfac * T->nlam; i++) T->lmask[i] = lm[i] != 0;
+            flint_free(lm);
+        }
+        for (slong i = 0; ok && i < T->nlam; i++) if (T->lam_e[i] < 1 || T->lam_i[i] < 0 || T->lam_i[i] >= T->lam_e[i]) ok = 0;
+    } else ok = 0;
+    ok = ok && tm_expr_ilist(a[18], n, T->kd_given) && tm_expr_ilist(a[19], n, T->kg_given) &&
+         tm_expr_zvec(T->rkd_given, n, a[20]) && tm_expr_zvec(T->rkg_given, n, a[21]);
+    /* the weights: Sum rho = g + n - 1 */
+    if (ok) {
+        slong s = 0;
+        for (slong d = 0; d < n; d++) s += T->rho[d];
+        if (T->genus < 1 || s - n + 1 != T->genus || fmpz_poly_degree(T->r) < 1) ok = 0;
+    }
+    if (!ok) { tm_data_free(T); return NULL; }
+    T->ok = 1;
+    return T;
+}
+
+/* c["TuitmanLPolynomialData", data, p, N]: the L-polynomial of the curve mod
+ * p from a supplied record whose images are valid modulo p^N (above); c is
+ * an integer lift of the reduction.  {a_0, ..., a_2g}; {"Precision", W} when
+ * the run needs the images modulo p^W, W > N; unevaluated when the data are
+ * malformed or a hypothesis or check fails at p (c["TuitmanLastFail"] names
+ * the step). */
+static Expr* prop_tm_data(AcCurve* c, Expr* const* r, size_t nr) {
+    if (nr != 3 || r[1]->type != EXPR_INTEGER || r[2]->type != EXPR_INTEGER) return NULL;
+    int64_t pp = r[1]->data.integer, NN = r[2]->data.integer;
+    if (pp < 3 || pp >= ((int64_t)1 << 31) || !n_is_prime((ulong)pp) || NN < 1) return NULL;
+    ulong p = (ulong)pp;
+    TmData* T = tm_data_from_expr(r[0], (slong)NN);
+    if (!T) { tm_fail(__LINE__); return NULL; }
+    if (c->f->len - 1 != T->n || (ulong)T->n >= p) { tm_data_free(T); tm_fail(__LINE__); return NULL; }
+    Expr* out = NULL;
+    if (tm_good_at(T, c, p)) {
+        slong g = T->genus;
+        fmpz* L = _fmpz_vec_init(2 * g + 1);
+        int rr = 0;
+        for (int level = 0; level <= 1; level++) {
+            if (level > 0 && tc_deadline_passed()) break;
+            rr = tm_run(T, c, p, level, level == 0 ? 0 : 8, L);
+            if (rr != -1) break;
+        }
+        if (rr == 1) {
+            Expr** items = mth_xmalloc(sizeof(Expr*) * (size_t)(2 * g + 1));
+            for (slong i = 0; i <= 2 * g; i++) items[i] = tm_fmpz_expr(L + i);
+            out = ac_list(items, (size_t)(2 * g + 1));
+            free(items);
+        } else if (rr == -2) {
+            out = ac_fn(SYM_List, 2, expr_new_string("Precision"), expr_new_integer((int64_t)tm_need_W));
+        }
+        _fmpz_vec_clear(L, 2 * g + 1);
+    }
+    tm_data_free(T);
+    return out;
+}
+
 /* the line of the last failed step (a debugging aid for the test suite) */
 int ac_tuitman_last_fail(void) { return tm_last_fail; }
 
@@ -2804,6 +3029,7 @@ static Expr* prop_tm_last_fail(AcCurve* c, Expr* const* r, size_t n) {
 void ac_tuitman_register(void) {
     ac_register_property("TuitmanLastFail", NULL, prop_tm_last_fail, 0, 0, NULL);
     ac_register_property("TuitmanBadPrimes", NULL, prop_tm_bad_primes, 0, 0, NULL);
+    ac_register_property("TuitmanLPolynomialData", NULL, prop_tm_data, 3, 3, NULL);
 }
 
 #else

@@ -7219,6 +7219,9 @@ add_test(NAME trager_completeness_torsion_tests COMMAND trager_completeness_tors
 add_executable(trager_high_genus_tests test_trager_high_genus.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_high_genus_tests PRIVATE ../src)
 add_test(NAME trager_high_genus_tests COMMAND trager_high_genus_tests)
+add_executable(trager_tuitman_k_tests test_trager_tuitman_k.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_tuitman_k_tests PRIVATE ../src)
+add_test(NAME trager_tuitman_k_tests COMMAND trager_tuitman_k_tests)
 # C03: a single radical of large index (unit), and its full n = 2 .. 30 sweep
 # (nightly by the *stress* name)
 add_executable(trager_high_index_tests test_trager_high_index.c $<TARGET_OBJECTS:mathilda_common>)

@@ -81,6 +81,15 @@ generalLPolynomial[g0_, y_Symbol, z_Symbol, p_Integer, genus_Integer] := Module[
     If[gm =!= None && gm =!= g && TrueQ[tragerOption["KedlayaMixed"]],
       a = Quiet[AlgebraicCurve[gm, {z, y}]["LPolynomial", Modulus -> p, "Automatic"]];
       If[VectorQ[a, IntegerQ] && Length[a] === 2 genus + 1, Return[a, Module]]];
+    (* a curve with algebraic constants has no model over Q to which Theorem T
+       applies: when theta is special in its family every lift has a larger
+       genus and fails at every prime (y^3 + y^2 + (x^2 - 2)(x - Sqrt[2])
+       (x^12 + 1), 864 s, "incomplete").  Tuitman's algorithm on the record
+       over K itself, at the degree-1 prime gfMod uses (TuitmanK.m, Theorem T'
+       of TRAGER_PLAN.md) *)
+    If[gm === None && TrueQ[tragerOption["TuitmanOverK"]] && !kedlayaCurveQ[g, y],
+      a = Quiet[tuitmanKLPolynomial[g0, y, z, p, genus]];
+      If[VectorQ[a, IntegerQ] && Length[a] === 2 genus + 1, tragerNoteRoute["TuitmanOverK"]; Return[a, Module]]];
     Return[None, Module]];
   If[p^genus > 4*10^7, Return[None, Module]];
   Nk = Quiet[AlgebraicCurve[g, {z, y}]["PlaceCounts", genus, Modulus -> p]];
@@ -612,7 +621,14 @@ generalGoodPrimesScan[ctx_Association, k_Integer, p0_Integer] := Module[
           tb =!= None,
             If[p > B["m"] && AllTrue[tb[[2]], Mod[#, p] =!= 0 &],
               throwInternal["generalFirstPrimeKernel", <|"p" -> p, "shift" -> tb[[1]]|>]],
-          (* a lifted model (algebraic constants), no usable Tuitman record,
+          (* Theorem T': a curve with algebraic constants, Tuitman's
+             algorithm on the record over K (TuitmanK.m) meets its hypotheses
+             outside its bad set, at a degree-1 prime above p *)
+          gm === None && generalKernelModeQ[] && TrueQ[tragerOption["TuitmanOverK"]] &&
+            !kedlayaCurveQ[gfMod[B["g"], p], B["y"]] && ListQ[tuitmanKBadNorms[B["g"], B["y"], B["x"]]],
+            If[p > B["m"] && IntegerQ[gfConstRoot[p]] && AllTrue[tuitmanKBadNorms[B["g"], B["y"], B["x"]], Mod[#, p] =!= 0 &],
+              throwInternal["generalFirstPrimeKernelK", <|"p" -> p|>]],
+          (* a lifted model with no record over K, no usable Tuitman record,
              or the former-scope options *)
           True, If[full, ung++]; stop = "kernel"]]];
     If[md =!= None, AppendTo[found, md]];

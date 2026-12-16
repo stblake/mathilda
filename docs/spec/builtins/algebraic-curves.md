@@ -402,6 +402,17 @@ Out[4]= {9, 27}
     (`tests/test_alg_curves_tuitman.c`).
   - Genus 13 (`y^3 + x y + x^14 + x + 1`) takes 10 s at p = 11; genus 3 to 6
     take 0.2 to 6 s at p = 5 to 13.
+- `c["TuitmanLPolynomialData", data, p, N]` (v0.7298, internal) runs Tuitman's algorithm on a
+  *supplied* record. It serves curves over a number field K at a degree-1 prime 𝔭 above p
+  (`src/internal/trager/TuitmanK.m`).
+  - `data` is the record over K with every element mapped to Z/p^N by θ ↦ its Hensel root: the
+    model, the basis, r, the connection, 1/Q_Y, the eigenvalues over the factors of r, the
+    exponents and quotients r^k/den, and kinf.
+  - c is an integer lift of the curve mod 𝔭; the kernel reads only its reduction.
+  - Returns the L-polynomial `{a_0, ..., a_2g}`, or `{"Precision", W}` when the images are needed
+    modulo p^W with W > N.
+  - Unevaluated when a hypothesis or check fails at p; `c["TuitmanLastFail"]` names the step.
+  - Theorem T′ of `docs/notes/TRAGER_PLAN.md` gives its bad set (`tuitmanKBadNorms`).
 - `c["TuitmanBadPrimes"]` (v0.7068) is `{a, {q_1, ..., q_k}}`
   for the first shift a (0, -1, 1, ...) whose exact record is usable. At every odd
   prime p > n that divides no q_i, Tuitman's algorithm meets all its hypotheses on
