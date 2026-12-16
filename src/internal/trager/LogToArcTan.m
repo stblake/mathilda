@@ -809,8 +809,17 @@ logPower[c_, u_, gens_List, x_Symbol] := Module[{at, rel, back, fls, k},
   fls = Select[FactorSquareFreeList[#], !NumberQ[#[[1]]] &] & /@ {Numerator[at], Denominator[at]};
   If[Flatten[fls] === {}, Return[c Log[u]]];
   k = GCD @@ (Last /@ Join @@ fls);
-  If[k < 2, Return[c Log[u]]];
+  If[k < 2, Return[logContentFree[c, u, at, back]]];
   c k Log[((Times @@ (#[[1]]^(#[[2]]/k) & /@ fls[[1]]))/(Times @@ (#[[1]]^(#[[2]]/k) & /@ fls[[2]]))) /. back]];
+
+logContentFree::usage = "logContentFree[c, u, at, back] is c Log[v], v the full factorisation of u (at its form with radicals as symbols, back the substitution back) without its numeric content, when that is smaller than c Log[u]; else c Log[u]. Log[a v] - Log[v] is constant for a number a. The logand (3 + 3 x + 2 y + 2 x y)/3 becomes (1 + x) (3 + 2 y) (R5-B07: a generator found for the divisor itself rather than for a multiple of it, so not a perfect power for logPower).";
+logContentFree[c_, u_, at_, back_] := Module[{fl, v, cand},
+  fl = Quiet[FactorList /@ {Numerator[at], Denominator[at]}];
+  If[!MatchQ[fl, {{__List}, {__List}}], Return[c Log[u], Module]];
+  v = (Times @@ (#[[1]]^#[[2]] & /@ Select[fl[[1]], !NumberQ[#[[1]]] &]))/
+      (Times @@ (#[[1]]^#[[2]] & /@ Select[fl[[2]], !NumberQ[#[[1]]] &]));
+  cand = c Log[v /. back];
+  If[LeafCount[cand] < LeafCount[c Log[u]], cand, c Log[u]]];
 
 radicalOnlyArg::usage = "radicalOnlyArg[a, gens, x] is the argument a written in the radical y = b^(1/n) alone, when the integrand has one radical generator whose radicand is linear in x^k, b = alpha x^k + beta, and a involves x only through x^k: x^k = (y^n - beta)/alpha, numerator and denominator cancelled in Q[y] (the logand (2 + x^4 - 2 y + 2 y^2 - 2 y^3)/x^4 on y^4 = x^4 + 1 is (y - 1)/(y + 1)); a when that is larger or the shape does not apply. An identity in a.";
 radicalOnlyArg[a_, gens_List, x_Symbol] := Module[{b, n, k, cl, al, be, at, rel, back, y, X, num, den, sub, t},

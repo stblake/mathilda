@@ -690,7 +690,8 @@ generalOrbitExpressions[B_Association, orb_List, Z_Symbol, Y_Symbol] := Map[
 generalBasisLogPart::usage = "generalBasisLogPart[B, r, Dn, G, nrm, R, Z] is the Q-basis construction over the field of all residues: {F, {{c_j, u_j}, ...}} with r = Sum c_j du_j/u_j checked exactly (F the splitting field of R). Throws a NonElementary certificate when the residual of the complete construction is nonzero, and, in positive genus, decides torsion by reduction modulo two good primes (TorsionGeneral.m): a residue divisor of infinite order is a NonElementary certificate. A basis divisor that is the image of an earlier one under an automorphism of F takes the image of that one's generator (generalBasisAutomorphisms, generalBasisImage); a nonzero residual is then re-decided by the direct construction.";
 generalBasisLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := Module[
   {F0 = baseField[], x = B["x"], m = B["m"], t = Unique["t"], rf, K, qb,
-   deltas, logs = {}, Ij, Nj, u, disc, mds, mdsSplit = None, pw, ctx, BK, autos, done = {}, img, shortcut = False},
+   deltas, logs = {}, Ij, Nj, u, disc, mds, mdsSplit = None, pw, ctx, BK, autos, done = {}, img, shortcut = False,
+   das = {}, red = None, rr},
   rf = scaledResidueField[residueField[R, Z, t]];
   K = rf["F"];
   BK = generalRecordIn[K, B];
@@ -700,8 +701,9 @@ generalBasisLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := M
   disc = generalCurveDiscriminant[F0, B];
   deltas = Table[
     With[{Da = residueSupport[K, BK, nrm, Dn, al, Z]},
-      residueDivisorIdeal[K, BK, G, Dn, Da, al,
-        If[kDeg[K, kGCD[K, Da, kc[K, disc], x], x] <= 0, 1, m]]],
+      With[{e = If[kDeg[K, kGCD[K, Da, kc[K, disc], x], x] <= 0, 1, m]},
+        AppendTo[das, {Da, e}];
+        residueDivisorIdeal[K, BK, G, Dn, Da, al, e]]],
     {al, rf["roots"]}];
   tragerVerbose[1, "Q-basis construction (general, generalBasisLogPart)", "residues" -> rf["roots"], "Q-basis" -> qb["basis"],
     "coordinates" -> qb["coeffs"], If[tragerVerboseQ[2], "residue divisor ideals" -> deltas, Sequence @@ {}]];
@@ -720,6 +722,20 @@ generalBasisLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := M
       shortcut = True;
       AppendTo[logs, {kc[K, qb["basis"][[j]]/img[[1]]], img[[2]]}];
       Continue[]];
+    (* the divisor divided by the common factor its ramification carries
+       (reducedResidueDivisors): 4 delta_1 - 5 delta_2 with delta_2 = 4 P is
+       4 (delta_1 - 5 P), whose generator x + y is found where (x + y)^4 in
+       canonical form cost 160 s (R5-B07).  A hit is a shortcut: a nonzero
+       residual reruns the direct construction, which skips this *)
+    If[TrueQ[tragerOption["ReducedResidueDivisors"]] && !TrueQ[generalNoGaloisImages],
+      If[red === None, red = reducedResidueDivisors[K, BK, G, Dn, rf["roots"], das, deltas]];
+      rr = reducedBasisGenerator[K, BK, red, qb["coeffs"][[All, j]]];
+      If[rr =!= None,
+        shortcut = True;
+        tragerVerbose[1, "basis divisor " <> ToString[j] <> " (general, reduced by its ramification)",
+          "coefficients" -> qb["coeffs"][[All, j]], "common factor g" -> rr[[1]], "generator of delta/g" -> rr[[2]]];
+        AppendTo[logs, {kc[K, rr[[1]] qb["basis"][[j]]], rr[[2]]}];
+        Continue[]]];
     Ij = idealUnit[BK];
     Do[If[qb["coeffs"][[i, j]] =!= 0,
          (* the accumulated product times a small factor: two generators of
@@ -788,6 +804,44 @@ generalBasisLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] := M
     assertHolomorphic[K, BK, logSumResidual[K, BK, r, logs], "generalQBasis"];
     throwNonElementary["the remainder minus the logarithmic part is a nonzero holomorphic differential"]];
   {K, logs}];
+
+(* -------------------------------------------------------------------------- *)
+(* Residue divisors reduced by their ramification (R5-B07).                   *)
+(* delta_alpha = <Da> + J^e, J = <Da, G - alpha Dn'>, counts each place with   *)
+(* its ramification index (the value G/Dn' there is the residue over e_P).    *)
+(* If J^k = delta_alpha as ideals then div(delta_alpha) = k div(J) exactly.   *)
+(* For a Q-basis divisor D = Sum_i c_i delta_i = Sum_i (c_i k_i) div(J_i),     *)
+(* g = gcd_i(c_i k_i) and D' = Sum_i (c_i k_i / g) div(J_i): if u generates   *)
+(* D' then u^g generates D, and b log(u^g) = (g b) log u.  D' not principal   *)
+(* says nothing (D = g D' may be), so the caller's construction runs then.    *)
+(* -------------------------------------------------------------------------- *)
+
+tragerOption["ReducedResidueDivisors"] = True;
+
+reducedResidueDivisors::usage = "reducedResidueDivisors[K, B, G, Dn, roots, das, deltas] is the list of {k_i, J_i}: J_i = <Da_i, G - alpha_i Dn'> (residueDivisorIdeal with e = 1) and k_i the k <= e_i with J_i^k equal to delta_i as ideals (the only candidate is deg delta_i / deg J_i, idealNormDegree), so that div(delta_i) = k_i div(J_i); {1, delta_i} when e_i = 1 or no such k (das the {Da_i, e_i} of the deltas).";
+reducedResidueDivisors[K_Association, B_Association, G_List, Dn_, roots_List, das_List, deltas_List] :=
+  Table[
+    With[{Da = das[[i, 1]], e = das[[i, 2]]},
+      If[e <= 1, {1, deltas[[i]]},
+        Module[{J = residueDivisorIdeal[K, B, G, Dn, Da, roots[[i]], 1], k},
+          (* J^k = delta forces k deg J = deg delta: the only candidate, one
+             power and one comparison (every k from e down cost 53 s over a
+             degree-9 residue field when none held, R5-B05) *)
+          k = With[{dJ = idealNormDegree[K, B, J], dd = idealNormDegree[K, B, deltas[[i]]]},
+            If[IntegerQ[dJ] && IntegerQ[dd] && dJ > 0 && Divisible[dd, dJ], dd/dJ, 1]];
+          If[IntegerQ[k] && 1 < k <= e && idealEqualQ[K, B, idealPower[K, B, J, k], deltas[[i]]],
+            {k, J}, {1, deltas[[i]]}]]]],
+    {i, Length[deltas]}];
+
+reducedBasisGenerator::usage = "reducedBasisGenerator[K, B, red, c] is {g, u} for the Q-basis divisor Sum_i c_i delta_i, red = reducedResidueDivisors: g = gcd_i(c_i k_i) > 1 and u a generator of Sum_i (c_i k_i / g) div(J_i), so that u^g generates the divisor; None when g = 1 or that divisor is not principal.";
+reducedBasisGenerator[K_Association, B_Association, red_List, c_List] := Module[{w, g, I},
+  w = Table[c[[i]] red[[i, 1]], {i, Length[c]}];
+  If[!AllTrue[w, IntegerQ], Return[None, Module]];
+  g = GCD @@ DeleteCases[w, 0];
+  If[!IntegerQ[g] || g <= 1, Return[None, Module]];
+  I = idealUnit[B];
+  Do[If[w[[i]] =!= 0, I = idealTimesTwoGenerator[K, B, I, idealPower[K, B, red[[i, 2]], w[[i]]/g]]], {i, Length[w]}];
+  With[{u = principalGenerator[K, B, I]}, If[u === None, None, {g, u}]]];
 
 generalBasisTorsion::usage = "generalBasisTorsion[ctx, mds, c, K, BK, Ij] is {N, u} for the Q-basis divisor Sum_i c_i delta_i with ideal Ij over K: N its only possible order from the reductions mds ([T] Ch 6 Sec 3, generalTorsionOrder, screened at a further prime), u a generator of N delta. A NonElementary certificate when the orders disagree or N delta is not principal.";
 generalBasisTorsion[ctx_Association, mds_List, c_List, K_Association, BK_Association, Ij_Association] := Module[{Nj, u},

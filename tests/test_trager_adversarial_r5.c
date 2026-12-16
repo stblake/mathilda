@@ -113,6 +113,17 @@ static void test_d04(void) {
     TR_TRUE("With[{F = y^3 + y^2 + Expand[(x^2 - 2) (x - Sqrt[2]) (x^6 + 1)]}, r5Curve[r5dl[x + y, F], F]]");
 }
 
+/* R5-B07: a basis divisor 4 delta_1 - 5 delta_2 with delta_2 = 4 P (one
+ * place of ramification 4) is 4 div(x + y); its generator was found as
+ * (x + y)^4 with 130-digit coefficients (161 s).  Divided by the common
+ * factor its ramification carries (reducedResidueDivisors): 3 s, and an
+ * 18-leaf answer. */
+static void test_b07(void) {
+    TR_TRUE("With[{F = y^4 + y^3 + Expand[(x - Sqrt[2])^2 (x^3 + 1)]},"
+            " With[{f = r5dl[x + y, F] + Together[D[y/(x - Sqrt[2]), x] - D[y/(x - Sqrt[2]), y] D[F, x]/D[F, y]]},"
+            "  r5Curve[f, F] && LeafCount[Trager`TragerIntegrateCurve[f, {F, y}, x]] <= 60]]");
+}
+
 #define R5_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -129,6 +140,7 @@ int main(int argc, char** argv) {
     R5_GROUP("qi", test_qi);
     R5_GROUP("d02", test_d02);
     R5_GROUP("d04", test_d04);
+    R5_GROUP("b07", test_b07);
     printf("trager_adversarial_r5 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;
 }

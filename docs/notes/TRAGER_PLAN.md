@@ -3099,3 +3099,14 @@ arithmetic now.
 27. D. G. Cantor, "Computing in the Jacobian of a hyperelliptic curve", *Math. Comp.* 48 (1987), 95–101. DOI 10.1090/S0025-5718-1987-0866101-0. Abstract only.
 28. B. M. Trager, *Integration of Algebraic Functions*, PhD thesis, MIT, 1984 ([T] in this plan).
 29. Q. Cheng, "Deterministic and efficient ideal arithmetic via two-element representations", arXiv:2606.26993 (2026). Abstract read.
+
+## Residue divisors reduced by their ramification (v0.7305, R5-B07)
+
+δ_α = ⟨Da⟩ + J^e with J = ⟨Da, G − α Dn′⟩ counts each place over the roots of Da where G/Dn′ = α with multiplicity its ramification index e_P. The true residue there is e_P α.
+
+**Lemma.** If J^k = δ_α as ideals, then div(δ_α) = k·div(J). For a Q-basis divisor D = Σ_i c_i δ_i = Σ_i (c_i k_i)·div(J_i), let g = gcd_i(c_i k_i) and D′ = Σ_i (c_i k_i/g)·div(J_i). If div(u) = D′, then div(u^g) = D, and b Log(u^g) = (g b) Log u up to a constant.
+
+*Proof.* Equal ideals have equal divisors, and div is a homomorphism. ∎
+
+The converse fails: D′ not principal says nothing, since D = g D′ may be principal. So a miss falls back to the construction on D. Since J^k = δ forces k deg J = deg δ, k is read off the norm degrees (`idealNormDegree`) and tested once. Implemented as a shortcut in `generalBasisLogPart`: the final residual check reruns the direct construction on a nonzero residual.
+
