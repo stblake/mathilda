@@ -1150,7 +1150,11 @@ generalConstantField[Fxy_, y_Symbol, x_Symbol, all_] := Module[
   roots = If[own === {}, Table[Root[Function[Evaluate[mu /. T -> Slot[1]]], j], {j, d}],
     (* the roots of mu over K explicitly (radicals), or no record *)
     Quiet[T /. Solve[mu == 0, T]]];
-  If[own =!= {} && (!ListQ[y0s] || Length[y0s] =!= n || !ListQ[roots] || Length[roots] =!= d || !FreeQ[roots, Root | T]),
+  (* roots in K's own constants (radicals of a Root constant of the curve,
+     Sqrt[Root[#^3 - # - 1 &, 1]]) are explicit; any other Root, or T, is no
+     record (R5-A03: every curve with a Root constant failed here) *)
+  If[own =!= {} && (!ListQ[y0s] || Length[y0s] =!= n || !ListQ[roots] || Length[roots] =!= d ||
+       !FreeQ[roots /. Thread[own -> 1], Root | T]),
     Return[None, Module]];
   (* the record of the component through the point (x0, y0): c = gamma(x0, y0)
      (a root of mu), F1 its factor over Q(c) through that point *)
@@ -1488,6 +1492,22 @@ genericComponentAnswer[f_, Fxy_, y_Symbol, x_Symbol, method_String, cf_Associati
           (If[Head[o2] === Plus, Plus @@ (termRed /@ List @@ o2), termRed[o2]]) /. cS -> gm]]]];
   (* a numeric guard on every component (the proof above is exact; this
      catches an implementation slip): three x0, every root y0, 40 digits *)
+  (* the numeric coefficient of each term in canonical form over
+     Q(constants) (a log coefficient (12 - 19 Sqrt[2])/(Sqrt[2] (19 - 6
+     Sqrt[2])) is -1).  Only the coefficient at the top of a term: a constant
+     inside a radical or a logand is left alone (rewriting one there, each
+     piece equal, changed 1/y on y^4 - Sqrt[2] (x + 1)^2 from Sqrt[2] y^3/(1 + x)
+     to 2^(1/4) y^3/(1 + x)); kept only when equal to 40 digits.  BEFORE the numeric guard below: a
+     step after it would reach the user unchecked (curveAnswerProved) *)
+  If[tragerAlgConstants =!= {},
+    out = With[{canon = Function[tm, Module[{fs = If[Head[tm] === Times, List @@ tm, {tm}], cs, rest, c, k},
+          cs = Select[fs, NumericQ]; rest = Select[fs, !NumericQ[#] &];
+          c = Times @@ cs;
+          If[rationalNumberQ[c] || FreeQ[c, Power] || !FreeQ[c, Complex], tm,
+            k = Quiet[kcConstQ[c]];
+            If[NumericQ[k] && LeafCount[k] < LeafCount[c] && TrueQ[Quiet[Abs[N[k - c, 40]]] < 10^-30],
+              k (Times @@ rest), tm]]]]},
+      If[Head[out] === Plus, Plus @@ (canon /@ List @@ out), canon[out]]]];
   (* three points where the integrand, y' and the curve are regular: fixed
      points could sit on a pole and fail a correct answer (R5-A02) *)
   x0s = Select[{37/17, -5/7, 11/3, 23/19, -13/11, 41/7, -29/13, 53/31, 7/43, -61/17},

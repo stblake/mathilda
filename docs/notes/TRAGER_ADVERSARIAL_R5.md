@@ -112,7 +112,12 @@ Test group b.
 - A03: a `Root` object as the equation's constant, x^2/y on y^4 − Root[#^3 − # − 1 &, 1] (x^3+1)^2.
 - A04: an integrand that carries a K0 constant, 18^(1/4) x^2/y on y^4 − 3√2 (x^3+1)^2, which should give 2·18^(1/4)(x^3+1)/(3y).
 
-**Open.**
+**Status: fixed (v0.7301), with one variant open.**
+- **A03:** `generalConstantField` rejected every set of component constants that contained a `Root`, but radicals of the curve's own `Root` constant are explicit. It now rejects only foreign `Root`s. x^2/y and 1/(x y) on the Root curve are answered and verified in 0.2–0.9 s.
+- **A04:** a numeric constant factor that the curve does not carry is pulled out before the constants are declared (`curveConstantFactor` with the curve). 18^(1/4) x^2/y is answered in 0.1 s, as 2^(3/4) y^3/(3√3 (1 + x^3)).
+- **Open:** dlog(y − 18^(1/4) x), which is not a product with a constant.
+
+Test group a34.
 
 #### R5-B04 / D03. Leaked `Power::infy`, `Infinity::indet` and `Do::iterb` from the trace certificate over constants
 On y^3 + y^2 + (x−1)^2 (x−I)^2 (x+2) and similar curves, `residueFactorIdeal` (GeneralPipeline.m) is reached with a symbolic degree, because f contains 1/0 from `generalTraceCertificate` over constants. Setting `GeneralTraceConstants -> False` removes the messages, but the hang remains (`Root::conv`).

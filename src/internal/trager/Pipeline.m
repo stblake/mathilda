@@ -696,9 +696,14 @@ TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /
     !(!FreeQ[f, _Complex] && FreeQ[Fxy, _Complex] && curveOverQQ[Fxy, x, y]) &&
     FreeQ[{f, Fxy} /. {Power[_?rationalNumberQ, _Rational] -> 1, _Complex -> 1}, Power[_, _Rational] | _Root | _AlgebraicNumber] &&
     AllTrue[Flatten[{CoefficientList[Expand[Fxy], {x, y}]}], NumericQ] :=
-  Block[{tragerCurveConstantsDeclared = True,
-         tragerAlgConstants = tragerConstantsOf[{f, Fxy}], tragerConstantI = !FreeQ[{f, Fxy}, _Complex]},
-    TragerIntegrateCurve[f, {Fxy, y}, x, method]];
+  (* a constant factor the curve does not carry first (R5-A04: 18^(1/4) would
+     otherwise join the constant field and split the curve over it) *)
+  With[{cg = If[TrueQ[tragerOption["CurveConstantFactor"]], curveConstantFactor[f, x, y, Fxy], {1, f}]},
+    If[cg[[1]] =!= 1,
+      With[{r = TragerIntegrateCurve[cg[[2]], {Fxy, y}, x, method]}, If[ListQ[r], r, cg[[1]] r]],
+      Block[{tragerCurveConstantsDeclared = True,
+             tragerAlgConstants = tragerConstantsOf[{f, Fxy}], tragerConstantI = !FreeQ[{f, Fxy}, _Complex]},
+        TragerIntegrateCurve[f, {Fxy, y}, x, method]]]];
 
 (* Root objects, nested radicals, AlgebraicNumber in the integrand or the curve:
    the general constant field of TragerIntegrate (prepareConstantField: the
@@ -785,13 +790,30 @@ TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /
    tragerOption["CurveConstantFactor"] -> False skips it *)
 tragerOption["CurveConstantFactor"] = True;
 curveConstantFactor::usage = "curveConstantFactor[f, x, y] is {c, g} with f = c g, c the product of the factors of f (a product) that are free of x and y and not numbers, g the rest; {1, f} when there is none.";
-curveConstantFactor[f_, x_Symbol, y_Symbol] := If[Head[f] =!= Times, {1, f},
-  With[{cs = Select[List @@ f, FreeQ[#, x] && FreeQ[#, y] && !NumericQ[#] &]},
-    If[cs === {}, {1, f}, {Times @@ cs, Times @@ Select[List @@ f, !(FreeQ[#, x] && FreeQ[#, y] && !NumericQ[#]) &]}]]];
+curveConstantFactor[f_, x_Symbol, y_Symbol] := curveConstantFactor[f, x, y, None];
+(* with the curve: a numeric algebraic factor whose constants the curve does
+   not carry is pulled out too -- 18^(1/4) x^2/y on y^4 - 3 Sqrt[2] (x^3 + 1)^2:
+   18^(1/4) splits the curve over the integrand's field, and the record over
+   it failed (internal GeneralConstantFieldNotFound, R5-A04) *)
+curveConstantFactor[f_, x_Symbol, y_Symbol, Fxy_] := If[Head[f] =!= Times, {1, f},
+  Module[{fs = List @@ f, sym, num, pullNum},
+    sym = Select[fs, FreeQ[#, x] && FreeQ[#, y] && !NumericQ[#] &];
+    (* numeric algebraic factors whose constants the curve does not carry,
+       pulled out together only when together they split the curve over the
+       field they join (18^(1/4) = 2^(1/4) Sqrt[3]: neither alone splits
+       y^4 - 3 Sqrt[2] (x^3 + 1)^2); otherwise they keep their place in the
+       constant field (R4-D01's second field, 2^(1/4) beside Sqrt[2]) *)
+    num = If[Fxy === None, {}, Select[fs, Function[c, FreeQ[c, x] && FreeQ[c, y] && NumericQ[c] && !rationalNumberQ[c] &&
+        FreeQ[c, Complex[_, _]] && Cases[{c}, (_Power | _Root)?tragerConstAtomQ, {0, Infinity}] =!= {} &&
+        AllTrue[Cases[{c}, (_Power | _Root)?tragerConstAtomQ, {0, Infinity}], FreeQ[Fxy, #] &]]]];
+    pullNum = num =!= {} && With[{fl = Quiet[FactorList[Fxy, Extension -> Join[tragerConstantsOf[{Fxy}], tragerConstantsOf[num]]]]},
+      ListQ[fl] && Count[fl, {fac_, _} /; !FreeQ[fac, y]] > 1];
+    With[{cs = Join[sym, If[pullNum, num, {}]]},
+      If[cs === {}, {1, f}, {Times @@ cs, Times @@ Select[fs, !MemberQ[cs, #] &]}]]]];
 TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /;
     TrueQ[tragerOption["CurveConstantFactor"]] && tragerParams === {} && PolynomialQ[Fxy, {x, y}] &&
-    curveConstantFactor[f, x, y][[1]] =!= 1 :=
-  With[{cg = curveConstantFactor[f, x, y]},
+    curveConstantFactor[f, x, y, Fxy][[1]] =!= 1 :=
+  With[{cg = curveConstantFactor[f, x, y, Fxy]},
     With[{r = TragerIntegrateCurve[cg[[2]], {Fxy, y}, x, method]}, If[ListQ[r], r, cg[[1]] r]]];
 
 (* symbolic parameters in the curve or the integrand (adversarial review C09:

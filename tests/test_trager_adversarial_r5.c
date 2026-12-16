@@ -67,6 +67,15 @@ static void test_b(void) {
     TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[1/y, {y^2 - Expand[(x - (Sqrt[2] + Sqrt[3]))^2 (x^3 + 1)], y}, x], {\"not elementary\", _}]");
 }
 
+/* R5-A03: a Root constant in the equation (its component constants are
+ * radicals of the Root); R5-A04: a numeric factor the curve does not carry,
+ * pulled out before the constants are declared. */
+static void test_a34(void) {
+    TR_TRUE("r5Curve[x^2/y, y^4 - Root[#^3 - # - 1 &, 1] (x^3 + 1)^2]");
+    TR_TRUE("r5Curve[1/(x y), y^4 - Root[#^3 - # - 1 &, 1] (x^3 + 1)^2]");
+    TR_TRUE("r5Curve[18^(1/4) x^2/y, y^4 - 3 Sqrt[2] (x^3 + 1)^2]");
+}
+
 #define R5_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -79,6 +88,7 @@ int main(int argc, char** argv) {
     R5_GROUP("a", test_a);
     R5_GROUP("c", test_c);
     R5_GROUP("b", test_b);
+    R5_GROUP("a34", test_a34);
     printf("trager_adversarial_r5 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;
 }
