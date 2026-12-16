@@ -301,7 +301,8 @@ generalModPData[ctx_Association, p_Integer] := Module[
          rc[Fp, Together[-(rexpr /. {z -> fr["b"] + 1/u, Y -> V/u^fr["k"]})/u^2]]];
        el = elementFromExpr[Fp, Bp, ru, V];
        dens = Denominator[rc[Fp, #]] & /@ el;
-       Dnp = kMonic[Fp, gfMod[PolynomialLCM[Sequence @@ Join[{1}, dens], Modulus -> p], p], u];
+       (* kLCM, the field layer's lcm mod p (pairwise, constants dropped) *)
+       Dnp = kMonic[Fp, kLCM[Fp, dens, u], u];
        Gp = kc[Fp, rc[Fp, # Dnp]] & /@ el;
        True, gfNonIntegral]] =!= True, Return[gmNone["B"], Module]];
   If[!AllTrue[Gp, PolynomialQ[#, u] &], throwInternal["generalModPRemainderNotPolynomial", <|"p" -> p|>]];
@@ -609,7 +610,12 @@ generalGoodPrimesScan[ctx_Association, k_Integer, p0_Integer] := Module[
       Which[
         (* a derived condition: implied outside the bad set (Theorem G) *)
         MemberQ[{"genus", "split", "degrees"}, why] || (why === "frame" && splitOK),
-          If[generalCurveGoodQ[ctx, p] && !generalDeadlineQ[],
+          (* over a constant field the bad set of Theorem G is not complete:
+             a coefficient whose algebraic denominator vanishes at the chosen
+             prime (1/(c0 + c1 Sqrt[2]) at Sqrt[2] = 3 mod 7, R3-D05) is not
+             among its integers, so a failure there is a bad prime, skipped;
+             the internal error stays for records over Q *)
+          If[generalCurveGoodQ[ctx, p] && !generalDeadlineQ[] && tragerAlgConstants === {} && !TrueQ[tragerConstantI],
             throwInternal["generalGoodPrimeBound", <|"p" -> p, "why" -> why, "P0" -> generalCurveBound[ctx]["P0"]|>]],
         (* no inert fibre where only inert frames are allowed; no class
            number in range under the former-scope options: outside Theorem S *)

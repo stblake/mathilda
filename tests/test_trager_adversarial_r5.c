@@ -54,6 +54,19 @@ static void test_c(void) {
             "  {{1}, {1}, {1}}, {{1}, {1}, {1}}, 0}, 41, 60]] =!= List");
 }
 
+/* R5-B01/B02/B03: rc over GF(p) cancelled before mapping the constants and
+ * left a fraction with an unmapped Sqrt[2] or I unevaluated; a denominator p
+ * divides was read as generalModPRemainderNotPolynomial (or a reduction of
+ * the wrong degree, generalGoodPrimeBound) instead of a bad prime. */
+static void test_b(void) {
+    TR_TRUE("With[{F = y^2 - Expand[(x - I)^2 (x^3 + 1)]},"
+            " r5Curve[(1/3) r5dl[y/(x - I) - 1, F] + Together[D[y/(x - I)^2, x] - D[y/(x - I)^2, y] D[F, x]/D[F, y]], F]]");
+    TR_TRUE("With[{a = (-1 + Sqrt[-3])/2}, With[{F = y^2 - Expand[(x - a)^2 (x^3 + 1)]},"
+            " r5Curve[(1/3) r5dl[y/(x - a) - 1, F] + Together[D[y/(x - a)^2, x] - D[y/(x - a)^2, y] D[F, x]/D[F, y]], F]]]");
+    TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[1/y, {y^2 - Expand[(x - Sqrt[2])^2 (x^17 + 3)], y}, x], {\"not elementary\", _}]");
+    TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[1/y, {y^2 - Expand[(x - (Sqrt[2] + Sqrt[3]))^2 (x^3 + 1)], y}, x], {\"not elementary\", _}]");
+}
+
 #define R5_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -65,6 +78,7 @@ int main(int argc, char** argv) {
     R5_GROUP("d01", test_d01);
     R5_GROUP("a", test_a);
     R5_GROUP("c", test_c);
+    R5_GROUP("b", test_b);
     printf("trager_adversarial_r5 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;
 }

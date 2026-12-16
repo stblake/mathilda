@@ -639,9 +639,28 @@ rc[F_Association, e_] := Switch[F["Type"],
      needs Sqrt[2]^2 = 2, and a "zero" left as an uncombined sum read as
      non-zero (Hermite stopped early: a false pole at infinity, G-nf-4) *)
   "Q", tragerTogether[e],
-  "GF", Module[{t = Together[e, Modulus -> F["p"]], num, den},
-    num = gfMod[Numerator[t], F["p"]]; den = gfMod[Denominator[t], F["p"]];
-    If[num === 0, 0, rcGFMonic[num, den, F["p"]]]],
+  "GF", Module[{t, num, den, p = F["p"]},
+    (* with algebraic constants (Sqrt[2], I) the constants are mapped FIRST,
+       numerator and denominator apart, and only then is the fraction
+       cancelled mod p.  Cancelling first (Together with Modulus, the constant
+       still a symbol) and mapping after is not a ring homomorphism when a
+       cancelled factor vanishes under the map: the reduction came out wrong
+       (R5-B01/B02) or left an unevaluated Together that read as a fraction
+       (R5-B03, generalModPRemainderNotPolynomial).  A mapped denominator that
+       vanishes or drops degree, or a fraction that still does not evaluate,
+       is data not p-integral at this prime: a bad prime where the caller skips
+       such primes (gfNonIntegralSkip) *)
+    If[FreeQ[e, (_Power | _Root)?tragerConstAtomQ | _Complex],
+      t = Together[e, Modulus -> p],
+      Module[{t0 = Together[e], dq, dp, vars},
+        dq = Denominator[t0]; dp = gfMod[dq, p];
+        vars = Variables[dq /. ((_Power | _Root)?tragerConstAtomQ | _Complex) -> 1];
+        t = If[dp === 0 || AnyTrue[vars, Exponent[dp, #] =!= Exponent[dq, #] &], None,
+          Together[gfMod[Numerator[t0], p]/dp, Modulus -> p]];
+        If[t === None, If[TrueQ[gfNonIntegralSkip], Throw[p, gfNonIntegral]]; t = Together[e, Modulus -> p]]]];
+    If[Head[t] === Together && TrueQ[gfNonIntegralSkip], Throw[p, gfNonIntegral]];
+    num = gfMod[Numerator[t], p]; den = gfMod[Denominator[t], p];
+    If[num === 0, 0, rcGFMonic[num, den, p]]],
   "NF", rcNF[F, e],
   "GFq", rcGFq[F, e],
   "Fn", rcFn[F, e]];

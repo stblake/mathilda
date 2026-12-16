@@ -202,7 +202,7 @@ generalTraceCertificate[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol] 
      does not take) is no verdict, never an error: only a certificate leaves *)
   Do[If[!consts,
       generalTraceCertificateAt[B, r, Dn, G, nrm, R, Z, q, qs, disc],
-      With[{res = catchTrager[generalTraceCertificateAt[B, r, Dn, G, nrm, R, Z, q, qs, disc]]},
+      With[{res = catchTrager[Quiet[generalTraceCertificateAt[B, r, Dn, G, nrm, R, Z, q, qs, disc]]]},
         If[tragerFailQ[res] && res[[1]] === "NonElementary", Throw[res, "TragerFail"]]]],
     {q, qs}]];
 
@@ -299,6 +299,10 @@ generalTraceCertificateAt[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol
     True,
       K = fieldNF[t, q /. Z -> t, None]; gamma = t;
       facs = kMonic[K, #, Z] & /@ (Join @@ (factorOverField[K, #, Z] & /@ qs))];
+  (* a factor that is no polynomial in Z (a 1/0 from a constant the field
+     layer does not map: R5-B04, D03 leaked Power::infy and Do::iterb from
+     residueFactorIdeal) gives no verdict, as every failure here does *)
+  If[!AllTrue[facs, PolynomialQ[#, Z] && FreeQ[#, ComplexInfinity | Indeterminate | DirectedInfinity] &], Return[Null, Module]];
   BK = generalRecordIn[K, B];
   lams = Table[
     Table[With[{d = Exponent[f, Z]}, kTrace[K, gamma^j (-Coefficient[f, Z, d - 1])]/(n d)], {f, facs}],

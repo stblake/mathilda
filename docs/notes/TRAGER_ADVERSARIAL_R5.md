@@ -87,13 +87,26 @@ The guard sampled the fixed points 37/17, −5/7 and 11/3. An integrand with a p
 #### R5-B01. `generalGoodPrimeBound` ("degrees") over Q(i, √3)
 On F = y^2 − (x − a)^2 (x^3+1) with a = (−1 + √−3)/2, the elementary integrand f = (1/3) dlog(y/(x−a) − 1) + dv(y/(x−a)^2) fails in about 1 s. With a = √−3, √3, 2^(1/3), √2 or 2 it answers. The record's field is Q(i, √3), with θ = i + √3.
 
-The reviewer checked the squarefree part of `generalCurveBound`: it is correct. So a reduced residue divisor changes degree at a prime that Theorem G counts as good. This is the same symptom as the `Root` path of R5-D01. **Open.**
+The reviewer checked the squarefree part of `generalCurveBound`: it is correct. So a reduced residue divisor changes degree at a prime that Theorem G counts as good. This is the same symptom as the `Root` path of R5-D01.
+
+**Status: fixed (v0.7300), with B02/B03 below.** The cause was `rc` over GF(p) in Field.m. It cancelled with `Together[e, Modulus -> p]` while the constant was still a symbol, and only then mapped it. That is not a ring homomorphism when a cancelled factor vanishes under the map, so some reductions came out wrong.
 
 #### R5-B02 / B03. `generalModPRemainderNotPolynomial`
 - B02: the elementary f = (1/3) dlog(y/(x−I) − 1) + dv(y/(x−I)^2) on y^2 − (x − I)^2 (x^3+1).
 - B03: 1/y on y^2 − (x − (√2+√3))^2 (x^3+1); x/F_y on y^3 + y^2 + (x − I)^2 (x^3+1); 1/y on y^2 − (x − √2)^2 (x^17+3).
 
-Each fails in 0.1–2.4 s, while the Q analogues are decided. The site is the frame reduction of r at p in `generalModPData` (TorsionGeneral.m, around lines 289–307). This is not the `kLCM` class: the field there is the prime field. **Open.**
+Each fails in 0.1–2.4 s, while the Q analogues are decided. The site is the frame reduction of r at p in `generalModPData` (TorsionGeneral.m, around lines 289–307). This is not the `kLCM` class: the field there is the prime field.
+
+**Status: fixed (v0.7300).** Three changes:
+- **`rc` over GF(p)** maps the algebraic constants first, numerator and denominator apart, and only then cancels mod p. Two cases are non-integral data, a bad prime where the caller skips such primes (`gfNonIntegralSkip`): a mapped denominator that vanishes or drops degree, and a fraction that still does not evaluate. At p = 7 on y^2 − (x − √2)^2 (x^17 + 3), the frame's denominator (7 + 7u)^2 had been read as `generalModPRemainderNotPolynomial`.
+- **The frame's lcm** uses `kLCM`.
+- **`generalGoodPrimeBound`** is no longer an internal error over a constant field. A derived condition failing at a prime that `generalCurveGoodQ` calls good is now skipped there, because Theorem G's bad set is not complete with constants: an algebraic denominator vanishing at the chosen prime is not among its integers. R3-D05's p = 7 is that case. The old code skipped it only by accident. The internal error stays for records over Q.
+
+The reproducers now give:
+- B01 and B02: verified answers in about 1 s.
+- B03: certified non-elementary in 0.9–3 s.
+
+Test group b.
 
 #### R5-A03 / A04. `GeneralConstantFieldNotFound` (also in v0.7295)
 - A03: a `Root` object as the equation's constant, x^2/y on y^4 − Root[#^3 − # − 1 &, 1] (x^3+1)^2.
@@ -104,7 +117,9 @@ Each fails in 0.1–2.4 s, while the Q analogues are decided. The site is the fr
 #### R5-B04 / D03. Leaked `Power::infy`, `Infinity::indet` and `Do::iterb` from the trace certificate over constants
 On y^3 + y^2 + (x−1)^2 (x−I)^2 (x+2) and similar curves, `residueFactorIdeal` (GeneralPipeline.m) is reached with a symbolic degree, because f contains 1/0 from `generalTraceCertificate` over constants. Setting `GeneralTraceConstants -> False` removes the messages, but the hang remains (`Root::conv`).
 
-The Q(i) node witness with x^3 + 1 (D03) was decided only after 525 s, at primes 257 and 269. **Open.**
+The Q(i) node witness with x^3 + 1 (D03) was decided only after 525 s, at primes 257 and 269.
+
+**Status: messages fixed (v0.7300); the hangs remain open (cost).** Over constants, `generalTraceCertificateAt` now runs under `Quiet`, and it gives no verdict when a factor is not a polynomial in Z. That branch already turned every failure into no verdict.
 
 #### R5-B05 / B06 / D02 / D04 / D05. Hangs over number fields where the Q analogue is decided
 - B05: elementary integrands with one or two logs on non-superelliptic curves over K. Over 300 s, against 0.06–0.23 s for the Q analogues.
