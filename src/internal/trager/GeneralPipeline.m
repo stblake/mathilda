@@ -414,11 +414,29 @@ residueFromNorm[B_Association, nrm_, Dn_, Z_Symbol] /; tragerParams =!= {} && !K
   sf = Expand[sf/Z^k];
   If[Exponent[sf, Z] <= 0, Return[1, Module]];
   tragerMonic[sf, Z]];
+tragerOption["ResidueByInterpolation"] = True;
+residueResultantInterpolate::usage = "residueResultantInterpolate[K, nrm, Dn, x, Z] is Res_x(nrm, Dn) over the number field K = Q[t]/(mu) (nrm in K[x, Z], Dn in K[x], written in t), by evaluation at Z = z0 and interpolation: S(Z) has degree at most deg_Z(nrm) deg_x(Dn), so that many points plus one where nrm keeps its x-degree (the resultant then specialises) give S, interpolated coefficientwise in the power basis of t over Q. One trivariate resultant in x, Z and t, reduced mod mu only afterwards, took 29 s on a Q(i) record whose 49 univariate-in-x resultants take 4.5 s (R5-B05).";
+residueResultantInterpolate::usage = "residueResultantInterpolate[K, nrm, Dn, x, Z] is Res_x(nrm, Dn) over the number field K, as a polynomial in Z, by interpolation: its Z-degree is at most deg_Z(nrm) deg_x(Dn), so it is read at that many plus one integers z0 (where the x-leading coefficient of nrm does not vanish), each value a resultant over K of polynomials in x alone, and interpolated coordinatewise in the generator t. The bivariate resultant over Q(Sqrt[2]) cost 29.5 s on R5-B05, the interpolation 5.4 s.";
+residueResultantInterpolate[K_Association, nrm_, Dn_, x_Symbol, Z_Symbol] := Module[
+  {t = K["t"], dmu = Exponent[K["mu"], K["t"]], D = Exponent[nrm, Z] Exponent[Dn, x], dx = Exponent[nrm, x], lcx, nodes = {}, z0 = 0, vals, cols},
+  lcx = Coefficient[nrm, x, dx];
+  While[Length[nodes] < D + 1,
+    If[kc[K, lcx /. Z -> z0] =!= 0, AppendTo[nodes, z0]];
+    z0 = If[z0 <= 0, 1 - z0, -z0]];
+  vals = kc[K, Resultant[kc[K, nrm /. Z -> #], Dn, x]] & /@ nodes;
+  (* coefficientwise in t: each coordinate is a rational polynomial in Z *)
+  cols = Table[InterpolatingPolynomial[Transpose[{nodes, Coefficient[#, t, j] & /@ vals}], Z], {j, 0, dmu - 1}];
+  kc[K, Expand[Sum[cols[[j + 1]] t^j, {j, 0, dmu - 1}]]]];
+
 residueFromNorm[B_Association, nrm_, Dn_, Z_Symbol] := Module[{x = B["x"], S, k, sf},
-  (* over Q(constants) the resultant in the number field (generalNFBase) *)
+  (* over Q(constants) the resultant in the number field (generalNFBase), by
+     interpolation in Z: each value a resultant over K of polynomials in x
+     alone (29.5 s -> 5.4 s on R5-B05) *)
   S = If[KeyExistsQ[B, "NF"],
     generalNFBack[B, generalNFRun[B, Function[{K0, Bn},
-      kc[K0, Resultant[kc[K0, nrm], kc[K0, Dn], x]]]]],
+      If[TrueQ[tragerOption["ResidueByInterpolation"]],
+        residueResultantInterpolate[K0, kc[K0, nrm], kc[K0, Dn], x, Z],
+        kc[K0, Resultant[kc[K0, nrm], kc[K0, Dn], x]]]]]],
     Expand[Resultant[nrm, Dn, x]]];
   If[S === 0, throwInternal["generalResidueResultantZero"]];
   k = Exponent[S, Z, Min];
@@ -1378,7 +1396,7 @@ tragerOption["GenericComponentsFirstBudget"] = 5;   (* its short first try on cu
 genericComponentAnswer::usage = "genericComponentAnswer[f, Fxy, y, x, method, cf] integrates f(x, y) dx on a curve Fxy over K (Q or Q(own constants)) that splits over K0 = K(c) into components of degree >= 2 in y (cf from generalConstantField), once over Q(s): a primitive element theta of K0 over Q becomes the parameter s, the general engine integrates on F1(x, y, s), and s -> thetaFn(x, y), a function constant on the curve with the value theta_k on the k-th component (see the comment above for the proof). Returns the antiderivative (recorded in curveAnswerProved), or None when a step does not apply: no primitive element found, a constant left over Q(s), no generic answer (a generic NonElementary is not a certificate here), a denominator vanishing at a conjugate, a RootSum of degree >= 3 in its root over Q(s), or a failed check.";
 genericComponentAnswer[f_, Fxy_, y_Symbol, x_Symbol, method_String, cf_Association] := Module[
   {c = cf["c"], gm = cf["gamma"], F1 = cf["F1"], s = Unique["Trager`Private`gc"], own, dK, d, Dg, j, th, thFn, mu, atoms,
-   reps, toS, F1s, fs, A, yp, dens, Zz = Unique["Trager`Private`gz"], rsq, ok, out, x0s, pts},
+   reps, toS, toSc, atomS, F1m, F1s, fs, A, yp, dens, Zz = Unique["Trager`Private`gz"], rsq, ok, out, x0s, pts},
   If[!TrueQ[tragerOption["GenericComponents"]], Return[None, Module]];
   (* the curve's own constants (K) and the degrees: [K0 : Q] = d [K : Q] *)
   own = DeleteDuplicates[Join[Cases[{Fxy}, (_Power | _Root)?tragerConstAtomQ, Infinity],
@@ -1405,17 +1423,38 @@ genericComponentAnswer[f_, Fxy_, y_Symbol, x_Symbol, method_String, cf_Associati
   (* every constant atom of F1 and f as a polynomial in s (theta -> s) *)
   (* every algebraic number atom, nested ones too ((12 Sqrt[2])^(3/2) in F1):
      the replacement below is top-down, so the outermost atom is rewritten *)
-  atoms = DeleteDuplicates[Join[Cases[{F1, f, c}, Power[_?NumericQ, _Rational] | _Root, Infinity],
-    If[FreeQ[{F1, f, c}, _Complex], {}, {I}]]];
+  (* the atoms of the integrand (over K, so in Q(theta)); the component F1
+     is mapped coefficient by coefficient after making it monic in y: its
+     coefficients lie in K0 = Q(theta) though FactorList may spell them with
+     atoms outside it (-3 I + 3^(3/4) y^2 for c = I 3^(1/4): neither I nor
+     3^(3/4) is in Q(c), their ratio is -- R5-D02) *)
+  atoms = DeleteDuplicates[Join[Cases[{f}, Power[_?NumericQ, _Rational] | _Root, Infinity],
+    If[FreeQ[{f}, _Complex], {}, {I}]]];
   reps = Quiet[(# -> With[{an = ToNumberField[#, th]},
       If[Head[an] === AlgebraicNumber && Length[an[[2]]] === Dg, an[[2]] . (s^Range[0, Dg - 1]), $Failed]]) & /@ atoms];
   If[!FreeQ[reps, $Failed], Return[None, Module]];
+  (* a coefficient atom by atom when each atom is in Q(theta) (Root[..]^(5/2)
+     and Sqrt[Root[..]] map, their sum may not as one ToNumberField), else
+     whole (-3 I / 3^(3/4): neither atom is in Q(theta), the ratio is) *)
+  atomS = Function[a, With[{an = Quiet[ToNumberField[a, th]]},
+    If[Head[an] === AlgebraicNumber && Length[an[[2]]] === Dg, an[[2]] . (s^Range[0, Dg - 1]), $Failed]]];
+  toSc[cf0_] := Which[cf0 === 0, 0, rationalNumberQ[cf0], cf0,
+    True, Module[{ats = DeleteDuplicates[Join[Cases[{cf0}, Power[_?NumericQ, _Rational] | _Root, Infinity],
+        If[FreeQ[cf0, _Complex], {}, {I}]]], rp},
+      rp = (# -> atomS[#]) & /@ ats;
+      If[FreeQ[rp, $Failed],
+        With[{iS = Lookup[rp, I, None]},
+          Together[(cf0 /. rp) /. {Complex[a_, b_] :> If[iS === None, $Failed, a + b iS]}]],
+        atomS[cf0]]]];
+  F1m = With[{lc = Coefficient[F1, y, Exponent[F1, y]]}, Expand[F1/lc]];
   (* the atoms first ((4 I)^(3/2) whole), then a Gaussian number a + b I left
      outside them, written with I's polynomial in s *)
   toS[e_] := With[{iS = Lookup[reps, I, None]},
     Together[(e /. reps) /. {Complex[a_, b_] :> If[iS === None, $Failed, a + b iS]}]];
-  F1s = Expand[Numerator[Together[toS[F1]]]];
-  F1s = Expand[PolynomialRemainder[F1s, mu, s]];
+  F1s = With[{cl = CoefficientList[F1m, {x, y}]},
+    Expand[Sum[toSc[cl[[i, k]]] x^(i - 1) y^(k - 1), {i, Length[cl]}, {k, Length[cl[[i]]]}]]];
+  If[!FreeQ[F1s, $Failed], Return[None, Module]];
+  F1s = Expand[Numerator[Together[PolynomialRemainder[F1s, mu, s]]]];
   fs = toS[f];
   fs = Together[PolynomialRemainder[Expand[Numerator[fs]], mu, s]/PolynomialRemainder[Expand[Denominator[fs]], mu, s]];
   If[!FreeQ[{F1s, fs}, $Failed | _Complex | Power[_, _Rational] | _Root | _AlgebraicNumber] ||

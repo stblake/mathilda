@@ -295,7 +295,11 @@ binomialRootRadical[c_Root] := Module[{w = Unique["Trager`Private`rw"], pol, n, 
 binomialRootRadical[_] := None;
 
 fieldConstRep::usage = "fieldConstRep[F, c] is the radical constant c (a power of a rational with a rational exponent) as a polynomial in the generator t of the absolute number field F (\"consts\" key: rules recorded by residueField, else computed by ToNumberField against the field's theta). A constant not in F is an Unimplemented decline, never a wrong reduction.";
-fieldConstRep[F_Association, c_] := Module[{hit = Replace[c, F["consts"]], nf},
+fieldConstRep[F_Association, c_] := Module[{hit = Replace[c, Lookup[F, "consts", {}]], nf},
+  (* I through the field's own image of it (a field built under Q(i) with no
+     radical constant has no "consts" at all: Replace[I, Missing[...]] made
+     relativeStructure singular, R5-B04) *)
+  If[c === I && KeyExistsQ[F, "I"], Return[F["I"], Module]];
   (* a Root generator (general constant field) has no Power head but is no
      rational either: it is expressed below like a nested radical *)
   If[hit =!= c || (FreeQ[hit, Power] && FreeQ[hit, Root]), Return[hit]];

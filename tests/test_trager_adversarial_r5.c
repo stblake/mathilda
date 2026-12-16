@@ -76,6 +76,26 @@ static void test_a34(void) {
     TR_TRUE("r5Curve[18^(1/4) x^2/y, y^4 - 3 Sqrt[2] (x^3 + 1)^2]");
 }
 
+/* R5-B04/B05/B06/D03: residue fields under Q(i) with no radical constant.
+ * fieldOfRoot returned the relative Q[t]/(q) for a Gaussian q, and
+ * fieldConstRep read the absent "consts" (Replace[I, Missing[...]]): the trace
+ * certificate saw 0/0 functionals and the Q-basis over the splitting field
+ * hung (>180 s; now ~1 s).  The rational residue under Q(i) is no longer
+ * read over Q (B05a, >300 s -> 6 s). */
+static void test_qi(void) {
+    TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[1/((x - 3) y), {y^3 + y^2 + Expand[(x - 1)^2 (x - I)^2 (x + 2)], y}, x], {\"not elementary\", _}]");
+    TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[1/((x - 2) y), {y^3 + y^2 + Expand[(x^2 + 1) (x - I) (x^3 + 1)], y}, x], {\"not elementary\", _}]");
+    TR_TRUE("With[{F = y^3 + y^2 + Expand[(x - I)^2 (x^3 + 1)]}, r5Curve[r5dl[x + y, F] + r5dl[y - x, F], F]]");
+}
+
+/* R5-D02: the component -3 I - 3 I x^3 + 3^(3/4) y^2 of y^4 + Sqrt[3] (x^3 + 1)^2
+ * is over K0 = Q(I 3^(1/4)) though neither I nor 3^(3/4) is: the Q(s) route
+ * maps its monic coefficients whole (and not c's atoms).  >180 s -> <1 s. */
+static void test_d02(void) {
+    TR_TRUE("r5Curve[1/(x y), y^4 + Sqrt[3] (x^3 + 1)^2]");
+    TR_TRUE("With[{P1 = y^4 - 3 Sqrt[2] (x^3 + 1)^2}, r5Curve[1/(x y) + r5dl[x + y, P1], P1]]");
+}
+
 #define R5_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -89,6 +109,8 @@ int main(int argc, char** argv) {
     R5_GROUP("c", test_c);
     R5_GROUP("b", test_b);
     R5_GROUP("a34", test_a34);
+    R5_GROUP("qi", test_qi);
+    R5_GROUP("d02", test_d02);
     printf("trager_adversarial_r5 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;
 }

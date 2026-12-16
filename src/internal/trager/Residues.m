@@ -250,7 +250,11 @@ residueField[R_, Z_Symbol, t_Symbol] := Module[{fac, lin, nonlin, rts, nf, gen, 
      logarithmic part" a FALSE certificate for the elementary
      D[Log[Sqrt[x^4 + 1] + Root[3 + #^4 &, 4] x^2], x].  The field is K0 then
      (residueFieldTowerK0, below); tragerOption["GeneralConstantsAbsoluteRoot"] *)
-  If[nonlin === {} && !(TrueQ[tragerConstantI] && !FreeQ[lin, _Complex]) &&
+  (* under Q(i) the field is K0 = Q(i) even for residues free of I: the
+     divisors' data (G, Dn) carry I, and over the field Q they ran in package
+     arithmetic with I an opaque atom (R5-B05: an elementary integrand over
+     Q(i) past 300 s in its first basis divisor, 0.03 s over Q) *)
+  If[nonlin === {} && !TrueQ[tragerConstantI] &&
      !(tragerAlgConstants =!= {} && !FreeQ[lin, (_Power | _Root)?tragerConstAtomQ]) &&
      !(TrueQ[tragerGeneralConstants] && TrueQ[tragerOption["GeneralConstantsAbsoluteRoot"]]),
     Return[<|"F" -> fieldQ[], "roots" -> (Z /. Solve[# == 0, Z][[1]] & /@ lin)|>]];
@@ -408,7 +412,13 @@ fieldOfRoot[q_, Z_Symbol, t_Symbol] := Module[{r1, gens, nf, gen, mu, F1, nc, ni
      1/((x - Root[#^3 - 2 &, 2]) Sqrt[x^3 + 1]) is over Q while its divisor's
      places carry the Root: internal jacReduceNegativeDegree).
      tragerOption["GeneralConstantsAbsoluteRoot"] -> False restores it *)
-  If[tragerAlgConstants === {} || FreeQ[q, (_Power | _Root)?tragerConstAtomQ] && !TrueQ[tragerAbsoluteFields] &&
+  (* the relative field Q[t]/(q) only when q is over Q: under Q(i) a q with
+     Gaussian coefficients gives no field over Q and no image of I -- the
+     trace certificate over Q(i) read 0/0 functionals and degree-0 divisors
+     (internal generalTraceDivisorDegree, then the Q-basis over the
+     splitting field hung: R5-B04/B06/D03) *)
+  If[(tragerAlgConstants === {} && !(TrueQ[tragerAbsoluteFields] && (TrueQ[tragerConstantI] || !FreeQ[q, _Complex]))) ||
+     FreeQ[q, (_Power | _Root)?tragerConstAtomQ] && !TrueQ[tragerAbsoluteFields] &&
        !(TrueQ[tragerGeneralConstants] && TrueQ[tragerOption["GeneralConstantsAbsoluteRoot"]]),
     Return[<|"F" -> extField[t, q /. Z -> t], "gamma" -> t|>]];
   (* the absolute field's generator is never the root symbol Z itself: the

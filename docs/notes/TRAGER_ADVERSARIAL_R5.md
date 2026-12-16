@@ -126,6 +126,8 @@ The Q(i) node witness with x^3 + 1 (D03) was decided only after 525 s, at primes
 
 **Status: messages fixed (v0.7300); the hangs remain open (cost).** Over constants, `generalTraceCertificateAt` now runs under `Quiet`, and it gives no verdict when a factor is not a polynomial in Z. That branch already turned every failure into no verdict.
 
+**Hangs fixed (v0.7302).** The cause was the residue field under Q(i). With i the only constant, `fieldOfRoot` (Residues.m) returned the relative field Q[t]/(q) for a residue polynomial q with Gaussian coefficients. That ring is no field over Q, and it carries no image of i. `fieldConstRep` (Field.m) then read the field's absent `"consts"` key as `Replace[I, Missing[...]]`. The trace certificate saw 0/0 functionals and degree-0 divisors (internal `generalTraceDivisorDegree`), and the Q-basis construction over the splitting field hung. Under Q(i) the absolute field is now built (ToNumberField of the root with I), and `fieldConstRep` maps I through the field's `"I"` image. B04 is now decided NonElementary in 0.9 s (orders mod 53 and 61 disagree), D03 in 1.0 s, and B06 in 10 s. Test group qi.
+
 #### R5-B05 / B06 / D02 / D04 / D05. Hangs over number fields where the Q analogue is decided
 - B05: elementary integrands with one or two logs on non-superelliptic curves over K. Over 300 s, against 0.06–0.23 s for the Q analogues.
 - B06: 1/((x−3) y) on y^4 + y^3 + (x−I)^2 (x^3+1). Over 300 s, against 1.7 s for Q.
@@ -133,7 +135,12 @@ The Q(i) node witness with x^3 + 1 (D03) was decided only after 525 s, at primes
 - D04: dlog(x + y) on the kLCM-route curves. 110 s to over 200 s.
 - D05: 1/(x y) + dlog(x + y) on y^4 − 3√2 (x^3+1)^2. Over 200 s in both versions.
 
-**Open; recorded as cost** (the W6 class of R4).
+**Status (v0.7302): B05 over Q(i), B06, D02 and D05 fixed; B05 over Q(2^(1/3)) much faster; D04 and B05 over Q(√2) open (cost).**
+- **B05 over Q(i)** (dlog(x+y) + dlog(y−x) on y^3 + y^2 + (x−I)^2 (x^3+1)): `residueField` (Residues.m) read a rational residue under Q(i) over Q, so its field was K0 = Q(i) without the residue structure. That shortcut now needs the absence of Q(i). Over 300 s → 6.4 s, verified.
+- **Residue polynomial over K by interpolation.** `residueFromNorm` now computes Res_x(nrm, Dn) over a number field as values at deg_Z(nrm) deg_x(Dn) + 1 integers, each a resultant in x alone, interpolated coordinatewise in the generator (`residueResultantInterpolate`, switch `ResidueByInterpolation`). On B05's data: 29.5 s → 5.4 s, equal to the direct resultant. B05 over Q(2^(1/3)) went from over 180 s to 120 s, verified. A characteristic polynomial of multiplication by h on O/Dn O was tried and dropped (41 s on the same data).
+- **D02**: the component −3I − 3I x^3 + 3^(3/4) y^2 of y^4 + √3 (x^3+1)^2 is over K0 = Q(I 3^(1/4)), although neither I nor 3^(3/4) is in K0; their ratio is. `genericComponentAnswer` mapped the component atom by atom (and split c itself into atoms), so it declined, and the direct route ground. It now makes the component monic in y and maps each coefficient atom by atom when every atom lies in Q(θ), else whole. Over 200 s → 0.8 s, verified. D05 (1/(x y) + dlog(x+y) on y^4 − 3√2 (x^3+1)^2) goes the same way: over 200 s → 58 s, verified. Test group d02. (A first version mapped every coefficient whole. That made A03's 1/(x y) on y^4 − Root[...] (x^3+1)^2 decline: its Root^(5/2) + Sqrt[Root] coefficients map only atom by atom. The unit tier caught it.)
+- **D04** (dlog(x+y) on y^3 + y^2 + (x^2−2)(x−√2)(x^6+1)) stays in the residue stage: the resultant over Q(√2) of a norm of x-degree about 70 against Dn ran past 10 minutes by both methods. **Open (cost).**
+- **B05 over Q(√2)**: past 180 s. **Open (cost).**
 
 #### R5-D06. Switching off `GenericComponents` turns old failures into hangs
 v0.7295's internal failures at 78–123 s now run past 200 s with the switch off. The direct route's answer goes to the conjugate interpolation, which is slow on those curves. **Recorded.**
