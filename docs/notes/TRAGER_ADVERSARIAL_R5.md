@@ -1,0 +1,182 @@
+# Trager integrator: adversarial review, round 5 (findings R5-A01 ... R5-D07)
+
+Reviewed at v0.7298 (main 74889a92f), 2026-12-16, macOS, on a shared machine with four reviewers running in parallel, so the times given are indicative. The round targeted the three routes added since R4:
+
+- **v0.7296** `genericComponentAnswer`: components integrated once over Q(s).
+- **v0.7297** `kLCM` modulo μ over number fields.
+- **v0.7298** Tuitman's algorithm over a number field: `TuitmanK.m`, `c["TuitmanLPolynomialData"]`, Theorem T′.
+
+Four reviewers, one area each:
+
+| reviewer | area | probes |
+|---|---|---|
+| A | `genericComponentAnswer`: curves that split over Q̄, with constants in the equation | ~170 (about 150 also with the route off) |
+| B | number-field records: singular points at irrational points | ~190 (219 runs) |
+| C | Tuitman over K: L-polynomials against place counts, the bad set, malformed data, valgrind | ~250 K-path calls |
+| D | integration and regression: radical spellings, comparison with v0.7295, session order, budgets | ~110 |
+
+Every probe ran as its own `./Mathilda -file` process under `timeout`. Answers were checked independently of PossibleZeroQ: |D[F, x] − f| at 3–14 complex points, at 40–60 digits, at **every root y0 of F(x0, y)**, because the substitution s → θ(x, y) is what could go wrong on a conjugate component. Elementarity was by construction (f = D[g] taken along the curve), so a NonElementary verdict on those inputs would be provably false. L-polynomials were checked against place counts of the reduction mod 𝔭. Raw probes and outputs are in the session scratchpad, `r5/{A,B,C,D}/`; they are not kept in the repo.
+
+Severity order: wrong answer > false certificate > crash, internal failure or hang > decline where decidable > discontinuity > bloat > perf.
+
+---
+
+## Verdict
+
+**No wrong antiderivative, no false NonElementary certificate and no wrong L-polynomial in about 720 probes.** Specifically:
+- All 81 answers from the Q(s) route verified on every component.
+- About 250 K-path L-polynomials agreed with place counts, coefficient by coefficient. That includes primes inside the bad set where the route nonetheless answered.
+- Every holomorphic-differential certificate was right.
+- Results did not depend on session order.
+- `TimeConstrained` and `MemoryConstrained` aborted cleanly around all three routes.
+
+**The completeness claim does not yet hold.**
+- **One regression** (R5-D01): a certificate that v0.7295 gave became an internal failure. Fixed in v0.7299.
+- **New internal failures** inside the class, over Q(i, √3) and Q(i): R5-B01, R5-B02, R5-B03.
+- **Hangs over number fields** where the Q analogue takes well under a second: R5-B04–B06 and R5-D02. Some of them leak `Power::infy`/`Do::iterb` from the trace certificate over constants (R5-B04, R5-D03).
+- **The Q(s) route itself:** it hung on integrands the direct route answers at once (R5-A01), and its guard rejected correct answers (R5-A02). Both fixed in v0.7299.
+
+---
+
+## Findings
+
+### Regression
+
+#### R5-D01. A certificate on y^4 − 3√2 (x^3+1)^2 became an internal failure
+`f = 1/((x−2) y) + dlog(x + y)` (the log-derivative taken along the curve) gave `{"failed", "internal: generalGoodPrimeBound"}` in v0.7298, with or without `GenericComponents`. v0.7295 gave "not elementary: the remainder minus the logarithmic part is a nonzero holomorphic differential".
+
+**Cause.** In v0.7296 `generalConstantField` made every general K0 generator a `Root` object. For this curve c = √(12√2)/2 is a real nested radical. As a `Root` it took another route, which met a reduced residue divisor of the wrong degree at p = 47 (`why -> "degrees"`), a prime that Theorem G counts as good.
+
+**Status: fixed (v0.7299).** The `Root` form is now used only for spellings the evaluator splits: a root of unity times a radical, or a complex radical. Test group d01.
+
+The `"degrees"` mismatch on the `Root` path is not explained. It is the same symptom as R5-B01 and stays open there.
+
+### Internal failure / hang inside the class
+
+#### R5-A01. The Q(s) route hung where the direct route answers at once
+The route ran first, with no budget, on every curve with constants of its own. On about ten elementary-by-construction integrands it ran past 120–300 s; with the route off they answered in 0.3–12 s. Examples:
+- dlog(y^2 + x) on y^4 − 3√2 (x^3+1)^2;
+- dv(x y) on (y^4 + x)^2 − √3 y^2;
+- dlog(y^2 + 1) on y^6 − √2 (x^2+1)^2.
+
+**Status: fixed (v0.7299).** The order is now:
+1. a 5 s first try of the Q(s) route (`GenericComponentsFirstBudget`);
+2. the direct route over K0, caught; a certificate there stands;
+3. the Q(s) route under a 30 s CPU budget (`GenericComponentsBudget`);
+4. the conjugate interpolation.
+
+dlog(y^2 + 1) on y^6 − √2 (x^2+1)^2 now takes 1.3 s, and dlog(y^2 + x) on y^4 − 3√2 (x^3+1)^2 takes 32 s (it hung before). The four D02 reproducers keep their times of under 1 s.
+
+#### R5-A02. The numeric guard rejected correct answers at a pole
+The guard sampled the fixed points 37/17, −5/7 and 11/3. An integrand with a pole there (1/(17x − 37)), or a singular fibre, failed a correct answer, and the older routes then hung.
+
+**Status: fixed (v0.7299).** The guard now chooses three points, out of ten, where the integrand, y′ and the curve are all regular.
+
+#### R5-C01. The record over K was memoised per curve, not per constant field
+`tuitmanKRecord` and `tuitmanKBadNorms` were keyed on the curve alone. Read under another constant field, the record's stale μ was Hensel-lifted from the new field's root, and the images were garbage. The kernel rejected them, so the result was a decline at good primes. It was also a latent false `generalFirstPrimeKernelK`.
+
+**Status: fixed (v0.7299).** The memo key now includes `tragerExtension[]`, and `tuitmanKHenselRoot` checks μ(ρ) ≡ 0 mod p. Test group c.
+
+#### R5-C02 / C03. Malformed data to `c["TuitmanLPolynomialData"]`
+- A zero or empty `del` or `gden` segfaulted (reading a coefficient of degree −1).
+- Unbounded kd/kg, or a huge N, ran away.
+- `TuitmanK.m` never supplies such data; only direct calls could.
+
+**Status: fixed (v0.7299).** The entry now rejects zero denominators, factors of degree < 1, kd and kg outside [0, 64], and N > 10^5. Test group c.
+
+#### R5-B01. `generalGoodPrimeBound` ("degrees") over Q(i, √3)
+On F = y^2 − (x − a)^2 (x^3+1) with a = (−1 + √−3)/2, the elementary integrand f = (1/3) dlog(y/(x−a) − 1) + dv(y/(x−a)^2) fails in about 1 s. With a = √−3, √3, 2^(1/3), √2 or 2 it answers. The record's field is Q(i, √3), with θ = i + √3.
+
+The reviewer checked the squarefree part of `generalCurveBound`: it is correct. So a reduced residue divisor changes degree at a prime that Theorem G counts as good. This is the same symptom as the `Root` path of R5-D01. **Open.**
+
+#### R5-B02 / B03. `generalModPRemainderNotPolynomial`
+- B02: the elementary f = (1/3) dlog(y/(x−I) − 1) + dv(y/(x−I)^2) on y^2 − (x − I)^2 (x^3+1).
+- B03: 1/y on y^2 − (x − (√2+√3))^2 (x^3+1); x/F_y on y^3 + y^2 + (x − I)^2 (x^3+1); 1/y on y^2 − (x − √2)^2 (x^17+3).
+
+Each fails in 0.1–2.4 s, while the Q analogues are decided. The site is the frame reduction of r at p in `generalModPData` (TorsionGeneral.m, around lines 289–307). This is not the `kLCM` class: the field there is the prime field. **Open.**
+
+#### R5-A03 / A04. `GeneralConstantFieldNotFound` (also in v0.7295)
+- A03: a `Root` object as the equation's constant, x^2/y on y^4 − Root[#^3 − # − 1 &, 1] (x^3+1)^2.
+- A04: an integrand that carries a K0 constant, 18^(1/4) x^2/y on y^4 − 3√2 (x^3+1)^2, which should give 2·18^(1/4)(x^3+1)/(3y).
+
+**Open.**
+
+#### R5-B04 / D03. Leaked `Power::infy`, `Infinity::indet` and `Do::iterb` from the trace certificate over constants
+On y^3 + y^2 + (x−1)^2 (x−I)^2 (x+2) and similar curves, `residueFactorIdeal` (GeneralPipeline.m) is reached with a symbolic degree, because f contains 1/0 from `generalTraceCertificate` over constants. Setting `GeneralTraceConstants -> False` removes the messages, but the hang remains (`Root::conv`).
+
+The Q(i) node witness with x^3 + 1 (D03) was decided only after 525 s, at primes 257 and 269. **Open.**
+
+#### R5-B05 / B06 / D02 / D04 / D05. Hangs over number fields where the Q analogue is decided
+- B05: elementary integrands with one or two logs on non-superelliptic curves over K. Over 300 s, against 0.06–0.23 s for the Q analogues.
+- B06: 1/((x−3) y) on y^4 + y^3 + (x−I)^2 (x^3+1). Over 300 s, against 1.7 s for Q.
+- D02: 1/(x y) on y^4 + √3 (x^3+1)^2, with c^2 = −√3. Over 200 s, also in v0.7295; with the sign flipped it takes 0.96 s.
+- D04: dlog(x + y) on the kLCM-route curves. 110 s to over 200 s.
+- D05: 1/(x y) + dlog(x + y) on y^4 − 3√2 (x^3+1)^2. Over 200 s in both versions.
+
+**Open; recorded as cost** (the W6 class of R4).
+
+#### R5-D06. Switching off `GenericComponents` turns old failures into hangs
+v0.7295's internal failures at 78–123 s now run past 200 s with the switch off. The direct route's answer goes to the conjugate interpolation, which is slow on those curves. **Recorded.**
+
+### Decline where decidable
+
+#### R5-A05. The Q(s) route never applied with two constants of the curve's own
+[K : Q] was read from the first constant, so √2 + √3 gave 2 instead of 4, and no primitive element was ever found.
+
+**Status: fixed (v0.7299).** [K : Q] is now read from the generator of `ToNumberField[own]`.
+
+### Bloat and cost
+
+#### R5-A07 / A08. Large and slow answers from the Q(s) route
+- When the route declines, it cost up to 52 s before the old route answered.
+- Its answers were 5–60× the old route's size. dv(x y) came out with 2267 leaves; Log[1+x^3] came out multiplied by a degree-9/3 rational function in √2 + γ.
+- The causes: j started at 1 with own constants, so θ = c + √2 rather than c; and logarithms and their coefficients were never reduced modulo c's polynomial.
+
+**Status: partly fixed (v0.7299).**
+- j = 0 is tried first.
+- Logands are reduced modulo mc.
+- Log coefficients and rational terms with c in the denominator are inverted modulo mc by the extended gcd.
+
+dv(x y) now returns x y, and dlog(y^2 − (x^3+1)) returns −Log[1/(1 + x^3)] (10 leaves, from 264).
+
+#### R5-B07. Number-field curves are 500–2500× slower than their Q analogues
+This covers non-superelliptic curves over K with one or two logs: 30–250 s, against 0.07–0.14 s. **Open (cost).**
+
+#### R5-D07. `y^3/(x (x^3+1)^2)` on y^4 − 3√2 (x^3+1)^2 gives 3611 leaves
+On the curve it equals 3√2/(x y), whose answer has 119 leaves. **Open (answer form).**
+
+---
+
+## What held up
+
+**L-polynomials over K** (reviewer C, about 110 checked primes, p from 5 to 109):
+- All coefficients agree with place counts over Q(√2), Q(√3), Q(√2, √3), Q(i), Q(i, √3) and Q(2^(1/3)). This covers genus 3–7 and degree 3–5 in y, including θ-special nodes.
+- There is no `None` at any prime outside `tuitmanKBadNorms`, apart from R5-C01.
+- Inside the bad set, every answer the route gave matched the counts.
+- The precision retry ran for real, at genus 9 over Q(i) with p = 5.
+- Perturbed images and wrong primes were rejected.
+- valgrind found no error or leak with a Mathilda or FLINT frame.
+- The high-genus witnesses were all certified:
+
+| witness | field | primes | time |
+|---|---|---|---|
+| (x^2−2)(x−√2)(x^12+1) | Q(√2) | 31/41 | 40–52 s |
+| the Q(i) witness | Q(i) | 53/61 | 108 s |
+| (x^3−2)(x−2^(1/3))(x^10+1) | Q(2^(1/3)) | 17/23 | 23 s |
+
+**Q(s) route** (reviewer A):
+- Branch traps all verified: Sqrt of γ imaginary or complex on some component, with c^2 = ±3√2, I, 1+I, 1+√2, and a non-radical cubic field.
+- RootSums of degree 3 or more over Q(s) were deferred correctly to the older routes.
+- Seven certificates agreed with the route on and off.
+
+**Number-field records** (reviewer B):
+- 76 answers verified.
+- All 22 holomorphic-differential certificates are right.
+- Third-kind integrals with torsion residue points (orders 3, 4, 6) were consistently certified through a nonzero holomorphic residual.
+- 17 radical spellings through `Integrate` matched the verdicts at the curve entry.
+
+**Integration** (reviewer D):
+- 24 radical rewrites (Automatic and Trager), 10 definite integrals against NIntegrate at 40 digits, and 7 parametric specialisations all verified.
+- In the 40-integrand regression set, no verdict got worse, and four improved as intended.
+- Timing is level with v0.7295: the largest ratio is 1.35.
+- Twenty integrands give identical results in three session orders.

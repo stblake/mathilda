@@ -50,7 +50,12 @@ tuitmanKNumDen[K_Association, e_, z_Symbol] := Module[{nd = rcNumDen[K, e], num,
   With[{lc = kLC[K, den, z]}, {kc[K, num kInv[K, lc]], kMonic[K, den, z]}]];
 
 tuitmanKRecord::usage = "tuitmanKRecord[g, y, z] is the exact data of Tuitman's algorithm for the monic curve g(z, y) = 0 over the number field K = constNF[] (the record's model: Tuitman's x is z, the points over z = infinity unramified), as an Association: \"K\", \"kinf\", \"n\", \"genus\", \"sumdeg\" (the index degree of the model), \"Q\" (the coefficients of y^0..y^n over K[z]), \"A\", \"del\", \"Winv\", \"rho\", \"r\", \"cst\", \"M\", \"gnum\", \"gden\", \"lam\" ({i, e} pairs), \"rfac\", \"lmask\", \"kd\", \"kg\", \"rkd\", \"rkg\" (every polynomial over K in z, written in K's generator), or None when z = infinity is not ordinary for any y z^(-k) or a construction step does not apply. Memoised per curve.";
-tuitmanKRecord[g0_, y_Symbol, z_Symbol] := tuitmanKRecord[g0, y, z] = Module[
+(* memoised per curve AND constant field: the record embeds K = constNF[],
+   and a record of one field read under another gave images of a stale mu
+   (R5-C01: a decline at good primes, a latent false generalFirstPrimeKernelK) *)
+tuitmanKRecord[g0_, y_Symbol, z_Symbol] := tuitmanKRecordMemo[g0, y, z, tragerExtension[]];
+tuitmanKRecordMemo::usage = "tuitmanKRecordMemo[g, y, z, ext] is tuitmanKRecord for the constant field of the generators ext (tragerExtension[]), memoised per curve and field.";
+tuitmanKRecordMemo[g0_, y_Symbol, z_Symbol, ext_List] := tuitmanKRecordMemo[g0, y, z, ext] = Module[
   {K = constNF[], g, n, kinf, B, W, rows, del, A, Winv, cst, disc, r, E, q, M, gy, inv, gnum, gden, rd,
    facs, lam, lmask, kd, kg, rkd, rkg, kexp, sumdeg, genus},
   g = kc[K, Expand[g0]];
@@ -126,6 +131,9 @@ tuitmanKRecord[g0_, y_Symbol, z_Symbol] := tuitmanKRecord[g0, y, z] = Module[
 tuitmanKHenselRoot::usage = "tuitmanKHenselRoot[mu, t, rho, p, N] is the root of mu congruent to rho mod p in Z/p^N (Newton's iteration; rho a simple root of mu mod p), or None when mu' (rho) is 0 mod p or a denominator of mu is not a p-unit.";
 tuitmanKHenselRoot[mu_, t_Symbol, rho_Integer, p_Integer, N_Integer] := Module[{m = 1, x = Mod[rho, p], pm, f, fp, num},
   If[!AllTrue[Cases[{mu}, q_Rational :> Denominator[q], {0, Infinity}], Mod[#, p] =!= 0 &], Return[None, Module]];
+  (* rho must be a simple root of mu mod p (a stale mu or a wrong prime is caught here) *)
+  If[Mod[Numerator[Together[mu /. t -> rho]] PowerMod[Denominator[Together[mu /. t -> rho]], -1, p], p] =!= 0,
+    Return[None, Module]];
   If[Mod[Numerator[Together[D[mu, t] /. t -> rho]] PowerMod[Denominator[Together[D[mu, t] /. t -> rho]], -1, p], p] === 0,
     Return[None, Module]];
   While[m < N,
@@ -180,7 +188,9 @@ tuitmanKLPolynomial[g0_, y_Symbol, z_Symbol, p_Integer, genus_Integer] := Module
   out];
 
 tuitmanKBadNorms::usage = "tuitmanKBadNorms[g, y, z] is the bad set of Theorem T' (TRAGER_PLAN.md) for the record tuitmanKRecord[g, y, z] over K: a list of nonzero integers such that at every prime p > n dividing none of them, with a degree-1 prime P above p (gfConstRoot), the images of the record meet every hypothesis of Tuitman's kernel -- the norms to Q of lc_z disc_y g and disc_z r, of the determinant of the leading matrix at infinity and of the discriminant of the fibre at infinity, the rational denominators of every K-coefficient of the data, disc(mu), and the eigenvalue differences i_l e_j - i_j e_l. None when the record does not apply.";
-tuitmanKBadNorms[g0_, y_Symbol, z_Symbol] := tuitmanKBadNorms[g0, y, z] = Module[
+tuitmanKBadNorms[g0_, y_Symbol, z_Symbol] := tuitmanKBadNormsMemo[g0, y, z, tragerExtension[]];
+tuitmanKBadNormsMemo::usage = "tuitmanKBadNormsMemo[g, y, z, ext] is tuitmanKBadNorms for the constant field of the generators ext (tragerExtension[]), memoised per curve and field.";
+tuitmanKBadNormsMemo[g0_, y_Symbol, z_Symbol, ext_List] := tuitmanKBadNormsMemo[g0, y, z, ext] = Module[
   {R = tuitmanKRecord[g0, y, z], K, t, mu, n, kinf, norm, dens, disc, lead, fib, rows, Lm, diffs, out},
   If[R === None, Return[None, Module]];
   K = R["K"]; t = K["t"]; mu = K["mu"]; n = R["n"]; kinf = R["kinf"];

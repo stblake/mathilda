@@ -1178,7 +1178,12 @@ generalConstantField[Fxy_, y_Symbol, x_Symbol, all_] := Module[
        curve's own: the radical spelling from Solve ((-1)^(2/3) 2^(1/6)) is a
        product of atoms that the evaluator splits again in every power of c
        (c^5 = (-1)^(1/3) 2^(5/6)), each atom outside K0 *)
-    If[gen1 && Head[c1] =!= Root && !FreeQ[c1, Power[_, _Rational]],
+    (* only a spelling the evaluator splits: a root of unity times a radical,
+       (-1)^(2/3) 2^(1/6) or a complex radical; a real nested radical such as
+       Sqrt[12 Sqrt[2]]/2 keeps its v0.7295 form (as a Root it took another
+       route and met a reduction of the wrong degree at p = 47, R5-D01) *)
+    If[gen1 && Head[c1] =!= Root && !FreeQ[c1, Power[_, _Rational]] &&
+       (!FreeQ[c1, Power[-1, _Rational]] || !FreeQ[c1, _Complex]),
       With[{rt = Module[{mp = Quiet[MinimalPolynomial[c1, T]]},
           If[!PolynomialQ[mp, T], None,
             SelectFirst[Table[Root[Function[Evaluate[mp /. T -> Slot[1]]], kk], {kk, Exponent[mp, T]}],
@@ -1208,7 +1213,7 @@ generalConstantField[Fxy_, y_Symbol, x_Symbol, all_] := Module[
   If[Length[recs] =!= d, None, recs]];
 
 integrateGeneralCurveK0::usage = "integrateGeneralCurveK0[f, Fxy, y, x, method] integrates f(x, y) dx on the curve Fxy = 0 over Q when it is not absolutely irreducible (generalConstantField): on the component F1 over K0 = Q(c), with c -> gamma(x, y) afterwards, so the antiderivative is over Q. Returns the antiderivative, or throws as integrateGeneralCurve; a decline when K0 cannot be found.";
-integrateGeneralCurveK0[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Module[{cf, ad},
+integrateGeneralCurveK0[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Module[{cf, ad, r1},
   cf = generalConstantField[Fxy, y, x];
   tragerVerbose[1, "constant field of the curve (generalConstantField, [T] Ch 3)", "c" -> If[cf === None, None, cf["c"]],
     "F1 (absolutely irreducible factor)" -> If[cf === None, None, cf["F1"]], "gamma(x, y)" -> If[cf === None, None, cf["gamma"]]];
@@ -1239,39 +1244,55 @@ integrateGeneralCurveK0[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Module[{
         throwInternal["ConjugateComponentsLinear", <|"curve" -> Fxy|>],
         throwDecline["general curve over its constant field: components of degree 1 in y (tragerOption[\"ConjugateComponents\"] -> False)"]]];
       Return[cs, Module]]];
-  (* components of degree >= 2: once over Q(s) (genericComponentAnswer, R4-D02)
-     first when the curve has constants of its own or K0 is general -- there
-     the direct route over K0 mostly ends with log constants beyond K0 (or
-     outside its residue fields) and the conjugate interpolation *)
-  With[{hard = !FreeQ[Fxy, (_Power | _Root)?tragerConstAtomQ] || !FreeQ[Fxy, _Complex] || TrueQ[cf["general"]]},
-    If[hard, With[{gc = genericComponentAnswer[f, Fxy, y, x, method, cf]}, If[gc =!= None, Return[gc, Module]]]]];
-  ad = Block[{tragerAlgConstants = cf["gens"], tragerGeneralConstants = cf["general"] || TrueQ[tragerGeneralConstants],
+  (* components of degree >= 2: the direct route over K0 first (fast where it
+     applies), caught; then once over Q(s) (genericComponentAnswer, R4-D02)
+     under a CPU budget; then the conjugate interpolation.  The Q(s) route ran
+     first on every curve with constants of its own (v0.7296) and, with no
+     budget, hung on integrands the direct route answers in under a second
+     (R5-A01) *)
+  (* a curve with constants of its own, or a general K0: a short first try of
+     the Q(s) route (the direct route there often spends long before its
+     answer fails the check: y^6 - Sqrt[2] (x^3 + 1)^3, 17 s against 1 s) *)
+  If[!FreeQ[Fxy, (_Power | _Root)?tragerConstAtomQ] || !FreeQ[Fxy, _Complex] || TrueQ[cf["general"]],
+    With[{gc = Quiet[Internal`CPUTimeConstrained[genericComponentAnswer[f, Fxy, y, x, method, cf],
+          tragerOption["GenericComponentsFirstBudget"], None]]},
+      If[gc =!= None && !FreeQ[gc, x | y] && FreeQ[gc, $Aborted], Return[gc, Module]]]];
+  r1 = catchTrager[Block[{tragerAlgConstants = cf["gens"], tragerGeneralConstants = cf["general"] || TrueQ[tragerGeneralConstants],
       tragerConstantI = TrueQ[Lookup[cf, "ci", False]] || TrueQ[tragerConstantI]},
-    generalAntiderivative[integrateGeneralCurve[f, cf["F1"], y, x, method]]];
-  (* every power of the generator (1/Sqrt[2], 2^(3/2)) is a power of gamma *)
-  (* (evaluated rules: a delayed right-hand side lands unevaluated inside the
-     held body of a RootSum) *)
-  ad = ad /. If[MatchQ[cf["c"], Power[_?rationalNumberQ, _Rational]],
-    With[{b = cf["c"][[1]], q = Denominator[cf["c"][[2]]], gm = cf["gamma"]},
-      (# -> Together[gm^(#[[2]] q)]) & /@
-        DeleteDuplicates[Cases[{ad}, Power[b, r_Rational] /; IntegerQ[r q], {0, Infinity}, Heads -> True]]],
-    {cf["c"] -> cf["gamma"]}];
-  (* constants of the logarithmic part beyond K0 (a residue 2^(1/4) over
-     Q(Sqrt[2])) do not follow gamma onto the conjugate components: such an
-     answer holds on F1 only and is not one over Q -- a decline *)
-  If[!curveAntiderivativeQ[f, ad, Fxy, y, x],
-    With[{gc = genericComponentAnswer[f, Fxy, y, x, method, cf]}, If[gc =!= None, Return[gc, Module]]];
-    If[TrueQ[tragerOption["ConjugateComponents"]],
-      With[{cs = integrateGeneralCurveConjugates[f, Fxy, y, x, method]}, If[cs =!= None, Return[cs, Module]]]];
-    (* every conjugate component is integrated by the complete procedure
-       (integrateGeneralCurve: a verified answer, or its own throw), the
-       interpolation Sum_k F_k Prod_(j != k) (gamma - c_j)/(c_k - c_j) is
-       F_k on the component gamma = c_k, and curveZeroQ proves it (complete
-       for algebraic constants).  So None is an invariant failure (formerly
-       the Unimplemented site TragerGeneral:constantFieldAnswer) *)
-    If[TrueQ[tragerOption["ConjugateComponents"]],
-      throwInternal["ConjugateComponentsAnswer", <|"curve" -> Fxy|>],
-      throwDecline["general curve over its constant field: the antiderivative on one component is not defined over Q (tragerOption[\"ConjugateComponents\"] -> False)"]]];
+    generalAntiderivative[integrateGeneralCurve[f, cf["F1"], y, x, method]]]];
+  (* a certificate on F1 is one for Fxy: the same function field *)
+  If[MatchQ[r1, tragerFail["NonElementary", __]], Throw[r1, "TragerFail"]];
+  If[!tragerFailQ[r1],
+    ad = r1;
+    (* every power of the generator (1/Sqrt[2], 2^(3/2)) is a power of gamma *)
+    (* (evaluated rules: a delayed right-hand side lands unevaluated inside the
+       held body of a RootSum) *)
+    ad = ad /. If[MatchQ[cf["c"], Power[_?rationalNumberQ, _Rational]],
+      With[{b = cf["c"][[1]], q = Denominator[cf["c"][[2]]], gm = cf["gamma"]},
+        (# -> Together[gm^(#[[2]] q)]) & /@
+          DeleteDuplicates[Cases[{ad}, Power[b, r_Rational] /; IntegerQ[r q], {0, Infinity}, Heads -> True]]],
+      {cf["c"] -> cf["gamma"]}];
+    (* constants of the logarithmic part beyond K0 (a residue 2^(1/4) over
+       Q(Sqrt[2])) do not follow gamma onto the conjugate components *)
+    If[curveAntiderivativeQ[f, ad, Fxy, y, x], Return[ad, Module]]];
+  With[{gc = Quiet[Internal`CPUTimeConstrained[genericComponentAnswer[f, Fxy, y, x, method, cf],
+        tragerOption["GenericComponentsBudget"], None]]},
+    If[gc =!= None && !FreeQ[gc, x | y] && FreeQ[gc, $Aborted], Return[gc, Module]]];
+  (* the direct route failed outright (not a certificate) and the Q(s) route
+     gave nothing: its failure stands *)
+  If[tragerFailQ[r1] && !TrueQ[tragerOption["ConjugateComponents"]], Throw[r1, "TragerFail"]];
+  If[TrueQ[tragerOption["ConjugateComponents"]],
+    With[{cs = integrateGeneralCurveConjugates[f, Fxy, y, x, method]}, If[cs =!= None, Return[cs, Module]]]];
+  If[tragerFailQ[r1], Throw[r1, "TragerFail"]];
+  (* every conjugate component is integrated by the complete procedure
+     (integrateGeneralCurve: a verified answer, or its own throw), the
+     interpolation Sum_k F_k Prod_(j != k) (gamma - c_j)/(c_k - c_j) is
+     F_k on the component gamma = c_k, and curveZeroQ proves it (complete
+     for algebraic constants).  So None is an invariant failure (formerly
+     the Unimplemented site TragerGeneral:constantFieldAnswer) *)
+  If[TrueQ[tragerOption["ConjugateComponents"]],
+    throwInternal["ConjugateComponentsAnswer", <|"curve" -> Fxy|>],
+    throwDecline["general curve over its constant field: the antiderivative on one component is not defined over Q (tragerOption[\"ConjugateComponents\"] -> False)"]];
   ad];
 
 tragerOption["LinearComponentsOnce"] = True;
@@ -1344,6 +1365,8 @@ linearComponentsOnce[f_, Fxy_, y_Symbol, x_Symbol, method_String, cf_Association
 (* -------------------------------------------------------------------------- *)
 
 tragerOption["GenericComponents"] = True;
+tragerOption["GenericComponentsBudget"] = 30;   (* CPU seconds for the Q(s) route (R5-A01) *)
+tragerOption["GenericComponentsFirstBudget"] = 5;   (* its short first try on curves with constants *)
 genericComponentAnswer::usage = "genericComponentAnswer[f, Fxy, y, x, method, cf] integrates f(x, y) dx on a curve Fxy over K (Q or Q(own constants)) that splits over K0 = K(c) into components of degree >= 2 in y (cf from generalConstantField), once over Q(s): a primitive element theta of K0 over Q becomes the parameter s, the general engine integrates on F1(x, y, s), and s -> thetaFn(x, y), a function constant on the curve with the value theta_k on the k-th component (see the comment above for the proof). Returns the antiderivative (recorded in curveAnswerProved), or None when a step does not apply: no primitive element found, a constant left over Q(s), no generic answer (a generic NonElementary is not a certificate here), a denominator vanishing at a conjugate, a RootSum of degree >= 3 in its root over Q(s), or a failed check.";
 genericComponentAnswer[f_, Fxy_, y_Symbol, x_Symbol, method_String, cf_Association] := Module[
   {c = cf["c"], gm = cf["gamma"], F1 = cf["F1"], s = Unique["Trager`Private`gc"], own, dK, d, Dg, j, th, thFn, mu, atoms,
@@ -1354,7 +1377,10 @@ genericComponentAnswer[f_, Fxy_, y_Symbol, x_Symbol, method_String, cf_Associati
     If[FreeQ[Fxy, _Complex], {}, {I}]]];
   d = Exponent[Fxy, y]/Exponent[F1, y];
   If[!IntegerQ[d] || d < 2, Return[None, Module]];
-  dK = If[own === {}, 1, Quiet[Exponent[MinimalPolynomial[First[ToNumberField[own]], s], s]]];
+  (* [K : Q] from the generator of the field of all own constants, not from
+     the first of them (Sqrt[2] + Sqrt[3]: 4, not 2 -- R5-A05) *)
+  dK = If[own === {}, 1, With[{an = Quiet[First[ToNumberField[own]]]},
+    If[Head[an] === AlgebraicNumber, Quiet[Exponent[MinimalPolynomial[an[[1]], s], s]], $Failed]]];
   If[!IntegerQ[dK], Return[None, Module]];
   Dg = d dK;
   (* theta = c + j g: finitely many j make the degree drop (two embeddings of
@@ -1363,7 +1389,9 @@ genericComponentAnswer[f_, Fxy_, y_Symbol, x_Symbol, method_String, cf_Associati
   Do[With[{cand = If[own === {}, c, c + jj (Plus @@ own)]},
       With[{mp = Quiet[MinimalPolynomial[cand, s]]},
         If[PolynomialQ[mp, s] && Exponent[mp, s] === Dg, th = cand; j = jj; mu = mp; Break[]]]],
-    {jj, If[own === {}, {0}, Range[1, Dg^2 + 1]]}];
+    (* j = 0 first: c alone is often primitive over Q (c^2 = 3 Sqrt[2]), and
+       theta = c keeps the answer free of Sqrt[2] + gamma (R5-A08) *)
+    {jj, If[own === {}, {0}, Range[0, Dg^2 + 1]]}];
   If[th === None, tragerVerbose[1, "genericComponentAnswer: no primitive element of K0", "c" -> c]; Return[None, Module]];
   thFn = If[own === {}, gm, gm + j (Plus @@ own)];
   (* every constant atom of F1 and f as a polynomial in s (theta -> s) *)
@@ -1432,18 +1460,39 @@ genericComponentAnswer[f_, Fxy_, y_Symbol, x_Symbol, method_String, cf_Associati
          free of c -- the same value at every c_k *)
       redTerm[e_] := If[!FreeQ[e, cS] && FreeQ[e, Log | ArcTan | ArcTanh | RootSum] &&
           FreeQ[e, Power[a_, _Rational] /; !FreeQ[a, x | y | cS]],
-        With[{t = Together[e]}, If[FreeQ[Denominator[t], cS],
-          Together[PolynomialRemainder[Expand[Numerator[t]], mc, cS]/Denominator[t]], e]], e];
+        With[{t = Together[e]}, Which[
+          FreeQ[Denominator[t], cS],
+            Together[PolynomialRemainder[Expand[Numerator[t]], mc, cS]/Denominator[t]],
+          (* a denominator in c: its inverse modulo mc by the extended gcd (an
+             identity s d + u mc = g in c, valid whatever the other symbols
+             and constants are, so at every c_k) *)
+          True, With[{eg = Quiet[PolynomialExtendedGCD[Expand[Denominator[t]], mc, cS]]},
+            If[MatchQ[eg, {_, {_, _}}] && FreeQ[eg[[1]], cS] && eg[[1]] =!= 0,
+              Together[PolynomialRemainder[Expand[Numerator[t] eg[[2, 1]]], mc, cS]/eg[[1]]], e]]]], e];
       (* the rational terms too (modMuReduce leaves logarithms and radicals
          alone): y (Sqrt[2] + gamma)^3 ... becomes Sqrt[2] y^3/(x + 1) *)
       With[{o2 = (out /. s -> If[own === {}, cS, cS + j (Plus @@ own)]) /.
           {Power[a_, r_Rational] /; !FreeQ[a, cS] :> Power[red[a], r]}},
-        (If[Head[o2] === Plus, Plus @@ (redTerm /@ List @@ o2), redTerm[o2]]) /. cS -> gm]]];
+        (* every term: logands reduced modulo mc, and the coefficient of a
+           logarithm reduced like a rational term (Log[1 + x^3] came out times
+           a rational function of degree 9/3 in Sqrt[2] + gamma, R5-A08) *)
+        With[{termRed = Function[tm, Module[{fs = If[Head[tm] === Times, List @@ tm, {tm}], lg, co},
+              lg = Select[fs, !FreeQ[#, Log | ArcTan | ArcTanh | RootSum] &];
+              co = Times @@ Select[fs, FreeQ[#, Log | ArcTan | ArcTanh | RootSum] &];
+              If[lg === {}, redTerm[tm],
+                redTerm[co] (Times @@ lg /. Log[a_] /; !FreeQ[a, cS] :> Log[red[a]])]]]},
+          (If[Head[o2] === Plus, Plus @@ (termRed /@ List @@ o2), termRed[o2]]) /. cS -> gm]]]];
   (* a numeric guard on every component (the proof above is exact; this
      catches an implementation slip): three x0, every root y0, 40 digits *)
-  x0s = {37/17, -5/7, 11/3};
+  (* three points where the integrand, y' and the curve are regular: fixed
+     points could sit on a pole and fail a correct answer (R5-A02) *)
+  x0s = Select[{37/17, -5/7, 11/3, 23/19, -13/11, 41/7, -29/13, 53/31, 7/43, -61/17},
+      Function[x0, With[{ys = Quiet[y /. NSolve[(Fxy /. x -> x0) == 0, y, WorkingPrecision -> 60]]},
+        ListQ[ys] && Length[ys] === Exponent[Fxy, y] &&
+        AllTrue[ys, Function[y0, With[{v = Quiet[N[{f, yp} /. {x -> x0, y -> y0}, 30]]}, VectorQ[v, NumberQ]]]]]]];
+  x0s = Take[x0s, Min[3, Length[x0s]]];
   pts = Flatten[Table[{x0, #} & /@ Quiet[y /. NSolve[(Fxy /. x -> x0) == 0, y, WorkingPrecision -> 60]], {x0, x0s}], 1];
-  If[Length[pts] =!= 3 Exponent[Fxy, y] ||
+  If[Length[x0s] < 3 || Length[pts] =!= 3 Exponent[Fxy, y] ||
      !AllTrue[pts, Function[p, With[{v = Quiet[N[(D[out, x] + D[out, y] yp - f) /. {x -> p[[1]], y -> p[[2]]}, 40]]},
        NumberQ[v] && Abs[v] < 10^-25]]],
     tragerVerbose[1, "genericComponentAnswer: the numeric guard failed (an implementation slip; the other routes decide)"];

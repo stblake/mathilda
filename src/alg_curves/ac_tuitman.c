@@ -2968,6 +2968,13 @@ static TmData* tm_data_from_expr(const Expr* D, slong N) {
     } else ok = 0;
     ok = ok && tm_expr_ilist(a[18], n, T->kd_given) && tm_expr_ilist(a[19], n, T->kg_given) &&
          tm_expr_zvec(T->rkd_given, n, a[20]) && tm_expr_zvec(T->rkg_given, n, a[21]);
+    /* nonzero denominators and exponents in range (R5-C02, C03: a zero del
+     * read a coefficient of degree -1; kd, kg unbounded ran away) */
+    for (slong j = 0; ok && j < n; j++) {
+        if (fmpz_poly_is_zero(T->del + j) || fmpz_poly_is_zero(T->gden + j)) ok = 0;
+        else if (T->kd_given[j] < 0 || T->kd_given[j] > 64 || T->kg_given[j] < 0 || T->kg_given[j] > 64) ok = 0;
+    }
+    for (slong i = 0; ok && i < T->nfac; i++) if (fmpz_poly_degree(T->rfac + i) < 1) ok = 0;
     /* the weights: Sum rho = g + n - 1 */
     if (ok) {
         slong s = 0;
@@ -2988,7 +2995,7 @@ static TmData* tm_data_from_expr(const Expr* D, slong N) {
 static Expr* prop_tm_data(AcCurve* c, Expr* const* r, size_t nr) {
     if (nr != 3 || r[1]->type != EXPR_INTEGER || r[2]->type != EXPR_INTEGER) return NULL;
     int64_t pp = r[1]->data.integer, NN = r[2]->data.integer;
-    if (pp < 3 || pp >= ((int64_t)1 << 31) || !n_is_prime((ulong)pp) || NN < 1) return NULL;
+    if (pp < 3 || pp >= ((int64_t)1 << 31) || !n_is_prime((ulong)pp) || NN < 1 || NN > 100000) return NULL;
     ulong p = (ulong)pp;
     TmData* T = tm_data_from_expr(r[0], (slong)NN);
     if (!T) { tm_fail(__LINE__); return NULL; }

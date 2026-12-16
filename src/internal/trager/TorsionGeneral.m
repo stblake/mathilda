@@ -518,9 +518,23 @@ generalCurveBoundMemo[g_, y_Symbol, z_Symbol, m_Integer, Dn_] := generalCurveBou
   lcy = Coefficient[g, y, m];
   H = Expand[lcy Discriminant[g, y] Dn];
   If[H === 0 || !PolynomialQ[H, z], Return[None, Module]];
-  h = If[FreeQ[H, z], H, Expand[Together[H/PolynomialGCD[H, D[H, z]]]]];
-  If[!PolynomialQ[h, z], Return[None, Module]];
-  dh = If[Exponent[h, z] >= 1, Discriminant[h, z], 1];
+  (* the squarefree part over the field of the record: with algebraic
+     constants (radicals, Root objects) PolynomialGCD over Q takes them for
+     opaque coefficients and missed the squares of K -- the bad set of
+     Theorem G came out wrong, and a derived condition failing at a bad prime
+     read as the internal error generalGoodPrimeBound (R5-D01: an integrand on
+     y^4 - 3 Sqrt[2] (x^3 + 1)^2, where v0.7295 gave the certificate) *)
+  If[(tragerAlgConstants =!= {} || TrueQ[tragerConstantI]) && !FreeQ[H, (_Power | _Root)?tragerConstAtomQ | _Complex],
+    With[{K = constNF[]},
+      Module[{Hk = kc[K, H], hk, dk},
+        hk = If[FreeQ[Hk, z], Hk, kExactQuo[K, Hk, kGCD[K, Hk, D[Hk, z], z], z]];
+        dk = If[Exponent[hk, z] >= 1, kc[K, Discriminant[hk, z]], 1];
+        If[dk === 0, Return[None, Module]];
+        h = Expand[constFieldReadback[K, hk]];
+        dh = Expand[constFieldReadback[K, dk]]]],
+    h = If[FreeQ[H, z], H, Expand[Together[H/PolynomialGCD[H, D[H, z]]]]];
+    If[!PolynomialQ[h, z], Return[None, Module]];
+    dh = If[Exponent[h, z] >= 1, Discriminant[h, z], 1]];
   If[dh === 0, Return[None, Module]];
   <|"q" -> {Coefficient[lcy, z, Exponent[lcy, z]], Coefficient[h, z, Exponent[h, z]], dh},
     "P0" -> Max[m, Exponent[h, z]]|>];
