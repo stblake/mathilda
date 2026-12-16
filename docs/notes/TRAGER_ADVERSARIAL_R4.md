@@ -177,6 +177,26 @@ and 107 leaves), each checked at points of every component (test group d02).
 - **Remaining limit:** a RootSum of degree >= 3 in its root over Q(s) is not written out in
   `thetaFn`, so the route defers to the conjugate interpolation there.
 
+#### R5-pre. `kLCM` over a number field (found 2026-12-16, after R4)
+Found while building a witness for the high-genus gap: a curve whose genus drops because of an
+algebraic constant (a node at x = Sqrt[2]). Every curve over a number field with a singular point at an
+irrational point was an internal failure, `generalCurveDerivationDenominatorNotSquarefree`, at any genus.
+`{y^3 + y^2 + (x^2 - 2)(x - Sqrt[2]), y}` failed in 0.08 s, while the Q analogue
+`(x - 1)^2 (x + 1) (x^3 + 1)` was decided.
+
+**Cause.** `kLCM` over Q[t]/(mu) called `PolynomialLCM` over Q[z, t], which ignores mu. So
+lcm(z - t, z^2 - 2) with t^2 = 2 came out as their product, and the derivation denominator E was not
+squarefree. `commonDenominator` (Hermite.m) had the same fault for base stages over `constNF[]`.
+
+**Status: fixed (v0.7297).**
+- `kLCM` over an extension field takes the pairwise `a b / kGCD`; `commonDenominator` uses it there.
+- The other direct `PolynomialLCM`/`PolynomialGCD` sites were audited and are unaffected. They act on data
+  over Q or Q(params) without an extension, on prime-field denominators, or on specialised data.
+- One site matters only for the guarantee, not for any answer: `generalCurveBound` (TorsionGeneral.m)
+  takes a squarefree part with `PolynomialGCD` on a record with constants. A miss there yields
+  "no classification" (None), not a wrong bound. It is left as it is.
+- Test group nflcm.
+
 #### R4-D03. `FieldOfRootToNumberField` on the curve entry when the residue field is large
 `TragerIntegrateCurve[1/((x - 3^(1/3)) y), {y^2 - x^5 - Sqrt[2] x - 1, y}, x]` gives an internal
 failure in 1.3 s; with `2 Sqrt[5]` the same failure takes 51-81 s. The radical spelling of the same

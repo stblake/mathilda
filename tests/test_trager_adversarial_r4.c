@@ -219,6 +219,24 @@ static void test_d02(void) {
     TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[y/(x^3 + 1), {y^4 - Sqrt[2] (x^3 + 1)^2, y}, x], {\"not elementary\", _}]");
 }
 
+/* kLCM over a number field (found after R4, v0.7297): the lcm of the
+ * derivation's denominators over Q[t]/(mu) was PolynomialLCM over Q[z, t],
+ * which ignores mu, so every curve over a number field with a singular point
+ * at an irrational point was an internal failure
+ * (generalCurveDerivationDenominatorNotSquarefree); the Q analogues were
+ * decided. */
+static void test_nflcm(void) {
+    TR_TRUE("Trager`Private`kLCM[Trager`Private`fieldNF[t, t^2 - 2, Sqrt[2]], {z - t, z^2 - 2}, z] === -2 + z^2");
+    char* r = tr_eval(
+        "r4N1 = y^3 + y^2 + Expand[(x^2 - 2) (x - Sqrt[2])]; "
+        "r4N2 = y^3 + y^2 + Expand[(x^2 - 2) (x - Sqrt[2]) (x^3 + 1)]; True");
+    free(r);
+    TR_TRUE("r4Curve[1/((x - 2) y), r4N1]");
+    TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[1/((x - 2) y), {r4N2, y}, x], {\"not elementary\", _}]");
+    /* an answer forced by construction: D[Log[x + y]] on the curve */
+    TR_TRUE("r4Curve[Together[D[Log[x + y], x] - D[Log[x + y], y] D[r4N1, x]/D[r4N1, y]], r4N1]");
+}
+
 #define R4_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -235,6 +253,7 @@ int main(int argc, char** argv) {
     R4_GROUP("d03", test_d03);
     R4_GROUP("a01", test_a01);
     R4_GROUP("d02", test_d02);
+    R4_GROUP("nflcm", test_nflcm);
     R4_GROUP("e01", test_e01);
     R4_GROUP("c03", test_c03);
     R4_GROUP("b01", test_b01);

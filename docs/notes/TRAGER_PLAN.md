@@ -1816,6 +1816,24 @@ keeps its bound (60 kernel failures) and reports
 `TorsionGeneral:class-number` ("no class number at a first prime above the
 place-count range ... the lift ... failed its hypotheses at every prime tried").
 
+**A witness, measured (2026-12-16, v0.7297).** The named curve `{y^3 - Sqrt[2] x y - x^14 - 1, y}` is
+not one: √2 is not special for its family, so the integer lift has the same genus, and it is decided
+(NONELEM, 56 s). A real witness needs θ to lower the genus:
+
+    TragerIntegrateCurve[1/((x - 2) y), {y^3 + y^2 + (x^2 - 2)(x - Sqrt[2])(x^12 + 1), y}, x]
+
+This curve has a node at x = √2 that no integer lift keeps. Its genus is 12, which is past the place-count
+range, since 5^12 ≈ 2.4·10^8. Two things came out of measuring it:
+- It first exposed an unrelated failure: `kLCM` ignored μ over a number field (fixed in v0.7297; see
+  TRAGER_ADVERSARIAL_R4.md, "R5-pre").
+- With that fixed, the record, Hermite reduction and residues take 0.4 s. Then every first prime from 31
+  on is rejected with `TorsionGeneral:class-number`, at about 0.16 s per prime (the kernel on the lift
+  fails). After the 60-failure bound the result is "implementation incomplete", after 864 s CPU.
+
+So the case outside Theorem S is real and reachable. It is closed only by Tuitman's algorithm over K at a
+degree-1 prime 𝔭: the exact phase over K (the general record already holds most of it), mapped to
+Z/p^W by θ ↦ the Hensel root of μ.
+
 **The other prime searches.**
 - `TorsionModP.m` `goodPrimes` (radical curves): unbounded already. Its conditions are
   density conditions (a root of G mod p for the frame, a degree-1 prime of the

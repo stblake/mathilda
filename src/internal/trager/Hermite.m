@@ -61,6 +61,9 @@ commonDenominator[f_List, x_Symbol] := Module[{F = baseField[], dens},
      taken over the number field (kGCD, qConstViaNF) *)
   If[F["Type"] === "Q" && qConstDataQ[dens],
     Return[Fold[Function[{a, b}, kc[F, kExactQuo[F, kc[F, a b], kGCD[F, a, b, x], x]]], 1, kMonic[F, #, x] & /@ dens], Module]];
+  (* over Q[t]/(mu) (the base stages over constNF[], tragerBaseOverride) the
+     same: PolynomialLCM over Q[z, t] ignores mu (kLCM) *)
+  If[fieldExtQ[F], Return[kLCM[F, dens, x], Module]];
   Expand[PolynomialLCM @@ Join[{1}, dens]]];
 
 hermiteSolve::usage = "hermiteSolve[A, C, V, x] solves B C == A (mod V) for the polynomial B of degree < deg V, where C is a rational function whose denominator is prime to V and whose numerator is invertible modulo V. A non-invertible C is an internal error (it contradicts [T] Ch 4 Sec 2).";
