@@ -623,6 +623,13 @@ kTrace::usage = "kTrace[F, a] is the trace of the element a of F down to the pri
 kTrace[F_Association, a_] := If[!fieldExtQ[F], kc[F, a],
   Module[{t = F["t"]}, Sum[Coefficient[kc[F, a t^i], t, i], {i, 0, fieldDegree[F] - 1}]]];
 
+kResultant::usage = "kResultant[F, a, b, x] is the resultant of a and b in K[x], K the field F (an element of K, canonical): FLINT`PolynomialFieldResultant over the native fields (Q, GF(p), Q(theta)), else kc[F, Resultant[a, b, x]]. Over Q(Sqrt[2]) at x-degrees 75 and 26 the native field took milliseconds where the resultant in Q[t, x] took 2.4 s (R5-D04).";
+kResultant[F_Association, a_, b_, x_Symbol] := Module[{r = None},
+  If[nativeQ[F] && MemberQ[{"Q", "GF", "NF"}, F["Type"]],
+    r = Quiet[FLINT`PolynomialFieldResultant[kc[F, a], kc[F, b], x, Sequence @@ nativeOpts[F]]];
+    If[Head[r] === FLINT`PolynomialFieldResultant, r = None]];
+  If[r === None, kc[F, Resultant[kc[F, a], kc[F, b], x]], kc[F, r]]];
+
 kNorm::usage = "kNorm[F, p] is the norm of p from K[x] down to the base polynomial ring (fieldBase): Resultant over t against mu for Q(theta) and Q(theta)(vars) (mu monic, so the cleared denominator comes out as its deg-mu power), p itself otherwise.";
 kNorm[F_Association, p_] := Which[
   F["Type"] === "NF", Expand[Resultant[kc[F, p], F["mu"], F["t"]]],

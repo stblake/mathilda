@@ -1220,6 +1220,7 @@ extern const char* SYM_FLINT_PolynomialCharacteristicPolynomial; /* FLINT`Polyno
 extern const char* SYM_FLINT_PolynomialLinearSolve;      /* FLINT`PolynomialLinearSolve[A,B,x,..]     */
 extern const char* SYM_FLINT_FieldRowReduce;            /* FLINT`FieldRowReduce[A,x,..]            */
 extern const char* SYM_FLINT_PolynomialFieldGCD;         /* FLINT`PolynomialFieldGCD[a,b,x,..]       */
+extern const char* SYM_FLINT_PolynomialFieldResultant;   /* FLINT`PolynomialFieldResultant[a,b,x,..] */
 extern const char* SYM_FLINT_Det;             /* FLINT`Det[m]             */
 extern const char* SYM_FLINT_Inverse;         /* FLINT`Inverse[m]         */
 extern const char* SYM_FLINT_LinearSolve;     /* FLINT`LinearSolve[m,b]   */

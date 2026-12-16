@@ -46,6 +46,7 @@ const char* SYM_FLINT_PolynomialCharacteristicPolynomial = NULL;
 const char* SYM_FLINT_PolynomialLinearSolve = NULL;
 const char* SYM_FLINT_FieldRowReduce = NULL;
 const char* SYM_FLINT_PolynomialFieldGCD = NULL;
+const char* SYM_FLINT_PolynomialFieldResultant = NULL;
 const char* SYM_FLINT_FactorSquareFree = NULL;
 const char* SYM_FLINT_Det = NULL;
 const char* SYM_FLINT_Inverse = NULL;
@@ -2569,6 +2570,7 @@ void sym_names_init(void) {
     SYM_FLINT_PolynomialLinearSolve = intern_symbol("FLINT`PolynomialLinearSolve");
     SYM_FLINT_FieldRowReduce = intern_symbol("FLINT`FieldRowReduce");
     SYM_FLINT_PolynomialFieldGCD = intern_symbol("FLINT`PolynomialFieldGCD");
+    SYM_FLINT_PolynomialFieldResultant = intern_symbol("FLINT`PolynomialFieldResultant");
     SYM_FLINT_FactorSquareFree = intern_symbol("FLINT`FactorSquareFree");
     SYM_FLINT_Det              = intern_symbol("FLINT`Det");
     SYM_FLINT_Inverse          = intern_symbol("FLINT`Inverse");

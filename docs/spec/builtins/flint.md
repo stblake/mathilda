@@ -437,6 +437,22 @@ In[1]:= FLINT`PolynomialFieldGCD[x^2 - 2, x^2 - t x, x, Extension -> {t, t^2 - 2
 Out[1]= -t + x
 ```
 
+## FLINT`PolynomialFieldResultant
+
+`` FLINT`PolynomialFieldResultant[a, b, x, opts] `` (v0.7304) gives the resultant of `a` and `b` in K[x], an element of K. K and opts are as for `FLINT`PolynomialQuotientRemainder`: Q, GF(p) with `Modulus -> p`, or Q[t]/(μ) with `Extension -> {t, mu}`. The resultant of a zero polynomial is 0. Out-of-scope input stays unevaluated.
+
+Over Q(θ) it is multimodular with a proven stopping bound (`pm_nf_modular_resultant`, `src/poly/flint_polymat.c`):
+- **Integral form:** θ is scaled to the algebraic integer dθ, whose minimal polynomial μ_d is monic integral. The denominators of a and b are cleared, so r′ = Res(a′, b′) lies in Z[T]/(μ_d).
+- **Images:** at primes where μ_d has n distinct roots and neither leading coefficient vanishes at any of them, the resultant is taken at each root (`nmod_poly_resultant`) and interpolated in T.
+- **Bound:** the images are combined by CRT until the modulus exceeds 2C. Here C bounds the integer coordinates of r′: by Hadamard's inequality at each complex embedding, times the inverse Vandermonde of the conjugates (`arb`, rounded up).
+
+If the modular route declines, `gr_poly_resultant` computes it. The Euclidean resultant over a number field has the fraction growth of the Euclidean gcd: x-degrees 75 and 26 over Q(√2) took 0.64 s with it, and 7 ms with this kernel. The Trager residue polynomial (`kResultant`, Field.m) uses it.
+
+```mathematica
+In[1]:= FLINT`PolynomialFieldResultant[2 x + t, x^2 - t, x, Extension -> {t, t^2 - 2}]
+Out[1]= 2 - 4 t
+```
+
 ## FLINT`FiniteFieldReduce
 
 `` FLINT`FiniteFieldReduce[e, Modulus -> p] `` (unreleased: native finite-field

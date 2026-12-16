@@ -423,7 +423,7 @@ residueResultantInterpolate[K_Association, nrm_, Dn_, x_Symbol, Z_Symbol] := Mod
   While[Length[nodes] < D + 1,
     If[kc[K, lcx /. Z -> z0] =!= 0, AppendTo[nodes, z0]];
     z0 = If[z0 <= 0, 1 - z0, -z0]];
-  vals = kc[K, Resultant[kc[K, nrm /. Z -> #], Dn, x]] & /@ nodes;
+  vals = kResultant[K, nrm /. Z -> #, Dn, x] & /@ nodes;
   (* coefficientwise in t: each coordinate is a rational polynomial in Z *)
   cols = Table[InterpolatingPolynomial[Transpose[{nodes, Coefficient[#, t, j] & /@ vals}], Z], {j, 0, dmu - 1}];
   kc[K, Expand[Sum[cols[[j + 1]] t^j, {j, 0, dmu - 1}]]]];
@@ -436,7 +436,7 @@ residueFromNorm[B_Association, nrm_, Dn_, Z_Symbol] := Module[{x = B["x"], S, k,
     generalNFBack[B, generalNFRun[B, Function[{K0, Bn},
       If[TrueQ[tragerOption["ResidueByInterpolation"]],
         residueResultantInterpolate[K0, kc[K0, nrm], kc[K0, Dn], x, Z],
-        kc[K0, Resultant[kc[K0, nrm], kc[K0, Dn], x]]]]]],
+        kResultant[K0, nrm, Dn, x]]]]],
     Expand[Resultant[nrm, Dn, x]]];
   If[S === 0, throwInternal["generalResidueResultantZero"]];
   k = Exponent[S, Z, Min];

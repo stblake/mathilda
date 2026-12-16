@@ -62,6 +62,10 @@
 #include <flint/fq_nmod.h>
 #include <flint/fmpz_poly_mat.h>
 #include <flint/nmod_poly_mat.h>
+#include <flint/acb.h>
+#include <flint/acb_mat.h>
+#include <flint/arb_fmpz_poly.h>
+#include <flint/mag.h>
 
 #include "flint_bridge_internal.h"
 #include "ffield/ff_fnx.h"
@@ -2333,6 +2337,241 @@ static Expr* builtin_flint_polynomialfieldgcd(Expr* res) {
     return out;
 }
 
+/* ------------------------------------------------------------------ */
+/*  resultant over K[x]: multimodular over Q(theta)                    */
+/* ------------------------------------------------------------------ */
+
+/* The Euclidean resultant over a number field has the fraction growth of the
+ * Euclidean gcd (0.64 s for x-degrees 75 and 26 over Q(Sqrt[2]), a 9-leaf
+ * result: R5-D04).  Multimodular instead, with a proven stopping bound:
+ *   theta' = d theta (d the lcm of mu's denominators) has the monic integral
+ *   minimal polynomial mu_d(T) = d^n mu(T/d); A, B are written in T and their
+ *   denominators cleared, A' = DA A, B' = DB B in Z[T][x].  The Sylvester
+ *   determinant r' = Res(A', B') is in Z[T]/(mu_d) (integer entries, monic
+ *   modulus), r' = sum_j c_j T^j with c_j integers, and
+ *   Res(A, B) = r' / (DA^deg B DB^deg A).
+ *   Bound: at each complex root rho_k of mu_d, |sigma_k(r')| <= H_k =
+ *   ||A'(rho_k)||_2^deg B ||B'(rho_k)||_2^deg A (Hadamard on the rows), and
+ *   c = V^-1 (sigma_k(r'))_k with V the Vandermonde of the rho_k, so
+ *   |c_j| <= sum_k |V^-1_jk| H_k =: C (balls: arb_fmpz_poly_complex_roots,
+ *   acb_mat_inv; magnitudes rounded up).
+ *   Images: at a prime p where mu_d has n distinct roots and the leading
+ *   coefficients of A', B' vanish at none of them, r'(rho) mod p is the
+ *   resultant of the images (degrees kept), and r' mod p is the interpolant
+ *   of those n values.  CRT (symmetric) until the modulus exceeds 2 C.
+ * Returns 1 with r set, 0 to decline (the caller computes it otherwise). */
+static int pm_nf_modular_resultant(gr_ptr r, const gr_poly_t A, const gr_poly_t B, PmField* F) {
+    slong n = F->n, la = A->length, lb = B->length;
+    if (F->kind != PM_NF || n < 1 || la < 2 || lb < 2) return 0;
+    int ok = 1;
+    fmpz_t d, dp, DA, DB, M, Cb, twoC;
+    fmpz_init(d); fmpz_init(dp); fmpz_init(DA); fmpz_init(DB);
+    fmpz_init(M); fmpz_init(Cb); fmpz_init(twoC);
+    fmpq_t c, w; fmpq_init(c); fmpq_init(w);
+    fmpq_poly_t tp; fmpq_poly_init(tp);
+    fmpz_poly_t mud; fmpz_poly_init(mud);
+    fmpz_one(d);
+    for (slong i = 0; i <= n; i++) {
+        fmpq_poly_get_coeff_fmpq(c, F->mu, i);
+        fmpz_lcm(d, d, fmpq_denref(c));
+    }
+    for (slong i = 0; i <= n && ok; i++) {          /* mu_d, monic integral */
+        fmpq_poly_get_coeff_fmpq(c, F->mu, i);
+        fmpz_pow_ui(dp, d, (ulong)(n - i));
+        fmpq_mul_fmpz(w, c, dp);
+        fmpq_t lc; fmpq_init(lc);
+        fmpq_poly_get_coeff_fmpq(lc, F->mu, n);
+        fmpq_div(w, w, lc);
+        fmpq_clear(lc);
+        if (!fmpz_is_one(fmpq_denref(w))) ok = 0;
+        else fmpz_poly_set_coeff_fmpz(mud, i, fmpq_numref(w));
+    }
+    /* A', B': coefficient k of x a polynomial in T over Z */
+    fmpz_poly_struct* Ap = malloc((size_t)la * sizeof(fmpz_poly_struct));
+    fmpz_poly_struct* Bp = malloc((size_t)lb * sizeof(fmpz_poly_struct));
+    fmpq_poly_struct* Aq = malloc((size_t)la * sizeof(fmpq_poly_struct));
+    fmpq_poly_struct* Bq = malloc((size_t)lb * sizeof(fmpq_poly_struct));
+    for (slong k = 0; k < la; k++) { fmpz_poly_init(Ap + k); fmpq_poly_init(Aq + k); }
+    for (slong k = 0; k < lb; k++) { fmpz_poly_init(Bp + k); fmpq_poly_init(Bq + k); }
+    for (int which = 0; which < 2 && ok; which++) {
+        const gr_poly_struct* P = which ? B : A;
+        fmpq_poly_struct* Q = which ? Bq : Aq;
+        fmpz_poly_struct* Z = which ? Bp : Ap;
+        fmpz* D = which ? DB : DA;
+        slong len = which ? lb : la;
+        fmpz_one(D);
+        for (slong k = 0; k < len; k++) {
+            nf_elem_get_fmpq_poly(tp, (const nf_elem_struct*)PM_ENTRY(P->coeffs, k, F), F->nf);
+            for (slong j = 0; j < fmpq_poly_length(tp); j++) {   /* t^j = T^j / d^j */
+                fmpq_poly_get_coeff_fmpq(c, tp, j);
+                fmpz_pow_ui(dp, d, (ulong)j);
+                fmpq_div_fmpz(w, c, dp);
+                fmpq_poly_set_coeff_fmpq(Q + k, j, w);
+            }
+            fmpz_lcm(D, D, fmpq_poly_denref(Q + k));
+        }
+        for (slong k = 0; k < len; k++) {
+            fmpq_poly_scalar_mul_fmpz(Q + k, Q + k, D);
+            fmpq_poly_get_numerator(Z + k, Q + k);
+        }
+    }
+    /* the bound C on the integer coordinates c_j of r' */
+    if (ok) {
+        slong prec = 128;
+        acb_ptr rho = _acb_vec_init(n);
+        arb_fmpz_poly_complex_roots(rho, mud, 0, prec);
+        acb_mat_t V, Vi; acb_mat_init(V, n, n); acb_mat_init(Vi, n, n);
+        for (slong k = 0; k < n; k++)
+            for (slong j = 0; j < n; j++) acb_pow_ui(acb_mat_entry(V, k, j), rho + k, (ulong)j, prec);
+        int inv = 0;
+        for (int tries = 0; tries < 4 && !(inv = acb_mat_inv(Vi, V, prec)); tries++) {
+            prec *= 4;
+            arb_fmpz_poly_complex_roots(rho, mud, 0, prec);
+            for (slong k = 0; k < n; k++)
+                for (slong j = 0; j < n; j++) acb_pow_ui(acb_mat_entry(V, k, j), rho + k, (ulong)j, prec);
+        }
+        if (!inv) ok = 0;
+        mag_t Ctot, Hk, h, e, rk, tm; mag_init(Ctot); mag_init(Hk); mag_init(h); mag_init(e); mag_init(rk); mag_init(tm);
+        mag_zero(Ctot);
+        for (slong k = 0; k < n && ok; k++) {
+            acb_get_mag(rk, rho + k);
+            mag_one(Hk);
+            for (int which = 0; which < 2; which++) {
+                const fmpz_poly_struct* Z = which ? Bp : Ap;
+                slong len = which ? lb : la;
+                mag_zero(h);                         /* ||P'(rho_k)||_2^2 */
+                for (slong i = 0; i < len; i++) {
+                    mag_zero(e);                     /* |P'_i(rho_k)| <= sum |z_j| |rho_k|^j */
+                    for (slong j = fmpz_poly_length(Z + i) - 1; j >= 0; j--) {
+                        mag_mul(e, e, rk);
+                        mag_set_fmpz(tm, (Z + i)->coeffs + j);
+                        mag_add(e, e, tm);
+                    }
+                    mag_mul(e, e, e);
+                    mag_add(h, h, e);
+                }
+                mag_sqrt(h, h);
+                mag_pow_ui(h, h, (ulong)((which ? la : lb) - 1));
+                mag_mul(Hk, Hk, h);
+            }
+            mag_zero(e);                             /* max_j |V^-1_jk| */
+            for (slong j = 0; j < n; j++) { acb_get_mag(tm, acb_mat_entry(Vi, j, k)); mag_max(e, e, tm); }
+            mag_mul(Hk, Hk, e);
+            mag_add(Ctot, Ctot, Hk);
+        }
+        if (ok) { mag_get_fmpz(Cb, Ctot); fmpz_mul_2exp(twoC, Cb, 1); fmpz_add_ui(twoC, twoC, 1); }
+        mag_clear(Ctot); mag_clear(Hk); mag_clear(h); mag_clear(e); mag_clear(rk); mag_clear(tm);
+        acb_mat_clear(V); acb_mat_clear(Vi);
+        _acb_vec_clear(rho, n);
+    }
+    /* images and CRT */
+    fmpz_poly_t R; fmpz_poly_init(R);
+    fmpz_zero(M);
+    if (ok) {
+        ulong p = UWORD(1) << (FLINT_BITS - 2);
+        nmod_poly_t mp, ap, bp, rp, cp; nmod_poly_factor_t fac;
+        ulong* xs = malloc((size_t)n * sizeof(ulong));
+        ulong* ys = malloc((size_t)n * sizeof(ulong));
+        slong primes = 0, tried = 0;
+        while (fmpz_cmp(M, twoC) <= 0 && ok) {
+            p = n_nextprime(p, 1);
+            if (++tried > 200000) { ok = 0; break; }
+            nmod_poly_init(mp, p); nmod_poly_init(ap, p); nmod_poly_init(bp, p);
+            nmod_poly_init(rp, p); nmod_poly_init(cp, p);
+            nmod_poly_factor_init(fac);
+            fmpz_poly_get_nmod_poly(mp, mud);
+            nmod_poly_roots(fac, mp, 0);
+            int good = fac->num == n;
+            for (slong k = 0; k < n && good; k++) {
+                /* a root factor is x - rho (monic, degree 1) */
+                xs[k] = n_negmod(nmod_poly_get_coeff_ui(fac->p + k, 0), p);
+                nmod_poly_zero(ap); nmod_poly_zero(bp);
+                for (int which = 0; which < 2; which++) {
+                    const fmpz_poly_struct* Z = which ? Bp : Ap;
+                    slong len = which ? lb : la;
+                    nmod_poly_struct* T = which ? bp : ap;
+                    for (slong i = 0; i < len; i++) {
+                        fmpz_poly_get_nmod_poly(cp, Z + i);
+                        nmod_poly_set_coeff_ui(T, i, nmod_poly_evaluate_nmod(cp, xs[k]));
+                    }
+                }
+                if (nmod_poly_length(ap) != la || nmod_poly_length(bp) != lb) good = 0;
+                else ys[k] = nmod_poly_resultant(ap, bp);
+            }
+            if (good) {
+                nmod_poly_interpolate_nmod_vec(rp, xs, ys, n);
+                if (fmpz_is_zero(M)) { fmpz_poly_set_nmod_poly(R, rp); fmpz_set_ui(M, p); }
+                else { fmpz_poly_CRT_ui(R, R, M, rp, 1); fmpz_mul_ui(M, M, p); }
+                primes++;
+            }
+            nmod_poly_factor_clear(fac);
+            nmod_poly_clear(mp); nmod_poly_clear(ap); nmod_poly_clear(bp);
+            nmod_poly_clear(rp); nmod_poly_clear(cp);
+        }
+        free(xs); free(ys);
+        (void)primes;
+    }
+    if (ok) {
+        /* Res(A, B) = r'(d t) / (DA^(lb-1) DB^(la-1)) */
+        fmpz_t den; fmpz_init(den);
+        fmpz_pow_ui(den, DA, (ulong)(lb - 1));
+        fmpz_pow_ui(dp, DB, (ulong)(la - 1));
+        fmpz_mul(den, den, dp);
+        fmpq_poly_zero(tp);
+        for (slong j = 0; j < fmpz_poly_length(R); j++) {
+            fmpz_pow_ui(dp, d, (ulong)j);
+            fmpq_set_fmpz_frac(w, (R->coeffs + j), den);
+            fmpq_mul_fmpz(w, w, dp);
+            fmpq_poly_set_coeff_fmpq(tp, j, w);
+        }
+        ok = pm_set_elem(r, tp, F);
+        fmpz_clear(den);
+    }
+    fmpz_poly_clear(R);
+    for (slong k = 0; k < la; k++) { fmpz_poly_clear(Ap + k); fmpq_poly_clear(Aq + k); }
+    for (slong k = 0; k < lb; k++) { fmpz_poly_clear(Bp + k); fmpq_poly_clear(Bq + k); }
+    free(Ap); free(Bp); free(Aq); free(Bq);
+    fmpz_poly_clear(mud); fmpq_poly_clear(tp);
+    fmpq_clear(c); fmpq_clear(w);
+    fmpz_clear(d); fmpz_clear(dp); fmpz_clear(DA); fmpz_clear(DB);
+    fmpz_clear(M); fmpz_clear(Cb); fmpz_clear(twoC);
+    return ok;
+}
+
+/* FLINT`PolynomialFieldResultant[a, b, x, opts] gives the resultant of a and b
+ * in K[x] (an element of K), K and opts as for FLINT`PolynomialFieldGCD.  WHY:
+ * the Trager residue polynomial over a number field (residueResultantInterpolate,
+ * src/internal/trager/GeneralPipeline.m) is a product of univariate resultants
+ * over Q(theta); spelled as a resultant in Q[t, x] reduced modulo mu, one of
+ * x-degrees 75 and 26 over Q(Sqrt[2]) cost 2.4 s (R5-D04).  Here the field is
+ * native: over Q(theta) multimodular with a proven bound
+ * (pm_nf_modular_resultant), else gr_poly_resultant.  The
+ * resultant of a zero polynomial is 0; unevaluated when out of scope. */
+static Expr* builtin_flint_polynomialfieldresultant(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 3) return NULL;
+    Expr** a = res->data.function.args;
+    PmField F;
+    if (!pm_field_init(&F, a[2], a + 3, res->data.function.arg_count - 3, NULL)) return NULL;
+    Expr* out = NULL;
+    gr_poly_t A, B, R;
+    gr_poly_init(A, F.K); gr_poly_init(B, F.K); gr_poly_init(R, F.K);
+    if (pm_from_expr(A, a[0], &F) && pm_from_expr(B, a[1], &F)) {
+        if (A->length == 0 || B->length == 0) {
+            out = expr_new_integer(0);
+        } else {
+            gr_ptr r = gr_heap_init(F.K);
+            if ((pm_nf_modular_resultant(r, A, B, &F) ||
+                 gr_poly_resultant(r, A, B, F.K) == GR_SUCCESS) &&
+                gr_poly_set_scalar(R, r, F.K) == GR_SUCCESS)
+                out = pm_to_expr(R, &F);
+            gr_heap_clear(r, F.K);
+        }
+    }
+    gr_poly_clear(A, F.K); gr_poly_clear(B, F.K); gr_poly_clear(R, F.K);
+    pm_field_clear(&F);
+    return out;
+}
+
 /* FLINT`FieldRowReduce[A, x, opts] gives {R, pivots}: R the reduced row
  * echelon form of the scalar matrix A over the field K (rows, zero rows last;
  * the same number of rows as A) and pivots the 1-based pivot columns.  K and
@@ -2558,6 +2797,15 @@ void flint_polymat_init(void) {
         "FLINT`PolynomialQuotientRemainder; over Q[t]/(mu) the certified modular "
         "algorithm is used (no coefficient growth with the field degree). "
         "Computed via FLINT. Returns unevaluated if out of scope.");
+
+    symtab_add_builtin(SYM_FLINT_PolynomialFieldResultant, builtin_flint_polynomialfieldresultant);
+    symtab_get_def(SYM_FLINT_PolynomialFieldResultant)->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring(SYM_FLINT_PolynomialFieldResultant,
+        "FLINT`PolynomialFieldResultant[a, b, x, opts] gives the resultant of a and "
+        "b in K[x], an element of K. K and opts as for "
+        "FLINT`PolynomialQuotientRemainder (Q, GF(p) with Modulus -> p, Q[t]/(mu) "
+        "with Extension -> {t, mu}). 0 when a or b is 0. Computed via FLINT "
+        "gr_poly_resultant. Returns unevaluated if out of scope.");
 
     symtab_add_builtin(SYM_FLINT_PolynomialExtendedGCD, builtin_flint_polynomialextendedgcd);
     symtab_get_def(SYM_FLINT_PolynomialExtendedGCD)->attributes |= ATTR_PROTECTED;

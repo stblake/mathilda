@@ -103,6 +103,16 @@ static void test_d02(void) {
     TR_TRUE("With[{P1 = y^4 - 3 Sqrt[2] (x^3 + 1)^2}, r5Curve[1/(x y) + r5dl[x + y, P1], P1]]");
 }
 
+/* R5-D04: the residue polynomial over Q(Sqrt[2]) needs Res_x(nrm, Dn) at
+ * x-degrees 75 and 26: as a resultant in Q[t, x] 2.4 s per interpolation
+ * node, > 180 s in all; natively (FLINT`PolynomialFieldResultant, multimodular
+ * with a proven bound) 7 ms per node, 3.3 s in all. */
+static void test_d04(void) {
+    TR_TRUE("FLINT`PolynomialFieldResultant[3 x^3 + t x + 1/2, x^2 - t/3 x + 5, x, Extension -> {t, t^2 - 2/9}] ==="
+            " PolynomialRemainder[Together[Resultant[3 x^3 + t x + 1/2, x^2 - t/3 x + 5, x]], t^2 - 2/9, t]");
+    TR_TRUE("With[{F = y^3 + y^2 + Expand[(x^2 - 2) (x - Sqrt[2]) (x^6 + 1)]}, r5Curve[r5dl[x + y, F], F]]");
+}
+
 #define R5_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -118,6 +128,7 @@ int main(int argc, char** argv) {
     R5_GROUP("a34", test_a34);
     R5_GROUP("qi", test_qi);
     R5_GROUP("d02", test_d02);
+    R5_GROUP("d04", test_d04);
     printf("trager_adversarial_r5 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;
 }
