@@ -22,6 +22,11 @@ static void define_helpers(void) {
         "r4Anti[f_, m_ : \"Trager\"] := Module[{F = Integrate[f, x, Method -> m]},"
         "  FreeQ[F, Integrate] && TrueQ[PossibleZeroQ[D[F, x] - f]] && r4Num[F, f]]; "
         "r4NonElem[f_, m_ : \"Trager\"] := Module[{F = Integrate[f, x, Method -> m]}, !FreeQ[F, Integrate]]; "
+        /* an answer on a curve checked at points of every component (A01, D02) */
+        "r4Curve[f_, F_] := Module[{G = Trager`TragerIntegrateCurve[f, {F, y}, x], d, n = Exponent[F, y]},"
+        "  If[ListQ[G], G, d = D[G, x] - D[G, y] D[F, x]/D[F, y] - f;"
+        "   Max[Flatten[Table[Abs[Quiet[N[d /. {x -> x0, y -> Root[Function[Evaluate[F /. {x -> x0, y -> #}]], k]}, 40]]],"
+        "     {x0, {2/7, -5/3, 11/4 + I/3}}, {k, n}]]] < 10^-20]]; "
         "True");
     free(r);
 }
@@ -119,18 +124,15 @@ static void test_d03(void) {
  * larger constant field.  Lines y = r(x, c): one integration over Q(s)(x), s
  * -> gamma(x, y); checked here independently at points of every component. */
 static void test_a01(void) {
-    char* r = tr_eval(
-        "r4Curve[f_, F_] := Module[{G = Trager`TragerIntegrateCurve[f, {F, y}, x], d, n = Exponent[F, y]},"
-        "  If[ListQ[G], G, d = D[G, x] - D[G, y] D[F, x]/D[F, y] - f;"
-        "   Max[Flatten[Table[Abs[Quiet[N[d /. {x -> x0, y -> Root[Function[Evaluate[F /. {x -> x0, y -> #}]], k]}, 40]]],"
-        "     {x0, {2/7, -5/3, 11/4 + I/3}}, {k, n}]]] < 10^-20]]; True");
-    free(r);
     TR_TRUE("r4Curve[1/(x (y + 1)), Expand[(y + x^2 - 1)^3 - 2 x^3]]");
     TR_TRUE("r4Curve[1/(x y), -1 - x - x^2 + 2 x^3 + x^5 - x^6 + y + 4 x y - x^4 y - 2 y^2 - 3 x y^2 + y^3]");
     TR_TRUE("r4Curve[1/(x (y + 1)), y^3 - 2 x^3]");
     TR_TRUE("r4Curve[1/(x y), Expand[(y - 1)^3 - 2 x^3]]");
     /* the curve's own constants (D02): K0 over Q(Sqrt[2]) */
-    TR_TRUE("Simplify[Trager`TragerIntegrateCurve[1/y, {y^4 - Sqrt[2] (x + 1)^2, y}, x] - y^7/(x + 1)^3] === 0");
+    /* y^7/(x + 1)^3 modulo the curve; since v0.7296 (the Q(s) route) the
+     * reduced spelling Sqrt[2] y^3/(x + 1) */
+    TR_TRUE("With[{G = Trager`TragerIntegrateCurve[1/y, {y^4 - Sqrt[2] (x + 1)^2, y}, x]},"
+            " PolynomialRemainder[Numerator[Together[G - y^7/(x + 1)^3]], y^4 - Sqrt[2] (x + 1)^2, y] === 0 && LeafCount[G] <= 20]");
     TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[y/(x^3 + 1), {y^4 - Sqrt[2] (x^3 + 1)^2, y}, x], {\"not elementary\", _}]");
 }
 
@@ -191,6 +193,32 @@ static void test_b04(void) {
     TR_TRUE("Check[Integrate[Sqrt[1 + 1/x]/(x + 2), {x, -1, 1}]; True, False]");
 }
 
+/* R4-D02: curves split over Qbar with constants in the equation, components
+ * of degree 2 in y.  Each was an internal failure or a decline; now one
+ * integration over Q(s), s a primitive element of K0, then s -> thetaFn(x, y)
+ * (genericComponentAnswer).  Checked independently at points of EVERY
+ * component (r4Curve, from a01): the substitution is what could go wrong on a
+ * conjugate component.  Also the prerequisite (the general engine over Q(s)
+ * leaked its residue generator) and the complex conjugate components of the
+ * sextic (ConstantOutsideResidueField: F1's coefficients now in K0's Root). */
+static void test_d02(void) {
+    TR_TRUE("r4Curve[1/(x y), y^4 - 3 Sqrt[2] (x^3 + 1)^2]");
+    TR_TRUE("r4Curve[1/(x y), y^6 - Sqrt[2] (x^3 + 1)^3]");
+    TR_TRUE("r4Curve[1/(x y), y^4 - I (x^3 + 1)^2]");
+    TR_TRUE("r4Curve[1/(x y), y^4 - 2 (x^3 + 1)^2]");
+    /* compact: radicands in K(c), not cubics in Sqrt[2] + gamma */
+    TR_TRUE("LeafCount[Trager`TragerIntegrateCurve[1/(x y), {y^4 - 3 Sqrt[2] (x^3 + 1)^2, y}, x]] < 200");
+    /* over Q(s): no residue generator escapes (generalCurveVerification) */
+    TR_TRUE("r4Curve[1/(x y), y^2 - s (x^3 + 1) /. s -> 3]");
+    TR_TRUE("With[{G = Trager`TragerIntegrateCurve[1/(x y), {y^2 - s (x^3 + 1), y}, x]}, !ListQ[G] && !FreeQ[G, RootSum]]");
+    TR_TRUE("!ListQ[Trager`TragerIntegrateCurve[1/(x y), {y^3 - s (x^2 + 1), y}, x]]");
+    /* the complex components of the sextic integrate over their own K0 */
+    TR_TRUE("Block[{Trager`Private`tragerAlgConstants = {Sqrt[2]}}, Module[{cfs = Trager`Private`generalConstantField["
+            "y^6 - Sqrt[2] (x^3 + 1)^3, y, x, True]}, Length[cfs] === 3 && AllTrue[cfs, FreeQ[#[\"F1\"], Power[-1, _]] &]]]");
+    /* the certificate on the same curve is unchanged */
+    TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[y/(x^3 + 1), {y^4 - Sqrt[2] (x^3 + 1)^2, y}, x], {\"not elementary\", _}]");
+}
+
 #define R4_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -206,6 +234,7 @@ int main(int argc, char** argv) {
     R4_GROUP("c04", test_c04);
     R4_GROUP("d03", test_d03);
     R4_GROUP("a01", test_a01);
+    R4_GROUP("d02", test_d02);
     R4_GROUP("e01", test_e01);
     R4_GROUP("c03", test_c03);
     R4_GROUP("b01", test_b01);

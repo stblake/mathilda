@@ -151,6 +151,32 @@ Q(i) in the equation still declines at the integral basis. Next step: the generi
 A01 for components of higher degree (the general engine on F1 over Q(s, K) with s a parameter, then
 s -> gamma), which needs parameters together with constants in the general engine.
 
+**Status: fixed (v0.7296).** All three reproducers answer in under 1 s (0.6, 1.0 and 0.7 s; 119, 119
+and 107 leaves), each checked at points of every component (test group d02).
+
+- **Route** (`genericComponentAnswer`, GeneralPipeline.m), after the steps above:
+    1. A primitive element theta of K0 over Q (c + j g, g the curve's own constants) becomes a parameter s.
+    2. F1 and f are written over Q(s), and the general engine integrates once over Q(s).
+    3. `thetaFn = gamma + j g` replaces s.
+- **Proof:**
+    - The answer has its constants in Q(s). Every denominator, logand, RootSum leading coefficient and
+      RootSum discriminant is nonzero modulo the minimal polynomial of theta. So the identity holds at
+      every conjugate theta_k, by Galois.
+    - Modulo the curve, `thetaFn` is constant, a root of the minimal polynomial, and a zero of F1(s).
+      So on each component it is that component's theta_k.
+    - A generic NonElementary verdict is not used, since s = theta may lie on the special locus.
+- **Two fixes on the way:**
+    - The general engine over Q(params) read back its Q-basis log terms with the residue generator
+      left in (`t21 Log[...]`, a `generalCurveVerification` failure on `{y^2 - s (x^3 + 1), y}`). They are
+      now averaged over the embeddings as one RootSum.
+    - The sextic's `ConstantOutsideResidueField` came from the complex conjugate components:
+        - Their c was the `Solve` spelling `(-1)^(2/3) 2^(1/6)`. The evaluator splits it in every power, so
+          F1 carried `2^(5/6)`, which is not in K0.
+        - c is now a `Root` object, and F1's coefficients are written in it.
+        - The conjugate interpolation then answers, slowly; the new route runs first.
+- **Remaining limit:** a RootSum of degree >= 3 in its root over Q(s) is not written out in
+  `thetaFn`, so the route defers to the conjugate interpolation there.
+
 #### R4-D03. `FieldOfRootToNumberField` on the curve entry when the residue field is large
 `TragerIntegrateCurve[1/((x - 3^(1/3)) y), {y^2 - x^5 - Sqrt[2] x - 1, y}, x]` gives an internal
 failure in 1.3 s; with `2 Sqrt[5]` the same failure takes 51-81 s. The radical spelling of the same

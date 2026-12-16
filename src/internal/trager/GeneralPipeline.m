@@ -571,14 +571,26 @@ generalLogPart[B_Association, r_List, Y_Symbol] := Module[
   If[B["genus"] =!= 0 && crude > Max[degs], generalTraceCertificate[B, r, Dn, G, nrm, R, Z]];
   If[basisFirst,
     attempt = catchTrager[generalBasisLogPart[B, r, Dn, G, nrm, R, Z]];
-    If[!tragerFailQ[attempt], Return[tragerLogExpressions[attempt[[1]], B, attempt[[2]], Y], Module]];
+    If[!tragerFailQ[attempt], Return[generalBasisExpressions[attempt[[1]], B, attempt[[2]], Y], Module]];
     If[!tragerRetryableQ[attempt] || Max[degs] === 1, Throw[attempt, "TragerFail"]]];
   orb = If[orbitFirst, $Failed, generalOrbitLogPart[B, r, Dn, G, nrm, R, Z]];
   If[orb =!= $Failed, Return[generalOrbitExpressions[B, orb, Z, Y], Module]];
   If[B["genus"] === 0, throwInternal["generalGenus0DivisorNotPrincipal"]];
   If[basisFirst, Throw[attempt, "TragerFail"]];
   attempt = generalBasisLogPart[B, r, Dn, G, nrm, R, Z];
-  tragerLogExpressions[attempt[[1]], B, attempt[[2]], Y]];
+  generalBasisExpressions[attempt[[1]], B, attempt[[2]], Y]];
+
+generalBasisExpressions::usage = "generalBasisExpressions[K, B, logs, Y] presents the Q-basis terms {{c_j, u_j}} of generalBasisLogPart over the residue field K. Over Q(theta) (and Q) it is tragerLogExpressions: the generator replaced by its embedding theta. Over Q(params)[t]/(mu) there is no explicit theta (residueFieldTower): the terms are averaged over the d = deg mu embeddings of K, {{1/d, RootSum[mu, Function[Sum_j c_j(#) Log[u_j(#)]]], \"RootSum\"}}. Each embedding sigma of K over Q(params) maps the identity r = Sum_j c_j du_j/u_j (r over Q(params)) to r = Sum_j sigma(c_j) d sigma(u_j)/sigma(u_j), so the mean over all of them is an antiderivative too (mu is irreducible over Q(params): K is a field).";
+generalBasisExpressions[K_Association, B_Association, logs_List, Y_Symbol] := Module[{t, mu, d, terms},
+  If[!(tragerParams =!= {} && K["Type"] === "Fn" && fieldExtQ[K] && K["theta"] === None &&
+       !FreeQ[logs, K["t"]]),
+    Return[tragerLogExpressions[K, B, logs, Y], Module]];
+  t = K["t"]; mu = K["mu"]; d = Exponent[mu, t];
+  (* the generator escaped the answer before this (R4-D02 probe:
+     TragerIntegrateCurve[1/(x y), {y^2 - s (x^3 + 1), y}, x] read back
+     t21/3 Log[...], t21^2 = 1/s, and failed generalCurveVerification) *)
+  terms = Total[(#[[1]] Log[Together[afToY[B, #[[2]], Y]]]) & /@ logs];
+  {{1/d, RootSum[Function[Evaluate[mu /. t -> Slot[1]]], Function[Evaluate[terms /. t -> Slot[1]]]], "RootSum"}}];
 
 generalConstantsQ::usage = "generalConstantsQ[] is True when the general engine runs over Q(constants) in the radical engine's convention: radical (or general) constants declared, not Q(i), no parameters.";
 generalConstantsQ[] := tragerAlgConstants =!= {} && !TrueQ[tragerConstantI] && tragerParams === {} && tragerBaseOverride === None;
@@ -1162,9 +1174,32 @@ generalConstantField[Fxy_, y_Symbol, x_Symbol, all_] := Module[
     If[own =!= {},
       gens1 = DeleteDuplicates[Join[DeleteCases[own, I], DeleteCases[gens1, I]]];
       gen1 = gen1 || !AllTrue[gens1, MatchQ[#, Power[_?rationalNumberQ, _Rational]] &]];
+    (* a general K0 takes c as a Root object, as without constants of the
+       curve's own: the radical spelling from Solve ((-1)^(2/3) 2^(1/6)) is a
+       product of atoms that the evaluator splits again in every power of c
+       (c^5 = (-1)^(1/3) 2^(5/6)), each atom outside K0 *)
+    If[gen1 && Head[c1] =!= Root && !FreeQ[c1, Power[_, _Rational]],
+      With[{rt = Module[{mp = Quiet[MinimalPolynomial[c1, T]]},
+          If[!PolynomialQ[mp, T], None,
+            SelectFirst[Table[Root[Function[Evaluate[mp /. T -> Slot[1]]], kk], {kk, Exponent[mp, T]}],
+              Abs[Quiet[N[# - c1, 40]]] < 10^-25 &, None]]]},
+        If[rt =!= None, gens1 = gens1 /. c1 -> rt; c1 = rt]]];
     F1s1 = Select[First /@ FactorList[Fxy, Extension -> If[(!gen1 && !FreeQ[cr1, _Complex]) || MemberQ[own, I], Prepend[gens1, I], gens1]], !FreeQ[#, y] &];
     F11 = SelectFirst[F1s1, Abs[Quiet[N[# /. {x -> x0, y -> y0}, 40]]] < 10^-25 &, None];
     If[F11 === None || Exponent[F11, y] =!= n/d, Return[None, Module]];
+    (* a general K0: the factor's coefficients written in the generator c.
+       FactorList spells them with atoms of the larger field it worked in --
+       2 + 2 x^3 + (2^(5/6) + (-1)^(2/3) 2^(5/6)) y^2 on a complex component of
+       y^6 - Sqrt[2] (x^3 + 1)^3, where 2^(5/6) alone is not in K0 =
+       Q((-1)^(2/3) 2^(1/6)) -- and the residue fields, built over K0, then
+       met a constant outside them (internal ConstantOutsideResidueField) *)
+    If[gen1, With[{cl = CoefficientList[Expand[F11], {x, y}]},
+      With[{rw = Quiet[Map[Function[cf0, If[cf0 === 0 || rationalNumberQ[cf0], cf0,
+            With[{an = ToNumberField[cf0, c1]},
+              If[Head[an] === AlgebraicNumber, an[[2]] . (c1^Range[0, Length[an[[2]]] - 1]), $Failed]]]],
+          cl, {2}]]},
+        If[FreeQ[rw, $Failed],
+          F11 = Expand[Sum[rw[[i, k]] x^(i - 1) y^(k - 1), {i, Length[rw]}, {k, Length[rw[[i]]]}]]]]]];
     <|"c" -> c1, "gens" -> gens1, "general" -> gen1, "ci" -> ((!gen1 && !FreeQ[cr1, _Complex]) || MemberQ[own, I]), "F1" -> Expand[F11], "gamma" -> gexpr|>];
   If[!TrueQ[all], Return[record[First[y0s]], Module]];
   (* all: one record per root of mu (per conjugate component), the first the
@@ -1204,6 +1239,12 @@ integrateGeneralCurveK0[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Module[{
         throwInternal["ConjugateComponentsLinear", <|"curve" -> Fxy|>],
         throwDecline["general curve over its constant field: components of degree 1 in y (tragerOption[\"ConjugateComponents\"] -> False)"]]];
       Return[cs, Module]]];
+  (* components of degree >= 2: once over Q(s) (genericComponentAnswer, R4-D02)
+     first when the curve has constants of its own or K0 is general -- there
+     the direct route over K0 mostly ends with log constants beyond K0 (or
+     outside its residue fields) and the conjugate interpolation *)
+  With[{hard = !FreeQ[Fxy, (_Power | _Root)?tragerConstAtomQ] || !FreeQ[Fxy, _Complex] || TrueQ[cf["general"]]},
+    If[hard, With[{gc = genericComponentAnswer[f, Fxy, y, x, method, cf]}, If[gc =!= None, Return[gc, Module]]]]];
   ad = Block[{tragerAlgConstants = cf["gens"], tragerGeneralConstants = cf["general"] || TrueQ[tragerGeneralConstants],
       tragerConstantI = TrueQ[Lookup[cf, "ci", False]] || TrueQ[tragerConstantI]},
     generalAntiderivative[integrateGeneralCurve[f, cf["F1"], y, x, method]]];
@@ -1219,6 +1260,7 @@ integrateGeneralCurveK0[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Module[{
      Q(Sqrt[2])) do not follow gamma onto the conjugate components: such an
      answer holds on F1 only and is not one over Q -- a decline *)
   If[!curveAntiderivativeQ[f, ad, Fxy, y, x],
+    With[{gc = genericComponentAnswer[f, Fxy, y, x, method, cf]}, If[gc =!= None, Return[gc, Module]]];
     If[TrueQ[tragerOption["ConjugateComponents"]],
       With[{cs = integrateGeneralCurveConjugates[f, Fxy, y, x, method]}, If[cs =!= None, Return[cs, Module]]]];
     (* every conjugate component is integrated by the complete procedure
@@ -1276,6 +1318,139 @@ linearComponentsOnce[f_, Fxy_, y_Symbol, x_Symbol, method_String, cf_Association
      of gamma(x, y) (curveZeroQ takes constant atoms only) *)
   curveAnswerProved = A /. cs -> gm;
   curveAnswerProved];
+
+(* -------------------------------------------------------------------------- *)
+(* Components of any degree, once over Q(s) (R4-D02).  A curve over K that     *)
+(* splits over K0 = K(c): y^4 - 3 Sqrt[2] (x^3 + 1)^2 has the components       *)
+(* y^2 = c_k (x^3 + 1), c_k^2 = 3 Sqrt[2].  The answer on one component over   *)
+(* K0 has residues in K0(Sqrt[c]), which do not follow gamma onto the          *)
+(* conjugate components, and the conjugate interpolation over the compositum   *)
+(* is slow and failed its check.  Instead (the R4 lesson: integrate            *)
+(* generically, never substitute a constant into a presented answer):          *)
+(*   theta, a primitive element of K0 over Q, is replaced by a symbol s; F1    *)
+(*   and f become F1s, fs over Q(s) with F1s(theta) = F1, fs(theta) = f;        *)
+(*   the general engine integrates fs on F1s over Q(s): A(x, y, s);             *)
+(*   A has its constants in Q(s) and every denominator it, fs or a RootSum of   *)
+(*   it needs is nonzero modulo mu, the minimal polynomial of theta: so the     *)
+(*   identity D_x A = fs mod F1s holds at every root theta_k of mu (Galois),    *)
+(*   i.e. A(theta_k) is an antiderivative on sigma_k(F1);                       *)
+(*   thetaFn(x, y) = gamma(x, y) + j g (g the curve's own constants) is         *)
+(*   constant on the curve, a root of mu there, and F1s(thetaFn) = 0 on it: on  *)
+(*   each component thetaFn takes the theta_k of that component;               *)
+(*   so A(x, y, thetaFn) is an antiderivative on every component (the s-part   *)
+(*   of its derivative carries d thetaFn/dx = 0).                              *)
+(* A generic NonElementary verdict proves nothing at s = theta (the special     *)
+(* locus): the route then gives None and the other routes decide.              *)
+(* -------------------------------------------------------------------------- *)
+
+tragerOption["GenericComponents"] = True;
+genericComponentAnswer::usage = "genericComponentAnswer[f, Fxy, y, x, method, cf] integrates f(x, y) dx on a curve Fxy over K (Q or Q(own constants)) that splits over K0 = K(c) into components of degree >= 2 in y (cf from generalConstantField), once over Q(s): a primitive element theta of K0 over Q becomes the parameter s, the general engine integrates on F1(x, y, s), and s -> thetaFn(x, y), a function constant on the curve with the value theta_k on the k-th component (see the comment above for the proof). Returns the antiderivative (recorded in curveAnswerProved), or None when a step does not apply: no primitive element found, a constant left over Q(s), no generic answer (a generic NonElementary is not a certificate here), a denominator vanishing at a conjugate, a RootSum of degree >= 3 in its root over Q(s), or a failed check.";
+genericComponentAnswer[f_, Fxy_, y_Symbol, x_Symbol, method_String, cf_Association] := Module[
+  {c = cf["c"], gm = cf["gamma"], F1 = cf["F1"], s = Unique["Trager`Private`gc"], own, dK, d, Dg, j, th, thFn, mu, atoms,
+   reps, toS, F1s, fs, A, yp, dens, Zz = Unique["Trager`Private`gz"], rsq, ok, out, x0s, pts},
+  If[!TrueQ[tragerOption["GenericComponents"]], Return[None, Module]];
+  (* the curve's own constants (K) and the degrees: [K0 : Q] = d [K : Q] *)
+  own = DeleteDuplicates[Join[Cases[{Fxy}, (_Power | _Root)?tragerConstAtomQ, Infinity],
+    If[FreeQ[Fxy, _Complex], {}, {I}]]];
+  d = Exponent[Fxy, y]/Exponent[F1, y];
+  If[!IntegerQ[d] || d < 2, Return[None, Module]];
+  dK = If[own === {}, 1, Quiet[Exponent[MinimalPolynomial[First[ToNumberField[own]], s], s]]];
+  If[!IntegerQ[dK], Return[None, Module]];
+  Dg = d dK;
+  (* theta = c + j g: finitely many j make the degree drop (two embeddings of
+     K0 agreeing on c + j g for two values of j agree on g and c) *)
+  th = None;
+  Do[With[{cand = If[own === {}, c, c + jj (Plus @@ own)]},
+      With[{mp = Quiet[MinimalPolynomial[cand, s]]},
+        If[PolynomialQ[mp, s] && Exponent[mp, s] === Dg, th = cand; j = jj; mu = mp; Break[]]]],
+    {jj, If[own === {}, {0}, Range[1, Dg^2 + 1]]}];
+  If[th === None, tragerVerbose[1, "genericComponentAnswer: no primitive element of K0", "c" -> c]; Return[None, Module]];
+  thFn = If[own === {}, gm, gm + j (Plus @@ own)];
+  (* every constant atom of F1 and f as a polynomial in s (theta -> s) *)
+  (* every algebraic number atom, nested ones too ((12 Sqrt[2])^(3/2) in F1):
+     the replacement below is top-down, so the outermost atom is rewritten *)
+  atoms = DeleteDuplicates[Join[Cases[{F1, f, c}, Power[_?NumericQ, _Rational] | _Root, Infinity],
+    If[FreeQ[{F1, f, c}, _Complex], {}, {I}]]];
+  reps = Quiet[(# -> With[{an = ToNumberField[#, th]},
+      If[Head[an] === AlgebraicNumber && Length[an[[2]]] === Dg, an[[2]] . (s^Range[0, Dg - 1]), $Failed]]) & /@ atoms];
+  If[!FreeQ[reps, $Failed], Return[None, Module]];
+  (* the atoms first ((4 I)^(3/2) whole), then a Gaussian number a + b I left
+     outside them, written with I's polynomial in s *)
+  toS[e_] := With[{iS = Lookup[reps, I, None]},
+    Together[(e /. reps) /. {Complex[a_, b_] :> If[iS === None, $Failed, a + b iS]}]];
+  F1s = Expand[Numerator[Together[toS[F1]]]];
+  F1s = Expand[PolynomialRemainder[F1s, mu, s]];
+  fs = toS[f];
+  fs = Together[PolynomialRemainder[Expand[Numerator[fs]], mu, s]/PolynomialRemainder[Expand[Denominator[fs]], mu, s]];
+  If[!FreeQ[{F1s, fs}, $Failed | _Complex | Power[_, _Rational] | _Root | _AlgebraicNumber] ||
+     !PolynomialQ[F1s, {x, y, s}] || Exponent[F1s, y] =!= Exponent[F1, y],
+    Return[None, Module]];
+  tragerVerbose[1, "genericComponentAnswer: the component over Q(s) (R4-D02)", "theta" -> th, "mu" -> mu, "F1(s)" -> F1s, "f(s)" -> fs];
+  (* the general engine over Q(s): a clean constant state, s a parameter *)
+  A = Block[{tragerAlgConstants = {}, tragerConstantI = False, tragerGeneralConstants = False, tragerParams = {},
+      tragerCurveConstantsDeclared = False, curveAnswerProved = None},
+    TragerIntegrateCurve[fs, {F1s, y}, x, method]];
+  If[ListQ[A] || !FreeQ[A, Integrate],
+    tragerVerbose[1, "genericComponentAnswer: no generic answer (proves nothing at s = theta)", "result" -> A];
+    Return[None, Module]];
+  If[!FreeQ[A, _Complex | Power[_?NumericQ, _Rational] | _Root | _AlgebraicNumber], Return[None, Module]];
+  (* the Galois argument: every denominator in s nonzero modulo mu, and every
+     RootSum over Q(s) of the same degree and squarefree at each theta_k *)
+  rsq = Cases[{A}, RootSum[q_, _] :> Together[q[Zz]], Infinity];
+  dens = Join[
+    Cases[{A /. RootSum[q_, fn_] :> {q[Zz], fn[Zz]}, fs}, Power[b_, _?Negative] /; !FreeQ[b, s] :> b, Infinity],
+    Cases[{A /. RootSum[q_, fn_] :> fn[Zz]}, Log[u_] :> u, Infinity],
+    Join @@ ({Coefficient[Numerator[#], Zz, Exponent[Numerator[#], Zz]], Discriminant[Numerator[#], Zz]} & /@ rsq)];
+  ok = AllTrue[dens, Function[b, With[{t = Together[b]},
+    AllTrue[{Numerator[t], Denominator[t]}, FreeQ[#, s] || PolynomialRemainder[Expand[#], mu, s] =!= 0 &]]]];
+  If[!ok, tragerVerbose[1, "genericComponentAnswer: a denominator vanishes at a conjugate of theta"]; Return[None, Module]];
+  (* thetaFn constant on the curve, a root of mu there, and F1s(thetaFn) = 0 on it *)
+  yp = -D[Fxy, x]/D[Fxy, y];
+  If[!curveZeroQ[Together[D[thFn, x] + D[thFn, y] yp], Fxy, y] ||
+     !curveZeroQ[Together[mu /. s -> thFn], Fxy, y] ||
+     !curveZeroQ[Together[F1s /. s -> thFn], Fxy, y],
+    tragerVerbose[1, "genericComponentAnswer: thetaFn is not the component's constant"]; Return[None, Module]];
+  (* presentation: RootSums over Q(s) of degree <= 2 written out (symmetric in
+     the square root, so the branch of a radical of thetaFn does not matter);
+     higher degree is left to the other routes *)
+  out = A /. RootSum[q_, fn_] /; !FreeQ[q[Zz], s] :> explicitRootSumIn[q, fn, s];
+  If[!FreeQ[out, $Failed] || !FreeQ[Cases[{out}, RootSum[q_, _] :> q[Zz], Infinity], s],
+    tragerVerbose[1, "genericComponentAnswer: a RootSum of degree >= 3 over Q(s) (left to the other routes)"]; Return[None, Module]];
+  out = If[Head[out] === Plus, Plus @@ (modMuReduce[#, mu, s] & /@ List @@ out), modMuReduce[out, mu, s]];
+  (* radicands in K(c) rather than Q(theta): s = c + j g, each radicand reduced
+     modulo the minimal polynomial mc of c over K (exact at every c_k: the
+     sigma_k fix K), then c -> gamma -- Sqrt[a + b gamma] with a, b in K in
+     place of Sqrt of a cubic in Sqrt[2] + gamma *)
+  out = Module[{cS = Unique["Trager`Private`gk"], mc, red, redTerm},
+    mc = SelectFirst[First /@ If[own === {}, FactorList[mu /. s -> cS], Quiet[FactorList[MinimalPolynomial[c, cS], Extension -> own]]],
+      !FreeQ[#, cS] && Quiet[Abs[N[# /. cS -> c, 40]]] < 10^-25 &, None];
+    If[mc === None, out /. s -> thFn,
+      red[a_] := With[{t = Together[a]},
+        Together[PolynomialRemainder[Expand[Numerator[t]], mc, cS]/PolynomialRemainder[Expand[Denominator[t]], mc, cS]]];
+      (* a rational term (constants of K allowed, no logarithm, no radical of
+         a function): its numerator reduced modulo mc when the denominator is
+         free of c -- the same value at every c_k *)
+      redTerm[e_] := If[!FreeQ[e, cS] && FreeQ[e, Log | ArcTan | ArcTanh | RootSum] &&
+          FreeQ[e, Power[a_, _Rational] /; !FreeQ[a, x | y | cS]],
+        With[{t = Together[e]}, If[FreeQ[Denominator[t], cS],
+          Together[PolynomialRemainder[Expand[Numerator[t]], mc, cS]/Denominator[t]], e]], e];
+      (* the rational terms too (modMuReduce leaves logarithms and radicals
+         alone): y (Sqrt[2] + gamma)^3 ... becomes Sqrt[2] y^3/(x + 1) *)
+      With[{o2 = (out /. s -> If[own === {}, cS, cS + j (Plus @@ own)]) /.
+          {Power[a_, r_Rational] /; !FreeQ[a, cS] :> Power[red[a], r]}},
+        (If[Head[o2] === Plus, Plus @@ (redTerm /@ List @@ o2), redTerm[o2]]) /. cS -> gm]]];
+  (* a numeric guard on every component (the proof above is exact; this
+     catches an implementation slip): three x0, every root y0, 40 digits *)
+  x0s = {37/17, -5/7, 11/3};
+  pts = Flatten[Table[{x0, #} & /@ Quiet[y /. NSolve[(Fxy /. x -> x0) == 0, y, WorkingPrecision -> 60]], {x0, x0s}], 1];
+  If[Length[pts] =!= 3 Exponent[Fxy, y] ||
+     !AllTrue[pts, Function[p, With[{v = Quiet[N[(D[out, x] + D[out, y] yp - f) /. {x -> p[[1]], y -> p[[2]]}, 40]]},
+       NumberQ[v] && Abs[v] < 10^-25]]],
+    tragerVerbose[1, "genericComponentAnswer: the numeric guard failed (an implementation slip; the other routes decide)"];
+    Return[None, Module]];
+  tragerNoteRoute["GenericComponents"];
+  curveAnswerProved = out;
+  out];
 
 modMuReduce::usage = "modMuReduce[e, mu, s] is the term e, when it is a rational function of the other symbols and s, written as a polynomial in s of degree below deg mu with the inverse of its denominator modulo the irreducible mu (extended gcd): the same value at every root of mu. Other terms (logarithms, radicals, RootSums) and a denominator sharing a root with mu are returned unchanged.";
 modMuReduce[e_, mu_, s_Symbol] := Module[{t, num, den, eg},
