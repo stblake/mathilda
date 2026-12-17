@@ -390,7 +390,145 @@ presentLogsPre[f_, F_, x_Symbol] := Module[{G},
      (rootSumNormalize) *)
   If[TrueQ[tragerOption["RootSumNormalize"]],
     G = Quiet[Internal`CPUTimeConstrained[rootSumNormalize[G, x], tragerOption["RealFormTime"], G]]];
+  (* logands that are powers on a weighted-homogeneous curve, the power taken
+     out (logandWeightedRoot, R6-D03) *)
+  If[TrueQ[tragerOption["LogandWeightedRoot"]],
+    G = With[{G2 = Quiet[Internal`CPUTimeConstrained[logandWeightedRoot[f, G, x], tragerOption["RealFormTime"], G]]},
+      tragerVerbose[2, "presentLogs: logandWeightedRoot (logands that are powers on a weighted-homogeneous curve)",
+        "leaves" -> {LeafCount[G], LeafCount[G2]}, "form" -> G2];
+      G2]];
   G];
+
+(* -------------------------------------------------------------------------- *)
+(* Logands that are powers on the curve (R6-D03).  On y^n = alpha x^m + beta   *)
+(* with n | m (w = m/n), t = y/x^w generates the functions invariant under     *)
+(* x -> zeta_m x, y -> zeta_m^w y, a RATIONAL field: x^m = beta/(t^n - alpha). *)
+(* A logand a(x, y) whose monomials x^i y^j all have i + w j = d (mod m) is    *)
+(* x^d R(t), R rational in t.  Trager's generator is often that of a multiple *)
+(* k D of the divisor D of a smaller function -- the logand of                *)
+(* (x^4 - Sqrt[3])/((x^4 + Sqrt[3]) (x^4 + 1)^(1/4)) over r^4 = (3 + Sqrt[3])/32 *)
+(* is -2 (x - 2 r y)^4 reduced modulo y^4 = x^4 + 1, a fourth power that no   *)
+(* literal factorisation sees (logPower works before reduction) --, and the    *)
+(* real presentation of the unreduced family needs pinned cuts (2341 leaves   *)
+(* against 60).  In t the power is visible: the numerator and denominator of  *)
+(* R are tested for a k-th power, k | deg, modulo the RootSum polynomial q     *)
+(* (the root computed from the end whose coefficient is free of the root, so   *)
+(* no inverse modulo q is needed), and written back,                          *)
+(*   g(t) = x^(-w deg g) G(x, y),  G = x^(w deg g) g(y/x^w) reduced mod y^n,    *)
+(* so c Log[a] = c (kappa Log[x] + Sum e_i Log[G_i]) + constant.  Exact up to  *)
+(* an additive constant; presentLogs verifies the result again.               *)
+(* -------------------------------------------------------------------------- *)
+
+tragerOption["LogandWeightedRoot"] = True;
+
+logandWeightedRoot::usage = "logandWeightedRoot[f, F, x] is F with every logarithm Log[a] (in a RootSum body, with the root's polynomial q, or outside one) whose argument is, on the single radical y^n = alpha x^m + beta of f (n | m), x^d R(t), t = y/x^(m/n), with the numerator or denominator of R a k-th power (k >= 2) modulo q, written as kappa Log[x] + Sum e_i Log[G_i] (G_i polynomials in x and y); a family or term is replaced only when it gets no larger. Equal to F up to an additive constant.";
+logandWeightedRoot[f_, F_, x_Symbol] := Module[{gens, b, n, m, w, al, be, cr},
+  gens = radicalGenerators[f, x];
+  If[Length[gens] =!= 1 || FreeQ[F, Log], Return[F]];
+  {b, n} = gens[[1]];
+  b = Expand[b];
+  If[!PolynomialQ[b, x], Return[F]];
+  cr = CoefficientRules[b, {x}];
+  If[Length[cr] =!= 2 || Min[cr[[All, 1, 1]]] =!= 0, Return[F]];
+  m = Max[cr[[All, 1, 1]]];
+  If[m < 1 || Mod[m, n] =!= 0, Return[F]];
+  w = m/n;
+  al = Coefficient[b, x, m]; be = Coefficient[b, x, 0];
+  If[!FreeQ[{al, be}, x], Return[F]];
+  F /. {RootSum[q_Function, bd_Function] :> lwrFamily[q, bd, {b, n, m, w, al, be}, x],
+        c_. Log[a_] /; FreeQ[c, x] && !FreeQ[a, x] :> With[{s = lwrLog[c, a, None, None, {b, n, m, w, al, be}, x]},
+          If[s === $Failed || LeafCount[s] > LeafCount[c Log[a]], c Log[a], s]]}];
+
+lwrFamily::usage = "lwrFamily[q, body, data, x] is logandWeightedRoot for the one family RootSum[q, body].";
+lwrFamily[q_Function, bd_Function, data_List, x_Symbol] := Catch[Module[
+  {r = Unique["Trager`Private`lwr"], P, B, terms, new, old = RootSum[q, bd], changed = False},
+  P = Expand[q[r]];
+  If[!PolynomialQ[P, r] || Exponent[P, r] < 1 || !FreeQ[P, x], Throw[old, "lwr"]];
+  P = Expand[P/Coefficient[P, r, Exponent[P, r]]];
+  B = Expand[slotSubstitute[bd[[1]], r]];
+  terms = If[Head[B] === Plus, List @@ B, {B}];
+  new = Total[Function[tm, Module[{lg = Cases[{tm}, _Log, {0, Infinity}], c, s},
+      If[Length[lg] =!= 1 || FreeQ[lg[[1]], x], Throw[old, "lwr"]];
+      c = Together[tm/lg[[1]]];
+      If[!FreeQ[c, x] || !FreeQ[c, Log], Throw[old, "lwr"]];
+      s = lwrLog[c, lg[[1, 1]], P, r, data, x];
+      If[s === $Failed, tm, changed = True; s]]] /@ terms];
+  If[!changed, Throw[old, "lwr"]];
+  new = With[{bf = Function[Evaluate[new /. r -> Slot[1]]]}, RootSum[q, bf]];
+  If[LeafCount[new] <= LeafCount[old], new, old]], "lwr"];
+
+lwrLog::usage = "lwrLog[c, a, P, r, data, x] is c Log[a] written as c (kappa Log[x] + Sum e_i Log[G_i]) up to a constant when a is x^d R(t) on the weighted-homogeneous curve data and the numerator or denominator of R is a k-th power (k >= 2) modulo P(r) (P = None outside a RootSum); $Failed otherwise.";
+lwrLog[c_, a_, P_, r_, {b_, n_, m_, w_, al_, be_}, x_Symbol] := Catch[Module[
+  {Y = Unique["Trager`Private`lwy"], t = Unique["Trager`Private`lwt"], at, atoms, asyms, toA, fromA, kap = 0, parts = {},
+   plain = {}, R = 1, any = False, back, pp, Pa, rules, ex, d0, fl, rest},
+  at = a /. Power[bb_, p_Rational] /; !FreeQ[bb, x] && Expand[bb] === b && IntegerQ[p n] :> Y^(p n);
+  If[!FreeQ[at /. Y -> 0, Power[bb_, _Rational] /; !FreeQ[bb, x]], Throw[$Failed, "lwrl"]];
+  (* constant radicals and Root objects as opaque symbols, for FactorList *)
+  atoms = DeleteDuplicates[Cases[{at, P}, _Root | Power[cc_, _Rational] /; FreeQ[cc, x], {0, Infinity}]];
+  asyms = Table[Unique["Trager`Private`lwa"], {Length[atoms]}];
+  toA = Thread[atoms -> asyms]; fromA = Thread[asyms -> atoms];
+  at = Together[at /. toA];
+  Pa = If[P === None, None, P /. toA];
+  (* each irreducible factor of the numerator and denominator: x^d R_i(t) when
+     its monomials x^i y^j have i + w j = d (mod m), else kept as it is *)
+  Do[With[{sg = If[i == 1, 1, -1]},
+      Do[If[FreeQ[fm[[1]], x | Y], Continue[]];
+        pp = Expand[reduceYDegree[Expand[fm[[1]]], Y, n, b /. toA]];
+        rules = CoefficientRules[pp, {x, Y}];
+        ex = #[[1, 1]] + w #[[1, 2]] & /@ rules;
+        d0 = Min[ex];
+        If[FreeQ[pp, Y] || !AllTrue[ex, Mod[# - d0, m] === 0 &],
+          AppendTo[plain, {sg fm[[2]], fm[[1]]}]; Continue[]];
+        kap += sg fm[[2]] d0;
+        R = R (Total[(#[[2]] t^#[[1, 2]] ((be/(t^n - al)) /. toA)^((#[[1, 1]] + w #[[1, 2]] - d0)/m)) & /@ rules])^(sg fm[[2]]),
+        {fm, Quiet[FactorList[Expand[If[i == 1, Numerator[at], Denominator[at]]]]]}]],
+    {i, 2}];
+  R = Together[R];
+  (* g(t) back to a polynomial in x and the radical, with its power of x *)
+  back[g_] := Module[{dg = Exponent[g, t], G},
+    G = Expand[Expand[x^(w dg) (g /. t -> Y/x^w)]];
+    G = Expand[reduceYDegree[G, Y, n, b /. toA]];
+    {G, -w dg}];
+  rest = {1, 1};   (* a list, not rest[i] = ...: DownValues on a Module local outlive the call *)
+  (* each factor of R's numerator and denominator over Q(constants)[t, root],
+     a k-th power modulo q taken out (lwrPower) *)
+  Do[With[{sg = If[i == 1, 1, -1]},
+      Do[With[{g = Expand[fm[[1]]]},
+          If[FreeQ[g, t], Continue[]];
+          (* R in lowest terms is a gain of its own: the caller keeps the
+             form only when it is no larger *)
+          any = True;
+          With[{pw = lwrPower[g, t, Pa, r]},
+            If[pw === $Failed, rest[[i]] = rest[[i]] g^fm[[2]],
+              any = True; AppendTo[parts, {sg fm[[2]] pw[[2]], pw[[1]]}]]]],
+        {fm, fl = Quiet[FactorList[Expand[If[i == 1, Numerator[R], Denominator[R]]]]]}];
+      (* the factors that are no power stay together: written back as one
+         polynomial, t^4 - 1 is y^4 - x^4 = 1 on y^4 = x^4 + 1 *)
+      If[!FreeQ[rest[[i]], t], AppendTo[parts, {sg, Expand[rest[[i]]]}]]],
+    {i, 2}];
+  If[!any, Throw[$Failed, "lwrl"]];
+  With[{bks = back[#[[2]]] & /@ parts},
+    (c ((kap + Total[parts[[All, 1]] bks[[All, 2]]]) Log[x] + Total[parts[[All, 1]] (If[FreeQ[#, x | Y], 0, Log[#]] & /@ bks[[All, 1]])] +
+       Total[plain[[All, 1]] (Log /@ plain[[All, 2]])])) /. Y -> b^(1/n) /. fromA]], "lwrl"];
+
+lwrPower::usage = "lwrPower[g, t, P, r] is {v, k}, g = c v^k modulo P(r) (P = None: exactly) with k >= 2 maximal dividing deg_t g and c free of t, v computed from the end of g whose coefficient is free of r (no inverse modulo P); $Failed when g is no such power.";
+lwrPower[g_, t_, P_, r_] := Catch[Module[{cl = CoefficientList[g, t], D, red, s = Unique["Trager`Private`lws"]},
+  D = Length[cl] - 1;
+  If[D < 2, Throw[$Failed, "lwrp"]];
+  red[e_] := If[P === None, Expand[e], Expand[PolynomialRemainder[Expand[e], P, r]]];
+  Do[If[k < 2 || Mod[D, k] =!= 0, Continue[]];
+    Do[With[{h = If[fromTop, Reverse[cl], cl], e = D/k},
+        If[h[[1]] === 0 || (P =!= None && !FreeQ[h[[1]], r]), Continue[]];
+        (* g/c0 = 1 + ..., in s = t (fromTop: 1/t); its k-th root 1 + v_1 s + ... *)
+        Module[{c0 = h[[1]], gs, v = 1, dd},
+          gs = Expand[Sum[h[[i + 1]] s^i, {i, 0, D}]/c0];
+          Do[v = v + red[Coefficient[red[gs - Expand[v^k]], s, j]/k] s^j, {j, e}];
+          dd = red[gs - Expand[v^k]];
+          If[AllTrue[Flatten[{CoefficientList[dd, If[P === None, {s}, {s, r}]]}], TrueQ[Quiet[PossibleZeroQ[#]]] &],
+            Throw[{If[fromTop, Expand[t^e (v /. s -> 1/t)], v /. s -> t], k}, "lwrp"]]]],
+      {fromTop, {False, True}}],
+    {k, Reverse[Divisors[D]]}];
+  $Failed], "lwrp"];
 
 (* -------------------------------------------------------------------------- *)
 (* RootSum bodies in lowest form.  A family RootSum[q, c(#) Log[A(#)] &] is a  *)
@@ -816,8 +954,11 @@ logContentFree::usage = "logContentFree[c, u, at, back] is c Log[v], v the full 
 logContentFree[c_, u_, at_, back_] := Module[{fl, v, cand},
   fl = Quiet[FactorList /@ {Numerator[at], Denominator[at]}];
   If[!MatchQ[fl, {{__List}, {__List}}], Return[c Log[u], Module]];
-  v = (Times @@ (#[[1]]^#[[2]] & /@ Select[fl[[1]], !NumberQ[#[[1]]] &]))/
-      (Times @@ (#[[1]]^#[[2]] & /@ Select[fl[[2]], !NumberQ[#[[1]]] &]));
+  (* the content is every factor that is a number once the atoms are put back: a
+     radical of a constant is an atom here, and Log[-((-Sqrt[2] + x + y)/Sqrt[2])]
+     kept its 1/Sqrt[2] (R6-B06) *)
+  v = (Times @@ (#[[1]]^#[[2]] & /@ Select[fl[[1]], !NumericQ[#[[1]] /. back] &]))/
+      (Times @@ (#[[1]]^#[[2]] & /@ Select[fl[[2]], !NumericQ[#[[1]] /. back] &]));
   cand = c Log[v /. back];
   If[LeafCount[cand] < LeafCount[c Log[u]], cand, c Log[u]]];
 

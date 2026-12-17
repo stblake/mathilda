@@ -196,9 +196,11 @@ generalCurveDerivation::usage = "generalCurveDerivation[F, B, z, n, L, R, Ycoord
 generalCurveDerivation[F_Association, B_Association, z_Symbol, n_Integer, L_, R_List, Ycoord_List, dmul_] := Module[
   {g = B["g"], y = B["y"], h = B["h"], gy, gz, yp, dy, Py, Lp = D[L, z], Tb, num, den, dens, E, Md},
   (* y' = -g_z(y) / g_y(y), in the w-coordinates *)
-  gy = afFromPowerList[F, B, polyReduceY[F, CoefficientList[D[g, y], y], h]];
-  gz = afFromPowerList[F, B, polyReduceY[F, CoefficientList[D[g, z], y], h]];
-  yp = afScale[F, -1, afDivide[F, B, gz, gy]];
+  yp = powerBasisYPrime[F, B, g, y, z, h];
+  If[yp === None,
+    gy = afFromPowerList[F, B, polyReduceY[F, CoefficientList[D[g, y], y], h]];
+    gz = afFromPowerList[F, B, polyReduceY[F, CoefficientList[D[g, z], y], h]];
+    yp = afScale[F, -1, afDivide[F, B, gz, gy]]];
   (* w_i' = Sum_a (W_ia' y^(a-1) + W_ia (a-1) y^(a-2) y'), formed with explicit
      denominators so that only POLYNOMIAL vectors are multiplied: W = R/L,
      y^(a-1) = Ycoord_a L / dmul, y' = Py/dy.  Then
@@ -220,6 +222,30 @@ generalCurveDerivation[F_Association, B_Association, z_Symbol, n_Integer, L_, R_
   E = kMonic[F, kLCM[F, Flatten[dens], z], z];
   Md = Map[kc[F, kExactQuo[F, kc[F, # E], den, z]] &, num, {2}];
   {E, Md}];
+
+powerQuotient::usage = "powerQuotient[F, B, nl, dl] is the quotient (Sum nl_k y^k)/(Sum dl_k y^k) on the basis of the general record B (\"Winv\" set, B[\"h\"] the monic coefficients of g), nl and dl coefficient lists in y of polynomials in z = B[\"x\"]: taken in the power basis 1, y, ..., y^(n-1) modulo g -- the matrix of multiplication by the denominator there, its adjugate and determinant (polyDetAdjugate) -- and carried to B by afFromPowerList. None when that matrix is not polynomial in z (g not monic up to a constant) or singular; the caller then divides on the basis (afDivide).";
+(* The same element as afDivide on the basis, at a fraction of the cost: the
+   multiplication matrix on the integral basis carries the basis
+   denominators and its entries are large -- over Q(a), on the degree-6
+   compositum of Sqrt[1 + x] and (a + x^3)^(1/3) (R6-D04a), 30924 leaves, its
+   determinant and adjugate 50 s (two such quotients, y' in the record and
+   the integrand in generalBaseStage, were 230 s of the 265 s), while on the
+   power basis the entries are the coefficients of y^k g_y mod g: 1490
+   leaves, 0.15 s *)
+powerQuotient[F_Association, B_Association, nl_List, dl_List] := Module[
+  {n = B["m"], z = B["x"], h = B["h"], np, Pw, det, adj},
+  If[!ListQ[h] || !AllTrue[Flatten[{h, nl, dl}], PolynomialQ[Together[#], z] &], Return[None, Module]];
+  np = polyReduceY[F, nl, h];
+  Pw = Table[polyReduceY[F, Join[ConstantArray[0, k], dl], h], {k, 0, n - 1}];
+  Pw = Map[kc[F, Together[#]] &, Pw, {2}];
+  {det, adj} = polyDetAdjugate[F, Pw, z];
+  If[det === 0, Return[None, Module]];
+  (* c . Pw = np: c = np . adj / det, the power coordinates of the quotient *)
+  afFromPowerList[F, B, Table[rc[F, Sum[np[[i]] adj[[i, k]], {i, n}]/det], {k, n}]]];
+
+powerBasisYPrime::usage = "powerBasisYPrime[F, B, g, y, z, h] is y' = -g_z(y)/g_y(y) on the basis of the general record B (powerQuotient), or None.";
+powerBasisYPrime[F_Association, B_Association, g_, y_Symbol, z_Symbol, h_List] :=
+  powerQuotient[F, B, -CoefficientList[D[g, z], y], CoefficientList[D[g, y], y]];
 
 generalCurveIntegralY::usage = "generalCurveIntegralY[F, g, y, z, n, h, L, R, W, Winv, delta] is {Winv, tensor, E, Md} of generalCurve when y is integral, so that Winv (the coordinates of the y^j) is polynomial: the structure constants and the derivation from polynomial vectors only (no adjugate, no rational-function normal forms).";
 generalCurveIntegralY[F_Association, g_, y_Symbol, z_Symbol, n_Integer, h_List, L_, R_List, W_List, Winv_List, delta_List] := Module[

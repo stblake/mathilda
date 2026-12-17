@@ -586,6 +586,19 @@ static bool g_dt_total_mode = false;
  * symbols treated as implicit functions of x. */
 static Expr* compute_deriv(Expr* f, Expr* x, Expr* nonconsts);
 static Expr* deriv_of(Expr* g, Expr* x, Expr* nonconsts);
+
+/* A copy of e with every subexpression equal to `from` replaced by a copy of
+ * `to` (no evaluation, no pattern semantics: `from` may be Slot[1]). */
+static Expr* deriv_subst_atom(const Expr* e, const Expr* from, const Expr* to) {
+    if (expr_eq((Expr*)e, (Expr*)from)) return expr_copy((Expr*)to);
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) a[i] = deriv_subst_atom(e->data.function.args[i], from, to);
+    Expr* out = expr_new_function(deriv_subst_atom(e->data.function.head, from, to), a, n);
+    free(a);
+    return out;
+}
 static Expr* d_at_array_leaves(Expr* leaf_of_f, Expr* array, Expr* nonconsts);
 static Expr* outer_d_step(Expr* f, Expr* array, Expr* nonconsts);
 
@@ -1017,6 +1030,52 @@ static Expr* compute_deriv(Expr* f, Expr* x, Expr* nonconsts) {
             Expr** ts = malloc(sizeof(Expr*) * n);
             for (size_t i = 0; i < n; i++) ts[i] = deriv_of(args[i], x, nonconsts);
             return mk_fnN_adopt("List", ts, n);
+        }
+
+        /* --- Root[Function[p], k] with x in p: implicit differentiation.
+         *     p(x, r(x)) = 0 at the root r, so r' = -p_x / p_t at t = r, valid
+         *     wherever the root is simple (p_t != 0), which is where Root[p, k]
+         *     is an analytic function of x.  The generic chain rule wrote
+         *     Derivative[1][Function][p] Derivative[1, 0][Root][p, k] -- an
+         *     unevaluable derivative of a Root object of x, so Integrate could
+         *     not verify (or be handed) the derivative of an algebraic function
+         *     spelled as a Root (R6, reviewer A).  The bound variable becomes a
+         *     private symbol for the two partials, then the Root itself. */
+        if (h == SYM_Root && n == 2 && args[1]->type == EXPR_INTEGER &&
+            args[0]->type == EXPR_FUNCTION && args[0]->data.function.head->type == EXPR_SYMBOL &&
+            args[0]->data.function.head->data.symbol.name == SYM_Function &&
+            (args[0]->data.function.arg_count == 1 || args[0]->data.function.arg_count == 2)) {
+            Expr* fn = args[0];
+            size_t fa = fn->data.function.arg_count;
+            Expr* bv = (fa == 1)
+                ? mk_fn1("Slot", mk_int(1))
+                : expr_copy(fn->data.function.args[0]);
+            if (fa == 2 && bv->type != EXPR_SYMBOL) { expr_free(bv); return NULL; }
+            Expr* t = mk_sym("Calculus`Private`rootDerivT");
+            /* substituted structurally: a ReplaceAll with #1 in its rule is
+             * itself rewritten when D runs inside a pure function's body */
+            Expr* P = eval_and_free(deriv_subst_atom(fn->data.function.args[fa - 1], bv, t));
+            expr_free(bv);
+            Expr* Px = eval_and_free(deriv_of(P, x, nonconsts));
+            if (!x) {
+                /* Dt: the partial in the other variables only.  Dt[t] left in
+                 * Px would become Dt[Root[...]] after the substitution below,
+                 * and re-enter this rule without end. */
+                Expr* dtt = mk_fn1("Dt", expr_copy(t));
+                Expr* z = mk_int(0);
+                Expr* Px0 = eval_and_free(deriv_subst_atom(Px, dtt, z));
+                expr_free(Px); expr_free(dtt); expr_free(z);
+                Px = Px0;
+            }
+            if (is_lit_zero(Px)) { expr_free(P); expr_free(t); return Px; }
+            Expr* Pt = eval_and_free(deriv_of(P, t, nonconsts));
+            expr_free(P);
+            /* no root variable in the polynomial (a malformed Root): nothing to
+             * divide by, leave the derivative unevaluated */
+            if (is_lit_zero(Pt)) { expr_free(Px); expr_free(Pt); expr_free(t); return NULL; }
+            Expr* q = mk_fn2("Times", mk_int(-1),
+                             mk_fn2("Times", Px, mk_fn2("Power", Pt, mk_int(-1))));
+            return mk_fn2("ReplaceAll", q, mk_fn2("Rule", t, expr_copy(f)));
         }
 
         /* --- RootSum[Function[t, p], Function[t, body]]: thread the

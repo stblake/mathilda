@@ -511,9 +511,14 @@ static void test_constants(void) {
     TR_EQ("Trager`TragerIntegrateCurve[1/y, {y^3 - y - x, y}, x, \"Kauers\"]", "3/2 y^2 - Log[y]");
     TR_TRUE("Module[{r = Trager`TragerIntegrateCurve[x/((x^2 - 2) y), {y^3 - y - x, y}, x, \"Kauers\"]},"
             " !ListQ[r] && !FreeQ[r, RootSum] && curveAntiderivativeQ[x/((x^2 - 2) y), r, y^3 - y - x, y, x]]");
-    /* a heuristic decline is never a certificate */
-    TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[(y^3 + y^2 - x^2)/(3 x^2 - 2 x + 1), {y^4 - x y^2 - x^3, y}, x, \"Kauers\"],"
-            " {\"failed\", __}]");
+    /* a heuristic decline is never a certificate: alone (the former route)
+     * it declines; by default Trager's construction takes the component
+     * (tragerOption["GeneralKauersFallback"], R6-C03) and answers, verified */
+    TR_TRUE("tragerOption[\"GeneralKauersFallback\"] = False;"
+            " With[{r = MatchQ[Trager`TragerIntegrateCurve[(y^3 + y^2 - x^2)/(3 x^2 - 2 x + 1), {y^4 - x y^2 - x^3, y}, x, \"Kauers\"],"
+            " {\"failed\", __}]}, tragerOption[\"GeneralKauersFallback\"] = True; r]");
+    TR_TRUE("Module[{r = Trager`TragerIntegrateCurve[(y^3 + y^2 - x^2)/(3 x^2 - 2 x + 1), {y^4 - x y^2 - x^3, y}, x, \"Kauers\"]},"
+            " !ListQ[r] && curveAntiderivativeQ[(y^3 + y^2 - x^2)/(3 x^2 - 2 x + 1), r, y^4 - x y^2 - x^3, y, x]]");
 }
 
 /* ---- the remaining stress timeouts (unreleased) ---------------------------- */

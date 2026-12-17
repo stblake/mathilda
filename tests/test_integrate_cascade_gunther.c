@@ -78,12 +78,14 @@ static void test_decline_reaches_trager(void) {
     BR_TRUE(buf);
     snprintf(buf, sizeof buf, "Integrate`GeneralisedGunther[%s, x]", f);
     BR_EQ(buf, "$Failed");
+    /* correct, no larger than the 187-leaf form, and continuous on x > -1
+     * (no step between samples beyond what the integrand allows).  Since
+     * v0.7311 the ArcTanh term is presented as an equal Log (177 leaves). */
     snprintf(buf, sizeof buf,
-             "Integrate[%s, x] === -ArcTan[1/Sqrt[3] + (2^(2/3) x)/(Sqrt[3] (1 + x^3)^(1/3))]/(2^(2/3) Sqrt[3]) + "
-             "ArcTan[1/Sqrt[3] - (2 (1 + x^3)^(1/3))/Sqrt[3]]/Sqrt[3] + "
-             "ArcTanh[(-x^2 - 4 2^(1/3) x (1 + x^3)^(1/3) - 2^(2/3) (1 + x^3)^(2/3))/"
-             "(3 (x^2 + 2^(2/3) (1 + x^3)^(2/3)))]/(3 2^(2/3)) + 1/3 Log[1 + (1 + x^3)^(1/3)] - "
-             "1/6 Log[-1 + (1 + x^3)^(1/3) - (1 + x^3)^(2/3)]", f);
+             "With[{g = Integrate[%s, x], f = %s},"
+             " LeafCount[g] <= 187 && FreeQ[g, Integrate | RootSum] &&"
+             " Max[Table[Abs[N[(D[g, x] - f) /. x -> p, 30]], {p, {2/7, 5/3 + I/4, -3/7 + I}}]] < 10^-20 &&"
+             " Max[Abs[Differences[N[g /. x -> # & /@ Range[-99/100, 10, 1/50], 20]]]] < 0.13]", f, f);
     BR_TRUE(buf);
 }
 

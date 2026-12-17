@@ -674,12 +674,45 @@ static bool nl_has_cut_node(const Expr* e, Expr* x) {
     return false;
 }
 
+/* Is p, at the real point x = pt, a real number clearly greater than 0
+ * (evaluated to 30 digits)?  False when it cannot be decided. */
+static bool nl_clearly_positive_at(Expr* p, Expr* x, Expr* pt) {
+    arith_warnings_mute_push();
+    Expr* v = eval_take(mk_fn1("Quiet", mk_fn2("N",
+                  mk_fn2("ReplaceAll", expr_copy(p), mk_fn2("Rule", expr_copy(x), expr_copy(pt))),
+                  expr_new_integer(30))));
+    arith_warnings_mute_pop();
+    double d;
+    bool pos = v && nl_real_double(v, &d) && d > 1e-10;
+    if (v) expr_free(v);
+    return pos;
+}
+
 static void nl_collect_cuts(Expr* e, Expr* x, Expr* a, Expr* b, PoleSet* s, Expr* as) {
     if (!e || e->type != EXPR_FUNCTION || !contains_symbol(e, x)) return;
     size_t ac = e->data.function.arg_count;
     if (head_name_is(e, "ArcTan") && ac == 2 &&
         contains_symbol(e->data.function.args[1], x)) {
-        nl_add_zero_roots(e->data.function.args[1], x, a, b, s, as);
+        /* ArcTan[u, v] = Arg[u + I v] is cut on {v = 0, u < 0} only: at a
+         * zero of v where u > 0 it is analytic, and no breakpoint.  Taking
+         * every zero of v made F's one-sided Limit there a condition of the
+         * answer, and the Limit engine does not close on a 2000-leaf
+         * antiderivative: E1 of SI II on {2, 10} (v = 0 at 9.5575, u = 32030)
+         * and on {1, 21/20} came back unevaluated with no message (R6-C04). */
+        PoleSet z; poleset_init(&z);
+        nl_add_zero_roots(e->data.function.args[1], x, a, b, &z, as);
+        if (z.undecidable) s->undecidable = true;
+        for (size_t i = 0; i < z.n; i++) {
+            if (z.symbolic) {
+                poleset_insert_symbolic(s, z.pts[i], as);
+            } else if (nl_clearly_positive_at(e->data.function.args[0], x, z.pts[i])) {
+                expr_free(z.pts[i]);
+            } else {
+                poleset_insert(s, z.pts[i], z.vals[i]);
+            }
+            z.pts[i] = NULL;
+        }
+        free(z.pts); free(z.vals);
     } else if ((head_name_is(e, "ArcTanh") || head_name_is(e, "ArcCoth")) && ac == 1 &&
                contains_symbol(e->data.function.args[0], x)) {
         /* ArcTanh[u] jumps where u passes through infinity: by I Pi for an

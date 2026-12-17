@@ -7348,6 +7348,14 @@ add_test(NAME trager_adversarial_r5_tests COMMAND trager_adversarial_r5_tests d0
 foreach(r5g d01 a c b a34 qi d02 d04 b07)
   add_test(NAME trager_adversarial_r5_${r5g}_tests COMMAND trager_adversarial_r5_tests ${r5g})
 endforeach()
+add_executable(trager_adversarial_r6_tests test_trager_adversarial_r6.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_adversarial_r6_tests PRIVATE ../src)
+# one group under the bare name (as r5): the end-of-file loop would otherwise run
+# "all" groups (~2 min) under the 120 s alarm of tests/test_utils.h
+add_test(NAME trager_adversarial_r6_tests COMMAND trager_adversarial_r6_tests d01)
+foreach(r6g d01 d02 root a01 d03 d05 b06 b05 b01 b02 b03 c02 c04 c03 c05 c01 d04a d04b b04)
+  add_test(NAME trager_adversarial_r6_${r6g}_tests COMMAND trager_adversarial_r6_tests ${r6g})
+endforeach()
 add_executable(trager_presentation_tests test_trager_presentation.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_presentation_tests PRIVATE ../src)
 add_test(NAME trager_presentation_tests COMMAND trager_presentation_tests)

@@ -150,10 +150,14 @@ static void test_integrate(void) {
             " tr = TragerIntegrateCurve[tf, {tF, y}, x, \"Trager\", \"AlgebraicPart\" -> \"BronsteinLazy\"];"
             " !ListQ[tr] && $LastEngine === \"General\" && tragerLastAlgebraicPart === \"BronsteinLazy\"]");
     /* a log part: the lazy remainder is not zero, and the integral-basis route
-     * answers as it does without the setting */
+     * answers as it does without the setting.  The integrand's own logarithm
+     * (curveOwnLogand, v0.7311) would answer Log[x + y] before either route,
+     * so it is off here: this is a test of the fallback */
     TR_TRUE("Module[{tF = y^3 - y - x, tf = tDv[Log[x + y], y^3 - y - x], tr1, tr2},"
+            " tragerOption[\"CurveOwnLogand\"] = False;"
             " tr1 = TragerIntegrateCurve[tf, {tF, y}, x, \"Trager\", \"AlgebraicPart\" -> \"BronsteinLazy\"];"
             " tr2 = TragerIntegrateCurve[tf, {tF, y}, x, \"Trager\"];"
+            " tragerOption[\"CurveOwnLogand\"] = True;"
             " !ListQ[tr1] && PossibleZeroQ[Together[tDv[tr1 - tr2, tF]]] && tragerLastAlgebraicPart === \"Trager\"]");
     /* a non-elementary integral: dx/y^2 is holomorphic on the Fermat cubic
      * (genus 1), so the same certificate both ways */

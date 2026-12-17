@@ -6238,13 +6238,44 @@ bool limit_point_on_branch_cut(Expr* f, Expr* x, Expr* point) {
     return on;
 }
 
+/* The least common denominator of the rational exponents on x-dependent
+ * bases in e (1 when there are none), capped at 24: the denominator of the
+ * Puiseux exponents q can have at a branch point. */
+static int64_t cut_puiseux_den(const Expr* e, Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION) return 1;
+    int64_t d = 1;
+    if (head_is((Expr*)e, SYM_Power) && e->data.function.arg_count == 2 &&
+        head_is(e->data.function.args[1], SYM_Rational) &&
+        !free_of(e->data.function.args[0], x)) {
+        const Expr* den = e->data.function.args[1]->data.function.args[1];
+        if (den->type == EXPR_INTEGER && den->data.integer > 1 && den->data.integer <= 24)
+            d = den->data.integer;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++) {
+        int64_t di = cut_puiseux_den(e->data.function.args[i], x);
+        int64_t a = d, b = di;
+        while (b) { int64_t t = a % b; a = b; b = t; }
+        d = d / a * di;
+        if (d > 24) return 24;
+    }
+    return d;
+}
+
 /* Sign of q on the approach side (side = +1 from above, -1 from below) from
- * its leading term c (x - x0)^k: sign(c) side^k. 0 when undecided. */
+ * its leading term c (side (x - x0))^k: sign(c), (side (x - x0))^k being
+ * positive there.  The order k runs over j/D, D the denominator of the
+ * Puiseux exponents q can have (cut_puiseux_den), up to 6: at a branch point
+ * of q the leading term has a fractional order -- v of the pinned ArcTan of
+ * E1 (SI II) is c (x - 1)^(1/4) + ... at x = 1, which no integer k found, so
+ * the limit at the branch point was left open and the definite integral on
+ * {1, 21/20} came back unevaluated (R6-C04).  0 when undecided. */
 static int cut_side_sign(Expr* q, LimitCtx* ctx, int side) {
-    for (int k = 1; k <= 6; k++) {
-        Expr* d = mk_fn2("Plus", expr_copy(ctx->x), mk_neg(expr_copy(ctx->point)));
-        Expr* r = simp(mk_fn2("Times", expr_copy(q),
-                              mk_fn2("Power", d, mk_int(-k))));
+    int64_t D = cut_puiseux_den(q, ctx->x);
+    for (int64_t j = 1; j <= 6 * D; j++) {
+        Expr* d = side > 0 ? mk_fn2("Plus", expr_copy(ctx->x), mk_neg(expr_copy(ctx->point)))
+                           : mk_fn2("Plus", expr_copy(ctx->point), mk_neg(expr_copy(ctx->x)));
+        Expr* k = D == 1 ? mk_int(-j) : simp(mk_fn2("Rational", mk_int(-j), mk_int(D)));
+        Expr* r = simp(mk_fn2("Times", expr_copy(q), mk_fn2("Power", d, k)));
         LimitCtx sub = *ctx; sub.depth += 1; sub.dir = side;
         Expr* c = compute_limit(r, &sub);
         expr_free(r);
@@ -6253,7 +6284,7 @@ static int cut_side_sign(Expr* q, LimitCtx* ctx, int side) {
         expr_free(c);
         if (sg == 0) continue;                       /* vanishes faster */
         if (sg == 2) return 0;
-        return (k % 2 == 1 && side < 0) ? -sg : sg;
+        return sg;
     }
     return 0;
 }

@@ -590,6 +590,89 @@ TragerIntegrateCurve[a_, x_Symbol, m_Integer, G_, method_String : "Trager"] := t
   r = catchTrager[integrateComponent[a, x, m, G, method]];
   If[tragerFailQ[r], failToList[r], r]];
 
+(* The integrand's own logarithms (R6-B05, R6-B06).  A logarithmic          *)
+(* integrand on a curve is often Sum c_i dlog(g_i) for factors g_i of its own *)
+(* numerator and denominator: dlog(u) = (u_x F_y - u_y F_x)/(u F_y) has u in    *)
+(* its denominator.  The engine finds the same answer from the residue        *)
+(* divisors, but through generators of the basis divisors -- 147.8 s and 5038 *)
+(* leaves for 5/4 dlog(x + y) - dlog(y) on y^4 + y^3 + (x - Sqrt[2])^2 (x^3 + 1), *)
+(* 283 leaves for dlog(y), whose answer is Log[y].  curveOwnLogand first       *)
+(* solves f = Sum c_i dlog(g_i) for constants c_i, g_i the irreducible       *)
+(* factors (over the constants of f and F) of the numerator and denominator   *)
+(* of f, y, and the factors of F's coefficients in y.  The support is found  *)
+(* numerically (least squares at the points of the curve over four x0, all   *)
+(* branches; a residual not zero ends the attempt in milliseconds), then the *)
+(* numerator of Sum c_i dlog(g_i) - f, linear in the c_i, reduced modulo F,   *)
+(* has every coefficient zero -- a linear system, exact.  Its solution is verified *)
+(* (curveAntiderivativeQ) and presented as the engine's answers are; None     *)
+(* (no solution, a factor beyond the bound) leaves f to the engine as before.  *)
+tragerOption["CurveOwnLogand"] = True;
+
+curveOwnLogandTried::usage = "curveOwnLogandTried is True below the outermost TragerIntegrateCurve on a plane curve, where curveOwnLogand has been tried (Block-scoped).";
+curveOwnLogandTried = False;
+
+TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /;
+    TrueQ[tragerOption["CurveOwnLogand"]] && !TrueQ[curveOwnLogandTried] && tragerParams === {} &&
+    PolynomialQ[Fxy, {x, y}] :=
+  Block[{curveOwnLogandTried = True},
+    With[{r = Quiet[Internal`CPUTimeConstrained[curveOwnLogand[f, Fxy, y, x], 3 tragerOption["RealFormTime"], None]]},
+      If[r === None || !FreeQ[r, $Aborted], TragerIntegrateCurve[f, {Fxy, y}, x, method],
+        tragerVerbose[1, "curve: the integrand's own logarithms (curveOwnLogand)", "answer" -> r];
+        r]]];
+
+curveOwnLogand::usage = "curveOwnLogand[f, Fxy, y, x] is Sum c_i Log[g_i], an antiderivative of f on the curve Fxy = 0 verified exactly (curveAntiderivativeQ), with constants c_i and g_i the irreducible factors (over the constants of f and Fxy) of the numerator and denominator of f, y, and the factors of the coefficients of Fxy in y, when the linear system for the c_i has a solution (its support chosen numerically: least squares at the points of the curve, candidates dropped while the residual stays zero); None otherwise (an integrand that is not rational on the curve, a reducible curve, more than 16 candidates, a nonzero residual, no exact solution).";
+curveOwnLogand[f_, Fxy_, y_Symbol, x_Symbol] := Catch[Module[
+  {ext, fl, ft, gs, fgs, cs, dl, Fx, Fy, num, rem, eqs, sol, ans},
+  If[!curveRationalFunctionQ[f, x, y] || Exponent[Fxy, y] < 2 || FreeQ[f, x | y], Throw[None, "col"]];
+  With[{cf = curveFactorsOverConstants[Fxy, y]}, If[Length[cf] =!= 1 || cf[[1, 2]] =!= 1, Throw[None, "col"]]];
+  ext = DeleteDuplicates[Join[If[FreeQ[{f, Fxy}, _Complex], {}, {I}],
+    Cases[{f, Fxy}, (Power[b_, _Rational] /; NumericQ[b]) | _Root | _AlgebraicNumber, Infinity]]];
+  fl[p_] := Quiet[If[ext === {}, FactorList[p], FactorList[p, Extension -> ext]]];
+  ft = Together[f];
+  fgs = Expand /@ Join[First /@ fl[Numerator[ft]], First /@ fl[Denominator[ft]]];
+  gs = Join[fgs, {y},
+    Join @@ (First /@ fl[#] & /@ CoefficientList[Expand[Fxy], y])];
+  gs = DeleteDuplicates[Select[Expand /@ gs, !FreeQ[#, x | y] &], Together[#1/#2] === -1 || #1 === #2 &];
+  (* a factor that vanishes on the curve has no logarithm there *)
+  gs = Select[gs, Together[PolynomialRemainder[#, Fxy, y]] =!= 0 &];
+  If[gs === {} || Length[gs] > 16, Throw[None, "col"]];
+  Fx = D[Fxy, x]; Fy = D[Fxy, y];
+  dl = Together[(D[#, x] Fy - D[#, y] Fx)/(# Fy)] & /@ gs;
+  (* the support, numerically: f and the dlog(g_i) at every point (x0, y0) of
+     the curve over a few x0 (all branches), least squares; a residual that is
+     not zero ends here, before any exact algebra.  Candidates are then dropped
+     one at a time while the residual stays zero -- the relations of the curve
+     (y^2 = (x - I)^2 (x^3 + 1) relates dlog(y) to the factors of x) leave a
+     choice: those that are not factors of f first, then the largest *)
+  Module[{pts, M, b, res, keep, order},
+    pts = Join @@ Table[{x0, #} & /@ (y /. Quiet[NSolve[(Fxy /. x -> x0) == 0, y]]),
+      {x0, {7/11 + I/5, -13/17 + 2 I/3, 9/5 - I/7, -2/9 - 5 I/4}}];
+    M = Quiet[N[Table[(# /. {x -> pt[[1]], y -> pt[[2]]}) & /@ dl, {pt, pts}]]];
+    b = Quiet[N[Table[ft /. {x -> pt[[1]], y -> pt[[2]]}, {pt, pts}]]];
+    If[!MatrixQ[M, NumericQ] || !VectorQ[b, NumericQ] || Length[pts] < Length[gs] + 2, Throw[None, "col"]];
+    res[k_] := With[{c = Quiet[LeastSquares[M[[All, k]], b]]},
+      If[VectorQ[c, NumericQ] && Norm[M[[All, k]].c - b] <= 10^-8 (1 + Norm[b]), c, None]];
+    keep = Range[Length[gs]];
+    If[res[keep] === None, Throw[None, "col"]];
+    order = SortBy[keep, {If[MemberQ[fgs, gs[[#]]], 1, 0], -LeafCount[gs[[#]]]} &];
+    Do[If[Length[keep] > 1 && res[DeleteCases[keep, i]] =!= None, keep = DeleteCases[keep, i]], {i, order}];
+    gs = gs[[keep]]; dl = dl[[keep]]];
+  cs = Table[Unique["Trager`Private`colc"], {Length[gs]}];
+  num = Expand[Numerator[Together[cs.dl - ft]]];
+  rem = Together[PolynomialRemainder[num, Fxy, y]];
+  eqs = DeleteCases[Flatten[{CoefficientList[Expand[Numerator[rem]], {x, y}]}], 0];
+  If[eqs === {}, Throw[None, "col"]];
+  sol = Quiet[Solve[Thread[eqs == 0], cs]];
+  If[!MatchQ[sol, {{__Rule}, ___}], Throw[None, "col"]];
+  ans = (cs /. First[sol]) /. Thread[cs -> 0];
+  If[!FreeQ[ans, x | y], Throw[None, "col"]];
+  (* each coefficient in its smallest exact form *)
+  ans = Function[c, If[c === 0, 0, First[SortBy[DeleteDuplicates[Join[{Together[c]},
+      If[NumericQ[c] && !AtomQ[c] && !rationalNumberQ[c], {rootConstantRadical[c]}, {}]]], LeafCount]]]] /@ ans;
+  ans = Total[MapThread[If[#1 === 0, 0, #1 Log[#2]] &, {ans, gs}]];
+  If[ans === 0 || !TrueQ[curveAntiderivativeQ[f, ans, Fxy, y, x]], Throw[None, "col"]];
+  presentCurveAnswer[f, ans, Fxy, y, x]], "col"];
+
 (* The curve-level entry for an arbitrary plane curve F(x, y) = 0: the       *)
 (* general engine (GeneralPipeline.m) on F itself.  Returns the antiderivative *)
 (* in x and y, checked by differentiation on the curve, or a failure list.    *)
@@ -606,15 +689,23 @@ TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /
     curveOverQQ[Fxy, x, y] :=
   tragerDescent @ Module[{parts, rs},
     parts = gaussianParts[f];
+    (* the split itself is the one fact the verdicts and the answer rest on:
+       f = fr + I fi as rational functions of x and y, checked exactly *)
+    If[Together[parts[[1]] + I parts[[2]] - f] =!= 0, Return[{"failed", "internal: gaussianSplit"}, Module]];
     rs = Table[If[pc === 0, 0, TragerIntegrateCurve[pc, {Fxy, y}, x, method]], {pc, parts}];
+    (* each part's answer is verified, or proved by its own route
+       (curveAnswerProved), by the call that returns it: d/dx rs_1 = fr and
+       d/dx rs_2 = fi on the curve, so d/dx (rs_1 + I rs_2) = f by linearity.
+       No second check: curveAntiderivativeQ cannot read every proved answer
+       (one carrying Sqrt[y^2/(1 + x^2)], a square root of a function constant
+       on y^4 + (x^2 + 1)^2, failed it: internal gaussianSplitVerification,
+       R6-B03) *)
     Which[
       MemberQ[rs, {"not elementary", _}],
         With[{k = If[MatchQ[rs[[1]], {"not elementary", _}], 1, 2]},
           {"not elementary", If[k === 1, "real", "imaginary"] <> " part over Q: " <> rs[[k, 2]]}],
       AnyTrue[rs, ListQ], First[Select[rs, ListQ]],
-      True,
-        With[{ad = rs[[1]] + I rs[[2]]},
-          If[curveAntiderivativeQ[f, ad, Fxy, y, x], ad, {"failed", "internal: gaussianSplitVerification"}]]]];
+      True, rs[[1]] + I rs[[2]]]];
 
 curveRationalFunctionQ::usage = "curveRationalFunctionQ[f, x, y] is True when f is a rational function of x and y over the constants (radicals, I, Root objects: not yet declared as a constant field), the shape check of TragerIntegrateCurve: every subexpression involving x or y is built by Plus, Times and integer powers.";
 curveRationalFunctionQ[f_, x_Symbol, y_Symbol] := FreeQ[f,
@@ -644,6 +735,17 @@ curveOverQQ[Fxy_, x_Symbol, y_Symbol] := PolynomialQ[Fxy, {x, y}] &&
    said so plainly instead of the integral basis declining ("integralBasis").
    A curve irreducible over Q that splits over a larger field is not this
    case: the constant-field route takes it ([T] Ch 3) *)
+curveLinearIntegrate::usage = "curveLinearIntegrate[f, Fxy, y, x] integrates f(x, y) dx on a curve Fxy of degree 1 in y (no algebraic curve: y = -F_0/F_1 is a rational function of x over the constants): the rational integral of f(x, -F_0/F_1), verified on the curve by curveAntiderivativeQ; a failure list otherwise.";
+curveLinearIntegrate[f_, Fxy_, y_Symbol, x_Symbol] :=
+  Module[{ry = Together[-Coefficient[Fxy, y, 0]/Coefficient[Fxy, y, 1]], g, r},
+    g = Together[f /. y -> ry];
+    r = catchTrager[If[!FreeQ[g, y], throwDecline["outside Trager's class: the integrand is not a function of x and " <> ToString[y], <|"outside" -> "plain"|>]];
+      rationalIntegral[g, x]];
+    Which[
+      tragerFailQ[r], failToList[r],
+      curveAntiderivativeQ[f, r, Fxy, y, x], r,
+      True, failToList[tragerFail["Internal", "linearCurveVerification", <||>]]]];
+
 tragerCurveShapeChecked::usage = "tragerCurveShapeChecked is True while TragerIntegrateCurve runs below its outermost entry, where the shape of the curve (degree in y, reducibility) has been checked.";
 tragerCurveShapeChecked = False;
 
@@ -661,21 +763,19 @@ TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /
        y^2 = x^3 + 1) reached the engine as an opaque coefficient and gave a
        FALSE "not elementary" (found by the holomorphy assertion of R4
        hardening item 1) *)
+    (* an approximate number: the engine's exact arithmetic on it fails
+       (generalResidueResultantZero) or never terminates -- a double pole with
+       an inexact coefficient never cancels in lazy Hermite reduction (R6-A01);
+       TragerIntegrate declines it the same way (Validate.m) *)
+    !FreeQ[{f, Fxy}, _Real | Complex[_Real, _] | Complex[_, _Real]],
+      failToList[tragerFail["Decline", "approximate number in the integrand or the curve", <|"outside" -> "plain"|>]],
     !curveRationalFunctionQ[f, x, y],
       failToList[tragerFail["Decline", "outside Trager's class: the integrand is not a rational function of " <>
         ToString[x] <> " and " <> ToString[y] <> " (write every radical of " <> ToString[x] <> " in " <> ToString[y] <> ")",
         <|"outside" -> "plain"|>]],
     n === 0,
       failToList[tragerFail["Decline", "outside Trager's class: the curve equation does not involve " <> ToString[y], <|"outside" -> "plain"|>]],
-    n === 1,
-      Module[{ry = Together[-Coefficient[Fxy, y, 0]/Coefficient[Fxy, y, 1]], g, r},
-        g = Together[f /. y -> ry];
-        r = catchTrager[If[!FreeQ[g, y], throwDecline["outside Trager's class: the integrand is not a function of x and " <> ToString[y], <|"outside" -> "plain"|>]];
-          rationalIntegral[g, x]];
-        Which[
-          tragerFailQ[r], failToList[r],
-          curveAntiderivativeQ[f, r, Fxy, y, x], r,
-          True, failToList[tragerFail["Internal", "linearCurveVerification", <||>]]]],
+    n === 1, curveLinearIntegrate[f, Fxy, y, x],
     facs = curveFactorsOverConstants[Expand[Fxy], y];
     Length[facs] > 1 || (Length[facs] === 1 && facs[[1, 2]] > 1),
       failToList[tragerFail["Decline", "outside Trager's class: the curve " <> ToString[Fxy, InputForm] <>
@@ -805,15 +905,26 @@ curveConstantFactor[f_, x_Symbol, y_Symbol, Fxy_] := If[Head[f] =!= Times, {1, f
   Module[{fs = List @@ f, sym, num, pullNum},
     sym = Select[fs, FreeQ[#, x] && FreeQ[#, y] && !NumericQ[#] &];
     (* numeric algebraic factors whose constants the curve does not carry,
-       pulled out together only when together they split the curve over the
-       field they join (18^(1/4) = 2^(1/4) Sqrt[3]: neither alone splits
-       y^4 - 3 Sqrt[2] (x^3 + 1)^2); otherwise they keep their place in the
-       constant field (R4-D01's second field, 2^(1/4) beside Sqrt[2]) *)
+       pulled out (f = c g: the integral is c times that of g, a verdict for g
+       is one for f) when together they split the curve over the field they
+       join (18^(1/4) = 2^(1/4) Sqrt[3] on y^4 - 3 Sqrt[2] (x^3 + 1)^2: neither
+       alone splits it), or when that leaves g free of constants the curve
+       does not carry: then g is integrated over the curve's own constants,
+       where Sqrt[2] x/y on y^3 - y (x^2 + 1)^2 - (x^2 + 1)^3 kept in the
+       constant field took 28 s against 0.03 s (R6-B01).  Otherwise they keep
+       their place: with constants of the integrand left in g the field is
+       not smaller, and the residues came back in a primitive element of it
+       (1/Sqrt[2] beside 2^(1/4) Sqrt[3] on a component of the curve above:
+       a degree-8 Root coefficient for what is Log[6 x - 2^(3/4) Sqrt[3] y]);
+       R4-D01's second field, 2^(1/4) beside Sqrt[2] *)
     num = If[Fxy === None, {}, Select[fs, Function[c, FreeQ[c, x] && FreeQ[c, y] && NumericQ[c] && !rationalNumberQ[c] &&
         FreeQ[c, Complex[_, _]] && Cases[{c}, (_Power | _Root)?tragerConstAtomQ, {0, Infinity}] =!= {} &&
         AllTrue[Cases[{c}, (_Power | _Root)?tragerConstAtomQ, {0, Infinity}], FreeQ[Fxy, #] &]]]];
-    pullNum = num =!= {} && With[{fl = Quiet[FactorList[Fxy, Extension -> Join[tragerConstantsOf[{Fxy}], tragerConstantsOf[num]]]]},
-      ListQ[fl] && Count[fl, {fac_, _} /; !FreeQ[fac, y]] > 1];
+    pullNum = num =!= {} && (
+      AllTrue[Cases[{Select[fs, !MemberQ[num, #] &]}, (_Power | _Root)?tragerConstAtomQ, {0, Infinity}], !FreeQ[Fxy, #] &] &&
+        FreeQ[Select[fs, !MemberQ[num, #] &], Complex[_, _]] ||
+      With[{fl = Quiet[FactorList[Fxy, Extension -> Join[tragerConstantsOf[{Fxy}], tragerConstantsOf[num]]]]},
+        ListQ[fl] && Count[fl, {fac_, _} /; !FreeQ[fac, y]] > 1]);
     With[{cs = Join[sym, If[pullNum, num, {}]]},
       If[cs === {}, {1, f}, {Times @@ cs, Times @@ Select[fs, !MemberQ[cs, #] &]}]]]];
 TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String : "Trager"] /;
@@ -851,13 +962,24 @@ curveSplitIntegrate::usage = "curveSplitIntegrate[f, Fxy, comps, x, y, method] i
 curveSplitIntegrate[f_, Fxy_, comps_List, x_Symbol, y_Symbol, method_String] := Module[{Gs, es, ans},
   tragerVerbose[1, "integrand constants split the curve (curveSplitIntegrate)", "components" -> comps];
   Gs = {};
-  Do[With[{G = TragerIntegrateCurve[f, {Fk, y}, x, method]},
+  (* a component of degree 1 in y is a line y = r(x) over K, no algebraic
+     curve: its rational integral (curveLinearIntegrate), as at the outermost
+     entry -- the components are below that entry's shape check, so the
+     general engine received them and threw generalCurveDegree (R6-B02:
+     1/y + Sqrt[2] x on y^2 - 2 (x^2 + 1)^2) *)
+  Do[With[{G = If[Exponent[Fk, y] === 1, curveLinearIntegrate[f, Fk, y, x], TragerIntegrateCurve[f, {Fk, y}, x, method]]},
       If[ListQ[G], Return[G, Module]]; AppendTo[Gs, G]], {Fk, comps}];
   es = Table[With[{Pk = Times @@ Delete[comps, k]},
       With[{eg = PolynomialExtendedGCD[Pk, comps[[k]], y]},
         If[!ListQ[eg] || !FreeQ[eg[[1]], y], Return[{"failed", "internal: curveSplitIdempotent"}, Module]];
         Together[eg[[2, 1]] Pk/eg[[1]]]]], {k, Length[comps]}];
-  ans = Sum[es[[k]] Gs[[k]], {k, Length[comps]}];
+  (* a summand T common to the G_k of the components S has the coefficient
+     Sum_{k in S} e_k, which is 1 when S is every component (the idempotents
+     sum to 1): (e_1 + e_2) Log[L] is Log[L] (R6-B06) *)
+  ans = Module[{tl = If[Head[#] === Plus, List @@ #, {#}] & /@ Gs, ts},
+    ts = DeleteDuplicates[Join @@ tl];
+    Total[Function[T, With[{S = Select[Range[Length[comps]], MemberQ[tl[[#]], T] &]},
+        If[Length[S] === Length[comps], T, Together[Total[es[[S]]]] T]]] /@ ts]];
   (* the identity is exact; a numeric check on every branch guards the
      idempotents (an extended gcd over K(x) with radicals) *)
   With[{d = D[ans, x] - D[ans, y] D[Fxy, x]/D[Fxy, y] - f},
@@ -2374,7 +2496,19 @@ complexStretchJumps[f_, F_, x_Symbol, b_] := Module[{pts, gl, nodes, wts, cnt = 
 
 
 tidyCoefficients::usage = "tidyCoefficients[f, F, x] is the verified antiderivative F written as its algebraic part plus Sum c_i h_i, h_i its transcendental atoms (Log, ArcTan, ArcTanh, RootSum, UnitStep), each x-free coefficient c_i in its smallest exact form (Together, Expand, rootConstantRadical), when that is smaller and verifies again (antiderivativeQ); else F. A coefficient that cancels, ((Sqrt[2] + a) (Log[u]/(Sqrt[2] + a)))/3, or a product of conjugates, (-1 + Sqrt[2]) (1 + Sqrt[2]), is written as the number it is (TRAGER_ADVERSARIAL_R3 D12).";
-tidyCoefficients[f_, F_, x_Symbol] := Module[{atoms, syms, Fs, coefs, alg, G, small},
+tidyCoefficients[f_, F_, x_Symbol] := Module[{Fu, G},
+  (* one spelling per radical of a constant sum: (3/32 + Sqrt[3]/32)^(1/4) in
+     an ArcTan beside ((3 + Sqrt[3])/32)^(1/4) in its coefficient (R6-D03) *)
+  Fu = F /. Power[c_Plus, p_Rational] /; NumericQ[c] && FreeQ[c, Root] :>
+    With[{t = Together[c]}, Power[t, p] /; LeafCount[t] < LeafCount[c]];
+  If[Fu === F, Return[tidyCoefficientsOne[f, F, x]]];
+  G = tidyCoefficientsOne[f, Fu, x];
+  If[LeafCount[G] < LeafCount[F] &&
+     TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, G, x], 4 tragerOption["RealFormTime"], False]]],
+    G, tidyCoefficientsOne[f, F, x]]];
+
+tidyCoefficientsOne::usage = "tidyCoefficientsOne[f, F, x] is tidyCoefficients without the common spelling of the radicals of constant sums.";
+tidyCoefficientsOne[f_, F_, x_Symbol] := Module[{atoms, syms, Fs, coefs, alg, G, small},
   atoms = DeleteDuplicates[Cases[F, (Log | ArcTan | ArcTanh | RootSum | UnitStep)[__] ? (!FreeQ[#, x] &), {0, Infinity}]];
   If[atoms === {} || AnyTrue[atoms, !FreeQ[List @@ #, Log | ArcTan | ArcTanh | RootSum | UnitStep] &], Return[F]];
   syms = Table[Unique["Trager`Private`tca"], {Length[atoms]}];

@@ -1008,15 +1008,27 @@ static size_t so_nonzero_count(SeriesObj* s) {
  * order reduction; otherwise the correction expansion loses 2*nmin of
  * precision against the O-term exponent. */
 /* Local copy of a leaf-count walk so so_inv can estimate input size
- * without pulling in limit.c's helper. */
+ * without pulling in limit.c's helper.
+ *
+ * The count is CAPPED: it stops once it passes SO_LEAF_COUNT_CAP and returns
+ * a value above every threshold a caller compares it with (the largest is
+ * SO_INV_POLY_LEAF_BUDGET), so every comparison reads the same.  Series
+ * coefficients are trees with shared subtrees (expr_copy is a reference
+ * bump), so an uncapped walk is exponential in the DAG size: the limit of a
+ * Trager antiderivative at the branch point x = -1 of
+ * Sqrt[x - Sqrt[x^2 - 1]]/x (R6-D04b) spent > 120 s in this walk alone, in
+ * so_inv's size estimate. */
+#define SO_LEAF_COUNT_CAP 20001
+static int64_t so_leaf_count_rec(Expr* e, int64_t acc) {
+    if (!e) return acc;
+    if (e->type != EXPR_FUNCTION) return acc + 1;
+    acc = so_leaf_count_rec(e->data.function.head, acc);
+    for (size_t i = 0; i < e->data.function.arg_count && acc <= SO_LEAF_COUNT_CAP; i++)
+        acc = so_leaf_count_rec(e->data.function.args[i], acc);
+    return acc;
+}
 static int64_t so_leaf_count(Expr* e) {
-    if (!e) return 0;
-    if (e->type != EXPR_FUNCTION) return 1;
-    int64_t c = so_leaf_count(e->data.function.head);
-    for (size_t i = 0; i < e->data.function.arg_count; i++) {
-        c += so_leaf_count(e->data.function.args[i]);
-    }
-    return c;
+    return so_leaf_count_rec(e, 0);
 }
 
 /* A coefficient is "purely numeric" if it is built from integers, bigints,

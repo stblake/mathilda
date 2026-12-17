@@ -2919,6 +2919,9 @@ static bool g_cg_constants = false;
  * cg_algebraic_only: only at the algebraic-constant stage
  * (try_trager_constants, after every other elementary stage). */
 static bool g_cg_complex = false;
+/* Root objects of x admitted (cg_algebraic_only): the Trager gate only, the
+ * one stage that takes Root[p(#, x) &, k] as a curve. */
+static bool g_cg_root = false;
 
 /* Is e built from x, numbers, Plus/Times and Power with an integer or rational
  * exponent only (base algebraic in x), with no numeric radical (an algebraic
@@ -2927,6 +2930,29 @@ static bool g_cg_complex = false;
  * rational) has a base depending on x. */
 static bool cg_rational_number(const Expr* e) {
     return e->type == EXPR_INTEGER || e->type == EXPR_BIGINT || rt_head_is(e, "Rational");
+}
+
+/* A polynomial over Q in Slot[1] and x: the body of Root[p &, k] when the Root
+ * is an algebraic function of x the Trager stage takes as a curve. */
+static bool cg_root_poly(const Expr* e, const Expr* x) {
+    if (!e) return false;
+    if (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT) return true;
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == x->data.symbol.name;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (rt_head_is(e, "Rational")) return true;
+    if (rt_head_is(e, "Slot"))
+        return e->data.function.arg_count == 1 && e->data.function.args[0]->type == EXPR_INTEGER &&
+               e->data.function.args[0]->data.integer == 1;
+    if (rt_head_is(e, "Plus") || rt_head_is(e, "Times")) {
+        for (size_t i = 0; i < e->data.function.arg_count; i++)
+            if (!cg_root_poly(e->data.function.args[i], x)) return false;
+        return true;
+    }
+    if (rt_head_is(e, "Power") && e->data.function.arg_count == 2) {
+        const Expr* k = e->data.function.args[1];
+        return k->type == EXPR_INTEGER && k->data.integer > 0 && cg_root_poly(e->data.function.args[0], x);
+    }
+    return false;
 }
 
 static bool cg_algebraic_only(const Expr* e, const Expr* x, bool* has_rad) {
@@ -2943,6 +2969,35 @@ static bool cg_algebraic_only(const Expr* e, const Expr* x, bool* has_rad) {
         default: return false;                  /* Real, String, ... */
     }
     if (rt_head_is(e, "Rational")) return true;
+    /* Root[p(#, x) &, k], p over Q depending on both: an algebraic function of
+     * x, which Trager integrates on the curve p(x, y) = 0 (Root objects of x
+     * as curves, v0.7286).  Without it the cascade declined every such
+     * integrand while Method -> "Trager" answered it (R6, reviewer A). */
+    if (g_cg_root && rt_head_is(e, "Root") && e->data.function.arg_count == 2 &&
+        e->data.function.args[1]->type == EXPR_INTEGER && rt_head_is(e->data.function.args[0], "Function") &&
+        e->data.function.args[0]->data.function.arg_count == 1) {
+        const Expr* body = e->data.function.args[0]->data.function.args[0];
+        if (!cg_root_poly(body, x) || !depends_on_var(body, x)) return false;
+        *has_rad = true;
+        return true;
+    }
+    /* Surd[u, n], u in Q(x) depending on x and n >= 2 an integer: the real
+     * root, an algebraic function of x like u^(1/n), which the Trager
+     * package integrates as the principal radical and maps back, verified on
+     * the real line (surdIntegrate, trager/Validate.m).  The Trager gate only,
+     * as for Root: without it D[x CubeRoot[x^2 - 1], x] came back from the
+     * Automatic cascade unevaluated, with no message, while Method ->
+     * "Trager" answered it in 0.3 s (R6-C05). */
+    if (g_cg_root && rt_head_is(e, "Surd") && e->data.function.arg_count == 2) {
+        const Expr* u = e->data.function.args[0];
+        const Expr* n = e->data.function.args[1];
+        bool inner = false;
+        if (n->type != EXPR_INTEGER || n->data.integer < 2 || !depends_on_var(u, x) ||
+            !cg_algebraic_only(u, x, &inner) || inner)
+            return false;
+        *has_rad = true;
+        return true;
+    }
     /* a Gaussian rational (I, 1/2 + 3 I/4): Q(i), under g_cg_complex only */
     if (rt_head_is(e, "Complex"))
         return g_cg_complex && e->data.function.arg_count == 2 &&
@@ -3061,7 +3116,10 @@ static bool cg_has_alg_constant(const Expr* e, const Expr* x) {
 static bool cascade_gate_trager(const Expr* f, const Expr* x) {
     bool has_rad = false;
     cg_params_begin("Trager");
-    return cg_algebraic_only(f, x, &has_rad) && has_rad && !has_nested_x_radical(f, x);
+    g_cg_root = true;
+    bool ok = cg_algebraic_only(f, x, &has_rad) && has_rad && !has_nested_x_radical(f, x);
+    g_cg_root = false;
+    return ok;
 }
 
 static bool cascade_gate_bronstein(const Expr* f, const Expr* x) {

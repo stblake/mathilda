@@ -1368,6 +1368,28 @@ static bool rootsum_fn_has_evaluate(const Expr* f) {
     return false;
 }
 
+/* Does the body of the Function `f` hold an unevaluated operator call --
+ * D[...], Dt[...], ReplaceAll or ReplaceRepeated?  RootSum is HoldAll and
+ * Function holds its body, so RootSum[p, (# D[Log[x - #], x]) &] keeps the D
+ * as a call.  Every reader of the body then misreads it as a function of its
+ * arguments, exactly as with Evaluate above: D threaded through it as
+ * Derivative[0, 1][D][...], and PossibleZeroQ's sampler, substituting x -> 3,
+ * built D[Log[3 - #], 3] and called the sum zero -- so Integrate returned 0 for
+ * the nonzero integrand 4/(x^2 - 2) (R6-D01).  The value of the body at a root
+ * is what the sum means, so the body is evaluated once (in slot form, so the
+ * bound variable cannot be captured by a global value). */
+static bool rootsum_body_operator(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    if (h->type == EXPR_SYMBOL) {
+        const char* n = h->data.symbol.name;
+        if (n == SYM_D || n == SYM_Dt || n == SYM_ReplaceAll || n == SYM_ReplaceRepeated) return true;
+    } else if (rootsum_body_operator(h)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (rootsum_body_operator(e->data.function.args[i])) return true;
+    return false;
+}
+
 static Expr* builtin_rootsum(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 2) return NULL;
     /* RootSum is HoldAll, so a literal Function argument is never evaluated,
@@ -1393,6 +1415,26 @@ static Expr* builtin_rootsum(Expr* res) {
     }
     Expr* fn1 = res->data.function.args[0];
     Expr* fn2 = res->data.function.args[1];
+    /* A body holding an operator call (rootsum_body_operator): evaluate it once
+     * in slot form.  The evaluated body holds no such call, so the rewrite
+     * cannot repeat; when evaluation leaves the call in place (D of an unknown
+     * variable form), keep the input rather than loop. */
+    if (fn2->type == EXPR_FUNCTION && fn2->data.function.head->type == EXPR_SYMBOL &&
+        fn2->data.function.head->data.symbol.name == SYM_Function &&
+        rootsum_body_operator(fn2->data.function.args[fn2->data.function.arg_count - 1])) {
+        Expr* sf = (fn2->data.function.arg_count == 1) ? expr_copy(fn2) : rootsum_slot_form(fn2);
+        if (sf && sf->data.function.arg_count == 1) {
+            Expr* body = evaluate(sf->data.function.args[0]);
+            if (body && !rootsum_body_operator(body) && !eval_abort_raised()) {
+                expr_free(sf);
+                Expr* nf = expr_new_function(expr_new_symbol(SYM_Function), (Expr*[]){ body }, 1);
+                return expr_new_function(expr_new_symbol(SYM_RootSum),
+                    (Expr*[]){ expr_copy(fn1), nf }, 2);
+            }
+            if (body) expr_free(body);
+        }
+        if (sf) expr_free(sf);
+    }
     /* RootSum is HoldAll, so a Function-valued symbol (pf = Function[...];
      * RootSum[pf, ...]) reaches here unevaluated.  Resolve such a symbol to its
      * value so the Lagrange path sees a literal Function. */

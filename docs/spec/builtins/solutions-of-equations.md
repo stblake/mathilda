@@ -2155,6 +2155,15 @@ polynomial has numeric, inexact coefficients evaluates to the numeric sum of `fo
 over the roots of `f` (NRoots at the coefficients' precision), as in the reference:
 `RootSum[#^2 - 2. &, #^2 &]` is `4.`. Exact or symbolic coefficients are untouched.
 
+**A body holding an operator call (v0.7311).** `RootSum` and `Function` both hold
+their arguments, so in `RootSum[#^2 - 2 &, (# D[Log[x - #], x]) &]` the `D` stayed a
+call: `D` threaded through it as `Derivative[0, 1][D][...]`, `PossibleZeroQ` sampled
+`D[Log[3 - #], 3]` and called the sum zero, and `Integrate` returned 0 for the
+integrand 4/(x^2 - 2). A body holding `D`, `Dt`, `ReplaceAll` or `ReplaceRepeated` is
+now evaluated once, in slot form, like `Evaluate` before it: the sum above is
+`4/(-2 + x^2)`. A call that evaluation leaves in place (`D[f[x, #], x]`) stays as
+given.
+
 **A body rational in the root over any coefficients (v0.6924).** `RootSum[p, R &]`
 with `R` a rational function of `#` is evaluated as the trace of `R` over the
 coefficient field (`R = N/D`: `N D^-1 mod p`, then Newton's power sums), and the coefficients may now be any expressions free of `#`, not only

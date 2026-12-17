@@ -169,6 +169,20 @@ orderModPWith[ctx_Association, mk_, gp_Association] := Module[
 goodPrimes::usage = "goodPrimes[ctx, k] is a list of k distinct good primes (as goodPrime records) for the component ctx, smallest first. It ends: every condition goodPrime tests fails at finitely many primes (divisors of fixed nonzero numbers) or holds on a set of primes of positive density (a degree-1 prime of the constant field and of the residue field above it: Chebotarev), once every datum is reduced by the one homomorphism gfConstRoot fixes (canonical constant field, gfMod reducing every element of it). tragerOption[\"GoodPrimeSearchMax\"] primes without k good ones is therefore an invariant failure (internal goodPrimeSearchBound), never an endless loop.";
 tragerOption["GoodPrimeSearchMax"] = 20000;
 goodPrimes[ctx_Association, k_Integer] := Module[{found = {}, p = 2, gp, tried = 0},
+  (* goodPrime requires a frame centre: a root of G mod p of multiplicity
+     prime to m.  At a prime of good reduction the irreducible factors of G
+     stay coprime and squarefree, so each root mod p has the multiplicity of
+     its factor in characteristic 0: when NO factor of G has a multiplicity
+     prime to m (Y^6 = (1 + x)^3 (a + x^3)^4, the compositum of a square and
+     a cube root: R6-D04a) only bad primes could have one, the search can
+     never end, and reduction modulo p decides nothing on this model -- a
+     decline (no verdict), not the internal goodPrimeSearchBound after
+     20000 primes *)
+  If[KeyExistsQ[ctx, "B"] && AssociationQ[ctx["B"]] && IntegerQ[ctx["B"]["m"]] &&
+     !AnyTrue[tragerFactorList[ctx["B"]["G"]],
+       !FreeQ[#[[1]], ctx["B"]["x"]] && GCD[#[[2]], ctx["B"]["m"]] === 1 &],
+    throwDecline["torsion by reduction: no factor of G has a multiplicity prime to m, so no prime of good reduction has a frame centre",
+      <|"m" -> ctx["B"]["m"], "G" -> ctx["B"]["G"]|>]];
   (* Reduction mod p is defined here for data over Q or a number field Q(t)/mu.
      A literal I (the constant field Q(i), Bronstein Phase 4.1) has no image
      modulo p = 3 mod 4 and gfMod would reduce it meaninglessly -- a false

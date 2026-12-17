@@ -37,6 +37,12 @@ Partial derivative.
   `x` and every limit is free of `x`; with an `x`-dependent limit the `D` stays
   unevaluated (the bound index is never leaked into the result).
 - `D[f, {x, n}, {y, m}, ...]` -- mixed multiple partial derivative.
+- **A Root object of x** (v0.7311): `D[Root[p(#, x) &, k], x]` is
+  `-p_x/p_t` at `t = Root[p(#, x) &, k]` (implicit differentiation, valid
+  wherever the root is simple), so `D[Root[#^3 - # - x &, 1], x]` is
+  `1/(-1 + 3 Root[#1^3 - #1 - x &, 1]^2)`. `Dt` holds the root variable constant
+  in the partials: `Dt[Root[#^3 - a # - x &, 1]]` is `(Dt[x] + r Dt[a])/(3 r^2 - a)`.
+  Before, the chain rule wrote `Derivative[1][Function][p] Derivative[1, 0][Root][...]`.
 - **A power with a constant base** is `a^b Log[a] D[b, x]`, never
   `a^(b - 1) (a Log[a] D[b, x])`: the factorisation `a a^(b - 1) = a^b` fails for
   `a = 0`, where `D[0^p, p]` was `Indeterminate` (it is `-(0^p Infinity)`), and
@@ -3608,6 +3614,9 @@ monotonically down.
   - `"TragerKauers"` — `Integrate\`TragerKauers[f, x]`: the same pipeline with the
     logarithmic part found by Kauers' Groebner-basis heuristic (2008). It is faster
     on many inputs but incomplete: it declines where the heuristic does not close.
+    On a general plane curve over Q it runs under `KauersBudget` and hands a
+    decline or an expired budget to Trager's construction (v0.7311; option
+    `"GeneralKauersFallback"`, default True), as it already did over Q(params).
     Both Trager methods take the list form
     `Method -> {"Trager", "AlgebraicPart" -> ap}` (v0.7309): `"Trager"` (the
     default) finds the algebraic part on the integral basis, `"BronsteinLazy"` by
@@ -7181,6 +7190,17 @@ ends with:
 ```
 
 ### Trager and Bronstein in the Automatic cascade
+
+**Root objects and Surd at the Trager gate (v0.7311).** The cascade's Trager gate
+(`Integrate\`CascadeGateQ["Trager", f, x]`) admits `Root[p(#, x) &, k]` with p a
+polynomial over Q in the slot and x, and `Surd[u, n]` with u rational over Q in x and
+n >= 2. These are algebraic functions of x that the Trager stage integrates: a Root
+object on the curve p(x, y) = 0, a Surd by the principal radical mapped back. Before,
+every such integrand declined under Automatic (`Integrate::incomplete`, or for a Surd
+no message at all) while `Method -> "Trager"` answered it:
+`Integrate[Root[#^5 - # - x &, 1], x]` is `(5 x r + 2 r^2)/6` and
+`Integrate[D[CubeRoot[x^2 - 1] x, x], x]` is `x Surd[x^2 - 1, 3]`. The admission is the
+Trager gate's only: Bertrand and GeneralisedGunther still require radicals.
 
 **Bertrand first (stage "08a", v0.6983).** On an integrand whose radicals are all
 square roots of one radicand (`Integrate\`CascadeGateQ["Bertrand", f, x]`: the Trager

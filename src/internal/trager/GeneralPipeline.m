@@ -62,7 +62,10 @@ elementFromExpr::usage = "elementFromExpr[F, B, e, y] is the element of the func
 elementFromExpr[F_Association, B_Association, e_, y_Symbol] := Module[{t = Together[e], num, den},
   num = Numerator[t]; den = Denominator[t];
   If[FreeQ[den, y], afFromY[F, B, e, y],
-    afDivide[F, B, afFromY[F, B, num, y], afFromY[F, B, den, y]]]];
+    (* in the power basis first (powerQuotient: 77 s -> < 1 s over Q(a) on
+       R6-D04a's degree-6 compositum), on the basis otherwise *)
+    With[{pq = If[generalCurveQ[B], powerQuotient[F, B, CoefficientList[Expand[num], y], CoefficientList[Expand[den], y]], None]},
+      If[pq =!= None, pq, afDivide[F, B, afFromY[F, B, num, y], afFromY[F, B, den, y]]]]]];
 
 differentialRegularAtInfinityQ::usage = "differentialRegularAtInfinityQ[F, B, r] is True when the differential r dz (r a coordinate list on the general record B, whose basis is normal at infinity with z = infinity unramified) has no pole at infinity: z^(-delta_i) w_i is a local integral basis there and dz has order -2 at every place over z = infinity, so r dz is regular iff deg c_i + delta_i <= -2 for every nonzero coordinate c_i.";
 differentialRegularAtInfinityQ[F_Association, B_Association, r_List] :=
@@ -1114,20 +1117,25 @@ integrateGeneralCurve[f_, Fxy0_, y_Symbol, x_Symbol, method_String] := Module[
   If[K0 === None && generalConstPointActiveQ[B], generalConstPointCertificate[B, v, r]];
   logs = {};
   If[!afZeroQ[baseField[], r], logs = If[method === "Kauers",
-    (* over Q(params) the heuristic runs within tragerOption["KauersBudget"]
-       CPU seconds and Trager's construction takes the component when it
-       declines or runs out of time, as kauersOrTragerLogPart does on radical
-       curves: its Groebner bases over Q(params) can be out of reach (the
-       first basis of D[Log[x + y]] on (y^2 - a)^2 = x^3 + 1 did not finish in
-       100 s, where Trager's construction takes 2.9 s).  Both are verified
-       exactly.  Over Q the heuristic alone, as before *)
-    If[tragerParams =!= {} && TrueQ[tragerOption["ParamGeneralKauersFallback"]],
+    (* the heuristic runs within tragerOption["KauersBudget"] CPU seconds and
+       Trager's construction takes the component when it declines or runs out
+       of time, as kauersOrTragerLogPart does on radical curves: its Groebner
+       bases over Q(params) can be out of reach (the first basis of
+       D[Log[x + y]] on (y^2 - a)^2 = x^3 + 1 did not finish in 100 s, where
+       Trager's construction takes 2.9 s).  Over Q as well
+       (tragerOption["GeneralKauersFallback"]): on the genus-3 curve of
+       D[Log[x + Sqrt[x + 2 Sqrt[x^3 + 1]]]] (book SI II, E2) the heuristic
+       found no principal power after 73 s and the method declined, where
+       Trager's construction answers in 1 s (R6-C03).  Both are verified
+       exactly *)
+    If[If[tragerParams =!= {}, TrueQ[tragerOption["ParamGeneralKauersFallback"]],
+                               TrueQ[tragerOption["GeneralKauersFallback"]]],
       With[{kl = catchTrager[Internal`CPUTimeConstrained[
                    generalKauersLogPart[B, r, Y, <|"F" -> Expand[Fxy0], "x" -> x, "y" -> y, "a" -> a, "k" -> k, "lc" -> lc|>],
                    tragerOption["KauersBudget"],
                    tragerFail["Decline", "Kauers' heuristic: past tragerOption[\"KauersBudget\"]", <||>]]]},
         Which[
-          !tragerFailQ[kl], tragerNoteRoute["ParamGeneralKauers"]; kl,
+          !tragerFailQ[kl], If[tragerParams =!= {}, tragerNoteRoute["ParamGeneralKauers"]]; kl,
           tragerRetryableQ[kl],
             tragerVerbose[1, "Kauers' heuristic gave no answer on the general curve: Trager's construction", "reason" -> kl[[2]]];
             generalLogPart[B, r, Y],
@@ -1163,15 +1171,23 @@ generalBaseStage::usage = "generalBaseStage[f, Fxy, y, x] is the first half of i
 
 generalConstantField::usage = "generalConstantField[Fxy, y, x] is <|\"c\" -> c, \"gens\" -> gens, \"general\" -> g, \"F1\" -> F1, \"gamma\" -> gamma(x, y)|> for a curve Fxy = 0 over Q that is irreducible but not absolutely irreducible ([T] Ch 3, see above): c an explicit algebraic number generating the constant field K0 (a radical when ToRadicals gives one, else the Root object), gens the constants to declare (tragerAlgConstants) with g the tragerGeneralConstants flag they need, F1 the factor of Fxy over K0 through the branch where the function gamma (a rational function of x and y) takes the value c. None when the construction does not apply (no non-rational constant of full degree, no matching factor).";
 generalConstantField[Fxy_, y_Symbol, x_Symbol] := generalConstantField[Fxy, y, x, False];
-generalConstantField[Fxy_, y_Symbol, x_Symbol, all_] := Module[
+generalConstantField[Fxy_, y_Symbol, x_Symbol, all_] := generalConstantField[Fxy, y, x, all, 0];
+(* f: the integrand.  Its declared constants are part of the base field K as
+   much as the curve's own: the record that raised the ConstantField signal
+   (integrateGeneralCurve) ran over constNF[] when they are in f or the curve,
+   and K0 must contain K -- built from the curve alone it lost them and the
+   residue fields met Sqrt[2] outside (internal ConstantOutsideResidueField,
+   R6-B01: Sqrt[2] x^2/y on y^4 + (x^3 + 1)^2, irreducible over Q(Sqrt[2]),
+   split over Q(Sqrt[2], i)) *)
+generalConstantField[Fxy_, y_Symbol, x_Symbol, all_, f_] := Module[
   {F = fieldQ[], n = Exponent[Fxy, y], lc, Fm, yh = Unique["yh"], k, a, z = Unique["z"], Yv = Unique["Yv"], g, B, d, T = Unique["T"],
-   cands, gam, mu, gexpr, x0, y0s, c, F1s, F1, cr, gens, gen, record, roots, recs, own, back},
+   cands, gam, mu, muQQ, gexpr, x0, y0s, c, F1s, F1, cr, gens, gen, record, roots, recs, own, back},
   (* the curve's own constants (R4-D02: y^4 - 3 Sqrt[2] (x^3 + 1)^2 is
      irreducible over Q(Sqrt[2]) and splits over Q(Sqrt[3 Sqrt[2]])): the
      record over K = constNF[], the characteristic polynomials factored over
      K, the components' field K(c) with K's generators kept *)
   own = If[(tragerAlgConstants =!= {} || TrueQ[tragerConstantI]) &&
-      (!FreeQ[Fxy, (_Power | _Root)?tragerConstAtomQ] || !FreeQ[Fxy, _Complex]), tragerExtension[], {}];
+      (!FreeQ[{f, Fxy}, (_Power | _Root)?tragerConstAtomQ] || !FreeQ[{f, Fxy}, _Complex]), tragerExtension[], {}];
   If[own =!= {}, F = constNF[]];
   back[e_] := If[own === {}, e, constFieldReadback[F, e]];
   lc = Coefficient[Fxy, y, n];
@@ -1219,14 +1235,18 @@ generalConstantField[Fxy_, y_Symbol, x_Symbol, all_] := Module[
     (* a polynomial over K: its points numerically, to 60 digits (only the
        choice of the component through each is read from them) *)
     Quiet[y /. NSolve[Expand[Fxy /. x -> x0] == 0, y, WorkingPrecision -> 60]]];
-  roots = If[own === {}, Table[Root[Function[Evaluate[mu /. T -> Slot[1]]], j], {j, d}],
+  (* mu over Q (always without constants of K; with them, when the constant
+     of the curve is no element of K's span -- a cubic Root beside an
+     integrand constant Sqrt[2], R6-B01): its roots as Root objects *)
+  muQQ = own === {} || AllTrue[CoefficientList[mu, T], rationalNumberQ];
+  roots = If[muQQ, Table[Root[Function[Evaluate[mu /. T -> Slot[1]]], j], {j, d}],
     (* the roots of mu over K explicitly (radicals), or no record *)
     Quiet[T /. Solve[mu == 0, T]]];
   (* roots in K's own constants (radicals of a Root constant of the curve,
      Sqrt[Root[#^3 - # - 1 &, 1]]) are explicit; any other Root, or T, is no
      record (R5-A03: every curve with a Root constant failed here) *)
   If[own =!= {} && (!ListQ[y0s] || Length[y0s] =!= n || !ListQ[roots] || Length[roots] =!= d ||
-       !FreeQ[roots /. Thread[own -> 1], Root | T]),
+       !muQQ && !FreeQ[roots /. Thread[own -> 1], Root | T]),
     Return[None, Module]];
   (* the record of the component through the point (x0, y0): c = gamma(x0, y0)
      (a root of mu), F1 its factor over Q(c) through that point *)
@@ -1269,8 +1289,23 @@ generalConstantField[Fxy_, y_Symbol, x_Symbol, all_] := Module[
             SelectFirst[Table[Root[Function[Evaluate[mp /. T -> Slot[1]]], kk], {kk, Exponent[mp, T]}],
               Abs[Quiet[N[# - c1, 40]]] < 10^-25 &, None]]]},
         If[rt =!= None, gens1 = gens1 /. c1 -> rt; c1 = rt]]];
-    F1s1 = Select[First /@ FactorList[Fxy, Extension -> If[(!gen1 && !FreeQ[cr1, _Complex]) || MemberQ[own, I], Prepend[gens1, I], gens1]], !FreeQ[#, y] &];
-    F11 = SelectFirst[F1s1, Abs[Quiet[N[# /. {x -> x0, y -> y0}, 40]]] < 10^-25 &, None];
+    (* the component through (x0, y0) is first sought over the least field
+       that can carry it, Q(the curve's own constants, c): a factor of degree
+       n/d over any subfield of K(c) through the point is one absolutely
+       irreducible component (each has degree n/d), so it is F1.  The field
+       of the declared constants can be much larger -- constants of the
+       integrand the curve does not carry, I and Sqrt[3] as two generators
+       for Q(Sqrt[-3]): on a component of y^6 - 2 (x^2 + 1)^3 with
+       2^(1/6) from the integrand, FactorList over Q(I, Sqrt[3], 2^(1/6))
+       (degree 24) ran past 60 s against 0.05 s over Q(2^(1/3), c) (R6-B04).
+       The declared field remains the fallback *)
+    F11 = With[{ext = DeleteDuplicates[Join[Cases[{Fxy}, (_Power | _Root)?tragerConstAtomQ, {0, Infinity}],
+                 If[FreeQ[Fxy, _Complex], {}, {I}], {c1}]]},
+      SelectFirst[Select[First /@ Quiet[FactorList[Fxy, Extension -> ext]], !FreeQ[#, y] &],
+        Exponent[#, y] === n/d && Abs[Quiet[N[# /. {x -> x0, y -> y0}, 40]]] < 10^-25 &, None]];
+    If[F11 === None,
+      F1s1 = Select[First /@ FactorList[Fxy, Extension -> If[(!gen1 && !FreeQ[cr1, _Complex]) || MemberQ[own, I], Prepend[gens1, I], gens1]], !FreeQ[#, y] &];
+      F11 = SelectFirst[F1s1, Abs[Quiet[N[# /. {x -> x0, y -> y0}, 40]]] < 10^-25 &, None]];
     If[F11 === None || Exponent[F11, y] =!= n/d, Return[None, Module]];
     (* a general K0: the factor's coefficients written in the generator c.
        FactorList spells them with atoms of the larger field it worked in --
@@ -1294,7 +1329,7 @@ generalConstantField[Fxy_, y_Symbol, x_Symbol, all_] := Module[
 
 integrateGeneralCurveK0::usage = "integrateGeneralCurveK0[f, Fxy, y, x, method] integrates f(x, y) dx on the curve Fxy = 0 over Q when it is not absolutely irreducible (generalConstantField): on the component F1 over K0 = Q(c), with c -> gamma(x, y) afterwards, so the antiderivative is over Q. Returns the antiderivative, or throws as integrateGeneralCurve; a decline when K0 cannot be found.";
 integrateGeneralCurveK0[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Module[{cf, ad, r1},
-  cf = generalConstantField[Fxy, y, x];
+  cf = generalConstantField[Fxy, y, x, False, f];
   tragerVerbose[1, "constant field of the curve (generalConstantField, [T] Ch 3)", "c" -> If[cf === None, None, cf["c"]],
     "F1 (absolutely irreducible factor)" -> If[cf === None, None, cf["F1"]], "gamma(x, y)" -> If[cf === None, None, cf["gamma"]]];
   (* called on the ConstantField signal (dim L(0) > 1): the primitive element
@@ -1645,7 +1680,7 @@ explicitRootSumIn[q_, fn_, c_Symbol] := Module[{Z = Unique["Trager`Private`rz"],
 
 integrateGeneralCurveConjugates::usage = "integrateGeneralCurveConjugates[f, Fxy, y, x, method] is an antiderivative of f(x, y) dx on a curve Fxy = 0 over Q that is not absolutely irreducible, when the antiderivative on one component has constants beyond the constant field K0 (they do not follow gamma onto the conjugate components). Every conjugate component F_k (gamma = c_k, the roots of the minimal polynomial of the constant c, generalConstantField[..., True]) is integrated on its own, giving ad_k, and the answer is Sum_k ad_k Prod_(j != k) (gamma - c_j)/(c_k - c_j), with gamma = gamma(x, y). On F_k the weights are 1 for k and 0 otherwise, and they are constant along the curve, so the derivative is f on every component: checked by curveAntiderivativeQ. None when a component gives no antiderivative (a certificate on one component is thrown: f is the same function there, so its integral is not elementary) or the check fails.";
 integrateGeneralCurveConjugates[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Module[{cfs, ads, cs, gm, F},
-  cfs = generalConstantField[Fxy, y, x, True];
+  cfs = generalConstantField[Fxy, y, x, True, f];
   If[!ListQ[cfs], Return[None, Module]];
   ads = Map[Function[cf, Block[{tragerAlgConstants = cf["gens"], tragerGeneralConstants = cf["general"] || TrueQ[tragerGeneralConstants],
       tragerConstantI = TrueQ[Lookup[cf, "ci", False]] || TrueQ[tragerConstantI]},
@@ -1772,6 +1807,9 @@ generalLazyStage[F_Association, g_, Yv_Symbol, z_Symbol, fz_] := Module[{B0, fe,
 generalKauersLogPart::usage = "generalKauersLogPart[B, r, Y, orig] is the logarithmic part of the Hermite remainder r on the general record B by Kauers' heuristic (see above), orig = <|\"F\", \"x\", \"y\", \"a\", \"k\", \"lc\"|> the original curve and the shift; log-term expressions in the original x and y, checked exactly; a Decline when the heuristic does not close (or with constants or parameters).";
 tragerOption["ParamGeneralKauers"] = True;
 tragerOption["ParamGeneralKauersFallback"] = True;
+(* over Q: the same budgeted heuristic with Trager's construction behind it
+   (integrateGeneralCurve); False: the heuristic alone, the former route *)
+tragerOption["GeneralKauersFallback"] = True;
 generalKauersLogPart[B_Association, r_List, Y_Symbol, orig_Association] := Module[
   {F0 = baseField[], z = B["x"], Yv = B["y"], x = orig["x"], y = orig["y"], Fxy = orig["F"], a = orig["a"], k = orig["k"], lc = orig["lc"],
    toX, toZ, h, H, Dx, Z = Unique["Z"], R, facs, terms = {}, acc},

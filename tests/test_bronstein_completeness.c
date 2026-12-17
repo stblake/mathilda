@@ -109,7 +109,10 @@ static void test_incomplete_message(void) {
        proved; a certificate outranks it (Sqrt[Log[x] + Sqrt[Log[x]]] is proved
        non-elementary by ParallelMixedTower through x = E^u, so it is never silent) */
     BR_EQ("Check[Integrate[Sqrt[Log[x] + Sqrt[Log[x]]], x]; \"ok\", \"msg\"]", "\"msg\"");
-    BR_EQ("Check[Integrate[Root[#^5 - # - x &, 1], x]; \"ok\", \"msg\", Integrate::incomplete]", "\"msg\"");
+    /* a Root object of x is answered by the cascade's Trager stage since R6
+       (it was reported incomplete): x = r^5 - r, Integrate[r, x] = (5 x r + 2 r^2)/6 */
+    BR_EQ("Check[Integrate[Root[#^5 - # - x &, 1], x]; \"ok\", \"msg\", Integrate::incomplete]", "\"ok\"");
+    BR_TRUE("With[{r = Root[#^5 - # - x &, 1]}, PossibleZeroQ[D[Integrate[r, x], x] - r]]");
     BR_EQ("Head[Quiet[Integrate[Sqrt[Log[x] + Sqrt[Log[x]]], x]]]", "Integrate");
     /* silent: an answer (even through a nested radical), a certificate, a
        non-elementary input, an integrand with no radical, a definite integral */

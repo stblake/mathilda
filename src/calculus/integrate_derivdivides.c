@@ -263,6 +263,13 @@ static int64_t dd_integer_power_of(const Expr* e, const Expr* x) {
 static void collect_kernels(const Expr* e, const Expr* x, const Expr* f,
                             ExprVec* out) {
     if (!e || expr_free_of(e, x)) return;          /* must depend on x */
+    /* A Function is a bound body, not a value of x: Root[#^3 - # - x &, 1]
+     * offered #1^3 - #1 - x as a kernel, and u for it built Root[u &, 1], a
+     * polynomial with no root variable (its derivative divides by zero).  The
+     * Root, the RootSum around it, are kernels; their Function arguments and
+     * everything inside them are not. */
+    if (e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL &&
+        e->data.function.head->data.symbol.name == SYM_Function) return;
     /* A list, a relation or a logical combination is structure, not a value:
      * substituting u for one (a Piecewise clause {v, cond}, a condition
      * Abs[x] < 1/2) only builds malformed calls (Piecewise[u]) whose

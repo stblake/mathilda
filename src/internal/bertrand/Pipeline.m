@@ -63,15 +63,18 @@ btPullBack[F_Association, u_, v_, t_Symbol, a_, g_Integer, x_Symbol] := Module[{
    kc[F, Sum[cv[[k + 1]] (x - a)^(K - k - g - 1), {k, 0, Length[cv] - 1}]]}];
 
 btOrbitTerm::usage = "btOrbitTerm[term, w, x, tr] is the expression of one per-orbit log term (btOrbitLogPart): RootSum[q, alpha |-> c Log[(u + v w)/(u - v w)]] over Q(alpha), pulled back to x for an even-degree model (tr, a rational root), with u monic; written out over the roots (radicals) when q has degree <= 2.";
-btOrbitTerm[tm_Association, w_, x_Symbol, tr_] := Module[{F = tm["F"], q = tm["q"], Z = tm["Z"], u = tm["u"], v = tm["v"], sc, body, al},
+btOrbitTerm[tm_Association, w_, x_Symbol, tr_, absorb_ : False] := Module[{F = tm["F"], q = tm["q"], Z = tm["Z"], u = tm["u"], v = tm["v"], sc, body, al, lg},
   If[tr =!= None, {u, v} = btPullBack[F, u, v, tr["t"], tr["a"], tr["g"], x]];
   If[u =!= 0, sc = kInv[F, kLC[F, u, x]]; u = kc[F, u sc]; v = kc[F, v sc]];
-  If[F["Type"] === "Q", Return[tm["c"] Log[Together[(u + v w)/(u - v w)]], Module]];
+  (* absorb: c Log[(u + v w)/(u - v w)] = 2 c Log[u + v w] - c Log[u^2 - f v^2],
+     the norm's term left to cancel against the rational part (btIntegrate) *)
+  lg = If[TrueQ[absorb], 2 Log[u + v w], Log[Together[(u + v w)/(u - v w)]]];
+  If[F["Type"] === "Q", Return[tm["c"] lg, Module]];
   al = F["t"];
   If[Exponent[q, Z] <= 2,
-    Total[Function[r, btRenderNumber[tm["c"] /. al -> r] Log[Together[((u + v w)/(u - v w)) /. al -> r]]] /@
+    Total[Function[r, btRenderNumber[tm["c"] /. al -> r] (lg /. al -> r)] /@
       (ToRadicals /@ rootObjects[q, Z])],
-    body = (tm["c"] Log[(u + v w)/(u - v w)]) /. al -> Slot[1];
+    body = (tm["c"] lg) /. al -> Slot[1];
     With[{b = body, qq = q /. Z -> Slot[1]}, RootSum[Function[qq], Function[b]]]]];
 
 btAssemble::usage = "btAssemble[core, w, f, x, tr] is the expression of the integral of a btCore result in the variable x: the algebraic part plus the log terms c Log[(u + v w)/(u - v w)] (u scaled to be monic, which leaves the logand unchanged; 2 c Log[u + v w] when the norm u^2 - f v^2 is constant; with split -> True every term is written 2 c Log[u + v w] - c Log[u^2 - f v^2] instead), w the expression of the curve's w. tr is None for an odd-degree curve, else <|\"t\" -> t, \"a\" -> a, \"g\" -> g|> for the odd model x = a + 1/t (a rational, or the generator s of the base field Q(theta)): the algebraic part is pulled back and normalised over the base field (where theta cancels from it: it is unique, so rational for a rational integrand), and every logand by btPullBack over the residue field. Field elements are written as explicit algebraic numbers (btRender).";
@@ -87,13 +90,14 @@ btAssemble[core_Association, w_, fx_, x_Symbol, tr_, split_ : False] := Module[{
          the term is 2 c Log[u + v w] up to a constant (Trager's compact form) *)
       If[btDeg[kc[F, u^2 - fx v^2], x] === 0,
         2 btRenderNumber[fieldValue[F, c]] Log[btRender[F, u, x] + btRender[F, v, x] w],
-        If[TrueQ[split],
+        Which[split === "Absorb", 2 btRenderNumber[fieldValue[F, c]] Log[btRender[F, u, x] + btRender[F, v, x] w],
+          TrueQ[split],
           (* (u + v w)/(u - v w) = (u + v w)^2/(u^2 - f v^2) *)
           With[{cc = btRenderNumber[fieldValue[F, c]], nrm = btRender[F, kc[F, u^2 - fx v^2], x]},
             2 cc Log[btRender[F, u, x] + btRender[F, v, x] w] - cc Log[tidyLog[nrm, x]]],
-          u = btRender[F, u, x]; v = btRender[F, v, x];
+          True, u = btRender[F, u, x]; v = btRender[F, v, x];
           btRenderNumber[fieldValue[F, c]] Log[Together[(u + v w)/(u - v w)]]]]]] /@ core["Logs"];
-  logs = Join[logs, btOrbitTerm[#, w, x, tr] & /@ core["Orbits"]];
+  logs = Join[logs, btOrbitTerm[#, w, x, tr, split === "Absorb"] & /@ core["Orbits"]];
   alg = If[tr === None, Together[core["U"]],
     nd = rcNumDen[F0, (core["U"] /. var -> 1/(x - tr["a"]))/(x - tr["a"])^(tr["g"] + 1)];
     Together[btRender[F0, nd[[1]], x]/btRender[F0, nd[[2]], x]]];
@@ -148,6 +152,16 @@ btIntegrate[f0_, x_Symbol] := Module[{m, rat = 0, f, B, w, core, tr, cands, ans,
       {btCore[F0, om["B"], kc[F0, om["f"]], t], <|"t" -> t, "a" -> s, "g" -> om["g"]|>}]];
   (* two presentations of the same log part; the smaller verified one is kept *)
   cands = btPresent[f0, rat + btAssemble[core, w, f, x, tr, #], x] & /@ {False, True};
+  (* the rational part can be the norms' logarithms of the log part: then
+     the integral is Sum 2 c Log[u + v w] alone, Trager's compact form -- the
+     cubic family of R6-D05 was three RootSums (129 leaves) whose real form
+     ran to 11130 leaves.  A candidate like the others: kept only when it
+     verifies *)
+  (* (spotCheck throws on a candidate that does not verify: this one is
+     checked first, quietly) *)
+  If[rat =!= 0 && (core["Logs"] =!= {} || core["Orbits"] =!= {}),
+    With[{ab = btPresent[f0, btAssemble[core, w, f, x, tr, "Absorb"], x]},
+      If[TrueQ[Quiet[antiderivativeQ[f0, ab, x]]], AppendTo[cands, ab]]]];
   cands = SortBy[DeleteDuplicates[cands], LeafCount];
   btVerbose[1, "candidates (btAssemble, two presentations of the log part; btPresent: real form)", "leaf counts" -> (LeafCount /@ cands)];
   ans = SelectFirst[cands, spotCheck[f0, #, x] &, $Failed];

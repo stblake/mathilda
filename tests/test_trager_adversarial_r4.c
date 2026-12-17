@@ -39,7 +39,12 @@ static void test_d01(void) {
     char* r = tr_eval(
         "r4F1 = y^2 - x^5 - Sqrt[2] x - 1; "
         "r4D01a := Trager`TragerIntegrateCurve[1/((x - 2) y), {r4F1, y}, x]; "
-        "r4D01b := Trager`TragerIntegrateCurve[2^(1/4) x/((x - 3) y), {r4F1, y}, x]; True");
+        /* 2^(1/4) kept in the constant field: since R6-B01 a numeric
+         * constant factor is pulled out of the integrand, which would leave
+         * the curve over Q(Sqrt[2]) alone */
+        "r4D01b := (Trager`Private`tragerOption[\"CurveConstantFactor\"] = False;"
+        " With[{r = Trager`TragerIntegrateCurve[2^(1/4) x/((x - 3) y), {r4F1, y}, x]},"
+        " Trager`Private`tragerOption[\"CurveConstantFactor\"] = True; r]); True");
     free(r);
     /* first order */
     TR_TRUE("MatchQ[r4D01a, {\"not elementary\", _}]");

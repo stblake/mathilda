@@ -48,7 +48,10 @@ atomRules[atoms_List, ts_List] := Table[
 curveFromRadicals::usage = "curveFromRadicals[f, x, y] is <|\"F\" -> F(x, y), \"f\" -> f(x, y), \"theta\" -> Sum c_i rho_i|> -- the integrand f as a rational function on the curve F(x, y) = 0 (F over Q, irreducible), y standing for the primitive element theta of the field of f's radicals -- or None when the construction does not apply (no radical, a radicand outside Q(x)(atoms), no shape position, an approximate number).";
 curveFromRadicals[f_, x_Symbol, y_Symbol] := Module[
   {atoms, k, ts, rules, rels, x0 = 37/17, vals, cs, res = None, K0},
-  If[!FreeQ[f, _Real | _Complex], Return[None, Module]];
+  (* approximate numbers only: an exact complex (I, Q(i)) is a constant of the
+     Gaussian field, which the engine supports (R6-D02: Sqrt[I + Sqrt[x^3 + 1]]
+     was declined here in 0.01 s while the curve entry decided it) *)
+  If[!FreeQ[f, _Real | Complex[_Real, _] | Complex[_, _Real]], Return[None, Module]];
   atoms = radicalAtoms[f, x];
   If[atoms === None || Length[atoms] === 0, Return[None, Module]];
   k = Length[atoms];
@@ -67,10 +70,14 @@ curveFromRadicals[f_, x_Symbol, y_Symbol] := Module[
         Expand[ts[[i]]^atoms[[i, 2]] Denominator[bk] - Numerator[bk]]]],
     {i, k}];
   (* the actual radicals at the sample point, principal branches *)
-  vals = N[Table[atoms[[i, 1]]^(1/atoms[[i, 2]]) /. Prepend[surfaceParamSample[], x -> x0], {i, k}], 40];
+  vals = N[Table[atoms[[i, 1]]^(1/atoms[[i, 2]]) /. Prepend[surfaceParamSample[], x -> x0], {i, k}], 100];
   (* the integrand's own field first, when it is a proper subfield (below) *)
   If[K0 === None && tragerAlgConstants === {} && TrueQ[tragerOption["IntegrandField"]],
     res = curveFromIntegrandField[f, x, y, atoms, ts, rules, rels, x0, vals]];
+  (* the outermost atom alone, when every inner atom is a polynomial in it
+     (below): no Groebner basis, and the smallest curve of the tower *)
+  If[res === None && K0 === None && TrueQ[tragerOption["OuterAtomElement"]],
+    res = curveFromOuterAtom[f, x, y, atoms, ts, rules, rels, x0, vals]];
   cs = Join[{ConstantArray[1, k]}, Table[Table[1 + Mod[j i, 5], {i, k}], {j, 1, 6}]];
   Do[
     If[res === None, res = curveFromAtoms[f, x, y, atoms, ts, rules, rels, c, x0, vals, K0]],
@@ -102,14 +109,17 @@ resultantEliminant[num_, den_, rels_List, ts_List, y_Symbol] := Module[{r = Expa
   Expand[r]];
 
 eliminantFactorAt::usage = "eliminantFactorAt[r, x, y, x0, v] is the unique irreducible factor of r (positive degree in y) vanishing at {x0, v} (v to 100 digits) to 40 digits relative to the size of its terms there, or None.";
-eliminantFactorAt[r_, x_Symbol, y_Symbol, x0_, v_] := Module[{cands, small},
+surfaceSmallAt::usage = "surfaceSmallAt[p, subs] is True when the expanded expression p vanishes at the point subs (numbers to 100 digits; the parameters at surfaceParamSample[]) to 40 digits relative to the size of its terms there: |Sum t_j| < 10^-40 (1 + Sum |t_j|), the terms t_j of p evaluated to 100 digits.";
+surfaceSmallAt[p_, subs_List] := With[{e = Expand[p]},
+  With[{ts = N[If[Head[e] === Plus, List @@ e, {e}] /. Join[subs, surfaceParamSample[]], 100]},
+    Abs[Total[ts]] < 10^-40 (1 + Total[Abs[ts]])]];
+
+eliminantFactorAt[r_, x_Symbol, y_Symbol, x0_, v_] := Module[{cands},
   If[r === 0 || FreeQ[r, y], Return[None, Module]];
   (* relative to the terms' size: a factor of degree 54 with 80-digit
      coefficients is not small in absolute terms at a 40-digit root *)
-  small[p_] := With[{ts = N[If[Head[p] === Plus, List @@ p, {p}] /. Join[{x -> x0, y -> v}, surfaceParamSample[]], 100]},
-    Abs[Total[ts]] < 10^-40 (1 + Total[Abs[ts]])];
   cands = Select[First /@ tragerFactorList[r], !FreeQ[#, y] &];
-  cands = Select[Expand /@ cands, small];
+  cands = Select[Expand /@ cands, surfaceSmallAt[#, {x -> x0, y -> v}] &];
   If[Length[cands] =!= 1, None, Expand[First[cands]]]];
 
 curveFromIntegrandField::usage = "curveFromIntegrandField[f, x, y, atoms, ts, rules, rels, x0, vals] is the curve of the minimal polynomial of the atom part theta of f = R(x) theta (see the comment above), as curveFromAtoms' Association with \"f\" -> R(x) y; None when theta generates no smaller field than Sum t_i, or a factor is not identified.";
@@ -146,6 +156,50 @@ curveFromIntegrandField[f_, x_Symbol, y_Symbol, atoms_, ts_, rules_, rels_, x0_,
     <|"F" -> F, "f" -> fc, "theta" -> thExpr,
       "toCurve" -> Function[e, If[e === f, fc, throwDecline["general curve: an expression outside the integrand's field"]]]|>]];
 
+(* -------------------------------------------------------------------------- *)
+(* The outermost atom as the primitive element.  When each relation           *)
+(* t_i^q_i den(b_i) - num(b_i) is linear in the atom t_(i-1) just inside it,  *)
+(* with a coefficient free of the atoms, the inner atoms are read back from   *)
+(* the outer one, t_(i-1) = phi_(i-1)(x, t_k), from the outside in, and the   *)
+(* curve is the numerator of rel_1(phi_1) -- its factor through the actual   *)
+(* radicals at the sample point, taken only when it has the full degree      *)
+(* q_1 ... q_k in y (then t_k generates the field and every atom is a        *)
+(* polynomial in it: shape position without a Groebner basis).               *)
+(* 1/(x - (x^2 + 1)^(1/6))^(2/7): t_1 = x - t_2^7, the curve                 *)
+(* (x - y^7)^6 = x^2 + 1 at once, where the lex Groebner basis of             *)
+(* y - t_1 - t_2 with the tower ran past 100 s and 1.6 GB, its shape          *)
+(* positions of degree 41 in y with huge coefficients (R6-C01).               *)
+(* -------------------------------------------------------------------------- *)
+
+tragerOption["OuterAtomElement"] = True;
+
+curveFromOuterAtom::usage = "curveFromOuterAtom[f, x, y, atoms, ts, rules, rels, x0, vals] is the curve of the outermost atom t_k as primitive element (see above), as curveFromAtoms' Association; None when an inner atom is not read back linearly, or the curve factor has less than the full degree.";
+curveFromOuterAtom[f_, x_Symbol, y_Symbol, atoms_, ts_, rules_, rels_, x0_, vals_] := Module[
+  {k = Length[ts], phi, r, c, F0, F, deg, fy},
+  If[k < 2, Return[None, Module]];
+  phi = Table[None, {k}];
+  phi[[k]] = y;
+  Do[
+    r = Expand[Together[rels[[i]] /. Thread[ts[[i ;; k]] -> phi[[i ;; k]]]]];
+    r = Numerator[Together[r]];
+    If[!FreeQ[r, Alternatives @@ Take[ts, i - 2]] || Exponent[r, ts[[i - 1]]] =!= 1, Return[None, Module]];
+    c = Coefficient[r, ts[[i - 1]], 1];
+    If[!FreeQ[c, Alternatives @@ ts] || c === 0, Return[None, Module]];
+    phi[[i - 1]] = Together[-(r /. ts[[i - 1]] -> 0)/c],
+    {i, k, 2, -1}];
+  F0 = Numerator[Together[rels[[1]] /. ts[[1]] -> phi[[1]]]];
+  deg = Times @@ atoms[[All, 2]];
+  If[!PolynomialQ[F0, {x, y}] || Exponent[F0, y] < deg, Return[None, Module]];
+  F = eliminantFactorAt[F0, x, y, x0, vals[[k]]];
+  If[F === None || Exponent[F, y] =!= deg, Return[None, Module]];
+  (* the read-back atoms are the actual radicals at the sample point *)
+  If[!AllTrue[Range[k - 1], surfaceSmallAt[Numerator[phi[[#]]] - vals[[#]] Denominator[phi[[#]]], {x -> x0, y -> vals[[k]]}] &],
+    Return[None, Module]];
+  fy = tragerTogether[f /. rules /. Thread[ts -> phi]];
+  If[!FreeQ[fy, Power[b_, _Rational] /; !FreeQ[b, x | y]], Return[None, Module]];
+  <|"F" -> F, "f" -> fy, "theta" -> atoms[[k, 1]]^(1/atoms[[k, 2]]),
+    "toCurve" -> With[{rl = rules, sub = Thread[ts -> phi]}, Function[e, tragerTogether[e /. rl /. sub]]]|>];
+
 curveFromAtoms::usage = "curveFromAtoms[f, x, y, atoms, ts, rules, rels, c, x0, vals] tries the primitive element theta = c . ts (see curveFromRadicals); None when it fails.";
 curveFromAtoms[f_, x_Symbol, y_Symbol, atoms_, ts_, rules_, rels_, c_List, x0_, vals_] :=
   curveFromAtoms[f, x, y, atoms, ts, rules, rels, c, x0, vals, None];
@@ -163,7 +217,11 @@ curveFromAtoms[f_, x_Symbol, y_Symbol, atoms_, ts_, rules_, rels_, c_List, x0_, 
   th0 = c . vals;
   (* the irreducible factor of an eliminant vanishing at the actual value *)
   cands = Select[First /@ tragerFactorList[back[First[SortBy[elim, Exponent[#, y] &]]]], !FreeQ[#, y] &];
-  cands = Select[cands, Abs[N[# /. Join[{x -> x0, y -> th0}, surfaceParamSample[]], 40]] < 10^-20 &];
+  (* relative to the size of the terms at the point (surfaceSmallAt), as in
+     eliminantFactorAt: an absolute 10^-20 at 40 digits declined every curve
+     whose eliminant has terms past 10^20 at x0 = 37/17 -- the tacnode of
+     radicand x^k - 2 from k = 12 on (R6-C02, book E17) *)
+  cands = Select[cands, surfaceSmallAt[#, {x -> x0, y -> th0}] &];
   If[Length[cands] =!= 1, Return[None, Module]];
   F = Expand[First[cands]];
   (* every atom linear in shape position, h t_i - p with p free of the
@@ -177,7 +235,7 @@ curveFromAtoms[f_, x_Symbol, y_Symbol, atoms_, ts_, rules_, rels_, c_List, x0_, 
       phi[[i]] = Together[-(g1 /. ts[[i]] -> 0)/Coefficient[g1, ts[[i]], 1]]],
     {i, k, 1, -1}];
   (* the shape values agree with the actual radicals at the sample point *)
-  If[!AllTrue[Range[k], Abs[N[(phi[[#]] /. Join[{x -> x0, y -> th0}, surfaceParamSample[]]) - vals[[#]], 40]] < 10^-20 &],
+  If[!AllTrue[Range[k], surfaceSmallAt[Numerator[phi[[#]]] - vals[[#]] Denominator[phi[[#]]], {x -> x0, y -> th0}] &],
     Return[None, Module]];
   (* the integrand on the curve *)
   fy = tragerTogether[f /. rules /. Thread[ts -> phi]];
