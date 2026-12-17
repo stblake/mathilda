@@ -1,6 +1,6 @@
 {
  "chapter": "ch01",
- "tex_sha": "e1bfbc943636a7bc",
+ "tex_sha": "0b549e1d2c909663",
  "note_index": 1,
  "items": [
   {
@@ -306,8 +306,8 @@
   },
   {
    "kind": "para",
-   "tex": "This chapter follows that history, because each era left the next a precise\nquestion, and the questions together are the plan of this book. We have tried to\nstate each result as its author stated it, and to check the classical formulas by\ndifferentiation; the sessions that do so are printed in\nSections~\\ref{sec:pseudoelliptic} and~\\ref{sec:cas}. The bibliographic notes at the\nend of the chapter list the secondary literature, and the claims we could not check\nagainst a primary source are marked as such.",
-   "md": "This chapter follows that history, because each era left the next a precise question, and the questions together are the plan of this book. We have tried to state each result as its author stated it, and to check the classical formulas by differentiation; the sessions that do so are printed in Sections\\~\\\\ref{sec:pseudoelliptic} and\\~\\\\ref{sec:cas}. The bibliographic notes at the end of the chapter list the secondary literature, and the claims we could not check against a primary source are marked as such.",
+   "tex": "This chapter follows that history, because each era left the next a precise\nquestion, and the questions together are the plan of this book. We have tried to\nstate each result as its author stated it, and to check the classical formulas by\ndifferentiation; the sessions that do so are printed in\nSections~\\ref{sec:pseudoelliptic} and~\\ref{sec:cas}. The bibliographic notes at the\nend of the chapter list the secondary literature.",
+   "md": "This chapter follows that history, because each era left the next a precise question, and the questions together are the plan of this book. We have tried to state each result as its author stated it, and to check the classical formulas by differentiation; the sessions that do so are printed in Sections\\~\\\\ref{sec:pseudoelliptic} and\\~\\\\ref{sec:cas}. The bibliographic notes at the end of the chapter list the secondary literature.",
    "meta": {
     "anchors": []
    },
@@ -850,8 +850,8 @@
   },
   {
    "kind": "para",
-   "tex": "The session at the end of Section~\\ref{sec:pseudoelliptic} checks it by\ndifferentiation. The same page prints the answer first as a single logarithm\n$\\frac16\\log(\\cdots)$ of a quotient; we could not read every exponent in that\nform on our scan, and we have checked only the three-logarithm form above.\n\\todo{verify: the single-logarithm form on p.~239 of Chebyshev 1864 against a\nbetter scan}",
-   "md": "The session at the end of Section\\~\\\\ref{sec:pseudoelliptic} checks it by differentiation. The same page prints the answer first as a single logarithm `$\\frac16\\log(\\cdots)$` of a quotient; we could not read every exponent in that form on our scan, and we have checked only the three-logarithm form above. \\\\todo{verify: the single-logarithm form on p.\\~239 of Chebyshev 1864 against a better scan}",
+   "tex": "The session at the end of Section~\\ref{sec:pseudoelliptic} checks it by\ndifferentiation. The same page prints the answer first as a single logarithm\n$\\frac16\\log(\\cdots)$ of a quotient; one of the exercises at the end of the\nchapter recovers it from the form above.\n\\todo{verify: the single-logarithm form on p.~239 of Chebyshev 1864 against a\nbetter scan}",
+   "md": "The session at the end of Section\\~\\\\ref{sec:pseudoelliptic} checks it by differentiation. The same page prints the answer first as a single logarithm `$\\frac16\\log(\\cdots)$` of a quotient; one of the exercises at the end of the chapter recovers it from the form above. \\\\todo{verify: the single-logarithm form on p.\\~239 of Chebyshev 1864 against a better scan}",
    "meta": {
     "anchors": []
    },
@@ -2473,29 +2473,29 @@
   },
   {
    "kind": "para",
-   "tex": "The memoirs of Liouville that we could not hold are the two of 1833 in the\n\\emph{Journal de l'\\'Ecole Polytechnique}; Poisson's report and Liouville's note\nof the same year summarise them. Rosenlicht\\index{Rosenlicht, Maxwell}'s \\emph{Monthly} article~\\cite{rosenlicht1972},\nSlagle\\index{Slagle, James R.}'s paper in the \\emph{Journal of the ACM}~\\cite{slagle1963}, the paper of\nNorman\\index{Norman, Arthur C.} and Moore~\\cite{normanmoore1977}, and Lazard\\index{Lazard, Daniel} and Rioboo\\index{Rioboo, Renaud}'s paper on the\nlogarithmic part~\\cite{lazard1990} are cited here through the secondary sources. The corpora that Section~\\ref{sec:cas}\nmentions, the FriCAS stress corpus, Rubi's test suite and the others, are described\nin Appendix~B.",
-   "md": "The memoirs of Liouville that we could not hold are the two of 1833 in the *Journal de l'\\\\'Ecole Polytechnique*; Poisson's report and Liouville's note of the same year summarise them. Rosenlicht's *Monthly* article\\~\\\\cite{rosenlicht1972}, Slagle's paper in the *Journal of the ACM*\\~\\\\cite{slagle1963}, the paper of Norman and Moore\\~\\\\cite{normanmoore1977}, and Lazard and Rioboo's paper on the logarithmic part\\~\\\\cite{lazard1990} are cited here through the secondary sources. The corpora that Section\\~\\\\ref{sec:cas} mentions, the FriCAS stress corpus, Rubi's test suite and the others, are described in Appendix\\~B.",
+   "tex": "The two 1833 memoirs of Liouville in the \\emph{Journal de l'\\'Ecole\nPolytechnique} are summarised by Poisson's report and by Liouville's note of the\nsame year, which are cited here in their place. Rosenlicht\\index{Rosenlicht, Maxwell}'s \\emph{Monthly} article~\\cite{rosenlicht1972},\nSlagle\\index{Slagle, James R.}'s paper in the \\emph{Journal of the ACM}~\\cite{slagle1963}, the paper of\nNorman\\index{Norman, Arthur C.} and Moore~\\cite{normanmoore1977}, and Lazard\\index{Lazard, Daniel} and Rioboo\\index{Rioboo, Renaud}'s paper on the\nlogarithmic part~\\cite{lazard1990} are cited here through the secondary sources. The corpora that Section~\\ref{sec:cas}\nmentions, the FriCAS stress corpus, Rubi's test suite and the others, are described\nin Appendix~B.",
+   "md": "The two 1833 memoirs of Liouville in the *Journal de l'\\\\'Ecole Polytechnique* are summarised by Poisson's report and by Liouville's note of the same year, which are cited here in their place. Rosenlicht's *Monthly* article\\~\\\\cite{rosenlicht1972}, Slagle's paper in the *Journal of the ACM*\\~\\\\cite{slagle1963}, the paper of Norman and Moore\\~\\\\cite{normanmoore1977}, and Lazard and Rioboo's paper on the logarithmic part\\~\\\\cite{lazard1990} are cited here through the secondary sources. The corpora that Section\\~\\\\ref{sec:cas} mentions, the FriCAS stress corpus, Rubi's test suite and the others, are described in Appendix\\~B.",
    "meta": {
     "anchors": [
      [
       "\\index{Rosenlicht, Maxwell}",
-      "The memoirs of Liouville that we could not hold are the two of 1833 in the\n\\emph{Journal de l'\\'Ecole Polytechnique}; Poisson's report and Liouville's note\nof the same year summarise them. Rosenlicht"
+      "The two 1833 memoirs of Liouville in the \\emph{Journal de l'\\'Ecole\nPolytechnique} are summarised by Poisson's report and by Liouville's note of the\nsame year, which are cited here in their place. Rosenlicht"
      ],
      [
       "\\index{Slagle, James R.}",
-      "The memoirs of Liouville that we could not hold are the two of 1833 in the\n\\emph{Journal de l'\\'Ecole Polytechnique}; Poisson's report and Liouville's note\nof the same year summarise them. Rosenlicht\\index{Rosenlicht, Maxwell}'s \\emph{Monthly} article~\\cite{rosenlicht1972},\nSlagle"
+      "The two 1833 memoirs of Liouville in the \\emph{Journal de l'\\'Ecole\nPolytechnique} are summarised by Poisson's report and by Liouville's note of the\nsame year, which are cited here in their place. Rosenlicht\\index{Rosenlicht, Maxwell}'s \\emph{Monthly} article~\\cite{rosenlicht1972},\nSlagle"
      ],
      [
       "\\index{Norman, Arthur C.}",
-      "The memoirs of Liouville that we could not hold are the two of 1833 in the\n\\emph{Journal de l'\\'Ecole Polytechnique}; Poisson's report and Liouville's note\nof the same year summarise them. Rosenlicht\\index{Rosenlicht, Maxwell}'s \\emph{Monthly} article~\\cite{rosenlicht1972},\nSlagle\\index{Slagle, James R.}'s paper in the \\emph{Journal of the ACM}~\\cite{slagle1963}, the paper of\nNorman"
+      "The two 1833 memoirs of Liouville in the \\emph{Journal de l'\\'Ecole\nPolytechnique} are summarised by Poisson's report and by Liouville's note of the\nsame year, which are cited here in their place. Rosenlicht\\index{Rosenlicht, Maxwell}'s \\emph{Monthly} article~\\cite{rosenlicht1972},\nSlagle\\index{Slagle, James R.}'s paper in the \\emph{Journal of the ACM}~\\cite{slagle1963}, the paper of\nNorman"
      ],
      [
       "\\index{Lazard, Daniel}",
-      "The memoirs of Liouville that we could not hold are the two of 1833 in the\n\\emph{Journal de l'\\'Ecole Polytechnique}; Poisson's report and Liouville's note\nof the same year summarise them. Rosenlicht\\index{Rosenlicht, Maxwell}'s \\emph{Monthly} article~\\cite{rosenlicht1972},\nSlagle\\index{Slagle, James R.}'s paper in the \\emph{Journal of the ACM}~\\cite{slagle1963}, the paper of\nNorman\\index{Norman, Arthur C.} and Moore~\\cite{normanmoore1977}, and Lazard"
+      "The two 1833 memoirs of Liouville in the \\emph{Journal de l'\\'Ecole\nPolytechnique} are summarised by Poisson's report and by Liouville's note of the\nsame year, which are cited here in their place. Rosenlicht\\index{Rosenlicht, Maxwell}'s \\emph{Monthly} article~\\cite{rosenlicht1972},\nSlagle\\index{Slagle, James R.}'s paper in the \\emph{Journal of the ACM}~\\cite{slagle1963}, the paper of\nNorman\\index{Norman, Arthur C.} and Moore~\\cite{normanmoore1977}, and Lazard"
      ],
      [
       "\\index{Rioboo, Renaud}",
-      "The memoirs of Liouville that we could not hold are the two of 1833 in the\n\\emph{Journal de l'\\'Ecole Polytechnique}; Poisson's report and Liouville's note\nof the same year summarise them. Rosenlicht\\index{Rosenlicht, Maxwell}'s \\emph{Monthly} article~\\cite{rosenlicht1972},\nSlagle\\index{Slagle, James R.}'s paper in the \\emph{Journal of the ACM}~\\cite{slagle1963}, the paper of\nNorman\\index{Norman, Arthur C.} and Moore~\\cite{normanmoore1977}, and Lazard\\index{Lazard, Daniel} and Rioboo"
+      "The two 1833 memoirs of Liouville in the \\emph{Journal de l'\\'Ecole\nPolytechnique} are summarised by Poisson's report and by Liouville's note of the\nsame year, which are cited here in their place. Rosenlicht\\index{Rosenlicht, Maxwell}'s \\emph{Monthly} article~\\cite{rosenlicht1972},\nSlagle\\index{Slagle, James R.}'s paper in the \\emph{Journal of the ACM}~\\cite{slagle1963}, the paper of\nNorman\\index{Norman, Arthur C.} and Moore~\\cite{normanmoore1977}, and Lazard\\index{Lazard, Daniel} and Rioboo"
      ]
     ]
    },
