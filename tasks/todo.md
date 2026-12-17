@@ -2987,3 +2987,28 @@ the completeness claim does not yet hold (internal failures, hangs, declines ins
   generically instead; (3) a routing change measured on its target family must also be measured
   against the form suites before it is gated (the first W4 gate broke 14 suites for no gain).
 
+
+# Trager adversarial review, round 5 (2026-12-16/17, at v0.7298)
+
+Report: docs/notes/TRAGER_ADVERSARIAL_R5.md. ~720 probes over the v0.7296-v0.7298 routes (Q(s)
+components, kLCM mod mu, Tuitman over K); 0 wrong answers, 0 false certificates.
+- [x] W1 v0.7299 (1747ce8c2) D01 regression, A01/A02/A05/A08 Q(s) route, C01-C03 K-path memo and entry
+- [x] W2 v0.7300 (0f2c1c9a9) B01-B03 rc over GF(p) maps constants before cancelling; B04/D03 message leak
+- [x] v0.7301 (a1a5de1ca) A03 Root constants in the curve, A04 integrand constant factors; canonical log coefficients
+- [x] v0.7302 (52078f185) Q(i) residue fields (B04, B05, B06, D03); components spelled outside their field (D02, D05); residue resultant by interpolation
+- [x] v0.7303 (a1faf762a) A04 variant: integrand constants that split the curve (component idempotents); D07 closed; "degrees" explained
+- [x] v0.7304 (325d8b992) FLINT`PolynomialFieldResultant, multimodular over Q(theta): D04
+- [x] v0.7305 (39997bc28) B07: basis divisors divided by their ramification factor; content-free logands
+- [x] v0.7306 (8e97b40de) B07: rational residues under radical constants in the constant field
+- [x] Confirming sweep at v0.7306: 367 probe files, no regression, no failed check, no false certificate (report, Verdict)
+- [ ] Open, cost only: 11 B probes time out (both runs); A b20-8 ~100 s; D06 (diagnostic switch off)
+- [ ] Open, form: A04 variant gives two logs where one would do; A07/A08 answer sizes
+
+### Review (R5 round)
+- Soundness held throughout: every fix was a cost, failure or form fix; no answer changed except in form.
+- Lessons: (1) a field that does not contain the data's constants (Q for rational residues beside
+  2^(1/3); Q[t]/(q) for a Gaussian q) silently disables the native kernels -- the cost shows up far
+  away (a principal-generator decline, 67 s); check the field before optimising the kernel;
+  (2) post-processing a coefficient must precede the numeric guard, never follow it (a wrong answer
+  the R4 suite caught); (3) a pre-pass that misses must cost nothing: pick its only candidate from an
+  invariant (norm degrees), not by search (53 s -> 0.6 s).
