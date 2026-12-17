@@ -60,16 +60,16 @@ struct Expr* qaupoly_norm(const QAUPoly* f,
 
 /* Result of Trager's sqfr_norm.  Caller owns `g` (qaupoly_free) and
  * `R` (expr_free).  `s == -1` signals failure (e.g. f == 0 or the
- * shift loop did not converge within QA_SQFR_NORM_MAX_TRIES). */
+ * shift lemma's bound was exhausted, which a squarefree f never reaches). */
 typedef struct QASqfrNormResult {
     int   s;
     QAUPoly*     g;
     struct Expr* R;
 } QASqfrNormResult;
 
-/* Maximum shifts to try before giving up.  Trager's theorem guarantees
- * finite termination; in practice s ∈ {0, 1, 2} for nearly all inputs.
- * Public for tests / introspection. */
+/* The fewest shifts tried; the search goes on to the shift lemma's bound
+ * (qa_shift_trials in qafactor.c), so it never stops short of a success.
+ * In practice s ∈ {0, 1, 2} for nearly all inputs. */
 #ifndef QA_SQFR_NORM_MAX_TRIES
 #define QA_SQFR_NORM_MAX_TRIES 32
 #endif

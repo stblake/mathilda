@@ -8,6 +8,8 @@
  * thin glue layer — all multivariate arithmetic is delegated. */
 
 #include "qafactor.h"
+#include <limits.h>   /* INT_MAX: qa_shift_trials */
+#include <stdint.h>
 #include "rootofunity.h"
 #include "expr.h"
 #include "expand.h"
@@ -346,6 +348,20 @@ void qa_sqfr_norm_result_free(QASqfrNormResult* r) {
     r->s = -1;
 }
 
+/* The number of shifts that can fail, plus one: Trager's shift lemma (SI II,
+ * Lemma 3.2.3).  For f squarefree of degree n over K = k(theta), [K : k] = d,
+ * N(f(x - s theta)) has a repeated root for at most d^2 n (n - 1)/2 values of
+ * s, so the search over s = 0, 1, 2, ... ends within that many + 1 trials; for
+ * the primitive element of k(theta, eta) with minimal polynomials of degrees a
+ * and b, at most ab(ab - 1)/2 values of s fail.  The search walks exactly that
+ * far, never less: a fixed cap (32 before v0.7311) is a decline the lemma
+ * rules out.  Clamped to INT_MAX, which no realistic input approaches. */
+static int qa_shift_trials(int64_t pairs) {
+    int64_t t = pairs + 1;
+    if (t < QA_SQFR_NORM_MAX_TRIES) t = QA_SQFR_NORM_MAX_TRIES;
+    return t > INT_MAX ? INT_MAX : (int)t;
+}
+
 QASqfrNormResult qa_sqfr_norm(const QAUPoly* f,
                               const char* x_name,
                               const char* y_name) {
@@ -370,7 +386,9 @@ QASqfrNormResult qa_sqfr_norm(const QAUPoly* f,
 
     /* Walk s = 1, 2, ...  At each step build g = f(x − sα) via
      * qaupoly_shift, recompute R, retest. */
-    for (int s = 1; s <= QA_SQFR_NORM_MAX_TRIES; s++) {
+    const int64_t qn = f->deg, qd = (int64_t)f->ext->deg;
+    const int max_s = qa_shift_trials(qd * qd * qn * (qn - 1) / 2);
+    for (int s = 1; s <= max_s; s++) {
         QANum* c = qa_neg_s_alpha(f->ext, s);
         QAUPoly* g_s = qaupoly_shift(f, c);
         qa_free(c);
@@ -1399,7 +1417,7 @@ Expr* qa_factor_with_extension(const Expr* poly,
  *   - Resolve α_1 individually: ext_1 has min poly P_1(y), γ_1 = α_1.
  *   - For i = 2..n:
  *       (a) Resolve α_i individually: it has min poly Q_i(z) ∈ Q[z].
- *       (b) Find smallest s ∈ [0, QA_SQFR_NORM_MAX_TRIES] such that
+ *       (b) Find smallest s >= 0 (at most ab(ab - 1)/2 fail: qa_shift_trials) such that
  *
  *               R_i(w) = Res_z(Q_i(z), P_{i-1}(w − s·z))
  *
@@ -1524,12 +1542,14 @@ static QAExt* qaext_from_q_expr(const Expr* P, const char* w_name) {
 
 /* Find smallest s such that R(w) = Res_z(Q(z), P(w − s·z)) is squarefree.
  * Returns the resulting Q[w] Expr (caller owns) and writes `*s_out`;
- * NULL on non-convergence within QA_SQFR_NORM_MAX_TRIES. */
+ * NULL only when a step fails (the shift lemma bounds the trials). */
 static Expr* find_primitive_shift(const Expr* P_old_in_w,
                                   const Expr* Q_new_in_z,
                                   const char* w_name, const char* z_name,
+                                  int64_t deg_p, int64_t deg_q,
                                   int* s_out) {
-    for (int s = 0; s <= QA_SQFR_NORM_MAX_TRIES; s++) {
+    const int max_s = qa_shift_trials(deg_p * deg_q * (deg_p * deg_q - 1) / 2);
+    for (int s = 0; s <= max_s; s++) {
         Expr* P_shifted = expr_p_at_y_minus_sz(P_old_in_w, w_name, z_name, s);
         Expr* R = expr_resultant_z(P_shifted, Q_new_in_z, z_name);
         expr_free(P_shifted);
@@ -1628,7 +1648,8 @@ static bool qa_tower_extend(QATower* t, const Expr* alpha_new) {
     Expr* Q_new_in_z = qaext_min_poly_expr(alpha_ext, z_name);
 
     int s = -1;
-    Expr* R = find_primitive_shift(P_old_in_w, Q_new_in_z, w_name, z_name, &s);
+    Expr* R = find_primitive_shift(P_old_in_w, Q_new_in_z, w_name, z_name,
+                                   (int64_t)t->ext->deg, (int64_t)alpha_ext->deg, &s);
     if (!R) {
         expr_free(P_old_in_w);
         expr_free(Q_new_in_z);
