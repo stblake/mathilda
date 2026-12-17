@@ -1028,24 +1028,32 @@ incorrect real form by a careless conversion to arctangents.
 
 Three parts of the engine are new relative to Trager's thesis, and each has a
 chapter. The residue divisor at a branch place, which Trager avoids by a random
-change of model, is computed directly as $\delta_\alpha=\langle D\rangle+J_\alpha^n$
-(Chapter~8). Torsion is decided on every curve: by place counts when they are cheap,
-and by Kedlaya's and Tuitman's $p$-adic algorithms for the L-polynomial when they
-are not (Chapter~10). And the search for good primes needs no cap, because each
-condition it tests fails only on an explicitly computable finite set of primes or
-holds on a set of positive density (Chapter~11).
+change of model, is computed directly as $\delta_\alpha=\langle
+D\rangle+J_\alpha^n$ (Chapter~8). Torsion has a complete procedure on every
+curve: place counts when they are cheap, and Kedlaya's and Tuitman's $p$-adic
+algorithms for the L-polynomial when they are not (Chapter~10). Its cost is the
+limit: on curves of high genus whose equation carries algebraic constants it can
+still exceed any reasonable budget. And the search for good primes needs no cap,
+because each condition it tests fails only on an explicitly computable finite
+set of primes or holds on a set of positive density (Chapter~11).
 
 Two further parts concern the answer rather than the decision. Integrands with
-parameters receive either an answer valid for all parameter values or a certificate
-(Chapter~14). And the answer is put in a form comparable to the best of the
-classical and modern systems: a logarithmic part over the smallest field, real when
-the integrand is real, and continuous on the real line where possible
-(Chapter~15).
+parameters receive either an answer valid for all parameter values or a
+certificate (Chapter~14), except in two cases that Chapter~14 names: parameters
+together with algebraic-number constants, and a logarithmic part over
+$\Q(\text{parameters})$ whose splitting field is too large to construct. And the
+answer is put in a form comparable to the best of the classical and modern
+systems: a logarithmic part over the smallest field, real when the integrand is
+real, and continuous on the real line where possible (Chapter~15).
 
-For every integrand that is an algebraic function of $x$ over $\Qbar$, the engine
-gives either a verified antiderivative or a certificate that none is elementary.
-The costs that remain high, and the limits on the form of the answer, are stated
-where they arise, as open problems.
+For an integrand that is an algebraic function of $x$ over $\Qbar$, the engine
+returns a verified antiderivative, a certificate that none is elementary, or a
+decline; it never returns a wrong antiderivative or a false certificate. The
+declines that remain are few and named: the two cases with parameters above,
+$\texttt{Root}$ constants for which no primitive element is computed, and
+integrands whose cost exceeds any reasonable budget. Each is stated where it
+arises, as an open problem, and Chapter~19 collects them with the limits on the
+form of the answer.
 
 % ===========================================================================
 \begin{exercises}

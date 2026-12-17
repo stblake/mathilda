@@ -1,6 +1,6 @@
 {
  "chapter": "ch03",
- "tex_sha": "63ee08dfe1261254",
+ "tex_sha": "9a6f8e774c8f3325",
  "note_index": 1,
  "items": [
   {
@@ -820,8 +820,8 @@
   },
   {
    "kind": "para",
-   "tex": "So a search over $s=0,1,-1,2,-2,\\dots$ ends after at most $d^2n(n-1)/2+1$\ntrials. In practice the first or second value nearly always succeeds. Mathilda's\nimplementation tries a fixed list $0,\\pm1,\\pm2,\\dots$ of\nshifts and decides squarefreeness by a gcd with the derivative.",
-   "md": "So a search over `$s=0,1,-1,2,-2,\\dots$` ends after at most `$d^2n(n-1)/2+1$` trials. In practice the first or second value nearly always succeeds. Mathilda's implementation tries a fixed list `$0,\\pm1,\\pm2,\\dots$` of shifts and decides squarefreeness by a gcd with the derivative.",
+   "tex": "So a search over $s=0,1,-1,2,-2,\\dots$ ends after at most $d^2n(n-1)/2+1$\ntrials. Since only finitely many values fail, the non-negative integers alone\nsuffice: Mathilda's implementation tries $s=0,1,2,\\dots$ in turn, up to the\nbound of the lemma, and decides squarefreeness by a gcd with the derivative. In\npractice the first or second value nearly always succeeds.",
+   "md": "So a search over `$s=0,1,-1,2,-2,\\dots$` ends after at most `$d^2n(n-1)/2+1$` trials. Since only finitely many values fail, the non-negative integers alone suffice: Mathilda's implementation tries `$s=0,1,2,\\dots$` in turn, up to the bound of the lemma, and decides squarefreeness by a gcd with the derivative. In practice the first or second value nearly always succeeds.",
    "meta": {
     "anchors": []
    },

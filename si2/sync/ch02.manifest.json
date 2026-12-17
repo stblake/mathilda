@@ -1,6 +1,6 @@
 {
  "chapter": "ch02",
- "tex_sha": "f5989f9aa8ac34fd",
+ "tex_sha": "2320d3c242c402a8",
  "note_index": 1,
  "items": [
   {
@@ -89,8 +89,8 @@
   },
   {
    "kind": "heading",
-   "tex": "\\section{SI~I, Chapter~2, in Summary}\\label{sec:2.1}",
-   "md": "## SI\\~I, Chapter\\~2, in Summary",
+   "tex": "\\section{A Review of Rational Function Integration}\\label{sec:2.1}",
+   "md": "## A Review of Rational Function Integration",
    "meta": {
     "template": "\\section{{{T}}}\\label{sec:2.1}"
    },
@@ -251,8 +251,8 @@
   },
   {
    "kind": "raw",
-   "tex": "\\begin{sialgorithm}{HermiteReduce}{A, D}{Given a field $K$ of characteristic $0$\n  and $A, D \\in K[x]$ with $D \\neq 0$ and $\\gcd(A, D) = 1$, return\n  $g, h \\in K(x)$ with $A/D = g' + h$ and $h$ of squarefree denominator.}\n$g \\gets 0$,\\quad $D^- \\gets \\gcd(D, D')$,\\quad $D^* \\gets D/D^-$\\\\\n\\kw{while} $\\deg(D^-) > 0$ \\kw{do}\\\\\n\\> $D^{-2} \\gets \\gcd(D^-, {D^-}')$,\\quad $D^{-*} \\gets D^-/D^{-2}$\\\\\n\\> $(B, C) \\gets$ \\call{ExtendedEuclidean}{-D^*{D^-}'/D^-,\\ D^{-*},\\ A}\n   \\quad (* $B\\,(-D^*{D^-}'/D^-) + C\\,D^{-*} = A$ *)\\\\\n\\> $A \\gets C - B' D^*/D^{-*}$,\\quad $g \\gets g + B/D^-$,\\quad $D^- \\gets D^{-2}$\\\\\n\\kw{return} $(g,\\ A/D^*)$\n\\end{sialgorithm}",
-   "md": "```text\n\\begin{sialgorithm}{HermiteReduce}{A, D}{Given a field $K$ of characteristic $0$\n  and $A, D \\in K[x]$ with $D \\neq 0$ and $\\gcd(A, D) = 1$, return\n  $g, h \\in K(x)$ with $A/D = g' + h$ and $h$ of squarefree denominator.}\n$g \\gets 0$,\\quad $D^- \\gets \\gcd(D, D')$,\\quad $D^* \\gets D/D^-$\\\\\n\\kw{while} $\\deg(D^-) > 0$ \\kw{do}\\\\\n\\> $D^{-2} \\gets \\gcd(D^-, {D^-}')$,\\quad $D^{-*} \\gets D^-/D^{-2}$\\\\\n\\> $(B, C) \\gets$ \\call{ExtendedEuclidean}{-D^*{D^-}'/D^-,\\ D^{-*},\\ A}\n   \\quad (* $B\\,(-D^*{D^-}'/D^-) + C\\,D^{-*} = A$ *)\\\\\n\\> $A \\gets C - B' D^*/D^{-*}$,\\quad $g \\gets g + B/D^-$,\\quad $D^- \\gets D^{-2}$\\\\\n\\kw{return} $(g,\\ A/D^*)$\n\\end{sialgorithm}\n```",
+   "tex": "\\begin{sialgorithm}{HermiteReduce}{A, D}{Given a field $K$ of characteristic $0$\n  and $A, D \\in K[x]$ with $D \\neq 0$ and $\\gcd(A, D) = 1$, return\n  $g, h \\in K(x)$ with $A/D = g' + h$ and $h$ of squarefree denominator.}\n$g \\gets 0$,\\quad $D^- \\gets \\gcd(D, D')$,\\quad $D^* \\gets D/D^-$\\\\\n\\kw{while} $\\deg(D^-) > 0$ \\kw{do}\\\\\n\\> $D^{-2} \\gets \\gcd(D^-, {D^-}')$,\\quad $D^{-*} \\gets D^-/D^{-2}$\\\\\n\\> $(B, C) \\gets$ \\call{ExtendedEuclidean}{-D^*{D^-}'/D^-,\\ D^{-*},\\ A}\\\\\n\\>\\> (* $B\\,(-D^*{D^-}'/D^-) + C\\,D^{-*} = A$ *)\\\\\n\\> $A \\gets C - B' D^*/D^{-*}$,\\quad $g \\gets g + B/D^-$,\\quad $D^- \\gets D^{-2}$\\\\\n\\kw{return} $(g,\\ A/D^*)$\n\\end{sialgorithm}",
+   "md": "```text\n\\begin{sialgorithm}{HermiteReduce}{A, D}{Given a field $K$ of characteristic $0$\n  and $A, D \\in K[x]$ with $D \\neq 0$ and $\\gcd(A, D) = 1$, return\n  $g, h \\in K(x)$ with $A/D = g' + h$ and $h$ of squarefree denominator.}\n$g \\gets 0$,\\quad $D^- \\gets \\gcd(D, D')$,\\quad $D^* \\gets D/D^-$\\\\\n\\kw{while} $\\deg(D^-) > 0$ \\kw{do}\\\\\n\\> $D^{-2} \\gets \\gcd(D^-, {D^-}')$,\\quad $D^{-*} \\gets D^-/D^{-2}$\\\\\n\\> $(B, C) \\gets$ \\call{ExtendedEuclidean}{-D^*{D^-}'/D^-,\\ D^{-*},\\ A}\\\\\n\\>\\> (* $B\\,(-D^*{D^-}'/D^-) + C\\,D^{-*} = A$ *)\\\\\n\\> $A \\gets C - B' D^*/D^{-*}$,\\quad $g \\gets g + B/D^-$,\\quad $D^- \\gets D^{-2}$\\\\\n\\kw{return} $(g,\\ A/D^*)$\n\\end{sialgorithm}\n```",
    "meta": {},
    "sep": "\n\n"
   },

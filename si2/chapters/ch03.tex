@@ -355,9 +355,10 @@ unordered pair of roots with $j\ne l$. There are $\binom{nd}{2}-n\binom{d}{2}
 \end{proof}
 
 So a search over $s=0,1,-1,2,-2,\dots$ ends after at most $d^2n(n-1)/2+1$
-trials. In practice the first or second value nearly always succeeds. Mathilda's
-implementation tries a fixed list $0,\pm1,\pm2,\dots$ of
-shifts and decides squarefreeness by a gcd with the derivative.
+trials. Since only finitely many values fail, the non-negative integers alone
+suffice: Mathilda's implementation tries $s=0,1,2,\dots$ in turn, up to the
+bound of the lemma, and decides squarefreeness by a gcd with the derivative. In
+practice the first or second value nearly always succeeds.
 
 \label{alg:SqfrNorm}%
 \begin{sialgorithm}{SqfrNorm}{f}{Given a squarefree $f\in K[x]$, $K=k[t]/(\mu)$,
