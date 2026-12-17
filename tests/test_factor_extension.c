@@ -103,6 +103,16 @@ static void define_helpers(void) {
         "FreeQ[e, x | y | z | a], 0, True, 1]");
     expr_free(evaluate(e));
     expr_free(e);
+    /* nfcert's irreducibility certificate (see test_composite_generators) */
+    e = parse_expression(
+        "nfirr[f_, rep_, m_] := Module[{g = Expand[f /. rep], d = Exponent[m, t], fl}, "
+        "FreeQ[g, Complex | Power[_, Rational[_, _]]] && "
+        "AnyTrue[Range[0, 3], Function[k, "
+        "fl = FactorList[Resultant[g /. x -> x - k t, m, t]]; "
+        "Length[fl] == 2 && fl[[2, 2]] == 1 && "
+        "Exponent[fl[[2, 1]], x] == d Exponent[g, x]]]]");
+    expr_free(evaluate(e));
+    expr_free(e);
 }
 
 /* ---- Extension -> radicals, several variables ---- */
@@ -212,8 +222,10 @@ static void test_gaussian(void) {
     same("Factor[x^3 + x y^2, GaussianIntegers -> True]", "x*(x - I*y)*(x + I*y)");
     same("Factor[x^4 + 4 y^4, Extension -> {Sqrt[2], I}]",
          "(x - (1 + I)*y)*(x - (1 - I)*y)*(x + (1 - I)*y)*(x + (1 + I)*y)");
+    /* the coefficient I Sqrt[2] names Q(Sqrt[-2]), so the square's factor is
+     * written over that field */
     same("Factor[x^2 + 2 Sqrt[2] I x y - 2 y^2, Extension -> Automatic]",
-         "-((-I)*x + Sqrt[2]*y)^2");
+         "(x + I*Sqrt[2]*y)^2");
     /* the reference absorbs Gaussian units into a factor in ways no rule
      * here reproduces: the product and the factor count are what is fixed */
     prop("I x^2 + I", "GaussianIntegers -> True", 2);
@@ -287,7 +299,7 @@ static void test_univariate(void) {
          "((Sqrt[2] - (1 + I)*x)*(Sqrt[2] - (1 - I)*x)*(Sqrt[2] + (1 - I)*x)*"
          "(Sqrt[2] + (1 + I)*x))/4");
     same("Factor[x^2 + x + 1, Extension -> Sqrt[-3]]",
-         "((-I + Sqrt[3] - (2*I)*x)*(I + Sqrt[3] + (2*I)*x))/4");
+         "-1/4*((-1 + I*Sqrt[3] - 2*x)*(1 + I*Sqrt[3] + 2*x))");
     /* degree 40 over Q(2^(1/4)): was 17 s through Euclidean GCDs over the
      * field; the norm route is milliseconds */
     /* (verified in Q[t]/(t^4 - 2): Expand alone does not normalise every
@@ -297,6 +309,79 @@ static void test_univariate(void) {
                "r = Factor[p, Extension -> 2^(1/4)]; tfcount[r] == 8 && "
                "Expand[PolynomialRemainder[Expand[(r - p) /. {2^(3/4) -> t^3, Sqrt[2] -> t^2, "
                "2^(1/4) -> t}], t^4 - 2, t]] === 0]");
+}
+
+/* ---- a generator that is a product of atoms: the field is Q(generator) ----
+ *
+ * Sqrt[-2] evaluates to I Sqrt[2], whose atoms I and Sqrt[2] generate
+ * Q(i, Sqrt[2]) of degree 4.  The field asked for is Q(Sqrt[-2]) of degree 2,
+ * and factoring over the atoms' field gave wrong answers: x^2 - 2 split
+ * (Sqrt[2] is not in Q(Sqrt[-2])) and x^4 + 1 split into four linear factors.
+ *
+ * nfcert[p, ext, rep, m, n] certifies Factor[p, Extension -> ext] from first
+ * principles, with no reference answer: the product expands back to p, there
+ * are n factors, and each factor f is irreducible over K = Q(t), m(t) = 0.  rep
+ * writes K's numbers in t, so a factor with a coefficient outside K is caught
+ * (it keeps an I or a radical).  Irreducibility: some shift f(x - k t) has a
+ * norm Res_t(f(x - k t), m) that is irreducible over Q of degree [K:Q] deg f;
+ * if f = g h over K the norm would be N(g) N(h). */
+static void nfcert(const char* p, const char* ext, const char* rep, const char* m, int n) {
+    char buf[4096];
+    snprintf(buf, sizeof buf,
+             "Module[{r = Factor[%s, Extension -> %s], fl = FactorList[%s, Extension -> %s]}, "
+             "Expand[r - (%s)] === 0 && tfcount[r] == %d && "
+             "Expand[Times @@ (#[[1]]^#[[2]] & /@ fl) - (%s)] === 0 && "
+             "AllTrue[Select[fl[[All, 1]], !FreeQ[#, x] &], nfirr[#, %s, %s] &]]",
+             p, ext, p, ext, p, n, p, rep, m);
+    check_true(buf);
+}
+
+static void test_composite_generators(void) {
+    const char* r2 = "{Sqrt[2] -> -I t}";            /* I Sqrt[2] -> t, t^2 = -2 */
+    /* the reported cases, exactly */
+    same("Factor[x^2 - 2, Extension -> Sqrt[-2]]", "-2 + x^2");
+    same("Factor[x^4 + 1, Extension -> Sqrt[-2]]",
+         "-((1 + I*Sqrt[2]*x - x^2)*(-1 + I*Sqrt[2]*x + x^2))");
+    same("FactorList[x^4 + 1, Extension -> Sqrt[-2]]",
+         "{{-1, 1}, {1 + I*Sqrt[2]*x - x^2, 1}, {-1 + I*Sqrt[2]*x + x^2, 1}}");
+    same("Factor[x^2 + 2, Extension -> Sqrt[-2]]", "-((I*Sqrt[2] - x)*(I*Sqrt[2] + x))");
+    nfcert("x^2 - 2", "Sqrt[-2]", r2, "t^2 + 2", 1);
+    nfcert("x^4 + 1", "Sqrt[-2]", r2, "t^2 + 2", 2);
+    nfcert("x^2 + 2", "Sqrt[-2]", r2, "t^2 + 2", 2);
+    nfcert("x^8 - 16", "Sqrt[-2]", r2, "t^2 + 2", 5);
+    nfcert("x^2 + Sqrt[-2] x - 1", "Sqrt[-2]", r2, "t^2 + 2", 1);
+    nfcert("x^2 - 2 y^2", "Sqrt[-2]", r2, "t^2 + 2", 1);
+    nfcert("x^2 + 2 y^2", "Sqrt[-2]", r2, "t^2 + 2", 2);
+    /* other negative and composite radicands */
+    nfcert("x^2 - 3", "Sqrt[-3]", "{Sqrt[3] -> -I t}", "t^2 + 3", 1);
+    nfcert("x^3 - 1", "Sqrt[-3]", "{Sqrt[3] -> -I t}", "t^2 + 3", 3);
+    nfcert("x^2 - 6", "Sqrt[-6]", "{Sqrt[6] -> -I t}", "t^2 + 6", 1);
+    nfcert("x^4 + 9", "Sqrt[-6]", "{Sqrt[6] -> -I t}", "t^2 + 6", 2);
+    nfcert("x^2 + 6", "Sqrt[-2] Sqrt[3]", "{Sqrt[6] -> -I t}", "t^2 + 6", 2);
+    nfcert("x^2 - 2", "Sqrt[-2] Sqrt[3]", "{Sqrt[6] -> -I t}", "t^2 + 6", 1);
+    /* I 2^(1/4): degree 4, contains Sqrt[2] = -t^2 but neither I nor 2^(1/4) */
+    nfcert("x^4 - 2", "2^(1/4) I", "{2^(1/4) -> -I t, Sqrt[2] -> -t^2}", "t^4 - 2", 3);
+    /* Sqrt[-1] is I: still Q(i); (-2)^(1/3) is one atom: unchanged */
+    same("Factor[x^2 + 1, Extension -> Sqrt[-1]]", "(-I + x)*(I + x)");
+    same("Factor[x^3 + 2, Extension -> (-2)^(1/3)]",
+         "-(((-2)^(1/3) - x)*((-2)^(2/3) + (-2)^(1/3)*x + x^2))");
+    /* several generators: Q(Sqrt[-2], Sqrt[3]) holds Sqrt[-6], not Sqrt[2],
+     * Sqrt[6] or I */
+    same("Factor[x^2 - 2, Extension -> {Sqrt[-2], Sqrt[3]}]", "-2 + x^2");
+    same("Factor[x^2 - 6, Extension -> {Sqrt[-2], Sqrt[3]}]", "-6 + x^2");
+    same("Factor[x^2 + 1, Extension -> {Sqrt[-2], Sqrt[3]}]", "1 + x^2");
+    same("Factor[x^2 + 6, Extension -> {Sqrt[-2], Sqrt[3]}]",
+         "-((I*Sqrt[6] - x)*(I*Sqrt[6] + x))");
+    same("Factor[x^2 - 3, Extension -> {Sqrt[-2], Sqrt[3]}]", "-((Sqrt[3] - x)*(Sqrt[3] + x))");
+    prop("x^4 + 1", "Extension -> {Sqrt[-2], Sqrt[3]}", 2);
+    /* the input's own I Sqrt[2] names Q(Sqrt[-2]) too (Automatic) */
+    nfcert("x^2 + 2 Sqrt[-2] x + 2", "Automatic", r2, "t^2 + 2", 1);
+    nfcert("x^4 + Sqrt[-2] x^2 + 1", "Automatic", r2, "t^2 + 2", 1);
+    nfcert("x^2 + 2 Sqrt[-2] x - 2", "Automatic", r2, "t^2 + 2", 2);
+    /* Apart over the field: two quadratic denominators, not four linear ones */
+    check_true("Module[{a = Apart[1/(x^4 + 1), x, Extension -> Sqrt[-2]]}, "
+               "Length[a] == 2 && Exponent[Denominator[Together[a[[1]]]], x] == 2 && "
+               "Expand[Together[a] - 1/(x^4 + 1)] === 0]");
 }
 
 /* ---- FactorList, rational functions, threading ---- */
@@ -336,6 +421,7 @@ int main(void) {
     test_default_gaussian_univariate();
     test_bigint_coefficients();
     test_univariate();
+    test_composite_generators();
     test_lists_and_threading();
 
     printf("%d passed, %d failed\n", passes, failures);

@@ -579,9 +579,11 @@ static void test_g5_x4_plus_4_qi(void) {
 /* x² + x + 1 over Q(√−3) → (x − ω)(x − ω̄) where ω = (−1 + I√3)/2.
  * Mathilda renders this as (x + 1/2 + I√3/2)(x + 1/2 − I√3/2). */
 static void test_g5_x2_x_1_qsqrtm3(void) {
+    /* Over Q(Sqrt[-3]) = Q(I Sqrt[3]) itself, not over Q(I, Sqrt[3]): each
+     * factor's coefficients are in the degree-2 field (I Sqrt[3] whole). */
     assert_factor_eq_str(
         "Factor[x^2 + x + 1, Extension -> Sqrt[-3]]",
-        "((-I + Sqrt[3] - 2 I x) (I + Sqrt[3] + 2 I x))/4");
+        "-1/4 (-1 + I Sqrt[3] - 2 x) (1 + I Sqrt[3] + 2 x)");
 }
 
 /* α-bearing input: x² − 2√2 x + 2 = (x − √2)² over Q(√2).  Tests the
