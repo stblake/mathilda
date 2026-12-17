@@ -1,0 +1,1325 @@
+%% ===========================================================================
+%%  Chapter 3. Algebraic preliminaries
+%%
+%%  Verified sessions: si2/examples/ch03/*.m (numberfield, algfactor, adjugate,
+%%  popov, rowreduce, groebner), included with \mtranscript{ch03/<name>}.
+%% ===========================================================================
+\chapter{Algebraic Preliminaries}
+\label{ch3:prelims}
+
+Chapter~1 of SI~I~\cite{bronstein2005si1} collects the algebra that the integration
+of transcendental functions uses: Euclidean division and pseudo-division, the
+Euclidean algorithm, resultants and subresultants, polynomial remainder
+sequences, primitive parts and squarefree factorisation
+(SI~I, \S\S1.2--1.7). All of it is used in this book, and none
+of it is repeated here. This chapter adds what the integration of algebraic
+functions needs beyond it. Four needs recur.
+
+First, the coefficients are no longer rational. The residues of an integrand
+lie in an algebraic extension of the field we start from, the curves of
+Section~6.4 and Chapter~13 have algebraic numbers in their equations, and the arguments of
+Chapters~9 and~10 reduce everything modulo a prime and then work over a finite
+field $\GF{p^f}$. So we need exact arithmetic in a finite extension
+$K=k(\theta)$ of $k$, with a zero test that never errs (Section~\ref{ch3:fields}),
+and a way to factor polynomials over $K$ (Section~\ref{ch3:primitive}).
+
+Second, the parameters. When the integrand depends on symbolic constants, the
+coefficient field is a rational function field $\Q(a,b,\dots)$ or an algebraic
+extension of one. Arithmetic there is correct but expensive, and two devices
+keep it within bounds: inverses by the adjugate rather than by the extended
+Euclidean algorithm (Section~\ref{ch3:adjugate}), and elimination organised so
+that no rational function is formed before it has to be
+(Section~\ref{ch3:rowreduce}).
+
+Third, the integral closure of $K[x]$ in a function field is a free
+$K[x]$-module of finite rank. Its bases, and the ideals of Chapter~9, are
+matrices with entries in $K[x]$. Two normal forms of such matrices do all the
+work: the Hermite form, which is canonical, and the weak Popov form, which
+minimises degrees and so decides questions about the place at infinity
+(Section~\ref{ch3:polymat}).
+
+Fourth, elimination of variables between polynomial equations, which turns a
+tower of radicals into one plane curve (Chapter~13) and expresses the residue
+ideals of Chapter~18. For that a lexicographic Gr\"obner basis suffices
+(Section~\ref{ch3:groebner}).
+
+Throughout, $k$ denotes a field of characteristic~$0$ unless it is said to be
+finite; in practice $k$ is $\Q$ or $\Q(p_1,\dots,p_r)$. An algebraic closure
+of $k$ is written $\overline{k}$.
+
+% ===========================================================================
+\section{Coefficient Fields}
+\label{ch3:fields}
+
+\begin{definition}
+Let $k$ be a field and $L\supseteq k$ a field. An element $\theta\in L$ is
+\emph{algebraic} over $k$ if $P(\theta)=0$ for some nonzero $P\in k[t]$. The
+monic polynomial of least degree with that property is the \emph{minimal
+polynomial}\index{minimal polynomial} $\mu_\theta$ of $\theta$ over $k$. Its
+degree is the \emph{degree} of $\theta$ over $k$. The smallest subfield of $L$
+containing $k$ and $\theta$ is written $k(\theta)$, and $[L:k]$ denotes the
+dimension of $L$ as a $k$-vector space.
+\end{definition}
+
+The minimal polynomial is irreducible, and it divides every polynomial in $k[t]$
+that vanishes at $\theta$: the remainder of such a polynomial by $\mu_\theta$
+also vanishes at $\theta$ and has smaller degree. In characteristic~$0$ an
+irreducible polynomial is squarefree (SI~I, \S1.7), so
+$\mu_\theta$ has $n=\deg\mu_\theta$ distinct roots
+$\theta=\theta_1,\theta_2,\dots,\theta_n$ in $\overline{k}$, the
+\emph{conjugates}\index{conjugate} of $\theta$ over $k$.
+
+\begin{theorem}
+\label{ch3:thm:quotient}
+Let $k$ be a field and $\mu\in k[t]$ of degree $n\ge1$. Then $k[t]/(\mu)$ is a
+$k$-vector space with basis $1,t,\dots,t^{n-1}$, and it is a field if and only
+if $\mu$ is irreducible over $k$. If $\theta$ is algebraic over $k$ with minimal
+polynomial $\mu$, then $t\mapsto\theta$ induces an isomorphism
+$k[t]/(\mu)\to k(\theta)$, and $[k(\theta):k]=n$.
+\end{theorem}
+
+\begin{proof}
+Division by $\mu$ (SI~I, \S1.2) writes every $a\in k[t]$
+uniquely as $a=q\mu+r$ with $\deg r<n$, which gives the basis. If $\mu$ is
+irreducible and $\mu\nmid a$, then $\gcd(a,\mu)=1$, and the extended Euclidean
+algorithm gives $s,u$ with $sa+u\mu=1$, so $s$ is an inverse of $a$ modulo
+$\mu$. If $\mu=gh$ with $0<\deg g<n$, then $g$ and $h$ are nonzero modulo $\mu$
+and their product is zero, so the quotient is not a field. Finally the map
+$k[t]\to k(\theta)$, $a\mapsto a(\theta)$, is a ring homomorphism with kernel
+$(\mu)$, since $\mu$ divides every polynomial that vanishes at~$\theta$. Its
+image is a field containing $k$ and $\theta$, so it is $k(\theta)$.
+\end{proof}
+
+So an element $\beta$ of $K=k(\theta)$ is represented by the unique polynomial
+$b\in k[t]$ of degree less than $n$ with $\beta=b(\theta)$, which we call the
+\emph{reduced representative}\index{reduced representative} of $\beta$.
+Addition is coefficientwise; a product is formed in $k[t]$ and reduced
+modulo~$\mu$; an inverse comes from the extended Euclidean algorithm, as in the
+proof above, or from the adjugate of Section~\ref{ch3:adjugate}. The essential
+property is the last one in the following list, and every algorithm in this book
+depends on it:
+\begin{itemize}
+\item the representation is canonical, so equality is equality of
+coefficients;
+\item in particular $\beta=0$ if and only if its reduced representative is the
+zero polynomial. The zero test is exact, never numerical.
+\end{itemize}
+Throughout this book a \emph{number field}\index{number field} is a field
+$\Q(\theta)=\Q[t]/(\mu)$ of this kind, with $\mu\in\Q[t]$ monic and irreducible.
+Over a field $k=\Q(p_1,\dots,p_r)$ of rational functions the same construction
+gives $K=k[t]/(\mu)$, where the coefficients of $\mu$ may themselves depend on
+the parameters (the residue field $\Q(a)[t]/(t^6-a)$ of a sixth root of the
+parameter~$a$ is typical). Each coordinate of an element of $K$ is then a reduced
+quotient of two polynomials in the $p_i$.
+
+\paragraph{Towers.}
+If $\theta$ is algebraic over $k$ and $\eta$ is algebraic over $k(\theta)$,
+then $k(\theta,\eta)=k(\theta)(\eta)$ is a \emph{tower}\index{tower of fields},
+and $[k(\theta,\eta):k]=[k(\theta,\eta):k(\theta)]\,[k(\theta):k]$: if
+$1,\dots,\theta^{n-1}$ is a basis of $k(\theta)$ over $k$ and
+$1,\dots,\eta^{m-1}$ one of $k(\theta,\eta)$ over $k(\theta)$, the $nm$ products
+$\theta^i\eta^j$ form a basis of $k(\theta,\eta)$ over $k$. Arithmetic in a
+tower is arithmetic in $k(\theta)[u]/(\mu_\eta)$, with $\mu_\eta$ the minimal
+polynomial of $\eta$ over $k(\theta)$: each coefficient is itself a reduced representative
+modulo~$\mu$. That is correct, but each product in the top field costs a
+product of polynomials whose coefficients are products in the field below, and
+the gcds that the factoring algorithms need become nested. Section~\ref{ch3:primitive}
+shows how to replace a tower by a single extension $k(\gamma)$, with
+$[k(\gamma):k]=nm$.
+
+\paragraph{Conjugates and norms.}
+Let $K=k(\theta)$ with $\mu=\mu_\theta$ of degree $n$. For each conjugate
+$\theta_j$ the map $\sigma_j:K\to k(\theta_j)$, $b(\theta)\mapsto b(\theta_j)$,
+is a field isomorphism fixing $k$, by Theorem~\ref{ch3:thm:quotient} applied
+twice. These are the $n$ \emph{embeddings} of $K$ into $\overline{k}$ over $k$.
+They act on $K[x]$ coefficientwise.
+
+\begin{definition}
+\label{ch3:def:norm}
+Let $K=k(\theta)$ and $\beta=b(\theta)\in K$, with $b$ its reduced
+representative. The \emph{norm}\index{norm!of an element} of $\beta$ is
+$\Norm_{K/k}(\beta)=\prod_{j=1}^n\sigma_j(\beta)=\prod_{j=1}^n b(\theta_j)$.
+For $f\in K[x]$, written $f=f(x,\theta)$ with $f(x,t)\in k[t][x]$ of degree less
+than $n$ in $t$, the \emph{norm}\index{norm!of a polynomial} of $f$ is
+\[
+\Norm(f)=\prod_{j=1}^n\sigma_j(f)=\prod_{j=1}^n f(x,\theta_j)
+=\resultant_t\bigl(\mu(t),f(x,t)\bigr).
+\]
+\end{definition}
+
+The last equality is the product formula for the resultant
+(SI~I, \S1.4), with $\mu$ monic. It shows that $\Norm(f)$ lies
+in $k[x]$, and it is how norms are computed. The norm is multiplicative, since
+each $\sigma_j$ is. For monic $f$ of degree $d$, $\Norm(f)$ is monic of degree
+$nd$, and $f=\sigma_1(f)$ divides $\Norm(f)$ in $K[x]$. These properties are
+used without comment below (Exercise~3.5).
+
+\paragraph{Finite fields.}
+For a prime $p$ we write $\GF{p}=\Z/p\Z$. If $\varphi\in\GF{p}[t]$ is monic and
+irreducible of degree $f$, Theorem~\ref{ch3:thm:quotient} makes
+$\GF{p^f}=\GF{p}[t]/(\varphi)$ a field with $p^f$
+elements.\index{finite field} Elements
+are again reduced representatives, now with coefficients in
+$\{0,\dots,p-1\}$. The finite fields of this book arise by reducing a number
+field modulo a prime, and the following lemma describes every way of reducing
+$\Z_{(p)}[\theta]$.
+Let $\Z_{(p)}$ be the ring of rationals whose denominator is prime to $p$.
+
+\begin{lemma}
+\label{ch3:lem:reduction}
+Let $\mu\in\Z_{(p)}[t]$ be monic, let $\bar\mu$ be its image in $\GF{p}[t]$, and
+let $F$ be a field of characteristic~$p$. The ring homomorphisms
+$\rho:\Z_{(p)}[t]/(\mu)\to F$ correspond one to one to the roots $r$ of
+$\bar\mu$ in $F$, by $\rho(t)=r$. In particular, if $\varphi$ is a monic
+irreducible factor of $\bar\mu$ of degree $f$, then $t\mapsto t$ gives a
+surjective ring homomorphism
+\[
+\rho_\varphi:\Z_{(p)}[t]/(\mu)\longrightarrow\GF{p}[t]/(\varphi)=\GF{p^f}.
+\]
+\end{lemma}
+
+\begin{proof}
+A ring homomorphism $\Z_{(p)}[t]\to F$ is determined by its value $r$ at $t$,
+since its restriction to $\Z_{(p)}$ is forced: it sends $1$ to $1$, hence $p$ to
+$0$, so it factors through $\Z_{(p)}\to\GF{p}$. Every $r\in F$ occurs, and the
+homomorphism factors through the quotient by $(\mu)$ exactly when it kills
+$\mu$, that is, when $\bar\mu(r)=0$. For $F=\GF{p}[t]/(\varphi)$ and $r=t$, the
+condition is $\varphi\mid\bar\mu$, and the map is onto because its image
+contains $\GF{p}$ and~$t$.
+\end{proof}
+
+When $\mu$ is the minimal polynomial of an algebraic integer $\theta$ and $p$
+does not divide the index $[\mathcal{O}_K:\Z[\theta]]$ of $\Z[\theta]$ in the
+ring of integers $\mathcal{O}_K$ of $K=\Q(\theta)$, every reduction of $K$
+modulo $p$ is such a $\rho_\varphi$ (Dedekind's criterion); when $p$ divides
+the index this can fail, and the lemma describes only the reductions of
+$\Z_{(p)}[\theta]$. A reduction $\rho_\varphi$ it is defined on
+the elements whose reduced representative has coefficients in $\Z_{(p)}$, and
+the residue field has $p^f$ elements, where $f$ is the degree of $\varphi$. For
+$\Q(i)$, with $\mu=t^2+1$, the polynomial $\bar\mu$ splits into two linear
+factors when $p\equiv1\pmod4$, giving two reductions into $\GF{p}$ (sending $i$ to
+the two square roots of $-1$), and stays irreducible when $p\equiv3\pmod4$,
+giving one reduction into $\GF{p^2}$.\index{reduction modulo $p$}
+
+A quotient $\alpha/\beta$ of two such elements is reduced as
+$\rho(\alpha)\rho(\beta)^{-1}$, which is well defined when $\rho(\beta)\ne0$: if
+$\alpha/\beta=\alpha'/\beta'$ then $\alpha\beta'=\alpha'\beta$, and applying
+$\rho$ gives $\rho(\alpha)\rho(\beta)^{-1}=\rho(\alpha')\rho(\beta')^{-1}$.
+The order of operations matters, and Remark~\ref{ch3:rem:pitfalls} below shows
+what happens when it is not respected.
+
+\paragraph{The coefficient fields of the Trager engine.}
+Mathilda's implementation of the algorithms of Parts~III and~IV works over five
+kinds of field, each represented as in this section: $\Q$; a number field
+$\Q[t]/(\mu)$; $\GF{p}$; $\GF{p^f}=\GF{p}[t]/(\varphi)$; and $\Q(p_1,\dots,p_r)$,
+possibly extended by a $\mu$ whose coefficients involve the $p_i$. The
+polynomial and matrix routines of this chapter run on all five through FLINT's
+generic rings \cite{flint}. $\GF{p^f}$ is needed only when no prime of
+degree~$1$ is usable for the reduction arguments of Chapters~9 and~10. Over it
+the engine uses FLINT's native \texttt{fq\_nmod} kernel: reducing the curve
+$y^6=2(x^3+1)^2$ over $\GF{17^2}$ and $\GF{23^2}$ takes $1.9$\,s with it and
+$93$\,s with generic routines, which are $50$ to $100$ times slower over
+$\GF{p^f}$ than over $\GF{p}$. Even so, a prime of degree~$2$ costs more than a larger prime of
+degree~$1$, so primes of degree~$1$ are tried first.
+
+\begin{example}
+\label{ch3:ex:qsqrt2i}
+Arithmetic in $K=\Q(\sqrt2,i)$. Mathilda represents an element of a number field
+as \B{AlgebraicNumber}$[\gamma,\{c_0,\dots,c_{n-1}\}]$, meaning
+$c_0+c_1\gamma+\dots+c_{n-1}\gamma^{n-1}$, where $\gamma$ generates the field.
+The field $K$ is a tower of degree $4$ over $\Q$, and \B{ToNumberField} finds one
+generator $\gamma$ for it, with minimal polynomial $\mu=t^4-2t^2+9$:
+\mtranscript{ch03/numberfield}
+The first output says $\sqrt2=(5\gamma-\gamma^3)/6$ and $i=(\gamma+\gamma^3)/6$,
+where $\gamma$ is the root of $\mu$ near $1.414+1.000\,i$, that is,
+$\gamma=\sqrt2+i$. Section~\ref{ch3:primitive} derives these formulas. The
+product $\sqrt2\,i$ is $(\gamma^2-1)/2$, and indeed $\gamma^2=1+2\sqrt2\,i$. The
+inverse of $1+\sqrt2+i=1+\gamma$ has denominator $8$: since
+$\mu(t)-\mu(-1)=(t^2-1)^2$, we get $(1+\gamma)^2(\gamma-1)^2=-8$, so
+$1/(1+\gamma)=-(\gamma+1)(\gamma-1)^2/8$, which is the output of
+\texttt{In[4]}. The $8$ is the norm of $1+\gamma$: it is $\mu(-1)$, and also the
+constant term of the minimal polynomial $z^4-4z^3+4z^2+8$ of $1+\gamma$ found by
+\B{MinimalPolynomial}.
+
+Inputs 6 and 7 reduce the subfield $\Q(i)$ modulo $5$ and~$7$, as described after
+Lemma~\ref{ch3:lem:reduction}. Modulo $5$, $t^2+1=(t+2)(t+3)$, so $i$ maps to $3$
+or to $2$ (two reductions into $\GF{5}$). Modulo $7$, $t^2+1$ stays
+irreducible and $\Q(i)$ reduces into $\GF{49}$. The last three inputs illustrate
+the pitfalls of the following remark.
+\end{example}
+
+\begin{remark}[Two pitfalls]
+\label{ch3:rem:pitfalls}
+Both of these were real failures of the implementation, found by adversarial
+review, and both come from treating the generator $t$ of $K=k[t]/(\mu)$ as an
+indeterminate.
+
+(1) \emph{Cancel after reducing, never before.} Take $K=\Q(i)$ with $t$ for
+$i$, and the reduction $\rho$ into $\GF{5}$ with $\rho(t)=2$. The element
+$(t^2+1)/(t-2)$ of $K$ is $0$, since $t^2+1=0$. Cancelling first, as a rational
+function in $t$ over $\GF{5}$, gives $t+2$ (input~8), whose image is $4$, a wrong
+value. Cancelling a factor of $\GF{5}(t)$ that vanishes at $t=2$ is not
+compatible with the substitution $t\mapsto2$. The correct order reduces the
+numerator and denominator in $K$ first (here the numerator is already $0$), then
+maps both, then divides; and a denominator whose image vanishes marks the
+prime as bad for this datum. Mathilda's reductions of rational functions over a
+number field modulo $p$ had this fault over $\Q(i)$ and $\Q(\sqrt2,\sqrt3)$ until
+v0.7300.
+
+(2) \emph{An lcm in $k[z,t]$ is not an lcm in $K[z]$.} In $\Q(\sqrt2)[z]$ the
+polynomial $z-\sqrt2$ divides $z^2-2$, so their lcm is $z^2-2$. In $\Q[z,t]$
+the polynomials $z-t$ and $z^2-2$ are coprime, and their lcm is the product
+(input~9 against input~10). A routine that formed the common denominator of a
+derivation over a number field this way produced a denominator that was not
+squarefree. Every curve over a number field with a singular point at an
+irrational abscissa then ended in an internal failure, until v0.7297. Over $K$
+the gcd, and with it the lcm, must be computed by the Euclidean algorithm in
+$K[z]$, every coefficient reduced modulo~$\mu$.
+\end{remark}
+
+% ===========================================================================
+\section{Primitive Elements and Factoring over \texorpdfstring{$k(\theta)$}{k(theta)}}
+\label{ch3:primitive}
+
+We now show how to factor polynomials over $K=k(\theta)$, given an algorithm
+that factors over $k$, and how to replace a tower $k(\theta)(\eta)$ by a single
+extension. Both rest on the norm of Definition~\ref{ch3:def:norm}. The method is
+Trager's \cite{trager1976}. It refines a construction of Kronecker presented by
+van der Waerden \cite{vanderwaerden1953}, and replaces the bivariate norm of that
+construction by a univariate one. Throughout this section $K=k(\theta)$,
+$\mu=\mu_\theta$ has degree $n$, and $\sigma_1,\dots,\sigma_n$ are the
+embeddings of $K$, with $\sigma_1$ the identity.
+
+\begin{theorem}
+\label{ch3:thm:normpower}
+If $f\in K[x]$ is irreducible over $K$, then $\Norm(f)$ is a constant times a
+power of an irreducible polynomial of $k[x]$.
+\end{theorem}
+
+\begin{proof}
+Let $\beta\in\overline{k}$ be a root of $f$ and $h\in k[x]$ the minimal
+polynomial of $\beta$ over $k$. Since $f$ is irreducible over $K$ and vanishes
+at $\beta$, it is a constant multiple of the minimal polynomial of $\beta$ over
+$K$, so $f$ divides $h$ in $K[x]$. Applying $\sigma_j$, which fixes the
+coefficients of $h$, gives $\sigma_j(f)\mid h$ for every $j$. Hence every root
+of $\Norm(f)=\prod_j\sigma_j(f)$ is a root of $h$. Now let $g\in k[x]$ be an
+irreducible factor of $\Norm(f)$. A root of $g$ is a root of $h$, and two
+irreducible polynomials of $k[x]$ with a common root are associates, so
+$g$ is a constant multiple of $h$. Thus $h$ is, up to constants, the only
+irreducible factor of $\Norm(f)$.
+\end{proof}
+
+\begin{theorem}
+\label{ch3:thm:normfactor}
+Let $f\in K[x]$ be squarefree and suppose that $\Norm(f)$ is squarefree. Let
+$\Norm(f)=c\,G_1\cdots G_r$ be the factorisation of $\Norm(f)$ into monic
+irreducibles of $k[x]$, with $c\in k$. Then each $g_i=\gcd(f,G_i)$, computed in
+$K[x]$, is irreducible over $K$, and $f=\lc(f)\,g_1\cdots g_r$ is the
+factorisation of $f$ over $K$.
+\end{theorem}
+
+\begin{proof}
+Let $f=\lc(f)f_1\cdots f_s$ with the $f_l$ monic, irreducible over $K$ and
+pairwise distinct ($f$ is squarefree). Then
+$\Norm(f)=\Norm(\lc(f))\prod_l\Norm(f_l)$. By
+Theorem~\ref{ch3:thm:normpower} each $\Norm(f_l)$ is a power of an irreducible,
+and since $\Norm(f)$ is squarefree the power is the first, and no irreducible
+occurs in two of the $\Norm(f_l)$. So $s=r$ and, after renumbering,
+$\Norm(f_l)=G_l$. Now $f_l$ divides $\Norm(f_l)=G_l$. For $l'\ne l$, $f_{l'}$
+and $G_l$ have no common root, since such a root would be a common root of
+$G_{l'}$ (which $f_{l'}$ divides) and $G_l$, and $\Norm(f)$ would not be
+squarefree. Hence $\gcd(f,G_l)=f_l$.
+\end{proof}
+
+The norm of a squarefree $f$ need not be squarefree: the norm of any $f\in k[x]$
+is $f^n$. A linear change of variable repairs it. For $s\in k$ the map
+$x\mapsto x-s\theta$ is an automorphism of $K[x]$, so $f(x-s\theta)$ is
+squarefree, factors as $f$ does, and has norm
+$\prod_j\sigma_j(f)(x-s\theta_j)$.
+
+\begin{lemma}[shift lemma]
+\label{ch3:lem:shift}
+\index{shift lemma}\index{norm!squarefree}
+Let $f\in K[x]$ be squarefree of degree $d$. Then $\Norm\bigl(f(x-s\theta)\bigr)$
+is squarefree for all but at most $d^2n(n-1)/2$ values of $s\in k$.
+\end{lemma}
+
+\begin{proof}
+For each $j$ let $\beta_{j,1},\dots,\beta_{j,d}$ be the roots of $\sigma_j(f)$;
+they are distinct, since $\sigma_j$ is an isomorphism and $f$ is squarefree.
+The roots of $\Norm(f(x-s\theta))=\prod_j\sigma_j(f)(x-s\theta_j)$ are the
+$nd$ numbers $\beta_{j,i}+s\theta_j$, and it is squarefree unless two of them
+coincide. If $\beta_{j,i}+s\theta_j=\beta_{l,m}+s\theta_l$ with $(j,i)\ne(l,m)$,
+then $j\ne l$, because the $\beta_{j,i}$ are distinct for fixed $j$. Since
+$\theta_j\ne\theta_l$, this forces
+$s=(\beta_{l,m}-\beta_{j,i})/(\theta_j-\theta_l)$, one value of $s$ for each
+unordered pair of roots with $j\ne l$. There are $\binom{nd}{2}-n\binom{d}{2}
+=d^2n(n-1)/2$ such pairs.
+\end{proof}
+
+So a search over $s=0,1,-1,2,-2,\dots$ ends after at most $d^2n(n-1)/2+1$
+trials. In practice the first or second value nearly always succeeds. Mathilda's
+implementation tries a fixed list $0,\pm1,\pm2,\dots$ of
+shifts and decides squarefreeness by a gcd with the derivative.
+
+\label{alg:SqfrNorm}%
+\begin{sialgorithm}{SqfrNorm}{f}{Given a squarefree $f\in K[x]$, $K=k[t]/(\mu)$,
+return $s\in\Z$, $g=f(x-s\theta)$ and $R=\Norm(g)\in k[x]$ with $R$ squarefree.}
+$s\gets0$, $g\gets f$\\
+$R\gets\resultant_t\bigl(\mu(t),g(x,t)\bigr)$\\
+\kw{while} $\deg\gcd(R,R')>0$ \kw{do}\\
+\>$s\gets$ the next integer in $1,-1,2,-2,\dots$\\
+\>$g\gets f(x-s\theta)$\\
+\>$R\gets\resultant_t\bigl(\mu(t),g(x,t)\bigr)$\\
+\kw{return} $(s,g,R)$
+\end{sialgorithm}
+
+\label{alg:AlgFactor}%
+\begin{sialgorithm}{AlgFactor}{f}{Given a squarefree $f\in K[x]$, $K=k(\theta)$,
+return the monic irreducible factors of $f$ over $K$.}
+$(s,g,R)\gets$ \call{SqfrNorm}{f}\\
+$(G_1,\dots,G_r)\gets$ the monic irreducible factors of $R$ over $k$\\
+\kw{if} $r=1$ \kw{then} \kw{return} $(f/\lc(f))$\\
+\kw{for} $i\gets1$ \kw{to} $r$ \kw{do}\\
+\>$h_i\gets\gcd\bigl(f(x),G_i(x+s\theta)\bigr)$\quad(* in $K[x]$ *)\\
+\kw{return} $(h_1,\dots,h_r)$
+\end{sialgorithm}
+
+\begin{theorem}
+\label{ch3:thm:algfactor}
+\call{AlgFactor}{f} returns the monic irreducible factors of $f$ over $K$.
+\end{theorem}
+
+\begin{proof}
+\call{SqfrNorm}{f} terminates by Lemma~\ref{ch3:lem:shift}. Its $g$ is
+squarefree and $\Norm(g)$ is squarefree, so by Theorem~\ref{ch3:thm:normfactor}
+the $\gcd(g,G_i)$ are the monic irreducible factors of $g$, and $g$ is
+irreducible when $r=1$. Substituting $x+s\theta$ for $x$ is a ring automorphism
+of $K[x]$ that maps $g$ to $f$, preserves degrees and leading coefficients, and
+maps $\gcd(g,G_i)$ to $\gcd(f,G_i(x+s\theta))$.
+\end{proof}
+
+A polynomial that is not squarefree is first split by the squarefree
+factorisation of SI~I, \S1.7, which needs only gcds and so
+runs over $K$ unchanged; each squarefree factor is then passed to
+\call{AlgFactor}{}. The cost is dominated by the factorisation of $R$, of
+degree $nd$, over $k$. Trager also divides $g$ by each factor as it is found, so
+that the later gcds are taken with polynomials of smaller degree.
+
+\begin{example}
+\label{ch3:ex:x4p1}
+Factoring $x^4+1$ over $K=\Q(\sqrt2)$, $\mu=t^2-2$. The polynomial is
+irreducible over $\Q$, and its norm with $s=0$ is $(x^4+1)^2$, which is not
+squarefree (input~1 of the session below). With $s=1$ the norm of
+$(x-\sqrt2)^4+1$ is squarefree, and it factors over $\Q$ into two quartics,
+$x^4+1$ and $x^4-8x^2+25$. The gcds of $x^4+1$ with these two factors,
+shifted back by $x\mapsto x+\sqrt2$, are $x^2+\sqrt2x+1$ and $x^2-\sqrt2x+1$,
+which is the factorisation that \B{Factor} gives with \texttt{Extension}:
+\mtranscript{ch03/algfactor}
+That $x^4+1$ itself appears as a factor of the shifted norm is a coincidence of
+this example: with $\zeta=e^{i\pi/4}$, the roots of $x^2+\sqrt2x+1$ are
+$\zeta^3$ and $\zeta^5$, and $\zeta^3+\sqrt2=\zeta$ and $\zeta^5+\sqrt2=\zeta^7$
+are again roots of $x^4+1$. The last three inputs belong to the next
+example.
+\end{example}
+
+\paragraph{Primitive elements.}
+\index{primitive element}
+An element $\gamma$ with $k(\gamma)=k(\theta,\eta)$ is a \emph{primitive
+element} of $k(\theta,\eta)$. The norm gives one, and with it the expressions of
+$\theta$ and $\eta$ as polynomials in $\gamma$.
+
+\begin{theorem}[primitive element]
+\label{ch3:thm:primitive}
+Let $\theta$ be algebraic over $k$ of degree $n$, and $\eta$ algebraic over
+$K=k(\theta)$ with minimal polynomial $Q(x)=Q(x,\theta)$ over $K$ of degree $m$.
+Let $s\in k$ be such that $R=\Norm\bigl(Q(x-s\theta)\bigr)$ is squarefree. Then
+$R$ is the minimal polynomial of $\gamma=\eta+s\theta$ over $k$, and
+$k(\gamma)=k(\theta,\eta)$. All but finitely many $s\in k$ qualify.
+\end{theorem}
+
+\begin{proof}
+$Q(x-s\theta)$ is irreducible over $K$, because $x\mapsto x-s\theta$ is an
+automorphism of $K[x]$. By Theorem~\ref{ch3:thm:normpower} its norm is a power of
+an irreducible, and that norm is squarefree, so $R$ is irreducible over $k$. It
+is monic of degree $nm$ and vanishes at $\gamma$, since $Q(\gamma-s\theta)=Q(\eta)=0$.
+So $R$ is the minimal polynomial of $\gamma$, and
+$[k(\gamma):k]=nm=[k(\theta,\eta):k]$ by the tower formula of
+Section~\ref{ch3:fields}. As $k(\gamma)\subseteq k(\theta,\eta)$, the two fields
+are equal. The last claim is Lemma~\ref{ch3:lem:shift}, $Q$ being irreducible
+and hence squarefree.
+\end{proof}
+
+The proof shows that $\theta$ lies in $k(\gamma)$ but does not say how. The next
+lemma does.
+
+\begin{lemma}
+\label{ch3:lem:lineargcd}
+With the notation of Theorem~\ref{ch3:thm:primitive}, let
+$g(x,t)=Q(x-st,t)\in k[t][x]$. Then the monic gcd of $\mu(t)$ and $g(\gamma,t)$
+in $k(\gamma)[t]$ is $t-\theta$.
+\end{lemma}
+
+\begin{proof}
+A gcd does not change when the field is extended, so we may compute it over
+$\overline{k}$, where it is the product of $t-\tau$ over the common roots $\tau$
+of $\mu(t)$ and $g(\gamma,t)$, each with multiplicity one since $\mu$ is
+squarefree. The root $\theta_1=\theta$ is common, since
+$g(\gamma,\theta)=Q(\gamma-s\theta,\theta)=Q(\eta)=0$. If some $\theta_j$, $j\ne1$,
+were common, then $\gamma$ would be a root of both $g(x,\theta_1)$ and
+$g(x,\theta_j)$, two distinct factors of $R=\prod_jg(x,\theta_j)$, and $R$ would
+not be squarefree.
+\end{proof}
+
+\label{alg:PrimitiveElement}%
+\begin{sialgorithm}{PrimitiveElement}{\mu,Q}{Given the minimal polynomial $\mu$ of
+$\theta$ over $k$ and the minimal polynomial $Q(x,\theta)$ of $\eta$ over
+$k(\theta)$, return $s\in\Z$, the minimal polynomial $R$ of $\gamma=\eta+s\theta$
+over $k$, and $A,B\in k[t]$ with $\theta=A(\gamma)$, $\eta=B(\gamma)$.}
+$(s,g,R)\gets$ \call{SqfrNorm}{Q}\\
+$a\,t+b\gets\gcd\bigl(\mu(t),g(\gamma,t)\bigr)$\quad(* in $k(\gamma)[t]$, $\gamma$ a root of $R$ *)\\
+$A\gets$ the reduced representative of $-b/a$ modulo $R$\\
+$B\gets$ the reduced representative of $t-sA$ modulo $R$\\
+\kw{return} $(s,R,A,B)$
+\end{sialgorithm}
+
+\begin{example}
+\label{ch3:ex:primitive}
+A primitive element of $\Q(\sqrt2,i)$. Here $\mu=t^2-2$, and $Q=x^2+1$, which is
+irreducible over $\Q(\sqrt2)$ because that field is real. With $s=0$ the norm is
+$(x^2+1)^2$. With $s=1$ it is $x^4-2x^2+9$ (input~8 of the session above), which
+is squarefree, so $\gamma=i+\sqrt2$ is a primitive element with minimal
+polynomial $R=x^4-2x^2+9$. Then
+$g(\gamma,t)=(\gamma-t)^2+1=t^2-2\gamma t+\gamma^2+1$, and subtracting
+$\mu(t)=t^2-2$ leaves the linear polynomial $-2\gamma t+\gamma^2+3$. Hence
+$\sqrt2=(\gamma^2+3)/(2\gamma)$. Since $\gamma(\gamma^3-2\gamma)=-9$, we have
+$1/\gamma=(2\gamma-\gamma^3)/9$, and reducing modulo $R$ gives
+$\sqrt2=(5\gamma-\gamma^3)/6$ and $i=\gamma-\sqrt2=(\gamma+\gamma^3)/6$. The
+last input of the session computes the gcd of Lemma~\ref{ch3:lem:lineargcd}
+directly over $\Q(\gamma)$, and these are the coordinates that
+\B{ToNumberField} returned in Example~\ref{ch3:ex:qsqrt2i}.
+\end{example}
+
+Repeating the construction turns any tower $k(\theta_1)(\theta_2)\cdots(\theta_r)$
+into a simple extension $k(\gamma)$. The price is the degree: arithmetic in
+$k(\gamma)$ involves polynomials of degree $\prod[\,k(\theta_1,\dots,\theta_i):
+k(\theta_1,\dots,\theta_{i-1})]$, and the coefficients of $R$ and of the
+expressions $A,B$ grow quickly. Chapter~13 returns to this trade-off for the
+radical constants of an integrand. There a primitive element is computed once
+per constant field, and the answer is written back in the original radicals
+as far as possible, not in~$\gamma$.
+
+% ===========================================================================
+\section{Inverses by the Adjugate}
+\label{ch3:adjugate}
+
+The extended Euclidean algorithm inverts an element of $k[t]/(\mu)$, but over
+$k=\Q(p_1,\dots,p_r)$ its remainders are rational functions in the parameters
+whose size grows from step to step, as the coefficients of a polynomial remainder
+sequence do over $\Q$ (SI~I, \S1.5). In the Trager engine one
+inverse of a cubic over $\Q(a)$, arising from
+$\int x^{5/2}/(a^2+2ax+x^2-x^3)\,dx$, took $10$\,s by the Euclidean algorithm.
+The method of this section took $0.01$\,s. It is linear algebra, and it works
+over any commutative ring.
+
+Let $R$ be a commutative ring, $\mu\in R[t]$ monic of degree $n\ge1$, and
+$A=R[t]/(\mu)$. Division by a monic polynomial needs no inversion, so every
+element of $A$ has a unique representative of degree less than $n$, and the
+coordinate map $\phi:A\to R^n$ sending $\sum_{i<n}b_it^i$ to
+$(b_0,\dots,b_{n-1})^T$ is an isomorphism of $R$-modules.
+
+\begin{definition}
+For $d\in A$ the \emph{multiplication matrix}\index{multiplication matrix}
+$M_d\in R^{n\times n}$ is the matrix whose column $j$ ($0\le j<n$) is
+$\phi(d\,t^j)$. Its determinant is the \emph{norm}\index{norm!of an element}
+$\Norm_{A/R}(d)$.
+\end{definition}
+
+By linearity $\phi(db)=M_d\,\phi(b)$ for every $b\in A$, so $M_{de}=M_dM_e$ and
+$M_1$ is the identity. When $R=k$ is a field and $\mu$ is irreducible, $M_d$ is
+the matrix of the $k$-linear map $b\mapsto db$ of the field $K=k[t]/(\mu)$, and
+Proposition~\ref{ch3:prop:detres} below shows that its determinant is the norm
+of Definition~\ref{ch3:def:norm}.
+
+Recall that the \emph{adjugate}\index{adjugate} $\operatorname{adj}(M)$ of a
+square matrix $M$ is the transpose of its matrix of cofactors, so that its
+entry $(i,j)$ is $(-1)^{i+j}$ times the minor of $M$ obtained by deleting row~$j$
+and column~$i$. Its entries are polynomials in the entries of $M$ with integer
+coefficients, and $M\operatorname{adj}(M)=\operatorname{adj}(M)M=\det(M)I$ over
+any commutative ring.
+
+\begin{lemma}[Lemma A]
+\label{ch3:lem:A}
+Let $d\in R[t]$, let $c=\operatorname{adj}(M_d)\,e_1$ be the first column of the
+adjugate of $M_d$, and let $c(t)=\sum_{i=1}^nc_it^{i-1}$. Then
+\[
+d\,c(t)\equiv\det(M_d)\pmod{\mu}.
+\]
+\end{lemma}
+
+\begin{proof}
+$\phi(d\,c)=M_d\,c=M_d\operatorname{adj}(M_d)\,e_1=\det(M_d)\,e_1$, and
+$\det(M_d)\,e_1$ is the coordinate vector of the constant $\det(M_d)$. Since
+$\phi$ is injective, $dc=\det(M_d)$ in $A$.
+\end{proof}
+
+The first column of the adjugate consists of the cofactors $C_{11},C_{12},\dots,
+C_{1n}$ of the first \emph{row} of $M_d$, so computing $c$ costs $n$ determinants
+of order $n-1$, or one fraction-free elimination
+(Section~\ref{ch3:rowreduce}).
+
+\begin{corollary}
+\label{ch3:cor:unit}
+$d$ is a unit of $A$ if and only if $\det(M_d)$ is a unit of $R$, and then
+$d^{-1}=c(t)/\det(M_d)$.
+\end{corollary}
+
+\begin{proof}
+If $\det(M_d)$ is a unit, Lemma~A gives the inverse. If $de=1$ in $A$, then
+$M_dM_e=M_1=I$, so $\det(M_d)\det(M_e)=1$.
+\end{proof}
+
+\begin{corollary}
+\label{ch3:cor:fieldinverse}
+Let $k$ be a field and $\mu\in k[t]$ monic. If $\mu$ is irreducible, every
+$d\not\equiv0\pmod\mu$ has $\det(M_d)\ne0$ and $d^{-1}=c(t)/\det(M_d)$. In
+general $\det(M_d)=0$ if and only if $d$ is a zero divisor modulo~$\mu$.
+\end{corollary}
+
+\begin{proof}
+Over a field, $M_d$ is singular exactly when $b\mapsto db$ has a nonzero kernel,
+that is, when $d$ is a zero divisor. When $\mu$ is irreducible, $A$ is a field
+and has no zero divisors.
+\end{proof}
+
+\begin{proposition}
+\label{ch3:prop:detres}
+Let $\mu$ be monic and $d\in R[t]$. Then $\det(M_d)=\resultant_t(\mu,d)$. In
+particular, when $R=k$ is a field and $\mu$ is the minimal polynomial of
+$\theta$, $\det(M_d)=\Norm_{k(\theta)/k}\bigl(d(\theta)\bigr)$.
+\end{proposition}
+
+\begin{proof}
+Write $\mu=t^n+\sum_{i<n}\mu_it^i$ and $d=\sum_{i\le m}d_it^i$. Both sides
+are polynomials with integer coefficients in $\mu_0,\dots,\mu_{n-1}$ and
+$d_0,\dots,d_m$ (for $\det M_d$ because
+reduction by a monic $\mu$ only multiplies and adds), so it suffices to prove the
+identity when these coefficients are independent indeterminates over $\Z$, and
+there it suffices to prove it in an algebraic closure $\Omega$ of
+$\Q(\mu_0,\dots,d_m)$. In that case $\mu$ has $n$ distinct roots
+$\tau_1,\dots,\tau_n$ in $\Omega$, its discriminant being a nonzero polynomial.
+By the Chinese remainder theorem the evaluation map
+$\Omega[t]/(\mu)\to\Omega^n$, $b\mapsto(b(\tau_1),\dots,b(\tau_n))$, is an
+isomorphism of $\Omega$-algebras, and under it multiplication by $d$ becomes the
+diagonal matrix with entries $d(\tau_j)$. So $M_d$ is similar to that diagonal
+matrix and $\det(M_d)=\prod_jd(\tau_j)=\resultant_t(\mu,d)$, by the product
+formula for a monic $\mu$ (SI~I, \S1.4). The second statement
+follows from Definition~\ref{ch3:def:norm}.
+\end{proof}
+
+The point of Lemma~A over $k=\Q(p_1,\dots,p_r)$ is where the divisions happen.
+After the common denominator of $\mu$ and $d$ has been cleared, the entries of
+$M_d$ are polynomials in the $p_i$. The entries of $c$ and $\det(M_d)$ are then
+polynomials too, and the only division is the final one by $\det(M_d)$. The
+extended Euclidean algorithm instead divides at every step, and each division in
+$\Q(p_1,\dots,p_r)$ costs a gcd of multivariate polynomials. The number of
+cofactors grows with $n$, so the Trager engine uses the adjugate for
+$n\le8$ and the Euclidean algorithm above that.
+
+\begin{example}
+\label{ch3:ex:adjugate}
+Let $k=\Q(a)$, $\mu=t^3-a$ and $d=1+t$. The columns of $M_d$ are the coordinates
+of $d=1+t$, $dt=t+t^2$ and $dt^2=t^2+t^3\equiv a+t^2$:
+\[
+M_d=\begin{pmatrix}1&0&a\\1&1&0\\0&1&1\end{pmatrix},\qquad
+\det(M_d)=1+a,\qquad c=(1,-1,1)^T.
+\]
+So $(1+t)(1-t+t^2)=1+t^3\equiv1+a$, and $1/(1+t)=(1-t+t^2)/(1+a)$. The
+determinant is $\resultant_t(t^3-a,1+t)$, in accordance with
+Proposition~\ref{ch3:prop:detres}, and the Trager engine's routine returns
+the pair $(c(t),\det M_d)$:
+\mtranscript{ch03/adjugate}
+The inverse exists for every $a\ne-1$. At $a=-1$ the polynomial $t^3+1$ has the
+factor $t+1$, and $d$ is a zero divisor, in accordance with
+Corollary~\ref{ch3:cor:fieldinverse}.
+\end{example}
+
+\paragraph{Denominators in the base field.}
+Lemma~A over the ring $R=k[x]$ explains a representation used throughout the
+Trager engine: a rational function over $K=k(\theta)$ is kept with its
+denominator in $k[x]$, never in $K[x]$.
+
+\begin{corollary}
+\label{ch3:cor:basedenominator}
+Let $\mu\in k[t]$ be monic and irreducible, $K=k[t]/(\mu)$, and
+$b\in K[x]$ nonzero, written as $b(x,t)\in k[x][t]$ of degree less than $n$ in
+$t$. Then there is $c\in k[x][t]$ with
+\[
+b\,c\equiv\Norm(b)=\resultant_t\bigl(\mu(t),b(x,t)\bigr)\pmod{\mu},
+\]
+and $\Norm(b)\ne0$. Hence every element of $K(x)$ can be written $a/D$ with
+$a\in K[x]$ and $D\in k[x]$.
+\end{corollary}
+
+\begin{proof}
+Apply Lemma~A and Proposition~\ref{ch3:prop:detres} over $R=k[x]$. For
+$\Norm(b)\ne0$: $\mu$ remains irreducible over $k(x)$, because $k$ is
+algebraically closed in $k(x)$ and so the monic factors of $\mu$ over $k(x)$,
+whose coefficients are algebraic over $k$, lie in $k[t]$; so
+$k(x)[t]/(\mu)$ is a field containing $b\ne0$, and Corollary~\ref{ch3:cor:unit}
+over $R=k(x)$ shows that $\det(M_b)$ is a unit of $k(x)$. Finally
+$a/b=ac/\Norm(b)$.
+\end{proof}
+
+Keeping the denominator in $k[x]$ keeps the zero test of a rational function
+exact and cheap: $a/D$ is zero exactly when the reduced representatives of the
+coefficients of $a$ all vanish.
+
+% ===========================================================================
+\section{Polynomial Matrices}
+\label{ch3:polymat}
+
+Let $K$ be a field. Since $K[x]$ is a Euclidean domain, every submodule of
+$K[x]^m$ is free of rank at most $m$, and we describe such a module by a matrix
+whose rows generate it. Chapter~5 represents an integral basis, and every
+fractional ideal of Chapters~4 and~9, as such a module (divided by a common denominator in
+$K[x]$), and asks two kinds of question about it. Is a given vector in the
+module, and is the module equal to another one? That needs a canonical
+basis, the Hermite form. Which elements of the module have no pole at infinity?
+That needs a basis whose degrees are as small as possible and behave
+predictably under linear combination, a weak Popov form. In this section a
+\emph{lattice}\index{lattice!over $K[x]$} is a submodule $L$ of $K[x]^m$ of rank $m$.
+Row operations by an invertible matrix over $K[x]$, a \emph{unimodular}
+matrix\index{unimodular matrix} (one whose determinant is a nonzero constant), do
+not change the module generated by the rows.
+
+\subsection{The Hermite Normal Form}
+\label{sec:3.hnf}
+
+\begin{definition}
+\index{Hermite normal form}
+A matrix $H\in K[x]^{m\times m}$ is in \emph{Hermite normal form} if it is upper
+triangular, each diagonal entry $H_{jj}$ is monic, and each entry above the
+diagonal satisfies $\deg H_{ij}<\deg H_{jj}$ ($i<j$). A Hermite normal form
+of a lattice $L$ is a matrix in Hermite normal form whose rows form a basis of~$L$.
+\end{definition}
+
+\begin{theorem}
+\label{ch3:thm:hnf}
+Every lattice $L\subseteq K[x]^m$ has exactly one Hermite normal form $H$, and
+$\prod_jH_{jj}$ is the monic generator of the ideal generated by the
+determinants of the bases of~$L$.
+\end{theorem}
+
+\begin{proof}
+Existence is the algorithm below. For uniqueness, let $L_j$ be the set of
+elements of $L$ whose first $j-1$ coordinates are zero, and $I_j$ the ideal of
+$K[x]$ formed by their $j$-th coordinates. If $H$ is a Hermite normal form of
+$L$, an element of $L_j$ is a combination $\sum_iq_iH_i$ of its rows in which
+$q_1=\dots=q_{j-1}=0$, by triangularity, so its $j$-th coordinate is
+$q_jH_{jj}$. Hence $I_j=(H_{jj})$, and the monic $H_{jj}$ are determined by $L$.
+Now let $H'$ be a second Hermite normal form and suppose that row $i$ of $H$ and
+row $i$ of $H'$ differ. Their difference $v$ lies in $L$ and has zero
+coordinates $1,\dots,i$, the diagonal entries being equal. Let $j>i$ be its
+first nonzero coordinate. Then $v\in L_j$, so $H_{jj}$ divides $v_j=H'_{ij}-H_{ij}$,
+which has degree less than $\deg H_{jj}$. So $v_j=0$, a contradiction. Finally two
+bases differ by a unimodular matrix, so their determinants differ by a nonzero
+constant, and $\det H=\prod_jH_{jj}$ is monic.
+\end{proof}
+
+The algorithm triangularises column by column. For a pivot $a$ and an entry $b$
+below it, let $g=\gcd(a,b)=sa+tb$ (extended Euclidean algorithm). Replacing the
+pair of rows $(r_1,r_2)$ by $(s\,r_1+t\,r_2,\;(a/g)\,r_2-(b/g)\,r_1)$ is a row
+operation of determinant $s\,a/g+t\,b/g=1$; it puts $g$ in the pivot position
+and $0$ below it.
+
+\label{alg:HermiteForm}%
+\begin{sialgorithm}{HermiteForm}{M}{Given $M\in K[x]^{r\times m}$ whose rows
+generate a lattice of rank $m$, return its Hermite normal form.}
+\kw{for} $j\gets1$ \kw{to} $m$ \kw{do}\\
+\>move to row $j$ the row $i\ge j$ with $M_{ij}\ne0$ of least degree\\
+\>\kw{for} $i\gets j+1$ \kw{to} $r$ \kw{such that} $M_{ij}\ne0$ \kw{do}\\
+\>\>$(g,s,t)\gets$ \call{ExtendedEuclidean}{M_{jj},M_{ij}}\quad(* $sM_{jj}+tM_{ij}=g$ *)\\
+\>\>$(M_j,M_i)\gets\bigl(s\,M_j+t\,M_i,\;(M_{jj}/g)\,M_i-(M_{ij}/g)\,M_j\bigr)$\\
+\>$M_j\gets M_j/\lc(M_{jj})$\\
+\>\kw{for} $i\gets1$ \kw{to} $j-1$ \kw{do}\\
+\>\>$M_i\gets M_i-\operatorname{quo}(M_{ij},M_{jj})\,M_j$\\
+\kw{return} the first $m$ rows of $M$
+\end{sialgorithm}
+
+The reductions above the pivot of column $j$ survive the later steps, since
+those combine rows $j'>j$, whose first $j'-1$ entries are zero. The rows beyond
+the $m$-th end as zero rows, the lattice having rank $m$.
+
+The entries of the intermediate matrices can have much larger degree than
+either the input or the output. The cure is to work modulo the determinant.
+
+\begin{lemma}
+\label{ch3:lem:hnfmod}
+If $L\subseteq K[x]^m$ is a lattice whose determinant divides $D\in K[x]$,
+then $D\,K[x]^m\subseteq L$.
+\end{lemma}
+
+\begin{proof}
+Let $B$ be a basis matrix of $L$. Then $\operatorname{adj}(B)B=\det(B)I$, and
+$\operatorname{adj}(B)$ has polynomial entries, so each $\det(B)e_k$ is a
+$K[x]$-combination of the rows of $B$. Multiply by $D/\det(B)$.
+\end{proof}
+
+So $L=L+D\,K[x]^m$: one may adjoin the rows $De_1,\dots,De_m$ to the generators
+and, after every row operation, replace an entry to the right of the pivot
+column by its remainder modulo $D$ (which subtracts a multiple of some $De_k$).
+The degrees then stay below $\deg D$ throughout. The bookkeeping that keeps
+the pivots exact is due to Domich, Kannan and Trotter over $\Z$
+\cite{domich1987}; Mulders and Storjohann compare it with other methods over
+$K[x]$ \cite[\S5]{mulders2003}. Mathilda's \mcode{hnfModDet} adjoins the rows
+$De_k$, reduces modulo $D$ as it goes, and reduces above the pivots at the end.
+Chapter~9 multiplies ideals in exactly this way, taking $D$ to be the product of
+the two determinants.
+
+\subsection{Row Degrees and the Weak Popov Form}
+\label{sec:3.popov}
+
+Let $\delta=(\delta_1,\dots,\delta_m)\in\Z^m$ be a \emph{shift}\index{shift}. For
+a nonzero row $v=(v_1,\dots,v_m)\in K[x]^m$, the \emph{key} of its $j$-th entry is
+$\deg v_j+\delta_j$ ($-\infty$ when $v_j=0$), and the \emph{row degree} of $v$
+is the largest key, $\operatorname{rdeg}_\delta(v)=\max_j(\deg v_j+\delta_j)$.
+The \emph{pivot} of $v$ is the first index $j$ at which the largest key is
+attained. The \emph{leading vector}\index{leading vector} $\operatorname{lv}(v)\in K^m$
+has as its $j$-th entry the coefficient of $x^{\operatorname{rdeg}(v)-\delta_j}$
+in $v_j$; it is nonzero at the pivot and zero to the left of it.
+\index{row degree}\index{pivot!of a polynomial row}
+
+\begin{definition}
+\index{weak Popov form}\index{row reduced}
+A matrix over $K[x]$ with nonzero rows is \emph{row reduced} (for $\delta$) if
+the leading vectors of its rows are linearly independent over $K$, and in
+\emph{weak Popov form} if the pivots of its rows are pairwise distinct.
+\end{definition}
+
+Mulders and Storjohann \cite{mulders2003} define the pivot as the \emph{last}
+index of largest key. The two conventions give different forms with the same
+properties. We use the first index because Mathilda's kernel does.
+
+\begin{proposition}
+\label{ch3:prop:wpopovreduced}
+A matrix in weak Popov form is row reduced. If it is square, of size $n$, then
+$\deg\det M=\sum_i\operatorname{rdeg}_\delta(M_i)-\sum_j\delta_j$.
+\end{proposition}
+
+\begin{proof}
+Order the rows by increasing pivot. The leading vector of each row is zero to the
+left of its pivot and nonzero at it, so the matrix of leading vectors is in row
+echelon form with nonzero pivots, and has full rank. For the determinant, let
+$d_i=\operatorname{rdeg}(M_i)$ and consider the matrix of Laurent polynomials
+$M\,\mathrm{diag}(x^{\delta_j})$. Its entry $(i,j)$ has degree at most $d_i$,
+with coefficient of $x^{d_i}$ equal to $\operatorname{lv}(M_i)_j$. Its
+determinant is therefore $\det(\operatorname{lv})\,x^{\sum d_i}$ plus terms of
+lower degree, and $\det(\operatorname{lv})\ne0$.
+\end{proof}
+
+The next theorem is the reason to compute a row reduced basis.
+
+\begin{theorem}[predictable degree property]
+\label{ch3:thm:pdp}
+\index{predictable degree property}
+Let $r_1,\dots,r_n\in K[x]^m$ be rows with linearly independent leading vectors,
+and $p_1,\dots,p_n\in K[x]$ not all zero. Then
+\[
+\operatorname{rdeg}_\delta\Bigl(\sum_ip_ir_i\Bigr)=\max_{p_i\ne0}
+\bigl(\deg p_i+\operatorname{rdeg}_\delta(r_i)\bigr).
+\]
+\end{theorem}
+
+\begin{proof}
+Let $d$ be the right-hand side and $I$ the set of indices at which it is attained.
+In the $j$-th entry of $v=\sum_ip_ir_i$ no term has degree above $d-\delta_j$,
+and the coefficient of $x^{d-\delta_j}$ is
+$\sum_{i\in I}\lc(p_i)\operatorname{lv}(r_i)_j$, the other terms having lower
+degree. The vector $\sum_{i\in I}\lc(p_i)\operatorname{lv}(r_i)$ is a nonzero
+combination of independent vectors, so it is nonzero, and
+$\operatorname{rdeg}(v)=d$.
+\end{proof}
+
+\begin{corollary}
+\label{ch3:cor:rdeginvariant}
+All row reduced bases of a lattice $L$ have the same multiset of row degrees.
+\end{corollary}
+
+\begin{proof}
+Let $r_1,\dots,r_m$ be a row reduced basis with row degrees $d_1,\dots,d_m$. By
+Theorem~\ref{ch3:thm:pdp}, an element $\sum p_ir_i$ of $L$ has row degree at most
+$e$ if and only if $\deg p_i\le e-d_i$ for all $i$. So the $K$-space
+$L_{\le e}=\{v\in L:\operatorname{rdeg}_\delta(v)\le e\}$ has dimension
+$\sum_i\max(0,e-d_i+1)$, and $\dim L_{\le e}-\dim L_{\le e-1}$ is the number of
+$i$ with $d_i\le e$. The left side depends only on $L$, and these numbers for all
+$e$ determine the multiset $\{d_i\}$.
+\end{proof}
+
+The space $L_{\le e}$ is what the later chapters need. In Chapter~5 a vector of
+coordinates on an integral basis $w_1,\dots,w_m$ is given the shift
+$\delta_j$ of the local basis $x^{-\delta_j}w_j$ at infinity. Then the order at
+infinity of the element is the negative of its row degree, plus the degree of its
+denominator. A basis is \emph{normal at infinity} in Trager's sense exactly when
+it is row reduced for that shift, and Theorem~\ref{ch3:thm:pdp} then says that a
+combination $\sum p_iw_i$ has no pole at infinity if and only if no term
+$p_iw_i$ has one. In Chapter~9 the same count gives the dimension of a
+Riemann--Roch space, and decides whether a divisor is principal.
+
+A weak Popov form is reached by the simplest possible operation.
+
+\label{alg:WeakPopov}%
+\begin{sialgorithm}{WeakPopov}{M,\delta}{Given $M\in K[x]^{r\times m}$ with
+linearly independent rows and a shift $\delta$, return a matrix in weak Popov
+form for $\delta$ whose rows generate the same module.}
+\kw{while} two rows of $M$ have the same pivot \kw{do}\\
+\>$(i,j)\gets$ the first such pair, $i<j$, in lexicographic order\\
+\>\kw{if} $\operatorname{rdeg}(M_i)\ge\operatorname{rdeg}(M_j)$ \kw{then} $(u,v)\gets(i,j)$ \kw{else} $(u,v)\gets(j,i)$\\
+\>$q\gets$ the pivot of $M_u$ and $M_v$\\
+\>$e\gets\operatorname{rdeg}(M_u)-\operatorname{rdeg}(M_v)$\\
+\>$M_u\gets M_u-\bigl(\operatorname{lv}(M_u)_q/\operatorname{lv}(M_v)_q\bigr)\,x^e\,M_v$\\
+\kw{return} $M$
+\end{sialgorithm}
+
+Each step is a unimodular row operation, a \emph{simple transformation} in the
+terminology of \cite{mulders2003}. It cancels the leading term of $M_u$ at its
+pivot $q$. The new row has no key above $\operatorname{rdeg}(M_u)$, and its keys
+at $q$ and to the left of $q$ are smaller than that. So either its row degree has
+dropped, or its row degree is unchanged and its pivot has moved strictly to the
+right. A row degree is never smaller than $\min_j\delta_j$, and no row becomes
+zero because the rows stay independent. So the loop terminates
+(Exercise~3.9 bounds the number of steps). The form is not unique, but
+following one fixed sequence of steps, as here, makes the result a function of
+the input. That matters when the result is reconstructed from its images modulo
+several primes, as Mathilda's certified multi-modular kernel does over $\Q$ and
+number fields: there the images must be the images of one and the same
+computation.
+
+\begin{example}
+\label{ch3:ex:popov}
+\index{weak Popov form!example}
+Let $K=\Q$, $\delta=(0,0,0)$, and let the lattice $L$ be generated by the rows of
+the Hermite normal form
+\[
+H=\begin{pmatrix}1&0&x^2+x\\0&1&x^2+2\\0&0&x^3-2\end{pmatrix},
+\qquad\det H=x^3-2.
+\]
+Its rows have row degrees $2,2,3$, and all three pivots are in column~3. The
+algorithm \call{WeakPopov}{H,\delta} takes four steps.
+\begin{enumerate}
+\item Rows 1 and 2 have equal degree. $r_1\gets r_1-r_2=(1,-1,x-2)$, of degree
+$1$ and still with pivot $3$.
+\item Rows 1 and 2: $r_2$ has the larger degree, and
+$r_2\gets r_2-x\,r_1=(-x,\,x+1,\,2x+2)$, of degree $1$ with pivot $1$.
+\item Rows 1 and 3: $r_3\gets r_3-x^2r_1=(-x^2,\,x^2,\,2x^2-2)$, of degree $2$
+with pivot $1$.
+\item Rows 2 and 3 now share pivot $1$: $r_3\gets r_3-x\,r_2=(0,\,-x,\,-2x-2)$,
+of degree $1$ with pivot $2$.
+\end{enumerate}
+The pivots are now $3,1,2$. The row degrees $1,1,1$ add up to
+$3=\deg\det H$, as Proposition~\ref{ch3:prop:wpopovreduced} requires, and the
+matrix of leading vectors,
+\[
+\begin{pmatrix}0&0&1\\-1&1&2\\0&-1&-2\end{pmatrix},
+\]
+has determinant~$1$. By Theorem~\ref{ch3:thm:pdp} the elements of $L$ with all
+entries of degree at most $1$ are exactly the constant combinations of these three
+rows. The Hermite basis hides this, since all of its rows have degree at least~$2$.
+
+Two of Mathilda's kernels run the same reduction. The FLINT kernel is
+\mcode{FLINT`PolynomialWeakPopovForm}; the Trager engine's
+\mcode{normalizeAtInfinity} also returns the orders $-\operatorname{rdeg}$ of
+the rows at infinity:
+\mtranscript{ch03/popov}
+The second half of the session starts from a matrix $M$ that is already in weak
+Popov form, with row degrees $2,2,3$ and pivots $1,2,3$. Its Hermite form has
+entries of degree $6$ and $7$, and \mcode{hnfModDet}, working modulo
+$\det M$, returns the same matrix, as uniqueness requires. Reducing that
+Hermite form again gives a weak Popov form different from $M$, with row
+degrees $2,3,2$: the same multiset, in accordance with
+Corollary~\ref{ch3:cor:rdeginvariant}.
+\end{example}
+
+The Popov form adds two normalisations to the weak Popov form, monic pivots and
+pivot entries of strictly largest degree in their column, and is then unique
+(Exercise~3.8). Neither the Trager engine nor this book needs it. Asymptotically
+faster algorithms for all these forms reduce to polynomial matrix multiplication
+\todo{cite Giorgi--Jeannerod--Villard (2003), Neiger (2016) and Labahn--Neiger--Zhou
+(2017); only their abstracts have been read}. For the matrices of this book, of dimension at most about
+ten, the simple transformations are faster.
+
+% ===========================================================================
+\section{Row Reduction over \texorpdfstring{$\Q$}{Q}(parameters)}
+\label{ch3:rowreduce}
+
+Let $k=\Q(p_1,\dots,p_r)$, and let $K$ be $k$ or $k[t]/(\mu)$. Over such a field
+an arithmetic operation is exact but its cost depends on the size of the
+rational functions involved, and a division costs a gcd of multivariate
+polynomials. The general-curve engine (Sections~5.5 and~8.3) spends most of its time over
+such fields solving linear systems and computing residue resultants. This
+section gives the two facts that keep that cost down: a canonical form for the
+linear algebra, so that any elimination order may be used, and a factorisation
+of the resultant.
+
+\begin{definition}
+\index{reduced row echelon form}
+A matrix $E\in K^{r\times m}$ is in \emph{reduced row echelon form} if its
+nonzero rows come first; the first nonzero entry of each nonzero row (its
+\emph{pivot}) is $1$ and lies strictly to the right of the pivot of the row above;
+and each pivot column is zero apart from its pivot.
+\end{definition}
+
+\begin{theorem}
+\label{ch3:thm:rref}
+Every matrix $A\in K^{r\times m}$ is row equivalent to exactly one matrix in
+reduced row echelon form.
+\end{theorem}
+
+\begin{proof}
+Gaussian elimination gives existence. For uniqueness let $E$ and $E'$ be in
+reduced row echelon form with the same row space $V$. If
+$v=\sum_ic_iE_i\in V$ is nonzero, its first nonzero entry is in the pivot
+column of the first $E_i$ with $c_i\ne0$, because the other rows vanish there.
+So the pivot columns of $E$ are the positions of first nonzero entries of
+elements of $V$, and $E'$ has the same pivot columns. Now $E_i-E'_i\in V$ is zero
+in every pivot column, and a nonzero element of $V$ has its first nonzero entry
+in a pivot column. So $E_i=E'_i$.
+\end{proof}
+
+Two consequences matter. First, a routine that returns only the reduced form,
+with no transformation matrix, may compute it by any method: LU decomposition,
+fraction-free elimination, or images modulo primes and evaluation points. All
+give the same output, and so the package's reference routine and a faster kernel
+can be compared exactly. Second, the reduced form over $\Q(a)$ specialises
+correctly where it should, in the following sense.
+
+\begin{proposition}
+\label{ch3:prop:rrefspecial}
+Let $A$ be a matrix over $\Q[a]$ of rank $\rho$ over $\Q(a)$, and $E$ its reduced
+row echelon form over $\Q(a)$. Let $a_0\in\Q$ be such that no entry of $E$ has a
+pole at $a_0$ and $A(a_0)$ still has rank $\rho$. Then $E(a_0)$ is the reduced
+row echelon form of $A(a_0)$.
+\end{proposition}
+
+\begin{proof}
+Every vector $v$ of the row space of $E$ equals $\sum_iv_{q_i}E_i$, where the
+$q_i$ are the pivot columns. Applied to the rows of $A$, this gives $A=VE$, where
+$V$ is the submatrix of $A$ formed by the pivot columns and has polynomial
+entries. Hence $A(a_0)=V(a_0)E(a_0)$, so the row space of $A(a_0)$ lies in that
+of $E(a_0)$. Both have dimension $\rho$, since $E(a_0)$ keeps its $\rho$ pivots.
+So they are equal, $E(a_0)$ is in reduced row echelon form, and
+Theorem~\ref{ch3:thm:rref} applies.
+\end{proof}
+
+Both hypotheses are needed. In the session below, the reduced form over $\Q(a)$
+of a $3\times4$ matrix has denominators $a+2$. At $a=1$ there is no pole but
+the rank drops from $3$ to $1$, and the specialised form is wrong. At $a=-2$
+there is a pole, and the reduced form of $A(-2)$ has its third pivot in column~$4$
+rather than~$3$ (input~8). Chapter~14 studies the finite set of such special values for the
+integrals of parametric integrands.
+
+\paragraph{Fraction-free elimination.}
+\index{fraction-free elimination}
+Over $K=\Q(p_1,\dots,p_r)$, Gaussian elimination with division at every step
+spends its time in gcds of multivariate polynomials. Fraction-free elimination
+defers the divisions. Let $A=(a_{ij})$ be a matrix over an integral domain $D$,
+put $a^{(0)}_{ij}=a_{ij}$ and $a^{(-1)}_{00}=1$, and for $k\ge1$
+\[
+a^{(k)}_{ij}=\frac{a^{(k-1)}_{kk}a^{(k-1)}_{ij}-a^{(k-1)}_{ik}a^{(k-1)}_{kj}}
+{a^{(k-2)}_{k-1,k-1}}\qquad(i,j>k).
+\]
+By Sylvester's determinant identity, $a^{(k)}_{ij}$ is the determinant of the
+submatrix of $A$ on rows $1,\dots,k,i$ and columns $1,\dots,k,j$. So every
+division is exact, and every intermediate entry is a minor of $A$, of controlled
+size \cite{bareiss1968}. A zero pivot is handled by a row exchange. Mathilda's
+\mcode{FieldRowReduce} kernel computes the reduced row echelon form over $\Q$,
+$\GF{p}$, $\Q(\theta)$ and $\Q(p_1,\dots,p_r)[t]/(\mu)$ through FLINT's
+fraction-free routine. On the twelve eliminations of one general-curve
+integrand over $\Q(a,b,c)[t]/(q)$, LU elimination took $13.2$\,s and the
+fraction-free routine $1.5$\,s, with identical output, as
+Theorem~\ref{ch3:thm:rref} guarantees.
+
+\paragraph{Resultants factor by factor.}
+The residues of an integrand are the roots of a resultant
+(Theorem~\ref{thm:2.1.rt} for rational functions; Proposition~\ref{prop:2.3.radical}
+and Chapter~8 for algebraic ones). Over $\Q(p_1,\dots,p_r)$ the
+resultant of two polynomials of moderate degree can be very expensive. When one
+argument is known in factored form, the following identity lets us take it
+factor by factor.
+
+\begin{lemma}[Lemma F]
+\label{ch3:lem:F}
+Let $D$ be an integral domain, $A\in D[x]$ nonzero of degree $\alpha$ in $x$,
+and $B=c\,B_1\cdots B_s\ne0$ with $c\in D$ and $B_i\in D[x]$. Then
+\[
+\resultant_x(A,B)=c^{\alpha}\prod_{i=1}^s\resultant_x(A,B_i).
+\]
+In particular, let $k$ be a field, $D=k[Z]$ and $c\in k^*$, and suppose that the
+resultant $S=\resultant_x(A,B)$ is nonzero. Then the squarefree part of $S$ is
+the lcm of the squarefree parts of the $S_i=\resultant_x(A,B_i)$.
+\end{lemma}
+
+\begin{proof}
+Over an algebraic closure of the fraction field of $D$, the product formula
+$\resultant_x(A,B)=\lc(A)^{\deg B}\prod_{A(\xi)=0}B(\xi)$
+(SI~I, \S1.4), the roots $\xi$ counted with multiplicity, is
+multiplicative in $B$, since $B\ne0$ makes $\deg B=\sum_i\deg B_i$, and gives
+the factor $c^\alpha$ for the constant $c$. For the second statement: $k[Z]$ is
+a unique factorisation domain, the squarefree part of a nonzero polynomial is
+the product of its distinct irreducible factors (up to a constant), and since
+$c^\alpha$ is a unit of $k[Z]$, the irreducible factors of $S$ are those of the
+$S_i$, which are nonzero because $S$ is. (Without $c\in k^*$ the second
+statement fails: $A=x$ and $B=Z(x-1)$, with $c=Z$ and $B_1=x-1$, give
+$S=-Z$ and $S_1=-1$.)
+\end{proof}
+
+In Chapter~8 the residue resultant of an algebraic integrand is the resultant
+$\resultant_x(N,D_n)$, where $N\in k[Z][x]$ is a norm computed from the
+integrand, the denominator $D_n=c\prod_iD_i\in k[x]$, with $c\in k^*$, is
+squarefree with factors known from its factorisation, and only the squarefree
+part of the resultant is wanted. On one integrand over $\Q(a,b,c)$, with
+$\deg_xN=16$ and $D_n$ of degree $5$ with factors of degrees $1$, $1$
+and~$3$, the joint resultant ran for more than $160$\,s. The three resultants and
+their squarefree parts took $0.5$\,s. Two remarks on the statement. The lemma does
+not need the $B_i$ to be irreducible, or $B$ to be squarefree: any factorisation
+will do, and finer ones are cheaper. And the lcm cannot be replaced by the
+product, because two factors can contribute the same root:
+\mtranscript{ch03/rowreduce}
+Here $S_1=S_2=Z-a$, the resultant with $x^2-1$ is $(Z-a)^2$, and its squarefree
+part is $Z-a=\operatorname{lcm}(S_1,S_2)$ (input~7, up to sign).
+
+% ===========================================================================
+\section{Gr\"obner Bases in Brief}
+\label{ch3:groebner}
+
+Resultants eliminate one variable between two polynomials. Several variables
+between several polynomials need Gr\"obner bases. This section states what
+Chapters~13, 14 and~18 use, with the elimination theorem proved. For the theory
+see Cox, Little and O'Shea \cite[Chs.~2--3]{coxlittleoshea2015}; Gr\"obner
+bases and the algorithm that computes them are due to Buchberger
+\cite{buchberger1965,buchberger1998}. SI~I uses them once, in \S2.6, for
+Czichowski's form of the logarithmic part of a rational integral
+(Theorem~\ref{thm:2.1.czichowski}).
+
+Let $k$ be a field and $k[x_1,\dots,x_n]$ the polynomial ring. A
+\emph{monomial}\index{monomial} is a product
+$x^a=x_1^{a_1}\cdots x_n^{a_n}$, $a\in\mathbb{N}^n$.
+
+\begin{definition}
+\index{monomial order}\index{lexicographic order}
+A \emph{monomial order} is a total order $>$ on the monomials such that
+$x^a>x^b$ implies $x^ax^c>x^bx^c$ for every $c$, and every nonempty set of
+monomials has a least element. The \emph{lexicographic order} with
+$x_1>x_2>\dots>x_n$ sets $x^a>x^b$ when the first nonzero entry of $a-b$ is
+positive. For a nonzero $f$ and a fixed order, the \emph{leading term}
+$\operatorname{LT}(f)$ is the term of $f$ with the greatest monomial.
+\end{definition}
+
+Thus $x_1>x_2^{100}$ in the lexicographic order: any monomial containing $x_1$
+exceeds every monomial free of it. That is what makes the order eliminate.
+
+\begin{definition}
+\index{Grobner basis@Gr\"obner basis}
+Let $I$ be an ideal of $k[x_1,\dots,x_n]$ and $>$ a monomial order. A finite set
+$G\subseteq I$ is a \emph{Gr\"obner basis} of $I$ if the leading term of every
+nonzero element of $I$ is divisible by the leading term of some element of $G$.
+It is \emph{reduced} if each element is monic and no term of an element of $G$
+is divisible by the leading term of another element.
+\end{definition}
+
+A Gr\"obner basis generates $I$, and the remainder of a polynomial on division by
+it is independent of the order of the divisors. In particular $f\in I$ if and
+only if that remainder is zero. Every ideal has a unique reduced Gr\"obner basis
+for a given order. Buchberger's criterion decides whether a generating set is a
+Gr\"obner basis: if and only if, for each pair $g,h$, the S-polynomial
+\index{S-polynomial}
+$\operatorname{lcm}(\operatorname{LT}g,\operatorname{LT}h)\bigl(g/\operatorname{LT}g
+-h/\operatorname{LT}h\bigr)$ has remainder zero. Adding the nonzero remainders to
+the set until the criterion holds is Buchberger's algorithm
+\cite[Ch.~2]{coxlittleoshea2015}.
+
+\begin{theorem}[elimination]
+\label{ch3:thm:elimination}
+\index{Grobner basis@Gr\"obner basis!lexicographic}\index{elimination theorem}
+Let $G$ be a Gr\"obner basis of $I\subseteq k[x_1,\dots,x_n]$ for the
+lexicographic order with $x_1>\dots>x_n$. For $0\le l<n$,
+$G_l=G\cap k[x_{l+1},\dots,x_n]$ is a Gr\"obner basis of the
+\emph{elimination ideal} $I_l=I\cap k[x_{l+1},\dots,x_n]$.
+\end{theorem}
+
+\begin{proof}
+$G_l\subseteq I_l$. Let $f\in I_l$ be nonzero. Some $g\in G$ has
+$\operatorname{LT}(g)\mid\operatorname{LT}(f)$, so $\operatorname{LT}(g)$ involves
+none of $x_1,\dots,x_l$. Every other term of $g$ is lexicographically smaller
+than $\operatorname{LT}(g)$, so it involves none of them either, since a monomial
+containing one of $x_1,\dots,x_l$ exceeds every monomial free of them. Hence
+$g\in G_l$, and $G_l$ satisfies the definition for $I_l$.
+\end{proof}
+
+Geometrically, the zeros of $I_l$ over $\overline{k}$ are the Zariski closure of
+the projection of the zeros of $I$ onto the last $n-l$ coordinates
+\cite[Ch.~3]{coxlittleoshea2015}. We need only the algebraic statement.
+
+\begin{example}
+\label{ch3:ex:groebner}
+Two eliminations. First, the field $\Q(\sqrt2,i)$ once more. In the ideal
+$\langle a^2-2,\;b^2+1,\;g-a-b\rangle$ of $\Q[a,b,g]$ with $a>b>g$, the element of
+the basis free of $a$ and $b$ is the minimal polynomial $g^4-2g^2+9$ of
+$\gamma=\sqrt2+i$, and the other two elements are linear in $a$ and in $b$:
+\mtranscript{ch03/groebner}
+They read $a=(5g-g^3)/6$ and $b=(g+g^3)/6$, the formulas of
+Example~\ref{ch3:ex:primitive}. A reduced lex basis of this triangular shape is
+the Gr\"obner counterpart of a primitive element, and exists whenever the last
+variable separates the finitely many zeros of a radical ideal (the shape lemma,
+Exercise~3.11).\index{shape lemma}
+
+Second, a curve. The function $y=\sqrt x+\sqrt[3]x$ is algebraic over $\Q(x)$.
+Eliminating $u=\sqrt x$ and $v=\sqrt[3]x$ from $\langle u^2-x,\;v^3-x,\;
+y-u-v\rangle$ with $u>v>y>x$ gives the curve
+\[
+y^6-3xy^4-2xy^3+3x^2y^2-6x^2y-x^3+x^2=0,
+\]
+of degree $6=2\cdot3$ in $y$, as the primitive element theorem over $\Q(x)$
+predicts. The basis also contains polynomials linear in $v$, and the last of
+those displayed gives $\sqrt[3]x=v=(x-2xy+2y^3)/(x+3y^2)$, an element of
+$\Q(x,y)$. So the two radicals live in the function field of one plane curve, on
+which the algorithms of Part~III run. \B{Eliminate} returns the curve directly.
+Chapter~13 builds on this construction.
+\end{example}
+
+The lexicographic order is the expensive one. Over $\Q$ it is often computed
+by first finding a basis for a degree order and then converting it, and the
+degrees in a lexicographic basis can be large. Over $\Q(p_1,\dots,p_r)$ every
+coefficient is a rational function, and Chapter~14 computes such bases by
+evaluation at integer values of the parameters and interpolation. Chapter~18
+builds the logarithmic part from Gr\"obner bases of the residue ideals $J_q$
+of~\eqref{eq:2.3.J}, as Czichowski does for rational functions.
+
+% ===========================================================================
+\begin{exercises}
+
+\exercise[10]{\chk} In $K=\Q(\gamma)$, $\gamma^4-2\gamma^2+9=0$, express
+$1/(1-\sqrt2+i)$ and $(\sqrt2+i)/(\sqrt2-i)$ as polynomials in $\gamma$ of degree
+at most $3$, using $\sqrt2=(5\gamma-\gamma^3)/6$ and $i=(\gamma+\gamma^3)/6$.
+Check both with \B{ToNumberField} and \B{RootReduce}.
+
+\exercise[15]{\chk} For each prime $p\in\{3,5,13,17\}$ list the reductions of
+$\Q(i)$ modulo $p$ (Lemma~\ref{ch3:lem:reduction}), and give the image of
+$(2+i)/(1-i)$ under each one, or say why it has none. Which of these primes
+admit a reduction into $\GF{p}$, and what is the general rule?
+
+\exercise[15]{\rec\chk} Factor $x^4+1$ over $\Q(i)$ with \call{AlgFactor}{},
+giving the shift $s$, the norm and its factors over $\Q$. Then show, again with
+\call{AlgFactor}{}, that $x^4+1$ is irreducible over $\Q(\sqrt3)$.
+
+\exercise[20]{\Mmark} Show that $x^4+1$ is reducible modulo every prime $p$,
+although it is irreducible over $\Q$. (Hint: one of $-1$, $2$, $-2$ is a square
+modulo~$p$.) What does this say about factoring over $\Q$ by reduction modulo
+a single prime?
+
+\exercise[18]{\Mmark} Let $K=k(\theta)$ have degree $n$ over $k$. Prove that
+the norm of Definition~\ref{ch3:def:norm} is multiplicative, that $\Norm(f)$ is
+monic of degree $n\deg f$ for monic $f\in K[x]$, and that $f$ divides
+$\Norm(f)$ in $K[x]$. Deduce that $\Norm(f)$ is squarefree only if $f$ is, and
+that the norm of $f\in k[x]$ is $f^n$.
+
+\exercise[20]{\rec\Mmark} Let $R$ be a commutative ring and $\mu\in R[t]$ monic.
+Using Corollary~\ref{ch3:cor:unit}, decide whether $1+t$ is a unit in
+$\Z[t]/(t^3-2)$, in $\Z[\tfrac13][t]/(t^3-2)$ and in $\GF{3}[t]/(t^3-2)$, and
+find its inverse where it is one. What is the factorisation of $t^3-2$
+modulo~$3$?
+
+\exercise[20]{\chk} Compute by hand the Hermite normal form over $\Q[x]$ of the
+lattice generated by the rows of
+$\begin{pmatrix}x^2&x+1\\x^3+x&x^2+2\end{pmatrix}$, and a weak Popov form for
+the shift $(0,0)$ by \call{WeakPopov}{}. Check that both have determinant
+$\pm(x^3-x^2+x)$ up to a constant, and compare the row degrees with
+Proposition~\ref{ch3:prop:wpopovreduced}. Check your results with
+\mcode{FLINT`PolynomialHermiteForm} and
+\mcode{FLINT`PolynomialWeakPopovForm}.
+
+\exercise[28]{\Mmark} A square matrix $P$ over $K[x]$ is in \emph{Popov
+form}\index{Popov form} for the shift $\delta$ if it is in weak Popov form, each
+pivot entry is monic, and in each pivot column the pivot entry has degree
+strictly larger than every other entry of that column. Prove that a lattice has
+at most one basis in Popov form for a given shift. (Hint: compare two such bases
+row by row with Theorem~\ref{ch3:thm:pdp}.)
+
+\exercise[22]{\Mmark} Let $M\in K[x]^{n\times m}$ have linearly independent rows
+and entries of degree at most $d$, and take $\delta=0$. Show that
+\call{WeakPopov}{M,0} performs at most $nm(d+1)$ simple transformations. With
+$O(md)$ operations in $K$ per transformation, deduce a bound of
+$O(nm^2d^2)$ operations in $K$.
+
+\exercise[12]{\chk} Use a lexicographic Gr\"obner basis to find the plane curve
+$F(x,y)=0$ satisfied by $y=\sqrt x+\sqrt{x+1}$, and express $\sqrt x$ and
+$\sqrt{x+1}$ as rational functions of $x$ and $y$. Check the curve with
+\B{Eliminate}.
+
+\exercise[25]{\Mmark} (\emph{Shape lemma}.) Let $I\subseteq k[x_1,\dots,x_n]$
+be a radical ideal with finitely many zeros in $\overline{k}^n$, and suppose that
+their last coordinates are pairwise distinct. Prove that the reduced Gr\"obner
+basis of $I$ for the lexicographic order $x_1>\dots>x_n$ is
+$\{x_1-g_1(x_n),\dots,x_{n-1}-g_{n-1}(x_n),\,g_n(x_n)\}$ with
+$\deg g_i<\deg g_n$, and that $g_n$ is squarefree.
+
+\exercise[30]{\HMmark} Let $p$ be a prime, $k=\GF{p}(u,v)$ with $u,v$
+indeterminates, and $L=k(u^{1/p},v^{1/p})$. Prove that $[L:k]=p^2$ and that every
+element of $L$ has degree at most $p$ over $k$, so that $L$ has no primitive
+element. Which step of the proof of Lemma~\ref{ch3:lem:shift} fails? Explain why
+no such example exists over a finite field.
+
+\end{exercises}
+
+
+% ===========================================================================
+\bibnotes
+
+Exact arithmetic in algebraic extensions, with the minimal polynomial as the
+representation, is classical. Trager \cite{trager1976} cites a Stanford report by
+Loos on a constructive approach to algebraic numbers, which we have not seen \todo{find Loos's report on algebraic
+numbers cited by Trager 1976, or the later chapter by Loos in the 1982
+\emph{Computer Algebra} volume}. Cohen's book \cite{cohen1993} is the standard
+reference for algorithms over number fields, including factoring and Hermite
+forms over~$\Z$ \todo{Cohen GTM~138 is not held: verify the sections to cite for
+factoring over number fields and for Hermite normal forms}. The pitfalls of
+Remark~\ref{ch3:rem:pitfalls} are recorded in Mathilda's adversarial reviews of
+the Trager engine (rounds 4 and~5).
+
+The norm method of Section~\ref{ch3:primitive} is Trager's \cite{trager1976},
+whose Theorems 2.1--2.3 and algorithms \texttt{sqfr\_norm}, \texttt{alg\_factor}
+and \texttt{primitive\_element} are the results and algorithms of that section
+in our notation. Trager compares it with van der Waerden's method
+\cite{vanderwaerden1953}, which takes the norm of a bivariate polynomial and
+then factors it; Trager's method needs only a univariate norm of degree $nd$.
+Trager's proof of the shift lemma states only finiteness; the explicit count of
+Lemma~\ref{ch3:lem:shift} follows from it. Polynomial-time algorithms for factoring over number
+fields came later, from lattice reduction \todo{cite Lenstra (1983) and Landau
+(1985) on polynomial-time factoring over number fields; neither is held}.
+
+Lemma~A and Lemma~F were proved for the Trager engine's arithmetic over
+$\Q(p_1,\dots,p_r)$, where they replaced, respectively, the extended Euclidean
+algorithm and a joint resultant. Both are elementary, and we do not claim that
+they are new. The fraction-free elimination of Section~\ref{ch3:rowreduce} is
+Bareiss's \cite{bareiss1968}.
+
+Hermite normal forms are named after Hermite; for polynomial
+matrices, and for the algorithms that compute both forms, see
+\cite{mulders2003}, whose simple transformations are the steps of
+\call{WeakPopov}{}, and the determinant-modular technique of
+\cite{domich1987}. The Popov form is due to V.\,M.~Popov
+\todo{cite Popov's paper introducing the form; not held}, and row reduced
+matrices and the predictable degree property come from linear systems theory
+\todo{cite Forney (1975) and Kailath's \emph{Linear Systems} (1980) for row
+reduced matrices and the predictable degree property; neither is held}.
+We have used the authors' preprint of Mulders and Storjohann's paper; it is not
+in the source library \todo{acquire Mulders--Storjohann 2003 for the library and
+check the section reference of Section~\ref{ch3:polymat}}. Trager's own
+normalisation at infinity \cite[Ch.~2]{trager1984} is the row reduction of
+Section~\ref{ch3:polymat} in other words.
+
+Gr\"obner bases were introduced in Buchberger's thesis \cite{buchberger1965}; an
+English translation of its journal version, and Buchberger's own introduction to
+the subject, are in \cite{buchberger1998}. Our account of the lexicographic order
+and of elimination follows the standard presentation of Cox, Little and O'Shea
+\cite{coxlittleoshea2015}, which is not in the source library.

@@ -1,0 +1,65 @@
+%% ===========================================================================
+%%  Symbolic Integration II: The Integration of Algebraic Functions
+%%
+%%  Master file.  Build with `make pdf` in si2/ (which regenerates the verified
+%%  Mathilda transcripts first, then runs latexmk).  Every Mathilda session
+%%  printed in this book is produced by the real ./Mathilda binary at build time
+%%  (see si2/CONTEXT.md); no output is typed by hand.
+%% ===========================================================================
+\documentclass[10pt,twoside,openright]{memoir}
+
+% --- page: the trim and type area of SI I (Springer, 155 x 235 mm) ----------
+\setstocksize{235mm}{155mm}
+\settrimmedsize{\stockheight}{\stockwidth}{*}
+\settypeblocksize{190mm}{117mm}{*}
+\setlrmargins{*}{*}{1}
+\setulmargins{*}{*}{1}
+\checkandfixthelayout
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{inconsolata}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+
+\chapterstyle{default}
+\setsecnumdepth{subsection}
+\settocdepth{section}
+\nouppercaseheads
+\pagestyle{ruled}
+
+\makeindex
+\usepackage[backend=biber,style=numeric,sorting=nyt,maxbibnames=99]{biblatex}
+\addbibresource{bib/common.bib}
+\addbibresource{bib/ch01.bib}
+\addbibresource{bib/ch02.bib}
+\addbibresource{bib/ch03.bib}
+
+\usepackage{hyperref}
+\usepackage{../book/mathilda}
+\usepackage{si2}
+\hypersetup{colorlinks=true, linkcolor=mLink, citecolor=mLink, urlcolor=mLink,
+  pdftitle={Symbolic Integration II: The Integration of Algebraic Functions},
+  pdfauthor={Sam Blake}}
+
+% Builtin reference links, if the Mathilda book's table has been generated.
+\IfFileExists{../book/generated/builtinlinks.tex}{\input{../book/generated/builtinlinks.tex}}{}
+
+\begin{document}
+\frontmatter
+\input{frontmatter/titlepage}
+\tableofcontents*
+
+\mainmatter
+\part{Background}
+\include{chapters/ch01}
+\include{chapters/ch02}
+\include{chapters/ch03}
+
+\backmatter
+\printbibliography[heading=bibintoc]
+\printindex
+\end{document}
