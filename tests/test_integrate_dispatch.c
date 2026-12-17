@@ -671,6 +671,39 @@ static void test_pinned_method_stays_in_method(void) {
     assert_eval_eq("Integrate`PinnedMethodQ[]", "False", 0);
 }
 
+/* Issue #191: N of an Integrate the evaluator has settled (left unevaluated:
+ * no closed form, and no numerical value with a symbolic limit) numericalises
+ * its arguments and does not run the integrator again.  Before, it re-ran the
+ * whole cascade on the numericalised integrand -- E^Cos[K] as
+ * 2.718281828459045^Cos[K], which Integrate rationalises into a different and
+ * much harder problem: 69 s, to return the call unchanged. */
+static void test_n_settled_integral_not_reintegrated(void) {
+    /* structural: an UpValue counts the evaluations of the Integrate call;
+     * N adds none (it added one before the fix: {1, 2}) */
+    run_src("Integrate`n191c = 0; "
+            "Integrate`n191g /: Integrate[Integrate`n191g[x_], {x_, a_, b_}] := "
+            "(Integrate`n191c++; Null /; False)");
+    assert_eval_eq("{Integrate`n191c = 0; Integrate[Integrate`n191g[x], {x, 0, t}]; Integrate`n191c, "
+                   "Integrate`n191c = 0; N[Integrate[Integrate`n191g[x], {x, 0, t}]]; Integrate`n191c}",
+                   "{1, 1}", 0);
+    /* the issue's inputs: the same result as before, in a fraction of the time
+     * (0.4-1 s measured; 69 s and 10.7 s before) */
+    assert_eval_eq("MatchQ[TimeConstrained[N[Integrate[E^Cos[K] - 1/2, {K, 0, t}]], 15, $Aborted], "
+                   "HoldPattern[Integrate[-0.5 + b_Real^Cos[K], {K, 0.0, t}]] /; b == N[E]]", "True", 0);
+    assert_eval_eq("MatchQ[TimeConstrained[N[Integrate[Exp[Cos[x]], {x, 0, t}]], 15, $Aborted], "
+                   "HoldPattern[Integrate[b_Real^Cos[x], {x, 0.0, t}]] /; b == N[E]]", "True", 0);
+    /* the numericalised integral still evaluates once its limit is a number */
+    assert_eval_eq("Abs[N[N[Integrate[Exp[Cos[x]], {x, 0, t}]] /. t -> 1] - "
+                   "NIntegrate[Exp[Cos[x]], {x, 0, 1}]] < 10^-8", "True", 0);
+    /* an Integrate the evaluator never tried (held) carries no certificate */
+    assert_eval_eq("ReleaseHold[N[Hold[Integrate[x, {x, 0, t}]]]] === t^2/2", "True", 0);
+    /* the exact-form fail-memo is looked up, never recorded, by the inexact
+     * path: an inexact failure must not decide a later exact call */
+    assert_eval_eq("(Integrate[2.0^x, x]; Integrate[2^x, x]) === 2^x/Log[2]", "True", 0);
+    assert_eval_eq("MatchQ[Quiet[{Integrate[-1/2 + E^Cos[x], x], Integrate[-0.5 + E^Cos[x], x]}], "
+                   "HoldPattern[{Integrate[-1/2 + E^Cos[x], x], Integrate[-0.5 + E^Cos[x], x]}]]", "True", 0);
+}
+
 void test_integrate_dispatch(void) {
     symtab_init();
     core_init();
@@ -701,6 +734,7 @@ void test_integrate_dispatch(void) {
     TEST(test_constant_factor_split);
     TEST(test_crctable_formula493_m_minus_one);
     TEST(test_pinned_method_stays_in_method);
+    TEST(test_n_settled_integral_not_reintegrated);
 
     printf("All Integrate dispatch tests passed!\n");
 }

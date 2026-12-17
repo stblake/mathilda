@@ -1600,6 +1600,24 @@ static Expr* nbc_elliptic(const Expr* e, Expr* const* na, int kind, NumericSpec 
 #endif
 
 static Expr* numericalize_function_uncached(const Expr* e, NumericSpec spec) {
+    /* An Integrate the evaluator has already settled (issue #191).  `e` is a
+     * certified fixed point: the integrator ran on exactly this call and left it
+     * unevaluated -- no closed form, and (n_definite_fallback, below) no
+     * numerical value either, as a limit or a parameter is symbolic.  Its
+     * numericalisation is that same object with numeric arguments, not a new
+     * integration problem: re-running the cascade on N of the integrand asks
+     * the exact question again with the constants spelled as decimals, which
+     * Integrate rationalises into a different and harder problem
+     * (E^Cos[x] -> (325368125/119696244)^Cos[x]: 0.4 s became 70 s) only to
+     * return the call unchanged.  So the arguments are numericalised and the
+     * rebuilt call is stamped final instead of evaluated.  Captured here, before
+     * the argument numericalisation can move the evaluation clock.  An
+     * Integrate that was never evaluated (built in C, or under a hold) carries
+     * no certificate and is evaluated as before. */
+    const bool settled_integral = g_n_held_depth == 0
+        && e->data.function.head && e->data.function.head->type == EXPR_SYMBOL
+        && e->data.function.head->data.symbol.name == SYM_Integrate
+        && eval_node_reusable(e);
     /* An N rule on the head (h /: N[h[x_]] := ...) gives the whole call's value. */
     if (e->data.function.head && e->data.function.head->type == EXPR_SYMBOL) {
         Expr* nv = n_value(e, e->data.function.head->data.symbol.name, spec);
@@ -2010,6 +2028,8 @@ static Expr* numericalize_function_uncached(const Expr* e, NumericSpec spec) {
     Expr* rebuilt = expr_new_function(new_head, new_args, n);
     free(new_args);  /* expr_new_function copies the pointer list. */
     if (g_n_held_depth > 0) return rebuilt;
+    /* the settled Integrate (see settled_integral): final, not re-integrated */
+    if (settled_integral) { eval_mark_fixed_point(rebuilt); return rebuilt; }
 
     /* eval_and_free consumes `rebuilt` and returns a fresh evaluated Expr. */
     return eval_and_free(rebuilt);

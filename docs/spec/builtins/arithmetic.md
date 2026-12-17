@@ -101,6 +101,16 @@ a body that is a numeric function of its iterator variables, is handed to
 numerical routine that does not produce a number leaves `N`'s ordinary
 argument-wise result.
 
+An unevaluated `Integrate` with no numerical value (a symbolic limit or
+parameter) is numericalised argument by argument and is **not integrated
+again**: `N[Integrate[E^Cos[x], {x, 0, t}]]` is
+`Integrate[2.71828^Cos[x], {x, 0., t}]`, in the time of the original call.
+The evaluator has already run the integrator on that exact call. Integrating
+its numericalised form instead would rationalise `2.71828…` into a different,
+harder integrand (69 s, for the same unevaluated result; issue #191). Once the
+limit is a number, `N` gives the value as above. An `Integrate` the evaluator
+never ran (built under `Hold`) is integrated as usual.
+
 **Exact arrays**: machine `N` of a rectangular `List` (any rank) whose
 elements are all `Integer`s, `Rational`s of machine integers, or machine
 `Real`s, with at least one exact element, is written straight into a packed

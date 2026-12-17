@@ -4097,6 +4097,19 @@ static void t_issue189_symbolic_oscillator(void) {
                "{{y[t] -> E^(-I (-k)^(1/4) t) C[1] + E^(I (-k)^(1/4) t) C[2] + C[3]/E^((-k)^(1/4) t) + E^((-k)^(1/4) t) C[4]}}");
 }
 
+/* Issue #191: a decimal first-order IVP whose quadrature is non-elementary.
+ * The decimal equation is solved through its exact form and the answer
+ * numericalised; N of the settled Integrate used to re-run the integrator on
+ * E^Cos[K] spelled 2.718281828459045^Cos[K] (rationalised to a different,
+ * harder integrand) for ~70 s before returning it unchanged.  The answer is
+ * unchanged; the 15 s bounds are loose (1.8-2 s measured, 70 s and 12 s before). */
+static void t_issue191_decimal_nonelementary_ivp(void) {
+    check_true("MatchQ[TimeConstrained[Quiet[DSolve[{y'[t] == Exp[Cos[t]] - 0.5, y[0] == 2}, y[t], t]], "
+               "15, $Aborted], HoldPattern[{{y[t] -> 2.0 + Integrate[-0.5 + E^Cos[K_], {K_, 0.0, t}]}}]]");
+    check_true("MatchQ[TimeConstrained[DSolve[{y'[x] == y[x] (2 + Cos[x] - y[x]), y[0] == 0.5}, y[x], x], "
+               "15, $Aborted], HoldPattern[{{y[x] -> E^(2.0 x + Sin[x])/(2.0 + Integrate[E^(2.0 K_ + Sin[K_]), {K_, 0.0, x}])}}]]");
+}
+
 int main(void) {
     /* The shared alarm(120) in test_utils.h is too short for this suite:
      * 293 tests, ~175 s measured (2026-10-26); the heavy ones are no-crash and
@@ -4442,6 +4455,7 @@ int main(void) {
     TEST(t_decimal_constcoeff_roots);
     TEST(t_decimal_resonance_and_systems);
     TEST(t_issue189_symbolic_oscillator);
+    TEST(t_issue191_decimal_nonelementary_ivp);
 
     printf("\nAll DSolve tests passed.\n");
     return 0;

@@ -6880,6 +6880,21 @@ static Expr* builtin_integrate_body(Expr* res) {
         coerced = common_rationalize_input(f, inexact.min_bits);
         if (!coerced) { rt_transcendental_set_debase(debase_saved); return NULL; }
         effective_f = coerced;
+        /* The fail-memo again, on the EXACT form (issue #191): this path runs
+         * the cascade on `coerced`, so a failure the cascade already recorded
+         * for that exact integrand in this top-level evaluation decides this
+         * call too -- -0.5 + E^Cos[x] after -1/2 + E^Cos[x] (DSolve solves a
+         * decimal equation exactly, then numericalises its answer).  Looked up,
+         * never recorded: the exact call ran with a^u debasing ON, this one runs
+         * with it OFF (above), and debasing is an exact rewrite that only adds
+         * closed forms, so an exact failure implies this one -- while a failure
+         * here says nothing about the exact call. */
+        if (intg_fail_seen(expr_hash(coerced), intg_hx, (int)method)) {
+            rt_transcendental_set_debase(debase_saved);
+            expr_free(coerced);
+            if (method_sub) expr_free(method_sub);
+            return NULL;
+        }
     }
 
     /* Enter the cascade one level deeper.  A sub-integral spawned by an internal
