@@ -1,0 +1,5 @@
+case	family	irreducible	total_s	basis_s	hermite_s	result	leaves
+X9-a-tac-k16	X	True	16.818	16.147	0.649	True	7
+X10-a-tac-k20	X	True	43.340	42.216	1.044	True	7
+X11-a-y8-k4	X	True	13.596	13.232	0.18	True	7
+X12-a-y9-k4	X	True	34.364	33.271	0.809	True	7
