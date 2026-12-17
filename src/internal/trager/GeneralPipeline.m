@@ -1676,8 +1676,9 @@ integrateGeneralCurveConjugates[f_, Fxy_, y_Symbol, x_Symbol, method_String] := 
 generalBaseMemo::usage = "generalBaseMemo holds the general records built during one Trager call (tragerDescent), keyed by the shifted curve and its field: the pieces of an integrand split by its constants (constantSplit) live on one curve and share the record.";
 generalBaseMemo = <||>;
 
-generalBaseStage[f_, Fxy_, y_Symbol, x_Symbol] := Module[
-  {F = baseField[], n, lc, Fm, yh = Unique["yh"], fm, k, a, z = generalZ, Yv = generalYv, g, B, fe, her, r, key},
+generalShiftedModel::usage = "generalShiftedModel[F, f, Fxy, y, x, z, Yv] is the curve and integrand the general engine works on: <|\"g\" -> g, \"fz\" -> fz, \"a\" -> a, \"k\" -> k, \"lc\" -> lc, \"Fm\" -> the monic model in x and lc y|> with the monic model yh = lc(x) y, the shift x = a + 1/z (a = generalShiftPoint) and yh = Yv / z^k, so that g(z, Yv) = z^(n k) Fm(a + 1/z, Yv/z^k) is monic in Yv, and fz = -f(a + 1/z, y) / z^2 (f dx = fz dz) written in z and Yv.";
+generalShiftedModel[F_Association, f_, Fxy_, y_Symbol, x_Symbol, z_Symbol, Yv_Symbol] := Module[
+  {n, lc, Fm, yh = Unique["yh"], fm, k, a, g},
   n = Exponent[Fxy, y];
   If[n < 2, throwInternal["generalCurveDegree"]];
   (* monic in y ([T] Ch 2): yh = lc(x) y, Fm = lc^(n-1) F(x, yh/lc) *)
@@ -1692,6 +1693,20 @@ generalBaseStage[f_, Fxy_, y_Symbol, x_Symbol] := Module[
   (* regular over z = infinity (x = a), where z^(-k j) Yv^j is a local       *)
   (* integral basis                                                         *)
   g = kc[F, Together[z^(n k) (Fm /. {x -> a + 1/z, yh -> Yv/z^k})]];
+  <|"g" -> g, "fz" -> Together[-(fm /. {x -> a + 1/z, yh -> Yv/z^k})/z^2], "a" -> a, "k" -> k, "lc" -> lc,
+    "Fm" -> (Fm /. yh -> y lc)|>];
+
+generalBaseStage[f_, Fxy_, y_Symbol, x_Symbol] := Module[
+  {F = baseField[], lc, k, a, z = generalZ, Yv = generalYv, g, fz, sm, B, fe, her, r, key},
+  sm = generalShiftedModel[F, f, Fxy, y, x, z, Yv];
+  {g, fz, a, k, lc} = sm /@ {"g", "fz", "a", "k", "lc"};
+  tragerLastAlgebraicPart = "Trager";
+  (* Bronstein's lazy Hermite reduction (LazyHermite.m): over Q and Q(params),
+     when the integral is algebraic, the integral basis is never built *)
+  If[tragerAlgebraicPart === "BronsteinLazy" && tragerBaseOverride === None &&
+     MemberQ[{"Q", "Fn"}, F["Type"]] && !fieldExtQ[F],
+    With[{lz = generalLazyStage[F, g, Yv, z, fz]},
+      If[lz =!= None, Return[Join[lz, {a, k, lc, Yv, z}], Module]]]];
   (* the record's variables are the fixed symbols generalZ, generalYv, so
      that the record of one curve is found again (generalBaseMemo) *)
   key = {g, k, F};
@@ -1703,8 +1718,8 @@ generalBaseStage[f_, Fxy_, y_Symbol, x_Symbol] := Module[
     Throw[tragerFail["ConstantField", "general curve not absolutely irreducible (constant field extension, [T] Ch 3)",
       <|"dimL1" -> B["dimL1"]|>], "TragerFail"]];
   (* f(x, y) dx = -f(a + 1/z, y) / z^2 dz *)
-  fe = elementFromExpr[F, B, Together[-(fm /. {x -> a + 1/z, yh -> Yv/z^k})/z^2], Yv];
-  tragerVerbose[1, "general record (CurveGeneral.m: integral basis at the shifted curve)", "monic model" -> Fm, "shift x = a + 1/z" -> a,
+  fe = elementFromExpr[F, B, fz, Yv];
+  tragerVerbose[1, "general record (CurveGeneral.m: integral basis at the shifted curve)", "monic model" -> sm["Fm"], "shift x = a + 1/z" -> a,
     "k (yh = Yv z^(-k))" -> k, "g(z, Yv)" -> g, "genus" -> B["genus"], "delta" -> B["delta"], "E" -> B["E"],
     If[tragerVerboseQ[2], Sequence @@ {"W (basis)" -> B["W"], "Md" -> B["Md"]}, Sequence @@ {}]];
   her = hermiteReduce[B, fe];
@@ -1716,6 +1731,25 @@ generalBaseStage[f_, Fxy_, y_Symbol, x_Symbol] := Module[
     If[generalConstPointActiveQ[B], generalConstPointCertificate[B, her["Algebraic"], r]];
     throwNonElementary["the Hermite remainder has a pole at infinity"]];
   {B, her["Algebraic"], r, a, k, lc, Yv, z}];
+
+generalLazyStage::usage = "generalLazyStage[F, g, Yv, z, fz] is the lazy route of generalBaseStage (tragerAlgebraicPart -> \"BronsteinLazy\"): Bronstein's lazy Hermite reduction of the integrand fz (an expression in z and Yv) on the shifted curve g(z, Yv) = 0. When the remainder is zero the integral is algebraic: {B, v, r} with B the power-basis view of the curve (a general record with W = I, enough for afToY), v the algebraic part on it and r = 0 -- the integral basis is never built. None otherwise: a nonzero lazy remainder proves nothing (Chen, Du and Kauers 2021, Example 3), and the integral-basis route runs.";
+generalLazyStage[F_Association, g_, Yv_Symbol, z_Symbol, fz_] := Module[{B0, fe, lr, n, I0},
+  B0 = lazyPowerRecord[F, g, Yv, z];
+  n = B0["m"];
+  fe = lazyPowerElement[F, B0, fz, Yv];
+  tragerVerbose[1, "lazy record (LazyHermite.m: power basis at the shifted curve)", "g(z, Yv)" -> g, "E" -> B0["E"]];
+  lr = lazyHermiteReduce[F, B0, fe];
+  tragerVerbose[1, "lazyHermiteReduce (suitable basis, RR-3562)", "suitable-basis steps" -> lr["Basis"]["Steps"],
+    "module extensions" -> lr["Extensions"], "algebraic part" -> lr["Algebraic"], "remainder" -> lr["Remainder"]];
+  If[!AllTrue[lr["Remainder"], rcZeroQ[F, #] &],
+    tragerVerbose[1, "lazy remainder nonzero: the integral basis"];
+    Return[None, Module]];
+  tragerLastAlgebraicPart = "BronsteinLazy";
+  I0 = IdentityMatrix[n];
+  {<|"Kind" -> "General", "g" -> g, "y" -> Yv, "x" -> z, "m" -> n, "h" -> B0["h"],
+     "W" -> I0, "Winv" -> I0, "tensor" -> B0["tensor0"], "delta" -> ConstantArray[0, n],
+     "E" -> B0["E0"], "Md" -> B0["Md0"], "genus" -> None, "dimL1" -> 1, "Lazy" -> True|>,
+   lr["Algebraic"], ConstantArray[0, n]}];
 
 (* -------------------------------------------------------------------------- *)
 (* Kauers' heuristic on a general curve ([K], KauersLogTerms.m for radical   *)

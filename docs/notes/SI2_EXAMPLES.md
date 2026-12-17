@@ -204,3 +204,106 @@ example that motivates pairing the heuristic with Trager's construction. Use it
 again in the parameters chapter, to show why arithmetic over $\mathbb{Q}(a)$ is
 the bottleneck. Exercise: run the heuristic at several specialisations of $a$,
 then reconstruct the $\mathbb{Q}(a)$ generator by rational interpolation.
+
+---
+
+## E3. A rational part whose residue resultant is a perfect power (R4-A02)
+
+$$\int \frac{A(x)}{D(x)}\,dx, \qquad
+R(Z) = \operatorname{resultant}_x(D, A - Z D') = c\,\Bigl(Z^4 - \tfrac{1}{5000}\Bigr)^6,
+\quad \deg A = 20,\ \deg D = 24.$$
+
+**Input.** Built from its logarithmic part with two resultants (q monic, so the
+resultants are exact products over the roots of q):
+
+```
+q3 = z^4 - 1/5000;
+S3 = x^6 - x^5 + x^4 - x^3 + x - 1 + 20 z x (x^4 - x^3 + x^2 - x + 1) + 100 z^2 (1 - x)^2 (x^2 + 1);
+D3 = Resultant[q3, S3, z];
+A3 = Coefficient[Resultant[q3, S3 + e z D[S3, x], z], e, 1];
+Integrate[A3/D3, x]
+```
+
+so that `A3/D3` is $\sum_{\gamma^4 = 1/5000} \gamma\, \partial_x S_3(\gamma, x)/S_3(\gamma, x)$.
+Expanded, it is reviewer A's `a0`:
+
+```
+a0 = (-8*(-1 + 6*x - 14*x^2 + 20*x^3 - 23*x^4 + 36*x^5 - 68*x^6 + 132*x^7 - 210*x^8 + 262*x^9 - 251*x^10 + 196*x^11 - 121*x^12 + 68*x^13 - 41*x^14 + 36*x^15 - 30*x^16 + 20*x^17 - 6*x^18 + x^20))/(5*(1 - 12*x + 34*x^2 - 72*x^3 + 153*x^4 - 324*x^5 + 570*x^6 - 828*x^7 + 1000*x^8 - 1048*x^9 + 956*x^10 - 788*x^11 + 613*x^12 - 500*x^13 + 404*x^14 - 316*x^15 + 223*x^16 - 148*x^17 + 80*x^18 - 44*x^19 + 27*x^20 - 20*x^21 + 10*x^22 - 4*x^23 + x^24))
+```
+
+(`Together[A3/D3 - a0]` is 0.)
+
+**Curve.** None: a rational function. It is the rational part (the canonical-form
+component $a_0$) of reviewer A's integrand `h1f.m` in round 4,
+$\sum_{t^4 = 2} (t/5)\, d\log(t x^2 + (x + t) y - 1)$ on $y^2 = x^5 - x + 1$, genus 2,
+and it is what held up `Integrate[h1f, x, Method -> "Trager"]` (over 1200 s).
+
+**Why it is instructive.** It is the repeated-residue case of the
+Lazard–Rioboo–Trager algorithm at a size where cost matters. The four residues
+$\gamma$, $\gamma^4 = 1/5000$, are each carried by six of the 24 poles, so
+$R = c\,Q_6^6$ and the whole logarithmic part is one subresultant of degree 6,
+reduced modulo $Q_6$; no factorisation over $\mathbb{Q}(\gamma)$ is needed. The
+example separates the *log part*, which is cheap, from the *presentation* of it
+over $\mathbb{Q}(\gamma)$ as a real function, which is not.
+
+**Status (v0.7308, measured 2026-12-17; R4-A02 open).**
+- Residue resultant and its squarefree factorisation: 0.008 s.
+- `Integrate`IntRationalLogPart[a0, x, z]`: 0.07 s, returning the single pair
+  $(5000Z^4 - 1,\ S_6)$ with $\deg_x S_6 = 6$.
+- `Integrate[a0, x, Method -> {"BronsteinRational", "RealForm" -> None}]`: 0.04 s,
+  `-8/5 RootSum[-1 + 32768 #1^4 &, ...]`.
+- `"RealForm" -> "LogToReal"`: 0.17 s, but the answer is written with nested `Root`
+  objects (an answer-form defect, not a cost one).
+- Default `Integrate[a0, x]` (the `"Rioboo"` shape dispatch of the real form):
+  does not finish in 20 s (`TimeConstrained` aborts); round 4 measured over 600 s.
+
+**So the slow step at v0.7308 is the default real form, not the log part.** The
+round-4 note located the time in `src/poly/nfrat.c` (`nr_make_monic` ->
+`nr_const_inv` -> FLINT `nf_elem_inv`): number-field normalisation over
+$\mathbb{Q}(\alpha)$, $\alpha^4 = 1/5000$, of log arguments whose leading
+coefficients have large height. That is consistent with the measurements above:
+the Lazard–Rioboo–Trager producer finishes, and the real-form consumer stalls.
+The direction in R4-A02 stands: keep the log arguments non-monic over $K$ (Rioboo's
+$S_6(\alpha, x)$ is defined only up to a constant), or take the content in
+$\mathbb{Z}[\alpha]$ before inverting.
+
+**Book placement (E3).** §2.4 (RootSums, minimal fields and the repeated-residue
+case), as the closing example after the small $(Z^4 - 2)^3$ example, with its
+traced session and timings once R4-A02 is fixed (`\todo` there). Again in §7.1,
+as the rational part that a Trager integrand inherits.
+
+---
+
+## E17. A tacnode over Q(a): the lazy Hermite reduction against the integral basis
+
+$$\int \frac{d}{dx}\!\left(\frac{y}{x-7}\right)dx,\qquad y^4 - 2(x^{20}-a)\,y^2 + (x^{20}-a)^2 - (x^{20}-a)^3 x = 0$$
+
+**Input.** Let `F = y^4 - 2 (x^20 - a) y^2 + (x^20 - a)^2 - (x^20 - a)^3 x` and let
+`f = Together[D[y/(x - 7), x] - D[y/(x - 7), y] D[F, x]/D[F, y]]`. Then compare
+`Trager\`TragerIntegrateCurve[f, {F, y}, x, "Trager", "AlgebraicPart" -> "BronsteinLazy"]`
+with the same call without the rule. This is benchmark 276, case X10.
+
+**Curve.** It has a tacnode over each of the 20 roots of x^20 - a. Over Q(a)
+those roots form one irreducible factor, so the integral basis works in a
+residue field of degree 20 over Q(a). The integrand's only pole, x = 7, is a
+smooth point.
+
+**Why it is instructive.** It is the regime where Bronstein's lazy Hermite
+reduction (RR-3562) pays, and it pays for a structural reason.
+- Round 2, the integral basis over Q(params), works at q = x^20 - a in
+  Q(a)[t]/(q). It spends 39.4 s of the record's 40.8 s there.
+- The lazy route makes the power basis suitable in one step. That step is a
+  Hermite form modulo d^4 with deg d = 20, over Q(a)[z], and it costs 0.6 s.
+- The reduction then needs no extension: the pole sits at a smooth point.
+- Across the family (k = 8, 12, 16, 20) the basis grows like 1.26^k, while the
+  lazy route stays under 3 s.
+
+**Status (v0.7309).** Both routes return y/(x - 7) and verify it. Times on a
+loaded machine: 42.9 s with the integral basis, 2.8 s lazy. The y-degree
+companion X12 (y^9 over x^4 - a) gains nothing: 23 of its 30 s go to dividing
+the integrand by F_y in the function field. This is the counterexample the
+section needs, showing that a large "basis share" is not by itself a lazy
+saving.
+
+**Book placement.** §7.6, the worked example run both ways with both times.
+Also a pointer from §5.6 (Round 2 over Q(parameters)).

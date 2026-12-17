@@ -2257,6 +2257,15 @@ static Expr* builtin_integrate_pinned_q(Expr* res) {
     return expr_new_symbol(g_integrate_pinned ? SYM_True : SYM_False);
 }
 
+/* Method -> {"Trager" | "TragerKauers", "AlgebraicPart" -> "Trager" | "BronsteinLazy"}:
+ * the value parsed from the last Method option (NULL: not given), and the value
+ * active for the explicit Trager stage now running.  integrate_trager_common
+ * consumes the active value (clearing it for nested calls, so the cascade's
+ * own Integrate`Trager calls never inherit it) and passes it to
+ * Trager`TragerIntegrate as a trailing "AlgebraicPart" -> value rule. */
+static const char* g_trager_algebraic_part_parsed = NULL;
+static const char* g_trager_algebraic_part_active = NULL;
+
 /* Shared body of the two method symbols: `engine` is "Trager" or "Kauers".
  * Same async-defer / message-suppression discipline as the ParallelMixedTower
  * symbol (see builtin_integrate_pmt); a {"not elementary", ...} certificate is
@@ -2267,10 +2276,20 @@ static Expr* integrate_trager_common(Expr* res, const char* engine) {
     trager_lazy_load();
     if (!trager_load_succeeded) return NULL;
 
-    Expr* args[3] = { expr_copy(res->data.function.args[0]),
+    /* the explicit stage's AlgebraicPart, taken (and cleared) here so that the
+     * nested calls of this evaluation do not inherit it */
+    const char* algebraic_part = g_trager_algebraic_part_active;
+    g_trager_algebraic_part_active = NULL;
+    Expr* args[4] = { expr_copy(res->data.function.args[0]),
                       expr_copy(res->data.function.args[1]),
-                      expr_new_string(engine) };
-    Expr* call = expr_new_function(expr_new_symbol("Trager`TragerIntegrate"), args, 3);
+                      expr_new_string(engine), NULL };
+    size_t nargs = 3;
+    if (algebraic_part) {
+        Expr* rule_args[2] = { expr_new_string("AlgebraicPart"), expr_new_string(algebraic_part) };
+        args[3] = expr_new_function(expr_new_symbol(SYM_Rule), rule_args, 2);
+        nargs = 4;
+    }
+    Expr* call = expr_new_function(expr_new_symbol("Trager`TragerIntegrate"), args, nargs);
     tc_async_defer_push();
     mth_msg_suppress_push();
     Expr* result = integrate_method_eval_guarded(call);
@@ -4109,6 +4128,7 @@ static bool g_method_subopt_reported = false;
 static IntegrateMethod parse_method_option(Expr* opt, Expr** out_sub) {
     *out_sub = NULL;
     g_method_subopt_reported = false;
+    g_trager_algebraic_part_parsed = NULL;
     intrat_method_options_default(&g_rational_method_opts);
     if (opt->type != EXPR_FUNCTION) return METHOD_INVALID;
     if (opt->data.function.head->type != EXPR_SYMBOL) return METHOD_INVALID;
@@ -4152,6 +4172,28 @@ static IntegrateMethod parse_method_option(Expr* opt, Expr** out_sub) {
                     g_method_subopt_reported = true;
                     return METHOD_INVALID;
                 }
+            }
+            if (skey->type == EXPR_STRING &&
+                strcmp(skey->data.string, "AlgebraicPart") == 0 &&
+                (m == METHOD_TRAGER || m == METHOD_TRAGER_KAUERS)) {
+                if (sval->type == EXPR_STRING &&
+                    (strcmp(sval->data.string, "Trager") == 0 ||
+                     strcmp(sval->data.string, "BronsteinLazy") == 0)) {
+                    /* a static literal: the parsed value outlives the option */
+                    g_trager_algebraic_part_parsed =
+                        strcmp(sval->data.string, "Trager") == 0 ? "Trager" : "BronsteinLazy";
+                    continue;
+                }
+                {
+                    char* vs = expr_to_string_fullform(sval);
+                    mth_message("Integrate", "bdmtdopt",
+                        "Value %s of the Trager sub-option \"AlgebraicPart\" is not one of "
+                        "\"Trager\", \"BronsteinLazy\".", vs ? vs : "?");
+                    free(vs);
+                }
+                if (*out_sub) { expr_free(*out_sub); *out_sub = NULL; }
+                g_method_subopt_reported = true;
+                return METHOD_INVALID;
             }
             if (skey->type == EXPR_STRING &&
                 strcmp(skey->data.string, "Substitution") == 0 &&
@@ -7321,12 +7363,20 @@ static Expr* builtin_integrate_body(Expr* res) {
              * cascade's tight one (see PMS_CASCADE_BUDGET_SECONDS). */
             result = try_parallelmixedspecial(effective_f, x, 0);
             break;
-        case METHOD_TRAGER:
+        case METHOD_TRAGER: {
+            const char* saved_ap = g_trager_algebraic_part_active;
+            g_trager_algebraic_part_active = g_trager_algebraic_part_parsed;
             result = try_trager(effective_f, x, "Integrate`Trager");
+            g_trager_algebraic_part_active = saved_ap;
             break;
-        case METHOD_TRAGER_KAUERS:
+        }
+        case METHOD_TRAGER_KAUERS: {
+            const char* saved_ap = g_trager_algebraic_part_active;
+            g_trager_algebraic_part_active = g_trager_algebraic_part_parsed;
             result = try_trager(effective_f, x, "Integrate`TragerKauers");
+            g_trager_algebraic_part_active = saved_ap;
             break;
+        }
         case METHOD_BRONSTEIN:
             result = try_bronstein(effective_f, x);
             break;
@@ -7786,6 +7836,9 @@ void integrate_init(void) {
         "                          it covers, a last definite fallback, and the last indefinite stage\n"
         "Method -> {\"DerivativeDivides\", \"Substitution\" -> u} pins the kernel u(x),\n"
         "trialing only that substitution.\n"
+        "Method -> {\"Trager\", \"AlgebraicPart\" -> \"BronsteinLazy\"} finds an algebraic\n"
+        "integral on a general curve by Bronstein's lazy Hermite reduction, without the\n"
+        "integral basis (\"Trager\", the default, builds it).\n"
         "Named methods are strict: failure returns unevaluated, with no fallback.\n"
         "Integrate[f, x, TimeConstraint -> t] gives the cascade a budget of t\n"
         "seconds of CPU time (default 3; Infinity for no budget) -- CPU, not elapsed,\n"

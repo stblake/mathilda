@@ -3608,6 +3608,13 @@ monotonically down.
   - `"TragerKauers"` — `Integrate\`TragerKauers[f, x]`: the same pipeline with the
     logarithmic part found by Kauers' Groebner-basis heuristic (2008). It is faster
     on many inputs but incomplete: it declines where the heuristic does not close.
+    Both Trager methods take the list form
+    `Method -> {"Trager", "AlgebraicPart" -> ap}` (v0.7309): `"Trager"` (the
+    default) finds the algebraic part on the integral basis, `"BronsteinLazy"` by
+    Bronstein's lazy Hermite reduction (see "The algebraic part: the lazy Hermite
+    reduction" under `### Integrate\`Trager`). Any other value is
+    `Integrate::bdmtdopt` and the call stays unevaluated. The setting reaches the
+    explicit stage only, never the Automatic cascade's own Trager calls.
   - `"Bronstein"` — `Integrate\`Bronstein[f, x]`: Bronstein's algorithm (1990) for
     mixed integrands with ONE radical on top of a Log/Exp tower. It is a decision
     procedure in its scope: an elementary antiderivative is found if one exists, and
@@ -5181,6 +5188,34 @@ shift (unreleased: fix C03): when a radicand `R` of degree `n` becomes a polynom
 (`((x + 1)^2 + 1)^(1/13)/(x + 1)` is `(u + 1)^(1/13)/(2 u)`, a rational curve, where
 `Y^13 = (x + 1)^2 + 1` has genus 6). Every answer must satisfy
 `PossibleZeroQ[D[F, x] - f, Assumptions -> Element[x, Complexes]]` (v0.6093).
+
+**The algebraic part: the lazy Hermite reduction (v0.7309).** On the general-curve
+engine the algebraic part normally comes from Hermite reduction on the integral basis
+(van Hoeij's over Q and number fields, Round 2 over Q(params)). With
+`Method -> {"Trager", "AlgebraicPart" -> "BronsteinLazy"}` (or
+`Trager\`TragerIntegrateCurve[f, {F, y}, x, "Trager", "AlgebraicPart" -> "BronsteinLazy"]`)
+it comes from Bronstein's lazy Hermite reduction (INRIA RR-3562, 1998;
+`src/internal/trager/LazyHermite.m`), which works on a *suitable* basis instead:
+- the basis consists of integral elements whose derivation denominator is squarefree;
+- it starts from the power basis and is made suitable by adjoining F_i* w_i' (RR-3562 §3);
+- it is extended by one integral element only where a Hermite step's linear system is
+  singular. The element comes from a kernel vector modulo a factor G of the pole (RR-3562
+  Lemma 6), by linear algebra over F[z]/(G), never in a residue field.
+
+When the remainder is zero the integral is algebraic and the integral basis is never
+built. A nonzero remainder proves nothing (Chen, Du and Kauers 2021, Example 3), so the
+integral-basis route then runs as usual, at the cost of the lazy attempt. Over Q and
+number fields the integral basis is cheap and stays the default. Over number fields the
+setting has no effect: the route needs Q or Q(params) and keeps the integral basis
+there. End to end on benchmark 276 (both settings verified on all 44 curves), the
+lazy route pays on curves with symbolic parameters and singular points of high
+degree:
+- a tacnode at the roots of `x^k - a` takes 2.9 / 7.2 / 17.4 / 42.9 s with the
+  integral basis for k = 8 / 12 / 16 / 20, against 0.8 / 1.3 / 1.9 / 2.8 s;
+- a high degree in y gains nothing. On `y^9` over `x^4 - a` the time is 31.3 s against
+  30.0 s, because 23 s of it is spent writing the integrand in the function field (the
+  division by F_y), which both routes pay;
+- over Q such curves run up to 2x slower lazily, which is why the setting is opt-in.
 
 **The real root `Surd[u, n]` (unreleased: fix C12).** `Surd[u, n]` of x is taken as the
 principal radical `u^(1/n)`. That is the same element of the function field, and the

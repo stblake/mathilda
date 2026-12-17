@@ -579,6 +579,12 @@ tragerDescent[body_] := If[TrueQ[tragerInDescent], tragerVerboseNest["descent", 
   Block[{tragerInDescent = True, kauersFieldMemo = <||>, $goodPrimeInvariants = <||>, generalBaseMemo = <||>,
     residuePolynomialMemo = <||>, residueDataMemo = <||>}, tragerVerboseNest["descent", body]]];
 
+(* "AlgebraicPart" -> ap: the setting tragerAlgebraicPart for this call *)
+TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String, "AlgebraicPart" -> ap_] :=
+  If[MemberQ[{"Trager", "BronsteinLazy"}, ap],
+    Block[{tragerAlgebraicPart = ap}, TragerIntegrateCurve[f, {Fxy, y}, x, method]],
+    {"failed", "AlgebraicPart must be \"Trager\" or \"BronsteinLazy\", not " <> ToString[ap, InputForm]}];
+
 TragerIntegrateCurve[a_, x_Symbol, m_Integer, G_, method_String : "Trager"] := tragerDescent @ Module[{r},
   tragerVerbose[1, "TragerIntegrateCurve", "{c(x), m, G}: c Y dx on Y^m = G" -> {a, m, G}, "method" -> method];
   r = catchTrager[integrateComponent[a, x, m, G, method]];
@@ -1494,6 +1500,13 @@ generalCurvesQ[] := Switch[Trager`$GeneralCurves, True, True, False, False,
    index is a locally constant choice of branch between the zeros of the
    discriminant.  One such Root (with its powers), integrand rational in x and
    it; a certificate on the curve is one for f (the same function field) *)
+(* "AlgebraicPart" -> ap: the setting tragerAlgebraicPart for this call
+   (Integrate's Method -> {"Trager", "AlgebraicPart" -> ap}) *)
+TragerIntegrate[f0_, x_Symbol, method_String, "AlgebraicPart" -> ap_] :=
+  If[MemberQ[{"Trager", "BronsteinLazy"}, ap],
+    Block[{tragerAlgebraicPart = ap}, TragerIntegrate[f0, x, method]],
+    {"failed", "AlgebraicPart must be \"Trager\" or \"BronsteinLazy\", not " <> ToString[ap, InputForm]}];
+
 TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] /; TrueQ[tragerOption["RootCurve"]] &&
     !FreeQ[f0, Root[fn_, _Integer] /; !FreeQ[fn, x]] && Length[DeleteDuplicates[Cases[f0, Root[fn_, _Integer] /; !FreeQ[fn, x], {0, Infinity}]]] === 1 :=
   Module[{rt = First[Cases[f0, Root[fn_, _Integer] /; !FreeQ[fn, x], {0, Infinity}]], Yr = rootCurveY, P, fy, r},

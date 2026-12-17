@@ -317,6 +317,10 @@ tragerSquareFreeList[p_] := With[{ext = tragerExtension[]},
 
 tragerAlgConstants::usage = "tragerAlgConstants is the list of the algebraic constants of the integrand other than I -- radicals of rational numbers such as Sqrt[2], 2^(1/3) -- while it is integrated (constant field Q(i?, constants), Bronstein Phase 4.3): factorisations are over the field they generate (tragerFactorList), residue fields contain them, and reduction mod p refuses them (gfMod).";
 tragerAlgConstants = {};
+tragerAlgebraicPart::usage = "tragerAlgebraicPart is how the general-curve engine finds the algebraic part of an integral: \"Trager\" (the default: Hermite reduction on the integral basis, van Hoeij's over Q and number fields, Round 2 over Q(params)) or \"BronsteinLazy\" (Bronstein's lazy Hermite reduction, INRIA RR-3562, LazyHermite.m: on a suitable basis, extended only where the reduction needs it; when the remainder is zero the integral is algebraic and the integral basis is never built, otherwise the integral-basis route runs as usual). Set for one call by TragerIntegrate[f, x, method, \"AlgebraicPart\" -> ap], TragerIntegrateCurve[f, {F, y}, x, method, \"AlgebraicPart\" -> ap] and Integrate[f, x, Method -> {\"Trager\", \"AlgebraicPart\" -> ap}].";
+tragerAlgebraicPart = "Trager";
+tragerLastAlgebraicPart::usage = "tragerLastAlgebraicPart is \"BronsteinLazy\" when the last general-curve base stage was answered by the lazy route, \"Trager\" when it built the integral basis, None before any (a diagnostic for tests, like $LastEngine).";
+tragerLastAlgebraicPart = None;
 tragerParams::usage = "tragerParams is the list of the symbolic parameters of the integrand (Phase 4.4: transcendental constants, D = 0), set for the duration of an integration; {} without parameters.";
 tragerParams = {};
 

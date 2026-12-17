@@ -7165,6 +7165,13 @@ add_executable(trager_general_curve_tests test_trager_general_curve.c $<TARGET_O
 target_include_directories(trager_general_curve_tests PRIVATE ../src)
 add_test(NAME trager_general_curve_tests COMMAND trager_general_curve_tests)
 
+# Bronstein's lazy Hermite reduction (LazyHermite.m, RR-3562): suitable bases,
+# the reduction with module extensions, the "AlgebraicPart" -> "BronsteinLazy"
+# route of the general engine and Integrate's Method sub-option.
+add_executable(trager_lazy_hermite_tests test_trager_lazy_hermite.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_lazy_hermite_tests PRIVATE ../src)
+add_test(NAME trager_lazy_hermite_tests COMMAND trager_lazy_hermite_tests)
+
 # The radical-through-general differential suite: classical simple-radical
 # integrands by the radical engine and, as y^n - g = 0, by the general one.
 add_executable(trager_general_differential_tests test_trager_general_differential.c $<TARGET_OBJECTS:mathilda_common>)
