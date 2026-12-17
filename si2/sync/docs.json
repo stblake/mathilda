@@ -1,11 +1,20 @@
 {
- "ch01": {"doc": "dfbb6885-3132-40d1-a02f-bd0f808dddff",
-          "url": "https://claude.ai/artifact/UdPY8W5bnVLSLUUUBDgigE",
-          "tab": "7c3284de-2812", "body": "d2459960-c828"},
- "ch02": {"doc": "3e42657f-8259-417b-82af-a7783d833c30",
-          "url": "https://claude.ai/artifact/8guc5NKjRPMv82RxEHJKmh",
-          "tab": "28c710da-77b9", "body": "97a39c09-1131"},
- "ch03": {"doc": "037d659d-c987-4456-ac38-405c6385b8b7",
-          "url": "https://claude.ai/artifact/1RzgRxCmpq5NwHVz5SNrdL",
-          "tab": "7ba47713-6e71", "body": "bc938504-1f41"}
+ "ch01": {
+  "doc": "dfbb6885-3132-40d1-a02f-bd0f808dddff",
+  "url": "https://claude.ai/artifact/UdPY8W5bnVLSLUUUBDgigE",
+  "tab": "7c3284de-2812",
+  "body": "ccd074e5-b543"
+ },
+ "ch02": {
+  "doc": "3e42657f-8259-417b-82af-a7783d833c30",
+  "url": "https://claude.ai/artifact/8guc5NKjRPMv82RxEHJKmh",
+  "tab": "28c710da-77b9",
+  "body": "9d34631a-0933"
+ },
+ "ch03": {
+  "doc": "037d659d-c987-4456-ac38-405c6385b8b7",
+  "url": "https://claude.ai/artifact/1RzgRxCmpq5NwHVz5SNrdL",
+  "tab": "7ba47713-6e71",
+  "body": "8240be1e-93e2"
+ }
 }

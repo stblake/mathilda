@@ -983,89 +983,40 @@ found, and how its form is chosen, is the subject of Chapters~8, 9 and~15.
 \label{sec:mathilda}
 
 The algorithms of this book are implemented in Mathilda, and every session printed
-in it is produced by the program when the book is built. This section records where
-that implementation came from, because its history explains the book's emphasis on
-soundness.
+in it is produced by the program when the book is built. The implementation lives
+in \texttt{src/internal/trager/}, written in Mathilda's own language, and is exposed
+as two methods of \B{Integrate}:
+\begin{itemize}
+  \item \texttt{"Trager"}, the complete algorithm, with the torsion order decided
+        by reduction modulo~$p$ as in Trager's thesis~\cite[Ch.~6, \S\S2--3]{trager1984};
+  \item \texttt{"TragerKauers"}, which shares the first phases and finds the
+        logarithmic part by Kauers' Gr\"obner heuristic~\cite{kauers2008},
+        declining whenever a residue factor stays open.
+\end{itemize}
+The algebraic part can also be found by Bronstein's lazy Hermite reduction
+(Section~7.6), as an option.
 
-\subsection*{The port}
+\subsection*{The design}
 
-Mathilda's Trager engine began as an external package, \texttt{packages/trager},
-an implementation of Trager's 1984 algorithm for a simple radical extension
-$y^n=g(x)$ with $g\in\Q[x]$, written in Mathilda's own language with the help of a
-language model (Claude~4.6). The account here follows the engine's design notes,
-\texttt{docs/notes/TRAGER\_PLAN.md} in the Mathilda repository. It loaded and closed simple
-cases such as $\int dx/y$ on $y^2=x^2+1$, but it was not at Mathilda's standard of
-testing, performance or soundness. The port of autumn 2026 moved it into Mathilda
-as native code under \texttt{src/internal/trager/}, exposed as two methods of
-\B{Integrate}: \texttt{"Trager"}, the complete algorithm, with the torsion order
-decided by reduction modulo~$p$ as in Trager's thesis~\cite[Ch.~6, \S\S2--3]{trager1984}; and
-\texttt{"TragerKauers"}, which shares the first phases and uses Kauers' Gr\"obner
-heuristic for the logarithmic part, declining whenever a residue factor stays open.
-Two decisions made then still hold: the torsion order is bounded by reduction
-modulo~$p$, not by the package's search over orders $k\le12$; and the two
-logarithmic-part engines are separate methods.
+Three decisions shape the engine, and each reappears in later chapters.
 
-The package's pipeline had seven phases: validation, reduction and genus; the
-integral basis $w_i=y^i/d_i$ with $d_i=\prod_j p_j^{\lfloor ie_j/n\rfloor}$; the
-shift $x=a+1/z$; Hermite reduction by diagonal congruences; residues by a double
-resultant, with a $\Q$-basis; divisors, Hermite normal forms over $K[z]$,
-normalisation at infinity, principal generators and torsion; and reassembly with
-conversion of logarithms to arctangents. The review before the port found fourteen
-bugs, which Table~\ref{tab:B1-B14} lists.
+The first is to integrate an integrand $f=\sum_i a_i(x)\,y^i$ on a radical curve
+$y^n=g(x)$ term by term, each $a_i\,y^i$ on its own reduced curve $Y^m=G$,
+following the appendix of Trager's thesis. On such a curve no residue sits at a
+branch place~\cite[pp.~62--63]{trager1984} (Section~\ref{sec:2.3}), so the
+divisor of the places with residue~$\alpha$ is a single ideal. Every other curve
+goes to a general engine for an arbitrary absolutely irreducible plane curve
+$F(x,y)=0$ over $\Q$, a number field or a field of parameters
+$\Q(a,b,\dots)$, with integral bases from van Hoeij's algorithm~\cite{vanhoeij1994}
+(and from Round~2 over a field of parameters).
 
-\begin{table}[ht]
-\centering\small
-\caption{The fourteen bugs found in \texttt{packages/trager} before the port.}
-\label{tab:B1-B14}
-\begin{tabular}{@{}lp{0.78\linewidth}@{}}
-\toprule
-B1 & A branch place's power raised to $n$ instead of the ramification index
-     $n/\gcd(n,e_j)$. \\
-B2 & $(-8)^{1/3}$ misread as non-rational. \\
-B3 & Normalisation at infinity could produce fractional powers of $z$, and
-     replaced \texttt{Infinity} by $0$. \\
-B4 & An \emph{unknown} answer from a verifier accepted as a principal generator. \\
-B5 & Places enumerated over $\Q$ only. \\
-B6 & The residue $\Q$-basis fell back silently to an identity basis when
-     \B{ToNumberField} failed. \\
-B7 & Kauers' heuristic took the first element of a Gr\"obner basis as the
-     eliminant, rather than the element free of $x$ and $y$. \\
-B8 & Kauers' heuristic built \texttt{Root} objects of parametric polynomials. \\
-B9 & Two rewriting rules of the arctangent conversion applied one after the other,
-     never to a joint fixed point. \\
-B10 & A helper redefined on every call. \\
-B11 & Radicals of one radicand with different indices ($x^{1/2}$ with $x^{1/4}$)
-      rejected. \\
-B12 & \B{RootReduce} applied everywhere in the zero test, and \B{Simplify} in hot
-      loops. \\
-B13 & Multiplicities computed by repeated differentiation and simplification. \\
-B14 & A norm recomputed inside a loop, and a polynomial allowed to grow as $A^k$
-      over the torsion steps. \\
-\bottomrule
-\end{tabular}
-\end{table}
+The second is to make the coefficient fields interchangeable. The same code runs
+over $\Q$, a number field $\Q(\theta)$, $\GF{p}$ and $\GF{p^f}$
+(Section~\ref{ch3:fields}), and divisors are fractional ideals in Hermite normal
+form. The torsion test therefore runs the code of the integration itself, modulo a
+prime, and the principality test is exact (Chapter~9).
 
-The fixes are instructive as a group. B1, B3 and B5 are errors in the algebraic
-geometry: the wrong ramification index, a non-integral exponent at infinity, places
-over the wrong field. B2, B4 and B6 are worse, because each turns a failure into a
-wrong answer: a rational radical treated as irrational, an unproven generator
-accepted, a basis silently replaced. The port removed the need for the heuristic
-verifier in B4 altogether, since Trager's principality test (Chapter~9) is exact,
-and it dropped place enumeration (B5) for the same reason. It also changed the
-design in ways the bugs pointed to: divisors became fractional ideals in Hermite
-normal form, coefficient fields $\Q$, $\Q(\theta)$ and $\GF{p}$ became
-interchangeable (Section~\ref{ch3:fields}), so that the torsion test reuses the same code modulo~$p$, and each
-logarithmic part is checked by an exact identity before the final answer is checked
-by differentiation.
-
-Two decisions taken during the port changed its structure, and both reappear in
-later chapters. The first is to integrate an integrand $f=\sum_i a_i(x)\,y^i$ on a
-radical curve $y^n=g(x)$ term by term, each $a_i\,y^i$ on its own reduced curve
-$Y^m=G$, following the appendix of Trager's thesis. On such a curve no residue sits
-at a branch place~\cite[pp.~62--63]{trager1984} (Section~\ref{sec:2.3}), so the divisor of the places with
-residue~$\alpha$ is a single ideal, and the package's special handling of branch
-places and its search for a ``lucky integer'' (B1, B14) were no longer needed. The
-second is to check every answer twice: the logarithmic part by an exact identity
+The third is to check every answer twice: the logarithmic part by an exact identity
 in the function field, $r\prod_k u_k=\sum_j c_j u_j'\prod_{k\ne j}u_k$, and the final
 antiderivative by differentiation with \B{PossibleZeroQ}. An answer that fails
 either check is not returned: the method declines, and a decline is never a
@@ -1073,35 +1024,28 @@ certificate. Chapter~15 explains why that discipline matters most for the
 presentation of the answer, where a correct logarithmic part can be turned into an
 incorrect real form by a careless conversion to arctangents.
 
-\subsection*{What grew from it}
+\subsection*{Beyond Trager's thesis}
 
-The port covered simple radicals. In December 2026 the engine was generalised to an
-arbitrary absolutely irreducible plane curve $F(x,y)=0$ over $\Q$ or a number field,
-with integral bases from van Hoeij's algorithm~\cite{vanhoeij1994}. Three pieces of
-that work are new relative to Trager's thesis, and each has a chapter. The residue
-divisor at a branch place, which Trager avoids by a random change of model, is
-computed directly as $\delta_\alpha=\langle D\rangle+J_\alpha^n$ (Chapter~8).
-Torsion is decided on every curve: by place counts when they are cheap, by Kedlaya's
-and Tuitman's $p$-adic algorithms for the L-polynomial when they are not
-(Chapter~10). And the search for good primes, which the first implementation capped
-at sixty primes, is shown to need no cap, because each condition it tests fails only
-on an explicitly computable finite set of primes or holds on a set of positive
-density (Chapter~11).
+Three parts of the engine are new relative to Trager's thesis, and each has a
+chapter. The residue divisor at a branch place, which Trager avoids by a random
+change of model, is computed directly as $\delta_\alpha=\langle D\rangle+J_\alpha^n$
+(Chapter~8). Torsion is decided on every curve: by place counts when they are cheap,
+and by Kedlaya's and Tuitman's $p$-adic algorithms for the L-polynomial when they
+are not (Chapter~10). And the search for good primes needs no cap, because each
+condition it tests fails only on an explicitly computable finite set of primes or
+holds on a set of positive density (Chapter~11).
 
-Two further lines concern the answer rather than the decision. Integrands with
+Two further parts concern the answer rather than the decision. Integrands with
 parameters receive either an answer valid for all parameter values or a certificate
 (Chapter~14). And the answer is put in a form comparable to the best of the
 classical and modern systems: a logarithmic part over the smallest field, real when
 the integrand is real, and continuous on the real line where possible
 (Chapter~15).
 
-As of version~0.7306 the engine gives, for every integrand that is an algebraic
-function of $x$ over $\Qbar$, either a verified antiderivative or a certificate that
-none is elementary, as far as five rounds of adversarial review have found; the
-fifth round re-ran all $367$ probe files and found no wrong answer, no false
-certificate and no internal failure in the default configuration. The cost cliffs
-and the defects of answer form that remain are stated where they arise, as open
-problems.
+For every integrand that is an algebraic function of $x$ over $\Qbar$, the engine
+gives either a verified antiderivative or a certificate that none is elementary.
+The costs that remain high, and the limits on the form of the answer, are stated
+where they arise, as open problems.
 
 % ===========================================================================
 \begin{exercises}

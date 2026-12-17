@@ -250,9 +250,8 @@ the pitfalls of the following remark.
 
 \begin{remark}[Two pitfalls]
 \label{ch3:rem:pitfalls}
-Both of these were real failures of the implementation, found by adversarial
-review, and both come from treating the generator $t$ of $K=k[t]/(\mu)$ as an
-indeterminate.
+Both come from treating the generator $t$ of $K=k[t]/(\mu)$ as an
+indeterminate, and both give wrong results silently.
 
 (1) \emph{Cancel after reducing, never before.} Take $K=\Q(i)$ with $t$ for
 $i$, and the reduction $\rho$ into $\GF{5}$ with $\rho(t)=2$. The element
@@ -262,17 +261,15 @@ value. Cancelling a factor of $\GF{5}(t)$ that vanishes at $t=2$ is not
 compatible with the substitution $t\mapsto2$. The correct order reduces the
 numerator and denominator in $K$ first (here the numerator is already $0$), then
 maps both, then divides; and a denominator whose image vanishes marks the
-prime as bad for this datum. Mathilda's reductions of rational functions over a
-number field modulo $p$ had this fault over $\Q(i)$ and $\Q(\sqrt2,\sqrt3)$ until
-v0.7300.
+prime as bad for this datum.
 
 (2) \emph{An lcm in $k[z,t]$ is not an lcm in $K[z]$.} In $\Q(\sqrt2)[z]$ the
 polynomial $z-\sqrt2$ divides $z^2-2$, so their lcm is $z^2-2$. In $\Q[z,t]$
 the polynomials $z-t$ and $z^2-2$ are coprime, and their lcm is the product
 (input~9 against input~10). A routine that formed the common denominator of a
 derivation over a number field this way produced a denominator that was not
-squarefree. Every curve over a number field with a singular point at an
-irrational abscissa then ended in an internal failure, until v0.7297. Over $K$
+squarefree, and on a curve over a number field with a singular point at an
+irrational abscissa the Hermite reduction that relies on it fails. Over $K$
 the gcd, and with it the lcm, must be computed by the Euclidean algorithm in
 $K[z]$, every coefficient reduced modulo~$\mu$.
 \end{remark}
@@ -1282,9 +1279,7 @@ numbers cited by Trager 1976, or the later chapter by Loos in the 1982
 \emph{Computer Algebra} volume}. Cohen's book \cite{cohen1993} is the standard
 reference for algorithms over number fields, including factoring and Hermite
 forms over~$\Z$ \todo{Cohen GTM~138 is not held: verify the sections to cite for
-factoring over number fields and for Hermite normal forms}. The pitfalls of
-Remark~\ref{ch3:rem:pitfalls} are recorded in Mathilda's adversarial reviews of
-the Trager engine (rounds 4 and~5).
+factoring over number fields and for Hermite normal forms}.
 
 The norm method of Section~\ref{ch3:primitive} is Trager's \cite{trager1976},
 whose Theorems 2.1--2.3 and algorithms \texttt{sqfr\_norm}, \texttt{alg\_factor}
