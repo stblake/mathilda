@@ -1,6 +1,6 @@
 {
  "chapter": "ch02",
- "tex_sha": "2320d3c242c402a8",
+ "tex_sha": "167b230492e562c1",
  "note_index": 1,
  "items": [
   {
@@ -55,7 +55,7 @@
   },
   {
    "kind": "list",
-   "tex": "\\begin{itemize}\n\\item Hermite's reduction (Section~\\ref{sec:2.1}) needs a squarefree factorisation of\n  the denominator. On a curve the denominator is taken with respect to an\n  integral basis, and the squarefree condition becomes a statement about the\n  order of the poles of $f\\,dx$ at places (Section~\\ref{sec:2.2}).\n\\item The Rothstein--Trager resultant $R(Z)$ and the gcd\n  $\\gcd(D, A - \\alpha D')$ compute residues and the places that carry them. On\n  a curve the gcd becomes an ideal of the integral closure, the residue ideal\n  $J_q$, whose zeros are the places with a given residue (Section~\\ref{sec:2.3}).\n\\item The Lazard--Rioboo--Trager algorithm and its $\\mathrm{RootSum}$ answers\n  carry over unchanged, and so does their weak point: a repeated factor of\n  $R(Z)$, which is cheap in theory and is at present expensive in practice\n  (Section~\\ref{sec:2.4}).\n\\item Rioboo's conversion to real arc-tangents applies whenever the\n  logarithmic part is defined over a rational subfield $K(t) \\subseteq K(C)$,\n  in particular when $C$ has genus~$0$ and a rational point\n  (Section~\\ref{sec:2.5}).\n\\end{itemize}",
+   "tex": "\\begin{itemize}\n\\item Hermite's reduction (Section~\\ref{sec:2.1}) needs a squarefree factorisation of\n  the denominator. On a curve the denominator is taken with respect to an\n  integral basis, and the squarefree condition becomes a statement about the\n  order of the poles of $f\\,dx$ at places (Section~\\ref{sec:2.2}).\n\\item The Rothstein--Trager resultant $R(Z)$ and the gcd\n  $\\gcd(D, A - \\alpha D')$ compute residues and the places that carry them. On\n  a curve the gcd becomes an ideal of the integral closure, the residue ideal\n  $J_q$, whose zeros are the places with a given residue (Section~\\ref{sec:2.3}).\n\\item The Lazard--Rioboo--Trager algorithm and its $\\mathrm{RootSum}$ answers\n  carry over unchanged, and so does their weak point: a repeated factor of\n  $R(Z)$, which is cheap in theory and is at present expensive in practice\n  (Section~\\ref{sec:2.4}).\n\\item Rioboo\\index{Rioboo, Renaud}'s conversion to real arc-tangents applies whenever the\n  logarithmic part is defined over a rational subfield $K(t) \\subseteq K(C)$,\n  in particular when $C$ has genus~$0$ and a rational point\n  (Section~\\ref{sec:2.5}).\n\\end{itemize}",
    "md": "- Hermite's reduction (Section\\~\\\\ref{sec:2.1}) needs a squarefree factorisation of the denominator. On a curve the denominator is taken with respect to an integral basis, and the squarefree condition becomes a statement about the order of the poles of `$f\\,dx$` at places (Section\\~\\\\ref{sec:2.2}).\n- The Rothstein--Trager resultant `$R(Z)$` and the gcd `$\\gcd(D, A - \\alpha D')$` compute residues and the places that carry them. On a curve the gcd becomes an ideal of the integral closure, the residue ideal `$J_q$`, whose zeros are the places with a given residue (Section\\~\\\\ref{sec:2.3}).\n- The Lazard--Rioboo--Trager algorithm and its `$\\mathrm{RootSum}$` answers carry over unchanged, and so does their weak point: a repeated factor of `$R(Z)$`, which is cheap in theory and is at present expensive in practice (Section\\~\\\\ref{sec:2.4}).\n- Rioboo's conversion to real arc-tangents applies whenever the logarithmic part is defined over a rational subfield `$K(t) \\subseteq K(C)$`, in particular when `$C$` has genus\\~`$0$` and a rational point (Section\\~\\\\ref{sec:2.5}).",
    "meta": {
     "env": "itemize"
@@ -73,10 +73,15 @@
   },
   {
    "kind": "para",
-   "tex": "Each algorithm of the chapter is followed by a Mathilda session that runs it on\na worked example. The rational algorithms are called in the context\n\\mcode{Integrate`} and the curve algorithms in \\mcode{Trager`Private`}, one\nstep per input line.",
+   "tex": "Each algorithm of the chapter is followed by a Mathilda session that runs it on\na worked example. The rational algorithms are called in the context\n\\mcode{Integrate`} and the curve algorithms in \\mcode{Trager\\index{Trager, Barry M.}`Private`}, one\nstep per input line.",
    "md": "Each algorithm of the chapter is followed by a Mathilda session that runs it on a worked example. The rational algorithms are called in the context \\\\mcode{Integrate\\`} and the curve algorithms in \\\\mcode{Trager\\`Private\\`}, one step per input line.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Trager, Barry M.}",
+      "Each algorithm of the chapter is followed by a Mathilda session that runs it on\na worked example. The rational algorithms are called in the context\n\\mcode{Integrate`} and the curve algorithms in \\mcode{Trager"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
@@ -352,10 +357,23 @@
   },
   {
    "kind": "para",
-   "tex": "The gcds in (ii) are taken over an algebraic extension $K(\\alpha)$. Lazard and\nRioboo \\cite{lazard1990}, and Trager in his unpublished implementation, found\nthat they can be read off the subresultant sequence that computes $R$.",
+   "tex": "The gcds in (ii) are taken over an algebraic extension $K(\\alpha)$. Lazard\\index{Lazard, Daniel} and\nRioboo\\index{Rioboo, Renaud} \\cite{lazard1990}, and Trager\\index{Trager, Barry M.} in his unpublished implementation, found\nthat they can be read off the subresultant sequence that computes $R$.",
    "md": "The gcds in (ii) are taken over an algebraic extension `$K(\\alpha)$`. Lazard and Rioboo \\\\cite{lazard1990}, and Trager in his unpublished implementation, found that they can be read off the subresultant sequence that computes `$R$`.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Lazard, Daniel}",
+      "The gcds in (ii) are taken over an algebraic extension $K(\\alpha)$. Lazard"
+     ],
+     [
+      "\\index{Rioboo, Renaud}",
+      "The gcds in (ii) are taken over an algebraic extension $K(\\alpha)$. Lazard\\index{Lazard, Daniel} and\nRioboo"
+     ],
+     [
+      "\\index{Trager, Barry M.}",
+      "The gcds in (ii) are taken over an algebraic extension $K(\\alpha)$. Lazard\\index{Lazard, Daniel} and\nRioboo\\index{Rioboo, Renaud} \\cite{lazard1990}, and Trager"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
@@ -406,10 +424,19 @@
   },
   {
    "kind": "para",
-   "tex": "The primitive part in (ii) matters. Lazard and Rioboo state the theorem with\n``the remainder of degree~$n$'', and Mulders \\cite{mulders1997} showed that the\nphrase has two readings. Read as the subresultant $T_n$ of index $n$ of $D$ and\n$A - Z D'$, the formula is correct: $T_n(\\alpha, x)$ is a nonzero multiple of\n$\\gcd(D, A - \\alpha D')$. Read as the element of degree $n$ of the subresultant\nPRS, $T_{j-1}$ in Mulders' indexing, as in \\cite{geddes1992} and in Axiom~2.0,\nit can vanish identically at $\\alpha$: in Mulders' Example~4.1,\n$R_1(x, 1/4) = 0$. Mulders lists four remedies: take the primitive part with\nrespect to $x$, as (ii) does; use $T_n$ itself; divide out the gcds of the\nleading coefficient with the factor of $R$; or take the next remainder of\nhigher degree. \\algname{IntRationalLogPart} below uses the division\n(Exercise~2.3), which is due to Bronstein (1997), as the footnote to SI~I,\nTheorem~2.5.1 records.",
+   "tex": "The primitive part in (ii) matters. Lazard and Rioboo state the theorem with\n``the remainder of degree~$n$'', and Mulders\\index{Mulders, Thom} \\cite{mulders1997} showed that the\nphrase has two readings. Read as the subresultant $T_n$ of index $n$ of $D$ and\n$A - Z D'$, the formula is correct: $T_n(\\alpha, x)$ is a nonzero multiple of\n$\\gcd(D, A - \\alpha D')$. Read as the element of degree $n$ of the subresultant\nPRS, $T_{j-1}$ in Mulders' indexing, as in \\cite{geddes1992} and in Axiom~2.0,\nit can vanish identically at $\\alpha$: in Mulders' Example~4.1,\n$R_1(x, 1/4) = 0$. Mulders lists four remedies: take the primitive part with\nrespect to $x$, as (ii) does; use $T_n$ itself; divide out the gcds of the\nleading coefficient with the factor of $R$; or take the next remainder of\nhigher degree. \\algname{IntRationalLogPart} below uses the division\n(Exercise~2.3), which is due to Bronstein\\index{Bronstein, Manuel} (1997), as the footnote to SI~I,\nTheorem~2.5.1 records.",
    "md": "The primitive part in (ii) matters. Lazard and Rioboo state the theorem with \\`\\`the remainder of degree\\~`$n$`'', and Mulders \\\\cite{mulders1997} showed that the phrase has two readings. Read as the subresultant `$T_n$` of index `$n$` of `$D$` and `$A - Z D'$`, the formula is correct: `$T_n(\\alpha, x)$` is a nonzero multiple of `$\\gcd(D, A - \\alpha D')$`. Read as the element of degree `$n$` of the subresultant PRS, `$T_{j-1}$` in Mulders' indexing, as in \\\\cite{geddes1992} and in Axiom\\~2.0, it can vanish identically at `$\\alpha$`: in Mulders' Example\\~4.1, `$R_1(x, 1/4) = 0$`. Mulders lists four remedies: take the primitive part with respect to `$x$`, as (ii) does; use `$T_n$` itself; divide out the gcds of the leading coefficient with the factor of `$R$`; or take the next remainder of higher degree. \\\\algname{IntRationalLogPart} below uses the division (Exercise\\~2.3), which is due to Bronstein (1997), as the footnote to SI\\~I, Theorem\\~2.5.1 records.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Mulders, Thom}",
+      "The primitive part in (ii) matters. Lazard and Rioboo state the theorem with\n``the remainder of degree~$n$'', and Mulders"
+     ],
+     [
+      "\\index{Bronstein, Manuel}",
+      "The primitive part in (ii) matters. Lazard and Rioboo state the theorem with\n``the remainder of degree~$n$'', and Mulders\\index{Mulders, Thom} \\cite{mulders1997} showed that the\nphrase has two readings. Read as the subresultant $T_n$ of index $n$ of $D$ and\n$A - Z D'$, the formula is correct: $T_n(\\alpha, x)$ is a nonzero multiple of\n$\\gcd(D, A - \\alpha D')$. Read as the element of degree $n$ of the subresultant\nPRS, $T_{j-1}$ in Mulders' indexing, as in \\cite{geddes1992} and in Axiom~2.0,\nit can vanish identically at $\\alpha$: in Mulders' Example~4.1,\n$R_1(x, 1/4) = 0$. Mulders lists four remedies: take the primitive part with\nrespect to $x$, as (ii) does; use $T_n$ itself; divide out the gcds of the\nleading coefficient with the factor of $R$; or take the next remainder of\nhigher degree. \\algname{IntRationalLogPart} below uses the division\n(Exercise~2.3), which is due to Bronstein"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
@@ -438,10 +465,15 @@
   },
   {
    "kind": "para",
-   "tex": "Czichowski \\cite{czichowski1995} observed that the same pairs $(Q_i, S_i)$ come\nout of a single Gr\\\"obner basis.",
+   "tex": "Czichowski\\index{Czichowski, G\\\"unter} \\cite{czichowski1995} observed that the same pairs $(Q_i, S_i)$ come\nout of a single Gr\\\"obner basis.",
    "md": "Czichowski \\\\cite{czichowski1995} observed that the same pairs `$(Q_i, S_i)$` come out of a single Gr\\\\\"obner basis.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Czichowski, G\\\"unter}",
+      "Czichowski"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
@@ -483,10 +515,15 @@
   },
   {
    "kind": "para",
-   "tex": "Czichowski's ideal is the first appearance of a construction that becomes\ncentral on curves: an ideal in $x$ and $Z$ whose zeros are the pairs\n(pole, residue). On a curve it acquires the defining equation of the curve as\na generator (Section~\\ref{sec:2.3}), and Kauers' heuristic \\cite{kauers2008} is built\non it (Chapter~18).",
+   "tex": "Czichowski's ideal is the first appearance of a construction that becomes\ncentral on curves: an ideal in $x$ and $Z$ whose zeros are the pairs\n(pole, residue). On a curve it acquires the defining equation of the curve as\na generator (Section~\\ref{sec:2.3}), and Kauers\\index{Kauers, Manuel}' heuristic \\cite{kauers2008} is built\non it (Chapter~18).",
    "md": "Czichowski's ideal is the first appearance of a construction that becomes central on curves: an ideal in `$x$` and `$Z$` whose zeros are the pairs (pole, residue). On a curve it acquires the defining equation of the curve as a generator (Section\\~\\\\ref{sec:2.3}), and Kauers' heuristic \\\\cite{kauers2008} is built on it (Chapter\\~18).",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Kauers, Manuel}",
+      "Czichowski's ideal is the first appearance of a construction that becomes\ncentral on curves: an ideal in $x$ and $Z$ whose zeros are the pairs\n(pole, residue). On a curve it acquires the defining equation of the curve as\na generator (Section~\\ref{sec:2.3}), and Kauers"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
@@ -633,10 +670,15 @@
   },
   {
    "kind": "para",
-   "tex": "Trager's resolution \\cite[Ch.~4, \\S2]{trager1984} is to write $f$ on an\n\\emph{integral basis}. Let $\\mathcal{O}_x$ be the integral closure of $K[x]$ in\n$K(C)$, and $w_1, \\dots, w_n$ a basis of $\\mathcal{O}_x$ as a $K[x]$-module\n(Chapter~5). Every $f \\in K(C)$ can be written uniquely as",
+   "tex": "Trager\\index{Trager, Barry M.}'s resolution \\cite[Ch.~4, \\S2]{trager1984} is to write $f$ on an\n\\emph{integral basis}. Let $\\mathcal{O}_x$ be the integral closure of $K[x]$ in\n$K(C)$, and $w_1, \\dots, w_n$ a basis of $\\mathcal{O}_x$ as a $K[x]$-module\n(Chapter~5). Every $f \\in K(C)$ can be written uniquely as",
    "md": "Trager's resolution \\\\cite\\[Ch.\\~4, \\\\S2\\]{trager1984} is to write `$f$` on an *integral basis*. Let `$\\mathcal{O}_x$` be the integral closure of `$K[x]$` in `$K(C)$`, and `$w_1, \\dots, w_n$` a basis of `$\\mathcal{O}_x$` as a `$K[x]$`\\-module (Chapter\\~5). Every `$f \\in K(C)$` can be written uniquely as",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Trager, Barry M.}",
+      "Trager"
+     ]
+    ]
    },
    "sep": "\n"
   },
@@ -740,10 +782,15 @@
   },
   {
    "kind": "para",
-   "tex": "The reduction step follows Hermite's. Let $E$ be a least common denominator of\nthe derivatives $w_i'$; it is squarefree \\cite[p.~45]{trager1984}, and there are\npolynomials $M_{ij}$ with $E w_i' = \\sum_j M_{ij} w_j$. Write\n$D = U V^{k+1}$ with $V$ squarefree, $\\gcd(U, V) = 1$, $k \\geq 1$, and $E \\mid UV$\n(multiplying numerator and $U$ by a factor of $E$ if necessary), and let\n$T = UV/E$. One looks for $B_1, \\dots, B_n \\in K[x]$ of degree $< \\deg V$ such\nthat",
+   "tex": "The reduction step follows Hermite\\index{Hermite, Charles}'s. Let $E$ be a least common denominator of\nthe derivatives $w_i'$; it is squarefree \\cite[p.~45]{trager1984}, and there are\npolynomials $M_{ij}$ with $E w_i' = \\sum_j M_{ij} w_j$. Write\n$D = U V^{k+1}$ with $V$ squarefree, $\\gcd(U, V) = 1$, $k \\geq 1$, and $E \\mid UV$\n(multiplying numerator and $U$ by a factor of $E$ if necessary), and let\n$T = UV/E$. One looks for $B_1, \\dots, B_n \\in K[x]$ of degree $< \\deg V$ such\nthat",
    "md": "The reduction step follows Hermite's. Let `$E$` be a least common denominator of the derivatives `$w_i'$`; it is squarefree \\\\cite\\[p.\\~45\\]{trager1984}, and there are polynomials `$M_{ij}$` with `$E w_i' = \\sum_j M_{ij} w_j$`. Write `$D = U V^{k+1}$` with `$V$` squarefree, `$\\gcd(U, V) = 1$`, `$k \\geq 1$`, and `$E \\mid UV$` (multiplying numerator and `$U$` by a factor of `$E$` if necessary), and let `$T = UV/E$`. One looks for `$B_1, \\dots, B_n \\in K[x]$` of degree `$< \\deg V$` such that",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Hermite, Charles}",
+      "The reduction step follows Hermite"
+     ]
+    ]
    },
    "sep": "\n"
   },
@@ -1101,10 +1148,15 @@
   },
   {
    "kind": "para",
-   "tex": "On $\\mathbb{P}^1$, $\\delta_\\alpha$ is the divisor of zeros of\n$\\gcd(D, A - \\alpha D')$, and the logarithmic part\n$\\sum_\\alpha \\alpha \\log \\gcd(D, A - \\alpha D')$ has exactly the residues of\n$\\omega$. On a curve one needs a function $u_\\alpha$ whose divisor is\n$\\delta_\\alpha$, or a multiple of it, and that is a different problem\n(Section~\\ref{sec:2.6}). The residues generate a free $\\Z$-module of finite\nrank; if $\\beta_1, \\dots, \\beta_k$ is a basis of it, which is also a $\\Q$-basis\nof the $\\Q$-span of the residues, then\n$\\Res_\\mathfrak{p}\\omega = \\sum_j r_{\\mathfrak{p} j}\\beta_j$ with\n$r_{\\mathfrak{p} j} \\in \\Z$, and the divisors are grouped into\n$\\delta_j = \\sum_\\mathfrak{p} r_{\\mathfrak{p} j}\\,\\mathfrak{p}$. Because the sum of all\nresidues of a differential is $0$ and the $\\beta_j$ are independent over $\\Q$,\neach $\\delta_j$ has degree~$0$. Chapter~8 builds these divisors as ideals of\n$\\mathcal{O}_x$, and Chapter~18 studies Kauers' heuristic, which looks for the\nleast $k$ such that $J_q^k$ is principal modulo the curve.",
+   "tex": "On $\\mathbb{P}^1$, $\\delta_\\alpha$ is the divisor of zeros of\n$\\gcd(D, A - \\alpha D')$, and the logarithmic part\n$\\sum_\\alpha \\alpha \\log \\gcd(D, A - \\alpha D')$ has exactly the residues of\n$\\omega$. On a curve one needs a function $u_\\alpha$ whose divisor is\n$\\delta_\\alpha$, or a multiple of it, and that is a different problem\n(Section~\\ref{sec:2.6}). The residues generate a free $\\Z$-module of finite\nrank; if $\\beta_1, \\dots, \\beta_k$ is a basis of it, which is also a $\\Q$-basis\nof the $\\Q$-span of the residues, then\n$\\Res_\\mathfrak{p}\\omega = \\sum_j r_{\\mathfrak{p} j}\\beta_j$ with\n$r_{\\mathfrak{p} j} \\in \\Z$, and the divisors are grouped into\n$\\delta_j = \\sum_\\mathfrak{p} r_{\\mathfrak{p} j}\\,\\mathfrak{p}$. Because the sum of all\nresidues of a differential is $0$ and the $\\beta_j$ are independent over $\\Q$,\neach $\\delta_j$ has degree~$0$. Chapter~8 builds these divisors as ideals of\n$\\mathcal{O}_x$, and Chapter~18 studies Kauers\\index{Kauers, Manuel}' heuristic, which looks for the\nleast $k$ such that $J_q^k$ is principal modulo the curve.",
    "md": "On `$\\mathbb{P}^1$`, `$\\delta_\\alpha$` is the divisor of zeros of `$\\gcd(D, A - \\alpha D')$`, and the logarithmic part `$\\sum_\\alpha \\alpha \\log \\gcd(D, A - \\alpha D')$` has exactly the residues of `$\\omega$`. On a curve one needs a function `$u_\\alpha$` whose divisor is `$\\delta_\\alpha$`, or a multiple of it, and that is a different problem (Section\\~\\\\ref{sec:2.6}). The residues generate a free `$\\Z$`\\-module of finite rank; if `$\\beta_1, \\dots, \\beta_k$` is a basis of it, which is also a `$\\Q$`\\-basis of the `$\\Q$`\\-span of the residues, then `$\\Res_\\mathfrak{p}\\omega = \\sum_j r_{\\mathfrak{p} j}\\beta_j$` with `$r_{\\mathfrak{p} j} \\in \\Z$`, and the divisors are grouped into `$\\delta_j = \\sum_\\mathfrak{p} r_{\\mathfrak{p} j}\\,\\mathfrak{p}$`. Because the sum of all residues of a differential is `$0$` and the `$\\beta_j$` are independent over `$\\Q$`, each `$\\delta_j$` has degree\\~`$0$`. Chapter\\~8 builds these divisors as ideals of `$\\mathcal{O}_x$`, and Chapter\\~18 studies Kauers' heuristic, which looks for the least `$k$` such that `$J_q^k$` is principal modulo the curve.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Kauers, Manuel}",
+      "On $\\mathbb{P}^1$, $\\delta_\\alpha$ is the divisor of zeros of\n$\\gcd(D, A - \\alpha D')$, and the logarithmic part\n$\\sum_\\alpha \\alpha \\log \\gcd(D, A - \\alpha D')$ has exactly the residues of\n$\\omega$. On a curve one needs a function $u_\\alpha$ whose divisor is\n$\\delta_\\alpha$, or a multiple of it, and that is a different problem\n(Section~\\ref{sec:2.6}). The residues generate a free $\\Z$-module of finite\nrank; if $\\beta_1, \\dots, \\beta_k$ is a basis of it, which is also a $\\Q$-basis\nof the $\\Q$-span of the residues, then\n$\\Res_\\mathfrak{p}\\omega = \\sum_j r_{\\mathfrak{p} j}\\beta_j$ with\n$r_{\\mathfrak{p} j} \\in \\Z$, and the divisors are grouped into\n$\\delta_j = \\sum_\\mathfrak{p} r_{\\mathfrak{p} j}\\,\\mathfrak{p}$. Because the sum of all\nresidues of a differential is $0$ and the $\\beta_j$ are independent over $\\Q$,\neach $\\delta_j$ has degree~$0$. Chapter~8 builds these divisors as ideals of\n$\\mathcal{O}_x$, and Chapter~18 studies Kauers"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
@@ -1134,10 +1186,15 @@
   },
   {
    "kind": "para",
-   "tex": "The branch-free part of $E$ is $B_p = x - 2$ (\\texttt{In[3]}), and $E'(2) = 9$.\nThe residue resultant has the roots $\\pm 1/3$ (\\texttt{In[4]}): over $x = 2$ the\ncurve has the two places $\\mathfrak{p}_\\pm = (2, \\pm 3)$, and the residue at\n$\\mathfrak{p}_\\pm$ is $\\pm 3/9$. The lexicographic basis of $J_q$ for $q = Z - 1/3$\nis $\\{3Z - 1,\\ y - 3,\\ x - 2\\}$ (\\texttt{In[5]}): one place, $\\mathfrak{p}_+$. For\nthe whole factor $9Z^2 - 1$ it is $\\{9Z^2 - 1,\\ y - 9Z,\\ x - 2\\}$\n(\\texttt{In[6]}), which is Czichowski's shape: the residue determines the place,\n$y = 9Z$. The $\\Q$-span of the residues is $\\Q \\cdot \\frac13$, and\n$\\delta = \\mathfrak{p}_+ - \\mathfrak{p}_-$.",
+   "tex": "The branch-free part of $E$ is $B_p = x - 2$ (\\texttt{In[3]}), and $E'(2) = 9$.\nThe residue resultant has the roots $\\pm 1/3$ (\\texttt{In[4]}): over $x = 2$ the\ncurve has the two places $\\mathfrak{p}_\\pm = (2, \\pm 3)$, and the residue at\n$\\mathfrak{p}_\\pm$ is $\\pm 3/9$. The lexicographic basis of $J_q$ for $q = Z - 1/3$\nis $\\{3Z - 1,\\ y - 3,\\ x - 2\\}$ (\\texttt{In[5]}): one place, $\\mathfrak{p}_+$. For\nthe whole factor $9Z^2 - 1$ it is $\\{9Z^2 - 1,\\ y - 9Z,\\ x - 2\\}$\n(\\texttt{In[6]}), which is Czichowski\\index{Czichowski, G\\\"unter}'s shape: the residue determines the place,\n$y = 9Z$. The $\\Q$-span of the residues is $\\Q \\cdot \\frac13$, and\n$\\delta = \\mathfrak{p}_+ - \\mathfrak{p}_-$.",
    "md": "The branch-free part of `$E$` is `$B_p = x - 2$` (\\\\texttt{In\\[3\\]}), and `$E'(2) = 9$`. The residue resultant has the roots `$\\pm 1/3$` (\\\\texttt{In\\[4\\]}): over `$x = 2$` the curve has the two places `$\\mathfrak{p}_\\pm = (2, \\pm 3)$`, and the residue at `$\\mathfrak{p}_\\pm$` is `$\\pm 3/9$`. The lexicographic basis of `$J_q$` for `$q = Z - 1/3$` is `$\\{3Z - 1,\\ y - 3,\\ x - 2\\}$` (\\\\texttt{In\\[5\\]}): one place, `$\\mathfrak{p}_+$`. For the whole factor `$9Z^2 - 1$` it is `$\\{9Z^2 - 1,\\ y - 9Z,\\ x - 2\\}$` (\\\\texttt{In\\[6\\]}), which is Czichowski's shape: the residue determines the place, `$y = 9Z$`. The `$\\Q$`\\-span of the residues is `$\\Q \\cdot \\frac13$`, and `$\\delta = \\mathfrak{p}_+ - \\mathfrak{p}_-$`.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Czichowski, G\\\"unter}",
+      "The branch-free part of $E$ is $B_p = x - 2$ (\\texttt{In[3]}), and $E'(2) = 9$.\nThe residue resultant has the roots $\\pm 1/3$ (\\texttt{In[4]}): over $x = 2$ the\ncurve has the two places $\\mathfrak{p}_\\pm = (2, \\pm 3)$, and the residue at\n$\\mathfrak{p}_\\pm$ is $\\pm 3/9$. The lexicographic basis of $J_q$ for $q = Z - 1/3$\nis $\\{3Z - 1,\\ y - 3,\\ x - 2\\}$ (\\texttt{In[5]}): one place, $\\mathfrak{p}_+$. For\nthe whole factor $9Z^2 - 1$ it is $\\{9Z^2 - 1,\\ y - 9Z,\\ x - 2\\}$\n(\\texttt{In[6]}), which is Czichowski"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
@@ -1387,7 +1444,7 @@
   {
    "kind": "transcript",
    "tex": "\\mtranscript{ch02/repeated}",
-   "md": "```text\n% transcript ch02/repeated: generated, edit si2/examples/ch02/repeated.m\nIn[1]:= q = z^4 - 2; S = x^3 + z x + 1;\n\nIn[2]:= Dn = Resultant[q, S, z]\nOut[2]= 1 + 4 x^3 - 2 x^4 + 6 x^6 + 4 x^9 + x^12\n\nIn[3]:= An = Coefficient[Resultant[q, S + e z D[S, x], z], e, 1]\nOut[3]= 8 x^2 - 16 x^5\n\nIn[4]:= R = Resultant[Dn, An - z D[Dn, x], x];\n\nIn[5]:= FactorSquareFreeList[R]\nOut[5]= {{-4547451243462656, 1}, {-2 + z^4, 3}}\n\nIn[6]:= sr = SubresultantPolynomials[Dn, An - z D[Dn, x], x];\n\nIn[7]:= Exponent[sr[[4]], x]\nOut[7]= 3\n\nIn[8]:= PolynomialGCD[Coefficient[sr[[4]], x, 3], q]\nOut[8]= 1\n\nIn[9]:= s3 = PolynomialRemainder[sr[[4]], q, z];\n\nIn[10]:= PolynomialRemainder[Expand[s3 - Coefficient[s3, x, 3] S], q, z]\nOut[10]= 0\n\nIn[11]:= Timing[Integrate`IntRationalLogPart[An/Dn, x, z]]\nOut[11]= {0.004922, {{-2 + z^4, 1 + x^3 + x z}}}\n\nIn[12]:= Integrate[An/Dn, x, Method -> {\"BronsteinRational\", \"RealForm\" -> None}]\nOut[12]= -8 RootSum[-1 + 2048 #1^4 &, Log[1 + x^3 - 8 x #1] #1 &]\n\nIn[13]:= Timing[F = Integrate[An/Dn, x]]\nOut[13]= {0.006004, 2 2^(1/4) ArcTan[x^2/2^(1/4)] - 2 2^(1/4) ArcTan[(Sqrt[2] x + x^2 + x^5)/2^(1/4)] - 2^(1/4) Log[1 - 2^(1/4) x + x^3] + 2^(1/4) Log[1 + 2^(1/4) x + x^3]}\n\nIn[14]:= Together[D[F, x] - An/Dn]\nOut[14]= 0\n\nIn[15]:= q3 = z^4 - 1/5000; S3 = x^6 - x^5 + x^4 - x^3 + x - 1 + 20 z x (x^4 - x^3 + x^2 - x + 1) + 100 z^2 (1 - x)^2 (x^2 + 1);\n\nIn[16]:= D3 = Resultant[q3, S3, z]; A3 = Coefficient[Resultant[q3, S3 + e z D[S3, x], z], e, 1];\n\nIn[17]:= Exponent[{A3, D3}, x]\nOut[17]= {20, 24}\n\nIn[18]:= Timing[FactorSquareFreeList[Resultant[D3, A3 - z D[D3, x], x]]]\nOut[18]= {0.007796, {{-24468928071786376467016805739169942913284239791661946765312, 1}, {59604644775390625, -1}, {-1 + 5000 z^4, 6}}}\n\nIn[19]:= Timing[Integrate[A3/D3, x, Method -> {\"BronsteinRational\", \"RealForm\" -> None}]]\nOut[19]= {0.042651, -8/5 RootSum[-1 + 32768 #1^4 &, Log[-1 + x - x^3 + x^4 - x^5 + x^6 - 32 x #1 + 32 x^2 #1 - 32 x^3 #1 + 32 x^4 #1 - 32 x^5 #1 + 256 #1^2 - 512 x #1^2 + 512 x^2 #1^2 - 512 x^3 #1^2 + 256 x^4 #1^2] #1 &]}\n```",
+   "md": "```text\n% transcript ch02/repeated: generated, edit si2/examples/ch02/repeated.m\nIn[1]:= q = z^4 - 2; S = x^3 + z x + 1;\n\nIn[2]:= Dn = Resultant[q, S, z]\nOut[2]= 1 + 4 x^3 - 2 x^4 + 6 x^6 + 4 x^9 + x^12\n\nIn[3]:= An = Coefficient[Resultant[q, S + e z D[S, x], z], e, 1]\nOut[3]= 8 x^2 - 16 x^5\n\nIn[4]:= R = Resultant[Dn, An - z D[Dn, x], x];\n\nIn[5]:= FactorSquareFreeList[R]\nOut[5]= {{-4547451243462656, 1}, {-2 + z^4, 3}}\n\nIn[6]:= sr = SubresultantPolynomials[Dn, An - z D[Dn, x], x];\n\nIn[7]:= Exponent[sr[[4]], x]\nOut[7]= 3\n\nIn[8]:= PolynomialGCD[Coefficient[sr[[4]], x, 3], q]\nOut[8]= 1\n\nIn[9]:= s3 = PolynomialRemainder[sr[[4]], q, z];\n\nIn[10]:= PolynomialRemainder[Expand[s3 - Coefficient[s3, x, 3] S], q, z]\nOut[10]= 0\n\nIn[11]:= Timing[Integrate`IntRationalLogPart[An/Dn, x, z]]\nOut[11]= {0.004793, {{-2 + z^4, 1 + x^3 + x z}}}\n\nIn[12]:= Integrate[An/Dn, x, Method -> {\"BronsteinRational\", \"RealForm\" -> None}]\nOut[12]= -8 RootSum[-1 + 2048 #1^4 &, Log[1 + x^3 - 8 x #1] #1 &]\n\nIn[13]:= Timing[F = Integrate[An/Dn, x]]\nOut[13]= {0.005787, 2 2^(1/4) ArcTan[x^2/2^(1/4)] - 2 2^(1/4) ArcTan[(Sqrt[2] x + x^2 + x^5)/2^(1/4)] - 2^(1/4) Log[1 - 2^(1/4) x + x^3] + 2^(1/4) Log[1 + 2^(1/4) x + x^3]}\n\nIn[14]:= Together[D[F, x] - An/Dn]\nOut[14]= 0\n\nIn[15]:= q3 = z^4 - 1/5000; S3 = x^6 - x^5 + x^4 - x^3 + x - 1 + 20 z x (x^4 - x^3 + x^2 - x + 1) + 100 z^2 (1 - x)^2 (x^2 + 1);\n\nIn[16]:= D3 = Resultant[q3, S3, z]; A3 = Coefficient[Resultant[q3, S3 + e z D[S3, x], z], e, 1];\n\nIn[17]:= Exponent[{A3, D3}, x]\nOut[17]= {20, 24}\n\nIn[18]:= Timing[FactorSquareFreeList[Resultant[D3, A3 - z D[D3, x], x]]]\nOut[18]= {0.008133, {{-24468928071786376467016805739169942913284239791661946765312, 1}, {59604644775390625, -1}, {-1 + 5000 z^4, 6}}}\n\nIn[19]:= Timing[Integrate[A3/D3, x, Method -> {\"BronsteinRational\", \"RealForm\" -> None}]]\nOut[19]= {0.042563, -8/5 RootSum[-1 + 32768 #1^4 &, Log[-1 + x - x^3 + x^4 - x^5 + x^6 - 32 x #1 + 32 x^2 #1 - 32 x^3 #1 + 32 x^4 #1 - 32 x^5 #1 + 256 #1^2 - 512 x #1^2 + 512 x^2 #1^2 - 512 x^3 #1^2 + 256 x^4 #1^2] #1 &]}\n```",
    "meta": {},
    "sep": "\n\n"
   },
@@ -1485,7 +1542,7 @@
   },
   {
    "kind": "para",
-   "tex": "\\index{Rioboo's algorithm}\\index{real form}\\index{continuity}\nWhen the integrand is real, a logarithmic part with complex residues should be\nreturned as a real function, and, as SI~I shows in \\S2.8, as one that is\ncontinuous wherever the integrand is. The classical rewriting\n$i \\log\\bigl((A + iB)/(A - iB)\\bigr) \\sim 2\\arctan(A/B)$ produces a real\nfunction, but one with a jump of $2\\pi$ at each real root of $B$. Rioboo's\nobservation \\cite{rioboo1991} is that the logarithm can be rewritten as a sum\nof arc-tangents of polynomials, which are continuous on $\\R$.",
+   "tex": "\\index{Rioboo's algorithm}\\index{real form}\\index{continuity}\nWhen the integrand is real, a logarithmic part with complex residues should be\nreturned as a real function, and, as SI~I shows in \\S2.8, as one that is\ncontinuous wherever the integrand is. The classical rewriting\n$i \\log\\bigl((A + iB)/(A - iB)\\bigr) \\sim 2\\arctan(A/B)$ produces a real\nfunction, but one with a jump of $2\\pi$ at each real root of $B$. Rioboo\\index{Rioboo, Renaud}'s\nobservation \\cite{rioboo1991} is that the logarithm can be rewritten as a sum\nof arc-tangents of polynomials, which are continuous on $\\R$.",
    "md": "When the integrand is real, a logarithmic part with complex residues should be returned as a real function, and, as SI\\~I shows in \\\\S2.8, as one that is continuous wherever the integrand is. The classical rewriting `$i \\log\\bigl((A + iB)/(A - iB)\\bigr) \\sim 2\\arctan(A/B)$` produces a real function, but one with a jump of `$2\\pi$` at each real root of `$B$`. Rioboo's observation \\\\cite{rioboo1991} is that the logarithm can be rewritten as a sum of arc-tangents of polynomials, which are continuous on `$\\R$`.",
    "meta": {
     "anchors": [
@@ -1500,6 +1557,10 @@
      [
       "\\index{continuity}",
       "\\index{Rioboo's algorithm}\\index{real form}"
+     ],
+     [
+      "\\index{Rioboo, Renaud}",
+      "\\index{Rioboo's algorithm}\\index{real form}\\index{continuity}\nWhen the integrand is real, a logarithmic part with complex residues should be\nreturned as a real function, and, as SI~I shows in \\S2.8, as one that is\ncontinuous wherever the integrand is. The classical rewriting\n$i \\log\\bigl((A + iB)/(A - iB)\\bigr) \\sim 2\\arctan(A/B)$ produces a real\nfunction, but one with a jump of $2\\pi$ at each real root of $B$. Rioboo"
      ]
     ]
    },
@@ -1614,7 +1675,7 @@
   {
    "kind": "transcript",
    "tex": "\\mtranscript{ch02/realform}",
-   "md": "```text\n% transcript ch02/realform: generated, edit si2/examples/ch02/realform.m\nIn[1]:= A = x^3 - 3 x + 1; B = x^2 - 2;\n\nIn[2]:= f = Together[D[2 ArcTan[A/B], x]]\nOut[2]= (2 (6 - 2 x - 3 x^2 + x^4))/(5 - 6 x + 5 x^2 + 2 x^3 - 5 x^4 + x^6)\n\nIn[3]:= Integrate`LogToAtan[A, B, x]\nOut[3]= 2 ArcTan[x] + 2 ArcTan[1 + x^2 + x^3] + 2 ArcTan[-3 + 2 x - x^2 - 3 x^3 + x^4 + x^5]\n\nIn[4]:= Together[D[Integrate`LogToAtan[A, B, x], x] - f]\nOut[4]= 0\n\nIn[5]:= {2 ArcTan[A/B] /. x -> 1414/1000, 2 ArcTan[A/B] /. x -> 1415/1000} // N\nOut[5]= {3.13868, -3.13079}\n\nIn[6]:= Integrate[f, x]\nOut[6]= 2 ArcTan[x] + 2 ArcTan[1 + x^2 + x^3] + 2 ArcTan[-3 + 2 x - x^2 - 3 x^3 + x^4 + x^5]\n\nIn[7]:= AlgebraicCurveGenus[y^3 - x, {x, y}]\nOut[7]= 0\n\nIn[8]:= Integrate[x^(1/3)/(1 + x), x, Method -> \"Trager\"]\nOut[8]= 3 x^(1/3) - Sqrt[3] ArcTan[-1/Sqrt[3] + (2 x^(1/3))/Sqrt[3]] - 1/2 Log[(1 + 3 x^(1/3) + 3 x^(2/3) + x)/(1 + x)]\n\nIn[9]:= Integrate[3 t^3/(1 + t^3), t]\nOut[9]= 3 t - Sqrt[3] ArcTan[(-1 + 2 t)/Sqrt[3]] - Log[1 + t] + 1/2 Log[1 - t + t^2]\n\nIn[10]:= AlgebraicCurveGenus[y^4 - x^2 + 1, {x, y}]\nOut[10]= 1\n\nIn[11]:= Timing[e1 = Integrate[(x^4 (x^2 - 1)^(1/4))/(3 x^4 - 4), x, Method -> \"Trager\"]; {LeafCount[e1], Count[e1, _ArcTan, Infinity], Count[e1, _UnitStep, Infinity]}]\nOut[11]= {7.6121, {1973, 3, 2}}\n```",
+   "md": "```text\n% transcript ch02/realform: generated, edit si2/examples/ch02/realform.m\nIn[1]:= A = x^3 - 3 x + 1; B = x^2 - 2;\n\nIn[2]:= f = Together[D[2 ArcTan[A/B], x]]\nOut[2]= (2 (6 - 2 x - 3 x^2 + x^4))/(5 - 6 x + 5 x^2 + 2 x^3 - 5 x^4 + x^6)\n\nIn[3]:= Integrate`LogToAtan[A, B, x]\nOut[3]= 2 ArcTan[x] + 2 ArcTan[1 + x^2 + x^3] + 2 ArcTan[-3 + 2 x - x^2 - 3 x^3 + x^4 + x^5]\n\nIn[4]:= Together[D[Integrate`LogToAtan[A, B, x], x] - f]\nOut[4]= 0\n\nIn[5]:= {2 ArcTan[A/B] /. x -> 1414/1000, 2 ArcTan[A/B] /. x -> 1415/1000} // N\nOut[5]= {3.13868, -3.13079}\n\nIn[6]:= Integrate[f, x]\nOut[6]= 2 ArcTan[x] + 2 ArcTan[1 + x^2 + x^3] + 2 ArcTan[-3 + 2 x - x^2 - 3 x^3 + x^4 + x^5]\n\nIn[7]:= AlgebraicCurveGenus[y^3 - x, {x, y}]\nOut[7]= 0\n\nIn[8]:= Integrate[x^(1/3)/(1 + x), x, Method -> \"Trager\"]\nOut[8]= 3 x^(1/3) - Sqrt[3] ArcTan[-1/Sqrt[3] + (2 x^(1/3))/Sqrt[3]] - 1/2 Log[(1 + 3 x^(1/3) + 3 x^(2/3) + x)/(1 + x)]\n\nIn[9]:= Integrate[3 t^3/(1 + t^3), t]\nOut[9]= 3 t - Sqrt[3] ArcTan[(-1 + 2 t)/Sqrt[3]] - Log[1 + t] + 1/2 Log[1 - t + t^2]\n\nIn[10]:= AlgebraicCurveGenus[y^4 - x^2 + 1, {x, y}]\nOut[10]= 1\n\nIn[11]:= Timing[e1 = Integrate[(x^4 (x^2 - 1)^(1/4))/(3 x^4 - 4), x, Method -> \"Trager\"]; {LeafCount[e1], Count[e1, _ArcTan, Infinity], Count[e1, _UnitStep, Infinity]}]\nOut[11]= {7.16308, {1973, 3, 2}}\n```",
    "meta": {},
    "sep": "\n\n"
   },
@@ -1684,10 +1745,15 @@
   },
   {
    "kind": "para",
-   "tex": "lies on $y^4 = x^2 - 1$, which has genus $1$ (\\texttt{In[10]}). The curve has\nno rational parameter, and the log arguments of Trager's answer lie in no\nrational subfield of $K(C)$, so Rioboo's algorithm has nothing to act on. Trager's\nalgorithm gives an antiderivative whose real form has three arc-tangents; one of\nthem winds around the origin on $x > 1.075$, so no choice of branch cut avoids\nit. Mathilda makes the result continuous on $|x| \\geq 1$ by placing the cut of\neach winding arc-tangent at a rational point and adding a step function there,\nthe Jeffrey--Rich correction \\cite{jeffrey1994}, at the price of an answer of\nalmost $2000$ leaves with two $\\mathrm{UnitStep}$ terms (\\texttt{In[11]}). Why\nno genus-$0$ subfield of this function field carries the log argument, and how\nthe steps are placed, is the subject of Section~15.5. Whether a continuous\n\\emph{elementary} real form exists for E1 is open (Exercise~2.11).",
+   "tex": "lies on $y^4 = x^2 - 1$, which has genus $1$ (\\texttt{In[10]}). The curve has\nno rational parameter, and the log arguments of Trager\\index{Trager, Barry M.}'s answer lie in no\nrational subfield of $K(C)$, so Rioboo's algorithm has nothing to act on. Trager's\nalgorithm gives an antiderivative whose real form has three arc-tangents; one of\nthem winds around the origin on $x > 1.075$, so no choice of branch cut avoids\nit. Mathilda makes the result continuous on $|x| \\geq 1$ by placing the cut of\neach winding arc-tangent at a rational point and adding a step function there,\nthe Jeffrey--Rich correction \\cite{jeffrey1994}, at the price of an answer of\nalmost $2000$ leaves with two $\\mathrm{UnitStep}$ terms (\\texttt{In[11]}). Why\nno genus-$0$ subfield of this function field carries the log argument, and how\nthe steps are placed, is the subject of Section~15.5. Whether a continuous\n\\emph{elementary} real form exists for E1 is open (Exercise~2.11).",
    "md": "lies on `$y^4 = x^2 - 1$`, which has genus `$1$` (\\\\texttt{In\\[10\\]}). The curve has no rational parameter, and the log arguments of Trager's answer lie in no rational subfield of `$K(C)$`, so Rioboo's algorithm has nothing to act on. Trager's algorithm gives an antiderivative whose real form has three arc-tangents; one of them winds around the origin on `$x > 1.075$`, so no choice of branch cut avoids it. Mathilda makes the result continuous on `$|x| \\geq 1$` by placing the cut of each winding arc-tangent at a rational point and adding a step function there, the Jeffrey--Rich correction \\\\cite{jeffrey1994}, at the price of an answer of almost `$2000$` leaves with two `$\\mathrm{UnitStep}$` terms (\\\\texttt{In\\[11\\]}). Why no genus-`$0$` subfield of this function field carries the log argument, and how the steps are placed, is the subject of Section\\~15.5. Whether a continuous *elementary* real form exists for E1 is open (Exercise\\~2.11).",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Trager, Barry M.}",
+      "lies on $y^4 = x^2 - 1$, which has genus $1$ (\\texttt{In[10]}). The curve has\nno rational parameter, and the log arguments of Trager"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
@@ -1833,10 +1899,19 @@
   },
   {
    "kind": "para",
-   "tex": "This is Risch's theorem \\cite{risch1970}, stated as Risch stated it in\nTheorem~\\ref{thm:risch-torsion}, in the form Trager made effective\n\\cite[Ch.~5, \\S\\S1--3, and Ch.~6]{trager1984}; it is proved in Chapter~8. The\nhypothesis on the poles is needed at infinity as well: the reduction of\nSection~\\ref{sec:2.2} removes only the multiple poles at finite places, and\nSection~7.3 moves a regular point to infinity by the shift $x = a + 1/z$ and\nreduces on a basis normal at infinity, so that the multiple poles there are\nremoved too or certify that the integral is not elementary. The\ndifference on the left is a differential with no residues and no poles, a\ndifferential of the first kind, so it vanishes or the integral is not\nelementary. The theorem asks two questions with no rational analogue: whether\neach $\\delta_j$ is a \\emph{torsion} point of $J(C)$, of finite order $n_j$, and\nwhether the differential of the first kind that remains is zero. In $\\mathbb{P}^1$ the\nfirst answer is always yes, with $n_j = 1$, and the second is trivial, since\n$\\mathbb{P}^1$ has no nonzero differentials of the first kind.",
+   "tex": "This is Risch's theorem \\cite{risch1970}, stated as Risch\\index{Risch, Robert H.} stated it in\nTheorem~\\ref{thm:risch-torsion}, in the form Trager\\index{Trager, Barry M.} made effective\n\\cite[Ch.~5, \\S\\S1--3, and Ch.~6]{trager1984}; it is proved in Chapter~8. The\nhypothesis on the poles is needed at infinity as well: the reduction of\nSection~\\ref{sec:2.2} removes only the multiple poles at finite places, and\nSection~7.3 moves a regular point to infinity by the shift $x = a + 1/z$ and\nreduces on a basis normal at infinity, so that the multiple poles there are\nremoved too or certify that the integral is not elementary. The\ndifference on the left is a differential with no residues and no poles, a\ndifferential of the first kind, so it vanishes or the integral is not\nelementary. The theorem asks two questions with no rational analogue: whether\neach $\\delta_j$ is a \\emph{torsion} point of $J(C)$, of finite order $n_j$, and\nwhether the differential of the first kind that remains is zero. In $\\mathbb{P}^1$ the\nfirst answer is always yes, with $n_j = 1$, and the second is trivial, since\n$\\mathbb{P}^1$ has no nonzero differentials of the first kind.",
    "md": "This is Risch's theorem \\\\cite{risch1970}, stated as Risch stated it in Theorem\\~\\\\ref{thm:risch-torsion}, in the form Trager made effective \\\\cite\\[Ch.\\~5, \\\\S\\\\S1--3, and Ch.\\~6\\]{trager1984}; it is proved in Chapter\\~8. The hypothesis on the poles is needed at infinity as well: the reduction of Section\\~\\\\ref{sec:2.2} removes only the multiple poles at finite places, and Section\\~7.3 moves a regular point to infinity by the shift `$x = a + 1/z$` and reduces on a basis normal at infinity, so that the multiple poles there are removed too or certify that the integral is not elementary. The difference on the left is a differential with no residues and no poles, a differential of the first kind, so it vanishes or the integral is not elementary. The theorem asks two questions with no rational analogue: whether each `$\\delta_j$` is a *torsion* point of `$J(C)$`, of finite order `$n_j$`, and whether the differential of the first kind that remains is zero. In `$\\mathbb{P}^1$` the first answer is always yes, with `$n_j = 1$`, and the second is trivial, since `$\\mathbb{P}^1$` has no nonzero differentials of the first kind.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Risch, Robert H.}",
+      "This is Risch's theorem \\cite{risch1970}, stated as Risch"
+     ],
+     [
+      "\\index{Trager, Barry M.}",
+      "This is Risch's theorem \\cite{risch1970}, stated as Risch\\index{Risch, Robert H.} stated it in\nTheorem~\\ref{thm:risch-torsion}, in the form Trager"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
@@ -1860,7 +1935,7 @@
   {
    "kind": "transcript",
    "tex": "\\mtranscript{ch02/torsion}",
-   "md": "```text\n% transcript ch02/torsion: generated, edit si2/examples/ch02/torsion.m\nIn[1]:= LoadModule[\"trager/Trager.m\"]\nOut[1]= True\n\nIn[2]:= AlgebraicCurveGenus[y^2 - x^3 - 1, {x, y}]\nOut[2]= 1\n\nIn[3]:= Trager`TragerIntegrate[1/Sqrt[x^3 + 1], x, \"Trager\"]\nOut[3]= {\"not elementary\", \"the Hermite remainder is a nonzero holomorphic differential (no residues)\"}\n\nIn[4]:= Trager`TragerIntegrate[1/((x - 3) Sqrt[x^3 + 1]), x, \"Trager\"]\nOut[4]= {\"not elementary\", \"residue divisor of infinite order: its orders modulo 19 and 29 disagree\"}\n\nIn[5]:= Trager`TragerIntegrate[1/((x - 2) Sqrt[x^3 + 1]), x, \"Trager\"]\nOut[5]= {\"not elementary\", \"the remainder minus the logarithmic part is a nonzero holomorphic differential\"}\n\nIn[6]:= AlgebraicCurveGenus[y^4 - x^4 - 1, {x, y}]\nOut[6]= 3\n\nIn[7]:= F = Integrate[1/(x^4 + 1)^(1/4), x, Method -> \"Trager\"]\nOut[7]= 1/4 ArcTan[2 x^3 (1 + x^4)^(1/4) + 2 x (1 + x^4)^(3/4)] + 1/4 Log[1 + 2 x^4 + 2 x^3 (1 + x^4)^(1/4) + 2 x^2 Sqrt[1 + x^4] + 2 x (1 + x^4)^(3/4)]\n\nIn[8]:= Simplify[D[F, x] - 1/(x^4 + 1)^(1/4)]\nOut[8]= 0\n\nIn[9]:= Integrate[1/(x^4 + 1)^(1/4), x]\nOut[9]= 1/2 ArcTan[x/(1 + x^4)^(1/4)] + 1/2 ArcTanh[x/(1 + x^4)^(1/4)]\n```",
+   "md": "```text\n% transcript ch02/torsion: generated, edit si2/examples/ch02/torsion.m\nIn[1]:= LoadModule[\"trager/Trager.m\"]\nOut[1]= True\n\nIn[2]:= AlgebraicCurveGenus[y^2 - x^3 - 1, {x, y}]\nOut[2]= 1\n\nIn[3]:= Trager`TragerIntegrate[1/Sqrt[x^3 + 1], x, \"Trager\"]\nOut[3]= {\"not elementary\", \"the Hermite remainder is a nonzero holomorphic differential (no residues)\"}\n\nIn[4]:= Trager`TragerIntegrate[1/((x - 3) Sqrt[x^3 + 1]), x, \"Trager\"]\nOut[4]= {\"not elementary\", \"residue divisor of infinite order: its orders modulo 19 and 29 disagree\"}\n\nIn[5]:= Trager`TragerIntegrate[1/((x - 2) Sqrt[x^3 + 1]), x, \"Trager\"]\nOut[5]= {\"not elementary\", \"the remainder minus the logarithmic part is a nonzero holomorphic differential\"}\n\nIn[6]:= AlgebraicCurveGenus[y^4 - x^4 - 1, {x, y}]\nOut[6]= 3\n\nIn[7]:= F = Integrate[1/(x^4 + 1)^(1/4), x, Method -> \"Trager\"]\nOut[7]= 1/4 ArcTan[2 x^3 (1 + x^4)^(1/4) + 2 x (1 + x^4)^(3/4)] + 1/2 ArcTanh[x/(1 + x^4)^(1/4)]\n\nIn[8]:= Simplify[D[F, x] - 1/(x^4 + 1)^(1/4)]\nOut[8]= 0\n\nIn[9]:= Integrate[1/(x^4 + 1)^(1/4), x]\nOut[9]= 1/2 ArcTan[x/(1 + x^4)^(1/4)] + 1/2 ArcTanh[x/(1 + x^4)^(1/4)]\n```",
    "meta": {},
    "sep": "\n\n"
   },
@@ -1875,8 +1950,8 @@
   },
   {
    "kind": "para",
-   "tex": "The Fermat quartic $y^4 = x^4 + 1$ has genus $3$ (\\texttt{In[6]}), and\n$\\int dx/(x^4+1)^{1/4}$ is elementary (\\texttt{In[7]}--\\texttt{In[8]}). The\ndifferential $dx/y$ has no finite poles; over $x = \\infty$ there are four places,\nwhere $y/x \\to \\zeta$ with $\\zeta^4 = 1$, and the residue at the place\n$\\mathfrak{p}_\\zeta$ is $-1/\\zeta$. The residues generate the $\\Z$-module with\nbasis $\\{1, i\\}$, and the real residues give\n$\\delta_1 = \\mathfrak{p}_{-1} - \\mathfrak{p}_{1}$. This divisor has order exactly\n$4$ in $J(C)$: no smaller multiple is principal (Exercise~2.9), and $4\\delta_1$\nis: $u = (y + x)/(y - x)$ has a zero of\norder $4$ at $\\mathfrak{p}_{-1}$, a pole of order $4$ at $\\mathfrak{p}_1$, and no other\nzeros or poles. The logand in Mathilda's answer is this $u$, written without a\ndenominator: since $(y - x)(y^3 + xy^2 + x^2y + x^3) = y^4 - x^4 = 1$,\n$u = (y + x)(y^3 + xy^2 + x^2y + x^3)$, and the coefficient $\\frac14$ in front of\nit is $\\beta_1/n_1$ with $n_1 = 4$. The imaginary residues give the arc-tangent.\nThe shorter form that \\B{Integrate}'s default route returns (\\texttt{In[9]})\nis the integral of $dt/(1 - t^4)$ under the substitution\n$t = x/(x^4+1)^{1/4}$, since $dt/dx = (x^4+1)^{-5/4}$ and\n$1 - t^4 = (x^4+1)^{-1}$.",
-   "md": "The Fermat quartic `$y^4 = x^4 + 1$` has genus `$3$` (\\\\texttt{In\\[6\\]}), and `$\\int dx/(x^4+1)^{1/4}$` is elementary (\\\\texttt{In\\[7\\]}--\\\\texttt{In\\[8\\]}). The differential `$dx/y$` has no finite poles; over `$x = \\infty$` there are four places, where `$y/x \\to \\zeta$` with `$\\zeta^4 = 1$`, and the residue at the place `$\\mathfrak{p}_\\zeta$` is `$-1/\\zeta$`. The residues generate the `$\\Z$`\\-module with basis `$\\{1, i\\}$`, and the real residues give `$\\delta_1 = \\mathfrak{p}_{-1} - \\mathfrak{p}_{1}$`. This divisor has order exactly `$4$` in `$J(C)$`: no smaller multiple is principal (Exercise\\~2.9), and `$4\\delta_1$` is: `$u = (y + x)/(y - x)$` has a zero of order `$4$` at `$\\mathfrak{p}_{-1}$`, a pole of order `$4$` at `$\\mathfrak{p}_1$`, and no other zeros or poles. The logand in Mathilda's answer is this `$u$`, written without a denominator: since `$(y - x)(y^3 + xy^2 + x^2y + x^3) = y^4 - x^4 = 1$`, `$u = (y + x)(y^3 + xy^2 + x^2y + x^3)$`, and the coefficient `$\\frac14$` in front of it is `$\\beta_1/n_1$` with `$n_1 = 4$`. The imaginary residues give the arc-tangent. The shorter form that \\\\B{Integrate}'s default route returns (\\\\texttt{In\\[9\\]}) is the integral of `$dt/(1 - t^4)$` under the substitution `$t = x/(x^4+1)^{1/4}$`, since `$dt/dx = (x^4+1)^{-5/4}$` and `$1 - t^4 = (x^4+1)^{-1}$`.",
+   "tex": "The Fermat quartic $y^4 = x^4 + 1$ has genus $3$ (\\texttt{In[6]}), and\n$\\int dx/(x^4+1)^{1/4}$ is elementary (\\texttt{In[7]}--\\texttt{In[8]}). The\ndifferential $dx/y$ has no finite poles; over $x = \\infty$ there are four places,\nwhere $y/x \\to \\zeta$ with $\\zeta^4 = 1$, and the residue at the place\n$\\mathfrak{p}_\\zeta$ is $-1/\\zeta$. The residues generate the $\\Z$-module with\nbasis $\\{1, i\\}$, and the real residues give\n$\\delta_1 = \\mathfrak{p}_{-1} - \\mathfrak{p}_{1}$. This divisor has order exactly\n$4$ in $J(C)$: no smaller multiple is principal (Exercise~2.9), and $4\\delta_1$\nis: $u = (y + x)/(y - x)$ has a zero of\norder $4$ at $\\mathfrak{p}_{-1}$, a pole of order $4$ at $\\mathfrak{p}_1$, and no other\nzeros or poles. Mathilda writes the logarithm with real arguments:\n$\\frac12\\operatorname{artanh}(x/y) = \\frac14\\log\\bigl((y+x)/(y-x)\\bigr)\n= \\frac14\\log u$, and the coefficient $\\frac14$ is $\\beta_1/n_1$ with $n_1 = 4$. The imaginary residues give the arc-tangent.\nThe shorter form that \\B{Integrate}'s default route returns (\\texttt{In[9]})\nis the integral of $dt/(1 - t^4)$ under the substitution\n$t = x/(x^4+1)^{1/4}$, since $dt/dx = (x^4+1)^{-5/4}$ and\n$1 - t^4 = (x^4+1)^{-1}$.",
+   "md": "The Fermat quartic `$y^4 = x^4 + 1$` has genus `$3$` (\\\\texttt{In\\[6\\]}), and `$\\int dx/(x^4+1)^{1/4}$` is elementary (\\\\texttt{In\\[7\\]}--\\\\texttt{In\\[8\\]}). The differential `$dx/y$` has no finite poles; over `$x = \\infty$` there are four places, where `$y/x \\to \\zeta$` with `$\\zeta^4 = 1$`, and the residue at the place `$\\mathfrak{p}_\\zeta$` is `$-1/\\zeta$`. The residues generate the `$\\Z$`\\-module with basis `$\\{1, i\\}$`, and the real residues give `$\\delta_1 = \\mathfrak{p}_{-1} - \\mathfrak{p}_{1}$`. This divisor has order exactly `$4$` in `$J(C)$`: no smaller multiple is principal (Exercise\\~2.9), and `$4\\delta_1$` is: `$u = (y + x)/(y - x)$` has a zero of order `$4$` at `$\\mathfrak{p}_{-1}$`, a pole of order `$4$` at `$\\mathfrak{p}_1$`, and no other zeros or poles. Mathilda writes the logarithm with real arguments: `$\\frac12\\operatorname{artanh}(x/y) = \\frac14\\log\\bigl((y+x)/(y-x)\\bigr) = \\frac14\\log u$`, and the coefficient `$\\frac14$` is `$\\beta_1/n_1$` with `$n_1 = 4$`. The imaginary residues give the arc-tangent. The shorter form that \\\\B{Integrate}'s default route returns (\\\\texttt{In\\[9\\]}) is the integral of `$dt/(1 - t^4)$` under the substitution `$t = x/(x^4+1)^{1/4}$`, since `$dt/dx = (x^4+1)^{-5/4}$` and `$1 - t^4 = (x^4+1)^{-1}$`.",
    "meta": {
     "anchors": []
    },
@@ -1930,28 +2005,63 @@
   },
   {
    "kind": "para",
-   "tex": "The integration of rational functions by partial fractions goes back to\nLeibniz and Johann Bernoulli; SI~I's introduction to its Chapter~2 tells the\nstory. Ostrogradsky \\cite{ostrogradsky1845} and Hermite \\cite{hermite1872}\ngave the first methods that find the rational part without factoring the\ndenominator; Horowitz \\cite{horowitz1971} rediscovered Ostrogradsky's method\nand analysed its cost, and Mack \\cite{mack1975} gave the linear version of\nHermite's reduction, which SI~I presents in \\S2.2 and Mathilda uses.",
+   "tex": "The integration of rational functions by partial fractions goes back to\nLeibniz and Johann Bernoulli; SI~I's introduction to its Chapter~2 tells the\nstory. Ostrogradsky\\index{Ostrogradsky, M. W.} \\cite{ostrogradsky1845} and Hermite\\index{Hermite, Charles} \\cite{hermite1872}\ngave the first methods that find the rational part without factoring the\ndenominator; Horowitz \\cite{horowitz1971} rediscovered Ostrogradsky's method\nand analysed its cost, and Mack \\cite{mack1975} gave the linear version of\nHermite's reduction, which SI~I presents in \\S2.2 and Mathilda uses.",
    "md": "The integration of rational functions by partial fractions goes back to Leibniz and Johann Bernoulli; SI\\~I's introduction to its Chapter\\~2 tells the story. Ostrogradsky \\\\cite{ostrogradsky1845} and Hermite \\\\cite{hermite1872} gave the first methods that find the rational part without factoring the denominator; Horowitz \\\\cite{horowitz1971} rediscovered Ostrogradsky's method and analysed its cost, and Mack \\\\cite{mack1975} gave the linear version of Hermite's reduction, which SI\\~I presents in \\\\S2.2 and Mathilda uses.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Ostrogradsky, M. W.}",
+      "The integration of rational functions by partial fractions goes back to\nLeibniz and Johann Bernoulli; SI~I's introduction to its Chapter~2 tells the\nstory. Ostrogradsky"
+     ],
+     [
+      "\\index{Hermite, Charles}",
+      "The integration of rational functions by partial fractions goes back to\nLeibniz and Johann Bernoulli; SI~I's introduction to its Chapter~2 tells the\nstory. Ostrogradsky\\index{Ostrogradsky, M. W.} \\cite{ostrogradsky1845} and Hermite"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
   {
    "kind": "para",
-   "tex": "The logarithmic part without factoring is due independently to Rothstein, in\nhis thesis \\cite{rothstein1976} and at the 1977 MACSYMA users' conference\n\\cite{rothstein1977}, and to Trager \\cite{trager1976}, who also showed that the\nresidues generate the minimal field of the answer. Lazard and Rioboo\n\\cite{lazard1990} replaced the algebraic gcds by subresultants, an idea Trager\nhad implemented in his Axiom integrator without publishing it (SI~I, \\S2.5); Mulders\n\\cite{mulders1997} showed that the published formula has two readings, one of\nwhich can vanish identically at a residue, and listed four remedies; the\ndivision by gcds that SI~I and Mathilda use is Bronstein's. Czichowski\n\\cite{czichowski1995} obtained the same pairs from a lexicographic Gr\\\"obner\nbasis. Rioboo's thesis \\cite{rioboo1991} contains the conversion to\narc-tangents of polynomials. Jeffrey and Rich \\cite{jeffrey1994} treat the\nremoval of spurious discontinuities by step functions, which is the device of\nSection~\\ref{sec:2.5} for E1.",
+   "tex": "The logarithmic part without factoring is due independently to Rothstein\\index{Rothstein, Michael}, in\nhis thesis \\cite{rothstein1976} and at the 1977 MACSYMA users' conference\n\\cite{rothstein1977}, and to Trager \\cite{trager1976}, who also showed that the\nresidues generate the minimal field of the answer. Lazard\\index{Lazard, Daniel} and Rioboo\\index{Rioboo, Renaud}\n\\cite{lazard1990} replaced the algebraic gcds by subresultants, an idea Trager\nhad implemented in his Axiom integrator without publishing it (SI~I, \\S2.5); Mulders\n\\cite{mulders1997} showed that the published formula has two readings, one of\nwhich can vanish identically at a residue, and listed four remedies; the\ndivision by gcds that SI~I and Mathilda use is Bronstein\\index{Bronstein, Manuel}'s. Czichowski\\index{Czichowski, G\\\"unter}\n\\cite{czichowski1995} obtained the same pairs from a lexicographic Gr\\\"obner\nbasis. Rioboo's thesis \\cite{rioboo1991} contains the conversion to\narc-tangents of polynomials. Jeffrey and Rich \\cite{jeffrey1994} treat the\nremoval of spurious discontinuities by step functions, which is the device of\nSection~\\ref{sec:2.5} for E1.",
    "md": "The logarithmic part without factoring is due independently to Rothstein, in his thesis \\\\cite{rothstein1976} and at the 1977 MACSYMA users' conference \\\\cite{rothstein1977}, and to Trager \\\\cite{trager1976}, who also showed that the residues generate the minimal field of the answer. Lazard and Rioboo \\\\cite{lazard1990} replaced the algebraic gcds by subresultants, an idea Trager had implemented in his Axiom integrator without publishing it (SI\\~I, \\\\S2.5); Mulders \\\\cite{mulders1997} showed that the published formula has two readings, one of which can vanish identically at a residue, and listed four remedies; the division by gcds that SI\\~I and Mathilda use is Bronstein's. Czichowski \\\\cite{czichowski1995} obtained the same pairs from a lexicographic Gr\\\\\"obner basis. Rioboo's thesis \\\\cite{rioboo1991} contains the conversion to arc-tangents of polynomials. Jeffrey and Rich \\\\cite{jeffrey1994} treat the removal of spurious discontinuities by step functions, which is the device of Section\\~\\\\ref{sec:2.5} for E1.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Rothstein, Michael}",
+      "The logarithmic part without factoring is due independently to Rothstein"
+     ],
+     [
+      "\\index{Lazard, Daniel}",
+      "The logarithmic part without factoring is due independently to Rothstein\\index{Rothstein, Michael}, in\nhis thesis \\cite{rothstein1976} and at the 1977 MACSYMA users' conference\n\\cite{rothstein1977}, and to Trager \\cite{trager1976}, who also showed that the\nresidues generate the minimal field of the answer. Lazard"
+     ],
+     [
+      "\\index{Rioboo, Renaud}",
+      "The logarithmic part without factoring is due independently to Rothstein\\index{Rothstein, Michael}, in\nhis thesis \\cite{rothstein1976} and at the 1977 MACSYMA users' conference\n\\cite{rothstein1977}, and to Trager \\cite{trager1976}, who also showed that the\nresidues generate the minimal field of the answer. Lazard\\index{Lazard, Daniel} and Rioboo"
+     ],
+     [
+      "\\index{Bronstein, Manuel}",
+      "The logarithmic part without factoring is due independently to Rothstein\\index{Rothstein, Michael}, in\nhis thesis \\cite{rothstein1976} and at the 1977 MACSYMA users' conference\n\\cite{rothstein1977}, and to Trager \\cite{trager1976}, who also showed that the\nresidues generate the minimal field of the answer. Lazard\\index{Lazard, Daniel} and Rioboo\\index{Rioboo, Renaud}\n\\cite{lazard1990} replaced the algebraic gcds by subresultants, an idea Trager\nhad implemented in his Axiom integrator without publishing it (SI~I, \\S2.5); Mulders\n\\cite{mulders1997} showed that the published formula has two readings, one of\nwhich can vanish identically at a residue, and listed four remedies; the\ndivision by gcds that SI~I and Mathilda use is Bronstein"
+     ],
+     [
+      "\\index{Czichowski, G\\\"unter}",
+      "The logarithmic part without factoring is due independently to Rothstein\\index{Rothstein, Michael}, in\nhis thesis \\cite{rothstein1976} and at the 1977 MACSYMA users' conference\n\\cite{rothstein1977}, and to Trager \\cite{trager1976}, who also showed that the\nresidues generate the minimal field of the answer. Lazard\\index{Lazard, Daniel} and Rioboo\\index{Rioboo, Renaud}\n\\cite{lazard1990} replaced the algebraic gcds by subresultants, an idea Trager\nhad implemented in his Axiom integrator without publishing it (SI~I, \\S2.5); Mulders\n\\cite{mulders1997} showed that the published formula has two readings, one of\nwhich can vanish identically at a residue, and listed four remedies; the\ndivision by gcds that SI~I and Mathilda use is Bronstein\\index{Bronstein, Manuel}'s. Czichowski"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
   {
    "kind": "para",
-   "tex": "Trager's thesis \\cite{trager1984} carried Hermite's reduction (its Chapter~4)\nand the residue computation (its Chapter~5) to algebraic function fields, using\nintegral bases, and reduced the remaining question to the order of divisors in\nthe Jacobian (its Chapter~6), following Risch \\cite{risch1970}. Kauers\n\\cite{kauers2008} replaced Trager's divisor arithmetic, for the logarithmic\npart, by Gr\\\"obner bases of the residue ideals $J_q$ of Section~\\ref{sec:2.3}; his\nmethod is a heuristic, since it searches for a principal power without a bound,\nand Chapter~18 pairs it with Trager's decision procedure.\n\\todo{verify the pages of Kauers 2008 (ISSAC, 133--140 in common.bib)}",
+   "tex": "Trager's thesis \\cite{trager1984} carried Hermite's reduction (its Chapter~4)\nand the residue computation (its Chapter~5) to algebraic function fields, using\nintegral bases, and reduced the remaining question to the order of divisors in\nthe Jacobian (its Chapter~6), following Risch \\cite{risch1970}. Kauers\\index{Kauers, Manuel}\n\\cite{kauers2008} replaced Trager's divisor arithmetic, for the logarithmic\npart, by Gr\\\"obner bases of the residue ideals $J_q$ of Section~\\ref{sec:2.3}; his\nmethod is a heuristic, since it searches for a principal power without a bound,\nand Chapter~18 pairs it with Trager's decision procedure.\n\\todo{verify the pages of Kauers 2008 (ISSAC, 133--140 in common.bib)}",
    "md": "Trager's thesis \\\\cite{trager1984} carried Hermite's reduction (its Chapter\\~4) and the residue computation (its Chapter\\~5) to algebraic function fields, using integral bases, and reduced the remaining question to the order of divisors in the Jacobian (its Chapter\\~6), following Risch \\\\cite{risch1970}. Kauers \\\\cite{kauers2008} replaced Trager's divisor arithmetic, for the logarithmic part, by Gr\\\\\"obner bases of the residue ideals `$J_q$` of Section\\~\\\\ref{sec:2.3}; his method is a heuristic, since it searches for a principal power without a bound, and Chapter\\~18 pairs it with Trager's decision procedure. \\\\todo{verify the pages of Kauers 2008 (ISSAC, 133--140 in common.bib)}",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Kauers, Manuel}",
+      "Trager's thesis \\cite{trager1984} carried Hermite's reduction (its Chapter~4)\nand the residue computation (its Chapter~5) to algebraic function fields, using\nintegral bases, and reduced the remaining question to the order of divisors in\nthe Jacobian (its Chapter~6), following Risch \\cite{risch1970}. Kauers"
+     ]
+    ]
    },
    "sep": "\n"
   }

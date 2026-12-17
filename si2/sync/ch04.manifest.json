@@ -1,6 +1,6 @@
 {
  "chapter": "ch04",
- "tex_sha": "92327f2831192faa",
+ "tex_sha": "157a1049335f6040",
  "note_index": 1,
  "items": [
   {
@@ -72,10 +72,27 @@
   },
   {
    "kind": "para",
-   "tex": "The material is classical, and we prove what the algorithms use. The rest of the theory\n(the existence of the genus, the Riemann--Roch theorem, the residue theorem) we state\nwith references to Chevalley~\\cite{chevalley1951}, Stichtenoth~\\cite{stichtenoth2009}\nand Fulton~\\cite{fulton2008}. What is not classical is the computational point of view.\nA place is not a point of a curve but a branch through one, and computing one\nmeans computing a Puiseux expansion, preferably without introducing algebraic numbers\nthat the place itself does not need (Section~\\ref{ch4:places}). A divisor is not a\nformal sum of points but a pair of ideals in two Dedekind domains, which an\nalgorithm stores as two matrices in Hermite form (Section~\\ref{ch4:divisors}).",
+   "tex": "The material is classical, and we prove what the algorithms use. The rest of the theory\n(the existence of the genus, the Riemann--Roch theorem, the residue theorem) we state\nwith references to Chevalley\\index{Chevalley, Claude}~\\cite{chevalley1951}, Stichtenoth\\index{Stichtenoth, Henning}~\\cite{stichtenoth2009}\nand Fulton\\index{Fulton, William}~\\cite{fulton2008}. What is not classical is the computational point of view.\nA place is not a point of a curve but a branch through one, and computing one\nmeans computing a Puiseux expansion, preferably without introducing algebraic numbers\nthat the place itself does not need (Section~\\ref{ch4:places}). A divisor is not a\nformal sum of points but a pair of ideals in two Dedekind\\index{Dedekind, Richard} domains, which an\nalgorithm stores as two matrices in Hermite form (Section~\\ref{ch4:divisors}).",
    "md": "The material is classical, and we prove what the algorithms use. The rest of the theory (the existence of the genus, the Riemann--Roch theorem, the residue theorem) we state with references to Chevalley\\~\\\\cite{chevalley1951}, Stichtenoth\\~\\\\cite{stichtenoth2009} and Fulton\\~\\\\cite{fulton2008}. What is not classical is the computational point of view. A place is not a point of a curve but a branch through one, and computing one means computing a Puiseux expansion, preferably without introducing algebraic numbers that the place itself does not need (Section\\~\\\\ref{ch4:places}). A divisor is not a formal sum of points but a pair of ideals in two Dedekind domains, which an algorithm stores as two matrices in Hermite form (Section\\~\\\\ref{ch4:divisors}).",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Chevalley, Claude}",
+      "The material is classical, and we prove what the algorithms use. The rest of the theory\n(the existence of the genus, the Riemann--Roch theorem, the residue theorem) we state\nwith references to Chevalley"
+     ],
+     [
+      "\\index{Stichtenoth, Henning}",
+      "The material is classical, and we prove what the algorithms use. The rest of the theory\n(the existence of the genus, the Riemann--Roch theorem, the residue theorem) we state\nwith references to Chevalley\\index{Chevalley, Claude}~\\cite{chevalley1951}, Stichtenoth"
+     ],
+     [
+      "\\index{Fulton, William}",
+      "The material is classical, and we prove what the algorithms use. The rest of the theory\n(the existence of the genus, the Riemann--Roch theorem, the residue theorem) we state\nwith references to Chevalley\\index{Chevalley, Claude}~\\cite{chevalley1951}, Stichtenoth\\index{Stichtenoth, Henning}~\\cite{stichtenoth2009}\nand Fulton"
+     ],
+     [
+      "\\index{Dedekind, Richard}",
+      "The material is classical, and we prove what the algorithms use. The rest of the theory\n(the existence of the genus, the Riemann--Roch theorem, the residue theorem) we state\nwith references to Chevalley\\index{Chevalley, Claude}~\\cite{chevalley1951}, Stichtenoth\\index{Stichtenoth, Henning}~\\cite{stichtenoth2009}\nand Fulton\\index{Fulton, William}~\\cite{fulton2008}. What is not classical is the computational point of view.\nA place is not a point of a curve but a branch through one, and computing one\nmeans computing a Puiseux expansion, preferably without introducing algebraic numbers\nthat the place itself does not need (Section~\\ref{ch4:places}). A divisor is not a\nformal sum of points but a pair of ideals in two Dedekind"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
@@ -861,10 +878,15 @@
   },
   {
    "kind": "para",
-   "tex": "with rational coefficients. Duval's idea~\\cite{duval1989} is to compute\nparametrisations of this kind directly.",
+   "tex": "with rational coefficients. Duval\\index{Duval, Dominique}'s idea~\\cite{duval1989} is to compute\nparametrisations of this kind directly.",
    "md": "with rational coefficients. Duval's idea\\~\\\\cite{duval1989} is to compute parametrisations of this kind directly.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Duval, Dominique}",
+      "with rational coefficients. Duval"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
@@ -884,13 +906,17 @@
   },
   {
    "kind": "para",
-   "tex": "A \\emph{rational Puiseux parametrisation}\\index{Puiseux expansion!rational} of a\nplace $\\mathfrak{p}$ over $x=a$ is a pair",
+   "tex": "A \\emph{rational Puiseux\\index{Puiseux, Victor} parametrisation}\\index{Puiseux expansion!rational} of a\nplace $\\mathfrak{p}$ over $x=a$ is a pair",
    "md": "**Definition**. A *rational Puiseux parametrisation* of a place `$\\mathfrak{p}$` over `$x=a$` is a pair",
    "meta": {
     "anchors": [
      [
+      "\\index{Puiseux, Victor}",
+      "rational Puiseux"
+     ],
+     [
       "\\index{Puiseux expansion!rational}",
-      "A \\emph{rational Puiseux parametrisation}"
+      "A \\emph{rational Puiseux\\index{Puiseux, Victor} parametrisation}"
      ]
     ],
     "marker": "**Definition**."
@@ -1186,10 +1212,15 @@
   },
   {
    "kind": "para",
-   "tex": "Over $\\overline{K}$, $y^m-G$ is reducible exactly when $G$ is a $d$-th power in\n$\\overline{K}(x)$ for some prime $d\\mid m$ (Capelli's theorem; over an algebraically\nclosed field the exceptional case $-4h^4$ does not arise). Since each $p_i$ is\nsquarefree, the multiplicities of the roots of $G$ are the $k_i$, and the condition\non the gcd excludes that. Let $a$ be a root of $p_i$, so $G=(x-a)^{k}u$ with\n$k=k_i$ and $u(a)\\ne0$. The $m$ Puiseux roots are\n$y=\\omega(x-a)^{k/m}u^{1/m}$, with $\\omega$ running over the $m$-th roots of unity.\nWrite $d=\\gcd(m,k)$. The exponent $k/m$ has denominator $m/d$ in lowest terms, so the\nrotation $(x-a)^{1/(m/d)}\\mapsto\\zeta(x-a)^{1/(m/d)}$ permutes the roots in orbits of\nlength $m/d$. That gives $d$ places with $e=m/d$. At infinity the same argument\napplies to $G=x^{\\deg G}u(1/x)$ in the variable $1/x$. At a point that is not a root\nof $G$, the fibre $y^m=G(a)$ is squarefree, and Proposition~\\ref{ch4:prop:etale}\napplies. Summing $(e-1)$ over the places, with $\\deg p_i$ roots for each $p_i$, gives\n$\\sum_i\\deg p_i\\,d_i(m/d_i-1)$ for the finite places and $m-\\gcd(m,\\deg G)$ for\nthe infinite ones, and Theorem~\\ref{ch4:thm:rh} gives~\\eqref{ch4:eq:cyclicgenus}.",
+   "tex": "Over $\\overline{K}$, $y^m-G$ is reducible exactly when $G$ is a $d$-th power in\n$\\overline{K}(x)$ for some prime $d\\mid m$ (Capelli's theorem; over an algebraically\nclosed field the exceptional case $-4h^4$ does not arise). Since each $p_i$ is\nsquarefree, the multiplicities of the roots of $G$ are the $k_i$, and the condition\non the gcd excludes that. Let $a$ be a root of $p_i$, so $G=(x-a)^{k}u$ with\n$k=k_i$ and $u(a)\\ne0$. The $m$ Puiseux\\index{Puiseux, Victor} roots are\n$y=\\omega(x-a)^{k/m}u^{1/m}$, with $\\omega$ running over the $m$-th roots of unity.\nWrite $d=\\gcd(m,k)$. The exponent $k/m$ has denominator $m/d$ in lowest terms, so the\nrotation $(x-a)^{1/(m/d)}\\mapsto\\zeta(x-a)^{1/(m/d)}$ permutes the roots in orbits of\nlength $m/d$. That gives $d$ places with $e=m/d$. At infinity the same argument\napplies to $G=x^{\\deg G}u(1/x)$ in the variable $1/x$. At a point that is not a root\nof $G$, the fibre $y^m=G(a)$ is squarefree, and Proposition~\\ref{ch4:prop:etale}\napplies. Summing $(e-1)$ over the places, with $\\deg p_i$ roots for each $p_i$, gives\n$\\sum_i\\deg p_i\\,d_i(m/d_i-1)$ for the finite places and $m-\\gcd(m,\\deg G)$ for\nthe infinite ones, and Theorem~\\ref{ch4:thm:rh} gives~\\eqref{ch4:eq:cyclicgenus}.",
    "md": "*Proof.* Over `$\\overline{K}$`, `$y^m-G$` is reducible exactly when `$G$` is a `$d$`\\-th power in `$\\overline{K}(x)$` for some prime `$d\\mid m$` (Capelli's theorem; over an algebraically closed field the exceptional case `$-4h^4$` does not arise). Since each `$p_i$` is squarefree, the multiplicities of the roots of `$G$` are the `$k_i$`, and the condition on the gcd excludes that. Let `$a$` be a root of `$p_i$`, so `$G=(x-a)^{k}u$` with `$k=k_i$` and `$u(a)\\ne0$`. The `$m$` Puiseux roots are `$y=\\omega(x-a)^{k/m}u^{1/m}$`, with `$\\omega$` running over the `$m$`\\-th roots of unity. Write `$d=\\gcd(m,k)$`. The exponent `$k/m$` has denominator `$m/d$` in lowest terms, so the rotation `$(x-a)^{1/(m/d)}\\mapsto\\zeta(x-a)^{1/(m/d)}$` permutes the roots in orbits of length `$m/d$`. That gives `$d$` places with `$e=m/d$`. At infinity the same argument applies to `$G=x^{\\deg G}u(1/x)$` in the variable `$1/x$`. At a point that is not a root of `$G$`, the fibre `$y^m=G(a)$` is squarefree, and Proposition\\~\\\\ref{ch4:prop:etale} applies. Summing `$(e-1)$` over the places, with `$\\deg p_i$` roots for each `$p_i$`, gives `$\\sum_i\\deg p_i\\,d_i(m/d_i-1)$` for the finite places and `$m-\\gcd(m,\\deg G)$` for the infinite ones, and Theorem\\~\\\\ref{ch4:thm:rh} gives\\~\\\\eqref{ch4:eq:cyclicgenus}.",
    "meta": {
-    "anchors": [],
+    "anchors": [
+     [
+      "\\index{Puiseux, Victor}",
+      "Over $\\overline{K}$, $y^m-G$ is reducible exactly when $G$ is a $d$-th power in\n$\\overline{K}(x)$ for some prime $d\\mid m$ (Capelli's theorem; over an algebraically\nclosed field the exceptional case $-4h^4$ does not arise). Since each $p_i$ is\nsquarefree, the multiplicities of the roots of $G$ are the $k_i$, and the condition\non the gcd excludes that. Let $a$ be a root of $p_i$, so $G=(x-a)^{k}u$ with\n$k=k_i$ and $u(a)\\ne0$. The $m$ Puiseux"
+     ]
+    ],
     "marker": "*Proof.*"
    },
    "sep": "\n"
@@ -1509,10 +1540,15 @@
   },
   {
    "kind": "para",
-   "tex": "By a theorem of Riemann, $\\deg D-\\ell(D)+1$ is bounded above as $D$ runs over the\ndivisors \\cite[\\S8.3]{fulton2008}, and it is $0$ for $D=0$.",
+   "tex": "By a theorem of Riemann\\index{Riemann, Bernhard}, $\\deg D-\\ell(D)+1$ is bounded above as $D$ runs over the\ndivisors \\cite[\\S8.3]{fulton2008}, and it is $0$ for $D=0$.",
    "md": "By a theorem of Riemann, `$\\deg D-\\ell(D)+1$` is bounded above as `$D$` runs over the divisors \\\\cite\\[\\\\S8.3\\]{fulton2008}, and it is `$0$` for `$D=0$`.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Riemann, Bernhard}",
+      "By a theorem of Riemann"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
@@ -1636,10 +1672,15 @@
   },
   {
    "kind": "para",
-   "tex": "This is \\cite[Thm.~1.5.15]{stichtenoth2009} and \\cite[\\S8.6]{fulton2008}. Its\nconsequences for this book are few but essential. On a curve of genus~$0$ with a\nplace $\\mathfrak{p}$ of degree~$1$, $\\ell(\\mathfrak{p})=2$, so there is a function $t$\nwith exactly one simple pole. By Theorem~\\ref{ch4:thm:deg0}, $[K(C):K(t)]=1$, so\n$K(C)=K(t)$: the curve is rational. This is the case where Rioboo's\nreal form carries over unchanged (Section~\\ref{sec:2.5}). On a curve of positive\ngenus, $P-Q$ is never principal for distinct places $P\\ne Q$ of degree~$1$: a function\nwith that divisor would have a single simple pole, and the curve would be rational.\nThis is why the logarithmic part of an integral is in general not a sum of logarithms\nof functions with one zero each. The\nlowest-degree divisors that are principal, and the multiples of a divisor that are,\ncarry the arithmetic of the integral.",
+   "tex": "This is \\cite[Thm.~1.5.15]{stichtenoth2009} and \\cite[\\S8.6]{fulton2008}. Its\nconsequences for this book are few but essential. On a curve of genus~$0$ with a\nplace $\\mathfrak{p}$ of degree~$1$, $\\ell(\\mathfrak{p})=2$, so there is a function $t$\nwith exactly one simple pole. By Theorem~\\ref{ch4:thm:deg0}, $[K(C):K(t)]=1$, so\n$K(C)=K(t)$: the curve is rational. This is the case where Rioboo\\index{Rioboo, Renaud}'s\nreal form carries over unchanged (Section~\\ref{sec:2.5}). On a curve of positive\ngenus, $P-Q$ is never principal for distinct places $P\\ne Q$ of degree~$1$: a function\nwith that divisor would have a single simple pole, and the curve would be rational.\nThis is why the logarithmic part of an integral is in general not a sum of logarithms\nof functions with one zero each. The\nlowest-degree divisors that are principal, and the multiples of a divisor that are,\ncarry the arithmetic of the integral.",
    "md": "This is \\\\cite\\[Thm.\\~1.5.15\\]{stichtenoth2009} and \\\\cite\\[\\\\S8.6\\]{fulton2008}. Its consequences for this book are few but essential. On a curve of genus\\~`$0$` with a place `$\\mathfrak{p}$` of degree\\~`$1$`, `$\\ell(\\mathfrak{p})=2$`, so there is a function `$t$` with exactly one simple pole. By Theorem\\~\\\\ref{ch4:thm:deg0}, `$[K(C):K(t)]=1$`, so `$K(C)=K(t)$`: the curve is rational. This is the case where Rioboo's real form carries over unchanged (Section\\~\\\\ref{sec:2.5}). On a curve of positive genus, `$P-Q$` is never principal for distinct places `$P\\ne Q$` of degree\\~`$1$`: a function with that divisor would have a single simple pole, and the curve would be rational. This is why the logarithmic part of an integral is in general not a sum of logarithms of functions with one zero each. The lowest-degree divisors that are principal, and the multiples of a divisor that are, carry the arithmetic of the integral.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Rioboo, Renaud}",
+      "This is \\cite[Thm.~1.5.15]{stichtenoth2009} and \\cite[\\S8.6]{fulton2008}. Its\nconsequences for this book are few but essential. On a curve of genus~$0$ with a\nplace $\\mathfrak{p}$ of degree~$1$, $\\ell(\\mathfrak{p})=2$, so there is a function $t$\nwith exactly one simple pole. By Theorem~\\ref{ch4:thm:deg0}, $[K(C):K(t)]=1$, so\n$K(C)=K(t)$: the curve is rational. This is the case where Rioboo"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
@@ -1706,10 +1747,15 @@
   },
   {
    "kind": "para",
-   "tex": "The ring $\\mathcal{O}_x$ is a Dedekind domain and a free $K[x]$-module of rank~$n$.\nIts nonzero prime ideals are the $\\mathfrak{p}\\cap\\mathcal{O}_x$ for the finite places\n$\\mathfrak{p}$, with $\\mathcal{O}_x/(\\mathfrak{p}\\cap\\mathcal{O}_x)\\cong K_\\mathfrak{p}$.\nEvery nonzero fractional ideal $I$ factors uniquely as\n$\\prod_\\mathfrak{p}(\\mathfrak{p}\\cap\\mathcal{O}_x)^{\\nu_\\mathfrak{p}(I)}$ with\n$\\nu_\\mathfrak{p}(I)=\\min_{h\\in I}\\nu_\\mathfrak{p}(h)$. The same holds for\n$\\mathcal{O}_\\infty$ and the places at infinity.",
+   "tex": "The ring $\\mathcal{O}_x$ is a Dedekind\\index{Dedekind, Richard} domain and a free $K[x]$-module of rank~$n$.\nIts nonzero prime ideals are the $\\mathfrak{p}\\cap\\mathcal{O}_x$ for the finite places\n$\\mathfrak{p}$, with $\\mathcal{O}_x/(\\mathfrak{p}\\cap\\mathcal{O}_x)\\cong K_\\mathfrak{p}$.\nEvery nonzero fractional ideal $I$ factors uniquely as\n$\\prod_\\mathfrak{p}(\\mathfrak{p}\\cap\\mathcal{O}_x)^{\\nu_\\mathfrak{p}(I)}$ with\n$\\nu_\\mathfrak{p}(I)=\\min_{h\\in I}\\nu_\\mathfrak{p}(h)$. The same holds for\n$\\mathcal{O}_\\infty$ and the places at infinity.",
    "md": "**Theorem**. The ring `$\\mathcal{O}_x$` is a Dedekind domain and a free `$K[x]$`\\-module of rank\\~`$n$`. Its nonzero prime ideals are the `$\\mathfrak{p}\\cap\\mathcal{O}_x$` for the finite places `$\\mathfrak{p}$`, with `$\\mathcal{O}_x/(\\mathfrak{p}\\cap\\mathcal{O}_x)\\cong K_\\mathfrak{p}$`. Every nonzero fractional ideal `$I$` factors uniquely as `$\\prod_\\mathfrak{p}(\\mathfrak{p}\\cap\\mathcal{O}_x)^{\\nu_\\mathfrak{p}(I)}$` with `$\\nu_\\mathfrak{p}(I)=\\min_{h\\in I}\\nu_\\mathfrak{p}(h)$`. The same holds for `$\\mathcal{O}_\\infty$` and the places at infinity.",
    "meta": {
-    "anchors": [],
+    "anchors": [
+     [
+      "\\index{Dedekind, Richard}",
+      "The ring $\\mathcal{O}_x$ is a Dedekind"
+     ]
+    ],
     "marker": "**Theorem**."
    },
    "sep": "\n"
@@ -1723,10 +1769,15 @@
   },
   {
    "kind": "para",
-   "tex": "This is the theory of Dedekind and Weber~\\cite{dedekind1882}; see\n\\cite[\\S3.2--3.3]{stichtenoth2009}. So a divisor $D$ is the same thing as a pair of\nfractional ideals, $I(D)\\subseteq K(C)$ for $\\mathcal{O}_x$ and $I_\\infty(D)$ for\n$\\mathcal{O}_\\infty$, with $\\nu_\\mathfrak{p}(I)=\\nu_\\mathfrak{p}(D)$. The principal\ndivisor of $f$ is the pair $(f\\mathcal{O}_x,f\\mathcal{O}_\\infty)$, and",
+   "tex": "This is the theory of Dedekind and Weber\\index{Weber, Heinrich}~\\cite{dedekind1882}; see\n\\cite[\\S3.2--3.3]{stichtenoth2009}. So a divisor $D$ is the same thing as a pair of\nfractional ideals, $I(D)\\subseteq K(C)$ for $\\mathcal{O}_x$ and $I_\\infty(D)$ for\n$\\mathcal{O}_\\infty$, with $\\nu_\\mathfrak{p}(I)=\\nu_\\mathfrak{p}(D)$. The principal\ndivisor of $f$ is the pair $(f\\mathcal{O}_x,f\\mathcal{O}_\\infty)$, and",
    "md": "This is the theory of Dedekind and Weber\\~\\\\cite{dedekind1882}; see \\\\cite\\[\\\\S3.2--3.3\\]{stichtenoth2009}. So a divisor `$D$` is the same thing as a pair of fractional ideals, `$I(D)\\subseteq K(C)$` for `$\\mathcal{O}_x$` and `$I_\\infty(D)$` for `$\\mathcal{O}_\\infty$`, with `$\\nu_\\mathfrak{p}(I)=\\nu_\\mathfrak{p}(D)$`. The principal divisor of `$f$` is the pair `$(f\\mathcal{O}_x,f\\mathcal{O}_\\infty)$`, and",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Weber, Heinrich}",
+      "This is the theory of Dedekind and Weber"
+     ]
+    ]
    },
    "sep": "\n"
   },
@@ -2103,10 +2154,19 @@
   },
   {
    "kind": "para",
-   "tex": "This goes back to Brill and Noether~\\cite{brillnoether1874}; for curves with ordinary\nsingularities it is in \\cite[\\S8.5]{fulton2008}. In the smooth case it can be checked\ndirectly at the finite places: at a smooth point, $dx/F_y=-dy/F_x$, and one of $F_x$,\n$F_y$ is nonzero there, so $dx/F_y$ has neither a zero nor a pole. The degree bound is\nthe condition at infinity. At a singular point the adjoint condition is exactly the\nintegrality of $(P/F_y)\\,dx$ at the places over it. Integral bases give another\ndescription (Chapter~5).",
+   "tex": "This goes back to Brill\\index{Brill, Alexander} and Noether\\index{Noether, Max}~\\cite{brillnoether1874}; for curves with ordinary\nsingularities it is in \\cite[\\S8.5]{fulton2008}. In the smooth case it can be checked\ndirectly at the finite places: at a smooth point, $dx/F_y=-dy/F_x$, and one of $F_x$,\n$F_y$ is nonzero there, so $dx/F_y$ has neither a zero nor a pole. The degree bound is\nthe condition at infinity. At a singular point the adjoint condition is exactly the\nintegrality of $(P/F_y)\\,dx$ at the places over it. Integral bases give another\ndescription (Chapter~5).",
    "md": "This goes back to Brill and Noether\\~\\\\cite{brillnoether1874}; for curves with ordinary singularities it is in \\\\cite\\[\\\\S8.5\\]{fulton2008}. In the smooth case it can be checked directly at the finite places: at a smooth point, `$dx/F_y=-dy/F_x$`, and one of `$F_x$`, `$F_y$` is nonzero there, so `$dx/F_y$` has neither a zero nor a pole. The degree bound is the condition at infinity. At a singular point the adjoint condition is exactly the integrality of `$(P/F_y)\\,dx$` at the places over it. Integral bases give another description (Chapter\\~5).",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Brill, Alexander}",
+      "This goes back to Brill"
+     ],
+     [
+      "\\index{Noether, Max}",
+      "This goes back to Brill\\index{Brill, Alexander} and Noether"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
@@ -2722,37 +2782,93 @@
   },
   {
    "kind": "para",
-   "tex": "Riemann's paper on Abelian functions~\\cite{riemann1857} is the origin of the genus,\nof the inequality that became the Riemann--Roch theorem, and of the bilinear\nrelations. Dedekind and Weber~\\cite{dedekind1882} gave the algebraic theory that this\nchapter follows. In it the places are the prime ideals of integral closures and the\ndivisors are the ideals, with no geometry and no analysis. Brill and\nNoether~\\cite{brillnoether1874} introduced the adjoint curves and the residue theorem\nof the plane-curve theory. Hurwitz's formula, of which Theorem~\\ref{ch4:thm:rh} is the\ncase of the map $x:C\\to\\mathbb{P}^1$, is from~\\cite{hurwitz1891}. \\todo{Riemann 1857,\nDedekind--Weber 1882, Brill--Noether 1874 and Hurwitz 1891 are not in the source\nlibrary: acquire them and verify the attributions.}",
+   "tex": "Riemann\\index{Riemann, Bernhard}'s paper on Abelian functions~\\cite{riemann1857} is the origin of the genus,\nof the inequality that became the Riemann--Roch theorem, and of the bilinear\nrelations. Dedekind\\index{Dedekind, Richard} and Weber\\index{Weber, Heinrich}~\\cite{dedekind1882} gave the algebraic theory that this\nchapter follows. In it the places are the prime ideals of integral closures and the\ndivisors are the ideals, with no geometry and no analysis. Brill\\index{Brill, Alexander} and\nNoether\\index{Noether, Max}~\\cite{brillnoether1874} introduced the adjoint curves and the residue theorem\nof the plane-curve theory. Hurwitz\\index{Hurwitz, Adolf}'s formula, of which Theorem~\\ref{ch4:thm:rh} is the\ncase of the map $x:C\\to\\mathbb{P}^1$, is from~\\cite{hurwitz1891}. \\todo{Riemann 1857,\nDedekind--Weber 1882, Brill--Noether 1874 and Hurwitz 1891 are not in the source\nlibrary: acquire them and verify the attributions.}",
    "md": "Riemann's paper on Abelian functions\\~\\\\cite{riemann1857} is the origin of the genus, of the inequality that became the Riemann--Roch theorem, and of the bilinear relations. Dedekind and Weber\\~\\\\cite{dedekind1882} gave the algebraic theory that this chapter follows. In it the places are the prime ideals of integral closures and the divisors are the ideals, with no geometry and no analysis. Brill and Noether\\~\\\\cite{brillnoether1874} introduced the adjoint curves and the residue theorem of the plane-curve theory. Hurwitz's formula, of which Theorem\\~\\\\ref{ch4:thm:rh} is the case of the map `$x:C\\to\\mathbb{P}^1$`, is from\\~\\\\cite{hurwitz1891}. \\\\todo{Riemann 1857, Dedekind--Weber 1882, Brill--Noether 1874 and Hurwitz 1891 are not in the source library: acquire them and verify the attributions.}",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Riemann, Bernhard}",
+      "Riemann"
+     ],
+     [
+      "\\index{Dedekind, Richard}",
+      "Riemann\\index{Riemann, Bernhard}'s paper on Abelian functions~\\cite{riemann1857} is the origin of the genus,\nof the inequality that became the Riemann--Roch theorem, and of the bilinear\nrelations. Dedekind"
+     ],
+     [
+      "\\index{Weber, Heinrich}",
+      "Riemann\\index{Riemann, Bernhard}'s paper on Abelian functions~\\cite{riemann1857} is the origin of the genus,\nof the inequality that became the Riemann--Roch theorem, and of the bilinear\nrelations. Dedekind\\index{Dedekind, Richard} and Weber"
+     ],
+     [
+      "\\index{Brill, Alexander}",
+      "Riemann\\index{Riemann, Bernhard}'s paper on Abelian functions~\\cite{riemann1857} is the origin of the genus,\nof the inequality that became the Riemann--Roch theorem, and of the bilinear\nrelations. Dedekind\\index{Dedekind, Richard} and Weber\\index{Weber, Heinrich}~\\cite{dedekind1882} gave the algebraic theory that this\nchapter follows. In it the places are the prime ideals of integral closures and the\ndivisors are the ideals, with no geometry and no analysis. Brill"
+     ],
+     [
+      "\\index{Noether, Max}",
+      "Riemann\\index{Riemann, Bernhard}'s paper on Abelian functions~\\cite{riemann1857} is the origin of the genus,\nof the inequality that became the Riemann--Roch theorem, and of the bilinear\nrelations. Dedekind\\index{Dedekind, Richard} and Weber\\index{Weber, Heinrich}~\\cite{dedekind1882} gave the algebraic theory that this\nchapter follows. In it the places are the prime ideals of integral closures and the\ndivisors are the ideals, with no geometry and no analysis. Brill\\index{Brill, Alexander} and\nNoether"
+     ],
+     [
+      "\\index{Hurwitz, Adolf}",
+      "Riemann\\index{Riemann, Bernhard}'s paper on Abelian functions~\\cite{riemann1857} is the origin of the genus,\nof the inequality that became the Riemann--Roch theorem, and of the bilinear\nrelations. Dedekind\\index{Dedekind, Richard} and Weber\\index{Weber, Heinrich}~\\cite{dedekind1882} gave the algebraic theory that this\nchapter follows. In it the places are the prime ideals of integral closures and the\ndivisors are the ideals, with no geometry and no analysis. Brill\\index{Brill, Alexander} and\nNoether\\index{Noether, Max}~\\cite{brillnoether1874} introduced the adjoint curves and the residue theorem\nof the plane-curve theory. Hurwitz"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
   {
    "kind": "para",
-   "tex": "The modern accounts that we cite are Chevalley~\\cite{chevalley1951}, whose\nalgebraic treatment of function fields of one variable is the model for\nStichtenoth's~\\cite{stichtenoth2009}, and Eichler~\\cite{eichler1966}, which treats\nalgebraic numbers and functions together. Fulton~\\cite{fulton2008} gives the\nplane-curve point of view, including the genus formula for ordinary singularities and\nthe Brill--Noether residue theorem. \\todo{Chevalley 1951, Stichtenoth 2009 and Eichler\n1966 are not held: verify the theorem numbers cited from Stichtenoth (Thm.~3.1.11,\n1.4.11, 1.5.15, 1.6.8, Prop.~4.2.9, Cor.~4.3.3, 3.6.8).}",
+   "tex": "The modern accounts that we cite are Chevalley\\index{Chevalley, Claude}~\\cite{chevalley1951}, whose\nalgebraic treatment of function fields of one variable is the model for\nStichtenoth\\index{Stichtenoth, Henning}'s~\\cite{stichtenoth2009}, and Eichler\\index{Eichler, Martin}~\\cite{eichler1966}, which treats\nalgebraic numbers and functions together. Fulton\\index{Fulton, William}~\\cite{fulton2008} gives the\nplane-curve point of view, including the genus formula for ordinary singularities and\nthe Brill--Noether residue theorem. \\todo{Chevalley 1951, Stichtenoth 2009 and Eichler\n1966 are not held: verify the theorem numbers cited from Stichtenoth (Thm.~3.1.11,\n1.4.11, 1.5.15, 1.6.8, Prop.~4.2.9, Cor.~4.3.3, 3.6.8).}",
    "md": "The modern accounts that we cite are Chevalley\\~\\\\cite{chevalley1951}, whose algebraic treatment of function fields of one variable is the model for Stichtenoth's\\~\\\\cite{stichtenoth2009}, and Eichler\\~\\\\cite{eichler1966}, which treats algebraic numbers and functions together. Fulton\\~\\\\cite{fulton2008} gives the plane-curve point of view, including the genus formula for ordinary singularities and the Brill--Noether residue theorem. \\\\todo{Chevalley 1951, Stichtenoth 2009 and Eichler 1966 are not held: verify the theorem numbers cited from Stichtenoth (Thm.\\~3.1.11, 1.4.11, 1.5.15, 1.6.8, Prop.\\~4.2.9, Cor.\\~4.3.3, 3.6.8).}",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Chevalley, Claude}",
+      "The modern accounts that we cite are Chevalley"
+     ],
+     [
+      "\\index{Stichtenoth, Henning}",
+      "The modern accounts that we cite are Chevalley\\index{Chevalley, Claude}~\\cite{chevalley1951}, whose\nalgebraic treatment of function fields of one variable is the model for\nStichtenoth"
+     ],
+     [
+      "\\index{Eichler, Martin}",
+      "The modern accounts that we cite are Chevalley\\index{Chevalley, Claude}~\\cite{chevalley1951}, whose\nalgebraic treatment of function fields of one variable is the model for\nStichtenoth\\index{Stichtenoth, Henning}'s~\\cite{stichtenoth2009}, and Eichler"
+     ],
+     [
+      "\\index{Fulton, William}",
+      "The modern accounts that we cite are Chevalley\\index{Chevalley, Claude}~\\cite{chevalley1951}, whose\nalgebraic treatment of function fields of one variable is the model for\nStichtenoth\\index{Stichtenoth, Henning}'s~\\cite{stichtenoth2009}, and Eichler\\index{Eichler, Martin}~\\cite{eichler1966}, which treats\nalgebraic numbers and functions together. Fulton"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
   {
    "kind": "para",
-   "tex": "Newton's polygon is from his letter of 1676 to Oldenburg, and Puiseux proved the\nconvergence of the series~\\cite{puiseux1850}. Walker's book~\\cite{walker1950}\ntreats places, branches and the delta invariant through Puiseux series. Duval's\nrational expansions~\\cite{duval1989} replaced the classical algorithm in computer\nalgebra. Her paper also gives the residue fields of the places and the cost bound\nthat we quote, and it is the method of Mathilda's \\texttt{ac\\_puiseux.c}. The\n\\'etale treatment of the unramified fibres, without factoring the fibre polynomial, is\nan implementation device; van Hoeij's integral basis\nalgorithm~\\cite{vanhoeij1994} uses Puiseux expansions at the singular fibres\nonly, for the same reason.",
+   "tex": "Newton's polygon is from his letter of 1676 to Oldenburg, and Puiseux proved the\nconvergence of the series~\\cite{puiseux1850}. Walker's book~\\cite{walker1950}\ntreats places, branches and the delta invariant through Puiseux series. Duval\\index{Duval, Dominique}'s\nrational expansions~\\cite{duval1989} replaced the classical algorithm in computer\nalgebra. Her paper also gives the residue fields of the places and the cost bound\nthat we quote, and it is the method of Mathilda's \\texttt{ac\\_puiseux.c}. The\n\\'etale treatment of the unramified fibres, without factoring the fibre polynomial, is\nan implementation device; van Hoeij\\index{Hoeij@van Hoeij, Mark}'s integral basis\nalgorithm~\\cite{vanhoeij1994} uses Puiseux expansions at the singular fibres\nonly, for the same reason.",
    "md": "Newton's polygon is from his letter of 1676 to Oldenburg, and Puiseux proved the convergence of the series\\~\\\\cite{puiseux1850}. Walker's book\\~\\\\cite{walker1950} treats places, branches and the delta invariant through Puiseux series. Duval's rational expansions\\~\\\\cite{duval1989} replaced the classical algorithm in computer algebra. Her paper also gives the residue fields of the places and the cost bound that we quote, and it is the method of Mathilda's \\\\texttt{ac\\\\\\_puiseux.c}. The \\\\'etale treatment of the unramified fibres, without factoring the fibre polynomial, is an implementation device; van Hoeij's integral basis algorithm\\~\\\\cite{vanhoeij1994} uses Puiseux expansions at the singular fibres only, for the same reason.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Duval, Dominique}",
+      "Newton's polygon is from his letter of 1676 to Oldenburg, and Puiseux proved the\nconvergence of the series~\\cite{puiseux1850}. Walker's book~\\cite{walker1950}\ntreats places, branches and the delta invariant through Puiseux series. Duval"
+     ],
+     [
+      "\\index{Hoeij@van Hoeij, Mark}",
+      "Newton's polygon is from his letter of 1676 to Oldenburg, and Puiseux proved the\nconvergence of the series~\\cite{puiseux1850}. Walker's book~\\cite{walker1950}\ntreats places, branches and the delta invariant through Puiseux series. Duval\\index{Duval, Dominique}'s\nrational expansions~\\cite{duval1989} replaced the classical algorithm in computer\nalgebra. Her paper also gives the residue fields of the places and the cost bound\nthat we quote, and it is the method of Mathilda's \\texttt{ac\\_puiseux.c}. The\n\\'etale treatment of the unramified fibres, without factoring the fibre polynomial, is\nan implementation device; van Hoeij"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
   {
    "kind": "para",
-   "tex": "Trager's thesis~\\cite[Ch.~1]{trager1984} collects the facts of this chapter that the\nintegration algorithm needs, in the language of Dedekind and Weber, and proves\nLiouville's theorem for algebraic functions in the form of\nTheorem~\\ref{ch4:thm:liouville}. The three kinds of differentials, and the\nobservation that a holomorphic differential is never exact, are classical; their use\nas the final certificate of non-elementarity is Trager's.",
+   "tex": "Trager\\index{Trager, Barry M.}'s thesis~\\cite[Ch.~1]{trager1984} collects the facts of this chapter that the\nintegration algorithm needs, in the language of Dedekind and Weber, and proves\nLiouville's theorem for algebraic functions in the form of\nTheorem~\\ref{ch4:thm:liouville}. The three kinds of differentials, and the\nobservation that a holomorphic differential is never exact, are classical; their use\nas the final certificate of non-elementarity is Trager's.",
    "md": "Trager's thesis\\~\\\\cite\\[Ch.\\~1\\]{trager1984} collects the facts of this chapter that the integration algorithm needs, in the language of Dedekind and Weber, and proves Liouville's theorem for algebraic functions in the form of Theorem\\~\\\\ref{ch4:thm:liouville}. The three kinds of differentials, and the observation that a holomorphic differential is never exact, are classical; their use as the final certificate of non-elementarity is Trager's.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Trager, Barry M.}",
+      "Trager"
+     ]
+    ]
    },
    "sep": "\n"
   }

@@ -31,7 +31,7 @@
 \label{ch1:history}
 
 The integral of a rational function is always elementary, and the algorithms
-that compute it are the subject of the second chapter of Bronstein's
+that compute it are the subject of the second chapter of Bronstein\index{Bronstein, Manuel}'s
 \emph{Symbolic Integration~I}~\cite{bronstein2005si1}, cited in this book as
 SI~I.
 The integral of an algebraic function is not: $\int dx/\sqrt{1-x^4}$, like any
@@ -40,26 +40,26 @@ function~\cite[p.~225]{chebyshev1864a}, while
 \[
   \int \frac{x\,dx}{\sqrt{x^4+10x^2-96x-71}}
 \]
-is one, a fact recalled in Skau's lectures on Abel~\cite{skau2017}, which give
+is one, a fact recalled in Skau's lectures on Abel\index{Abel, Niels Henrik}~\cite{skau2017}, which give
 its value as a single logarithm. Nothing in the shape of the two integrands tells
 them apart. The question that this book answers, and that occupied analysts for
 a century and a half before it was answered, is how to tell them apart by a
 finite computation, and how to write down the antiderivative when it exists.
 
-The question was posed in this form by Liouville in 1833, and it was given a
+The question was posed in this form by Liouville\index{Liouville, Joseph} in 1833, and it was given a
 partial answer in two quite different languages. The first is the language of
 the nineteenth century: continued fractions, elliptic functions, the periods of
 abelian integrals, and the substitutions that transform an elliptic differential
-into itself. In that language Abel, Liouville and Chebyshev reduced the problem
+into itself. In that language Abel, Liouville and Chebyshev\index{Chebyshev, Pafnuty L.} reduced the problem
 to the existence of certain polynomials, and Chebyshev, for one family of
 integrands, gave a procedure that terminates. The authors of the 1880s and 1890s
 found many \emph{pseudo-elliptic} integrals, integrals that look elliptic but are
-elementary, without finding a decision procedure; by 1916 Hardy could write that
+elementary, without finding a decision procedure; by 1916 Hardy\index{Hardy, G. H.} could write that
 there was reason to believe that none exists. The second language is that of
-differential algebra and algebraic geometry. Ritt and Rosenlicht recast
-Liouville's theory in it, and Risch showed in 1970 that the question reduces to
+differential algebra and algebraic geometry. Ritt\index{Ritt, Joseph Fels} and Rosenlicht\index{Rosenlicht, Maxwell} recast
+Liouville's theory in it, and Risch\index{Risch, Robert H.} showed in 1970 that the question reduces to
 deciding whether a divisor on a curve has finite order in the Jacobian. From
-that reduction came the algorithms of Davenport and Trager, Bronstein's
+that reduction came the algorithms of Davenport\index{Davenport, James H.} and Trager\index{Trager, Barry M.}, Bronstein's
 extension of Trager's algorithm to mixed elementary functions, and the
 implementations in computer algebra systems.
 
@@ -87,8 +87,9 @@ curve $F(x,y)=0$, and their theory begins with the observation that such an
 integral need not be a new transcendental function.
 
 \subsection*{Euler}
+\index{Euler, Leonhard}
 
-The first such observation is Fagnano's, on the arc of the lemniscate, and it was
+The first such observation is Fagnano\index{Fagnano, Giulio Carlo de' Toschi di}'s, on the arc of the lemniscate, and it was
 Euler who saw what it meant. His memoir E251~\cite{euler1761} opens by recalling
 that, prompted by the discoveries of Count Fagnano, he had found an algebraic
 relation between $x$ and $y$ satisfying the differential equation
@@ -98,14 +99,52 @@ relation between $x$ and $y$ satisfying the differential equation
 but that this relation was only a particular integral, since it contained no
 arbitrary constant. The memoir supplies the complete integral. Read backwards, it
 says that a sum of elliptic integrals of the first kind can be an algebraic
-function of the limits, which is the germ of the addition theorem and of Abel's
+function of the limits, which is the germ of the addition theorem and of Abel\index{Abel, Niels Henrik}'s
 theorem. \todo{verify: the journal and volume of E251; the scan shows only that
 it begins on p.~37}
+
+Euler came back to such integrals at the end of his life, and this time he chose
+the integrands for their difficulty. In memoirs written in 1776 and 1777 and
+published after his death, he integrated four differentials, each of which looks as
+if it should define a new transcendental function, using only logarithms and arcs
+of circles:
+\begin{gather*}
+  \int\frac{\sqrt{1+x^4}}{1-x^4}\,dx~\text{\cite{euler1794}},
+  \qquad
+  \int\frac{dx}{(1+x)\sqrt[4]{2x^2-1}}~\text{\cite{euler1795a}},
+  \\
+  \int\frac{dx}{(3\pm x^2)\sqrt[3]{1\pm 3x^2}}~\text{\cite{euler1797}},
+  \qquad
+  \int\frac{(1-x^2)^2\,dx}{(1+x^2)(1+6x^2+x^4)^{3/4}}~\text{\cite{euler1795b}}.
+\end{gather*}
+The titles show what he thought of them. The second is a \emph{specimen
+integrationis abstrusissimae}, a most abstruse integration; the third is a
+\emph{formula integralis maxime memorabilis}, a most memorable one; the fourth is
+\emph{maxime irrationalis}, most irrational, \emph{quam tamen per logarithmos et
+arcus circulares expedire licet}, yet it can be integrated by logarithms and arcs
+of circles. The first title adds \emph{aliarumque eiusdem generis}, and of others
+of the same kind. \todo{verify against the scans: the integrand of E689, which
+its title does not state; the companion integrals of E668, among them
+$\int x^2\,dx/\bigl((1-x^4)\sqrt{1+x^4}\bigr)$, and the substitution
+$2/u^2 = x^2+1/x^2$ by which they are integrated; the substitution
+$\sqrt{2ab}/u = ax+b/x$ for $\int(ax^2-b)\,dx/\bigl((ax^2+b)\sqrt{a^2x^4+b^2}\bigr)$;
+and the nested-radical integral
+$\int dx/\bigl((x^4+1)\sqrt{\sqrt{x^4+1}-x^2}\bigr)$ and its source}
+
+In the language of Part~II, the first three integrands live on curves of genus~$1$,
+namely $y^2=1+x^4$, $y^4=2x^2-1$ and $y^3=1\pm3x^2$, and the fourth on the curve
+$y^4=1+6x^2+x^4$ of genus~$3$. None of them is a rational integral in disguise.
+The first is pseudo-elliptic in the sense of Section~\ref{sec:pseudoelliptic}. The
+others are elementary integrals on curves that are not of the form $y^2=P$, which
+is the generality of this book. They are still a fair test of an integrator.
+Mathilda integrates all five, counting both signs of the third, and checks each
+answer by differentiation:
+\mtranscript{ch01/euler}
 
 \subsection*{Abel}
 
 The first volume of Crelle's \emph{Journal f\"ur die reine und angewandte
-Mathematik}, in 1826, contains Abel's memoir on the integration of
+Mathematik}, in 1826, contains Abel\index{Abel, Niels Henrik}'s memoir on the integration of
 $\varrho\,dx/\sqrt{R}$ for polynomials $\varrho$ and
 $R$~\cite[pp.~185--221]{abel1826}; the French text is no.~XI of his collected
 works~\cite{abel1881}. It begins with a computation that every reader of
@@ -124,7 +163,7 @@ $\varrho = M/N$, whose integral is a single logarithm. Abel then reverses the
 question: for which $R$ is there a pair $(p,q)$ making $\varrho$ a polynomial of
 given form? The answer runs through the continued fraction expansion of
 $\sqrt{R}$, and it connects the integrability of $\int(x+A)\,dx/\sqrt{R}$, for
-$R$ of degree~$4$, with the periodicity of that expansion, as Chebyshev later
+$R$ of degree~$4$, with the periodicity of that expansion, as Chebyshev\index{Chebyshev, Pafnuty L.} later
 summarised it~\cite[p.~227]{chebyshev1864a}. The memoir ends with a
 theorem that Abel announces without proof~\cite[p.~221]{abel1826}: if an integral
 $\int\varrho\,dx/\sqrt{R}$, with $\varrho$ and $R$ polynomials, can be expressed by
@@ -145,7 +184,7 @@ curve; that is the content of Chapter~9.
 
 \subsection*{Liouville}
 
-The problem in its general form was set by Liouville. On 7 December 1832 and
+The problem in its general form was set by Liouville\index{Liouville, Joseph}. On 7 December 1832 and
 4 February 1833 he presented two memoirs to the Acad\'emie des Sciences de Paris
 on the determination of integrals whose value is
 algebraic~\cite{liouville1833a,liouville1833b}. The memoirs themselves appeared in
@@ -206,7 +245,7 @@ algebraic, having the form $\alpha+\beta y+\dots+\lambda y^{\mu-1}$ with
 $\alpha,\dots,\lambda$ rational~\cite{liouville1838a}; and in 1839 and 1841 he
 applied the same ideas to second-order linear differential equations and to
 Riccati's equation~\cite{liouville1839,liouville1841}. \todo{source not held:
-Liouville 1841, on Riccati's equation; cited from Marchisotto and Zakeri} Ritt
+Liouville 1841, on Riccati's equation; cited from Marchisotto and Zakeri} Ritt\index{Ritt, Joseph Fels}
 dates the whole of this work to the years 1833--1841~\cite[p.~v]{ritt1948}.
 
 What Liouville left open was the step from the form of the integral to a test.
@@ -215,7 +254,7 @@ $v_i$ are unknown functions on the curve, and nothing in the theorem bounds them
 
 \subsection*{Chebyshev}
 
-Chebyshev's papers on the integration of irrational differentials begin in
+Chebyshev\index{Chebyshev, Pafnuty L.}'s papers on the integration of irrational differentials begin in
 1853~\cite{chebyshev1853}, with the binomial differentials
 $x^p(a+bx^r)^q\,dx$ whose elementary integrability he characterised completely;
 that theorem is now taught as Chebyshev's theorem~\cite{marchisotto1994}. His
@@ -227,7 +266,7 @@ concerns us here is a short note on
 \[
   \int\frac{x+A}{\sqrt{x^4+\alpha x^3+\beta x^2+\gamma x+\delta}}\,dx,
 \]
-printed in Liouville's journal in 1864 at the author's request; the editor's
+printed in Liouville\index{Liouville, Joseph}'s journal in 1864 at the author's request; the editor's
 footnote records that it first appeared in 1860 in the \emph{Bulletin} of the
 St Petersburg Academy~\cite[p.~225]{chebyshev1864a}.
 
@@ -237,7 +276,7 @@ there is at most one value of $A$ for which $\int(x+A)\,dx/\sqrt{R}$ is: for if
 there were two, $A=C$ and $A=C_1$, subtracting and dividing by $C-C_1$ would make
 $\int dx/\sqrt{R}$ elementary~\cite[p.~226]{chebyshev1864a}. Either one value of
 $A$ works, or none does. Chebyshev then explains why the existing criteria do not
-decide which. Abel's memoir shows that the integral is impossible for every $A$
+decide which. Abel\index{Abel, Niels Henrik}'s memoir shows that the integral is impossible for every $A$
 exactly when the continued fraction of $\sqrt{R}$ is not periodic; but no finite
 amount of the expansion can show that it is not periodic, since the length of the
 period is arbitrary. Criteria by definite integrals fail too, since they need the
@@ -305,8 +344,8 @@ $\int(z+B)\,dz/\sqrt{z^4+5z^3+3z^2-z}$, reduces to a curve with four rational
 branch points and is shown to be non-elementary for every~$B$ when a fractional
 value appears in the sequence~\cite[pp.~240--241]{chebyshev1864a}. \todo{verify:
 the quartic of Chebyshev's second example, read from an OCR layer} His theorems
-were given proofs by Zolotarev~\cite{zolotarev1874}, a fact recorded both by
-Dolbnia~\cite[p.~293]{dolbnia1890} and in Hardy's
+were given proofs by Zolotarev\index{Zolotarev, Egor I.}~\cite{zolotarev1874}, a fact recorded both by
+Dolbnia\index{Dolbnia, J.}~\cite[p.~293]{dolbnia1890} and in Hardy\index{Hardy, G. H.}'s
 bibliography~\cite{hardy1916}. \todo{source not held: Zolotarev 1874}
 
 % ===========================================================================
@@ -321,10 +360,10 @@ of~$x$.
 
 By Theorem~\ref{thm:liouville-history} a pseudo-elliptic integral is an algebraic
 function plus a linear combination of logarithms of functions on the curve
-$y^2=P$. Hardy's tract gives the definition in this form, as an elliptic integral
+$y^2=P$. Hardy\index{Hardy, G. H.}'s tract gives the definition in this form, as an elliptic integral
 expressible in terms of algebraical and logarithmic
 functions~\cite[\S V.19]{hardy1916}. The name has two attributions in our sources.
-Dolbnia, in 1890, credits it to G\"unther~\cite[p.~293]{dolbnia1890}. G\"unther,
+Dolbnia\index{Dolbnia, J.}, in 1890, credits it to G\"unther\index{Gunther@G\"unther, Siegmund}~\cite[p.~293]{dolbnia1890}. G\"unther,
 in 1882, says that a paper of Malet had recently drawn attention again to these
 integrals ``pour les appeler par ce nom''~\cite[p.~89]{gunther1882}, which we
 read as crediting Malet with the name. \todo{source not held: Malet, ``Two
@@ -340,9 +379,9 @@ as the special methods of Chapter~16.
 
 \subsection*{G\"unther}
 
-G\"unther's note, read to the Soci\'et\'e Math\'ematique on 3 March
+G\"unther\index{Gunther@G\"unther, Siegmund}'s note, read to the Soci\'et\'e Math\'ematique on 3 March
 1882~\cite{gunther1882}, takes as its starting point an integral that Legendre had
-treated and Clausen had evaluated~\cite[p.~89]{gunther1882}:
+treated and Clausen\index{Clausen, Thomas} had evaluated~\cite[p.~89]{gunther1882}:
 \[
   \int\frac{x\,dx}{(x^3+8)\sqrt{x^3-1}} .
 \]
@@ -393,11 +432,11 @@ arctangents~\cite[p.~97]{gunther1882},
   \end{aligned}
 \]
 which, G\"unther notes, is the formula Clausen had given. G\"unther adds that the
-same computation answers a question proposed by R\'ealis in
+same computation answers a question proposed by R\'ealis\index{Realis@R\'ealis, Savino} in
 \emph{Mathesis}~\cite[p.~93]{gunther1882}.
 \end{example}
 
-The session below checks Chebyshev's and G\"unther's antiderivatives by
+The session below checks Chebyshev\index{Chebyshev, Pafnuty L.}'s and G\"unther's antiderivatives by
 differentiation.
 
 \mtranscript{ch01/historical}
@@ -416,11 +455,11 @@ means. Chapter~15 is about that choice.
 
 \subsection*{R\'ealis, Raffy and Goursat}
 
-R\'ealis, an engineer in Turin, published in 1882 a collection of integrals
+R\'ealis\index{Realis@R\'ealis, Savino}, an engineer in Turin, published in 1882 a collection of integrals
 obtained by substituting into $\int dy/(1+y^2)=\arctan y$ a square root of a
 polynomial in a new variable~\cite{realis1882}. He offered them as curiosities
 suitable for teaching before the theory of elliptic functions. They are pseudo-elliptic
-by construction, and his paper shows how easily such integrals are made. Raffy
+by construction, and his paper shows how easily such integrals are made. Raffy\index{Raffy, Louis}
 in 1884 gave the first general mechanism~\cite{raffy1884}. He calls the elliptic
 differential $f(x)\,dx/\sqrt{R(x)}$ susceptible of an \emph{invariant
 transformation} if some function $y$ of $x$ satisfies
@@ -430,14 +469,14 @@ transformation} if some function $y$ of $x$ satisfies
 and his first theorem is that every elliptic differential with an invariant
 transformation is integrable in finite terms~\cite[p.~52]{raffy1884}.
 
-Goursat made the mechanism concrete. In a note of 1887~\cite{goursat1887} he
+Goursat\index{Goursat, \'Edouard} made the mechanism concrete. In a note of 1887~\cite{goursat1887} he
 starts from a linear involution $t\mapsto(Nt-M)/(Lt-N)$ that permutes the four
 roots of $R(t)$ in pairs. If $S(t)$ is a rational function with
 $S(t)+S\bigl((Nt-M)/(Lt-N)\bigr)=0$ identically, then $\int S(t)\,dt/\sqrt{R(t)}$
 is pseudo-elliptic: moving the two fixed points of the involution to $0$ and
 $\infty$ makes $R$ even and $S$ odd, and the substitution $u^2=v$ then reduces the
 integral to one with the square root of a quadratic~\cite[pp.~108--110]{goursat1887}.
-Hardy quotes the version in Goursat's \emph{Cours d'analyse}: if
+Hardy\index{Hardy, G. H.} quotes the version in Goursat's \emph{Cours d'analyse}: if
 $f(x)+f\bigl(1/(k^2x)\bigr)=0$, then $\int f(x)\,dx/\sqrt{x(1-x)(1-k^2x)}$ is
 pseudo-elliptic~\cite[\S V.19]{hardy1916}. Goursat's 1885 paper on the reduction of
 hyperelliptic integrals~\cite{goursat1885} belongs to the same circle of ideas.
@@ -449,16 +488,16 @@ computation.
 \subsection*{Dolbnia, Greenhill and Burnside}
 
 The last decade of the century approached the integrals from the theory of
-elliptic functions. Dolbnia in 1890 studied what he called the pseudo-elliptic
-integrals of Abel, $\int(x+H)\,dx/\sqrt{R}$ expressible by logarithms, and
-proposed to replace Zolotarev's proof of Chebyshev's theorems, which used the
+elliptic functions. Dolbnia\index{Dolbnia, J.} in 1890 studied what he called the pseudo-elliptic
+integrals of Abel\index{Abel, Niels Henrik}, $\int(x+H)\,dx/\sqrt{R}$ expressible by logarithms, and
+proposed to replace Zolotarev\index{Zolotarev, Egor I.}'s proof of Chebyshev\index{Chebyshev, Pafnuty L.}'s theorems, which used the
 older elliptic functions, by one built on Weierstrass's~\cite[pp.~293--294]{dolbnia1890}.
-Greenhill's long memoir, read to the London Mathematical Society on 8 June
+Greenhill\index{Greenhill, Alfred George}'s long memoir, read to the London Mathematical Society on 8 June
 1893~\cite{greenhill1894}, starts from the observation that an elliptic integral
 of the third kind is pseudo-elliptic in exceptional cases, and organises those
 cases by giving first place to the elliptic functions of aliquot parts of the
 periods and deducing the modulus from them~\cite[p.~304]{greenhill1894}; the
-second half applies the results to problems of dynamics. Burnside's note in the \emph{Messenger of
+second half applies the results to problems of dynamics. Burnside\index{Burnside, William}'s note in the \emph{Messenger of
 Mathematics}~\cite{burnside1893} observes that an apparently elliptic integral that
 reduces to logarithms is a sum of terms
 $\int(x-a)\,dx/\bigl((x-b)\sqrt{f_4(x)}\bigr)$, and determines, from the
@@ -482,7 +521,7 @@ point is one.
 
 \subsection*{The verdict of 1916}
 
-Hardy's tract on the integration of functions of a single
+Hardy\index{Hardy, G. H.}'s tract on the integration of functions of a single
 variable~\cite{hardy1916}, first published in 1905 and revised in 1916, summed up
 the century. Its account of algebraic integrals is precise about the boundary. When
 the curve $f(x,y)=0$ is unicursal (of genus~$0$) the integral can be computed as
@@ -495,12 +534,12 @@ finite number of steps whether a given elliptic integral is pseudo-elliptic, and
 integrate it if it is, and there is reason to suppose that no such method can be
 given.~\cite[\S V.19]{hardy1916}
 \end{quote}
-Moses calls this the first published conjecture that a question about integration
+Moses\index{Moses, Joel} calls this the first published conjecture that a question about integration
 might be undecidable~\cite[p.~557]{moses1971}. It was wrong, and the rest of this
 chapter is about why. Hardy's own pages show where the answer would come from:
-they cite Goursat's \emph{Cours d'analyse} for the involution criterion, and
+they cite Goursat\index{Goursat, \'Edouard}'s \emph{Cours d'analyse} for the involution criterion, and
 Goursat had, in a note of 1894, already reduced the integration of abelian
-integrals by logarithms to a question about divisors~\cite{goursat1894}, as Risch
+integrals by logarithms to a question about divisors~\cite{goursat1894}, as Risch\index{Risch, Robert H.}
 later pointed out~\cite[p.~607]{risch1970}. \todo{source not held: Goursat, C. R.
 Acad. Sci. Paris 118 (1894), cited from Risch 1970}
 
@@ -511,20 +550,20 @@ Acad. Sci. Paris 118 (1894), cited from Risch 1970}
 \index{integration in finite terms}
 The problem of \emph{integration in finite terms} asks for an algorithm that
 decides whether an elementary function has an elementary antiderivative, and finds
-it when it does. That is Risch's wording~\cite[p.~605]{risch1970}; the phrase is
-Liouville's and Ritt's. For algebraic integrands it is the problem of
-Section~\ref{sec:abelian}, and between Hardy's tract and Risch's note the
+it when it does. That is Risch\index{Risch, Robert H.}'s wording~\cite[p.~605]{risch1970}; the phrase is
+Liouville\index{Liouville, Joseph}'s and Ritt\index{Ritt, Joseph Fels}'s. For algebraic integrands it is the problem of
+Section~\ref{sec:abelian}, and between Hardy\index{Hardy, G. H.}'s tract and Risch's note the
 problem changed language twice.
 
 \subsection*{Ritt and Ostrowski}
 
-Ritt's monograph \emph{Integration in Finite Terms}~\cite{ritt1948}, published by
+Ritt\index{Ritt, Joseph Fels}'s monograph \emph{Integration in Finite Terms}~\cite{ritt1948}, published by
 Columbia University Press in 1948 with a preface dated July 1947, was for twenty
-years the standard account. Its preface tells the story briefly: Liouville presented
+years the standard account. Its preface tells the story briefly: Liouville\index{Liouville, Joseph} presented
 his theory between 1833 and 1841; during the rest of the century extremely little
 was done in direct continuation of his work; about forty years before Ritt wrote,
 the Russian mathematician Mordukhai-Boltovskoi began to write on it; Ritt himself
-published on these questions between 1923 and 1927; and Ostrowski was, at the time
+published on these questions between 1923 and 1927; and Ostrowski\index{Ostrowski, Alexandre} was, at the time
 of writing, at work on the subject~\cite[pp.~v--vi]{ritt1948}. Ritt's proofs are
 analytic, through the Riemann surfaces of the functions involved, and his second
 chapter treats algebraic functions with elementary integrals~\cite{ritt1948}.
@@ -535,8 +574,8 @@ held: Ostrowski 1946}
 
 \subsection*{Rosenlicht}
 
-Rosenlicht's paper of 1968~\cite{rosenlicht1968} begins by observing that, in
-spite of the essentially algebraic nature of the problem, all proofs of Liouville's
+Rosenlicht\index{Rosenlicht, Maxwell}'s paper of 1968~\cite{rosenlicht1968} begins by observing that, in
+spite of the essentially algebraic nature of the problem, all proofs of Liouville\index{Liouville, Joseph}'s
 theorem so far had been analytic, and gives a self-contained algebraic proof. Its
 setting is the one used in this book and in SI~I: a
 \emph{differential field} is a field with a derivation, its constants form a
@@ -552,7 +591,7 @@ transcendental equations~\cite{rosenlicht1976}.
 
 \subsection*{Risch}
 
-Risch's paper in the \emph{Transactions} of the American Mathematical Society,
+Risch\index{Risch, Robert H.}'s paper in the \emph{Transactions} of the American Mathematical Society,
 received in March 1967 and published in May 1969~\cite{risch1969}, gives the
 precise definition of elementary functions as a tower of differential fields,
 strengthens Liouville's theorem, discusses the formulations of the problem in the
@@ -563,8 +602,8 @@ logarithms ``can be replaced by adjoining constants and performing algebraic
 operations, the algorithm, as it is presented here, cannot be
 applied''~\cite[p.~167]{risch1969}. The same introduction places the work: the man
 who established integration in finite terms as a mathematical discipline was
-Liouville, whose work appeared between 1833 and 1841; Mordukhai-Boltovskoi wrote
-much on it; and Risch learned the subject from Ritt's
+Liouville\index{Liouville, Joseph}, whose work appeared between 1833 and 1841; Mordukhai-Boltovskoi wrote
+much on it; and Risch learned the subject from Ritt\index{Ritt, Joseph Fels}'s
 book~\cite[p.~167]{risch1969}.
 
 The general case was announced in a four-page note in the \emph{Bulletin} of the
@@ -597,8 +636,8 @@ Jacobian, and the integral is elementary only if every class is of finite order.
 If a bound $B$ for the order of torsion points is known, it suffices to test
 whether one of $\delta_i,2\delta_i,\dots,B\delta_i$ is principal, and the
 classical theory of algebraic functions gives constructive criteria for
-that~\cite[p.~607]{risch1970}. Risch notes that Goursat had stated this reduction
-for abelian integrals in 1894, and that Halphen, Goursat and Hardy had considered
+that~\cite[p.~607]{risch1970}. Risch notes that Goursat\index{Goursat, \'Edouard} had stated this reduction
+for abelian integrals in 1894, and that Halphen, Goursat and Hardy\index{Hardy, G. H.} had considered
 the problem exceedingly difficult or even undecidable, ``before
 G\"odel''~\cite[p.~607]{risch1970}.
 
@@ -616,10 +655,10 @@ and let $f\in K(C)$.
   Hermite reduction on that basis, the analogue of the rational reduction of
   SI~I, \S2.2 (Section~\ref{sec:2.2}), writes $f = g' + h$ with $g\in K(C)$ and
   $h$ having only simple poles at the finite places; a change of variable
-  $x=a+1/z$ treats the places at infinity the same way (Chapter~7). Liouville's
+  $x=a+1/z$ treats the places at infinity the same way (Chapter~7). Liouville\index{Liouville, Joseph}'s
   theorem says that $g$ is the whole algebraic part, up to a constant.
 \item \emph{The residues.} The residues of $h\,dx$ at its places are the roots of
-  a polynomial $R(Z)$ computed by a resultant, the analogue of the
+  a polynomial $R(Z)$ given by a resultant, the analogue of the
   Rothstein--Trager resultant (Section~\ref{sec:2.3}); a basis
   $\beta_1,\dots,\beta_k$ of the $\Z$-module they generate gives the divisors
   $\delta_1,\dots,\delta_k$ of Theorem~\ref{thm:risch-torsion} (Chapter~8).
@@ -633,28 +672,28 @@ and let $f\in K(C)$.
   otherwise $\int f = g + \sum_i (\beta_i/n_i)\log u_i$.
 \end{enumerate}
 On a curve of genus~$0$ every degree-0 divisor is principal, so step~3 always
-succeeds with $n_i=1$; this is the case Hardy called unicursal, and its integrals
+succeeds with $n_i=1$; this is the case Hardy\index{Hardy, G. H.} called unicursal, and its integrals
 are as easy as those of rational functions, which agrees with his tract. On a curve
 of positive genus step~3 is where the difficulty lies, and it is the step the
-nineteenth century could not take: Abel's polynomials $p$ and $q$, Chebyshev's
-sequence of triples and the aliquot parts of Greenhill and Burnside are all ways
+nineteenth century could not take: Abel\index{Abel, Niels Henrik}'s polynomials $p$ and $q$, Chebyshev\index{Chebyshev, Pafnuty L.}'s
+sequence of triples and the aliquot parts of Greenhill\index{Greenhill, Alfred George} and Burnside\index{Burnside, William} are all ways
 of looking for a generator of some multiple $n\delta$. What changed in 1970 is
 that the search was given a bound.
 
-The bound is the last step, and Risch's note obtains it by reduction modulo primes.
+The bound is the last step, and Risch\index{Risch, Robert H.}'s note obtains it by reduction modulo primes.
 Embed the field of definition in a finite extension of a $p$-adic field and reduce
 the curve modulo a prime of good reduction. Torsion of order prime to the residue
 characteristic injects into the divisor class group of the reduced curve, whose
 order is a class number computable from the zeta function; two good reductions in
 different characteristics bound the whole torsion~\cite[pp.~607--608]{risch1970}.
-This is the argument that Trager made into an algorithm, and that Part~IV
+This is the argument that Trager\index{Trager, Barry M.} made into an algorithm, and that Part~IV
 (Chapters~10 and~11) makes into a decision procedure for every curve, with the
 class numbers computed from L-polynomials and the search for good primes shown to
 terminate.
 
 Two other points in Risch's note bear on this book. The algorithm assumes an
 explicit transcendence basis for the field of constants, ``so problems dealing
-with transcendental numbers are avoided''~\cite[p.~606]{risch1970}; Moses noted the
+with transcendental numbers are avoided''~\cite[p.~606]{risch1970}; Moses\index{Moses, Joel} noted the
 same gap, the absence of an algorithm deciding whether a constant built from
 exponentials and logarithms is zero~\cite[p.~557]{moses1971}. Our integrands have
 algebraic-number coefficients, and the gap does not arise; integrands with
@@ -666,7 +705,7 @@ places, divisors and the Jacobian are the objects the algorithm computes with.
 \section{The Algorithm}
 \label{sec:algorithm}
 
-Risch's note was a proof of decidability, not a procedure one could run. The
+Risch\index{Risch, Robert H.}'s note was a proof of decidability, not a procedure one could run. The
 algebraic case needed algorithms for the arithmetic of divisors on a curve, for
 deciding whether a divisor is principal, and for bounding torsion; and it needed
 them to be efficient enough to integrate examples. That took fifteen years and
@@ -674,15 +713,15 @@ two theses.
 
 \subsection*{Davenport}
 
-Davenport's Cambridge thesis, written under Norman and published in 1981 as
+Davenport\index{Davenport, James H.}'s Cambridge thesis, written under Norman\index{Norman, Arthur C.} and published in 1981 as
 volume~102 of the \emph{Lecture Notes in Computer Science}~\cite{davenport1981},
 states its goal as a program that, given an algebraic function, produces its
 integral in terms of algebraics, exponentials and logarithms, or proves that there
-is no such expression~\cite[p.~5]{davenport1981}. The book follows Risch's
+is no such expression~\cite[p.~5]{davenport1981}. The book follows Risch\index{Risch, Robert H.}'s
 reduction. Coates' algorithm finds functions with prescribed poles and so decides
 principality; an algorithm \algname{Risch\_Algebraic} finds the algebraic and
 logarithmic parts; and the torsion problem occupies three chapters. For curves
-of genus~$1$ the book gives a complete procedure, and Davenport quotes Hardy's
+of genus~$1$ the book gives a complete procedure, and Davenport quotes Hardy\index{Hardy, G. H.}'s
 1916 sentence as the problem it resolves~\cite[pp.~49, 99]{davenport1981}. Over~$\Q$,
 Mazur's theorem bounds the order of a torsion point of an elliptic curve by~$12$,
 which gives a complete integration algorithm for curves of genus~$1$ over the
@@ -694,20 +733,20 @@ number of subsidiary algorithms
 involved~\cite[p.~106]{davenport1981}.
 
 Davenport implemented his algorithms in REDUCE, and the second appendix of the
-book records eight worked examples with their timings. One of them, Chebyshev's
+book records eight worked examples with their timings. One of them, Chebyshev\index{Chebyshev, Pafnuty L.}'s
 integral of 1857, is the integral of Section~\ref{sec:cas}. In the same book
-Davenport notes that Trager had produced very effective algorithms for the
+Davenport notes that Trager\index{Trager, Barry M.} had produced very effective algorithms for the
 algebraic part of integrals in simple radical extensions, and that Trager's
 unpublished results generalised his earlier work on the constant field of rational
 integrals~\cite[p.~12]{davenport1981}.
 
 \subsection*{Trager}
 
-Trager's MIT thesis, submitted on 31 August 1984 under the supervision of Moses
+Trager\index{Trager, Barry M.}'s MIT thesis, submitted on 31 August 1984 under the supervision of Moses\index{Moses, Joel}
 and Zippel~\cite{trager1984}, is the algorithm this book is built on. Its abstract
 describes a practical decision procedure that either expresses the integral of an
 algebraic function as an elementary function or guarantees that this cannot be done.
-Three features set it apart from Davenport's. It is \emph{rational}: no algebraic
+Three features set it apart from Davenport\index{Davenport, James H.}'s. It is \emph{rational}: no algebraic
 extension is made that is not needed to express the answer. It reduces the
 singularities of the integrand iteratively, by a Hermite reduction on an integral
 basis, so that even a non-elementary integral is reduced to a simpler one, whose
@@ -729,18 +768,18 @@ by a construction.
 
 \subsection*{Bronstein}
 
-Bronstein's thesis (Berkeley, 1987)~\cite{bronstein1987} and his paper in the
-\emph{Journal of Symbolic Computation}~\cite{bronstein1990jsc} extend Trager's
+Bronstein\index{Bronstein, Manuel}'s thesis (Berkeley, 1987)~\cite{bronstein1987} and his paper in the
+\emph{Journal of Symbolic Computation}~\cite{bronstein1990jsc} extend Trager\index{Trager, Barry M.}'s
 algorithm to a decision procedure for the indefinite integration of elementary
 functions. The 1990 abstract states the main theorem: if integration in finite terms
 is solvable on an elementary function field $k$, it is solvable on any algebraic
 extension of $k(\theta)$ with $\theta$ a logarithm or exponential over~$k$. The
 proof treats an element of such an extension as an algebraic function of one
-variable over~$k$, generalises Trager's Hermite-type reduction to curves over
+variable over~$k$, generalises Trager's Hermite\index{Hermite, Charles}-type reduction to curves over
 Liouvillian ground fields, and, once the multiple finite poles are removed, uses
 the Puiseux expansions of the integrand at infinity and a generalisation of the
 residues to compute the integral~\cite{bronstein1990jsc}. An announcement appeared at EUROCAL '87~\cite{bronstein1989eurocal}.
-His ISSAC '91 paper solves the Risch differential equation on an algebraic curve by
+His ISSAC '91 paper solves the Risch\index{Risch, Robert H.} differential equation on an algebraic curve by
 a rational algorithm~\cite{bronstein1991rde}, and his INRIA report of November
 1998 introduced the \emph{lazy Hermite reduction}~\cite{bronstein1998lazy}, which
 reduces an algebraic integrand to one with simple poles without computing an
@@ -750,21 +789,21 @@ the subject of Section~7.6.
 \subsection*{After Bronstein}
 
 Three lines of work after 2000 concern us. The first is the logarithmic part.
-Kauers proposed in 2008 a heuristic that finds the logarithmic part of an algebraic
+Kauers\index{Kauers, Manuel} proposed in 2008 a heuristic that finds the logarithmic part of an algebraic
 integral with Gr\"obner bases, in about ten lines of Maple or Mathematica
 code~\cite{kauers2008}. It is incomplete: it searches a bounded number of powers of
 an ideal for a principal generator, and it cannot prove an integral
-non-elementary. Its experiments compared an implementation of Trager's
+non-elementary. Its experiments compared an implementation of Trager\index{Trager, Barry M.}'s
 algorithm's first steps followed by the heuristic with the built-in integrators of
 Maple~10, Mathematica~5.2 and Axiom~3.9, on random integrands in $\sqrt{x^2+1}$,
 $\sqrt{x^3+1}$, $\sqrt{x^4+1}$ and $\sqrt[3]{x^2+1}$; for $\sqrt{x^3+1}$ the
 heuristic succeeded on $99.6\%$ of the integrals, and the three systems on $24.3\%$,
-$0.2\%$ and $2.2\%$~\cite[\S5]{kauers2008}. Miller's 2012 thesis, written under
+$0.2\%$ and $2.2\%$~\cite[\S5]{kauers2008}. Miller\index{Miller, Brian L.}'s 2012 thesis, written under
 Juan at Texas Tech, gives an algorithm for the logarithmic part based on the same
 ideal and justifies it with Gr\"obner bases, differential algebra and algebraic
 geometry~\cite{miller2012}. Chapter~18 treats this line.
 
-The second is the completion of Trager's algorithm. Schultz's manuscript of
+The second is the completion of Trager's algorithm. Schultz\index{Schultz, Daniel}'s manuscript of
 2015~\cite{schultz2015} sets out to fill the gaps in Trager's algorithm, which
 assumes things about the integrand's relation to the defining equation that a
 change of variables can justify but that do not lead to a natural algorithm;
@@ -772,13 +811,13 @@ it partially implements the result in Mathematica, and discusses remedies for
 several points of failure and for zero divisors in the integrand.
 \todo{verify: the venue of Schultz's manuscript}
 
-The third is the reduction. Chen, Du and Kauers sharpened the lazy Hermite
+The third is the reduction. Chen, Du and Kauers sharpened the lazy Hermite\index{Hermite, Charles}
 reduction by combining it with a polynomial reduction, to decompose an algebraic
 function into a derivative and a remainder of a canonical form, and used it for
 creative telescoping~\cite{chen2021}. Section~7.6 returns to it.
 
 What this line of work did not settle, and what this book takes up, is the step
-Risch's note left open and Trager's thesis made effective for the curves it could
+Risch\index{Risch, Robert H.}'s note left open and Trager's thesis made effective for the curves it could
 handle: deciding torsion on a curve of arbitrary genus, over the field the
 constants define, with a search for good primes that provably ends. That is
 Part~IV.
@@ -788,27 +827,27 @@ Part~IV.
 \label{sec:cas}
 
 Programs for symbolic integration predate the algorithm by twenty years, and the
-algorithm reached the programs slowly. Moses, writing in 1971, saw three streams in
+algorithm reached the programs slowly. Moses\index{Moses, Joel}, writing in 1971, saw three streams in
 the integration work of the 1960s~\cite[p.~548]{moses1971}: one from artificial
-intelligence, which produced Slagle's SAINT and much of Moses' own SIN; one from
+intelligence, which produced Slagle\index{Slagle, James R.}'s SAINT and much of Moses' own SIN; one from
 algebraic manipulation, which produced Manove's rational function integrator in
 MATHLAB and the analyses of Hermite's algorithm by Horowitz and Tobey; and one from
 mathematics, which produced Richardson's undecidability theorem for a class of
-functions and Risch's decision procedure. The history of algebraic integration in
+functions and Risch\index{Risch, Robert H.}'s decision procedure. The history of algebraic integration in
 computer algebra systems is the history of the third stream displacing the first.
 
 \subsection*{SAINT and SIN}
 
-Slagle's SAINT (Symbolic Automatic INTegrator) was the subject of his MIT doctoral
+Slagle\index{Slagle, James R.}'s SAINT (Symbolic Automatic INTegrator) was the subject of his MIT doctoral
 thesis of June 1961, supervised by Minsky~\cite{slagle1961}. It ran on an IBM 7090,
 used many of the same methods, heuristics included, as a good freshman, and solved
 $52$ of the $54$ MIT freshman calculus examination problems it attempted, taking an
 average of two minutes per problem~\cite[p.~2]{slagle1961}. Its heuristics, as
-Davenport later observed, were all aimed at finding integrals: SAINT did not address
+Davenport\index{Davenport, James H.} later observed, were all aimed at finding integrals: SAINT did not address
 the problem of proving an expression unintegrable~\cite[p.~11]{davenport1981}.
 \todo{source not held: Slagle 1963, J. ACM 10(4)}
 
-Moses' SIN (Symbolic INtegrator), the subject of his 1967 thesis~\cite{moses1967},
+Moses\index{Moses, Joel}' SIN (Symbolic INtegrator), the subject of his 1967 thesis~\cite{moses1967},
 was written in LISP for the IBM 7094 in 1966--67~\cite[p.~549]{moses1971}. Its
 strategy had three stages\index{SIN!three stages}~\cite[p.~549]{moses1971}:
 \begin{enumerate}
@@ -822,7 +861,7 @@ strategy had three stages\index{SIN!three stages}~\cite[p.~549]{moses1971}:
 \end{enumerate}
 On the $86$ problems SAINT had attempted, SIN's first stage alone solved $45$, in an
 average of $0.6$ seconds on the 7094, about two orders of magnitude faster than
-SAINT~\cite[p.~550]{moses1971}. Moses devised EDGE independently of Risch's work;
+SAINT~\cite[p.~550]{moses1971}. Moses devised EDGE independently of Risch\index{Risch, Robert H.}'s work;
 later versions of SIN used subsets of the Risch algorithm in the third
 stage~\cite[p.~551]{moses1971}. For algebraic functions the system stayed
 heuristic. In Davenport's assessment it could integrate most ordinary algebraic
@@ -841,12 +880,12 @@ resultant of Theorem~\ref{thm:2.1.rt}. For algebraic integrands the decade's oth
 contribution was Ng's 1974 report from the Jet Propulsion
 Laboratory~\cite{ng1974}, which built on Carlson's theory of $R$-functions an
 algorithm for integrands rational in $x$ and the square root of a polynomial.
-Davenport credits Ng with a complete solution for integrals containing a single
+Davenport\index{Davenport, James H.} credits Ng with a complete solution for integrals containing a single
 square root in explicitly elliptic or hyperelliptic form~\cite[p.~12]{davenport1981},
 and notes that converting a general integrand to that form needs Coates'
 algorithm~\cite[p.~100]{davenport1981}.
 
-In REDUCE the algorithmic approach came first. Norman and Moore implemented a new
+In REDUCE the algorithmic approach came first. Norman\index{Norman, Arthur C.} and Moore implemented a new
 form of the Risch algorithm at Cambridge in 1977~\cite{normanmoore1977}
 \todo{source not held: Norman and Moore 1977}, and Harrington's integration
 system, received by the \emph{Computer Journal} in November 1977, built on it,
@@ -862,9 +901,9 @@ some square roots but in an unsystematic fashion''~\cite{davenport2004algint}.
 \subsection*{Risch--Norman}
 
 \index{Risch--Norman method}
-Norman's reformulation, which Geddes and Stefanus call the Risch--Norman method and
+Norman\index{Norman, Arthur C.}'s reformulation, which Geddes and Stefanus call the Risch--Norman method and
 which is also known as the parallel Risch algorithm, treats the whole tower of
-extensions at once rather than recursively; Geddes and Stefanus date Risch's
+extensions at once rather than recursively; Geddes and Stefanus date Risch\index{Risch, Robert H.}'s
 proposal of such a direct method to 1976, and describe their implementation in
 Maple~\cite{geddes1989}. It handles tangent extensions directly, so trigonometric
 integrands need not be converted to complex exponentials, but its transformation
@@ -874,8 +913,8 @@ the subject of Chapter~17.
 
 \subsection*{Scratchpad II, Axiom and FriCAS}
 
-Trager and Bronstein worked at IBM's Thomas J.\ Watson Research Center, where
-Scratchpad II, later Axiom, was being built; Davenport describes that system's
+Trager\index{Trager, Barry M.} and Bronstein\index{Bronstein, Manuel} worked at IBM's Thomas J.\ Watson Research Center, where
+Scratchpad II, later Axiom, was being built; Davenport\index{Davenport, James H.} describes that system's
 integrator as based on Bronstein's thesis of 1987~\cite{davenportaxiom}. It was the
 first system with an implementation of Trager's algorithm for algebraic functions
 \todo{verify: Axiom/Scratchpad II as the first implementation of Trager's
@@ -894,12 +933,12 @@ restrictions: it may fail to find an antiderivative of an integrand with paramet
 it is slow when the residues are complicated, and the integrand must contain a
 single \texttt{RootOf} involving the integration variable~\cite{rybowicz1992}.
 In Mathematica, Roach's 1992 account of the integrator says that most of the work on
-integrands with algebraics, by Bronstein, Davenport and Trager, is very complicated,
+integrands with algebraics, by Bronstein\index{Bronstein, Manuel}, Davenport\index{Davenport, James H.} and Trager\index{Trager, Barry M.}, is very complicated,
 and that only a small part of it had been implemented, simple radical extensions
 being one case~\cite[\S1.5]{roach1992}. Lichtblau's account of 2011 describes the
 indefinite integrator as a partial implementation of the Risch algorithm, handling
 the cases without algebraic extensions and a few simple low-degree extension cases,
-backed by extensive table lookup~\cite[\S2.1]{lichtblau2011}. Kauers' measurements of
+backed by extensive table lookup~\cite[\S2.1]{lichtblau2011}. Kauers\index{Kauers, Manuel}' measurements of
 2008, quoted in Section~\ref{sec:algorithm}, are of these two systems and of Axiom.
 
 \subsection*{Rubi}
@@ -911,14 +950,14 @@ antiderivatives~\cite{rich2018}. Rubi's aim is the smallest correct
 antiderivative, and its test suite is one of the corpora of Appendix~B. A rule
 system decides nothing, and for algebraic integrands outside its rules it says
 nothing; but its answers set a standard of form that the algorithmic answer must
-meet, which is one reason Chapter~15 exists. Norman and Davenport had written in
+meet, which is one reason Chapter~15 exists. Norman\index{Norman, Arthur C.} and Davenport\index{Davenport, James H.} had written in
 1979 that failure to solve an easy problem had come to be seen as a
 bug~\cite{normandavenport1979}; Rubi extends that standard to an ugly answer.
 \todo{source not held: Norman and Davenport 1979, quoted from Kauers 2008}
 
 \subsection*{One integral across the eras}
 
-Chebyshev's 1857 memoir ends with an example~\cite[pp.~34--42]{chebyshev1857}:
+Chebyshev\index{Chebyshev, Pafnuty L.}'s 1857 memoir ends with an example~\cite[pp.~34--42]{chebyshev1857}:
 \begin{equation}\label{eq:chebyshev1857}
   \int\frac{2x^6+4x^5+7x^4-3x^3-x^2-8x-8}{(2x^2-1)^2\sqrt{x^4+4x^3+2x^2+1}}\,dx .
 \end{equation}
@@ -939,7 +978,7 @@ arrives at~\cite[p.~42]{chebyshev1857}
 \]
 adding that differentiation confirms it.
 
-Davenport ran the same integral through his REDUCE
+Davenport\index{Davenport, James H.} ran the same integral through his REDUCE
 implementation~\cite[pp.~152--153]{davenport1981}. The residues lie over $x=\pm2^{-1/2}$,
 so the divisor is not defined over~$\Q$ and Mazur's bound does not apply; his
 program therefore tried each order in turn, found that $D,2D,3D,4D$ are not
@@ -987,13 +1026,13 @@ in it is produced by the program when the book is built. The implementation live
 in \texttt{src/internal/trager/}, written in Mathilda's own language, and is exposed
 as two methods of \B{Integrate}:
 \begin{itemize}
-  \item \texttt{"Trager"}, the complete algorithm, with the torsion order decided
+  \item \texttt{"Trager\index{Trager, Barry M.}"}, the complete algorithm, with the torsion order decided
         by reduction modulo~$p$ as in Trager's thesis~\cite[Ch.~6, \S\S2--3]{trager1984};
   \item \texttt{"TragerKauers"}, which shares the first phases and finds the
-        logarithmic part by Kauers' Gr\"obner heuristic~\cite{kauers2008},
+        logarithmic part by Kauers\index{Kauers, Manuel}' Gr\"obner heuristic~\cite{kauers2008},
         declining whenever a residue factor stays open.
 \end{itemize}
-The algebraic part can also be found by Bronstein's lazy Hermite reduction
+The algebraic part can also be found by Bronstein\index{Bronstein, Manuel}'s lazy Hermite reduction
 (Section~7.6), as an option.
 
 \subsection*{The design}
@@ -1002,12 +1041,12 @@ Three decisions shape the engine, and each reappears in later chapters.
 
 The first is to integrate an integrand $f=\sum_i a_i(x)\,y^i$ on a radical curve
 $y^n=g(x)$ term by term, each $a_i\,y^i$ on its own reduced curve $Y^m=G$,
-following the appendix of Trager's thesis. On such a curve no residue sits at a
+following the appendix of Trager\index{Trager, Barry M.}'s thesis. On such a curve no residue sits at a
 branch place~\cite[pp.~62--63]{trager1984} (Section~\ref{sec:2.3}), so the
 divisor of the places with residue~$\alpha$ is a single ideal. Every other curve
 goes to a general engine for an arbitrary absolutely irreducible plane curve
 $F(x,y)=0$ over $\Q$, a number field or a field of parameters
-$\Q(a,b,\dots)$, with integral bases from van Hoeij's algorithm~\cite{vanhoeij1994}
+$\Q(a,b,\dots)$, with integral bases from van Hoeij\index{Hoeij@van Hoeij, Mark}'s algorithm~\cite{vanhoeij1994}
 (and from Round~2 over a field of parameters).
 
 The second is to make the coefficient fields interchangeable. The same code runs
@@ -1026,7 +1065,7 @@ incorrect real form by a careless conversion to arctangents.
 
 \subsection*{Beyond Trager's thesis}
 
-Three parts of the engine are new relative to Trager's thesis, and each has a
+Three parts of the engine are new relative to Trager\index{Trager, Barry M.}'s thesis, and each has a
 chapter. The residue divisor at a branch place, which Trager avoids by a random
 change of model, is computed directly as $\delta_\alpha=\langle
 D\rangle+J_\alpha^n$ (Chapter~8). Torsion has a complete procedure on every
@@ -1113,17 +1152,17 @@ and which had already been settled by Liouville?
 \bibnotes
 
 The history of integration in finite terms has been told several times, each time
-from a different end. Ritt's preface~\cite{ritt1948} is the shortest account of
+from a different end. Ritt\index{Ritt, Joseph Fels}'s preface~\cite{ritt1948} is the shortest account of
 Liouville's work and its neglect, and Risch's introduction~\cite{risch1969} follows
-it. Moses' ``stormy decade''~\cite{moses1971} is the history of the 1960s by one of
+it. Moses\index{Moses, Joel}' ``stormy decade''~\cite{moses1971} is the history of the 1960s by one of
 its participants, with the three streams of artificial intelligence, algebraic
 manipulation and mathematics. Marchisotto and Zakeri~\cite{marchisotto1994} give an
 elementary introduction, organised by theorem from Laplace to Risch, with many
 examples of non-elementary integrals decided by the Liouville and Chebyshev criteria.
 Hardy's bibliography~\cite{hardy1916} is the best list of the nineteenth-century
-memoirs by Abel, Liouville and Chebyshev, with their reprintings; its paragraph of
-further references names the short notes on pseudo-elliptic integrals by Dolbnia,
-Kapteyn, Ptaszycki, Goursat, G\"unther, Picard, Poincar\'e and Raffy. Davenport's
+memoirs by Abel\index{Abel, Niels Henrik}, Liouville and Chebyshev, with their reprintings; its paragraph of
+further references names the short notes on pseudo-elliptic integrals by Dolbnia\index{Dolbnia, J.},
+Kapteyn, Ptaszycki, Goursat\index{Goursat, \'Edouard}, G\"unther, Picard, Poincar\'e and Raffy\index{Raffy, Louis}. Davenport's
 two-page survey~\cite{davenportIFT} lists the problems that remained open in the
 early 1980s, among them the form of the answer. Skau's lectures~\cite{skau2017}
 place the integration problem in the context of Abel's work as a whole. Davenport's
@@ -1134,9 +1173,9 @@ survey}
 
 The memoirs of Liouville that we could not hold are the two of 1833 in the
 \emph{Journal de l'\'Ecole Polytechnique}; Poisson's report and Liouville's note
-of the same year summarise them. Rosenlicht's \emph{Monthly} article~\cite{rosenlicht1972},
-Slagle's paper in the \emph{Journal of the ACM}~\cite{slagle1963}, the paper of
-Norman and Moore~\cite{normanmoore1977}, and Lazard and Rioboo's paper on the
+of the same year summarise them. Rosenlicht\index{Rosenlicht, Maxwell}'s \emph{Monthly} article~\cite{rosenlicht1972},
+Slagle\index{Slagle, James R.}'s paper in the \emph{Journal of the ACM}~\cite{slagle1963}, the paper of
+Norman\index{Norman, Arthur C.} and Moore~\cite{normanmoore1977}, and Lazard\index{Lazard, Daniel} and Rioboo\index{Rioboo, Renaud}'s paper on the
 logarithmic part~\cite{lazard1990} are cited here through the secondary sources. The corpora that Section~\ref{sec:cas}
 mentions, the FriCAS stress corpus, Rubi's test suite and the others, are described
 in Appendix~B.

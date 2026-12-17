@@ -34,7 +34,12 @@ never copy a PDF into the repo).
   the book) and `\chk` (Mathilda can check it). After the exercises comes
   `\bibnotes` with the bibliographic notes. Inline citations are `\cite{key}`.
 - Index concept terms by hand at their defining mention:
-  `\index{topic!subtopic}`. Algorithms index themselves through `sialgorithm`.
+  `\index{topic!subtopic}`.
+  People are indexed too, as `\index{Surname, Given names}` (names as in the
+  bib files; a sort key for accents, `\index{Gunther@G\"unther, Siegmund}`): at the
+  first prose mention in each section, not where the name is only part of a
+  method's name (Hermite reduction, Riemann--Roch), and not inside the exercises,
+  which the chapter docs carry as raw LaTeX. Algorithms index themselves through `sialgorithm`.
   Mathilda builtins are written `\B{Integrate}`.
 - `\todo{...}` marks a known gap: a missing source, an unverified claim, or a
   blocked deficiency such as R4-A02. Never invent a fact, date, page number or

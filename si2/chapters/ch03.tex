@@ -281,7 +281,7 @@ $K[z]$, every coefficient reduced modulo~$\mu$.
 We now show how to factor polynomials over $K=k(\theta)$, given an algorithm
 that factors over $k$, and how to replace a tower $k(\theta)(\eta)$ by a single
 extension. Both rest on the norm of Definition~\ref{ch3:def:norm}. The method is
-Trager's \cite{trager1976}. It refines a construction of Kronecker presented by
+Trager\index{Trager, Barry M.}'s \cite{trager1976}. It refines a construction of Kronecker presented by
 van der Waerden \cite{vanderwaerden1953}, and replaces the bivariate norm of that
 construction by a univariate one. Throughout this section $K=k(\theta)$,
 $\mu=\mu_\theta$ has degree $n$, and $\sigma_1,\dots,\sigma_n$ are the
@@ -514,7 +514,7 @@ as far as possible, not in~$\gamma$.
 The extended Euclidean algorithm inverts an element of $k[t]/(\mu)$, but over
 $k=\Q(p_1,\dots,p_r)$ its remainders are rational functions in the parameters
 whose size grows from step to step, as the coefficients of a polynomial remainder
-sequence do over $\Q$ (SI~I, \S1.5). In the Trager engine one
+sequence do over $\Q$ (SI~I, \S1.5). In the Trager\index{Trager, Barry M.} engine one
 inverse of a cubic over $\Q(a)$, arising from
 $\int x^{5/2}/(a^2+2ax+x^2-x^3)\,dx$, took $10$\,s by the Euclidean algorithm.
 The method of this section took $0.01$\,s. It is linear algebra, and it works
@@ -769,7 +769,7 @@ and, after every row operation, replace an entry to the right of the pivot
 column by its remainder modulo $D$ (which subtracts a multiple of some $De_k$).
 The degrees then stay below $\deg D$ throughout. The bookkeeping that keeps
 the pivots exact is due to Domich, Kannan and Trotter over $\Z$
-\cite{domich1987}; Mulders and Storjohann compare it with other methods over
+\cite{domich1987}; Mulders\index{Mulders, Thom} and Storjohann compare it with other methods over
 $K[x]$ \cite[\S5]{mulders2003}. Mathilda's \mcode{hnfModDet} adjoins the rows
 $De_k$, reduces modulo $D$ as it goes, and reduces above the pivots at the end.
 Chapter~9 multiplies ideals in exactly this way, taking $D$ to be the product of
@@ -795,7 +795,7 @@ the leading vectors of its rows are linearly independent over $K$, and in
 \emph{weak Popov form} if the pivots of its rows are pairwise distinct.
 \end{definition}
 
-Mulders and Storjohann \cite{mulders2003} define the pivot as the \emph{last}
+Mulders\index{Mulders, Thom} and Storjohann \cite{mulders2003} define the pivot as the \emph{last}
 index of largest key. The two conventions give different forms with the same
 properties. We use the first index because Mathilda's kernel does.
 
@@ -858,7 +858,7 @@ The space $L_{\le e}$ is what the later chapters need. In Chapter~5 a vector of
 coordinates on an integral basis $w_1,\dots,w_m$ is given the shift
 $\delta_j$ of the local basis $x^{-\delta_j}w_j$ at infinity. Then the order at
 infinity of the element is the negative of its row degree, plus the degree of its
-denominator. A basis is \emph{normal at infinity} in Trager's sense exactly when
+denominator. A basis is \emph{normal at infinity} in Trager\index{Trager, Barry M.}'s sense exactly when
 it is row reduced for that shift, and Theorem~\ref{ch3:thm:pdp} then says that a
 combination $\sum p_iw_i$ has no pole at infinity if and only if no term
 $p_iw_i$ has one. In Chapter~9 the same count gives the dimension of a
@@ -1191,7 +1191,7 @@ degrees in a lexicographic basis can be large. Over $\Q(p_1,\dots,p_r)$ every
 coefficient is a rational function, and Chapter~14 computes such bases by
 evaluation at integer values of the parameters and interpolation. Chapter~18
 builds the logarithmic part from Gr\"obner bases of the residue ideals $J_q$
-of~\eqref{eq:2.3.J}, as Czichowski does for rational functions.
+of~\eqref{eq:2.3.J}, as Czichowski\index{Czichowski, G\"unter} does for rational functions.
 
 % ===========================================================================
 \begin{exercises}
@@ -1274,11 +1274,11 @@ no such example exists over a finite field.
 \bibnotes
 
 Exact arithmetic in algebraic extensions, with the minimal polynomial as the
-representation, is classical. Trager \cite{trager1976} cites a Stanford report by
+representation, is classical. Trager\index{Trager, Barry M.} \cite{trager1976} cites a Stanford report by
 Loos on a constructive approach to algebraic numbers, which we have not seen \todo{find Loos's report on algebraic
 numbers cited by Trager 1976, or the later chapter by Loos in the 1982
 \emph{Computer Algebra} volume}. Cohen's book \cite{cohen1993} is the standard
-reference for algorithms over number fields, including factoring and Hermite
+reference for algorithms over number fields, including factoring and Hermite\index{Hermite, Charles}
 forms over~$\Z$ \todo{Cohen GTM~138 is not held: verify the sections to cite for
 factoring over number fields and for Hermite normal forms}.
 
@@ -1308,7 +1308,7 @@ matrices, and for the algorithms that compute both forms, see
 matrices and the predictable degree property come from linear systems theory
 \todo{cite Forney (1975) and Kailath's \emph{Linear Systems} (1980) for row
 reduced matrices and the predictable degree property; neither is held}.
-We have used the authors' preprint of Mulders and Storjohann's paper; it is not
+We have used the authors' preprint of Mulders\index{Mulders, Thom} and Storjohann's paper; it is not
 in the source library \todo{acquire Mulders--Storjohann 2003 for the library and
 check the section reference of Section~\ref{ch3:polymat}}. Trager's own
 normalisation at infinity \cite[Ch.~2]{trager1984} is the row reduction of

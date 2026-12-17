@@ -34,7 +34,7 @@ names its own obstruction.
   carry over unchanged, and so does their weak point: a repeated factor of
   $R(Z)$, which is cheap in theory and is at present expensive in practice
   (Section~\ref{sec:2.4}).
-\item Rioboo's conversion to real arc-tangents applies whenever the
+\item Rioboo\index{Rioboo, Renaud}'s conversion to real arc-tangents applies whenever the
   logarithmic part is defined over a rational subfield $K(t) \subseteq K(C)$,
   in particular when $C$ has genus~$0$ and a rational point
   (Section~\ref{sec:2.5}).
@@ -48,7 +48,7 @@ Section~\ref{sec:2.6}, \emph{torsion}, and Chapters~9--11 are devoted to decidin
 
 Each algorithm of the chapter is followed by a Mathilda session that runs it on
 a worked example. The rational algorithms are called in the context
-\mcode{Integrate`} and the curve algorithms in \mcode{Trager`Private`}, one
+\mcode{Integrate`} and the curve algorithms in \mcode{Trager\index{Trager, Barry M.}`Private`}, one
 step per input line.
 
 %% ===========================================================================
@@ -154,8 +154,8 @@ logarithmic part. The resultant $R(Z)$ is called the \emph{Rothstein--Trager
 resultant}; in this book, where it has several generalisations, it is the
 \emph{residue resultant} of $A/D$.
 
-The gcds in (ii) are taken over an algebraic extension $K(\alpha)$. Lazard and
-Rioboo \cite{lazard1990}, and Trager in his unpublished implementation, found
+The gcds in (ii) are taken over an algebraic extension $K(\alpha)$. Lazard\index{Lazard, Daniel} and
+Rioboo\index{Rioboo, Renaud} \cite{lazard1990}, and Trager\index{Trager, Barry M.} in his unpublished implementation, found
 that they can be read off the subresultant sequence that computes $R$.
 
 \index{Lazard--Rioboo--Trager algorithm}
@@ -173,7 +173,7 @@ root of $R$ of multiplicity $n$. Then $n \leq \deg D$, and
 
 \index{Lazard--Rioboo--Trager algorithm!Mulders' example}
 The primitive part in (ii) matters. Lazard and Rioboo state the theorem with
-``the remainder of degree~$n$'', and Mulders \cite{mulders1997} showed that the
+``the remainder of degree~$n$'', and Mulders\index{Mulders, Thom} \cite{mulders1997} showed that the
 phrase has two readings. Read as the subresultant $T_n$ of index $n$ of $D$ and
 $A - Z D'$, the formula is correct: $T_n(\alpha, x)$ is a nonzero multiple of
 $\gcd(D, A - \alpha D')$. Read as the element of degree $n$ of the subresultant
@@ -183,7 +183,7 @@ $R_1(x, 1/4) = 0$. Mulders lists four remedies: take the primitive part with
 respect to $x$, as (ii) does; use $T_n$ itself; divide out the gcds of the
 leading coefficient with the factor of $R$; or take the next remainder of
 higher degree. \algname{IntRationalLogPart} below uses the division
-(Exercise~2.3), which is due to Bronstein (1997), as the footnote to SI~I,
+(Exercise~2.3), which is due to Bronstein\index{Bronstein, Manuel} (1997), as the footnote to SI~I,
 Theorem~2.5.1 records.
 
 \label{alg:IntRationalLogPart}%
@@ -207,7 +207,7 @@ No computation in an algebraic extension of $K$ is made. The answer is returned
 as a formal sum over the roots of each $Q_i$, which is exact, and each of whose
 summands involves one root only. Section~\ref{sec:2.4} returns to this form.
 
-Czichowski \cite{czichowski1995} observed that the same pairs $(Q_i, S_i)$ come
+Czichowski\index{Czichowski, G\"unter} \cite{czichowski1995} observed that the same pairs $(Q_i, S_i)$ come
 out of a single Gr\"obner basis.
 
 \begin{theorem}[Czichowski; SI~I, Theorem~2.6.1]\label{thm:2.1.czichowski}
@@ -226,7 +226,7 @@ content $\mathrm{cont}_x(P_{i+1})$ divides $\mathrm{cont}_x(P_i)$, and
 Czichowski's ideal is the first appearance of a construction that becomes
 central on curves: an ideal in $x$ and $Z$ whose zeros are the pairs
 (pole, residue). On a curve it acquires the defining equation of the curve as
-a generator (Section~\ref{sec:2.3}), and Kauers' heuristic \cite{kauers2008} is built
+a generator (Section~\ref{sec:2.3}), and Kauers\index{Kauers, Manuel}' heuristic \cite{kauers2008} is built
 on it (Chapter~18).
 
 \begin{example}\label{ex:2.1.trace}
@@ -289,7 +289,7 @@ simple poles over $x = 0$: the element $y/x$ satisfies $(y/x)^2 = x + 1$, so it
 is integral, it takes the values $\pm 1$ at the two places over the node, and
 $f = (y/x)/x$ with $x$ a uniformising parameter at each.
 
-Trager's resolution \cite[Ch.~4, \S2]{trager1984} is to write $f$ on an
+Trager\index{Trager, Barry M.}'s resolution \cite[Ch.~4, \S2]{trager1984} is to write $f$ on an
 \emph{integral basis}. Let $\mathcal{O}_x$ be the integral closure of $K[x]$ in
 $K(C)$, and $w_1, \dots, w_n$ a basis of $\mathcal{O}_x$ as a $K[x]$-module
 (Chapter~5). Every $f \in K(C)$ can be written uniquely as
@@ -340,7 +340,7 @@ $1/(x^3+1)^{3/2} = y/(x^3+1)^2$ has the denominator $(x^3+1)^2$ on it; the
 theorem then correctly predicts a non-simple pole, and indeed $f\,dx$ has
 order $1 - 4 + 1 = -2$ at each branch place over a root of $x^3 + 1$.
 
-The reduction step follows Hermite's. Let $E$ be a least common denominator of
+The reduction step follows Hermite\index{Hermite, Charles}'s. Let $E$ be a least common denominator of
 the derivatives $w_i'$; it is squarefree \cite[p.~45]{trager1984}, and there are
 polynomials $M_{ij}$ with $E w_i' = \sum_j M_{ij} w_j$. Write
 $D = U V^{k+1}$ with $V$ squarefree, $\gcd(U, V) = 1$, $k \geq 1$, and $E \mid UV$
@@ -497,7 +497,7 @@ $r_{\mathfrak{p} j} \in \Z$, and the divisors are grouped into
 $\delta_j = \sum_\mathfrak{p} r_{\mathfrak{p} j}\,\mathfrak{p}$. Because the sum of all
 residues of a differential is $0$ and the $\beta_j$ are independent over $\Q$,
 each $\delta_j$ has degree~$0$. Chapter~8 builds these divisors as ideals of
-$\mathcal{O}_x$, and Chapter~18 studies Kauers' heuristic, which looks for the
+$\mathcal{O}_x$, and Chapter~18 studies Kauers\index{Kauers, Manuel}' heuristic, which looks for the
 least $k$ such that $J_q^k$ is principal modulo the curve.
 
 \begin{example}\label{ex:2.3.residues}
@@ -512,7 +512,7 @@ curve has the two places $\mathfrak{p}_\pm = (2, \pm 3)$, and the residue at
 $\mathfrak{p}_\pm$ is $\pm 3/9$. The lexicographic basis of $J_q$ for $q = Z - 1/3$
 is $\{3Z - 1,\ y - 3,\ x - 2\}$ (\texttt{In[5]}): one place, $\mathfrak{p}_+$. For
 the whole factor $9Z^2 - 1$ it is $\{9Z^2 - 1,\ y - 9Z,\ x - 2\}$
-(\texttt{In[6]}), which is Czichowski's shape: the residue determines the place,
+(\texttt{In[6]}), which is Czichowski\index{Czichowski, G\"unter}'s shape: the residue determines the place,
 $y = 9Z$. The $\Q$-span of the residues is $\Q \cdot \frac13$, and
 $\delta = \mathfrak{p}_+ - \mathfrak{p}_-$.
 
@@ -663,7 +663,7 @@ When the integrand is real, a logarithmic part with complex residues should be
 returned as a real function, and, as SI~I shows in \S2.8, as one that is
 continuous wherever the integrand is. The classical rewriting
 $i \log\bigl((A + iB)/(A - iB)\bigr) \sim 2\arctan(A/B)$ produces a real
-function, but one with a jump of $2\pi$ at each real root of $B$. Rioboo's
+function, but one with a jump of $2\pi$ at each real root of $B$. Rioboo\index{Rioboo, Renaud}'s
 observation \cite{rioboo1991} is that the logarithm can be rewritten as a sum
 of arc-tangents of polynomials, which are continuous on $\R$.
 
@@ -744,7 +744,7 @@ The example E1 itself,
   \int \frac{x^4\,(x^2-1)^{1/4}}{3x^4 - 4}\,dx ,
 \]
 lies on $y^4 = x^2 - 1$, which has genus $1$ (\texttt{In[10]}). The curve has
-no rational parameter, and the log arguments of Trager's answer lie in no
+no rational parameter, and the log arguments of Trager\index{Trager, Barry M.}'s answer lie in no
 rational subfield of $K(C)$, so Rioboo's algorithm has nothing to act on. Trager's
 algorithm gives an antiderivative whose real form has three arc-tangents; one of
 them winds around the origin on $x > 1.075$, so no choice of branch cut avoids
@@ -794,8 +794,8 @@ such that
 and then $\int \omega = \sum_j (\beta_j/n_j) \log u_j$.
 \end{theorem}
 
-This is Risch's theorem \cite{risch1970}, stated as Risch stated it in
-Theorem~\ref{thm:risch-torsion}, in the form Trager made effective
+This is Risch's theorem \cite{risch1970}, stated as Risch\index{Risch, Robert H.} stated it in
+Theorem~\ref{thm:risch-torsion}, in the form Trager\index{Trager, Barry M.} made effective
 \cite[Ch.~5, \S\S1--3, and Ch.~6]{trager1984}; it is proved in Chapter~8. The
 hypothesis on the poles is needed at infinity as well: the reduction of
 Section~\ref{sec:2.2} removes only the multiple poles at finite places, and
@@ -841,10 +841,9 @@ $\delta_1 = \mathfrak{p}_{-1} - \mathfrak{p}_{1}$. This divisor has order exactl
 $4$ in $J(C)$: no smaller multiple is principal (Exercise~2.9), and $4\delta_1$
 is: $u = (y + x)/(y - x)$ has a zero of
 order $4$ at $\mathfrak{p}_{-1}$, a pole of order $4$ at $\mathfrak{p}_1$, and no other
-zeros or poles. The logand in Mathilda's answer is this $u$, written without a
-denominator: since $(y - x)(y^3 + xy^2 + x^2y + x^3) = y^4 - x^4 = 1$,
-$u = (y + x)(y^3 + xy^2 + x^2y + x^3)$, and the coefficient $\frac14$ in front of
-it is $\beta_1/n_1$ with $n_1 = 4$. The imaginary residues give the arc-tangent.
+zeros or poles. Mathilda writes the logarithm with real arguments:
+$\frac12\operatorname{artanh}(x/y) = \frac14\log\bigl((y+x)/(y-x)\bigr)
+= \frac14\log u$, and the coefficient $\frac14$ is $\beta_1/n_1$ with $n_1 = 4$. The imaginary residues give the arc-tangent.
 The shorter form that \B{Integrate}'s default route returns (\texttt{In[9]})
 is the integral of $dt/(1 - t^4)$ under the substitution
 $t = x/(x^4+1)^{1/4}$, since $dt/dx = (x^4+1)^{-5/4}$ and
@@ -942,21 +941,21 @@ an antiderivative exists.
 
 The integration of rational functions by partial fractions goes back to
 Leibniz and Johann Bernoulli; SI~I's introduction to its Chapter~2 tells the
-story. Ostrogradsky \cite{ostrogradsky1845} and Hermite \cite{hermite1872}
+story. Ostrogradsky\index{Ostrogradsky, M. W.} \cite{ostrogradsky1845} and Hermite\index{Hermite, Charles} \cite{hermite1872}
 gave the first methods that find the rational part without factoring the
 denominator; Horowitz \cite{horowitz1971} rediscovered Ostrogradsky's method
 and analysed its cost, and Mack \cite{mack1975} gave the linear version of
 Hermite's reduction, which SI~I presents in \S2.2 and Mathilda uses.
 
-The logarithmic part without factoring is due independently to Rothstein, in
+The logarithmic part without factoring is due independently to Rothstein\index{Rothstein, Michael}, in
 his thesis \cite{rothstein1976} and at the 1977 MACSYMA users' conference
 \cite{rothstein1977}, and to Trager \cite{trager1976}, who also showed that the
-residues generate the minimal field of the answer. Lazard and Rioboo
+residues generate the minimal field of the answer. Lazard\index{Lazard, Daniel} and Rioboo\index{Rioboo, Renaud}
 \cite{lazard1990} replaced the algebraic gcds by subresultants, an idea Trager
 had implemented in his Axiom integrator without publishing it (SI~I, \S2.5); Mulders
 \cite{mulders1997} showed that the published formula has two readings, one of
 which can vanish identically at a residue, and listed four remedies; the
-division by gcds that SI~I and Mathilda use is Bronstein's. Czichowski
+division by gcds that SI~I and Mathilda use is Bronstein\index{Bronstein, Manuel}'s. Czichowski\index{Czichowski, G\"unter}
 \cite{czichowski1995} obtained the same pairs from a lexicographic Gr\"obner
 basis. Rioboo's thesis \cite{rioboo1991} contains the conversion to
 arc-tangents of polynomials. Jeffrey and Rich \cite{jeffrey1994} treat the
@@ -966,7 +965,7 @@ Section~\ref{sec:2.5} for E1.
 Trager's thesis \cite{trager1984} carried Hermite's reduction (its Chapter~4)
 and the residue computation (its Chapter~5) to algebraic function fields, using
 integral bases, and reduced the remaining question to the order of divisors in
-the Jacobian (its Chapter~6), following Risch \cite{risch1970}. Kauers
+the Jacobian (its Chapter~6), following Risch \cite{risch1970}. Kauers\index{Kauers, Manuel}
 \cite{kauers2008} replaced Trager's divisor arithmetic, for the logarithmic
 part, by Gr\"obner bases of the residue ideals $J_q$ of Section~\ref{sec:2.3}; his
 method is a heuristic, since it searches for a principal power without a bound,

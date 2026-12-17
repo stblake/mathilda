@@ -1,6 +1,6 @@
 {
  "chapter": "ch03",
- "tex_sha": "9a6f8e774c8f3325",
+ "tex_sha": "2d04fd7fbd282baf",
  "note_index": 1,
  "items": [
   {
@@ -628,10 +628,15 @@
   },
   {
    "kind": "para",
-   "tex": "We now show how to factor polynomials over $K=k(\\theta)$, given an algorithm\nthat factors over $k$, and how to replace a tower $k(\\theta)(\\eta)$ by a single\nextension. Both rest on the norm of Definition~\\ref{ch3:def:norm}. The method is\nTrager's \\cite{trager1976}. It refines a construction of Kronecker presented by\nvan der Waerden \\cite{vanderwaerden1953}, and replaces the bivariate norm of that\nconstruction by a univariate one. Throughout this section $K=k(\\theta)$,\n$\\mu=\\mu_\\theta$ has degree $n$, and $\\sigma_1,\\dots,\\sigma_n$ are the\nembeddings of $K$, with $\\sigma_1$ the identity.",
+   "tex": "We now show how to factor polynomials over $K=k(\\theta)$, given an algorithm\nthat factors over $k$, and how to replace a tower $k(\\theta)(\\eta)$ by a single\nextension. Both rest on the norm of Definition~\\ref{ch3:def:norm}. The method is\nTrager\\index{Trager, Barry M.}'s \\cite{trager1976}. It refines a construction of Kronecker presented by\nvan der Waerden \\cite{vanderwaerden1953}, and replaces the bivariate norm of that\nconstruction by a univariate one. Throughout this section $K=k(\\theta)$,\n$\\mu=\\mu_\\theta$ has degree $n$, and $\\sigma_1,\\dots,\\sigma_n$ are the\nembeddings of $K$, with $\\sigma_1$ the identity.",
    "md": "We now show how to factor polynomials over `$K=k(\\theta)$`, given an algorithm that factors over `$k$`, and how to replace a tower `$k(\\theta)(\\eta)$` by a single extension. Both rest on the norm of Definition\\~\\\\ref{ch3:def:norm}. The method is Trager's \\\\cite{trager1976}. It refines a construction of Kronecker presented by van der Waerden \\\\cite{vanderwaerden1953}, and replaces the bivariate norm of that construction by a univariate one. Throughout this section `$K=k(\\theta)$`, `$\\mu=\\mu_\\theta$` has degree `$n$`, and `$\\sigma_1,\\dots,\\sigma_n$` are the embeddings of `$K$`, with `$\\sigma_1$` the identity.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Trager, Barry M.}",
+      "We now show how to factor polynomials over $K=k(\\theta)$, given an algorithm\nthat factors over $k$, and how to replace a tower $k(\\theta)(\\eta)$ by a single\nextension. Both rest on the norm of Definition~\\ref{ch3:def:norm}. The method is\nTrager"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
@@ -1187,10 +1192,15 @@
   },
   {
    "kind": "para",
-   "tex": "The extended Euclidean algorithm inverts an element of $k[t]/(\\mu)$, but over\n$k=\\Q(p_1,\\dots,p_r)$ its remainders are rational functions in the parameters\nwhose size grows from step to step, as the coefficients of a polynomial remainder\nsequence do over $\\Q$ (SI~I, \\S1.5). In the Trager engine one\ninverse of a cubic over $\\Q(a)$, arising from\n$\\int x^{5/2}/(a^2+2ax+x^2-x^3)\\,dx$, took $10$\\,s by the Euclidean algorithm.\nThe method of this section took $0.01$\\,s. It is linear algebra, and it works\nover any commutative ring.",
+   "tex": "The extended Euclidean algorithm inverts an element of $k[t]/(\\mu)$, but over\n$k=\\Q(p_1,\\dots,p_r)$ its remainders are rational functions in the parameters\nwhose size grows from step to step, as the coefficients of a polynomial remainder\nsequence do over $\\Q$ (SI~I, \\S1.5). In the Trager\\index{Trager, Barry M.} engine one\ninverse of a cubic over $\\Q(a)$, arising from\n$\\int x^{5/2}/(a^2+2ax+x^2-x^3)\\,dx$, took $10$\\,s by the Euclidean algorithm.\nThe method of this section took $0.01$\\,s. It is linear algebra, and it works\nover any commutative ring.",
    "md": "The extended Euclidean algorithm inverts an element of `$k[t]/(\\mu)$`, but over `$k=\\Q(p_1,\\dots,p_r)$` its remainders are rational functions in the parameters whose size grows from step to step, as the coefficients of a polynomial remainder sequence do over `$\\Q$` (SI\\~I, \\\\S1.5). In the Trager engine one inverse of a cubic over `$\\Q(a)$`, arising from `$\\int x^{5/2}/(a^2+2ax+x^2-x^3)\\,dx$`, took `$10$`\\\\,s by the Euclidean algorithm. The method of this section took `$0.01$`\\\\,s. It is linear algebra, and it works over any commutative ring.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Trager, Barry M.}",
+      "The extended Euclidean algorithm inverts an element of $k[t]/(\\mu)$, but over\n$k=\\Q(p_1,\\dots,p_r)$ its remainders are rational functions in the parameters\nwhose size grows from step to step, as the coefficients of a polynomial remainder\nsequence do over $\\Q$ (SI~I, \\S1.5). In the Trager"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
@@ -1919,10 +1929,15 @@
   },
   {
    "kind": "para",
-   "tex": "So $L=L+D\\,K[x]^m$: one may adjoin the rows $De_1,\\dots,De_m$ to the generators\nand, after every row operation, replace an entry to the right of the pivot\ncolumn by its remainder modulo $D$ (which subtracts a multiple of some $De_k$).\nThe degrees then stay below $\\deg D$ throughout. The bookkeeping that keeps\nthe pivots exact is due to Domich, Kannan and Trotter over $\\Z$\n\\cite{domich1987}; Mulders and Storjohann compare it with other methods over\n$K[x]$ \\cite[\\S5]{mulders2003}. Mathilda's \\mcode{hnfModDet} adjoins the rows\n$De_k$, reduces modulo $D$ as it goes, and reduces above the pivots at the end.\nChapter~9 multiplies ideals in exactly this way, taking $D$ to be the product of\nthe two determinants.",
+   "tex": "So $L=L+D\\,K[x]^m$: one may adjoin the rows $De_1,\\dots,De_m$ to the generators\nand, after every row operation, replace an entry to the right of the pivot\ncolumn by its remainder modulo $D$ (which subtracts a multiple of some $De_k$).\nThe degrees then stay below $\\deg D$ throughout. The bookkeeping that keeps\nthe pivots exact is due to Domich, Kannan and Trotter over $\\Z$\n\\cite{domich1987}; Mulders\\index{Mulders, Thom} and Storjohann compare it with other methods over\n$K[x]$ \\cite[\\S5]{mulders2003}. Mathilda's \\mcode{hnfModDet} adjoins the rows\n$De_k$, reduces modulo $D$ as it goes, and reduces above the pivots at the end.\nChapter~9 multiplies ideals in exactly this way, taking $D$ to be the product of\nthe two determinants.",
    "md": "So `$L=L+D\\,K[x]^m$`: one may adjoin the rows `$De_1,\\dots,De_m$` to the generators and, after every row operation, replace an entry to the right of the pivot column by its remainder modulo `$D$` (which subtracts a multiple of some `$De_k$`). The degrees then stay below `$\\deg D$` throughout. The bookkeeping that keeps the pivots exact is due to Domich, Kannan and Trotter over `$\\Z$` \\\\cite{domich1987}; Mulders and Storjohann compare it with other methods over `$K[x]$` \\\\cite\\[\\\\S5\\]{mulders2003}. Mathilda's \\\\mcode{hnfModDet} adjoins the rows `$De_k$`, reduces modulo `$D$` as it goes, and reduces above the pivots at the end. Chapter\\~9 multiplies ideals in exactly this way, taking `$D$` to be the product of the two determinants.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Mulders, Thom}",
+      "So $L=L+D\\,K[x]^m$: one may adjoin the rows $De_1,\\dots,De_m$ to the generators\nand, after every row operation, replace an entry to the right of the pivot\ncolumn by its remainder modulo $D$ (which subtracts a multiple of some $De_k$).\nThe degrees then stay below $\\deg D$ throughout. The bookkeeping that keeps\nthe pivots exact is due to Domich, Kannan and Trotter over $\\Z$\n\\cite{domich1987}; Mulders"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
@@ -2003,10 +2018,15 @@
   },
   {
    "kind": "para",
-   "tex": "Mulders and Storjohann \\cite{mulders2003} define the pivot as the \\emph{last}\nindex of largest key. The two conventions give different forms with the same\nproperties. We use the first index because Mathilda's kernel does.",
+   "tex": "Mulders\\index{Mulders, Thom} and Storjohann \\cite{mulders2003} define the pivot as the \\emph{last}\nindex of largest key. The two conventions give different forms with the same\nproperties. We use the first index because Mathilda's kernel does.",
    "md": "Mulders and Storjohann \\\\cite{mulders2003} define the pivot as the *last* index of largest key. The two conventions give different forms with the same properties. We use the first index because Mathilda's kernel does.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Mulders, Thom}",
+      "Mulders"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
@@ -2205,10 +2225,15 @@
   },
   {
    "kind": "para",
-   "tex": "The space $L_{\\le e}$ is what the later chapters need. In Chapter~5 a vector of\ncoordinates on an integral basis $w_1,\\dots,w_m$ is given the shift\n$\\delta_j$ of the local basis $x^{-\\delta_j}w_j$ at infinity. Then the order at\ninfinity of the element is the negative of its row degree, plus the degree of its\ndenominator. A basis is \\emph{normal at infinity} in Trager's sense exactly when\nit is row reduced for that shift, and Theorem~\\ref{ch3:thm:pdp} then says that a\ncombination $\\sum p_iw_i$ has no pole at infinity if and only if no term\n$p_iw_i$ has one. In Chapter~9 the same count gives the dimension of a\nRiemann--Roch space, and decides whether a divisor is principal.",
+   "tex": "The space $L_{\\le e}$ is what the later chapters need. In Chapter~5 a vector of\ncoordinates on an integral basis $w_1,\\dots,w_m$ is given the shift\n$\\delta_j$ of the local basis $x^{-\\delta_j}w_j$ at infinity. Then the order at\ninfinity of the element is the negative of its row degree, plus the degree of its\ndenominator. A basis is \\emph{normal at infinity} in Trager\\index{Trager, Barry M.}'s sense exactly when\nit is row reduced for that shift, and Theorem~\\ref{ch3:thm:pdp} then says that a\ncombination $\\sum p_iw_i$ has no pole at infinity if and only if no term\n$p_iw_i$ has one. In Chapter~9 the same count gives the dimension of a\nRiemann--Roch space, and decides whether a divisor is principal.",
    "md": "The space `$L_{\\le e}$` is what the later chapters need. In Chapter\\~5 a vector of coordinates on an integral basis `$w_1,\\dots,w_m$` is given the shift `$\\delta_j$` of the local basis `$x^{-\\delta_j}w_j$` at infinity. Then the order at infinity of the element is the negative of its row degree, plus the degree of its denominator. A basis is *normal at infinity* in Trager's sense exactly when it is row reduced for that shift, and Theorem\\~\\\\ref{ch3:thm:pdp} then says that a combination `$\\sum p_iw_i$` has no pole at infinity if and only if no term `$p_iw_i$` has one. In Chapter\\~9 the same count gives the dimension of a Riemann--Roch space, and decides whether a divisor is principal.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Trager, Barry M.}",
+      "The space $L_{\\le e}$ is what the later chapters need. In Chapter~5 a vector of\ncoordinates on an integral basis $w_1,\\dots,w_m$ is given the shift\n$\\delta_j$ of the local basis $x^{-\\delta_j}w_j$ at infinity. Then the order at\ninfinity of the element is the negative of its row degree, plus the degree of its\ndenominator. A basis is \\emph{normal at infinity} in Trager"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
@@ -3029,10 +3054,15 @@
   },
   {
    "kind": "para",
-   "tex": "The lexicographic order is the expensive one. Over $\\Q$ it is often computed\nby first finding a basis for a degree order and then converting it, and the\ndegrees in a lexicographic basis can be large. Over $\\Q(p_1,\\dots,p_r)$ every\ncoefficient is a rational function, and Chapter~14 computes such bases by\nevaluation at integer values of the parameters and interpolation. Chapter~18\nbuilds the logarithmic part from Gr\\\"obner bases of the residue ideals $J_q$\nof~\\eqref{eq:2.3.J}, as Czichowski does for rational functions.",
+   "tex": "The lexicographic order is the expensive one. Over $\\Q$ it is often computed\nby first finding a basis for a degree order and then converting it, and the\ndegrees in a lexicographic basis can be large. Over $\\Q(p_1,\\dots,p_r)$ every\ncoefficient is a rational function, and Chapter~14 computes such bases by\nevaluation at integer values of the parameters and interpolation. Chapter~18\nbuilds the logarithmic part from Gr\\\"obner bases of the residue ideals $J_q$\nof~\\eqref{eq:2.3.J}, as Czichowski\\index{Czichowski, G\\\"unter} does for rational functions.",
    "md": "The lexicographic order is the expensive one. Over `$\\Q$` it is often computed by first finding a basis for a degree order and then converting it, and the degrees in a lexicographic basis can be large. Over `$\\Q(p_1,\\dots,p_r)$` every coefficient is a rational function, and Chapter\\~14 computes such bases by evaluation at integer values of the parameters and interpolation. Chapter\\~18 builds the logarithmic part from Gr\\\\\"obner bases of the residue ideals `$J_q$` of\\~\\\\eqref{eq:2.3.J}, as Czichowski does for rational functions.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Czichowski, G\\\"unter}",
+      "The lexicographic order is the expensive one. Over $\\Q$ it is often computed\nby first finding a basis for a degree order and then converting it, and the\ndegrees in a lexicographic basis can be large. Over $\\Q(p_1,\\dots,p_r)$ every\ncoefficient is a rational function, and Chapter~14 computes such bases by\nevaluation at integer values of the parameters and interpolation. Chapter~18\nbuilds the logarithmic part from Gr\\\"obner bases of the residue ideals $J_q$\nof~\\eqref{eq:2.3.J}, as Czichowski"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
@@ -3068,10 +3098,19 @@
   },
   {
    "kind": "para",
-   "tex": "Exact arithmetic in algebraic extensions, with the minimal polynomial as the\nrepresentation, is classical. Trager \\cite{trager1976} cites a Stanford report by\nLoos on a constructive approach to algebraic numbers, which we have not seen \\todo{find Loos's report on algebraic\nnumbers cited by Trager 1976, or the later chapter by Loos in the 1982\n\\emph{Computer Algebra} volume}. Cohen's book \\cite{cohen1993} is the standard\nreference for algorithms over number fields, including factoring and Hermite\nforms over~$\\Z$ \\todo{Cohen GTM~138 is not held: verify the sections to cite for\nfactoring over number fields and for Hermite normal forms}.",
+   "tex": "Exact arithmetic in algebraic extensions, with the minimal polynomial as the\nrepresentation, is classical. Trager\\index{Trager, Barry M.} \\cite{trager1976} cites a Stanford report by\nLoos on a constructive approach to algebraic numbers, which we have not seen \\todo{find Loos's report on algebraic\nnumbers cited by Trager 1976, or the later chapter by Loos in the 1982\n\\emph{Computer Algebra} volume}. Cohen's book \\cite{cohen1993} is the standard\nreference for algorithms over number fields, including factoring and Hermite\\index{Hermite, Charles}\nforms over~$\\Z$ \\todo{Cohen GTM~138 is not held: verify the sections to cite for\nfactoring over number fields and for Hermite normal forms}.",
    "md": "Exact arithmetic in algebraic extensions, with the minimal polynomial as the representation, is classical. Trager \\\\cite{trager1976} cites a Stanford report by Loos on a constructive approach to algebraic numbers, which we have not seen \\\\todo{find Loos's report on algebraic numbers cited by Trager 1976, or the later chapter by Loos in the 1982 *Computer Algebra* volume}. Cohen's book \\\\cite{cohen1993} is the standard reference for algorithms over number fields, including factoring and Hermite forms over\\~`$\\Z$` \\\\todo{Cohen GTM\\~138 is not held: verify the sections to cite for factoring over number fields and for Hermite normal forms}.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Trager, Barry M.}",
+      "Exact arithmetic in algebraic extensions, with the minimal polynomial as the\nrepresentation, is classical. Trager"
+     ],
+     [
+      "\\index{Hermite, Charles}",
+      "Exact arithmetic in algebraic extensions, with the minimal polynomial as the\nrepresentation, is classical. Trager\\index{Trager, Barry M.} \\cite{trager1976} cites a Stanford report by\nLoos on a constructive approach to algebraic numbers, which we have not seen \\todo{find Loos's report on algebraic\nnumbers cited by Trager 1976, or the later chapter by Loos in the 1982\n\\emph{Computer Algebra} volume}. Cohen's book \\cite{cohen1993} is the standard\nreference for algorithms over number fields, including factoring and Hermite"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
@@ -3095,10 +3134,15 @@
   },
   {
    "kind": "para",
-   "tex": "Hermite normal forms are named after Hermite; for polynomial\nmatrices, and for the algorithms that compute both forms, see\n\\cite{mulders2003}, whose simple transformations are the steps of\n\\call{WeakPopov}{}, and the determinant-modular technique of\n\\cite{domich1987}. The Popov form is due to V.\\,M.~Popov\n\\todo{cite Popov's paper introducing the form; not held}, and row reduced\nmatrices and the predictable degree property come from linear systems theory\n\\todo{cite Forney (1975) and Kailath's \\emph{Linear Systems} (1980) for row\nreduced matrices and the predictable degree property; neither is held}.\nWe have used the authors' preprint of Mulders and Storjohann's paper; it is not\nin the source library \\todo{acquire Mulders--Storjohann 2003 for the library and\ncheck the section reference of Section~\\ref{ch3:polymat}}. Trager's own\nnormalisation at infinity \\cite[Ch.~2]{trager1984} is the row reduction of\nSection~\\ref{ch3:polymat} in other words.",
+   "tex": "Hermite normal forms are named after Hermite; for polynomial\nmatrices, and for the algorithms that compute both forms, see\n\\cite{mulders2003}, whose simple transformations are the steps of\n\\call{WeakPopov}{}, and the determinant-modular technique of\n\\cite{domich1987}. The Popov form is due to V.\\,M.~Popov\n\\todo{cite Popov's paper introducing the form; not held}, and row reduced\nmatrices and the predictable degree property come from linear systems theory\n\\todo{cite Forney (1975) and Kailath's \\emph{Linear Systems} (1980) for row\nreduced matrices and the predictable degree property; neither is held}.\nWe have used the authors' preprint of Mulders\\index{Mulders, Thom} and Storjohann's paper; it is not\nin the source library \\todo{acquire Mulders--Storjohann 2003 for the library and\ncheck the section reference of Section~\\ref{ch3:polymat}}. Trager's own\nnormalisation at infinity \\cite[Ch.~2]{trager1984} is the row reduction of\nSection~\\ref{ch3:polymat} in other words.",
    "md": "Hermite normal forms are named after Hermite; for polynomial matrices, and for the algorithms that compute both forms, see \\\\cite{mulders2003}, whose simple transformations are the steps of \\\\call{WeakPopov}{}, and the determinant-modular technique of \\\\cite{domich1987}. The Popov form is due to V.\\\\,M.\\~Popov \\\\todo{cite Popov's paper introducing the form; not held}, and row reduced matrices and the predictable degree property come from linear systems theory \\\\todo{cite Forney (1975) and Kailath's *Linear Systems* (1980) for row reduced matrices and the predictable degree property; neither is held}. We have used the authors' preprint of Mulders and Storjohann's paper; it is not in the source library \\\\todo{acquire Mulders--Storjohann 2003 for the library and check the section reference of Section\\~\\\\ref{ch3:polymat}}. Trager's own normalisation at infinity \\\\cite\\[Ch.\\~2\\]{trager1984} is the row reduction of Section\\~\\\\ref{ch3:polymat} in other words.",
    "meta": {
-    "anchors": []
+    "anchors": [
+     [
+      "\\index{Mulders, Thom}",
+      "Hermite normal forms are named after Hermite; for polynomial\nmatrices, and for the algorithms that compute both forms, see\n\\cite{mulders2003}, whose simple transformations are the steps of\n\\call{WeakPopov}{}, and the determinant-modular technique of\n\\cite{domich1987}. The Popov form is due to V.\\,M.~Popov\n\\todo{cite Popov's paper introducing the form; not held}, and row reduced\nmatrices and the predictable degree property come from linear systems theory\n\\todo{cite Forney (1975) and Kailath's \\emph{Linear Systems} (1980) for row\nreduced matrices and the predictable degree property; neither is held}.\nWe have used the authors' preprint of Mulders"
+     ]
+    ]
    },
    "sep": "\n\n"
   },
