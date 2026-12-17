@@ -1,0 +1,60 @@
+% Notes on the exercises: the key to the ratings and marks used by \exercise
+% (si2.sty).  Placed in the front matter, before Chapter 1.
+\chapter*{Notes on the Exercises}
+\addcontentsline{toc}{chapter}{Notes on the Exercises}
+\markboth{Notes on the Exercises}{Notes on the Exercises}
+\index{exercises!ratings and marks}
+
+Each chapter ends with exercises. They are numbered by chapter, so
+Exercise~2.9 is the ninth exercise of Chapter~2. In front of each one, in
+brackets, are a rating and up to two marks, as in
+\[
+  \textsf{[20\,\rec\chk]}.
+\]
+
+\subsection*{Ratings}
+
+The rating, a number from $00$ to $50$, estimates how hard the exercise is for a
+reader who has worked through the chapter it belongs to. The scale follows the
+one Knuth introduced in \emph{The Art of Computer Programming}, and the step from
+one decade to the next is roughly a factor in effort, not a fixed amount.
+
+\medskip
+\begin{tabular}{@{}rp{0.8\textwidth}@{}}
+  $00$ & Immediate: the answer can be read off the text. \\
+  $10$ & A direct application of a result or an algorithm of the chapter, a
+         matter of a few minutes. \\
+  $20$ & An ordinary exercise. It needs some thought or a short computation,
+         and perhaps a quarter of an hour. \\
+  $30$ & Harder: a proof with an idea in it, or a computation that has to be
+         organised. Expect an evening's work. \\
+  $40$ & A substantial problem, suitable for a term project. \\
+  $50$ & A research problem, open as far as the author knows when this book was
+         written. A solution would be worth publishing.
+\end{tabular}
+\medskip
+
+Ratings between the decades interpolate, so a $25$ lies between an ordinary
+exercise and a hard one. A rating is a guess for a typical reader; an exercise
+that draws on Mathilda may go faster at the machine than on paper.
+
+\subsection*{Marks}
+
+\medskip
+\begin{tabular}{@{}cp{0.8\textwidth}@{}}
+  \rec    & Recommended. These exercises carry ideas that later chapters use,
+            and a reader short of time should do them first. \\
+  \Mmark  & More mathematical than the surrounding text: the exercise asks for a
+            proof, or develops an argument the chapter only states. \\
+  \HMmark & Needs mathematics that this book does not develop, beyond the
+            background of Part~I and the function-field theory of Part~II. \\
+  \chk    & Mathilda can check the answer. A session of the kind printed in the
+            chapters (differentiate a candidate antiderivative and test the
+            difference with \B{PossibleZeroQ}, or recompute a genus, a residue or
+            a divisor) confirms a correct answer or exposes a wrong one.
+\end{tabular}
+\medskip
+
+An exercise without \chk{} may still use Mathilda along the way. The mark says
+only that the final answer can be confirmed by computation. A proof cannot be,
+and the \Mmark{} and \HMmark{} exercises are mostly proofs.
