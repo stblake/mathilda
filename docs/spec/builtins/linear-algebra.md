@@ -3708,7 +3708,7 @@ Out[3]= -1 - x + x^2
 - A List that is no non-empty square matrix (or matrix pair) is `CharacteristicPolynomial::matsq`; a symbol stays silent.
 
 ## Eigenvalues
-- **Argument and option checks.** `Options[Eigenvalues]` (and of `Eigenvectors`, `Eigensystem`) is `{Cubics -> False, Method -> Automatic, Quartics -> False}`. Calls are checked against the declared arity and `Options[Eigenvalues]` before the C code runs (see `src/arity.h`): an unknown option is `Eigenvalues::optx` ("Unknown option Foo in ..."), a non-option beyond the positional arguments is `Eigenvalues::nonopt`, and a list of option rules is read as the rules themselves.
+- **Argument and option checks.** `Options[Eigenvalues]` (and of `Eigenvectors`, `Eigensystem`) is `{Cubics -> False, Method -> Automatic, Quartics -> False, ZeroTest -> Automatic}`. `Eigenvalues` accepts `ZeroTest` for consistency with `Eigenvectors`; its values do not depend on it. Calls are checked against the declared arity and `Options[Eigenvalues]` before the C code runs (see `src/arity.h`): an unknown option is `Eigenvalues::optx` ("Unknown option Foo in ..."), a non-option beyond the positional arguments is `Eigenvalues::nonopt`, and a list of option rules is read as the rules themselves.
 Gives a list of the eigenvalues of a square matrix.
 - `Eigenvalues[m]`: eigenvalues of the n×n matrix `m`.
 - A machine pencil direction shared by the null spaces of `m` and `a` (LAPACK
@@ -3886,11 +3886,34 @@ Gives a list of the eigenvectors of a square matrix.
   vectors placed after the true ones of that eigenvalue, as for exact input:
   `Eigenvectors[{{2., 1.}, {0., 2.}}]` is `{{1., 0.}, {0., 0.}}` (was the
   vector twice, up to sign and rounding). Machine-precision results are
-  post-processed (`src/linalg/eigen_defect.c`): eigenvalues within `1e-4` of the
-  matrix scale form a cluster of `m`, and a vector whose component outside the
-  span of the earlier ones is below `10 eps^(1/m)` is dependent. Applies to
-  `Eigenvectors` and `Eigensystem` alike (real and complex, every Method);
-  arbitrary-precision kernels do their own test.
+  post-processed (`src/linalg/eigen_defect.c`). With the default
+  `ZeroTest -> Automatic` an eigenvalue is "repeated" only when it is
+  **identical, as a machine number,** to an earlier one (issue #190); inside a
+  group of `m` identical values a vector whose component outside the span of
+  the earlier ones is below `10 eps^(1/m)` is dependent and becomes a zero
+  vector. Computed eigenvalues that differ, by however little, keep one vector
+  each, even when the exact matrix is defective and rounding split the value:
+  `Eigenvectors[{{2., 1.}, {0., 2.00000001}}]` is
+  `{{1., 9.99999993922529*^-9}, {1., 0.}}`, `{{2., 1.}, {0., 2. + 10.^-k}}` has
+  the second vector `{1., 0.}` for k = 4 ... 15 and `{0., 0.}` at k = 16 (the
+  two eigenvalues are then the same number), and `{{3., 1.}, {-1., 1.}}`
+  (eigenvalues about 2 +- 2*^-8) gives two unit vectors. Applies to `Eigenvectors`
+  and `Eigensystem` alike (real and complex, every Method, packed or not);
+  arbitrary-precision kernels do their own test. (v0.7294 to v0.7306 grouped
+  eigenvalues within an estimated computed accuracy instead, and so returned a
+  zero vector for such split pairs.)
+- **`ZeroTest -> f`.** Eigenvalues `l1`, `l2` of an approximate matrix are equal
+  when `f[l1 - l2]` is `True` (single linkage). The vectors of a group of `m`
+  equal values are `NullSpace[m - l IdentityMatrix[n], ZeroTest -> f]` (`l` the
+  group's first value; `m - l a` for `{m, a}`), not normalised, padded with zero
+  vectors to `m`; a value alone in its group keeps the kernel's unit vector, and
+  a group whose null space comes back empty keeps the kernel's vectors. The
+  eigenvalues are unchanged, and a count `k` is applied after the grouping.
+  `Eigenvectors[{{3., 1.}, {-1., 1.}}, ZeroTest -> (Abs[#] < 10^-6 &)]` is
+  `{{-1., 1.}, {0., 0.}}`; `Eigenvectors[{{2., 1.}, {0., 2. + 10.^-8}},
+  ZeroTest -> (Abs[#] < 10^-6 &)]` is `{{1., 0.}, {0., 0.}}`. `f` is called up
+  to O(n^2) times, so a user test is slower than the default; a packed matrix
+  is unpacked for it.
 
 **Features**:
 - `Protected`.
@@ -3958,7 +3981,10 @@ Out[5]= True
 Gives the eigenvalues and the matching eigenvectors of a square matrix.
 - A defective inexact matrix pads the missing eigenvectors with zero vectors,
   exactly as `Eigenvectors` does (`Eigensystem[{{2., 1.}, {0., 2.}}]` is
-  `{{2., 2.}, {{1., 0.}, {0., 0.}}}`).
+  `{{2., 2.}, {{1., 0.}, {0., 0.}}}`): by default only for eigenvalues identical
+  as machine numbers, and under `ZeroTest -> f` for eigenvalues equal by `f`
+  (`Eigensystem[{{3., 1.}, {-1., 1.}}, ZeroTest -> (Abs[#] < 10^-6 &)]` pairs
+  the two values with `{-1., 1.}` and `{0., 0.}`).
 - `Eigensystem[m]` — `{Eigenvalues[m], Eigenvectors[m]}`, sorted by decreasing
   absolute value.
 - `Eigensystem[m, k]` — the first `k` (`k < 0`: the last `|k|`); also

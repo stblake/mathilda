@@ -1,6 +1,7 @@
 #include "eigen.h"
 #include "eigen_internal.h"
 #include "linalg.h"
+#include "linsolve.h"   /* matsol_zt_is_zero: the ZeroTest predicate */
 #include "ndlinalg.h"
 #include "eval.h"
 #include "symtab.h"
@@ -485,22 +486,155 @@ static Expr* eigen_numeric_dispatch_raw(EigenOpts* o, Expr* m, Expr* a, int64_t 
     return NULL;
 }
 
+/* Build head[x, y] (or head[x] when y is NULL) and evaluate it. */
+static Expr* eigen_call(const char* head, Expr* x, Expr* y) {
+    Expr* args[2] = { x, y };
+    return eval_and_free(expr_new_function(expr_new_symbol(head), args, y ? 2 : 1));
+}
+
+/* Post-process a numeric {vals, vecs} pair, in place, under a user
+ * ZeroTest -> f (issue #190): eigenvalues l_j, l_k are equal when
+ * f[l_j - l_k] is True (single linkage, so a chain of f-equal values is one
+ * eigenvalue), and the vectors of a group of m equal values are a basis of
+ * NullSpace[m - l a, ZeroTest -> f] (l the group's first value, a the
+ * identity for a standard problem), padded with zero vectors to m, kept
+ * vectors first, in the group's slots.  The reference answers
+ * Eigenvectors[{{3., 1.}, {-1., 1.}}, ZeroTest -> (Abs[#] < 10^-6 &)] with
+ * {{-1., 1.}, {0., 0.}}: the null-space vector, not normalised, which is what
+ * this gives.  A value that is alone in its group keeps the kernel's unit
+ * vector.  A group whose null space comes back empty (f stricter than the
+ * computed residual allows) keeps the kernel's vectors: every eigenvalue has
+ * an eigenvector, so a zero row there would be wrong.  The eigenvalues are
+ * untouched.  O(n^2) calls of f in the worst case -- the price of a user
+ * predicate; the default path never comes here. */
+static void eigen_zerotest_fixup(Expr* zt, Expr* m, Expr* a, Expr* vals, Expr* vecs) {
+    if (!eigen_is_list_of(vals, (size_t)-1)) return;
+    size_t n = vals->data.function.arg_count;
+    if (n < 2 || !eigen_is_list_of(vecs, n)) return;
+    for (size_t k = 0; k < n; k++)
+        if (!eigen_is_list_of(vecs->data.function.args[k], n)) return;
+
+    CommonInexactInfo info = common_scan_inexact(m);
+    if (a) {
+        CommonInexactInfo ia = common_scan_inexact(a);
+        if (ia.has_inexact && (!info.has_inexact || ia.min_bits < info.min_bits)) info = ia;
+    }
+    long bits = info.min_bits ? info.min_bits : 53;
+
+    size_t* grp = (size_t*)malloc(sizeof(size_t) * n);
+    size_t* stk = (size_t*)malloc(sizeof(size_t) * n);
+    size_t* cl = (size_t*)malloc(sizeof(size_t) * n);
+    if (!grp || !stk || !cl) { free(grp); free(stk); free(cl); return; }
+    const size_t NONE = (size_t)-1;
+    for (size_t k = 0; k < n; k++) grp[k] = NONE;
+    for (size_t s = 0; s < n; s++) {
+        if (grp[s] != NONE) continue;
+        size_t sp = 0;
+        grp[s] = s; stk[sp++] = s;
+        while (sp) {
+            size_t u = stk[--sp];
+            for (size_t w = s + 1; w < n; w++) {
+                if (grp[w] != NONE) continue;
+                Expr* d = eigen_call(SYM_Subtract, expr_copy(vals->data.function.args[w]),
+                                     expr_copy(vals->data.function.args[u]));
+                int z = matsol_zt_is_zero(d, zt);
+                expr_free(d);
+                if (z) { grp[w] = s; stk[sp++] = w; }
+            }
+        }
+    }
+
+    for (size_t s = 0; s < n; s++) {
+        if (grp[s] != s) continue;
+        size_t mc = 0;
+        for (size_t w = s; w < n; w++) if (grp[w] == s) cl[mc++] = w;
+        if (mc < 2) continue;
+        Expr* lam = vals->data.function.args[s];
+        if (!expr_is_numeric_quantity(lam)) continue;     /* Infinity, Indeterminate */
+        Expr* b = a ? expr_copy(a)
+                    : eigen_call(SYM_IdentityMatrix, expr_new_integer((int64_t)n), NULL);
+        Expr* res = eigen_call(SYM_Subtract, expr_copy(m),
+                               eigen_call(SYM_Times, expr_copy(lam), b));
+        Expr* rule = expr_new_function(expr_new_symbol(SYM_Rule),
+                                       (Expr*[]){ expr_new_symbol(SYM_ZeroTest), expr_copy(zt) }, 2);
+        Expr* ns = eigen_call(SYM_NullSpace, res, rule);
+        size_t nb = 0;
+        if (eigen_is_list_of(ns, (size_t)-1)) {
+            nb = ns->data.function.arg_count;
+            for (size_t k = 0; k < nb; k++)
+                if (!eigen_is_list_of(ns->data.function.args[k], n)) { nb = 0; break; }
+        }
+        if (nb > 0) {
+            /* the padding zero in the eigenvalue's own number class: 0. for
+             * machine numbers, an accuracy-carrying zero for MPFR (as the
+             * arbitrary-precision kernels pad) */
+            Expr* zero = eigen_call(SYM_Subtract, eigen_call(SYM_Abs, expr_copy(lam), NULL),
+                                    eigen_call(SYM_Abs, expr_copy(lam), NULL));
+            for (size_t t = 0; t < mc; t++) {
+                Expr* nv;
+                if (t < nb) {
+                    nv = common_numericalize_result(ns->data.function.args[t], bits);
+                } else {
+                    Expr** zs = (Expr**)malloc(sizeof(Expr*) * n);
+                    for (size_t i = 0; i < n; i++) zs[i] = expr_copy(zero);
+                    nv = expr_new_function(expr_new_symbol(SYM_List), zs, n);
+                    free(zs);
+                }
+                expr_free(vecs->data.function.args[cl[t]]);
+                vecs->data.function.args[cl[t]] = nv;
+            }
+            expr_free(zero);
+        }
+        expr_free(ns);
+    }
+    free(grp); free(stk); free(cl);
+}
+
+/* A List's elements selected by a k-spec (k, -k, UpTo[k]); consumes `list`. */
+static Expr* eigen_list_k_spec(Expr* list, Expr* k_spec) {
+    if (!k_spec || !eigen_is_list_of(list, (size_t)-1)) return list;
+    size_t cnt = list->data.function.arg_count, kept = 0;
+    Expr** items = (Expr**)malloc(sizeof(Expr*) * (cnt ? cnt : 1));
+    for (size_t k = 0; k < cnt; k++) {
+        items[k] = list->data.function.args[k];
+        list->data.function.args[k] = NULL;
+    }
+    expr_free(list);
+    Expr** sel = eigen_apply_k_spec(items, cnt, k_spec, &kept);
+    free(items);
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), sel, kept);
+    free(sel);
+    return out;
+}
+
 /* eigen_numeric_dispatch_raw plus the defective-matrix fix-up: the kernel is
  * always asked for values AND vectors so the repeated eigenvalues are known,
- * the vectors of a repeated eigenvalue that are numerically dependent become
- * zero vectors (eigen_zero_dependent_vectors), and the requested part is
- * returned.  Issue #175: Eigenvectors[{{2.,1.},{0.,2.}}] was {{1,0},{-1,~0}}
- * where the reference (and the exact path) give {{1,0},{0,0}}. */
+ * the dependent vectors of an eigenvalue identical (as a machine number) to an
+ * earlier one become zero vectors (eigen_zero_dependent_vectors), and the
+ * requested part is returned.  Issue #175: Eigenvectors[{{2.,1.},{0.,2.}}] was
+ * {{1,0},{-1,~0}} where the reference (and the exact path) give {{1,0},{0,0}};
+ * issue #190: computed eigenvalues that differ keep both vectors.  A user
+ * ZeroTest -> f decides eigenvalue equality with f (eigen_zerotest_fixup);
+ * the kernels then run on the whole spectrum so no group is cut by the
+ * k-spec, which is applied afterwards. */
 static Expr* eigen_numeric_dispatch(EigenOpts* o, Expr* m, Expr* a, int64_t n,
                                     MateigenWant want) {
-    Expr* out = eigen_numeric_dispatch_raw(o, m, a, n, MATEIGEN_WANT_BOTH);
+    EigenOpts full = *o;
+    if (o->zero_test) full.k_spec = NULL;
+    Expr* out = eigen_numeric_dispatch_raw(&full, m, a, n, MATEIGEN_WANT_BOTH);
     if (!out) return NULL;
     if (out->type == EXPR_FUNCTION && out->data.function.arg_count == 2) {
-        Expr* vals = out->data.function.args[0];
-        Expr* vecs = out->data.function.args[1];
-        eigen_zero_dependent_vectors(m, a, vals, vecs);
+        if (o->zero_test) {
+            eigen_zerotest_fixup(o->zero_test, m, a, out->data.function.args[0],
+                                 out->data.function.args[1]);
+            for (int p = 0; p < 2; p++)
+                out->data.function.args[p] = eigen_list_k_spec(out->data.function.args[p], o->k_spec);
+        } else {
+            eigen_zero_dependent_vectors(out->data.function.args[0], out->data.function.args[1]);
+        }
         if (want == MATEIGEN_WANT_BOTH) return out;
         if (want == MATEIGEN_WANT_VECTORS) {
+            Expr* vecs = out->data.function.args[1];
             out->data.function.args[1] = NULL;
             expr_free(out);
             return vecs;

@@ -1139,6 +1139,7 @@ void options_register_defaults(void) {
         ob_add(&b, r_sym("Cubics", "False"));
         ob_add(&b, r_sym("Method", "Automatic"));
         ob_add(&b, r_sym("Quartics", "False"));
+        ob_add(&b, r_sym("ZeroTest", "Automatic"));
         ob_commit(&b, eig_fns[i]);
     }
 

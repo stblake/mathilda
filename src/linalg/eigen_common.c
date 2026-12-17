@@ -845,6 +845,7 @@ bool eigen_parse_args(Expr* res, EigenOpts* opts) {
     opts->method_given = false;
     opts->method = MATEIGEN_AUTOMATIC;
     opts->method_value = NULL;
+    opts->zero_test = NULL;
     opts->head = (res->data.function.head->type == EXPR_SYMBOL)
                ? res->data.function.head->data.symbol.name : "Eigenvalues";
 
@@ -866,6 +867,12 @@ bool eigen_parse_args(Expr* res, EigenOpts* opts) {
             }
             if (name == SYM_Quartics) {
                 opts->quartics_radical = eigen_is_true(rhs);
+                pos_end--; continue;
+            }
+            if (name == SYM_ZeroTest) {
+                /* ZeroTest -> Automatic: the default identical-value rule */
+                opts->zero_test = (rhs->type == EXPR_SYMBOL
+                                   && rhs->data.symbol.name == SYM_Automatic) ? NULL : rhs;
                 pos_end--; continue;
             }
             if (name == SYM_Method) {

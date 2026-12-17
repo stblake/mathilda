@@ -5292,36 +5292,11 @@ static Expr* ndla_eigenvalues_complex(Expr* arg, int n) {
 }
 
 #ifdef USE_LAPACK
-/* Largest |entry| of `cnt` doubles (cplx: cnt interleaved complex numbers). */
-static double ndla_defect_scale(const double* A, size_t cnt, bool cplx) {
-    double m = 0.0;
-    for (size_t k = 0; k < cnt; k++) {
-        double a = cplx ? hypot(A[2 * k], A[2 * k + 1]) : fabs(A[k]);
-        if (a > m) m = a;
-    }
-    return m;
-}
-
-/* Row-major n x n matrix of |A_ij| from a column-major (optionally
- * interleaved complex) buffer; taken before the LAPACK call overwrites A.
- * NULL on allocation failure (the defect test then uses a scalar scale). */
-static double* ndla_defect_abs(const double* A, int n, bool cplx) {
-    double* r = (double*)malloc(sizeof(double) * (size_t)n * (size_t)n);
-    if (!r) return NULL;
-    for (int i = 0; i < n; i++)
-        for (int j = 0; j < n; j++) {
-            size_t k = (size_t)i + (size_t)j * (size_t)n;
-            r[(size_t)i * (size_t)n + (size_t)j] = cplx ? hypot(A[2 * k], A[2 * k + 1]) : fabs(A[k]);
-        }
-    return r;
-}
-
 /* Zero the dependent vectors of repeated eigenvalues (eigen_defect.c) in an
  * interleaved complex row-major eigenvector buffer vb (n x n complex); the
  * sorted eigenvalues are (wr[perm[i]], wi[perm[i]]). */
 static void ndla_defect_fix_interleaved(size_t n, const double* wr, const double* wi,
-                                        const size_t* perm, double* vb,
-                                        const double* absA, double scale) {
+                                        const size_t* perm, double* vb) {
     double* lr = (double*)malloc(sizeof(double) * n);
     double* li = (double*)malloc(sizeof(double) * n);
     double* vr = (double*)malloc(sizeof(double) * n * n);
@@ -5329,7 +5304,7 @@ static void ndla_defect_fix_interleaved(size_t n, const double* wr, const double
     if (lr && li && vr && vi) {
         for (size_t i = 0; i < n; i++) { lr[i] = wr[perm[i]]; li[i] = wi[perm[i]]; }
         for (size_t q = 0; q < n * n; q++) { vr[q] = vb[2 * q]; vi[q] = vb[2 * q + 1]; }
-        if (eigen_defect_zero_rows(n, lr, li, vr, vi, absA, scale) > 0)
+        if (eigen_defect_zero_rows(n, lr, li, vr, vi) > 0)
             for (size_t q = 0; q < n * n; q++) { vb[2 * q] = vr[q]; vb[2 * q + 1] = vi[q]; }
     }
     free(lr); free(li); free(vr); free(vi);
@@ -5347,8 +5322,6 @@ static Expr* ndla_eigenvectors_complex(Expr* arg, int n) {
     double* w  = (double*)malloc(2 * (size_t)n * sizeof(double));
     double* VR = (double*)malloc(2 * (size_t)n * (size_t)n * sizeof(double));
     Expr* out = NULL;
-    double a_scale = ndla_defect_scale(A, (size_t)n * (size_t)n, true);
-    double* a_abs = ndla_defect_abs(A, n, true);
     if (w && VR && mat_lapack_zgeev(n, A, n, w, VR, n) == 0) {
         /* calloc (not malloc): the loop below fills wr/wi from the interleaved
          * w, but GCC -O3 cannot track that through the external direct_sort call
@@ -5368,13 +5341,13 @@ static Expr* ndla_eigenvectors_complex(Expr* arg, int n) {
                     vb[dst]     = VR[src];
                     vb[dst + 1] = VR[src + 1];
                 }
-            ndla_defect_fix_interleaved((size_t)n, wr, wi, perm, vb, a_abs, a_scale);
+            ndla_defect_fix_interleaved((size_t)n, wr, wi, perm, vb);
             out = na_build_matrix_as(vb, n, n, true, /*colmajor=*/false,
                                      na_result_presentation(arg));
         }
         free(wr); free(wi); free(perm); free(vb);
     }
-    free(w); free(VR); free(A); free(a_abs);
+    free(w); free(VR); free(A);
     return out;
 }
 #endif /* USE_LAPACK */
@@ -5549,8 +5522,6 @@ Expr* ndla_eigenvectors(Expr* res) {
                 double* wi = (double*)malloc((size_t)n * sizeof(double));
                 double* VR = (double*)malloc((size_t)n * (size_t)n * sizeof(double));
                 size_t* perm = (size_t*)malloc((size_t)n * sizeof(size_t));
-                double a_scale = ndla_defect_scale(A, (size_t)n * (size_t)n, false);
-                double* a_abs = ndla_defect_abs(A, n, false);
                 if (wr && wi && VR && perm && mat_lapack_dgeev(n, A, n, wr, wi, VR, n) == 0) {
                     direct_sort_perm_desc_abs_complex(wr, wi, n, perm);
                     double* Vr = (double*)malloc((size_t)n * (size_t)n * sizeof(double));
@@ -5577,7 +5548,7 @@ Expr* ndla_eigenvectors(Expr* res) {
                             double* li = (double*)malloc((size_t)n * sizeof(double));
                             if (lr && li) {
                                 for (int s = 0; s < n; s++) { lr[s] = wr[perm[s]]; li[s] = wi[perm[s]]; }
-                                if (eigen_defect_zero_rows((size_t)n, lr, li, Vr, Vi, a_abs, a_scale) > 0) {
+                                if (eigen_defect_zero_rows((size_t)n, lr, li, Vr, Vi) > 0) {
                                     allreal = true;
                                     for (size_t q = 0; q < (size_t)n * (size_t)n; q++)
                                         if (Vi[q] != 0.0) { allreal = false; break; }
@@ -5594,7 +5565,7 @@ Expr* ndla_eigenvectors(Expr* res) {
                     }
                     free(Vr); free(Vi);
                 }
-                free(wr); free(wi); free(VR); free(perm); free(a_abs);
+                free(wr); free(wi); free(VR); free(perm);
             }
             free(A);
             if (out) return out;
@@ -5626,8 +5597,6 @@ Expr* ndla_eigensystem(Expr* res) {
             if (cplx) {
                 double* w  = (double*)malloc(2 * (size_t)n * sizeof(double));
                 double* VR = (double*)malloc(2 * nn * sizeof(double));
-                double a_scale = ndla_defect_scale(A, nn, true);
-                double* a_abs = ndla_defect_abs(A, n, true);
                 if (w && VR && mat_lapack_zgeev(n, A, n, w, VR, n) == 0) {
                     double* wr = (double*)calloc((size_t)n, sizeof(double));
                     double* wi = (double*)calloc((size_t)n, sizeof(double));
@@ -5644,12 +5613,12 @@ Expr* ndla_eigensystem(Expr* res) {
                             vb[dst] = VR[src]; vb[dst + 1] = VR[src + 1];
                         }
                     }
-                    ndla_defect_fix_interleaved((size_t)n, wr, wi, perm, vb, a_abs, a_scale);
+                    ndla_defect_fix_interleaved((size_t)n, wr, wi, perm, vb);
                     vals = na_build_vector_as(ev, n, true, pres);
                     vecs = na_build_matrix_as(vb, n, n, true, false, pres);
                     free(wr); free(wi); free(perm); free(ev); free(vb);
                 }
-                free(w); free(VR); free(a_abs);
+                free(w); free(VR);
             } else if (ndla_eigen_symmetric(A, n)) {
                 double* w = (double*)malloc((size_t)n * sizeof(double));
                 size_t* perm = (size_t*)malloc((size_t)n * sizeof(size_t));
@@ -5671,8 +5640,6 @@ Expr* ndla_eigensystem(Expr* res) {
                 double* wi = (double*)malloc((size_t)n * sizeof(double));
                 double* VR = (double*)malloc(nn * sizeof(double));
                 size_t* perm = (size_t*)malloc((size_t)n * sizeof(size_t));
-                double a_scale = ndla_defect_scale(A, (size_t)n * (size_t)n, false);
-                double* a_abs = ndla_defect_abs(A, n, false);
                 if (wr && wi && VR && perm && mat_lapack_dgeev(n, A, n, wr, wi, VR, n) == 0) {
                     direct_sort_perm_desc_abs_complex(wr, wi, n, perm);
                     double* Vr = (double*)malloc(nn * sizeof(double));
@@ -5708,7 +5675,7 @@ Expr* ndla_eigensystem(Expr* res) {
                         double* li = (double*)malloc((size_t)n * sizeof(double));
                         if (lr && li) {
                             for (int s2 = 0; s2 < n; s2++) { lr[s2] = wr[perm[s2]]; li[s2] = wi[perm[s2]]; }
-                            if (eigen_defect_zero_rows((size_t)n, lr, li, Vr, Vi, a_abs, a_scale) > 0) {
+                            if (eigen_defect_zero_rows((size_t)n, lr, li, Vr, Vi) > 0) {
                                 allreal = true;
                                 for (size_t q = 0; q < nn; q++)
                                     if (Vi[q] != 0.0) { allreal = false; break; }
@@ -5720,7 +5687,7 @@ Expr* ndla_eigensystem(Expr* res) {
                     else         vecs = direct_build_complex_eigenvector_list(Vr, Vi, n);
                     free(Vr); free(Vi);
                 }
-                free(wr); free(wi); free(VR); free(perm); free(a_abs);
+                free(wr); free(wi); free(VR); free(perm);
             }
         }
         free(A);

@@ -161,15 +161,22 @@ static void test_messages(void) {
 
 /* Defective inexact matrices: the vectors of a repeated eigenvalue that are
  * numerically dependent are zero vectors, as in the reference and the exact path
- * (issue #175); diagonalizable / symmetric repeated cases keep a basis. */
+ * (issue #175); diagonalizable / symmetric repeated cases keep a basis.  By
+ * default "repeated" means IDENTICAL as a machine number (issue #190):
+ * computed eigenvalues that differ by any amount keep both vectors. */
 static void test_defective(void) {
     chk_true("Eigenvectors[{{2.,1.},{0.,2.}}] == {{1.,0.},{0.,0.}}");
     chk_true("Eigensystem[{{2.,1.},{0.,2.}}] == {{2.,2.},{{1.,0.},{0.,0.}}}");
     chk_true("Eigenvectors[{{2.,1.,0},{0,2,1},{0,0,2}}] == {{1.,0.,0.},{0.,0.,0.},{0.,0.,0.}}");
     chk_true("Eigenvectors[{{2.,1.+I},{0.,2.}}] == {{1.,0.},{0.,0.}}");
-    /* a rotated Jordan block: no triangular structure to lean on */
+    /* a rotated Jordan block: rounding splits the eigenvalue into
+     * 2 +- 5*^-9 I, two different numbers, so two vectors (issue #190);
+     * a ZeroTest that calls them equal gives the zero vector */
     chk_true("Module[{r = RotationMatrix[0.3], v}, "
              "v = Eigenvectors[r . {{2.,1.},{0.,2.}} . Transpose[r]]; "
+             "Norm[v[[2]]] > 0.9 && Norm[v[[1]]] > 0.9]");
+    chk_true("Module[{r = RotationMatrix[0.3], v}, "
+             "v = Eigenvectors[r . {{2.,1.},{0.,2.}} . Transpose[r], ZeroTest -> (Abs[#] < 10^-6 &)]; "
              "Norm[v[[2]]] == 0. && Norm[v[[1]]] > 0.9]");
     /* the zero vector closes the eigenvalue-3 group, ahead of the eigenvalue 1 */
     chk_true("Module[{v = Eigenvectors[{{3.,1.,0.},{0.,3.,0.},{0.,0.,1.}}]}, "
@@ -178,7 +185,13 @@ static void test_defective(void) {
     /* the same through the packed-array (NDArray) LAPACK route */
     chk_true("Module[{m = N[RotationMatrix[0.3] . {{2,1},{0,2}} . Transpose[RotationMatrix[0.3]]], v, es}, "
              "v = Eigenvectors[m]; es = Eigensystem[m]; "
-             "Norm[v[[2]]] == 0. && Norm[v[[1]]] > 0.9 && Norm[es[[2, 2]]] == 0. && Norm[es[[2, 1]]] > 0.9]");
+             "Norm[v[[2]]] > 0.9 && Norm[v[[1]]] > 0.9 && Norm[es[[2, 2]]] > 0.9 && Norm[es[[2, 1]]] > 0.9]");
+    chk_true("Module[{m = N[RotationMatrix[0.3] . {{2,1},{0,2}} . Transpose[RotationMatrix[0.3]]], es}, "
+             "es = Eigensystem[m, ZeroTest -> (Abs[#] < 10^-6 &)]; "
+             "Norm[es[[2, 2]]] == 0. && Norm[es[[2, 1]]] > 0.9]");
+    chk_true("Module[{m = Developer`ToPackedArray[{{2.,1.},{0.,2.}}]}, "
+             "Developer`PackedArrayQ[m] && Eigenvectors[m] == {{1.,0.},{0.,0.}} && "
+             "Eigensystem[m] == {{2.,2.},{{1.,0.},{0.,0.}}}]");
     chk_true("Eigenvectors[{{2. + I, 1.}, {0., 2. + I}}] == {{1., 0.}, {0., 0.}}");
     /* guards: independent vectors survive */
     chk_true("Eigenvectors[{{2.,0.},{0.,2.}}] == {{0.,1.},{1.,0.}} || Eigenvectors[{{2.,0.},{0.,2.}}] == {{1.,0.},{0.,1.}}");
@@ -187,20 +200,80 @@ static void test_defective(void) {
     chk_true("MatrixRank[Eigenvectors[{{2.,1.},{0.,2.000001}}]] == 2");
     chk_true("MatrixRank[Eigenvectors[{{4.,1.},{2.,3.}}]] == 2");
     chk_true("MatrixRank[Eigenvectors[{{2.,1.,1.},{1.,2.,1.},{1.,1.,2.}}]] == 3");
-    /* distinct eigenvalues with nearly parallel eigenvectors are NOT defective:
-     * the eigenvalue gap is large relative to its own computed accuracy */
+    /* distinct eigenvalues with nearly parallel eigenvectors are NOT defective */
     chk_true("Module[{v = Eigenvectors[{{1.,10^8},{0,2}}]}, Norm[v[[1]]] > 0.9 && Norm[v[[2]]] > 0.9]");
     chk_true("Module[{v = Eigenvectors[{{1.,1.*^8},{0,2}}]}, Norm[v[[1]]] > 0.9 && Norm[v[[2]]] > 0.9]");
     chk_true("Module[{v = Eigenvectors[N[{{1,10^8},{10^-8,1}}]]}, Norm[v[[1]]] > 0.9 && Norm[v[[2]]] > 0.9]");
     chk_true("Module[{v = Eigenvectors[{{1.,1},{0,1.+10^-7}}]}, Norm[v[[1]]] > 0.9 && Norm[v[[2]]] > 0.9]");
     chk_true("Module[{v = Eigenvectors[{{1.,1},{0,1.+10^-6}}]}, Norm[v[[1]]] > 0.9 && Norm[v[[2]]] > 0.9]");
-    /* ... while gaps below the achievable accuracy stay defective */
-    chk_true("Norm[Eigenvectors[{{1.,1},{0,1.+10^-10}}][[2]]] == 0.");
-    /* disguised numeric Jordan blocks: a 5-fold chain is 1 vector + 4 zeros */
+    /* ... and so are gaps far below the computed accuracy (issue #190) */
+    chk_true("Module[{v = Eigenvectors[{{1.,1},{0,1.+10^-10}}]}, Norm[v[[1]]] > 0.9 && Norm[v[[2]]] > 0.9]");
+    chk_true("Norm[Eigenvectors[{{1.,1},{0,1.+10^-10}}, ZeroTest -> (Abs[#] < 10^-6 &)][[2]]] == 0.");
+    /* disguised numeric Jordan blocks: rounding splits the 5-fold eigenvalue
+     * into five different numbers, so five vectors by default; a ZeroTest that
+     * merges them leaves 1 vector + 4 zeros */
     chk_true("Module[{p = {{1.,2,0,1,3},{0,1,1,2,1},{2,0,1,1,0},{1,1,0,1,2},{0,3,1,0,1}}, j, v}, "
              "j = 2. IdentityMatrix[5] + DiagonalMatrix[{1,1,1,1}, 1]; "
              "v = Eigenvectors[p . j . Inverse[p]]; "
+             "Count[Map[Norm[#] > 0.5 &, v], True] == 5]");
+    chk_true("Module[{p = {{1.,2,0,1,3},{0,1,1,2,1},{2,0,1,1,0},{1,1,0,1,2},{0,3,1,0,1}}, j, v}, "
+             "j = 2. IdentityMatrix[5] + DiagonalMatrix[{1,1,1,1}, 1]; "
+             "v = Eigenvectors[p . j . Inverse[p], ZeroTest -> (Abs[#] < 10^-2 &)]; "
              "Count[Map[Norm[#] > 0.5 &, v], True] == 1]");
+}
+
+/* Issue #190: by default a zero vector replaces an eigenvector only when its
+ * eigenvalue is identical, as a machine number, to one already taken and the
+ * vectors are dependent; ZeroTest -> f decides eigenvalue equality with f. */
+static void test_issue190(void) {
+    /* distinct computed eigenvalues: two nonzero vectors */
+    chk_if("Eigenvectors[{{2., 1.}, {0., 2.00000001}}]", "{{1.0, 9.99999993922529*^-9}, {1.0, 0.0}}");
+    chk_true("Module[{es = Eigensystem[{{3., 1.}, {-1., 1.}}]}, "
+             "es[[1, 1]] != es[[1, 2]] && Norm[es[[2, 1]]] > 0.9 && Norm[es[[2, 2]]] > 0.9 && "
+             "Max[Abs[Abs[Flatten[es[[2]]]] - 0.7071067811865476]] < 10^-6 && "
+             "Max[Table[Norm[{{3., 1.}, {-1., 1.}} . es[[2, i]] - es[[1, i]] es[[2, i]]], {i, 2}]] < 10^-7]");
+    /* {{2., 1.}, {0., 2. + 10.^-k}}: zero only once the values coincide (k = 16) */
+    chk_true("Table[Eigenvectors[{{2., 1.}, {0., 2. + 10.^-k}}][[2]], {k, {4, 8, 12, 14, 15}}] == "
+             "Table[{1., 0.}, {5}]");
+    chk_true("Eigenvectors[{{2., 1.}, {0., 2. + 10.^-16}}][[2]] == {0., 0.}");
+    /* {{1., 1.}, {10.^-k, 1.}}: eigenvalues 1 +- 10^(-k/2) always differ */
+    chk_true("And @@ Table[Module[{v = Eigenvectors[{{1., 1.}, {10.^-k, 1.}}]}, "
+             "Norm[v[[1]]] > 0.9 && Norm[v[[2]]] > 0.9], {k, {8, 12, 14, 15, 16, 17, 20, 30}}]");
+    /* identical machine eigenvalues still give the #175 zero vectors */
+    chk_if("Eigenvectors[{{2., 1., 0.}, {0., 2., 0.}, {0., 0., 3.}}]",
+           "{{0.0, 0.0, 1.0}, {1.0, 0.0, 0.0}, {0.0, 0.0, 0.0}}");
+    chk_if("Eigenvectors[{{2., 1.}, {0., 2.}}]", "{{1.0, 0.0}, {0.0, 0.0}}");
+    chk_if("Eigensystem[{{2., 1.}, {0., 2.}}]", "{{2.0, 2.0}, {{1.0, 0.0}, {0.0, 0.0}}}");
+    /* ZeroTest -> f: eigenvalue equality decided by f; the group's vectors are
+     * its null space under f, padded with zero vectors */
+    /* the null-space vector, not normalised: -1.00000002 to rounding */
+    chk_true("Module[{v = Eigenvectors[{{3., 1.}, {-1., 1.}}, ZeroTest -> (Abs[#] < 10^-6 &)]}, "
+             "Max[Abs[Flatten[v - {{-1., 1.}, {0., 0.}}]]] < 10^-6 && v[[2]] == {0., 0.} && v[[1, 2]] == 1.]");
+    chk_if("Eigenvectors[{{2., 1.}, {0., 2. + 10.^-8}}, ZeroTest -> (Abs[#] < 10^-6 &)]",
+           "{{1.0, 0.0}, {0.0, 0.0}}");
+    chk_true("Module[{es = Eigensystem[{{3., 1.}, {-1., 1.}}, ZeroTest -> (Abs[#] < 10^-6 &)]}, "
+             "es[[1]] == Eigenvalues[{{3., 1.}, {-1., 1.}}] && "
+             "Max[Abs[Flatten[es[[2]] - {{-1., 1.}, {0., 0.}}]]] < 10^-6 && es[[2, 2]] == {0., 0.}]");
+    chk_true("Module[{v = Eigenvectors[{{3., 1.}, {-1., 1.}}, 1, ZeroTest -> (Abs[#] < 10^-6 &)]}, "
+             "Length[v] == 1 && Max[Abs[v[[1]] - {-1., 1.}]] < 10^-6]");
+    chk_if("Eigenvectors[{{3., 1.}, {-1., 1.}}, ZeroTest -> Automatic] == "
+           "Eigenvectors[{{3., 1.}, {-1., 1.}}]", "True");
+    chk_if("Eigenvectors[{{2., 1.}, {0., 2.}}, ZeroTest -> Automatic]", "{{1.0, 0.0}, {0.0, 0.0}}");
+    /* a ZeroTest that separates the values keeps the kernel's unit vectors */
+    chk_true("Eigenvectors[{{3., 1.}, {-1., 1.}}, ZeroTest -> (Abs[#] < 10^-12 &)] == "
+             "Eigenvectors[{{3., 1.}, {-1., 1.}}]");
+    /* an equal pair of a diagonalizable matrix keeps its basis under f */
+    chk_true("MatrixRank[Eigenvectors[{{1., 0, 0}, {0, 1. + 10.^-9, 0}, {0, 0, 2.}}, "
+             "ZeroTest -> (Abs[#] < 10^-6 &)]] == 3");
+    /* the option is declared (no ::optx), Eigenvalues accepts it too */
+    chk_if("Options[Eigenvectors]",
+           "{Cubics -> False, Method -> Automatic, Quartics -> False, ZeroTest -> Automatic}");
+    chk_if("Options[Eigensystem]",
+           "{Cubics -> False, Method -> Automatic, Quartics -> False, ZeroTest -> Automatic}");
+    chk_if("Options[Eigenvalues]",
+           "{Cubics -> False, Method -> Automatic, Quartics -> False, ZeroTest -> Automatic}");
+    chk_true("Eigenvalues[{{3., 1.}, {-1., 1.}}, ZeroTest -> (Abs[#] < 10^-6 &)] == "
+             "Eigenvalues[{{3., 1.}, {-1., 1.}}]");
 }
 
 int main(void) {
@@ -210,6 +283,7 @@ int main(void) {
     test_exact();
     test_machine();
     test_defective();
+    test_issue190();
     test_hermitian();
     test_mpfr();
     test_storage();
