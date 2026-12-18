@@ -7,32 +7,28 @@
 \chapter{Function Fields, Places and Divisors}
 \label{ch4:fields}
 
-An integrand that is an algebraic function of $x$ is an element of a field
-$K(C)$ generated over $K(x)$ by one algebraic function $y$. Its integral, if it is
+We develop in this chapter the algebraic language in which the integration of
+algebraic functions is stated: function fields of plane curves, their places and
+valuations, the genus, divisors and the spaces $L(D)$, differentials and their
+residues, and Liouville's theorem in the form that the rest of the book uses. An
+integrand that is an algebraic function of $x$ is an element of a field $K(C)$
+generated over $K(x)$ by one algebraic function $y$, and its integral, if it is
 elementary, is a sum of an element of $K(C)$ and logarithms of elements of
-$\overline{K}(C)$. Everything that Trager's algorithm decides is a statement about
-such fields: where a function has its zeros and poles, which combinations of zeros
-and poles belong to a function, and which differentials are derivatives. This chapter
-sets up that language: function fields of plane curves, their places and valuations,
-the genus, divisors and the spaces $L(D)$, differentials and their residues, and
-Liouville's theorem in the form that the rest of the book uses.
-
-The material is classical, and we prove what the algorithms use. The rest of the theory
-(the existence of the genus, the Riemann--Roch theorem, the residue theorem) we state
-with references to Chevalley\index{Chevalley, Claude}~\cite{chevalley1951}, Stichtenoth\index{Stichtenoth, Henning}~\cite{stichtenoth2009}
-and Fulton\index{Fulton, William}~\cite{fulton2008}. What is not classical is the computational point of view.
-A place is not a point of a curve but a branch through one, and computing one
-means computing a Puiseux expansion, preferably without introducing algebraic numbers
-that the place itself does not need (Section~\ref{ch4:places}). A divisor is not a
-formal sum of points but a pair of ideals in two Dedekind\index{Dedekind, Richard} domains, which an
-algorithm stores as two matrices in Hermite form (Section~\ref{ch4:divisors}).
-
-Throughout, $K$ is a field of characteristic~$0$ and $\overline{K}$ an algebraic
+$\overline{K}(C)$. This language matters because everything that Trager's algorithm
+decides is a statement about such fields: where a function has its zeros and poles,
+which combinations of zeros and poles belong to a function, and which differentials
+are derivatives. The material is classical, and we prove what the algorithms use. We
+state the rest of the theory (the existence of the genus, the Riemann--Roch theorem,
+the residue theorem) with references to Chevalley\index{Chevalley, Claude}~\cite{chevalley1951}, Stichtenoth\index{Stichtenoth, Henning}~\cite{stichtenoth2009}
+and Fulton\index{Fulton, William}~\cite{fulton2008}. Throughout this chapter, $K$ is a field of characteristic~$0$ and $\overline{K}$ an algebraic
 closure of $K$.
 
 % ===========================================================================
 \section{Curves and their Function Fields}
 \label{ch4:curves}
+
+We define in this section the plane curves and their function fields, their constant
+fields, and the derivation that $K(C)$ inherits from $K(x)$.
 
 \begin{definition}
 \label{ch4:def:curve}
@@ -53,10 +49,11 @@ $K[C]$ is an integral domain, and
 \]
 An element of $K(C)$ is represented uniquely as $\sum_{i<n}a_i(x)\,y^i$ with
 $a_i\in K(x)$, the \emph{canonical representation}\index{canonical
-representation!in K(C)@in $K(C)$}. Products are reduced modulo $F$, and an inverse
-comes from the extended Euclidean algorithm in $K(x)[y]$ or from the adjugate of
+representation!in K(C)@in $K(C)$}. We reduce products modulo $F$, and we obtain an
+inverse from the extended Euclidean algorithm in $K(x)[y]$ or from the adjugate of
 Section~\ref{ch3:adjugate}, exactly as in a number field
-(Section~\ref{ch3:fields}). The zero test is exact.
+(Section~\ref{ch3:fields}). In particular, we can decide exactly whether an element
+is zero.
 
 The variable $x$ is distinguished: $K(C)$ is a finite extension of the rational
 function field $K(x)$, and every construction of this book projects onto the
@@ -67,34 +64,35 @@ infinity}. For the function field the projective closure changes nothing:
 $K(C)$ is the same field, and the points at infinity reappear in
 Section~\ref{ch4:places} as the places over $x=\infty$.
 
-\paragraph{The constant field.}
 The \emph{constant field}\index{constant field} of $K(C)$ is the set $\tilde K$ of
-elements of $K(C)$ that are algebraic over~$K$. It is a field, finite over~$K$.
+elements of $K(C)$ that are algebraic over~$K$. It is a field, finite over~$K$, and
+it detects absolute irreducibility.
 
-\begin{proposition}
+\begin{proposition}[{\cite[\S3.6]{stichtenoth2009}}]
 \label{ch4:prop:absirr}
 The curve $C$ is absolutely irreducible if and only if $\tilde K=K$.
 \end{proposition}
 
-This is classical (\cite[\S3.6]{stichtenoth2009} \todo{verify the exact statement
-in Stichtenoth \S3.6, which may give only one direction as a corollary}); Chapter~6 proves the
-direction it needs and computes $\tilde K$ when it is larger than $K$. The curve
-$x^2-2y^2=0$ is irreducible over $\Q$ but not over $\overline{\Q}$, and on it
-$(x/y)^2=2$: the function $x/y$ is a square root of $2$, a constant that $K(C)$
+We do not prove this classical result here\todo{verify the exact statement
+in Stichtenoth \S3.6, which may give only one direction as a corollary}; Chapter~6 proves the
+direction it needs and computes $\tilde K$ when it is larger than $K$. For example,
+the curve $x^2-2y^2=0$ is irreducible over $\Q$ but not over $\overline{\Q}$, and on
+it $(x/y)^2=2$, so the function $x/y$ is a square root of $2$, a constant that $K(C)$
 contains although its equation does not. From Chapter~5 on, the curves are
 absolutely irreducible unless the contrary is said, and Chapter~6 shows how to reduce
 to that case.
 
-\paragraph{Every function field is the field of a plane curve.}
-An \emph{algebraic function field of one variable}\index{function field!of one
+Every function field of one variable arises in this way. An \emph{algebraic function
+field of one variable}\index{function field!of one
 variable} over $K$ is a field $L\supseteq K$ that is finite over $K(x)$ for some
 $x\in L$ transcendental over~$K$. For any such $x$, the extension $L/K(x)$ is
 separable (characteristic~$0$), so it has a primitive element $y$
 (Section~\ref{ch3:primitive}). Clearing the denominators of the minimal polynomial
 of $y$ over $K(x)$ gives an irreducible $F\in K[x,y]$ with $L=K(C)$. The plane model
-is not unique: other choices of $x$ and $y$ give other curves with the same function
-field. The genus, the places and the divisors are invariants of the field. The
-singular points, the degree and the coordinates are not.
+is not unique, since other choices of $x$ and $y$ give other curves with the same
+function field. The genus, the places and the divisors are invariants of the field,
+while the singular points, the degree and the coordinates are not. We now extend the
+derivation of $K(x)$ to $K(C)$.
 
 \begin{theorem}
 \label{ch4:thm:derivation}
@@ -107,42 +105,45 @@ The constants of $(K(C),{}')$ are the elements of $\tilde K$.
 \end{theorem}
 
 \begin{proof}
-The polynomial $F_y$ is nonzero (characteristic~$0$, $n\ge1$) and has degree less
-than $n$ in $y$, so $F$ does not divide it, and $F_y(x,y)\ne0$ in $K(C)$. The
-extension and its uniqueness are SI~I, Theorem~3.2.3. The formula follows by
-applying ${}'$ to $F(x,y)=0$: the coefficients of $F$ are polynomials in $x$, so
-$0=F_x(x,y)+F_y(x,y)\,y'$.
+We first show that $F_y(x,y)\ne0$ in $K(C)$. The polynomial $F_y$ is nonzero
+(characteristic~$0$, $n\ge1$) and has degree less than $n$ in $y$, so $F$ does not
+divide it. The extension and its uniqueness are SI~I, Theorem~3.2.3. The formula
+follows by applying ${}'$ to $F(x,y)=0$: the coefficients of $F$ are polynomials in
+$x$, so $0=F_x(x,y)+F_y(x,y)\,y'$.
 
 An element algebraic over $K$ is a constant (SI~I, Lemma~3.3.2): if $P$ is its
 minimal polynomial over $K$, then $0=P(c)'=P'(c)\,c'$ and $P'(c)\ne0$. Conversely,
-let $c$ be a constant that is transcendental over~$K$. Then $K(C)$ is algebraic over
+let $c$ be a constant that is transcendental over~$K$. Then, $K(C)$ is algebraic over
 $K(c)$, so $x$ has a minimal polynomial $Q(c,X)$ over $K(c)$, with coefficients in
 $K(c)$. Differentiating $Q(c,x)=0$, and using $c'=0$ and $x'=1$, gives
 $\partial_XQ(c,x)=0$. Here $\partial_XQ\ne0$ (characteristic~$0$), so this is a
-polynomial relation for $x$ over $K(c)$ of smaller degree, a contradiction. (This is
-also SI~I, Corollary~3.3.1.)
+polynomial relation for $x$ over $K(c)$ of smaller degree, a contradiction (this is
+also SI~I, Corollary~3.3.1). Hence the constants are exactly the elements of
+$\tilde K$, which proves the theorem.
 \end{proof}
 
 By~\eqref{ch4:eq:yprime}, $y'$ is the quotient of two elements of $K[C]$, and its
-canonical representation needs the inverse of $F_y$ in $K(C)$. This is the first
-place where arithmetic in $K(C)$ costs more than arithmetic in $K(x)$. Every
-derivative of an element written on the basis $1,y,\dots,y^{n-1}$ involves it, and
-this is why Chapter~7 works on a basis whose derivatives are known in advance.
+canonical representation needs the inverse of $F_y$ in $K(C)$. Thus, differentiation
+is the first operation for which arithmetic in $K(C)$ costs more than arithmetic in
+$K(x)$: every derivative of an element written on the basis $1,y,\dots,y^{n-1}$
+involves that inverse, and for this reason Chapter~7 works on a basis whose
+derivatives are known in advance.
 
 \begin{example}
 \label{ch4:ex:ellcurve}
-Let $C:y^2=x^3+1$ over $\Q$. Then $F=y^2-x^3-1$, $n=2$, and
+Let $C:y^2=x^3+1$ over $\Q$. Then, $F=y^2-x^3-1$ and $n=2$. Since $y^{-1}=y/(x^3+1)$
+in $K(C)$, we get
 \[
-  y'=\frac{3x^2}{2y}=\frac{3x^2\,y}{2(x^3+1)},
+  y'=\frac{3x^2}{2y}=\frac{3x^2\,y}{2(x^3+1)}.
 \]
-since $y^{-1}=y/(x^3+1)$ in $K(C)$. The curve has degree~$3$, its projective closure
-is $y^2z=x^3+z^3$, and its one point at infinity is $(0:1:0)$.
+The curve has degree~$3$, and its projective closure is $y^2z=x^3+z^3$. Thus, its
+one point at infinity is $(0:1:0)$.
 \end{example}
 
 \mtranscript{ch04/curves}
 
-\noindent In the session, \B{AlgebraicCurve} normalises the equation. The property
-\mcode{"AbsolutelyIrreducibleQ"} decides absolute irreducibility exactly, and the
+\noindent In the session, \B{AlgebraicCurve} normalises the equation, and the property
+\mcode{"AbsolutelyIrreducibleQ"} decides absolute irreducibility exactly; the
 curve $x^2-2y^2$ fails it, as above. Input~6 is~\eqref{ch4:eq:yprime}, and input~7
 checks the canonical form of $y'$ on the branch $y=\sqrt{x^3+1}$.
 
@@ -150,11 +151,14 @@ checks the canonical form of $y'$ on the branch $y=\sqrt{x^3+1}$.
 \section{Places and Valuations}
 \label{ch4:places}
 
-On $\mathbb{P}^1$ a rational function has an order at each point: the multiplicity
+We define in this section the places of $K(C)$ and show how to compute them. On
+$\mathbb{P}^1$ a rational function has an order at each point: the multiplicity
 of $x-a$ in it, or minus its degree at $x=\infty$. On a curve the points do not
 carry such orders, because a singular point may lie on several branches, and the
 order of a function differs from branch to branch. The objects that carry orders are
-the places.
+the places, which are branches rather than points. We compute a place by a Puiseux
+expansion, and preferably by one that does not introduce algebraic numbers that the
+place itself does not need.
 
 \begin{definition}
 \label{ch4:def:place}
@@ -190,7 +194,7 @@ infinity}, and the others are \emph{finite}. The residue field of
 $\mathfrak{p}$ contains that of $p$, and $f_\mathfrak{p}=[K_\mathfrak{p}:K[x]/(p)]$
 is the \emph{relative degree}.
 
-\begin{theorem}[fundamental equality]
+\begin{theorem}[{Fundamental equality, \cite[Thm.~3.1.11]{stichtenoth2009}}]
 \label{ch4:thm:fundeq}
 For every place $p$ of $K(x)$ there are finitely many places of $K(C)$ over $p$, and
 \[
@@ -200,13 +204,12 @@ All but finitely many places of $K(x)$ are unramified in $K(C)$, that is, have
 $e_\mathfrak{p}=1$ at every place over them.
 \end{theorem}
 
-This is \cite[Thm.~3.1.11]{stichtenoth2009}. When $C$ is absolutely irreducible we
-may work over $\overline{K}$, where every place has degree~$1$, and over a point
-$x=a$ the equality reads
+When $C$ is absolutely irreducible we may work over $\overline{K}$, where every place
+has degree~$1$, and over a point $x=a$ the equality reads
 $\sum_{\mathfrak{p}\mid x-a}e_\mathfrak{p}=n$. The places over $a$ are then counted
-by the Puiseux series of $F$ at $a$, which is how they are computed.
+by the Puiseux series of $F$ at $a$, which is how we compute them.
 
-\begin{theorem}[Newton--Puiseux]
+\begin{theorem}[{Newton--Puiseux, \cite[Ch.~IV, Thm.~3.1]{walker1950}; \cite[\S3]{duval1989}}]
 \label{ch4:thm:puiseux}
 Let $K$ be algebraically closed and $a\in K$. There are $y_1,\dots,y_n$ in the field
 $\bigcup_{e\ge1}K((\,(x-a)^{1/e}))$ of Puiseux series such that
@@ -220,29 +223,29 @@ ramification index $e$, and for $f\in K(C)$ and $y_j$ in the orbit,
 where $y_j(t)$ is $y_j$ with $(x-a)^{1/e}$ replaced by $t$.
 \end{theorem}
 
-The places at infinity are obtained in the same way, with $x=t^{-e}$ in place of
-$x=a+t^e$. The existence of the expansions is Puiseux's theorem
-\cite[Ch.~IV, Thm.~3.1]{walker1950}, and the correspondence between orbits and places,
-with their residue fields, is \cite[\S3, Thms.~2--3]{duval1989}. An orbit is also called a \emph{branch} or a \emph{cycle} of
+The existence of the expansions is Puiseux's theorem, in the form given by Walker, and the
+correspondence between orbits and places, with their residue fields, is due to
+Duval \cite[\S3, Thms.~2--3]{duval1989}. We obtain the places at infinity in the same way, with $x=t^{-e}$ in place of
+$x=a+t^e$. An orbit is also called a \emph{branch} or a \emph{cycle} of
 Puiseux series, and the pair $(a+t^e,y_j(t))$ is a \emph{parametrisation} of the
 place: substituting it into $f$ gives a Laurent series in $t$ whose order is
 $\nu_\mathfrak{p}(f)$, and whose leading coefficient is the value of
 $f\,t^{-\nu_\mathfrak{p}(f)}$ at $\mathfrak{p}$.
 
-\paragraph{The Newton polygon.}
-Let $F(a+X,Y)=\sum_{i,j}a_{ij}Y^iX^j$. The \emph{Newton polygon}\index{Newton
+We find the leading terms of the Puiseux series from the Newton polygon. Let
+$F(a+X,Y)=\sum_{i,j}a_{ij}Y^iX^j$. The \emph{Newton polygon}\index{Newton
 polygon} of $F$ at $a$ is the lower boundary of the convex hull of the points
 $(i,j)$ with $a_{ij}\ne0$. Each edge, from $(i_0,j_0)$ to $(i_1,j_1)$ with
 $i_0<i_1$, has slope $-s$ with $s=(j_0-j_1)/(i_1-i_0)\in\Q$. It accounts for exactly
-$i_1-i_0$ of the $y_j$: those with $\operatorname{ord}_{x-a}y_j=s$. Their leading
-coefficients $c$ satisfy $\sum_{(i,j)\in\text{edge}}a_{ij}c^i=0$. An edge with $s>0$
-carries the roots that tend to $0$, one with $s=0$ the roots that tend to a finite
-nonzero value, and one with $s<0$ the poles of~$y$. This is the first step of
-Newton's algorithm: the polygon gives the leading exponents and coefficients of all
-the roots at once, and each edge is then refined separately.
+$i_1-i_0$ of the $y_j$, namely those with $\operatorname{ord}_{x-a}y_j=s$, and their
+leading coefficients $c$ satisfy $\sum_{(i,j)\in\text{edge}}a_{ij}c^i=0$. An edge with
+$s>0$ carries the roots that tend to $0$, one with $s=0$ the roots that tend to a
+finite nonzero value, and one with $s<0$ the poles of~$y$. The polygon is thus the
+first step of Newton's algorithm: it gives the leading exponents and coefficients of
+all the roots at once, and we then refine each edge separately.
 
-\paragraph{\'Etale fibres.}
-Almost every fibre needs no Puiseux series at all.
+Over all but finitely many points, we do not need Puiseux series at all, because the
+places are given by a factorisation of the fibre polynomial.
 
 \begin{proposition}
 \label{ch4:prop:etale}
@@ -254,42 +257,36 @@ place of $\varphi$ having residue field $K(a)[y]/(\varphi)$. For $a\in K$, $p=x-
 \end{proposition}
 
 \begin{proof}
-Each of the $n$ simple roots $b$ of $F(a,y)$ lifts to a unique power series
-$y_b\in\overline{K}[[x-a]]$ with $y_b(a)=b$ and $F(x,y_b)=0$, by Newton's iteration
-$Y\gets Y-F(x,Y)/F_y(x,Y)$, which converges because $F_y(a,b)\ne0$. These are $n$
-distinct roots, so they are all of them, and none involves a fractional power:
-every orbit has length~$1$. The roots that are conjugate over $K(a)$ are the roots of
-one factor $\varphi$, and their series are conjugate. So they form one place over
-$K$ with residue field $K(a)(b)=K(a)[y]/(\varphi)$, by Theorem~\ref{ch4:thm:puiseux}
-over $\overline{K}$ and descent.
+We lift the roots of the fibre. Each of the $n$ simple roots $b$ of $F(a,y)$ lifts to
+a unique power series $y_b\in\overline{K}[[x-a]]$ with $y_b(a)=b$ and $F(x,y_b)=0$,
+by Newton's iteration $Y\gets Y-F(x,Y)/F_y(x,Y)$, which converges because
+$F_y(a,b)\ne0$. These are $n$ distinct roots, so they are all of them, and none
+involves a fractional power, so every orbit has length~$1$. The roots that are
+conjugate over $K(a)$ are the roots of one factor $\varphi$, and their series are
+conjugate. Hence they form one place over $K$ with residue field
+$K(a)(b)=K(a)[y]/(\varphi)$, by Theorem~\ref{ch4:thm:puiseux} over $\overline{K}$ and
+descent, which proves the proposition.
 \end{proof}
 
 The hypothesis fails only at the roots of $\lc_y(F)\cdot\operatorname{disc}_y(F)$,
-finitely many. At every other point, Mathilda does not factor $F(a,y)$. It treats
-the whole fibre as the \'etale algebra $K(a)[y]/(F(a,y))$, and lifts the generic root
-in that algebra by the same Newton iteration. One computation serves all the places
-over $a$, and no field extension is formed.
+finitely many. At every other point we need not factor $F(a,y)$: we may treat the
+whole fibre as the \'etale algebra $K(a)[y]/(F(a,y))$ and lift the generic root in
+that algebra by the same Newton iteration. One computation then serves all the
+places over $a$, and we form no field extension.
 
 \begin{example}
 \label{ch4:ex:places}
 Let $F=y^3-y-x^2$. At $x=0$ the fibre polynomial is $y^3-y=y(y-1)(y+1)$, which is
-squarefree. So there are three places of degree~$1$ over $x=0$, unramified, at which
+squarefree. Hence there are three places of degree~$1$ over $x=0$, unramified, at which
 $y$ takes the values $0$, $1$, $-1$. The Newton polygon at $0$ has vertices $(0,2)$,
 $(1,0)$, $(3,0)$, with one root of order~$2$ and two of order~$0$. At infinity the
-polygon has one edge, with $s=-2/3$ (a pole of $y$): one place with $e=3$,
+polygon has one edge, with $s=-2/3$ (a pole of $y$), which gives one place with $e=3$,
 parametrised by
-$x=t^{-3}$, $y=t^{-2}+t^2/3+\cdots$. So $\nu_\infty(x)=-3$ and $\nu_\infty(y)=-2$
+$x=t^{-3}$, $y=t^{-2}+t^2/3+\cdots$. Thus, $\nu_\infty(x)=-3$ and $\nu_\infty(y)=-2$
 there, and the fundamental equality reads $3=3\cdot1$. By contrast the curve
-$y^2=x+2$ has one place over $x=0$, of degree~$2$: the two roots $\pm\sqrt2$ are
+$y^2=x+2$ has one place over $x=0$, of degree~$2$, since the two roots $\pm\sqrt2$ are
 conjugate over~$\Q$.
 \end{example}
-
-\mtranscript{ch04/places}
-
-\noindent \B{PuiseuxSeries} returns one series per place, so at
-input~5 the conjugate pair $\pm\sqrt2$ appears once. In \B{NewtonPolygon} the
-vertices are pairs $(i,j)$ for the monomial $y^ix^j$, and the exponents are the
-values of~$s$.
 
 \paragraph{Rational Puiseux expansions.}
 Classical Puiseux series introduce algebraic numbers that the places do not need.
@@ -319,12 +316,33 @@ a rational parametrisation exists for every place, and that the following varian
 Newton's algorithm computes one for each place over $x=0$ (\cite[Thm.~4]{duval1989}).
 She assumes $F$ monic in $y$ and absolutely irreducible, and notes that the
 assumptions can be weakened; the version below also takes the edges with $s<0$, the
-poles of $y$, at the first level, which is routine. For a fibre at $a$, apply it to
-$F(a+x,y)$; for infinity, to the numerator of $F(1/x,y)$. For an edge of the Newton
+poles of $y$, at the first level, which is routine. For a fibre at $a$, we apply it to
+$F(a+x,y)$, and for infinity, to the numerator of $F(1/x,y)$.
+
+We now derive the step that processes one edge. For an edge of the Newton
 polygon with $s=m/q$ in lowest terms ($q>0$), the line through the edge is
 $qj+mi=\ell$ for an integer $\ell$. With $i_0$ the least $i$ on the edge, its
 \emph{edge polynomial} is $\Phi(T)=\sum_{(i,j)\in\text{edge}}a_{ij}T^{(i-i_0)/q}$, a
-polynomial in~$T$.
+polynomial in~$T$. Let $(u,v)$ be integers with $uq-vm=1$, let $\varphi$ be an
+irreducible factor of $\Phi$ over $L$, of multiplicity $r$, let
+$L_1=L[\xi]/(\varphi)$, and put $\mu=\xi^v$, $\beta=\xi^u$ and
+$G=x^{-\ell}F\bigl(\mu x^q,\ x^m(\beta+y)\bigr)\in L_1[x,y]$. The substitution is
+chosen so that the edge collapses. On the edge, each term becomes
+$x^\ell a_{ij}\mu^j(\beta+y)^i$, and the terms off the edge carry a higher power of
+$x$, so $G(0,y)=\sum_{\text{edge}}a_{ij}\mu^j(\beta+y)^i$. The points on
+the edge are $(i_0+qk,\,j_0-mk)$, and since $\beta^q\mu^{-m}=\xi^{uq-vm}=\xi$,
+\[
+  G(0,0)=\sum_ka_{i_0+qk,\,j_0-mk}\,\mu^{j_0}\beta^{i_0}\xi^k=\mu^{j_0}\beta^{i_0}\,\Phi(\xi)=0 .
+\]
+The same computation in the variable $z=\beta+y$ shows that $y=0$ is a root of
+$G(0,y)$ of multiplicity~$r$, because $z\mapsto z^q\mu^{-m}$ is unramified at
+$z=\beta\ne0$. When $r=1$ the root is simple, and the rest of
+$y(t)$ follows by the Newton iteration of Proposition~\ref{ch4:prop:etale}; when
+$r>1$ we recurse on $G$. We adjoin only factors of $\Phi$, never roots of $\xi$,
+whereas the classical algorithm needs $\xi^{1/q}$ and so introduces algebraic
+numbers. The singular part costs $O(d^8)$ operations in $K$,
+with $d=\max(\deg_xF,\deg_yF)$ \cite[Thm.~5]{duval1989}; the further terms come from
+the Newton iteration.
 
 \label{alg:RationalPuiseux}%
 \begin{sialgorithm}{RationalPuiseux}{F, L}{Given a field $L\supseteq K$ and
@@ -348,45 +366,39 @@ $S\gets\emptyset$\\
 \kw{return} $S$
 \end{sialgorithm}
 
-The substitution is chosen so that the edge collapses. On the edge,
-each term becomes $x^\ell a_{ij}\mu^j(\beta+y)^i$, and the terms off the edge carry a
-higher power of $x$. So $G(0,y)=\sum_{\text{edge}}a_{ij}\mu^j(\beta+y)^i$. The points on
-the edge are $(i_0+qk,\,j_0-mk)$, and since $\beta^q\mu^{-m}=\xi^{uq-vm}=\xi$,
-\[
-  G(0,0)=\sum_ka_{i_0+qk,\,j_0-mk}\,\mu^{j_0}\beta^{i_0}\xi^k=\mu^{j_0}\beta^{i_0}\,\Phi(\xi)=0 .
-\]
-The same computation in the variable $z=\beta+y$ shows that $y=0$ is a root of
-$G(0,y)$ of multiplicity~$r$, because $z\mapsto z^q\mu^{-m}$ is unramified at
-$z=\beta\ne0$. When $r=1$ the root is simple, and the rest of
-$y(t)$ follows by the Newton iteration of Proposition~\ref{ch4:prop:etale}. Only
-factors of $\Phi$ are adjoined, never roots of $\xi$. This is where the classical
-algorithm, which needs $\xi^{1/q}$, introduces algebraic numbers. The singular part costs $O(d^8)$ operations in $K$,
-with $d=\max(\deg_xF,\deg_yF)$ \cite[Thm.~5]{duval1989}; the further terms come from
-the Newton iteration.
-
 \begin{example}
 \label{ch4:ex:duval}
-For $F=y^2+2x^3$ the polygon at $0$ is the segment from $(0,3)$ to $(2,0)$: $s=3/2$,
-$q=2$, $m=3$, $\ell=6$, and $\Phi(T)=T+2$. Take $u=v=-1$, so that $2u-3v=1$. Then
-$\xi=-2$, $\mu=\beta=-\frac12$, and
+For $F=y^2+2x^3$ the polygon at $0$ is the segment from $(0,3)$ to $(2,0)$, so that
+$s=3/2$, $q=2$, $m=3$, $\ell=6$, and $\Phi(T)=T+2$. We take $u=v=-1$, so that
+$2u-3v=1$. Then, $\xi=-2$, $\mu=\beta=-\frac12$, and
 \[
   G=x^{-6}F\bigl(-\tfrac12x^2,\ x^3(-\tfrac12+y)\bigr)=(y-\tfrac12)^2-\tfrac14=y^2-y,
 \]
-whose root $y=0$ is simple and exact. So $x=-\frac12t^2$, $y=-\frac12t^3$, as in the
-session above (input~9). For $F=y^3-x^7$ the edge from $(0,7)$ to $(3,0)$ gives $q=3$,
-$m=7$, $\Phi=T-1$ and $\xi=1$, and the parametrisation is $x=t^3$, $y=t^7$: a
+whose root $y=0$ is simple and exact. Hence $x=-\frac12t^2$, $y=-\frac12t^3$. For
+$F=y^3-x^7$ the edge from $(0,7)$ to $(3,0)$ gives $q=3$, $m=7$, $\Phi=T-1$ and
+$\xi=1$. Thus, the parametrisation is $x=t^3$, $y=t^7$, a
 single place with $e=3$ over a singular point.
 \end{example}
+
+\mtranscript{ch04/places}
+
+\noindent \B{PuiseuxSeries} returns one series per place, so at
+input~5 the conjugate pair $\pm\sqrt2$ appears once, and input~9 is the rational
+parametrisation of Example~\ref{ch4:ex:duval}. In \B{NewtonPolygon} the
+vertices are pairs $(i,j)$ for the monomial $y^ix^j$, and the exponents are the
+values of~$s$.
 
 % ===========================================================================
 \section{Ramification, Singularities and Genus}
 \label{ch4:genus}
 
-From here to the end of the chapter $C$ is absolutely irreducible. A place is
+We show in this section how the genus is computed, either from the ramification of
+$x$ or from the singular points of a plane model. From here to the end of the chapter
+$C$ is absolutely irreducible. A place is
 \emph{ramified} when $e_\mathfrak{p}>1$. By
 Proposition~\ref{ch4:prop:etale} the ramified places lie over the roots of
 $\lc_y(F)\operatorname{disc}_y(F)$ and over $\infty$, so there are finitely many,
-and their contribution to one number determines the topology of the curve.
+and they determine the genus through the following formula.
 
 \begin{theorem}[Riemann--Hurwitz for $x$]
 \label{ch4:thm:rh}
@@ -397,15 +409,13 @@ Let $g$ be the genus of $K(C)$ (Definition~\ref{ch4:def:genus}). Then
 where the sum is over all places of $K(C)$, finite and infinite.
 \end{theorem}
 
-The genus is defined intrinsically in Section~\ref{ch4:divisors}, and the formula
-is proved in Section~\ref{ch4:diff} (Corollary~\ref{ch4:cor:rh}). It is how the genus
-is computed when the ramification is known. The sum is finite, and since $C$ is
-absolutely irreducible it can be taken over $\overline{K}$, where each place has
+We define the genus intrinsically in Section~\ref{ch4:divisors}, and we prove the
+formula in Section~\ref{ch4:diff} (Corollary~\ref{ch4:cor:rh}). It computes the genus
+when the ramification is known. The sum is finite, and since $C$ is
+absolutely irreducible we can take it over $\overline{K}$, where each place has
 degree~$1$: a place of degree~$d$ over $K$ splits into $d$ places over $\overline{K}$
-with the same ramification index.
-
-For the simple radical curves of Chapter~12 the ramification can be read off the
-equation.
+with the same ramification index. For the simple radical curves of Chapter~12 we can
+read the ramification off the equation.
 
 \begin{proposition}
 \label{ch4:prop:cyclic}
@@ -421,16 +431,17 @@ $e=m/\gcd(m,\deg G)$. Every other place is unramified. Consequently
 \end{proposition}
 
 \begin{proof}
+We prove irreducibility first and then count the places by their Puiseux series.
 Over $\overline{K}$, $y^m-G$ is reducible exactly when $G$ is a $d$-th power in
 $\overline{K}(x)$ for some prime $d\mid m$ (Capelli's theorem; over an algebraically
 closed field the exceptional case $-4h^4$ does not arise). Since each $p_i$ is
 squarefree, the multiplicities of the roots of $G$ are the $k_i$, and the condition
-on the gcd excludes that. Let $a$ be a root of $p_i$, so $G=(x-a)^{k}u$ with
+on the gcd excludes that. Let $a$ be a root of $p_i$, so that $G=(x-a)^{k}u$ with
 $k=k_i$ and $u(a)\ne0$. The $m$ Puiseux\index{Puiseux, Victor} roots are
 $y=\omega(x-a)^{k/m}u^{1/m}$, with $\omega$ running over the $m$-th roots of unity.
 Write $d=\gcd(m,k)$. The exponent $k/m$ has denominator $m/d$ in lowest terms, so the
 rotation $(x-a)^{1/(m/d)}\mapsto\zeta(x-a)^{1/(m/d)}$ permutes the roots in orbits of
-length $m/d$. That gives $d$ places with $e=m/d$. At infinity the same argument
+length $m/d$, which gives $d$ places with $e=m/d$. At infinity the same argument
 applies to $G=x^{\deg G}u(1/x)$ in the variable $1/x$. At a point that is not a root
 of $G$, the fibre $y^m=G(a)$ is squarefree, and Proposition~\ref{ch4:prop:etale}
 applies. Summing $(e-1)$ over the places, with $\deg p_i$ roots for each $p_i$, gives
@@ -441,10 +452,10 @@ the infinite ones, and Theorem~\ref{ch4:thm:rh} gives~\eqref{ch4:eq:cyclicgenus}
 \begin{example}
 \label{ch4:ex:genus}
 For $y^4=x^3+1$, $m=4$ and $x^3+1=(x+1)(x^2-x+1)$ with $k=1$. Each of the three roots
-carries one place with $e=4$, and infinity carries one with $e=4/\gcd(4,3)=4$. So
+carries one place with $e=4$, and infinity carries one with $e=4/\gcd(4,3)=4$. Hence
 $2g-2=-8+3\cdot3+3=4$, and $g=3$. The parametrisation at infinity is $x=t^{-4}$,
 $y=t^{-3}+\cdots$. For $y^6=(x-1)^2(x+1)^3x^4$, the three factors contribute
-$6-2$, $6-3$ and $6-2$, and infinity, with $\deg G=9$, contributes $6-3$. So
+$6-2$, $6-3$ and $6-2$, and infinity, with $\deg G=9$, contributes $6-3$. Thus,
 $2g-2=-12+4+3+4+3=2$, and $g=2$.
 \end{example}
 
@@ -467,31 +478,35 @@ formula for plane curves is
 with $d$ the total degree of $F$ and the sum over the singular points of the
 projective closure over $\overline{K}$. At an ordinary multiple point (one with
 $r_P$ smooth branches and distinct tangents, $r_P$ the multiplicity),
-$\delta_P=r_P(r_P-1)/2$, and for a curve with only such singularities
-\eqref{ch4:eq:plucker} is \cite[\S8.3, Prop.~5]{fulton2008}. The general case is in
-\cite[Ch.~V]{walker1950}. Mathilda computes $\delta_P$ from the Puiseux expansions at
+$\delta_P=r_P(r_P-1)/2$. For a curve with only such singularities, Fulton proves
+\eqref{ch4:eq:plucker} in \cite[\S8.3, Prop.~5]{fulton2008}, and the general case is in
+\cite[Ch.~V]{walker1950}. We compute $\delta_P$ from the Puiseux expansions at
 $P$: if the vertical line through $P$ is not tangent to the curve there,
 $2\delta_P=\sum_{i\ne j}\operatorname{ord}_{x-a}(y_i-y_j)-\sum_{\mathfrak{p}}(e_\mathfrak{p}-1)$,
 where $y_i,y_j$ run over the Puiseux roots through $P$ and $\mathfrak{p}$ over the
 places at~$P$. For $y^3=x^7$, the six ordered pairs of roots $\zeta^jx^{7/3}$ give
-$6\cdot\frac73=14$, and one place with $e=3$ gives $2$, so $\delta=6$. This is the
-value $(3-1)(7-1)/2$ for the singularity $y^3=x^7$.
-
-The two formulas are computed by different routes, so each checks the other: the
-function \B{AlgebraicCurveGenus} computes both, and returns the genus only when they
-agree.
+$6\cdot\frac73=14$, and one place with $e=3$ gives $2$, so $\delta=6$, which is the
+value $(3-1)(7-1)/2$ for the singularity $y^3=x^7$. Since Theorem~\ref{ch4:thm:rh}
+and~\eqref{ch4:eq:plucker} compute the genus from different data, each checks the
+other.
 
 \mtranscript{ch04/genus}
 
-\noindent The quartic $y^4=x^3+1$ is smooth in $\mathbb{P}^2$, so
+\noindent \B{AlgebraicCurveGenus} computes the genus by both formulas and returns it
+only when they agree (input~3); the quartic $y^4=x^3+1$ is smooth in $\mathbb{P}^2$, so
 \eqref{ch4:eq:plucker} gives $g=(4-1)(4-2)/2=3$ directly, in agreement with
 Example~\ref{ch4:ex:genus}. The curve $(y^2-x^3)^2=x^7$ has degree~$7$ and two
 singular points, with $\delta=9$ at the origin (two places) and $\delta=6$ at
-infinity. So $g=15-9-6=0$.
+infinity, hence $g=15-9-6=0$.
 
 % ===========================================================================
 \section{Divisors and Riemann--Roch Spaces}
 \label{ch4:divisors}
+
+We define in this section the divisors of $K(C)$ and their Riemann--Roch spaces, and
+we show that a divisor is the same thing as a pair of ideals in two
+Dedekind\index{Dedekind, Richard} domains, which an algorithm stores as two matrices
+in Hermite form.
 
 \begin{definition}
 \label{ch4:def:divisor}
@@ -506,8 +521,8 @@ $\deg D=\sum_\mathfrak{p}n_\mathfrak{p}\deg\mathfrak{p}$, and $D\ge0$
 negative parts are the divisors of zeros and of poles of $f$.
 \end{definition}
 
-The sum is finite: $f$ satisfies a polynomial over $K(x)$, and its zeros and poles
-lie over the zeros and poles of its coefficients and of the leading one.
+The sum is finite, because $f$ satisfies a polynomial over $K(x)$, and its zeros and
+poles lie over the zeros and poles of its coefficients and of the leading one.
 
 \begin{theorem}
 \label{ch4:thm:deg0}
@@ -516,20 +531,20 @@ has degree $[K(C):K(f)]$.
 \end{theorem}
 
 \begin{proof}
-For $f=x$, the zeros are the places over $x=0$ and the poles those over $\infty$, and
-both have degree $\sum_{\mathfrak{p}\mid p}e_\mathfrak{p}f_\mathfrak{p}=n$ by
+We treat $f=x$ first. Its zeros are the places over $x=0$ and its poles those over
+$\infty$, and both have degree $\sum_{\mathfrak{p}\mid p}e_\mathfrak{p}f_\mathfrak{p}=n$ by
 Theorem~\ref{ch4:thm:fundeq}. For a non-constant $f$ the same argument applies to
 $K(C)$ as an extension of $K(f)$ \cite[Thm.~1.4.11]{stichtenoth2009}. A constant has
-divisor~$0$.
+divisor~$0$, which completes the proof.
 \end{proof}
 
-So the principal divisors form a subgroup $\mathrm{Prin}(C)$ of the divisors of
+Hence the principal divisors form a subgroup $\mathrm{Prin}(C)$ of the divisors of
 degree~$0$. The quotient $\Div^0(C)/\mathrm{Prin}(C)$ is the group of divisor classes
 of degree~$0$. Over $\overline{K}$, or when $C$ has a place of degree~$1$, it is the
 group of points of the Jacobian (Chapter~9). Two divisors are
 \emph{linearly equivalent}, $D\sim D'$, if $D-D'$ is principal. Whether a given
 divisor of degree~$0$ is principal, and whether some multiple of it is, are the two
-questions that Trager's algorithm reduces integration to (Theorem~\ref{ch4:thm:liouville}
+questions to which Trager's algorithm reduces integration (Theorem~\ref{ch4:thm:liouville}
 below, and Chapters~8 and~9).
 
 \begin{definition}
@@ -541,7 +556,7 @@ The \emph{Riemann--Roch space}\index{Riemann--Roch space} of a divisor $D$ is
 a $\tilde K$-vector space of finite dimension $\ell(D)$.
 \end{definition}
 
-So $L(D)$ consists of the functions whose poles are bounded by the positive part of
+Thus, $L(D)$ consists of the functions whose poles are bounded by the positive part of
 $D$ and that vanish at least on its negative part. Three properties are immediate:
 $L(D)=0$ if $\deg D<0$, by Theorem~\ref{ch4:thm:deg0}; $L(0)=\tilde K$; and
 $D\sim D'$ gives $L(D)\cong L(D')$, by multiplication with a function. In
@@ -550,7 +565,8 @@ $h\in L(D)$ is nonzero, then $\divisor h+D$ is effective of degree~$0$, hence
 $\divisor h=-D$.
 
 By a theorem of Riemann\index{Riemann, Bernhard}, $\deg D-\ell(D)+1$ is bounded above as $D$ runs over the
-divisors \cite[\S8.3]{fulton2008}, and it is $0$ for $D=0$.
+divisors \cite[\S8.3]{fulton2008}, and it is $0$ for $D=0$, which allows the
+following definition.
 
 \begin{definition}
 \label{ch4:def:genus}
@@ -561,10 +577,10 @@ Let $C$ be absolutely irreducible. The \emph{genus}\index{genus} of $K(C)$ is
 the maximum over all divisors $D$ of $K(C)$.
 \end{definition}
 
-The genus is an invariant of the field, and it does not depend on a plane model.
-Riemann--Roch says exactly where the maximum is attained.
+The genus is therefore an invariant of the field, and it does not depend on a plane
+model. The Riemann--Roch theorem says exactly where the maximum is attained.
 
-\begin{theorem}[Riemann--Roch]
+\begin{theorem}[{Riemann--Roch, \cite[Thm.~1.5.15]{stichtenoth2009}, \cite[\S8.6]{fulton2008}}]
 \label{ch4:thm:rr}
 Let $C$ be absolutely irreducible, of genus~$g$. There is a divisor $W$, the divisor of
 any nonzero differential (Section~\ref{ch4:diff}), such that for every divisor~$D$,
@@ -575,39 +591,38 @@ In particular $\deg W=2g-2$, $\ell(W)=g$, and $\ell(D)=\deg D+1-g$ when
 $\deg D>2g-2$.
 \end{theorem}
 
-This is \cite[Thm.~1.5.15]{stichtenoth2009} and \cite[\S8.6]{fulton2008}. Its
-consequences for this book are few but essential. On a curve of genus~$0$ with a
+We use two consequences of this theorem. On a curve of genus~$0$ with a
 place $\mathfrak{p}$ of degree~$1$, $\ell(\mathfrak{p})=2$, so there is a function $t$
 with exactly one simple pole. By Theorem~\ref{ch4:thm:deg0}, $[K(C):K(t)]=1$, so
-$K(C)=K(t)$: the curve is rational. This is the case where Rioboo\index{Rioboo, Renaud}'s
+$K(C)=K(t)$ and the curve is rational. In this case Rioboo\index{Rioboo, Renaud}'s
 real form carries over unchanged (Section~\ref{sec:2.5}). On a curve of positive
-genus, $P-Q$ is never principal for distinct places $P\ne Q$ of degree~$1$: a function
-with that divisor would have a single simple pole, and the curve would be rational.
-This is why the logarithmic part of an integral is in general not a sum of logarithms
-of functions with one zero each. The
-lowest-degree divisors that are principal, and the multiples of a divisor that are,
-carry the arithmetic of the integral.
+genus, $P-Q$ is never principal for distinct places $P\ne Q$ of degree~$1$, since a
+function with that divisor would have a single simple pole, and the curve would be
+rational. Hence the logarithmic part of an integral is in general not a sum of
+logarithms of functions with one zero each, and the arithmetic of the integral is
+carried by the lowest-degree divisors that are principal and by the multiples of a
+divisor that are.
 
 \begin{example}
 \label{ch4:ex:gaps}
 Let $C:y^4=x^3+1$ (genus~$3$) and $P$ its place at infinity. The functions $x$ and $y$
 have their only poles at $P$, of orders $4$ and $3$
-(Example~\ref{ch4:ex:genus}). So $L(kP)$ contains the monomials $x^iy^j$ with
+(Example~\ref{ch4:ex:genus}). Hence $L(kP)$ contains the monomials $x^iy^j$ with
 $4i+3j\le k$, and these have distinct pole orders. The pole orders that occur are
-$0,3,4,6,7,8,\dots$; the \emph{gaps} $1,2,5$ are exactly $g=3$ in number, as
-Weierstrass's gap theorem predicts~\cite[Thm.~1.6.8]{stichtenoth2009}, and
+$0,3,4,6,7,8,\dots$, and the \emph{gaps} $1,2,5$ are exactly $g=3$ in number, as
+Weierstrass's gap theorem predicts~\cite[Thm.~1.6.8]{stichtenoth2009}. Thus,
 $\ell(kP)=k-2$ from $k=5=2g-1$ on, as Theorem~\ref{ch4:thm:rr} predicts.
 \end{example}
 
 \paragraph{Divisors as ideals.}
-An algorithm does not store a divisor as a list of places: computing the places of
+We do not represent a divisor as a list of places, because computing the places of
 the support needs Puiseux expansions over their residue fields, and the support of
-the divisors of Chapter~8 is defined over large extensions. It stores it as an ideal.
-Let $\mathcal{O}_x$ be the integral closure of $K[x]$ in $K(C)$ (Chapter~5) and
+the divisors of Chapter~8 is defined over large extensions. Instead, we represent it
+by ideals. Let $\mathcal{O}_x$ be the integral closure of $K[x]$ in $K(C)$ (Chapter~5) and
 $\mathcal{O}_\infty$ that of $K[1/x]_{(1/x)}$, the elements with no pole at any
 finite place and those with no pole at infinity respectively.
 
-\begin{theorem}
+\begin{theorem}[{Dedekind and Weber, \cite{dedekind1882}; \cite[\S3.2--3.3]{stichtenoth2009}}]
 \label{ch4:thm:dedekind}
 The ring $\mathcal{O}_x$ is a Dedekind\index{Dedekind, Richard} domain and a free $K[x]$-module of rank~$n$.
 Its nonzero prime ideals are the $\mathfrak{p}\cap\mathcal{O}_x$ for the finite places
@@ -618,8 +633,8 @@ $\nu_\mathfrak{p}(I)=\min_{h\in I}\nu_\mathfrak{p}(h)$. The same holds for
 $\mathcal{O}_\infty$ and the places at infinity.
 \end{theorem}
 
-This is the theory of Dedekind and Weber\index{Weber, Heinrich}~\cite{dedekind1882}; see
-\cite[\S3.2--3.3]{stichtenoth2009}. So a divisor $D$ is the same thing as a pair of
+Thus, in the theory of Dedekind and Weber\index{Weber, Heinrich}, a divisor $D$ is the
+same thing as a pair of
 fractional ideals, $I(D)\subseteq K(C)$ for $\mathcal{O}_x$ and $I_\infty(D)$ for
 $\mathcal{O}_\infty$, with $\nu_\mathfrak{p}(I)=\nu_\mathfrak{p}(D)$. The principal
 divisor of $f$ is the pair $(f\mathcal{O}_x,f\mathcal{O}_\infty)$, and
@@ -629,8 +644,8 @@ divisor of $f$ is the pair $(f\mathcal{O}_x,f\mathcal{O}_\infty)$, and
 An ideal of $\mathcal{O}_x$ is a free $K[x]$-module of rank $n$, so it is the row space
 of an $n\times n$ matrix $M$ over $K[x]$ with respect to a basis $w_1,\dots,w_n$ of
 $\mathcal{O}_x$ (after clearing a common denominator). Its Hermite form is a canonical
-representative (Section~\ref{ch3:polymat}), and divisors are added by multiplying
-ideals. The degree is read from the matrix.
+representative (Section~\ref{ch3:polymat}), and we add divisors by multiplying
+ideals. We read the degree from the matrix.
 
 \begin{proposition}
 \label{ch4:prop:idealdeg}
@@ -643,11 +658,13 @@ K[x]^{n\times n}$ with respect to a basis of $\mathcal{O}_x$. Then
 
 \begin{proof}
 The quotient of $K[x]^n$ by the row space of $M$ has $K$-dimension $\deg\det M$, as
-one sees on the Smith or Hermite form. For the second equality, the Chinese
-remainder theorem reduces to $I=Q^k$ with $Q=\mathfrak{p}\cap\mathcal{O}_x$. The chain
+one sees on the Smith or Hermite form, which gives the first equality. For the
+second, the Chinese remainder theorem reduces to $I=Q^k$ with
+$Q=\mathfrak{p}\cap\mathcal{O}_x$. The chain
 $\mathcal{O}_x\supset Q\supset\cdots\supset Q^k$ has quotients $Q^i/Q^{i+1}$ that
-are one-dimensional over $K_\mathfrak{p}$: localise at $Q$, where $Q$ is generated by a
-uniformising parameter. So the dimension over $K$ is $k\deg\mathfrak{p}$.
+are one-dimensional over $K_\mathfrak{p}$, as we see by localising at $Q$, where $Q$
+is generated by a uniformising parameter. Hence the dimension of $\mathcal{O}_x/Q^k$
+over $K$ is $k\deg\mathfrak{p}$, which proves the second equality.
 \end{proof}
 
 \begin{example}
@@ -660,17 +677,23 @@ $Q^2=(x+1)$, and so
 \[
   \divisor(x+1)=2P-2\infty.
 \]
-The divisor $D=2P-2\infty$ is therefore principal, and $L(D)$ is spanned by
-$1/(x+1)$. The session confirms it, together with the integral bases of the nodal cubic
-of Section~\ref{sec:2.2} and of $y^3=x^7$, and the gap sequence of
-Example~\ref{ch4:ex:gaps}.
+Thus, the divisor $D=2P-2\infty$ is principal, and $L(D)$ is spanned by
+$1/(x+1)$.
 \end{example}
 
 \mtranscript{ch04/divisors}
 
+\noindent Input~5 confirms that $D$ has degree~$0$ and that $L(D)$ is spanned by
+$1/(x+1)$. Inputs~1--3 give the integral bases of $y^2=x^3+1$, of the nodal cubic
+of Section~\ref{sec:2.2} and of $y^3=x^7$, and input~6 gives the gap sequence of
+Example~\ref{ch4:ex:gaps}.
+
 % ===========================================================================
 \section{Differentials and Residues}
 \label{ch4:diff}
+
+We define in this section the differentials of $K(C)$, their divisors and their
+residues, and we prove the formula of Theorem~\ref{ch4:thm:rh}.
 
 \begin{definition}
 \label{ch4:def:diff}
@@ -681,10 +704,10 @@ differential is $\omega=h\,dt$ with $h=\omega/dt=f/t'\in K(C)$, and the \emph{or
 of $\omega$ at $\mathfrak{p}$ is $\nu_\mathfrak{p}(\omega)=\nu_\mathfrak{p}(h)$.
 \end{definition}
 
-The order does not depend on $t$: another uniformising parameter is $s=ut$ with
+The order does not depend on $t$, since another uniformising parameter is $s=ut$ with
 $\nu_\mathfrak{p}(u)=0$, and $ds/dt=u+u_tt$ is a unit at $\mathfrak{p}$. Along a
 parametrisation $x=a+\gamma t^e$ we have $dx/dt=e\gamma t^{e-1}$, and at infinity
-$dx/dt=-e\gamma t^{-e-1}$. So
+$dx/dt=-e\gamma t^{-e-1}$. Hence
 \begin{equation}
 \label{ch4:eq:orddx}
   \nu_\mathfrak{p}(dx)=e_\mathfrak{p}-1\ \text{if $\mathfrak{p}$ is finite},\qquad
@@ -702,21 +725,21 @@ Theorem~\ref{ch4:thm:rh} holds.
 \end{corollary}
 
 \begin{proof}
-By~\eqref{ch4:eq:orddx},
+We compute $\deg\divisor dx$ in two ways. By~\eqref{ch4:eq:orddx},
 $\deg\divisor dx=\sum_{\text{finite}}(e_\mathfrak{p}-1)\deg\mathfrak{p}+
 \sum_{\text{infinite}}(-e_\mathfrak{p}-1)\deg\mathfrak{p}$, which is
 $\sum_\mathfrak{p}(e_\mathfrak{p}-1)\deg\mathfrak{p}-2n$, since the places at infinity
 satisfy $\sum e_\mathfrak{p}\deg\mathfrak{p}=n$ (Theorem~\ref{ch4:thm:fundeq} over
-$p=\infty$, where the residue field of $p$ is~$K$). And $\deg\divisor dx=2g-2$.
+$p=\infty$, where the residue field of $p$ is~$K$). Since also
+$\deg\divisor dx=2g-2$, this proves Theorem~\ref{ch4:thm:rh}.
 \end{proof}
 
-\paragraph{Holomorphic differentials.}
 A differential is \emph{holomorphic}\index{differential!holomorphic} (of the first
 kind) if $\divisor\omega\ge0$. With $W=\divisor dx$ the holomorphic differentials
 are the $f\,dx$ with $f\in L(W)$, so they form a $\tilde K$-space of dimension
-$\ell(W)=g$. For a plane curve they have a classical description.
+$\ell(W)=g$. For a plane curve we have the following classical description.
 
-\begin{theorem}[Brill--Noether]
+\begin{theorem}[{Brill--Noether, \cite{brillnoether1874}, \cite[\S8.5]{fulton2008}}]
 \label{ch4:thm:adjoints}
 Let $C$ be absolutely irreducible of total degree $d$. The holomorphic differentials
 of $K(C)$ are the
@@ -731,13 +754,13 @@ $z^{d-3}P(x/z,y/z)$ to degree $d-3$ when the chart is at infinity. On a smooth c
 adjoint.
 \end{theorem}
 
-This goes back to Brill\index{Brill, Alexander} and Noether\index{Noether, Max}~\cite{brillnoether1874}; for curves with ordinary
-singularities it is in \cite[\S8.5]{fulton2008}. In the smooth case it can be checked
-directly at the finite places: at a smooth point, $dx/F_y=-dy/F_x$, and one of $F_x$,
-$F_y$ is nonzero there, so $dx/F_y$ has neither a zero nor a pole. The degree bound is
-the condition at infinity. At a singular point the adjoint condition is exactly the
-integrality of $(P/F_y)\,dx$ at the places over it. Integral bases give another
-description (Chapter~5).
+The theorem goes back to Brill\index{Brill, Alexander} and Noether\index{Noether, Max},
+and Fulton proves it for curves with ordinary singularities. In the smooth case we can
+check it directly at the finite places: at a smooth point, $dx/F_y=-dy/F_x$, and one
+of $F_x$, $F_y$ is nonzero there, so $dx/F_y$ has neither a zero nor a pole. The
+degree bound is the condition at infinity. At a singular point the adjoint condition
+is exactly the integrality of $(P/F_y)\,dx$ at the places over it. Integral bases give
+another description (Chapter~5).
 
 \paragraph{Residues.}
 At a place $\mathfrak{p}$ with uniformising parameter $t$, the expansion of
@@ -755,15 +778,16 @@ and $\Res_\mathfrak{p}dv=0$.
 \end{proposition}
 
 \begin{proof}
-The independence is \cite[Prop.~4.2.9]{stichtenoth2009} \todo{verify the number}.
+For the independence in general we refer to \cite[Prop.~4.2.9]{stichtenoth2009} \todo{verify the number}.
 For a simple pole it is immediate: if $\omega/dt=c/t+O(1)$ and $s=ut$, then
-$\omega/ds=(\omega/dt)(dt/ds)$, and $dt/ds=1/u(0)+O(t)$, $1/s=1/(u(0)t)+O(1)$. Write
-$v=t^ku$ with $k=\nu_\mathfrak{p}(v)$ and $u$ a unit. Then
-$dv/v=k\,dt/t+du/u$, and $du/u$ has no pole. Finally, if $v=\sum c_it^i$, then
-$dv/dt=\sum ic_it^{i-1}$ has no $t^{-1}$ term.
+$\omega/ds=(\omega/dt)(dt/ds)$, and $dt/ds=1/u(0)+O(t)$, $1/s=1/(u(0)t)+O(1)$. Now
+write $v=t^ku$ with $k=\nu_\mathfrak{p}(v)$ and $u$ a unit. Then,
+$dv/v=k\,dt/t+du/u$, and $du/u$ has no pole, so $\Res_\mathfrak{p}(dv/v)=k$. Finally,
+if $v=\sum c_it^i$, then $dv/dt=\sum ic_it^{i-1}$ has no $t^{-1}$ term, so
+$\Res_\mathfrak{p}dv=0$, which proves the proposition.
 \end{proof}
 
-\begin{theorem}[residue theorem]
+\begin{theorem}[{Residue theorem, \cite[Cor.~4.3.3]{stichtenoth2009}}]
 \label{ch4:thm:restheorem}
 For every differential $\omega$ of $K(C)$,
 \[
@@ -772,8 +796,8 @@ For every differential $\omega$ of $K(C)$,
 Over $\overline{K}$ this reads $\sum_\mathfrak{p}\Res_\mathfrak{p}\omega=0$.
 \end{theorem}
 
-This is \cite[Cor.~4.3.3]{stichtenoth2009}. The standard proof goes through the trace
-to $K(x)$. For each place $p$ of $K(x)$,
+We only recall that the standard proof goes through the trace to $K(x)$. For each
+place $p$ of $K(x)$,
 \[
   \sum_{\mathfrak{p}\mid p}\operatorname{Tr}_{K_\mathfrak{p}/K}\Res_\mathfrak{p}\omega
   =\operatorname{Tr}_{K_p/K}\Res_p\bigl(\operatorname{Tr}_{K(C)/K(x)}(\omega/dx)\,dx\bigr),
@@ -789,21 +813,25 @@ $(0,1)$ and $(0,-1)$, unramified with uniformising parameter $x$, and
 $\omega/dx=1/(xy)$ has residues $1/y(\mathfrak{p})=\pm1$. Over the roots of $x^3+1$
 the places are ramified with $\nu(y)=1$ and $\nu(dx)=1$, so $\nu(\omega)=0$. At
 infinity, $x=t^{-2}$ and $y\sim t^{-3}$, so $\nu(1/(xy))=5$, $\nu(dx)=-3$, and $\omega$
-has a zero of order~$2$. The residues sum to $1-1=0$. Through the trace: the trace
-of $1/y=y/(x^3+1)$ to $K(x)$ is $0$, so every sum over a fibre vanishes. The two calls
-to \B{HolomorphicDifferentials} in the session return the bases of
-Theorem~\ref{ch4:thm:adjoints}
-for the smooth quartic $y^4=x^3+1$ ($P=1,x,y$) and the smooth cubic $y^2=x^3+1$
-($P=1$).
+has a zero of order~$2$. Through the trace, the trace
+of $1/y=y/(x^3+1)$ to $K(x)$ is $0$, so every sum over a fibre vanishes. Thus, the
+residues sum to $1-1=0$, as Theorem~\ref{ch4:thm:restheorem} requires.
 \end{example}
 
 \mtranscript{ch04/differentials}
+
+\noindent The two calls to \B{HolomorphicDifferentials} return the bases of
+Theorem~\ref{ch4:thm:adjoints} for the smooth quartic $y^4=x^3+1$ ($P=1,x,y$) and the
+smooth cubic $y^2=x^3+1$ ($P=1$). Inputs~4 and~6 compute the residues of $\omega$ from
+the parametrisations at the places over $x=0$ and at infinity.
 
 % ===========================================================================
 \section{Liouville's Theorem on a Curve}
 \label{ch4:liouville}
 
-Let $C$ be absolutely irreducible and $f\in K(C)$. An \emph{elementary integral} of
+We state in this section Liouville's theorem for algebraic functions, and we show how
+the residues of a differential reduce the integration problem to questions about
+divisors. Let $C$ be absolutely irreducible and $f\in K(C)$. An \emph{elementary integral} of
 $f$ is an element $g$ of an elementary extension of $(K(C),{}')$ with $g'=f$
 (SI~I, \S5.1).
 
@@ -819,19 +847,21 @@ $v_1,\dots,v_k\in\overline{K}(C)^*$ such that
 \end{theorem}
 
 \begin{proof}
-By Theorem~\ref{ch4:thm:derivation} the constant field of $(K(C),{}')$ is $K$. SI~I,
+We reduce to the general form in SI~I and then make the constants independent. By
+Theorem~\ref{ch4:thm:derivation} the constant field of $(K(C),{}')$ is $K$. SI~I,
 Theorem~5.5.3, gives $v_0\in K(C)$, constants $c_i$ algebraic over $K$, and $v_i$ in
 $K(C)(c_1,\dots,c_k)\subseteq\overline{K}(C)$ with~\eqref{ch4:eq:liouville}. If the
 $c_i$ are dependent over $\Q$, express them in a $\Q$-basis $\beta_j$ of their span,
 $c_i=\sum_jr_{ij}\beta_j$ with $r_{ij}\in\Q$. Take a common denominator $N$, so that
 $Nr_{ij}\in\Z$, and replace the $v_i$ by $u_j=\prod_iv_i^{Nr_{ij}}$ and the $c_i$ by
-$\beta_j/N$.
+$\beta_j/N$. Then~\eqref{ch4:eq:liouville} holds with the new constants, which are
+linearly independent over $\Q$, which proves the theorem.
 \end{proof}
 
 In the language of differentials,~\eqref{ch4:eq:liouville} says that
 $\omega=f\,dx$ is the sum of an exact differential $dv_0$ and a combination of
 logarithmic differentials $dv_i/v_i$. These have only simple poles, by
-Proposition~\ref{ch4:prop:residue}. The residues are what connects the two sides.
+Proposition~\ref{ch4:prop:residue}, and their residues connect the two sides.
 
 \begin{proposition}
 \label{ch4:prop:resdiv}
@@ -845,25 +875,27 @@ as divisors with coefficients in $\overline{K}$.
 \end{proposition}
 
 \begin{proof}
-Proposition~\ref{ch4:prop:residue}: $dv_0$ has no residues, and $dv_i/v_i$ has
-residue $\nu_\mathfrak{p}(v_i)$.
+By Proposition~\ref{ch4:prop:residue}, $dv_0$ has no residues, and $dv_i/v_i$ has
+residue $\nu_\mathfrak{p}(v_i)$, which gives the formula for $\Res_\mathfrak{p}\omega$;
+the other two statements follow from it.
 \end{proof}
 
-This is the bridge from integration to arithmetic. The residues of $\omega$ are
-computable without knowing the $v_i$: they are the roots of the residue resultant of
-Chapter~2. The residues generate a free $\Z$-module of finite rank. Choose a basis
+Proposition~\ref{ch4:prop:resdiv} turns the search for the $v_i$ into a question about
+divisors. We can compute the residues of $\omega$ without knowing the $v_i$: they are
+the roots of the residue resultant of Chapter~2. The residues generate a free
+$\Z$-module of finite rank. We choose a basis
 $\beta_1,\dots,\beta_k$ of it, and write
 $\Res_\mathfrak{p}\omega=\sum_jr_{\mathfrak{p}j}\beta_j$ with $r_{\mathfrak{p}j}\in\Z$.
 The divisors $\delta_j=\sum_\mathfrak{p}r_{\mathfrak{p}j}\mathfrak{p}$ have degree~$0$
 by the residue theorem, since the $\beta_j$ are independent over~$\Q$. Comparing
-them with Proposition~\ref{ch4:prop:resdiv} is Risch's theorem
+them with Proposition~\ref{ch4:prop:resdiv} gives Risch's theorem
 (Theorem~\ref{thm:risch-torsion}): $\omega$ has an elementary integral exactly when
 each $\delta_j$ has a principal multiple $N_j\delta_j=\divisor u_j$ and
 $\omega-\sum_j(\beta_j/N_j)\,du_j/u_j$ is exact. Chapter~8 computes
 the $\delta_j$ as ideals, and Chapter~9 decides whether a multiple is principal.
 
-What remains after the logarithmic part is subtracted has no residues. One more fact
-then decides elementarity.
+After the logarithmic part is subtracted, the remaining differential has no residues,
+and the following proposition is what we need to decide whether it is exact.
 
 \begin{proposition}
 \label{ch4:prop:holonotexact}
@@ -873,11 +905,13 @@ constant, then $dv$ has a pole of order at least~$2$.
 
 \begin{proof}
 A non-constant $v$ has a pole, by Theorem~\ref{ch4:thm:deg0}, say of order $k\ge1$ at
-$\mathfrak{p}$. Then $v=t^{-k}u$ with $u$ a unit, and $dv/dt=-kt^{-k-1}u+t^{-k}u_t$
-has order $-k-1\le-2$ (characteristic~$0$).
+$\mathfrak{p}$. Then, $v=t^{-k}u$ with $u$ a unit, and $dv/dt=-kt^{-k-1}u+t^{-k}u_t$
+has order $-k-1\le-2$ (characteristic~$0$). Hence $dv$ has a pole of order at
+least~$2$, and since $dv=0$ for a constant $v$, a nonzero holomorphic differential is
+not exact.
 \end{proof}
 
-So the differentials of an algebraic function field fall into three kinds:
+The differentials of an algebraic function field thus fall into three kinds:
 \begin{itemize}
 \item the holomorphic ones, of the \emph{first kind}, which have no poles;
 \item those of the \emph{second kind}, with poles but no residues, among them the
@@ -903,21 +937,28 @@ integral only if it is exact.
 \begin{example}
 \label{ch4:ex:liouville}
 On $y^2=x^3+1$, $\omega=dx/(xy)$ has residues $1$ and $-1$ at $P_\pm=(0,\pm1)$
-(Example~\ref{ch4:ex:residues}). So $k=1$, $\beta_1=1$, and
+(Example~\ref{ch4:ex:residues}). Hence $k=1$, $\beta_1=1$, and
 $\delta=P_+-P_-$. The function $v=(y-1)/(y+1)$ has $\nu_{P_+}(v)=3$, since
 $y-1=\frac12x^3+\cdots$ on the branch through $P_+$. It has $\nu_{P_-}(v)=-3$, and no
-other zeros or poles: $y=\pm1$ only over $x=0$, and $v\to1$ at infinity. So
+other zeros or poles, because $y=\pm1$ only over $x=0$, and $v\to1$ at infinity. Hence
 $\divisor v=3\delta$. Since $g=1$ and $P_+\ne P_-$, $\delta$ itself is not principal,
-so it is a point of order~$3$ in the Jacobian of the elliptic curve. Input~4 of the
-session checks that $\omega=\frac13\,dv/v$ exactly, so
+so it is a point of order~$3$ in the Jacobian of the elliptic curve. By
+Example~\ref{ch4:ex:ellcurve}, $y'=3x^2/(2y)$, and $y^2-1=x^3$, so
+\[
+  \frac{v'}{v}=\frac{y'}{y-1}-\frac{y'}{y+1}=\frac{2y'}{y^2-1}=\frac{3}{xy},
+\]
+that is, $\omega=\frac13\,dv/v$. Thus,
 \[
   \int\frac{dx}{x\sqrt{x^3+1}}=\frac13\log\frac{y-1}{y+1}
-  =-\frac23\operatorname{arctanh}\frac1y,
+  =-\frac23\operatorname{arctanh}\frac1y.
 \]
-which is the form in which \B{Integrate} returns it.
 \end{example}
 
 \mtranscript{ch04/liouville}
+
+\noindent Input~3 shows that $v=\frac14x^3+O(x^5)$ on the branch through $P_+$, so
+$\nu_{P_+}(v)=3$, and input~4 checks that $\omega=\frac13\,dv/v$ exactly. \B{Integrate}
+returns the integral in the $\operatorname{arctanh}$ form (input~1).
 
 % ===========================================================================
 \begin{exercises}
@@ -1014,7 +1055,7 @@ convergence of the series~\cite{puiseux1850}. Walker's book~\cite{walker1950}
 treats places, branches and the delta invariant through Puiseux series. Duval\index{Duval, Dominique}'s
 rational expansions~\cite{duval1989} replaced the classical algorithm in computer
 algebra. Her paper also gives the residue fields of the places and the cost bound
-that we quote, and it is the method of Mathilda's \texttt{ac\_puiseux.c}. The
+that we quote, and Mathilda computes places by her method. The
 \'etale treatment of the unramified fibres, without factoring the fibre polynomial, is
 an implementation device; van Hoeij\index{Hoeij@van Hoeij, Mark}'s integral basis
 algorithm~\cite{vanhoeij1994} uses Puiseux expansions at the singular fibres

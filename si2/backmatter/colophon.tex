@@ -1,0 +1,34 @@
+% Colophon: the use of AI models in Mathilda's Trager implementation and in
+% the making of this book.  Placed at the very end, after the index.
+% \sitwoversion comes from generated/version.tex (see the Makefile).
+\InputIfFileExists{generated/version.tex}{}{\newcommand{\sitwoversion}{Mathilda (version not recorded: run make)}}
+\chapter*{Colophon}
+\addcontentsline{toc}{chapter}{Colophon}
+\markboth{Colophon}{Colophon}
+
+This book, and the implementation of Trager's algorithm that it describes, were
+made with the help of large language models from Anthropic's Claude family, working
+under the author's direction.
+
+\paragraph*{The implementation.}
+Mathilda's implementation of Trager's algorithm, with the integral bases, the
+places and divisors, the torsion and principality tests and the other algorithms
+of this book, was written with Claude Opus~5.5, working in Mathilda's source
+repository.
+
+\paragraph*{The research and the book.}
+The research for the book, from reading the primary sources to planning and
+drafting the chapters, was done with Claude Opus~5.5 and Claude Fable~5.2. The
+research on G\"unther's and Goursat's methods was done with Claude Fable~5.2.
+
+\paragraph*{The sessions.}
+Every Mathilda session printed in this book is the output of Mathilda itself, run
+on the input files that accompany the text; none was typed by hand. This printing
+was compiled against
+\begin{center}
+\small\sitwoversion.
+\end{center}
+
+\paragraph*{Typesetting.}
+The book is set in Latin Modern with \LaTeX, using the \textsf{memoir} class, with
+the bibliography by \textsf{biblatex} and the index by \textsf{makeindex}.

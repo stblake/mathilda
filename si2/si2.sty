@@ -97,6 +97,7 @@
 
 % --------------------------------------------------------------- exercises ---
 \newcounter{siexercise}[chapter]
+\renewcommand{\thesiexercise}{\thechapter.\arabic{siexercise}}
 \newcommand{\rec}{\ensuremath{\blacktriangleright}}
 \newcommand{\Mmark}{\textsf{M}}
 \newcommand{\HMmark}{\textsf{HM}}
@@ -107,8 +108,8 @@
                  \setlength{\itemsep}{0.4\baselineskip}}}{\end{list}}
 % \exercise[20]{\rec\Mmark} text...   rating (00--50) then marks (may be empty)
 \newcommand{\exercise}[2][??]{%
-  \stepcounter{siexercise}%
-  \item[\textbf{\thechapter.\arabic{siexercise}}\hfill]%
+  \refstepcounter{siexercise}%
+  \item[\textbf{\thesiexercise}\hfill]%
   \textsf{[#1\,#2]}\enspace}
 
 % ------------------------------------------------------ bibliographic notes ---

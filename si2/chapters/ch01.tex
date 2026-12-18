@@ -98,7 +98,7 @@ relation between $x$ and $y$ satisfying the differential equation
 but that this relation was only a particular integral, since it contained no
 arbitrary constant. The memoir supplies the complete integral. Read backwards, it
 says that a sum of elliptic integrals of the first kind can be an algebraic
-function of the limits, which is the germ of the addition theorem and of Abel\index{Abel, Niels Henrik}'s
+function of the limits, which is the germ of the addition theorem and of Abel's
 theorem. \todo{verify: the journal and volume of E251; the scan shows only that
 it begins on p.~37}
 
@@ -574,7 +574,7 @@ held: Ostrowski 1946}
 \subsection*{Rosenlicht}
 
 Rosenlicht\index{Rosenlicht, Maxwell}'s paper of 1968~\cite{rosenlicht1968} begins by observing that, in
-spite of the essentially algebraic nature of the problem, all proofs of Liouville\index{Liouville, Joseph}'s
+spite of the essentially algebraic nature of the problem, all proofs of Liouville's
 theorem so far had been analytic, and gives a self-contained algebraic proof. Its
 setting is the one used in this book and in SI~I: a
 \emph{differential field} is a field with a derivation, its constants form a
@@ -654,7 +654,7 @@ and let $f\in K(C)$.
   Hermite reduction on that basis, the analogue of the rational reduction of
   SI~I, \S2.2 (Section~\ref{sec:2.2}), writes $f = g' + h$ with $g\in K(C)$ and
   $h$ having only simple poles at the finite places; a change of variable
-  $x=a+1/z$ treats the places at infinity the same way (Chapter~7). Liouville\index{Liouville, Joseph}'s
+  $x=a+1/z$ treats the places at infinity the same way (Chapter~7). Liouville's
   theorem says that $g$ is the whole algebraic part, up to a constant.
 \item \emph{The residues.} The residues of $h\,dx$ at its places are the roots of
   a polynomial $R(Z)$ given by a resultant, the analogue of the
@@ -716,7 +716,7 @@ Davenport\index{Davenport, James H.}'s Cambridge thesis, written under Norman\in
 volume~102 of the \emph{Lecture Notes in Computer Science}~\cite{davenport1981},
 states its goal as a program that, given an algebraic function, produces its
 integral in terms of algebraics, exponentials and logarithms, or proves that there
-is no such expression~\cite[p.~5]{davenport1981}. The book follows Risch\index{Risch, Robert H.}'s
+is no such expression~\cite[p.~5]{davenport1981}. The book follows Risch's
 reduction. Coates' algorithm finds functions with prescribed poles and so decides
 principality; an algorithm \algname{Risch\_Algebraic} finds the algebraic and
 logarithmic parts; and the torsion problem occupies three chapters. For curves
@@ -732,7 +732,7 @@ number of subsidiary algorithms
 involved~\cite[p.~106]{davenport1981}.
 
 Davenport implemented his algorithms in REDUCE, and the second appendix of the
-book records eight worked examples with their timings. One of them, Chebyshev\index{Chebyshev, Pafnuty L.}'s
+book records eight worked examples with their timings. One of them, Chebyshev's
 integral of 1857, is the integral of Section~\ref{sec:cas}. In the same book
 Davenport notes that Trager\index{Trager, Barry M.} had produced very effective algorithms for the
 algebraic part of integrals in simple radical extensions, and that Trager's
@@ -768,7 +768,7 @@ by a construction.
 \subsection*{Bronstein}
 
 Bronstein\index{Bronstein, Manuel}'s thesis (Berkeley, 1987)~\cite{bronstein1987} and his paper in the
-\emph{Journal of Symbolic Computation}~\cite{bronstein1990jsc} extend Trager\index{Trager, Barry M.}'s
+\emph{Journal of Symbolic Computation}~\cite{bronstein1990jsc} extend Trager's
 algorithm to a decision procedure for the indefinite integration of elementary
 functions. The 1990 abstract states the main theorem: if integration in finite terms
 is solvable on an elementary function field $k$, it is solvable on any algebraic
@@ -792,7 +792,7 @@ Kauers\index{Kauers, Manuel} proposed in 2008 a heuristic that finds the logarit
 integral with Gr\"obner bases, in about ten lines of Maple or Mathematica
 code~\cite{kauers2008}. It is incomplete: it searches a bounded number of powers of
 an ideal for a principal generator, and it cannot prove an integral
-non-elementary. Its experiments compared an implementation of Trager\index{Trager, Barry M.}'s
+non-elementary. Its experiments compared an implementation of Trager's
 algorithm's first steps followed by the heuristic with the built-in integrators of
 Maple~10, Mathematica~5.2 and Axiom~3.9, on random integrands in $\sqrt{x^2+1}$,
 $\sqrt{x^3+1}$, $\sqrt{x^4+1}$ and $\sqrt[3]{x^2+1}$; for $\sqrt{x^3+1}$ the
@@ -810,7 +810,7 @@ it partially implements the result in Mathematica, and discusses remedies for
 several points of failure and for zero divisors in the integrand.
 \todo{verify: the venue of Schultz's manuscript}
 
-The third is the reduction. Chen, Du and Kauers sharpened the lazy Hermite\index{Hermite, Charles}
+The third is the reduction. Chen, Du and Kauers sharpened the lazy Hermite
 reduction by combining it with a polynomial reduction, to decompose an algebraic
 function into a derivative and a remainder of a canonical form, and used it for
 creative telescoping~\cite{chen2021}. Section~7.6 returns to it.

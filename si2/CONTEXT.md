@@ -11,9 +11,22 @@ never copy a PDF into the repo).
 
 ## House style (from SI I)
 
+`STYLE.md` is the full guide to writing in Bronstein's style, from a close study of SI I,
+with a 24-rule checklist (its section 7). Apply it paragraph by paragraph to every chapter.
+In brief:
+- a one-paragraph opener: "We describe in this chapter …", ending "Throughout this chapter, …";
+- the authorial "we", "Then," after a Let-clause, never a sentence-initial "So";
+- no slogans, timings, internal function names or implementation remarks in the body;
+- the derivation before an algorithm box and a worked example right after it;
+- examples computed by hand, ending "Thus, …", then the transcript and at most three
+  sentences of walk-through;
+- sources in theorem headers, `\begin{theorem}[{\cite[loc]{key}}]` (note the braces).
+
+
 - Each chapter opens with an unnumbered introduction, before §c.1.
 - Definitions, theorems, lemmas, corollaries and examples share one counter,
-  numbered per section (Theorem 3.2.1). Use the environments in `si2.sty`. Proofs
+  numbered per section (Theorem 3.2.1). This departs from SI I, which numbers each
+  kind separately; the shared counter is deliberate. Use the environments in `si2.sty`. Proofs
   use `proof` and end with the box.
 - Algorithms are named, not numbered:
   `\begin{sialgorithm}{HermiteReduce}{A, D}{Given ..., return ...}` with a
