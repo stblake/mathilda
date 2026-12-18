@@ -169,7 +169,7 @@ static void test_real_continuous(void) {
      * limit); now real, over (2 Sqrt[3] - 3)^(1/4) and (2 Sqrt[3] + 3)^(1/4).
      * 1316 leaves at v0.7116, deterministic since the RealJumps memo is scoped
      * to one presentation (it straddled 1300 with the session-wide memo).
-     * Its jumps are SI II example E1 (docs/notes/SI2_EXAMPLES.md): eight, at
+     * Its jumps are SI II example E1 (notes/SI2_EXAMPLES.md in the SI II repository): eight, at
      * +-1.0008, +-1.0066, +-1.946, +-8.750, one ArcTan winding all the way
      * round on x > 1.  Since the pinned cuts (RootSumPresent`pinnedCuts) none:
      * each winding summand is a two-argument ArcTan rotated so that its cut

@@ -28,11 +28,20 @@ ROOT = Path(__file__).resolve().parents[2]          # repo root
 sys.path.insert(0, str(ROOT / "site"))
 from verify_tutorial import run_session, MATHILDA    # noqa: E402  (reuse exact driver)
 
-# The document root defaults to book/; `--root si2` (or any directory relative to
-# the repo root) points the same driver at another LaTeX project, e.g. the SI II
-# book in si2/, so both books share one verified-transcript pipeline.
+# The document root defaults to book/; `--root <dir>` (relative to the repo root,
+# or absolute) points the same driver at another LaTeX project, e.g. the SI II
+# book in its own repository, so both books share one verified-transcript pipeline.
 EXDIR = ROOT / "book" / "examples"
 GENDIR = ROOT / "book" / "generated"
+
+
+def shown(path):
+    """A path for messages: relative to the repo when inside it, else absolute
+    (a book outside the repo, e.g. SI II built with --root /abs/path)."""
+    try:
+        return path.relative_to(ROOT)
+    except ValueError:
+        return path
 
 
 def set_root(name):
@@ -83,7 +92,7 @@ def main():
                          or str(mf.relative_to(EXDIR).with_suffix("")) == w
                          for w in wanted)]
     if not mfiles:
-        print(f"build_examples: no example files under {EXDIR.relative_to(ROOT)}")
+        print(f"build_examples: no example files under {shown(EXDIR)}")
         return
     total = 0
     for mf in mfiles:
@@ -102,8 +111,8 @@ def main():
         for k, (inp, out) in enumerate(zip(inputs, outs), 1):
             (pdir / f"{k}.tex").write_text(render_pair(k, inp, out))
         total += 1
-        print(f"build_examples: {mf.relative_to(ROOT)} -> "
-              f"{dst.relative_to(ROOT)} ({len(inputs)} inputs)")
+        print(f"build_examples: {shown(mf)} -> "
+              f"{shown(dst)} ({len(inputs)} inputs)")
     print(f"build_examples: generated {total} transcript(s).")
 
 
