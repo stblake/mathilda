@@ -1,7 +1,7 @@
 /*
  * linkedlist.c -- LinkedList storage and the LinkedList[] constructor.
  *
- * See linkedlist.h for the contract and LINKED_LIST_DESIGN.md for the design.
+ * See linkedlist.h for the contract and docs/design/linkedlist.md for the design.
  *
  * Storage layout
  * --------------

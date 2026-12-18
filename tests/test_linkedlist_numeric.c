@@ -1,7 +1,7 @@
 /* Unit tests for LinkedList arguments to the vector-numeric, structural and
  * symbolic heads (worker C of the "LinkedList everywhere" campaign).
  *
- * The contract (LINKED_LIST_DESIGN.md section 3.2): H[ll, ...] gives what
+ * The contract (docs/design/linkedlist.md section 3.2): H[ll, ...] gives what
  * H[Normal[ll], ...] gives -- held, with every LinkedList in the answer
  * replaced by its elements -- read from the chunks (the materialisation
  * counter does not move) and leaving the argument unchanged. Machine answers

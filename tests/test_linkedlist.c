@@ -1,4 +1,4 @@
-/* Unit tests for LinkedList (src/linkedlist.c; design in LINKED_LIST_DESIGN.md).
+/* Unit tests for LinkedList (src/linkedlist.c; design in docs/design/linkedlist.md).
  *
  * Two layers:
  *   - the storage core, driven directly through the ll_* C API: the two-run

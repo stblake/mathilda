@@ -971,7 +971,7 @@ static void do_count_at_level(Expr* e, int64_t current_level, int64_t min_l, int
 }
 
 /* ------------------------------------------------------------------------
- * MemberQ / Count over a LinkedList, natively (LINKED_LIST_DESIGN.md §3.2).
+ * MemberQ / Count over a LinkedList, natively (docs/design/linkedlist.md §3.2).
  *
  * The list is level 0 -- an atom, with no head part to visit -- and each
  * element is level 1, below which the List path's own walk runs unchanged

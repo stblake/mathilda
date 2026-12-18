@@ -1,7 +1,7 @@
 # Scoping substitution: binder summaries and the Module clock
 
 Status: implemented, v0.6653–v0.6657. This document replaces the proposal
-`EVAL_CHANGE_PROPOSAL.md` (2026-11-21) as the reference. The proposal still holds the
+`docs/design/eval_change/proposal.md` (2026-11-21) as the reference. The proposal still holds the
 measurements behind the decision (§2) and the rejected options (§5). This file is the
 design as built: the invariants, the switches, and the three places where the build
 departs from the proposal's prototype.

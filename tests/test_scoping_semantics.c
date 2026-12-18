@@ -1,5 +1,5 @@
 /* test_scoping_semantics.c -- the scoping invariants every substitution fast
- * path must keep (docs/design/scoping_substitution.md, EVAL_CHANGE_PROPOSAL.md
+ * path must keep (docs/design/scoping_substitution.md, docs/design/eval_change/proposal.md
  * section 8.1).
  *
  * Lexical renaming (Module / With / named Function, into held code too),

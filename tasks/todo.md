@@ -1,3 +1,31 @@
+# SI II Chapter 5, Integral Bases -- plan and first draft (2026-12-18)
+
+Plan (book-plan doc §5.1-5.6, ~28 pp.): Bronstein's style (style guide from a study of SI I; drift in ch02-ch04 avoided).
+- [ ] Research: Trager 1984 ch. 2 + van Hoeij 1994 + Rybowicz (sources.md); implementation map + verified sessions (impl.md); SI I style guide (style.md)
+- [ ] Outline: definitions, lemmas, algorithms and examples per section; keep the forward references made by ch02-ch04
+- [ ] Draft si2/chapters/ch05.tex: intro, 5.1 integral closure + idealizer, 5.2 simple radicals, 5.3 van Hoeij, 5.4 normal at infinity, 5.5 the curve record, 5.6 round 2 over Q(params); exercises (rated) + bibliographic notes
+- [ ] si2/examples/ch05/*.m sessions; bib/ch05.bib; SI2.tex include; people + concept index entries
+- [ ] Build (make examples, make pdf): no undefined refs, no new overfull boxes
+- [ ] Independent reviews: mathematics (every claim, every number) and style (against style.md); apply fixes
+- [ ] Claude Doc mirror (new-doc recipe), record; commit (book: no bump)
+
+# Trager adversarial review, round 6 -- the final pass before SI II (2026-12-17)
+
+Reviewed at v0.7310. Four read-only reviewers; probes in the session scratchpad (r6/A..D); findings -> docs/notes/TRAGER_ADVERSARIAL_R6.md.
+- [x] A: BronsteinLazy (v0.7309, LazyHermite.m) -- never adversarially reviewed
+- [x] B: the R5 fix routes (v0.7299-v0.7306): reduced residue divisors, logContentFree, rational residues over constants, PolynomialFieldResultant, Root constants, component split, Q(s) budgets
+- [x] C: the Integrate surface + regression against v0.7298 (spellings, definite, real form, messages, constraint frames, session order)
+- [x] D: every open item of R3-R5 re-measured at v0.7310, plus the Trager claims in SI II ch01-ch03
+- [x] Triage (done) and fix the confirmed gaps (lead: D01, D02, Root surface, A01; agents F1 curve-entry internals B01-B03, F2 hangs D04/B04, F3 bloat D03/D05/B05/B06, F4 book examples C01-C05) (wrong answer > false certificate > internal failure/hang > decline > discontinuity > bloat > perf)
+- [x] R6 write-up, tests, version bump + tag per fix, changelog (v0.7311 f7fc55997, v0.7312 106ac5807 shift-lemma bound; book aeed53103)
+- [ ] Open after R6: B04 in full (Q(2^(1/6), Sqrt[-3]) built at degree 24 instead of 12), C01 (integral basis at degree 42, > 120 s), D04b (definite through a branch point ~100 s, series phase factors), A02 (Q(params) curves not absolutely irreducible), A03 (lazy route at high y-degree), R4-C07 growth rows; minor: A04, C06, C08-C10
+
+## Review: Trager adversarial review, round 6 (2026-12-17)
+- 4 reviewers, ~1,300 calls at v0.7310: one wrong answer (R6-D01, RootSum holding D, outside the integrator), no false certificate, no regression from v0.7298.
+- Fixed in v0.7311 (lead + 4 parallel fix agents, squash-merged): D01, D02, Root surface (D/Dt of Root, DerivativeDivides kernels, Root/Surd at the Trager gate), A01, B01-B03, D04a, C02-C05 (book E1/E2/E17), D03/D05/B05/B06 bloat; B04/C01/D04b partly. Full unit tier and integrate family (235) green.
+- v0.7312: the qafactor shift search ran to a fixed 32 instead of the lemma's bound (found by the ch03 claim audit).
+- Book: ch01 completeness sentences restated to the actual state; ch03 shift search; 2.1 retitled; algorithm boxes and smaller transcripts.
+
 # Trager for general algebraic function fields F(x, y) = 0 (2026-12-08)
 
 Plan: ~/.claude/plans/now-that-we-have-steady-teacup-of-bc6a232a-986c-4a5d-995c-9147789b2e96.md; design notes in docs/notes/TRAGER_PLAN.md ("General curves").
@@ -2851,7 +2879,7 @@ Out of scope, documented:
 - ReplacePart's positional forms (3 and 4 arguments) on a LinkedList.
 - Index 0 rules on a LinkedList.
 
-Phase 5 is done (v0.6634): Compile[] lowering, the undo log, and auto-compiled Do/While/For over global lists. LINKED_LIST_DESIGN.md §8 describes what was built.
+Phase 5 is done (v0.6634): Compile[] lowering, the undo log, and auto-compiled Do/While/For over global lists. docs/design/linkedlist.md §8 describes what was built.
 
 ## Open (pre-existing, found 2026-11-20): DifferentialForms corpus 228/236 -- 8 REGRESSED
 

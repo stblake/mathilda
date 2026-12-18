@@ -5651,3 +5651,14 @@ moved 17 cases from dd to none.
 - A time-budget change in one file (ddTimeout 30 -> 120 in easy.m) needs every derived
   budget re-checked: easy_classify.py's per-case wall budget stayed 90 s, so slow cases
   were killed and labelled "abort". The driver now reads ddTimeout from easy.m.
+
+## 2026-12-16 — #179: an issue framed as "differs from the reference" is not automatically a bug
+- I started fixing Solve to return the reference system's principal value for inexact input. The user pointed out that Mathilda's complete C[k] family is the better answer.
+- Rule: before matching a reported reference difference, check whether Mathilda's answer is mathematically correct and more complete. If it is, reply and close as by design. Look instead for the real defect nearby; here it was a false `Solve::ifun` on complete families.
+
+## 2026-12-17 — SI II: section titles name their subject
+- §2.1 was titled "SI I, Chapter 2, in Summary"; the user renamed it "A Review of Rational
+  Function Integration". A title says what the section is; the debt to SI I goes in the prose.
+- Chapter edits are mirrored to the chapter's Claude Doc: pull first, edit the .tex, make the
+  same change in the doc with a targeted find/replace (a full re-upload detaches comments),
+  then `docsync.py push` and `record` the new export.

@@ -1,6 +1,6 @@
 # LinkedList: design
 
-Status: **design, not yet implemented** (2026-11-19). Implementation is phased; see §12.
+Status: **implemented** (phases 1–6 complete, 2026-11/12). This is the design record; the user-facing reference is `docs/spec/builtins/data-structures.md`.
 
 ## 1. Motivation
 

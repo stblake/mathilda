@@ -4,7 +4,7 @@ check_linkedlist_surface.py -- does every head treat a LinkedList as it treats
 the List of the same elements, without converting it to one?
 
 A LinkedList (src/linkedlist.h) is a mutable deque of typed or boxed chunks.
-The contract (docs/spec/builtins/data-structures.md, LINKED_LIST_DESIGN.md
+The contract (docs/spec/builtins/data-structures.md, docs/design/linkedlist.md
 section 3.2) is that wherever a List works, a LinkedList works too:
 
   * the same answer: H[ll], with every LinkedList in the result replaced by

@@ -1,7 +1,7 @@
 /*
  * linkedlist.h -- LinkedList: a mutable, reference-semantics sequence object.
  *
- * Design: LINKED_LIST_DESIGN.md (repo root). Summary:
+ * Design: docs/design/linkedlist.md. Summary:
  *
  *   - An EXPR_LINKEDLIST atom wraps a reference-counted `LinkedList` payload.
  *     Assignment and argument passing SHARE the payload; mutators (AppendTo,

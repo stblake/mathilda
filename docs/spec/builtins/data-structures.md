@@ -1907,7 +1907,7 @@ Attributes: `{Protected}`.
 `LinkedList` is Mathilda's **mutable** sequence: a list object that can be grown
 and shrunk in place in `O(1)` at either end, indexed in `O(1)`, and held in a
 variable or passed to a function while it is built. Design:
-[`LINKED_LIST_DESIGN.md`](../../../LINKED_LIST_DESIGN.md).
+[`docs/design/linkedlist.md`](../../design/linkedlist.md).
 
 It is **not a cons list**, despite the name. The elements live in chunks whose
 capacities double (chunk `k` holds `8·2^k`), reached through a fixed table of

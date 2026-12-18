@@ -848,7 +848,7 @@ Expr* builtin_head(Expr* res) {
 static Expr* assoc_part(Expr* assoc, Expr* idx, Expr** rest, size_t nrest);
 
 /* ------------------------------------------------------------------------
- * LinkedList Part (LINKED_LIST_DESIGN.md §3.2)
+ * LinkedList Part (docs/design/linkedlist.md §3.2)
  *
  * The first subscript addresses the list's elements in O(1) each:
  *   - an integer (negative counts from the end) gives that element, and the
@@ -1020,7 +1020,7 @@ Expr* pvec_part(Expr* pvx, Expr** indices, size_t nindices) {
 }
 
 /* ------------------------------------------------------------------------
- * LinkedList Part assignment, IN PLACE (LINKED_LIST_DESIGN.md §3.3)
+ * LinkedList Part assignment, IN PLACE (docs/design/linkedlist.md §3.3)
  *
  * ll[[spec...]] = v writes the selected slots of the list itself -- the one
  * mutable object in the system, shared by every variable that holds it -- in
