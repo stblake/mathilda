@@ -859,6 +859,7 @@ set(COMMON_SRC
     ../src/poly/subresultantpoly.c
     ../src/rat.c
     ../src/rootreduce.c
+    ../src/poly/rootapproximant.c
     ../src/refine.c
     ../src/poly/facpoly.c
     ../src/parfrac.c
@@ -1660,6 +1661,10 @@ add_test(NAME trigexp_zero_tests COMMAND trigexp_zero_tests)
 add_executable(rootreduce_tests test_rootreduce.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(rootreduce_tests PRIVATE ../src)
 add_test(NAME rootreduce_tests COMMAND rootreduce_tests)
+
+add_executable(rootapproximant_tests test_rootapproximant.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(rootapproximant_tests PRIVATE ../src)
+add_test(NAME rootapproximant_tests COMMAND rootapproximant_tests)
 
 add_executable(refine_tests test_refine.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(refine_tests PRIVATE ../src)

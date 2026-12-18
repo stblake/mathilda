@@ -245,6 +245,9 @@ SKIP_EXPLOSIVE = {
     "Expand", "ExpandAll", "Together", "Apart", "Cancel", "Collect",
     "PolynomialGCD", "PolynomialLCM", "Roots", "NRoots", "NSolve",
     "RootReduce", "ToRadicals", "Discriminant", "Interpolation",
+    # RootApproximant: one lattice reduction per element, answer is an exact
+    # algebraic number (no machine result to keep on a buffer).
+    "RootApproximant",
     "ListInterpolation", "InterpolatingPolynomial", "Fit", "FindFit",
     # GaussianQuadratureWeights builds a rule from an integer order (no buffer
     # argument); FunctionInterpolation samples a held expression into an object.

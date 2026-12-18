@@ -569,6 +569,84 @@ In[9]:= RootReduce[{u -> Sqrt[8], v -> 1/(1 + Sqrt[2])}]   (* thread over Solve 
 Out[9]= {u -> 2 Sqrt[2], v -> -1 + Sqrt[2]}
 ```
 
+## RootApproximant
+
+Recognises an approximate number as an algebraic number.
+
+- `RootApproximant[x]` — the first (lowest-degree) algebraic number whose
+  minimal polynomial is small and whose value matches `x` to its precision.
+- `RootApproximant[x, n]` — the same, restricted to degree at most `n`.
+- `RootApproximant[x, Method -> {"DegreeCost" -> c}]` — add `c` bits of cost
+  per unit of degree, which favours lower-degree answers.
+
+The answer is in the canonical form `RootReduce` produces: a rational, a
+quadratic radical expression, or `Root[Function[minpoly], k]` (degree ≥ 3)
+with the kernel's root order. Implementation: `src/poly/rootapproximant.c`.
+
+**Algorithm.** Let `p` be the precision of `x` in bits (53 for a machine
+number), `W ≥ p` the width of its mantissa (an MPFR value carries 16 guard
+bits) and `tol = 2^-(p - 4 - p/8)` the relative tolerance.
+1. Normalise: `w = x`, or `1/x` when `|x| < 1` (the reversed polynomial has the
+   same coefficients); `|w| ≥ 32` is scaled into `[1, 2)` by an exact power of
+   two. Both maps preserve relative error and are undone exactly.
+2. Degree 1 (real `x`): the simplest rational in `x (1 ± tol)`
+   (`fmpq_simplest_between`).
+3. Degrees 2, 3, …, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, …: FLINT's L²
+   reduction (`fmpz_lll`) of the rows `e_i | round(2^s Re w^i) | round(2^s Im w^i)`
+   with `s = W - 2 - D log2|w|`: the guard bits let the reduction see relations of
+   larger height, while the tolerance stays at the nominal precision. The first reduced row is factored; an
+   irreducible factor with exactly one root in the tolerance ball around `w`
+   (certified by FLINT's Krawczyk test) becomes an exact `qqbar`. A degree-D
+   search also finds every lower-degree number, which is why the geometric
+   schedule loses nothing.
+4. Cost = `Σ log2(1 + |c_i|)` over the minimal polynomial, plus
+   `DegreeCost × degree` (default 0). The first candidate with cost at most
+   `min(0.6 s, s - 10)` is returned; a generic (transcendental) number gives
+   cost ≈ `s`. If none qualifies, the cheapest valid candidate is returned, so
+   a finite number always gets an answer.
+
+The default degree limit is `W/6` clamped to `[2, 64]` (8 at machine
+precision, 19 at 30 digits, 60 at 100 digits).
+
+**Features**:
+- `Listable`, `Protected`. Lists (packed or not) thread element-wise.
+- Exact `Integer`, `Rational` and exact Gaussian-rational input is returned
+  unchanged. Other exact numeric input (`Pi`, `Sqrt[2]`, `Root[...]`,
+  `AlgebraicNumber[...]`) is approximated at machine precision first, as the
+  reference does, so an exact number of high degree or large height is not
+  necessarily returned as itself.
+- `0` and `0.` give `0`. Magnitudes such as `1.*^300` and `1.*^-300` give an
+  exact rational that matches to the input's precision.
+- Non-numeric input stays unevaluated. A degree bound that is not a positive
+  integer emits `RootApproximant::intpm` and the call stays unevaluated.
+  A non-real `x` with `n = 1` also stays unevaluated (no rational is close).
+- The result is exact and symbolic, so there is no machine kernel, packed fast
+  path or `Compile[]` lowering.
+- **Deviation:** for a number with no small description (e.g. `N[Pi]`), the
+  answer is the cheapest of the candidates tried, which is often a rational;
+  the reference's choice among such near-equal candidates is not documented.
+
+```
+In[1]:= RootApproximant[1.7320508075688772]
+Out[1]= Sqrt[3]
+
+In[2]:= RootApproximant[0.142857142857143]
+Out[2]= 1/7
+
+In[3]:= RootApproximant[N[1 + 3^(1/3), 40]]
+Out[3]= Root[-4 + 3 #1 - 3 #1^2 + #1^3 &, 1]
+
+In[4]:= RootApproximant[N[(1 - I Sqrt[7])/2]]
+Out[4]= 1/2 (1 - I Sqrt[7])
+
+In[5]:= RootApproximant[N[Sqrt[3] + Sqrt[7]], 4]
+Out[5]= Root[16 - 20 #1^2 + #1^4 &, 4]
+
+In[6]:= RootApproximant /@ {N[Sqrt[2] + Sqrt[3] + Sqrt[7]], N[Sqrt[2] + Sqrt[3] + Sqrt[7], 30]}
+Out[6]= {Root[-596 - 369 #1 + 4 #1^2 - 4 #1^3 + 3 #1^4 &, 2],
+         Root[400 - 1728 #1^2 + 536 #1^4 - 48 #1^6 + #1^8 &, 8]}
+```
+
 ## AlgebraicNumber
 
 Represents an element of a rational extension field in the power basis of a
