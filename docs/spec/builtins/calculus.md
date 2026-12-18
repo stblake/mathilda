@@ -8759,6 +8759,46 @@ contexts). The mechanism is a registry of lazily loaded contexts and their loade
 - A public name merely mentioned before the load (a bare `Trager`Hnf`) still gets its
   alias. Only names that already have definitions or attributes are skipped.
 
+### Scoped internal state and the good-prime log (v0.7315)
+
+Some library calls depend on internal state that `TragerIntegrate` sets for the run of an
+integration. Three scoping constructs set it from the public context, so a session never
+needs a `Trager`Private`` name. Each undoes its change on every exit: a normal return,
+`Abort`, `Throw` and a `TimeConstrained` timeout.
+
+- `Trager`WithTragerOptions[{"name" -> value, ...}, expr]` (HoldRest) evaluates `expr`
+  with the internal settings read by `Trager`TragerOption` changed, for example
+  `"LogDerivativeScreen"`, `"CurveOwnLogand"` and `"ModularPrincipalTest"`.
+  `Trager`TragerOptionNames[]` lists the valid names. An unknown name raises
+  `WithTragerOptions::unknown`, a malformed list raises `WithTragerOptions::spec`, and
+  in both cases the result is `$Failed` with `expr` not evaluated.
+- `Trager`WithConstants[{c1, ...}, expr]` (HoldRest) declares algebraic constants other
+  than `I`, such as `Sqrt[2]` or `2^(1/3)`, as the constant field Q(c1, ...). Inside
+  `expr`, factorisations are over that field, residue fields contain it, and reduction
+  modulo p uses a degree-1 prime of it. Example:
+  `Trager`TuitmanKLPolynomial[g, y, z, 17, 3]` over Q(Sqrt[2]).
+- `Trager`WithParameters[{a, ...}, expr]` (HoldRest) declares symbols as transcendental
+  constants (`D a = 0`), so the constant field is Q(a, ...). Example:
+  `Trager`ResidueMinimalPolynomial[...]`.
+
+`Trager`$GoodPrimeLog` records the general engine's search for good primes (the torsion
+of the residue divisors by reduction modulo primes):
+- The default is `None`, which records nothing and costs nothing.
+- Set it to `{}`, and every prime the search tries appends `{p, reason}`. The reason is
+  `"good"` for a good prime. Otherwise it is why the prime was rejected: `"bound"`,
+  `"constant"`, `"residue"`, `"B"`, `"frame"`, `"genus"`, `"split"`, `"degrees"` or
+  `"range"`.
+- `Trager`$GoodPrimeRecord` is then the residue-divisor record of the last prime tried.
+  Its curve record `B` carries its own variables, `B["x"]` and `B["y"]`.
+
+```
+In[1]:= Trager`$GoodPrimeLog = {};
+        Trager`TragerIntegrateCurve[1/((x - 3) y), {y^2 - x^3 - 1, y}, x];
+        Trager`$GoodPrimeLog
+Out[1]= {{3, "genus"}, {5, "residue"}, {7, "B"}, {11, "residue"}, {13, "residue"},
+         {17, "residue"}, {19, "good"}, {23, "residue"}, {29, "good"}}
+```
+
 ## Integrate`SigmaDecomposition — Cherry 1986 Theorem 4.4
 
 `Integrate`SigmaDecomposition[Phi, {f1, ..., fm}, x]` gives the degree-1

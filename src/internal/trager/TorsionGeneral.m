@@ -495,6 +495,15 @@ generalOrderModPGiven[md_Association, c_List, op_Integer, p_Integer] := Module[
 
 generalModPWhy::usage = "generalModPWhy is the reason of the last None returned by generalModPData: \"bound\" (p <= n), \"constant\" or \"residue\" (a density condition), \"B\" (a finite condition), \"frame\", \"genus\", \"split\", \"degrees\" (derived conditions) or \"range\" (no class number in range under the former-scope options).";
 generalModPWhy = None;
+generalModPDataLogged::usage = "generalModPDataLogged[ctx, p] is generalModPData[ctx, p], the call of the good-prime search. While Trager`$GoodPrimeLog is a list (it is None by default: then nothing else is done) the outermost call appends {p, reason} to it -- reason generalModPWhy at a None, \"good\" otherwise -- and sets Trager`$GoodPrimeRecord to ctx.";
+generalModPDataLogged[ctx_Association, p_Integer] :=
+  If[ListQ[Trager`$GoodPrimeLog] && !TrueQ[generalPrimeLogBusy],
+    Block[{generalPrimeLogBusy = True},
+      With[{r = generalModPData[ctx, p]},
+        Trager`$GoodPrimeRecord = ctx;
+        AppendTo[Trager`$GoodPrimeLog, {p, If[r === None, generalModPWhy, "good"]}];
+        r]],
+    generalModPData[ctx, p]];
 gmNone::usage = "gmNone[why] records why in generalModPWhy and is None (generalModPData's failure value).";
 gmNone[why_String] := (generalModPWhy = why; None);
 
@@ -604,7 +613,7 @@ generalGoodPrimesScan[ctx_Association, k_Integer, p0_Integer] := Module[
        counts toward the bound (the same primes, the same cost) *)
     If[!full, ung++; stop = "restricted"];
     generalModPWhy = None;
-    md = generalModPData[ctx, p];
+    md = generalModPDataLogged[ctx, p];
     If[md === None,
       why = generalModPWhy;
       Which[

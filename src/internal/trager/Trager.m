@@ -88,6 +88,27 @@ TragerOutsideClass[] := If[AssociationQ[$LastOutcome], $LastOutcome["Outside"], 
 
 GenericConditions::usage = "GenericConditions[f, F, x] is the list {c_1, ..., c_m} of polynomials in the parameters of f (the symbols other than x) such that F is an antiderivative of f at every parameter value where no c_i vanishes, F being one at the generic value: the poles of F's coefficients, the zeros of its radical of a parameter, and the parameter values where an atom of f or F (a radicand, a denominator, a logarithm's argument, a RootSum polynomial and the atoms of its summand) vanishes identically in x or changes its roots (Theorem C, src/internal/trager/Conditions.m). {} without parameters; None outside the scope of the theorem (a nested radical, more than one radical of the parameters): the generic convention stands.";
 
+(* -------------------------------------------------------------------------- *)
+(* Scoped settings and the good-prime log: the public way to run a library    *)
+(* function under a changed internal setting, constant field or parameter     *)
+(* list, and to watch the general engine's search for good primes, without   *)
+(* naming a Trager`Private` symbol.  Defined after the library is loaded      *)
+(* (below), each undone on every exit: normal, Abort, Throw, TimeConstrained. *)
+(* -------------------------------------------------------------------------- *)
+(* a reload (LoadModule again) redefines them *)
+Unprotect[WithTragerOptions, WithConstants, WithParameters];
+WithTragerOptions::usage = "WithTragerOptions[{\"name\" -> value, ...}, expr] evaluates expr with the internal settings TragerOption[\"name\"] set to the given values, and restores every setting on exit -- also when expr is left by Abort, Throw or a TimeConstrained timeout. The names are those TragerOption reads (\"LogDerivativeScreen\", \"CurveOwnLogand\", \"ModularPrincipalTest\", ...; Trager`TragerOptionNames[] lists them); an unknown name is a WithTragerOptions::unknown message and the result $Failed, expr unevaluated.";
+WithTragerOptions::unknown = "`1` is not an internal setting of the Trager package (TragerOption).";
+WithTragerOptions::spec = "`1` is not a list of rules \"name\" -> value.";
+WithConstants::usage = "WithConstants[{c1, ...}, expr] evaluates expr with the algebraic constants c1, ... -- radicals of rational numbers such as Sqrt[2], 2^(1/3), other than I -- declared as the constant field Q(c1, ...) of the library functions, as TragerIntegrate declares the constants of an integrand while it integrates it: factorisations are over the field they generate, residue fields contain them, and reduction modulo p goes through one prime of degree 1 of that field (GfConstRoot) -- as TuitmanKLPolynomial, TragerFactorList, GfMod, ... read them. The declaration is undone on exit. WithConstants[{}, expr] is the default, the field Q.";
+WithConstants::spec = "`1` is not a list of algebraic constants.";
+WithParameters::usage = "WithParameters[{a, ...}, expr] evaluates expr with the symbols a, ... declared as the symbolic parameters of the library functions -- transcendental constants (D a = 0), so that the constant field is Q(a, ...) -- as TragerIntegrate declares the parameters of an integrand while it integrates it (ResidueMinimalPolynomial, the integral bases over Q(params), ...). The declaration is undone on exit. WithParameters[{}, expr] is the default, no parameters.";
+WithParameters::spec = "`1` is not a list of symbols.";
+$GoodPrimeLog::usage = "Trager`$GoodPrimeLog records the search for good primes of the general-curve engine (the torsion of the residue divisors by reduction modulo primes, Theorem S). None (the default): no record, no cost. Set it to {} and every prime the search tries appends {p, reason}: reason is \"good\" when p is a good prime, otherwise why it is not -- \"bound\" (p <= n), \"constant\" or \"residue\" (a density condition), \"B\" (a finite condition), \"frame\", \"genus\", \"split\", \"degrees\" (derived conditions) or \"range\". Trager`$GoodPrimeRecord is then the residue-divisor record of the last prime tried.";
+If[!ValueQ[$GoodPrimeLog], $GoodPrimeLog = None];
+$GoodPrimeRecord::usage = "Trager`$GoodPrimeRecord is the residue-divisor record (an Association: \"B\" the curve record with B[\"x\"], B[\"y\"] its variables, \"R\" the residue polynomial in \"Z\", \"roots\", \"degs\", \"coeffs\", ...) that the general engine's good-prime search reduced last while Trager`$GoodPrimeLog was a list; None otherwise.";
+If[!ValueQ[$GoodPrimeRecord], $GoodPrimeRecord = None];
+
 Begin["`Private`"];
 
 (* Siblings are read INTO this private context, so their short function names *)
@@ -155,6 +176,40 @@ tragerEIQVerdict[f_, x_Symbol] := Module[{r = Quiet[Integrate`Trager[f, x]]},
       None]];
 Trager`ElementaryIntegralQ[f_, x_Symbol] := With[{v = tragerEIQVerdict[f, x]}, v /; BooleanQ[v]];
 Protect[Trager`ElementaryIntegralQ];
+
+(* -------------------------------------------------------------------------- *)
+(* The scoping constructs (usages above).  Internal`InheritedBlock keeps the  *)
+(* other settings of tragerOption and undoes the changed ones on every exit;  *)
+(* Block does the same for the two dynamic variables.  Every name in full.    *)
+(* -------------------------------------------------------------------------- *)
+tragerOptionNames::usage = "tragerOptionNames[] is the list of the names of the internal settings (the keys of tragerOption's definitions), as WithTragerOptions accepts them.";
+tragerOptionNames[] := Cases[DownValues[Trager`Private`tragerOption],
+  (_[Trager`Private`tragerOption[s_String]] :> _) :> s];
+
+SetAttributes[Trager`WithTragerOptions, HoldRest];
+Trager`WithTragerOptions[opts_, expr_] := Module[{o = opts, known, bad},
+  If[!MatchQ[o, {(_String -> _) ...}],
+    Message[Trager`WithTragerOptions::spec, o]; Return[$Failed, Module]];
+  known = Trager`Private`tragerOptionNames[];
+  bad = Select[o[[All, 1]], !MemberQ[known, #] &];
+  If[bad =!= {}, Message[Trager`WithTragerOptions::unknown, First[bad]]; Return[$Failed, Module]];
+  Internal`InheritedBlock[{Trager`Private`tragerOption},
+    Scan[(Trager`Private`tragerOption[#[[1]]] = #[[2]]) &, o];
+    expr]];
+
+SetAttributes[Trager`WithConstants, HoldRest];
+Trager`WithConstants[cs_, expr_] := With[{c = cs},
+  If[!ListQ[c] || !AllTrue[c, NumericQ],
+    Message[Trager`WithConstants::spec, c]; $Failed,
+    Block[{Trager`Private`tragerAlgConstants = c}, expr]]];
+
+SetAttributes[Trager`WithParameters, HoldRest];
+Trager`WithParameters[ps_, expr_] := With[{a = ps},
+  If[!MatchQ[a, {___Symbol}],
+    Message[Trager`WithParameters::spec, a]; $Failed,
+    Block[{Trager`Private`tragerParams = a}, expr]]];
+
+Protect[Trager`WithTragerOptions, Trager`WithConstants, Trager`WithParameters];
 
 
 (* the whole library in the public context (Trager`Private`tragerExportLibrary, Common.m) *)
