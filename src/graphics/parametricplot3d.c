@@ -30,6 +30,7 @@
 #include "symtab.h"
 #include "sym_names.h"
 #include "message.h"
+#include "checked_alloc.h"   /* mth_alloc2_ok: the PlotPoints grid */
 #include <stdlib.h>
 #include <math.h>
 
@@ -297,7 +298,8 @@ static ParamPt3D* param3d_sample(Param3DEvalCtx* ctx,
 /* ---- Option parsing ---- */
 
 typedef struct {
-    long  plot_points;
+    long  plot_points;       /* samples in the first variable (curves: the seed grid) */
+    long  plot_points2;      /* samples in the second variable (surfaces only) */
     int   max_recursion;
     long  max_plot_points;
     bool  mesh;
@@ -315,6 +317,7 @@ static bool split_options_param3d(Expr* res, size_t opts_start, long default_plo
                                     Expr*** pass_out, size_t* pass_count_out,
                                     Expr** single_color_out) {
     sopts->plot_points            = default_plot_points;
+    sopts->plot_points2           = default_plot_points;
     sopts->max_recursion          = 6;
     sopts->max_plot_points        = -1;
     sopts->mesh                   = false;
@@ -345,9 +348,12 @@ static bool split_options_param3d(Expr* res, size_t opts_start, long default_plo
         const char* name = (lhs->type == EXPR_SYMBOL) ? lhs->data.symbol.name : NULL;
 
         if (name == SYM_PlotPoints) {
-            long v;
-            if (!parse_long_value(rhs, &v) || v < 2) P3D_FAIL();
-            sopts->plot_points = v;
+            /* n, Automatic, or {n1, n2}: n1 samples in the first parameter and
+             * n2 in the second (issue #193).  A curve has one parameter and
+             * reads n1. */
+            long v1, v2;
+            if (!parse_plot_points_pair(rhs, &v1, &v2)) P3D_FAIL();
+            if (v1 > 0) { sopts->plot_points = v1; sopts->plot_points2 = v2; }
         } else if (name == SYM_MaxRecursion) {
             long v;
             if (!parse_long_value(rhs, &v) || v < 0) P3D_FAIL();
@@ -535,10 +541,12 @@ static Expr** build_param3d_surface(Expr* body, Expr* var1, Expr* var2,
                                      Expr* color,
                                      size_t* out_count) {
     *out_count = 0;
-    long n = sopts->plot_points;
-    if (n < 2) return NULL;
+    /* n1 samples in the first parameter (rows i), n2 in the second (columns j);
+     * grid[i * n2 + j]. */
+    long n1 = sopts->plot_points, n2 = sopts->plot_points2;
+    if (n1 < 2 || n2 < 2) return NULL;
 
-    size_t ntotal = (size_t)(n * n);
+    size_t ntotal = (size_t)n1 * (size_t)n2;
     GridPt3DParam* grid = malloc(sizeof(GridPt3DParam) * ntotal);
 
     Param3DEvalCtx ctx = { .var1 = var1, .var2 = var2, .body = body,
@@ -550,14 +558,14 @@ static Expr** build_param3d_surface(Expr* body, Expr* var1, Expr* var2,
     double ylo = 1e300, yhi = -1e300;
     double zlo = 1e300, zhi = -1e300;
 
-    for (long i = 0; i < n; i++) {
-        double t = (n > 1) ? t1min + (t1max - t1min) * (double)i / (double)(n-1) : t1min;
-        if (i == n-1) t = t1max;
-        for (long j = 0; j < n; j++) {
-            double u = (n > 1) ? t2min + (t2max - t2min) * (double)j / (double)(n-1) : t2min;
-            if (j == n-1) u = t2max;
+    for (long i = 0; i < n1; i++) {
+        double t = t1min + (t1max - t1min) * (double)i / (double)(n1-1);
+        if (i == n1-1) t = t1max;
+        for (long j = 0; j < n2; j++) {
+            double u = t2min + (t2max - t2min) * (double)j / (double)(n2-1);
+            if (j == n2-1) u = t2max;
             double v[2] = { t, u };
-            GridPt3DParam* p = &grid[i * n + j];
+            GridPt3DParam* p = &grid[i * n2 + j];
             p->valid = param3d_eval_at(&ctx, v, 2, &p->x, &p->y, &p->z);
             if (p->valid) {
                 if (p->x < xlo) xlo = p->x;
@@ -572,9 +580,9 @@ static Expr** build_param3d_surface(Expr* body, Expr* var1, Expr* var2,
     param3d_ctx_free(&ctx);
 
     /* Worst-case capacity: 2 per cell (color+polygon) + mesh lines. */
-    long ncells = (n-1) * (n-1);
-    long nmesh  = sopts->mesh ? 2 * (n-1) * n : 0;
-    Expr** prims = malloc(sizeof(Expr*) * (size_t)(2 * ncells + nmesh + 4));
+    size_t ncells = (size_t)(n1-1) * (size_t)(n2-1);
+    size_t nmesh  = sopts->mesh ? (size_t)(n1-1) * (size_t)n2 + (size_t)n1 * (size_t)(n2-1) : 0;
+    Expr** prims = malloc(sizeof(Expr*) * (2 * ncells + nmesh + 4));
     size_t pc = 0;
 
     /* Color directive up front (solid by default; pass PlotStyle -> {color, Opacity[a]}
@@ -583,12 +591,12 @@ static Expr** build_param3d_surface(Expr* body, Expr* var1, Expr* var2,
         prims[pc++] = expr_copy(color);
 
     /* Polygon quads. */
-    for (long i = 0; i < n-1; i++) {
-        for (long j = 0; j < n-1; j++) {
-            GridPt3DParam* p00 = &grid[i * n + j];
-            GridPt3DParam* p10 = &grid[(i+1) * n + j];
-            GridPt3DParam* p11 = &grid[(i+1) * n + (j+1)];
-            GridPt3DParam* p01 = &grid[i * n + (j+1)];
+    for (long i = 0; i < n1-1; i++) {
+        for (long j = 0; j < n2-1; j++) {
+            GridPt3DParam* p00 = &grid[i * n2 + j];
+            GridPt3DParam* p10 = &grid[(i+1) * n2 + j];
+            GridPt3DParam* p11 = &grid[(i+1) * n2 + (j+1)];
+            GridPt3DParam* p01 = &grid[i * n2 + (j+1)];
 
             if (!p00->valid || !p10->valid || !p11->valid || !p01->valid) continue;
 
@@ -618,19 +626,19 @@ static Expr** build_param3d_surface(Expr* body, Expr* var1, Expr* var2,
      * neighbour-validity filter; the surface is parametric, not over a
      * Cartesian domain, so all cells are equally "interior"). */
     if (sopts->mesh) {
-        for (long i = 0; i < n-1; i++) {
-            for (long j = 0; j < n; j++) {
-                GridPt3DParam* pa = &grid[i * n + j];
-                GridPt3DParam* pb = &grid[(i+1) * n + j];
+        for (long i = 0; i < n1-1; i++) {
+            for (long j = 0; j < n2; j++) {
+                GridPt3DParam* pa = &grid[i * n2 + j];
+                GridPt3DParam* pb = &grid[(i+1) * n2 + j];
                 if (pa->valid && pb->valid)
                     prims[pc++] = line3d_two_pts(pa->x, pa->y, pa->z,
                                                   pb->x, pb->y, pb->z);
             }
         }
-        for (long i = 0; i < n; i++) {
-            for (long j = 0; j < n-1; j++) {
-                GridPt3DParam* pa = &grid[i * n + j];
-                GridPt3DParam* pb = &grid[i * n + (j+1)];
+        for (long i = 0; i < n1; i++) {
+            for (long j = 0; j < n2-1; j++) {
+                GridPt3DParam* pa = &grid[i * n2 + j];
+                GridPt3DParam* pb = &grid[i * n2 + (j+1)];
                 if (pa->valid && pb->valid)
                     prims[pc++] = line3d_two_pts(pa->x, pa->y, pa->z,
                                                   pb->x, pb->y, pb->z);
@@ -756,6 +764,13 @@ Expr* builtin_parametricplot3d(Expr* res) {
         Expr* color = NULL;
         if (!split_options_param3d(res, 3, 25, &sopts, &pass, &npass, &color)) {
             expr_free(legends); return NULL;
+        }
+        /* The n1 x n2 grid is sized by the user's PlotPoints: refuse one that
+         * cannot be allocated (General::nomem) rather than dereference NULL. */
+        if (!mth_alloc2_ok(sopts.plot_points, sopts.plot_points2, sizeof(GridPt3DParam))) {
+            for (size_t k = 0; k < npass; k++) expr_free(pass[k]);
+            free(pass); expr_free(color); expr_free(legends);
+            return mth_nomem_abort();
         }
 
         IterShadow old1 = iter_spec_shadow(var1);

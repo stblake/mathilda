@@ -29,6 +29,7 @@
 #include "sym_names.h"
 #include "common.h"
 #include "message.h"
+#include "checked_alloc.h"   /* mth_alloc2_ok: the PlotPoints grid */
 #include <stdlib.h>
 #include <math.h>
 
@@ -303,7 +304,8 @@ static ParamPt* param_sample(ParamEvalCtx* ctx,
 /* ---- Option parsing ---- */
 
 typedef struct {
-    long  plot_points;
+    long  plot_points;      /* samples in the first variable (curves: the seed grid) */
+    long  plot_points2;     /* samples in the second variable (regions only) */
     int   max_recursion;
     long  max_plot_points;
     bool  mesh;
@@ -323,6 +325,7 @@ static bool split_options_param(Expr* res, size_t opts_start, long default_plot_
                                   Expr*** pass_out, size_t* pass_count_out,
                                   Expr** single_color_out) {
     sopts->plot_points            = default_plot_points;
+    sopts->plot_points2           = default_plot_points;
     sopts->max_recursion          = 6;
     sopts->max_plot_points        = -1;
     sopts->mesh                   = false;
@@ -359,9 +362,12 @@ static bool split_options_param(Expr* res, size_t opts_start, long default_plot_
         const char* name = (lhs->type == EXPR_SYMBOL) ? lhs->data.symbol.name : NULL;
 
         if (name == SYM_PlotPoints) {
-            long v;
-            if (!parse_long_value(rhs, &v) || v < 2) PFAIL();
-            sopts->plot_points = v;
+            /* n, Automatic, or {n1, n2}: n1 samples in the first parameter and
+             * n2 in the second (issue #193).  A curve has one parameter and
+             * reads n1. */
+            long v1, v2;
+            if (!parse_plot_points_pair(rhs, &v1, &v2)) PFAIL();
+            if (v1 > 0) { sopts->plot_points = v1; sopts->plot_points2 = v2; }
         } else if (name == SYM_MaxRecursion) {
             long v;
             if (!parse_long_value(rhs, &v) || v < 0) PFAIL();
@@ -605,33 +611,35 @@ static Expr** build_param_region(Expr* body, Expr* var1, Expr* var2,
                                    Expr* color,
                                    size_t* out_count) {
     *out_count = 0;
-    long n = sopts->plot_points;
-    if (n < 2) return NULL;
+    /* n1 samples in the first parameter (rows i), n2 in the second (columns j);
+     * grid[i * n2 + j]. */
+    long n1 = sopts->plot_points, n2 = sopts->plot_points2;
+    if (n1 < 2 || n2 < 2) return NULL;
 
-    size_t ntotal = (size_t)(n * n);
+    size_t ntotal = (size_t)n1 * (size_t)n2;
     GridPt2D* grid = malloc(sizeof(GridPt2D) * ntotal);
 
     ParamEvalCtx ctx = { .var1 = var1, .var2 = var2, .body = body,
                           .region_function = sopts->region_function };
     param_ctx_compile(&ctx);
 
-    for (long i = 0; i < n; i++) {
-        double t = (n > 1) ? t1min + (t1max - t1min) * (double)i / (double)(n-1) : t1min;
-        if (i == n-1) t = t1max;
-        for (long j = 0; j < n; j++) {
-            double r = (n > 1) ? t2min + (t2max - t2min) * (double)j / (double)(n-1) : t2min;
-            if (j == n-1) r = t2max;
+    for (long i = 0; i < n1; i++) {
+        double t = t1min + (t1max - t1min) * (double)i / (double)(n1-1);
+        if (i == n1-1) t = t1max;
+        for (long j = 0; j < n2; j++) {
+            double r = t2min + (t2max - t2min) * (double)j / (double)(n2-1);
+            if (j == n2-1) r = t2max;
             double v[2] = { t, r };
-            GridPt2D* p = &grid[i * n + j];
+            GridPt2D* p = &grid[i * n2 + j];
             p->valid = param_eval_at(&ctx, v, 2, &p->x, &p->y);
         }
     }
     param_ctx_free(&ctx);
 
     /* Worst-case allocation: one Polygon per cell + color + opacity + mesh. */
-    long ncells = (n-1) * (n-1);
-    long nmesh  = sopts->mesh ? 2 * (n-1) * n : 0;
-    Expr** prims = malloc(sizeof(Expr*) * (size_t)(ncells + nmesh + 4));
+    size_t ncells = (size_t)(n1-1) * (size_t)(n2-1);
+    size_t nmesh  = sopts->mesh ? (size_t)(n1-1) * (size_t)n2 + (size_t)n1 * (size_t)(n2-1) : 0;
+    Expr** prims = malloc(sizeof(Expr*) * (ncells + nmesh + 4));
     size_t pc = 0;
 
     /* Color directive up front (solid by default; pass PlotStyle -> {color, Opacity[a]}
@@ -640,19 +648,19 @@ static Expr** build_param_region(Expr* body, Expr* var1, Expr* var2,
         prims[pc++] = expr_copy(color);
 
     /* Polygon quads. */
-    for (long i = 0; i < n-1; i++) {
-        for (long j = 0; j < n-1; j++) {
-            GridPt2D* p00 = &grid[i * n + j];
-            GridPt2D* p10 = &grid[(i+1) * n + j];
-            GridPt2D* p11 = &grid[(i+1) * n + (j+1)];
-            GridPt2D* p01 = &grid[i * n + (j+1)];
+    for (long i = 0; i < n1-1; i++) {
+        for (long j = 0; j < n2-1; j++) {
+            GridPt2D* p00 = &grid[i * n2 + j];
+            GridPt2D* p10 = &grid[(i+1) * n2 + j];
+            GridPt2D* p11 = &grid[(i+1) * n2 + (j+1)];
+            GridPt2D* p01 = &grid[i * n2 + (j+1)];
 
             if (!p00->valid || !p10->valid || !p11->valid || !p01->valid) continue;
 
             if (sopts->color_function) {
                 /* Color by (t_mid, r_mid) passed as (x_scaled, y_scaled). */
-                double tmid = t1min + (t1max - t1min) * (i + 0.5) / (double)(n-1);
-                double rmid = t2min + (t2max - t2min) * (j + 0.5) / (double)(n-1);
+                double tmid = t1min + (t1max - t1min) * (i + 0.5) / (double)(n1-1);
+                double rmid = t2min + (t2max - t2min) * (j + 0.5) / (double)(n2-1);
                 prims[pc++] = eval_color_function(sopts->color_function,
                                                    tmid, rmid,
                                                    t1min, t1max,
@@ -673,17 +681,17 @@ static Expr** build_param_region(Expr* body, Expr* var1, Expr* var2,
 
     /* Optional mesh: draw interior grid edges as Line[]. */
     if (sopts->mesh) {
-        for (long i = 0; i < n-1; i++) {
-            for (long j = 0; j < n; j++) {
-                GridPt2D* pa = &grid[i * n + j];
-                GridPt2D* pb = &grid[(i+1) * n + j];
+        for (long i = 0; i < n1-1; i++) {
+            for (long j = 0; j < n2; j++) {
+                GridPt2D* pa = &grid[i * n2 + j];
+                GridPt2D* pb = &grid[(i+1) * n2 + j];
                 if (pa->valid && pb->valid) prims[pc++] = grid_line_2d(pa, pb);
             }
         }
-        for (long i = 0; i < n; i++) {
-            for (long j = 0; j < n-1; j++) {
-                GridPt2D* pa = &grid[i * n + j];
-                GridPt2D* pb = &grid[i * n + (j+1)];
+        for (long i = 0; i < n1; i++) {
+            for (long j = 0; j < n2-1; j++) {
+                GridPt2D* pa = &grid[i * n2 + j];
+                GridPt2D* pb = &grid[i * n2 + (j+1)];
                 if (pa->valid && pb->valid) prims[pc++] = grid_line_2d(pa, pb);
             }
         }
@@ -843,6 +851,13 @@ Expr* builtin_parametricplot(Expr* res) {
         Expr* color = NULL;
         if (!split_options_param(res, 3, 75, &sopts, &pass, &npass, &color)) {
             expr_free(legends); return NULL;
+        }
+        /* The n1 x n2 grid is sized by the user's PlotPoints: refuse one that
+         * cannot be allocated (General::nomem) rather than dereference NULL. */
+        if (!mth_alloc2_ok(sopts.plot_points, sopts.plot_points2, sizeof(GridPt2D))) {
+            for (size_t k = 0; k < npass; k++) expr_free(pass[k]);
+            free(pass); expr_free(color); expr_free(legends);
+            return mth_nomem_abort();
         }
 
         IterShadow old1 = iter_spec_shadow(var1);

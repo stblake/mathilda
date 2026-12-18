@@ -1072,6 +1072,9 @@ Samples and displays a parametric planar curve or filled region.
   valid grid cell.  Produces `Graphics[{Polygon[...], ...}, opts]`.  `Mesh ->
   All` overlays the grid lines.  The fill is **solid** by default; use
   `PlotStyle -> {color, Opacity[a]}` to get a transparent region.
+- `PlotPoints -> {n1, n2}` samples `n1` points in `t` and `n2` in `r`
+  (`(n1-1)(n2-1)` quads); `PlotPoints -> n` is `{n, n}` and `Automatic` keeps
+  the default 75.  A grid too large to allocate emits `General::nomem`.
 
 `HoldAll`, `Protected`. Options: see **Feature summary** above. The default `AspectRatio` is `Automatic`, so one unit along x is as long as one unit along y (an ellipse stays an ellipse); an explicit `AspectRatio` is honoured.
 
@@ -1183,6 +1186,10 @@ a `Graphics3D[...]` object rendered in an orbit-camera window.
   `PlotPoints × PlotPoints` grid of `(t, u)` pairs, maps each to `{x, y, z}`
   via `body`, and emits filled `Polygon[{p00,p10,p11,p01}]` quads for each
   valid grid cell. Produces `Graphics3D[{Polygon[...], ...}, opts]`.
+- `PlotPoints -> {n1, n2}` samples `n1` points in `t` and `n2` in `u`
+  (`(n1-1)(n2-1)` quads; `PlotPoints -> {2, 2}` draws one flat, unmeshed
+  quad); `PlotPoints -> n` is `{n, n}` and `Automatic` keeps the default 25
+  (issue #193).  A grid too large to allocate emits `General::nomem`.
 
 `HoldAll`, `Protected`. Options: see **Feature summary** above. `ColorFunction` receives scaled spatial `{xs,ys,zs}` coordinates (not parameter values). `RegionFunction` is tried as `f[x,y,z]` first, then `f[x,y]`. Interactive controls same as `Plot3D`.
 

@@ -708,6 +708,38 @@ void test_parametricplot_display_options_passthrough(void) {
 
 /* ---- runner ---- */
 
+/* ---- PlotPoints -> {n1, n2} on the 2-iterator forms (issue #193) ---- */
+
+/* Evaluates src and returns its value as an integer (-1 if it is not one). */
+static long long eval_int(const char* src) {
+    Expr* e = evaluate(parse_expression(src));
+    long long v = (e && e->type == EXPR_INTEGER) ? (long long)e->data.integer : -1;
+    expr_free(e);
+    return v;
+}
+
+/* A per-parameter list samples n1 points in the first parameter and n2 in the
+ * second: (n1-1)(n2-1) quads, and the list form no longer stays unevaluated. */
+void test_parametricplot3d_plotpoints_pair(void) {
+    ASSERT(eval_int("Length[Cases[ParametricPlot3D[{x, y, x + y}, {x, -1, 1}, {y, -1, 1},"
+                    " PlotPoints -> {2, 2}], _Polygon, Infinity]]") == 1);
+    ASSERT(eval_int("Length[Cases[ParametricPlot3D[{x, y, x + y}, {x, -1, 1}, {y, -1, 1},"
+                    " PlotPoints -> {15, 15}], _Polygon, Infinity]]") == 196);
+    ASSERT(eval_int("Length[Cases[ParametricPlot3D[{x, y, x + y}, {x, -1, 1}, {y, -1, 1},"
+                    " PlotPoints -> {3, 5}], _Polygon, Infinity]]") == 8);
+    /* the first count runs along the first parameter: 2 x 3 splits y at 0 */
+    ASSERT(eval_int("Count[Cases[ParametricPlot3D[{x, y, x + y}, {x, -1, 1}, {y, -1, 1},"
+                    " PlotPoints -> {2, 3}], _Polygon, Infinity][[All, 1, All, 2]],"
+                    " {-1., -1., 0., 0.} | {0., 0., 1., 1.}]") == 2);
+    /* mesh lines on a 4 x 6 grid: 3*6 + 4*5 */
+    ASSERT(eval_int("Length[Cases[ParametricPlot3D[{x, y, x + y}, {x, -1, 1}, {y, -1, 1},"
+                    " PlotPoints -> {4, 6}, Mesh -> All], _Line, Infinity]]") == 38);
+    ASSERT(eval_int("Length[Cases[ParametricPlot3D[{x, y, x + y}, {x, -1, 1}, {y, -1, 1},"
+                    " PlotPoints -> Automatic], _Polygon, Infinity]]") == 576);
+    ASSERT(eval_int("Length[Cases[ParametricPlot[{x, y}, {x, 0, 1}, {y, 0, 2},"
+                    " PlotPoints -> {2, 5}], _Polygon, Infinity]]") == 4);
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -749,6 +781,7 @@ int main(void) {
     TEST(test_parametricplot_plotlegends_multicurve);
     TEST(test_parametricplot_plotlegends_explicit_labels);
     TEST(test_parametricplot_display_options_passthrough);
+    TEST(test_parametricplot3d_plotpoints_pair);
 
     printf("All ParametricPlot tests passed.\n");
     symtab_clear();
