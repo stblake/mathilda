@@ -1048,7 +1048,7 @@ definitions. They are still `System`` symbols, so a package that mentions one
 refers to the `System`` symbol rather than creating a private copy in its own
 context. They stay inert: `RowBox[{"a"}]` evaluates to itself.
 
-`Bold`, `Italic`, `Darker`, `FontSlant`, `BaseStyle`, `ButtonBox`, `ButtonData`,
+`Bold`, `Italic`, `FontSlant`, `BaseStyle`, `ButtonBox`, `ButtonData`,
 `ButtonNote`, `ButtonFunction`, `URL`, `Evaluator`, `$FrontEndSession`,
 `CurrentValue`, `CommonDefaultFormatTypes`, `FrontEndObject`, `CreateDialog`,
 `ChoiceDialog`, `TextCell`, `DefaultButton`, `Modal`, `WindowTitle`,

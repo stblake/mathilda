@@ -2526,7 +2526,7 @@ void sym_names_init(void) {
      * would also break any comparison against the System` name). */
     {
         static const char* const inert_system[] = {
-            "Bold", "Italic", "Darker", "FontSlant", "BaseStyle",
+            "Bold", "Italic", "FontSlant", "BaseStyle",
             "ButtonBox", "ButtonData", "ButtonNote", "ButtonFunction", "URL", "Evaluator",
             "$FrontEndSession", "CurrentValue", "CommonDefaultFormatTypes", "FrontEndObject",
             "CreateDialog", "ChoiceDialog", "TextCell", "DefaultButton", "Modal", "WindowTitle",

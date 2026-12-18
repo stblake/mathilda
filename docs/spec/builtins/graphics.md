@@ -105,6 +105,7 @@ color directives) with 3-coordinate `{x,y,z}` points instead of 2-coordinate
 | `PointSize[d]` / `AbsolutePointSize[d]` | Point diameter: fraction of the plot width / points |
 | `Dashing[{r1, r2, ...}]` / `AbsoluteDashing[...]` / `Dashed` / `Dotted` / `DotDashed` | Dashed lines |
 | `Directive[g1, g2, ...]` | Several directives as one (e.g. a `PlotStyle`) |
+| `Lighter[c]` / `Lighter[c, f]` / `Darker[c]` / `Darker[c, f]` | `c` blended a fraction `f` (default `1/3`) towards White / Black |
 | 24 named constants | `Red`, `Blue`, `Green`, `Black`, `White`, `Gray`, `Orange`, `Purple`, … |
 
 ### ColorFunction ramps (built-in named strings)
@@ -337,6 +338,44 @@ draws the blue curve at the red one's thickness.
 ```mathematica
 In[1]:= Directive[Red, Dashed]
 Out[1]= Directive[RGBColor[1, 0, 0], Dashing[{Small, Small}]]
+```
+
+## Lighter / Darker
+`Lighter[c, f]` is the colour `c` blended a fraction `f` (`0 <= f <= 1`) of the
+way towards White; `Darker[c, f]` towards Black. `Lighter[c]` and `Darker[c]`
+take `f = 1/3`. Attributes: `Protected`.
+
+The blend is done in the colour's own space, with White/Black written in that
+space, so the result keeps the input's head; every component `x` becomes
+`x + f (t - x)`:
+
+| Colour | White target | Black target |
+|---|---|---|
+| `RGBColor[r, g, b]` | `(1, 1, 1)` | `(0, 0, 0)` |
+| `GrayLevel[g]` | `1` | `0` |
+| `CMYKColor[c, m, y, k]` | `(0, 0, 0, 0)` | `(0, 0, 0, 1)` |
+| `Hue[h, s, b]` (`Hue[h]` is `Hue[h, 1, 1]`) | `(h, 0, 1)`: hue kept | `(h, s, 0)`: hue and saturation kept |
+
+A trailing opacity channel (`RGBColor[r, g, b, a]`, `GrayLevel[g, a]`,
+`CMYKColor[c, m, y, k, a]`, `Hue[h, s, b, a]`) is carried through unchanged.
+Exact input gives an exact result; if `f` or any component is an inexact real,
+every component is numericalised (so an untouched `0` reads `0.`). A list of
+colours is mapped over. A symbolic colour or fraction, or `f` outside `[0, 1]`,
+leaves the call unevaluated. Since `Graphics[...]` evaluates its arguments,
+`{Darker[Red], Line[...]}` holds an `RGBColor`.
+
+```
+In[1]:= Darker[Blue]
+Out[1]= RGBColor[0, 0, 2/3]
+
+In[2]:= Darker[RGBColor[0, 0, 1], 0.5]
+Out[2]= RGBColor[0., 0., 0.5]
+
+In[3]:= Lighter[Red]
+Out[3]= RGBColor[1, 1/3, 1/3]
+
+In[4]:= Lighter[{GrayLevel[1/2], Hue[0, 1, 1/2, 1/4]}, 1/2]
+Out[4]= {GrayLevel[3/4], Hue[0, 1/2, 3/4, 1/4]}
 ```
 
 ## Tiny / Small / Medium / Large

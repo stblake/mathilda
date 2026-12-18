@@ -171,6 +171,33 @@ void test_show_keeps_each_plot_style(void) {
                    " Head[#] === $PlotLegendData &][[1, All, 2]]", "{\"a\", \"b\"}", 0);
 }
 
+/* Lighter/Darker (issue #194): blends toward White/Black in the colour's own
+ * space; exact stays exact, inexact numericalises every component. */
+void test_lighter_darker(void) {
+    assert_eval_eq("Darker[Blue]", "RGBColor[0, 0, 2/3]", 0);
+    assert_eval_eq("Darker[RGBColor[0, 0, 1], 0.5]", "RGBColor[0.0, 0.0, 0.5]", 0);
+    assert_eval_eq("Lighter[Red]", "RGBColor[1, 1/3, 1/3]", 0);
+    assert_eval_eq("Lighter[Red] === Lighter[Red, 1/3]", "True", 0);
+    assert_eval_eq("Lighter[RGBColor[0, 1/2, 1, 1/4], 1/2]", "RGBColor[1/2, 3/4, 1, 1/4]", 0);
+    assert_eval_eq("Darker[GrayLevel[3/4]]", "GrayLevel[1/2]", 0);
+    assert_eval_eq("Lighter[Black, 1/4]", "GrayLevel[1/4]", 0);
+    assert_eval_eq("Darker[GrayLevel[1, 0.5], 1/2]", "GrayLevel[0.5, 0.5]", 0);
+    assert_eval_eq("Lighter[CMYKColor[1, 0, 0, 1/2], 1/2]", "CMYKColor[1/2, 0, 0, 1/4]", 0);
+    assert_eval_eq("Darker[CMYKColor[1, 0, 0, 0], 1/2]", "CMYKColor[1/2, 0, 0, 1/2]", 0);
+    assert_eval_eq("Lighter[Hue[0, 1, 1/2, 1/4], 1/2]", "Hue[0, 1/2, 3/4, 1/4]", 0);
+    assert_eval_eq("Darker[Hue[1/3]]", "Hue[1/3, 1, 2/3]", 0);
+    assert_eval_eq("Lighter[{Red, Blue}, 0]", "{RGBColor[1, 0, 0], RGBColor[0, 0, 1]}", 0);
+    assert_eval_eq("Darker[{Red, White}, 1]", "{RGBColor[0, 0, 0], GrayLevel[0]}", 0);
+    assert_eval_eq("Graphics[{Darker[Red], Point[{0, 0}]}][[1, 1]]", "RGBColor[2/3, 0, 0]", 0);
+    /* Not a colour, symbolic or out-of-range fraction: unevaluated. */
+    assert_eval_eq("Lighter[x]", "Lighter[x]", 0);
+    assert_eval_eq("Darker[Red, t]", "Darker[RGBColor[1, 0, 0], t]", 0);
+    assert_eval_eq("Darker[Red, 2]", "Darker[RGBColor[1, 0, 0], 2]", 0);
+    assert_eval_eq("Lighter[{Red, x}]", "Lighter[{RGBColor[1, 0, 0], x}]", 0);
+    assert_eval_eq("Attributes[Lighter]", "{Protected}", 0);
+    assert_eval_eq("Attributes[Darker]", "{Protected}", 0);
+}
+
 void test_style_directive_symbols(void) {
     assert_eval_eq("Dashed", "Dashing[{Small, Small}]", 0);
     assert_eval_eq("Dotted", "Dashing[{0, Small}]", 0);
@@ -1079,6 +1106,7 @@ int main(void) {
     TEST(test_show_merges_plot_range);
     TEST(test_show_keeps_each_plot_style);
     TEST(test_style_directive_symbols);
+    TEST(test_lighter_darker);
     TEST(test_plot_style_per_curve);
     TEST(test_export_pdf_exact_coordinates);
     TEST(test_export_pdf_options_and_directives);

@@ -11,6 +11,8 @@
 #include "symtab.h"
 #include "attr.h"
 #include "sym_names.h"
+#include "eval.h"
+#include "arithmetic.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -141,6 +143,187 @@ static Expr* dashing2(const char* a, const char* b, const char* c, const char* d
     return expr_new_function(expr_new_symbol(SYM_Dashing), arg, 1);
 }
 
+/* ---------------------------------------------------------------------------
+ * Lighter / Darker (issue #194)
+ *
+ * Lighter[c, f] is c blended a fraction f of the way towards White, Darker[c, f]
+ * towards Black; the one-argument forms take f = 1/3. The blend is done in the
+ * colour's own space, with White/Black expressed in that space, so the head of
+ * the result is the head of the input:
+ *
+ *   RGBColor[r, g, b]      White (1, 1, 1)           Black (0, 0, 0)
+ *   GrayLevel[g]           White 1                   Black 0
+ *   CMYKColor[c, m, y, k]  White (0, 0, 0, 0)        Black (0, 0, 0, 1)
+ *   Hue[h, s, b]           White (h, 0, 1)           Black (h, s, 0)
+ *
+ * Every component x becomes x + f (t - x), with t the target's component.
+ * Hue is the HSB cylinder: its hue h has no white/black counterpart and is
+ * kept; Black keeps the saturation too (only brightness falls). A trailing
+ * opacity channel is carried through unchanged.
+ *
+ * The arithmetic is exact when everything is exact (Darker[Blue] is
+ * RGBColor[0, 0, 2/3]); when f or any component is an inexact real, every
+ * component of the result is numericalised, so a 0 that the blend leaves
+ * alone still reads 0. alongside its inexact siblings
+ * (Darker[RGBColor[0, 0, 1], 0.5] is RGBColor[0., 0., 0.5]).
+ *
+ * A list of colours is mapped over. Anything else -- a symbolic colour or
+ * fraction, an f outside [0, 1], a malformed colour -- stays unevaluated.
+ * ------------------------------------------------------------------------- */
+
+/* True for an explicit real number: Integer, Rational, machine or MPFR Real. */
+static bool ld_is_real_number(const Expr* e) {
+    switch (e->type) {
+    case EXPR_INTEGER: case EXPR_BIGINT: case EXPR_REAL:
+#ifdef USE_MPFR
+    case EXPR_MPFR:
+#endif
+        return true;
+    case EXPR_FUNCTION:
+        return e->data.function.head->type == EXPR_SYMBOL
+            && e->data.function.head->data.symbol.name == SYM_Rational
+            && e->data.function.arg_count == 2;
+    default:
+        return false;
+    }
+}
+
+static bool ld_is_inexact(const Expr* e) {
+#ifdef USE_MPFR
+    if (e->type == EXPR_MPFR) return true;
+#endif
+    return e->type == EXPR_REAL;
+}
+
+/* Evaluate an owned expression and release it. */
+static Expr* ld_eval_owned(Expr* e) {
+    Expr* r = evaluate(e);
+    expr_free(e);
+    return r;
+}
+
+/* x + f (t - x), evaluated; `x` and `f` borrowed, `t` an integer target. */
+static Expr* ld_blend_component(const Expr* x, const Expr* f, int64_t t) {
+    Expr* neg[2] = { expr_new_integer(-1), expr_copy(x) };
+    Expr* diff_args[2] = { expr_new_integer(t),
+                           expr_new_function(expr_new_symbol(SYM_Times), neg, 2) };
+    Expr* diff = expr_new_function(expr_new_symbol(SYM_Plus), diff_args, 2);
+    Expr* prod_args[2] = { expr_copy(f), diff };
+    Expr* sum_args[2] = { expr_copy(x),
+                          expr_new_function(expr_new_symbol(SYM_Times), prod_args, 2) };
+    return ld_eval_owned(expr_new_function(expr_new_symbol(SYM_Plus), sum_args, 2));
+}
+
+/* The blended colour, or NULL when `c` is not an explicit colour with real
+ * number components. `lighter` picks the White target, else Black. */
+static Expr* ld_blend_color(const Expr* c, const Expr* f, bool lighter) {
+    if (c->type != EXPR_FUNCTION || c->data.function.head->type != EXPR_SYMBOL) return NULL;
+    const char* h = c->data.function.head->data.symbol.name;
+    size_t n = c->data.function.arg_count;
+    Expr* const* a = c->data.function.args;
+
+    /* nblend leading channels are blended toward target[i]; target[i] < 0
+     * marks a channel kept as is (Hue's h, and its s under Darker). A channel
+     * past nblend is the opacity, kept as is. */
+    int64_t target[4];
+    size_t nblend;
+    if (h == SYM_RGBColor && (n == 3 || n == 4)) {
+        nblend = 3;
+        for (size_t i = 0; i < 3; i++) target[i] = lighter ? 1 : 0;
+    } else if (h == SYM_GrayLevel && (n == 1 || n == 2)) {
+        nblend = 1;
+        target[0] = lighter ? 1 : 0;
+    } else if (h == SYM_CMYKColor && (n == 4 || n == 5)) {
+        nblend = 4;
+        for (size_t i = 0; i < 3; i++) target[i] = 0;
+        target[3] = lighter ? 0 : 1;
+    } else if (h == SYM_Hue && (n == 1 || n == 3 || n == 4)) {
+        nblend = 3;
+        target[0] = -1;
+        target[1] = lighter ? 0 : -1;
+        target[2] = lighter ? 1 : 0;
+    } else {
+        return NULL;
+    }
+
+    /* Hue[h] is Hue[h, 1, 1]: its implicit saturation and brightness are 1. */
+    Expr* one = expr_new_integer(1);
+    size_t nout = (h == SYM_Hue && n == 1) ? 3 : n;
+    const Expr* in[5];
+    for (size_t i = 0; i < nout; i++)
+        in[i] = (h == SYM_Hue && n == 1) ? (i == 0 ? a[0] : one) : a[i];
+
+    bool inexact = ld_is_inexact(f);
+    for (size_t i = 0; i < nout; i++) {
+        if (!ld_is_real_number(in[i])) { expr_free(one); return NULL; }
+        if (ld_is_inexact(in[i])) inexact = true;
+    }
+
+    Expr* out[5];
+    for (size_t i = 0; i < nout; i++) {
+        Expr* v = (i < nblend && target[i] >= 0)
+                      ? ld_blend_component(in[i], f, target[i])
+                      : expr_copy((Expr*)in[i]);
+        if (inexact && !ld_is_inexact(v)) {
+            Expr* na[1] = { v };
+            v = ld_eval_owned(expr_new_function(expr_new_symbol(SYM_N), na, 1));
+        }
+        out[i] = v;
+    }
+    expr_free(one);
+    return expr_new_function(expr_new_symbol(h), out, nout);
+}
+
+/* Lighter/Darker over a colour or a list of colours; NULL if any is not one. */
+static Expr* ld_apply(const Expr* c, const Expr* f, bool lighter) {
+    if (c->type == EXPR_FUNCTION && c->data.function.head->type == EXPR_SYMBOL
+        && c->data.function.head->data.symbol.name == SYM_List) {
+        size_t n = c->data.function.arg_count;
+        Expr** items = malloc((n ? n : 1) * sizeof(Expr*));
+        if (!items) return NULL;
+        for (size_t i = 0; i < n; i++) {
+            items[i] = ld_apply(c->data.function.args[i], f, lighter);
+            if (!items[i]) {
+                for (size_t j = 0; j < i; j++) expr_free(items[j]);
+                free(items);
+                return NULL;
+            }
+        }
+        Expr* r = expr_new_function(expr_new_symbol(SYM_List), items, n);
+        free(items);
+        return r;
+    }
+    return ld_blend_color(c, f, lighter);
+}
+
+static Expr* ld_builtin(Expr* res, bool lighter) {
+    if (res->type != EXPR_FUNCTION) return NULL;
+    size_t n = res->data.function.arg_count;
+    if (n != 1 && n != 2) return NULL;
+    Expr* third = NULL;
+    const Expr* f;
+    if (n == 2) {
+        f = res->data.function.args[1];
+    } else {
+        third = make_rational(1, 3);
+        f = third;
+    }
+    Expr* out = NULL;
+    if (ld_is_real_number(f)) {
+        /* 0 <= f <= 1, decided exactly by the evaluator's own comparison. */
+        Expr* cmp_args[3] = { expr_new_integer(0), expr_copy((Expr*)f), expr_new_integer(1) };
+        Expr* cmp = ld_eval_owned(expr_new_function(expr_new_symbol(SYM_LessEqual), cmp_args, 3));
+        bool in_range = cmp->type == EXPR_SYMBOL && cmp->data.symbol.name == SYM_True;
+        expr_free(cmp);
+        if (in_range) out = ld_apply(res->data.function.args[0], f, lighter);
+    }
+    if (third) expr_free(third);
+    return out;
+}
+
+static Expr* builtin_lighter(Expr* res) { return ld_builtin(res, true); }
+static Expr* builtin_darker(Expr* res)  { return ld_builtin(res, false); }
+
 void graphics_init(void) {
     register_inert("Point",
         "Point[{x, y}]\n\tA graphics primitive: a single point.\n"
@@ -254,6 +437,24 @@ void graphics_init(void) {
     register_color("LightOrange",  rgb_color(1, 0.9, 0.8));
     register_color("LightPink",    rgb_color(1, 0.925, 0.925));
     register_color("LightPurple",  rgb_color(0.94, 0.88, 0.94));
+
+    /* Lighter/Darker: colour blends toward White/Black (issue #194). */
+    symtab_add_builtin("Lighter", builtin_lighter);
+    symtab_get_def("Lighter")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Lighter",
+        "Lighter[color]\n\tA lighter version of color: Lighter[color, 1/3].\n"
+        "Lighter[color, f]\n\tcolor blended a fraction f (0 <= f <= 1) of the way to White, "
+        "in the colour's own space: RGBColor, GrayLevel, CMYKColor or Hue (whose hue is kept). "
+        "Opacity is carried through; exact input gives exact output. A list of colours is "
+        "mapped over.");
+    symtab_add_builtin("Darker", builtin_darker);
+    symtab_get_def("Darker")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Darker",
+        "Darker[color]\n\tA darker version of color: Darker[color, 1/3].\n"
+        "Darker[color, f]\n\tcolor blended a fraction f (0 <= f <= 1) of the way to Black, "
+        "in the colour's own space: RGBColor, GrayLevel, CMYKColor or Hue (whose hue and "
+        "saturation are kept). Opacity is carried through; exact input gives exact output. "
+        "A list of colours is mapped over.");
     register_inert("PointSize",
         "PointSize[d]\n\tA style directive: draws subsequent points as dots "
         "whose diameter is d times the plot width. PointSize[Tiny|Small|"
