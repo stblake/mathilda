@@ -17,9 +17,10 @@
 (*   "delta"  normality at infinity: x^(-delta_i) w_i is a local integral      *)
 (*            basis at infinity ([T] Ch 2 Sec 3), the same convention as       *)
 (*            Basis.m, so Normalize.m and PrincipalGen.m run unchanged,       *)
-(*   "genus"  Sum delta_i - n + 1, and "dimL1" = dim L(0) (the number of     *)
-(*            functions with no poles, [T] Ch 3 p.33): 1 exactly when g is     *)
-(*            absolutely irreducible.                                         *)
+(*   "dimL1"  dim L(0) = d = [K0 : K], the number of functions with no poles *)
+(*            ([T] Ch 3 p.33): 1 exactly when g is absolutely irreducible,     *)
+(*   "genus"  (Sum delta_i - n)/d + 1, the genus of K(C) over its exact       *)
+(*            constant field K0 (Sum delta_i - n + 1 when d = 1).              *)
 (*                                                                            *)
 (* The finite basis comes from the van Hoeij engine (src/alg_curves,          *)
 (* c["IntegralBasisData"]).  Normality at infinity needs a local integral     *)
@@ -188,9 +189,12 @@ generalCurve[g0_, y_Symbol, z_Symbol, kinf_Integer, F_Association] := Module[
   B = <|"Kind" -> "General", "g" -> g, "y" -> y, "x" -> z, "m" -> n, "h" -> h,
         "W" -> W, "Winv" -> Winv, "delta" -> delta, "tensor" -> tensor|>;
   If[kDeg[F, kGCD[F, E, D[E, z], z], z] > 0, throwInternal["generalCurveDerivationDenominatorNotSquarefree", <|"E" -> E|>]];
-  Join[B, <|"E" -> E, "Md" -> Md,
-    "genus" -> Total[delta] - n + 1, "kinf" -> kinf,
-    "dimL1" -> Total[Max[0, 1 - #] & /@ delta]|>]];
+  (* l(0) = d = [K0 : K]; with K0 the exact constant field, Riemann-Roch over K0
+     gives l_K(k Z) = n k + d (1 - g) for large k, against n (k + 1) - Sum delta from
+     the shifts, so g = (Sum delta - n)/d + 1 (= Sum delta - n + 1 when d = 1). *)
+  With[{d = Total[Max[0, 1 - #] & /@ delta]},
+    Join[B, <|"E" -> E, "Md" -> Md,
+      "genus" -> (Total[delta] - n)/d + 1, "kinf" -> kinf, "dimL1" -> d|>]]];
 
 generalCurveDerivation::usage = "generalCurveDerivation[F, B, z, n, L, R, Ycoord, dmul] is {E, Md} for the record B (\"W\" = R/L, \"Winv\", \"tensor\" set): E w_i' = Sum_j Md[[i, j]] w_j with E squarefree. Ycoord[[a]] = (dmul/L) y^(a-1) on the basis, polynomial: Winv with dmul = L when y is integral, adj(R) with dmul = det R on the adjugate route.";
 generalCurveDerivation[F_Association, B_Association, z_Symbol, n_Integer, L_, R_List, Ycoord_List, dmul_] := Module[

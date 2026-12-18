@@ -1243,8 +1243,19 @@ Out[4]= 0
   - `Extension -> All` (absolute irreducibility):
     * Univariate degree `1` -> `True`; degree `>= 2` -> `False` (splits
       over `C`).
-    * Multivariate -- best-effort -- factors over `Q(i)` to catch
-      conjugate-pair factorisations like `x^2 + y^2 = (x + i y)(x - i y)`.
+    * Multivariate: decided exactly. `poly` must be irreducible over the
+      field `K` of its coefficients (`Q`, or `Q(gens)` for algebraic
+      coefficients such as `Sqrt[2]`, `I` or `Root` objects). Then the other
+      variables are specialised to integers so that one variable keeps its
+      degree and the specialisation `g` is squarefree; a root `t` of `g` gives
+      a smooth point, the one absolutely irreducible component through it is
+      defined over `K(t)`, and `poly` is absolutely irreducible iff it stays
+      irreducible over `K(t)` (one `Factor` with the extension). A rational
+      smooth or unibranch point decides at once. Examples:
+      `x^2 - Sqrt[2] y^2` -> `False` (it is `(x - 2^(1/4) y)(x + 2^(1/4) y)`),
+      `y^4 - 3 Sqrt[2] (x^3 + 1)^2` -> `False`, `x^2 + y^2 + Sqrt[2]` -> `True`.
+      Only when no admissible specialisation is found within the trial budget
+      does it fall back to factoring over `Q(i)`.
 - Gaussian mode (`GaussianIntegers -> True`, or auto-on for `Complex`-bearing
   input) calls `qa_factor_with_extension` directly on a `Complex[a, b] ->
   a + b I` lifted form of `poly` so the qa-factoring path sees the imaginary

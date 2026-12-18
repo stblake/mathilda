@@ -62,6 +62,13 @@ static void test_record(void) {
             " tb[\"dimL1\"] === 1 && tb[\"E\"] === Expand[z (1 + z^3)]]");
     /* the conic: genus 0, w_1 = z y */
     TR_TRUE("Module[{tb = generalCurve[z^2 y^2 - 1 - z^2, y, z]}, tb[\"W\"] === {{1, 0}, {0, z}} && tb[\"genus\"] === 0]");
+    /* not absolutely irreducible: l(0) = d = 2, and the genus is that of a component
+       over K0, (Sum delta - n)/d + 1 -- y^2 = +-Sqrt[2] (x^6 + 1) has genus 2, and
+       y^2 = +-Sqrt[2] (x^2 + 1) genus 0 (Sum delta - n + 1 gave 3 and 1) */
+    TR_TRUE("Module[{tb = generalCurve[y^4 - 2 (x^6 + 1)^2, y, x, 3]},"
+            " tb[\"delta\"] === {0, 0, 3, 3} && tb[\"dimL1\"] === 2 && tb[\"genus\"] === 2]");
+    TR_TRUE("Module[{tb = generalCurve[y^4 - 2 (x^2 + 1)^2, y, x, 1]},"
+            " tb[\"dimL1\"] === 2 && tb[\"genus\"] === 0]");
     /* infinity must be ordinary: an unshifted curve is refused (internal) */
     TR_TRUE("MatchQ[catchTrager[generalCurve[y^2 - 1 - 3 z - 2 z^2, y, z]], tragerFail[\"Internal\", \"generalCurveInfinityNotOrdinary\", _]]");
     TR_TRUE("ordinaryAtInfinityQ[tQ, z^3 y^2 - 1 - z^3, y, z]");

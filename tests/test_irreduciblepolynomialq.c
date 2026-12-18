@@ -188,6 +188,26 @@ static void test_irrpoly_extension_all(void) {
 }
 
 /* Non-polynomial expressions: False per Mathematica. */
+/* Extension -> All with algebraic coefficients: decided exactly over the
+ * coefficient field K and the field K(t) of a smooth point.  These used to
+ * fall back to factoring over Q(i), which called the first three True. */
+static void test_irrpoly_extension_all_algebraic(void) {
+    run_test("IrreduciblePolynomialQ[x^2 - Sqrt[2] y^2, Extension -> All]", "False");
+    run_test("IrreduciblePolynomialQ[y^4 - 3 Sqrt[2] (x^3 + 1)^2, Extension -> All]", "False");
+    run_test("IrreduciblePolynomialQ[y^4 - Sqrt[2] (x + 1)^2, Extension -> All]", "False");
+    run_test("IrreduciblePolynomialQ[x^3 - Sqrt[2] y^3, Extension -> All]", "False");
+    run_test("IrreduciblePolynomialQ[x^2 + 2 Sqrt[2] x y + 2 y^2, Extension -> All]", "False");
+    run_test("IrreduciblePolynomialQ[(x - Sqrt[2] y) (x + Sqrt[3] y), Extension -> All]", "False");
+    run_test("IrreduciblePolynomialQ[x^2 - I y^2, Extension -> All]", "False");
+    run_test("IrreduciblePolynomialQ[y^2 - Sqrt[2] x^3 - 1, Extension -> All]", "True");
+    run_test("IrreduciblePolynomialQ[x^2 + y^2 + Sqrt[2], Extension -> All]", "True");
+    run_test("IrreduciblePolynomialQ[y^3 - Sqrt[2] x^2 - x, Extension -> All]", "True");
+    run_test("IrreduciblePolynomialQ[x^2 + I y^2 - 1, Extension -> All]", "True");
+    /* user definitions of the helper's pattern names must not leak in */
+    run_test("Block[{p = 7, q = 9, k = 2, a = 5, m = 3, i = 4, f = 11, z = 17}, "
+             "IrreduciblePolynomialQ[x^2 - Sqrt[2] y^2, Extension -> All]]", "False");
+}
+
 static void test_irrpoly_nonpolynomial(void) {
     run_test("IrreduciblePolynomialQ[Sin[x]]", "False");
     run_test("IrreduciblePolynomialQ[Pi]",     "False");
@@ -235,6 +255,7 @@ int main(void) {
     TEST(test_irrpoly_multivariate_gaussian);
     TEST(test_irrpoly_extension_list);
     TEST(test_irrpoly_extension_all);
+    TEST(test_irrpoly_extension_all_algebraic);
     TEST(test_irrpoly_nonpolynomial);
     TEST(test_irrpoly_attributes);
     TEST(test_irrpoly_argx);

@@ -27,12 +27,12 @@
  *   Extension -> All:
  *     Univariate degree-1 polynomials are absolutely irreducible; everything
  *     else of degree >= 2 univariate splits into linear factors over C, so
- *     False.  For multivariate inputs, we approximate absolute irreducibility
- *     by factoring over Q(i) (catches conjugate-pair factorisations like
- *     x^2 + y^2 = (x+iy)(x-iy)).  This is incomplete -- it does not detect
- *     reducibility over Q(sqrt(d)) for d > 0 -- but covers the headline
- *     Wolfram examples and never produces a false "irreducible" for the
- *     Q(i) cases that motivate the option in practice.
+ *     False.  Multivariate inputs are decided exactly by specialising at a
+ *     smooth point and factoring once over the field of that point
+ *     (irr_absolute_multivariate for rational coefficients,
+ *     irr_absolute_algebraic for algebraic ones).  Only when no admissible
+ *     specialisation is found within the trial budget does the old
+ *     approximation (factoring over Q(i)) decide.
  *
  *   IrreduciblePolynomialQ is registered with ATTR_LISTABLE so List inputs
  *   thread element-wise via the evaluator before this builtin runs; the
@@ -46,6 +46,7 @@
 #include "flint_trager.h"
 #include "poly.h"
 #include "eval.h"
+#include "parse.h"
 #include "expand.h"
 #include "symtab.h"
 #include "attr.h"
@@ -435,6 +436,78 @@ static int irr_unibranch_point(const Expr* poly, Expr** vars, size_t xi, size_t 
     return ok;
 }
 
+/* Absolute irreducibility of a multivariate polynomial whose coefficients
+ * are algebraic numbers (Sqrt[2], 18^(1/4), I, Root objects), decided exactly
+ * by the same smooth-point argument as irr_absolute_multivariate below, over
+ * the coefficient field K = Q(gens) in place of Q:
+ *
+ *   1. f must be irreducible over K (Factor with Extension -> gens), else False.
+ *   2. Specialise the other variables to integers so that g(y) = f(a, y) keeps
+ *      its degree n in y and is squarefree (exact discriminant test).
+ *   3. Take a root t of g, as Root[m, k] for an irreducible factor m over Q of
+ *      the norm of g (resultants with the generators' minimal polynomials),
+ *      checked to be a root of g exactly by RootReduce.  P = (a, t) is a smooth
+ *      point, the one absolutely irreducible component through it is fixed by
+ *      every automorphism of Qbar over K(t), so f is absolutely reducible iff
+ *      it factors over K(t): one Factor with Extension -> Append[gens, t].
+ *
+ * Before this, such inputs fell back to factoring over Q(i), which called
+ * x^2 - Sqrt[2] y^2 = (x - 2^(1/4) y)(x + 2^(1/4) y) and the curve
+ * y^4 - 3 Sqrt[2] (x^3 + 1)^2 absolutely irreducible.  The procedure is
+ * Mathilda code; its pattern variables and iterators live in the IrrAbs`
+ * context so that user definitions cannot capture them.  Returns 1 / 0, or
+ * -1 when no admissible specialisation is found in the trial budget. */
+static const char IRR_ABS_ALGEBRAIC_SRC[] =
+    "Function[{IrrAbs`f, IrrAbs`vs}, Catch[Module[{gens, nf, yv, others, n, vals, g, ok, z, nrm, cands, t, fe, trial, best, cnt, roots},\n"
+    "  gens = Union[Cases[IrrAbs`f, (Power[_?(NumberQ[#] && # =!= 0 &), _Rational] | _Root | _AlgebraicNumber), {0, Infinity}]];\n"
+    "  If[!FreeQ[IrrAbs`f, _Complex] || !FreeQ[IrrAbs`f, I], gens = Union[Append[gens, I]]];\n"
+    "  If[gens === {}, Throw[$Failed]];\n"
+    "  (* 1. reducible over K = Q(gens)? *)\n"
+    "  nf = Factor[IrrAbs`f, Extension -> gens];\n"
+    "  If[Length[Select[If[Head[nf] === Times, List @@ nf, {nf}], !FreeQ[#, Alternatives @@ IrrAbs`vs] &]] > 1 ||\n"
+    "     MatchQ[nf, Power[_, IrrAbs`k_Integer /; IrrAbs`k > 1]], Throw[False]];\n"
+    "  (* 2. IrrAbs`a squarefree full-degree specialisation in IrrAbs`a main variable *)\n"
+    "  yv = SelectFirst[IrrAbs`vs, Exponent[IrrAbs`f, #] >= 1 &];\n"
+    "  others = DeleteCases[IrrAbs`vs, yv];\n"
+    "  n = Exponent[IrrAbs`f, yv];\n"
+    "  If[n == 1, Throw[True]];\n"
+    "  best = $Failed;\n"
+    "  Do[\n"
+    "    vals = Table[(Quotient[Mod[trial (IrrAbs`i + 1) + 7 IrrAbs`i, 47] + 1, 2]) If[OddQ[Mod[trial (IrrAbs`i + 1) + 7 IrrAbs`i, 47]], 1, -1], {IrrAbs`i, Length[others]}];\n"
+    "    g = Expand[IrrAbs`f /. Thread[others -> vals]];\n"
+    "    If[Exponent[g, yv] == n && RootReduce[Discriminant[g, yv]] =!= 0, best = g; Break[]],\n"
+    "    {trial, 0, 39}];\n"
+    "  If[best === $Failed, Throw[$Failed]];\n"
+    "  g = best;\n"
+    "  (* 3. IrrAbs`a root t of g, by its minimal polynomial over Q *)\n"
+    "  nrm = g;\n"
+    "  Do[nrm = Resultant[MinimalPolynomial[IrrAbs`a, z], If[IrrAbs`a === I, nrm /. Complex[IrrAbs`p_, IrrAbs`q_] :> IrrAbs`p + IrrAbs`q z, nrm /. IrrAbs`a -> z], z], {IrrAbs`a, gens}];\n"
+    "  cands = SortBy[Select[First /@ FactorList[nrm], !FreeQ[#, yv] &], Exponent[#, yv] &];\n"
+    "  t = $Failed;\n"
+    "  Do[Do[If[RootReduce[g /. yv -> Root[Function[Evaluate[IrrAbs`m /. yv -> #]], IrrAbs`k]] === 0, t = Root[Function[Evaluate[IrrAbs`m /. yv -> #]], IrrAbs`k]; Break[]], {IrrAbs`k, Exponent[IrrAbs`m, yv]}];\n"
+    "     If[t =!= $Failed, Break[]], {IrrAbs`m, cands}];\n"
+    "  If[t === $Failed, Throw[$Failed]];\n"
+    "  If[Exponent[MinimalPolynomial[t, z], z] == 1, Throw[True]];\n"
+    "  (* 4. the component through the smooth point (IrrAbs`a, t) is defined over K(t) *)\n"
+    "  fe = Factor[IrrAbs`f, Extension -> Append[gens, t]];\n"
+    "  cnt = Length[Select[If[Head[fe] === Times, List @@ fe, {fe}], !FreeQ[#, Alternatives @@ IrrAbs`vs] &]];\n"
+    "  cnt <= 1 && !MatchQ[fe, Power[_, IrrAbs`k_Integer /; IrrAbs`k > 1]]\n"
+    "]]]\n";
+
+static int irr_absolute_algebraic(const Expr* poly, Expr** vars, size_t v_count) {
+    Expr* fn = parse_expression(IRR_ABS_ALGEBRAIC_SRC);
+    if (!fn) return -1;
+    Expr** vl = malloc(sizeof(Expr*) * (v_count ? v_count : 1));
+    for (size_t i = 0; i < v_count; i++) vl[i] = expr_copy(vars[i]);
+    Expr* vlist = expr_new_function(expr_new_symbol(SYM_List), vl, v_count);
+    free(vl);
+    Expr* r = eval_and_free(expr_new_function(fn, (Expr*[]){expr_copy((Expr*)poly), vlist}, 2));
+    int out = (r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_True)  ? 1
+            : (r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_False) ? 0 : -1;
+    expr_free(r);
+    return out;
+}
+
 /* Absolute irreducibility (Extension -> All) of a multivariate polynomial
  * with rational coefficients, decided exactly:
  *
@@ -453,8 +526,9 @@ static int irr_unibranch_point(const Expr* poly, Expr** vars, size_t xi, size_t 
  *
  * The approximation this replaces factored over Q(i) only, so x^2 - 2 y^2 and
  * x^2 + x y + y^2 (which split over Q(Sqrt[2]) and Q(Sqrt[-3])) came back
- * True. Returns 1 / 0, or -1 to leave the decision to the old path (an
- * irrational coefficient, or no admissible point in the trial budget). */
+ * True. Algebraic (irrational) coefficients go to irr_absolute_algebraic.
+ * Returns 1 / 0, or -1 to leave the decision to the old path (no admissible
+ * point in the trial budget). */
 static int irr_absolute_multivariate(const Expr* poly, Expr** vars, size_t v_count) {
     /* Rational coefficients only: f at a generic integer point is rational. */
     int64_t* vals = malloc(sizeof(int64_t) * v_count);
@@ -466,7 +540,7 @@ static int irr_absolute_multivariate(const Expr* poly, Expr** vars, size_t v_cou
                    (at->type == EXPR_FUNCTION && at->data.function.head->type == EXPR_SYMBOL &&
                     at->data.function.head->data.symbol.name == SYM_Rational);
         expr_free(at);
-        if (!rat) { free(vals); return -1; }
+        if (!rat) { free(vals); return irr_absolute_algebraic(poly, vars, v_count); }
     }
 
     /* 1. Irreducible over Q. */
