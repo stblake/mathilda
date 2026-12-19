@@ -156,6 +156,22 @@ static void test_d03(void) {
     TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[1/((x - 3^(1/3)) y), {y^2 - x^5 - Sqrt[2] x - 1, y}, x], {\"not elementary\", _}]");
 }
 
+/* R4-D04 (cost tag of D03): K0 = Q(Sqrt[2], Sqrt[3], I) of degree 8, the residues
+ * +-1/Sqrt[G(Sqrt[3] + I)] of degree 16.  The norm of the residue factor was
+ * taken one radical atom at a time, Sqrt[6] counted as a fourth atom: a norm of
+ * degree 256 whose factors of degree 128 were isolated numerically (over 600 s).
+ * Over constNF[] it has degree 16.  Verdicts in both spellings, and the
+ * per-atom norm (the option) giving the same roots on a small case. */
+static void test_d04(void) {
+    TR_TRUE("MatchQ[Trager`TragerIntegrateCurve[1/((x - Sqrt[3] - I) y), {y^2 - x^5 - Sqrt[2] x - 1, y}, x], {\"not elementary\", _}]");
+    TR_TRUE("MatchQ[Trager`TragerIntegrate[1/((x - Sqrt[3] - I) Sqrt[x^5 + Sqrt[2] x + 1]), x], {\"not elementary\", _}]");
+    TR_TRUE("MatchQ[Trager`TragerIntegrate[1/((x - Sqrt[3] - I) Sqrt[x^3 + 1]), x], {\"not elementary\", _}]");
+    /* the one-step norm and the per-atom norm give the same Root objects */
+    TR_TRUE("Module[{q = Z^2 - (1 + Sqrt[2] + Sqrt[6] I)}, Block[{Trager`Private`tragerAlgConstants = {Sqrt[2], Sqrt[3]},"
+            " Trager`Private`tragerConstantI = True}, Sort[Trager`Private`gaussianRootObjects[q, Z]] === "
+            " Sort[Trager`WithTragerOptions[{\"ConstantFieldNorm\" -> False}, Trager`Private`gaussianRootObjects[q, Z]]]]]");
+}
+
 /* R4-A01 / D02: curves over Q (or over their own constants) that split over a
  * larger constant field.  Lines y = r(x, c): one integration over Q(s)(x), s
  * -> gamma(x, y); checked here independently at points of every component. */
@@ -478,6 +494,7 @@ int main(int argc, char** argv) {
     R4_GROUP("c02", test_c02);
     R4_GROUP("c04", test_c04);
     R4_GROUP("d03", test_d03);
+    R4_GROUP("d04", test_d04);
     R4_GROUP("a01", test_a01);
     R4_GROUP("d02", test_d02);
     R4_GROUP("nflcm", test_nflcm);

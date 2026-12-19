@@ -212,6 +212,33 @@ The reproducer is certified in 3.8 s; the `2 Sqrt[5]` variant in 122 s (cost, R4
 Related, perf only: `1/((x - Sqrt[3] - I) y)` on the same curve exceeds 150 s, while its neighbours
 take 1-30 s (R4-D04).
 
+**R4-D04 status: fixed (M7, test group d04).** The `2 Sqrt[5]` variant of D03 now takes 3.6 s (it was
+fixed in passing before this round). The `Sqrt[3] + I` witness was killed at 600 s at v0.7321, in both
+spellings. The profile put all of that time in `residueField` of the Q-basis construction (I in the
+constants: `generalConstantsQ[]` is False, so the Q-basis route comes first), before the tower or any
+torsion work. The time was spent building the Root objects of the residues for ToNumberField:
+`gaussianRootObjects` took the norm over Q one resultant per radical atom. The residue factor
+`c Z^2 - (a + b Sqrt[2] + c' Sqrt[3] + d Sqrt[6])` has Sqrt[6] as a fourth atom, independent to that
+loop. Its norm had degree 256, with factors of degree 16, 16, 32, 64 and 128, each isolated at 60 digits.
+The norm is now one resultant over K0 = `constNF[]` (degree 8), so it has degree 16 and takes 0.13 s.
+This is the route a general constant field already took (`tragerOption["ConstantFieldNorm"]`).
+After it, ToNumberField still gives up on the degree-16 field and `residueFieldTowerK0` builds it in 1.1 s.
+
+| case | before (v0.7323) | after |
+|---|---|---|
+| `TragerIntegrateCurve[1/((x - Sqrt[3] - I) y), {y^2 - x^5 - Sqrt[2] x - 1, y}, x]` | > 200 s (killed; > 600 s at v0.7321) | 15.1 s, not elementary (orders mod 73, 313) |
+| `TragerIntegrate[1/((x - Sqrt[3] - I) Sqrt[x^5 + Sqrt[2] x + 1]), x]` | > 200 s (killed) | 5.0 s, not elementary |
+| D03 `1/((x - 3^(1/3)) y)` on that curve | 3.4 s | 3.5 s |
+| D03 radical spelling (`TragerIntegrate`) | 1.2 s | 1.1 s |
+| `2 Sqrt[5]` variant of D03 | 3.6 s | 3.6 s |
+| `1/((x - Sqrt[3] - I) Sqrt[x^3 + 1])`, both spellings | 0.14 s / 0.86 s | 0.14 s / 0.82 s |
+| genus 12, √3 in the curve: `{y^4 + Sqrt[3] y + x^9 + 1, y}`, pole at 2 | 81.2 s | 81.3 s |
+| C07 d = 10 / d = 14 over Q | 0.31 s / 0.89 s | 0.30 s / 0.86 s |
+
+Every row was run in a fresh process, at load 3–8. "Before" is the same tree with the option off.
+The genus-12 row is not a residue-field cost: 117 s of its 144 s (under load) is the L-polynomial of
+the first good prime (`generalLPolynomial`).
+
 #### R4-C01. The trace certificate is switched off when the integrand has an algebraic constant, and the Q-basis fallback does not finish
 - `Integrate[1/((x^3 - x - Sqrt[2]) Sqrt[x^3 + 1]), x, Method -> "Trager"]` is still running at
   120 s (coordinator: still running at 60 s). Over Q it takes 0.07 s. The general engine certifies

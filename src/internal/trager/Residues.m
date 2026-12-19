@@ -25,6 +25,13 @@
 (* 1976, norms), or by the predicted pattern of R = S(Z^e) with every piece  *)
 (* certified irreducible by degrees mod primes (traceFactorsOverField; see   *)
 (* its section, after Combot 2021).                                           *)
+(*                                                                            *)
+(* Over constants (radicals, I) the residue field of the splitting-field      *)
+(* route starts from the roots of each factor of R as Root objects of its     *)
+(* norm over Q (gaussianRootObjects).  That norm is ONE resultant over the    *)
+(* constant field K0 = constNF[], of degree [K0 : Q] deg q: per-atom          *)
+(* resultants count Sqrt[6] beside Sqrt[2] and Sqrt[3] as a new atom, and    *)
+(* squared the degree of a residue field of degree 16 (R4-D04).               *)
 (* ========================================================================== *)
 
 branchFreeDenominator::usage = "branchFreeDenominator[E, G, x] is Bp = E / gcd(E, G): the part of the squarefree denominator E whose roots are not branch points of Y^m = G.";
@@ -700,7 +707,8 @@ scaledResidueField[rf_Association] := Module[{F = rf["F"], t, mu, n, cs, g, d = 
   <|"F" -> fieldNF[t, mu2, th], "roots" -> (Expand[# /. t -> d t] & /@ rf["roots"])|>];
 
 rootObjects::usage = "rootObjects[q, Z] is the list of the Root objects Root[q(#)&, k], k = 1..deg q, of the polynomial q in Z.";
-gaussianRootObjects::usage = "gaussianRootObjects[q, Z] is the list of the roots of q, a polynomial with Gaussian-rational coefficients irreducible over Q(i), as Root objects of RATIONAL polynomials (ToNumberField takes those): the roots of the norm q qbar (qbar the complex conjugate coefficients), factored over Q, that are roots of q, picked numerically at 60 digits (q qbar is squarefree when q is irreducible over Q(i) and not a rational multiple of a real polynomial, so the roots are separated).";
+gaussianRootObjects::usage = "gaussianRootObjects[q, Z] is the list of the roots of q, a polynomial with Gaussian-rational coefficients irreducible over Q(i), as Root objects of RATIONAL polynomials (ToNumberField takes those): the roots of the norm q qbar (qbar the complex conjugate coefficients), factored over Q, that are roots of q, picked numerically at 60 digits (q qbar is squarefree when q is irreducible over Q(i) and not a rational multiple of a real polynomial, so the roots are separated). With radical constants (and under a general constant field) the norm is taken in one step over K0 = constNF[], Res_g(mu(g), q(Z, g)), of degree [K0 : Q] deg q, instead of one resultant per radical atom, which counts dependent atoms (Sqrt[6] beside Sqrt[2] and Sqrt[3]) as independent; tragerOption[\"ConstantFieldNorm\"] -> False: the per-atom norm, as before.";
+tragerOption["ConstantFieldNorm"] = True;
 gaussianRootObjects[q_, Z_Symbol] := Module[{qb = q /. Complex[a_, b_] :> Complex[a, -b], nq, cands, cs, ss, bases, gen},
   (* the norm over Q: Gaussian conjugation (only when q has a complex
      coefficient), and a resultant against the minimal polynomial of each
@@ -714,7 +722,15 @@ gaussianRootObjects[q_, Z_Symbol] := Module[{qb = q /. Complex[a_, b_] :> Comple
      element g of constNF[] (I included) and Res_g(mu(g), q(Z, g)) -- the
      per-atom resultants below treat dependent atoms (Sqrt[2] and
      Sqrt[1 + Sqrt[2]]) as independent and multiply the degree *)
-  If[TrueQ[tragerGeneralConstants] && (!FreeQ[q, (_Power | _Root)?tragerConstAtomQ] || !FreeQ[q, _Complex]),
+  (* the same one-step norm for radical constants of several bases, with or
+     without I (tragerOption["ConstantFieldNorm"]): Sqrt[6] beside Sqrt[2] and
+     Sqrt[3] is a fourth independent atom to the per-atom resultants, and the
+     even quadratic factor of R in 1/((x - Sqrt[3] - I) Sqrt[x^5 + Sqrt[2] x + 1])
+     (degree 16 over Q) gave a norm of degree 256 whose factors of degree 128
+     were isolated at 60 digits: over 600 s (R4-D04).  Over K0 = constNF[] of
+     degree 8 the norm has degree 16, found in 0.13 s *)
+  If[(TrueQ[tragerGeneralConstants] || (tragerAlgConstants =!= {} && TrueQ[tragerOption["ConstantFieldNorm"]])) &&
+     (!FreeQ[q, (_Power | _Root)?tragerConstAtomQ] || !FreeQ[q, _Complex]),
     With[{F0 = constNF[]},
       nq = Expand[Resultant[F0["mu"], Expand[PolynomialRemainder[Expand[Numerator[Together[fieldSubI[F0, q]]]], F0["mu"], F0["t"]]], F0["t"]]]];
     cands = Flatten[rootObjects[#[[1]], Z] & /@ Select[FactorList[nq], !FreeQ[#[[1]], Z] &]];
