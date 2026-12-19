@@ -33,6 +33,7 @@
 #include "special_functions/mathieu_arb.h"   /* mathieu_acb */
 #include "special_functions/mathieu_exponent.h"  /* mathieu_exponent_acb */
 #include "special_functions/weierstrass.h"   /* sf_wp_normalize */
+#include "flint_compat.h"   /* mth_arb_mid_d, mth_arb_mid */
 #include "special_functions/appell.h"        /* appell_acb */
 #include <flint/dirichlet.h>
 #include <flint/ulong_extras.h>
@@ -3144,16 +3145,16 @@ static void nb_jac_scd(acb_t S, acb_t C, acb_t D, const acb_t u, const acb_t m, 
         return;
     }
     if (arb_is_zero(acb_imagref(m))) {
-        const arb_struct* mr = acb_realref(m);
+        arf_struct mr = mth_arb_mid(acb_realref(m));   /* see flint_compat.h */
         acb_t v, mm, r, s, c, d;
         acb_init(v); acb_init(mm); acb_init(r); acb_init(s); acb_init(c); acb_init(d);
-        if (arf_cmp_si(arb_midref(mr), 1) > 0) {
+        if (arf_cmp_si(&mr, 1) > 0) {
             acb_sqrt(r, m, prec);
             acb_mul(v, u, r, prec);
             acb_inv(mm, m, prec);
             nb_jac_theta(s, c, d, v, mm, prec);
             acb_div(S, s, r, prec); acb_set(C, d); acb_set(D, c);
-        } else if (arf_sgn(arb_midref(mr)) < 0) {
+        } else if (arf_sgn(&mr) < 0) {
             acb_one(r);
             acb_sub(r, r, m, prec);                 /* 1 - m */
             acb_div(mm, m, r, prec);
@@ -4264,7 +4265,7 @@ static int pc_nonpos_int(const acb_t x) {
     return acb_is_int(x) && arb_is_nonpositive(acb_realref(x));
 }
 
-static double pc_mid_d(const arb_t x) { return arf_get_d(arb_midref(x), ARF_RND_NEAR); }
+static double pc_mid_d(const arb_t x) { return mth_arb_mid_d(x); }
 static double pc_abs_d(const acb_t x) {
     return hypot(pc_mid_d(acb_realref(x)), pc_mid_d(acb_imagref(x)));
 }

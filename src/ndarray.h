@@ -361,7 +361,13 @@ bool ndarray_take_degenerate(void);
 
 /* Binary scalar-index kernel: f[scalar, array] or f[array, scalar] — one
  * operand is an NDArray, the other a broadcast numeric scalar (BesselJ[n, arr],
- * Log[b, arr], ArcTan[arr, y], ...). `real_closed` as above. */
+ * Log[b, arr], ArcTan[arr, y], ...). `real_closed` as above.
+ *
+ * Initialise one with C99 DESIGNATED initialisers naming only the fields that
+ * differ from zero -- `{ .cplx = f, .real_closed = true }` -- never positionally:
+ * every optional field below defaults to NULL/false, so a field added later
+ * (as `whole_ii` and `a0_exact_int` were) changes no existing kernel and does
+ * not trip -Wmissing-field-initializers in the ~60 that predate it. */
 typedef struct {
     bool (*cplx)(double are, double aim, double bre, double bim,
                  double* ore, double* oim);
@@ -415,7 +421,7 @@ typedef struct {
      * in which case the per-element `to_int_i` loop runs exactly as before --
      * so a whole-buffer arm is purely a performance choice, never a semantic
      * one, and its answers must be bit-identical to `to_int_i`'s. NULL (the
-     * default for every positional initialiser) means "no such arm". */
+     * default for every initialiser that omits it) means "no such arm". */
     bool (*whole_i)(const int64_t* in, size_t sz, int64_t scal, bool arr_first,
                     int64_t* out);
 
@@ -427,8 +433,7 @@ typedef struct {
      * contract as `whole_i`: fill out[0..sz) and return true, or return false
      * to DECLINE, in which case the per-element loop runs exactly as before;
      * its answers must be bit-identical to `to_int_i`'s. NULL (the default
-     * for every positional initialiser that stops short of it) means "no such
-     * arm". */
+     * for every initialiser that omits it) means "no such arm". */
     bool (*whole_ii)(const int64_t* a, const int64_t* b, size_t sz, int64_t* out);
 
     /* The FIRST operand must be an exact Integer: a head whose index slot the
@@ -437,7 +442,7 @@ typedef struct {
      * it.  The maps then run only with an exact Integer broadcast scalar in
      * that slot (any buffer there declines to the List path), and Compile[]
      * lowers only a CT_INT scalar there.  false (the default for every
-     * positional initialiser that stops short of it): no such constraint. */
+     * initialiser that omits it): no such constraint. */
     bool a0_exact_int;
 } NDBinaryKernel;
 

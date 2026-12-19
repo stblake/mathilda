@@ -969,27 +969,33 @@ static const NDUnaryKernel NDKU_PartitionsP =
 static const NDUnaryKernel NDKU_PartitionsQ =
     { NULL, NULL, false, false, NULL, ndk_PartitionsQ_ii, true, NULL };
 static const NDBinaryKernel NDKB_GCD =
-    { NULL, false, NULL, ndk_GCD_ii, true, NULL, NULL };
+    { .to_int_i = ndk_GCD_ii, .to_int = true };
 static const NDBinaryKernel NDKB_LCM =
-    { NULL, false, NULL, ndk_LCM_ii, true, NULL, NULL };
+    { .to_int_i = ndk_LCM_ii, .to_int = true };
 static const NDBinaryKernel NDKB_BitXor =
-    { NULL, false, NULL, ndk_BitXor_ii, true, ndk_BitXor_whole, ndk_BitXor_whole2 };
+    { .to_int_i = ndk_BitXor_ii, .to_int = true, .whole_i = ndk_BitXor_whole,
+      .whole_ii = ndk_BitXor_whole2 };
 static const NDBinaryKernel NDKB_BitAnd =
-    { NULL, false, NULL, ndk_BitAnd_ii, true, ndk_BitAnd_whole, ndk_BitAnd_whole2 };
+    { .to_int_i = ndk_BitAnd_ii, .to_int = true, .whole_i = ndk_BitAnd_whole,
+      .whole_ii = ndk_BitAnd_whole2 };
 static const NDBinaryKernel NDKB_BitOr =
-    { NULL, false, NULL, ndk_BitOr_ii, true, ndk_BitOr_whole, ndk_BitOr_whole2 };
+    { .to_int_i = ndk_BitOr_ii, .to_int = true, .whole_i = ndk_BitOr_whole,
+      .whole_ii = ndk_BitOr_whole2 };
 static const NDBinaryKernel NDKB_BitSet =
-    { NULL, false, NULL, ndk_BitSet_ii, true, ndk_BitSet_whole, ndk_BitSet_whole2 };
+    { .to_int_i = ndk_BitSet_ii, .to_int = true, .whole_i = ndk_BitSet_whole,
+      .whole_ii = ndk_BitSet_whole2 };
 static const NDBinaryKernel NDKB_BitClear =
-    { NULL, false, NULL, ndk_BitClear_ii, true, ndk_BitClear_whole, ndk_BitClear_whole2 };
+    { .to_int_i = ndk_BitClear_ii, .to_int = true, .whole_i = ndk_BitClear_whole,
+      .whole_ii = ndk_BitClear_whole2 };
 static const NDBinaryKernel NDKB_BitGet =
-    { NULL, false, NULL, ndk_BitGet_ii, true, ndk_BitGet_whole, ndk_BitGet_whole2 };
+    { .to_int_i = ndk_BitGet_ii, .to_int = true, .whole_i = ndk_BitGet_whole,
+      .whole_ii = ndk_BitGet_whole2 };
 static const NDBinaryKernel NDKB_BitShiftLeft =
-    { NULL, false, NULL, ndk_BitShiftLeft_ii, true, ndk_BitShiftLeft_whole,
-      ndk_BitShiftLeft_whole2 };
+    { .to_int_i = ndk_BitShiftLeft_ii, .to_int = true, .whole_i = ndk_BitShiftLeft_whole,
+      .whole_ii = ndk_BitShiftLeft_whole2 };
 static const NDBinaryKernel NDKB_BitShiftRight =
-    { NULL, false, NULL, ndk_BitShiftRight_ii, true, ndk_BitShiftRight_whole,
-      ndk_BitShiftRight_whole2 };
+    { .to_int_i = ndk_BitShiftRight_ii, .to_int = true, .whole_i = ndk_BitShiftRight_whole,
+      .whole_ii = ndk_BitShiftRight_whole2 };
 /* IntegerExponent[n, b]: the largest e with b^e | n. Declines n == 0
  * (Infinity, not an int64) and b < 2 (::ibase in the scalar builtin). */
 static bool ndk_IntegerExponent_ii(int64_t n, int64_t b, int64_t* out) {
@@ -1002,7 +1008,7 @@ static bool ndk_IntegerExponent_ii(int64_t n, int64_t b, int64_t* out) {
 }
 
 static const NDBinaryKernel NDKB_IntegerExponent =
-    { NULL, false, NULL, ndk_IntegerExponent_ii, true, NULL, NULL };
+    { .to_int_i = ndk_IntegerExponent_ii, .to_int = true };
 /* IntegerExponent[n]: the default base 10, through the same helper. Without a
  * unary kernel a visible array was an atom to the one-argument form and stayed
  * unevaluated, while the List threaded. A real buffer declines (integer-only
@@ -1013,9 +1019,9 @@ static bool ndk_IntegerExponent10_ii(int64_t n, int64_t* out) {
 static const NDUnaryKernel NDKU_IntegerExponent =
     { NULL, NULL, false, false, NULL, ndk_IntegerExponent10_ii, true, NULL };
 static const NDBinaryKernel NDKB_JacobiSymbol =
-    { NULL, false, NULL, ndk_JacobiSymbol_ii, true, NULL, NULL };
+    { .to_int_i = ndk_JacobiSymbol_ii, .to_int = true };
 static const NDBinaryKernel NDKB_DivisorSigma =
-    { NULL, false, NULL, ndk_DivisorSigma_ii, true, ndk_DivisorSigma_whole, NULL };
+    { .to_int_i = ndk_DivisorSigma_ii, .to_int = true, .whole_i = ndk_DivisorSigma_whole };
 
 /* ---------------------------------------------------------------------------
  *  Head-level buffer paths.
@@ -1555,11 +1561,11 @@ static const NDUnaryKernel NDKU_CatalanNumber =
 static const NDUnaryKernel NDKU_Subfactorial =
     { NULL, NULL, false, false, NULL, ndk_Subfactorial_ii, true, NULL };
 static const NDBinaryKernel NDKB_IntegerReverse =
-    { NULL, false, NULL, ndk_IntegerReverse2_ii, true, NULL, NULL };
+    { .to_int_i = ndk_IntegerReverse2_ii, .to_int = true };
 static const NDBinaryKernel NDKB_StirlingS1 =
-    { NULL, false, NULL, ndk_StirlingS1_ii, true, NULL, NULL };
+    { .to_int_i = ndk_StirlingS1_ii, .to_int = true };
 static const NDBinaryKernel NDKB_StirlingS2 =
-    { NULL, false, NULL, ndk_StirlingS2_ii, true, NULL, NULL };
+    { .to_int_i = ndk_StirlingS2_ii, .to_int = true };
 
 /* ---- registration ------------------------------------------------------- */
 

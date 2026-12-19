@@ -250,7 +250,7 @@ static bool igr_kernel_c(double ar, double ai, double sr, double si,
     return ok;
 }
 static const NDBinaryKernel NDKB_InverseGammaRegularized =
-    { igr_kernel_c, true, NULL, NULL, false, NULL, NULL, false };
+    { .cplx = igr_kernel_c, .real_closed = true };
 #endif
 
 void invgammareg_init(void) {

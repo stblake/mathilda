@@ -29,6 +29,7 @@
 #include <flint/acb_hypgeom.h>
 #include <flint/acb_calc.h>
 #include <flint/acb_poly.h>
+#include "flint_compat.h"   /* mth_arb_mid_d, mth_arb_mid */
 
 /* rel = the largest relative radius among four balls (an exact ball adds 0) */
 static void ap_rel_rad(mag_t rel, const acb_t a, const acb_t b, const acb_t c, const acb_t d) {
@@ -54,21 +55,21 @@ static void ap_rel_rad(mag_t rel, const acb_t a, const acb_t b, const acb_t c, c
  * so the tail is below |t_k| q/(1 - q). 0 when it cannot (no such k soon). */
 static int ap_acb_ser(acb_t r, acb_srcptr a, acb_srcptr b, acb_srcptr c, acb_srcptr z,
                       double za, slong prec) {
-    double am1 = hypot(arf_get_d(arb_midref(acb_realref(a)), ARF_RND_NEAR) - 1.0,
-                       arf_get_d(arb_midref(acb_imagref(a)), ARF_RND_NEAR)) * 1.001 + 1e-12;
-    double bmc = hypot(arf_get_d(arb_midref(acb_realref(b)), ARF_RND_NEAR) -
-                       arf_get_d(arb_midref(acb_realref(c)), ARF_RND_NEAR),
-                       arf_get_d(arb_midref(acb_imagref(b)), ARF_RND_NEAR) -
-                       arf_get_d(arb_midref(acb_imagref(c)), ARF_RND_NEAR)) * 1.001 + 1e-12;
-    double rc = arf_get_d(arb_midref(acb_realref(c)), ARF_RND_NEAR) - 1e-9;
+    double am1 = hypot(mth_arb_mid_d(acb_realref(a)) - 1.0,
+                       mth_arb_mid_d(acb_imagref(a))) * 1.001 + 1e-12;
+    double bmc = hypot(mth_arb_mid_d(acb_realref(b)) -
+                       mth_arb_mid_d(acb_realref(c)),
+                       mth_arb_mid_d(acb_imagref(b)) -
+                       mth_arb_mid_d(acb_imagref(c))) * 1.001 + 1e-12;
+    double rc = mth_arb_mid_d(acb_realref(c)) - 1e-9;
     /* the other pairing, (a + j)/(c + j) and (b + j)/(j + 1): tight when a and c
      * are both large (the shifted parameters of F1's start values) */
-    double amc = hypot(arf_get_d(arb_midref(acb_realref(a)), ARF_RND_NEAR) -
-                       arf_get_d(arb_midref(acb_realref(c)), ARF_RND_NEAR),
-                       arf_get_d(arb_midref(acb_imagref(a)), ARF_RND_NEAR) -
-                       arf_get_d(arb_midref(acb_imagref(c)), ARF_RND_NEAR)) * 1.001 + 1e-12;
-    double bm1 = hypot(arf_get_d(arb_midref(acb_realref(b)), ARF_RND_NEAR) - 1.0,
-                       arf_get_d(arb_midref(acb_imagref(b)), ARF_RND_NEAR)) * 1.001 + 1e-12;
+    double amc = hypot(mth_arb_mid_d(acb_realref(a)) -
+                       mth_arb_mid_d(acb_realref(c)),
+                       mth_arb_mid_d(acb_imagref(a)) -
+                       mth_arb_mid_d(acb_imagref(c))) * 1.001 + 1e-12;
+    double bm1 = hypot(mth_arb_mid_d(acb_realref(b)) - 1.0,
+                       mth_arb_mid_d(acb_imagref(b))) * 1.001 + 1e-12;
     acb_t t, u, v, s;
     acb_init(t); acb_init(u); acb_init(v); acb_init(s);
     acb_one(t); acb_one(s);
@@ -123,18 +124,18 @@ static int ap_acb_ser(acb_t r, acb_srcptr a, acb_srcptr b, acb_srcptr c, acb_src
  * short. */
 static void ap_acb_2f1(acb_t r, acb_srcptr a, acb_srcptr b, acb_srcptr c, acb_srcptr z,
                        int sig, slong prec) {
-    if (arf_cmpabs_2exp_si(arb_midref(acb_realref(z)), 0) < 0 &&
-        arf_cmpabs_2exp_si(arb_midref(acb_imagref(z)), 0) < 0) {
-        double zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
-        double zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+    arf_struct zmr = mth_arb_mid(acb_realref(z)), zmi = mth_arb_mid(acb_imagref(z));
+    if (arf_cmpabs_2exp_si(&zmr, 0) < 0 && arf_cmpabs_2exp_si(&zmi, 0) < 0) {
+        double zr = mth_arb_mid_d(acb_realref(z));
+        double zi = mth_arb_mid_d(acb_imagref(z));
         double za = hypot(zr, zi);
         if (za < 0.99 && ap_acb_ser(r, a, b, c, z, za * 1.0001 + 1e-15, prec)) return;
     }
     {
         /* Pfaff, 2F1(a, b; c; z) = (1 - z)^-a 2F1(a, c - b; c; z/(z - 1)), valid
          * with principal branches off the cut, when z/(z - 1) is inside 0.99 */
-        double zr = arf_get_d(arb_midref(acb_realref(z)), ARF_RND_NEAR);
-        double zi = arf_get_d(arb_midref(acb_imagref(z)), ARF_RND_NEAR);
+        double zr = mth_arb_mid_d(acb_realref(z));
+        double zi = mth_arb_mid_d(acb_imagref(z));
         double w = hypot(zr, zi) / hypot(zr - 1.0, zi);
         if (w < 0.99 && zr < 0.5) {
             acb_t W, B, P;
@@ -274,9 +275,9 @@ static void ap_var_acb(acb_t r, int v, const acb_t x, const acb_t y, slong prec)
 /* |p| <= 1e-8 (|q| + |r|): the recurrence step dividing by p degenerates
  * (F4 at a + b - c2 + 1 + 2m = 0), and the value is computed directly */
 static int ap_degenerate(acb_srcptr p, acb_srcptr q, acb_srcptr r) {
-    double a = hypot(arf_get_d(arb_midref(acb_realref(p)), ARF_RND_NEAR), arf_get_d(arb_midref(acb_imagref(p)), ARF_RND_NEAR));
-    double b = hypot(arf_get_d(arb_midref(acb_realref(q)), ARF_RND_NEAR), arf_get_d(arb_midref(acb_imagref(q)), ARF_RND_NEAR));
-    double c = hypot(arf_get_d(arb_midref(acb_realref(r)), ARF_RND_NEAR), arf_get_d(arb_midref(acb_imagref(r)), ARF_RND_NEAR));
+    double a = hypot(mth_arb_mid_d(acb_realref(p)), mth_arb_mid_d(acb_imagref(p)));
+    double b = hypot(mth_arb_mid_d(acb_realref(q)), mth_arb_mid_d(acb_imagref(q)));
+    double c = hypot(mth_arb_mid_d(acb_realref(r)), mth_arb_mid_d(acb_imagref(r)));
     return a <= 1e-8 * (b + c) || acb_contains_zero(p);
 }
 
@@ -306,13 +307,13 @@ static int ap_eval_acb(acb_t S, int kind, acb_srcptr e, const acb_t X, const acb
     int sA = (kind == 1 || kind == 2 || kind == 4), sB = (kind == 4), sC = (kind == 1 || kind == 3);
     double er[6], ei[6];
     for (int k = 0; k < 6; k++) {
-        er[k] = arf_get_d(arb_midref(acb_realref(e + k)), ARF_RND_NEAR);
-        ei[k] = arf_get_d(arb_midref(acb_imagref(e + k)), ARF_RND_NEAR);
+        er[k] = mth_arb_mid_d(acb_realref(e + k));
+        ei[k] = mth_arb_mid_d(acb_imagref(e + k));
     }
-    double Xa = ap_absd(arf_get_d(arb_midref(acb_realref(X)), ARF_RND_NEAR),
-                        arf_get_d(arb_midref(acb_imagref(X)), ARF_RND_NEAR));
-    double yr = arf_get_d(arb_midref(acb_realref(Y)), ARF_RND_NEAR);
-    double yi = arf_get_d(arb_midref(acb_imagref(Y)), ARF_RND_NEAR);
+    double Xa = ap_absd(mth_arb_mid_d(acb_realref(X)),
+                        mth_arb_mid_d(acb_imagref(X)));
+    double yr = mth_arb_mid_d(acb_realref(Y));
+    double yi = mth_arb_mid_d(acb_imagref(Y));
     double g; int back;
     appell_engine_info(kind, yr, yi, &g, &back);
     /* terminating outer series */
@@ -603,8 +604,8 @@ static int ap_on_cut(const acb_t z) {
 static void ap_euler_acb(acb_t res, acb_srcptr p, slong prec) {
     double re[6], im[6];
     for (int k = 0; k < 6; k++) {
-        re[k] = arf_get_d(arb_midref(acb_realref(p + k)), ARF_RND_NEAR);
-        im[k] = arf_get_d(arb_midref(acb_imagref(p + k)), ARF_RND_NEAR);
+        re[k] = mth_arb_mid_d(acb_realref(p + k));
+        im[k] = mth_arb_mid_d(acb_imagref(p + k));
     }
     acb_t ca;
     acb_init(ca);
@@ -762,8 +763,8 @@ void appell_acb(acb_t res, int kind, acb_srcptr p, slong prec) {
     double re[7], im[7];
     for (int k = 0; k < n; k++) {
         if (!acb_is_finite(p + k)) { acb_indeterminate(res); return; }
-        re[k] = arf_get_d(arb_midref(acb_realref(p + k)), ARF_RND_NEAR);
-        im[k] = arf_get_d(arb_midref(acb_imagref(p + k)), ARF_RND_NEAR);
+        re[k] = mth_arb_mid_d(acb_realref(p + k));
+        im[k] = mth_arb_mid_d(acb_imagref(p + k));
     }
     /* a pole: a denominator parameter a non-positive integer */
     if ((kind == 1 && ap_nonpos_int_acb(p + 3)) || (kind == 3 && ap_nonpos_int_acb(p + 4)) ||

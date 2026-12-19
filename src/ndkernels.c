@@ -363,7 +363,7 @@ static const NDUnaryKernel NDKU_Unitize =
  * not a finite positive number makes the helper decline, so the List path
  * issues Unitize::post per element exactly as it would unpacked. */
 static const NDBinaryKernel NDKB_Unitize =
-    { NULL, false, unitize_machine_tol_r, unitize_machine_tol_i, true, NULL, NULL };
+    { .to_int_r = unitize_machine_tol_r, .to_int_i = unitize_machine_tol_i, .to_int = true };
 
 /* The other five keep their existing real-closed kernels untouched -- the
  * Compile VM and the scalar consumers still use those -- and gain the narrowing
@@ -427,15 +427,16 @@ static bool ndk_UnitTriangle2_c(double are, double aim, double bre, double bim,
     return unittriangle2_machine_r(are, bre, rr);
 }
 static const NDBinaryKernel NDKB_UnitTriangle =
-    { ndk_UnitTriangle2_c, true, NULL, NULL, false, NULL, NULL };
+    { .cplx = ndk_UnitTriangle2_c, .real_closed = true };
 static const NDBinaryKernel NDKB_HeavisidePi =
-    { NULL, false, heavisidepi2_machine_r, heavisidepi2_machine_i, true, NULL, NULL };
+    { .to_int_r = heavisidepi2_machine_r, .to_int_i = heavisidepi2_machine_i, .to_int = true };
 /* UnitBox[x, y] = UnitBox[x] UnitBox[y], the closed box, narrowing like the
  * one-argument kernel (piecewise.c unitbox2_machine_r / _i). */
 static const NDBinaryKernel NDKB_UnitBox =
-    { NULL, false, unitbox2_machine_r, unitbox2_machine_i, true, NULL, NULL };
+    { .to_int_r = unitbox2_machine_r, .to_int_i = unitbox2_machine_i, .to_int = true };
 static const NDBinaryKernel NDKB_HeavisideTheta =
-    { NULL, false, heavisidetheta2_machine_r, heavisidetheta2_machine_i, true, NULL, NULL };
+    { .to_int_r = heavisidetheta2_machine_r, .to_int_i = heavisidetheta2_machine_i,
+      .to_int = true };
 
 /* ---- binary (scalar-index) ---------------------------------------------- */
 
@@ -451,7 +452,7 @@ static bool ndk_LogB_c(double bre, double bim, double zre, double zim,
     *rr = creal(w); *ri = cimag(w);
     return isfinite(*rr) && isfinite(*ri);
 }
-static const NDBinaryKernel NDKB_Log = { ndk_LogB_c, false, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_Log = { .cplx = ndk_LogB_c };
 
 /* ArcTan[x, y] = arg(x + I y). Real for real inputs (real_closed). */
 static bool ndk_ArcTan2_c(double xre, double xim, double yre, double yim,
@@ -477,7 +478,7 @@ static bool ndk_ArcTan2_c(double xre, double xim, double yre, double yim,
     *rr = creal(w); *ri = cimag(w);
     return isfinite(*rr) && isfinite(*ri);
 }
-static const NDBinaryKernel NDKB_ArcTan = { ndk_ArcTan2_c, true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_ArcTan = { .cplx = ndk_ArcTan2_c, .real_closed = true };
 
 /* Mod[m, n] (the floored remainder, carrying the divisor's sign) and
  * Quotient[m, n] = floor(m/n) over real arrays. Mod is mth_mod_machine -- the
@@ -589,9 +590,11 @@ static bool ndk_Quotient_ri(double m, double n, int64_t* o) {
 }
 
 static const NDBinaryKernel NDKB_Mod =
-    { ndk_Mod_c,      true, NULL,             ndk_Mod_ii,      true, ndk_Mod_whole, NULL };
+    { .cplx = ndk_Mod_c, .real_closed = true, .to_int_i = ndk_Mod_ii, .to_int = true,
+      .whole_i = ndk_Mod_whole };
 static const NDBinaryKernel NDKB_Quotient =
-    { ndk_Quotient_c, true, ndk_Quotient_ri,  ndk_Quotient_ii, true, NULL, NULL };
+    { .cplx = ndk_Quotient_c, .real_closed = true, .to_int_r = ndk_Quotient_ri,
+      .to_int_i = ndk_Quotient_ii, .to_int = true };
 
 /* ---- special functions: real machine kernels ---------------------------- */
 /* These cover the common real-array case at C speed via libc; a complex NDArray
@@ -635,7 +638,7 @@ static bool ndk_Erf2_c(double are, double aim, double bre, double bim,
     if (aim == 0.0 && bim == 0.0) { *ri = 0.0; return sf_erf2_r(are, bre, rr); }
     return sf_erf2_c(are, aim, bre, bim, rr, ri);
 }
-static const NDBinaryKernel NDKB_Erf = { ndk_Erf2_c, true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_Erf = { .cplx = ndk_Erf2_c, .real_closed = true };
 
 /* Bessel J/Y/I/K over real AND complex arrays (real order): the shared
  * dispatch in special_functions/sf_machine_bessel.c, which the scalar builtins
@@ -649,10 +652,10 @@ static bool ndk_BesselI_c(double nre, double nim, double zre, double zim, double
 { return sf_bessel_nd(SF_BESSEL_I, nre, nim, zre, zim, rr, ri); }
 static bool ndk_BesselK_c(double nre, double nim, double zre, double zim, double* rr, double* ri)
 { return sf_bessel_nd(SF_BESSEL_K, nre, nim, zre, zim, rr, ri); }
-static const NDBinaryKernel NDKB_BesselJ = { ndk_BesselJ_c, true, NULL, NULL, false, NULL, NULL };
-static const NDBinaryKernel NDKB_BesselY = { ndk_BesselY_c, true, NULL, NULL, false, NULL, NULL };
-static const NDBinaryKernel NDKB_BesselI = { ndk_BesselI_c, true, NULL, NULL, false, NULL, NULL };
-static const NDBinaryKernel NDKB_BesselK = { ndk_BesselK_c, true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_BesselJ = { .cplx = ndk_BesselJ_c, .real_closed = true };
+static const NDBinaryKernel NDKB_BesselY = { .cplx = ndk_BesselY_c, .real_closed = true };
+static const NDBinaryKernel NDKB_BesselI = { .cplx = ndk_BesselI_c, .real_closed = true };
+static const NDBinaryKernel NDKB_BesselK = { .cplx = ndk_BesselK_c, .real_closed = true };
 
 /* FactorialPower[x, n] and FactorialPower[x, n, h]: factorialpower_machine,
  * the scalar builtin's helper.  Real arguments only (a complex element, n = 0
@@ -663,7 +666,8 @@ static bool ndk_FactorialPower_c(double xre, double xim, double nre, double nim,
     *ri = 0.0;
     return factorialpower_machine(xre, nre, 1.0, rr);
 }
-static const NDBinaryKernel NDKB_FactorialPower = { ndk_FactorialPower_c, true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_FactorialPower = { .cplx = ndk_FactorialPower_c,
+  .real_closed = true };
 static bool ndk_FactorialPower_n(const double* re, const double* im, size_t n,
                                  double* rr, double* ri) {
     if (n != 3 || im[0] != 0.0 || im[1] != 0.0 || im[2] != 0.0) return false;
@@ -678,7 +682,7 @@ static bool ndk_Beta_c(double are, double aim, double bre, double bim,
                        double* rr, double* ri) {
     return sfg_beta_c(are, aim, bre, bim, rr, ri);
 }
-static const NDBinaryKernel NDKB_Beta = { ndk_Beta_c, true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_Beta = { .cplx = ndk_Beta_c, .real_closed = true };
 
 /* The Legendre elliptic integrals over real arrays, by Carlson's symmetric
  * forms (src/special_functions/elliptic.c). PARAMETER convention m = k^2.
@@ -718,8 +722,8 @@ static bool ndk_EllipticEInc_c(double pre, double pim, double mre, double mim,
     if (!elliptic_machine_e_inc(pre, mre, rr)) return false;
     *ri = 0.0; return isfinite(*rr);
 }
-static const NDBinaryKernel NDKB_EllipticF = { ndk_EllipticF_c,    true, NULL, NULL, false, NULL, NULL };
-static const NDBinaryKernel NDKB_EllipticE = { ndk_EllipticEInc_c, true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_EllipticF = { .cplx = ndk_EllipticF_c, .real_closed = true };
+static const NDBinaryKernel NDKB_EllipticE = { .cplx = ndk_EllipticEInc_c, .real_closed = true };
 
 static bool ndk_EllipticPi_c(double nre, double nim, double mre, double mim,
                              double* rr, double* ri) {
@@ -727,7 +731,7 @@ static bool ndk_EllipticPi_c(double nre, double nim, double mre, double mim,
     if (!elliptic_machine_pi(nre, mre, rr)) return false;
     *ri = 0.0; return isfinite(*rr);
 }
-static const NDBinaryKernel NDKB_EllipticPi = { ndk_EllipticPi_c, true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_EllipticPi = { .cplx = ndk_EllipticPi_c, .real_closed = true };
 
 static bool ndk_EllipticPiInc_n(const double* re, const double* im, size_t n,
                                 double* rr, double* ri) {
@@ -796,7 +800,7 @@ static bool ndk_ProductLog2_c(double kre, double kim, double zre, double zim,
     if (!sf_machine_productlog_k(kre, zre, zim, rr, ri)) return false;
     return !(zim == 0.0 && *ri != 0.0);
 }
-static const NDBinaryKernel NDKB_ProductLog = { ndk_ProductLog2_c, true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_ProductLog = { .cplx = ndk_ProductLog2_c, .real_closed = true };
 static const NDUnaryKernel NDKU_FresnelC       = { sf_fresnel_c_c, ndk_FresnelC_r, true, false, NULL, NULL, false, NULL };
 static const NDUnaryKernel NDKU_FresnelS       = { sf_fresnel_s_c, ndk_FresnelS_r, true, false, NULL, NULL, false, NULL };
 static const NDUnaryKernel NDKU_PolyGamma      = { ndk_PolyGamma_u, ndk_PolyGamma_r, true, false, NULL, NULL, false, NULL };
@@ -810,7 +814,7 @@ static bool ndk_JacobiZeta_c(double pre, double pim, double mre, double mim,
     *ri = 0.0;
     return sf_machine_jacobi_zeta(pre, mre, rr);
 }
-static const NDBinaryKernel NDKB_JacobiZeta = { ndk_JacobiZeta_c, true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_JacobiZeta = { .cplx = ndk_JacobiZeta_c, .real_closed = true };
 static bool ndk_CarlsonRF_n(const double* re, const double* im, size_t n,
                             double* rr, double* ri) {
     if (n != 3) return false;
@@ -829,7 +833,8 @@ static bool ndk_StieltjesGamma_c(double nre, double nim, double are, double aim,
 }
 /* a0_exact_int: StieltjesGamma[1., a] is StieltjesGamma::intnm, so the index
  * must arrive as an exact Integer (a broadcast scalar; Compile[]: _Integer). */
-static const NDBinaryKernel NDKB_StieltjesGamma = { ndk_StieltjesGamma_c, true, NULL, NULL, false, NULL, NULL, true };
+static const NDBinaryKernel NDKB_StieltjesGamma = { .cplx = ndk_StieltjesGamma_c,
+  .real_closed = true, .a0_exact_int = true };
 /* HarmonicNumber[n, r]: sf_machine_harmonic2, the scalar builtin's helper.
  * Real (n, r) only; a complex element or n <= -1 declines to the List path. */
 static bool ndk_HarmonicNumber2_c(double nre, double nim, double rre, double rim,
@@ -838,7 +843,8 @@ static bool ndk_HarmonicNumber2_c(double nre, double nim, double rre, double rim
     *ri = 0.0;
     return sf_machine_harmonic2(nre, rre, rr);
 }
-static const NDBinaryKernel NDKB_HarmonicNumber = { ndk_HarmonicNumber2_c, true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_HarmonicNumber = { .cplx = ndk_HarmonicNumber2_c,
+  .real_closed = true };
 /* Zeta's complex arm: the same sf_zeta_c the scalar builtin calls. */
 static bool ndk_Zeta_c(double sr, double si, double* rr, double* ri) { return sf_zeta_c(sr, si, rr, ri); }
 static const NDUnaryKernel NDKU_Zeta           = { ndk_Zeta_c, ndk_Zeta_r,     true, false, NULL, NULL, false, NULL };
@@ -866,8 +872,8 @@ static bool ndk_LucasPoly_c(double nre, double nim, double xre, double xim,
     *ri = 0.0;
     return sf_machine_lucas_poly(nre, xre, rr);
 }
-static const NDBinaryKernel NDKB_Fibonacci = { ndk_FibonacciPoly_c, true, NULL, NULL, false, NULL, NULL };
-static const NDBinaryKernel NDKB_LucasL    = { ndk_LucasPoly_c,     true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_Fibonacci = { .cplx = ndk_FibonacciPoly_c, .real_closed = true };
+static const NDBinaryKernel NDKB_LucasL    = { .cplx = ndk_LucasPoly_c, .real_closed = true };
 /* Airy: real and complex arms of the shared kernels (sf_machine_bessel.c). */
 static bool ndk_AiryAi_c(double a, double b, double* r, double* i)      { return sf_airy_nd(SF_AIRY_AI, a, b, r, i); }
 static bool ndk_AiryBi_c(double a, double b, double* r, double* i)      { return sf_airy_nd(SF_AIRY_BI, a, b, r, i); }
@@ -938,10 +944,10 @@ static bool ndk_LegendreQ_c(double nre, double nim, double xre, double xim,
     }
     return sf_machine_legendre_q_c(nre, xre, xim, rr, ri);
 }
-static const NDBinaryKernel NDKB_Pochhammer = { ndk_Pochhammer_c, true, NULL, NULL, false, NULL, NULL };
-static const NDBinaryKernel NDKB_Binomial   = { ndk_Binomial_c,   true, NULL, NULL, false, NULL, NULL };
-static const NDBinaryKernel NDKB_LegendreP  = { ndk_LegendreP_c,  true, NULL, NULL, false, NULL, NULL };
-static const NDBinaryKernel NDKB_LegendreQ  = { ndk_LegendreQ_c,  true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_Pochhammer = { .cplx = ndk_Pochhammer_c, .real_closed = true };
+static const NDBinaryKernel NDKB_Binomial   = { .cplx = ndk_Binomial_c, .real_closed = true };
+static const NDBinaryKernel NDKB_LegendreP  = { .cplx = ndk_LegendreP_c, .real_closed = true };
+static const NDBinaryKernel NDKB_LegendreQ  = { .cplx = ndk_LegendreQ_c, .real_closed = true };
 
 /* ExpIntegralE[n, z]: integer order n >= 0 (sf_machine_expint.c, the kernels
  * the scalar builtin calls). Real x > 0 stays real; complex z, and real x < 0
@@ -962,7 +968,7 @@ static bool ndk_ExpIntegralE_c(double nre, double nim, double xre, double xim,
  * 1.1236 - 0.0497 I), and a real-closed registration dropped that imaginary
  * part on the packed / NDArray / Compile surfaces (numeric-tower review, the G2
  * class, found by check-machine-boundary's ordinary probes). */
-static const NDBinaryKernel NDKB_ExpIntegralE = { ndk_ExpIntegralE_c, false, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_ExpIntegralE = { .cplx = ndk_ExpIntegralE_c };
 
 /* Anger-Weber and Kelvin: (nu, z) shims over the shared machine helpers of
  * special_functions/sf_machine_angerkelvin.c, which the scalar builtins call
@@ -996,7 +1002,7 @@ static bool ndk_##NAME##_c(double are, double aim, double bre, double bim,     \
     double v; if (!FN(are, bre, &v)) return false;                             \
     *rr = v; *ri = 0.0; return true;                                           \
 }                                                                              \
-static const NDBinaryKernel NDKB_##NAME = { ndk_##NAME##_c, true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_##NAME = { .cplx = ndk_##NAME##_c, .real_closed = true };
 NDK_BIN2(QPochhammer,       sf_machine_qpochhammer)
 NDK_BIN2(StruveH,           sf_machine_struve_h)
 NDK_BIN2(StruveL,           sf_machine_struve_l)
@@ -1018,7 +1024,7 @@ static bool ndk_MathieuCharacteristicExponent_c(double are, double aim, double b
     return sf_mathieu_exponent(are, aim, bre, bim, rr, ri);
 }
 static const NDBinaryKernel NDKB_MathieuCharacteristicExponent =
-    { ndk_MathieuCharacteristicExponent_c, false, NULL, NULL, false, NULL, NULL };
+    { .cplx = ndk_MathieuCharacteristicExponent_c };
 #undef NDK_BIN2
 
 /* PolyLog[s, z]: written out because it has a machine COMPLEX arm. A wholly
@@ -1033,7 +1039,7 @@ static bool ndk_PolyLog_c(double sre, double sim, double zre, double zim,
     }
     return sf_polylog_c(sre, sim, zre, zim, rr, ri);
 }
-static const NDBinaryKernel NDKB_PolyLog = { ndk_PolyLog_c, true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_PolyLog = { .cplx = ndk_PolyLog_c, .real_closed = true };
 /* Hypergeometric0F1[b, z]: written out (not NDK_BIN2) for its machine COMPLEX
  * arm -- a complex z or b goes to sf_machine_hyper0f1_c instead of declining, so
  * a complex buffer computes on the buffer. Same helpers as the scalar builtin. */
@@ -1046,7 +1052,7 @@ static bool ndk_Hypergeometric0F1_c(double are, double aim, double bre, double b
     return sf_machine_hyper0f1_c(are, aim, bre, bim, ore, oim);
 }
 static const NDBinaryKernel NDKB_Hypergeometric0F1 =
-    { ndk_Hypergeometric0F1_c, true, NULL, NULL, false, NULL, NULL };
+    { .cplx = ndk_Hypergeometric0F1_c, .real_closed = true };
 
 /* ChebyshevT and ChebyshevU are written out rather than generated by NDK_BIN2
  * because each has a machine COMPLEX arm as well (the generated form declines
@@ -1063,7 +1069,7 @@ static bool ndk_ChebyshevT_c(double are, double aim, double bre, double bim,
     }
     return sf_machine_chebyshev_t_c(are, bre, bim, ore, oim);   /* complex argument */
 }
-static const NDBinaryKernel NDKB_ChebyshevT = { ndk_ChebyshevT_c, true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_ChebyshevT = { .cplx = ndk_ChebyshevT_c, .real_closed = true };
 
 static bool ndk_ChebyshevU_c(double are, double aim, double bre, double bim,
                              double* ore, double* oim) {
@@ -1074,7 +1080,7 @@ static bool ndk_ChebyshevU_c(double are, double aim, double bre, double bim,
     }
     return sf_machine_chebyshev_u_c(are, bre, bim, ore, oim);   /* complex argument */
 }
-static const NDBinaryKernel NDKB_ChebyshevU = { ndk_ChebyshevU_c, true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_ChebyshevU = { .cplx = ndk_ChebyshevU_c, .real_closed = true };
 
 /* HermiteH[n, x] (physicists'). Hand-written rather than via NDK_BIN2 because it
  * carries a machine COMPLEX arm: the order `a` must be a real integer, but the
@@ -1090,7 +1096,7 @@ static bool ndk_HermiteH_c(double are, double aim, double bre, double bim,
     }
     return sf_machine_hermite_h_c(are, bre, bim, ore, oim);   /* complex argument */
 }
-static const NDBinaryKernel NDKB_HermiteH = { ndk_HermiteH_c, true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_HermiteH = { .cplx = ndk_HermiteH_c, .real_closed = true };
 
 /* ParabolicCylinderD[nu, z], real or complex order and argument, through
  * sf_machine_pcfd / sf_machine_pcfd_cc -- the scalar builtin's machine helpers,
@@ -1105,7 +1111,8 @@ static bool ndk_ParabolicCylinderD_c(double are, double aim, double bre, double 
     }
     return sf_machine_pcfd_c(are, bre, bim, ore, oim);
 }
-static const NDBinaryKernel NDKB_ParabolicCylinderD = { ndk_ParabolicCylinderD_c, true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_ParabolicCylinderD = { .cplx = ndk_ParabolicCylinderD_c,
+  .real_closed = true };
 
 /* GegenbauerC[n, z] = 2 ChebyshevT[n, z]/n: sf_machine_gegenbauer2_c, the
  * scalar builtin's helper. Complex beyond z = -1 for a non-integer n, so not
@@ -1114,7 +1121,7 @@ static bool ndk_GegenbauerC_c(double are, double aim, double bre, double bim,
                               double* ore, double* oim) {
     return sf_machine_gegenbauer2_c(are, aim, bre, bim, ore, oim);
 }
-static const NDBinaryKernel NDKB_GegenbauerC = { ndk_GegenbauerC_c, false, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_GegenbauerC = { .cplx = ndk_GegenbauerC_c };
 
 /* The Jacobi elliptic family (JacobiSN ... JacobiSD, JacobiAmplitude,
  * InverseJacobiSN / CN / DN): (u, m) with real or complex parts, through
@@ -1134,7 +1141,7 @@ static const NDBinaryKernel NDKB_GegenbauerC = { ndk_GegenbauerC_c, false, NULL,
                                double* ore, double* oim) {                        \
         return sf_machine_jacobi(CODE, are, aim, bre, bim, ore, oim);              \
     }                                                                             \
-    static const NDBinaryKernel NDKB_##NAME = { ndk_##NAME##_c, REAL_CLOSED, NULL, NULL, false, NULL, NULL };
+    static const NDBinaryKernel NDKB_##NAME = { .cplx = ndk_##NAME##_c, .real_closed = REAL_CLOSED };
 #define NDK_JAC(NAME, CODE) NDK_JAC_KERNEL(NAME, CODE, true)
 NDK_JAC(JacobiSN, JAC_SN) NDK_JAC(JacobiCN, JAC_CN) NDK_JAC(JacobiDN, JAC_DN)
 NDK_JAC(JacobiCD, JAC_CD) NDK_JAC(JacobiCS, JAC_CS) NDK_JAC(JacobiDC, JAC_DC)
@@ -1152,7 +1159,7 @@ NDK_JAC(InverseJacobiCN, JAC_ICN) NDK_JAC_KERNEL(InverseJacobiDN, JAC_IDN, false
                                double* ore, double* oim) {                        \
         return sf_machine_hankel_sph(CODE, are, aim, bre, bim, ore, oim);          \
     }                                                                             \
-    static const NDBinaryKernel NDKB_##NAME = { ndk_##NAME##_c, false, NULL, NULL, false, NULL, NULL };
+    static const NDBinaryKernel NDKB_##NAME = { .cplx = ndk_##NAME##_c };
 NDK_HS(HankelH1, HS_H1) NDK_HS(HankelH2, HS_H2)
 NDK_HS(SphericalHankelH1, HS_SH1) NDK_HS(SphericalHankelH2, HS_SH2)
 /* j and y are real on real input except for a non-integer order below 0: real-
@@ -1164,7 +1171,7 @@ NDK_HS(SphericalHankelH1, HS_SH1) NDK_HS(SphericalHankelH2, HS_SH2)
         if (!sf_machine_hankel_sph(CODE, are, aim, bre, bim, ore, oim)) return false; \
         return !(aim == 0.0 && bim == 0.0 && *oim != 0.0);                        \
     }                                                                             \
-    static const NDBinaryKernel NDKB_##NAME = { ndk_##NAME##_c, true, NULL, NULL, false, NULL, NULL };
+    static const NDBinaryKernel NDKB_##NAME = { .cplx = ndk_##NAME##_c, .real_closed = true };
 NDK_HSR(SphericalBesselJ, HS_SJ) NDK_HSR(SphericalBesselY, HS_SY)
 
 /* LaguerreL[n, x] (ordinary Laguerre, a = 0). Hand-written rather than via
@@ -1182,7 +1189,7 @@ static bool ndk_LaguerreL_c(double are, double aim, double bre, double bim,
     }
     return sf_machine_laguerre_l_c(are, bre, bim, ore, oim);   /* complex argument */
 }
-static const NDBinaryKernel NDKB_LaguerreL = { ndk_LaguerreL_c, true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_LaguerreL = { .cplx = ndk_LaguerreL_c, .real_closed = true };
 
 /* N-ary kernels: arity >= 3, which the unary/binary descriptors cannot express.
  * Consumed by the Compile[] VM; the NDArray element-wise path still degrades for
@@ -1448,9 +1455,9 @@ static const NDNaryKernel NDKN_MathieuCPrime       = { ndk_MathieuCPrime_n, 3, t
 static const NDNaryKernel NDKN_MathieuS            = { ndk_MathieuS_n, 3, true, 0 };
 static const NDNaryKernel NDKN_MathieuSPrime       = { ndk_MathieuSPrime_n, 3, true, 0 };
 #define REG_N(NAME) symtab_set_ndarray_nary_kernel(#NAME, &NDKN_##NAME)
-static const NDBinaryKernel NDKB_PolyGamma   = { ndk_PolyGamma_c,   true, NULL, NULL, false, NULL, NULL };
-static const NDBinaryKernel NDKB_HurwitzZeta = { ndk_HurwitzZeta_c, true, NULL, NULL, false, NULL, NULL };
-static const NDBinaryKernel NDKB_Zeta        = { ndk_Zeta2_c, true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_PolyGamma   = { .cplx = ndk_PolyGamma_c, .real_closed = true };
+static const NDBinaryKernel NDKB_HurwitzZeta = { .cplx = ndk_HurwitzZeta_c, .real_closed = true };
+static const NDBinaryKernel NDKB_Zeta        = { .cplx = ndk_Zeta2_c, .real_closed = true };
 /* Gamma[a, z], the upper incomplete gamma: gamma_upper_machine, the helper the
  * scalar builtin calls.  Registered real_closed, so a REAL pair whose value
  * leaves the real axis (z < 0 with a non-integer a) declines here and the List
@@ -1460,7 +1467,7 @@ static bool ndk_GammaUpper_c(double are, double aim, double zre, double zim,
     if (!gamma_upper_machine(are, aim, zre, zim, rr, ri)) return false;
     return !(aim == 0.0 && zim == 0.0 && *ri != 0.0);
 }
-static const NDBinaryKernel NDKB_Gamma       = { ndk_GammaUpper_c, true, NULL, NULL, false, NULL, NULL };
+static const NDBinaryKernel NDKB_Gamma       = { .cplx = ndk_GammaUpper_c, .real_closed = true };
 
 /* ---- registration ------------------------------------------------------- */
 

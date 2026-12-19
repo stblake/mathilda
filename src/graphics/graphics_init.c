@@ -204,12 +204,12 @@ static Expr* ld_eval_owned(Expr* e) {
 
 /* x + f (t - x), evaluated; `x` and `f` borrowed, `t` an integer target. */
 static Expr* ld_blend_component(const Expr* x, const Expr* f, int64_t t) {
-    Expr* neg[2] = { expr_new_integer(-1), expr_copy(x) };
+    Expr* neg[2] = { expr_new_integer(-1), expr_copy((Expr*)x) };
     Expr* diff_args[2] = { expr_new_integer(t),
                            expr_new_function(expr_new_symbol(SYM_Times), neg, 2) };
     Expr* diff = expr_new_function(expr_new_symbol(SYM_Plus), diff_args, 2);
-    Expr* prod_args[2] = { expr_copy(f), diff };
-    Expr* sum_args[2] = { expr_copy(x),
+    Expr* prod_args[2] = { expr_copy((Expr*)f), diff };
+    Expr* sum_args[2] = { expr_copy((Expr*)x),
                           expr_new_function(expr_new_symbol(SYM_Times), prod_args, 2) };
     return ld_eval_owned(expr_new_function(expr_new_symbol(SYM_Plus), sum_args, 2));
 }

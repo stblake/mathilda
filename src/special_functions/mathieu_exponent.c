@@ -99,6 +99,7 @@
 #include <flint/arb.h>
 #include <flint/acb.h>
 #include <flint/mag.h>
+#include "flint_compat.h"   /* mth_arb_mid_d */
 #endif
 
 #ifndef M_PI
@@ -460,10 +461,10 @@ static bool me_monodromy_acb(acb_t P1, acb_t P2, const acb_t a, const acb_t q,
 
 /* One evaluation at working precision wp (midpoints a, q). */
 static bool me_eval_acb(acb_t res, const acb_t a, const acb_t q, slong wp) {
-    double ar = arf_get_d(arb_midref(acb_realref(a)), ARF_RND_NEAR);
-    double ai = arf_get_d(arb_midref(acb_imagref(a)), ARF_RND_NEAR);
-    double qr = arf_get_d(arb_midref(acb_realref(q)), ARF_RND_NEAR);
-    double qi = arf_get_d(arb_midref(acb_imagref(q)), ARF_RND_NEAR);
+    double ar = mth_arb_mid_d(acb_realref(a));
+    double ai = mth_arb_mid_d(acb_imagref(a));
+    double qr = mth_arb_mid_d(acb_realref(q));
+    double qi = mth_arb_mid_d(acb_imagref(q));
     if (!isfinite(ar) || !isfinite(ai) || !isfinite(qr) || !isfinite(qi)) return false;
     double w = sqrt(hypot(ar, ai) + 2.0 * hypot(qr, qi)) + 1.0;
     if (!(w <= ME_MAX_W)) return false;
@@ -518,8 +519,8 @@ static bool me_eval_acb(acb_t res, const acb_t a, const acb_t q, slong wp) {
         acb_div_onei(x, x);
         acb_mul_2exp_si(x, x, 1);
         acb_div_arb(x, x, pi, wp);
-        mex nu = me_c(arf_get_d(arb_midref(acb_realref(x)), ARF_RND_NEAR),
-                      arf_get_d(arb_midref(acb_imagref(x)), ARF_RND_NEAR));
+        mex nu = me_c(mth_arb_mid_d(acb_realref(x)),
+                      mth_arb_mid_d(acb_imagref(x)));
         int sg; double k; bool neg;
         me_pick(nu, me_sqrt(me_c(ar, ai)), &sg, &k, &neg);
         if (sg < 0) acb_neg(x, x);

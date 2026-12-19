@@ -284,7 +284,7 @@ static const NDUnaryKernel NDKU_KleinInvariantJ =
 static const NDUnaryKernel NDKU_DedekindEta =
     { sfx_dedekind_eta_c, NULL, false, false, NULL, NULL, false, NULL };
 static const NDBinaryKernel NDKB_GammaRegularized =
-    { sfx_gamma_regularized_c, true, NULL, NULL, false, NULL, NULL };
+    { .cplx = sfx_gamma_regularized_c, .real_closed = true };
 static const NDNaryKernel NDKN_Hypergeometric2F1Regularized =
     { sfx_hyper2f1reg_n, 4, true, 0 };
 

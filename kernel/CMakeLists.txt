@@ -88,8 +88,26 @@ add_custom_target(mathilda_lib
 # Set MATHILDA_EXTRA_LIBS to pin an exact list instead (a ;-list of -l/-L
 # flags, library names or full paths). Empty (the default) means "query the
 # makefile on every configure", so changing MATHILDA_MAKE_FLAGS re-derives it.
-set(MATHILDA_EXTRA_LIBS "" CACHE STRING
+#
+# A build tree configured before #131 carries a NON-empty MATHILDA_EXTRA_LIBS
+# that the old CMakeLists computed itself (find_library) and cached -- a value
+# nobody pinned, which this logic would otherwise honour as a pin forever. It
+# froze the link line at whatever the makefile linked that day, so a library
+# the makefile later began to link (ARPACK, for krylov_schur.o) was missing and
+# the kernel failed to link with undefined dsaupd_c/znaupd_c/... in a tree that
+# had not been reconfigured since. Such an entry is recognised by the old
+# docstring, which `set(... CACHE ...)` never rewrites, and is reset to empty
+# (re-derived) once; the FORCE gives it the new docstring, so a value set after
+# that is a real pin and is kept.
+set(_mth_extra_libs_doc
     "Transitive libs for libmathilda.a (empty: ask `make print-libs`)")
+get_property(_mth_extra_libs_old_doc CACHE MATHILDA_EXTRA_LIBS PROPERTY HELPSTRING)
+if(_mth_extra_libs_old_doc STREQUAL "Transitive libs for libmathilda.a")
+    message(STATUS "xmathilda: discarding the MATHILDA_EXTRA_LIBS an older "
+                   "CMakeLists cached (${MATHILDA_EXTRA_LIBS}); re-deriving it")
+    set(MATHILDA_EXTRA_LIBS "" CACHE STRING "${_mth_extra_libs_doc}" FORCE)
+endif()
+set(MATHILDA_EXTRA_LIBS "" CACHE STRING "${_mth_extra_libs_doc}")
 
 if(MATHILDA_EXTRA_LIBS)
     set(_mth_libs ${MATHILDA_EXTRA_LIBS})
@@ -125,6 +143,10 @@ else()
     endforeach()
     message(STATUS "xmathilda: libmathilda.a links: ${_mth_line}")
 endif()
+
+# libm is linked once, below; the makefile's line names it too (-lm), and the
+# duplicate made Apple's ld warn "ignoring duplicate libraries: '-lm'".
+list(REMOVE_ITEM _mth_libs "-lm" "m")
 
 # --- The kernel executable -------------------------------------------------
 add_executable(xmathilda
