@@ -8854,7 +8854,11 @@ parameter: `<|"Rules" -> {a -> kappa^2}, "Back" -> {kappa -> Sqrt[a]}, "Integran
 `Trager`GroebnerLex[polys, vars]` takes the symbols outside vars as parameters when none
 are declared (monic over Q(params), coefficients in lowest terms). A public value names the
 symbols its call made with Unique without their session counters, and the kappa of
-`Trager`UnnestRadicals` is `Trager`kappa`, not a `Global`` symbol.
+`Trager`UnnestRadicals` is `Trager`kappa`, not a `Global`` symbol. The names are a
+session-wide bijection: a symbol keeps the public name it was first given, and a name, once
+given, stands for that one symbol. The first residue-field generator of a session is `t`,
+the next distinct one `t1`, then `t2`, ...; so a public value passed back to any public
+function is exactly the value the implementation made, however many calls came between.
 
 ```
 In[1]:= Trager`$GoodPrimeLog = {};

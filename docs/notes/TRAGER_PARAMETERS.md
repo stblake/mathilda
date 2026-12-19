@@ -2429,7 +2429,13 @@ Found while writing the chapter on parameters of the Symbolic Integration II boo
 4. **Symbols.** The kappa of `Trager`UnnestRadicals` (Unnest's p = kappa^2/r) and of
    `tragerParamRadicals` are `kappa`, `kappa1`, ... in the package's context, not
    `Global`kappaN`. A public value names the symbols its call made with Unique without their
-   session counters (`Z`, `t`, not `Z8`, `t9`; `tragerPublicStableName`). `$GoodPrimeRecord` is
+   session counters (`Z`, `t`, not `Z8`, `t9`; `tragerPublicStableName`). The names are a
+   session-wide bijection (`tragerPublicTwinName`, `tragerPublicTwin` / `tragerPublicBack`):
+   a symbol keeps its first twin, and a twin stands for one symbol, so the second distinct
+   generator of a session is `t1`. (As first shipped in v0.7328 every call took `t` afresh;
+   a value passed back then reached the implementation as the last symbol to take the name,
+   and the divisor of `dx/((x - 5) Sqrt[x^3 + 4])` tested principal at every multiple modulo
+   29.) `$GoodPrimeRecord` is
    on the shifted model x = a + 1/z: its variables are `Trager`z` and `Trager`Y`, and its key
    "Back" maps them to the integrand's x and y.
 5. **GroebnerLex.** The public `Trager`GroebnerLex[polys, vars]` takes the symbols outside vars

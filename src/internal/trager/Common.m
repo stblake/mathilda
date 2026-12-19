@@ -96,7 +96,7 @@ tragerPublicNote[short_String] := If[tragerPublicOrderQ[short],
 
 Trager`TragerFailure::usage = "Trager`TragerFailure[class, reason, info] is the failure a public Trager` (or Bronstein`) library function returns where its implementation throws one: class is \"NonElementary\" (a certificate), \"Decline\", \"Incomplete\", \"Unimplemented\", \"ConstantField\" or \"Internal\", reason a string and info an association of details. Trager`TragerFailQ tests for it; passed back to a public function it is the package's own failure object again. TragerIntegrate and Integrate report failures as lists instead.";
 
-tragerPublicTwin::usage = "tragerPublicTwin[full] is the public symbol (held, HoldComplete[s]) standing for the private symbol of full name full in public values, registered by tragerPublicForm; tragerPublicBack[pubFull] the private one (HoldComplete) behind a public twin or alias, for tragerPublicInbound.";
+tragerPublicTwin::usage = "tragerPublicTwin[pub, full] is the full name of the public twin (or alias) in context pub that stands for the symbol of full name full in public values, registered by tragerPublicForm for the whole session (None before); tragerPublicBack[pubFull] the symbol (HoldComplete) behind a public twin or alias, for tragerPublicInbound. The two are inverse maps (tragerPublicTwinName): no public name stands for two symbols.";
 tragerPublicBack::usage = tragerPublicTwin::usage;
 tragerPublicAliasOf::usage = "tragerPublicAliasOf[privFull] is the full name of the public alias of the private function privFull (tragerExportLibrary), Missing otherwise.";
 tragerPublicAliasOf[_] := Missing[];
@@ -106,10 +106,15 @@ tragerPublicSymbols[e_, ctxs_List] := Select[
   DeleteDuplicates[Cases[HoldComplete[e], s_Symbol :> HoldComplete[s], {0, Infinity}, Heads -> True]],
   MemberQ[ctxs, Context @@ #] &];
 
+tragerHeldName::usage = "tragerHeldName[h] is the short name of the symbol in h = HoldComplete[s], read without evaluating s (SymbolName @@ h evaluates a Module variable with a value: SymbolName[29]); tragerHeldFullName[h] its context and name.";
+tragerHeldName[HoldComplete[s_Symbol]] := SymbolName[Unevaluated[s]];
+tragerHeldFullName::usage = tragerHeldName::usage;
+tragerHeldFullName[h:HoldComplete[_Symbol]] := (Context @@ h) <> tragerHeldName[h];
+
 tragerDefinedQ::usage = "tragerDefinedQ[h] is True when the symbol in h = HoldComplete[s] has definitions (own, down or sub values).";
 tragerDefinedQ[HoldComplete[s_Symbol]] := Length[OwnValues[s]] > 0 || Length[DownValues[s]] > 0 || Length[SubValues[s]] > 0;
 
-tragerPublicForm::usage = "tragerPublicForm[pub, priv, v] is the value v of a public alias with no symbol of the private context priv (nor tragerFail): tragerFail[c, r, info] -> Trager`TragerFailure[c, r, info], a private function with a public alias -> the alias, any other private symbol without definitions -> its twin pub <> name (registered for tragerPublicInbound; a twin name that has definitions of its own is not used), a counter name made by Unique (Z15, t9) written without its counter (tragerPublicStableName: Z, t; Z1, ... when the value holds Z already). tragerPublicForm[pub, priv, v, HoldComplete[inputs]] also renames the fresh symbols of v: Global` symbols with a counter name (Unique[\"Z\"] in the library makes Global`Z8) that are not among the inputs, so that a public value does not depend on the session. A Module variable (Temporary, with a value) inside a held part is replaced by its value. A private function without an alias stays as it is.";
+tragerPublicForm::usage = "tragerPublicForm[pub, priv, v] is the value v of a public alias with no symbol of the private context priv (nor tragerFail): tragerFail[c, r, info] -> Trager`TragerFailure[c, r, info], a private function with a public alias -> the alias, any other private symbol without definitions -> its twin (tragerPublicTwinName: pub <> name, a counter name made by Unique (Z15, t9) without its counter (Z, t), followed by 1, 2, ... when that name stands for another symbol already, is used by another symbol of the value or has definitions; registered session-wide for tragerPublicInbound, so a symbol keeps its twin and a twin keeps its symbol). tragerPublicForm[pub, priv, v, HoldComplete[inputs]] also renames the fresh symbols of v: Global` symbols with a counter name (Unique[\"Z\"] in the library makes Global`Z8) that are not among the inputs, so that a public value does not depend on the session. A Module variable (Temporary, with a value) inside a held part is replaced by its value. A private function without an alias stays as it is.";
 tragerPublicForm[pub_String, priv_String, v_] := tragerPublicForm[pub, priv, v, None];
 (* keep = HoldComplete[inputs]: the fresh symbols are the counter-named Global`
    symbols of v (Unique["Z"] inside the library makes Global`Z8) that do not
@@ -120,15 +125,15 @@ tragerPublicForm[pub_String, priv_String, v_, keep_] := Module[{hs, fresh, rules
   fresh = If[keep === None, {},
     With[{inputs = tragerPublicSymbols[keep, {"Global`"}]},
       Select[tragerPublicSymbols[v, {"Global`"}],
-        tragerCounterNameQ[SymbolName @@ #] && !tragerDefinedQ[#] && !MemberQ[inputs, #] &]]];
+        tragerCounterNameQ[tragerHeldName[#]] && !tragerDefinedQ[#] && !MemberQ[inputs, #] &]]];
   hs = Join[hs, fresh];
   If[hs === {}, Return[v, Module]];
-  (* the short names a counter-named twin must not take: every symbol of v
-     that keeps its name (tragerPublicStableName) *)
-  used = SymbolName @@@ Select[DeleteDuplicates[Cases[HoldComplete[v], s_Symbol :> HoldComplete[s], {0, Infinity}, Heads -> True]],
-    !(MemberQ[hs, #] && !tragerDefinedQ[#] && tragerCounterNameQ[SymbolName @@ #]) &];
+  (* the short names a twin must not take: every symbol of v that keeps its
+     name (neither renamed here nor a private function, which keeps its own) *)
+  used = tragerHeldName /@ Select[DeleteDuplicates[Cases[HoldComplete[v], s_Symbol :> HoldComplete[s], {0, Infinity}, Heads -> True]],
+    !MemberQ[hs, #] || tragerDefinedQ[#] &];
   Do[
-    Module[{full = (Context @@ h) <> (SymbolName @@ h), tgt = None},
+    Module[{full = tragerHeldFullName[h], tgt = None},
       Which[
         h === HoldComplete[tragerFail], tgt = "Trager`TragerFailure",
         StringQ[tragerPublicAliasOf[full]], tgt = tragerPublicAliasOf[full],
@@ -138,12 +143,11 @@ tragerPublicForm[pub_String, priv_String, v_, keep_] := Module[{hs, fresh, rules
           AppendTo[rules, Replace[{h, OwnValues @@ h}, {HoldComplete[a_], {_ :> b_}} :> (HoldPattern[a] :> b)]],
         Context @@ h =!= priv && !MemberQ[fresh, h] || tragerDefinedQ[h], tgt = None,
         True,
-          With[{cand = pub <> tragerPublicStableName[SymbolName @@ h, used]},
-            used = Append[used, StringDrop[cand, StringLength[pub]]];
-            If[MatchQ[tragerPublicBack[cand], HoldComplete[_]] || !tragerDefinedQ[ToExpression[cand, InputForm, HoldComplete]],
-              tgt = cand]]];
+          tgt = tragerPublicTwinName[pub, h, used];
+          used = Append[used, StringDrop[tgt, StringLength[pub]]]];
       If[StringQ[tgt],
         tragerPublicBack[tgt] = h;
+        tragerPublicTwin[pub, full] = tgt;
         AppendTo[rules, Replace[{h, ToExpression[tgt, InputForm, HoldComplete]},
           {HoldComplete[a_], HoldComplete[b_]} :> (HoldPattern[a] :> b)]]]],
     {h, hs}];
@@ -151,20 +155,37 @@ tragerPublicForm[pub_String, priv_String, v_, keep_] := Module[{hs, fresh, rules
 
 tragerCounterNameQ::usage = "tragerCounterNameQ[name] is True for a symbol name made by Unique (letters followed by a counter: t9, Z15, tg26), whose number depends on the session.";
 tragerCounterNameQ[name_String] := StringMatchQ[name, RegularExpression["[A-Za-z]+[0-9]+"]];
-tragerPublicStableName::usage = "tragerPublicStableName[name, used] is the short name of the public twin of the private symbol name: name itself, except for a counter name (tragerCounterNameQ: t9, Z15) -- then its letters (t, Z), or the letters followed by 1, 2, ... when that is in the list used (the other names of the same value) -- so that a public value does not depend on how many symbols the session made before it.";
-tragerPublicStableName[name_String, used_List] := Module[{base, k = 0, c},
-  If[!tragerCounterNameQ[name], Return[name, Module]];
-  base = StringReplace[name, RegularExpression["[0-9]+$"] -> ""];
+tragerPublicStableName::usage = "tragerPublicStableName[name] is the short name a public twin of the private symbol name is first offered: name itself, except for a counter name (tragerCounterNameQ: t9, Z15) -- then its letters (t, Z) -- so that a public value does not depend on how many symbols the session made before it. tragerPublicTwinName adds 1, 2, ... when that name is taken.";
+tragerPublicStableName[name_String] :=
+  If[tragerCounterNameQ[name], StringReplace[name, RegularExpression["[0-9]+$"] -> ""], name];
+
+(* The twin registry is a bijection for the whole session.  A counter name
+   loses its counter (t9 -> t), so two different private symbols would share
+   the public name t if each call chose it afresh; a public value passed back
+   would then reach the implementation as whichever symbol registered t last
+   -- the residue-field generator t of one call standing for the t of another,
+   a silent wrong answer (v0.7328: Trager`JacMultiple on the divisor of
+   Trager`ComponentResidues found every multiple principal).  So a private
+   symbol keeps the twin it was first given, and a public name, once given,
+   stands for that one private symbol: the second distinct private t is t1. *)
+tragerPublicTwinName::usage = "tragerPublicTwinName[pub, h, used] is the full name of the public twin of the symbol h = HoldComplete[s] (a private symbol, or a fresh symbol of a public call): the twin registered for it before (tragerPublicTwin[pub, full]), else the first of pub <> base, pub <> base <> \"1\", pub <> base <> \"2\", ... (base = tragerPublicStableName of its name) that is not the twin of another symbol (tragerPublicBack), not among the short names used by the other symbols of the value, and has no definitions. The registry is session-wide and first-come, so the map from twins to the symbols they stand for is a bijection and a public value passed back reaches the implementation exactly as the implementation made it.";
+tragerPublicTwin[_String, _String] := None;
+tragerPublicTwinName[pub_String, h_HoldComplete, used_List] := Module[
+  {full = tragerHeldFullName[h], base, k = 0, c},
+  If[StringQ[tragerPublicTwin[pub, full]], Return[tragerPublicTwin[pub, full], Module]];
+  base = tragerPublicStableName[tragerHeldName[h]];
   c = base;
-  While[MemberQ[used, c], k++; c = base <> ToString[k]];
-  c];
+  While[MemberQ[used, c] || MatchQ[tragerPublicBack[pub <> c], HoldComplete[_]] ||
+        tragerDefinedQ[ToExpression[pub <> c, InputForm, HoldComplete]],
+    k++; c = base <> ToString[k]];
+  pub <> c];
 
 tragerPublicInbound::usage = "tragerPublicInbound[pub, hc] is the held argument sequence hc = HoldComplete[args] of a public alias with every public twin or alias registered by tragerPublicForm (Trager`TragerFailure included) replaced by the private symbol it stands for, so that a public value passed back reaches the implementation as the implementation made it.";
 tragerPublicInbound[pub_String, hc_HoldComplete] := Module[{hs, rules},
   hs = Select[tragerPublicSymbols[hc, DeleteDuplicates[{pub, "Trager`"}]],
-    MatchQ[tragerPublicBack[(Context @@ #) <> (SymbolName @@ #)], HoldComplete[_]] &];
+    MatchQ[tragerPublicBack[tragerHeldFullName[#]], HoldComplete[_]] &];
   If[hs === {}, Return[hc, Module]];
-  rules = Replace[{#, tragerPublicBack[(Context @@ #) <> (SymbolName @@ #)]},
+  rules = Replace[{#, tragerPublicBack[tragerHeldFullName[#]]},
     {HoldComplete[a_], HoldComplete[b_]} :> (HoldPattern[a] :> b)] & /@ hs;
   hc /. rules];
 tragerPublicBack["Trager`TragerFailure"] = HoldComplete[tragerFail];

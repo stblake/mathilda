@@ -102,8 +102,8 @@ static void test_good_prime_log(void) {
      * Unique symbols of the residue field without their session counters */
     TR_NO_PRIVATE("Trager`$GoodPrimeRecord");
     TR_TRUE("Trager`$GoodPrimeRecord[\"B\"][\"x\"] === Trager`z && Trager`$GoodPrimeRecord[\"B\"][\"y\"] === Trager`Y &&"
-            " Trager`$GoodPrimeRecord[\"Back\"] === {Trager`z -> 1/x, Trager`Y -> y/x^2} && Trager`$GoodPrimeRecord[\"Z\"] === Trager`Z &&"
-            " Trager`$GoodPrimeRecord[\"K\"][\"t\"] === Trager`t");
+            " Trager`$GoodPrimeRecord[\"Back\"] === {Trager`z -> 1/x, Trager`Y -> y/x^2} && StringMatchQ[ToString[Trager`$GoodPrimeRecord[\"Z\"], InputForm], RegularExpression[\"(Trager`)?Z[0-9]*\"]] &&"
+            " StringMatchQ[ToString[Trager`$GoodPrimeRecord[\"K\"][\"t\"], InputForm], RegularExpression[\"(Trager`)?t[0-9]*\"]]");
     TR_TRUE("Trager`$GoodPrimeLog = None; Trager`$GoodPrimeRecord = None; True");
 }
 
@@ -145,11 +145,18 @@ static void test_public_failures(void) {
  * Global` symbol, GroebnerLex takes free symbols as parameters, and the
  * diagnostics have public twins. */
 static void test_stable_names_and_twins(void) {
-    /* ComponentResidues: Z and t, not Z8 and t9 */
+    /* ComponentResidues: Z and t (Z1, t1, ... once those stand for the
+     * symbols of an earlier call: the registry is a bijection), never the
+     * session counters of Unique */
     TR_TRUE("With[{c = Trager`WithParameters[{apar}, Trager`ComponentResidues[x^2 - 1, (x^2 + 1) (x^4 + apar), 2, x^4 + apar, x]]},"
-            " c[\"Z\"] === Trager`Z && c[\"t\"] === Trager`t && c[\"R\"] === (1 + apar)^(-1) + Trager`Z^2]");
-    TR_TRUE("Trager`WithParameters[{a}, Trager`ComponentResidues[x^2 - 1, (x^2 + 1) (x^4 + a), 2, x^4 + a, x]] ==="
-            " Trager`WithParameters[{a}, Trager`ComponentResidues[x^2 - 1, (x^2 + 1) (x^4 + a), 2, x^4 + a, x]]");
+            " Context[Evaluate[c[\"Z\"]]] === \"Trager`\" && Context[Evaluate[c[\"t\"]]] === \"Trager`\" &&"
+            " StringMatchQ[SymbolName[c[\"Z\"]], RegularExpression[\"Z[0-9]*\"]] && StringMatchQ[SymbolName[c[\"t\"]], RegularExpression[\"t[0-9]*\"]] &&"
+            " c[\"R\"] === (1 + apar)^(-1) + c[\"Z\"]^2]");
+    /* two calls make two different private symbols, so their public values
+     * differ in the names only */
+    TR_TRUE("With[{c1 = Trager`WithParameters[{a}, Trager`ComponentResidues[x^2 - 1, (x^2 + 1) (x^4 + a), 2, x^4 + a, x]],"
+            " c2 = Trager`WithParameters[{a}, Trager`ComponentResidues[x^2 - 1, (x^2 + 1) (x^4 + a), 2, x^4 + a, x]]},"
+            " c1[\"t\"] =!= c2[\"t\"] && c1[\"Z\"] =!= c2[\"Z\"] && (c1 /. {c1[\"t\"] -> c2[\"t\"], c1[\"Z\"] -> c2[\"Z\"]}) === c2]");
     /* a counter-named symbol of the INPUT keeps its name */
     TR_TRUE("With[{c = Trager`WithParameters[{apar1}, Trager`ComponentResidues[x^2 - 1, (x^2 + 1) (x^4 + apar1), 2, x^4 + apar1, x]]},"
             " !FreeQ[c[\"R\"], apar1]]");
@@ -164,8 +171,11 @@ static void test_stable_names_and_twins(void) {
     TR_TRUE("Trager`GroebnerLex[{xx^2 - 2, yy - xx}, {yy, xx}] === {-2 + xx^2, -xx + yy}");
     TR_TRUE("StringContainsQ[MessageName[Trager`GroebnerLex, \"usage\"], \"Trager`Private`groebnerLex\"]");
     /* the kappa image of TragerParamRadicals */
-    TR_TRUE("Trager`ParamRadicalsImage[1/((xx - Sqrt[apar]) Sqrt[xx^2 + 1]), xx] ==="
-            " <|\"Rules\" -> {apar -> Trager`kappa^2}, \"Back\" -> {Trager`kappa -> Sqrt[apar]}, \"Integrand\" -> 1/((xx - Trager`kappa) Sqrt[xx^2 + 1])|>");
+    /* its kappa is Trager`kappa, or kappa1, ... when Trager`kappa stands
+     * already for another symbol (UnnestRadicals' kappa above) */
+    TR_TRUE("With[{im = Trager`ParamRadicalsImage[1/((xx - Sqrt[apar]) Sqrt[xx^2 + 1]), xx]}, With[{k = im[\"Back\"][[1, 1]]},"
+            " Context[k] === \"Trager`\" && StringMatchQ[SymbolName[k], RegularExpression[\"kappa[0-9]*\"]] && k =!= Trager`kappa &&"
+            " im === <|\"Rules\" -> {apar -> k^2}, \"Back\" -> {k -> Sqrt[apar]}, \"Integrand\" -> 1/((xx - k) Sqrt[xx^2 + 1])|>]]");
     TR_TRUE("Trager`ParamRadicalsImage[1/Sqrt[xx^3 + 1], xx] === None");
     /* the log routes of the last integration */
     TR_TRUE("Trager`TragerIntegrate[1/Sqrt[x^2 + 1], x]; ListQ[Trager`LogRoutes[]]");
@@ -232,6 +242,65 @@ static void test_twins_and_usages(void) {
     TR_TRUE("Trager`UnnestRadicals[Sqrt[x], x] === $Failed || ListQ[Trager`UnnestRadicals[Sqrt[x], x]]");
 }
 
+/* v0.7328 regression: the public twins form a session-wide bijection
+ * (Common.m, tragerPublicTwinName).  v0.7328 named every Unique symbol of a
+ * public value by its letters alone, so the residue-field generator t of
+ * Trager`ComponentResidues and the t that Trager`GoodPrimes made both became
+ * Trager`t; passed back, both reached the implementation as the last one
+ * registered, and every multiple of the residue divisor of
+ * dx/((x - 5) Sqrt[x^3 + 4]) modulo 29 tested principal -- order 1 where it
+ * is 15 (Symbolic Integration II, Section 9.5, examples/ch09/screen.m). */
+static void test_twin_bijection(void) {
+    char* r = tr_eval(
+        "bjC5 = Join[Trager`ComponentResidues[1, (x - 5) (x^3 + 4), 2, x^3 + 4, x], <|\"B\" -> Trager`CurveBasis[2, x^3 + 4, x],"
+        " \"genus\" -> 1, \"N\" -> 1, \"E\" -> (x - 5) (x^3 + 4), \"Ep\" -> D[(x - 5) (x^3 + 4), x]|>];"
+        " bjG5 = Trager`WithTragerOptions[{\"RadicalInfinityFrame\" -> False}, Trager`GoodPrimes[bjC5, 4]];"
+        " {bjFr, bjRed} = Trager`ModPFrame[bjC5, bjG5[[2]]]; bjF29 = Trager`FieldGF[29];"
+        " bjCl = Trager`SpecFrameClass[bjF29, bjFr, <|\"res\" -> bjC5[\"residues\"], \"b\" -> {1, -1}, \"ref\" -> None|>, bjRed]; True");
+    free(r);
+    TR_TRUE("(Trager`JacZeroQ[Trager`JacMultiple[bjF29, bjFr[\"B\"], bjCl, #]] & /@ {15, 10, 30, 6, 30}) === {True, False, True, False, True}");
+    TR_TRUE("bjG5[[2]][\"p\"] === 29 && Trager`OrderModP[bjC5, {1, -1}, bjG5[[2]]] === 15");
+    /* no public name stands for two symbols: the twins t, t1, ..., Z, Z1, ... registered so far stand for distinct symbols */
+    TR_TRUE("With[{bs = Trager`Private`tragerPublicBack[If[StringStartsQ[#, \"Trager`\"], #, \"Trager`\" <> #]] & /@"
+            "   Select[Names[\"Trager`*\"], StringMatchQ[#, RegularExpression[\"(Trager`)?[tZ][0-9]*\"]] &]},"
+            " Count[bs, HoldComplete[_]] >= 4 && DuplicateFreeQ[Cases[bs, HoldComplete[_]]]]");
+    /* a chained computation over Q(params): (x^2 - 1)/((x^2 + 1) Sqrt[x^4 + qpar])
+     * (Section 14.4, examples/ch14/torsion.m), with the residues of a second
+     * curve made in between (a second t and Z), specialised at a = 8/5 and
+     * reduced modulo its good primes.  The public chain must answer exactly
+     * as the private chain does: orders 3, 5, 6 modulo 11, 19, 23, and the
+     * k-th multiple of the class principal exactly when the order divides k
+     * (v0.7328: principal for every k). */
+    r = tr_eval(
+        "bpC = Trager`WithParameters[{qpar}, Trager`ComponentResidues[x^2 - 1, (x^2 + 1) (x^4 + qpar), 2, x^4 + qpar, x]];"
+        " bpO = Trager`ComponentResidues[1, (x - 5) (x^3 + 4), 2, x^3 + 4, x];"
+        " bpCtx = Join[bpC, <|\"B\" -> Trager`WithParameters[{qpar}, Trager`CurveBasis[2, x^4 + qpar, x]], \"genus\" -> 1, \"N\" -> x^2 - 1,"
+        " \"E\" -> (x^2 + 1) (x^4 + qpar), \"Ep\" -> D[(x^2 + 1) (x^4 + qpar), x]|>];"
+        " bpSpec = <|\"res\" -> bpC[\"residues\"], \"b\" -> {1, -1}, \"ref\" -> None|>;"
+        " bpS8 = Trager`WithParameters[{qpar}, Trager`ParamGoodSpecialization[bpCtx, bpSpec, {qpar -> 8/5}]][[1]];"
+        " bpG = Trager`WithTragerOptions[{\"RadicalInfinityFrame\" -> False}, Trager`GoodPrimes[bpS8, 3]];"
+        " bpJac[g_] := Module[{fr, red, F = Trager`FieldGF[g[\"p\"]], cl}, {fr, red} = Trager`ModPFrame[bpS8, g];"
+        "   cl = Trager`SpecFrameClass[F, fr, <|\"res\" -> bpS8[\"residues\"], \"b\" -> {1, -1}, \"ref\" -> None|>, red];"
+        "   Trager`JacZeroQ[Trager`JacMultiple[F, fr[\"B\"], cl, #]] & /@ Range[6]]; True");
+    free(r);
+    TR_TRUE("bpC[\"t\"] =!= bpO[\"t\"] && bpC[\"Z\"] =!= bpO[\"Z\"]");
+    TR_TRUE("({#[\"p\"], Trager`OrderModP[bpS8, {1, -1}, #]} & /@ bpG) === {{11, 3}, {19, 5}, {23, 6}}");
+    TR_TRUE("bpJac /@ bpG === {{False, False, True, False, False, True}, {False, False, False, False, True, False},"
+            " {False, False, False, False, False, True}}");
+    /* the same chain through the private functions */
+    r = tr_eval(
+        "ppC = Trager`WithParameters[{qpar}, Trager`Private`componentResidues[x^2 - 1, (x^2 + 1) (x^4 + qpar), 2, x^4 + qpar, x]];"
+        " ppCtx = Join[ppC, <|\"B\" -> Trager`WithParameters[{qpar}, Trager`Private`curveBasis[2, x^4 + qpar, x]], \"genus\" -> 1, \"N\" -> x^2 - 1,"
+        " \"E\" -> (x^2 + 1) (x^4 + qpar), \"Ep\" -> D[(x^2 + 1) (x^4 + qpar), x]|>];"
+        " ppSpec = <|\"res\" -> ppC[\"residues\"], \"b\" -> {1, -1}, \"ref\" -> None|>;"
+        " ppS8 = Trager`WithParameters[{qpar}, Trager`Private`paramGoodSpecialization[ppCtx, ppSpec, {qpar -> 8/5}]][[1]]; True");
+    free(r);
+    TR_TRUE("(ppS8[\"R\"] /. ppC[\"Z\"] -> Z) === (bpS8[\"R\"] /. bpC[\"Z\"] -> Z) === 5 + 13 Z^2");
+    TR_TRUE("Trager`WithParameters[{qpar}, Trager`ParamTorsionOrderSpec[bpCtx, bpSpec]] === Infinity &&"
+            " MatchQ[Trager`WithParameters[{qpar}, Catch[Trager`Private`paramTorsionOrderSpec[ppCtx, ppSpec], \"TragerFail\"]],"
+            " Trager`Private`tragerFail[\"NonElementary\", _, _]]");
+}
+
 int main(void) {
     alarm(400);
     tr_init();
@@ -242,6 +311,7 @@ int main(void) {
     test_public_values();
     test_twins_and_usages();
     test_stable_names_and_twins();
+    test_twin_bijection();
     printf("trager_public_scoping: %d assertions passed\n", tr_assertions);
     return 0;
 }
