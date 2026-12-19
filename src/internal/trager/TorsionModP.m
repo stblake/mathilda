@@ -476,7 +476,8 @@ torsionOrderSpec[ctx_Association, spec_Association] := Module[
     "prime-to-pq part" -> n0p, "N" -> n0p pPart[oq, p] pPart[op, q]];
   n0p pPart[oq, p] pPart[op, q]];
 
-torsionScreen::usage = "torsionScreen[ctx, spec, Nn] is False when Nn delta (delta the divisor spec) is shown NOT principal by reduction: Nn times its class is nonzero over GF(r) at one of tragerOption[\"TorsionScreenPrimes\"] good primes r beyond the two that determined Nn. Reduction at a good prime is a homomorphism of divisor class groups, so Nn delta principal forces Nn delta-bar principal; a False is therefore a proof, and with Nn the only possible order (torsionOrderSpec) a proof that delta has infinite order. True means no prime refuted it (the characteristic-0 test still decides). Genus 0 is always True.";
+torsionScreen::usage = "torsionScreen[ctx, spec, Nn] is False when Nn delta (delta the divisor spec) is shown NOT principal by reduction: Nn times its class is nonzero over GF(r) at one of tragerOption[\"TorsionScreenPrimes\"] good primes r beyond the two that determined Nn. Reduction at a good prime is a homomorphism of divisor class groups, so Nn delta principal forces Nn delta-bar principal; a False is therefore a proof, and with Nn the only possible order (torsionOrderSpec) a proof that delta has infinite order. True means no prime refuted it (the characteristic-0 test still decides). Genus 0 is always True. torsionScreen[ctx, spec, Infinity] is False: Infinity is the order Trager`TorsionOrder answers for a divisor proven of infinite order, no multiple of which is principal.";
+torsionScreen[_Association, _Association, Infinity] := False;
 torsionScreen[ctx_Association, spec_Association, Nn_Integer] := Module[
   {found, want, fr, red, Fr, Jn, c},
   If[ctx["genus"] === 0, Return[True]];

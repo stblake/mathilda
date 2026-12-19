@@ -245,6 +245,13 @@ divisors.
 gcd of the exponents of x in x f, no longer over 6..2. `1/(x (x^7 + 1)^(1/11))` answers in 6.6 s
 (223 leaves, verified; was > 120 s), the 1/13 variant likewise.
 
+**Follow-up (unreleased): the size of the answer.** v0.7320's canonical logands made it 252 leaves, and
+1/(x (x^24 + 1)^(1/24)) 1503 (540 at v0.7319): the radical engine's orbit generators on y^m = u + 1 are
+the conjugate forms Σ_i γ^(m−1−i) y^i / u. `linearRadicandRootSum` (Pipeline.m) now builds, for one
+radical of a linear radicand whose poles in t = radical are the roots of a binomial t^m − c₀, one
+RootSum of logands t − γ, taken when the usual answer has a RootSum or more than 256 leaves:
+`RootSum[#^11 - 1 &, Log[(x^7 + 1)^(1/11) - #]/# &]/7` (33 leaves). See TRAGER_PLAN.md, "One radical of a linear radicand". Tests: group c03.
+
 #### R4-A02. A rational part the rational integrator cannot finish
 The integrand is `RootSum[t^4 - 2, (t/5) dlog(t x^2 + (x + t) y - 1)]` with y = Sqrt[x^5 - x + 1]
 (reviewer A's `h1f.m`). `Method -> "Trager"` gives no answer in 1200 s. The trace stops after the

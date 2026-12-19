@@ -2042,6 +2042,85 @@ linearRadicandRational[f_, x_Symbol] := Module[{pows, bases, b0, nn, a, b, t = U
   F = G /. t -> b0^(1/nn);
   If[TrueQ[antiderivativeQ[f, F, x]], tragerNoteRoute["LinearRadicandRational"]; F, None]];
 
+(* -------------------------------------------------------------------------- *)
+(* One radical of a radicand linear in x: the RootSum over the poles in t     *)
+(* (R4-C03 follow-up).  With b = a x + b0 and t = b^(1/N) the curve is        *)
+(* rational, x = (t^N - b0)/a, and f dx = g(t) dt with g = P/Q rational.      *)
+(* When Q is squarefree the logarithmic part of the integral of g is          *)
+(*     Sum_{Q(gamma) = 0} c(gamma) Log[t - gamma],  c = R/Q' mod Q            *)
+(* (R the remainder of P by Q), one RootSum whose logands t - gamma are       *)
+(* degree 1 in the radical: the smallest logands there are.  This is what the *)
+(* u = x^k route reaches for 1/(x (x^24 + 1)^(1/24)): u = x^24, y^24 = u + 1, *)
+(* dx/(x y) = y^22 dy/(y^24 - 1), and the answer is                           *)
+(*     RootSum[#^24 - 1 &, Log[y - #]/# &]/24                                 *)
+(* where the radical engine's Galois orbits over the cyclotomic factors gave  *)
+(* the conjugate generators Sum_i gamma^(N-1-i) y^i / u, whose canonical      *)
+(* logands (canonicalLogands) are degree N - 1 in y: 1503 leaves.  The route  *)
+(* is built only when Q is a binomial t^m - c0 (the residues are the m-th    *)
+(* roots of unity up to a constant factor: the family of c dx/(x y) and      *)
+(* c y dx/x on y^m = G(x^k), deg G = 1 after u = x^k) with an irreducible     *)
+(* factor of degree >= 3 over Q (with factors of degree <= 2, Sqrt[x + 1]/x,  *)
+(* (x^4 + 1)^(1/4), the radical engine's real form is small).  Other poles    *)
+(* (1/((1 + x^2) (x + 2)^(1/3))) keep the real form whatever its size.  The   *)
+(* candidate is taken (rootSumOverRealForm, in                                *)
+(* tragerIntegrateBody) only when the usual route's answer has a RootSum of   *)
+(* its own or a real form of more than tragerOption["RootSumOverRealForm"]    *)
+(* (256) leaves: x^(1/3)/(1 + x^2) keeps its 63-leaf real form, (x + 1)^(1/12)/x *)
+(* (296 leaves of ArcTan and Log) and the u-image of 1/(x (x^24 + 1)^(1/24))  *)
+(* (1238) become RootSums of 35 and 30 leaves.  Continuity on                 *)
+(* the real line: for a real t, t - gamma with gamma non-real has an          *)
+(* imaginary part of constant sign, so its Log never crosses the cut, and a   *)
+(* real gamma has a real coefficient c(gamma) (R and Q' are rational), whose  *)
+(* Log[t - gamma] changes only where t = gamma, a pole of g, so of f.  The    *)
+(* answer is verified (antiderivativeQ); on any failure the usual route runs. *)
+(* -------------------------------------------------------------------------- *)
+linearRadicandRootSum::usage = "linearRadicandRootSum[f, x] is an antiderivative of f, Integrate[q(t), t] + RootSum[Q, c(#) Log[t - #] &] with t = (a x + b)^(1/N), when every radical of f is a power of ONE radicand a x + b (rational a, b; N the common denominator of the exponents) and f dx = (q + R/Q) dt with Q a squarefree binomial t^m - c0 (after the roots with c = 0 are dropped) with an irreducible factor of degree >= 3 over Q; c = R/Q' modulo Q (or 1/(Q'/R mod Q), whichever is smaller), the roots with c = 0 dropped. Verified (antiderivativeQ). None otherwise (tragerOption[\"LinearRadicandRootSum\"] -> False: always None). tragerIntegrateBody takes it over the usual route's answer by rootSumOverRealForm.";
+tragerOption["LinearRadicandRootSum"] = True;
+linearRadicandRootSum[f_, x_Symbol] := Module[
+  {pows, bases, b0, nn, a, b, t = Unique["Trager`Private`lrt"], Z = Unique["Trager`Private`lrz"], g, P, Q, qq, R, h, inv, c, c1, cs, F, poly},
+  If[!TrueQ[tragerOption["LinearRadicandRootSum"]] || tragerParams =!= {}, Return[None, Module]];
+  pows = radicalPowers[f, x];
+  If[pows === {}, Return[None, Module]];
+  bases = DeleteDuplicates[Together[First[#]] & /@ pows];
+  If[Length[bases] =!= 1, Return[None, Module]];
+  b0 = Expand[First[bases]];
+  If[!PolynomialQ[b0, x] || Exponent[b0, x] =!= 1, Return[None, Module]];
+  a = Coefficient[b0, x, 1]; b = Coefficient[b0, x, 0];
+  If[!rationalNumberQ[a] || !rationalNumberQ[b], Return[None, Module]];
+  nn = LCM @@ (Denominator[Last[#]] & /@ pows);
+  If[nn < 2, Return[None, Module]];
+  g = Together[((f /. Power[bb_, r_Rational] /; !FreeQ[bb, x] && Together[bb] === First[bases] :> t^(r nn))
+        /. x -> (t^nn - b)/a) nn t^(nn - 1)/a];
+  If[!FreeQ[g, x] || !FreeQ[g, Power[_, _Rational]] || !FreeQ[g, I], Return[None, Module]];
+  P = Expand[Numerator[g]]; Q = Expand[Denominator[g]];
+  If[!PolynomialQ[P, t] || !PolynomialQ[Q, t] || Exponent[Q, t] < 3 ||
+     !AllTrue[Flatten[{CoefficientList[P, t], CoefficientList[Q, t]}], rationalNumberQ], Return[None, Module]];
+  (* simple poles only, and a factor of degree >= 3 *)
+  If[Exponent[PolynomialGCD[Q, D[Q, t]], t] > 0, Return[None, Module]];
+  If[Max[Exponent[First[#], t] & /@ FactorList[Q]] < 3, Return[None, Module]];
+  {qq, R} = PolynomialQuotientRemainder[P, Q, t];
+  If[R === 0, Return[None, Module]];
+  (* the roots with residue 0 dropped *)
+  h = PolynomialGCD[Q, R];
+  If[Exponent[h, t] > 0, Q = Cancel[Q/h]; R = PolynomialRemainder[R, Q, t]];
+  Q = Expand[Q/Coefficient[Q, t, Exponent[Q, t]]];
+  (* the poles are the roots of a binomial t^m - c0 (the residues are the
+     m-th roots of unity up to a factor): elsewhere the real form is kept *)
+  If[Head[Q] =!= Plus || Length[Q] =!= 2 || Coefficient[Q, t, 0] === 0, Return[None, Module]];
+  {Q, R} = {Q, R} /. t -> Z;
+  (* c = R/Q' mod Q, through the inverse of Q' modulo Q *)
+  inv = PolynomialExtendedGCD[D[Q, Z], Q, Z];
+  If[Exponent[inv[[1]], Z] > 0, Return[None, Module]];
+  c = Expand[PolynomialRemainder[Expand[R inv[[2, 1]]/inv[[1]]], Q, Z]];
+  (* or 1/(Q'/R mod Q): Log[y - gamma]/gamma rather than gamma^23 Log[y - gamma] *)
+  c1 = With[{iv = PolynomialExtendedGCD[R, Q, Z]},
+    If[Exponent[iv[[1]], Z] === 0, 1/Factor[PolynomialRemainder[Expand[D[Q, Z] iv[[2, 1]]/iv[[1]]], Q, Z]], c]];
+  cs = First[SortBy[{Factor[c], c, c1}, LeafCount]];
+  poly = Integrate[qq, t];
+  F = (poly + RootSum[Function[Evaluate[Q /. Z -> Slot[1]]], Function[Evaluate[(cs Log[t - Z]) /. Z -> Slot[1]]]]) /. t -> b0^(1/nn);
+  tragerVerbose[1, "route: one radical of a linear radicand, RootSum over the poles in t (linearRadicandRootSum)", "antiderivative" -> F];
+  If[TrueQ[antiderivativeQ[f, F, x]], F, None]];
+
 xPowerReduce::usage = "xPowerReduce[f, x] is {k, g, u} when f = x^(k-1) g(x^k) syntactically for some k in 6..2 (f/x^(k-1) mentions x only through powers x^(j k)), so that Integrate[f, x] = G(x^k)/k with G' = g: an exact identity, valid for all complex x since u = x^k is entire. None otherwise.";
 xPowerReduce[f_, x_Symbol] := Catch[
   Module[{u = Unique["u"], e, rule},
@@ -2159,7 +2238,23 @@ wholeCurveIntegral[f_, coeffs_List, n_Integer, g_, yexpr_, x_Symbol, method_Stri
 
 tragerIntegrateBody[f_, x_Symbol, method_String] := Block[{tragerBodyIntegrand = f},
   tragerVerboseNest["integrand",
-    tragerVerbose[1, "integrand", "f" -> f, "x" -> x]; tragerIntegrateBodyRun[f, x, method]]];
+    tragerVerbose[1, "integrand", "f" -> f, "x" -> x];
+    (* one radical of a radicand linear in x whose poles in t = radical have a
+       factor of degree >= 3 (also the image of the u = x^k route): the
+       RootSum of logands t - gamma (linearRadicandRootSum) replaces the
+       engine's answer when that has a RootSum of its own or a real form
+       beyond tragerOption["RootSumOverRealForm"] leaves *)
+    With[{cand = linearRadicandRootSum[f, x]},
+      If[cand === None, tragerIntegrateBodyRun[f, x, method],
+        rootSumOverRealForm[cand, catchTrager[tragerIntegrateBodyRun[f, x, method]]]]]]];
+
+tragerOption["RootSumOverRealForm"] = 256;
+rootSumOverRealForm::usage = "rootSumOverRealForm[cand, r] is the answer of tragerIntegrateBody when linearRadicandRootSum gave the verified candidate cand and the usual route gave r (a value or a tragerFail object): cand when r failed, contains a RootSum, or is larger than tragerOption[\"RootSumOverRealForm\"] (256) leaves and than cand; r otherwise (the real form is kept where it is of moderate size: x^(1/3)/(1 + x^2), 63 leaves, against a 28-leaf RootSum). A presentation choice between two verified antiderivatives.";
+rootSumOverRealForm[cand_, r_] := Which[
+  tragerFailQ[r] || !FreeQ[r, RootSum] ||
+    (LeafCount[r] > tragerOption["RootSumOverRealForm"] && LeafCount[r] > LeafCount[cand]),
+    tragerNoteRoute["LinearRadicandRootSum"]; cand,
+  True, r];
 tragerIntegrateBodyRun::usage = "tragerIntegrateBodyRun[f, x, method] is tragerIntegrateBody[f, x, method] without its own trace level (tragerVerboseNest).";
 tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
   {cf, n, g, yh, yexpr, coeffs, total, cc, res, Yexpr, rho, part},

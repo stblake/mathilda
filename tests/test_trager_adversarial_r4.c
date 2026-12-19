@@ -193,6 +193,30 @@ static void test_c03(void) {
     TR_EQ("Trager`Private`xPowerCandidates[1/(x (x^7 + x + 1)^(1/11)), x]", "{}");
     TR_TRUE("r4Anti[1/(x (x^7 + 1)^(1/11))]");
     TR_TRUE("r4Anti[1/(x (x^7 + 1)^(1/13))]");
+    /* the answers in the small form: one RootSum over the poles in
+     * t = (a u + b)^(1/N), logands t - gamma (linearRadicandRootSum), where
+     * the radical engine's answer has a RootSum or more than 256 leaves.
+     * At v0.7320 1/(x (x^24 + 1)^(1/24)) had 1503 leaves, (x^2 + 1)^(1/50)/x
+     * 1562, 1/(x (x^7 + 1)^(1/11)) 252, (x + 1)^(1/12)/x 296. */
+    char* r = tr_eval(
+        "c03f = {1/(x (x^24 + 1)^(1/24)), (x^2 + 1)^(1/50)/x, 1/(x (x^7 + 1)^(1/11)), (x + 1)^(1/12)/x, 1/(x (x^4 + 1)^(1/4))};"
+        " c03F = Integrate[#, x, Method -> \"Trager\"] & /@ c03f; True");
+    free(r);
+    TR_TRUE("AllTrue[Range[5], TrueQ[PossibleZeroQ[D[c03F[[#]], x] - c03f[[#]]]] && r4Num[c03F[[#]], c03f[[#]]] &]");
+    TR_EQ("LeafCount /@ c03F", "{33, 43, 33, 35, 29}");
+    TR_TRUE("Cases[c03F[[1]], Log[a_] :> a, Infinity] === {(x^24 + 1)^(1/24) - #1} &&"
+            " Cases[c03F[[2]], Log[a_] :> a, Infinity] === {(x^2 + 1)^(1/50) - #1} &&"
+            " Cases[c03F[[3]], Log[a_] :> a, Infinity] === {(x^7 + 1)^(1/11) - #1} &&"
+            " Cases[c03F[[4]], Log[a_] :> a, Infinity] === {(x + 1)^(1/12) - #1}");
+    /* factors of degree <= 2 keep the real form */
+    TR_TRUE("FreeQ[c03F[[5]], RootSum]");
+    /* the same value on the real line: F(b) - F(a) against NIntegrate on both
+     * sides of the pole at 0, at exact end points */
+    TR_TRUE("AllTrue[{{1, {{-3, -1/10}, {-9/10, -1/20}, {1/10, 9/10}, {1/2, 4}}}, {4, {{-9/10, -1/10}, {1/10, 9/10}, {1/2, 4}}}},"
+            " Function[c, AllTrue[c[[2]], Function[iv, Abs[N[(c03F[[c[[1]]]] /. x -> iv[[2]]) - (c03F[[c[[1]]]] /. x -> iv[[1]]), 30] -"
+            "   NIntegrate[c03f[[c[[1]]]], {x, iv[[1]], iv[[2]]}, WorkingPrecision -> 30]] < 10^-15]]]]");
+    /* a moderate real form on binomial poles is kept: x^(1/3)/(1 + x^2) */
+    TR_TRUE("FreeQ[Integrate[x^(1/3)/(1 + x^2), x, Method -> \"Trager\"], RootSum]");
 }
 
 /* R4-B01/B02 (W5): radicands sharing irreducible factors, a locally

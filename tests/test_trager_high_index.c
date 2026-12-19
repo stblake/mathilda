@@ -53,8 +53,12 @@ static void test_linear_radicand(void) {
     TR_TRUE("c03Check[(x + 1)^(1/10)/x]");
     TR_TRUE("c03Check[(x + 1)^(1/12)/x]");
     TR_TRUE("c03Check[(x + 1)^(1/20)/x]");
-    /* the orbit route itself: no Q-basis construction over the splitting field */
-    TR_TRUE("Block[{}, tragerLogRoutes = {}; Trager`TragerIntegrate[(x + 1)^(1/12)/x, x]; MemberQ[tragerLogRoutes, \"Orbit\"] && !MemberQ[tragerLogRoutes, \"QBasis\"]]");
+    /* the orbit route itself (with the RootSum route over the poles in t
+     * off): no Q-basis construction over the splitting field */
+    TR_TRUE("Block[{}, tragerLogRoutes = {}; Trager`WithTragerOptions[{\"LinearRadicandRootSum\" -> False},"
+            " Trager`TragerIntegrate[(x + 1)^(1/12)/x, x]]; MemberQ[tragerLogRoutes, \"Orbit\"] && !MemberQ[tragerLogRoutes, \"QBasis\"]]");
+    /* by default: one RootSum of logands t - gamma (linearRadicandRootSum) */
+    TR_TRUE("Block[{}, tragerLogRoutes = {}; Trager`TragerIntegrate[(x + 1)^(1/12)/x, x]; MemberQ[tragerLogRoutes, \"LinearRadicandRootSum\"]]");
 }
 
 /* The radicand reduced to a linear one first. */

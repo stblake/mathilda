@@ -3290,3 +3290,59 @@ certificate before this step is reached, and the witness Z^3 + Z + 1 plus 1/Sqrt
 the cubic forced through the step) gives `"TraceIntegralFailed"` (nonzero residual) and then the Q-basis
 certificate. Tests: `trager_trace_integrals_tests` (groups units, quartic, quintic, genus2, option, cubic,
 nonelem, scaled, orbit).
+
+## One radical of a linear radicand: the RootSum over the poles in t (unreleased, R4-C03 follow-up)
+
+`1/(x (x^24 + 1)^(1/24))` reaches the u = x^k route (`shiftedPowerReduce`) and becomes
+`1/(24 u (u + 1)^(1/24))` on the rational curve y^24 = u + 1. There dx/(x y) = y^22 dy/(y^24 − 1),
+whose partial fractions are (1/24) Σ_{γ^24 = 1} γ^(−1)/(y − γ): the answer is
+`RootSum[#^24 - 1 &, Log[y - #]/# &]/24`, 33 leaves. The radical engine instead built one Galois orbit
+per cyclotomic factor Φ_d, d | 24, and the generator it found for each orbit divisor is the conjugate
+form (y^24 − γ^24)/(y − γ) / u = Σ_i γ^(23 − i) y^i / u, of degree 23 in y. `canonicalLogands` (v0.7320)
+writes every logand as Σ q_i y^i and splits u off, which kept the degree-23 polynomial in every orbit:
+1503 leaves (540 at v0.7319). On the rational curve the integrand is a rational function of y, and the
+smallest logands are the linear factors y − γ of its denominator.
+
+`linearRadicandRootSum` (Pipeline.m) builds the small form for such integrands: every radical of f a
+power of one radicand a x + b (rational a, b; at the u = x^k route the radicand is linear in u). With
+t = (a x + b)^(1/N), f dx = (q + R/Q) dt. When Q is a squarefree binomial t^m − c₀ (the poles are the
+m-th roots of c₀, the residues the m-th roots of unity up to a factor: the family c·dx/(x y), c·y dx/x on
+y^m = G(x^k), deg G = 1 after u = x^k) with an irreducible factor of degree ≥ 3 over Q, the candidate is
+Integrate[q, t] + RootSum[Q, c(#) Log[t − #] &], c = R/Q′ mod Q (or 1/(Q′/R mod Q), whichever is
+smaller; roots with c = 0 dropped), verified (`antiderivativeQ`). Every logand is t − γ, degree 1 in the
+radical. `tragerIntegrateBody` still runs the usual route and takes the candidate
+(`rootSumOverRealForm`) only when that answer has a RootSum of its own or a real form of more than
+`tragerOption["RootSumOverRealForm"]` = 256 leaves (a presentation choice between two verified answers;
+below it the current form stays). So `x^(1/3)/(1 + x^2)` keeps its 63-leaf real form,
+`2/(x^(2/3) (3 + x^2))` its 190 leaves, and poles that are not a binomial
+(`1/((1 + x^2) (x + 2)^(1/3))`, the presentation and continuity suites) keep the real form whatever its
+size. Option `"LinearRadicandRootSum"` (False: never built).
+
+It is continuous on the real line wherever t is real: for non-real γ, t − γ has an imaginary part of
+fixed sign, so its Log never meets the cut; a real γ has a real coefficient (R, Q′ rational), and
+Log[t − γ] changes only at t = γ, a pole of f. Tested against NIntegrate on both sides of x = 0.
+
+| integrand (`Method -> "Trager"`) | v0.7320 leaves | now |
+|---|---|---|
+| `1/(x (x^24 + 1)^(1/24))` | 1503 | 33 |
+| `(x^2 + 1)^(1/50)/x` | 1562 | 43 |
+| `1/(x (x^7 + 1)^(1/11))` | 252 | 33 |
+| `1/(x (x^4 + 1)^(1/4))` | 29 | 29 (unchanged: factors of degree ≤ 2) |
+| `(x + 1)^(1/12)/x` | 296 | 35 |
+
+The times are those of the usual route, which still runs (9–20 s for the first three, 1 s for the last
+two): the choice needs its answer. Skipping it for this family would need a proof that its real form
+exceeds the bound, which is not available before it is built.
+
+## Public aliases return failures instead of throwing (unreleased)
+
+`Trager`TorsionOrder[c5, {1, -1}]` (the book's Section 9.5 example, dx/((x − 5) √(x³ + 4))) let the
+`Throw[tragerFail["NonElementary", ...], "TragerFail"]` of the two-prime rule escape: the user saw
+`Hold[Throw[...]]`. Every alias made by `tragerExportLibrary` (both `Trager`` and `Bronstein``) now
+catches the `"TragerFail"` tag (`tragerPublicValue`, Common.m): the order functions (`tragerPublicOrderQ`:
+torsionOrder, torsionOrderSpec, torsionOrderWith, paramTorsionOrderSpec, generalTorsionOrder) answer
+`Infinity` for a NonElementary certificate, every other alias returns the `tragerFail[class, reason,
+info]` object. `torsionScreen[ctx, spec, Infinity]` is False. The usage of each alias says which. The
+private functions keep their Throw; the package's code never calls an alias. Every other Throw tag in the
+two packages is caught in the function that throws it (surveyed), so `"TragerFail"` is the only one that
+crossed an alias.

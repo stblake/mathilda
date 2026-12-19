@@ -11,7 +11,11 @@
  *   - Trager`$GoodPrimeLog / Trager`$GoodPrimeRecord: the general engine's
  *     search for good primes, prime by prime with the reason of each
  *     rejection, matched against the wrapper on generalModPData that the
- *     suites used before (test_trager_prime_bound.c).
+ *     suites used before (test_trager_prime_bound.c);
+ *   - the public aliases never leak the package's internal Throw: an order
+ *     function answers Infinity for a NonElementary certificate, any other
+ *     alias returns the tragerFail[...] object (Section 9.5 of the
+ *     Symbolic Integration II book, dx/((x - 5) Sqrt[x^3 + 4])).
  * Every call below goes through the public names only (the suite's context
  * path holds Trager`Private`, but the names are written in full).
  */
@@ -85,12 +89,40 @@ static void test_good_prime_log(void) {
     TR_TRUE("Trager`$GoodPrimeLog = None; Trager`$GoodPrimeRecord = None; True");
 }
 
+/* A public alias catches the "TragerFail" throw of its implementation: the
+ * order of the residue divisor of dx/((x - 5) Sqrt[x^3 + 4]) modulo 5 and
+ * 13 disagree, and Trager`TorsionOrder answered Hold[Throw[...]]. */
+static void test_public_failures(void) {
+    char* r = tr_eval(
+        "pfC5 = Join[Trager`ComponentResidues[1, (x - 5) (x^3 + 4), 2, x^3 + 4, x],"
+        " <|\"B\" -> Trager`CurveBasis[2, x^3 + 4, x], \"genus\" -> 1, \"N\" -> 1, \"E\" -> (x - 5) (x^3 + 4),"
+        " \"Ep\" -> D[(x - 5) (x^3 + 4), x]|>]; pfSpec = <|\"res\" -> pfC5[\"residues\"], \"b\" -> {1, -1}, \"ref\" -> None|>; True");
+    free(r);
+    TR_TRUE("Trager`TorsionOrder[pfC5, {1, -1}] === Infinity");
+    TR_TRUE("Trager`TorsionOrderSpec[pfC5, pfSpec] === Infinity");
+    TR_TRUE("Trager`TorsionScreen[pfC5, pfSpec, Infinity] === False");
+    TR_TRUE("Trager`TorsionScreen[pfC5, pfSpec, Trager`TorsionOrder[pfC5, {1, -1}]] === False");
+    /* with the frame at a finite fibre the two primes give 15, and a third refutes it */
+    TR_TRUE("Trager`WithTragerOptions[{\"RadicalInfinityFrame\" -> False}, Trager`TorsionOrder[pfC5, {1, -1}]] === 15");
+    TR_TRUE("Trager`WithTragerOptions[{\"RadicalInfinityFrame\" -> False}, Trager`TorsionScreen[pfC5, pfSpec, 15]] === False");
+    /* any other failure: the tragerFail object, no Throw */
+    TR_TRUE("MatchQ[Trager`ThrowDecline[\"z\"], _Trager`Private`tragerFail] && Trager`TragerFailQ[Trager`ThrowDecline[\"z\"]]");
+    TR_TRUE("MatchQ[Catch[Trager`ThrowNonElementary[\"z\"], \"TragerFail\", pfCaught], _Trager`Private`tragerFail]");
+    /* a user's own Throw through a held alias still reaches its Catch */
+    TR_TRUE("Catch[Trager`CatchTrager[Throw[1, \"t\"]], \"t\"] === 1");
+    TR_TRUE("StringContainsQ[MessageName[Trager`TorsionOrder, \"usage\"], \"returns Infinity\"] &&"
+            " StringContainsQ[MessageName[Trager`Hnf, \"usage\"], \"never an uncaught Throw\"]");
+    /* the package's own callers keep the Throw */
+    TR_TRUE("MatchQ[Trager`CatchTrager[Trager`Private`torsionOrder[pfC5, {1, -1}]], Trager`Private`tragerFail[\"NonElementary\", _, _]]");
+}
+
 int main(void) {
     alarm(400);
     tr_init();
     test_options();
     test_constants_parameters();
     test_good_prime_log();
+    test_public_failures();
     printf("trager_public_scoping: %d assertions passed\n", tr_assertions);
     return 0;
 }

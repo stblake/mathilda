@@ -8740,7 +8740,16 @@ Each public symbol is an alias, created when the package loads (`tragerExportLib
 - it has the same attributes as the implementation, so a held function stays held;
 - the call is passed on unchanged;
 - its usage is the function's own, prefixed with the name of the implementation;
-- it is Protected.
+- it is Protected;
+- it never lets the package's internal failure escape. Inside the package a stage
+  throws `Throw[tragerFail[class, reason, info], "TragerFail"]` and the entry point
+  catches it. An alias is an entry point too: it returns the `tragerFail[...]` object
+  (`Trager`TragerFailQ` tests for one) instead of leaving an uncaught `Hold[Throw[...]]`.
+  The order functions (`Trager`TorsionOrder`, `TorsionOrderSpec`, `TorsionOrderWith`,
+  `ParamTorsionOrderSpec`, `GeneralTorsionOrder`) answer `Infinity` for a
+  NonElementary certificate (the orders modulo two primes disagree, so the divisor has
+  infinite order), and `Trager`TorsionScreen[ctx, spec, Infinity]` is `False`.
+  Each alias's usage says which.
 
 The implementations stay in the private contexts, where the packages call one another
 by their short names. A name that already exists in `System``, `Mathilda`` or the
