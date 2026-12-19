@@ -83,8 +83,8 @@ integrateComponent[c_, x_Symbol, m_Integer, G_, method_String] := Module[
   tragerVerbose[1, "back to x" <> If[sh === None, "", " (unshift: z = 1/(x - a))"], "algebraic part" -> vExpr, "log terms" -> logExprs];
   <|"Algebraic" -> Together[vExpr], "Logs" -> logExprs, "Y" -> Y|>];
 
-tragerLogPart::usage = "tragerLogPart[ctx, r, Y] is the logarithmic part of the remainder r by Trager's construction, verified exactly, as log-term expressions in x and Y (Pipeline format). When the field of all residues is larger than the field of one residue, the per-orbit construction over K(gamma) runs first (tragerOption[\"MinimalFieldLogPart\"]: plain, symmetrised and scaled orbit divisors); an orbit divisor not shown torsion is no verdict, and the former order follows. Former order: when the field of all residues is small (product of factorials of the factor degrees of R at most 8) the Q-basis construction runs first; otherwise, or when it declines, the per-orbit construction (TragerLogTerms.m); the Q-basis construction over the splitting field is the complete fallback when an orbit divisor is not torsion. A nonzero holomorphic difference proves non-elementarity ([T] p.71).";
-tragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{Z = ctx["Z"], degs, crude, basisFirst, attempt, orbitsTried = False},
+tragerLogPart::usage = "tragerLogPart[ctx, r, Y] is the logarithmic part of the remainder r by Trager's construction, verified exactly, as log-term expressions in x and Y (Pipeline format). When the field of all residues is larger than the field of one residue, the per-orbit construction over K(gamma) runs first (tragerOption[\"MinimalFieldLogPart\"]: plain, symmetrised and scaled orbit divisors); an orbit divisor not shown torsion is no verdict; the trace integrals follow (TraceIntegrals.m, tragerOption[\"TraceIntegralLogPart\"]: the trace divisors over K(gamma) combined by a linear system, an answer only with a zero exact residual), and then the former order. Former order: when the field of all residues is small (product of factorials of the factor degrees of R at most 8) the Q-basis construction runs first; otherwise, or when it declines, the per-orbit construction (TragerLogTerms.m); the Q-basis construction over the splitting field is the complete fallback when an orbit divisor is not torsion. A nonzero holomorphic difference proves non-elementarity ([T] p.71).";
+tragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{Z = ctx["Z"], degs, crude, basisFirst, attempt, orbitsTried = False, traceTried = False},
   degs = Exponent[#[[1]], Z] & /@ Select[tragerFactorList[ctx["R"]], !FreeQ[#[[1]], Z] &];
   crude = Times @@ (Factorial /@ degs);
   (* Genus 0: every orbit divisor is principal, so one orbit at a time over  *)
@@ -165,6 +165,17 @@ tragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{Z = ctx["Z"], degs, 
     If[tragerFailQ[attempt] && MemberQ[{"NonElementary", "Internal"}, attempt[[1]]], Throw[attempt, "TragerFail"]];
     If[!tragerFailQ[attempt] && attempt =!= $Failed, Return[attempt, Module]];
     tragerNoteRoute["OrbitFailed"]];
+  (* the trace integrals (TraceIntegrals.m; Combot 2021, Theorem 1): after the
+     orbits, before any construction over the splitting field.  The trace
+     divisors over Q(gamma) are already correctly compensated; their
+     generators, weighted by polynomials in gamma found by a rational linear
+     system, give the log part when the residue polynomial is generic.  An
+     answer only after an exact zero residual; anything else ($Failed) is no
+     verdict and the former route follows unchanged.
+     tragerOption["TraceIntegralLogPart"] -> False restores it *)
+  If[orbitsTried && ctx["genus"] =!= 0,
+    traceTried = True;
+    With[{ti = traceIntegralLogPart[ctx, r, Y]}, If[ti =!= $Failed, Return[ti, Module]]]];
   (* over a constant field other than Q (radical constants, I) the radical
      trace certificate gives no verdict (traceCertificate) and the Q-basis
      construction over the splitting field over K0 can be out of reach
@@ -197,6 +208,10 @@ tragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{Z = ctx["Z"], degs, 
   If[Max[degs] > 1 && !orbitsTried,
     attempt = tragerOrbitLogPart[ctx, r, Y];
     If[attempt =!= $Failed, Return[attempt]]];
+  (* the trace integrals after these orbits too (see above), once *)
+  If[!traceTried && Max[degs] > 1 && ctx["genus"] =!= 0 && crude > Max[degs],
+    traceTried = True;
+    With[{ti = traceIntegralLogPart[ctx, r, Y]}, If[ti =!= $Failed, Return[ti, Module]]]];
   (* residues +-gamma over a general constant field (one even quadratic
      factor q of R over K0): the field of all residues IS the orbit field
      K0(gamma) the orbit attempt has just built (kauersFieldOfRoot, memoised),

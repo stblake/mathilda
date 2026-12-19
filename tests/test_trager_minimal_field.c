@@ -66,10 +66,13 @@ static void test_scaled_orbits(void) {
     TR_TRUE("Module[{f = (162 - 108 x - 450 x^2 + 765 x^3 - 9 x^4 - 96 x^5 + 129 x^6 - 108 x^7 - 162 x^8 - 27 x^9 - 9 x^10)/"
             "  (Sqrt[3 + x^3] (96 - 264 x + 32 x^3 + 11 x^4 + 96 x^6 - 264 x^7 + 32 x^9 + 11 x^10)), r},"
             " r = mfRun[f]; PossibleZeroQ[D[r, x] - f] && FreeQ[r, Root] && mfMaxDeg[r] <= 4 && FreeQ[tragerLogRoutes, \"QBasis\"]]");
-    /* without the orbit classes the same integrand falls back to the splitting field */
+    /* without the orbit classes the same integrand falls back to the splitting
+     * field when the trace integrals are off too (with them on, they answer:
+     * test_trager_trace_integrals.c, group scaled) */
     TR_TRUE("Module[{f = (162 - 108 x - 450 x^2 + 765 x^3 - 9 x^4 - 96 x^5 + 129 x^6 - 108 x^7 - 162 x^8 - 27 x^9 - 9 x^10)/"
             "  (Sqrt[3 + x^3] (96 - 264 x + 32 x^3 + 11 x^4 + 96 x^6 - 264 x^7 + 32 x^9 + 11 x^10)), r},"
-            " tragerOption[\"ScaledOrbits\"] = False; r = mfRun[f]; tragerOption[\"ScaledOrbits\"] = True;"
+            " tragerOption[\"ScaledOrbits\"] = False; tragerOption[\"TraceIntegralLogPart\"] = False; r = mfRun[f];"
+            " tragerOption[\"ScaledOrbits\"] = True; tragerOption[\"TraceIntegralLogPart\"] = True;"
             " PossibleZeroQ[D[r, x] - f] && tragerLogRoutes === {\"OrbitFailed\", \"QBasis\"}]");
 }
 

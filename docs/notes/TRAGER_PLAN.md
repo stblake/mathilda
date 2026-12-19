@@ -3216,3 +3216,77 @@ certificate (after 24 primes in a row that remove nothing, or 96 in all) is fact
 The factor list is therefore exactly the list of irreducible factors, as before; only the cost changes.
 On the witness the pieces are Z − γ, Z + γ and a cofactor of degree 18, certified at p = 157 (pattern
 {18}) after primes with patterns {2, 16}, {2, 8, 8}, {1, 1, 4, 12}, ... had narrowed the candidates to {2, 16}.
+
+### The log part from the trace integrals (`TraceIntegrals.m`)
+
+Combot's Theorem 1, constructively. The trace certificate already forms, for each irreducible factor q of R
+(root gamma, K = Q(gamma)) and each g = gamma^j, the divisor D_{q,j} = Sum_f lambda_{q,j}(f) Delta(f) over K
+of the Q-linear functional lambda(alpha) = Tr_{L/Q}(alpha g)/[L : Q]: degree lambda(Sum of residues) = 0, so
+it is **already correctly compensated** -- no reference place, unlike the orbit divisor m Delta(gamma) - kappa
+(x - c)_0, whose compensation by a K-rational divisor of our choosing is what makes it fail when the residues
+satisfy Q-linear relations across orbits. If the integral is elementary every D_{q,j} is torsion ([C] Prop 3),
+and with N D_{q,j} = div(Prod u^e) (`torsionOrderSpec`, `generatorTerms`) the differential
+eta_{q,j} = (1/(sigma N)) Sum e du/u has residue lambda_{q,j}(res_P) at every place.
+
+**The step** (`traceIntegralLogPart`, after `tragerOrbitLogTerms` fails, before `tragerBasisLogPart`):
+
+1. For every q, the factors of R over K (`traceFactorsOverField`, certified) and the functionals lambda_{q,j}.
+2. Unknowns a_{q,j,s} in Q, the candidate Phi = Sum_{q,j} RootSum[q, c_{q,j}(#) eta_{q,j}(#)] with
+   c_{q,j}(Z) = Sum_s a_{q,j,s} Z^s ([C]'s `Ints`: conjugate sums alpha^s T_{i,j}). "Phi has residue alpha at
+   every place with residue alpha" is Galois-equivariant, so by the nondegenerate trace form it is the deg R
+   rational equations
+   Sum a_{q,j,s} Tr_{K/Q}(gamma^s Sum_{f | q'} lambda_{q,j}(f) p_i(f)) = p_{i+1}(q'), i < deg q',
+   one block per Q-factor q' of R (p_i: power sums of roots). No splitting field. The basic solution of the
+   row-reduced system (`traceSolve`) has at most deg R nonzero unknowns; orders and generators are computed only
+   for the divisors it uses (one, on every witness below).
+3. The exact residual r - Phi (`traceIntegralTrace`: each c du/u over K, traced to Q coordinatewise) must be
+   zero; the antiderivative is then checked again by Integrate.
+
+**Soundness.** An answer only after the exact zero residual. Every other outcome -- no solution, an order that
+does not come out, N D not principal, a nonzero residual, any throw inside -- is `$Failed` and the former route
+runs unchanged (route `"TraceIntegralFailed"`). The step never issues a verdict. (It could: once the system is
+solvable and the u exact, two solutions differ by a dlog combination with zero residues, which is zero, so a
+nonzero residual is a holomorphic differential. That certificate is left to the complete route.)
+
+**Completeness.** [C] Thm 1: when R is generic -- each factor's Galois group the full Z_k wr S_d, or any
+2-transitive group -- the residue vector lies in the span of the conjugate sums, so the system is solvable, and
+for an elementary integral every trace divisor is torsion and the residual is zero. [C] proves it over K
+containing the k-th roots of unity; here the functionals over Q(gamma) of every factor q are used. For a smaller
+Galois group it is a heuristic that answers (verified) or falls through.
+
+**Scope and order.** Radical engine, positive genus, constant field Q. It runs only when some factor of R has
+degree >= `tragerOption["TraceIntegralMinDegree"]` (4): for cubic factors the Q-basis construction was the faster
+end to end (below) -- the trace construction itself took about 1 s there, the rest went to presenting a cubic
+RootSum in radicals (`PresentRootSums`, 14 of 20 s on the first cubic). An order of constructions, not a limit:
+the Q-basis construction is complete. `tragerOption["TraceIntegralLogPart"] -> False` restores the former route.
+
+**Over Q(parameters)** it is not taken, and `Trager:logpart` stays. Witness:
+D[RootSum[Z^3 + a Z + 1, # Log[y - 5 - #(x - 3)] &]] on y^2 = x^3 - 2 (Trager:logpart in 3.6 s). The linear
+system and the order at a specialisation are cheap (0.1 s); the factor divisors are not: the ideal of one
+quadratic factor over Q(a)(gamma) took 16.8 s (`factorIdeal`), the cubic Q(a)-factor over Q(a) itself over 60 s,
+and `paramGoodSpecialization` does not take factor divisors. The direction is a modular or specialise-and-lift
+generator, not the Hermite forms over Q(a).
+
+**Witnesses.** Integrate D[RootSum[q, # Log[y - b - #(x - a)] &]] on y^2 = G through a rational point (a, b) of
+infinite order: every logand vanishes at (a, b), so Delta(gamma) is div(logand) - (a, b) plus multiples of the
+place at infinity -- of infinite order, and the orbit construction fails -- while n Delta(gamma) -
+Sum_k Delta(gamma_k) is principal. Fresh process each, `Integrate[f, x, Method -> "Trager"]`, every answer
+verified by PossibleZeroQ[D[F, x] - f]; "before" is `"TraceIntegralLogPart" -> False`:
+
+| integrand (q; curve, point) | before (Q-basis over the splitting field) | after (trace integrals) |
+|---|---|---|
+| Z^4 + Z + 1; y^2 = x^3 - 2, (3, 5) | 134.7 s, 210525 leaves | 3.4-4.5 s, 2293 leaves |
+| Z^4 - Z^3 + 2 Z + 1; same | 25.5 s, 29307 leaves | 7.5-7.8 s, 1913 leaves |
+| Z^5 - Z - 1 (S5); same | over 900 s | 10.7-12.1 s, 5099 leaves |
+| Z^4 + 2 Z + 2; y^2 = x^5 - x + 1 (genus 2), (1, 1) | 377.9 s, 387486 leaves | 8.1-11.1 s, 5255 leaves |
+| the scaled-orbit integrand of test_trager_minimal_field, `"ScaledOrbits" -> False` | 6.0 s, 10756 leaves | 2.8-4.4 s, 209 leaves |
+| Z^3 + Z + 1 (cubic, kept on the Q-basis) | 12.1 s, 5937 leaves | trace route if forced: 21.6 s, 19541 leaves |
+| Z^3 + Z^2 + 2 (cubic) | 4.0 s, 6256 leaves | forced: 23.1 s, 14880 leaves |
+| Z^3 + Z + 1 on the genus-2 curve (cubic) | 5.3 s, 7026 leaves | forced: 43.5 s, 52017 leaves |
+
+The orbit construction is unchanged where it answers (`(1 + 3 x^3)/(Sqrt[3 + x^3] (x + 2 x^4))`: route
+`{"Orbit"}`), and non-elementary integrands are decided as before: the R4-C07 family is certified by the trace
+certificate before this step is reached, and the witness Z^3 + Z + 1 plus 1/Sqrt[x^3 - 2] (a first-kind part;
+the cubic forced through the step) gives `"TraceIntegralFailed"` (nonzero residual) and then the Q-basis
+certificate. Tests: `trager_trace_integrals_tests` (groups units, quartic, quintic, genus2, option, cubic,
+nonelem, scaled, orbit).

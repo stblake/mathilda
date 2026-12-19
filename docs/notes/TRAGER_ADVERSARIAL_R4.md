@@ -567,6 +567,7 @@ completeness). Recorded in TRAGER_PLAN.md, "Completeness audit (current)", R4 up
 | axis | input | growth |
 |---|---|---|
 | residue-field degree (genus 1) | `1/((x^d - x - 1) Sqrt[x^3+1])` | d = 8: 1.3 s, 10: 9.1 s, 12: 35-39 s, 14: over 120 s. **Now** d = 8: 0.21 s, 10: 0.31 s, 12: 0.49 s, 14: 1.05 s, 16: 1.76 s, 20: 4.92 s (same session, former code: 0.95, 6.1, 41.4 s, over 150 s) |
+| residue-field degree, elementary (genus 1, 2) | `D[RootSum[q, # Log[y - 5 - #(x - 3)] &]]`, y^2 = x^3 - 2 | q = Z^4 + Z + 1: 134.7 s (Q-basis over the splitting field, degree 24); Z^5 - Z - 1: over 900 s; genus 2 (y^2 = x^5 - x + 1, Z^4 + 2 Z + 2): 377.9 s. (210525, 387486 leaves). **Now** 3.4-4.5 s (2293 leaves), 10.7-12.1 s (5099), 8.1-11.1 s (5255): the trace integrals |
 | degree in y | `TragerIntegrateCurve[1/((x-2) y), {y^n + x y + x^3 + 1, y}, x]` | n = 7: 11.5 s, n = 8: over 120 s |
 | constants in the equation | `{y^4 + Sqrt[3] y + x^9 + 1}` (genus 12) | over 120 s, against 9.6 s over Q |
 | constants in the equation | `{y^3 + Sqrt[2] y + x^20 + 1}` (genus 19) | over 120 s, against 62-68 s over Q |
@@ -584,6 +585,17 @@ instead, Combot's step 1, took 0.96 s), the witness from 5.7 s to 0.33 s wall on
 0.51). Combot's family `(x^n + x - 3)^-1 (x^2 + 118)^(-1/3)`, n = 4..7, from 0.53, 0.60, 2.44, 9.30 s to
 0.22-0.28, 0.25, 0.22-0.35, 0.50-0.76 s (CPU in the same session, former code: 0.32, 0.82, 3.28, 12.8). See
 TRAGER_PLAN.md, "Combot 2021". Tests: `trager_adversarial_r4_c07_tests`.
+
+The elementary half of the same axis went through the Q-basis construction over the splitting field whenever
+the orbit construction failed (residues with Q-linear relations across orbits): the R4-C07 integrands themselves
+are certified by the trace certificate first and are unchanged, but an elementary integrand whose residue factor
+has degree d paid for a field of degree up to d! (table, second row). The trace integrals (Combot Thm 1,
+`TraceIntegrals.m`, between the orbits and the Q-basis) take the generators of the trace divisors over the field
+of one residue and combine them by a rational linear system, verified by an exact zero residual: 30-47x faster
+on the quartic witnesses (over 70x on the quintic, whose splitting field did not finish in 900 s), the answers
+15-90x smaller; cubic factors keep the Q-basis
+(`"TraceIntegralMinDegree"`). Not over Q(parameters) (TRAGER_PLAN.md, "The log part from the trace integrals").
+Tests: `trager_trace_integrals_tests`.
 
 Before that change: The residue-degree axis and the y-degree axis run through the
 general engine's residue fields and ideal arithmetic; the constants axis through constNF records

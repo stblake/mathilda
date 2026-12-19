@@ -46,6 +46,7 @@
 (*                 modulo two primes                          pp.66-70        *)
 (*   TragerLogTerms.m  logarithmic part, Trager's construction                *)
 (*   KauersLogTerms.m  logarithmic part, Kauers' Groebner heuristic           *)
+(*   TraceIntegrals.m  logarithmic part from the trace integrals (Combot)     *)
 (*   LogToArcTan.m conjugate logarithm pairs -> ArcTan                        *)
 (*   Pipeline.m    the per-component driver and the public entry point        *)
 (*   LogDerivative.m  f = Sum c u'/u read off the denominator, before the    *)
@@ -138,6 +139,7 @@ LoadModule["trager/Jacobian.m"];
 LoadModule["trager/TorsionModP.m"];
 LoadModule["trager/TragerLogTerms.m"];
 LoadModule["trager/KauersLogTerms.m"];
+LoadModule["trager/TraceIntegrals.m"];   (* the log part from the trace integrals (Combot 2021, Thm 1) *)
 LoadModule["trager/LogToArcTan.m"];
 LoadModule["trager/Pipeline.m"];
 LoadModule["trager/ConstPoint.m"];     (* Theorem GC: certificates with algebraic constants beside parameters *)
