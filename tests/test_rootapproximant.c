@@ -226,11 +226,78 @@ static void test_transcendental_and_timing(void) {
     printf("  transcendental / timing OK\n");
 }
 
+/* Selection by significance: a candidate is returned only when its agreement
+ * with x exceeds the size of its minimal polynomial by more than coincidence
+ * allows (see SELECTION in src/poly/rootapproximant.c); otherwise the plain
+ * rational, which reproduces x to its full precision. */
+static void test_significance(void) {
+    /* The reported case.  The quadratic (44749 + Sqrt[2307366681])/12896
+     * (minimal polynomial 25792 z^2 - 178996 z - 47285, 47.6 bits) agrees with
+     * x to 52.2 of 53 bits: an excess of 4.6 bits, below what the reduced
+     * quadratic of a random double reaches by chance (median 5.9 bits; every
+     * double has quadratics of height ~2^17.7 within an ulp).  The coincidental
+     * rational 9735642/1353151 (excess 2.8, agreeing to only 46 bits) and the
+     * degree-7 Root are no longer returned either: nothing is significant, so
+     * the answer is the plain rational, which reproduces x exactly. */
+    check("RootApproximant[7.1947934857234, 2]", "137942876/19172597");
+    check("RootApproximant[7.1947934857234]", "137942876/19172597");
+    check("N[RootApproximant[7.1947934857234]] === 7.1947934857234", "True");
+    /* with enough digits that quadratic is recognised */
+    check("RootApproximant[N[(44749 + Sqrt[2307366681])/12896, 30]]",
+          "1/12896 (44749 + Sqrt[2307366681])");
+    check("RootApproximant[N[(44749 + Sqrt[2307366681])/12896, 30], 2]",
+          "1/12896 (44749 + Sqrt[2307366681])");
+
+    /* quadratics with 4-digit coefficients and cubics with 2- and 3-digit
+     * coefficients are recognised at machine precision */
+    check_recovers("Root[4127 #^2 - 9311 # - 2654 &, 2]", NULL);
+    check_recovers("Root[-7103 #^2 + 5821 # + 3349 &, 1]", NULL);
+    check_recovers("Root[1009 #^2 + 8765 # - 4321 &, 2]", NULL);
+    check_recovers("Root[37 #^3 - 91 #^2 + 58 # - 73 &, 1]", NULL);
+    check_recovers("Root[-64 #^3 + 17 #^2 + 85 # + 29 &, 3]", NULL);
+    check_recovers("Root[211 #^3 - 457 #^2 + 123 # - 389 &, 1]", NULL);
+    check_degree("RootApproximant[N[Root[37 #^3 - 91 #^2 + 58 # - 73 &, 1]]]", "3");
+    check_recovers("Root[4127 #^2 - 9311 # - 2654 &, 2]", "17");
+    /* 5- and 6-digit quadratics and 4- to 6-digit cubics have descriptions of
+     * 47-60 bits: at machine precision they cannot be told from coincidence
+     * (the answer still agrees with x), at 30 digits they are recovered */
+    check_agrees("N[Root[52817 #^2 - 31477 # - 90211 &, 2]]", NULL);
+    check_agrees("N[Root[4211 #^3 - 9137 #^2 + 2741 # - 6011 &, 1]]", NULL);
+    check_recovers("Root[52817 #^2 - 31477 # - 90211 &, 2]", "30");
+    check_recovers("Root[731942 #^2 + 518307 # - 260491 &, 2]", "30");
+    check_recovers("Root[4211 #^3 - 9137 #^2 + 2741 # - 6011 &, 1]", "30");
+    check_recovers("Root[52013 #^3 - 71129 #^2 + 30071 # - 88003 &, 1]", "30");
+    check_recovers("Root[612437 #^3 + 100003 #^2 - 813931 # + 444443 &, 1]", "40");
+
+    /* short decimals are their exact rational */
+    check("RootApproximant[3.14159]", "314159/100000");
+    check("RootApproximant[2.71828]", "67957/25000");
+    check("RootApproximant[-0.000123]", "-123/1000000");
+
+    /* a number with no small description gets the plain rational, which
+     * reproduces it to its full precision */
+    check("Head[RootApproximant[N[Pi]]]", "Rational");
+    check("N[RootApproximant[N[Pi]]] === N[Pi]", "True");
+    check("Head[RootApproximant[N[E], 8]]", "Rational");
+    check("N[RootApproximant[N[E]]] === N[E]", "True");
+    check("With[{x = N[EulerGamma, 30]}, Abs[N[RootApproximant[x], 40] - x] < 10^-29]", "True");
+    /* random machine reals: coincidence is rarely mistaken for structure
+     * (~3.5% by design), and every answer reproduces its input */
+    check("SeedRandom[2024]; xs = RandomReal[{-50, 50}, 200]; rs = RootApproximant[xs]; "
+          "Count[rs, _Rational | _Integer] >= 185", "True");
+    check("Max[Abs[(N[rs, 30] - SetPrecision[xs, 30])/xs]] < 10^-13", "True");
+    check("SeedRandom[99]; zs = Table[RandomReal[{-5, 5}] + I RandomReal[{-5, 5}], {100}]; "
+          "Count[RootApproximant[zs], r_ /; Exponent[MinimalPolynomial[r, t], t] > 2] <= 6", "True");
+    printf("  significance OK\n");
+}
+
 static void test_no_leaks(void) {
     assert_eval_leak_free("RootApproximant[N[Sqrt[3] + Sqrt[7]]]");
     assert_eval_leak_free("RootApproximant[N[Pi]]");
     assert_eval_leak_free("RootApproximant[N[1 + I Sqrt[3], 30]]");
     assert_eval_leak_free("RootApproximant[{0.5, 1.*^-300}]");
+    assert_eval_leak_free("RootApproximant[7.1947934857234]");
+    assert_eval_leak_free("RootApproximant[2.3 + 1.7 I]");
     printf("  leak-free OK\n");
 }
 
@@ -252,6 +319,7 @@ int main(void) {
     test_exact_input();
     test_unevaluated_and_messages();
     test_lists();
+    test_significance();
     test_transcendental_and_timing();
     test_no_leaks();
 

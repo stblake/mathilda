@@ -9,37 +9,80 @@
  *
  * Let p be the precision of x in bits (53 for a machine number, the nominal
  * precision of an MPFR number) and tol = 2^-(p - 4 - p/8) the relative
- * tolerance a candidate must meet.
+ * tolerance a candidate must meet to be considered at all.
  *
  *   1. Normalise.  w = x, or w = 1/x when |x| < 1 (the reversed polynomial has
  *      the same coefficients, so recognising 1/x costs nothing extra and keeps
  *      every power of w at least 1).  When |w| >= 32 it is scaled by an exact
  *      power of two into [1, 2).  Relative error is preserved by both maps.
- *   2. Degree 1 (real x only): the simplest rational in the interval
- *      x (1 +- tol) (FLINT's fmpq_simplest_between; continued fractions).
+ *   2. Degree 1 (real x only): every continued-fraction convergent of x that
+ *      lies in the tolerance ball (the convergents are the best rational
+ *      approximations, so the most significant rational is among them).
  *   3. Degree D = 2, 3, ..., then a geometric schedule up to the limit:
  *      FLINT's L^2 lattice reduction (fmpz_lll) on the rows
  *          e_i | round(2^s Re w^i) | round(2^s Im w^i),   i = 0..D,
- *      with s = p - 2 - D log2|w| (so the rounding noise of the scaled powers
+ *      with s = W - 2 - D log2|w| (so the rounding noise of the scaled powers
  *      stays below one unit).  The first reduced row is a polynomial P with
  *      P(w) ~ 0.  P is factored, and an irreducible factor whose root lies in
  *      the tolerance ball around w is certified (existence and uniqueness, by
  *      FLINT's Krawczyk test) and becomes an exact qqbar; the normalisation of
  *      step 1 is undone exactly (qqbar_mul_2exp_si, qqbar_inv).
- *   4. Each candidate's cost is the size of its minimal polynomial,
- *      sum_i log2(1 + |c_i|), plus DegreeCost * degree.  A generic (non-
- *      algebraic) number gives a lattice vector whose cost is about s; a
- *      genuine low-height algebraic number costs far less.  The first candidate
- *      (in degree order) whose cost is at most min(0.6 s, s - 10) is returned
- *      -- "the first whose description has a small number of bits".  When none
- *      qualifies, the cheapest valid candidate seen is returned, so the
- *      function always answers for a finite number.
+ *   4. Every candidate is scored for significance (below), and the most
+ *      significant acceptable one is returned, the lower degree on a tie.  When
+ *      none is acceptable the answer is the plain rational: the simplest
+ *      rational (Gaussian rational for complex x) within |x| 2^-p of x, which
+ *      reproduces x to its full precision.
  *
  * A degree-D search also finds every algebraic number of lower degree (the
  * factor step isolates it), which is what makes the geometric degree schedule
  * (1..8, 10, 12, 16, 20, 24, 32, 40, 48, 64, ...) sound: the work across
  * degrees is bounded by a constant times the final LLL instead of growing
- * quadratically with the degree limit.
+ * quadratically with the degree limit.  The scan stops early once no candidate
+ * of the next degree could outscore the accepted one (its score is bounded by
+ * dims p - 2 - dc D - T(D), which falls with D).
+ *
+ * SELECTION: SIGNIFICANCE, NOT DEGREE ORDER
+ *
+ * For a candidate a of degree D with minimal polynomial sum c_i t^i:
+ *     agreement    A = -log2(|a - x| / |x|), capped at p (bits beyond the
+ *                      input's precision are not information);
+ *     description  B = sum_i log2(1 + |c_i|);
+ *     score          = dims A - B - dc D - T(D),
+ * with dims = 1 for real x and 2 for complex x (a complex coincidence has to
+ * match two real coordinates, so its chance falls as eps^2), dc the DegreeCost
+ * option (default 0), and T(D) the threshold below.  A candidate is acceptable
+ * when score >= 0.
+ *
+ * Why the excess dims A - B is the right statistic.  There are about 2^B
+ * integer polynomials of description B, so by pigeonhole (Dirichlet) some of
+ * them have a root within 2^-B of any x: a coincidental candidate has
+ * A ~ B, and a candidate with A >> B is a relation the data supports.  For
+ * rationals this is exact: a convergent h/k has |x - h/k| ~ 1/(k^2 a_{k+1}),
+ * so its excess is log2 of the next partial quotient, whose distribution
+ * (Gauss-Kuzmin, P(a >= 2^e) ~ 1.44 2^-e) is the null.  For a lattice vector
+ * the excess is the log-deficit of its D + 1 coefficients below the vector
+ * norm -- each coefficient of a short vector falls short of the norm by a
+ * roughly constant number of bits -- so the chance level grows linearly in D
+ * and its spread like sqrt(D + 1).
+ *
+ * The threshold is that chance level, plus its spread, plus a margin:
+ *     T(1) = 1.5 + log2(#convergents in the ball) + 2 sqrt(2) + 4
+ *     T(D) = slope D + 2 sqrt(D + 1) + 4,   slope 3 (real), 3.5 (complex).
+ * 1.5 bits is the mean of log2 a_k (log2 of Khinchin's constant 2.69), and the
+ * log2 term pays for looking at several convergents.  The slopes are measured:
+ * over 400 random machine reals the median excess of the reduced vector is
+ * 5.9, 8.5, 11.5, 13.6, 15.9, 17.7, 19.6 bits at D = 2..8 (~2.5 D + 1), over
+ * 300 random complex numbers ~2.9 D; the slope is set half a bit above that
+ * because the tail widens with D.  With these constants about 3.5% of random
+ * machine reals, 1.3% at 30 digits, 2.5% at 100 digits and 2% of random
+ * complex numbers are (spuriously) given a non-rational answer, while every
+ * quadratic with coefficients of up to 4 digits and every cubic with 2-digit
+ * coefficients is recognised at machine precision (3-digit cubics about two
+ * times in three).  A 5- or 6-digit quadratic, or a 4-digit cubic, has a
+ * description of 47-60 bits: at 53 bits it is indistinguishable from the
+ * coincidences every machine number has (a random double has quadratics of
+ * height 2^17.7 within an ulp), so it is not recognised there; at 30 digits it
+ * is.
  *
  * The answer is the canonical form flint_qqbar_get_expr gives (the same form
  * RootReduce produces): a rational, a quadratic radical expression, or
@@ -132,6 +175,13 @@ static double ra_degree_cost(const Expr* opt) {
 
 #ifdef USE_FLINT
 
+/* The selection constants (bits); see SELECTION in the header. */
+#define RA_SLOPE      3.0   /* chance excess per degree, real lattice candidate */
+#define RA_SLOPE_C    3.5   /* the same, complex (two residual coordinates) */
+#define RA_CF_MEAN    1.5   /* chance excess of one continued-fraction convergent */
+#define RA_SPREAD     2.0   /* spread of the chance excess, per sqrt(D + 1) */
+#define RA_MARGIN     4.0   /* required margin above the chance level */
+
 /* log2(1 + |c|), accurate enough for a cost (no overflow for huge c). */
 static double ra_coeff_bits(const fmpz_t c) {
     if (fmpz_is_zero(c)) return 0.0;
@@ -141,26 +191,86 @@ static double ra_coeff_bits(const fmpz_t c) {
     return (double)e + log2(fabs(m));
 }
 
-/* Cost of an algebraic number: the size of its minimal polynomial in bits,
- * plus dc bits per unit of degree. */
-static double ra_cost(const qqbar_t a, double dc) {
+/* Description length of an algebraic number: the size of its minimal
+ * polynomial in bits, sum_i log2(1 + |c_i|). */
+static double ra_desc_bits(const qqbar_t a) {
     const fmpz_poly_struct* P = QQBAR_POLY(a);
     double s = 0.0;
     for (slong i = 0; i < fmpz_poly_length(P); i++) s += ra_coeff_bits(P->coeffs + i);
-    return s + dc * (double)qqbar_degree(a);
+    return s;
 }
 
-/* The best candidate seen so far. */
+/* log2|u| for a nonzero arf, without overflow or underflow of a double. */
+static double ra_arf_log2(const arf_t u) {
+    arf_t t;
+    arf_init(t);
+    slong ex = arf_abs_bound_lt_2exp_si(u);          /* |u| < 2^ex */
+    arf_mul_2exp_si(t, u, -ex);                      /* |t| in [1/2, 1) */
+    double m = fabs(arf_get_d(t, ARF_RND_NEAR));
+    arf_clear(t);
+    return (double)ex + log2(m);
+}
+
+/* Bits of agreement of the candidate a with z: -log2(|a - z| / |z|), from a
+ * rigorous upper bound on the relative error, capped at `cap` (the input's
+ * precision: agreement beyond it is not information). */
+static double ra_agreement(const qqbar_t a, const acb_t z, double cap, slong prec) {
+    acb_t t;
+    arb_t r, m;
+    arf_t u;
+    acb_init(t); arb_init(r); arb_init(m); arf_init(u);
+    qqbar_get_acb(t, a, prec);
+    acb_sub(t, t, z, prec);
+    acb_abs(r, t, prec);
+    acb_abs(m, z, prec);
+    arb_div(r, r, m, prec);
+    arb_get_ubound_arf(u, r, prec);
+    double A = cap;                                  /* exact agreement */
+    if (!arf_is_finite(u)) {
+        A = 0.0;                                     /* no usable bound */
+    } else if (!arf_is_zero(u)) {
+        A = -ra_arf_log2(u);
+        if (A > cap) A = cap;
+    }
+    acb_clear(t); arb_clear(r); arb_clear(m); arf_clear(u);
+    return A;
+}
+
+/* The acceptance threshold for a candidate of degree D: the chance level
+ * (the excess a coincidental candidate reaches, see SELECTION) plus its spread
+ * and the margin.  `lookelse` is log2 of the number of candidates of that kind
+ * that were examined (the convergents in the ball; 0 for a lattice vector). */
+static double ra_threshold(slong D, double lookelse, int dims) {
+    double mu = D <= 1 ? RA_CF_MEAN + lookelse
+                       : (dims == 1 ? RA_SLOPE : RA_SLOPE_C) * (double)D;
+    return mu + RA_SPREAD * sqrt((double)(D + 1)) + RA_MARGIN;
+}
+
+/* The best (most significant) candidate seen so far. */
 typedef struct {
     qqbar_t val;
-    double cost;
+    double score;
+    slong deg;
     int have;
 } RABest;
 
-static void ra_offer(RABest* b, const qqbar_t a, double cost) {
-    if (!b->have || cost < b->cost) {
+/* Score a valid candidate a (in the input's coordinates):
+ *     score = dims A - B - dc D - threshold(D),
+ * and keep it when it is acceptable (score >= 0) and beats the best so far;
+ * a tie goes to the lower degree. */
+static void ra_offer(RABest* b, const qqbar_t a, const acb_t z, double cap,
+                     int dims, double dc, double lookelse, slong prec) {
+    slong D = qqbar_degree(a);
+    double rest = ra_desc_bits(a) + dc * (double)D + ra_threshold(D, lookelse, dims);
+    if ((double)dims * cap - rest < 0.0) return;    /* cannot be acceptable */
+    if (b->have && (double)dims * cap - rest < b->score - 1e-9) return;   /* cannot win */
+    double score = (double)dims * ra_agreement(a, z, cap, prec) - rest;
+    if (score < 0.0) return;
+    if (!b->have || score > b->score + 1e-9 ||
+        (score >= b->score - 1e-9 && D < b->deg)) {
         qqbar_set(b->val, a);
-        b->cost = cost;
+        b->score = score;
+        b->deg = D;
         b->have = 1;
     }
 }
@@ -213,31 +323,160 @@ static slong ra_next_degree(slong D) {
     return D + D / 4;
 }
 
+/* The simplest rational within the absolute radius 2^rexp of the point x
+ * (FLINT's fmpq_simplest_between).  With fix_ends, the two degenerate ends of
+ * a real input are made faithful: past 2^p every number in the interval is an
+ * integer and they all cost the same, the simplest merely being the smallest,
+ * so the input's own integer value is taken instead (1.*^20 is 10^20, not
+ * 10^20 - 113682); likewise below 2^-p every 1/k costs the same, and
+ * k = Round[1/x] is taken rather than the smallest k. */
+static void ra_simplest_rational(fmpq_t q, const arf_t x, slong rexp, int fix_ends,
+                                 slong p, slong wp) {
+    arf_t lo, hi, d;
+    fmpq_t ql, qh;
+    arf_init(lo); arf_init(hi); arf_init(d);
+    fmpq_init(ql); fmpq_init(qh);
+    arf_one(d);
+    arf_mul_2exp_si(d, d, rexp);
+    arf_sub(lo, x, d, ARF_PREC_EXACT, ARF_RND_DOWN);
+    arf_add(hi, x, d, ARF_PREC_EXACT, ARF_RND_DOWN);
+    arf_get_fmpq(ql, lo);
+    arf_get_fmpq(qh, hi);
+    fmpq_simplest_between(q, ql, qh);
+    if (fix_ends && fmpz_is_one(fmpq_denref(q)) && arf_is_int(x)) {
+        arf_get_fmpq(q, x);
+    } else if (fix_ends && fmpz_is_pm1(fmpq_numref(q)) &&
+               fmpz_bits(fmpq_denref(q)) > (flint_bitcnt_t)p) {
+        arf_t inv;
+        arf_init(inv);
+        arf_ui_div(inv, 1, x, wp, ARF_RND_NEAR);
+        arf_get_fmpz(fmpq_denref(q), inv, ARF_RND_NEAR);
+        if (fmpz_sgn(fmpq_denref(q)) < 0) fmpz_neg(fmpq_denref(q), fmpq_denref(q));
+        arf_clear(inv);
+    }
+    arf_clear(lo); arf_clear(hi); arf_clear(d);
+    fmpq_clear(ql); fmpq_clear(qh);
+}
+
+/* The plain answer, when no candidate is significant: the simplest rational
+ * (Gaussian rational for complex z) within |z| 2^-p of z, i.e. agreeing with
+ * z to its full precision. */
+static void ra_plain_rational(qqbar_t out, const acb_t z, int real, slong p, slong wp) {
+    arb_t m;
+    fmpq_t q;
+    arb_init(m);
+    fmpq_init(q);
+    acb_abs(m, z, wp);
+    slong rexp = arf_abs_bound_lt_2exp_si(arb_midref(m)) - 1 - p;   /* <= |z| 2^-p */
+    ra_simplest_rational(q, arb_midref(acb_realref(z)), rexp, real, p, wp);
+    qqbar_set_fmpq(out, q);
+    if (!real) {
+        qqbar_t im;
+        qqbar_init(im);
+        ra_simplest_rational(q, arb_midref(acb_imagref(z)), rexp, 0, p, wp);
+        qqbar_t iu;
+        qqbar_init(iu);
+        qqbar_i(iu);
+        qqbar_set_fmpq(im, q);
+        qqbar_mul(im, im, iu);
+        qqbar_add(out, out, im);
+        qqbar_clear(im); qqbar_clear(iu);
+    }
+    arb_clear(m);
+    fmpq_clear(q);
+}
+
+/* Degree 1: the continued-fraction convergents h/k of the real x that lie in
+ * the tolerance ball.  The convergents are the best rational approximations,
+ * so the most significant rational is among them.  The walk stops once the
+ * description exceeds `cap` bits (no rational past that can be significant).
+ * The first pass counts the convergents in the ball (the look-elsewhere term
+ * of their threshold); the second offers them. */
+static void ra_offer_convergents(RABest* best, const acb_t z, const acb_t ballz,
+                                 double cap, double dc, slong wp) {
+    fmpq_t y, c;
+    fmpz_t a, h0, h1, k0, k1, t;
+    qqbar_t cand;
+    acb_t v;
+    fmpq_init(y); fmpq_init(c);
+    fmpz_init(a); fmpz_init(h0); fmpz_init(h1); fmpz_init(k0); fmpz_init(k1); fmpz_init(t);
+    qqbar_init(cand);
+    acb_init(v);
+    slong count = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        double lookelse = count > 1 ? log2((double)count) : 0.0;
+        arf_get_fmpq(y, arb_midref(acb_realref(z)));
+        fmpz_zero(h0); fmpz_one(h1);                /* h_{-2} = 0, h_{-1} = 1 */
+        fmpz_one(k0); fmpz_zero(k1);                /* k_{-2} = 1, k_{-1} = 0 */
+        for (;;) {
+            fmpz_fdiv_q(a, fmpq_numref(y), fmpq_denref(y));
+            fmpz_mul(t, a, h1); fmpz_add(t, t, h0); fmpz_swap(h0, h1); fmpz_swap(h1, t);
+            fmpz_mul(t, a, k1); fmpz_add(t, t, k0); fmpz_swap(k0, k1); fmpz_swap(k1, t);
+            if (ra_coeff_bits(h1) + ra_coeff_bits(k1) > cap) break;
+            fmpz_set(fmpq_numref(c), h1);
+            fmpz_set(fmpq_denref(c), k1);
+            acb_set_fmpq(v, c, wp);
+            if (acb_overlaps(v, ballz)) {
+                if (pass == 0) {
+                    count++;
+                } else {
+                    qqbar_set_fmpq(cand, c);
+                    ra_offer(best, cand, z, cap, 1, dc, lookelse, wp);
+                }
+            }
+            fmpz_mul(t, a, fmpq_denref(y));
+            fmpz_sub(fmpq_numref(y), fmpq_numref(y), t);   /* y <- y - a */
+            if (fmpz_is_zero(fmpq_numref(y))) break;
+            fmpq_inv(y, y);
+        }
+        if (count == 0) break;
+    }
+    fmpq_clear(y); fmpq_clear(c);
+    fmpz_clear(a); fmpz_clear(h0); fmpz_clear(h1); fmpz_clear(k0); fmpz_clear(k1); fmpz_clear(t);
+    qqbar_clear(cand);
+    acb_clear(v);
+}
+
 /* Recognise the (point) number z of nominal precision p bits, stored in a
- * mantissa of W >= p bits.  The tolerance is set by p; the lattice scale by W,
- * because the guard bits of an MPFR value computed by N are accurate and every
- * extra bit lets the reduction see a relation of larger height (a spurious
- * vector is still rejected by the p-bit tolerance).  maxdeg is the degree
- * limit, dc the per-degree cost.  Returns an Expr, or NULL. */
+ * mantissa of W >= p bits.  The tolerance and the agreement cap are set by p;
+ * the lattice scale by W, because the guard bits of an MPFR value computed by
+ * N are accurate and every extra bit lets the reduction see a relation of
+ * larger height.  maxdeg is the degree limit, dc the per-degree cost.
+ * Returns an Expr, or NULL. */
 static Expr* ra_recognise(const acb_t z, slong p, slong W, slong maxdeg, double dc) {
     if (acb_is_zero(z)) return expr_new_integer(0);
 
     const int real = arb_is_zero(acb_imagref(z));
+    if (!real && maxdeg < 2) return NULL;           /* no rational is close */
+    const int dims = real ? 1 : 2;                  /* real dimensions matched */
     const slong tolbits = p - 4 - p / 8;            /* relative tolerance */
     const slong wp = W + 64;                        /* working precision  */
-    Expr* out = NULL;
+    const double cap = (double)p;                   /* agreement cap      */
 
-    acb_t w, ball, pw, t;
+    acb_t w, ball, ballz, pw, t;
     arb_t a;
-    acb_init(w); acb_init(ball); acb_init(pw); acb_init(t);
+    acb_init(w); acb_init(ball); acb_init(ballz); acb_init(pw); acb_init(t);
     arb_init(a);
 
     RABest best;
     qqbar_init(best.val);
     best.have = 0;
-    best.cost = 0.0;
+    best.score = 0.0;
+    best.deg = 0;
     qqbar_t cand, mapped;
     qqbar_init(cand); qqbar_init(mapped);
+
+    /* the tolerance ball around z: relative radius 2^-tolbits */
+    {
+        mag_t r;
+        mag_init(r);
+        acb_get_mag(r, z);
+        mag_mul_2exp_si(r, r, -tolbits);
+        acb_set(ballz, z);
+        arb_add_error_mag(acb_realref(ballz), r);
+        if (!real) arb_add_error_mag(acb_imagref(ballz), r);
+        mag_clear(r);
+    }
 
     /* ---- 1. normalise ---- */
     acb_abs(a, z, wp);
@@ -254,7 +493,7 @@ static Expr* ra_recognise(const acb_t z, slong p, slong W, slong maxdeg, double 
     double lg = arf_get_d(arb_midref(a), ARF_RND_NEAR);
     lg = lg > 1.0 ? log2(lg) : 0.0;
 
-    /* the tolerance ball around w: relative radius 2^-tolbits */
+    /* the same ball around w */
     {
         mag_t r;
         mag_init(r);
@@ -266,46 +505,11 @@ static Expr* ra_recognise(const acb_t z, slong p, slong W, slong maxdeg, double 
         mag_clear(r);
     }
 
-    /* ---- 2. degree 1: the simplest rational in z (1 +- tol) ---- */
-    if (real) {
-        arf_t lo, hi, d;
-        fmpq_t ql, qh, q;
-        arf_init(lo); arf_init(hi); arf_init(d);
-        fmpq_init(ql); fmpq_init(qh); fmpq_init(q);
-        arf_abs(d, arb_midref(acb_realref(z)));
-        arf_mul_2exp_si(d, d, -tolbits);
-        arf_sub(lo, arb_midref(acb_realref(z)), d, ARF_PREC_EXACT, ARF_RND_DOWN);
-        arf_add(hi, arb_midref(acb_realref(z)), d, ARF_PREC_EXACT, ARF_RND_DOWN);
-        arf_get_fmpq(ql, lo);
-        arf_get_fmpq(qh, hi);
-        fmpq_simplest_between(q, ql, qh);
-        /* Past 2^p every number in the interval is an integer and they all cost
-         * the same; the simplest one is merely the smallest.  Take the input's
-         * own (integer) value instead: 1.*^20 is 10^20, not 10^20 - 113682. */
-        if (fmpz_is_one(fmpq_denref(q)) && arf_is_int(arb_midref(acb_realref(z))))
-            arf_get_fmpq(q, arb_midref(acb_realref(z)));
-        /* Likewise below 2^-p: every 1/k in the interval costs the same, so
-         * take k = Round[1/x] rather than the smallest k. */
-        else if (fmpz_is_pm1(fmpq_numref(q)) && fmpz_bits(fmpq_denref(q)) > (flint_bitcnt_t)p) {
-            arb_t inv;
-            arb_init(inv);
-            arb_inv(inv, acb_realref(z), wp);
-            arf_get_fmpz(fmpq_denref(q), arb_midref(inv), ARF_RND_NEAR);
-            if (fmpz_sgn(fmpq_denref(q)) < 0) fmpz_neg(fmpq_denref(q), fmpq_denref(q));
-            arb_clear(inv);
-        }
-        qqbar_set_fmpq(cand, q);
-        double c = ra_cost(cand, dc);
-        ra_offer(&best, cand, c);
-        double s1 = (double)tolbits;
-        int accept = c <= fmin(0.6 * s1, s1 - 10.0);
-        arf_clear(lo); arf_clear(hi); arf_clear(d);
-        fmpq_clear(ql); fmpq_clear(qh); fmpq_clear(q);
-        if (accept || maxdeg <= 1) goto done;
-    }
+    /* ---- 2. degree 1: the continued-fraction convergents ---- */
+    if (real) ra_offer_convergents(&best, z, ballz, cap, dc, wp);
 
-    /* ---- 3. lattice reduction at degree 2, 3, ... ---- */
-    {
+    /* ---- 3. lattice reduction at degree 2, 3, ..., maxdeg ---- */
+    if (maxdeg >= 2) {
         fmpz_lll_t fl;
         fmpz_lll_context_init(fl, 0.99, 0.51, Z_BASIS, APPROX);
         fmpz_poly_t P, f;
@@ -314,6 +518,15 @@ static Expr* ra_recognise(const acb_t z, slong p, slong W, slong maxdeg, double 
         slong D = 2;
         for (;;) {
             if (D > maxdeg) D = maxdeg;
+            /* Stop once no candidate of degree >= D can beat the accepted one:
+             * its score is at most dims cap - 2 - dc D - threshold(D) (a
+             * minimal polynomial of degree >= 2 has description >= 2 bits),
+             * which only falls as D grows (for dc >= 0).  A significant
+             * relation of lower degree was already found by its own, smaller
+             * reduction, so the later lattices only repeat it. */
+            if (best.have && dc >= 0.0 &&
+                (double)dims * cap - 2.0 - dc * (double)D - ra_threshold(D, 0.0, dims) <= best.score)
+                break;
             slong s = W - 2 - (slong)ceil((double)D * lg);
             if (s < 2 * (D + 1)) break;
             slong ncol = D + 1 + (real ? 1 : 2);
@@ -338,11 +551,9 @@ static Expr* ra_recognise(const acb_t z, slong p, slong W, slong maxdeg, double 
                 fmpz_poly_set_coeff_fmpz(P, i, fmpz_mat_entry(M, 0, i));
             fmpz_mat_clear(M);
 
-            int accept = 0;
             if (fmpz_poly_degree(P) >= 1) {
                 fmpz_poly_factor_init(fac);
                 fmpz_poly_factor(fac, P);
-                double thr = fmin(0.6 * (double)s, (double)s - 10.0);
                 for (slong k = 0; k < fac->num; k++) {
                     fmpz_poly_struct* g = fac->p + k;
                     if (fmpz_poly_degree(g) < 1) continue;
@@ -350,15 +561,9 @@ static Expr* ra_recognise(const acb_t z, slong p, slong W, slong maxdeg, double 
                     if (fmpz_sgn(fmpz_poly_lead(f)) < 0) fmpz_poly_neg(f, f);
                     if (!ra_root_in_ball(cand, f, ball, real, wp)) continue;
                     ra_unmap(mapped, cand, shift, inv);
-                    double c = ra_cost(mapped, dc);
-                    ra_offer(&best, mapped, c);
-                    if (c <= thr) accept = 1;
+                    ra_offer(&best, mapped, z, cap, dims, dc, 0.0, wp);
                 }
                 fmpz_poly_factor_clear(fac);
-            }
-            if (accept) {
-                /* the cheapest of the accepted candidates is in best */
-                break;
             }
             if (D >= maxdeg) break;
             D = ra_next_degree(D);
@@ -366,10 +571,12 @@ static Expr* ra_recognise(const acb_t z, slong p, slong W, slong maxdeg, double 
         fmpz_poly_clear(P); fmpz_poly_clear(f);
     }
 
-done:
-    if (best.have) out = flint_qqbar_get_expr(best.val);
+    /* ---- 4. select: the most significant candidate, else the plain rational ---- */
+    if (!best.have) ra_plain_rational(best.val, z, real, p, wp);
+    Expr* out = flint_qqbar_get_expr(best.val);
+
     qqbar_clear(cand); qqbar_clear(mapped); qqbar_clear(best.val);
-    acb_clear(w); acb_clear(ball); acb_clear(pw); acb_clear(t);
+    acb_clear(w); acb_clear(ball); acb_clear(ballz); acb_clear(pw); acb_clear(t);
     arb_clear(a);
     return out;
 }
@@ -462,8 +669,10 @@ void rootapproximant_init(void) {
     symtab_set_docstring("RootApproximant",
         "RootApproximant[x] gives an algebraic number -- a rational, a quadratic "
         "radical or a Root object -- whose value matches the approximate number x "
-        "to its precision, taking the first (lowest-degree) one whose minimal "
-        "polynomial is small. RootApproximant[x, n] restricts the degree to at "
+        "to its precision, choosing the candidate whose agreement with x most "
+        "exceeds the size of its minimal polynomial (lower degree on a tie); when "
+        "no candidate beats coincidence, the simplest rational that reproduces x "
+        "to its full precision. RootApproximant[x, n] restricts the degree to at "
         "most n. Higher input precision recovers higher-degree numbers. Exact "
         "rationals are returned unchanged; other exact numeric input is "
         "approximated at machine precision. Works for real and complex x; "

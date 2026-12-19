@@ -573,40 +573,69 @@ Out[9]= {u -> 2 Sqrt[2], v -> -1 + Sqrt[2]}
 
 Recognises an approximate number as an algebraic number.
 
-- `RootApproximant[x]` — the first (lowest-degree) algebraic number whose
-  minimal polynomial is small and whose value matches `x` to its precision.
+- `RootApproximant[x]` — the algebraic number whose agreement with `x` most
+  exceeds the size of its minimal polynomial; when no candidate beats
+  coincidence, the simplest rational that reproduces `x` to its full precision.
 - `RootApproximant[x, n]` — the same, restricted to degree at most `n`.
 - `RootApproximant[x, Method -> {"DegreeCost" -> c}]` — add `c` bits of cost
   per unit of degree, which favours lower-degree answers.
 
 The answer is in the canonical form `RootReduce` produces: a rational, a
 quadratic radical expression, or `Root[Function[minpoly], k]` (degree ≥ 3)
-with the kernel's root order. Implementation: `src/poly/rootapproximant.c`.
+with the kernel's root order. Implementation: `src/poly/rootapproximant.c`
+(the file header carries the derivation and the measurements).
 
-**Algorithm.** Let `p` be the precision of `x` in bits (53 for a machine
+**Candidates.** Let `p` be the precision of `x` in bits (53 for a machine
 number), `W ≥ p` the width of its mantissa (an MPFR value carries 16 guard
-bits) and `tol = 2^-(p - 4 - p/8)` the relative tolerance.
+bits) and `tol = 2^-(p - 4 - p/8)` the relative tolerance a candidate must meet.
 1. Normalise: `w = x`, or `1/x` when `|x| < 1` (the reversed polynomial has the
    same coefficients); `|w| ≥ 32` is scaled into `[1, 2)` by an exact power of
    two. Both maps preserve relative error and are undone exactly.
-2. Degree 1 (real `x`): the simplest rational in `x (1 ± tol)`
-   (`fmpq_simplest_between`).
+2. Degree 1 (real `x`): every continued-fraction convergent of `x` in the
+   tolerance ball (the best rational approximations).
 3. Degrees 2, 3, …, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, …: FLINT's L²
    reduction (`fmpz_lll`) of the rows `e_i | round(2^s Re w^i) | round(2^s Im w^i)`
-   with `s = W - 2 - D log2|w|`: the guard bits let the reduction see relations of
-   larger height, while the tolerance stays at the nominal precision. The first reduced row is factored; an
+   with `s = W - 2 - D log2|w|`. The first reduced row is factored; an
    irreducible factor with exactly one root in the tolerance ball around `w`
    (certified by FLINT's Krawczyk test) becomes an exact `qqbar`. A degree-D
    search also finds every lower-degree number, which is why the geometric
    schedule loses nothing.
-4. Cost = `Σ log2(1 + |c_i|)` over the minimal polynomial, plus
-   `DegreeCost × degree` (default 0). The first candidate with cost at most
-   `min(0.6 s, s - 10)` is returned; a generic (transcendental) number gives
-   cost ≈ `s`. If none qualifies, the cheapest valid candidate is returned, so
-   a finite number always gets an answer.
 
-The default degree limit is `W/6` clamped to `[2, 64]` (8 at machine
-precision, 19 at 30 digits, 60 at 100 digits).
+**Selection: significance, not degree order.** For a candidate of degree `D`
+with minimal polynomial `Σ c_i t^i`:
+- agreement `A = -log2(|a - x|/|x|)`, capped at `p`;
+- description `B = Σ log2(1 + |c_i|)`;
+- `score = dims·A - B - DegreeCost·D - T(D)`, with `dims` = 1 for real `x`, 2
+  for complex (a complex coincidence must match two coordinates).
+
+A candidate is acceptable when `score ≥ 0`; the highest score wins, the lower
+degree on a tie. The excess `dims·A - B` measures significance because there
+are about `2^B` polynomials of description `B`, so by Dirichlet's pigeonhole
+some of them come within `2^-B` of any `x`: a coincidence has `A ≈ B`. The
+threshold `T(D)` is the chance level of that excess plus its spread and a
+4-bit margin:
+- `T(1) = 1.5 + log2(#convergents in the ball) + 2√2 + 4` — a convergent's
+  excess is `log2` of the next partial quotient (Gauss–Kuzmin; mean 1.5 bits);
+- `T(D) = slope·D + 2√(D+1) + 4`, slope 3 (real) or 3.5 (complex) — the
+  measured chance excess of a reduced lattice vector grows ≈ 2.5 bits (real),
+  2.9 bits (complex) per degree.
+
+When nothing is acceptable the answer is the **plain rational**: the simplest
+rational (Gaussian rational for complex `x`) within `|x|·2^-p`, so
+`N[RootApproximant[x]] === x` for a machine number. The degree scan stops early
+once no later degree could outscore the accepted candidate. The default degree
+limit is `W/6` clamped to `[2, 64]` (8 at machine precision, 19 at 30 digits,
+60 at 100 digits).
+
+What this recognises at machine precision: every quadratic with coefficients
+of up to 4 digits, every cubic with 2-digit coefficients, and about two in
+three with 3-digit coefficients. A 5- or 6-digit quadratic or a 4-digit cubic
+(47–60 bits of description) cannot be told from the coincidences every 53-bit
+number has, so it gets the plain rational there; at 30 digits it is
+recovered. About 3.5% of random machine reals (1.3% at 30 digits, 2% of
+random complex numbers) still receive a coincidental non-rational answer —
+the price of the 4-digit quadratics, which sit at the 99th percentile of the
+chance distribution.
 
 **Features**:
 - `Listable`, `Protected`. Lists (packed or not) thread element-wise.
@@ -622,9 +651,12 @@ precision, 19 at 30 digits, 60 at 100 digits).
   A non-real `x` with `n = 1` also stays unevaluated (no rational is close).
 - The result is exact and symbolic, so there is no machine kernel, packed fast
   path or `Compile[]` lowering.
-- **Deviation:** for a number with no small description (e.g. `N[Pi]`), the
-  answer is the cheapest of the candidates tried, which is often a rational;
-  the reference's choice among such near-equal candidates is not documented.
+- **Deviation:** for a number with no significant description the reference
+  can return a near-coincidental algebraic number; `RootApproximant[7.1947934857234, 2]`
+  is `(44749 + Sqrt[2307366681])/12896` there (47.6 bits of description,
+  agreeing to 52.2 of 53 bits — less excess than the reduced quadratic of a
+  typical random double), while Mathilda returns the plain rational
+  `137942876/19172597`. Given 30 digits of that quadratic, Mathilda recovers it.
 
 ```
 In[1]:= RootApproximant[1.7320508075688772]
@@ -645,6 +677,9 @@ Out[5]= Root[16 - 20 #1^2 + #1^4 &, 4]
 In[6]:= RootApproximant /@ {N[Sqrt[2] + Sqrt[3] + Sqrt[7]], N[Sqrt[2] + Sqrt[3] + Sqrt[7], 30]}
 Out[6]= {Root[-596 - 369 #1 + 4 #1^2 - 4 #1^3 + 3 #1^4 &, 2],
          Root[400 - 1728 #1^2 + 536 #1^4 - 48 #1^6 + #1^8 &, 8]}
+
+In[7]:= RootApproximant[7.1947934857234]       (* nothing significant: the plain rational *)
+Out[7]= 137942876/19172597
 ```
 
 ## AlgebraicNumber
