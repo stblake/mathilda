@@ -1540,6 +1540,20 @@ void core_init(void) {
         "Sow", "Trace", "Hold", "HoldForm", "ParallelTable", "ParallelMap",
         "ParallelEvaluate", "Set", "SetDelayed", "ReplaceAll", "ReplaceRepeated",
         "Replace", "Last", "First", "Part", "List",
+        /* higher-order and pattern heads: their only evaluation is the user's
+         * predicate, key function, rule right-hand side or pattern condition.
+         * Left out, a Together in that code answered in the internal form
+         * (SelectFirst[{1}, (Print[Together[-2 - 2 b^2]]; True) &] printed
+         * -2 - 2 b^2, Select printed -2 (1 + b^2)). Checked by
+         * test_user_level_inside_higher_order (tests/test_ratfun.c). */
+        "SelectFirst", "AnyTrue", "AllTrue", "NoneTrue", "FirstCase",
+        "FirstPosition", "LengthWhile", "TakeWhile", "Cases", "DeleteCases",
+        "Count", "Position", "MemberQ", "FreeQ", "MatchQ", "ReplaceList",
+        "ReplacePart", "Pick", "Sort", "SortBy", "Ordering", "GroupBy",
+        "GatherBy", "Gather", "SplitBy", "Split", "MaximalBy", "MinimalBy",
+        "TakeLargestBy", "TakeSmallestBy", "KeySelect", "KeyMap", "CountsBy",
+        "DeleteDuplicates", "DeleteDuplicatesBy", "Union", "ComposeList",
+        "Inner", "SequenceCases", "SequencePosition",
         /* code runners: a script read by Get / -file, a string evaluated by
          * ToExpression, and the abort guards are the user's level too */
         "Get", "ToExpression", "CheckAbort", "AbortProtect", "WithCleanup", NULL };

@@ -292,7 +292,12 @@ Puts terms in a sum over a common denominator, and cancels factors in the result
   expanded denominator, that its caller reads. `MATHILDA_TOGETHER_FORM=factored`
   or `=expanded` forces one form everywhere. The level is tracked by an
   evaluator counter of nested builtin calls that skips heads marked
-  `eval_transparent` (`src/core.c`).
+  `eval_transparent` (`src/core.c`). The higher-order and pattern heads that
+  run user code (`SelectFirst`, `AnyTrue`/`AllTrue`/`NoneTrue`, `FirstCase`,
+  `FirstPosition`, `TakeWhile`, `LengthWhile`, `Cases`, `DeleteCases`, `Count`,
+  `Position`, `MemberQ`, `FreeQ`, `MatchQ`, `Pick`, `Sort`/`SortBy`,
+  `GroupBy`, `GatherBy`, `Split`/`SplitBy`, `ReplacePart`, ...) are marked
+  too, so a `Together` in their predicate answers as at top level.
 - **`Modulus -> p`** (v0.6072) combines and cancels over the integers modulo a
   prime `p` (dense `fmpz_mod_poly` for one variable, `fmpz_mod_mpoly`
   otherwise): `Together[1/(x - 1) + 1/(x + 1), Modulus -> 3]` is

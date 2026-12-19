@@ -287,6 +287,45 @@ void test_internal_kernels(void) {
                     "(f[x] + f[x] f'[x] + f'[x] f''[x])/(f[x]^2 + f[x] f''[x])");
 }
 
+/* A Together in user code run by a higher-order or pattern head is a
+ * user-level call: the factored form, as at top level and inside Select/Map.
+ * These heads were missing from the evaluator's eval_transparent list
+ * (core.c), so the predicate's Together answered in the internal expanded
+ * form -2 - 2 b^2 (and Trager`KauersPrincipal, which reads Together's form
+ * inside SelectFirst, missed a generator over Q(b)). */
+void test_user_level_inside_higher_order(void) {
+    static const char* const calls[] = {
+        "SelectFirst[{1}, (Sow[Together[-2 - 2 b^2]]; True) &]",
+        "AnyTrue[{1}, (Sow[Together[-2 - 2 b^2]]; True) &]",
+        "AllTrue[{1}, (Sow[Together[-2 - 2 b^2]]; True) &]",
+        "NoneTrue[{1}, (Sow[Together[-2 - 2 b^2]]; False) &]",
+        "FirstCase[{1}, _ :> Sow[Together[-2 - 2 b^2]]]",
+        "FirstPosition[{1}, _?((Sow[Together[-2 - 2 b^2]]; True) &)]",
+        "LengthWhile[{1}, (Sow[Together[-2 - 2 b^2]]; True) &]",
+        "TakeWhile[{1}, (Sow[Together[-2 - 2 b^2]]; True) &]",
+        "Scan[(Sow[Together[-2 - 2 b^2]]; Return[1]) &, {1}]",
+        "Cases[{1}, _ :> Sow[Together[-2 - 2 b^2]]]",
+        "DeleteCases[{1}, _?((Sow[Together[-2 - 2 b^2]]; True) &)]",
+        "Count[{1}, _?((Sow[Together[-2 - 2 b^2]]; True) &)]",
+        "MemberQ[{1}, _?((Sow[Together[-2 - 2 b^2]]; True) &)]",
+        "MatchQ[1, _?((Sow[Together[-2 - 2 b^2]]; True) &)]",
+        "SortBy[{1}, (Sow[Together[-2 - 2 b^2]]; #) &]",
+        "GroupBy[{1}, (Sow[Together[-2 - 2 b^2]]; #) &]",
+        "Pick[{1}, {1}, _?((Sow[Together[-2 - 2 b^2]]; True) &)]",
+        "ReplacePart[{1}, 1 :> Sow[Together[-2 - 2 b^2]]]",
+        "Select[{1}, (Sow[Together[-2 - 2 b^2]]; True) &]",
+        NULL };
+    char buf[256];
+    for (const char* const* c = calls; *c; c++) {
+        snprintf(buf, sizeof buf, "Reap[%s][[2, 1, 1]]", *c);
+        assert_form(buf, "-2 (1 + b^2)");
+    }
+    /* Cancel shares the answer-form switch */
+    assert_form("Reap[SelectFirst[{1}, (Sow[Cancel[(-2 - 2 b^2)/(1 + b)]]; True) &]][[2, 1, 1]]",
+                "-(2 (1 + b^2))/(1 + b)");
+    assert_form("Cancel[(-2 - 2 b^2)/(1 + b)]", "-(2 (1 + b^2))/(1 + b)");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -304,6 +343,7 @@ int main(void) {
     TEST(test_kernel_atoms);
     TEST(test_internal_kernels);
     TEST(test_stress);
+    TEST(test_user_level_inside_higher_order);
     if (g_failures) {
         printf("%d ratfun test(s) FAILED\n", g_failures);
         return 1;

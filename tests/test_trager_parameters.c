@@ -149,6 +149,21 @@ static void test_param_radicals(void) {
             " s_String /; StringContainsQ[s, \"general-curve engine does not take symbolic parameters\"]}]]");
 }
 
+/* KauersPrincipal over Q(b) finds the generator of the square of the
+ * principal ideal (x - b, Y - Z f') on Y^2 = x^2 + 1.  It returned None while
+ * a Together inside its SelectFirst predicate answered in the internal
+ * expanded form (SelectFirst was not on the evaluator's eval_transparent
+ * list, src/core.c); tests/test_ratfun.c pins the form itself. */
+static void test_kauers_principal_param(void) {
+    TR_TRUE("Module[{gens, base, J, J2, g},"
+            " gens = {Y^2 - x^2 - 1, x - b, Y - Z D[(x - b) (x^2 + 1), x], (1 + b^2) Z^2 - 1};"
+            " base = {Y^2 - x^2 - 1, (1 + b^2) Z^2 - 1};"
+            " J = Trager`WithParameters[{b}, Trager`GroebnerLex[gens, {x, Y, Z}]];"
+            " J2 = Trager`WithParameters[{b}, Trager`GroebnerLex[Join[Flatten[Outer[Times, J, J]], base], {x, Y, Z}]];"
+            " g = Trager`WithParameters[{b}, Trager`KauersPrincipal[J2, base, {x, Y, Z}]];"
+            " g =!= None && !FreeQ[g, x]]");
+}
+
 #define TP_TIMED(fn) do { clock_t c0 = clock(); fn(); \
     fprintf(stderr, "  %-32s %6.2f s\n", #fn, (double)(clock() - c0) / CLOCKS_PER_SEC); } while (0)
 
@@ -161,6 +176,7 @@ int main(void) {
     TP_TIMED(test_pzq_rootsum_parameters);
     TP_TIMED(test_specialized_residual);
     TP_TIMED(test_param_radicals);
+    TP_TIMED(test_kauers_principal_param);
     printf("trager_parameters: %d assertions passed\n", tr_assertions);
     return 0;
 }
