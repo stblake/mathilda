@@ -114,7 +114,9 @@ static void test_certificates(void) {
     TRACE_HAS("bvRun[" NAGELL ", True]",
            "residue field and Q-basis of the residues",
            "Trager: torsion by reduction",
-           "good primes p, q = {11, 17}",
+           /* 7 has no root of t^3 - 2: good since the place at infinity is
+              the frame (Jacobian.m, "Frame at infinity") */
+           "good primes p, q = {7, 11}",
            "Trager: NonElementary thrown",
            "residue divisor of infinite order");
     BR_TRUE("Trager`$VerboseLevel === False && Risch`$VerboseLevel === False");

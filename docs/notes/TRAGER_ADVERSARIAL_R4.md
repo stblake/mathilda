@@ -489,7 +489,7 @@ completeness). Recorded in TRAGER_PLAN.md, "Completeness audit (current)", R4 up
 #### R4-C07. Super-polynomial growth
 | axis | input | growth |
 |---|---|---|
-| residue-field degree (genus 1) | `1/((x^d - x - 1) Sqrt[x^3+1])` | d = 8: 1.3 s, 10: 9.1 s, 12: 35-39 s, 14: over 120 s |
+| residue-field degree (genus 1) | `1/((x^d - x - 1) Sqrt[x^3+1])` | d = 8: 1.3 s, 10: 9.1 s, 12: 35-39 s, 14: over 120 s. **Now** d = 8: 0.21 s, 10: 0.31 s, 12: 0.49 s, 14: 1.05 s, 16: 1.76 s, 20: 4.92 s (same session, former code: 0.95, 6.1, 41.4 s, over 150 s) |
 | degree in y | `TragerIntegrateCurve[1/((x-2) y), {y^n + x y + x^3 + 1, y}, x]` | n = 7: 11.5 s, n = 8: over 120 s |
 | constants in the equation | `{y^4 + Sqrt[3] y + x^9 + 1}` (genus 12) | over 120 s, against 9.6 s over Q |
 | constants in the equation | `{y^3 + Sqrt[2] y + x^20 + 1}` (genus 19) | over 120 s, against 62-68 s over Q |
@@ -497,7 +497,18 @@ completeness). Recorded in TRAGER_PLAN.md, "Completeness audit (current)", R4 up
 There is no cliff in genus alone (about g^1.5; g = 40 takes 58 s), in coefficient height (up to
 10^1000 in under 0.1 s), or in the number of radicals.
 
-**Status: open (w6).** Not reached. The residue-degree axis and the y-degree axis run through the
+**Status: residue-degree axis fixed (Combot 2021 review); the other axes open (w6).** The d = 10 witness
+spent 5.6 s of 5.7 s in the trace certificate's `factorOverField` of R (degree 2d) over Q(gamma) (degree
+2d): a norm of degree 4d^2.  `traceFactorsOverField` (Residues.m) splits R by its predicted pattern
+(Z - gamma, Z + gamma and a cofactor of degree 2d - 2) and certifies the cofactor irreducible by factor
+degrees modulo primes of degree 1, falling back to `factorOverField` for a piece without a certificate;
+the factors are the same. The factorisation went from 13.9 s to 0.17 s (factoring Bp over Q(gamma)
+instead, Combot's step 1, took 0.96 s), the witness from 5.7 s to 0.33 s wall on a quiet machine (CPU seconds in one loaded session: 10.4 to
+0.51). Combot's family `(x^n + x - 3)^-1 (x^2 + 118)^(-1/3)`, n = 4..7, from 0.53, 0.60, 2.44, 9.30 s to
+0.22-0.28, 0.25, 0.22-0.35, 0.50-0.76 s (CPU in the same session, former code: 0.32, 0.82, 3.28, 12.8). See
+TRAGER_PLAN.md, "Combot 2021". Tests: `trager_adversarial_r4_c07_tests`.
+
+Before that change: The residue-degree axis and the y-degree axis run through the
 general engine's residue fields and ideal arithmetic; the constants axis through constNF records
 (the 2-12x over-Q cost of TRAGER_PARAMETERS 33.5).
 

@@ -338,6 +338,58 @@ static void test_hensel_powers(void) {
     TR_TRUE("scaleSpec[<|\"res\" -> {a}, \"b\" -> {1}, \"ref\" -> {\"R0\", 2, -1}|>, 3][\"ref\"] === {\"R0\", 2, -3}");
 }
 
+/* ---------------------------------------------- the frame at infinity
+ * gcd(deg G, m) = 1: one place over x = Infinity, totally ramified and
+ * rational, is the frame without any root of G (Jacobian.m, "Frame at
+ * infinity"; Combot 2021).  Checked against the root frame and the
+ * ideal-based test on the same divisors, and end to end on Combot's I5. */
+static void test_infinity_frame(void) {
+    char* r = tr_eval("tjFi = jacFrame[fieldQ[], 2, 1 - x^3, 1/(x (1 - x^3)), x, Infinity]; True");
+    free(r);
+    /* t = x, Yt = Y: the curve and the differential are those of x */
+    TR_EQ("{tjFi[\"k\"], tjFi[\"a\"], tjFi[\"B\"][\"deg\"]}", "{0, Infinity, 3}");
+    TR_TRUE("Expand[tjFi[\"B\"][\"G\"] /. tjFi[\"t\"] -> x] === Expand[1 - x^3]");
+    TR_TRUE("PossibleZeroQ[(tjFi[\"N\"]/tjFi[\"E\"] /. tjFi[\"t\"] -> x) - 1/(x (1 - x^3))]");
+    TR_TRUE("frameToX[tjFi, tjFi[\"t\"]^2 + Yt0, Yt0, Yx] === x^2 + Yx");
+    /* availability: gcd(deg G, m) = 1 only */
+    TR_TRUE("infinityFrameQ[fieldQ[], x^3 - 2, 2, x]");
+    TR_FALSE("infinityFrameQ[fieldQ[], x^4 + 1, 2, x]");
+    TR_TRUE("MatchQ[catchTrager[jacFrame[fieldQ[], 2, x^4 + 1, 1/x, x, Infinity]], tragerFail[\"Internal\", _, _]]");
+    /* Ex. 6 in the frame at infinity: order exactly 3, as in the root frame */
+    TR_TRUE("Module[{J = specFrameIdeal[fieldQ[], tjFi, tjS6, Identity], c1},"
+            " c1 = jacClass[fieldQ[], tjFi[\"B\"], J[[1]], J[[2]]];"
+            " !jacZeroQ[c1] && !jacZeroQ[jacMultiple[fieldQ[], tjFi[\"B\"], c1, 2]] &&"
+            " jacZeroQ[jacMultiple[fieldQ[], tjFi[\"B\"], c1, 3]]]");
+    /* an R0 reference term (x - c)_0 is t - c in this frame: degree 0 again */
+    TR_TRUE("Module[{J = specFrameIdeal[fieldQ[], tjFi,"
+            " <|\"res\" -> {tjEx6[\"residues\"][[1]]}, \"b\" -> {2}, \"ref\" -> {\"R0\", 2, -1}|>, Identity]},"
+            " idealNormDegree[fieldQ[], tjFi[\"B\"], J[[1]]] === 0]");
+    /* (3, 5) on y^2 = x^3 - 2 (no rational root): every good prime gets the
+     * frame at infinity, and the certificate stands */
+    TR_TRUE("tjP35[\"alpha\"] === None && goodPrime[tjP35, 11][\"a\"] === Infinity");
+    TR_TRUE("AllTrue[goodPrimes[tjP35, 4], #[\"a\"] === Infinity &]");
+    TR_TRUE("MatchQ[catchTrager[torsionOrderSpec[tjP35, tjSP]], tragerFail[\"NonElementary\", _String, _]]");
+    /* the root frame is kept where there is a rational root (Pinf terms name it) */
+    TR_TRUE("goodPrime[tjEx6, 7][\"a\"] === 1");
+    /* the frame at infinity mod p and the ideal powers give the same order */
+    TR_TRUE("Module[{gp = goodPrime[tjP35, 13], mk},"
+            " mk = residueCombinationBuilder[tjP35, {1, -1}];"
+            " orderModPSpec[tjP35, tjSP, gp] === orderModPWith[tjP35, mk, gp]]");
+    /* the characteristic-0 generator in the frame at infinity: Ex. 6 without
+     * its root, forced past the direct power; a valid logarithmic part */
+    TR_TRUE("Module[{old = tragerOption[\"DirectPowerMaxOrder\"], ctx = Join[tjEx6, <|\"alpha\" -> None|>], gt},"
+            " tragerOption[\"DirectPowerMaxOrder\"] = 1;"
+            " gt = generatorTerms[ctx, tjS6, 3];"
+            " tragerOption[\"DirectPowerMaxOrder\"] = old;"
+            " ListQ[gt] && afZeroQ[fieldQ[], logSumResidual[fieldQ[], tjEx6[\"B\"], {0, 1/(x (1 - x^3))}, {1/3 #[[1]], #[[2]]} & /@ gt]]]");
+    /* Combot's I5: S irreducible of degree 5, genus 2, order 29: the
+     * generator by reduced classes at infinity; the answer differentiates back */
+    TR_TRUE("Module[{f = (5 x^3 + 267 x^2 + 2688 x - 10240)/(29 (x^2 + 40 x + 512) *"
+            " Sqrt[x^5 + 113 x^4 + 4864 x^3 + 102400 x^2 + 1048576 x + 4194304]), F},"
+            " F = Integrate[f, x, Method -> \"Trager\"];"
+            " FreeQ[F, Integrate] && TrueQ[PossibleZeroQ[D[F, x] - f]]]");
+}
+
 int main(void) {
     tr_init();
     setup();
@@ -350,6 +402,7 @@ int main(void) {
     test_place_ideal();
     test_generators();
     test_hensel_powers();
+    test_infinity_frame();
     printf("trager_jacobian: %d assertions passed\n", tr_assertions);
     return 0;
 }

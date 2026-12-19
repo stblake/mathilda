@@ -38,9 +38,9 @@ withFrameAlpha::usage = "withFrameAlpha[ctx] adds ctx[\"alpha\"]: a rational roo
 withFrameAlpha[ctx_Association] := If[KeyExistsQ[ctx, "alpha"], ctx,
   Join[ctx, <|"alpha" -> First[Join[frameRoots[baseField[], ctx["B"]["G"], ctx["B"]["m"], ctx["B"]["x"]], {None}]]|>]];
 
-generatorTerms::usage = "generatorTerms[ctx, spec, Nn] is a generator of Nn delta (delta the divisor spec, Nn >= 1) as a list {{e, u}, ...}, u elements of the working frame (coordinate lists), with div(Prod u^e) = Nn delta; $Failed when Nn delta is not principal (decided first by reduction at a few further good primes, torsionScreen, then over the residue field). For Nn up to tragerOption[\"DirectPowerMaxOrder\"], or without a characteristic-0 frame root, the ideal of Nn delta is formed and tested directly ([T] Ch 6 Sec 1); for larger Nn with a frame root (ctx[\"alpha\"]) Nn delta is formed by doubling and adding in reduced form (Jacobian.m) and the generator is the product of the principal factors met.";
+generatorTerms::usage = "generatorTerms[ctx, spec, Nn] is a generator of Nn delta (delta the divisor spec, Nn >= 1) as a list {{e, u}, ...}, u elements of the working frame (coordinate lists), with div(Prod u^e) = Nn delta; $Failed when Nn delta is not principal (decided first by reduction at a few further good primes, torsionScreen, then over the residue field). For Nn up to tragerOption[\"DirectPowerMaxOrder\"], or without a characteristic-0 frame, the ideal of Nn delta is formed and tested directly ([T] Ch 6 Sec 1); for larger Nn with a frame -- the root ctx[\"alpha\"], else the place at infinity when gcd(deg G, m) = 1 (infinityFrameQ) -- Nn delta is formed by doubling and adding in reduced form (Jacobian.m) and the generator is the product of the principal factors met.";
 generatorTerms[ctx_Association, spec_Association, Nn_Integer] := Module[
-  {F = ctx["F"], B = ctx["B"], x, fr, Jn, c1, cN, I, u, Yt = Unique["Yt"], Yw = Unique["Yw"]},
+  {F = ctx["F"], B = ctx["B"], x, fr, fc, Jn, c1, cN, I, u, Yt = Unique["Yt"], Yw = Unique["Yw"]},
   x = B["x"];
   (* N delta principal => N delta-bar principal at every good prime: refute  *)
   (* it cheaply over GF(r) before paying for characteristic-0 arithmetic,    *)
@@ -50,8 +50,13 @@ generatorTerms[ctx_Association, spec_Association, Nn_Integer] := Module[
   (* determinant) is cheap for moderate Nn, while reduced arithmetic pays    *)
   (* norms and adjugates over the residue field at every step: use the       *)
   (* reduced classes (and the compact generator) only for large orders.      *)
-  If[ctx["alpha"] =!= None && Nn > tragerOption["DirectPowerMaxOrder"],
-    fr = jacFrame[F, B["m"], B["G"], rc[F, ctx["N"]/ctx["E"]], x, ctx["alpha"]];
+  (* The frame: the rational root ctx["alpha"] when there is one, else the   *)
+  (* single place at infinity when gcd(deg G, m) = 1 (Jacobian.m, "Frame at *)
+  (* infinity"; Combot's I5: order 29 on an irreducible quintic, 8.8 s by    *)
+  (* the ideal power).                                                      *)
+  fc = Which[ctx["alpha"] =!= None, ctx["alpha"], infinityFrameQ[F, B["G"], B["m"], x], Infinity, True, None];
+  If[fc =!= None && Nn > tragerOption["DirectPowerMaxOrder"],
+    fr = jacFrame[F, B["m"], B["G"], rc[F, ctx["N"]/ctx["E"]], x, fc];
     Jn = specFrameIdeal[F, fr, spec, Identity];
     c1 = jacClass[F, fr["B"], Jn[[1]], Jn[[2]], True];
     cN = If[Nn === 1, c1, jacMultiple[F, fr["B"], c1, Nn, True]];

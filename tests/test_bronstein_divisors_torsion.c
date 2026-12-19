@@ -128,7 +128,7 @@ static void test_orbit_log_part(void) {
 static void test_genus_one(void) {
     /* lifted Nagell-Lutz: (3, 5) on y^2 = theta^3 - 2 has infinite order */
     BR_THROWS("brComponentLogPart[TG, cvG, 5/(x (brT1 - 3))]", "NonElementary",
-              "residue divisor of infinite order: its orders modulo 11 and 17 disagree");
+              "residue divisor of infinite order: its orders modulo 7 and 11 disagree");   /* 7: frame at infinity */
     /* y^2 = theta^3 + x^2, P = (0, x), Q = (0, -x): P - Q has order 3 over Q(x) */
     /* D Log[(y - x)/(y + x)] = (3 - 2 theta) y/(theta (theta^3 + x^2)): order 3 */
     br_run("cQ = (3 - 2 brT1)/(brT1 (brT1^3 + x^2)); rsQ = brResidueSetup[TQ, cvQ, cQ, brNormalResidues[TQ, cvQ, cQ]]; True");

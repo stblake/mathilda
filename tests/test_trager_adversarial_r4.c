@@ -109,6 +109,37 @@ static void test_c02(void) {
     TR_TRUE("r4NonElem[1/((x^2 - x - Sqrt[2]) Sqrt[x^9 + 1])]");
 }
 
+/* R4-C07 (Combot 2021 review): the trace certificate factors the residue
+ * polynomial over Q(gamma) by its predicted pattern (the gcds with the
+ * cyclotomic pieces of Z^e - gamma^e, then a cofactor certified irreducible by
+ * degrees modulo primes of degree 1), not by Trager's norm factorisation.  The
+ * factors must be exactly those of factorOverField; the verdicts unchanged. */
+static void test_c07(void) {
+    char* r = tr_eval(
+        "Module[{Rz = Trager`Private`residuePolynomial[1, x^10 - x - 1, 2, x^3 + 1, x, Z], q},"
+        "  q = Trager`Private`tragerMonic[Rz, Z];"
+        "  r4K = Trager`Private`fieldNF[r4t, q /. Z -> r4t, None]; r4q = q; r4e = Trager`Private`residueSymmetry[Rz, Z]]; True");
+    free(r);
+    /* the predicted pattern Z - gamma, Z + gamma, degree-18 cofactor; the
+     * same monic factors as factorOverField */
+    TR_TRUE("Module[{a = Trager`Private`traceFactorsOverField[r4K, r4t, {r4q}, Z, r4e], b},"
+            " b = Trager`Private`factorOverField[r4K, r4q, Z];"
+            " Sort[Exponent[#, Z] & /@ a] === {1, 1, 18} &&"
+            " Sort[Trager`Private`kc[r4K, #] & /@ a] === Sort[Trager`Private`kc[r4K, #] & /@ b]]");
+    /* the degree certificate proves irreducibility, and never "proves" a
+     * reducible polynomial irreducible */
+    TR_TRUE("Trager`Private`certifiedIrreducibleQ[r4K, Trager`Private`kExactQuo[r4K, r4q, Z^2 - r4t^2, Z], Z]");
+    TR_FALSE("Trager`Private`certifiedIrreducibleQ[r4K, r4q, Z]");
+    TR_FALSE("Trager`Private`certifiedIrreducibleQ[r4K, Expand[(Z^2 - r4t) (Z^3 + r4t Z + 1)], Z]");
+    TR_TRUE("Trager`Private`cyclotomicCoefficients[12] === {1, 0, -1, 0, 1}");
+    /* the witness and Combot's family stay non-elementary */
+    TR_TRUE("r4NonElem[1/((x^10 - x - 1) Sqrt[x^3 + 1])]");
+    TR_TRUE("r4NonElem[1/((x^6 + x - 3) (x^2 + 118)^(1/3))]");
+    TR_TRUE("r4NonElem[1/((x^7 + x - 3) (x^2 + 118)^(1/3))]");
+    /* an elementary integrand with a reducible trace pattern still answers */
+    TR_TRUE("r4Anti[D[Log[x + Sqrt[x^3 + 1]], x]]");
+}
+
 /* R4-C04: the cascade's algebraic-constant stage resumes after its budget. */
 static void test_c04(void) {
     /* the certificate is announced (Integrate::nonelem) even when the
@@ -265,6 +296,7 @@ int main(int argc, char** argv) {
     R4_GROUP("c06", test_c06);
     R4_GROUP("e04", test_e04);
     R4_GROUP("b04", test_b04);
+    R4_GROUP("c07", test_c07);
     printf("trager_adversarial_r4 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;
 }

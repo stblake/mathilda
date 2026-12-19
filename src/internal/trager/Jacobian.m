@@ -28,6 +28,20 @@
 (* distinct columns (a Popov form, reducedRows): its element of greatest      *)
 (* order at P has order -(n + s).                                             *)
 (*                                                                            *)
+(* Frame at infinity.  When gcd(deg G, m) = 1 the curve Y^m = G already has   *)
+(* ONE place over x = Infinity, totally ramified and rational, and the        *)
+(* formula above holds in x itself (Gt = G, deg Gt = deg G prime to m).  It   *)
+(* is the frame centre a = Infinity: t = x, Yt = Y, no shift (Combot 2021,    *)
+(* ISSAC '21, reduces in the Jacobian of y^m = G on the same base point).     *)
+(* It needs no rational root of G -- an irreducible quintic under a square    *)
+(* root (Combot's I5, order 29) had no frame and paid for the ideal power of *)
+(* 29 delta (8.8 s of 10.3 s) -- and modulo p it exists at every prime of    *)
+(* good reduction (the leading coefficient of G is kept), not only at those  *)
+(* where G has a root.  The working frame's infinity carries no residue      *)
+(* (Shift.m: an unshifted remainder is regular there; a shifted one has      *)
+(* deg G = k m, so this frame is not offered), so P is outside every residue *)
+(* divisor, as the place over a root of G is.                                 *)
+(*                                                                            *)
 (* A class is stored as <|"J" -> I(-A), "d" -> deg A, "H" -> {{h, e}, ...}|>  *)
 (* with  k delta + div(Prod h^e) = A - d P  (the "H" list -- the principal    *)
 (* factors met on the way, a compact representation of the generator -- is   *)
@@ -64,7 +78,21 @@ frameRoots[F_Association, G_, m_Integer, x_Symbol] := Module[{lin},
     Exponent[#[[1]], x] === 1 && GCD[#[[2]], m] === 1 &];
   kc[F, -Coefficient[#[[1]], x, 0] kInv[F, Coefficient[#[[1]], x, 1]]] & /@ lin];
 
-jacFrame::usage = "jacFrame[F, m, G, c, x, a] is the reduced frame centred at x = a (a root of G of multiplicity prime to m) for the remainder c(x) Y dx on Y^m = G: <|\"B\" -> basis in t, \"N\", \"E\", \"Ep\", \"Bp\" (the remainder c_t(t) Yt dt = (N/E) Yt dt and its residue data in t), \"a\", \"k\", \"t\", \"x\"|>. Residues are invariant under the change of variable, so residue ideals in the frame use the same residues.";
+infinityFrameQ::usage = "infinityFrameQ[F, G, m, x] is True when gcd(deg G, m) = 1 over F: the single place over x = Infinity is totally ramified and rational, and jacFrame[F, m, G, c, x, Infinity] is a reduced frame without a root of G (tragerOption[\"RadicalInfinityFrame\"]).";
+infinityFrameQ[F_Association, G_, m_Integer, x_Symbol] :=
+  TrueQ[tragerOption["RadicalInfinityFrame"]] && With[{g = kc[F, G]}, g =!= 0 && GCD[Exponent[g, x], m] === 1];
+
+jacFrame::usage = "jacFrame[F, m, G, c, x, a] is the reduced frame centred at x = a (a root of G of multiplicity prime to m; or a = Infinity when gcd(deg G, m) = 1: t = x, Yt = Y, the single place at infinity as P) for the remainder c(x) Y dx on Y^m = G: <|\"B\" -> basis in t, \"N\", \"E\", \"Ep\", \"Bp\" (the remainder c_t(t) Yt dt = (N/E) Yt dt and its residue data in t), \"a\", \"k\", \"t\", \"x\"|>. Residues are invariant under the change of variable, so residue ideals in the frame use the same residues.";
+jacFrame[F_Association, m_Integer, G_, c_, x_Symbol, Infinity] := Module[{t = Unique["t"], Gx, Bt, ct, nd, E, g},
+  Gx = kc[F, G];
+  If[GCD[Exponent[Gx, x], m] =!= 1, throwInternal["jacFrameInfinityRamification", <|"m" -> m, "deg" -> Exponent[Gx, x]|>]];
+  Bt = curveBasisOver[F, m, kc[F, Gx /. x -> t], t];
+  ct = rc[F, c /. x -> t];
+  nd = rcNumDen[F, ct];
+  E = kMonic[F, nd[[2]], t];
+  g = kGCD[F, E, Bt["G"], t];
+  <|"B" -> Bt, "N" -> kc[F, nd[[1]] kInv[F, kLC[F, nd[[2]], t]]], "E" -> E, "Ep" -> kc[F, D[E, t]],
+    "Bp" -> kExactQuo[F, E, g, t], "a" -> Infinity, "k" -> 0, "t" -> t, "x" -> x|>];
 jacFrame[F_Association, m_Integer, G_, c_, x_Symbol, a_] := Module[{t = Unique["t"], M, k, Gt, Bt, ct, nd, E, g},
   M = Exponent[kc[F, G], x];
   k = Ceiling[M/m];
@@ -78,6 +106,8 @@ jacFrame[F_Association, m_Integer, G_, c_, x_Symbol, a_] := Module[{t = Unique["
     "Bp" -> kExactQuo[F, E, g, t], "a" -> a, "k" -> k, "t" -> t, "x" -> x|>];
 
 frameToX::usage = "frameToX[fr, expr, Yt, Y] maps an expression in the frame variable t and generator Yt back to x and Y: t -> 1/(x - a), Yt -> Y/(x - a)^k.";
+frameToX[fr_Association, expr_, Yt_Symbol, Y_Symbol] /; fr["a"] === Infinity :=
+  expr /. {fr["t"] -> fr["x"], Yt -> Y};
 frameToX[fr_Association, expr_, Yt_Symbol, Y_Symbol] := With[{x = fr["x"], a = fr["a"]},
   expr /. {fr["t"] -> 1/(x - a), Yt -> Y (x - a)^(-fr["k"])}];
 

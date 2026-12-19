@@ -162,11 +162,17 @@ static void test_good_prime(void) {
     TR_EQ("goodPrime[tqQ4, 2]", "None");
     /* bad reduction of the curve: 1 - x^3 = (1 - x)^3 mod 3 */
     TR_EQ("goodPrime[tqEx6, 3]", "None");
-    /* good primes accepted, with rho = None over Q, and a frame centre a: a
-     * root of 1 - x^3 mod p (multiplicity 1, prime to m = 2) */
+    /* good primes accepted, with rho = None over Q, and a frame centre a:
+     * without a characteristic-0 root ("alpha") and with gcd(deg G, m) = 1,
+     * the place at infinity (Jacobian.m, "Frame at infinity"); with the
+     * option off, a root of 1 - x^3 mod p (multiplicity 1, prime to m = 2) */
     TR_TRUE("AllTrue[{5, 7, 11, 13, 17, 19, 23}, Module[{gp = goodPrime[tqEx6, #]},"
             " AssociationQ[gp] && gp[\"p\"] === # && gp[\"rho\"] === None &&"
-            " Mod[1 - gp[\"a\"]^3, #] === 0] &]");
+            " (gp[\"a\"] === Infinity || Lookup[tqEx6, \"alpha\", None] =!= None)] &]");
+    TR_TRUE("Module[{r}, tragerOption[\"RadicalInfinityFrame\"] = False;"
+            " r = AllTrue[{5, 7, 11, 13, 17, 19, 23}, Module[{gp = goodPrime[tqEx6, #]},"
+            "  AssociationQ[gp] && Mod[1 - gp[\"a\"]^3, #] === 0] &];"
+            " tragerOption[\"RadicalInfinityFrame\"] = True; r]");
 
     /* p dividing a denominator: residues +-1/5 (otherwise identical to Ex. 6) */
     TR_TRUE("Module[{tqE = tqCtx[1/(5 x (1 - x^3)), 2, 1 - x^3]},"
@@ -178,10 +184,14 @@ static void test_good_prime(void) {
     TR_TRUE("Module[{tqB = tqCtx[1/((x + 1) (x^3 + x + 3)), 2, x^3 + x + 3]},"
             " Sort[tqB[\"residues\"]] === {-1, 1} &&"
             " goodPrime[tqB, 13] === None && goodPrime[tqB, 19] === None &&"
-            /* the other small primes are good exactly when x^3 + x + 3 has a
-             * root mod p (the reduced class arithmetic centres its frame there) */
-            " AllTrue[{3, 5, 7, 11, 17, 23, 29},"
-            "  (goodPrime[tqB, #] =!= None) === (Select[Range[0, # - 1], Function[r, Mod[r^3 + r + 3, #] == 0]] =!= {}) &]]");
+            /* the other small primes are all good: the place at infinity is a
+             * frame at each (gcd(3, 2) = 1); with the option off, exactly
+             * those where x^3 + x + 3 has a root mod p */
+            " AllTrue[{3, 5, 7, 11, 17, 23, 29}, goodPrime[tqB, #] =!= None &] &&"
+            " Module[{r}, tragerOption[\"RadicalInfinityFrame\"] = False;"
+            "  r = AllTrue[{3, 5, 7, 11, 17, 23, 29},"
+            "   (goodPrime[tqB, #] =!= None) === (Select[Range[0, # - 1], Function[r0, Mod[r0^3 + r0 + 3, #] == 0]] =!= {}) &];"
+            "  tragerOption[\"RadicalInfinityFrame\"] = True; r]]");
 
     /* residue zero mod p: residues +-25 -> 5 rejected; disc(x^3 - 2) = -108
      * rejects 2 and 3; 7 .. 37 good */

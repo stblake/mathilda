@@ -301,7 +301,8 @@ generalTraceCertificateAt[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol
       K = fieldQ[]; gamma = -Coefficient[q, Z, 0]; facs = qs,
     True,
       K = fieldNF[t, q /. Z -> t, None]; gamma = t;
-      facs = kMonic[K, #, Z] & /@ (Join @@ (factorOverField[K, #, Z] & /@ qs))];
+      (* certified pattern factorisation (traceFactorsOverField, Residues.m) *)
+      facs = kMonic[K, #, Z] & /@ traceFactorsOverField[K, gamma, qs, Z, residueSymmetry[R, Z]]];
   (* a factor that is no polynomial in Z (a 1/0 from a constant the field
      layer does not map: R5-B04, D03 leaked Power::infy and Do::iterb from
      residueFactorIdeal) gives no verdict, as every failure here does *)

@@ -3110,3 +3110,81 @@ arithmetic now.
 
 The converse fails: D′ not principal says nothing, since D = g D′ may be principal. So a miss falls back to the construction on D. Since J^k = δ forces k deg J = deg δ, k is read off the norm degrees (`idealNormDegree`) and tested once. Implemented as a shortcut in `generalBasisLogPart`: the final residual check reruns the direct construction on a nonzero residual.
 
+
+## Combot 2021: the frame at infinity and the trace factors (unreleased)
+
+Two costs found by reading T. Combot, "Elementary Integration of Superelliptic Integrals", ISSAC '21, against
+the radical engine. Both change only how a verdict is reached; the verdicts, orders and certificates are the
+same, and every answer is still verified by `logSumResidual` / `assertHolomorphic`.
+
+### The place at infinity as the frame (`Jacobian.m`, `TorsionModP.m`, `TragerLogTerms.m`)
+
+The reduced class arithmetic needs a rational place P that is alone over its point and totally ramified, so
+that ord_P(c w_j) = −m deg c + m deg d_j − j deg G is exact and the reduced representative is unique. The
+code took P over a rational root of G (`jacFrame` centred at `x = a`, `frameRoots`). But when
+gcd(deg G, m) = 1 the single place over x = ∞ already is such a place (as §9.3 of the book says: "When
+m∤deg G, the place at infinity of C is already alone"), and Combot reduces on that base point. It is now the
+frame `a = Infinity`: t = x, Yt = Y, no shift, the formula above in x itself (`jacFrame[..., Infinity]`,
+`infinityFrameQ`, `frameToX`). The working frame's infinity carries no residue (an unshifted remainder is
+regular there; a shifted curve has deg G = k m, where this frame is not offered), so P is outside every
+residue divisor, as the place over a root of G is. An `R0` reference term (x − c)_0 is t − c in this frame
+(`specFrameIdeal`).
+
+Where it is used:
+
+- **Characteristic 0** (`generatorTerms`): the frame is the rational root `ctx["alpha"]` when there is one,
+  else ∞. Without either, an order above `DirectPowerMaxOrder` (12) paid for the ideal power of N δ.
+- **Modulo p** (`goodPrime`): the image of `alpha` when there is one (a spec's `Pinf` term names the place
+  over it), else ∞, else a root of G mod p as before. ∞ exists at every prime of good reduction (the
+  leading coefficient of G is among the nonzero invariants), so primes no longer need a root of G mod p:
+  `goodPrimes` finds smaller primes, and the decline "no factor of G has a multiplicity prime to m" is
+  not raised when ∞ is a frame.
+
+Witness: Combot's I5, (5x³ + 267x² + 2688x − 10240)/(29 (x² + 40x + 512) √S), S an irreducible quintic,
+genus 2, order 29. The good primes go from {11, 19} to {3, 5}; the generator stage from 8.8 s (18.7 s on a loaded machine) to 0.16 s.
+
+Frame choice, measured (first run, fresh process each, `tragerOption["RadicalInfinityFrame"]` and an
+"∞ everywhere" variant that drops `alpha`):
+
+| integrand | root frame kept (default) | option off (before) | ∞ everywhere |
+|---|---|---|---|
+| I5 (no root, order 29) | 1.49–1.52 s | 10.97–11.17 s | 1.44–1.50 s |
+| 1/(x √(1 − x³)) (root 1, order 3) | 0.042–0.047 | 0.042–0.043 | 0.043–0.050 |
+| 3/((x − 1) √(x³ + 8)) (root −2) | 0.053 | 0.052–0.054 | 0.052–0.057 |
+| 1/((x¹⁰ − x − 1) √(x³ + 1)) (root −1) | 0.33 | 0.33–0.34 | 0.33–0.36 |
+| 5/((x − 3) √(x³ − 2)) (no root) | 0.039 | 0.043–0.046 | 0.040–0.046 |
+| 1/((x⁶ + x − 3) ∛(x² + 118)) (no root) | 0.22 | 0.28–0.30 | 0.22–0.23 |
+| 1/((x⁷ + x − 3) ∛(x² + 118)) (no root) | 0.50 | 0.45 | 0.49–0.50 |
+
+Where a rational root exists the two frames cost the same to within noise end to end; the reduced generator
+alone (Ex. 6 forced past the direct power, 20 runs) is 0.60–0.64 s at ∞ against 0.75–0.76 s at the root
+(deg Gt = k m − e ≥ deg G, and x = a + 1/t enlarges the coefficients). The root frame is kept where there
+is one: `Pinf` reference terms of the orbit construction and `rationalResiduePrincipalQ` name the place
+over `alpha`, and nothing measurable is gained by changing them.
+
+### Factoring less in the trace certificate (`Residues.m`, `Pipeline.m`, `GeneralPipeline.m`)
+
+`traceCertificateAt` (and `generalTraceCertificateAt`) needs the irreducible factors of R over Q(γ), γ one
+residue, for the trace functionals λ_k. `factorOverField` (Trager 1976) factors the norm
+Res_t(μ(t), A(Z − s t)), of degree deg q · deg A: on R4-C07, 1/((x¹⁰ − x − 1) √(x³ + 1)), R has degree 20
+and q = R, a norm of degree 400, and 5.6 s of the 5.7 s were spent there.
+
+Two options were measured on that witness (loaded machine, same run):
+
+| route | time |
+|---|---|
+| `factorOverField` of R over Q(γ) (before) | 13.9 s |
+| A: factor Bp(x) (degree 10) over Q(γ), Combot's step 1 — the places only; the residues still to split | 0.96 s |
+| B: predicted pattern, certified | 0.17 s |
+
+B is taken (`traceFactorsOverField`). R(Z) = S(Z^e) (`residueSymmetry`), so over Q(γ) the factor
+Z^e − γ^e = Π_{d|e} γ^φ(d) Φ_d(Z/γ) splits off; for a generic integrand nothing else does. Each factor q′ of
+R over Q is split by its gcds with these cyclotomic pieces, and its cofactor; every piece of degree ≥ 2 is
+**certified** irreducible by factor degrees modulo primes P = (p, t − ρ) of degree 1 of Q(γ), p prime to
+disc μ and to every denominator (`certifiedIrreducibleQ`): a monic factor over Q(γ) has P-integral
+coefficients (the local ring at P is integrally closed), so its degree is a sum of degrees of the factors
+mod P, and a piece is irreducible when no proper degree survives every prime tried. A piece without a
+certificate (after 24 primes in a row that remove nothing, or 96 in all) is factored by `factorOverField`.
+The factor list is therefore exactly the list of irreducible factors, as before; only the cost changes.
+On the witness the pieces are Z − γ, Z + γ and a cofactor of degree 18, certified at p = 157 (pattern
+{18}) after primes with patterns {2, 16}, {2, 8, 8}, {1, 1, 4, 12}, ... had narrowed the candidates to {2, 16}.

@@ -367,7 +367,9 @@ traceCertificateAt[ctx_Association, q_, qs_List] := Module[
   If[n === 1,
     K = fieldQ[]; gamma = -Coefficient[q, Z, 0]; facs = qs,
     K = fieldNF[t, q /. Z -> t, None]; gamma = t;
-    facs = Join @@ (factorOverField[K, #, Z] & /@ qs)];
+    (* the factors over Q(gamma) by their predicted pattern, each certified *)
+    (* irreducible (traceFactorsOverField, Residues.m)                       *)
+    facs = traceFactorsOverField[K, gamma, qs, Z, residueSymmetry[ctx["R"], Z]]];
   lams = Table[
     Table[With[{d = Exponent[f, Z]}, kTrace[K, gamma^j (-Coefficient[f, Z, d - 1])]/(n d)], {f, facs}],
     {j, 0, n - 1}];

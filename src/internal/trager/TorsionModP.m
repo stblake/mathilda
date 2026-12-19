@@ -29,6 +29,10 @@
 (*   and E'; the minimal polynomial of the residue-field generator has a       *)
 (*   simple root rho modulo p (so K maps to GF(p)); the residues map to        *)
 (*   distinct nonzero elements of GF(p).                                      *)
+(* The reduced class arithmetic mod p also needs a frame (Jacobian.m): the    *)
+(* image of the characteristic-0 root alpha, else the single place at        *)
+(* infinity when gcd(deg G, m) = 1 (present at every good prime: Combot      *)
+(* 2021's base point), else a root of G mod p of multiplicity prime to m.    *)
 (* ========================================================================== *)
 
 pPart::usage = "pPart[n, p] is the largest power of the prime p dividing the positive integer n.";
@@ -70,7 +74,7 @@ goodPrimeInvariants[ctx_Association] := Module[
   r];
 $goodPrimeInvariants = <||>;
 
-goodPrime::usage = "goodPrime[ctx, p] tests the prime p for good reduction of the component data ctx (keys \"B\", \"genus\", \"F\", \"residues\", \"N\", \"Ep\", \"Bp\"; an optional \"goodQ\" -> Function[{p, rho}, ...] adds the caller's own conditions). It returns <|\"p\" -> p, \"rho\" -> rho, \"a\" -> a|> (rho the image of the residue-field generator, None over Q; a the centre of the reduced frame mod p: the image of ctx[\"alpha\"] when given, else a root of G mod p of multiplicity prime to m) or None.";
+goodPrime::usage = "goodPrime[ctx, p] tests the prime p for good reduction of the component data ctx (keys \"B\", \"genus\", \"F\", \"residues\", \"N\", \"Ep\", \"Bp\"; an optional \"goodQ\" -> Function[{p, rho}, ...] adds the caller's own conditions). It returns <|\"p\" -> p, \"rho\" -> rho, \"a\" -> a|> (rho the image of the residue-field generator, None over Q; a the centre of the reduced frame mod p: the image of ctx[\"alpha\"] when given, else Infinity when gcd(deg G, m) = 1 (infinityFrameQ), else a root of G mod p of multiplicity prime to m) or None.";
 goodPrime[ctx_Association, p_Integer] := Module[
   {B = ctx["B"], x, m, G, Bp = ctx["Bp"], Ep = ctx["Ep"], F = ctx["F"], rho = None, lin, rhos, alphas, a, inv},
   x = B["x"]; m = B["m"]; G = B["G"];
@@ -121,14 +125,21 @@ goodPrime[ctx_Association, p_Integer] := Module[
   (* multiplicity prime to m -- the image of the characteristic-0 frame root  *)
   (* when there is one, so that P reduces to P.  The ordinary point c of an   *)
   (* R0 reference must stay ordinary.                                         *)
-  a = If[KeyExistsQ[ctx, "alpha"] && ctx["alpha"] =!= None,
-    With[{ab = gfMod[ctx["alpha"], p]},
-      If[GCD[rootMultiplicity[fieldGF[p], G, ab, x], m] === 1, ab, None]],
-    First[Join[frameRoots[fieldGF[p], G, m, x], {None}]]];
+  (* Without a characteristic-0 root, and gcd(deg G, m) = 1, the place at    *)
+  (* infinity is the frame (Jacobian.m, "Frame at infinity"): deg G is kept   *)
+  (* mod p (its leading coefficient is among "nonzero"), so it is a frame at  *)
+  (* EVERY good prime.  A spec's "Pinf" term names the place over alpha, so   *)
+  (* with alpha the frame stays there.                                        *)
+  a = Which[
+    KeyExistsQ[ctx, "alpha"] && ctx["alpha"] =!= None,
+      With[{ab = gfMod[ctx["alpha"], p]},
+        If[GCD[rootMultiplicity[fieldGF[p], G, ab, x], m] === 1, ab, None]],
+    infinityFrameQ[fieldQ[], G, m, x], Infinity,
+    True, First[Join[frameRoots[fieldGF[p], G, m, x], {None}]]];
   If[a === None, Return[None]];
   If[KeyExistsQ[ctx, "refc"] && ctx["refc"] =!= None,
     If[!nonzeroModQ[G /. x -> ctx["refc"], p] || !nonzeroModQ[ctx["E"] /. x -> ctx["refc"], p] ||
-       gfMod[a - ctx["refc"], p] === 0, Return[None]]];
+       (a =!= Infinity && gfMod[a - ctx["refc"], p] === 0), Return[None]]];
   <|"p" -> p, "rho" -> rho, "a" -> a|>];
 
 reduceResidue::usage = "reduceResidue[F, a, p, rho] maps the element a of the residue field F to GF(p), sending the generator t to rho.";
@@ -179,6 +190,7 @@ goodPrimes[ctx_Association, k_Integer] := Module[{found = {}, p = 2, gp, tried =
      decline (no verdict), not the internal goodPrimeSearchBound after
      20000 primes *)
   If[KeyExistsQ[ctx, "B"] && AssociationQ[ctx["B"]] && IntegerQ[ctx["B"]["m"]] &&
+     !(Lookup[ctx, "alpha", None] === None && infinityFrameQ[fieldQ[], ctx["B"]["G"], ctx["B"]["m"], ctx["B"]["x"]]) &&
      !AnyTrue[tragerFactorList[ctx["B"]["G"]],
        !FreeQ[#[[1]], ctx["B"]["x"]] && GCD[#[[2]], ctx["B"]["m"]] === 1 &],
     throwDecline["torsion by reduction: no factor of G has a multiplicity prime to m, so no prime of good reduction has a frame centre",
@@ -259,7 +271,7 @@ factorDivisorIdeal[F_Association, B_Association, facs_List, b_List, N_, Ep_, Bp_
     {k, Length[facs]}];
   I];
 
-specFrameIdeal::usage = "specFrameIdeal[F, fr, spec, red] is {J, n} for the divisor spec in the reduced frame fr over F: J = I(-D_fin) (the residues and the reference point passed through red) and n the coefficient of the frame's place P (the Pinf term). An R0 term at x = c is the divisor of the polynomial (a - c) t + 1 in the frame.";
+specFrameIdeal::usage = "specFrameIdeal[F, fr, spec, red] is {J, n} for the divisor spec in the reduced frame fr over F: J = I(-D_fin) (the residues and the reference point passed through red) and n the coefficient of the frame's place P (the Pinf term). An R0 term at x = c is the divisor of the polynomial (a - c) t + 1 in the frame (t - c in the frame at infinity).";
 specFrameIdeal[F_Association, fr_Association, spec_Association, red_] := Module[
   {Bt = fr["B"], t = fr["t"], J, n = 0, ref = spec["ref"], poly, e},
   J = specDivisorIdeal[F, Bt, spec, red, -1, fr["N"], fr["Ep"], fr["Bp"]];
@@ -267,7 +279,9 @@ specFrameIdeal[F_Association, fr_Association, spec_Association, red_] := Module[
     ref === None, Null,
     ref[[1]] === "Pinf", n = ref[[2]],
     ref[[1]] === "R0",
-      poly = kc[F, (fr["a"] - red[ref[[2]]]) t + 1]; e = -ref[[3]];
+      (* x - c in the frame: ((a - c) t + 1)/t, or t - c at infinity *)
+      poly = If[fr["a"] === Infinity, kc[F, t - red[ref[[2]]]], kc[F, (fr["a"] - red[ref[[2]]]) t + 1]];
+      e = -ref[[3]];
       J = If[e >= 0,
         idealTimesGenerators[F, Bt, J, {{PadRight[{kc[F, poly^e]}, Bt["m"]]}, 1}],
         idealReduce[F, Bt, <|"M" -> J["M"], "den" -> kMonic[F, kc[F, J["den"] poly^(-e)], t]|>]]];

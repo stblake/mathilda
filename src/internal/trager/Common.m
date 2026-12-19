@@ -213,6 +213,21 @@ tragerOption["ConstantSplitParamBudget"] = 20;
 tragerOption["ConjugateComponents"] = True;
 tragerOption["SecondPrimeUnbounded"] = True;
 tragerOption["InfinityFrame"] = True;
+(* "RadicalInfinityFrame" (True: on a radical curve Y^m = G with gcd(deg G, m)
+   = 1 the single place at infinity is the frame of the reduced class
+   arithmetic when there is no rational root of G (characteristic 0,
+   generatorTerms) and at every good prime without the image of one
+   (goodPrime), Jacobian.m; False: a root of G only, as before -- the orders
+   and verdicts are the same, more primes are good and large orders get the
+   reduced generator).  "TraceFactorPattern" (True: the trace certificate
+   factors the residue polynomial over Q(gamma) by its predicted pattern --
+   the gcds with gamma^phi(d) Phi_d(Z/gamma), d | e, then the cofactors --
+   each piece certified irreducible by degrees modulo primes of degree 1 of
+   Q(gamma), factorOverField only for a piece without a certificate,
+   traceFactorsOverField; False: factorOverField of every factor -- the same
+   irreducible factors) *)
+tragerOption["RadicalInfinityFrame"] = True;
+tragerOption["TraceFactorPattern"] = True;
 tragerOption["GeneralTorsionFallback"] = True;
 tragerOption["RadicalTorsionBudget"] = 20000;
 tragerOption["NativeScalars"] = True;
