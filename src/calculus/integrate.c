@@ -6505,14 +6505,23 @@ static Expr* int_zero_algebraic_constants(const Expr* e) {
  * answer is replaced by its value (the condition is not generated), so
  * Integrate[E^(-a x), {x, 0, Infinity}, GenerateConditions -> False] is 1/a.
  * True and Automatic keep the default behaviour, which states conditions.
- * NULL when the call carries no GenerateConditions option. */
-static Expr* integrate_strip_generate_conditions(Expr* res) {
+ * NULL when the call carries no GenerateConditions option, or when the
+ * stripped call did not evaluate; *had_option tells the two apart.  The
+ * caller must not go on to evaluate a call that carried the option: the
+ * stripped call was the whole attempt (running the cascade again would double
+ * its cost), and the option is unknown to the Method/option parsers below, so
+ * they would mistake it for a bad Method value and emit a spurious
+ * Integrate::method after the stripped call's own messages (which Check[]
+ * then sees). */
+static Expr* integrate_strip_generate_conditions(Expr* res, bool* had_option) {
+    *had_option = false;
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 3) return NULL;
     size_t argc = res->data.function.arg_count;
     size_t at = argc;
     for (size_t t = 2; t < argc; t++)
         if (integrate_option_is(res->data.function.args[t], "GenerateConditions")) { at = t; break; }
     if (at == argc) return NULL;
+    *had_option = true;
     Expr* v = res->data.function.args[at]->data.function.args[1];
     bool drop = v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_False;
     Expr** a = malloc(sizeof(Expr*) * (argc - 1));
@@ -6685,8 +6694,9 @@ Expr* builtin_integrate(Expr* res) {
      * abbreviates (the assumption readers are written against Inequality). */
     { Expr* cc = comparison_chains_assumptions_call(res); if (cc) return cc; }
     {
-        Expr* gc = integrate_strip_generate_conditions(res);
-        if (gc) return gc;
+        bool had_gc = false;
+        Expr* gc = integrate_strip_generate_conditions(res, &had_gc);
+        if (had_gc) return gc;   /* NULL: the stripped call declined; stay as written */
     }
     /* A LinkedList integrand / expression maps as a List does: one call per
      * element, the answers in a new LinkedList (linkedlist.h, ll_map_arg). */
@@ -6888,6 +6898,9 @@ static Expr* builtin_integrate_body(Expr* res) {
     for (size_t t = 2; t < argc; t++) {
         Expr* opt = res->data.function.args[t];
         if (option_lhs_is(opt, SYM_Assumptions)) continue;   /* accepted, not yet consumed */
+        /* PrincipalValue selects a definite-integral mechanism; an
+         * antiderivative has no interior poles to treat, so it is a no-op. */
+        if (integrate_option_is(opt, "PrincipalValue")) continue;
         if (integrate_option_is(opt, "TimeConstraint")) {
             time_constraint = integrate_parse_time_constraint(opt->data.function.args[1]);
             time_constraint_given = true;

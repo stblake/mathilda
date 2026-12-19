@@ -704,6 +704,42 @@ static void test_n_settled_integral_not_reintegrated(void) {
                    "HoldPattern[{Integrate[-1/2 + E^Cos[x], x], Integrate[-0.5 + E^Cos[x], x]}]]", "True", 0);
 }
 
+/* A non-elementary integral carrying an option the Method parser does not
+ * own (GenerateConditions, PrincipalValue, Assumptions) ends with its own
+ * Integrate::nonelem and nothing else.  GenerateConditions is stripped and the
+ * call evaluated without it; when that declined, the original call (option
+ * included) used to fall through to the Method parser, which took
+ * GenerateConditions -> v for a bad Method value and emitted a spurious
+ * Integrate::method -- so Check[..., {Integrate::method}] fired.  The declined
+ * stripped call is now the whole attempt: the cascade is not run again. */
+static void test_extra_options_no_spurious_method_message(void) {
+    static const char* const calls[] = {
+        "Integrate[1/Sqrt[x^3 + 1], x, Method -> \"Trager\", GenerateConditions -> False]",
+        "Integrate[1/Sqrt[x^3 + 1], x, Method -> \"Trager\", GenerateConditions -> True]",
+        "Integrate[1/Sqrt[x^3 + 1], x, Method -> {\"Trager\", \"AlgebraicPart\" -> \"BronsteinLazy\"}, "
+            "GenerateConditions -> False]",
+        "Integrate[1/Sqrt[x^3 + 1], x, Method -> \"Trager\", Assumptions -> x > 0]",
+        "Integrate[1/Sqrt[x^3 + 1], x, Method -> \"Trager\", PrincipalValue -> True]",
+        "Integrate[1/Sqrt[x^3 + 1], x, Method -> \"Trager\", PrincipalValue -> True, "
+            "GenerateConditions -> False, Assumptions -> a > 0]" };
+    char in[640];
+    for (size_t i = 0; i < sizeof(calls) / sizeof(calls[0]); i++) {
+        /* Integrate::method does not fire, and the call stays as written */
+        snprintf(in, sizeof in, "With[{r = Check[%s, \"msg\", {Integrate::method}]}, "
+                 "Head[r] === Integrate && Length[r] >= 3]", calls[i]);
+        assert_eval_eq(in, "True", 0);
+        /* the only message is the certificate (Integrate::nonelem) */
+        snprintf(in, sizeof in, "Check[Quiet[%s, {Integrate::nonelem}]; \"ok\", \"msg\"]", calls[i]);
+        assert_eval_eq(in, "\"ok\"", 0);
+    }
+    /* an elementary answer: no message at all */
+    assert_eval_eq("Check[Integrate[x^2, x, GenerateConditions -> True, PrincipalValue -> False], \"msg\"]",
+                   "1/3 x^3", 0);
+    /* a genuinely bad Method value is still reported */
+    assert_eval_eq("Check[Integrate[x, x, Method -> \"Bogus\", GenerateConditions -> False], \"msg\", "
+                   "{Integrate::method}]", "\"msg\"", 0);
+}
+
 void test_integrate_dispatch(void) {
     symtab_init();
     core_init();
@@ -735,6 +771,7 @@ void test_integrate_dispatch(void) {
     TEST(test_crctable_formula493_m_minus_one);
     TEST(test_pinned_method_stays_in_method);
     TEST(test_n_settled_integral_not_reintegrated);
+    TEST(test_extra_options_no_spurious_method_message);
 
     printf("All Integrate dispatch tests passed!\n");
 }
