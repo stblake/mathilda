@@ -271,7 +271,7 @@ static void test_nested_stage_expiry(void) {
 static void test_stage_order_fixed_answers(void) {
     static const char* const cases[][2] = {
         { "Sqrt[Tan[x]]", "96" },                    /* ParallelMixedTower (SplitSpecials) */
-        { "x Log[x] Sqrt[1 + x]", "71" },
+        { "x Log[x] Sqrt[1 + x]", "62" },   /* 71 before the canonical logands (R4-E05: -8/15 ArcTanh[1/Sqrt[1 + x]]) */
         { "E^x Sqrt[1 + E^x]", "13" },
         { "x/(1 + x^4)^(1/3)", "22" },               /* the special-function tail */
         { "Sqrt[1 + Sqrt[1 + x^2]]", "54" },         /* nested stage, ParallelMixedTower's probe */

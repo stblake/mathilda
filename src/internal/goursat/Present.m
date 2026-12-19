@@ -34,6 +34,11 @@
 (* 4. CollectCoefficients and TidyConstants: an irrational coefficient shared   *)
 (*    by a family written once, constants denested (Sqrt[17 - 12 Sqrt[2]] is     *)
 (*    3 - 2 Sqrt[2]).                                                          *)
+(* 5. Trager`Private`canonicalLogands on the selected, repaired candidate:    *)
+(*    every logand one element Sum q_i y^i of the function field, its        *)
+(*    rational factors split off and merged (Schultz's form; verified by the *)
+(*    verifier below, no size test; the respelling keeps every value, so the *)
+(*    repaired answer stays continuous).                                     *)
 (* The combination pass only sees the summands free of RootSum and the explicit *)
 (* sums: a RootSum left as it was can carry a residue polynomial of degree 24   *)
 (* with hundred-digit coefficients, on which it would run for minutes.  Every    *)
@@ -99,10 +104,27 @@ ggPresent[f_, F_, x_Symbol, verify_] := Module[{cands},
   ggVerbose[2, "presentation candidates", "candidates" -> cands];
   (* the first that verifies, its ArcTans' jumps on the real line repaired *)
   (* (RootSumPresent`PresentContinuous, the repair verified again)         *)
+  (* the selected candidate's logands written canonically (one element of
+     the function field each, rational factors split off and merged:
+     Trager`Private`canonicalLogands, verified by verify), outside BetterQ:
+     the canonical form is wanted whatever its size.  After the continuity
+     repair, as in the radical engine (presentLogs repairs, presentable then
+     canonicalises): the respelling keeps every ArcTan's value, so the
+     repaired answer stays continuous, while the repair itself reads the
+     spelling -- on -(x^2 + 1)/((x^3 + 2) (x^3 + 1)^(1/3)) the rationalised
+     argument N/(16 + 17 x^3) was repaired into a two-argument ArcTan (261
+     leaves) where ArcTan[(Sqrt[3] x)/(x + 2 2^(1/3) y)] is turned to
+     ArcTan[1/Sqrt[3] + 2^(2/3) x/(Sqrt[3] y)] (177) *)
   Do[If[ggVerboseCandidate[G, TrueQ[Quiet[Internal`CPUTimeConstrained[verify[G], presentVerifyTime[], False]]]],
-       Return[ggVerboseRepair[G, RootSumPresent`PresentContinuous[f, G, x, verify, presentRepairTime[]]], Module]],
+       Return[ggCanonical[f, ggVerboseRepair[G, RootSumPresent`PresentContinuous[f, G, x, verify, presentRepairTime[]]], x, verify], Module]],
      {G, cands}];
-  ggVerboseRepair[F, RootSumPresent`PresentContinuous[f, F, x, verify, presentRepairTime[]]]];
+  ggCanonical[f, ggVerboseRepair[F, RootSumPresent`PresentContinuous[f, F, x, verify, presentRepairTime[]]], x, verify]];
+
+ggCanonical::usage = "ggCanonical[f, G, x, verify] is the verified answer G with its logands canonical (Trager`Private`canonicalLogands: one element Sum q_i y^i of the function field each, rational factors split off and merged), when that verifies (verify); else G.";
+ggCanonical[f_, G_, x_Symbol, verify_] := With[{H = Quiet[Trager`Private`canonicalLogands[G, f, x, verify]]},
+  ggVerbose[1, "presentation: canonical logands (Trager`Private`canonicalLogands)",
+    If[H === G, "unchanged", "kept: " <> ToString[LeafCount[G]] <> " -> " <> ToString[LeafCount[H]] <> " leaves"]];
+  If[!FreeQ[H, $Failed | $Aborted | Trager`Private`canonicalLogands], G, H]];
 
 ggVerboseCandidate::usage = "ggVerboseCandidate[G, v] is v, the verdict of the verification of the presentation candidate G; with the trace on it is printed with G's leaf count.";
 ggVerboseCandidate[G_, v_] := (ggVerbose[1, "presentation candidate", "leaves" -> LeafCount[G], "verified" -> v]; v);

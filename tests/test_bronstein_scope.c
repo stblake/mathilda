@@ -57,7 +57,8 @@ static void test_sign_merge_integrate(void) {
 static void test_sign_present(void) {
     /* presented over the user's radicals: eps ArcCosh-form, no sign indicators */
     BR_TRUE("FreeQ[BronsteinIntegrate[ArcCosh[x]/Sqrt[x^2 - 1], x], Plus[1, Times[-1, _]]]");
-    BR_TRUE("BronsteinIntegrate[1/(Sqrt[x] Sqrt[x + 1]), x] === Log[1 + 2 x + 2 Sqrt[x] Sqrt[1 + x]]");
+    /* Log[(Sqrt[x] + Sqrt[1 + x])^2], since the canonical logands (R4-E05) as 2 ArcTanh */
+    BR_TRUE("MemberQ[{Log[1 + 2 x + 2 Sqrt[x] Sqrt[1 + x]], 2 ArcTanh[Sqrt[x]/Sqrt[1 + x]]}, BronsteinIntegrate[1/(Sqrt[x] Sqrt[x + 1]), x]]");
     /* brSignPresent keeps F when there is nothing to write back */
     BR_EQ("brSignPresent[1, F0, {}, <|\"signs\" -> {}, \"back\" -> {}|>, x]", "F0");
 }

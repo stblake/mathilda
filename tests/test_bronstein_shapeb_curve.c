@@ -61,7 +61,10 @@ static const char* const closes[] = {
 
 static const char* const certificates[][2] = {
     {"E^Sqrt[1 + x^3]", "no algebraic part: the Risch DE D b + j h' b = c has no solution over the algebraic base ([B] Part 3)"},
-    {"Log[x + Sqrt[1 + x^3]]", "algebraic base (Trager): the Hermite remainder has a pole at infinity"},
+    /* a_0 and a_1 y of the base's integrand have irrational residues on a
+     * curve of positive genus: the radical engine decides it on the whole
+     * curve (R4-E02, wholeCurveGate2Q), hence the prefix */
+    {"Log[x + Sqrt[1 + x^3]]", "algebraic base (Trager): on the whole curve: the Hermite remainder has a pole at infinity"},
     {"Sqrt[2 + 3 x^2] Log[x + Sqrt[2 + 3 x^2]]", "no algebraic part: the limited integration problem has no solution over the algebraic base"},
     {NULL, NULL}
 };

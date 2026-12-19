@@ -57,8 +57,11 @@ static void test_real_quadratic_families(void) {
     /* a quadratic family with complex roots (cube roots of unity on a sextic
      * radical) is expanded by the quadratic formula, so the real form applies:
      * no (-1)^(1/3) left in the answer */
+    /* (canonical logands, R4-E08: the ArcTanh argument over a denominator
+     * free of the radical, 108 leaves; it was (-3 y - 3 y^3)/(1 + 4 y^2 + y^4),
+     * 90) */
     TR_TRUE("With[{r = prRun[1/(x (x^2 + 1)^(1/6))]}, prOK[1/(x (x^2 + 1)^(1/6)), r] &&"
-            " FreeQ[r, Complex | Power[-1, _]] && FreeQ[r, RootSum] && LeafCount[r] < 100]");
+            " FreeQ[r, Complex | Power[-1, _]] && FreeQ[r, RootSum] && LeafCount[r] < 120]");
     /* conjugate ArcTan terms of the orbit construction merged again */
     TR_TRUE("With[{f = (12 + 48 x - 60 x^2 + 32 x^3 + 7 x^4)/(Sqrt[-4 - 10 x - 2 x^2 + 5 x^3 - x^4] (32 - 240 x + 80 x^2 + 120 x^3 + 8 x^4))},"
             " With[{r = prRun[f]}, prOK[f, r] && Count[r, ArcTan[_], {0, Infinity}] === 1 && LeafCount[r] < 100]]");

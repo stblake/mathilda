@@ -852,7 +852,9 @@ tragerCurveParamConstantsLift[f_, Fxy_, y_Symbol, x_Symbol, method_String] := Mo
   atPoint[v_] := Module[{Fv = Expand[Fxy /. p -> v], fv = f /. p -> v, res, red, terms, logs, alg, groups, data = {}, hit = True},
     If[Exponent[Fv, y] =!= n || Exponent[Fv, x] =!= Exponent[Fxy, x] || (lcy /. p -> v) === 0, Return[None, Module]];
     res = Quiet[Internal`CPUTimeConstrained[Block[{tragerParams = {}, tragerAlgConstants = {}, tragerConstantI = False,
-        tragerGeneralConstants = False, tragerCurveConstantsDeclared = False}, TragerIntegrateCurve[fv, {Fv, y}, x, method]], 6, $Aborted]];
+        tragerGeneralConstants = False, tragerCurveConstantsDeclared = False},
+        (* logands as the construction writes them (no ArcTanh): the lift reads Logs *)
+        Trager`WithTragerOptions[{"CanonicalLogands" -> False}, TragerIntegrateCurve[fv, {Fv, y}, x, method]]], 6, $Aborted]];
     If[ListQ[res] || res === $Aborted || !FreeQ[res, ArcTan | ArcTanh | RootSum | Integrate], Return[None, Module]];
     red = Function[e, With[{t = Together[e]},
       PolynomialRemainder[Expand[Numerator[t]], Fv, y]/PolynomialRemainder[Expand[Denominator[t]], Fv, y]]];
@@ -1453,7 +1455,10 @@ tragerParamConstantsLift[f_, x_Symbol, method_String] := Module[
     If[Exponent[Bv, x] =!= Exponent[B, x] || Bv === 0, Return[None, Module]];
     fv = f /. p -> v;
     res = Quiet[Internal`CPUTimeConstrained[Block[{tragerParams = {}, tragerAlgConstants = {}, tragerConstantI = False,
-        tragerGeneralConstants = False}, TragerIntegrate[fv, x, method]], 4, $Aborted]];
+        tragerGeneralConstants = False},
+        (* logands as the construction writes them (no ArcTanh from the
+           canonical pass, canonicalLogands): the lift reads Logs only *)
+        Trager`WithTragerOptions[{"CanonicalLogands" -> False}, TragerIntegrate[fv, x, method]]], 4, $Aborted]];
     If[ListQ[res] || res === $Aborted || !FreeQ[res, ArcTan | ArcTanh | RootSum | Integrate], Return[None, Module]];
     (* the answer's radical is lambda Bv up to a constant lambda (its content
        taken out: Sqrt[4 Bv] for Sqrt[Bv]): (lambda Bv)^r = lambda^r Y^(r n) *)
@@ -2071,6 +2076,23 @@ wholeCurveGateQ[coeffs_List, n_Integer, g_, x_Symbol] := Module[{comps = Select[
     degs = Quiet[catchTrager[componentResidueDegrees[Together[coeffs[[i + 1]] cc["s"]], x, cc["m"], cc["G"]]]];
     ListQ[degs] && AnyTrue[degs, # >= 2 &]]] >= 2];
 
+wholeCurveGate2Q::usage = "wholeCurveGate2Q[coeffs, g, x] is True for a square root (n = 2, f = a_0 + a_1 y) whose two residue families would recombine (R4-E02): a_0 and the component a_1 y both have a residue that is not rational -- the Rothstein-Trager resultant of a_0 (squarefree denominator) and the residue polynomial of a_1 y (componentResidueDegrees) each have an irreducible factor of degree >= 2, on a curve of positive genus. The component route integrates a_0 apart and its RootSum families are never merged: f = 6 y'/(2 - y^3) on y^2 = x^3 + x + 1 gave 6,832 leaves where the whole curve gives one family over Z^3 + 2.";
+wholeCurveGate2Q[coeffs_List, g_, x_Symbol] := Module[{a0 = Together[coeffs[[1]]], num, den, Z = Unique["Trager`Private`wz"], R, cc, degs},
+  If[Length[coeffs] =!= 2 || coeffs[[1]] === 0 || coeffs[[2]] === 0, Return[False, Module]];
+  num = Numerator[a0]; den = Denominator[a0];
+  If[!PolynomialQ[den, x] || Exponent[den, x] < 2 || Exponent[PolynomialGCD[den, D[den, x]], x] > 0, Return[False, Module]];
+  num = PolynomialRemainder[num, den, x];
+  R = Quiet[Resultant[den, num - Z D[den, x], x]];
+  If[!PolynomialQ[R, Z] || !AnyTrue[Select[tragerFactorList[R], !FreeQ[#[[1]], Z] &], Exponent[#[[1]], Z] >= 2 &],
+    Return[False, Module]];
+  cc = componentCurve[2, g, 1, x];
+  (* positive genus only: on a rational curve (Sqrt[x^3] is Y^2 = x) the
+     component route's orbits are principal one by one and its answer the
+     smaller (Sqrt[x] Sqrt[4 x]/(Sqrt[x^3] + 1): 145 leaves against 200) *)
+  If[cc["m"] =!= 2 || !TrueQ[Quiet[catchTrager[curveGenus[cc["m"], cc["G"], x]]] >= 1], Return[False, Module]];
+  degs = Quiet[catchTrager[componentResidueDegrees[Together[coeffs[[2]] cc["s"]], x, cc["m"], cc["G"]]]];
+  ListQ[degs] && AnyTrue[degs, # >= 2 &]];
+
 componentResidueDegrees::usage = "componentResidueDegrees[c, x, m, G] is the list of the degrees of the irreducible factors of the residue polynomial of c(x) Y dx on Y^m = G (the first steps of integrateComponent: the shift when infinity is not regular, Hermite reduction, componentResiduePolynomial), {} when there is no log part.";
 componentResidueDegrees[c_, x_Symbol, m_Integer, G_] := Module[{F = baseField[], B0, B, f, z, sh, w, her, cr, res, Z},
   If[m < 2 || !reducedCurveQ[m, G, x], Return[{}, Module]];
@@ -2149,7 +2171,9 @@ tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
           With[{F = If[red[[4]] === 0, #, # /. ((# -> Expand[#]) & /@ DeleteDuplicates[
                       Cases[#, Power[b_, _Rational] /; !FreeQ[b, x] && PolynomialQ[b, x] :> b, {0, Infinity}]])] &[
                       (r /. red[[3]] -> (x + red[[4]])^red[[1]])/red[[1]]]},
-            If[antiderivativeQ[f, F, x], Return[F, Module]]]]]]];
+            (* the logands canonical in x: a rational factor u^k = (x + c)^(n k)
+               of the image's logands split into its own logarithm *)
+            If[antiderivativeQ[f, F, x], Return[canonicalLogands[F, f, x], Module]]]]]]];
   (* every radical a power of ONE radicand linear in x, with at least two
      different radicals ((x - 2)^(1/2) and (x - 2)^(1/3)): the curve
      t^N = a x + b is rational, x = (t^N - b)/a, and f dx = g(t) dt with g
@@ -2229,8 +2253,10 @@ tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
      recombined: (x^2 + 3)^(1/5) took 100 s and 35,100 leaves where the curve
      engine takes 0.3 s and 88 leaves.  A certificate there is one for f (the
      same function field); a decline falls through to the components *)
-  If[n >= 3 && TrueQ[tragerOption["WholeCurveLogPart"]] && tragerParams === {} &&
-     wholeCurveGateQ[coeffs, n, g, x],
+  (* a square root whose a_0 and a_1 y families recombine (R4-E02,
+     wholeCurveGate2Q) goes there as well *)
+  If[TrueQ[tragerOption["WholeCurveLogPart"]] && tragerParams === {} &&
+     If[n >= 3, wholeCurveGateQ[coeffs, n, g, x], n === 2 && wholeCurveGate2Q[coeffs, g, x]],
     With[{wc = wholeCurveIntegral[f, coeffs, n, g, yexpr, x, method]}, If[wc =!= None, Return[wc, Module]]]];
   total = rationalIntegral[coeffs[[1]], x];
   Do[
@@ -2373,14 +2399,14 @@ evaluateRootSumBodies[e_] := e /. RootSum[q_, Function[b_]] :> Module[{s = Uniqu
   b1 = slotSubstitute[b, s];
   With[{b2 = b1 /. s -> Slot[1]}, RootSum[q, Function[b2]]]];
 
-presentable::usage = "presentable[f, F, x] is the verified antiderivative F as presented: its real form (presentReal) between two parameter tidies (tragerParamPresent), then its Log and ArcTan arguments simplified and collected in the powers of the integrand's radicals (collectLogArgs, LogToArcTan.m), then the logarithmic part rewritten as FriCAS and Goursat present it (presentLogs: RootSum content, combined logarithms, ArcTanh, half angles), each step kept only when it verifies again.";
+presentable::usage = "presentable[f, F, x] is the verified antiderivative F as presented: its real form (presentReal) between two parameter tidies (tragerParamPresent), then its Log and ArcTan arguments simplified and collected in the powers of the integrand's radicals (collectLogArgs, LogToArcTan.m), then the logarithmic part rewritten as FriCAS and Goursat present it (presentLogs: RootSum content, combined logarithms, ArcTanh, half angles), then every logand written as one element Sum q_i y^i of the function field with its rational factors split off and merged (canonicalLogands, LogToArcTan.m), then Root constants, real logands, the complex stretches of an odd root (complexStretchForm, which may split logands again where that removes jumps) and the coefficients tidied, each step kept only when it verifies again.";
 presentable[f_, Fx0_, x_Symbol] := Which[!tragerVerboseQ[1],
-  tidyCoefficients[f, complexStretchForm[f, realLogands[f, rootConstantsRadical[f, presentLogs[f, collectLogArgs[f, tragerParamPresent[f, presentReal[f, tragerParamPresent[f, Fx0, x], x], x], x], x], x], x], x], x],
+  tidyCoefficients[f, complexStretchForm[f, realLogands[f, rootConstantsRadical[f, canonicalLogands[presentLogs[f, collectLogArgs[f, tragerParamPresent[f, presentReal[f, tragerParamPresent[f, Fx0, x], x], x], x], x], f, x], x], x], x], x],
   (* the pipeline shared with other methods (GeneralisedGunther) is traced only inside a Trager descent *)
   tragerVerboseDepthNow[] === 0, Block[{Trager`$VerboseLevel = False}, presentable[f, Fx0, x]],
   True, Fold[tragerVerbosePass, Fx0, {{"tragerParamPresent", tragerParamPresent[f, #, x] &}, {"realForm (presentReal)", presentReal[f, #, x] &},
     {"tragerParamPresent", tragerParamPresent[f, #, x] &}, {"collectLogArgs", collectLogArgs[f, #, x] &}, {"presentLogs", presentLogs[f, #, x] &},
-    {"rootConstantsRadical", rootConstantsRadical[f, #, x] &}, {"realLogands", realLogands[f, #, x] &},
+    {"canonicalLogands", canonicalLogands[#, f, x] &}, {"rootConstantsRadical", rootConstantsRadical[f, #, x] &}, {"realLogands", realLogands[f, #, x] &},
     {"complexStretchForm", complexStretchForm[f, #, x] &}, {"tidyCoefficients", tidyCoefficients[f, #, x] &}}]];
 
 (* -------------------------------------------------------------------------- *)

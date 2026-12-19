@@ -1,4 +1,4 @@
-# Trager integrator: adversarial review, round 4 (findings R4-A01 ... R4-E07)
+# Trager integrator: adversarial review, round 4 (findings R4-A01 ... R4-E08)
 
 Reviewed at v0.7282 (main 19e1d1cbc, rebuilt at HEAD), 2026-12-15, macOS, shared machine
 (load 3-10, five reviewers in parallel), so times are indicative; ratios were measured back to back.
@@ -442,6 +442,19 @@ apply. Measured with the same route (wholeCurveIntegral, presented): Z^4 - Z - 1
 component route (two RootSum families over one polynomial, a_0 apart), W7's merge pass; enabling the
 whole-curve route for n = 2 is the alternative, to be decided against the n = 2 form suites.
 
+**Status: fixed (M1, test group e02).** A square root goes to the whole-curve engine when a_0 and
+the component a_1 y both have an irrational residue (`wholeCurveGate2Q`, Pipeline.m: the
+Rothstein-Trager resultant of a_0, squarefree denominator, and the component's residue polynomial
+each have an irreducible factor of degree >= 2), so the two families are one family over the curve's
+residue polynomial; one family, or a rational a_0, keeps the component route. Witness
+f = 6 y'/(2 - y^3) = (3 + 9 x^2)/(2 y - y^4), y = Sqrt[x^3 + x + 1] (genus 1): 6,832 leaves, 23 s,
+arguments with up to 198 radical occurrences -> 162 leaves, 1.6 s, one radical per argument. The
+whole-curve answer is RootSum[#^3 + 2 &, # Log[# + y] &] (26 leaves); the 162 is its real form
+(-2^(1/3) Log[y - 2^(1/3)], the conjugate pair as one Log and one ArcTan), which the presentation
+prefers to a RootSum by policy. Its logand (y^2 + 2^(1/3) y + 2^(2/3))^2, a square over Q(2^(1/3)),
+is written y^2 + ... once (canonicalLogands, square roots in K[x]). Schultz p.7 (corrected),
+(x + 1 + y)/(x^2 + x) on y^2 = x^2 + x, was Log[x (1 + 2 x + 2 y)] and is 2 Log[x + y] (E05 below).
+
 #### R4-E03. The real form of a cubic residue field repeats the Cardano constant ~100 times
 Z^3 - Z - 1: `PresentRootSums` takes 289 leaves to 5,496 and spends 8.1 of the 9.0 s. The real root
 should be named once and shared.
@@ -462,9 +475,32 @@ so the "keep only when smaller" test rejects it. Also seen in `1/(x Sqrt[x^5 + 1
 **Status: open (w7).** Presentation; not reached in this round (the round went to soundness and
 completeness). Recorded in TRAGER_PLAN.md, "Completeness audit (current)", R4 update.
 
+**Status: fixed (M1, test group e05).** In the canonical-logand pass (`canonicalLogands`,
+LogToArcTan.m, see E08) a logand Q = a + b y on a square-root tower is tested for Q = r(x) h^2 from
+its norm: N = a^2 - b^2 B a square m^2 gives (a +- m)/2 = r s^2 and h = s + (b/(2 r s)) y, accepted
+when r (s^2 + t^2 B) = a (`clSquareCandidates`; over a field of constants K = Q(atoms) the square
+roots are taken in K[x], `clSquareCandidatesK`/`clPolySqrt`). Then c Log[Q] = 2 c Log[h] + c Log[r],
+h canonicalised again, the sign whose rational part cancels most in the answer's rational logs
+taken. When the rational logs then hold c/2 Log[Norm h], the pair is c ArcTanh[b y/a] (oriented to be
+real). The reproducer gives `2 Sqrt[2] ArcTanh[(Sqrt[2] x)/Sqrt[1 + x^3]]` (50 -> 24 leaves);
+`1/(x Sqrt[x^5 + 1])` `-2/5 ArcTanh[1/Sqrt[1 + x^5]]` (25 -> 14); `Sqrt[x^2 + 1]/x`
+`Sqrt[1 + x^2] - ArcTanh[1/Sqrt[1 + x^2]]` (35 -> 22); Schultz p.7 `2 Log[x + Sqrt[x + x^2]]` under
+Trager, TragerKauers and GeneralisedGunther (19, 38, 20 -> 14). Schultz's order-29 logand p + q y is
+h^2/(2 x) with h = g15 + h12 y (the form Bertrand finds) and N(h) = c x, so `2 ArcTanh[h12 y/(x g14)]`
+(166 leaves) is an antiderivative too; its imaginary part jumps where x g14 changes sign on the real
+line, which Log[p + q y] does not (p + q y has a constant norm), and the pass rejects a rewrite that
+adds such jumps (`clImJumps`: they make a definite integral's Newton-Leibniz step decline), so the
+answer is Log[p + q y].
+
 #### R4-E06. `tidyCoefficients` never looks inside function arguments
 `1/(x (x^3 + 1)^(1/3))` gives `ArcTan[-7/(12 - 7 Sqrt[3]) + ...]`, which equals (1 + 2y)/Sqrt[3]:
 130 leaves, against 71 for Automatic and 86 for FriCAS.
+
+**Update (M1).** The canonical-logand pass rationalises a denominator in the constant atoms
+(`clReduce[u, td, rels, True]`, one of the spellings `clRespell` compares), so the argument is
+`(1 + 2 y)/Sqrt[3]` and the answer 71 leaves; Integrate's final pass writes it
+`1/Sqrt[3] + 2 y/Sqrt[3]` (one radical). The general item, tidying inside other functions'
+arguments, stays open.
 
 **Status: open (w7).** Presentation; not reached in this round (the round went to soundness and
 completeness). Recorded in TRAGER_PLAN.md, "Completeness audit (current)", R4 update.
@@ -476,6 +512,47 @@ half-angle step is rejected because its intermediate form is larger.
 
 **Status: open (w7).** Presentation; not reached in this round (the round went to soundness and
 completeness). Recorded in TRAGER_PLAN.md, "Completeness audit (current)", R4 update.
+
+#### R4-E08. Answer form: no canonical logand in K[x,y]/(F); compact generator merged as a product
+Schultz 2015's order-29 example, `(29 x^2 + 18 x - 3)/Sqrt[x^6 + 4 x^5 + 6 x^4 - 12 x^3 + 33 x^2 - 16 x]`
+under Trager, is -Log of a quotient of seven factors: radical factors to the powers 8, 8, 4, 2, and x,
+(x - 1)^4, (x + 1)^8. It is correct and the same function as Schultz's Log[p + q y], with p of
+degree 29 and q of degree 26, p^2 - q^2 F = 2^54 (Schultz's printed x^21 coefficient 4500490 is a typo
+for 45004902). Causes: N = 29 > DirectPowerMaxOrder (12), so the generator comes from the Jacobian
+class route as a compact product; `combineGenerator` multiplied it out only for Total[Abs[e]] <= 6;
+`combineLogs`/`mergeLogGroup` recombined the terms into Log[Prod f^E] with y a free symbol; the
+LeafCount-minimal choices and collectArgMaxLeaves[] = 400 kept the product. In short, there was no
+canonical logand in K[x, y]/(F). Benchmark 265 (a 38-case sample of the elementary corpus): 33 of 67
+Trager arguments non-canonical (15 of 37 answers), 25/58 for GeneralisedGunther (11 answers), 20/81
+for GeneralisedGoursat (12 answers).
+
+**Status: fixed (M1, test group e08).** `canonicalLogands[F, f, x, verify]` (LogToArcTan.m) writes
+every Log, ArcTan and ArcTanh argument as one element Sum q_i(x) y^i of the radical tower of f
+(`towerData`/`towerReduce`, the answer's radicands first written as f's, constant radicals and Root
+objects atoms reduced by their own relations), each radical power once, over at most a polynomial
+denominator d(x): c Log[u] = c Log[P/g] + c Log[g] - c Log[d] (g the content of P over the basis
+monomials) for a real numeric c, the rational logs factored and merged with the answer's others; a
+quotient whose norm is not found within 2 CPU s, or whose reduced numerator would be larger than
+the numerator and denominator reduced apart, is written c Log[N] - c Log[D]; a non-real c keeps one
+logarithm (the split would put jumps in the real part); E05's squares and ArcTanh pairs follow; an
+ArcTan/ArcTanh argument gets the same reduction (the same value), its denominator rationalised or
+kept as a monomial c y^k. Verified with the caller's verifier, no size test; switch
+`"CanonicalLogands"` (default True). Callers: Pipeline.m `presentable` (after presentLogs; complexStretchForm
+may still split logands on the complex stretches of an odd root, a documented exception), and so
+GeneralisedGunther; the u = (x + c)^k route; GeneralisedGoursat's `ggPresent` on the selected
+candidate, after its continuity repair (the repair reads the spelling; the respelling keeps every
+value, so the repaired answer stays continuous). `combineGenerator` now multiplies the compact generator out in the function field up to
+Total[Abs[e]] <= `"CompactGeneratorMaxOrder"` (128) and strips its rational content. Integrate's
+final pass (intsimp.c `it_keep_radical_quotient`) no longer distributes an inverse-trig argument when
+that repeats a radical. A rewrite that adds jumps to the imaginary part on the real domain of f
+(`clImJumps`) is replaced by the respelling alone (every logand P/d in place, nothing split off: the
+same value term by term); an answer with pinned cuts (UnitStep) is left as it is; the parameter-lift routes integrate
+their sample points without the pass. Results: the witness is Log[p + q y] with Schultz's p and q
+(302 leaves; one argument, one radical, where the product had four radical factors); Chebyshev's x/Sqrt[x^4 + 10 x^2 - 96 x - 71] keeps Log[p8 + q6 y]/8 (76) and
+Schultz (3.5) its 2 ArcTanh (28). Benchmark 265 sample, base -> new side by side: non-canonical
+arguments Trager 33/67 -> 8/75, GeneralisedGunther 25/58 -> 6/57, GeneralisedGoursat 20/81 -> 0/76
+(the rest: large cube-root answers past the per-argument norm budget or a stage budget); median
+LeafCount change 0; every answer verifies (TRAGER_PLAN.md, "Completeness audit (current)", M1 update).
 
 #### R4-B05. Quartic Root constants inside logands where radicals suffice
 - `Sqrt[2 - Sqrt[3] x]/(x + 1)`: 2 Sqrt[b] - 2 Sqrt[2 + √3] ArcTanh[Sqrt[b]/Sqrt[2 + √3]] suffices.

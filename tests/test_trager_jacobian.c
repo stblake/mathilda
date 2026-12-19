@@ -306,12 +306,17 @@ static void test_generators(void) {
     TR_TRUE("Module[{K = fieldNF[ti, ti^2 + 1, I], B2 = curveBasis[2, x^2 + 1, x], u},"
             " u = {(x + ti)/(x - 2), 1};"
             " afTimes[K, B2, u, rationalElementInverse[K, B2, u]] === {1, 0}]");
-    /* combineGenerator: a small product is multiplied out; a large one kept */
+    /* combineGenerator: the product multiplied out in the function field */
     TR_TRUE("Module[{u = {1 + x, 1}, v = {x, 0}, c},"
             " c = combineGenerator[fieldQ[], tjEx6[\"B\"], {{2, u}, {-1, v}}];"
             " Length[c] === 1 && c[[1, 1]] === 1 &&"
             " afTimes[fieldQ[], tjEx6[\"B\"], c[[1, 2]], v] === afTimes[fieldQ[], tjEx6[\"B\"], u, u]]");
-    TR_EQ("Length[combineGenerator[fieldQ[], tjEx6[\"B\"], {{5, {1 + x, 1}}, {-4, {x, 0}}}]]", "2");
+    /* multiplied out up to the order cap (CompactGeneratorMaxOrder), kept as
+     * the list above it */
+    TR_EQ("Length[combineGenerator[fieldQ[], tjEx6[\"B\"], {{5, {1 + x, 1}}, {-4, {x, 0}}}]]", "1");
+    TR_EQ("Module[{old = tragerOption[\"CompactGeneratorMaxOrder\"], r}, tragerOption[\"CompactGeneratorMaxOrder\"] = 6;"
+          " r = Length[combineGenerator[fieldQ[], tjEx6[\"B\"], {{5, {1 + x, 1}}, {-4, {x, 0}}}]];"
+          " tragerOption[\"CompactGeneratorMaxOrder\"] = old; r]", "2");
 }
 
 /* ------------------------------------------------- Hensel-lifted residue powers */

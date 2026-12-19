@@ -689,6 +689,33 @@ three complex points, for a few cases of each family (n = 10, 12, 20; index 12 a
 
 ## Completeness audit (current)
 
+**Update (M1, canonical logands; unreleased).** Every Log, ArcTan and ArcTanh argument of the
+radical engine, GeneralisedGunther and GeneralisedGoursat is now one element Sum q_i(x) y^i of the
+function field over at most a polynomial denominator, its rational factors split off into the
+answer's rational logarithms (`canonicalLogands`, LogToArcTan.m; TRAGER_ADVERSARIAL_R4 E08), a
+logand r(x) h^2 on a square-root curve written 2 Log[h] and a pair c Log[h] - c/2 Log[Norm h] as
+c ArcTanh[b y/a] (E05); `combineGenerator` multiplies a compact generator out up to
+Total[Abs[e]] <= 128; a square root whose a_0 and a_1 y residue families recombine goes to the
+whole curve on positive genus (`wholeCurveGate2Q`, E02); a constant denominator of an argument is
+rationalised (E06, its first reproducer). Targets, before -> after (LeafCount; radical occurrences
+per argument): Schultz's order-29 witness 198, {4 factors} -> 302, {1} (Log[p + q y]; the shorter
+2 ArcTanh[h12 y/(x g14)], from p + q y = h^2/(2 x), is refused: its imaginary part jumps on the real
+line); Schultz p.7 19 -> 14, 2 Log[x + y] (Trager, TragerKauers,
+GeneralisedGunther); f = 6 y'/(2 - y^3) on y^2 = x^3 + x + 1 6,832 (23 s), {0, 2, 0, 0, 198} -> 162
+(1.6 s), {1, 1, 1} (the real form of RootSum[#^3 + 2 &, # Log[# + y] &]); Chebyshev's example 76 ->
+76 (kept); Schultz (3.5) 30 -> 28 (kept, 2 ArcTanh). Benchmark 265, a 38-case sample of its
+elementary integrands (`schultz_ex/sample.tsv` in the session scratchpad), base and new run side by
+side: non-canonical arguments Trager 33/67 (15 of 37 answers) -> 8/75 (4), GeneralisedGunther
+25/58 (11 of 29) -> 6/57 (1), GeneralisedGoursat 20/81 (12 of 38) -> 0/76; median LeafCount change 0
+for all three; every answer verifies (PossibleZeroQ). The five answers left are cube-root answers of
+2,700-7,000 leaves whose ArcTan arguments' norms take longer than clReduceTime[] (2 s; the
+argument is kept) or whose pass ran out of GeneralisedGunther's presentation budget; their radical
+occurrences per argument still fall from up to 186 to 4. Largest changes: Trager 5,689 -> 3,163,
+6,579 -> 4,155, 1,675 -> 841, 3,027 -> 2,349, but 4,291 -> 6,835; GeneralisedGoursat 481 -> 748,
+278 -> 459 (ArcTan arguments whose radical denominators are rationalised). Cost: the pass is bounded
+by twice "RealFormTime"; the cube-root answers of thousands of leaves pay up to that (the
+4,291-leaf case 28 -> 50 s).
+
 **Update (adversarial review R4, unreleased).** docs/notes/TRAGER_ADVERSARIAL_R4.md marks each finding.
 Sites: `TorsionModP:radical-budget` is new and counted (the radical torsion's budget decline when the
 general engine, constant-aware since R4, gives no verdict either; no witness known); the ratchet is 57
@@ -701,7 +728,8 @@ the whole-curve log part (E01). The claim no longer names the bare `Trager`Trage
 components of degree >= 2 of a curve with constants in its equation: internal
 `ConjugateComponentsAnswer`, `ConstantOutsideResidueField`, and a decline at the integral basis for
 Q(i) in the equation); the cost cliffs A02 (rational integrator: nfrat.c inversions), A03, A04/A05,
-C07, D04; the presentation items E02, E03, E05-E07, B03, B05; the definite-integral declines of B04.
+C07, D04; the presentation items E03, E06 (beyond constant denominators), E07, B03, B05 (E02, E05
+and E08 closed by M1); the definite-integral declines of B04.
 
 **Update (2026-12-11, completeness round on v0.7060; unreleased).** The final state of
 the sites: `TragerGeneral:constantFieldAnswer` is retired (dead -> internal);

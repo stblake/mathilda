@@ -158,9 +158,10 @@ static void test_int_levels(void) {
     BR_TRUE("Module[{r = brDTInt[C1x, 2, brBCNorm[C1x, brBCD[L2, x s1[[2]]]]]}, Together[brBCNorm[L2, brBCD[L2, r[\"alg\"]] + D[r[\"surf\"], x] - brBCD[L2, x s1[[2]]]]] === 0]");
     BR_TRUE("Module[{r = brDTInt[C1x, 2, brBCNorm[C1x, brBCD[L2, s1[[2]] + Y1]/(s1[[2]] + Y1)]]}, r[\"logs\"] =!= {} && r[\"rs\"] === {}]");
     BR_TRUE("brDTInt[C1x, 0, 0] === <|\"alg\" -> 0, \"logs\" -> {}, \"rs\" -> {}, \"surf\" -> 0|>");
-    /* f1 over ONE denominator (no D1 split possible): certified, chain (d) then (e) */
+    /* f1 over ONE denominator (no D1 split possible): certified, chain (d) then (e);
+     * the radical engine decides the square-root base on the whole curve (R4-E02) */
     BR_THROWS("brShapeBTower[T1, Together[f1], x]", "NonElementary",
-              "algebraic base (Trager): the Hermite remainder has a pole at infinity");
+              "algebraic base (Trager): on the whole curve: the Hermite remainder has a pole at infinity");
     BR_TRUE("Module[{f = D[E^(x Sqrt[1 + x^3])/x + x Log[x + Sqrt[1 + x^3]], x], r},"
             " r = brShapeBTower[brTower[f, x], f, x]; r[\"verified\"] === False && PossibleZeroQ[D[r[\"F\"], x] - f]]");
 }
@@ -228,7 +229,7 @@ static void test_examples(void) {
               "no algebraic part: the Risch DE D b + i w' b = p_i has no solution over the tower on the curve ([SI] Thm 5.9.1, E1)");
     /* Example 1 over one denominator: decided without the D1 split */
     BR_THROWS("brIntegrateBody[Together[f1], x]", "NonElementary",
-              "algebraic base (Trager): the Hermite remainder has a pole at infinity");
+              "algebraic base (Trager): on the whole curve: the Hermite remainder has a pole at infinity");
     /* E2's admission example: Log[Sqrt[1 + x^3]] beside Log[1 + x^3] (r = 2, offset 0) is eliminated, so
      * 1/(1 + Log[1 + x^3] - 2 Log[Sqrt[1 + x^3]]) is the integrand 1 */
     BR_ANTIDERIV("1/(1 + Log[1 + x^3] - 2 Log[Sqrt[1 + x^3]])", "Bronstein");

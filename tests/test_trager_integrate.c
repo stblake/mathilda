@@ -420,11 +420,15 @@ static void test_end_to_end(void) {
     TR_EQ("Integrate[x^(-2/3), x, Method -> \"Trager\"]", "3 x^(1/3)");
     TR_EQ("Integrate[x^(1/2) + x^(1/3), x, Method -> \"TragerKauers\"]", "3/4 x^(4/3) + 2/3 x^(3/2)");
     /* [B] Ex. 6: exactly one logarithm with coefficient 1/3 */
-    TR_TRUE("Module[{F0 = Integrate[1/(x Sqrt[1 - x^3]), x, Method -> \"Trager\"]}, MatchQ[F0, Rational[1, 3] Log[_]]]");
+    /* (since the canonical logands, R4-E05: Log[(y - 1)^2/x^3]/3, the logand a
+     * square times x^-3 whose norm the rational log cancels, is -2/3 ArcTanh[y]) */
+    TR_TRUE("Module[{F0 = Integrate[1/(x Sqrt[1 - x^3]), x, Method -> \"Trager\"]}, MatchQ[F0, Rational[1, 3] Log[_] | Rational[-2, 3] ArcTanh[_]]]");
     /* [B] Ex. 4: 1/4 Log[...] */
     /* (since v0.6095 via u = x^4: 1/(u Sqrt[u^2 + 1]) -- still exactly one logarithm,
      * 1/8 Log[(2 + x^8 - 2 Sqrt[1 + x^8])/x^8]) */
-    TR_TRUE("Module[{F0 = Integrate[1/(x Sqrt[x^8 + 1]), x, Method -> \"Trager\"]}, MatchQ[F0, _Rational Log[_]]]");
+    /* (since the canonical logands, R4-E05: (2 + u - 2 y)/u = (y - 1)^2/u with
+     * Norm(y - 1) = -u, so -1/4 ArcTanh[1/Sqrt[1 + x^8]], real on the real line) */
+    TR_TRUE("Module[{F0 = Integrate[1/(x Sqrt[x^8 + 1]), x, Method -> \"Trager\"]}, MatchQ[F0, _Rational Log[_] | _Rational ArcTanh[_]]]");
     /* answers are real (ArcTan, no I) for real integrands where possible */
     TR_TRUE("FreeQ[Integrate[1/Sqrt[1 - x^2], x, Method -> \"Trager\"], Complex]");
     TR_TRUE("FreeQ[Integrate[(x^2 - 1)/((x^2 + 1) Sqrt[x^4 + 1]), x, Method -> \"Trager\"], Complex]");
@@ -755,13 +759,14 @@ static void test_collected_log_args(void) {
     }
     /* sizes: 262 -> 125 and 241 -> 109 at the time of the change */
     TR_TRUE("LeafCount[Integrate[x^3/(x^3 - 1)^(1/3), x, Method -> \"Trager\"]] <= 140");
-    TR_TRUE("LeafCount[Integrate[1/(x (x^3 - 1)^(2/3)), x, Method -> \"Trager\"]] <= 135");  /* 129 since the continuity repair: the former ArcTan jumped at x = 2^(1/3) */
+    TR_TRUE("LeafCount[Integrate[1/(x (x^3 - 1)^(2/3)), x, Method -> \"Trager\"]] <= 165");  /* 129 since the continuity repair: the former ArcTan jumped at x = 2^(1/3); 158 since the canonical logands (R4-E08: the ArcTan argument over a denominator free of the radical, -Log[x]/2 split off) */
     /* the constant logand (identically -1) is dropped: one Log, one ArcTan */
     TR_TRUE("Count[Integrate[x^3/(x^3 - 1)^(1/3), x, Method -> \"Trager\"], _Log, {0, Infinity}] === 1");
     TR_EQ("Cases[Integrate[x^3/(x^3 - 1)^(1/3), x, Method -> \"Trager\"], Log[a_] :> a, {0, Infinity}]",
           "{-1 + 3 x^2 (-1 + x^3)^(1/3) - 3 x (-1 + x^3)^(2/3)}");
+    /* (the rational factor x^-3 its own logarithm since the canonical logands, R4-E08) */
     TR_EQ("Cases[Integrate[1/(x (x^3 - 1)^(2/3)), x, Method -> \"Trager\"], Log[a_] :> a, {0, Infinity}]",
-          "{(x^3 + 3 (-1 + x^3)^(1/3) + 3 (-1 + x^3)^(2/3))/x^3}");
+          "{x, x^3 + 3 (-1 + x^3)^(1/3) + 3 (-1 + x^3)^(2/3)}");
 }
 
 /* One executable, several ctest groups (as integrate_cascade_trager_bronstein):

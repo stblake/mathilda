@@ -131,16 +131,28 @@ scaleSpec[spec_Association, k_Integer] := Join[spec, <|"b" -> k spec["b"],
                  spec["ref"][[1]] === "Pinf", {"Pinf", k spec["ref"][[2]]},
                  True, {"R0", spec["ref"][[2]], k spec["ref"][[3]]}]|>];
 
-combineGenerator::usage = "combineGenerator[F, B, terms] multiplies a compact generator {{e, u}, ...} (div(Prod u^e) = N delta) out into a single element {{1, U}} when Total[Abs[e]] <= 6, which gives one logarithm in the answer; a larger product (a large torsion order) is left as the list -- a sum of logarithms of small elements instead of one huge one.";
+combineGenerator::usage = "combineGenerator[F, B, terms] multiplies a compact generator {{e, u}, ...} (div(Prod u^e) = N delta) out in the function field (afTimes, afPower; an inverse by rationalElementInverse) into a single element {{1, U}}, its rational constant content stripped (Log[c U] - Log[U] is a constant), which gives one logarithm in the answer and a canonical logand for the presentation (Schultz's order-29 example: -Log[p + q y], degrees 29 and 26, where the factor list was a quotient of seven factors); when Total[Abs[e]] exceeds tragerOption[\"CompactGeneratorMaxOrder\"] (a very large torsion order) the list is left as it is -- a sum of logarithms of small elements instead of one huge one.";
+tragerOption["CompactGeneratorMaxOrder"] = 128;
 combineGenerator[F_Association, B_Association, terms_List] := Module[{U = afOne[B], inv},
-  If[Total[Abs[First /@ terms]] > 6, Return[terms]];
+  If[Length[terms] <= 1 && MatchQ[terms, {{1, _}} | {}], Return[terms, Module]];
+  If[Total[Abs[First /@ terms]] > tragerOption["CompactGeneratorMaxOrder"], Return[terms, Module]];
   Do[
     If[e > 0,
       U = afTimes[F, B, U, afPower[F, B, u, e]],
       inv = rationalElementInverse[F, B, u];
       U = afTimes[F, B, U, afPower[F, B, inv, -e]]],
     {t0, terms}, {e, {t0[[1]]}}, {u, {t0[[2]]}}];
-  {{1, U}}];
+  {{1, stripRationalContent[F, U]}}];
+
+stripRationalContent::usage = "stripRationalContent[F, U] is the element U (a coordinate list) divided by the rational number content of its coordinates -- the gcd of the numeric contents of their numerators over the lcm of those of their denominators --, when every coordinate's numeric content is rational (over Q, or a number field whose coefficients happen to be rational); else U.  Log[c U] - Log[U] is a constant.";
+stripRationalContent[F_Association, U_List] := Module[{cs},
+  cs = Function[c, If[TrueQ[c === 0], None, With[{t = Together[c]},
+      With[{n = Quiet[FactorTermsList[Expand[Numerator[t]]]], d = Quiet[FactorTermsList[Expand[Denominator[t]]]]},
+        If[ListQ[n] && ListQ[d] && rationalNumberQ[n[[1]]] && rationalNumberQ[d[[1]]] && n[[1]] =!= 0, n[[1]]/d[[1]], $Failed]]]]] /@ U;
+  cs = DeleteCases[cs, None];
+  If[cs === {} || MemberQ[cs, $Failed], Return[U, Module]];
+  With[{g = (GCD @@ (Abs[Numerator[#]] & /@ cs))/(LCM @@ (Denominator /@ cs))},
+    If[g === 1 || g === 0, U, rc[F, #/g] & /@ U]]];
 
 radicalBinomialInverse::usage = "radicalBinomialInverse[F, B, u] is 1/u in closed form when B is a radical record (Y^m = G, w_i = Y^i/d_i) and u = a + b Y^j has at most two nonzero coordinates, one of them the constant w_0: with g = gcd(j, m) and L = m/g, u Sum_{i<L} a^(L-1-i) (-b Y^j)^i = a^L - (-b)^L G^(j/g), each Y^(j i) written Y^(j i mod m) G^Floor[j i/m]. None for any other element (the caller takes the adjugate).";
 (* The commonest logand on a radical curve, Y - gamma in some frame.  The

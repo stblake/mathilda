@@ -273,6 +273,100 @@ static void test_nflcm(void) {
     TR_TRUE("r4Curve[Together[D[Log[x + y], x] - D[Log[x + y], y] D[r4N1, x]/D[r4N1, y]], r4N1]");
 }
 
+/* R4-E08 (M1): no canonical logand in K[x,y]/(F).  Every Log/ArcTan/ArcTanh
+ * argument is one element Sum q_i(x) y^i of the function field over at most a
+ * polynomial denominator (canonicalLogands, LogToArcTan.m): Schultz's order-29
+ * example was -Log of a quotient of seven factors (radical factors to the
+ * powers 8, 8, 4, 2), the compact generator multiplied as a product; it is
+ * now Log[p + q y] with Schultz's p (degree 29; his printed x^21 coefficient
+ * 4500490 is a typo for 45004902) and q (degree 26), p^2 - q^2 F = 2^54. */
+static void test_e08(void) {
+    char* r = tr_eval(
+        "r4SF = x^6 + 4 x^5 + 6 x^4 - 12 x^3 + 33 x^2 - 16 x; r4Sy = Sqrt[r4SF];"
+        " r4Sf = (29 x^2 + 18 x - 3)/r4Sy;"
+        " r4Sp = x^29 + 40x^28 + 776x^27 + 9648x^26 + 85820x^25 + 578480x^24 + 3058536x^23 + 12979632x^22 + 45004902x^21"
+        "  + 129708992x^20 + 317208072x^19 + 675607056x^18 + 1288213884x^17 + 2238714832x^16 + 3548250712x^15"
+        "  + 5097069328x^14 + 6677210721x^13 + 8106250392x^12 + 9056612528x^11 + 8991685504x^10 + 7944578304x^9"
+        "  + 6614046720x^8 + 4834279424x^7 + 2374631424x^6 + 916848640x^5 + 638582784x^4 - 279969792x^3"
+        "  - 528482304x^2 + 150994944x - 134217728;"
+        " r4Sq = x^26 + 38x^25 + 699x^24 + 8220x^23 + 68953x^22 + 436794x^21 + 2161755x^20 + 8550024x^19"
+        "  + 27506475x^18 + 73265978x^17 + 165196041x^16 + 324386076x^15 + 570906027x^14 + 914354726x^13"
+        "  + 1326830817x^12 + 1731692416x^11 + 2055647184x^10 + 2257532160x^9 + 2246693120x^8 + 1939619840x^7"
+        "  + 1494073344x^6 + 1097859072x^5 + 640024576x^4 + 207618048x^3 + 95420416x^2 + 50331648x - 50331648;"
+        /* the radical occurrences of each Log/ArcTan/ArcTanh argument */
+        " r4Rads[F_] := Count[#, Power[b_, _Rational] /; !FreeQ[b, x], {0, Infinity}] & /@"
+        "  Cases[F, (Log | ArcTan | ArcTanh)[u_] /; !FreeQ[u, x] :> u, {0, Infinity}]; True");
+    free(r);
+    TR_EQ("Expand[r4Sp^2 - r4Sq^2 r4SF]", "18014398509481984");
+    /* Trager and TragerKauers: one logarithm of p + q y, one radical.  (p + q y
+     * is also h^2/(2 x), h = g15 + h12 y, the form Bertrand finds, and N(h) =
+     * c x, so 2 ArcTanh[h12 y/(x g14)] (166 leaves) is an antiderivative too;
+     * its imaginary part jumps where x g14 changes sign on the real line,
+     * which Log[p + q y] -- p + q y has a constant norm, so no zero -- does
+     * not, and the canonical pass keeps the form without the jumps) */
+    TR_TRUE("Module[{F = Integrate[r4Sf, x, Method -> \"Trager\"], lg},"
+            " lg = Cases[F, c_. Log[u_] :> {c, u}, {0, 1}];"
+            " TrueQ[PossibleZeroQ[D[F, x] - r4Sf]] && r4Num[F, r4Sf] && r4Rads[F] === {1} &&"
+            " Length[lg] === 1 && FreeQ[Together[lg[[1, 2]]/(r4Sp + r4Sq r4Sy)], x]]");
+    /* the square decomposition itself: p + q y = h^2/(2 x) */
+    TR_TRUE("MemberQ[Trager`Private`clSquareCandidates[Expand[r4Sp + r4Sq s], s, r4SF, x, {}], {1/(2 x), _}]");
+    TR_TRUE("Module[{F = Integrate[r4Sf, x, Method -> \"TragerKauers\"]},"
+            " TrueQ[PossibleZeroQ[D[F, x] - r4Sf]] && r4Rads[F] === {1}]");
+    /* Chebyshev's example keeps its form Log[p8 + q6 y]/8 */
+    TR_TRUE("Module[{f = x/Sqrt[x^4 + 10 x^2 - 96 x - 71], F}, F = Integrate[f, x, Method -> \"Trager\"];"
+            " TrueQ[PossibleZeroQ[D[F, x] - f]] && r4Rads[F] === {1} && LeafCount[F] <= 76]");
+    /* Schultz (3.5) on y^2 = x^3 + 1 keeps its 2 ArcTanh[...] */
+    TR_TRUE("Module[{f = Sqrt[2] (3 x^3 - 10 x^2 + 4 x + 2)/((2 x - 1) (x^3 - 2 x^2 + 1) Sqrt[x^3 + 1]), F},"
+            " F = Integrate[f, x, Method -> \"Trager\"];"
+            " TrueQ[PossibleZeroQ[D[F, x] - f]] && MatchQ[F, (2 | -2) ArcTanh[_]] && LeafCount[F] <= 30]");
+    /* the pass itself: a product logand becomes one element plus rational logs */
+    TR_TRUE("Module[{f = 1/Sqrt[x^2 + 1], F, G},"
+            " F = Log[x^2 (x + Sqrt[x^2 + 1])^3/((x - 1) (x + Sqrt[x^2 + 1])^2 x^2)] + Log[x - 1];"
+            " G = Trager`Private`canonicalLogands[F, f, x];"
+            " G === Log[x + Sqrt[1 + x^2]]]");
+    /* the canonical-argument predicate */
+    TR_EQ("Trager`Private`canonicalArgQ[#, x] & /@ {1 + x Sqrt[x^2 + 1], (x + Sqrt[x^2 + 1])^2,"
+          " (x + Sqrt[x^2 + 1]) (x - Sqrt[x^2 + 1] + 1), Sqrt[2] x/Sqrt[x^3 + 1], (x + Sqrt[x^3 + 1])/(x - Sqrt[x^3 + 1])}",
+          "{True, False, False, True, False}");
+    /* the compact generator multiplied out (combineGenerator), content stripped */
+    TR_TRUE("Module[{u = {1 + x, 1}, v = {x, 0}, c},"
+            " c = Trager`Private`combineGenerator[Trager`Private`fieldQ[], Trager`Private`curveBasis[2, x^3 + 1, x], {{5, 2 u}, {-4, v}}];"
+            " Length[c] === 1 && c[[1, 1]] === 1]");
+}
+
+/* R4-E05: a logand that is r(x) h^2 modulo the curve is written 2 Log[h] +
+ * Log[r] (clSquareCandidates, from its norm), the pair c Log[h] - (c/2)
+ * Log[Norm h] as c ArcTanh[b y/a] (canonicalLogands, phase 3).  Schultz p.7
+ * (corrected): Log[x (1 + 2 x + 2 y)] = 2 Log[x + y] on y^2 = x^2 + x. */
+static void test_e05(void) {
+    TR_TRUE("(Integrate[(x + 1 + Sqrt[x^2 + x])/(x^2 + x), x, Method -> #] & /@ {\"Trager\", \"TragerKauers\", \"GeneralisedGunther\"})"
+            " === ConstantArray[2 Log[x + Sqrt[x + x^2]], 3]");
+    TR_TRUE("Module[{f = 1/(x Sqrt[x^5 + 1]), F}, F = Integrate[f, x, Method -> \"Trager\"];"
+            " TrueQ[PossibleZeroQ[D[F, x] - f]] && FreeQ[F, Log] && LeafCount[F] <= 16]");
+    TR_TRUE("Module[{f = Together[D[-Sqrt[2] Log[(1 + 2 x^2 + x^3 - 2 Sqrt[2] x Sqrt[x^3 + 1])/(1 - 2 x^2 + x^3)], x]], F},"
+            " F = Integrate[f, x, Method -> \"Trager\"];"
+            " TrueQ[PossibleZeroQ[D[F, x] - f]] && r4Num[F, f] && MatchQ[F, _. ArcTanh[_]] && LeafCount[F] <= 26]");
+    /* over K = Q(2^(1/3)): (y^2 + b y + b^2)^2 reduced is recognised (clPolySqrt) */
+    TR_TRUE("Module[{s = Trager`Private`clSquareCandidatesK[Expand[(x^3 + x + 1 + a^2)^2 + a^2 (x^3 + x + 1)],"
+            " 2 a (x^3 + x + 1 + a^2), y, x^3 + x + 1, x, {{a, a^3 - 2}}]},"
+            " MemberQ[s, {1, h_} /; Expand[h - (x^3 + x + 1 + a^2 + a y)] === 0]]");
+}
+
+/* R4-E02: a square root whose a_0 and a_1 y residue families recombine goes to
+ * the whole-curve engine (wholeCurveGate2Q): f = 6 y'/(2 - y^3) on y^2 = x^3 +
+ * x + 1 gave 6,832 leaves by the components (a_0 apart, two RootSum families
+ * over one polynomial); over the whole curve the residue polynomial is
+ * Z^3 + 2. */
+static void test_e02(void) {
+    TR_TRUE("Module[{f = (3 + 9 x^2)/(2 Sqrt[x^3 + x + 1] - Sqrt[x^3 + x + 1]^4), F},"
+            " tragerLogRoutes = {}; F = Integrate[f, x, Method -> \"Trager\"];"
+            " TrueQ[PossibleZeroQ[D[F, x] - f]] && r4Num[F, f] && LeafCount[F] < 200 && MemberQ[tragerLogRoutes, \"WholeCurve\"]]");
+    TR_TRUE("Trager`Private`wholeCurveGate2Q[{(3 + 9 x^2) (x^3 + x + 1)/(4 - (x^3 + x + 1)^3),"
+            " 2 (3 + 9 x^2)/((x^3 + x + 1) (4 - (x^3 + x + 1)^3))}, x^3 + x + 1, x]");
+    /* one family only: the component route */
+    TR_EQ("Trager`Private`wholeCurveGate2Q[{1/x, 1/(x (x^2 + 1))}, x^2 + 1, x]", "False");
+}
+
 #define R4_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -297,6 +391,9 @@ int main(int argc, char** argv) {
     R4_GROUP("e04", test_e04);
     R4_GROUP("b04", test_b04);
     R4_GROUP("c07", test_c07);
+    R4_GROUP("e08", test_e08);
+    R4_GROUP("e05", test_e05);
+    R4_GROUP("e02", test_e02);
     printf("trager_adversarial_r4 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;
 }

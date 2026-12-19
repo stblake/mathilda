@@ -1186,10 +1186,35 @@ static bool it_all_negative(const Expr* e) {
  * by Trager`collectLogArgs) would be spread into one fraction per monomial of
  * N over the same D, which only repeats D.  An argument that arrives already
  * distributed is not larger once expanded, so it is unaffected. */
+/* The number of radicals of x (Power[b, p/q], q > 1, b involving x) in e,
+ * counted with multiplicity. */
+static size_t it_count_x_radicals(const Expr* e, Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION) return 0;
+    if (e->data.function.head->type == EXPR_SYMBOL
+        && e->data.function.head->data.symbol.name == SYM_Power
+        && e->data.function.arg_count == 2) {
+        int64_t pn, pd;
+        if (is_rational(e->data.function.args[1], &pn, &pd) && pd != 1
+            && !intrat_freeq_test(e->data.function.args[0], x))
+            return 1;
+    }
+    size_t c = it_count_x_radicals(e->data.function.head, x);
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        c += it_count_x_radicals(e->data.function.args[i], x);
+    return c;
+}
+
+/* Keep a radical-bearing argument as it stands, rather than its expansion ae,
+ * when the expansion is larger and either the argument is a quotient with a
+ * denominator in x, or the expansion repeats a radical: a canonical argument
+ * Sum q_i(x) y^i / d (Trager's canonicalLogands, LogToArcTan.m) carries each
+ * radical power once, and distributing y (1 + 2 x)/3 into y/3 + 2 x y/3 would
+ * undo that (TRAGER_ADVERSARIAL_R4 E08). */
 static bool it_keep_radical_quotient(Expr* arg, Expr* ae, Expr* x) {
     if (!x || !it_has_x_radical(arg, x)
         || leaf_count_internal(ae, true) <= leaf_count_internal(arg, true))
         return false;
+    if (it_count_x_radicals(ae, x) > it_count_x_radicals(arg, x)) return true;
     Expr* den = eval_and_free(internal_denominator((Expr*[]){ expr_copy(arg) }, 1));
     bool keep = den && !intrat_freeq_test(den, x);
     if (den) expr_free(den);

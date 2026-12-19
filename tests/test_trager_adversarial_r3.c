@@ -202,10 +202,11 @@ static void test_d07(void) {
 }
 
 /* D12: coefficients that cancel, and NIntegrate (N[Integrate[..]]) of a
- * proved-divergent integral returning a number. */
+ * proved-divergent integral returning a number.  (Since the canonical logands,
+ * R4-E05, the logand over x^3 is the ArcTanh of the conjugate pair.) */
 static void test_d12(void) {
     TR_TRUE("Module[{F = Integrate[(1 + Sqrt[2])/(x Sqrt[x^3 + 3 + 2 Sqrt[2]]), x, Method -> \"Trager\"]},"
-            " FreeQ[F, (-1 + Sqrt[2]) (1 + Sqrt[2])] && MatchQ[F, Log[_]/3]]");
+            " FreeQ[F, (-1 + Sqrt[2]) (1 + Sqrt[2])] && MatchQ[F, (Log | ArcTanh)[_]/3]]");
     TR_TRUE("Module[{f = (a + Sqrt[2])/(x Sqrt[x^3 + (a + Sqrt[2])^2]), F}, F = Integrate[f, x, Method -> \"Trager\"];"
             " TrueQ[PossibleZeroQ[D[F, x] - f]] && LeafCount[F] < 60]");
     /* a simple pole at (4/3)^(1/4) inside [1, 2]: N[Integrate[..]] gives no

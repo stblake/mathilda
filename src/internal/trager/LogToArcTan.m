@@ -995,3 +995,484 @@ sqrtPolyPart[p_] := Module[{fl = FactorSquareFreeList[p], c, rest},
   If[!AllTrue[rest, EvenQ[#[[2]]] &] || !(Head[c] === Integer || Head[c] === Rational) || c <= 0 ||
      !IntegerQ[Sqrt[Numerator[c]]] || !IntegerQ[Sqrt[Denominator[c]]], Return[None]];
   Sqrt[c] Times @@ (#[[1]]^(#[[2]]/2) & /@ rest)];
+
+(* ========================================================================== *)
+(* Canonical logands (Schultz 2015; TRAGER_ADVERSARIAL_R4 E08, E05).           *)
+(*                                                                            *)
+(* Every Log, ArcTan and ArcTanh argument is written as ONE element of the     *)
+(* function field, Sum_i q_i(x) y^i over the basis monomials y^i of the       *)
+(* radical tower of f (towerData), each radical power once, over at most a    *)
+(* polynomial denominator d(x) -- not a product or quotient of several        *)
+(* factors that each carry their own radical.  The construction's logands     *)
+(* (a compact generator from the Jacobian, combineLogs' merged groups, the    *)
+(* norm / generator of the curve engine) are correct but come as such         *)
+(* products: Schultz's order-29 example was -Log of a quotient of seven       *)
+(* factors (radical factors to the powers 8, 8, 4, 2) where the same function *)
+(* is -Log[p + q y] with p, q of degrees 29 and 26.                           *)
+(*                                                                            *)
+(* For each summand c Log[u] (c free of x, outside RootSums):                  *)
+(*   1. the radicals of u are spelled as f's (towerRadicands), the constant    *)
+(*      radicals (Sqrt[3], (-1)^(1/3), (3 + 2 Sqrt[3])^(1/4)) made atoms, one  *)
+(*      per radicand, reduced modulo their relations a^n = c; Root objects     *)
+(*      and other numbers (Cos[2 ArcTan[k]/3]) are atoms too (clConstantAtoms); *)
+(*   2. u = P/d in the tower's normal form (towerReduce: the denominator made  *)
+(*      free of the radicals by its norm, the numerator reduced below each     *)
+(*      index) -- an identity in u.  When the norm is not found within         *)
+(*      clReduceTime[] or its numerator is larger than the numerator N and    *)
+(*      denominator D of u reduced apart, c Log[u] is c Log[N] - c Log[D]      *)
+(*      instead, each reduced (clReduceLog);                                   *)
+(*   3. g = the content of P over the basis monomials (a polynomial in x),     *)
+(*      and c Log[u] = c Log[P/g] + c Log[g] - c Log[d] + 2 Pi I k: the        *)
+(*      rational logarithms c Log[g/d] are factored into a pool shared with   *)
+(*      the answer's other rational logarithms, so equal factors merge and     *)
+(*      reference poles cancel; each ratio class of coefficients is written as *)
+(*      one Log of a product of polynomials (or one Log per factor, when       *)
+(*      smaller); factors free of x are constants of integration;             *)
+(*   4. (R4-E05) on a square-root tower, P/g = r(x) h^2 is detected from its   *)
+(*      norm (clSquareCandidates): P/g = a + b y with N = a^2 - b^2 B a square *)
+(*      m^2 gives (a +- m)/2 = r s^2, h = s + (b/(2 r s)) y, checked by the    *)
+(*      identity r (s^2 + t^2 B) = a; then c Log[P/g] = 2 c Log[h] + c Log[r]  *)
+(*      (+ 2 Pi I k), h canonicalised again (its degree is half); of the two  *)
+(*      signs the one whose rational part cancels most in the pool is taken    *)
+(*      (Schultz p.7: Log[x (1 + 2 x + 2 y)] = 2 Log[x + y]); over a field of  *)
+(*      constants K the square roots are taken in K[x] (clPolySqrt).  When the *)
+(*      pool then holds (c/2) Log[Norm h], c Log[h] - (c/2) Log[h hbar] is     *)
+(*      c ArcTanh[b y/a] for h = a + b y, oriented to be real (clArcTanhTerm); *)
+(*   5. P/g is printed as Sum q_i y^i, primitive, the sign of its leading      *)
+(*      coefficient positive, each q_i factored when that is smaller -- no     *)
+(*      leaf cap.                                                             *)
+(* Steps 3 and 4 only change the answer by locally constant multiples of       *)
+(* 2 Pi I c, so they are taken only for a real numeric c: the imaginary part  *)
+(* may then jump where a factor changes sign, never the real part (the         *)
+(* principal-branch convention RootSumPresent`RealJumps reads).  A non-real or *)
+(* symbolic c keeps ONE logarithm, c Log[(g/d) Sum q_i y^i], the same value.   *)
+(* Such a jump still makes a definite integral's Newton-Leibniz step decline, *)
+(* so when the result has more jumps of its imaginary part on the real domain *)
+(* of f than F (clImJumps, a sample), every logand is only respelled in place *)
+(* (canonicalLogandsRaw[f, F, x, False]: P/d, nothing split off, no squares:  *)
+(* the same value term by term).  Schultz's witness so stays Log[p + q y]:     *)
+(* p + q y = h^2/(2 x) would give 2 ArcTanh[h12 y/(x g14)], whose imaginary    *)
+(* part jumps where x g14 changes sign.                                        *)
+(* An ArcTan or ArcTanh argument (not a two-argument ArcTan, the continuity  *)
+(* repair's form) gets step 2 only (its content is not a constant of integration): the same  *)
+(* value, respelled as Sum q_i y^i / d, or (g/d) Sum (q_i/g) y^i, with d as   *)
+(* it comes or rationalised in the constant atoms (1/(12 - 7 Sqrt[3]), R4-E06), *)
+(* or N / (c y^k) when its denominator is a monomial in the radicals          *)
+(* (ArcTanh[Sqrt[2] x/y]), the smallest (clRespell).  An argument that is     *)
+(* already canonical (canonicalArgQ) and no larger, or a logand that is also  *)
+(* free of rational factors, keeps its spelling.                              *)
+(* complexStretchForm (Pipeline.m) runs after this pass and deliberately       *)
+(* splits logands into factors in y on the complex stretches of an odd root,   *)
+(* where the factors' arguments vary less: a documented exception, taken only  *)
+(* when it removes jumps.  The parameter lifts (tragerParamConstantsLift,     *)
+(* tragerCurveParamConstantsLift) integrate their sample points without the    *)
+(* pass: they read Logs only.  The pass is skipped over Q(params), with        *)
+(* "LogPresentation" -> False, for answers with pinned cuts (UnitStep: the    *)
+(* repair's steps are certified on its summands as built), and for answers   *)
+(* whose radicals are not in f's                                             *)
+(* tower; it runs under twice tragerOption["RealFormTime"] (the answer stays   *)
+(* as it was on expiry).  The result is verified by the caller's verifier      *)
+(* (verify), with no LeafCount gate.  Callers: Pipeline.m presentable (after   *)
+(* presentLogs, so after its continuity repair; GeneralisedGunther through    *)
+(* it), the u = (x + c)^k route of tragerIntegrateBodyRun, and                *)
+(* GeneralisedGoursat's ggPresent (goursat/Present.m) after its repair.  The  *)
+(* respelling keeps every ArcTan's value, so a repaired answer stays           *)
+(* continuous; Integrate's final pass (intsimp.c it_keep_radical_quotient)    *)
+(* does not distribute an argument when that would repeat a radical.          *)
+(* ========================================================================== *)
+
+tragerOption["CanonicalLogands"] = True;
+
+canonicalLogands::usage = "canonicalLogands[F, f, x, verify] is the verified antiderivative F of f with every Log, ArcTan and ArcTanh argument written as one element Sum q_i(x) y^i of the function field of f over a polynomial denominator (see LogToArcTan.m, canonical logands): rational factors of the logands split off, factored and merged into the answer's rational logarithms, a logand that is r(x) h^2 on a square-root curve written 2 Log[h] + Log[r]; kept when verify[G] is True (no size test), else F. canonicalLogands[F, f, x] verifies with antiderivativeQ. tragerOption[\"CanonicalLogands\"] -> False (or \"LogPresentation\" -> False, the former presentation) returns F.";
+canonicalLogands[F_, f_, x_Symbol] := canonicalLogands[F, f, x, antiderivativeQ[f, #, x] &];
+canonicalLogands[F_, f_, x_Symbol, verify_] := Module[{G},
+  (* an answer with pinned cuts (UnitStep, the continuity repair's steps,
+     whose certificate and the definite integral's Newton-Leibniz step read
+     its summands as built: R6-C04's (x^4 (x^2 - 1)^(1/4))/(3 x^4 - 4) on
+     {2, 10}) is left as it is *)
+  If[!TrueQ[tragerOption["CanonicalLogands"]] || !TrueQ[tragerOption["LogPresentation"]] ||
+     FreeQ[F /. _RootSum -> 0, Log | ArcTan | ArcTanh] || !FreeQ[F, UnitStep] ||
+     tragerParamsOf[f, x] =!= {}, Return[F, Module]];
+  (* twice the real form's budget: the norms of large logands (cube roots
+     over a field of constants) take seconds; on expiry F stays *)
+  G = Quiet[Internal`CPUTimeConstrained[canonicalLogandsRaw[f, F, x], 2 tragerOption["RealFormTime"], F]];
+  If[G === F || !FreeQ[G, $Failed | $Aborted], Return[F, Module]];
+  (* the same summands (a common factor only distributed): F as it was *)
+  If[Sort[presentTerms[G, x]] === Sort[presentTerms[F, x]], Return[F, Module]];
+  (* splitting a logand moves its imaginary part by locally constant multiples
+     of 2 Pi I c; where that adds jumps on the real domain of f (a definite
+     integral's Newton-Leibniz step then declines: R6-C04's
+     (x^4 (x^2 - 1)^(1/4))/(3 x^4 - 4) on {2, 10}), every logand is only
+     respelled in place instead: the same value term by term, so the same
+     jumps (a sample cannot tell that better than the identity) *)
+  With[{j0 = clImJumps[f, F, x]},
+    If[IntegerQ[j0] && !TrueQ[clImJumps[f, G, x] <= j0],
+      G = Quiet[Internal`CPUTimeConstrained[canonicalLogandsRaw[f, F, x, False], tragerOption["RealFormTime"], F]];
+      If[G === F || !FreeQ[G, $Failed | $Aborted], Return[F, Module]]]];
+  If[TrueQ[Quiet[Internal`CPUTimeConstrained[verify[G], 4 tragerOption["RealFormTime"], False]]], G, F]];
+
+clImJumps::usage = "clImJumps[f, F, x] is the number of jumps of the imaginary part of the antiderivative F between neighbouring points of a sample of the real line (realLogandPoints[]) where f is real and finite: on such a stretch a continuous F has a constant imaginary part. A numeric diagnostic (20 digits at exact points, jumps above 10^-4; a point where F does not evaluate to a number is skipped).";
+clImJumps[f_, F_, x_Symbol] := Module[{pts, fv, Fv, cnt = 0},
+  (* exact sample points and 20 digits: a respelled logand (a norm expanded)
+     cancels badly at machine precision *)
+  pts = Sort[Rationalize[#, 10^-6] & /@ realLogandPoints[]];
+  fv = Quiet[N[f /. x -> #]] & /@ pts;
+  Fv = Quiet[N[F /. x -> #, 20]] & /@ pts;
+  Do[If[NumberQ[fv[[i]]] && NumberQ[fv[[i + 1]]] && Abs[Im[fv[[i]]]] < 10^-9 (1 + Abs[fv[[i]]]) &&
+        Abs[Im[fv[[i + 1]]]] < 10^-9 (1 + Abs[fv[[i + 1]]]),
+      If[NumberQ[Fv[[i]]] && NumberQ[Fv[[i + 1]]] && Abs[Im[Fv[[i + 1]]] - Im[Fv[[i]]]] > 10^-4, cnt++]],
+    {i, Length[pts] - 1}];
+  cnt];
+
+clConstantAtoms::usage = "clConstantAtoms[e, x] is {rules, back, rels}: the constant atoms of e -- one symbol a per numeric radicand c (rational, or itself a number with radicals: 3 + 2 Sqrt[3]), a^n = c with n the common index of its powers, and every Root object (with its minimal polynomial) -- as replacement rules to fresh symbols, the rules back, and the relations {{a, p(a)}} that reduce them, outer radicands first (the relation of (3 + 2 Sqrt[3])^(1/4) is written in the atom of Sqrt[3], reduced after it).";
+clConstantAtoms[e_, x_Symbol] := Module[{pw, groups, syms, rules = {}, back = {}, rels = {}, roots},
+  pw = Cases[e, Power[c_, p_Rational] /; NumericQ[c] && FreeQ[c, x] && !MatchQ[c, _Root] :> {c, Denominator[p]}, {0, Infinity}, Heads -> True];
+  groups = {#[[1, 1]], LCM @@ #[[All, 2]]} & /@ GatherBy[DeleteDuplicates[pw], First];
+  (* outer radicands (those containing another one) first *)
+  groups = SortBy[groups, -Count[#[[1]], Power[_, _Rational], {0, Infinity}] &];
+  syms = Table[Unique["Trager`Private`cla"], {Length[groups]}];
+  rules = MapThread[With[{c = #1[[1]], n = #1[[2]], a = #2}, Power[c, q_Rational] /; IntegerQ[q n] :> a^(q n)] &, {groups, syms}];
+  back = MapThread[#2 -> #1[[1]]^(1/#1[[2]]) &, {groups, syms}];
+  rels = MapThread[{#2, #2^#1[[2]] - (#1[[1]] /. rules)} &, {groups, syms}];
+  (* Root objects, and any other number that is not a sum, product or power
+     (Cos[2 ArcTan[k]/3] of a cubic's real root in trigonometric form): opaque *)
+  roots = DeleteDuplicates[Cases[e, c : (_Root | _[___]) /; NumericQ[c] && !MatchQ[c, _Plus | _Times | _Power | _Complex | _Rational],
+    {0, Infinity}]];
+  Do[With[{a = Unique["Trager`Private`cla"]},
+      PrependTo[rules, o -> a]; AppendTo[back, a -> o];
+      If[Head[o] === Root && Head[o[[1]]] === Function,
+        With[{p = Expand[o[[1]][a]]}, If[PolynomialQ[p, a] && Exponent[p, a] >= 1, AppendTo[rels, {a, p}]]]]],
+    {o, roots}];
+  {rules, back, rels}];
+
+clRelReduce::usage = "clRelReduce[p, rels] is the polynomial p reduced modulo the constant-atom relations rels ({{a, p(a)}}).";
+clRelReduce[p_, rels_List] := Fold[Expand[PolynomialRemainder[#1, #2[[2]], #2[[1]]]] &, Expand[p], rels];
+
+clReduce::usage = "clReduce[u, td, rels] is {P, d} with u = P/d in the normal form of the tower td (towerReduce), the constant atoms reduced by rels: P a polynomial in x, the tower symbols and the atoms, d free of the tower symbols; $Failed when u leaves the tower. clReduce[u, td, rels, True] also makes d free of the atoms that have a relation (their norms: 1/(12 - 7 Sqrt[3]) = -(12 + 7 Sqrt[3])/3, R4-E06).";
+clReduce[u_, td_List, rels_List] := clReduce[u, td, rels, False];
+clReduce[u_, td_List, rels_List, inv_] := Module[{ra = towerReduce[u, td], t, P, d},
+  If[ra === $Failed, Return[$Failed, Module]];
+  t = Together[ra];
+  P = clRelReduce[Numerator[t], rels]; d = clRelReduce[Denominator[t], rels];
+  If[d === 0, Return[$Failed, Module]];
+  (* a denominator in the constant atoms rationalised modulo their relations
+     (1/(12 - 7 Sqrt[3]) = -(12 + 7 Sqrt[3])/3: R4-E06) *)
+  Do[If[TrueQ[inv] && !FreeQ[d, rl[[1]]],
+      With[{eg = Quiet[PolynomialExtendedGCD[d, rl[[2]], rl[[1]]]]},
+        If[ListQ[eg] && FreeQ[eg[[1]], rl[[1]]] && Together[eg[[1]]] =!= 0,
+          With[{tt = Together[clRelReduce[Expand[P eg[[2, 1]]], rels]/eg[[1]]]},
+            P = clRelReduce[Numerator[tt], rels]; d = clRelReduce[Denominator[tt], rels]]]]],
+    {rl, rels}];
+  t = Together[P/d];
+  {Expand[Numerator[t]], Expand[Denominator[t]]}];
+
+clReduceTime::usage = "clReduceTime[] is the CPU seconds clReduceLog spends inverting the denominator of one logand in the tower (2); past it the logand is written as a quotient of two elements, Log[N] - Log[D].";
+clReduceTime[] := 2;
+
+clReduceLog::usage = "clReduceLog[u, td, rels] is the logand u as a list of pieces {e, P, d} with u = Prod (P/d)^e: one piece, u = P/d in the normal form of the tower (clReduce, the denominator inverted by its norm), when that is found within clReduceTime[] and its numerator is no larger than the numerator N and denominator D of u reduced apart; else the two pieces N and D (Log[u] = Log[N] - Log[D] + const), each reduced; $Failed when u leaves the tower.";
+clReduceLog[u_, td_List, rels_List] := Module[{syms = td[[3]], es, t, N0, D0, red, nr},
+  es = u; Do[es = es //. td[[5]], {Length[syms]}];
+  If[!FreeQ[es, Power[_, _Rational]], Return[$Failed, Module]];
+  t = Together[es]; N0 = Numerator[t]; D0 = Denominator[t];
+  If[FreeQ[D0, Alternatives @@ syms], With[{r = clReduce[u, td, rels]}, Return[If[r === $Failed, $Failed, {{1, r[[1]], r[[2]]}}], Module]]];
+  nr[p_] := clRelReduce[Nest[Fold[Expand[PolynomialRemainder[#1, #2[[1]], #2[[2]]]] &, #, Reverse[Transpose[{td[[4]], syms}]]] &, Expand[p], 2], rels];
+  N0 = nr[N0]; D0 = nr[D0];
+  red = Quiet[Internal`CPUTimeConstrained[clReduce[u, td, rels], clReduceTime[], $Failed]];
+  If[red =!= $Failed && LeafCount[red[[1]]] <= LeafCount[N0] + LeafCount[D0],
+    {{1, red[[1]], red[[2]]}},
+    {{1, N0, 1}, {-1, D0, 1}}]];
+
+clContent::usage = "clContent[P, syms] is the content of P over the monomials in syms: the PolynomialGCD of its coefficients (polynomials in x and the atoms).";
+clContent[P_, syms_List] := With[{cs = Last /@ CoefficientRules[P, syms]},
+  Which[cs === {}, 1, Length[cs] === 1, cs[[1]], True, PolynomialGCD @@ cs]];
+
+clPrimitive::usage = "clPrimitive[P, syms, x] is {Q, g}: P = g Q with Q primitive over the monomials in syms (its content, then its numeric content, taken out) and the sign of its leading coefficient (in syms, then x) positive.";
+clPrimitive[P_, syms_List, x_Symbol] := Module[{g = clContent[P, syms], Q, c, lc},
+  If[g === 0, Return[{0, 1}, Module]];
+  Q = Expand[Total[(Together[#[[2]]/g] Times @@ (syms^#[[1]])) & /@ CoefficientRules[P, syms]]];
+  c = Quiet[FactorTermsList[Q]];
+  c = If[ListQ[c] && Length[c] >= 1 && rationalNumberQ[c[[1]]] && c[[1]] =!= 0, c[[1]], 1];
+  Q = Expand[Q/c]; g = g c;
+  lc = CoefficientRules[Q, Join[syms, {x}]];
+  lc = If[lc === {}, 1, Quiet[N[lc[[1, 2]] /. Thread[Variables[lc[[1, 2]]] -> 1/3]]]];
+  If[NumberQ[lc] && Re[lc] < 0, {Expand[-Q], -g}, {Q, g}]];
+
+clPrint::usage = "clPrint[Q, syms, td, back] is the polynomial Q in the tower symbols syms written as Sum q_i y^i with the radicals of f (td), each coefficient factored when that is smaller, the constant atoms put back (back).";
+clPrint[Q_, syms_List, td_List, back_List] := Module[{cf, rad},
+  cf[c_] := With[{fc = Factor[c]}, If[LeafCount[fc] < LeafCount[c], fc, c]];
+  rad = Thread[syms -> Table[td[[1, i]]^(1/td[[2, i]]), {i, Length[syms]}]];
+  Total[(cf[#[[2]]] Times @@ ((syms /. rad)^#[[1]])) & /@ CoefficientRules[Q, syms]] /. back];
+
+clSquareCandidates::usage = "clSquareCandidates[Q, s, B, x, rels] is the list of the decompositions {r, h} of the element Q = a + b s of Q(x)[s]/(s^2 - B) as Q = r(x) h^2 with h = s0 D + T s a polynomial element and r rational in x (R4-E05), found from the norm N = a^2 - b^2 B: when N is a square m^2, (a +- m)/2 = r s0^2 with r squarefree, h = s0 + b/(2 r s0) s, accepted when r (s0^2 + t^2 B) = a holds (the constant atoms reduced by their relations rels); {} when Q is no such square.";
+clSquareCandidates[Q_, s_Symbol, B_, x_Symbol, rels_List] := Module[{a0, a1, Nn, m, out = {}, atomsQ},
+  a0 = Coefficient[Q, s, 0]; a1 = Coefficient[Q, s, 1];
+  If[a0 === 0 || a1 === 0 || Exponent[Q, s] =!= 1, Return[{}, Module]];
+  atomsQ = If[rels === {}, False &, !FreeQ[#, Alternatives @@ (First /@ rels)] &];
+  Nn = clRelReduce[a0^2 - a1^2 B, rels];
+  (* over a number field of constants (the atoms): square roots in K[x] *)
+  If[atomsQ[{a0, a1}] || atomsQ[Nn], Return[clSquareCandidatesK[a0, a1, s, B, x, rels], Module]];
+  m = sqrtPolyPart[Nn];
+  If[m === None, Return[{}, Module]];
+  Do[Module[{w = Expand[(a0 + sg m)/2], fl, r, s0, t, Dd, chk},
+      If[w =!= 0 && !atomsQ[w],
+        fl = FactorSquareFreeList[w];
+        r = Times @@ (#[[1]]^Mod[#[[2]], 2] & /@ fl) Times @@ (#[[1]]^(2 Quotient[#[[2]], 2]) & /@ Select[fl, NumberQ[#[[1]]] &]);
+        s0 = Times @@ (#[[1]]^Quotient[#[[2]], 2] & /@ Select[fl, !NumberQ[#[[1]]] &]);
+        t = Together[a1/(2 r s0)];
+        chk = Together[r (s0^2 + t^2 B) - a0];
+        If[chk === 0 || clRelReduce[Numerator[chk], rels] === 0,
+          Dd = Denominator[t];
+          AppendTo[out, {Together[r/Dd^2], Expand[s0 Dd + Numerator[t] s]}]]]],
+    {sg, {1, -1}}];
+  DeleteDuplicates[out]];
+
+clSquareCandidatesK::usage = "clSquareCandidatesK[a0, a1, s, B, x, rels] is clSquareCandidates for a0 + a1 s with coefficients in K[x], K = Q(atoms) given by the relations rels: N = a0^2 - a1^2 B = lc m^2, then for each sign (a0 +- m)/2 = r s0^2 with r = its leading coefficient (rational) and (a0 -+ m)/2 = r t^2 B, the square roots taken in K[x] (clPolySqrt), h = s0 + t s with the sign of t that gives 2 r s0 t = a1. Only decompositions with r a rational constant are found here.";
+clSquareCandidatesK[a0_, a1_, s_Symbol, B_, x_Symbol, rels_List] := Module[{Nn, m, out = {}},
+  Nn = clRelReduce[a0^2 - a1^2 B, rels];
+  m = clPolySqrt[Nn, x, rels];
+  If[m === None, Return[{}, Module]];
+  Do[Module[{w1 = clRelReduce[(a0 + sg m[[2]] Sqrt[m[[1]]])/2, rels], w2, r, s0, q, t, chk},
+      w2 = clRelReduce[a0 - w1, rels];
+      If[w1 =!= 0 && w2 =!= 0 && PolynomialRemainder[w2, B, x] === 0,
+        s0 = clPolySqrt[w1, x, rels];
+        q = clRelReduce[PolynomialQuotient[w2, B, x], rels];
+        If[s0 =!= None && q =!= 0,
+          r = s0[[1]];
+          t = clPolySqrt[clRelReduce[q/r, rels], x, rels];
+          If[t =!= None && t[[1]] === 1,
+            chk = clRelReduce[2 r s0[[2]] t[[2]] - a1, rels];
+            Which[
+              chk === 0, AppendTo[out, {r, Expand[s0[[2]] + t[[2]] s]}],
+              clRelReduce[2 r s0[[2]] t[[2]] + a1, rels] === 0, AppendTo[out, {r, Expand[s0[[2]] - t[[2]] s]}]]]]]],
+    {sg, {1, -1}}];
+  DeleteDuplicates[out]];
+
+clPolySqrt::usage = "clPolySqrt[p, x, rels] is {lc, m} with p = lc m^2, lc the leading coefficient of p in x (a rational number) and m monic in K[x] (K = Q(atoms), the relations rels), by the schoolbook square root from the top, checked by squaring; {1, sqrt(p)} when p is free of x and a rational square, a rational b k^2 with b^(1/n) an atom of even index n (Sqrt[p] = a^(n/2) k), or a monomial in the atoms with even exponents and a rational square coefficient; None otherwise.";
+clPolySqrt[p0_, x_Symbol, rels_List] := Module[{p = clRelReduce[p0, rels], k, lc, cl, m, mm},
+  (* a constant: a rational square, or a monomial c a^(2 k) ... in the atoms *)
+  If[FreeQ[p, x], Return[Which[
+      rationalNumberQ[p], Which[
+        p > 0 && rationalNumberQ[Sqrt[p]], {1, Sqrt[p]},
+        (* Sqrt[p] = a^(n/2) Sqrt[p/b] for an atom a^n = b, n even *)
+        True, With[{hit = SelectFirst[rels, Function[rl, With[{n = Exponent[rl[[2]], rl[[1]]], b = -(rl[[2]] /. rl[[1]] -> 0)},
+              Length[CoefficientRules[rl[[2]], {rl[[1]]}]] === 2 && EvenQ[n] && rationalNumberQ[b] && b =!= 0 &&
+              rationalNumberQ[p/b] && p/b > 0 && rationalNumberQ[Sqrt[p/b]]]], None]},
+          If[hit === None, None,
+            With[{n = Exponent[hit[[2]], hit[[1]]], b = -(hit[[2]] /. hit[[1]] -> 0)}, {1, hit[[1]]^(n/2) Sqrt[p/b]}]]]],
+      With[{cr = CoefficientRules[p, First /@ rels]},
+        Length[cr] === 1 && AllTrue[cr[[1, 1]], EvenQ] && rationalNumberQ[cr[[1, 2]]] && cr[[1, 2]] > 0 &&
+          rationalNumberQ[Sqrt[cr[[1, 2]]]]],
+        With[{cr = CoefficientRules[p, First /@ rels][[1]]}, {1, Sqrt[cr[[2]]] Times @@ ((First /@ rels)^(cr[[1]]/2))}],
+      True, None], Module]];
+  k = Exponent[p, x];
+  lc = Coefficient[p, x, k];
+  If[OddQ[k] || !rationalNumberQ[lc] || lc === 0, Return[None, Module]];
+  cl = clRelReduce[#, rels] & /@ CoefficientList[Expand[p/lc], x];
+  k = k/2;
+  (* m_k = 1; m_(d-k) from the coefficient of x^d, d = 2k - 1, ..., k *)
+  m = Table[0, {k + 1}]; m[[k + 1]] = 1;
+  Do[With[{j = d - k},
+      m[[j + 1]] = clRelReduce[(cl[[d + 1]] - Sum[If[i =!= k && d - i =!= k && d - i >= 0 && d - i <= k, m[[i + 1]] m[[d - i + 1]], 0], {i, j + 1, k}])/2, rels]],
+    {d, 2 k - 1, k, -1}];
+  mm = m . x^Range[0, k];
+  If[clRelReduce[Expand[mm^2] - Expand[p/lc], rels] === 0, {lc, mm}, None]];
+
+canonicalArgQ::usage = "canonicalArgQ[a, x] is True when the argument a is printed canonically: every radical of x in it to a power of modulus below 1, its numerator carrying each radical power at most once and not a product or power of several factors with radicals, its denominator free of radicals of x or a monomial in them.";
+canonicalArgQ[a_, x_Symbol] := Module[{num = Numerator[a], den = Denominator[a], rq, occ},
+  rq = Power[b_, r_Rational] /; !FreeQ[b, x];
+  occ = Cases[num, rq, {0, Infinity}];
+  AllTrue[Cases[a, rq, {0, Infinity}], Abs[#[[2]]] < 1 &] &&
+  Length[occ] === Length[DeleteDuplicates[occ]] &&
+  !(Head[num] === Times && Count[List @@ num, fc_ /; !FreeQ[fc, rq]] >= 2) &&
+  !(Head[num] === Power && IntegerQ[num[[2]]] && !FreeQ[num[[1]], rq]) &&
+  (FreeQ[den, rq] || MatchQ[den, rq | (_?(FreeQ[#, rq] &)) rq | rq^_Integer | (_?(FreeQ[#, rq] &)) rq^_Integer])];
+
+canonicalLogandsRaw::usage = "canonicalLogandsRaw[f, F, x] is canonicalLogands without the verification.";
+canonicalLogandsRaw[f_, F_, x_Symbol] := canonicalLogandsRaw[f, F, x, True];
+canonicalLogandsRaw[f_, F_, x_Symbol, split_] := Module[
+  {rules, back, rels, fA, FA, td, syms, ts, keep = {}, work = {}, pool = <||>, poolAdd, poolSize, realQ, poolQ,
+   arcs = {}, out = {}, logs = {}, arcOut = {}, opaque},
+  {rules, back, rels} = clConstantAtoms[{f, F}, x];
+  (* the atoms without a relation (a radical of an irrational number) *)
+  opaque = Complement[First /@ back, First /@ rels];
+  fA = f /. rules;
+  td = towerData[fA, x];
+  If[td === None, Return[F, Module]];
+  syms = td[[3]];
+  (* the radicals of the answer spelled as the integrand's: a radicand equal
+     to one of f's after expansion written as f's (Sqrt[-((-1 + x) (1 + 3 x^2))]
+     is Sqrt[1 - x + 3 x^2 - 3 x^3]), then one that is a rational power times
+     one of f's (towerRadicands) *)
+  FA = With[{reps = DeleteDuplicates[Cases[{F /. rules}, pw : Power[bb_, e_Rational] /; !FreeQ[bb, x] &&
+          !MemberQ[td[[1]], bb] && MemberQ[Expand /@ td[[1]], Expand[bb]] :>
+          (pw -> Power[td[[1, Position[Expand /@ td[[1]], Expand[bb]][[1, 1]]]], e]), {0, Infinity}]]},
+    If[reps === {}, F /. rules, (F /. rules) /. Dispatch[reps]]];
+  FA = towerRadicands[fA, FA, x];
+  realQ[c_] := With[{cb = c /. back}, NumericQ[cb] && FreeQ[cb, Complex] && With[{v = Quiet[N[cb]]}, NumberQ[v] && Im[v] == 0]];
+  (* split = False: every logand respelled in place, nothing split off *)
+  poolQ[c_] := TrueQ[split] && realQ[c];
+  (* the pool of rational logarithms: normalised factor -> coefficient *)
+  poolAdd[c_, r_] := (pool = clPoolWith[pool, c, r, x, {back, rules}]);
+  poolSize[p_] := Count[Values[p], v_ /; !TrueQ[PossibleZeroQ[v /. back]]];
+  (* the summands: logarithms reduced, arcs respelled, the rest kept *)
+  ts = presentTerms[FA, x];
+  Do[Which[
+      !FreeQ[t, RootSum] || FreeQ[t, Log | ArcTan | ArcTanh], AppendTo[keep, t],
+      MatchQ[t, c_. Log[u_] /; FreeQ[c, x] && !FreeQ[u, x]],
+        With[{c = Together[t/First[Cases[{t}, Log[_], {1, 2}]]], u = First[Cases[{t}, Log[u_] :> u, {1, 2}]]},
+          With[{red = clReduceLog[u, td, rels]},
+            Which[
+              red === $Failed, AppendTo[keep, t],
+              (* a non-real coefficient keeps one logarithm: a quotient that is not
+                 inverted stays as it is *)
+              Length[red] > 1 && !poolQ[c], AppendTo[keep, t],
+              Length[red] === 1 && FreeQ[red[[1, 2]], Alternatives @@ syms] && !poolQ[c], AppendTo[keep, t],
+              True,
+                Do[If[FreeQ[pc[[2]], Alternatives @@ syms] && poolQ[c], poolAdd[pc[[1]] c, pc[[2]]/pc[[3]]],
+                     AppendTo[work, {pc[[1]] c, If[Length[red] === 1, u, None], {pc[[2]], pc[[3]]}}]], {pc, red}]]]],
+      MatchQ[t, c_. (ArcTan | ArcTanh)[a_] /; FreeQ[c, x] && !FreeQ[a, x]] ||
+      MatchQ[t, c_. ArcTan[a_, b_] /; FreeQ[c, x] && !FreeQ[{a, b}, x]], AppendTo[arcs, t],
+      True, AppendTo[keep, t]],
+    {t, ts}];
+  (* phase 1: contents and denominators into the pool; non-real coefficients
+     keep one logarithm *)
+  work = Function[w, Module[{c = w[[1]], u = w[[2]], P = w[[3, 1]], d = w[[3, 2]], Q, g},
+      {Q, g} = clPrimitive[P, syms, x];
+      Which[
+        !poolQ[c],
+          (* the same value, one logarithm *)
+          AppendTo[out, With[{pr = clPrint[Q, syms, td, {}] Factor[g/d]},
+            If[u =!= None && canonicalArgQ[u /. back, x] && FreeQ[Together[g/d], x] && LeafCount[u] <= LeafCount[pr], c Log[u], c Log[pr]]]]; Nothing,
+        True, poolAdd[c, g/d]; {c, u, Q, FreeQ[Together[g/d], x]}]]] /@ work;
+  (* phase 2: squares (R4-E05) on a square-root tower, each decomposition
+     chosen to cancel most in the pool; the half-degree element canonicalised
+     again *)
+  While[work =!= {},
+    Module[{w = First[work], c, u, Q, pure, sq, cands, best},
+      work = Rest[work];
+      {c, u, Q, pure} = w;
+      sq = clSquareRoot[Q, td, opaque];
+      cands = If[sq === None, {}, clSquareCandidates[Q, sq[[1]], sq[[2]], x, rels]];
+      If[cands === {},
+        AppendTo[logs, w],
+        best = First[SortBy[cands, {poolSize[clPoolWith[pool, c, #[[1]], x, {back, rules}]], LeafCount[#[[2]]]} &]];
+        poolAdd[c, best[[1]]];
+        Module[{Q2, g2}, {Q2, g2} = clPrimitive[best[[2]], syms, x];
+          poolAdd[2 c, g2];
+          PrependTo[work, {2 c, None, Q2, FreeQ[g2, x]}]]]]];
+  (* phase 3: c Log[h] - (c/2) Log[Norm h] = c ArcTanh[b y/a] (h = a + b y on
+     a square-root tower), when the pool holds the factors of the norm with
+     those coefficients: the conjugate pair the construction split *)
+  logs = Function[w, Module[{c = w[[1]], Q = w[[3]], sq, a0, a1, nf, req, p2},
+      sq = clSquareRoot[Q, td, opaque];
+      If[sq === None, Return[w, Module]];
+      a0 = Coefficient[Q, sq[[1]], 0]; a1 = Coefficient[Q, sq[[1]], 1];
+      If[a0 === 0 || a1 === 0, Return[w, Module]];
+      nf = Together[clRelReduce[Expand[a0^2 - a1^2 sq[[2]]], rels]];
+      p2 = clPoolWith[pool, c/2, nf, x, {back, rules}];
+      (* every factor of the norm already in the pool, and the pool smaller *)
+      req = Keys[clPoolWith[<||>, 1, nf, x, {back, rules}]];
+      If[req =!= {} && AllTrue[req, KeyExistsQ[pool, #] &] && poolSize[p2] < poolSize[pool],
+        pool = p2; arcOut = Append[arcOut, clArcTanhTerm[c, a0, a1, sq[[1]], td, back, x]]; Nothing,
+        w]]] /@ logs;
+  out = Join[out, Function[w, With[{c = w[[1]], u = w[[2]], Q = w[[3]], pure = w[[4]]},
+      With[{pr = clPrint[Q, syms, td, {}]},
+        If[pure && u =!= None && canonicalArgQ[u /. back, x] && LeafCount[u] <= LeafCount[pr], c Log[u], c Log[pr]]]]] /@ logs];
+  (* the rational logarithms, by ratio class of their coefficients *)
+  out = Join[out, clPoolTerms[Select[Normal[pool], !TrueQ[PossibleZeroQ[Last[#] /. back]] &]]];
+  (* the ArcTan and ArcTanh arguments respelled (same value); the new ArcTanh
+     terms oriented to be real (arcTanhOrient) *)
+  out = Join[out, clArc[#, td, rels, x, back] & /@ arcs, arcOut];
+  (Total[keep] + Total[out]) /. back];
+
+clArcTanhTerm::usage = "clArcTanhTerm[c, a0, a1, s, td, back, x] is c ArcTanh[a1 y/a0] (y the radical of the tower symbol s), the common factor of a0 and a1 cancelled, each factored when smaller, written without Together (which would distribute y over a1); oriented as arcTanhOrient does -- c ArcTanh[a0/(a1 y)] when |a1 y/a0| > 1 at most of its sample points where it is real -- so that the presentation is real where the integrand is. The two orientations differ by a locally constant multiple of I Pi/2.";
+clArcTanhTerm[c_, a0_, a1_, s_Symbol, td_List, back_List, x_Symbol] := Module[{g, n, d, cf, y, t, pts, vals, big},
+  cf[e_] := With[{fe = Factor[e]}, If[LeafCount[fe] < LeafCount[e], fe, e]];
+  g = PolynomialGCD[a0, a1];
+  n = cf[Expand[Together[a1/g]]]; d = cf[Expand[Together[a0/g]]];
+  y = s /. Thread[td[[3]] -> Table[td[[1, i]]^(1/td[[2, i]]), {i, Length[td[[3]]]}]];
+  t = (n y/d) /. back;
+  pts = {-7, -3, -2, -1, -1/2, -1/5, 1/7, 1/3, 1/2, 1, 2, 3, 7} + 1/193;
+  vals = Select[Quiet[N[t /. x -> N[#]]] & /@ pts, NumberQ[#] && Abs[Im[#]] < 10^-12 &];
+  big = Count[vals, v_ /; Abs[Re[v]] > 1];
+  If[2 big > Length[vals] && Length[vals] > 0, c ArcTanh[(d/(n y)) /. back], c ArcTanh[t]]];
+
+clSquareRoot::usage = "clSquareRoot[Q, td, opaque] is {s, B} when the element Q involves exactly one tower symbol s, of index 2 with s^2 = B (B free of the tower symbols), and no constant atom without a relation (opaque); None otherwise.";
+clSquareRoot[Q_, td_List, opaque_List] := Module[{syms = td[[3]], s, k, B},
+  s = Select[syms, !FreeQ[Q, #] &];
+  If[Length[s] =!= 1 || (opaque =!= {} && !FreeQ[Q, Alternatives @@ opaque]), Return[None, Module]];
+  k = Position[syms, s[[1]]][[1, 1]];
+  If[td[[2, k]] =!= 2, Return[None, Module]];
+  B = Expand[-(td[[4, k]] /. s[[1]] -> 0)];
+  If[!FreeQ[B, Alternatives @@ syms] || (opaque =!= {} && !FreeQ[B, Alternatives @@ opaque]), None, {s[[1]], B}]];
+
+clPoolWith::usage = "clPoolWith[pool, c, r, x] is the pool of rational logarithms (an association: normalised factor -> coefficient) with c Log[r] added: every factor of the numerator and denominator of r that involves x, normalised (clFactorNormal), its coefficient increased by c times its multiplicity (negated in the denominator). clPoolWith[pool, c, r, x, {back, rules}] factors a polynomial in the constant atoms over their field (FactorList with Extension -> Automatic, through the substitutions back and rules).";
+clPoolWith[pool_Association, c_, r_, x_Symbol] := clPoolWith[pool, c, r, x, {}];
+clPoolWith[pool_Association, c_, r_, x_Symbol, ext_List] := Module[{p = pool, t = Together[r], fl},
+  (* a polynomial in the constant atoms factored over their field
+     (Extension -> Automatic, the atoms put back and taken out again): the
+     factors (1 - Sqrt[3] x)^2 and 1 - 2 Sqrt[3] x + 3 x^2 then cancel *)
+  fl[q_] := If[ext === {} || FreeQ[q, Alternatives @@ (First /@ ext[[1]])], FactorList[q],
+    (* only the factors over Q that carry an atom are factored again *)
+    Join @@ Function[fe, If[FreeQ[fe[[1]], Alternatives @@ (First /@ ext[[1]])] || FreeQ[fe[[1]], x], {fe},
+        With[{fq = Quiet[FactorList[fe[[1]] /. ext[[1]], Extension -> Automatic]]},
+          If[ListQ[fq] && FreeQ[fq, FactorList], {#[[1]] /. ext[[2]], #[[2]] fe[[2]]} & /@ fq, {fe}]]]] /@ FactorList[q]];
+  Do[If[!FreeQ[fe[[1]], x],
+       With[{fn = clFactorNormal[fe[[1]], x]}, p[fn] = Lookup[p, fn, 0] + c fe[[2]]]],
+     {fe, Join[fl[Numerator[t]], {#[[1]], -#[[2]]} & /@ fl[Denominator[t]]]}];
+  p];
+
+clFactorNormal::usage = "clFactorNormal[p, x] is the polynomial p divided by its numeric content, with a positive leading coefficient in x when that coefficient is a number (else the sign that orders first, logFactorNormal): the pool's representative of p up to a constant factor.";
+clFactorNormal[p_, x_Symbol] := Module[{c = Quiet[FactorTermsList[Expand[p]]], g, lc},
+  g = If[ListQ[c] && Length[c] >= 1 && NumberQ[c[[1]]] && c[[1]] =!= 0, Expand[p/c[[1]]], Expand[p]];
+  lc = Coefficient[g, x, Exponent[g, x]];
+  Which[rationalNumberQ[lc] && lc < 0, Expand[-g], rationalNumberQ[lc], g, True, First[Sort[{g, Expand[-g]}]]]];
+
+clPoolTerms::usage = "clPoolTerms[{f -> c, ...}] writes the rational logarithms of the pool: the factors grouped by rational ratios of their coefficients, each group as (k/L) Log[Prod f^E] or as Sum c Log[f], whichever is smaller (the merged form wins a tie).";
+clPoolTerms[rs_List] := Module[{groups = {}, pos},
+  Do[pos = SelectFirst[Range[Length[groups]], rationalNumberQ[Together[r[[2]]/groups[[#, 1, 2]]]] &, 0];
+    If[pos === 0, AppendTo[groups, {r}], groups[[pos]] = Append[groups[[pos]], r]], {r, rs}];
+  Function[grp, Module[{k = grp[[1, 2]], es, L, merged, sep},
+      es = Together[#[[2]]/k] & /@ grp;
+      L = LCM @@ (Denominator /@ es);
+      k = First[SortBy[{k, Together[k], Expand[k]}, LeafCount]];
+      merged = (k/L) Log[Times @@ MapThread[#1[[1]]^(L #2) &, {grp, es}]];
+      sep = Total[MapThread[(k #2) Log[#1[[1]]] &, {grp, es}]];
+      If[LeafCount[merged] <= LeafCount[sep], merged, sep]]] /@ groups];
+
+clArc::usage = "clArc[t, td, rels, x, back] is the summand t = c h[a] (h ArcTan or ArcTanh) with a respelled as one element of the function field (clRespell, the same value); a two-argument ArcTan[A, B] is left as it is.";
+clArc[t_, td_List, rels_List, x_Symbol, back_List] := Module[{e, c, arcs = Cases[{t}, (ArcTan | ArcTanh)[__], {1, 2}]},
+  If[Length[arcs] =!= 1, Return[t, Module]];
+  e = arcs[[1]]; c = Together[t/e];
+  If[!FreeQ[c, x] || !FreeQ[c, ArcTan | ArcTanh], Return[t, Module]];
+  (* a two-argument ArcTan[A, B] (the continuity repair's form, pinned cuts
+     included) is left as it is: its components are not quotients, and the
+     definite integral's Newton-Leibniz step reads that form *)
+  If[Length[e] === 1, c Head[e][clRespell[e[[1]], td, rels, x, back]], t]];
+
+clRespell::usage = "clRespell[a, td, rels, x, back] is the expression a (an ArcTan or ArcTanh argument) respelled as one element of the function field of the tower td, the same value: the smallest of Sum q_i y^i / d, (g/d) Sum (q_i/g) y^i and, when the denominator of a is a monomial c y^k in the radicals, its reduced numerator over that monomial; a itself when it is already canonical (canonicalArgQ) and no larger, or leaves the tower.";
+clRespell[a_, td_List, rels_List, x_Symbol, back_List] := Module[
+  {syms = td[[3]], red, P, d, Q, g, cf, cands = {}, es, tt, n0, d0},
+  cf[e_] := With[{fe = Factor[e]}, If[LeafCount[fe] < LeafCount[e], fe, e]];
+  (* the denominator as it comes, and rationalised in the constant atoms *)
+  Do[red = Quiet[Internal`CPUTimeConstrained[clReduce[a, td, rels, inv], clReduceTime[], $Failed]];
+    If[red === $Failed, If[cands === {}, Return[a, Module], Continue[]]];
+    {P, d} = red;
+    AppendTo[cands, clPrint[P, syms, td, {}]/cf[d]];
+    {Q, g} = clPrimitive[P, syms, x];
+    AppendTo[cands, cf[Together[g/d]] clPrint[Q, syms, td, {}]],
+    (* rationalised only over a field of radicals of rationals (and Root
+       objects): over nested radicands ((3 + 2 Sqrt[3])^(1/4) beside 3^(1/4))
+       the norm writes every coefficient in a basis of degree 16 *)
+    {inv, If[rels === {} || !AllTrue[rels, rationalNumberQ[-(#[[2]] /. #[[1]] -> 0)] || FreeQ[#[[2]] /. #[[1]] -> 0, Alternatives @@ (First /@ rels)] &],
+      {False}, {False, True}]}];
+  (* a denominator that is a monomial in the radicals is kept *)
+  es = a; Do[es = es //. td[[5]], {Length[syms]}];
+  tt = Together[es]; n0 = Expand[Numerator[tt]]; d0 = Expand[Denominator[tt]];
+  If[!FreeQ[d0, Alternatives @@ syms] && Length[CoefficientRules[d0, syms]] === 1,
+    With[{nr = Nest[Fold[Expand[PolynomialRemainder[#1, #2[[1]], #2[[2]]]] &, #, Reverse[Transpose[{td[[4]], syms}]]] &, n0, 2],
+          cr = CoefficientRules[d0, syms][[1]]},
+      If[FreeQ[nr, Power[_, _Rational]],
+        AppendTo[cands, clPrint[clRelReduce[nr, rels], syms, td, {}]/(cf[cr[[2]]] Times @@ ((syms /. Thread[syms -> Table[td[[1, i]]^(1/td[[2, i]]), {i, Length[syms]}]])^cr[[1]]))]]]];
+  (* the argument as it stands when it is canonical and no larger *)
+  If[canonicalArgQ[a /. back, x] && LeafCount[a] <= Min[LeafCount /@ cands], a, First[SortBy[cands, LeafCount]]]];
