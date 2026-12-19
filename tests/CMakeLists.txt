@@ -7364,6 +7364,14 @@ add_test(NAME trager_adversarial_r6_tests COMMAND trager_adversarial_r6_tests d0
 foreach(r6g d01 d02 root a01 d03 d05 b06 b05 b01 b02 b03 c02 c04 c03 c05 c01 d04a d04b b04)
   add_test(NAME trager_adversarial_r6_${r6g}_tests COMMAND trager_adversarial_r6_tests ${r6g})
 endforeach()
+add_executable(trager_schultz2015_tests test_trager_schultz2015.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_schultz2015_tests PRIVATE ../src)
+# fixtures of Schultz (manuscript, c. 2015) and Combot (ISSAC 2021); one group
+# per test, under the 120 s alarm of tests/test_utils.h
+add_test(NAME trager_schultz2015_tests COMMAND trager_schultz2015_tests ex61)
+foreach(sg ex62 ex63 order29 eq35 p7 eq72 combot combot_i5)
+  add_test(NAME trager_schultz2015_${sg}_tests COMMAND trager_schultz2015_tests ${sg})
+endforeach()
 add_executable(trager_presentation_tests test_trager_presentation.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(trager_presentation_tests PRIVATE ../src)
 add_test(NAME trager_presentation_tests COMMAND trager_presentation_tests)

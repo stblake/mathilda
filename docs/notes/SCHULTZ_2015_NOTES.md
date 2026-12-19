@@ -1,7 +1,11 @@
 # Schultz 2015 vs our Trager engine: what it changes and what to take
 
 Source: D. Schultz, *Trager's algorithm for integration of algebraic functions
-revisited* (preprint, ~2015, 32 pp.; "IntegrationOnCurves"). Read in full.
+revisited* (32 pp.; file "IntegrationOnCurves"). Read in full. The manuscript is
+**undated and unpublished**: no journal, no arXiv number, no date on the title
+page; the PDF was created 2016-12-07, and "2015" is only the conventional
+citation (Combot 2021 cites it as "[n.d.]"). Every page reference below is to
+that PDF.
 Cited below as [S]; Trager's 1984 thesis as [T]. Our side: `src/internal/trager/*.m`
 and `docs/notes/TRAGER_PLAN.md` § "General curves F(x, y) = 0".
 
@@ -20,14 +24,16 @@ divisor, built from different pieces.
 
 ## 1. Claimed improvements over Trager ([S] §3.2, §4 intro)
 
-[S] lists four weaknesses of [T]'s log part (p.5):
+[S] objects first to [T]'s algebraic part (§3.1): [T] assumes the integrand has
+**no poles at infinite places**, enforced by X = 1/(x − x₀) with x₀ not under a
+pole and not a branch point. [S] removes this in §4.3.
+
+It then lists **three** weaknesses of [T]'s log part (§3.2, p.5):
 1. [T] does not work with an integral basis when it builds the log terms.
-2. [T] assumes the integrand has **no poles at infinite places** (§3.1). This is
-   enforced by X = 1/(x − x₀), with x₀ not under a pole and not a branch point.
-3. [T] assumes **branch places carry no residue**. This is enforced by a change of
+2. [T] assumes **branch places carry no residue**. This is enforced by a change of
    model, after which "a recomputation of an integral basis" is needed. [S] calls
    that "a blemish".
-4. [T] uses **two-element ideal representations**, which [S] calls "uncomfortable".
+3. [T] uses **two-element ideal representations**, which [S] calls "uncomfortable".
    [S] replaces them with HNF ideal bases.
 
 It also flags (3.5) that the residues must be split over a **Q-basis** of their
@@ -109,7 +115,8 @@ integral. **We already do this** (`qBasis` in `Residues.m`, assembly in
 - (D₁)^∞ = b·O^∞ / (b·O^∞ + (D₂²)^∞(D₃³)^∞⋯) restricts to the places over roots
   of b.
 - Example 6.1 (x³y + x + y³ = 0, normal basis 1, y, y² with δ = 0, 2, 3, g = 3)
-  gives worked HNF matrices for D₁, D₂, D₃. It is a usable test fixture.
+  gives worked HNF matrices for D₁, D₂, D₃. It is a usable test fixture. (Its
+  bullet list says 4x³ + 27 where 4x⁷ + 27 is meant; see §2.10.)
 
 ### 2.4 Residues and residue divisors ([S] §4.4, eqs 4.10–4.11)
 
@@ -166,7 +173,7 @@ fixture: ∫(18x+5)y/(x(x+5)(x−4)(x−3)) = 6 log(…) + 35∫(first kind).
   If the equation has a unique solution, that is the **candidate order**, and it
   must still be tested over Q. The intro example (order 29 mod 3 and mod 5) is
   ∫(29x²+18x−3)/√(x⁶+4x⁵+6x⁴−12x³+33x²−16x), whose log argument has degree 29.
-- **Good reduction (from Poteaux–Rybowicz 2012):** (i) p > n; (ii) Δ(x) =
+- **Good reduction ([S] §4.2 p.11, from Poteaux–Rybowicz, JSC 47(1), 2012):** (i) p > n; (ii) Δ(x) =
   monic generator of Norm(div(dx)^∞) "should be reducible mod p" (read: it
   reduces mod p, the leading coefficient and denominators are prime to p);
   (iii) **the squarefree factorisation shape of Δ is preserved mod p**, which
@@ -230,11 +237,40 @@ shift.
   split residues over Q-linear relations; [S] blames FriCAS's failures on (3.5)
   and on its overcomplicated answers (∫(x+√(x²+x))/(x²+x) at a branch place).
   [S] states no mathematical error in [T].
-- **Of [S] itself:** §4.2 "Δ should be *reducible* mod p" means "should
-  *reduce*"; Ex. 7.7 "the third iteration does improve" should read "does
-  **not**"; §4.3 "order greater than 2" means 1; (4.11)'s "take the constant
-  term" is loose (re-derive before use); Lemma 4.6 mixes ^∞/_∞ in B₁. The
-  implementation (in a commercial CAS) is partial; the paper is an unrefereed preprint.
+- **Of [S] itself** (checked; page numbers of the PDF):
+  - **p.2, the order-29 answer:** the coefficient of x^21 in the degree-29
+    logand is **45004902**, not 4500490 (a dropped digit). With it,
+    p² − q²(x⁶ + 4x⁵ + 6x⁴ − 12x³ + 33x² − 16x) = 2^54 exactly (the Pell
+    equation the paper mentions), checked in Mathilda; with the printed value
+    the difference is a polynomial of degree 50.
+  - **p.4:** "the divisor A^29/B^28 is principal" should be (A/B)^29 = A^29/B^29;
+    a principal divisor has degree 0.
+  - **p.11, §4.2:** "Δ should be *reducible* mod p" means "should *reduce*"
+    (p-integral, leading coefficient prime to p).
+  - **p.11, §4.3:** "removal of poles of order greater than 2" should be
+    "greater than 1" (the text on p.12 says 1).
+  - **p.13, (4.7) system:** a_i = ET f_i' + T Σ_j f_j **M_{j,i}** + g_i, not
+    M_{i,j}: with E dη_i = Σ_j M_{i,j} η_j, the coefficient of η_i in
+    d(Σ f_j η_j) is f_i' + Σ_j f_j M_{j,i}/E (as in the finite-place equation
+    on p.13 just above it).
+  - **p.15:** "the integration may proceed as in Section 2" should be
+    Section 3 (§3.2 is the log part).
+  - **p.22, Ex. 6.1:** "one place with r = 1 and another with r = 2 over each of
+    the roots of 4x³ + 27" should be 4x⁷ + 27. disc_y(x³y + x + y³) =
+    −x²(4x⁷ + 27), the paper's own D₁, D₂ matrices carry x⁷ + 27/4, and
+    Riemann–Hurwitz needs seven such points: 2g − 2 = −6 + 7 + 2 + 1 = 4.
+  - **p.31, Ex. 7.7:** "the third iteration does improve on this" should read
+    "does **not** improve", hence the basis is integral.
+  - **References:** Hess [5] is F. Hess, *Computing Riemann–Roch spaces in
+    algebraic function fields and related topics*, J. Symbolic Comput.
+    **33**(4) (2002), 425–445 (printed: "(2001) 11, 1–000").
+  - Looser points: (4.11)'s "take the constant term" is loose (re-derive before
+    use); Lemma 4.6 mixes ^∞/_∞ in B₁.
+  - **p.7 fixture:** the integrand of "∫(x + √(x²+x))/(x²+x) = 2 log(x + √(x²+x))"
+    lacks a term: d/dx 2 log(x + √(x²+x)) = (x + 1 + √(x²+x))/(x² + x). The
+    printed one omits 1/(x² + x).
+  The implementation (in a commercial CAS) is partial; the paper is an
+  unrefereed manuscript.
 - **Implicit cost:** the whole log part assumes k is extended by every residue,
   so it computes in k(z₁..z_k). [S] calls this "the computationally intractable
   step" for the Q-basis matrix m. That matches our residue-field tower cost.
@@ -248,6 +284,11 @@ Ranked by (benefit to us) / (implementation cost), given the general record,
 `TorsionModP.m`.
 
 1. **Wire mod-p torsion to general curves with [S]'s good-reduction test.**
+   **Status: done** (v0.7037, `TorsionGeneral.m`): good primes per [S] §4.2 /
+   [T] pp.66–69 (same genus and absolute irreducibility of the GF(p) record),
+   the two-prime rule, class numbers from the zeta function (place counts,
+   later Kedlaya L-polynomials), one exact principality test over Q. The plan
+   below is kept as written.
    *Benefit: very high.* This replaces the `generalTorsionCap[] = 4` decline,
    which is the stage's main source of non-answers, with a decision.
    *Cost: moderate*, because most of it exists (`goodPrime`, `orderModP`,
@@ -267,22 +308,31 @@ Ranked by (benefit to us) / (implementation cost), given the general record,
      inconsistent.
    - Later, the Hess 2002 / zeta-function #Jac step makes ord(D̄) cheap for
      larger q.
-2. **Fixtures from [S].** *Benefit: high (correctness). Cost: trivial.* Add to
+2. **Fixtures from [S].** **Status: done** (`tests/test_trager_schultz2015.c`,
+   with Combot 2021's I1–I5). *Benefit: high (correctness). Cost: trivial.* Add to
    `tests/`:
    - Ex. 6.2: ∫√(x(x+5)(x−4)(x−3)), and the order-3 log at ∞.
    - Ex. 6.3: nonelementary via mod 11 / mod 13.
    - The intro order-29 integral, which exercises torsion > cap.
    - (3.5): the √2·log Q-relation.
-   - ∫(x+√(x²+x))/(x²+x) = 2 log(x+√(x²+x)), a residue at a branch place, which
+   - ∫(x + 1 + √(x²+x))/(x²+x) = 2 log(x+√(x²+x)) (the integrand corrected; [S]
+     prints it without the 1/(x²+x) term), a residue at a branch place, which
      exercises δ_α directly. Its simple-answer form is a presentation target.
    - Ex. 6.1 basis/δ/genus for `generalCurve` (x³y + x + y³, genus 3).
    - (7.2): ∫y dx on (y²−x)(y³−x).
-3. **Ramification-bounded δ_α power.** *Benefit: medium (perf). Cost: low.* In
+3. **Ramification-bounded δ_α power.** **Status: done**: `residueDivisorIdeal`
+   takes e = the largest ramification index over the roots of D_α
+   (`residueSupport`), 1 when they are unramified. *Benefit: medium (perf). Cost: low.* In
    `GeneralPipeline.m` `residueDivisorIdeal` (and `idealPower` in `Ideal.m`),
    use J_α^{e} with e = max ramification over the roots of D, from the Newton
    polygon / Puiseux cycle data, instead of e = n. Same divisor, smaller HNF
    entries.
 4. **Genus for c > 1 and component splitting ([S] (4.5), Lemma 7.4).**
+   **Status: partly done** (v0.7041, [T] Ch 3, the constant field K₀,
+   `integrateGeneralCurveK0`): the genus is (Σδ − n)/c + 1 and a curve
+   irreducible over Q but not absolutely irreducible is integrated over K₀.
+   Function algebras (zero divisors, [S] §7.2) and the idempotent recombination
+   are not done.
    *Benefit: medium.* Towers whose primitive-element curve is not absolutely
    irreducible currently decline at `GeneralPipeline.m:177`.
    *Cost: medium.* Fix the genus to (Σδ − n)/c + 1 in `CurveGeneral.m`. Then use
