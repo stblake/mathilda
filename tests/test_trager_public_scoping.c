@@ -22,6 +22,15 @@
 #include "trager_test_utils.h"
 #include <unistd.h>
 
+static void tr_no_private(const char* e, const char* file, int line) {
+    char buf[4096];
+    snprintf(buf, sizeof buf,
+             "Module[{v = %s}, FreeQ[Cases[HoldComplete[v], s_Symbol :> Context[s], {0, Infinity}, Heads -> True],"
+             " \"Trager`Private`\" | \"Unnest`Private`\" | \"KummerRadicals`Private`\"]]", e);
+    tr_eq(buf, "True", file, line);
+}
+#define TR_NO_PRIVATE(e) tr_no_private((e), __FILE__, __LINE__)
+
 static void test_options(void) {
     TR_TRUE("Trager`TragerOption[\"LogDerivativeScreen\"] === True && Trager`TragerOption[\"ModularPrincipalTest\"] === True");
     TR_TRUE("Trager`WithTragerOptions[{\"LogDerivativeScreen\" -> False, \"ModularPrincipalTest\" -> False, \"CurveOwnLogand\" -> False},"
@@ -83,9 +92,18 @@ static void test_good_prime_log(void) {
             "    AppendTo[gpLog, {p, If[r === None, generalModPWhy, \"good\"]}]; r]];"
             "Trager`$GoodPrimeLog = {};"
             "Trager`TragerIntegrateCurve[1/((x - 1) y), {y^2 - x (x - 15) (x - 30) (x + 15) (x - 45), y}, x];"
-            "Trager`$GoodPrimeLog === gpLog && Trager`$GoodPrimeRecord === gpCtx && Length[gpLog] === 13");
+            "Trager`$GoodPrimeLog === gpLog && KeyDrop[Trager`$GoodPrimeRecord, \"Back\"] === goodPrimePublicRecord[gpCtx, None] &&"
+            " Length[gpLog] === 13");
     TR_TRUE("gpLog = {}; Trager`$GoodPrimeLog = {}; Trager`TragerIntegrateCurve[1/((x - 3) y), {y^2 - x^3 - 1, y}, x];"
-            "Trager`$GoodPrimeLog === gpLog && Trager`$GoodPrimeRecord === gpCtx && Length[gpLog] === 9");
+            "Trager`$GoodPrimeLog === gpLog && KeyDrop[Trager`$GoodPrimeRecord, \"Back\"] === goodPrimePublicRecord[gpCtx, None] &&"
+            " Length[gpLog] === 9");
+    /* the public record (M9): no private symbol, the shifted model's
+     * variables z and Y with the map back to the integrand's x and y, and the
+     * Unique symbols of the residue field without their session counters */
+    TR_NO_PRIVATE("Trager`$GoodPrimeRecord");
+    TR_TRUE("Trager`$GoodPrimeRecord[\"B\"][\"x\"] === Trager`z && Trager`$GoodPrimeRecord[\"B\"][\"y\"] === Trager`Y &&"
+            " Trager`$GoodPrimeRecord[\"Back\"] === {Trager`z -> 1/x, Trager`Y -> y/x^2} && Trager`$GoodPrimeRecord[\"Z\"] === Trager`Z &&"
+            " Trager`$GoodPrimeRecord[\"K\"][\"t\"] === Trager`t");
     TR_TRUE("Trager`$GoodPrimeLog = None; Trager`$GoodPrimeRecord = None; True");
 }
 
@@ -121,14 +139,46 @@ static void test_public_failures(void) {
  * the failure object is Trager`TragerFailure, generated variables and pattern
  * variables are public twins, a private function in a pure function its public
  * alias -- and the values still work when passed back (tragerPublicInbound). */
-static void tr_no_private(const char* e, const char* file, int line) {
-    char buf[4096];
-    snprintf(buf, sizeof buf,
-             "Module[{v = %s}, FreeQ[Cases[HoldComplete[v], s_Symbol :> Context[s], {0, Infinity}, Heads -> True],"
-             " \"Trager`Private`\" | \"Unnest`Private`\" | \"KummerRadicals`Private`\"]]", e);
-    tr_eq(buf, "True", file, line);
+
+/* M9 (Trager over parameters, ch. 14 sessions): the public views name their
+ * fresh symbols without session counters, the kappa of the unnesting is no
+ * Global` symbol, GroebnerLex takes free symbols as parameters, and the
+ * diagnostics have public twins. */
+static void test_stable_names_and_twins(void) {
+    /* ComponentResidues: Z and t, not Z8 and t9 */
+    TR_TRUE("With[{c = Trager`WithParameters[{apar}, Trager`ComponentResidues[x^2 - 1, (x^2 + 1) (x^4 + apar), 2, x^4 + apar, x]]},"
+            " c[\"Z\"] === Trager`Z && c[\"t\"] === Trager`t && c[\"R\"] === (1 + apar)^(-1) + Trager`Z^2]");
+    TR_TRUE("Trager`WithParameters[{a}, Trager`ComponentResidues[x^2 - 1, (x^2 + 1) (x^4 + a), 2, x^4 + a, x]] ==="
+            " Trager`WithParameters[{a}, Trager`ComponentResidues[x^2 - 1, (x^2 + 1) (x^4 + a), 2, x^4 + a, x]]");
+    /* a counter-named symbol of the INPUT keeps its name */
+    TR_TRUE("With[{c = Trager`WithParameters[{apar1}, Trager`ComponentResidues[x^2 - 1, (x^2 + 1) (x^4 + apar1), 2, x^4 + apar1, x]]},"
+            " !FreeQ[c[\"R\"], apar1]]");
+    /* UnnestRadicals: kappa in Trager`, the same name every call */
+    TR_TRUE("With[{un = Trager`UnnestRadicals[Sqrt[1 - apar xx^2 + xx Sqrt[apar xx^2 - 1]], xx, uu]},"
+            " !FreeQ[un[[1]], Trager`kappa] && FreeQ[un, s_Symbol /; Context[s] === \"Global`\" && StringStartsQ[SymbolName[s], \"kappa\"]]]");
+    TR_NO_PRIVATE("Trager`UnnestRadicals[Sqrt[1 - apar xx^2 + xx Sqrt[apar xx^2 - 1]], xx, uu]");
+    /* GroebnerLex: b a parameter (field Q(b)), coefficients in lowest terms */
+    TR_TRUE("Trager`GroebnerLex[{(1 + bpar^2) zz^2 - 1, yy^2 - xx^2 - 1}, {xx, yy, zz}] === {1 + xx^2 - yy^2, -(1 + bpar^2)^(-1) + zz^2}");
+    TR_TRUE("Trager`GroebnerLex[{(1 + bpar^2) zz^2 - 1, yy^2 - xx^2 - 1}, {xx, yy, zz}] ==="
+            " Trager`WithParameters[{bpar}, Trager`GroebnerLex[{(1 + bpar^2) zz^2 - 1, yy^2 - xx^2 - 1}, {xx, yy, zz}]]");
+    TR_TRUE("Trager`GroebnerLex[{xx^2 - 2, yy - xx}, {yy, xx}] === {-2 + xx^2, -xx + yy}");
+    TR_TRUE("StringContainsQ[MessageName[Trager`GroebnerLex, \"usage\"], \"Trager`Private`groebnerLex\"]");
+    /* the kappa image of TragerParamRadicals */
+    TR_TRUE("Trager`ParamRadicalsImage[1/((xx - Sqrt[apar]) Sqrt[xx^2 + 1]), xx] ==="
+            " <|\"Rules\" -> {apar -> Trager`kappa^2}, \"Back\" -> {Trager`kappa -> Sqrt[apar]}, \"Integrand\" -> 1/((xx - Trager`kappa) Sqrt[xx^2 + 1])|>");
+    TR_TRUE("Trager`ParamRadicalsImage[1/Sqrt[xx^3 + 1], xx] === None");
+    /* the log routes of the last integration */
+    TR_TRUE("Trager`TragerIntegrate[1/Sqrt[x^2 + 1], x]; ListQ[Trager`LogRoutes[]]");
+    TR_TRUE("Trager`TragerIntegrate[Together[D[Log[1 + Sqrt[x + Sqrt[x^3 + 1]]], x]], x]; Trager`LogRoutes[] === {\"GeneralQBasis\"}");
+    TR_TRUE("Trager`TragerIntegrate[1/Sqrt[x^3 + 1], x]; Trager`LogRoutes[] === {}");
+    /* the parameter-point log: None by default, a record of every candidate */
+    TR_TRUE("Trager`$ParamPointLog === None");
+    TR_TRUE("Trager`$ParamPointLog = {}; Trager`TragerIntegrate[1/((x - bpar) (x^5 + 1)^(1/4)), x];"
+            " MatchQ[Trager`$ParamPointLog, {{\"trace certificate (paramTraceCertificate)\", {bpar -> _Rational | _Integer}, _String} ..}]");
+    TR_TRUE("Trager`$ParamPointLog = None; True");
+    TR_TRUE("StringQ[MessageName[Trager`$ParamPointLog, \"usage\"]] && StringQ[MessageName[Trager`LogRoutes, \"usage\"]] &&"
+            " StringContainsQ[MessageName[Trager`ParamRadicalsImage, \"usage\"], \"Trager`Private`paramRadicalsImage\"]");
 }
-#define TR_NO_PRIVATE(e) tr_no_private((e), __FILE__, __LINE__)
 
 static void test_public_values(void) {
     /* D4: a curve with undeclared constants -- the failure object, no Throw */
@@ -191,6 +241,7 @@ int main(void) {
     test_public_failures();
     test_public_values();
     test_twins_and_usages();
+    test_stable_names_and_twins();
     printf("trager_public_scoping: %d assertions passed\n", tr_assertions);
     return 0;
 }

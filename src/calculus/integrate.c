@@ -2257,6 +2257,17 @@ static Expr* builtin_integrate_pinned_q(Expr* res) {
     return expr_new_symbol(g_integrate_pinned ? SYM_True : SYM_False);
 }
 
+/* Integrate`InsideQ[]: True while any Integrate frame (indefinite or definite)
+ * is active.  A method package's own entry point called outside every
+ * Integrate (Trager`TragerIntegrate typed at the prompt) is a pinned request
+ * of that method, as a qualified method symbol is (integrate_pin_toplevel);
+ * the package reads this to tell it from the same entry called by the
+ * cascade. */
+static Expr* builtin_integrate_inside_q(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 0) return NULL;
+    return expr_new_symbol(g_integrate_depth > 0 || g_integrate_definite_depth > 0 ? SYM_True : SYM_False);
+}
+
 /* Method -> {"Trager" | "TragerKauers", "AlgebraicPart" -> "Trager" | "BronsteinLazy"}:
  * the value parsed from the last Method option (NULL: not given), and the value
  * active for the explicit Trager stage now running.  integrate_trager_common
@@ -7644,6 +7655,13 @@ void integrate_init(void) {
         "Integrate`Trager[f, x] runs outside any Integrate), False under Automatic. A "
         "method package reads it to keep a pinned call inside its own algorithm: it "
         "then never hands a sub-problem to the Automatic cascade.");
+    symtab_add_builtin("Integrate`InsideQ", builtin_integrate_inside_q);
+    symtab_get_def("Integrate`InsideQ")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Integrate`InsideQ",
+        "Integrate`InsideQ[] is True while an Integrate call (indefinite or definite) is "
+        "being evaluated, False outside every one. A method package reads it to treat its "
+        "own entry point called outside Integrate (Trager`TragerIntegrate at the prompt) "
+        "as a pinned request of the method.");
     /* The Trager / TragerKauers method symbols (lazy-load
      * src/internal/trager/Trager.m). */
     symtab_add_builtin("Integrate`Trager", builtin_integrate_trager);

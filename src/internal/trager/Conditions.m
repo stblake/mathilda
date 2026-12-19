@@ -11,7 +11,7 @@
 (* a = 0).  GenericConditions[f, F, x] lists polynomials c_1(p), ..., c_m(p)  *)
 (* with this property: at every s with all c_i(s) != 0, F(x, s) is an         *)
 (* antiderivative of f(x, s) (Theorem C, docs/notes/TRAGER_PARAMETERS.md,     *)
-(* section 10).                                                               *)
+(* section 13.3).                                                             *)
 (*                                                                            *)
 (* The ATOMS of an expression are the subexpressions at which a value can be  *)
 (* singular or branched: the base of a negative or fractional power and the   *)
@@ -23,13 +23,20 @@
 (*     coefficients in x and the names).  At a point off its zeros N(x, s)   *)
 (*     and D(x, s) are nonzero reduced polynomials, hence nonzero functions  *)
 (*     on the curve (y^q - b irreducible, below);                            *)
-(*   - a flat radicand b(x, p): the leading and trailing coefficients and the *)
-(*     discriminant in x of its numerator and denominator, and the           *)
-(*     resultants of distinct radicands and of the radical-free denominator  *)
-(*     of f with each radicand.  Off their zeros every radicand keeps its     *)
-(*     degree and distinct roots, apart from the others' and the poles':      *)
-(*     y^q - b stays irreducible (b squarefree, non-constant) and the radicals *)
-(*     stay multiplicatively independent (coprime squarefree radicands);     *)
+(*   - the flat radicands b(x, p): the leading and trailing coefficients in *)
+(*     x of their numerators and denominators and of the radical-free        *)
+(*     denominator of f; and, on a GCD-FREE BASE beta_1, ..., beta_k of all  *)
+(*     these polynomials (squarefree, primitive in x, pairwise coprime over  *)
+(*     Q(p), every one of them c(p) Prod beta_j^e_j), the leading            *)
+(*     coefficient and the discriminant in x of every beta_j and the         *)
+(*     resultant of every pair.  Off their zeros the beta_j keep their       *)
+(*     degrees, stay squarefree and pairwise coprime, so every radicand keeps *)
+(*     its squarefree profile (its exponents e_j): y^q - b stays irreducible  *)
+(*     and the radicals multiplicatively independent (Kummer: both are read   *)
+(*     off the exponent vectors modulo q).  A radicand that is not            *)
+(*     squarefree ((x - a)^2 (x - b), discriminant identically 0) and a       *)
+(*     collision between denominators (Sqrt[x/(x - a)] beside                 *)
+(*     Sqrt[x/(x - b)], a = b) are both seen there;                          *)
 (*   - a RootSum[q, Function[g]]: the leading coefficient and the             *)
 (*     discriminant in Z of q (its roots stay simple and finite), and for     *)
 (*     every atom h(Z, x) of g the resultant in Z of q with the leading       *)
@@ -86,8 +93,34 @@ condFactors[polys_List, ps_List] := Module[{ps2, fs},
       If[First[CoefficientRules[pp, ps]][[2]] < 0, -pp, pp]]] /@ fs;
   DeleteDuplicates[fs]];
 
+condPrimitiveX::usage = "condPrimitiveX[p, x] is the primitive part in x of the polynomial p (p divided by the gcd of its coefficients in x, those being polynomials in the other variables), normalised to a positive leading numerical coefficient; 1 when p is free of x.";
+condPrimitiveX[p_, x_Symbol] := Module[{q = Expand[p], c},
+  If[FreeQ[q, x], Return[1, Module]];
+  c = PolynomialGCD @@ CoefficientList[q, x];
+  q = Expand[Cancel[q/c]];
+  If[First[CoefficientRules[q]][[2]] < 0, Expand[-q], q]];
+
+condGcdFreeBase::usage = "condGcdFreeBase[polys, x] is a gcd-free base of the polynomials polys in x (and the parameters): a list of polynomials beta_j, each squarefree in x, primitive in x and of positive degree, pairwise coprime, such that every element of polys is a factor free of x times a product of powers of the beta_j. The factors of the squarefree decompositions first, then a pair with a common factor g is replaced by its two cofactors and g until no pair has one (each step lowers the total degree).";
+condGcdFreeBase[polys_List, x_Symbol] := Module[{L, i, j, g, found},
+  (* the squarefree DECOMPOSITION, not the squarefree part: x^2 (x - 1)^3
+     must give x and x - 1 apart, or the base loses the multiplicities *)
+  L = DeleteDuplicates[DeleteCases[condPrimitiveX[#, x] & /@
+    Flatten[Function[p, First /@ Select[FactorSquareFreeList[p], !FreeQ[#[[1]], x] &]] /@
+      Select[Expand /@ polys, !FreeQ[#, x] &]], 1]];
+  found = True;
+  While[found,
+    found = False;
+    Do[
+      g = PolynomialGCD[L[[i]], L[[j]]];
+      If[!FreeQ[g, x],
+        L = DeleteDuplicates[DeleteCases[condPrimitiveX[#, x] & /@
+              Join[Delete[L, {{i}, {j}}], {Cancel[L[[i]]/g], Cancel[L[[j]]/g], g}], 1]];
+        found = True; Break[]],
+      {i, Length[L]}, {j, i + 1, Length[L]}]];
+  L];
+
 (* GenericConditions::usage is set in Trager.m (a public symbol of Trager`) *)
-GenericConditions[f_, F_, x_Symbol] := Module[{ps, all, rads, consts, rad, polys = {}, nd, num, den, z, qn},
+GenericConditions[f_, F_, x_Symbol] := Module[{ps, all, rads, consts, rad, polys = {}, nd, den, pxs, base, z, qn},
   ps = tragerParamsOf[{f, F}, x];
   If[ps === {}, Return[{}, Module]];
   all = DeleteDuplicates[Cases[{f, F}, Power[b_, _Rational] :> b, {0, Infinity}]];
@@ -105,21 +138,20 @@ GenericConditions[f_, F_, x_Symbol] := Module[{ps, all, rads, consts, rad, polys
     polys = Join[polys, If[FreeQ[h, x] && FreeQ[nd[[1 ;; 2]], Alternatives @@ (First /@ Values[rad])],
       nd[[1 ;; 2]], condContent[#, ps] & /@ nd[[1 ;; 2]]]],
     {h, DeleteDuplicates[Join[condAtoms[F], condAtoms[f]]]}];
-  (* radicands: degree and distinct roots *)
-  Do[With[{t = Together[r]},
-      Do[If[!FreeQ[p, x],
-          polys = Join[polys, {Coefficient[p, x, Exponent[p, x]], Coefficient[p, x, 0]}];
-          If[Exponent[p, x] >= 2, AppendTo[polys, Discriminant[p, x]]]],
-        {p, {Numerator[t], Denominator[t]}}]],
-    {r, rads}];
-  num = Numerator[Together[#]] & /@ rads;
+  (* radicands and the radical-free denominator of f: degrees, and the
+     squarefree profile of all of them together, read on a gcd-free base
+     (condGcdFreeBase) -- a discriminant of a radicand that is not squarefree
+     is identically 0, and a resultant of numerators alone misses two
+     radicands that share a factor of their denominators *)
   den = Denominator[Together[f /. Power[_, _Rational] -> 1]];
-  If[!FreeQ[den, x],
-    AppendTo[polys, Coefficient[den, x, Exponent[den, x]]];
-    If[Exponent[den, x] >= 2, AppendTo[polys, Discriminant[den, x]]];
-    Do[If[!FreeQ[n, x], AppendTo[polys, Resultant[den, n, x]]], {n, num}]];
-  Do[If[!FreeQ[num[[i]], x] && !FreeQ[num[[j]], x], AppendTo[polys, Resultant[num[[i]], num[[j]], x]]],
-    {i, Length[num]}, {j, i + 1, Length[num]}];
+  pxs = Select[Join[Flatten[{Numerator[#], Denominator[#]} & /@ (Together /@ rads)], {den}], !FreeQ[#, x] &];
+  Do[polys = Join[polys, {Coefficient[p, x, Exponent[p, x]], Coefficient[p, x, 0]}], {p, pxs}];
+  base = condGcdFreeBase[pxs, x];
+  Do[
+    AppendTo[polys, Coefficient[base[[i]], x, Exponent[base[[i]], x]]];
+    If[Exponent[base[[i]], x] >= 2, AppendTo[polys, Discriminant[base[[i]], x]]];
+    Do[AppendTo[polys, Resultant[base[[i]], base[[j]], x]], {j, i + 1, Length[base]}],
+    {i, Length[base]}];
   (* RootSums: simple finite roots, and no root kills an atom of the summand *)
   Do[
     z = Unique["cz"];

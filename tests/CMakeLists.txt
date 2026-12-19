@@ -7335,6 +7335,7 @@ add_test(NAME trager_param_round6_tests COMMAND trager_param_round6_tests consta
 add_test(NAME trager_param_round6_constants2_tests COMMAND trager_param_round6_tests constants2)
 add_test(NAME trager_param_round6_locus_tests COMMAND trager_param_round6_tests locus)
 add_test(NAME trager_param_round6_speed_tests COMMAND trager_param_round6_tests speed)
+add_test(NAME trager_param_round6_m9_tests COMMAND trager_param_round6_tests m9)
 
 # docs/notes/TRAGER_ADVERSARIAL_R3.md: one ctest per finding
 add_executable(trager_adversarial_r3_tests test_trager_adversarial_r3.c $<TARGET_OBJECTS:mathilda_common>)

@@ -119,6 +119,31 @@ static void test_speed(void) {
     fprintf(stderr, "  %-34s %6.2f s\n", #fn, (double)(clock() - c0) / CLOCKS_PER_SEC); } while (0)
 
 /* four groups, one ctest each (the alarm of test_utils.h is per process) */
+/* M9: the direct TragerIntegrate entry outside Integrate gets the general
+ * engine (as Integrate`Trager at the prompt does: R4-C05), and a decline
+ * reason says why the engine gave no answer only when that is true; the
+ * certificate on a general curve with constants names Theorem GC'. */
+static void test_m9(void) {
+    TR_TRUE("Integrate`InsideQ[] === False");
+    TR_TRUE("Trager`TragerIntegrate[1/((x - 2) Sqrt[2 + Sqrt[x^3 + 1]]), x] === Integrate`Trager[1/((x - 2) Sqrt[2 + Sqrt[x^3 + 1]]), x] &&"
+            " First[Trager`TragerIntegrate[1/((x - 2) Sqrt[2 + Sqrt[x^3 + 1]]), x]] === \"not elementary\"");
+    TR_TRUE("MatchQ[Trager`TragerIntegrate[1/((x - b) Sqrt[a + Sqrt[x^3 + 1]]), x, \"Trager\"], {\"not elementary\", _String}]");
+    /* the engine off: the reason says so, and how to turn it on */
+    TR_TRUE("MatchQ[Block[{Trager`$GeneralCurves = False}, Trager`TragerIntegrate[1/((x - 2) Sqrt[2 + Sqrt[x^3 + 1]]), x]],"
+            " {\"implementation incomplete\", s_String /; StringContainsQ[s, \"nested radicals\"] &&"
+            "   StringContainsQ[s, \"general-curve engine is off\"] && !StringContainsQ[s, \"does not take symbolic parameters\"]}]");
+    TR_TRUE("MatchQ[Block[{Trager`$GeneralCurves = False}, Trager`TragerIntegrate[1/((x - b) Sqrt[a + Sqrt[x^3 + 1]]), x]],"
+            " {\"implementation incomplete\", s_String /; StringContainsQ[s, \"over Q(parameters)\"] &&"
+            "   StringContainsQ[s, \"general-curve engine is off\"] && !StringContainsQ[s, \"does not take symbolic parameters\"]}]");
+    TR_TRUE("MatchQ[Block[{Trager`$GeneralCurves = False}, Trager`TragerIntegrate[1/(x (x^3 + a)^(1/3) Sqrt[x + 1]), x]],"
+            " {\"implementation incomplete\", s_String /; StringContainsQ[s, \"radical compositum\"] &&"
+            "   StringContainsQ[s, \"general-curve engine is off\"]}]");
+    /* Theorem GC' on the general curve, GC on the radical one */
+    TR_TRUE("MatchQ[Trager`TragerIntegrate[1/((x - b) Sqrt[Sqrt[2] + Sqrt[x^3 + 1]]), x],"
+            " {\"not elementary\", s_String /; StringContainsQ[s, \"(Theorem GC')\"]}]");
+    TR_TRUE("MatchQ[Integrate`Trager[1/((x - b) Sqrt[x^3 + Sqrt[2]]), x], {\"not elementary\", s_String /; StringContainsQ[s, \"(Theorem GC)\"]}]");
+}
+
 int main(int argc, char** argv) {
     const char* g = argc > 1 ? argv[1] : "all";
     int all = strcmp(g, "all") == 0;
@@ -128,6 +153,7 @@ int main(int argc, char** argv) {
     if (all || strcmp(g, "constants2") == 0) T6_TIMED(test_constants2);
     if (all || strcmp(g, "locus") == 0) T6_TIMED(test_locus);
     if (all || strcmp(g, "speed") == 0) T6_TIMED(test_speed);
+    if (all || strcmp(g, "m9") == 0) T6_TIMED(test_m9);
     printf("trager_param_round6 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;
 }

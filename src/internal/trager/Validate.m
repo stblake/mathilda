@@ -42,14 +42,15 @@ detectRadical[f_, x_Symbol] := Module[{pows, bases, b0, exps, n},
   (* a radical of a CONSTANT inside a radicand (Sqrt[x + Sqrt[2]]) is a
      number-field constant, not nesting *)
   If[!FreeQ[First /@ pows, Power[b_, _Rational] /; !FreeQ[b, x]],
-    (* with parameters, name the limitation: Unnest found no exact change of
-       variable over Q(params) (the Euler step needs a square root of the
-       inner conic's leading coefficient -- one parameter of odd multiplicity
-       is taken as kappa^2, two are not -- or a rational point), and the
-       general-curve engine does not take symbolic parameters *)
-    If[tragerParams =!= {},
-      throwIncomplete["nested radicals over Q(parameters): no exact unnesting over Q(params), and the general-curve engine does not take symbolic parameters"],
-      throwIncomplete["nested radicals"]]];
+    (* name the limitation: Unnest found no exact change of variable (over
+       Q(params) the Euler step needs a square root of the inner conic's
+       leading coefficient -- one parameter of odd multiplicity is taken as
+       kappa^2, two are not -- or a rational point), and the general-curve
+       engine was off or declined (generalCurvesWhy) *)
+    With[{why = generalCurvesWhy[]},
+      throwIncomplete["nested radicals" <>
+        If[tragerParams =!= {}, " over Q(parameters): no exact unnesting over Q(params)", ""] <>
+        If[why === "", "", If[tragerParams =!= {}, ", and ", ": "] <> why]]]];
   (* Normalise each base; a base that is the reciprocal of another base is    *)
   (* the same radicand with the exponent negated.                             *)
   bases = Together[First[#]] & /@ pows;
@@ -61,9 +62,9 @@ detectRadical[f_, x_Symbol] := Module[{pows, bases, b0, exps, n},
       (* 1/b beside b is NOT b^-1 under the principal branch (Sqrt[1/x]
          = -1/Sqrt[x] for x < 0; R4-B01): a second radicand, which
          radicalBasisReduce takes with a locally constant unit *)
-      True, throwIncomplete[If[tragerParams =!= {},
-                "more than one radicand (a radical compositum) over Q(parameters): the general-curve engine does not take symbolic parameters",
-                "more than one radicand (a radical compositum)"],
+      True, throwIncomplete["more than one radicand (a radical compositum)" <>
+                If[tragerParams =!= {}, " over Q(parameters)", ""] <>
+                With[{why = generalCurvesWhy[]}, If[why === "", "", ": " <> why]],
               <|"Radicands" -> DeleteDuplicates[bases]|>]] &,
     {bases, Last /@ pows}];
   n = LCM @@ (Denominator /@ exps);

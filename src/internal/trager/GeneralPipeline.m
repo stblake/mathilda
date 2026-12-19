@@ -240,6 +240,11 @@ generalParamTraceCertificate[B_Association, r_List, Dn_, R_, Z_Symbol] := Module
     If[res =!= $Aborted && res =!= "expired", Return[res, Module]]];
   generalParamTraceCertificateRun[B, r, Dn, R, Z, Infinity, None]];
 
+generalPointWhy::usage = "generalPointWhy is the reason the last candidate point of the parameters was not good for a specialisation search of the general engine (generalParamTraceCertificateRun, generalParamPointCtx), for Trager`$ParamPointLog.";
+generalPointWhy = None;
+gpNone::usage = "gpNone[why] records why in generalPointWhy and is None (a point that is not good).";
+gpNone[why_String] := (generalPointWhy = why; None);
+
 generalParamTraceCertificateRun::usage = "generalParamTraceCertificateRun[B, r, Dn, R, Z, kmax, budget] is generalParamTraceCertificate over at most kmax good points, the certificate at each under the CPU budget (None: unbounded, the first good point decides): throws the certificate, Null for no verdict, \"expired\" when every budget ran out.";
 generalParamTraceCertificateRun[B_Association, r_List, Dn_, R_, Z_Symbol, kmax_, budget_] := Module[
   {z = B["x"], Yv = B["y"], Yexpr, degsR, try = 0, s, g0, B0, rExpr, r0, Dn0, G0, nrm0, R0, Rs, res, goods = 0},
@@ -253,26 +258,30 @@ generalParamTraceCertificateRun[B_Association, r_List, Dn_, R_, Z_Symbol, kmax_,
       rExpr = paramSpecializeValue[Yexpr, s];
       Rs = paramSpecializeValue[R, s];
       Dn0 = paramSpecializeValue[Dn, s];
-      If[MemberQ[{g0, rExpr, Rs, Dn0}, $Failed], Throw[None, "gpt"]];
-      If[Exponent[Dn0, z] =!= Exponent[Dn, z] || Exponent[PolynomialGCD[Dn0, D[Dn0, z]], z] > 0, Throw[None, "gpt"]];
+      If[MemberQ[{g0, rExpr, Rs, Dn0}, $Failed], Throw[gpNone["a value has a pole at the point"], "gpt"]];
+      If[Exponent[Dn0, z] =!= Exponent[Dn, z] || Exponent[PolynomialGCD[Dn0, D[Dn0, z]], z] > 0, Throw[gpNone["(G2) the denominator Dn changes degree or is not squarefree"], "gpt"]];
       B0 = generalCurve[Expand[Numerator[Together[g0]]], Yv, z, B["kinf"], fieldQ[]];
       (* (G1) *)
-      If[B0["genus"] =!= B["genus"] || B0["dimL1"] =!= 1, Throw[None, "gpt"]];
+      If[B0["genus"] =!= B["genus"] || B0["dimL1"] =!= 1, Throw[gpNone["(G1) the genus or the constant field changes"], "gpt"]];
       r0 = elementFromExpr[fieldQ[], B0, rExpr, Yv];
       Dn0 = commonDenominator[r0, z];
-      If[Exponent[Dn0, z] =!= Exponent[Dn, z], Throw[None, "gpt"]];
+      If[Exponent[Dn0, z] =!= Exponent[Dn, z], Throw[gpNone["(G2) the remainder's denominator changes degree"], "gpt"]];
       G0 = Expand[Together[# Dn0]] & /@ r0;
       nrm0 = generalResidueNorm[fieldQ[], B0, G0, Dn0, Z];
       R0 = residueFromNorm[B0, nrm0, Dn0, Z];
       (* (G3) *)
       If[R0 === 1 || Expand[R0 - tragerMonic[Together[Rs], Z]] =!= 0 ||
          Sort[Exponent[#, Z] & /@ (First /@ Select[FactorList[R0], !FreeQ[#[[1]], Z] &])] =!= degsR,
-        Throw[None, "gpt"]];
+        Throw[gpNone["(G3) the residue polynomial changes"], "gpt"]];
       goods++;
       If[budget === None,
         generalTraceCertificateAt0[B0, r0, Dn0, G0, nrm0, R0, Z]; "noverdict",
         If[Quiet[Internal`CPUTimeConstrained[generalTraceCertificateAt0[B0, r0, Dn0, G0, nrm0, R0, Z]; True, budget, $Aborted]] === $Aborted,
           "expired", "noverdict"]]], "gpt"]];
+    paramPointNote["trace certificate (generalParamTraceCertificate)", s,
+      Which[res === None, generalPointWhy, tragerFailQ[res] && res[[1]] === "NonElementary", "good: certificate",
+        res === "noverdict", "good: no verdict", res === "expired", "good: past its budget",
+        tragerFailQ[res], "unusable: " <> res[[2]], True, "unusable"]];
     Which[
       tragerFailQ[res] && res[[1]] === "NonElementary",
         throwNonElementary["at the good specialisation " <> ToString[s, InputForm] <> " of the parameters: " <> res[[2]], res[[3]]],
@@ -900,16 +909,20 @@ generalParamBasisTorsion[ctx_Association, c_List, K_Association, BK_Association,
   degsR = Sort[Exponent[#, Z] & /@ (First /@ Select[tragerFactorList[R], !FreeQ[#[[1]], Z] &])];
   generalParamLifted = False;
   While[try < tragerOption["SpecializationTries"],
+    generalPointWhy = "unusable: a failure on the specialised data";
     try++;
     s = paramSpecializationPoint[tragerParams, 71 try + 29];
     res = catchTrager[Catch[Block[{tragerParams = {}, generalBaseMemo = <||>},
       Module[{ctx0 = generalParamPointCtx[ctx, K, s, degsR, Yexpr], mds0, n0},
         If[ctx0 === None, Throw[None, "gpt4"]];
         mds0 = catchTrager[generalGoodPrimes[ctx0, 2]];
-        If[tragerFailQ[mds0], Throw[None, "gpt4"]];
+        If[tragerFailQ[mds0], generalPointWhy = "no good primes at the point"; Throw[None, "gpt4"]];
         n0 = generalTorsionOrder[ctx0, mds0, c];
         generalTorsionScreen[ctx0, mds0, c, n0];
         n0]], "gpt4"]];
+    paramPointNote["torsion order (generalParamBasisTorsion)", s,
+      Which[IntegerQ[res], "good: order " <> ToString[res], tragerFailQ[res] && res[[1]] === "NonElementary", "good: certificate",
+        True, generalPointWhy]];
     Which[
       tragerFailQ[res] && res[[1]] === "NonElementary",
         throwNonElementary["at the good specialisation " <> ToString[s, InputForm] <> " of the parameters: " <> res[[2]], res[[3]]],
@@ -938,28 +951,28 @@ generalParamPointCtx[ctx_Association, K_Association, s_List, degsR_List, Yexpr_]
   rExpr = paramSpecializeValue[Yexpr, s];
   Rs = paramSpecializeValue[R, s];
   Dns = paramSpecializeValue[Dn, s];
-  If[MemberQ[{g0, rExpr, Rs, Dns}, $Failed], Throw[None, "gppc"]];
+  If[MemberQ[{g0, rExpr, Rs, Dns}, $Failed], Throw[gpNone["a value has a pole at the point"], "gppc"]];
   (* (G2) *)
-  If[Exponent[Dns, z] =!= Exponent[Dn, z] || Exponent[PolynomialGCD[Dns, D[Dns, z]], z] > 0, Throw[None, "gppc"]];
+  If[Exponent[Dns, z] =!= Exponent[Dn, z] || Exponent[PolynomialGCD[Dns, D[Dns, z]], z] > 0, Throw[gpNone["(G2) the denominator Dn changes degree or is not squarefree"], "gppc"]];
   (* the residue field and the residues: K's minimal polynomial stays
      irreducible of its degree, the residues stay distinct and nonzero *)
   K0 = paramSpecializedField[K, s];
-  If[K0 === $Failed, Throw[None, "gppc"]];
-  roots0 = Module[{v = paramSpecializeValue[#, s]}, If[v === $Failed, Throw[None, "gppc"], kc[K0, v]]] & /@ ctx["roots"];
-  If[MemberQ[roots0, 0] || !DuplicateFreeQ[roots0], Throw[None, "gppc"]];
+  If[K0 === $Failed, Throw[gpNone["the residue field changes"], "gppc"]];
+  roots0 = Module[{v = paramSpecializeValue[#, s]}, If[v === $Failed, Throw[gpNone["a residue has a pole at the point"], "gppc"], kc[K0, v]]] & /@ ctx["roots"];
+  If[MemberQ[roots0, 0] || !DuplicateFreeQ[roots0], Throw[gpNone["two residues meet or one vanishes"], "gppc"]];
   B0 = generalCurve[Expand[Numerator[Together[g0]]], Yv, z, B["kinf"], fieldQ[]];
   (* (G1) *)
-  If[B0["genus"] =!= B["genus"] || B0["dimL1"] =!= 1, Throw[None, "gppc"]];
+  If[B0["genus"] =!= B["genus"] || B0["dimL1"] =!= 1, Throw[gpNone["(G1) the genus or the constant field changes"], "gppc"]];
   r0 = elementFromExpr[fieldQ[], B0, rExpr, Yv];
   Dn0 = commonDenominator[r0, z];
-  If[Exponent[Dn0, z] =!= Exponent[Dn, z], Throw[None, "gppc"]];
+  If[Exponent[Dn0, z] =!= Exponent[Dn, z], Throw[gpNone["(G2) the remainder's denominator changes degree"], "gppc"]];
   G0 = Expand[Together[# Dn0]] & /@ r0;
   nrm0 = generalResidueNorm[fieldQ[], B0, G0, Dn0, Z];
   R0 = residueFromNorm[B0, nrm0, Dn0, Z];
   (* (G3) *)
   If[R0 === 1 || Expand[R0 - tragerMonic[Together[Rs], Z]] =!= 0 ||
      Sort[Exponent[#, Z] & /@ (First /@ Select[FactorList[R0], !FreeQ[#[[1]], Z] &])] =!= degsR,
-    Throw[None, "gppc"]];
+    Throw[gpNone["(G3) the residue polynomial changes"], "gppc"]];
   (* the reductions modulo primes also require each residue divisor to
      keep its generic degree (ctx["degs"], generalModPData) *)
   <|"B" -> B0, "r" -> r0, "Dn" -> Dn0, "K" -> K0, "roots" -> roots0, "R" -> R0, "Z" -> Z,
@@ -1131,6 +1144,9 @@ integrateGeneralCurve[f_, Fxy0_, y_Symbol, x_Symbol, method_String] := Module[
      certificates, which prove nothing at s = theta *)
   If[K0 === None && generalConstPointActiveQ[B], generalConstPointCertificate[B, v, r]];
   logs = {};
+  (* the record's variables back to the integrand's, for the good-prime
+     record (goodPrimePublicRecord) *)
+  Block[{generalRecordBack = {z -> 1/(x - a), Yv -> (x - a)^(-k) lc y}},
   If[!afZeroQ[baseField[], r], logs = If[method === "Kauers",
     (* the heuristic runs within tragerOption["KauersBudget"] CPU seconds and
        Trager's construction takes the component when it declines or runs out
@@ -1156,7 +1172,7 @@ integrateGeneralCurve[f_, Fxy0_, y_Symbol, x_Symbol, method_String] := Module[
             generalLogPart[B, r, Y],
           True, Throw[kl, "TragerFail"]]],
       generalKauersLogPart[B, r, Y, <|"F" -> Expand[Fxy0], "x" -> x, "y" -> y, "a" -> a, "k" -> k, "lc" -> lc|>]],
-    generalLogPart[B, r, Y]]];
+    generalLogPart[B, r, Y]]]];
   tragerVerbose[1, "log part (general)", If[logs === {}, "none (the remainder is zero)", "terms" -> logs]];
   (* back: Yv = z^k yh = z^k lc(x) y, z = 1/(x - a) *)
   back = {Y -> (x - a)^(-k) lc y, z -> 1/(x - a)};

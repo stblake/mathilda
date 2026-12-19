@@ -109,10 +109,24 @@ tragerPublicSymbols[e_, ctxs_List] := Select[
 tragerDefinedQ::usage = "tragerDefinedQ[h] is True when the symbol in h = HoldComplete[s] has definitions (own, down or sub values).";
 tragerDefinedQ[HoldComplete[s_Symbol]] := Length[OwnValues[s]] > 0 || Length[DownValues[s]] > 0 || Length[SubValues[s]] > 0;
 
-tragerPublicForm::usage = "tragerPublicForm[pub, priv, v] is the value v of a public alias with no symbol of the private context priv (nor tragerFail): tragerFail[c, r, info] -> Trager`TragerFailure[c, r, info], a private function with a public alias -> the alias, any other private symbol without definitions -> its twin pub <> name (registered for tragerPublicInbound; a twin name that has definitions of its own is not used). A Module variable (Temporary, with a value) inside a held part is replaced by its value. A private function without an alias stays as it is.";
-tragerPublicForm[pub_String, priv_String, v_] := Module[{hs, rules = {}},
+tragerPublicForm::usage = "tragerPublicForm[pub, priv, v] is the value v of a public alias with no symbol of the private context priv (nor tragerFail): tragerFail[c, r, info] -> Trager`TragerFailure[c, r, info], a private function with a public alias -> the alias, any other private symbol without definitions -> its twin pub <> name (registered for tragerPublicInbound; a twin name that has definitions of its own is not used), a counter name made by Unique (Z15, t9) written without its counter (tragerPublicStableName: Z, t; Z1, ... when the value holds Z already). tragerPublicForm[pub, priv, v, HoldComplete[inputs]] also renames the fresh symbols of v: Global` symbols with a counter name (Unique[\"Z\"] in the library makes Global`Z8) that are not among the inputs, so that a public value does not depend on the session. A Module variable (Temporary, with a value) inside a held part is replaced by its value. A private function without an alias stays as it is.";
+tragerPublicForm[pub_String, priv_String, v_] := tragerPublicForm[pub, priv, v, None];
+(* keep = HoldComplete[inputs]: the fresh symbols are the counter-named Global`
+   symbols of v (Unique["Z"] inside the library makes Global`Z8) that do not
+   occur in the inputs: made by the call, so their names say only how many
+   symbols the session had made *)
+tragerPublicForm[pub_String, priv_String, v_, keep_] := Module[{hs, fresh, rules = {}, used},
   hs = tragerPublicSymbols[v, DeleteDuplicates[{priv, "Trager`Private`"}]];
+  fresh = If[keep === None, {},
+    With[{inputs = tragerPublicSymbols[keep, {"Global`"}]},
+      Select[tragerPublicSymbols[v, {"Global`"}],
+        tragerCounterNameQ[SymbolName @@ #] && !tragerDefinedQ[#] && !MemberQ[inputs, #] &]]];
+  hs = Join[hs, fresh];
   If[hs === {}, Return[v, Module]];
+  (* the short names a counter-named twin must not take: every symbol of v
+     that keeps its name (tragerPublicStableName) *)
+  used = SymbolName @@@ Select[DeleteDuplicates[Cases[HoldComplete[v], s_Symbol :> HoldComplete[s], {0, Infinity}, Heads -> True]],
+    !(MemberQ[hs, #] && !tragerDefinedQ[#] && tragerCounterNameQ[SymbolName @@ #]) &];
   Do[
     Module[{full = (Context @@ h) <> (SymbolName @@ h), tgt = None},
       Which[
@@ -122,9 +136,10 @@ tragerPublicForm[pub_String, priv_String, v_] := Module[{hs, rules = {}},
            its value, which is all it stands for *)
         Context @@ h === priv && MemberQ[Attributes @@ h, Temporary] && Length[OwnValues @@ h] === 1,
           AppendTo[rules, Replace[{h, OwnValues @@ h}, {HoldComplete[a_], {_ :> b_}} :> (HoldPattern[a] :> b)]],
-        Context @@ h =!= priv || tragerDefinedQ[h], tgt = None,
+        Context @@ h =!= priv && !MemberQ[fresh, h] || tragerDefinedQ[h], tgt = None,
         True,
-          With[{cand = StringReplace[full, StartOfString ~~ priv -> pub, 1]},
+          With[{cand = pub <> tragerPublicStableName[SymbolName @@ h, used]},
+            used = Append[used, StringDrop[cand, StringLength[pub]]];
             If[MatchQ[tragerPublicBack[cand], HoldComplete[_]] || !tragerDefinedQ[ToExpression[cand, InputForm, HoldComplete]],
               tgt = cand]]];
       If[StringQ[tgt],
@@ -133,6 +148,16 @@ tragerPublicForm[pub_String, priv_String, v_] := Module[{hs, rules = {}},
           {HoldComplete[a_], HoldComplete[b_]} :> (HoldPattern[a] :> b)]]]],
     {h, hs}];
   If[rules === {}, v, v /. rules]];
+
+tragerCounterNameQ::usage = "tragerCounterNameQ[name] is True for a symbol name made by Unique (letters followed by a counter: t9, Z15, tg26), whose number depends on the session.";
+tragerCounterNameQ[name_String] := StringMatchQ[name, RegularExpression["[A-Za-z]+[0-9]+"]];
+tragerPublicStableName::usage = "tragerPublicStableName[name, used] is the short name of the public twin of the private symbol name: name itself, except for a counter name (tragerCounterNameQ: t9, Z15) -- then its letters (t, Z), or the letters followed by 1, 2, ... when that is in the list used (the other names of the same value) -- so that a public value does not depend on how many symbols the session made before it.";
+tragerPublicStableName[name_String, used_List] := Module[{base, k = 0, c},
+  If[!tragerCounterNameQ[name], Return[name, Module]];
+  base = StringReplace[name, RegularExpression["[0-9]+$"] -> ""];
+  c = base;
+  While[MemberQ[used, c], k++; c = base <> ToString[k]];
+  c];
 
 tragerPublicInbound::usage = "tragerPublicInbound[pub, hc] is the held argument sequence hc = HoldComplete[args] of a public alias with every public twin or alias registered by tragerPublicForm (Trager`TragerFailure included) replaced by the private symbol it stands for, so that a public value passed back reaches the implementation as the implementation made it.";
 tragerPublicInbound[pub_String, hc_HoldComplete] := Module[{hs, rules},
@@ -146,7 +171,7 @@ tragerPublicBack["Trager`TragerFailure"] = HoldComplete[tragerFail];
 
 tragerPublicCall::usage = "tragerPublicCall[pub, priv, short, HoldComplete[full], hc] is the call of a public alias: the held arguments hc mapped back (tragerPublicInbound), the private function full applied to them under Catch[..., \"TragerFail\"], the value made public (tragerPublicValue, then tragerPublicForm).";
 tragerPublicCall[pub_String, priv_String, short_String, HoldComplete[full_Symbol], hc_HoldComplete] :=
-  tragerPublicForm[pub, priv, tragerPublicValue[short, Catch[Apply[full, tragerPublicInbound[pub, hc]], "TragerFail"]]];
+  tragerPublicForm[pub, priv, tragerPublicValue[short, Catch[Apply[full, tragerPublicInbound[pub, hc]], "TragerFail"]], hc];
 tragerExportLibrary::usage = "tragerExportLibrary[pub, priv] makes every function of the private context priv (a symbol with DownValues and a usage message) visible in the public context pub as an alias pub <> Name, Name the short name with its first letter capitalised: the same attributes, the call passed on, the usage of the function, Protected. The alias catches a thrown \"TragerFail\" and returns tragerPublicValue of it (Infinity for an order function's NonElementary certificate, else the tragerFail object), so no internal Throw escapes a public call. Names that exist already in pub, System` or Mathilda` are skipped. Returns the list of public names made.";
 tragerAliasUsage::usage = "tragerAliasUsage[P, short, full, u] is the usage of the public alias P of the library function short (full name full) whose usage is u: u with its leading call form short[...] written with P (as the usage of Risch`PolyDivide begins Risch`PolyDivide[a, b, t]), or P: u when u does not begin with it, followed by the implementation's name.";
 tragerAliasUsage[P_String, short_String, full_String, u_String] :=
@@ -352,8 +377,20 @@ tragerOption["ParamLinearSplit"] = True;
 (* unreleased (adversarial C15): radicals of perfect powers reduced (perfectPowerRadicals, Pipeline.m) *)
 tragerOption["PerfectPowerRadicals"] = True;
 
+paramPointNote::usage = "paramPointNote[site, sigma, reason] appends {site, sigma, reason} to Trager`$ParamPointLog when it is a list (None by default: nothing is done, no cost): site names the specialisation search, sigma the candidate point (rules for the parameters, in public form), reason \"good\" (or \"good: ...\") or why the point was rejected.";
+paramPointNote[site_String, sigma_, reason_] := If[ListQ[Trager`$ParamPointLog],
+  Trager`$ParamPointLog = Append[Trager`$ParamPointLog, {site, tragerPublicForm["Trager`", "Trager`Private`", sigma], reason}]; Null];
+
 tragerLogRoutes::usage = "tragerLogRoutes is the list of the constructions that built the logarithmic parts since it was last reset to {} (a diagnostic for tests and tools/trager_form_compare.py): \"Orbit\", \"SymmetrisedOrbit\" (one Galois orbit of residues at a time over K(gamma)), \"OrbitFailed\" (an orbit divisor not shown torsion; the former route follows), \"QBasis\" (Trager's Q-basis over the field of all residues), \"QuadraticOrbitBasis\", \"TraceIntegral\" (the trace integrals over the field of one residue, TraceIntegrals.m), \"TraceIntegralFailed\" (no answer from them; the former route follows) -- both on the radical and on the general engine --, \"GeneralQBasis\" (the general engine's Q-basis construction over the field of all residues).";
 tragerLogRoutes = {};
+tragerRoutesMark::usage = "tragerRoutesMark is the length of tragerLogRoutes when the last outermost Trager integration began (tragerRouteScope): logRoutes[] reads the routes after it.";
+tragerRoutesMark = 0;
+tragerRouteScope::usage = "tragerRouteScope[body] evaluates body as one outermost integration for logRoutes: the first (outermost) scope sets tragerRoutesMark to the current length of tragerLogRoutes; nested scopes evaluate body directly. HoldAll.";
+SetAttributes[tragerRouteScope, HoldAll];
+tragerRouteScope[body_] := If[TrueQ[tragerRoutesOpen], body,
+  Block[{tragerRoutesOpen = True}, tragerRoutesMark = Length[tragerLogRoutes]; body]];
+logRoutes::usage = "logRoutes[] is the list of the constructions that built the logarithmic parts (the strings of tragerLogRoutes: \"Orbit\", \"QBasis\", \"TraceIntegral\", \"GeneralQBasis\", \"ParamRadicals\", ...) recorded by the last outermost TragerIntegrate, TragerIntegrateCurve or Integrate[f, x, Method -> \"Trager\"] call, in the order they were taken; {} when it recorded none.";
+logRoutes[] := Drop[tragerLogRoutes, Min[tragerRoutesMark, Length[tragerLogRoutes]]];
 tragerNoteRoute::usage = "tragerNoteRoute[s] appends s to tragerLogRoutes.";
 tragerNoteRoute[s_String] := (tragerLogRoutes = Append[tragerLogRoutes, s]; tragerVerbose[1, "route", "construction" -> s]; Null);
 tragerOption["ResidueExtensionFirst"] = False;   (* measured slower: see TRAGER_PLAN.md, round 3 (r) *)

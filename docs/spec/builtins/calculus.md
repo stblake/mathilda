@@ -2693,7 +2693,10 @@ monotonically down.
   its antiderivative by Roach's indefinite method. The packages read
   ``Integrate`PinnedMethodQ[]`` (True while the innermost `Integrate` call was
   pinned); ``Integrate`PinnedCascadeCount[]`` counts the Automatic `Integrate`
-  calls a pinned method makes. Other methods still hand sub-integrals to the
+  calls a pinned method makes. ``Integrate`InsideQ[]`` is True while any
+  `Integrate` call (indefinite or definite) is being evaluated: a method's own
+  entry point called outside it (`Trager`TragerIntegrate` at the prompt) is a
+  pinned request of the method (attributes `Protected`). Other methods still hand sub-integrals to the
   Automatic cascade (DerivativeDivides' substituted integrand, the
   radical substitutions' rational integrand, Newton-Leibniz' antiderivative):
   - `"Automatic"` — default cascade above.
@@ -5410,7 +5413,11 @@ sections 9 to 15).
     zeros of its radical of a parameter, and the parameter values where a radicand, a
     denominator, a logarithm's argument or a RootSum polynomial vanishes identically or
     changes its roots.
-  - F is proven to be an antiderivative wherever no c_i vanishes (Theorem C).
+  - F is proven to be an antiderivative wherever no c_i vanishes (Theorem C). The
+    conditions on the radicands are taken on a gcd-free base of their numerators and
+    denominators (and the radical-free denominator of f), so a radicand that is not
+    squarefree (`((x - a)^2 (x - b))^(1/3)`) and radicands that share a numerator
+    (`Sqrt[x/(x - a)] + Sqrt[x/(x - b)]`) both record `a - b != 0`.
   - Answers outside the theorem are returned unconditioned: nested radicals, or two or
     more radicals of parameters. A numeric radical (`Sqrt[3]`) is not one: it has no
     special locus, so `1/((x^3 + a) (x^3 + 1)^(1/3))` is conditioned on `a != 0 && -1 + a != 0`.
@@ -5899,9 +5906,11 @@ findings and `tests/test_trager_adversarial_r4.c` (one ctest per finding) for th
 - *u = x^k.* k is read from the gcd of the exponents of x (R4-C03).
 - *Root objects of x.* An integrand rational in x and one `Root[p(x, #), k]` is integrated on the curve
   p(x, y) = 0 (`Method -> "Trager"`; R4-C06).
-- *The direct package entry.* `Trager`TragerIntegrate` takes the general-curve engine only with
-  `Trager`$GeneralCurves = True` (it is also the cascade's early Trager stage); the claim covers
-  `Integrate[f, x, Method -> "Trager"]` and `Trager`TragerIntegrateCurve` (R4-C05).
+- *The direct package entry.* `Trager`TragerIntegrate` called outside every Integrate takes the
+  general-curve engine, as `Integrate[f, x, Method -> "Trager"]` does (``Integrate`InsideQ[]``
+  tells it from the cascade's early Trager stage, which runs inside Integrate and leaves the engine
+  to stage 16a). `Trager`$GeneralCurves = False` turns it off; a decline reason then says so (R4-C05,
+  M9).
 - *Presentation.* `arcTanhPair` (`TragerKauers`) takes the ArcTanh form only when N + D and N - D
   are nonzero modulo the curve (no `ArcTanh[ComplexInfinity]`; R4-E04).
 - *Definite integrals.* King's rule's midpoint probe and Newton-Leibniz's sample and limit probes are
@@ -8830,7 +8839,22 @@ of the residue divisors by reduction modulo primes):
   `"constant"`, `"residue"`, `"B"`, `"frame"`, `"genus"`, `"split"`, `"degrees"` or
   `"range"`.
 - `Trager`$GoodPrimeRecord` is then the residue-divisor record of the last prime tried.
-  Its curve record `B` carries its own variables, `B["x"]` and `B["y"]`.
+  It lives on the shifted model x = a + 1/z: its curve record `B` has the variables
+  `B["x"] = Trager`z` and `B["y"] = Trager`Y`, and its key `"Back"` maps them to the
+  integrand's x and y. Its Unique symbols carry no session counter (`Z`, `t`).
+
+`Trager`$ParamPointLog` records the specialisation searches over Q(params) the same way:
+`None` by default; set to `{}`, every candidate point of the parameters appends
+`{site, point, reason}` (the torsion order, the trace certificates, the constant point of
+Theorems GC and GC'), the reason `"good"` or why the point was rejected. Two more public
+twins serve sessions: `Trager`LogRoutes[]` lists the log-part routes (`"Orbit"`,
+`"GeneralQBasis"`, `"TraceIntegral"`, ...) of the last outermost integration, and
+`Trager`ParamRadicalsImage[f, x]` returns the change of parameters of a radical of a
+parameter: `<|"Rules" -> {a -> kappa^2}, "Back" -> {kappa -> Sqrt[a]}, "Integrand" -> f(kappa)|>`.
+`Trager`GroebnerLex[polys, vars]` takes the symbols outside vars as parameters when none
+are declared (monic over Q(params), coefficients in lowest terms). A public value names the
+symbols its call made with Unique without their session counters, and the kappa of
+`Trager`UnnestRadicals` is `Trager`kappa`, not a `Global`` symbol.
 
 ```
 In[1]:= Trager`$GoodPrimeLog = {};

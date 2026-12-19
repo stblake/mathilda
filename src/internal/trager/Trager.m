@@ -77,7 +77,7 @@ TragerIntegrate::usage = "TragerIntegrate[f, x, method] integrates f, an algebra
 
 TragerIntegrateCurve::usage = "TragerIntegrateCurve[f, {F, y}, x, method] integrates f(x, y) dx on the plane curve F(x, y) = 0 by the general engine: F irreducible, with rational or algebraic-number coefficients (declared as the constant field); a curve over Q that is irreducible but not absolutely irreducible is integrated over its constant field K0, and a curve reducible over Q declines (integralBasis), returning the antiderivative in x and y (checked by differentiation on the curve) or a failure list. TragerIntegrateCurve[a, x, m, G, method] integrates the single component a(x) Y dx on the curve Y^m = G(x), where G is a polynomial over Q whose irreducible factors all have multiplicity < m and Y^m - G is absolutely irreducible. It returns <|\"Algebraic\" -> v, \"Logs\" -> {{c, u}, ...}|> with the integral v + Sum c Log[u] (in x and the symbol Y), or a list {\"not elementary\", reason} / {\"failed\", reason} as TragerIntegrate does. A trailing rule \"AlgebraicPart\" -> \"BronsteinLazy\" finds an algebraic integral on the general-curve engine by Bronstein's lazy Hermite reduction (RR-3562), without the integral basis; \"Trager\" (the default) builds the integral basis.";
 
-$GeneralCurves::usage = "Trager`$GeneralCurves controls the general-curve engine (Trager's algorithm on an arbitrary plane curve, src/internal/trager/GeneralPipeline.m), which runs only after the simple-radical, Kummer and Unnest routes decline: True or False force it on or off; Automatic (the default) enables it under a pinned Method -> \"Trager\" and at the Automatic cascade's nested-radical stage (inside its CPU budget $TragerCascadeBudget, never resumed).";
+$GeneralCurves::usage = "Trager`$GeneralCurves controls the general-curve engine (Trager's algorithm on an arbitrary plane curve, src/internal/trager/GeneralPipeline.m), which runs only after the simple-radical, Kummer and Unnest routes decline: True or False force it on or off; Automatic (the default) enables it under a pinned Method -> \"Trager\", for TragerIntegrate and TragerIntegrateCurve called outside every Integrate (a pinned request of the method, Integrate`InsideQ[] False), and at the Automatic cascade's nested-radical stage (inside its CPU budget $TragerCascadeBudget, never resumed); the cascade's early Trager stage leaves it to that stage.";
 $LastEngine::usage = "Trager`$LastEngine is \"Radical\" or \"General\": the engine of the last TragerIntegrate / TragerIntegrateCurve call that reached one (a diagnostic for tests).";
 If[!ValueQ[$GeneralCurves], $GeneralCurves = Automatic];
 $VerboseLevel::usage = "Trager`$VerboseLevel traces Trager's algorithm as Integrate[f, x, Method -> \"Trager\"], \"TragerKauers\" or the Automatic cascade's Trager stages run it. False or 0 (the default): no output. True or 1: each stage with its key results (route, image, canonical form, genus, shift, Hermite reduction, residue polynomial, construction of the log part, torsion orders and certificates, verification, back-substitution, presentation, answer), indented by the descent depth, with the CPU seconds of each stage; long values cut to a leaf-count summary. 2: also the intermediate objects (integral bases, ideals, the torsion search per prime, presentation attempts with leaf counts), every value in full. A failure prints its class, its reason (a NonElementary certificate) and the stage that threw it. Output by Print; the answer is the same at every level.";
@@ -107,7 +107,7 @@ WithParameters::usage = "WithParameters[{a, ...}, expr] evaluates expr with the 
 WithParameters::spec = "`1` is not a list of symbols.";
 $GoodPrimeLog::usage = "Trager`$GoodPrimeLog records the search for good primes of the general-curve engine (the torsion of the residue divisors by reduction modulo primes, Theorem S). None (the default): no record, no cost. Set it to {} and every prime the search tries appends {p, reason}: reason is \"good\" when p is a good prime, otherwise why it is not -- \"bound\" (p <= n), \"constant\" or \"residue\" (a density condition), \"B\" (a finite condition), \"frame\", \"genus\", \"split\", \"degrees\" (derived conditions) or \"range\". Trager`$GoodPrimeRecord is then the residue-divisor record of the last prime tried.";
 If[!ValueQ[$GoodPrimeLog], $GoodPrimeLog = None];
-$GoodPrimeRecord::usage = "Trager`$GoodPrimeRecord is the residue-divisor record (an Association: \"B\" the curve record with B[\"x\"], B[\"y\"] its variables, \"R\" the residue polynomial in \"Z\", \"roots\", \"degs\", \"coeffs\", ...) that the general engine's good-prime search reduced last while Trager`$GoodPrimeLog was a list; None otherwise.";
+$GoodPrimeRecord::usage = "Trager`$GoodPrimeRecord is the residue-divisor record (an Association: \"B\" the curve record with B[\"x\"], B[\"y\"] its variables, \"R\" the residue polynomial in \"Z\", \"roots\", \"degs\", \"coeffs\", ...) that the general engine's good-prime search reduced last while Trager`$GoodPrimeLog was a list; None otherwise. It is the public view of the record (goodPrimePublicRecord): the curve is the shifted model x = a + 1/z in the variables B[\"x\"] = Trager`z and B[\"y\"] = Trager`Y, the key \"Back\" maps them to the integrand's x and y, and its Unique symbols carry no session counter (Z, t).";
 If[!ValueQ[$GoodPrimeRecord], $GoodPrimeRecord = None];
 
 (* Public twins of the two reductions TragerIntegrate uses on several and on
@@ -238,6 +238,24 @@ Trager`WithParameters[ps_, expr_] := With[{a = ps},
 
 Protect[Trager`WithTragerOptions, Trager`WithConstants, Trager`WithParameters];
 
+
+(* GroebnerLex: the public twin takes the symbols of the polynomials that are
+   not among vars as parameters (the field Q(params)) when no parameters are
+   declared, so that its monic normalisation divides by units only: over
+   Q[b] a leading coefficient 1 + b^2 is no unit, and the generic alias gave
+   Z^2/(1 + b^2) + b^2 Z^2/(1 + b^2) - 1/(1 + b^2) *)
+Unprotect[Trager`GroebnerLex];
+Trager`GroebnerLex::usage = "Trager`GroebnerLex[polys, vars] is the reduced lexicographic Groebner basis of polys (vars ordered from highest) over the field Q(params), each element monic with its coefficients in lowest terms, sorted canonically so that bases can be compared with ===. The parameters are those declared by Trager`WithParameters; when none are declared, every symbol of polys outside vars (other than a numeric constant such as Pi) is one. (Implementation: Trager`Private`groebnerLex.)";
+Trager`GroebnerLex[polys_List, vars_List] := Module[{ps = Trager`Private`tragerParams},
+  If[ps === {}, ps = Select[Complement[Cases[polys, _Symbol, {0, Infinity}], vars], !NumericQ[#] &]];
+  Block[{Trager`Private`tragerParams = ps},
+    Trager`Private`tragerPublicForm["Trager`", "Trager`Private`",
+      Catch[Trager`Private`groebnerLex[polys, vars], "TragerFail"], HoldComplete[polys, vars]]]];
+Protect[Trager`GroebnerLex];
+
+(* the public twins of the parameter diagnostics: the parameter-point log *)
+Trager`$ParamPointLog::usage = "Trager`$ParamPointLog records the candidate points of the parameters that the specialisation searches over Q(params) try: the torsion order of a residue divisor (paramSpecialization, generalParamBasisTorsion), the trace certificates (paramTraceCertificate, generalParamTraceCertificate) and the constant point of Theorems GC and GC' (constPointSearch). None (the default): no record, no cost. Set it to {} and every candidate appends {site, point, reason}: site names the search, point the rules for the parameters, reason \"good\" (\"good: certificate\", \"good: no verdict\", ...) or why the point was rejected (\"(G1) the genus or the constant field changes\", \"a value has a pole at the point\", ...). (Implementation: Trager`Private`paramPointNote.)";
+If[!ValueQ[Trager`$ParamPointLog], Trager`$ParamPointLog = None];
 
 (* the whole library in the public context (Trager`Private`tragerExportLibrary, Common.m) *)
 Trager`Private`tragerExportLibrary["Trager`", "Trager`Private`"];

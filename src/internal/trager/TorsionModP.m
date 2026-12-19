@@ -561,59 +561,64 @@ paramSpecializedField[F_Association, sigma_List] := Module[{t, mu, mus, fl},
   If[Length[fl] =!= 1 || fl[[1, 2]] =!= 1, Return[$Failed]];
   fieldNF[t, mus, None]];
 
+paramGoodWhy::usage = "paramGoodWhy is the reason the last point given to paramGoodSpecialization was not good, for Trager`$ParamPointLog.";
+paramGoodWhy = None;
+pgsFail::usage = "pgsFail[why] records why in paramGoodWhy and is $Failed (paramGoodSpecialization's value at a point that is not good).";
+pgsFail[why_String] := (paramGoodWhy = why; $Failed);
+
 paramGoodSpecialization::usage = "paramGoodSpecialization[ctx, spec, sigma] is {ctx0, spec0}, the component context ctx and divisor spec at the specialisation sigma of the parameters, when sigma is good for them (see the section header), else $Failed. The specialised context is over Q or a number field and has the same genus.";
 paramGoodSpecialization[ctx_Association, spec_Association, sigma_List] := Module[
   {B = ctx["B"], x, m, G, F = ctx["F"], Fs, Gs, Ns, Es, Eps, Bps, res, ress, sres, sref, Rs, red, ctx0, spec0, al, rc0},
   x = B["x"]; m = B["m"]; G = B["G"];
-  If[KeyExistsQ[ctx, "goodQ"], Return[$Failed]];          (* a caller's own conditions: not specialisable *)
+  If[KeyExistsQ[ctx, "goodQ"], Return[pgsFail["the caller's own conditions are not specialisable"]]];          (* a caller's own conditions: not specialisable *)
   Fs = paramSpecializedField[F, sigma];
-  If[Fs === $Failed, Return[$Failed]];
+  If[Fs === $Failed, Return[pgsFail["the residue field changes"]]];
   {Gs, Ns, Es, Eps, Bps} = paramSpecializeValue[#, sigma] & /@ {G, ctx["N"], ctx["E"], ctx["Ep"], ctx["Bp"]};
-  If[MemberQ[{Gs, Ns, Es, Eps, Bps}, $Failed], Return[$Failed]];
+  If[MemberQ[{Gs, Ns, Es, Eps, Bps}, $Failed], Return[pgsFail["a value has a pole at the point"]]];
   {Gs, Bps} = Expand /@ {Gs, Bps};
   (* the curve: degree, squarefree profile, genus *)
-  If[Exponent[Gs, x] =!= Exponent[G, x] || paramSquarefreeProfile[Gs, x] =!= paramSquarefreeProfile[G, x], Return[$Failed]];
-  If[curveGenus[m, Gs, x] =!= ctx["genus"], Return[$Failed]];
+  If[Exponent[Gs, x] =!= Exponent[G, x] || paramSquarefreeProfile[Gs, x] =!= paramSquarefreeProfile[G, x], Return[pgsFail["the curve changes degree or squarefree profile"]]];
+  If[curveGenus[m, Gs, x] =!= ctx["genus"], Return[pgsFail["the genus changes"]]];
   (* the branch-free denominator and E *)
-  If[Exponent[Bps, x] =!= Exponent[ctx["Bp"], x] || Exponent[Numerator[Together[Es]], x] =!= Exponent[Numerator[Together[ctx["E"]]], x], Return[$Failed]];
+  If[Exponent[Bps, x] =!= Exponent[ctx["Bp"], x] || Exponent[Numerator[Together[Es]], x] =!= Exponent[Numerator[Together[ctx["E"]]], x], Return[pgsFail["the branch-free denominator or E changes degree"]]];
   If[Exponent[Bps, x] > 0 && (Exponent[PolynomialGCD[Bps, D[Bps, x]], x] > 0 ||
-       Exponent[PolynomialGCD[Bps, Gs], x] > 0 || Resultant[Bps, Numerator[Together[Eps]], x] === 0), Return[$Failed]];
+       Exponent[PolynomialGCD[Bps, Gs], x] > 0 || Resultant[Bps, Numerator[Together[Eps]], x] === 0), Return[pgsFail["the branch-free denominator is not squarefree or meets the curve's branch points"]]];
   (* the residues: specialised in F0, distinct and nonzero *)
   red[a_] := Module[{v = paramSpecializeValue[a, sigma]}, If[v === $Failed, $Failed, kc[Fs, v]]];
   res = ctx["residues"];
   ress = red /@ res;
-  If[MemberQ[ress, $Failed] || MemberQ[ress, 0] || !DuplicateFreeQ[ress], Return[$Failed]];
+  If[MemberQ[ress, $Failed] || MemberQ[ress, 0] || !DuplicateFreeQ[ress], Return[pgsFail["two residues meet, or one vanishes or has a pole"]]];
   sres = red /@ spec["res"];
-  If[MemberQ[sres, $Failed] || MemberQ[sres, 0] || !DuplicateFreeQ[sres], Return[$Failed]];
+  If[MemberQ[sres, $Failed] || MemberQ[sres, 0] || !DuplicateFreeQ[sres], Return[pgsFail["two residues of the divisor meet, or one vanishes or has a pole"]]];
   (* the residue polynomial (all residues of the component, every factor) *)
   If[KeyExistsQ[ctx, "R"] && ctx["R"] =!= 1,
     Rs = paramSpecializeValue[ctx["R"], sigma];
-    If[Rs === $Failed, Return[$Failed]];
+    If[Rs === $Failed, Return[pgsFail["the residue polynomial has a pole at the point"]]];
     Rs = Expand[Numerator[Together[Rs]]];
     If[Exponent[Rs, ctx["Z"]] =!= Exponent[Numerator[Together[ctx["R"]]], ctx["Z"]] ||
-       Discriminant[Rs, ctx["Z"]] === 0 || (Rs /. ctx["Z"] -> 0) === 0, Return[$Failed]]];
+       Discriminant[Rs, ctx["Z"]] === 0 || (Rs /. ctx["Z"] -> 0) === 0, Return[pgsFail["the residue polynomial changes degree, is not squarefree or has a zero root"]]]];
   (* every residue place keeps its degree *)
   Do[
     If[paramPlaceDegree[F, ctx["Bp"], ctx["N"], G, ctx["Ep"], spec["res"][[i]], m, x] =!=
-       paramPlaceDegree[Fs, Bps, Ns, Gs, Eps, sres[[i]], m, x], Return[$Failed, Module]],
+       paramPlaceDegree[Fs, Bps, Ns, Gs, Eps, sres[[i]], m, x], Return[pgsFail["a residue place changes degree"], Module]],
     {i, Length[sres]}];
   (* the frame root and the ordinary reference points stay what they are *)
   al = Lookup[ctx, "alpha", None];
   If[al =!= None,
     al = paramSpecializeValue[al, sigma];
-    If[al === $Failed || GCD[rootMultiplicity[fieldQ[], Gs, al, x], m] =!= 1, Return[$Failed]]];
+    If[al === $Failed || GCD[rootMultiplicity[fieldQ[], Gs, al, x], m] =!= 1, Return[pgsFail["the frame root changes"]]]];
   rc0 = Lookup[ctx, "refc", None];
   If[rc0 =!= None,
     rc0 = paramSpecializeValue[rc0, sigma];
     If[rc0 === $Failed || Together[Gs /. x -> rc0] === 0 || Together[Es /. x -> rc0] === 0 ||
-       Together[Bps /. x -> rc0] === 0, Return[$Failed]]];
+       Together[Bps /. x -> rc0] === 0, Return[pgsFail["the reference point changes"]]]];
   sref = spec["ref"];
   If[MatchQ[sref, {"R0", _, _}],
     With[{c0 = paramSpecializeValue[sref[[2]], sigma]},
       If[c0 === $Failed || Together[Gs /. x -> c0] === 0 || Together[Es /. x -> c0] === 0 ||
-         Together[Bps /. x -> c0] === 0, Return[$Failed, Module]];   (* a bare Return leaves only the With *)
+         Together[Bps /. x -> c0] === 0, Return[pgsFail["the reference point changes"], Module]];   (* a bare Return leaves only the With *)
       sref = {"R0", c0, sref[[3]]}]];
-  If[KeyExistsQ[spec, "facs"] || KeyExistsQ[ctx, "facs"], Return[$Failed]];   (* factor divisors: not used with parameters *)
+  If[KeyExistsQ[spec, "facs"] || KeyExistsQ[ctx, "facs"], Return[pgsFail["factor divisors are not specialised"]]];   (* factor divisors: not used with parameters *)
   ctx0 = Join[ctx, <|"B" -> curveBasis[m, Gs, x], "F" -> Fs, "residues" -> ress,
     "N" -> Ns, "E" -> Es, "Ep" -> Eps, "Bp" -> Bps|>];
   If[KeyExistsQ[ctx, "R"] && ctx["R"] =!= 1, ctx0["R"] = Rs];
@@ -627,6 +632,7 @@ paramSpecialization[ctx_Association, spec_Association] := Module[{s, r},
   Do[
     s = paramSpecializationPoint[tragerParams, try];
     r = paramGoodSpecialization[ctx, spec, s];
+    paramPointNote["torsion order (paramSpecialization)", s, If[r === $Failed, paramGoodWhy, "good"]];
     tragerVerbose[If[r === $Failed, 2, 1], "parameter specialisation (paramSpecialization)", "point" -> s,
       If[r === $Failed, "not good (the curve, residues or places change)", "good: the torsion is computed there"]];
     If[r =!= $Failed, Return[r, Module]],

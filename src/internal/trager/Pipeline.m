@@ -357,6 +357,7 @@ paramTraceCertificate[ctx_Association] := Module[
   Do[
     s = paramSpecializationPoint[tragerParams, try];
     g = paramGoodSpecialization[c, spec, s];
+    paramPointNote["trace certificate (paramTraceCertificate)", s, If[g === $Failed, paramGoodWhy, "good"]];
     If[g =!= $Failed, AppendTo[goods, {s, g}];
       If[Length[goods] >= Max[1, tragerOption["TraceSpecializationPoints"]], Break[]]],
     {try, 1, tragerOption["SpecializationTries"]}];
@@ -593,8 +594,8 @@ reduceRadicalPowers[e_, yh_Symbol, n_Integer, g_] := Module[{roots, syms, t, r},
 tragerDescent::usage = "tragerDescent[body] evaluates body as one top-level descent of the package (TragerIntegrate, TragerIntegrateCurve): the memos that only hit inside one descent are cleared when the outermost descent ends; nested calls evaluate body directly.";
 SetAttributes[tragerDescent, HoldAll];
 tragerDescent[body_] := If[TrueQ[tragerInDescent], tragerVerboseNest["descent", body],
-  Block[{tragerInDescent = True, kauersFieldMemo = <||>, $goodPrimeInvariants = <||>, generalBaseMemo = <||>,
-    residuePolynomialMemo = <||>, residueDataMemo = <||>}, tragerVerboseNest["descent", body]]];
+  tragerRouteScope[Block[{tragerInDescent = True, kauersFieldMemo = <||>, $goodPrimeInvariants = <||>, generalBaseMemo = <||>,
+    residuePolynomialMemo = <||>, residueDataMemo = <||>}, tragerVerboseNest["descent", body]]]];
 
 (* "AlgebraicPart" -> ap: the setting tragerAlgebraicPart for this call *)
 TragerIntegrateCurve[f_, {Fxy_, y_Symbol}, x_Symbol, method_String, "AlgebraicPart" -> ap_] :=
@@ -1193,18 +1194,32 @@ tragerTranscendentalParameter[f_, x_Symbol, method_String] := Module[{cs, c, a, 
   r = TragerIntegrate[fa, x, method];
   r /. a -> c];
 
-tragerParamRadicals::usage = "tragerParamRadicals[f, x, method] integrates f when it holds radicals of symbolic parameters (Sqrt[a], a^(1/3), as constants or inside a radicand: 1/((x - Sqrt[a]) Sqrt[x^3 + 1]), 1/Sqrt[x^3 + Sqrt[a]]). Each such parameter p, whose radicals have exponents of least common denominator n, becomes p = kappa^n with kappa a fresh parameter: p^(k/n) -> kappa^k. The constant field Q(params)(p^(1/n)) of f is then Q(kappa, ...), a field of rational functions, and f(kappa) is an integrand over it with no algebraic constant. TragerIntegrate runs over Q(kappa, ...) (Phase 4.4); an answer is mapped back with kappa = p^(1/n) and verified (antiderivativeQ): (p^(1/n))^k = p^(k/n) for the principal branches, so it is f itself. A certificate over Q(kappa, ...)-bar is one for f, the constant field being the same. Returns the result, or None when no parameter has a radical or the substitution does not apply (tragerOption[\"ParamRadicals\"]).";
-tragerParamRadicals[f_, x_Symbol, method_String] := Module[{ps, rules = {}, back = {}, fk = f, r, F},
+kappaSymbol::usage = "kappaSymbol[ctx, e, taken] is the first of the symbols kappa, kappa1, kappa2, ... of the context ctx that occurs neither in the expression e nor in the list taken: a fresh parameter with a name that does not depend on the session (a Unique counter did).";
+kappaSymbol[ctx_String, e_, taken_List] := Module[{i = 0, k},
+  k = Symbol[ctx <> "kappa"];
+  While[!FreeQ[e, k] || MemberQ[taken, k], i++; k = Symbol[ctx <> "kappa" <> ToString[i]]];
+  k];
+
+paramRadicalsImage::usage = "paramRadicalsImage[f, x] is the change of parameters of tragerParamRadicals (the kappa image): <|\"Rules\" -> {p -> kappa^n, ...}, \"Back\" -> {kappa -> p^(1/n), ...}, \"Integrand\" -> f(kappa)|>, one kappa (kappaSymbol: kappa, kappa1, ... in order of the parameters) for every parameter p whose radicals in f have exponents of least common denominator n, f(kappa) being f with p^(k/n) -> kappa^k and p -> kappa^n (no algebraic constant left); None when no parameter of f has a radical, f holds an approximate number, or a radical of a parameter survives the substitution.";
+paramRadicalsImage[f_, x_Symbol] := Module[{ps, back = {}, rules = {}, fk = f},
   ps = tragerParamsOf[f, x];
   If[ps === {} || !FreeQ[f, _Real | Complex[_Real, _] | Complex[_, _Real]], Return[None, Module]];
   Do[
     With[{ns = Cases[{f}, Power[p, e_Rational] :> Denominator[e], {0, Infinity}]},
       If[ns =!= {},
-        With[{n = LCM @@ ns, k = Unique["Trager`Private`kappa"]},
+        With[{n = LCM @@ ns, k = kappaSymbol["Trager`Private`", f, First /@ back]},
           fk = fk /. Power[p, e_Rational] :> k^(e n) /. p -> k^n;
+          AppendTo[rules, p -> k^n];
           AppendTo[back, k -> p^(1/n)]]]],
     {p, ps}];
   If[back === {} || !FreeQ[fk, Alternatives @@ (#[[2, 1]] & /@ back)], Return[None, Module]];
+  <|"Rules" -> rules, "Back" -> back, "Integrand" -> fk|>];
+
+tragerParamRadicals::usage = "tragerParamRadicals[f, x, method] integrates f when it holds radicals of symbolic parameters (Sqrt[a], a^(1/3), as constants or inside a radicand: 1/((x - Sqrt[a]) Sqrt[x^3 + 1]), 1/Sqrt[x^3 + Sqrt[a]]). Each such parameter p, whose radicals have exponents of least common denominator n, becomes p = kappa^n with kappa a fresh parameter: p^(k/n) -> kappa^k. The constant field Q(params)(p^(1/n)) of f is then Q(kappa, ...), a field of rational functions, and f(kappa) is an integrand over it with no algebraic constant. TragerIntegrate runs over Q(kappa, ...) (Phase 4.4); an answer is mapped back with kappa = p^(1/n) and verified (antiderivativeQ): (p^(1/n))^k = p^(k/n) for the principal branches, so it is f itself. A certificate over Q(kappa, ...)-bar is one for f, the constant field being the same. Returns the result, or None when no parameter has a radical or the substitution does not apply (tragerOption[\"ParamRadicals\"]).";
+tragerParamRadicals[f_, x_Symbol, method_String] := Module[{img, back, fk, r, F},
+  img = paramRadicalsImage[f, x];
+  If[img === None, Return[None, Module]];
+  {fk, back} = img /@ {"Integrand", "Back"};
   tragerNoteRoute["ParamRadicals"];
   tragerVerbose[1, "route: radicals of parameters (kappa^n = p)", "kappa -> p^(1/n)" -> back, "integrand over Q(kappa)" -> fk];
   r = constPointImage[f, fk, x, TragerIntegrate[fk, x, method]];
@@ -1364,7 +1379,7 @@ tragerConstantsAsParameters[f_, x_Symbol, method_String] := Module[{atoms, back 
                  {TragerIntegrate[g, x, method], tragerConstPointHit}]},
       (* the reason may have been rewritten on the way out (Lemma M writes c
          back as a b): the hit is the record that the certificate fired *)
-      If[MatchQ[r2[[1]], {"not elementary", _String}] && StringQ[r2[[2]]] && StringContainsQ[r2[[1, 2]], "(Theorem GC)"],
+      If[MatchQ[r2[[1]], {"not elementary", _String}] && StringQ[r2[[2]]] && StringContainsQ[r2[[1, 2]], "(Theorem GC)" | "(Theorem GC')"],
         tragerNoteRoute["ConstPointCertificate"];
         Return[{"not elementary", "with the constants at their values, " <>
           StringReplace[r2[[1, 2]], (ToString[#[[1]], InputForm] -> ToString[#[[2]], InputForm]) & /@ back]}, Module]]]];
@@ -1633,9 +1648,22 @@ paramLinearSplit[f0_, f_, x_Symbol, method_String] := Module[{params, tt, num, d
   F = Sum[(Times @@ (params^rules[[k, 1]])) rs[[k]], {k, Length[rules]}];
   If[antiderivativeQ[f0, F, x], F, None]];
 
-generalCurvesQ::usage = "generalCurvesQ[] is True when the general-curve engine may run after the radical routes decline: Trager`$GeneralCurves when it is True or False, else (Automatic) under a pinned Method -> \"Trager\" (Integrate`PinnedMethodQ[]) and at the Automatic cascade's nested-radical stage 16a (Integrate`$TragerNestedStage, set by the cascade around that call only: inside its CPU budget, never resumed).";
+generalCurvesQ::usage = "generalCurvesQ[] is True when the general-curve engine may run after the radical routes decline: Trager`$GeneralCurves when it is True or False, else (Automatic) under a pinned Method -> \"Trager\" (Integrate`PinnedMethodQ[]), at the Automatic cascade's nested-radical stage 16a (Integrate`$TragerNestedStage, set by the cascade around that call only: inside its CPU budget, never resumed), and for TragerIntegrate or TragerIntegrateCurve called outside every Integrate (Integrate`InsideQ[] False): a direct call is a pinned request of the method, as Integrate`Trager[f, x] at the prompt is, so it gets the same engines.";
+(* The direct entry outside Integrate (R4-C05).  The Automatic cascade's early
+   Trager stage reaches TragerIntegrate through Integrate`Trager INSIDE an
+   Integrate frame, where InsideQ is True and PinnedMethodQ False: it keeps
+   the general engine out, for stage 16a and its budget, as before. *)
 generalCurvesQ[] := Switch[Trager`$GeneralCurves, True, True, False, False,
-  _, TrueQ[Integrate`PinnedMethodQ[]] || TrueQ[Integrate`$TragerNestedStage]];
+  _, TrueQ[Integrate`PinnedMethodQ[]] || TrueQ[Integrate`$TragerNestedStage] || !TrueQ[Integrate`InsideQ[]]];
+
+generalCurvesWhy::usage = "generalCurvesWhy[] is the clause of a decline reason that says why the general-curve engine gave no answer for an integrand it would take (several radicands, nested radicals): it was off (Trager`$GeneralCurves False, or Automatic at the cascade's early Trager stage, which leaves it to the nested-radical stage), or it has no integral basis over Q(params); \"\" when it was on (it ran and declined, or was not reached).";
+generalCurvesWhy[] := Which[
+  !generalCurvesQ[],
+    "the general-curve engine is off here (Trager`$GeneralCurves is " <> ToString[Trager`$GeneralCurves] <>
+      If[Trager`$GeneralCurves === False, "", "; it runs under a pinned Method -> \"Trager\", outside Integrate, and at the cascade's nested-radical stage"] <> ")",
+  tragerParams =!= {} && !TrueQ[tragerOption["ParamIntegralBasis"]],
+    "the general-curve engine does not take symbolic parameters without its integral basis over Q(params) (tragerOption[\"ParamIntegralBasis\"] is False)",
+  True, ""];
 
 (* the logarithmic-derivative screen (LogDerivative.m), once per outermost
    call: an integrand that is visibly Sum c u'/u (+ RootSums of P(L)) is
@@ -1671,7 +1699,7 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] /; TrueQ[tragerOption["
 tragerOption["RootCurve"] = True;
 rootCurveY::usage = "rootCurveY is the curve variable of the Root-object route of TragerIntegrate (one fixed symbol).";
 
-TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] /; !TrueQ[tragerLDScreened] :=
+TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] /; !TrueQ[tragerLDScreened] := tragerRouteScope[
   Block[{tragerLDScreened = True},
     (* the answer's coefficients in their smallest form, once, at the
        outermost entry: the wrappers (an x-free factor taken out, radical
@@ -1686,7 +1714,7 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] /; !TrueQ[tragerLDScree
              component, is one combination of logarithms in disguise *)
           If[ListQ[r] || !MemberQ[{"Trager", "Kauers"}, method] || tragerParams =!= {} || tragerAlgConstants =!= {} ||
              TrueQ[tragerGeneralConstants], r,
-            tragerDescent[logDerivativeRecombine[f0, r, x]]]]]]]];
+            tragerDescent[logDerivativeRecombine[f0, r, x]]]]]]]]];
 tidyAnswer::usage = "tidyAnswer[f, x, r] is r when it is a failure list, else tidyCoefficients[f, r, x] (under tragerDescent).";
 tidyAnswer[f_, x_Symbol, r_] := If[ListQ[r] || !FreeQ[r, $Failed | $Aborted], r, tragerDescent[tidyCoefficients[f, r, x]]];
 TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Module[{r, f = tragerExtractRadicalContent[f0, x], pc = None, ls},

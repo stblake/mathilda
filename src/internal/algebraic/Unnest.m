@@ -228,7 +228,11 @@ paramSquareCandidates[f_, x_Symbol] := Module[{out = {}},
 
 paramSquareUnnest[f_, x_Symbol] := Module[{k, res},
   Do[
-    k = Unique["kappa"];
+    (* a fixed name in this package's context, not Unique["kappa"] (a
+       Global` symbol with a session counter): kappa, or kappa1, ... when
+       f holds it already *)
+    k = Module[{i = 0, s = Unnest`Private`kappa},
+      While[!FreeQ[f, s], i++; s = Symbol["Unnest`Private`kappa" <> ToString[i]]]; s];
     res = unnestCore[f /. pr[[1]] -> k^2/pr[[2]], x];
     If[res =!= $Failed,
       (* through RootSums with their bodies evaluated: inside a RootSum's held

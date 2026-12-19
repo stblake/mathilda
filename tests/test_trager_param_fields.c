@@ -174,6 +174,17 @@ static void test_generic_conditions(void) {
             " ConditionalExpression[_, a != 0]]");
     TR_TRUE("Module[{r = Integrate[x/((x^2 + a) (x^2 + 1)^(1/3)), x, Method -> \"Trager\", GenerateConditions -> True]},"
             " Head[r] === ConditionalExpression && !FreeQ[r[[2]], -1 + a] && !FreeQ[r[[2]], a != 0]]");
+    /* Theorem C repaired (M9): (E3) on a gcd-free base of the radicands'
+     * numerators AND denominators.  A radicand that is not squarefree has
+     * discriminant 0 (the collision a = b was dropped), and numerator-only
+     * resultants missed two radicands sharing a numerator */
+    TR_TRUE("Module[{f = 1/((x - a)^2 (x - b))^(1/3)}, MemberQ[GenericConditions[f, Integrate[f, x, Method -> \"Trager\"], x], a - b]]");
+    TR_TRUE("Module[{f = Sqrt[x/(x - a)] + Sqrt[x/(x - b)]}, Sort[GenericConditions[f, Integrate[f, x, Method -> \"Trager\"], x]] === Sort[{a, b, a - b}]]");
+    TR_TRUE("MatchQ[Integrate[Sqrt[x/(x - a)] + Sqrt[x/(x - b)], x, GenerateConditions -> True],"
+            " ConditionalExpression[_, c_ /; !FreeQ[c, a - b != 0]]]");
+    TR_TRUE("Sort[condGcdFreeBase[{(x - a)^2 (x - b), x (x - a), x^2 - b^2}, x]] === Sort[{x, a - x, b + x, b - x}]");
+    /* the multiplicities stay apart (squarefree decomposition, not part) */
+    TR_TRUE("Sort[condGcdFreeBase[{x^2 (x - 1)^3 (x - 2), (x - 1) (x - 3)}, x]] === Sort[{x, -1 + x, -2 + x, -3 + x}]");
 }
 
 #define TF_TIMED(fn) do { clock_t c0 = clock(); fn(); \

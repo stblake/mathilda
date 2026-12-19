@@ -141,23 +141,26 @@ constPointBlock[body_] := With[{vals = Last /@ tragerConstPoint},
          tragerGeneralConstants = !AllTrue[vals, # === I || (Head[#] === Power && rationalNumberQ[#[[1]]]) &]}, body]];
 
 constPointCertificate::usage = "constPointCertificate[data] is the certificate of Theorem GC for one component (data: \"m\", \"B\" the shifted record, \"r\" the remainder, \"genus\", \"w\", \"N\", \"E\", \"res\" its residue data or None): it throws a NonElementary that holds at s = theta, or returns Null (no good point, or no certificate of the kinds (i)-(iii) at the first good point).";
-constPointCertificate[data_Association] := constPointSearch[constPointAt[data, #] &];
+constPointCertificate[data_Association] := constPointSearch[constPointAt[data, #] &, "GC"];
 
-constPointSearch::usage = "constPointSearch[at] runs the point search of Theorem GC (and of Theorem GC' on general curves, generalConstPointCertificate): at[sigma] for the points sigma = (p0, theta), p0 from paramSpecializationPoint, each under tragerOption[\"ConstPointBudget\"] CPU seconds. at returns $Failed for a point that is not good, throws a NonElementary that holds at s = theta, or returns anything else (a good point without a certificate). The first good point decides: its certificate is thrown with the point in the reason (tragerConstPointHit), and a good point without one, a decline there or its budget spent ends the search with Null (no verdict).";
-constPointSearch[at_] := Module[{ps, sigma, v, consts = First /@ tragerConstPoint},
+constPointSearch::usage = "constPointSearch[at, thm] runs the point search of Theorem GC (thm = \"GC\", radical curves) or of Theorem GC' (thm = \"GC'\", general curves, generalConstPointCertificate), thm naming the theorem in the reason: at[sigma] for the points sigma = (p0, theta), p0 from paramSpecializationPoint, each under tragerOption[\"ConstPointBudget\"] CPU seconds. at returns $Failed for a point that is not good, throws a NonElementary that holds at s = theta, or returns anything else (a good point without a certificate). The first good point decides: its certificate is thrown with the point in the reason (tragerConstPointHit), and a good point without one, a decline there or its budget spent ends the search with Null (no verdict).";
+constPointSearch[at_, thm_String] := Module[{ps, sigma, v, consts = First /@ tragerConstPoint},
   ps = Complement[tragerParams, consts];
   Do[
     sigma = Join[If[ps === {}, {}, paramSpecializationPoint[ps, 7 try + 3]], tragerConstPoint];
     v = Quiet[Internal`CPUTimeConstrained[catchTrager[at[sigma]],
           tragerOption["ConstPointBudget"], $Aborted]];
-    tragerVerbose[If[v === $Failed, 2, 1], "constant point (Theorem GC, ConstPoint.m)", "point" -> sigma,
+    tragerVerbose[If[v === $Failed, 2, 1], "constant point (Theorem " <> thm <> ", ConstPoint.m)", "point" -> sigma,
       "outcome" -> Which[v === $Failed, "not good", v === $Aborted, "past its budget", tragerFailQ[v], v[[1]] <> ": " <> v[[2]], True, "good: no certificate of kinds (i)-(iii)"]];
+    paramPointNote["constant point (Theorem " <> thm <> ")", sigma,
+      Which[v === $Failed, "not good", v === $Aborted, "good: past its budget", tragerFailQ[v] && v[[1]] === "NonElementary", "good: certificate",
+        tragerFailQ[v], "unusable: " <> v[[2]], True, "good: no certificate of kinds (i)-(iii)"]];
     Which[
       v === $Failed || (tragerFailQ[v] && v[[1]] === "Internal"), Null,
       tragerFailQ[v] && v[[1]] === "NonElementary",
         tragerConstPointHit = "at the point " <> ToString[Select[sigma, !MemberQ[consts, First[#]] &], InputForm] <>
           " of the parameters over Q(" <> StringRiffle[ToString[#, InputForm] & /@ (Last /@ tragerConstPoint), ", "] <>
-          ") (Theorem GC): " <> v[[2]];
+          ") (Theorem " <> thm <> "): " <> v[[2]];
         throwNonElementary[tragerConstPointHit],
       (* a good point without a certificate, a decline there or its budget
          spent: no verdict (a further point would see the same structure) *)
@@ -286,7 +289,7 @@ generalConstPointCertificate[B_Association, v_List, r_List] := Module[
       Expand[Together[dn/(PolynomialGCD @@ CoefficientList[dn, z])]]]];
   Yr = Together[afToY[B, r, Yv]];
   Ya = Together[afToY[B, v, Yv]];
-  constPointSearch[generalConstPointAt[B, Yr, Ya, pole, Dn, R, Z, #] &]];
+  constPointSearch[generalConstPointAt[B, Yr, Ya, pole, Dn, R, Z, #] &, "GC'"]];
 
 generalConstPointAt::usage = "generalConstPointAt[B, Yr, Ya, pole, Dn, R, Z, sigma] is one point of generalConstPointCertificate: $Failed when sigma is not good ((C0), (G1)-(G3) of Theorem GC'); a thrown NonElementary of kind (i), (ii) or (iii); Null otherwise. Yr and Ya are the remainder and the algebraic part as expressions in z and Y; pole is True when r has a pole at infinity over Q(p, s) (then Dn = R = None).";
 cpBad::usage = "cpBad[why] ends generalConstPointAt with $Failed (the point is not good), tracing the failed condition why at level 2.";

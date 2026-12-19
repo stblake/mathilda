@@ -496,15 +496,23 @@ generalOrderModPGiven[md_Association, c_List, op_Integer, p_Integer] := Module[
 
 generalModPWhy::usage = "generalModPWhy is the reason of the last None returned by generalModPData: \"bound\" (p <= n), \"constant\" or \"residue\" (a density condition), \"B\" (a finite condition), \"frame\", \"genus\", \"split\", \"degrees\" (derived conditions) or \"range\" (no class number in range under the former-scope options).";
 generalModPWhy = None;
-generalModPDataLogged::usage = "generalModPDataLogged[ctx, p] is generalModPData[ctx, p], the call of the good-prime search. While Trager`$GoodPrimeLog is a list (it is None by default: then nothing else is done) the outermost call appends {p, reason} to it -- reason generalModPWhy at a None, \"good\" otherwise -- and sets Trager`$GoodPrimeRecord to ctx.";
+generalModPDataLogged::usage = "generalModPDataLogged[ctx, p] is generalModPData[ctx, p], the call of the good-prime search. While Trager`$GoodPrimeLog is a list (it is None by default: then nothing else is done) the outermost call appends {p, reason} to it -- reason generalModPWhy at a None, \"good\" otherwise -- and sets Trager`$GoodPrimeRecord to the public view of ctx (goodPrimePublicRecord).";
 generalModPDataLogged[ctx_Association, p_Integer] :=
   If[ListQ[Trager`$GoodPrimeLog] && !TrueQ[generalPrimeLogBusy],
     Block[{generalPrimeLogBusy = True},
       With[{r = generalModPData[ctx, p]},
-        Trager`$GoodPrimeRecord = ctx;
+        Trager`$GoodPrimeRecord = goodPrimePublicRecord[ctx, generalRecordBack];
         AppendTo[Trager`$GoodPrimeLog, {p, If[r === None, generalModPWhy, "good"]}];
         r]],
     generalModPData[ctx, p]];
+generalRecordBack::usage = "generalRecordBack is None, or, while integrateGeneralCurve builds the log part, the rules {z -> 1/(x - a), Y -> (x - a)^(-k) lc y} from the variables of its record (the shifted model x = a + 1/z) back to the integrand's x and y, for Trager`$GoodPrimeRecord.";
+generalRecordBack = None;
+goodPrimePublicRecord::usage = "goodPrimePublicRecord[ctx, back] is the public view of the residue-divisor context ctx of the good-prime search, for Trager`$GoodPrimeRecord: the record's variables generalZ and generalYv written as Trager`z and Trager`Y, the symbols made by Unique (the residue field generator, Z) without their session counters (tragerPublicForm), no private symbol; with the key \"Back\" -> {z -> 1/(x - a), Y -> ...} to the integrand's variables when back is a list (generalRecordBack). The record stays on the shifted model x = a + 1/z, in z.";
+goodPrimePublicRecord[ctx_Association, back_] := Module[{zy = {generalZ -> Trager`Private`z, generalYv -> Trager`Private`Y}, r},
+  r = ctx /. zy;
+  If[ListQ[back], r = Append[r, "Back" -> (back /. zy)]];
+  tragerPublicForm["Trager`", "Trager`Private`", r, HoldComplete[{tragerParams, tragerBodyIntegrand, back}]]];
+
 gmNone::usage = "gmNone[why] records why in generalModPWhy and is None (generalModPData's failure value).";
 gmNone[why_String] := (generalModPWhy = why; None);
 
