@@ -10,6 +10,12 @@
 (* constant field Q, after the per-orbit construction (tragerOrbitLogTerms)    *)
 (* has failed and before the Q-basis construction over the splitting field   *)
 (* (tragerBasisLogPart).  Option tragerOption["TraceIntegralLogPart"].        *)
+(* The same step runs on the general engine (generalLogPart, GeneralPipeline.m;*)
+(* generalTraceIntegralLogPart at the end of this file): its record is any    *)
+(* plane curve, so the whole-curve route of a square root (wholeCurveIntegral, *)
+(* Pipeline.m) has it too.  The linear system (traceIntegralSystem) and the    *)
+(* expressions (traceIntegralExpressions) are shared; only the divisors and   *)
+(* their generators come from each engine's own ideal arithmetic.             *)
 (*                                                                            *)
 (* The divisors.  For an irreducible factor q of the residue polynomial R      *)
 (* (degree n, root gamma, K = Q(gamma)) and g = gamma^j, the functional        *)
@@ -141,12 +147,8 @@ traceIntegralPowerSums[K_Association, f_, Z_Symbol, D_Integer] := Module[{d = Ex
   Do[AppendTo[p, kc[K, -i c[d - i] - Sum[c[d - m] p[[i - m + 1]], {m, 1, i - 1}]]], {i, 1, D}];
   p];
 
-traceIntegralLogTerms::usage = "traceIntegralLogTerms[ctx, r, Y] does the work of traceIntegralLogPart; $Failed when it has no answer.";
-traceIntegralLogTerms[ctx0_Association, r_List, Y_Symbol] := Module[
-  {ctx = withFrameAlpha[ctx0], Z = ctx0["Z"], B = ctx0["B"], qs, data, cols = {}, rows = {}, rhs = {}, sol,
-   used, logs = {}, acc, exprs = {}},
-  qs = SortBy[tragerMonic[#, Z] & /@ (First /@ Select[tragerFactorList[ctx["R"]], !FreeQ[#[[1]], Z] &]), Exponent[#, Z] &];
-  data = traceFieldData[ctx, #, qs] & /@ qs;
+traceIntegralSystem::usage = "traceIntegralSystem[data, qs, Z] is the rational linear system of the trace integrals (see the header) for the factor data of traceFieldData, one per q in qs: {cols, sol}, cols the unknowns {iq, j, s} (factor, nonzero functional, power of gamma) and sol the basic solution of traceSolve; $Failed when there is no unknown or the system is inconsistent (the residues are not in the span: R not generic). Shared by the radical engine (traceIntegralLogTerms) and the general engine (generalTraceIntegralTerms): the system reads only the fields, the factors of R over them and the functionals.";
+traceIntegralSystem[data_List, qs_List, Z_Symbol] := Module[{cols = {}, rows = {}, rhs = {}, sol},
   (* the unknowns a_{q,j,s}: one per factor q, nonzero functional j, power s *)
   Do[
     With[{dq = data[[iq]]},
@@ -174,6 +176,17 @@ traceIntegralLogTerms[ctx0_Association, r_List, Y_Symbol] := Module[
     Return[$Failed, Module]];
   tragerVerbose[1, "trace integrals: the linear system", "unknowns a_{q,j,s}" -> Length[cols], "equations" -> Length[rows],
     "nonzero in the basic solution" -> Count[sol, c_ /; c =!= 0]];
+  {cols, sol}];
+
+traceIntegralLogTerms::usage = "traceIntegralLogTerms[ctx, r, Y] does the work of traceIntegralLogPart; $Failed when it has no answer.";
+traceIntegralLogTerms[ctx0_Association, r_List, Y_Symbol] := Module[
+  {ctx = withFrameAlpha[ctx0], Z = ctx0["Z"], B = ctx0["B"], qs, data, cols, sol, sys,
+   used, logs = {}, acc, exprs = {}},
+  qs = SortBy[tragerMonic[#, Z] & /@ (First /@ Select[tragerFactorList[ctx["R"]], !FreeQ[#[[1]], Z] &]), Exponent[#, Z] &];
+  data = traceFieldData[ctx, #, qs] & /@ qs;
+  sys = traceIntegralSystem[data, qs, Z];
+  If[sys === $Failed, Return[$Failed, Module]];
+  {cols, sol} = sys;
   (* the divisors used, each with its weight polynomial c_{q,j}(Z) *)
   used = GatherBy[Select[Transpose[{cols, sol}], #[[2]] =!= 0 &], {#[[1, 1]], #[[1, 2]]} &];
   Do[
@@ -198,7 +211,10 @@ traceIntegralLogTerms[ctx0_Association, r_List, Y_Symbol] := Module[
     tragerVerbose[1, "trace integrals: the residual is not zero (no answer here)", "terms" -> Length[logs]];
     Return[$Failed, Module]];
   tragerVerbose[1, "verification: r - Sum RootSum[q, c(#) eta(#)] = 0 exactly (traceIntegralTrace)", "log terms" -> Length[logs]];
-  (* expressions: one RootSum per factor q of degree >= 2 *)
+  traceIntegralExpressions[data, logs, B, Z, Y]];
+
+traceIntegralExpressions::usage = "traceIntegralExpressions[data, logs, B, Z, Y] presents the log terms {iq, c, u} of the trace integrals (c over the field of factor iq, u a function-field element on the record B) as log-term expressions in x and Y: {c, u} for a rational residue factor, one {1, RootSum[q, Function[Sum c(#) Log[u(#)]]], \"RootSum\"} per factor q of degree >= 2. Radical and general records alike (afToY).";
+traceIntegralExpressions[data_List, logs_List, B_Association, Z_Symbol, Y_Symbol] := Module[{exprs = {}},
   Do[
     With[{dq = data[[iq]], mine = Select[logs, #[[1]] === iq &]},
       If[mine =!= {},
@@ -242,3 +258,90 @@ traceIntegralTrace[dq_Association, B_Association, c_, u_List] := Module[{K = dq[
       If[!FreeQ[nd[[2]], t], throwInternal["TraceIntegralDenominatorOverK"]];
       Together[(PadRight[CoefficientList[nd[[1]], t], d] . tr)/nd[[2]]]],
     {i, B["m"]}]];
+
+(* -------------------------------------------------------------------------- *)
+(* The trace integrals on a general record (GeneralPipeline.m, generalLogPart).*)
+(*                                                                            *)
+(* The same construction on the general engine's record B (an integral basis  *)
+(* of any plane curve over Q): the fields, the factors of R over them and the  *)
+(* functionals are traceFieldData's, the system traceIntegralSystem's.  Only  *)
+(* the divisors differ: D_{q,j} = Sum_f b_f Delta(f), Delta(f) the residue     *)
+(* divisor of a whole factor f of R over K (residueFactorIdeal, as the general *)
+(* trace certificate forms it), its only possible order N from two good primes *)
+(* (generalTorsionOrder) and a generator of N D (principalGenerator).         *)
+(* Before this the general engine went from a failed orbit attempt to the    *)
+(* Q-basis construction over the splitting field: the whole-curve route of a  *)
+(* square root (R4-E02, wholeCurveGate2Q) took 537 s and gave 28,103 leaves   *)
+(* on D[RootSum[Z^4 + Z + 1, # Log[y - 5 - #(x - 3)] &]], y^2 = x^3 - 2, where *)
+(* the component route, with the trace integrals, took 3.2 s.                *)
+(* An answer only after a zero exact residual; anything else -- an infinite  *)
+(* order included -- is $Failed and no verdict: the certificate and the       *)
+(* Q-basis construction follow unchanged.                                    *)
+(* -------------------------------------------------------------------------- *)
+
+generalTraceIntegralLogPart::usage = "generalTraceIntegralLogPart[B, r, Dn, G, nrm, R, Z, Y] is the logarithmic part of the Hermite remainder r on the general record B (positive genus, constant field Q) from the trace integrals (Combot 2021, Thm 1; see TraceIntegrals.m): the trace divisors over Q(gamma) of every irreducible factor of R (residueFactorIdeal), their orders by two good primes and generators, combined by traceIntegralSystem. Log-term expressions in B[\"x\"] and Y (generalLogPart format) only when the exact residual is zero; $Failed otherwise -- never a verdict. tragerOption[\"TraceIntegralLogPart\"] -> False disables it; tragerOption[\"TraceIntegralMinDegree\"] applies as on the radical engine.";
+generalTraceIntegralLogPart[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol, Y_Symbol] := Module[{res},
+  If[!TrueQ[tragerOption["TraceIntegralLogPart"]] || B["genus"] === 0 || tragerParams =!= {} ||
+     tragerAlgConstants =!= {} || TrueQ[tragerConstantI] || TrueQ[tragerGeneralConstants] ||
+     KeyExistsQ[B, "NF"] || baseField[]["Type"] =!= "Q",
+    Return[$Failed, Module]];
+  If[Max[Exponent[#[[1]], Z] & /@ tragerFactorList[R]] < tragerOption["TraceIntegralMinDegree"],
+    Return[$Failed, Module]];
+  tragerVerbose[1, "log part from the trace integrals (general record, generalTraceIntegralLogPart)",
+    "the trace divisors over the field of one residue, combined by a rational linear system"];
+  res = catchTrager[generalTraceIntegralTerms[B, r, Dn, G, nrm, R, Z, Y]];
+  If[tragerFailQ[res] || res === $Failed,
+    tragerVerbose[1, "trace integrals (general): no answer (the former route follows)", "reason" -> res];
+    tragerNoteRoute["TraceIntegralFailed"];
+    Return[$Failed, Module]];
+  tragerNoteRoute["TraceIntegral"];
+  res];
+
+generalTraceIntegralTerms::usage = "generalTraceIntegralTerms[B, r, Dn, G, nrm, R, Z, Y] does the work of generalTraceIntegralLogPart; $Failed when it has no answer (a NonElementary throw of the order search is caught by the caller and is no verdict there).";
+generalTraceIntegralTerms[B_Association, r_List, Dn_, G_List, nrm_, R_, Z_Symbol, Y_Symbol] := Module[
+  {F0 = baseField[], x = B["x"], m = B["m"], qs, data, sys, cols, sol, disc, used, logs = {}, acc, ideals = <||>, mdss = <||>},
+  qs = SortBy[tragerMonic[#, Z] & /@ (First /@ Select[tragerFactorList[R], !FreeQ[#[[1]], Z] &]), Exponent[#, Z] &];
+  data = traceFieldData[<|"Z" -> Z, "R" -> R|>, #, qs] & /@ qs;
+  sys = traceIntegralSystem[data, qs, Z];
+  If[sys === $Failed, Return[$Failed, Module]];
+  {cols, sol} = sys;
+  disc = generalCurveDiscriminant[F0, B];
+  used = GatherBy[Select[Transpose[{cols, sol}], #[[2]] =!= 0 &], {#[[1, 1]], #[[1, 2]]} &];
+  Do[
+    Module[{iq = grp[[1, 1, 1]], j = grp[[1, 1, 2]], dq, K, BK, b, sigma, deltas, degs, ctx, Ib, Nn = 1, u, cpoly},
+      dq = data[[iq]]; K = dq["K"]; BK = generalRecordIn[K, B];
+      {b, sigma} = dq["divs"][[j + 1]];
+      (* the residue divisors of the factors over K, once per field *)
+      If[!KeyExistsQ[ideals, iq],
+        ideals[iq] = Table[
+          With[{Df = residueFactorSupport[K, BK, nrm, Dn, kMonic[K, kc[K, f], Z], Z]},
+            residueFactorIdeal[K, BK, G, Dn, Df, kMonic[K, kc[K, f], Z], Z,
+              If[kDeg[K, kGCD[K, Df, kc[K, disc], x], x] <= 0, 1, m]]],
+          {f, dq["facs"]}]];
+      deltas = ideals[iq];
+      degs = idealNormDegree[K, BK, #] & /@ deltas;
+      If[b . degs =!= 0, throwInternal["generalTraceIntegralDegree", <|"b" -> b, "degs" -> degs|>]];
+      Ib = idealUnit[BK];
+      Do[If[b[[k]] =!= 0, Ib = idealTimes[K, BK, Ib, idealPower[K, BK, deltas[[k]], b[[k]]]]], {k, Length[b]}];
+      u = principalGenerator[K, BK, Ib];
+      If[u === None,
+        ctx = <|"B" -> B, "r" -> r, "Dn" -> Dn, "K" -> K, "polys" -> (kMonic[K, kc[K, #], Z] & /@ dq["facs"]),
+                "R" -> R, "Z" -> Z, "degs" -> degs|>;
+        If[!KeyExistsQ[mdss, iq], mdss[iq] = generalGoodPrimes[ctx, 2]];
+        Nn = generalTorsionOrder[ctx, mdss[iq], b];
+        u = If[Nn > 1, principalGenerator[K, BK, idealPower[K, BK, Ib, Nn]], None]];
+      tragerVerbose[1, "trace divisor D_{q,j} (general, generalTraceIntegralTerms)", "q" -> dq["q"], "j" -> j, "b" -> b,
+        "order N" -> Nn, "generator" -> If[u === None, "none: N D is not principal", u]];
+      If[u === None, throwDecline["trace integrals (general): a trace divisor has no principal multiple"]];
+      cpoly = Sum[c[[2]] Z^c[[1, 3]], {c, grp}];
+      AppendTo[logs, {iq, kc[K, (cpoly /. Z -> dq["gamma"])/(sigma Nn)], u}]],
+    {grp, used}];
+  If[logs === {}, Return[$Failed, Module]];
+  (* the exact residual r - Phi *)
+  acc = r;
+  Do[acc = afMinus[F0, acc, traceIntegralTrace[data[[lg[[1]]]], B, lg[[2]], lg[[3]]]], {lg, logs}];
+  If[!afZeroQ[F0, acc],
+    tragerVerbose[1, "trace integrals (general): the residual is not zero (no answer here)", "terms" -> Length[logs]];
+    Return[$Failed, Module]];
+  tragerVerbose[1, "verification (general): r - Sum RootSum[q, c(#) eta(#)] = 0 exactly", "log terms" -> Length[logs]];
+  traceIntegralExpressions[data, logs, B, Z, Y]];

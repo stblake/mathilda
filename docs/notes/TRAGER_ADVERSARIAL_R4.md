@@ -462,6 +462,12 @@ prefers to a RootSum by policy. Its logand (y^2 + 2^(1/3) y + 2^(2/3))^2, a squa
 is written y^2 + ... once (canonicalLogands, square roots in K[x]). Schultz p.7 (corrected),
 (x + 1 + y)/(x^2 + x) on y^2 = x^2 + x, was Log[x (1 + 2 x + 2 y)] and is 2 Log[x + y] (E05 below).
 
+**Follow-up (D11, unreleased).** With the trace integrals of v0.7321 on the radical engine only, the gate
+sent elementary integrands whose residues need them to the general engine's splitting field:
+D[RootSum[Z^4 + Z + 1, # Log[y - 5 - #(x - 3)] &]] on y^2 = x^3 - 2 took 537 s and 28,103 leaves.
+The general engine now has the trace integrals as well (`generalTraceIntegralLogPart`): 5.6 s and 704
+leaves; this witness stays at 162 leaves (TRAGER_PLAN.md, "The general engine too").
+
 #### R4-E03. The real form of a cubic residue field repeats the Cardano constant ~100 times
 Z^3 - Z - 1: `PresentRootSums` takes 289 leaves to 5,496 and spends 8.1 of the 9.0 s. The real root
 should be named once and shared.
@@ -577,6 +583,7 @@ completeness). Recorded in TRAGER_PLAN.md, "Completeness audit (current)", R4 up
 | residue-field degree, elementary (genus 1, 2) | `D[RootSum[q, # Log[y - 5 - #(x - 3)] &]]`, y^2 = x^3 - 2 | q = Z^4 + Z + 1: 134.7 s (Q-basis over the splitting field, degree 24); Z^5 - Z - 1: over 900 s; genus 2 (y^2 = x^5 - x + 1, Z^4 + 2 Z + 2): 377.9 s. (210525, 387486 leaves). **Now** 3.4-4.5 s (2293 leaves), 10.7-12.1 s (5099), 8.1-11.1 s (5255): the trace integrals |
 | degree in y | `TragerIntegrateCurve[1/((x-2) y), {y^n + x y + x^3 + 1, y}, x]` | n = 7: 11.5 s, n = 8: over 120 s |
 | constants in the equation | `{y^4 + Sqrt[3] y + x^9 + 1}` (genus 12) | over 120 s, against 9.6 s over Q |
+| (re-timed, D10) | `TragerIntegrateCurve[1/((x - 2) y), {y^4 + y + x^9 + 1, y}, x]` over Q | 15.3-16.7 s with the binary of 2026-12-19 and the .m trees of 2336ae65a (where 9.6 s was recorded), 74889a92f, 8e97b40de, e62478da7 (v0.7319), d2eafe513 (v0.7320), 501d68ccd, 4b9df64d1 (v0.7322) alike: no regression in the package; the 9.6 s was another machine state or binary |
 | constants in the equation | `{y^3 + Sqrt[2] y + x^20 + 1}` (genus 19) | over 120 s, against 62-68 s over Q |
 
 There is no cliff in genus alone (about g^1.5; g = 40 takes 58 s), in coefficient height (up to

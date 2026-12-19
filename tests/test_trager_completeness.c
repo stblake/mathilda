@@ -193,7 +193,7 @@ static void test_public_library(void) {
     TR_TRUE("Trager`GeneralClassNumber[y^2 - z^3 - z - 1, y, z, 7, 1, 2] === 55");
     /* the attributes follow (a held function stays held), Protected, usage */
     TR_TRUE("Attributes[Trager`CatchTrager] === {HoldFirst, Protected}");
-    TR_TRUE("MatchQ[Trager`CatchTrager[throwDecline[\"z\"]], tragerFail[\"Decline\", \"z\", _]]");
+    TR_TRUE("MatchQ[Trager`CatchTrager[throwDecline[\"z\"]], Trager`TragerFailure[\"Decline\", \"z\", _]]");
     TR_TRUE("StringQ[MessageName[Trager`JacReduce, \"usage\"]]");
     /* the Bronstein package the same way */
     TR_TRUE("(LoadModule[\"bronstein/Bronstein.m\"]; Length[Names[\"Bronstein`*\"]] > 300)");

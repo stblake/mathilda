@@ -106,14 +106,80 @@ static void test_public_failures(void) {
     TR_TRUE("Trager`WithTragerOptions[{\"RadicalInfinityFrame\" -> False}, Trager`TorsionOrder[pfC5, {1, -1}]] === 15");
     TR_TRUE("Trager`WithTragerOptions[{\"RadicalInfinityFrame\" -> False}, Trager`TorsionScreen[pfC5, pfSpec, 15]] === False");
     /* any other failure: the tragerFail object, no Throw */
-    TR_TRUE("MatchQ[Trager`ThrowDecline[\"z\"], _Trager`Private`tragerFail] && Trager`TragerFailQ[Trager`ThrowDecline[\"z\"]]");
-    TR_TRUE("MatchQ[Catch[Trager`ThrowNonElementary[\"z\"], \"TragerFail\", pfCaught], _Trager`Private`tragerFail]");
+    TR_TRUE("MatchQ[Trager`ThrowDecline[\"z\"], _Trager`TragerFailure] && Trager`TragerFailQ[Trager`ThrowDecline[\"z\"]]");
+    TR_TRUE("MatchQ[Catch[Trager`ThrowNonElementary[\"z\"], \"TragerFail\", pfCaught], _Trager`TragerFailure]");
     /* a user's own Throw through a held alias still reaches its Catch */
     TR_TRUE("Catch[Trager`CatchTrager[Throw[1, \"t\"]], \"t\"] === 1");
     TR_TRUE("StringContainsQ[MessageName[Trager`TorsionOrder, \"usage\"], \"returns Infinity\"] &&"
             " StringContainsQ[MessageName[Trager`Hnf, \"usage\"], \"never an uncaught Throw\"]");
     /* the package's own callers keep the Throw */
-    TR_TRUE("MatchQ[Trager`CatchTrager[Trager`Private`torsionOrder[pfC5, {1, -1}]], Trager`Private`tragerFail[\"NonElementary\", _, _]]");
+    TR_TRUE("MatchQ[Trager`CatchTrager[Trager`Private`torsionOrder[pfC5, {1, -1}]], Trager`TragerFailure[\"NonElementary\", _, _]]");
+    TR_TRUE("MatchQ[Catch[Trager`Private`torsionOrder[pfC5, {1, -1}], \"TragerFail\"], Trager`Private`tragerFail[\"NonElementary\", _, _]]");
+}
+
+/* No public value holds a Trager`Private` symbol (Common.m, tragerPublicForm):
+ * the failure object is Trager`TragerFailure, generated variables and pattern
+ * variables are public twins, a private function in a pure function its public
+ * alias -- and the values still work when passed back (tragerPublicInbound). */
+static void tr_no_private(const char* e, const char* file, int line) {
+    char buf[4096];
+    snprintf(buf, sizeof buf,
+             "Module[{v = %s}, FreeQ[Cases[HoldComplete[v], s_Symbol :> Context[s], {0, Infinity}, Heads -> True],"
+             " \"Trager`Private`\" | \"Unnest`Private`\" | \"KummerRadicals`Private`\"]]", e);
+    tr_eq(buf, "True", file, line);
+}
+#define TR_NO_PRIVATE(e) tr_no_private((e), __FILE__, __LINE__)
+
+static void test_public_values(void) {
+    /* D4: a curve with undeclared constants -- the failure object, no Throw */
+    TR_TRUE("MatchQ[Trager`GeneralConstantField[y^4 - 3 Sqrt[2] (x^3 + 1)^2, y, x], Trager`TragerFailure[\"Decline\", \"integralBasis\", _]]");
+    TR_NO_PRIVATE("Trager`GeneralConstantField[y^4 - 3 Sqrt[2] (x^3 + 1)^2, y, x]");
+    TR_TRUE("Trager`TragerFailQ[Trager`GeneralConstantField[y^4 - 3 Sqrt[2] (x^3 + 1)^2, y, x]]");
+    TR_TRUE("With[{cf = Trager`WithConstants[{Sqrt[2]}, Trager`GeneralConstantField[y^4 - 3 Sqrt[2] (x^3 + 1)^2, y, x]]},"
+            " AssociationQ[cf] && KeyExistsQ[cf, \"F1\"]]");
+    /* D5: the Kummer route's certificate */
+    TR_NO_PRIVATE("Trager`WithParameters[{a}, Trager`TragerKummerRationalized[1/(Sqrt[x] + (x + a)^(1/3)), x, \"Trager\"]]");
+    TR_TRUE("MatchQ[Trager`WithParameters[{a}, Trager`TragerKummerRationalized[1/(Sqrt[x] + (x + a)^(1/3)), x, \"Trager\"]],"
+            " Trager`TragerFailure[\"NonElementary\", _String, _]]");
+    /* D7: generated variables, pattern variables, pure functions */
+    TR_NO_PRIVATE("Trager`ConstPrimitiveElement[{Sqrt[2], 2^(1/3)}]");
+    TR_TRUE("With[{pe = Trager`ConstPrimitiveElement[{Sqrt[2], 2^(1/3)}]},"
+            " Context @@ {pe[\"t\"]} === \"Trager`\" &&"
+            " AllTrue[pe[\"reps\"], PossibleZeroQ[#[[1]] - (#[[2]] /. pe[\"t\"] -> pe[\"theta\"])] &]]");
+    TR_NO_PRIVATE("Trager`TowerData[1/(1 + Sqrt[x + Sqrt[x]]), x]");
+    TR_NO_PRIVATE("Trager`TowerReduce[1/(1 + Sqrt[x + Sqrt[x]]), Trager`TowerData[1/(1 + Sqrt[x + Sqrt[x]]), x]]");
+    /* the public tower passed back reduces as the private one does */
+    TR_TRUE("With[{td = Trager`TowerData[1/(1 + Sqrt[x + Sqrt[x]]), x]},"
+            " Together[Trager`TowerReduce[1/(1 + Sqrt[x + Sqrt[x]]), td] - 1/(1 + td[[3, 2]])] =!= $Failed &&"
+            " PossibleZeroQ[(Trager`TowerReduce[1/(1 + Sqrt[x + Sqrt[x]]), td] /. {td[[3, 2]] -> Sqrt[x + Sqrt[x]], td[[3, 1]] -> Sqrt[x]})"
+            "   - 1/(1 + Sqrt[x + Sqrt[x]])]]");
+    TR_NO_PRIVATE("Trager`CurveFromRadicals[1/(1 + Sqrt[x + 1] + Sqrt[x - 1]), x, y]");
+    TR_TRUE("With[{c = Trager`CurveFromRadicals[1/(1 + Sqrt[x + 1] + Sqrt[x - 1]), x, y]}, c[\"toCurve\"][1/(1 + Sqrt[x + 1] + Sqrt[x - 1])] === c[\"f\"]]");
+    /* a public failure passed back is the package's failure again */
+    TR_TRUE("Trager`TragerFailQ[Trager`TragerFailure[\"Decline\", \"z\", <||>]]");
+    TR_TRUE("StringQ[MessageName[Trager`TragerFailure, \"usage\"]]");
+}
+
+/* D6 and the public twins of the reductions: every function of Trager` has a
+ * usage; Trager`KummerSplit (option "ReduceExponents") and
+ * Trager`UnnestRadicals show the Kummer pieces and the Euler image. */
+static void test_twins_and_usages(void) {
+    TR_TRUE("StringQ[MessageName[Trager`ElementaryIntegralQ, \"usage\"]]");
+    TR_TRUE("Select[Names[\"Trager`*\"], Function[n, With[{full = If[StringStartsQ[n, \"Trager`\"], n, \"Trager`\" <> n]},"
+            " ToExpression[\"Length[DownValues[\" <> full <> \"]] > 0\"] &&"
+            " !StringQ[ToExpression[\"MessageName[\" <> full <> \", \\\"usage\\\"]\"]]]]] === {}");
+    TR_TRUE("Trager`KummerSplit[x^(3/2)/(x + 1) + Sqrt[x] + 1/((x - 2) (x^3 + 1)^(1/3)), x] ==="
+            " {{1/(1 + x^3)^(1/3), 1/(-2 + x), True}, {Sqrt[x], 1, False}, {x^(3/2), 1/(1 + x), False}}");
+    TR_TRUE("Trager`KummerSplit[x^(3/2)/(x + 1) + Sqrt[x] + 1/((x - 2) (x^3 + 1)^(1/3)), x, \"ReduceExponents\" -> True] ==="
+            " {{(1 + x^3)^(2/3), 1/((-2 - x + x^2) (1 - x + x^2)), True}, {Sqrt[x], (1 + 2 x)/(1 + x), True}}");
+    TR_TRUE("Quiet[Trager`KummerSplit[Sqrt[x], x, \"Foo\" -> 1]] === $Failed");
+    TR_TRUE("Options[Trager`KummerSplit] === {\"ReduceExponents\" -> False}");
+    /* the Euler image of 1/Sqrt[x + Sqrt[x^2 + 1]] in the user's variable u, mapped back */
+    TR_NO_PRIVATE("Trager`UnnestRadicals[1/Sqrt[x + Sqrt[x^2 + 1]], x]");
+    TR_TRUE("With[{r = Trager`UnnestRadicals[1/Sqrt[x + Sqrt[x^2 + 1]], x, u]},"
+            " r[[2]] === u && FreeQ[r[[1]], x] && r[[5]] === True &&"
+            " PossibleZeroQ[D[r[[3]][Integrate[r[[1]], u]], x] - 1/Sqrt[x + Sqrt[x^2 + 1]]]]");
+    TR_TRUE("Trager`UnnestRadicals[Sqrt[x], x] === $Failed || ListQ[Trager`UnnestRadicals[Sqrt[x], x]]");
 }
 
 int main(void) {
@@ -123,6 +189,8 @@ int main(void) {
     test_constants_parameters();
     test_good_prime_log();
     test_public_failures();
+    test_public_values();
+    test_twins_and_usages();
     printf("trager_public_scoping: %d assertions passed\n", tr_assertions);
     return 0;
 }

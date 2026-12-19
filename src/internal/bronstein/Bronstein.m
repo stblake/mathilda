@@ -109,6 +109,7 @@ LoadModule["bronstein/Pipeline.m"];
 (* helper is br-prefixed for the same reason.                                 *)
 (* -------------------------------------------------------------------------- *)
 Unprotect[Bronstein`ElementaryIntegralQ];
+Bronstein`ElementaryIntegralQ::usage = "Bronstein`ElementaryIntegralQ[f, x] decides whether f has an antiderivative elementary in x by Bronstein's algorithm (Method -> \"Bronstein\"): True when the method exhibits an elementary closed form (verified), False when it proves that none exists (residue and Risch-DE certificates on the Log/Exp tower and its one radical), and unevaluated, with an ElementaryIntegralQ::undec message, when f is outside one simple radical extension of the tower or the method has no verdict. Other symbols than x are parameters: the verdict is generic over Q(parameters).";
 Bronstein`ElementaryIntegralQ::undec =
   "Cannot decide elementary integrability of `1` with respect to `2` by Bronstein's algorithm: `3`.";
 brEIQVerdict::usage = "brEIQVerdict[f, x] is True (Integrate`Bronstein[f, x] returned an antiderivative), False (it returned a non-elementarity certificate) or None after an ElementaryIntegralQ::undec message (no verdict).";

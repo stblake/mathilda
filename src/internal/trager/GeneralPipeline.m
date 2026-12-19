@@ -543,9 +543,9 @@ residueSupport[K_Association, B_Association, nrm_, Dn_, alpha_, Z_Symbol] :=
 (* non-principal orbit is NOT a certificate: the Q-basis construction runs.   *)
 (* -------------------------------------------------------------------------- *)
 
-generalLogPart::usage = "generalLogPart[B, r, Y] is the logarithmic part of the Hermite remainder r on the general record B, as expressions in B[\"x\"] and Y: {{coef, arg}, ...} (coef Log[arg]) and {{coef, RootSum[q, Function[# Log[arg]]], \"RootSum\"}, ...}, the sum checked exactly against r. Chooses between the orbit construction (generalOrbitLogPart, over Q(gamma) one factor of R at a time) and the Q-basis one (generalBasisLogPart, over the splitting field) as the radical path does. Throws a NonElementary certificate when the remainder is a nonzero holomorphic differential, the residual of a complete construction is nonzero, or (positive genus) a residue divisor has infinite order.";
+generalLogPart::usage = "generalLogPart[B, r, Y] is the logarithmic part of the Hermite remainder r on the general record B, as expressions in B[\"x\"] and Y: {{coef, arg}, ...} (coef Log[arg]) and {{coef, RootSum[q, Function[# Log[arg]]], \"RootSum\"}, ...}, the sum checked exactly against r. Chooses between the orbit construction (generalOrbitLogPart, over Q(gamma) one factor of R at a time) and the Q-basis one (generalBasisLogPart, over the splitting field) as the radical path does; in positive genus the trace integrals (generalTraceIntegralLogPart, TraceIntegrals.m) come after the orbits and before any construction over the splitting field, an answer only with a zero exact residual. Throws a NonElementary certificate when the remainder is a nonzero holomorphic differential, the residual of a complete construction is nonzero, or (positive genus) a residue divisor has infinite order.";
 generalLogPart[B_Association, r_List, Y_Symbol] := Module[
-  {F0 = baseField[], x = B["x"], Dn, G, Z = Unique["Z"], R, nrm, degs, crude, basisFirst, attempt, orb, orbitFirst},
+  {F0 = baseField[], x = B["x"], Dn, G, Z = Unique["Z"], R, nrm, degs, crude, basisFirst, attempt, orb, orbitFirst, traceTried = False},
   Dn = commonDenominator[r, x];
   G = kc[F0, Together[# Dn]] & /@ r;
   nrm = If[KeyExistsQ[B, "NF"],
@@ -592,17 +592,31 @@ generalLogPart[B_Association, r_List, Y_Symbol] := Module[
   If[orbitFirst,
     orb = generalOrbitLogPart[B, r, Dn, G, nrm, R, Z];
     If[orb =!= $Failed, Return[generalOrbitExpressions[B, orb, Z, Y], Module]]];
+  (* the trace integrals after the orbits, before the certificate and any
+     construction over the splitting field (TraceIntegrals.m, as tragerLogPart
+     does on the radical engine): the trace divisors over Q(gamma), an answer
+     only with a zero exact residual, never a verdict.  The whole-curve route
+     of a square root (wholeCurveGate2Q) reached the splitting field of degree
+     24 here: 537 s and 28,103 leaves on the quartic trace witness *)
+  If[orbitFirst,
+    traceTried = True;
+    With[{ti = generalTraceIntegralLogPart[B, r, Dn, G, nrm, R, Z, Y]}, If[ti =!= $Failed, Return[ti, Module]]]];
   (* a certificate first when the field of all residues may be larger than
      that of one: trace functionals over Q(gamma) (throws, or no verdict) *)
   If[B["genus"] =!= 0 && crude > Max[degs], generalTraceCertificate[B, r, Dn, G, nrm, R, Z]];
   If[basisFirst,
+    tragerNoteRoute["GeneralQBasis"];
     attempt = catchTrager[generalBasisLogPart[B, r, Dn, G, nrm, R, Z]];
     If[!tragerFailQ[attempt], Return[generalBasisExpressions[attempt[[1]], B, attempt[[2]], Y], Module]];
     If[!tragerRetryableQ[attempt] || Max[degs] === 1, Throw[attempt, "TragerFail"]]];
   orb = If[orbitFirst, $Failed, generalOrbitLogPart[B, r, Dn, G, nrm, R, Z]];
   If[orb =!= $Failed, Return[generalOrbitExpressions[B, orb, Z, Y], Module]];
+  If[!traceTried && B["genus"] =!= 0 && crude > Max[degs],
+    traceTried = True;
+    With[{ti = generalTraceIntegralLogPart[B, r, Dn, G, nrm, R, Z, Y]}, If[ti =!= $Failed, Return[ti, Module]]]];
   If[B["genus"] === 0, throwInternal["generalGenus0DivisorNotPrincipal"]];
   If[basisFirst, Throw[attempt, "TragerFail"]];
+  tragerNoteRoute["GeneralQBasis"];
   attempt = generalBasisLogPart[B, r, Dn, G, nrm, R, Z];
   generalBasisExpressions[attempt[[1]], B, attempt[[2]], Y]];
 

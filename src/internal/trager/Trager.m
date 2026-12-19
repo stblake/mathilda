@@ -110,6 +110,16 @@ If[!ValueQ[$GoodPrimeLog], $GoodPrimeLog = None];
 $GoodPrimeRecord::usage = "Trager`$GoodPrimeRecord is the residue-divisor record (an Association: \"B\" the curve record with B[\"x\"], B[\"y\"] its variables, \"R\" the residue polynomial in \"Z\", \"roots\", \"degs\", \"coeffs\", ...) that the general engine's good-prime search reduced last while Trager`$GoodPrimeLog was a list; None otherwise.";
 If[!ValueQ[$GoodPrimeRecord], $GoodPrimeRecord = None];
 
+(* Public twins of the two reductions TragerIntegrate uses on several and on
+   nested radicals, so that a session can show the pieces without another
+   package's context.  Every name in full: KummerRadicals` is on the context
+   path here, so a bare KummerSplit would be that package's symbol. *)
+Unprotect[Trager`KummerSplit, Trager`KummerRationalize, Trager`UnnestRadicals];
+Trager`KummerSplit::usage = "Trager`KummerSplit[f, x] writes f, rational in x and flat radicals b^e (b rational in x, free of radicals), as {{M, g, single}, ...} with f = Sum g M, g rational in x, M a radical monomial (1 for the rational part); single is True when M is the only monomial of its Kummer class, so that g M can be integrated through one radical. None when f has fewer than two radicands, a nested radical, or a radical sum in the denominator (Trager`KummerRationalize clears that first). Option \"ReduceExponents\" -> True reduces every radical exponent to [0, 1), the integer part going into the rational cofactor, so that monomials differing by a rational factor are one piece -- as TragerIntegrate does over Q(parameters); default False. The public twin of KummerRadicals`KummerSplit.";
+Options[Trager`KummerSplit] = {"ReduceExponents" -> False};
+Trager`KummerRationalize::usage = "Trager`KummerRationalize[f, x] writes f, rational in x and flat radicals, with a denominator free of radicals, f = N/d (d in Q(x), N a polynomial in the radicals s_b = b^(1/q_b) of degree < q_b in each), the denominator inverted in the Kummer ring one radical at a time: an identity of functions for principal values. f itself when its denominator has no radical; None when f has fewer than two radicands, a nested radical, or a denominator that is a zero divisor in the ring. The public twin of KummerRadicals`KummerRationalize.";
+Trager`UnnestRadicals::usage = "Trager`UnnestRadicals[f, x] rewrites f, an algebraic function of x with nested radicals, by exact changes of variable x = phi(u) (flattening of Moebius radicands, the Euler parametrisation of a conic, a conic in x^k) into g(u) = f(phi(u)) phi'(u), rational in u and flat radicals: {g, u, back, own, sameFieldQ}, where back maps an antiderivative of g in u to one of f in x (u is a radical expression in x: the Euler parameter), own is {} and sameFieldQ True (the image field is the integrand's, so g dx is elementary iff f dx is). Trager`UnnestRadicals[f, x, u] uses the symbol u for the new variable. $Failed when the steps do not reach flat radicals. The public twin of Unnest`UnnestRadicals, as TragerIntegrate uses it on nested radicals.";
+
 Begin["`Private`"];
 
 (* Siblings are read INTO this private context, so their short function names *)
@@ -165,6 +175,7 @@ LoadModule["trager/Conditions.m"];   (* GenericConditions: the exceptional param
 (* resolve to another method's predicate.                                     *)
 (* -------------------------------------------------------------------------- *)
 Unprotect[Trager`ElementaryIntegralQ];
+Trager`ElementaryIntegralQ::usage = "Trager`ElementaryIntegralQ[f, x] decides whether f, an algebraic function of x, has an antiderivative elementary in x by Trager's algorithm (Method -> \"Trager\"): True when the method exhibits an elementary closed form (verified exactly), False when it proves that none exists (a certificate: a pole at infinity or a nonzero holomorphic part of the Hermite remainder, a residue divisor of infinite order), and unevaluated, with an ElementaryIntegralQ::undec message, when f is not an algebraic function of x, reaches a site not implemented yet, or the method has no verdict.";
 Trager`ElementaryIntegralQ::undec =
   "Cannot decide elementary integrability of `1` with respect to `2` by Trager's algorithm: `3`.";
 tragerEIQVerdict::usage = "tragerEIQVerdict[f, x] is True (Integrate`Trager[f, x] returned an antiderivative), False (it returned a non-elementarity certificate) or None after an ElementaryIntegralQ::undec message (no verdict).";
@@ -178,6 +189,20 @@ tragerEIQVerdict[f_, x_Symbol] := Module[{r = Quiet[Integrate`Trager[f, x]]},
       None]];
 Trager`ElementaryIntegralQ[f_, x_Symbol] := With[{v = tragerEIQVerdict[f, x]}, v /; BooleanQ[v]];
 Protect[Trager`ElementaryIntegralQ];
+
+(* the public twins (usages above) *)
+Trager`KummerSplit[f_, x_Symbol, opts___Rule] := Module[{bad = Complement[First /@ {opts}, {"ReduceExponents"}]},
+  If[bad =!= {}, Message[Trager`KummerSplit::optx, First[bad]]; Return[$Failed, Module]];
+  Block[{KummerRadicals`$ReduceExponents = TrueQ[Lookup[{opts}, "ReduceExponents", False]]},
+    KummerRadicals`KummerSplit[f, x]]];
+Trager`KummerSplit::optx = "Unknown option `1`; the option is \"ReduceExponents\".";
+Trager`KummerRationalize[f_, x_Symbol] := KummerRadicals`KummerRationalize[f, x];
+(* the variables of the pure function back, private to Unnest`, become public
+   twins (tragerPublicForm); the new variable u is the package's own symbol *)
+Trager`UnnestRadicals[f_, x_Symbol] := tragerPublicForm["Trager`", "Unnest`Private`", Unnest`UnnestRadicals[f, x]];
+Trager`UnnestRadicals[f_, x_Symbol, u_Symbol] := With[{r = Trager`UnnestRadicals[f, x]},
+  If[ListQ[r] && Length[r] >= 2 && MatchQ[r[[2]], _Symbol], r /. r[[2]] -> u, r]];
+Protect[Trager`KummerSplit, Trager`KummerRationalize, Trager`UnnestRadicals];
 
 (* -------------------------------------------------------------------------- *)
 (* The scoping constructs (usages above).  Internal`InheritedBlock keeps the  *)

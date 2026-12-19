@@ -71,6 +71,16 @@ catchTrager[expr_] := Catch[expr, "TragerFail"];
 (* info] object itself (tragerFailQ), as catchTrager does.  Without it the    *)
 (* user saw an uncaught Hold[Throw[...]].  The private function keeps its     *)
 (* Throw: the package's own callers never go through the alias.               *)
+(* A public value holds no private symbol either (tragerPublicForm): the       *)
+(* failure object is returned as Trager`TragerFailure[class, reason, info], a  *)
+(* private function inside a value (a pure function's body) as its public     *)
+(* alias, and any other private symbol -- the Unique variables of a record,   *)
+(* the pattern variables of a rule -- as its twin of the same name in the     *)
+(* public context.  The twins are registered, and an alias maps them (and    *)
+(* TragerFailure) back on the way in (tragerPublicInbound), so a value passed *)
+(* from one public function to another reaches the implementation unchanged.  *)
+(* A private symbol with definitions and no alias is left as it is: a twin    *)
+(* would not carry its definitions.                                          *)
 (* -------------------------------------------------------------------------- *)
 tragerPublicOrderQ::usage = "tragerPublicOrderQ[short] is True for the private functions whose value is the order of a divisor class (torsionOrder, torsionOrderSpec, torsionOrderWith, paramTorsionOrderSpec, generalTorsionOrder): their public aliases answer Infinity where the function throws a NonElementary certificate (the divisor has infinite order).";
 tragerPublicOrderQ[short_String] := MemberQ[{"torsionOrder", "torsionOrderSpec", "torsionOrderWith", "paramTorsionOrderSpec", "generalTorsionOrder"}, short];
@@ -82,7 +92,61 @@ tragerPublicValue[_String, v_] := v;
 tragerPublicNote::usage = "tragerPublicNote[short] is the sentence appended to the usage of the public alias of short: what the alias returns where the function throws.";
 tragerPublicNote[short_String] := If[tragerPublicOrderQ[short],
   " As a public function it returns Infinity where the implementation throws a NonElementary certificate (the divisor has infinite order), and the tragerFail[class, reason, info] object for any other failure it throws.",
-  " As a public function it returns the tragerFail[class, reason, info] object of any failure the implementation throws (Trager`TragerFailQ), never an uncaught Throw."];
+  " As a public function it returns the Trager`TragerFailure[class, reason, info] object of any failure the implementation throws (Trager`TragerFailQ), never an uncaught Throw, and no Trager`Private` symbol in its value (tragerPublicForm)."];
+
+Trager`TragerFailure::usage = "Trager`TragerFailure[class, reason, info] is the failure a public Trager` (or Bronstein`) library function returns where its implementation throws one: class is \"NonElementary\" (a certificate), \"Decline\", \"Incomplete\", \"Unimplemented\", \"ConstantField\" or \"Internal\", reason a string and info an association of details. Trager`TragerFailQ tests for it; passed back to a public function it is the package's own failure object again. TragerIntegrate and Integrate report failures as lists instead.";
+
+tragerPublicTwin::usage = "tragerPublicTwin[full] is the public symbol (held, HoldComplete[s]) standing for the private symbol of full name full in public values, registered by tragerPublicForm; tragerPublicBack[pubFull] the private one (HoldComplete) behind a public twin or alias, for tragerPublicInbound.";
+tragerPublicBack::usage = tragerPublicTwin::usage;
+tragerPublicAliasOf::usage = "tragerPublicAliasOf[privFull] is the full name of the public alias of the private function privFull (tragerExportLibrary), Missing otherwise.";
+tragerPublicAliasOf[_] := Missing[];
+
+tragerPublicSymbols::usage = "tragerPublicSymbols[e, ctxs] is the list of the distinct symbols of e (heads included, held parts included) whose context is one of the strings ctxs, each as HoldComplete[s].";
+tragerPublicSymbols[e_, ctxs_List] := Select[
+  DeleteDuplicates[Cases[HoldComplete[e], s_Symbol :> HoldComplete[s], {0, Infinity}, Heads -> True]],
+  MemberQ[ctxs, Context @@ #] &];
+
+tragerDefinedQ::usage = "tragerDefinedQ[h] is True when the symbol in h = HoldComplete[s] has definitions (own, down or sub values).";
+tragerDefinedQ[HoldComplete[s_Symbol]] := Length[OwnValues[s]] > 0 || Length[DownValues[s]] > 0 || Length[SubValues[s]] > 0;
+
+tragerPublicForm::usage = "tragerPublicForm[pub, priv, v] is the value v of a public alias with no symbol of the private context priv (nor tragerFail): tragerFail[c, r, info] -> Trager`TragerFailure[c, r, info], a private function with a public alias -> the alias, any other private symbol without definitions -> its twin pub <> name (registered for tragerPublicInbound; a twin name that has definitions of its own is not used). A Module variable (Temporary, with a value) inside a held part is replaced by its value. A private function without an alias stays as it is.";
+tragerPublicForm[pub_String, priv_String, v_] := Module[{hs, rules = {}},
+  hs = tragerPublicSymbols[v, DeleteDuplicates[{priv, "Trager`Private`"}]];
+  If[hs === {}, Return[v, Module]];
+  Do[
+    Module[{full = (Context @@ h) <> (SymbolName @@ h), tgt = None},
+      Which[
+        h === HoldComplete[tragerFail], tgt = "Trager`TragerFailure",
+        StringQ[tragerPublicAliasOf[full]], tgt = tragerPublicAliasOf[full],
+        (* a Module variable held in a pure function (back of UnnestRadicals):
+           its value, which is all it stands for *)
+        Context @@ h === priv && MemberQ[Attributes @@ h, Temporary] && Length[OwnValues @@ h] === 1,
+          AppendTo[rules, Replace[{h, OwnValues @@ h}, {HoldComplete[a_], {_ :> b_}} :> (HoldPattern[a] :> b)]],
+        Context @@ h =!= priv || tragerDefinedQ[h], tgt = None,
+        True,
+          With[{cand = StringReplace[full, StartOfString ~~ priv -> pub, 1]},
+            If[MatchQ[tragerPublicBack[cand], HoldComplete[_]] || !tragerDefinedQ[ToExpression[cand, InputForm, HoldComplete]],
+              tgt = cand]]];
+      If[StringQ[tgt],
+        tragerPublicBack[tgt] = h;
+        AppendTo[rules, Replace[{h, ToExpression[tgt, InputForm, HoldComplete]},
+          {HoldComplete[a_], HoldComplete[b_]} :> (HoldPattern[a] :> b)]]]],
+    {h, hs}];
+  If[rules === {}, v, v /. rules]];
+
+tragerPublicInbound::usage = "tragerPublicInbound[pub, hc] is the held argument sequence hc = HoldComplete[args] of a public alias with every public twin or alias registered by tragerPublicForm (Trager`TragerFailure included) replaced by the private symbol it stands for, so that a public value passed back reaches the implementation as the implementation made it.";
+tragerPublicInbound[pub_String, hc_HoldComplete] := Module[{hs, rules},
+  hs = Select[tragerPublicSymbols[hc, DeleteDuplicates[{pub, "Trager`"}]],
+    MatchQ[tragerPublicBack[(Context @@ #) <> (SymbolName @@ #)], HoldComplete[_]] &];
+  If[hs === {}, Return[hc, Module]];
+  rules = Replace[{#, tragerPublicBack[(Context @@ #) <> (SymbolName @@ #)]},
+    {HoldComplete[a_], HoldComplete[b_]} :> (HoldPattern[a] :> b)] & /@ hs;
+  hc /. rules];
+tragerPublicBack["Trager`TragerFailure"] = HoldComplete[tragerFail];
+
+tragerPublicCall::usage = "tragerPublicCall[pub, priv, short, HoldComplete[full], hc] is the call of a public alias: the held arguments hc mapped back (tragerPublicInbound), the private function full applied to them under Catch[..., \"TragerFail\"], the value made public (tragerPublicValue, then tragerPublicForm).";
+tragerPublicCall[pub_String, priv_String, short_String, HoldComplete[full_Symbol], hc_HoldComplete] :=
+  tragerPublicForm[pub, priv, tragerPublicValue[short, Catch[Apply[full, tragerPublicInbound[pub, hc]], "TragerFail"]]];
 tragerExportLibrary::usage = "tragerExportLibrary[pub, priv] makes every function of the private context priv (a symbol with DownValues and a usage message) visible in the public context pub as an alias pub <> Name, Name the short name with its first letter capitalised: the same attributes, the call passed on, the usage of the function, Protected. The alias catches a thrown \"TragerFail\" and returns tragerPublicValue of it (Infinity for an order function's NonElementary certificate, else the tragerFail object), so no internal Throw escapes a public call. Names that exist already in pub, System` or Mathilda` are skipped. Returns the list of public names made.";
 tragerAliasUsage::usage = "tragerAliasUsage[P, short, full, u] is the usage of the public alias P of the library function short (full name full) whose usage is u: u with its leading call form short[...] written with P (as the usage of Risch`PolyDivide begins Risch`PolyDivide[a, b, t]), or P: u when u does not begin with it, followed by the implementation's name.";
 tragerAliasUsage[P_String, short_String, full_String, u_String] :=
@@ -109,10 +173,11 @@ tragerExportLibrary[pub_String, priv_String] := Module[{made = {}, taken},
         cap = ToUpperCase[StringTake[short, 1]] <> StringDrop[short, 1];
         P = pub <> cap;
         If[!KeyExistsQ[taken, cap],
+          tragerPublicAliasOf[full] = P;
           ToExpression[
             "Attributes[" <> P <> "] = Attributes[" <> full <> "]; " <>
-            P <> "[Trager`Private`tragerExportArgs___] := Trager`Private`tragerPublicValue[\"" <> short <> "\", Catch[" <>
-              full <> "[Trager`Private`tragerExportArgs], \"TragerFail\"]]; " <>
+            P <> "[Trager`Private`tragerExportArgs___] := Trager`Private`tragerPublicCall[\"" <> pub <> "\", \"" <> priv <> "\", \"" <>
+              short <> "\", HoldComplete[" <> full <> "], HoldComplete[Trager`Private`tragerExportArgs]]; " <>
             P <> "::usage = tragerAliasUsage[\"" <> P <> "\", \"" <> short <> "\", \"" <> full <> "\", MessageName[" <> full <> ", \"usage\"]] <> " <>
               "Trager`Private`tragerPublicNote[\"" <> short <> "\"]; " <>
             "Protect[" <> P <> "]"];
@@ -287,7 +352,7 @@ tragerOption["ParamLinearSplit"] = True;
 (* unreleased (adversarial C15): radicals of perfect powers reduced (perfectPowerRadicals, Pipeline.m) *)
 tragerOption["PerfectPowerRadicals"] = True;
 
-tragerLogRoutes::usage = "tragerLogRoutes is the list of the constructions that built the logarithmic parts since it was last reset to {} (a diagnostic for tests and tools/trager_form_compare.py): \"Orbit\", \"SymmetrisedOrbit\" (one Galois orbit of residues at a time over K(gamma)), \"OrbitFailed\" (an orbit divisor not shown torsion; the former route follows), \"QBasis\" (Trager's Q-basis over the field of all residues), \"QuadraticOrbitBasis\", \"TraceIntegral\" (the trace integrals over the field of one residue, TraceIntegrals.m), \"TraceIntegralFailed\" (no answer from them; the former route follows).";
+tragerLogRoutes::usage = "tragerLogRoutes is the list of the constructions that built the logarithmic parts since it was last reset to {} (a diagnostic for tests and tools/trager_form_compare.py): \"Orbit\", \"SymmetrisedOrbit\" (one Galois orbit of residues at a time over K(gamma)), \"OrbitFailed\" (an orbit divisor not shown torsion; the former route follows), \"QBasis\" (Trager's Q-basis over the field of all residues), \"QuadraticOrbitBasis\", \"TraceIntegral\" (the trace integrals over the field of one residue, TraceIntegrals.m), \"TraceIntegralFailed\" (no answer from them; the former route follows) -- both on the radical and on the general engine --, \"GeneralQBasis\" (the general engine's Q-basis construction over the field of all residues).";
 tragerLogRoutes = {};
 tragerNoteRoute::usage = "tragerNoteRoute[s] appends s to tragerLogRoutes.";
 tragerNoteRoute[s_String] := (tragerLogRoutes = Append[tragerLogRoutes, s]; tragerVerbose[1, "route", "construction" -> s]; Null);

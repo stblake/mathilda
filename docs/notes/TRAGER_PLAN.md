@@ -3291,6 +3291,35 @@ the cubic forced through the step) gives `"TraceIntegralFailed"` (nonzero residu
 certificate. Tests: `trager_trace_integrals_tests` (groups units, quartic, quintic, genus2, option, cubic,
 nonelem, scaled, orbit).
 
+**The general engine too (unreleased, D11).** Combined with the whole-curve route for square roots
+(`wholeCurveGate2Q`, v0.7320, R4-E02), these witnesses -- a_0 and a_1 y both with irrational residues -- went
+to the general engine first, whose log part went from a failed orbit attempt straight to the Q-basis
+construction over the splitting field: 537 s and 28,103 leaves on the quartic, where the component route
+took 3.2 s. The suite switched the whole-curve route off and hid it. Now `generalLogPart` takes the trace
+integrals after its orbits and before the certificate and the splitting field
+(`generalTraceIntegralLogPart`, TraceIntegrals.m): the fields, factors, functionals and the linear system
+are shared with the radical engine (`traceFieldData`, `traceIntegralSystem`, `traceIntegralExpressions`);
+the divisors are `residueFactorIdeal`s over Q(gamma), their orders `generalTorsionOrder` at two good
+primes, their generators `principalGenerator`. Same contract: an answer only with a zero exact residual,
+anything else (an infinite order included) no verdict. Inside the whole-curve route a RootSum answer is
+also presented once, after the map back (`wholeCurvePresentOnce`): the curve presentation pass took 4.5 of
+10 s on the quartic and left the same answer. Default options, fresh process each, every answer
+verified (PossibleZeroQ):
+
+| witness | v0.7322 default (whole curve) | components (`"WholeCurveLogPart" -> False`) | now (whole curve) |
+|---|---|---|---|
+| Z^4 + Z + 1; y^2 = x^3 - 2, (3, 5) | 537 s (852 s at load 4-8), 28103 leaves | 3.4 s, 2293 | 5.6 s, 704 |
+| Z^5 - Z - 1; same | -- | 8.3 s, 5099 | 7.0 s, 1140 |
+| Z^4 + 2 Z + 2; genus 2, (1, 1) | -- | 6.8 s, 5255 | 7.2 s, 1494 |
+| Z^4 - Z^3 + 2 Z + 1; same as the first | -- | 10.4 s, 1807 | 14.7 s, 3547 |
+| Z^3 + Z^2 + 2 (cubic: no trace step) | -- | 5.4 s, 3274 | 3.4 s, 2443 |
+| R4-E02, 6 y'/(2 - y^3), y^2 = x^3 + x + 1 | 0.73 s, 162 | 18.5 s, 4022 | 0.77 s, 162 |
+| Schultz p.7; the order-29 integral | 0.06 s, 14; 0.65 s, 302 | (radical engine) | 0.08 s, 14; 0.67 s, 302 |
+
+The whole curve's answer is one RootSum family (one residue polynomial for f) and is the smaller on three
+witnesses of four; the fourth (residues also at (a, b) and at infinity) is twice the component answer.
+Test groups: the witnesses now run under the default options, with leaf bounds, plus e02.
+
 ## One radical of a linear radicand: the RootSum over the poles in t (unreleased, R4-C03 follow-up)
 
 `1/(x (x^24 + 1)^(1/24))` reaches the u = x^k route (`shiftedPowerReduce`) and becomes

@@ -1046,6 +1046,11 @@ presentCurveAnswer::usage = "presentCurveAnswer[f, F, Fxy, y, x] is the verified
 presentCurveAnswer[f_, F_, Fxy_, y_Symbol, x_Symbol] := Module[{G},
   If[!TrueQ[tragerOption["CurvePresentation"]] || !TrueQ[tragerOption["LogPresentation"]] ||
      LeafCount[F] > 3 tragerOption["RealFormMaxLeaves"], Return[F, Module]];
+  (* inside the whole-curve route (wholeCurveIntegral) an answer with a RootSum
+     is presented once, after the map back to the radical (presentable): its
+     pass here (logands of a RootSum, the point test modulo the curve) took
+     4.5 of 10 s on the quartic trace witness and left the same 704 leaves *)
+  If[TrueQ[wholeCurvePresentOnce] && !FreeQ[F, RootSum], Return[F, Module]];
   G = Quiet[Internal`CPUTimeConstrained[presentLogsRaw[F, {}, x], tragerOption["RealFormTime"], F]];
   G = If[G =!= F && LeafCount[G] < LeafCount[F] &&
      TrueQ[Quiet[Internal`CPUTimeConstrained[curveAntiderivativeQ[f, G, Fxy, y, x], 4 tragerOption["RealFormTime"], False]]],
@@ -2208,6 +2213,7 @@ stripLogConstants[F_, x_Symbol] := F /. Log[t_Times] :> Module[{v = Times @@ Sel
     Log[If[Head[e] === Plus && 2 Count[List @@ e, w_ /; Internal`SyntacticNegativeQ[w]] > Length[e], Expand[-e], v]]] /;
   AnyTrue[List @@ t, FreeQ[#, x] &];
 
+wholeCurvePresentOnce::usage = "wholeCurvePresentOnce is True (Block) during the general engine's run inside wholeCurveIntegral: presentCurveAnswer then leaves an answer with a RootSum as computed, since wholeCurveIntegral presents the answer after the map back to the radical (presentable).";
 wholeCurveY::usage = "wholeCurveY is the curve variable of wholeCurveIntegral (one fixed symbol: no symbol interned per call).";
 wholeCurveIntegral::usage = "wholeCurveIntegral[f, coeffs, n, g, yexpr, x, method] integrates f = Sum a_i y^i (y = yexpr, y^n = g) by the general engine on the whole curve Y^n - g (TragerIntegrateCurve, which declares its own constant field): the answer with Y -> yexpr, verified (antiderivativeQ) and presented (presentable); a certificate thrown on; None otherwise (the component route follows).";
 wholeCurveIntegral[f_, coeffs_List, n_Integer, g_, yexpr_, x_Symbol, method_String] := Module[{Yw = wholeCurveY, gn, gd, fy, r, F},
@@ -2215,7 +2221,7 @@ wholeCurveIntegral[f_, coeffs_List, n_Integer, g_, yexpr_, x_Symbol, method_Stri
   (* y^n = gn/gd: with V = gd y, V^n = gn gd^(n-1), a polynomial curve *)
   fy = Together[Sum[coeffs[[i + 1]] (Yw/gd)^i, {i, 0, n - 1}]];
   r = Quiet[Block[{tragerAlgConstants = {}, tragerConstantI = False, tragerGeneralConstants = False,
-      tragerCurveConstantsDeclared = False, tragerCurveShapeChecked = False},
+      tragerCurveConstantsDeclared = False, tragerCurveShapeChecked = False, wholeCurvePresentOnce = True},
     TragerIntegrateCurve[fy, {Expand[Yw^n - gn gd^(n - 1)], Yw}, x, method]]];
   tragerVerbose[1, "route: the general engine on the whole curve (wholeCurveIntegral)", "value" -> r];
   Which[
@@ -2309,7 +2315,7 @@ tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
                   (D[Sqrt[x + a] (x + 2)^(1/3), x]: 30 s -> see TRAGER_PARAMETERS
                   section 22) *)
                With[{k0 = Block[{KummerRadicals`$ReduceExponents = tragerParams =!= {} && TrueQ[tragerOption["KummerReduceExponents"]]},
-                       KummerSplit[f, x]]},
+                       KummerRadicals`KummerSplit[f, x]]},
                  If[k0 === None, tragerKummerRationalized[f, x, method], k0]], None]},
     If[ks =!= None,
       tragerVerbose[1, "route: KummerSplit (f = Sum g M)", "Kummer classes" -> Length[ks], "{M, g, alone in its class}" -> ks];
@@ -2447,9 +2453,9 @@ tragerOption["KummerScreenBudget"] = 3;
 tragerKummerRationalized::usage = "tragerKummerRationalized[f, x, method] is the Kummer split (KummerSplit) of f with its radical denominator cleared (KummerRationalize), over Q(parameters) only (tragerOption[\"KummerRationalize\"]; False: None, the former decline). Each piece alone in its Kummer class is first screened under a CPU budget of tragerOption[\"KummerScreenBudget\"] seconds, and a NonElementary certificate of one of them is thrown as the certificate for f (the character projection commutes with D). None when the split does not apply.";
 tragerKummerRationalized[f_, x_Symbol, method_String] := Module[{fr, ks, h, r},
   If[tragerParams === {} || !TrueQ[tragerOption["KummerRationalize"]], Return[None, Module]];
-  fr = KummerRationalize[f, x];
+  fr = KummerRadicals`KummerRationalize[f, x];
   If[fr === None || fr === f, Return[None, Module]];
-  ks = Block[{KummerRadicals`$ReduceExponents = TrueQ[tragerOption["KummerReduceExponents"]]}, KummerSplit[fr, x]];
+  ks = Block[{KummerRadicals`$ReduceExponents = TrueQ[tragerOption["KummerReduceExponents"]]}, KummerRadicals`KummerSplit[fr, x]];
   If[ks === None, Return[None, Module]];
   tragerNoteRoute["KummerRationalize"];
   Do[If[TrueQ[piece[[3]]] && piece[[1]] =!= 1,

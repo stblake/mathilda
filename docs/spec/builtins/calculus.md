@@ -8743,8 +8743,17 @@ Each public symbol is an alias, created when the package loads (`tragerExportLib
 - it is Protected;
 - it never lets the package's internal failure escape. Inside the package a stage
   throws `Throw[tragerFail[class, reason, info], "TragerFail"]` and the entry point
-  catches it. An alias is an entry point too: it returns the `tragerFail[...]` object
-  (`Trager`TragerFailQ` tests for one) instead of leaving an uncaught `Hold[Throw[...]]`.
+  catches it. An alias is an entry point too: it returns the failure as
+  `Trager`TragerFailure[class, reason, info]` (`Trager`TragerFailQ` tests for one)
+  instead of leaving an uncaught `Hold[Throw[...]]`.
+- its value holds no private symbol (`tragerPublicForm`): the failure head is
+  `Trager`TragerFailure`, a private function inside the value (the body of
+  `CurveFromRadicals`' `"toCurve"`) is its public alias, a Module variable held in a
+  pure function is its value, and any other private symbol -- the generated variables
+  of `ConstPrimitiveElement` (`"t"`) and `TowerData`, the pattern variables of a rule --
+  is its twin of the same name in the public context. An alias maps the twins and
+  `TragerFailure` back on the way in, so a value passed from one public function to
+  another (`TowerReduce[e, TowerData[f, x]]`) reaches the implementation unchanged.
   The order functions (`Trager`TorsionOrder`, `TorsionOrderSpec`, `TorsionOrderWith`,
   `ParamTorsionOrderSpec`, `GeneralTorsionOrder`) answer `Infinity` for a
   NonElementary certificate (the orders modulo two primes disagree, so the divisor has
@@ -8767,6 +8776,29 @@ contexts). The mechanism is a registry of lazily loaded contexts and their loade
 - A re-entrancy guard covers the package's own `Names` calls while it loads.
 - A public name merely mentioned before the load (a bare `Trager`Hnf`) still gets its
   alias. Only names that already have definitions or attributes are skipped.
+
+### Public twins of the reductions, and the usages (unreleased)
+
+Three names let a session show the reductions `TragerIntegrate` applies to several and
+to nested radicals without another package's context:
+
+- `Trager`KummerSplit[f, x]` writes f, rational in x and flat radicals, as
+  `{{M, g, single}, ...}` with f = Sum g M (M a radical monomial, `single` True when M is
+  alone in its Kummer class); `None` outside that shape. Option
+  `"ReduceExponents" -> True` reduces each radical exponent to [0, 1), the integer part
+  going into g, as `TragerIntegrate` does over Q(parameters); default `False`. An
+  unknown option is `KummerSplit::optx` and `$Failed`. The twin of
+  `KummerRadicals`KummerSplit`.
+- `Trager`KummerRationalize[f, x]` clears a radical denominator in the Kummer ring: the
+  twin of `KummerRadicals`KummerRationalize`.
+- `Trager`UnnestRadicals[f, x]` and `Trager`UnnestRadicals[f, x, u]` give the image of a
+  nested-radical integrand under the exact changes of variable of `Unnest``
+  (`{g, u, back, own, sameFieldQ}`, the Euler parameter u, back mapping an
+  antiderivative in u to one in x), with the user's variable u in the second form. Its
+  value holds no `Unnest`Private`` symbol.
+
+`Trager`ElementaryIntegralQ` now has a usage message (its docstring was set in C only).
+Every function of `Trager`` has one.
 
 ### Scoped internal state and the good-prime log (v0.7315)
 
