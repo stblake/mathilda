@@ -2672,7 +2672,7 @@ complexStretchJumps[f_, F_, x_Symbol, b_] := Module[{pts, gl, nodes, wts, cnt = 
     {i, Length[pts] - 1}]; cnt, "csj"]];
 
 
-tidyCoefficients::usage = "tidyCoefficients[f, F, x] is the verified antiderivative F written as its algebraic part plus Sum c_i h_i, h_i its transcendental atoms (Log, ArcTan, ArcTanh, RootSum, UnitStep), each x-free coefficient c_i in its smallest exact form (Together, Expand, rootConstantRadical), when that is smaller and verifies again (antiderivativeQ); else F. A coefficient that cancels, ((Sqrt[2] + a) (Log[u]/(Sqrt[2] + a)))/3, or a product of conjugates, (-1 + Sqrt[2]) (1 + Sqrt[2]), is written as the number it is (TRAGER_ADVERSARIAL_R3 D12).";
+tidyCoefficients::usage = "tidyCoefficients[f, F, x] is the verified antiderivative F written as its algebraic part plus Sum c_i h_i, h_i its transcendental atoms (Log, ArcTan, ArcTanh, RootSum, UnitStep), each x-free coefficient c_i in its smallest exact form (Together, Together with the radicals as atoms, Expand, rootConstantRadical) and a common rational factor of coefficients in a rational ratio taken out (tidyCommonFactor), when that is smaller and verifies again (antiderivativeQ); else F. A coefficient that cancels, ((Sqrt[2] + a) (Log[u]/(Sqrt[2] + a)))/3, or a product of conjugates, (-1 + Sqrt[2]) (1 + Sqrt[2]), is written as the number it is (TRAGER_ADVERSARIAL_R3 D12).";
 tidyCoefficients[f_, F_, x_Symbol] := Module[{Fu, G},
   (* one spelling per radical of a constant sum: (3/32 + Sqrt[3]/32)^(1/4) in
      an ArcTan beside ((3 + Sqrt[3])/32)^(1/4) in its coefficient (R6-D03) *)
@@ -2692,14 +2692,28 @@ tidyCoefficientsOne[f_, F_, x_Symbol] := Module[{atoms, syms, Fs, coefs, alg, G,
   Fs = F /. Thread[atoms -> syms];
   coefs = D[Fs, #] & /@ syms;
   If[!FreeQ[coefs, x] || !And @@ (FreeQ[coefs, #] & /@ syms), Return[F]];
-  small[c_] := First[SortBy[DeleteDuplicates[Join[{c, Together[c], Expand[c]},
+  (* togetherAtoms: Together with the radicals as atoms, which cancels the
+     common factor of (-A - B) (A - B)/(A + B) when A and B are radicals of
+     expressions in a parameter radical (the even quartic over Q(a)) *)
+  small[c_] := First[SortBy[DeleteDuplicates[Join[{c, Together[c], togetherAtoms[c], Expand[c]},
       If[NumericQ[c] && !AtomQ[c], {rootConstantRadical[c], Quiet[Internal`CPUTimeConstrained[RootReduce[c], 1, c]]}, {}]]],
     {LeafCount[#], If[FreeQ[#, Root], 0, 1]} &]];
   alg = Fs /. Thread[syms -> 0];
-  G = alg + Total[MapThread[small[#1] #2 &, {coefs, atoms}]];
+  G = alg + Total[tidyCommonFactor[#, small] & /@ ratioGroups[MapThread[{small[#1], #2} &, {coefs, atoms}]]];
   If[LeafCount[G] < LeafCount[F] && FreeQ[G, Root] === FreeQ[F, Root] &&
      TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, G, x], 4 tragerOption["RealFormTime"], False]]],
     G, F]];
+
+tidyCommonFactor::usage = "tidyCommonFactor[g, small] is the sum Sum c_i h_i of a ratio group g = {{c_i, h_i}, ...} (ratioGroups: every c_i/c_1 rational) in its smallest form (LeafCount), the terms whose coefficients are equal up to sign taken together: term by term, or with the common factor k = +-c_i taken out, small[k] Sum (c_i/k) h_i -- (2 ArcTan[y] - 2 ArcTanh[1/y])/4 is (ArcTan[y] - ArcTanh[1/y])/2. Coefficients of different size stay apart (1/4 ArcTan[u] + 1/2 ArcTanh[v], not (ArcTan[u] + 2 ArcTanh[v])/4). An identity.";
+tidyCommonFactor[g_List, small_] := Module[{rs},
+  rs = Together[#[[1]]/g[[1, 1]]] & /@ g;
+  If[Length[g] < 2 || !AllTrue[rs, MatchQ[#, _Integer | _Rational] &], Return[Total[#[[1]] #[[2]] & /@ g]]];
+  (* one class per |c_i| *)
+  Total[Function[cl, Module[{k = cl[[1, 1]], cs},
+      cs = {Total[#[[1]] #[[2]] & /@ cl], small[k] Total[(Together[#[[1]]/k] #[[2]]) & /@ cl], small[-k] Total[(-Together[#[[1]]/k] #[[2]]) & /@ cl]};
+      (* the first smallest: term by term on a tie *)
+      If[Length[cl] < 2, cs[[1]], cs[[First[Ordering[LeafCount /@ cs]]]]]]] /@
+    GatherBy[g, Abs[Together[#[[1]]/g[[1, 1]]]] &]]];
 
 rootConstantsRadical::usage = "rootConstantsRadical[f, F, x] is the verified antiderivative F with its constants (outside RootSums) written over the integrand's own constant field first (constFieldPresent, Constants.m: Root objects and nested radicals denested), then every maximal numeric subexpression that still carries a Root object written in its simplest form (rootConstantRadical), each step kept when no larger and verified again (antiderivativeQ); else F.";
 (* Adversarial C14: a residue in the field of all residues is a polynomial in  *)
@@ -2769,11 +2783,11 @@ tragerParamPresent[f_, Fx_, x_Symbol] := Module[{tidy},
   If[tidy =!= Fx && LeafCount[tidy] < LeafCount[Fx /. RootSum[q_, Function[b_]] /; tragerQuadraticQ[q] :> tragerRootSum2[q, b, False]] &&
      antiderivativeQ[f, tidy, x], tidy, Fx]];
 
-presentReal::usage = "presentReal[f, F, x] is the real form of the verified antiderivative F (LogToArcTan.m) when that passes antiderivativeQ, else F itself. The real form is not attempted on answers above tragerOption[\"RealFormMaxLeaves\"] leaves and is given tragerOption[\"RealFormTime\"] seconds.";
+presentReal::usage = "presentReal[f, F, x] is the real form of the verified antiderivative F (LogToArcTan.m) when that passes antiderivativeQ, else F itself (F under tragerOption[\"RealForm\"] -> False). The real form is not attempted on answers above tragerOption[\"RealFormMaxLeaves\"] leaves and is given tragerOption[\"RealFormTime\"] seconds.";
 presentReal[f_, Fx_, x_Symbol] := Module[{real},
   (* an integrand with complex constants (Q(i)) has a genuinely complex
      antiderivative: its "real form" is not the same function *)
-  If[!FreeQ[f, _Complex], Return[Fx]];
+  If[!FreeQ[f, _Complex] || !TrueQ[tragerOption["RealForm"]], Return[Fx]];
   (* The real form is presentation only (Fx is already verified): skip it on *)
   (* large answers and bound its time, rather than spend minutes in Together *)
   (* over nested radicals.                                                   *)

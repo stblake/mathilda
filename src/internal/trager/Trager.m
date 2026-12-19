@@ -67,6 +67,7 @@
 LoadModule["mixed/KummerRadicals.m"];   (* KummerSplit, KummerIntegrate: products of flat radicals *)
 LoadModule["algebraic/Unnest.m"];      (* UnnestRadicals: nested radicals to flat ones by changes of variable *)
 LoadModule["algebraic/MethodVerbose.m"]; (* the stage trace shared with the other integration methods (Trager`$VerboseLevel) *)
+LoadModule["algebraic/RootSumPresent.m"]; (* the real form, the continuity repair and their diagnostics (Trager`RealJumps, ...) *)
 BeginPackage["Trager`", {"Mathilda`", "KummerRadicals`"}];
 
 TragerIntegrate::usage = "TragerIntegrate[f, x, method] integrates f, an algebraic function of x over Qbar, by Trager's algorithm: one radical r(x)^(1/n), r in Q(x), by the radical engine (Trager's simple radical extensions); several radicals (Kummer split, else a compositum curve), nested radicals (Unnest, then a plane curve) and real roots Surd[u, n] (as the principal radical, mapped back) by the same reductions and the general plane-curve engine; algebraic-number constants and symbolic parameters in the constant field. method is \"Trager\" (the complete algorithm: divisors, principal generators, torsion orders by reduction modulo primes) or \"Kauers\" (Kauers' Groebner-basis heuristic for the logarithmic part). It returns
@@ -119,6 +120,16 @@ Trager`KummerSplit::usage = "Trager`KummerSplit[f, x] writes f, rational in x an
 Options[Trager`KummerSplit] = {"ReduceExponents" -> False};
 Trager`KummerRationalize::usage = "Trager`KummerRationalize[f, x] writes f, rational in x and flat radicals, with a denominator free of radicals, f = N/d (d in Q(x), N a polynomial in the radicals s_b = b^(1/q_b) of degree < q_b in each), the denominator inverted in the Kummer ring one radical at a time: an identity of functions for principal values. f itself when its denominator has no radical; None when f has fewer than two radicands, a nested radical, or a denominator that is a zero divisor in the ring. The public twin of KummerRadicals`KummerRationalize.";
 Trager`UnnestRadicals::usage = "Trager`UnnestRadicals[f, x] rewrites f, an algebraic function of x with nested radicals, by exact changes of variable x = phi(u) (flattening of Moebius radicands, the Euler parametrisation of a conic, a conic in x^k) into g(u) = f(phi(u)) phi'(u), rational in u and flat radicals: {g, u, back, own, sameFieldQ}, where back maps an antiderivative of g in u to one of f in x (u is a radical expression in x: the Euler parameter), own is {} and sameFieldQ True (the image field is the integrand's, so g dx is elementary iff f dx is). Trager`UnnestRadicals[f, x, u] uses the symbol u for the new variable. $Failed when the steps do not reach flat radicals. The public twin of Unnest`UnnestRadicals, as TragerIntegrate uses it on nested radicals.";
+
+(* Public twins of the diagnostics of the shared presentation package
+   (algebraic/RootSumPresent.m, loaded above), so that a session reads the
+   jumps and candidates of a Trager answer in this context.  Every name in
+   full: RootSumPresent` is on the context path once loaded. *)
+Unprotect[Trager`RealJumps, Trager`RootSumCandidates, Trager`StepCertificate, Trager`ExplicitRoots];
+Trager`RealJumps::usage = "Trager`RealJumps[f, F, x] is the list {{x0, J}, ...} of the jumps J of the antiderivative F of f at the points x0 of the real domain of f (where f is real and finite): an ArcTan summand whose argument passes through infinity there, or a summand c Log[a], c not real, whose argument crosses the negative real axis; {} when F is continuous there. The points are found on a sample of the real line refined at the critical points of each argument (the real roots of the norms of its numerator, denominator and radicands, bracketed exactly), each jump measured and coincident jumps added. A numeric diagnostic, not a proof; $Failed with symbolic parameters. The public twin of RootSumPresent`RealJumps.";
+Trager`RootSumCandidates::usage = "Trager`RootSumCandidates[f, F, x] is the list of the real forms the presentation considers for the antiderivative F of f: each small RootSum of F written out (every spelling of the roots of a parametric binomial or even quartic), the result in real form and its logarithms combined; other RootSums are kept. The candidates are not verified and not repaired: First[Trager`RootSumCandidates[f, F, x]], with F the answer under Trager`WithTragerOptions[{\"LogPresentation\" -> False}, ...], is a real form before the continuity repair. The public twin of RootSumPresent`RootSumCandidates.";
+Trager`StepCertificate::usage = "Trager`StepCertificate[F, x] is True when every step c UnitStep[a x + b] of the antiderivative F (a pinned cut of the continuity repair) is proved exact: at its point q = -b/a the jumps of the summands of F -- 2 Pi s for a two-argument ArcTan[u, v] on its cut, Sign[a] for the step, 0 for every other atom, each proved continuous -- times their coefficients add up to exactly 0. False when any of this cannot be proved; True for F without steps. The proof is local to the step points: that no cut is crossed elsewhere is the numeric Trager`RealJumps. The public twin of RootSumPresent`StepCertificate.";
+Trager`ExplicitRoots::usage = "Trager`ExplicitRoots[p, z] is the list of the roots of the polynomial p in z in radicals, as the presentation writes them out of a RootSum (degree <= 2 in z^k over Q, complex roots of z^k by half angles for k a power of two, quartics in z^k (k <= 2) split over a real quadratic field, binomials z^k - C and quadratics and even quartics over Q(params)), or None. Trager`ExplicitRoots[p, z, v] picks the spelling v of the roots of a parametric binomial z^k = C (1: C^(1/k) times the k-th roots of 1; 2, k even: (-C)^(1/k) times the k-th roots of -1) or even quartic (2: the denested roots), $Failed when there is no spelling v. The public twin of RootSumPresent`ExplicitRoots.";
 
 Begin["`Private`"];
 
@@ -203,6 +214,15 @@ Trager`UnnestRadicals[f_, x_Symbol] := tragerPublicForm["Trager`", "Unnest`Priva
 Trager`UnnestRadicals[f_, x_Symbol, u_Symbol] := With[{r = Trager`UnnestRadicals[f, x]},
   If[ListQ[r] && Length[r] >= 2 && MatchQ[r[[2]], _Symbol], r /. r[[2]] -> u, r]];
 Protect[Trager`KummerSplit, Trager`KummerRationalize, Trager`UnnestRadicals];
+
+(* the presentation diagnostics (usages above); a value of the shared package
+   holds no private symbol (tragerPublicForm) *)
+Trager`RealJumps[f_, F_, x_Symbol] := RootSumPresent`RealJumps[f, F, x];
+Trager`RootSumCandidates[f_, F_, x_Symbol] := tragerPublicForm["Trager`", "RootSumPresent`Private`", RootSumPresent`RootSumCandidates[f, F, x], HoldComplete[f, F, x]];
+Trager`StepCertificate[F_, x_Symbol] := RootSumPresent`StepCertificate[F, x];
+Trager`ExplicitRoots[p_, z_Symbol] := Trager`ExplicitRoots[p, z, 1];
+Trager`ExplicitRoots[p_, z_Symbol, v_Integer] := tragerPublicForm["Trager`", "RootSumPresent`Private`", RootSumPresent`ExplicitRoots[p, z, v], HoldComplete[p, z]];
+Protect[Trager`RealJumps, Trager`RootSumCandidates, Trager`StepCertificate, Trager`ExplicitRoots];
 
 (* -------------------------------------------------------------------------- *)
 (* The scoping constructs (usages above).  Internal`InheritedBlock keeps the  *)

@@ -177,6 +177,27 @@ static void test_perfect_power_radicals(void) {
     TR_TRUE("perfectPowerRadicals[1/Sqrt[x^2 + 1], x, \"Trager\"] === None");
 }
 
+/* SI II, Chapter 15: a common rational factor of coefficients in a rational
+ * ratio is taken out (tidyCommonFactor, Pipeline.m), and a coefficient that
+ * cancels over radicals of a parameter is cancelled (togetherAtoms). */
+static void test_tidy_common_factor(void) {
+    TR_TRUE("tidyCommonFactor[{{1/2, h1}, {-1/2, h2}}, Identity] === (h1 - h2)/2");
+    TR_TRUE("tidyCommonFactor[{{2/3, h1}, {-2/3, h2}, {1/3, h3}}, Identity] === 2 (h1 - h2)/3 + h3/3");
+    /* coefficients of different size stay apart */
+    TR_TRUE("tidyCommonFactor[{{1/4, h1}, {1/2, h2}}, Identity] === h1/4 + h2/2");
+    /* coefficients not in a rational ratio, or one term: as they are */
+    TR_TRUE("tidyCommonFactor[{{1/2, h1}}, Identity] === h1/2");
+    TR_TRUE("tidyCommonFactor[{{Sqrt[2], h1}, {1, h2}}, Identity] === Sqrt[2] h1 + h2");
+    /* (2 ArcTan[y] - 2 ArcTanh[1/y])/4 was never reduced, not even by TidyCoefficients (29 leaves) */
+    TR_TRUE("prRun[1/(x (x^4 + 1)^(1/4))] === (ArcTan[(1 + x^4)^(1/4)] - ArcTanh[1/(1 + x^4)^(1/4)])/2");
+    TR_TRUE("Trager`TidyCoefficients[1/(x (x^4 + 1)^(1/4)), (2 ArcTan[(1 + x^4)^(1/4)] - 2 ArcTanh[(1 + x^4)^(-1/4)])/4, x] ==="
+            " (ArcTan[(1 + x^4)^(1/4)] - ArcTanh[1/(1 + x^4)^(1/4)])/2");
+    /* the even quartic over Q(a): the factor A + B of (-A - B) ((A - B) T1/(A + B) - T2) cancelled (313 leaves before) */
+    TR_TRUE("With[{f = 1/((x^2 + x + a) Sqrt[x])}, With[{r = prRun[f]}, prOK[f, r] && FreeQ[r, RootSum | Complex] &&"
+            " LeafCount[r] <= 270 && Count[r, _ArcTanh, {0, Infinity}] === 2 && FreeQ[r, Power[_Plus, -1] ArcTanh[_]]]]");
+    TR_TRUE("togetherAtoms[(-Sqrt[u] - Sqrt[v]) (Sqrt[u] - Sqrt[v])/(Sqrt[u] + Sqrt[v])] === -Sqrt[u] + Sqrt[v]");
+}
+
 int main(void) {
     tr_init();
     define_helpers();
@@ -192,6 +213,7 @@ int main(void) {
     TC_TIMED(test_casus_irreducibilis_and_quartics);
     TC_TIMED(test_root_constants_radical);
     TC_TIMED(test_perfect_power_radicals);
+    TC_TIMED(test_tidy_common_factor);
     printf("trager_presentation: %d assertions passed\n", tr_assertions);
     return 0;
 }

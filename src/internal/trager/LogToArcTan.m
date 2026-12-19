@@ -351,10 +351,10 @@ unitLogTerm[t_, x_Symbol, zeroQ_] := Module[{lg = Cases[{t}, Log[u_] /; !FreeQ[u
   If[A === 0 || B === 0 || !FreeQ[{A, B}, Complex] ||
      !If[zeroQ === Automatic, unitModulusQ[A, B, x], unitModulusQ[A, B, x, zeroQ]], Return[t]];
   arcTanTerm[c2, A, B, x]];
-unitLogArcTan::usage = "unitLogArcTan[f, F, x] is the verified antiderivative F with every summand I k Log[u] whose argument has constant modulus (u = A + I B, A^2 + B^2 constant, k real) written -k ArcTan[B/A] (unitLogTerm), when that verifies again (antiderivativeQ); else F.  F unchanged when f has complex constants or F has none.  unitLogArcTan[f, F, x, zeroQ, okQ] decides the modulus by zeroQ and the result by okQ (a plane curve: curveZeroQ, curveAntiderivativeQ).";
+unitLogArcTan::usage = "unitLogArcTan[f, F, x] is the verified antiderivative F with every summand I k Log[u] whose argument has constant modulus (u = A + I B, A^2 + B^2 constant, k real) written -k ArcTan[B/A] (unitLogTerm), when that verifies again (antiderivativeQ); else F.  F unchanged when f has complex constants or F has none, and under tragerOption[\"RealForm\"] -> False.  unitLogArcTan[f, F, x, zeroQ, okQ] decides the modulus by zeroQ and the result by okQ (a plane curve: curveZeroQ, curveAntiderivativeQ).";
 unitLogArcTan[f_, F_, x_Symbol] := unitLogArcTan[f, F, x, Automatic,
   TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, #, x], 4 tragerOption["RealFormTime"], False]]] &];
-unitLogArcTan[f_, F_, x_Symbol, zeroQ_, okQ_] := If[!FreeQ[f, Complex] || FreeQ[F /. _RootSum -> 0, Complex], F,
+unitLogArcTan[f_, F_, x_Symbol, zeroQ_, okQ_] := If[!TrueQ[tragerOption["RealForm"]] || !FreeQ[f, Complex] || FreeQ[F /. _RootSum -> 0, Complex], F,
   Module[{ts = presentTerms[F, x], us, G},
     us = unitLogTerm[#, x, zeroQ] & /@ ts;
     If[us === ts, Return[F, Module]];

@@ -219,7 +219,8 @@ static void test_c03(void) {
         " c03F = Integrate[#, x, Method -> \"Trager\"] & /@ c03f; True");
     free(r);
     TR_TRUE("AllTrue[Range[5], TrueQ[PossibleZeroQ[D[c03F[[#]], x] - c03f[[#]]]] && r4Num[c03F[[#]], c03f[[#]]] &]");
-    TR_EQ("LeafCount /@ c03F", "{33, 43, 33, 35, 29}");
+    /* 1/(x (x^4 + 1)^(1/4)): 29 -> 27 since the common factor of (2 ArcTan - 2 ArcTanh)/4 is taken out */
+    TR_EQ("LeafCount /@ c03F", "{33, 43, 33, 35, 27}");
     TR_TRUE("Cases[c03F[[1]], Log[a_] :> a, Infinity] === {(x^24 + 1)^(1/24) - #1} &&"
             " Cases[c03F[[2]], Log[a_] :> a, Infinity] === {(x^2 + 1)^(1/50) - #1} &&"
             " Cases[c03F[[3]], Log[a_] :> a, Infinity] === {(x^7 + 1)^(1/11) - #1} &&"

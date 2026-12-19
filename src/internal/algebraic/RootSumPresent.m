@@ -1725,6 +1725,7 @@ $quickForms = False;        (* bestForm: the cheap forms only (continuityRepair'
 continuousForm[f_, G_, x_Symbol, ok_] := continuousForm[f, G, x, ok, repairTime[]];
 continuousForm[f_, G_, x_Symbol, ok_, t_] := Module[{r},
   If[FreeQ[G, ArcTan], Return[{G, {}}]];
+  If[!TrueQ[$ContinuityRepair], Return[{G, $Failed}]];   (* the switch, below: G as built *)
   r = Block[{$repairState = {G, $Failed, Infinity}},
     With[{v = Quiet[MemoryConstrained[Internal`CPUTimeConstrained[ContinuityRepair[f, G, x], t, $Failed], maxMemory[], $Failed]]},
       (* on expiry, the repair so far *)
@@ -1748,6 +1749,10 @@ continuousForm[f_, G_, x_Symbol, ok_, t_] := Module[{r},
       If[found =!= {}, r = {First[SortBy[found, LeafCount]], {}}]]];
   r];
 $PinnedCuts = True;   (* RootSumPresent`Private`$PinnedCuts = False: no pinned cuts *)
+(* RootSumPresent`Private`$ContinuityRepair = False: no repair and no pinned cuts; *)
+(* a candidate is taken as built, its jumps not measured (Trager's switch        *)
+(* tragerOption["ContinuityRepair"], scoped by tragerVerboseRootSums)          *)
+$ContinuityRepair = True;
 
 PresentContinuous[f_, F_, x_Symbol, verify_] := PresentContinuous[f, F, x, verify, repairTime[]];
 PresentContinuous[f_, F_, x_Symbol, verify_, t_] := critScoped[presentContinuous[f, F, x, verify, t]];

@@ -301,6 +301,50 @@ static void test_twin_bijection(void) {
             " Trager`Private`tragerFail[\"NonElementary\", _, _]]");
 }
 
+/* SI II, Chapter 15 ("The Form of the Answer"): the presentation switches
+ * and the public twins of the presentation diagnostics, so that a session
+ * shows each step of the presentation without RootSumPresent` or a private
+ * name.  Trager.m loads algebraic/RootSumPresent.m. */
+static void test_presentation_switches(void) {
+    TR_TRUE("MemberQ[$Packages, \"RootSumPresent`\"] || DownValues[RootSumPresent`RealJumps] =!= {}");
+    TR_TRUE("SubsetQ[Trager`TragerOptionNames[], {\"RealForm\", \"ContinuityRepair\", \"EvenQuarticDenest\"}] &&"
+            " {Trager`TragerOption[\"RealForm\"], Trager`TragerOption[\"ContinuityRepair\"], Trager`TragerOption[\"EvenQuarticDenest\"]} === {True, True, True}");
+    TR_TRUE("AllTrue[{Trager`RealJumps, Trager`RootSumCandidates, Trager`StepCertificate, Trager`ExplicitRoots},"
+            " StringQ[MessageName[#, \"usage\"]] &]");
+    TR_TRUE("With[{u = MessageName[Trager`TragerOption, \"usage\"]}, StringQ[u] && AllTrue[{\"RealForm\", \"ContinuityRepair\", \"EvenQuarticDenest\"}, StringContainsQ[u, #] &]]");
+    /* "RealForm" -> False: the complex logarithm of the construction */
+    TR_TRUE("With[{f = (2 + x^2)/((x^2 - 2) Sqrt[x^4 - 5 x^2 + 4])},"
+            " With[{r = Trager`WithTragerOptions[{\"RealForm\" -> False}, Integrate[f, x, Method -> \"Trager\"]]},"
+            "  !FreeQ[r, Complex] && !FreeQ[r, Log] && FreeQ[r, ArcTan] && PossibleZeroQ[D[r, x] - f]] &&"
+            " Integrate[f, x, Method -> \"Trager\"] === -ArcTan[x/Sqrt[4 - 5 x^2 + x^4]]]");
+    TR_TRUE("With[{f = x/((x^2 - 3) Sqrt[x^3 + 3 x])},"
+            " With[{r = Trager`WithTragerOptions[{\"RealForm\" -> False}, Integrate[f, x, Method -> \"Trager\"]]},"
+            "  !FreeQ[r, RootSum] && PossibleZeroQ[D[r, x] - f]]]");
+    /* "ContinuityRepair" -> False: the real form as built jumps by Pi Sqrt[3]/2 at 2.549;
+     * the default is continuous (Trager`RealJumps) */
+    TR_TRUE("With[{f = x^(1/3)/(1 + x)}, With[{r0 = Trager`WithTragerOptions[{\"ContinuityRepair\" -> False}, Integrate[f, x, Method -> \"Trager\"]],"
+            "   r1 = Integrate[f, x, Method -> \"Trager\"]},"
+            "  PossibleZeroQ[D[r0, x] - f] && FreeQ[r0, RootSum | Complex] && Length[Trager`RealJumps[f, r0, x]] === 1 &&"
+            "  Abs[Trager`RealJumps[f, r0, x][[1, 2]]] > 2.7 && Trager`RealJumps[f, r1, x] === {}]]");
+    /* "EvenQuarticDenest" -> False: the nested roots, a larger real form */
+    TR_TRUE("With[{f = 1/((x^2 + x + a) Sqrt[x])}, With[{r0 = Trager`WithTragerOptions[{\"EvenQuarticDenest\" -> False}, Integrate[f, x, Method -> \"Trager\"]],"
+            "   r1 = Integrate[f, x, Method -> \"Trager\"]},"
+            "  PossibleZeroQ[D[r0, x] - f] && FreeQ[r0, RootSum] && LeafCount[r0] > LeafCount[r1]]]");
+    /* the switches are restored */
+    TR_TRUE("{Trager`TragerOption[\"RealForm\"], Trager`TragerOption[\"ContinuityRepair\"], Trager`TragerOption[\"EvenQuarticDenest\"]} === {True, True, True}"
+            " && RootSumPresent`Private`$ContinuityRepair === True && RootSumPresent`Private`$ParamBiquadraticDenest === True");
+    /* the public twins of the diagnostics */
+    TR_TRUE("Trager`ExplicitRoots[z^4 - 1/1728, z] === RootSumPresent`ExplicitRoots[z^4 - 1/1728, z] && Length[Trager`ExplicitRoots[z^4 - 1/1728, z]] === 4");
+    TR_TRUE("Trager`ExplicitRoots[z^3 - a, z, 7] === $Failed");
+    TR_TRUE("Trager`StepCertificate[ArcTan[x], x] === True && Trager`RealJumps[1/(1 + x^2), ArcTan[x], x] === {}");
+    TR_TRUE("With[{f = 1/(1 + x^2)}, Length[Trager`RealJumps[f, -ArcTan[1/x], x]] === 1]");
+    TR_TRUE("With[{f = x/((x^2 - 3) Sqrt[x^3 + 3 x])},"
+            " With[{cs = Trager`RootSumCandidates[f, Trager`WithTragerOptions[{\"LogPresentation\" -> False}, Integrate[f, x, Method -> \"Trager\"]], x]},"
+            "  ListQ[cs] && cs =!= {} && FreeQ[First[cs], RootSum] && PossibleZeroQ[D[First[cs], x] - f]]]");
+    TR_TRUE("Module[{v = Trager`RootSumCandidates[x^3 (qpb x^3 - qpa)^(2/3), Trager`WithTragerOptions[{\"LogPresentation\" -> False}, Integrate[x^3 (qpb x^3 - qpa)^(2/3), x, Method -> \"Trager\"]], x]},"
+            " v =!= {} && FreeQ[Cases[HoldComplete[v], s_Symbol :> Context[s], {0, Infinity}, Heads -> True], \"Trager`Private`\" | \"RootSumPresent`Private`\"]]");
+}
+
 int main(void) {
     alarm(400);
     tr_init();
@@ -312,6 +356,7 @@ int main(void) {
     test_twins_and_usages();
     test_stable_names_and_twins();
     test_twin_bijection();
+    test_presentation_switches();
     printf("trager_public_scoping: %d assertions passed\n", tr_assertions);
     return 0;
 }

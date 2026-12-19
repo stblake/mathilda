@@ -5477,7 +5477,8 @@ sections 9 to 15).
   found by one linear system over Q(params) and proved (`tragerOption["ParamResidueMinimalPolynomial"]`).
 - *Even quartics.* A biquadratic RootSum over Q(params) is also written over
   Sqrt[c0/c4], and the smaller real form is kept. `1/((x^2 + x + a) Sqrt[x])` has
-  leaf 313, against 626 before. Switch: ``RootSumPresent`Private`$ParamBiquadraticDenest``.
+  leaf 313, against 626 before (270 since the coefficient tidying cancels the common
+  factor A + B). Switch: `Trager`WithTragerOptions[{"EvenQuarticDenest" -> False}, ...]`.
 - *Speed.* The presentation no longer simplifies parametric log arguments
   (`((2 x + 1)/(x + a))^(1/6)`: 48 s -> 1.3 s). The trace certificate tries its first good
   points under a budget each (`tragerOption["TraceSpecializationPoints"]`,
@@ -5564,6 +5565,11 @@ up to a constant, and the result is kept only when it is no larger and verifies 
   `Integrate[(1 + Sqrt[2])/(x Sqrt[x^3 + 3 + 2 Sqrt[2]]), x, Method -> "Trager"]` is
   `Log[...]/3`, where it carried `(-1 + Sqrt[2]) (1 + Sqrt[2])`, and the a + Sqrt[2] variant
   `-Log[x^3]/3 + Log[...]/3`, where a factor `Sqrt[2] + a` cancelled.
+  Coefficients in a rational ratio share their common factor (`tidyCommonFactor`):
+  `1/(x (x^4 + 1)^(1/4))` gives `(ArcTan[y] - ArcTanh[1/y])/2`, where it was
+  `(2 ArcTan[y] - 2 ArcTanh[1/y])/4`. A coefficient is also put over one denominator with
+  its radicals as atoms, which cancels the factor A + B of the even quartic over Q(a)
+  (313 -> 270 leaves).
 - *Algebraic part.* Collected in the powers of the radical: `x^5 (3 x^2 + 2)^(3/2)` gives
   `((2 + 3 x^2)^(5/2) (32 - 120 x^2 + 315 x^4))/8505`.
 - *RootSum families.* Factors free of the root, the construction's reference poles,
@@ -8808,6 +8814,33 @@ to nested radicals without another package's context:
 
 `Trager`ElementaryIntegralQ` now has a usage message (its docstring was set in C only).
 Every function of `Trager`` has one.
+
+### Presentation switches and diagnostics (unreleased)
+
+For *Symbolic Integration II*, Chapter 15 ("The Form of the Answer"): each step of the
+presentation can be turned off alone, and its diagnostics are public. Each switch is a
+`Trager`WithTragerOptions` name with a usage in `Trager`TragerOption::usage`.
+
+- `"RealForm" -> False` keeps the complex logarithms and RootSums the construction
+  found: no formal real part (`presentReal`), no `I k Log[u]` with |u| constant as an
+  ArcTan (`unitLogArcTan`), and no explicit real RootSums or continuity repair
+  (`RootSumPresent`PresentRootSums`). The other identities still apply. For
+  `(2 + x^2)/((x^2 - 2) Sqrt[x^4 - 5 x^2 + 4])` it gives
+  `-I Log[(-I x + Sqrt[4 - 5 x^2 + x^4])/(-2 + x^2)]`, against `-ArcTan[x/Sqrt[4 - 5 x^2 + x^4]]`.
+  Before, this took `"RealFormMaxLeaves" -> 0` with `"LogPresentation" -> False`.
+- `"ContinuityRepair" -> False` takes the smallest verified real candidate as it is built,
+  with no repair and no pinned `UnitStep` cuts. For `x^(1/3)/(1 + x)` that form jumps by
+  `Pi Sqrt[3]/2` at x = 2.549; the default is continuous.
+- `"EvenQuarticDenest" -> False` writes an even quartic RootSum over Q(params) with the
+  nested roots only (Lemma B of TRAGER_PARAMETERS section 24 off).
+
+`LoadModule["trager/Trager.m"]` loads `algebraic/RootSumPresent.m`, and four public twins
+read the presentation's diagnostics in `Trager``:
+- `Trager`RealJumps[f, F, x]`: the jumps `{{x0, J}, ...}` of F on the real domain of f
+  (numeric).
+- `Trager`RootSumCandidates[f, F, x]`: the unverified, unrepaired real candidates for F.
+- `Trager`StepCertificate[F, x]`: True when every pinned cut of F is proved exact.
+- `Trager`ExplicitRoots[p, z]` and `[p, z, v]`: the roots of p in radicals, spelling v.
 
 ### Scoped internal state and the good-prime log (v0.7315)
 
