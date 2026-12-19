@@ -1739,8 +1739,15 @@ possible: the decline is the only cost.
 The first Kauers audit found 189 of 380 parametric variants failing with the internal
 error `kInvNotScalar`. `groebnerLex` (KauersLogTerms.m) called `GroebnerBasis[polys,
 {x, Y, Z}]`, which takes the parameters as further variables of Q[x, Y, Z, params]: a
-different ideal. On 1/((x - b) Sqrt[x^2 + 1]) it eliminated everything to
-1 - 2 b^2 + b^4. The monic normalisation then divided by a malformed coefficient.
+different ideal. On 1/((x - b) Sqrt[x^2 + 1]) the malformed call produced the polynomial
+1 - 2 b^2 + b^4 = (b^2 - 1)^2, and the monic normalisation then divided by it. That polynomial
+is an artefact of the malformed computation, not the elimination ideal: the residue ideal
+(Y^2 - x^2 - 1, x - b, Y - Z E', (1 + b^2) Z^2 - 1), E = (x - b)(x^2 + 1), has the lex basis
+{(1 + b^2) Z^2 - 1, Y - (1 + b^2) Z, x - b} in Q[b, x, Y, Z], and its elimination ideal in Q[b]
+is 0, since a solution exists for every b with b^2 != -1. A correct instance of the pitfall is
+the ideal of the wrong guess "residue 1", (Y^2 - x^2 - 1, x - b, Z Y - 1, Z - 1): the unit
+ideal over Q(b), but {b^2, Z - 1, Y - 1, x - b} in Q[b, x, Y, Z], which eliminates to (b^2), a
+condition on b (SI II, Section 14.7).
 
 - Over Q(params) the basis is now computed with `CoefficientDomain -> RationalFunctions`,
   after the parametric denominators of the input are cleared (they are units).
