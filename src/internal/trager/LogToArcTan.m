@@ -386,6 +386,10 @@ presentLogsPre[f_, F_, x_Symbol] := Module[{G},
      logand reduced modulo the RootSum polynomial (rootSumReduceBodies) *)
   If[TrueQ[tragerOption["RootSumReduceBodies"]],
     G = Quiet[Internal`CPUTimeConstrained[rootSumReduceBodies[G, x], tragerOption["RealFormTime"], G]]];
+  (* RootSum families whose roots correspond under a rational map merged
+     over one polynomial (rootSumMerge) *)
+  If[TrueQ[tragerOption["RootSumMerge"]],
+    G = Quiet[Internal`CPUTimeConstrained[rootSumMerge[G, x], tragerOption["RealFormTime"], G]]];
   (* RootSum families over a monic integral polynomial, logands primitive
      (rootSumNormalize) *)
   If[TrueQ[tragerOption["RootSumNormalize"]],
@@ -601,6 +605,151 @@ rootSumReduceOne[q_Function, b_Function, x_Symbol] := Catch[Module[
         monic[Numerator[a]]/monic[Denominator[a]]]]]] /@ terms];
   new = With[{bf = Function[Evaluate[body /. r -> Slot[1]]]}, RootSum[q, bf]];
   If[LeafCount[new] <= LeafCount[old], new, old]], "rsReduce"];
+
+(* -------------------------------------------------------------------------- *)
+(* Merging RootSum families (R4 workstream 7, "a pass that merges RootSum      *)
+(* families over the same polynomial"; TRAGER_PLAN, the tower example        *)
+(* x^4/(1 - x Sqrt[x^2 + 1] Sqrt[1 - x^2 - Sqrt[x^2 + 1]])).  Two families     *)
+(* RootSum[P1, b1] and RootSum[P2, b2] of the same degree often run over the   *)
+(* same residues written twice: the unnested answer of the tower example has  *)
+(* a rational component Sum_alpha c(alpha) Log[t - alpha], P1(alpha) = 0, and *)
+(* the Rothstein-Trager family of the image, whose residues Z are the roots   *)
+(* of P2 = 94958271409 Z^12 - ... and are exactly 2 c(alpha).  When a map     *)
+(* phi(alpha) = mu c(alpha) (c a coefficient of b1, or the root itself; mu a  *)
+(* rational read off numerically) satisfies P2(phi(alpha)) = 0 modulo P1 --   *)
+(* exactly, phi reduced to a polynomial modulo P1 -- and takes distinct values *)
+(* on the roots of P1, it is a bijection from the roots of P1 to those of P2,  *)
+(* so Sum_{P2(Z) = 0} b2(Z) = Sum_{P1(alpha) = 0} b2(phi(alpha)): the second   *)
+(* family is written over P1, every power of the root reduced modulo P1, and  *)
+(* the two bodies are added.  The identity is exact term by term (the same    *)
+(* summands, reindexed; a logand divided by a positive rational, which moves *)
+(* it by a constant and not its argument), so branches and real-line          *)
+(* continuity are                                                             *)
+(* unchanged; the merged family is kept only when it prints shorter with     *)
+(* smaller integers, and only for degree >= 4 (a cubic or quadratic family is *)
+(* written out in radicals later, family by family).                         *)
+(* -------------------------------------------------------------------------- *)
+
+tragerOption["RootSumMerge"] = True;
+
+rootSumMerge::usage = "rootSumMerge[F, x] merges RootSum families of F (summands k RootSum[P, b], k a constant) of the same degree whose roots correspond under a rational map phi of the roots of one (rootSumMap): RootSum[P1, b1] + RootSum[P2, b2] = RootSum[P1, b1 + b2(phi)], each logand of b2(phi) with the powers of the root reduced modulo P1 and its positive rational content removed (rootSumSubstitute), a coefficient common to all logarithms of the merged body taken out (rootSumCommonFactor).  An identity up to an additive constant; only families of degree >= 4 (lower degrees are written out in radicals, family by family), and F unchanged unless the result prints shorter and its largest integer has fewer digits.";
+rootSumMerge[F_, x_Symbol] := Module[{terms, fams = {}, rest = {}, Z = Unique["Trager`Private`rmz"], i, j, phi, merged, G},
+  terms = If[Head[F] === Plus, List @@ F, {F}];
+  Scan[Function[t, Module[{rs = Cases[{t}, _RootSum, {0, Infinity}], k},
+      If[Length[rs] === 1 && MatchQ[rs[[1]], RootSum[_Function, _Function]] &&
+         FreeQ[k = Together[t/rs[[1]]], x] && FreeQ[k, RootSum] && NumericQ[k] &&
+         With[{P = Expand[Numerator[Together[rs[[1, 1]][Z]]]]},
+           PolynomialQ[P, Z] && FreeQ[P, x] && AllTrue[CoefficientList[P, Z], rationalNumberQ]],
+        AppendTo[fams, {Expand[Numerator[Together[rs[[1, 1]][Z]]]], k rs[[1, 2]][Z]}],
+        AppendTo[rest, t]]]], terms];
+  If[Length[fams] < 2, Return[F, Module]];
+  fams = {Expand[#[[1]]/Coefficient[#[[1]], Z, Exponent[#[[1]], Z]]], #[[2]]} & /@ fams;
+  (* the family over the polynomial with the smallest integers first: the
+     others are written over it *)
+  fams = SortBy[fams, {StringLength[ToString[InputForm[#[[1]]]]] &}];
+  merged = True;
+  While[merged, merged = False;
+    (* degree >= 4 only: a family of degree <= 3 is written out in radicals
+       later (ExplicitRoots: Cardano, Viete), each family on its own -- one
+       merged cubic body with two logands came out 35 times larger
+       (x^7 (2 + x^3)^(4/3)/(1 + x^3) under GeneralisedGunther) *)
+    Do[If[!merged && i =!= j && Exponent[fams[[i, 1]], Z] === Exponent[fams[[j, 1]], Z] && Exponent[fams[[i, 1]], Z] >= 4,
+        phi = rootSumMap[fams[[i, 1]], fams[[i, 2]], fams[[j, 1]], Z, x];
+        If[phi =!= None,
+          fams[[i, 2]] = rootSumCommonFactor[fams[[i, 2]] + rootSumSubstitute[fams[[j, 2]], phi, fams[[i, 1]], Z, x], x];
+          fams = Delete[fams, j]; merged = True]],
+      {i, Length[fams]}, {j, Length[fams]}]];
+  G = Total[rest] + Total[Map[Function[fm, With[{qf = Function[Evaluate[fm[[1]] /. Z -> Slot[1]]], bf = Function[Evaluate[fm[[2]] /. Z -> Slot[1]]]},
+      RootSum[qf, bf]]], fams]];
+  (* judged by the printed size, as rootSumNormalize: the merge shrinks the
+     integers of the logands more than their leaf count *)
+  (* and only when the integers shrink: the point of the merge is a family
+     written with the other's small integers *)
+  If[StringLength[ToString[InputForm[G]]] < StringLength[ToString[InputForm[F]]] &&
+     rootSumMaxDigits[G] < rootSumMaxDigits[F], G, F]];
+
+rootSumMaxDigits::usage = "rootSumMaxDigits[e] is the largest number of digits of an integer in e (of a numerator or denominator of a rational), 0 for none.";
+rootSumMaxDigits[e_] := Max[0, IntegerLength /@ Cases[{e /. Rational[a_, b_] :> {a, b}}, _Integer, Infinity]];
+
+rootSumMap::usage = "rootSumMap[P1, b1, P2, Z, x] is {phi, rho}: phi(Z) a polynomial of degree below deg P1 with P2(phi(alpha)) = 0 for every root alpha of P1 (exactly: P2(phi) = 0 modulo P1) taking distinct values on those roots, so that alpha -> phi(alpha) is a bijection onto the roots of P2, and rho = mu c(Z) the rational function phi is modulo P1, c a coefficient of a logarithm in the body b1 (or Z itself) and mu a rational matched numerically.  None when there is none.  P1 and P2 monic, squarefree, of the same degree, rational.";
+rootSumMap[P1_, b1_, P2_, Z_Symbol, x_Symbol] := Catch[Module[{n = Exponent[P1, Z], r1, r2, cands, tol = 10^-25},
+  If[Exponent[PolynomialGCD[P1, D[P1, Z]], Z] > 0 || Exponent[PolynomialGCD[P2, D[P2, Z]], Z] > 0, Throw[None, rootSumMap]];
+  r1 = Quiet[N[Table[Root[Function[Evaluate[P1 /. Z -> Slot[1]]], k], {k, n}], 50]];
+  r2 = Quiet[N[Table[Root[Function[Evaluate[P2 /. Z -> Slot[1]]], k], {k, n}], 50]];
+  If[!VectorQ[r1, NumericQ] || !VectorQ[r2, NumericQ], Throw[None, rootSumMap]];
+  (* the coefficient of each logarithm of b1 (b1 is linear in its logarithms) *)
+  cands = With[{lg = DeleteDuplicates[Cases[{b1}, _Log, {0, Infinity}]]},
+    With[{ls = Table[Unique["Trager`Private`rml"], {Length[lg]}]},
+      With[{e = Expand[b1 /. Thread[lg -> ls]]}, Together[Coefficient[e, #]] & /@ ls]]];
+  cands = DeleteDuplicates[Join[{Z}, cands]];
+  cands = Select[cands, FreeQ[#, x | Log] && !FreeQ[#, Z] &];
+  Do[Module[{vals = Quiet[N[c /. Z -> #, 50]] & /@ r1, k0, mu, phi},
+      If[!VectorQ[vals, NumericQ] || Min[Abs[vals]] < tol ||
+         Min[Flatten[Table[Abs[vals[[a]] - vals[[b]]], {a, n}, {b, a + 1, n}]]] < tol, Continue[]];
+      Do[mu = Rationalize[r2[[1]]/vals[[k0]], 10^-30];
+        If[!rationalNumberQ[mu] || mu === 0 || IntegerLength[Denominator[mu]] > 12, Continue[]];
+        If[!AllTrue[vals, Min[Abs[r2 - mu #]] < tol &], Continue[]];
+        phi = rootSumPolyMod[mu c, P1, Z];
+        If[phi =!= None && rootSumComposeZeroQ[P2, phi, P1, Z], Throw[{phi, mu c}, rootSumMap]],
+        {k0, n}]],
+    {c, cands}];
+  None], rootSumMap];
+
+rootSumPolyMod::usage = "rootSumPolyMod[c, P, Z] is the rational function c(Z) as a polynomial of degree below deg P modulo P (the denominator inverted by the extended Euclidean algorithm), or None when the denominator is not invertible.";
+rootSumPolyMod[c_, P_, Z_Symbol] := Module[{t = Together[c], n, d, eg},
+  n = Expand[Numerator[t]]; d = Expand[Denominator[t]];
+  If[FreeQ[d, Z], Return[Expand[PolynomialRemainder[n, P, Z]/d], Module]];
+  eg = PolynomialExtendedGCD[d, P, Z];
+  If[!FreeQ[eg[[1]], Z] || eg[[1]] === 0, Return[None, Module]];
+  Expand[PolynomialRemainder[Expand[n eg[[2, 1]]], P, Z]/eg[[1]]]];
+
+rootSumComposeZeroQ::usage = "rootSumComposeZeroQ[P2, phi, P1, Z] is True when P2(phi(Z)) = 0 modulo P1, by Horner's rule with a reduction modulo P1 at every step.";
+rootSumComposeZeroQ[P2_, phi_, P1_, Z_Symbol] := Module[{cl = Reverse[CoefficientList[P2, Z]], acc = 0},
+  Do[acc = Expand[PolynomialRemainder[Expand[acc phi + c], P1, Z]], {c, cl}];
+  acc === 0];
+
+rootSumSubstitute::usage = "rootSumSubstitute[b, {phi, rho}, P1, Z, x] is the body b(Z) with Z replaced by phi(Z) (a polynomial modulo P1; rho the rational function equal to it modulo P1, rootSumMap): each coefficient of a logarithm written in rho; each Log argument put over one denominator whose numerator and denominator are reduced modulo P1 as polynomials in Z, their coefficients kept as the products of x-dependent factors they were (frozen, so (x + Sqrt[1 + x^2])^2 is not multiplied out), and divided by their positive rational content (Log[k A] = Log[k] + Log[A] for k > 0: a constant).";
+rootSumSubstitute[b_, {phi_, rho_}, P1_, Z_Symbol, x_Symbol] := Module[{n = Exponent[P1, Z], pw, sub},
+  pw = NestList[Expand[PolynomialRemainder[Expand[# phi], P1, Z]] &, 1, 3 n];
+  (* a Log argument n/d: n and d as polynomials in Z whose coefficients are
+     products of powers of x-dependent factors, each factor frozen to a symbol
+     (so (x + Sqrt[1 + x^2])^2 is not multiplied out) *)
+  sub[a_] := Module[{fr = {}, fz, frz, red, nq, dq, r},
+    fz[e_] := With[{hit = SelectFirst[fr, #[[1]] === e &, None]},
+      If[hit =!= None, hit[[2]], With[{sy = Unique["Trager`Private`rmf"]}, AppendTo[fr, {e, sy}]; sy]]];
+    frz[e_] := Times @@ Map[Function[u, Which[NumericQ[u], u,
+        MatchQ[u, Power[_, _Integer]], fz[u[[1]]]^u[[2]], True, fz[u]]], If[Head[e] === Times, List @@ e, {e}]];
+    (* the powers of the root reduced modulo P1, the positive rational content removed *)
+    red[p_] := Module[{pe = Expand[p, Z], ts, q, d, g},
+      ts = If[Head[pe] === Plus, List @@ pe, {pe}];
+      q = Total[(With[{k = Exponent[#, Z]}, frz[#/Z^k] Z^k]) & /@ ts];
+      d = Exponent[q, Z];
+      q = If[d > 3 n, Expand[PolynomialRemainder[Expand[q /. Z -> phi], P1, Z]],
+        Expand[Sum[Coefficient[q, Z, k] pw[[k + 1]], {k, 0, d}]]];
+      g = Quiet[FactorTermsList[q]];
+      If[ListQ[g] && rationalNumberQ[g[[1]]] && g[[1]] =!= 0, Expand[q/Abs[g[[1]]]], q]];
+    nq = red[Numerator[a]]; dq = red[Denominator[a]];
+    (* a common factor of numerator and denominator in the frozen symbols and
+       the root cancelled: the same value of the argument *)
+    r = Quiet[Cancel[nq/dq]];
+    If[Head[r] === Cancel, r = nq/dq];
+    (* each coefficient of a power of the root factored in the frozen factors *)
+    (Collect[Numerator[r], Z, Factor]/Collect[Denominator[r], Z, Factor]) /. Dispatch[(#[[2]] -> #[[1]]) & /@ fr]];
+  Expand[b] /. {Log[a_] :> Log[sub[a]],
+                (* a coefficient as the rational function rho gives: it then shares
+                   its form with the coefficients of the family it joins *)
+                c_ /; FreeQ[c, x | Log] && !FreeQ[c, Z] :> Together[c /. Z -> rho]}];
+
+rootSumCommonFactor::usage = "rootSumCommonFactor[b, x] is the body b = Sum c_i(Z) Log[A_i] written c_1 Sum (c_i/c_1) Log[A_i] when every ratio c_i/c_1 is rational; b otherwise.";
+rootSumCommonFactor[b_, x_Symbol] := Module[{lg = DeleteDuplicates[Cases[{b}, _Log, {0, Infinity}]], ls, e, cs, rs},
+  If[Length[lg] < 2, Return[b, Module]];
+  ls = Table[Unique["Trager`Private`rmc"], {Length[lg]}];
+  e = Expand[b /. Thread[lg -> ls]];
+  cs = Together[Coefficient[e, #]] & /@ ls;
+  If[Together[e - cs . ls] =!= 0 || MemberQ[cs, 0], Return[b, Module]];
+  rs = Together[#/First[cs]] & /@ cs;
+  If[!VectorQ[rs, rationalNumberQ], Return[b, Module]];
+  First[cs] (rs . lg)];
 
 rootSumNormalize::usage ="rootSumNormalize[F, x] rewrites each RootSum[q, Function[b]] of F with q of degree d over Q: the root is scaled, Z = W/c with the least positive integer c making c^d q(W/c)/lc(q) monic with integer coefficients, and every logarithm Log[A] in the body (a rational function of the root, x and the radicals) is replaced by Log of the primitive part of A's numerator over the primitive part of its denominator. Both are identities up to an additive constant: the first renames the roots, the second changes Sum_gamma c(gamma) Log[k A] by (Sum c(gamma)) Log[k] only when k is free of the root -- the content is taken over Z only. A family is replaced only when it is smaller.";
 rootSumNormalize[F_, x_Symbol] := F /. RootSum[q_Function, b_Function] :> rootSumNormalizeOne[q, b, x];

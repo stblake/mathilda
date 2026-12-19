@@ -2075,7 +2075,12 @@ its presented form); the presented answer is now checked first and returned. The
 RootSum families are genuine: their polynomials (`94958271409 Z^12 - ...` and
 `Z^12 + 2 Z^11 - ...`) are irreducible over Q, and the second is the Rothstein-Trager
 resultant of the image's rational component, with the same residues as the first.
-Merging the two families over that common residue polynomial is the next step.
+Merging the two families over that common residue polynomial is the next step. **Done (M8):** the
+residues of the second family are exactly twice the first family's coefficients c(alpha), and
+`rootSumMerge` (LogToArcTan.m, in presentLogsPre) writes it over the first family's polynomial
+(alpha -> 2 c(alpha), proved modulo that polynomial), the powers of the root reduced, the logand's
+rational content removed: one family over `Z^12 + 2 Z^11 - ...`, integers of at most 4 digits, 871
+leaves (760 before, two families), 2.3 s (17.7 s: the merged answer verifies in 0.5 s).
 
 **A slow elementary case** (user report). `(4 x^2 - 5)/((3 x^4 - 4)(x^2 + 1)^(1/4))` is
 elementary: on the elliptic curve `w^2 = v^3 - v` (v = y^2, w = x y) the poles are the

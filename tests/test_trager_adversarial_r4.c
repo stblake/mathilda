@@ -391,6 +391,79 @@ static void test_e02(void) {
     TR_EQ("Trager`Private`wholeCurveGate2Q[{1/x, 1/(x (x^2 + 1))}, x^2 + 1, x]", "False");
 }
 
+/* R4-B05 (and ch13 D1/D3): constants of the answer were read back through a
+ * primitive element of K0(gamma) -- a quartic or octic Root object -- and its
+ * nested-radical ToRadicals.  constFieldPresent (Constants.m) writes them over
+ * the integrand's own generators first (the kernel's constant-field tower,
+ * Internal`ConstantFieldReduce, with the integrand's atoms listed first). */
+static void test_b05(void) {
+    /* the unit steps: a Root object as a radical over Q(Sqrt[2], Sqrt[3]); a
+     * radicand's positive content taken out */
+    TR_TRUE("With[{c = Trager`Private`constRootRadical[Root[18225 - 378 #^2 + #^4 &, 4], {Sqrt[2], Sqrt[3]}]},"
+            " FreeQ[c, Root] && RootReduce[c - 9 Sqrt[2] - 3 Sqrt[3]] === 0]");
+    TR_TRUE("With[{c = Trager`Private`constRootRadical[Root[1 - 6 #^2 + 7 #^4 &, 2], {Sqrt[2]}]},"
+            " FreeQ[c, Root] && RootReduce[c + 1/Sqrt[3 + Sqrt[2]]] === 0]");
+    TR_TRUE("Trager`Private`constRadicandContent[Sqrt[14406 + 4802 Sqrt[2]], x] === 49 Sqrt[2] Sqrt[3 + Sqrt[2]]");
+    /* D1: Log[2 + Sqrt[(360 + 144 Sqrt[6])/2] + ... - 3 r^2 - r^3], r a quartic Root (191 leaves) */
+    TR_TRUE("Module[{y = (x^3 + 1)^(1/3), f, F}, f = D[Log[x - Sqrt[2] + y] + Sqrt[3] Log[x - Sqrt[3] + y], x];"
+            " F = Integrate[f, x, Method -> \"Trager\"];"
+            " FreeQ[F, Root | Integrate] && LeafCount[F] <= 60 &&"
+            " SubsetQ[{Sqrt[2], Sqrt[3]}, Cases[F, Power[c_?NumericQ, _Rational], Infinity]] &&"
+            " TrueQ[PossibleZeroQ[D[F, x] - f]] && r4Num[F, f]]");
+    /* D3: 64 leaves (Sqrt[(33343002 + 13463172 Sqrt[6])/2], a quartic Root
+     * equal to 3 Sqrt[3] + 9 Sqrt[2]) */
+    TR_TRUE("Module[{f = 1/((x - Sqrt[2]) Sqrt[x^2 + 1]), F}, F = Integrate[f, x, Method -> \"Trager\"];"
+            " FreeQ[F, Root | Integrate] && LeafCount[F] <= 40 && TrueQ[PossibleZeroQ[D[F, x] - f]] && r4Num[F, f]]");
+    /* D3 with the constant in the curve: a degree-8 Root and 40-digit
+     * rationals (393 leaves) */
+    TR_TRUE("Module[{f = 1/((x - Sqrt[3]) Sqrt[x^2 + Sqrt[2]]), F}, F = Integrate[f, x, Method -> \"Trager\"];"
+            " FreeQ[F, Root | Integrate] && LeafCount[F] <= 100 && Max[Abs[Cases[F, _Integer, Infinity]]] < 10^4 &&"
+            " TrueQ[PossibleZeroQ[D[F, x] - f]] && r4Num[F, f]]");
+    /* R4-B05's first reproducer: quartic Root constants inside the ArcTanh (140 leaves) */
+    TR_TRUE("Module[{f = Sqrt[2 - Sqrt[3] x]/(x + 1), F}, F = Integrate[f, x, Method -> \"Trager\"];"
+            " FreeQ[F, Root | Integrate] && LeafCount[F] <= 90 && TrueQ[PossibleZeroQ[D[F, x] - f]] && r4Num[F, f]]");
+    /* the pass is presentation only: switched off, the answer keeps its Root */
+    TR_TRUE("Module[{f = 1/((x - Sqrt[2]) Sqrt[x^2 + 1]), F},"
+            " F = Trager`WithTragerOptions[{\"ConstantFieldPresent\" -> False}, Integrate[f, x, Method -> \"Trager\"]];"
+            " !FreeQ[F, Root] && TrueQ[PossibleZeroQ[D[F, x] - f]]]");
+}
+
+/* R4-E03: the real form of a cubic residue family repeated the Cardano
+ * constant ((3 + Sqrt[23/3])/6)^(1/3) about a hundred times (3357 leaves).
+ * The real root of the RootSum polynomial is offered to constFieldPresent as
+ * a generator, so it is named once, as a Root object. */
+static void test_e03(void) {
+    TR_EQ("Trager`Private`constFieldRealRoots[RootSum[#^3 - # - 1 &, # Log[x - #] &] + RootSum[#^2 - 2 &, # Log[x - #] &], x]",
+          "{Root[-1 - #1 + #1^3 &, 1]}");
+    TR_TRUE("Module[{y = Sqrt[x^3 + 1], f, F},"
+            " f = Together[RootSum[#^3 - # - 1 &, Function[z, z (D[y, x] - z)/(y - 5 - z (x - 3))]]];"
+            " F = Integrate[f, x, Method -> \"Trager\"];"
+            " FreeQ[F, RootSum | Integrate] && LeafCount[F] < 2000 && !FreeQ[F, Root[-1 - #1 + #1^3 &, 1]] &&"
+            " FreeQ[F, Power[c_ /; NumericQ[c] && !Trager`Private`rationalNumberQ[c], 1/3 | 2/3]] &&"
+            " TrueQ[PossibleZeroQ[D[F, x] - f]] && r4Num[F, f]]");
+}
+
+/* R4 workstream 7, "merge RootSum families over the same polynomial": the
+ * unnested tower example had two degree-12 families, one with 30-digit
+ * logand coefficients, whose residues are the same (Z = 2 c(alpha)).
+ * rootSumMerge writes the second over the first's polynomial. */
+static void test_merge(void) {
+    /* RootSum[P2, Z/2 Log[x - Z/2]] with P2(Z) = 16 P1(Z/2), over P1 */
+    TR_TRUE("Module[{F = RootSum[#^4 + # + 1 &, # Log[x - #] &] + RootSum[#^4 + 8 # + 16 &, # Log[x - #/2] &]/2, G},"
+            " G = Trager`Private`rootSumMerge[F, x];"
+            " Count[G, _RootSum, {0, Infinity}] === 1 && Abs[N[(G - F) /. x -> 3, 30] - N[(G - F) /. x -> 7/2, 30]] < 10^-20]");
+    /* no map between unrelated families: unchanged */
+    TR_TRUE("Module[{F = RootSum[#^4 + # + 1 &, # Log[x - #] &] + RootSum[#^4 - 2 &, # Log[x - #] &]},"
+            " Trager`Private`rootSumMerge[F, x] === F]");
+    /* cubic families are left to the explicit real forms, family by family */
+    TR_TRUE("Module[{F = RootSum[#^3 - # - 1 &, # Log[x - #] &] + RootSum[#^3 - 4 # - 8 &, # Log[x - #/2] &]/2},"
+            " Trager`Private`rootSumMerge[F, x] === F]");
+    TR_TRUE("Module[{f = x^4/(1 - x Sqrt[x^2 + 1] Sqrt[1 - x^2 - Sqrt[x^2 + 1]]), F},"
+            " F = Integrate[f, x, Method -> \"Trager\"];"
+            " Count[F, _RootSum, {0, Infinity}] === 1 && Max[Abs[Cases[F, _Integer, Infinity]]] < 10^6 &&"
+            " TrueQ[PossibleZeroQ[D[F, x] - f]]]");
+}
+
 #define R4_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -418,6 +491,9 @@ int main(int argc, char** argv) {
     R4_GROUP("e08", test_e08);
     R4_GROUP("e05", test_e05);
     R4_GROUP("e02", test_e02);
+    R4_GROUP("b05", test_b05);
+    R4_GROUP("e03", test_e03);
+    R4_GROUP("merge", test_merge);
     printf("trager_adversarial_r4 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;
 }

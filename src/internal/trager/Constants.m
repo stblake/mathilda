@@ -31,6 +31,10 @@
 (* Q[g]/(mu) (fieldConstRep), reduce there -- FLINT nf kernels for the         *)
 (* polynomial algebra, nfrat for Together / gcds with the atoms -- and read    *)
 (* back through constFieldReadback, in the tower basis.                       *)
+(*                                                                            *)
+(* The answer's constants are presented the same way (constFieldPresent, at   *)
+(* the end of this file): denested over the integrand's own generators, a     *)
+(* residue field's primitive-element Root object read back as a radical.      *)
 (* ========================================================================== *)
 
 algebraicNumberExpression::usage = "algebraicNumberExpression[a] is the AlgebraicNumber a = AlgebraicNumber[g, {c_0, ..., c_(n-1)}] written as the explicit polynomial Sum c_k g^k in its generator g (a radical or Root object).";
@@ -255,3 +259,135 @@ constRadicalContent[c_, r_Rational] := Module[{n = Denominator[r], ce = Expand[c
   If[d === 1, Return[c^r, Module]];
   s = Times @@ (#[[1]]^Ceiling[#[[2]]/n] & /@ FactorInteger[d]);
   Expand[s^n ce]^r/s^(n r)];
+
+(* ========================================================================== *)
+(* Constants written in the integrand's own field (R4-B05, ch13 D1/D3).        *)
+(*                                                                            *)
+(* The log part over a constant field K0 builds every residue field absolute  *)
+(* over Q (Residues.m: primitiveFieldByNormK0, fieldOfRoot), so a constant of *)
+(* the answer is first a polynomial in a primitive element delta of K0(gamma) *)
+(* -- a Root object of degree [K0(gamma) : Q] -- and the evaluator's ToRadicals *)
+(* of it is a nested radical.  Over Q(Sqrt[2], Sqrt[3]) the constant -2 Sqrt[2] *)
+(* of a logand came back as 2 + Sqrt[(360 + 144 Sqrt[6])/2] - 3 r^2 - r^3,     *)
+(* r = Root[-8 - 16 #1 - 4 #1^2 + 4 #1^3 + #1^4 &, 4].                          *)
+(*                                                                            *)
+(* constFieldPresent denests the constant field first: the constants of the   *)
+(* answer TOGETHER WITH the integrand's own constant atoms go to the kernel's *)
+(* constant-field tower (Internal`ConstantFieldReduce, src/simp/               *)
+(* simp_constfield.c: the field built exactly one atom at a time, simplest    *)
+(* first, by Trager's norm method, a nested radical or Root object that lies  *)
+(* in the field of the simpler ones read as an element of it; principal      *)
+(* branches kept).  Because the integrand's atoms are in the list, its        *)
+(* generators (Sqrt[2], Sqrt[3], 2^(1/3), ...) come first and the answer's    *)
+(* constants are written over their tower basis; only what lies outside      *)
+(* Q(integrand's constants) adds a generator (Sqrt[3 + Sqrt[2]] for            *)
+(* 1/((x - Sqrt[3]) Sqrt[x^2 + Sqrt[2]])).  The rewrite is exact and value-   *)
+(* preserving term by term, so it changes neither the branch structure nor    *)
+(* the real-line continuity of the answer; it is kept only when it is no      *)
+(* larger and verifies again (antiderivativeQ).  RootSums (held bodies) are   *)
+(* left as they are.                                                          *)
+(* ========================================================================== *)
+
+tragerOption["ConstantFieldPresent"] = True;
+
+constFieldExtraAtoms::usage = "constFieldExtraAtoms is the list of extra generators constFieldPresent offers the constant-field kernel after the integrand's atoms (Block-bound by presentable to the real roots of the answer's RootSum polynomials, constFieldRealRoots); {} outside it.";
+constFieldExtraAtoms = {};
+
+constFieldRealRoots::usage = "constFieldRealRoots[F, x] is the list of the real roots, as Root objects, of the irreducible polynomials over Q of degree >= 3 that define the RootSums of F: the names a real form of such a family can use for its real residues instead of their Cardano radicals.";
+constFieldRealRoots[F_, x_Symbol] := Module[{z = Unique["Trager`Private`cfz"], ps},
+  ps = DeleteDuplicates[Cases[{F}, RootSum[q_Function, _] :> Expand[Numerator[Together[q[z]]]], Infinity]];
+  ps = Select[ps, PolynomialQ[#, z] && FreeQ[#, x] && Exponent[#, z] >= 3 && AllTrue[CoefficientList[#, z], rationalNumberQ] &];
+  ps = Select[Flatten[(First /@ FactorList[#]) & /@ ps], !FreeQ[#, z] && Exponent[#, z] >= 3 &];
+  Flatten[Function[p, With[{fn = Function[Evaluate[p /. z -> Slot[1]]]},
+      Select[Table[Root[fn, k], {k, Exponent[p, z]}], TrueQ[Quiet[Abs[Im[N[#, 30]]] < 10^-25]] &]]] /@ DeleteDuplicates[ps]]];
+
+constFieldPresentQ::usage = "constFieldPresentQ[F, x] is True when the answer F, free of UnitStep (pinned cuts), carries, outside its RootSums, a constant constFieldPresent may rewrite: a Root object free of x, or a radical b^r (r a non-integer rational) of a non-rational constant b free of x (a nested radical).";
+constFieldPresentQ[F_, x_Symbol] := With[{G = F /. _RootSum -> 0},
+  (* an answer with pinned cuts (UnitStep: the continuity repair's steps, read
+     as built by their certificate and by Newton-Leibniz) is left as it is, as
+     canonicalLogands leaves it *)
+  FreeQ[F, UnitStep] &&
+  (!FreeQ[G, r_Root /; FreeQ[r, x]] ||
+  !FreeQ[G, Power[b_, _Rational] /; FreeQ[b, x] && NumericQ[b] && !rationalNumberQ[b] && !MatchQ[b, _Complex]])];
+
+constFieldPresent::usage = "constFieldPresent[f, F, x] is the verified antiderivative F of f with every constant outside its RootSums written over the tower basis of the constant field of F and of the integrand's own constant atoms (constFieldReduce): Root objects of a primitive element and nested radicals denested to the integrand's radicals, each Log, ArcTan and ArcTanh argument collected in x and the x-radicals with reduced coefficients, and a Root object still left that is a real n-th root (n = 2, 3, 4) of an element of that field written as that radical (constRootRadical).  Kept when no larger and antiderivativeQ verifies it; else F (and F unchanged above 5 tragerOption[\"RealFormMaxLeaves\"] leaves).  tragerOption[\"ConstantFieldPresent\"] -> False returns F.";
+constFieldPresent[f_, F_, x_Symbol] := Module[{rs, syms, Fm, atoms, G},
+  (* presentation only, bounded: up to five times the real form's size limit
+     (the real form of a cubic family reaches 6,000 leaves before
+     canonicalLogands, R4-E03), the kernel given the real form's time *)
+  If[!TrueQ[tragerOption["ConstantFieldPresent"]] || LeafCount[F] > 5 tragerOption["RealFormMaxLeaves"] ||
+     !constFieldPresentQ[F, x], Return[F, Module]];
+  (* RootSums hold their bodies: masked by fresh symbols, put back afterwards *)
+  rs = DeleteDuplicates[Cases[{F}, _RootSum, Infinity]];
+  syms = Table[Unique["Trager`Private`cfpR"], {Length[rs]}];
+  Fm = F /. Dispatch[Thread[rs -> syms]];
+  atoms = DeleteDuplicates[Join[constRawAtoms[f, x], If[FreeQ[f, _Complex], {}, {I}], constFieldExtraAtoms]];
+  G = Quiet[Internal`CPUTimeConstrained[constFieldReduce[Fm, atoms, x], tragerOption["RealFormTime"], $Failed]];
+  If[G === $Failed || !FreeQ[G, $Failed | $Aborted], Return[F, Module]];
+  G = G /. Dispatch[Thread[syms -> rs]];
+  If[G =!= F && LeafCount[G] <= LeafCount[F] &&
+     TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, G, x], 4 tragerOption["RealFormTime"], False]]],
+    G, F]];
+
+constFieldReduce::usage = "constFieldReduce[F, atoms, x] is F (free of RootSums) with its constants written in the integrand's field: each Root object free of x and not among atoms first replaced by a radical over Q(atoms) when constRootRadical finds one; then the constants written over the tower basis of the field of F's constants and atoms, atoms first (Internal`ConstantFieldReduce); every radical of a constant with its positive rational content taken out (constRadicandContent) and the content-free radicals added to the generators, after atoms, so that the constants are written over them (Sqrt[14406 + 4802 Sqrt[2]] = 49 Sqrt[2] Sqrt[3 + Sqrt[2]]); finally every Log, ArcTan and ArcTanh argument put over one denominator with numerator and denominator collected in x and its radicals, each coefficient reduced.  $Failed when the kernel declines.";
+constFieldReduce[F_, atoms_List, x_Symbol] := Module[{red, vars, cpoly, carg, G, roots, rads, atoms2},
+  red[c_, at_] := With[{r = Internal`ConstantFieldReduce[{c, at}]}, If[ListQ[r] && Length[r] === 2, First[r], Throw[$Failed, constFieldReduce]]];
+  Catch[
+    (* a primitive element's Root object as a radical over the integrand's field *)
+    roots = DeleteDuplicates[Cases[{F}, r_Root /; FreeQ[r, x] && NumericQ[r] && !MemberQ[atoms, r], Infinity]];
+    G = F /. Dispatch[Select[(# -> constRootRadical[#, atoms]) & /@ roots, FreeQ[Last[#], Root] &]];
+    G = constRadicandContent[red[G, atoms], x];
+    (* the content-free radicals of the answer as generators, after the integrand's *)
+    rads = SortBy[DeleteDuplicates[Cases[{G}, Power[c_, q_Rational] /; constRadicandQ[c, x] :> c^(1/Denominator[q]), Infinity]], LeafCount];
+    atoms2 = DeleteDuplicates[Join[atoms, rads]];
+    G = red[G, atoms2];
+    vars = Join[{x}, DeleteDuplicates[Cases[{G}, Power[b_, _Rational] /; !FreeQ[b, x], Infinity]]];
+    cpoly[p_] := Collect[Expand[p], vars, red[#, atoms2] &];
+    carg[a_] := With[{t = Together[a]}, cpoly[Numerator[t]]/cpoly[Denominator[t]]];
+    G /. {(h : Log | ArcTan | ArcTanh)[a_] /; !FreeQ[a, x] :> h[carg[a]],
+          ArcTan[a_, b_] /; !FreeQ[{a, b}, x] :> ArcTan @@ (cpoly /@ {a, b})},
+    constFieldReduce]];
+
+constRadicandQ::usage = "constRadicandQ[c, x] is True for the radicand c of a constant radical that constFieldReduce rewrites: numeric, free of x, algebraic, not rational.";
+constRadicandQ[c_, x_Symbol] := FreeQ[c, x] && NumericQ[c] && !rationalNumberQ[c] && algebraicNumberQ[c];
+
+constRadicandContent::usage = "constRadicandContent[e, x] rewrites every radical c^q of e (c a non-rational algebraic constant free of x, written in a tower basis) as g^q (c/g)^q, g > 0 the rational content of c (the gcd of the numerators over the lcm of the denominators of its rational coefficients): an identity for the principal branch, since g > 0 leaves the argument of c unchanged.";
+constRadicandContent[e_, x_Symbol] := e /. Power[c_, q_Rational] /; constRadicandQ[c, x] :> Module[{ce = Expand[c], ts, cs, g},
+  ts = If[Head[ce] === Plus, List @@ ce, {ce}];
+  cs = Abs[If[rationalNumberQ[#], #, If[Head[#] === Times, Times @@ Select[List @@ #, rationalNumberQ], 1]]] & /@ ts;
+  g = (GCD @@ (Numerator /@ cs))/(LCM @@ (Denominator /@ cs));
+  If[g === 1 || !rationalNumberQ[g] || g <= 0, c^q, g^q Expand[ce/g]^q]];
+
+constRootRadical::usage = "constRootRadical[r, atoms] is the algebraic number r (a Root object) as a radical over Q(atoms) when one is found: the root, chosen numerically and proved by RootReduce, of the factor of degree 1 or 2 of its minimal polynomial over Q(atoms) (FactorList with the extension) that vanishes at r, or of a binomial factor a z^n + c; or, r real, s u^(1/n) or s/(1/u)^(1/n) with u = r^n written without Root objects (n = 2, 3, 4) and s = Sign[r]; the smallest such form.  r itself otherwise.";
+constRootRadical[r_, atoms_List] := Module[{v = Quiet[N[r, 40]], cands = {}, u, s, red, z, mp, fl, g, a, b, c, n, cl, dv},
+  If[!NumericQ[v], Return[r, Module]];
+  red[e_] := With[{w = Quiet[Internal`ConstantFieldReduce[{e, atoms}]]}, If[ListQ[w] && Length[w] === 2, First[w], e]];
+  (* the factor of the minimal polynomial over Q(atoms) that vanishes at r *)
+  mp = Quiet[Internal`CPUTimeConstrained[MinimalPolynomial[r, z], 2, $Failed]];
+  If[PolynomialQ[mp, z],
+    fl = Quiet[Internal`CPUTimeConstrained[If[atoms === {}, FactorList[mp], FactorList[mp, Extension -> atoms]], 3, $Failed]];
+    If[ListQ[fl],
+      fl = Select[First /@ fl, !FreeQ[#, z] &];
+      dv = Quiet[Abs[N[# /. z -> v, 40]]] & /@ fl;
+      g = If[fl === {}, None, fl[[First[Ordering[dv, 1]]]]];
+      If[g =!= None,
+        n = Exponent[g, z]; cl = CoefficientList[g, z];
+        Which[
+          n === 1, AppendTo[cands, red[-cl[[1]]/cl[[2]]]],
+          n === 2, {c, b, a} = cl;
+            With[{d = red[b^2 - 4 a c]},
+              cands = Join[cands, (red[-b/(2 a)] + # red[1/(2 a)] Sqrt[d]) & /@ {1, -1}]],
+          n >= 3 && Count[Rest[Most[cl]], 0] === n - 1,
+            With[{w = red[-cl[[1]]/cl[[-1]]]},
+              cands = Join[cands, Table[w^(1/n) (-1)^(2 j/n), {j, 0, n - 1}]]]]]]];
+  (* a real r with a power in the field: a real radical *)
+  If[Abs[Im[v]] < 10^-30,
+    s = Sign[Re[v]];
+    Do[
+      u = Quiet[Internal`CPUTimeConstrained[ToRadicals[RootReduce[r^k]], 1, $Failed]];
+      If[u =!= $Failed && FreeQ[u, Root] && NumericQ[u] && TrueQ[Quiet[N[u, 30] > 0]],
+        cands = Join[cands, {s red[u]^(1/k), s/red[1/u]^(1/k)}]],
+      {k, {2, 3, 4}}]];
+  cands = Select[DeleteDuplicates[constRadicandContent[#, z] & /@ cands], FreeQ[#, Root] && TrueQ[Quiet[Abs[N[# - v, 40]] < 10^-25]] &&
+    TrueQ[Quiet[Internal`CPUTimeConstrained[RootReduce[# - r] === 0, 2, False]]] &];
+  If[cands === {}, r, First[SortBy[cands, LeafCount]]]];

@@ -101,10 +101,15 @@ static void test_tower_normal_fixtures(void) {
  * contrast (ArcTan + Log, leaf 137; 164 since the continuity repair: the former ArcTan jumped by Pi/2 at x = 0;
  * 217, two ArcTans, since the exact jump detector (adversarial fixes B): the 164-leaf form still jumped
  * by Pi at x = -0.8645, between two grid samples).  Since the canonical logands (R4-E08) the
- * logand's rational denominator 1 + x^2 is its own logarithm: two Logs, 245 leaves. */
+ * logand's rational denominator 1 + x^2 is its own logarithm: two Logs, 245 leaves.
+ * The tower answer's two degree-12 RootSum families (one with 30-digit logand
+ * coefficients) are merged over one polynomial since rootSumMerge (R4 workstream
+ * 7): integers of at most 4 digits, 760 -> 871 leaves (each power of the root in
+ * the merged logand carries two terms), 17.7 -> 2.3 s (it verifies in 0.5 s). */
 static void test_euler_fixtures(void) {
     TR_TRUE("With[{f = x^4/(1 - x Sqrt[x^2 + 1] Sqrt[1 - x^2 - Sqrt[x^2 + 1]])},"
-            " With[{t = AbsoluteTiming[Integrate[f, x, Method -> \"Trager\"]]}, t[[1]] < 90 && LeafCount[t[[2]]] <= 800 &&"
+            " With[{t = AbsoluteTiming[Integrate[f, x, Method -> \"Trager\"]]}, t[[1]] < 90 && LeafCount[t[[2]]] <= 900 &&"
+            " Count[t[[2]], _RootSum, {0, Infinity}] === 1 && Max[Abs[Cases[t[[2]], _Integer, Infinity]]] < 10^6 &&"
             " FreeQ[t[[2]], Power[b_, 1/2] /; !FreeQ[b, Power[x + Sqrt[1 + x^2], _]]] && antiderivativeQ[f, t[[2]], x]]]");
     TR_TRUE("With[{f = (-1 + x^2)^2/((1 + x^2) (1 + 6 x^2 + x^4)^(3/4))},"
             " With[{t = AbsoluteTiming[Integrate[f, x, Method -> \"Trager\"]]}, t[[1]] < 30 && LeafCount[t[[2]]] <= 250 &&"

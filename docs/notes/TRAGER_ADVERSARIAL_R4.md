@@ -479,6 +479,15 @@ leaves pinned and 379 under Automatic (TRAGER_PLAN records 171; reviewer C).
 **Status: open (w7).** Presentation; not reached in this round (the round went to soundness and
 completeness). Recorded in TRAGER_PLAN.md, "Completeness audit (current)", R4 update.
 
+**Status: fixed (M8, test group e03).** The real root is named once: `presentable` offers the real
+roots of the raw answer's RootSum polynomials of degree >= 3 (`constFieldRealRoots`) to
+`constFieldPresent` as generators after the integrand's, so the real form's constants are written over
+`Root[-1 - #1 + #1^3 &, 1]` instead of repeating ((3 + Sqrt[23/3])/6)^(1/3). The witness
+`D[RootSum[#^3 - # - 1 &, # Log[y - 5 - #(x - 3)] &]]`, y = Sqrt[x^3 + 1] (the derivative written as the
+RootSum of the derivatives): 3,357 -> 1,628 leaves, 13.3 -> 14.0 s, verified. The other two rows at
+v0.7322, before this change: welz 111 leaves, 1.5 s (TRAGER_PLAN's 123); `(x^4 - Sqrt[3])/((x^4 +
+Sqrt[3]) (x^4 + 1)^(1/4))` 111 leaves, 7.4 s (TRAGER_PLAN's 171): both recovered earlier.
+
 #### R4-E05. A logand that is a perfect square modulo the curve is not recognised (the most common shape, 1.5-2x)
 Trager gives `-Sqrt[2] Log[(1 + 2x^2 + x^3 - 2 Sqrt[2] x y)/(1 - 2x^2 + x^3)]` where TragerKauers
 gives `2 Sqrt[2] ArcTanh[Sqrt[2] x/y]`. The ArcTanh candidate is not cancelled in Q(√2)[x, y]/(F),
@@ -573,6 +582,36 @@ LeafCount change 0; every answer verifies (TRAGER_PLAN.md, "Completeness audit (
 
 **Status: open (w7).** Presentation; not reached in this round (the round went to soundness and
 completeness). Recorded in TRAGER_PLAN.md, "Completeness audit (current)", R4 update.
+
+**Status: fixed (M8, test group b05).** The constant field is denested first. The log part over K0
+builds each residue field absolute over Q, so a constant of the answer was a polynomial in a
+primitive element of K0(gamma), a Root object, and its ToRadicals a nested radical. `constFieldPresent`
+(Constants.m) runs at the start of the presentation and again in `rootConstantsRadical`:
+- a Root object goes to a radical over the integrand's field when it is a root of a factor of degree 1
+  or 2 (or a binomial) of its minimal polynomial over Q(integrand's constants), or a real n-th root of
+  an element of it (`constRootRadical`, each candidate proved by RootReduce);
+- the answer's constants, with the integrand's own atoms listed first, go to the kernel's
+  constant-field tower (`Internal`ConstantFieldReduce`), so they are written over the integrand's
+  generators; a radicand's positive rational content is taken out and the content-free radical added
+  as a generator (`constRadicandContent`);
+- each Log, ArcTan and ArcTanh argument is collected in x and its radicals, coefficients reduced.
+
+The rewrite is exact term by term, so branches and real-line continuity are unchanged; it is kept when
+no larger and verified again, and skipped on answers with pinned cuts (UnitStep). Before -> after
+(LeafCount, time):
+
+| input | before | after |
+|---|---|---|
+| `Sqrt[2 - Sqrt[3] x]/(x + 1)` | 140 (quartic Roots) | 75, `2 Sqrt[2 - Sqrt[3] x] - Sqrt[2 + Sqrt[3]] ArcTanh[...]` |
+| `1/(1 + (I x)^(1/3))` | 47 (no Root at v0.7322) | 47 |
+| ch13 D1: `D[Log[x - Sqrt[2] + y] + Sqrt[3] Log[x - Sqrt[3] + y]]`, y = (x^3 + 1)^(1/3) | 191, 5.5 s | 45, 5.0 s: `Log[-Sqrt[2] + x + y] + Sqrt[3] Log[-Sqrt[3] + x + y]` |
+| the same with y = Sqrt[x^3 + 1] | 164, 70 s | 90, 66 s |
+| ch13 D3: `1/((x - Sqrt[2]) Sqrt[x^2 + 1])` | 64 | 32: `-ArcTanh[(Sqrt[2] + 2 x)/(Sqrt[6] Sqrt[1 + x^2])]/Sqrt[3]` |
+| ch13 D3: `1/((x - Sqrt[3]) Sqrt[x^2 + Sqrt[2]])` | 393 (degree-8 Root, 40-digit rationals) | 76, radicals only (Sqrt[3 - Sqrt[2]], Sqrt[7]) |
+
+What remains: a new generator outside the integrand's field is the one the kernel's tower picks
+(`Sqrt[3 - Sqrt[2]]/Sqrt[7]` for `1/Sqrt[3 + Sqrt[2]]`); the half-angle form of the first reproducer
+(`2 Sqrt[2 + Sqrt[3]] ArcTanh[Sqrt[b]/Sqrt[2 + Sqrt[3]]]`, about 30 leaves) is not found.
 
 ### Cost cliffs (perf)
 
@@ -785,7 +824,16 @@ Ordered by severity times reach. Each workstream names its findings and the test
    - Tidy inside function arguments (E06).
    - Allow a two-step lookahead in the merge and half-angle passes (E07).
    - Make the algebraic part continuous by dropping the stray locally constant multiple (B03).
-   - Add a pass that merges RootSum families over the same polynomial.
+   - Add a pass that merges RootSum families over the same polynomial. **Done (M8, test group
+     merge):** `rootSumMerge` (LogToArcTan.m) in presentLogsPre writes a family over another's
+     polynomial when a rational map of the roots (a coefficient of the other's body times a rational,
+     checked exactly modulo its polynomial and injective on its roots) carries one root set onto the
+     other; only for degree >= 4 (cubic and quadratic families are written out in radicals family
+     by family, and a merged cubic body came out 35 times larger under GeneralisedGunther) and only
+     when the integers shrink. The tower example `x^4/(1 - x Sqrt[x^2 + 1] Sqrt[1 - x^2 - Sqrt[x^2 + 1]])`: two degree-12
+     families (one with 30-digit logand coefficients) -> one family over `Z^12 + 2 Z^11 - ...`,
+     integers of at most 4 digits; 760 -> 871 leaves (the merged body carries both logands), 1,705 ->
+     1,437 characters, 17.7 -> 2.3 s (the presented answer verifies in 0.5 s instead of 10 s).
    - Present the curve engine's own answers: they currently come out as norm/generator.
    - Recover the welz and (x^4 - Sqrt[3]) form regressions recorded in TRAGER_PLAN.
 8. **Definite integrals** (R4-B04). Find out why Newton-Leibniz declines on these Trager answers;

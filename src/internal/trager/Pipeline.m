@@ -2515,12 +2515,17 @@ evaluateRootSumBodies[e_] := e /. RootSum[q_, Function[b_]] :> Module[{s = Uniqu
   b1 = slotSubstitute[b, s];
   With[{b2 = b1 /. s -> Slot[1]}, RootSum[q, Function[b2]]]];
 
-presentable::usage = "presentable[f, F, x] is the verified antiderivative F as presented: its real form (presentReal) between two parameter tidies (tragerParamPresent), then its Log and ArcTan arguments simplified and collected in the powers of the integrand's radicals (collectLogArgs, LogToArcTan.m), then the logarithmic part rewritten as FriCAS and Goursat present it (presentLogs: RootSum content, combined logarithms, ArcTanh, half angles), then every logand written as one element Sum q_i y^i of the function field with its rational factors split off and merged (canonicalLogands, LogToArcTan.m), then Root constants, real logands, the complex stretches of an odd root (complexStretchForm, which may split logands again where that removes jumps) and the coefficients tidied, each step kept only when it verifies again.";
-presentable[f_, Fx0_, x_Symbol] := Which[!tragerVerboseQ[1],
-  tidyCoefficients[f, complexStretchForm[f, realLogands[f, rootConstantsRadical[f, canonicalLogands[presentLogs[f, collectLogArgs[f, tragerParamPresent[f, presentReal[f, tragerParamPresent[f, Fx0, x], x], x], x], x], f, x], x], x], x], x],
+presentable::usage = "presentable[f, F, x] is the verified antiderivative F as presented: its real form (presentReal) between two parameter tidies (tragerParamPresent), then its Log and ArcTan arguments simplified and collected in the powers of the integrand's radicals (collectLogArgs, LogToArcTan.m), then the logarithmic part rewritten as FriCAS and Goursat present it (presentLogs: RootSum content, combined logarithms, ArcTanh, half angles), then every logand written as one element Sum q_i y^i of the function field with its rational factors split off and merged (canonicalLogands, LogToArcTan.m), then Root constants (rootConstantsRadical: the constants written over the integrand's own field, constFieldPresent, with the real roots of the answer's RootSum polynomials of degree >= 3 offered as generators), real logands, the complex stretches of an odd root (complexStretchForm, which may split logands again where that removes jumps) and the coefficients tidied, each step kept only when it verifies again.";
+(* the real roots of the answer's RootSum polynomials of degree >= 3 are offered
+   to constFieldPresent as generators, so a real form names such a root once (a
+   Root object) instead of repeating its Cardano radicals (R4-E03) *)
+presentable[f_, Fx0_, x_Symbol] := Block[{constFieldExtraAtoms = DeleteDuplicates[Join[constFieldExtraAtoms, constFieldRealRoots[Fx0, x]]]}, presentable0[f, Fx0, x]];
+presentable0::usage = "presentable0[f, F, x] is presentable without the binding of constFieldExtraAtoms: the passes themselves.";
+presentable0[f_, Fx0_, x_Symbol] := Which[!tragerVerboseQ[1],
+  tidyCoefficients[f, complexStretchForm[f, realLogands[f, rootConstantsRadical[f, canonicalLogands[presentLogs[f, collectLogArgs[f, tragerParamPresent[f, presentReal[f, tragerParamPresent[f, constFieldPresent[f, Fx0, x], x], x], x], x], x], f, x], x], x], x], x],
   (* the pipeline shared with other methods (GeneralisedGunther) is traced only inside a Trager descent *)
-  tragerVerboseDepthNow[] === 0, Block[{Trager`$VerboseLevel = False}, presentable[f, Fx0, x]],
-  True, Fold[tragerVerbosePass, Fx0, {{"tragerParamPresent", tragerParamPresent[f, #, x] &}, {"realForm (presentReal)", presentReal[f, #, x] &},
+  tragerVerboseDepthNow[] === 0, Block[{Trager`$VerboseLevel = False}, presentable0[f, Fx0, x]],
+  True, Fold[tragerVerbosePass, Fx0, {{"constFieldPresent", constFieldPresent[f, #, x] &}, {"tragerParamPresent", tragerParamPresent[f, #, x] &}, {"realForm (presentReal)", presentReal[f, #, x] &},
     {"tragerParamPresent", tragerParamPresent[f, #, x] &}, {"collectLogArgs", collectLogArgs[f, #, x] &}, {"presentLogs", presentLogs[f, #, x] &},
     {"canonicalLogands", canonicalLogands[#, f, x] &}, {"rootConstantsRadical", rootConstantsRadical[f, #, x] &}, {"realLogands", realLogands[f, #, x] &},
     {"complexStretchForm", complexStretchForm[f, #, x] &}, {"tidyCoefficients", tidyCoefficients[f, #, x] &}}]];
@@ -2668,19 +2673,25 @@ tidyCoefficientsOne[f_, F_, x_Symbol] := Module[{atoms, syms, Fs, coefs, alg, G,
      TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, G, x], 4 tragerOption["RealFormTime"], False]]],
     G, F]];
 
-rootConstantsRadical::usage = "rootConstantsRadical[f, F, x] is the verified antiderivative F with every maximal numeric subexpression that carries a Root object (outside RootSums) written in its simplest form (rootConstantRadical), when that is no larger and verifies again (antiderivativeQ); else F.";
+rootConstantsRadical::usage = "rootConstantsRadical[f, F, x] is the verified antiderivative F with its constants (outside RootSums) written over the integrand's own constant field first (constFieldPresent, Constants.m: Root objects and nested radicals denested), then every maximal numeric subexpression that still carries a Root object written in its simplest form (rootConstantRadical), each step kept when no larger and verified again (antiderivativeQ); else F.";
 (* Adversarial C14: a residue in the field of all residues is a polynomial in  *)
 (* its primitive element, and the coefficient of 1/Sqrt[I x^2 + 1] stayed       *)
 (* -5/3 + r + r^2/3 + 2 r^3/3 with r = Root[2 - 4 # + 2 #^2 + #^4 &, 4]: the    *)
 (* number (-1)^(3/4), a fourth root of -1.                                     *)
-rootConstantsRadical[f_, F_, x_Symbol] := Module[{G},
-  If[FreeQ[F /. _RootSum -> 0, Root], Return[F]];
+rootConstantsRadical[f_, F_, x_Symbol] := Module[{F1, G},
+  If[!constFieldPresentQ[F, x], Return[F]];
+  (* the constant field denested first (constFieldPresent, Constants.m): the
+     later passes can bring a primitive element's Root object back; what Root
+     objects it leaves (a generator outside the integrand's field) go one by
+     one to rootConstantRadical *)
+  F1 = constFieldPresent[f, F, x];
+  If[FreeQ[F1 /. _RootSum -> 0, Root], Return[F1]];
   G = Quiet[Internal`CPUTimeConstrained[
-    F /. {r_RootSum :> r, c_ /; NumericQ[c] && !AtomQ[c] && !FreeQ[c, Root] :> rootConstantRadical[c]},
-    tragerOption["RealFormTime"], F]];
-  If[G =!= F && LeafCount[G] <= LeafCount[F] &&
+    F1 /. {r_RootSum :> r, c_ /; NumericQ[c] && !AtomQ[c] && !FreeQ[c, Root] :> rootConstantRadical[c]},
+    tragerOption["RealFormTime"], F1]];
+  If[G =!= F1 && LeafCount[G] <= LeafCount[F1] &&
      TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, G, x], 4 tragerOption["RealFormTime"], False]]],
-    G, F]];
+    G, F1]];
 
 rootConstantRadical::usage = "rootConstantRadical[c] is the exact algebraic number c (with Root objects) as the smallest (LeafCount; a form free of Root wins a tie) of c and the forms of it free of Root: its RootReduce, the ToRadicals of that, and, when its minimal polynomial is a binomial a z^n + b, the radical (-b/a)^(1/n) times the n-th root of unity (-1)^(2 j/n) that gives c ((-1)^(3/4) for the root of z^4 + 1 in the second quadrant). Each step is bounded in time.";
 rootConstantRadical[c_] := Module[{r, cands = {c}, z = Unique["rcz"], p, n, cl, b, j, add},
