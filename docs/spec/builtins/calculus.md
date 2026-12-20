@@ -2432,6 +2432,16 @@ monotonically down.
      `GoursatHermite`, `GoursatClassify`, `GoursatF0`, `GoursatInvolutions`,
      `GoursatCubicCovariants`, `GoursatQuarticCovariants`, `GoursatDescend`,
      `GoursatCoords`, `GoursatNormalize`, `GoursatRationalIntegrate`).
+     `GoursatReduce`'s `"Log"` records write each reduced rational integrand
+     `"rho"` in a public symbol (`GeneralisedGoursat\`m` for a conic, `\`u` or
+     `\`w` for the cube and fourth roots). When the second level ran the result
+     also has `"Level2" -> <|"X", "Y", "R2", "Variables", "Integrand",
+     "Reduction"|>`: for a square root `X = H/R`, `Y = T/(R y)` with
+     `Y^2 = R2(X)` (variables `GeneralisedGoursat\`X1`, `\`Y1`; `\`X2`, `\`Y2` one
+     level deeper), for a cube root `w = H y/R`, `Y = G/R` on
+     `Y^2 = 4 w^3 - 27 disc(R)` (`\`W`, `\`V`); `"Reduction"` is the reduction of
+     `Integrand dX/Y` on that curve. No symbol of a `Private` context appears in
+     the result (`tests/test_goursat_reduce_data.c`).
      Tests: `tests/test_integrate_generalised_goursat.c` (unit) and the nightly
      `tests/test_generalised_goursat_stress.c`, which runs the 1,183 integrals of
      `tests/data/generalised_goursat/` (exported from the research directory by
@@ -6683,6 +6693,42 @@ reports 20 s for its Maple implementation and 4350 s for Maple's Trager). Benchm
 269 (`benchmarks/269-hyperelliptic-bertrand/`) compares it with Trager and
 GeneralisedGoursat on one corpus.
 
+#### Bertrand`BertrandData
+
+`Bertrand\`BertrandData[f, x]` runs the stages of Bertrand's algorithm on `f` and
+returns their results as an Association instead of an antiderivative
+(`src/internal/bertrand/Data.m`). Keys, each present only when its stage ran:
+
+| Key | Value |
+|-----|-------|
+| `"Genus"`, `"Curve"`, `"w"` | genus, the squarefree radicand `f` (`w^2 = f`), `w` in the integrand's radical |
+| `"RationalPart"`, `"B"` | integrand = `RationalPart + B w` |
+| `"OddModel"`, `"ModelVariable"` | `F(t)` of the odd model `W^2 = F(t)` and `t` (`f` and `x` for odd degree) |
+| `"WeierstrassPoint"`, `"Transformation"`, `"WeierstrassPolynomial"` | the root `a` moved to infinity and `x -> a + 1/t` (`Infinity`, `None` for odd degree); the irreducible factor `a` is a root of, when `a` is not rational |
+| `"Hermite"` | `{U, P, Q}`: `B w dx = d(U w) + P/(Q w) dx` on the model |
+| `"ResiduePolynomial"`, `"ResidueField"`, `"Residues"`, `"QBasis"` | `R(Z)`, `"Q"` or the field's minimal polynomial, the residues, their Q-basis |
+| `"Divisors"` | the basis divisors `E_i` in Mumford form `{A, B}` |
+| `"GoodPrimes"`, `"OrdersModP"`, `"CandidateOrders"` | the good primes, `<|p -> order of E_i mod p|>` per divisor, the only possible order `n_i` (`Infinity`: none, or refuted at a further prime) |
+| `"Generators"`, `"LogCoefficients"` | `{u, v}` with `u + v w` of divisor `n_i E_i` (`None` when not principal), and `beta_i/n_i` |
+| `"Verdict"`, `"Reason"` | `"Elementary"`, `"NonElementary"`, `"Declined"` or `"Failed"`, with the reason |
+
+Two differences from the integrator: the log part is always the Q-basis
+construction (no per-orbit construction first), and the order of each `E_i` is
+computed at every good prime. Field elements are explicit algebraic numbers, and no
+symbol of a `Private` context appears (`t` and `Z` are minted by `Unique` in the
+caller's context).
+
+```
+In[1]:= d = Bertrand`BertrandData[x/Sqrt[x^4 + 10 x^2 - 96 x - 71], x];
+In[2]:= {d["Divisors"], d["CandidateOrders"], d["Verdict"]}
+Out[2]= {{{t3, -1}}, {16}, Elementary}
+In[3]:= d = Bertrand`BertrandData[1/((x^2 + 1) Sqrt[x^5 - x - 1]), x];
+In[4]:= {First[d["OrdersModP"]][3], d["CandidateOrders"], d["Verdict"]}
+Out[4]= {5, {Infinity}, NonElementary}
+```
+
+Tests: `tests/test_bertrand_data.c`.
+
 ### Integrate`Bronstein
 
 `Integrate[f, x, Method -> "Bronstein"]` (and `Integrate\`Bronstein[f, x]`)
@@ -7429,6 +7475,46 @@ compact one, and where it does not, it usually hangs.
 | `Integrate[1/(x Sqrt[1 - x^3]), x]` | Trager's `1/3 Log[(-2 + x^3 + 2 Sqrt[1 - x^3])/x^3]` |
 | `Integrate[(x + 1)/((x Log[x] + x^2) Sqrt[x + Log[x]]), x]` | `-2/Sqrt[x + Log[x]]` |
 | `Integrate[Log[1 + E^x]^(1/3)/(1 + Log[1 + E^x]), x]` | unevaluated, `Integrate::nonelem` |
+
+#### Integrate`$LastCascadeStage
+
+`Integrate\`$LastCascadeStage` names the stage that closed the last outermost
+Automatic indefinite `Integrate[f, x]`. It is set only by the outermost frame (a
+stage's sub-integrals do not change it), set to `None` when the pass starts (so a
+run cut short leaves `None`), and left unchanged by a pinned `Method -> "..."`
+call. When nothing answered and a stage proved the integrand non-elementary it is
+`"<stage> (certificate)"`; `None` when neither.
+
+The names are stable: unlike the profiler labels of
+`MATHILDA_INTEGRATE_PROFILE` (`"08a Bertrand"`, ...), they carry no position
+numbers. Most are the `Method -> "..."` name of the stage's algorithm.
+
+| Stage | Name |
+|-------|------|
+| undefined-function integrand | `"Undefined"` |
+| step factor `g(x) UnitStep[x - a]` | `"UnitStep"` |
+| elliptic trig recogniser, inverse-trig sawtooth | `"EllipticTrig"`, `"InverseTrigSawtooth"` |
+| rational functions | `"BronsteinRational"` |
+| linear / quadratic / linear-ratio radicals | `"LinearRadicals"`, `"QuadraticRadicals"`, `"LinearRatioRadicals"` |
+| Chebychev binomials (both slots) | `"ChebychevAlgebraic"` |
+| Fresnel, Gamma power | `"Fresnel"`, `"GammaPower"` |
+| Bertrand, GeneralisedGunther, early Trager, Bronstein | `"Bertrand"`, `"GeneralisedGunther"`, `"Trager"`, `"Bronstein"` |
+| early Risch probe, recursive Risch | `"RischTranscendentalEarly"`, `"RischTranscendental"` |
+| linearity, linear-argument substitution, Weierstrass | `"Linearity"`, `"LinearArgument"`, `"Weierstrass"` |
+| derivative-divides | `"DerivativeDivides"` |
+| CRC table, G&R table | `"CRCTable"`, `"GRTable"` |
+| polylog ladders, holonomic, Bessel hypergeometric | `"PolyLogLadder"`, `"Holonomic"`, `"BesselHypergeometric"` |
+| by parts (Log, special functions), exponential rewrite | `"LogByParts"`, `"SpecialByParts"`, `"ExpRewrite"` |
+| Trager on nested radicals | `"TragerNested"` |
+| ParallelMixedTower (probe or full) | `"ParallelMixedTower"` |
+| Goursat | `"GeneralisedGoursat"` |
+| resumed after an expired budget | `"TragerResumed"`, `"BronsteinResumed"`, `"TragerNestedResumed"`, `"TragerConstantsResumed"` |
+| special functions (incl. the binomial 2F1) | `"ParallelMixedSpecial"` |
+| Trager on algebraic constants | `"TragerConstants"` |
+| Adamchik-Marichev Meijer G | `"Roach"` |
+
+A held GeneralisedGunther answer that is finally returned reports
+`"GeneralisedGunther"`. Tests: `tests/test_integrate_cascade_stage.c`.
 
 ### Integrate`GRTable
 
