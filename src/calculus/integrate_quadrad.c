@@ -55,6 +55,7 @@
 #include "sym_names.h"
 #include "arithmetic.h"
 #include "poly.h"
+#include "message.h"         /* mth_msg_suppress_push: the sq -> Sqrt[a] specialisation */
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -132,6 +133,19 @@ static Expr* replace_one(Expr* expr, const Expr* from, const Expr* to) {
     Expr* rule = mk_fn2("Rule", expr_copy((Expr*)from), expr_copy((Expr*)to));
     Expr* call = internal_replace_all((Expr*[]){ expr, rule }, 2);
     return eval_take(call);
+}
+
+/* e holds Indeterminate, ComplexInfinity or a DirectedInfinity: a 0/0 or c/0
+ * met while specialising a generic antiderivative. */
+static bool qr_has_singular(const Expr* e) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL)
+        return e->data.symbol.name == SYM_Indeterminate || e->data.symbol.name == SYM_ComplexInfinity;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (head_is((Expr*)e, SYM_DirectedInfinity)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (qr_has_singular(e->data.function.args[i])) return true;
+    return false;
 }
 
 /* ReplaceAll[expr, {rule1, rule2}] -- simultaneous list of rules.  Consumes
@@ -999,8 +1013,10 @@ static Expr* qr_core(Expr* f, Expr* x) {
      * unrelated symbols: the Hermite gcd misses a repeated factor and the log part
      * becomes a RootSum over a multiple root -- 0 (a DROPPED Log term, a wrong
      * antiderivative of Sqrt[(a x + c)^2 - 1]) or a bogus RootSum.  The u-integral
-     * is exact for every value of sq, so sq -> PowerExpand[Sqrt[Factor[a]]] (any
-     * square root of a) afterwards is exact too: a^2 -> a, 4 a^2 b^6 -> 2 a b^3. */
+     * is exact for a GENERIC sq, so sq -> PowerExpand[Sqrt[Factor[a]]] (any
+     * square root of a) afterwards is exact wherever the specialisation is
+     * defined: a^2 -> a, 4 a^2 b^6 -> 2 a b^3.  Where it is not (a 0/0 at
+     * sq^2 = a) the stage declines: see the back-substitution below. */
     /* The same holds for a NUMERIC a that is not a perfect square: Sqrt[3/8] =
      * Sqrt[3/2]/2 is a number-field generator the rational integrator reads as
      * an indeterminate, so the Hermite gcd missed the repeated factor (the
@@ -1049,7 +1065,25 @@ static Expr* qr_core(Expr* f, Expr* x) {
             qr_depth--;
             expr_free(integrand);
             if (G) result = replace_one(G, u, su);     /* consumes G; borrows su */
-            if (result && sq) result = replace_one(result, sq, sqval);
+            /* The u-integral is exact for a GENERIC sq, not for every value:
+             * at sq^2 = a the integrand's denominator can acquire a factor the
+             * generic answer divides by (Integrate[(-1 - 2 x - s)/(-1 + 2 x +
+             * 2 x^2 - s + x s), x], s = Sqrt[-1 + 2 x + 2 x^2], has
+             * Sqrt[-128 + 96 sq^4 - 32 sq^6] = 0 at sq = Sqrt[2]), and the
+             * answer specialised to Indeterminate with Power::infy and
+             * Infinity::indet.  The specialisation is a probe: quiet (invisible
+             * to Check[] too), and a singular value declines the stage. */
+            if (result && sq) {
+                unsigned long fired = mth_msg_fired_count();
+                mth_msg_suppress_push();
+                result = replace_one(result, sq, sqval);
+                mth_msg_suppress_pop();
+                mth_msg_fired_restore(fired);
+                if (qr_has_singular(result)) {
+                    expr_free(result);
+                    result = NULL;
+                }
+            }
         }
     }
 

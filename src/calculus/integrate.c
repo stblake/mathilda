@@ -81,6 +81,9 @@
 #include "sym_intern.h"
 #include "sym_names.h"
 #include "message.h"   /* mth_msg_suppress_push/pop: quiet ParallelMixedTower's internal probes */
+#include "zero_test.h"   /* zero_test_decide: answer verification */
+#include "modular.h"     /* mth_scratch_symbol: kernel stand-ins of the rewrite check */
+#include "rationalize.h" /* internal_contains_inexact */
 #include "print.h"     /* expr_to_string: naming the integrand in the Integrate::nonelem diagnostic */
 #include "series.h"
 #include "functionexpand.h" /* fe_reduce_definite_result: MeijerG / PolyLog closed forms */
@@ -5489,6 +5492,233 @@ static Expr* stage_contain_overflow(Expr* result, bool overflow_before) {
     return NULL;
 }
 
+/* ----------------------------------------------------------------------
+ * Answer verification by differentiation (docs/design/integrate_verification.md).
+ *
+ * Two places in the indefinite path produced an antiderivative nobody
+ * differentiated back: the "correct by construction" substitution stages
+ * 02-06 (BronsteinRational, LinearRadicals, QuadraticRadicals,
+ * LinearRatioRadicals, ChebychevAlgebraic), and intsimp_finalize, which
+ * rewrites every closed answer by identities.  Both are now checked.
+ *
+ * The verdict on a residual R (an expression that must vanish identically):
+ *   PASS          zero_test_decide(R) is TRUE, or -- the principal-branch
+ *                 convention the Risch stage's rt_answer_verified also uses --
+ *                 zero_test_decide(PowerExpand[R]) is TRUE;
+ *   FAIL          both are FALSE: a decisive non-zero;
+ *   INCONCLUSIVE  neither is TRUE and at least one is UNKNOWN.
+ * zero_test_decide is PossibleZeroQ's three-valued engine (PossibleZeroQ
+ * itself reports UNKNOWN as True), so PASS is PossibleZeroQ's True minus its
+ * "assumed zero when uncertain" cases, which are reported separately.
+ *
+ * Policy: a FAIL is never returned.  A stage answer that FAILS is a bug: the
+ * stage declines and the cascade continues.  An INCONCLUSIVE stage answer is
+ * kept -- it is what PossibleZeroQ[D[F, x] - f] calls True, the verifier policy
+ * of every other stage.  A rewrite (intsimp_finalize) that is not PASS is
+ * undone: the unrewritten answer is already verified and the rewrite is only
+ * cosmetic, so an uncertain rewrite is never worth keeping.
+ *
+ * Diagnosis, never a user message: the counters below are read by
+ * Integrate`VerificationStats[], and MATHILDA_INTEGRATE_PROFILE=1 prints each
+ * failure (stage, integrand) to stderr as it happens.
+ * ---------------------------------------------------------------------- */
+typedef enum { IV_PASS = 0, IV_PASS_PE, IV_INCONCLUSIVE, IV_FAIL, IV_SKIPPED, IV_NVERDICTS } IntVerdict;
+static const char* const iv_verdict_name[IV_NVERDICTS] = {
+    "Pass", "PassPowerExpand", "Inconclusive", "Fail", "Skipped" };
+/* rows: the stages, plus one row for the intsimp_finalize rewrite */
+#define IV_ROW_REWRITE IP_NSTAGES
+static long g_iv_count[IP_NSTAGES + 1][IV_NVERDICTS];
+static double g_iv_secs[IP_NSTAGES + 1];   /* wall seconds spent checking */
+static int  g_iv_depth = 0;   /* re-entry guard: D / PossibleZeroQ never verify recursively */
+
+/* The verdict on the residual R (borrowed, evaluated). */
+static IntVerdict iv_residual_verdict(const Expr* R) {
+    ZeroTestResult z = zero_test_decide(R);
+    if (z == ZERO_TEST_TRUE) return IV_PASS;
+    Expr* pe = eval_and_free(expr_new_function(expr_new_symbol("PowerExpand"),
+                                               (Expr*[]){ expr_copy((Expr*)R) }, 1));
+    /* an Abort met here is not evidence either way (the deadline that raised
+     * it fires again at the caller's next poll) */
+    ZeroTestResult z2 = (pe && !eval_is_inflight_unwind(pe)) ? zero_test_decide(pe)
+                                                             : ZERO_TEST_UNKNOWN;
+    if (pe) expr_free(pe);
+    if (z2 == ZERO_TEST_TRUE) return IV_PASS_PE;
+    if (z == ZERO_TEST_UNKNOWN || z2 == ZERO_TEST_UNKNOWN) return IV_INCONCLUSIVE;
+    return IV_FAIL;
+}
+
+/* D[F, x] - g, evaluated (g may be NULL: then D[F, x]).  Borrows. */
+static Expr* iv_residual(const Expr* F, const Expr* g, const Expr* x) {
+    Expr* d = expr_new_function(expr_new_symbol(SYM_D),
+                  (Expr*[]){ expr_copy((Expr*)F), expr_copy((Expr*)x) }, 2);
+    if (!g) return eval_and_free(d);
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ d,
+        expr_new_function(expr_new_symbol(SYM_Times),
+            (Expr*[]){ expr_new_integer(-1), expr_copy((Expr*)g) }, 2) }, 2));
+}
+
+static void iv_note(int row, IntVerdict v, const Expr* f) {
+    g_iv_count[row][v]++;
+    if (v == IV_FAIL && ip_enabled()) {
+        char* s = expr_to_string((Expr*)f);
+        fprintf(stderr, "[integrate-verify] %s: answer FAILED D[F, x] == f for %s\n",
+                row == IV_ROW_REWRITE ? "intsimp_finalize rewrite" : ip_stage_name[row],
+                s ? s : "?");
+        free(s);
+    }
+}
+
+/* Is there anything to check?  An in-flight Abort/Throw sentinel is not an
+ * answer; an inexact integrand or answer is not checked exactly. */
+static bool iv_checkable(const Expr* r, const Expr* f) {
+    return r && !eval_is_inflight_unwind(r) && g_iv_depth == 0
+        && !internal_contains_inexact(r) && !(f && internal_contains_inexact(f));
+}
+
+/* A "correct by construction" stage's answer r (owned) for f: returned when it
+ * is not a decisive failure, else freed and NULL (the stage declines). */
+static Expr* integrate_verify_stage(int stage, Expr* r, const Expr* f, const Expr* x) {
+    if (!r) return NULL;
+    if (!iv_checkable(r, f)) { if (!eval_is_inflight_unwind(r)) g_iv_count[stage][IV_SKIPPED]++; return r; }
+    double t0 = mth_mono_seconds();
+    g_iv_depth++;
+    Expr* R = iv_residual(r, f, x);
+    g_iv_depth--;
+    if (R && eval_is_inflight_unwind(R)) {        /* an Abort/timeout inside D: pass it on */
+        expr_free(r);
+        g_iv_secs[stage] += mth_mono_seconds() - t0;
+        return R;
+    }
+    g_iv_depth++;
+    IntVerdict v = R ? iv_residual_verdict(R) : IV_INCONCLUSIVE;
+    if (R) expr_free(R);
+    g_iv_depth--;
+    g_iv_secs[stage] += mth_mono_seconds() - t0;
+    iv_note(stage, v, f);
+    if (v == IV_FAIL) { expr_free(r); return NULL; }
+    return r;
+}
+
+/* The kernels of e abstracted: every subexpression in x that is not built
+ * from x by +, *, and powers with x-free exponents (a Log, an ArcTan, an
+ * EllipticE, E^x, ...) is replaced by a scratch symbol, the same symbol for
+ * structurally equal kernels.  Algebraic subterms (radicals of x) stay.
+ * Records each kernel (borrowed) and its stand-in (owned by the caller) in K.
+ * Returns owned. */
+typedef struct { Expr** k; Expr** s; size_t n, cap; } IvKernels;
+static Expr* iv_abstract_kernels(const Expr* e, const Expr* x, IvKernels* K) {
+    if (e->type != EXPR_FUNCTION || !saw_has(e, x)) return expr_copy((Expr*)e);
+    const Expr* h = e->data.function.head;
+    bool arith = head_is(e, SYM_Plus) || head_is(e, SYM_Times)
+        || (head_is(e, SYM_Power) && e->data.function.arg_count == 2
+            && !saw_has(e->data.function.args[1], x));
+    if (arith) {
+        size_t n = e->data.function.arg_count;
+        Expr** a = malloc(sizeof(Expr*) * (n ? n : 1));
+        for (size_t i = 0; i < n; i++) a[i] = iv_abstract_kernels(e->data.function.args[i], x, K);
+        Expr* out = expr_new_function(expr_copy((Expr*)h), a, n);
+        free(a);
+        return out;
+    }
+    for (size_t i = 0; i < K->n; i++)
+        if (expr_eq(K->k[i], (Expr*)e)) return expr_copy(K->s[i]);
+    if (K->n == K->cap) {
+        K->cap = K->cap ? 2 * K->cap : 8;
+        K->k = realloc(K->k, sizeof(Expr*) * K->cap);
+        K->s = realloc(K->s, sizeof(Expr*) * K->cap);
+    }
+    K->k[K->n] = (Expr*)e;                                   /* borrowed */
+    K->s[K->n] = mth_scratch_symbol("Integrate`VerifyKernel");
+    return expr_copy(K->s[K->n++]);
+}
+
+/* intsimp_finalize's rewrite: `before` (an answer as a stage returned it) and
+ * `after` (its rewrite), both owned.  Returns `after` when the rewrite is an
+ * identity up to a constant -- PASS on D[after - before, x] -- else `before`.
+ * The difference is the cheap, local form of the check: the evaluator cancels
+ * every summand the rewrite left alone, so only the changed terms reach D and
+ * the zero test (and a rewrite of x-free constants only differentiates to 0
+ * at once).  An unchanged answer costs one structural comparison. */
+static Expr* integrate_verify_rewrite(Expr* before, Expr* after, const Expr* x, const Expr* f) {
+    if (!before) return after;
+    if (!after || expr_eq(before, after)) { expr_free(before); return after; }
+    if (!iv_checkable(after, NULL) || internal_contains_inexact(before)
+        || result_contains_head(after, "Integrate")) {
+        g_iv_count[IV_ROW_REWRITE][IV_SKIPPED]++;
+        expr_free(before);
+        return after;
+    }
+    double t0 = mth_mono_seconds();
+    g_iv_depth++;
+    Expr* delta = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
+        expr_copy(after), expr_new_function(expr_new_symbol(SYM_Times),
+            (Expr*[]){ expr_new_integer(-1), expr_copy(before) }, 2) }, 2));
+    IntVerdict v = IV_INCONCLUSIVE;
+    if (delta && eval_is_inflight_unwind(delta)) {   /* an Abort/timeout: pass it on */
+        g_iv_depth--;
+        expr_free(before); expr_free(after);
+        return delta;
+    }
+    if (delta && !saw_has(delta, x)) v = IV_PASS;            /* a constant */
+    if (delta && v != IV_PASS) {
+        /* Most rewrites are identities, not merely identities up to a
+         * constant (recombining the algebraic part, merging the coefficients
+         * of one kernel, x-free powers).  Their delta vanishes with every
+         * transcendental kernel read as an independent symbol: a zero test of
+         * an algebraic expression, where differentiating the kernels (an
+         * EllipticE of a radical) would make the residual ten times larger
+         * (0.78 s of a 3 s Trager answer).  Only TRUE is taken from it. */
+        IvKernels K = { NULL, NULL, 0, 0 };
+        Expr* abs_delta = eval_and_free(iv_abstract_kernels(delta, x, &K));
+        if (abs_delta && zero_test_decide(abs_delta) == ZERO_TEST_TRUE) v = IV_PASS;
+        if (abs_delta) expr_free(abs_delta);
+        for (size_t i = 0; i < K.n; i++) expr_free(K.s[i]);
+        free(K.k); free(K.s);
+    }
+    if (delta && v != IV_PASS) {
+        Expr* R = iv_residual(delta, NULL, x);
+        if (R && eval_is_inflight_unwind(R)) {
+            g_iv_depth--;
+            expr_free(delta); expr_free(before); expr_free(after);
+            return R;
+        }
+        v = R ? iv_residual_verdict(R) : IV_INCONCLUSIVE;
+        if (R) expr_free(R);
+    }
+    if (delta) expr_free(delta);
+    g_iv_depth--;
+    g_iv_secs[IV_ROW_REWRITE] += mth_mono_seconds() - t0;
+    iv_note(IV_ROW_REWRITE, v, f);
+    if (v == IV_PASS || v == IV_PASS_PE) { expr_free(before); return after; }
+    expr_free(after);
+    return before;
+}
+
+/* Integrate`VerificationStats[] -> {row -> {verdict -> count, ...}, ...} over
+ * the rows with any count. */
+static Expr* builtin_integrate_verification_stats(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 0) return NULL;
+    Expr** rows = malloc(sizeof(Expr*) * (IP_NSTAGES + 1));
+    size_t nr = 0;
+    for (int i = 0; i <= IP_NSTAGES; i++) {
+        long tot = 0;
+        for (int v = 0; v < IV_NVERDICTS; v++) tot += g_iv_count[i][v];
+        if (!tot) continue;
+        Expr* cells[IV_NVERDICTS + 1];
+        for (int v = 0; v < IV_NVERDICTS; v++)
+            cells[v] = expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){
+                expr_new_string(iv_verdict_name[v]), expr_new_integer((int64_t)g_iv_count[i][v]) }, 2);
+        cells[IV_NVERDICTS] = expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){
+            expr_new_string("Seconds"), expr_new_real(g_iv_secs[i]) }, 2);
+        rows[nr++] = expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){
+            expr_new_string(i == IV_ROW_REWRITE ? "Rewrite" : ip_stage_name[i]),
+            expr_new_function(expr_new_symbol(SYM_List), cells, IV_NVERDICTS + 1) }, 2);
+    }
+    Expr* out = expr_new_function(expr_new_symbol(SYM_List), rows, nr);
+    free(rows);
+    return out;
+}
+
 /* Speculative-integration suppression counter (see integrate.h). */
 int g_integrate_quiet = 0;
 
@@ -7201,14 +7431,22 @@ static Expr* builtin_integrate_body(Expr* res) {
                 result = try_invtrig_sawtooth(effective_f, x);
                 ip_note_stage(IP_SAWTOOTH, result, false);
             }
-            IP_STAGE(IP_RATIONAL,     try_rational(effective_f, x));
-            IP_STAGE(IP_LINRAD,       try_linrad(effective_f, x));
-            IP_STAGE(IP_QUADRAD,      try_quadrad(effective_f, x));
-            IP_STAGE(IP_LINRATIORAD,  try_linratiorad(effective_f, x));
+            /* Stages 02-06 are correct by construction; their answers are
+             * differentiated back all the same (integrate_verify_stage): a
+             * decisive failure is a bug, and the stage then declines. */
+            IP_STAGE(IP_RATIONAL,     integrate_verify_stage(IP_RATIONAL,
+                                          try_rational(effective_f, x), effective_f, x));
+            IP_STAGE(IP_LINRAD,       integrate_verify_stage(IP_LINRAD,
+                                          try_linrad(effective_f, x), effective_f, x));
+            IP_STAGE(IP_QUADRAD,      integrate_verify_stage(IP_QUADRAD,
+                                          try_quadrad(effective_f, x), effective_f, x));
+            IP_STAGE(IP_LINRATIORAD,  integrate_verify_stage(IP_LINRATIORAD,
+                                          try_linratiorad(effective_f, x), effective_f, x));
             /* Chebychev binomial differentials: a fast, deterministic
              * rationalising substitution that closes (correct by construction),
              * so it runs ahead of the Eliminate/Solve search and Risch-Norman. */
-            IP_STAGE(IP_CHEBYCHEV,    try_chebychev(effective_f, x));
+            IP_STAGE(IP_CHEBYCHEV,    integrate_verify_stage(IP_CHEBYCHEV,
+                                          try_chebychev(effective_f, x), effective_f, x));
             /* A binomial Chebychev proves non-elementary: DerivativeDivides'
              * substitution search spends 1-3 s on it and closes nothing (its
              * special-function forms come from ParallelMixedSpecial and the
@@ -7291,7 +7529,8 @@ static Expr* builtin_integrate_body(Expr* res) {
              * After DerivativeDivides, which closes some of these (Sqrt[x +
              * Sqrt[x]]) in the integrand's own radical; the strict form keeps
              * its early slot above.  Profiled under the same stage. */
-            IP_STAGE(IP_CHEBYCHEV,    integrate_chebychev_general_try(effective_f, x));
+            IP_STAGE(IP_CHEBYCHEV,    integrate_verify_stage(IP_CHEBYCHEV,
+                                          integrate_chebychev_general_try(effective_f, x), effective_f, x));
             /* Recursive transcendental Risch: correct by construction, adding
              * closed forms the earlier stages missed (logarithmic polynomials,
              * Gaussians -> Erf, exp/x -> ExpIntegralEi, 1/Log -> LogIntegral,
@@ -7447,7 +7686,10 @@ static Expr* builtin_integrate_body(Expr* res) {
              * its 2F1 and a PMS elliptic pencil (try_binomial_special), so the
              * answer does not depend on PMS_BINOMIAL_BUDGET_SECONDS. */
             if (!g_integrate_no_special && binom_nonelem)
-                IP_STAGE(IP_PMS,      try_binomial_special(effective_f, x));
+                /* the 2F1 is exact by construction and never differentiated
+                 * back inside: the answer is checked here (PMS row) */
+                IP_STAGE(IP_PMS,      integrate_verify_stage(IP_PMS,
+                                          try_binomial_special(effective_f, x), effective_f, x));
             else if (!g_integrate_no_special)
                 IP_STAGE(IP_PMS,      try_parallelmixedspecial(effective_f, x,
                                                                PMS_CASCADE_BUDGET_SECONDS));
@@ -7618,7 +7860,12 @@ static Expr* builtin_integrate_body(Expr* res) {
      * inexact path numericalises it.  See intsimp_finalize. */
     g_integrate_named_f = named_saved;   /* no stage announces past this point */
     if (result && split_c) result = integrate_apply_constant(split_c, result);
-    if (result) result = intsimp_finalize(result, x);   /* takes ownership */
+    if (result) {
+        /* the rewrite is an identity up to a constant, or it is undone */
+        Expr* before = expr_copy(result);
+        result = intsimp_finalize(result, x);   /* takes ownership */
+        result = integrate_verify_rewrite(before, result, x, effective_f);
+    }
     if (split_c) expr_free(split_c);
     if (split_g) expr_free(split_g);
     if (reduced_f) expr_free(reduced_f);
@@ -7676,6 +7923,7 @@ void integrate_init(void) {
     /* nesting counters a TimeConstrained unwind must restore */
     tc_register_unwind_counter(&exp_rewrite_depth);
     tc_register_unwind_counter(&g_irs_depth);
+    tc_register_unwind_counter(&g_iv_depth);
     tc_register_unwind_counter(&gr_depth);
     tc_register_unwind_counter(&lin_whole_depth);
     tc_register_unwind_counter(integrate_linarg_depth_counter());
@@ -7747,6 +7995,19 @@ void integrate_init(void) {
         "Integrate`$GeneralisedGuntherBudget CPU seconds (default 30). Also a stage of the "
         "Automatic cascade, after Bertrand and before the early Trager stage (budget "
         "$GuntherCascadeBudget; there it never issues a certificate).");
+    symtab_add_builtin("Integrate`VerificationStats", builtin_integrate_verification_stats);
+    symtab_get_def("Integrate`VerificationStats")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Integrate`VerificationStats",
+        "Integrate`VerificationStats[] gives the session's counts of the differentiation "
+        "checks on indefinite antiderivatives, as {row -> {\"Pass\" -> n, "
+        "\"PassPowerExpand\" -> n, \"Inconclusive\" -> n, \"Fail\" -> n, \"Skipped\" -> n, \"Seconds\" -> t}, ...}, t the wall time spent checking. "
+        "A row is a cascade stage whose answer is checked by the zero test behind "
+        "PossibleZeroQ applied to D[F, x] - f (02 BronsteinRational to 06 "
+        "ChebychevAlgebraic, and 18 ParallelMixedSpecial for the special-function "
+        "answer of a non-elementary binomial), or \"Rewrite\": the final "
+        "normalisation of every answer, checked as D[rewritten - original, x] == 0. "
+        "A failing stage answer is dropped (the stage declines); a rewrite that does "
+        "not pass is undone. An audit counter, never a message.");
     symtab_add_builtin("Integrate`PinnedCascadeCount", builtin_integrate_pinned_cascade_count);
     symtab_get_def("Integrate`PinnedCascadeCount")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Integrate`PinnedCascadeCount",

@@ -218,6 +218,36 @@ static void test_large_degree_polynomial_part(void) {
                    "True", 0);
 }
 
+/* Found by the cascade's differentiation check on stages 02-06 (2026-12-20):
+ * the opaque sq = Sqrt[a] of the Euler substitution is generic, and at
+ * sq^2 = a the generic u-antiderivative divided by zero, so these answered
+ * Indeterminate (with Power::infy and Infinity::indet) under Automatic too.
+ * The stage now declines a singular specialisation quietly, and the cascade's
+ * check would drop such an answer anyway; Automatic answers from a later stage. */
+static void test_generic_sqrt_specialisation(void) {
+    static const char* const fs[] = {
+        "(4 - 27 x + 16 x^2 + 12 x^3 - 8 Sqrt[3 - x + 3 x^2] - 2 x Sqrt[3 - x + 3 x^2]"
+        " + 12 x^2 Sqrt[3 - x + 3 x^2] + 6 (3 - x + 3 x^2) + 4 x (3 - x + 3 x^2)"
+        " + 4 (3 - x + 3 x^2)^(3/2))/(3 Sqrt[3 - x + 3 x^2] + 2 x Sqrt[3 - x + 3 x^2]"
+        " + 2 (3 - x + 3 x^2))",
+        "(-1 - 2 x - Sqrt[-1 + 2 x + 2 x^2])/(-1 + 2 x + 2 x^2 - Sqrt[-1 + 2 x + 2 x^2]"
+        " + x Sqrt[-1 + 2 x + 2 x^2])" };
+    char buf[2048];
+    for (size_t i = 0; i < sizeof(fs) / sizeof(fs[0]); i++) {
+        snprintf(buf, sizeof buf,
+            "Module[{f = %s, F, P}, F = Integrate[f, x];"
+            " P = Integrate[f, x, Method -> \"QuadraticRadicals\"];"
+            " {FreeQ[F, Integrate | Indeterminate], PossibleZeroQ[D[F, x] - f],"
+            " Head[P] === Integrate}]", fs[i]);
+        assert_eval_eq(buf, "{True, True, True}", 0);
+    }
+    /* the check ran, and counted the stage's answers */
+    assert_eval_eq("Head[Integrate`VerificationStats[]]", "List", 0);
+    assert_eval_eq("Integrate[1/Sqrt[x^2 + 2 x + 2], x]; "
+                   "Lookup[Association[Integrate`VerificationStats[]], \"04 QuadraticRadicals\"][[1, 2]] > 0",
+                   "True", 0);
+}
+
 void test_integrate_quadrad(void) {
     symtab_init();
     core_init();
@@ -231,6 +261,7 @@ void test_integrate_quadrad(void) {
     TEST(test_backsubstitution_evaluated_in_held_body);
     TEST(test_negative_constant_arcsin_branch);
     TEST(test_large_degree_polynomial_part);
+    TEST(test_generic_sqrt_specialisation);
 
     printf("All Integrate QuadraticRadicals tests passed!\n");
 }

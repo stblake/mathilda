@@ -4408,6 +4408,37 @@ In[9]:= Integrate[x^3, x, Method -> "BronsteinRational"]
 Out[9]= 1/4 x^4
 ```
 
+### Answer verification and ``Integrate`VerificationStats`` (unreleased)
+
+Every antiderivative an Automatic indefinite `Integrate` returns for an
+algebraic integrand is differentiated back before it is returned; the per-stage
+account, the exact statement and its exceptions (the CRC and GR tables and a
+timed-out Roach check compare numerically) are in
+[`docs/design/integrate_verification.md`](../../design/integrate_verification.md).
+The stages that are correct by construction are checked too: 02
+BronsteinRational, 03 LinearRadicals, 04 QuadraticRadicals, 05
+LinearRatioRadicals, 06 ChebychevAlgebraic (both slots) and the Chebychev 2F1 of
+a non-elementary binomial, by the zero test of `D[F, x] - f` (then of its
+`PowerExpand`). A decisive failure is a bug: the stage declines and the cascade
+continues; an undecided test keeps the answer, as `PossibleZeroQ` would. The
+final normalisation every answer goes through (`intsimp_finalize`) is kept only
+when `D[G - F, x]` is shown to be zero, G the normalised and F the stage's
+answer (first with each transcendental kernel read as an independent symbol,
+which settles an exact identity without differentiating the kernels); otherwise
+it is undone.
+
+``Integrate`VerificationStats[]`` (`Protected`) gives the session's counts of
+these checks, `{row -> {"Pass" -> n, "PassPowerExpand" -> n, "Inconclusive" ->
+n, "Fail" -> n, "Skipped" -> n, "Seconds" -> t}, ...}`, one row per checked
+stage and a `"Rewrite"` row for the normalisation. An audit counter: a failure
+is never a message (under `MATHILDA_INTEGRATE_PROFILE=1` it is printed to
+stderr with the integrand).
+
+```
+In[1]:= Integrate[1/Sqrt[x^2 + 2 x + 2], x]; Integrate`VerificationStats[]
+Out[1]= {04 QuadraticRadicals -> {Pass -> 1, PassPowerExpand -> 0, Inconclusive -> 0, Fail -> 0, Skipped -> 0, Seconds -> 0.0112}}
+```
+
 ### Definite integration (Newton-Leibniz)
 
 `Integrate[f, {x, xmin, xmax}]` gives the definite integral by the
@@ -7947,6 +7978,14 @@ unevaluated when `f` is not of this form or the reduced integral does not close.
 - *Degree test on the expanded radicand.* The radicand's degree is read after
   expansion, so `1 - (c + k x)^2` is recognised as quadratic. Before, it scored
   degree 0, and the later stages spent 110 s failing on it.
+- *A generic `s` is not every `s` (unreleased).* The `u`-integral is exact for
+  a generic `s`, not at `s^2 = a`: the antiderivative of
+  `(-1 - 2 x - r)/(-1 + 2 x + 2 x^2 - r + x r)`, `r = Sqrt[-1 + 2 x + 2 x^2]`,
+  divides by `Sqrt[-128 + 96 s^4 - 32 s^6]`, which is 0 at `s = Sqrt[2]`. The
+  stage answered `Indeterminate` (with `Power::infy`), and so did Automatic.
+  The specialisation `s -> Sqrt[a]` is now made quietly (hidden from `Check[]`
+  too), and an `Indeterminate` or infinite value declines the stage; the
+  cascade's differentiation check drops any other wrong specialisation.
 
 ```mathematica
 In[1]:= Integrate[1/Sqrt[x^2 + 1], x]
