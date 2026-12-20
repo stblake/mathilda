@@ -42,6 +42,16 @@
 (* deg G = k m, so this frame is not offered), so P is outside every residue *)
 (* divisor, as the place over a root of G is.                                 *)
 (*                                                                            *)
+(* Frame in an extension.  The centre a may be a root of G in an extension  *)
+(* of the residue field (FactoredLogands.m: a root of a quadratic factor of  *)
+(* G over Q(gamma, a)).  The frame's integral basis then comes from G's      *)
+(* squarefree decomposition over Q carried to the frame                       *)
+(* (frameBasisFromRational) -- FactorList over Q would read the field's      *)
+(* generator as a variable and lose the multiplicities -- and a reduction    *)
+(* over a number field divides by det(h) in F[t] instead of by its norm over *)
+(* Q (jacReduceAdjugate): at [F : Q] = 16 a reduction took 30-70 s by the    *)
+(* norm and takes 0.2 s.                                                      *)
+(*                                                                            *)
 (* A class is stored as <|"J" -> I(-A), "d" -> deg A, "H" -> {{h, e}, ...}|>  *)
 (* with  k delta + div(Prod h^e) = A - d P  (the "H" list -- the principal    *)
 (* factors met on the way, a compact representation of the generator -- is   *)
@@ -97,13 +107,40 @@ jacFrame[F_Association, m_Integer, G_, c_, x_Symbol, a_] := Module[{t = Unique["
   M = Exponent[kc[F, G], x];
   k = Ceiling[M/m];
   Gt = kc[F, t^(k m - M) Expand[t^M (G /. x -> a + 1/t)]];
-  Bt = curveBasisOver[F, m, Gt, t];
+  (* a centre a in an extension (a root of G over Q(gamma, a), the factored
+     logands): Gt has coefficients in F, whose generator FactorList over Q
+     would read as a variable -- the multiplicities, which the integral basis
+     needs, come from the squarefree decomposition of G over Q instead
+     (frameBasisFromRational) *)
+  Bt = If[fieldExtQ[F] && !FreeQ[a, F["t"]],
+    frameBasisFromRational[F, m, G, x, a, k, t],
+    curveBasisOver[F, m, Gt, t]];
   ct = rc[F, -(c /. x -> a + 1/t) t^(-k - 2)];
   nd = rcNumDen[F, ct];
   E = kMonic[F, nd[[2]], t];
   g = kGCD[F, E, Bt["G"], t];
   <|"B" -> Bt, "N" -> kc[F, nd[[1]] kInv[F, kLC[F, nd[[2]], t]]], "E" -> E, "Ep" -> kc[F, D[E, t]],
     "Bp" -> kExactQuo[F, E, g, t], "a" -> a, "k" -> k, "t" -> t, "x" -> x|>];
+
+frameBasisFromRational::usage = "frameBasisFromRational[F, m, G, x, a, k, t] is the integral basis descriptor (curveBasis format) of the frame curve Yt^m = Gt(t) = t^(k m - M) t^M G(a + 1/t), M = deg G, over a number field F containing the centre a: the squarefree decomposition G = c Prod S_e^e over Q is carried to the frame, S_e -> t^(deg S_e) S_e(a + 1/t) (squarefree over F and prime to t), with t of multiplicity k m - M, so the exponents d_i, s_i and the multiplication table are those of curveBasis without a factorisation over F.";
+frameBasisFromRational[F_Association, m_Integer, G_, x_Symbol, a_, k_Integer, t_Symbol] := Module[
+  {sf, pairs, Gt, M, d, s, delta, mult},
+  M = Exponent[G, x];
+  sf = Select[FactorSquareFreeList[G], !FreeQ[#[[1]], x] &];
+  (* every exponent below m (a normalised radicand); equal exponents merged *)
+  pairs = {kMonic[F, kc[F, Expand[t^Exponent[#[[1]], x] (#[[1]] /. x -> a + 1/t)]], t], Mod[#[[2]], m]} & /@ sf;
+  pairs = Select[pairs, #[[2]] =!= 0 && kDeg[F, #[[1]], t] > 0 &];
+  If[k m - M > 0, AppendTo[pairs, {t, k m - M}]];
+  Gt = kc[F, t^(k m - M) Expand[t^M (G /. x -> a + 1/t)]];
+  d = Table[kc[F, Times @@ (#[[1]]^Floor[i #[[2]]/m] & /@ pairs)], {i, 0, m - 1}];
+  s = Table[rc[F, i D[Gt, t]/(m Gt) - D[d[[i + 1]], t]/d[[i + 1]]], {i, 0, m - 1}];
+  delta = Table[Ceiling[i kDeg[F, Gt, t]/m] - kDeg[F, d[[i + 1]], t], {i, 0, m - 1}];
+  mult = Table[
+    With[{kk = Mod[i + j, m], q = Quotient[i + j, m]},
+      {kk, kExactQuo[F, kc[F, Gt^q d[[kk + 1]]], kc[F, d[[i + 1]] d[[j + 1]]], t]}],
+    {i, 0, m - 1}, {j, 0, m - 1}];
+  <|"m" -> m, "G" -> Gt, "x" -> t, "deg" -> kDeg[F, Gt, t], "factors" -> pairs,
+    "d" -> d, "s" -> s, "delta" -> delta, "mult" -> mult|>];
 
 frameToX::usage = "frameToX[fr, expr, Yt, Y] maps an expression in the frame variable t and generator Yt back to x and Y: t -> 1/(x - a), Yt -> Y/(x - a)^k.";
 frameToX[fr_Association, expr_, Yt_Symbol, Y_Symbol] /; fr["a"] === Infinity :=
@@ -235,6 +272,15 @@ jacReduce[F_Association, Bt_Association, J_Association, n_Integer, track_ : True
   (* det(J) nrm^m/det: the Hermite form is taken modulo it (entries of bounded *)
   (* degree; over a number field plain hnf grows them through the elimination;*)
   (* over GF(p) coefficients cannot grow and plain hnf is cheaper).           *)
+  (* over a number field the inverse through the norm (elementInverse) has a
+     denominator of degree [F : Q] deg det over Q: an extension of degree 16
+     made every reduction 30-70 s (the factored logands, FactoredLogands.m).
+     h^(-1) J is integral, so it is HNF(M adj(h)) / det(h) exactly, with
+     det(h) in F[t] and the Hermite form taken modulo det(M) det(h)^(m-1):
+     no norm at all (jacReduceAdjugate) *)
+  If[F["Type"] === "NF" && TrueQ[tragerOption["ReduceByAdjugate"]],
+    Jn = jacReduceAdjugate[F, Bt, J, kc[F, #] & /@ rows[[best]]];
+    If[Jn =!= None, Return[{Jn, s, h}, Module]]];
   inv = elementInverse[F, Bt, kc[F, #] & /@ rows[[best]]];
   D = If[F["Type"] === "NF",
     kc[F, (Times @@ Diagonal[J["M"]]) kExactQuo[F, kc[F, inv[[2]]^Bt["m"]], inv[[3]], t]], None];
@@ -244,6 +290,37 @@ jacReduce[F_Association, Bt_Association, J_Association, n_Integer, track_ : True
     Jn = idealReduce[F, Bt, <|"M" -> If[D =!= None, hnfModDet[F, newRows, t, D], hnf[F, newRows, t]],
       "den" -> inv[[2]]|>]];
   {Jn, s, h}];
+
+tragerOption["ReduceByAdjugate"] = True;
+jacReduceAdjugate::usage = "jacReduceAdjugate[F, Bt, J, hp] is the ideal h^(-1) J of jacReduce over a number field F, h = hp/den(J) with hp the polynomial row of J of greatest order at P: J = M/den, so h^(-1) J = M adj(hp)/det(hp), det(hp) = det Mult(hp) in F[t]. H, the Hermite form of the rows of M times adj(hp) (the plain native form: a modulus costs more to expand than the form), is det(hp) h^(-1) J; with g the gcd over F[t] of the monic det(hp) and every entry of H, h^(-1) J = (H/g)/(det(hp)/g) in lowest terms. The denominator det(hp)/g is the support of the poles of the reduced divisor A; when it has rational coefficients this is the canonical form <|\"M\" -> H/g, \"den\" -> det(hp)/g|> without any norm, otherwise the rows H/g are brought over the least multiple of det(hp)/g in Q[t] (the squarefree part of its norm: degree [F : Q] deg(det(hp)/g) at most, where the norm route paid [F : Q] deg det(hp)). None when the kernels decline (the caller then takes the norm route; tragerOption[\"ReduceByAdjugate\"]).";
+jacReduceAdjugate[F_Association, Bt_Association, J_Association, hp_List] := Module[
+  {t = Bt["x"], m = Bt["m"], nat, det, adj1, dm, H, g, rem, M, nrm, cof},
+  If[!nativeQ[F], Return[None, Module]];
+  nat = FLINT`PolynomialDetAdjugate[IdentityMatrix[m], t, "Products" -> {{hp}, productsTable[Bt]}, Sequence @@ nativeOpts[F]];
+  If[!ListQ[nat], Return[None, Module]];
+  det = nat[[1]]; adj1 = nat[[2, 1]];
+  If[det === 0, throwInternal["elementInverseZero"]];
+  dm = kMonic[F, det, t];
+  (* the plain native Hermite form: the modulus det(M) det(hp)^(m-1) costs
+     more to expand over F than the form itself (4 s against 0.04 s at
+     [F : Q] = 16) *)
+  H = nativeIdeal[F, Bt, J["M"], {adj1}, None, 1];
+  If[H === None || H["den"] =!= 1, Return[None, Module]];
+  g = dm;
+  Do[If[kDeg[F, g, t] > 0 && e =!= 0, g = kGCD[F, g, kc[F, e], t]], {e, Flatten[H["M"]]}];
+  rem = kMonic[F, kExactQuo[F, dm, g, t], t];
+  M = Map[kExactQuo[F, kc[F, #], g, t] &, H["M"], {2}];
+  If[FreeQ[rem, F["t"]], Return[<|"M" -> M, "den" -> rem|>, Module]];
+  (* the poles of A over F: the denominator over Q is the least multiple of
+     rem in Q[t] -- the squarefree part of its norm when rem is squarefree
+     (the norm of a squarefree rem is a product of powers of the minimal
+     polynomials of its roots), the norm itself otherwise -- and the rows are
+     brought to it by the cofactor, the canonical lowest terms by the kernel *)
+  nrm = kMonic[F, kNorm[F, rem], t];
+  If[kDeg[F, kGCD[F, rem, kc[F, D[rem, t]], t], t] === 0,
+    nrm = Expand[Together[nrm/PolynomialGCD[nrm, D[nrm, t]]]]];
+  cof = kExactQuo[F, nrm, rem, t];
+  nativeIdeal[F, Bt, M, {PadRight[{cof}, m]}, None, nrm]];
 
 (* A split frame (TorsionGeneral.m, generalFrameModPSplit): over u = infinity *)
 (* lie several places P_i, all unramified, and D_inf = Sum_i P_i.  The basis  *)

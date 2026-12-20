@@ -212,6 +212,13 @@ tragerOrbitLogTerms[ctx0_Association, sym_] := Module[
      20, ...) *)
   groups = If[TrueQ[tragerOption["ScaledOrbits"]] && ctx0["genus"] =!= 0, orbitScaleGroups[facs, Z], {#, {{1, #}}} & /@ facs];
   Do[
+    (* the factored logands (FactoredLogands.m), asked for by the second
+       integration of TragerIntegrate when the single logand is badly
+       conditioned; $Failed keeps the single logand *)
+    If[!failed && TrueQ[tragerFactoredMode] && !TrueQ[sym] && Exponent[grp[[1]], Z] > 1 && tragerParams === {} &&
+       tragerAlgConstants === {} && !TrueQ[tragerConstantI] && !TrueQ[tragerGeneralConstants],
+      With[{fac = catchTrager[factoredOrbitGroup[ctx, grp[[1]], grp[[2, All, 1]]]]},
+        If[ListQ[fac], out = Join[out, fac]; Continue[]]]];
     If[!failed,
       Module[{qm = grp[[1]], cs = grp[[2, All, 1]], K, gamma, gs, octx, kappas, L, bs, spec, scale, Nq, r},
         (* a linear factor over a general constant field is no residue over Q:

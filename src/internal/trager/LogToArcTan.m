@@ -953,13 +953,19 @@ combineLogs[e_, x_Symbol, gens_List] := Module[{ts = presentTerms[e, x], logQ, a
   (* coefficients in a small integer ratio (2 k ArcTan[a] beside k ArcTan[b]):
      n k h[a] is written as |n| terms +-k h[a], so the addition formula below
      merges them too (tragerOption["ArcIntegerMultiples"]) *)
-  If[TrueQ[tragerOption["ArcIntegerMultiples"]] && Length[arcs] >= 2,
+  If[TrueQ[tragerOption["ArcIntegerMultiples"]] && !TrueQ[tragerFactoredMode] && Length[arcs] >= 2,
     arcs = Join @@ Function[hGroup, With[{k0 = First[SortBy[hGroup[[All, 1]], LeafCount[#] &]]},
         Join @@ (With[{n = Together[#[[1]]/k0]},
             If[IntegerQ[n] && 2 <= Abs[n] <= 3, ConstantArray[{Sign[n] k0, #[[2]], #[[3]]}, Abs[n]], {#}]] & /@ hGroup)]] /@
       GatherBy[arcs, #[[2]] &]];
   rest = Total[Select[ts, !logQ[#] && !arcQ[#] &]];
   groups = ratioGroups[lg];
+  (* factored logands (FactoredLogands.m): only coefficients equal up to sign
+     are merged -- the conjugate pairs of one factor; factors whose exponents
+     are rational multiples of each other stay apart, as the factorisation
+     needs for machine evaluation *)
+  If[TrueQ[tragerFactoredMode],
+    groups = Join @@ (Function[g, GatherBy[g, Function[p, Abs[Together[p[[1]]/g[[1, 1]]]]]]] /@ groups)];
   rest +
     Total[Function[lgGroup, If[Length[lgGroup] === 1, lgGroup[[1, 1]] Log[lgGroup[[1, 2]]],
       With[{old = Total[#[[1]] Log[#[[2]]] & /@ lgGroup], k = lgGroup[[1, 1]]},

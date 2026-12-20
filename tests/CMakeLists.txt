@@ -7436,6 +7436,12 @@ add_executable(trager_continuity_tests test_trager_continuity.c $<TARGET_OBJECTS
 target_include_directories(trager_continuity_tests PRIVATE ../src)
 add_test(NAME trager_continuity_tests COMMAND trager_continuity_tests)
 
+# Orbit logands as products of small factors (src/internal/trager/FactoredLogands.m):
+# the SI II Chapter 15 answer evaluated in machine arithmetic near its real poles.
+add_executable(trager_factored_logands_tests test_trager_factored_logands.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(trager_factored_logands_tests PRIVATE ../src)
+add_test(NAME trager_factored_logands_tests COMMAND trager_factored_logands_tests)
+
 # ?Trager`* / ?Bronstein`* in a fresh kernel: Names loads a lazily loaded
 # package whose context the pattern names (src/loadmodule.c).
 add_executable(trager_lazy_context_tests test_trager_lazy_context.c $<TARGET_OBJECTS:mathilda_common>)

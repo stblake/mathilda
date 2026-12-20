@@ -132,7 +132,9 @@ goodPrime[ctx_Association, p_Integer] := Module[
   (* with alpha the frame stays there.                                        *)
   a = Which[
     KeyExistsQ[ctx, "alpha"] && ctx["alpha"] =!= None,
-      With[{ab = gfMod[ctx["alpha"], p]},
+      (* alpha may lie in the residue field (a root of G over Q(gamma, a):
+         the factored-logand frame, FactoredLogands.m): reduced by t -> rho *)
+      With[{ab = reduceResidue[F, ctx["alpha"], p, rho]},
         If[GCD[rootMultiplicity[fieldGF[p], G, ab, x], m] === 1, ab, None]],
     infinityFrameQ[fieldQ[], G, m, x], Infinity,
     True, First[Join[frameRoots[fieldGF[p], G, m, x], {None}]]];

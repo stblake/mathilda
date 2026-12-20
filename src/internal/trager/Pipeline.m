@@ -425,7 +425,7 @@ tragerBasisLogPart[ctx_Association, r_List, Y_Symbol] := Module[{B = ctx["B"], f
   tragerLogExpressions[full["F"], B, logs, Y]];
 
 tragerOrbitLogPart::usage = "tragerOrbitLogPart[ctx, r, Y] is the per-orbit construction (tragerOrbitLogTerms), verified exactly, or $Failed when an orbit divisor is not torsion (not a certificate).";
-tragerOrbitLogPart[ctx_Association, r_List, Y_Symbol] := Module[{orb = tragerOrbitLogTerms[ctx], res, msym, orbSym = False},
+tragerOrbitLogPart[ctx_Association, r_List, Y_Symbol] := Module[{orb = (tragerOrbitLogTerms[ctx]), res, msym, orbSym = False},
   (* the plain orbit divisor Delta(gamma) - kappa P absorbs the residue
      relations of a prime symmetry (msym = p: its symmetrisation is p times it
      up to a principal divisor, since Sum_zeta Delta(zeta gamma) is a sum of
@@ -1816,9 +1816,12 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Modu
         tragerIntegrateBody[f, x, method]], tragerSpecResidualUsed}];
       (* a log part taken on the specialised residual that the final check
          did not confirm: once more with the exact residual *)
-      If[TrueQ[r0[[2]]] && tragerFailQ[r0[[1]]] && r0[[1, 1]] =!= "NonElementary",
-        Block[{tragerSpecResidualOff = True}, catchTrager[tragerIntegrateBody[f, x, method]]],
-        r0[[1]]]]];
+      (* a badly conditioned orbit answer: once more with factored logands
+         (FactoredLogands.m, factoredAlternative) *)
+      factoredAlternative[f, x, method,
+        If[TrueQ[r0[[2]]] && tragerFailQ[r0[[1]]] && r0[[1, 1]] =!= "NonElementary",
+          Block[{tragerSpecResidualOff = True}, catchTrager[tragerIntegrateBody[f, x, method]]],
+          r0[[1]]]]]];
   (* the radical torsion past its budget: the same integrand on the curve
      q Y^n = p (Y = (p/q)^(1/n)) by the general engine, mapped back and
      verified; a certificate there is one for f (the same function field) *)
@@ -2721,7 +2724,8 @@ presentable::usage = "presentable[f, F, x] is the verified antiderivative F as p
    Root object) instead of repeating its Cardano radicals (R4-E03) *)
 presentable[f_, Fx0_, x_Symbol] := Block[{constFieldExtraAtoms = DeleteDuplicates[Join[constFieldExtraAtoms, constFieldRealRoots[Fx0, x]]]}, presentable0[f, Fx0, x]];
 presentable0::usage = "presentable0[f, F, x] is presentable without the binding of constFieldExtraAtoms: the passes themselves.";
-presentable0[f_, Fx0_, x_Symbol] := Which[!tragerVerboseQ[1],
+presentable0[f_, Fx0_, x_Symbol] := Which[TrueQ[tragerFactoredMode], factoredPresentable[f, Fx0, x],
+  !tragerVerboseQ[1],
   removableForm[f, realArcTanhForm[f, tidyCoefficients[f, complexStretchForm[f, realLogands[f, rootConstantsRadical[f, canonicalLogands[presentLogs[f, collectLogArgs[f, tragerParamPresent[f, presentReal[f, tragerParamPresent[f, constFieldPresent[f, Fx0, x], x], x], x], x], x], f, x], x], x], x], x], x], x],
   (* the pipeline shared with other methods (GeneralisedGunther) is traced only inside a Trager descent *)
   tragerVerboseDepthNow[] === 0, Block[{Trager`$VerboseLevel = False}, presentable0[f, Fx0, x]],
