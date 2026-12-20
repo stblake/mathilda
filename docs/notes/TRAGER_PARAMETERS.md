@@ -848,12 +848,21 @@ The norm also repairs an old miss. An atom free of x that holds the one radical 
 parameters was read by its content in the radical's name, which is 1 for `Sqrt[a] - 1`:
 `Log[x]/(Sqrt[a] - 1)` was conditioned on a alone, not a - 1. Its norm a - 1 is now kept.
 
-The kappa step also changes (E3) for an integrand that holds `Sqrt[a]` itself. Its radical-free
-denominator is formed with every radical set to 1, and `Sqrt[a]` was one of them, so the
-parameter dropped out of it. As kappa it stays: `D[Log[x + Sqrt[a] + Sqrt[x^3 + 1]], x]` (SI II
-session ch14/kappa) is now conditioned on `a != 0 && -1 + a != 0 && 9 - 3 a + a^2 != 0` instead of
-`a != 0`. The two new factors are where that denominator meets x^3 + 1: conservative, like the
-rest of the locus.
+The radical-free denominator of f in (E3) is the NORM of its denominator over the radicals:
+f is written in the names (`condNamed`, every radical of x and of the parameters), and the
+denominator D is normed name by name (`condNorm`, the resultant with Den[b] t^q - Num[b]). Its
+zeros hold every pole of f on every sheet, which is what step 1 of the proof needs (the poles of
+f are among the beta_j). It was first formed with every radical set to 1, a polynomial unrelated
+to the poles. For `D[Log[x + Sqrt[a] + Sqrt[x^3 + 1]], x]` (SI II session ch14/kappa), with
+a = kappa^2, that gave 1 + kappa + x: its resultant with x^3 + 1 is -kappa (kappa^2 + 3 kappa + 3),
+whose norm a^2 - 3 a + 9 entered the locus with no reason, while the true pole polynomial
+(kappa + x)^2 - x^3 - 1, whose resultant with x^3 + 1 is -(kappa - 1)^2 (kappa^2 + kappa + 1)^2,
+was never seen: a^2 + a + 1 was missing. The answer is now conditioned on
+`a != 0 && -1 + a != 0 && 1 + a + a^2 != 0 && 529 - 3780 a + 4446 a^2 - 2932 a^3 + 729 a^4 != 0`;
+the quartic is the norm of the discriminant in x of the pole cubic (the pole stays simple).
+The answer itself holds at all of these values (|D_x F - f| < 10^-23 at four complex points
+each, at a = 1, at the two primitive cube roots of unity and at the roots of a^2 - 3 a + 9):
+the locus is conservative, like the rest of it, but it is now the one Theorem C states.
 
 On the example, `GenericConditions` gives {a, 4 a - 1}: the locus of the RootSum form, where the
 quartic Z^4 + Z^2 + a degenerates (a = 1/4) or loses its constant term (a = 0). The generic

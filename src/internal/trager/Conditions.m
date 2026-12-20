@@ -25,7 +25,9 @@
 (*     on the curve (y^q - b irreducible, below);                            *)
 (*   - the flat radicands b(x, p): the leading and trailing coefficients in *)
 (*     x of their numerators and denominators and of the radical-free        *)
-(*     denominator of f; and, on a GCD-FREE BASE beta_1, ..., beta_k of all  *)
+(*     denominator of f (the norm over the names of the denominator of f     *)
+(*     written in them: its zeros hold every pole of f on every sheet); and,  *)
+(*     on a GCD-FREE BASE beta_1, ..., beta_k of all  *)
 (*     these polynomials (squarefree, primitive in x, pairwise coprime over  *)
 (*     Q(p), every one of them c(p) Prod beta_j^e_j), the leading            *)
 (*     coefficient and the discriminant in x of every beta_j and the         *)
@@ -218,7 +220,16 @@ GenericConditions[f_, F_, x_Symbol] := Module[{ps, kap, f1, F1, ps1, all, rads, 
      (condGcdFreeBase) -- a discriminant of a radicand that is not squarefree
      is identically 0, and a resultant of numerators alone misses two
      radicands that share a factor of their denominators *)
-  den = Denominator[Together[f1 /. Power[_, _Rational] -> 1]];
+  (* the radical-free denominator of f: the norm over the names of the
+     denominator of f written in them, every radical of x and of the
+     parameters.  Its zeros hold every pole of f on every sheet.  (Setting the
+     radicals to 1 instead gave a polynomial unrelated to the poles: for
+     1/(Sqrt[a] + x + Sqrt[x^3 + 1]) it gave 1 + kappa + x, whence the spurious
+     a^2 - 3 a + 9, and it missed the true pole polynomial (kappa + x)^2 -
+     x^3 - 1, whose resultant with x^3 + 1 gives a^2 + a + 1.) *)
+  nd = condNamed[f1, rad];
+  If[!nd[[3]], Return[None, Module]];
+  den = condNorm[nd[[2]], Join[{rad[#][[1]], rad[#][[2]], #} & /@ rads, cn]];
   pxs = Select[Join[Flatten[{Numerator[#], Denominator[#]} & /@ (Together /@ rads)], {den}], !FreeQ[#, x] &];
   Do[polys = Join[polys, {Coefficient[p, x, Exponent[p, x]], Coefficient[p, x, 0]}], {p, pxs}];
   base = condGcdFreeBase[pxs, x];

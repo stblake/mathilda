@@ -208,6 +208,17 @@ static void test_generic_conditions(void) {
      * radical's name (1) missed */
     TR_TRUE("MemberQ[GenericConditions[1/x, Log[x]/(Sqrt[a] - 1), x], -1 + a]");
     TR_TRUE("MemberQ[GenericConditions[1/x, Log[x]/(Sqrt[1 + a] - 1), x], a]");
+    /* the radical-free denominator of f is the NORM of its denominator over
+     * the radicals, not the denominator with the radicals set to 1.  For
+     * D[Log[x + Sqrt[a] + Sqrt[x^3 + 1]], x] (SI II session ch14/kappa) the old
+     * form gave 1 + kappa + x: the unexplained a^2 - 3 a + 9 (its resultant
+     * with x^3 + 1), and a^2 + a + 1 missing.  The true pole polynomial is
+     * (kappa + x)^2 - x^3 - 1; its resultant with x^3 + 1 is
+     * -(kappa - 1)^2 (kappa^2 + kappa + 1)^2, normed a - 1 and a^2 + a + 1; its
+     * discriminant in x, normed, is the quartic (E3: the pole stays simple) */
+    TR_TRUE("Module[{f = D[Log[x + Sqrt[a] + Sqrt[x^3 + 1]], x]},"
+            " Sort[GenericConditions[f, Integrate[f, x, Method -> \"Trager\"], x]] ==="
+            " Sort[{a, -1 + a, 1 + a + a^2, 529 - 3780 a + 4446 a^2 - 2932 a^3 + 729 a^4}]]");
     /* outside the scope the request is not silently dropped: the answer comes
      * with Integrate::gencond */
     TR_TRUE("Check[Integrate[Sqrt[x + Sqrt[x^2 + a]], x, GenerateConditions -> True], \"msg\", Integrate::gencond] === \"msg\"");
