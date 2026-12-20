@@ -3035,6 +3035,13 @@ XPowerReduce[f_, x_Symbol] := Catch[
    an answer for g maps to one for f -- verified by the caller with
    PossibleZeroQ over complex x.  The formal y is mapped back to Cos x (Sin x),
    never to Sqrt[1 - Sin[x]^2], so no branch is chosen. *)
+(* KsubInactive[G, u, x, du]: an integral the image left unevaluated,
+   Inactive[Integrate][r, u], as the integral in x, Inactive[Integrate][r du, x]
+   with du = du/dx written in u (the back map then reads u, and the formal
+   radical, in x).  Without it the back map substituted u in the integration
+   variable itself: Inactive[Integrate][..., Sqrt[x]]. *)
+KsubInactive[G_, u_, x_, du_] := G /. Inactive[Integrate][r_, u] :> Inactive[Integrate][r du, x];
+
 KernelSubstitution[f_, x_Symbol] := Module[{u = Unique["u"], radQ, fe, g, fs, s, c, bases, yv, k, e},
   radQ[h_] := ! FreeQ[f, Power[b_, _Rational] /; ! FreeQ[b, h]];
   If[! radQ[x], Return[None]];
@@ -3042,7 +3049,7 @@ KernelSubstitution[f_, x_Symbol] := Module[{u = Unique["u"], radQ, fe, g, fs, s,
   fe = If[FreeQ[f, Alternatives @@ HypHeads | Tanh | Coth], f, TrigToExp[f]];
   If[! FreeQ[fe, Power[E, _]] && radQ[E],
     g = fe /. Power[E, k_Integer x] :> u^k /. Power[E, x] -> u;
-    If[FreeQ[g, x], Return[{g/u, u, Function[G, G /. u -> E^x]}]]];
+    If[FreeQ[g, x], Return[{g/u, u, Function[G, KsubInactive[G, u, x, u] /. u -> E^x]}]]];
   (* u = Sin x or Cos x *)
   If[! FreeQ[f, (Alternatives @@ TrigHeads | Tan | Cot)[x]],
     fs = f /. {Tan[x] -> s/c, Cot[x] -> c/s, Sec[x] -> 1/c, Csc[x] -> 1/s, Sin[x] -> s, Cos[x] -> c};
@@ -3052,27 +3059,27 @@ KernelSubstitution[f_, x_Symbol] := Module[{u = Unique["u"], radQ, fe, g, fs, s,
       Which[
         FreeQ[bases, c],
           Return[{(fs /. {s -> u, c -> yv})/yv, u,
-                  Function[G, G /. Power[b_, ex_] /; Expand[b - (1 - u^2)] === 0 :> Cos[x]^(2 ex) /. u -> Sin[x]]}],
+                  Function[G, KsubInactive[G, u, x, yv] /. Power[b_, ex_] /; Expand[b - (1 - u^2)] === 0 :> Cos[x]^(2 ex) /. u -> Sin[x]]}],
         FreeQ[bases, s],
           Return[{-(fs /. {c -> u, s -> yv})/yv, u,
-                  Function[G, G /. Power[b_, ex_] /; Expand[b - (1 - u^2)] === 0 :> Sin[x]^(2 ex) /. u -> Cos[x]]}]]]];
+                  Function[G, KsubInactive[G, u, x, -yv] /. Power[b_, ex_] /; Expand[b - (1 - u^2)] === 0 :> Sin[x]^(2 ex) /. u -> Cos[x]]}]]]];
   (* x = u^k: x inside a transcendental function, only through roots *)
   If[! FreeQ[f, h_[a_] /; MemberQ[Join[GenHeads, TrigHeads, HypHeads], h] && ! FreeQ[a, x]],
     k = LCM @@ Append[Denominator /@ Cases[{f}, Power[x, r_Rational] :> r, Infinity], 1];
     If[k > 1,
       g = f /. Power[x, r_Rational] :> u^(r k);
       If[FreeQ[g /. x -> u^k, Power[_?(! FreeQ[#, u] &), _Rational]] && FreeQ[g, Power[x, _Rational]],
-        Return[{(g /. x -> u^k) k u^(k - 1), u, Function[G, G /. u -> x^(1/k)]}]]]];
+        Return[{(g /. x -> u^k) k u^(k - 1), u, Function[G, KsubInactive[G, u, x, 1/(k u^(k - 1))] /. u -> x^(1/k)]}]]]];
   (* x = E^u *)
   If[radQ[Log[x]],
     g = f /. Log[x] -> u /. x -> E^u;
-    If[FreeQ[g, x], Return[{g E^u, u, Function[G, G /. Power[E, e_] :> x^Cancel[e/u] /; FreeQ[Cancel[e/u], u] /. u -> Log[x]]}]]];
+    If[FreeQ[g, x], Return[{g E^u, u, Function[G, KsubInactive[G, u, x, E^(-u)] /. Power[E, e_] :> x^Cancel[e/u] /; FreeQ[Cancel[e/u], u] /. u -> Log[x]]}]]];
   (* x = Tan u *)
   If[radQ[ArcTan[x]],
     g = f /. ArcTan[x] -> u /. x -> Tan[u];
     If[FreeQ[g, x],
       g = Together[(g (1 + Tan[u]^2)) /. Tan[u] -> -I (E^(2 I u) - 1)/(E^(2 I u) + 1)];
-      Return[{g, u, Function[G, G /. Power[E, e_] :> ((1 + I x)/(1 - I x))^Cancel[e/(2 I u)] /; FreeQ[Cancel[e/(2 I u)], u] /. u -> ArcTan[x]]}]]];
+      Return[{g, u, Function[G, KsubInactive[G, u, x, (E^(2 I u) + 1)^2/(4 E^(2 I u))] /. Power[E, e_] :> ((1 + I x)/(1 - I x))^Cancel[e/(2 I u)] /; FreeQ[Cancel[e/(2 I u)], u] /. u -> ArcTan[x]]}]]];
   None];
 
 (* ConicPowerSubstitution[f, x]: {g, w, back} when f holds a root nested over

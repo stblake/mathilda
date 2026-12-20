@@ -3945,6 +3945,17 @@ else()
 endif()
 add_test(NAME parallelmixedspecial_tests COMMAND parallelmixedspecial_tests)
 
+# The public entry ParallelMixed`ParallelIntegrateSpecial (cold-session load,
+# "Details", the G4 declines, EllipticPi); label integrate-family by its prefix.
+add_executable(parallelmixed_special_entry_tests test_parallelmixed_special_entry.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(parallelmixed_special_entry_tests PRIVATE ../src)
+if(USE_ECM)
+    target_link_libraries(parallelmixed_special_entry_tests gmp m ${ECM_LIB})
+else()
+    target_link_libraries(parallelmixed_special_entry_tests gmp m)
+endif()
+add_test(NAME parallelmixed_special_entry_tests COMMAND parallelmixed_special_entry_tests)
+
 add_executable(parallelmixedtower_tests test_parallelmixedtower.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(parallelmixedtower_tests PRIVATE ../src)
 if(USE_ECM)

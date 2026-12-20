@@ -3769,10 +3769,12 @@ static Expr* lin_whole_decision(Expr* f, Expr* x, const Expr* special_answer) {
  * PAIR {answer, verified} on success, or a status List: {"failed", reason, ...}
  * (inconclusive), {"not elementary", ...} (a proof), {"not in class", ...} (the
  * integrand is outside the class the stage decides).  This builtin unwraps a
- * VERIFIED pair to the bare antiderivative and otherwise hands back exactly what
- * the package said -- an unverified pair included.  Nothing is invented here, so
- * the qualified-symbol surface still shows the package's own words, and
- * `Head[r] === List` remains the caller's test for "no answer". */
+ * VERIFIED, COMPLETE pair to the bare antiderivative and otherwise hands back
+ * what the package said, with two exceptions that are declines in the package's
+ * own {"failed", reason} shape: an unverified pair {answer, False} (an
+ * unverified expression is not a result) and an answer holding an
+ * Inactive[Integrate] (it verifies vacuously).  `Head[r] === List` remains the
+ * caller's test for "no answer". */
 static MthLazyLoad pms_load;   /* attempt state; see mathilda_lazy_due */
 static bool pms_load_succeeded = false;
 
@@ -3798,6 +3800,37 @@ static void pms_lazy_load(void) {
     }
     mth_message("Integrate`ParallelMixedSpecial", "nofile",
         "cannot locate src/internal/ParallelMixedSpecial.m on disk.");
+}
+
+/* True iff e contains Inactive[Integrate][...]: an integral left unevaluated
+ * (the head of the node is the compound Inactive[Integrate]). */
+static bool contains_inactive_integrate(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    const Expr* h = e->data.function.head;
+    if (h && h->type == EXPR_FUNCTION && h->data.function.head->type == EXPR_SYMBOL &&
+        h->data.function.head->data.symbol.name == SYM_Inactive &&
+        h->data.function.arg_count == 1 && h->data.function.args[0]->type == EXPR_SYMBOL &&
+        h->data.function.args[0]->data.symbol.name == SYM_Integrate) return true;
+    if (contains_inactive_integrate(h)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (contains_inactive_integrate(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* {"failed", reason}: the stage's own decline shape. */
+static Expr* pms_failed_list(const char* reason) {
+    return expr_new_function(expr_new_symbol(SYM_List),
+        (Expr*[]){ expr_new_string("failed"), expr_new_string(reason) }, 2);
+}
+
+/* {answer, False} with answer not a String (a status list starts with one). */
+static bool pms_unverified_pair(const Expr* r) {
+    if (!r || r->type != EXPR_FUNCTION || r->data.function.arg_count != 2) return false;
+    const Expr* h = r->data.function.head;
+    if (!h || h->type != EXPR_SYMBOL || h->data.symbol.name != SYM_List) return false;
+    const Expr* v = r->data.function.args[1];
+    return r->data.function.args[0]->type != EXPR_STRING &&
+           v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_False;
 }
 
 /* {answer, verified} with verified === True -> the answer; else NULL. */
@@ -3929,7 +3962,26 @@ static Expr* builtin_integrate_pms(Expr* res) {
     if (!raw) return NULL;
 
     Expr* ans = pms_verified_answer(raw);
-    if (ans) { expr_free(raw); return ans; }
+    if (ans) {
+        expr_free(raw);
+        /* A "verified" answer that still holds an Inactive[Integrate] is no
+         * antiderivative: D of Inactive[Integrate][h, x] is h, so it verifies
+         * vacuously -- Inactive[Integrate][f, x] itself came back as the
+         * success of 1/((2 + x^2) Sqrt[1 - x^4]).  A decline, here and on the
+         * Method -> path alike; the partial answer is
+         * ParallelMixed`ParallelIntegrateSpecial[f, x, "Partial" -> True]. */
+        if (contains_inactive_integrate(ans)) {
+            expr_free(ans);
+            return pms_failed_list("only a partial answer: an integral stays unevaluated");
+        }
+        return ans;
+    }
+    /* {answer, False}: a candidate that did not differentiate back.  It is
+     * not shown -- an unverified expression is not a result. */
+    if (pms_unverified_pair(raw)) {
+        expr_free(raw);
+        return pms_failed_list("the candidate antiderivative did not differentiate back to the integrand");
+    }
 
     /* Not a verified pair.  A {"not elementary", ...} certificate is a PROOF, so
      * it warns exactly as ParallelMixedTower's does; {"failed", ...} and
@@ -3938,6 +3990,53 @@ static Expr* builtin_integrate_pms(Expr* res) {
         integrate_announce_nonelementary(res->data.function.args[0],
                                          res->data.function.args[1]);
     return raw;
+}
+
+/* ParallelMixed`ParallelIntegrateSpecial[f, x, opts]: the PUBLIC entry of the
+ * special-function stage (the worker's own entry points are
+ * ParallelMixed`Private` symbols).  A C builtin so that the call works in a
+ * fresh session: it loads src/internal/ParallelMixedSpecial.m on first use
+ * (the module loads Part II itself) and evaluates the package's
+ * ParallelMixed`Private`PublicIntegrateSpecial, which owns the contract --
+ * a verified, complete antiderivative, a {"failed" | "not elementary" |
+ * "not in class", ...} list, or with "Details" -> True an Association.
+ * Messages are muted and asynchronous TimeConstrained delivery deferred
+ * exactly as for the method symbol above; the worker's budget
+ * (ParallelMixed`$SpecialTimeBudget, 45 s) is the explicit-call one.
+ * Declines (stays unevaluated) on a non-Symbol variable or a non-option
+ * trailing argument. */
+static Expr* builtin_pm_integrate_special(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 2) return NULL;
+    if (res->data.function.args[1]->type != EXPR_SYMBOL) return NULL;
+    for (size_t i = 2; i < res->data.function.arg_count; i++) {
+        const Expr* o = res->data.function.args[i];
+        if (o->type != EXPR_FUNCTION || o->data.function.head->type != EXPR_SYMBOL ||
+            (o->data.function.head->data.symbol.name != SYM_Rule &&
+             o->data.function.head->data.symbol.name != SYM_RuleDelayed)) return NULL;
+    }
+    if (tc_async_region_active()) return NULL;   /* no nested heavy method */
+    pms_lazy_load();
+    if (!pms_load_succeeded) return NULL;
+
+    size_t n = res->data.function.arg_count;
+    Expr** args = malloc(n * sizeof(Expr*));
+    if (!args) return NULL;
+    for (size_t i = 0; i < n; i++) args[i] = expr_copy(res->data.function.args[i]);
+    Expr* call = expr_new_function(
+        expr_new_symbol("ParallelMixed`Private`PublicIntegrateSpecial"), args, n);
+    free(args);
+
+    tc_async_defer_push();
+    mth_msg_suppress_push();
+    Expr* r = evaluate(call);
+    mth_msg_suppress_pop();
+    tc_async_defer_pop();
+    expr_free(call);
+    if (!r || result_contains_head(r, "ParallelMixed`Private`PublicIntegrateSpecial")) {
+        expr_free(r);
+        return NULL;
+    }
+    return r;
 }
 
 /* Automatic-cascade / Method -> "ParallelMixedSpecial" stage.  Declines unless
@@ -3952,21 +4051,6 @@ static Expr* builtin_integrate_pms(Expr* res) {
  * 1/Sqrt[x^3 - x] is pseudo-elliptic by that test and closes as
  * -Sqrt[2] EllipticF[ArcSin[Sqrt[2]/Sqrt[1 + x]], 1/2].  The rational-structure
  * skip is kept: a pure rational function is BronsteinRational's. */
-/* True iff e contains Inactive[Integrate][...]: an integral left unevaluated
- * (the head of the node is the compound Inactive[Integrate]). */
-static bool contains_inactive_integrate(const Expr* e) {
-    if (!e || e->type != EXPR_FUNCTION) return false;
-    const Expr* h = e->data.function.head;
-    if (h && h->type == EXPR_FUNCTION && h->data.function.head->type == EXPR_SYMBOL &&
-        h->data.function.head->data.symbol.name == SYM_Inactive &&
-        h->data.function.arg_count == 1 && h->data.function.args[0]->type == EXPR_SYMBOL &&
-        h->data.function.args[0]->data.symbol.name == SYM_Integrate) return true;
-    if (contains_inactive_integrate(h)) return true;
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (contains_inactive_integrate(e->data.function.args[i])) return true;
-    return false;
-}
-
 /* g contains x inside a transcendental head (Sin, Log, ArcSin, ...: any head
  * but Plus/Times/Power) or as an exponent (E^x, 2^x). */
 static bool pms_transcendental_in(const Expr* e, const Expr* x) {
@@ -4016,7 +4100,6 @@ static Expr* try_parallelmixedspecial(Expr* f, Expr* x, double budget) {
     /* the Automatic cascade skips a symbolic power of a transcendental function
      * (pms_symbolic_transcendental_power); an explicit Method -> still runs */
     if (budget > 0 && pms_symbolic_transcendental_power(f, x)) return NULL;
-    bool cascade = budget > 0;
     pms_in_cascade = budget;            /* budget scope; see PMS_CASCADE_BUDGET_SECONDS */
     Expr* result = call_stage("Integrate`ParallelMixedSpecial", f, x);
     pms_in_cascade = 0;                 /* belt-and-braces: the builtin consumed it */
@@ -4039,11 +4122,13 @@ static Expr* try_parallelmixedspecial(Expr* f, Expr* x, double budget) {
         /* the worker's own call left unevaluated (its package definitions are
          * missing) is not an antiderivative */
         result_contains_head(result, "ParallelMixed`Private`IntegrateSurfaceSpecial") ||
-        /* the cascade takes complete answers only: an integral left inactive,
-         * up to the whole integrand (Inactive[Integrate][x^3/Sqrt[2 + x^6], x]),
-         * is no antiderivative, and it hid Trager's certificate from Automatic
-         * on 35 algebraic integrands (FriCAS comparison, C1.1) */
-        (cascade && contains_inactive_integrate(result));
+        /* complete answers only: an integral left inactive, up to the whole
+         * integrand (Inactive[Integrate][x^3/Sqrt[2 + x^6], x]), is no
+         * antiderivative, and it hid Trager's certificate from Automatic on 35
+         * algebraic integrands (FriCAS comparison, C1.1).  An explicit Method ->
+         * is held to the same rule (the builtin already declines such an
+         * answer; this is the belt to its braces). */
+        contains_inactive_integrate(result);
     if (decline) {
         expr_free(result);
         return NULL;
@@ -8321,9 +8406,33 @@ void integrate_init(void) {
         "special-function kernels, so the answer may contain ExpIntegralEi, "
         "LogIntegral, Erf, Erfc, Erfi, the incomplete Gamma[s, z], SinIntegral, "
         "CosIntegral, or the elliptic EllipticF, EllipticE and EllipticPi of a "
-        "pencil. It returns the antiderivative, or a certificate / failure list "
-        "that Integrate's cascade treats as a decline. When the method PROVES the "
+        "pencil. It returns the antiderivative (verified by differentiation, with no "
+        "integral left unevaluated), or a certificate / failure list "
+        "that Integrate's cascade treats as a decline. The public entry with "
+        "\"Details\" is ParallelMixed`ParallelIntegrateSpecial. When the method PROVES the "
         "integrand has no elementary antiderivative it issues Integrate::nonelem.");
+    /* Its public entry, ParallelMixed`ParallelIntegrateSpecial (see
+     * builtin_pm_integrate_special): registered here so it is callable in a
+     * fresh session, before the ParallelMixed` package is read. */
+    symtab_add_builtin("ParallelMixed`ParallelIntegrateSpecial", builtin_pm_integrate_special);
+    symtab_get_def("ParallelMixed`ParallelIntegrateSpecial")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("ParallelMixed`ParallelIntegrateSpecial",
+        "ParallelMixed`ParallelIntegrateSpecial[f, x] integrates f in x by the special-function "
+        "stage of the parallel integrator (the method Integrate[f, x, Method -> "
+        "\"ParallelMixedSpecial\"]) and returns the antiderivative, verified by differentiation, "
+        "in elementary functions and the special functions of a kernel: ExpIntegralEi, "
+        "LogIntegral, SinIntegral, CosIntegral, Erf, Erfc, Erfi, Gamma[s, z] at rational s, and "
+        "EllipticF, EllipticE, EllipticPi of an elliptic pencil (a cubic or a Legendre quartic "
+        "radicand). Otherwise it returns a list: {\"not elementary\", ...} (a proof), "
+        "{\"not in class\", ...}, or {\"failed\", reason, ...}; an unverified candidate and an "
+        "answer that leaves an integral unevaluated are failures. Options: \"Details\" -> True "
+        "returns an Association with keys \"Answer\", \"Elementary\" (the elementary part), "
+        "\"Terms\" (the special terms), \"Kernels\" (per kernel: its kind, coefficient, the "
+        "kernel element, the special function, and its data -- s, v, omega for Gamma[s, -v]; "
+        "generator, radicand and pole for an elliptic kernel), \"Certificate\" (of "
+        "non-elementarity), \"Independence\", \"Necessity\" and \"Additive\"; \"Partial\" "
+        "-> True returns I + Inactive[Integrate][r, x] when no complete answer exists; "
+        "\"Verbose\" -> True prints the trace. The package is loaded on first use.");
 
     /* NOT Listable: Listable would thread over a definite-integral range
      * spec `{x, a, b}` element-wise (producing garbage like

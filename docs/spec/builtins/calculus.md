@@ -3718,8 +3718,83 @@ monotonically down.
     `ExpIntegralEi`, `LogIntegral`, `Erf`/`Erfc`/`Erfi`, the incomplete
     `Gamma[s, z]`, `SinIntegral`/`CosIntegral`, or `EllipticF`/`EllipticE`/`EllipticPi`).  The worker answers with the pair
     `{answer, verified}`; a *verified* pair is unwrapped to the bare
-    antiderivative and anything else is handed back as the package said it, so
-    `Head[r] === List` remains the caller's test for "no answer".
+    antiderivative, and anything else is a List, so `Head[r] === List` remains
+    the caller's test for "no answer".  Two shapes are declines, not answers:
+    an unverified pair `{answer, False}` becomes `{"failed", "the candidate
+    antiderivative did not differentiate back to the integrand"}`, and an answer
+    that still holds an `Inactive[Integrate]` (a kernel with no closed form; its
+    derivative is its integrand, so it verifies vacuously) becomes `{"failed",
+    ...}` -- on `Integrate`ParallelMixedSpecial`, on `Method -> "ParallelMixedSpecial"`
+    and in the cascade alike.
+
+    **Elliptic kernels.** First and second kind (`EllipticF`, `EllipticE`) on a
+    cubic or a Legendre quartic `c0 (1 - g^2)(1 - k g^2)` pencil; the third kind
+    (`EllipticPi`, a simple pole off the branch locus whose residue divisor Part II
+    certifies non-torsion) on a cubic and on a Legendre quartic.  On the quartic the
+    kernel `c(g)/(p(g) Sqrt[q])` is split with `p(-g)`: the even half is a sum of
+    `EllipticPi[1/tau, ArcSin[g], k]/Sqrt[c0]` over the roots `tau` of `p(g)p(-g)` in
+    `g^2`, the odd half is elementary (a quadratic radical after `t = g^2`).  The
+    quartic is often the structure theorem's model of a cubic: `Sqrt[x^3 - x]` is
+    read over `u = Sqrt[x]` as `Sqrt[u^4 - 1]`:
+
+    ```
+    In:  ParallelMixed`ParallelIntegrateSpecial[1/((x - 2) Sqrt[x^3 - x]), x]
+    Out: -((Sqrt[1 - x] Sqrt[x] Sqrt[1 + x] EllipticPi[1/2, ArcSin[Sqrt[x]], -1])/Sqrt[-x + x^3])
+    In:  ParallelMixed`ParallelIntegrateSpecial[1/((x - 3) Sqrt[1 - x^4]), x]
+    Out: ArcTan[(-160 - 18 (-9 + x^2))/(8 Sqrt[5] Sqrt[1 - x^4])]/(8 Sqrt[5]) - EllipticPi[1/9, ArcSin[x], -1]/3
+    ```
+
+    (the factor `Sqrt[1 - x] Sqrt[x] Sqrt[1 + x]/Sqrt[x^3 - x]` is the locally
+    constant branch factor that makes the Legendre form an antiderivative on the
+    whole line).  Two CPU caps keep a decline prompt: Part II's non-torsion
+    certificate on a third-kind pencil gets 5 s (`$ThirdKindPart2Budget`; it ran
+    past the 45 s stage budget on `1/((1 + 3 x^2) Sqrt[(1 - x^2)(1 - 2 x^2)])`), and
+    the Legendre presentation of one elliptic kernel gets 3 s
+    (`$EllipticPresentBudget`; the Cardano roots of `1 + x + x^3` took more than
+    45 s).  A third-kind answer with a single special term and a certified
+    integrand skips the E4 elementary-part probes, which cannot replace a necessary
+    term (half the cost of the cases that answer).
+
+    **Public entry: `ParallelMixed`ParallelIntegrateSpecial[f, x, opts]`.**  The
+    special-function stage with the user's contract: the antiderivative (verified
+    and complete) or a status list (`{"not elementary", ...}`, `{"not in class", ...}`,
+    `{"failed", reason, ...}`).  A C builtin, so it works in a fresh session: the
+    first call loads `ParallelMixedSpecial.m` (and Part II).  Options:
+    - `"Details" -> True`: an Association with `"Answer"`, `"Elementary"` (the
+      elementary part), `"Terms"` (the special terms; `Answer == Elementary +
+      Total[Terms]`, the parts read in the answer's own branch), `"Kernels"` (one
+      Association per kernel: `"Kind"` -> `"Gamma"` with `"s"`, `"v"`, `"omega"`
+      (the kernel is `omega`, the term `Gamma[s, -v]` up to a constant; s = 0 gives
+      `ExpIntegralEi[v]`), `"Elliptic"` with `"Generator"`, `"Radicand"`, `"Power"`,
+      or `"EllipticThirdKind"` with `"Generator"`, `"Radicand"`, `"Numerator"`,
+      `"Pole"`; and in every case `"Coefficient"`, `"Kernel"` (the integrand
+      element), `"Function"` (the special head(s)) and `"Term"`), `"Certificate"`
+      (of non-elementarity), `"Independence"`, `"Necessity"` and `"Additive"`
+      (True when only the additive split answered; the per-kernel keys are then
+      `Missing`).  Every value is in x: no tower generator, no `Private` symbol, no
+      timing.
+    - `"Partial" -> True`: `I + Inactive[Integrate][r, x]` when no complete answer
+      exists (`IntegrateSurfacePartial`); a "partial" answer that leaves the whole
+      integrand inactive is still a decline.
+    - `"Verbose" -> True`: the research trace (Print).
+
+    ```
+    In:  ParallelMixed`ParallelIntegrateSpecial[E^x Log[x], x, "Details" -> True]
+    Out: <|"Answer" -> -ExpIntegralEi[x] + E^x Log[x], "Additive" -> False,
+           "Elementary" -> E^x Log[x], "Terms" -> {-ExpIntegralEi[x]},
+           "Kernels" -> {<|"Kind" -> "Gamma", "s" -> 0, "v" -> x, "omega" -> E^x/x,
+              "Coefficient" -> -1, "Kernel" -> E^x/x, "Function" -> ExpIntegralEi,
+              "Term" -> -ExpIntegralEi[x]|>},
+           "Certificate" -> {"not elementary", "no solution at proved bounds with a
+              complete logand set and a residue-free residual (Proposition 9.2(b))", {1, 2, 1}},
+           "Independence" -> {True, {"a single special term: necessary by the certificate"}},
+           "Necessity" -> "necessary: the integrand has no elementary integral; ..."|>
+    ```
+
+    An integral that a kernel substitution or a tower generator leaves inactive
+    is now read back as an integral in x (`Inactive[Integrate][h(phi) phi', x]`),
+    not with the generator's value as its variable (`Inactive[Integrate][..., Sqrt[x]]`
+    before).
 
     **Measured on the 312-case stress corpus of the paper** (120 s cap, against
     the three reference ports, which all score 305 PASS / 7 HONEST):

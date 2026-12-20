@@ -122,7 +122,7 @@ has an elementary integral, then every special term is necessary.
 
 ## 2. Entry points and the C gate
 
-There are three surfaces, all in `src/calculus/integrate.c`:
+There are four surfaces, all in `src/calculus/integrate.c`:
 
 - `Integrate[f, x, Method -> "ParallelMixedSpecial"]` calls
   `try_parallelmixedspecial(f, x, 0)`. The budget argument 0 means the package's own
@@ -133,17 +133,27 @@ There are three surfaces, all in `src/calculus/integrate.c`:
   so that Part II's internals resolve by short name. The worker is
   `` ParallelMixed`Private`IntegrateSurfaceSpecial[f, x, opts] ``.
 - The Automatic cascade calls the same function with a budget (§11).
+- `` ParallelMixed`ParallelIntegrateSpecial[f, x, opts] `` is the public entry
+  (`builtin_pm_integrate_special`). It loads the package on the first call, so it
+  works in a fresh session, and returns the verified, complete antiderivative or a
+  status List. `"Details" -> True` returns an Association: `"Answer"`,
+  `"Elementary"`, `"Terms"`, `"Kernels"` (kind, coefficient, the kernel element, the
+  special function, and its data: `s`, `v`, `omega` for a Gamma kernel; generator,
+  radicand and pole for an elliptic one), `"Certificate"`, `"Independence"`,
+  `"Necessity"`, `"Additive"`. `"Partial" -> True` returns
+  `I + Inactive[Integrate][r, x]`.
 
 The worker answers with the pair `{answer, verified}` or with a status List. The
-builtin unwraps a *verified* pair to the bare antiderivative and returns anything
-else unchanged:
+builtin unwraps a *verified* pair to the bare antiderivative. An unverified pair and
+an answer that still holds an `Inactive[Integrate]` become `{"failed", reason}`;
+every other status List is returned unchanged:
 
 ```mathematica
 In[3]:= Integrate`ParallelMixedSpecial[Exp[x]/x, x]
 Out[3]= ExpIntegralEi[x]
 
 In[4]:= Integrate`ParallelMixedSpecial[x^2/Sqrt[x^3 - x], x]
-Out[4]= {2/3 Sqrt[x] Sqrt[-1 + x^2] + (2/3*I) EllipticF[ArcSin[Sqrt[x]], -1], False}
+Out[4]= {"failed", "the candidate antiderivative did not differentiate back to the integrand"}
 
 In[5]:= Integrate[x^2/Sqrt[x^3 - x], x, Method -> "ParallelMixedSpecial"]
 Out[5]= Integrate[x^2/Sqrt[-x + x^3], x, Method -> "ParallelMixedSpecial"]
@@ -154,8 +164,9 @@ Out[6]= {"not in class", Log[x]}
 
 `Out[4]` is an answer the stage found but could not verify. The surface radicals
 \(\sqrt{x}\sqrt{x^2-1}\) differ from \(\sqrt{x^3-x}\) on part of the line, and the
-branch repairs of §8 did not reconcile them. So the pair says `False`. The `Method`
-surface (`Out[5]`) takes verified answers only and leaves the integral unevaluated.
+branch repairs of §8 did not reconcile them. The worker's pair says `False`, and an
+unverified expression is not shown. The `Method` surface (`Out[5]`) takes verified
+answers only and leaves the integral unevaluated.
 
 `try_parallelmixedspecial` declines in all of these cases:
 
@@ -164,7 +175,8 @@ surface (`Out[5]`) takes verified answers only and leaves the integral unevaluat
 - the call itself is left unevaluated;
 - the result mentions a symbol that is not in the integrand (`pmt_leaks_symbol`,
   which catches an escaped `Module` local);
-- in the cascade only, the result contains `Inactive[Integrate]`.
+- the result contains `Inactive[Integrate]` (on every surface: the derivative of an
+  inactive integral is its integrand, so such an answer verifies vacuously).
 
 The builtin also returns `NULL` inside an active `TimeConstrained` async region
 (`tc_async_region_active`), so the stage cannot re-enter itself. Unlike
@@ -305,6 +317,23 @@ the Legendre form (`CubicData`, `LegendreQuartic`, `FirstKindBack`):
 In[15]:= Integrate[x^2/Sqrt[1 - x^4], x, Method -> "ParallelMixedSpecial"]
 Out[15]= EllipticE[ArcSin[x], -1] - EllipticF[ArcSin[x], -1]
 ```
+
+`ThirdInt` writes Legendre's \(\Pi\) on a cubic and on a Legendre quartic
+\(c_0(1-g^2)(1-kg^2)\). On the quartic the kernel \(c(g)/(p(g)y)\) is split with
+\(p(-g)\): the even half is \(\sum -\tfrac{w}{\tau}\,\Pi(1/\tau;\arcsin g\,|\,k)/\sqrt{c_0}\)
+over the roots \(\tau\) of \(p(g)p(-g)\) in \(g^2\), the odd half an elementary
+integral in \(t = g^2\). The structure theorem reads \(\sqrt{x^3-x}\) over
+\(u = \sqrt{x}\) as \(\sqrt{u^4-1}\), so the cubic example of §11 answers:
+
+```mathematica
+In[15a]:= ParallelMixed`ParallelIntegrateSpecial[1/((x - 2) Sqrt[x^3 - x]), x]
+Out[15a]= -((Sqrt[1 - x] Sqrt[x] Sqrt[1 + x] EllipticPi[1/2, ArcSin[Sqrt[x]], -1])/Sqrt[-x + x^3])
+```
+
+The factor \(\sqrt{1-x}\sqrt{x}\sqrt{1+x}/\sqrt{x^3-x}\) is the locally constant
+branch factor of §8. Two CPU caps keep a decline prompt: Part II on a third-kind
+pencil gets 5 s (`$ThirdKindPart2Budget`), and the Legendre presentation of one
+kernel gets 3 s (`$EllipticPresentBudget`).
 
 ---
 
@@ -592,9 +621,11 @@ Out[39]= {"failed", "time budget exceeded"}
 **What it declines.** Pure rational functions; towers `BuildTower` cannot build
 (non-elementary kernels such as `BesselJ`); integrands outside the class
 (`"not in class"`); special answers without a non-elementarity certificate (strict
-mode); unverified answers (`Out[4]`); third-kind kernels for a residue divisor that
-is not certified non-torsion (\(1/((x-2)\sqrt{x^3-x})\), which needs one, declines);
-anything over the budget.
+mode); unverified answers (`Out[4]`); answers that leave an integral inactive (a
+quartic radicand that is not in Legendre form, `1/((x-2) Sqrt[x^4+2])`);
+third-kind kernels for a residue divisor that is not certified non-torsion,
+or whose certificate does not finish in 5 s
+(`1/((1+3x^2) Sqrt[(1-x^2)(1-2x^2)])`); anything over the budget.
 
 **Known limits.**
 

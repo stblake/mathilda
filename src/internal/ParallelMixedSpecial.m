@@ -19,7 +19,13 @@
    independent package.
 
    Consequences, all deliberate:
-     * the eight public entry points are ParallelMixed`Private` symbols.  The C
+     * the user-facing entry is ParallelMixed`ParallelIntegrateSpecial[f, x],
+       a C builtin (it loads this file in a fresh session) that evaluates
+       PublicIntegrateSpecial at the end of this file.  The pair form of
+       Algorithm S7 is the PRIVATE ParallelMixed`Private`ParallelIntegrateSpecial,
+       written fully qualified below: the short name would resolve to the public
+       symbol, which exists from startup.
+     * the eight research entry points are ParallelMixed`Private` symbols.  The C
        method addresses IntegrateSurfaceSpecial by its qualified name (see
        builtin_integrate_pms in src/calculus/integrate.c), exactly as the
        ParallelMixedTower method addresses ParallelMixed`ParallelIntegrateMixed.
@@ -95,7 +101,7 @@ Begin["ParallelMixed`Private`"];
 
 IntegrateSurfaceSpecial::usage = "IntegrateSurfaceSpecial[f, x, opts] integrates the expression f in x in the class of elementary functions, Gamma[s, .] at rational s (ExpIntegralEi, LogIntegral, Erf, Erfc, Erfi, SinIntegral, CosIntegral, Gamma[1/m, .]) and elliptic integrals of a pencil. The tower is built by BuildTower with the structure theorem (or given by \"Tower\" -> {T, {f0, f1}, back}); returns {answer, verified} or a status list {\"failed\", ...} / {\"not elementary\", ...} / {\"not in class\", ...}. Options: \"Verbose\", \"Tower\", \"Samples\", \"Strict\" (default True: a special answer only with a certificate of non-elementarity), \"Details\".";
 IntegrateSurfacePartial::usage = "IntegrateSurfacePartial[f, x, opts] is IntegrateSurfaceSpecial with a partial answer I + Inactive[Integrate][r, x] when no complete one is found (\"Special\" -> False: the elementary partial answer, no special function at all). Returns {answer, verified} or a status.";
-ParallelIntegrateSpecial::usage = "ParallelIntegrateSpecial[{f0, f1}, T, opts] integrates f0 + f1 y over the tower T with special functions (Algorithm S7): an expression (elementary), a special result Association, or a status list.";
+ParallelMixed`Private`ParallelIntegrateSpecial::usage = "ParallelIntegrateSpecial[{f0, f1}, T, opts] integrates f0 + f1 y over the tower T with special functions (Algorithm S7): an expression (elementary), a special result Association, or a status list.";
 PartialIntegrate::usage = "PartialIntegrate[{f0, f1}, T, opts] is Algorithm S10: a complete answer if ParallelIntegrateSpecial finds one, else a partial result Association f = D(I) + r with a reduced remainder r.";
 ExpSources::usage = "ExpSources[T, back, Y, verbose] lists the exponential sources {name, xi, lambda} of the tower (Algorithm S1).";
 Present::usage = "Present[e] rewrites Gamma[1/2, .] through Erfc, Erfc[I z] through Erfi, ExpIntegralEi[Log[a]] through LogIntegral and conjugate ExpIntegralEi pairs through CosIntegral and SinIntegral.";
@@ -529,6 +535,16 @@ KernelAntiderivative[K_] := Module[{s, k, C, h, A},
       C Gamma[s, -K["v"]],
     "ell", FirstKindBack[EllInt[K["g"], K["q"], K["i"]], K["g"], K["q"], Lookup[K, "first", None]],
     _, FirstKindBack[ThirdInt[K["g"], K["q"], K["c"], K["p"]], K["g"], K["q"], Lookup[K, "first", None]]]];
+
+(* KernelAntiderivativeCapped[K]: KernelAntiderivative under a CPU cap for the
+   elliptic kinds, $Failed on expiry.  The Legendre reduction of a cubic whose
+   roots are Cardano radicals (CubicData on 1 + g + g^3) ran past the whole
+   45 s stage budget after the kernel itself was found in 0.2 s; every cubic
+   or quartic reduction that does answer takes well under a second. *)
+$EllipticPresentBudget = 3;
+KernelAntiderivativeCapped[K_] := If[MemberQ[{"ell", "third"}, K["kind"]],
+  Internal`CPUTimeConstrained[KernelAntiderivative[K], $EllipticPresentBudget, $Failed],
+  KernelAntiderivative[K]];
 
 (* PerfectRoot[z, k]: h with h^k = z when z is a constant times a k-th power of a
    rational function (the constant's principal root), else None *)
@@ -1264,7 +1280,9 @@ EllInt[g_, q_, i_] := Module[{leg, c0, kk, F, E0, cd, lc, e1, e2, e3, lam, mm, p
 
 (* ThirdInt[g, q, c, p]: int c(g) dg / (p(g) Sqrt[q]) by partial fractions over
    the roots of p: Legendre Pi on a cubic, otherwise unevaluated *)
-ThirdInt[g_, q_, c_, p_] := Module[{cd, lc, e1, e2, e3, lam, mm, phi, sig, out = 0, dp, w, n, Pi0},
+ThirdInt[g_, q_, c_, p_] := Module[{cd, lc, e1, e2, e3, lam, mm, phi, sig, out = 0, dp, w, n, Pi0, leg},
+  leg = LegendreQuartic[g, q];
+  If[leg =!= None, Return[ThirdIntQuartic[g, q, c, p, leg]]];
   cd = If[Exponent[q, g] == 3, CubicData[g, q], None];
   If[cd === None, Return[Inactive[Integrate][c/(p Sqrt[q]), g]]];
   {lc, e1, e2, e3, lam, mm, phi, sig} = cd;
@@ -1274,6 +1292,40 @@ ThirdInt[g_, q_, c_, p_] := Module[{cd, lc, e1, e2, e3, lam, mm, phi, sig, out =
     Pi0 = 2 sig/(lam (rho - e3)) (EllipticF[phi, mm] - EllipticPi[n, phi, mm])/Sqrt[lc];
     out += w Pi0,
     {rho, RootsOf[p, g]}];
+  out];
+
+(* ThirdIntQuartic[g, q, c, p, {c0, k}]: int c(g) dg / (p(g) Sqrt[q]) on the
+   Legendre quartic q = c0 (1 - g^2)(1 - k g^2).  With N = c(g) p(-g) and the
+   even P = p(g) p(-g) (just p when p is already even), N = N0(g^2) + g N1(g^2):
+     * the even half, partial fractions of N0(t)/P(t) over the roots tau of P,
+       each w/(t - tau) = -(w/tau)/(1 - t/tau), is Legendre's third kind
+       -(w/tau) EllipticPi[1/tau, ArcSin[g], k]/Sqrt[c0]
+       (d/dg Pi(n; ArcSin g | k) = 1/((1 - n g^2) Sqrt[1 - g^2] Sqrt[1 - k g^2]));
+     * the odd half is elementary: t = g^2 turns it into
+       1/2 int N1(t) dt/(P(t) Sqrt[q(t)]), a rational function over the square
+       root of a quadratic, which Integrate closes; its radical is q's own.
+   The two halves are read on the Legendre branch; the caller fixes the
+   surface branch (FixBranch / LocalBranchFix) and verifies the whole answer,
+   so this only proposes.  P(0) = 0 (p = g) or an odd half Integrate cannot
+   close leaves the integral unevaluated. *)
+ThirdIntQuartic[g_, q_, c_, p_, {c0_, kk_}] := Module[{pm = Expand[p /. g -> -g], Nn, P, N0, N1, t, P0, w, rts, out = 0, odd},
+  {Nn, P} = If[Expand[pm - p] === 0, {Expand[c], Expand[p]},
+    If[Expand[pm + p] === 0, {Expand[-c], Expand[-p]}, {Expand[c pm], Expand[p pm]}]];
+  P0 = Expand[P /. g -> Sqrt[t]];
+  N0 = Expand[((Nn + (Nn /. g -> -g))/2) /. g -> Sqrt[t]];
+  N1 = Expand[((Nn - (Nn /. g -> -g))/(2 g)) /. g -> Sqrt[t]];
+  If[! PolynomialQ[P0, t] || ! PolynomialQ[N0, t] || ! PolynomialQ[N1, t] || (P0 /. t -> 0) === 0,
+    Return[Inactive[Integrate][c/(p Sqrt[q]), g]]];
+  If[N0 =!= 0,
+    rts = RootsOf[P0, t];
+    If[Length[rts] != Exponent[P0, t], Return[Inactive[Integrate][c/(p Sqrt[q]), g]]];
+    Do[w = (N0 /. t -> tau)/(D[P0, t] /. t -> tau);
+      out += -(w/tau) EllipticPi[1/tau, ArcSin[g], kk]/Sqrt[c0],
+      {tau, rts}]];
+  If[N1 =!= 0,
+    odd = Quiet[Integrate[N1/(P0 Sqrt[Expand[q /. g -> Sqrt[t]]]), t]];
+    If[! FreeQ[odd, Integrate] || ! FreeQ[odd, Inactive], Return[Inactive[Integrate][c/(p Sqrt[q]), g]]];
+    out += (odd /. t -> g^2)/2];
   out];
 
 (* Present[e]: rewrite into the functions a user expects (additive constants
@@ -1449,7 +1501,7 @@ WithPart2Memo[body_] := If[AssociationQ[$part2Memo], body, Block[{$part2Memo = <
 Certified[base_] := ListQ[base] && Length[base] > 0 && base[[1]] === "not elementary";
 NotTorsionQ[base_] := Certified[base] && Length[base] >= 2 && StringQ[base[[2]]] && StringContainsQ[base[[2]], "not torsion"];
 
-Options[ParallelIntegrateSpecial] = {"Sources" -> None, "Back" -> None, "Y" -> None, "Verbose" -> False,
+Options[ParallelMixed`Private`ParallelIntegrateSpecial] = {"Sources" -> None, "Back" -> None, "Y" -> None, "Verbose" -> False,
   "ElementaryFirst" -> True, "Strict" -> Automatic};
 
 (* ParallelIntegrateSpecial[f, T, opts]: Algorithm S7.  Special functions are
@@ -1463,7 +1515,7 @@ Options[ParallelIntegrateSpecial] = {"Sources" -> None, "Back" -> None, "Y" -> N
    tower or its pruned tower) and .independence (Theorem 8.7).  With strict a
    special answer only with a certificate, else {"failed", "special answer
    found, but the integrand is not certified non-elementary", answer}. *)
-ParallelIntegrateSpecial[f00_List, T_Association, opts : OptionsPattern[]] := WithPart2Memo[Module[{r, f, cert, strict, verbose = OptionValue["Verbose"]},
+ParallelMixed`Private`ParallelIntegrateSpecial[f00_List, T_Association, opts : OptionsPattern[]] := WithPart2Memo[Module[{r, f, cert, strict, verbose = OptionValue["Verbose"]},
   strict = If[OptionValue["Strict"] === Automatic, $StrictSP, TrueQ[OptionValue["Strict"]]];
   r = Pis[f00, T, OptionValue["Sources"], OptionValue["Back"], OptionValue["Y"], verbose, OptionValue["ElementaryFirst"]];
   If[! SpecialResultQ[r], Return[r]];
@@ -1485,11 +1537,25 @@ ParallelIntegrateSpecial[f00_List, T_Association, opts : OptionsPattern[]] := Wi
   If[strict && ! r["certified"], Return[{"failed", "special answer found, but the integrand is not certified non-elementary", r}, Module]];
   r]];
 
+(* ThirdKindShapeQ[f, T]: the integrand lives on an elliptic pencil and has a
+   simple pole off the branch locus (ThirdKind would place a kernel there).
+   On that shape Part II's E1 run is dominated by the non-torsion certificate
+   of the residue divisor (Proposition 9.4), whose reduction mod p over the
+   field of the residue places costs 1-20 s when it succeeds and ran past the
+   whole 45 s stage budget when it did not (1/((1 + 3 x^2) Sqrt[(1 - x^2)(1 - 2 x^2)])).
+   $ThirdKindPart2Budget caps that run so such a decline is prompt; a strict
+   special answer needs the certificate, so an expired run is a decline. *)
+$ThirdKindPart2Budget = 5;
+ThirdKindShapeQ[f_, T_] := TrueQ[Quiet[Pencil[T] =!= None && ThirdKind[f, T][[2]] =!= {}]];
+
 Pis[f00_, T_, sources0_, back_, Y_, verbose_, elementaryFirst_] := Catch[Module[{t0 = AbsoluteTime[], f, base = None, b2, certified,
     sources = sources0, determined = {}, f1, ei, cert, th, kernels, key, last = None, r, I0, used, mn},
   f = CanT[TPad[T, f00]];
   If[elementaryFirst,
-    base = PMStage["Part2 (E1)", Part2[f, T]];
+    base = PMStage["Part2 (E1)", If[ThirdKindShapeQ[f, T],
+      Internal`CPUTimeConstrained[Part2[f, T], $ThirdKindPart2Budget, $Failed], Part2[f, T]]];
+    If[base === $Failed,
+      Throw[{"failed", "third-kind pencil: Part II (the non-torsion certificate of the residue divisor) exceeded its budget"}, "pis"]];
     If[ExprQ[base], If[verbose, Print["  elementary (Part II)"]]; Throw[base, "pis"]];     (* E1 *)
     If[verbose, Print["  Part II: ", StringTake[ToStr[base], UpTo[160]]]];
     If[! Certified[base],                                                                (* E2 *)
@@ -1580,11 +1646,18 @@ SingleKernelNonelementaryQ[K_, gens_] := K["kind"] === "gamma" &&
 
 (* ElementaryParts: Algorithm S7, Step 15 (E4): replace by Part II's elementary
    antiderivative the special part as a whole, else every special term that has one *)
-ElementaryParts[res_, T_, verbose_] := Module[{nc = NCo[T], gens = T["gens"], col, whole, r, keep = {}, extra = 0},
+ElementaryParts[res_, T_, verbose_, certified_: False] := Module[{nc = NCo[T], gens = T["gens"], col, whole, r, keep = {}, extra = 0},
   If[res["terms"] === {}, Return[res]];
   col[terms_] := Module[{u = TZero[T]}, Do[u = Padd[u, Pscale[t[[1]], TPad[T, t[[2]]["col"]]]], {t, terms}]; CanT[u]];
   whole = col[res["terms"]];
   If[AllTrue[Take[whole, nc], # === 0 &], Return[SpecialResult[res["elementary"], {}]]];
+  (* ONE special term and the integrand certified non-elementary: f = D(I) +
+     c K with I elementary, so c K elementary would make f elementary -- the
+     term is necessary and neither probe below can replace it.  Skipping them
+     is exact, and it is most of the cost of a third-kind answer: Part II on
+     the kernel column repeats the non-torsion reduction of the certificate
+     (14 s of 28 s on 1/((1 - 2 x^2) Sqrt[1 - x^4])). *)
+  If[TrueQ[certified] && Length[res["terms"]] == 1, Return[res]];
   (* the special part as a whole: with one term this is the per-term probe, so it
      is skipped on exactly the terms the invariant above covers *)
   If[Length[res["terms"]] >= 2 || ! SingleKernelNonelementaryQ[res["terms"][[1, 2]], gens],
@@ -1613,7 +1686,7 @@ Finish[res0_, T_, verbose_, t0_, certified_: False, base_: None] := Module[{res 
       rhs = TPad[T, Padd[TowerD[T, vt], Pscale[K["s"] - 1, TDiv[T, TowerD[T, vt], vt]]]];
       If[! AllTrue[lhs - rhs, Can[#] === 0 &], Throw[{"exception", "kernel identity"}, "pis"]]],
     {t, res["terms"]}];
-  res = ElementaryParts[res, T, verbose];
+  res = ElementaryParts[res, T, verbose, certified];
   If[res["terms"] === {},
     If[verbose, Print["  no special term is needed"]];
     Return[res["elementary"]]];
@@ -1643,7 +1716,18 @@ Num[e_, x_, x0_] := N[(e /. x -> x0) /. a : $NumAtom :> N[a, 30], 30];
 BackY[back_, gens_] := SelectFirst[back[[All, 1]], MatchQ[#, _Symbol] && ! MemberQ[gens, #] &&
     StringMatchQ[SymbolName[#], "Y" ~~ ___] &, None];
 
-SubstituteBack[e_, back_] := e //. back;
+(* An integral left inactive by a kernel (EllInt / ThirdInt with no closed
+   form) is an integral IN A GENERATOR g, Inactive[Integrate][h, g]; replacing g
+   by its value phi(x) would leave the integration variable Sqrt[x], which is no
+   integral at all.  It is rewritten as the integral in x first:
+   Inactive[Integrate][h(phi) phi'(x), x] -- the variable is the one free symbol
+   of phi; with several (a parameter in phi) it is left alone. *)
+SubstituteBack[e_, back_] := (e /. Inactive[Integrate][h_, g_Symbol] /; ! FreeQ[back, Rule[g, _]] :>
+    InactiveBack[h, g, back]) //. back;
+InactiveBack[h_, g_, back_] := Module[{phi = g //. back, vs},
+  vs = FreeSyms[phi];
+  If[Length[vs] != 1 || phi === g, Return[Inactive[Integrate][h, g]]];
+  Inactive[Integrate][Together[(h //. back) D[phi, vs[[1]]]], vs[[1]]]];
 
 Options[IntegrateSurfaceSpecial] = {"Verbose" -> False, "Tower" -> None, "Samples" -> None,
   "Strict" -> None, "Details" -> False, "Additive" -> True};
@@ -1676,7 +1760,7 @@ IntegrateSurfaceSpecial[integrand_, x_Symbol, opts : OptionsPattern[]] := pmtDes
       Print["  integrand: ", fp]],
     {T, fp, back} = tower];
   Ysym = BackY[back, T["gens"]];      (* strict was resolved above, for the split *)
-  res = ParallelIntegrateSpecial[fp, T, "Back" -> back, "Y" -> Ysym, "Verbose" -> verbose, "Strict" -> False];
+  res = ParallelMixed`Private`ParallelIntegrateSpecial[fp, T, "Back" -> back, "Y" -> Ysym, "Verbose" -> verbose, "Strict" -> False];
   samples = OptionValue["Samples"];
   If[samples === None,
     x0 = SamplePoint[integrandN, x];
@@ -1687,29 +1771,39 @@ IntegrateSurfaceSpecial[integrand_, x_Symbol, opts : OptionsPattern[]] := pmtDes
 (* PresentSpecial: the surface form of a result of ParallelIntegrateSpecial: substitute
    back, fix the branch of every special term against its kernel, present, verify;
    {answer, verified} or the status (strict: an uncertified special answer is a status) *)
-PresentSpecial[res_, integrandN_, x_, T_, back_, samples_, strict_, verbose_, details_] := Module[{yExpr, out, total, anti, kern, fixed, ver},
+PresentSpecial[res_, integrandN_, x_, T_, back_, samples_, strict_, verbose_, details_] := Module[{yExpr, out, total, anti, kern, fixed, ver, surfTerms = {}, pre},
   yExpr = If[T["q"] =!= None, T["q"]^(1/T["m"]), None];
   If[ExprQ[res],
     out = SubstituteBack[res, back];
-    Return[ConjugateIfBetter[out, integrandN, x, samples]]];
+    Return[If[details, Join[ConjugateIfBetter[out, integrandN, x, samples], {res, <|"back" -> back, "T" -> T, "terms" -> {}|>}],
+      ConjugateIfBetter[out, integrandN, x, samples]]]];
   If[! SpecialResultQ[res],
     Return[If[ListQ[res], Map[If[ExprQ[#] && ! StringQ[#], SubstituteBack[#, back], #] &, res], res]]];
   total = SubstituteBack[res["elementary"], back];
-  Do[anti = PMStage["KernelAntiderivative", SubstituteBack[KernelAntiderivative[t[[2]]], back]];
+  Do[anti = PMStage["KernelAntiderivative", SubstituteBack[KernelAntiderivativeCapped[t[[2]]], back]];
+    If[anti === $Failed, Return[{"failed", "the Legendre presentation of an elliptic kernel exceeded its budget", KernelRepr[t[[2]]]}, Module]];
     kern = t[[2]]["col"][[1]] + If[T["q"] =!= None, t[[2]]["col"][[2]] yExpr, 0];
     kern = SubstituteBack[kern, back];
     fixed = PMStage["FixBranch", FixBranch[t[[1]] anti, t[[1]] kern, x, samples, t[[2]]]];
     If[fixed === None,
       If[verbose, Print["  WARNING: branch of ", KernelRepr[t[[2]]], " not fixed numerically"]];
       fixed = t[[1]] anti];
+    AppendTo[surfTerms, fixed];
     total += fixed,
     {t, res["terms"]}];
+  (* a kernel with no closed form left its integral inactive: D of
+     Inactive[Integrate][h, x] is h, so such a "special answer" verifies
+     vacuously and is no answer at all (G4: Inactive[Integrate][f, x] came back
+     as the success of 1/((2 + x^2) Sqrt[1 - x^4])) *)
+  If[! FreeQ[total, Inactive[Integrate]],
+    Return[{"failed", "a special kernel has no closed-form antiderivative here (its integral stays unevaluated)", total}]];
   total = PMStage["Present", HalfAngleFold[Present[total], back]];
   (* the fold is INSIDE the verify: what the caller gets back is the form that
      was checked against the integrand, never a prettier unchecked cousin *)
+  pre = total;
   {total, ver} = PMStage["ConjugateIfBetter", ConjugateIfBetter[total, integrandN, x, samples]];
   If[strict && ! res["certified"], Return[{"failed", "special answer found, but the integrand is not certified non-elementary", total}]];
-  If[details, {total, ver, res}, {total, ver}]];
+  If[details, {total, ver, res, <|"back" -> back, "T" -> T, "pre" -> pre, "terms" -> (HalfAngleFold[Present[#], back] & /@ surfTerms)|>}, {total, ver}]];
 
 (* FixBranch[anti, kern, x, samples, K]: anti up to a root of unity / sign: the
    multiplier making d anti / dx = kern at the sample points *)
@@ -2428,7 +2522,7 @@ PartialIntegrate[f00_List, T_Association, OptionsPattern[]] := WithPart2Memo[Mod
     back = OptionValue["Back"], Y = OptionValue["Y"], verbose = TrueQ[OptionValue["Verbose"]], f, full, fCert, f1, rem, terms, key, f2, th, moved,
     kernels, best = None, out, I0, coeffs, r, used, S, h, out2, sz, doneQ = False},
   f = CanT[TPad[T, f00]];
-  full = If[special, PMStage["= ParallelIntegrateSpecial (bracket)", ParallelIntegrateSpecial[f, T, "Sources" -> sources, "Back" -> back, "Y" -> Y, "Verbose" -> verbose, "Strict" -> True]],
+  full = If[special, PMStage["= ParallelIntegrateSpecial (bracket)", ParallelMixed`Private`ParallelIntegrateSpecial[f, T, "Sources" -> sources, "Back" -> back, "Y" -> Y, "Verbose" -> verbose, "Strict" -> True]],
     PMStage["Part2 (P0)", Part2[f, T]]];
   If[ExprQ[full] || SpecialResultQ[full], Return[full]];
   fCert = If[special,
@@ -2540,6 +2634,103 @@ IntegrateSurfacePartial[integrand_, x_Symbol, OptionsPattern[]] := Internal`CPUT
   {total + Inactive[Integrate][r, x], ok}], "PIM"],
   SpecialBudget[], {"failed", "time budget exceeded"}];
 
+
+(* ------------------------------------------------------- the public entry *)
+(* ParallelMixed`ParallelIntegrateSpecial[f, x, opts] is a C builtin (see
+   builtin_pm_integrate_special in src/calculus/integrate.c): it loads this file
+   on first use -- so the call works in a fresh session -- and evaluates
+   PublicIntegrateSpecial below with the stage's messages muted.  The contract
+   is the user's, not the worker's: an antiderivative is returned only when it
+   is VERIFIED and COMPLETE.  IntegrateSurfaceSpecial's unverified pair
+   {answer, False}, and an answer still holding Inactive[Integrate] (a kernel
+   with no closed form), are declines here, each a {"failed", reason} list;
+   "Partial" -> True asks for IntegrateSurfacePartial's I + Inactive[Integrate][r, x]
+   explicitly, and even then a "partial answer" that is the whole integrand
+   left inactive is a decline.  "Details" -> True returns an Association built
+   from the worker's own special-result record, every value read back in x
+   (no tower generator, no Private` symbol, no timing). *)
+PublicIntegrateSpecial[f_, x_Symbol, opts___] := Module[{o, details, partial, verbose, raw, ans, r2},
+  o = Association[Cases[{opts}, (Rule | RuleDelayed)[k_String, v_] :> (k -> v)]];
+  details = TrueQ[Lookup[o, "Details", False]];
+  partial = TrueQ[Lookup[o, "Partial", False]];
+  verbose = TrueQ[Lookup[o, "Verbose", False]];
+  raw = If[partial, IntegrateSurfacePartial[f, x, "Verbose" -> verbose],
+    IntegrateSurfaceSpecial[f, x, "Verbose" -> verbose, "Details" -> details]];
+  If[! (ListQ[raw] && Length[raw] >= 2 && ! StringQ[raw[[1]]] && BooleanQ[raw[[2]]]),
+    (* a status list ({"failed", ...}, {"not elementary", ...}, {"not in class", ...});
+       with "Details" the joint run may decline where the additive split (which
+       "Details" bypasses) answers: the plain run decides *)
+    If[details && ! partial,
+      r2 = PublicIntegrateSpecial[f, x, "Verbose" -> verbose];
+      If[! ListQ[r2],
+        Return[<|"Answer" -> r2, "Additive" -> True,
+          "Elementary" -> Missing["NotAvailable", "additive split"], "Terms" -> Missing["NotAvailable", "additive split"],
+          "Kernels" -> Missing["NotAvailable", "additive split"], "Certificate" -> Missing["NotAvailable", "additive split"],
+          "Independence" -> Missing["NotAvailable", "additive split"], "Necessity" -> Missing["NotAvailable", "additive split"]|>]]];
+    Return[PublicSanitize[If[ListQ[raw], raw, {"failed", "no result from the special-function stage"}]]]];
+  ans = raw[[1]];
+  If[raw[[2]] =!= True,
+    Return[{"failed", "the candidate antiderivative did not differentiate back to the integrand"}]];
+  If[! FreeQ[ans, Inactive[Integrate]],
+    If[! partial,
+      Return[{"failed", "only a partial answer: an integral stays unevaluated (\"Partial\" -> True returns it)"}]];
+    If[(ans /. Inactive[Integrate][__] -> 0) === 0,
+      Return[{"failed", "no partial progress: the whole integrand stays unevaluated"}]]];
+  If[! details, Return[ans]];
+  If[partial,
+    Return[PublicSanitize[<|"Answer" -> ans, "Partial" -> True,
+      "Elementary" -> (ans /. Inactive[Integrate][__] -> 0),
+      "Remainder" -> Total[Cases[{ans}, Inactive[Integrate][r_, x] :> r, Infinity]]|>]]];
+  PublicSanitize[PublicDetails[ans, raw, x]]];
+
+(* the Details Association from {answer, True, res, info} *)
+PublicDetails[ans_, raw_, x_] := Module[{res, info, back, T, sb, surf, elem, terms, rho},
+  If[Length[raw] < 4,
+    Return[<|"Answer" -> ans, "Additive" -> False, "Elementary" -> ans, "Terms" -> {}, "Kernels" -> {},
+      "Certificate" -> None, "Independence" -> None, "Necessity" -> "elementary: no special function is needed"|>]];
+  {res, info} = raw[[3 ;; 4]];
+  back = info["back"]; T = info["T"];
+  sb[e_] := SubstituteBack[e, back];
+  If[! SpecialResultQ[res],
+    Return[<|"Answer" -> ans, "Additive" -> False, "Elementary" -> ans, "Terms" -> {}, "Kernels" -> {},
+      "Certificate" -> None, "Independence" -> None, "Necessity" -> "elementary: no special function is needed"|>]];
+  surf[u0_] := With[{u = TPad[T, u0]},
+    sb[u[[1]] + If[T["q"] =!= None, Sum[u[[i + 1]] (T["q"]^(1/T["m"]))^i/T["E"][[i + 1]], {i, 1, T["n"] - 1}], 0]]];
+  (* the answer is the presented sum Elementary + Total[Terms], possibly
+     conjugated or times a locally constant branch factor rho by
+     ConjugateIfBetter; the parts are given in the answer's own branch, so
+     that Answer == Elementary + Total[Terms] *)
+  elem = HalfAngleFold[Present[sb[res["elementary"]]], back]; terms = info["terms"];
+  Which[
+    ans === info["pre"], Null,
+    ans === (info["pre"] /. Complex[re_, im_] :> Complex[re, -im]),
+      {elem, terms} = {elem, terms} /. Complex[re_, im_] :> Complex[re, -im],
+    True,
+      rho = Quiet[Together[ans/info["pre"]]];
+      If[FreeQ[rho, Alternatives @@ SpecialHeadsSP] && FreeQ[rho, Indeterminate | ComplexInfinity],
+        elem = If[elem === 0, 0, rho elem]; terms = rho # & /@ terms]];
+  <|"Answer" -> ans, "Additive" -> False,
+    "Elementary" -> elem,
+    "Terms" -> terms,
+    "Kernels" -> MapThread[PublicKernel[#1[[1]], #1[[2]], #2, sb, surf] &, {res["terms"], terms}],
+    "Certificate" -> sb[res["certificate"]],
+    "Independence" -> sb[res["independence"]],
+    "Necessity" -> res["necessity"]|>];
+
+(* one kernel datum, in x *)
+PublicKernel[c_, K_, term_, sb_, surf_] := Module[{funs, common},
+  funs = DeleteDuplicates[Cases[{term}, h_Symbol[___] /; MemberQ[SpecialHeadsSP, h] :> h, Infinity]];
+  common = <|"Coefficient" -> c, "Kernel" -> Together[surf[K["col"]]], "Function" -> If[Length[funs] == 1, First[funs], funs],
+    "Term" -> term|>;
+  Switch[K["kind"],
+    "gamma", Join[<|"Kind" -> "Gamma", "s" -> K["s"], "v" -> sb[K["v"]], "omega" -> surf[K["omega"]]|>, common],
+    "ell", Join[<|"Kind" -> "Elliptic", "Generator" -> sb[K["g"]], "Radicand" -> sb[K["q"]], "Power" -> K["i"]|>, common],
+    _, Join[<|"Kind" -> "EllipticThirdKind", "Generator" -> sb[K["g"]], "Radicand" -> sb[K["q"]],
+      "Numerator" -> sb[K["c"]], "Pole" -> sb[K["p"]]|>, common]]];
+
+(* no ParallelMixed`Private` symbol reaches the caller: a stray one (a Module
+   local of the worker) is shown by its name as a string *)
+PublicSanitize[e_] := e /. s_Symbol /; StringStartsQ[Context[s], "ParallelMixed`Private`"] :> SymbolName[s];
 
 End[];
 
