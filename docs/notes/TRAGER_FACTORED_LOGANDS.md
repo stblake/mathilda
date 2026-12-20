@@ -105,9 +105,21 @@ innermost first, provided the numerator does not cancel in its turn.
    and costs about 0.3 s.
 3. The stable spelling of the constants is tried first. If it is enough, there
    is no second integration.
-4. Otherwise the integrand is integrated again in `tragerFactoredMode`, and that
-   answer is taken only if it loses at most the threshold, verifies, and has no
-   more real jumps than the first.
+4. Otherwise, and only when the first run saw an orbit class that
+   `factoredOrbitGroup` could change (`tragerFactorableSeen`), the integrand is
+   integrated again in `tragerFactoredMode`. That answer is taken only if all of
+   the following hold:
+   - it loses at most the threshold;
+   - it verifies;
+   - it is real at as many sample points as the first (`answerRealPoints`);
+   - it has no more real jumps (`RealJumps`) and no more jumps at the ends of
+     the real domain (`EndpointJumps`) than the first;
+   - its steps are certified (`StepCertificate`).
+
+   The measure compares real parts only. Where f is real, an imaginary part of
+   F is a constant of integration, and an `ArcTanh` of a real argument beyond 1
+   takes its ±I Pi/2 from the sign of a zero that machine and 30-digit
+   evaluation need not share.
 5. Every other answer is unchanged. `"FactoredLogands" -> False` turns the whole
    mechanism off.
 
@@ -145,5 +157,10 @@ certified.
   multiplicity is prime to m. If there is none, the single logand is kept.
 - Only orbit classes without symmetrisation are covered, over Q (no parameters,
   no algebraic constants). Scaled orbit groups are included.
+- The measure flags answers it cannot repair. One is
+  `-ArcTanh[2 Sqrt[3] Sqrt[3 + x^3]/(6 + x^3)]/(3 Sqrt[3]) - ...` for
+  `(1 + 3 x^3)/(Sqrt[3 + x^3] (x + 2 x^4))`: its argument meets 1 to sixth order
+  at x = 0, so it loses 12 digits there. Its residues are rational, so there is
+  no orbit class to factor, and the answer is returned unchanged.
 - The decision samples a fixed set of points. Conditioning that is lost only
   away from them is not seen.
