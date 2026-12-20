@@ -3279,6 +3279,148 @@ pmtParamLogCombine::usage = "pmtParamLogCombine[F, x] is, for an answer F with s
 pmtParamLogCombine[F_, x_Symbol] := If[!TrueQ[LoadModule["trager/Trager.m"]] || Trager`Private`tragerParamsOf[F, x] === {}, F,
   With[{c = Quiet[Internal`CPUTimeConstrained[Trager`Private`tragerLogCombine[F, x], 5, F]]}, If[LeafCount[c] < LeafCount[F], c, F]]];
 
+(* ---------------------------------------------------------------- presentation
+   Two presentation passes for a verified answer; neither changes what is
+   integrated, and the second is accepted only on the same evidence as the
+   answer itself (PossibleZeroQ of D[G, x] - f with x complex).
+
+   pmtLogMerge[e, vars]: the logarithms of e gathered PowerExpand-free.  A term
+   c Log[k P1^n1 ... Pr^nr] (k a positive rational, c free of vars) whose every
+   non-constant factor Pi is the argument of a standalone Log[Pi] of e becomes
+   c (n1 Log[P1] + ... + nr Log[Pr]), and a positive rational factor k of any
+   Log argument is dropped.  The logarithmic derivative is a homomorphism, so
+   D[e] is unchanged identically (the constants Log[k] and the multiples of 2 Pi I
+   dropped are locally constant); and since Log[Pi] is already present, the
+   merged form is real wherever e was.  The m = 3 pair form of y/(x - 1) on
+   y^3 = x^2 (x - 1) had -1/3 Log[x] - 1/6 Log[1/3 x^2]: now -2/3 Log[x]. *)
+pmtLogMerge[e_, vars_List] := Module[{V = Alternatives @@ vars, terms, split, keys, keyOf, out = {}, cl, u, t, fl, k, ok, acc},
+  If[FreeQ[e, Log] || Head[e] =!= Plus, Return[e]];
+  terms = List @@ e;
+  split[tt_] := Which[
+    MatchQ[tt, Log[_]], {1, tt[[1]]},
+    Head[tt] === Times && Count[List @@ tt, Log[_]] == 1,
+      With[{lg = SelectFirst[List @@ tt, MatchQ[#, Log[_]] &]},
+        If[FreeQ[tt/lg, V], {tt/lg, lg[[1]]}, None]],
+    True, None];
+  keys = DeleteDuplicates[Select[Cases[split /@ terms, {_, a_} :> a],
+    PolynomialQ[#, vars] && ! FreeQ[#, V] &&
+      With[{f0 = Select[Rest[FactorList[#]], ! FreeQ[#[[1]], V] &]}, Length[f0] == 1 && f0[[1, 2]] == 1] &]];
+  keyOf[p_] := SelectFirst[keys, Expand[# - p] === 0 &, None];
+  Do[cl = split[tt];
+    If[cl === None, AppendTo[out, tt]; Continue[]];
+    {k, u} = cl;
+    t = Together[u];
+    ok = False;
+    If[PolynomialQ[Numerator[t], vars] && PolynomialQ[Denominator[t], vars] && keyOf[t] === None,
+      fl = Join[{#[[1]], #[[2]]} & /@ FactorList[Numerator[t]], {#[[1]], -#[[2]]} & /@ FactorList[Denominator[t]]];
+      With[{cst = Times @@ (#[[1]]^#[[2]] & /@ Select[fl, FreeQ[#[[1]], V] &]),
+            nc = Select[fl, ! FreeQ[#[[1]], V] &]},
+        If[nc =!= {} && MatchQ[cst, _Integer | _Rational] && cst > 0 && AllTrue[nc, keyOf[#[[1]]] =!= None &],
+          acc = Total[(k #[[2]] Log[keyOf[#[[1]]]]) & /@ nc];
+          AppendTo[out, acc]; ok = True]]];
+    If[! ok, AppendTo[out, If[Head[u] === Times && MatchQ[First[u], _Integer | _Rational] && First[u] > 0,
+                             k Log[u/First[u]], tt]]],
+    {tt, terms}];
+  Total[out]];
+
+(* pmtRadicalPresent[F, f, x]: an antiderivative F of f carrying ONE square root
+   Sqrt[q] (q a polynomial in x) and no transcendental function other than Log,
+   ArcTan and ArcTanh, written in x and y = Sqrt[q]:
+   - the algebraic part reduced modulo y^2 = q and Together-ed, so a rational
+     function of the conic parameter w = (y - y0)/(x - x0) (ConicToLine) becomes
+     (a + b y)/d -- -x (2 + x^2)/(1 + x^2)^(3/2) for (x^2 - 2)/(x^2 + 1)^(5/2);
+   - every Log argument reduced the same way, its y-free denominator split off,
+     and a pair c Log[u] - c Log[v] whose quotient is u conj(v)/N(v) with
+     N(u conj(v)) a constant times N(v)^2 (always so for v a multiple of
+     conj(u)) written c ArcTanh[D y/C] (u conj(v) = C + D y), up to a constant;
+     c Log[u] + c Log[v] with y-free product u v becomes c Log[u v];
+   - the hyperbolic arctangents oriented by Trager`RealArcTanhForm (real wherever
+     f is), the logs merged (pmtLogMerge).
+   Kept only when G verifies (PossibleZeroQ[D[G, x] - f], x complex), is real at
+   every real sample where F was, and is smaller or real at more samples;
+   otherwise F. *)
+pmtRadicalPresent[F_, f_, x_Symbol] := Module[{rads, q, Y, toY, redY, ratY, halve, terms, alg = 0, logs = {}, other = 0,
+    outL = 0, used, i, j, a, b, d, g, C0, D0, Nj, ci, cj, G, pts, imF, imG, okReal, nrF, nrG, tt, lg, k},
+  rads = DeleteDuplicates[Expand /@ Cases[{F}, Power[bb_, ee_Rational] /; Denominator[ee] == 2 && ! FreeQ[bb, x] :> bb, {0, Infinity}]];
+  If[Length[rads] != 1, Return[F]];
+  q = rads[[1]];
+  If[! PolynomialQ[q, x] || Exponent[q, x] < 1 || ! FreeQ[q, _Complex], Return[F]];
+  If[! FreeQ[f, _Complex] || ! FreeQ[F, _Complex], Return[F]];
+  (* only algebraic functions, Log, ArcTan and ArcTanh of x *)
+  If[! FreeQ[F /. {Log[_] -> 1, ArcTan[_] -> 1, ArcTanh[_] -> 1}, (h_Symbol)[___] /; ! MemberQ[{Plus, Times, Power, Rational, Complex}, h]],
+    Return[F]];
+  Y = Unique["Y"];
+  toY[e_] := e /. Power[bb_, ee_Rational] /; Denominator[ee] == 2 && Expand[bb - q] === 0 :> Y^(2 ee);
+  redY[p_] := PolynomialRemainder[Expand[p], Y^2 - q, Y];
+  (* e = (a + b Y)/d with a, b, d polynomials in x (Y free of the denominator) *)
+  ratY[e_] := Module[{t = Together[toY[e]], n, dd, d0, d1, n2},
+    n = redY[Numerator[t]]; dd = redY[Denominator[t]];
+    If[! PolynomialQ[n, {x, Y}] || ! PolynomialQ[dd, {x, Y}], Return[None, Module]];
+    d0 = Coefficient[dd, Y, 0]; d1 = Coefficient[dd, Y, 1];
+    n2 = redY[Expand[n (d0 - d1 Y)]];
+    {Coefficient[n2, Y, 0], Coefficient[n2, Y, 1], Expand[d0^2 - d1^2 q]}];
+  (* ArcTanh[t], t = D y/C with C^2 - D^2 q = k N^2: when k is a rational square,
+     1 - t^2 = (Sqrt[k] N/C)^2 and ArcTanh[t] = 2 ArcTanh[s], s = (C -+ Sqrt[k] N)/(D y),
+     taken when s reduces to b y/d (the undoubled argument: x/(Sqrt[2] Sqrt[1 + x^2]),
+     not 2 Sqrt[2] x Sqrt[1 + x^2]/(2 + 3 x^2)) *)
+  halve[c0_, d0_, nj_, kk_] := Module[{sk = Sqrt[kk], r},
+    If[MatchQ[sk, _Integer | _Rational],
+      Do[r = ratY[(c0 - sg sk nj)/(d0 Y)];
+        If[r =!= None && r[[1]] === 0 && r[[2]] =!= 0, Return[2 ArcTanh[Cancel[r[[2]] Y/r[[3]]]], Module]],
+        {sg, {1, -1}}]];
+    ArcTanh[Cancel[d0 Y/c0]]];
+  terms = If[Head[F] === Plus, List @@ F, {F}];
+  Do[lg = Cases[{tt}, Log[_] | ArcTan[_] | ArcTanh[_], {0, Infinity}];
+    Which[
+      lg === {}, alg += tt,
+      Length[lg] == 1 && MatchQ[lg[[1]], Log[_]] && FreeQ[k = Together[tt/lg[[1]]], x],
+        With[{r = ratY[lg[[1, 1]]]},
+          If[r === None, other += tt; Continue[]];
+          {a, b, d} = r;
+          other -= k Log[d];
+          If[b === 0, other += k Log[a]; Continue[]];
+          g = PolynomialGCD[a, b];
+          If[! FreeQ[g, x], other += k Log[g]; a = Cancel[a/g]; b = Cancel[b/g]];
+          AppendTo[logs, {k, a, b}]],
+      True, other += tt],
+    {tt, terms}];
+  (* the algebraic part *)
+  With[{r = ratY[alg]},
+    If[r === None, Return[F, Module]];
+    alg = Cancel[r[[1]]/r[[3]]] + Factor[Cancel[r[[2]]/r[[3]]]] Sqrt[q]];
+  (* the pairs *)
+  used = ConstantArray[False, Length[logs]];
+  Do[If[used[[i]], Continue[]];
+    Do[If[used[[i]] || used[[j]], Continue[]];
+      {ci, a, b} = logs[[i]]; cj = logs[[j, 1]];
+      Which[
+        Together[ci + cj] === 0,
+          (* conj(u_i) a constant multiple of u_j: 2 ci ArcTanh[b y/a] *)
+          If[Expand[a logs[[j, 3]] + b logs[[j, 2]]] === 0 && FreeQ[Together[logs[[j, 2]]/a], x],
+            outL += 2 ci ArcTanh[Cancel[b Y/a]]; used[[i]] = used[[j]] = True; Continue[]];
+          {C0, D0} = With[{p = redY[Expand[(a + b Y) (logs[[j, 2]] - logs[[j, 3]] Y)]]}, {Coefficient[p, Y, 0], Coefficient[p, Y, 1]}];
+          Nj = Expand[logs[[j, 2]]^2 - logs[[j, 3]]^2 q];
+          If[C0 =!= 0 && D0 =!= 0 && Nj =!= 0 && With[{rr = Together[(C0^2 - D0^2 q)/Nj^2]}, FreeQ[rr, x] && rr =!= 0],
+            outL += ci halve[C0, D0, Nj, Together[(C0^2 - D0^2 q)/Nj^2]]; used[[i]] = used[[j]] = True],
+        Together[ci - cj] === 0,
+          With[{p = redY[Expand[(a + b Y) (logs[[j, 2]] + logs[[j, 3]] Y)]]},
+            If[Coefficient[p, Y, 1] === 0, outL += ci Log[Factor[p]]; used[[i]] = used[[j]] = True]]],
+      {j, i + 1, Length[logs]}],
+    {i, Length[logs]}];
+  Do[If[! used[[i]], outL += logs[[i, 1]] Log[logs[[i, 2]] + logs[[i, 3]] Y]], {i, Length[logs]}];
+  G = alg + ((outL + other) /. Y -> Sqrt[q]);
+  G = pmtLogMerge[G, {x}];
+  If[! FreeQ[G, ArcTanh] && TrueQ[LoadModule["trager/Trager.m"]], G = Trager`RealArcTanhForm[f, G, x]];
+  If[G === F || ! TrueQ[Quiet[PossibleZeroQ[D[G, x] - f, Assumptions -> Element[x, Complexes]]]], Return[F]];
+  (* realness at real samples where f is real and finite *)
+  pts = Select[Range[-41, 41]/8 + 1/97, With[{v = Quiet[N[f /. x -> #]]}, NumericQ[v] && Abs[Im[v]] < 10^-10 && Abs[v] < 10^8] &];
+  imF = Quiet[Abs[Im[N[F /. x -> #]]]] & /@ pts;
+  imG = Quiet[Abs[Im[N[G /. x -> #]]]] & /@ pts;
+  If[! AllTrue[Join[imF, imG], NumericQ], Return[F]];
+  okReal = And @@ MapThread[! (#1 < 10^-8) || #2 < 10^-8 &, {imF, imG}];
+  nrF = Count[imF, v_ /; v < 10^-8]; nrG = Count[imG, v_ /; v < 10^-8];
+  If[okReal && (LeafCount[G] < LeafCount[F] || nrG > nrF), G, F]];
+
 kummerIntegrators[x_, opts___] := {
   Function[h, If[TrueQ[LoadModule["trager/Trager.m"]],
     (* symbolic parameters: Trager answers over Q(a) (Phase 4.4); this method
@@ -3500,6 +3642,10 @@ pmtSurfaceBody[integrand0_, x_Symbol, opts : OptionsPattern[]] := Internal`CPUTi
     If[fac === 0 || FreeQ[{1, -1, I, -I}, fac], Return[{"failed", "verification failed"}]];
     surf = surfC];
   If[fac =!= 1, surf = fac surf];
+  (* presentation of the verified answer in x and its radical (pmtRadicalPresent):
+     self-verifying, so it can only replace surf by an equally verified form *)
+  If[MemberQ[{1, -1, I, -I}, fac],
+    surf = Quiet[Internal`CPUTimeConstrained[pmtRadicalPresent[surf, integrand0, x], 5, surf]]];
   (* Accept only on POSITIVE evidence.  A $RecursionLimit overflow does not
      abort: the evaluator wraps the overflowing call in Hold and stops every
      enclosing fixed-point loop after one rewrite, so the decline branches
@@ -4468,7 +4614,7 @@ iPIM[f0_, T_, OptionsPattern[ParallelIntegrateMixed]] := Module[
     Table[{gammas[[i]] /. sub, ToY[T, units[[i, 1]], Y]}, {i, Length[units]}],
     Table[{betas[[i]] /. sub, unkLogs[[i, 1]]}, {i, Length[unkLogs]}]];
   {lrL, lrRat} = LogToReal[lrTerms, Can /@ (V /. sub), f, T, Y, verbose];
-  I0 = surf[lrRat] + If[q === None, lrL, lrL /. Y -> y] + Total[rootLogs];
+  I0 = surf[lrRat] + pmtLogMerge[If[q === None, lrL, lrL /. Y -> y], gens] + Total[rootLogs];
   pmtVerbose[1, "presentation: real form of the logarithmic part (LogToReal, Rioboo; logrewrite.m)",
     "log terms" -> Length[lrTerms], "leaves of the logarithmic part" -> LeafCount[lrL], "answer on the tower" -> I0];
   I0];

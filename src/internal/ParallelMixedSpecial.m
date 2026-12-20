@@ -1170,15 +1170,90 @@ LegendreQuartic[g_, q_] := Module[{c0, Q, kk},
   If[Expand[Q - (1 - g^2) (1 - kk g^2)] =!= 0, Return[None]];
   {c0, kk}];
 
+(* RealCubicData[g, q]: the REAL reduction of a real cubic with ONE real root,
+   {s, lc, e, u, A, mm, phi, sigma}, or None.  With q = lc (g - e) Q2(g), Q2 the
+   monic quadratic with the complex pair, s = Sign[lc], u = s (g - e) >= 0 on the
+   real domain of 1/Sqrt[q], Q2 = u^2 - 2 b' u + A^2 in u (A = Sqrt[Q2(e)] > 0,
+   b' = s (b - e), b the real part of the pair):
+
+     int dg/Sqrt[q] = s/(Sqrt[|lc|] Sqrt[A]) F(phi | mm),
+     phi = 2 ArcTan[Sqrt[u/A]]   (cos phi = (A - u)/(A + u)),   mm = (A + b')/(2 A),
+
+   the classical reduction (the 3^(-1/4) F(phi | (2 + Sqrt[3])/4) of 1/Sqrt[1 + x^3]),
+   with 0 < mm < 1 and phi running from 0 to Pi continuously over the whole real
+   domain.  The Legendre form CubicData writes for this cubic needs the complex
+   pair as e1, e2 and so a complex modulus.  The derivative is 1/Sqrt[q] times
+   the branch factor sigma = Sqrt[|lc|] Sqrt[u] (A + u) Sqrt[Q2/(A + u)^2]/Sqrt[q]
+   (sigma^2 = 1, sigma = 1 on the real domain); sigma is the exact +-1 when it is
+   one constant at every real and complex probe, and is kept as that locally
+   constant function otherwise -- the same device as CubicBranchFactor, which
+   keeps the form an antiderivative on the whole plane. *)
+RealCubicData[g_, q_] := Module[{lc, rts, real, e, s, Q2, A2, A, bp, u, Q2u, mm, phi, sigma, pts, vals},
+  If[! PolynomialQ[q, g] || Exponent[q, g] != 3 || ! FreeQ[q, _Complex], Return[None]];
+  lc = Coefficient[q, g, 3];
+  If[! (NumericQ[lc] && Im[N[lc]] == 0), Return[None]];
+  rts = RootsOf[q, g];
+  If[Length[rts] != 3, Return[None]];
+  real = Select[rts, Quiet[Im[N[#]]] == 0 &];
+  If[Length[real] != 1, Return[None]];
+  e = real[[1]];
+  s = If[N[lc] > 0, 1, -1];
+  Q2 = Together[PolynomialQuotient[Expand[q/lc], g - e, g]];
+  If[! PolynomialQ[Q2, g] || Exponent[Q2, g] != 2 ||
+     Quiet[PossibleZeroQ[Expand[lc (g - e) Q2 - q]]] =!= True, Return[None]];
+  A2 = Simplify[Q2 /. g -> e];
+  If[! (NumericQ[A2] && N[A2] > 0), Return[None]];
+  A = Sqrt[A2];
+  bp = Simplify[s (-Coefficient[Q2, g, 1]/2 - e)];
+  mm = Simplify[(A + bp)/(2 A)];
+  If[! (NumericQ[mm] && 0 < N[mm] < 1), Return[None]];
+  u = Expand[s (g - e)];
+  Q2u = Expand[Q2];
+  phi = 2 ArcTan[Sqrt[u/A]];
+  sigma = Sqrt[Abs[lc]] Sqrt[u] (A + u) Sqrt[Q2u/(A + u)^2]/Sqrt[q];
+  pts = Join[Range[-60, 60]/7 + 1/101, $CubicComplexProbes];
+  vals = Select[Quiet[N[sigma /. g -> N[#]]] & /@ pts, NumericQ];
+  sigma = Which[
+    AllTrue[vals, Abs[# - 1] < 10^-8 &], 1,
+    AllTrue[vals, Abs[# + 1] < 10^-8 &], -1,
+    True, sigma];
+  {s, lc, e, u, A, mm, phi, sigma}];
+
+(* RealCubicEllInt[g, q, i]: int g^i dg/Sqrt[q], i = 0, 1, in the real reduction
+   (RealCubicData), or None.  For i = 1, with h = Sqrt[u/A] Sqrt[1 - mm Sin[phi]^2]
+   (= tan(phi/2) Delta), dh/dphi = 1/((1 + cos phi) Delta) - 1/Delta + Delta gives
+   (du/Sqrt[u Q2] = dphi/(Sqrt[A] Delta), u = A (1 - cos phi)/(1 + cos phi))
+   int u du/Sqrt[u Q2] = Sqrt[A] (F - 2 E) + 2 Sqrt[u Q2]/(A + u), so
+
+     int g dg/Sqrt[q] = sigma (s e F + A (F - 2 E))/(Sqrt[A] Sqrt[|lc|])
+                        + 2 Sqrt[q]/(|lc| (A + u)).
+
+   Kept only when it differentiates back to g^i/Sqrt[q] (PossibleZeroQ with g
+   complex); otherwise None and the caller writes the Legendre form. *)
+RealCubicEllInt[g_, q_, i_] := Module[{rd, s, lc, e, u, A, mm, phi, sigma, F, E0, J},
+  If[! MemberQ[{0, 1}, i], Return[None]];
+  rd = Quiet[RealCubicData[g, q]];
+  If[rd === None, Return[None]];
+  {s, lc, e, u, A, mm, phi, sigma} = rd;
+  F = EllipticF[phi, mm]; E0 = EllipticE[phi, mm];
+  J = If[i == 0,
+    sigma s F/(Sqrt[Abs[lc]] Sqrt[A]),
+    sigma (s e F + A (F - 2 E0))/(Sqrt[A] Sqrt[Abs[lc]]) + 2 Sqrt[q]/(Abs[lc] (A + u))];
+  If[TrueQ[Quiet[PossibleZeroQ[D[J, g] - g^i/Sqrt[q], Assumptions -> Element[g, Complexes]]]], J, None]];
+
 (* EllInt[g, q, i]: int g^i dg / Sqrt[q]: Legendre form on a cubic for i = 0, 1
    (valid for g beyond the largest real root; the branch fixed at the surface),
-   the Legendre quartic for i = 0, 2, otherwise unevaluated *)
-EllInt[g_, q_, i_] := Module[{leg, c0, kk, F, E0, cd, lc, e1, e2, e3, lam, mm, phi, sig, y},
+   the Legendre quartic for i = 0, 2, otherwise unevaluated.  A real cubic with
+   one real root takes the real reduction (RealCubicEllInt) first: a real
+   modulus and a form real on the whole real domain of the integrand *)
+EllInt[g_, q_, i_] := Module[{leg, c0, kk, F, E0, cd, lc, e1, e2, e3, lam, mm, phi, sig, y, rc},
   leg = LegendreQuartic[g, q];
   If[leg =!= None && MemberQ[{0, 2}, i],
     {c0, kk} = leg;
     F = EllipticF[ArcSin[g], kk]; E0 = EllipticE[ArcSin[g], kk];
     Return[If[i == 0, F, (F - E0)/kk]/Sqrt[c0]]];
+  rc = If[Exponent[q, g] == 3, RealCubicEllInt[g, q, i], None];
+  If[rc =!= None, Return[rc]];
   cd = If[Exponent[q, g] == 3, CubicData[g, q], None];
   If[cd === None || i > 1, Return[Inactive[Integrate][g^i/Sqrt[q], g]]];
   {lc, e1, e2, e3, lam, mm, phi, sig} = cd;
@@ -1219,7 +1294,23 @@ Present[e0_] := Module[{e = e0, imagArg, ats, z, a, b},
     If[a === 0, Continue[]];
     e = Expand[e - a at - b ExpIntegralEi[-I z] + Simplify[a + b] CosIntegral[z] + Simplify[I (a - b)] SinIntegral[z]],
     {at, ats}];
-  e];
+  EllCollect[e]];
+
+(* EllCollect[e]: the terms of e gathered by their elliptic integral, the
+   coefficient of each Factor-ed -- the Expand above distributes a branch factor
+   (RealCubicData's sigma) over a sum, so 1/Sqrt[1 + x^3] came back as
+   (1 + Sqrt[3]) sigma F + x sigma F.  Kept only when it is smaller; the caller
+   verifies what it returns *)
+EllCollect[e_] := Module[{fs, c, fac},
+  fs = DeleteDuplicates[Cases[{e}, _EllipticF | _EllipticE | _EllipticPi, Infinity]];
+  If[fs === {}, Return[e]];
+  (* Factor with every non-constant radical held as an atom: Factor would
+     otherwise split Sqrt[1 + x^3] into Sqrt[(1 + x) (1 - x + x^2)] *)
+  fac[k_] := Module[{rads = DeleteDuplicates[Cases[{k}, Power[b_, _Rational] /; ! NumericQ[b], Infinity]], hs},
+    hs = Table[Unique["r"], {Length[rads]}];
+    Factor[k /. Thread[rads -> hs]] /. Thread[hs -> rads]];
+  c = Quiet[Internal`CPUTimeConstrained[Collect[e, fs, fac], 5, $Failed]];
+  If[c === $Failed || LeafCount[c] >= LeafCount[e], e, c]];
 
 (* HalfAngleFold[e, back]: undo the Weierstrass substitution the tower left in
    the surface.  A tangent generator t = Tan[u] makes the answer a rational

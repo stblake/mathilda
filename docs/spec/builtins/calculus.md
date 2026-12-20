@@ -2145,6 +2145,42 @@ monotonically down.
   `Integrate[1/Sqrt[1 + x^3], x]` is
   `-2 EllipticF[ArcSin[Sqrt[(1 - (-1)^(2/3))/(1 + x)]], (1 + I Sqrt[3])/2]/Sqrt[1 - (-1)^(2/3)]`,
   an antiderivative on the whole of `x > -1`.
+  **Real modulus for one real root (2026-12-21).** A real cubic with one real
+  root `e` and a complex pair now takes the classical real reduction first
+  (`RealCubicData`). Write `q = lc (g - e) Q2(g)`, `s = Sign[lc]`,
+  `u = s (g - e)`, `A = Sqrt[Q2(e)]`, and `b'` for `s` times the real part of the
+  pair minus `e`. Then `∫ dg/Sqrt[q] = s F(2 ArcTan[Sqrt[u/A]] | (A + b')/(2 A))/(Sqrt[|lc|] Sqrt[A])`
+  (`cos phi = (A - u)/(A + u)`), and `∫ g dg/Sqrt[q]` adds `EllipticE` of the
+  same `phi | m` and `2 Sqrt[q]/(|lc| (A + u))`. The modulus lies in `(0, 1)`,
+  and `phi` runs continuously from 0 to `Pi` over the whole real domain. The
+  branch factor `Sqrt[|lc|] Sqrt[u] (A + u) Sqrt[Q2/(A + u)^2]/Sqrt[q]` is 1 on
+  the real domain. It is dropped when it is one constant at every probe, and
+  otherwise kept so the form stays an antiderivative on the whole plane. The
+  form is used only when it differentiates back to `g^i/Sqrt[q]` (`x` complex).
+  `Integrate[1/Sqrt[1 + x^3], x, Method -> "ParallelMixedSpecial"]` is now
+  `3^(-1/4) Sqrt[1 + x] (1 + Sqrt[3] + x) Sqrt[(1 - x + x^2)/(1 + Sqrt[3] + x)^2] EllipticF[2 ArcTan[Sqrt[(1 + x)/Sqrt[3]]], (2 + Sqrt[3])/4]/Sqrt[1 + x^3]`
+  (81 leaves, previously 120 with modulus `(1 - I Sqrt[3])/2`). The terms of a
+  special answer are then collected by elliptic integral (`EllCollect`).
+  `ThirdInt` (Legendre Pi) and three real roots keep the Legendre form above.
+  **Presentation of `ParallelMixedTower` answers (2026-12-21).** A verified
+  answer with one square root `Sqrt[q]` and no transcendental function other
+  than `Log`/`ArcTan`/`ArcTanh` is rewritten in `x` and `y = Sqrt[q]`
+  (`pmtRadicalPresent`). The algebraic part is reduced modulo `y^2 = q`. Each log
+  argument is reduced the same way and its `y`-free denominator split off. A pair
+  `c Log[u] - c Log[v]` with `u conj(v)` of norm a constant times `N(v)^2` becomes
+  `c ArcTanh[D y/C]`, halved to the undoubled argument when the constant is a
+  square. `Trager`RealArcTanhForm` then orients it. The rewrite is kept only when it
+  verifies (`x` complex), is real at every real sample where the old form was,
+  and is smaller or real at more samples. The conic route's rational functions of
+  `w = (-1 + Sqrt[1 + x^2])/x` are gone: `(x^2 - 2)/(x^2 + 1)^(5/2)` gives
+  `-x (2 + x^2)/(1 + x^2)^(3/2)`, and `1/(Sqrt[1 + x^2] (2 + x^2))` gives
+  `ArcTanh[x/(Sqrt[2] Sqrt[1 + x^2])]/Sqrt[2]`.
+  `(x^4 - 1)/((x^4 + 1) Sqrt[x^4 + x^2 + 1])` gives
+  `-ArcTanh[x/Sqrt[1 + x^2 + x^4]]`, where the old answer had imaginary part
+  `-Pi/2` on the whole real line. The logarithmic part of the pair form is merged
+  `PowerExpand`-free (`pmtLogMerge`). A `c Log[k P1^n1 ...]` (positive rational
+  `k`) whose factors all occur as standalone `Log[Pi]` becomes `c Σ ni Log[Pi]`,
+  so `-1/3 Log[x] - 1/6 Log[1/3 x^2]` is `-2/3 Log[x]`.
   1. `Integrate\`Undefined[f, x]` — when `f` contains an undefined-function
      derivative (e.g. `f'[x]`); see below.
   2. `Integrate\`BronsteinRational[f, x]` — when `PolynomialQ[f, x] ||

@@ -3954,6 +3954,12 @@ else()
 endif()
 add_test(NAME parallelmixedtower_tests COMMAND parallelmixedtower_tests)
 
+# The presentation of the parallel integrator's answers: a real elliptic
+# modulus for a cubic with one real root, answers in x and Sqrt[q], logs merged.
+add_executable(parallelmixed_presentation_tests test_parallelmixed_presentation.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(parallelmixed_presentation_tests PRIVATE ../src)
+add_test(NAME parallelmixed_presentation_tests COMMAND parallelmixed_presentation_tests)
+
 add_executable(integrate_risch_transcendental_tests test_integrate_risch_transcendental.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(integrate_risch_transcendental_tests PRIVATE ../src)
 if(USE_ECM)
