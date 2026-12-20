@@ -2616,9 +2616,12 @@ monotonically down.
      close the integral (SplitSpecials, Theorem 6.1) — e.g. `Sqrt[Tan[x]]`, whose
      `1 + u^4` (with `u = Sqrt[Tan[x]]`) needs distinct coefficients on its four
      factors over `Q(i, Sqrt[2])`.  Every returned antiderivative passes a hard
-     verify-or-decline gate — it is re-differentiated and checked against the
-     integrand at real points of its domain, so a mis-realised result declines
-     rather than escaping as a wrong answer.  As of v0.192 a nested radical whose
+     verify-or-decline gate — `PossibleZeroQ[D[F, x] - u f, Assumptions -> x ∈
+     Complexes]` for a global unit `u ∈ {1, -1, I, -I}` (described below), so x
+     is sampled off the real line too — and a mis-realised result declines
+     rather than escaping as a wrong answer.  The package's public functions
+     and its introspection (`ParallelMixed`ParallelMixedData`) are described in
+     [The ParallelMixed` library](#the-parallelmixed-library) below.  As of v0.192 a nested radical whose
      radicand is a genus-0 conic in the tower generators (e.g. `Sqrt[x + Sqrt[x]]`,
      whose radicand is `Sqrt[x]·(1 + Sqrt[x])`) is kept **fused** as the simple
      radical rather than split into a product of independent radicals
@@ -9215,6 +9218,103 @@ In[1]:= Trager`$GoodPrimeLog = {};
 Out[1]= {{3, "genus"}, {5, "residue"}, {7, "B"}, {11, "residue"}, {13, "residue"},
          {17, "residue"}, {19, "good"}, {23, "residue"}, {29, "good"}}
 ```
+
+## The ParallelMixed` library
+
+The parallel (Risch-Norman) integrator over a simple radical in a mixed tower
+(`src/internal/mixed/ParallelMixed.m`, item 13 of the Integrate cascade) is also
+a library. Its public functions evaluate in a fresh session: each carries a C
+autoload stub (`src/calculus/integrate.c`, `builtin_pmt_autoload`) that reads
+the package on first use and then steps aside, so `LoadModule["mixed/ParallelMixed.m"]`
+is no longer needed. The `KummerRadicals`` functions (`KummerSplit`,
+`KummerIntegrate`, `KummerRationalize`, `PowerFreeRoot`) load their own file the
+same way, and `Names` on either context loads it first.
+
+| Function | Returns |
+|---|---|
+| `Tower[gens, derivs, q, m]` | the tower `F(gens)(y)`, `y^m = q`, as an Association |
+| `TowerD[T, u]` | the derivation of `T` on an element given by its coordinates |
+| `BuildTower[f, x]` | `{T, f on T, back-substitution, y}` |
+| `ClassifyPrime[T, p]` | `{branch, eta, delta, special}` (Definition 4.3) |
+| `CertifyNonconstant[tau, gens]` | `True` / `False` / `Undecided` (Proposition 9.2(a)) |
+| `ParallelIntegrateMixed[f, x]`, `[{f0, f1}, T]` | an antiderivative, `{"not elementary", ...}` or `{"failed", reason, ...}` |
+| `ParallelMixedData[f, x]`, `[{f0, f1}, T]` | an Association describing one run |
+
+**Certificates.** `ParallelIntegrateMixed` returns one of four certificate shapes:
+`{"not elementary", p, tau}` (Proposition 9.2(a): a residue that is not a
+constant; `p = "v_oo"` at the hypertangent place at infinity),
+`{"not elementary", "no solution at proved bounds ... (Proposition 9.2(b))", bounds}`,
+its variant over a curve `{"not elementary", "holomorphic remainder: ...", bounds}`
+(9.2(b′)), and `{"not elementary", "residue divisor not torsion: reduction mod p", ...}`
+(Proposition 9.4). A residue divisor that is neither realised nor certified
+non-torsion fails with `"torsion divisor not realised (torsion orders are computed
+on elliptic cubic models only, and no non-torsion certificate applies)"`.
+
+**Options** of `ParallelIntegrateMixed` (and `ParallelMixedData`):
+`"SplitSpecials"` (Automatic), `"Bounds"` (None: Algorithm 6), `"SpecialExponent"`
+(0), `"StructureTheorem"` (True), `"Verbose"` (False), and
+
+- `"RealForm" -> True | False` (default True). False keeps the logarithmic part of
+  the answer as the solve leaves it (complex logarithms of conjugate pairs) instead
+  of the Rioboo real form (`LogToReal`). The choice is deterministic; the only
+  other way to switch the rewrite off was the CPU-time `$RewriteBudget`. Both forms
+  are verified by the same gate.
+- `"Prepasses" -> True | False` (default True). False builds the tower on the
+  integrand as given, skipping `u = x^k`, the changes of variable for a radical of
+  a transcendental kernel, and the Kummer split. Used to look at the method on the
+  tower itself: `Log[x]/(x Sqrt[1 + Log[x]^2])` is otherwise answered by `u = Log[x]`
+  and Trager before any tower is built.
+
+**`"Verbose" -> True`** prints the research trace (tower, primes, residues,
+logands, units, torsion, bounds with their criteria, ansatz). It also marks each
+retry rung (`rung: retry with special exponent 1 (guessed bounds, Remark 9.1)`,
+`rung: specials split over the algebraic closure`, the conic and cubic model
+changes), each pre-pass and whether it answered (`pre-pass: MonomialSubstitution,
+image ...`, `pre-pass answered: ...`), and the verification unit
+(`verification: D[F, x] = u f with u = 1`). The lines carry no timings.
+
+**`ParallelMixedData[f, x, opts]`** runs the surface entry once, with the same
+options, and returns an Association read from the records the run computes. No
+re-implementation is involved, and the analysis memo is bypassed for the call, so
+it costs one `ParallelIntegrateMixed`. Keys:
+
+| Key | Value |
+|---|---|
+| `"Tower"` | `<\|"gens", "derivs" (D of each generator), "q", "m", "y", "back"\|>` |
+| `"Integrand"` | f on the tower, in the generators and `y` |
+| `"SolveTower"` | present when the solve ran on another model (Lemma 3.4 rescaling, a conic parametrised, the cubic model of a quartic) |
+| `"Primes"` | per prime of the denominator: `"p", "Branch", "Eta", "Delta", "Special", "Valuation"` (v_P(f)), `"Residues"`, with `"ResidueKind"` (places, deep, canonical, residue field, branch) and `"Places"` when computed |
+| `"HermiteDenominator"` | the denominator of the rational part from the normal primes |
+| `"Logands"` | `"Special"` (candidate special primes, split over Q̄ when that rung ran), `"Residue"` (`{c, u}` realised from the residues), `"RootSum"`, `"Units"` (unit and S′-unit candidates) |
+| `"Units"` | `"Fundamental"`, `"SUnits"`, `"Complete"`, `"NonTorsionAtInfinity"` (the primes certifying `[oo+ - oo-]` non-torsion) |
+| `"Torsion"` | `"Divisors"` handed to the torsion machinery, `"Orders"` found, `"Realised"`, `"NonTorsion"` certificate |
+| `"Bounds"` | `{generator or special prime, bound, criterion}`: `"K1"`…`"K4"` (proved by Proposition 8.11), `"Guess"`, or `"Option"` for the `"Bounds"` option |
+| `"Unknowns"` | `"Total", "Coefficients", "UnitLogs", "SpecialLogs", "Equations", "Denominator", "Solved"` |
+| `"Rungs"` | the retry ladder: `{rung, status}` pairs |
+| `"Prepasses"`, `"Pieces"` | the pre-passes tried (name, image, variable, answered, attempts); one Association per Kummer piece (its integrand, attempts, method, result) |
+| `"Result"`, `"Verdict"`, `"Certificate"` | the result; `"Elementary"` / `"NotElementary"` / `"Failed"`; `"9.2a"`, `"9.2b"`, `"9.2b'"`, `"9.4"`, `"Trager"` (a certificate of Trager's algorithm on a piece or an image) or None |
+
+The keys after a certificate thrown during the analysis (a non-constant residue,
+a non-torsion divisor) hold what was computed before it: the primes, without
+logands, bounds or ansatz. No value contains a `Private`` symbol or a timing.
+
+```
+In[1]:= d = ParallelMixed`ParallelMixedData[Exp[x^2], x];
+        {d["Tower"]["gens"], d["Bounds"], d["Unknowns"]["Total"], d["Certificate"]}
+Out[1]= {{x, t1}, {{x, 2, "K4"}, {t1, 1, "K2"}, {t1, 0, "K2"}}, 7, "9.2b"}
+```
+
+**Generator names.** `BuildTower` names its generators `ParallelMixed`t1, t2, …`
+(Log, Exp, Tan), `u1, …` (flattened roots and substitution variables), `w1, …`
+(conic parameters), `s1` (the cubic model) and `ParallelMixed`y` (the radical): the
+first names that are not in the integrand and have no value, rules or attributes.
+Towers, traces, `ParallelMixedData` and failure tuples therefore read the same in
+every session (they were `Unique` symbols, `t6`, `t85`, `u87`, numbered by the
+session's history). As kernel-package symbols they print short. A bare `t1` or `y`
+typed after a run, when no `Global`` symbol of that name exists yet, resolves to
+the generator; a value given to it then only moves the tower to the next free name.
+RootSum terms in answers use the formal slot (`RootSum[p(#1) &, f(#1) &]`), not a
+`Unique` bound variable.
 
 ## Integrate`SigmaDecomposition — Cherry 1986 Theorem 4.4
 

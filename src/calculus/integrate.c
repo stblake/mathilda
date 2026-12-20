@@ -1870,6 +1870,43 @@ static void pmt_lazy_load(void) {
         "cannot locate src/internal/mixed/ParallelMixed.m on disk.");
 }
 
+/* Cold-session autoload of the package's public functions.  The package is
+ * loaded lazily (above), so in a fresh session ParallelMixed`BuildTower[...],
+ * ParallelMixed`ParallelIntegrateMixed[...] or ParallelMixed`ParallelMixedData[...]
+ * used to stay unevaluated, with no message, until some Integrate call had
+ * reached the method.  Each public function symbol carries this builtin: before
+ * the load it loads the package and re-evaluates the call (now meeting the
+ * package's DownValues); once loaded it returns NULL at once, so the package's
+ * own rules apply and the cost is one flag test per call.  The KummerRadicals`
+ * functions (shared with Trager) load their own file the same way.  A busy flag
+ * stops a call made while the file is being read from re-entering the load. */
+static MthLazyLoad kummer_load;   /* attempt state; see mathilda_lazy_due */
+static bool kummer_load_succeeded = false;
+static int  pm_autoload_busy = 0;
+
+static void kummer_lazy_load(void) {
+    if (!mathilda_lazy_due(&kummer_load)) return;
+    if (mathilda_lazy_load_module(&kummer_load, "mixed/KummerRadicals.m"))
+        kummer_load_succeeded = true;
+}
+
+static Expr* pm_autoload(Expr* res, void (*loader)(void), const bool* loaded) {
+    if (*loaded || pm_autoload_busy) return NULL;
+    pm_autoload_busy = 1;
+    loader();
+    pm_autoload_busy = 0;
+    if (!*loaded) return NULL;
+    return evaluate(res);   /* borrows res; the package's rules now apply */
+}
+
+static Expr* builtin_pmt_autoload(Expr* res) {
+    return pm_autoload(res, pmt_lazy_load, &pmt_load_succeeded);
+}
+
+static Expr* builtin_kummer_autoload(Expr* res) {
+    return pm_autoload(res, kummer_lazy_load, &kummer_load_succeeded);
+}
+
 /* True iff `r` is a {"not elementary", ...} list -- the ParallelMixedTower
  * package's RIGOROUS non-elementarity certificate (paper Algorithm 4, the three
  * guarded NotElementary exits: a non-constant residue exactly decided in the
@@ -8099,14 +8136,56 @@ void integrate_init(void) {
     /* The ParallelMixedTower method symbol (lazy-loads src/internal/mixed/
      * ParallelMixed.m on first use).  Registered here so the qualified-symbol
      * surface Integrate`ParallelMixedTower[f, x] works from a cold session. */
+    /* the public ParallelMixed` and KummerRadicals` functions evaluate in a
+     * fresh session (autoload stubs; see builtin_pmt_autoload) */
+    {
+        static const char* const pm_public[][2] = {
+            { "ParallelMixed`Tower",
+              "ParallelMixed`Tower[gens, derivs, q, m] is the differential tower F(gens)(y), y^m = q, of the parallel mixed-tower integrator." },
+            { "ParallelMixed`TowerD",
+              "ParallelMixed`TowerD[T, u] is the derivation of the tower T applied to an element u given by its coordinates." },
+            { "ParallelMixed`BuildTower",
+              "ParallelMixed`BuildTower[f, x] constructs the differential tower of f: {T, the integrand on T, the back-substitution, y}." },
+            { "ParallelMixed`ClassifyPrime",
+              "ParallelMixed`ClassifyPrime[T, p] classifies the primes over p: {branch, eta, delta, special} (Definition 4.3)." },
+            { "ParallelMixed`CertifyNonconstant",
+              "ParallelMixed`CertifyNonconstant[tau, gens] decides whether a residue tau is not a constant: True, False or Undecided." },
+            { "ParallelMixed`ParallelIntegrateMixed",
+              "ParallelMixed`ParallelIntegrateMixed[f, x] integrates f by the parallel (Risch-Norman) method over a simple radical in a mixed tower." },
+            { "ParallelMixed`ParallelMixedData",
+              "ParallelMixed`ParallelMixedData[f, x] describes one run of ParallelIntegrateMixed on f as an Association (tower, primes, residues, logands, bounds, ansatz, rungs, verdict, certificate)." },
+        };
+        for (size_t i = 0; i < sizeof pm_public / sizeof pm_public[0]; i++) {
+            symtab_add_builtin(pm_public[i][0], builtin_pmt_autoload);
+            symtab_set_docstring(pm_public[i][0], pm_public[i][1]);
+        }
+        static const char* const km_public[][2] = {
+            { "KummerRadicals`KummerSplit",
+              "KummerRadicals`KummerSplit[f, x] writes f, rational in x and flat radicals, as Kummer pieces {{M, g, single}, ...} with f = Sum g M." },
+            { "KummerRadicals`KummerIntegrate",
+              "KummerRadicals`KummerIntegrate[pieces, f, x, integrators] integrates f piece by piece over its Kummer split." },
+            { "KummerRadicals`KummerRationalize",
+              "KummerRadicals`KummerRationalize[f, x] writes f with a denominator free of radicals." },
+            { "KummerRadicals`PowerFreeRoot",
+              "KummerRadicals`PowerFreeRoot[R, L] is {root, sf, c}: R^(1/L) = c sf^(1/L) with sf L-th-power free." },
+        };
+        for (size_t i = 0; i < sizeof km_public / sizeof km_public[0]; i++) {
+            symtab_add_builtin(km_public[i][0], builtin_kummer_autoload);
+            symtab_set_docstring(km_public[i][0], km_public[i][1]);
+        }
+        mathilda_lazy_context_register("ParallelMixed`", pmt_lazy_load);
+        mathilda_lazy_context_register("KummerRadicals`", kummer_lazy_load);
+    }
     symtab_add_builtin("Integrate`ParallelMixedTower", builtin_integrate_pmt);
     symtab_get_def("Integrate`ParallelMixedTower")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Integrate`ParallelMixedTower",
         "Integrate`ParallelMixedTower[f, x] integrates f with respect to x by the "
         "parallel (Risch-Norman) method over a simple radical in a mixed "
         "transcendental tower (S. Blake, Parallel Integration over Simple Radical "
-        "Extensions II). It returns the antiderivative, or $Failed / a certificate "
-        "list that Integrate's cascade treats as a decline. When the method PROVES "
+        "Extensions II). Called directly it returns the package's raw value: the "
+        "antiderivative, {\"not elementary\", ...} (a certificate) or {\"failed\", "
+        "reason, ...}; Integrate's cascade and Method -> \"ParallelMixedTower\" treat "
+        "either list as a decline. When the method PROVES "
         "the integrand has no elementary antiderivative it issues Integrate::nonelem, "
         "as RischTranscendental does. Called directly (or via Method -> "
         "\"ParallelMixedTower\") it has no internal time budget; the Automatic "
