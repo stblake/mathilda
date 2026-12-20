@@ -266,22 +266,28 @@ static bool probe_leaf_double(const Expr* e, double* out) {
 }
 
 static bool nintegrate_probe_impl(const Expr* f, const Expr* x, const Expr* a,
-                                  const Expr* b, double* re, double* im,
-                                  bool require_clean);
+                                  const Expr* b, Expr* const* mids, size_t nmid,
+                                  double* re, double* im, bool require_clean);
 
 bool integrate_nintegrate_probe(const Expr* f, const Expr* x, const Expr* a,
                                 const Expr* b, double* re, double* im) {
-    return nintegrate_probe_impl(f, x, a, b, re, im, false);
+    return nintegrate_probe_impl(f, x, a, b, NULL, 0, re, im, false);
+}
+
+bool integrate_nintegrate_probe_split(const Expr* f, const Expr* x, const Expr* a,
+                                      const Expr* b, Expr* const* mids, size_t nmid,
+                                      double* re, double* im) {
+    return nintegrate_probe_impl(f, x, a, b, mids, nmid, re, im, false);
 }
 
 bool integrate_nintegrate_probe_clean(const Expr* f, const Expr* x, const Expr* a,
                                       const Expr* b, double* re, double* im) {
-    return nintegrate_probe_impl(f, x, a, b, re, im, true);
+    return nintegrate_probe_impl(f, x, a, b, NULL, 0, re, im, true);
 }
 
 static bool nintegrate_probe_impl(const Expr* f, const Expr* x, const Expr* a,
-                                  const Expr* b, double* re, double* im,
-                                  bool require_clean) {
+                                  const Expr* b, Expr* const* mids, size_t nmid,
+                                  double* re, double* im, bool require_clean) {
     if (!f || !x || !a || !b) return false;
     if (integrate_has_undefined_function(f, x)) return false;
     unsigned long fired = mth_msg_fired_count();
@@ -295,8 +301,15 @@ static bool nintegrate_probe_impl(const Expr* f, const Expr* x, const Expr* a,
     int saved_mute = g_arith_warnings_muted;
     if (require_clean) g_arith_warnings_muted = 0;
     else arith_warnings_mute_push();
-    Expr* spec = expr_new_function(expr_new_symbol(SYM_List),
-        (Expr*[]){ expr_copy((Expr*)x), expr_copy((Expr*)a), expr_copy((Expr*)b) }, 3);
+    /* {x, a, mids..., b} */
+    Expr** sv = malloc((nmid + 3) * sizeof(Expr*));
+    size_t ns = 0;
+    sv[ns++] = expr_copy((Expr*)x);
+    sv[ns++] = expr_copy((Expr*)a);
+    for (size_t i = 0; i < nmid; i++) sv[ns++] = expr_copy(mids[i]);
+    sv[ns++] = expr_copy((Expr*)b);
+    Expr* spec = expr_new_function(expr_new_symbol(SYM_List), sv, ns);
+    free(sv);
     Expr* ni = eval_take(mk_fn2("NIntegrate", expr_copy((Expr*)f), spec));
     /* a quadrature that warned (ncvb, slwcon, eincr: a divergent or
      * unresolved integral) is not evidence of a value */

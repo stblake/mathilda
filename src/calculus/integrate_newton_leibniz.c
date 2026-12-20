@@ -1026,7 +1026,8 @@ void integrate_emit_idiv(Expr* f, Expr* a, Expr* b) {
  * far above the tolerance, while quadrature noise sits far below it, so this
  * catches every value-affecting jump without being fooled by NIntegrate's own
  * inaccuracy.  Returns false (reject) if NIntegrate cannot produce a value. */
-static bool nl_crosscheck_ok(Expr* f, Expr* x, Expr* a, Expr* b, Expr* V) {
+static bool nl_crosscheck_ok(Expr* f, Expr* x, Expr* a, Expr* b, Expr* V,
+                             Expr* const* mids, size_t nmid) {
     double vd;
     if (nl_numeric(V, &vd) != 1) {
         /* A real value telescoped from a complex-written antiderivative carries
@@ -1044,7 +1045,7 @@ static bool nl_crosscheck_ok(Expr* f, Expr* x, Expr* a, Expr* b, Expr* V) {
 
     /* the shared silent probe (integrate_sample.c) */
     double nd, nim;
-    if (!integrate_nintegrate_probe(f, x, a, b, &nd, &nim) || nim != 0.0)
+    if (!integrate_nintegrate_probe_split(f, x, a, b, mids, nmid, &nd, &nim) || nim != 0.0)
         return false;                             /* cannot validate -> reject */
     return fabs(vd - nd) <= 1e-3 * (1.0 + fabs(vd));
 }
@@ -1184,10 +1185,11 @@ static bool nl_complex_valued_inside(Expr* f, Expr* x, Expr* a, Expr* b) {
 
 /* The complex counterpart of nl_crosscheck_ok, for an integrand that is complex
  * on part of (a, b): N[V] against NIntegrate as complex numbers. */
-static bool nl_crosscheck_complex_ok(Expr* f, Expr* x, Expr* a, Expr* b, Expr* V) {
+static bool nl_crosscheck_complex_ok(Expr* f, Expr* x, Expr* a, Expr* b, Expr* V,
+                                     Expr* const* mids, size_t nmid) {
     double vr, vi, nr, ni_;
     if (!nl_complex_double(V, &vr, &vi)) return false;
-    if (!integrate_nintegrate_probe(f, x, a, b, &nr, &ni_)) return false;
+    if (!integrate_nintegrate_probe_split(f, x, a, b, mids, nmid, &nr, &ni_)) return false;
     double mag = sqrt(vr * vr + vi * vi);
     /* the real check's tolerance: a branch jump is O(Pi), quadrature noise far less */
     return hypot(vr - nr, vi - ni_) <= 1e-3 * (1.0 + mag);
@@ -1844,8 +1846,10 @@ static bool nl_has_exp_polylog(const Expr* F, const Expr* x) {
  * Gaussian integer, read off by rounding with a 1e-6 margin -- and refused
  * when it is not one (a term whose jump is not of that form, x Log[g], a
  * radical crossing its cut).  The corrected value then still has to pass the
- * driver's NIntegrate cross-check.  Pinned Trager only: elsewhere the
- * existing decline stands. */
+ * driver's NIntegrate cross-check.  It runs only where the uncorrected value
+ * was refused.  Introduced for a pinned Trager antiderivative (v0.7109), it
+ * now serves every method (R4-B04): the pieces end at the branch points of f
+ * as well, whose own jumps are exact one-sided values (nl_branch_jump). */
 
 /* F at the machine real xv as a complex double. */
 static bool nl_cplx_at(Expr* F, Expr* x, double xv, double* re, double* im) {
@@ -2049,11 +2053,15 @@ static bool nl_scan_jumps(Expr* F, Expr* f, Expr* x, double l, double r,
     return ok;
 }
 
+static Expr* nl_branch_jump(Expr* F, Expr* x, Expr* p);
+
 /* total - (the exact jumps of F inside the pieces between consecutive
- * breakpoints bpv[0..nbp-1], a sorted list of finite reals).  NULL when a jump
- * cannot be valued exactly or none is found (nothing to correct). */
+ * breakpoints bpv[0..nbp-1], a sorted list of finite reals) - (the jumps
+ * F(p+) - F(p-) at the branch points bjp[0..nbj-1] of f that are not
+ * breakpoints of the telescoping, nl_branch_jump).  NULL when a jump cannot
+ * be valued exactly or none is found (nothing to correct). */
 static Expr* nl_jump_corrected(Expr* F, Expr* f, Expr* x, const double* bpv,
-                               size_t nbp, Expr* total) {
+                               size_t nbp, Expr* const* bjp, size_t nbj, Expr* total) {
     Expr* acc = expr_new_integer(0);
     int njumps = 0;
     bool ok = true;
@@ -2091,14 +2099,340 @@ static Expr* nl_jump_corrected(Expr* F, Expr* f, Expr* x, const double* bpv,
     if (Fx) expr_free(Fx);
     mth_msg_fired_restore(fired);
     arith_warnings_mute_pop();
+    /* the jumps at the branch points, exact one-sided values; the scan's
+     * pieces end there, so it never sees them */
+    for (size_t i = 0; i < nbj && ok; i++) {
+        Expr* j = nl_branch_jump(F, x, bjp[i]);
+        if (!j) { ok = false; break; }
+        if (!(j->type == EXPR_INTEGER && j->data.integer == 0)) njumps++;
+        acc = eval_take(mk_fn2("Plus", acc, j));
+        if (!acc) { ok = false; acc = expr_new_integer(0); }
+    }
     if (!ok || njumps == 0) { expr_free(acc); return NULL; }
     return eval_take(mk_fn2("Plus", expr_copy(total), mk_fn2("Times", expr_new_integer(-1), acc)));
 }
 
-/* Method -> "Trager" or "TragerKauers". */
-static bool nl_method_is_trager(const char* method) {
-    return method && (strcmp(method, "Trager") == 0 || strcmp(method, "TragerKauers") == 0);
+/* -------------------------------------------------------------------------
+ * One-sided values of F at a branch point of f (R4-B04).
+ * -------------------------------------------------------------------------
+ * A branch point p of the integrand (a real zero or pole of a radicand) is
+ * where the principal branches of f's radicals change: Sqrt[x] Sqrt[x - 1] is
+ * real on (-3, 0), imaginary on (0, 1) and real again on (1, 3).  The
+ * antiderivative is an antiderivative on each side, but its terms can jump at
+ * p, so the integral is the sum over the pieces of F(p_{i+1}-) - F(p_i+), and
+ * at an interior p the difference F(p+) - F(p-) has to be taken out of
+ * F(b) - F(a).  The Limit engine closes these one-sided limits slowly or not
+ * at all (ArcTan[(1 + Sqrt[2] + x)/(Sqrt[2 + 2 Sqrt[2]] Sqrt[x - 1] Sqrt[x])]
+ * at x -> 1- took 45 s, 1/Sqrt[x - 1] at x -> 1- stays unevaluated), so they
+ * are computed here directly, node by node:
+ *
+ *   - arithmetic (Plus, Times, integer powers) is continuous: the side value
+ *     of the node is the node of the side values, an infinite operand making
+ *     the node infinite (and inf - inf, 0 inf a refusal);
+ *   - a fractional power u^r is continuous unless u tends to a point U of the
+ *     negative real axis, its cut.  There the side value is U^r when u comes
+ *     from Im u >= 0 (the principal branch owns the upper edge) and
+ *     (-U)^r (-1)^(-r) from Im u < 0; the side is read off u at the probe
+ *     point p + s 10^-120, evaluated to 250 digits.  u -> 0 gives 0 (r > 0) or
+ *     an infinity (r < 0);
+ *   - Log, ArcTan, ArcCot, ArcTanh, ArcCoth and the two-argument ArcTan jump
+ *     only across their cuts, by a fixed quantum (2 Pi I, Pi, Pi, I Pi, I Pi,
+ *     2 Pi), and tend to a fixed value at infinity (ArcTan to +-Pi/2, ArcTanh
+ *     to +-I Pi/2, ArcCot and ArcCoth to 0).  The side value is one of these
+ *     finitely many exact candidates, h(U) + k quantum (k = 0, +-1), or the
+ *     values at infinity -- the one that the node, evaluated at the probe
+ *     point, matches to 1e-12.  The candidates are pairwise at least 1 apart,
+ *     and the node's distance from its limit at the probe point is of order
+ *     10^-120/n for a ramification n, so the match is a decision, not a fit;
+ *     no candidate matching is a refusal.
+ *   - any other x-dependent head is a refusal.
+ *
+ * The value of the whole F is then compared once more with F at the probe
+ * point.  NULL (refusal) leaves the driver's own path, or its decline, in
+ * place. */
+
+typedef enum { NL_SV_FAIL, NL_SV_FINITE, NL_SV_INF } NLSVKind;
+typedef struct { NLSVKind k; Expr* v; } NLSV;   /* v owned, FINITE only */
+
+#define NL_SV_DIGITS 250
+
+static NLSV nl_sv_fail(void) { NLSV r = { NL_SV_FAIL, NULL }; return r; }
+static NLSV nl_sv_inf(void)  { NLSV r = { NL_SV_INF, NULL }; return r; }
+static NLSV nl_sv_val(Expr* v) {
+    NLSV r = { NL_SV_FINITE, v };
+    if (!v || nl_contains_singular(v) || contains_head(v, "DirectedInfinity")) {
+        if (v) {
+            bool inf = nl_is_infinite(v) || head_name_is(v, "DirectedInfinity");
+            expr_free(v);
+            r.v = NULL;
+            r.k = inf ? NL_SV_INF : NL_SV_FAIL;
+        } else {
+            r.k = NL_SV_FAIL;
+        }
+    }
+    return r;
 }
+
+/* e (x-free) as a complex double at NL_SV_DIGITS digits. */
+static bool nl_sv_num(Expr* e, double* re, double* im) {
+    Expr* nv = eval_take(mk_fn1("Quiet", mk_fn2("N", expr_copy(e),
+                                                expr_new_integer(NL_SV_DIGITS))));
+    if (!nv) return false;
+    Expr *pr = NULL, *pi = NULL;
+    bool ok;
+    if (is_complex(nv, &pr, &pi)) {
+        ok = nl_real_double(pr, re) && nl_real_double(pi, im);
+    } else {
+        ok = nl_real_double(nv, re);
+        *im = 0.0;
+    }
+    expr_free(nv);
+    return ok && isfinite(*re) && isfinite(*im);
+}
+
+/* node at the probe point q, as a complex double. */
+static bool nl_sv_at(Expr* node, Expr* x, Expr* q, double* re, double* im) {
+    Expr* sub = eval_take(mk_fn1("Quiet", mk_fn2("ReplaceAll", expr_copy(node),
+                                 mk_fn2("Rule", expr_copy(x), expr_copy(q)))));
+    if (!sub) return false;
+    bool ok = !nl_contains_singular(sub) && nl_sv_num(sub, re, im);
+    expr_free(sub);
+    return ok;
+}
+
+/* |c - node(q)| <= 1e-12 (1 + |c|), for the exact candidate c. */
+static bool nl_sv_matches(Expr* c, double nre, double nim) {
+    double cr, ci;
+    if (!nl_sv_num(c, &cr, &ci)) return false;
+    return hypot(cr - nre, ci - nim) <= 1e-12 * (1.0 + hypot(cr, ci));
+}
+
+static bool nl_sv_is_zero(Expr* v) {
+    double re, im;
+    return nl_sv_num(v, &re, &im) && hypot(re, im) <= 1e-200;
+}
+
+/* The exact candidate (of `cands`, consumed) the node matches at q. */
+static NLSV nl_sv_pick(Expr** cands, size_t nc, Expr* node, Expr* x, Expr* q) {
+    double nre, nim;
+    bool have = nl_sv_at(node, x, q, &nre, &nim);
+    Expr* hit = NULL;
+    for (size_t i = 0; i < nc; i++) {
+        if (have && !hit && cands[i] && nl_sv_matches(cands[i], nre, nim)) {
+            hit = cands[i];
+            continue;
+        }
+        if (cands[i]) expr_free(cands[i]);
+    }
+    return hit ? nl_sv_val(hit) : nl_sv_fail();
+}
+
+static NLSV nl_sv(Expr* e, Expr* x, Expr* p, Expr* q, int depth) {
+    if (!contains_symbol(e, x)) return nl_sv_val(expr_copy(e));
+    if (expr_eq(e, x)) return nl_sv_val(expr_copy(p));
+    if (e->type != EXPR_FUNCTION || depth > 60) return nl_sv_fail();
+    size_t n = e->data.function.arg_count;
+    Expr** args = e->data.function.args;
+
+    if (head_name_is(e, "Plus") || head_name_is(e, "Times")) {
+        bool plus = head_name_is(e, "Plus");
+        Expr** v = malloc((n ? n : 1) * sizeof(Expr*));
+        size_t nv = 0, ninf = 0;
+        bool fail = false, zero = false;
+        for (size_t i = 0; i < n && !fail; i++) {
+            NLSV c = nl_sv(args[i], x, p, q, depth + 1);
+            if (c.k == NL_SV_FAIL) fail = true;
+            else if (c.k == NL_SV_INF) ninf++;
+            else {
+                if (!plus && nl_sv_is_zero(c.v)) zero = true;
+                v[nv++] = c.v;
+            }
+        }
+        if (fail || (plus && ninf > 1) || (!plus && ninf > 0 && zero)) {
+            for (size_t i = 0; i < nv; i++) expr_free(v[i]);
+            free(v);
+            return nl_sv_fail();
+        }
+        if (ninf > 0) {
+            for (size_t i = 0; i < nv; i++) expr_free(v[i]);
+            free(v);
+            return nl_sv_inf();
+        }
+        Expr* r = eval_take(expr_new_function(mk_sym(plus ? "Plus" : "Times"), v, nv));
+        free(v);
+        return nl_sv_val(r);
+    }
+
+    if (head_name_is(e, "Power") && n == 2) {
+        Expr* u = args[0];
+        Expr* r = args[1];
+        if (contains_symbol(r, x)) {
+            /* E^u: continuous wherever u is finite */
+            if (u->type != EXPR_SYMBOL || u->data.symbol.name != SYM_E) return nl_sv_fail();
+            NLSV c = nl_sv(r, x, p, q, depth + 1);
+            if (c.k != NL_SV_FINITE) { if (c.v) expr_free(c.v); return nl_sv_fail(); }
+            return nl_sv_val(eval_take(mk_fn2("Power", mk_sym("E"), c.v)));
+        }
+        double rv;
+        if (!nl_real_double(r, &rv) || r->type == EXPR_REAL) return nl_sv_fail();
+        NLSV c = nl_sv(u, x, p, q, depth + 1);
+        if (c.k == NL_SV_FAIL) return c;
+        if (c.k == NL_SV_INF)
+            return rv > 0 ? nl_sv_inf() : nl_sv_val(expr_new_integer(0));
+        if (nl_sv_is_zero(c.v)) {
+            expr_free(c.v);
+            return rv > 0 ? nl_sv_val(expr_new_integer(0)) : nl_sv_inf();
+        }
+        if (r->type == EXPR_INTEGER)
+            return nl_sv_val(eval_take(mk_fn2("Power", c.v, expr_copy(r))));
+        /* a fractional power: the side of the cut u approaches from */
+        double ure, uim;
+        if (!nl_sv_num(c.v, &ure, &uim)) { expr_free(c.v); return nl_sv_fail(); }
+        bool on_cut = ure < 0.0 && fabs(uim) <= 1e-200 * (1.0 + fabs(ure));
+        if (on_cut) {
+            double qre, qim;
+            if (!nl_sv_at(u, x, q, &qre, &qim)) { expr_free(c.v); return nl_sv_fail(); }
+            if (qim < 0.0 && fabs(qim) > 1e-200 * (1.0 + fabs(qre)))
+                /* from below the cut: (-U)^r (-1)^(-r) */
+                return nl_sv_val(eval_take(mk_fn2("Times",
+                    mk_fn2("Power", mk_fn2("Times", expr_new_integer(-1), c.v), expr_copy(r)),
+                    mk_fn2("Power", expr_new_integer(-1),
+                           mk_fn2("Times", expr_new_integer(-1), expr_copy(r))))));
+        }
+        return nl_sv_val(eval_take(mk_fn2("Power", c.v, expr_copy(r))));
+    }
+
+    if (head_name_is(e, "ArcTan") && n == 2) {
+        NLSV cu = nl_sv(args[0], x, p, q, depth + 1);
+        if (cu.k != NL_SV_FINITE) { if (cu.v) expr_free(cu.v); return nl_sv_fail(); }
+        NLSV cv = nl_sv(args[1], x, p, q, depth + 1);
+        if (cv.k != NL_SV_FINITE) { expr_free(cu.v); if (cv.v) expr_free(cv.v); return nl_sv_fail(); }
+        if (nl_sv_is_zero(cu.v) && nl_sv_is_zero(cv.v)) {
+            expr_free(cu.v); expr_free(cv.v);
+            return nl_sv_fail();
+        }
+        Expr* c0 = eval_take(mk_fn2("ArcTan", cu.v, cv.v));
+        if (!c0) return nl_sv_fail();
+        Expr* cands[3];
+        cands[0] = c0;
+        cands[1] = eval_take(mk_fn2("Plus", expr_copy(c0), mk_fn2("Times", expr_new_integer(2), mk_sym("Pi"))));
+        cands[2] = eval_take(mk_fn2("Plus", expr_copy(c0), mk_fn2("Times", expr_new_integer(-2), mk_sym("Pi"))));
+        return nl_sv_pick(cands, 3, e, x, q);
+    }
+
+    if (head_name_is(e, "Surd") && n == 2 && !contains_symbol(args[1], x)) {
+        /* the real n-th root is continuous wherever its radicand is finite */
+        NLSV c = nl_sv(args[0], x, p, q, depth + 1);
+        if (c.k != NL_SV_FINITE) return c;
+        return nl_sv_val(eval_take(mk_fn2("Surd", c.v, expr_copy(args[1]))));
+    }
+
+    if (n == 1) {
+        /* the quantum of the jump across the cut, and the values at infinity */
+        const char* hs[] = { "Log", "ArcTan", "ArcCot", "ArcTanh", "ArcCoth" };
+        int h = -1;
+        for (int i = 0; i < 5; i++) if (head_name_is(e, hs[i])) h = i;
+        if (h < 0) return nl_sv_fail();
+        NLSV c = nl_sv(args[0], x, p, q, depth + 1);
+        if (c.k == NL_SV_FAIL) return c;
+        Expr* cands[3];
+        size_t nc = 0;
+        if (c.k == NL_SV_INF) {
+            switch (h) {
+            case 0: return nl_sv_inf();                       /* Log */
+            case 1:                                           /* ArcTan: +-Pi/2 */
+                cands[nc++] = eval_take(mk_fn2("Times", make_rational(1, 2), mk_sym("Pi")));
+                cands[nc++] = eval_take(mk_fn2("Times", make_rational(-1, 2), mk_sym("Pi")));
+                break;
+            case 3:                                           /* ArcTanh: +-I Pi/2 */
+                cands[nc++] = eval_take(mk_fn3("Times", make_rational(1, 2), mk_sym("I"), mk_sym("Pi")));
+                cands[nc++] = eval_take(mk_fn3("Times", make_rational(-1, 2), mk_sym("I"), mk_sym("Pi")));
+                break;
+            default:                                          /* ArcCot, ArcCoth: 0 */
+                cands[nc++] = expr_new_integer(0);
+                break;
+            }
+            return nl_sv_pick(cands, nc, e, x, q);
+        }
+        Expr* c0 = eval_take(mk_fn1(hs[h], c.v));
+        if (!c0) return nl_sv_fail();
+        if (nl_contains_singular(c0) || contains_head(c0, "DirectedInfinity")) {
+            /* the argument tends to a logarithmic branch point of h */
+            bool inf = !is_indeterminate_sym(c0);
+            expr_free(c0);
+            return inf ? nl_sv_inf() : nl_sv_fail();
+        }
+        Expr* quantum = (h == 0) ? mk_fn3("Times", expr_new_integer(2), mk_sym("I"), mk_sym("Pi"))
+                      : (h <= 2) ? mk_sym("Pi")
+                                 : mk_fn2("Times", mk_sym("I"), mk_sym("Pi"));
+        cands[nc++] = c0;
+        cands[nc++] = eval_take(mk_fn2("Plus", expr_copy(c0), expr_copy(quantum)));
+        cands[nc++] = eval_take(mk_fn2("Plus", expr_copy(c0),
+                                       mk_fn2("Times", expr_new_integer(-1), expr_copy(quantum))));
+        expr_free(quantum);
+        return nl_sv_pick(cands, nc, e, x, q);
+    }
+    return nl_sv_fail();
+}
+
+/* The one-sided value F(p+) (side = +1) or F(p-) (side = -1) at the finite
+ * real point p, exact; NULL when it cannot be decided this way. */
+static Expr* nl_side_value(Expr* F, Expr* x, Expr* p, int side) {
+    /* the probe point p + side 10^-120, as a 300-digit number: substituted,
+     * it evaluates F numerically (an exact rational there would send 240-digit
+     * radicands through the exact radical canonicaliser) */
+    Expr* q = eval_take(mk_fn2("N", mk_fn2("Plus", expr_copy(p),
+                  mk_fn2("Times", expr_new_integer(side),
+                         mk_fn2("Power", expr_new_integer(10), expr_new_integer(-120)))),
+                  expr_new_integer(300)));
+    if (!q) return NULL;
+    arith_warnings_mute_push();
+    unsigned long fired = mth_msg_fired_count();
+    NLSV r = nl_sv(F, x, p, q, 0);
+    Expr* out = NULL;
+    if (r.k == NL_SV_FINITE) {
+        double nre, nim;
+        if (nl_sv_at(F, x, q, &nre, &nim) && nl_sv_matches(r.v, nre, nim)) out = r.v;
+        else expr_free(r.v);
+    }
+    mth_msg_fired_restore(fired);
+    arith_warnings_mute_pop();
+    expr_free(q);
+    return out;
+}
+
+/* F(p+) - F(p-), exact; NULL when either side cannot be decided. */
+static Expr* nl_branch_jump(Expr* F, Expr* x, Expr* p) {
+    Expr* hi = nl_side_value(F, x, p, +1);
+    if (!hi) return NULL;
+    Expr* lo = nl_side_value(F, x, p, -1);
+    if (!lo) { expr_free(hi); return NULL; }
+    return eval_take(mk_fn2("Plus", hi, mk_fn2("Times", expr_new_integer(-1), lo)));
+}
+
+/* The branch points of f strictly inside (a, b) -- the real zeros and poles
+ * of the radicand u of every fractional power u^r in f, nested ones included
+ * -- into s.  s->undecidable when a radicand's zero set cannot be placed. */
+static void nl_collect_branch_points(Expr* e, Expr* x, Expr* a, Expr* b, PoleSet* s, Expr* as) {
+    if (!e || e->type != EXPR_FUNCTION || !contains_symbol(e, x)) return;
+    if (head_name_is(e, "Power") && e->data.function.arg_count == 2 &&
+        contains_symbol(e->data.function.args[0], x) &&
+        !contains_symbol(e->data.function.args[1], x) &&
+        e->data.function.args[1]->type != EXPR_INTEGER) {
+        Expr* tg = eval_take(mk_fn1("Together", expr_copy(e->data.function.args[0])));
+        if (tg) {
+            Expr* num = eval_take(mk_fn1("Numerator", expr_copy(tg)));
+            Expr* den = eval_take(mk_fn1("Denominator", tg));
+            if (num) { nl_add_zero_roots(num, x, a, b, s, as); expr_free(num); }
+            if (den) { nl_add_zero_roots(den, x, a, b, s, as); expr_free(den); }
+        } else {
+            s->undecidable = true;
+        }
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        nl_collect_branch_points(e->data.function.args[i], x, a, b, s, as);
+}
+
 
 Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
                                       const char* method, bool principal_value,
@@ -2144,21 +2478,22 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
      * Cos[x/2] inside a Weierstrass ArcTan[Tan[x/2]]), which are not
      * discontinuities of F -- that is handled by the continuity guard below. */
     PoleSet poles; poleset_init(&poles);
+    /* f on the principal reading of its Surds (below); also the integrand
+     * whose radicands give the branch points.  Owned when != f. */
+    Expr* f_poles = f;
     {
         /* Surd[u, n] vanishes exactly where u^(1/n) does, and Solve places the
          * zeros of the principal radical but not of Surd: the poles are
          * located on the principal reading (fix C17: the branch point x = -1
          * of 1/Surd[x^3 + 1, 3] is a breakpoint, not an undecided pole). */
-        Expr* fp = f;
         if (contains_head(f, "Surd")) {
             Expr* rule = parse_expression(
                 "Surd[Integrate`NLPrivate`u_, Integrate`NLPrivate`n_Integer] :> "
                 "Integrate`NLPrivate`u^(1/Integrate`NLPrivate`n)");
-            fp = rule ? eval_take(mk_fn2("ReplaceAll", expr_copy(f), rule)) : NULL;
-            if (!fp) fp = f;
+            f_poles = rule ? eval_take(mk_fn2("ReplaceAll", expr_copy(f), rule)) : NULL;
+            if (!f_poles) f_poles = f;
         }
-        nl_collect_poles(fp, x, a, b, &poles, assumptions);
-        if (fp != f) expr_free(fp);
+        nl_collect_poles(f_poles, x, a, b, &poles, assumptions);
     }
     bool force_validate = false;
     if (poles.undecidable) {
@@ -2169,7 +2504,9 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
          * detection was incomplete.  Any real interior root, or an unscannable
          * denominator, is left unevaluated. */
         if (nl_denominator_interior_root_scan(f, x, a, b) != 0) {
-            poleset_free(&poles); expr_free(F); return NULL;
+            poleset_free(&poles); expr_free(F);
+            if (f_poles != f) expr_free(f_poles);
+            return NULL;
         }
         poles.undecidable = false;
         force_validate = true;
@@ -2183,6 +2520,7 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
         Expr* pv = nl_principal_value(F, f, x, a, b, &poles, assumptions);
         poleset_free(&poles);
         expr_free(F);
+        if (f_poles != f) expr_free(f_poles);
         if (!pv) integrate_emit_idiv(f, a, b);   /* even-order pole: no PV */
         return pv;
     }
@@ -2214,6 +2552,7 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
         if (divergent) {
             poleset_free(&poles);
             expr_free(F);
+            if (f_poles != f) expr_free(f_poles);
             integrate_emit_idiv(f, a, b);
             return NULL;
         }
@@ -2242,18 +2581,35 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
                 bp_cut[i + 1] = true;
     }
     bp[nbp - 1] = b;                            /* borrowed */
-    /* The breakpoints as machine reals, for the jump correction of a pinned
-     * Trager antiderivative (nl_jump_corrected): finite numeric bounds and
-     * numeric poles only. */
-    double* bpv = NULL;
+    /* The branch points of f inside (a, b) (nl_collect_branch_points), with
+     * finite numeric bounds and numeric breakpoints only.  Found lazily: they
+     * are needed at an interior cut breakpoint (whose one-sided values are
+     * then taken by nl_side_value before the Limit engine) and when the value
+     * has to be cross-checked or corrected. */
+    double av0 = 0.0, bv0 = 0.0;
+    bool numeric_frame = !poles.symbolic && nl_numeric(a, &av0) == 1 &&
+                         nl_numeric(b, &bv0) == 1 && av0 < bv0;
+    PoleSet bps; poleset_init(&bps);
+    bool bps_done = false;
+#define NL_BRANCH_POINTS() do {                                                  \
+        if (!bps_done) {                                                          \
+            bps_done = true;                                                      \
+            if (numeric_frame) {                                                  \
+                nl_collect_branch_points(f_poles, x, a, b, &bps, assumptions);    \
+                if (bps.undecidable || bps.symbolic) poleset_free(&bps);          \
+            }                                                                     \
+        }                                                                         \
+    } while (0)
+    bool* bp_branch = calloc(nbp, sizeof(bool));
     {
-        double av0, bv0;
-        if (nl_method_is_trager(method) && !poles.symbolic &&
-            nl_numeric(a, &av0) == 1 && nl_numeric(b, &bv0) == 1 && av0 < bv0) {
-            bpv = malloc(nbp * sizeof(double));
-            bpv[0] = av0;
-            for (size_t i = 0; i < poles.n; i++) bpv[i + 1] = poles.vals[i];
-            bpv[nbp - 1] = bv0;
+        bool any_cut = false;
+        for (size_t i = 1; i + 1 < nbp; i++) any_cut = any_cut || bp_cut[i];
+        if (any_cut && numeric_frame) {
+            NL_BRANCH_POINTS();
+            for (size_t i = 1; i + 1 < nbp; i++)
+                for (size_t j = 0; j < bps.n; j++)
+                    if (fabs(poles.vals[i - 1] - bps.vals[j]) <= 1e-12 * (1.0 + fabs(bps.vals[j])))
+                        bp_branch[i] = true;
         }
     }
     /* A finite endpoint can itself sit on a cut (ArcTan[-1 + ..., -5 Sin[2x]]
@@ -2267,12 +2623,19 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
     Expr* total = expr_new_integer(0);
     bool failed = false;
     for (size_t i = 0; i + 1 < nbp && !failed; i++) {
-        Expr* lo = bp_cut[i]
-                 ? nl_limit(F, x, bp[i], NL_DIR_ABOVE, assumptions)
-                 : nl_eval_at(F, x, bp[i],     NL_DIR_ABOVE, assumptions);
-        Expr* hi = bp_cut[i + 1]
-                 ? nl_limit(F, x, bp[i + 1], NL_DIR_BELOW, assumptions)
-                 : nl_eval_at(F, x, bp[i + 1], NL_DIR_BELOW, assumptions);
+        /* at a cut breakpoint that is a branch point of f, the one-sided
+         * values node by node (nl_side_value) before the Limit engine, which
+         * can take minutes there (F of Sqrt[x - Sqrt[x^2 - 1]]/x at x -> -1+) */
+        Expr* lo = (bp_cut[i] && bp_branch[i]) ? nl_side_value(F, x, bp[i], +1) : NULL;
+        Expr* hi = (bp_cut[i + 1] && bp_branch[i + 1]) ? nl_side_value(F, x, bp[i + 1], -1) : NULL;
+        if (!lo)
+            lo = bp_cut[i]
+               ? nl_limit(F, x, bp[i], NL_DIR_ABOVE, assumptions)
+               : nl_eval_at(F, x, bp[i],     NL_DIR_ABOVE, assumptions);
+        if (!hi)
+            hi = bp_cut[i + 1]
+               ? nl_limit(F, x, bp[i + 1], NL_DIR_BELOW, assumptions)
+               : nl_eval_at(F, x, bp[i + 1], NL_DIR_BELOW, assumptions);
         /* An endpoint whose one-sided limit did not close falls back to the
          * ordinary evaluation (substitution is the limit off a cut). */
         if (bp_cut[i] && (!lo || !nl_is_finite_closed(lo, x))) {
@@ -2301,7 +2664,43 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
 
     free(bp);
     free(bp_cut);
-    poleset_free(&poles);
+    free(bp_branch);
+
+    /* The points the jump correction and the cross-checks split at: the
+     * interior breakpoints and the branch points of f.  bpv is [a, those, b]
+     * as machine reals; bjp the branch points that are not breakpoints, at
+     * which nl_jump_corrected takes F(p+) - F(p-) out of the telescoped sum
+     * (a breakpoint's own one-sided values are already in it).  Built on
+     * first use (NL_SPLIT), only when a value is cross-checked. */
+    PoleSet split; poleset_init(&split);
+    double* bpv = NULL;
+    size_t nsp = 0;
+    Expr** bjp = NULL;
+    size_t nbj = 0;
+    bool split_done = false;
+#define NL_SPLIT() do {                                                          \
+        if (!split_done && numeric_frame) {                                       \
+            split_done = true;                                                    \
+            NL_BRANCH_POINTS();                                                   \
+            for (size_t i_ = 0; i_ < poles.n; i_++)                               \
+                poleset_insert(&split, expr_copy(poles.pts[i_]), poles.vals[i_]); \
+            bjp = malloc((bps.n ? bps.n : 1) * sizeof(Expr*));                    \
+            for (size_t j_ = 0; j_ < bps.n; j_++) {                               \
+                bool is_bp_ = false;                                              \
+                for (size_t i_ = 0; i_ < poles.n; i_++)                           \
+                    if (fabs(poles.vals[i_] - bps.vals[j_]) <=                    \
+                        1e-12 * (1.0 + fabs(bps.vals[j_])))                       \
+                        is_bp_ = true;                                            \
+                if (!is_bp_) bjp[nbj++] = bps.pts[j_];  /* borrowed from bps */   \
+                poleset_insert(&split, expr_copy(bps.pts[j_]), bps.vals[j_]);     \
+            }                                                                     \
+            nsp = split.n + 2;                                                    \
+            bpv = malloc(nsp * sizeof(double));                                   \
+            bpv[0] = av0;                                                         \
+            for (size_t i_ = 0; i_ < split.n; i_++) bpv[i_ + 1] = split.vals[i_]; \
+            bpv[nsp - 1] = bv0;                                                   \
+        }                                                                         \
+    } while (0)
     poleset_free(&cuts);
 
     /* Capture F's continuity-risk fingerprint before releasing it: a step head,
@@ -2313,9 +2712,11 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
                       || nl_find_radical_hazard(F, x, a, b)
                       || nl_has_exp_polylog(F, x)
                       || nl_has_elliptic_head(F, x);
-    /* F is kept (with bpv) for the jump correction of a pinned Trager
-     * antiderivative; every return below releases both. */
-#define NL_RELEASE_F() do { expr_free(F); free(bpv); } while (0)
+    /* F, the poles and the split points are kept for the jump correction;
+     * every return below releases them. */
+#define NL_RELEASE_F() do { expr_free(F); free(bpv); free(bjp); poleset_free(&bps); \
+                            poleset_free(&split); poleset_free(&poles);             \
+                            if (f_poles != f) expr_free(f_poles); } while (0)
 
     if (failed || !total) { if (total) expr_free(total); NL_RELEASE_F(); return NULL; }
 
@@ -2367,13 +2768,14 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
          * a complex NIntegrate (the branch convention of the antiderivative
          * must match the integrand's on the whole interval). */
         f_complex = nl_complex_valued_inside(f, x, a, b);
+        if (!f_complex) NL_SPLIT();
         if (!f_complex && bpv) {
             /* a pinned Trager antiderivative of a real integrand: a Log term
              * whose argument crosses the negative axis jumps by 2 c Pi I, which
              * is the imaginary part, not a divergence -- the jump-corrected
              * value, when it agrees with NIntegrate */
-            Expr* jc = nl_jump_corrected(F, f, x, bpv, nbp, total);
-            if (jc && nl_crosscheck_ok(f, x, a, b, jc)) {
+            Expr* jc = nl_jump_corrected(F, f, x, bpv, nsp, bjp, nbj, total);
+            if (jc && nl_crosscheck_ok(f, x, a, b, jc, split.pts, split.n)) {
                 expr_free(total);
                 total = jc;              /* on to the real form (4b'') */
                 jc = NULL;
@@ -2387,12 +2789,13 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
             NL_RELEASE_F();
             return NULL;
         }
-        if (f_complex && !nl_crosscheck_complex_ok(f, x, a, b, total)) {
+        if (f_complex) NL_SPLIT();
+        if (f_complex && !nl_crosscheck_complex_ok(f, x, a, b, total, split.pts, split.n)) {
             /* a pinned Trager antiderivative with jumps on the real line: the
              * value with its exact jumps taken out, when that one agrees */
-            Expr* jc = bpv ? nl_jump_corrected(F, f, x, bpv, nbp, total) : NULL;
+            Expr* jc = bpv ? nl_jump_corrected(F, f, x, bpv, nsp, bjp, nbj, total) : NULL;
             expr_free(total);
-            if (!jc || !nl_crosscheck_complex_ok(f, x, a, b, jc)) {
+            if (!jc || !nl_crosscheck_complex_ok(f, x, a, b, jc, split.pts, split.n)) {
                 if (jc) expr_free(jc);
                 NL_RELEASE_F();
                 return NULL;
@@ -2451,11 +2854,12 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
     if ((F_triggers || force_validate) && !f_complex) {
         double av, bv;
         bool bounds_num = nl_numeric(a, &av) && nl_numeric(b, &bv);
-        if (!bounds_num || !nl_crosscheck_ok(f, x, a, b, total)) {
+        NL_SPLIT();
+        if (!bounds_num || !nl_crosscheck_ok(f, x, a, b, total, split.pts, split.n)) {
             /* as in 4b': a pinned Trager antiderivative's exact jumps */
-            Expr* jc = (bounds_num && bpv) ? nl_jump_corrected(F, f, x, bpv, nbp, total) : NULL;
+            Expr* jc = (bounds_num && bpv) ? nl_jump_corrected(F, f, x, bpv, nsp, bjp, nbj, total) : NULL;
             expr_free(total);
-            if (!jc || !nl_crosscheck_ok(f, x, a, b, jc)) {
+            if (!jc || !nl_crosscheck_ok(f, x, a, b, jc, split.pts, split.n)) {
                 if (jc) expr_free(jc);
                 NL_RELEASE_F();
                 return NULL;
@@ -2465,6 +2869,8 @@ Expr* integrate_newton_leibniz_try_pv(Expr* f, Expr* x, Expr* a, Expr* b,
     }
     NL_RELEASE_F();
 #undef NL_RELEASE_F
+#undef NL_SPLIT
+#undef NL_BRANCH_POINTS
     return total;
 }
 

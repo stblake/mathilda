@@ -5337,6 +5337,39 @@ is taken on the radical that equals Surd on that side: `u^(1/n)` or `-(-u)^(1/n)
 value is complex because x^(1/3) is the principal root, complex for x < 0. With `Surd[x, 3]`
 the value is real.
 
+**Across branch points of the integrand (unreleased: R4-B04).** The jump correction above
+now runs for every method, not only a pinned Trager. A branch point of f is a real zero or
+pole of a radicand of f, nested radicands included. There the principal branches of f's
+radicals change: `Sqrt[x] Sqrt[x - 1]` is real on (-3, 0), imaginary on (0, 1) and real on
+(1, 3). The integral is the sum over the pieces between branch points of `F(p_{i+1}-) - F(p_i+)`,
+complex parts included. When the cross-check refuses `F(b) - F(a)`, the driver:
+- ends the jump scan's pieces at the branch points as well;
+- takes `F(p+) - F(p-)` out at each branch point that is not already a breakpoint, from
+  exact one-sided values computed node by node (`nl_side_value`), not by the Limit engine.
+  Arithmetic is continuous. A fractional power `u^r` takes `U^r` when u tends to `U` off the
+  negative axis or from `Im u >= 0`, and `(-U)^r (-1)^(-r)` from `Im u < 0`; the side is read
+  off u at `p +- 10^-120` to 250 digits. `Log`, `ArcTan`, `ArcCot`, `ArcTanh`, `ArcCoth` and
+  `ArcTan[u, v]` take the one of finitely many exact candidates (`h(U)` plus or minus the
+  quantum of the jump across their cut, or their values at infinity) that the node matches
+  to 1e-12 at that point. Any other head, or no matching candidate, is a refusal.
+
+  At an interior cut breakpoint that is also a branch point, the telescoping takes these
+  one-sided values before it calls the Limit engine.
+- splits the NIntegrate cross-check at the poles, the cuts and the branch points. Unsplit,
+  `Sqrt[1 + 1/x]/(x + 2)` on [-1, 1] is resolved only to about 1%, and the 1e-3 check refused
+  a correct value.
+
+An integral whose one-sided values cannot be decided this way stays unevaluated. Examples,
+equal to NIntegrate split at the branch points to 30 digits or better:
+- `Integrate[Sqrt[x] Sqrt[x - 1]/(x^2 + 1), {x, -3, 3}]` = `-1.10646478048673713 + 0.31002528589649336 I`.
+  F jumps at the branch points 0 and 1, and at `Sqrt[2] - 1`, inside (0, 1);
+- `Integrate[Sqrt[1 + 1/x]/(x + 2), {x, -1, 1}]` = `I Pi - I Pi/Sqrt[2] - Sqrt[2] ArcTanh[1/2] + 2 ArcTanh[1/Sqrt[2]]`
+  = `0.98591097482699 + 0.92015118451061 I`;
+- `Integrate[Sqrt[x - Sqrt[x^2 - 1]]/x, {x, -3, -1/2}, Method -> "Trager"]` = `-0.24645048028046 - 1.30452699699831 I`
+  (0.7 s; the one-sided Limit at -1 used to run past 60 s);
+- `Integrate[(x - Sqrt[x^2 - 1])^(1/3)/x, {x, -4, -1/2}, Method -> "Trager"]` = `-1.55270940716682 - 1.36115910452134 I`.
+  The jump of `3 (x - Sqrt[x^2 - 1])^(1/3)` at -1 is algebraic, not `c Pi k`.
+
 **The log part over the field of one residue (unreleased: Trager minimal field).** When
 the residues of the Hermite remainder generate a field larger than the field of one
 residue, the logarithmic part is built one Galois orbit at a time over `K(gamma)`,

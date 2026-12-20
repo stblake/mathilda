@@ -746,6 +746,13 @@ F(3) - F(-2) = -0.1349 + Pi I against the true -0.1349 - Pi I: Newton-Leibniz mu
 x = 0 and x = 1 (total -2 Pi I), where `Limit` from both sides is what it needs and declines.
 `Sqrt[x^3]/(x + 1/2)` on [-3, 2] now says `Integrate::idiv`.
 
+**Status: fixed (unreleased, after v0.7335).** All four remaining cases evaluate and agree with
+NIntegrate, split at the branch points, to 1e-39 or better. The Newton-Leibniz jump
+correction now runs for every method. Its pieces end at the branch points of f. At each
+branch point the jump `F(p+) - F(p-)` comes from exact one-sided values computed node by node
+(`nl_side_value`), and the cross-check is split there. Details are in the changelog of the
+week of 2026-12-14. Tests: `tests/test_integrate_branch_jumps.c`.
+
 ### Outside the claimed class (needed for completeness over Qbar(params)(x))
 
 #### R4-C08

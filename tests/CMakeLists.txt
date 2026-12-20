@@ -7396,6 +7396,12 @@ add_executable(trager_definite_tests test_trager_definite.c $<TARGET_OBJECTS:mat
 target_include_directories(trager_definite_tests PRIVATE ../src)
 add_test(NAME trager_definite_tests COMMAND trager_definite_tests)
 
+# Definite integrals across branch points of the integrand (R4-B04): the jumps
+# of the antiderivative at the branch points, exact one-sided values.
+add_executable(integrate_branch_jumps_tests test_integrate_branch_jumps.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(integrate_branch_jumps_tests PRIVATE ../src)
+add_test(NAME integrate_branch_jumps_tests COMMAND integrate_branch_jumps_tests)
+
 # The trace of the algorithm (Trager`$VerboseLevel): stage headers on stdout,
 # nothing when off, the same answer at every level.
 add_executable(trager_verbose_tests test_trager_verbose.c $<TARGET_OBJECTS:mathilda_common>)

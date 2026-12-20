@@ -88,4 +88,14 @@ bool integrate_nintegrate_probe(const Expr* f, const Expr* x, const Expr* a,
 bool integrate_nintegrate_probe_clean(const Expr* f, const Expr* x, const Expr* a,
                                       const Expr* b, double* re, double* im);
 
+/* As integrate_nintegrate_probe, over {x, a, mids[0], ..., mids[nmid-1], b}:
+ * the quadrature is split at the interior points mids (ascending, strictly
+ * inside (a, b)), the branch points and integrable singularities of f.  An
+ * integrand complex on one side of a branch point and real on the other
+ * (Sqrt[1 + 1/x] on [-1, 1]) is resolved only to about 1% unsplit, which a
+ * 1e-3 cross-check refuses.  nmid = 0 is integrate_nintegrate_probe. */
+bool integrate_nintegrate_probe_split(const Expr* f, const Expr* x, const Expr* a,
+                                      const Expr* b, Expr* const* mids, size_t nmid,
+                                      double* re, double* im);
+
 #endif /* MATHILDA_INTEGRATE_SAMPLE_H */
