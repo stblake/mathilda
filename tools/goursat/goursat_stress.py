@@ -83,7 +83,7 @@ BENCH = os.path.join(A.REPO, "benchmarks", "265-goursat-stress")
 GGDATA = os.path.join(A.REPO, "tests", "data", "generalised_goursat")
 METHODS = ["Automatic", "GeneralisedGoursat"]
 # further Integrate methods that may be requested with --methods (not run by default)
-EXTRA_METHODS = ["Trager", "TragerKauers", "Bronstein"]
+EXTRA_METHODS = ["Trager", "TragerKauers", "Bronstein", "Bertrand", "GeneralisedGunther"]
 CORPORA = ["unit", "examples", "literature", "welz", "stress_2026", "stress_7", "stress_11",
            "pseudoelliptic_sqrt", "pseudoelliptic_cbrt"]
 PYLAB = "goursat.py"
