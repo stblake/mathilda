@@ -393,7 +393,11 @@ static void test_e05(void) {
             " AllTrue[{-9/10, -1/2, 1/2, 3}, With[{v = N[F /. x -> #]}, NumberQ[v] && Im[v] == 0] &]]");
     TR_TRUE("Module[{f = Together[D[-Sqrt[2] Log[(1 + 2 x^2 + x^3 - 2 Sqrt[2] x Sqrt[x^3 + 1])/(1 - 2 x^2 + x^3)], x]], F},"
             " F = Integrate[f, x, Method -> \"Trager\"];"
-            " TrueQ[PossibleZeroQ[D[F, x] - f]] && r4Num[F, f] && MatchQ[F, _. ArcTanh[_]] && LeafCount[F] <= 26]");
+            " TrueQ[PossibleZeroQ[D[F, x] - f]] && r4Num[F, f] && MatchQ[F, _. ArcTanh[_]] && LeafCount[F] <= 40 &&"
+            " AllTrue[{-99/100, -1/2, 1/4, 2, 5}, With[{v = N[F /. x -> #]}, NumberQ[v] && Im[v] == 0] &]]");
+    /* (the bound was 26 for 2 Sqrt[2] ArcTanh[Sqrt[2] x/y], complex on (-1, -0.618):
+     * |t| crosses 1 at the roots of x^3 - 2 x^2 + 1, and since the real form of
+     * SI II ch15 the argument is doubled, Sqrt[2] ArcTanh[2 Sqrt[2] x y/(1 + 2 x^2 + x^3)]) */
     /* over K = Q(2^(1/3)): (y^2 + b y + b^2)^2 reduced is recognised (clPolySqrt) */
     TR_TRUE("Module[{s = Trager`Private`clSquareCandidatesK[Expand[(x^3 + x + 1 + a^2)^2 + a^2 (x^3 + x + 1)],"
             " 2 a (x^3 + x + 1 + a^2), y, x^3 + x + 1, x, {{a, a^3 - 2}}]},"

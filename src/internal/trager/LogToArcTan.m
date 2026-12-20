@@ -1063,7 +1063,15 @@ arcTanhPair[c_, u_, gens_List, x_Symbol] := Module[{at, rel, back, num, den, res
 
 arcTanhOrient::usage = "arcTanhOrient[e, x] replaces every ArcTanh[t] of e by ArcTanh[1/t] (the same derivative: the two differ by a constant on each interval) when |t| > 1 on every interval of the real line where t is real (arcTanhOrientation), so that the presentation is real-valued where the integrand is: ArcTanh[(x^4 + 1)^(1/4)] becomes ArcTanh[(x^4 + 1)^(-1/4)]. An ArcTanh[t] with |t| < 1 on one interval and |t| > 1 on another is left to realArcTanhForm, the last presentation pass (a logarithm written earlier would be split again by the passes after this one).";
 arcTanhOrient[e_, x_Symbol] := e /. ArcTanh[atArg_] /; !FreeQ[atArg, x] :>
-  If[arcTanhOrientation[atArg, x] === "Reciprocal", ArcTanh[Together[1/atArg]], ArcTanh[atArg]];
+  If[arcTanhReciprocalQ[atArg, x], ArcTanh[Together[1/atArg]], ArcTanh[atArg]];
+
+arcTanhReciprocalQ::usage = "arcTanhReciprocalQ[t, x] is True when ArcTanh[1/t] is the spelling to keep before the last pass: arcTanhOrientation[t, x] is \"Reciprocal\", or \"Log\" (no spelling real everywhere, realArcTanhForm decides at the end) and |t| > 1 at most of 13 sample points, the spelling the later passes were written for (canonicalLogands keeps 2 Sqrt[2] ArcTanh[Sqrt[2] x/Sqrt[1 + x^3]] for Schultz's E05, and falls back to a logarithm from the other).";
+arcTanhReciprocalQ[t_, x_Symbol] := Switch[arcTanhOrientation[t, x],
+  "Reciprocal", True,
+  "Log", With[{vals = Select[Quiet[N[t /. x -> N[#]]] & /@ ({-7, -3, -2, -1, -1/2, -1/5, 1/7, 1/3, 1/2, 1, 2, 3, 7} + 1/193),
+                      NumberQ[#] && Abs[Im[#]] < 10^-12 &]},
+    Length[vals] > 0 && 2 Count[vals, v_ /; Abs[Re[v]] > 1] > Length[vals]],
+  _, False];
 
 realArcTanhForm::usage = "realArcTanhForm[f, F, x] is the antiderivative F with every ArcTanh[t] oriented on the intervals where both t and f are real (arcTanhOrientation[t, x, f]): ArcTanh[1/t] when |t| > 1 on all of them; when no orientation makes it real on all of them (\"Log\": |t| < 1 on one, |t| > 1 on another), ArcTanh[2 t/(1 + t^2)]/2 (arcTanhRealForm), real wherever t is, with the same derivative; kept when it verifies (antiderivativeQ), else F. Nothing while $realArcTanhHold is True (an integration in a substituted variable). The last pass of presentable: 1/(x Sqrt[x^5 + 1]) gives -ArcTanh[2 Sqrt[1 + x^5]/(2 + x^5)]/5, where -2/5 ArcTanh[1/Sqrt[1 + x^5]] was complex on (-1, 0).";
 (* $realArcTanhHold: True inside an integration in a substituted variable    *)
@@ -1714,9 +1722,7 @@ clArcTanhTerm[c_, a0_, a1_, s_Symbol, td_List, back_List, x_Symbol] := Module[{g
   n = cf[Expand[Together[a1/g]]]; d = cf[Expand[Together[a0/g]]];
   y = s /. Thread[td[[3]] -> Table[td[[1, i]]^(1/td[[2, i]]), {i, Length[td[[3]]]}]];
   t = (n y/d) /. back;
-  Switch[arcTanhOrientation[t, x],
-    "Reciprocal", c ArcTanh[(d/(n y)) /. back],
-    _, c ArcTanh[t]]];
+  If[arcTanhReciprocalQ[t, x], c ArcTanh[(d/(n y)) /. back], c ArcTanh[t]]];
 
 clSquareRoot::usage = "clSquareRoot[Q, td, opaque] is {s, B} when the element Q involves exactly one tower symbol s, of index 2 with s^2 = B (B free of the tower symbols), and no constant atom without a relation (opaque); None otherwise.";
 clSquareRoot[Q_, td_List, opaque_List] := Module[{syms = td[[3]], s, k, B},
