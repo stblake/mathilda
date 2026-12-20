@@ -95,6 +95,9 @@ tragerOption["FactoredLogandsDigits"] = 6;
 tragerFactoredMode::usage = "tragerFactoredMode (default False) is True during the second integration of TragerIntegrate that asks the orbit construction for factored logands (tragerOrbitLogTerms calls factoredOrbitGroup) and the presentation to keep them apart (FactoredLogands.m).";
 tragerFactoredMode = False;
 
+tragerFactorableSeen::usage = "tragerFactorableSeen is set to True (in the Block of TragerIntegrate, default False) by tragerOrbitLogTerms when an orbit class of the integration could be factored (a residue factor of degree >= 2 over Q and a frame root of G, factoredFrameRoot): factoredAlternative integrates a second time only then.";
+tragerFactorableSeen = False;
+
 integralRootScale::usage = "integralRootScale[q, Z] is the least positive integer L such that L gamma is an algebraic integer for the roots gamma of the monic polynomial q(Z) over Q: L^i c_(d-i) integral for every coefficient c_(d-i) of Z^(d-i).";
 integralRootScale[q_, Z_Symbol] := Module[{cs = CoefficientList[q, Z], d, pr, L = 1, e},
   d = Length[cs] - 1;
@@ -256,12 +259,21 @@ answerDigitsLost[f_, F_, x_Symbol] := Module[{lost = 0, e30, em, fv},
     (* a value machine arithmetic cannot form (1/0 from a constant that
        cancels to zero) is every digit lost *)
     If[!NumericQ[em], lost = Max[lost, 16]; Continue[]];
-    With[{err = Abs[em - e30]},
+    (* the real parts: where f is real an imaginary part of F is a constant
+       of integration, and an ArcTanh of a real argument beyond 1 takes its
+       +-I Pi/2 from the sign of a zero that machine and 30-digit evaluation
+       need not share *)
+    With[{err = Abs[Re[em] - Re[e30]]},
       If[err > 0, lost = Max[lost, N[Log10[err/(2.2 10^-16 Max[1, Abs[e30]])]]]]],
     {p0, answerSamplePoints[f, x]}];
   lost];
 
-factoredAlternative::usage = "factoredAlternative[f, x, method, r] is the answer r of TragerIntegrate; when r came from the orbit construction and loses more than tragerOption[\"FactoredLogandsDigits\"] digits in machine arithmetic (answerDigitsLost), r with its constants spelled stably (stableConstants) when that suffices, else the answer of a second integration with factored orbit logands (tragerFactoredMode) when r came from the orbit construction, loses more than tragerOption[\"FactoredLogandsDigits\"] digits in machine arithmetic (answerDigitsLost) and the second answer does not, verifies, and jumps on the real line no more than r (Trager`RealJumps). Off with tragerOption[\"FactoredLogands\"] -> False.";
+answerRealPoints::usage = "answerRealPoints[f, F, x] is the number of sample points of answerDigitsLost where f is real and F is real and defined (its 30-digit value has an imaginary part below 10^-20 of its size): factoredAlternative never takes an answer real at fewer of them.";
+answerRealPoints[f_, F_, x_Symbol] := Count[answerSamplePoints[f, x], p0_ /; With[{fv = Quiet[N[f /. x -> p0, 20]]},
+    NumericQ[fv] && Abs[Im[fv]] <= 10^-15 Abs[fv] &&
+    With[{e30 = Quiet[N[F /. x -> p0, 30]]}, NumericQ[e30] && Abs[Im[e30]] < 10^-20 Max[1, Abs[e30]]]]];
+
+factoredAlternative::usage = "factoredAlternative[f, x, method, r] is the answer r of TragerIntegrate; when r came from the orbit construction and loses more than tragerOption[\"FactoredLogandsDigits\"] digits in machine arithmetic (answerDigitsLost), r with its constants spelled stably (stableConstants) when that suffices, else (when an orbit class could be factored, tragerFactorableSeen) the answer of a second integration with factored orbit logands (tragerFactoredMode) when it loses at most that many digits, verifies, is real at as many sample points (answerRealPoints), jumps on the real line and at the ends of the real domain no more than r (Trager`RealJumps, RootSumPresent`EndpointJumps) and has its steps certified (StepCertificate). Off with tragerOption[\"FactoredLogands\"] -> False.";
 factoredAlternative[f_, x_Symbol, method_String, r_] := Module[{lost, r2, lost2, ok},
   If[!TrueQ[tragerOption["FactoredLogands"]] || TrueQ[tragerFactoredMode] || tragerFailQ[r] || ListQ[r] ||
      !FreeQ[r, Integrate | $Failed | $Aborted | RootSum] || !MemberQ[logRoutes[], "Orbit"], Return[r, Module]];
@@ -271,14 +283,20 @@ factoredAlternative[f_, x_Symbol, method_String, r_] := Module[{lost, r2, lost2,
   (* the constants alone first (stableConstants): no second integration when
      they were the only cause *)
   With[{rs = stableConstants[r, x]},
-    If[rs =!= r && answerDigitsLost[f, rs, x] <= tragerOption["FactoredLogandsDigits"] && TrueQ[antiderivativeQ[f, rs, x]],
+    If[rs =!= r && answerDigitsLost[f, rs, x] <= tragerOption["FactoredLogandsDigits"] && TrueQ[antiderivativeQ[f, rs, x]] &&
+       answerRealPoints[f, rs, x] >= answerRealPoints[f, r, x],
       tragerNoteRoute["StableConstants"]; Return[rs, Module]]];
+  (* no orbit class that factoredOrbitGroup could change: no second integration *)
+  If[!TrueQ[tragerFactorableSeen], Return[r, Module]];
   r2 = Block[{tragerFactoredMode = True}, catchTrager[tragerIntegrateBody[f, x, method]]];
   If[tragerFailQ[r2] || ListQ[r2] || !FreeQ[r2, Integrate | $Failed | $Aborted], Return[r, Module]];
   r2 = stableConstants[r2, x];
   lost2 = answerDigitsLost[f, r2, x];
   ok = lost2 <= tragerOption["FactoredLogandsDigits"] && TrueQ[antiderivativeQ[f, r2, x]] &&
-    Length[Trager`RealJumps[f, r2, x]] <= Length[Trager`RealJumps[f, r, x]];
+    answerRealPoints[f, r2, x] >= answerRealPoints[f, r, x] &&
+    Length[Trager`RealJumps[f, r2, x]] <= Length[Trager`RealJumps[f, r, x]] &&
+    Length[RootSumPresent`EndpointJumps[f, r2, x]] <= Length[RootSumPresent`EndpointJumps[f, r, x]] &&
+    (FreeQ[r2, UnitStep] || TrueQ[RootSumPresent`StepCertificate[r2, x]]);
   tragerVerbose[1, "factored orbit logands (FactoredLogands.m)", "digits lost, single logand" -> lost,
     "digits lost, factored" -> lost2, "taken" -> ok];
   If[ok, tragerNoteRoute["FactoredLogands"]; r2, r]];

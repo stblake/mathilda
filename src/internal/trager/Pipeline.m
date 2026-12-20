@@ -1800,7 +1800,7 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] := tragerDescent @ Modu
       Return[With[{r1 = TragerIntegrate[pc["f"], x, method]}, If[ListQ[r1], r1, r1 /. pc["back"]]], Module]]];
   (* constant field Q(i) for Gaussian-rational constants (keeps an outer
      setting: Bronstein calls in with the flag already on) *)
-  r = Block[{tragerConstantI = TrueQ[tragerConstantI] || !FreeQ[f, _Complex],
+  r = Block[{tragerConstantI = TrueQ[tragerConstantI] || !FreeQ[f, _Complex], tragerFactorableSeen = False,
              tragerGeneralConstants = TrueQ[tragerGeneralConstants] || AssociationQ[pc],
              tragerAlgConstants = If[tragerAlgConstants =!= {}, tragerAlgConstants,
                If[AssociationQ[pc], pc["gens"], tragerConstantsOf[f]]],
