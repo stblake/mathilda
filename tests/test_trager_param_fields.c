@@ -185,6 +185,33 @@ static void test_generic_conditions(void) {
     TR_TRUE("Sort[condGcdFreeBase[{(x - a)^2 (x - b), x (x - a), x^2 - b^2}, x]] === Sort[{x, a - x, b + x, b - x}]");
     /* the multiplicities stay apart (squarefree decomposition, not part) */
     TR_TRUE("Sort[condGcdFreeBase[{x^2 (x - 1)^3 (x - 2), (x - 1) (x - 3)}, x]] === Sort[{x, -1 + x, -2 + x, -3 + x}]");
+    /* radicals of the parameters (chapter 15 defect 5).  The even quartic's
+     * presented answer holds Sqrt[a] and two radicals nested over it,
+     * Sqrt[1/(2 a^(3/2) - a)] and Sqrt[-1/(a + 2 a^(3/2))]: out of Theorem C's
+     * scope, GenericConditions was None and GenerateConditions -> True returned
+     * the bare answer.  With a = kappa^2 the two are flat over Q(kappa) and
+     * independent (exponents 1 on 2 kappa - 1 and on 2 kappa + 1), so the proof
+     * of SI II ch14:thm:locus applies to them: the locus is that of the
+     * RootSum form, a = 0 and a = 1/4 (the quartic Z^4 + Z^2 + a degenerates) */
+    TR_TRUE("Module[{f = 1/((x^2 + x + a) Sqrt[x])}, Sort[GenericConditions[f, Integrate[f, x, Method -> \"Trager\"], x]] === Sort[{a, -1 + 4 a}]]");
+    TR_TRUE("MatchQ[Integrate[1/((x^2 + x + a) Sqrt[x]), x, Method -> \"Trager\", GenerateConditions -> True],"
+            " ConditionalExpression[_, a != 0 && -1 + 4 a != 0]]");
+    TR_TRUE("condIndependentQ[{{1/(2 k^3 - k^2), 2}, {-1/(k^2 + 2 k^3), 2}}, {k}]");
+    /* dependent: Sqrt[c] beside Sqrt[1/c], and Sqrt[a^2] */
+    TR_TRUE("!condIndependentQ[{{1 + a, 2}, {1/(1 + a), 2}}, {a}] && !condIndependentQ[{{a^2, 2}}, {a}]");
+    TR_TRUE("GenericConditions[1/x, Sqrt[1 + a] Sqrt[1/(1 + a)] Log[x], x] === None");
+    /* two radicals of the parameter, now in scope: Sqrt[a] and Sqrt[16 - 4 a] */
+    TR_TRUE("MatchQ[Integrate[1/(x^2 + Sqrt[a] x + 1), x, GenerateConditions -> True],"
+            " ConditionalExpression[_, c_ /; !FreeQ[c, -4 + a != 0] && !FreeQ[c, a != 0]]]");
+    /* a constant atom holding a radical of a parameter is read by its norm:
+     * Log[x]/(Sqrt[a] - 1) has a pole at a = 1, which the content over the
+     * radical's name (1) missed */
+    TR_TRUE("MemberQ[GenericConditions[1/x, Log[x]/(Sqrt[a] - 1), x], -1 + a]");
+    TR_TRUE("MemberQ[GenericConditions[1/x, Log[x]/(Sqrt[1 + a] - 1), x], a]");
+    /* outside the scope the request is not silently dropped: the answer comes
+     * with Integrate::gencond */
+    TR_TRUE("Check[Integrate[Sqrt[x + Sqrt[x^2 + a]], x, GenerateConditions -> True], \"msg\", Integrate::gencond] === \"msg\"");
+    TR_TRUE("Check[Integrate[1/Sqrt[x^2 + a], x, GenerateConditions -> True], \"msg\"] =!= \"msg\"");
 }
 
 #define TF_TIMED(fn) do { clock_t c0 = clock(); fn(); \

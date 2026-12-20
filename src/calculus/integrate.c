@@ -6557,9 +6557,13 @@ static Expr* integrate_strip_generate_conditions(Expr* res, bool* had_option) {
      * (src/internal/trager/Conditions.m) names the exceptional locus, the
      * polynomials c_i in the parameters off whose zeros it holds (Theorem C of
      * docs/notes/TRAGER_PARAMETERS.md); the answer becomes
-     * ConditionalExpression[F, c_1 != 0 && ...].  Outside the theorem's scope
-     * (None) or without parameters ({}) the answer is returned as it is: the
-     * generic convention. */
+     * ConditionalExpression[F, c_1 != 0 && ...].  Without parameters ({}) the
+     * answer is returned as it is.  Outside the theorem's scope (None: a
+     * nested radical of x, dependent radicals of the parameters, an atom the
+     * locus does not read) the condition request cannot be honoured, and the
+     * generic answer is returned with Integrate::gencond saying so -- never
+     * silently, as if it held without conditions (a definite integral's
+     * undecided condition is likewise stated, never dropped). */
     bool want = v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_True;
     if (want && res->data.function.args[1]->type == EXPR_SYMBOL &&
         !head_is(r, SYM_ConditionalExpression)) {
@@ -6578,6 +6582,11 @@ static Expr* integrate_strip_generate_conditions(Expr* res, bool* had_option) {
             free(ne);
             r = eval_and_free(expr_new_function(expr_new_symbol(SYM_ConditionalExpression),
                 (Expr*[]){ r, cond }, 2));
+        } else if (!cs || !head_is(cs, SYM_List)) {
+            mth_message("Integrate", "gencond",
+                "Conditions on the parameters could not be generated for this antiderivative "
+                "(outside the scope of the exceptional-locus computation: nested radicals, or "
+                "dependent radicals of the parameters); it holds at generic parameter values.");
         }
         if (cs) expr_free(cs);
     }

@@ -5418,9 +5418,16 @@ sections 9 to 15).
     denominators (and the radical-free denominator of f), so a radicand that is not
     squarefree (`((x - a)^2 (x - b))^(1/3)`) and radicands that share a numerator
     (`Sqrt[x/(x - a)] + Sqrt[x/(x - b)]`) both record `a - b != 0`.
-  - Answers outside the theorem are returned unconditioned: nested radicals, or two or
-    more radicals of parameters. A numeric radical (`Sqrt[3]`) is not one: it has no
-    special locus, so `1/((x^3 + a) (x^3 + 1)^(1/3))` is conditioned on `a != 0 && -1 + a != 0`.
+  - Radicals of parameters: a parameter's own radicals are read through `p = kappa^n`
+    (`Sqrt[a]`, and radicals nested over it, become flat over Q(kappa)), and several
+    remaining radicals are accepted when multiplicatively independent; an atom holding one
+    is conditioned by its norm. `Integrate[1/((x^2 + x + a) Sqrt[x]), x, Method -> "Trager",
+    GenerateConditions -> True]` is conditioned on `a != 0 && -1 + 4 a != 0`.
+    A numeric radical (`Sqrt[3]`) is not one: it has no special locus, so
+    `1/((x^3 + a) (x^3 + 1)^(1/3))` is conditioned on `a != 0 && -1 + a != 0`.
+  - Outside the scope (a nested radical of x, dependent radicals of the parameters such as
+    `Sqrt[c]` beside `Sqrt[1/c]`) the generic answer is returned with `Integrate::gencond`:
+    the condition request is never dropped silently.
   - `Integrate[1/(a + x^3)^(1/3), x, GenerateConditions -> True]` is
     `ConditionalExpression[..., a != 0]`.
   - Certificates stay generic. A non-elementary family can be elementary at special

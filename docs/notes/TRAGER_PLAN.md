@@ -731,6 +731,16 @@ Q(i) in the equation); the cost cliffs A02 (rational integrator: nfrat.c inversi
 C07, D04; the presentation items E03, E06 (beyond constant denominators), E07, B03, B05 (E02, E05
 and E08 closed by M1); the definite-integral declines of B04.
 
+**Update (unreleased, after v0.7329: units and conditions).** B03 is closed (TRAGER_ADVERSARIAL_R4.md,
+test group b03): the constants of the locally constant units that the perfect-power, Kummer,
+radical-basis and component routes take out are chosen to match the principal branch on each real
+interval (`unitConstants`, `unitContinuity`), so `Sqrt[x - 2 Sqrt[x - 1]]` is
+`(s - 1)(2 s + 1) Sqrt[x - 2 s]/3` and `Sqrt[(1 - x)/(1 + x)] + 1/Sqrt[(1 + x)/(1 - x)]` no longer
+jumps by 2 Pi at x = 1. `GenerateConditions -> True` no longer returns a bare answer when the
+exceptional locus is out of reach: radicals of the parameters are read over Q(kappa) (p = kappa^n)
+and, when several remain, accepted when multiplicatively independent (TRAGER_PARAMETERS.md, 13.5);
+what stays outside comes with `Integrate::gencond`.
+
 **Update (2026-12-11, completeness round on v0.7060; unreleased).** The final state of
 the sites: `TragerGeneral:constantFieldAnswer` is retired (dead -> internal);
 `TorsionGeneral:no-good-primes` is closed for radicals with mixed multiplicities whose

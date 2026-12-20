@@ -481,6 +481,52 @@ static void test_merge(void) {
             " TrueQ[PossibleZeroQ[D[F, x] - f]]]");
 }
 
+/* R4-B03: a locally constant unit in the answer (Sqrt[(u - 1)^2] = eps (u - 1),
+ * a Kummer piece's M = kappa P, a perfect-power radicand's ((x + 1)^3)^(1/3) =
+ * u (x + 1)) is integrated as a constant, so the answer's constant of
+ * integration was the same on every interval where the unit keeps its value,
+ * and the answer jumped where the unit changes value although the integrand is
+ * real and integrable there.  The constants are now chosen to match the
+ * principal branch on each real interval (unitConstants / unitContinuity).
+ * r4Jump measures the jump at a point at 30 digits. */
+static void test_b03(void) {
+    char* r = tr_eval(
+        "r4Jump[F_, x0_] := Abs[N[(F /. x -> x0 + 10^-24) - (F /. x -> x0 - 10^-24), 30]]; "
+        "r4RealAt[F_, x0_] := With[{v = N[F /. x -> x0, 30]}, NumberQ[v] && Abs[Im[v]] < 10^-20]; True");
+    free(r);
+    /* the nested radical: Sqrt[x - 2 s] = |s - 1| with s = Sqrt[x - 1]; the
+     * algebraic part vanishes where the unit changes sign (x = 2) */
+    TR_TRUE("Module[{f = Sqrt[x - 2 Sqrt[x - 1]], F}, F = Integrate[f, x, Method -> \"Trager\"];"
+            " r4Anti[f] && r4Jump[F, 2] < 10^-10 && LeafCount[F] <= 40 && (F /. x -> 2) === 0 &&"
+            " PossibleZeroQ[F - (Sqrt[x - 1] - 1) (2 Sqrt[x - 1] + 1) Sqrt[x - 2 Sqrt[x - 1]]/3]]");
+    TR_TRUE("Module[{f = Sqrt[x - 2 Sqrt[x - 1]], F}, F = Integrate[f, x];"
+            " r4Jump[F, 2] < 10^-10 && TrueQ[PossibleZeroQ[D[F, x] - f]]]");
+    /* a Kummer compositum: the integrand is 2 Sqrt[(1 - x)/(1 + x)] on (-1, 1)
+     * and 0 outside; the answer jumped by 2 Pi at x = 1 (and at x = -1, an
+     * integrable singularity) */
+    TR_TRUE("Module[{f = Sqrt[(1 - x)/(1 + x)] + 1/Sqrt[(1 + x)/(1 - x)], F}, F = Integrate[f, x, Method -> \"Trager\"];"
+            " r4Anti[f] && r4Jump[F, 1] < 10^-10 && r4Jump[F, -1] < 10^-10 && r4RealAt[F, 3] && r4RealAt[F, -3] &&"
+            " Abs[N[(F /. x -> 3) - (F /. x -> 0) - (Pi - 2), 30]] < 10^-20]");
+    /* exact components whose generator has a perfect-square factor */
+    TR_TRUE("Module[{f = Sqrt[x^2 (x + 2)], F}, F = Integrate[f, x, Method -> \"Trager\"];"
+            " r4Anti[f] && r4Jump[F, 0] < 10^-10 && r4RealAt[F, -1] && r4RealAt[F, 1]]");
+    TR_TRUE("Module[{f = Sqrt[(x - 1)^2 (x^2 + 1)], F}, F = Integrate[f, x, Method -> \"Trager\"];"
+            " r4Anti[f] && r4Jump[F, 1] < 10^-10 && r4RealAt[F, 1/2] && r4RealAt[F, 3/2]]");
+    TR_TRUE("Module[{f = Sqrt[x - 2 Sqrt[x - 1]]/x, F}, F = Integrate[f, x, Method -> \"Trager\"];"
+            " r4Anti[f] && r4Jump[F, 2] < 10^-10 && r4RealAt[F, 3/2] && r4RealAt[F, 3]]");
+    /* the perfect-power route: the unit ((x + 1)^3)^(1/3)/(x + 1) is 1 on the
+     * real domain x > -1 but not on x < -1, where the integrand is complex, so
+     * it stays; the form in u is tidied (129 -> 97 leaves) and the answer
+     * still holds on x < -1 (the definite integral there is complex) */
+    TR_TRUE("Module[{f = 1/(x ((x + 1)^3)^(1/3) + 1), F}, F = Integrate[f, x, Method -> \"Trager\"];"
+            " r4Anti[f] && LeafCount[F] < 110 &&"
+            " Abs[N[(F /. x -> -2) - (F /. x -> -3), 20] - N[NIntegrate[f, {x, -3, -2}], 20]] < 10^-6]");
+    /* a unit that changes value only where the integrand is not real gives
+     * no equation: Sqrt[x (x + 1)^2]/(x + 3) is real on x > 0 only */
+    TR_TRUE("Trager`Private`unitConstants[Sqrt[x (x + 1)^2], 2 x Sqrt[x (x + 1)^2]/(3 (x + 1)) ,"
+            " {Sqrt[x (x + 1)^2]/((x + 1) Sqrt[x])}, x] === None");
+}
+
 #define R4_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -512,6 +558,7 @@ int main(int argc, char** argv) {
     R4_GROUP("b05", test_b05);
     R4_GROUP("e03", test_e03);
     R4_GROUP("merge", test_merge);
+    R4_GROUP("b03", test_b03);
     printf("trager_adversarial_r4 (%s): %d assertions passed\n", g, tr_assertions);
     return 0;
 }

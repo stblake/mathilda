@@ -423,6 +423,39 @@ The definite integrals are correct.
 **Status: open (w7).** Presentation; not reached in this round (the round went to soundness and
 completeness). Recorded in TRAGER_PLAN.md, "Completeness audit (current)", R4 update.
 
+**Status: fixed (unreleased, after v0.7329; test group b03).** The cause is the one SI II names in
+section 13.4 (Proposition `ch13:prop:units`): a product of principal radicals equals the radical of
+the product only up to a locally constant unit eps, eps^q = c. Every route that takes such a unit
+out integrates with eps as a constant, so the answer has ONE constant of integration for all the
+intervals of the real line on which eps keeps its value, and it jumps where eps changes value. The
+routes: a component whose generator has a perfect-power factor (`rho`, Reduce.m), the Kummer pieces
+(M = kappa P), `perfectPowerRadicals` and `radicalBasisReduce`. The repair (`unitConstants`,
+`unitContinuity`, Pipeline.m) chooses the constants per unit to match the principal branch on each
+real interval: F + Sum c_k eps_k, with J(x0) + Sum c_k (eps_k(x0+) - eps_k(x0-)) = 0 at every real
+zero or pole x0 of the radicands where a unit changes value and the integrand is real and finite on
+both sides. J is the jump of F (one-sided limits, exact, checked numerically); the units' values
+are exact, read at a rational point of each interval. The answer is verified again, and must stay
+real wherever F was.
+
+| reproducer | before | after |
+|---|---|---|
+| `Sqrt[x - 2 Sqrt[x - 1]]` | 44 leaves, jump -2/3 at x = 2 (0/0 there) | `(s - 1)(2 s + 1) Sqrt[x - 2 s]/3`, s = Sqrt[x - 1]: 39 leaves, continuous, 0 at x = 2 |
+| `Sqrt[(1 - x)/(1 + x)] + 1/Sqrt[(1 + x)/(1 - x)]` | 80 leaves, jumps 2 Pi at x = 1 and Pi at x = -1 | 146 leaves, continuous on the whole line (Pi on x > 1; x = -1 is an integrable singularity) |
+| `1/(x ((x + 1)^3)^(1/3) + 1)` | 129 leaves | 97 leaves (the form in u tidied: positive content out of the radicals of u, logands factored) |
+| `Sqrt[x^2 (x + 2)]`, `Sqrt[(x - 1)^2 (x^2 + 1)]`, `Sqrt[x - 2 Sqrt[x - 1]]/x` | jumps at 0, 1, 2 | continuous and real (c times the unit added) |
+
+The cube-root unit cannot be dropped. It is 1 on the real domain x > -1, but `Exp[-2 Pi I/3]` on
+x < -1, where the integrand is complex. An answer with u = 1 would be wrong there, and so would the
+definite integral over [-3, -2], which Newton-Leibniz reads off the antiderivative.
+
+Still open:
+- `Sqrt[(x - 1)^2 (x^2 + 1)]/(x^2 + 2)`: the presented answer is complex on x > 1 (an `ArcTanh`
+  argument beyond 1 adds `I Pi` on that side). No unit constant makes it real on both sides, and the
+  repair refuses to move a real answer off the real line.
+- A unit taking one value on two intervals separated by a jump it cannot absorb (the linear system
+  has no solution) is left as it is. Explicit steps would be the remaining repair, but
+  `StepCertificate` cannot certify a step at a branch point of a radical yet.
+
 ### Junk in the answer
 
 #### R4-E04. `TragerKauers` emits `ArcTanh[ComplexInfinity]`

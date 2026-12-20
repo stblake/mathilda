@@ -1914,6 +1914,117 @@ kummerOwnLogandCombination[f_, Fx_, x_Symbol, cands_List, pt_List] :=
           "coefficients" -> cs, "leaves" -> {LeafCount[Fx], LeafCount[G]}];
         G, None]];
 
+(* -------------------------------------------------------------------------- *)
+(* The constant of a locally constant unit (R4-B03; SI II section 13.4,        *)
+(* Proposition ch13:prop:units).                                              *)
+(*                                                                            *)
+(* A product of principal radicals is the radical of the product only up to a *)
+(* locally constant unit: Sqrt[(u - 1)^2] = eps (u - 1), Sqrt[(1 - x)/(1 + x)] *)
+(* = eps Sqrt[1 - x^2]/(1 + x), ((x + 1)^3)^(1/3) = eps (x + 1), eps^q = c.   *)
+(* The routes that take such a unit out (a component's rho, a Kummer piece's  *)
+(* kappa, the parameters of perfectPowerRadicals and radicalBasisReduce)      *)
+(* integrate with eps a constant: on each interval of the real line where the *)
+(* unit keeps the value of the principal branch, the answer G(x, eps) is an   *)
+(* antiderivative, but G's constant of integration is the same on every       *)
+(* interval, so where eps changes value G jumps -- by an amount that is not a  *)
+(* jump of the integrand's own antiderivative when the integrand is real and  *)
+(* integrable on both sides (Integrate[Sqrt[x - 2 Sqrt[x - 1]], x] jumped by  *)
+(* -2/3 at x = 2).  The repair picks the constants per unit: F + Sum c_k eps_k *)
+(* (eps_k' = 0, so it is again an antiderivative), with                       *)
+(*     J(x0) + Sum_k c_k (eps_k(x0+) - eps_k(x0-)) = 0                        *)
+(* at every point x0 of the real line where a unit changes value and the      *)
+(* integrand is real and finite on both sides, J(x0) the jump of F there (the *)
+(* one-sided limits, exact) and the units' values on each side exact (they    *)
+(* are constant on each interval between the real zeros and poles of the     *)
+(* radicands, read at a rational point of it).  A unit that changes value     *)
+(* only where the integrand is not real (x = -1 for ((x + 1)^3)^(1/3)) gives  *)
+(* no equation.  When the system has no solution the answer is left as it is *)
+(* (a unit taking one value on two intervals separated by a jump it cannot    *)
+(* absorb; explicit steps would be the remaining repair).                     *)
+(* -------------------------------------------------------------------------- *)
+tragerOption["UnitContinuity"] = True;
+tragerOption["UnitContinuityTime"] = 5;
+
+unitRealPoints::usage = "unitRealPoints[exprs, x] is the sorted list of the exact real zeros and poles of the radicands rational in x of the radicals of exprs (Root objects or rationals; at most 16 points, factors over Q of degree at most 8), where a locally constant unit built from those radicals can change value on the real line; {} when there are none or too many.";
+unitRealPoints[exprs_, x_Symbol] := Module[{bs, ps, pts = {}},
+  bs = DeleteDuplicates[Cases[exprs, Power[b_, _Rational] /; !FreeQ[b, x] :> Together[b], {0, Infinity}]];
+  bs = Select[bs, rationalFunctionQ[#, x] &];
+  ps = DeleteDuplicates[Select[Flatten[{Numerator[#], Denominator[#]} & /@ bs], !FreeQ[#, x] &]];
+  Do[Do[With[{fc = fl[[1]]},
+        If[!FreeQ[fc, x] && PolynomialQ[fc, x],
+          If[Exponent[fc, x] > 8 || !AllTrue[CoefficientList[fc, x], rationalNumberQ], Return[{}, Module]];
+          pts = Join[pts, Table[Root[Function[Evaluate[fc /. x -> #1]], k], {k, CountRoots[fc, x]}]]]],
+      {fl, FactorList[p]}],
+    {p, ps}];
+  pts = DeleteDuplicates[pts];
+  If[Length[pts] > 16, Return[{}, Module]];
+  SortBy[pts, N]];
+
+unitSidePoint::usage = "unitSidePoint[pts, k, side] is a rational point strictly between the k-th point of the sorted list pts and its neighbour on side (-1 left, +1 right), close to the k-th point.";
+unitSidePoint[pts_List, k_Integer, side_Integer] := Module[{x0 = N[pts[[k]], 30], nb, d},
+  nb = If[side < 0, If[k > 1, N[pts[[k - 1]], 30], x0 - 2], If[k < Length[pts], N[pts[[k + 1]], 30], x0 + 2]];
+  d = Min[Abs[nb - x0]/4, 1/2];
+  Rationalize[x0 + side d, d/100]];
+
+unitRealValueQ::usage = "unitRealValueQ[f, x, x1] is True when f is finite and real (30 digits) at the rational point x1.";
+unitRealValueQ[f_, x_Symbol, x1_] := With[{v = Quiet[N[f /. x -> x1, 30]]},
+  NumberQ[v] && Abs[Im[v]] < 10^-20 (1 + Abs[v])];
+
+unitConstants::usage = "unitConstants[f, F, units, x] is the list of constants c_k making F + Sum c_k units[[k]] continuous at every point of the real line where a unit changes value and f is real and finite on both sides (see the section comment): None when no unit changes value there or F has no jump to repair, $Failed when the jumps cannot be measured exactly or the linear system has no solution.";
+unitConstants[f_, F_, units_List, x_Symbol] := Module[{pts, cs, eqs = {}, xl, xr, du, lim, jl, jr, sol, any = False},
+  pts = unitRealPoints[{f, units}, x];
+  If[pts === {}, Return[None, Module]];
+  cs = Table[Unique["Trager`Private`uc"], {Length[units]}];
+  Do[
+    xl = unitSidePoint[pts, k, -1]; xr = unitSidePoint[pts, k, 1];
+    If[unitRealValueQ[f, x, xl] && unitRealValueQ[f, x, xr] &&
+       (* a unit that keeps its value here, seen numerically first (cheap) *)
+       AnyTrue[units, With[{d = Quiet[N[(# /. x -> xr) - (# /. x -> xl), 30]]}, !NumberQ[d] || Abs[d] > 10^-20] &],
+      du = Quiet[RootReduce[(# /. x -> xr) - (# /. x -> xl)]] & /@ units;
+      If[!AllTrue[du, NumericQ], Return[$Failed, Module]];
+      If[!AllTrue[du, PossibleZeroQ],
+        lim[dir_] := Quiet[Internal`CPUTimeConstrained[Limit[F, x -> pts[[k]], Direction -> dir], tragerOption["UnitContinuityTime"], $Failed]];
+        jr = lim["FromAbove"]; jl = lim["FromBelow"];
+        If[!NumericQ[jr] || !NumericQ[jl] || !FreeQ[{jl, jr}, DirectedInfinity | Indeterminate | ComplexInfinity],
+          (* a singular point of the antiderivative: no equation there *)
+          Continue[]];
+        (* the limits checked numerically against F beside the point *)
+        If[AnyTrue[{{jr, 1}, {jl, -1}}, Function[p, With[{v = Quiet[N[F /. x -> pts[[k]] + p[[2]] 10^-24, 50]]},
+             !NumberQ[v] || Abs[v - N[p[[1]], 50]] > 10^-6]]], Return[$Failed, Module]];
+        any = any || !PossibleZeroQ[jr - jl];
+        AppendTo[eqs, (jr - jl) + du . cs == 0]]],
+    {k, Length[pts]}];
+  If[eqs === {} || !any, Return[None, Module]];
+  sol = Quiet[Solve[eqs, cs]];
+  If[!MatchQ[sol, {{__Rule}, ___}], Return[$Failed, Module]];
+  (cs /. First[sol]) /. (# -> 0 & /@ cs)];
+
+unitRealKeptQ::usage = "unitRealKeptQ[f, F, G, x] is True when G, F with constants of its units added, is real wherever F is, at the rational points beside the points where the units can change value (unitRealPoints, unitSidePoint) at which f is real: a constant must not move a real answer off the real line (a Limit of a logarithm read on another branch would).";
+unitRealKeptQ[f_, F_, G_, x_Symbol] := Module[{pts = unitRealPoints[{f, F, G}, x]},
+  AllTrue[Flatten[Table[unitSidePoint[pts, k, sd], {k, Length[pts]}, {sd, {-1, 1}}]],
+    Function[x1, !unitRealValueQ[f, x, x1] || !unitRealValueQ[F, x, x1] || unitRealValueQ[G, x, x1]]]];
+
+unitContinuity::usage = "unitContinuity[f, F, units, x] is the antiderivative F of f with the constants of its locally constant units chosen to match the principal branch on each real interval (unitConstants): F + Sum c_k units[[k]] when it verifies (antiderivativeQ), else F.  tragerOption[\"UnitContinuity\"] -> False leaves F as it is.";
+unitContinuity[f_, F_, units_List, x_Symbol] := Module[{us, cs, G},
+  us = DeleteDuplicates[Select[units, !FreeQ[#, x] &]];
+  If[!TrueQ[tragerOption["UnitContinuity"]] || us === {} || tragerParams =!= {} || !FreeQ[F, RootSum | UnitStep | Integrate],
+    Return[F, Module]];
+  cs = unitConstants[f, F, us, x];
+  If[!ListQ[cs] || AllTrue[cs, PossibleZeroQ], Return[F, Module]];
+  G = F + cs . us;
+  If[!unitRealKeptQ[f, F, G, x] || !antiderivativeQ[f, G, x], Return[F, Module]];
+  tragerVerbose[1, "presentation: the constants of the locally constant units (unitContinuity, R4-B03)",
+    "units" -> us, "constants" -> cs];
+  G];
+
+kummerUnits::usage = "kummerUnits[pieces, x] are the locally constant units M/P of the Kummer pieces {M, g, single} (KummerSplit): P the power-free root of M^L (KummerRadicals`PowerFreeRoot), L the least integer with M^L rational, which is what the piece was integrated with.";
+kummerUnits[pieces_List, x_Symbol] := Module[{M, L, R},
+  DeleteCases[Function[pc, M = pc[[1]];
+      L = LCM @@ Append[Denominator /@ Cases[{M}, Power[_, e_Rational] :> e, {0, Infinity}], 1];
+      R = Together[M^L];
+      If[L === 1 || !FreeQ[R, Power[_?(!FreeQ[#, x] &), _Rational]], None,
+        With[{u = M/KummerRadicals`PowerFreeRoot[R, L][[1]]}, If[FreeQ[u, x], None, u]]]] /@ pieces, None]];
+
 perfectPowerRadicals::usage = "perfectPowerRadicals[f, x, method] integrates f when the radicand b of one of its radicals b^(m/q) (q the least common denominator of the exponents b carries in f) has a perfect q-th power factor, b = H^q R with H in Q(x) not constant: s = b^(1/q)/H is an exact algebraic function with s^q = R and s' = R' s/(q R) on every branch (b^(m/q) = (H s)^m, principal branches), so f is integrated with s written R^(1/q) and s put back in the answer; when R is free of x or R^(1/q) is itself a radical of f, s is a parameter u of the integration instead (u' = 0: s is then a locally constant multiple of R^(1/q)) and u is put back. The answer is verified (antiderivativeQ) against f as given. None when f has no such radical, the integration fails, or the answer carries a radical of R that is not a power of R^(1/q).";
 (* Adversarial C15: ((x + 1)^3)^(1/3) is x + 1 only for x > -1 on the principal *)
 (* branch, and the curve Y^3 = (x + 1)^3 is reducible: Trager's answer for      *)
@@ -1922,7 +2033,7 @@ perfectPowerRadicals::usage = "perfectPowerRadicals[f, x, method] integrates f w
 (* it is the rational 1/(u x^2 + u x + 1); likewise Sqrt[x^3] = x s with         *)
 (* s = Sqrt[x^3]/x, s^2 = x: 2 x/(Sqrt[x^3] + 1) is 2 x/(x s + 1) (317 leaves). *)
 perfectPowerRadicals[f_, x_Symbol, method_String] := Module[
-  {pows, bases, data, rules = {}, back = {}, params = {}, f1, F1, F, rads, split, ok = True},
+  {pows, bases, data, rules = {}, back = {}, params = {}, f1, F1, F, rads, split, ok = True, cands},
   pows = radicalPowers[f, x];
   If[pows === {} || !FreeQ[f, _Complex | _Real] || tragerParamsOf[f, x] =!= {}, Return[None, Module]];
   bases = DeleteDuplicates[Together[First[#]] & /@ pows];
@@ -1970,19 +2081,38 @@ perfectPowerRadicals[f_, x_Symbol, method_String] := Module[
      kappa > 0 rational, t q an integer, is kappa^t s^(t q) *)
   (* over the parameters each one written back is a radical expression:   *)
   (* their polynomials factored first (Sqrt[16 u - 4 u^2] is 2 Sqrt[u (4 - u)]) *)
+  (* Candidates, compared after the units are written back (a form smaller
+     in u can be larger in x): F1 as it is; its parameter polynomials
+     factored; and its radicals of the parameters with their positive
+     rational content taken out (Sqrt[16 u - 4 u^2] = 2 Sqrt[4 u - u^2], an
+     identity for the principal branch) and the arguments of its logarithms
+     and inverse tangents factored -- for 1/(x ((x + 1)^3)^(1/3) + 1),
+     2 ArcTan[u (1 + 2 x)/Sqrt[4 u - u^2]]/Sqrt[4 u - u^2]: 129 -> 97 leaves
+     in x (R4-B03).  The unit cannot be dropped: it is 1 on the real domain
+     x > -1, but Exp[-2 Pi I/3] on x < -1, where the integrand is complex *)
+  cands = {F1};
   If[params =!= {},
     With[{F2 = Quiet[Internal`CPUTimeConstrained[F1 /. {r_RootSum :> r,
           c_ /; FreeQ[c, x] && !FreeQ[c, Alternatives @@ params] && !AtomQ[c] && MatchQ[c, _Plus] :> Factor[c],
-          (h : Log | ArcTan | ArcTanh)[a_] :> h[Factor[a]]}, tragerOption["RealFormTime"], F1]]},
-      If[LeafCount[F2] < LeafCount[F1], F1 = F2]]];
-  F = F1 /. Cases[back, _Rule];
-  Do[With[{R = bk[[1]], q = bk[[2]], s = bk[[3]]},
-      F = F /. Power[B_, t_Rational] /; !FreeQ[B, x] && FreeQ[B, Power[_, _Rational]] :>
-        With[{k = Together[B/R]}, If[rationalNumberQ[k] && k > 0 && IntegerQ[t q], k^t s^(t q), ok = False; Power[B, t]]]],
-    {bk, Cases[back, _List]}];
-  If[!ok || !TrueQ[antiderivativeQ[f, F, x]], Return[None, Module]];
+          (h : Log | ArcTan | ArcTanh)[a_] :> h[Factor[a]]}, tragerOption["RealFormTime"], F1]],
+          F3 = Quiet[Internal`CPUTimeConstrained[(F1 /. {r_RootSum :> r,
+            Power[b_, r_Rational] /; FreeQ[b, x] && !FreeQ[b, Alternatives @@ params] :>
+              With[{c = Abs[FactorTermsList[Numerator[Together[b]]][[1]]/FactorTermsList[Denominator[Together[b]]][[1]]]},
+                If[rationalNumberQ[c] && c > 0, c^r (Together[b/c])^r, Power[b, r]]]}) /.
+            {r_RootSum :> r, (h : Log | ArcTan | ArcTanh)[a_] :> h[Factor[Together[a]]]}, tragerOption["RealFormTime"], F1]]},
+      cands = DeleteDuplicates[{F1, F2, F3}]]];
+  cands = Function[F0, Module[{Fc = F0 /. Cases[back, _Rule], okc = True},
+      Do[With[{R = bk[[1]], q = bk[[2]], s = bk[[3]]},
+          Fc = Fc /. Power[B_, t_Rational] /; !FreeQ[B, x] && FreeQ[B, Power[_, _Rational]] :>
+            With[{k = Together[B/R]}, If[rationalNumberQ[k] && k > 0 && IntegerQ[t q], k^t s^(t q), okc = False; Power[B, t]]]],
+        {bk, Cases[back, _List]}];
+      If[okc, Fc, None]]] /@ cands;
+  F = SelectFirst[SortBy[DeleteCases[cands, None], LeafCount], TrueQ[antiderivativeQ[f, #, x]] &, None];
+  If[F === None, Return[None, Module]];
   tragerNoteRoute["PerfectPowerRadicals"];
-  F];
+  (* the units u, locally constant: their constants matched to the principal
+     branch on each real interval (unitContinuity, R4-B03) *)
+  unitContinuity[f, F, Cases[back, Rule[_, e_] :> e], x]];
 
 tragerOption["RadicalBasis"] = True;
 radicalBasisReduce::usage = "radicalBasisReduce[f, x, method] integrates f whose radicands share irreducible factors over Q (R4-B01/B02): every radicand b = c Prod p_i^(e_i) (c rational, p_i irreducible) with q the least common denominator of its exponents in f is written b^(1/q) = u Prod p_i^(e_i/q), u = b^(1/q)/Prod p_i^(e_i/q) a LOCALLY CONSTANT unit (u^q = c: which root depends on the region, not on a formula), taken as a parameter of the integration over Q(u) (u' = 0).  The answer has u put back as that quotient and is verified against f as given (antiderivativeQ).  When the integration over Q(u) gives no answer, u = one root of u^q = c (an algebraic constant) is tried for a certificate only: f equals f1(x, u_k) on each region and the u_k are conjugate over Q, so a certificate for one is one for every region.  None otherwise (the decline stands).  Formerly Sqrt[1/x] was identified with 1/Sqrt[x] (false for x < 0: internal AntiderivativeCheckFailed) and Sqrt[-x] beside Sqrt[x] was a compositum decline.";
@@ -2018,7 +2148,8 @@ radicalBasisReduce[f_, x_Symbol, method_String] := Module[
   F1 = Quiet[Block[{tragerParams = Sort[params]}, TragerIntegrate[f1, x, method]]];
   If[!ListQ[F1] && FreeQ[F1, TragerIntegrate | Integrate | $Failed],
     F = F1 /. back;
-    If[TrueQ[antiderivativeQ[f, F, x]], tragerNoteRoute["RadicalBasis"]; Return[F, Module]]];
+    If[TrueQ[antiderivativeQ[f, F, x]], tragerNoteRoute["RadicalBasis"];
+      Return[unitContinuity[f, F, back[[All, 2]], x], Module]]];
   (* the generic answer may be singular at the units' actual values (on
      x < 0, Sqrt[x^3] = -x^(3/2) and 1/(1 + x^(3/2) + Sqrt[x^3]) is 1): f1 at
      EVERY tuple of unit values (u_j a root of u^q = c_j), joined by Lagrange
@@ -2052,7 +2183,7 @@ radicalBasisInterpolate[f_, f1_, back_List, consts_List, qs_List, x_Symbol, meth
   F = Sum[Fs[[i]] Product[lag[j, tuples[[i, j]]], {j, Length[qs]}], {i, Length[tuples]}];
   If[!TrueQ[antiderivativeQ[f, F, x]], Return[None, Module]];
   tragerNoteRoute["RadicalBasisInterpolate"];
-  F];
+  unitContinuity[f, F, back[[All, 2]], x]];
 
 linearRadicandRational::usage = "linearRadicandRational[f, x] is an antiderivative of f when every radical of f is a power of one radicand a x + b (at least two different radicals): with t = (a x + b)^(1/N), N the least common denominator of the exponents, x = (t^N - b)/a makes f dx a rational g(t) dt; its integral is substituted back and verified (antiderivativeQ). None otherwise.";
 linearRadicandRational[f_, x_Symbol] := Module[{pows, bases, b0, nn, a, b, t = Unique["Trager`Private`lrt"], g, G, F},
@@ -2291,7 +2422,7 @@ rootSumOverRealForm[cand_, r_] := Which[
   True, r];
 tragerIntegrateBodyRun::usage = "tragerIntegrateBodyRun[f, x, method] is tragerIntegrateBody[f, x, method] without its own trace level (tragerVerboseNest).";
 tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
-  {cf, n, g, yh, yexpr, coeffs, total, cc, res, Yexpr, rho, part},
+  {cf, n, g, yh, yexpr, coeffs, total, cc, res, Yexpr, rho, part, rat, comps = {}, units = {}, ucs},
   If[!MemberQ[{"Trager", "Kauers"}, method], throwDecline["unknown method " <> method]];
   (* u = x^k: integrate g(u) and substitute back, when f = x^(k-1) g(x^k); the
      reduced integrand has a radical of lower degree, or one radical where f
@@ -2361,7 +2492,12 @@ tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
              (* the pieces' logarithms may be one logarithm of a factor of
                 the integrand (kummerOwnLogand): kept when verified *)
              With[{own = kummerOwnLogand[f, kr, x]}, If[own =!= None, Return[own, Module]]];
-             Return[presentLogs[f, tragerParamPresent[f, kr, x], x], Module]]]]];
+             (* each piece g M was integrated as g P, M = kappa P with kappa a
+                locally constant unit: its constant chosen to match the
+                principal branch on each real interval (unitContinuity, R4-B03:
+                Sqrt[(1 - x)/(1 + x)] + 1/Sqrt[(1 + x)/(1 - x)] jumped by 2 Pi
+                at x = 1) *)
+             Return[unitContinuity[f, presentLogs[f, tragerParamPresent[f, kr, x], x], kummerUnits[ks, x], x], Module]]]]];
   (* nested radicals, which canonicalForm rejects: exact changes of variable
      down to flat radicals (src/internal/algebraic/Unnest.m), the image
      integrated here, the answer mapped back and verified *)
@@ -2402,7 +2538,7 @@ tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
   If[TrueQ[tragerOption["WholeCurveLogPart"]] && tragerParams === {} &&
      If[n >= 3, wholeCurveGateQ[coeffs, n, g, x], n === 2 && wholeCurveGate2Q[coeffs, g, x]],
     With[{wc = wholeCurveIntegral[f, coeffs, n, g, yexpr, x, method]}, If[wc =!= None, Return[wc, Module]]]];
-  total = rationalIntegral[coeffs[[1]], x];
+  rat = rationalIntegral[coeffs[[1]], x];
   Do[
     If[coeffs[[i + 1]] =!= 0,
       cc = componentCurve[n, g, i, x];
@@ -2419,8 +2555,41 @@ tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
         Yexpr = If[cc["m"] === 1, 1, cc["G"]^(1/cc["m"])];
         rho = (yexpr^i/cc["s"])/Yexpr;
         part = componentExpression[res, Yexpr, Together]];
-      total = total + rho part],
+      (* the component's locally constant unit (R4-B03): rho itself, or, on
+         an exact curve whose generator yh^i/s has s depending on x, the
+         generator over the principal radical of G *)
+      AppendTo[comps, {rho, part}];
+      AppendTo[units, Which[!FreeQ[rho, x], rho,
+        !FreeQ[cc["s"], x], (yexpr^i/cc["s"])/If[cc["m"] === 1, 1, cc["G"]^(1/cc["m"])],
+        True, None]]],
     {i, 1, n - 1}];
+  total = rat + Total[Times @@@ comps];
+  (* the constants of the units, chosen to match the principal branch on
+     each real interval (unitConstants), here for an algebraic answer (a
+     logarithm's constant read by Limit before the presentation can sit on
+     another branch; those answers are repaired after it, unitContinuity): a
+     component rho part becomes rho (part + c), its polynomial part factored
+     (Sqrt[x - 2 Sqrt[x - 1]]: (u - 1)^2 (2 u + 1)/3 times Sqrt[(u - 1)^2]/(u - 1),
+     continuous at u = 1).  An exact component's unit (its generator over
+     the principal radical of G) is left to unitContinuity after the
+     presentation, as a summand c times the unit, so the presented form of
+     the rest is kept *)
+  If[MemberQ[MapThread[#1 === #2[[1]] &, {units, comps}], True] && tragerParams === {} &&
+     TrueQ[tragerOption["UnitContinuity"]] && FreeQ[total, RootSum | Log | ArcTan | ArcTanh],
+    With[{rhos = DeleteDuplicates[Select[comps[[All, 1]], !FreeQ[#, x] &]]},
+      ucs = unitConstants[f, total, rhos, x];
+      If[ListQ[ucs] && !AllTrue[ucs, PossibleZeroQ],
+        With[{cl = MapThread[Rule, {rhos, ucs}]},
+          With[{G = rat + Total[Function[cp, If[FreeQ[cp[[1]], x], Times @@ cp,
+                cp[[1]] Factor[Together[cp[[2]] + (cp[[1]] /. cl)]]]] /@ comps]},
+            If[unitRealKeptQ[f, total, G, x] && antiderivativeQ[f, G, x],
+              tragerVerbose[1, "the constants of the locally constant units (unitConstants, R4-B03)", "units" -> cl, "antiderivative" -> G];
+              total = G]]]]]];
+  (* the units in the integrand's own spelling of its radical (Sqrt[x^2 (x + 2)],
+     not the expanded Sqrt[2 x^2 + x^3] of the canonical form) *)
+  units = With[{bs = radicalPowers[f, x][[All, 1]]},
+    DeleteCases[units, None] /. Power[B_, r_Rational] /; !FreeQ[B, x] :>
+      Power[SelectFirst[bs, Together[# - B] === 0 &, B], r]];
   total = evaluateRootSumBodies[total];
   tragerVerbose[1, "the components reassembled", "antiderivative" -> total];
   (* the components' logarithms recombined into the few they equal, before
@@ -2435,13 +2604,15 @@ tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
      raw sum of degree-12 logands); when PossibleZeroQ cannot confirm the
      presented form, the raw answer is checked and returned instead
      (tragerOption["CheckPresented"]; False: the raw answer first, as before) *)
+  (* the presentation can move a constant between intervals: the units'
+     constants are checked again on what is returned (unitContinuity) *)
   If[TrueQ[tragerOption["CheckPresented"]],
     With[{pres = presentable[f, total, x]},
-      If[pres =!= total && tragerVerboseCheck[f, pres, x, "the presented answer"], Return[pres, Module]];
+      If[pres =!= total && tragerVerboseCheck[f, pres, x, "the presented answer"], Return[unitContinuity[f, pres, units, x], Module]];
       spotCheck[f, total, x];
-      Return[total, Module]]];
+      Return[unitContinuity[f, total, units, x], Module]]];
   spotCheck[f, total, x];
-  presentable[f, total, x]];
+  unitContinuity[f, presentable[f, total, x], units, x]];
 
 (* -------------------------------------------------------------------------- *)
 (* A compositum over Q(params) with a radical sum in the denominator.          *)
