@@ -356,10 +356,14 @@ static void test_e08(void) {
     /* Chebyshev's example keeps its form Log[p8 + q6 y]/8 */
     TR_TRUE("Module[{f = x/Sqrt[x^4 + 10 x^2 - 96 x - 71], F}, F = Integrate[f, x, Method -> \"Trager\"];"
             " TrueQ[PossibleZeroQ[D[F, x] - f]] && r4Rads[F] === {1} && LeafCount[F] <= 76]");
-    /* Schultz (3.5) on y^2 = x^3 + 1 keeps its 2 ArcTanh[...] */
+    /* Schultz (3.5) on y^2 = x^3 + 1 keeps one term: 2 ArcTanh[t], or, since
+     * the real form of SI II ch15, -ArcTanh[2 t/(1 + t^2)]: |t| > 1 on part
+     * of the real domain and < 1 on the rest, and -2 ArcTanh[t] was complex
+     * there (-0.41 + Pi I at x = -0.99) */
     TR_TRUE("Module[{f = Sqrt[2] (3 x^3 - 10 x^2 + 4 x + 2)/((2 x - 1) (x^3 - 2 x^2 + 1) Sqrt[x^3 + 1]), F},"
             " F = Integrate[f, x, Method -> \"Trager\"];"
-            " TrueQ[PossibleZeroQ[D[F, x] - f]] && MatchQ[F, (2 | -2) ArcTanh[_]] && LeafCount[F] <= 30]");
+            " TrueQ[PossibleZeroQ[D[F, x] - f]] && MatchQ[F, (2 | -2 | -1) ArcTanh[_]] && LeafCount[F] <= 60 &&"
+            " AllTrue[{-99/100, -1/2, 0, 1/4, 7/10, 9/10, 3, 10}, With[{v = N[F /. x -> #]}, NumberQ[v] && Im[v] == 0] &]]");
     /* the pass itself: a product logand becomes one element plus rational logs */
     TR_TRUE("Module[{f = 1/Sqrt[x^2 + 1], F, G},"
             " F = Log[x^2 (x + Sqrt[x^2 + 1])^3/((x - 1) (x + Sqrt[x^2 + 1])^2 x^2)] + Log[x - 1];"
@@ -382,8 +386,11 @@ static void test_e08(void) {
 static void test_e05(void) {
     TR_TRUE("(Integrate[(x + 1 + Sqrt[x^2 + x])/(x^2 + x), x, Method -> #] & /@ {\"Trager\", \"TragerKauers\", \"GeneralisedGunther\"})"
             " === ConstantArray[2 Log[x + Sqrt[x + x^2]], 3]");
+    /* (since the real form of SI II ch15 -1/5 ArcTanh[2 y/(2 + x^5)]: the
+     * ArcTanh of 1/y was complex on (-1, 0), where the integrand is real) */
     TR_TRUE("Module[{f = 1/(x Sqrt[x^5 + 1]), F}, F = Integrate[f, x, Method -> \"Trager\"];"
-            " TrueQ[PossibleZeroQ[D[F, x] - f]] && FreeQ[F, Log] && LeafCount[F] <= 16]");
+            " TrueQ[PossibleZeroQ[D[F, x] - f]] && LeafCount[F] <= 30 &&"
+            " AllTrue[{-9/10, -1/2, 1/2, 3}, With[{v = N[F /. x -> #]}, NumberQ[v] && Im[v] == 0] &]]");
     TR_TRUE("Module[{f = Together[D[-Sqrt[2] Log[(1 + 2 x^2 + x^3 - 2 Sqrt[2] x Sqrt[x^3 + 1])/(1 - 2 x^2 + x^3)], x]], F},"
             " F = Integrate[f, x, Method -> \"Trager\"];"
             " TrueQ[PossibleZeroQ[D[F, x] - f]] && r4Num[F, f] && MatchQ[F, _. ArcTanh[_]] && LeafCount[F] <= 26]");

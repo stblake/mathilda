@@ -41,9 +41,13 @@ static void test_half_angle(void) {
     /* -ArcTan[(2 - x^4)/(2 y)]/4 = ArcTan[y]/2 + const (FriCAS's form) */
     TR_TRUE("prRun[1/(x Sqrt[x^4 - 1])] === ArcTan[Sqrt[-1 + x^4]]/2");
     TR_TRUE("prOld[1/(x Sqrt[x^4 - 1])] === -1/4 ArcTan[(2 - x^4)/(2 Sqrt[-1 + x^4])]");
-    /* the conjugate pairs +-Sqrt[d] as ArcTanh, halved: the same answer as GeneralisedGoursat */
+    /* the conjugate pairs +-Sqrt[d] as ArcTanh, halved (GeneralisedGoursat's
+     * answer), then, since the real form of SI II ch15, each with the doubled
+     * argument ArcTanh[2 t/(1 + t^2)]/2: |Sqrt[d]/y| > 1 on x < 0 and < 1 on
+     * x > 0, and the integrand is real on both, so neither ArcTanh[t] nor
+     * ArcTanh[1/t] is real on the whole domain */
     TR_TRUE("prRun[(1 + 3 x^3)/(Sqrt[3 + x^3] (x + 2 x^4))] ==="
-            " -1/3 Sqrt[2/5] ArcTanh[Sqrt[5/2]/Sqrt[3 + x^3]] - 2 ArcTanh[Sqrt[3]/Sqrt[3 + x^3]]/(3 Sqrt[3])");
+            " -1/3 ArcTanh[(2 Sqrt[3] Sqrt[3 + x^3])/(6 + x^3)]/Sqrt[3] - ArcTanh[(2 Sqrt[10] Sqrt[3 + x^3])/(11 + 2 x^3)]/(3 Sqrt[10])");
 }
 
 static void test_radical_alone(void) {
@@ -115,9 +119,12 @@ static void test_complex_biquadratic_residues(void) {
     /* the square roots of w = -1/10 + I/20 (|w| = 1/Sqrt[80]) by the half angle */
     TR_TRUE("With[{rs = RootSumPresent`Private`complexKthRoots[-1/10, 1/20, 1/Sqrt[80], 2]}, ListQ[rs] && Length[rs] === 2 &&"
             " FreeQ[rs, Root] && AllTrue[rs, Abs[N[#^2 - (-1/10 + I/20)]] < 10^-12 &] && Abs[N[rs[[1]] + rs[[2]]]] < 10^-12]");
+    /* (the bound was 160; since the real form of SI II ch15, 1/(x Sqrt[1 + (x^3 + 1)^(1/3)])
+     * has 166 leaves: its 152-leaf answer was complex on (-1, 0), +0.74 I, and two
+     * ArcTanh now carry the doubled argument) */
     TR_TRUE("AllTrue[{1/((1 + x^2) Sqrt[x + 2]), 1/((1 + x^2) Sqrt[x/(4 + x)]), 1/((x^2 + 2) Sqrt[x^2 - 2 x + 3]),"
             " 1/(x Sqrt[1 + (x^3 + 1)^(1/3)]), 1/(Sqrt[4 + 3 x] (2 + 2 x + x^2))},"
-            " Function[f, With[{r = prRun[f]}, prOK[f, r] && FreeQ[r, RootSum | Complex] && LeafCount[r] < 160 &&"
+            " Function[f, With[{r = prRun[f]}, prOK[f, r] && FreeQ[r, RootSum | Complex] && LeafCount[r] < 175 &&"
             "   RootSumPresent`RealJumps[f, r, x] === {}]]]");
     /* F(b) - F(a) against NIntegrate on the real domain x > -2 */
     TR_TRUE("With[{f = 1/((1 + x^2) Sqrt[x + 2])}, With[{r = prRun[f]},"

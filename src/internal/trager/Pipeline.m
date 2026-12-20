@@ -2435,7 +2435,7 @@ tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
   With[{red = shiftedPowerReduce[f, x]},
     If[red =!= None,
       tragerVerbose[1, "route: u = (x + c)^k (xPowerReduce)", "k" -> red[[1]], "c" -> red[[4]], "integrand in u" -> red[[2]]];
-      With[{r = catchTrager[tragerIntegrateBody[red[[2]], red[[3]], method]]},
+      With[{r = Block[{$realArcTanhHold = True}, catchTrager[tragerIntegrateBody[red[[2]], red[[3]], method]]]},
         If[!tragerFailQ[r],
           (* no Together: it can merge radicals across branches.  After a
              shift the radicands are expanded back, the integrand's own
@@ -2448,7 +2448,8 @@ tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
                       (r /. red[[3]] -> (x + red[[4]])^red[[1]])/red[[1]]]},
             (* the logands canonical in x: a rational factor u^k = (x + c)^(n k)
                of the image's logands split into its own logarithm *)
-            If[antiderivativeQ[f, F, x], Return[canonicalLogands[F, f, x], Module]]]]]]];
+            (* the ArcTanh oriented on the user's real line (held in u) *)
+            If[antiderivativeQ[f, F, x], Return[realArcTanhForm[f, canonicalLogands[F, f, x], x], Module]]]]]]];
   (* every radical a power of ONE radicand linear in x, with at least two
      different radicals ((x - 2)^(1/2) and (x - 2)^(1/3)): the curve
      t^N = a x + b is rational, x = (t^N - b)/a, and f dx = g(t) dt with g
@@ -2721,13 +2722,14 @@ presentable::usage = "presentable[f, F, x] is the verified antiderivative F as p
 presentable[f_, Fx0_, x_Symbol] := Block[{constFieldExtraAtoms = DeleteDuplicates[Join[constFieldExtraAtoms, constFieldRealRoots[Fx0, x]]]}, presentable0[f, Fx0, x]];
 presentable0::usage = "presentable0[f, F, x] is presentable without the binding of constFieldExtraAtoms: the passes themselves.";
 presentable0[f_, Fx0_, x_Symbol] := Which[!tragerVerboseQ[1],
-  tidyCoefficients[f, complexStretchForm[f, realLogands[f, rootConstantsRadical[f, canonicalLogands[presentLogs[f, collectLogArgs[f, tragerParamPresent[f, presentReal[f, tragerParamPresent[f, constFieldPresent[f, Fx0, x], x], x], x], x], x], f, x], x], x], x], x],
+  removableForm[f, realArcTanhForm[f, tidyCoefficients[f, complexStretchForm[f, realLogands[f, rootConstantsRadical[f, canonicalLogands[presentLogs[f, collectLogArgs[f, tragerParamPresent[f, presentReal[f, tragerParamPresent[f, constFieldPresent[f, Fx0, x], x], x], x], x], x], f, x], x], x], x], x], x], x],
   (* the pipeline shared with other methods (GeneralisedGunther) is traced only inside a Trager descent *)
   tragerVerboseDepthNow[] === 0, Block[{Trager`$VerboseLevel = False}, presentable0[f, Fx0, x]],
   True, Fold[tragerVerbosePass, Fx0, {{"constFieldPresent", constFieldPresent[f, #, x] &}, {"tragerParamPresent", tragerParamPresent[f, #, x] &}, {"realForm (presentReal)", presentReal[f, #, x] &},
     {"tragerParamPresent", tragerParamPresent[f, #, x] &}, {"collectLogArgs", collectLogArgs[f, #, x] &}, {"presentLogs", presentLogs[f, #, x] &},
     {"canonicalLogands", canonicalLogands[#, f, x] &}, {"rootConstantsRadical", rootConstantsRadical[f, #, x] &}, {"realLogands", realLogands[f, #, x] &},
-    {"complexStretchForm", complexStretchForm[f, #, x] &}, {"tidyCoefficients", tidyCoefficients[f, #, x] &}}]];
+    {"complexStretchForm", complexStretchForm[f, #, x] &}, {"tidyCoefficients", tidyCoefficients[f, #, x] &},
+    {"realArcTanhForm", realArcTanhForm[f, #, x] &}, {"removableForm", removableForm[f, #, x] &}}]];
 
 (* -------------------------------------------------------------------------- *)
 (* Continuity where the integrand is complex but continuous                   *)

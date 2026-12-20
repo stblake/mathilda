@@ -1061,11 +1061,184 @@ arcTanhPair[c_, u_, gens_List, x_Symbol] := Module[{at, rel, back, num, den, res
                  LeafCount[2 c ArcTanh[t]] < LeafCount[c Log[u]], res = 2 c ArcTanh[t]]]]]]]];
   If[res === None, c Log[u], res]];
 
-arcTanhOrient::usage = "arcTanhOrient[e, x] replaces every ArcTanh[t] of e by ArcTanh[1/t] (the same derivative: the two differ by a constant on each interval) when |t| > 1 at most of the sample points where t is real, so that the presentation is real-valued where the integrand is: ArcTanh[(x^4 + 1)^(1/4)] becomes ArcTanh[(x^4 + 1)^(-1/4)].";
-arcTanhOrient[e_, x_Symbol] := e /. ArcTanh[atArg_] /; !FreeQ[atArg, x] :> Module[{pts = {-7, -3, -2, -1, -1/2, -1/5, 1/7, 1/3, 1/2, 1, 2, 3, 7} + 1/193, vals, big},
-  vals = Select[Quiet[N[atArg /. x -> N[#]]] & /@ pts, NumberQ[#] && Abs[Im[#]] < 10^-12 &];
-  big = Count[vals, v_ /; Abs[Re[v]] > 1];
-  If[2 big > Length[vals] && Length[vals] > 0, ArcTanh[Together[1/atArg]], ArcTanh[atArg]]];
+arcTanhOrient::usage = "arcTanhOrient[e, x] replaces every ArcTanh[t] of e by ArcTanh[1/t] (the same derivative: the two differ by a constant on each interval) when |t| > 1 on every interval of the real line where t is real (arcTanhOrientation), so that the presentation is real-valued where the integrand is: ArcTanh[(x^4 + 1)^(1/4)] becomes ArcTanh[(x^4 + 1)^(-1/4)]. An ArcTanh[t] with |t| < 1 on one interval and |t| > 1 on another is left to realArcTanhForm, the last presentation pass (a logarithm written earlier would be split again by the passes after this one).";
+arcTanhOrient[e_, x_Symbol] := e /. ArcTanh[atArg_] /; !FreeQ[atArg, x] :>
+  If[arcTanhOrientation[atArg, x] === "Reciprocal", ArcTanh[Together[1/atArg]], ArcTanh[atArg]];
+
+realArcTanhForm::usage = "realArcTanhForm[f, F, x] is the antiderivative F with every ArcTanh[t] oriented on the intervals where both t and f are real (arcTanhOrientation[t, x, f]): ArcTanh[1/t] when |t| > 1 on all of them; when no orientation makes it real on all of them (\"Log\": |t| < 1 on one, |t| > 1 on another), ArcTanh[2 t/(1 + t^2)]/2 (arcTanhRealForm), real wherever t is, with the same derivative; kept when it verifies (antiderivativeQ), else F. Nothing while $realArcTanhHold is True (an integration in a substituted variable). The last pass of presentable: 1/(x Sqrt[x^5 + 1]) gives -ArcTanh[2 Sqrt[1 + x^5]/(2 + x^5)]/5, where -2/5 ArcTanh[1/Sqrt[1 + x^5]] was complex on (-1, 0).";
+(* $realArcTanhHold: True inside an integration in a substituted variable    *)
+(* (u = x^k), whose real line is not the user's: 1/(x (x^4 + 1)^(1/4)) in    *)
+(* u = x^4 has ArcTanh[1/(1 + u)^(1/4)], mixed on (-1, 0), which u = x^4      *)
+(* never reaches.  The caller applies the pass in x after the substitution.  *)
+$realArcTanhHold = False;
+realArcTanhForm[f_, F_, x_Symbol] := Module[{G, reps},
+  If[TrueQ[$realArcTanhHold] || FreeQ[F, ArcTanh] || !FreeQ[f, Complex], Return[F, Module]];
+  (* the ArcTanh that change, replaced alone: F rebuilt by a rule that changes
+     nothing is re-evaluated, and a sum c (Log[a] - Log[b]) comes back expanded *)
+  reps = DeleteCases[Function[a, a -> Switch[arcTanhOrientation[a[[1]], x, f],
+        "Log", arcTanhRealForm[a[[1]], x],
+        (* |t| > 1 wherever f is real (t alone was mixed) *)
+        "Reciprocal", ArcTanh[Together[1/a[[1]]]],
+        _, a]] /@ DeleteDuplicates[Cases[F, ArcTanh[t_] /; !FreeQ[t, x], {0, Infinity}]], r_ /; r[[1]] === r[[2]]];
+  If[reps === {}, Return[F, Module]];
+  G = F /. reps;
+  If[TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, G, x], 4 tragerOption["RealFormTime"], False]]], G, F]];
+
+(* The orientation of ArcTanh (SI II, Lemma ch15:lem:orient, T9).  For real t *)
+(* with |t| != 1, ArcTanh[1/t] - ArcTanh[t] = +-I Pi/2, so the two spellings  *)
+(* have one derivative and at most one of them is real at a point.  On an     *)
+(* interval where t is real and continuous and 1 - t^2 has no zero, |t| - 1   *)
+(* has one sign: one sample decides the interval.  The intervals are cut at   *)
+(* the exact critical points of t -- the real zeros of the norms of D - N and *)
+(* D + N (t = N/D, so 1 - t^2 = 0) and the real roots of the radicands (where *)
+(* t stops being real) -- so the rule is exact up to the sign test at one    *)
+(* interior point per interval.  When the intervals disagree no single       *)
+(* ArcTanh is real on all of them, and the doubled argument is used:         *)
+(* ArcTanh[2 t/(1 + t^2)]/2 is real wherever t is (|t| != 1), and has the    *)
+(* derivative t'/(1 - t^2) (realArcTanhForm).  1/(x Sqrt[x^5 + 1]) had        *)
+(* -2/5 ArcTanh[1/Sqrt[1 + x^5]], -0.967 + 0.628 I at x = -1/2 (the 13-point *)
+(* majority vote it replaces saw mostly x > 0).                               *)
+(* A sample of 41 points is the fallback when the critical points cannot be  *)
+(* computed (a nested radical) within arcTanhOrientTime[] CPU seconds.       *)
+arcTanhOrientTime::usage = "arcTanhOrientTime[] is the CPU time (seconds) for the exact critical points of one ArcTanh argument (arcTanhOrientation); past it the sample vote decides.";
+arcTanhOrientTime[] := 1;
+
+(* ---- removable 0/0 in an argument (SI II ch15, the realform example) ---- *)
+(* An argument N/D of ArcTan, ArcTanh or Log, with N and D polynomials in x   *)
+(* and the radicals, can vanish to 0/0 at a real point where it has a finite   *)
+(* limit: the presented answer is then undefined at a point of its real       *)
+(* domain.  (3 - x^2)/((1 - x^2)(x^4 - 6 x^2 + 1)^(1/4)) gave                   *)
+(* ArcTan[w^3 (1 + x^2 - w^2)/(2 x w^4)] (w the radical) + ..., Indeterminate *)
+(* at x = 0 inside |x| < Sqrt[2] - 1.  The zero of the denominator is a zero  *)
+(* of its norm; multiplying N and D by the conjugate cofactor of N (or of D)  *)
+(* makes that one free of the radicals, and the factor of x common to it and  *)
+(* the other then cancels: 4 x/(w (1 + x^2 + w^2)), the same function, 0 at   *)
+(* x = 0.  removableForm takes the smaller of the two respellings that has no *)
+(* such point (removablePoints) and keeps the argument when neither has.     *)
+removableForm::usage = "removableForm[f, F, x] is the antiderivative F with every argument of ArcTan, ArcTanh and Log that is 0/0 at a real point where f is real on both sides (removablePoints) respelled as the same function without that point (removableArg: numerator or denominator made free of the radicals by its conjugate cofactor, the common factor cancelled); kept when it verifies (antiderivativeQ), else F.";
+removableForm[f_, F_, x_Symbol] := Module[{G, reps},
+  If[FreeQ[F, ArcTan | ArcTanh | Log] || !FreeQ[f, Complex] || tragerParamsOf[f, x] =!= {}, Return[F, Module]];
+  (* only the arguments that change (a rule that changes nothing would still
+     rebuild F, and the evaluator expands c (Log[a] - Log[b])) *)
+  reps = DeleteCases[Function[e, e -> Head[e][Quiet[Internal`CPUTimeConstrained[removableArg[f, e[[1]], x], tragerOption["RealFormTime"], e[[1]]]]]] /@
+    DeleteDuplicates[Cases[F, (ArcTan | ArcTanh | Log)[a_] /; !FreeQ[a, x] && !FreeQ[a, Power[_, _Rational]], {0, Infinity}]], r_ /; r[[1]] === r[[2]]];
+  If[reps === {}, Return[F, Module]];
+  G = F /. reps;
+  If[TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, G, x], 4 tragerOption["RealFormTime"], False]]], G, F]];
+
+removableArg::usage = "removableArg[f, a, x] is the argument a respelled without a removable 0/0 at a real point where f is real (see removableForm), or a when it has none or no respelling removes it.";
+removableArg[f_, a_, x_Symbol] := Module[{at, rel, back, xrel, tt, n0, d0, cands},
+  {at, rel, back} = presentAtoms[a, radicalGenerators[a, x], x];
+  xrel = Select[rel, !FreeQ[#[[3]], x] &];
+  If[xrel === {}, Return[a, Module]];
+  tt = Together[at]; n0 = Expand[Numerator[tt]]; d0 = Expand[Denominator[tt]];
+  If[removablePoints[f, n0, d0, rel, back, x] === {}, Return[a, Module]];
+  (* the respellings: N's cofactor (numerator free of the radicals), D's *)
+  cands = DeleteCases[{
+      With[{iv = relInverse[n0, rel]}, If[iv === $Failed, $Failed,
+        {iv[[2]], presentReduce[Expand[d0 iv[[1]]], rel]}]],
+      With[{iv = relInverse[d0, rel]}, If[iv === $Failed, $Failed,
+        {presentReduce[Expand[n0 iv[[1]]], rel], iv[[2]]}]]}, $Failed];
+  (* each over its common factor, then those without a 0/0 point *)
+  cands = Function[nd, With[{q = Together[nd[[1]]/nd[[2]]]},
+      {Expand[Numerator[q]], Expand[Denominator[q]]}]] /@ cands;
+  cands = Select[cands, removablePoints[f, #[[1]], #[[2]], rel, back, x] === {} &];
+  If[cands === {}, a,
+    First[SortBy[collectRadicalArg[(#[[1]]/#[[2]]) /. back, radicalGenerators[a, x], x] & /@ cands, LeafCount]]]];
+
+relInverse::usage = "relInverse[p, rel] is {s, q} with s p = q modulo the relations rel ({{y, n, b}}: y^n = b) and q free of every y (q p^-1 = s: the conjugate cofactor of p over its norm), from PolynomialExtendedGCD one relation at a time, outermost first; $Failed when an inversion fails.";
+relInverse[p_, rel_List] := Module[{s = 1, q = Expand[p], ys = First /@ rel, eg},
+  If[!FreeQ[Last /@ rel, Alternatives @@ ys], Return[$Failed, Module]];
+  Do[With[{y = r[[1]], m = Numerator[Together[r[[1]]^r[[2]] - r[[3]]]]},
+      If[!FreeQ[q, y],
+        eg = Quiet[PolynomialExtendedGCD[q, m, y]];
+        If[!ListQ[eg] || !FreeQ[eg[[1]], y] || Together[eg[[1]]] === 0, Return[$Failed, Module]];
+        (* s p = g; g's denominator moved into s *)
+        With[{g = Together[eg[[1]]]}, s = s eg[[2, 1]] Denominator[g]; q = Expand[Numerator[g]]]]],
+    {r, Reverse[rel]}];
+  If[!FreeQ[q, Alternatives @@ ys], $Failed, {s, q}]];
+
+removablePoints::usage = "removablePoints[f, n, d, rel, back, x] is the list of the real points where the argument n/d (polynomials in x and the symbols of rel, written back by back) is 0/0 and f is real on both sides: the real roots of the norm of d (resultants with the relations) at which n and d both vanish numerically.";
+removablePoints[f_, n_, d_, rel_List, back_List, x_Symbol] := Module[{xrel, cb, nd, rs, nn, dn},
+  xrel = Select[rel, !FreeQ[#[[3]], x] &];
+  cb = Select[back, FreeQ[#[[2]], x] &];
+  nd = Fold[Function[{q, r}, If[FreeQ[q, r[[1]]], q, Resultant[q, Numerator[Together[r[[1]]^r[[2]] - r[[3]]]], r[[1]]]]],
+    Expand[d], Reverse[xrel]] /. cb;
+  rs = If[FreeQ[nd, x] || !PolynomialQ[nd, x], {}, arcTanhRealRoots[Expand[nd], x]];
+  nn = N[n /. back]; dn = N[d /. back];
+  Select[rs, Function[r, With[{h = 10^-4 (1 + Abs[r])},
+      With[{vn = Quiet[nn /. x -> r], vd = Quiet[dn /. x -> r], sc = Quiet[Abs[nn /. x -> r + h]] + Quiet[Abs[dn /. x -> r + h]]},
+        NumberQ[vn] && NumberQ[vd] && NumberQ[sc] && Abs[vd] < 10^-7 (1 + sc) && Abs[vn] < 10^-7 (1 + sc) &&
+        AllTrue[{r - h, r + h}, With[{v = Quiet[N[f /. x -> #]]}, NumberQ[v] && Abs[Im[v]] <= 10^-9 (1 + Abs[v])] &] &&
+        (* f finite at r: at a pole of f (Euler's 1/((1 + x) (2 x^2 - 1)^(1/4)) at
+           x = -1) the 0/0 is a logarithmic singularity, no point of the domain *)
+        With[{a1 = Quiet[Abs[N[f /. x -> r + h]]], a2 = Quiet[Abs[N[f /. x -> r + 10 h]]]},
+          NumberQ[a1] && NumberQ[a2] && a1 <= 3 a2 + 1]]]]]];
+
+arcTanhRealForm::usage = "arcTanhRealForm[t, x] is ArcTanh[2 t/(1 + t^2)]/2 for t = N/D, its argument 2 N D/(D^2 + N^2) reduced modulo the radicals' relations: ArcTanh[t] up to a constant on each interval where t is real and |t| != 1 (tanh 2a = 2 tanh a/(1 + tanh^2 a)), and real wherever t is, since |2 t/(1 + t^2)| < 1 for real t with |t| != 1. A single ArcTanh, so the logarithm passes after it (canonicalLogands) leave it whole, where Log[((1 + t)/(1 - t))^2]/4 was split into Log[A] and Log[-B^2], complex by a constant.";
+arcTanhRealForm[t_, x_Symbol] := Module[{at, rel, back, tt, n0, d0, q},
+  {at, rel, back} = presentAtoms[t, radicalGenerators[t, x], x];
+  tt = Together[at]; n0 = Numerator[tt]; d0 = Denominator[tt];
+  q = Together[presentReduce[Expand[2 n0 d0], rel]/presentReduce[Expand[d0^2 + n0^2], rel]] /. back;
+  ArcTanh[collectRadicalArg[q, radicalGenerators[q, x], x]]/2];
+
+arcTanhOrientation::usage = "arcTanhOrientation[t, x] is \"Direct\" when |t| < 1 on every interval of the real line where t is real (or t is real nowhere it was tested), \"Reciprocal\" when |t| > 1 on every such interval, \"Log\" when both occur. The intervals are cut at arcTanhCriticalPoints[t, x] and each is decided at one interior point; when the critical points cannot be computed (a nested radical) or take longer than arcTanhOrientTime[], a sample of 41 points decides the same way.";
+(* Not memoised: a memo keyed on {t, x} kept the integration variable of a  *)
+(* substitution (ParallelMixedTower's u = E^x, a Unique symbol) alive, so    *)
+(* every call interned one more symbol.                                     *)
+arcTanhOrientation[t_, x_Symbol] := arcTanhOrientation[t, x, None];
+(* with f: only the intervals where f is real count (an ArcTanh need not be  *)
+(* real where the integrand is not: x Log[x] Sqrt[1 + x] is real on x > 0     *)
+(* alone, where |Sqrt[1 + x]| > 1)                                            *)
+arcTanhOrientation[t_, x_Symbol, f_] := Module[{cp, samples, cls, r, fReal},
+  fReal[p_] := f === None || With[{v = Quiet[N[f /. x -> p]]},
+    !NumericQ[v] || (NumberQ[v] && Abs[Im[v]] <= 10^-10 (1 + Abs[v]))];
+  cp = If[FreeQ[t, Root], Quiet[Internal`CPUTimeConstrained[arcTanhCriticalPoints[t, x], arcTanhOrientTime[], $Failed]], $Failed];
+  r = If[ListQ[cp] && VectorQ[cp, NumberQ],
+    (* one point inside each interval, and one beyond each end *)
+    samples = If[cp === {}, {1/193},
+      Join[{cp[[1]] - 1 - Abs[cp[[1]]]}, (0.4627 #[[1]] + 0.5373 #[[2]]) & /@ Partition[cp, 2, 1], {cp[[-1]] + 1 + Abs[cp[[-1]]]}]];
+    cls = DeleteDuplicates[Select[arcTanhSide[t, x, #] & /@ Select[samples, fReal], # =!= None &]];
+    Which[cls === {1}, "Reciprocal", Length[cls] === 2, "Log", True, "Direct"],
+    (* the fallback (nested radicals, or past the budget): a fixed sample of 41
+       points.  Two real samples on either side of |t| = 1 prove that no
+       orientation is real at both; one class only is a guess from the sample *)
+    cls = DeleteDuplicates[Select[arcTanhSide[t, x, #] & /@ Select[N[Range[-10, 10, 1/2] + 1/193], fReal], # =!= None &]];
+    Which[cls === {1}, "Reciprocal", Length[cls] === 2, "Log", True, "Direct"]];
+  r];
+
+arcTanhSide::usage = "arcTanhSide[t, x, p] is 1 when t is real at x = p with |t| > 1, -1 when it is real with |t| < 1, None when it is not real there (or too close to |t| = 1 to tell).";
+arcTanhSide[t_, x_Symbol, p_] := With[{v = Quiet[N[t /. x -> p]]},
+  If[!NumberQ[v] || Abs[Im[v]] > 10^-10 (1 + Abs[v]) || Abs[Abs[Re[v]] - 1] < 10^-8, None,
+    If[Abs[Re[v]] > 1, 1, -1]]];
+
+arcTanhCriticalPoints::usage = "arcTanhCriticalPoints[t, x] is the sorted list of the real numbers where |t| - 1 can change sign or t can stop being real: the real roots of the norms of D - N, D + N and D (t = N/D, the radicals of x as symbols; resultants with their relations, one radical at a time) and of the numerators and denominators of the radicands. Radicals of constants are numbers here.";
+arcTanhCriticalPoints[t_, x_Symbol] := Module[{at, rel, back, xrel, tt, n0, d0, norm, rads, polys, pts},
+  {at, rel, back} = presentAtoms[t, radicalGenerators[t, x], x];
+  xrel = Select[rel, !FreeQ[#[[3]], x] &];
+  (* a nested radical (a radicand with a radical of x): not handled *)
+  If[!FreeQ[Last /@ xrel, Power[bb_, _Rational] /; !FreeQ[bb, x]], Return[$Failed, Module]];
+  back = Select[back, FreeQ[#[[2]], x] &];
+  tt = Together[at]; n0 = Numerator[tt]; d0 = Denominator[tt];
+  norm[p_] := Fold[Function[{q, r},
+      If[FreeQ[q, r[[1]]], q, Resultant[q, Numerator[Together[r[[1]]^r[[2]] - r[[3]]]], r[[1]]]]],
+      Expand[p], Reverse[xrel]] /. back;
+  rads = Join @@ ({Numerator[Together[#[[3]]]], Denominator[Together[#[[3]]]]} & /@ xrel);
+  (* the poles of t too (norm of D): |t| > 1 on both sides, but a sample there
+     is no value (the one sample of (-Sqrt[2], Sqrt[2]) for Sqrt[2/3] y/x was
+     its pole 0) *)
+  polys = Select[Expand /@ Join[{norm[d0 - n0], norm[d0 + n0], norm[d0]}, rads /. back],
+    !FreeQ[#, x] && FreeQ[#, Alternatives @@ (First /@ rel)] && PolynomialQ[#, x] &];
+  pts = Sort[Join @@ (arcTanhRealRoots[#, x] & /@ polys)];
+  Fold[If[#1 =!= {} && Abs[#2 - Last[#1]] <= 10^-12 (1 + Abs[#2]), #1, Append[#1, #2]] &, {}, pts]];
+
+arcTanhRealRoots::usage = "arcTanhRealRoots[p, x] is the list of the real roots of the polynomial p (numeric coefficients) as machine numbers, from NRoots of its squarefree part when its coefficients are rational.";
+arcTanhRealRoots[p_, x_Symbol] := Module[{sq, rs},
+  sq = If[AllTrue[CoefficientList[p, x], rationalNumberQ],
+    Times @@ (First /@ Select[FactorSquareFreeList[p], !FreeQ[#[[1]], x] &]), p];
+  If[!PolynomialQ[sq, x] || Exponent[sq, x] < 1 || !AllTrue[CoefficientList[sq, x], NumericQ], Return[{}, Module]];
+  rs = Cases[{Quiet[NRoots[sq == 0, x]]}, Equal[x, v_] :> v, {0, Infinity}];
+  N[Re /@ Select[rs, NumberQ[#] && Abs[Im[#]] <= 10^-6 (1 + Abs[#]) &]]];
 
 
 halfAngle::usage = "halfAngle[h, a, gens, x, k] is h[a] (h = ArcTanh or ArcTan) rewritten by identity 4 of presentLogs, at most k times, as the smallest of h[a], s 2 h[t]: for a = P/Q and for the reciprocal orientation (ArcTan[P/Q] = -ArcTan[Q/P] and ArcTanh[P/Q] = ArcTanh[Q/P] up to constants), when Q^2 - P^2 (ArcTanh) or Q^2 + P^2 (ArcTan), reduced modulo the radicals' relations, is the square of h0 free of every radical, t = (Q -+ h0)/P (ArcTanh) or (-Q +- h0)/P (ArcTan).";
@@ -1534,17 +1707,16 @@ canonicalLogandsRaw[f_, F_, x_Symbol, split_] := Module[
   out = Join[out, clArc[#, td, rels, x, back] & /@ arcs, arcOut];
   (Total[keep] + Total[out]) /. back];
 
-clArcTanhTerm::usage = "clArcTanhTerm[c, a0, a1, s, td, back, x] is c ArcTanh[a1 y/a0] (y the radical of the tower symbol s), the common factor of a0 and a1 cancelled, each factored when smaller, written without Together (which would distribute y over a1); oriented as arcTanhOrient does -- c ArcTanh[a0/(a1 y)] when |a1 y/a0| > 1 at most of its sample points where it is real -- so that the presentation is real where the integrand is. The two orientations differ by a locally constant multiple of I Pi/2.";
-clArcTanhTerm[c_, a0_, a1_, s_Symbol, td_List, back_List, x_Symbol] := Module[{g, n, d, cf, y, t, pts, vals, big},
+clArcTanhTerm::usage = "clArcTanhTerm[c, a0, a1, s, td, back, x] is c ArcTanh[a1 y/a0] (y the radical of the tower symbol s), the common factor of a0 and a1 cancelled, each factored when smaller, written without Together (which would distribute y over a1); oriented as arcTanhOrient does (arcTanhOrientation) -- c ArcTanh[a0/(a1 y)] when |a1 y/a0| > 1 wherever it is real (one that neither spelling makes real everywhere is left to realArcTanhForm) -- so that the presentation is real where the integrand is. The two orientations differ by a locally constant multiple of I Pi/2.";
+clArcTanhTerm[c_, a0_, a1_, s_Symbol, td_List, back_List, x_Symbol] := Module[{g, n, d, cf, y, t},
   cf[e_] := With[{fe = Factor[e]}, If[LeafCount[fe] < LeafCount[e], fe, e]];
   g = PolynomialGCD[a0, a1];
   n = cf[Expand[Together[a1/g]]]; d = cf[Expand[Together[a0/g]]];
   y = s /. Thread[td[[3]] -> Table[td[[1, i]]^(1/td[[2, i]]), {i, Length[td[[3]]]}]];
   t = (n y/d) /. back;
-  pts = {-7, -3, -2, -1, -1/2, -1/5, 1/7, 1/3, 1/2, 1, 2, 3, 7} + 1/193;
-  vals = Select[Quiet[N[t /. x -> N[#]]] & /@ pts, NumberQ[#] && Abs[Im[#]] < 10^-12 &];
-  big = Count[vals, v_ /; Abs[Re[v]] > 1];
-  If[2 big > Length[vals] && Length[vals] > 0, c ArcTanh[(d/(n y)) /. back], c ArcTanh[t]]];
+  Switch[arcTanhOrientation[t, x],
+    "Reciprocal", c ArcTanh[(d/(n y)) /. back],
+    _, c ArcTanh[t]]];
 
 clSquareRoot::usage = "clSquareRoot[Q, td, opaque] is {s, B} when the element Q involves exactly one tower symbol s, of index 2 with s^2 = B (B free of the tower symbols), and no constant atom without a relation (opaque); None otherwise.";
 clSquareRoot[Q_, td_List, opaque_List] := Module[{syms = td[[3]], s, k, B},

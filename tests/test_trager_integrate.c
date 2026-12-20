@@ -422,7 +422,11 @@ static void test_end_to_end(void) {
     /* [B] Ex. 6: exactly one logarithm with coefficient 1/3 */
     /* (since the canonical logands, R4-E05: Log[(y - 1)^2/x^3]/3, the logand a
      * square times x^-3 whose norm the rational log cancels, is -2/3 ArcTanh[y]) */
-    TR_TRUE("Module[{F0 = Integrate[1/(x Sqrt[1 - x^3]), x, Method -> \"Trager\"]}, MatchQ[F0, Rational[1, 3] Log[_] | Rational[-2, 3] ArcTanh[_]]]");
+    /* (since the real form on the real domain, SI II ch15: -2/3 ArcTanh[y] was
+     * complex on x < 0, where |y| > 1; the doubled argument, 1/3 ArcTanh[2 y/(x^3 - 2)],
+     * is real on both sides of the pole 0) */
+    TR_TRUE("Module[{F0 = Integrate[1/(x Sqrt[1 - x^3]), x, Method -> \"Trager\"]}, MatchQ[F0, Rational[1, 3] Log[_] | Rational[1, 3] ArcTanh[_] | Rational[-2, 3] ArcTanh[_]] &&"
+            " AllTrue[{-2, -1/2, 1/2}, With[{v = N[F0 /. x -> #]}, NumberQ[v] && Im[v] == 0] &]]");
     /* [B] Ex. 4: 1/4 Log[...] */
     /* (since v0.6095 via u = x^4: 1/(u Sqrt[u^2 + 1]) -- still exactly one logarithm,
      * 1/8 Log[(2 + x^8 - 2 Sqrt[1 + x^8])/x^8]) */

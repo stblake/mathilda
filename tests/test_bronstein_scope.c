@@ -58,7 +58,12 @@ static void test_sign_present(void) {
     /* presented over the user's radicals: eps ArcCosh-form, no sign indicators */
     BR_TRUE("FreeQ[BronsteinIntegrate[ArcCosh[x]/Sqrt[x^2 - 1], x], Plus[1, Times[-1, _]]]");
     /* Log[(Sqrt[x] + Sqrt[1 + x])^2], since the canonical logands (R4-E05) as 2 ArcTanh */
-    BR_TRUE("MemberQ[{Log[1 + 2 x + 2 Sqrt[x] Sqrt[1 + x]], 2 ArcTanh[Sqrt[x]/Sqrt[1 + x]]}, BronsteinIntegrate[1/(Sqrt[x] Sqrt[x + 1]), x]]");
+    /* (since the real form of SI II ch15 not 2 ArcTanh[Sqrt[x]/Sqrt[1 + x]], complex
+     * on x < -1 where the integrand is real, but one real term on both
+     * components: the logarithm, or ArcTanh with the doubled argument) */
+    BR_TRUE("With[{F = BronsteinIntegrate[1/(Sqrt[x] Sqrt[x + 1]), x]},"
+            " MatchQ[F, Log[_] | _. Log[_] | _. ArcTanh[_]] && FreeQ[F, Integrate | BronsteinIntegrate] &&"
+            " AllTrue[{-3, -11/10, 1/10, 2}, With[{v = N[F /. x -> #]}, NumberQ[v] && Im[v] == 0] &]]");
     /* brSignPresent keeps F when there is nothing to write back */
     BR_EQ("brSignPresent[1, F0, {}, <|\"signs\" -> {}, \"back\" -> {}|>, x]", "F0");
 }

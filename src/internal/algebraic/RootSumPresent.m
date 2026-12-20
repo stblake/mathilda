@@ -114,7 +114,8 @@ TidyConstants::usage = "TidyConstants[e] is e with every maximal numeric subexpr
 BoundedCandidates::usage = "BoundedCandidates[f, F, x, t] is RootSumCandidates[f, F, x] under t CPU seconds and maxMemory[] bytes; on expiry, the candidates built so far.";
 RootSumCount::usage = "RootSumCount[e] is the number of RootSums in e.";
 RealJumps::usage = "RealJumps[f, F, x] is the list {{x0, J}, ...} of the jumps J of the antiderivative F at the points x0 of the real domain of f (where f is real and finite): the ArcTan summands whose argument crosses the branch cut of ArcTan there (a real argument through infinity), and the summands c Log[a] with c not real whose argument crosses the negative real axis, located on a sample of the real line refined at the argument's critical points (the real roots of the norms of its numerator and denominator and of its radicands, bracketed exactly), each jump measured, coincident jumps added. A numeric diagnostic, never a certificate; $Failed with symbolic parameters.";
-StepCertificate::usage = "StepCertificate[F, x] is True when every step c UnitStep[a x + b] of the antiderivative F (a pinned cut) is proved exact: at its point q = -b/a (rational) the jumps of the summands of F -- 2 Pi s for an ArcTan[u, v] on its cut (u(q) < 0, v(q) = 0, s the sign of the first odd-order derivative of v at q), Sign[a] for the step, 0 for every other atom, each proved continuous -- times their x-free coefficients add up to exactly 0 (Internal`CertifiedSign). False when anything cannot be proved; True for F without steps. Local to the step points: that a cut is crossed nowhere else stays the numeric RealJumps.";
+StepCertificate::usage = "StepCertificate[F, x] is True when every step c UnitStep[a x + b] of the antiderivative F (a pinned cut) is proved exact: at its point q = -b/a (rational) the jumps of the summands of F -- 2 Pi s for an ArcTan[u, v] on its cut (u(q) < 0, v(q) = 0, s the sign of the first odd-order derivative of v at q), Sign[a] for the step, 0 for every other atom, each proved continuous -- times their x-free coefficients add up to exactly 0 (Internal`CertifiedSign). At an end q of the real domain (a radicand with a simple zero at q, the domain on the side where it is positive) the value at q minus the limit from inside is used instead: 2 Pi for an ArcTan[u, v] on its cut whose v tends to 0 from below inside (the sign of the leading Puiseux coefficient of v), 1 for a step that is 0 inside. False when anything cannot be proved; True for F without steps. Local to the step points: that a cut is crossed nowhere else stays the numeric RealJumps.";
+EndpointJumps::usage = "EndpointJumps[f, F, x] is the list {{x0, d}, ...} of the finite ends x0 of the real domain of f (rational real roots of its radicands where f is real on one side only) at which the value of the antiderivative F differs from its one-sided limit from inside the domain, d the value minus the limit (Indeterminate when F has no value there). Both are evaluated to 30 digits, the limit at a distance of 10^-40. A numeric diagnostic; RealJumps measures the jumps inside the domain.";
 ContinuityRepair::usage = "ContinuityRepair[f, F, x] is {G, jumps}: F with each ArcTan summand that jumps on the real domain of f replaced, one at a time, by the form with the same derivative and the fewest jumps of the sum (Rioboo's sum of ArcTans of polynomials and the half angle on a uniformising parameter t of the argument's curve, rotations ArcTan[(P - k Q)/(Q + k P)], Rioboo's sum in x or in a radical, half angles over the radical tower, the two-argument ArcTan[q, p], two summands merged by the addition formula; the cheap forms for every summand first, then all of them), and the jumps RealJumps of G. Unverified.";
 PresentProgress::usage = "PresentProgress[f, verify, t, jumping] is the best verified real presentation of an antiderivative of f that the last PresentRootSums on f reached before its caller's budget expired: a continuous one (no jumps measured on the real domain of f); else the continuity repair's progress when it has fewer jumps and verify accepts it within t CPU seconds; else the last candidate built (recorded before its constants are tidied) that verifies, when it is continuous; else, when jumping is True, the verified real form with the fewest jumps once one more repair of it (repairTime[]) makes it continuous; else None.  Only continuous forms are returned. ResetPresentProgress[] forgets it.";
 ResetPresentProgress::usage = "ResetPresentProgress[] forgets the progress of PresentRootSums (see PresentProgress).";
@@ -1089,16 +1090,87 @@ realJumps[f_, F_, x_Symbol] := Module[{ts = arcTanTerms[F, x], ls = logTerms[F, 
   If[Trager`Private`tragerParamsOf[f, x] =!= {}, Return[$Failed]];
   dom = domainSample[f, x];
   js = Join[termJumps[#, f, x, dom] & /@ ts, logTermJumps[#, f, x, dom] & /@ ls, atan2Jumps[#, f, x, dom] & /@ t2,
-            {stepJumps[F, x]}];
+            {stepJumps[F, x, First /@ domainEnds[f, x]]}];
   If[MemberQ[js, $Failed], $Failed, sumJumps[Join @@ js]]];
 
 (* The jumps of the step terms c UnitStep[s (x - q)] (s = +-1, q exact, c free *)
 (* of x) of a pinned cut (pinnedCuts): +c at q for s = 1, -c for s = -1.       *)
-stepJumps[e_, x_Symbol] := Join @@ (Function[t, With[{us = Cases[{t}, UnitStep[a_] /; !FreeQ[a, x], {0, Infinity}]},
+(* A step at an end of the real domain (endpointSteps; ends, the list of     *)
+(* those points) is not a jump inside it: EndpointJumps measures it.          *)
+stepJumps[e_, x_Symbol] := stepJumps[e, x, {}];
+stepJumps[e_, x_Symbol, ends_List] := Join @@ (Function[t, With[{us = Cases[{t}, UnitStep[a_] /; !FreeQ[a, x], {0, Infinity}]},
      If[Length[us] === 1 && FreeQ[Together[t/us[[1]]], x] && PolynomialQ[us[[1, 1]], x] && Exponent[us[[1, 1]], x] === 1,
        With[{al = Coefficient[us[[1, 1]], x, 1], be = Coefficient[us[[1, 1]], x, 0], c = realNum[N[Together[t/us[[1]]]]]},
-         If[c === None || !NumericQ[al] || !NumericQ[be], {}, {{N[-be/al], Sign[N[al]] c}}]], {}]]] /@
+         If[c === None || !NumericQ[al] || !NumericQ[be] || MemberQ[ends, Together[-be/al]], {}, {{N[-be/al], Sign[N[al]] c}}]], {}]]] /@
    Join @@ (summandsX[#, x] & /@ Trager`Private`presentTerms[e, x]));
+
+(* ---- the value at an end of the real domain (SI II ch15, E1) ------------ *)
+(* A two-argument ArcTan[q, p] is Pi on its cut (q < 0, p = 0).  At a finite  *)
+(* end e of the real domain of f -- a branch point, f real on one side only  *)
+(* -- p can vanish with q < 0 while it tends to 0 from below inside: the       *)
+(* summand tends to -c Pi there and its value is c Pi.  Nothing inside the     *)
+(* domain jumps, so RealJumps never sees it, and the antiderivative is wrong   *)
+(* at the end itself: E1's answer was -0.0123 at x = -1 against a one-sided    *)
+(* limit of -0.1299 (2 Pi c, c = (2 Sqrt[3] - 3)^(1/4)/(18 Sqrt[6]); right at  *)
+(* x = +1, approached from above).  No rotation of that summand helps: its     *)
+(* argument covers every direction on the domain, the levels near +-Pi only    *)
+(* in windows of width 10^-3 beside the ends.  The value at e is corrected by  *)
+(* a step that is 1 at e and outside the domain, 0 inside:                    *)
+(*   - J UnitStep[x - e] (domain on the left of e) or - J UnitStep[e - x]     *)
+(*     (on the right), J = 2 Pi c k the value minus the limit;                *)
+(*   - + J UnitStep[x - m] (or UnitStep[m - x]) at the next end m beyond the  *)
+(*     gap, where the domain resumes, so the next component is unchanged.     *)
+(* The steps have derivative 0 off e and m, both outside the open domain, and *)
+(* StepCertificate proves each exact (the value at e minus the limit from     *)
+(* inside, by the sign of the leading Puiseux coefficient of p at e).         *)
+(* The ends are the rational real roots of the radicands of f (numerators    *)
+(* and denominators) where f is real on exactly one side; an irrational end  *)
+(* is not treated (a step point is rational).                                 *)
+domainEnds[f_, x_Symbol] := Module[{gens, polys, rs},
+  gens = Trager`Private`radicalGenerators[f, x];
+  polys = DeleteDuplicates[Join @@ ({Numerator[Together[#[[1]]]], Denominator[Together[#[[1]]]]} & /@ gens)];
+  rs = DeleteDuplicates[Join @@ (Function[p, If[!PolynomialQ[p, x] || FreeQ[p, x] || !AllTrue[CoefficientList[p, x], rationalQ], {},
+      Cases[FactorList[p], {l_, _} /; PolynomialQ[l, x] && Exponent[l, x] === 1 :>
+        -Coefficient[l, x, 0]/Coefficient[l, x, 1]]]] /@ polys)];
+  Sort[Join @@ (Function[q, With[{h = 10^-6 (1 + Abs[q])},
+      With[{lo = numAt[f, x, N[q - h]] =!= None, hi = numAt[f, x, N[q + h]] =!= None},
+        If[lo =!= hi, {{q, If[lo, -1, 1]}}, {}]]]] /@ rs)]];
+
+(* the summand c ArcTan[u, v] at the ends {q, s} (s = -1: the domain on the  *)
+(* left of q): {{q, k}} where its value minus its limit from inside is        *)
+(* 2 Pi c k, k a nonzero integer                                               *)
+endpointTermJumps[{c_, u_, v_}, ends_List, x_Symbol] := Module[{cv = realNum[N[c]]},
+  If[cv === None || cv == 0, Return[{}]];
+  Join @@ (Function[e, Module[{q = e[[1]], s = e[[2]], val, lim, k},
+      val = Quiet[N[ArcTan[u /. x -> q, v /. x -> q]]];
+      lim = With[{xe = N[q + s 10^-12 (1 + Abs[q])]}, Quiet[N[ArcTan[u /. x -> xe, v /. x -> xe]]]];
+      If[NumberQ[val] && NumberQ[lim] && Abs[Im[val]] + Abs[Im[lim]] < 10^-6 &&
+         (k = Round[Re[val - lim]/(2 N[Pi])]) =!= 0 && Abs[Re[val - lim] - 2 N[Pi] k] < 0.1,
+        {{q, k}}, {}]]] /@ ends)];
+
+(* G with the steps above added (G when no summand needs one) *)
+endpointSteps[f_, G_, x_Symbol] := Module[{ends, t2, js = <||>, add = 0},
+  If[FreeQ[G, ArcTan[_, _]] || !FreeQ[f, Complex], Return[G]];
+  ends = domainEnds[f, x];
+  If[ends === {}, Return[G]];
+  t2 = atan2Terms[G, x];
+  Do[Do[js[j[[1]]] = Lookup[js, j[[1]], 0] + 2 Pi t[[1]] j[[2]], {j, endpointTermJumps[t, ends, x]}], {t, t2}];
+  KeyValueMap[Function[{q, J}, With[{s = Last[SelectFirst[ends, #[[1]] === q &]]},
+      With[{m = If[s === -1, SelectFirst[ends, #[[1]] > q &, None], SelectFirst[Reverse[ends], #[[1]] < q &, None]]},
+        add = add - J If[s === -1, UnitStep[x - q], UnitStep[q - x]];
+        (* the next end beyond the gap, where the domain resumes *)
+        If[m =!= None && m[[2]] === -s, add = add + J If[s === -1, UnitStep[x - m[[1]]], UnitStep[m[[1]] - x]]]]]],
+    Select[js, !TrueQ[PossibleZeroQ[#]] &]];
+  If[add === 0, G, G + add]];
+
+EndpointJumps[f_, F_, x_Symbol] := Module[{ends = Quiet[domainEnds[f, x]]},
+  Join @@ (Function[e, With[{q = e[[1]], s = e[[2]]},
+      With[{v0 = Quiet[N[F /. x -> q, 30]], v1 = Quiet[N[F /. x -> q + s 10^-40, 30]]},
+        Which[
+          !NumberQ[v1], {},
+          !NumberQ[v0], {{N[q], Indeterminate}},
+          Abs[v0 - v1] > 10^-8 (1 + Abs[v1]), {{N[q], N[v0 - v1]}},
+          True, {}]]]] /@ ends)];
 
 (* The summands c Log[a] of e whose coefficient is not real: {{c, a}, ...}.   *)
 (* Re[c Log[a]] = Re[c] Log[Abs[a]] - Im[c] Arg[a] jumps by 2 Pi Im[c] where a *)
@@ -1696,8 +1768,11 @@ atomJump[ArcTan[g_], x_Symbol, q_] := If[finiteRealAt[g, x, q], 0, $Failed];
 atomJump[(ArcTanh | ArcCoth)[g_], x_Symbol, q_] := If[finiteRealAt[g, x, q] && MemberQ[{-1, 1}, certSign[1 - b0At[g, x, q]^2]], 0, $Failed];
 atomJump[Log[g_], x_Symbol, q_] := If[finiteRealAt[g, x, q] && MemberQ[{-1, 1}, certSign[b0At[g, x, q]]], 0, $Failed];
 atomJump[_, _, _] := $Failed;
-stepCertifiedAt[F_, x_Symbol, q_] := Module[{atoms, syms, Fs, coefs, js, alg},
+stepCertifiedAt[F_, x_Symbol, q_] := Module[{atoms, syms, Fs, coefs, js, alg, end},
   atoms = DeleteDuplicates[Cases[F, (ArcTan | ArcTanh | ArcCoth | Log | UnitStep)[__] ? (!FreeQ[#, x] &), {0, Infinity}]];
+  end = endOfDomain[F, x, q];
+  If[end === $Failed, Return[False, Module]];
+  If[end =!= None, Return[endStepCertifiedAt[F, x, q, atoms, end], Module]];
   (* an atom inside another atom's argument is not affine *)
   If[AnyTrue[atoms, !FreeQ[List @@ #, ArcTan | ArcTanh | ArcCoth | Log | UnitStep] &], Return[False, Module]];
   syms = Table[Unique["stepAtom"], {Length[atoms]}];
@@ -1707,6 +1782,67 @@ stepCertifiedAt[F_, x_Symbol, q_] := Module[{atoms, syms, Fs, coefs, js, alg},
   alg = Fs /. Thread[syms -> 0];
   If[!finiteRealAt[alg, x, q], Return[False, Module]];
   js = atomJump[#, x, q] & /@ atoms;
+  If[MemberQ[js, $Failed], Return[False, Module]];
+  certSign[Together[Expand[coefs . js]/Pi]] === 0];
+
+(* q an end of the real domain of F: a radicand b (of a fractional power) is 0 *)
+(* at q, a simple zero, every other radicand positive at q.  {b, n, s}: n the  *)
+(* least common denominator of b's exponents, s = Sign[b'(q)] the side of the  *)
+(* domain.  None when no radicand vanishes at q; $Failed when the case is not   *)
+(* handled (two radicands, a multiple zero).                                   *)
+endOfDomain[F_, x_Symbol, q_] := Module[{pw, bs, zs, b, d},
+  pw = Cases[F, Power[bb_, r_] /; !FreeQ[bb, x] && !IntegerQ[r] && Head[r] === Rational :> {Together[bb], r}, {0, Infinity}];
+  bs = DeleteDuplicates[First /@ pw];
+  zs = Select[bs, certSign[b0At[#, x, q]] === 0 &];
+  If[zs === {}, Return[None]];
+  If[Length[zs] > 1 || !AllTrue[Complement[bs, zs], certSign[b0At[#, x, q]] === 1 &], Return[$Failed]];
+  b = zs[[1]];
+  d = certSign[Together[D[b, x]] /. x -> q];
+  If[!MemberQ[{-1, 1}, d], Return[$Failed]];
+  {b, LCM @@ (Denominator /@ Cases[pw, {b, r_} :> r]), d}];
+(* the sign of g, a polynomial in x and the radical Y = b^(1/n), as x tends to *)
+(* the end q from inside (x = q + s t^n, t > 0): Y = (s b'(q))^(1/n) t (1 +    *)
+(* O(t^n)), so the term (x - q)^i Y^j (j < n) is of order n i + j, one term    *)
+(* per order, and the sign is that of the first nonzero coefficient times      *)
+(* s^i.  A quotient: the signs of numerator and denominator.  $Failed when g  *)
+(* holds another radical of x or the sign cannot be certified.                 *)
+endSign[g_, x_Symbol, q_, {b_, n_Integer, s_}] := Module[{Y = Unique["endY"], z = Unique["endZ"], gg, t, sg},
+  gg = g /. Power[bb_, r_Rational] /; !FreeQ[bb, x] && Together[bb - b] === 0 && IntegerQ[r n] :> Y^(r n);
+  If[!FreeQ[gg, Power[bb_, _Rational] /; !FreeQ[bb, x]], Return[$Failed]];
+  t = Together[gg];
+  sg[p_] := Module[{pz = Expand[p /. x -> q + z], bz = Expand[b /. x -> q + z], cl, best = None},
+    (* Y^n = b(q + z): the degree in Y below n *)
+    pz = Expand[PolynomialRemainder[pz, Y^n - bz, Y]];
+    cl = CoefficientRules[pz, {z, Y}];
+    If[cl === {}, Return[$Failed, Module]];
+    best = First[SortBy[cl, n #[[1, 1]] + #[[1, 2]] &]];
+    With[{c = certSign[best[[2]]]}, If[MemberQ[{-1, 1}, c], c s^best[[1, 1]], $Failed]]];
+  With[{sn = sg[Numerator[t]], sd = sg[Denominator[t]]}, If[IntegerQ[sn] && IntegerQ[sd], sn sd, $Failed]]];
+(* finite at the end q: the value with its sign certified (the radical is 0) *)
+finiteAtEnd[g_, x_Symbol, q_] := FreeQ[g, Complex] && MemberQ[{-1, 0, 1}, certSign[b0At[g, x, q]]];
+(* the value at the end q minus the limit from inside, per atom *)
+endAtomJump[UnitStep[a_], x_Symbol, q_, {_, _, s_}] := With[{a0 = Together[b0At[a, x, q]]},
+  Which[a0 === 0, If[Coefficient[a, x, 1] s > 0, 0, 1], MemberQ[{-1, 1}, certSign[a0]], 0, True, $Failed]];
+endAtomJump[ArcTan[u_, v_], x_Symbol, q_, end_List] := Module[{su, sv, sl},
+  If[!finiteAtEnd[u, x, q] || !finiteAtEnd[v, x, q], Return[$Failed, Module]];
+  su = certSign[b0At[u, x, q]]; sv = certSign[b0At[v, x, q]];
+  Which[
+    sv =!= 0 || su === 1, 0,
+    su === 0, $Failed,
+    True, sl = endSign[v, x, q, end]; Which[sl === 1, 0, sl === -1, 2 Pi, True, $Failed]]];
+endAtomJump[ArcTan[g_], x_Symbol, q_, _List] := If[finiteAtEnd[g, x, q], 0, $Failed];
+endAtomJump[(ArcTanh | ArcCoth)[g_], x_Symbol, q_, _List] := If[finiteAtEnd[g, x, q] && MemberQ[{-1, 1}, certSign[1 - b0At[g, x, q]^2]], 0, $Failed];
+endAtomJump[Log[g_], x_Symbol, q_, _List] := If[finiteAtEnd[g, x, q] && MemberQ[{-1, 1}, certSign[b0At[g, x, q]]], 0, $Failed];
+endAtomJump[_, _, _, _] := $Failed;
+endStepCertifiedAt[F_, x_Symbol, q_, atoms_List, end_List] := Module[{syms, Fs, coefs, alg, js},
+  If[AnyTrue[atoms, !FreeQ[List @@ #, ArcTan | ArcTanh | ArcCoth | Log | UnitStep] &], Return[False, Module]];
+  syms = Table[Unique["stepAtom"], {Length[atoms]}];
+  Fs = F /. Thread[atoms -> syms];
+  coefs = D[Fs, #] & /@ syms;
+  If[!FreeQ[coefs, x] || !And @@ (FreeQ[coefs, #] & /@ syms), Return[False, Module]];
+  alg = Fs /. Thread[syms -> 0];
+  If[!finiteAtEnd[alg, x, q], Return[False, Module]];
+  js = endAtomJump[#, x, q, end] & /@ atoms;
   If[MemberQ[js, $Failed], Return[False, Module]];
   certSign[Together[Expand[coefs . js]/Pi]] === 0];
 
@@ -1747,6 +1883,12 @@ continuousForm[f_, G_, x_Symbol, ok_, t_] := Module[{r},
             AppendTo[found, H]]],
         {K, DeleteDuplicates[{G, r[[1]]}]}];
       If[found =!= {}, r = {First[SortBy[found, LeafCount]], {}}]]];
+  (* the ends of the domain: the value there made the one-sided limit *)
+  If[ListQ[r] && !FreeQ[r[[1]], ArcTan[_, _]],
+    With[{H = Quiet[MemoryConstrained[Internal`CPUTimeConstrained[endpointSteps[f, r[[1]], x], pinTime[], $Failed], maxMemory[], $Failed]]},
+      If[H =!= $Failed && H =!= r[[1]] &&
+         TrueQ[Quiet[Internal`CPUTimeConstrained[stepCertificate[H, x], pinTime[], False]]] && ok[H],
+        r = {H, r[[2]]}]]];
   r];
 $PinnedCuts = True;   (* RootSumPresent`Private`$PinnedCuts = False: no pinned cuts *)
 (* RootSumPresent`Private`$ContinuityRepair = False: no repair and no pinned cuts; *)

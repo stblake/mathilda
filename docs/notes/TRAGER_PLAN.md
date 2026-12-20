@@ -2535,8 +2535,10 @@ order:
    - `-ArcTan[(2 - x^4)/(2 y)]/4` becomes FriCAS's `ArcTan[y]/2`.
    - On `y^2 = x^3 + 3` the pair over `Q(Sqrt[10])` becomes GeneralisedGoursat's
      `-Sqrt[2/5]/3 ArcTanh[Sqrt[5/2]/y]`.
-7. **Orientation.** `ArcTanh[t]` becomes `ArcTanh[1/t]` when `|t| > 1` at most real
-   sample points, so the answer is real where the integrand is (`arcTanhOrient`).
+7. **Orientation.** `ArcTanh[t]` becomes `ArcTanh[1/t]` when `|t| > 1` on every
+   interval where t is real, so the answer is real where the integrand is
+   (`arcTanhOrient`, by the exact per-interval rule of "Real, defined and continuous on
+   the real domain" below; it was a majority vote of 13 sample points).
 
 The real form now keeps the summands free of logarithms whole and expands only the
 logarithmic ones (`presentTerms`, then `Expand` on the logarithmic summands). Expanding
@@ -2581,6 +2583,113 @@ The reproducers, after this pass:
   family has a cubic logand in y. Finding the smallest generator of a principal divisor
   is a lattice problem (a reduced basis of the Riemann-Roch space), not a rewriting
   identity, and is left open.
+
+### Real, defined and continuous on the real domain (unreleased: SI II ch15 real form)
+
+The goal: where the integrand is real on a real interval, the presented answer is real,
+defined and continuous there, and at a finite end of the real domain its value is the
+one-sided limit from inside. Three defects found while writing SI II chapter 15 broke it.
+
+1. **ArcTanh orientation** (`LogToArcTan.m`: `arcTanhOrientation`, `arcTanhOrient`,
+   `realArcTanhForm`, `arcTanhRealForm`).
+   - `1/(x Sqrt[x^5 + 1])` gave `-2/5 ArcTanh[1/Sqrt[1 + x^5]]`, which is
+     `-0.967 + 0.628 I` at x = -1/2. The real domain is (-1, 0) U (0, Infinity), and
+     |t| < 1 on x > 0 but |t| > 1 on (-1, 0). The 13-point majority vote saw mostly
+     x > 0. `RealJumps` measures jumps, not realness, so it reported nothing.
+   - The rule now used (Lemma ch15:lem:orient). On an interval where t is real and
+     1 - t^2 has no zero, |t| - 1 has one sign. The intervals are cut at the exact
+     critical points of t: the real roots of the norms of D - N, D + N and D (t = N/D,
+     the radicals of x as symbols, resultants with their relations) and of the
+     radicands. The poles are included only so that no sample falls on one: the one
+     sample of (-Sqrt[2], Sqrt[2]) for `Sqrt[2/3] y/x` was its pole 0. One sample per
+     interval decides it.
+   - A nested radical, or more than 1 CPU second (`arcTanhOrientTime[]`), falls back
+     to a sample of 41 points. Two real samples on either side of |t| = 1 still prove
+     that no orientation is real at both.
+   - In `realArcTanhForm` only the intervals where f is also real count.
+     `x Log[x] Sqrt[1 + x]` is real only on x > 0, where `|Sqrt[1 + x]| > 1`, so it
+     keeps `ArcTanh[1/Sqrt[1 + x]]`.
+   - If every real interval has |t| < 1, ArcTanh[t] is kept. If every one has |t| > 1,
+     it becomes ArcTanh[1/t]. If both occur, no ArcTanh spelling is real on the whole
+     domain, and the term becomes `ArcTanh[2 t/(1 + t^2)]/2`. Since tanh 2a =
+     2 tanh a/(1 + tanh^2 a), this has the same derivative, and its argument lies in
+     (-1, 1) for every real t with |t| != 1.
+   - The conversion is done by `realArcTanhForm`, a new last pass of `presentable`, and
+     kept when `antiderivativeQ` verifies it.
+   - The first spelling tried was `Log[((1 + t)/(1 - t))^2]/4`. It was given up because
+     the logarithm passes after it split it into `Log[A]` and `Log[-B^2]`, which are
+     complex by a constant. `1/(x Sqrt[x^3 + 8])`, integrated in u = x^3, came back
+     `+0.185 I` everywhere. A single ArcTanh survives those passes.
+   - **Substituted variables.** In the u = x^k route the pass is held
+     (`$realArcTanhHold`). After the back-substitution it runs in x, with the user's f.
+     `1/(x (x^4 + 1)^(1/4))` is mixed only in u = x^4 < 0, which x never reaches, so it
+     keeps `ArcTanh[1/(1 + x^4)^(1/4)]`.
+   - Results:
+     - `-ArcTanh[2 Sqrt[1 + x^5]/(2 + x^5)]/5`;
+     - `ArcTanh[2 Sqrt[1 - x^3]/(x^3 - 2)]/3`;
+     - the ArcTanh pair of `(1 + 3 x^3)/(Sqrt[3 + x^3] (x + 2 x^4))`, which had the
+       same defect on x < 0;
+     - Schultz's (3.5);
+     - `1/(x Sqrt[Sqrt[2] + Sqrt[x^3 + 1]])`, complex on (-1, 0) before, now real
+       through the nested-radical fallback.
+   - `Integrate[Sqrt[1 + E^x], x, Method -> "ParallelMixedTower"]` is decided in
+     u = E^x and gets the doubled form. That is real, but larger than the
+     `-2 ArcTanh[1/Sqrt[1 + E^x]]` that x alone allows; the default `Integrate` is
+     unchanged.
+   - Not covered: `Integrate` without a method answers `1/(x Sqrt[x^5 + 1])` through
+     DerivativeDivides, outside the package. Its C cleanup (`it_realify_arctanh`,
+     `src/calculus/intsimp.c`) probes only x > 0 and still returns the ArcTanh.
+2. **Removable 0/0** (`removableForm`, `removableArg`, `relInverse`,
+   `removablePoints`; the last pass of `presentable`).
+   - The default answer for `(3 - x^2)/((1 - x^2)(x^4 - 6 x^2 + 1)^(1/4))` had the
+     ArcTan argument `w^3 (1 + x^2 - w^2)/(2 x w^4)`, with w the radical. That is 0/0
+     at x = 0, inside |x| < Sqrt[2] - 1: `F /. x -> 0` was Indeterminate, with
+     messages.
+   - An argument N/D of ArcTan, ArcTanh or Log is tested at the real roots of the norm
+     of D where f is real on both sides. If N and D both vanish at one of them, the
+     argument is respelled two ways: N times its conjugate cofactor (from
+     PolynomialExtendedGCD against the relations, so N becomes its norm, free of the
+     radicals), or the same for D. The common factor then cancels. A point where f
+     itself has a pole is skipped. There the 0/0 is a logarithmic singularity, not a
+     point of the domain: Euler's `1/((1 + x)(2 x^2 - 1)^(1/4))` at x = -1. The pass takes the
+     smaller respelling with no such point, and the answer is verified again.
+   - Result: `ArcTan[4 x/((1 + x^2) w + w^3)]`, which is 0 at x = 0 (leaf 151 -> 126).
+3. **Value at an end of the domain** (`RootSumPresent.m`: `domainEnds`,
+   `endpointTermJumps`, `endpointSteps`, `EndpointJumps`, and the end branch of
+   `StepCertificate`).
+   - E1, `x^4 (x^2 - 1)^(1/4)/(3 x^4 - 4)`. Its continuous answer had a two-argument
+     ArcTan whose argument lies on the negative axis at both branch points ±1. It is
+     approached from above at x = 1 (value = limit) and from below at x = -1. So
+     F(-1) = -0.0123, against a left limit of -0.1299: off by 2 Pi c, with
+     c = (2 Sqrt[3] - 3)^(1/4)/(18 Sqrt[6]).
+   - No rotation of that summand helps. Its argument covers every direction on the
+     domain, and the levels near ±Pi only in windows of width 10^-3 beside the ends.
+     Pinning the cut in such a window works but costs more than it gains: the step is
+     at -806/805, and the rotation constants made RealJumps on the answer take over the
+     8 s budget.
+   - Instead, `endpointSteps` adds `-J UnitStep[x + 1] + J UnitStep[x - 1]`. This is 1
+     at x = -1 and on the gap (-1, 1), outside the domain, and is undone at x = 1,
+     where the domain resumes. So the component x >= 1 is unchanged.
+   - `StepCertificate` proves a step at an end of the domain, meaning a radicand with a
+     simple zero there and the domain on the side where it is positive. It uses the
+     value at the end minus the limit from inside. For `ArcTan[u, v]` on its cut, that
+     is 2 Pi when v tends to 0 from below. The sign comes from the leading Puiseux
+     coefficient: with x = q + s t^n, the term (x - q)^i Y^j has order n i + j, one
+     term per order.
+   - Steps at ends are not jumps for `RealJumps`. The new diagnostic
+     `RootSumPresent`EndpointJumps[f, F, x]` compares the value at each rational end
+     with the limit from inside, both to 30 digits.
+   - Result: F(-1) = -0.12994 = the left limit, and F(1) = -0.01232 as before (leaf
+     1973 -> 2027).
+   - The companion `(4 x^2 - 5)/((3 x^4 - 4)(x^2 + 1)^(1/4))` is real on the whole
+     line. At its steps (0, ±3/4) the value equals both one-sided limits, and it is
+     unchanged.
+
+Tests: `tests/test_trager_continuity.c`, groups `test_realform_*`. Each answer is
+checked for realness at sample points of each component, definedness, continuity
+(NIntegrate against F(b) - F(a) on a grid of each interval, split at the poles), the
+value at the ends, and `PossibleZeroQ[D[F, x] - f]`. Every one of these assertions
+fails on the code before the change.
 
 ### Before and after (unreleased: Trager answer form)
 

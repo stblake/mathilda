@@ -33,8 +33,11 @@ static void test_d01(void) {
     TR_EQ("ArcTan[-1, (Sqrt[2] + Sqrt[3])^2 - 5 - 2 Sqrt[6]]", "Pi");
     TR_EQ("ArcTan[1, (Sqrt[2] + Sqrt[3])^2 - 5 - 2 Sqrt[6]]", "0");
     TR_EQ("ArcTan[-Sqrt[2], -Sqrt[2]]", "-3/4 Pi");
-    /* E1: the answer is continuous at its pin points 2 and -7, at the point too */
-    TR_TRUE("Sort[Cases[r3F1, UnitStep[a_] :> (x /. Solve[a == 0, x][[1]]), Infinity]] === {-7, 2}");
+    /* E1: the answer is continuous at its pin points 2 and -7, at the point too
+     * (and, since the end steps of SI II ch15, the value at the branch points
+     * -1 and 1 is the one-sided limit: steps there too) */
+    TR_TRUE("Sort[Cases[r3F1, UnitStep[a_] :> (x /. Solve[a == 0, x][[1]]), Infinity]] === {-7, -1, 1, 2}");
+    TR_TRUE("r3Close[r3F1 /. x -> -1, r3F1 /. x -> -1 - 10^-20] && r3Close[r3F1 /. x -> 1, r3F1 /. x -> 1 + 10^-20]");
     TR_TRUE("r3Close[r3F1 /. x -> 2, r3F1 /. x -> 2 - 10^-20] && r3Close[r3F1 /. x -> 2, r3F1 /. x -> 2 + 10^-20]");
     TR_TRUE("r3Close[r3F1 /. x -> -7, r3F1 /. x -> -7 - 10^-20] && r3Close[r3F1 /. x -> -7, r3F1 /. x -> -7 + 10^-20]");
     /* F(3) - F(2) is the integral over [2, 3] */

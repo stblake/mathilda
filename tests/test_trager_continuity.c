@@ -111,13 +111,117 @@ static void test_c13(void) {
 #define TC_TIMED(fn) do { clock_t c0 = clock(); fn(); \
     fprintf(stderr, "  %-24s %6.2f s\n", #fn, (double)(clock() - c0) / CLOCKS_PER_SEC); } while (0)
 
+/* The real form of the answer (SI II ch15): where f is real on an interval,
+ * the presented antiderivative must be real, defined and continuous there,
+ * and at a finite end of the real domain its value must be the one-sided
+ * limit from inside.  Each answer is checked
+ *   - real and defined (a number with no imaginary part) at sample points of
+ *     every component of the real domain (rfReal);
+ *   - continuous on a grid of each interval, the intervals split at the poles
+ *     of f: F(b) - F(a) against NIntegrate on every grid step, so a jump of F
+ *     anywhere shows as a difference (rfGrid);
+ *   - correct: PossibleZeroQ[D[F, x] - f]. */
+static void define_realform_helpers(void) {
+    char* r = tr_eval(
+        "rfVal[F_, p_] := Quiet[N[F /. x -> p, 20]]; "
+        "rfReal[F_, pts_List] := AllTrue[pts, With[{v = rfVal[F, #]}, NumberQ[v] && Abs[Im[v]] < 10^-12 (1 + Abs[v])] &]; "
+        "rfStep[f_, F_, a_, b_] := With[{i = NIntegrate[f, {x, a, b}], d = rfVal[F, b] - rfVal[F, a]},"
+        "  NumberQ[i] && NumberQ[d] && Abs[Im[d]] < 10^-10 && Abs[Re[d] - i] < 10^-6 (1 + Abs[i])]; "
+        "rfGrid[f_, F_, {a_, b_}, n_] := AllTrue[Partition[a + (b - a) Range[0, n]/n, 2, 1], rfStep[f, F, #[[1]], #[[2]]] &]; "
+        "rfLimit[F_, q_, s_] := Abs[rfVal[F, q] - rfVal[F, q + s 10^-40]] < 10^-10; "
+        "True");
+    free(r);
+}
+
+/* 1/(x Sqrt[x^5 + 1]): the real domain is (-1, 0) U (0, Infinity).  The answer
+ * was -2/5 ArcTanh[1/Sqrt[1 + x^5]], -0.967 + 0.628 I at x = -1/2: |t| < 1 on
+ * x > 0 but > 1 on (-1, 0), so neither ArcTanh[t] nor ArcTanh[1/t] is real on
+ * both (Lemma ch15:lem:orient); ArcTanh[2 t/(1 + t^2)]/2 is. */
+static void test_realform_arctanh_orientation(void) {
+    TR_TRUE("rfF1 = Integrate[1/(x Sqrt[x^5 + 1]), x, Method -> \"Trager\"]; FreeQ[rfF1, Integrate | Complex]");
+    TR_TRUE("TrueQ[PossibleZeroQ[D[rfF1, x] - 1/(x Sqrt[x^5 + 1])]]");
+    TR_TRUE("rfReal[rfF1, {-99/100, -9/10, -1/2, -1/5, -1/100, 1/100, 1/5, 1, 3, 10}]");
+    TR_TRUE("rfGrid[1/(x Sqrt[x^5 + 1]), rfF1, {-49/50, -1/50}, 8] && rfGrid[1/(x Sqrt[x^5 + 1]), rfF1, {1/50, 4}, 8]");
+    /* the end x = -1: defined, the limit from the right */
+    TR_TRUE("rfLimit[rfF1, -1, 1]");
+    /* the rule itself: one sample per interval between the exact critical points */
+    TR_TRUE("arcTanhOrientation[1/Sqrt[1 + x^5], x] === \"Log\"");
+    TR_TRUE("arcTanhOrientation[(x^4 + 1)^(1/4), x] === \"Reciprocal\"");
+    TR_TRUE("arcTanhOrientation[1/(x^4 + 1)^(1/4), x] === \"Direct\"");
+    TR_TRUE("arcTanhRealForm[1/Sqrt[1 + x^5], x] === ArcTanh[2 Sqrt[1 + x^5]/(2 + x^5)]/2");
+    TR_TRUE("PossibleZeroQ[D[arcTanhRealForm[1/Sqrt[1 + x^5], x] - ArcTanh[1/Sqrt[1 + x^5]], x]]");
+    /* nested radicals (the fallback sample): 1/(x Sqrt[Sqrt[2] + Sqrt[x^3 + 1]]),
+       real on (-1, 0) and x > 0, was complex on (-1, 0) */
+    TR_TRUE("rfF6 = Integrate[1/(x Sqrt[Sqrt[2] + Sqrt[x^3 + 1]]), x, Method -> \"Trager\"];"
+            " rfReal[rfF6, {-99/100, -1/2, -1/10, 1/10, 1, 5}]");
+    /* a substitution u = x^k keeps the orientation of x's real line:
+       1/(x (x^4 + 1)^(1/4)) keeps ArcTanh[1/y] (mixed only in u = x^4 < 0),
+       1/(x Sqrt[x^3 + 8]) is mixed in x as well (|t| > 1 on (-2, 0)) */
+    TR_TRUE("!FreeQ[Integrate[1/(x (x^4 + 1)^(1/4)), x, Method -> \"Trager\"], ArcTanh[1/(1 + x^4)^(1/4)]]");
+    TR_TRUE("rfReal[Integrate[1/(x Sqrt[x^3 + 8]), x, Method -> \"Trager\"], {-19/10, -1, -1/10, 1/10, 1, 5}]");
+    /* the ArcTanh pair (1 + 3 x^3)/(Sqrt[3 + x^3] (x + 2 x^4)): |Sqrt[3]/y| > 1
+       on x < 0 and < 1 on x > 0, real domain x > -3^(1/3) less the poles */
+    TR_TRUE("rfF2 = Integrate[(1 + 3 x^3)/(Sqrt[3 + x^3] (x + 2 x^4)), x, Method -> \"Trager\"];"
+            " TrueQ[PossibleZeroQ[D[rfF2, x] - (1 + 3 x^3)/(Sqrt[3 + x^3] (x + 2 x^4))]] &&"
+            " rfReal[rfF2, {-7/5, -1, -1/2, -1/10, 1/10, 1, 5}]");
+}
+
+/* (3 - x^2)/((1 - x^2)(x^4 - 6 x^2 + 1)^(1/4)), real on |x| < Sqrt[2] - 1 and
+ * |x| > Sqrt[2] + 1.  The answer's ArcTan argument was w^3 (1 + x^2 - w^2)/
+ * (2 x w^4) (w the radical): 0/0 at x = 0, inside the domain (Indeterminate,
+ * with messages).  Its numerator made free of w by the conjugate cofactor,
+ * the common x cancels: 4 x/(w (1 + x^2 + w^2)), 0 at x = 0. */
+static void test_realform_removable(void) {
+    TR_TRUE("rfF3 = Integrate[(3 - x^2)/((1 - x^2)(x^4 - 6 x^2 + 1)^(1/4)), x, Method -> \"Trager\"]; FreeQ[rfF3, Integrate | Complex]");
+    TR_TRUE("TrueQ[PossibleZeroQ[D[rfF3, x] - (3 - x^2)/((1 - x^2)(x^4 - 6 x^2 + 1)^(1/4))]]");
+    TR_TRUE("Check[Quiet[rfF3 /. x -> 0] === 0, False]");
+    TR_TRUE("rfReal[rfF3, {-2/5, -1/5, 0, 1/1000, 1/5, 2/5, 5/2, 3, 10, -5/2, -10}]");
+    TR_TRUE("With[{f = (3 - x^2)/((1 - x^2)(x^4 - 6 x^2 + 1)^(1/4))},"
+            " rfGrid[f, rfF3, {-2/5, 2/5}, 8] && rfGrid[f, rfF3, {5/2, 8}, 6] && rfGrid[f, rfF3, {-8, -5/2}, 6]]");
+    /* the piece: the argument respelled, the same function */
+    TR_TRUE("With[{a = ((-1 + 6 x^2 - x^4) (1 - 6 x^2 + x^4)^(1/4) + (1 + x^2) (1 - 6 x^2 + x^4)^(3/4))/(2 x - 12 x^3 + 2 x^5)},"
+            " With[{b = removableArg[(3 - x^2)/((1 - x^2)(x^4 - 6 x^2 + 1)^(1/4)), a, x]},"
+            "  b =!= a && (b /. x -> 0) === 0 && Abs[N[(a - b) /. x -> 1/5]] < 10^-12]]");
+}
+
+/* E1 (SI2_EXAMPLES), x^4 (x^2 - 1)^(1/4)/(3 x^4 - 4): real for |x| >= 1, poles
+ * at +-(4/3)^(1/4).  Its continuous answer had a two-argument ArcTan on its
+ * cut at both branch points, approached from below at x = -1: the value there
+ * was -0.0123 against the limit -0.1299 from the left.  A step that is 1 at
+ * x = -1 and outside the domain (and undone at x = 1, where the domain
+ * resumes) makes the value the limit; StepCertificate proves it from the sign
+ * of the leading Puiseux coefficient. */
+static void test_realform_endpoints(void) {
+    TR_TRUE("rfF4 = Integrate[x^4 (x^2 - 1)^(1/4)/(3 x^4 - 4), x, Method -> \"Trager\"]; FreeQ[rfF4, Integrate | Complex | RootSum]");
+    TR_TRUE("TrueQ[PossibleZeroQ[D[rfF4, x] - x^4 (x^2 - 1)^(1/4)/(3 x^4 - 4)]]");
+    TR_TRUE("RootSumPresent`StepCertificate[rfF4, x]");
+    TR_TRUE("rfLimit[rfF4, -1, -1] && rfLimit[rfF4, 1, 1]");
+    TR_TRUE("RootSumPresent`EndpointJumps[x^4 (x^2 - 1)^(1/4)/(3 x^4 - 4), rfF4, x] === {}");
+    TR_TRUE("rfReal[rfF4, {-9, -2, -27/25, -1, 1, 27/25, 2, 9}]");
+    TR_TRUE("With[{f = x^4 (x^2 - 1)^(1/4)/(3 x^4 - 4)},"
+            " rfGrid[f, rfF4, {1, 107/100}, 4] && rfGrid[f, rfF4, {27/25, 9}, 10] &&"
+            " rfGrid[f, rfF4, {-107/100, -1}, 4] && rfGrid[f, rfF4, {-9, -27/25}, 10]]");
+    /* the certificate at an end: v = x (x^2 - 1)^(1/4) tends to 0 from below
+       left of -1 (a value 2 Pi above the limit), from above right of 1 */
+    TR_TRUE("RootSumPresent`StepCertificate[ArcTan[-1, x (x^2 - 1)^(1/4)] - 2 Pi UnitStep[x + 1] + 2 Pi UnitStep[x - 1], x]");
+    TR_TRUE("!RootSumPresent`StepCertificate[ArcTan[-1, x (x^2 - 1)^(1/4)] - 2 Pi UnitStep[x - 1] + 2 Pi UnitStep[x + 1], x]");
+    /* its companion real on the whole line: the steps at 0 and +-3/4 keep the
+       value at each step point equal to both one-sided limits */
+    TR_TRUE("rfF5 = Integrate[(4 x^2 - 5)/((3 x^4 - 4)(x^2 + 1)^(1/4)), x, Method -> \"Trager\"];"
+            " RootSumPresent`StepCertificate[rfF5, x] && AllTrue[{-3/4, 0, 3/4}, rfLimit[rfF5, #, -1] && rfLimit[rfF5, #, 1] &]");
+}
+
 int main(void) {
     tr_init();
     define_helpers();
+    define_realform_helpers();
     TC_TIMED(test_c04_reproducers);
     TC_TIMED(test_c04_sweep);
     TC_TIMED(test_c04_pieces);
     TC_TIMED(test_c13);
+    TC_TIMED(test_realform_arctanh_orientation);
+    TC_TIMED(test_realform_removable);
+    TC_TIMED(test_realform_endpoints);
     printf("trager_continuity: %d assertions passed\n", tr_assertions);
     return 0;
 }
