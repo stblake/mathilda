@@ -10,7 +10,8 @@ or cannot decide. Code: `src/calculus/integrate.c` (`integrate_verify_stage`,
 
 > For an algebraic integrand f, every antiderivative F that `Integrate[f, x]`
 > returns under the default `Method -> Automatic` has been differentiated and
-> compared with f before it is returned. The comparison is exact (a zero test of
+> compared with f before it is returned (an answer the Linearity stage assembles
+> from term-by-term integrals: each term, against its own integrand). The comparison is exact (a zero test of
 > D[F, x] - f) for every stage except three: the two table lookups (`CRCTable`,
 > `GRTable`) and Roach's Meijer-G stage after its exact test ran out of time,
 > which compare D[F, x] with f numerically at sample points. The final
