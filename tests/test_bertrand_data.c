@@ -80,6 +80,24 @@ static void test_other_verdicts(void) {
     TR_TRUE("MemberQ[Attributes[Bertrand`BertrandData], Protected]");
 }
 
+/* the helpers of Data.m directly (the package is loaded by now) */
+static void test_helpers(void) {
+    /* btDataTorsion: {x, -3} of order 5 on y^2 = (x^2 - x + 3)^2 - x^5 */
+    TR_TRUE("With[{d = Bertrand`Private`btDataTorsion[Trager`Private`fieldQ[], Expand[(x^2 - x + 3)^2 - x^5], {{x, -3}}, x]},"
+            " d[\"CandidateOrders\"] === {5} && Length[d[\"GoodPrimes\"]] === 5 &&"
+            " Union[Values[First[d[\"OrdersModP\"]]]] === {5}]");
+    TR_TRUE("Bertrand`Private`btDataTorsion[Trager`Private`fieldQ[], x^5 + 1, {}, x][\"GoodPrimes\"] === {}");
+    /* btDataRun is the body of BertrandData */
+    TR_TRUE("Bertrand`Private`btDataRun[1/Sqrt[x^2 + 1], x][\"Verdict\"] === \"Declined\"");
+    /* over Q the renderers are the identity (up to Together) */
+    TR_TRUE("Bertrand`Private`btRenderRational[Trager`Private`fieldQ[], (x^2 - 1)/(x - 1), x] === 1 + x");
+    TR_TRUE("Bertrand`Private`btRenderPolynomialOver[Trager`Private`fieldQ[], z^2 - 2] === -2 + z^2");
+    /* over Q(Sqrt[2]): the generator s written as Sqrt[2] */
+    TR_TRUE("Module[{F = Trager`Private`fieldNF[s, s^2 - 2, Sqrt[2]]},"
+            " Bertrand`Private`btRenderPolynomialOver[F, z^2 - s] === -Sqrt[2] + z^2 &&"
+            " Bertrand`Private`btRenderRational[F, 1/(x - s), x] === 1/(-Sqrt[2] + x)]");
+}
+
 int main(void) {
     tr_init();
     test_g1_11();
@@ -87,6 +105,7 @@ int main(void) {
     test_constructed_order5();
     test_infinite_order();
     test_other_verdicts();
+    test_helpers();
     printf("bertrand_data_tests: %d assertions passed\n", tr_assertions);
     return 0;
 }
