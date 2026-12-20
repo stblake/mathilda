@@ -171,7 +171,12 @@ static void test_fixtures(void) {
     /* With the pinned cuts each piece carries its steps (6587 leaves
      * measured, al F1 + be F2 with F1, F2 ~3300 each), so the bound is two
      * pieces at fiMaxLeaf. */
-    TR_TRUE("Module[{r = fiRun[(al x^2 + be)/((3 x^4 - 4) (x^2 + 1)^(1/4))]}, r[[3]] && r[[1]] < 60 && r[[2]] <= 2 fiMaxLeaf && FreeQ[r[[4]], RootSum | Complex]]");  /* real, leaf 3600-5500 (RootSums, <= 800, through v0.7067) */
+    /* Each piece of the split is badly conditioned in machine arithmetic and
+     * is integrated a second time with factored logands (FactoredLogands.m);
+     * for both pieces that answer keeps RootSums and is not taken, so the
+     * answer is the same and the time about doubles (31.8 s -> 61.8 s
+     * measured alone): the bound is 120 s. */
+    TR_TRUE("Module[{r = fiRun[(al x^2 + be)/((3 x^4 - 4) (x^2 + 1)^(1/4))]}, r[[3]] && r[[1]] < 120 && r[[2]] <= 2 fiMaxLeaf && FreeQ[r[[4]], RootSum | Complex]]");  /* real, leaf 3600-5500 (RootSums, <= 800, through v0.7067) */
 }
 
 #define FI_TIMED(fn) do { clock_t c0 = clock(); fn(); \
@@ -182,7 +187,11 @@ int main(void) {
      * (pinned cuts: 12-16 s apiece, 8-10 s before); with the ideal tests
      * the suite runs past the 120 s unit watchdog of test_utils.h (91 s at
      * v0.7116) */
-    alarm(300);
+    /* each badly conditioned member of the family is integrated a second
+     * time with factored orbit logands (FactoredLogands.m: the answers were
+     * wrong in machine arithmetic near the real poles), 20-35 s more apiece:
+     * past the 300 s of v0.7116 */
+    alarm(600);
     tr_init();
     define_helpers();
     FI_TIMED(test_ffreduce_direct);

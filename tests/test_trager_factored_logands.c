@@ -37,7 +37,7 @@ static void test_si2_ch15(void) {
     TR_TRUE("AllTrue[{-1084/1000, 12/10, -108/100, 108/100, -12/10, -15/10, -1/2, 3/10, -2},"
             " Abs[N[flF /. x -> N[#]] - N[flF /. x -> #, 30]] < 10^-8 &]");
     /* the measure of the decision agrees */
-    TR_TRUE("Trager`Private`answerDigitsLost[(4 x^2 - 5)/((3 x^4 - 4) (x^2 + 1)^(1/4)), flF, x] <= 6");
+    TR_TRUE("Trager`Private`answerDigitsLost[(4 x^2 - 5)/((3 x^4 - 4) (x^2 + 1)^(1/4)), flF, x] <= Trager`Private`tragerOption[\"FactoredLogandsDigits\"]");
 }
 
 /* The single logand, as before (tragerOption["FactoredLogands"] -> False):
@@ -46,7 +46,7 @@ static void test_single_logand_measured(void) {
     TR_TRUE("flG = Trager`WithTragerOptions[{\"FactoredLogands\" -> False},"
             " Integrate[(4 x^2 - 5)/((3 x^4 - 4) (x^2 + 1)^(1/4)), x, Method -> \"Trager\"]];"
             " TrueQ[PossibleZeroQ[D[flG, x] - (4 x^2 - 5)/((3 x^4 - 4) (x^2 + 1)^(1/4))]]");
-    TR_TRUE("Trager`Private`answerDigitsLost[(4 x^2 - 5)/((3 x^4 - 4) (x^2 + 1)^(1/4)), flG, x] > 6");
+    TR_TRUE("Trager`Private`answerDigitsLost[(4 x^2 - 5)/((3 x^4 - 4) (x^2 + 1)^(1/4)), flG, x] > Trager`Private`tragerOption[\"FactoredLogandsDigits\"]");
 }
 
 static void test_pieces(void) {

@@ -97,7 +97,10 @@ innermost first, provided the numerator does not cancel in its turn.
 `factoredAlternative`, in `TragerIntegrate`, follows these rules:
 
 1. Only an answer from the orbit construction is considered, and only when it
-   loses more than `"FactoredLogandsDigits"` (6) digits.
+   loses more than `"FactoredLogandsDigits"` (8) digits. E1 of SI II,
+   `x^4 (x^2 - 1)^(1/4)/(3 x^4 - 4)`, loses 7 digits, so it keeps an accuracy of
+   1e-9. Its factored run costs 60 s and is rejected (no end steps), so it is
+   not attempted.
 2. `answerDigitsLost[f, F, x]` measures the loss. It compares machine and
    30-digit values at rational points 1/100 and 1/10 from each real pole and
    branch point of f, and at -3, -2, -1/2, 1/3, 3/2 and 5/2. A machine value
@@ -111,6 +114,9 @@ innermost first, provided the numerator does not cancel in its turn.
    the following hold:
    - it loses at most the threshold;
    - it verifies;
+   - it has no `RootSum` and no complex constant where the first had none
+     (`x^2/((3 x^4 - 4) (x^2 + 1)^(1/4))` stayed a sum of three `RootSum`s:
+     well conditioned, but not the real form);
    - it is real at as many sample points as the first (`answerRealPoints`);
    - it has no more real jumps (`RealJumps`) and no more jumps at the ends of
      the real domain (`EndpointJumps`) than the first;

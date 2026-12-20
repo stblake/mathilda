@@ -64,7 +64,9 @@
 (* cheap deterministic measure: machine against 30-digit evaluation at       *)
 (* rational points 1/100 and 1/10 from the real poles and branch points of f *)
 (* and at six fixed points), more than tragerOption["FactoredLogandsDigits"] *)
-(* (6) digits lost, and taken only when the factored answer is not, verifies *)
+(* (8: E1 of SI II loses 7, i.e. keeps 1e-9, and its factored run is 60 s   *)
+(* for nothing) digits lost, and taken only when the factored answer is not, *)
+(* verifies                                                                   *)
 (* and jumps no more (factoredAlternative).  The constants are tried first:  *)
 (* the real form spells a small root of the residue polynomial by radicals   *)
 (* that cancel (-249003 + 143762 Sqrt[3] = 0.088), which stableConstants      *)
@@ -90,7 +92,7 @@
 (* ========================================================================== *)
 
 tragerOption["FactoredLogands"] = True;
-tragerOption["FactoredLogandsDigits"] = 6;
+tragerOption["FactoredLogandsDigits"] = 8;
 
 tragerFactoredMode::usage = "tragerFactoredMode (default False) is True during the second integration of TragerIntegrate that asks the orbit construction for factored logands (tragerOrbitLogTerms calls factoredOrbitGroup) and the presentation to keep them apart (FactoredLogands.m).";
 tragerFactoredMode = False;
@@ -273,7 +275,7 @@ answerRealPoints[f_, F_, x_Symbol] := Count[answerSamplePoints[f, x], p0_ /; Wit
     NumericQ[fv] && Abs[Im[fv]] <= 10^-15 Abs[fv] &&
     With[{e30 = Quiet[N[F /. x -> p0, 30]]}, NumericQ[e30] && Abs[Im[e30]] < 10^-20 Max[1, Abs[e30]]]]];
 
-factoredAlternative::usage = "factoredAlternative[f, x, method, r] is the answer r of TragerIntegrate; when r came from the orbit construction and loses more than tragerOption[\"FactoredLogandsDigits\"] digits in machine arithmetic (answerDigitsLost), r with its constants spelled stably (stableConstants) when that suffices, else (when an orbit class could be factored, tragerFactorableSeen) the answer of a second integration with factored orbit logands (tragerFactoredMode) when it loses at most that many digits, verifies, is real at as many sample points (answerRealPoints), jumps on the real line and at the ends of the real domain no more than r (Trager`RealJumps, RootSumPresent`EndpointJumps) and has its steps certified (StepCertificate). Off with tragerOption[\"FactoredLogands\"] -> False.";
+factoredAlternative::usage = "factoredAlternative[f, x, method, r] is the answer r of TragerIntegrate; when r came from the orbit construction and loses more than tragerOption[\"FactoredLogandsDigits\"] digits in machine arithmetic (answerDigitsLost), r with its constants spelled stably (stableConstants) when that suffices, else (when an orbit class could be factored, tragerFactorableSeen) the answer of a second integration with factored orbit logands (tragerFactoredMode) when it loses at most that many digits, verifies, keeps a real form (no RootSum or complex constant where r had none), is real at as many sample points (answerRealPoints), jumps on the real line and at the ends of the real domain no more than r (Trager`RealJumps, RootSumPresent`EndpointJumps) and has its steps certified (StepCertificate). Off with tragerOption[\"FactoredLogands\"] -> False.";
 factoredAlternative[f_, x_Symbol, method_String, r_] := Module[{lost, r2, lost2, ok},
   If[!TrueQ[tragerOption["FactoredLogands"]] || TrueQ[tragerFactoredMode] || tragerFailQ[r] || ListQ[r] ||
      !FreeQ[r, Integrate | $Failed | $Aborted | RootSum] || !MemberQ[logRoutes[], "Orbit"], Return[r, Module]];
@@ -292,7 +294,9 @@ factoredAlternative[f_, x_Symbol, method_String, r_] := Module[{lost, r2, lost2,
   If[tragerFailQ[r2] || ListQ[r2] || !FreeQ[r2, Integrate | $Failed | $Aborted], Return[r, Module]];
   r2 = stableConstants[r2, x];
   lost2 = answerDigitsLost[f, r2, x];
-  ok = lost2 <= tragerOption["FactoredLogandsDigits"] && TrueQ[antiderivativeQ[f, r2, x]] &&
+  (* a real form is not traded for RootSums or complex constants *)
+  ok = lost2 <= tragerOption["FactoredLogandsDigits"] && (!FreeQ[r, RootSum | Complex] || FreeQ[r2, RootSum | Complex]) &&
+    TrueQ[antiderivativeQ[f, r2, x]] &&
     answerRealPoints[f, r2, x] >= answerRealPoints[f, r, x] &&
     Length[Trager`RealJumps[f, r2, x]] <= Length[Trager`RealJumps[f, r, x]] &&
     Length[RootSumPresent`EndpointJumps[f, r2, x]] <= Length[RootSumPresent`EndpointJumps[f, r, x]] &&
@@ -350,15 +354,18 @@ factoredPresentable[f_, Fx0_, x_Symbol] := Module[{passes, step},
     {"realLogands", realLogands[f, #, x] &}, {"complexStretchForm", complexStretchForm[f, #, x] &},
     {"tidyCoefficients", tidyCoefficients[f, #, x] &}, {"realArcTanhForm", realArcTanhForm[f, #, x] &},
     {"removableForm", removableForm[f, #, x] &}};
-  step[G_, pass_] := Module[{G2 = pass[[2]][G], l1, l2},
-    If[G2 === G, Return[G, Module]];
+  (* the state is {G, digits lost by G (None while G has a RootSum or is not
+     measured yet)}: each form is measured once *)
+  step[{G_, l1_}, pass_] := Module[{G2 = pass[[2]][G], l0 = l1, l2},
+    If[G2 === G, Return[{G, l1}, Module]];
     G2 = stableConstants[G2, x];
     If[!FreeQ[G2, RootSum] || !FreeQ[G, RootSum],
       tragerVerbose[2, "factored presentation: " <> pass[[1]] <> " (factoredPresentable)", "leaves before -> after" -> {LeafCount[G], LeafCount[G2]},
         "RootSum" -> !FreeQ[G2, RootSum]];
-      Return[G2, Module]];
-    l1 = answerDigitsLost[f, G, x]; l2 = answerDigitsLost[f, G2, x];
-    tragerVerbose[2, "factored presentation: " <> pass[[1]] <> " (factoredPresentable)", "digits lost before -> after" -> {l1, l2},
+      Return[{G2, None}, Module]];
+    If[l0 === None, l0 = answerDigitsLost[f, G, x]];
+    l2 = answerDigitsLost[f, G2, x];
+    tragerVerbose[2, "factored presentation: " <> pass[[1]] <> " (factoredPresentable)", "digits lost before -> after" -> {l0, l2},
       "leaves before -> after" -> {LeafCount[G], LeafCount[G2]}];
-    If[l2 > Max[l1, tragerOption["FactoredLogandsDigits"]], G, G2]];
-  Fold[step, Fx0, passes]];
+    If[l2 > Max[l0, tragerOption["FactoredLogandsDigits"]], {G, l0}, {G2, l2}]];
+  First[Fold[step, {Fx0, None}, passes]]];
