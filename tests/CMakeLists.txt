@@ -7401,6 +7401,9 @@ add_test(NAME trager_definite_tests COMMAND trager_definite_tests)
 add_executable(integrate_branch_jumps_tests test_integrate_branch_jumps.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(integrate_branch_jumps_tests PRIVATE ../src)
 add_test(NAME integrate_branch_jumps_tests COMMAND integrate_branch_jumps_tests)
+add_executable(integrate_real_arctanh_tests test_integrate_real_arctanh.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(integrate_real_arctanh_tests PRIVATE ../src)
+add_test(NAME integrate_real_arctanh_tests COMMAND integrate_real_arctanh_tests)
 
 # The trace of the algorithm (Trager`$VerboseLevel): stage headers on stdout,
 # nothing when off, the same answer at every level.

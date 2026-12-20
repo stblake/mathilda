@@ -9031,13 +9031,20 @@ presentation can be turned off alone, and its diagnostics are public. Each switc
 - `"EvenQuarticDenest" -> False` writes an even quartic RootSum over Q(params) with the
   nested roots only (Lemma B of TRAGER_PARAMETERS section 24 off).
 
-`LoadModule["trager/Trager.m"]` loads `algebraic/RootSumPresent.m`, and four public twins
-read the presentation's diagnostics in `Trager``:
+`LoadModule["trager/Trager.m"]` loads `algebraic/RootSumPresent.m`, and five public twins
+read or apply the presentation's passes in `Trager``:
 - `Trager`RealJumps[f, F, x]`: the jumps `{{x0, J}, ...}` of F on the real domain of f
   (numeric).
 - `Trager`RootSumCandidates[f, F, x]`: the unverified, unrepaired real candidates for F.
 - `Trager`StepCertificate[F, x]`: True when every pinned cut of F is proved exact.
 - `Trager`ExplicitRoots[p, z]` and `[p, z, v]`: the roots of p in radicals, spelling v.
+- `Trager`RealArcTanhForm[f, F, x]` (v0.7338): F with every `ArcTanh[t]` spelled so that it is
+  real wherever t and f are real: `ArcTanh[1/t]` when |t| > 1 on every such interval,
+  `ArcTanh[2 t/(1 + t^2)]/2` when |t| < 1 on some and > 1 on others; kept only if it verifies.
+  The last presentation pass of `TragerIntegrate`. The Automatic `Integrate` applies it to the
+  answer of every stage for an integrand with a radical of x, so `Integrate[1/(x Sqrt[x^5 + 1]), x]`
+  is `-ArcTanh[2 Sqrt[1 + x^5]/(2 + x^5)]/5`, real on (-1, 0) and on (0, Infinity), where
+  ChebychevAlgebraic's `-2/5 ArcTanh[1/Sqrt[1 + x^5]]` was complex on (-1, 0).
 
 ### Scoped internal state and the good-prime log (v0.7315)
 

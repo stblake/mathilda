@@ -5706,6 +5706,51 @@ static Expr* integrate_verify_rewrite(Expr* before, Expr* after, const Expr* x, 
     return before;
 }
 
+/* The real spelling of the hyperbolic arctangents of an answer F (owned) for
+ * an algebraic integrand f (SI II, Lemma ch15:lem:orient).  For real t with
+ * |t| != 1, ArcTanh[t] and ArcTanh[1/t] have one derivative and at most one of
+ * them is real, and on an interval where 1 - t^2 has no zero |t| - 1 keeps its
+ * sign.  The Trager stages present their answers so (realArcTanhForm, their
+ * last pass); the other stages did not, and the Automatic Integrate returned
+ * -2/5 ArcTanh[1/Sqrt[1 + x^5]] for 1/(x Sqrt[x^5 + 1]) (ChebychevAlgebraic),
+ * complex on (-1, 0) where the integrand is real.  Trager`RealArcTanhForm
+ * takes ArcTanh[1/t] when |t| > 1 wherever f is real, the double angle
+ * ArcTanh[2 t/(1 + t^2)]/2 when neither spelling is real on every interval,
+ * and keeps the answer only when it verifies.  Only for an answer with an
+ * ArcTanh of x and an integrand with a radical of x (the Trager package is
+ * loaded for nothing else), under a CPU budget: on expiry, F as it was. */
+#define IRA_BUDGET 10.0
+static bool has_x_arctanh(const Expr* e, const Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (head_is((Expr*)e, SYM_ArcTanh) && e->data.function.arg_count == 1
+        && depends_on_var(e->data.function.args[0], (Expr*)x))
+        return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (has_x_arctanh(e->data.function.args[i], x)) return true;
+    return false;
+}
+static Expr* integrate_real_arctanh(const Expr* f, Expr* F, const Expr* x) {
+    if (!F || eval_is_inflight_unwind(F) || !f || !has_x_radical(f, x)
+        || internal_contains_inexact(f) || result_contains_head(F, "Integrate"))
+        return F;
+    if (!has_x_arctanh(F, x) || !trager_load_ok()) return F;
+    Expr* call = expr_new_function(expr_new_symbol("Trager`RealArcTanhForm"),
+        (Expr*[]){ expr_copy((Expr*)f), expr_copy(F), expr_copy((Expr*)x) }, 3);
+    call = expr_new_function(expr_new_symbol(SYM_CPUTimeConstrained),
+        (Expr*[]){ call, expr_new_real(IRA_BUDGET), expr_copy(F) }, 3);
+    mth_msg_suppress_push();
+    Expr* G = evaluate(call);
+    mth_msg_suppress_pop();
+    expr_free(call);
+    if (G && eval_is_inflight_unwind(G)) { expr_free(F); return G; }
+    if (!G || G->type == EXPR_SYMBOL || result_contains_head(G, "Trager`RealArcTanhForm")) {
+        if (G) expr_free(G);
+        return F;
+    }
+    expr_free(F);
+    return G;
+}
+
 /* Integrate`VerificationStats[] -> {row -> {verdict -> count, ...}, ...} over
  * the rows with any count. */
 static Expr* builtin_integrate_verification_stats(Expr* res) {
@@ -7875,6 +7920,8 @@ static Expr* builtin_integrate_body(Expr* res) {
         result = intsimp_finalize(result, x);   /* takes ownership */
         result = integrate_verify_rewrite(before, result, x, effective_f);
     }
+    if (result && method == METHOD_AUTOMATIC && g_integrate_depth == 1 && !inexact.has_inexact)
+        result = integrate_real_arctanh(effective_f, result, x);
     if (split_c) expr_free(split_c);
     if (split_g) expr_free(split_g);
     if (reduced_f) expr_free(reduced_f);

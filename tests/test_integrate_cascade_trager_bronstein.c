@@ -277,7 +277,7 @@ static void test_stage_order_fixed_answers(void) {
         { "Sqrt[1 + Sqrt[1 + x^2]]", "54" },         /* nested stage, ParallelMixedTower's probe */
         { "Sqrt[2 x^2 + Sqrt[4 x^4 + 3]]", "66" },   /* nested stage, Trager (70 before the continuity repair of RootSumPresent.m) */
         { "1/Sqrt[x + Sqrt[x]]", "41" },             /* DerivativeDivides */
-        { "1/(x Sqrt[1 - x^3])", "16" },             /* the early Trager stage */
+        { "1/(x Sqrt[1 - x^3])", "25" },             /* ArcTanh[2 Sqrt[1 - x^3]/(x^3 - 2)]/3, real for x < 1 (16 leaves before v0.7338, complex for x < 0) */
     };
     char buf[512];
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
