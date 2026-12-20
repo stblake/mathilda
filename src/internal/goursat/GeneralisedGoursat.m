@@ -42,7 +42,7 @@ BeginPackage["GeneralisedGoursat`", {"Mathilda`"}];
 
 GoursatIntegrate::usage = "GoursatIntegrate[f, x] is Integrate's Method -> \"GeneralisedGoursat\" stage. f must lie in Q(x, R^(1/n)) for a single squarefree polynomial radicand R with n in {2, 3, 4} (genus 1: deg R in {3, 4} for n = 2, {2, 3} for n = 3, a binomial quartic a(x - e)^4 + b for n = 4). It returns an antiderivative (verified by formal differentiation before it is returned), {\"not elementary\", partial, residual} when the remaining integral of residual is certified non-elementary (f = D[partial, x] + residual), or $Failed when it declines or cannot decide.";
 
-GoursatReduce::usage = "GoursatReduce[F, R, t, p] reduces Integral F(t)/R(t)^p dt, p in {1/2, 1/3, 2/3, 1/4, 3/4}, F rational over Q(algebraic numbers), R squarefree. It returns an Association with keys \"Status\" (\"elementary\", \"non-elementary\" or \"undecided\"), \"Antiderivative\" (in t and the symbol \"y\" -> y, y^n = R), \"Residual\" (the reduced F~ with Integral F dt/y^k = Antiderivative + Integral F~ dt/y^k), \"Kind\", \"n\", \"k\", \"R\", \"y\" and \"Log\".";
+GoursatReduce::usage = "GoursatReduce[F, R, t, p] reduces Integral F(t)/R(t)^p dt, p in {1/2, 1/3, 2/3, 1/4, 3/4}, F rational over Q(algebraic numbers), R squarefree. It returns an Association with keys \"Status\" (\"elementary\", \"non-elementary\" or \"undecided\"), \"Antiderivative\" (in t and the symbol \"y\" -> y, y^n = R), \"Residual\" (the reduced F~ with Integral F dt/y^k = Antiderivative + Integral F~ dt/y^k), \"Kind\", \"n\", \"k\", \"R\", \"y\" and \"Log\" (one record per reduction: a symmetry piece has the uniformiser and its reduced rational integrand \"rho\", written in the public symbol GeneralisedGoursat`m (conic), `u or `w). When the second level ran (the residual taken to an isomorphic curve and reduced again) there is also \"Level2\" -> <|\"X\" -> X(t, y), \"Y\" -> Y(t, y), \"R2\" -> R2, \"Variables\" -> {X1, Y1}, \"Integrand\" -> F2, \"Reduction\" -> the GoursatReduce-style result for Integral F2 dX1/Y1 on Y1^2 = R2(X1)|>: for a square root X = H/R, Y = T/(R y) with H, T the Hessian and sextic covariant of R (public symbols GeneralisedGoursat`X1, `Y1; `X2, `Y2 at the next depth), for a cube root w = H y/R, Y = G/R on Y^2 = 4 w^3 - 27 disc(R) (GeneralisedGoursat`W, `V).";
 
 GoursatIntegrateAlgebraic::usage = "GoursatIntegrateAlgebraic[f, t] integrates f in Q(t, R^(1/n)), n in {2, 3, 4}, by splitting it into eigencomponents G0 + Sum_j Gj y^j under y -> zeta y and reducing each. Returns <|\"Status\", \"Antiderivative\", \"Residual\", \"Parts\"|> with Antiderivative and Residual in t and R^(1/n) (f = D[Antiderivative, t] + Residual).";
 
@@ -88,14 +88,14 @@ secondLevelQ[] := True;     (* False stops after the first-level reductions *)
 nk[p_] := Switch[p, 1/2, {2, 1}, 1/3, {3, 1}, 2/3, {3, 2}, 1/4, {4, 1}, 3/4, {4, 3},
                  _, ggDecline["unsupported exponent"]];
 
-mkResult[status_, anti_, res_, kind_, n_, k_, R_, y_, log_] :=
-  <|"Status" -> status, "Antiderivative" -> anti, "Residual" -> res, "Kind" -> kind,
-    "n" -> n, "k" -> k, "R" -> R, "y" -> y, "Log" -> log|>;
+mkResult[status_, anti_, res_, kind_, n_, k_, R_, y_, log_, extra_Association : <||>] :=
+  Join[<|"Status" -> status, "Antiderivative" -> anti, "Residual" -> res, "Kind" -> kind,
+    "n" -> n, "k" -> k, "R" -> R, "y" -> y, "Log" -> log|>, extra];
 
 (* ---- driver: goursat_integrate ------------------------------------------- *)
 goursatIntegrate[F0_, R0_, t_, p_, y_, depth_] := Module[
   {n, k, F, R, d, A, P, Nn, Ds, anti, Fred, log, j0, pre, part0, Fin, lg0, part, Fres,
-   lg, o3, A2, P2, N2, Ds2, kind, res, sub, back, status},
+   lg, o3, A2, P2, N2, Ds2, kind, res, sub, back, lvl2, status},
   {n, k} = nk[p];
   F = gK[F0]; R = Expand[R0];
   d = Exponent[R, t];
@@ -151,21 +151,21 @@ goursatIntegrate[F0_, R0_, t_, p_, y_, depth_] := Module[
   (* second level: the residual is again a Goursat (square-root) integral *)
   If[secondLevelQ[] && kind === "third-kind" &&
      ((n == 2 && depth < maxDepth[]) || n == 3) && !specialisedUndecidedQ[Fres, R, t, y, n, k, depth],
-    {sub, back} = If[n == 2, sqrtSecondLevel[Fres, R, t, y, depth],
-                             cbrtSecondLevel[Fres, R, t, y, k]];
-    AppendTo[log, <|"secondLevel" -> sub["Status"], "PhiResidual" -> sub["Residual"]|>];
+    {sub, back, lvl2} = If[n == 2, sqrtSecondLevel[Fres, R, t, y, depth],
+                                   cbrtSecondLevel[Fres, R, t, y, k]];
+    AppendTo[log, <|"secondLevel" -> sub["Status"], "PhiResidual" -> lvl2["Reduction"]["Residual"]|>];
     ggVerbose[1, "second level: the residual as a new Goursat integral", "status" -> sub["Status"], "residual" -> sub["Residual"]];
     If[sub["Status"] =!= "undecided",
       anti = stage["tidy (second level)",
         tidy[anti, R, t, y, n] + tidyArgs[sub["Antiderivative"] /. back, R, t, y, n]];
       If[sub["Status"] === "elementary",
-        Return[mkResult["elementary", anti, 0, "zero", n, k, R, y, log], Module]];
-      Return[mkResult["non-elementary", anti, gK[Fres], sub["Kind"], n, k, R, y, log], Module]]];
+        Return[mkResult["elementary", anti, 0, "zero", n, k, R, y, log, <|"Level2" -> lvl2|>], Module]];
+      Return[mkResult["non-elementary", anti, gK[Fres], sub["Kind"], n, k, R, y, log, <|"Level2" -> lvl2|>], Module]]];
 
   anti = stage["tidy", tidy[anti + A2 y^(n - k), R, t, y, n]];
   status = Switch[kind, "zero", "elementary", "second-kind", "non-elementary", _, "undecided"];
   ggVerbose[1, "verdict of the reduction", "status" -> status];
-  mkResult[status, anti, res, kind, n, k, R, y, log]];
+  mkResult[status, anti, res, kind, n, k, R, y, log, If[AssociationQ[lvl2], <|"Level2" -> lvl2|>, <||>]]];
 
 (* ---- parameters at the second level ----------------------------------------- *)
 (* Over Q(params) the second level is a chain of multiplication-by-2 descents   *)

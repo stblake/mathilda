@@ -62,6 +62,18 @@ ggVerboseFail[cls_String, reason_] := MethodVerbose`TraceFail["GeneralisedGoursa
 (* square roots of parameter polynomials) -- sympy: cancel(together(e),       *)
 (* extension=True).  Exact rationals pass through untouched: they dominate the *)
 (* linear algebra of the rational cases.                                       *)
+(* A public symbol of the package, for the variables of the data GoursatReduce *)
+(* returns (its Module locals would print in the Private context).            *)
+ggPublic[name_String] := Symbol["GeneralisedGoursat`" <> name];
+
+(* The "Level2" record of a second-level reduction: X(t, y), Y(t, y), the      *)
+(* curve Y^2 = R2(X), the reduced integrand F2(X) and the reduction of         *)
+(* Integral F2 dX/Y, with the internal variables Xs, Ys renamed to the public  *)
+(* symbols pX, pY.                                                            *)
+ggLevel2[X_, Y_, R2_, F2_, sub_, Xs_, Ys_, pX_, pY_] := With[{ren = {Xs -> pX, Ys -> pY}},
+  <|"X" -> X, "Y" -> Y, "R2" -> (R2 /. ren), "Variables" -> {pX, pY},
+    "Integrand" -> (F2 /. ren), "Reduction" -> (sub /. ren)|>];
+
 gK[e_Integer] := e;
 gK[e_Rational] := e;
 (* A rational function over the number field of its constants goes straight  *)

@@ -30,13 +30,13 @@ qrtReduce[F_, R_, t_, y_, k_] := Module[
            ut = y;
            ggVerbose[1, "fourth root: component z^3, uniformiser u = y", "reduced rational integrand rho(u)" -> rho];
            total += ratInt[rho, u] /. u -> ut;
-           AppendTo[log, <|"uniformiser" -> ut, "rho" -> rho|>],
+           AppendTo[log, <|"uniformiser" -> ut, "rho" -> (rho /. u -> ggPublic["u"])|>],
          j == jq,
            rho = gK[-(phi[[j + 1]] /. x -> b/(u^4 - a)) If[k == 1, u^2, 1]/(u^4 - a)];
            ut = y/z;
            ggVerbose[1, "fourth root: component z^" <> ToString[j] <> ", uniformiser u = y/(t - e)", "reduced rational integrand rho(u)" -> rho];
            total += ratInt[rho, u] /. u -> ut;
-           AppendTo[log, <|"uniformiser" -> ut, "rho" -> rho|>],
+           AppendTo[log, <|"uniformiser" -> ut, "rho" -> (rho /. u -> ggPublic["u"])|>],
          True,
            Fres += (phi[[j + 1]] /. x -> z^4) z^j]],
      {j, 0, 3}];

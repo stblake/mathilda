@@ -132,7 +132,7 @@ conicPiece[Fm_, X_, vfac_, R_, t_, y_] := Module[
   ggVerbose[1, "conic descent: Integral G(x) dx/v on v^2 = Q(x), x = X(t), uniformised (" <> kind <> ")",
     "Q(x)" -> Q, "uniformiser m(t, y)" -> mt, "reduced rational integrand rho(m)" -> rho];
   {ratInt[rho, m] /. m -> mt,
-   <|"X" -> gK[X], "rho" -> rho, "m" -> mt, "kind" -> kind|>}];
+   <|"X" -> gK[X], "rho" -> (rho /. m -> ggPublic["m"]), "m" -> mt, "kind" -> kind|>}];
 
 (* Integral Fm dt/y for Fm anti-invariant under S = (N t - M)/(L t - N). *)
 goursatPiece[Fm_, L_, N1_, M1_, R_, t_, y_] := Module[{X, Dn},
@@ -224,7 +224,8 @@ quarticCovariants[R_, t_] := Module[{c = allCoeffs[R, t], a, b, cc, d, e, H, T},
 (* under the Klein four-group, hence a function Phi of X = H/R; with Y = T/(R y)  *)
 (* one has Y^2 = a3 X^3 + a1 X + a0 (the syzygy) and dt/y = -dX/Y:               *)
 (*   F0 dt/y = -Phi(X) dX/Y,                                                    *)
-(* a square-root integral on an isomorphic curve.  Returns {sub, back-rules}.    *)
+(* a square-root integral on an isomorphic curve.  Returns {sub, back-rules,     *)
+(* level-2 data} (ggLevel2: the GoursatReduce key "Level2").                   *)
 sqrtSecondLevel[F0_, R_, t_, y_, depth_] := Module[
   {x, Xs, Ys, H, T, Phi, a3, a1, a0, sol, R2, sub},
   {H, T} = quarticCovariants[R, t];
@@ -233,4 +234,6 @@ sqrtSecondLevel[F0_, R_, t_, y_, depth_] := Module[
   R2 = Expand[(a3 /. sol) Xs^3 + (a1 /. sol) Xs + (a0 /. sol)];
   ggVerbose[1, "second level (square root): X = H/R, Y = T/(R y), Y^2 = R2(X)", "R2" -> R2];
   sub = ggVerboseNest["second level", goursatIntegrate[gK[-(Phi /. x -> Xs)], R2, Xs, 1/2, Ys, depth + 1]];
-  {sub, {Xs -> gK[H/R], Ys -> T/(R y)}}];
+  {sub, {Xs -> gK[H/R], Ys -> T/(R y)},
+   ggLevel2[gK[H/R], T/(R y), R2, gK[-(Phi /. x -> Xs)], sub, Xs, Ys,
+     ggPublic["X" <> ToString[depth + 1]], ggPublic["Y" <> ToString[depth + 1]]]}];

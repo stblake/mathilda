@@ -67,7 +67,7 @@ cbrtReduce[F_, R_, t_, y_, k_] := Module[
        ggVerbose[1, "cube root: component on the Hessian root " <> ToString[gc, InputForm], "uniformiser u(t, y)" -> ut,
          "descent X(t)" -> X, "reduced rational integrand rho(u)" -> rho];
        total += ratInt[rho, u] /. u -> ut;
-       AppendTo[log, <|"uniformiser" -> ut, "rho" -> rho|>]],
+       AppendTo[log, <|"uniformiser" -> ut, "rho" -> (rho /. u -> ggPublic["u"])|>]],
      {i, 2}];
 
   (* the obstruction space, split by the transposition x0 -> -x0 *)
@@ -81,7 +81,7 @@ cbrtReduce[F_, R_, t_, y_, k_] := Module[
     wt = H y/R;
     ggVerbose[1, "cube root: the odd obstruction on the syzygy curve", "uniformiser w(t, y)" -> wt, "reduced rational integrand rho(w)" -> rho];
     total += ratInt[rho, w] /. w -> wt;
-    AppendTo[log, <|"uniformiser" -> wt, "rho" -> rho|>]];
+    AppendTo[log, <|"uniformiser" -> wt, "rho" -> (rho /. w -> ggPublic["w"])|>]];
   Fres = gK[(Ceven /. x -> x0) If[k == 1, H/R, 1]];
   {total, Fres, log}];
 
@@ -98,4 +98,4 @@ cbrtSecondLevel[Fres_, R_, t_, y_, k_] := Module[{x, w, Y, H, G, x0, chi, R2, Ph
   Phi = gK[3 If[k == 1, w, 1] (chi /. x -> R2)];
   ggVerbose[1, "second level (cube root): w = H/y^2, Y = x0, Y^2 = 4 w^3 - 27 disc(R)", "R2" -> R2];
   sub = ggVerboseNest["second level", goursatIntegrate[Phi, R2, w, 1/2, Y, 0]];
-  {sub, {w -> H y/R, Y -> x0}}];
+  {sub, {w -> H y/R, Y -> x0}, ggLevel2[H y/R, x0, R2, Phi, sub, w, Y, ggPublic["W"], ggPublic["V"]]}];
