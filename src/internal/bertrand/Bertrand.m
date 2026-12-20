@@ -65,6 +65,7 @@
 (*   LogPart.m     generators, log terms, the exact residual check           *)
 (*   Orbit.m       the per-orbit log part for a large residue field          *)
 (*   Pipeline.m    BertrandIntegrate                                         *)
+(*   Data.m        BertrandData: the intermediate objects, for inspection     *)
 (* ========================================================================== *)
 
 LoadModule["trager/Trager.m"];
@@ -75,6 +76,9 @@ BertrandIntegrate::usage = "BertrandIntegrate[f, x] (or BertrandIntegrate[f, x, 
 
 $VerboseLevel::usage = "Bertrand`$VerboseLevel traces Bertrand's algorithm as Integrate[f, x, Method -> \"Bertrand\"] or the Automatic cascade's Bertrand stage runs it. False or 0 (the default): no output. True or 1: each stage with its key results and CPU seconds -- the hyperelliptic model (radicand, genus, the odd model and the Weierstrass point moved to infinity), Hermite reduction, the residues (residue polynomial, residue field, Q-basis, the basis divisors in Mumford representation), the log part (per-orbit construction, or the Q-basis construction, and the trace certificate), torsion by Cantor arithmetic (good primes, the order at each, the candidate order and its screen), the generators, the residual check, the candidates and their verification, the presentation (real form, continuity repair) -- indented by depth, long values cut to a leaf-count summary; Trager's shared machinery (canonical form, real form) prints under it. 2: also the intermediate objects (each good prime's reduced divisors, every value in full). A decline or a certificate prints its reason and the stage it came after. Trager`$VerboseLevel no longer traces Bertrand. Output by Print; the answer is the same at every level.";
 If[!ValueQ[$VerboseLevel], $VerboseLevel = False];
+
+(* Bertrand`BertrandData: the usage and Protected attribute are set in C (the
+   symbol loads this package on its first call); the definition is in Data.m. *)
 
 Begin["`Private`"];
 
@@ -92,6 +96,7 @@ LoadModule["bertrand/Torsion.m"];
 LoadModule["bertrand/LogPart.m"];
 LoadModule["bertrand/Orbit.m"];
 LoadModule["bertrand/Pipeline.m"];
+LoadModule["bertrand/Data.m"];
 
 (* -------------------------------------------------------------------------- *)
 (* Bertrand`ElementaryIntegralQ[f, x] -- the decision predicate of the method. *)

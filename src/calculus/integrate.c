@@ -2851,6 +2851,11 @@ static Expr* builtin_bronstein_eiq(Expr* res) {
 static Expr* builtin_bertrand_eiq(Expr* res) {
     return method_eiq_autoload(res, "Bertrand`ElementaryIntegralQ", bertrand_load_ok);
 }
+/* Bertrand`BertrandData[f, x]: the same stand-in (a DownValue in
+ * src/internal/bertrand/Data.m once the package is read). */
+static Expr* builtin_bertrand_data(Expr* res) {
+    return method_eiq_autoload(res, "Bertrand`BertrandData", bertrand_load_ok);
+}
 static Expr* builtin_goursat_eiq(Expr* res) {
     return method_eiq_autoload(res, "GeneralisedGoursat`ElementaryIntegralQ", gg_lazy_load);
 }
@@ -5253,6 +5258,8 @@ typedef enum {
     IP_HOLONOMIC, IP_BESSELHYPER, IP_LOGBYPARTS, IP_TRAGER, IP_BRONSTEIN, IP_PMT,
     IP_GOURSAT, IP_PMS, IP_ROACH, IP_RISCHEARLY, IP_SPECIALBYPARTS, IP_EXPREWRITE, IP_RESUMED,
     IP_TRAGERNESTED, IP_BERTRAND, IP_GUNTHER, IP_TRAGERCONST,
+    IP_RESUMEDBRONSTEIN, IP_RESUMEDNESTED, IP_RESUMEDCONST,
+    IP_ELLIPTICTRIG, IP_SAWTOOTH,
     IP_NSTAGES
 } IntegrateProfStage;
 
@@ -5264,9 +5271,73 @@ static const char* const ip_stage_name[IP_NSTAGES] = {
     "14 CRCTable", "20 GRTable", "14b PolyLogLadder", "14c Holonomic", "14d BesselHypergeometric", "15 LogByParts",
     "08b Trager", "08c Bronstein", "16 ParallelMixedTower", "17 GeneralisedGoursat", "18 ParallelMixedSpecial",
     "19 RoachMeijerG", "08d RischEarly", "15b SpecialByParts", "15c ExpRewrite",
-    "17b Trager/Bronstein resumed", "16a Trager (nested radicals)", "08a Bertrand",
-    "08a+ GeneralisedGunther", "18b Trager (algebraic constants)"
+    "17b Trager resumed", "16a Trager (nested radicals)", "08a Bertrand",
+    "08a+ GeneralisedGunther", "18b Trager (algebraic constants)",
+    "17c Bronstein resumed", "17d Trager (nested) resumed", "21 Trager (constants) resumed",
+    "01c EllipticTrig", "01d InverseTrigSawtooth"
 };
+
+/* The public name of each stage, the value of Integrate`$LastCascadeStage
+ * (see ip_note_stage).  Stable and readable: the profile labels above carry the
+ * historical position numbers, which move when the cascade is reordered; these
+ * do not.  Most are the Method -> "..." name of the stage's algorithm.  The
+ * mapping is documented in docs/spec/builtins/calculus.md
+ * (Integrate`$LastCascadeStage). */
+static const char* const ip_stage_public[IP_NSTAGES] = {
+    "Undefined", "UnitStep", "BronsteinRational", "LinearRadicals",
+    "QuadraticRadicals", "LinearRatioRadicals", "ChebychevAlgebraic",
+    "Fresnel", "GammaPower", "Linearity", "LinearArgument",
+    "Weierstrass", "DerivativeDivides", "RischTranscendental",
+    "CRCTable", "GRTable", "PolyLogLadder", "Holonomic", "BesselHypergeometric", "LogByParts",
+    "Trager", "Bronstein", "ParallelMixedTower", "GeneralisedGoursat", "ParallelMixedSpecial",
+    "Roach", "RischTranscendentalEarly", "SpecialByParts", "ExpRewrite",
+    "TragerResumed", "TragerNested", "Bertrand",
+    "GeneralisedGunther", "TragerConstants",
+    "BronsteinResumed", "TragerNestedResumed", "TragerConstantsResumed",
+    "EllipticTrig", "InverseTrigSawtooth"
+};
+
+/* Integrate`$LastCascadeStage bookkeeping, outermost Automatic frame only:
+ * the stage whose answer the cascade returned, and the first stage that
+ * proved the integrand non-elementary (-1: none yet). */
+static int g_ip_close_stage = -1;
+static int g_ip_cert_stage  = -1;
+
+/* Record what a stage did at the outermost frame: an answer (r non-NULL and
+ * not an in-flight Abort/Throw) names the closing stage; else a certificate
+ * raised during the stage (`cert`) names the first certifying stage. */
+static void ip_note_stage(int stage, const Expr* r, bool cert) {
+    if (g_integrate_depth != 1) return;
+    if (r) {
+        if (!eval_is_inflight_unwind(r)) g_ip_close_stage = stage;
+    } else if (cert && g_ip_cert_stage < 0) {
+        g_ip_cert_stage = stage;
+    }
+}
+
+/* Integrate`$LastCascadeStage := value, without the evaluation-clock bump
+ * (diagnostic bookkeeping, as $MessageList: no stamp depends on it). */
+static void ip_publish_stage_value(Expr* value) {
+    Expr* sym = expr_new_symbol(SYM_IntegrateLastCascadeStage);
+    symtab_set_bookkeeping_value(SYM_IntegrateLastCascadeStage, sym, value);
+    expr_free(sym);
+    expr_free(value);
+}
+
+/* Publish the outcome of the outermost Automatic cascade: the closing stage's
+ * name, "<stage> (certificate)" when nothing answered and a stage proved the
+ * integrand non-elementary, None when neither. */
+static void ip_publish_stage(bool answered) {
+    char buf[96];
+    if (answered && g_ip_close_stage >= 0) {
+        ip_publish_stage_value(expr_new_string(ip_stage_public[g_ip_close_stage]));
+    } else if (!answered && g_ip_cert_stage >= 0) {
+        snprintf(buf, sizeof buf, "%s (certificate)", ip_stage_public[g_ip_cert_stage]);
+        ip_publish_stage_value(expr_new_string(buf));
+    } else {
+        ip_publish_stage_value(expr_new_symbol(SYM_None));
+    }
+}
 static long   g_ip_entries = 0;   /* cascade passes over one integrand */
 static double g_ip_secs[IP_NSTAGES];
 static long   g_ip_calls[IP_NSTAGES];
@@ -5370,10 +5441,16 @@ static void ip_account(int stage, double t0, const Expr* r) {
 /* Every stage is also an overflow boundary (stage_contain_overflow): a stage
  * whose evaluation tripped $RecursionLimit declines, and the flag is cleared so
  * the stages after it run normally. */
+/* It also records the stage for Integrate`$LastCascadeStage (ip_note_stage):
+ * a certificate is a cascade_nonelem raised, or Integrate::nonelem announced,
+ * during the stage.  The macro is expanded only in the Automatic case of the
+ * cascade, where cascade_nonelem is in scope. */
 #define IP_STAGE(stage, callexpr)                                            \
     do {                                                                     \
         if (!result) {                                                       \
             bool _ip_ovf0 = eval_overflow_fired();                           \
+            bool _ip_ne0 = cascade_nonelem;                                  \
+            int _ip_ann0 = g_integrate_nonelem_announced;                    \
             if (ip_enabled()) {                                              \
                 double _ip_t0 = ip_mono_seconds();                           \
                 if (g_integrate_depth == 1) {                                \
@@ -5387,6 +5464,9 @@ static void ip_account(int stage, double t0, const Expr* r) {
                 result = (callexpr);                                         \
                 result = stage_contain_overflow(result, _ip_ovf0);           \
             }                                                                \
+            ip_note_stage((stage), result,                                   \
+                          (cascade_nonelem && !_ip_ne0) ||                   \
+                          g_integrate_nonelem_announced != _ip_ann0);        \
         }                                                                    \
     } while (0)
 
@@ -7097,6 +7177,13 @@ static Expr* builtin_integrate_body(Expr* res) {
             if (ip_enabled() && g_integrate_depth == 1) {
                 ip_flush_inflight(); g_ip_entries++;
             }
+            /* Integrate`$LastCascadeStage: a fresh outermost pass; None until
+             * it ends (a run cut short by TimeConstrained leaves None, not the
+             * previous call's stage) */
+            if (g_integrate_depth == 1) {
+                g_ip_close_stage = g_ip_cert_stage = -1;
+                ip_publish_stage_value(expr_new_symbol(SYM_None));
+            }
             IP_STAGE(IP_UNDEFINED, try_undefined(effective_f, x));
             /* A step factor with a linear argument, g(x) UnitStep[x - a]: the
              * continuous antiderivative (G(x) - G(a)) UnitStep[x - a].  Cheap
@@ -7106,8 +7193,14 @@ static Expr* builtin_integrate_body(Expr* res) {
             /* (A + B Sin[k x]^2)^(+-1/2), (A + B Cos[k x])^(+-1/2): incomplete
              * EllipticF/E by definition -- a structural recogniser the cascade
              * would otherwise grind on for its whole budget. */
-            if (!result) result = integrate_elliptic_trig_indefinite(effective_f, x);
-            if (!result) result = try_invtrig_sawtooth(effective_f, x);
+            if (!result) {
+                result = integrate_elliptic_trig_indefinite(effective_f, x);
+                ip_note_stage(IP_ELLIPTICTRIG, result, false);
+            }
+            if (!result) {
+                result = try_invtrig_sawtooth(effective_f, x);
+                ip_note_stage(IP_SAWTOOTH, result, false);
+            }
             IP_STAGE(IP_RATIONAL,     try_rational(effective_f, x));
             IP_STAGE(IP_LINRAD,       try_linrad(effective_f, x));
             IP_STAGE(IP_QUADRAD,      try_quadrad(effective_f, x));
@@ -7161,6 +7254,7 @@ static Expr* builtin_integrate_body(Expr* res) {
                     bool gu_taken = false;
                     result = gu_take_held(result, effective_f, x, trager_expired, &gu_taken);
                     if (gu_taken) cascade_nonelem = trager_expired = false;   /* a verified answer */
+                    if (gu_taken) ip_note_stage(IP_GUNTHER, result, false);
                 }
                 IP_STAGE(IP_BRONSTEIN, try_bronstein_cascade(effective_f, x, &cascade_nonelem,
                                                              &bronstein_expired));
@@ -7309,16 +7403,17 @@ static Expr* builtin_integrate_body(Expr* res) {
                     IP_STAGE(IP_RESUMED, try_cascade_resumed("Integrate`Trager", effective_f, x,
                                                              &cascade_nonelem));
                 if (bronstein_expired)
-                    IP_STAGE(IP_RESUMED, try_cascade_resumed("Integrate`Bronstein", effective_f, x,
+                    IP_STAGE(IP_RESUMEDBRONSTEIN, try_cascade_resumed("Integrate`Bronstein", effective_f, x,
                                                              &cascade_nonelem));
                 if (trager_nested_expired)
-                    IP_STAGE(IP_RESUMED, try_trager_nested_resumed(effective_f, x, &cascade_nonelem));
+                    IP_STAGE(IP_RESUMEDNESTED, try_trager_nested_resumed(effective_f, x, &cascade_nonelem));
             }
             {   /* the held GeneralisedGunther answer, if Trager's budget ran out:
                  * whatever closed the integrand since wins with fewer RootSums */
                 bool gu_taken = false;
                 result = gu_take_held(result, effective_f, x, false, &gu_taken);
                 if (gu_taken) cascade_nonelem = false;
+                if (gu_taken) ip_note_stage(IP_GUNTHER, result, false);
             }
             /* ParallelMixedTower in full, deferred from above, once the resumed
              * method has also declined */
@@ -7388,7 +7483,9 @@ static Expr* builtin_integrate_body(Expr* res) {
              * budget ran out and nothing since closed the integrand (R4-C04).
              * Outermost Integrate only, as the other resumed stages. */
             if (trager_const_expired && !g_integrate_no_special && !cascade_nonelem && g_integrate_depth == 1)
-                IP_STAGE(IP_RESUMED, try_cascade_resumed("Integrate`Trager", effective_f, x, &cascade_nonelem));
+                IP_STAGE(IP_RESUMEDCONST, try_cascade_resumed("Integrate`Trager", effective_f, x, &cascade_nonelem));
+            /* the outermost Automatic pass is over: Integrate`$LastCascadeStage */
+            if (g_integrate_depth == 1) ip_publish_stage(result != NULL && !eval_is_inflight_unwind(result));
             break;
         case METHOD_RATIONAL: {
             IntratMethodOptions saved_ro;
@@ -7647,8 +7744,9 @@ void integrate_init(void) {
         "modulo good primes for n = 2). It returns the antiderivative, verified exactly "
         "(PossibleZeroQ[D[F, x] - f]) and presented like the radical engine's, or $Failed "
         "when it declines; a decline never asserts non-elementarity. Bounded by "
-        "Integrate`$GeneralisedGuntherBudget CPU seconds (default 30). Not a stage of the "
-        "Automatic cascade.");
+        "Integrate`$GeneralisedGuntherBudget CPU seconds (default 30). Also a stage of the "
+        "Automatic cascade, after Bertrand and before the early Trager stage (budget "
+        "$GuntherCascadeBudget; there it never issues a certificate).");
     symtab_add_builtin("Integrate`PinnedCascadeCount", builtin_integrate_pinned_cascade_count);
     symtab_get_def("Integrate`PinnedCascadeCount")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Integrate`PinnedCascadeCount",
@@ -7775,6 +7873,25 @@ void integrate_init(void) {
         "exists (a second-kind pole at infinity, a holomorphic remainder, a residue\n"
         "divisor of infinite order), or unevaluated, with an ElementaryIntegralQ::undec\n"
         "message, when f is outside one square root over Q of genus >= 1.");
+    symtab_add_builtin("Bertrand`BertrandData", builtin_bertrand_data);
+    symtab_get_def("Bertrand`BertrandData")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Bertrand`BertrandData",
+        "Bertrand`BertrandData[f, x] runs Bertrand's algorithm on f (a rational function of x and one "
+        "square root, genus >= 1) and returns its intermediate objects as an Association instead of "
+        "an antiderivative: \"Genus\", \"Curve\" (the squarefree radicand f, w^2 = f), \"w\", "
+        "\"RationalPart\" and \"B\" (integrand = RationalPart + B w); the model \"OddModel\" F(t) in "
+        "\"ModelVariable\", \"WeierstrassPoint\" (Infinity for odd degree, else the root a moved to "
+        "infinity), \"Transformation\" (x -> a + 1/t, or None), \"WeierstrassPolynomial\" (the "
+        "irreducible factor a is a root of when a is not rational, else None); \"Hermite\" -> {U, P, Q} "
+        "(B w dx = d(U w) + P/(Q w) dx on the model); \"ResiduePolynomial\" R(Z), \"ResidueField\" "
+        "(\"Q\" or its minimal polynomial), \"Residues\", \"QBasis\"; \"Divisors\" -> the basis "
+        "divisors E_i in Mumford form {A, B}; \"GoodPrimes\", \"OrdersModP\" (per divisor, "
+        "<|p -> order of E_i mod p|>), \"CandidateOrders\" (the only possible order n_i, Infinity "
+        "when none); \"Generators\" -> {u, v} with u + v w of divisor n_i E_i (None when n_i E_i is "
+        "not principal), \"LogCoefficients\"; and \"Verdict\" (\"Elementary\", \"NonElementary\", "
+        "\"Declined\" or \"Failed\") with \"Reason\". A key is present only when its stage ran. The "
+        "log part is always the Q-basis construction, and the order of each E_i is computed at every "
+        "good prime.");
     symtab_add_builtin("GeneralisedGoursat`ElementaryIntegralQ", builtin_goursat_eiq);
     symtab_get_def("GeneralisedGoursat`ElementaryIntegralQ")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("GeneralisedGoursat`ElementaryIntegralQ",
@@ -7819,6 +7936,24 @@ void integrate_init(void) {
         symtab_add_own_value("Integrate`$CascadeParameters", sym, rhs);
         expr_free(sym); expr_free(rhs);
     }
+    {   /* Integrate`$LastCascadeStage: None until an Automatic Integrate runs */
+        Expr* sym = expr_new_symbol(SYM_IntegrateLastCascadeStage);
+        Expr* rhs = expr_new_symbol(SYM_None);
+        symtab_add_own_value(SYM_IntegrateLastCascadeStage, sym, rhs);
+        expr_free(sym); expr_free(rhs);
+    }
+    symtab_set_docstring(SYM_IntegrateLastCascadeStage,
+        "Integrate`$LastCascadeStage is the name of the stage that closed the last outermost "
+        "Automatic Integrate[f, x] (indefinite): a string such as \"BronsteinRational\", "
+        "\"DerivativeDivides\", \"RischTranscendental\", \"Bertrand\", \"GeneralisedGunther\", "
+        "\"Trager\", \"TragerNested\", \"Bronstein\", \"ParallelMixedTower\", "
+        "\"GeneralisedGoursat\", \"ParallelMixedSpecial\" (mostly the Method -> \"...\" name of "
+        "the stage's algorithm). When nothing answered and a stage proved the integrand has no "
+        "elementary antiderivative it is \"<stage> (certificate)\", e.g. \"Bertrand (certificate)\"; "
+        "None when neither (or before any Automatic Integrate). Set only by the outermost frame: "
+        "a sub-integral a stage computes does not change it. A pinned Method -> \"...\" call "
+        "leaves it unchanged; a call answered from the failure memo of the same evaluation keeps "
+        "the value of the first pass.");
     symtab_set_docstring("Integrate`$CascadeParameters",
         "Integrate`$CascadeParameters (default {\"Trager\"}) names the stages of the Automatic "
         "Integrate cascade that an integrand with symbolic parameters may reach: a list of stage "

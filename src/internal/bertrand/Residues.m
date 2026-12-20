@@ -82,16 +82,16 @@ btResidueFieldTower[F0_Association, R_, Z_Symbol, t_Symbol] := Module[
     throwInternal["ResidueFieldOverRoots", <|"R" -> R|>]];
   <|"F" -> K, "roots" -> roots, "base" -> (s -> th)|>];
 
-btResidues::usage = "btResidues[F0, P, Q, f, x] gathers the residue data of P/(Q w) dx over the base field F0 (Q, or Q(theta) = fieldNF[s, mu, theta]): <|\"F\" -> residue field L, \"basis\" -> {beta_i}, \"E\" -> {E_i}, \"P\", \"Q\", \"f\" -> the data over L|> with D_i = E_i - sigma(E_i) the divisor of beta_i. \"basis\" is {} when there are no residues.";
+btResidues::usage = "btResidues[F0, P, Q, f, x] gathers the residue data of P/(Q w) dx over the base field F0 (Q, or Q(theta) = fieldNF[s, mu, theta]): <|\"F\" -> residue field L, \"basis\" -> {beta_i}, \"E\" -> {E_i}, \"P\", \"Q\", \"f\" -> the data over L, \"R\" -> the residue polynomial R(Z) (over F0), \"roots\" -> the residues in L|> with D_i = E_i - sigma(E_i) the divisor of beta_i. \"basis\" is {} when there are no residues.";
 btResidues[F0_Association, P0_, Q0_, f0_, x_Symbol] := Module[
   {Z = Unique["Z"], t = Unique["t"], R, rf, F, roots, pairs, qb, H, es, P = P0, Q = Q0, f = f0, sub = None},
   If[F0["Type"] === "Q",
     R = btResiduePolynomial[P, Q, f, x, Z];
-    If[R === 1, Return[<|"F" -> F0, "basis" -> {}, "E" -> {}, "P" -> P, "Q" -> Q, "f" -> f|>, Module]];
+    If[R === 1, Return[<|"F" -> F0, "basis" -> {}, "E" -> {}, "P" -> P, "Q" -> Q, "f" -> f, "R" -> 1, "roots" -> {}|>, Module]];
     rf = residueField[R, Z, t],
     (* over Q(theta): R(Z) over F0, made squarefree over F0, then the absolute field *)
     R = btResiduePolynomialOver[F0, P, Q, f, x, Z];
-    If[R === 1, Return[<|"F" -> F0, "basis" -> {}, "E" -> {}, "P" -> P, "Q" -> Q, "f" -> f|>, Module]];
+    If[R === 1, Return[<|"F" -> F0, "basis" -> {}, "E" -> {}, "P" -> P, "Q" -> Q, "f" -> f, "R" -> 1, "roots" -> {}|>, Module]];
     rf = btResidueFieldOver[F0, R, Z, t];
     sub = rf["base"];
     {P, Q, f} = kc[rf["F"], # /. sub] & /@ {P, Q, f}];
@@ -104,7 +104,7 @@ btResidues[F0_Association, P0_, Q0_, f0_, x_Symbol] := Module[
   es = Table[btBasisDivisor[F, H, qb["coeffs"][[pairs[[All, 1]], i]], f, x], {i, Length[qb["basis"]]}];
   btVerbose[1, "basis divisors E_i in Mumford representation {A, B} (A | B^2 - f)", "E" -> es];
   btVerbose[2, "residue divisors of the conjugate pairs (Mumford)", "H" -> H];
-  <|"F" -> F, "basis" -> qb["basis"], "E" -> es, "P" -> P, "Q" -> Q, "f" -> f, "base" -> sub|>];
+  <|"F" -> F, "basis" -> qb["basis"], "E" -> es, "P" -> P, "Q" -> Q, "f" -> f, "base" -> sub, "R" -> R, "roots" -> roots|>];
 
 btResiduePolynomialOver::usage = "btResiduePolynomialOver[F0, P, Q, f, x, Z] is btResiduePolynomial over the number field F0 (Q monic, squarefree, coprime to f and P): the monic squarefree part over F0 of S(Z^2), S the characteristic polynomial of multiplication by r = P^2/(Q'^2 f) mod Q in F0[x]/(Q) (so the roots of S are the values r(x_i) at the roots x_i of Q). It is computed from the traces Tr(r^k), k = 1..deg Q, by Newton's identities -- O(deg Q^2) operations in F0, where a resultant over Q[s] reduced modulo mu afterwards swelled to thousands of digits (19 s on a sextic theta). 1 when Q is constant.";
 btResiduePolynomialOver[F0_Association, P_, Q0_, f_, x_Symbol, Z_Symbol] := Module[
