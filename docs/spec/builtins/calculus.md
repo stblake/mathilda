@@ -4421,7 +4421,10 @@ LinearRatioRadicals, 06 ChebychevAlgebraic (both slots) and the Chebychev 2F1 of
 a non-elementary binomial, by the zero test of `D[F, x] - f` (then of its
 `PowerExpand`). A decisive failure is a bug: the stage declines and the cascade
 continues; an undecided test keeps the answer, as `PossibleZeroQ` would. The
-final normalisation every answer goes through (`intsimp_finalize`) is kept only
+2F1 is tried in its named form first and, when that fails, as the bare 2F1:
+`FunctionExpand`'s `EllipticF` form of 2F1(-1/4, 1/4; 5/4; z) is not the 2F1 on
+the cut z > 1, and `Integrate[(2 x^4 - 1)^(1/4), x]` was wrong for real x >
+2^(-1/4); it is now the bare 2F1. The final normalisation every answer goes through (`intsimp_finalize`) is kept only
 when `D[G - F, x]` is shown to be zero, G the normalised and F the stage's
 answer (first with each transcendental kernel read as an independent symbol,
 which settles an exact identity without differentiating the kernels); otherwise

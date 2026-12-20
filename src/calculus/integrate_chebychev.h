@@ -65,6 +65,12 @@ bool integrate_chebychev_nonelementary(Expr* f, Expr* x);
  * not take ownership. */
 Expr* integrate_chebychev_hypergeometric(Expr* f, Expr* x);
 
+/* The same, with the 2F1 written as a named function (FunctionExpand) only when
+ * named_form is true.  The named form is not always the same function on the
+ * cut of the 2F1, so a caller verifies it and falls back to named_form = false
+ * (try_binomial_special in integrate.c). */
+Expr* integrate_chebychev_hypergeometric_form(Expr* f, Expr* x, bool named_form);
+
 /* `Integrate`ChebychevAlgebraic[f, x]` builtin.  Same algorithm as the cascade
  * entry.  Strict: returns NULL (unevaluated) when the integrand is not a
  * Chebychev binomial or the integral is non-elementary. */

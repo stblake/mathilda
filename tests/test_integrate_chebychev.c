@@ -181,6 +181,13 @@ static void test_nonelementary_hypergeometric(void) {
     special_ok("x^(-1/3)/Sqrt[1 - x]");
     special_ok("(1 + x^3)^(1/3)");
     special_ok("x^2 (b + a x^5)^(1/3)");     /* symbolic a, b */
+    /* The EllipticF form FunctionExpand gives for 2F1(-1/4, 1/4; 5/4; z) is not
+     * the 2F1 on the cut z > 1: the named answer was wrong for every real
+     * x > 2^(-1/4) (found by the cascade's differentiation check, 2026-12-20).
+     * It fails the check, and the bare 2F1 answers. */
+    special_ok("(2 x^4 - 1)^(1/4)");
+    check_eq("Integrate[(2 x^4 - 1)^(1/4), x]",
+             "(x (-1 + 2 x^4)^(1/4) Hypergeometric2F1[-1/4, 1/4, 5/4, 2 x^4])/(1 - 2 x^4)^(1/4)");
     /* the named form FunctionExpand finds is kept */
     check_eq("FreeQ[Integrate[1/Sqrt[1 + x^4], x], Hypergeometric2F1 | HypergeometricPFQ]",
              "True");

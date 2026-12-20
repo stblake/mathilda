@@ -712,6 +712,10 @@ bool integrate_chebychev_nonelementary(Expr* f, Expr* x) {
 }
 
 Expr* integrate_chebychev_hypergeometric(Expr* f, Expr* x) {
+    return integrate_chebychev_hypergeometric_form(f, x, true);
+}
+
+Expr* integrate_chebychev_hypergeometric_form(Expr* f, Expr* x, bool named_form) {
     if (!integrate_chebychev_nonelementary(f, x)) return NULL;
     Expr* C = NULL; Expr* a = NULL; Expr* b = NULL;
     int64_t pn, pd, qn, qd, rn, rd;
@@ -731,10 +735,15 @@ Expr* integrate_chebychev_hypergeometric(Expr* f, Expr* x) {
                      expr_copy(xr));
     Expr* F21 = expr_new_function(expr_new_symbol(SYM_Hypergeometric2F1), (Expr*[]){
         mk_fn2("Times", mk_int(-1), expr_copy(q)), expr_copy(mu), mu1, z }, 4);
-    /* A named form when FunctionExpand has one (EllipticF for 1/Sqrt[1 + x^4]):
-     * an identity of the function, so the branch-safe prefactor still holds.
-     * Bounded: its integration probes are binomials of this same class. */
-    if (ch_named_depth == 0) {
+    /* A named form when FunctionExpand has one (EllipticF for 1/Sqrt[1 + x^4]),
+     * meant as an identity of the function so that the branch-safe prefactor
+     * still holds.  It is not always one on the cut z > 1: the EllipticF form
+     * of 2F1(-1/4, 1/4; 5/4; z) differs there, and the answer to
+     * (2 x^4 - 1)^(1/4) was wrong for every real x > 2^(-1/4).  So the caller
+     * differentiates the named answer back and, if it fails, asks again with
+     * named_form = false for the 2F1 itself.  Bounded: its integration probes
+     * are binomials of this same class. */
+    if (named_form && ch_named_depth == 0) {
         ch_named_depth++;
         Expr* named = eval_take(mk_fn3(SYM_CPUTimeConstrained,
             mk_fn1("Quiet", mk_fn1("FunctionExpand", expr_copy(F21))),

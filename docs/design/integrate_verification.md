@@ -46,7 +46,10 @@ DerivativeDivides), and the Chebychev 2F1 of a non-elementary binomial
 (`try_binomial_special`, counted in the 18 ParallelMixedSpecial row because it
 competes with a PMS elliptic pencil there). Each answer is now checked by
 `integrate_verify_stage` with R = D[F, x] - f, f the integrand the stage was
-given:
+given. The 2F1 is checked in its named form (the `EllipticF`/`EllipticE`
+expression `FunctionExpand` gives) and, if that fails, again as the bare 2F1:
+the named form is not always the same function on the cut of the 2F1 (see
+"Bugs found").
 
 - **Fail** is a bug in the stage. The answer is dropped, the stage declines,
   and the cascade continues with the next stage. The failure is counted in
@@ -131,13 +134,27 @@ In both places a decided FALSE never reaches the user.
 
 ## Cost
 
-The checks are budget-free: on the 985 rational and algebraic integrands of the
+The checks are budget-free. On the 985 rational and algebraic integrands of the
 integration shootout (`benchmarks/256-integration-shootout/corpus.tsv`, classes
-R, A, M, B) the stage checks took 4.8 s and the rewrite checks 4.0 s out of
-3268 s of integration (0.27 %), at most a few tens of milliseconds per answer.
+R, A, M, B), the final run spent 2.3 s in checks out of 1502 s of integration
+(0.15 %): 1.2 s on 459 answers of stages 02-06, 0.6 s on 63 binomial
+special-function answers, and 0.5 s on 57 rewrites. That is a few milliseconds
+per answer, at most a few tens; a rational answer of stage 02 costs about
+0.5 ms.
+
+On the push tier of the integration family (`ctest -L integrate-family -LE
+nightly`, 266 suites), each suite was run with the library before and after the
+change back to back. The 264 suites that pass under both took 3940 CPU s before
+and 3853 CPU s after (-2.2 %). That is within the noise of a shared machine: no
+suite moved by more than its run-to-run spread, checked by re-running the largest
+mover.
+
 The kernel abstraction (step 3) brings the most expensive rewrite check seen,
 on a Trager answer with merged `EllipticE` coefficients
-(`x^3 (1 + x^3)^(3/2)/(x - 2)`, 457 leaves), from 0.78 s to 0.10 s.
+(`x^3 (1 + x^3)^(3/2)/(x - 2)`, 457 leaves), from 0.78 s to 0.10 s. The largest
+answers in the corpus, Bronstein's 3800-4400-leaf answers to the `constk` and
+`logxy` families, cost nothing: the normalisation leaves them unchanged, so step
+1 settles them.
 
 ## Bugs found
 
@@ -160,3 +177,21 @@ sq = Sqrt[2]. The stage now makes that substitution quietly (hidden from
 `Check[]` as well) and declines on an `Indeterminate` or infinite value. The
 cascade then answers `2 x s - 4 Log[3 + 2 x + 2 s]` and
 `-Log[3 x^2 + (2 x - 2) s]/2`, which the check verifies.
+
+The second corpus run found one more, in the binomial special-function answer:
+`Integrate[(2 x^4 - 1)^(1/4), x]` was
+
+```
+x (2 x^4 - 1)^(1/4) (((1 - 2 x^4)^(3/4) Sqrt[-1/(2 x^4 - 1)])/2
+    + EllipticF[ArcSin[(2 x^4/(2 x^4 - 1))^(1/4)], -1]/(2 (1 - 2 x^4)^(1/4) (1 + 1/(2 x^4 - 1))^(1/4)))
+  / (1 - 2 x^4)^(1/4)
+```
+
+and D[F, x] - f is -4.72 at x = 2, wrong for every real x > 2^(-1/4). The
+Chebychev 2F1, x (2 x^4 - 1)^(1/4) (1 - 2 x^4)^(-1/4) 2F1(-1/4, 1/4; 5/4; 2 x^4),
+is right. The fault is the named form: `FunctionExpand` writes
+2F1(-1/4, 1/4; 5/4; z) as an `EllipticF` expression that agrees with it off the
+real axis but not on the cut z > 1 (at z = 2 they differ by 0.954 + 0.954 I).
+The named answer now fails the check, and the bare 2F1 is returned.
+`FunctionExpand` itself is unchanged; the identity it applies holds only off the
+cut.

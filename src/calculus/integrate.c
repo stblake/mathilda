@@ -4072,9 +4072,21 @@ extern int g_integrate_no_hypergeometric;   /* defined with the cascade below */
  * the budget only bounds the search for a SMALLER answer: a pencil PMS finds
  * after it would have lost the comparison anyway (the cubic ones all do), so
  * the answer no longer depends on where the budget falls. */
-static Expr* try_binomial_special(Expr* f, Expr* x) {
-    Expr* cheb = g_integrate_no_hypergeometric ? NULL
-                                               : integrate_chebychev_hypergeometric(f, x);
+static Expr* integrate_verify_stage(int stage, Expr* r, const Expr* f, const Expr* x);
+/* `row` is the Integrate`VerificationStats row the 2F1's checks count in. */
+static Expr* try_binomial_special(Expr* f, Expr* x, int row) {
+    /* The 2F1 is exact by construction, but its named form (FunctionExpand)
+     * need not be the same function on the 2F1's cut: both are differentiated
+     * back, the named one first, the bare 2F1 if it fails. */
+    Expr* cheb = NULL;
+    if (!g_integrate_no_hypergeometric) {
+        cheb = integrate_verify_stage(row, integrate_chebychev_hypergeometric_form(f, x, true), f, x);
+        if (!cheb || eval_is_inflight_unwind(cheb)) {
+            if (cheb) return cheb;                 /* an Abort: pass it on */
+            cheb = integrate_verify_stage(row, integrate_chebychev_hypergeometric_form(f, x, false), f, x);
+        }
+        if (cheb && eval_is_inflight_unwind(cheb)) return cheb;
+    }
     Expr* pms = try_parallelmixedspecial(f, x, PMS_BINOMIAL_BUDGET_SECONDS);
     if (!cheb) return pms;
     if (!pms) return cheb;
@@ -7686,10 +7698,7 @@ static Expr* builtin_integrate_body(Expr* res) {
              * its 2F1 and a PMS elliptic pencil (try_binomial_special), so the
              * answer does not depend on PMS_BINOMIAL_BUDGET_SECONDS. */
             if (!g_integrate_no_special && binom_nonelem)
-                /* the 2F1 is exact by construction and never differentiated
-                 * back inside: the answer is checked here (PMS row) */
-                IP_STAGE(IP_PMS,      integrate_verify_stage(IP_PMS,
-                                          try_binomial_special(effective_f, x), effective_f, x));
+                IP_STAGE(IP_PMS,      try_binomial_special(effective_f, x, IP_PMS));
             else if (!g_integrate_no_special)
                 IP_STAGE(IP_PMS,      try_parallelmixedspecial(effective_f, x,
                                                                PMS_CASCADE_BUDGET_SECONDS));
