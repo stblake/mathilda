@@ -346,6 +346,30 @@ static void test_complex_constants(void) {
             " st[J + Root[#^3 - # - 1 &, 1]] === F0 && st[J] === J]");
 }
 
+/* logarithms over an imaginary quadratic field: two of the three involutions
+ * of x/Sqrt[x^4 + 10 x^2 - 96 x - 71] are over Q(I Sqrt[2]), and the second
+ * level of a cube root works over Q(I Sqrt[3]).  The reduction writes c Log[A
+ * + I B] outside any RootSum, which the presentation never put in real form
+ * (its real form ran only on what it expanded out of a RootSum): 596 and 397
+ * leaves, complex.  Now the real form (candidate C), and the logarithm
+ * families merged in the function field (candidate D, ggMergeLogFamilies): the
+ * four ArcTanh of coefficients 1/2, 1/4, 1/8, 1/8 are one logarithm of a unit,
+ * the answer of the Trager and Bertrand methods */
+static void test_imaginary_quadratic_constants(void) {
+    TR_TRUE("With[{f = x/Sqrt[x^4 + 10 x^2 - 96 x - 71]}, With[{r = ggRun[f]},"
+            " ggOK[f, r] && ggReal[r] && LeafCount[r] <= 100 && Trager`RealJumps[f, r, x] === {}]]");
+    TR_TRUE("With[{f = (x^6 - 2 x^3 + 4)/((x^3 - 4) (x^3 - 2)^(2/3) (x^3 - 1))}, With[{r = ggRun[f]},"
+            " ggOK[f, r] && ggReal[r] && LeafCount[r] <= 260 && Trager`RealJumps[f, r, x] === {}]]");
+    /* the merge itself: (y - x)(y + x) = 1 on y^2 = x^2 + 1, so
+     * Log[x + y]/2 - Log[y - x]/2 = Log[(x + y)^2]/2 = Log[x + y] */
+    TR_TRUE("With[{r = GeneralisedGoursat`Private`ggMergeLogFamilies[1/Sqrt[x^2 + 1],"
+            " Log[x + Sqrt[x^2 + 1]]/2 - Log[Sqrt[x^2 + 1] - x]/2, x]},"
+            " Count[r, _Log, {0, Infinity}] === 1 && PossibleZeroQ[r - Log[x + Sqrt[1 + x^2]]]]");
+    /* a single logarithm, or a complex coefficient, is left alone */
+    TR_TRUE("GeneralisedGoursat`Private`ggMergeLogFamilies[1/Sqrt[x^2 + 1], Log[x + Sqrt[x^2 + 1]], x] ==="
+            " Log[x + Sqrt[x^2 + 1]]");
+}
+
 #include <time.h>
 #define TC_TIMED(fn) do { clock_t c0 = clock(); fn(); \
     fprintf(stderr, "  %-24s %6.2f s\n", #fn, (double)(clock() - c0) / CLOCKS_PER_SEC); } while (0)
@@ -364,6 +388,7 @@ int main(void) {
     TC_TIMED(test_real_continuous);
     TC_TIMED(test_jump_detector);
     TC_TIMED(test_complex_constants);
+    TC_TIMED(test_imaginary_quadratic_constants);
     printf("goursat_presentation: %d assertions passed\n", tr_assertions);
     return 0;
 }

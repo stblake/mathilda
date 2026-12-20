@@ -26,7 +26,10 @@
 (*   2. Trager`Private`realForm: every complex logarithm c Log[A + I B] as its   *)
 (*      formal real part c1/2 Log[A^2 + B^2] - c2 ArcTan[B/A] (an antiderivative *)
 (*      again, since the integrand is real: attempted only when it is free of  *)
-(*      I).                                                                    *)
+(*      I) -- on the explicit sums and on the complex logarithms the reduction *)
+(*      writes itself outside any RootSum (candidate C below).                 *)
+(*   2b. ggMergeLogFamilies: each family of logarithms merged into one, the   *)
+(*      product of its arguments formed in the function field (candidate D).  *)
 (*   3. Trager`Private`presentLogsRaw: logarithms with coefficients equal up to  *)
 (*      sign combined, conjugate pairs Log[(A + r B)/(A - r B)] as ArcTanh,      *)
 (*      half angles, arguments collected in the powers of the radical, ArcTanh  *)
@@ -76,20 +79,146 @@ presentRawMaxLeaves[] := 1200; (* the largest candidate given to the combination
 (*      (RootSumPresent`RootSumCandidates, one per spelling of a parametric     *)
 (*      root);                                                                 *)
 (*   B. the rest combined, every RootSum kept.                                 *)
-presentCandidates[f_, F_, x_Symbol] := Module[{gens, ts, rsT, plain, ex, cands},
+(*   C. (the complex logarithms the reduction writes itself.)  An involution    *)
+(*      or a uniformiser over an imaginary quadratic field -- Q(I Sqrt[2]) on  *)
+(*      x/Sqrt[x^4 + 10 x^2 - 96 x - 71], Q(I Sqrt[3]) on the second level of  *)
+(*      a cube root -- gives logarithms with complex logands outside any       *)
+(*      RootSum, c Log[A + I B].  Candidates A and B never reached them: A      *)
+(*      puts in real form only what it expands out of a RootSum, and B combines *)
+(*      the summands free of RootSum without a real form, so such an answer   *)
+(*      stayed complex whatever its size.  C is the real form of those         *)
+(*      summands (Trager`Private`realForm, the radical engine's), then         *)
+(*      combined as in B;                                                     *)
+(*   D. the real (or real-form) summands with their logarithm families merged *)
+(*      in the function field (ggMergeLogFamilies), then written canonically  *)
+(*      (Trager`Private`canonicalLogands): the four ArcTanh of the involutions *)
+(*      of x/Sqrt[x^4 + 10 x^2 - 96 x - 71], coefficients 1/2, 1/4, 1/8, 1/8,   *)
+(*      are one logarithm of a unit, Log[P + Q y]/8, the answer of the other   *)
+(*      methods (Trager's own combination pass merges ArcTanh terms only at   *)
+(*      equal coefficients, and multiplies logands with the radical as a free *)
+(*      symbol, so the product never reduces).  Kept only when it adds no jump *)
+(*      of the imaginary part on the real domain of f (clImJumps): a product  *)
+(*      of logands can change sign where its factors do.                       *)
+presentCandidates[f_, F_, x_Symbol] := Module[{gens, ts, rsT, plain, ex, cands, re, raw, merged},
   (* within the stage's own 4 s (gg_run): the candidates found keep on expiry *)
   cands = RootSumPresent`BoundedCandidates[f, F, x, presentCandidatesTime[]];
   gens = Trager`Private`radicalGenerators[f, x];
   ts = Trager`Private`presentTerms[F, x];
   rsT = Total[Select[ts, !FreeQ[#, RootSum] &]];
   plain = Total[Select[ts, FreeQ[#, RootSum] &]];
-  If[!FreeQ[plain, Log | ArcTan | ArcTanh] && LeafCount[plain] <= presentRawMaxLeaves[],
-    ex = Quiet[Internal`CPUTimeConstrained[
+  raw[e_] := Quiet[Internal`CPUTimeConstrained[
       Block[{Trager`Private`tragerParams = Trager`Private`tragerParamsOf[f, x]},
-        RootSumPresent`TidyConstants[RootSumPresent`CollectCoefficients[Trager`Private`presentLogsRaw[plain, gens, x], x]]],
+        RootSumPresent`TidyConstants[RootSumPresent`CollectCoefficients[Trager`Private`presentLogsRaw[e, gens, x], x]]],
       presentTime[], $Failed]];
+  If[!FreeQ[plain, Log | ArcTan | ArcTanh] && LeafCount[plain] <= presentRawMaxLeaves[],
+    ex = raw[plain];
     If[ex =!= $Failed, AppendTo[cands, rsT + ex]]];
+  (* C and D whatever the size of the summands: the real form is linear in    *)
+  (* them, and the merge is bounded by its time (the 1276 leaves of            *)
+  (* x/Sqrt[x^4 + 10 x^2 - 96 x - 71] are above presentRawMaxLeaves[])       *)
+  If[FreeQ[plain, Log | ArcTanh], Return[DeleteDuplicates[DeleteCases[cands, F]], Module]];
+  (* C: the real form of the complex logarithms outside the RootSums *)
+  re = If[FreeQ[plain, Complex], plain,
+    Quiet[Internal`CPUTimeConstrained[
+      Block[{Trager`Private`tragerParams = Trager`Private`tragerParamsOf[f, x]}, Trager`Private`realForm[plain, x]],
+      presentTime[], $Failed]]];
+  If[re === $Failed || !FreeQ[re, Complex], Return[DeleteDuplicates[DeleteCases[cands, F]], Module]];
+  If[re =!= plain,
+    AppendTo[cands, rsT + re];
+    If[LeafCount[re] <= presentRawMaxLeaves[], ex = raw[re]; If[ex =!= $Failed, AppendTo[cands, rsT + ex]]]];
+  (* D: the logarithm families merged in the function field *)
+  merged = Quiet[Internal`CPUTimeConstrained[ggMergeLogFamilies[f, re, x], presentTime[], $Failed]];
+  If[merged =!= $Failed && merged =!= re && FreeQ[merged, Complex | $Failed | $Aborted],
+    With[{j0 = Trager`Private`clImJumps[f, plain, x], j1 = Trager`Private`clImJumps[f, merged, x]},
+      ggVerbose[1, "presentation: logarithm families merged in the function field (ggMergeLogFamilies)",
+        "leaves" -> {LeafCount[re], LeafCount[merged]}, "imaginary-part jumps" -> {j0, j1}];
+      If[IntegerQ[j0] && IntegerQ[j1] && j1 <= j0, AppendTo[cands, rsT + merged]]]];
   DeleteDuplicates[DeleteCases[cands, F]]];
+
+(* ---- D: logarithm families merged in the function field ------------------- *)
+(* For one radical y = R^(1/n) of f (R a polynomial): every summand c Log[u],  *)
+(* and c ArcTanh[t] = c/2 Log[(1 + t)/(1 - t)], with c a rational number times *)
+(* one constant of its family (Trager`Private`ratioGroups) and u in            *)
+(* Q(x)[y] (Trager`Private`towerReduce, rational coefficients), is            *)
+(*   (k/L) Sum e_i Log[u_i] = (k/L) Log[Prod u_i^e_i]  + 2 Pi I m,              *)
+(* e_i integers.  The product is formed in Q[x][y]/(y^n - R) one factor at a  *)
+(* time, the polynomial content of each product (and every denominator) moved  *)
+(* into a pool of rational logarithms as it appears, so the element stays as   *)
+(* small as the answer it reduces to; a negative power of a + b y (n = 2) is   *)
+(* its conjugate a - b y over the rational a^2 - b^2 R, for n > 2 the factors   *)
+(* of negative exponent are a second product.  A family of one summand, or     *)
+(* one whose exponents exceed mergeMaxExponent[], is kept as it was.  The     *)
+(* result is put through Trager`Private`canonicalLogands (square factors       *)
+(* r h^2 found on a square-root curve, rational factors merged): unverified   *)
+(* here, verified by the caller like every candidate.                         *)
+mergeMaxExponent[] := 16;   (* the largest |e_i| a family is merged with *)
+
+ggMergeLogFamilies::usage = "ggMergeLogFamilies[f, G, x] is the antiderivative G with each family of its logarithms and ArcTanh (coefficients rational multiples of one another, arguments in Q(x)[y], y the single radical of f) written as one logarithm of the product of its arguments, formed in the function field with the rational content split off, then canonical (Trager`Private`canonicalLogands); G when nothing merges. Not verified: a presentation candidate (Present.m, candidate D).";
+ggMergeLogFamilies[f_, G_, x_Symbol] := Module[{td, s, n, Rr, ts, lg, rest = 0, groups, out = 0, merged = False, H},
+  td = Trager`Private`towerData[f, x];
+  If[td === None || Length[td[[3]]] =!= 1 || !PolynomialQ[td[[1, 1]], x], Return[G, Module]];
+  {s, n, Rr} = {td[[3, 1]], td[[2, 1]], Expand[td[[1, 1]]]};
+  ts = Trager`Private`presentTerms[G, x];
+  lg = {};
+  Do[Module[{lt = mergeLogTerm[t, x], w},
+      w = If[lt === None, None, mergeElement[lt[[2]], td, s, n, x]];
+      If[w === None, rest += t, AppendTo[lg, {lt[[1]], w}]]],
+    {t, ts}];
+  groups = Trager`Private`ratioGroups[lg];
+  Do[If[Length[grp] === 1, out += grp[[1, 1]] mergeBack[grp[[1, 2]], s, n, Rr],
+       With[{m = mergeGroup[grp, s, n, Rr, x]},
+         If[m === None, out += Total[#[[1]] mergeBack[#[[2]], s, n, Rr] & /@ grp], merged = True; out += m]]],
+    {grp, groups}];
+  If[!merged, Return[G, Module]];
+  H = rest + out;
+  Quiet[Trager`Private`canonicalLogands[H, f, x, True &]]];
+
+(* {c, u} for c Log[u] or c ArcTanh[t] (u = (1 + t)/(1 - t), c/2), c a real    *)
+(* constant; None otherwise *)
+mergeLogTerm[t_, x_Symbol] := Which[
+  MatchQ[t, c_. Log[u_] /; FreeQ[c, x] && !FreeQ[u, x]],
+    With[{c = Together[t/First[Cases[{t}, Log[_], {1, 2}]]], u = First[Cases[{t}, Log[u_] :> u, {1, 2}]]},
+      If[FreeQ[c, Complex] && NumericQ[c], {c, u}, None]],
+  MatchQ[t, c_. ArcTanh[u_] /; FreeQ[c, x] && !FreeQ[u, x]],
+    With[{c = Together[t/First[Cases[{t}, ArcTanh[_], {1, 2}]]], a = First[Cases[{t}, ArcTanh[u_] :> u, {1, 2}]]},
+      If[FreeQ[c, Complex] && NumericQ[c], {c/2, (1 + a)/(1 - a)}, None]],
+  True, None];
+
+(* the logand u as {num, den}: num a polynomial in x and the tower symbol s   *)
+(* (degree < n in s), den in Q[x], rational coefficients; None otherwise     *)
+mergeElement[u_, td_, s_Symbol, n_Integer, x_Symbol] := Module[{r = Quiet[Trager`Private`towerReduce[u, td]], t, num, den},
+  If[r === $Failed || !FreeQ[r, Complex | Power[_, _Rational] | Root], Return[None, Module]];
+  t = Together[r]; num = Expand[Numerator[t]]; den = Expand[Denominator[t]];
+  If[!PolynomialQ[num, {x, s}] || !PolynomialQ[den, x] || !FreeQ[den, s] || num === 0, Return[None, Module]];
+  {num, den}];
+
+mergeBack[{num_, den_}, s_Symbol, n_Integer, Rr_] := Log[(num /. s -> Rr^(1/n))/den];
+
+(* one family {{c_i, {num_i, den_i}}}: (k/L) (Log[pos] - Log[neg] + pool) *)
+mergeGroup[grp_List, s_Symbol, n_Integer, Rr_, x_Symbol] := Module[
+  {k = grp[[1, 1]], rs, L, es, pool = <||>, addPool, prim, mul, pos = 1, neg = 1, rel = s^n - Rr},
+  rs = Together[#[[1]]/k] & /@ grp;
+  If[!AllTrue[rs, MatchQ[#, _Integer | _Rational] &], Return[None, Module]];
+  L = LCM @@ (Denominator /@ rs);
+  es = L rs;
+  If[Max[Abs[es]] > mergeMaxExponent[], Return[None, Module]];
+  addPool[p_, e_] := Do[If[!FreeQ[fe[[1]], x],
+      With[{q = Trager`Private`logFactorNormal[fe[[1]]]}, pool[q] = Lookup[pool, q, 0] + e fe[[2]]]],
+    {fe, FactorSquareFreeList[p]}];
+  (* the polynomial content of an element moved into the pool *)
+  prim[p_, e_] := With[{g = If[FreeQ[p, s], p, PolynomialGCD @@ DeleteCases[CoefficientList[p, s], 0]]},
+    If[FreeQ[g, x], p, addPool[g, e]; Expand[Together[p/g]]]];
+  mul[a_, b_, e_] := prim[Expand[PolynomialRemainder[Expand[a b], rel, s]], e];
+  Do[Module[{num = grp[[i, 2, 1]], den = grp[[i, 2, 2]], e = es[[i]]},
+      addPool[den, -e];
+      num = prim[num, e];
+      If[e < 0 && n === 2,
+        (* 1/(a + b s) = (a - b s)/(a^2 - b^2 R) *)
+        addPool[Expand[Coefficient[num, s, 0]^2 - Coefficient[num, s, 1]^2 Rr], e];
+        num = Expand[num /. s -> -s]; e = -e];
+      Do[If[e > 0, pos = mul[pos, num, 1], neg = mul[neg, num, -1]], {Abs[e]}]],
+    {i, Length[grp]}];
+  (k/L) (Log[pos /. s -> Rr^(1/n)] - Log[neg /. s -> Rr^(1/n)] + Total[KeyValueMap[#2 Log[#1] &, pool]])];
 
 ggPresent::usage = "ggPresent[f, F, x, verify] is the verified antiderivative F of f presented as FriCAS and a hand calculation write it (see Present.m): small RootSums as explicit real ArcTan, ArcTanh and Log terms, logarithms combined, conjugate pairs as ArcTanh; verify[G] must be True for a candidate G to replace F. F itself when no candidate is better and verifies.";
 ggPresent[f_, F_, x_Symbol, verify_] := Module[{cands},

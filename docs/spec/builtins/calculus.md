@@ -2396,6 +2396,35 @@ monotonically down.
      `Trager\`TragerIntegrateCurve[Together[-D[c, x]/D[c, y]/(1 + y^2)], {c, y}, x]`
      (`D[ArcTan[y], x]` on `c = 0`) is an `ArcTan` on `y^2 = x^3 + 1`,
      `y^3 = x^2 + 1`, `y^3 + x y = x^2 + 1`, `y^3 + y = x`.
+     **Logarithms over an imaginary quadratic field (unreleased).** An involution
+     or uniformiser over `Q(I Sqrt[2])` or `Q(I Sqrt[3])` makes the reduction write
+     `c Log[A + I B]` outside any `RootSum`. The presentation put in real form only
+     what it expanded out of a `RootSum`, so such an answer stayed complex:
+     `Integrate[x/Sqrt[x^4 + 10 x^2 - 96 x - 71], x, Method -> "GeneralisedGoursat"]`
+     (two of its three involutions are over `Q(I Sqrt[2])`) had 596 leaves with `I`
+     and `Sqrt[2]`. `goursat/Present.m` now adds two candidates, verified like the
+     others:
+     - **C**, the formal real part of the summands outside the `RootSum`s
+       (`Trager\`Private\`realForm`), then combined as before (`presentLogsRaw`);
+     - **D**, each family of `Log` and `ArcTanh` terms with coefficients that are
+       rational multiples of one another merged into one logarithm, the product of
+       the arguments formed in `Q[x][y]/(y^n - R)` (`ggMergeLogFamilies`; the
+       polynomial content of each partial product moved to a pool of rational
+       logarithms, a negative power of `a + b y` written with its conjugate), then
+       written canonically (`Trager\`Private\`canonicalLogands`, which finds the
+       square `r h^2`). D is kept only when the imaginary part of the answer has no
+       more jumps on the real domain of `f` than before (`clImJumps`).
+     The x/Sqrt example is now `Log[10001 + 3124 x^2 - 1408 x^3 + 54 x^4 - 128 x^5 +
+     20 x^6 + x^8 + y (781 - 528 x + 27 x^2 - 80 x^3 + 15 x^4 + x^6)]/8` (76 leaves,
+     `y` the radical), the answer of `Method -> "Trager"`. The four `ArcTanh` of its
+     involutions, with coefficients 1/2, 1/4, 1/8 and 1/8, are one logarithm of a unit.
+     The combination pass merged `ArcTanh` terms only at equal coefficients, and it
+     multiplied logands with the radical as a free symbol, so the product never
+     reduced. The second-level cube root `(x^6 - 2 x^3 + 4)/((x^3 - 4) (x^3 - 2)^(2/3)
+     (x^3 - 1))` is real (254 leaves: one `ArcTan`, two `ArcTanh`), where it had 397
+     leaves and complex logands. An answer whose complex constants sit inside a
+     `RootSum` body (a residue field of degree 6 to 18 over `Q(I Sqrt[3])`, the
+     second-level and symmetric cube roots of the stress corpora) stays complex.
      Returns:
      - an antiderivative, when the integral is elementary;
      - `partial + Inactive[Integrate][residual, x]` when the remaining integral is
