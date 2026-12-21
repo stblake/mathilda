@@ -114,6 +114,12 @@ static void test_prototype_cases(void) {
     GB_NONELEM("1/Sqrt[x^3 + x + 1]", "NonzeroRemainder");             /* no residues */
     TR_TRUE(GB("1/Sqrt[x^3 + x + 1]") "[\"Engine\"] === \"Hermite\"");
     TR_TRUE("MatchQ[" GB("5/((x - 3) Sqrt[x^3 - 2])") "[\"Certificate\"], {\"NonTorsion\", a_Association /; Length[a[\"Primes\"]] === 2}]");
+    /* both primes and both reduction orders */
+    TR_TRUE("MatchQ[" GB("5/((x - 3) Sqrt[x^3 - 2])") "[\"Certificate\"], {\"NonTorsion\", a_Association /;"
+            " a[\"Primes\"] === {7, 11} && MatchQ[a[\"OrdersModP\"], {_Integer, _Integer}]}]");
+    /* "QBasis" is a Q-basis of the span of the residues, also after the per-factor stage */
+    TR_TRUE("Module[{d = " GB("1/(x Sqrt[x^3 + 1])") "}, d[\"Stage\"] === \"PerFactor\" && d[\"QBasis\"] === {1} &&"
+            " Sort[d[\"Residues\"]] === {-1, 1}]");
     printf("  prototype cases: ok\n");
 }
 
@@ -178,13 +184,24 @@ static void test_one_point_models(void) {
     TR_TRUE("Module[{m = Trager`OnePointModel[y^3 == 1 + x^3, {x, y}]},"
             " m[\"Type\"] === \"OnePoint\" && m[\"Place\"] === {x -> Infinity, y/x -> 1} && m[\"Genus\"] === 1 &&"
             " m[\"Semigroup\"] === {2, 3} && m[\"Gaps\"] === {1} &&"
-            " m[\"Functions\"] === {Trager`u1 -> (x^2 + x y + y^2)/3, Trager`u2 -> (-1 + x^3 + x^2 y + x y^2)/3} &&"
-            " m[\"Relations\"] === {7/27 - Trager`u1^3 + Trager`u2 + Trager`u2^2}]");
+            " m[\"Functions\"] === {Trager`u1 -> x^2 + x y + y^2, Trager`u2 -> -1 + x^3 + x^2 y + x y^2} &&"
+            " m[\"Relations\"] === {7/3 - Trager`u1^3/3 + 3 Trager`u2 + Trager`u2^2}]");
+    /* the book's places (SI II ch. 18): (-1, 0) on y^3 = 1 + x^3 is the C_ab
+       model z = 1/(x + 1), Y = y/(x + 1), Y^3 = 3 z^2 - 3 z + 1, weights 3, 2 */
+    TR_TRUE("Module[{m = Trager`OnePointModel[y^3 == 1 + x^3, {x, y}, \"Place\" -> {-1, 0}]},"
+            " m[\"Type\"] === \"Cab\" && m[\"Weights\"] === {3, 2} && m[\"Variables\"] === {Trager`z, Trager`Y} &&"
+            " Expand[m[\"Relation\"] - (Trager`Y^3 - 3 Trager`z^2 + 3 Trager`z - 1)] === 0 &&"
+            " m[\"Chart\"] === {Trager`z -> 1/(1 + x), Trager`Y -> y/(1 + x)}]");
+    TR_TRUE("Trager`OnePointModel[y^2 == x^2 + 1, {x, y}, \"Place\" -> {Infinity, -1}][\"Functions\"] === {Trager`u1 -> x - y}");
+    TR_TRUE("Trager`OnePointModel[y^3 == 1 + x^3, {x, y}, \"Place\" -> {0, 1}][\"Semigroup\"] === {2, 3}");
+    TR_TRUE("Trager`OnePointModel[y^3 == 1 + x^3, {x, y}, \"Place\" -> {1, 1}][\"Reason\"] === \"Place\"");
     /* the relation holds on the curve */
     TR_TRUE("Module[{m = Trager`OnePointModel[y^3 == 1 + x^3, {x, y}]},"
             " PolynomialRemainder[Expand[Numerator[Together[m[\"Relations\"][[1]] /. m[\"Functions\"]]]], y^3 - 1 - x^3, y] === 0]");
     TR_TRUE("Module[{m = Trager`OnePointModel[y^2 == x^2 + 1, {x, y}]},"
-            " m[\"Genus\"] === 0 && m[\"Semigroup\"] === {1} && m[\"Functions\"] === {Trager`u1 -> (x + y)/2} && m[\"Relations\"] === {}]");
+            " m[\"Genus\"] === 0 && m[\"Semigroup\"] === {1} && m[\"Functions\"] === {Trager`u1 -> x + y} && m[\"Relations\"] === {}]");
+    /* the book's conic example: the generator (s - 1)/(s + 1), s = x + y */
+    TR_TRUE("Together[" GB("1/(x Sqrt[x^2 + 1])") "[\"Generators\"][[1]] - (x + Trager`Y - 1)/(x + Trager`Y + 1)] === 0");
     /* genus 2 at a non-Weierstrass place: semigroup <3, 4, 5>, four relations */
     TR_TRUE("Module[{m = Trager`OnePointModel[y^2 == x^6 + x + 1, {x, y}]},"
             " m[\"Semigroup\"] === {3, 4, 5} && m[\"Gaps\"] === {1, 2} && Length[m[\"Relations\"]] === 4 &&"
@@ -198,6 +215,12 @@ static void test_one_point_models(void) {
     GB_NONELEM("1/((x - 1) Sqrt[x^4 + 1])", "NonzeroRemainder");
     GB_ELEMENTARY("1/(x Sqrt[x^2 + 1])");
     GB_ELEMENTARY("1/((x - 2) Sqrt[x^2 + 1])");
+    /* a totally ramified rational branch point as P (no rational ordinary
+       place found): y^3 = x^5 + 1 at x = -1, semigroup <3, 5> */
+    GB_ELEMENTARY("1/(x (x^5 + 1)^(1/3))");
+    TR_TRUE("Module[{d = " GB("1/(x (x^5 + 1)^(1/3))") "}, d[\"Model\"][\"Place\"] === {x -> -1, Trager`Y -> 0} &&"
+            " d[\"Model\"][\"Semigroup\"] === {3, 5} && d[\"Orders\"] === {5, 5}]");
+    GB_ELEMENTARY("1/(x^3 + x)^(1/3)");
     /* the book's example: (3x - 3y)/(2y^2) on y^3 = 1 + x^3, two components */
     TR_TRUE("Module[{f = (3 x - 3 (1 + x^3)^(1/3))/(2 (1 + x^3)^(2/3)), d}, d = Trager`GroebnerLogPart[f, x];"
             " d[\"Verdict\"] === \"Elementary\" && Length[d[\"Components\"]] === 2 && TrueQ[PossibleZeroQ[D[d[\"Antiderivative\"], x] - f]]]");

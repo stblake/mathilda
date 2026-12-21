@@ -261,6 +261,14 @@ gbDivisorIdeal[F_Association, ctx_Association, alphas_List, es_List, base_List, 
 (* divisor modulo two good primes, [T] Ch 6 Sec 3 (torsionOrderSpec).          *)
 (* -------------------------------------------------------------------------- *)
 
+gbOrdersModP::usage = "gbOrdersModP[gctx, spec, info] is <|\"OrdersModP\" -> {n, n'}|>: the orders of the reductions of the divisor spec at the two good primes of a NonTorsion certificate (info[\"Primes\"]; the first from info[\"OrderModP\"], the second searched by orderModPSpec, which the two-prime rule itself skips), Missing[\"NotComputed\"] for one that cannot be had; <||> without primes.";
+gbOrdersModP[gctx_Association, spec_Association, info_Association] := Module[{ps = Lookup[info, "Primes", None], gps, oq},
+  If[!ListQ[ps] || Length[ps] =!= 2, Return[<||>, Module]];
+  gps = catchTrager[goodPrimes[gctx, 2]];
+  oq = If[ListQ[gps] && Length[gps] === 2 && gps[[2]]["p"] === ps[[2]],
+    catchTrager[orderModPSpec[gctx, spec, gps[[2]]]], None];
+  <|"OrdersModP" -> {Lookup[info, "OrderModP", Missing["NotComputed"]], If[IntegerQ[oq], oq, Missing["NotComputed"]]}|>];
+
 gbTorsionOrder::usage = "gbTorsionOrder[gctx, spec] is {N, certificate}: N the only possible order of the divisor spec over the component data gctx (its orders modulo two good primes, torsionOrderSpec, frame at the place at infinity), certificate None; or {Infinity, {\"NonTorsion\", <|\"Primes\" -> {p, q}, \"Orders\" -> ...|>}} when the prime-to-pq parts of the two orders differ (a proof of infinite order); or {$Failed, failure} when the search declined.";
 gbTorsionOrder[gctx_Association, spec_Association] := Module[{r},
   r = catchTrager[torsionOrderSpec[gctx, spec]];
@@ -268,7 +276,8 @@ gbTorsionOrder[gctx_Association, spec_Association] := Module[{r},
     IntegerQ[r], {r, None},
     MatchQ[r, tragerFail["NonElementary", _, _]],
       {Infinity, {"NonTorsion", Join[<|"Reason" -> r[[2]]|>,
-        KeyTake[If[AssociationQ[r[[3]]], r[[3]], <||>], {"Primes", "Orders", "OrderModP"}]]}},
+        KeyTake[If[AssociationQ[r[[3]]], r[[3]], <||>], {"Primes", "Orders"}],
+        gbOrdersModP[gctx, spec, If[AssociationQ[r[[3]]], r[[3]], <||>]]]}},
     True, {$Failed, r}]];
 
 (* -------------------------------------------------------------------------- *)
@@ -397,10 +406,20 @@ gbDivisorIdealModel[F_Association, ctx_Association, alphas_List, es_List, model_
     Return[{Fold[If[#1 === None, #2, gbProduct[#1, #2, base, vars, W]] &, None,
       Function[i, gbDivisorIdealModel[F, ctx, {alphas[[i]]}, {es[[i]]}, model][[1]]] /@ Select[Range[Length[alphas]], es[[#]] > 0 &]],
       pg[[2]]}, Module]];
-  (* the places must lie off the poles of the u_i (x = a and the branch points) *)
-  If[kDeg[F, kGCD[F, pg[[1, 1]], kc[F, model["DenAll"]], model["x"]], model["x"]] > 0,
-    throwInternal["OnePointPlaceInSupport", <|"A" -> pg[[1, 1]]|>]];
-  {gbOPContract[model, F, {pg[[1, 1]], gbYSymbol - pg[[1, 2]]}], pg[[2]]}];
+  Module[{x = model["x"], M = pg[[1, 1]], Phi = gbYSymbol - pg[[1, 2]], deg = pg[[2]], a0, v = 0},
+    (* P itself among the places (a rational ordinary P = (a0, y0) chosen in
+       the residue support): its coefficient is dropped -- the criterion
+       decides delta' - (deg delta') P for the part delta' off P *)
+    If[ListQ[model["Place"]] && NumericQ[model["Place"][[1]]] && model["Branch"] === None,
+      a0 = model["Place"][[1]];
+      If[kc[F, M /. x -> a0] === 0 && kc[F, (Phi /. x -> a0) - model["Place"][[2]]] === 0,
+        While[kc[F, M /. x -> a0] === 0, M = kExactQuo[F, M, kc[F, x - a0], x]; v++];
+        deg -= v; Phi = kRem[F, Phi, M, x]]];
+    If[kDeg[F, M, x] <= 0, Return[{{1}, 0}, Module]];
+    (* the places must lie off the poles of the u_i (x = a and the branch points) *)
+    If[kDeg[F, kGCD[F, M, kc[F, model["DenAll"]], x], x] > 0,
+      throwDecline["Groebner: a residue place lies over the x of the model's place P", <|"gbReason" -> "PlaceConflict"|>]];
+    {gbOPContract[model, F, {M, Phi}], deg}]];
 
 gbBasisDivisorOP::usage = "gbBasisDivisorOP[gctx, model, N, pos, neg] is the test of N delta, delta = A - B, on a one-point model: a = I(N A), b = I(N B) in O_P (gbDivisorIdealModel), g the least element of b (div g = N B + C - w(g) P), T = (g a : b) = a I(C), and the weighted test of T: N delta is principal iff T is, and then N delta = div(f/g).";
 gbBasisDivisorOP[gctx_Association, model_Association, Nj_Integer, pos_List, neg_List] := Module[
@@ -808,7 +827,13 @@ gbReducedData[f_, x_Symbol, stages_List, depth_Integer, decl_Association] := Mod
     "Engine" -> (Lookup[#, "Engine", None] & /@ recs), "Stage" -> (Lookup[#, "Stage", None] & /@ recs),
     "Reason" -> If[v === "Decline", If[recs =!= {} && Last[recs]["Verdict"] === "Decline", Last[recs]["Reason"], "Compositum"], None]|>];
 
-gbComponentData::usage = "gbComponentData[co, x, stages] is the record of the decision for one component co (gbComponentsOf) plus its rational part co["a0"].";
+gbResidueQBasis::usage = "gbResidueQBasis[ctx] is a Q-basis of the Q-span of all the residues of the component (qBasis over the field of the residues), explicit algebraic numbers; Missing[\"NotComputed\"] when that field may have degree above tragerOption[\"GroebnerFieldDegreeMax\"]. The per-factor stage, which never builds that field, reports it so that \"QBasis\" is always a basis, never the list of residues.";
+gbResidueQBasis[ctx_Association] := Module[{gd},
+  If[Times @@ (Factorial[Exponent[#, ctx["Z"]]] & /@ gbFactors[ctx]) > tragerOption["GroebnerFieldDegreeMax"], Return[Missing["NotComputed"], Module]];
+  gd = gbGroupData[ctx, ctx["R"]];
+  fieldValue[gd["F"], #] & /@ gd["basis"]];
+
+gbComponentData::usage = "gbComponentData[co, x, stages] is the record of the decision for one component co (gbComponentsOf) plus its rational part co[\"a0\"].";
 gbComponentData[co_Association, x_Symbol, stages_List] := Module[{Yexpr, rho, d, ctx, symRules, logExpr, st, rowsAll, model, alg, back, rat},
   Yexpr = co["Yexpr"]; rho = co["rho"];
   d = gbDecideComponent[co["c"], x, co["m"], co["G"], stages];
@@ -834,7 +859,7 @@ gbComponentData[co_Association, x_Symbol, stages_List] := Module[{Yexpr, rho, d,
     <|"Curve" -> {gbYSymbol^co["m"] == co["G"]},
       "Model" -> If[AssociationQ[model], gbModelRecord[model], None],
       "Residues" -> If[AssociationQ[ctx], gbResidueList[ctx], {}],
-      "QBasis" -> gbRowValue[d, rowsAll, "Basis"],
+      "QBasis" -> If[Lookup[d, "Stage", None] === "QBasis" || !AssociationQ[ctx], gbRowValue[d, rowsAll, "Basis"], gbResidueQBasis[ctx]],
       "Divisors" -> gbRowValue[d, rowsAll, "Divisor"],
       "Ideals" -> gbRowValue[d, rowsAll, "Ideals"],
       "Orders" -> gbRowValue[d, rowsAll, "Order"],

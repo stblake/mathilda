@@ -12,11 +12,15 @@
 (* leading monomials give pole orders.  A C_ab curve is such a ring in x and  *)
 (* Y.  Every curve has one, from Riemann-Roch spaces:                         *)
 (*                                                                            *)
-(*   1. P.  A rational place off the support of the residue divisors: an      *)
-(*      ordinary point (a, y0), G(a) = y0^m != 0, a not a root of the         *)
-(*      avoided polynomial (gbRationalPlace).  P is unramified over x = a, so *)
-(*      t = x - a is a local parameter, and Y has a power-series expansion    *)
-(*      there (the Hensel lift of y0).                                        *)
+(*   1. P.  A rational place: at infinity (m | deg G, lc G an m-th power),  *)
+(*      else an ordinary point (a, y0), G(a) = y0^m != 0, off the residue      *)
+(*      places when one is found (gbRationalPlace), else a rational root a of  *)
+(*      G of multiplicity r prime to m (one totally ramified place: x - a =   *)
+(*      c t^m, Y = t^r W(t), W^m = c^r H(a + c t^m), c chosen so that W(0) is   *)
+(*      rational), else an ordinary point among the residue places (the       *)
+(*      criterion then decides the part of each divisor off P).  At an         *)
+(*      ordinary place t = x - a is a local parameter and Y has a power-series *)
+(*      expansion there (the Hensel lift of y0).                              *)
 (*   2. L(K P), K = 3g + 1.  The fractional ideal of -K P at the finite       *)
 (*      places is (x - a)^(-K) I, I = <(x - a)^K, H_K> the ideal of K times   *)
 (*      the other places over a (H_K = (Y^m - Phi_K^m)/(Y - Phi_K), Phi_K the *)
@@ -117,11 +121,14 @@ gbSerOf[p_, t_Symbol, n_Integer] := PadRight[Take[CoefficientList[Expand[p], t],
 
 gbJet::usage = "gbJet[e, x, Y, place, lo, hi] is the list of the Laurent coefficients of t^lo, ..., t^hi (t = x - a) of the function e (an expression in x and Y, with a denominator free of Y) at the place place = <|\"a\", \"Yser\" -> the expansion of Y as a coefficient list, \"m\", \"G\"|> (the Yser must have at least hi - lo + 1 coefficients more than the pole order of e). Exact rational arithmetic.";
 gbJet[e_, x_Symbol, Y_Symbol, pl_Association, lo_Integer, hi_Integer] := Module[
-  {t = Unique["gbt"], tg, num, den, denT, cl, v, u, n, Ys, numT, pw, res},
+  {t = Unique["gbt"], tg, num, den, denT, cl, v, u, n, Ys, numT, pw, res, xs},
   tg = Together[e];
   num = Numerator[tg]; den = Denominator[tg];
   If[!FreeQ[den, Y], throwInternal["OnePointJetDenominator", <|"e" -> e|>]];
-  denT = Expand[den /. x -> pl["a"] + t];
+  (* x in the local parameter: a + t at an ordinary place, a + c t^m at a
+     totally ramified one *)
+  xs = pl["a"] + Lookup[pl, "c", 1] t^Lookup[pl, "e", 1];
+  denT = Expand[den /. x -> xs];
   cl = CoefficientList[denT, t];
   v = LengthWhile[cl, # === 0 &];
   u = Drop[cl, v];
@@ -133,7 +140,7 @@ gbJet[e_, x_Symbol, Y_Symbol, pl_Association, lo_Integer, hi_Integer] := Module[
   pw = UnitVector[n, 1];
   Do[
     With[{c = Coefficient[Expand[num], Y, j]},
-      If[c =!= 0, numT += gbSerTimes[gbSerOf[c /. x -> pl["a"] + t, t, n], pw, n]]];
+      If[c =!= 0, numT += gbSerTimes[gbSerOf[c /. x -> xs, t, n], pw, n]]];
     pw = gbSerTimes[pw, Ys, n],
     {j, 0, Exponent[num, Y]}];
   res = gbSerTimes[numT, gbSerInverse[u, n], n];
@@ -143,12 +150,35 @@ gbPlaceRecord::usage = "gbPlaceRecord[m, G, x, a, y0, n] is the place record of 
 gbPlaceRecord[m_Integer, G_, x_Symbol, a_, y0_, n_Integer] := Module[{t = Unique["gbt"], Phi},
   Phi = If[n <= 1, y0, henselRoot[fieldQ[], G, m, y0, x - a, n, x]];
   <|"a" -> a, "y0" -> y0, "m" -> m, "G" -> G, "Yser" -> gbSerOf[Phi /. x -> a + t, t, n]|>];
+gbPlaceRecord[m_Integer, G_, x_Symbol, {"Branch", a_, r_Integer}, n_Integer] := Module[
+  {t = Unique["gbt"], H, k, c, w0, Q, W},
+  (* G = (x - a)^r H, gcd(r, m) = 1: the single place over a, totally ramified;
+     x - a = c t^m, Y = t^r W(t), W^m = c^r H(a + c t^m), c = H(a)^k with
+     k r = -1 mod m so that W(0) = H(a)^((k r + 1)/m) is rational *)
+  H = Cancel[G/(x - a)^r];
+  k = SelectFirst[Range[1, m], Mod[# r + 1, m] === 0 &];
+  c = (H /. x -> a)^k;
+  w0 = (H /. x -> a)^((k r + 1)/m);
+  Q = gbSerOf[Expand[c^r (H /. x -> a + c t^m)], t, n];
+  W = PadRight[{w0}, n];
+  Do[W = W - gbSerTimes[gbSerTimes[gbSerTimes[Fold[gbSerTimes[#1, W, n] &, W, Range[m - 1]] - Q, {1}, n], {1}, n],
+        gbSerInverse[m Fold[gbSerTimes[#1, W, n] &, UnitVector[n, 1], Range[m - 1]], n], n], {Ceiling[Log[2, n]] + 2}];
+  <|"a" -> a, "c" -> c, "e" -> m, "r" -> r, "m" -> m, "G" -> G, "Yser" -> PadRight[Join[Table[0, {r}], W], n + r][[1 ;; n]]|>];
 
 (* -------------------------------------------------------------------------- *)
 (* L(K P) and the Weierstrass semigroup.                                      *)
 (* -------------------------------------------------------------------------- *)
 
 gbLSpace::usage = "gbLSpace[B, a, y0, K] is a Q-basis of the Riemann-Roch space L(K P), P the ordinary place (a, y0) of the curve of the radical record B: the elements x^j row_i/(x - a)^K (j <= k_i) of the fractional ideal (x - a)^(-K) <(x - a)^K, H_K>, normalised at infinity (normalizeAtInfinity), as expressions in x and the curve generator gbYSymbol.";
+gbLSpace[B_Association, {"Branch", a_, r_}, K_Integer] := Module[{F = fieldQ[], x = B["x"], I, nrm, els = {}},
+  If[K === 0, Return[{1}, Module]];
+  I = placeIdealPower[F, B, a, -K];
+  nrm = normalizeAtInfinity[F, B, I["M"], I["den"], x];
+  Do[
+    If[nrm["k"][[i]] >= 0,
+      Do[AppendTo[els, Together[x^j afToY[B, nrm["rows"][[i]], gbYSymbol]/I["den"]]], {j, 0, nrm["k"][[i]]}]],
+    {i, Length[nrm["rows"]]}];
+  els];
 gbLSpace[B_Association, a_, y0_, K_Integer] := Module[
   {F = fieldQ[], x = B["x"], m = B["m"], Phi, H, coords, I, den, nrm, els = {}},
   If[K === 0, Return[{1}, Module]];
@@ -209,14 +239,15 @@ gbSerCoefficient[{v_, c_List, p_}, k_Integer] := Which[
   True, c[[k - v + 1]]];
 
 gbOnePointCore::usage = "gbOnePointCore[m, G, x, a, y0] computes the one-point model of Y^m = G at the ordinary rational place (a, y0): genus, the basis of L((3g+1) P), the semigroup, the functions phi_i, the standard monomials and Miura's relations (verified on the curve, and as a Groebner basis). An Association (see gbOnePointModel).";
-gbOnePointCore[m_Integer, G_, x_Symbol, a_, y0_] := Module[
+gbOnePointCore[m_Integer, G_, x_Symbol, a_, y0_] := gbOnePointCore[m, G, x, a, y0, None];
+gbOnePointCore[m_Integer, G_, x_Symbol, a_, y0_, branch_] := Module[
   {B = curveBasis[m, G, x], g, K, Lb, pl0, jets, V, R, nongaps = {}, elts = <||>, gens, gaps, cond, ns, s, us, phis,
    Wb, pl, phiSer, std, monSer, nonstd, minNon, rels = {}, W, gb, leads, Y = gbYSymbol, tries = 0, ok = False, out},
   g = curveGenus[m, G, x];
   K = 3 g + 1;
-  Lb = gbLSpace[B, a, y0, K];
+  Lb = If[branch === None, gbLSpace[B, a, y0, K], gbLSpace[B, branch, K]];
   If[Length[Lb] =!= K + 1 - g, throwInternal["OnePointLSpaceDimension", <|"dim" -> Length[Lb], "K" -> K, "g" -> g|>]];
-  pl0 = gbPlaceRecord[m, G, x, a, y0, 2 K + 2];
+  pl0 = If[branch === None, gbPlaceRecord[m, G, x, a, y0, 2 K + 2], gbPlaceRecord[m, G, x, branch, (m + 1) (2 K + 2)]];
   jets = gbJet[#, x, Y, pl0, -K, 0] & /@ Lb;
   (* echelon by pole order: columns t^-K .. t^-1, then the combination *)
   V = MapThread[Join, {jets[[All, 1 ;; K]], IdentityMatrix[Length[Lb]]}];
@@ -240,7 +271,8 @@ gbOnePointCore[m_Integer, G_, x_Symbol, a_, y0_] := Module[
   Wb = 2 (cond + Max[ns]);
   While[!ok,
     If[++tries > 3, throwInternal["OnePointRelations", <|"ns" -> ns|>]];
-    pl = gbPlaceRecord[m, G, x, a, y0, Wb + Max[ns] + 2];
+    pl = If[branch === None, gbPlaceRecord[m, G, x, a, y0, Wb + Max[ns] + 2],
+      gbPlaceRecord[m, G, x, branch, (m + 1) (Wb + Max[ns] + 2)]];
     phiSer = Table[{-ns[[i]], gbJet[phis[[i]], x, Y, pl, -ns[[i]], Wb], Wb}, {i, s}];
     std = gbOPStandard[ns, Wb];
     If[Sort[Keys[std]] =!= Select[Range[0, Wb], # === 0 || MemberQ[nongaps, #] || # > K &],
@@ -275,12 +307,27 @@ gbOnePointCore[m_Integer, G_, x_Symbol, a_, y0_] := Module[
     gb = If[rels === {}, {}, gbBasis[rels, us, W]];
     leads = gbLeadExponent[#, us, W] & /@ gb;
     If[Sort[leads] === Sort[minNon], ok = True, Wb = 2 Wb]];
-  out = <|"Type" -> "OnePoint", "m" -> m, "G" -> Expand[G], "x" -> x, "Place" -> {a, y0}, "PlaceDegree" -> 1, "Genus" -> g,
+  (* each phi_i scaled to a primitive integral numerator over a primitive
+     denominator (x + y, not (x + y)/2): the relations follow by u_i -> u_i/lambda_i *)
+  Module[{lam = gbPrimitiveScale /@ phis},
+    phis = Together[lam phis];
+    If[gb =!= {}, gb = gbBasis[Expand[gb /. Thread[us -> us/lam]], us, W]];
+    Do[
+      With[{num = Numerator[Together[rel /. Thread[us -> phis]]]},
+        If[Expand[PolynomialRemainder[Expand[num], Y^m - G, Y]] =!= 0, throwInternal["OnePointRelationFalse", <|"rel" -> rel|>]]],
+      {rel, gb}]];
+  out = <|"Type" -> "OnePoint", "m" -> m, "G" -> Expand[G], "x" -> x, "Place" -> {a, y0}, "Branch" -> branch, "PlaceDegree" -> 1, "Genus" -> g,
     "Semigroup" -> ns, "Gaps" -> gaps, "Conductor" -> cond, "Vars" -> us, "Weights" -> ns, "Relations" -> gb,
     "RelationLeads" -> leads, "Functions" -> phis,
     "Num" -> Map[Numerator, phis], "Den" -> Map[Denominator, phis],
     "DenAll" -> Fold[PolynomialLCM, 1, Map[Denominator, phis]]|>;
   out];
+
+gbPrimitiveScale::usage = "gbPrimitiveScale[e] is the rational lambda > 0 for which lambda e = N/D with N and D polynomials of integer coefficients, each of content 1.";
+gbPrimitiveScale[e_] := Module[{tg = Together[e], cont},
+  cont[p_] := With[{cs = Select[Flatten[{CoefficientRules[Expand[p], Variables[p]][[All, 2]]}], # =!= 0 &]},
+    If[cs === {}, 1, (GCD @@ Numerator[cs])/(LCM @@ Denominator[cs])]];
+  Abs[cont[Denominator[tg]]/cont[Numerator[tg]]]];
 
 gbOnePointModel::usage = "gbOnePointModel[m, G, x, avoid] is the one-point model of the curve Y^m = G(x) (radical record conventions: G a polynomial over Q, Y^m - G absolutely irreducible) at the first rational ordinary place (a, y0) off the roots of the polynomial avoid (gbRationalPlace): <|\"Type\" -> \"OnePoint\", \"Place\" -> {a, y0}, \"Genus\", \"Semigroup\" (the minimal generators n_i of the Weierstrass semigroup at P), \"Gaps\", \"Vars\" (the variables u_i), \"Weights\" (n_i), \"Functions\" (phi_i, expressions in x and the curve generator, ord_P phi_i = -n_i), \"Relations\" (the reduced Groebner basis of the relations in Miura's form), \"RelationLeads\", \"Num\", \"Den\", \"DenAll\"|>. A Decline \"NoRationalPlace\" when no place is found.";
 gbOnePointModel[m_Integer, G_, x_Symbol, avoid_] := Module[{pl, key, n = Exponent[G, x], y0, z = Unique["gbz"], Gz, core, Y = gbYSymbol, k, fs},
@@ -290,19 +337,21 @@ gbOnePointModel[m_Integer, G_, x_Symbol, avoid_] := Module[{pl, key, n = Exponen
      Y1 = Y/x^k (k = deg G/m) it is the ordinary point (0, lc^(1/m)) of
      Y1^m = z^(deg G) G(1/z) *)
   If[Mod[n, m] === 0 && (y0 = gbRationalRoot[Coefficient[G, x, n], m]) =!= None,
-    key = {m, Expand[G], x, Infinity};
-    If[!KeyExistsQ[gbOnePointMemo, key],
-      k = n/m;
-      Gz = Expand[z^n (G /. x -> 1/z)];
-      core = gbOnePointCore[m, Gz, z, 0, y0];
-      (* the functions back in x: z -> 1/x, Y1 -> Y/x^k; integral over Q[x]
-         (their only pole is at infinity), denominators from the basis *)
-      fs = Together[# /. {z -> 1/x, Y -> Y/x^k}] & /@ core["Functions"];
-      gbOnePointMemo[key] = Join[core, <|"G" -> Expand[G], "x" -> x, "Place" -> {Infinity, y0}, "PlaceChart" -> {k, z, Gz},
-        "Functions" -> fs, "Num" -> Map[Numerator, fs], "Den" -> Map[Denominator, fs],
-        "DenAll" -> Fold[PolynomialLCM, 1, Map[Denominator, fs]]|>]];
-    Return[gbOnePointMemo[key], Module]];
+    Return[gbOnePointAtInfinity[m, G, x, y0], Module]];
   pl = gbRationalPlace[m, G, x, avoid];
+  (* else a rational branch point a of multiplicity r prime to m: one place,
+     totally ramified (residues never lie at branch points) *)
+  If[pl === None,
+    With[{br = SelectFirst[Select[tragerFactorList[G], Exponent[#[[1]], x] === 1 && GCD[#[[2]], m] === 1 &], True &, None]},
+      If[br =!= None,
+        With[{a = -Coefficient[br[[1]], x, 0]/Coefficient[br[[1]], x, 1]},
+          key = {m, Expand[G], x, {"Branch", a}};
+          If[!KeyExistsQ[gbOnePointMemo, key], gbOnePointMemo[key] = gbOnePointCore[m, G, x, a, 0, {"Branch", a, br[[2]]}]];
+          Return[gbOnePointMemo[key], Module]]]]];
+  (* else a rational ordinary place among the residue places: the criterion
+     works on the divisor off P, whatever its degree (gbDivisorIdealModel
+     drops P's coefficient) *)
+  If[pl === None && avoid =!= 1, pl = gbRationalPlace[m, G, x, 1]];
   If[pl === None,
     throwDecline["Groebner: no rational place found off the residue divisors (the construction over K(P), deg P > 1, is not implemented)",
       <|"gbReason" -> "NoRationalPlace"|>]];
@@ -310,6 +359,22 @@ gbOnePointModel[m_Integer, G_, x_Symbol, avoid_] := Module[{pl, key, n = Exponen
   If[!KeyExistsQ[gbOnePointMemo, key], gbOnePointMemo[key] = gbOnePointCore[m, G, x, pl[[1]], pl[[2]]]];
   gbOnePointMemo[key]];
 gbOnePointMemo = <||>;
+
+gbOnePointAtInfinity::usage = "gbOnePointAtInfinity[m, G, x, y0] is the one-point model of Y^m = G (m | deg G, y0^m = lc G, y0 rational) at the place at infinity where Y/x^(deg G/m) -> y0: in z = 1/x, Y1 = Y/x^k (k = deg G/m) the ordinary point (0, y0) of Y1^m = z^(deg G) G(1/z), the functions taken back to x and Y.";
+gbOnePointAtInfinity[m_Integer, G_, x_Symbol, y0_] := Module[{key = {m, Expand[G], x, {Infinity, y0}}, n = Exponent[G, x], k, z = Unique["gbz"], Gz, core, fs, Y = gbYSymbol},
+  If[!KeyExistsQ[gbOnePointMemo, key],
+    k = n/m;
+    Gz = Expand[z^n (G /. x -> 1/z)];
+    core = gbOnePointCore[m, Gz, z, 0, y0];
+    (* the functions back in x: z -> 1/x, Y1 -> Y/x^k; integral over Q[x]
+       (their only pole is at infinity), denominators from the basis *)
+    fs = Together[gbPrimitiveScale[#] #] & /@ (Together[# /. {z -> 1/x, Y -> Y/x^k}] & /@ core["Functions"]);
+    Module[{lam = Together[fs/(Together[# /. {z -> 1/x, Y -> Y/x^k}] & /@ core["Functions"])], W = gbOPWeightMatrix[core["Weights"], 0], us = core["Vars"]},
+      gbOnePointMemo[key] = Join[core, <|"G" -> Expand[G], "x" -> x, "Place" -> {Infinity, y0}, "PlaceChart" -> {k, z, Gz},
+        "Functions" -> fs, "Num" -> Map[Numerator, fs], "Den" -> Map[Denominator, fs],
+        "Relations" -> If[core["Relations"] === {}, {}, gbBasis[Expand[core["Relations"] /. Thread[us -> us/lam]], us, W]],
+        "DenAll" -> Fold[PolynomialLCM, 1, Map[Denominator, fs]]|>]]];
+  gbOnePointMemo[key]];
 
 (* -------------------------------------------------------------------------- *)
 (* Ideals of O_P from ideals of Q[x, Y]: the contraction by elimination.      *)
@@ -418,7 +483,8 @@ gbCRTPlaceGenerators[F_Association, ctx_Association, alphas_List, es_List] := Mo
 (* -------------------------------------------------------------------------- *)
 
 gbOnePointModelPublic::usage = "gbOnePointModelPublic[eq, x, y] is the value of Trager`OnePointModel for the curve eq (y^m == G(x)): the C_ab model when the curve is of C_ab type (gbCabModel), else the one-point model at the first rational place (at infinity, else an ordinary point), as the record of gbModelRecord with the curve generator y; a Decline record otherwise.";
-gbOnePointModelPublic[eq_, x_Symbol, y_Symbol] := Module[{lhs, rhs, m, G, md, rec, fl},
+gbOnePointModelPublic[eq_, x_Symbol, y_Symbol] := gbOnePointModelPublic[eq, x, y, Automatic];
+gbOnePointModelPublic[eq_, x_Symbol, y_Symbol, place_] := Module[{lhs, rhs, m, G, md, rec, fl},
   {lhs, rhs} = Which[
     MatchQ[eq, _Equal] && MatchQ[eq[[1]], y^_Integer], {eq[[1]], eq[[2]]},
     MatchQ[eq, _Equal] && MatchQ[eq[[2]], y^_Integer], {eq[[2]], eq[[1]]},
@@ -430,9 +496,38 @@ gbOnePointModelPublic[eq_, x_Symbol, y_Symbol] := Module[{lhs, rhs, m, G, md, re
   fl = Select[tragerFactorList[G], !FreeQ[#[[1]], x] &];
   If[GCD @@ Append[fl[[All, 2]], m] =!= 1 || AnyTrue[fl[[All, 2]], # >= m &],
     Return[gbDeclineRecord["Curve", "y^m - G is reducible or not reduced (a factor of G with multiplicity >= m, or a common factor of the multiplicities and m)"], Module]];
+  If[place =!= Automatic, Return[gbOnePointAtPlace[m, G, x, y, place], Module]];
   md = gbCabModel[m, G, x];
   rec = If[md =!= None, gbModelRecord[Join[md, <|"Frame" -> "Identity"|>]],
     md = catchTrager[gbOnePointModel[m, G, x, 1]];
     If[tragerFailQ[md], Return[gbDeclineRecord[Lookup[md[[3]], "gbReason", "Decline"], md[[2]]], Module]];
     Join[gbModelRecord[Join[md, <|"Frame" -> "Identity"|>]], <|"Conductor" -> md["Conductor"]|>]];
   rec /. Join[{gbYSymbol -> y}, gbPublicModelRules[]]];
+
+gbOnePointAtPlace::usage = "gbOnePointAtPlace[m, G, x, y, place] is Trager`OnePointModel at the place given by the option \"Place\": Infinity or {Infinity, c} (the rational place at infinity with y/x^(deg G/m) -> c), {a, b} with G(a) = b^m != 0 (an ordinary point), or {a, 0} with a a root of G of multiplicity prime to m (the totally ramified place over a: the C_ab model of x = a + 1/z, y = Y/z^k when the shifted curve is C_ab, as Trager`GroebnerLogPart frames it, else the one-point model there). A Decline record for any other place.";
+gbOnePointAtPlace[m_Integer, G_, x_Symbol, y_Symbol, place_] := Module[{n = Exponent[G, x], c, a, b, r, md, sh, z = gbShiftSymbol, rec},
+  rec = Which[
+    place === Infinity || MatchQ[place, {Infinity, _}],
+      c = If[place === Infinity, gbRationalRoot[Coefficient[G, x, n], m], place[[2]]];
+      If[Mod[n, m] =!= 0 || c === None || !rationalNumberQ[c] || c^m =!= Coefficient[G, x, n],
+        Return[gbDeclineRecord["Place", "no rational place at infinity with y/x^(deg G/m) -> " <> ToString[c, InputForm]], Module]];
+      md = gbOnePointAtInfinity[m, G, x, c];
+      Join[gbModelRecord[Join[md, <|"Frame" -> "Identity"|>]], <|"Conductor" -> md["Conductor"]|>],
+    MatchQ[place, {_?rationalNumberQ, _?rationalNumberQ}],
+      {a, b} = place;
+      If[(G /. x -> a) =!= b^m, Return[gbDeclineRecord["Place", "the point is not on the curve"], Module]];
+      If[b =!= 0,
+        md = gbOnePointCore[m, G, x, a, b];
+        Join[gbModelRecord[Join[md, <|"Frame" -> "Identity"|>]], <|"Conductor" -> md["Conductor"]|>],
+        r = Exponent[First[Select[tragerFactorList[G], Expand[#[[1]] /. x -> a] === 0 && Exponent[#[[1]], x] === 1 &]][[1]], x]
+          First[Select[tragerFactorList[G], Expand[#[[1]] /. x -> a] === 0 && Exponent[#[[1]], x] === 1 &]][[2]];
+        If[GCD[r, m] =!= 1, Return[gbDeclineRecord["Place", "the branch point is not a single rational place (gcd of its multiplicity and m > 1)"], Module]];
+        sh = gbRootShift[0, m, G, x, z, a];
+        md = gbCabModel[m, sh["G"], z];
+        If[md =!= None,
+          Join[gbModelRecord[Join[md, <|"Frame" -> {"Root", a}|>]],
+            <|"Chart" -> {z -> 1/(x - a), gbYSymbol -> y/(x - a)^sh["k"]}, "Place" -> {x -> a, y -> 0}|>],
+          md = gbOnePointCore[m, G, x, a, 0, {"Branch", a, r}];
+          Join[gbModelRecord[Join[md, <|"Frame" -> "Identity"|>]], <|"Place" -> {x -> a, y -> 0}, "Conductor" -> md["Conductor"]|>]]],
+    True, Return[gbDeclineRecord["Place", "\"Place\" is Automatic, Infinity, {Infinity, c} or {a, b}"], Module]];
+  rec /. Join[{gbYSymbol -> If[KeyExistsQ[rec, "Chart"], Trager`Y, y], gbShiftSymbol -> Trager`z}, gbPublicModelRules[]]];

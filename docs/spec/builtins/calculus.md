@@ -6542,13 +6542,13 @@ The record keys:
 | Key | Content |
 |---|---|
 | `"Curve"`, `"Model"` | `{Y^m == G}`; `<|"Type" -> "Cab", "Frame", "Variables", "Relation", "Weights", "WeightMatrix"|>`, or the `"OnePoint"` record of `Trager\`OnePointModel` |
-| `"Residues"`, `"QBasis"` | all residues; the `beta_j` (`"PerFactor"`: one residue per factor) |
+| `"Residues"`, `"QBasis"` | all residues; a Q-basis `beta_j` of their span (also after the `"PerFactor"` stage, which never builds the field of all residues: computed for the record, `Missing["NotComputed"]` past `"GroebnerFieldDegreeMax"`) |
 | `"Divisors"` | `{A_j, B_j}` as lists `{residue, multiplicity}` (`"PerFactor"`: `{{gamma, 1}}, {{Infinity, kappa}}`) |
 | `"Ideals"`, `"Orders"` | the bases of `I(N_j A_j)`, `I(N_j B_j)`; the `N_j` |
 | `"Bases"`, `"Weights"`, `"Degrees"` | the reduced basis of the tested ideal; its least pole order; its degree |
 | `"Generators"`, `"LogPart"` | `u_j`; `Sum_j (beta_j/N_j) Log[u_j]` in `x` and the radical |
 | `"AlgebraicPart"`, `"Remainder"`, `"Antiderivative"` | the Hermite part; the holomorphic remainder; the whole antiderivative (with the rational part) |
-| `"Verdict"`, `"Certificate"` | `"Elementary"` / `"NotElementary"` / `"Decline"`; `{"Principal", ...}`, `{"NonTorsion", <|"Primes", ...|>}`, `{"NotPrincipal", ...}`, `{"NonzeroRemainder", ...}`, `{"PoleAtInfinity", ...}` |
+| `"Verdict"`, `"Certificate"` | `"Elementary"` / `"NotElementary"` / `"Decline"`; `{"Principal", ...}`, `{"NonTorsion", <|"Primes" -> {p, q}, "OrdersModP" -> {n_p, n_q}, ...|>}` (both primes and both reduction orders), `{"NotPrincipal", ...}`, `{"NonzeroRemainder", ...}`, `{"PoleAtInfinity", ...}` |
 | `"Engine"`, `"Stage"`, `"Reason"` | `"GroebnerPerFactor"`, `"GroebnerQBasis"`, `"Hermite"`; the deciding stage; the reason of a decline |
 
 The values use the fixed symbols `Trager\`Y`, `Trager\`z`, `Trager\`t` (residue-field
@@ -6606,16 +6606,22 @@ curve is its own model (`"Type" -> "Cab"`). Any other curve:
 1. **The place.** A rational place at infinity when `m | deg G` and `lc(G)` is an
    `m`-th power (in `z = 1/x`, `y1 = y/x^(deg G/m)` the ordinary point `(0, lc^(1/m))`),
    else the first rational ordinary point `(a, y0)`, `G(a) = y0^m != 0`, among the
-   rationals of height up to `tragerOption["OnePointPlaceSearch"]` (24). Inside
-   `Trager\`GroebnerLogPart` it also avoids the residue places.
+   rationals of height up to `tragerOption["OnePointPlaceSearch"]` (24), else a
+   rational root `a` of `G` of multiplicity `r` prime to `m` (one totally ramified
+   place: `x - a = c t^m`, `Y = t^r W(t)`, `L(K P)` from the ideal `P^(-K)`). Inside
+   `Trager\`GroebnerLogPart` the ordinary point avoids the residue places when it can;
+   otherwise `P` may be one of them, and the criterion decides the part of each
+   divisor off `P` (`delta' - (deg delta') P`, whatever `deg delta'`). A residue place
+   over the same `x` as such a `P` is a decline (`"PlaceConflict"`).
 2. **Riemann-Roch.** `L(K P)`, `K = 3 g + 1`, is the part regular at infinity of the
    fractional ideal `(x - a)^(-K) <(x - a)^K, H_K>` (`H_K = (Y^m - Phi^m)/(Y - Phi)`,
    `Phi` the Hensel lift of `y0`), from the integral basis normalised at infinity. Its
    dimension `K + 1 - g` is asserted.
 3. **The semigroup.** Row reduction of the Laurent pole parts at `P` gives one
    function of each pole order that is a non-gap; the `g` gaps are asserted. The
-   minimal generators `n_1 < ... < n_s` (all `<= 3g`) give `u_i -> phi_i`, Laurent
-   leading coefficient 1 and constant term 0 at `P`.
+   minimal generators `n_1 < ... < n_s` (all `<= 3g`) give `u_i -> phi_i`, constant
+   term 0 at `P`, scaled to a primitive integral numerator over a primitive
+   denominator (`x + y`, not `(x + y)/2`).
 4. **Miura's relations.** The order is the weight `w(u_i) = n_i`, ties broken by the
    exponent of `u_s`, then `u_(s-1)`, ..., `u_2`. The least monomial of each weight is
    standard; each minimal non-standard monomial `mu` has the relation
@@ -6627,7 +6633,11 @@ curve is its own model (`"Type" -> "Cab"`). Any other curve:
 The record: `"Type" -> "OnePoint"`, `"Curve"`, `"Place"`, `"PlaceDegree"` (1),
 `"Genus"`, `"Semigroup"`, `"Gaps"`, `"Conductor"`, `"Variables"` (`Trager\`u1`, ...),
 `"Functions"`, `"Weights"`, `"Relations"`, `"WeightMatrix"`, `"StandardMonomials"`.
-A curve with no rational place found is a Decline record, `"NoRationalPlace"`: the
+Option `"Place"` chooses the place: `Infinity` or `{Infinity, c}` (`y/x^(deg G/m) -> c`),
+`{a, b}` (an ordinary point) or `{a, 0}` (a rational branch point of multiplicity prime
+to `m`: the C_ab model of `x = a + 1/z`, `y = Y/z^k` when that curve is C_ab, as
+`Trager\`GroebnerLogPart` frames it, with `"Chart"`). A curve with no rational place
+found is a Decline record, `"NoRationalPlace"`: the
 construction over `K(P)`, `deg P > 1`, with the descent of the generator, is not
 implemented. Inside the decision, a residue ideal reaches `O_P` as the kernel of
 `O_P -> F[x]/(M)`, `u_i -> phi_i(x, Phi) mod M` (`<M, Y - Phi>` the ideal of the
@@ -6636,8 +6646,9 @@ algorithm, and the ideal quotient `(g a : b)` the same way.
 
 | Input | Result |
 |---|---|
-| `Trager\`OnePointModel[y^3 == 1 + x^3, {x, y}]` | `"Place" -> {x -> Infinity, y/x -> 1}`, genus 1, `"Semigroup" -> {2, 3}`, `"Functions" -> {u1 -> (x^2 + x y + y^2)/3, u2 -> (-1 + x^3 + x^2 y + x y^2)/3}`, `"Relations" -> {7/27 - u1^3 + u2 + u2^2}` |
-| `Trager\`OnePointModel[y^2 == x^2 + 1, {x, y}]` | genus 0, `"Semigroup" -> {1}`, `"Functions" -> {u1 -> (x + y)/2}`, `"Relations" -> {}` |
+| `Trager\`OnePointModel[y^3 == 1 + x^3, {x, y}]` | `"Place" -> {x -> Infinity, y/x -> 1}`, genus 1, `"Semigroup" -> {2, 3}`, `"Functions" -> {u1 -> x^2 + x y + y^2, u2 -> -1 + x^3 + x^2 y + x y^2}`, `"Relations" -> {7/3 - u1^3/3 + 3 u2 + u2^2}` |
+| `Trager\`OnePointModel[y^3 == 1 + x^3, {x, y}, "Place" -> {-1, 0}]` | the C_ab model at the branch place: `"Chart" -> {z -> 1/(1 + x), Y -> y/(1 + x)}`, `"Relation" -> Y^3 - 3 z^2 + 3 z - 1`, `"Weights" -> {3, 2}` |
+| `Trager\`OnePointModel[y^2 == x^2 + 1, {x, y}]` | genus 0, `"Semigroup" -> {1}`, `"Functions" -> {u1 -> x + y}`, `"Relations" -> {}` (the place `infinity_+`; `"Place" -> {Infinity, -1}` gives `u1 -> x - y`) |
 | `Trager\`OnePointModel[y^2 == x^6 + x + 1, {x, y}]` | `"Place" -> {x -> Infinity, y/x^3 -> 1}`, genus 2, `"Semigroup" -> {3, 4, 5}`, four relations |
 | `Trager\`OnePointModel[y^2 == -x^2 - 1, {x, y}]` | `"Decline"`, `"NoRationalPlace"` |
 
