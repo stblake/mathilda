@@ -7,6 +7,7 @@
 (*                                                                            *)
 (* Integrate[f, x, Method -> "Trager"]        (complete algorithm)            *)
 (* Integrate[f, x, Method -> "TragerKauers"]  (Kauers 2008 log-part heuristic)*)
+(* Integrate[f, x, Method -> "Groebner"]      (the Groebner decision core)    *)
 (*                                                                            *)
 (* Scope.  f is a rational function of x and ONE radical r(x)^(1/n), r in     *)
 (* Q(x), with rational coefficients (several powers of the same radicand are  *)
@@ -46,6 +47,8 @@
 (*                 modulo two primes                          pp.66-70        *)
 (*   TragerLogTerms.m  logarithmic part, Trager's construction                *)
 (*   KauersLogTerms.m  logarithmic part, Kauers' Groebner heuristic           *)
+(*   GroebnerLogPart.m logarithmic part, the Groebner decision procedure on a *)
+(*                 one-point model (Method -> "Groebner"; TragerKauers first) *)
 (*   TraceIntegrals.m  logarithmic part from the trace integrals (Combot)     *)
 (*   FactoredLogands.m orbit logands as products of small factors (Miller's  *)
 (*                 doubling and adding) when the single logand is badly      *)
@@ -164,6 +167,7 @@ LoadModule["trager/Jacobian.m"];
 LoadModule["trager/TorsionModP.m"];
 LoadModule["trager/TragerLogTerms.m"];
 LoadModule["trager/KauersLogTerms.m"];
+LoadModule["trager/GroebnerLogPart.m"];   (* the Groebner decision procedure for the log part (SI II ch. 18) *)
 LoadModule["trager/TraceIntegrals.m"];   (* the log part from the trace integrals (Combot 2021, Thm 1) *)
 LoadModule["trager/FactoredLogands.m"];  (* orbit logands as products of small factors (Miller), for machine evaluation *)
 LoadModule["trager/LogToArcTan.m"];
@@ -283,8 +287,53 @@ Protect[Trager`GroebnerLex];
 Trager`$ParamPointLog::usage = "Trager`$ParamPointLog records the candidate points of the parameters that the specialisation searches over Q(params) try: the torsion order of a residue divisor (paramSpecialization, generalParamBasisTorsion), the trace certificates (paramTraceCertificate, generalParamTraceCertificate) and the constant point of Theorems GC and GC' (constPointSearch). None (the default): no record, no cost. Set it to {} and every candidate appends {site, point, reason}: site names the search, point the rules for the parameters, reason \"good\" (\"good: certificate\", \"good: no verdict\", ...) or why the point was rejected (\"(G1) the genus or the constant field changes\", \"a value has a pole at the point\", ...). (Implementation: Trager`Private`paramPointNote.)";
 If[!ValueQ[Trager`$ParamPointLog], Trager`$ParamPointLog = None];
 
+(* -------------------------------------------------------------------------- *)
+(* The Groebner decision procedure for the logarithmic part (GroebnerLogPart.m, *)
+(* SI II ch. 18): the driver and the four routines under their book names.    *)
+(* Every value carries the fixed public symbols Trager`Y, Trager`z, Trager`t,  *)
+(* Trager`Z (no session counter, no private symbol).  The usages are also set *)
+(* in C (src/calculus/integrate.c), where an autoload stub loads the package  *)
+(* on the first call from a cold session.                                     *)
+(* -------------------------------------------------------------------------- *)
+Unprotect[Trager`GroebnerLogPart, Trager`ResidueDivisorIdeals, Trager`WeightedOrder, Trager`GroebnerTorsionOrder];
+Trager`GroebnerLogPart::usage = "Trager`GroebnerLogPart[f, x] decides whether the integral of f, a rational function of x times one radical power (a curve Y^m = G(x)) plus a rational part, is elementary by the Groebner decision procedure for the logarithmic part, on a one-point model of the curve (Y^m = G with G squarefree and gcd(m, deg G) = 1, possibly after moving a rational branch point to infinity). It returns an Association: \"Curve\", \"Model\" (variables, relation, pole-order weights, weight matrix, frame), \"Residues\", \"QBasis\" (beta_j), \"Divisors\" ({A_j, B_j}, delta_j = A_j - B_j as lists {residue, multiplicity}), \"Ideals\" (the ideals of N_j A_j and N_j B_j), \"Orders\" (N_j, by reduction at two good primes), \"Bases\" (the reduced basis of the tested ideal under the weighted order), \"Weights\" (the least pole order in it), \"Degrees\" (its degree), \"Generators\" (u_j = f_j/g_j), \"LogPart\" (Sum_j (beta_j/N_j) Log[u_j]), \"AlgebraicPart\", \"Remainder\", \"Antiderivative\", \"Verdict\" (\"Elementary\", \"NotElementary\" or \"Decline\"), \"Certificate\" ({\"Principal\", ...}, {\"NonTorsion\", <|primes, orders|>}, {\"NotPrincipal\", ...}, {\"NonzeroRemainder\", ...}, {\"PoleAtInfinity\", ...}), \"Engine\", \"Stage\" (\"PerFactor\": one factor of the residue polynomial at a time over Q(gamma); \"QBasis\": Trager's Q-basis divisors, complete) and \"Reason\" of a Decline (\"NoOnePointModel\", \"SeveralComponents\", ...). Option \"Stages\" -> {\"PerFactor\", \"QBasis\"} (the default) or {\"QBasis\"}.";
+Trager`ResidueDivisorIdeals::usage = "Trager`ResidueDivisorIdeals[f, x] (or [f, x, k]) is the first step of Trager`GroebnerLogPart: the residues of the Hermite remainder of f, a Q-basis beta_j of their span with integer coordinates, the divisors delta_j = A_j - B_j and the pairs of ideals {I(k A_j), I(k B_j)} of the one-point model's ring (reduced bases under the weighted order; k = 1 by default), the ideal of e Delta(alpha) being <A^e, Y - Phi_e>. An Association with \"Curve\", \"Model\", \"Residues\", \"QBasis\", \"Divisors\", \"Ideals\", \"Degrees\".";
+Trager`WeightedOrder::usage = "Trager`WeightedOrder[m, G, x] is the one-point model of the curve Y^m = G(x) with its weighted order when the curve is of C_ab type (G squarefree over Q, gcd(m, deg G) = 1): <|\"Type\" -> \"Cab\", \"Variables\" -> {x, Y}, \"Relation\" -> Y^m - G, \"Weights\" -> {m, deg G} (the pole orders of x and Y at the single place at infinity), \"WeightMatrix\"|>; None otherwise. On the monomials x^a Y^b, b < m, the weights m a + deg(G) b are distinct, so the order is a monomial order whose leading monomial gives the pole order.";
+Trager`GroebnerTorsionOrder::usage = "Trager`GroebnerTorsionOrder[f, x] is the list of the only possible orders of the Q-basis residue divisors delta_j of f on its one-point model: <|\"Basis\" -> beta_j, \"Order\" -> N_j, \"Certificate\" -> None|> from the reductions of delta_j modulo two good primes ([T] Ch 6), or \"Order\" -> Infinity with \"Certificate\" -> {\"NonTorsion\", <|\"Primes\" -> {p, q}, ...|>} when their prime-to-pq parts differ. One principality test at k = N_j then decides.";
+Options[Trager`GroebnerLogPart] = {"Stages" -> Automatic};
+Trager`GroebnerLogPart::stages = "`1` is not a list of stages from {\"PerFactor\", \"QBasis\"}.";
+Trager`GroebnerLogPart[f_, x_Symbol, opts___Rule] := Module[{st = Lookup[{opts}, "Stages", Automatic]},
+  If[st === Automatic, st = {"PerFactor", "QBasis"}];
+  If[!MatchQ[st, {("PerFactor" | "QBasis") ..}], Message[Trager`GroebnerLogPart::stages, st]; Return[$Failed, Module]];
+  Trager`Private`gbPublicCall[Trager`Private`gbLogPartData[f, x, st]]];
+Trager`ResidueDivisorIdeals[f_, x_Symbol] := Trager`ResidueDivisorIdeals[f, x, 1];
+Trager`ResidueDivisorIdeals[f_, x_Symbol, k_Integer?Positive] := Trager`Private`gbPublicCall[Trager`Private`gbResidueDivisorIdeals[f, x, k]];
+Trager`WeightedOrder[m_Integer, G_, x_Symbol] := With[{md = Trager`Private`gbCabModel[m, G, x]},
+  If[md === None, None, Trager`Private`gbPublicSymbols[Trager`Private`gbModelRecord[Join[md, <|"Frame" -> "Identity"|>]], {}]]];
+Trager`GroebnerTorsionOrder[f_, x_Symbol] := Trager`Private`gbPublicCall[Trager`Private`gbTorsionOrders[f, x]];
+Protect[Trager`GroebnerLogPart, Trager`ResidueDivisorIdeals, Trager`WeightedOrder, Trager`GroebnerTorsionOrder];
+
+Trager`$LogPartEngineLog::usage = "Trager`$LogPartEngineLog records which engine produced the logarithmic part of each component that Method -> \"Groebner\" or \"TragerKauers\" integrates. None (the default): no record. Set it to {} and each component appends <|\"Curve\" -> {m, G, x}, \"Engine\" -> e, ...|>: e is \"GroebnerPerFactor\" (Kauers' per-factor ideals, one weighted test each), \"GroebnerQBasis\" (the complete Q-basis decision), \"Hermite\" (no log part, or a certificate from the Hermite stage), \"KauersLex\" (Kauers' lexicographic heuristic, on a curve without a one-point model) or \"Trager\" (Trager's construction).";
+If[!ValueQ[Trager`$LogPartEngineLog], Trager`$LogPartEngineLog = None];
+
+gbPublicCall::usage = "gbPublicCall[expr] evaluates expr (a GroebnerLogPart routine) as one descent of the package, a thrown failure returned as a Decline record, and the value made public (tragerPublicForm: no private symbol).";
+SetAttributes[gbPublicCall, HoldAll];
+gbPublicCall[expr_] := tragerPublicForm["Trager`", "Trager`Private`",
+  With[{r = tragerDescent[catchTrager[expr]]},
+    If[tragerFailQ[r], <|"Verdict" -> If[r[[1]] === "NonElementary", "NotElementary", "Decline"], "Certificate" -> {r[[1]], r[[2]]},
+      "Engine" -> None, "Reason" -> r[[1]]|>, r]]];
+
 (* the whole library in the public context (Trager`Private`tragerExportLibrary, Common.m) *)
 Trager`Private`tragerExportLibrary["Trager`", "Trager`Private`"];
+
+(* PrincipalGenerator under its book name for the Groebner test (the alias of
+   principalGenerator[F, B, I], Hermite forms, stays as it is): the newest
+   DownValue is tried first, and its argument pattern {gens, model} never
+   matches the three Associations of the alias *)
+Unprotect[Trager`PrincipalGenerator];
+Trager`PrincipalGenerator[gens_List, model_Association] := Trager`Private`gbPublicCall[Trager`Private`gbPrincipalPublic[gens, model]];
+Trager`PrincipalGenerator::usage = Trager`PrincipalGenerator::usage <> " Trager`PrincipalGenerator[gens, model] is the Groebner principality test of the one-point model model (the \"Model\" of Trager`GroebnerLogPart, or Trager`WeightedOrder): for the ideal generated by gens (polynomials in the model's variables and residue-field generators t, whose minimal polynomials are among gens), f the least element of its reduced basis under the weighted order, <|\"Basis\", \"Generator\" -> f, \"Weight\" -> -ord_P(f), \"Degree\" -> dim O/a, \"Principal\" -> (Weight == Degree)|>: the ideal is principal iff the least pole order equals its degree, and then f generates it.";
+Protect[Trager`PrincipalGenerator];
 
 End[];
 EndPackage[];

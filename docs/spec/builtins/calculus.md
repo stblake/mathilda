@@ -2770,7 +2770,7 @@ monotonically down.
   If every stage gives up the call bubbles back unevaluated.
 - `Method -> "<name>"` option (3rd argument) bypasses the cascade and
   dispatches strictly to a single subroutine, with no fallback. For
-  `"Trager"`, `"TragerKauers"`, `"Bertrand"`, `"Bronstein"`,
+  `"Trager"`, `"TragerKauers"`, `"Groebner"`, `"Bertrand"`, `"Bronstein"`,
   `"GeneralisedGoursat"` and `"Roach"` the method also stays inside its own
   algorithm (v0.7023): a rational part is integrated by `"BronsteinRational"`
   alone, a polynomial part term by term, Bronstein's kernel substitutions skip
@@ -3705,9 +3705,20 @@ monotonically down.
     language (`src/internal/trager/`). Also a stage of the Automatic cascade (see
     "Trager and Bronstein in the Automatic cascade" below). See
     `### Integrate\`Trager` below.
+  - `"Groebner"` — `Integrate\`Groebner[f, x]` (unreleased): the same pipeline with the
+    logarithmic part of each component decided by the Groebner decision procedure on a
+    one-point model of the curve (see `### Trager\`GroebnerLogPart` below). It never
+    falls back to Trager's construction: a curve with no one-point model (in this
+    release: `Y^m = G` with `G` squarefree and `gcd(m, deg G) = 1`, possibly after a
+    rational branch point is moved to infinity) gives `{"failed", reason}` and
+    `Integrate::tragerfail`, which names the method.
   - `"TragerKauers"` — `Integrate\`TragerKauers[f, x]`: the same pipeline with the
     logarithmic part found by Kauers' Groebner-basis heuristic (2008). It is faster
     on many inputs but incomplete: it declines where the heuristic does not close.
+    Since the Groebner decision procedure (unreleased) a component with a one-point
+    model is decided by it first (Kauers' per-factor ideals under the weighted order,
+    then the Q-basis core); the lexicographic heuristic and Trager's construction run
+    only when it declines. `Trager\`$LogPartEngineLog` records which engine answered.
     On a general plane curve over Q it runs under `KauersBudget` and hands a
     decline or an expired budget to Trager's construction (v0.7311; option
     `"GeneralKauersFallback"`, default True), as it already did over Q(params).
@@ -6457,6 +6468,103 @@ Limits:
 `(1/k) RootSum[q, # Log[p] &]`. The result is checked exactly by traces over
 Q[Z]/(q). Where the heuristic does not close (e.g. `(x^4 + 1)^(-1/4)`) the method
 declines. Its non-elementarity certificates come only from the shared stages 3–6.
+
+Since the Groebner decision procedure (unreleased), a component whose curve has a
+one-point model goes to it first (`Trager\`GroebnerLogPart` below: Kauers' per-factor
+ideals tested once each by the weighted-order criterion, then the complete Q-basis
+core), within `"GroebnerKauersBudget"` CPU seconds (default 30). Its certificates are
+proofs, so `TragerKauers` now certifies non-elementarity on those curves too. On any
+other curve, or after that budget, the lexicographic heuristic above runs, now re-run
+once on its residual when the residual is again a remainder `(N2/E2) Y dx`
+(Kauers' Example 9; option `"KauersRounds"`, default 2), and Trager's construction
+after it. With `Trager\`$LogPartEngineLog = {}` each component appends
+`<|"Curve" -> {m, G, x}, "Engine" -> e, ...|>`, e one of `"GroebnerPerFactor"`,
+`"GroebnerQBasis"`, `"Hermite"`, `"KauersLex"`, `"Trager"`.
+
+### Trager`GroebnerLogPart
+
+**`Trager\`GroebnerLogPart[f, x]`** (unreleased) decides whether the integral of `f` --
+a rational function of `x` times one radical power on a curve `Y^m = G(x)`, plus a
+rational part -- is elementary, by Groebner bases, and returns the record of the
+decision. It completes Kauers' heuristic. Kauers searches the reduced basis of `J^k`
+for a generator, for `k` up to a fixed bound. That search can miss a generator that is
+not a basis element. It also has no proved stopping `k`, and per-value residue
+divisors are not Trager's Q-basis divisors. The procedure:
+
+1. **One-point model.** The curve is used as is when `G` is squarefree and
+   `gcd(m, deg G) = 1`. Then there is one place `P` at infinity, it is rational, and
+   `Q[x, Y]/(Y^m - G)` is the integral closure. Otherwise a rational root `a` of `G` of
+   multiplicity prime to `m` is moved to infinity (`x = a + 1/z`). Any other curve is
+   `"Verdict" -> "Decline"`, `"Reason" -> "NoOnePointModel"`. The model is an
+   Association (ring, weights, frame), so further models plug in.
+2. **Weighted order.** `x` and `Y` have pole orders `m` and `deg G` at `P`. The weight
+   matrix `{{m, deg G}, {0, 1}}` (residue-field generators in a lower block) orders
+   the monomials `x^a Y^b`, `b < m`, by pole order, and their weights are distinct.
+3. **Criterion.** Let `f` be the least element of the reduced basis of an ideal `a`.
+   Then `a` is principal iff `w(f) = dim O/a`, and then `a = f O`. Negative
+   coefficients go through `g = Prod A_i^(N b_i)`. Its divisor is `N B + C`, where `C`
+   is the conjugate places, so the closed form of the ideal quotient `g O : I(N B)` is
+   `I(C)`. `N delta` is principal iff `I(N A) I(C)` is, and then `u = f/g`.
+4. **Stages.** The `"PerFactor"` stage takes one factor `q` of the residue polynomial
+   at a time, over `Q(gamma)`. It tests the per-value divisor `Delta(gamma) - kappa P`
+   once, at its only possible order. If every factor passes, its answer or certificate
+   is final; otherwise it gives no verdict. The `"QBasis"` stage is complete. It groups
+   the factors whose roots are tied by Q-linear relations, found by LLL on the
+   numerical residues. A spurious relation only merges groups, and a group's
+   certificate is rerun with all factors together. Then, for each Q-basis divisor
+   `delta_j = A_j - B_j`:
+   - it computes the only possible order `N_j` by reduction at two good primes, and
+     unequal prime-to-pq parts are a `"NonTorsion"` certificate;
+   - it runs one weighted test at `N_j`, and failure is a `"NotPrincipal"` certificate.
+
+   When the field of all residues is larger than the field of one residue, the stage
+   first tries Trager's trace functionals over `Q(gamma)` (`"Stage" -> "Trace"`). Any
+   Q-linear functional maps the Q-basis divisors to a torsion divisor when the
+   integral is elementary, so one of infinite order is a `"NonTorsion"` certificate
+   (`"Functional" -> "Trace"`), and no splitting field is needed. A group whose field
+   may have degree above `"GroebnerFieldDegreeMax"` (default 720) is a `"Decline"`,
+   `"Reason" -> "ResidueFieldTooLarge"`.
+5. **Remainder.** It computes `r - Sum_j (beta_j/N_j) du_j/u_j` exactly. This is zero
+   (`"Elementary"`) or a nonzero holomorphic differential (`"NonzeroRemainder"`).
+
+The record keys:
+
+| Key | Content |
+|---|---|
+| `"Curve"`, `"Model"` | `{Y^m == G}`; `<|"Type" -> "Cab", "Frame", "Variables", "Relation", "Weights", "WeightMatrix"|>` |
+| `"Residues"`, `"QBasis"` | all residues; the `beta_j` (`"PerFactor"`: one residue per factor) |
+| `"Divisors"` | `{A_j, B_j}` as lists `{residue, multiplicity}` (`"PerFactor"`: `{{gamma, 1}}, {{Infinity, kappa}}`) |
+| `"Ideals"`, `"Orders"` | the bases of `I(N_j A_j)`, `I(N_j B_j)`; the `N_j` |
+| `"Bases"`, `"Weights"`, `"Degrees"` | the reduced basis of the tested ideal; its least pole order; its degree |
+| `"Generators"`, `"LogPart"` | `u_j`; `Sum_j (beta_j/N_j) Log[u_j]` in `x` and the radical |
+| `"AlgebraicPart"`, `"Remainder"`, `"Antiderivative"` | the Hermite part; the holomorphic remainder; the whole antiderivative (with the rational part) |
+| `"Verdict"`, `"Certificate"` | `"Elementary"` / `"NotElementary"` / `"Decline"`; `{"Principal", ...}`, `{"NonTorsion", <|"Primes", ...|>}`, `{"NotPrincipal", ...}`, `{"NonzeroRemainder", ...}`, `{"PoleAtInfinity", ...}` |
+| `"Engine"`, `"Stage"`, `"Reason"` | `"GroebnerPerFactor"`, `"GroebnerQBasis"`, `"Hermite"`; the deciding stage; the reason of a decline |
+
+The values use the fixed symbols `Trager\`Y`, `Trager\`z`, `Trager\`t` (residue-field
+generator) and `Trager\`Z`. Two runs give the same record. The package loads itself on
+the first call. Option `"Stages" -> {"QBasis"}` skips the per-factor stage.
+
+The routines under their algorithm names:
+- **`Trager\`ResidueDivisorIdeals[f, x]`** (or `[f, x, k]`) gives the Q-basis divisors
+  as ideal pairs `{I(k A_j), I(k B_j)}`. The ideal of `e Delta(alpha)` is
+  `<A^e, Y - Phi_e>`, with `Phi_e` the Hensel lift of `Y`.
+- **`Trager\`WeightedOrder[m, G, x]`** gives the model and its weight matrix, or `None`.
+- **`Trager\`PrincipalGenerator[gens, model]`** gives the criterion as
+  `<|"Basis", "Generator", "Weight", "Degree", "Principal"|>`. The three-argument
+  Hermite-form test `Trager\`PrincipalGenerator[F, B, I]` is unchanged.
+- **`Trager\`GroebnerTorsionOrder[f, x]`** gives the two-prime order of each Q-basis
+  divisor.
+
+| Input | Result |
+|---|---|
+| `Trager\`GroebnerLogPart[Sqrt[x^3 + 1]/((x - 2) (x^2 - x + 1)), x, "Stages" -> {"QBasis"}]` | `"Orders" -> {3}`, `"Weights" -> {6}`, `"Degrees" -> {6}`, `"Generators" -> {(10 - 6 x + 12 x^2 + x^3 - 6 Y - 6 x Y)/(x - 2)^3}` (the order-3 divisor `2P`, `P = (2, 3)`, that the lexicographic search declined up to `k = 16`) |
+| the odd part of `D[Log[(y - x - 2)^3/((y - 2 x + 1) (y - 3 x + 4)^2)], x]`, `y = Sqrt[x^3 - 2]` | `"PerFactor"` declines (residues `±1/2, ±1, ±3/2`, each per-value divisor of infinite order); `"QBasis"`: `beta = 1/2`, `N = 1`, `"Elementary"` |
+| `Trager\`GroebnerLogPart[5/((x - 3) Sqrt[x^3 - 2]), x]` | `"NotElementary"`, `{"NonTorsion", <|"Primes" -> {7, 11}, ...|>}` |
+| `Trager\`GroebnerLogPart[1/((x - 2) Sqrt[x^3 + 1]), x]` | `"NotElementary"`, `{"NonzeroRemainder", ...}` (torsion, `N = 6`, nonzero holomorphic remainder) |
+| `Trager\`GroebnerLogPart[Sqrt[x^2 + 1]/(x^4 + 1), x]` | `"Decline"`, `"NoOnePointModel"` |
+
+Tests: `tests/test_groebner_logpart.c`.
 
 **Tracing the algorithm: `Trager`$VerboseLevel` (unreleased: Trager verbose).** Setting
 `Trager`$VerboseLevel` prints the run of Trager's algorithm, stage by stage, as

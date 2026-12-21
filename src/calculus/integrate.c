@@ -2238,6 +2238,11 @@ static void integrate_announce_incomplete(Expr* f, Expr* x, const Expr* result);
 static void integrate_announce_outside_class(Expr* f, Expr* x, const Expr* result, int kind);
 static int intg_trager_outside_kind(void);
 static void integrate_announce_kind(Expr* f, Expr* x, const char* why, int kind);
+/* The method a Trager-family announcement names: "Trager", "TragerKauers" or
+ * "Groebner" (a static literal), set by integrate_trager_common around its
+ * call; the pending copy is the label at the time the message was held. */
+static const char* g_trager_method_label = "Trager";
+static const char* g_integrate_incomplete_pending_label = "Trager";
 static const char* intg_failed_reason(const Expr* r);
 
 static MthLazyLoad trager_load;   /* attempt state; see mathilda_lazy_due */
@@ -2341,6 +2346,9 @@ static Expr* integrate_trager_common(Expr* res, const char* engine) {
         nargs = 4;
     }
     Expr* call = expr_new_function(expr_new_symbol("Trager`TragerIntegrate"), args, nargs);
+    const char* saved_label = g_trager_method_label;
+    g_trager_method_label = strcmp(engine, "Groebner") == 0 ? "Groebner"
+                          : strcmp(engine, "Kauers") == 0 ? "TragerKauers" : "Trager";
     tc_async_defer_push();
     mth_msg_suppress_push();
     Expr* result = integrate_method_eval_guarded(call);
@@ -2367,6 +2375,7 @@ static Expr* integrate_trager_common(Expr* res, const char* engine) {
     else
         integrate_announce_incomplete(res->data.function.args[0],
                                       res->data.function.args[1], result);
+    g_trager_method_label = saved_label;
     return result;   /* antiderivative, or a {"not elementary"|"implementation incomplete"|"failed", reason} List */
 }
 
@@ -2380,6 +2389,17 @@ static Expr* builtin_integrate_trager(Expr* res) {
 static Expr* builtin_integrate_trager_kauers(Expr* res) {
     int pin = integrate_pin_toplevel();
     Expr* r = integrate_trager_common(res, "Kauers");
+    g_integrate_pinned = pin;
+    return r;
+}
+
+/* Method -> "Groebner": the Groebner decision procedure for the logarithmic
+ * part on a one-point model (src/internal/trager/GroebnerLogPart.m), through
+ * the same pipeline (Hermite reduction, components, back-substitution,
+ * presentation) and with no fallback to Trager's construction. */
+static Expr* builtin_integrate_groebner(Expr* res) {
+    int pin = integrate_pin_toplevel();
+    Expr* r = integrate_trager_common(res, "Groebner");
     g_integrate_pinned = pin;
     return r;
 }
@@ -2884,6 +2904,21 @@ static Expr* method_eiq_autoload(Expr* res, const char* name, bool (*load)(void)
 
 static Expr* builtin_trager_eiq(Expr* res) {
     return method_eiq_autoload(res, "Trager`ElementaryIntegralQ", trager_load_ok);
+}
+/* Trager`GroebnerLogPart and the other public routines of the Groebner
+ * decision procedure (GroebnerLogPart.m): the same stand-in for any argument
+ * count -- load the package on the first call and evaluate the call again,
+ * which its DownValues (tried before the builtin) then answer. */
+static Expr* builtin_trager_public_autoload(Expr* res) {
+    if (res->type != EXPR_FUNCTION) return NULL;
+    Expr* h = res->data.function.head;
+    if (!h || h->type != EXPR_SYMBOL) return NULL;
+    const char* name = h->data.symbol.name;
+    if (symtab_get_down_values(name)) return NULL;          /* loaded: the DownValues declined */
+    if (!trager_load_ok() || !symtab_get_down_values(name)) return NULL;
+    Expr* r = evaluate(res);                                /* borrows res */
+    if (!r || expr_eq(r, res)) { expr_free(r); return NULL; }
+    return r;
 }
 static Expr* builtin_bronstein_eiq(Expr* res) {
     return method_eiq_autoload(res, "Bronstein`ElementaryIntegralQ", bronstein_load_ok);
@@ -4251,6 +4286,7 @@ typedef enum {
     METHOD_PARALLEL_MIXED_SPECIAL,
     METHOD_TRAGER,           /* Trager's algorithm, simple radicals (src/internal/trager) */
     METHOD_TRAGER_KAUERS,    /* the same with Kauers' log-part heuristic */
+    METHOD_GROEBNER,         /* the Groebner decision procedure for the log part (GroebnerLogPart.m) */
     METHOD_BRONSTEIN,        /* Bronstein 1990: one radical over a Log/Exp tower (src/internal/bronstein) */
     METHOD_BERTRAND,         /* Bertrand 1994: hyperelliptic y^2 = f, Cantor arithmetic (src/internal/bertrand) */
     METHOD_UNDEFINED,
@@ -4298,6 +4334,7 @@ static IntegrateMethod method_from_string(const char* s) {
     if (strcmp(s, "ParallelMixedSpecial") == 0) return METHOD_PARALLEL_MIXED_SPECIAL;
     if (strcmp(s, "Trager") == 0) return METHOD_TRAGER;
     if (strcmp(s, "TragerKauers") == 0) return METHOD_TRAGER_KAUERS;
+    if (strcmp(s, "Groebner") == 0) return METHOD_GROEBNER;
     if (strcmp(s, "Bronstein") == 0) return METHOD_BRONSTEIN;
     if (strcmp(s, "Bertrand") == 0) return METHOD_BERTRAND;
     if (strcmp(s, "Undefined")   == 0) return METHOD_UNDEFINED;
@@ -5986,9 +6023,9 @@ static void intg_incomplete_message_kind(const char* fs, const char* xs, const c
     }
     else if (kind == 3)
         mth_message("Integrate", "tragerfail",
-                    "Method -> \"Trager\" stopped on the integrand %s in %s without an antiderivative or a "
+                    "Method -> \"%s\" stopped on the integrand %s in %s without an antiderivative or a "
                     "non-elementarity certificate: %s.",
-                    fs ? fs : "?", xs ? xs : "?", why ? why : "?");
+                    g_trager_method_label, fs ? fs : "?", xs ? xs : "?", why ? why : "?");
     else
         mth_message("Integrate", "incomplete",
                     "The integrand %s was not decided in %s: implementation incomplete (%s).",
@@ -6805,6 +6842,7 @@ static void integrate_announce_kind(Expr* f, Expr* x, const char* why, int kind)
         g_integrate_incomplete_pending_x = expr_to_string(x);
         g_integrate_incomplete_pending_why = strdup(why);
         g_integrate_incomplete_pending_kind = kind;
+        g_integrate_incomplete_pending_label = g_trager_method_label;
         return;
     }
     if (g_integrate_definite_depth > 0) return;
@@ -7429,7 +7467,7 @@ static Expr* builtin_integrate_body(Expr* res) {
             static uint64_t last_warned_hash = 0;
             uint64_t h = expr_hash(res) ^ (eval_toplevel_id() * UINT64_C(0x9E3779B97F4A7C15));
             if (h != last_warned_hash) {
-                mth_message("Integrate", "method", "Method option value is not one of \"Automatic\", \"BronsteinRational\", \"DerivativeDivides\", \"LinearRadicals\", \"QuadraticRadicals\", \"LinearRatioRadicals\", \"ChebychevAlgebraic\", \"GeneralisedGoursat\", \"GeneralisedGunther\", \"Weierstrass\", \"RischTranscendental\", \"CRCTable\", \"GRTable\", \"ParallelMixedTower\", \"ParallelMixedSpecial\", \"Trager\", \"TragerKauers\", \"Bronstein\", \"Bertrand\", \"NewtonLeibniz\", \"LineIntegral\".");
+                mth_message("Integrate", "method", "Method option value is not one of \"Automatic\", \"BronsteinRational\", \"DerivativeDivides\", \"LinearRadicals\", \"QuadraticRadicals\", \"LinearRatioRadicals\", \"ChebychevAlgebraic\", \"GeneralisedGoursat\", \"GeneralisedGunther\", \"Weierstrass\", \"RischTranscendental\", \"CRCTable\", \"GRTable\", \"ParallelMixedTower\", \"ParallelMixedSpecial\", \"Trager\", \"TragerKauers\", \"Groebner\", \"Bronstein\", \"Bertrand\", \"NewtonLeibniz\", \"LineIntegral\".");
                 last_warned_hash = h;
             }
             return NULL;
@@ -7991,6 +8029,9 @@ static Expr* builtin_integrate_body(Expr* res) {
             g_trager_algebraic_part_active = saved_ap;
             break;
         }
+        case METHOD_GROEBNER:
+            result = try_trager(effective_f, x, "Integrate`Groebner");
+            break;
         case METHOD_BRONSTEIN:
             result = try_bronstein(effective_f, x);
             break;
@@ -8085,10 +8126,15 @@ static Expr* builtin_integrate_body(Expr* res) {
         if (result) intg_nonelem_pending_clear(); else intg_nonelem_pending_flush();
         if (!result && !proved && g_integrate_definite_depth == 0 && g_integrate_quiet == 0) {
             if (g_integrate_incomplete_pending_why)
+                {
+                    const char* saved_label = g_trager_method_label;
+                    g_trager_method_label = g_integrate_incomplete_pending_label;
                 intg_incomplete_message_kind(g_integrate_incomplete_pending_f,
-                                             g_integrate_incomplete_pending_x,
-                                             g_integrate_incomplete_pending_why,
-                                             g_integrate_incomplete_pending_kind);
+                                                 g_integrate_incomplete_pending_x,
+                                                 g_integrate_incomplete_pending_why,
+                                                 g_integrate_incomplete_pending_kind);
+                    g_trager_method_label = saved_label;
+                }
             else if (method == METHOD_AUTOMATIC)
                 intg_scope_incomplete(f, x);
         }
@@ -8292,6 +8338,38 @@ void integrate_init(void) {
         "incomplete: it returns {\"failed\", reason} where the heuristic does not "
         "close. Non-elementarity certificates come only from the shared Hermite and "
         "residue stages.");
+    symtab_add_builtin("Integrate`Groebner", builtin_integrate_groebner);
+    symtab_get_def("Integrate`Groebner")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("Integrate`Groebner",
+        "Integrate`Groebner[f, x] integrates f, an algebraic function of x, through "
+        "Trager's pipeline with the logarithmic part of each component decided by "
+        "Groebner bases (src/internal/trager/GroebnerLogPart.m): on a one-point model "
+        "of the curve (Y^m = G, G squarefree, gcd(m, deg G) = 1, possibly after moving a "
+        "rational branch point to infinity), the Q-basis residue divisors as pairs of "
+        "ideals, their only possible orders by reduction modulo two primes, and one "
+        "principality test each by the weighted (pole-order) monomial order -- a "
+        "decision procedure. It returns the verified antiderivative, {\"not elementary\", "
+        "reason} (announced as Integrate::nonelem), or {\"failed\", reason} where the "
+        "curve has no such model; there is no fallback to Trager's construction.");
+    /* The public routines of the Groebner decision procedure: autoload stubs,
+     * so they evaluate in a fresh session (Trager.m defines them). */
+    {
+        static const char* const gb_public[][2] = {
+            { "Trager`GroebnerLogPart",
+              "Trager`GroebnerLogPart[f, x] decides the elementarity of the integral of f (one radical power on a curve Y^m = G) by the Groebner decision procedure on a one-point model and returns its record (Curve, Model, Residues, QBasis, Divisors, Ideals, Orders, Bases, Weights, Degrees, Generators, LogPart, Remainder, Verdict, Certificate, Engine)." },
+            { "Trager`ResidueDivisorIdeals",
+              "Trager`ResidueDivisorIdeals[f, x] is the Q-basis residue divisors delta_j = A_j - B_j of f as pairs of ideals on its one-point model." },
+            { "Trager`WeightedOrder",
+              "Trager`WeightedOrder[m, G, x] is the one-point (C_ab) model of Y^m = G(x) with its pole-order weighted monomial order, or None." },
+            { "Trager`GroebnerTorsionOrder",
+              "Trager`GroebnerTorsionOrder[f, x] is the only possible order of each Q-basis residue divisor of f, by reduction modulo two good primes (Infinity with a certificate when they disagree)." },
+            { "Trager`PrincipalGenerator", NULL },
+        };
+        for (size_t i = 0; i < sizeof gb_public / sizeof gb_public[0]; i++) {
+            symtab_add_builtin(gb_public[i][0], builtin_trager_public_autoload);
+            if (gb_public[i][1]) symtab_set_docstring(gb_public[i][0], gb_public[i][1]);
+        }
+    }
     /* The Bronstein method symbol (lazy-loads src/internal/bronstein/Bronstein.m). */
     symtab_add_builtin("Integrate`Bronstein", builtin_integrate_bronstein);
     symtab_get_def("Integrate`Bronstein")->attributes |= ATTR_PROTECTED;
@@ -8546,6 +8624,8 @@ void integrate_init(void) {
         "  \"Trager\"             — Integrate`Trager (Trager 1984: algebraic functions over Qbar -- one radical, several or nested radicals, Surd, plane curves;\n"
         "                          decides elementarity, torsion by reduction mod p; also an Automatic cascade stage)\n"
         "  \"TragerKauers\"       — Integrate`TragerKauers (the same with Kauers' 2008 Groebner heuristic for the log part)\n"
+        "  \"Groebner\"           — Integrate`Groebner (the Groebner decision procedure for the log part on a one-point model: Q-basis\n"
+        "                          residue divisors as ideals, two-prime orders, the weighted-order principality test; no fallback)\n"
         "  \"Bronstein\"          — Integrate`Bronstein (Bronstein 1990: one radical over a Log/Exp tower; decides elementarity)\n"
         "  \"Bertrand\"           — Integrate`Bertrand (Bertrand 1994: hyperelliptic y^2 = f(x), Cantor arithmetic; decides\n"
         "                          elementarity for one square root over Q of genus >= 1; an Automatic stage before Trager)\n"

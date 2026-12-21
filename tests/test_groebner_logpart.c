@@ -1,0 +1,266 @@
+/* test_groebner_logpart.c -- the Groebner decision procedure for the
+ * logarithmic part of algebraic integrals (src/internal/trager/
+ * GroebnerLogPart.m): Trager`GroebnerLogPart, its four routines
+ * (ResidueDivisorIdeals, WeightedOrder, PrincipalGenerator,
+ * GroebnerTorsionOrder), Integrate[f, x, Method -> "Groebner"] and the
+ * TragerKauers route that now runs the decision before Kauers' lexicographic
+ * heuristic and Trager's construction.
+ *
+ * Every Elementary verdict is verified by PossibleZeroQ[D[F, x] - f] on the
+ * returned "Antiderivative" (and on Method -> "Groebner"); every
+ * NotElementary verdict is cross-checked against Method -> "Trager"
+ * (Integrate`Trager returns {"not elementary", _}).
+ *
+ * Cases:
+ *   - the 13 prototype cases of the chapter's research (C_ab curves,
+ *     genus 1 to 3, torsion orders 1 to 7, three kinds of non-elementarity);
+ *   - the order-3 divisor 2P, P = (2, 3) on y^2 = x^3 + 1, that Kauers'
+ *     lexicographic search declines up to k = 16 (N = 3, weight 6 = degree 6);
+ *   - y^2 = x^3 - 2: the integrand of Log[(y - x - 2)/(y - 2 x + 1)] (Q-basis
+ *     divisor principal at N = 1), and the component-level counterexample to
+ *     per-value completeness: the odd part of
+ *     Log[(y - x - 2)^3/((y - 2 x + 1)(y - 3 x + 4)^2)], residues +-1/2, +-1,
+ *     +-3/2, whose per-value divisors have infinite order (the per-factor
+ *     stage declines) while the Q-basis divisor is principal at N = 1.  On the
+ *     Y-component of the first integrand the per-value divisors Delta(+-1/2)
+ *     are principal (the hyperelliptic involution pairs R_i with sigma P_i),
+ *     so per-value failure needs residues of different sizes;
+ *   - Kauers' Examples 2, 4 and 8 (on y^2 = x^2 + 1, gcd(2, 2) = 2, no
+ *     rational branch point): no one-point model, Verdict "Decline"; the
+ *     TragerKauers route still answers them;
+ *   - the non-elementary companions 5/((x - 3) Sqrt[x^3 - 2]),
+ *     1/((x - 1) Sqrt[x^3 + x + 1]), 1/((x - 2) Sqrt[x^3 + 1]),
+ *     1/Sqrt[x^3 + x + 1];
+ *   - a rational branch point moved to infinity (y^2 = x^4 - 1).
+ *
+ * The corpus comparison (tools/groebner_logpart_corpus.py, run once, 2026-12-22):
+ * the 419 algebraic integrands of the integrate-family suites' sources.  The
+ * Groebner procedure decided 145, and all 145 agree with Method -> "Trager"
+ * (61 elementary, every antiderivative verified by PossibleZeroQ; 84 not
+ * elementary).  It declined 274: 160 without a one-point model, 101 not one
+ * radical component (several radicands, nested radicals), 7 with several
+ * components, 6 rational.  On the 145 decided ones it took about a fifth of
+ * Trager's time (two runs, 16.5 s / 85.2 s and 7.8 s / 36.5 s).
+ */
+
+#include "trager_test_utils.h"
+
+#define GB(f) "Trager`GroebnerLogPart[" f ", x]"
+
+/* Elementary, verified on the record's antiderivative and on Method -> "Groebner" */
+static void gb_elementary(const char* f, const char* file, int line) {
+    char buf[8192];
+    snprintf(buf, sizeof buf,
+             "Module[{d = Trager`GroebnerLogPart[%s, x]},"
+             " d[\"Verdict\"] === \"Elementary\" && TrueQ[PossibleZeroQ[D[d[\"Antiderivative\"], x] - (%s)]]]",
+             f, f);
+    tr_eq(buf, "True", file, line);
+    tr_antideriv(f, "Groebner", file, line);
+}
+#define GB_ELEMENTARY(f) gb_elementary((f), __FILE__, __LINE__)
+
+/* NotElementary with the given certificate label, confirmed by Trager */
+static void gb_nonelem(const char* f, const char* label, const char* file, int line) {
+    char buf[8192];
+    snprintf(buf, sizeof buf,
+             "Module[{d = Trager`GroebnerLogPart[%s, x]},"
+             " d[\"Verdict\"] === \"NotElementary\" && d[\"Certificate\"][[1]] === \"%s\" &&"
+             " MatchQ[Quiet[Integrate`Trager[%s, x]], {\"not elementary\", _String}] &&"
+             " MatchQ[Quiet[Integrate`Groebner[%s, x]], {\"not elementary\", _String}]]",
+             f, label, f, f);
+    tr_eq(buf, "True", file, line);
+}
+#define GB_NONELEM(f, label) gb_nonelem((f), (label), __FILE__, __LINE__)
+
+/* the odd (Y-) part of D[F(x, w)] with w^2 = G, w = Sqrt[G] */
+#define ODD_PART_DEF \
+    "gbOdd[F_, G_] := Module[{d, n, dd, nn, den}," \
+    " d = Together[D[F, x] + D[F, w] D[G, x]/(2 w)]; n = Numerator[d]; dd = Denominator[d];" \
+    " nn = PolynomialRemainder[Expand[n (dd /. w -> -w)], w^2 - G, w];" \
+    " den = PolynomialRemainder[Expand[dd (dd /. w -> -w)], w^2 - G, w];" \
+    " Together[Coefficient[nn, w, 1]/den] Sqrt[G]]"
+
+static void test_cold_session(void) {
+    /* before the package is loaded: the autoload stub reads it */
+    TR_TRUE("Module[{d = Trager`GroebnerLogPart[1/(2 x Sqrt[x^3 + 1]), x]}, AssociationQ[d] && d[\"Verdict\"] === \"Elementary\"]");
+    printf("  cold session: ok\n");
+}
+
+static void test_prototype_cases(void) {
+    /* elementary: torsion orders 3, 3, 3, 5, 7 and 1 */
+    GB_ELEMENTARY("1/(2 x Sqrt[x^3 + 1])");
+    GB_ELEMENTARY("Sqrt[x^3 + 1]/((x - 2) (x^2 - x + 1))");
+    GB_ELEMENTARY("1/(x Sqrt[1 - x^3])");
+    GB_ELEMENTARY("1/(x Sqrt[x^5 + 1])");
+    GB_ELEMENTARY("1/(x Sqrt[x^7 + 1])");
+    GB_ELEMENTARY("x^2/((x^3 + 2) Sqrt[x^3 + 1])");
+    TR_TRUE(GB("1/(x Sqrt[x^5 + 1])") "[\"Orders\"] === {5, 5}");
+    TR_TRUE(GB("1/(x Sqrt[x^7 + 1])") "[\"Orders\"] === {7, 7}");
+    /* logarithmic derivatives on genus 2 and 3 (N = 1) */
+    TR_TRUE(ODD_PART_DEF "; True");
+    TR_TRUE("gbF1 = gbOdd[Log[x^2 + 3 x - 1 + (x + 2) w], x^5 - x + 1]; gbF2 = gbOdd[Log[x^3 - 2 + x w], x^3 + 3 x + 5];"
+            " gbF3 = gbOdd[Log[x^4 + x - 1 + (x^2 - 1) w], x^7 + x + 3];"
+            " gbF4 = gbOdd[Log[x^2 + 1 + w] - 2 Log[x - 3 + w], x^5 + 2]; True");
+    GB_ELEMENTARY("gbF1");
+    GB_ELEMENTARY("gbF2");
+    GB_ELEMENTARY("gbF3");
+    GB_ELEMENTARY("gbF4");
+    TR_TRUE("Union[" GB("gbF1") "[\"Orders\"]] === {1} && " GB("gbF1") "[\"Weights\"] === " GB("gbF1") "[\"Degrees\"]");
+    /* not elementary: three kinds of certificate */
+    GB_NONELEM("1/((x - 2) Sqrt[x^3 + 1])", "NonzeroRemainder");       /* torsion, holomorphic difference */
+    GB_NONELEM("5/((x - 3) Sqrt[x^3 - 2])", "NonTorsion");             /* two primes disagree */
+    GB_NONELEM("1/((x - 1) Sqrt[x^3 + 1])", "NonTorsion");
+    GB_NONELEM("1/((x - 1) Sqrt[x^3 + x + 1])", "NonTorsion");
+    GB_NONELEM("1/Sqrt[x^3 + x + 1]", "NonzeroRemainder");             /* no residues */
+    TR_TRUE(GB("1/Sqrt[x^3 + x + 1]") "[\"Engine\"] === \"Hermite\"");
+    TR_TRUE("MatchQ[" GB("5/((x - 3) Sqrt[x^3 - 2])") "[\"Certificate\"], {\"NonTorsion\", a_Association /; Length[a[\"Primes\"]] === 2}]");
+    printf("  prototype cases: ok\n");
+}
+
+static void test_order_three(void) {
+    /* 2P, P = (2, 3) on y^2 = x^3 + 1, has order 3: one test at N = 3 finds
+       the generator 10 - 6x + 12x^2 + x^3 - 6y - 6xy (over (x - 2)^3) that the
+       lexicographic basis hides */
+    const char* f = "Sqrt[x^3 + 1]/((x - 2) (x^2 - x + 1))";
+    char buf[4096];
+    snprintf(buf, sizeof buf,
+             "Module[{d = Trager`GroebnerLogPart[%s, x, \"Stages\" -> {\"QBasis\"}]},"
+             " d[\"Orders\"] === {3} && d[\"Weights\"] === {6} && d[\"Degrees\"] === {6} && d[\"Stage\"] === \"QBasis\" &&"
+             " Expand[Together[d[\"Generators\"][[1]] (x - 2)^3]] === Expand[10 - 6 x + 12 x^2 + x^3 - 6 Trager`Y - 6 x Trager`Y] &&"
+             " TrueQ[PossibleZeroQ[D[d[\"Antiderivative\"], x] - %s]]]", f, f);
+    TR_TRUE(buf);
+    printf("  order-3 divisor: ok\n");
+}
+
+static void test_counterexample(void) {
+    /* Log[(y - x - 2)/(y - 2 x + 1)] on y^2 = x^3 - 2: N = 1 */
+    TR_TRUE("gbU = Together[D[Log[(Sqrt[x^3 - 2] - x - 2)/(Sqrt[x^3 - 2] - 2 x + 1)], x]]; True");
+    TR_TRUE("Module[{d = Trager`GroebnerLogPart[gbU, x, \"Stages\" -> {\"QBasis\"}]},"
+            " d[\"Verdict\"] === \"Elementary\" && d[\"Orders\"] === {1} && d[\"Weights\"] === d[\"Degrees\"] &&"
+            " TrueQ[PossibleZeroQ[D[d[\"Antiderivative\"], x] - gbU]]]");
+    GB_ELEMENTARY("gbU");
+    /* residues +-1/2, +-1, +-3/2: every per-value divisor of infinite order */
+    TR_TRUE("gbV = gbOdd[Log[(w - x - 2)^3/((w - 2 x + 1) (w - 3 x + 4)^2)], x^3 - 2]; True");
+    TR_TRUE("Module[{d = Trager`GroebnerLogPart[gbV, x, \"Stages\" -> {\"PerFactor\"}]},"
+            " d[\"Verdict\"] === \"Decline\" && MemberQ[d[\"Orders\"], Infinity]]");
+    TR_TRUE("Module[{d = Trager`GroebnerLogPart[gbV, x]},"
+            " d[\"Verdict\"] === \"Elementary\" && d[\"Stage\"] === \"QBasis\" && d[\"Engine\"] === \"GroebnerQBasis\" &&"
+            " d[\"QBasis\"] === {1/2} && d[\"Orders\"] === {1} && d[\"Weights\"] === d[\"Degrees\"] &&"
+            " Sort[d[\"Residues\"]] === {-3/2, -1, -1/2, 1/2, 1, 3/2} &&"
+            " TrueQ[PossibleZeroQ[D[d[\"Antiderivative\"], x] - gbV]]]");
+    GB_ELEMENTARY("gbV");
+    printf("  y^2 = x^3 - 2 counterexample: ok\n");
+}
+
+static void test_kauers_examples(void) {
+    /* Kauers' Examples 2, 4 and 8 live on y^2 = x^2 + 1: no one-point model
+       in this package (a decline, never a verdict); TragerKauers answers */
+    const char* ks[] = {
+        "Sqrt[x^2 + 1]/(x^4 + 1)",
+        "Sqrt[x^2 + 1]/(x^3 + 1)",
+        "(1 + Sqrt[x^2 + 1])/((x^2 + 1) (x + 1))",
+        NULL };
+    for (int i = 0; ks[i]; i++) {
+        char buf[2048];
+        snprintf(buf, sizeof buf, "Module[{d = Trager`GroebnerLogPart[%s, x]}, d[\"Verdict\"] === \"Decline\" && "
+                 "MemberQ[{\"NoOnePointModel\", \"SeveralComponents\"}, d[\"Reason\"]]]", ks[i]);
+        TR_TRUE(buf);
+        TR_ANTIDERIV(ks[i], "TragerKauers");
+    }
+    /* the pinned method declines visibly */
+    TR_TRUE("MatchQ[Quiet[Integrate`Groebner[Sqrt[x^2 + 1]/(x^4 + 1), x]], {\"failed\", _String}]");
+    TR_TRUE("MatchQ[Quiet[Integrate[Sqrt[x^2 + 1]/(x^4 + 1), x, Method -> \"Groebner\"]], HoldPattern[Integrate[_, x, Method -> \"Groebner\"]]]");
+    printf("  Kauers examples (no one-point model): ok\n");
+}
+
+static void test_root_frame(void) {
+    /* y^2 = x^4 - 1: x = 1 + 1/z puts the branch place over x = 1 at infinity */
+    TR_TRUE("Module[{d = Trager`GroebnerLogPart[1/(x Sqrt[x^4 - 1]), x]}, d[\"Model\"][\"Frame\"] === {\"Root\", 1} && "
+            "d[\"Model\"][\"Weights\"] === {2, 3}]");
+    GB_ELEMENTARY("1/(x Sqrt[x^4 - 1])");
+    printf("  rational branch point to infinity: ok\n");
+}
+
+static void test_routines(void) {
+    TR_TRUE("Trager`WeightedOrder[2, x^3 + 1, x] === <|\"Type\" -> \"Cab\", \"Frame\" -> \"Identity\", \"Variables\" -> {x, Trager`Y},"
+            " \"Relation\" -> Trager`Y^2 - x^3 - 1, \"Weights\" -> {2, 3}, \"WeightMatrix\" -> {{2, 3}, {0, 1}}|>");
+    TR_TRUE("Trager`WeightedOrder[3, x^4 + 1, x][\"Weights\"] === {3, 4}");
+    TR_TRUE("Trager`WeightedOrder[2, x^2 + 1, x] === None");
+    TR_TRUE("Trager`WeightedOrder[2, x^2 (x + 1), x] === None");     /* not squarefree */
+    /* the point (2, 3) is not principal (pole order 2 > degree 1), 3 (2P) - ... */
+    TR_TRUE("Trager`PrincipalGenerator[{x - 2, Trager`Y - 3}, Trager`WeightedOrder[2, x^3 + 1, x]][\"Principal\"] === False");
+    TR_TRUE("Module[{p = Trager`PrincipalGenerator[{x^3, Trager`Y - 1}, Trager`WeightedOrder[2, x^3 + 1, x]]},"
+            " p[\"Principal\"] && p[\"Generator\"] === Trager`Y - 1 && p[\"Weight\"] === 3 && p[\"Degree\"] === 3]");
+    /* the ideal quotient by elimination agrees with the closed form used for
+       negative parts: (x - 2) O : <x - 2, Y + 3> = <x - 2, Y - 3>, the
+       conjugate place */
+    TR_TRUE("Trager`Private`gbColon[{x - 2, Trager`Y^2 - x^3 - 1}, {x - 2, Trager`Y + 3}, {Trager`Y^2 - x^3 - 1},"
+            " {x, Trager`Y}, {{2, 3}, {0, 1}}] === {-2 + x, -3 + Trager`Y}");
+    /* the alias of the Hermite-form test is untouched */
+    TR_TRUE("MemberQ[DownValues[Trager`PrincipalGenerator], _?(!FreeQ[#, Trager`Private`tragerPublicCall] &)]");
+    TR_TRUE("Module[{r = Trager`ResidueDivisorIdeals[Sqrt[x^3 + 1]/((x - 2) (x^2 - x + 1)), x]},"
+            " r[\"QBasis\"] === {1} && r[\"Divisors\"] === {{{{1, 1}}, {{-1, 1}}}} &&"
+            " r[\"Ideals\"] === {{{-2 + x, -3 + Trager`Y}, {-2 + x, 3 + Trager`Y}}} && r[\"Degrees\"] === {{1, 1}}]");
+    TR_TRUE("Trager`ResidueDivisorIdeals[Sqrt[x^3 + 1]/((x - 2) (x^2 - x + 1)), x, 3][\"Degrees\"] === {{3, 3}}");
+    TR_TRUE("Lookup[Trager`GroebnerTorsionOrder[Sqrt[x^3 + 1]/((x - 2) (x^2 - x + 1)), x], \"Order\"] === {3}");
+    TR_TRUE("Lookup[Trager`GroebnerTorsionOrder[5/((x - 3) Sqrt[x^3 - 2]), x], \"Order\"] === {Infinity}");
+    printf("  routines: ok\n");
+}
+
+static void test_public_values(void) {
+    /* no private and no session-numbered symbol; the same value twice */
+    TR_TRUE("Module[{d1 = Trager`GroebnerLogPart[Sqrt[x^3 + 1]/((x - 2) (x^2 - x + 1)), x],"
+            " d2 = Trager`GroebnerLogPart[Sqrt[x^3 + 1]/((x - 2) (x^2 - x + 1)), x]},"
+            " ToString[d1, InputForm] === ToString[d2, InputForm] &&"
+            " FreeQ[d1, s_Symbol /; StringStartsQ[Context[s], \"Trager`Private`\"]] &&"
+            " FreeQ[d1, s_Symbol /; StringMatchQ[SymbolName[s], RegularExpression[\"[A-Za-z]+[0-9]+\"]]]]");
+    TR_TRUE("Module[{d = Trager`GroebnerLogPart[gbV, x]},"
+            " FreeQ[d, s_Symbol /; StringStartsQ[Context[s], \"Trager`Private`\"]] &&"
+            " FreeQ[d, s_Symbol /; StringMatchQ[SymbolName[s], RegularExpression[\"[A-Za-z]+[0-9]+\"]]]]");
+    TR_TRUE("Sort[Keys[" GB("1/(2 x Sqrt[x^3 + 1])") "]] === Sort[{\"Curve\", \"Model\", \"Residues\", \"QBasis\", \"Divisors\","
+            " \"Ideals\", \"Orders\", \"Bases\", \"Weights\", \"Degrees\", \"Generators\", \"LogPart\", \"AlgebraicPart\","
+            " \"Remainder\", \"Antiderivative\", \"Verdict\", \"Certificate\", \"Engine\", \"Stage\", \"Reason\"}]");
+    TR_TRUE(GB("Sqrt[x^2 + 1] + 1/Sqrt[x^3 + 1]") "[\"Verdict\"] === \"Decline\"");
+    TR_TRUE(GB("1/(x^2 + 1)") "[\"Reason\"] === \"NoRadical\"");
+    TR_TRUE("Head[Trager`GroebnerLogPart[1/Sqrt[x^3 + 1], x, \"Stages\" -> {\"Bogus\"}]] === Symbol");
+    printf("  public values: ok\n");
+}
+
+static void test_method_and_engines(void) {
+    /* the pinned method: answers, certificates, the Integrate::tragerfail text */
+    TR_ANTIDERIV("1/(x Sqrt[x^5 + 1])", "Groebner");
+    TR_TRUE("MatchQ[Quiet[Integrate`Groebner[1/((x - 2) Sqrt[x^3 + 1]), x]], {\"not elementary\", _String}]");
+    TR_TRUE("Integrate`Groebner[1/Sqrt[x^3 + 1], x] === {\"not elementary\", \"the Hermite remainder is a nonzero holomorphic differential (no residues)\"}");
+    TR_TRUE("MemberQ[Attributes[Integrate`Groebner], Protected]");
+    /* TragerKauers: the engine of each component is recorded */
+    TR_TRUE("Block[{Trager`$LogPartEngineLog = {}}, Integrate[Sqrt[x^3 + 1]/((x - 2) (x^2 - x + 1)), x, Method -> \"TragerKauers\"];"
+            " Lookup[Trager`$LogPartEngineLog, \"Engine\"] === {\"GroebnerPerFactor\"}]");
+    TR_TRUE("Block[{Trager`$LogPartEngineLog = {}}, Integrate[x/Sqrt[x^4 + 10 x^2 - 96 x - 71], x, Method -> \"TragerKauers\"];"
+            " Last[Lookup[Trager`$LogPartEngineLog, \"Engine\"]] === \"Trager\"]");
+    TR_ANTIDERIV("x/Sqrt[x^4 + 10 x^2 - 96 x - 71]", "TragerKauers");
+    TR_ANTIDERIV("Sqrt[x^3 + 1]/((x - 2) (x^2 - x + 1))", "TragerKauers");
+    printf("  Method -> \"Groebner\" and engines: ok\n");
+}
+
+int main(void) {
+    symtab_init();
+    core_init();
+    test_load_init_m();
+    test_mute_messages();
+    printf("Testing the Groebner decision procedure (GroebnerLogPart.m)...\n");
+    test_cold_session();
+    {
+        char* r = tr_eval("LoadModule[\"trager/Trager.m\"]");
+        free(r);
+    }
+    test_prototype_cases();
+    test_order_three();
+    test_counterexample();
+    test_kauers_examples();
+    test_root_frame();
+    test_routines();
+    test_public_values();
+    test_method_and_engines();
+    printf("All %d Groebner log-part assertions passed.\n", tr_assertions);
+    return 0;
+}

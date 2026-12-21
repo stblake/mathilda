@@ -7992,6 +7992,11 @@ endforeach()
 add_executable(bertrand_mumford_tests test_bertrand_mumford.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(bertrand_mumford_tests PRIVATE ../src)
 add_test(NAME bertrand_mumford_tests COMMAND bertrand_mumford_tests)
+add_executable(groebner_logpart_tests test_groebner_logpart.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(groebner_logpart_tests PRIVATE ../src)
+add_test(NAME groebner_logpart_tests COMMAND groebner_logpart_tests)
+set_tests_properties(groebner_logpart_tests PROPERTIES TIMEOUT 1800)
+
 add_executable(bertrand_data_tests test_bertrand_data.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(bertrand_data_tests PRIVATE ../src)
 add_test(NAME bertrand_data_tests COMMAND bertrand_data_tests)
@@ -8043,7 +8048,8 @@ endif()
 set(_mathilda_integrate_family_re
     "^(integrat|risch_|trager_|bronstein_|bertrand_|cherry_|alg_curves_|parallelmixed|mixed_|generalised_goursat|goursat_|mathar_|crc_corpus|rootsum_|weierstrass|method_elementaryq|numberfieldintegralbasis|integrals_)")
 set(_mathilda_integrate_family_extra
-    simplify_integrand_residuals_tests intrat_tests czichowski_logpart_tests)
+    simplify_integrand_residuals_tests intrat_tests czichowski_logpart_tests
+    groebner_logpart_tests)
 get_property(_mathilda_family_tests DIRECTORY PROPERTY TESTS)
 foreach(_t IN LISTS _mathilda_family_tests)
     list(FIND _mathilda_integrate_family_extra ${_t} _extra_idx)

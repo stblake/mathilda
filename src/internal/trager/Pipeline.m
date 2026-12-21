@@ -29,6 +29,15 @@ integrateComponent::usage = "integrateComponent[c, x, m, G, method] integrates c
 integrateComponent[c_, x_Symbol, m_Integer, G_, method_String] := Module[
   {F = baseField[], B0, f, sh = None, z, w, B, her, v, r, cr, num, den, genus, res, ctx, Y, vExpr, logExprs},
   If[!reducedCurveQ[m, G, x], throwInternal["CurveNotReduced", <|"m" -> m, "G" -> G|>]];
+  (* Method -> "Groebner": the Groebner decision on a one-point model, no
+     fallback (GroebnerLogPart.m).  TragerKauers: the same decision first
+     (Kauers' per-factor ideals under the weighted order, then the complete
+     Q-basis core), and the former route -- Kauers' lexicographic heuristic,
+     then Trager's construction -- only when it declines *)
+  If[method === "Groebner", Return[KeyDrop[groebnerIntegrateComponent[c, x, m, G], "Engine"], Module]];
+  If[method === "Kauers",
+    With[{kg = kauersGroebnerComponent[c, x, m, G]},
+      If[AssociationQ[kg], Return[KeyDrop[kg, "Engine"], Module]]]];
   Y = Unique["Y"];
   genus = curveGenus[m, G, x];
   B0 = curveBasis[m, G, x];
@@ -515,11 +524,31 @@ residualCanonicalQ[e_] :=
   Length[DeleteDuplicates[Cases[e, Power[b_, _Rational] /; rationalNumberQ[b] :> b, {0, Infinity}]]] <= 1;
 
 kauersLogPart::usage = "kauersLogPart[ctx, r, Y] is the logarithmic part of the remainder r by Kauers' heuristic, verified exactly, as log-term expressions in x and Y; a Decline when the heuristic does not close.";
-kauersLogPart[ctx_Association, r_List, Y_Symbol] := Module[{logs = kauersLogTerms[ctx]},
+kauersLogPart[ctx_Association, r_List, Y_Symbol] := Module[{logs = kauersLogTerms[ctx], res, c = ctx, out = {}, round = 1},
   tragerVerbose[1, "verification of Kauers' candidate (kauersResidual)"];
-  If[!afZeroQ[baseField[], kauersResidual[ctx, r, logs]],
+  res = kauersResidual[c, r, logs];
+  out = kauersLogExpressions[c, logs, Y];
+  (* Kauers' remedy ([K] Example 9): the heuristic run again on the residual,
+     a remainder of the same shape (N2/E2) Y dx with squarefree E2 and regular
+     at infinity, up to tragerOption["KauersRounds"] rounds *)
+  While[!afZeroQ[baseField[], res] && round < tragerOption["KauersRounds"],
+    round++;
+    Module[{B = c["B"], cr2, w = c["B"]["x"], rp, logs2},
+      If[!AllTrue[Delete[res, 2], afZeroQ[baseField[], {#}] &] || !regularAtInfinityQ[baseField[], B, res],
+        throwDecline["Kauers' heuristic: logarithmic part incomplete"]];
+      cr2 = tragerTogether[res[[2]]];
+      If[Exponent[PolynomialGCD[Denominator[cr2], D[Denominator[cr2], w]], w] > 0,
+        throwDecline["Kauers' heuristic: logarithmic part incomplete"]];
+      rp = componentResiduePolynomial[Numerator[cr2], Denominator[cr2], B["m"], B["G"], w];
+      If[rp["R"] === 1, throwDecline["Kauers' heuristic: logarithmic part incomplete"]];
+      c = Join[c, rp, <|"N" -> Numerator[cr2], "E" -> Denominator[cr2], "Ep" -> Expand[D[Denominator[cr2], w]]|>];
+      logs2 = kauersLogTerms[c];
+      res = kauersResidual[c, res, logs2];
+      out = Join[out, kauersLogExpressions[c, logs2, Y]]]];
+  If[!afZeroQ[baseField[], res],
     throwDecline["Kauers' heuristic: logarithmic part incomplete"]];
-  kauersLogExpressions[ctx, logs, Y]];
+  out];
+tragerOption["KauersRounds"] = 2;
 
 kauersOrTragerLogPart::usage = "kauersOrTragerLogPart[ctx, r, Y] is the logarithmic part of the remainder r for Method -> \"TragerKauers\": Kauers' heuristic (kauersLogPart) within tragerOption[\"KauersBudget\"] CPU seconds, and Trager's construction (tragerLogPart: the torsion order N of each residue divisor and a generator of N delta) for the component when the heuristic declines or runs out of time.  Both are verified exactly, so the method answers every elementary integral Trager answers.";
 (* Adversarial S3: the heuristic declined all 27 torsion-order 4..9 cases of  *)
@@ -532,8 +561,11 @@ tragerOption["KauersBudget"] = 4;
 kauersOrTragerLogPart[ctx_Association, r_List, Y_Symbol] := Module[{k},
   k = catchTrager[Internal`CPUTimeConstrained[kauersLogPart[ctx, r, Y], tragerOption["KauersBudget"],
         tragerFail["Decline", "Kauers' heuristic: past tragerOption[\"KauersBudget\"]", <||>]]];
-  If[!tragerRetryableQ[k], Return[If[tragerFailQ[k], Throw[k, "TragerFail"], k], Module]];
+  If[!tragerRetryableQ[k],
+    If[!tragerFailQ[k], gbNoteEngine[{ctx["B"]["m"], ctx["B"]["G"], ctx["B"]["x"]}, "KauersLex"]];
+    Return[If[tragerFailQ[k], Throw[k, "TragerFail"], k], Module]];
   tragerVerbose[1, "Kauers' heuristic gave no answer: Trager's construction for the component", "reason" -> k[[2]]];
+  gbNoteEngine[{ctx["B"]["m"], ctx["B"]["G"], ctx["B"]["x"]}, "Trager"];
   tragerLogPart[ctx, r, Y]];
 
 fieldValue::usage = "fieldValue[F, a] is the explicit algebraic number of the element a of F (the generator t replaced by the embedding theta).";
@@ -1712,7 +1744,7 @@ TragerIntegrate[f0_, x_Symbol, method_String : "Trager"] /; !TrueQ[tragerLDScree
         With[{r = TragerIntegrate[f0, x, method]},
           (* a verified answer whose logarithmic part, built component by
              component, is one combination of logarithms in disguise *)
-          If[ListQ[r] || !MemberQ[{"Trager", "Kauers"}, method] || tragerParams =!= {} || tragerAlgConstants =!= {} ||
+          If[ListQ[r] || !MemberQ[{"Trager", "Kauers", "Groebner"}, method] || tragerParams =!= {} || tragerAlgConstants =!= {} ||
              TrueQ[tragerGeneralConstants], r,
             tragerDescent[logDerivativeRecombine[f0, r, x]]]]]]]]];
 tidyAnswer::usage = "tidyAnswer[f, x, r] is r when it is a failure list, else tidyCoefficients[f, r, x] (under tragerDescent).";
@@ -2426,7 +2458,7 @@ rootSumOverRealForm[cand_, r_] := Which[
 tragerIntegrateBodyRun::usage = "tragerIntegrateBodyRun[f, x, method] is tragerIntegrateBody[f, x, method] without its own trace level (tragerVerboseNest).";
 tragerIntegrateBodyRun[f_, x_Symbol, method_String] := Module[
   {cf, n, g, yh, yexpr, coeffs, total, cc, res, Yexpr, rho, part, rat, comps = {}, units = {}, ucs},
-  If[!MemberQ[{"Trager", "Kauers"}, method], throwDecline["unknown method " <> method]];
+  If[!MemberQ[{"Trager", "Kauers", "Groebner"}, method], throwDecline["unknown method " <> method]];
   (* u = x^k: integrate g(u) and substitute back, when f = x^(k-1) g(x^k); the
      reduced integrand has a radical of lower degree, or one radical where f
      looked like several.  On failure the normal path runs. *)

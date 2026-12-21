@@ -1116,6 +1116,8 @@ generalBasisImage[K_Association, autos_List, done_List, c_List] := Module[{t = K
 integrateGeneralCurve::usage = "integrateGeneralCurve[f, Fxy, y, x, method] integrates f(x, y) dx on the curve Fxy(x, y) = 0 (Fxy over Q, irreducible, of degree n >= 2 in y; f a rational function of x and y) by Trager's algorithm on the general curve. method is \"Trager\". It returns <|\"Algebraic\" -> v, \"Logs\" -> {{coef, arg}, ...}|>, the integral v + Sum coef Log[arg] as expressions in x and y, or throws NonElementary / Decline / Unimplemented / Internal failures.";
 integrateGeneralCurve[f_, Fxy0_, y_Symbol, x_Symbol, method_String] := Module[
   {K0 = None, base, B, v, r, logs, back, Y = Unique["Y"], Yv, z, a, k, lc},
+  If[method === "Groebner",
+    throwDecline["Groebner: no one-point model (a general plane curve)", <|"gbReason" -> "NoOnePointModel"|>]];
   If[!MemberQ[{"Trager", "Kauers"}, method], throwDecline["unknown method " <> method]];
   (* a constant field Q(c_1, ...) of radical constants: the base stages over
      constNF[] as a number field (see generalNFRun) *)
