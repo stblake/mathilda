@@ -6139,6 +6139,15 @@ void info_init(void) {
         "RandomReal[spec, WorkingPrecision -> n]\n\tyields reals with n digits of precision.\n"
         "\tLeading or trailing digits of the generated number can be 0.\n"
         "\tn may be MachinePrecision (the default) or a positive number of decimal digits.");
+    symtab_set_docstring("Random",
+        "Random[]\n\tgives a uniformly distributed pseudorandom Real in the range 0 to 1.\n"
+        "Random[type]\n\tgives a pseudorandom number of the given type: Real (0 to 1), Integer (0 or 1, each with probability 1/2) or Complex (in the unit square, real and imaginary parts 0 to 1).\n"
+        "Random[type, {min, max}]\n\tgives a pseudorandom number of the given type in the range min to max: for Integer, an integer from min to max inclusive; for Complex, a number in the rectangle with corners min and max.\n"
+        "Random[type, max]\n\tgives a pseudorandom number in the range 0 to max (for Complex, the rectangle with corners 0 and max).\n"
+        "Random[type, range, n]\n\tgives a Real or Complex number with n digits of precision.\n"
+        "\tRandom is a superseded form, kept so that older programs run. Random[] and Random[Real, ...] are RandomReal[...], Random[Integer, ...] is RandomInteger[...] and Random[Complex, ...] is RandomComplex[...]; precision n becomes WorkingPrecision -> n.\n"
+        "\tRandom draws from the same generator as RandomReal, RandomInteger and RandomComplex, so SeedRandom[s] makes its results repeatable, and a seeded Random[Real, range] gives the same number as RandomReal[range].\n"
+        "\tAny other argument list is returned unevaluated. New code should use RandomReal, RandomInteger, RandomComplex, RandomChoice or RandomVariate.");
     symtab_set_docstring("SeedRandom",
         "SeedRandom[n]\n\tseeds the pseudorandom generator with the integer n.\n"
         "SeedRandom[]\n\treseeds the pseudorandom generator from system entropy.");

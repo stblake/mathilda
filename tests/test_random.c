@@ -1437,6 +1437,50 @@ static void* rp_alloc(size_t n) { rp_allocs++; return rp_alloc0(n); }
 static void* rp_realloc(void* p, size_t a, size_t b) { rp_allocs++; return rp_realloc0(p, a, b); }
 static void  rp_free(void* p, size_t n) { rp_free0(p, n); }
 
+/* ---- Random[...]: the superseded form (issue #202) ---- */
+static void assert_eval(const char* in, const char* want) {
+    char* got = eval_to_str(in);
+    ASSERT_STR_EQ(got, want);
+    free(got);
+}
+
+static void test_random_legacy_heads(void) {
+    assert_eval("SeedRandom[1]; Head /@ {Random[], Random[Real], Random[Real, {-1, 1}], "
+                "Random[Integer], Random[Integer, {1, 6}], Random[Complex]}",
+                "{Real, Real, Real, Integer, Integer, Complex}");
+    assert_eval("x0 = Random[Real, {0, 1}]; NumberQ[x0]", "True");
+}
+
+static void test_random_legacy_same_stream(void) {
+    /* Each form is its replacement: same seed, same draw. */
+    assert_eval("SeedRandom[7]; a = Random[Real, {2, 5}]; SeedRandom[7]; a === RandomReal[{2, 5}]", "True");
+    assert_eval("SeedRandom[7]; a = Random[]; SeedRandom[7]; a === RandomReal[]", "True");
+    assert_eval("SeedRandom[3]; a = Random[Integer, {1, 6}]; SeedRandom[3]; a === RandomInteger[{1, 6}]", "True");
+    assert_eval("SeedRandom[3]; a = Random[Integer, 10]; SeedRandom[3]; a === RandomInteger[10]", "True");
+    assert_eval("SeedRandom[5]; a = Random[Complex, {0, 2 + 2 I}]; SeedRandom[5]; "
+                "a === RandomComplex[{0, 2 + 2 I}]", "True");
+    assert_eval("SeedRandom[5]; a = Random[Real, 3]; SeedRandom[5]; a === RandomReal[3]", "True");
+}
+
+static void test_random_legacy_ranges(void) {
+    assert_eval("Union[Table[Random[Integer], {200}]]", "{0, 1}");
+    assert_eval("And @@ Table[With[{v = Random[Integer, {1, 6}]}, 1 <= v <= 6], {200}]", "True");
+    assert_eval("And @@ Table[With[{v = Random[Real, {-1, 1}]}, -1 <= v <= 1], {200}]", "True");
+    assert_eval("And @@ Table[With[{v = Random[Complex]}, 0 <= Re[v] <= 1 && 0 <= Im[v] <= 1], {200}]", "True");
+}
+
+static void test_random_legacy_precision(void) {
+    assert_eval("Precision[Random[Real, {0, 1}, 30]]", "30.0");
+    assert_eval("Precision[Random[Complex, {0, 1 + I}, 25]]", "25.0");
+}
+
+static void test_random_legacy_unevaluated(void) {
+    assert_eval("Random[Foo]", "Random[Foo]");
+    assert_eval("Random[Integer, {1, 2}, 5]", "Random[Integer, {1, 2}, 5]");
+    assert_eval("Random[Real, {0, 1}, 3, 4]", "Random[Real, {0, 1}, 3, 4]");
+    assert_eval("Attributes[Random]", "{Protected}");
+}
+
 static void test_random_pop_seed_does_not_allocate(void) {
     eval_to_int("SeedRandom[11]; RandomInteger[10^40]");   /* initialise the GMP stream */
     random_push_seed(12345u);
@@ -1577,6 +1621,11 @@ int main(void) {
     TEST(test_randomchoice_rows_packed);
     TEST(test_randomchoice_batch_stream);
     TEST(test_random_pop_seed_does_not_allocate);
+    TEST(test_random_legacy_heads);
+    TEST(test_random_legacy_same_stream);
+    TEST(test_random_legacy_ranges);
+    TEST(test_random_legacy_precision);
+    TEST(test_random_legacy_unevaluated);
 
     printf("All random tests passed!\n");
     return 0;

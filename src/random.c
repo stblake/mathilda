@@ -3194,6 +3194,44 @@ done:
     return out;
 }
 
+/* Random[...]: the superseded form, kept because older programs use it
+ * (issue #202).  Each form is rewritten to its replacement and evaluated,
+ * so it draws from the same generator, honours SeedRandom, and reports
+ * errors through the replacement's own messages:
+ *   Random[]                    RandomReal[]
+ *   Random[Real | Integer | Complex]          RandomReal[] | RandomInteger[] | RandomComplex[]
+ *   Random[type, range]         RandomType[range]
+ *   Random[Real | Complex, range, n]          ...[range, WorkingPrecision -> n]
+ * Any other argument list stays unevaluated. */
+static Expr* builtin_random(Expr* res) {
+    size_t argc = res->data.function.arg_count;
+    if (argc > 3) return NULL;
+    const char* target = "RandomReal";
+    if (argc >= 1) {
+        const Expr* t = res->data.function.args[0];
+        if (t->type != EXPR_SYMBOL) return NULL;
+        const char* tn = t->data.symbol.name;
+        if (tn == SYM_Real) target = "RandomReal";
+        else if (tn == SYM_Integer) target = "RandomInteger";
+        else if (tn == SYM_Complex) target = "RandomComplex";
+        else return NULL;
+        /* Integers carry no precision: Random[Integer, range, n] is not a form. */
+        if (argc == 3 && tn == SYM_Integer) return NULL;
+    }
+    Expr* args[2];
+    size_t n = 0;
+    if (argc >= 2) args[n++] = expr_copy(res->data.function.args[1]);
+    if (argc == 3) {
+        Expr* rule[2] = { expr_new_symbol(SYM_WorkingPrecision),
+                          expr_copy(res->data.function.args[2]) };
+        args[n++] = expr_new_function(expr_new_symbol(SYM_Rule), rule, 2);
+    }
+    Expr* call = expr_new_function(expr_new_symbol(target), args, n);
+    Expr* out = evaluate(call);
+    expr_free(call);
+    return out;
+}
+
 void random_init(void) {
     /* A timeout that unwinds between a push and its pop (the zero-test sampler
      * runs inside every TimeConstrained budget) would otherwise leave the
@@ -3220,4 +3258,7 @@ void random_init(void) {
 
     symtab_add_builtin("RandomPrime", builtin_randomprime);
     symtab_get_def("RandomPrime")->attributes |= ATTR_PROTECTED;
+
+    symtab_add_builtin("Random", builtin_random);
+    symtab_get_def("Random")->attributes |= ATTR_PROTECTED;
 }

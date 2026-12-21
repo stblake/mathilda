@@ -323,3 +323,29 @@ In[6]:= RandomPrime[]
 RandomPrime::argt: RandomPrime called with 0 arguments; 1 or 2 arguments are expected.
 Out[6]= RandomPrime[]
 ```
+
+## Random
+
+The superseded form, kept so that older programs run (issue #202). Each form is
+rewritten to its replacement and evaluated, so it draws from the same generator,
+follows `SeedRandom`, and reports errors through the replacement's messages.
+
+| Form | Same as |
+|---|---|
+| `Random[]`, `Random[Real]` | `RandomReal[]`: 0 to 1 |
+| `Random[Integer]` | `RandomInteger[]`: 0 or 1 |
+| `Random[Complex]` | `RandomComplex[]`: the unit square |
+| `Random[type, {min, max}]`, `Random[type, max]` | `RandomReal`, `RandomInteger` or `RandomComplex` of the range |
+| `Random[Real \| Complex, range, n]` | the same with `WorkingPrecision -> n` |
+
+- Any other argument list stays unevaluated (`Random[Foo]`, `Random[Integer, {1, 2}, 5]`).
+- Attributes: `{Protected}`.
+- A seeded `Random[Real, range]` gives the same number as `RandomReal[range]`.
+
+```mathematica
+In[1]:= SeedRandom[1]; Head /@ {Random[], Random[Real, {-1, 1}], Random[Integer, {1, 6}], Random[Complex]}
+Out[1]= {Real, Real, Integer, Complex}
+
+In[2]:= Precision[Random[Real, {0, 1}, 30]]
+Out[2]= 30.0
+```
