@@ -1930,11 +1930,39 @@ static int nd_thread_count(size_t n) {
 }
 #endif /* MATHILDA_THREADS */
 
+/* Run `fn` over [0, n) on `nt` threads (nt <= 1: inline). */
+static bool nd_parallel_run(size_t n, int nt, nd_chunk_fn fn, void* ctx);
+
 /* Run `fn` over [0, n), in parallel for large arrays when threads are available,
  * serially otherwise. Returns true iff every chunk returned true. */
 bool nd_parallel_for(size_t n, nd_chunk_fn fn, void* ctx) {
 #ifdef MATHILDA_THREADS
     int nt = nd_thread_count(n);
+#else
+    int nt = 1;
+#endif
+    return nd_parallel_run(n, nt, fn, ctx);
+}
+
+bool nd_parallel_for_grain(size_t n, size_t grain, nd_chunk_fn fn, void* ctx) {
+    int nt = 1;
+#ifdef MATHILDA_THREADS
+    if (grain < 1) grain = 1;
+    long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
+    if (ncpu < 1) ncpu = 1;
+    if (ncpu > NDARRAY_MAX_THREADS) ncpu = NDARRAY_MAX_THREADS;
+    size_t by_work = n / grain;
+    if (by_work < 1) by_work = 1;
+    if ((size_t)ncpu > by_work) ncpu = (long)by_work;
+    nt = (int)ncpu;
+#else
+    (void)grain;
+#endif
+    return nd_parallel_run(n, nt, fn, ctx);
+}
+
+static bool nd_parallel_run(size_t n, int nt, nd_chunk_fn fn, void* ctx) {
+#ifdef MATHILDA_THREADS
     if (nt > 1) {
         pthread_t th[NDARRAY_MAX_THREADS];
         nd_thread_job jb[NDARRAY_MAX_THREADS];
@@ -2467,7 +2495,7 @@ static bool nd_op_map_binary_scalar(const NDOperand* a0, const NDOperand* a1,
         void* out = malloc(ndt_elem_size(dtc) * sz);
         ndb_ctx ctx = { in, out, dta, dtc, k, sre, sim, arr_first,
                          ndk_binary_lane_mode(k) > ND_LANE_RANGE ? ND_LANE_FULL : ND_LANE_RANGE };
-        if (!nd_parallel_for(sz, ndb_map_chunk, &ctx)) { free(out); return false; }
+        if (!nd_parallel_for_grain(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndb_map_chunk, &ctx)) { free(out); return false; }
         { *out_buf = out; *out_dt = dtc; return true; }
     }
 
@@ -2475,7 +2503,7 @@ static bool nd_op_map_binary_scalar(const NDOperand* a0, const NDOperand* a1,
     if (k->real_closed) {
         void* out = malloc(ndt_elem_size(dta) * sz);
         ndb_ctx ctx = { in, out, dta, dta, k, sre, 0.0, arr_first, ndk_binary_lane_mode(k) };
-        if (!nd_parallel_for(sz, ndb_map_chunk, &ctx)) { free(out); return false; }
+        if (!nd_parallel_for_grain(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndb_map_chunk, &ctx)) { free(out); return false; }
         { *out_buf = out; *out_dt = dta; return true; }
     }
 
@@ -2489,7 +2517,7 @@ static bool nd_op_map_binary_scalar(const NDOperand* a0, const NDOperand* a1,
      * otherwise ran on one core here */
     {
         ndb_ctx ctx = { in, tmp, dta, dtcplx, k, sre, 0.0, arr_first, ndk_binary_lane_mode(k) };
-        if (!nd_parallel_for(sz, ndb_map_chunk, &ctx)) { free(tmp); return false; }
+        if (!nd_parallel_for_grain(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndb_map_chunk, &ctx)) { free(tmp); return false; }
     }
     bool any_imag = false;
     for (size_t j = 0; j < sz && !any_imag; j++) {
@@ -2569,7 +2597,7 @@ static bool nd_op_map_binary2(const NDOperand* a0, const NDOperand* a1,
         void* out = malloc(ndt_elem_size(dtp) * (sz ? sz : 1));
         if (!out) return false;
         ndb2_ctx ctx = { in0, in1, out, dt0, dt1, dtp, k, ndk_binary_lane_mode(k) > ND_LANE_RANGE ? ND_LANE_FULL : ND_LANE_RANGE };
-        if (!nd_parallel_for(sz, ndb2_map_chunk, &ctx)) { free(out); return false; }
+        if (!nd_parallel_for_grain(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndb2_map_chunk, &ctx)) { free(out); return false; }
         { *out_buf = out; *out_dt = dtp; return true; }
     }
 
@@ -2578,7 +2606,7 @@ static bool nd_op_map_binary2(const NDOperand* a0, const NDOperand* a1,
         void* out = malloc(ndt_elem_size(dtp) * (sz ? sz : 1));
         if (!out) return false;
         ndb2_ctx ctx = { in0, in1, out, dt0, dt1, dtp, k, ndk_binary_lane_mode(k) };
-        if (!nd_parallel_for(sz, ndb2_map_chunk, &ctx)) { free(out); return false; }
+        if (!nd_parallel_for_grain(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndb2_map_chunk, &ctx)) { free(out); return false; }
         { *out_buf = out; *out_dt = dtp; return true; }
     }
 
@@ -3226,7 +3254,7 @@ bool nd_op_map_nary(const NDOperand* ops, size_t n, const NDNaryKernel* k,
     size_t sz = first->sz;
     x.ore = (double*)malloc(sizeof(double) * (sz ? sz : 1));
     x.oim = (double*)malloc(sizeof(double) * (sz ? sz : 1));
-    if (!x.ore || !x.oim || !nd_parallel_for(sz, ndn_map_chunk, &x)) {
+    if (!x.ore || !x.oim || !nd_parallel_for_grain(sz, k->grain ? k->grain : NDARRAY_THREAD_THRESHOLD, ndn_map_chunk, &x)) {
         free(x.ore); free(x.oim);
         return false;  /* an element the kernel declines: the List path answers */
     }

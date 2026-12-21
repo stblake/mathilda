@@ -30,6 +30,7 @@
 #include "infinity_rules.h"   /* infinity_direction */
 #include "hypergeopfq.h"
 #include "ndarray.h"
+#include "ndarray_internal.h" /* nd_parallel_for_grain */
 #include "sf_machine.h"    /* NDArray buffer path for the elementwise argument */
 #include "sf_machine_hyper.h" /* complex twins of the machine kernels */
 #include "sf_scalar.h"     /* sf_machine_scalar_args, sf_machine_leaf */
@@ -561,65 +562,81 @@ static Expr* hg_mpq_to_expr(const mpq_t q) {
 }
 
 /* The terminating series of an all-exact numeric call -- rational parameters,
- * z a rational or a Gaussian rational -- summed directly in GMP arithmetic:
- * t_0 = 1, t_(k+1) = t_k z prod (a_i + k) / (prod (b_j + k) (k + 1)). The same
- * exact value the symbolic expansion below evaluates to, without building and
- * evaluating an n-term expression tree of Pochhammer products: N[2F1(-700,
- * 3/2; 5/2; 2 + I), 30] spent 1.5 s there (16 s at degree 993 with a complex
- * z). NULL when a parameter is not an exact rational. */
+ * z a rational or a Gaussian rational -- summed directly in GMP integer
+ * arithmetic. With a_i = an_i/ad_i, b_j = bn_j/bd_j, z = (zr + i zi)/zd the
+ * term ratio is P_k z / Q_k,
+ *   P_k = prod (an_i + k ad_i) prod bd_j,
+ *   Q_k = prod (bn_j + k bd_j) prod ad_i (k + 1) zd,
+ * and Horner's rule from the top, S_k = 1 + (P_k / Q_k) z S_(k+1), is carried
+ * as an unreduced Gaussian integer over an integer, (Ur + i Ui) / V:
+ *   Ur <- V Q_k + P_k (zr Ur - zi Ui),  Ui <- P_k (zr Ui + zi Ur),  V <- V Q_k,
+ * with ONE gcd at the end -- multiplications of a growing integer by a small
+ * one, no per-term canonicalisation. The same exact value the symbolic
+ * expansion below evaluates to, without building and evaluating an n-term
+ * expression tree of Pochhammer products: N[2F1(-700, 3/2; 5/2; 2 + I), 30]
+ * spent 1.5 s there (16 s at degree 993 with a complex z). NULL when a
+ * parameter is not an exact rational. */
 static Expr* hg_terminate_exact(const Expr* a, const Expr* b, const Expr* z, long n) {
     size_t p = a->data.function.arg_count, q = b->data.function.arg_count;
     Expr *zre_e = NULL, *zim_e = NULL;
     bool zc = is_complex((Expr*)z, &zre_e, &zim_e);
-    mpq_t zr, zi, sr, si, tr, ti, u, v, f;
-    mpq_init(zr); mpq_init(zi); mpq_init(sr); mpq_init(si); mpq_init(tr); mpq_init(ti);
-    mpq_init(u); mpq_init(v); mpq_init(f);
+    mpq_t qr, qi, t;
+    mpq_init(qr); mpq_init(qi); mpq_init(t);
     mpq_t* A = malloc(sizeof(mpq_t) * (p ? p : 1));
     mpq_t* B = malloc(sizeof(mpq_t) * (q ? q : 1));
     for (size_t i = 0; i < p; i++) mpq_init(A[i]);
     for (size_t j = 0; j < q; j++) mpq_init(B[j]);
     Expr* out = NULL;
-    bool ok = zc ? (hg_to_mpq(zre_e, zr) && hg_to_mpq(zim_e, zi)) : hg_to_mpq(z, zr);
+    bool ok = zc ? (hg_to_mpq(zre_e, qr) && hg_to_mpq(zim_e, qi)) : hg_to_mpq(z, qr);
     for (size_t i = 0; i < p && ok; i++) ok = hg_to_mpq(a->data.function.args[i], A[i]);
     for (size_t j = 0; j < q && ok; j++) ok = hg_to_mpq(b->data.function.args[j], B[j]);
     if (ok) {
-        mpq_set_ui(sr, 1, 1); mpq_set_ui(tr, 1, 1);      /* s = t = 1, imaginary 0 */
-        for (long k = 0; k < n; k++) {
-            /* f = prod (a_i + k) / (prod (b_j + k) (k + 1)) */
-            mpq_set_ui(f, 1, 1);
-            mpq_set_si(v, k, 1);
-            for (size_t i = 0; i < p; i++) { mpq_add(u, A[i], v); mpq_mul(f, f, u); }
-            mpq_set_si(u, k + 1, 1);
-            mpq_div(f, f, u);
-            for (size_t j = 0; j < q; j++) {
-                mpq_add(u, B[j], v);
-                if (mpq_sgn(u) == 0) { ok = false; break; }
-                mpq_div(f, f, u);
+        mpz_t zr, zi, zd, ur, ui, v, P, Q, c, x, y;
+        mpz_inits(zr, zi, zd, ur, ui, v, P, Q, c, x, y, NULL);
+        /* z = (zr + i zi)/zd over the common denominator */
+        mpz_lcm(zd, mpq_denref(qr), mpq_denref(qi));
+        mpz_divexact(c, zd, mpq_denref(qr)); mpz_mul(zr, mpq_numref(qr), c);
+        mpz_divexact(c, zd, mpq_denref(qi)); mpz_mul(zi, mpq_numref(qi), c);
+        mpz_set_ui(ur, 1); mpz_set_ui(ui, 0); mpz_set_ui(v, 1);
+        for (long k = n - 1; k >= 0 && ok; k--) {
+            mpz_set_ui(P, 1);
+            for (size_t i = 0; i < p; i++) {            /* an_i + k ad_i */
+                mpz_mul_ui(c, mpq_denref(A[i]), (unsigned long)k);
+                mpz_add(c, c, mpq_numref(A[i]));
+                mpz_mul(P, P, c);
+            }
+            for (size_t j = 0; j < q; j++) mpz_mul(P, P, mpq_denref(B[j]));
+            mpz_set(Q, zd);
+            mpz_mul_ui(Q, Q, (unsigned long)(k + 1));
+            for (size_t i = 0; i < p; i++) mpz_mul(Q, Q, mpq_denref(A[i]));
+            for (size_t j = 0; j < q; j++) {            /* bn_j + k bd_j */
+                mpz_mul_ui(c, mpq_denref(B[j]), (unsigned long)k);
+                mpz_add(c, c, mpq_numref(B[j]));
+                if (mpz_sgn(c) == 0) { ok = false; break; }
+                mpz_mul(Q, Q, c);
             }
             if (!ok) break;
-            if (mpq_sgn(f) == 0) break;                  /* an earlier upper -m */
-            /* t *= f z */
-            mpq_mul(tr, tr, f); mpq_mul(ti, ti, f);
-            if (zc) {
-                mpq_mul(u, tr, zr); mpq_mul(v, ti, zi); mpq_sub(u, u, v);   /* re */
-                mpq_mul(v, tr, zi); mpq_mul(f, ti, zr); mpq_add(ti, v, f);  /* im */
-                mpq_set(tr, u);
-            } else {
-                mpq_mul(tr, tr, zr); mpq_mul(ti, ti, zr);
-            }
-            mpq_add(sr, sr, tr); mpq_add(si, si, ti);
+            /* x = zr Ur - zi Ui, y = zr Ui + zi Ur */
+            mpz_mul(x, zr, ur); mpz_submul(x, zi, ui);
+            mpz_mul(y, zr, ui); mpz_addmul(y, zi, ur);
+            mpz_mul(ur, v, Q); mpz_addmul(ur, P, x);
+            mpz_mul(ui, P, y);
+            mpz_mul(v, v, Q);
         }
         if (ok) {
-            out = hg_mpq_to_expr(sr);
-            if (mpq_sgn(si) != 0) out = make_complex(out, hg_mpq_to_expr(si));
-            else if (zc) out = hg_eval(out);
+            mpq_set_num(t, ur); mpq_set_den(t, v); mpq_canonicalize(t);
+            out = hg_mpq_to_expr(t);
+            if (mpz_sgn(ui) != 0) {
+                mpq_set_num(t, ui); mpq_set_den(t, v); mpq_canonicalize(t);
+                out = make_complex(out, hg_mpq_to_expr(t));
+            }
         }
+        mpz_clears(zr, zi, zd, ur, ui, v, P, Q, c, x, y, NULL);
     }
     for (size_t i = 0; i < p; i++) mpq_clear(A[i]);
     for (size_t j = 0; j < q; j++) mpq_clear(B[j]);
     free(A); free(B);
-    mpq_clear(zr); mpq_clear(zi); mpq_clear(sr); mpq_clear(si); mpq_clear(tr); mpq_clear(ti);
-    mpq_clear(u); mpq_clear(v); mpq_clear(f);
+    mpq_clear(qr); mpq_clear(qi); mpq_clear(t);
     return out;
 }
 
@@ -1838,10 +1855,55 @@ static Expr* hg_machine_pfq(const Expr* a, const Expr* b, const Expr* z, int reg
     return is_c ? sf_machine_complex_result(rr, ri) : expr_new_real(rr);
 }
 
+/* One chunk [lo, hi) of a buffer: the real vector driver (real parameters,
+ * float64 data: the 2F1 coefficient tables hoisted out of the loop, values
+ * bit-identical to the scalar kernel) while it lasts, then hg_point -- the
+ * scalar surface itself, certified fallback included -- from the first element
+ * it declined or whose value is not a normal double. Writes (re, im) pairs. */
+typedef struct {
+    const HgParams* hp;
+    const void* data; NDType dt; bool zc;
+    double* buf;                 /* 2 * size: (re, im) per element      */
+    int any_c;                   /* benign race: only ever set to 1      */
+} HgNdCtx;
+
+static bool hg_nd_chunk(void* vctx, size_t lo, size_t hi) {
+    HgNdCtx* c = (HgNdCtx*)vctx;
+    const HgParams* hp = c->hp;
+    size_t i = lo;
+    if (!hp->cplx && !hp->reg && c->dt == NDT_FLOAT64 && hi > lo) {
+        size_t n = hi - lo;
+        double* tmp = malloc(sizeof(double) * n);
+        if (tmp) {
+            size_t done = sf_machine_pfq_vec(hp->ar, hp->p, hp->br, hp->q,
+                                             (const double*)c->data + lo, tmp, n);
+            for (size_t k = 0; k < done; k++) {
+                double v = tmp[k];
+                if (!(isfinite(v) && (v == 0.0 || fabs(v) >= DBL_MIN))) break;
+                c->buf[2 * (lo + k)] = v; c->buf[2 * (lo + k) + 1] = 0.0;
+                i = lo + k + 1;
+            }
+            free(tmp);
+        }
+    }
+    for (; i < hi; i++) {
+        double xr, xi, rr, ri; bool is_c;
+        ndt_get(c->data, i, c->dt, &xr, &xi);
+        if (!hg_point(hp, xr, xi, c->zc, &rr, &ri, &is_c)) return false;
+        c->buf[2 * i] = rr; c->buf[2 * i + 1] = ri;
+        if (is_c) c->any_c = 1;
+    }
+    return true;
+}
+
 /* The buffer path: z an NDArray / packed List, parameters as above. Returns
- * NULL when the buffer or a parameter is not a machine case, or any element
- * declines. The output dtype is the input's, widened to complex when the
- * parameters are complex or a 2F1 element lies on the cut. */
+ * NULL when the buffer or a parameter is not a machine case, or an element
+ * has no machine value (the element-wise route then answers it). The output
+ * dtype is the input's, widened to complex when the parameters are complex or
+ * an element's value is (a 2F1 element on the cut). Every element is computed
+ * by the scalar surface's own helper, on as many threads as the work merits:
+ * these kernels cost 0.1-10 us an element, a thousand times a plain map's. */
+#define HG_ND_GRAIN 512
 static Expr* hg_pfq_ndarray(const Expr* a, const Expr* b, const Expr* z, int reg) {
     NDType zdt = z->data.ndarray.dtype;
     if (zdt == NDT_INT64) return NULL;            /* exact data: element-wise */
@@ -1850,45 +1912,22 @@ static Expr* hg_pfq_ndarray(const Expr* a, const Expr* b, const Expr* z, int reg
     hp.reg = reg;
     bool zc = ndt_is_complex(zdt);
     size_t sz = ndarray_size(z);
-    /* The common case -- real parameters over a float64 buffer -- goes straight
-     * through the vector driver, which hoists the parameter work (2F1
-     * coefficient tables) out of the loop and is bit-identical to the scalar
-     * kernel. A partial run (some element declined, or a 2F1 element on the
-     * cut, whose value is complex) falls to the general loop below. */
-    if (!hp.cplx && !reg && zdt == NDT_FLOAT64) {
-        double* out = malloc(sizeof(double) * (sz ? sz : 1));
-        if (!out) return NULL;
-        size_t done = sf_machine_pfq_vec(hp.ar, hp.p, hp.br, hp.q,
-                                         (const double*)z->data.ndarray.data, out, sz);
-        /* the scalar surface hands a kernel value that is not a normal double
-         * to the certified path; so must the buffer, element for element */
-        for (size_t i = 0; i < done; i++)
-            if (!(isfinite(out[i]) && (out[i] == 0.0 || fabs(out[i]) >= DBL_MIN))) {
-                done = i; break;
-            }
-        if (done == sz)
-            return expr_new_ndarray_like(z, z->data.ndarray.rank, z->data.ndarray.dims,
-                                         out, NDT_FLOAT64);
-        free(out);
-    }
-    /* Compute into a complex scratch buffer; narrow to real at the end when
-     * nothing came back complex. */
     double* buf = malloc(sizeof(double) * 2 * (sz ? sz : 1));
     if (!buf) return NULL;
-    bool any_c = zc || hp.cplx;
-    for (size_t i = 0; i < sz; i++) {
-        double xr, xi, rr, ri; bool is_c;
-        ndt_get(z->data.ndarray.data, i, zdt, &xr, &xi);
-        if (!hg_point(&hp, xr, xi, zc, &rr, &ri, &is_c)) { free(buf); return NULL; }
-        buf[2 * i] = rr; buf[2 * i + 1] = ri;
-        any_c |= is_c;
-    }
+    HgNdCtx ctx = { &hp, z->data.ndarray.data, zdt, zc, buf, (zc || hp.cplx) ? 1 : 0 };
+    if (!nd_parallel_for_grain(sz, HG_ND_GRAIN, hg_nd_chunk, &ctx)) { free(buf); return NULL; }
+    bool any_c = ctx.any_c != 0;
     NDType odt = any_c ? (zdt == NDT_FLOAT32 || zdt == NDT_COMPLEX32 ? NDT_COMPLEX32
                                                                       : NDT_COMPLEX64)
                        : zdt;
     void* out = malloc(ndt_elem_size(odt) * (sz ? sz : 1));
     if (!out) { free(buf); return NULL; }
-    for (size_t i = 0; i < sz; i++) ndt_set(out, i, odt, buf[2 * i], buf[2 * i + 1]);
+    if (odt == NDT_FLOAT64) {
+        double* o = (double*)out;
+        for (size_t i = 0; i < sz; i++) o[i] = buf[2 * i];
+    } else {
+        for (size_t i = 0; i < sz; i++) ndt_set(out, i, odt, buf[2 * i], buf[2 * i + 1]);
+    }
     free(buf);
     return expr_new_ndarray_like(z, z->data.ndarray.rank, z->data.ndarray.dims, out, odt);
 }
@@ -2031,6 +2070,22 @@ Expr* builtin_hypergeometric_pfq(Expr* res) {
             if (v == 1) return expr_new_symbol(SYM_Infinity);
             if (v == -1) return expr_new_function(expr_new_symbol(SYM_Times),
                              (Expr*[]){ expr_new_integer(-1), expr_new_symbol(SYM_Infinity) }, 2);
+        }
+    }
+
+    /* (2e) An all-exact numeric terminating series: its exact value, summed
+     * in GMP, before the contiguity rewrites below try (and pay for)
+     * symbolic transformations of a polynomial that is about to be summed. */
+    {
+        long n = -1, m;
+        for (size_t i = 0; i < a->data.function.arg_count; i++)
+            if (is_nonpos_int(a->data.function.args[i], &m) && (n < 0 || m < n)) n = m;
+        bool pole = false;
+        for (size_t j = 0; j < b->data.function.arg_count && n >= 0; j++)
+            pole |= is_nonpos_int(b->data.function.args[j], &m) && m < n;
+        if (n >= 0 && !pole && n <= HGPFQ_TERMINATE_MAX_NUMERIC) {
+            Expr* r = hg_terminate_exact(a, b, z, n);
+            if (r) return r;
         }
     }
 
@@ -2349,8 +2404,9 @@ Expr* builtin_hypergeometric_2f1_regularized(Expr* res) { return hg_named_reg(re
 /*  Registration                                                       */
 /* ------------------------------------------------------------------ */
 
-static void hg_register_named_reg(const char* name, Expr* (*fn)(Expr*), const char* doc) {
-    symtab_add_builtin(name, fn);
+/* Attributes and docstring of a named regularized head (registered by the
+ * caller with a literal symtab_add_builtin, which the audit tools scan for). */
+static void hg_named_reg_attrs(const char* name, const char* doc) {
     symtab_get_def(name)->attributes |= ATTR_LISTABLE | ATTR_NUMERICFUNCTION | ATTR_PROTECTED;
     symtab_set_docstring(name, doc);
 }
@@ -2383,15 +2439,18 @@ void hypergeopfq_init(void) {
         "\tis the regularized generalized hypergeometric function\n"
         "pFq(a; b; z)/(Gamma[b1] ... Gamma[bq]), entire in the b's: at b_j a\n"
         "non-positive integer it is the limit, the series restarted past the pole.");
-    hg_register_named_reg("Hypergeometric0F1Regularized", builtin_hypergeometric_0f1_regularized,
+    symtab_add_builtin("Hypergeometric0F1Regularized", builtin_hypergeometric_0f1_regularized);
+    hg_named_reg_attrs("Hypergeometric0F1Regularized",
         "Hypergeometric0F1Regularized[b, z]\n"
         "\tis the regularized confluent hypergeometric function 0F1(; b; z)/Gamma[b],\n"
         "entire in b and z.");
-    hg_register_named_reg("Hypergeometric1F1Regularized", builtin_hypergeometric_1f1_regularized,
+    symtab_add_builtin("Hypergeometric1F1Regularized", builtin_hypergeometric_1f1_regularized);
+    hg_named_reg_attrs("Hypergeometric1F1Regularized",
         "Hypergeometric1F1Regularized[a, b, z]\n"
         "\tis the regularized Kummer function 1F1(a; b; z)/Gamma[b], entire in a, b\n"
         "and z.");
-    hg_register_named_reg("Hypergeometric2F1Regularized", builtin_hypergeometric_2f1_regularized,
+    symtab_add_builtin("Hypergeometric2F1Regularized", builtin_hypergeometric_2f1_regularized);
+    hg_named_reg_attrs("Hypergeometric2F1Regularized",
         "Hypergeometric2F1Regularized[a, b, c, z]\n"
         "\tis the regularized Gauss hypergeometric function 2F1(a, b; c; z)/Gamma[c],\n"
         "entire in a, b and c; continued to the whole plane with the cut z > 1\n"

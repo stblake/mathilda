@@ -46,6 +46,7 @@
 #include "expr.h"
 #include "flint_num_bridge.h"/* flint_num_hypergeometric_u */
 #include "ndarray.h"         /* is_ndarray, ndt_get/_set, expr_new_ndarray_like, ... */
+#include "ndarray_internal.h" /* nd_parallel_for_grain */
 #include "numeric.h"         /* numeric_min_inexact_bits */
 #include "sf_machine.h"      /* sf_machine_hyperu */
 #include "sf_machine_hyper.h" /* sf_machine_hyperu_c */
@@ -435,6 +436,25 @@ static Expr* hu_machine(Expr* res) {
  * b (exact or machine) constant. Once z IS an NDArray this must NOT return NULL
  * (the scalar driver cannot consume a buffer): it returns a packed result or
  * ndarray_delist_and_reeval(res) so each element takes the accurate scalar route. */
+typedef struct {
+    double a, b;
+    const void* data; NDType dt; bool zc;
+    double* buf;                 /* (re, im) per element           */
+    int any_c;                   /* benign race: only ever set to 1 */
+} HuNdCtx;
+
+static bool hu_nd_chunk(void* vctx, size_t lo, size_t hi) {
+    HuNdCtx* c = (HuNdCtx*)vctx;
+    for (size_t i = lo; i < hi; i++) {
+        double xr, xi, rr, ri; bool is_c;
+        ndt_get(c->data, i, c->dt, &xr, &xi);
+        if (!hu_point(c->a, 0.0, c->b, 0.0, xr, xi, c->zc, &rr, &ri, &is_c)) return false;
+        c->buf[2 * i] = rr; c->buf[2 * i + 1] = ri;
+        if (is_c) c->any_c = 1;
+    }
+    return true;
+}
+
 static Expr* hypergeometricu_ndarray(const Expr* a_e, const Expr* b_e,
                                      const Expr* z_e, Expr* res) {
     if (!is_ndarray(z_e)) return NULL;             /* scalar driver handles */
@@ -445,36 +465,19 @@ static Expr* hypergeometricu_ndarray(const Expr* a_e, const Expr* b_e,
         return ndarray_delist_and_reeval(res);
     bool zc = ndt_is_complex(dt);
     size_t sz = ndarray_size(z_e);
-    if (dt == NDT_FLOAT64) {                       /* the common case: real in, real out */
-        const double* x = (const double*)z_e->data.ndarray.data;
-        double* o = malloc(sizeof(double) * (sz ? sz : 1));
-        if (!o) return ndarray_delist_and_reeval(res);
-        size_t i = 0;
-        for (; i < sz; i++) {
-            double oi; bool c;
-            if (!hu_point(ad, 0.0, bd, 0.0, x[i], 0.0, false, &o[i], &oi, &c) || c) break;
-        }
-        if (i == sz)
-            return expr_new_ndarray_like(z_e, z_e->data.ndarray.rank,
-                                         z_e->data.ndarray.dims, o, NDT_FLOAT64);
-        free(o);                                   /* a cut / declined point: general loop */
-    }
+    /* every element through hu_point -- the scalar surface's helper, certified
+     * fallback included -- on as many threads as the work merits (a few us an
+     * element). An element with no machine value: the element-wise route. */
     double* buf = malloc(sizeof(double) * 2 * (sz ? sz : 1));
     if (!buf) return ndarray_delist_and_reeval(res);
-    bool any_c = zc;
-    for (size_t i = 0; i < sz; i++) {
-        double xr, xi, rr, ri; bool is_c;
-        ndt_get(z_e->data.ndarray.data, i, dt, &xr, &xi);
-        if (!hu_point(ad, 0.0, bd, 0.0, xr, xi, zc, &rr, &ri, &is_c)) {
-            free(buf);
-            return ndarray_delist_and_reeval(res);
-        }
-        buf[2 * i] = rr; buf[2 * i + 1] = ri;
-        any_c |= is_c;
+    HuNdCtx ctx = { ad, bd, z_e->data.ndarray.data, dt, zc, buf, zc ? 1 : 0 };
+    if (!nd_parallel_for_grain(sz, 512, hu_nd_chunk, &ctx)) {
+        free(buf);
+        return ndarray_delist_and_reeval(res);
     }
-    NDType odt = any_c ? (dt == NDT_FLOAT32 || dt == NDT_COMPLEX32 ? NDT_COMPLEX32
-                                                                    : NDT_COMPLEX64)
-                       : dt;
+    NDType odt = ctx.any_c ? (dt == NDT_FLOAT32 || dt == NDT_COMPLEX32 ? NDT_COMPLEX32
+                                                                       : NDT_COMPLEX64)
+                           : dt;
     void* out = malloc(ndt_elem_size(odt) * (sz ? sz : 1));
     if (!out) { free(buf); return ndarray_delist_and_reeval(res); }
     for (size_t i = 0; i < sz; i++) ndt_set(out, i, odt, buf[2 * i], buf[2 * i + 1]);

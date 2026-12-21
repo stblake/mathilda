@@ -444,6 +444,14 @@ typedef struct {
      * lowers only a CT_INT scalar there.  false (the default for every
      * initialiser that omits it): no such constraint. */
     bool a0_exact_int;
+
+    /* An EXPENSIVE kernel (a special function costing microseconds an
+     * element, e.g. the hypergeometric family): the map threads once each
+     * worker gets `grain` elements, instead of at the cheap-map threshold
+     * (NDARRAY_THREAD_THRESHOLD, 10^5), which ran 10^5 such elements -- a
+     * fraction of a second -- on one core. 0 (the default for every
+     * initialiser that omits it): the cheap-map threshold. */
+    size_t grain;
 } NDBinaryKernel;
 
 /* ---- Lane checks: the buffer twin of the evaluator's degenerate-result net --
@@ -508,6 +516,7 @@ typedef struct {
     size_t nargs;            /* exact arity this kernel accepts */
     bool real_closed;
     size_t nargs_alt;        /* a second accepted arity (0: none) -- BetaRegularized 3 / 4 */
+    size_t grain;            /* as NDBinaryKernel.grain (0: the cheap-map threshold) */
 } NDNaryKernel;
 
 /* Map unary kernel `k` over NDArray `a`, returning a new EXPR_NDARRAY of the

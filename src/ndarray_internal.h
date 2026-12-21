@@ -38,6 +38,13 @@ typedef bool (*nd_chunk_fn)(void* ctx, size_t lo, size_t hi);
  * columnwise reductions where each thread owns whole output columns). */
 bool nd_parallel_for(size_t n, nd_chunk_fn fn, void* ctx);
 
+/* The same for an EXPENSIVE per-element kernel (a special function costing
+ * microseconds, not nanoseconds, per element): threads are used once each can
+ * be given at least `grain` elements, rather than NDARRAY_THREAD_THRESHOLD --
+ * 10^5 hypergeometric evaluations are ~0.1-1 s of work, which the cheap-map
+ * threshold ran on one core. */
+bool nd_parallel_for_grain(size_t n, size_t grain, nd_chunk_fn fn, void* ctx);
+
 /* Parallel reduction: split [0, n) into up to NDARRAY_MAX_THREADS chunks, each
  * folding its range into a private slot of `ncomp` doubles (no shared writes,
  * so no races); returns the number of chunks used. The caller combines the

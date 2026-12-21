@@ -59,6 +59,7 @@
 #define HY_LOSS_MAX   3.5184372088832e13       /* 2^45: beyond this even dd declines */
 #define HY_KPEAK_DD   6            /* peak term deeper than this: re-sum in dd   */
 #define HY_KAPPA_MAX  2.0          /* condition of a connection-formula combine */
+#define HY_KAPPA_MID  4.0          /* ... accepted ahead of the ODE continuation  */
 #define HY_KAPPA_LAST 8.0          /* ... accepted only when nothing else converges */
 
 /* ------------------------------------------------------------------ */
@@ -1250,6 +1251,10 @@ static bool hy2f1_core(double a, double b, double c, double zr, double zi,
         return hy_ser1_c(2, up, NULL, NULL, 1, &c, NULL, NULL, zr, zi, rr, ri);
     if (m1 <= HY_2F1_SLOW_W)
         return hy2f1_pfaff_c(a, b, c, zr, zi, m2, li, rr, ri);
+    /* A connection value losing at most two bits beats the continuation,
+     * which costs two certified paths (2F1(1, 3/2; 5/2; -20): kappa 2.1,
+     * 25 us continued, 1 us connected). */
+    if (have && kappa <= HY_KAPPA_MID) { *rr = vr; *ri = vi; return true; }
     /* The e^(+-i pi/3) band, an ill-conditioned connection, the cut near 2:
      * continue the ODE solution from z0 = 1/2 +- 0.45 i. */
     if (hy2f1_continue(a, b, c, zr, zi, rr, ri)) return true;
@@ -1510,6 +1515,17 @@ static bool hy2_plan_eval(const Hy2Plan* P, double x, double* out) {
     if (x == 1.0) return hy2f1_at_one(a, b, c, out);
     if (P->kind == 2) { *out = pow(1.0 - x, -b); return isfinite(*out); }
     if (P->kind == 3) { *out = pow(1.0 - x, -a); return isfinite(*out); }
+    /* Past 3/4 a series whose terms grow first (not lean) peaks deep and is
+     * re-summed in double-double -- 2F1(5/2, 7/2; 1; 0.9) cost 60 us -- while
+     * the connection formula at 1 - x <= 1/4 converges in a few dozen terms;
+     * the core takes it when it is well conditioned and falls back to the
+     * series otherwise. */
+    if (x > 0.75 && x <= 0.9 && P->dir_ok && !P->dir.lean) {
+        double rr, ri;
+        if (!hy2f1_core(a, b, c, x, 0.0, &rr, &ri)) return false;
+        *out = rr;
+        return isfinite(rr);
+    }
     if (x > 0.0 && x <= 0.9 && P->dir_ok)          /* one-signed terms for a,b,c > 0 */
         return hy2_series(&P->dir, P->kmin_dir, x, out);
     if (x < 0.0 && x >= -9.0 && P->pf_ok) {
@@ -1844,7 +1860,10 @@ bool sf_hyp_pfq_point(const double* ar, const double* ai, size_t p,
     for (size_t j = 0; j < q; j++) {
         if (BI[j] != 0.0 || !hy_is_nonpos_int(br[j])) continue;
         if (reg) {
-            if (cplx) break;                          /* arb's regularized flag */
+            bool pc = false;                          /* complex a or b: arb's flag */
+            for (size_t i = 0; i < p; i++) pc |= AI[i] != 0.0;
+            for (size_t k = 0; k < q; k++) pc |= BI[k] != 0.0;
+            if (pc) break;
             return hy_reg_shift(ar, AI, p, br, BI, q, j, zr, zi, zc, rr, ri, is_c);
         }
         bool ends = false;
@@ -1865,8 +1884,11 @@ bool sf_hyp_pfq_point(const double* ar, const double* ai, size_t p,
         ok = sf_machine_pfq_c(ar, AI, p, br, BI, q, zr, zc ? zi : 0.0, &vr, &vi);
     }
     if (ok && reg) {
+        /* real b's: a real factor prod 1/Gamma(b_j), whatever z and the a's */
+        bool bcplx = false;
+        for (size_t j = 0; j < q; j++) bcplx |= BI[j] != 0.0;
         double g;
-        if (cplx || !hy_rgamma_prod(br, q, &g)) ok = false;
+        if (bcplx || !hy_rgamma_prod(br, q, &g)) ok = false;
         else { vr *= g; vi *= g; }
     }
     if (ok && hy_normal(vr) && hy_normal(vi)) {

@@ -149,6 +149,11 @@ HEAD_SHAPES = {
         ("mg_v",  "array",  "{{v, _Real, 1}}",
          "MeijerG[{{1/3}, {1/4}}, {{1/5, 1/6}, {1/7}}, v]"),
     ],
+    # HypergeometricPFQ[Regularized][{a..}, {b..}, z]: literal parameter Lists,
+    # z a scalar or a tile (the parameters broadcast into OP_KERNN / VKERNN).
+    **{h: [(h[-4:].lower() + "_s", "scalar", "{{x, _Real}}", h + "[{1/3, 1/4}, {1/5, 2/3}, x]"),
+           (h[-4:].lower() + "_v", "array", "{{v, _Real, 1}}", h + "[{1/3, 1/4}, {1/5, 2/3}, v]")]
+       for h in ("HypergeometricPFQ", "HypergeometricPFQRegularized")},
     # The Weierstrass functions [u, {g2, g3}]: a literal invariant List, u a
     # scalar or a tile.
     **{h: [(h[11:15].lower() + "_s", "scalar", "{{x, _Real}}", h + "[x, {1., 2.}]"),
@@ -337,8 +342,6 @@ EXEMPT = {
     "CharacteristicPolynomial": "returns a symbolic Plus in x, not a machine array",
     "PositiveDefiniteMatrixQ": "answers a Boolean; the matrix is the argument",
     "NegativeDefiniteMatrixQ": "answers a Boolean; the matrix is the argument",
-    "HypergeometricPFQ": "parameter LISTS, not machine arrays (the scalar form with "
-                         "literal Lists does lower, via OP_KERNN; the array form does not)",
     "Interpolation": "returns an InterpolatingFunction object (no compiled machine "
                      "type); AWARE only to read a packed data table straight through",
     "ListInterpolation": "returns an InterpolatingFunction object (no compiled "
@@ -507,6 +510,7 @@ PREC_BODIES = {
     "MeijerG": ["MeijerG[{{1/3}, {1/4}}, {{1/5, 1/6}, {1/7}}, x]",
                 "MeijerG[{{1/3}, {}}, {{1/2}, {1}}, x, 1/2]"],
     "HypergeometricPFQ": ["HypergeometricPFQ[{1/3, 1/4}, {1/5}, x]"],
+    "HypergeometricPFQRegularized": ["HypergeometricPFQRegularized[{1/3, 1/4}, {-1}, x]"],
     "Surd": ["Surd[x, 3]"],
     "QPochhammer": ["QPochhammer[1/3, x]", "QPochhammer[1/3, x, 3]"],
     "Log": ["Log[x]", "Log[2, x]"],

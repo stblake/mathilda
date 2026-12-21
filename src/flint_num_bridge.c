@@ -5079,9 +5079,53 @@ out:
 /* The ladder: 1 with R certified to outb + 4 relative bits (or exactly zero, or
  * a ball around zero whose radius is below 2^-(outb + 1100), i.e. a zero at
  * every precision a caller can print), 0 otherwise. */
+/* log2 of the largest term of a TERMINATING pFq series (some a_i a
+ * non-positive integer), from the parameters' double values: a terminating
+ * series' value is a sum whose cancellation is at most (log2 of its largest
+ * term) - (log2 of its value), so starting the ladder that many bits up saves
+ * the rungs that only measure it (2F1(-700, 3/2; 5/2; 2 + I): terms to 2^1176,
+ * two rungs -> one). 0 when the series does not terminate or the estimate is
+ * not available; never more than HC_MAX_WP. */
+static double hc_term_peak_log2(const HcSrc* s, acb_srcptr A, acb_srcptr B, const acb_t Z) {
+    if (s->kind != FLINT_HYP_PFQ) return 0.0;
+    double n = -1.0;
+    for (size_t i = 0; i < s->p; i++)
+        if (pc_nonpos_int(A + i)) {
+            double m = -pc_mid_d(acb_realref(A + i));
+            if (n < 0.0 || m < n) n = m;
+        }
+    if (n < 1.0 || n > 1e6) return 0.0;
+    double lz = log2(pc_abs_d(Z)), lt = 0.0, peak = 0.0;
+    for (double k = 0.0; k < n; k += 1.0) {
+        double l = lz - log2(k + 1.0);
+        for (size_t i = 0; i < s->p; i++) {
+            double re = pc_mid_d(acb_realref(A + i)) + k, im = pc_mid_d(acb_imagref(A + i));
+            l += 0.5 * log2(re * re + im * im);
+        }
+        for (size_t j = 0; j < s->q; j++) {
+            double re = pc_mid_d(acb_realref(B + j)) + k, im = pc_mid_d(acb_imagref(B + j));
+            l -= 0.5 * log2(re * re + im * im);
+        }
+        if (!isfinite(l)) return 0.0;
+        lt += l;
+        if (lt > peak) peak = lt;
+    }
+    return peak < (double)HC_MAX_WP ? peak : (double)HC_MAX_WP;
+}
+
 static int hc_run(const HcSrc* s, slong outb, acb_t R) {
     slong want = outb + 4;
     slong wp = outb + NB_GUARD;
+    {
+        /* a terminating series: start where its cancellation will be */
+        size_t p = s->p, q = s->q;
+        acb_ptr A = _acb_vec_init((slong)(p ? p : 1));
+        acb_ptr B = _acb_vec_init((slong)(q ? q : 1));
+        acb_t Z; acb_init(Z);
+        if (hc_load(s, A, B, Z, 64)) wp += (slong)hc_term_peak_log2(s, A, B, Z);
+        _acb_vec_clear(A, (slong)(p ? p : 1)); _acb_vec_clear(B, (slong)(q ? q : 1));
+        acb_clear(Z);
+    }
     int blowups = 0;
     while (wp <= HC_MAX_WP) {
         if (!hc_eval(s, R, wp)) return 0;
