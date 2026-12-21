@@ -4,6 +4,7 @@
 #include "options.h"   /* options_is_option_arg, options_find */
 
 #include "funcprog.h"
+#include "interp.h"         /* interp_map_1d: Map[ifun, packed] */
 #include "memacct.h"   /* MemoryConstrained: trips deferred by AbortProtect */
 #include "sparse/sparse.h"   /* Thread over a SparseArray */
 #include "core.h"        /* tc_register_unwind_counter */
@@ -641,6 +642,9 @@ Expr* builtin_map(Expr* res) {
      * pure function runs the compiled body per element (no per-element evaluate).
      * NULL means "not numeric-closed" -> the general level-mapper below. */
     if (res->data.function.arg_count == 2) {
+        /* Map[ifun, packed reals]: the interpolant's own buffer kernel. */
+        Expr* ifast = interp_map_1d(f, expr);
+        if (ifast) return ifast;
         Expr* fast = numloop_map(f, expr);
         if (fast) return fast;
     }

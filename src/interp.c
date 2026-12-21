@@ -536,16 +536,29 @@ typedef struct {
     bool    v_valid;
     int     v_rank;
     int     v_cpath[16];
-    /* Per-interval piecewise-polynomial coefficients (1-D scalar, aperiodic), a
-     * la scipy's PPoly: (nk[0]-1) segments x ppoly_ncoef monomial coefficients
-     * in t = x - xs[i], so a batch evaluation is bracket + Horner per point
-     * instead of re-deriving the local polynomial. Built lazily by
-     * interp_ppoly_ensure and cached by (method, order). */
-    double* ppoly;
-    bool    ppoly_valid;
-    int     ppoly_method;
-    int     ppoly_order;
-    int     ppoly_ncoef;
+    /* Packed table (entryAt == NULL): the n x ncol float64 buffer the grid was
+     * built from (borrowed from the cached table, which outlives this IFun) and
+     * its row length.  ncol = m + 1 for value-only data; a 1-D table with K
+     * supplied derivatives per node has ncol = K + 2 (rows x, y, y', ...). */
+    const double* pk;
+    size_t  pk_ncol;
+    /* --- the 1-D machine fast path (if1_prepare / if1_eval) ---------------
+     * One representation per (method, order) of a 1-D scalar-valued table, so
+     * that evaluating at a point is a bracket and a Horner loop with no Expr
+     * and no allocation.  Every machine surface -- the scalar REPL call, the
+     * vectorised ifn[array], and the compiled opcode -- calls if1_eval on it,
+     * so they agree bit for bit by construction.  fp_kind is one of the IF1_*
+     * values below; fp_coef holds per-segment coefficients (IF1_NEWTON:
+     * monomials in u = x - x_i; IF1_HERMITE: monomials in s = (x - x_i)/h_i)
+     * and fp_M the spline second derivatives (IF1_SPLINE[_PER]). */
+    int     fp_kind;        /* IF1_NONE until prepared, IF1_UNSUPPORTED on decline */
+    int     fp_method;
+    int     fp_order;
+    int     fp_ncoef;
+    double* fp_coef;        /* IF1_NEWTON coefficients; IF1_HERMITE node data */
+    double* fp_M;           /* IF1_SPLINE* second derivatives; IF1_HERMITE h^a */
+    double* fp_basis;       /* IF1_HERMITE: build_basis(k) */
+    size_t  fp_hint;        /* last segment used: monotone sampling skips the search */
 } IFun;
 
 static void ifun_free(IFun* f) {
@@ -553,7 +566,7 @@ static void ifun_free(IFun* f) {
     free(f->nk); free(f->stride); free(f->V);
     free(f->dmin); free(f->dmax); free(f->has_range); free(f->entryAt);
     free(f->periodic); free(f->period);
-    free(f->ppoly);
+    free(f->fp_coef); free(f->fp_M); free(f->fp_basis);
     memset(f, 0, sizeof(*f));
 }
 
@@ -609,7 +622,9 @@ static bool build_grid_packed(Expr* domain, Expr* table, size_t m,
         || table->data.ndarray.dtype != NDT_FLOAT64) return false;
     size_t npts = (size_t)table->data.ndarray.dims[0];
     size_t ncol = (size_t)table->data.ndarray.dims[1];
-    if (ncol != m + 1 || npts < 2) return false;
+    /* value-only rows [c1..cm, v]; a 1-D table may also carry K supplied
+     * derivatives per node, rows [x, y, y', ..., y^(K)] (ptab_K) */
+    if (ncol < m + 1 || (ncol != m + 1 && m != 1) || npts < 2) return false;
     const double* buf = (const double*)table->data.ndarray.data;
 
     size_t*  nk     = calloc(m, sizeof(size_t));
@@ -674,6 +689,7 @@ static bool build_grid_packed(Expr* domain, Expr* table, size_t m,
     out->m = m; out->nk = nk; out->grid = grid; out->stride = stride;
     out->total = total; out->dmin = dmin; out->dmax = dmax; out->has_range = hasr;
     out->entryAt = NULL;                 /* packed: no boxed entries */
+    out->pk = buf; out->pk_ncol = ncol;
     out->V = V; out->v_valid = true; out->v_rank = 0;
     out->periodic = per; out->period = perd;
     return true;
@@ -789,91 +805,242 @@ fail:
     return false;
 }
 
-/* --- parsed-grid cache (single entry) ---------------------------------
+/* --- the per-table native cache ---------------------------------------
  *
- * Without caching, interp_apply rebuilt the entire tensor grid (abscissae,
- * strides, node->entry map, value tensor -- O(n) allocations with an O(n^2)
- * grid_insert term) from scratch on every evaluated point.  Cache the
- * most-recently-built IFun and reuse it when the next call carries a
- * structurally identical (domain, table, periodic).  A single entry exactly
- * serves the common build-once / evaluate-many pattern (e.g. Table[f[x],
- * {x, ...}]).  Keying on full structural identity (expr_eq) keeps it correct:
- * redefining the data yields a different table, misses, and rebuilds.
- * Machine-precision path only; the MPFR kernels are unaffected.  (The other
- * former per-point O(n) cost -- the evaluator re-evaluating the held-free
- * table arg -- is removed separately by the HoldAll attribute in interp_init.) */
-static struct {
-    bool   valid;
-    Expr*  domain;       /* owned deep copy */
-    Expr*  table;        /* owned deep copy; f.entryAt points into this */
-    size_t m;
-    bool   has_periodic; /* whether `periodic` below is meaningful */
-    bool*  periodic;     /* owned copy, length m, or NULL */
-    IFun   f;            /* built grid, referencing the cached `table` */
-} g_grid_cache;
+ * Everything interp_apply needs to know about an object before it can evaluate
+ * at a point is a function of the object's TABLE alone: the parsed tensor grid
+ * (abscissae, strides, value tensor), the facts that take a walk over every node
+ * to establish (supplied-derivative count, arbitrary precision, complex values,
+ * a jump in a 1-D table), and the 1-D fast-path coefficients.  Recomputing any
+ * of them per evaluated point makes the cost of a point scale with the size of
+ * the table.  So they are computed once per table and kept here, in an IfEntry
+ * keyed on the table's IDENTITY.
+ *
+ * Several live tables, not one.  The cache used to hold a single table (three
+ * separate single-entry memos), and the commonest use of all defeated it: an
+ * NDSolve solution has one interpolant per unknown, and evaluating the rule list
+ * {x[t] -> ifx[t], y[t] -> ify[t], z[t] -> ifz[t]} at a numeric t evaluates all
+ * three, so the memo alternated x, y, z and every point rebuilt three grids from
+ * scratch (issue #205: `Plot[x[t] /. sol, ...]` spent its time in build_grid,
+ * common_scan_inexact and qsort).
+ *
+ * Identity is a sound key: an entry holds a reference to its table (expr_copy is
+ * a refcount bump), so the address cannot be recycled while it is cached, and a
+ * shared expression is immutable.  A table that only this cache still references
+ * (refcount 1) belongs to an object nobody can reach any more; such entries are
+ * the first to be reclaimed, and otherwise the least recently used one goes.
+ * Machine data and MPFR data are both cached; the MPFR kernels read the table
+ * themselves and use only the facts. */
 
-/* Release the cached entry (safe on a zeroed cache: frees NULLs / a zero IFun). */
-static void grid_cache_free(void) {
-    expr_free(g_grid_cache.domain);
-    expr_free(g_grid_cache.table);
-    free(g_grid_cache.periodic);
-    ifun_free(&g_grid_cache.f);
-    memset(&g_grid_cache, 0, sizeof(g_grid_cache));
+#define IF_CACHE_SLOTS 32
+
+typedef struct {
+    Expr*    table;          /* owned reference; the key.  NULL = free slot */
+    uint64_t tick;           /* last use, for LRU eviction */
+    /* facts (computed when the entry is made) */
+    int      Ksupplied;      /* table_Ksupplied: -1 malformed, 0 value-only, K;
+                              * for a packed table it depends on m, see entry_K */
+#ifdef USE_MPFR
+    bool     is_mpfr;
+    CommonInexactInfo inexact;
+#endif
+    /* complex-valued data, split once into real and imaginary tables */
+    bool     cplx_known, complex;
+    Expr*    re;
+    Expr*    im;
+    /* first repeated abscissa of a 1-D boxed table (0 = none) */
+    bool     jump_known;
+    size_t   first_jump;
+    /* the parsed grid, for one (domain, periodic): almost always the only one */
+    bool     grid_valid;
+    Expr*    domain;         /* owned reference */
+    size_t   m;
+    bool     has_periodic;
+    bool*    periodic;       /* owned copy, length m, or NULL */
+    IFun     f;
+} IfEntry;
+
+static IfEntry  g_if_cache[IF_CACHE_SLOTS];
+static uint64_t g_if_tick;
+static int      g_if_last = -1;      /* most recently used slot */
+
+static int table_Ksupplied(Expr* table, size_t m);
+
+static void if_entry_clear(IfEntry* e) {
+    expr_free(e->table);
+    expr_free(e->re);
+    expr_free(e->im);
+    expr_free(e->domain);
+    free(e->periodic);
+    ifun_free(&e->f);
+    memset(e, 0, sizeof(*e));
 }
 
-/* Element-wise compare the cached periodicity against (periodic, periodic!=NULL). */
-static bool periodic_match(const bool* periodic, size_t m) {
+/* The entry for `table`, made (with its facts) on a miss.  Never NULL. */
+static IfEntry* if_entry_get(Expr* table) {
+    uint64_t tick = ++g_if_tick;
+    if (g_if_last >= 0 && g_if_cache[g_if_last].table == table) {
+        g_if_cache[g_if_last].tick = tick;
+        return &g_if_cache[g_if_last];
+    }
+    for (int i = 0; i < IF_CACHE_SLOTS; i++)
+        if (g_if_cache[i].table == table) {
+            g_if_cache[i].tick = tick; g_if_last = i; return &g_if_cache[i];
+        }
+    /* A miss.  First release every entry whose table only this cache still
+     * holds: its object is gone and nothing can ask for it again, so its
+     * parsed data is dead weight (a loop that builds and drops interpolants
+     * would otherwise keep up to IF_CACHE_SLOTS dead tables alive).  Then take
+     * a free slot, else the least recently used one. */
+    int slot = -1, lru = -1;
+    for (int i = 0; i < IF_CACHE_SLOTS; i++) {
+        IfEntry* e = &g_if_cache[i];
+        if (e->table && e->table->refcount <= 1) if_entry_clear(e);
+        if (!e->table) { if (slot < 0) slot = i; continue; }
+        if (lru < 0 || e->tick < g_if_cache[lru].tick) lru = i;
+    }
+    if (slot < 0) slot = lru;
+    IfEntry* e = &g_if_cache[slot];
+    if_entry_clear(e);
+    e->table = expr_copy(table);
+    e->tick = tick;
+    e->Ksupplied = is_ndarray(table) ? 0 : table_Ksupplied(table, 0);
+#ifdef USE_MPFR
+    /* A packed float64 table is machine-precision by construction: skip the
+     * O(n) generic scanner (which would materialise a packed List anyway). */
+    if (is_ndarray(table)) {
+        e->is_mpfr = false;
+        e->inexact = (CommonInexactInfo){0};
+        e->inexact.has_inexact = true;
+        e->inexact.min_bits = 53;
+    } else {
+        /* Arbitrary-precision data: every inexact leaf is an MPFR number above
+         * machine precision.  (numeric_expr_is_mpfr looks at a scalar only, so
+         * it never saw the MPFR leaves of a table: an NDSolve solution computed
+         * at WorkingPrecision -> 40 then evaluated at an exact point fell to
+         * the double kernels and lost all but ~8 of its digits.) */
+        e->inexact = common_scan_inexact(table);
+        e->is_mpfr = e->inexact.has_inexact && e->inexact.min_bits > 53;
+    }
+#endif
+    g_if_last = slot;
+    return e;
+}
+
+/* Supplied derivatives per node of the entry's table for an m-dimensional
+ * object (a packed table's row length means different things for different m). */
+static int entry_K(const IfEntry* e, size_t m) {
+    return is_ndarray(e->table) ? table_Ksupplied(e->table, m) : e->Ksupplied;
+}
+
+static bool interp_has_complex(const Expr* e);
+static Expr* interp_table_part(const Expr* table, int part);
+
+/* Whether the entry's (boxed) table holds complex values; on first ask the
+ * table is scanned once and, if complex, split into its real and imaginary
+ * tables (ent->re / ent->im) for interp_complex_apply.  A packed table is real. */
+static bool if_entry_complex(IfEntry* ent) {
+    Expr* table = ent->table;
+    if (ent->cplx_known) return ent->complex;
+    ent->cplx_known = true;
+    ent->complex = false;
+    if (is_ndarray(table) || !interp_is_list(table)) return false;
+    bool cx = false;
+    for (size_t i = 0; i < table->data.function.arg_count && !cx; i++) {
+        Expr* en = table->data.function.args[i];
+        if (!interp_is_list(en)) break;
+        for (size_t j = 1; j < en->data.function.arg_count && !cx; j++)
+            cx = interp_has_complex(en->data.function.args[j]);
+    }
+    if (cx) {
+        for (size_t i = 0; i < table->data.function.arg_count; i++) {
+            Expr* en = table->data.function.args[i];
+            if (!interp_is_list(en) || en->data.function.arg_count < 2) return false;
+        }
+    }
+    ent->complex = cx;
+    ent->re = cx ? interp_table_part(table, 0) : NULL;
+    ent->im = cx ? interp_table_part(table, 1) : NULL;
+    return cx;
+}
+
+/* Index of the first repeated abscissa of a 1-D boxed table (a jump, see
+ * interp_apply_jump), or 0 when there is none; found once per table. */
+static size_t if_entry_first_jump(IfEntry* ent) {
+    if (ent->jump_known) return ent->first_jump;
+    Expr* table = ent->table;
+    ent->jump_known = true;
+    ent->first_jump = 0;
+    if (is_ndarray(table) || !interp_is_list(table)) return 0;
+    size_t n = table->data.function.arg_count;
+    for (size_t i = 1; i < n; i++) {
+        Expr* a = table->data.function.args[i - 1];
+        Expr* b = table->data.function.args[i];
+        if (!interp_is_list(a) || !interp_is_list(b)) return 0;
+        Expr* ca = entry_coord(a, 1, 0);
+        Expr* cb = entry_coord(b, 1, 0);
+        if (ca && cb && expr_eq(ca, cb)) { ent->first_jump = i; break; }
+    }
+    return ent->first_jump;
+}
+
+/* Element-wise compare the entry's periodicity against (periodic, periodic!=NULL). */
+static bool if_periodic_match(const IfEntry* e, const bool* periodic, size_t m) {
     bool has = (periodic != NULL);
-    if (g_grid_cache.has_periodic != has) return false;
+    if (e->has_periodic != has) return false;
     if (!has) return true;
     for (size_t k = 0; k < m; k++)
-        if (g_grid_cache.periodic[k] != periodic[k]) return false;
+        if (e->periodic[k] != periodic[k]) return false;
     return true;
 }
 
 /*
- * grid_cache_get:
- *   Return the parsed grid for (domain, table, m, periodic), building and
- *   caching it on a miss.  The returned IFun is borrowed (owned by the cache) --
- *   do NOT ifun_free it.  Returns NULL if the grid is malformed (cache stays
- *   empty), matching build_grid's failure contract.
+ * if_entry_grid:
+ *   The parsed grid of the entry's table for (domain, m, periodic), building it
+ *   on first use (or when an object over the same table carries a different
+ *   domain or periodicity -- a rebuild in place).  The IFun is owned by the
+ *   entry: do NOT ifun_free it.  NULL when the grid is malformed.
  */
+static IFun* if_entry_grid(IfEntry* e, Expr* domain, size_t m, const bool* periodic) {
+    /* An all-False periodicity is no periodicity: one key for both spellings,
+     * so the objects of a table that do and do not carry the slot share a grid. */
+    if (periodic) {
+        bool any = false;
+        for (size_t k = 0; k < m; k++) any = any || periodic[k];
+        if (!any) periodic = NULL;
+    }
+    if (e->grid_valid && e->m == m && if_periodic_match(e, periodic, m)
+        && (e->domain == domain || expr_eq(e->domain, domain)))
+        return &e->f;
+    ifun_free(&e->f);
+    expr_free(e->domain);
+    free(e->periodic);
+    e->domain = NULL; e->periodic = NULL; e->grid_valid = false;
+    e->m = m;
+    e->has_periodic = (periodic != NULL);
+    if (periodic) {
+        e->periodic = malloc(sizeof(bool) * m);
+        if (!e->periodic) return NULL;
+        memcpy(e->periodic, periodic, sizeof(bool) * m);
+    }
+    /* Built against the entry's own references so f.entryAt / f.pk point into
+     * memory that lives exactly as long as the IFun. */
+    e->domain = expr_copy(domain);
+    if (!build_grid(e->domain, e->table, m, e->periodic, &e->f)) return NULL;
+    e->grid_valid = true;
+    return &e->f;
+}
+
+/* The grid for an object's (domain, table, m, periodic) -- the old
+ * grid_cache_get, now a lookup in the per-table cache.  Borrowed. */
 static IFun* grid_cache_get(Expr* domain, Expr* table, size_t m,
                             const bool* periodic) {
-    /* Identity before equality. expr_copy is a refcount bump, so the cached
-     * `table` is normally the very pointer the caller passes back on the next
-     * evaluation of the same InterpolatingFunction -- and expr_eq on a table of
-     * n entries is itself O(n), which made the cache HIT cost as much per point
-     * as the work it was meant to save. Falls through to the structural test for
-     * an equal table that is a different object. */
-    if (g_grid_cache.valid && g_grid_cache.m == m
-        && periodic_match(periodic, m)
-        && ((g_grid_cache.domain == domain && g_grid_cache.table == table)
-            || (expr_eq(g_grid_cache.domain, domain)
-                && expr_eq(g_grid_cache.table, table))))
-        return &g_grid_cache.f;
-
-    grid_cache_free();
-    g_grid_cache.domain = expr_copy(domain);
-    g_grid_cache.table  = expr_copy(table);
-    g_grid_cache.m      = m;
-    g_grid_cache.has_periodic = (periodic != NULL);
-    if (periodic) {
-        g_grid_cache.periodic = malloc(sizeof(bool) * m);
-        if (!g_grid_cache.periodic) { grid_cache_free(); return NULL; }
-        memcpy(g_grid_cache.periodic, periodic, sizeof(bool) * m);
-    }
-    /* Build against the cached copies so f.entryAt points into stable memory. */
-    if (!build_grid(g_grid_cache.domain, g_grid_cache.table, m,
-                    g_grid_cache.periodic, &g_grid_cache.f)) {
-        grid_cache_free();
-        return NULL;
-    }
-    g_grid_cache.valid = true;
-    return &g_grid_cache.f;
+    return if_entry_grid(if_entry_get(table), domain, m, periodic);
 }
 
 static bool value_component(Expr* entry, const int* cpath, int vrank, double* out);
+static bool if1_prepare(IFun* f, int K, int method, int order);
+static double if1_eval(IFun* f, double x, int der);
 
 /*
  * Fill the flat value tensor (component `cpath` of each node value).
@@ -1221,6 +1388,16 @@ static bool eval_component_double(IFun* f, const int* cpath, int vrank, size_t m
                                   const double* p, const int* ders,
                                   const int* orders, int method, int Ksupplied,
                                   double* out) {
+    /* A 1-D scalar aperiodic table has the fast form: the same answer as the
+     * machine fast path in interp_apply (and the only form a packed table with
+     * supplied derivatives has -- build_T reads boxed entries). */
+    if (m == 1 && vrank == 0 && !(f->periodic && f->periodic[0])
+        && if1_prepare(f, Ksupplied, method, orders ? orders[0] : -1)) {
+        *out = if1_eval(f, p[0], ders[0]);
+        return true;
+    }
+    if (!f->entryAt && (Ksupplied >= 1 || method == METHOD_HERMITE))
+        return false;                     /* build_T reads boxed nodes: none */
     if (method == METHOD_HERMITE || Ksupplied >= 1) {
         int K = Ksupplied, k = K > 1 ? K : 1;
         if (k > INTERP_MAX_SUPPLIED) return false;   /* build_basis' fixed system size */
@@ -1331,66 +1508,25 @@ Expr* interp_eval_mpfr(Expr* domain, Expr* table, size_t m,
                        const bool* periodic, long bits);
 #endif
 
-/* --- object inspection (precision + table form) ----------------------- */
+/* --- object inspection (table form) ---------------------------------- */
 
-/*
- * A memo for the facts interp_apply must know about the TABLE before it can
- * evaluate at any point: how many derivative tensors each node carries, and
- * whether the data is arbitrary-precision. Each answer is a property of the
- * table alone, and each is computed by walking every node -- so asking them per
- * evaluation point made the cost of evaluating an interpolant scale with the
- * size of its own table. On a 5x10^4-node table these three walks
- * (table_Ksupplied, common_scan_inexact, numeric_expr_is_mpfr) were where the
- * profile spent essentially all of its samples.
- *
- * Keyed on the table's IDENTITY. Sound for the same reason the grid cache's
- * pointer fast path is: the memo holds a reference (expr_copy is a refcount
- * bump), so the address cannot be recycled underneath it while cached, and
- * expressions are immutable by convention once shared.
- */
-static struct {
-    Expr* table;              /* owned reference; identity is the key */
-    int   Ksupplied;
-#ifdef USE_MPFR
-    bool  is_mpfr;
-    CommonInexactInfo inexact;
-#endif
-} g_obj_cache;
-
-static int table_Ksupplied(Expr* table);
-
-static void obj_cache_load(Expr* table) {
-    if (g_obj_cache.table == table) return;
-    expr_free(g_obj_cache.table);
-    memset(&g_obj_cache, 0, sizeof(g_obj_cache));
-    g_obj_cache.table     = expr_copy(table);
-    g_obj_cache.Ksupplied = table_Ksupplied(table);
-#ifdef USE_MPFR
-    /* A packed float64 table is machine-precision by construction: skip the
-     * O(n) generic scanners (which would materialise a packed List anyway). */
-    if (is_ndarray(table)) {
-        g_obj_cache.is_mpfr = false;
-        g_obj_cache.inexact = (CommonInexactInfo){0};
-        g_obj_cache.inexact.has_inexact = true;
-        g_obj_cache.inexact.min_bits = 53;
-    } else {
-        /* Arbitrary-precision data: every inexact leaf is an MPFR number above
-         * machine precision.  (numeric_expr_is_mpfr looks at a scalar only, so
-         * it never saw the MPFR leaves of a table: an NDSolve solution computed
-         * at WorkingPrecision -> 40 then evaluated at an exact point fell to
-         * the double kernels and lost all but ~8 of its digits.) */
-        g_obj_cache.inexact   = common_scan_inexact(table);
-        g_obj_cache.is_mpfr   = g_obj_cache.inexact.has_inexact
-                                && g_obj_cache.inexact.min_bits > 53;
-    }
-#endif
+/* Row length of a packed n x ncol float64 table, or 0 when `t` is not one. */
+static size_t ptab_ncol(const Expr* t) {
+    if (!is_ndarray(t) || t->data.ndarray.rank != 2
+        || t->data.ndarray.dtype != NDT_FLOAT64) return 0;
+    return (size_t)t->data.ndarray.dims[1];
 }
 
 /* Number of supplied derivative tensors per node (0 = value-only).  Returns -1
  * if entries are malformed or non-uniform in length. */
-static int table_Ksupplied(Expr* table) {
-    /* A packed n x (m+1) table is scalar-valued and value-only by construction. */
-    if (is_ndarray(table)) return 0;
+static int table_Ksupplied(Expr* table, size_t m) {
+    /* A packed table is scalar-valued.  Its rows are [c1..cm, v] (value-only)
+     * or, in 1-D, [x, y, y', ..., y^(K)]: K = ncol - 2 supplied derivatives. */
+    if (is_ndarray(table)) {
+        size_t ncol = ptab_ncol(table);
+        if (m >= 1 && ncol == m + 1) return 0;
+        return (m == 1 && ncol >= 2) ? (int)(ncol - 2) : -1;
+    }
     if (!interp_is_list(table) || table->data.function.arg_count < 1) return -1;
     size_t npts = table->data.function.arg_count;
     Expr* e0 = table->data.function.args[0];
@@ -1425,108 +1561,263 @@ static bool interp_arg_is_real_array(const Expr* a, size_t* n) {
     return false;
 }
 
-/* Build (once, cached in `f`) the per-interval monomial coefficients of the 1-D
- * scalar interpolant: for each segment i, the local polynomial in t = x - xs[i]
- * with coefficient a[t] = P_i^(t)(xs[i]) / t!.  For the default method P_i is the
- * sliding-window Newton polynomial for that segment; for "Spline" it is the
- * natural cubic piece.  Cached by (method, order); returns false only on OOM.
- * This turns a batch evaluation into bracket + Horner per point, with the
- * divided-difference / tridiagonal work amortised over the whole grid. */
-static bool interp_ppoly_ensure(IFun* f, const double* V, int method, int order) {
-    if (f->ppoly_valid && f->ppoly_method == method && f->ppoly_order == order)
-        return true;
+/* --- the 1-D machine fast path ------------------------------------------
+ *
+ * A 1-D, scalar-valued, machine-precision interpolant -- every NDSolve solution
+ * of an ODE, every Interpolation of {x, y} data -- is a piecewise polynomial.
+ * if1_prepare turns the table into that piecewise polynomial ONCE (cached in the
+ * IFun, so in the table's cache entry), and if1_eval evaluates it at a point
+ * with a bracket and a Horner loop: no Expr, no allocation, no walk over the
+ * table.  The forms, by method:
+ *
+ *   IF1_NEWTON     default method: the sliding-window Newton polynomial of each
+ *                  segment, as monomial coefficients in u = x - x_i (the window
+ *                  logic of eval_component_double, a la scipy's PPoly).
+ *   IF1_HERMITE    two-point Hermite of degree 2k+1: k = K supplied derivatives
+ *                  per node (an NDSolve solution carries y, y', y'', y'''), or
+ *                  k = 1 with finite-difference slopes for Method -> "Hermite".
+ *                  Kept in the basis form -- node data as doubles, h_i^a and
+ *                  the basis taken once -- because the expanded monomial form
+ *                  loses digits to cancellation.
+ *   IF1_SPLINE     natural cubic spline: node second derivatives solved once,
+ *                  then spline_piece_eval -- the same arithmetic as the
+ *                  per-point solve it replaces.
+ *   IF1_SPLINE_PER periodic cubic spline, likewise.
+ *
+ * Periodic default-method and periodic Hermite data, array values and m > 1 are
+ * not in this form and stay on the general path (IF1_UNSUPPORTED).
+ *
+ * if1_eval is THE machine helper behind every surface: the scalar call
+ * ifn[x], the vectorised ifn[array], and the Compile[] opcode
+ * (interp_native_eval).  Sharing it is what makes their answers bit-identical. */
 
-    size_t nk = f->nk[0];
-    if (nk < 2) return false;
-    size_t nseg = nk - 1;
-    const double* xs = f->grid[0];
-    int ncoef = (method == METHOD_SPLINE) ? 4 : (order + 1);
-    int deg = ncoef - 1;
+enum { IF1_NONE = 0, IF1_UNSUPPORTED, IF1_NEWTON, IF1_HERMITE, IF1_SPLINE, IF1_SPLINE_PER };
 
-    free(f->ppoly);
-    f->ppoly = malloc(sizeof(double) * nseg * (size_t)ncoef);
-    if (!f->ppoly) { f->ppoly_valid = false; return false; }
-
-    if (method == METHOD_SPLINE) {
-        double* M = spline_solve_M(xs, V, nk);
-        for (size_t i = 0; i < nseg; i++) {
-            double* a = f->ppoly + i * (size_t)ncoef;
-            double fact = 1.0;
-            for (int t = 0; t <= deg; t++) {
-                a[t] = spline_piece_eval(xs, V, M, nk, xs[i], (size_t)t) / fact;
-                fact *= (double)(t + 1);
-            }
-        }
-        free(M);
-    } else {
-        size_t w = (size_t)order + 1;
-        size_t shift = (w >= 2) ? (w / 2 - 1) : 0;
-        double* c = malloc(sizeof(double) * w);
-        double* vs = malloc(sizeof(double) * (size_t)(deg + 1));
-        for (size_t i = 0; i < nseg; i++) {
-            size_t sk = (i < shift) ? 0 : i - shift;
-            if (sk > nk - w) sk = nk - w;
-            double* a = f->ppoly + i * (size_t)ncoef;
-            double fact = 1.0;
-            for (int t = 0; t <= deg; t++) {
-                a[t] = newton_deriv_eval_buf(xs + sk, V + sk, w, xs[i], (size_t)t, c, vs) / fact;
-                fact *= (double)(t + 1);
-            }
-        }
-        free(c); free(vs);
-    }
-    f->ppoly_valid = true;
-    f->ppoly_method = method;
-    f->ppoly_order = order;
-    f->ppoly_ncoef = ncoef;
-    return true;
+/* Bracket x in the grid, trying the segment of the previous call first: a
+ * monotone sweep (Plot, Table, an ODE's own steps) almost always lands in the
+ * same or the next segment.  Returns exactly what bracket_interval returns: the
+ * hint is taken only when xs[h] <= x < xs[h+1], and then h IS the largest i in
+ * [0, n-2] with xs[i] <= x. */
+static size_t if1_bracket(IFun* f, const double* xs, size_t n, double x) {
+    size_t h = f->fp_hint;
+    if (h + 1 < n && xs[h] <= x && x < xs[h + 1]) return h;
+    if (h + 2 < n && xs[h + 1] <= x && x < xs[h + 2]) { f->fp_hint = h + 1; return h + 1; }
+    size_t i = bracket_interval(xs, n, x);
+    f->fp_hint = i;
+    return i;
 }
 
-/* der-th derivative at t of segment i's cached monomial polynomial (Horner). */
-static double interp_ppoly_eval(const IFun* f, size_t i, double t, int der) {
-    int ncoef = f->ppoly_ncoef, deg = ncoef - 1;
-    const double* a = f->ppoly + i * (size_t)ncoef;
-    double acc = 0.0;
-    for (int k = deg; k >= der; k--)
-        acc = acc * t + a[k] * falling(k, der);   /* falling(k,der)=k!/(k-der)! */
-    return acc;
+/* The node data D[i*(k+1) + a] = a-th derivative at node i, a = 0..k, of a 1-D
+ * table with K >= 1 supplied derivatives (k = K), read from the packed buffer or
+ * from the boxed entries.  NULL on malformed data. */
+static double* if1_supplied_nodes(const IFun* f, int K) {
+    size_t n = f->nk[0], w = (size_t)K + 1;
+    double* D = malloc(sizeof(double) * n * w);
+    if (!D) return NULL;
+    if (f->entryAt) {
+        for (size_t i = 0; i < n; i++)
+            for (int a = 0; a <= K; a++) {
+                int aa[1] = { a };
+                if (!extract_supplied(f->entryAt[i], 1, NULL, 0, aa, a, &D[i * w + (size_t)a])) {
+                    free(D); return NULL;
+                }
+            }
+        return D;
+    }
+    if (!f->pk || f->pk_ncol != w + 1) { free(D); return NULL; }
+    /* rows are [x, y, y', ...]; place each at its grid node */
+    bool* seen = calloc(n, sizeof(bool));
+    if (!seen) { free(D); return NULL; }
+    for (size_t r = 0; r < n; r++) {
+        const double* row = f->pk + r * f->pk_ncol;
+        size_t i = grid_index(f->grid[0], n, row[0]);
+        if (i >= n || seen[i]) { free(seen); free(D); return NULL; }
+        seen[i] = true;
+        memcpy(D + i * w, row + 1, sizeof(double) * w);
+    }
+    free(seen);
+    return D;
+}
+
+/* pow(h_i, a) for every segment i and order a = 0..k: the scale of the order-a
+ * node datum in the Hermite basis sum at derivative order 0, taken once rather
+ * than per point (pow is the costliest step of hermite_1d_eval). */
+static double* if1_hermite_hpow(const double* xs, size_t n, int k) {
+    size_t w = (size_t)k + 1;
+    double* HP = malloc(sizeof(double) * (n - 1) * w);
+    if (!HP) return NULL;
+    for (size_t i = 0; i + 1 < n; i++) {
+        double h = xs[i + 1] - xs[i];
+        for (int a = 0; a <= k; a++) HP[i * w + (size_t)a] = pow(h, (double)a);
+    }
+    return HP;
 }
 
 /*
- * Evaluate a 1-D, scalar-valued, value-only InterpolatingFunction at every point
- * of the real array `arg` in a single C loop over the grid double buffers --- the
- * counterpart of scipy's cs(array).  The spline system is solved ONCE and reused
- * across all points; the default (Newton) method uses the same per-point window
- * as the scalar path.  Returns a packed float64 result (inheriting `arg`'s
+ * if1_prepare:
+ *   Make (or reuse) the fast form of the 1-D grid `f` for a table with K
+ *   supplied derivatives, interpolation `method` and requested `order` (-1 =
+ *   the default).  True when the fast form applies; false (and the general
+ *   path is used) otherwise.  Cached in f by (method, order).
+ */
+static bool if1_prepare(IFun* f, int K, int method, int order) {
+    if (f->fp_kind != IF1_NONE && f->fp_method == method && f->fp_order == order)
+        return f->fp_kind != IF1_UNSUPPORTED;
+    free(f->fp_coef); free(f->fp_M); free(f->fp_basis);
+    f->fp_coef = NULL; f->fp_M = NULL; f->fp_basis = NULL; f->fp_hint = 0; f->fp_ncoef = 0;
+    f->fp_method = method; f->fp_order = order;
+    f->fp_kind = IF1_UNSUPPORTED;
+    if (f->m != 1 || f->nk[0] < 2) return false;
+    if (f->entryAt) {                            /* boxed: scalar values only */
+        size_t vshape[16]; int vrank;
+        value_shape(entry_value(f->entryAt[0]), vshape, &vrank);
+        if (vrank != 0) return false;
+    }
+    bool per = f->periodic && f->periodic[0];
+    size_t n = f->nk[0];
+    const double* xs = f->grid[0];
+
+    if (K >= 1 || method == METHOD_HERMITE) {
+        if (per || K > INTERP_MAX_SUPPLIED) return false;
+        int k = K >= 1 ? K : 1;
+        double* D;
+        if (K >= 1) {
+            D = if1_supplied_nodes(f, K);
+        } else {                                 /* slopes by finite differences */
+            if (!fill_values(f, NULL, 0)) return false;
+            D = malloc(sizeof(double) * n * 2);
+            double* G = malloc(sizeof(double) * n);
+            if (D && G) {
+                fd_apply(f, 0, f->V, G);
+                for (size_t i = 0; i < n; i++) { D[2 * i] = f->V[i]; D[2 * i + 1] = G[i]; }
+            } else { free(D); D = NULL; }
+            free(G);
+        }
+        if (!D) return false;
+        f->fp_coef = D;                          /* node data, (k+1) per node */
+        f->fp_M = if1_hermite_hpow(xs, n, k);    /* h_i^a, (k+1) per segment */
+        f->fp_basis = build_basis(k);
+        if (!f->fp_M || !f->fp_basis) return false;
+        f->fp_ncoef = k;
+        f->fp_kind = IF1_HERMITE;
+        return true;
+    }
+
+    if (!fill_values(f, NULL, 0)) return false;
+    const double* V = f->V;
+    if (method == METHOD_SPLINE) {
+        f->fp_M = per ? spline_solve_M_periodic(xs, V, n - 1, f->period[0])
+                      : spline_solve_M(xs, V, n);
+        if (!f->fp_M) return false;
+        f->fp_kind = per ? IF1_SPLINE_PER : IF1_SPLINE;
+        return true;
+    }
+    if (per) return false;                       /* periodic Newton: general path */
+
+    /* Default: the sliding window eval_component_double uses, per segment. */
+    int ord = order >= 0 ? order : (n - 1 < 3 ? (int)(n - 1) : 3);
+    if (ord > (int)(n - 1)) ord = (int)(n - 1);
+    size_t w = (size_t)ord + 1;
+    size_t shift = (w >= 2) ? (w / 2 - 1) : 0;
+    int nc = ord + 1;
+    double* C = malloc(sizeof(double) * (n - 1) * (size_t)nc);
+    double* c = malloc(sizeof(double) * w);
+    double* vs = malloc(sizeof(double) * w);
+    if (!C || !c || !vs) { free(C); free(c); free(vs); return false; }
+    for (size_t i = 0; i + 1 < n; i++) {
+        size_t sk = (i < shift) ? 0 : i - shift;
+        if (sk > n - w) sk = n - w;
+        double* a = C + i * (size_t)nc;
+        double fact = 1.0;
+        for (int t = 0; t < nc; t++) {
+            a[t] = newton_deriv_eval_buf(xs + sk, V + sk, w, xs[i], (size_t)t, c, vs) / fact;
+            fact *= (double)(t + 1);
+        }
+    }
+    free(c); free(vs);
+    f->fp_coef = C;
+    f->fp_ncoef = nc;
+    f->fp_kind = IF1_NEWTON;
+    return true;
+}
+
+/* The der-th derivative at x of a prepared 1-D fast form.  Pure arithmetic;
+ * outside the grid the end segment's polynomial is extrapolated, as the general
+ * path does. */
+static double if1_eval(IFun* f, double x, int der) {
+    const double* xs = f->grid[0];
+    size_t n = f->nk[0];
+    switch (f->fp_kind) {
+    case IF1_SPLINE:
+        return spline_piece_eval(xs, f->V, f->fp_M, n, x, (size_t)der);
+    case IF1_SPLINE_PER: {
+        double x0 = xs[0], P = f->period[0];
+        double u = x0 + fmod(x - x0, P);
+        if (u < x0) u += P;
+        return spline_piece_eval_periodic(xs, f->V, f->fp_M, n - 1, P, u, (size_t)der);
+    }
+    case IF1_NEWTON: {
+        size_t i = if1_bracket(f, xs, n, x);
+        int nc = f->fp_ncoef;
+        const double* a = f->fp_coef + i * (size_t)nc;
+        double t = x - xs[i], acc = 0.0;
+        if (der == 0) {
+            for (int k = nc - 1; k >= 0; k--) acc = acc * t + a[k];
+        } else {
+            for (int k = nc - 1; k >= der; k--) acc = acc * t + a[k] * falling(k, der);
+        }
+        return acc;
+    }
+    case IF1_HERMITE: {
+        /* hermite_1d_eval's sum over the two ends c and the orders a of
+         * D[c][a] phi_ca^(der)(t) h^(a - der), with the node data already
+         * doubles and h^a already taken: the same arithmetic in the same
+         * order.  (Expanding it into one monomial per segment is cheaper
+         * still, but cancellation in the expanded coefficients cost up to
+         * three digits on a solver's tiny first steps.) */
+        size_t i = if1_bracket(f, xs, n, x);
+        int k = f->fp_ncoef, D2 = 2 * k + 2;
+        size_t w = (size_t)k + 1;
+        double h = xs[i + 1] - xs[i];
+        double t = (x - xs[i]) / h, acc = 0.0;
+        const double* hp = f->fp_M + i * w;
+        for (int c = 0; c < 2; c++) {
+            const double* d = f->fp_coef + (i + (size_t)c) * w;
+            for (int a = 0; a <= k; a++) {
+                double v = d[a];
+                if (v == 0.0) continue;
+                double phi = phi_eval(f->fp_basis + ((size_t)(c * (k + 1) + a)) * (size_t)D2,
+                                      2 * k + 1, der, t);
+                acc += v * phi * (der == 0 ? hp[a] : pow(h, (double)(a - der)));
+            }
+        }
+        return acc;
+    }
+    default:
+        return NAN;
+    }
+}
+
+/*
+ * Evaluate a 1-D, scalar-valued InterpolatingFunction at every point of the real
+ * array `arg` in a single C loop over the fast form (if1_prepare / if1_eval) ---
+ * the counterpart of scipy's cs(array), and the same arithmetic as the scalar
+ * call, point for point.  Returns a packed float64 result (inheriting `arg`'s
  * presentation for an NDArray, else a List of reals), or NULL if the object is
- * not in this simple form (array-valued, Hermite, supplied derivatives, or
- * periodic-with-default-method) so the caller can leave it unevaluated.
+ * not in the fast form (array-valued, or periodic with the default or Hermite
+ * method) so the caller can leave it unevaluated.
  */
 static Expr* interp_vector_1d(Expr* domain, Expr* table, const Expr* arg, size_t n,
                               int der0, const int* orders, int method,
                               const bool* periodic, int Ksupplied) {
-    if (Ksupplied >= 1 || method == METHOD_HERMITE) return NULL;
-
     IFun* f = grid_cache_get(domain, table, 1, periodic);
     if (!f) return NULL;
-
-    if (f->entryAt) {                            /* boxed: verify scalar-valued */
-        size_t vshape[16]; int vrank;
-        value_shape(entry_value(f->entryAt[0]), vshape, &vrank);
-        if (vrank != 0) return NULL;             /* scalar-valued only */
-    }
-    if (!fill_values(f, NULL, 0)) return NULL;   /* populate f->V (memoised) */
+    if (!if1_prepare(f, Ksupplied, method, orders ? orders[0] : -1)) return NULL;
 
     bool per = f->periodic && f->periodic[0];
-    if (per && method != METHOD_SPLINE) return NULL;  /* periodic Newton: fall back */
-
-    size_t nk = f->nk[0];
-    const double* xs = f->grid[0];
-    const double* V = f->V;
-    double x0 = xs[0], P = per ? f->period[0] : 0.0;
-    bool ranged = f->has_range && f->has_range[0];
-    double dmin = ranged ? f->dmin[0] : xs[0];
-    double dmax = ranged ? f->dmax[0] : xs[nk - 1];
+    bool ranged = !per && f->has_range && f->has_range[0];
+    double dmin = ranged ? f->dmin[0] : 0.0;
+    double dmax = ranged ? f->dmax[0] : 0.0;
 
     /* Query points: use the float64 buffer directly when possible (no copy). */
     const double* q;
@@ -1537,73 +1828,30 @@ static Expr* interp_vector_1d(Expr* domain, Expr* table, const Expr* arg, size_t
         const void* nd = arg->data.ndarray.data;
         NDType dt = arg->data.ndarray.dtype;
         q_owned = malloc(sizeof(double) * n);
+        if (!q_owned) return NULL;
         for (size_t i = 0; i < n; i++) { double re, im; ndt_get(nd, i, dt, &re, &im); q_owned[i] = re; }
         q = q_owned;
     } else {
         q_owned = malloc(sizeof(double) * n);
+        if (!q_owned) return NULL;
         for (size_t i = 0; i < n; i++)
             if (!node_to_double(arg->data.function.args[i], &q_owned[i])) { free(q_owned); return NULL; }
         q = q_owned;
     }
 
     double* out = malloc(sizeof(double) * n);
-    size_t d = (size_t)der0;
-
-    if (per) {
-        /* Periodic cubic spline: solve M once, evaluate each reduced point. */
-        size_t ndist = nk - 1;
-        double* M = spline_solve_M_periodic(xs, V, ndist, P);
-        for (size_t i = 0; i < n; i++) {
-            double u = x0 + fmod(q[i] - x0, P); if (u < x0) u += P;
-            out[i] = spline_piece_eval_periodic(xs, V, M, ndist, P, u, d);
-        }
-        free(M);
-    } else {
-        /* Aperiodic (default/Newton or "Spline"): precompute per-interval
-         * coefficients ONCE, then bracket + Horner per point. */
-        int order = (method == METHOD_SPLINE)
-                        ? 3
-                        : (orders ? orders[0] : (nk - 1 < 3 ? (int)(nk - 1) : 3));
-        if (method != METHOD_SPLINE && order > (int)(nk - 1)) order = (int)(nk - 1);
-        if (!interp_ppoly_ensure(f, V, method, order)) { free(q_owned); free(out); return NULL; }
-        const double* pp = f->ppoly;
-        int ncoef = f->ppoly_ncoef;
-        size_t step0 = 1;
-        while ((step0 << 1) <= nk - 1) step0 <<= 1;   /* bracket start, once */
-
-        if (der0 == 0 && ncoef == 4) {
-            /* Hot path: cubic value.  Inlined branchless bracket + Horner, no
-             * per-point function calls -- this is the loop that has to keep pace
-             * with scipy's cs(array). */
-            for (size_t i = 0; i < n; i++) {
-                double p = q[i];
-                size_t pos = 0;
-                for (size_t step = step0; step; step >>= 1) {
-                    size_t next = pos + step;
-                    size_t idx = next < nk ? next : nk - 1;
-                    size_t adv = (size_t)((next < nk) & (xs[idx] <= p));
-                    pos += adv * step;
-                }
-                if (pos > nk - 2) pos = nk - 2;
-                const double* a = pp + pos * 4;
-                double t = p - xs[pos];
-                out[i] = ((a[3] * t + a[2]) * t + a[1]) * t + a[0];
+    if (!out) { free(q_owned); return NULL; }
+    /* One loop over the shared machine helper: the same arithmetic as the
+     * scalar call and the compiled opcode, so every surface agrees bit for bit
+     * (the bracket hint makes a sorted batch -- Range, a Plot grid -- O(1) per
+     * point instead of a binary search). */
+    for (size_t i = 0; i < n; i++) out[i] = if1_eval(f, q[i], der0);
+    if (ranged) {
+        for (size_t i = 0; i < n; i++)
+            if (q[i] < dmin || q[i] > dmax) {
+                mth_message("InterpolatingFunction", "dmval", "Input value %g lies outside the range of data in the interpolating function. Extrapolation will be used.", q[i]);
+                break;
             }
-        } else {
-            /* General order / derivative order. */
-            for (size_t i = 0; i < n; i++) {
-                size_t bi = bracket_interval(xs, nk, q[i]);
-                out[i] = interp_ppoly_eval(f, bi, q[i] - xs[bi], (int)d);
-            }
-        }
-
-        if (ranged) {
-            for (size_t i = 0; i < n; i++)
-                if (q[i] < dmin || q[i] > dmax) {
-                    mth_message("InterpolatingFunction", "dmval", "Input value %g lies outside the range of data in the interpolating function. Extrapolation will be used.", q[i]);
-                    break;
-                }
-        }
     }
     free(q_owned);
 
@@ -1653,7 +1901,7 @@ static bool ip_row_coord(Expr* table, size_t m, size_t i, size_t k,
                          double* v, Expr** e) {
     if (is_ndarray(table)) {
         const double* buf = (const double*)table->data.ndarray.data;
-        *v = buf[i * (m + 1) + k]; *e = NULL;
+        *v = buf[i * ptab_ncol(table) + k]; *e = NULL;
         return true;
     }
     Expr* c = entry_coord(table->data.function.args[i], m, k);
@@ -1666,11 +1914,10 @@ static bool ip_grid_build(Expr* table, size_t m, IpGrid* g) {
     memset(g, 0, sizeof(*g));
     size_t npts;
     if (is_ndarray(table)) {
-        if (table->data.ndarray.rank != 2 || table->data.ndarray.dtype != NDT_FLOAT64
-            || (size_t)table->data.ndarray.dims[1] != m + 1) return false;
+        if (table_Ksupplied(table, m) < 0) return false;
         npts = (size_t)table->data.ndarray.dims[0];
     } else {
-        if (table_Ksupplied(table) < 0) return false;
+        if (table_Ksupplied(table, m) < 0) return false;
         npts = table->data.function.arg_count;
     }
     if (npts == 0) return false;
@@ -1723,7 +1970,7 @@ static Expr* ip_axis_expr(const IpAxisPt* p) {
 static Expr* ip_row_value(Expr* table, size_t m, size_t i) {
     if (is_ndarray(table)) {
         const double* buf = (const double*)table->data.ndarray.data;
-        return expr_new_real(buf[i * (m + 1) + m]);
+        return expr_new_real(buf[i * ptab_ncol(table) + m]);
     }
     return expr_copy(entry_value(table->data.function.args[i]));
 }
@@ -1800,7 +2047,7 @@ static Expr* interp_property(Expr* ifun, const char* name) {
     if (!ip_grid_build(table, m, &g)) return NULL;
     Expr* out = NULL;
     if (want_order) {
-        out = ip_orders(ifun, &g, table_Ksupplied(table));
+        out = ip_orders(ifun, &g, table_Ksupplied(table, m));
     } else if (want_coords) {
         Expr** axes = malloc(sizeof(Expr*) * m);
         for (size_t k = 0; k < m; k++) {
@@ -1852,15 +2099,9 @@ static bool interp_apply_jump(Expr* ifun, Expr* arg, Expr** out) {
     Expr* table = ifun->data.function.args[1];
     size_t n = table->data.function.arg_count;
     *out = NULL;
-    size_t first_jump = 0;
-    for (size_t i = 1; i < n && !first_jump; i++) {
-        Expr* a = table->data.function.args[i - 1];
-        Expr* b = table->data.function.args[i];
-        if (!interp_is_list(a) || !interp_is_list(b)) return false;
-        Expr* ca = entry_coord(a, 1, 0);
-        Expr* cb = entry_coord(b, 1, 0);
-        if (ca && cb && expr_eq(ca, cb)) first_jump = i;
-    }
+    /* Whether the table has a jump is a property of the table: scan it once
+     * (it walks every node) and keep the answer in the table's cache entry. */
+    size_t first_jump = if_entry_first_jump(if_entry_get(table));
     if (!first_jump) return false;
     if (interp_is_list(arg)) {             /* a list of points: one at a time */
         size_t na = arg->data.function.arg_count;
@@ -1919,12 +2160,7 @@ static bool interp_apply_jump(Expr* ifun, Expr* arg, Expr** out) {
  * are memoised by the table's identity so the split tables -- and with them
  * every downstream cache keyed on table identity -- are reused across calls.
  * Every kernel below therefore still sees real data only. */
-static struct {
-    Expr* table;       /* owned reference; identity is the key */
-    bool  complex;
-    Expr* re;          /* owned split tables (complex only) */
-    Expr* im;
-} g_cplx_cache;
+/* (The split tables live in the table's IfEntry: re / im.) */
 
 /* Whether e (a value, or a value array) holds a complex atom. */
 static bool interp_has_complex(const Expr* e) {
@@ -1974,35 +2210,14 @@ static Expr* interp_table_part(const Expr* table, int part) {
 static bool interp_complex_apply(Expr* ifun, Expr** call_args, size_t argc, Expr** out) {
     Expr* table = ifun->data.function.args[1];
     if (is_ndarray(table) || !interp_is_list(table)) return false;   /* packed: real */
-    if (g_cplx_cache.complex && (table == g_cplx_cache.re || table == g_cplx_cache.im))
-        return false;                          /* a part being applied: real */
-    if (g_cplx_cache.table != table) {
-        bool cx = false;
-        for (size_t i = 0; i < table->data.function.arg_count && !cx; i++) {
-            Expr* en = table->data.function.args[i];
-            if (!interp_is_list(en)) break;
-            for (size_t j = 1; j < en->data.function.arg_count && !cx; j++)
-                cx = interp_has_complex(en->data.function.args[j]);
-        }
-        if (cx) {
-            for (size_t i = 0; i < table->data.function.arg_count; i++) {
-                Expr* en = table->data.function.args[i];
-                if (!interp_is_list(en) || en->data.function.arg_count < 2) return false;
-            }
-        }
-        expr_free(g_cplx_cache.table);
-        expr_free(g_cplx_cache.re);
-        expr_free(g_cplx_cache.im);
-        g_cplx_cache.table = expr_copy(table);
-        g_cplx_cache.complex = cx;
-        g_cplx_cache.re = cx ? interp_table_part(table, 0) : NULL;
-        g_cplx_cache.im = cx ? interp_table_part(table, 1) : NULL;
-    }
-    if (!g_cplx_cache.complex) return false;
+    IfEntry* ent = if_entry_get(table);
+    if (!if_entry_complex(ent)) return false;
+    /* Own references to the parts: applying them makes cache entries of their
+     * own, which may reuse this entry's slot. */
+    Expr* tabs[2] = { expr_copy(ent->re), expr_copy(ent->im) };
     /* the parts are applied through copies of the object (refcount bumps) */
     size_t oc = ifun->data.function.arg_count;
     Expr* parts[2] = { NULL, NULL };
-    Expr* tabs[2] = { g_cplx_cache.re, g_cplx_cache.im };
     for (int part = 0; part < 2; part++) {
         Expr** a = malloc(sizeof(Expr*) * oc);
         for (size_t i = 0; i < oc; i++)
@@ -2013,6 +2228,8 @@ static bool interp_complex_apply(Expr* ifun, Expr** call_args, size_t argc, Expr
         expr_free(obj);
         if (!parts[part]) break;
     }
+    expr_free(tabs[0]);
+    expr_free(tabs[1]);
     if (!parts[0] || !parts[1]) {
         if (parts[0]) expr_free(parts[0]);
         if (parts[1]) expr_free(parts[1]);
@@ -2024,6 +2241,187 @@ static bool interp_complex_apply(Expr* ifun, Expr** call_args, size_t argc, Expr
     Expr* pa[2] = { parts[0], expr_new_function(expr_new_symbol(SYM_Times), ia, 2) };
     *out = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), pa, 2));
     return true;
+}
+
+/* The object's slots 3-6 for a 1-D object: derivative order, interpolation
+ * order (-1 = default), method and periodicity.  False on a malformed slot. */
+static bool if1_object_config(const Expr* ifun, int* der, int* order, int* method,
+                              bool* per) {
+    size_t oc = ifun->data.function.arg_count;
+    *der = 0; *order = -1; *method = METHOD_DEFAULT; *per = false;
+    if (oc >= 3) {
+        Expr* ds = ifun->data.function.args[2];
+        if (!interp_is_list(ds) || ds->data.function.arg_count != 1
+            || !node_to_order(ds->data.function.args[0], der)) return false;
+    }
+    if (oc >= 4) {
+        Expr* os = ifun->data.function.args[3];
+        if (!interp_is_list(os) || os->data.function.arg_count != 1
+            || !node_to_order(os->data.function.args[0], order)) return false;
+    }
+    if (oc >= 5) {
+        Expr* me = ifun->data.function.args[4];
+        if (me->type == EXPR_STRING && me->data.string) {
+            if (strcmp(me->data.string, "Spline") == 0) *method = METHOD_SPLINE;
+            else if (strcmp(me->data.string, "Hermite") == 0) *method = METHOD_HERMITE;
+        }
+    }
+    if (oc == 6) {
+        Expr* pe = ifun->data.function.args[5];
+        if (!interp_is_list(pe) || pe->data.function.arg_count != 1) return false;
+        Expr* b = pe->data.function.args[0];
+        *per = (b->type == EXPR_SYMBOL && b->data.symbol.name == SYM_True);
+    }
+    return true;
+}
+
+/* The prepared 1-D grid of a machine-precision object, or NULL when the object
+ * is not in the fast form.  Sets *der to the object's derivative order. */
+static IFun* if1_object_grid(Expr* ifun, int* der) {
+    size_t oc = ifun->data.function.arg_count;
+    if (oc < 2 || oc > 6) return NULL;
+    Expr* domain = ifun->data.function.args[0];
+    Expr* table = ifun->data.function.args[1];
+    if (parse_domain_dim(domain) != 1 || fem_is_mesh_function(table)) return NULL;
+    int order, method; bool per;
+    if (!if1_object_config(ifun, der, &order, &method, &per)) return NULL;
+    IfEntry* ent = if_entry_get(table);
+#ifdef USE_MPFR
+    if (ent->is_mpfr) return NULL;
+    CommonInexactInfo di = common_scan_inexact(domain);   /* two numbers */
+    if (di.has_inexact && di.min_bits > 53) return NULL;
+#endif
+    if (if_entry_complex(ent) || if_entry_first_jump(ent)) return NULL;
+    int K = entry_K(ent, 1);
+    if (K < 0) return NULL;
+    IFun* f = if_entry_grid(ent, domain, 1, per ? &per : NULL);
+    if (!f || !if1_prepare(f, K, method, order)) return NULL;
+    return f;
+}
+
+/* ifun[x] at a machine point through the fast form, or NULL to take the
+ * general path.  Emits dmval exactly as interp_eval_double does. */
+static Expr* interp_apply_fast1(Expr* ifun, const Expr* arg) {
+    int der;
+    IFun* f = if1_object_grid(ifun, &der);
+    if (!f) return NULL;
+    double x = arg->type == EXPR_REAL ? arg->data.real : (double)arg->data.integer;
+    if (!(f->periodic && f->periodic[0]) && f->has_range[0]
+        && (x < f->dmin[0] || x > f->dmax[0]))
+        mth_message("InterpolatingFunction", "dmval", "Input value %g lies outside the range of data in the interpolating function. Extrapolation will be used.", x);
+    return expr_new_real(if1_eval(f, x, der));
+}
+
+/* --- native handles (the Compile[] lowering) ------------------------------
+ *
+ * A compiled program cannot consult the per-table cache on every call -- the
+ * cache may evict the entry between two calls, and a program outlives any one
+ * evaluation -- so it holds an InterpNative: a reference to the object and its
+ * OWN parsed grid in the fast form, built by exactly the code that builds the
+ * cache's (build_grid + if1_prepare), so it evaluates bit-identically through
+ * the same if1_eval.  Its bracket hint is private to the handle; a racing hint
+ * in a parallel strip loop is harmless, because if1_bracket only takes a hint
+ * that verifies. */
+struct InterpNative {
+    Expr*  ifun;          /* owned reference: keeps the table alive */
+    IFun   f;             /* private grid, prepared */
+    int    der;           /* total derivative order */
+};
+
+InterpNative* interp_native_new(const Expr* ifun, int der_extra) {
+    if (!ifun || ifun->type != EXPR_FUNCTION || der_extra < 0
+        || ifun->data.function.head->type != EXPR_SYMBOL
+        || ifun->data.function.head->data.symbol.name != SYM_InterpolatingFunction)
+        return NULL;
+    /* Decide with the cache (it knows complex / jump / MPFR / fast form), then
+     * build a private copy of the grid. */
+    int der;
+    if (!if1_object_grid((Expr*)ifun, &der)) return NULL;
+    int order, method; bool per;
+    if (!if1_object_config(ifun, &der, &order, &method, &per)) return NULL;
+    int K = table_Ksupplied(ifun->data.function.args[1], 1);
+    InterpNative* h = calloc(1, sizeof *h);
+    if (!h) return NULL;
+    h->ifun = expr_copy((Expr*)ifun);
+    h->der = der + der_extra;
+    bool pv = per;
+    if (!build_grid(h->ifun->data.function.args[0], h->ifun->data.function.args[1], 1,
+                    per ? &pv : NULL, &h->f)
+        || !if1_prepare(&h->f, K, method, order)) {
+        interp_native_free(h);
+        return NULL;
+    }
+    return h;
+}
+
+bool interp_native_supported(const Expr* ifun, bool exact_int_arg) {
+    if (!ifun || ifun->type != EXPR_FUNCTION
+        || ifun->data.function.head->type != EXPR_SYMBOL
+        || ifun->data.function.head->data.symbol.name != SYM_InterpolatingFunction)
+        return false;
+    /* An exact Integer at a boxed table may hit a node and answer the stored
+     * value exactly; a compiled call would answer a Real.  Packed data is
+     * machine data, where the interpreter answers a Real either way. */
+    if (exact_int_arg && (ifun->data.function.arg_count < 2
+                          || !is_ndarray(ifun->data.function.args[1])))
+        return false;
+    int der;
+    return if1_object_grid((Expr*)ifun, &der) != NULL;
+}
+
+void interp_native_free(InterpNative* h) {
+    if (!h) return;
+    ifun_free(&h->f);
+    expr_free(h->ifun);
+    free(h);
+}
+
+/* Out-of-domain note, exactly as the scalar path words it. */
+static void interp_native_dmval(const IFun* f, double x) {
+    if (!(f->periodic && f->periodic[0]) && f->has_range[0]
+        && (x < f->dmin[0] || x > f->dmax[0]))
+        mth_message("InterpolatingFunction", "dmval", "Input value %g lies outside the range of data in the interpolating function. Extrapolation will be used.", x);
+}
+
+double interp_native_eval(InterpNative* h, double x) {
+    interp_native_dmval(&h->f, x);
+    return if1_eval(&h->f, x, h->der);
+}
+
+void interp_native_eval_n(InterpNative* h, const double* x, double* out, size_t n) {
+    for (size_t i = 0; i < n; i++) out[i] = if1_eval(&h->f, x[i], h->der);
+    for (size_t i = 0; i < n; i++)
+        if (!(h->f.periodic && h->f.periodic[0]) && h->f.has_range[0]
+            && (x[i] < h->f.dmin[0] || x[i] > h->f.dmax[0])) {
+            interp_native_dmval(&h->f, x[i]);
+            break;
+        }
+}
+
+Expr* interp_map_1d(const Expr* ifun, const Expr* list) {
+    if (!ifun || ifun->type != EXPR_FUNCTION
+        || ifun->data.function.head->type != EXPR_SYMBOL
+        || ifun->data.function.head->data.symbol.name != SYM_InterpolatingFunction)
+        return NULL;
+    if (!list || list->type != EXPR_NDARRAY || list->data.ndarray.rank != 1
+        || list->data.ndarray.dtype != NDT_FLOAT64) return NULL;
+    int der;
+    IFun* f = if1_object_grid((Expr*)ifun, &der);
+    if (!f) return NULL;
+    size_t n = (size_t)list->data.ndarray.dims[0];
+    const double* q = (const double*)list->data.ndarray.data;
+    double* out = malloc(sizeof(double) * (n ? n : 1));
+    if (!out) return NULL;
+    bool ranged = !(f->periodic && f->periodic[0]) && f->has_range[0];
+    for (size_t i = 0; i < n; i++) {
+        /* one note per out-of-domain element, as one call per element gives
+         * (the message funnel stops repeating them after three) */
+        if (ranged && (q[i] < f->dmin[0] || q[i] > f->dmax[0]))
+            mth_message("InterpolatingFunction", "dmval", "Input value %g lies outside the range of data in the interpolating function. Extrapolation will be used.", q[i]);
+        out[i] = if1_eval(f, q[i], der);
+    }
+    int64_t dims[1] = { (int64_t)n };
+    return expr_new_ndarray_like(list, 1, dims, out, NDT_FLOAT64);   /* moves out */
 }
 
 Expr* interp_apply(Expr* ifun, Expr** call_args, size_t argc) {
@@ -2051,6 +2449,20 @@ Expr* interp_apply(Expr* ifun, Expr** call_args, size_t argc) {
     if (m == 1 && !is_ndarray(table) && interp_is_list(table)) {
         Expr* jr;
         if (interp_apply_jump(ifun, call_args[0], &jr)) return jr;
+    }
+
+    /* The machine fast path: a 1-D scalar-valued object at a machine point.
+     * Everything about the table is in its cache entry, so this is a lookup,
+     * a bracket and a Horner loop (if1_eval) -- no walk over the table and no
+     * scratch allocation.  Anything it does not cover (MPFR data or domain,
+     * array values, a periodic default-method table, an exact argument on boxed
+     * data, which may hit a node exactly) falls through to the general path. */
+    if (m == 1) {
+        Expr* a0 = call_args[0];
+        if (a0->type == EXPR_REAL || (a0->type == EXPR_INTEGER && is_ndarray(table))) {
+            Expr* r = interp_apply_fast1(ifun, a0);
+            if (r) return r;
+        }
     }
 
     int* ders = calloc(m, sizeof(int));
@@ -2094,8 +2506,14 @@ Expr* interp_apply(Expr* ifun, Expr** call_args, size_t argc) {
         }
     }
 
-    obj_cache_load(table);
-    int Ksupplied = g_obj_cache.Ksupplied;
+    /* The table's facts, copied out of its cache entry (a nested evaluation
+     * may reuse the slot). */
+    IfEntry* ent = if_entry_get(table);
+    int Ksupplied = entry_K(ent, m);
+#ifdef USE_MPFR
+    bool obj_is_mpfr = ent->is_mpfr;
+    CommonInexactInfo obj_inexact = ent->inexact;
+#endif
     if (Ksupplied < 0) { free(ders); free(orders); free(periodic); return NULL; }
 
     /* An exact numeric coordinate that is not a rational -- Pi, Sqrt[2],
@@ -2114,9 +2532,9 @@ Expr* interp_apply(Expr* ifun, Expr** call_args, size_t argc) {
         if (need) {
             NumericSpec spec = numeric_machine_spec();
 #ifdef USE_MPFR
-            if (g_obj_cache.is_mpfr) {
+            if (obj_is_mpfr) {
                 spec.mode = NUMERIC_MODE_MPFR;
-                spec.bits = g_obj_cache.inexact.min_bits;
+                spec.bits = obj_inexact.min_bits;
             }
 #endif
             free(ders); free(orders); free(periodic);
@@ -2186,7 +2604,7 @@ Expr* interp_apply(Expr* ifun, Expr** call_args, size_t argc) {
         bool data_mpfr = false;
 #ifdef USE_MPFR
         CommonInexactInfo dom = common_scan_inexact(domain);
-        data_mpfr = g_obj_cache.is_mpfr || (dom.has_inexact && dom.min_bits > 53);
+        data_mpfr = obj_is_mpfr || (dom.has_inexact && dom.min_bits > 53);
 #endif
         if (!data_mpfr && m == 1 && argc == 1 &&
             interp_arg_is_real_array(call_args[0], &nvec)) {
@@ -2206,7 +2624,7 @@ Expr* interp_apply(Expr* ifun, Expr** call_args, size_t argc) {
          * every node, and neither depends on the point being evaluated. The
          * domain is m intervals and the arguments are scalars, so those stay
          * inline. */
-        CommonInexactInfo di = g_obj_cache.inexact;
+        CommonInexactInfo di = obj_inexact;
         CommonInexactInfo ai = common_scan_inexact(domain);
         long mn = 0;
         bool any = false;
@@ -2216,7 +2634,7 @@ Expr* interp_apply(Expr* ifun, Expr** call_args, size_t argc) {
             CommonInexactInfo ci = common_scan_inexact(call_args[k]);
             if (ci.has_inexact) { if (!any || ci.min_bits < mn) mn = ci.min_bits; any = true; }
         }
-        if (g_obj_cache.is_mpfr || (ai.has_inexact && ai.min_bits > 53)) want_mpfr = true;
+        if (obj_is_mpfr || (ai.has_inexact && ai.min_bits > 53)) want_mpfr = true;
         for (size_t k = 0; k < m; k++) if (numeric_expr_is_mpfr(call_args[k])) want_mpfr = true;
         if (want_mpfr) bits = (mn > 53) ? mn : 53;
     }
@@ -2227,7 +2645,7 @@ Expr* interp_apply(Expr* ifun, Expr** call_args, size_t argc) {
      * the end is what a machine query of exact-enough data should give. */
     bool machine_arg = false;
     if (want_mpfr && bits <= 53) {
-        CommonInexactInfo di = g_obj_cache.inexact;
+        CommonInexactInfo di = obj_inexact;
         if (di.has_inexact && di.min_bits > 53) { bits = di.min_bits; machine_arg = true; }
         /* Conversely, an arbitrary-precision argument on MACHINE data: the
          * value can carry no more than machine precision, so it is the
@@ -2370,22 +2788,32 @@ static bool interp_resolve_periodic(Expr* periodic_spec, size_t m,
  * materialised into a nested List of flat {c...,v} triples the boxed readers
  * cannot parse.  The object still prints as InterpolatingFunction[domain, <>];
  * only FullForm reveals the table, now as NDArray[...] rather than List[...]. */
-static Expr* interp_packed_table(double* buf, size_t npts, size_t m) {
-    int64_t dims[2] = { (int64_t)npts, (int64_t)(m + 1) };
+static Expr* interp_packed_table_cols(double* buf, size_t npts, size_t ncol) {
+    int64_t dims[2] = { (int64_t)npts, (int64_t)ncol };
     return expr_new_ndarray_raw(2, dims, buf, NDT_FLOAT64);   /* moves buf */
 }
 
+static Expr* interp_packed_table(double* buf, size_t npts, size_t m) {
+    return interp_packed_table_cols(buf, npts, m + 1);         /* moves buf */
+}
+
 /* Try to build a packed n x (m+1) table + domain from value-only data
- * (Ksupplied == 0).  Succeeds only when every entry is SCALAR-valued, every
+ * (K == 0), or a packed n x (K+2) one -- rows [x, y, y', ..., y^(K)] -- from
+ * 1-D data with K supplied derivatives per node, the form every NDSolve
+ * solution takes.  The latter also needs strictly increasing abscissae (a
+ * repeated one is a jump, which interp_apply_jump reads from boxed entries).
+ * Succeeds only when every entry is SCALAR-valued, every
  * coordinate and value coerces to double, AND the data is machine-inexact (at
  * least one Real leaf) -- fully-exact data stays boxed to preserve exact node
  * values and exact arithmetic.  Returns the packed table and sets *domain_out on
  * success, or NULL (leaving *domain_out untouched) so the caller falls back to
  * the boxed path.  Does not consume `data`. */
 static Expr* interp_try_pack_data(const Expr* seq, size_t npts, size_t m,
-                                  bool synth_x, Expr** domain_out) {
+                                  bool synth_x, int K, Expr** domain_out) {
     if (m == 0 || m > 64 || npts < 2) return NULL;
-    double* buf   = malloc(sizeof(double) * npts * (m + 1));
+    if (K < 0 || (K > 0 && (m != 1 || synth_x || K > INTERP_MAX_SUPPLIED))) return NULL;
+    size_t ncol = m + 1 + (size_t)K;
+    double* buf   = malloc(sizeof(double) * npts * ncol);
     double* dmin  = malloc(sizeof(double) * m);
     double* dmax  = malloc(sizeof(double) * m);
     Expr**  dminE = malloc(sizeof(Expr*) * m);   /* coord Expr at the min (type-preserving) */
@@ -2402,7 +2830,7 @@ static Expr* interp_try_pack_data(const Expr* seq, size_t npts, size_t m,
         Expr* ve = ll_seq_view(seq, (int64_t)i, &vo);
         cur_e = vo ? ve : expr_copy(ve);
         Expr* e = cur_e;
-        double* row = buf + i * (m + 1);
+        double* row = buf + i * ncol;
         Expr* coordE[64];
         if (synth_x) {
             if (!is_scalar_real(e) || !node_to_double(e, &row[1])) { ok = false; break; }
@@ -2410,9 +2838,20 @@ static Expr* interp_try_pack_data(const Expr* seq, size_t npts, size_t m,
             coordE[0] = NULL;                         /* synthesized -> Integer domain */
             if (e->type == EXPR_REAL) has_inexact = true;
         } else {
-            if (!interp_is_list(e) || e->data.function.arg_count != 2) { ok = false; break; }
+            if (!interp_is_list(e) || e->data.function.arg_count != 2 + (size_t)K) { ok = false; break; }
             Expr* val = entry_value(e);
             if (!is_scalar_real(val)) { ok = false; break; }   /* array-valued -> boxed */
+            /* supplied derivatives y', ..., y^(K): scalars, after the value */
+            for (int j = 1; j <= K && ok; j++) {
+                Expr* dj = e->data.function.args[1 + j];
+                if (!node_to_double(dj, &row[m + (size_t)j])) ok = false;
+                else if (dj->type == EXPR_REAL) has_inexact = true;
+            }
+            if (!ok) break;
+            /* a jump (a repeated abscissa) or unsorted nodes stay boxed:
+             * interp_apply_jump reads the boxed entries */
+            if (K > 0 && i > 0 && !(entry_coord(e, m, 0) && node_to_double(entry_coord(e, m, 0), &row[0])
+                                    && row[0] > buf[(i - 1) * ncol])) { ok = false; break; }
             for (size_t k = 0; k < m; k++) {
                 Expr* ck = entry_coord(e, m, k);
                 if (!ck || !node_to_double(ck, &row[k])) { ok = false; break; }
@@ -2443,7 +2882,7 @@ static Expr* interp_try_pack_data(const Expr* seq, size_t npts, size_t m,
     }
     *domain_out = make_list(dom_items, m);
     free(dom_items); free(dmin); free(dmax); free(dminE); free(dmaxE);
-    return interp_packed_table(buf, npts, m);   /* moves buf */
+    return interp_packed_table_cols(buf, npts, ncol);   /* moves buf */
 }
 
 Expr* interp_from_packed(double* buf, size_t npts, size_t m) {
@@ -2494,7 +2933,7 @@ static void interp_check_periodic_ends(Expr* table, size_t m, const bool* period
         vhi = expr_new_real(b[2 * ihi + 1]);
         owned = true;
     } else {
-        if (!interp_is_list(table) || table_Ksupplied(table) != 0) return;
+        if (!interp_is_list(table) || table_Ksupplied(table, m) != 0) return;
         double xl = 0, xh = 0;
         Expr* lo = NULL; Expr* hi = NULL;
         for (size_t i = 0; i < table->data.function.arg_count; i++) {
@@ -2662,15 +3101,21 @@ static Expr* interp_impl_pts(Expr* res, const Expr* seq) {
     if (!interp_resolve_periodic(periodic_spec, m, &periodic, &any_periodic))
         return NULL;   /* malformed periodic spec */
 
-    /* Fast path: machine-real, scalar-valued, value-only data becomes a packed
-     * n x (m+1) float64 table, skipping the ~3n boxed {coord,value} Expr nodes
-     * the loop below would allocate (the build's dominant cost).  Excludes the
-     * "Hermite" method, whose evaluator estimates derivatives from the boxed
-     * entries (build_T reads entryAt, NULL for a packed grid).  On decline it
-     * leaves `periodic` untouched for the boxed path, which frees it. */
-    if (Ksupplied == 0 && method != METHOD_HERMITE) {
+    /* Fast path: machine-real, scalar-valued data becomes a packed float64
+     * table, skipping the ~3n boxed {coord,value} Expr nodes the loop below
+     * would allocate (the build's dominant cost): n x (m+1) for value-only
+     * data, n x (K+2) for 1-D data with K supplied derivatives (an NDSolve
+     * solution: 5 doubles a node instead of ~7 Expr nodes, a 14x smaller
+     * object that ReplaceAll and the evaluator never walk into).  Excludes
+     * the "Hermite" method on value-only m-D data, whose evaluator estimates
+     * derivatives from the boxed entries (build_T reads entryAt, NULL for a
+     * packed grid), and periodic supplied-derivative data, which takes the
+     * same tensor path.  On decline it leaves `periodic` untouched for the
+     * boxed path, which frees it. */
+    if ((Ksupplied == 0 && method != METHOD_HERMITE)
+        || (Ksupplied >= 1 && m == 1 && !any_periodic)) {
         Expr* pdomain = NULL;
-        Expr* ptable = interp_try_pack_data(seq, npts, m, synth_x, &pdomain);
+        Expr* ptable = interp_try_pack_data(seq, npts, m, synth_x, Ksupplied, &pdomain);
         if (ptable)
             return interp_finish_object(pdomain, ptable, m, explicit_order, method,
                                         periodic, any_periodic, eval_point);

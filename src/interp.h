@@ -66,4 +66,40 @@ Expr* interp_make_derivative(Expr* deriv_head, Expr* ifun);
  */
 Expr* interp_from_packed(double* buf, size_t npts, size_t m);
 
+/*
+ * InterpNative --- a 1-D, scalar-valued, machine-precision InterpolatingFunction
+ *   prepared for evaluation from C with no Expr per point: the handle a
+ *   compiled program (Compile[], auto-compiled Table / NIntegrate / FindRoot /
+ *   Plot bodies) holds for an applied object.  It evaluates through the same
+ *   helper as ifun[x] at the REPL and the vectorised ifun[array], so all three
+ *   agree bit for bit.
+ *
+ * interp_native_new: NULL unless `ifun` (borrowed) is an InterpolatingFunction
+ *   in that form (1-D; scalar real values; machine data; not periodic with the
+ *   default method; no jump); `der_extra` adds to the object's own derivative
+ *   order (Derivative[n][ifun]).  The handle owns a reference to the object.
+ * interp_native_eval: the value at x, emitting InterpolatingFunction::dmval
+ *   outside the domain exactly as the interpreter does.
+ * interp_native_eval_n: n points at once (one dmval at most, as ifun[array]).
+ */
+/*
+ * interp_map_1d --- Map[ifun, list] for a packed (or NDArray) rank-1 float64
+ *   list and an object in the fast form: one pass of the machine helper over
+ *   the buffer instead of one evaluator round trip per element, the same
+ *   values bit for bit, one dmval per out-of-domain element as the per-element
+ *   calls give.  The result is presented like `list`.  NULL: not this case.
+ */
+Expr* interp_map_1d(const Expr* ifun, const Expr* list);
+
+typedef struct InterpNative InterpNative;
+InterpNative* interp_native_new(const Expr* ifun, int der_extra);
+/* Whether interp_native_new would succeed -- through the evaluation cache, so
+ * cheap to ask repeatedly.  `exact_int_arg`: the call's argument is an exact
+ * Integer (accepted only on machine data, where the interpreter's answer is a
+ * Real too). */
+bool interp_native_supported(const Expr* ifun, bool exact_int_arg);
+double interp_native_eval(InterpNative* h, double x);
+void   interp_native_eval_n(InterpNative* h, const double* x, double* out, size_t n);
+void   interp_native_free(InterpNative* h);
+
 #endif /* INTERP_H */

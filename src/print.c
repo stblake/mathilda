@@ -2502,23 +2502,32 @@ static void print_standard_impl(Expr* e, int parent_prec) {
                  e->data.function.args[1]->data.ndarray.rank == 2 &&
                  e->data.function.args[1]->data.ndarray.dims[1] >= 2) {
             /* InputForm of a machine-data object: its private packed table
-             * (rows {c1, ..., cm, v}) is written as the boxed table the
-             * constructor reads, {{c, v}, ...} or {{{c1, ..., cm}, v}, ...},
-             * since a held NDArray[...] call would not re-read as a buffer. */
+             * (rows {c1, ..., cm, v}, or in 1-D with K supplied derivatives
+             * {x, y, y', ..., y^(K)}) is written as the boxed table the
+             * constructor reads, {{c, v}, ...}, {{{c1, ..., cm}, v}, ...} or
+             * {{{x}, y, y', ...}, ...}, since a held NDArray[...] call would
+             * not re-read as a buffer. */
             Expr* rows = ndarray_to_nested_list(e->data.function.args[1]);
             int64_t cols = e->data.function.args[1]->data.ndarray.dims[1];
+            Expr* dom = e->data.function.args[0];
+            size_t m = (size_t)cols - 1;                 /* value-only rows */
+            if (dom->type == EXPR_FUNCTION && dom->data.function.arg_count == 1
+                && cols > 2) m = 1;                      /* 1-D supplied-derivative rows */
             if (rows && cols > 2) {
                 for (size_t i = 0; i < rows->data.function.arg_count; i++) {
                     Expr* row = rows->data.function.args[i];
-                    size_t m = (size_t)cols - 1;
                     Expr** cs = malloc(sizeof(Expr*) * m);
                     for (size_t k = 0; k < m; k++) cs[k] = expr_copy(row->data.function.args[k]);
                     Expr* coords = expr_new_function(expr_new_symbol(SYM_List), cs, m);
                     free(cs);
-                    Expr* pair = expr_new_function(expr_new_symbol(SYM_List),
-                        (Expr*[]){ coords, expr_copy(row->data.function.args[m]) }, 2);
+                    size_t nrest = (size_t)cols - m;
+                    Expr** items = malloc(sizeof(Expr*) * (nrest + 1));
+                    items[0] = coords;
+                    for (size_t k = 0; k < nrest; k++) items[k + 1] = expr_copy(row->data.function.args[m + k]);
+                    Expr* entry = expr_new_function(expr_new_symbol(SYM_List), items, nrest + 1);
+                    free(items);
                     expr_free(row);
-                    rows->data.function.args[i] = pair;
+                    rows->data.function.args[i] = entry;
                 }
             }
             printf("InterpolatingFunction[");
