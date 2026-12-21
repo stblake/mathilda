@@ -27,6 +27,11 @@ Expr* builtin_hypergeometric_pfq(Expr* res);
 Expr* builtin_hypergeometric_0f1(Expr* res);
 Expr* builtin_hypergeometric_1f1(Expr* res);
 Expr* builtin_hypergeometric_2f1(Expr* res);
+/* The regularized functions pFq / prod Gamma(b) (entire in the b's). */
+Expr* builtin_hypergeometric_pfq_regularized(Expr* res);
+Expr* builtin_hypergeometric_0f1_regularized(Expr* res);
+Expr* builtin_hypergeometric_1f1_regularized(Expr* res);
+Expr* builtin_hypergeometric_2f1_regularized(Expr* res);
 
 /* Hypergeometric0F1[b, z] / 1F1[a, b, z] / 2F1[a, b, c, z] as the equivalent
  * (unevaluated) HypergeometricPFQ call; NULL when e is not one of them. */

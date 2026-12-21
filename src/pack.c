@@ -997,7 +997,7 @@ static void pack_mark_aware_heads(void) {
         "Subfactorial", "StirlingS1", "StirlingS2",
         /* src/special_functions/sf_extra.c: double kernels, real and complex. */
         "Haversine", "InverseHaversine", "Gudermannian", "InverseGudermannian",
-        "DawsonF", "GammaRegularized", "Hypergeometric2F1Regularized",
+        "DawsonF", "GammaRegularized",
         "EllipticNomeQ", "InverseEllipticNomeQ", "KleinInvariantJ", "DedekindEta",
         /* GeometricMean / HarmonicMean rewrite a float64 vector into Log / Power /
          * Mean, which stay on the buffer (src/stats/means_extra.c). */
@@ -1055,6 +1055,11 @@ static void pack_mark_aware_heads(void) {
          * in its own right by the List path. */
         "HypergeometricPFQ", "Hypergeometric0F1",
         "Hypergeometric1F1", "Hypergeometric2F1",
+        /* ... and their regularized twins, the same way round: the named heads
+         * rewrite to HypergeometricPFQRegularized, whose builtin maps the
+         * shared machine surface (sf_hyp_pfq_point) over the buffer. */
+        "HypergeometricPFQRegularized", "Hypergeometric0F1Regularized",
+        "Hypergeometric1F1Regularized", "Hypergeometric2F1Regularized",
         /* HypergeometricU[a, b, z] holds the buffer z; its builtin threads
          * sf_machine_hyperu over the buffer. Not int64_ok: the series runs in
          * double. */

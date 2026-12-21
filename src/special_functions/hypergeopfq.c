@@ -55,6 +55,7 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <limits.h>
+#include <float.h>
 #include <string.h>
 
 /* Hard caps on the number of series terms summed before giving up. */
@@ -534,6 +535,94 @@ static Expr* try_classical_sum(Expr* a, Expr* b, Expr* z) {
 /*  Termination to a polynomial                                        */
 /* ------------------------------------------------------------------ */
 
+/* An exact rational as an mpq (Integer, BigInt, Rational of those). */
+static bool hg_to_mpq(const Expr* e, mpq_t out) {
+    if (expr_is_integer_like(e)) {
+        expr_to_mpz(e, mpq_numref(out));
+        mpz_set_ui(mpq_denref(out), 1);
+        return true;
+    }
+    if (e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL &&
+        e->data.function.head->data.symbol.name == SYM_Rational &&
+        e->data.function.arg_count == 2 &&
+        expr_is_integer_like(e->data.function.args[0]) &&
+        expr_is_integer_like(e->data.function.args[1])) {
+        expr_to_mpz(e->data.function.args[0], mpq_numref(out));
+        expr_to_mpz(e->data.function.args[1], mpq_denref(out));
+        if (mpz_sgn(mpq_denref(out)) == 0) return false;
+        mpq_canonicalize(out);
+        return true;
+    }
+    return false;
+}
+
+static Expr* hg_mpq_to_expr(const mpq_t q) {
+    return make_rational_mpz(mpq_numref(q), mpq_denref(q));
+}
+
+/* The terminating series of an all-exact numeric call -- rational parameters,
+ * z a rational or a Gaussian rational -- summed directly in GMP arithmetic:
+ * t_0 = 1, t_(k+1) = t_k z prod (a_i + k) / (prod (b_j + k) (k + 1)). The same
+ * exact value the symbolic expansion below evaluates to, without building and
+ * evaluating an n-term expression tree of Pochhammer products: N[2F1(-700,
+ * 3/2; 5/2; 2 + I), 30] spent 1.5 s there (16 s at degree 993 with a complex
+ * z). NULL when a parameter is not an exact rational. */
+static Expr* hg_terminate_exact(const Expr* a, const Expr* b, const Expr* z, long n) {
+    size_t p = a->data.function.arg_count, q = b->data.function.arg_count;
+    Expr *zre_e = NULL, *zim_e = NULL;
+    bool zc = is_complex((Expr*)z, &zre_e, &zim_e);
+    mpq_t zr, zi, sr, si, tr, ti, u, v, f;
+    mpq_init(zr); mpq_init(zi); mpq_init(sr); mpq_init(si); mpq_init(tr); mpq_init(ti);
+    mpq_init(u); mpq_init(v); mpq_init(f);
+    mpq_t* A = malloc(sizeof(mpq_t) * (p ? p : 1));
+    mpq_t* B = malloc(sizeof(mpq_t) * (q ? q : 1));
+    for (size_t i = 0; i < p; i++) mpq_init(A[i]);
+    for (size_t j = 0; j < q; j++) mpq_init(B[j]);
+    Expr* out = NULL;
+    bool ok = zc ? (hg_to_mpq(zre_e, zr) && hg_to_mpq(zim_e, zi)) : hg_to_mpq(z, zr);
+    for (size_t i = 0; i < p && ok; i++) ok = hg_to_mpq(a->data.function.args[i], A[i]);
+    for (size_t j = 0; j < q && ok; j++) ok = hg_to_mpq(b->data.function.args[j], B[j]);
+    if (ok) {
+        mpq_set_ui(sr, 1, 1); mpq_set_ui(tr, 1, 1);      /* s = t = 1, imaginary 0 */
+        for (long k = 0; k < n; k++) {
+            /* f = prod (a_i + k) / (prod (b_j + k) (k + 1)) */
+            mpq_set_ui(f, 1, 1);
+            mpq_set_si(v, k, 1);
+            for (size_t i = 0; i < p; i++) { mpq_add(u, A[i], v); mpq_mul(f, f, u); }
+            mpq_set_si(u, k + 1, 1);
+            mpq_div(f, f, u);
+            for (size_t j = 0; j < q; j++) {
+                mpq_add(u, B[j], v);
+                if (mpq_sgn(u) == 0) { ok = false; break; }
+                mpq_div(f, f, u);
+            }
+            if (!ok) break;
+            if (mpq_sgn(f) == 0) break;                  /* an earlier upper -m */
+            /* t *= f z */
+            mpq_mul(tr, tr, f); mpq_mul(ti, ti, f);
+            if (zc) {
+                mpq_mul(u, tr, zr); mpq_mul(v, ti, zi); mpq_sub(u, u, v);   /* re */
+                mpq_mul(v, tr, zi); mpq_mul(f, ti, zr); mpq_add(ti, v, f);  /* im */
+                mpq_set(tr, u);
+            } else {
+                mpq_mul(tr, tr, zr); mpq_mul(ti, ti, zr);
+            }
+            mpq_add(sr, sr, tr); mpq_add(si, si, ti);
+        }
+        if (ok) {
+            out = hg_mpq_to_expr(sr);
+            if (mpq_sgn(si) != 0) out = make_complex(out, hg_mpq_to_expr(si));
+            else if (zc) out = hg_eval(out);
+        }
+    }
+    for (size_t i = 0; i < p; i++) mpq_clear(A[i]);
+    for (size_t j = 0; j < q; j++) mpq_clear(B[j]);
+    free(A); free(B);
+    mpq_clear(zr); mpq_clear(zi); mpq_clear(sr); mpq_clear(si); mpq_clear(tr); mpq_clear(ti);
+    mpq_clear(u); mpq_clear(v); mpq_clear(f);
+    return out;
+}
+
 /* If any upper parameter is a non-positive integer -n, the series truncates
  * at k = n (the smallest such n).  Returns the explicit Sum_{k=0}^{n} c_k z^k
  * evaluated, or NULL when termination does not apply or a lower non-positive
@@ -572,6 +661,9 @@ static Expr* try_terminate(Expr* a, Expr* b, Expr* z) {
         long m;
         if (is_nonpos_int(b->data.function.args[j], &m) && m < n) return NULL;
     }
+
+    /* Exact numbers throughout: the direct GMP sum. */
+    { Expr* r = hg_terminate_exact(a, b, z, n); if (r) return r; }
 
     Expr** terms = malloc(sizeof(Expr*) * (size_t)(n + 1));
     for (long k = 0; k <= n; k++) {
@@ -937,6 +1029,7 @@ static Expr* try_reduce(Expr* a, Expr* b, Expr* z) {
  * not a concrete number. */
 static bool approx_machine(const Expr* e, double complex* out, bool* inexact) {
     if (e->type == EXPR_INTEGER) { *out = (double)e->data.integer; return true; }
+    if (e->type == EXPR_BIGINT)  { *out = mpz_get_d(e->data.bigint); return true; }
     if (e->type == EXPR_REAL)    { *out = e->data.real; if (inexact) *inexact = true; return true; }
 #ifdef USE_MPFR
     if (e->type == EXPR_MPFR)    { *out = mpfr_get_d(e->data.mpfr, MPFR_RNDN);
@@ -1130,6 +1223,7 @@ static Expr* machine_sum(double complex zc,
     double complex term = 1.0, sum = 1.0;
     double maxmag = 1.0;
     int settled = 0;
+    bool converged = false;
     *lost_bits = 0.0;
     for (long k = 0; k < HGPFQ_MACHINE_MAX_TERMS; k++) {
         double complex fac = zc / (double)(k + 1);
@@ -1143,13 +1237,16 @@ static Expr* machine_sum(double complex zc,
         double tm = cabs(term);
         if (tm > maxmag) maxmag = tm;
         sum += term;
-        if (cabs(term) <= cabs(sum) * 1e-16) {
-            if (++settled >= 2) break;
+        if (cabs(term) <= cabs(sum) * 1e-16 || term == 0.0) {
+            if (++settled >= 2 || term == 0.0) { converged = true; break; }
         } else {
             settled = 0;
         }
         if (!isfinite(creal(sum)) || !isfinite(cimag(sum))) return NULL;
     }
+    /* A sum cut off at the term cap is not the value (2F1 at 1 - 2^-23 needs
+     * ~10^8 terms): no answer, rather than the partial sum. */
+    if (!converged) return NULL;
     /* How much of the double's precision this summation has already destroyed.
      * The series is alternating for negative real z, so its terms grow far past
      * the value they sum to (|term|_max ~ e^|z| for the confluent cases); every
@@ -1428,9 +1525,64 @@ static Expr* hgpfq_demote_to_machine(Expr* e) {
 /*  Numeric dispatch                                                   */
 /* ------------------------------------------------------------------ */
 
-static Expr* try_numeric(Expr* a, Expr* b, Expr* z) {
+#ifdef USE_FLINT
+#define HG_HAVE_CERTIFIED 1
+#else
+#define HG_HAVE_CERTIFIED 0
+#endif
+
+/* True when every leaf of the call is a number (Integer, BigInt, Rational,
+ * Real, MPFR, or a Complex of those) and at least one is inexact: a NUMERIC
+ * call, which only the numeric evaluator may answer. The symbolic rewrites
+ * (the terminating polynomial, the closed forms) evaluated at an inexact point
+ * are numerically unsound -- the explicit degree-700 polynomial of issue #195
+ * summed in double precision returned 4.8*10^337 for -2.9*10^102 -- so a
+ * numeric call never reaches them. */
+static bool hg_numeric_inexact_call(const Expr* a, const Expr* b, const Expr* z) {
+    double complex v;
+    bool inexact = false;
+    if (!approx_machine(z, &v, &inexact)) return false;
+    for (size_t i = 0; i < a->data.function.arg_count; i++)
+        if (!approx_machine(a->data.function.args[i], &v, &inexact)) return false;
+    for (size_t j = 0; j < b->data.function.arg_count; j++)
+        if (!approx_machine(b->data.function.args[j], &v, &inexact)) return false;
+    return inexact;
+}
+
+static Expr* try_numeric(Expr* a, Expr* b, Expr* z, int reg) {
     size_t p = a->data.function.arg_count;
     size_t q = b->data.function.arg_count;
+
+    /* The certified evaluator (arb, src/flint_num_bridge.c): every numeric
+     * shape, at the governing precision of the arguments, with the working
+     * precision raised until the ball certifies it -- a machine call answers
+     * a machine number correct to the last bits, an MPFR call that many
+     * correct bits. NULL means no certified value exists: the call stays
+     * unevaluated rather than printing digits nobody computed. */
+    if (HG_HAVE_CERTIFIED) {
+        Expr* v = flint_num_hyp_certified(FLINT_HYP_PFQ, reg,
+                                          (const Expr* const*)a->data.function.args, p,
+                                          (const Expr* const*)b->data.function.args, q, z);
+        if (v) return v;
+#ifdef USE_MPFR
+        /* A real z so large that 0F1 ~ e^(2 Sqrt[z]) leaves even the MPFR
+         * exponent range: Overflow[], announced, as Exp[2.*^150] is -- not an
+         * unevaluated PFQ (Hypergeometric0F1#4 of the 2026-11 audit). */
+        if (p == 0 && q == 1 && !reg) {
+            double zd = NAN;
+            if (z->type == EXPR_REAL) zd = z->data.real;
+            else if (z->type == EXPR_MPFR) zd = mpfr_get_d(z->data.mpfr, MPFR_RNDN);
+            if (zd > 0.0 && 2.0 * sqrt(zd) / M_LN2 > (double)mpfr_get_emax()) {
+                Expr* inf = expr_new_mpfr_bits(53);
+                mpfr_set_inf(inf->data.mpfr, 1);
+                return numeric_sanitize_nonfinite(inf);
+            }
+        }
+#endif
+        return NULL;
+    }
+    /* Without FLINT: the series and MPFR re-sums below (no regularized form). */
+    if (reg) return NULL;
 
     /* Machine extraction of z and all parameters: gating + machine path. */
     double complex zc; bool inexact = false;
@@ -1638,13 +1790,14 @@ typedef struct {
     size_t p, q;
     double ar[HG_MAXPARAMS], ai[HG_MAXPARAMS], br[HG_MAXPARAMS], bi[HG_MAXPARAMS];
     bool inexact, cplx;
+    int reg;                       /* HypergeometricPFQRegularized */
 } HgParams;
 
 static bool hg_params(const Expr* a, const Expr* b, HgParams* hp) {
     hp->p = a->data.function.arg_count;
     hp->q = b->data.function.arg_count;
     if (hp->p > HG_MAXPARAMS || hp->q > HG_MAXPARAMS) return false;
-    hp->inexact = false; hp->cplx = false;
+    hp->inexact = false; hp->cplx = false; hp->reg = 0;
     for (size_t i = 0; i < hp->p; i++)
         if (!hg_leaf(a->data.function.args[i], &hp->ar[i], &hp->ai[i],
                      &hp->inexact, &hp->cplx)) return false;
@@ -1660,25 +1813,23 @@ static bool hg_params(const Expr* a, const Expr* b, HgParams* hp) {
  * *is_c reports whether the result is complex. */
 static bool hg_point(const HgParams* hp, double zr, double zi, bool zc,
                      double* rr, double* ri, bool* is_c) {
-    if (!hp->cplx && !zc) {
-        *is_c = false; *ri = 0.0;
-        if (sf_machine_pfq(hp->ar, hp->p, hp->br, hp->q, zr, rr)) return true;
-        if (hp->p == hp->q + 1 && hp->q >= 1 && zr > 1.0) {
-            *is_c = true;
-            return sf_machine_pfq_c(hp->ar, hp->ai, hp->p, hp->br, hp->bi, hp->q, zr, -0.0, rr, ri);
-        }
-        return false;
-    }
-    *is_c = true;
-    return sf_machine_pfq_c(hp->ar, hp->ai, hp->p, hp->br, hp->bi, hp->q, zr, zi, rr, ri);
+    /* sf_hyp_pfq_point: the double kernel where it can vouch for its value,
+     * the certified arb value everywhere else -- the same helper as the
+     * buffer and Compile[] surfaces. A complex parameter makes the value
+     * complex-typed even when its imaginary part comes out 0. */
+    if (!sf_hyp_pfq_point(hp->ar, hp->ai, hp->p, hp->br, hp->bi, hp->q, zr, zi, zc,
+                          hp->reg, rr, ri, is_c)) return false;
+    if (hp->cplx || zc) *is_c = true;
+    return true;
 }
 
 /* The scalar machine gate: every parameter and z a machine-scalar leaf, at
  * least one of them a machine Real. NULL when the call is not machine
  * precision or the kernel declined (the caller's exact / MPFR route answers). */
-static Expr* hg_machine_pfq(const Expr* a, const Expr* b, const Expr* z) {
+static Expr* hg_machine_pfq(const Expr* a, const Expr* b, const Expr* z, int reg) {
     HgParams hp;
     if (!hg_params(a, b, &hp)) return NULL;
+    hp.reg = reg;
     double zr, zi; bool zc = false;
     if (!hg_leaf(z, &zr, &zi, &hp.inexact, &zc)) return NULL;
     if (!hp.inexact) return NULL;                 /* exact call stays exact */
@@ -1691,11 +1842,12 @@ static Expr* hg_machine_pfq(const Expr* a, const Expr* b, const Expr* z) {
  * NULL when the buffer or a parameter is not a machine case, or any element
  * declines. The output dtype is the input's, widened to complex when the
  * parameters are complex or a 2F1 element lies on the cut. */
-static Expr* hg_pfq_ndarray(const Expr* a, const Expr* b, const Expr* z) {
+static Expr* hg_pfq_ndarray(const Expr* a, const Expr* b, const Expr* z, int reg) {
     NDType zdt = z->data.ndarray.dtype;
     if (zdt == NDT_INT64) return NULL;            /* exact data: element-wise */
     HgParams hp;
     if (!hg_params(a, b, &hp)) return NULL;
+    hp.reg = reg;
     bool zc = ndt_is_complex(zdt);
     size_t sz = ndarray_size(z);
     /* The common case -- real parameters over a float64 buffer -- goes straight
@@ -1703,11 +1855,17 @@ static Expr* hg_pfq_ndarray(const Expr* a, const Expr* b, const Expr* z) {
      * coefficient tables) out of the loop and is bit-identical to the scalar
      * kernel. A partial run (some element declined, or a 2F1 element on the
      * cut, whose value is complex) falls to the general loop below. */
-    if (!hp.cplx && zdt == NDT_FLOAT64) {
+    if (!hp.cplx && !reg && zdt == NDT_FLOAT64) {
         double* out = malloc(sizeof(double) * (sz ? sz : 1));
         if (!out) return NULL;
         size_t done = sf_machine_pfq_vec(hp.ar, hp.p, hp.br, hp.q,
                                          (const double*)z->data.ndarray.data, out, sz);
+        /* the scalar surface hands a kernel value that is not a normal double
+         * to the certified path; so must the buffer, element for element */
+        for (size_t i = 0; i < done; i++)
+            if (!(isfinite(out[i]) && (out[i] == 0.0 || fabs(out[i]) >= DBL_MIN))) {
+                done = i; break;
+            }
         if (done == sz)
             return expr_new_ndarray_like(z, z->data.ndarray.rank, z->data.ndarray.dims,
                                          out, NDT_FLOAT64);
@@ -1761,7 +1919,7 @@ Expr* builtin_hypergeometric_pfq(Expr* res) {
      * MPFR parameter makes the call arbitrary-precision: both take the
      * element-wise route, as does any element the kernel declines. */
     if (is_ndarray(z)) {
-        Expr* r = hg_pfq_ndarray(a, b, z);
+        Expr* r = hg_pfq_ndarray(a, b, z, 0);
         if (r) return r;
         /* Declined: the buffer must not reach the scalar steps below, which
          * test z for Integer/Real and would leave the call unevaluated. */
@@ -1820,8 +1978,22 @@ Expr* builtin_hypergeometric_pfq(Expr* res) {
      * exact rewrites below (which would re-evaluate a whole expression tree
      * per call, and would not match the buffer/Compile surfaces bit-for-bit). */
     {
-        Expr* m = hg_machine_pfq(a, b, z);
+        Expr* m = hg_machine_pfq(a, b, z, 0);
         if (m) return m;
+    }
+
+    /* (2c) Any other numeric call with an inexact leaf (MPFR arguments, a
+     * mixed machine / MPFR call, a machine call whose value is not a normal
+     * double): the certified numeric evaluator, and nothing else. The exact
+     * rewrites below are for exact and symbolic calls only. */
+    if (hg_numeric_inexact_call(a, b, z)) {
+        { Expr* c = try_cancel(a, b, z); if (c) return c; }
+        Expr* n = try_numeric(a, b, z, 0);
+        if (n || HG_HAVE_CERTIFIED) return n;
+        /* (no FLINT) the machine series bails out once a partial sum
+         * overflows a double -- Hypergeometric1F1[1., 2., 900.] ~ 8*10^387:
+         * promote the whole call to MPFR and retry at the extended range. */
+        return numeric_promote_machine_call(res);
     }
 
     /* (2d) 1F1(a; b; z) as z -> +Infinity, exact real a and b: Kummer's
@@ -1892,17 +2064,8 @@ Expr* builtin_hypergeometric_pfq(Expr* res) {
     Expr* red = try_reduce(a, b, z);
     if (red) return red;
 
-    /* (7) Numeric evaluation. */
-    Expr* n = try_numeric(a, b, z);
-    if (n) return n;
-
-    /* (7b) The machine series bails out (returns NULL) once a partial sum
-     * overflows a double -- Hypergeometric1F1[1., 2., 900.] ~ 8*10^387. Promote
-     * the whole call to MPFR (parameters inside the lists included) and retry at
-     * the extended exponent range. */
-    { Expr* p = numeric_promote_machine_call(res); if (p) return p; }
-
-    /* (8) Stay unevaluated. */
+    /* (7) Stay unevaluated: an exact or symbolic call no rewrite reduces
+     * (numeric calls were answered at (2c)). */
     return NULL;
 }
 
@@ -1920,11 +2083,11 @@ static Expr* list1(Expr* x) {
  * kernels as HypergeometricPFQ's gate (sf_machine_pfq dispatches these shapes
  * to them), so every spelling agrees bit-for-bit with the buffer and Compile
  * surfaces. */
-static Expr* hg_machine_head(Expr* res, size_t p, size_t q) {
+static Expr* hg_machine_head(Expr* res, size_t p, size_t q, int reg) {
     SFMachineArgs ma;
     if (!sf_machine_scalar_args(res, &ma)) return NULL;
     HgParams hp;
-    hp.p = p; hp.q = q; hp.inexact = true; hp.cplx = false;
+    hp.p = p; hp.q = q; hp.inexact = true; hp.cplx = false; hp.reg = reg;
     size_t k = 0;
     for (size_t i = 0; i < p; i++, k++) {
         hp.ar[i] = ma.re[k]; hp.ai[i] = ma.im[k]; hp.cplx |= ma.is_complex[k];
@@ -2000,7 +2163,7 @@ static Expr* hg_named_delegate(Expr* res, Expr* a, Expr* b, Expr* z) {
 
 Expr* builtin_hypergeometric_0f1(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 2) return NULL;
-    Expr* m = hg_machine_head(res, 0, 1);
+    Expr* m = hg_machine_head(res, 0, 1, 0);
     if (m) return m;
     Expr* b = res->data.function.args[0];
     Expr* z = res->data.function.args[1];
@@ -2010,7 +2173,7 @@ Expr* builtin_hypergeometric_0f1(Expr* res) {
 
 Expr* builtin_hypergeometric_1f1(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 3) return NULL;
-    Expr* m = hg_machine_head(res, 1, 1);
+    Expr* m = hg_machine_head(res, 1, 1, 0);
     if (m) return m;
     Expr* a = res->data.function.args[0];
     Expr* b = res->data.function.args[1];
@@ -2020,7 +2183,7 @@ Expr* builtin_hypergeometric_1f1(Expr* res) {
 
 Expr* builtin_hypergeometric_2f1(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 4) return NULL;
-    Expr* m = hg_machine_head(res, 2, 1);
+    Expr* m = hg_machine_head(res, 2, 1, 0);
     if (m) return m;
     Expr* a = res->data.function.args[0];
     Expr* b = res->data.function.args[1];
@@ -2032,8 +2195,165 @@ Expr* builtin_hypergeometric_2f1(Expr* res) {
 }
 
 /* ------------------------------------------------------------------ */
+/*  The regularized functions                                          */
+/* ------------------------------------------------------------------ */
+
+/* HypergeometricPFQRegularized[{a..}, {b..}, z] = pFq(a; b; z) / prod Gamma(b_j),
+ *   sum_k prod (a_i)_k / prod Gamma(b_j + k) z^k / k!,
+ * entire in every b_j: at a pole of Gamma(b_j) (b_j = -m, a non-positive
+ * integer) the terms k <= m vanish and the series restarts at k = m + 1,
+ *   F~(a; b; z) = prod_i (a_i)_(m+1) z^(m+1) F~(a + m + 1; .., m + 2, .., b_k + m + 1; z)
+ * (DLMF 15.2.3 for 2F1; the same reindexing for every p, q).
+ *
+ *   numeric (a machine or MPFR leaf): the machine surface sf_hyp_pfq_point,
+ *       else the certified arb value (acb_hypgeom_*'s regularized flag);
+ *   exact b_j a non-positive integer: the shifted call above;
+ *   otherwise: HypergeometricPFQ's own value divided by prod Gamma(b_j), when
+ *       that value is not the unevaluated PFQ itself (then the call stays). */
+static Expr* hg_reg_rebuild(Expr* a, Expr* b, Expr* z) {
+    Expr* call = expr_new_function(expr_new_symbol(SYM_HypergeometricPFQRegularized),
+                                   (Expr*[]){ a, b, z }, 3);
+    Expr* r = evaluate(call);
+    expr_free(call);
+    return r;
+}
+
+static Expr* hg_plus_int(const Expr* x, int64_t k) {
+    return hg_fn(SYM_Plus, (Expr*[]){ HG_CP(x), expr_new_integer(k) }, 2);
+}
+
+static Expr* hyper_pfqreg_to_named(const Expr* e);
+
+Expr* builtin_hypergeometric_pfq_regularized(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 3) return NULL;
+    Expr* a = res->data.function.args[0];
+    Expr* b = res->data.function.args[1];
+    Expr* z = res->data.function.args[2];
+    if (!is_list(a) || !is_list(b)) return NULL;
+    size_t p = a->data.function.arg_count, q = b->data.function.arg_count;
+
+    if (is_ndarray(z)) {
+        Expr* r = hg_pfq_ndarray(a, b, z, 1);
+        if (r) return r;
+        return ndarray_delist_and_reeval(res);
+    }
+    if (is_list(z)) {
+        size_t n = z->data.function.arg_count;
+        Expr** out = malloc(sizeof(Expr*) * (n ? n : 1));
+        for (size_t i = 0; i < n; i++)
+            out[i] = hg_reg_rebuild(expr_copy(a), expr_copy(b),
+                                    expr_copy(z->data.function.args[i]));
+        Expr* lst = expr_new_function(expr_new_symbol(SYM_List), out, n);
+        free(out);
+        return lst;
+    }
+    { Expr* m = hg_machine_pfq(a, b, z, 1); if (m) return m; }
+    if (hg_numeric_inexact_call(a, b, z)) return try_numeric(a, b, z, 1);
+
+    /* An exact pole of Gamma(b_j): the reindexed series. */
+    for (size_t j = 0; j < q; j++) {
+        long m;
+        if (!is_nonpos_int(b->data.function.args[j], &m) || m > HGPFQ_TERMINATE_MAX_SYMBOLIC)
+            continue;
+        Expr** fac = malloc(sizeof(Expr*) * (p + 2));
+        Expr** na = malloc(sizeof(Expr*) * (p ? p : 1));
+        Expr** nb = malloc(sizeof(Expr*) * q);
+        for (size_t i = 0; i < p; i++) {
+            const Expr* ai = a->data.function.args[i];
+            fac[i] = hg_fn(SYM_Pochhammer, (Expr*[]){ HG_CP(ai), expr_new_integer(m + 1) }, 2);
+            na[i] = hg_plus_int(ai, m + 1);
+        }
+        fac[p] = hg_fn(SYM_Power, (Expr*[]){ HG_CP(z), expr_new_integer(m + 1) }, 2);
+        for (size_t k = 0; k < q; k++)
+            nb[k] = (k == j) ? expr_new_integer(m + 2)
+                             : hg_plus_int(b->data.function.args[k], m + 1);
+        fac[p + 1] = expr_new_function(expr_new_symbol(SYM_HypergeometricPFQRegularized),
+            (Expr*[]){ hg_fn(SYM_List, na, p), hg_fn(SYM_List, nb, q), HG_CP(z) }, 3);
+        /* the 0F1 / 1F1 / 2F1 shapes in their named form, as a user writes them */
+        if (q == 1 && p <= 2) {
+            Expr* named = hyper_pfqreg_to_named(fac[p + 1]);
+            expr_free(fac[p + 1]);
+            fac[p + 1] = named;
+        }
+        Expr* r = hg_eval(hg_fn(SYM_Times, fac, p + 2));
+        free(fac); free(na); free(nb);
+        return r;
+    }
+
+    /* Otherwise the function's own value, when it has one, over prod Gamma(b). */
+    Expr* f = rebuild_eval(expr_copy(a), expr_copy(b), expr_copy(z));
+    if (!f) return NULL;
+    if (f->type == EXPR_FUNCTION && f->data.function.head->type == EXPR_SYMBOL &&
+        f->data.function.head->data.symbol.name == SYM_HypergeometricPFQ) {
+        expr_free(f);
+        return NULL;
+    }
+    Expr** fac = malloc(sizeof(Expr*) * (q + 1));
+    fac[0] = f;
+    for (size_t j = 0; j < q; j++)
+        fac[1 + j] = hg_fn(SYM_Power, (Expr*[]){
+            hg_fn(SYM_Gamma, (Expr*[]){ HG_CP(b->data.function.args[j]) }, 1),
+            expr_new_integer(-1) }, 2);
+    Expr* r = hg_eval(hg_fn(SYM_Times, fac, q + 1));
+    free(fac);
+    return r;
+}
+
+/* HypergeometricPFQRegularized[{a..}, {b}, z] with at most two a's back in its
+ * named form (Hypergeometric0F1Regularized / 1F1Regularized / 2F1Regularized);
+ * NULL for any other expression. */
+static Expr* hyper_pfqreg_to_named(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL ||
+        e->data.function.head->data.symbol.name != SYM_HypergeometricPFQRegularized ||
+        e->data.function.arg_count != 3) return NULL;
+    const Expr* al = e->data.function.args[0];
+    const Expr* bl = e->data.function.args[1];
+    if (!is_list(al) || !is_list(bl) || bl->data.function.arg_count != 1) return NULL;
+    size_t p = al->data.function.arg_count;
+    if (p > 2) return NULL;
+    const char* heads[3] = { SYM_Hypergeometric0F1Regularized, SYM_Hypergeometric1F1Regularized,
+                             SYM_Hypergeometric2F1Regularized };
+    Expr* args[4];
+    for (size_t i = 0; i < p; i++) args[i] = expr_copy(al->data.function.args[i]);
+    args[p] = expr_copy(bl->data.function.args[0]);
+    args[p + 1] = expr_copy(e->data.function.args[2]);
+    return expr_new_function(expr_new_symbol(heads[p]), args, p + 2);
+}
+
+/* The named regularized heads evaluate through HypergeometricPFQRegularized
+ * (after their own machine gate, the same kernel), keeping their head when
+ * that does not reduce -- as the unregularized heads do. */
+static Expr* hg_named_reg(Expr* res, size_t p) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != p + 2) return NULL;
+    Expr* m = hg_machine_head(res, p, 1, 1);
+    if (m) return m;
+    for (size_t i = 0; i < res->data.function.arg_count; i++)
+        if (is_list(res->data.function.args[i])) return NULL;   /* Thread::tdlen */
+    Expr* up[2] = { NULL, NULL };
+    for (size_t i = 0; i < p; i++) up[i] = expr_copy(res->data.function.args[i]);
+    Expr* r = hg_reg_rebuild(expr_new_function(expr_new_symbol(SYM_List), up, p),
+                             list1(res->data.function.args[p]),
+                             expr_copy(res->data.function.args[p + 1]));
+    Expr* named = hyper_pfqreg_to_named(r);
+    if (!named) return r;
+    expr_free(r);
+    if (expr_eq(named, res)) { expr_free(named); return NULL; }
+    return named;
+}
+
+Expr* builtin_hypergeometric_0f1_regularized(Expr* res) { return hg_named_reg(res, 0); }
+Expr* builtin_hypergeometric_1f1_regularized(Expr* res) { return hg_named_reg(res, 1); }
+Expr* builtin_hypergeometric_2f1_regularized(Expr* res) { return hg_named_reg(res, 2); }
+
+/* ------------------------------------------------------------------ */
 /*  Registration                                                       */
 /* ------------------------------------------------------------------ */
+
+static void hg_register_named_reg(const char* name, Expr* (*fn)(Expr*), const char* doc) {
+    symtab_add_builtin(name, fn);
+    symtab_get_def(name)->attributes |= ATTR_LISTABLE | ATTR_NUMERICFUNCTION | ATTR_PROTECTED;
+    symtab_set_docstring(name, doc);
+}
 
 void hypergeopfq_init(void) {
     symtab_add_builtin("HypergeometricPFQ", builtin_hypergeometric_pfq);
@@ -2053,4 +2373,27 @@ void hypergeopfq_init(void) {
     symtab_add_builtin("Hypergeometric2F1", builtin_hypergeometric_2f1);
     symtab_get_def("Hypergeometric2F1")->attributes |=
         ATTR_LISTABLE | ATTR_NUMERICFUNCTION | ATTR_PROTECTED;
+
+    /* The regularized functions: pFq / prod Gamma(b), entire in the b's. */
+    symtab_add_builtin("HypergeometricPFQRegularized", builtin_hypergeometric_pfq_regularized);
+    symtab_get_def("HypergeometricPFQRegularized")->attributes |=
+        ATTR_NUMERICFUNCTION | ATTR_PROTECTED;
+    symtab_set_docstring("HypergeometricPFQRegularized",
+        "HypergeometricPFQRegularized[{a1, ...}, {b1, ...}, z]\n"
+        "\tis the regularized generalized hypergeometric function\n"
+        "pFq(a; b; z)/(Gamma[b1] ... Gamma[bq]), entire in the b's: at b_j a\n"
+        "non-positive integer it is the limit, the series restarted past the pole.");
+    hg_register_named_reg("Hypergeometric0F1Regularized", builtin_hypergeometric_0f1_regularized,
+        "Hypergeometric0F1Regularized[b, z]\n"
+        "\tis the regularized confluent hypergeometric function 0F1(; b; z)/Gamma[b],\n"
+        "entire in b and z.");
+    hg_register_named_reg("Hypergeometric1F1Regularized", builtin_hypergeometric_1f1_regularized,
+        "Hypergeometric1F1Regularized[a, b, z]\n"
+        "\tis the regularized Kummer function 1F1(a; b; z)/Gamma[b], entire in a, b\n"
+        "and z.");
+    hg_register_named_reg("Hypergeometric2F1Regularized", builtin_hypergeometric_2f1_regularized,
+        "Hypergeometric2F1Regularized[a, b, c, z]\n"
+        "\tis the regularized Gauss hypergeometric function 2F1(a, b; c; z)/Gamma[c],\n"
+        "entire in a, b and c; continued to the whole plane with the cut z > 1\n"
+        "taken from below.");
 }

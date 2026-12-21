@@ -398,6 +398,113 @@ static void test_derivative(void) {
     assert_eval_eq("D[HypergeometricPFQ[{a},{b},y],x]", "0", 0);
 }
 
+/* ---- issue #195: a numeric call is answered by the numeric evaluator --- */
+
+/* v (an expression) agrees with ref (a 40-digit literal) to rel. tolerance tol,
+ * and is a machine number when `machine`. */
+static void check_close(const char* v, const char* ref, const char* tol, int machine) {
+    char buf[2048];
+    snprintf(buf, sizeof buf,
+             "With[{x = %s, r = %s}, NumberQ[x] && %s Abs[x - r] <= %s Abs[r]]",
+             v, ref, machine ? "MachineNumberQ[If[Head[x] === Complex, Re[x], x]] &&" : "", tol);
+    assert_eval_eq(buf, "True", 0);
+}
+
+static void test_issue195_terminating(void) {
+    /* The reported call: the degree-700 polynomial cancels ~840 bits, and its
+     * explicit expansion summed in double returned 4.77997*^337 + 2.3056*^337 I. */
+    const char* ref = "-2.943458489552841142216636311790611885318`40*^102 - "
+                      "9.806863697050951532900437493134705772603`40*^101 I";
+    check_close("Hypergeometric2F1[-700, 1.5, 2.5, 2.0 + I]", ref, "1*^-14", 1);
+    check_close("Hypergeometric2F1[-700., 1.5, 2.5, 2.0 + I]", ref, "1*^-14", 1);
+    check_close("HypergeometricPFQ[{-700, 1.5}, {2.5}, 2.0 + I]", ref, "1*^-14", 1);
+    /* at 30 digits (was -1.58*10^318 + 1.99*10^318 I) and from exact input */
+    check_close("Hypergeometric2F1[-700, 1.5`30, 2.5`30, 2.0`30 + I]", ref, "1*^-28", 0);
+    check_close("N[Hypergeometric2F1[-700, 3/2, 5/2, 2 + I], 30]", ref, "1*^-28", 0);
+    /* the exact call is the exact polynomial value (summed in GMP, not as an
+     * expression tree: 1.5 s -> ms) */
+    assert_eval_eq("Head[Hypergeometric2F1[-700, 3/2, 5/2, 2 + I]]", "Complex", 0);
+    assert_eval_eq("First[AbsoluteTiming[N[Hypergeometric2F1[-993, 19/8, 79/8, 25/64 + 173/64 I], 30]]] < 1",
+                   "True", 0);
+    /* the same class for 1F1 and 3F2 (were 10^63 and 10^18 relative error) */
+    check_close("Hypergeometric1F1[-330, 2.5, 36.625]",
+                "-4497.795447551275188916057914289247758595`40", "1*^-14", 1);
+    check_close("HypergeometricPFQ[{-255, -1.125, 2.125}, {3.625, 1.375}, 0.5078125]",
+                "90.12998931058218052115851608759754717467`40", "1*^-14", 1);
+}
+
+static void test_mixed_precision(void) {
+    /* Machine parameters beside a 23-digit z: a machine call (the minimum
+     * precision governs) that no machine kernel sees -- the plain series was
+     * summed in double and cut off at its term cap far from convergence
+     * (2.3*10^19 for 9.1*10^26). */
+    check_close("Hypergeometric2F1[4.625, 5.75, 6.5, 0.99999988079071044921875]",
+                "9.143980522301932586169376`25*^26", "1*^-14", 1);
+}
+
+static void test_2f1_continuation_certified(void) {
+    /* On the cut far from z = 2, and at large negative z, the ODE continuation
+     * lost 7.5e-8 / 4e-9 relative: its value is now certified by a second,
+     * independent path, else arb answers. */
+    check_close("Hypergeometric2F1[-5.625, -4.75, 6.5, 4.890625]",
+                "495.047242777495158769763536551760986`40 + "
+                "0.000113576150062952748557807381025`40 I", "1*^-14", 1);
+    check_close("Hypergeometric2F1[-4.5, -3.25, 6.75, -47.484375]",
+                "-3651.27895026141958197077081257444296`40", "1*^-14", 1);
+    check_close("Hypergeometric2F1[-3.75, -3.75, 4, 41.953125]",
+                "67571.0911697874482475050427080050811`40 - "
+                "1753.4440952857807831218779714983701`40 I", "1*^-14", 1);
+    /* a lower pole: ComplexInfinity at once, not after a futile arb ladder */
+    assert_eval_eq("Hypergeometric2F1[-2.375, -3.625, -5, -16.59375]", "ComplexInfinity", 0);
+    assert_eval_eq("First[AbsoluteTiming[Hypergeometric2F1[-2.375, -3.625, -5, -16.59375]]] < 0.05",
+                   "True", 0);
+}
+
+static void test_regularized(void) {
+    /* entire in b: the limit at the poles of Gamma */
+    assert_eval_eq("Hypergeometric0F1Regularized[-2, z]", "z^3 Hypergeometric0F1Regularized[4, z]", 0);
+    assert_eval_eq("Hypergeometric1F1Regularized[a, b, 0]", "1/Gamma[b]", 0);
+    assert_eval_eq("Hypergeometric1F1Regularized[2, -1, 3]", "54 E^3", 0);
+    assert_eval_eq("Hypergeometric2F1Regularized[1, 1, 2, 1/2]", "2 Log[2]", 0);
+    assert_eval_eq("HypergeometricPFQRegularized[{a}, {b, c}, z]",
+                   "HypergeometricPFQRegularized[{a}, {b, c}, z]", 0);
+    assert_eval_eq("Hypergeometric1F1Regularized[a, b, z]", "Hypergeometric1F1Regularized[a, b, z]", 0);
+    check_close("Hypergeometric1F1Regularized[-3.375, 0, 18.984375]",
+                "N[Hypergeometric1F1Regularized[-27/8, 0, 1215/64], 40]", "1*^-14", 1);
+    check_close("Hypergeometric0F1Regularized[-3, 2.5]", "N[2.5`40^4 Hypergeometric0F1Regularized[5, 5/2], 40]",
+                "1*^-14", 1);
+    check_close("HypergeometricPFQRegularized[{0.5, 1.5}, {-1, 2.5}, 0.3]",
+                "N[HypergeometricPFQRegularized[{1/2, 3/2}, {-1, 5/2}, 3/10], 40]", "1*^-14", 1);
+    check_close("Hypergeometric2F1Regularized[0.3, 1.7, -1, 0.5]",
+                "N[Hypergeometric2F1Regularized[3/10, 17/10, -1, 1/2], 40]", "1*^-14", 1);
+    assert_eval_eq("Attributes[Hypergeometric1F1Regularized]",
+                   "{Listable, NumericFunction, Protected}", 0);
+    assert_eval_eq("Attributes[HypergeometricPFQRegularized]", "{NumericFunction, Protected}", 0);
+}
+
+/* scalar == List == packed == NDArray == Compile, bit for bit, including the
+ * points the double kernels hand to the certified arb path */
+static void test_surfaces_agree(void) {
+    const char* heads[] = {
+        "Hypergeometric2F1[-5.625, -4.75, 6.5, #] &", "Hypergeometric2F1[-700, 1.5, 2.5, #] &",
+        "Hypergeometric1F1[-3.3, 2.2, #] &", "Hypergeometric1F1Regularized[-3.3, -2, #] &",
+        "Hypergeometric0F1Regularized[-2, #] &", "Hypergeometric2F1Regularized[0.3, 1.7, -1, #] &",
+        "HypergeometricU[1.3, 0.4, #] &", "HypergeometricPFQRegularized[{0.5, 1.5}, {-1, 2.5}, #] &",
+        "Hypergeometric0F1[2.5, #] &", NULL };
+    for (int i = 0; heads[i]; i++) {
+        char buf[1024];
+        snprintf(buf, sizeof buf,
+            "With[{f = %s, zs = {0.3, -2.5, 0.97, 3.4, -47.484375, 0.5}}, "
+            "With[{s = f /@ zs}, s === f[zs] && s === Normal[f[Developer`ToPackedArray[zs]]] && "
+            "s === Normal[f[NDArray[zs]]] && s === (Compile[{{x, _Real}}, f[x]] /@ zs)]]", heads[i]);
+        assert_eval_eq(buf, "True", 0);
+    }
+    assert_eval_eq("\"Compiled\" /. CompileDiagnostics[{{v, _Real, 1}}, HypergeometricPFQ[{1.5}, {2.5, 3.}, v]]",
+                   "True", 0);
+    assert_eval_eq("\"Compiled\" /. CompileDiagnostics[{{v, _Real, 1}}, HypergeometricPFQRegularized[{1.5}, {-2, 3.}, v]]",
+                   "True", 0);
+}
+
 int main(void) {
     core_init();
     TEST(test_origin);
@@ -422,6 +529,11 @@ int main(void) {
     TEST(test_unit_point_divergence);
     TEST(test_inexact_lower_pole);
     TEST(test_derivative);
+    TEST(test_issue195_terminating);
+    TEST(test_mixed_precision);
+    TEST(test_2f1_continuation_certified);
+    TEST(test_regularized);
+    TEST(test_surfaces_agree);
     printf("All HypergeometricPFQ tests passed.\n");
     return 0;
 }

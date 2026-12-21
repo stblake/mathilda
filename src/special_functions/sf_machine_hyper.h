@@ -78,6 +78,26 @@ bool sf_machine_hyperu_quad(double a, double b, double z, double* out);
 bool sf_machine_hyperu_c(double a, double b, double zr, double zi,
                          double* rr, double* ri);
 
+/* THE machine surface of the hypergeometric heads -- the one helper behind the
+ * scalar builtins, the packed / NDArray buffers and the Compile[] kernels, so
+ * all of them agree bit-for-bit (CLAUDE.md: the machine-scalar path reuses the
+ * kernel's helper). pFq(a; b; z) (reg: divided by prod Gamma(b_j), the limit
+ * at a pole of Gamma included) for machine (re, im) parameters (ai / bi may be
+ * NULL) and z (zc: z is complex; a real z > 1 with p = q + 1 is on the cut and
+ * answers the limit from below). The double kernels answer where they can
+ * vouch for their accuracy; everywhere else the certified arb evaluator
+ * (flint_hyp_certified_d) does. *is_c reports a complex value. False only when
+ * the value does not exist, is not a normal double (the MPFR path's), or arb
+ * cannot certify it. */
+bool sf_hyp_pfq_point(const double* ar, const double* ai, size_t p,
+                      const double* br, const double* bi, size_t q,
+                      double zr, double zi, bool zc, int reg,
+                      double* rr, double* ri, bool* is_c);
+/* HypergeometricU[a, b, z]: the same contract (complex a, b allowed). */
+bool sf_hyp_u_point(double ar, double ai, double br, double bi,
+                    double zr, double zi, bool zc,
+                    double* rr, double* ri, bool* is_c);
+
 /* WhittakerM / WhittakerW with complex z (real k, m), principal branch of
  * z^(m+1/2). */
 bool sf_machine_whittaker_m_c(double k, double m, double zr, double zi,

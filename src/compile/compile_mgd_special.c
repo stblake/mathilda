@@ -117,10 +117,13 @@ static const MgdSpecialEntry g_table[] = {
     { "HurwitzZeta",            2, 2, RC_ },
     { "Hyperfactorial",         1, 1, RC_ },
     { "Hypergeometric0F1",      2, 2, RC_ },
+    { "Hypergeometric0F1Regularized", 2, 2, RC_ },
     { "Hypergeometric1F1",      3, 3, RC_ },
+    { "Hypergeometric1F1Regularized", 3, 3, RC_ },
     { "Hypergeometric2F1",      4, 4, RC_ },
     { "Hypergeometric2F1Regularized", 4, 4, RC_ },
     { "HypergeometricPFQ",      3, 3, RC_ },   /* literal parameter Lists */
+    { "HypergeometricPFQRegularized", 3, 3, RC_ },   /* literal parameter Lists */
     { "HypergeometricU",        3, 3, RC_ },
     { "Im",                     1, 1, RC_ },
     { "InverseErf",             1, 1, R_  },

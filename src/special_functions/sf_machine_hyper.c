@@ -69,11 +69,16 @@ static bool hy_is_nonpos_int(double x) { return x <= 0.0 && x == floor(x); }
 
 /* 1/Gamma(x), finite everywhere it is representable: 0 at the poles of Gamma.
  * Non-finite (and the caller declines) only when 1/Gamma itself overflows. */
+/* 1/Gamma(x), exactly 0 at the poles of Gamma; NaN -- and the caller
+ * declines, to the certified path -- when 1/Gamma(x) is not a normal double
+ * (x > ~171.6, or Gamma overflowing at a large negative x). An underflowed 0
+ * is NOT the value 0: a connection formula that multiplied by it dropped a
+ * term that the other was cancelling (the hyperu_rgamma story in sf_machine.c). */
 static double hy_rgamma(double x) {
     if (hy_is_nonpos_int(x)) return 0.0;
-    if (x > 171.0) return 0.0 * x + exp(-lgamma(x));      /* underflows gracefully */
-    double g = tgamma(x);
-    return 1.0 / g;
+    double r = 1.0 / tgamma(x);
+    if (!isfinite(r) || fabs(r) < DBL_MIN) return NAN;
+    return r;
 }
 
 /* cos(pi x) with the argument reduced exactly (x mod 2 is exact in binary), so
@@ -1135,10 +1140,10 @@ static bool hy2f1_tstep(double a, double b, double c, double z0r, double z0i,
  * real axis the target lies on -- the lower side for a cut point, whose value is
  * the limit from below. Each step goes straight toward the target by at most
  * 0.5 of the distance to the nearer singularity (0 or 1). */
-static bool hy2f1_continue(double a, double b, double c, double zr, double zi,
-                           double* rr, double* ri) {
+static bool hy2f1_continue_path(double a, double b, double c, double zr, double zi,
+                                double y0, double frac, double* rr, double* ri) {
     bool lower = (zi < 0.0) || (zi == 0.0 && signbit(zi));
-    double z0r = 0.5, z0i = lower ? -0.45 : 0.45;
+    double z0r = 0.5, z0i = lower ? -y0 : y0;
     double up[2] = { a, b };
     double wr, wi, dr, di;
     if (!hy_ser1_c(2, up, NULL, NULL, 1, &c, NULL, NULL, z0r, z0i, &wr, &wi)) return false;
@@ -1158,13 +1163,33 @@ static bool hy2f1_continue(double a, double b, double c, double zr, double zi,
             *rr = wr; *ri = wi;
             return true;
         }
-        double sc = 0.5 * R / ah;
+        double sc = frac * R / ah;
         hr *= sc; hi *= sc;
-        if (!hy2f1_tstep(a, b, c, z0r, z0i, hr, hi, 0.5, &wr, &wi, &dr, &di))
+        if (!hy2f1_tstep(a, b, c, z0r, z0i, hr, hi, frac, &wr, &wi, &dr, &di))
             return false;
         z0r += hr; z0i += hi;
     }
     return false;
+}
+
+/* The continuation has no a-priori error bound: each Taylor step is checked
+ * for cancellation, but the propagation of the state's rounding along the path
+ * is not -- and on the cut far from 2 it is amplified (2F1(-45/8, -19/4;
+ * 13/2; 4.89) came back with 7.5e-8 relative error, 1e-11 to 1e-7 across the
+ * accuracy corpus). So the value is CERTIFIED a posteriori: the same function
+ * is continued along a second path -- another start (1/2 +- 0.4 i) and
+ * another step fraction (0.4), so the rounding along it is independent -- and
+ * the two must agree to 2^-47 relative, else the kernel declines (to arb).
+ * The cost doubles, for the small band of arguments that need continuing. */
+static bool hy2f1_continue(double a, double b, double c, double zr, double zi,
+                           double* rr, double* ri) {
+    double v1r, v1i, v2r, v2i;
+    if (!hy2f1_continue_path(a, b, c, zr, zi, 0.45, 0.5, &v1r, &v1i)) return false;
+    if (!hy2f1_continue_path(a, b, c, zr, zi, 0.4, 0.4, &v2r, &v2i)) return false;
+    double m = c_abs(v1r, v1i);
+    if (!(c_abs(v1r - v2r, v1i - v2i) <= 7.105427357601002e-15 * m)) return false;
+    *rr = v1r; *ri = v1i;
+    return true;
 }
 
 /* The connection formula on the smaller of |1-z| (m2) and |1/(1-z)| (m3). */
@@ -1745,6 +1770,121 @@ bool sf_machine_pfq_c(const double* ar, const double* ai, size_t p,
 }
 
 /* ------------------------------------------------------------------ */
+/*  The machine surface: kernel, then the certified arb fallback        */
+/* ------------------------------------------------------------------ */
+
+/* A machine result the surfaces may hand out: finite, and zero or a normal
+ * double (the numeric-tower policy -- no subnormals; a value below DBL_MIN or
+ * past DBL_MAX is the MPFR path's). */
+static bool hy_normal(double v) { return isfinite(v) && (v == 0.0 || fabs(v) >= DBL_MIN); }
+
+/* prod_j 1/Gamma(b_j) for real b_j, none a pole; false when it does not fit. */
+static bool hy_rgamma_prod(const double* b, size_t q, double* out) {
+    double r = 1.0;
+    for (size_t j = 0; j < q; j++) {
+        if (hy_is_nonpos_int(b[j]) || b[j] > 171.0) return false;
+        r *= 1.0 / tgamma(b[j]);
+    }
+    *out = r;
+    return hy_normal(r) && r != 0.0;
+}
+
+#define HY_PT_MAX 16
+
+/* The regularized value at a real lower parameter b_j = -m (a pole of
+ * Gamma(b_j)): F~(a; b; z) = prod_i (a_i)_(m+1) z^(m+1)
+ *   F~(a + m + 1; b_1 + m + 1, .., m + 2, .., b_q + m + 1; z)
+ * (the series starts at k = m + 1; DLMF 15.2.3 for 2F1, the same reindexing for
+ * every p, q). The shifted call is regularized again (another b may be a pole).
+ * Real parameters and a real or complex z. */
+static bool hy_reg_shift(const double* ar, const double* ai, size_t p,
+                         const double* br, const double* bi, size_t q, size_t j,
+                         double zr, double zi, bool zc,
+                         double* rr, double* ri, bool* is_c) {
+    double m = -br[j];
+    if (m > 64.0) return false;
+    double a2[HY_PT_MAX], a2i[HY_PT_MAX], b2[HY_PT_MAX], b2i[HY_PT_MAX];
+    double fr = 1.0;                                   /* prod (a)_(m+1) */
+    for (size_t i = 0; i < p; i++) {
+        if (ai && ai[i] != 0.0) return false;
+        for (double k = 0.0; k <= m; k += 1.0) fr *= ar[i] + k;
+        a2[i] = ar[i] + m + 1.0; a2i[i] = 0.0;
+    }
+    for (size_t k = 0; k < q; k++) {
+        if (bi && bi[k] != 0.0) return false;
+        b2[k] = (k == j) ? m + 2.0 : br[k] + m + 1.0; b2i[k] = 0.0;
+    }
+    if (fr == 0.0) { *rr = 0.0; *ri = 0.0; *is_c = zc; return true; }
+    double pr = 1.0, pi = 0.0;                         /* z^(m+1) */
+    for (double k = 0.0; k <= m; k += 1.0) c_mul(pr, pi, zr, zc ? zi : 0.0, &pr, &pi);
+    double vr, vi; bool vc;
+    if (!sf_hyp_pfq_point(a2, a2i, p, b2, b2i, q, zr, zi, zc, 1, &vr, &vi, &vc)) return false;
+    c_mul(pr * fr, pi * fr, vr, vi, rr, ri);
+    *is_c = zc || vc;
+    if (!*is_c) *ri = 0.0;
+    return hy_normal(*rr) && hy_normal(*ri);
+}
+
+bool sf_hyp_pfq_point(const double* ar, const double* ai, size_t p,
+                      const double* br, const double* bi, size_t q,
+                      double zr, double zi, bool zc, int reg,
+                      double* rr, double* ri, bool* is_c) {
+    if (p > HY_PT_MAX || q > HY_PT_MAX) return false;
+    bool cplx = zc;
+    for (size_t i = 0; i < p; i++) cplx |= (ai && ai[i] != 0.0);
+    for (size_t j = 0; j < q; j++) cplx |= (bi && bi[j] != 0.0);
+    double zero[HY_PT_MAX] = { 0.0 };
+    const double* AI = ai ? ai : zero;
+    const double* BI = bi ? bi : zero;
+    /* A lower parameter at a non-positive integer -m: the regularized function
+     * takes its limit; the plain one has a pole there (no value -- the Expr
+     * path answers ComplexInfinity) unless an upper -n, n <= m, ends the series
+     * first. Decided here, before any kernel or arb is asked for a value that
+     * does not exist. */
+    for (size_t j = 0; j < q; j++) {
+        if (BI[j] != 0.0 || !hy_is_nonpos_int(br[j])) continue;
+        if (reg) {
+            if (cplx) break;                          /* arb's regularized flag */
+            return hy_reg_shift(ar, AI, p, br, BI, q, j, zr, zi, zc, rr, ri, is_c);
+        }
+        bool ends = false;
+        for (size_t i = 0; i < p && !ends; i++)
+            ends = AI[i] == 0.0 && hy_is_nonpos_int(ar[i]) && ar[i] >= br[j];
+        if (!ends && !(zr == 0.0 && zi == 0.0)) return false;
+    }
+    double vr = 0.0, vi = 0.0;
+    bool ok = false, vc = cplx;
+    if (!cplx) {
+        if (sf_machine_pfq(ar, p, br, q, zr, &vr)) { ok = true; vi = 0.0; }
+        else if (p == q + 1 && q >= 1 && zr > 1.0) {
+            /* the cut: the limit from below, a complex value */
+            ok = sf_machine_pfq_c(ar, AI, p, br, BI, q, zr, -0.0, &vr, &vi);
+            vc = true;
+        }
+    } else {
+        ok = sf_machine_pfq_c(ar, AI, p, br, BI, q, zr, zc ? zi : 0.0, &vr, &vi);
+    }
+    if (ok && reg) {
+        double g;
+        if (cplx || !hy_rgamma_prod(br, q, &g)) ok = false;
+        else { vr *= g; vi *= g; }
+    }
+    if (ok && hy_normal(vr) && hy_normal(vi)) {
+        *rr = vr; *ri = vc ? vi : 0.0; *is_c = vc;
+        return true;
+    }
+    /* The kernel declined (cancellation past what double-double absorbs, a
+     * terminating series of high degree, an unconverged continuation, ...) or
+     * its value is not a normal double: the certified evaluator. */
+    double fzi = cplx ? (zc ? zi : 0.0) : (p == q + 1 && zr > 1.0 ? -0.0 : 0.0);
+    if (!flint_hyp_certified_d(FLINT_HYP_PFQ, reg, ar, ai, p, br, bi, q, zr, fzi, &vr, &vi))
+        return false;
+    *rr = vr; *ri = vi;
+    *is_c = cplx || vi != 0.0 || (p == q + 1 && q >= 1 && zr > 1.0);
+    return true;
+}
+
+/* ------------------------------------------------------------------ */
 /*  HypergeometricU and the Whittaker functions, complex z             */
 /* ------------------------------------------------------------------ */
 
@@ -1903,6 +2043,37 @@ bool sf_machine_hyperu_c(double a, double b, double zr, double zi,
         return isfinite(*rr) && isfinite(*ri);
     }
     return hyu_conn_c(a, b, zr, zi, li, rr, ri);
+}
+
+/* HypergeometricU's machine surface (scalar, packed / NDArray, Compile[]):
+ * the real kernel for real a, b, z > 0, the complex-z kernel for real a, b and
+ * a complex z or a real z < 0 (the cut, principal branch arg z = +pi), and the
+ * certified arb value (acb_hypgeom_u) wherever a kernel declines, the
+ * parameters are complex, or the value is not a normal double. */
+bool sf_hyp_u_point(double ar, double ai, double br, double bi,
+                    double zr, double zi, bool zc,
+                    double* rr, double* ri, bool* is_c) {
+    bool cplx = zc || ai != 0.0 || bi != 0.0;
+    if (zr == 0.0 && (!zc || zi == 0.0)) return false;   /* z = 0: a limit, the Expr path's */
+    double vr = 0.0, vi = 0.0;
+    bool ok = false, vc = zc;
+    if (ai == 0.0 && bi == 0.0) {
+        if (!zc && sf_machine_hyperu(ar, br, zr, &vr)) { ok = true; vi = 0.0; vc = false; }
+        else if (zc || zr < 0.0) {
+            ok = sf_machine_hyperu_c(ar, br, zr, zc ? zi : 0.0, &vr, &vi);
+            vc = true;
+        }
+    }
+    if (ok && hy_normal(vr) && hy_normal(vi)) {
+        *rr = vr; *ri = vc ? vi : 0.0; *is_c = vc;
+        return true;
+    }
+    double A[1] = { ar }, AI[1] = { ai }, B[1] = { br }, BI[1] = { bi };
+    if (!flint_hyp_certified_d(FLINT_HYP_U, 0, A, AI, 1, B, BI, 1, zr, zc ? zi : 0.0, &vr, &vi))
+        return false;
+    *rr = vr; *ri = vi;
+    *is_c = cplx || vi != 0.0 || zr < 0.0;
+    return true;
 }
 
 /* Real U(a, b, z), z > 0, a > 0, by its integral representation [DLMF 13.4.4]

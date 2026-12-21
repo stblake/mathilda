@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <float.h>
 #include "numeric.h"           /* arg_is_inexact, numeric_lower_mpfr_to_machine */
 
 #if defined(USE_FLINT) && defined(USE_MPFR)
@@ -4971,6 +4972,201 @@ bool flint_pfq_continued_d(const double* ar, const double* ai, size_t P,
     return ok;
 }
 
+/* ------------------------------------------------------------------ */
+/*  The certified hypergeometric evaluator                             */
+/* ------------------------------------------------------------------ */
+/* Every numeric hypergeometric value that a machine kernel cannot vouch for --
+ * an argument above machine precision, a machine call the double kernel
+ * declined (heavy cancellation, a terminating series of high degree, large
+ * parameters), a result outside the double range -- is computed here, by arb,
+ * and only ever returned with `outb` CERTIFIED bits. Mathilda has no
+ * significance arithmetic: a machine-precision argument asks for a full
+ * machine-precision answer, so the precision the series needs is found by
+ * asking the ball, not by tracking the arguments' precision. The ladder starts
+ * at outb + NB_GUARD and climbs by the measured shortfall (doubling when the
+ * ball is not even finite: the cancellation overflowed the rung) up to
+ * HC_MAX_WP; it never emits a value it could not certify -- such a call stays
+ * unevaluated rather than printing digits nobody computed (issue #195: the
+ * degree-700 polynomial 2F1(-700, 3/2; 5/2; 2 + I) cancels ~840 bits).
+ *
+ * The kernel per shape is arb's own, each with the transformations the plain
+ * series lacks: acb_hypgeom_0f1 (Bessel asymptotics), acb_hypgeom_m (Kummer
+ * and the large-|z| asymptotic series), acb_hypgeom_u, acb_hypgeom_2f1 (the
+ * linear-fractional transformations and the degenerate cases), acb_hypgeom_pfq
+ * for every other convergent or terminating series, and the p+1Fp analytic
+ * continuation above (pc_eval) for p = q + 1 >= 3 off the unit disc. */
+
+#define HC_MAX_WP 65536
+
+typedef struct {
+    int kind;                       /* FLINT_HYP_PFQ or FLINT_HYP_U          */
+    int reg;                        /* divide by prod Gamma(b_j) (limit at poles) */
+    size_t p, q;
+    const Expr* const* a; const Expr* const* b; const Expr* z;   /* Expr source */
+    const double *ar, *ai, *br, *bi; double zr, zi;              /* or doubles  */
+} HcSrc;
+
+static int hc_load(const HcSrc* s, acb_ptr A, acb_ptr B, acb_t Z, slong wp) {
+    if (s->z) {
+        for (size_t i = 0; i < s->p; i++) if (!expr_to_acb(s->a[i], A + i, wp)) return 0;
+        for (size_t j = 0; j < s->q; j++) if (!expr_to_acb(s->b[j], B + j, wp)) return 0;
+        return expr_to_acb(s->z, Z, wp);
+    }
+    for (size_t i = 0; i < s->p; i++) acb_set_d_d(A + i, s->ar[i], s->ai ? s->ai[i] : 0.0);
+    for (size_t j = 0; j < s->q; j++) acb_set_d_d(B + j, s->br[j], s->bi ? s->bi[j] : 0.0);
+    acb_set_d_d(Z, s->zr, s->zi);   /* -0. is 0: a cut point is taken from below */
+    return 1;
+}
+
+/* p+1Fp, p >= 2, non-terminating, off the disc |z| <= 3/4: the continuation. */
+static int hc_needs_continuation(const HcSrc* s, acb_srcptr A, const acb_t Z) {
+    if (s->kind != FLINT_HYP_PFQ || s->p != s->q + 1 || s->q < 2) return 0;
+    for (size_t i = 0; i < s->p; i++) if (pc_nonpos_int(A + i)) return 0;
+    return pc_abs_d(Z) > PC_INNER;
+}
+
+/* One evaluation at working precision wp; 0 when the inputs are not numbers or
+ * the shape has no kernel (p > q + 1 not terminating). */
+static int hc_eval(const HcSrc* s, acb_t R, slong wp) {
+    size_t p = s->p, q = s->q;
+    acb_ptr A = _acb_vec_init((slong)(p ? p : 1));
+    acb_ptr B = _acb_vec_init((slong)(q ? q : 1));
+    acb_t Z; acb_init(Z);
+    int ok = 0;
+    if (!hc_load(s, A, B, Z, wp)) goto out;
+    if (s->kind == FLINT_HYP_U) {
+        if (p != 1 || q != 1) goto out;
+        acb_hypgeom_u(R, A, B, Z, wp);
+        ok = 1; goto out;
+    }
+    if (p == 0 && q == 1)      acb_hypgeom_0f1(R, B, Z, s->reg, wp);
+    else if (p == 1 && q == 1) {
+        /* acb_hypgeom_m prefers its large-|z| asymptotic expansion, whose error
+         * bound fails for a large b: 1F1(1; 466.5; -307.39) at 132 bits came
+         * back after ~1 s with no correct bit, at every rung below ~500 bits.
+         * While |z| <= |b| the series (with Kummer's transformation for
+         * Re z < 0) is short and converges geometrically: 0.3 ms. */
+        if (pc_abs_d(Z) <= pc_abs_d(B)) acb_hypgeom_m_1f1(R, A, B, Z, s->reg, wp);
+        else acb_hypgeom_m(R, A, B, Z, s->reg, wp);
+    }
+    else if (p == 2 && q == 1)
+        acb_hypgeom_2f1(R, A, A + 1, B, Z, s->reg ? ACB_HYPGEOM_2F1_REGULARIZED : 0, wp);
+    else if (hc_needs_continuation(s, A, Z)) {
+        PcSrc ps; memset(&ps, 0, sizeof ps);
+        ps.P = p; ps.a = s->a; ps.b = s->b; ps.z = s->z;
+        ps.ar = s->ar; ps.ai = s->ai; ps.br = s->br; ps.bi = s->bi; ps.zr = s->zr; ps.zi = s->zi;
+        /* the continuation runs its own certifying ladder at wp - NB_GUARD bits */
+        if (!nb_perturbed_ladder(pc_eval_cb, &ps, wp - NB_GUARD, R)) goto out;
+        if (s->reg) {
+            acb_t g; acb_init(g);
+            for (size_t j = 0; j < q; j++) { acb_rgamma(g, B + j, wp); acb_mul(R, R, g, wp); }
+            acb_clear(g);
+        }
+    } else {
+        int term = 0;
+        for (size_t i = 0; i < p; i++) term |= pc_nonpos_int(A + i);
+        if (p > q + 1 && !term) goto out;            /* divergent: no value */
+        acb_hypgeom_pfq(R, A, (slong)p, B, (slong)q, Z, s->reg, wp);
+    }
+    ok = 1;
+out:
+    _acb_vec_clear(A, (slong)(p ? p : 1));
+    _acb_vec_clear(B, (slong)(q ? q : 1));
+    acb_clear(Z);
+    return ok;
+}
+
+/* The ladder: 1 with R certified to outb + 4 relative bits (or exactly zero, or
+ * a ball around zero whose radius is below 2^-(outb + 1100), i.e. a zero at
+ * every precision a caller can print), 0 otherwise. */
+static int hc_run(const HcSrc* s, slong outb, acb_t R) {
+    slong want = outb + 4;
+    slong wp = outb + NB_GUARD;
+    int blowups = 0;
+    while (wp <= HC_MAX_WP) {
+        if (!hc_eval(s, R, wp)) return 0;
+        if (!acb_is_finite(R)) {
+            /* a ball that blew up (a Gamma factor near a pole at low precision,
+             * a transformation's cancelling pieces): climb a few times; the
+             * callers have excluded the genuine poles, so a value that stays
+             * infinite is no value */
+            if (++blowups > 5) return 0;
+            wp *= 2;
+            continue;
+        }
+        if (acb_is_exact(R) && acb_is_zero(R)) return 1;
+        if (acb_contains_zero(R)) {
+            if (mag_cmp_2exp_si(arb_radref(acb_realref(R)), -(outb + 1100)) < 0 &&
+                mag_cmp_2exp_si(arb_radref(acb_imagref(R)), -(outb + 1100)) < 0) return 1;
+            wp *= 2;
+            continue;
+        }
+        slong acc = acb_rel_accuracy_bits(R);
+        if (acc >= want) return 1;
+        slong next = wp + (want - acc) + NB_GUARD;
+        if (next < wp + wp / 4) next = wp + wp / 4;
+        wp = next;
+    }
+    return 0;
+}
+
+static long hc_gov_bits(const HcSrc* s) {
+    long best = numeric_min_inexact_bits(s->z);
+    for (size_t i = 0; i < s->p; i++) {
+        long b = numeric_min_inexact_bits(s->a[i]);
+        if (b > 0 && (best == 0 || b < best)) best = b;
+    }
+    for (size_t j = 0; j < s->q; j++) {
+        long b = numeric_min_inexact_bits(s->b[j]);
+        if (b > 0 && (best == 0 || b < best)) best = b;
+    }
+    return best < 53 ? 53 : best;
+}
+
+Expr* flint_num_hyp_certified(int kind, int reg, const Expr* const* a, size_t p,
+                              const Expr* const* b, size_t q, const Expr* z) {
+    if (p > 32 || q > 32) return NULL;
+    HcSrc s; memset(&s, 0, sizeof s);
+    s.kind = kind; s.reg = reg; s.p = p; s.q = q; s.a = a; s.b = b; s.z = z;
+    slong outb = (slong)hc_gov_bits(&s);
+    acb_t R; acb_init(R);
+    Expr* out = NULL;
+    if (hc_run(&s, outb, R)) {
+        if (acb_contains_zero(R)) acb_zero(R);
+        out = acb_to_expr(R, outb);
+        if (out && outb <= 53) out = numeric_lower_mpfr_to_machine(out);
+    }
+    acb_clear(R);
+    return out;
+}
+
+bool flint_hyp_certified_d(int kind, int reg, const double* ar, const double* ai, size_t p,
+                           const double* br, const double* bi, size_t q,
+                           double zr, double zi, double* rr, double* ri) {
+    if (p > 32 || q > 32) return false;
+    HcSrc s; memset(&s, 0, sizeof s);
+    s.kind = kind; s.reg = reg; s.p = p; s.q = q;
+    s.ar = ar; s.ai = ai; s.br = br; s.bi = bi; s.zr = zr; s.zi = zi;
+    acb_t R; acb_init(R);
+    bool ok = false;
+    if (hc_run(&s, 53, R)) {
+        if (acb_contains_zero(R)) acb_zero(R);
+        /* an imaginary ball around zero beside a certified real part is a real
+         * value (acb_to_expr's rule) */
+        double vr = arf_get_d(arb_midref(acb_realref(R)), ARF_RND_NEAR);
+        double vi = arb_contains_zero(acb_imagref(R)) ? 0.0
+                  : arf_get_d(arb_midref(acb_imagref(R)), ARF_RND_NEAR);
+        /* the machine surfaces carry normal doubles only (numeric tower
+         * policy): a value past either end of the range is the MPFR
+         * caller's -- flint_num_hyp_certified -- to answer */
+        ok = isfinite(vr) && isfinite(vi) &&
+             (vr == 0.0 || fabs(vr) >= DBL_MIN) && (vi == 0.0 || fabs(vi) >= DBL_MIN);
+        if (ok) { *rr = vr; *ri = vi; }
+    }
+    acb_clear(R);
+    return ok;
+}
+
 Expr* flint_num_meijerg(const Expr* const* a, size_t n, size_t p,
                         const Expr* const* b, size_t m, size_t q,
                         const Expr* z, const Expr* r) {
@@ -5855,6 +6051,16 @@ bool flint_pfq_continued_d(const double* ar, const double* ai, size_t P,
                            double zr, double zi, double* rr, double* ri) {
     (void)ar; (void)ai; (void)P; (void)br; (void)bi; (void)zr; (void)zi; (void)rr; (void)ri;
     return false;
+}
+Expr* flint_num_hyp_certified(int kind, int reg, const Expr* const* a, size_t p,
+                              const Expr* const* b, size_t q, const Expr* z) {
+    (void)kind; (void)reg; (void)a; (void)p; (void)b; (void)q; (void)z; return NULL;
+}
+bool flint_hyp_certified_d(int kind, int reg, const double* ar, const double* ai, size_t p,
+                           const double* br, const double* bi, size_t q,
+                           double zr, double zi, double* rr, double* ri) {
+    (void)kind; (void)reg; (void)ar; (void)ai; (void)p; (void)br; (void)bi; (void)q;
+    (void)zr; (void)zi; (void)rr; (void)ri; return false;
 }
 Expr* flint_num_meijerg(const Expr* const* a, size_t n, size_t p,
                         const Expr* const* b, size_t m, size_t q,

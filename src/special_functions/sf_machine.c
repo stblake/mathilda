@@ -1292,9 +1292,16 @@ static bool hyperu_asymptotic(double a, double b, double z, double* out) {
 
 /* 1/Gamma(x), finite everywhere: 0 at the non-positive-integer poles of Gamma,
  * where libm tgamma returns a NaN/Inf that would otherwise poison the sum. */
+/* 1/Gamma(x): exactly 0 at a pole; NaN (every caller then declines, to arb)
+ * when Gamma(x) overflows or 1/Gamma(x) is not a normal double. A flushed 0
+ * here once dropped a whole term of the connection formula:
+ * U(160.25, -19.5, 23.265625) has 1/Gamma(180.75) = 0 in double, and the
+ * remaining term came back as the value, -2.6*10^-234 for 2.1*10^-342. */
 static double hyperu_rgamma(double x) {
     if (x <= 0.0 && x == floor(x)) return 0.0;
-    return 1.0 / tgamma(x);
+    double r = 1.0 / tgamma(x);
+    if (!isfinite(r) || fabs(r) < DBL_MIN) return NAN;
+    return r;
 }
 
 /* Regime 3 -- the Kummer connection formula for NON-integer b:

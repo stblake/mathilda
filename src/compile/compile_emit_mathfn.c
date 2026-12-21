@@ -191,7 +191,8 @@ int emit_mathfn(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* 
      * kernel signature can express, so the two literal Lists are destructured
      * here and flattened into the consecutive block the n-ary opcode wants,
      * with p passed as the leading element so the kernel can find the split. */
-    if (strcmp(h, "HypergeometricPFQ") == 0 && na == 3) {
+    if ((strcmp(h, "HypergeometricPFQ") == 0 ||
+         strcmp(h, "HypergeometricPFQRegularized") == 0) && na == 3) {
         const Expr* la = A[0];
         const Expr* lb = A[1];
         if (la->type != EXPR_FUNCTION || la->data.function.head->type != EXPR_SYMBOL
@@ -210,9 +211,12 @@ int emit_mathfn(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* 
         bool cx = false;    /* any complex operand: the complex arm, OP_KERNN_C */
         for (size_t i = 0; i < total; i++) {
             CompileType t;
-            if (!infer_type(c, parts[i], &t) || CT_IS_ARRAY(t) || t == CT_BOOL)
-                { c->ok = false; return -1; }
-            cx |= (t == CT_COMPLEX);
+            if (!infer_type(c, parts[i], &t)) { c->ok = false; return -1; }
+            /* only z (the last operand) may be an array: a tile in the fused loop */
+            if (CT_IS_ARRAY(t) && i + 1 < total) { c->ok = false; return -1; }
+            CompileType e = CT_IS_ARRAY(t) ? CT_ELEM(t) : t;
+            if (e == CT_BOOL) { c->ok = false; return -1; }
+            cx |= (e == CT_COMPLEX);
         }
         CompileType et = cx ? CT_COMPLEX : CT_REAL;
 
@@ -231,6 +235,20 @@ int emit_mathfn(Ctx* c, const char* h, const Expr* e, Expr** A, size_t na, Val* 
         for (size_t i = 0; i < total && c->ok; i++) {
             Val v;
             if (!emit(c, parts[i], &v)) return -1;
+            if (val_is_tile(v)) {
+                /* z inside a strip-mined loop: the parameters broadcast, the
+                 * kernel reads z per element (VKERNN, as WeierstrassP's u) */
+                if (i + 1 < total) { c->ok = false; return -1; }
+                coerce(c, &v, et);
+                if (!c->ok) return -1;
+                Slot kpt; memset(&kpt, 0, sizeof kpt); kpt.p = (const void*)k->cplx;
+                int dst = alloc_tile(c);
+                ins_f(c, cx ? OP_VKERNN_C : OP_VKERNN_R, (uint16_t)total, (uint32_t)dst,
+                      (uint32_t)base, (uint32_t)v.reg, kpt);
+                c->temp_top = (base - c->nlocals);
+                out->reg = dst; out->tmp = true; out->type = et;
+                return c->ok ? 1 : -1;
+            }
             coerce(c, &v, et);
             if (!c->ok) return -1;
             ins(c, OP_MOVE, (uint32_t)(base + 1 + (int)i), (uint32_t)v.reg, 0, z);

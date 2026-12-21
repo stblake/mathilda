@@ -406,7 +406,7 @@ bool infer_type(Ctx* c, const Expr* e, CompileType* out) {
         *out = ta; return true;
     }
     if (h == SYM_Conjugate && na == 1) { IT(0, ta); *out = ta; return true; }
-    if (h == SYM_HypergeometricPFQ && na == 3) {
+    if ((h == SYM_HypergeometricPFQ || h == SYM_HypergeometricPFQRegularized) && na == 3) {
         const Expr* la = A[0];
         const Expr* lb = A[1];
         if (la->type != EXPR_FUNCTION || la->data.function.head->type != EXPR_SYMBOL
@@ -423,16 +423,22 @@ bool infer_type(Ctx* c, const Expr* e, CompileType* out) {
             CompileType t;
             if (!infer_type(c, lb->data.function.args[j], &t) || CT_IS_ARRAY(t) || t == CT_BOOL) return false;
         }
-        IT(2, ta); if (CT_IS_ARRAY(ta) || ta == CT_BOOL) return false;
+        /* z a scalar or an ARRAY: the head threads over z (a buffer z is
+         * what its builtin maps), and the fused loop feeds it as a tile. */
+        IT(2, ta);
+        CompileType ez = CT_IS_ARRAY(ta) ? CT_ELEM(ta) : ta;
+        if (ez == CT_BOOL) return false;
         /* Complex anywhere -> the kernel's complex arm (OP_KERNN_C). */
-        bool cx = (ta == CT_COMPLEX);
+        bool cx = (ez == CT_COMPLEX);
         for (size_t i = 0; i < np && !cx; i++) {
             CompileType t; infer_type(c, la->data.function.args[i], &t); cx = (t == CT_COMPLEX);
         }
         for (size_t j = 0; j < nq && !cx; j++) {
             CompileType t; infer_type(c, lb->data.function.args[j], &t); cx = (t == CT_COMPLEX);
         }
-        *out = cx ? CT_COMPLEX : CT_REAL; return true;
+        CompileType et = cx ? CT_COMPLEX : CT_REAL;
+        *out = CT_IS_ARRAY(ta) ? CT_ARRAY(et, CT_RANK(ta)) : et;
+        return true;
     }
     /* WeierstrassP / PPrime / Zeta / Sigma [u, {g2, g3}]: a literal two-element
      * List of scalar invariants, u a scalar or an ARRAY (the head threads over

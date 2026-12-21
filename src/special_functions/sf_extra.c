@@ -6,7 +6,6 @@
  *   InverseGudermannian[z]  2 ArcTanh[Tan[z/2]]
  *   DawsonF[z]              Sqrt[Pi]/2 Exp[-z^2] Erfi[z]
  *   GammaRegularized[a, z]  Gamma[a, z]/Gamma[a]   (and [a, z0, z1])
- *   Hypergeometric2F1Regularized[a, b, c, z]   2F1(a, b; c; z)/Gamma[c]
  *   EllipticNomeQ[m]        Exp[-Pi EllipticK[1 - m]/EllipticK[m]]
  *   InverseEllipticNomeQ[q] (EllipticTheta[2, 0, q]/EllipticTheta[3, 0, q])^4
  *   KleinInvariantJ[tau]    4/27 (1 - l + l^2)^3/(l^2 (1 - l)^2), l = lambda(tau)
@@ -146,24 +145,6 @@ bool sfx_gamma_regularized_c(double ar, double ai, double zr, double zi,
     return true;
 }
 
-/* 2F1 regularized: 2F1/Gamma(c); declines at c a nonpositive integer (the
- * template's limit form answers there). */
-bool sfx_hyper2f1reg_n(const double* re, const double* im, size_t n, double* rr, double* ri) {
-    if (n != 4) return false;
-    if (im[2] == 0.0 && re[2] <= 0.0 && re[2] == floor(re[2])) return false;
-    double fr, fi, gr, gi;
-    bool cplx = im[0] != 0.0 || im[1] != 0.0 || im[2] != 0.0 || im[3] != 0.0;
-    if (cplx) {
-        if (!sf_machine_hyper2f1_c(re[0], im[0], re[1], im[1], re[2], im[2], re[3], im[3], &fr, &fi))
-            return false;
-    } else {
-        if (!sf_machine_hyper2f1(re[0], re[1], re[2], re[3], &fr)) return false;
-        fi = 0.0;
-    }
-    if (!gamma_machine_complex(re[2], im[2], &gr, &gi)) return false;
-    return cx_div(fr, fi, gr, gi, rr, ri);
-}
-
 /* EllipticNomeQ q(m) = exp(-Pi K(1-m)/K(m)): real for 0 <= m < 1. */
 bool sfx_nome_r(double m, double* o) {
     if (m == 0.0) { *o = 0.0; return true; }
@@ -285,8 +266,6 @@ static const NDUnaryKernel NDKU_DedekindEta =
     { sfx_dedekind_eta_c, NULL, false, false, NULL, NULL, false, NULL };
 static const NDBinaryKernel NDKB_GammaRegularized =
     { .cplx = sfx_gamma_regularized_c, .real_closed = true };
-static const NDNaryKernel NDKN_Hypergeometric2F1Regularized =
-    { sfx_hyper2f1reg_n, 4, true, 0 };
 
 /* ---- builtin plumbing ------------------------------------------------------------ */
 
@@ -544,34 +523,6 @@ Expr* builtin_gammaregularized(Expr* res) {
     return r;
 }
 
-/* Hypergeometric2F1Regularized[a, b, c, z] = 2F1(a, b; c; z)/Gamma[c], with
- * the limit at c = -m, m a nonnegative integer:
- * (a)_(m+1) (b)_(m+1)/(m+1)! z^(m+1) 2F1(a+m+1, b+m+1; m+2; z). */
-Expr* builtin_hypergeometric2f1regularized(Expr* res) {
-    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 4) return NULL;
-    Expr** A = res->data.function.args;
-    double re[4], im[4]; bool cp, all = true;
-    for (int i = 0; i < 4 && all; i++) {
-        if (A[i]->type == EXPR_INTEGER) { re[i] = (double)A[i]->data.integer; im[i] = 0.0; }
-        else all = sx_machine(A[i], &re[i], &im[i], &cp);
-    }
-    bool any_real = false;
-    for (int i = 0; i < 4; i++) any_real |= sx_inexact(A[i]);
-    double rr, ri;
-    if (all && any_real && sfx_hyper2f1reg_n(re, im, 4, &rr, &ri))
-        return (im[0] == 0 && im[1] == 0 && im[2] == 0 && im[3] == 0) ? expr_new_real(rr)
-                                                                       : sx_complex(rr, ri);
-    for (int i = 0; i < 4; i++) if (!sx_numeric(A[i])) return NULL;
-    Expr* r = sx_template(
-        "Function[{a, b, c, z}, If[TrueQ[IntegerQ[Rationalize[c]] && c <= 0], "
-        "With[{m = -Rationalize[c]}, Pochhammer[a, m + 1] Pochhammer[b, m + 1]/(m + 1)! z^(m + 1) "
-        "Hypergeometric2F1[a + m + 1, b + m + 1, m + 2, z]], Hypergeometric2F1[a, b, c, z]/Gamma[c]]]",
-        A, 4);
-    if (!r) return NULL;
-    if (!any_real && sx_has_head(r, "Hypergeometric2F1")) { expr_free(r); return NULL; }
-    return r;
-}
-
 /* ---- ClebschGordan and SphericalHarmonicY -------------------------------------------- */
 
 /* ClebschGordan[{j1, m1}, {j2, m2}, {j, m}]: <j1 m1 j2 m2 | j m> by Racah's
@@ -644,9 +595,6 @@ void sf_extra_init(void) {
         { "GammaRegularized", builtin_gammaregularized,
           "GammaRegularized[a, z]\n\tgives the regularized incomplete gamma function Q(a, z) = Gamma[a, z]/Gamma[a].\n"
           "GammaRegularized[a, z0, z1]\n\tgives Q(a, z0) - Q(a, z1)." },
-        { "Hypergeometric2F1Regularized", builtin_hypergeometric2f1regularized,
-          "Hypergeometric2F1Regularized[a, b, c, z]\n\tgives the regularized hypergeometric function\n"
-          "\tHypergeometric2F1[a, b, c, z]/Gamma[c], finite at c = 0, -1, -2, ...." },
         { "EllipticNomeQ", builtin_ellipticnomeq,
           "EllipticNomeQ[m]\n\tgives the nome q = Exp[-Pi EllipticK[1 - m]/EllipticK[m]] of parameter m." },
         { "InverseEllipticNomeQ", builtin_inverseellipticnomeq,
@@ -681,5 +629,4 @@ void sf_extra_init(void) {
     symtab_set_ndarray_unary_kernel("KleinInvariantJ", &NDKU_KleinInvariantJ);
     symtab_set_ndarray_unary_kernel("DedekindEta", &NDKU_DedekindEta);
     symtab_set_ndarray_binary_kernel("GammaRegularized", &NDKB_GammaRegularized);
-    symtab_set_ndarray_nary_kernel("Hypergeometric2F1Regularized", &NDKN_Hypergeometric2F1Regularized);
 }

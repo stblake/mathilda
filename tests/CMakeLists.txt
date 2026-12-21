@@ -1964,6 +1964,17 @@ add_executable(hypergeopfq_tests test_hypergeopfq.c $<TARGET_OBJECTS:mathilda_co
 target_link_libraries(hypergeopfq_tests m)
 target_include_directories(hypergeopfq_tests PRIVATE ../src)
 
+# The hypergeometric accuracy suite (issue #195): ~1300 arb-referenced points
+# x {machine, all-machine, 30-digit MPFR, exact -> N[.., 30]} for 0F1, 1F1, U,
+# 2F1, pFq and the regularized heads (data: data/hypergeometric_accuracy/).
+# Push tier: the name carries no corpus/stress marker on purpose (~10 s).
+add_executable(hypergeometric_accuracy_tests test_hypergeometric_accuracy.c $<TARGET_OBJECTS:mathilda_common>)
+target_link_libraries(hypergeometric_accuracy_tests m)
+target_include_directories(hypergeometric_accuracy_tests PRIVATE ../src)
+add_test(NAME hypergeometric_accuracy_tests COMMAND hypergeometric_accuracy_tests
+         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+set_tests_properties(hypergeometric_accuracy_tests PROPERTIES TIMEOUT 600)
+
 add_executable(cond_tests test_cond.c $<TARGET_OBJECTS:mathilda_common>)
 target_link_libraries(cond_tests m)
 target_include_directories(cond_tests PRIVATE ../src)

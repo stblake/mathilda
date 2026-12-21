@@ -1,5 +1,5 @@
 /* sf_extra.h -- Haversine, Gudermannian (and inverses), DawsonF,
- * GammaRegularized, Hypergeometric2F1Regularized, EllipticNomeQ,
+ * GammaRegularized, EllipticNomeQ,
  * InverseEllipticNomeQ, KleinInvariantJ, DedekindEta, ClebschGordan,
  * SphericalHarmonicY (src/special_functions/sf_extra.c). */
 #ifndef SF_EXTRA_H
@@ -17,7 +17,6 @@ bool sfx_inverse_gudermannian_r(double x, double* o);
 bool sfx_dawson_r(double x, double* o);
 bool sfx_dawson_c(double x, double y, double* re, double* im);
 bool sfx_gamma_regularized_c(double ar, double ai, double zr, double zi, double* rr, double* ri);
-bool sfx_hyper2f1reg_n(const double* re, const double* im, size_t n, double* rr, double* ri);
 bool sfx_nome_r(double m, double* o);
 bool sfx_nome_c(double mr, double mi, double* re, double* im);
 bool sfx_inverse_nome_r(double q, double* o);

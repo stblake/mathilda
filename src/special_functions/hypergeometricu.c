@@ -57,6 +57,12 @@
 #include <mpfr.h>
 #endif
 
+#ifdef USE_FLINT
+#define HU_HAVE_CERTIFIED 1
+#else
+#define HU_HAVE_CERTIFIED 0
+#endif
+
 /* ------------------------------------------------------------------ */
 /* Expression-building shorthands                                      */
 /* ------------------------------------------------------------------ */
@@ -297,6 +303,22 @@ static Expr* hu_numeric_flint(const Expr* a_e, const Expr* b_e, const Expr* z_e)
 /* ------------------------------------------------------------------ */
 
 static Expr* hypergeometricu_eval(Expr* a_e, Expr* b_e, Expr* z_e) {
+    /* A NUMERIC call with an inexact argument (MPFR, mixed machine / MPFR, or
+     * a machine call whose value is no normal double): the certified arb
+     * value at the governing precision, and nothing else -- the exact
+     * reductions below evaluated at an inexact point cancel (the terminating
+     * polynomial) or need not be accurate. z = 0 is the one exception: a
+     * limit, answered by hu_at_zero. */
+    if (hu_is_number(a_e) && hu_is_number(b_e) && hu_is_number(z_e) &&
+        (hu_is_inexact(a_e) || hu_is_inexact(b_e) || hu_is_inexact(z_e)) &&
+        !hu_is_zero(z_e)) {
+        const Expr* A[1] = { a_e };
+        const Expr* B[1] = { b_e };
+        Expr* v = flint_num_hyp_certified(FLINT_HYP_U, 0, A, 1, B, 1, z_e);
+        if (v && hu_is_number(v)) return v;
+        expr_free(v);
+        if (HU_HAVE_CERTIFIED) return NULL;
+    }
     /* Exact reductions (symbolic or numeric). */
     if (a_e->type == EXPR_INTEGER && a_e->data.integer == 0)      /* U(0,b,z) = 1 */
         return expr_new_integer(1);
@@ -384,16 +406,13 @@ static Expr* hypergeometricu_eval(Expr* a_e, Expr* b_e, Expr* z_e) {
 /* One point: real a, b; z real or complex. A real z < 0 is on the branch cut
  * (the z^(1-b) term): the real kernel declines and the complex kernel answers on
  * the principal branch, arg z = +pi. */
-static bool hu_point(double a, double b, double zr, double zi, bool zc,
-                     double* rr, double* ri, bool* is_c) {
-    if (!zc) {
-        *is_c = false; *ri = 0.0;
-        if (sf_machine_hyperu(a, b, zr, rr)) return true;
-        if (!(zr < 0.0)) return false;
-        zi = 0.0;
-    }
-    *is_c = true;
-    return sf_machine_hyperu_c(a, b, zr, zi, rr, ri);
+static bool hu_point(double a, double ai, double b, double bi, double zr, double zi,
+                     bool zc, double* rr, double* ri, bool* is_c) {
+    /* sf_hyp_u_point: the double kernels where they can vouch for the value,
+     * the certified arb value elsewhere -- shared with the Compile[] kernel. */
+    if (!sf_hyp_u_point(a, ai, b, bi, zr, zi, zc, rr, ri, is_c)) return false;
+    if (zc || ai != 0.0 || bi != 0.0) *is_c = true;
+    return true;
 }
 
 /* The scalar machine gate, ahead of the exact reductions: a, b, z machine-scalar
@@ -405,9 +424,9 @@ static bool hu_point(double a, double b, double zr, double zi, bool zc,
 static Expr* hu_machine(Expr* res) {
     SFMachineArgs ma;
     if (!sf_machine_scalar_args(res, &ma) || ma.n != 3) return NULL;
-    if (ma.is_complex[0] || ma.is_complex[1]) return NULL;
     double rr, ri; bool is_c;
-    if (!hu_point(ma.re[0], ma.re[1], ma.re[2], ma.im[2], ma.is_complex[2], &rr, &ri, &is_c))
+    if (!hu_point(ma.re[0], ma.im[0], ma.re[1], ma.im[1], ma.re[2], ma.im[2],
+                  ma.is_complex[2], &rr, &ri, &is_c))
         return NULL;
     return is_c ? sf_machine_complex_result(rr, ri) : expr_new_real(rr);
 }
@@ -431,7 +450,10 @@ static Expr* hypergeometricu_ndarray(const Expr* a_e, const Expr* b_e,
         double* o = malloc(sizeof(double) * (sz ? sz : 1));
         if (!o) return ndarray_delist_and_reeval(res);
         size_t i = 0;
-        for (; i < sz; i++) if (!sf_machine_hyperu(ad, bd, x[i], &o[i])) break;
+        for (; i < sz; i++) {
+            double oi; bool c;
+            if (!hu_point(ad, 0.0, bd, 0.0, x[i], 0.0, false, &o[i], &oi, &c) || c) break;
+        }
         if (i == sz)
             return expr_new_ndarray_like(z_e, z_e->data.ndarray.rank,
                                          z_e->data.ndarray.dims, o, NDT_FLOAT64);
@@ -443,7 +465,7 @@ static Expr* hypergeometricu_ndarray(const Expr* a_e, const Expr* b_e,
     for (size_t i = 0; i < sz; i++) {
         double xr, xi, rr, ri; bool is_c;
         ndt_get(z_e->data.ndarray.data, i, dt, &xr, &xi);
-        if (!hu_point(ad, bd, xr, xi, zc, &rr, &ri, &is_c)) {
+        if (!hu_point(ad, 0.0, bd, 0.0, xr, xi, zc, &rr, &ri, &is_c)) {
             free(buf);
             return ndarray_delist_and_reeval(res);
         }

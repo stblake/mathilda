@@ -220,6 +220,22 @@ static void test_hyperu_one_one_inexact_zero(void) {
     assert_eval_eq("HypergeometricU[1/2, 1, 0.]", "ComplexInfinity", 0);
 }
 
+/* Issue #195 review: a large parameter. 1/Gamma(180.75) flushed to 0 in
+ * double dropped a term of the Kummer connection formula, and the other term
+ * came back as the value (-2.6*10^-234 for 2.1*10^-342); other large-a calls
+ * stayed unevaluated. Values past the double range are 53-bit MPFR numbers
+ * (no subnormal machine numbers). References: arb. */
+static void test_hyperu_large_parameter(void) {
+    assert_eval_eq("With[{u = HypergeometricU[160.25, -19.5, 23.265625]}, "
+                   "Abs[u/2.1124926078347159055238748168209954`40*^-342 - 1] < 1*^-14]", "True", 0);
+    assert_eval_eq("With[{u = HypergeometricU[158, -1, 14.421875]}, "
+                   "Abs[u/5.6429128672900244085480598914658562`40*^-319 - 1] < 1*^-14]", "True", 0);
+    assert_eval_eq("With[{u = HypergeometricU[-69.25, 7.5, 69.765625]}, MachineNumberQ[u] && "
+                   "Abs[u/-5.08536394391976557602003406319409109`40*^112 - 1] < 1*^-14]", "True", 0);
+    assert_eval_eq("With[{u = HypergeometricU[-167.25`30, -2.25`30, 13.890625`30]}, "
+                   "Abs[u/-2.918273316946829380324556049492630829104`40*^300 - 1] < 1*^-27]", "True", 0);
+}
+
 int main() {
     symtab_init();
     core_init();
@@ -236,6 +252,7 @@ int main() {
     TEST(test_hyperu_argcount);
     TEST(test_hyperu_attributes);
     TEST(test_hyperu_one_one_inexact_zero);
+    TEST(test_hyperu_large_parameter);
 
     printf("All HypergeometricU tests passed.\n");
     return 0;

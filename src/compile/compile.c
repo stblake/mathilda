@@ -1582,6 +1582,14 @@ int fuse_listable(Ctx* c, const Expr* e) {
         if (fuse_listable(c, e->data.function.args[1]) != 0) return -1;
         return 1;
     }
+    /* HypergeometricPFQ[Regularized] likewise (its parameters are lists):
+     * fusible when z, the third argument, is the only array. */
+    if ((h == SYM_HypergeometricPFQ || h == SYM_HypergeometricPFQRegularized) &&
+        e->data.function.arg_count == 3) {
+        for (size_t i = 0; i < 2; i++)
+            if (fuse_listable(c, e->data.function.args[i]) != 0) return -1;
+        return 1;
+    }
     /* MeijerG is not Listable (its parameters ARE lists) but threads over z,
      * its third argument: fusible when z is the only array-valued argument. */
     if (h == SYM_MeijerG

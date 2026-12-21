@@ -298,6 +298,28 @@ bool flint_pfq_continued_d(const double* ar, const double* ai, size_t P,
                            const double* br, const double* bi,
                            double zr, double zi, double* rr, double* ri);
 
+/* The certified hypergeometric evaluator (issue #195): kind FLINT_HYP_PFQ is
+ * pFq(a; b; z) for every p, q (0F1, 1F1, 2F1 and the p+1Fp continuation by
+ * their own arb kernels; terminating series of any p), kind FLINT_HYP_U is
+ * HypergeometricU (p = q = 1); `reg` divides by prod Gamma(b_j), the limit at
+ * a pole of Gamma(b_j) included. The result carries the minimum inexact
+ * precision of the arguments (floor 53, lowered to machine numbers when that
+ * is 53 and the value is a normal double), and is CERTIFIED: arb's ball has at
+ * least that many correct bits, the working precision climbing as the
+ * cancellation demands (up to 65536 bits). NULL when that cannot be reached,
+ * for non-numeric input, or a value that does not exist. */
+enum { FLINT_HYP_PFQ = 0, FLINT_HYP_U = 1 };
+Expr* flint_num_hyp_certified(int kind, int reg, const Expr* const* a, size_t p,
+                              const Expr* const* b, size_t q, const Expr* z);
+/* The same for double (re, im) inputs (ai / bi may be NULL; zi = -0. on a cut
+ * is the limit from below), answering a correctly rounded-from-certified double
+ * pair: the fallback behind every machine surface of the hypergeometric heads
+ * (scalar, packed / NDArray, Compile[]). False when the value is not a normal
+ * double (|v| < DBL_MIN or overflow) -- the Expr form then answers in MPFR. */
+bool flint_hyp_certified_d(int kind, int reg, const double* ar, const double* ai, size_t p,
+                           const double* br, const double* bi, size_t q,
+                           double zr, double zi, double* rr, double* ri);
+
 /* MeijerG[{{a_1..a_n},{a_n+1..a_p}}, {{b_1..b_m},{b_m+1..b_q}}, z, r] via
  * Slater's theorem over arb's regularized pFq (the dual expansion in 1/w for
  * p > q or p == q, |w| > 1; w = z^(1/r)), with the log case (integer-differing
