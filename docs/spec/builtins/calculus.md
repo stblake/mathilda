@@ -9318,8 +9318,8 @@ it costs one `ParallelIntegrateMixed`. Keys:
 | `"Unknowns"` | `"Total", "Coefficients", "UnitLogs", "SpecialLogs", "Equations", "Denominator", "Solved"` |
 | `"Rungs"` | the retry ladder: `{rung, status}` pairs |
 | `"Prepasses"`, `"Pieces"` | the pre-passes tried (name, image, variable, answered, attempts); one Association per Kummer piece (its integrand, attempts, method, result) |
-| `"Result"`, `"Verdict"`, `"Certificate"` | the result; `"Elementary"` / `"NotElementary"` / `"Failed"`; `"9.2a"`, `"9.2b"`, `"9.2b'"`, `"9.4"`, `"Trager"` (a certificate of Trager's algorithm on a piece or an image, or from the `"TragerConsult"` pre-pass) or None |
-| `"CertificateReason"` | with a certificate: the hypothesis it used. `"9.2b'"` only when the residual is residue-free at the places over infinity as well (`Sqrt[x^3 + 1]`, and `1/((x - 2) Sqrt[x^3 + 1])` after its torsion logand); `"9.2b"` when the unit set is complete, named in the reason (Chebyshev's `x/Sqrt[x^4 + 10 x^2 - 96 x - 72]`: residues `-+1` at `oo+-`, no unit since `[oo+ - oo-]` has infinite order by Proposition 9.4); `"9.4"` for a residue divisor proved non-torsion |
+| `"Result"`, `"Verdict"`, `"Certificate"` | the result; `"Elementary"` / `"NotElementary"` / `"Failed"`; `"NonconstantResidue"` (Part II, Prop. 9.2(a)), `"HolomorphicRemainder"` (9.2(b)), `"ResidueFreeRemainder"` (9.2(b′)), `"NonTorsion"` (9.4), `"Trager"` (a certificate of Trager's algorithm on a piece or an image, or from the `"TragerConsult"` pre-pass) or None |
+| `"CertificateReason"` | with a certificate: the hypothesis it used. `"ResidueFreeRemainder"` only when the residual is residue-free at the places over infinity as well (`Sqrt[x^3 + 1]`, and `1/((x - 2) Sqrt[x^3 + 1])` after its torsion logand); `"HolomorphicRemainder"` when the unit set is complete, named in the reason (Chebyshev's `x/Sqrt[x^4 + 10 x^2 - 96 x - 72]`: residues `-+1` at `oo+-`, no unit since `[oo+ - oo-]` has infinite order by Proposition 9.4); `"NonTorsion"` for a residue divisor proved non-torsion |
 
 The keys after a certificate thrown during the analysis (a non-constant residue,
 a non-torsion divisor) hold what was computed before it: the primes, without
@@ -9328,7 +9328,7 @@ logands, bounds or ansatz. No value contains a `Private`` symbol or a timing.
 ```
 In[1]:= d = ParallelMixed`ParallelMixedData[Exp[x^2], x];
         {d["Tower"]["gens"], d["Bounds"], d["Unknowns"]["Total"], d["Certificate"]}
-Out[1]= {{x, t1}, {{x, 2, "K4"}, {t1, 1, "K2"}, {t1, 0, "K2"}}, 7, "9.2b"}
+Out[1]= {{x, t1}, {{x, 2, "K4"}, {t1, 1, "K2"}, {t1, 0, "K2"}}, 7, "HolomorphicRemainder"}
 ```
 
 **Generator names.** `BuildTower` names its generators `ParallelMixed`t1, t2, …`

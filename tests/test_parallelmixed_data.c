@@ -13,7 +13,7 @@
  *     Private` symbol in any value;
  *   - deterministic generator names (ParallelMixed`t1, u1, y, ...), never a
  *     name of the integrand;
- *   - the certificate label names the hypothesis used (9.2b' only for a residual
+ *   - the certificate label names the hypothesis used (ResidueFreeRemainder only for a residual
  *     residue-free at the places over infinity too), with its reason;
  *   - every record of ParallelMixedData belongs to the reported tower (a model
  *     change reports its own tower, the built one as SurfaceTower; several runs
@@ -129,7 +129,7 @@ static void test_certificates(void) {
     /* Proposition 9.2(b): E^(x^2), every bound proved */
     run("d2 = pmd[Exp[x^2]]; True");
     TRUE_("hasKeys[d2] && privateFree[d2]");
-    TRUE_("d2[\"Verdict\"] === \"NotElementary\" && d2[\"Certificate\"] === \"9.2b\"");
+    TRUE_("d2[\"Verdict\"] === \"NotElementary\" && d2[\"Certificate\"] === \"HolomorphicRemainder\"");
     TRUE_("d2[\"Bounds\"] === {{x, 2, \"K4\"}, {ParallelMixed`t1, 1, \"K2\"}, {ParallelMixed`t1, 0, \"K2\"}}");
     TRUE_("d2[\"Logands\"][\"Special\"] === {ParallelMixed`t1}");
     EQ("d2[\"Unknowns\"][\"Total\"]", "7");
@@ -140,21 +140,21 @@ static void test_certificates(void) {
     TRUE_("Take[d2e[\"Bounds\"], 2] === {{x, 1, \"Option\"}, {ParallelMixed`t1, 1, \"Option\"}}");
     /* (b'): the holomorphic remainder on y^2 = 1 + x^3 */
     run("d3 = pmd[Sqrt[1 + x^3]]; True");
-    TRUE_("hasKeys[d3] && privateFree[d3] && d3[\"Certificate\"] === \"9.2b'\"");
+    TRUE_("hasKeys[d3] && privateFree[d3] && d3[\"Certificate\"] === \"ResidueFreeRemainder\"");
     TRUE_("d3[\"Bounds\"] === {{x, 3, \"K1\"}} && d3[\"Tower\"][\"q\"] === 1 + x^3");
     /* 9.2(a): a residue that is not a constant */
     run("d4 = pmd[1/(x Log[x + Sqrt[1 + x^2]])]; True");
-    TRUE_("hasKeys[d4] && privateFree[d4] && d4[\"Certificate\"] === \"9.2a\"");
+    TRUE_("hasKeys[d4] && privateFree[d4] && d4[\"Certificate\"] === \"NonconstantResidue\"");
     TRUE_("d4[\"Primes\"][[1, \"p\"]] === ParallelMixed`t1 && Length[d4[\"Primes\"][[1, \"Residues\"]]] == 2");
     /* 9.4: a residue divisor proved non-torsion by reduction mod p */
     run("d5 = pmd[1/((x - 1) Sqrt[x^5 + 1])]; True");
-    TRUE_("hasKeys[d5] && privateFree[d5] && d5[\"Certificate\"] === \"9.4\"");
+    TRUE_("hasKeys[d5] && privateFree[d5] && d5[\"Certificate\"] === \"NonTorsion\"");
     TRUE_("d5[\"Torsion\"][\"NonTorsion\"] =!= None");
     /* Chebyshev's -72: the residues at oo+- are -+1, so (b') does not apply; the
        unit set is empty and complete because [oo+ - oo-] has infinite order by
        reduction mod p (Proposition 9.4): a certificate by (b) */
     run("d6 = pmd[x/Sqrt[x^4 + 10 x^2 - 96 x - 72]]; True");
-    TRUE_("d6[\"Certificate\"] === \"9.2b\" && ListQ[d6[\"Units\"][\"NonTorsionAtInfinity\"]]");
+    TRUE_("d6[\"Certificate\"] === \"HolomorphicRemainder\" && ListQ[d6[\"Units\"][\"NonTorsionAtInfinity\"]]");
     TRUE_("StringContainsQ[d6[\"CertificateReason\"], \"Proposition 9.4\"] &&"
           " StringContainsQ[d6[\"CertificateReason\"], \"Proposition 9.2(b)\"]");
     TRUE_("StringContainsQ[d6[\"Units\"][\"CompleteBy\"], \"reduction mod p\"]");
@@ -169,12 +169,12 @@ static void test_certificate_labels(void) {
     /* the torsion residue divisor of 1/((x - 2) y) is realised; the remainder
        -1/(3 y) has no residue anywhere (one place over infinity, deg q odd): (b') */
     run("d12 = pmd[1/((x - 2) Sqrt[x^3 + 1])]; True");
-    TRUE_("d12[\"Certificate\"] === \"9.2b'\" && d12[\"Torsion\"][\"Orders\"][[All, 2]] === {6, 6}");
+    TRUE_("d12[\"Certificate\"] === \"ResidueFreeRemainder\" && d12[\"Torsion\"][\"Orders\"][[All, 2]] === {6, 6}");
     /* residues at the places over (1 + x^2) on y^2 = x^5 - x - 1 whose divisor has
        infinite order: Proposition 9.4, not a holomorphic remainder */
     run("d13 = pmd[1/((x^2 + 1) Sqrt[x^5 - x - 1])]; True");
-    TRUE_("d13[\"Certificate\"] === \"9.4\" && StringStartsQ[d13[\"CertificateReason\"], \"residue divisor not torsion\"]");
-    /* a transcendental tower: (b) with no curve; a residue certificate: 9.2a */
+    TRUE_("d13[\"Certificate\"] === \"NonTorsion\" && StringStartsQ[d13[\"CertificateReason\"], \"residue divisor not torsion\"]");
+    /* a transcendental tower: (b) with no curve; a residue certificate: NonconstantResidue */
     TRUE_("StringContainsQ[d2[\"CertificateReason\"], \"Proposition 9.2(b)\"]");
     TRUE_("StringStartsQ[d4[\"CertificateReason\"], \"a residue that is not a constant\"]");
     /* an elementary run carries no reason */
@@ -276,7 +276,7 @@ static void test_deterministic_names(void) {
     run("ParallelMixed`t1 = 7; ParallelMixed`y = 3; True");
     TRUE_("First[ParallelMixed`BuildTower[Log[x]/(x Sqrt[1 + Log[x]^2]), x]][\"gens\"] === {x, ParallelMixed`t2}");
     TRUE_("ParallelMixed`BuildTower[Log[x]/(x Sqrt[1 + Log[x]^2]), x][[4]] === ParallelMixed`y1");
-    TRUE_("pmd[Exp[x^2]][\"Certificate\"] === \"9.2b\"");
+    TRUE_("pmd[Exp[x^2]][\"Certificate\"] === \"HolomorphicRemainder\"");
     run("Clear[ParallelMixed`t1, ParallelMixed`y]; True");
     TRUE_("First[ParallelMixed`BuildTower[Log[x]/(x Sqrt[1 + Log[x]^2]), x]][\"gens\"] === {x, ParallelMixed`t1}");
     /* RootSum answers in the formal slot form */

@@ -109,7 +109,7 @@ static void test_index2_and_off(void) {
           " {\"not elementary\", s_String /; StringStartsQ[s, \"holomorphic remainder\"], ___}]");
     TRUE_("ParallelMixed`ParallelMixedData[x/Sqrt[x^4 + 10 x^2 - 96 x - 72], x][\"Certificate\"] =!= \"Trager\"");
     TRUE_("With[{d = ParallelMixed`ParallelMixedData[Sqrt[1 + x^3], x, \"Prepasses\" -> False]},"
-          " ! KeyExistsQ[d, \"Prepasses\"] && d[\"Certificate\"] === \"9.2b'\"]");
+          " ! KeyExistsQ[d, \"Prepasses\"] && d[\"Certificate\"] === \"ResidueFreeRemainder\"]");
     /* not one radical, or not algebraic: no consultation */
     TRUE_("! KeyExistsQ[ParallelMixed`ParallelMixedData[E^x/x, x], \"Prepasses\"]");
     TRUE_("ParallelMixed`Private`pmtSingleRadicalIndex[1/((x - 2) (x^2 - 1)^(2/3)), x] === 3 &&"
