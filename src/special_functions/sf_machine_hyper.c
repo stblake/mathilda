@@ -313,14 +313,29 @@ static bool hy_ser_prep(const HySer* s, double zabs, HySerInfo* inf) {
     return true;
 }
 
+/* Is a double-precision series sum accurate enough to keep? Each term
+ * carries the rounding of the k ratio products before it, ~(p + q + 4) u per
+ * product (the parameter shifts, the products, the division), so the sum's
+ * relative error is at most (p + q + 4) u wsum / |v| with wsum = sum |t_k| (k+1)
+ * (the summation itself is compensated). The original rule -- a peak within a
+ * bit of the value, no deeper than term 6 -- allowed (worst case) 2 * 6 *
+ * (p + q + 4) u; a sum within that same budget, 72 u for 1F1, is kept too, which
+ * spares the double-double re-sum a one-signed series of a dozen terms (1F1 at
+ * 5 < x < 13) and a mildly cancelling short one (2F1(-2.9, 1.3; 2.5; 0.6)). */
+static inline bool hy_double_ok(double peak, long kpk, double wsum, size_t pq, double v) {
+    if (peak <= HY_LOSS_OK * v && kpk <= HY_KPEAK_DD) return true;
+    double f = (double)pq + 4.0;
+    return f * wsum <= 2.0 * HY_KPEAK_DD * 6.0 * v;
+}
+
 /* Real double sum. *peak is the largest |term| (term 0 = 1 included). */
 /* Summation is compensated (Knuth's TwoSum carried in `comp`): for a slowly
  * decaying series the recursive-summation error, not the terms' own rounding,
  * is what dominates -- 2F1(1,2;3;0.89) sums ~380 terms and the plain sum was
  * 13 ulp off, the compensated one 1.4. */
 static bool hy_sum_r(const HySer* s, const HySerInfo* inf, double z,
-                     double* out, double* peak_out, long* kpk_out) {
-    double term = 1.0, sum = 1.0, comp = 0.0, peak = 1.0;
+                     double* out, double* peak_out, long* kpk_out, double* wsum_out) {
+    double term = 1.0, sum = 1.0, comp = 0.0, peak = 1.0, wsum = 1.0;
     long kpk = 0;
     double rho_z = (s->p == s->q + 1) ? fabs(z) : 0.0;
     for (long k = 0; k < HY_MAXTERMS; k++) {
@@ -336,17 +351,19 @@ static bool hy_sum_r(const HySer* s, const HySerInfo* inf, double z,
         sum = q.hi; comp += q.lo;
         double at = fabs(term);
         if (at > peak) { peak = at; kpk = k + 1; }
+        wsum += at * (kd + 2.0);
         if (!isfinite(sum)) return false;
         if (!inf->terminating && k + 1 >= inf->kmin) {
             double rho = fabs(r);
             if (rho < rho_z) rho = rho_z;
             if (rho < 1.0 && at <= fabs(sum) * HY_TOL * (1.0 - rho)) {
-                *out = sum + comp; *peak_out = peak; *kpk_out = kpk; return true;
+                *out = sum + comp; *peak_out = peak; *kpk_out = kpk; *wsum_out = wsum;
+                return true;
             }
         }
         if (k == HY_MAXTERMS - 1) return false;
     }
-    *out = sum + comp; *peak_out = peak; *kpk_out = kpk;
+    *out = sum + comp; *peak_out = peak; *kpk_out = kpk; *wsum_out = wsum;
     return true;
 }
 
@@ -386,9 +403,10 @@ static bool hy_sum_r_dd(const HySer* s, const HySerInfo* inf, double z, double* 
 static bool hy_series_r(const HySer* s, double z, double* out) {
     HySerInfo inf;
     if (!hy_ser_prep(s, fabs(z), &inf)) return false;
-    double v, peak;
+    double v, peak, wsum;
     long kpk;
-    if (!hy_sum_r(s, &inf, z, &v, &peak, &kpk)) return false;
+    if (!hy_sum_r(s, &inf, z, &v, &peak, &kpk, &wsum)) return false;
+    if (hy_double_ok(peak, kpk, wsum, s->p + s->q, fabs(v))) { *out = v; return true; }
     /* Two ways the double sum can fall short: cancellation (peak/|sum|), and
      * a peak deep in the series, where each term carries the rounding of the
      * ~kpk ratio products before it (1F1(1.4;1.7;29) summed in double was 10
@@ -406,8 +424,9 @@ static inline double c_mag(double r, double i) {
 
 static bool hy_sum_c(const HySer* s, const HySerInfo* inf, double zr, double zi,
                      bool real_params, double* orr, double* ori, double* peak_out,
-                     long* kpk_out) {
+                     long* kpk_out, double* wsum_out) {
     double tr = 1.0, ti = 0.0, sr = 1.0, si = 0.0, cr = 0.0, ci = 0.0, peak = 1.0;
+    double wsum = 1.0;
     long kpk = 0;
     double rho_z = (s->p == s->q + 1) ? c_abs(zr, zi) : 0.0;
     for (long k = 0; k < HY_MAXTERMS; k++) {
@@ -436,18 +455,20 @@ static bool hy_sum_c(const HySer* s, const HySerInfo* inf, double zr, double zi,
         sr = qr.hi; cr += qr.lo; si = qi.hi; ci += qi.lo;
         double at = c_mag(tr, ti);
         if (at > peak) { peak = at; kpk = k + 1; }
+        wsum += at * (kd + 2.0);
         if (!isfinite(sr) || !isfinite(si)) return false;
         if (!inf->terminating && k + 1 >= inf->kmin) {
             double rho = c_abs(rr, ri);
             if (rho < rho_z) rho = rho_z;
             if (rho < 1.0 && at <= c_mag(sr, si) * HY_TOL * (1.0 - rho)) {
                 *orr = sr + cr; *ori = si + ci; *peak_out = peak; *kpk_out = kpk;
+                *wsum_out = wsum;
                 return true;
             }
         }
         if (k == HY_MAXTERMS - 1) return false;
     }
-    *orr = sr + cr; *ori = si + ci; *peak_out = peak; *kpk_out = kpk;
+    *orr = sr + cr; *ori = si + ci; *peak_out = peak; *kpk_out = kpk; *wsum_out = wsum;
     return true;
 }
 
@@ -540,11 +561,14 @@ static bool hy_ser_real_params(const HySer* s) {
 static bool hy_series_c(const HySer* s, double zr, double zi, double* orr, double* ori) {
     HySerInfo inf;
     if (!hy_ser_prep(s, c_abs(zr, zi), &inf)) return false;
-    double vr, vi, peak;
+    double vr, vi, peak, wsum;
     long kpk;
-    if (!hy_sum_c(s, &inf, zr, zi, hy_ser_real_params(s), &vr, &vi, &peak, &kpk))
+    if (!hy_sum_c(s, &inf, zr, zi, hy_ser_real_params(s), &vr, &vi, &peak, &kpk, &wsum))
         return false;
     double m = c_mag(vr, vi);
+    if (hy_double_ok(peak, kpk, wsum, s->p + s->q + (hy_ser_real_params(s) ? 0 : 4), m)) {
+        *orr = vr; *ori = vi; return true;
+    }
     if (peak <= HY_LOSS_OK * m && kpk <= HY_KPEAK_DD) { *orr = vr; *ori = vi; return true; }
     if (!(peak <= HY_LOSS_MAX * m)) return false;
     if (hy_ser_real_params(s)) return hy_sum_c_dd_rp(s, &inf, zr, zi, orr, ori);
@@ -669,10 +693,10 @@ bool sf_machine_hyper0f1(double b, double z, double* out) {
     HySer s = { NULL, NULL, NULL, 0, &b, NULL, NULL, 1 };
     HySerInfo inf;
     if (!hy_ser_prep(&s, -z, &inf)) return false;
-    double v = 0.0, peak = INFINITY;
+    double v = 0.0, peak = INFINITY, wsum = INFINITY;
     long kpk = 0;
-    if (hy_sum_r(&s, &inf, z, &v, &peak, &kpk) && peak <= HY_LOSS_OK * fabs(v) &&
-        kpk <= HY_KPEAK_DD) {
+    if (hy_sum_r(&s, &inf, z, &v, &peak, &kpk, &wsum) &&
+        hy_double_ok(peak, kpk, wsum, 1, fabs(v))) {
         *out = v; return true;
     }
     if (peak <= HY_LOSS_MAX * fabs(v) && hy_sum_r_dd(&s, &inf, z, out)) return true;
@@ -1379,8 +1403,8 @@ static bool hy2_tab_sum_pos(const Hy2Tab* t, long kmin, double w, double* out) {
  * coefficients come from the table while it lasts and from the same
  * recurrence beyond it, so table and on-the-fly sums are the same numbers. */
 static bool hy2_tab_sum(const Hy2Tab* t, long kmin, double w, double* out, double* peak,
-                        long* kpk_out) {
-    double s0 = 1.0, c0 = 0.0, s1 = 0.0, c1 = 0.0, pk = 1.0;
+                        long* kpk_out, double* wsum_out) {
+    double s0 = 1.0, c0 = 0.0, s1 = 0.0, c1 = 0.0, pk = 1.0, wsum = 1.0;
     long kpk = 0;
     double aw = fabs(w), w2 = w * w;
     double p0 = w2, p1 = w;                 /* w^(k+2), w^(k+1) for k = 0 */
@@ -1396,6 +1420,7 @@ static bool hy2_tab_sum(const Hy2Tab* t, long kmin, double w, double* out, doubl
         double a1 = fabs(t1), a2 = fabs(t2);
         if (a1 > pk) { pk = a1; kpk = k + 1; }
         if (a2 > pk) { pk = a2; kpk = k + 2; }
+        wsum += a1 * ((double)k + 2.0) + a2 * ((double)k + 3.0);
         if (!isfinite(s0) || !isfinite(s1)) return false;
         if (ck2 == 0.0) break;                     /* terminated */
         if (k + 2 >= kmin) {
@@ -1409,6 +1434,7 @@ static bool hy2_tab_sum(const Hy2Tab* t, long kmin, double w, double* out, doubl
     *out = (s0 + s1) + (c0 + c1);
     *peak = pk;
     *kpk_out = kpk;
+    *wsum_out = wsum;
     return isfinite(*out);
 }
 
@@ -1482,10 +1508,10 @@ static bool hy2_series(const Hy2Tab* t, long kmin, double w, double* out) {
      * g_k > 0 and g_k <= 1 for every k, decided once per plan (t->lean). */
     if (t->lean && w > 0.0 && w < 1.0)
         return hy2_tab_sum_pos(t, kmin, w, out);
-    double v, peak;
+    double v, peak, wsum;
     long kpk;
-    if (!hy2_tab_sum(t, kmin, w, &v, &peak, &kpk)) return false;
-    if (peak <= HY_LOSS_OK * fabs(v) && kpk <= HY_KPEAK_DD) { *out = v; return true; }
+    if (!hy2_tab_sum(t, kmin, w, &v, &peak, &kpk, &wsum)) return false;
+    if (hy_double_ok(peak, kpk, wsum, 3, fabs(v))) { *out = v; return true; }
     if (!(peak <= HY_LOSS_MAX * fabs(v))) return false;
     double up[2] = { t->p0, t->p1 }, uplo[2] = { t->p0lo, t->p1lo };
     HySer s = { up, uplo, NULL, 2, &t->q0, NULL, NULL, 1 };
@@ -2047,6 +2073,9 @@ static bool hyu_intb_c(double a, int n, double zr, double zi, double lr, double 
     return true;
 }
 
+static bool hyu_quad_c(double a, double b, double zr, double zi, double li,
+                       double* rr, double* ri);
+
 bool sf_machine_hyperu_c(double a, double b, double zr, double zi,
                          double* rr, double* ri) {
     if (!isfinite(a) || !isfinite(b) || !isfinite(zr) || !isfinite(zi)) return false;
@@ -2064,7 +2093,11 @@ bool sf_machine_hyperu_c(double a, double b, double zr, double zi,
         c_mul(vr, vi, pr, pi, rr, ri);
         return isfinite(*rr) && isfinite(*ri);
     }
-    return hyu_conn_c(a, b, zr, zi, li, rr, ri);
+    if (hyu_conn_c(a, b, zr, zi, li, rr, ri)) return true;
+    /* moderate |z|, Re z > 0, where the connection formula cancels: the
+     * integral, as the real kernel does (2.4 s -> ms for 10^5 points that all
+     * went to arb) */
+    return hyu_quad_c(a, b, zr, zi, li, rr, ri);
 }
 
 /* HypergeometricU's machine surface (scalar, packed / NDArray, Compile[]):
@@ -2111,34 +2144,97 @@ bool sf_hyp_u_point(double ar, double ai, double br, double bi,
 #define HYQ_H     0.125
 #define HYQ_EMAG  12.0
 
+/* The trapezoidal sum of the exp-sinh-transformed integrand at step h over
+ * the grid k h, for a complex z (zi = 0: real): the integral without its
+ * z^-a / Gamma(a) factor, in (*sr, *si). *evensum receives the sum over the
+ * nodes with k even (the same rule at step 2h). *emag the exponent magnitude
+ * at the peak node, *absum the sum of |f| (cancellation for a complex z).
+ * False on a non-finite node or a runaway node count. */
+static bool hyq_sum(double a, double c, double zr, double zi, double h,
+                    double* sr, double* si, double* er, double* ei,
+                    double* emag, double* absum) {
+    double sumr = 0.0, compr = 0.0, sumi = 0.0, compi = 0.0;
+    double evr = 0.0, evi = 0.0, fmax = 0.0, asum = 0.0;
+    double iz_r, iz_i;                                  /* 1/z */
+    if (zi == 0.0) { iz_r = 1.0 / zr; iz_i = 0.0; }
+    else c_div(1.0, 0.0, zr, zi, &iz_r, &iz_i);
+    int nodes = 0;
+    *emag = 0.0;
+    for (int dir = 0; dir < 2; dir++) {
+        int step = dir == 0 ? 1 : -1;
+        for (int k = dir == 0 ? 0 : -1; ; k += step) {
+            double u = (double)k * h, em = exp(-u), s = exp(u - em);
+            double t1 = a * (u - em), fr, fi, t2m;
+            if (zi == 0.0) {
+                double t2 = c * log1p(s * iz_r);
+                fr = exp(t1 - s + t2) * (1.0 + em); fi = 0.0;
+                t2m = fabs(t2);
+            } else {
+                double lr, li;                          /* log(1 + s/z) */
+                c_log(1.0 + s * iz_r, s * iz_i, &lr, &li);
+                double m = exp(t1 - s + c * lr) * (1.0 + em);
+                fr = m * cos(c * li); fi = m * sin(c * li);
+                t2m = fabs(c) * c_abs(lr, li);
+            }
+            if (!isfinite(fr) || !isfinite(fi)) return false;
+            hdd q = dd_two_sum(sumr, fr); sumr = q.hi; compr += q.lo;
+            q = dd_two_sum(sumi, fi); sumi = q.hi; compi += q.lo;
+            if (!(k & 1)) { evr += fr; evi += fi; }
+            double fa = c_mag(fr, fi);
+            asum += fa;
+            if (fa > fmax) { fmax = fa; *emag = s + fabs(t1) + t2m; }
+            if (++nodes > 8000) return false;
+            /* stop once a node is negligible and the integrand is past its
+             * peak on this side (double-exponential decay from there on) */
+            if (fa <= 1.0e-18 * asum && (dir == 1 || s > a + fabs(c) + 1.0)) break;
+        }
+    }
+    *sr = sumr + compr; *si = sumi + compi;
+    *er = evr; *ei = evi;
+    *absum = asum;
+    return true;
+}
+
+/* The integral by the step-1/8 rule (HYQ_H). A cheaper step-1/4 rule
+ * certified by its distance from the step-1/2 one was tried and rejected:
+ * the double-exponential error does not square reliably enough here
+ * (U(2.3, 0.4, 30): step-1/2 error 1.6e-6, step-1/4 error 1.6e-14). */
+static bool hyq_integral(double a, double c, double zr, double zi,
+                         double* vr, double* vi, double* emag, double* absum) {
+    double sr, si, er, ei;
+    if (!hyq_sum(a, c, zr, zi, HYQ_H, &sr, &si, &er, &ei, emag, absum)) return false;
+    *vr = HYQ_H * sr; *vi = HYQ_H * si; *absum *= HYQ_H;
+    return true;
+}
+
 bool sf_machine_hyperu_quad(double a, double b, double z, double* out) {
     if (!(z > 0.0) || !(a > 0.0) || !isfinite(a) || !isfinite(b) || !isfinite(z))
         return false;
     if (a > 160.0) return false;
-    double c = b - a - 1.0;
-    double sum = 0.0, comp = 0.0, fmax = 0.0, emag = 0.0;
-    int nodes = 0;
-    for (int dir = 0; dir < 2; dir++) {
-        int step = dir == 0 ? 1 : -1;
-        for (int k = dir == 0 ? 0 : -1; ; k += step) {
-            double u = (double)k * HYQ_H, em = exp(-u), s = exp(u - em);
-            double t1 = a * (u - em), t2 = c * log1p(s / z);
-            double f = exp(t1 - s + t2) * (1.0 + em);
-            if (!isfinite(f)) return false;
-            hdd q = dd_two_sum(sum, f); sum = q.hi; comp += q.lo;
-            if (f > fmax) { fmax = f; emag = s + fabs(t1) + fabs(t2); }
-            if (++nodes > 4000) return false;
-            /* stop once a node is negligible and the integrand is past its
-             * peak on this side (double-exponential decay from there on) */
-            if (f <= 1.0e-18 * sum && (dir == 1 || s > a + fabs(c) + 1.0)) break;
-        }
-    }
+    double c = b - a - 1.0, vr, vi, emag, absum;
+    if (!hyq_integral(a, c, z, 0.0, &vr, &vi, &emag, &absum)) return false;
     if (emag > HYQ_EMAG) return false;
     double ga = tgamma(a);
-    double v = pow(z, -a) / ga * ((sum + comp) * HYQ_H);
+    double v = pow(z, -a) / ga * vr;
     if (!isfinite(v) || v == 0.0) return false;
     *out = v;
     return true;
+}
+
+/* The same integral for a complex z with Re z > 0 (DLMF 13.4.4 holds there:
+ * 1 + s/z stays in the right half-plane, on the principal branch). The
+ * complex integrand oscillates as (1 + s/z)^c turns, so the sum is accepted
+ * only while sum |f| <= 2 |sum f| (at most a bit of cancellation). */
+static bool hyu_quad_c(double a, double b, double zr, double zi, double li,
+                       double* rr, double* ri) {
+    if (!(zr > 0.0) || !(a > 0.0) || a > 160.0) return false;
+    double c = b - a - 1.0, vr, vi, emag, absum;
+    if (!hyq_integral(a, c, zr, zi, &vr, &vi, &emag, &absum)) return false;
+    if (emag > HYQ_EMAG || absum > 2.0 * c_abs(vr, vi)) return false;
+    double pr, pi, ga = tgamma(a);
+    c_pow_ma(c_abs(zr, zi), li, -a, &pr, &pi);         /* z^-a, principal */
+    c_mul(pr / ga, pi / ga, vr, vi, rr, ri);
+    return isfinite(*rr) && isfinite(*ri) && (*rr != 0.0 || *ri != 0.0);
 }
 
 /* e^(-z/2) z^(m+1/2) as one complex factor (principal power). */

@@ -1409,6 +1409,11 @@ bool sf_machine_hyperu(double a, double b, double z, double* out) {
     if (!(z > 0.0)) return false;                        /* branch cut -> complex */
     /* 1. large-z asymptotic (and every exactly-terminating case). */
     if (hyperu_asymptotic(a, b, z, out)) return true;
+    /* 1b. a > 0 past z = 1: the integral first. The connection formula below
+     *     evaluates two 1F1 series (in double-double from z ~ 6) only for its
+     *     cancellation guard to decline them from z ~ 5 on, U decaying while
+     *     M grows: U(0.7, 1.3, 20) spent 25 us there before integrating in 3. */
+    if (a > 0.0 && z > 1.0 && sf_machine_hyperu_quad(a, b, z, out)) return true;
     /* 2/3. integer vs non-integer b. */
     double rb = floor(b + 0.5);
     if (fabs(b - rb) < 1.0e-9) {                         /* b at an integer */
