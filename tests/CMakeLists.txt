@@ -3198,6 +3198,18 @@ else()
 endif()
 add_test(NAME interp_tests COMMAND interp_tests)
 
+# InterpolatingFunction machine fast path (issue #205): per-table cache, packed
+# NDSolve tables, scalar/packed/NDArray/Compile bit-equality, previous outputs.
+add_executable(interp_fastpath_tests test_interp_fastpath.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(interp_fastpath_tests PRIVATE ../src)
+if(USE_ECM)
+    target_link_libraries(interp_fastpath_tests gmp m ${ECM_LIB})
+    add_dependencies(interp_fastpath_tests build_ecm)
+else()
+    target_link_libraries(interp_fastpath_tests gmp m)
+endif()
+add_test(NAME interp_fastpath_tests COMMAND interp_fastpath_tests)
+
 add_executable(interp_poly_tests test_interp_poly.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(interp_poly_tests PRIVATE ../src)
 if(USE_ECM)
