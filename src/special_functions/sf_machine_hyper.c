@@ -590,6 +590,488 @@ static bool hy_ser1_c(size_t p, const double* a, const double* alo, const double
 }
 
 /* ------------------------------------------------------------------ */
+/*  1F1 and 0F1 at large complex |w|: certified Kummer/Olver           */
+/* ------------------------------------------------------------------ */
+
+/* ---- Certification constants -------------------------------------------
+ *
+ * Every value the two kernels below return carries a RIGOROUS error bound
+ * (Higham's running-error analysis: each IEEE operation is exact times
+ * (1 + delta), |delta| <= u = 2^-53, and the bounds accumulate the products
+ * of those factors). Round-to-nearest double arithmetic with no FMA
+ * contraction (the build passes -ffp-contract=off) is the model.
+ *
+ * The one assumption that is not a theorem about IEEE arithmetic is the
+ * accuracy of the libm functions used on exact double inputs: exp, log, pow,
+ * sin, cos, atan2, hypot, cosh, sinh within HY_LIBM_ULP units in the last
+ * place, tgamma within HY_TGAMMA_ULP. Measured on this platform against arb
+ * (300000 points each, |x| up to 2000, Gamma on [-170, 170]): tgamma 3.4 ulp,
+ * sin/cos 1.45, atan2 0.73, the others <= 0.52; glibc publishes <= 1 ulp for
+ * the elementary functions and up to 9 for tgamma before 2.40. The constants
+ * are set above every published or measured figure. One ulp of a normal
+ * double is at most 2u of its value, so L ulp is a relative error 2 L u. */
+#define HY_U          1.1102230246251565e-16    /* 2^-53 */
+#define HY_LIBM_ULP   4.0
+#define HY_TGAMMA_ULP 16.0
+#define HY_LIBM_REL   (2.0 * HY_LIBM_ULP * HY_U)
+#define HY_GAMMA_REL  (2.0 * HY_TGAMMA_ULP * HY_U)
+#define HY_GAM2       (2.0 * HY_U / (1.0 - 2.0 * HY_U))    /* gamma_2 */
+#define HY_PI_ERR     1.2246467991473532e-16    /* |M_PI - pi| */
+/* The bounds are themselves computed in double: a few hundred operations on
+ * non-negative quantities, each rounding by at most u, so inflating the final
+ * figure by 2^-30 covers them with room to spare. */
+#define HY_BOUND_PAD  (1.0 + 9.313225746154785e-10)
+
+#define HY_ASYM_MAXN 200
+#define HY_ASYM_BUDGET 256.0     /* accepted error bound, in units of u |value| (2^-45) */
+
+/* |re| + |im| >= |z|, rounded up: the cheap upper bound of a modulus. */
+static inline double hy_mag_up(double r, double i) {
+    return (fabs(r) + fabs(i)) * (1.0 + 2.0 * HY_U);
+}
+
+/* Olver's region constant for a point (pr, pi) of the plane: 1 = C_n = 1 (R1),
+ * 2 = C_n = chi(n) (R2 or its conjugate), 0 = not covered here. */
+static int hy_olver_region(double pr, double pi, double r) {
+    if (pr >= r) return 1;
+    if (fabs(pi) >= r) return 2;          /* r = 0: the whole left half plane */
+    return 0;
+}
+
+/* A parameter carried as hi + lo (the exact value of a difference such as
+ * b - a, from two_sum), exact when lo == 0. */
+typedef struct { double hi, lo; } HyPar;
+
+static HyPar hy_par_sum(double x, double y) {
+    hdd s = dd_two_sum(x, y);
+    HyPar p = { s.hi, s.lo };
+    return p;
+}
+/* x + y + c as hi + lo; exact up to 2^-104 |x + y + c|, folded into the
+ * per-factor rounding of the series. */
+static HyPar hy_par_sum3(HyPar x, double y) {
+    hdd s = dd_add((hdd){ x.hi, x.lo }, dd_from(y));
+    HyPar p = { s.hi, s.lo };
+    return p;
+}
+static bool hy_par_nonpos_int(HyPar p) { return p.lo == 0.0 && hy_is_nonpos_int(p.hi); }
+
+/* Does the U-expansion with upper parameters p1, p2 terminate (an exact
+ * polynomial in 1/w, no remainder)? */
+static bool hy_u_terminates(HyPar p1, HyPar p2) {
+    return (hy_par_nonpos_int(p1) && p1.hi > -HY_ASYM_MAXN) ||
+           (hy_par_nonpos_int(p2) && p2.hi > -HY_ASYM_MAXN);
+}
+
+/* An upper bound for |psi(t)| over |t - x| <= d (d tiny against the distance
+ * to the poles), from log x - 1/x < psi(x) < log x - 1/(2x) for x > 0 and the
+ * reflection psi(x) = psi(1 - x) - pi cot(pi x) below. INFINITY when x is
+ * within 4d of a pole. */
+static double hy_psi_bound(double x, double d) {
+    if (x > 0.0) {
+        double lo = x - d;
+        if (!(lo > 0.0)) return INFINITY;
+        return (fabs(log(lo)) + fabs(log(x + d)) + 1.0 / lo) * 1.01;
+    }
+    double f = x - floor(x);                       /* distance above the pole */
+    double dist = f < 1.0 - f ? f : 1.0 - f;
+    if (!(dist > 4.0 * d) || dist == 0.0) return INFINITY;
+    double y = 1.0 - x;                             /* >= 1 */
+    double c = 3.14159265358979323846 / tan(3.14159265358979323846 * (dist - d));
+    return ((fabs(log(y + d)) + 1.0 / (y - d)) + fabs(c)) * 1.01 + 1.0;
+}
+
+/* Relative error of tgamma(x.hi) (or 1/tgamma) as Gamma of the true x.hi +
+ * x.lo: libm's HY_GAMMA_REL and, for an inexact x, e^(|psi| |lo|) - 1. */
+static double hy_gamma_err(HyPar x) {
+    double e = HY_GAMMA_REL;
+    if (x.lo != 0.0) {
+        double ps = hy_psi_bound(x.hi, fabs(x.lo));
+        if (!isfinite(ps)) return INFINITY;
+        e = (1.0 + e) * (1.0 + expm1(ps * fabs(x.lo) * 1.01)) - 1.0;
+    }
+    return e;
+}
+
+/* Truncated U-expansion S = sum_{k<n} (p1)_k (p2)_k / k! v^k, v = (vr, vi)
+ * an approximation of +-1/w with normwise relative error <= ev. On return
+ * *err bounds |S_computed - S_true| where S_true is the full expansion
+ * INCLUDING its remainder: rounding plus Olver's truncation bound (0 for a
+ * terminating expansion).
+ *
+ * Rounding: the term t_k = t_(k-1) f_k v, f_k = ((p1.hi+k)+p1.lo)((p2.hi+k)+p2.lo)/(k+1)
+ * (five roundings, gamma_5, plus the parameters' own 2^-104 relative error
+ * against each factor), u for each component of f_k v, and one complex
+ * product (sqrt2 gamma_2 [Higham, Accuracy and Stability, 3.6]), so the
+ * computed term has relative error E_k = prod_j (1 + eps_j) - 1; each complex
+ * addition errs by at most u |partial sum| per component. Underflowed terms
+ * add at most 2^-1074 per operation, covered by a 1e-300 per term. */
+static bool hy_u_expansion(HyPar p1, HyPar p2, double vr, double vi, double ev,
+                           int region, double alpha, double efac,
+                           double* sr, double* si, double* err) {
+    bool term = hy_u_terminates(p1, p2);
+    const double g5 = 5.0 * HY_U / (1.0 - 5.0 * HY_U);
+    double base = (1.0 + g5) * (1.0 + ev) * (1.0 + 1.4142135623730951 * HY_GAM2);
+    double pe1 = 1.0e-31 * (fabs(p1.hi) + 1.0), pe2 = 1.0e-31 * (fabs(p2.hi) + 1.0);
+    double tr = 1.0, ti = 0.0, Sr = 1.0, Si = 0.0, last = 1.0;
+    double E = 0.0, rnd = 0.0, trunc = INFINITY;
+    for (int k = 0; k < HY_ASYM_MAXN; k++) {
+        double f1 = (p1.hi + k) + p1.lo, f2 = (p2.hi + k) + p2.lo;
+        double f = f1 * f2 / (k + 1.0);
+        if (f == 0.0) {                                 /* terminated: exact */
+            if (!term) return false;
+            trunc = 0.0; break;
+        }
+        double ep = pe1 / fabs(f1) + pe2 / fabs(f2);
+        double nr, ni;
+        c_mul(tr, ti, f * vr, f * vi, &nr, &ni);
+        double En = (1.0 + E) * base * (1.0 + ep) - 1.0;   /* rel. error of t_(k+1) */
+        if (!(En < 0.25)) return false;
+        double an = hy_mag_up(nr, ni) / (1.0 - En);      /* >= |t_(k+1)| exact */
+        if (!term) {
+            int n = k + 1;
+            /* chi(n) < sqrt(pi (n/2 + 1)) (Gautschi's inequality) */
+            double cn = region == 1 ? 1.0
+                      : 1.7724538509055161 * sqrt(0.5 * n + 1.0) * (1.0 + 4.0 * HY_U);
+            double bound = 2.0 * alpha * cn * an * efac;
+            if (bound <= 1.3877787807814457e-17 * fabs(Sr) ||
+                bound <= 1.3877787807814457e-17 * fabs(Si) || an >= last) {
+                trunc = bound;
+                break;
+            }
+        }
+        tr = nr; ti = ni; E = En;
+        Sr += tr; Si += ti;
+        rnd += an * En + HY_U * hy_mag_up(Sr, Si) + 1e-300;
+        last = an;
+        if (!isfinite(Sr) || !isfinite(Si)) return false;
+    }
+    if (!isfinite(trunc)) return false;
+    *sr = Sr; *si = Si;
+    *err = (rnd + trunc) * HY_BOUND_PAD;
+    return true;
+}
+
+/* A cheap gate before hy1f1_asym_cw: |w| clear of Olver's disc (|w| >= 2r)
+ * and large enough that the remainder's exp(2 alpha rho C_1/|w|) is modest and
+ * the terms fall at least like (|a| + |b| + 1)^2 / |w| < 1/2 -- or both
+ * expansions terminate (then there is no remainder at all). */
+static bool hy_asym_worth(double a, double b, double mod) {
+    if (!(mod >= 16.0)) return false;
+    if (hy_u_terminates(hy_par_sum3(hy_par_sum(a, -b), 1.0), (HyPar){ a, 0.0 }) &&
+        hy_u_terminates(hy_par_sum(b, -a), hy_par_sum(1.0, -a))) return true;
+    double r = fabs(b - 2.0 * a), g = fabs(a) + fabs(b) + 1.0;
+    double rho = 0.5 * fabs(2.0 * a * a - 2.0 * a * b + b);
+    return mod >= 2.0 * r && mod >= rho && mod >= 2.0 * g;
+}
+
+/* M(a; b; w) for real a, b and complex w of large modulus, from the connection
+ * formula [DLMF 13.2.41]
+ *     M(a,b,w)/Gamma(b) = e^(-s pi i a) U(a,b,w)/Gamma(b-a)
+ *                       + e^(s pi i (b-a)) e^w U(b-a,b,zeta)/Gamma(a),
+ *     zeta = e^(s pi i) w,  s = -1 for Im w > 0 (or w < 0), else +1,
+ * the sign chosen so that ph zeta stays in (-pi, pi]. Each U is its Poincare
+ * expansion [DLMF 13.7.4]
+ *     U(a,b,w) = w^-a ( sum_{k<n} (a)_k (a-b+1)_k / k! (-w)^-k + eps_n ),
+ * truncated where its terms stop decreasing, and its remainder is BOUNDED by
+ * Olver's theorem [DLMF 13.7.5-13.7.9]:
+ *     |eps_n| <= 2 alpha C_n |(a)_n (a-b+1)_n / (n! w^n)| exp(2 alpha rho C_1 / |w|),
+ *     r = |b - 2a|, sigma = r/|w|, alpha = 1/(1 - sigma),
+ *     rho = |2a^2 - 2ab + b|/2 + sigma (1 + sigma/4) / (1 - sigma)^2,
+ * C_n = 1 in the half plane Re w >= r (region R1 of DLMF Fig. 13.7.1) and
+ * chi(n) = sqrt(pi) Gamma(n/2+1)/Gamma(n/2+1/2) where |Im w| >= r, Re w < r
+ * (inside R2); chi(1) = pi/2. The strip |Im w| < r left of Re w = r (R3, and
+ * the disc) is declined, as is sigma > 1/2. Both U's share r and rho
+ * (b - 2(b-a) = 2a - b, 2(b-a)^2 - 2(b-a)b + b = 2a^2 - 2ab + b), and
+ * zeta = -w as a value.
+ *
+ * The parameters are a.hi + a.lo and b.hi + b.lo (a 0F1 passes the exact
+ * b - 1/2 and 2b - 1 that way); the derived b - a, a - b + 1, 1 - a are formed
+ * exactly as hi + lo, and an inexact Gamma argument costs e^(|psi| |lo|) - 1.
+ * w is given as wr + wrl + i (wi + wil), within dw of the true argument (0 for
+ * an exact w), and `half` multiplies the result by e^(-w/2):
+ * 0F1(; b; z) = e^(-w/2) M(b - 1/2; 2b - 1; w), w = 4 sqrt z. The exponentials
+ * e^w, e^(+-w/2) are taken of the exact high parts times (1 + low part).
+ *
+ * The answer is returned only with a rigorous bound -- both truncations, the
+ * running rounding error of both sums, and every factor of the prefactors
+ * (Gamma, pow, exp, the phases and their cos/sin, the products), see the
+ * constants above -- of at most HY_ASYM_BUDGET u |M|; otherwise the call
+ * declines. */
+static bool hy1f1_asym_cw(HyPar A, HyPar B, double wr, double wrl, double wi,
+                          double wil, double dw, int half, double* rr, double* ri) {
+    const double u = HY_U;
+    double a = A.hi, b = B.hi;
+    double mod = hypot(wr, wi);
+    if (!(mod > 4.0) || !isfinite(mod)) return false;
+    if (hy_is_nonpos_int(b) || b > 170.0) return false;
+    HyPar bma = hy_par_sum3(hy_par_sum(B.hi, -A.hi), B.lo - A.lo);
+    HyPar p2a = hy_par_sum3(hy_par_sum3(hy_par_sum(A.hi, -B.hi), A.lo - B.lo), 1.0);
+    HyPar p2b = hy_par_sum3(hy_par_sum(1.0, -A.hi), -A.lo);
+    /* 1/Gamma at a rounded pole is not 0 */
+    if ((hy_is_nonpos_int(bma.hi) && bma.lo != 0.0) || (hy_is_nonpos_int(a) && A.lo != 0.0))
+        return false;
+    double gb = tgamma(b), rgba = hy_rgamma(bma.hi), rga = hy_rgamma(a);
+    if (!isfinite(gb) || isnan(rgba) || isnan(rga)) return false;
+    double eg_b = hy_gamma_err(B), eg_bma = hy_gamma_err(bma), eg_a = hy_gamma_err(A);
+    /* term 1 (U(a,b,w)/Gamma(b-a)) and term 2 (e^w U(b-a,b,zeta)/Gamma(a)):
+     * absent (an exactly vanishing 1/Gamma), exact (a terminating expansion),
+     * or truncated and bounded */
+    bool on1 = rgba != 0.0, on2 = rga != 0.0;
+    bool ex1 = !on1 || hy_u_terminates(A, p2a);
+    bool ex2 = !on2 || hy_u_terminates(bma, p2b);
+    /* the computed point (wr, wi) is within dl of the true w */
+    double dl = (fabs(wrl) + fabs(wil) + dw) * (1.0 + 2.0 * u);
+    double rel_w = dl / mod * (1.0 + 4.0 * u);           /* relative, vs |w| */
+    if (!(rel_w < 1e-6)) return false;
+    /* |w|'s relative error: hypot's, plus rel_w; modlo <= the true |w| */
+    double emod = HY_LIBM_REL + rel_w;
+    double modlo = mod * (1.0 - emod) * (1.0 - 2.0 * u);
+    double lmod = fabs(log(mod)) + 1e-3;                 /* >= |log |w|| over the error */
+    double sigma, alpha = 1.0, rho = 0.0;
+    int reg1 = 1, reg2 = 1;
+    if (!ex1 || !ex2) {
+        /* r and rho of the TRUE parameters: the hi parts' values, inflated */
+        double slack = 1e-12 * (fabs(a) + fabs(b) + 1.0);
+        double r = fabs(b - 2.0 * a) * (1.0 + 4.0 * u) + slack;
+        if (!(modlo >= 2.0 * r)) return false;
+        sigma = r / modlo * (1.0 + 2.0 * u);
+        alpha = 1.0 / (1.0 - sigma) * (1.0 + 4.0 * u);
+        rho = (0.5 * fabs(2.0 * a * a - 2.0 * a * b + b) +
+               sigma * (1.0 + 0.25 * sigma) / ((1.0 - sigma) * (1.0 - sigma))) * (1.0 + 16.0 * u) +
+              slack * (fabs(a) + fabs(b) + 1.0);
+        /* the regions, for every point within dl of (wr, wi), at the upper
+         * bound r of the true |b - 2a|: R1 if Re >= r there, else R2 if
+         * |Im| >= r (an R1 point may take R2's chi(n) >= 1: a weaker bound) */
+        reg1 = hy_olver_region(wr - dl, fabs(wi) - dl, r);
+        reg2 = hy_olver_region(-wr - dl, fabs(wi) - dl, r);
+        if ((!ex1 && !reg1) || (!ex2 && !reg2)) return false;
+    }
+    int s = (wi > 0.0 || (wi == 0.0 && wr < 0.0)) ? -1 : 1;
+    double theta = atan2(wi, wr);
+    /* |theta_computed - arg w| : atan2's own error, plus the angle a
+     * perturbation of relative size rel_w can turn (<= asin(rel_w) <= 1.01 rel_w) */
+    double dth = (HY_LIBM_REL * fabs(theta) + 1.01 * rel_w) * HY_BOUND_PAD;
+    /* v1 = -1/w = -conj(w)/|w|^2, componentwise relative error gamma_3 vs the
+     * hi point, plus ~2 rel_w vs the true w */
+    double d2 = wr * wr + wi * wi;
+    double v1r = -wr / d2, v1i = wi / d2;
+    double ev = 3.0 * u / (1.0 - 3.0 * u) + 2.02 * rel_w;
+
+    double T1r = 0.0, T1i = 0.0, T2r = 0.0, T2i = 0.0, err = 0.0;
+    if (on1) {
+        double efac = ex1 ? 1.0
+            : exp(2.0 * alpha * rho * (reg1 == 1 ? 1.0 : 1.5707963267948966) / modlo) * (1.0 + HY_LIBM_REL + 8.0 * u);
+        double Sr, Si, eS;
+        if (!hy_u_expansion(A, p2a, v1r, v1i, ev, reg1, alpha, efac, &Sr, &Si, &eS))
+            return false;
+        /* gb/G(b-a) |w|^-a e^(-a i (theta + s pi)) [e^(-w/2)] S1 */
+        double x = theta + s * M_PI;
+        double phi = -a * x;
+        double dphi = fabs(a) * (dth + HY_PI_ERR + u * fabs(x)) + u * fabs(phi) + fabs(A.lo) * (fabs(x) + dth);
+        double m = gb * rgba * pow(mod, -a);
+        /* relative error of m: Gamma, 1/Gamma (+ the division), pow, |w|'s
+         * error raised to the power -a, a.lo in the exponent, two products */
+        double em = (1.0 + eg_b) * (1.0 + eg_bma + u) * (1.0 + HY_LIBM_REL) *
+                    (1.0 + expm1(fabs(a) * emod * 1.01 + fabs(A.lo) * lmod * 1.01)) *
+                    (1.0 + HY_GAM2) - 1.0;
+        double cr = 1.0, ci = 0.0, ec = 0.0;
+        if (half) {
+            /* e^(-Re w/2) = exp(-wr/2) e^(-(wrl + dRe)/2): exp of the exact
+             * -wr/2, and 1 - wrl/2 for the rest (|e^x - 1 - x| <= x^2) */
+            double xl = 0.5 * fabs(wrl);
+            m *= exp(-0.5 * wr) * (1.0 - 0.5 * wrl);
+            em = (1.0 + em) * (1.0 + HY_LIBM_REL) * (1.0 + 2.0 * xl * xl + expm1(0.51 * dw) + u) *
+                 (1.0 + HY_GAM2) - 1.0;
+            phi -= 0.5 * wil;
+            dphi += u * fabs(phi) + 0.5 * dw;
+            cr = cos(0.5 * wi); ci = -sin(0.5 * wi);
+            ec = 1.5 * HY_LIBM_REL + HY_GAM2 * 1.5;     /* cis of exact -wi/2, c_mul */
+        }
+        double pr = m * cos(phi), pi = m * sin(phi);
+        c_mul(pr, pi, cr, ci, &pr, &pi);
+        c_mul(pr, pi, Sr, Si, &T1r, &T1i);
+        /* relative error of the prefactor P = m cis(phi) [cis(-wi/2)], and the
+         * final complex product (sqrt2 gamma_2) */
+        double eP = (1.0 + em) * (1.0 + dphi + 1.5 * HY_LIBM_REL + u) * (1.0 + ec) *
+                    (1.0 + 1.4142135623730951 * HY_GAM2) - 1.0;
+        if (!(eP < 0.25)) return false;
+        double aP = fabs(m) * (1.0 + 4.0 * HY_LIBM_REL) / (1.0 - eP);   /* >= |P| */
+        err += aP * eS + aP * hy_mag_up(Sr, Si) * eP;
+    }
+    if (on2) {
+        double efac = ex2 ? 1.0
+            : exp(2.0 * alpha * rho * (reg2 == 1 ? 1.0 : 1.5707963267948966) / modlo) * (1.0 + HY_LIBM_REL + 8.0 * u);
+        double Sr, Si, eS;
+        if (!hy_u_expansion(bma, p2b, -v1r, -v1i, ev, reg2, alpha, efac, &Sr, &Si, &eS))
+            return false;
+        /* gb/G(a) |w|^(a-b) e^(-(b-a) i theta) e^(c w) S2, c = 1 (1/2 when
+         * half); |w|^(a-b) as |w|^a |w|^-b, so a rounded a - b is not
+         * amplified by log|w| */
+        double c = half ? 0.5 : 1.0;
+        if (c * wr > 708.0) return false;
+        double phi = -bma.hi * theta;
+        double dphi = fabs(bma.hi) * dth + u * fabs(phi) + fabs(bma.lo) * (fabs(theta) + dth);
+        double xl = c * fabs(wrl);
+        double m = gb * rga * pow(mod, a) * pow(mod, -b) * exp(c * wr) * (1.0 + c * wrl);
+        double em = (1.0 + eg_b) * (1.0 + eg_a + u) *
+                    (1.0 + HY_LIBM_REL) * (1.0 + HY_LIBM_REL) * (1.0 + HY_LIBM_REL) *
+                    (1.0 + expm1((fabs(a) + fabs(b)) * emod * 1.01 +
+                                 (fabs(A.lo) + fabs(B.lo)) * lmod * 1.01)) *
+                    (1.0 + 2.0 * xl * xl + expm1(1.01 * c * dw) + u) *
+                    (1.0 + 5.0 * u / (1.0 - 5.0 * u)) - 1.0;
+        phi += c * wil;
+        dphi += u * fabs(phi) + c * dw;
+        double pr = m * cos(phi), pi = m * sin(phi);
+        c_mul(pr, pi, cos(c * wi), sin(c * wi), &pr, &pi);
+        c_mul(pr, pi, Sr, Si, &T2r, &T2i);
+        double eP = (1.0 + em) * (1.0 + dphi + 1.5 * HY_LIBM_REL + u) *
+                    (1.0 + 1.5 * HY_LIBM_REL + 1.5 * HY_GAM2) *
+                    (1.0 + 1.4142135623730951 * HY_GAM2) - 1.0;
+        if (!(eP < 0.25)) return false;
+        double aP = fabs(m) * (1.0 + 4.0 * HY_LIBM_REL) / (1.0 - eP);
+        err += aP * eS + aP * hy_mag_up(Sr, Si) * eP;
+    }
+    double vr = T1r + T2r, vi = T1i + T2i;
+    err = (err + u * hy_mag_up(vr, vi)) * HY_BOUND_PAD;
+    double av = hypot(vr, vi) * (1.0 - HY_LIBM_REL);          /* <= |v| */
+    if (!isfinite(av) || !isfinite(err) || !(av > 1e-280)) return false;
+    if (!(err <= HY_ASYM_BUDGET * u * av)) return false;
+    *rr = vr; *ri = vi;
+    return true;
+}
+
+/* sqrt(z) as a complex double-double s0 + c, with a rigorous bound *ds on
+ * |r - (s0 + c)| for the root r nearest s0 (either root serves the callers:
+ * 0F1 is a function of z). s0 is the double root, c the Newton correction
+ * R / (2 s0), R = z - s0^2 from exact products (two_prod) and double-double
+ * sums. With Re(r conj s0) >= 0, |r + s0| >= |s0|, so |r - s0| <= |R|/|s0|,
+ * and the exact Newton step errs by |r - s0|^2 / (2|s0|) <= |R|^2 / (2|s0|^3);
+ * the computed residual and the division add their rounding. false for z = 0
+ * or a non-finite root. */
+static bool hy_csqrt_dd(double zr, double zi, double* sr, double* si,
+                        double* cr, double* ci, double* ds) {
+    const double u = HY_U;
+    double m = hypot(zr, zi);
+    if (zr >= 0.0) {
+        *sr = sqrt(0.5 * (m + zr)); *si = zi / (2.0 * *sr);
+    } else {
+        *si = sqrt(0.5 * (m - zr)); if (zi < 0.0) *si = -*si;
+        *sr = zi / (2.0 * *si);
+    }
+    if (!isfinite(*sr) || !isfinite(*si) || (*sr == 0.0 && *si == 0.0)) return false;
+    hdd tr = dd_add(dd_from(zr), dd_neg(dd_two_prod(*sr, *sr)));
+    tr = dd_add(tr, dd_two_prod(*si, *si));
+    hdd q = dd_two_prod(*sr, *si);
+    double dr = tr.hi + tr.lo, di = (zi - 2.0 * q.hi) - 2.0 * q.lo;
+    /* |R_computed - R|: the double-double sums (<= 2^-100 of their operands),
+     * the final roundings (u each), and zi - 2 q.hi: exact by Sterbenz when
+     * within a factor 2, else bounded by u |zi - 2 q.hi| */
+    double eR = 7.888609052210118e-31 * (fabs(zr) + 2.0 * (*sr) * (*sr) + 2.0 * (*si) * (*si) + fabs(zi)) +
+                u * (fabs(dr) + 2.0 * fabs(di));
+    /* c = R conj(2 s0) / |2 s0|^2: normwise relative error <= sqrt2 gamma_2 +
+     * gamma_3 < 8u */
+    double s2r = 2.0 * *sr, s2i = 2.0 * *si;
+    double d2 = s2r * s2r + s2i * s2i;
+    double nr = dr * s2r + di * s2i, ni = di * s2r - dr * s2i;
+    *cr = nr / d2; *ci = ni / d2;
+    if (!isfinite(*cr) || !isfinite(*ci)) return false;
+    double as0 = hypot(*sr, *si) * (1.0 - HY_LIBM_REL);        /* <= |s0| */
+    double aR = hy_mag_up(dr, di) + eR;                          /* >= |R| */
+    if (!(aR <= 0.25 * as0 * as0)) return false;
+    *ds = (aR * aR / (2.0 * as0 * as0 * as0) + eR / (2.0 * as0) +
+           8.0 * u * hy_mag_up(*cr, *ci)) * HY_BOUND_PAD;
+    return true;
+}
+
+/* 0F1(; b; z), real b, complex z of large modulus: e^(-w/2) M(b - 1/2; 2b - 1; w)
+ * with w = 4 sqrt z, the certified double-double root above. */
+static bool hy0f1_asym_c(double b, double zr, double zi, double* rr, double* ri) {
+    HyPar aa = hy_par_sum(b, -0.5), bb = hy_par_sum(2.0 * b, -1.0);   /* exact as hi + lo */
+    if (hy_is_nonpos_int(bb.hi)) return false;
+    double sr, si, cr, ci, ds;
+    if (!hy_csqrt_dd(zr, zi, &sr, &si, &cr, &ci, &ds)) return false;
+    return hy1f1_asym_cw(aa, bb, 4.0 * sr, 4.0 * cr, 4.0 * si, 4.0 * ci, 4.0 * ds, 1, rr, ri);
+}
+
+/* The two elementary 0F1's, t = 2 sqrt z (a double-double th + tl, within dt
+ * of the true t):
+ *     0F1(; 1/2; z) = cosh t,     0F1(; 3/2; z) = sinh(t) / t,
+ * as cosh(th) + tl sinh(th), and (sinh(th) + tl cosh(th)) / th (1 - tl/th).
+ * Certified like hy1f1_asym_cw: with x = |Re th| and tau = |tl| + dt,
+ *   - each component of cosh(th), sinh(th) (products of cosh/sinh x and cos/sin
+ *     of Im th, libm on exact inputs) errs by <= (2 L + u) of itself;
+ *   - the Taylor remainder of the shift by tau is <= tau^2/2 cosh(x + tau), the
+ *     neglected dt part <= dt cosh(x + tau);
+ *   - b = 3/2: 1/(th + tau') = (1 - tl/th)/th up to |dt/th| + 2 (tau/|th|)^2
+ *     relative, and the divisions (by conj, |th|^2) gamma_4-ish < 8u.
+ * Accepted when the bound is <= 64 u |value| -- a value near a zero of the
+ * oscillation (z < 0: cos and sin) is declined. Real or complex z, b in
+ * {1/2, 3/2}. */
+static bool hy0f1_elem(double b, double zr, double zi, double* rr, double* ri) {
+    const double u = HY_U;
+    int k = b == 0.5 ? 1 : (b == 1.5 ? 3 : 0);
+    if (!k) return false;
+    double sr, si, cr, ci, ds;
+    if (!hy_csqrt_dd(zr, zi, &sr, &si, &cr, &ci, &ds)) return false;
+    double xr = 2.0 * sr, xi = 2.0 * si, lr = 2.0 * cr, li = 2.0 * ci, dt = 2.0 * ds;
+    if (fabs(xr) > 700.0) return false;
+    double chx = cosh(xr), shx = sinh(xr), cy = cos(xi), sy = sin(xi);
+    double Cr = chx * cy, Ci = shx * sy;          /* cosh(th) */
+    double Sr = shx * cy, Si = chx * sy;          /* sinh(th) */
+    double tau = hy_mag_up(lr, li) + dt;
+    double chb = chx * (1.0 + HY_LIBM_REL);       /* >= cosh x >= |cosh th|, |sinh th| */
+    /* each component is a product of two libm values of exact inputs, so it
+     * errs by (2L + u) of ITSELF (a cos near its zero included):
+     * |cosh_c(th) - cosh(th)| <= (2L + u)(|Cr| + |Ci|), the same for sinh */
+    double efC = (2.0 * HY_LIBM_REL + u) * hy_mag_up(Cr, Ci) * (1.0 + 4.0 * HY_LIBM_REL);
+    double efS = (2.0 * HY_LIBM_REL + u) * hy_mag_up(Sr, Si) * (1.0 + 4.0 * HY_LIBM_REL);
+    double erem = (0.5 * tau * tau + dt) * cosh(fabs(xr) + tau) * (1.0 + HY_LIBM_REL);
+    double vr, vi, er, ei, err;
+    if (k == 1) {
+        c_mul(lr, li, Sr, Si, &er, &ei);
+        vr = Cr + er; vi = Ci + ei;
+        err = efC + hy_mag_up(lr, li) * (efS + 2.0 * HY_GAM2 * chb) + erem +
+              u * hy_mag_up(vr, vi);
+    } else {
+        c_mul(lr, li, Cr, Ci, &er, &ei);
+        double nr = Sr + er, ni = Si + ei;
+        double eN = efS + hy_mag_up(lr, li) * (efC + 2.0 * HY_GAM2 * chb) + erem +
+                    u * hy_mag_up(nr, ni);
+        double d2 = xr * xr + xi * xi;
+        double qr = (nr * xr + ni * xi) / d2, qi = (ni * xr - nr * xi) / d2;   /* N / th */
+        double lqr = (lr * xr + li * xi) / d2, lqi = (li * xr - lr * xi) / d2; /* tl / th */
+        c_mul(qr, qi, lqr, lqi, &er, &ei);
+        vr = qr - er; vi = qi - ei;
+        double ath = hypot(xr, xi) * (1.0 - HY_LIBM_REL);
+        double rt = tau / ath;
+        if (!(rt < 0.25)) return false;
+        err = eN / ath * (1.0 + 2.0 * rt) +
+              hy_mag_up(qr, qi) * (dt / ath + 2.0 * rt * rt + 16.0 * u) +
+              u * hy_mag_up(vr, vi);
+    }
+    err *= HY_BOUND_PAD;
+    double av = hypot(vr, vi) * (1.0 - HY_LIBM_REL);
+    if (!isfinite(av) || !isfinite(err) || !(err <= 64.0 * u * av)) return false;
+    *rr = vr; *ri = vi;
+    return true;
+}
+
+/* The certified kernels alone (no fallback), for the test suite: each
+ * returns false where it cannot certify HY_ASYM_BUDGET u (64 u for the
+ * elementary forms). */
+bool sf_machine_hyper1f1_asym_c(double a, double b, double zr, double zi,
+                                double* rr, double* ri) {
+    return hy1f1_asym_cw((HyPar){ a, 0.0 }, (HyPar){ b, 0.0 }, zr, 0.0, zi, 0.0, 0.0, 0, rr, ri);
+}
+bool sf_machine_hyper0f1_asym_c(double b, double zr, double zi, double* rr, double* ri) {
+    return hy0f1_asym_c(b, zr, zi, rr, ri);
+}
+bool sf_machine_hyper0f1_elem_c(double b, double zr, double zi, double* rr, double* ri) {
+    return hy0f1_elem(b, zr, zi, rr, ri);
+}
+
+/* ------------------------------------------------------------------ */
 /*  0F1(; b; z)                                                        */
 /* ------------------------------------------------------------------ */
 
@@ -635,44 +1117,15 @@ static bool hy0f1_miller(double b, double y, double* out) {
             u *= 1.0e-200; up1 *= 1.0e-200; S *= 1.0e-200;
         }
     }
+    /* Backward stability makes the result accurate to a few ulp of the
+     * oscillation's ENVELOPE, not of the value: near a zero of J_nu the
+     * relative error grows without bound (0F1(; 3/2; -5684.892...) = 1.2e-17
+     * came out 1.6e-17). The envelope is estimated from the last two
+     * recurrence values, (J_nu, J_(nu+1)) ~ (u_0, sqrt(y) u_1), and a value
+     * more than 8x below it is declined (the certified path answers). */
+    double env = hypot(u, sqrt(y) * up1);
+    if (!(fabs(u) * 8.0 >= env)) return false;
     double v = u / S;
-    if (!isfinite(v)) return false;
-    *out = v;
-    return true;
-}
-
-/* Large positive z: 0F1(; b; y) = Gamma(b) y^((1-b)/2) I_nu(t), t = 2 sqrt(y),
- * nu = b - 1, with the Hankel expansion [DLMF 10.40.1]
- *     I_nu(t) ~ e^t / sqrt(2 pi t) * sum_k (-1)^k a_k(nu) / t^k.
- * t is formed in double-double (sqrt plus its exact residual) and e^t as
- * exp(t_hi)(1 + t_lo): e^t amplifies an error in t by t, so a rounded t would
- * cost ~t/2 ulp. Accepted only when the optimally truncated series has a least
- * term below 2^-54 of the sum. */
-static bool hy0f1_asym_pos(double b, double y, double* out) {
-    double nu = b - 1.0;
-    double s = sqrt(y);
-    hdd ss = dd_two_prod(s, s);                         /* s*s exactly */
-    double corr = ((y - ss.hi) - ss.lo) / (2.0 * s);    /* sqrt residual */
-    double th = 2.0 * s, tl = 2.0 * corr;
-    if (th > 700.0) return false;
-    double mu = 4.0 * nu * nu;
-    double term = 1.0, sum = 1.0, last = 1.0;
-    bool ok = false;
-    for (int k = 1; k < 200; k++) {
-        double j2 = (2.0 * k - 1.0);
-        term *= -(mu - j2 * j2) / (8.0 * k * th);
-        double at = fabs(term);
-        if (term == 0.0) { ok = true; break; }
-        if (at > last) { ok = (last <= fabs(sum) * HY_TOL); break; }
-        sum += term;
-        last = at;
-        if (at <= fabs(sum) * HY_TOL) { ok = true; break; }
-    }
-    if (!ok) return false;
-    double g = tgamma(b);
-    if (!isfinite(g)) return false;
-    double et = exp(th) * (1.0 + tl);
-    double v = g * pow(y, -0.5 * nu) * et / sqrt(2.0 * M_PI * th) * sum;
     if (!isfinite(v)) return false;
     *out = v;
     return true;
@@ -682,10 +1135,20 @@ bool sf_machine_hyper0f1(double b, double z, double* out) {
     if (!isfinite(b) || !isfinite(z)) return false;
     if (hy_is_nonpos_int(b)) return false;                 /* (b)_k pole */
     if (z == 0.0) { *out = 1.0; return true; }
-    if (z > 0.0) {
-        if (b > 0.0 && z > 900.0 && hy0f1_asym_pos(b, z, out)) return true;
-        return hy_ser1_r(0, NULL, NULL, 1, &b, NULL, z, out);
+    /* the certified closed forms (b = 1/2, 3/2) and, at large |z|, the
+     * certified Kummer/Olver expansion; a real z gives a real value, so the
+     * imaginary part they return is rounding (inside their bound) and dropped */
+    {
+        double vr, vi;
+        if ((b == 0.5 || b == 1.5) && hy0f1_elem(b, z, 0.0, &vr, &vi)) {
+            *out = vr; return true;
+        }
+        if (fabs(z) >= 16.0 && hy_asym_worth(b - 0.5, 2.0 * b - 1.0, 4.0 * sqrt(fabs(z))) &&
+            hy0f1_asym_c(b, z, 0.0, &vr, &vi)) {
+            *out = vr; return true;
+        }
     }
+    if (z > 0.0) return hy_ser1_r(0, NULL, NULL, 1, &b, NULL, z, out);
     /* z < 0: the series alternates. Keep the double sum where it loses at most
      * a bit; otherwise the dd re-sum (<= 1 ulp up to 2^45 of cancellation, i.e.
      * |z| up to ~250); beyond that Miller's recurrence for b > 0, which is
@@ -709,6 +1172,12 @@ bool sf_machine_hyper0f1_c(double br, double bi, double zr, double zi,
     if (!isfinite(br) || !isfinite(bi) || !isfinite(zr) || !isfinite(zi)) return false;
     if (bi == 0.0 && hy_is_nonpos_int(br)) return false;
     if (zr == 0.0 && zi == 0.0) { *rr = 1.0; *ri = 0.0; return true; }
+    if (bi == 0.0 && (br == 0.5 || br == 1.5) && hy0f1_elem(br, zr, zi, rr, ri)) return true;
+    /* large |z|: the certified Kummer/Olver expansion ahead of a series that
+     * would need ~2 sqrt|z| terms in double-double, or decline to arb */
+    if (bi == 0.0 && hy_asym_worth(br - 0.5, 2.0 * br - 1.0, 4.0 * sqrt(hypot(zr, zi))) &&
+        hy0f1_asym_c(br, zr, zi, rr, ri))
+        return true;
     return hy_ser1_c(0, NULL, NULL, NULL, 1, &br, NULL, &bi, zr, zi, rr, ri);
 }
 
@@ -911,7 +1380,10 @@ bool sf_machine_hyper1f1(double a, double b, double x, double* out) {
     hdd bma = dd_two_sum(b, -a);
     double v;
     if (!hy_ser1_r(1, &bma.hi, &bma.lo, 1, &b, NULL, -x, &v)) return false;
-    double r = exp(x) * v;
+    /* e^x as two halves: below x ~ -708 exp(x) alone is subnormal, with as
+     * few as 0 significant bits, while e^x v is a normal double */
+    double eh = exp(0.5 * x);
+    double r = (v * eh) * eh;
     if (!isfinite(r)) return false;
     *out = r;
     return true;
@@ -941,6 +1413,9 @@ bool sf_machine_hyper1f1_c(double ar, double ai, double br, double bi,
         c_div(nr, ni, zr, zi, rr, ri);
         return isfinite(*rr) && isfinite(*ri);
     }
+    if (real_ab && !aterm && hy_asym_worth(ar, br, hypot(zr, zi)) &&
+        hy1f1_asym_cw((HyPar){ ar, 0.0 }, (HyPar){ br, 0.0 }, zr, 0.0, zi, 0.0, 0.0, 0, rr, ri))
+        return true;
     if (zr >= 0.0 || aterm)
         return hy_ser1_c(1, &ar, NULL, &ai, 1, &br, NULL, &bi, zr, zi, rr, ri);
     /* Re z < 0: Kummer, M(a,b,z) = e^z M(b-a, b, -z). */
@@ -948,8 +1423,12 @@ bool sf_machine_hyper1f1_c(double ar, double ai, double br, double bi,
     double bmai = bi - ai, vr, vi, er, ei;
     if (!hy_ser1_c(1, &bma.hi, &bma.lo, &bmai, 1, &br, NULL, &bi, -zr, -zi, &vr, &vi))
         return false;
-    c_exp(zr, zi, &er, &ei);
+    /* e^z as e^(zr/2) e^(zr/2) cis(zi): below zr ~ -708 exp(zr) alone is
+     * subnormal (1F1(6; 17.625; -730.5 + 28.6 i) lost 21 bits that way) */
+    double eh = exp(0.5 * zr);
+    er = eh * cos(zi); ei = eh * sin(zi);
     c_mul(er, ei, vr, vi, rr, ri);
+    *rr *= eh; *ri *= eh;
     return isfinite(*rr) && isfinite(*ri);
 }
 

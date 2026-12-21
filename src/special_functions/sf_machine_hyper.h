@@ -55,6 +55,17 @@ size_t sf_machine_pfq_vec(const double* a, size_t p, const double* b, size_t q,
 bool sf_machine_hyper0f1_c(double br, double bi, double zr, double zi,
                            double* rr, double* ri);
 
+/* The certified double kernels on their own (the dispatchers above try them
+ * first where they apply), exposed for the test suite: real parameters,
+ * complex z, true only with a rigorous error bound -- running rounding error
+ * plus Olver's truncation bound, given the libm accuracy stated in
+ * sf_machine_hyper.c -- of at most 256 u |value| (u = 2^-53), 64 u for the
+ * elementary 0F1(; 1/2 or 3/2; z). */
+bool sf_machine_hyper1f1_asym_c(double a, double b, double zr, double zi,
+                                double* rr, double* ri);
+bool sf_machine_hyper0f1_asym_c(double b, double zr, double zi, double* rr, double* ri);
+bool sf_machine_hyper0f1_elem_c(double b, double zr, double zi, double* rr, double* ri);
+
 /* 1F1(a; b; z), complex a, b, z. */
 bool sf_machine_hyper1f1_c(double ar, double ai, double br, double bi,
                            double zr, double zi, double* rr, double* ri);

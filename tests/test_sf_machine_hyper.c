@@ -35,6 +35,7 @@
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -314,6 +315,110 @@ void test_hyper_attributes() {
     }
 }
 
+
+#ifdef USE_FLINT
+#include <flint/acb.h>
+#include <flint/acb_hypgeom.h>
+
+/* |computed - reference| / |reference|, the reference from arb at 256 bits
+ * on the exact double inputs. */
+static double hyp_rel_err(double vr, double vi, const acb_t ref) {
+    acb_t d; acb_init(d);
+    acb_set_d_d(d, vr, vi);
+    acb_sub(d, d, ref, 256);
+    double num = arf_get_d(arb_midref(acb_realref(d)), ARF_RND_NEAR);
+    double nim = arf_get_d(arb_midref(acb_imagref(d)), ARF_RND_NEAR);
+    double rr = arf_get_d(arb_midref(acb_realref(ref)), ARF_RND_NEAR);
+    double ri = arf_get_d(arb_midref(acb_imagref(ref)), ARF_RND_NEAR);
+    acb_clear(d);
+    return hypot(num, nim) / hypot(rr, ri);
+}
+
+/* The arb references, climbing the working precision until the ball has
+ * 70 correct bits (a fixed 256 bits is not enough: the 0F1 series at
+ * z = -8500 cancels ~266 of them, and the midpoint of that ball is noise). */
+static void hyp_ref_m(acb_t R, const acb_t A, const acb_t B, const acb_t Z) {
+    for (slong p = 128; p <= 65536; p *= 2) {
+        acb_hypgeom_m(R, A, B, Z, 0, p);
+        if (acb_rel_accuracy_bits(R) >= 70) return;
+    }
+}
+static void hyp_ref_0f1(acb_t R, const acb_t B, const acb_t Z) {
+    for (slong p = 128; p <= 65536; p *= 2) {
+        acb_hypgeom_0f1(R, B, Z, 0, p);
+        if (acb_rel_accuracy_bits(R) >= 70) return;
+    }
+}
+
+static uint64_t hyp_lcg = 0x9E3779B97F4A7C15ULL;
+static double hyp_rand(void) {             /* uniform [0, 1) */
+    hyp_lcg = hyp_lcg * 6364136223846793005ULL + 1442695040888963407ULL;
+    return (double)(hyp_lcg >> 11) * (1.0 / 9007199254740992.0);
+}
+
+/* The certified kernels keep their promise: wherever they answer, the error
+ * against arb is within the bound they certified (256 u for the Kummer/Olver
+ * expansion of 1F1 and 0F1, 64 u for the elementary 0F1's), over every
+ * direction of z, |z| from 16 to 2^15, dyadic parameters (exact differences,
+ * including terminating expansions) -- and they answer often enough to
+ * matter. Also pins the two wrong answers found while building them: the
+ * Kummer branch's subnormal e^z, and Miller's recurrence at a zero of J. */
+void test_hyper_asym_certified() {
+    const double u = 1.1102230246251565e-16;
+    acb_t A, B, Z, R; acb_init(A); acb_init(B); acb_init(Z); acb_init(R);
+    int n1 = 0, n0 = 0, ne = 0;
+    double w1 = 0, w0 = 0, we = 0;
+    for (int it = 0; it < 4000; it++) {
+        double a = floor(hyp_rand() * 240.0 - 80.0) / 8.0;
+        double b = floor(hyp_rand() * 200.0 - 40.0) / 8.0;
+        double rad = exp2(4.0 + hyp_rand() * 11.0), th = (2.0 * hyp_rand() - 1.0) * M_PI;
+        double zr = rad * cos(th), zi = rad * sin(th);
+        double vr, vi;
+        if (sf_machine_hyper1f1_asym_c(a, b, zr, zi, &vr, &vi)) {
+            acb_set_d(A, a); acb_set_d(B, b); acb_set_d_d(Z, zr, zi);
+            hyp_ref_m(R, A, B, Z);
+            double e = hyp_rel_err(vr, vi, R);
+            ASSERT_MSG(e <= 256.0 * u, "1F1(%g; %g; %.17g%+.17gi) err %g", a, b, zr, zi, e);
+            n1++; if (e > w1) w1 = e;
+        }
+        double b0 = floor(hyp_rand() * 200.0 - 40.0) / 8.0;
+        if (sf_machine_hyper0f1_asym_c(b0, zr, zi, &vr, &vi)) {
+            acb_set_d(B, b0); acb_set_d_d(Z, zr, zi);
+            hyp_ref_0f1(R, B, Z);
+            double e = hyp_rel_err(vr, vi, R);
+            ASSERT_MSG(e <= 256.0 * u, "0F1(%g; %.17g%+.17gi) err %g", b0, zr, zi, e);
+            n0++; if (e > w0) w0 = e;
+        }
+        double be = (it & 1) ? 1.5 : 0.5;
+        double er = (it & 2) ? zr : -fabs(zr), ei = (it & 4) ? zi : 0.0;
+        if (sf_machine_hyper0f1_elem_c(be, er, ei, &vr, &vi)) {
+            acb_set_d(B, be); acb_set_d_d(Z, er, ei);
+            hyp_ref_0f1(R, B, Z);
+            double e = hyp_rel_err(vr, vi, R);
+            ASSERT_MSG(e <= 64.0 * u, "0F1(%g; %.17g%+.17gi) elem err %g", be, er, ei, e);
+            ne++; if (e > we) we = e;
+        }
+    }
+    printf("    certified: 1F1 %d pts (worst %.2f u), 0F1 %d (%.2f u), elementary %d (%.2f u)\n",
+           n1, w1 / u, n0, w0 / u, ne, we / u);
+    ASSERT_MSG(n1 > 500 && n0 > 500 && ne > 3000, "coverage %d %d %d", n1, n0, ne);
+
+    /* the public kernels at the two former wrong answers */
+    double vr, vi;
+    ASSERT(sf_machine_hyper1f1_c(6, 0, 17.625, 0, -730.511, 28.6327, &vr, &vi));
+    acb_set_d(A, 6); acb_set_d(B, 17.625); acb_set_d_d(Z, -730.511, 28.6327);
+    hyp_ref_m(R, A, B, Z);
+    ASSERT_MSG(hyp_rel_err(vr, vi, R) <= 1e-13, "1F1 subnormal e^z: err %g", hyp_rel_err(vr, vi, R));
+    double v;
+    if (sf_machine_hyper0f1(1.5, -5684.89213502747, &v)) {
+        acb_set_d(B, 1.5); acb_set_d(Z, -5684.89213502747);
+        hyp_ref_0f1(R, B, Z);
+        ASSERT_MSG(hyp_rel_err(v, 0, R) <= 1e-13, "0F1 at a zero of J: err %g", hyp_rel_err(v, 0, R));
+    }
+    acb_clear(A); acb_clear(B); acb_clear(Z); acb_clear(R);
+}
+#endif
+
 int main() {
     symtab_init();
     core_init();
@@ -325,6 +430,9 @@ int main() {
     TEST(test_hyper_vector_driver);
     TEST(test_hyper_branch);
     TEST(test_hyper_attributes);
+#ifdef USE_FLINT
+    TEST(test_hyper_asym_certified);
+#endif
 
     printf("All hypergeometric machine-kernel tests passed.\n");
     return 0;
