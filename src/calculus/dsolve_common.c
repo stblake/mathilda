@@ -3591,12 +3591,23 @@ static bool dsolve_verify_implicit(const DSolveProblem* P, const Expr* G) {
                    ds_call2(SYM_Times, Gx,
                        expr_new_function(expr_new_symbol(SYM_Power),
                            (Expr*[]){ Gy, expr_new_integer(-1) }, 2))));
+    /* Along G == C, y'' = d/dx y' = D[y', x] + D[y', Y] y' (a second-order
+     * equation's first integral, G(x, y) == C[1] with C[2] inside G).  Without
+     * it the residual kept y''[x] and was not a statement about G at all: it
+     * was accepted only because the zero test could not decide
+     * -a + y[x]^2 y''[x], and rejected once the test (rightly) called that
+     * non-zero. */
+    Expr* ypp = eval_and_free(ds_call2(SYM_Plus,
+                    ds_d(expr_copy(yp), expr_new_symbol(xvar)),
+                    ds_call2(SYM_Times, ds_d(expr_copy(yp), expr_new_symbol(Yn)), expr_copy(yp))));
+    ypp = ds_subst(ypp, expr_new_symbol(Yn), ds_make_funcapp(yname, 0, xvar));
     yp = ds_subst(yp, expr_new_symbol(Yn), ds_make_funcapp(yname, 0, xvar));
     g_integrate_quiet--;
     bool ok = true;
     for (size_t e = 0; e < P->neq && ok; e++) {
         Expr* sub = ds_subst(expr_copy(P->eq_residuals[e]),
-                             ds_make_funcapp(yname, 1, xvar), expr_copy(yp));
+                             ds_make_funcapp(yname, 2, xvar), expr_copy(ypp));
+        sub = ds_subst(sub, ds_make_funcapp(yname, 1, xvar), expr_copy(yp));
         /* An implicit residual is F_x + N*(-F_x/F_y), which telescopes to 0 over a
          * common denominator.  The numeric zero-test can false-NEGATIVE on its
          * uncancelled Csc/Cot poles (the mu = Sin y exact family, e.g.
@@ -3605,10 +3616,13 @@ static bool dsolve_verify_implicit(const DSolveProblem* P, const Expr* G) {
          * genuinely nonzero residual into 0) and it renders the telescope a
          * syntactic 0 that the decider settles cleanly. */
         sub = eval_and_free(ds_call1("Together", sub));
-        if (zero_test_decide(sub) == ZERO_TEST_FALSE) ok = false;
+        /* a higher derivative left in the residual: not decidable from G */
+        bool higher = ds_contains(sub, SYM_Derivative);
+        if (!higher && zero_test_decide(sub) == ZERO_TEST_FALSE) ok = false;
         expr_free(sub);
     }
     expr_free(yp);
+    expr_free(ypp);
     return ok;
 }
 
