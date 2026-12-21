@@ -13,10 +13,11 @@ PossibleZeroQ[D[F, x] - f] on the record's "Antiderivative".
     python3 tools/groebner_logpart_corpus.py [--binary ./Mathilda]
 
 Prints one line per decided integrand and the summary (declines by reason,
-agreement counts).  The run recorded in tests/test_groebner_logpart.c: 419
-integrands, 145 decided by the Groebner procedure, all 145 in agreement with
-Trager (61 elementary, 84 not); 274 declined (160 no one-point model, 101 not
-one radical component, 7 several components, 6 rational).
+agreement counts).  The run recorded in tests/test_groebner_logpart.c (with the
+one-point models of OnePointModel.m, 2026-12-22): 419 integrands, 338 decided
+by the Groebner procedure, all 338 in agreement with Trager (196 elementary,
+142 not); 6 past the time limit; 75 declined (36 algebraic constants, 16 no
+rational place, 6 place conflicts, 10 rational, 4 nested, 3 other).
 """
 import argparse
 import glob

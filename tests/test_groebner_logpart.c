@@ -26,14 +26,21 @@
  *     are principal (the hyperelliptic involution pairs R_i with sigma P_i),
  *     so per-value failure needs residues of different sizes;
  *   - Kauers' Examples 2, 4 and 8 (on y^2 = x^2 + 1, gcd(2, 2) = 2, no
- *     rational branch point): no one-point model, Verdict "Decline"; the
- *     TragerKauers route still answers them;
+ *     rational branch point): decided on the one-point model at infinity_+;
+ *   - Trager`OnePointModel, the book's places, branch places, components,
+ *     the Unnest and Kummer routes, the QBasis / NonTorsion record fixes;
  *   - the non-elementary companions 5/((x - 3) Sqrt[x^3 - 2]),
  *     1/((x - 1) Sqrt[x^3 + x + 1]), 1/((x - 2) Sqrt[x^3 + 1]),
  *     1/Sqrt[x^3 + x + 1];
  *   - a rational branch point moved to infinity (y^2 = x^4 - 1).
  *
- * The corpus comparison (tools/groebner_logpart_corpus.py, run once, 2026-12-22):
+ * With the one-point models (OnePointModel.m) the same corpus gives 338
+ * decided, all 338 in agreement with Method -> "Trager" (196 elementary,
+ * every antiderivative verified; 142 not elementary), 6 past 60 s, 75
+ * declined (36 algebraic constants, 16 without a rational place, 6 place
+ * conflicts, 10 rational, 7 other).
+ *
+ * The first corpus comparison (G1 only, run once, 2026-12-22):
  * the 419 algebraic integrands of the integrate-family suites' sources.  The
  * Groebner procedure decided 145, and all 145 agree with Method -> "Trager"
  * (61 elementary, every antiderivative verified by PossibleZeroQ; 84 not

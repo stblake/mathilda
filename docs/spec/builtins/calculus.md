@@ -6612,7 +6612,7 @@ curve is its own model (`"Type" -> "Cab"`). Any other curve:
    `Trager\`GroebnerLogPart` the ordinary point avoids the residue places when it can;
    otherwise `P` may be one of them, and the criterion decides the part of each
    divisor off `P` (`delta' - (deg delta') P`, whatever `deg delta'`). A residue place
-   over the same `x` as such a `P` is a decline (`"PlaceConflict"`).
+   over the same `x` as such a `P` is a decline (`"PlaceConflict"`; the record's `"Reason"` reads `"Decline"`).
 2. **Riemann-Roch.** `L(K P)`, `K = 3 g + 1`, is the part regular at infinity of the
    fractional ideal `(x - a)^(-K) <(x - a)^K, H_K>` (`H_K = (Y^m - Phi^m)/(Y - Phi)`,
    `Phi` the Hensel lift of `y0`), from the integral basis normalised at infinity. Its
