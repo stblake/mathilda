@@ -3640,7 +3640,8 @@ static bool dsolve_verify_implicit(const DSolveProblem* P, const Expr* G) {
  * through the Leibniz rule (deriv.c), so it still verifies.  `G` consumed.  Returns
  * NULL when there is nothing to rewrite. */
 static Expr* ds_definite_inert(const Expr* G, const char* yname, const char* xvar,
-                               const Expr* y0) {
+                               const Expr* y0, bool* divergent) {
+    *divergent = false;
     Expr* zs[8]; int nz = 0;
     ds_collect_inactive_integrals(G, zs, &nz, 8);
     Expr* yofx = ds_make_funcapp(yname, 0, xvar);
@@ -3652,6 +3653,46 @@ static Expr* ds_definite_inert(const Expr* G, const char* yname, const char* xva
         const char* tv = intern_symbol("DSolve`impT");
         Expr* f = ds_subst(expr_copy(zs[i]->data.function.args[0]),
                            expr_copy(yofx), expr_new_symbol(tv));
+        /* A non-integrable pole of the integrand at the initial value
+         * (1/Log[1 + t^2] ~ 1/t^2 at y0 = 0: y0 is an equilibrium of
+         * y' == Log[1 + y^2]) makes the integral from y0 diverge, so no point
+         * of this relation passes through the condition and the branch is no
+         * solution of the IVP.  An integrable one (1/Sqrt[t^3 - 1] at 1) is
+         * fine.  The test: (t - y0) f(t) -> 0 from both sides.  The branch
+         * used to be dropped only because D of the integral read 0 times the
+         * pole as Indeterminate, which also dropped the integrable case of a
+         * first-order equation. */
+        arith_warnings_mute_push();
+        Expr* f0 = eval_and_free(ds_subst(expr_copy(f), expr_new_symbol(tv), expr_copy((Expr*)y0)));
+        bool pole = !f0 || ds_nonfinite(f0);
+        if (f0) expr_free(f0);
+        if (pole) {
+            pole = false;
+            for (int side = 0; side < 2 && !pole; side++) {
+                Expr* w = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+                    expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
+                        expr_new_symbol(tv),
+                        expr_new_function(expr_new_symbol(SYM_Times),
+                            (Expr*[]){ expr_new_integer(-1), expr_copy((Expr*)y0) }, 2) }, 2),
+                    expr_copy(f) }, 2);
+                Expr* lim = eval_and_free(expr_new_function(expr_new_symbol(SYM_Limit), (Expr*[]){
+                    w,
+                    expr_new_function(expr_new_symbol(SYM_Rule),
+                        (Expr*[]){ expr_new_symbol(tv), expr_copy((Expr*)y0) }, 2),
+                    expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){
+                        expr_new_symbol(SYM_Direction),
+                        expr_new_string(side ? "FromBelow" : "FromAbove") }, 2) }, 3));
+                bool zero = lim && lim->type == EXPR_INTEGER && lim->data.integer == 0;
+                if (!zero) pole = true;            /* non-zero, infinite or undecided */
+                if (lim) expr_free(lim);
+            }
+        }
+        arith_warnings_mute_pop();
+        if (pole) {
+            expr_free(f);
+            *divergent = true;
+            break;
+        }
         Expr* spec = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){
                          expr_new_symbol(tv), expr_copy((Expr*)y0), expr_copy(yofx) }, 3);
         Expr* inact = expr_new_function(expr_new_symbol(SYM_Inactive),
@@ -3946,8 +3987,14 @@ Expr* dsolve_run_implicit(DSolveProblem* P, DSolveTryFn fn) {
             for (size_t i = 0; i < P->ncond; i++)
                 if (P->conds[i].fi == 0 && P->conds[i].order == 0) { c0 = &P->conds[i]; break; }
             if (c0) {
+                bool divergent = false;
                 Expr* def = ds_definite_inert(gs[b], P->fun_names[0], P->ind_names[0],
-                                              c0->value);
+                                              c0->value, &divergent);
+                if (divergent) {
+                    if (def) expr_free(def);
+                    expr_free(gs[b]);
+                    continue;
+                }
                 if (def) {
                     if (!dsolve_verify_implicit(P, def)) {
                         expr_free(def); expr_free(gs[b]); continue;
