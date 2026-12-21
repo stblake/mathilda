@@ -346,6 +346,42 @@ gbPerFactorStage[ctx_Association, r_List, model_Association] := Module[
   <|"Rows" -> rows, "Logs" -> ({#["Factor"], #["Order"],
       If[#["Field"]["Type"] === "NF", #["Test"]["Generator"] /. #["Field"]["t"] -> Z, #["Test"]["Generator"]]} & /@ rows)|>];
 
+gbPerFactorStageOP::usage = "gbPerFactorStageOP[ctx, r, model] is the per-factor stage on a one-point model of a curve of genus 0: for each irreducible factor q of the residue polynomial, over K = Q(gamma), the ideal of Delta(gamma) in O_P (gbDivisorIdealModel) and its weighted test. Every divisor of degree 0 of a curve of genus 0 is principal (Riemann-Roch), so N_q = 1 with no order search and the test finds the generator u_q, div u_q = Delta(gamma) - kappa P; the stage is then complete (the remainder r - Sum_q Tr(gamma du_q/u_q) is a holomorphic differential, zero in genus 0) and never builds the field of all the residues. The format of gbPerFactorStage; \"Failed\" on a curve of positive genus.";
+gbPerFactorStageOP[ctx_Association, r_List, model_Association] := Module[{Z = ctx["Z"], facs, rows = {}, failed = None},
+  If[ctx["genus"] =!= 0, Return[<|"Rows" -> {}, "Failed" -> "positive genus"|>, Module]];
+  facs = gbFactors[ctx];
+  Do[
+    If[failed === None,
+      Module[{K, gamma, octx, aI, vars, pg, gen},
+        If[Exponent[q, Z] === 1,
+          K = baseField[]; gamma = -Coefficient[q, Z, 0]/Coefficient[q, Z, 1],
+          With[{fr = kauersFieldOfRoot[q, Z]}, K = fr["F"]; gamma = fr["gamma"]]];
+        octx = Join[ctx, <|"F" -> K, "residues" -> {gamma}, "alpha" -> None|>];
+        aI = gbDivisorIdealModel[K, octx, {gamma}, {1}, model];
+        vars = gbModelRing[model, K][[1]];
+        pg = gbPrincipal[aI[[1]], model, vars];
+        If[!TrueQ[pg["Principal"]],
+          failed = "Delta(gamma) - kappa P is not principal for " <> ToString[q, InputForm] <> " (genus 0)",
+          gen = gbModelToXY[model, pg["Generator"]];
+          AppendTo[rows, <|"Factor" -> q, "Field" -> K, "Gamma" -> gamma, "Divisor" -> {{gamma, 1}}, "Kappa" -> aI[[2]], "Order" -> 1,
+            "Ideal" -> aI[[1]], "Variables" -> vars, "Test" -> Join[pg, <|"Generator" -> gen|>]|>]]]],
+    {q, facs}];
+  If[failed =!= None, Return[<|"Rows" -> rows, "Failed" -> failed|>, Module]];
+  <|"Rows" -> rows, "Logs" -> ({#["Factor"], #["Order"],
+      If[#["Field"]["Type"] === "NF", #["Test"]["Generator"] /. #["Field"]["t"] -> Z, #["Test"]["Generator"]]} & /@ rows)|>];
+
+gbOPResidual::usage = "gbOPResidual[ctx, r, logs] is kauersResidual for log arguments that are rational functions of x and the curve generator (the generators of a one-point model, with a denominator in x): r - Sum_q (1/k_q) Sum_(q(gamma) = 0) gamma p_q'/p_q, a linear q by gbLogDerivative at its root, any other by the trace over Q[Z]/(q) (kauersTraceNF).";
+gbOPResidual[ctx_Association, r_List, logs_List] := Module[{B = ctx["B"], Z = ctx["Z"], F = baseField[], acc = r},
+  Do[
+    With[{q = lg[[1]], p = lg[[3]]},
+      acc = afMinus[F, acc, afScale[F, 1/lg[[2]],
+        If[Exponent[q, Z] === 1,
+          With[{g0 = -Coefficient[q, Z, 0]/Coefficient[q, Z, 1]},
+            afScale[F, g0, gbLogDerivative[F, B, Together[p /. Z -> g0], ctx["Ysym"]]]],
+          kauersTraceNF[ctx, q, p]]]]],
+    {lg, logs}];
+  acc];
+
 (* -------------------------------------------------------------------------- *)
 (* Stage 2: the Q-basis divisors (complete).                                  *)
 (* -------------------------------------------------------------------------- *)
@@ -416,10 +452,21 @@ gbDivisorIdealModel[F_Association, ctx_Association, alphas_List, es_List, model_
         While[kc[F, M /. x -> a0] === 0, M = kExactQuo[F, M, kc[F, x - a0], x]; v++];
         deg -= v; Phi = kRem[F, Phi, M, x]]];
     If[kDeg[F, M, x] <= 0, Return[{{1}, 0}, Module]];
-    (* the places must lie off the poles of the u_i (x = a and the branch points) *)
-    If[kDeg[F, kGCD[F, M, kc[F, model["DenAll"]], x], x] > 0,
-      throwDecline["Groebner: a residue place lies over the x of the model's place P", <|"gbReason" -> "PlaceConflict"|>]];
-    {gbOPContract[model, F, {M, Phi}], deg}]];
+    (* a residue place over a root of the denominators of the u_i (another
+       place over the x of P): their images there by local expansion -- Y
+       lifted V more steps at those roots (V the degree of the denominators),
+       so that the u_i, regular at these places, are read off exactly *)
+    With[{cg = kGCD[F, M, kc[F, model["DenAll"]], x]},
+      If[kDeg[F, cg, x] <= 0,
+        {gbOPContract[model, F, {M, Phi}], deg},
+        Module[{V = Exponent[model["DenAll"], x], pg2, Dp, Mx, PhiX},
+          pg2 = gbCRTPlaceGenerators[F, ctx, alphas, es + V UnitStep[es - 1]];
+          If[Length[pg2[[1]]] =!= 2, throwInternal["GroebnerLocalLift", <|"alphas" -> alphas|>]];
+          Dp = kGCD[F, kc[F, model["DenAll"]], kc[F, cg^V], x];
+          Mx = kc[F, M Dp];
+          If[!kZeroQ[F, kRem[F, pg2[[1, 1]], Mx, x]], throwInternal["GroebnerLocalLiftModulus", <|"alphas" -> alphas|>]];
+          PhiX = kRem[F, kc[F, gbYSymbol - pg2[[1, 2]]], Mx, x];
+          {gbOPContract[model, F, {M, Phi}, {Mx, PhiX, Dp}], deg}]]]]];
 
 gbBasisDivisorOP::usage = "gbBasisDivisorOP[gctx, model, N, pos, neg] is the test of N delta, delta = A - B, on a one-point model: a = I(N A), b = I(N B) in O_P (gbDivisorIdealModel), g the least element of b (div g = N B + C - w(g) P), T = (g a : b) = a I(C), and the weighted test of T: N delta is principal iff T is, and then N delta = div(f/g).";
 gbBasisDivisorOP[gctx_Association, model_Association, Nj_Integer, pos_List, neg_List] := Module[
@@ -432,9 +479,11 @@ gbBasisDivisorOP[gctx_Association, model_Association, Nj_Integer, pos_List, neg_
     g = 1; T = aI[[1]],
     With[{pb = gbPrincipal[bI[[1]], model, vars]},
       g = pb["Generator"];
-      (* T = (g a : b): codimension w(g) + N deg A - N deg B = w(g) over E *)
+      (* T = (g a : b): codimension w(g) + deg a - deg b over E, which is
+         w(g) unless P itself carries a residue (its coefficient is dropped
+         from a or b, gbDivisorIdealModel) *)
       T = gbOPColon[gbBasis[Join[If[aI[[1]] === {1}, {g}, g # & /@ gbProper[aI[[1]], base]], base], vars, W],
-        gbProper[bI[[1]], base], vars, W, pb["Weight"] If[F["Type"] === "NF", Exponent[F["mu"], F["t"]], 1]]]];
+        gbProper[bI[[1]], base], vars, W, (pb["Weight"] + Abs[aI[[2]] - bI[[2]]]) If[F["Type"] === "NF", Exponent[F["mu"], F["t"]], 1]]]];
   pg = gbPrincipal[T, model, vars];
   <|"Variables" -> vars, "Base" -> base, "Ideals" -> {aI[[1]], bI[[1]]}, "IdealDegrees" -> {aI[[2]], bI[[2]]},
     "g" -> g, "Test" -> pg, "u" -> {gbModelToXY[model, pg["Generator"]], gbModelToXY[model, g]}|>];
@@ -556,13 +605,62 @@ gbComponentFrame[c_, x_Symbol, m_Integer, G_] := Module[{F = baseField[], mod, B
   throwDecline["Groebner: no one-point model of C_ab type (gcd(m, deg G) > 1 or G not squarefree, and no rational branch point to move to infinity)",
     <|"gbReason" -> "NoOnePointModel"|>]];
 tragerOption["GroebnerOnePointModels"] = True;
-tragerOption["GroebnerKauersOnePoint"] = False;
+tragerOption["GroebnerKauersOnePoint"] = True;
+tragerOption["GroebnerKauersOnePointGenusMax"] = 2;
+gbKauersOnePointQ::usage = "gbKauersOnePointQ[m, G, x] is True when the TragerKauers route may build a one-point model of Y^m = G (a curve that is not C_ab): tragerOption[\"GroebnerKauersOnePoint\"] and the genus at most tragerOption[\"GroebnerKauersOnePointGenusMax\"] (a cheap pre-check: the model's cost grows with the genus, K = 3g + 1).";
+gbKauersOnePointQ[m_Integer, G_, x_Symbol] := TrueQ[tragerOption["GroebnerKauersOnePoint"]] &&
+  (tragerOption["GroebnerKauersOnePointGenusMax"] === Infinity || curveGenus[m, G, x] <= tragerOption["GroebnerKauersOnePointGenusMax"]);
 gbAllowOnePoint::usage = "gbAllowOnePoint (True; Block-bound to tragerOption[\"GroebnerKauersOnePoint\"] on the TragerKauers route) permits the one-point models of curves that are not C_ab.";
 gbAllowOnePoint = True;
 gbShiftSymbol::usage = "gbShiftSymbol is the variable z of the one-point model after a shift x = a + 1/z (a fixed symbol).";
 
 gbDecideComponent::usage = "gbDecideComponent[c, x, m, G, stages] decides the integral of the component c(x) Y dx on Y^m = G(x) on a one-point model: frame (gbComponentFrame), Hermite reduction, the pole-at-infinity and no-residue certificates, then the stages (a list of \"PerFactor\" and \"QBasis\", in order; the first that decides wins). An Association with \"Verdict\" (\"Elementary\", \"NotElementary\", \"Decline\"), \"Certificate\", \"Engine\", \"Stage\", the stage data, the Hermite part (\"Algebraic\", coordinates in the model), the remainder \"r\", the context \"ctx\" and the frame. Throws only internal errors.";
-gbDecideComponent[c_, x_Symbol, m_Integer, G_, stages_List] := Module[
+gbDecideComponent[c_, x_Symbol, m_Integer, G_, stages_List] := Module[{d, tw, d2},
+  d = gbDecideComponentCatch[c, x, m, G, stages];
+  (* no rational place off the residue divisors, or a residue place over the
+     x of the only one found: the decision on the twist Y = theta Y1, theta^m
+     = c1, of the curve, which has the rational ordinary place (a, r)
+     (gbTwist).  Over Q(theta) the two curves are isomorphic and c Y dx =
+     theta (c Y1 dx), so the integral of c Y1 dx on Y1^m = G/c1, a
+     differential over Q, is elementary exactly when that of c Y dx is: the
+     verdict, the certificate and (times theta, with Y1 = Y/theta) the
+     antiderivative carry over.  This is the descent of the book's Lemma
+     (ch18:lem:descent) for the constant extension K' = Q(theta) of a place
+     of degree m over x = a, done once for the whole curve. *)
+  If[d["Verdict"] === "Decline" && MemberQ[{"NoRationalPlace", "PlaceConflict"}, d["Reason"]] &&
+     TrueQ[tragerOption["GroebnerTwist"]],
+    tw = gbTwist[c, x, m, G];
+    If[tw =!= None,
+      d2 = gbDecideComponentCatch[c, x, m, tw["G"], stages];
+      Return[Join[d2, <|"Twist" -> tw, "TwistedFrom" -> d["Reason"]|>], Module]]];
+  d];
+tragerOption["GroebnerTwist"] = True;
+
+gbDecideComponentCatch::usage = "gbDecideComponentCatch[c, x, m, G, stages] is gbDecideComponentCore with a residue place over the x of the model's place P (a Decline thrown by the ideal contraction, reason \"PlaceConflict\") returned as a Decline record; every other throw passes.";
+gbDecideComponentCatch[c_, x_Symbol, m_Integer, G_, stages_List] := Module[{r},
+  r = catchTrager[gbDecideComponentCore[c, x, m, G, stages]];
+  If[tragerFailQ[r],
+    If[r[[1]] === "Decline" && AssociationQ[r[[3]]] && Lookup[r[[3]], "gbReason", None] === "PlaceConflict",
+      Return[<|"Verdict" -> "Decline", "Certificate" -> {"Decline", r[[2]]}, "Reason" -> "PlaceConflict", "Engine" -> None|>, Module]];
+    Throw[r, "TragerFail"]];
+  r];
+
+gbTwist::usage = "gbTwist[c, x, m, G] is the twist of the curve Y^m = G(x) used when no rational place serves: a the first rational number (gbRationalCandidates) with G(a) != 0 and the denominator of c nonzero at a, c1 the m-th-power-free part of G(a) (positive for odd m), theta = c1^(1/m), and the curve Y1^m = G/c1 (Y = theta Y1), on which (a, r), r^m = G(a)/c1, is a rational ordinary place off the poles of c Y dx. <|\"theta\" -> theta, \"c1\" -> c1, \"G\" -> G/c1, \"a\" -> a|>; None when c1 = 1 (the curve has that place already).";
+gbTwist[c_, x_Symbol, m_Integer, G_] := Module[{den = Denominator[Together[c]], a, c0, c1},
+  a = SelectFirst[gbRationalCandidates[64], (G /. x -> #) =!= 0 && (den /. x -> #) =!= 0 &, None];
+  If[a === None, Return[None, Module]];
+  c0 = G /. x -> a;
+  c1 = gbPowerFreePart[c0, m];
+  If[c1 === 1, Return[None, Module]];
+  <|"theta" -> If[c1 < 0 && OddQ[m], -(-c1)^(1/m), c1^(1/m)], "c1" -> c1, "G" -> Expand[G/c1], "a" -> a|>];
+
+gbPowerFreePart::usage = "gbPowerFreePart[c, m] is the integer c1, free of m-th powers of primes, with c/c1 the m-th power of a rational (for odd m also of a negative one: c1 > 0 then).";
+gbPowerFreePart[c_?rationalNumberQ, m_Integer] := Module[{n = Numerator[c] Denominator[c]^(m - 1), s},
+  s = If[n < 0 && EvenQ[m], -1, 1];
+  s Times @@ (#[[1]]^Mod[#[[2]], m] & /@ If[Abs[n] === 1, {}, FactorInteger[Abs[n]]])];
+
+gbDecideComponentCore::usage = "gbDecideComponentCore[c, x, m, G, stages] is gbDecideComponent on the curve as given (no twist).";
+gbDecideComponentCore[c_, x_Symbol, m_Integer, G_, stages_List] := Module[
   {fr, model, B, F = baseField[], her, v, r, cr, w, res, ctx, out, st, Y = gbYSymbol},
   fr = catchTrager[gbComponentFrame[c, x, m, G]];
   If[tragerFailQ[fr],
@@ -599,9 +697,9 @@ gbDecideComponent[c_, x_Symbol, m_Integer, G_, stages_List] := Module[
   Do[
     Switch[stage,
       "PerFactor",
-        st = gbPerFactorStage[ctx, r, model];
+        st = If[model["Type"] === "OnePoint", gbPerFactorStageOP[ctx, r, model], gbPerFactorStage[ctx, r, model]];
         If[!KeyExistsQ[st, "Failed"],
-          With[{resid = kauersResidual[ctx, r, st["Logs"]]},
+          With[{resid = If[model["Type"] === "OnePoint", gbOPResidual[ctx, r, st["Logs"]], kauersResidual[ctx, r, st["Logs"]]]},
             Return[Join[out, <|"Stage" -> "PerFactor", "StageData" -> st, "Remainder" -> resid, "Engine" -> "GroebnerPerFactor",
               If[afZeroQ[F, resid],
                 <|"Verdict" -> "Elementary", "Certificate" -> {"Principal", <|"Orders" -> st["Logs"][[All, 2]]|>}|>,
@@ -641,7 +739,7 @@ gbDecideComponent[c_, x_Symbol, m_Integer, G_, stages_List] := Module[
                 "ResidueFieldTooLarge", "TorsionSearch"]|>], Module]]],
     (* the per-value divisor Delta(gamma) - kappa P needs P at infinity (the
        C_ab frame): a one-point model at a finite place runs the Q-basis stage *)
-    {stage, If[model["Type"] === "OnePoint", DeleteCases[stages, "PerFactor"], stages]}];
+    {stage, If[model["Type"] === "OnePoint" && ctx["genus"] =!= 0, DeleteCases[stages, "PerFactor"], stages]}];
   Join[out, <|"Verdict" -> "Decline", "Certificate" -> {"Decline", "no stage decided"}, "Reason" -> "Stages", "Engine" -> None|>]];
 gbYSymbol::usage = "gbYSymbol is the curve generator Y of the one-point model (a fixed symbol).";
 
@@ -674,6 +772,12 @@ groebnerIntegrateComponent[c_, x_Symbol, m_Integer, G_] := Module[{d, Y = Unique
   If[sh =!= None,
     vExpr = unshift[vExpr, sh, x, w, Y];
     logs = ReplacePart[#, 2 -> unshift[#[[2]], sh, x, w, Y]] & /@ logs];
+  (* a twisted curve (gbTwist): the decision was on Y1 = Y/theta, and the
+     integral of c Y dx is theta times that of c Y1 dx *)
+  If[KeyExistsQ[d, "Twist"],
+    With[{th = d["Twist"]["theta"]},
+      vExpr = th (vExpr /. Y -> Y/th);
+      logs = Function[lg, Join[{th lg[[1]], lg[[2]] /. Y -> Y/th}, Drop[lg, 2]]] /@ logs]];
   <|"Algebraic" -> Together[vExpr], "Logs" -> logs, "Y" -> Y, "Engine" -> d["Engine"]|>];
 
 gbStages::usage = "gbStages[] is the list of stages of the decision: {\"PerFactor\", \"QBasis\"}, or {\"QBasis\"} when tragerOption[\"GroebnerPerFactor\"] is False.";
@@ -703,11 +807,11 @@ gbNoteEngine[curve_, engine_String] :=
 
 kauersGroebnerComponent::usage = "kauersGroebnerComponent[c, x, m, G] is the TragerKauers route of a component: the Groebner decision (groebnerIntegrateComponent: Kauers' per-factor ideals under the weighted order, then the complete Q-basis core) within tragerOption[\"GroebnerKauersBudget\"] CPU seconds; None when it declines (no one-point model, the budget), so that the caller runs Kauers' lexicographic heuristic and Trager's construction. A certificate is thrown (the decision is complete).";
 kauersGroebnerComponent[c_, x_Symbol, m_Integer, G_] := Module[{k},
-  (* on C_ab models only (tragerOption["GroebnerKauersOnePoint"], default
-     False): a one-point model at a finite place runs the Q-basis stage over
-     the field of all residues, which Kauers' heuristic and Trager's
-     construction avoid *)
-  k = catchTrager[Block[{gbAllowOnePoint = TrueQ[tragerOption["GroebnerKauersOnePoint"]]},
+  (* every curve with a one-point model (tragerOption["GroebnerKauersOnePoint"]),
+     gated by the genus (gbKauersOnePointQ): the Riemann-Roch spaces of a
+     one-point model at a place of a curve of large genus cost more than
+     Trager's construction *)
+  k = catchTrager[Block[{gbAllowOnePoint = gbKauersOnePointQ[m, G, x]},
       Internal`CPUTimeConstrained[groebnerIntegrateComponent[c, x, m, G], tragerOption["GroebnerKauersBudget"],
         tragerFail["Decline", "Groebner: past tragerOption[\"GroebnerKauersBudget\"]", <||>]]]];
   Which[
@@ -741,12 +845,14 @@ gbComponentsOf[f_, x_Symbol] := Module[{cf, n, coeffs, idx, cc, yexpr, a0, comps
   Do[
     cc = componentCurve[n, cf["g"], i, x];
     If[cc["m"] === 1,
-      Return[gbDeclineRecord["NoRadical", "the component is a rational function"], Module],
+      (* a rational function times the locally constant rho = yh^i/s *)
+      AppendTo[comps, <|"c" -> Together[coeffs[[i + 1]] cc["s"]], "m" -> 1, "G" -> 1, "i" -> i, "Yexpr" -> 1,
+        "rho" -> yexpr^i/cc["s"], "Rational" -> True|>],
       AppendTo[comps, <|"c" -> Together[coeffs[[i + 1]] cc["s"]], "m" -> cc["m"], "G" -> cc["G"], "i" -> i,
         "Yexpr" -> If[cc["exact"], yexpr^i/cc["s"], cc["G"]^(1/cc["m"])],
         "rho" -> If[cc["exact"], 1, (yexpr^i/cc["s"])/cc["G"]^(1/cc["m"])]|>]],
     {i, idx}];
-  If[comps === {}, Return[gbDeclineRecord["NoRadical", "the components are rational functions"], Module]];
+  If[comps === {}, Return[gbDeclineRecord["NoRadical", "the integrand is a rational function"], Module]];
   Join[#, <|"a0" -> a0|>] & /@ comps];
 
 gbDeclineRecord::usage = "gbDeclineRecord[reason, text] is the record of a declined decision: <|\"Verdict\" -> \"Decline\", \"Reason\" -> reason, \"Certificate\" -> {\"Decline\", text}, \"Engine\" -> None|>.";
@@ -755,6 +861,12 @@ gbDeclineRecord[reason_String, text_] := <|"Verdict" -> "Decline", "Reason" -> r
 gbLogPartData::usage = "gbLogPartData[f, x, stages] is the record of the decision for the integrand f (one algebraic component on a curve Y^m = G, plus a rational part): the Association returned by Trager`GroebnerLogPart.";
 gbLogPartData[f_, x_Symbol, stages_List] := gbLogPartData[f, x, stages, 0];
 gbLogPartData[f_, x_Symbol, stages_List, depth_Integer] := Module[{cs, recs, v, rat},
+  (* algebraic constants: Galois descent to integrands over Q (gbConstantDescentData) *)
+  If[depth < 3 && gbAlgebraicConstantsQ[f, x] && FreeQ[f, Power[b_, e_] /; !FreeQ[b, x] && !rationalNumberQ[e]],
+    Return[gbConstantDescentData[f, x, stages, depth], Module]];
+  (* a rational function: the genus-0 case of the decision, always elementary
+     (Czichowski's Groebner basis for the logarithmic part) *)
+  If[gbRationalFunctionQ[f, x], Return[gbRationalData[f, x], Module]];
   cs = gbComponentsOf[f, x];
   If[AssociationQ[cs],
     Return[If[cs["Reason"] === "Integrand" && depth < 3 && StringQ[cs["Certificate"][[2]]] &&
@@ -827,6 +939,194 @@ gbReducedData[f_, x_Symbol, stages_List, depth_Integer, decl_Association] := Mod
     "Engine" -> (Lookup[#, "Engine", None] & /@ recs), "Stage" -> (Lookup[#, "Stage", None] & /@ recs),
     "Reason" -> If[v === "Decline", If[recs =!= {} && Last[recs]["Verdict"] === "Decline", Last[recs]["Reason"], "Compositum"], None]|>];
 
+(* -------------------------------------------------------------------------- *)
+(* Rational integrands: the genus-0 case.                                     *)
+(* -------------------------------------------------------------------------- *)
+
+gbRationalFunctionQ::usage = "gbRationalFunctionQ[f, x] is True when f is a rational function of x with rational coefficients (no radical, no other constant).";
+gbRationalFunctionQ[f_, x_Symbol] := Module[{t = Together[f]},
+  FreeQ[t, Power[_, _Rational] | _Complex | _Root | _AlgebraicNumber] && PolynomialQ[Numerator[t], x] && PolynomialQ[Denominator[t], x] &&
+    AllTrue[Join[CoefficientList[Numerator[t], x], CoefficientList[Denominator[t], x]], rationalNumberQ]];
+
+gbRationalAntiderivative::usage = "gbRationalAntiderivative[r, x] is {algebraic part, logarithmic part} of the integral of the rational function r over Q: Hermite reduction (Integrate`HermiteReduce) gives r = g' + h with h of squarefree denominator, the polynomial part of h is integrated termwise, and the logarithmic part of its proper part A/D is Czichowski's (Integrate`CzichowskiLogPart: the reduced lexicographic Groebner basis of (D, A - t D'), which is the Groebner log-part decision on the genus-0 curve). The sum is verified by the caller.";
+gbRationalAntiderivative[r_, x_Symbol] := Module[{hr, g, h, num, den, qr, lp},
+  If[Together[r] === 0, Return[{0, 0}, Module]];
+  hr = Integrate`HermiteReduce[Together[r], x];
+  If[!ListQ[hr] || Length[hr] =!= 2, throwInternal["GroebnerRationalHermite", <|"r" -> r|>]];
+  {g, h} = hr;
+  h = Together[h]; num = Expand[Numerator[h]]; den = Expand[Denominator[h]];
+  qr = PolynomialQuotientRemainder[num, den, x];
+  lp = If[Expand[qr[[2]]] === 0 || FreeQ[den, x], 0,
+    With[{cz = Integrate`CzichowskiLogPart[Expand[qr[[2]]], den, x]},
+      If[!AssociationQ[cz], throwInternal["GroebnerRationalCzichowski", <|"r" -> r|>]];
+      cz["LogPart"]]];
+  {g, Integrate`IntegratePolynomial[Expand[qr[[1]] + If[FreeQ[den, x], qr[[2]]/den, 0]], x] + lp}];
+
+gbRationalData::usage = "gbRationalData[r, x] is the record of the decision for a rational function r of x over Q: Verdict \"Elementary\" (always), the antiderivative of gbRationalAntiderivative (verified by PossibleZeroQ), Engine \"Czichowski\", Stage \"Rational\".";
+gbRationalData[r_, x_Symbol] := Module[{alg, lg, F},
+  {alg, lg} = gbRationalAntiderivative[r, x];
+  F = alg + lg;
+  If[!TrueQ[Quiet[PossibleZeroQ[Together[D[F, x] - r]]]], throwInternal["GroebnerRationalVerify", <|"r" -> r|>]];
+  <|"Curve" -> {}, "Model" -> None, "Residues" -> {}, "QBasis" -> {}, "Divisors" -> {}, "Ideals" -> {}, "Orders" -> {}, "Bases" -> {},
+    "Weights" -> {}, "Degrees" -> {}, "Generators" -> {}, "LogPart" -> lg, "AlgebraicPart" -> alg, "Remainder" -> 0,
+    "Antiderivative" -> F, "Verdict" -> "Elementary", "Certificate" -> {"Principal", <|"Rational" -> True|>},
+    "Engine" -> "Czichowski", "Stage" -> "Rational", "Reason" -> None|>];
+
+(* -------------------------------------------------------------------------- *)
+(* Algebraic constants: Galois descent to integrands over Q.                  *)
+(*                                                                            *)
+(* Let K = Q(constants) and f dx an integrand over K.                         *)
+(*  1. Curve.  When a radicand b(x) has coefficients outside Q, an affine     *)
+(*     change x = lambda u + mu (lambda, mu in Qbar) with b(lambda u + mu) =  *)
+(*     kappa b~(u), b~ over Q, for every radicand (gbAffineDescent: mu kills  *)
+(*     the subleading coefficient of the first such radicand, or is 0, and    *)
+(*     lambda makes every coefficient ratio rational).  The radical b^q is    *)
+(*     (kappa^(1/n))^(q n) (b~^(1/n))^(q n) on principal branches, an identity *)
+(*     of algebraic functions, and the change of variable preserves           *)
+(*     elementarity.                                                          *)
+(*  2. Split.  The integrand g(u), over Q(u, radicals of b~_i) with constants  *)
+(*     in the number field E of its coefficients, is written g = Sum_j e_j g_j *)
+(*     with e_j the tower basis of E over Q and g_j over Q (the denominator   *)
+(*     made free of the primitive element by its adjugate, fnAdjugateInverse). *)
+(*  3. The integral of g is elementary iff every integral of g_j is: if       *)
+(*     g = dv + Sum c_i du_i/u_i, every automorphism sigma of Qbar fixes the   *)
+(*     g_j and gives sigma(g) = Sum_j sigma(e_j) g_j elementary, and the       *)
+(*     matrix (sigma(e_j)) is invertible.  So each g_j is decided over Q; a    *)
+(*     certificate for one g_j is one for f, and the antiderivatives combine. *)
+(* -------------------------------------------------------------------------- *)
+
+gbDescentVar::usage = "gbDescentVar is the variable u of an integrand after the affine change x = lambda u + mu of the constant-field descent (a fixed symbol; public as Trager`gbDescentVar).";
+
+gbAlgebraicConstantsQ::usage = "gbAlgebraicConstantsQ[f, x] is True when f carries an algebraic constant outside Q: a radical of an exact algebraic number free of x, a Root object, I, or an AlgebraicNumber.";
+gbAlgebraicConstantsQ[f_, x_Symbol] := !FreeQ[f, _Complex | _AlgebraicNumber] ||
+  !FreeQ[f, p : Power[b_, _Rational] /; FreeQ[b, x] && NumericQ[b]] || !FreeQ[f, r_Root /; FreeQ[r, x]];
+
+gbRadicals::usage = "gbRadicals[f, x] is the list of the distinct radicals b^q (q a non-integer rational, b involving x) of f, outermost ones included.";
+gbRadicals[f_, x_Symbol] := DeleteDuplicates[Cases[{f}, Power[b_, q_Rational] /; !FreeQ[b, x], Infinity]];
+
+gbAffineDescent::usage = "gbAffineDescent[bs, x] is {lambda, mu, kappas, btildes} with b(lambda u + mu) = kappa b~(u) (u -> x below) and b~ a polynomial over Q, for every polynomial b of the list bs; {1, 0, ...} when every b is over Q up to a constant factor; None when no such change of the variable is found (the curve is not defined over Q up to an affine change of x and a constant twist).";
+gbAffineDescent[bs_List, x_Symbol] := Module[{irr, b0, n, a, mus, lams, cl, try},
+  try[lam_, mu_] := Module[{ks = {}, bts = {}, ok = True},
+    Do[With[{p = Expand[RootReduce /@ Collect[Expand[b /. x -> lam x + mu], x]]},
+        If[AllTrue[CoefficientList[p, x], rationalNumberQ], AppendTo[ks, 1]; AppendTo[bts, p], 
+        With[{lc = Coefficient[p, x, Exponent[p, x]]},
+          With[{pt = Expand[RootReduce /@ Collect[p/lc, x]]},
+            If[AllTrue[CoefficientList[pt, x], rationalNumberQ[RootReduce[#]] &],
+              AppendTo[ks, lc]; AppendTo[bts, Expand[RootReduce /@ pt]], ok = False]]]]],
+      {b, bs}];
+    If[ok, {lam, mu, ks, bts}, None]];
+  If[!AllTrue[bs, PolynomialQ[#, x] &], Return[None, Module]];
+  irr = Select[bs, !AllTrue[CoefficientList[Expand[#/Coefficient[#, x, Exponent[#, x]]], x], rationalNumberQ[RootReduce[#]] &] &];
+  If[irr === {}, Return[try[1, 0], Module]];
+  b0 = First[irr]; n = Exponent[b0, x];
+  a = CoefficientList[Expand[b0], x];
+  (* the constants as the data write them (RootReduce only to compare): a
+     Root object for 2^(1/3) would reach the answer *)
+  mus = If[RootReduce[a[[n]]] === 0, {0}, {Together[-a[[n]]/(n a[[n + 1]])], 0}];
+  (* a translation alone first (lambda = 1), then the scalings: a real root of
+     a ratio before a complex one, which would put complex constants into the
+     answer *)
+  Do[With[{r = try[1, mu]}, If[r =!= None, Return[r, Module]]], {mu, mus}];
+  Do[
+    cl = CoefficientList[Expand[b0 /. x -> x + mu], x];
+    (* lambda^(n - i) proportional to a_i/a_n: a root of one ratio, checked on all *)
+    lams = DeleteDuplicates[Flatten[Table[If[RootReduce[cl[[i + 1]]] === 0, {},
+        With[{r = Together[cl[[i + 1]]/cl[[n + 1]]], e = n - i},
+          Which[
+            Quiet[TrueQ[N[r] > 0]], {r^(1/e)},
+            Quiet[TrueQ[N[r] < 0]] && OddQ[e], {-(-r)^(1/e)},
+            True, {r^(1/e)}]]], {i, 0, n - 1}]]];
+    lams = SortBy[lams, {!Quiet[TrueQ[Im[N[#]] == 0]] &, LeafCount}];
+    Do[With[{r = try[lam, mu]}, If[r =!= None, Return[r, Module]]], {lam, lams}],
+    {mu, mus}];
+  None];
+
+gbConstantSplit::usage = "gbConstantSplit[g, u] writes g, a rational function of u and of radicals of polynomials over Q with coefficients in a number field E, as Sum_j e_j g_j with g_j over Q and e_j the tower basis of E (constFieldRender): {{e_1, ..., e_d}, {g_1, ..., g_d}}. The identity is checked numerically at a rational point (60 digits).";
+gbConstantSplit[g_, u_Symbol] := Module[{pows, syms, h, num, den, vars, coeffs, atoms, cI, gens = {}, deg = 1, nd, cf, t, mu, toT, numT, denT, adj, nk, rnd, monos, Pinv, comps, D0, chk},
+  pows = gbRadicals[g, u];
+  syms = Table[Unique["gbr"], {Length[pows]}];
+  h = Together[g /. Thread[pows -> syms]];
+  num = Expand[Numerator[h]]; den = Expand[Denominator[h]]; vars = Join[{u}, syms];
+  If[!PolynomialQ[num, vars] || !PolynomialQ[den, vars], throwDecline["Groebner: the integrand is not rational in x and its radicals", <|"gbReason" -> "Integrand"|>]];
+  coeffs = DeleteDuplicates[Select[Flatten[{CoefficientRules[num, vars][[All, 2]], CoefficientRules[den, vars][[All, 2]]}], !rationalNumberQ[#] &]];
+  (* every coefficient rational once collected (2^(1/3) 2^(2/3) = 2): g over Q *)
+  If[coeffs === {}, Return[{{1}, {(num/den) /. Thread[syms -> pows]}}, Module]];
+  If[!AllTrue[coeffs, algebraicNumberQ[#] || MatchQ[#, _Root | _Complex] &],
+    throwDecline["Groebner: a constant of the integrand is not an explicit algebraic number", <|"gbReason" -> "ConstantField"|>]];
+  (* the generators: the constant atoms of the coefficients, kept greedily
+     while they raise the degree (I first) *)
+  atoms = DeleteDuplicates[Join[Cases[coeffs, Power[b_, _Rational] /; NumericQ[b], Infinity], Cases[coeffs, _Root, Infinity]]];
+  atoms = SortBy[atoms, {LeafCount, Identity}];
+  cI = !FreeQ[coeffs, _Complex];
+  Do[nd = Quiet[constFieldDegree[Append[gens, a0]]];
+    If[IntegerQ[nd] && nd > deg, AppendTo[gens, a0]; deg = nd],
+    {a0, Join[If[cI, {I}, {}], atoms]}];
+  If[gens === {}, throwDecline["Groebner: no generators for the constants", <|"gbReason" -> "ConstantField"|>]];
+  cf = gfConstField[gens];
+  t = cf["g"]; mu = cf["mu"];
+  toT[p_] := Expand[Total[(Times @@ (vars^#[[1]])) If[rationalNumberQ[#[[2]]], #[[2]], constToPoly[#[[2]], cf["theta"], t]] & /@ CoefficientRules[p, vars]]];
+  numT = toT[num]; denT = toT[den];
+  If[FreeQ[denT, t], adj = {1, denT}, adj = fnAdjugateInverse[denT, mu, t]];
+  If[adj === None, throwInternal["GroebnerConstantSplitDenominator", <|"g" -> g|>]];
+  D0 = Exponent[mu, t];
+  nk = CoefficientList[PolynomialRemainder[Expand[numT adj[[1]]], mu, t], t];
+  nk = PadRight[nk, D0];
+  rnd = constFieldRender[cf, gens];
+  monos = rnd["monos"]; Pinv = rnd["Pinv"];
+  (* Sum_k t^k n_k = Sum_j e_j c_j with t^k = Sum_j Pinv[[k + 1, j]] e_j *)
+  comps = Table[Together[(Sum[nk[[k]] Pinv[[k, j]], {k, D0}] /. Thread[syms -> pows])/(adj[[2]] /. Thread[syms -> pows])], {j, Length[monos]}];
+  (* the split is exact; checked numerically all the same *)
+  chk = Quiet[N[(g - monos . comps) /. u -> 37/7, 60]];
+  If[!NumericQ[chk] || Abs[chk] > 10^-40, throwInternal["GroebnerConstantSplitCheck", <|"g" -> g|>]];
+  {monos, comps}];
+
+gbConstantDescentData::usage = "gbConstantDescentData[f, x, stages, depth] decides an integrand with algebraic constants by Galois descent: the affine change of gbAffineDescent when a radicand is not over Q, the split g = Sum_j e_j g_j of gbConstantSplit, and the decision of each g_j over Q (gbLogPartData). Elementary iff every g_j is (the antiderivative Sum_j e_j F_j, mapped back and verified by PossibleZeroQ); NotElementary when one g_j is; a Decline \"ConstantField\" when the curve is not defined over Q up to an affine change of x and a constant twist.";
+gbConstantDescentData[f0_, x_Symbol, stages_List, depth_Integer] := Module[
+  {f = f0 /. a_AlgebraicNumber :> algebraicNumberExpression[a], pows, bs, ns, ad, u, lam, mu, ks, bts, ph, g, split, recs, v, F, back, bad},
+  pows = gbRadicals[f, x];
+  bs = DeleteDuplicates[First /@ pows];
+  (* n_k: the order of the radicals of b_k (the lcm of the denominators) *)
+  ns = Table[LCM @@ (Denominator[#[[2]]] & /@ Select[pows, #[[1]] === b &]), {b, bs}];
+  ad = gbAffineDescent[bs, x];
+  If[ad === None,
+    Return[gbDeclineRecord["ConstantField", "the curve has algebraic coefficients that no affine change x = lambda u + mu with a constant twist moves to Q (a one-point model over the number field of the constants is not implemented)"], Module]];
+  {lam, mu, ks, bts} = ad;
+  u = If[lam === 1 && mu === 0, x, gbDescentVar];
+  (* b^q -> (kappa^(1/n))^(q n) (b~^(1/n))^(q n): the generator sigma = b~^(1/n)
+     of the decided field is mapped back to b^(1/n)/kappa^(1/n) *)
+  ph = Table[Unique["gbph"], {Length[pows]}];
+  g = f /. Thread[pows -> ph];
+  g = lam (g /. x -> lam u + mu) /. Table[With[{k = First[FirstPosition[bs, pows[[i, 1]]]], q = pows[[i, 2]]},
+      ph[[i]] -> If[ks[[k]] === 1 && lam === 1 && mu === 0, pows[[i]],
+        (ks[[k]]^(1/ns[[k]]))^(q ns[[k]]) ((bts[[k]] /. x -> u)^(1/ns[[k]]))^(q ns[[k]])]], {i, Length[pows]}];
+  split = gbConstantSplit[g, u];
+  recs = Table[If[Together[split[[2, j]]] === 0, Nothing, {split[[1, j]], gbLogPartData[split[[2, j]], u, stages, depth + 1]}], {j, Length[split[[1]]]}];
+  v = Which[
+    recs === {}, "Elementary",
+    MemberQ[recs[[All, 2, Key["Verdict"]]], "NotElementary"], "NotElementary",
+    MemberQ[recs[[All, 2, Key["Verdict"]]], "Decline"], "Decline",
+    True, "Elementary"];
+  bad = SelectFirst[Range[Length[recs]], recs[[#, 2]]["Verdict"] === v &, None];
+  (* back to x: u = (x - mu)/lambda, b~(u)^r = (b^(1/n)/kappa^(1/n))^(r n) *)
+  back[e_] := If[u === x, e, Module[{e1 = e /. u -> (x - mu)/lam},
+    e1 /. Power[B_, r_Rational] /; !FreeQ[B, x] :> With[{k = SelectFirst[Range[Length[bs]],
+          IntegerQ[r ns[[#]]] && Together[B - (bts[[#]] /. x -> (x - mu)/lam)] === 0 &, None]},
+      If[k === None, Power[B, r], (bs[[k]]^(1/ns[[k]])/ks[[k]]^(1/ns[[k]]))^(r ns[[k]])]]]];
+  F = None;
+  If[v === "Elementary",
+    F = If[recs === {}, 0, back[Total[#[[1]] #[[2]]["Antiderivative"] & /@ recs]]];
+    If[!TrueQ[Quiet[PossibleZeroQ[D[F, x] - f0]]], v = "Decline"; F = None]];
+  <|"Curve" -> DeleteDuplicates[Flatten[Lookup[#[[2]], "Curve", {}] & /@ recs]], "Reduction" -> {"ConstantField", <|"Basis" -> recs[[All, 1]],
+      "Substitution" -> (x -> lam u + mu)|>},
+    "Components" -> recs[[All, 2]], "Model" -> (Lookup[#[[2]], "Model", None] & /@ recs),
+    "Antiderivative" -> F, "LogPart" -> None, "AlgebraicPart" -> None, "Verdict" -> v,
+    "Certificate" -> Switch[v,
+      "Elementary", {"Principal", <|"Components" -> Length[recs]|>},
+      "NotElementary", {"Component", <|"Component" -> bad, "Certificate" -> recs[[bad, 2]]["Certificate"]|>},
+      _, {"Decline", If[bad === None, "the descended antiderivative did not verify", recs[[bad, 2]]["Certificate"]]}],
+    "Engine" -> (Lookup[#[[2]], "Engine", None] & /@ recs), "Stage" -> (Lookup[#[[2]], "Stage", None] & /@ recs),
+    "Reason" -> If[v === "Decline", If[bad === None, "ConstantField", recs[[bad, 2]]["Reason"]], None]|>];
+
 gbResidueQBasis::usage = "gbResidueQBasis[ctx] is a Q-basis of the Q-span of all the residues of the component (qBasis over the field of the residues), explicit algebraic numbers; Missing[\"NotComputed\"] when that field may have degree above tragerOption[\"GroebnerFieldDegreeMax\"]. The per-factor stage, which never builds that field, reports it so that \"QBasis\" is always a basis, never the list of residues.";
 gbResidueQBasis[ctx_Association] := Module[{gd},
   If[Times @@ (Factorial[Exponent[#, ctx["Z"]]] & /@ gbFactors[ctx]) > tragerOption["GroebnerFieldDegreeMax"], Return[Missing["NotComputed"], Module]];
@@ -834,9 +1134,17 @@ gbResidueQBasis[ctx_Association] := Module[{gd},
   fieldValue[gd["F"], #] & /@ gd["basis"]];
 
 gbComponentData::usage = "gbComponentData[co, x, stages] is the record of the decision for one component co (gbComponentsOf) plus its rational part co[\"a0\"].";
+gbComponentData[co_Association, x_Symbol, stages_List] /; TrueQ[co["Rational"]] := Module[{r},
+  (* rho c(x) + a0(x), rho locally constant: rho times the integral of c *)
+  r = gbRationalData[co["c"], x];
+  Join[r, <|"LogPart" -> co["rho"] r["LogPart"], "AlgebraicPart" -> co["rho"] r["AlgebraicPart"],
+    "Antiderivative" -> co["rho"] r["Antiderivative"] + rationalIntegral[co["a0"], x]|>]];
 gbComponentData[co_Association, x_Symbol, stages_List] := Module[{Yexpr, rho, d, ctx, symRules, logExpr, st, rowsAll, model, alg, back, rat},
   Yexpr = co["Yexpr"]; rho = co["rho"];
   d = gbDecideComponent[co["c"], x, co["m"], co["G"], stages];
+  (* a twisted curve (gbTwist): Y = theta Y1, so the generator of the decided
+     curve is Yexpr/theta and every part is multiplied by theta *)
+  If[KeyExistsQ[d, "Twist"], Yexpr = Yexpr/d["Twist"]["theta"]; rho = rho d["Twist"]["theta"]];
   model = Lookup[d, "Model", None];
   ctx = Lookup[d, "ctx", None];
   symRules = If[AssociationQ[ctx], {ctx["Z"] -> Trager`Z, ctx["t"] -> Trager`t}, {}];
@@ -856,8 +1164,10 @@ gbComponentData[co_Association, x_Symbol, stages_List] := Module[{Yexpr, rho, d,
   alg = If[KeyExistsQ[d, "Algebraic"], rho Together[back[afToY[d["Frame"]["B"], d["Algebraic"], gbYSymbol]]], None];
   rat = If[d["Verdict"] === "Elementary", rationalIntegral[co["a0"], x], None];
   gbPublicSymbols[
-    <|"Curve" -> {gbYSymbol^co["m"] == co["G"]},
-      "Model" -> If[AssociationQ[model], gbModelRecord[model], None],
+    <|"Curve" -> {gbYSymbol^co["m"] == If[KeyExistsQ[d, "Twist"], d["Twist"]["G"], co["G"]]},
+      "Model" -> If[AssociationQ[model],
+        If[KeyExistsQ[d, "Twist"], Append[gbModelRecord[model], "Twist" -> {co["G"], gbYSymbol -> d["Twist"]["theta"] gbYSymbol}],
+          gbModelRecord[model]], None],
       "Residues" -> If[AssociationQ[ctx], gbResidueList[ctx], {}],
       "QBasis" -> If[Lookup[d, "Stage", None] === "QBasis" || !AssociationQ[ctx], gbRowValue[d, rowsAll, "Basis"], gbResidueQBasis[ctx]],
       "Divisors" -> gbRowValue[d, rowsAll, "Divisor"],
@@ -935,12 +1245,13 @@ gbPrincipalPublic[gens_List, model_Association] := Module[{xv, Yv, m, n, G, vars
   gbPrincipal[Join[gens, If[MemberQ[Expand[gens], Expand[model["Relation"]]], {}, {model["Relation"]}]], mi, vars]];
 
 gbModelRecord::usage = "gbModelRecord[model] is the public record of a one-point model: type, frame, variables, relation, pole-order weights and the weight matrix of the order.";
-gbModelRecord[model_Association] /; TrueQ[model["Pending"]] := With[{md = catchTrager[gbOnePointModel[model["m"], model["G"], model["x"], 1]]},
-  (* the decision ended before the place was chosen (no residues): the model
-     at the first rational place *)
-  If[tragerFailQ[md], <|"Type" -> "OnePoint", "Frame" -> model["Frame"], "Curve" -> {gbYSymbol^model["m"] == model["G"]}, "Model" -> None,
-      "Reason" -> Lookup[md[[3]], "gbReason", md[[1]]]|>,
-    gbModelRecord[Join[md, <|"Frame" -> model["Frame"]|>]]]];
+gbModelRecord[model_Association] /; TrueQ[model["Pending"]] :=
+  (* the decision ended before a place was needed (no residues, or a
+     certificate from the Hermite stage): the model is not built -- on a curve
+     of genus 4 it cost minutes for a record field -- and the record says so;
+     Trager`OnePointModel builds it on request *)
+  <|"Type" -> "OnePoint", "Frame" -> model["Frame"], "Curve" -> {gbYSymbol^model["m"] == model["G"]}, "Place" -> None,
+    "Reason" -> "NotNeeded"|>;
 gbModelRecord[model_Association] /; model["Type"] === "OnePoint" := <|"Type" -> "OnePoint", "Frame" -> model["Frame"],
   "Curve" -> {gbYSymbol^model["m"] == model["G"]},
   "Place" -> If[model["Place"][[1]] === Infinity,

@@ -3709,9 +3709,11 @@ monotonically down.
     logarithmic part of each component decided by the Groebner decision procedure on a
     one-point model of the curve (see `### Trager\`GroebnerLogPart` below): the C_ab
     model, else the ring of the functions with poles only at a rational place
-    (`Trager\`OnePointModel`). It never falls back to Trager's construction: a curve
-    with no rational place found, or a constant field other than Q, gives
-    `{"failed", reason}` and `Integrate::tragerfail`, which names the method.
+    (`Trager\`OnePointModel`), or of its twist when it has no rational place found. It
+    never falls back to Trager's construction: a constant field other than Q (which
+    `Trager\`GroebnerLogPart` reduces by Galois descent, the pipeline does not), or a
+    curve with no model, gives `{"failed", reason}` and `Integrate::tragerfail`, which
+    names the method.
   - `"TragerKauers"` — `Integrate\`TragerKauers[f, x]`: the same pipeline with the
     logarithmic part found by Kauers' Groebner-basis heuristic (2008). It is faster
     on many inputs but incomplete: it declines where the heuristic does not close.
@@ -6470,13 +6472,18 @@ Q[Z]/(q). Where the heuristic does not close (e.g. `(x^4 + 1)^(-1/4)`) the metho
 declines. Its non-elementarity certificates come only from the shared stages 3–6.
 
 Since the Groebner decision procedure (unreleased), a component whose curve has a
-C_ab model goes to it first (`Trager\`GroebnerLogPart` below: Kauers' per-factor
+one-point model goes to it first (`Trager\`GroebnerLogPart` below: Kauers' per-factor
 ideals tested once each by the weighted-order criterion, then the complete Q-basis
 core), within `"GroebnerKauersBudget"` CPU seconds (default 30). Its certificates are
-proofs, so `TragerKauers` now certifies non-elementarity on those curves too. The
-one-point models of other curves (`Trager\`OnePointModel`) are left to
-`Method -> "Groebner"`: they run the Q-basis stage over the field of all residues,
-which this route avoids (option `"GroebnerKauersOnePoint"`, default `False`). On any
+proofs, so `TragerKauers` now certifies non-elementarity on those curves too. Curves
+that are not C_ab get the general one-point model (`Trager\`OnePointModel`) when their
+genus is at most `"GroebnerKauersOnePointGenusMax"` (default 2; option
+`"GroebnerKauersOnePoint"`, default `True`): on the corpus of the integrate-family
+suites, 225 components moved to the Groebner engines (`Sqrt[x^2 + 1]/(x^3 + 1)` from
+Kauers' heuristic, `x/Sqrt[x^4 + 10 x^2 - 96 x - 71]`, order 8, from Trager's
+construction) at equal speed, while genus 3 to 10 cost up to 36 s more
+(`x^6/((2 + x^4) (2 x^4 - 3)^(3/4))`: 0.25 s to 36 s; `(x^6 + 1)^(-1/6)`: 3.3 s to 25 s;
+two genus-6 curves: 0.2 s to 31 s, the budget) and are gated. On any
 other curve, or after that budget, the lexicographic heuristic above runs, now re-run
 once on its residual when the residual is again a remainder `(N2/E2) Y dx`
 (Kauers' Example 9; option `"KauersRounds"`, default 2), and Trager's construction
@@ -6502,7 +6509,17 @@ divisors are not Trager's Q-basis divisors. The procedure:
    gets the one-point model of `Trager\`OnePointModel` (below) at a rational place off
    the residue divisors, in a frame where the differential is regular at infinity
    (the curve itself, or an ordinary point moved to infinity). A curve with no
-   rational place found is `"Verdict" -> "Decline"`, `"Reason" -> "NoRationalPlace"`.
+   rational place found is **twisted**: for the first rational `a` with `G(a) != 0`
+   off the poles of the differential, `c1` the m-th-power-free part of `G(a)` and
+   `theta = c1^(1/m)`, the curve `Y1^m = G/c1` (`Y = theta Y1`) has the rational place
+   `(a, r)`. Over `Q(theta)` the two curves are isomorphic and `c Y dx = theta (c Y1 dx)`,
+   with `c Y1 dx` a differential over Q, so its decision is the decision of the
+   integral: the verdict and certificate carry over, and the antiderivative is `theta`
+   times that of `c Y1 dx` with `Y1 = Y/theta`. This is the book's construction over a
+   place of degree `m` with descent of the generator (Lemma ch18:lem:descent), done
+   once for the curve. The `"Model"` record then carries `"Twist" -> {G, Y -> theta Y}`
+   and `"Curve"` is the twisted curve. (`y^2 = -x^2 - 1` has no rational point at all;
+   `(3 - x^2)^(31/2)`, `x^6/((2 + x^4) (2 x^4 - 3)^(3/4))`, ... none within the search.)
 2. **Weighted order.** `x` and `Y` have pole orders `m` and `deg G` at `P`. The weight
    matrix `{{m, deg G}, {0, 1}}` (residue-field generators in a lower block) orders
    the monomials `x^a Y^b`, `b < m`, by pole order, and their weights are distinct.
@@ -6513,9 +6530,19 @@ divisors are not Trager's Q-basis divisors. The procedure:
    `I(C)`. `N delta` is principal iff `I(N A) I(C)` is, and then `u = f/g`. On a
    one-point model `g` is the least element of `I(N B)` (`div g = N B + C - w(g) P`)
    and the tested ideal is the quotient `(g I(N A) : I(N B)) = I(N A) I(C)`.
-4. **Stages.** On a one-point model at a finite place only the `"QBasis"` stage
-   runs: the per-value divisor `Delta(gamma) - kappa P` needs `P` at infinity of a
-   C_ab frame. The `"PerFactor"` stage takes one factor `q` of the residue polynomial
+   A residue place over the `x` of `P` (another place over `x = a`, a pole of the
+   generators' denominators `(x - a)^k`) is reached by local expansion: `Y` is lifted
+   to `(x - a)`-adic precision raised by the denominators' degree, and each generator
+   `u_i = num_i/den_i`, regular there, is `(num_i(x, Phi)/s_i)/(den_i/s_i)` with `s_i`
+   the part of `den_i` at those roots, an exact quotient (`gbOPContract`). This
+   closes what was declined as `"PlaceConflict"`.
+4. **Stages.** On a one-point model of positive genus only the `"QBasis"` stage
+   runs: the order of the per-value divisor `Delta(gamma) - kappa P` is computed by
+   reduction in a C_ab frame with `P` at infinity. In genus 0 every divisor of
+   degree 0 is principal (Riemann-Roch), so `N_q = 1` with no order search and the
+   `"PerFactor"` stage runs on the one-point model too: it is complete there and never
+   builds the field of all residues (`1/((x - 2^(1/3)) Sqrt[x^2 + 1])`: a degree-6
+   residue polynomial, past 300 s in the `"QBasis"` stage, 14 s now). The `"PerFactor"` stage takes one factor `q` of the residue polynomial
    at a time, over `Q(gamma)`. It tests the per-value divisor `Delta(gamma) - kappa P`
    once, at its only possible order. If every factor passes, its answer or certificate
    is final; otherwise it gives no verdict. The `"QBasis"` stage is complete. It groups
@@ -6588,12 +6615,43 @@ back, and is verified; a certificate transfers when the field is the same) and
 several radicands through the Kummer split (each Kummer piece through one radical;
 a piece alone in its class that is not elementary certifies `f`), as in Trager's
 pipeline; the record has `"Reduction"` (`{"Unnest", u -> ...}` or `"Kummer"`).
-Still declined: `"ConstantField"` (algebraic numbers or parameters among the
-constants: the models and residue fields are built over Q, and a number-field
-constant field would need towers `K(gamma)` over `K`), `"Compositum"` (a Kummer
+**Algebraic constants (Galois descent).** An integrand over a number field
+`K = Q(constants)` is reduced to integrands over Q, and the record has
+`"Reduction" -> {"ConstantField", <|"Basis" -> {e_j}, "Substitution" -> x -> lambda u + mu|>}`:
+1. When a radicand `b(x)` has coefficients outside Q, an affine change
+   `x = lambda u + mu` with `b(lambda u + mu) = kappa b~(u)`, `b~` over Q, for every
+   radicand: `mu` the translation killing the subleading coefficient (or 0) and
+   `lambda` a root of a coefficient ratio, a translation alone and a real root first
+   (`x - 2^(1/3) = u`; `x^3 + Sqrt[2] = Sqrt[2] (u^3 + 1)` at `x = 2^(1/6) u`). Then
+   `b^q = (kappa^(1/n))^(q n) (b~^(1/n))^(q n)` as algebraic functions, and the answer
+   maps back with `b~^(1/n) = b^(1/n)/kappa^(1/n)`.
+2. The integrand `g = Sum_j e_j g_j`, `e_j` the tower basis of the field of its
+   coefficients and `g_j` over Q (the denominator made free of the primitive element
+   by its adjugate; the split is checked numerically).
+3. `Integral g` is elementary iff every `Integral g_j` is: an automorphism `sigma` of
+   `Qbar` fixes the `g_j`, so an elementary `g` makes every `sigma(g) = Sum_j sigma(e_j) g_j`
+   elementary, and the matrix `(sigma(e_j))` is invertible. Each `g_j` is decided over
+   Q; a certificate for one is `{"Component", ...}` for `f`; the antiderivatives
+   combine and the sum is verified by `PossibleZeroQ`.
+
+**Rational integrands** are the genus-0 case: Hermite reduction and Czichowski's
+Groebner basis of `(D, A - t D')` for the logarithmic part
+(`Integrate\`CzichowskiLogPart`), `"Engine" -> "Czichowski"`, `"Stage" -> "Rational"`
+(with algebraic constants after the descent above). A component `c(x) yh^i` whose
+radical is rational up to a locally constant `rho` (`Sqrt[x^2 (x^3 + 1)] Sqrt[x^3 + 1]/x`)
+is `rho` times a rational integral.
+
+Still declined, with the reason in `"Reason"`: `"ConstantField"` when no affine
+change of `x` with a constant twist moves the curve to Q (`y^2 = x^3 - Sqrt[1 + Sqrt[2]] x + 1`,
+whose j-invariant is not rational; a model over the number field would be needed),
+or a nested radical with constants in the outer radicand; `"Compositum"` (a Kummer
 class with several monomials: a general plane curve) and `"NestedRadicals"` (Unnest
 does not flatten it), both because the residue ideals `<A^e, Y - Phi_e>` assume `Y`
-is a radical; and `"NoRationalPlace"`.
+is a radical (Trager's multiplication-matrix ideals of a general plane curve are not
+connected to the one-point models); `"ResidueFieldTooLarge"`; and `"Integrand"`
+(not algebraic, `Sqrt[x]^Sqrt[2]`). Time-outs are one-point models of genus 4 to 12
+(`K = 3g + 1` Riemann-Roch spaces) and residue polynomials whose splitting field the
+`"QBasis"` stage must build on a curve of genus 1.
 
 ### Trager`OnePointModel
 

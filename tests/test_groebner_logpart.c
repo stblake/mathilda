@@ -34,7 +34,17 @@
  *     1/Sqrt[x^3 + x + 1];
  *   - a rational branch point moved to infinity (y^2 = x^4 - 1).
  *
- * With the one-point models (OnePointModel.m) the same corpus gives 338
+ * With twists for curves without a rational place, local expansions at place
+ * conflicts, Galois descent of algebraic constants, the genus-0 per-factor
+ * stage on one-point models and Czichowski's log part for rational integrands,
+ * the corpus gives 401 decided, all 401 in agreement with Method -> "Trager"
+ * (250 elementary, every antiderivative verified; 151 not elementary), 9 past
+ * 60 s (one-point models of genus 4 to 12, a genus-1 splitting field, an
+ * Unnest map-back verification), 9 declined (4 nested radicals, 2 curves not
+ * over Q up to an affine change, 1 compositum, 1 residue field too large, 1 not
+ * algebraic).
+ *
+ * With the one-point models (OnePointModel.m) the same corpus gave 338
  * decided, all 338 in agreement with Method -> "Trager" (196 elementary,
  * every antiderivative verified; 142 not elementary), 6 past 60 s, 75
  * declined (36 algebraic constants, 16 without a rational place, 6 place
@@ -178,8 +188,12 @@ static void test_kauers_examples(void) {
     for (int i = 0; ks[i]; i++) {
         char buf[2048];
         GB_ELEMENTARY(ks[i]);
-        snprintf(buf, sizeof buf, "Module[{d = Trager`GroebnerLogPart[%s, x]}, d[\"Stage\"] === \"QBasis\" && "
-                 "d[\"Model\"][\"Type\"] === \"OnePoint\" && d[\"Weights\"] === d[\"Degrees\"]]", ks[i]);
+        /* genus 0: the per-factor stage over Q(gamma) is complete (N = 1) */
+        snprintf(buf, sizeof buf, "Module[{d = Trager`GroebnerLogPart[%s, x]}, d[\"Stage\"] === \"PerFactor\" && "
+                 "d[\"Model\"][\"Type\"] === \"OnePoint\" && d[\"Weights\"] === d[\"Degrees\"] && Union[d[\"Orders\"]] === {1}]", ks[i]);
+        TR_TRUE(buf);
+        snprintf(buf, sizeof buf, "Module[{d = Trager`GroebnerLogPart[%s, x, \"Stages\" -> {\"QBasis\"}]}, d[\"Stage\"] === \"QBasis\" && "
+                 "d[\"Weights\"] === d[\"Degrees\"] && TrueQ[PossibleZeroQ[D[d[\"Antiderivative\"], x] - %s]]]", ks[i], ks[i]);
         TR_TRUE(buf);
         TR_ANTIDERIV(ks[i], "TragerKauers");
     }
@@ -208,7 +222,7 @@ static void test_one_point_models(void) {
     TR_TRUE("Module[{m = Trager`OnePointModel[y^2 == x^2 + 1, {x, y}]},"
             " m[\"Genus\"] === 0 && m[\"Semigroup\"] === {1} && m[\"Functions\"] === {Trager`u1 -> x + y} && m[\"Relations\"] === {}]");
     /* the book's conic example: the generator (s - 1)/(s + 1), s = x + y */
-    TR_TRUE("Together[" GB("1/(x Sqrt[x^2 + 1])") "[\"Generators\"][[1]] - (x + Trager`Y - 1)/(x + Trager`Y + 1)] === 0");
+    TR_TRUE("Together[Trager`GroebnerLogPart[1/(x Sqrt[x^2 + 1]), x, \"Stages\" -> {\"QBasis\"}][\"Generators\"][[1]] - (x + Trager`Y - 1)/(x + Trager`Y + 1)] === 0");
     /* genus 2 at a non-Weierstrass place: semigroup <3, 4, 5>, four relations */
     TR_TRUE("Module[{m = Trager`OnePointModel[y^2 == x^6 + x + 1, {x, y}]},"
             " m[\"Semigroup\"] === {3, 4, 5} && m[\"Gaps\"] === {1, 2} && Length[m[\"Relations\"]] === 4 &&"
@@ -236,9 +250,83 @@ static void test_one_point_models(void) {
     GB_ELEMENTARY("1/(Sqrt[x] Sqrt[x + 1])");
     TR_TRUE(GB("1/(x Sqrt[1 + Sqrt[x]])") "[\"Reduction\"][[1]] === \"Unnest\"");
     TR_TRUE(GB("Sqrt[x^2 + 1] + 1/Sqrt[x^3 + 1]") "[\"Verdict\"] === \"NotElementary\"");
-    /* algebraic constants stay declined */
-    TR_TRUE(GB("1/((x - Sqrt[2]) Sqrt[x^3 + 1])") "[\"Reason\"] === \"ConstantField\"");
     printf("  one-point models: ok\n");
+}
+
+/* Elementary on the record alone (the pinned Method -> "Groebner" pipeline
+   keeps its own front end for algebraic constants) */
+static void gb_elementary_record(const char* f, const char* file, int line) {
+    char buf[8192];
+    snprintf(buf, sizeof buf,
+             "Module[{d = Trager`GroebnerLogPart[%s, x]},"
+             " d[\"Verdict\"] === \"Elementary\" && TrueQ[PossibleZeroQ[D[d[\"Antiderivative\"], x] - (%s)]]]",
+             f, f);
+    tr_eq(buf, "True", file, line);
+}
+#define GB_ELEMENTARY_RECORD(f) gb_elementary_record((f), __FILE__, __LINE__)
+
+/* NotElementary on the record, confirmed by Trager's construction */
+static void gb_nonelem_record(const char* f, const char* file, int line) {
+    char buf[8192];
+    snprintf(buf, sizeof buf,
+             "Module[{d = Trager`GroebnerLogPart[%s, x]},"
+             " d[\"Verdict\"] === \"NotElementary\" && MatchQ[Quiet[Integrate`Trager[%s, x]], {\"not elementary\", _String}]]",
+             f, f);
+    tr_eq(buf, "True", file, line);
+}
+#define GB_NONELEM_RECORD(f) gb_nonelem_record((f), __FILE__, __LINE__)
+
+static void test_no_rational_place(void) {
+    /* y^2 = -x^2 - 1 has no rational point: the twist Y = I Y1 gives
+       Y1^2 = x^2 + 1 with the rational place (0, 1) */
+    GB_ELEMENTARY("1/Sqrt[-x^2 - 1]");
+    TR_TRUE("Module[{d = " GB("1/Sqrt[-x^2 - 1]") "}, d[\"Model\"][\"Twist\"] === {-1 - x^2, Trager`Y -> I Trager`Y} &&"
+            " d[\"Curve\"] === {Trager`Y^2 == 1 + x^2}]");
+    GB_ELEMENTARY("3/Sqrt[-x^2 - 5/2]");
+    GB_ELEMENTARY("1/(x^3 (5/6 + 7/4 x + 3/8 x^2)^(3/2))");
+    /* genus 3, no rational place within the search: twisted, not elementary */
+    GB_NONELEM_RECORD("(-1)/(-3*x + 1)*(-2*x^4 - 2*x^3 + x^2 - x - 3)^(-3/4)");
+    /* a residue place over the x of P: the images of the u_i there by local
+       expansion (no twist): P = (0, 1) after the shift, the residue place
+       (0, -1) over the same x */
+    GB_ELEMENTARY("x/Sqrt[x^4 + 2 x^2 + 3]");
+    GB_ELEMENTARY("(x^2 - 1)/(x Sqrt[x^4 + 1])");
+    GB_ELEMENTARY("x^2 (x^4 + 3)^(-3/4)");
+    TR_TRUE("!KeyExistsQ[" GB("x/Sqrt[x^4 + 2 x^2 + 3]") "[\"Model\"], \"Twist\"]");
+    printf("  twists and place conflicts: ok\n");
+}
+
+static void test_constant_field(void) {
+    /* Galois descent: f = Sum_j e_j g_j over the tower basis e_j of the
+       constants, each g_j over Q */
+    GB_ELEMENTARY_RECORD("(3 + Sqrt[6]) (1 + x)/((-50 - 4 x + x^2) Sqrt[-56 - 30 x + x^3])");
+    GB_NONELEM_RECORD("(10 + 3 Sqrt[6] - x)/((-50 - 4 x + x^2) Sqrt[-56 - 30 x + x^3])");
+    GB_NONELEM_RECORD("1/((x - Sqrt[2]) Sqrt[x^3 + 1])");
+    TR_TRUE("Module[{d = " GB("1/((x - Sqrt[2]) Sqrt[x^3 + 1])") "}, d[\"Reduction\"][[1]] === \"ConstantField\" &&"
+            " d[\"Reduction\"][[2]][\"Basis\"] === {1, Sqrt[2]} && d[\"Certificate\"][[1]] === \"Component\"]");
+    GB_ELEMENTARY_RECORD("1/((Sqrt[2] x^2 + 1) Sqrt[x^2 + 1])");
+    GB_ELEMENTARY_RECORD("Sqrt[2] Sqrt[x]");
+    /* a radicand over Q(constants): an affine change of x first
+       (x = u + 2^(1/3); x = 2^(1/6) u for x^3 + Sqrt[2] = Sqrt[2] (u^3 + 1)) */
+    GB_ELEMENTARY_RECORD("(x - 2^(1/3))^(-2/3)");
+    GB_ELEMENTARY_RECORD("Sqrt[x + 2^(1/3)]/x");
+    GB_ELEMENTARY_RECORD("1/(x Sqrt[x^3 + Sqrt[2]])");
+    GB_ELEMENTARY_RECORD("(x + Sqrt[2 + Sqrt[3]])/(x^2 + Sqrt[3] x + 1)^(3/2)");
+    /* no affine change makes y^2 = x^3 - Sqrt[1 + Sqrt[2]] x + 1 a curve over Q
+       (its j-invariant is not rational) */
+    TR_TRUE(GB("1/Sqrt[x^3 - Sqrt[1 + Sqrt[2]] x + 1]") "[\"Reason\"] === \"ConstantField\"");
+    printf("  algebraic constants (Galois descent): ok\n");
+}
+
+static void test_rational(void) {
+    /* genus 0: Czichowski's Groebner basis for the logarithmic part */
+    TR_TRUE("Module[{d = " GB("1/(x^2 + 1)") "}, d[\"Verdict\"] === \"Elementary\" && d[\"Engine\"] === \"Czichowski\" &&"
+            " d[\"Stage\"] === \"Rational\" && TrueQ[PossibleZeroQ[D[d[\"Antiderivative\"], x] - 1/(x^2 + 1)]]]");
+    GB_ELEMENTARY_RECORD("(x^5 + 1)/((x^2 + 1)^2 (x - 3))");
+    GB_ELEMENTARY_RECORD("(Sqrt[2] x - 1)/(Sqrt[2] x + 2)");
+    /* a rational function times a locally constant unit */
+    GB_ELEMENTARY_RECORD("Sqrt[x^2 (x^3 + 1)] Sqrt[x^3 + 1]/x");
+    printf("  rational integrands: ok\n");
 }
 
 static void test_root_frame(void) {
@@ -288,7 +376,6 @@ static void test_public_values(void) {
     TR_TRUE("Sort[Keys[" GB("1/(2 x Sqrt[x^3 + 1])") "]] === Sort[{\"Curve\", \"Model\", \"Residues\", \"QBasis\", \"Divisors\","
             " \"Ideals\", \"Orders\", \"Bases\", \"Weights\", \"Degrees\", \"Generators\", \"LogPart\", \"AlgebraicPart\","
             " \"Remainder\", \"Antiderivative\", \"Verdict\", \"Certificate\", \"Engine\", \"Stage\", \"Reason\"}]");
-    TR_TRUE(GB("1/(x^2 + 1)") "[\"Reason\"] === \"NoRadical\"");
     TR_TRUE("Head[Trager`GroebnerLogPart[1/Sqrt[x^3 + 1], x, \"Stages\" -> {\"Bogus\"}]] === Symbol");
     printf("  public values: ok\n");
 }
@@ -302,8 +389,14 @@ static void test_method_and_engines(void) {
     /* TragerKauers: the engine of each component is recorded */
     TR_TRUE("Block[{Trager`$LogPartEngineLog = {}}, Integrate[Sqrt[x^3 + 1]/((x - 2) (x^2 - x + 1)), x, Method -> \"TragerKauers\"];"
             " Lookup[Trager`$LogPartEngineLog, \"Engine\"] === {\"GroebnerPerFactor\"}]");
+    /* the general one-point models on the TragerKauers route: the order-8
+       divisor on y^2 = x^4 + 10 x^2 - 96 x - 71 (Trager's construction before)
+       and Kauers' Example 4 on y^2 = x^2 + 1 (Kauers' heuristic before) */
     TR_TRUE("Block[{Trager`$LogPartEngineLog = {}}, Integrate[x/Sqrt[x^4 + 10 x^2 - 96 x - 71], x, Method -> \"TragerKauers\"];"
-            " Last[Lookup[Trager`$LogPartEngineLog, \"Engine\"]] === \"Trager\"]");
+            " Lookup[Trager`$LogPartEngineLog, \"Engine\"] === {\"GroebnerQBasis\"}]");
+    TR_TRUE("Block[{Trager`$LogPartEngineLog = {}}, Integrate[Sqrt[x^2 + 1]/(x^3 + 1), x, Method -> \"TragerKauers\"];"
+            " Lookup[Trager`$LogPartEngineLog, \"Engine\"] === {\"GroebnerPerFactor\"}]");
+    TR_ANTIDERIV("Sqrt[x^2 + 1]/(x^3 + 1)", "TragerKauers");
     TR_ANTIDERIV("x/Sqrt[x^4 + 10 x^2 - 96 x - 71]", "TragerKauers");
     TR_ANTIDERIV("Sqrt[x^3 + 1]/((x - 2) (x^2 - x + 1))", "TragerKauers");
     printf("  Method -> \"Groebner\" and engines: ok\n");
@@ -326,6 +419,9 @@ int main(void) {
     test_kauers_examples();
     test_root_frame();
     test_one_point_models();
+    test_no_rational_place();
+    test_constant_field();
+    test_rational();
     test_routines();
     test_public_values();
     test_method_and_engines();

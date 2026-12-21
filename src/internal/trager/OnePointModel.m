@@ -428,18 +428,34 @@ gbBMKernel[vars_List, W_List, one_, mul_, vec_, maxStd_Integer] := Module[
   {SortBy[G, key[gbLeadExponent[#, vars, W]] &], nstd}];
 
 gbOPContract::usage = "gbOPContract[model, F, {M, Phi}] is the reduced basis (variables u_i and the field generator, weighted order) of the ideal of O_P of the divisor whose ideal in S = F[x, Y, 1/D]/(Y^m - G) is <M, Y - Phi> (M in F[x] prime to D, Phi in F[x]): the kernel of u_i -> phi_i(x, Phi) mod M (and t -> t) by gbBMKernel, over Q with the field generator as a variable. It is the ideal of that divisor of O_P (O_P/I(D) = S/J(D) = F[x]/(M)).";
-gbOPContract[model_Association, F_Association, {M0_, Phi_}] := Module[
+gbOPContract[model_Association, F_Association, {M0_, Phi_}] := gbOPContract[model, F, {M0, Phi}, None];
+gbOPContract[model_Association, F_Association, {M0_, Phi_}, local_] := Module[
   {x = model["x"], Y = gbYSymbol, us = model["Vars"], tv, M, d, vimg, vars, W, one, mul, vec, k, dm},
   M = kc[F, M0];
   tv = If[F["Type"] === "NF", {F["t"]}, {}];
   k = Length[tv];
   d = Exponent[M, x];
   dm = If[F["Type"] === "NF", Exponent[F["mu"], F["t"]], 1];
-  vimg = MapThread[Function[{num, den},
+  vimg = If[local === None,
+    MapThread[Function[{num, den},
       With[{inv = kInvMod[F, kRem[F, kc[F, den], M, x], M, x]},
         If[inv === None, throwInternal["OnePointPlaceAtPole", <|"M" -> M|>]];
         kRem[F, kc[F, kRem[F, kc[F, num /. Y -> Phi], M, x] inv], M, x]]],
-    {model["Num"], model["Den"]}];
+      {model["Num"], model["Den"]}],
+    (* places over a root of the denominators (the x of P): local = {Mx, PhiX,
+       Dp}, Mx = M Dp, PhiX the lift of Y modulo Mx, Dp the part of the
+       denominators at the roots of M.  phi_i = num_i/den_i is regular at
+       these places, so num_i(x, PhiX) is divisible there by s_i = gcd(den_i,
+       Dp) to the precision of Mx, and phi_i = (num_i(x, PhiX)/s_i) /
+       (den_i/s_i) modulo M, the second factor a unit there *)
+    MapThread[Function[{num, den},
+      With[{sI = kGCD[F, kc[F, den], local[[3]], x]},
+        With[{r = kRem[F, kc[F, num /. Y -> local[[2]]], local[[1]], x], dq = kExactQuo[F, kc[F, den], sI, x]},
+          With[{qr = kDivRem[F, r, sI, x], inv = kInvMod[F, kRem[F, dq, M, x], M, x]},
+            If[!kZeroQ[F, qr[[2]]], throwInternal["OnePointLocalImage", <|"M" -> M|>]];
+            If[inv === None, throwInternal["OnePointPlaceAtPole", <|"M" -> M|>]];
+            kRem[F, kc[F, kRem[F, qr[[1]], M, x] inv], M, x]]]]],
+      {model["Num"], model["Den"]}]];
   vimg = Join[vimg, tv];
   vars = Join[us, tv];
   W = gbOPWeightMatrix[model["Weights"], k];
