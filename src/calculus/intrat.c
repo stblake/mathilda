@@ -2564,7 +2564,16 @@ static Expr* intrat_expand_small_root_sum(Expr* Q, Expr* S, Expr* z) {
  *     Sum_i RootSum[Function[z, Q_i], Function[z, z Log[S_i]]]
  * -- the log part with its residues left algebraic.  NULL on a malformed
  * or empty list.  `pairs` and `z` are borrowed. */
+static Expr* intrat_root_sum_pairs_deg(Expr* pairs, Expr* z, int max_explicit);
 static Expr* intrat_root_sum_pairs(Expr* pairs, Expr* z) {
+    return intrat_root_sum_pairs_deg(pairs, z, 2);
+}
+
+/* intrat_root_sum_pairs, writing a pair out explicitly only when its Q has
+ * degree <= max_explicit (2: the default; 1 under RealForm -> None and in
+ * Integrate`CzichowskiLogPart, where a quadratic residue factor stays a
+ * RootSum: its roots are irrational, and writing them out is a real form). */
+static Expr* intrat_root_sum_pairs_deg(Expr* pairs, Expr* z, int max_explicit) {
     if (!pairs || pairs->type != EXPR_FUNCTION) return NULL;
     size_t n = pairs->data.function.arg_count;
     Expr** terms = (Expr**)malloc(sizeof(Expr*) * (n ? n : 1));
@@ -2581,7 +2590,8 @@ static Expr* intrat_root_sum_pairs(Expr* pairs, Expr* z) {
          * Sum_{Q(r) = 0} r Log[S(r)] (the quadratic formula; Sqrt of a
          * complex discriminant is fine -- the log part is an identity in the
          * roots, whatever they are).  Degree >= 3 stays a RootSum. */
-        Expr* expl = intrat_expand_small_root_sum(Qi, pr->data.function.args[1], z);
+        Expr* expl = get_degree_poly(Qi, z) <= max_explicit
+            ? intrat_expand_small_root_sum(Qi, pr->data.function.args[1], z) : NULL;
         if (expl) { expr_free(Qi); terms[nt++] = expl; continue; }
         Expr* func1 = expr_new_function(expr_new_symbol(SYM_Function),
             (Expr*[]){expr_copy(z), Qi}, 2);
@@ -5348,6 +5358,25 @@ fail:
     return NULL;
 }
 
+/* Integrate::czdec: LogPart -> "Czichowski" was pinned and Czichowski's
+ * theorem does not apply to the piece num/den (a coefficient outside Q, ...).
+ * Once per top-level evaluation and piece. */
+static void ir_czichowski_declined(Expr* num, Expr* den, const char* why) {
+    static uint64_t last_stamp = 0, last_hash = 0;
+    uint64_t h = expr_hash(num) * 31u ^ expr_hash(den);
+    if (last_stamp == eval_toplevel_id() && last_hash == h) return;
+    last_stamp = eval_toplevel_id();
+    last_hash = h;
+    Expr* q = eval_and_free(internal_divide((Expr*[]){ expr_copy(num), expr_copy(den) }, 2));
+    char* qs = expr_to_string(q);
+    expr_free(q);
+    mth_message("Integrate", "czdec",
+        "\"LogPart\" -> \"Czichowski\" cannot compute the logarithmic part of %s: %s; "
+        "no other log-part algorithm is substituted.",
+        qs ? qs : "?", why ? why : "?");
+    free(qs);
+}
+
 static Expr* try_lrt_close(Expr* num, Expr* den, Expr* x) {
     if (is_zero_poly(num)) return expr_new_integer(0);
 
@@ -5363,7 +5392,23 @@ static Expr* try_lrt_close(Expr* num, Expr* den, Expr* x) {
     IntratMethodOptions iro = ir_opts();
     int lp = iro.logpart >= 0 ? iro.logpart : INTRAT_DEFAULT_LOGPART;
     int rf = iro.realform;
-    Expr* pairs = lp != INTRAT_LOGPART_LRT ? intrat_alg_logpart(num, den, x, t_sym, lp) : NULL;
+    Expr* pairs = NULL;
+    if (iro.logpart == INTRAT_LOGPART_CZICHOWSKI) {
+        /* Czichowski pinned: its lex basis or nothing.  A decline is said
+         * (Integrate::czdec) and the piece stays open -- never a silent
+         * Lazard-Rioboo-Trager answer under a Czichowski label. */
+        Expr* basis = NULL;
+        const char* why = NULL;
+        pairs = intrat_alg_czichowski(num, den, x, t_sym, &basis, &why);
+        if (basis) expr_free(basis);
+        if (!pairs) {
+            ir_czichowski_declined(num, den, why);
+            expr_free(t_sym);
+            expr_free(h_eval);
+            return NULL;
+        }
+    } else if (lp != INTRAT_LOGPART_LRT)
+        pairs = intrat_alg_logpart(num, den, x, t_sym, lp);
     /* Automatic: Rothstein-Trager declines when an irreducible residue factor
      * has degree > 8 (its gcd over Q(a) then costs more); there Czichowski's
      * lex basis is the fastest of the three on benchmark 266 (rootsum, stress:
@@ -5396,7 +5441,7 @@ static Expr* try_lrt_close(Expr* num, Expr* den, Expr* x) {
          * LogToReal: their I is part of the real reconstruction. */
         /* RealForm -> None: the formal sum, residues left algebraic. */
         if (rf == INTRAT_REALFORM_NONE) {
-            result = intrat_root_sum_pairs(pairs, t_sym);
+            result = intrat_root_sum_pairs_deg(pairs, t_sym, 1);
             if (result) {
                 Expr* sl = intrat_slot_functions(result, t_sym);
                 expr_free(result);
@@ -5728,8 +5773,11 @@ static Expr* intrat_integrate_rational(Expr* f, Expr* x) {
         expr_free(distributed);
         /* Phase 6 final pass: combine c Log[A] ± c Log[B] terms.
          * Phase 7 final pass: normalise ArcTan/ArcTanh argument signs.*/
-        Expr* simplified = intsimp_log_to_arctanh(stripped, x);
-        expr_free(stripped);
+        /* RealForm -> None asks for the formal log sum: no Log pair is
+         * folded into an ArcTanh. */
+        Expr* simplified = ir_opts().realform == INTRAT_REALFORM_NONE
+            ? stripped : intsimp_log_to_arctanh(stripped, x);
+        if (simplified != stripped) expr_free(stripped);
         /* Re-distribute and re-strip in case the pairing rule
          * introduces new Times[scalar, Plus[…]] or Log[c · p] shapes. */
         Expr* simplified2 = intsimp_distribute_plus(simplified);
@@ -5936,6 +5984,67 @@ Expr* builtin_intrat_intrationallogpart(Expr* res) {
     Expr* t = res->data.function.args[2];
     if (x->type != EXPR_SYMBOL || t->type != EXPR_SYMBOL) return NULL;
     return intrat_int_rational_log_part(f, x, t, root_sum);
+}
+
+/* Integrate`CzichowskiLogPart[A, D, x] and [A, D, x, t]: Czichowski's
+ * theorem (Bronstein, Symbolic Integration I, Thm 2.6.1) as data.  The
+ * reduced lex (x > t) Groebner basis {P_1, ..., P_m} of (D, A - t D'), the
+ * pairs {Q_i, S_i} with Q_i = content_x(P_i)/content_x(P_{i+1}) and
+ * S_i = pp_x(P_{i+1}) (those with deg Q_i >= 1), the log part
+ * Sum_i RootSum[Q_i, # Log[S_i(#, x)] &], and whether D[LogPart, x] - A/D is
+ * zero by PossibleZeroQ.  t defaults to the symbol t.  On invalid input the
+ * call stays unevaluated with CzichowskiLogPart::args. */
+static Expr* builtin_intrat_czichowskilogpart(Expr* res) {
+    if (res->type != EXPR_FUNCTION) return NULL;
+    size_t argc = res->data.function.arg_count;
+    if (argc != 3 && argc != 4) return NULL;
+    Expr* A = res->data.function.args[0];
+    Expr* D = res->data.function.args[1];
+    Expr* x = res->data.function.args[2];
+    Expr* t = argc == 4 ? expr_copy(res->data.function.args[3]) : expr_new_symbol("t");
+    Expr* basis = NULL;
+    const char* why = NULL;
+    Expr* pairs = NULL;
+    if (x->type != EXPR_SYMBOL || t->type != EXPR_SYMBOL) why = "x and t must be symbols";
+    else if (expr_eq(x, t)) why = "x and t must be different symbols";
+    else pairs = intrat_alg_czichowski(A, D, x, t, &basis, &why);
+    if (!pairs) {
+        mth_message("Integrate`CzichowskiLogPart", "args",
+                    "Czichowski's theorem does not apply: %s.", why ? why : "invalid input");
+        expr_free(t);
+        return NULL;
+    }
+    /* the log part: every pair a RootSum, a linear Q_i written out */
+    Expr* lp = NULL;
+    if (pairs->data.function.arg_count == 0) lp = expr_new_integer(0);
+    else {
+        Expr* rs = intrat_root_sum_pairs_deg(pairs, t, 1);
+        lp = rs ? intrat_slot_functions(rs, t) : NULL;
+        if (rs) expr_free(rs);
+    }
+    if (!lp) {
+        expr_free(pairs); expr_free(basis); expr_free(t);
+        return NULL;
+    }
+    /* Verified: PossibleZeroQ[D[LogPart, x] - A/D] */
+    Expr* diff = internal_plus((Expr*[]){
+        expr_new_function(expr_new_symbol(SYM_D), (Expr*[]){ expr_copy(lp), expr_copy(x) }, 2),
+        internal_times((Expr*[]){ expr_new_integer(-1),
+            internal_divide((Expr*[]){ expr_copy(A), expr_copy(D) }, 2) }, 2) }, 2);
+    Expr* ver = eval_and_free(expr_new_function(expr_new_symbol(SYM_PossibleZeroQ),
+                                                (Expr*[]){ diff }, 1));
+    if (!ver || ver->type != EXPR_SYMBOL
+        || (ver->data.symbol.name != SYM_True && ver->data.symbol.name != SYM_False)) {
+        if (ver) expr_free(ver);
+        ver = expr_new_symbol(SYM_False);
+    }
+    Expr* rules[4] = {
+        expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){ expr_new_string("Basis"), basis }, 2),
+        expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){ expr_new_string("Pairs"), pairs }, 2),
+        expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){ expr_new_string("LogPart"), lp }, 2),
+        expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){ expr_new_string("Verified"), ver }, 2) };
+    expr_free(t);
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Association), rules, 4));
 }
 
 Expr* builtin_intrat_helpers_squarefree(Expr* res) {
@@ -6150,6 +6259,17 @@ void intrat_init(void) {
             "denominator D, returning a list of {Q_i(t), S_i(t,x)} pairs\n"
             "(default) or a sum of RootSum heads (option RootSum -> True).\n"
             "Bronstein, Symbolic Integration I, p. 51 (Lazard-Rioboo-Trager).");
+
+    install("Integrate`CzichowskiLogPart",
+            builtin_intrat_czichowskilogpart,
+            "Integrate`CzichowskiLogPart[A, D, x] or [A, D, x, t] gives the logarithmic part\n"
+            "of the integral of A/D by Czichowski's theorem (Bronstein, Symbolic Integration I,\n"
+            "Thm 2.6.1), for A, D polynomials in x over Q, D squarefree, deg A < deg D: an\n"
+            "Association with \"Basis\" (the reduced lex Groebner basis of {D, A - t D'}, x > t,\n"
+            "by increasing leading term), \"Pairs\" ({Q_i(t), S_i(t, x)}, Q_i =\n"
+            "content_x(P_i)/content_x(P_(i+1)), S_i = pp_x(P_(i+1))), \"LogPart\" (the sum of\n"
+            "RootSum[Q_i, # Log[S_i] &]) and \"Verified\" (PossibleZeroQ of the derivative\n"
+            "check).  t defaults to the symbol t.");
 
     install("Integrate`Helpers`SquareFree",
             builtin_intrat_helpers_squarefree,

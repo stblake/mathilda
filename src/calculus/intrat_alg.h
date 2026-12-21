@@ -35,6 +35,15 @@ Expr* intrat_alg_hermite(const Expr* A, const Expr* D, const Expr* x, int varian
  * method is INTRAT_LOGPART_RT or INTRAT_LOGPART_CZICHOWSKI.  NULL to decline. */
 Expr* intrat_alg_logpart(const Expr* A, const Expr* D, const Expr* x, const Expr* t, int method);
 
+/* Czichowski's theorem (Bronstein Thm 2.6.1) as data: the pair list of
+ * intrat_alg_logpart(..., INTRAT_LOGPART_CZICHOWSKI), and in *basis_out the
+ * reduced lex (x > t) Groebner basis {P_1, ..., P_m} of (D, A - t D'), each
+ * element primitive over Z.  A common factor of A and D is cancelled first;
+ * A = 0 is allowed.  On a decline returns NULL, *basis_out is NULL and *why
+ * names the reason (a static string). */
+Expr* intrat_alg_czichowski(const Expr* A, const Expr* D, const Expr* x, const Expr* t,
+                            Expr** basis_out, const char** why);
+
 /* Bronstein's LogToReal (§2.8) for an arbitrary pair list over Q: the real
  * form of Sum_i Sum_{Q_i(a)=0} a Log[S_i(a, x)] -- for each real root a,
  * a Log[S(a, x)]; for each root u + I v with v > 0, u Log[A^2 + B^2] +

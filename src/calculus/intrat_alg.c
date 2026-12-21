@@ -848,10 +848,43 @@ static GBPoly* ia_gb_from(const fmpq_poly_t P, const fmpq_poly_t Pt) {
     return g;
 }
 
+/* P scaled to a primitive polynomial over Z with a positive leading
+ * coefficient (lex x > t), as an Expr: the spelling GroebnerBasis uses. */
+static Expr* ia_basis_element_expr(const QTX* P, const Expr* x, const Expr* t) {
+    fmpq_t g, c;
+    fmpq_init(g); fmpq_init(c);
+    for (slong k = 0; k < P->len; k++) {
+        if (fmpq_poly_is_zero(P->c + k)) continue;
+        fmpq_poly_content(c, P->c + k);
+        fmpq_gcd(g, g, c);
+    }
+    QTX S;
+    qtx_init(&S, P->len > 0 ? P->len : 1);
+    for (slong k = 0; k < P->len; k++) {
+        if (fmpq_is_zero(g)) fmpq_poly_set(S.c + k, P->c + k);
+        else fmpq_poly_scalar_div_fmpq(S.c + k, P->c + k, g);
+    }
+    S.len = P->len;
+    /* sign: the leading coefficient (highest x, then highest t) positive */
+    if (S.len > 0) {
+        const fmpq_poly_struct* lc = S.c + S.len - 1;
+        fmpq_poly_get_coeff_fmpq(c, lc, fmpq_poly_degree(lc));
+        if (fmpq_sgn(c) < 0)
+            for (slong k = 0; k < S.len; k++) fmpq_poly_neg(S.c + k, S.c + k);
+    }
+    Expr* e = qtx_to_expr(&S, x, t);
+    qtx_clear(&S);
+    fmpq_clear(g); fmpq_clear(c);
+    return e;
+}
+
 /* Czichowski (Bronstein §2.6, Theorem 2.6.1): the reduced lex Groebner
  * basis (P_1, ..., P_m) of (D, A - t D') with x > t, sorted by increasing
- * leading term; Q_i = content_x(P_i)/content_x(P_{i+1}), S_i = pp_x(P_{i+1}). */
-static Expr* logpart_czichowski(const fmpq_poly_t A, const fmpq_poly_t D, const Expr* x, const Expr* t) {
+ * leading term; Q_i = content_x(P_i)/content_x(P_{i+1}), S_i = pp_x(P_{i+1}).
+ * When basis_out is non-NULL and the log part is returned, *basis_out is the
+ * basis itself, {P_1, ..., P_m}, each element primitive over Z. */
+static Expr* logpart_czichowski(const fmpq_poly_t A, const fmpq_poly_t D, const Expr* x, const Expr* t,
+                                Expr** basis_out) {
     fmpq_poly_t Dp;
     fmpq_poly_init(Dp);
     fmpq_poly_derivative(Dp, D);
@@ -884,7 +917,23 @@ static Expr* logpart_czichowski(const fmpq_poly_t A, const fmpq_poly_t D, const 
                     for (slong k = 0; k < P[i + 1].len; k++)
                         qx_divexact(S.c + k, P[i + 1].c + k, cn);
                     S.len = P[i + 1].len;
+                    /* Theorem 2.6.1 (i): lc_x(pp_x(P_{i+1})) is a constant
+                     * (the basis is primitive over Z, not monic); S monic */
+                    {
+                        const fmpq_poly_struct* lc = S.c + S.len - 1;
+                        if (fmpq_poly_degree(lc) == 0) {
+                            fmpq_t l;
+                            fmpq_init(l);
+                            fmpq_poly_get_coeff_fmpq(l, lc, 0);
+                            for (slong k = 0; k < S.len; k++)
+                                fmpq_poly_scalar_div_fmpq(S.c + k, S.c + k, l);
+                            fmpq_clear(l);
+                        }
+                    }
+                    /* Q primitive over Z, positive leading coefficient: the
+                     * spelling of the Rothstein-Trager factors (4 t^2 + 1) */
                     fmpq_poly_make_monic(Q, Q);
+                    fmpq_poly_primitive_part(Q, Q);
                     pairs[np++] = ia_pair(Q, &S, x, t);
                     qtx_clear(&S);
                 }
@@ -894,6 +943,12 @@ static Expr* logpart_czichowski(const fmpq_poly_t A, const fmpq_poly_t D, const 
             else for (size_t k = 0; k < np; k++) expr_free(pairs[k]);
             free(pairs);
             fmpq_poly_clear(ci); fmpq_poly_clear(cn); fmpq_poly_clear(Q);
+            if (out && basis_out) {
+                Expr** be = (Expr**)malloc(sizeof(Expr*) * ng);
+                for (size_t i = 0; i < ng; i++) be[i] = ia_basis_element_expr(P + i, x, t);
+                *basis_out = expr_new_function(expr_new_symbol(SYM_List), be, ng);
+                free(be);
+            }
         }
         for (size_t i = 0; i < ng; i++) qtx_clear(P + i);
         free(P);
@@ -925,10 +980,49 @@ Expr* intrat_alg_logpart(const Expr* Ae, const Expr* De, const Expr* x, const Ex
         fmpq_poly_clear(Dp);
         if (sqfree && fmpq_poly_degree(g) == 0) {
             if (method == INTRAT_LOGPART_RT) out = logpart_rt(A, D, x, t);
-            else if (method == INTRAT_LOGPART_CZICHOWSKI) out = logpart_czichowski(A, D, x, t);
+            else if (method == INTRAT_LOGPART_CZICHOWSKI) out = logpart_czichowski(A, D, x, t, NULL);
         }
     }
     fmpq_poly_clear(A); fmpq_poly_clear(D); fmpq_poly_clear(g);
+    return out;
+}
+
+Expr* intrat_alg_czichowski(const Expr* Ae, const Expr* De, const Expr* x, const Expr* t,
+                            Expr** basis_out, const char** why) {
+    *basis_out = NULL;
+    *why = NULL;
+    if (!Ae || !De || !x || !t || x->type != EXPR_SYMBOL || t->type != EXPR_SYMBOL) {
+        *why = "x and t must be symbols";
+        return NULL;
+    }
+    fmpq_poly_t A, D, g, Dp;
+    fmpq_poly_init(A); fmpq_poly_init(D); fmpq_poly_init(g); fmpq_poly_init(Dp);
+    Expr* out = NULL;
+    if (!qx_from_expr(Ae, x, A) || !qx_from_expr(De, x, D))
+        *why = "A and D must be polynomials in x with rational coefficients";
+    else if (fmpq_poly_degree(D) < 1)
+        *why = "D must have positive degree in x";
+    else if (fmpq_poly_degree(A) >= fmpq_poly_degree(D))
+        *why = "deg A must be less than deg D";
+    else {
+        fmpq_poly_derivative(Dp, D);
+        fmpq_poly_gcd(g, D, Dp);
+        if (fmpq_poly_degree(g) > 0) *why = "D must be squarefree";
+        else {
+            /* a common factor of A and D cancels: A/D is the same function */
+            fmpq_poly_gcd(g, A, D);
+            if (!fmpq_poly_is_zero(A) && fmpq_poly_degree(g) > 0) {
+                qx_divexact(A, A, g);
+                qx_divexact(D, D, g);
+            }
+            if (fmpq_poly_degree(D) < 1) *why = "A/D is a polynomial";
+            else {
+                out = logpart_czichowski(A, D, x, t, basis_out);
+                if (!out) *why = "the lex Groebner basis does not have the shape of Theorem 2.6.1";
+            }
+        }
+    }
+    fmpq_poly_clear(A); fmpq_poly_clear(D); fmpq_poly_clear(g); fmpq_poly_clear(Dp);
     return out;
 }
 
@@ -1364,6 +1458,13 @@ Expr* intrat_alg_logpart(const Expr* A, const Expr* D, const Expr* x, const Expr
 }
 Expr* intrat_alg_log_to_real(const Expr* pairs, const Expr* x, const Expr* t, bool allow_root) {
     (void)pairs; (void)x; (void)t; (void)allow_root; return NULL;
+}
+Expr* intrat_alg_czichowski(const Expr* A, const Expr* D, const Expr* x, const Expr* t,
+                            Expr** basis_out, const char** why) {
+    (void)A; (void)D; (void)x; (void)t;
+    *basis_out = NULL;
+    *why = "Mathilda was built without FLINT";
+    return NULL;
 }
 
 #endif

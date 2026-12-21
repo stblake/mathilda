@@ -2799,8 +2799,12 @@ monotonically down.
       `"RothsteinTrager"` (§2.4: the resultant factored over Q, then
       gcd(D, A - a D') over each Q(a)) or `"Czichowski"` (§2.6: the reduced
       lex Gröbner basis of (D, A - t D'), x > t, on the in-tree FLINT
-      engine).  RothsteinTrager and Czichowski are native for rational
-      coefficients and fall back to LazardRiobooTrager otherwise.
+      engine).  RothsteinTrager is native for rational coefficients and falls
+      back to LazardRiobooTrager otherwise.  Czichowski does not fall back: its
+      theorem is stated over Q here, so a piece with a coefficient outside Q
+      (a parameter, `Sqrt[2]`, `I`) emits `Integrate::czdec`, naming the piece
+      and the reason, and the integral stays unevaluated.  The basis and the
+      `{Q_i, S_i}` pairs themselves are `Integrate\`CzichowskiLogPart`.
     - `"RealForm"`: `"Rioboo"` (the real form for quadratic residue factors and
       the sparse/biquadratic/palindromic shapes, else a RootSum), `"LogToReal"`
       (Bronstein's general LogToReal, §2.8: the exact roots of every residue
@@ -2808,7 +2812,9 @@ monotonically down.
       `u Log[A^2 + B^2] + v LogToAtan(A, B)` for `u + I v`, by Rioboo's
       continuous LogToAtan; a coefficient past a quadratic surd is written as a
       `Root` object) or `None` (no real form: `Sum RootSum[Q_i, # Log[S_i] &]`,
-      complex logarithms).  `Automatic` is `"Rioboo"`: on benchmark 266 the
+      every residue factor of degree >= 2 kept as a RootSum, a rational
+      residue written `c Log[S(c, x)]`, and no pair of Logs folded into an
+      `ArcTanh`).  `Automatic` is `"Rioboo"`: on benchmark 266 the
       general LogToReal (in radicals, kept only when smaller) never produced a
       smaller answer than the shape dispatch or the RootSum the reference
       keeps, and only cost time.  A real form exists only over a real
@@ -2873,7 +2879,7 @@ monotonically down.
     `Integrate\`BronsteinRational` alike.
     `Integrate[(x^4 - 3 x^2 + 6)/(x^6 - 5 x^4 + 5 x^2 + 4), x, Method ->
     {"BronsteinRational", "LogPart" -> "Czichowski", "RealForm" -> None}]` is
-    `-I/2 Log[2 I - 3 x - I x^2 + x^3] + I/2 Log[-2 I - 3 x + I x^2 + x^3]`
+    `RootSum[1 + 4 #1^2 &, Log[-3 x + x^3 - 4 #1 + 2 x^2 #1] #1 &]`
     (Bronstein's example 2.6.1); with `"RealForm" -> "LogToReal"` it is
     Rioboo's continuous `ArcTan[x] + ArcTan[x^3] + ArcTan[(x - 3 x^3 + x^5)/2]`.
   - `"DerivativeDivides"` — `Integrate\`DerivativeDivides[f, x]` (direct **and**
@@ -8559,6 +8565,57 @@ Out[2]= {{1 - t^2, -3/2 - 1/2 t + x}}
 
 In[3]:= Integrate`IntRationalLogPart[1/(x^2+1), x, t, RootSum -> True]
 Out[3]= RootSum[Function[t, 1 + 4 t^2], Function[t, t Log[2 t + x]]]
+```
+
+## Integrate`CzichowskiLogPart
+
+Czichowski's theorem (Bronstein, *Symbolic Integration I*, Theorem 2.6.1;
+Czichowski 1995) as data: the logarithmic part of `∫ A/D dx` read off one
+lexicographic Gröbner basis.
+
+- `Integrate`CzichowskiLogPart[A, D, x]` and `[A, D, x, t]` (`t` defaults to
+  the symbol `t`), for `A`, `D` polynomials in `x` over Q, `D` squarefree and
+  `deg A < deg D`, return an Association:
+  - `"Basis"` — the reduced lex (`x > t`) Gröbner basis `{P_1, ..., P_m}` of
+    `{D, A - t D'}`, by increasing leading term, each element primitive over Z
+    (`GroebnerBasis[{D, A - t D[D, x]}, {x, t}]`, computed natively by the
+    FLINT engine);
+  - `"Pairs"` — `{Q_i(t), S_i(t, x)}` with `Q_i = content_x(P_i)/content_x(P_(i+1))`
+    (primitive over Z) and `S_i = pp_x(P_(i+1))` (monic in `x`), for every `i`
+    with `deg Q_i >= 1`;
+  - `"LogPart"` — `Sum_i RootSum[Q_i, # Log[S_i(#, x)] &]`, a linear `Q_i`
+    written out as `c Log[S_i(c, x)]`;
+  - `"Verified"` — `PossibleZeroQ[D[LogPart, x] - A/D]`.
+- A common factor of `A` and `D` is cancelled first. Invalid input (a
+  coefficient outside Q, `D` not squarefree, `deg A >= deg D`) stays
+  unevaluated with ``Integrate`CzichowskiLogPart::args``.
+- `Integrate[f, x, Method -> {"BronsteinRational", "LogPart" -> "Czichowski"}]`
+  uses the same basis on each partial-fraction piece and never substitutes
+  another log-part algorithm (`Integrate::czdec`).
+- Attributes: `Protected`.
+
+```
+In[1]:= Integrate`CzichowskiLogPart[x^4 - 3 x^2 + 6, x^6 - 5 x^4 + 5 x^2 + 4, x]
+Out[1]= <|"Basis" -> {1 + 4 t^2, -4 t - 3 x + 2 t x^2 + x^3},
+          "Pairs" -> {{1 + 4 t^2, -4 t - 3 x + 2 t x^2 + x^3}},
+          "LogPart" -> RootSum[1 + 4 #1^2 &, Log[-3 x + x^3 - 4 #1 + 2 x^2 #1] #1 &],
+          "Verified" -> True|>
+
+(* Czichowski's Example 3.2, corrected: the third basis element has 28 t,
+   and the rational logarithm is Log[x^3 + 2 x + 1] *)
+In[2]:= Integrate`CzichowskiLogPart[3 x^5 + 6 x^3 + 3 x^2 + 4 x + 3,
+          x^6 + 3 x^4 + 2 x^3 + 2 x^2 + 3 x + 1, x]
+Out[2]= <|"Basis" -> {1 + 2 t - 3 t^2 - 31 t^3 + 31 t^4,
+            -4 - 27 t + 93 t^2 - 62 t^3 - 9 x + 9 t x,
+            12 + 28 t - 62 t^2 + 31 t^3 + 18 x + 9 x^3},
+          "Pairs" -> {{-1 - 3 t + 31 t^3, 4/9 + 31/9 t - 62/9 t^2 + x},
+            {-1 + t, 4/3 + 28/9 t - 62/9 t^2 + 31/9 t^3 + 2 x + x^3}},
+          "LogPart" -> Log[1 + 2 x + x^3]
+            + RootSum[-1 - 3 #1 + 31 #1^3 &, Log[4/9 + x + 31/9 #1 - 62/9 #1^2] #1 &],
+          "Verified" -> True|>
+
+In[3]:= Integrate`CzichowskiLogPart[1, x^3 + x + 1, x, z]["LogPart"]
+Out[3]= RootSum[-1 - 3 #1 + 31 #1^3 &, Log[4/9 + x + 31/9 #1 - 62/9 #1^2] #1 &]
 ```
 
 ## Integrate`TranscendentalLogPart

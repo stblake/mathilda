@@ -1290,10 +1290,11 @@ static void test_bronstein_log_parts(void) {
     const char* ls[3] = { "LazardRiobooTrager", "RothsteinTrager", "Czichowski" };
     char buf[1024];
     for (int i = 0; i < 3; i++) {
-        /* the formal sum (RealForm -> None) shows S itself */
+        /* the formal sum (RealForm -> None) shows S itself, the quadratic
+         * residue factor kept as a RootSum */
         snprintf(buf, sizeof(buf), "Integrate[(x^4 - 3 x^2 + 6)/(x^6 - 5 x^4 + 5 x^2 + 4), x, "
                  "Method -> {\"BronsteinRational\", \"LogPart\" -> \"%s\", \"RealForm\" -> None}]", ls[i]);
-        run_eq(buf, "(-1/2*I) Log[2*I - 3 x - I x^2 + x^3] + (1/2*I) Log[-2*I - 3 x + I x^2 + x^3]");
+        run_eq(buf, "RootSum[1 + 4 #1^2 &, Log[-3 x + x^3 - 4 #1 + 2 x^2 #1] #1 &]");
         /* and the real form is Rioboo's (2.20) */
         snprintf(buf, sizeof(buf), "Integrate[(x^4 - 3 x^2 + 6)/(x^6 - 5 x^4 + 5 x^2 + 4), x, "
                  "Method -> {\"BronsteinRational\", \"LogPart\" -> \"%s\"}]", ls[i]);
@@ -1392,10 +1393,17 @@ static void test_realform_complex_field_branch_safe(void) {
         "{\"BronsteinRational\", \"RealForm\" -> \"Rioboo\"}",
         "{\"BronsteinRational\", \"RealForm\" -> \"LogToReal\"}",
         "{\"BronsteinRational\", \"LogPart\" -> \"RothsteinTrager\"}",
-        "{\"BronsteinRational\", \"LogPart\" -> \"Czichowski\"}",
         "{\"BronsteinRational\", \"LogPart\" -> \"LazardRiobooTrager\"}",
     };
     for (size_t i = 0; i < sizeof(ms) / sizeof(ms[0]); i++) assert_branch_safe(rho, ms[i]);
+    /* a pinned Czichowski needs coefficients in Q: it declines visibly
+     * (Integrate::czdec) instead of answering by Lazard-Rioboo-Trager */
+    {
+        char cb[1024];
+        snprintf(cb, sizeof(cb), "Check[Integrate[%s, x, Method -> {\"BronsteinRational\", "
+                 "\"LogPart\" -> \"Czichowski\"}], $Failed, Integrate::czdec]", rho);
+        run_eq(cb, "$Failed");
+    }
     /* and as small as the formal complex log sum */
     char buf[1024];
     snprintf(buf, sizeof(buf), "LeafCount[Integrate[%s, x, Method -> \"BronsteinRational\"]] <= 400", rho);
