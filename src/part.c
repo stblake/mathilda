@@ -778,12 +778,16 @@ Expr* expr_part_assign(Expr* lhs, Expr* rhs) {
         }
     }
 
+    /* Whether the value mentions Return carries over to the rebound value
+     * (see symtab_own_value_return_state): no whole-value walk per step. */
+    int8_t had_return = symtab_own_value_return_state(sym->data.symbol.name, current_val);
     Expr* new_val = expr_part_assign_rec(current_val, lhs->data.function.args + 1,
                                          lhs->data.function.arg_count - 1, rhs);
     expr_free(current_val);
 
     if (new_val) {
         symtab_add_own_value(sym->data.symbol.name, sym, new_val);
+        symtab_own_value_part_assigned(sym->data.symbol.name, had_return, rhs);
         return new_val;
     }
     return NULL;

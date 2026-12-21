@@ -530,6 +530,22 @@ Expr* symtab_get_options(const char* symbol_name);
 
 // Add an OwnValue rule (e.g., x = 4)
 void symtab_add_own_value(const char* symbol_name, Expr* pattern, Expr* replacement);
+
+/* Part assignment support (x[[i]] = v rebinds x to its value with one part
+ * replaced).  Whether a value mentions Return (Rule.has_return) is a walk of
+ * the whole value, and the rebinding resets it, so a loop that reads x and
+ * assigns one part of it walked the whole value every step: O(n^2) for n
+ * steps over an n-element list (Rubi's StepFunction over its 7303 rules took
+ * two and a half minutes).  The new value mentions Return only where the old
+ * one did or where v does, so the answer carries over:
+ *   prior = symtab_own_value_return_state(name, current);   (before)
+ *   ... symtab_add_own_value(name, sym, new_value) ...
+ *   symtab_own_value_part_assigned(name, prior, v);          (after)
+ * The state is -1 (unknown) unless `current` is the stored value of the
+ * symbol's single OwnValue, so a value the read transformed is never
+ * vouched for. */
+int8_t symtab_own_value_return_state(const char* symbol_name, const Expr* current);
+void symtab_own_value_part_assigned(const char* symbol_name, int8_t prior, const Expr* part_value);
 /* Count of symtab_init calls so far; a load-once memo keys itself on it. */
 unsigned symtab_generation(void);
 

@@ -2284,6 +2284,19 @@ bool symtab_value_exclusively_owned(const Expr* sym, const Expr* current) {
     return ov && !ov->next && ov->replacement == current;
 }
 
+int8_t symtab_own_value_return_state(const char* symbol_name, const Expr* current) {
+    Rule* ov = symtab_get_own_values(symbol_name);
+    if (!ov || ov->next || ov->replacement != current) return -1;
+    return ov->has_return;
+}
+
+void symtab_own_value_part_assigned(const char* symbol_name, int8_t prior, const Expr* part_value) {
+    if (prior != 0 || !part_value) return;      /* unknown, or a Return to re-find */
+    Rule* ov = symtab_get_own_values(symbol_name);
+    if (!ov || ov->next) return;
+    ov->has_return = mentions_return(part_value) ? 1 : 0;
+}
+
 void symtab_add_own_value(const char* symbol_name, Expr* pattern, Expr* replacement) {
     symtab_add_own_value_as(symbol_name, pattern, replacement, false);
 }

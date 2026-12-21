@@ -381,6 +381,28 @@ static void test_return_symbol_metadata(void) {
  * Return is stripped. Every expected value is the reference's. FeynCalc's
  * cartesianIntegralQ[ex_] := Which[..., Return[True], ...] leaked Return[True],
  * so TrueQ of it was False. */
+/* A Part assignment rebinds the variable to its value with one part
+ * replaced.  Whether the new value mentions Return carries over from the old
+ * value and the assigned part (symtab_own_value_return_state), so the
+ * OwnValue boundary still consumes a Return that a part assignment brings in,
+ * and a loop that reads and assigns one part per step no longer walks the
+ * whole value each step (Rubi's StepFunction over 7,303 rules took 152 s). */
+static void test_return_after_part_assignment(void) {
+    check_eq("rpa1 = f[1]; rpa1; rpa1[[0]] = Return; rpa1", "1");
+    check_eq("rpa2 = {1, 2}; rpa2; {rpa2[[2]] = Return[7]}; rpa2", "{1, Return[7]}");
+    check_eq("rpa3 = {1, 2}; rpa3; {rpa3[[2]] = Return[7]}; {rpa3[[2]] = 3}; rpa3", "{1, 3}");
+    check_eq("rpa4 = {1, 2}; rpa4; rpa4[[1]] = 5; rpa4[[0]] = g; rpa4", "g[5, 2]");
+    /* Cost per step independent of the size of the elements: a value of
+     * 1500 rules, each step reading one rule and assigning it back.  With the
+     * whole value walked per step, elements of 2^8 leaves cost ~70 times
+     * elements of 2 leaves; now it is ~2.  Min of two runs, ratio < 15. */
+    check_eq("rpaRun[n_, d_] := Module[{lst = Table[HoldPattern[k] :> Evaluate[Nest[g[#, #] &, y, d]], {k, n}]},"
+             " First[AbsoluteTiming[Do[lst[[i]] = lst[[i]] /. y -> z, {i, n}]]]];"
+             " rpaSmall = Min[rpaRun[1500, 1], rpaRun[1500, 1]];"
+             " rpaBig = Min[rpaRun[1500, 8], rpaRun[1500, 8]];"
+             " rpaBig < 15 Max[rpaSmall, 0.005]", "True");
+}
+
 static void test_return_from_definition(void) {
     check_eq("rd1[x_] := Return[x]; rd1[1]", "1");
     check_eq("rd2[x_] := Which[x > 0, Return[True], True, Return[False]]; {rd2[1], rd2[-1], TrueQ[rd2[1]]}",
@@ -526,6 +548,7 @@ int main(void) {
 
     TEST(test_return_targeted_no_match_propagates_to_top);
     TEST(test_return_from_definition);
+    TEST(test_return_after_part_assignment);
 
     TEST(test_return_one_arg_innermost_boundary);
 
