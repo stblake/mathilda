@@ -745,6 +745,56 @@ static Expr* sqrt_of(Expr* z) {
                (Expr*[]){ expr_copy(z), make_rational(1, 2) }, 2);
 }
 
+/* 0F1(; 1/2; z) and 0F1(; 3/2; z) at an exact rational z, written straight
+ * into their final form: with s = 2 Sqrt[|z|],
+ *     b = 1/2:  Cosh[s] (z > 0),     Cos[s] (z < 0)
+ *     b = 3/2:  Sinh[s]/s (z > 0),   Sin[s]/s (z < 0)
+ * and, regularized, times 1/Gamma(b) = 1/Sqrt[Pi] or 2/Sqrt[Pi]. The same
+ * values try_reduce gives (Cosh[2 Sqrt[z]], Sinh[2 Sqrt[z]]/(2 Sqrt[z])), but
+ * without the generic route there -- the PFQ rebuild, the cancellation, shift,
+ * termination and classical-sum passes, Sqrt of a negative rational turned
+ * into I Sqrt[-z], Sinh[I x] into I Sin[x], and for the regularized head a
+ * second Times over the finished form -- which cost 4-5x the arithmetic
+ * itself (0F1R(3/2; -2001/2) 105 us -> ~25 us). NULL when the call is not of
+ * this shape (z = 0, a negative big integer, a symbolic z: the generic path). */
+static Expr* hg_0f1_halfint_exact(const Expr* b, const Expr* z, int reg) {
+    int64_t tw;
+    if (!is_half_int(b, &tw) || (tw != 1 && tw != 3)) return NULL;
+    Expr* az;                                   /* |z| */
+    int sgn;
+    int64_t n, d;
+    if (z->type == EXPR_INTEGER) {
+        if (z->data.integer == 0 || z->data.integer == INT64_MIN) return NULL;
+        sgn = z->data.integer > 0 ? 1 : -1;
+        az = expr_new_integer(z->data.integer > 0 ? z->data.integer : -z->data.integer);
+    } else if (z->type == EXPR_BIGINT) {
+        if (mpz_sgn(z->data.bigint) <= 0) return NULL;
+        sgn = 1;
+        az = expr_copy((Expr*)z);
+    } else if (is_rational(z, &n, &d)) {
+        if (n == INT64_MIN) return NULL;
+        sgn = n > 0 ? 1 : -1;
+        az = make_rational(n > 0 ? n : -n, d);
+    } else {
+        return NULL;
+    }
+    /* s = 2 Sqrt[|z|], evaluated once and shared by the numerator and 1/s */
+    Expr* s = hg_eval(hg_times(expr_new_integer(2), sqrt_of(az)));
+    expr_free(az);
+    const char* fh = tw == 1 ? (sgn > 0 ? SYM_Cosh : SYM_Cos)
+                             : (sgn > 0 ? SYM_Sinh : SYM_Sin);
+    Expr* fac[4];
+    size_t nf = 0;
+    if (tw == 3) fac[nf++] = hg_inv(expr_copy(s));
+    fac[nf++] = hg_fn(fh, (Expr*[]){ s }, 1);
+    if (reg) {
+        fac[nf++] = hg_fn(SYM_Power, (Expr*[]){ expr_new_symbol(SYM_Pi), make_rational(-1, 2) }, 2);
+        if (tw == 3) fac[nf++] = expr_new_integer(2);
+    }
+    if (nf == 1) return hg_eval(fac[0]);
+    return hg_eval(hg_fn(SYM_Times, fac, nf));
+}
+
 /* Recognise a handful of closed forms that need no new function heads.
  * Returns the evaluated elementary expression, or NULL if no rule matches.
  * Valid as analytic continuations for all z, so safe to run before the
@@ -1985,6 +2035,10 @@ Expr* builtin_hypergeometric_pfq(Expr* res) {
      * (2F1(1/2, 1; 1/2; 1) cancels to (1 - z)^-1: Power::infy). */
     { Expr* r = hg_lower_pole(a, b, z); if (r) return r; }
     { Expr* r = hg_unit_point(a, b, z); if (r) return r; }
+    if (a->data.function.arg_count == 0 && b->data.function.arg_count == 1) {
+        Expr* e = hg_0f1_halfint_exact(b->data.function.args[0], z, 0);
+        if (e) return e;
+    }
 
     /* (2a') z an inexact 1 with exact parameters: z = 1 is the boundary point
      * where the series diverges when Re[sum b - sum a] <= 0, and the exact
@@ -2222,6 +2276,7 @@ Expr* builtin_hypergeometric_0f1(Expr* res) {
     if (m) return m;
     Expr* b = res->data.function.args[0];
     Expr* z = res->data.function.args[1];
+    { Expr* e = hg_0f1_halfint_exact(b, z, 0); if (e) return e; }
     Expr* empty = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
     return hg_named_delegate(res, empty, list1(b), expr_copy(z));
 }
@@ -2304,6 +2359,10 @@ Expr* builtin_hypergeometric_pfq_regularized(Expr* res) {
     }
     { Expr* m = hg_machine_pfq(a, b, z, 1); if (m) return m; }
     if (hg_numeric_inexact_call(a, b, z)) return try_numeric(a, b, z, 1);
+    if (p == 0 && q == 1) {
+        Expr* e = hg_0f1_halfint_exact(b->data.function.args[0], z, 1);
+        if (e) return e;
+    }
 
     /* An exact pole of Gamma(b_j): the reindexed series. */
     for (size_t j = 0; j < q; j++) {
@@ -2384,6 +2443,10 @@ static Expr* hg_named_reg(Expr* res, size_t p) {
     if (m) return m;
     for (size_t i = 0; i < res->data.function.arg_count; i++)
         if (is_list(res->data.function.args[i])) return NULL;   /* Thread::tdlen */
+    if (p == 0) {
+        Expr* e = hg_0f1_halfint_exact(res->data.function.args[0], res->data.function.args[1], 1);
+        if (e) return e;
+    }
     Expr* up[2] = { NULL, NULL };
     for (size_t i = 0; i < p; i++) up[i] = expr_copy(res->data.function.args[i]);
     Expr* r = hg_reg_rebuild(expr_new_function(expr_new_symbol(SYM_List), up, p),
