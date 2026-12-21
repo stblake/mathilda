@@ -90,10 +90,10 @@ ParallelIntegrateMixed[{f0, f1}, T, opts] integrates f = f0 + f1 y over the towe
   {\"not elementary\", \"residue divisor not torsion: reduction mod p\", ...} -- Proposition 9.4: a residue divisor, or the class of the places at infinity, proved non-torsion by reduction modulo primes;
   {\"failed\", reason, ...}                       -- no verdict: the reason names what is missing (a guessed degree bound, a torsion divisor not realised on a curve of genus > 1, an undecided residue, ...).
 The mechanisms of Part II are all present: norm search, deep residues, residue classes in the residue field, units (continued fractions) and S'-units, elliptic torsion (Miller functions), the place at infinity, the holomorphic-remainder and non-torsion certificates.
-Options: \"SplitSpecials\" -> Automatic (default) retries a failed system with every special prime split into its linear factors over the algebraic closure, each with its own coefficient (needed e.g. for Sqrt[Tan[x]]); True always splits, False never. \"Bounds\" -> {b1, ..., bn} fixes the degree bounds of the numerator of the rational part in each generator (default: Algorithm 6 of the paper -- proved by Proposition 8.11 where it applies, else the maximal degree occurring + 2, raised on retry). \"SpecialExponent\" -> k (default 0) raises the guessed exponent of every special prime absent from the denominator by k (the retry ladder tries 1 and 2 itself). \"StructureTheorem\" -> True (default) makes BuildTower test every new Exp and Log against the generators present (Risch structure theorem) so the generators are algebraically independent; False builds the naive tower. \"Prepasses\" -> True (default) lets the surface entry try its pre-passes first (u = x^k, a change of variable for a radical of a transcendental kernel, the Kummer split of several radicals); False builds the tower on the integrand as given. \"RealForm\" -> True (default) rewrites conjugate pairs of logarithms as real logarithms and arctangents (Rioboo); False keeps the logarithmic part as it comes, deterministically. \"Verbose\" -> True prints the research trace: the tower, the classification of every prime, the residues on every sheet, the candidate logands, units and torsion, the degree bounds with their criteria, the ansatz, the retry rungs and the pre-passes. ParallelMixedData returns the same information as an Association.
+Options: \"SplitSpecials\" -> Automatic (default) retries a failed system with every special prime split into its linear factors over the algebraic closure, each with its own coefficient (needed e.g. for Sqrt[Tan[x]]); True always splits, False never. \"Bounds\" -> {b1, ..., bn} fixes the degree bounds of the numerator of the rational part in each generator (default: Algorithm 6 of the paper -- proved by Proposition 8.11 where it applies, else the maximal degree occurring + 2, raised on retry). \"SpecialExponent\" -> k (default 0) raises the guessed exponent of every special prime absent from the denominator by k (the retry ladder tries 1 and 2 itself). \"StructureTheorem\" -> True (default) makes BuildTower test every new Exp and Log against the generators present (Risch structure theorem) so the generators are algebraically independent; False builds the naive tower. \"Prepasses\" -> True (default) lets the surface entry try its pre-passes first (u = x^k, a change of variable for a radical of a transcendental kernel, the Kummer split of several radicals, and on an explicit request for a purely algebraic integrand in one radical the Trager consultation: Trager's certificate is returned for a radical of index >= 3, and an integral Trager proves elementary skips the non-torsion certificate search); False builds the tower on the integrand as given. \"RealForm\" -> True (default) rewrites conjugate pairs of logarithms as real logarithms and arctangents (Rioboo); False keeps the logarithmic part as it comes, deterministically. \"Verbose\" -> True prints the research trace: the tower, the classification of every prime, the residues on every sheet, the candidate logands, units and torsion, the degree bounds with their criteria, the ansatz, the retry rungs and the pre-passes. ParallelMixedData returns the same information as an Association.
 Steps (Algorithm 4): factor the denominator of f; for each prime, ClassifyPrime; specials become candidate logands and denominator factors; normal primes with a pole deeper than delta contribute Hermite factors to the denominator; normal primes with a pole of order exactly delta carry residues, computed on every sheet, certified constant or not, and realised as logands (equal residues -> the polynomial p; residues split by the curve -> the quadratic y-split; at a prime of degree > 4 the residues are computed in the residue field K[g]/(p) -- the residue polynomial of Rothstein and Trager -- and each residue class is realised from its sheet polynomial by Hensel lifting and linear algebra over K(c)); then the tower specials are added, the residual f - Sum c_i D u_i / u_i is formed, and the linear system for the rational part and the unknown logand coefficients is solved.";
 
-ParallelMixedData::usage = "ParallelMixedData[f, x, opts] runs the parallel mixed-tower method once on f (as ParallelIntegrateMixed[f, x, opts] does, with the same options) and returns an Association describing the run: \"Tower\" (gens, derivs, q, m and the back-substitution \"back\" of the generators to x), \"Integrand\" (f on the tower, in the generators and y), \"Primes\" (one Association per prime of the denominator: \"p\", \"Branch\", \"Eta\", \"Delta\", \"Special\", \"Valuation\" = v_P(f), \"Residues\"), \"HermiteDenominator\", \"Logands\" (\"Special\" candidate primes, \"Residue\" logands {c, u} realised from the residues, \"RootSum\" logands, \"Units\" candidates), \"Units\", \"Torsion\" (orders of the torsion divisors realised, those left unrealised, a non-torsion certificate), \"Bounds\" (a list {generator or special prime, bound, criterion}, the criterion \"K1\"...\"K4\" when Proposition 8.11 proves the bound, \"Guess\" otherwise, \"Option\" for bounds given by the \"Bounds\" option), \"Unknowns\" (the size of the ansatz), \"Rungs\" (the retry ladder: each rung with its status), \"Result\", \"Verdict\" (\"Elementary\", \"NotElementary\" or \"Failed\") and \"Certificate\" (\"9.2a\", \"9.2b\", \"9.2b'\", \"9.4\", \"Trager\" for a certificate of Trager's algorithm on a piece, or None). A pre-pass that changed the integrand is listed under \"Prepasses\"; when the integrand splits into Kummer pieces each piece is described under \"Pieces\". The generators are the fixed symbols t1, t2, ... (transcendental), u1, ... (flattened roots), w1, ... (conic parameters) and y (the radical) of the ParallelMixed` context. The analysis is not memoised across calls, so one call costs about one ParallelIntegrateMixed.";
+ParallelMixedData::usage = "ParallelMixedData[f, x, opts] runs the parallel mixed-tower method once on f (as ParallelIntegrateMixed[f, x, opts] does, with the same options) and returns an Association describing the run: \"Tower\" (gens, derivs, q, m and the back-substitution \"back\" of the generators to x), \"Integrand\" (f on the tower, in the generators and y), \"Primes\" (one Association per prime of the denominator: \"p\", \"Branch\", \"Eta\", \"Delta\", \"Special\", \"Valuation\" = v_P(f), \"Residues\"), \"HermiteDenominator\", \"Logands\" (\"Special\" candidate primes, \"Residue\" logands {c, u} realised from the residues, \"RootSum\" logands, \"Units\" candidates), \"Units\", \"Torsion\" (orders of the torsion divisors realised, those left unrealised, a non-torsion certificate), \"Bounds\" (a list {generator or special prime, bound, criterion}, the criterion \"K1\"...\"K4\" when Proposition 8.11 proves the bound, \"Guess\" otherwise, \"Option\" for bounds given by the \"Bounds\" option), \"Unknowns\" (the size of the ansatz), \"Rungs\" (the retry ladder: each rung with its status), \"Result\", \"Verdict\" (\"Elementary\", \"NotElementary\" or \"Failed\") and \"Certificate\" (\"9.2a\", \"9.2b\", \"9.2b'\", \"9.4\", \"Trager\" for a certificate of Trager's algorithm on a piece or from the Trager consultation, or None). A pre-pass that changed the integrand is listed under \"Prepasses\"; when the integrand splits into Kummer pieces each piece is described under \"Pieces\". The generators are the fixed symbols t1, t2, ... (transcendental), u1, ... (flattened roots), w1, ... (conic parameters) and y (the radical) of the ParallelMixed` context. The analysis is not memoised across calls, so one call costs about one ParallelIntegrateMixed.";
 
 BuildTower::usage = "BuildTower[integrand, x] constructs the differential tower for a surface expression. Returns {T, {f0, f1}, back, Y}: the Tower T, the integrand as a pair f0 + f1 y on T, the list of back-substitution rules mapping the generator symbols (and flattened roots) to their surface expressions in x, and the symbol Y used for y during the conversion. Processing is innermost-first: Log[a] -> new generator t with D t = D a / a; Exp[a] -> t with D t = t D a; Tan[a] -> t with D t = (1 + t^2) D a; a root base^(k/m) whose base is c g + r with g a generator, c a constant and r free of g is flattened, g -> (u^m - r)/c, D u = D(base)/(m u^(m-1)); any other root base^(k/m) with polynomial base becomes the radical y^m = base (pairs on {1, y} for m = 2, m-tuples on the Trager basis for m >= 3). Fails with a message if two distinct unflattenable radicals occur or if a radicand is not an m-th-power-free polynomial. The new generators are the fixed symbols ParallelMixed`t1, t2, ... (Log, Exp, Tan), u1, ... (flattened roots), w1, ... (conic parameters) and ParallelMixed`y (the radical), the first names not already in the integrand, so a tower reads the same in every session.";
 BuildTower::radicals = "More than one unflattenable radical (`1` and `2`); the implementation handles one simple radical.";
@@ -3513,7 +3513,8 @@ kummerIntegrators[x_, opts___] := {
     Replace[Quiet[Trager`TragerIntegrate[h, x, "Trager"]],
       {"implementation incomplete", why_String} :> {"failed", "Trager: implementation incomplete (" <> why <> ")"}]]]]],
     {"failed", "Trager unavailable"}]]],
-  pmdAttempt["ParallelMixedTower", Function[h, ParallelIntegrateMixed[h, x, opts]]]};
+  (* Trager has just been tried on h: the surface entry does not consult it again *)
+  pmdAttempt["ParallelMixedTower", Function[h, Block[{$pmtTragerConsulted = True}, ParallelIntegrateMixed[h, x, opts]]]]};
 
 pmtGeneratorCount::usage = "pmtGeneratorCount[f, x] counts the transcendental generators the kernels of f need, an upper bound: logarithms by argument; exponentials, circular and hyperbolic functions by argument up to a RATIONAL factor (not a Gaussian one) (E^x and E^(-x), Sin[x] and Cos[x], Sin[2 x] and Cos[x] share one generator); every inverse circular or hyperbolic function and every other kernel counts once.";
 pmtGeneratorCount[f_, x_Symbol] := Module[{logs, expo, trig, inv, groups},
@@ -3564,7 +3565,85 @@ pmtConfirmCertificate[f_, x_Symbol, r_] := Module[{c, ks},
 
 ParallelIntegrateMixed[integrand0_, x_Symbol, opts : OptionsPattern[]] :=
   pmtDescent[pmtVerboseOutcome[pmdSurface[integrand0, x, pmtConfirmCertificate[integrand0, x,
-    (pmtVerbose[1, "surface integrand", "f" -> integrand0, "x" -> x]; pmtSurfaceBody[integrand0, x, opts])]]]];
+    (pmtVerbose[1, "surface integrand", "f" -> integrand0, "x" -> x];
+     pmtTragerConsult[integrand0, x, pmtSurfaceBody[integrand0, x, opts], opts])]]]];
+
+(* ------------------------------------------- Trager consulted first (report G8)
+   On a purely algebraic integrand over ONE radical b(x)^(k/m) the method
+   spends its time where it cannot win.  For m >= 3 it has no non-torsion
+   certificate (Proposition 9.4 is m = 2 only), so on a non-elementary
+   integrand its residue classes go to RealiseClassGeneral, which searches
+   every order N <= 12 and every distribution of the poles at infinity, with
+   the sheets Hensel-lifted over the field of the residues -- Q(3^(1/6), I)
+   for 1/((x - 2) (x^2 - 1)^(2/3)), more than a minute, to end in a decline.
+   For m = 2 on an ELEMENTARY integrand whose divisor it cannot realise
+   (a residue class shared by places over two primes:
+   D[Log[1 + x^2 + Sqrt[x^5 + x + 1]], x]) it first asks the mod-p
+   non-torsion certificate NontorsionDivisor, which cannot succeed there:
+   20 s (a degree-8 number field for the places, every prime to 1000), again
+   to end in a decline.  Trager decides all three in well under a second.
+   So, on an explicit request (Method -> "ParallelMixedTower", the method
+   symbol, or the package function -- never inside the Automatic cascade,
+   which has already run its Trager stage) and only for such an integrand,
+   Trager is asked first, under pmtTragerConsultBudget CPU seconds:
+     - a certificate with m >= 3 is returned at once (the method could only
+       end in its own decline, or in a 9.2b certificate after realising every
+       class -- the same verdict);
+     - a certificate with m = 2 is NOT returned: the method has its own
+       complete certificates there (9.2a, 9.2b, 9.2b', 9.4) and keeps them;
+     - an antiderivative (verified here by PossibleZeroQ) is NOT returned
+       either -- where the method answers, its answer stands, and where it
+       declines it still declines -- but the integral is then known to be
+       elementary, and the run skips the non-elementarity certificate
+       searches that cannot succeed ($pmtElementaryKnown);
+     - anything else (a decline, the budget) changes nothing.
+   Nested surface calls (the u = x^k image, a conic or cubic model of the
+   same integral) are equivalent integrals: they inherit the flags and do not
+   consult again ($pmtTragerConsulted).  "Prepasses" -> False turns this off
+   with the other pre-passes. *)
+pmtTragerConsultBudget = 5;
+$pmtTragerConsulted = False;
+$pmtElementaryKnown = False;
+
+pmtAlgebraicQ::usage = "pmtAlgebraicQ[e, x] is True when e is built from x and numbers by Plus, Times and Power with integer or rational exponents only.";
+pmtAlgebraicQ[e_, x_Symbol] := Which[
+  FreeQ[e, x], True,
+  e === x, True,
+  MatchQ[Head[e], Plus | Times], AllTrue[List @@ e, pmtAlgebraicQ[#, x] &],
+  Head[e] === Power, MatchQ[e[[2]], _Integer | _Rational] && pmtAlgebraicQ[e[[1]], x],
+  True, False];
+
+pmtSingleRadicalIndex::usage = "pmtSingleRadicalIndex[f, x] is m when f is a purely algebraic integrand over Q in one radical b(x)^(k/m) (every radical of f with the same expanded base, m the LCM of its exponents' denominators, no radical constant, no parameter), else None.";
+pmtSingleRadicalIndex[f_, x_Symbol] := Module[{rads, bases},
+  If[! pmtAlgebraicQ[f, x] || ! FreeQ[f, Power[b_, _Rational] /; FreeQ[b, x]] ||
+     DeleteCases[DeleteDuplicates[Cases[{f}, _Symbol, Infinity]], x] =!= {}, Return[None]];
+  rads = Cases[{f}, Power[b_, e_Rational] /; ! FreeQ[b, x] :> {Expand[b], Denominator[e]}, Infinity];
+  bases = DeleteDuplicates[rads[[All, 1]]];
+  If[Length[bases] != 1, Return[None]];
+  LCM @@ rads[[All, 2]]];
+
+SetAttributes[pmtTragerConsult, HoldRest];
+pmtTragerConsult[f_, x_Symbol, body_, opts___] := Module[{m, tr, F},
+  If[TrueQ[$pmtTragerConsulted] || Lookup[Flatten[{opts}], "Prepasses", True] === False ||
+     ! (TrueQ[Integrate`PinnedMethodQ[]] || ! TrueQ[Integrate`InsideQ[]]),
+    Return[body]];
+  m = pmtSingleRadicalIndex[f, x];
+  If[m === None || ! TrueQ[LoadModule["trager/Trager.m"]], Return[Block[{$pmtTragerConsulted = True}, body]]];
+  pmdNote["prepass", <|"name" -> "TragerConsult", "image" -> f, "variable" -> x|>];
+  tr = pmdAttempt["Trager", Function[h, Internal`CPUTimeConstrained[
+      Replace[Quiet[Trager`TragerIntegrate[h, x, "Trager"]],
+        {"implementation incomplete", why_String} :> {"failed", "Trager: implementation incomplete (" <> why <> ")"}],
+      pmtTragerConsultBudget, {"failed", "Trager: consultation budget exceeded"}]]][f];
+  pmtVerbose[1, "pre-pass: Trager consulted (one radical, index " <> ToString[m] <> ")", "Trager" -> pmdStatus[tr]];
+  Which[
+    MatchQ[tr, {"not elementary", ___}] && m >= 3,
+      pmdNote["prepassAnswered", <|"name" -> "TragerConsult"|>];
+      If[TrueQ[Lookup[Flatten[{opts}], "Verbose", False]], Print["  pre-pass answered: Trager's certificate (no non-torsion certificate for m = ", m, " here)"]];
+      tr,
+    ! ListQ[tr] && FreeQ[tr, $Failed | $Aborted | Trager`TragerIntegrate] &&
+      TrueQ[Internal`CPUTimeConstrained[Quiet[PossibleZeroQ[D[tr, x] - f, Assumptions -> Element[x, Complexes]]], pmtTragerConsultBudget, False]],
+      Block[{$pmtTragerConsulted = True, $pmtElementaryKnown = True}, body],
+    True, Block[{$pmtTragerConsulted = True}, body]]];
 
 pmtSurfaceBody::usage = "pmtSurfaceBody[integrand, x, opts] is the body of the surface entry ParallelIntegrateMixed[integrand, x, opts] before its certificate confirmation (pmtConfirmCertificate).";
 pmtSurfaceBody[integrand0_, x_Symbol, opts : OptionsPattern[]] := Internal`CPUTimeConstrained[Check[Module[{bt, T, fpair, back, Y, res, surf, ok, sgn, den, branchUnit, surfC, fac, red, ownR, ks, integrand = integrand0},
@@ -4421,7 +4500,13 @@ AnalyseSteps[f0_, T_, verbose_] := Module[
        prime on a cubic) is skipped -- it took minutes where the certificate
        takes a fraction of a second (the elliptic stress cases F108, F109) *)
     infd = InfDivisorData[T, f, detLogs, SelectFirst[gens, ! FreeQ[q, #] &]];
-    certd = If[infd === "unknown", None, NontorsionDivisor[T, torsion, verbose, infd]];
+    (* an integral known to be elementary (Trager consulted first, pmtTragerConsult)
+       has no non-torsion residue divisor: the certificate search, the slow part of
+       a decline here (a degree-8 field for the places, every prime to 1000), is
+       skipped *)
+    If[TrueQ[$pmtElementaryKnown] && infd =!= "unknown" && verbose,
+      Print["  mod-p non-torsion certificate not sought: Trager, consulted first, proved the integral elementary"]];
+    certd = If[infd === "unknown" || TrueQ[$pmtElementaryKnown], None, NontorsionDivisor[T, torsion, verbose, infd]];
     pmdNote["torsion", <|"pending" -> ({#[[1]], #[[3]]} & /@ torsion), "nontorsion" -> certd|>];
     If[certd =!= None, Throw[{"not elementary", "residue divisor not torsion: reduction mod p", certd[[1]], certd[[2]]}, "PIM"]];
     got = TorsionRealise[T, torsion, Y, 24, verbose];

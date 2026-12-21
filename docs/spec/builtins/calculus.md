@@ -9261,9 +9261,27 @@ on elliptic cubic models only, and no non-torsion certificate applies)"`.
   are verified by the same gate.
 - `"Prepasses" -> True | False` (default True). False builds the tower on the
   integrand as given, skipping `u = x^k`, the changes of variable for a radical of
-  a transcendental kernel, and the Kummer split. Used to look at the method on the
-  tower itself: `Log[x]/(x Sqrt[1 + Log[x]^2])` is otherwise answered by `u = Log[x]`
-  and Trager before any tower is built.
+  a transcendental kernel, the Kummer split and the Trager consultation below. Used
+  to look at the method on the tower itself: `Log[x]/(x Sqrt[1 + Log[x]^2])` is
+  otherwise answered by `u = Log[x]` and Trager before any tower is built.
+
+**Trager consulted first.** On an explicit request (`Method -> "ParallelMixedTower"`,
+`Integrate`ParallelMixedTower`, or the package functions; never inside the
+Automatic cascade, which has already run its Trager stage), a purely algebraic
+integrand over Q in one radical `b(x)^(k/m)` is first given to Trager, under 5 CPU
+seconds (pre-pass `"TragerConsult"`):
+
+- a certificate with `m >= 3` is returned at once (`"Certificate" -> "Trager"`). The
+  method has no non-torsion certificate for `m >= 3`, so its search for the residue
+  classes could only end in a decline: `1/((x - 2) (x^2 - 1)^(2/3))` ran past 60 s and
+  is now certified in about 0.1 s, and `1/((x^2 - 2)^(1/3) (x^2 - 1))` in 0.3 s instead
+  of 10 s;
+- a certificate with `m = 2` is not used: the method keeps its own certificates;
+- an antiderivative (checked by `PossibleZeroQ`) is not returned either: the method
+  keeps its own answers and its own declines. The integral is then known to be
+  elementary, so the mod-p non-torsion search (Proposition 9.4), which cannot
+  succeed, is skipped. `D[Log[1 + x^2 + Sqrt[x^5 + x + 1]], x]` declines in under 1 s
+  instead of 6 s, and the trace says `mod-p non-torsion certificate not sought`.
 
 **`"Verbose" -> True`** prints the research trace (tower, primes, residues,
 logands, units, torsion, bounds with their criteria, ansatz). It also marks each
@@ -9292,7 +9310,7 @@ it costs one `ParallelIntegrateMixed`. Keys:
 | `"Unknowns"` | `"Total", "Coefficients", "UnitLogs", "SpecialLogs", "Equations", "Denominator", "Solved"` |
 | `"Rungs"` | the retry ladder: `{rung, status}` pairs |
 | `"Prepasses"`, `"Pieces"` | the pre-passes tried (name, image, variable, answered, attempts); one Association per Kummer piece (its integrand, attempts, method, result) |
-| `"Result"`, `"Verdict"`, `"Certificate"` | the result; `"Elementary"` / `"NotElementary"` / `"Failed"`; `"9.2a"`, `"9.2b"`, `"9.2b'"`, `"9.4"`, `"Trager"` (a certificate of Trager's algorithm on a piece or an image) or None |
+| `"Result"`, `"Verdict"`, `"Certificate"` | the result; `"Elementary"` / `"NotElementary"` / `"Failed"`; `"9.2a"`, `"9.2b"`, `"9.2b'"`, `"9.4"`, `"Trager"` (a certificate of Trager's algorithm on a piece or an image, or from the `"TragerConsult"` pre-pass) or None |
 
 The keys after a certificate thrown during the analysis (a non-constant residue,
 a non-torsion divisor) hold what was computed before it: the primes, without

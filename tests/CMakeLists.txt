@@ -3978,6 +3978,11 @@ else()
     target_link_libraries(parallelmixed_data_tests gmp m)
 endif()
 add_test(NAME parallelmixed_data_tests COMMAND parallelmixed_data_tests)
+# Trager consulted first on one radical (report G8): index >= 3 certificates at
+# once, no certificate search on an integral Trager proves elementary.
+add_executable(parallelmixed_declines_tests test_parallelmixed_declines.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(parallelmixed_declines_tests PRIVATE ../src)
+add_test(NAME parallelmixed_declines_tests COMMAND parallelmixed_declines_tests)
 
 add_executable(integrate_risch_transcendental_tests test_integrate_risch_transcendental.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(integrate_risch_transcendental_tests PRIVATE ../src)
