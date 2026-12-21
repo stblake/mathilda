@@ -784,6 +784,111 @@ static bool hy1f1_asym(double a, double b, double x, double* out) {
     return true;
 }
 
+/* ---- 1F1 for real 12 <= |x| < 60: a node and one Taylor step -------------
+ *
+ * There the one-signed series (direct for x > 0, Kummer's for x < 0) peaks
+ * deep -- k ~ |x| -- and only a double-double re-sum keeps its rounding below
+ * an ulp (~6 us), while the asymptotic expansion has not converged yet.
+ * Instead: M and M' at the nearest integer x0 (a NODE, from the same
+ * double-double series, both sums in one pass), then one Taylor step of the
+ * Kummer equation  x w'' + (b - x) w' - a w = 0  to x = x0 + h, |h| <= 1/2:
+ *   e_0 = M, e_1 = M' h,
+ *   e_(n+2) = [ (n + a) h^2 e_n - (n + 1)(n + b - x0) h e_(n+1) ] / (x0 (n+1)(n+2)),
+ * whose terms fall like h^n / n! (x > 0, M ~ e^x) or (h/x0)^n (x < 0): a dozen
+ * double operations, accepted when they do not cancel (peak <= 2 |sum|).
+ * The node depends on (a, b, x0) only, so a per-thread cache (below) makes a
+ * buffer of 10^5 points pay ~60 nodes, not 10^5 re-sums; without thread-local
+ * storage the cache is skipped and every call computes its node -- the same
+ * bits either way, so scalar, buffer and Compile[] still agree. */
+#define HY1_NODE_MIN 12.0
+#define HY1_NODE_MAX 60.0
+
+/* M(a; b; x0) and dM/dx at an integer x0, 12 <= |x0| < 60, for a one-signed
+ * series: x0 > 0 needs a > 0, b > 0; x0 < 0 (Kummer) b > 0, b - a > 0. */
+static bool hy1f1_node(double a, double b, double x0, double* M, double* Mp) {
+    double y = fabs(x0);
+    double p = x0 > 0.0 ? a : b - a;                   /* upper parameter */
+    hdd pdd = x0 > 0.0 ? dd_from(a) : dd_two_sum(b, -a);
+    if (!(p > 0.0) || !(b > 0.0)) return false;
+    hdd t = dd_from(1.0), S = dd_from(1.0), W = dd_from(0.0);
+    bool done = false;
+    for (long k = 0; k < 4000; k++) {
+        double kd = (double)k;
+        hdd num = dd_mul_d(dd_add(pdd, dd_from(kd)), y);
+        hdd den = dd_mul_d(dd_two_sum(b, kd), kd + 1.0);
+        t = dd_mul(t, dd_div(num, den));
+        S = dd_add(S, t);
+        W = dd_add(W, dd_mul_d(t, kd + 1.0));
+        if (!isfinite(S.hi) || !isfinite(W.hi)) return false;
+        if (kd + 1.0 > y + p && t.hi * (kd + 2.0) <= 1e-34 * S.hi) { done = true; break; }
+    }
+    if (!done) return false;
+    if (x0 > 0.0) {
+        *M = S.hi + S.lo;
+        *Mp = dd_div(W, dd_from(y)).hi;                 /* sum k t_k / x0 */
+    } else {
+        /* M = e^x0 N(y), M' = e^x0 (N - N'), N' = W / y */
+        hdd d = dd_sub(S, dd_div(W, dd_from(y)));
+        double e = exp(x0);
+        *M = e * (S.hi + S.lo);
+        *Mp = e * (d.hi + d.lo);
+    }
+    return isfinite(*M) && isfinite(*Mp) && *M != 0.0;
+}
+
+#if defined(MATHILDA_THREADS) && (defined(__GNUC__) || defined(__clang__))
+#define HY_TLS __thread
+#define HY_HAVE_NODE_CACHE 1
+#else
+#define HY_TLS
+#define HY_HAVE_NODE_CACHE 0
+#endif
+typedef struct { double a, b, x0, M, Mp; } Hy1Node;
+#define HY1_CACHE 128
+/* direct-mapped by x0: a buffer at fixed (a, b) reuses every node */
+static HY_TLS Hy1Node hy1_cache[HY1_CACHE];
+
+static bool hy1f1_node_cached(double a, double b, double x0, double* M, double* Mp) {
+    if (HY_HAVE_NODE_CACHE) {
+        Hy1Node* c = &hy1_cache[((int)x0 + 64) & (HY1_CACHE - 1)];
+        if (c->x0 == x0 && c->a == a && c->b == b && c->M != 0.0) {
+            *M = c->M; *Mp = c->Mp; return true;
+        }
+        if (!hy1f1_node(a, b, x0, M, Mp)) return false;
+        c->a = a; c->b = b; c->x0 = x0; c->M = *M; c->Mp = *Mp;
+        return true;
+    }
+    return hy1f1_node(a, b, x0, M, Mp);
+}
+
+static bool hy1f1_taylor(double a, double b, double x, double* out) {
+    double x0 = nearbyint(x), h = x - x0;
+    double M, Mp;
+    if (!hy1f1_node_cached(a, b, x0, &M, &Mp)) return false;
+    if (h == 0.0) { *out = M; return true; }
+    double e0 = M, e1 = Mp * h, h2 = h * h;
+    double sum = e0, comp = 0.0, peak = fabs(e0);
+    hdd q = dd_two_sum(sum, e1); sum = q.hi; comp += q.lo;
+    if (fabs(e1) > peak) peak = fabs(e1);
+    bool done = false;
+    for (int n = 0; n < 80; n++) {
+        double nd = (double)n;
+        double e2 = ((nd + a) * h2 * e0 - (nd + 1.0) * (nd + b - x0) * h * e1) /
+                    (x0 * (nd + 1.0) * (nd + 2.0));
+        q = dd_two_sum(sum, e2); sum = q.hi; comp += q.lo;
+        double ae = fabs(e2);
+        if (ae > peak) peak = ae;
+        if (!isfinite(sum)) return false;
+        e0 = e1; e1 = e2;
+        if (fabs(e0) + ae <= HY_TOL * 0.25 * fabs(sum)) { done = true; break; }
+    }
+    if (!done) return false;
+    double v = sum + comp;
+    if (!(peak <= HY_LOSS_OK * fabs(v))) return false;
+    *out = v;
+    return isfinite(v);
+}
+
 bool sf_machine_hyper1f1(double a, double b, double x, double* out) {
     if (!isfinite(a) || !isfinite(b) || !isfinite(x)) return false;
     bool aterm = hy_is_nonpos_int(a);
@@ -797,6 +902,8 @@ bool sf_machine_hyper1f1(double a, double b, double x, double* out) {
     if (aterm)                                      /* a polynomial in x */
         return hy_ser1_r(1, &a, NULL, 1, &b, NULL, x, out);
     if (fabs(x) > 20.0 && hy1f1_asym(a, b, x, out)) return true;
+    if (fabs(x) >= HY1_NODE_MIN && fabs(x) < HY1_NODE_MAX && hy1f1_taylor(a, b, x, out))
+        return true;
     if (x > 0.0)
         return hy_ser1_r(1, &a, NULL, 1, &b, NULL, x, out);
     /* x < 0: Kummer's transformation [AS 13.1.27] M(a,b,x) = e^x M(b-a,b,-x),

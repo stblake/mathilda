@@ -460,6 +460,16 @@ static void test_2f1_continuation_certified(void) {
                    "True", 0);
 }
 
+/* 1F1 at real 12 <= |x| < 60: a double-double node at the nearest integer and
+ * one Taylor step of Kummer's equation (references: arb) */
+static void test_1f1_taylor_nodes(void) {
+    check_close("Hypergeometric1F1[0.6875, 1.5, 12.375]", "21091.08850261157195092325649585096797`40", "4*^-16", 1);
+    check_close("Hypergeometric1F1[0.6875, 1.5, -18.625]", "0.1039089017592365461741566016443952444`40", "4*^-16", 1);
+    check_close("Hypergeometric1F1[2.25, 3.5, 47.875]", "13955148987711907695.15550430630794672`40", "4*^-16", 1);
+    check_close("Hypergeometric1F1[0.3125, 5.5, -33.25]", "0.527716521163294543145638837255963390`40", "4*^-16", 1);
+    check_close("Hypergeometric1F1[4.5, 1.25, 13.75]", "732234325.258767834249582132609373612`40", "4*^-16", 1);
+}
+
 static void test_regularized(void) {
     /* entire in b: the limit at the poles of Gamma */
     assert_eval_eq("Hypergeometric0F1Regularized[-2, z]", "z^3 Hypergeometric0F1Regularized[4, z]", 0);
@@ -532,6 +542,7 @@ int main(void) {
     TEST(test_issue195_terminating);
     TEST(test_mixed_precision);
     TEST(test_2f1_continuation_certified);
+    TEST(test_1f1_taylor_nodes);
     TEST(test_regularized);
     TEST(test_surfaces_agree);
     printf("All HypergeometricPFQ tests passed.\n");
