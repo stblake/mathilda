@@ -815,8 +815,27 @@ static bool zt_visibly_nonzero_rational(const Expr* e, int depth);
  * (b c - a d)^4 + x, -1/2 + 1/Sqrt[b].  These are the radical and
  * negative-power sums Rubi's EqQ asks about; the sampler took ~0.4 ms each
  * (they carry an algebraic power, which routes past the rational stage). */
+/* Does e contain a symbol PossibleZeroQ made by abstracting an opaque call
+ * (pzq_abstract: PossibleZeroQ`Private`atomN)? */
+static bool zt_has_pzq_atom(const Expr* e) {
+    if (e->type == EXPR_SYMBOL)
+        return strncmp(e->data.symbol.name, "PossibleZeroQ`Private`atom", 26) == 0;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (zt_has_pzq_atom(e->data.function.head)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (zt_has_pzq_atom(e->data.function.args[i])) return true;
+    return false;
+}
+
 static bool zt_sum_has_isolated_variable(const Expr* e, int depth) {
     size_t n = e->data.function.arg_count;
+    /* An abstracted call is a symbol here but not an independent quantity:
+     * pzq_abstract leaves pure functions alone, so C[1] is atom1 in a term
+     * and still C[1] inside Root[#^3 - x # - C[1] &, k] in another, and
+     * whatever an atom's call depends on (x in f[x]) is invisible to the
+     * occurrence test below.  E^(3 Log[r]) - x E^(Log[r]) - C[1] with r that
+     * Root is identically 0, yet atom1 looked isolated. */
+    if (zt_has_pzq_atom(e)) return false;
     for (size_t i = 0; i < n; i++) {
         const Expr* t = e->data.function.args[i];
         const Expr* const* fs = &t;

@@ -1986,6 +1986,13 @@ static void test_visibly_nonzero_polynomials(void) {
     assert_pzq("PossibleZeroQ[x + Sqrt[y^2] - Sqrt[y^2]]", "False");
     assert_pzq("PossibleZeroQ[Sqrt[x^2] - x]", "False");
     assert_pzq("PossibleZeroQ[Indeterminate]", "False");
+    /* an abstracted call is not an independent variable: C[1] stands as an
+     * atom in one term and still sits inside the Root of another, so the
+     * isolated-variable rule must not read it as isolated (a true zero) */
+    assert_pzq("With[{r = Root[#1^3 - #1 x - C[1] &, 1]}, "
+               "PossibleZeroQ[E^(3 (2 I Pi C[2] + Log[r])) - E^(2 I Pi C[2] + Log[r]) x - C[1]]]", "True");
+    assert_pzq("AllTrue[Solve[Exp[3 t] - x Exp[t] == C[1], t] /. ConditionalExpression[a_, b_] :> a, "
+               "PossibleZeroQ[(Exp[3 t] - x Exp[t] - C[1]) /. #] &]", "True");
     assert_eval_eq("Refine[b c - a d == 0]", "b c - a d == 0", 0);
     assert_eval_eq("Refine[(x + 1)^2 == x^2 + 2 x + 1]", "True", 0);
     Expr* p = parse_expression("First[Timing[Do[PossibleZeroQ[b c - a d + k], {k, 20000}]]] < 1.0");
