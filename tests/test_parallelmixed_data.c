@@ -13,6 +13,13 @@
  *     Private` symbol in any value;
  *   - deterministic generator names (ParallelMixed`t1, u1, y, ...), never a
  *     name of the integrand;
+ *   - the certificate label names the hypothesis used (9.2b' only for a residual
+ *     residue-free at the places over infinity too), with its reason;
+ *   - every record of ParallelMixedData belongs to the reported tower (a model
+ *     change reports its own tower, the built one as SurfaceTower; several runs
+ *     under Runs);
+ *   - a conic parametrised first answers in x and Sqrt[q], not in w's shape;
+ *   - a pole at a totally ramified branch place of y^m = q, m >= 3;
  *   - "RealForm" -> False keeps the logarithms complex, and both forms verify;
  *   - RootSum answers use the formal slot, not a Unique bound variable;
  *   - the "Verbose" trace marks the retry rungs and the pre-passes;
@@ -98,10 +105,14 @@ static void test_tower_run(void) {
     /* the tower itself (no pre-pass): the radical over the logarithm */
     run("d1 = pmd[Log[x]/(x Sqrt[1 + Log[x]^2]), \"Prepasses\" -> False]; True");
     TRUE_("hasKeys[d1] && privateFree[d1]");
-    EQ("d1[\"Tower\"][\"gens\"]", "{x, t1}");
-    TRUE_("d1[\"Tower\"][\"gens\"] === {x, ParallelMixed`t1} && d1[\"Tower\"][\"y\"] === ParallelMixed`y");
-    TRUE_("d1[\"Tower\"][\"q\"] === 1 + ParallelMixed`t1^2 && d1[\"Tower\"][\"m\"] === 2");
-    TRUE_("d1[\"Tower\"][\"back\"] === {ParallelMixed`t1 -> Log[x], ParallelMixed`y -> Sqrt[1 + ParallelMixed`t1^2]}");
+    /* the conic 1 + t1^2 is parametrised first (its pole prime has degree 2), so
+       the decisive run is on {x, w1}; the tower BuildTower built is SurfaceTower */
+    EQ("d1[\"SurfaceTower\"][\"gens\"]", "{x, t1}");
+    TRUE_("d1[\"SurfaceTower\"][\"gens\"] === {x, ParallelMixed`t1} && d1[\"SurfaceTower\"][\"y\"] === ParallelMixed`y");
+    TRUE_("d1[\"SurfaceTower\"][\"q\"] === 1 + ParallelMixed`t1^2 && d1[\"SurfaceTower\"][\"m\"] === 2");
+    TRUE_("d1[\"SurfaceTower\"][\"back\"] === {ParallelMixed`t1 -> Log[x], ParallelMixed`y -> Sqrt[1 + ParallelMixed`t1^2]}");
+    TRUE_("d1[\"Tower\"][\"gens\"] === {x, ParallelMixed`w1} && d1[\"Tower\"][\"q\"] === None && FreeQ[d1[\"Integrand\"], ParallelMixed`t1]");
+    TRUE_("First[d1[\"Tower\"][\"back\"]] === (ParallelMixed`w1 -> (-1 + Sqrt[1 + ParallelMixed`t1^2])/ParallelMixed`t1)");
     TRUE_("d1[\"Verdict\"] === \"Elementary\" && d1[\"Certificate\"] === None");
     TRUE_("verified[d1[\"Result\"], Log[x]/(x Sqrt[1 + Log[x]^2])]");
     TRUE_("Length[d1[\"Rungs\"]] >= 2 && d1[\"Rungs\"][[1, 1]] === \"base run (specials over Q)\"");
@@ -139,9 +150,93 @@ static void test_certificates(void) {
     run("d5 = pmd[1/((x - 1) Sqrt[x^5 + 1])]; True");
     TRUE_("hasKeys[d5] && privateFree[d5] && d5[\"Certificate\"] === \"9.4\"");
     TRUE_("d5[\"Torsion\"][\"NonTorsion\"] =!= None");
-    /* Chebyshev's -72: [oo+ - oo-] non-torsion, then the holomorphic remainder */
+    /* Chebyshev's -72: the residues at oo+- are -+1, so (b') does not apply; the
+       unit set is empty and complete because [oo+ - oo-] has infinite order by
+       reduction mod p (Proposition 9.4): a certificate by (b) */
     run("d6 = pmd[x/Sqrt[x^4 + 10 x^2 - 96 x - 72]]; True");
-    TRUE_("d6[\"Certificate\"] === \"9.2b'\" && ListQ[d6[\"Units\"][\"NonTorsionAtInfinity\"]]");
+    TRUE_("d6[\"Certificate\"] === \"9.2b\" && ListQ[d6[\"Units\"][\"NonTorsionAtInfinity\"]]");
+    TRUE_("StringContainsQ[d6[\"CertificateReason\"], \"Proposition 9.4\"] &&"
+          " StringContainsQ[d6[\"CertificateReason\"], \"Proposition 9.2(b)\"]");
+    TRUE_("StringContainsQ[d6[\"Units\"][\"CompleteBy\"], \"reduction mod p\"]");
+}
+
+/* The certificate label names the hypothesis used: (b') only for a residual that
+   is residue-free at the places over infinity as well, else (b) with the unit set
+   named, 9.4 for a residue divisor proved non-torsion. */
+static void test_certificate_labels(void) {
+    /* (b'): Sqrt[1 + x^3] has one place over infinity and no affine residue */
+    TRUE_("StringContainsQ[d3[\"CertificateReason\"], \"Proposition 9.2(b')\"]");
+    /* the torsion residue divisor of 1/((x - 2) y) is realised; the remainder
+       -1/(3 y) has no residue anywhere (one place over infinity, deg q odd): (b') */
+    run("d12 = pmd[1/((x - 2) Sqrt[x^3 + 1])]; True");
+    TRUE_("d12[\"Certificate\"] === \"9.2b'\" && d12[\"Torsion\"][\"Orders\"][[All, 2]] === {6, 6}");
+    /* residues at the places over (1 + x^2) on y^2 = x^5 - x - 1 whose divisor has
+       infinite order: Proposition 9.4, not a holomorphic remainder */
+    run("d13 = pmd[1/((x^2 + 1) Sqrt[x^5 - x - 1])]; True");
+    TRUE_("d13[\"Certificate\"] === \"9.4\" && StringStartsQ[d13[\"CertificateReason\"], \"residue divisor not torsion\"]");
+    /* a transcendental tower: (b) with no curve; a residue certificate: 9.2a */
+    TRUE_("StringContainsQ[d2[\"CertificateReason\"], \"Proposition 9.2(b)\"]");
+    TRUE_("StringStartsQ[d4[\"CertificateReason\"], \"a residue that is not a constant\"]");
+    /* an elementary run carries no reason */
+    TRUE_("! KeyExistsQ[d2e, \"CertificateReason\"]");
+}
+
+/* A conic radicand parametrised by w = (y - y0)/(x - x0): the answer is written
+   back in x and y = Sqrt[q], never in w's shape. */
+static void test_conic_answers(void) {
+    run("Tc = ParallelMixed`Tower[{x}, {{1, 0}}, 1 + x^2]; True");
+    TRUE_("ParallelMixed`ParallelIntegrateMixed[{0, 1/(x^2 (1 + x^2))}, Tc] === -(Sqrt[1 + x^2]/x)");
+    TRUE_("ParallelMixed`ParallelIntegrateMixed[{0, 1/(1 + x^2)}, Tc] === Log[x + Sqrt[1 + x^2]]");
+    TRUE_("ParallelMixed`ParallelIntegrateMixed[{0, x/(1 + x^2)}, Tc] === Sqrt[1 + x^2]");
+    run("gc = (1 + x Exp[Sqrt[x^2 + 1]])/Sqrt[x^2 + 1];"
+        " Fc = ParallelMixed`ParallelIntegrateMixed[gc, x, \"Prepasses\" -> False]; True");
+    TRUE_("Fc === E^Sqrt[1 + x^2] + Log[x + Sqrt[1 + x^2]] && verified[Fc, gc]");
+    run("gd = 1/((x^2 + 2) Sqrt[x^2 + 1]); Fd = ParallelMixed`ParallelIntegrateMixed[gd, x, \"Prepasses\" -> False]; True");
+    TRUE_("verified[Fd, gd] && FreeQ[Fd, Log] && LeafCount[Fd] < 30");
+    /* a pair-form answer with another generator over the conic */
+    run("ge = Log[x + Sqrt[x^2 + 1]]/Sqrt[x^2 + 1] + 2 (1 - x)/(Sqrt[x^2 + 1] (Log[x + Sqrt[x^2 + 1]] - Sqrt[x^2 + 1]))"
+        " + 3 (1 + x)/(Sqrt[x^2 + 1] (Log[x + Sqrt[x^2 + 1]] + Sqrt[x^2 + 1]));"
+        " Fe = ParallelMixed`ParallelIntegrateMixed[ge, x, \"Prepasses\" -> False]; True");
+    TRUE_("verified[Fe, ge] && FreeQ[Fe, (-1 + Sqrt[1 + x^2])/x]");
+}
+
+/* ParallelMixedData: every record belongs to the run whose "Tower" is reported. */
+static void test_data_runs(void) {
+    run("tvars[d_] := Join[d[\"Tower\"][\"gens\"], If[d[\"Tower\"][\"y\"] === None, {}, {d[\"Tower\"][\"y\"]}]]; True");
+    run("ownQ[d_] := AllTrue[d[\"Primes\"], SubsetQ[tvars[d], Variables[#[\"p\"]]] &] &&"
+        " SubsetQ[tvars[d], Variables[Numerator[Together[d[\"Integrand\"]]]]]; True");
+    /* the conic parametrised first: the solve tower is reported, the built one beside it */
+    run("d14 = pmd[1/((x^2 + 2) Sqrt[x^2 + 1])]; True");
+    TRUE_("d14[\"Tower\"][\"gens\"] === {ParallelMixed`w1} && d14[\"SurfaceTower\"][\"gens\"] === {x} && ownQ[d14]");
+    TRUE_("d14[\"Primes\"][[All, \"p\"]] === {1 + ParallelMixed`w1^4} && FreeQ[d14[\"Integrand\"], x]");
+    TRUE_("MatchQ[d14[\"Tower\"][\"back\"], {ParallelMixed`w1 -> (-1 + Sqrt[1 + x^2])/x, ___}]");
+    /* a flattened root rescaled to d/du (Lemma 3.4): the integrand the valuations are of */
+    run("d15 = pmd[x^(-4/3)]; True");
+    TRUE_("d15[\"Tower\"][\"derivs\"] === {1} && d15[\"Integrand\"] === 3/ParallelMixed`u1^2");
+    TRUE_("d15[\"Primes\"][[1, \"Valuation\"]] === -2 && d15[\"SurfaceIntegrand\"] === ParallelMixed`u1^(-4)");
+    /* the cubic model of a quartic: both runs listed, each with its own tower */
+    run("d16 = pmd[1/((x - 1) Sqrt[x^4 + 1]), \"Prepasses\" -> False]; True");
+    TRUE_("Length[d16[\"Runs\"]] == 2 && d16[\"Runs\"][[All, \"Decisive\"]] === {False, True}");
+    TRUE_("d16[\"Runs\"][[1, \"Tower\"]][\"gens\"] === {x} && d16[\"Tower\"] === d16[\"Runs\"][[2, \"Tower\"]]");
+    TRUE_("AllTrue[d16[\"Runs\"], ownQ] && ownQ[d16]");
+    /* the analysis on the built tower: no SurfaceTower */
+    TRUE_("! KeyExistsQ[d3, \"SurfaceTower\"] && ownQ[d3]");
+}
+
+/* A pole at a totally ramified branch place of y^m = q, m >= 3: the residue is
+   m res(f0) and log(x - x0) carries res(f0). */
+static void test_branch_degree3(void) {
+    TRUE_("ParallelMixed`ParallelIntegrateMixed[{1/x, 0, 0}, ParallelMixed`Tower[{x}, {{1, 0, 0}}, x, 3]] === Log[x]");
+    TRUE_("PossibleZeroQ[ParallelMixed`ParallelIntegrateMixed[{1/(x (x - 1)), 0, 0},"
+          " ParallelMixed`Tower[{x}, {{1, 0, 0}}, x (x - 1), 3]] - (Log[x - 1] - Log[x])]");
+}
+
+/* ParallelMixedData costs about one ParallelIntegrateMixed (CPU time, so that a
+   loaded machine does not decide it). */
+static void test_data_cost(void) {
+    run("tP = First[Timing[ParallelMixed`ParallelIntegrateMixed[ArcTan[x Sqrt[1 - x^2]], x]]];"
+        " tD = First[Timing[ParallelMixed`ParallelMixedData[ArcTan[x Sqrt[1 - x^2]], x]]]; True");
+    TRUE_("tD <= 1.5 tP + 0.5");
 }
 
 static void test_torsion_rungs_pieces(void) {
@@ -225,6 +320,11 @@ int main(void) {
     define_helpers();
     TEST(test_tower_run);
     TEST(test_certificates);
+    TEST(test_certificate_labels);
+    TEST(test_conic_answers);
+    TEST(test_data_runs);
+    TEST(test_branch_degree3);
+    TEST(test_data_cost);
     TEST(test_torsion_rungs_pieces);
     TEST(test_deterministic_names);
     TEST(test_real_form);

@@ -2181,6 +2181,13 @@ monotonically down.
   `PowerExpand`-free (`pmtLogMerge`). A `c Log[k P1^n1 ...]` (positive rational
   `k`) whose factors all occur as standalone `Log[Pi]` becomes `c Σ ni Log[Pi]`,
   so `-1/3 Log[x] - 1/6 Log[1/3 x^2]` is `-2/3 Log[x]`.
+  The pair form does the same for the conic route itself (`pmtConicPresent`), so
+  answers with other generators over the conic, which the surface rewrite skips,
+  are also free of `w`. Every rational piece is reduced modulo `y^2 = q`, and the
+  `Log`/`ArcTan`/`ArcTanh` terms with the same coefficient are merged when that
+  is smaller. A unit-like logarithm (`a^2 - b^2 q = k d^2`) becomes an `ArcTanh`,
+  so `(1 + x E^y)/y` gives `E^Sqrt[1 + x^2] + Log[x + Sqrt[1 + x^2]]`. The result
+  is kept only when it differs from the `w` form by a constant in every generator.
   1. `Integrate\`Undefined[f, x]` — when `f` contains an undefined-function
      derivative (e.g. `f'[x]`); see below.
   2. `Integrate\`BronsteinRational[f, x]` — when `PolynomialQ[f, x] ||
@@ -9298,19 +9305,21 @@ it costs one `ParallelIntegrateMixed`. Keys:
 
 | Key | Value |
 |---|---|
-| `"Tower"` | `<\|"gens", "derivs" (D of each generator), "q", "m", "y", "back"\|>` |
-| `"Integrand"` | f on the tower, in the generators and `y` |
-| `"SolveTower"` | present when the solve ran on another model (Lemma 3.4 rescaling, a conic parametrised, the cubic model of a quartic) |
+| `"Tower"` | the tower of the decisive run: `<\|"gens", "derivs" (D of each generator), "q", "m", "y", "back"\|>`; for a changed model `"back"` starts with the model generator's rule (`w1 -> (-1 + Sqrt[1 + x^2])/x`) |
+| `"Integrand"` | f on that tower, in the generators and `y` (after the Lemma 3.4 rescaling, `3/u1^2` for `x^(-4/3)`) |
+| `"SurfaceTower"`, `"SurfaceIntegrand"` | present when the decisive run is on another model than the tower `BuildTower` built (Lemma 3.4 rescaling, a conic parametrised, the cubic model of a quartic): the built tower and the integrand on it |
+| `"Runs"` | present when more than one run analysed the integrand: one Association per run (`"Tower"`, `"Integrand"`, `"Primes"`, … `"Unknowns"`, `"Decisive"`), every record with its own tower |
 | `"Primes"` | per prime of the denominator: `"p", "Branch", "Eta", "Delta", "Special", "Valuation"` (v_P(f)), `"Residues"`, with `"ResidueKind"` (places, deep, canonical, residue field, branch) and `"Places"` when computed |
 | `"HermiteDenominator"` | the denominator of the rational part from the normal primes |
 | `"Logands"` | `"Special"` (candidate special primes, split over Q̄ when that rung ran), `"Residue"` (`{c, u}` realised from the residues), `"RootSum"`, `"Units"` (unit and S′-unit candidates) |
-| `"Units"` | `"Fundamental"`, `"SUnits"`, `"Complete"`, `"NonTorsionAtInfinity"` (the primes certifying `[oo+ - oo-]` non-torsion) |
+| `"Units"` | `"Fundamental"`, `"SUnits"`, `"Complete"`, `"CompleteBy"` (how the unit set is known complete: one place over infinity, the fundamental unit, `[oo+ - oo-]` of infinite order by Proposition 9.4), `"NonTorsionAtInfinity"` (the primes certifying `[oo+ - oo-]` non-torsion) |
 | `"Torsion"` | `"Divisors"` handed to the torsion machinery, `"Orders"` found, `"Realised"`, `"NonTorsion"` certificate |
 | `"Bounds"` | `{generator or special prime, bound, criterion}`: `"K1"`…`"K4"` (proved by Proposition 8.11), `"Guess"`, or `"Option"` for the `"Bounds"` option |
 | `"Unknowns"` | `"Total", "Coefficients", "UnitLogs", "SpecialLogs", "Equations", "Denominator", "Solved"` |
 | `"Rungs"` | the retry ladder: `{rung, status}` pairs |
 | `"Prepasses"`, `"Pieces"` | the pre-passes tried (name, image, variable, answered, attempts); one Association per Kummer piece (its integrand, attempts, method, result) |
 | `"Result"`, `"Verdict"`, `"Certificate"` | the result; `"Elementary"` / `"NotElementary"` / `"Failed"`; `"9.2a"`, `"9.2b"`, `"9.2b'"`, `"9.4"`, `"Trager"` (a certificate of Trager's algorithm on a piece or an image, or from the `"TragerConsult"` pre-pass) or None |
+| `"CertificateReason"` | with a certificate: the hypothesis it used. `"9.2b'"` only when the residual is residue-free at the places over infinity as well (`Sqrt[x^3 + 1]`, and `1/((x - 2) Sqrt[x^3 + 1])` after its torsion logand); `"9.2b"` when the unit set is complete, named in the reason (Chebyshev's `x/Sqrt[x^4 + 10 x^2 - 96 x - 72]`: residues `-+1` at `oo+-`, no unit since `[oo+ - oo-]` has infinite order by Proposition 9.4); `"9.4"` for a residue divisor proved non-torsion |
 
 The keys after a certificate thrown during the analysis (a non-constant residue,
 a non-torsion divisor) hold what was computed before it: the primes, without

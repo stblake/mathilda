@@ -86,14 +86,14 @@ ParallelIntegrateMixed::usage = "ParallelIntegrateMixed[integrand, x, opts] retu
 ParallelIntegrateMixed[{f0, f1}, T, opts] integrates f = f0 + f1 y over the tower T by the parallel (Risch-Norman) method of the paper (Algorithm 4). It returns one of
   an expression in the generators and q^(1/m)   -- the integral;
   {\"not elementary\", p, tau}                    -- Proposition 9.2(a): the residue tau at a normal prime over p is not a constant (p = \"v_oo\" for the hypertangent place at infinity);
-  {\"not elementary\", reason, bounds}            -- Proposition 9.2(b): no solution at proved degree bounds with a complete logand set and a residue-free residual; over a curve the variant (b'), \"holomorphic remainder: ...\", a residual differential of the second kind that is not exact;
+  {\"not elementary\", reason, bounds}            -- Proposition 9.2(b): no solution at proved degree bounds with a complete logand set and a residue-free residual, the reason naming how the unit set is known complete; over a curve the variant (b'), \"holomorphic remainder: ...\", when the residual is residue-free at the places over infinity too (a differential of the second kind that is not exact, no unit needed);
   {\"not elementary\", \"residue divisor not torsion: reduction mod p\", ...} -- Proposition 9.4: a residue divisor, or the class of the places at infinity, proved non-torsion by reduction modulo primes;
   {\"failed\", reason, ...}                       -- no verdict: the reason names what is missing (a guessed degree bound, a torsion divisor not realised on a curve of genus > 1, an undecided residue, ...).
 The mechanisms of Part II are all present: norm search, deep residues, residue classes in the residue field, units (continued fractions) and S'-units, elliptic torsion (Miller functions), the place at infinity, the holomorphic-remainder and non-torsion certificates.
 Options: \"SplitSpecials\" -> Automatic (default) retries a failed system with every special prime split into its linear factors over the algebraic closure, each with its own coefficient (needed e.g. for Sqrt[Tan[x]]); True always splits, False never. \"Bounds\" -> {b1, ..., bn} fixes the degree bounds of the numerator of the rational part in each generator (default: Algorithm 6 of the paper -- proved by Proposition 8.11 where it applies, else the maximal degree occurring + 2, raised on retry). \"SpecialExponent\" -> k (default 0) raises the guessed exponent of every special prime absent from the denominator by k (the retry ladder tries 1 and 2 itself). \"StructureTheorem\" -> True (default) makes BuildTower test every new Exp and Log against the generators present (Risch structure theorem) so the generators are algebraically independent; False builds the naive tower. \"Prepasses\" -> True (default) lets the surface entry try its pre-passes first (u = x^k, a change of variable for a radical of a transcendental kernel, the Kummer split of several radicals, and on an explicit request for a purely algebraic integrand in one radical the Trager consultation: Trager's certificate is returned for a radical of index >= 3, and an integral Trager proves elementary skips the non-torsion certificate search); False builds the tower on the integrand as given. \"RealForm\" -> True (default) rewrites conjugate pairs of logarithms as real logarithms and arctangents (Rioboo); False keeps the logarithmic part as it comes, deterministically. \"Verbose\" -> True prints the research trace: the tower, the classification of every prime, the residues on every sheet, the candidate logands, units and torsion, the degree bounds with their criteria, the ansatz, the retry rungs and the pre-passes. ParallelMixedData returns the same information as an Association.
 Steps (Algorithm 4): factor the denominator of f; for each prime, ClassifyPrime; specials become candidate logands and denominator factors; normal primes with a pole deeper than delta contribute Hermite factors to the denominator; normal primes with a pole of order exactly delta carry residues, computed on every sheet, certified constant or not, and realised as logands (equal residues -> the polynomial p; residues split by the curve -> the quadratic y-split; at a prime of degree > 4 the residues are computed in the residue field K[g]/(p) -- the residue polynomial of Rothstein and Trager -- and each residue class is realised from its sheet polynomial by Hensel lifting and linear algebra over K(c)); then the tower specials are added, the residual f - Sum c_i D u_i / u_i is formed, and the linear system for the rational part and the unknown logand coefficients is solved.";
 
-ParallelMixedData::usage = "ParallelMixedData[f, x, opts] runs the parallel mixed-tower method once on f (as ParallelIntegrateMixed[f, x, opts] does, with the same options) and returns an Association describing the run: \"Tower\" (gens, derivs, q, m and the back-substitution \"back\" of the generators to x), \"Integrand\" (f on the tower, in the generators and y), \"Primes\" (one Association per prime of the denominator: \"p\", \"Branch\", \"Eta\", \"Delta\", \"Special\", \"Valuation\" = v_P(f), \"Residues\"), \"HermiteDenominator\", \"Logands\" (\"Special\" candidate primes, \"Residue\" logands {c, u} realised from the residues, \"RootSum\" logands, \"Units\" candidates), \"Units\", \"Torsion\" (orders of the torsion divisors realised, those left unrealised, a non-torsion certificate), \"Bounds\" (a list {generator or special prime, bound, criterion}, the criterion \"K1\"...\"K4\" when Proposition 8.11 proves the bound, \"Guess\" otherwise, \"Option\" for bounds given by the \"Bounds\" option), \"Unknowns\" (the size of the ansatz), \"Rungs\" (the retry ladder: each rung with its status), \"Result\", \"Verdict\" (\"Elementary\", \"NotElementary\" or \"Failed\") and \"Certificate\" (\"9.2a\", \"9.2b\", \"9.2b'\", \"9.4\", \"Trager\" for a certificate of Trager's algorithm on a piece or from the Trager consultation, or None). A pre-pass that changed the integrand is listed under \"Prepasses\"; when the integrand splits into Kummer pieces each piece is described under \"Pieces\". The generators are the fixed symbols t1, t2, ... (transcendental), u1, ... (flattened roots), w1, ... (conic parameters) and y (the radical) of the ParallelMixed` context. The analysis is not memoised across calls, so one call costs about one ParallelIntegrateMixed.";
+ParallelMixedData::usage = "ParallelMixedData[f, x, opts] runs the parallel mixed-tower method once on f (as ParallelIntegrateMixed[f, x, opts] does, with the same options) and returns an Association describing the run: \"Tower\" (gens, derivs, q, m and the back-substitution \"back\" of the generators to x), \"Integrand\" (f on the tower, in the generators and y), \"Primes\" (one Association per prime of the denominator: \"p\", \"Branch\", \"Eta\", \"Delta\", \"Special\", \"Valuation\" = v_P(f), \"Residues\"), \"HermiteDenominator\", \"Logands\" (\"Special\" candidate primes, \"Residue\" logands {c, u} realised from the residues, \"RootSum\" logands, \"Units\" candidates), \"Units\" (with \"CompleteBy\": how the unit set is known complete), \"Torsion\" (orders of the torsion divisors realised, those left unrealised, a non-torsion certificate), \"Bounds\" (a list {generator or special prime, bound, criterion}, the criterion \"K1\"...\"K4\" when Proposition 8.11 proves the bound, \"Guess\" otherwise, \"Option\" for bounds given by the \"Bounds\" option), \"Unknowns\" (the size of the ansatz), \"Rungs\" (the retry ladder: each rung with its status), \"Result\", \"Verdict\" (\"Elementary\", \"NotElementary\" or \"Failed\"), \"Certificate\" (\"9.2a\", \"9.2b\" -- the unit set complete, \"9.2b'\" -- the residual residue-free at the places over infinity too, \"9.4\", \"Trager\" for a certificate of Trager's algorithm on a piece or from the Trager consultation, or None) and, with a certificate, \"CertificateReason\" (the hypothesis used). The analysis keys belong to one run, the decisive one, and \"Tower\" and \"Integrand\" are that run's own: when it ran on a changed model (the Lemma 3.4 rescaling, a conic parametrised, the cubic model of a quartic) the tower BuildTower built is \"SurfaceTower\" (with \"SurfaceIntegrand\"); several runs are each listed under \"Runs\" with their own tower. A pre-pass that changed the integrand is listed under \"Prepasses\"; when the integrand splits into Kummer pieces each piece is described under \"Pieces\". The generators are the fixed symbols t1, t2, ... (transcendental), u1, ... (flattened roots), w1, ... (conic parameters) and y (the radical) of the ParallelMixed` context. The analysis is not memoised across calls, so one call costs about one ParallelIntegrateMixed.";
 
 BuildTower::usage = "BuildTower[integrand, x] constructs the differential tower for a surface expression. Returns {T, {f0, f1}, back, Y}: the Tower T, the integrand as a pair f0 + f1 y on T, the list of back-substitution rules mapping the generator symbols (and flattened roots) to their surface expressions in x, and the symbol Y used for y during the conversion. Processing is innermost-first: Log[a] -> new generator t with D t = D a / a; Exp[a] -> t with D t = t D a; Tan[a] -> t with D t = (1 + t^2) D a; a root base^(k/m) whose base is c g + r with g a generator, c a constant and r free of g is flattened, g -> (u^m - r)/c, D u = D(base)/(m u^(m-1)); any other root base^(k/m) with polynomial base becomes the radical y^m = base (pairs on {1, y} for m = 2, m-tuples on the Trager basis for m >= 3). Fails with a message if two distinct unflattenable radicals occur or if a radicand is not an m-th-power-free polynomial. The new generators are the fixed symbols ParallelMixed`t1, t2, ... (Log, Exp, Tan), u1, ... (flattened roots), w1, ... (conic parameters) and ParallelMixed`y (the radical), the first names not already in the integrand, so a tower reads the same in every session.";
 BuildTower::radicals = "More than one unflattenable radical (`1` and `2`); the implementation handles one simple radical.";
@@ -1369,6 +1369,101 @@ ConicToLine[T_, f_] := Module[{gens = T["gens"], q = T["q"], g, q2, q1, q0, pt, 
   T2 = Tower[newGens, newDerivs, None];
   f2 = conv[f];
   {T2, f2, {w -> (Sqrt[q] - y0)/(g - g0)}, rational}];
+
+(* pmtConicPresent[r, back, T]
+   The answer r of the parametrised tower (ConicToLine) written back on the conic
+   y^2 = q(g) of T: r is a function of the parameter w (and the other generators),
+   and back = {w -> (y - y0)/(g - g0)} its inverse.  Substituting back alone leaves
+   w's shape in the answer -- x (-1 - (-1 + y)^2/x^2)/(2 (-1 + y)) for -1/y' of
+   1/(y (1 + x^2)), Log[1 + w] - Log[-1 + w] for Log[x + y].  Here every rational
+   piece is reduced modulo y^2 = q to (a + b y)/d with the content of a, b, d
+   cancelled (an additive constant of a polynomial part dropped), and the
+   logarithms, arctangents and hyperbolic arctangents of each coefficient (up to
+   sign) are merged into one function of a reduced argument -- c Log[u] +- c Log[v]
+   = c Log[u v^+-1], ArcTan[u] +- ArcTan[v] = ArcTan[(u +- v)/(1 -+ u v)] (likewise
+   ArcTanh) -- whenever that is smaller.  Each step is an identity up to a locally
+   constant term, so the result is checked to differ from r /. back by a constant
+   (PossibleZeroQ of its derivative in every generator, the generators being
+   independent) and r /. back is returned otherwise.  y is q^(1/2) in the result,
+   as in every pair-form answer. *)
+pmtConicPresent[r_, back_, T_] := Module[{fold, res},
+  fold = r /. back;
+  res = Quiet[Internal`CPUTimeConstrained[pmtConicPresent0[r, back, T, fold], 10, fold]];
+  If[res === $Aborted || ! FreeQ[res, $Failed], fold, res]];
+pmtConicPresent0[r_, back_, T_, fold_] := Catch[Module[{q = T["q"], vars = T["gens"], w, Y, wexpr, F0, terms, ratY, logOf,
+    alg = 0, fns = {}, other = 0, groups, out, G, cand1, cand2, merge, comb},
+  If[Length[back] != 1 || ! MatchQ[back[[1]], _Rule] || q === None, Throw[fold, "cp"]];
+  w = back[[1, 1]]; Y = Unique["Y"];
+  wexpr = back[[1, 2]] /. Power[bb_, 1/2] /; Expand[bb - q] === 0 :> Y;
+  If[FreeQ[wexpr, Y] || ! FreeQ[wexpr, Power[_, _Rational]], Throw[fold, "cp"]];
+  (* e = (a + b Y)/d, a, b, d polynomials in the generators, content cancelled; None
+     when e is not rational in them and Y *)
+  ratY[e_] := Module[{t = Together[e], n, dd, d0, d1, n2, a, b, d, g},
+    n = PolynomialRemainder[Expand[Numerator[t]], Y^2 - q, Y]; dd = PolynomialRemainder[Expand[Denominator[t]], Y^2 - q, Y];
+    If[! PolynomialQ[n, Append[vars, Y]] || ! PolynomialQ[dd, Append[vars, Y]], Return[None, Module]];
+    d0 = Coefficient[dd, Y, 0]; d1 = Coefficient[dd, Y, 1];
+    n2 = PolynomialRemainder[Expand[n (d0 - d1 Y)], Y^2 - q, Y];
+    {a, b, d} = {Coefficient[n2, Y, 0], Coefficient[n2, Y, 1], Expand[d0^2 - d1^2 q]};
+    If[d === 0, Return[None, Module]];
+    g = PolynomialGCD[a, b, d];
+    If[g =!= 0, {a, b, d} = Cancel[{a, b, d}/g]];
+    {a, b, d}];
+  (* Log of (a + b Y)/d up to a constant: numeric content and a y-free constant denominator dropped *)
+  logOf[{a_, b_, d_}] := Module[{nm = FactorTermsList[Expand[a + b Y]], dn = FactorTermsList[d], k, sk, h},
+    (* a unit-like argument, a^2 - b^2 q = k d^2: Log[(a + b y)/d] = ArcTanh[b y/a] up
+       to a constant, and = 2 ArcTanh[b y/(a +- Sqrt[k] d)] when k is a rational
+       square and that argument reduces to b' y/d' *)
+    If[a =!= 0 && b =!= 0 && ! FreeQ[d, Alternatives @@ vars] &&
+        FreeQ[k = Cancel[Expand[a^2 - b^2 q]/Expand[d^2]], Alternatives @@ vars] && k =!= 0,
+      sk = Sqrt[k];
+      If[MatchQ[sk, _Integer | _Rational],
+        Do[h = ratY[b Y/(a + sg sk d)];
+          If[h =!= None && h[[1]] === 0 && h[[2]] =!= 0, Return[2 ArcTanh[Cancel[h[[2]] Y/h[[3]]]], Module]],
+          {sg, {1, -1}}]];
+      Return[ArcTanh[Cancel[b Y/a]], Module]];
+    If[FreeQ[nm[[2]], Alternatives @@ Append[vars, Y]], 0, Log[nm[[2]]]] -
+      If[FreeQ[dn[[2]], Alternatives @@ vars], 0, Log[Factor[dn[[2]]]]]];
+  F0 = r /. w -> wexpr;
+  terms = If[Head[F0] === Plus, List @@ F0, {F0}];
+  Do[Which[
+      FreeQ[tt, Log | ArcTan | ArcTanh | RootSum | Function], alg += tt,
+      MatchQ[tt, (h : Log | ArcTan | ArcTanh)[_]], AppendTo[fns, {Head[tt], 1, tt[[1]]}],
+      MatchQ[tt, Times[c_, (h : Log | ArcTan | ArcTanh)[_]] /; FreeQ[c, Alternatives @@ Append[vars, Y]]],
+        With[{fn = SelectFirst[List @@ tt, MatchQ[#, Log[_] | ArcTan[_] | ArcTanh[_]] &]},
+          AppendTo[fns, {Head[fn], Cancel[tt/fn], fn[[1]]}]],
+      True, other += tt],
+    {tt, terms}];
+  If[ratY[alg] === None, Throw[fold, "cp"]];
+  out = With[{rr = ratY[alg]},
+    With[{a0 = Cancel[rr[[1]]/rr[[3]]]},
+      If[PolynomialQ[a0, vars], a0 - (a0 /. Thread[vars -> 0]), a0] + Factor[Cancel[rr[[2]]/rr[[3]]]] Y]];
+  (* the functions, grouped by head and coefficient up to sign *)
+  groups = GatherBy[fns, {#[[1]], Expand[#[[2]]^2]} &];
+  comb[Log, {u_, s1_}, {v_, s2_}] := {u^s1 v^s2, 1};
+  comb[ArcTan, {u_, s1_}, {v_, s2_}] := {(s1 u + s2 v)/(1 - s1 s2 u v), 1};
+  comb[ArcTanh, {u_, s1_}, {v_, s2_}] := {(s1 u + s2 v)/(1 + s1 s2 u v), 1};
+  Do[With[{h = grp[[1, 1]], c = grp[[1, 2]]},
+      (* one at a time: each argument reduced *)
+      cand1 = Total[Function[it, With[{rr = ratY[it[[3]]]},
+          If[rr === None, Throw[fold, "cp"]];
+          it[[2]] If[h === Log, logOf[rr], h[Cancel[(rr[[1]] + rr[[2]] Y)/rr[[3]]]]]]] /@ grp];
+      (* merged into one argument, c times the function of it *)
+      cand2 = If[Length[grp] < 2, cand1,
+        With[{m = Fold[comb[h, #1, #2] &, {grp[[1, 3]], 1}, {#[[3]], Sign[#[[2]]/c]} & /@ Rest[grp]][[1]]},
+          With[{rr = ratY[m]},
+            If[rr === None, cand1,
+              c If[h === Log, logOf[rr], With[{arg = Cancel[(rr[[1]] + rr[[2]] Y)/rr[[3]]]}, If[FreeQ[arg, Alternatives @@ Append[vars, Y]], 0, h[arg]]]]]]]];
+      out += Expand[If[LeafCount[cand2] < LeafCount[cand1], cand2, cand1]]],
+    {grp, groups}];
+  (* c Log[a + b y] with c < 0 and a constant norm a^2 - b^2 q is -c Log[a - b y]
+     up to a constant: -Log[x - y] reads Log[x + y] *)
+  out = out /. Times[c_?(NumericQ[#] && TrueQ[Im[#] == 0] && TrueQ[# < 0] &), Log[A_]] /;
+      PolynomialQ[A, Append[vars, Y]] && Exponent[A, Y] == 1 &&
+        FreeQ[Expand[Coefficient[A, Y, 0]^2 - Coefficient[A, Y, 1]^2 q], Alternatives @@ vars] :>
+    -c Log[Coefficient[A, Y, 0] - Coefficient[A, Y, 1] Y];
+  G = (out + other) /. Y -> Sqrt[q];
+  (* the check: G - fold is constant in every generator *)
+  If[AllTrue[vars, TrueQ[PossibleZeroQ[D[G - fold, #]]] &], G, fold]], "cp"];
 
 (* ------------------------------------------ residues in the residue field *)
 (* ConstDir[T, p]
@@ -3953,12 +4048,13 @@ iParallelIntegrateMixed[f00_List, T0_Association, opts : OptionsPattern[Parallel
     res = ConicToLine[T, f0];
     If[res =!= None,
       {T2, f2, back, rational} = res;
+      pmdNote["model", <|"gens" -> T2["gens"], "q" -> T2["q"], "back" -> back|>];
       If[OptionValue["Verbose"], Print["  conic radicand: parametrised by ", back[[1, 1]], " = ", back[[1, 2]], "; the tower is now transcendental over Q(", back[[1, 1]], ")"]];
       r2 = ParallelIntegrateMixed[f2, T2, "Verbose" -> OptionValue["Verbose"], "SplitSpecials" -> split, "RealForm" -> OptionValue["RealForm"]];
       pmdNote["rung", <|"rung" -> "conic parametrised first (pole primes of degree >= 2, or parameters)", "result" -> r2|>];
       (* a certificate from the parametrisation over a quadratic field is not returned: the
          arithmetic over that field is not certified *)
-      If[! ListQ[r2], Return[r2 /. back, Module], If[r2[[1]] === "not elementary" && rational, Return[r2, Module]]]]];
+      If[! ListQ[r2], Return[pmtConicPresent[r2, back, T], Module], If[r2[[1]] === "not elementary" && rational, Return[r2, Module]]]]];
   (* 1. the base run, with the tower specials over Q *)
   pmtVerbose[1, "rung: base run (specials over Q)"];
   r = Catch[iPIM[f0, T, "SplitSpecials" -> (split === True), opts], "PIM"];
@@ -3979,10 +4075,11 @@ iParallelIntegrateMixed[f00_List, T0_Association, opts : OptionsPattern[Parallel
     res = ConicToLine[T, f0];
     If[res =!= None,
       {T2, f2, back, rational} = res;
+      pmdNote["model", <|"gens" -> T2["gens"], "q" -> T2["q"], "back" -> back|>];
       If[OptionValue["Verbose"], Print["  rung: conic radicand parametrised by ", back[[1, 1]], " = ", back[[1, 2]], "; the tower is now transcendental over Q(", back[[1, 1]], ")"]];
       r2 = ParallelIntegrateMixed[f2, T2, "Verbose" -> OptionValue["Verbose"], "SplitSpecials" -> split, "RealForm" -> OptionValue["RealForm"]];
       pmdNote["rung", <|"rung" -> "conic parametrised", "result" -> r2|>];
-      If[! ListQ[r2], Return[r2 /. back, Module], If[r2[[1]] === "not elementary" && rational, Return[r2, Module]]]]];
+      If[! ListQ[r2], Return[pmtConicPresent[r2, back, T], Module], If[r2[[1]] === "not elementary" && rational, Return[r2, Module]]]]];
   (* 4. specials split over the algebraic closure, with the exponent retries of 2 *)
   If[split === Automatic && ListQ[r] && r[[1]] === "failed" && r[[2]] === "no solution within bounds" && MemberQ[r, "splittable"],
     pmtVerbose[1, "rung: specials split over the algebraic closure"];
@@ -3998,6 +4095,7 @@ iParallelIntegrateMixed[f00_List, T0_Association, opts : OptionsPattern[Parallel
   (* 5. a quartic radicand that blocks realisation: change to the cubic model *)
   If[failedQ[r] && isQuartic && OptionValue["Bounds"] === None,
     {T2, f2, back} = QuarticToCubic[T, f0];
+    pmdNote["model", <|"gens" -> T2["gens"], "q" -> T2["q"], "back" -> Reverse[back]|>];
     If[OptionValue["Verbose"], Print["  rung: quartic radicand, changing to the cubic model y^2 = ", T2["q"]]];
     r2 = ParallelIntegrateMixed[f2, T2, "Verbose" -> OptionValue["Verbose"], "SplitSpecials" -> split, "RealForm" -> OptionValue["RealForm"]];
     pmdNote["rung", <|"rung" -> "cubic model of the quartic", "result" -> r2|>];
@@ -4304,7 +4402,7 @@ AnsatzSystem[T_, rem_, denv_, units_, unkLogs_, css_, monos_, gammas_, betas_, u
    Steps 1--14 of Algorithm 4 for one integrand over one tower -- the
    classification, the residues and their realisation, the tower specials, the
    units and the residual -- returned as the analysis Association (keys "f",
-   "Y", "detLogs", "rootLogs", "unkLogs", "denv", "unitsBase", "unitsComplete",
+   "Y", "detLogs", "rootLogs", "unkLogs", "denv", "unitsBase", "unitsComplete", "unitsWhy",
    "rem", "splittable", "specials", "spec", "parent", "T"); an early exit (a
    certificate or a failure) is raised with Throw[..., "PIM"].  The counterpart
    of _analyse in parallel_mixed.py.  Analyse[f, T, verbose] caches it in
@@ -4315,7 +4413,7 @@ AnalyseSteps[f0_, T_, verbose_] := Module[
    Y, f, dlcm, detLogs = {}, unkLogs = {}, rootLogs = {}, pfParts = {}, denv = 1, fl, p, mult, branch, eta, delta, special,
    eP, vP, Dp, tp, texpr, pts, taus, cert, done, seen, cand, rem, ld, nb, db, monos, cs0, cs1,
    V, EE, betas, eqs, unks, sol, sub, frees, y, surf, I0, splittable, newLogs, PP, rts, torsion = {}, got, tinf, lower, nonconst, units = {}, unitsComplete = True, uu0, certd, gammas, B, r2, g0, sunits, sols, uuS, gstar, a2, b2, c2, disc, s2, s, ok, pend, uu, tv,
-   pendingClasses = {}, rc, gDir, classes, principal, groups, found, unrealised, sysK, neq, A, key, unitsBase, sunitsAll, spec, tau, cv, tauHi, exps, proved = False, curve, typeE, T0, Dp0, infd, lrTerms, lrL, lrRat},
+   pendingClasses = {}, rc, gDir, classes, principal, groups, found, unrealised, sysK, neq, A, key, unitsBase, sunitsAll, spec, tau, cv, tauHi, exps, proved = False, curve, typeE, T0, Dp0, infd, lrTerms, lrL, lrRat, unitsWhy},
   Y = Unique["y"];
   nc = If[q === None, 1, T["n"]];                      (* coordinates carrying the integrand *)
   f = TPad[T, f0]; f = Table[If[i > nc, 0, Can[f[[i]]]], {i, T["n"]}];
@@ -4372,13 +4470,18 @@ AnalyseSteps[f0_, T_, verbose_] := Module[
           If[AnyTrue[taus, # =!= 0 &],
             got = If[m == 2, RealisePoints[T, p, pts, taus, Y, verbose], RealiseAtPoints[T, p, pts, taus, verbose]];
             If[got === None, AppendTo[torsion, {p, pts, taus}], detLogs = Join[detLogs, got]]]]]]];
-    If[branch && vP <= -delta && m == 2,
+    If[branch && vP <= -delta && (m == 2 || GCD[BranchMult[T, p], m] == 1),
       (* a critical or deeper pole at a branch place P over p (m = 2): with x - x0 = tau^2
          the coordinate f0 has even powers of tau, y and dx odd ones, so f dx has residue
          2 res_p(f0) at P and f1 y contributes nothing: the logarithmic part at p is that
          of the rational function f0, log(x - x_i) with coefficient res_{x_i}(f0) (Trager;
          the remark on branch primes in Part II), computed by ResidueClasses on the
-         transcendental copy of the tower *)
+         transcendental copy of the tower.  The same holds for m >= 3 when P is totally
+         ramified (p^j || q with gcd(j, m) = 1, one place over each root of p): with
+         x - x0 = tau^m the basis element w_i = y^i/E_i has valuation i j mod m, prime
+         to m for 0 < i < m, so only the coordinate f0 can reach tau^-1 in f dx, the
+         residue is m res(f0), and log(x - x0), of divisor m P, carries res(f0) (y^3 = x,
+         f = 1/x: log x = 3 log y). *)
       If[AnyTrue[T["derivs"], AnyTrue[Rest[#], # =!= 0 &] &],
         Throw[{"failed", "critical pole at a branch place with a derivative through y", p}, "PIM"]];
       T0 = Tower[gens, {#[[1]], 0} & /@ T["derivs"], None];
@@ -4550,23 +4653,31 @@ AnalyseSteps[f0_, T_, verbose_] := Module[
   (* residue-invisible unit candidates (Remark 7.7): the fundamental unit of
      an even-degree radicand from the continued fraction of Sqrt[q]; when the
      search is inconclusive, Proposition 9.4 may certify that no unit exists *)
+  (* unitsWhy: how the unit set offered to the ansatz is known to be complete
+     (a hypothesis of Proposition 9.2(b)), named in the certificate *)
+  unitsWhy = If[q === None, None, "constants only (the radicand involves several generators; no unit search)"];
   If[q =!= None,
     Do[If[! FreeQ[q, Alternatives @@ DeleteCases[gens, g]], Continue[]];
+      If[m == 2, unitsWhy = "constants only: one place over infinity (deg q odd)"];
       If[m == 2 && EvenQ[Exponent[q, g]],
         uu0 = FundamentalUnit[q, g];
         If[uu0 =!= None,
           AppendTo[unitsBase, {uu0[[1 ;; 2]], uu0[[3]]}];
+          unitsWhy = "the fundamental unit from the periodic continued fraction of y";
           If[verbose, Print["  unit candidate: A + B*y with deg_", g, " B = ", Exponent[uu0[[2]], g]]],
           certd = NontorsionCertificate[q, g];
           pmdNote["unitsNontorsion", <|"certified" -> certd[[1]], "primes" -> If[certd[[1]], certd[[2]], None]|>];
           If[certd[[1]],
             If[verbose, Print["  unit search inconclusive; [oo+ - oo-] certified non-torsion by reduction mod p: ", certd[[2]]]];
+            unitsWhy = "constants only: [oo+ - oo-] has infinite order by reduction mod p (Proposition 9.4)";
             unitsComplete = True,
+            unitsWhy = None;
             unitsComplete = False]]];
       If[m >= 3 && FreeQ[CoefficientList[q, g], Alternatives @@ gens],
         (* the bounded divisor search at the places at infinity *)
         unitsBase = Join[unitsBase, {#, None} & /@ UnitsGeneral[T, g, None, verbose]];
-        unitsComplete = GCD[m, Exponent[q, g]] == 1];
+        unitsComplete = GCD[m, Exponent[q, g]] == 1;
+        unitsWhy = If[unitsComplete, "constants only: one place over infinity (gcd(m, deg q) = 1)", None]];
       Break[],
       {g, gens}]];
 
@@ -4585,9 +4696,9 @@ AnalyseSteps[f0_, T_, verbose_] := Module[
   Do[rem = Can /@ (rem - pf), {pf, pfParts}];                        (* the RootSum logands *)
 
   pmdNote["analysisEnd", <|"denv" -> denv, "detLogs" -> detLogs, "rootLogs" -> rootLogs, "unkLogs" -> unkLogs[[All, 1]],
-    "unitsBase" -> unitsBase[[All, 1]], "unitsComplete" -> unitsComplete|>];
+    "unitsBase" -> unitsBase[[All, 1]], "unitsComplete" -> unitsComplete, "unitsWhy" -> unitsWhy|>];
     <|"f" -> f, "Y" -> Y, "detLogs" -> detLogs, "rootLogs" -> rootLogs, "unkLogs" -> unkLogs, "denv" -> denv, "unitsBase" -> unitsBase,
-      "unitsComplete" -> unitsComplete, "rem" -> rem, "splittable" -> splittable, "specials" -> <||>, "spec" -> <||>, "parent" -> <||>, "T" -> T|>];
+      "unitsComplete" -> unitsComplete, "unitsWhy" -> unitsWhy, "rem" -> rem, "splittable" -> splittable, "specials" -> <||>, "spec" -> <||>, "parent" -> <||>, "T" -> T|>];
 
 Analyse[f0_, T_, verbose_: False] := Catch[Module[{key = Hash[{f0, T}]},
   If[! KeyExistsQ[$analyses, key], $analyses[key] = AnalyseSteps[f0, T, verbose]];
@@ -4691,7 +4802,7 @@ iPIM[f0_, T_, OptionsPattern[ParallelIntegrateMixed]] := Module[
    Y, f, dlcm, detLogs = {}, unkLogs = {}, rootLogs = {}, pfParts = {}, denv = 1, fl, p, mult, branch, eta, delta, special,
    eP, vP, Dp, tp, texpr, pts, taus, cert, done, seen, cand, rem, ld, nb, db, monos, cs0, cs1,
    V, EE, betas, eqs, unks, sol, sub, frees, y, surf, I0, split = OptionValue["SplitSpecials"], splittable, newLogs, PP, rts, torsion = {}, got, tinf, lower, nonconst, units = {}, unitsComplete = True, uu0, certd, gammas, B, r2, g0, sunits, sols, uuS, sexp = OptionValue["SpecialExponent"], gstar, a2, b2, c2, disc, s2, s, ok, pend, uu, tv,
-   pendingClasses = {}, rc, gDir, classes, principal, groups, found, unrealised, sysK, neq, A, key, unitsBase, sunitsAll, spec, tau, cv, tauHi, exps, proved = False, curve, typeE, T0, Dp0, infd, lrTerms, lrL, lrRat, pmtT0},
+   pendingClasses = {}, rc, gDir, classes, principal, groups, found, unrealised, sysK, neq, A, key, unitsBase, sunitsAll, spec, tau, cv, tauHi, exps, proved = False, curve, typeE, T0, Dp0, infd, lrTerms, lrL, lrRat, pmtT0, unitsWhy, hyp},
   Y = Unique["y"];
   nc = If[q === None, 1, T["n"]];                      (* coordinates carrying the integrand *)
   f = TPad[T, f0]; f = Table[If[i > nc, 0, Can[f[[i]]]], {i, T["n"]}];
@@ -4704,8 +4815,8 @@ iPIM[f0_, T_, OptionsPattern[ParallelIntegrateMixed]] := Module[
   key = Hash[{f0, T}];
   A = Lookup[$analyses, key, None];
   If[A === None, A = AnalyseSteps[f0, T, verbose]; $analyses[key] = A];
-  {f, Y, detLogs, rootLogs, unkLogs, denv, unitsBase, unitsComplete, rem, splittable} =
-    Lookup[A, {"f", "Y", "detLogs", "rootLogs", "unkLogs", "denv", "unitsBase", "unitsComplete", "rem", "splittable"}];
+  {f, Y, detLogs, rootLogs, unkLogs, denv, unitsBase, unitsComplete, unitsWhy, rem, splittable} =
+    Lookup[A, {"f", "Y", "detLogs", "rootLogs", "unkLogs", "denv", "unitsBase", "unitsComplete", "unitsWhy", "rem", "splittable"}];
 
   (* Steps 5--6 for the specials over Q or over Fbar: the special logands and
      the S'-units over them, once per variant *)
@@ -4798,16 +4909,31 @@ iPIM[f0_, T_, OptionsPattern[ParallelIntegrateMixed]] := Module[
        Retiring the guard is worth ~50 cases of the 312-case corpus, and the
        stage's own ParametricCertificate (ParallelMixedSpecial.m) has never
        carried it -- it certifies on curve-free towers already. *)
-    If[OptionValue["Bounds"] === None && proved && (unitsComplete || SecondKindAtInfinityQ[T, rem]) && ! typeE && ! (splittable && split =!= True) &&
+    (* The hypothesis that carries the certificate, and so its label.  (b') needs the
+       residual residue-free at the places over infinity as well (then no unit can
+       enter: an elementary integral would have no logarithmic part); it is tested
+       FIRST, so a residual that satisfies it is filed under (b') whatever the unit
+       group.  Otherwise (b) needs the unit set complete (unitsWhy names how: no
+       nonconstant unit, the fundamental unit found, or [oo+ - oo-] of infinite
+       order by Proposition 9.4).  A residual with residues at infinity and an
+       incomplete unit set certifies nothing. *)
+    hyp = If[OptionValue["Bounds"] === None && proved && ! typeE && ! (splittable && split =!= True),
+      Which[q =!= None && TrueQ[SecondKindAtInfinityQ[T, rem]], "b'", unitsComplete, "b", True, None], None];
+    If[hyp =!= None &&
         (* the inner q =!= None is NOT redundant now the outer one is gone: it is
            part of the dispatch that selects the classical single-generator,
            degree-2-curve arm *)
         If[Length[gens] == 1 && q =!= None && m == 2 && T["derivs"][[1]] === {1, 0}, ResidueFree[T, rem, Y], VerifiedResidueFree[rem, T]],
-      pmtVerbose[1, "no solution at proved bounds with a complete logand set: a certificate (Proposition 9.2(b))"];
+      pmtVerbose[1, "no solution at proved bounds with a complete logand set: a certificate (Proposition 9.2(" <> hyp <> "))"];
       Throw[{"not elementary",
-        If[q =!= None,
-          "holomorphic remainder: residual second-kind differential is not exact (every bound in force is proved)",
-          "no solution at proved bounds with a complete logand set and a residue-free residual (Proposition 9.2(b))"],
+        Which[
+          hyp === "b'",
+            "holomorphic remainder: the residual, residue-free at every place including those over infinity, is a second-kind differential that is not exact (every bound in force is proved; Proposition 9.2(b'))",
+          q =!= None,
+            "no solution at proved bounds with a complete unit set -- " <> ToString[unitsWhy] <>
+              " -- and a residual residue-free at the finite places (Proposition 9.2(b))",
+          True,
+            "no solution at proved bounds with a complete logand set and a residue-free residual (Proposition 9.2(b))"],
         bounds}, "PIM"]];
     Throw[Join[{"failed", "no solution within bounds", bounds},
       If[splittable && split =!= True, {"splittable"}, {}], If[! proved, {"guess"}, {}]], "PIM"]];
@@ -4860,74 +4986,69 @@ ParallelMixedData[f_List, T_Association, opts : OptionsPattern[]] := Module[{r, 
 (* the verdict and the certificate a result carries *)
 pmdVerdict[r_] := Which[MatchQ[r, {"not elementary", ___}], "NotElementary", ListQ[r] || r === $Failed, "Failed",
   ! FreeQ[r, ParallelIntegrateMixed], "Failed", True, "Elementary"];
+(* the label names the hypothesis the certificate used, as the reason string of
+   the throw site in iPIM spells it: (b') only for a residual residue-free at the
+   places over infinity too, (b) for a complete unit set (the reason says which),
+   9.4 for a residue divisor proved non-torsion by reduction *)
 pmdCertificate[r_] := Which[
   ! MatchQ[r, {"not elementary", ___}] || Length[r] < 2, None,
   ! StringQ[r[[2]]] || r[[2]] === "v_oo", "9.2a",
-  StringStartsQ[r[[2]], "holomorphic remainder"], "9.2b'",
+  StringContainsQ[r[[2]], "Proposition 9.2(b')"], "9.2b'",
   StringContainsQ[r[[2]], "Proposition 9.2(b)"], "9.2b",
   StringStartsQ[r[[2]], "residue divisor not torsion"], "9.4",
   True, "Trager"];
+(* the reason a certificate carries: the residue (9.2a), the hypothesis (9.2b, 9.2b'),
+   the non-torsion primes (9.4), or the certificate of another method *)
+pmdCertificateReason[r_] := Which[
+  ! MatchQ[r, {"not elementary", ___}] || Length[r] < 2, None,
+  r[[2]] === "v_oo", "a residue at the hypertangent place at infinity that is not a constant",
+  ! StringQ[r[[2]]], "a residue that is not a constant at a normal prime over " <> ToString[r[[2]]],
+  True, r[[2]]];
 pmdStatus[r_] := Which[r === None, "model change", MatchQ[r, {"failed", _String, ___}], "failed: " <> r[[2]],
   MatchQ[r, {"not elementary", ___}], "not elementary", MatchQ[r, {_String, ___}], r[[1]],
   ! FreeQ[r, ParallelIntegrateMixed], "failed", True, "solved"];
 
-(* pmdAssemble[ev, id, r]: the Association for the surface call id (0: a pair-form
-   call) with final result r *)
-pmdAssemble[ev_, id_, r_] := Module[{mine, tw, T, Yd, blocks, cur = None, blk, main, an, solve, bnd, spec, primes, out,
-    prepasses = {}, pieces, child, attempts, ae, tors, uc, rungs},
-  mine = Select[ev, #["surface"] === id &];
-  tw = SelectFirst[mine, #["kind"] === "tower" &, None];
-  (* the analysis blocks, in order *)
-  blocks = {};
-  Do[Which[
-      e["kind"] === "analysis", If[cur =!= None, AppendTo[blocks, cur]]; cur = {e},
-      cur =!= None && MemberQ[{"prime", "residues", "torsion", "torsionOrder", "torsionRealised", "unitsNontorsion", "analysisEnd", "specials", "bounds", "solve"}, e["kind"]],
-        AppendTo[cur, e]],
-    {e, mine}];
-  If[cur =!= None, AppendTo[blocks, cur]];
-  main = SelectFirst[Reverse[blocks], AnyTrue[#, #["kind"] === "solve" &] &, If[blocks === {}, None, Last[blocks]]];
-  T = Which[tw =!= None, tw["T"], main =!= None, main[[1]]["T"], True, None];
-  Yd = If[tw =!= None, tw["Y"], ParallelMixed`y];
-  out = <||>;
-  (* the tower and the integrand on it *)
-  If[T =!= None,
-    out["Tower"] = <|"gens" -> T["gens"], "derivs" -> (ToY[T, #, Yd] & /@ T["derivs"]), "q" -> T["q"], "m" -> If[T["q"] === None, 1, T["m"]],
-      "y" -> If[T["q"] === None, None, Yd], "back" -> If[tw =!= None, tw["back"], {}]|>;
-    out["Integrand"] = If[tw =!= None, ToY[T, tw["pair"], Yd], If[main =!= None, ToY[T, main[[1]]["f"], Yd], None]],
-    out["Tower"] = None; out["Integrand"] = None];
-  If[main =!= None && T =!= None && main[[1]]["T"] =!= T,
-    an = main[[1]]["T"];
-    out["SolveTower"] = <|"gens" -> an["gens"], "derivs" -> (ToY[an, #, Yd] & /@ an["derivs"]), "q" -> an["q"], "m" -> If[an["q"] === None, 1, an["m"]]|>];
+(* pmdTower[T, Yd, back]: the public form of a tower *)
+pmdTower[T_, Yd_, back_] := <|"gens" -> T["gens"], "derivs" -> (ToY[T, #, Yd] & /@ T["derivs"]), "q" -> T["q"],
+  "m" -> If[T["q"] === None, 1, T["m"]], "y" -> If[T["q"] === None, None, Yd], "back" -> back|>;
+
+(* pmdBlock[blk, Yd, back]: one analysis block (one run of Algorithm 4 on one tower:
+   the base run, or a model change -- the Lemma 3.4 rescaling, a conic parametrised,
+   the cubic model of a quartic) as an Association whose every record belongs to
+   that run: its own "Tower" and "Integrand", then the primes, Hermite denominator,
+   logands, units, torsion, bounds and ansatz computed on it *)
+pmdBlock[blk_, Yd_, back_] := Module[{T = blk[[1]]["T"], out = <||>, primes = {}, an, spec, solve, bnd, uc, tors},
+  out["Tower"] = pmdTower[T, Yd, back];
+  out["Integrand"] = ToY[T, blk[[1]]["f"], Yd];
   (* the primes, with their residues *)
-  primes = {};
-  If[main =!= None,
-    Do[Which[
-        e["kind"] === "prime",
-          AppendTo[primes, <|"p" -> e["p"], "Branch" -> e["branch"], "Eta" -> e["eta"], "Delta" -> e["delta"], "Special" -> e["special"],
-            "Valuation" -> e["vP"], "Residues" -> None|>],
-        e["kind"] === "residues" && primes =!= {} && Last[primes]["p"] === e["p"],
-          primes[[-1]] = Join[primes[[-1]], <|"Residues" -> e["values"], "ResidueKind" -> e["rkind"]|>,
-            If[KeyExistsQ[e, "places"], <|"Places" -> e["places"]|>, <||>]]],
-      {e, Rest[main]}]];
+  Do[Which[
+      e["kind"] === "prime",
+        AppendTo[primes, <|"p" -> e["p"], "Branch" -> e["branch"], "Eta" -> e["eta"], "Delta" -> e["delta"], "Special" -> e["special"],
+          "Valuation" -> e["vP"], "Residues" -> None|>],
+      e["kind"] === "residues" && primes =!= {} && Last[primes]["p"] === e["p"],
+        primes[[-1]] = Join[primes[[-1]], <|"Residues" -> e["values"], "ResidueKind" -> e["rkind"]|>,
+          If[KeyExistsQ[e, "places"], <|"Places" -> e["places"]|>, <||>]]],
+    {e, Rest[blk]}];
   out["Primes"] = primes;
-  an = If[main === None, None, SelectFirst[main, #["kind"] === "analysisEnd" &, None]];
-  spec = If[main === None, None, SelectFirst[Reverse[main], #["kind"] === "specials" &, None]];
-  solve = If[main === None, None, SelectFirst[Reverse[main], #["kind"] === "solve" &, None]];
-  bnd = If[main === None, None, SelectFirst[Reverse[main], #["kind"] === "bounds" &, None]];
+  an = SelectFirst[blk, #["kind"] === "analysisEnd" &, None];
+  spec = SelectFirst[Reverse[blk], #["kind"] === "specials" &, None];
+  solve = SelectFirst[Reverse[blk], #["kind"] === "solve" &, None];
+  bnd = SelectFirst[Reverse[blk], #["kind"] === "bounds" &, None];
   out["HermiteDenominator"] = If[an === None, None, an["denv"]];
   out["Logands"] = If[an === None, None,
     <|"Special" -> If[spec === None, an["unkLogs"], spec["special"]],
       "Residue" -> ({#[[1]], ToY[T, #[[2]], Yd]} & /@ an["detLogs"]),
       "RootSum" -> an["rootLogs"],
       "Units" -> (ToY[T, #, Yd] & /@ Join[If[spec === None, {}, spec["sunits"]], an["unitsBase"]])|>];
-  uc = If[main === None, None, SelectFirst[main, #["kind"] === "unitsNontorsion" &, None]];
+  uc = SelectFirst[blk, #["kind"] === "unitsNontorsion" &, None];
   out["Units"] = If[an === None, None,
     <|"Fundamental" -> (ToY[T, #, Yd] & /@ an["unitsBase"]), "SUnits" -> If[spec === None, {}, ToY[T, #, Yd] & /@ spec["sunits"]],
-      "Complete" -> an["unitsComplete"], "NonTorsionAtInfinity" -> If[uc === None, None, uc["primes"]]|>];
+      "Complete" -> an["unitsComplete"], "CompleteBy" -> If[TrueQ[an["unitsComplete"]], an["unitsWhy"], None],
+      "NonTorsionAtInfinity" -> If[uc === None, None, uc["primes"]]|>];
   (* the residue divisors no logand realised directly, handed to the torsion
      machinery: their orders when found (Miller functions), whether all were
      realised, and a non-torsion certificate (Proposition 9.4) when one applies *)
-  tors = If[main === None, {}, Select[main, MemberQ[{"torsion", "torsionOrder", "torsionRealised"}, #["kind"]] &]];
+  tors = Select[blk, MemberQ[{"torsion", "torsionOrder", "torsionRealised"}, #["kind"]] &];
   out["Torsion"] = <|"Divisors" -> Flatten[Cases[tors, e_ /; e["kind"] === "torsion" :> e["pending"]], 1],
     "Orders" -> Cases[tors, e_ /; e["kind"] === "torsionOrder" :> {e["divisor"], e["order"]}],
     "Realised" -> Replace[Cases[tors, e_ /; e["kind"] === "torsionRealised" :> e["realised"]], {{} -> None, l_List :> And @@ l}],
@@ -4941,6 +5062,50 @@ pmdAssemble[ev_, id_, r_] := Module[{mine, tw, T, Yd, blocks, cur = None, blk, m
   out["Unknowns"] = If[solve === None, None,
     <|"Total" -> solve["unknowns"], "Coefficients" -> solve["coefficients"], "UnitLogs" -> solve["unitLogs"],
       "SpecialLogs" -> solve["specialLogs"], "Equations" -> solve["equations"], "Denominator" -> solve["denominator"], "Solved" -> solve["solved"]|>];
+  out];
+
+(* pmdAssemble[ev, id, r]: the Association for the surface call id (0: a pair-form
+   call) with final result r.  The analysis keys are those of ONE run, the decisive
+   one (the last that reached the linear system, else the last), and "Tower" and
+   "Integrand" are that run's own; when the run is a model change the tower BuildTower
+   built is "SurfaceTower" (and "SurfaceIntegrand"), and the back-substitution of
+   the model's generator comes first in "back".  With several runs every one is
+   listed under "Runs", each with its own tower. *)
+pmdAssemble[ev_, id_, r_] := Module[{mine, tw, T, Yd, blocks, cur = None, main, out, sback, models, backOf,
+    prepasses = {}, pieces, child, attempts, rungs},
+  mine = Select[ev, #["surface"] === id &];
+  tw = SelectFirst[mine, #["kind"] === "tower" &, None];
+  (* the analysis blocks, in order *)
+  blocks = {};
+  Do[Which[
+      e["kind"] === "analysis", If[cur =!= None, AppendTo[blocks, cur]]; cur = {e},
+      cur =!= None && MemberQ[{"prime", "residues", "torsion", "torsionOrder", "torsionRealised", "unitsNontorsion", "analysisEnd", "specials", "bounds", "solve"}, e["kind"]],
+        AppendTo[cur, e]],
+    {e, mine}];
+  If[cur =!= None, AppendTo[blocks, cur]];
+  main = SelectFirst[Reverse[blocks], AnyTrue[#, #["kind"] === "solve" &] &, If[blocks === {}, None, Last[blocks]]];
+  T = If[tw =!= None, tw["T"], None];
+  Yd = If[tw =!= None, tw["Y"], ParallelMixed`y];
+  sback = If[tw =!= None, tw["back"], {}];
+  (* the back-substitution of a block's tower: a model change (conic, cubic model)
+     recorded its generator's rules; the Lemma 3.4 rescaling keeps the generators *)
+  models = Select[mine, #["kind"] === "model" &];
+  backOf[bT_] := With[{mdl = SelectFirst[Reverse[models], #["gens"] === bT["gens"] && #["q"] === bT["q"] &, None]},
+    If[mdl === None, sback, Join[mdl["back"], sback]]];
+  out = If[main === None, <||>, pmdBlock[main, Yd, backOf[main[[1]]["T"]]]];
+  Which[
+    main === None,
+      out = Join[<|"Tower" -> If[T === None, None, pmdTower[T, Yd, sback]], "Integrand" -> If[tw === None, None, ToY[T, tw["pair"], Yd]]|>,
+        <|"Primes" -> {}, "HermiteDenominator" -> None, "Logands" -> None, "Units" -> None,
+          "Torsion" -> <|"Divisors" -> {}, "Orders" -> {}, "Realised" -> None, "NonTorsion" -> None|>, "Bounds" -> None, "Unknowns" -> None|>],
+    T =!= None && main[[1]]["T"] === T,
+      (* the run on the tower BuildTower built: the integrand as it built it *)
+      out["Integrand"] = ToY[T, tw["pair"], Yd],
+    T =!= None,
+      out["SurfaceTower"] = pmdTower[T, Yd, sback];
+      out["SurfaceIntegrand"] = ToY[T, tw["pair"], Yd]];
+  If[Length[blocks] > 1,
+    out["Runs"] = Function[b, Join[pmdBlock[b, Yd, backOf[b[[1]]["T"]]], <|"Decisive" -> (b === main)|>]] /@ blocks];
   rungs = Cases[mine, e_ /; e["kind"] === "rung" :> {e["rung"], pmdStatus[e["result"]]}];
   out["Rungs"] = rungs;
   (* the pre-passes, with what each handed on: Kummer pieces and substitution images *)
@@ -4978,6 +5143,7 @@ pmdAssemble[ev_, id_, r_] := Module[{mine, tw, T, Yd, blocks, cur = None, blk, m
   If[prepasses =!= {}, out["Prepasses"] = prepasses];
   With[{v = SelectFirst[Reverse[mine], #["kind"] === "verify" &, None]}, If[v =!= None, out["VerificationUnit"] = v["unit"]]];
   out["Result"] = r; out["Verdict"] = pmdVerdict[r]; out["Certificate"] = pmdCertificate[r];
+  If[out["Certificate"] =!= None, out["CertificateReason"] = pmdCertificateReason[r]];
   out];
 
 (* the Kummer pieces: per piece integrand the attempts in order and the one that decided *)
