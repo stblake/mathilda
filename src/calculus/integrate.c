@@ -4081,11 +4081,19 @@ static Expr* try_binomial_special(Expr* f, Expr* x, int row) {
     Expr* cheb = NULL;
     if (!g_integrate_no_hypergeometric) {
         cheb = integrate_verify_stage(row, integrate_chebychev_hypergeometric_form(f, x, true), f, x);
-        if (!cheb || eval_is_inflight_unwind(cheb)) {
-            if (cheb) return cheb;                 /* an Abort: pass it on */
-            cheb = integrate_verify_stage(row, integrate_chebychev_hypergeometric_form(f, x, false), f, x);
-        }
-        if (cheb && eval_is_inflight_unwind(cheb)) return cheb;
+        if (cheb && eval_is_inflight_unwind(cheb)) return cheb;   /* an Abort: pass it on */
+        /* The bare 2F1 too, kept when the named form is more than three times
+         * its size: a named function is preferred (x/(x^4)^(1/4) EllipticF[...]
+         * for 1/Sqrt[1 + x^4], 23 leaves against 17), but FunctionExpand's
+         * named form of x 2F1(1/2, 1/3; 4/3; -x^3) is a 181-leaf sum of two
+         * EllipticF, the 2F1 itself 11 leaves. */
+        Expr* bare = integrate_verify_stage(row, integrate_chebychev_hypergeometric_form(f, x, false), f, x);
+        if (bare && eval_is_inflight_unwind(bare)) { if (cheb) expr_free(cheb); return bare; }
+        if (!cheb) cheb = bare;
+        else if (bare && 3 * leaf_count_internal(bare, true) < leaf_count_internal(cheb, true)) {
+            expr_free(cheb);
+            cheb = bare;
+        } else if (bare) expr_free(bare);
     }
     Expr* pms = try_parallelmixedspecial(f, x, PMS_BINOMIAL_BUDGET_SECONDS);
     if (!cheb) return pms;
