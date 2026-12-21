@@ -1948,6 +1948,40 @@ static void test_complex_screen_repeated_subtrees(void) {
                      "True", 0.8);
 }
 
+/* Stage 1a: a visibly non-zero element of Q(x1, ..., xn) is decided without
+ * the Together/Cancel/FLINT normalisation (Rubi's EqQ asks tens of thousands
+ * of these per integral).  The verdict must be decide_rational's: FALSE only
+ * for a canonical sum of distinct monomials, a product or integer power of
+ * such; everything else falls through to the full stages and keeps its old
+ * verdict.  The cost guard: 20000 questions in well under a second (they took
+ * 10-45 us each through the normalisation, under 1 us now). */
+static void test_visibly_nonzero_polynomials(void) {
+    assert_pzq("PossibleZeroQ[b c - a d]", "False");
+    assert_pzq("PossibleZeroQ[-1 + m + 2 p]", "False");
+    assert_pzq("PossibleZeroQ[m]", "False");
+    assert_pzq("PossibleZeroQ[3 x^2 y - 2/3 x y^2 + 5]", "False");
+    assert_pzq("PossibleZeroQ[(b c - a d)^2 x^-3 (1 + m)]", "False");
+    /* still zero: not visible, so decided by the full normalisation */
+    assert_pzq("PossibleZeroQ[(a + b)^2 - a^2 - 2 a b - b^2]", "True");
+    assert_pzq("PossibleZeroQ[x (y + z) - x y - x z]", "True");
+    assert_pzq("PossibleZeroQ[1/x + 1/y - (x + y)/(x y)]", "True");
+    /* named constants keep their own path: Degree is Pi/180 */
+    assert_pzq("PossibleZeroQ[180 Degree - Pi]", "True");
+    assert_pzq("PossibleZeroQ[GoldenRatio^2 - GoldenRatio - 1]", "True");
+    assert_eval_eq("Refine[b c - a d == 0]", "b c - a d == 0", 0);
+    assert_eval_eq("Refine[(x + 1)^2 == x^2 + 2 x + 1]", "True", 0);
+    Expr* p = parse_expression("First[Timing[Do[PossibleZeroQ[b c - a d + k], {k, 20000}]]] < 1.0");
+    Expr* r = evaluate(p);
+    expr_free(p);
+    char* s = expr_to_string(r);
+    if (strcmp(s, "True") != 0) {
+        fprintf(stderr, "FAIL: 20000 PossibleZeroQ of a visible polynomial took over 1 s\n");
+        exit(1);
+    }
+    free(s);
+    expr_free(r);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -2177,6 +2211,7 @@ int main(void) {
     TEST(test_zero_base_power_is_independent);
     TEST(test_machine_memo_same_value);
     TEST(test_complex_screen_repeated_subtrees);
+    TEST(test_visibly_nonzero_polynomials);
 #ifdef USE_FLINT
     TEST(test_branch_cut_straddle_constants);
     TEST(test_nested_cut_at_real_point);

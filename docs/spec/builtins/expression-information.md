@@ -299,6 +299,14 @@ is a head ignoring the precision. An algebraic expression at an exact point has
 no such head: the shortfall is the numericalizer's own cancellation, so the
 ladder keeps climbing and the top rung decides (v0.6921).
 
+**A visibly non-zero polynomial is answered at once.** An expanded polynomial
+over Q in free symbols whose terms are distinct monomials (`b c - a d`,
+`-1 + m + 2 p`), a free symbol, an exact non-zero rational, and any product or
+integer power of these is not the zero polynomial, so it is `False` without the
+Together/Cancel/FLINT normalisation that would reach the same verdict (under
+1 µs instead of 10-45 µs; `Refine[u == v]` with no assumptions shares it). Named
+constants (`Degree`, `GoldenRatio`) are not free symbols and keep their own path.
+
 **Profiling.** `MATHILDA_PZQ_PROFILE=<file>` appends one tab-separated line per
 outermost zero-test decision (entry, calling builtin, leaf count, µs, verdict,
 deciding stage); `MATHILDA_PZQ_PROFILE_EXPR=1` adds the input in InputForm

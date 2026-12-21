@@ -722,6 +722,118 @@ static bool provably_nonzero(const Expr* e) {
 /*  Stage 1: rational normalization                                   */
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/*  Stage 1a: a visibly non-zero element of Q(x_1, ..., x_n)            */
+/* ------------------------------------------------------------------ */
+
+/* A monomial c x_1^k_1 ... x_m^k_m of an expanded polynomial: an exact
+ * non-zero rational coefficient (optional) times distinct free symbols to
+ * positive integer powers.  Its symbols and exponents go to sym[] / pow[]
+ * sorted by symbol (interned pointers), so two monomials are equal exactly
+ * when the arrays are.  At most ZT_MONO_MAX symbols. */
+#define ZT_MONO_MAX 16
+typedef struct { const char* sym[ZT_MONO_MAX]; int64_t pow[ZT_MONO_MAX]; int n; } ZtMono;
+
+static bool zt_exact_nonzero_rational(const Expr* e) {
+    int64_t n = 0, d = 1;
+    if (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT) return !integer_is_zero(e);
+    if (is_rational((Expr*)e, &n, &d)) return n != 0;
+    if (is_rational_like(e)) return !integer_is_zero(e->data.function.args[0]);
+    return false;
+}
+
+static bool zt_mono_add(ZtMono* m, const Expr* f) {
+    const Expr* base = f;
+    int64_t k = 1;
+    if (f->type == EXPR_FUNCTION && f->data.function.head->type == EXPR_SYMBOL &&
+        f->data.function.head->data.symbol.name == SYM_Power && f->data.function.arg_count == 2) {
+        const Expr* ex = f->data.function.args[1];
+        if (ex->type != EXPR_INTEGER || ex->data.integer < 2) return false;
+        base = f->data.function.args[0];
+        k = ex->data.integer;
+    }
+    if (base->type != EXPR_SYMBOL || is_known_constant(base->data.symbol.name)) return false;
+    if (m->n == ZT_MONO_MAX) return false;
+    const char* nm = base->data.symbol.name;
+    int i = m->n;
+    while (i > 0 && (uintptr_t)m->sym[i - 1] > (uintptr_t)nm) {
+        m->sym[i] = m->sym[i - 1]; m->pow[i] = m->pow[i - 1]; i--;
+    }
+    if (i > 0 && m->sym[i - 1] == nm) return false;      /* x x: not a canonical monomial */
+    m->sym[i] = nm; m->pow[i] = k; m->n++;
+    return true;
+}
+
+static bool zt_monomial(const Expr* t, ZtMono* m) {
+    m->n = 0;
+    if (t->type == EXPR_FUNCTION && t->data.function.head->type == EXPR_SYMBOL &&
+        t->data.function.head->data.symbol.name == SYM_Times) {
+        size_t n = t->data.function.arg_count;
+        for (size_t i = 0; i < n; i++) {
+            const Expr* f = t->data.function.args[i];
+            if (i == 0 && zt_exact_nonzero_rational(f)) continue;   /* the coefficient */
+            if (!zt_mono_add(m, f)) return false;
+        }
+        return m->n > 0;
+    }
+    return zt_mono_add(m, t);
+}
+
+/* Is e, read as an element of Q(x_1, ..., x_n) over its free symbols, visibly
+ * non-zero?  Yes for an exact non-zero rational, a free symbol, an expanded
+ * polynomial whose terms are distinct monomials (no two can cancel, so it is
+ * not the zero polynomial), and a product or integer power of such (Q[x] is
+ * an integral domain).  Anything else -- a sum of non-monomials, an inexact
+ * or complex coefficient, a radical, a named constant -- is "not visibly", and
+ * the caller goes on to the full normalisation.
+ *
+ * Why: Rubi asks EqQ[u, v] = PossibleZeroQ[u - v] || Refine[u == v] tens of
+ * thousands of times per integral, mostly of things like b c - a d or
+ * -1 + m + 2 p.  decide_rational reached the same FALSE for those through
+ * Expand, Together, Cancel and a FLINT round trip: 10-45 us a question, and
+ * about a third of an Int.  This answers them by one walk of the expression.
+ * The verdict is the one decide_rational gives for the same input (the same
+ * symbol criterion, is_pure_rational_function's), only reached without the
+ * normalisation. */
+static bool zt_visibly_nonzero_rational(const Expr* e, int depth) {
+    if (depth > 8) return false;
+    if (zt_exact_nonzero_rational(e)) return true;
+    if (e->type == EXPR_SYMBOL) return !is_known_constant(e->data.symbol.name);
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    size_t n = e->data.function.arg_count;
+    if (h == SYM_Power && n == 2) {
+        if (!expr_is_integer_like(e->data.function.args[1])) return false;
+        return zt_visibly_nonzero_rational(e->data.function.args[0], depth + 1);
+    }
+    if (h == SYM_Times) {
+        for (size_t i = 0; i < n; i++)
+            if (!zt_visibly_nonzero_rational(e->data.function.args[i], depth + 1)) return false;
+        return n > 0;
+    }
+    if (h == SYM_Plus) {
+        enum { MAXT = 64 };
+        if (n < 2 || n > MAXT) return false;
+        ZtMono mono[MAXT];
+        for (size_t i = 0; i < n; i++) {
+            if (!zt_monomial(e->data.function.args[i], &mono[i])) {
+                /* a constant term: at most one, and non-zero */
+                if (!zt_exact_nonzero_rational(e->data.function.args[i])) return false;
+                mono[i].n = 0;
+            }
+            for (size_t j = 0; j < i; j++) {
+                if (mono[j].n != mono[i].n) continue;
+                bool same = true;
+                for (int k = 0; k < mono[i].n && same; k++)
+                    same = mono[j].sym[k] == mono[i].sym[k] && mono[j].pow[k] == mono[i].pow[k];
+                if (same) return false;     /* two terms of one monomial: not canonical */
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
 static ZeroTestResult decide_rational(const Expr* e) {
     /* Attempt 1: raw Expand.  Cheap for already-polynomial inputs. */
     Expr* expanded = expr_expand((Expr*)e);
@@ -3782,6 +3894,7 @@ static ZeroTestResult zt_decide_core(const Expr* e) {
     }
 
     ZT_STAGE(ZT_ST_RATIONAL);
+    if (zt_visibly_nonzero_rational(e, 0)) return ZERO_TEST_FALSE;
     r = decide_rational(e);
     /* Trust TRUE always; trust FALSE only for the rigorous pure-rational path
      * (decide_rational returns FALSE exclusively when is_pure_rational_function
