@@ -320,6 +320,19 @@ outermost zero-test decision (entry, calling builtin, leaf count, µs, verdict,
 deciding stage); `MATHILDA_PZQ_PROFILE_EXPR=1` adds the input in InputForm
 (≤ 20000 leaves) for calls of at least `MATHILDA_PZQ_PROFILE_EXPR_MIN_US` µs.
 
+**Repeated questions are cheap; the sample points are fixed.** The sampler's
+points are drawn from GMP's Mersenne Twister seeded with the expression's
+structural hash, so a verdict is a function of the input and the user's
+`SeedRandom`/`RandomInteger` stream is left untouched. Seeding that generator
+is a 19937-bit modular exponentiation (~0.27 ms), so each seeded state is kept
+(256 slots, keyed by seed) and a repeated seed copies it (~0.2 µs): the same
+state, so the same points. A sampled verdict is also memoized (256 slots, keyed
+by the expression and its assumption facts, confirmed by structural equality),
+valid only while the evaluator clock is unchanged — any definition, value,
+attribute, `$Assumptions` or `Block` change re-decides — and stored only for a
+complete, silent `True`/`False`. A repeated sampled question costs ~2 µs instead
+of 0.3–2 ms (issue #210). `MATHILDA_PZQ_NO_MEMO=1` turns the memo off.
+
 **A symbol with no assumption is a complex number.** `PossibleZeroQ[e]`
 asks whether `e` vanishes identically as a function of its free symbols
 over the complex numbers, so the sampler draws a symbol that no assumption

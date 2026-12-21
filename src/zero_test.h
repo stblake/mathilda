@@ -65,6 +65,10 @@ ZeroTestResult zero_test_decide_assuming(const Expr* e, const struct AssumeCtx* 
 Expr* builtin_possible_zero_q(Expr* res);
 
 /* Registers PossibleZeroQ in the symbol table. Called from core_init(). */
+/* Hits and misses of the sampled-verdict memo (zero_test.c, issue #210); for
+ * tests and profiling. */
+void zero_test_memo_stats(uint64_t* hits, uint64_t* misses);
+
 void zero_test_init(void);
 
 #endif /* MATHILDA_ZERO_TEST_H */

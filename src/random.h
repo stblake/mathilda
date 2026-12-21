@@ -32,6 +32,10 @@ size_t* random_sample_indices(size_t total, size_t n);
 
 void random_push_seed(uint64_t seed);
 void random_pop_seed(void);
+/* Hits and misses of random_push_seed's seeded-state cache (a repeated seed
+ * copies the remembered state instead of re-running GMP's Mersenne Twister
+ * seeding; see random.c).  For tests and profiling. */
+void random_seeded_cache_stats(uint64_t* hits, uint64_t* misses);
 
 Expr* builtin_randominteger(Expr* res);
 Expr* builtin_randomreal(Expr* res);

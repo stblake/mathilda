@@ -285,19 +285,108 @@ static gmp_randstate_t g_rand_saved[RANDOM_SEED_STACK_DEPTH];
 static uint64_t g_xs_saved[RANDOM_SEED_STACK_DEPTH][4];
 static int g_rand_saved_depth = 0;
 
+/* --------------------------------------------------------------------------
+ * Seeded-state cache for random_push_seed
+ * --------------------------------------------------------------------------
+ *
+ * WHY. Seeding GMP's Mersenne Twister is expensive: gmp_randseed_ui raises
+ * (seed + 2) to the fixed power 0x40118124 modulo the 19937-bit number
+ * 2^19937 - 20023, which is ~22 full-width (312-limb) squarings -- ~270 us on
+ * the development machine, against ~0.2 us to COPY a seeded state with
+ * gmp_randinit_set.  PossibleZeroQ's sampler seeds once per decision from the
+ * expression's hash, so the seeding was ~86% of a non-zero sampled decision
+ * (issue #210).  The exponentiation is the whole cost and has no shortcut that
+ * keeps the state bit-identical (every word of the 624-word state feeds the
+ * first output after GMP's three warm-up passes, so no prefix of it suffices),
+ * and the sample points must not move (see random_internal_int_range).
+ *
+ * So the states are remembered instead: a state seeded from `seed` is a pure
+ * function of `seed`, and a copy of it (gmp_randinit_set copies the whole mt[]
+ * array and the mti index) yields exactly the stream a fresh seeding would.  A
+ * repeated seed -- the same zero-test question asked again -- costs a copy.
+ * The cache is keyed by the seed alone, holds the state as it was IMMEDIATELY
+ * after seeding (never one that has been drawn from), and is invisible to the
+ * user's stream (SeedRandom never reads or writes it).
+ *
+ * Direct-mapped, RANDOM_SEEDED_CACHE_SIZE slots of ~2.5 KB each (~640 KB when
+ * full); a colliding seed evicts.  Bounded, so nothing grows with the session.
+ * -------------------------------------------------------------------------- */
+#define RANDOM_SEEDED_CACHE_SIZE 256          /* power of two */
+typedef struct {
+    uint64_t        seed;
+    int             valid;                    /* st holds the state seeded from `seed` */
+    gmp_randstate_t st;
+} SeededState;
+static SeededState g_seeded_cache[RANDOM_SEEDED_CACHE_SIZE];
+static uint64_t    g_seeded_hits = 0, g_seeded_misses = 0;
+
+static SeededState* seeded_slot(uint64_t seed) {
+    /* Fibonacci hashing: the seed is already a hash, but this spreads any
+     * structure in its low bits over the slot index. */
+    return &g_seeded_cache[(seed * 0x9E3779B97F4A7C15ULL) >> 56 &
+                           (RANDOM_SEEDED_CACHE_SIZE - 1)];
+}
+
+/* Make `out` (uninitialised on entry, initialised on return) the GMP state
+ * seeded from `seed` -- from the cache if it is there, else by seeding and
+ * then remembering a copy.
+ *
+ * TimeConstrained: every GMP allocation is a safe point at which a timeout may
+ * jump out.  This touches no live generator state, and a slot is filled by
+ * building the copy FIRST and then moving it in with plain struct copies (no
+ * allocation), so a jump at any point leaks at most a state under
+ * construction and never leaves a slot half-built or the live state
+ * corrupted (cf. random_pop_seed). */
+static void seeded_state_make(gmp_randstate_t out, uint64_t seed) {
+    SeededState* s = seeded_slot(seed);
+    if (s->valid && s->seed == seed) {
+        gmp_randinit_set(out, s->st);
+        g_seeded_hits++;
+        return;
+    }
+    g_seeded_misses++;
+    gmp_randinit_mt(out);
+    gmp_randseed_ui(out, (unsigned long)seed);   /* exactly seed_all's call */
+    gmp_randstate_t keep;
+    gmp_randinit_set(keep, out);
+    gmp_randstate_t displaced;
+    int had = s->valid;
+    if (had) memcpy(displaced, s->st, sizeof(gmp_randstate_t));
+    memcpy(s->st, keep, sizeof(gmp_randstate_t));
+    s->seed = seed;
+    s->valid = 1;
+    if (had) gmp_randclear(displaced);          /* a free is never a safe point */
+}
+
+void random_seeded_cache_stats(uint64_t* hits, uint64_t* misses) {
+    if (hits) *hits = g_seeded_hits;
+    if (misses) *misses = g_seeded_misses;
+}
+
 void random_push_seed(uint64_t seed) {
     ensure_rand_init();
+    /* Build the seeded state completely before touching the live one (see
+     * seeded_state_make), then install it with allocation-free moves. */
+    gmp_randstate_t fresh;
+    seeded_state_make(fresh, seed);
     if (g_rand_saved_depth >= RANDOM_SEED_STACK_DEPTH) {
         /* Stack full (unexpected): reseed without saving so behaviour stays
          * deterministic; the matching pop is a no-op (see guard below). */
-        seed_all(seed);
+        gmp_randstate_t displaced;
+        memcpy(displaced, g_rand_state, sizeof(gmp_randstate_t));
+        memcpy(g_rand_state, fresh, sizeof(gmp_randstate_t));
+        xs_seed(seed);
         g_rand_saved_depth++;
+        gmp_randclear(displaced);
         return;
     }
-    gmp_randinit_set(g_rand_saved[g_rand_saved_depth], g_rand_state);
+    /* The user's state MOVES into the save slot (the pop moves it back), and
+     * the seeded state moves into its place: no copy of either. */
+    memcpy(g_rand_saved[g_rand_saved_depth], g_rand_state, sizeof(gmp_randstate_t));
     for (int i = 0; i < 4; i++) g_xs_saved[g_rand_saved_depth][i] = g_xs[i];
+    memcpy(g_rand_state, fresh, sizeof(gmp_randstate_t));
+    xs_seed(seed);
     g_rand_saved_depth++;
-    seed_all(seed);
 }
 
 /* The restore MOVES the saved state into place (a struct copy: the struct owns

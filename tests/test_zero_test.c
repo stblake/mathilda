@@ -24,6 +24,9 @@
 #include "symtab.h"
 #include "test_utils.h"
 #include "numeric.h"
+#include "random.h"
+#include "zero_test.h"
+#include <gmp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -2007,6 +2010,142 @@ static void test_visibly_nonzero_polynomials(void) {
     expr_free(r);
 }
 
+/* ---- Issue #210: repeated sampled decisions --------------------------------
+ * The sampler seeds GMP's Mersenne Twister from expr_hash(e) once per decision;
+ * the seeding (a 19937-bit modular exponentiation) was ~86% of a non-zero
+ * decision.  Seeded states are now remembered per seed and copied, and sampled
+ * verdicts are memoized under the evaluator clock.  These tests pin: the
+ * verdicts; that the points did not move (a cached state draws the same stream
+ * as a freshly seeded GMP state); that the user's stream is untouched; and that
+ * the memo is invalidated by assumptions and by definitions. */
+
+#define E1_210 "(a + Sqrt[2]*b)^2 - a^2 - 2*Sqrt[2]*a*b - 2*b^2"
+#define E2_210 "(a + Sqrt[2]*b)^2 - a^2 - 2*Sqrt[2]*a*b - b^2"
+
+static void test_issue210_verdicts_and_memo_hits(void) {
+    uint64_t h0, m0, h1, m1;
+    assert_pzq("PossibleZeroQ[" E1_210 "]", "True");
+    assert_pzq("PossibleZeroQ[" E2_210 "]", "False");
+    zero_test_memo_stats(&h0, &m0);
+    for (int i = 0; i < 5; ++i) {
+        assert_pzq("PossibleZeroQ[" E1_210 "]", "True");
+        assert_pzq("PossibleZeroQ[" E2_210 "]", "False");
+    }
+    zero_test_memo_stats(&h1, &m1);
+    ASSERT_MSG(h1 - h0 >= 10, "expected memo hits for repeated questions, got %llu",
+               (unsigned long long)(h1 - h0));
+    /* a fresh expression each call still decides correctly */
+    assert_pzq("Table[PossibleZeroQ[(a + k Sqrt[2] b)^2 - a^2 - 2 k Sqrt[2] a b - 2 k^2 b^2], {k, 5}]",
+               "{True, True, True, True, True}");
+    assert_pzq("Table[PossibleZeroQ[" E2_210 " + k], {k, 3}]", "{False, False, False}");
+    /* the repeated loop is cheap: 2000 calls of each well under the ~0.3 s /
+     * ~1.5 s (or more) a call cost before (generous bound against jitter) */
+    assert_pzq_timed("Do[PossibleZeroQ[" E1_210 "], {2000}]; Do[PossibleZeroQ[" E2_210 "], {2000}]; True",
+                     "True", 2.0);
+}
+
+/* The sample points are bit-identical: the internal stream after a push of
+ * seed s -- from a cache miss AND from a cache hit -- equals the stream of a
+ * GMP Mersenne Twister freshly seeded with s, drawn the way
+ * random_internal_int_range draws. */
+static void test_issue210_points_bit_identical(void) {
+    const uint64_t seeds[3] = { 0x5A3D9E1Bull, 0x123456789ABCDEF0ull, 42ull };
+    for (int si = 0; si < 3; ++si) {
+        uint64_t seed = seeds[si];
+        int64_t ref[64];
+        gmp_randstate_t g;
+        gmp_randinit_mt(g);
+        gmp_randseed_ui(g, (unsigned long)seed);
+        mpz_t span, d;
+        mpz_init_set_ui(span, 2000001);       /* [lo, hi] = [-10^6, 10^6] */
+        mpz_init(d);
+        for (int i = 0; i < 64; ++i) {
+            mpz_urandomm(d, g, span);
+            ref[i] = (int64_t)mpz_get_si(d) - 1000000;
+        }
+        mpz_clear(span); mpz_clear(d);
+        gmp_randclear(g);
+        for (int pass = 0; pass < 3; ++pass) {   /* miss, then hits */
+            random_push_seed(seed);
+            for (int i = 0; i < 64; ++i) {
+                int64_t v = random_internal_int_range(-1000000, 1000000);
+                ASSERT_MSG(v == ref[i], "seed %d pass %d draw %d: %lld != %lld",
+                           si, pass, i, (long long)v, (long long)ref[i]);
+            }
+            random_pop_seed();
+        }
+    }
+    uint64_t hits = 0, misses = 0;
+    random_seeded_cache_stats(&hits, &misses);
+    ASSERT(hits >= 6);
+}
+
+/* The user's RandomInteger / RandomReal streams after SeedRandom are the same
+ * with and without zero tests in between, on a cache miss and on a hit. */
+static void test_issue210_user_stream_untouched(void) {
+    const char* plain = "SeedRandom[2101]; {RandomInteger[10^9, 4], RandomReal[1, 2]}";
+    Expr* p = parse_expression(plain);
+    Expr* r = evaluate(p);
+    expr_free(p);
+    char* want = expr_to_string(r);
+    expr_free(r);
+    assert_pzq("SeedRandom[2101]; {PossibleZeroQ[" E2_210 " + 7/11], PossibleZeroQ[" E1_210 " + 0],"
+               " RandomInteger[10^9, 4], RandomReal[1, 2]} // Rest // Rest",
+               want);
+    /* again: now every decision is a memo or state-cache hit */
+    assert_pzq("SeedRandom[2101]; {PossibleZeroQ[" E2_210 " + 7/11], PossibleZeroQ[" E1_210 " + 0],"
+               " RandomInteger[10^9, 4], RandomReal[1, 2]} // Rest // Rest",
+               want);
+    free(want);
+}
+
+/* The memo never answers across a change of what the verdict reads. */
+static void test_issue210_memo_invalidation(void) {
+    /* assumptions: $Assumptions, the positional argument, Assuming, Block */
+    assert_pzq("PossibleZeroQ[Sqrt[2] Sqrt[x^2] - Sqrt[2] x]", "False");
+    assert_pzq("PossibleZeroQ[Sqrt[2] Sqrt[x^2] - Sqrt[2] x]", "False");
+    assert_pzq("$Assumptions = x > 0; PossibleZeroQ[Sqrt[2] Sqrt[x^2] - Sqrt[2] x]", "True");
+    assert_pzq("PossibleZeroQ[Sqrt[2] Sqrt[x^2] - Sqrt[2] x]", "True");
+    assert_pzq("$Assumptions = x < 0; PossibleZeroQ[Sqrt[2] Sqrt[x^2] - Sqrt[2] x]", "False");
+    assert_pzq("$Assumptions = True; PossibleZeroQ[Sqrt[2] Sqrt[x^2] - Sqrt[2] x]", "False");
+    assert_pzq("PossibleZeroQ[Sqrt[2] Sqrt[x^2] - Sqrt[2] x, x > 0]", "True");
+    assert_pzq("PossibleZeroQ[Sqrt[2] Sqrt[x^2] - Sqrt[2] x, x > 0]", "True");
+    assert_pzq("PossibleZeroQ[Sqrt[2] Sqrt[x^2] - Sqrt[2] x, x < 0]", "False");
+    assert_pzq("Assuming[x > 0, PossibleZeroQ[Sqrt[2] Sqrt[x^2] - Sqrt[2] x]]", "True");
+    assert_pzq("Block[{$Assumptions = x > 0}, PossibleZeroQ[Sqrt[2] Sqrt[x^2] - Sqrt[2] x]]", "True");
+    assert_pzq("PossibleZeroQ[Sqrt[2] Sqrt[x^2] - Sqrt[2] x]", "False");
+
+    /* definitions: the same unevaluated question, asked of the C entry point,
+     * must be re-decided after a symbol it evaluates gets a value or rule */
+    Expr* q = parse_expression("(a210 + Sqrt[2] c210)^2 - a210^2 - 2 Sqrt[2] a210 c210 - c210^2");
+    ASSERT(zero_test_decide(q) == ZERO_TEST_FALSE);
+    ASSERT(zero_test_decide(q) == ZERO_TEST_FALSE);
+    Expr* set = parse_expression("c210 = 0");
+    expr_free(evaluate(set));
+    expr_free(set);
+    ASSERT(zero_test_decide(q) == ZERO_TEST_TRUE);
+    set = parse_expression("Clear[c210]");
+    expr_free(evaluate(set));
+    expr_free(set);
+    ASSERT(zero_test_decide(q) == ZERO_TEST_FALSE);
+    expr_free(q);
+
+    q = parse_expression("Sqrt[2] g210[a210] - Sqrt[2] a210 + (a210 + Sqrt[3] b210)^2 - a210^2 - 2 Sqrt[3] a210 b210 - 3 b210^2");
+    set = parse_expression("g210[t_] := t");
+    expr_free(evaluate(set));
+    expr_free(set);
+    ASSERT(zero_test_decide(q) == ZERO_TEST_TRUE);
+    ASSERT(zero_test_decide(q) == ZERO_TEST_TRUE);
+    set = parse_expression("g210[t_] := 2 t");
+    expr_free(evaluate(set));
+    expr_free(set);
+    ASSERT(zero_test_decide(q) == ZERO_TEST_FALSE);
+    set = parse_expression("ClearAll[g210]");
+    expr_free(evaluate(set));
+    expr_free(set);
+    expr_free(q);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -2241,6 +2380,12 @@ int main(void) {
     TEST(test_branch_cut_straddle_constants);
     TEST(test_nested_cut_at_real_point);
 #endif
+
+    /* Issue #210 -- seeded-state cache and sampled-verdict memo */
+    TEST(test_issue210_verdicts_and_memo_hits);
+    TEST(test_issue210_points_bit_identical);
+    TEST(test_issue210_user_stream_untouched);
+    TEST(test_issue210_memo_invalidation);
 
     printf("\nAll PossibleZeroQ tests passed.\n");
     return 0;

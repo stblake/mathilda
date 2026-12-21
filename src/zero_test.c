@@ -3607,10 +3607,170 @@ static ZeroTestResult sz_trial_shelled(const Expr* e, const char** syms,
     return r;   /* all shells overflowed: UNKNOWN, *overflow == true */
 }
 
-/* Shared engine for the plain and assumption-aware samplers.  A per-symbol
- * SampleSpec restricts each draw to the assumed region (ctx); a symbol no fact
- * mentions is drawn over the whole complex plane. */
+/* ------------------------------------------------------------------
+ * Verdict memo for the sampled decisions (issue #210).
+ *
+ * A sampled verdict is a deterministic function of its inputs -- the points are
+ * seeded from expr_hash(e) -- so a repeated question can be answered from a
+ * memo instead of re-drawing and re-evaluating every point (Rubi's EqQ asks the
+ * same zero test many times per integral; the reference implementation answers
+ * a repeat from its system cache).
+ *
+ * WHAT A VERDICT READS, and how each input is covered:
+ *   - e itself: the key is expr_hash(e), confirmed by expr_eq.
+ *   - the assumption facts (ctx): hashed into the key, confirmed fact by fact
+ *     (count, order and the inconsistent flag included).
+ *   - the symbol table: which symbols are free (collect_free skips a symbol
+ *     with an OwnValue) and how every point evaluates (DownValues, UpValues,
+ *     attributes, $Assumptions, $MaxExtraPrecision and every other setting the
+ *     numeric code reads through a symbol).  Every such change bumps the
+ *     evaluator's clock (eval_clock_get: Set/SetDelayed, Clear, attributes,
+ *     Block's swap and restore), so an entry is valid only under the clock it
+ *     was stored at.  This is the conservative choice: a loop that rebinds an
+ *     iterator, or a Module local, also invalidates it -- a missed hit costs a
+ *     re-decision, a stale hit would be a wrong answer.
+ *   - the sampler's own schedule globals (g_zt_sign_pattern, ..., redraw_ok):
+ *     the memo is used only when they hold their idle values, i.e. not for a
+ *     decision nested inside another one's point evaluation.
+ *   - C flags that change how a point evaluates without a clock bump
+ *     (Integrate's no-special / no-hypergeometric modes, DSolve's inert
+ *     linear-factor mode, the numeric boundary probe's underflow deferral): the
+ *     memo is bypassed while any is set.
+ *   - a TimeConstrained / MemoryConstrained / Abort that cut the decision
+ *     short, or a message that escaped it: such a verdict is not stored (only
+ *     a clean, complete TRUE or FALSE is).
+ * MATHILDA_PZQ_NO_MEMO=1 turns the memo off, for diffing verdicts.
+ * ------------------------------------------------------------------ */
+/* Declared in calculus/integrate.h and calculus/dsolve_common.h, which this
+ * file does not otherwise need. */
+extern int g_integrate_no_special;
+extern int g_integrate_no_hypergeometric;
+extern int g_linfac_inert_active;
+
+#define ZT_MEMO_SIZE 256                      /* power of two */
+typedef struct {
+    uint64_t       key;                       /* expr_hash(e) mixed with the facts' hashes */
+    uint64_t       clock;                     /* eval_clock_get() the verdict holds under */
+    Expr*          e;                         /* owned (refcount) copy; NULL = empty slot */
+    Expr**         facts;                     /* owned copies of ctx->facts */
+    size_t         nfacts;
+    bool           inconsistent;
+    ZeroTestResult verdict;
+} ZtMemoEntry;
+static ZtMemoEntry g_zt_memo[ZT_MEMO_SIZE];
+static uint64_t g_zt_memo_hits = 0, g_zt_memo_misses = 0;
+static int g_zt_memo_state = -1;              /* -1 unread, 0 off, 1 on */
+
+static bool zt_memo_enabled(void) {
+    if (g_zt_memo_state < 0) {
+        const char* s = getenv("MATHILDA_PZQ_NO_MEMO");
+        g_zt_memo_state = (s && *s && *s != '0') ? 0 : 1;
+    }
+    return g_zt_memo_state == 1;
+}
+
+/* True when nothing outside (e, ctx, symbol table) can steer this decision. */
+static bool zt_memo_context_clean(void) {
+    return zt_memo_enabled() &&
+           g_zt_sign_pattern == -1 && g_zt_sign_bits == 30 &&
+           g_zt_cplx_real == -1 && g_zt_cplx_band == -1 &&
+           g_zt_cplx_re_band == -1 && g_zt_cplx_im_band == -1 &&
+           !g_zt_redraw_ok &&
+           g_integrate_no_special == 0 && g_integrate_no_hypergeometric == 0 &&
+           g_linfac_inert_active == 0 && !numeric_unfl_deferred() &&
+           !tc_deadline_passed() && !eval_abort_raised();
+}
+
+static uint64_t zt_memo_key(const Expr* e, const AssumeCtx* ctx) {
+    uint64_t k = expr_hash(e);
+    if (ctx) {
+        k ^= 0x632BE59BD9B4E019ULL * ((uint64_t)ctx->count + 1);
+        for (size_t i = 0; i < ctx->count; ++i)
+            k = (k ^ expr_hash(ctx->facts[i])) * 0x100000001B3ULL;
+        if (ctx->inconsistent) k ^= 0x9E3779B97F4A7C15ULL;
+    }
+    return k;
+}
+
+static ZtMemoEntry* zt_memo_slot(uint64_t key) {
+    return &g_zt_memo[(key * 0x9E3779B97F4A7C15ULL) >> 56 & (ZT_MEMO_SIZE - 1)];
+}
+
+static bool zt_memo_lookup(uint64_t key, const Expr* e, const AssumeCtx* ctx,
+                           ZeroTestResult* out) {
+    ZtMemoEntry* m = zt_memo_slot(key);
+    size_t nf = ctx ? ctx->count : 0;
+    if (!m->e || m->key != key || m->clock != eval_clock_get() || m->nfacts != nf ||
+        m->inconsistent != (ctx ? ctx->inconsistent : false))
+        return false;
+    if (!expr_eq(m->e, e)) return false;
+    for (size_t i = 0; i < nf; ++i)
+        if (!expr_eq(m->facts[i], ctx->facts[i])) return false;
+    *out = m->verdict;
+    return true;
+}
+
+/* Build the entry's owned copies first, then install them with plain stores
+ * and release the displaced ones (frees are never a TimeConstrained safe
+ * point), so a timeout jump cannot leave a slot half-written. */
+static void zt_memo_store(uint64_t key, uint64_t clock, const Expr* e,
+                          const AssumeCtx* ctx, ZeroTestResult verdict) {
+    size_t nf = ctx ? ctx->count : 0;
+    Expr** facts = NULL;
+    if (nf) {
+        facts = malloc(sizeof(Expr*) * nf);
+        if (!facts) return;
+        for (size_t i = 0; i < nf; ++i) facts[i] = expr_copy(ctx->facts[i]);
+    }
+    Expr* ec = expr_copy((Expr*)e);
+    ZtMemoEntry* m = zt_memo_slot(key);
+    Expr* old_e = m->e;
+    Expr** old_facts = m->facts;
+    size_t old_nf = m->nfacts;
+    m->e = ec;
+    m->facts = facts;
+    m->nfacts = nf;
+    m->inconsistent = ctx ? ctx->inconsistent : false;
+    m->key = key;
+    m->clock = clock;
+    m->verdict = verdict;
+    if (old_e) expr_free(old_e);
+    for (size_t i = 0; i < old_nf; ++i) expr_free(old_facts[i]);
+    free(old_facts);
+}
+
+static ZeroTestResult decide_schwartz_zippel_run(const Expr* e, const AssumeCtx* ctx);
+
+/* Shared engine for the plain and assumption-aware samplers, behind the
+ * verdict memo above. */
 static ZeroTestResult decide_schwartz_zippel_core(const Expr* e, const AssumeCtx* ctx) {
+    if (!zt_memo_context_clean()) return decide_schwartz_zippel_run(e, ctx);
+    uint64_t key = zt_memo_key(e, ctx);
+    ZeroTestResult r;
+    if (zt_memo_lookup(key, e, ctx, &r)) { g_zt_memo_hits++; return r; }
+    g_zt_memo_misses++;
+    uint64_t clock0 = eval_clock_get();
+    unsigned long fired0 = mth_msg_fired_count();
+    r = decide_schwartz_zippel_run(e, ctx);
+    /* Store only a complete, clean decision: decisive, under an unchanged
+     * symbol table, not cut short by a constraint or abort, and silent (a
+     * memo hit emits nothing, so a decision that messaged must re-run). */
+    if (r != ZERO_TEST_UNKNOWN && eval_clock_get() == clock0 &&
+        mth_msg_fired_count() == fired0 && zt_memo_context_clean())
+        zt_memo_store(key, clock0, e, ctx, r);
+    return r;
+}
+
+/* Hits and misses of the sampled-verdict memo; for tests and profiling. */
+void zero_test_memo_stats(uint64_t* hits, uint64_t* misses) {
+    if (hits) *hits = g_zt_memo_hits;
+    if (misses) *misses = g_zt_memo_misses;
+}
+
+/* The sampler proper.  A per-symbol SampleSpec restricts each draw to the
+ * assumed region (ctx); a symbol no fact mentions is drawn over the whole
+ * complex plane. */
+static ZeroTestResult decide_schwartz_zippel_run(const Expr* e, const AssumeCtx* ctx) {
     SymPtrSet syms; sps_init(&syms);
     collect_free(e, &syms);
     if (syms.count == 0) {
