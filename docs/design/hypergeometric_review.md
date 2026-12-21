@@ -43,7 +43,8 @@ working precision, never from tracking.
 ## Findings
 
 Severity: **W** wrong answer, **U** unevaluated where a value exists, **P**
-performance, **G** missing feature. All are fixed unless marked otherwise.
+performance, **G** missing feature, **C** a value accepted on an estimate
+rather than a bound. All are fixed unless marked otherwise.
 
 | # | sev | finding | fix |
 |---|---|---|---|
@@ -67,6 +68,66 @@ performance, **G** missing feature. All are fixed unless marked otherwise.
 | 18 | P | the #195 call at 30 digits took two ladder rungs | a terminating series starts the ladder at the log2 of its largest term |
 | 19 | P | (open) 1F1 with real 12 < |x| < 40 re-sums its one-signed series in double-double (~6 us an element); see the gaps below | - |
 | 20 | W | (outside this code, noted) `Apply[f, {.., packedArray}]` and a pure function applied to a packed argument unpack it, so `f @@ Append[params, zs]` maps element by element | not fixed here; the benchmark calls `f[Sequence @@ params, zs]` |
+| 21 | W | the Kummer branch of 1F1 (real and complex, `Re z < 0`) formed `e^z` alone, a subnormal with few significant bits below `Re z ~ -708`: `1F1(6; 17.625; -730.5 + 28.6 i)` lost 21 bits | `e^z` applied as two halves `e^(z/2) e^(z/2)` |
+| 22 | W | Miller's recurrence (0F1 at `z << 0`) is accurate to the oscillation's envelope, not to the value: at a zero of `J`, `0F1(; 3/2; -5684.892...)` = `1.6e-17` for `1.2e-17` | declined (to arb) when the value is more than 8x below the envelope `|(J_nu, J_nu+1)|` |
+| 23 | P | 0F1 and 1F1 at large complex `|z|` had no double kernel and went to arb (20-110 us a point) | certified Kummer/Olver kernel, below |
+| 24 | C | the real `z > 900` Hankel expansion of 0F1 was accepted on an ESTIMATE (its least term below 2^-54) | replaced by the certified kernel |
+| 25 | P | 3F2 for `3/4 < |z| <= 0.95` walked the ODE (14 ms at 30 digits) where the series needs <= 13.5 wp terms (0.5 ms); in the log case at `|z|` just past 5/4 the perturbed connection formula cost 5x the walk | series to 0.95; walk while `|z| <= 1.5 + wp/96` |
+| 26 | P | exact `0F1(; 1/2 or 3/2; rational z)` (and its regularized form) built its closed form through the generic rewrite passes (105 us) | written in its final form (25 us) |
+
+### The certified double kernels (findings 23, 24)
+
+`hy1f1_asym_cw` (`src/special_functions/sf_machine_hyper.c`) evaluates
+`1F1(a; b; w)` for real `a`, `b` and complex `w` of large modulus. It uses the
+connection formula DLMF 13.2.41, `M/Gamma(b) = e^(-s pi i a) U(a,b,w)/Gamma(b-a) +
+e^(s pi i (b-a)) e^w U(b-a,b,e^(s pi i) w)/Gamma(a)`, with `s` chosen so that
+the second argument stays on the principal sheet. Each `U` is summed from its
+Poincare expansion. The value is CERTIFIED:
+
+- **Truncation** is bounded by Olver's theorem (DLMF 13.7.5-13.7.9):
+  `|eps_n| <= 2 alpha C_n |t_n| exp(2 alpha rho C_1/|w|)`, with `C_n = 1` in
+  region R1 (`Re w >= |b - 2a|`) and `chi(n) < sqrt(pi (n/2 + 1))` in R2
+  (`|Im w| >= |b - 2a|`). Region R3 and the disc are declined. The region is
+  decided for every point within the argument's error, at an upper bound of
+  `r`.
+- **Rounding** is bounded by a running error analysis (Higham, *Accuracy and
+  Stability*, sec. 3):
+  - each term carries `prod (1 + eps_k) - 1`, where `eps_k` counts `gamma_5`
+    for the ratio, `sqrt2 gamma_2` for the complex product, and the error of
+    `1/w`;
+  - each addition is charged `u |partial sum|`;
+  - every prefactor factor is charged: `tgamma` and `1/tgamma`, `pow` with the
+    error of `|w|` raised to its exponent, `exp` of the exact high part times
+    `(1 + low part)` (`|e^x - 1 - x| <= x^2`), the phase's absolute error
+    (atan2, `|M_PI - pi|`, products) as a relative error of `cis`, and the
+    products.
+- **Inexact parameter differences** (`b - a`, `a - b + 1`, `1 - a`, and a 0F1's
+  `b - 1/2`, `2b - 1`) are carried as hi + lo. An inexact Gamma argument costs
+  `e^(|psi| |lo|) - 1`, from `log x - 1/x < psi(x) < log x - 1/(2x)` and the
+  reflection formula.
+- **Acceptance.** The value is returned only when the whole bound is at most
+  `256 u |M|` (`u = 2^-53`, so `2.8e-14`); otherwise the dispatcher goes on to
+  the series or to arb.
+- **The one stated assumption** is libm accuracy on exact inputs: 4 ulp for
+  exp, log, pow, sin, cos, atan2, hypot, cosh and sinh, and 16 ulp for
+  tgamma. Measured worst cases on this platform against arb, over 300000
+  points each, are 3.4 ulp (tgamma), 1.45 (sin, cos) and 0.73 (atan2).
+
+`0F1(; b; z) = e^(-w/2) 1F1(b - 1/2; 2b - 1; w)`, `w = 4 sqrt z`, uses the same
+kernel. Its double-double root is bounded from its Newton residual: with
+`Re(r conj s0) >= 0`, `|r - s0| <= |R|/|s0|`, and the step errs by at most
+`|R|^2/(2|s0|^3)`. `0F1(; 1/2; z) = cosh t` and `0F1(; 3/2; z) = sinh(t)/t`
+are certified on their own (64 u): libm's error on cos and sin is relative to
+each component, so a value near a zero of the oscillation is either certified
+from the tl correction or declined.
+
+`tests/test_sf_machine_hyper.c` (`test_hyper_asym_certified`) checks every
+point the kernels accept in a 4000-point sweep (every direction of `z`, `|z|`
+from 16 to `2^15`, dyadic parameters) against arb within the certified bound.
+The worst errors are 41 u (1F1), 11 u (0F1) and 4 u (the elementary forms).
+A 6000-point Mathilda-level sweep at the exact double inputs gives worst errors
+of `2.5e-15` (complex 1F1), `9.6e-16` (complex 0F1) and `1.3e-14` (real 0F1,
+from the Miller path).
 
 Branch conventions (unchanged, checked against arb): 2F1 and p+1Fp on the cut
 `z > 1` are continuous from below (`Im z -> 0-`); U on `z < 0` takes `arg z = +pi`.
@@ -93,65 +154,179 @@ median is below `10^-15`.
 
 ## Performance
 
-Measured 2026-12-21 on the development Mac (x86-64, 16 threads, shared and
-loaded), times in ms. Mathilda after this work; the other columns from the
-same benchmark files. `x` = the system's check value disagrees (wrong answer:
-its time does not count).
+### How the numbers were taken
+
+Measured 2026-12-22 on the development Mac (x86-64, 16 threads). The machine was
+shared with other agents' test runs (load 6-11), so absolute times are 10-30%
+above a quiet machine's, and threaded buffer paths are handicapped most.
+Times are in ms; every Mathilda and reference figure is a median of 5 runs, and
+each run is itself the harness's minimum of 3.
+
+- **Fairness.** The scalar cells of 277 ran Mathilda and the reference
+  INTERLEAVED (before/reference, then after/reference), so both columns saw the
+  same load.
+- **SciPy / mpmath / sympy** figures are medians of 5 runs taken earlier the
+  same night.
+- **The reference's vectorised cells** are a single run. A 10^5-point call
+  costs it 1-540 s, and five repetitions of every vectorised case would take
+  several hours. Every one of them is 100x to 10000x above Mathilda, so no
+  measurement noise can change a comparison.
+- `x`: that system's check value disagrees (a wrong answer; its time does not
+  count).
 
 ### Per input class (`benchmarks/277-hypergeometric`, ~20-point sets; vec = one packed 10^5 call)
 
-| case | Mathilda | Wolfram Language | SciPy / mpmath / sympy | Maxima | FriCAS |
-|---|---|---|---|---|---|
-| 0F1 machine real / complex | 0.050 / 0.225 | 0.541 / 1.35 | 0.027 / 0.043 | 13.6 / 65.4 | 2.60x / 2.62x |
-| 0F1 30 digits real / complex, 100 digits | 0.71 / 1.00 / 1.19 | 2.06 / 4.50 / 2.99 | 1.73 / 2.64 / 2.51 | 21 / 123 / 74 | n/a |
-| 0F1 exact -> N[.., 30] | 1.12 | 1.09 | 5.46 | 21.2 | n/a |
-| 0F1 vec real / complex | 22.9 / 35.3 | 1124 / 1708 | 28.9 / 65.3 | n/a | 6185 / 6148 |
-| 1F1 machine real / complex | 0.072 / 0.473 | 1.56x / 3.89x | 0.040 / 0.049x | 31 / 213 | n/a |
-| 1F1 30 / 30 complex / 100 digits | 0.81 / 1.21 / 1.52 | 3.67 / 8.63 / 17.0 | 2.17 / 3.62 / 3.58 | 52 / 345 / 131 | n/a |
-| 1F1 exact | 1.80 | 91.5 | 7.56 | 40.4 | n/a |
-| 1F1 vec real / complex | 7.2 / 99 | 18536 / 46213 | 23.8 / 149 | n/a | n/a |
-| U machine real / complex | 0.075 / 0.771 | 13.5 / 28.4 | 0.186 / 14.1 | n/a | n/a |
-| U 30 / 30 complex / 100 digits | 2.06 / 3.14 / 3.58 | 12.2 / 27.1 / 41.7 | 9.65 / 17.4 / 26.2 | n/a | n/a |
-| U exact | 2.76 | 14.3 | n/a | n/a | n/a |
-| 2F1 machine real / complex | 0.029 / 0.064 | 0.385 / 1.02 | 0.035 / 0.047 | 2570x / 10092x | n/a |
-| 2F1 30 / 30 complex / 100 digits | 1.58 / 2.80 / 4.02 | 4.81 / 8.44 / 10.9 | 8.09 / 37.2 / 31.2 | x | n/a |
-| 2F1 exact | 3.47 | 9.79 | 17.6 | 544x | n/a |
-| 2F1 vec real / complex | 5.3 / 36.4 | 1658 / 4960 | 22.2 / 90.2 | n/a | n/a |
-| 3F2 machine real / complex | 5.36 / 9.56 | 22.9 / 228 | 12.8 / 29.7 (mpmath) | 130x / 891x | n/a |
-| 3F2 30 / 30 complex / 100 digits | 26.4 / 38.6 / 88.2 | 33.6 / 197 / 104 | 23.9 / 129 / 98.4 | x | n/a |
-| 3F2 exact | 42.5 | 296 | 32.5 | 181x | n/a |
-| 3F2 vec real / complex | 11.0 / 40.5 | 25172 / 281136 | 10323 / 20359 (mpmath loop) | n/a | n/a |
-| issue #195 machine / 30 digits / exact | 0.55 / 0.55 / 0.69 | 5.1x / 6.9x / 13.3 | 0.009x (NaN) / 0.93 / 1.39 | 2200x / 583 / 4.7 | n/a |
+| case | before | after | reference | SciPy / mpmath / sympy | after / ref | after / SciPy |
+|---|---|---|---|---|---|---|
+| 0F1 machine real | 0.043 | 0.035 | 0.679 | 0.024 | 0.052 | 1.46 |
+| 0F1 machine complex | 0.182 | 0.045 | 1.69 | 0.039 | 0.027 | 1.15 |
+| 0F1 30 digits real | 0.524 | 0.532 | 2.56 | 1.58 | 0.208 | 0.34 |
+| 0F1 30 digits complex | 0.764 | 0.775 | 5.67 | 2.41 | 0.137 | 0.32 |
+| 0F1 100 digits real | 0.903 | 0.922 | 3.77 | 2.28 | 0.245 | 0.40 |
+| 0F1 exact -> N[.., 30] | 0.844 | 0.684 | 1.35 | 4.95 | 0.508 | 0.14 |
+| 0F1 vec real (10^5) | 29.6 | 3.38 | 6806 | 25.3 | 0.000 | 0.13 |
+| 0F1 vec complex (10^5) | 46.8 | 3.58 | 9709 | 59.7 | 0.000 | 0.06 |
+| 0F1R machine real | 0.043 | 0.034 | 0.638 | 0.029 | 0.053 | 1.17 |
+| 0F1R machine complex | 0.184 | 0.046 | 1.8 | 0.045 | 0.026 | 1.02 |
+| 0F1R 30 digits real | 0.553 | 0.567 | 2.69 | 1.73 | 0.211 | 0.33 |
+| 0F1R 30 digits complex | 0.793 | 0.812 | 6.29 | 2.63 | 0.129 | 0.31 |
+| 0F1R 100 digits real | 0.967 | 0.993 | 3.97 | 2.53 | 0.250 | 0.39 |
+| 0F1R exact -> N[.., 30] | 1.03 | 0.826 | 1.27 | 9 | 0.651 | 0.09 |
+| 0F1R vec real (10^5) | 29.1 | 3.48 | 1300 | 25.4 | 0.003 | 0.14 |
+| 0F1R vec complex (10^5) | 44.9 | 3.52 | 1911 | 58.7 | 0.002 | 0.06 |
+| 1F1 machine real | 0.072 | 0.075 | 2.04x | 0.036 | 0.037 | 2.08 |
+| 1F1 machine complex | 0.474 | 0.158 | 5.21x | 0.043x | 0.030 | n/a |
+| 1F1 30 digits real | 0.933 | 0.953 | 4.92 | 1.97 | 0.194 | 0.48 |
+| 1F1 30 digits complex | 1.4 | 1.42 | 12.8 | 3.29 | 0.111 | 0.43 |
+| 1F1 100 digits real | 1.86 | 1.91 | 19.9 | 3.25 | 0.096 | 0.59 |
+| 1F1 exact -> N[.., 30] | 1.89 | 1.93 | 105 | 6.78 | 0.018 | 0.28 |
+| 1F1 vec real (10^5) | 8.72 | 8.45 | 104000 | 21.6 | 0.000 | 0.39 |
+| 1F1 vec complex (10^5) | 133 | 123 | 93980 | 135 | 0.001 | 0.91 |
+| 1F1R machine real | 0.073 | 0.076 | 2.57x | 0.041 | 0.030 | 1.85 |
+| 1F1R machine complex | 0.475 | 0.158 | 5.31x | 0.051x | 0.030 | n/a |
+| 1F1R 30 digits real | 0.945 | 0.972 | 5.39 | 2.11 | 0.180 | 0.46 |
+| 1F1R 30 digits complex | 1.41 | 1.44 | 12.9 | 3.47 | 0.112 | 0.42 |
+| 1F1R 100 digits real | 1.9 | 1.96 | 21.0 | 3.48 | 0.094 | 0.56 |
+| 1F1R exact -> N[.., 30] | 2.14 | 2.21 | 1833 | 11.3 | 0.001 | 0.20 |
+| 1F1R vec real (10^5) | 8.8 | 8.15 | 34300 | 21.6 | 0.000 | 0.38 |
+| 1F1R vec complex (10^5) | 131 | 116 | 85520 | 134 | 0.001 | 0.86 |
+| U machine real | 0.085 | 0.089 | 15.5 | 0.166 | 0.006 | 0.54 |
+| U machine complex | 0.879 | 0.834 | 28.4 | 13.1 | 0.029 | 0.06 |
+| U 30 digits real | 2.52 | 2.59 | 14.1 | 8.74 | 0.183 | 0.30 |
+| U 30 digits complex | 3.85 | 4.04 | 31.2 | 16.0 | 0.129 | 0.25 |
+| U 100 digits real | 4.35 | 4.45 | 47.6 | 24.2 | 0.093 | 0.18 |
+| U exact -> N[.., 30] | 3.38 | 3.46 | 16.8 | n/a | 0.206 | n/a |
+| U vec real (10^5) | 1.27 | 1.12 | 776 | 12.9 | 0.001 | 0.09 |
+| U vec complex (10^5) | 2.66 | 2.34 | 806 | 5300 | 0.003 | 0.00 |
+| 2F1 machine real | 0.035 | 0.036 | 0.623 | 0.031 | 0.058 | 1.16 |
+| 2F1 machine complex | 0.077 | 0.078 | 1.71 | 0.043 | 0.046 | 1.81 |
+| 2F1 30 digits real | 1.93 | 1.98 | 7.12 | 7.11 | 0.278 | 0.28 |
+| 2F1 30 digits complex | 3.43 | 3.5 | 12.0 | 32.8 | 0.291 | 0.11 |
+| 2F1 100 digits real | 4.9 | 5 | 14.0 | 26.3 | 0.358 | 0.19 |
+| 2F1 exact -> N[.., 30] | 4.24 | 4.36 | 11.5 | 14.6 | 0.380 | 0.30 |
+| 2F1 vec real (10^5) | 7.76 | 7.78 | 1644 | 19.0 | 0.005 | 0.41 |
+| 2F1 vec complex (10^5) | 53.8 | 50.5 | 4834 | 76.3 | 0.010 | 0.66 |
+| 2F1R machine real | 0.036 | 0.036 | 0.694 | 0.037 | 0.052 | 0.97 |
+| 2F1R machine complex | 0.078 | 0.079 | 1.5 | 0.048 | 0.053 | 1.65 |
+| 2F1R 30 digits real | 1.92 | 1.96 | 6.45 | 7.15 | 0.303 | 0.27 |
+| 2F1R 30 digits complex | 3.41 | 3.49 | 13.6 | 32.6 | 0.257 | 0.11 |
+| 2F1R 100 digits real | 4.83 | 4.97 | 14.0 | 26.4 | 0.354 | 0.19 |
+| 2F1R exact -> N[.., 30] | 4.36 | 4.47 | 16.6 | 22.2 | 0.269 | 0.20 |
+| 2F1R vec real (10^5) | 8.63 | 7.68 | 3181 | 19.0 | 0.002 | 0.40 |
+| 2F1R vec complex (10^5) | 51.4 | 49.8 | 9303 | 75.3 | 0.005 | 0.66 |
+| 3F2 machine real | 6.58 | 4.01 | 36.9 | 10.9 | 0.109 | 0.37 |
+| 3F2 machine complex | 11.7 | 10.8 | 284 | 24.8 | 0.038 | 0.43 |
+| 3F2 30 digits real | 33.1 | 10.0 | 42.0 | 21.2 | 0.238 | 0.47 |
+| 3F2 30 digits complex | 48.9 | 25.2 | 252 | 112 | 0.100 | 0.22 |
+| 3F2 100 digits real | 111 | 26.8 | 130 | 86.4 | 0.206 | 0.31 |
+| 3F2 exact -> N[.., 30] | 52.3 | 14.5 | 387 | 28.4 | 0.038 | 0.51 |
+| 3F2 vec real (10^5) | 16.1 | 13.2 | 25180 | 8925 | 0.001 | 0.00 |
+| 3F2 vec complex (10^5) | 54.6 | 50.4 | 536000 | 19220 | 0.000 | 0.00 |
+| issue #195 machine | 0.672 | 0.687 | 4.73x | 0.0081x (NaN) | 0.145 | n/a |
+| issue #195 30 digits | 0.674 | 0.687 | 4.02x | 0.866 | 0.171 | 0.79 |
+| issue #195 exact | 0.851 | 0.874 | 10.9 | 1.32 | 0.080 | 0.66 |
 
-The regularized heads track their parents (2F1R 0.029 / 0.064 machine,
-1F1R vec real 7.4, 0F1R vec real 22.9; the reference's 2F1R vec 2317 / 9414).
+**Against the reference implementation every cell is faster.** The closest are
+0F1R exact (0.65), 0F1 exact (0.51), and 2F1 at 30 and 100 digits (0.29-0.36).
+Before this round the closest were 3F2 at 100 digits (0.85), 3F2 at 30 digits
+(0.80) and 0F1R exact (0.76). Maxima and FriCAS are unchanged from the previous
+measurement: they are far slower or wrong everywhere.
 
 ### Vectorised (`benchmarks/278-hypergeometric-vectorised`, vs NumPy + scipy.special)
 
-Mathilda is at or below SciPy's time in 34 of the 35 comparable cells
-(packed and NDArray agree to within noise); ratios Mathilda / SciPy:
-
-| case | 10^4 | 10^5 | 10^6 |
-|---|---|---|---|
-| 0F1 z / z complex / varying b | 0.83 / 0.61 / 0.92 | 0.90 / 0.59 / 0.76 | 0.88 / 0.57 / 0.74 |
-| 1F1 z / z complex / varying a | 0.39 / 0.73 / 0.58 | 0.25 / 0.74 / 0.64 | 0.23 / 0.73 / 0.62 |
-| U z / varying a | 0.46 / 0.69 | 0.42 / 0.63 | 0.40 (SciPy NaN) / 0.60 |
-| U z complex (SciPy has none: mpmath loop) | 25 ms vs 13.7 s | 247 ms | 2.46 s |
-| 2F1 z / z complex / varying a | 0.26 / 0.68 / 1.03 | 0.20 / 0.40 / 0.86 | 0.20 / 0.70 / 0.84 |
+| case | n | packed before / after | NDArray before / after | SciPy | after / SciPy (packed, nd) | reference (packed, 1 run) |
+|---|---|---|---|---|---|---|
+| 0F1.z | 1e4 | 2.95 / 0.508 | 2.99 / 0.49 | 2.593 | 0.20, 0.19 | 205 |
+| 0F1.z | 1e5 | 27.9 / 3.23 | 28.5 / 3.08 | 25.29 | 0.13, 0.12 | 4743 |
+| 0F1.z | 1e6 | 319 / 29.1 | 318 / 28.8 | 258.2 | 0.11, 0.11 | - |
+| 0F1.zc | 1e4 | 4.49 / 0.536 | 4.52 / 0.503 | 5.821 | 0.09, 0.09 | 324 |
+| 0F1.zc | 1e5 | 43.2 / 3.27 | 43.5 / 3.22 | 59.2 | 0.06, 0.05 | 6720 |
+| 0F1.zc | 1e6 | 498 / 31.6 | 501 / 30.3 | 614.8 | 0.05, 0.05 | - |
+| 0F1.p | 1e4 | 1.93 / 1.73 | 1.86 / 1.74 | 1.767 | 0.98, 0.99 | 89 |
+| 0F1.p | 1e5 | 17 / 15.6 | 17.1 / 15.8 | 17.82 | 0.87, 0.89 | 1075 |
+| 0F1.p | 1e6 | 188 / 174 | 183 / 179 | 183.4 | 0.95, 0.97 | - |
+| 1F1.z | 1e4 | 1.26 / 1.11 | 1.23 / 1.11 | 2.16 | 0.51, 0.51 | 3641 |
+| 1F1.z | 1e5 | 7.73 / 6.84 | 9.01 / 8.02 | 21.64 | 0.32, 0.37 | 37580 |
+| 1F1.z | 1e6 | 74.5 / 72.2 | 73.5 / 69.2 | 221 | 0.33, 0.31 | - |
+| 1F1.zc | 1e4 | 13.1 / 13.3 | 13 / 13.3 | 13.48 | 0.99, 0.99 | 9015 |
+| 1F1.zc | 1e5 | 126 / 134 | 128 / 137 | 135.7 | 0.99, 1.01 | 122600 |
+| 1F1.zc | 1e6 | 1.31e+03 / 1.4e+03 | 1.31e+03 / 1.4e+03 | 1428 | 0.98, 0.98 | - |
+| 1F1.p | 1e4 | 2.74 / 2.64 | 2.8 / 2.65 | 3.12 | 0.85, 0.85 | 98 |
+| 1F1.p | 1e5 | 26.7 / 26.2 | 26.9 / 25.5 | 31.68 | 0.83, 0.81 | 1402 |
+| 1F1.p | 1e6 | 274 / 267 | 275 / 272 | 330 | 0.81, 0.82 | - |
+| U.z | 1e4 | 3.77 / 3.44 | 3.63 / 3.47 | 6.855 | 0.50, 0.51 | 34960 |
+| U.z | 1e5 | 35.5 / 35.1 | 36.1 / 35.6 | 69.23 | 0.51, 0.51 | - |
+| U.z | 1e6 | 369 / 357 | 371 / 358 | 700.1 | 0.51, 0.51 | - |
+| U.zc | 1e4 | 31.6 / 29.9 | 31.8 / 29.6 | 1.381e+04 | 0.00, 0.00 | 71610 |
+| U.zc | 1e5 | 339 / 324 | 347 / 334 | nan | n/a | - |
+| U.zc | 1e6 | 3.53e+03 / 3.39e+03 | 3.56e+03 / 3.5e+03 | nan | n/a | - |
+| U.p | 1e4 | 4.96 / 4.71 | 3.69 / 4.7 | 4.92 | 0.96, 0.96 | 22630 |
+| U.p | 1e5 | 39.5 / 39.6 | 38.8 / 39 | 49.16 | 0.81, 0.79 | - |
+| U.p | 1e6 | 469 / 456 | 452 / 433 | 514.8 | 0.88, 0.84 | - |
+| 2F1.z | 1e4 | 0.835 / 0.915 | 0.808 / 0.892 | 2.387 | 0.38, 0.37 | 827 |
+| 2F1.z | 1e5 | 8.27 / 6.83 | 9.07 / 7.32 | 24.05 | 0.28, 0.30 | - |
+| 2F1.z | 1e6 | 75.2 / 69 | 74 / 68 | 244.4 | 0.28, 0.28 | - |
+| 2F1.zc | 1e4 | 7.54 / 7.53 | 7.41 / 7.88 | 7.764 | 0.97, 1.01 | 2492 |
+| 2F1.zc | 1e5 | 80.9 / 79 | 79 / 74.6 | 79 | 1.00, 0.94 | - |
+| 2F1.zc | 1e6 | 815 / 775 | 812 / 759 | 813.6 | 0.95, 0.93 | - |
+| 2F1.p | 1e4 | 1.62 / 1.6 | 1.62 / 1.56 | 1.427 | 1.12, 1.09 | 406 |
+| 2F1.p | 1e5 | 16.4 / 15.9 | 16.4 / 15.8 | 14.47 | 1.10, 1.09 | - |
+| 2F1.p | 1e6 | 172 / 157 | 168 / 156 | 148.1 | 1.06, 1.05 | - |
 
 ### Remaining gaps, and why
 
-- **Small scalar point sets against SciPy** (0F1 complex 5.2x, 0F1 real 1.9x,
-  1F1 real 1.8x, 2F1 complex 1.4x, the regularized twins 1.1-3.2x). On an
-  ordinary point Mathilda's per-call cost is below SciPy's (0.7 us against
-  1.5 us); each set holds two or three hard-regime points where the double
-  kernels cannot certify their value and the certified arb path answers in
-  20-100 us: 0F1 and 1F1 at complex |z| ~ 500-1000 (no complex asymptotic
-  double kernel yet), 1F1(50.5; 25.5; -75.25) (large parameters with Re z < 0).
-  SciPy answers these from plain double formulas (and gets complex 1F1 wrong).
-  Remedy: complex Hankel / Kummer asymptotic expansions in double with a
-  truncation-error certificate.
-- **3F2 at 30 digits (1.1x mpmath) and exact (1.3x sympy)**: points near z = 1
-  go through the p+1Fp ODE continuation in arb at every rung.
-- **2F1 with a varying negative a at 10^4 points (1.03x)**: noise-level; at
-  10^5 / 10^6 Mathilda is ahead.
+**Against the reference implementation: none.** The closest cell is exact 0F1R
+at 0.65 of its time. That cell is dominated by the evaluator building the
+closed forms (`Sqrt[2/2001] Sin[Sqrt[4002]]/Sqrt[Pi]`) and the 30-digit arb
+values of the unevaluated points, about 20 us each.
+
+**Against SciPy, the small scalar point sets** (0F1 real 1.5x, 0F1 complex
+1.15x, 1F1 real 2.1x, 2F1 complex 1.8x, 2F1 real 1.2x, the regularized twins
+about the same). For 20 points through `f @@@ pts` the interpreter alone costs
+~0.012 ms, half of SciPy's whole set (0.024-0.043 ms). The sets now hold a few
+points that still take 3-40 us each:
+- 1F1(50.5; 25.5; -75.25), real and complex: a degree-25 terminating Kummer
+  series cancelling past 2^45, so arb answers.
+- 1F1(10; 20; -50 + i), whose terminating U-expansions cancel past the
+  certified budget.
+- 0F1(; 21/2 or 9; -30 .. -40), the double-double re-sum.
+- 0F1(; 40; -400): Miller's recurrence, since Olver's bound fails there
+  (rho ~ 1500 > |w| = 80).
+
+SciPy answers these from plain double formulas: it is wrong on the complex 1F1
+set and returns NaN for issue #195. Each of them needs another certified
+double regime, not a faster version of an existing one.
+
+**Vectorised against SciPy.**
+- 1F1 and 2F1 on the complex grid are at parity (0.94-1.02).
+- 2F1 with a varying `a` at z = 0.6 is 1.06-1.12, unchanged by this work. Every
+  element then needs its own series (no parameter-hoisted plan), and the
+  threaded buffer is what this shared machine handicaps.
+- Everything else is at 0.05-0.97 of SciPy. The certified kernels make the 0F1
+  grids 8-15x faster than before (0F1 z at 10^6: 319 -> 29 ms; complex 498 ->
+  32 ms).
+
+**The real 1F1 asymptotic** (`hy1f1_asym`, DLMF 13.7.2 with the Stokes-line
+average) still accepts on an estimate: its least term below 2^-54. On the real
+axis one of its two `U`'s lies in Olver's region R3, which the certified kernel
+declines, so there is no certified replacement there yet.

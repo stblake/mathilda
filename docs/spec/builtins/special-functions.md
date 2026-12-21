@@ -1671,11 +1671,15 @@ HypergeometricPFQ[{a1,…,ap}, {b1,…,bq}, z]
   is a number.
 - **`p == q+1 >= 3` (3F2, 4F3, …) on the whole principal sheet**, machine and
   arbitrary precision (`flint_num_pfq_continued` / `flint_pfq_continued_d` in
-  `src/flint_num_bridge.c`): the series for `|z| <= 3/4`; for `|z| >= 5/4` the
+  `src/flint_num_bridge.c`): the series for `|z| <= 0.95` (up to ~13.5 wp
+  terms, which costs less than the ODE's initial state); for `|z| >= 5/4` the
   `1/z` connection formula (Slater's sum of the dual Meijer G, the same
   `mg_slater` MeijerG uses), with integer-differing upper parameters taken as
-  the limit by a certified perturbation (two perturbations must agree); in the
-  annulus between, Taylor continuation of the hypergeometric ODE
+  the limit by a certified perturbation (two perturbations must agree). In that
+  log case, while `|z| <= 1.5 + wp/96`, the walk below is used instead: it
+  needs neither the perturbation's extra `(P+1) E` bits nor its second
+  evaluation (`3F2(1/2, 1, 1; 3/2, 2; -2)` at 100 digits: 40 ms -> 8 ms).
+  Elsewhere in the annulus: Taylor continuation of the hypergeometric ODE
   `[θ ∏(θ+b−1) − z ∏(θ+a)] F = 0` from `|c0| <= 3/4` in steps of half the
   distance to `{0, 1}`, each step a transition matrix with arb error balls;
   at `z = 1` with `Re(Σb − Σa) > 0` the series plus its tail from Stirling's
@@ -1843,10 +1847,21 @@ holds for `Hypergeometric1F1` and `Hypergeometric2F1`; `D`, `FunctionExpand`,
   a bit; for `z < 0` the double-double re-sum up to `|z| ~ 250` and beyond that
   Miller's backward recurrence for `J_{b-1}(2 Sqrt[-z])` written in `-z` itself
   (no rounded `2 Sqrt[-z]`), normalised by the Neumann series (Gautschi 1967) —
-  accurate to the envelope of the oscillation; for `z > 900`, the Hankel
-  expansion of `I_{b-1}` with `2 Sqrt[z]` formed in double-double. Scalar 0.9 µs.
+  accurate to the envelope of the oscillation, and declined (to arb) when the
+  value is more than 8x below that envelope, near a zero of `J`. Scalar 0.9 µs.
+- **Certified double kernels, real or complex `z`.** The first is
+  `0F1(; 1/2; z) = Cosh[2 Sqrt[z]]` and `0F1(; 3/2; z) = Sinh[t]/t`, with `t`
+  a double-double. The second covers `|z| >= 16` with real `b`:
+  `0F1(; b; z) = e^(-w/2) 1F1(b - 1/2; 2b - 1; w)`, `w = 4 Sqrt[z]`, through
+  the certified `1F1` kernel. The double-double root carries its own error bound
+  from the Newton residual. Each returns a value only with a rigorous error bound
+  of at most `64 u` (`256 u` for the asymptotic kernel). `Hypergeometric0F1[1.5,
+  -1000.5 + I]` takes 2.9 µs at the REPL (the complex-call floor), where it
+  took 111 µs through arb. 10^6-point grids are 8-15x faster. It replaces the old
+  `z > 900` Hankel expansion of `I_{b-1}`, whose acceptance test was an
+  estimate.
 - Where the machine kernel declines (Miller's recurrence past `|z| ~ 10^8`, the
-  Hankel series past `z ~ 1.2*10^5`) and at arbitrary precision: arb's
+  asymptotic kernel past `|z| ~ 1.2*10^5`) and at arbitrary precision: arb's
   `acb_hypgeom_0f1` (Bessel asymptotics at large `|z|`), a machine call
   answering a machine number while it fits a double:
   `Hypergeometric0F1[2, -1.*^10] = -1.34848*^-8` (`= BesselJ[1, 2*10^5]/10^5`).
@@ -1885,8 +1900,19 @@ keeps its head when unevaluated (`Head[Hypergeometric1F1[1/3, 1/4, z]]` is
   both exponential sectors (the subdominant one with the Stokes-line `cos`
   factor, exact in the terminating cases), accepted only when its least term is
   below half an ulp; for `Re z < 0` Kummer's transformation
-  `e^z 1F1(b-a; b; -z)` (one-signed terms, `b - a` carried in double-double);
-  otherwise the series. Scalar 0.15 µs (real), 0.35 µs (complex).
+  `e^z 1F1(b-a; b; -z)` (one-signed terms, `b - a` carried in double-double;
+  `e^z` applied as two halves, so a `Re z < -708` no longer passes through a
+  subnormal `exp`); otherwise the series. Scalar 0.15 µs (real), 0.35 µs (complex).
+- **Complex `z`, real `a`, `b`, large `|z|`: a certified double kernel.** The
+  connection formula DLMF 13.2.41 writes `1F1` as two Kummer `U` functions, each
+  summed from its Poincaré expansion (13.7.4). Olver's theorem (13.7.5–13.7.9,
+  regions R1 and R2 of Fig. 13.7.1) BOUNDS the truncation, a running error
+  analysis bounds the rounding of both sums and every prefactor, and the value is
+  returned only if the whole bound is within `256 u |1F1|` (`u = 2^-53`).
+  Otherwise the call goes on to the series or to arb. The one assumption is that
+  libm is within 4 ulp (16 for `tgamma`); the measured worst cases are 1.5 and
+  3.4. `Hypergeometric1F1[2/3, 4, -500. + 20. I]` now takes 3.4 µs at the REPL,
+  the same as a small-argument complex call, where it took 140 µs through arb.
 
 ```mathematica
 In[1]:= Hypergeometric1F1[a, b, 0]
