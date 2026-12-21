@@ -1975,6 +1975,17 @@ static void test_visibly_nonzero_polynomials(void) {
     assert_pzq("PossibleZeroQ[1/(x - I) - 1/(x + I) - 2/(x^2 + 1)]", "False");
     assert_pzq("PossibleZeroQ[x (1 + I) - x - I x]", "True");
     assert_pzq("PossibleZeroQ[3 I x - 2 y]", "False");
+    /* a sum with an isolated variable h v^q + g, g and h free of v */
+    assert_pzq("PossibleZeroQ[Sqrt[b] + x]", "False");
+    assert_pzq("PossibleZeroQ[b + d^(-2)]", "False");
+    assert_pzq("PossibleZeroQ[-1/2 + 1/Sqrt[b]]", "False");
+    assert_pzq("PossibleZeroQ[(b c - a d)^4 + x]", "False");
+    assert_pzq("PossibleZeroQ[Pi x + Sin[y]]", "False");
+    /* ... but not when v is elsewhere too */
+    assert_pzq("PossibleZeroQ[x^(1/2) - Sqrt[x]]", "True");
+    assert_pzq("PossibleZeroQ[x + Sqrt[y^2] - Sqrt[y^2]]", "False");
+    assert_pzq("PossibleZeroQ[Sqrt[x^2] - x]", "False");
+    assert_pzq("PossibleZeroQ[Indeterminate]", "False");
     assert_eval_eq("Refine[b c - a d == 0]", "b c - a d == 0", 0);
     assert_eval_eq("Refine[(x + 1)^2 == x^2 + 2 x + 1]", "True", 0);
     Expr* p = parse_expression("First[Timing[Do[PossibleZeroQ[b c - a d + k], {k, 20000}]]] < 1.0");

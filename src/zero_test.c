@@ -806,6 +806,54 @@ static bool zt_monomial(const Expr* t, ZtMono* m) {
     return zt_mono_add(m, t);
 }
 
+static bool zt_visibly_nonzero_rational(const Expr* e, int depth);
+
+/* Does the sum e have a term h v^q -- v a free symbol, q a non-zero exact
+ * rational, h visibly non-zero and free of v -- while no other term mentions
+ * v?  Then e = h v^q + g with g and h independent of v, which is not constant
+ * in v and so not identically zero, whatever g is: Sqrt[b] + x, b + d^-2,
+ * (b c - a d)^4 + x, -1/2 + 1/Sqrt[b].  These are the radical and
+ * negative-power sums Rubi's EqQ asks about; the sampler took ~0.4 ms each
+ * (they carry an algebraic power, which routes past the rational stage). */
+static bool zt_sum_has_isolated_variable(const Expr* e, int depth) {
+    size_t n = e->data.function.arg_count;
+    for (size_t i = 0; i < n; i++) {
+        const Expr* t = e->data.function.args[i];
+        const Expr* const* fs = &t;
+        size_t nf = 1;
+        if (t->type == EXPR_FUNCTION && t->data.function.head->type == EXPR_SYMBOL &&
+            t->data.function.head->data.symbol.name == SYM_Times) {
+            fs = (const Expr* const*)t->data.function.args;
+            nf = t->data.function.arg_count;
+        }
+        for (size_t k = 0; k < nf; k++) {
+            const Expr* f = fs[k];
+            const Expr* v = f;
+            if (f->type == EXPR_FUNCTION && f->data.function.head->type == EXPR_SYMBOL &&
+                f->data.function.head->data.symbol.name == SYM_Power &&
+                f->data.function.arg_count == 2) {
+                bool nzq = false;
+                if (!zt_exact_rational(f->data.function.args[1], &nzq) || !nzq) continue;
+                v = f->data.function.args[0];
+            }
+            if (v->type != EXPR_SYMBOL) continue;
+            const char* nm = v->data.symbol.name;
+            if (is_known_constant(nm) || symbol_has_own_value(nm)) continue;
+            bool isolated = true;
+            for (size_t j = 0; j < n && isolated; j++)
+                if (j != i && expr_mentions_any(e->data.function.args[j], &nm, 1)) isolated = false;
+            /* h: the other factors of the term, non-zero and free of v */
+            for (size_t m = 0; m < nf && isolated; m++) {
+                if (m == k) continue;
+                if (expr_mentions_any(fs[m], &nm, 1) ||
+                    !zt_visibly_nonzero_rational(fs[m], depth + 1)) isolated = false;
+            }
+            if (isolated) return true;
+        }
+    }
+    return false;
+}
+
 /* Is e, read as an element of Q(i)(x_1, ..., x_n) over its free symbols,
  * visibly non-zero?  Yes for an exact non-zero (Gaussian) rational, a free symbol, an expanded
  * polynomial whose terms are distinct monomials (no two can cancel, so it is
@@ -825,12 +873,17 @@ static bool zt_monomial(const Expr* t, ZtMono* m) {
 static bool zt_visibly_nonzero_rational(const Expr* e, int depth) {
     if (depth > 8) return false;
     if (zt_exact_nonzero_rational(e)) return true;
-    if (e->type == EXPR_SYMBOL) return !is_known_constant(e->data.symbol.name);
+    /* a free symbol, or a named constant (Pi, E, ...: non-zero numbers; they
+     * only may not stand as independent indeterminates of a sum below) */
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name != SYM_Indeterminate;
     if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
     const char* h = e->data.function.head->data.symbol.name;
     size_t n = e->data.function.arg_count;
     if (h == SYM_Power && n == 2) {
-        if (!expr_is_integer_like(e->data.function.args[1])) return false;
+        /* b^q with b non-zero is non-zero for any exact rational q (|b^q| =
+         * |b|^q on the principal branch). */
+        bool nzq = false;
+        if (!zt_exact_rational(e->data.function.args[1], &nzq)) return false;
         return zt_visibly_nonzero_rational(e->data.function.args[0], depth + 1);
     }
     if (h == SYM_Times) {
@@ -841,6 +894,7 @@ static bool zt_visibly_nonzero_rational(const Expr* e, int depth) {
     if (h == SYM_Plus) {
         enum { MAXT = 64 };
         if (n < 2 || n > MAXT) return false;
+        if (zt_sum_has_isolated_variable(e, depth)) return true;
         ZtMono mono[MAXT];
         for (size_t i = 0; i < n; i++) {
             if (!zt_monomial(e->data.function.args[i], &mono[i])) {
@@ -3915,6 +3969,12 @@ static ZeroTestResult zt_decide_core(const Expr* e) {
      * reaches the same TRUE for genuine identities (and FALSE for genuine
      * non-zeros), so the public PossibleZeroQ result is unchanged — only
      * the non-terminating symbolic path is avoided. */
+    /* Stage 0c: visibly non-zero as a function of the free symbols (a sum of
+     * distinct monomials, a sum with an isolated variable, products and powers
+     * of these): one walk, before any guard routes to sampling. */
+    ZT_STAGE(ZT_ST_RATIONAL);
+    if (zt_visibly_nonzero_rational(e, 0)) return ZERO_TEST_FALSE;
+
     if (has_free_symbols(e) && expr_has_algebraic_constant(e)) {
         ZT_STAGE(ZT_ST_SAMPLE_ALGCONST);
         return decide_schwartz_zippel(e);
@@ -3927,7 +3987,6 @@ static ZeroTestResult zt_decide_core(const Expr* e) {
     }
 
     ZT_STAGE(ZT_ST_RATIONAL);
-    if (zt_visibly_nonzero_rational(e, 0)) return ZERO_TEST_FALSE;
     r = decide_rational(e);
     /* Trust TRUE always; trust FALSE only for the rigorous pure-rational path
      * (decide_rational returns FALSE exclusively when is_pure_rational_function

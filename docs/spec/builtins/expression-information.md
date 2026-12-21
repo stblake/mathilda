@@ -306,6 +306,11 @@ integer power of these is not the zero polynomial, so it is `False` without the
 Together/Cancel/FLINT normalisation that would reach the same verdict (under
 1 µs instead of 10-45 µs; `Refine[u == v]` with no assumptions shares it). Named
 constants (`Degree`, `GoldenRatio`) are not free symbols and keep their own path.
+A sum with an isolated variable is visibly non-zero too: a term `h v^q` (`v` a
+free symbol, `q` a non-zero rational, `h` visibly non-zero and free of `v`) when
+no other term mentions `v` (`Sqrt[b] + x`, `b + d^-2`, `-1/2 + 1/Sqrt[b]`): the
+sum is not constant in `v`. These carried an algebraic power and went to the
+sampler (~0.4 ms); the check runs before that routing.
 The exact rational stage also covers Gaussian-rational coefficients (`I x + 1`,
 `(I/2) (1 - I a) b`): Expand and Together are exact over Q(i), so those are no
 longer sampled (40 µs instead of 0.5-0.8 ms).
