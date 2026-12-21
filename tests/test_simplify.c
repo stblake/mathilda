@@ -1396,6 +1396,30 @@ void test_simplify_numerator_collect_factor(void) {
     assert_eval_eq("Simplify[a x + b x + c]", "c + (a + b) x", 0);
 }
 
+/* Inputs Simplify cannot improve are returned without the search (issue
+ * #204): monomials, separated sums (no two terms sharing a symbol, integer
+ * content 1, a linear symbol) and their products when no base reads cheaper
+ * negated.  The answers are those of the full search; the cases next to the
+ * boundary still go through it. */
+void test_simplify_already_simple(void) {
+    assert_eval_eq("Simplify[x^2/(b d)]", "x^2/(b d)", 0);
+    assert_eval_eq("Simplify[-b/d]", "-b/d", 0);
+    assert_eval_eq("Simplify[b c - a d]", "b c - a d", 0);
+    assert_eval_eq("Simplify[-1 + m + 2 p]", "-1 + m + 2 p", 0);
+    assert_eval_eq("Simplify[-a - b x]", "-a - b x", 0);
+    assert_eval_eq("Simplify[((b c - a d)^5 x^2)/(b^(9/2) d^(11/2))]",
+                   "((b c - a d)^5 x^2)/(b^(9/2) d^(11/2))", 0);
+    /* next to the boundary: the search decides */
+    assert_eval_eq("Simplify[2 a + 2 b x]", "2 (a + b x)", 0);
+    assert_eval_eq("Simplify[-(-2 b^2 + c p^2 + h x)^3]", "(2 b^2 - c p^2 - h x)^3", 0);
+    assert_eval_eq("Simplify[(3 a + 2 g h - 2 m p^2)/2]", "3/2 a + g h - m p^2", 0);
+    assert_eval_eq("Simplify[(c - h + 3 p)/(2 (3 a b + c^2 + 2 f g))]",
+                   "(c - h + 3 p)/(6 a b + 2 c^2 + 4 f g)", 0);
+    assert_eval_eq("Simplify[x y, x == 0]", "0", 0);
+    /* the shapes Rubi asks for, 2000 times each, in well under a second */
+    assert_eval_eq("First[Timing[Do[Simplify[b c - a d + k], {k, 2000}]]] < 0.5", "True", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1556,6 +1580,7 @@ int main(void) {
     TEST(test_simplify_exponential_leak_free);
     TEST(test_simplify_keeps_trig_forms);
     TEST(test_simplify_numerator_collect_factor);
+    TEST(test_simplify_already_simple);
 
     printf("All Simplify tests passed!\n");
     return 0;

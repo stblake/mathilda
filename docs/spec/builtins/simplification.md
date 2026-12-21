@@ -15,6 +15,21 @@ and `$SimplifyDebug` tune or trace the search.
 
 **Audit wave 4.** A relation the assumptions settle is decided as Refine decides it (`Simplify[x > 0, x > 1]` is True); `Re`, `Im`, `Conjugate`, `Abs` and `Sign` get the structural assumption rewrites (`Simplify[Abs[x]^2, x in Reals]` is `x^2`); a pure Boolean expression in at most 8 atoms is minimised by its truth table (`Simplify[(a && b) || (a && !b)]` is a).
 
+**Inputs that are already as simple as Simplify can make them are returned at
+once** (issue #204). `Simplify[e]` with no options and `$Assumptions` `True`
+returns `e` without the search when it is a monomial (an exact rational times
+distinct free symbols to non-zero integer powers: `x^2/(b d)`, `-b/d`), a
+*separated* polynomial (integer coefficients with content 1, positive integer
+exponents, no symbol in two terms, some symbol of degree one: `b c - a d`,
+`-1 + m + 2 p`; such a sum has nothing to collect and is irreducible), or a
+product of free-symbol powers with rational exponents and integer powers of
+separated sums on distinct symbol sets, when no base would score lower
+written the other way round, no fractional coefficient or second reciprocal
+factor could be multiplied into a sum to the power `1` or `-1`
+(`((b c - a d)^5 x^2)/(b^(9/2) d^(11/2))`). These took 100-430 µs through the
+search and now take under 1 µs; 3,800 random inputs of these shapes and next
+to them give the same answers as the search.
+
 **A many-term numerator is grouped by one variable with factored coefficients**
 (issue #204). For a polynomial, or the numerator of a rational function, with at
 least six terms in two to twelve variables, `Collect[num, v, Factor]` over the

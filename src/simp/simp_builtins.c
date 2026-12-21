@@ -2656,7 +2656,214 @@ Expr* builtin_simplify(Expr* res) {
     return out;
 }
 
+/* ---- Inputs that are already as simple as Simplify can make them ---------
+ *
+ * Simplify searches dozens of transforms (Factor over FLINT, Together, Apart,
+ * per-variable Collect, ...) and keeps the cheapest form.  For two shapes the
+ * search cannot win, and paying for it cost 100-400 us a call where the
+ * reference implementation answers in a few: Rubi calls Simplify hundreds of
+ * times per integral on exactly these shapes (d x^2, b/d, b c - a d,
+ * -1 + m + 2 p).
+ *
+ *   A monomial: an exact rational coefficient times distinct free symbols to
+ *   non-zero integer powers (x^2/(b d), -b/d, 3 x).  No rewrite of a single
+ *   power product is shorter.
+ *
+ *   A "separated" polynomial: a sum of such monomials with integer
+ *   coefficients whose content is 1, positive integer exponents, no two
+ *   terms sharing a symbol, and some symbol of degree one (a + b x, b c - a d,
+ *   -1 + m + 2 p).  Disjoint terms leave Collect nothing to group and Together,
+ *   Apart, Expand nothing to do.  It is irreducible: if v has degree one,
+ *   f = g v + h with g = (its term)/v a monomial whose symbols h does not
+ *   contain, so a factor of f would divide gcd(g, h), a number, and the
+ *   content is 1.
+ *
+ *   A product of such pieces (simp_simple_product).
+ *
+ * A free symbol here is an unprotected symbol with no value (system constants
+ * such as Pi are protected).  Only Simplify[e] with no options and $Assumptions
+ * True: assumptions can rewrite a monomial (Simplify[Sqrt[x^2]] is not one, but
+ * Simplify[x y, x == 0] is 0). */
+static bool simp_free_symbol(const Expr* e) {
+    if (e->type != EXPR_SYMBOL) return false;
+    const char* nm = e->data.symbol.name;
+    if (get_attributes(nm) & ATTR_PROTECTED) return false;
+    return symtab_get_own_values(nm) == NULL;
+}
+
+#define SIMP_FP_MAXV 32
+typedef struct { const char* v[SIMP_FP_MAXV]; int n; bool linear; } SimpFpVars;
+
+/* A power product of distinct free symbols (each to a non-zero integer power,
+ * positive only when `positive`), its symbols added to *vs. */
+static bool simp_fp_factor(const Expr* f, bool positive, SimpFpVars* vs) {
+    const Expr* b = f;
+    int64_t k = 1;
+    if (head_is(f, SYM_Power) && f->data.function.arg_count == 2) {
+        const Expr* ex = f->data.function.args[1];
+        if (ex->type != EXPR_INTEGER || ex->data.integer == 0) return false;
+        if (positive && ex->data.integer < 0) return false;
+        b = f->data.function.args[0];
+        k = ex->data.integer;
+    }
+    if (!simp_free_symbol(b) || vs->n == SIMP_FP_MAXV) return false;
+    for (int i = 0; i < vs->n; i++) if (vs->v[i] == b->data.symbol.name) return false;
+    vs->v[vs->n++] = b->data.symbol.name;
+    if (k == 1) vs->linear = true;
+    return true;
+}
+
+/* c * p1 * ... * pk; *coef gets c (NULL for 1). */
+static bool simp_fp_monomial(const Expr* t, bool positive, bool int_coef,
+                             SimpFpVars* vs, const Expr** coef) {
+    *coef = NULL;
+    if (!head_is(t, SYM_Times)) return simp_fp_factor(t, positive, vs);
+    size_t n = t->data.function.arg_count;
+    for (size_t i = 0; i < n; i++) {
+        const Expr* f = t->data.function.args[i];
+        if (i == 0 && (f->type == EXPR_INTEGER || (!int_coef && head_is(f, SYM_Rational)))) {
+            *coef = f;
+            continue;
+        }
+        if (!simp_fp_factor(f, positive, vs)) return false;
+    }
+    return vs->n > 0;
+}
+
+static int64_t simp_fp_gcd(int64_t a, int64_t b) {
+    while (b) { int64_t t = a % b; a = b; b = t; }
+    return a;
+}
+
+static bool simp_separated_sum(const Expr* e, SimpFpVars* vs);
+
+/* SimplifyCount(-s) - SimplifyCount(s) for a sum s: what writing a factor's
+ * base the other way round would cost (negative: it would pay). */
+static long simp_flip_cost(const Expr* s) {
+    Expr* neg = expr_new_function(expr_new_symbol(SYM_Times),
+                    (Expr*[]){ expr_new_integer(-1), expr_copy((Expr*)s) }, 2);
+    Expr* ne = eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand), &neg, 1));
+    if (!ne) return -1;
+    long d = (long)simp_default_complexity(ne) - (long)simp_default_complexity(s);
+    expr_free(ne);
+    return d;
+}
+
+/* A product of an optional rational coefficient, powers of distinct free
+ * symbols with non-zero rational exponents, and non-zero integer powers of
+ * separated sums no two of which share their set of symbols (so none is the
+ * negative of another): ((b c - a d)^5 x^2)/(b^(9/2) d^(11/2)).  Each factor is
+ * as simple as it gets and no two can combine.  The one move left is a sign:
+ * Simplify writes a base the other way round, (-c^2 + 2 d)^3 as
+ * -(c^2 - 2 d)^3, when that scores lower.  So every base must not score lower
+ * negated, and when the coefficient is negative -- which an odd power's flip
+ * would absorb, saving up to 3 -- an odd power's base must score more than 3
+ * worse negated. */
+static bool simp_simple_product(const Expr* e) {
+    if (!head_is(e, SYM_Times)) return false;
+    size_t n = e->data.function.arg_count;
+    const char* syms[SIMP_FP_MAXV]; int ns = 0;
+    SimpFpVars sums[8]; int nsum = 0;
+    const Expr* f0 = e->data.function.args[0];
+    bool neg_coef = (f0->type == EXPR_INTEGER && f0->data.integer < 0) ||
+                    (head_is(f0, SYM_Rational) && f0->data.function.args[0]->type == EXPR_INTEGER &&
+                     f0->data.function.args[0]->data.integer < 0);
+    bool recip_sum = false, unit_sum = false;
+    int nrecip = 0;
+    for (size_t i = 0; i < n; i++) {
+        const Expr* f = e->data.function.args[i];
+        if (i == 0 && (f->type == EXPR_INTEGER || head_is(f, SYM_Rational))) continue;
+        const Expr* b = f;
+        const Expr* ex = NULL;
+        if (head_is(f, SYM_Power) && f->data.function.arg_count == 2) {
+            b = f->data.function.args[0];
+            ex = f->data.function.args[1];
+            bool negx = (ex->type == EXPR_INTEGER && ex->data.integer < 0) ||
+                        (head_is(ex, SYM_Rational) && ex->data.function.args[0]->type == EXPR_INTEGER &&
+                         ex->data.function.args[0]->data.integer < 0);
+            if (negx) nrecip++;
+        }
+        if (b->type == EXPR_SYMBOL) {
+            if (ex && !(ex->type == EXPR_INTEGER && ex->data.integer != 0) &&
+                !head_is(ex, SYM_Rational)) return false;
+            if (!simp_free_symbol(b) || ns == SIMP_FP_MAXV) return false;
+            for (int k = 0; k < ns; k++) if (syms[k] == b->data.symbol.name) return false;
+            syms[ns++] = b->data.symbol.name;
+            continue;
+        }
+        if (!head_is(b, SYM_Plus) || nsum == 8) return false;
+        if (ex && !(ex->type == EXPR_INTEGER && ex->data.integer != 0)) return false;
+        SimpFpVars* vs = &sums[nsum];
+        vs->n = 0; vs->linear = false;
+        if (!simp_separated_sum(b, vs)) return false;
+        for (int k = 0; k < nsum; k++) {          /* same symbols: may be +-each other */
+            if (sums[k].n != vs->n) continue;
+            bool same = true;
+            for (int u = 0; u < vs->n && same; u++) {
+                bool found = false;
+                for (int w = 0; w < vs->n && !found; w++) found = sums[k].v[w] == vs->v[u];
+                same = found;
+            }
+            if (same) return false;
+        }
+        long flip = simp_flip_cost(b);
+        bool odd = !ex || (ex->data.integer % 2 != 0);
+        if (flip < 0 || (neg_coef && odd && flip <= 3)) return false;
+        if (ex && ex->data.integer == -1) recip_sum = true;
+        if (!ex || ex->data.integer == -1) unit_sum = true;
+        nsum++;
+    }
+    /* x^-1 (a + b)^-1 is dearer than (a x + b x)^-1: a reciprocal sum beside
+     * another reciprocal factor may be multiplied out (ExpandDenominator). */
+    if (recip_sum && nrecip > 1) return false;
+    /* (a + 2 b)/2 is dearer than a/2 + b: a fractional coefficient may be
+     * multiplied into a sum to the power 1 or -1. */
+    if (unit_sum && head_is(f0, SYM_Rational)) return false;
+    return ns + nsum > 0;
+}
+
+static bool simp_already_simple(const Expr* e) {
+    SimpFpVars vs; vs.n = 0; vs.linear = false;
+    const Expr* c = NULL;
+    if (head_is(e, SYM_Plus)) return simp_separated_sum(e, &vs);
+    return simp_fp_monomial(e, false, false, &vs, &c) || simp_simple_product(e);
+}
+
+static bool simp_separated_sum(const Expr* e, SimpFpVars* vs0) {
+    SimpFpVars vs; vs.n = 0; vs.linear = false;
+    const Expr* c = NULL;
+    size_t n = e->data.function.arg_count;
+    if (n < 2) return false;
+    int64_t g = 0;                       /* gcd of the |coefficients| so far */
+    bool constant = false;
+    for (size_t i = 0; i < n; i++) {
+        const Expr* t = e->data.function.args[i];
+        if (t->type == EXPR_INTEGER) {   /* the constant term, once */
+            if (constant) return false;
+            constant = true;
+            c = t;
+        } else {
+            int before = vs.n;
+            if (!simp_fp_monomial(t, true, true, &vs, &c) || vs.n == before) return false;
+        }
+        int64_t k = c ? c->data.integer : 1;
+        if (k == INT64_MIN || k == 0) return false;
+        g = simp_fp_gcd(g, k < 0 ? -k : k);
+    }
+    *vs0 = vs;
+    return vs.linear && g == 1;
+}
+
 static Expr* builtin_simplify_impl(Expr* res) {
+    if (res->type == EXPR_FUNCTION && res->data.function.arg_count == 1 &&
+        res->data.function.head->type == EXPR_SYMBOL &&
+        res->data.function.head->data.symbol.name == SYM_Simplify &&
+        simp_already_simple(res->data.function.args[0])) {
+        Expr* d = read_dollar_assumptions();
+        bool trivial = d && d->type == EXPR_SYMBOL && d->data.symbol.name == SYM_True;
+        if (d) expr_free(d);
+        if (trivial) return expr_copy(res->data.function.args[0]);
+    }
     /* A LinkedList expression maps as a List does: one call per element, the
      * answers in a new LinkedList (linkedlist.h, ll_map_arg). */
     if (res->type == EXPR_FUNCTION && res->data.function.arg_count >= 1 &&
