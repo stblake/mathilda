@@ -754,13 +754,14 @@ static bool hy_u_expansion(HyPar p1, HyPar p2, double vr, double vi, double ev,
 
 /* A cheap gate before hy1f1_asym_cw: |w| clear of Olver's disc (|w| >= 2r)
  * and large enough that the remainder's exp(2 alpha rho C_1/|w|) is modest and
- * the terms fall at least like (|a| + |b| + 1)^2 / |w| < 1/2 -- or both
- * expansions terminate (then there is no remainder at all). */
+ * the terms fall at least like (|a| + |b| + 1)^2 / |w| < 1/2; when both
+ * expansions terminate (no remainder) only the last, which keeps their
+ * terms -- and so their rounding -- small. */
 static bool hy_asym_worth(double a, double b, double mod) {
-    if (!(mod >= 16.0)) return false;
+    double r = fabs(b - 2.0 * a), g = fabs(a) + fabs(b) + 1.0;
+    if (!(mod >= 16.0) || !(mod >= 2.0 * g)) return false;
     if (hy_u_terminates(hy_par_sum3(hy_par_sum(a, -b), 1.0), (HyPar){ a, 0.0 }) &&
         hy_u_terminates(hy_par_sum(b, -a), hy_par_sum(1.0, -a))) return true;
-    double r = fabs(b - 2.0 * a), g = fabs(a) + fabs(b) + 1.0;
     double rho = 0.5 * fabs(2.0 * a * a - 2.0 * a * b + b);
     return mod >= 2.0 * r && mod >= rho && mod >= 2.0 * g;
 }
@@ -802,7 +803,13 @@ static bool hy1f1_asym_cw(HyPar A, HyPar B, double wr, double wrl, double wi,
                           double wil, double dw, int half, double* rr, double* ri) {
     const double u = HY_U;
     double a = A.hi, b = B.hi;
-    double mod = hypot(wr, wi);
+    /* |w|^2 of the hi point as a double-double (exact products, a dd sum):
+     * d2h carries relative error <= u (1 + 2^-50), so |w|^p is taken as
+     * pow(d2h, p/2), whose error from |w| is |p|/2 (u + 2 rel_w), not |p| times
+     * hypot's 4 ulp */
+    hdd d2d = dd_add(dd_two_prod(wr, wr), dd_two_prod(wi, wi));
+    double d2h = d2d.hi;
+    double mod = sqrt(d2h);
     if (!(mod > 4.0) || !isfinite(mod)) return false;
     if (hy_is_nonpos_int(b) || b > 170.0) return false;
     HyPar bma = hy_par_sum3(hy_par_sum(B.hi, -A.hi), B.lo - A.lo);
@@ -824,15 +831,20 @@ static bool hy1f1_asym_cw(HyPar A, HyPar B, double wr, double wrl, double wi,
     double dl = (fabs(wrl) + fabs(wil) + dw) * (1.0 + 2.0 * u);
     double rel_w = dl / mod * (1.0 + 4.0 * u);           /* relative, vs |w| */
     if (!(rel_w < 1e-6)) return false;
-    /* |w|'s relative error: hypot's, plus rel_w; modlo <= the true |w| */
-    double emod = HY_LIBM_REL + rel_w;
+    /* |w|'s relative error: d2h's and the sqrt's, plus rel_w; modlo <= the
+     * true |w|; ed2 the relative error of d2h against the true |w|^2 */
+    double emod = 2.0 * u + rel_w;
+    double ed2 = 1.01 * u + 2.02 * rel_w;
     double modlo = mod * (1.0 - emod) * (1.0 - 2.0 * u);
     double lmod = fabs(log(mod)) + 1e-3;                 /* >= |log |w|| over the error */
     double sigma, alpha = 1.0, rho = 0.0;
     int reg1 = 1, reg2 = 1;
     if (!ex1 || !ex2) {
         /* r and rho of the TRUE parameters: the hi parts' values, inflated */
-        double slack = 1e-12 * (fabs(a) + fabs(b) + 1.0);
+        /* b - 2a exactly (hi + lo): zero for a 0F1 (2b - 1 - 2(b - 1/2)) */
+        HyPar rd = hy_par_sum3(hy_par_sum(B.hi, -2.0 * A.hi), B.lo - 2.0 * A.lo);
+        bool r0 = rd.hi == 0.0 && rd.lo == 0.0;
+        double slack = r0 ? 0.0 : 1e-12 * (fabs(a) + fabs(b) + 1.0);
         double r = fabs(b - 2.0 * a) * (1.0 + 4.0 * u) + slack;
         if (!(modlo >= 2.0 * r)) return false;
         sigma = r / modlo * (1.0 + 2.0 * u);
@@ -845,6 +857,12 @@ static bool hy1f1_asym_cw(HyPar A, HyPar B, double wr, double wrl, double wi,
          * |Im| >= r (an R1 point may take R2's chi(n) >= 1: a weaker bound) */
         reg1 = hy_olver_region(wr - dl, fabs(wi) - dl, r);
         reg2 = hy_olver_region(-wr - dl, fabs(wi) - dl, r);
+        /* r = 0: R2 and its conjugate cover the whole half plane Re < 0,
+         * the negative axis (their common edge) included */
+        if (r0) {
+            reg1 = wr - dl >= 0.0 ? 1 : 2;
+            reg2 = -wr - dl >= 0.0 ? 1 : 2;
+        }
         if ((!ex1 && !reg1) || (!ex2 && !reg2)) return false;
     }
     int s = (wi > 0.0 || (wi == 0.0 && wr < 0.0)) ? -1 : 1;
@@ -869,11 +887,11 @@ static bool hy1f1_asym_cw(HyPar A, HyPar B, double wr, double wrl, double wi,
         double x = theta + s * M_PI;
         double phi = -a * x;
         double dphi = fabs(a) * (dth + HY_PI_ERR + u * fabs(x)) + u * fabs(phi) + fabs(A.lo) * (fabs(x) + dth);
-        double m = gb * rgba * pow(mod, -a);
+        double m = gb * rgba * pow(d2h, -0.5 * a);
         /* relative error of m: Gamma, 1/Gamma (+ the division), pow, |w|'s
          * error raised to the power -a, a.lo in the exponent, two products */
         double em = (1.0 + eg_b) * (1.0 + eg_bma + u) * (1.0 + HY_LIBM_REL) *
-                    (1.0 + expm1(fabs(a) * emod * 1.01 + fabs(A.lo) * lmod * 1.01)) *
+                    (1.0 + expm1(0.5 * fabs(a) * ed2 * 1.01 + fabs(A.lo) * lmod * 1.01)) *
                     (1.0 + HY_GAM2) - 1.0;
         double cr = 1.0, ci = 0.0, ec = 0.0;
         if (half) {
@@ -913,10 +931,10 @@ static bool hy1f1_asym_cw(HyPar A, HyPar B, double wr, double wrl, double wi,
         double phi = -bma.hi * theta;
         double dphi = fabs(bma.hi) * dth + u * fabs(phi) + fabs(bma.lo) * (fabs(theta) + dth);
         double xl = c * fabs(wrl);
-        double m = gb * rga * pow(mod, a) * pow(mod, -b) * exp(c * wr) * (1.0 + c * wrl);
+        double m = gb * rga * pow(d2h, 0.5 * a) * pow(d2h, -0.5 * b) * exp(c * wr) * (1.0 + c * wrl);
         double em = (1.0 + eg_b) * (1.0 + eg_a + u) *
                     (1.0 + HY_LIBM_REL) * (1.0 + HY_LIBM_REL) * (1.0 + HY_LIBM_REL) *
-                    (1.0 + expm1((fabs(a) + fabs(b)) * emod * 1.01 +
+                    (1.0 + expm1(0.5 * (fabs(a) + fabs(b)) * ed2 * 1.01 +
                                  (fabs(A.lo) + fabs(B.lo)) * lmod * 1.01)) *
                     (1.0 + 2.0 * xl * xl + expm1(1.01 * c * dw) + u) *
                     (1.0 + 5.0 * u / (1.0 - 5.0 * u)) - 1.0;
