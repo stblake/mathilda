@@ -254,8 +254,10 @@ static void test_fullsimplify_stage(void) {
      * with or without this stage, a separate Simplify cost.) */
     check("With[{s = FullSimplify[spdP0, a > 0]}, Expand[s - spdP0] === 0 && LeafCount[s] <= 38]");
     /* Simplify does NOT run the stage (v0.6178: +26% Simplify time on a
-     * polynomial corpus; it is FullSimplify's) */
-    check("LeafCount[Simplify[spdP0]] > 100");
+     * polynomial corpus; it is FullSimplify's).  Its own grouping by one
+     * variable with factored coefficients takes spdP0 from 251 to 96 leaves
+     * (issue #204), still far from the 38-leaf separable form. */
+    check("LeafCount[Simplify[spdP0]] > 38");
     check("LeafCount[Simplify[Expand[(a + b)^2 (x + y)^2 + (a - b) (x - y)]]] > 25");
 }
 

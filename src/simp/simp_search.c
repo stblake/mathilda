@@ -904,6 +904,65 @@ static Expr* numerator_factored(const Expr* e) {
 }
 
 
+/* Collect[Numerator[e], v, Factor] / Denominator[e] for each variable v of a
+ * numerator that is a sum of at least SIMP_NCF_MIN_TERMS terms: the numerator
+ * grouped by the powers of one variable, each coefficient factored, over the
+ * denominator as it stands.  A candidate replaces `best` only when it scores
+ * strictly lower.
+ *
+ * Why: a polynomial with many terms in several parameters is usually far
+ * shorter grouped and factored than expanded -- the 24-term numerator
+ * b^2 B c^3 + 3 A b^2 c^2 d - ... of Rubi's (e x)^m (a + b x^2)^p (A + B x^2)/
+ * (c + d x^2)^3 has leaf count 259 expanded and 103 as Collect[_, c, Factor].
+ * None of Together, Cancel, Factor (it is irreducible), plain Collect or
+ * Expand reaches such a form, so Simplify returned the expanded numerator over
+ * an expanded denominator, scoring above its own input.  Rubi then handed that
+ * sum to rules such as FixSimplify[w_. (a_ + b_)^m_. (c_ + d_)^n_], whose
+ * a_ + b_ has 2^24 splittings: a TimeConstrained cut-off in every such Int.
+ * Plain Collect without Factor is tried elsewhere (try_collect_per_variable);
+ * this is the grouped form with its coefficients factored. */
+#define SIMP_NCF_MIN_TERMS 6
+#define SIMP_NCF_MAX_VARS 12
+static void try_numerator_collect_factor(const Expr* e, Expr** best, size_t* bs,
+                                         const Expr* complexity_func) {
+    Expr* num = quotient_numerator(e);
+    if (!num || !simp_eq_head_sym(num, "Plus") ||
+        num->data.function.arg_count < SIMP_NCF_MIN_TERMS || has_non_integer_power(num)) {
+        if (num) expr_free(num);
+        return;
+    }
+    Expr* den = call_unary_owned("Denominator", expr_copy((Expr*)e));
+    Expr* vars = call_unary_copy("Variables", num);
+    if (den && vars && simp_eq_head_sym(vars, "List") &&
+        vars->data.function.arg_count >= 2 &&
+        vars->data.function.arg_count <= SIMP_NCF_MAX_VARS) {
+        bool unit_den = den->type == EXPR_INTEGER && den->data.integer == 1;
+        for (size_t i = 0; i < vars->data.function.arg_count && !simp_deadline_expired(); i++) {
+            Expr* ca[3] = { expr_copy(num), expr_copy(vars->data.function.args[i]),
+                            expr_new_symbol(SYM_Factor) };
+            factor_memo_push(NULL);
+            Expr* c = eval_and_free(expr_new_function(expr_new_symbol(SYM_Collect), ca, 3));
+            factor_memo_pop();
+            if (!c) continue;
+            Expr* cand = unit_den ? c : eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
+                (Expr*[]){ c, expr_new_function(expr_new_symbol(SYM_Power),
+                                   (Expr*[]){ expr_copy(den), expr_new_integer(-1) }, 2) }, 2));
+            if (!cand) continue;
+            size_t cs = score_with_func(cand, complexity_func);
+            if (cs < *bs) {
+                expr_free(*best);
+                *best = cand;
+                *bs = cs;
+            } else {
+                expr_free(cand);
+            }
+        }
+    }
+    if (vars) expr_free(vars);
+    if (den) expr_free(den);
+    expr_free(num);
+}
+
 /* Is p a positive constant multiple of a Plus factor of `input` (a top-level
  * Times argument, or the base of one of its powers, or input itself)? */
 static bool plus_matches_input_orientation(const Expr* p, const Expr* input) {
@@ -1070,6 +1129,8 @@ static Expr* simp_pipeline_polynomial(const Expr* input,
         cs_free(&next);
     }
 
+    try_numerator_collect_factor(expanded ? expanded : input, &best, &bs, complexity_func);
+
     if (expanded) expr_free(expanded);
     return best;
 }
@@ -1226,6 +1287,11 @@ static Expr* simp_pipeline_rational(const Expr* input,
             }
         }
     }
+
+    /* The numerator grouped by one variable with factored coefficients, over
+     * the input's own denominator. */
+    try_numerator_collect_factor(input, &best, &bs, complexity_func);
+    if (cn) try_numerator_collect_factor(cn, &best, &bs, complexity_func);
 
     /* A number times one sum over a monomial takes the expanded numerator
      * on a tie: (-2 (-1 + x))/y -> (2 - 2 x)/y, -((-3 + d)/x) -> (3 - d)/x,

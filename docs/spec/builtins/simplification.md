@@ -15,6 +15,17 @@ and `$SimplifyDebug` tune or trace the search.
 
 **Audit wave 4.** A relation the assumptions settle is decided as Refine decides it (`Simplify[x > 0, x > 1]` is True); `Re`, `Im`, `Conjugate`, `Abs` and `Sign` get the structural assumption rewrites (`Simplify[Abs[x]^2, x in Reals]` is `x^2`); a pure Boolean expression in at most 8 atoms is minimised by its truth table (`Simplify[(a && b) || (a && !b)]` is a).
 
+**A many-term numerator is grouped by one variable with factored coefficients**
+(issue #204). For a polynomial, or the numerator of a rational function, with at
+least six terms in two to twelve variables, `Collect[num, v, Factor]` over the
+denominator as it stands is a candidate for each variable `v`, taken when it
+scores strictly lower. Plain `Collect` and `Factor` of the whole cannot reach
+such a form when the numerator is irreducible. Rubi's 24-term numerator for
+`(e x)^m (a + b x^2)^p (A + B x^2)/(c + d x^2)^3` was returned expanded over an
+expanded denominator (303 leaves, more than its 288-leaf input); it is now
+`((a^2 A d^3 (-3 + m) (-1 + m) - b^2 B c^3 (-1 + m + 2 p) (1 + m + 2 p) + ...) x^2)/(c^3 d (-(b c) + a d)^2 e (1 + m))`
+(132 leaves).
+
 Performs a sequence of algebraic and other transformations on an expression and
 returns the simplest form it finds.
 

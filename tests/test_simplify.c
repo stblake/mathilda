@@ -1372,6 +1372,30 @@ static void test_simplify_exponential_leak_free(void) {
     assert_eval_leak_free("Simplify[(TrigToExp[E^Cos[x] Cos[3 x]] /. x -> -I Log[u])/(I u)]");
 }
 
+/* A many-term numerator is grouped by one variable with factored coefficients
+ * (issue #204): the 24-term numerator Rubi builds for
+ * (e x)^m (a + b x^2)^p (A + B x^2)/(c + d x^2)^3 has leaf count 259 expanded,
+ * and Simplify returned it expanded over an expanded denominator (303 leaves,
+ * more than its 288-leaf input).  Now it is grouped (132 leaves, the
+ * reference gives 118), still equal to the input, and its denominator keeps
+ * its factored form. */
+void test_simplify_numerator_collect_factor(void) {
+    const char* in =
+        "snc = -((b^2 B c^3 + 3 A b^2 c^2 d - 2 a b B c^2 d - 6 a A b c d^2 + a^2 B c d^2 + "
+        "3 a^2 A d^3 - 4 A b^2 c^2 d m + 8 a A b c d^2 m - 4 a^2 A d^3 m - b^2 B c^3 m^2 + "
+        "A b^2 c^2 d m^2 + 2 a b B c^2 d m^2 - 2 a A b c d^2 m^2 - a^2 B c d^2 m^2 + "
+        "a^2 A d^3 m^2 - 8 A b^2 c^2 d p + 4 a b B c^2 d p + 4 a A b c d^2 p - "
+        "4 b^2 B c^3 m p + 4 A b^2 c^2 d m p + 4 a b B c^2 d m p - 4 a A b c d^2 m p - "
+        "4 b^2 B c^3 p^2 + 4 A b^2 c^2 d p^2) x^2)/(c^3 d (-b c + a d)^2 e (1 + m));";
+    assert_eval_eq(in, "Null", 0);
+    assert_eval_eq("LeafCount[Simplify[snc]] < 150", "True", 0);
+    assert_eval_eq("LeafCount[Simplify[Numerator[snc]]] < 120", "True", 0);
+    assert_eval_eq("PossibleZeroQ[Simplify[snc] - snc]", "True", 0);
+    assert_eval_eq("FreeQ[Denominator[Simplify[snc]], b^2 c^5]", "True", 0);
+    /* a short sum keeps its plain form */
+    assert_eval_eq("Simplify[a x + b x + c]", "c + (a + b) x", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1531,6 +1555,7 @@ int main(void) {
     TEST(test_simplify_trig_rational_pi_products);
     TEST(test_simplify_exponential_leak_free);
     TEST(test_simplify_keeps_trig_forms);
+    TEST(test_simplify_numerator_collect_factor);
 
     printf("All Simplify tests passed!\n");
     return 0;
