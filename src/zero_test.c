@@ -550,7 +550,19 @@ static Expr* zt_normalize_exp_kernels(const Expr* e) {
  * Complex/Gaussian atoms (I is algebraic), non-integer or symbolic exponents
  * (radicals / transcendental powers), and every other head (Sin, Log, Sqrt,
  * user functions) make it return false, so the input keeps its previous path. */
-static bool is_pure_rational_function(const Expr* e) {
+static bool is_pure_rational_function_in(const Expr* e, bool gaussian);
+
+/* The same over Q(i): exact Gaussian-rational coefficients (Complex[p, q] with
+ * p, q exact rationals) are allowed too.  Mathilda's arithmetic keeps them as
+ * numbers -- I^2 evaluates to -1 -- so Expand and Together produce the
+ * canonical form over Q(i), and a non-zero normalised numerator is as rigorous
+ * a non-zero there as over Q.  (Before, these went to the numeric sampler:
+ * 0.5-0.8 ms each, and Rubi asks hundreds per integrand with an I in it.) */
+static bool is_pure_gaussian_rational_function(const Expr* e) {
+    return is_pure_rational_function_in(e, true);
+}
+
+static bool is_pure_rational_function_in(const Expr* e, bool gaussian) {
     if (!e) return false;
     if (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT) return true;
     if (e->type == EXPR_REAL) return false;
@@ -563,21 +575,24 @@ static bool is_pure_rational_function(const Expr* e) {
         int64_t rn = 0, rd = 1;
         if (is_rational((Expr*)e, &rn, &rd)) return true;   /* Rational[int,int] */
         Expr* re = NULL; Expr* im = NULL;
-        if (is_complex((Expr*)e, &re, &im)) return false;    /* Gaussian: I is algebraic */
+        if (is_complex((Expr*)e, &re, &im))                  /* Gaussian: I is algebraic */
+            return gaussian && is_pure_rational_function_in(re, false) &&
+                   is_pure_rational_function_in(im, false) &&
+                   re->type != EXPR_SYMBOL && im->type != EXPR_SYMBOL;
         const Expr* h = e->data.function.head;
         if (!h || h->type != EXPR_SYMBOL) return false;
         const char* nm = h->data.symbol.name;
         size_t argc = e->data.function.arg_count;
         if (nm == SYM_Plus || nm == SYM_Times) {
             for (size_t i = 0; i < argc; ++i)
-                if (!is_pure_rational_function(e->data.function.args[i])) return false;
+                if (!is_pure_rational_function_in(e->data.function.args[i], gaussian)) return false;
             return true;
         }
         if (nm == SYM_Power && argc == 2) {
             /* Exponent must be an exact integer (positive or negative) — any
              * rational/symbolic exponent introduces a radical or transcendental. */
             if (!expr_is_integer_like(e->data.function.args[1])) return false;
-            return is_pure_rational_function(e->data.function.args[0]);
+            return is_pure_rational_function_in(e->data.function.args[0], gaussian);
         }
         return false;
     }
@@ -734,11 +749,23 @@ static bool provably_nonzero(const Expr* e) {
 #define ZT_MONO_MAX 16
 typedef struct { const char* sym[ZT_MONO_MAX]; int64_t pow[ZT_MONO_MAX]; int n; } ZtMono;
 
-static bool zt_exact_nonzero_rational(const Expr* e) {
+static bool zt_exact_rational(const Expr* e, bool* nonzero) {
     int64_t n = 0, d = 1;
-    if (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT) return !integer_is_zero(e);
-    if (is_rational((Expr*)e, &n, &d)) return n != 0;
-    if (is_rational_like(e)) return !integer_is_zero(e->data.function.args[0]);
+    if (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT) { *nonzero = !integer_is_zero(e); return true; }
+    if (is_rational((Expr*)e, &n, &d)) { *nonzero = n != 0; return true; }
+    if (is_rational_like(e)) { *nonzero = !integer_is_zero(e->data.function.args[0]); return true; }
+    return false;
+}
+
+/* An exact non-zero element of Q(i): a rational, or Complex[p, q] of rationals. */
+static bool zt_exact_nonzero_rational(const Expr* e) {
+    bool nz = false;
+    if (zt_exact_rational(e, &nz)) return nz;
+    Expr* re = NULL; Expr* im = NULL;
+    if (is_complex((Expr*)e, &re, &im)) {
+        bool nr = false, ni = false;
+        return zt_exact_rational(re, &nr) && zt_exact_rational(im, &ni) && (nr || ni);
+    }
     return false;
 }
 
@@ -779,12 +806,12 @@ static bool zt_monomial(const Expr* t, ZtMono* m) {
     return zt_mono_add(m, t);
 }
 
-/* Is e, read as an element of Q(x_1, ..., x_n) over its free symbols, visibly
- * non-zero?  Yes for an exact non-zero rational, a free symbol, an expanded
+/* Is e, read as an element of Q(i)(x_1, ..., x_n) over its free symbols,
+ * visibly non-zero?  Yes for an exact non-zero (Gaussian) rational, a free symbol, an expanded
  * polynomial whose terms are distinct monomials (no two can cancel, so it is
  * not the zero polynomial), and a product or integer power of such (Q[x] is
  * an integral domain).  Anything else -- a sum of non-monomials, an inexact
- * or complex coefficient, a radical, a named constant -- is "not visibly", and
+ * coefficient, a radical, a named constant -- is "not visibly", and
  * the caller goes on to the full normalisation.
  *
  * Why: Rubi asks EqQ[u, v] = PossibleZeroQ[u - v] || Refine[u == v] tens of
@@ -793,8 +820,8 @@ static bool zt_monomial(const Expr* t, ZtMono* m) {
  * Expand, Together, Cancel and a FLINT round trip: 10-45 us a question, and
  * about a third of an Int.  This answers them by one walk of the expression.
  * The verdict is the one decide_rational gives for the same input (the same
- * symbol criterion, is_pure_rational_function's), only reached without the
- * normalisation. */
+ * symbol criterion, is_pure_gaussian_rational_function's), only reached
+ * without the normalisation. */
 static bool zt_visibly_nonzero_rational(const Expr* e, int depth) {
     if (depth > 8) return false;
     if (zt_exact_nonzero_rational(e)) return true;
@@ -839,15 +866,21 @@ static ZeroTestResult decide_rational(const Expr* e) {
     Expr* expanded = expr_expand((Expr*)e);
     if (expanded) {
         bool z = is_zero_poly(expanded);
+        /* A polynomial whose expansion is visibly non-zero (distinct monomials)
+         * is decided here: Expand is exact on Q(i)[x], so Together and Cancel
+         * (~0.3 ms for Gaussian coefficients) could only confirm it. */
+        bool nz = !z && zt_visibly_nonzero_rational(expanded, 0) &&
+                  is_pure_gaussian_rational_function(e);
         expr_free(expanded);
         if (z) return ZERO_TEST_TRUE;
+        if (nz) return ZERO_TEST_FALSE;
     }
 
     /* Attempt 2: Together ∘ Cancel.  Required for sums of rational forms
      * such as 1/x + 1/y - (x + y)/(x y), which Expand alone won't reduce.
      *
      * Both verdicts this attempt can return are gated on
-     * is_pure_rational_function(e) below: off that class a zero is downgraded
+     * is_pure_gaussian_rational_function(e) below: off that class a zero is downgraded
      * to UNKNOWN (Together's branch-unsound log identities) and so is a
      * non-zero (opaque transcendental atoms).  So outside Q(x_1, ..., x_n) the
      * normalisation can never decide anything, and it is skipped -- it is not
@@ -855,7 +888,7 @@ static ZeroTestResult decide_rational(const Expr* e) {
      * difference) sent Together into a ~14 s combination over several
      * algebraic generators, only for the result to be discarded before the
      * millisecond numeric ladder decided it. */
-    if (!is_pure_rational_function(e)) return ZERO_TEST_UNKNOWN;
+    if (!is_pure_gaussian_rational_function(e)) return ZERO_TEST_UNKNOWN;
 
     Expr* tg = internal_together((Expr*[]){expr_copy((Expr*)e)}, 1);
     if (!tg) return ZERO_TEST_UNKNOWN;
@@ -889,7 +922,7 @@ static ZeroTestResult decide_rational(const Expr* e) {
          * NON-identity such as Log[x^2] - 2 Log[x] to zero.  Defer those to the
          * numeric sampler, which confirms true identities and detects the branch
          * dependence of the false ones. */
-        if (is_pure_rational_function(e)) return ZERO_TEST_TRUE;
+        if (is_pure_gaussian_rational_function(e)) return ZERO_TEST_TRUE;
         return ZERO_TEST_UNKNOWN;
     }
     /* Normalization completed but the numerator is a non-zero polynomial.  If the
@@ -899,7 +932,7 @@ static ZeroTestResult decide_rational(const Expr* e) {
      * transcendental atom (Sin[x], Log[x], …) treated as an opaque indeterminate
      * can make a genuine identity look like a non-zero polynomial, so FALSE here
      * would be unsound — defer to the numeric sampler. */
-    if (is_pure_rational_function(e)) return ZERO_TEST_FALSE;
+    if (is_pure_gaussian_rational_function(e)) return ZERO_TEST_FALSE;
     return ZERO_TEST_UNKNOWN;
 }
 

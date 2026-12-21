@@ -1968,6 +1968,13 @@ static void test_visibly_nonzero_polynomials(void) {
     /* named constants keep their own path: Degree is Pi/180 */
     assert_pzq("PossibleZeroQ[180 Degree - Pi]", "True");
     assert_pzq("PossibleZeroQ[GoldenRatio^2 - GoldenRatio - 1]", "True");
+    /* over Q(i): decided exactly, not sampled */
+    assert_pzq("PossibleZeroQ[(I/2) (1 - I a) b + (5 I/2) (1 + I a) b]", "False");
+    assert_pzq("PossibleZeroQ[(I x + 1) (1 - I x) - 1 - x^2]", "True");
+    assert_pzq("PossibleZeroQ[1/(x - I) - 1/(x + I) - 2 I/(x^2 + 1)]", "True");
+    assert_pzq("PossibleZeroQ[1/(x - I) - 1/(x + I) - 2/(x^2 + 1)]", "False");
+    assert_pzq("PossibleZeroQ[x (1 + I) - x - I x]", "True");
+    assert_pzq("PossibleZeroQ[3 I x - 2 y]", "False");
     assert_eval_eq("Refine[b c - a d == 0]", "b c - a d == 0", 0);
     assert_eval_eq("Refine[(x + 1)^2 == x^2 + 2 x + 1]", "True", 0);
     Expr* p = parse_expression("First[Timing[Do[PossibleZeroQ[b c - a d + k], {k, 20000}]]] < 1.0");
