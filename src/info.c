@@ -1572,9 +1572,10 @@ void info_init(void) {
         "\tis the generalized hypergeometric function pFq(a;b;z), the series\n"
         "Sum (prod_i Pochhammer[a_i, k] / prod_j Pochhammer[b_j, k]) z^k / k!.\n"
         "Common upper/lower parameters cancel; a non-positive integer upper\n"
-        "parameter terminates the series to a polynomial. Evaluates to machine,\n"
-        "arbitrary-precision (MPFR), and complex numbers in the convergent regime\n"
-        "(p<=q for all z; p==q+1 for |z|<1), and for 2F1 in the whole plane.");
+        "parameter terminates the series to a polynomial. Numeric arguments give\n"
+        "a number correct to their precision (machine or MPFR, real or complex):\n"
+        "p<=q for all z, p==q+1 continued to the whole plane (cut z > 1 from below),\n"
+        "terminating series for every p, q.");
 
     symtab_set_docstring("Hypergeometric0F1",
         "Hypergeometric0F1[b, z]\n"

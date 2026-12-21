@@ -5178,6 +5178,15 @@ Expr* flint_num_hyp_certified(int kind, int reg, const Expr* const* a, size_t p,
     if (hc_run(&s, outb, R)) {
         if (acb_contains_zero(R)) acb_zero(R);
         out = acb_to_expr(R, outb);
+        /* past MPFR's exponent range: Overflow[], announced (General::ovfl),
+         * as Exp[2.*^150] is -- acb_to_expr's Overflow[] is silent */
+        if (out && out->type == EXPR_FUNCTION && out->data.function.head->type == EXPR_SYMBOL &&
+            out->data.function.head->data.symbol.name == SYM_Overflow) {
+            expr_free(out);
+            Expr* inf = expr_new_mpfr_bits(53);
+            mpfr_set_inf(inf->data.mpfr, arf_sgn(arb_midref(acb_realref(R))) < 0 ? -1 : 1);
+            out = numeric_sanitize_nonfinite(inf);
+        }
         if (out && outb <= 53) out = numeric_lower_mpfr_to_machine(out);
     }
     acb_clear(R);

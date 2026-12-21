@@ -105,6 +105,7 @@ static const Probe PROBES[] = {
     { "Clip",              "Clip[x, {1., 3.}]" },
     { "Rescale",           "Rescale[x, {0., 4.}]" },
     { "HypergeometricPFQ", "HypergeometricPFQ[{1.5}, {2.5}, x]" },
+    { "HypergeometricPFQRegularized", "HypergeometricPFQRegularized[{1.5}, {2.5}, x]" },
     { "MeijerG", "MeijerG[{{1/3}, {1/4}}, {{1/5, 1/6}, {1/7}}, x]" },
     /* 6- and 7-ary: beyond PROBE_MAXARITY, so the generic probe never forms
      * a call with the right arity and reports a gap that is not there. */
