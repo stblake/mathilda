@@ -18,6 +18,11 @@ Expr* jit_try_rule(SymbolDef* def, Rule* rule, Expr* call);
  * guard? */
 bool jit_rule_shape(const Rule* rule, const SymbolDef* def);
 
+/* Free what the JIT keeps for this rule (Rule.jit): every path that frees a
+ * Rule calls it first.  A NULL Rule.jit, or one owned by another rule, is a
+ * no-op. */
+void jit_rule_release(Rule* r);
+
 /* Counters for tests: calls run compiled, compiles that succeeded, compiles
  * that bailed. */
 void jit_stats(long* runs, long* compiled, long* bailed);

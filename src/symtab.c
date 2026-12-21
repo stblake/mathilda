@@ -81,12 +81,18 @@ uint32_t symtab_rule_gen_next(void) {
     return g;
 }
 
+/* Free one rule: its pattern, replacement and JIT state. */
+static void rule_destroy(Rule* r) {
+    jit_rule_release(r);
+    expr_free(r->pattern);
+    expr_free(r->replacement);
+    free(r);
+}
+
 static void free_rule_list(Rule* r) {
     while (r) {
         Rule* next = r->next;
-        expr_free(r->pattern);
-        expr_free(r->replacement);
-        free(r);
+        rule_destroy(r);
         r = next;
     }
 }
@@ -99,9 +105,7 @@ size_t symtab_n_value_count = 0;
 static void free_n_value_list(Rule* r) {
     while (r) {
         Rule* next = r->next;
-        expr_free(r->pattern);
-        expr_free(r->replacement);
-        free(r);
+        rule_destroy(r);
         if (symtab_n_value_count) symtab_n_value_count--;
         r = next;
     }
@@ -111,9 +115,7 @@ static void free_n_value_list(Rule* r) {
 static void free_format_value_list(Rule* r) {
     while (r) {
         Rule* next = r->next;
-        expr_free(r->pattern);
-        expr_free(r->replacement);
-        free(r);
+        rule_destroy(r);
         if (symtab_format_value_count) symtab_format_value_count--;
         r = next;
     }
@@ -129,9 +131,7 @@ size_t symtab_up_value_count = 0;
 static void free_up_value_list(Rule* r) {
     while (r) {
         Rule* next = r->next;
-        expr_free(r->pattern);
-        expr_free(r->replacement);
-        free(r);
+        rule_destroy(r);
         if (symtab_up_value_count) symtab_up_value_count--;
         r = next;
     }
@@ -2203,6 +2203,7 @@ static void add_rule_in(Rule** list, Expr* pattern, Expr* replacement, bool dela
     new_rule->nonlinear = pattern_is_nonlinear(canon) ? 1 : 0;
     new_rule->all_blanks = 0;
     new_rule->jit_shape = 0;
+    new_rule->jit = NULL;
     new_rule->gen = symtab_rule_gen_next();
     rule_set_slot_keys(new_rule, canon);
     {
@@ -2404,9 +2405,7 @@ void symtab_clear_symbol(const char* symbol_name) {
     Rule* curr = def->own_values;
     while (curr) {
         Rule* next = curr->next;
-        expr_free(curr->pattern);
-        expr_free(curr->replacement);
-        free(curr);
+        rule_destroy(curr);
         curr = next;
     }
     def->own_values = NULL;
@@ -2415,9 +2414,7 @@ void symtab_clear_symbol(const char* symbol_name) {
     curr = def->down_values;
     while (curr) {
         Rule* next = curr->next;
-        expr_free(curr->pattern);
-        expr_free(curr->replacement);
-        free(curr);
+        rule_destroy(curr);
         curr = next;
     }
     def->down_values = NULL;
@@ -2635,9 +2632,7 @@ static bool remove_matching_from(Rule** list, const Expr* lhs) {
 
         if (prev) prev->next = curr->next;
         else *list = curr->next;
-        expr_free(curr->pattern);
-        expr_free(curr->replacement);
-        free(curr);
+        rule_destroy(curr);
         /* Removing a rule invalidates cached evaluations that relied on it. */
         eval_clock_bump();
         removed = true;
@@ -2671,9 +2666,7 @@ void symtab_clear_messages(const char* symbol_name) {
         Rule* next = curr->next;
         if (hit) {
             if (prev) prev->next = next; else md->down_values = next;
-            expr_free(curr->pattern);
-            expr_free(curr->replacement);
-            free(curr);
+            rule_destroy(curr);
             removed = true;
         } else {
             prev = curr;
@@ -2748,9 +2741,7 @@ bool symtab_remove_matching_sub_value(const char* symbol_name, const Expr* lhs) 
         if (!same) continue;
         if (prev) prev->next = curr->next;
         else def->sub_values = curr->next;
-        expr_free(curr->pattern);
-        expr_free(curr->replacement);
-        free(curr);
+        rule_destroy(curr);
         eval_clock_bump();
         removed = true;
         break;
@@ -3416,9 +3407,7 @@ bool symtab_remove_matching_up_value(const char* symbol_name, const Expr* lhs) {
 
         if (prev) prev->next = curr->next;
         else def->up_values = curr->next;
-        expr_free(curr->pattern);
-        expr_free(curr->replacement);
-        free(curr);
+        rule_destroy(curr);
         if (symtab_up_value_count) symtab_up_value_count--;
         eval_clock_bump();
         removed = true;

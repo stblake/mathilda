@@ -1474,6 +1474,7 @@ managed body.
   - **Locals.** Module locals declared without a value take the single type their assignments give them. A local that might be read before it is assigned refuses the body.
   - **Exactness.** The interpreter's exact answers are kept: Integer/Integer division, an Integer power with a non-literal exponent, and elementary or special functions of Integers bail, as does an `If`/`Which`/`Switch` with branches of different numeric types.
   - **Declining.** The compiled body has no fallback of its own. On an overflow, a failed `Part` or an argument of another shape it declines, and the rule applies as usual, so results never depend on whether it ran. A test suite compares every case with the JIT off and on.
+  - **Cache.** Each rule keeps its own compiled entries (up to four argument signatures) and its "does not compile" verdicts, freed with the rule and dropped when it is redefined. So a body is compiled, or found not to compile, once per signature however many definitions are in use.
   - **Not compiled:** functions local to a Module (their symbols must stay reclaimable). It is also off under `Trace`, and off entirely with `MATHILDA_NO_AUTOCOMPILE`.
   - **Diagnostics.** `Internal`JitStats[]` counts compiled runs, compilations and bails. `MATHILDA_COMPILE_DIAG=1` names each definition that did not compile and the subexpression that stopped it.
   - **Effect** (benchmark 115, ms):

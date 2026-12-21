@@ -81,6 +81,12 @@ typedef struct Rule {
      * replaced in place, so a cache entry for a freed rule whose address is
      * reused, or for an edited one, never matches. */
     uint32_t gen;
+    /* The DownValue JIT's state for this rule (src/compile/jit.c: its shape,
+     * compiled entries, and the "does not compile" verdicts), NULL until the
+     * rule is first called with machine-typed arguments.  Owned by the rule:
+     * freed with it through jit_rule_release, so one rule's verdicts are never
+     * evicted by another's. */
+    struct JitSlot* jit;
     /* §3.5 per-argument shape keys, a wider sieve than first_arg_head_canon:
      * one RuleSlotKey per leading fixed-length argument slot of the pattern
      * (up to RULE_SLOT_KEYS; all slots when the head is Orderless, which then

@@ -17,6 +17,7 @@
 #include "core.h"
 #include "print.h"
 #include "compile/autocompile.h"
+#include "compile/jit.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -182,6 +183,44 @@ static void test_trace(void) {
     } else printf("ok:   Trace sees the interpreted body\n");
 }
 
+/* Issue #204: each rule keeps its own entries, so a body is compiled (or found
+ * not to compile) once per signature however many rules are busy.  Before, the
+ * entries lived in a 256-slot table indexed by a hash of the Rule pointer, and
+ * two rules sharing a slot evicted each other: 600 functions called in turn were
+ * compiled again on every round. */
+static void test_many_rules_keep_verdicts(void) {
+    long r0, c0, b0, r1, c1, b1, r2, c2, b2;
+    /* 600 bodies that do not compile (an If joining an Integer and a
+     * Rational) and 600 that do. */
+    run("Do[With[{s = Symbol[\"jmb\" <> ToString[k]], t = Symbol[\"jmc\" <> ToString[k]], kk = k},"
+        " s[x_] := If[EvenQ[x], x/2 + kk, 3 x + 1 + kk]; t[x_] := x x + kk], {k, 600}];"
+        " jmfs = Join[Table[Symbol[\"jmb\" <> ToString[k]], {k, 600}],"
+        "             Table[Symbol[\"jmc\" <> ToString[k]], {k, 600}]];");
+    const char* round = "Do[f[7]; f[7]; f[7], {f, jmfs}]";
+    run(round);
+    jit_stats(&r0, &c0, &b0);
+    run(round);
+    jit_stats(&r1, &c1, &b1);
+    run(round);
+    jit_stats(&r2, &c2, &b2);
+    if (b1 != b0 || b2 != b0 || c1 != c0 || c2 != c0) {
+        printf("FAIL: bodies compiled again: Compiled %ld/%ld/%ld, Bailed %ld/%ld/%ld\n",
+               c0, c1, c2, b0, b1, b2);
+        failures++;
+    } else printf("ok:   1200 rules: each body compiled once (Compiled %ld, Bailed %ld)\n", c0, b0);
+    if (r2 - r1 != 1800) {
+        printf("FAIL: compiled bodies not reused: %ld runs in a round, expected 1800\n", r2 - r1);
+        failures++;
+    } else printf("ok:   1200 rules: every compiled body reused\n");
+    /* The JIT state goes with its rule: a definition compiled for two
+     * signatures, then cleared or redefined, leaks nothing. */
+    int64_t d = test_eval_live_delta(
+        "jlk[x_] := x x + 1; jlk[2]; jlk[3]; jlk[4]; jlk[2.5]; jlk[3.5];"
+        " jlk[x_] := x x + 2; jlk[2]; jlk[3]; Clear[jlk]", 4);
+    if (d != 0) { printf("FAIL: reclaimed rule's JIT state leaks %lld bytes\n", (long long)d); failures++; }
+    else printf("ok:   JIT state freed with its rule\n");
+}
+
 static void test_leaks(void) {
     /* compile every entry first: the cache is not a leak */
     for (int i = 0; i < 3; i++)
@@ -200,6 +239,7 @@ int main(void) {
     test_exact_constants();
     test_invalidation();
     test_trace();
+    test_many_rules_keep_verdicts();
     test_leaks();
     if (failures) { printf("%d JIT test(s) FAILED.\n", failures); return 1; }
     printf("All JIT tests passed!\n");

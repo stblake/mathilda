@@ -31,9 +31,12 @@
  * this returns NULL and the caller applies the rule exactly as it would have.
  * So the answer is the interpreter's whether or not the program runs.
  *
- * Entries live in a small table keyed on (rule, Rule.gen), at most JIT_SIGS
- * argument signatures per rule.  A body that does not compile is remembered as
- * such and never retried for that signature.  MATHILDA_NO_AUTOCOMPILE turns
+ * A rule's entries hang off the Rule itself (Rule.jit, a JitSlot owned by this
+ * file and released with the rule by jit_rule_release), at most JIT_SIGS
+ * argument signatures per rule, and are dropped when Rule.gen moves (the rule
+ * was edited in place).  A body that does not compile is remembered as such and
+ * never retried for that signature, however many other rules are busy: there is
+ * no shared table for one rule's entry to evict another's from.  MATHILDA_NO_AUTOCOMPILE turns
  * this off with the rest of auto-compilation; Trace turns it off per call. */
 
 #include "jit.h"
@@ -54,7 +57,6 @@
 #define JIT_MAX_ARGS  16          /* parameters + hidden globals */
 #define JIT_MAX_DEPS  32
 #define JIT_SIGS      4
-#define JIT_SLOTS     256         /* rules with live entries */
 #define JIT_MAX_NODES 20000       /* rewritten body size cap */
 #define JIT_INLINE_DEPTH 6
 #define JIT_MAX_HOIST 4
@@ -91,16 +93,19 @@ typedef struct {
     Expr* body0;                 /* owned */
 } JitShape;
 
-typedef struct {
-    Rule* rule;
+/* One rule's state: its shape and the entries built for it, valid while
+ * (rule, gen) is unchanged.  Allocated on the rule's first machine-typed call;
+ * the entries grow one at a time up to JIT_SIGS. */
+struct JitSlot {
+    Rule* rule;                        /* the owner: Rule.jit of no other rule */
     uint32_t gen;
     unsigned calls;
     int nent;
-    JitEntry ent[JIT_SIGS];
+    JitEntry* ent;                     /* nent of them, JIT_SIGS at most */
     JitShape shape;
-} JitSlot;
+};
+typedef struct JitSlot JitSlot;
 
-static JitSlot g_slots[JIT_SLOTS];
 static long g_runs, g_compiled, g_bailed;
 
 void jit_stats(long* runs, long* compiled, long* bailed) {
@@ -137,21 +142,40 @@ static void entry_clear(JitEntry* en) {
     memset(en, 0, sizeof *en);
 }
 
-static void slot_clear(JitSlot* s) {
+/* Drop everything built for the rule; the slot keeps its owner. */
+static void slot_reset(JitSlot* s) {
     for (int i = 0; i < s->nent; i++) entry_clear(&s->ent[i]);
+    free(s->ent);
     if (s->shape.body0) expr_free(s->shape.body0);
+    Rule* r = s->rule;
     memset(s, 0, sizeof *s);
+    s->rule = r;
 }
 
+/* The rule's own state for its current definition, or NULL (out of memory). */
 static JitSlot* slot_for(Rule* r) {
-    size_t h = ((size_t)r >> 4) * 2654435761u;
-    JitSlot* s = &g_slots[h % JIT_SLOTS];
-    if (s->rule != r || s->gen != r->gen) {
-        slot_clear(s);                 /* evict whatever was there */
+    JitSlot* s = r->jit;
+    if (s && s->rule != r) s = NULL;   /* a shallow copy of another rule's struct */
+    if (!s) {
+        s = calloc(1, sizeof *s);
+        if (!s) return NULL;
         s->rule = r;
+        s->gen = r->gen;
+        r->jit = s;
+    } else if (s->gen != r->gen) {
+        slot_reset(s);                 /* the rule was redefined in place */
         s->gen = r->gen;
     }
     return s;
+}
+
+void jit_rule_release(Rule* r) {
+    JitSlot* s = r ? r->jit : NULL;
+    if (!s) return;
+    r->jit = NULL;
+    if (s->rule != r) return;          /* not this rule's to free */
+    slot_reset(s);
+    free(s);
 }
 
 /* ---------------------------------------------------------- value types -- */
@@ -651,6 +675,7 @@ Expr* jit_try_rule(SymbolDef* def, Rule* rule, Expr* call) {
     for (size_t i = 0; i < np; i++)
         if (!value_type(call->data.function.args[i], &pt[i])) return NULL;
     JitSlot* s = slot_for(rule);
+    if (!s) return NULL;
     if (!s->shape.ready) shape_init(&s->shape, rule);
     if (!s->shape.ok || s->shape.np != np) return NULL;
     /* A list parameter matches only a list of exactly its length. */
@@ -679,8 +704,13 @@ Expr* jit_try_rule(SymbolDef* def, Rule* rule, Expr* call) {
     }
     if (!en) {
         int k;
-        if (s->nent < JIT_SIGS) k = s->nent++;
-        else {
+        if (s->nent < JIT_SIGS) {
+            JitEntry* grown = realloc(s->ent, (size_t)(s->nent + 1) * sizeof *grown);
+            if (!grown) return NULL;
+            s->ent = grown;
+            k = s->nent++;
+            memset(&s->ent[k], 0, sizeof s->ent[k]);
+        } else {
             k = (int)(s->calls % JIT_SIGS);   /* replace one */
             entry_clear(&s->ent[k]);
         }
