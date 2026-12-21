@@ -153,8 +153,10 @@ static void test_counterexample(void) {
 }
 
 static void test_kauers_examples(void) {
-    /* Kauers' Examples 2, 4 and 8 live on y^2 = x^2 + 1: no one-point model
-       in this package (a decline, never a verdict); TragerKauers answers */
+    /* Kauers' Examples 2, 4 and 8 live on y^2 = x^2 + 1 (gcd(2, 2) = 2, two
+       places at infinity, no rational branch point): decided on the one-point
+       model at the rational place y/x -> 1 at infinity (genus 0, O_P = Q[u1],
+       u1 = (x + y)/2); TragerKauers (C_ab models only) still answers them */
     const char* ks[] = {
         "Sqrt[x^2 + 1]/(x^4 + 1)",
         "Sqrt[x^2 + 1]/(x^3 + 1)",
@@ -162,15 +164,51 @@ static void test_kauers_examples(void) {
         NULL };
     for (int i = 0; ks[i]; i++) {
         char buf[2048];
-        snprintf(buf, sizeof buf, "Module[{d = Trager`GroebnerLogPart[%s, x]}, d[\"Verdict\"] === \"Decline\" && "
-                 "MemberQ[{\"NoOnePointModel\", \"SeveralComponents\"}, d[\"Reason\"]]]", ks[i]);
+        GB_ELEMENTARY(ks[i]);
+        snprintf(buf, sizeof buf, "Module[{d = Trager`GroebnerLogPart[%s, x]}, d[\"Stage\"] === \"QBasis\" && "
+                 "d[\"Model\"][\"Type\"] === \"OnePoint\" && d[\"Weights\"] === d[\"Degrees\"]]", ks[i]);
         TR_TRUE(buf);
         TR_ANTIDERIV(ks[i], "TragerKauers");
     }
-    /* the pinned method declines visibly */
-    TR_TRUE("MatchQ[Quiet[Integrate`Groebner[Sqrt[x^2 + 1]/(x^4 + 1), x]], {\"failed\", _String}]");
-    TR_TRUE("MatchQ[Quiet[Integrate[Sqrt[x^2 + 1]/(x^4 + 1), x, Method -> \"Groebner\"]], HoldPattern[Integrate[_, x, Method -> \"Groebner\"]]]");
-    printf("  Kauers examples (no one-point model): ok\n");
+    printf("  Kauers examples (one-point model at infinity): ok\n");
+}
+
+static void test_one_point_models(void) {
+    /* the public model: y^3 = 1 + x^3 (three places at infinity, one rational) */
+    TR_TRUE("Module[{m = Trager`OnePointModel[y^3 == 1 + x^3, {x, y}]},"
+            " m[\"Type\"] === \"OnePoint\" && m[\"Place\"] === {x -> Infinity, y/x -> 1} && m[\"Genus\"] === 1 &&"
+            " m[\"Semigroup\"] === {2, 3} && m[\"Gaps\"] === {1} &&"
+            " m[\"Functions\"] === {Trager`u1 -> (x^2 + x y + y^2)/3, Trager`u2 -> (-1 + x^3 + x^2 y + x y^2)/3} &&"
+            " m[\"Relations\"] === {7/27 - Trager`u1^3 + Trager`u2 + Trager`u2^2}]");
+    /* the relation holds on the curve */
+    TR_TRUE("Module[{m = Trager`OnePointModel[y^3 == 1 + x^3, {x, y}]},"
+            " PolynomialRemainder[Expand[Numerator[Together[m[\"Relations\"][[1]] /. m[\"Functions\"]]]], y^3 - 1 - x^3, y] === 0]");
+    TR_TRUE("Module[{m = Trager`OnePointModel[y^2 == x^2 + 1, {x, y}]},"
+            " m[\"Genus\"] === 0 && m[\"Semigroup\"] === {1} && m[\"Functions\"] === {Trager`u1 -> (x + y)/2} && m[\"Relations\"] === {}]");
+    /* genus 2 at a non-Weierstrass place: semigroup <3, 4, 5>, four relations */
+    TR_TRUE("Module[{m = Trager`OnePointModel[y^2 == x^6 + x + 1, {x, y}]},"
+            " m[\"Semigroup\"] === {3, 4, 5} && m[\"Gaps\"] === {1, 2} && Length[m[\"Relations\"]] === 4 &&"
+            " AllTrue[m[\"Relations\"], PolynomialRemainder[Expand[Numerator[Together[# /. m[\"Functions\"]]]], y^2 - x^6 - x - 1, y] === 0 &]]");
+    /* a C_ab curve is its own model; a curve without a rational place declines */
+    TR_TRUE("Trager`OnePointModel[y^2 == x^3 + 1, {x, y}][\"Type\"] === \"Cab\"");
+    TR_TRUE("Trager`OnePointModel[y^2 == -x^2 - 1, {x, y}][\"Reason\"] === \"NoRationalPlace\"");
+    /* an ordinary finite place: y^2 = x^4 + 1 has only (0, +-1) and the two
+       places at infinity rational; the residue at x = 0 forces infinity */
+    GB_ELEMENTARY("1/(x Sqrt[x^4 + 1])");
+    GB_NONELEM("1/((x - 1) Sqrt[x^4 + 1])", "NonzeroRemainder");
+    GB_ELEMENTARY("1/(x Sqrt[x^2 + 1])");
+    GB_ELEMENTARY("1/((x - 2) Sqrt[x^2 + 1])");
+    /* the book's example: (3x - 3y)/(2y^2) on y^3 = 1 + x^3, two components */
+    TR_TRUE("Module[{f = (3 x - 3 (1 + x^3)^(1/3))/(2 (1 + x^3)^(2/3)), d}, d = Trager`GroebnerLogPart[f, x];"
+            " d[\"Verdict\"] === \"Elementary\" && Length[d[\"Components\"]] === 2 && TrueQ[PossibleZeroQ[D[d[\"Antiderivative\"], x] - f]]]");
+    /* nested radicals (Unnest) and several radicands (Kummer split) */
+    GB_ELEMENTARY("1/(x Sqrt[1 + Sqrt[x]])");
+    GB_ELEMENTARY("1/(Sqrt[x] Sqrt[x + 1])");
+    TR_TRUE(GB("1/(x Sqrt[1 + Sqrt[x]])") "[\"Reduction\"][[1]] === \"Unnest\"");
+    TR_TRUE(GB("Sqrt[x^2 + 1] + 1/Sqrt[x^3 + 1]") "[\"Verdict\"] === \"NotElementary\"");
+    /* algebraic constants stay declined */
+    TR_TRUE(GB("1/((x - Sqrt[2]) Sqrt[x^3 + 1])") "[\"Reason\"] === \"ConstantField\"");
+    printf("  one-point models: ok\n");
 }
 
 static void test_root_frame(void) {
@@ -220,7 +258,6 @@ static void test_public_values(void) {
     TR_TRUE("Sort[Keys[" GB("1/(2 x Sqrt[x^3 + 1])") "]] === Sort[{\"Curve\", \"Model\", \"Residues\", \"QBasis\", \"Divisors\","
             " \"Ideals\", \"Orders\", \"Bases\", \"Weights\", \"Degrees\", \"Generators\", \"LogPart\", \"AlgebraicPart\","
             " \"Remainder\", \"Antiderivative\", \"Verdict\", \"Certificate\", \"Engine\", \"Stage\", \"Reason\"}]");
-    TR_TRUE(GB("Sqrt[x^2 + 1] + 1/Sqrt[x^3 + 1]") "[\"Verdict\"] === \"Decline\"");
     TR_TRUE(GB("1/(x^2 + 1)") "[\"Reason\"] === \"NoRadical\"");
     TR_TRUE("Head[Trager`GroebnerLogPart[1/Sqrt[x^3 + 1], x, \"Stages\" -> {\"Bogus\"}]] === Symbol");
     printf("  public values: ok\n");
@@ -258,6 +295,7 @@ int main(void) {
     test_counterexample();
     test_kauers_examples();
     test_root_frame();
+    test_one_point_models();
     test_routines();
     test_public_values();
     test_method_and_engines();

@@ -3707,11 +3707,11 @@ monotonically down.
     `### Integrate\`Trager` below.
   - `"Groebner"` — `Integrate\`Groebner[f, x]` (unreleased): the same pipeline with the
     logarithmic part of each component decided by the Groebner decision procedure on a
-    one-point model of the curve (see `### Trager\`GroebnerLogPart` below). It never
-    falls back to Trager's construction: a curve with no one-point model (in this
-    release: `Y^m = G` with `G` squarefree and `gcd(m, deg G) = 1`, possibly after a
-    rational branch point is moved to infinity) gives `{"failed", reason}` and
-    `Integrate::tragerfail`, which names the method.
+    one-point model of the curve (see `### Trager\`GroebnerLogPart` below): the C_ab
+    model, else the ring of the functions with poles only at a rational place
+    (`Trager\`OnePointModel`). It never falls back to Trager's construction: a curve
+    with no rational place found, or a constant field other than Q, gives
+    `{"failed", reason}` and `Integrate::tragerfail`, which names the method.
   - `"TragerKauers"` — `Integrate\`TragerKauers[f, x]`: the same pipeline with the
     logarithmic part found by Kauers' Groebner-basis heuristic (2008). It is faster
     on many inputs but incomplete: it declines where the heuristic does not close.
@@ -6470,10 +6470,13 @@ Q[Z]/(q). Where the heuristic does not close (e.g. `(x^4 + 1)^(-1/4)`) the metho
 declines. Its non-elementarity certificates come only from the shared stages 3–6.
 
 Since the Groebner decision procedure (unreleased), a component whose curve has a
-one-point model goes to it first (`Trager\`GroebnerLogPart` below: Kauers' per-factor
+C_ab model goes to it first (`Trager\`GroebnerLogPart` below: Kauers' per-factor
 ideals tested once each by the weighted-order criterion, then the complete Q-basis
 core), within `"GroebnerKauersBudget"` CPU seconds (default 30). Its certificates are
-proofs, so `TragerKauers` now certifies non-elementarity on those curves too. On any
+proofs, so `TragerKauers` now certifies non-elementarity on those curves too. The
+one-point models of other curves (`Trager\`OnePointModel`) are left to
+`Method -> "Groebner"`: they run the Q-basis stage over the field of all residues,
+which this route avoids (option `"GroebnerKauersOnePoint"`, default `False`). On any
 other curve, or after that budget, the lexicographic heuristic above runs, now re-run
 once on its residual when the residual is again a remainder `(N2/E2) Y dx`
 (Kauers' Example 9; option `"KauersRounds"`, default 2), and Trager's construction
@@ -6484,8 +6487,9 @@ after it. With `Trager\`$LogPartEngineLog = {}` each component appends
 ### Trager`GroebnerLogPart
 
 **`Trager\`GroebnerLogPart[f, x]`** (unreleased) decides whether the integral of `f` --
-a rational function of `x` times one radical power on a curve `Y^m = G(x)`, plus a
-rational part -- is elementary, by Groebner bases, and returns the record of the
+an algebraic function of `x` over Q: a rational function of `x` times radical powers
+on a curve `Y^m = G(x)`, plus a rational part; several components, nested radicals
+and several radicands are reduced to that (below) -- is elementary, by Groebner bases, and returns the record of the
 decision. It completes Kauers' heuristic. Kauers searches the reduced basis of `J^k`
 for a generator, for `k` up to a fixed bound. That search can miss a generator that is
 not a basis element. It also has no proved stopping `k`, and per-value residue
@@ -6494,9 +6498,11 @@ divisors are not Trager's Q-basis divisors. The procedure:
 1. **One-point model.** The curve is used as is when `G` is squarefree and
    `gcd(m, deg G) = 1`. Then there is one place `P` at infinity, it is rational, and
    `Q[x, Y]/(Y^m - G)` is the integral closure. Otherwise a rational root `a` of `G` of
-   multiplicity prime to `m` is moved to infinity (`x = a + 1/z`). Any other curve is
-   `"Verdict" -> "Decline"`, `"Reason" -> "NoOnePointModel"`. The model is an
-   Association (ring, weights, frame), so further models plug in.
+   multiplicity prime to `m` is moved to infinity (`x = a + 1/z`). Any other curve
+   gets the one-point model of `Trager\`OnePointModel` (below) at a rational place off
+   the residue divisors, in a frame where the differential is regular at infinity
+   (the curve itself, or an ordinary point moved to infinity). A curve with no
+   rational place found is `"Verdict" -> "Decline"`, `"Reason" -> "NoRationalPlace"`.
 2. **Weighted order.** `x` and `Y` have pole orders `m` and `deg G` at `P`. The weight
    matrix `{{m, deg G}, {0, 1}}` (residue-field generators in a lower block) orders
    the monomials `x^a Y^b`, `b < m`, by pole order, and their weights are distinct.
@@ -6504,8 +6510,12 @@ divisors are not Trager's Q-basis divisors. The procedure:
    Then `a` is principal iff `w(f) = dim O/a`, and then `a = f O`. Negative
    coefficients go through `g = Prod A_i^(N b_i)`. Its divisor is `N B + C`, where `C`
    is the conjugate places, so the closed form of the ideal quotient `g O : I(N B)` is
-   `I(C)`. `N delta` is principal iff `I(N A) I(C)` is, and then `u = f/g`.
-4. **Stages.** The `"PerFactor"` stage takes one factor `q` of the residue polynomial
+   `I(C)`. `N delta` is principal iff `I(N A) I(C)` is, and then `u = f/g`. On a
+   one-point model `g` is the least element of `I(N B)` (`div g = N B + C - w(g) P`)
+   and the tested ideal is the quotient `(g I(N A) : I(N B)) = I(N A) I(C)`.
+4. **Stages.** On a one-point model at a finite place only the `"QBasis"` stage
+   runs: the per-value divisor `Delta(gamma) - kappa P` needs `P` at infinity of a
+   C_ab frame. The `"PerFactor"` stage takes one factor `q` of the residue polynomial
    at a time, over `Q(gamma)`. It tests the per-value divisor `Delta(gamma) - kappa P`
    once, at its only possible order. If every factor passes, its answer or certificate
    is final; otherwise it gives no verdict. The `"QBasis"` stage is complete. It groups
@@ -6531,7 +6541,7 @@ The record keys:
 
 | Key | Content |
 |---|---|
-| `"Curve"`, `"Model"` | `{Y^m == G}`; `<|"Type" -> "Cab", "Frame", "Variables", "Relation", "Weights", "WeightMatrix"|>` |
+| `"Curve"`, `"Model"` | `{Y^m == G}`; `<|"Type" -> "Cab", "Frame", "Variables", "Relation", "Weights", "WeightMatrix"|>`, or the `"OnePoint"` record of `Trager\`OnePointModel` |
 | `"Residues"`, `"QBasis"` | all residues; the `beta_j` (`"PerFactor"`: one residue per factor) |
 | `"Divisors"` | `{A_j, B_j}` as lists `{residue, multiplicity}` (`"PerFactor"`: `{{gamma, 1}}, {{Infinity, kappa}}`) |
 | `"Ideals"`, `"Orders"` | the bases of `I(N_j A_j)`, `I(N_j B_j)`; the `N_j` |
@@ -6562,7 +6572,74 @@ The routines under their algorithm names:
 | the odd part of `D[Log[(y - x - 2)^3/((y - 2 x + 1) (y - 3 x + 4)^2)], x]`, `y = Sqrt[x^3 - 2]` | `"PerFactor"` declines (residues `±1/2, ±1, ±3/2`, each per-value divisor of infinite order); `"QBasis"`: `beta = 1/2`, `N = 1`, `"Elementary"` |
 | `Trager\`GroebnerLogPart[5/((x - 3) Sqrt[x^3 - 2]), x]` | `"NotElementary"`, `{"NonTorsion", <|"Primes" -> {7, 11}, ...|>}` |
 | `Trager\`GroebnerLogPart[1/((x - 2) Sqrt[x^3 + 1]), x]` | `"NotElementary"`, `{"NonzeroRemainder", ...}` (torsion, `N = 6`, nonzero holomorphic remainder) |
-| `Trager\`GroebnerLogPart[Sqrt[x^2 + 1]/(x^4 + 1), x]` | `"Decline"`, `"NoOnePointModel"` |
+| `Trager\`GroebnerLogPart[Sqrt[x^2 + 1]/(x^4 + 1), x]` | `"Elementary"` on the one-point model at `y/x -> 1` (Kauers' Example 2; genus 0, `O_P = Q[u1]`, `u1 = (x + y)/2`), `"Orders" -> {1, 1}` |
+| `Trager\`GroebnerLogPart[x/Sqrt[x^4 + 10 x^2 - 96 x - 71], x]` | `"Elementary"`, `"Orders" -> {8}`, `"Weights" -> {8}`, `"Degrees" -> {8}` (one-point model at `(-1, 6)` after the ordinary point `0` is moved to infinity; semigroup `<2, 3>`) |
+| `Trager\`GroebnerLogPart[(3 x - 3 (1 + x^3)^(1/3))/(2 (1 + x^3)^(2/3)), x]` | `"Elementary"`, two `"Components"` (the `y` part on the C_ab model at the branch point `-1`, the `y^2` part on a one-point model) |
+
+**Several components and other radicals.** An integrand `Sum_i c_i(x) yh^i` with
+several nonzero `c_i` is decided one component at a time: the integral is elementary
+iff the integral of each component is (over `Q(zeta)` the components are the
+eigencomponents of `yh -> zeta yh`, and an elementary integral projects onto an
+elementary integral of each; Liouville's theorem does not depend on the constant
+field). The record then has `"Components"` (one record each) and the summed
+`"Antiderivative"`; a certificate is `{"Component", <|"Component" -> i, "Certificate" -> ...|>}`.
+Nested radicals go through `Unnest` (`x = phi(u)` rational; an antiderivative maps
+back, and is verified; a certificate transfers when the field is the same) and
+several radicands through the Kummer split (each Kummer piece through one radical;
+a piece alone in its class that is not elementary certifies `f`), as in Trager's
+pipeline; the record has `"Reduction"` (`{"Unnest", u -> ...}` or `"Kummer"`).
+Still declined: `"ConstantField"` (algebraic numbers or parameters among the
+constants: the models and residue fields are built over Q, and a number-field
+constant field would need towers `K(gamma)` over `K`), `"Compositum"` (a Kummer
+class with several monomials: a general plane curve) and `"NestedRadicals"` (Unnest
+does not flatten it), both because the residue ideals `<A^e, Y - Phi_e>` assume `Y`
+is a radical; and `"NoRationalPlace"`.
+
+### Trager`OnePointModel
+
+**`Trager\`OnePointModel[y^m == G, {x, y}]`** (unreleased) is a one-point model of the
+curve `y^m = G(x)` (`G` over Q, `y^m - G` absolutely irreducible and reduced): the
+ring `O_P` of the functions whose only poles are at one rational place `P`, presented
+so that the weighted-order criterion of `Trager\`GroebnerLogPart` applies. A C_ab
+curve is its own model (`"Type" -> "Cab"`). Any other curve:
+
+1. **The place.** A rational place at infinity when `m | deg G` and `lc(G)` is an
+   `m`-th power (in `z = 1/x`, `y1 = y/x^(deg G/m)` the ordinary point `(0, lc^(1/m))`),
+   else the first rational ordinary point `(a, y0)`, `G(a) = y0^m != 0`, among the
+   rationals of height up to `tragerOption["OnePointPlaceSearch"]` (24). Inside
+   `Trager\`GroebnerLogPart` it also avoids the residue places.
+2. **Riemann-Roch.** `L(K P)`, `K = 3 g + 1`, is the part regular at infinity of the
+   fractional ideal `(x - a)^(-K) <(x - a)^K, H_K>` (`H_K = (Y^m - Phi^m)/(Y - Phi)`,
+   `Phi` the Hensel lift of `y0`), from the integral basis normalised at infinity. Its
+   dimension `K + 1 - g` is asserted.
+3. **The semigroup.** Row reduction of the Laurent pole parts at `P` gives one
+   function of each pole order that is a non-gap; the `g` gaps are asserted. The
+   minimal generators `n_1 < ... < n_s` (all `<= 3g`) give `u_i -> phi_i`, Laurent
+   leading coefficient 1 and constant term 0 at `P`.
+4. **Miura's relations.** The order is the weight `w(u_i) = n_i`, ties broken by the
+   exponent of `u_s`, then `u_(s-1)`, ..., `u_2`. The least monomial of each weight is
+   standard; each minimal non-standard monomial `mu` has the relation
+   `mu = Sum c_s sigma_s + c_0` read off the Laurent expansions (what is left in
+   `L(0)` is the value at `P`), verified on the curve. These are the reduced Groebner
+   basis of the kernel of `Q[u] -> O_P` (asserted: its leading monomials are exactly
+   the non-standard ones), and standard monomials have distinct pole orders.
+
+The record: `"Type" -> "OnePoint"`, `"Curve"`, `"Place"`, `"PlaceDegree"` (1),
+`"Genus"`, `"Semigroup"`, `"Gaps"`, `"Conductor"`, `"Variables"` (`Trager\`u1`, ...),
+`"Functions"`, `"Weights"`, `"Relations"`, `"WeightMatrix"`, `"StandardMonomials"`.
+A curve with no rational place found is a Decline record, `"NoRationalPlace"`: the
+construction over `K(P)`, `deg P > 1`, with the descent of the generator, is not
+implemented. Inside the decision, a residue ideal reaches `O_P` as the kernel of
+`O_P -> F[x]/(M)`, `u_i -> phi_i(x, Phi) mod M` (`<M, Y - Phi>` the ideal of the
+divisor off `P` and off the branch points), computed by the Buchberger-Moeller
+algorithm, and the ideal quotient `(g a : b)` the same way.
+
+| Input | Result |
+|---|---|
+| `Trager\`OnePointModel[y^3 == 1 + x^3, {x, y}]` | `"Place" -> {x -> Infinity, y/x -> 1}`, genus 1, `"Semigroup" -> {2, 3}`, `"Functions" -> {u1 -> (x^2 + x y + y^2)/3, u2 -> (-1 + x^3 + x^2 y + x y^2)/3}`, `"Relations" -> {7/27 - u1^3 + u2 + u2^2}` |
+| `Trager\`OnePointModel[y^2 == x^2 + 1, {x, y}]` | genus 0, `"Semigroup" -> {1}`, `"Functions" -> {u1 -> (x + y)/2}`, `"Relations" -> {}` |
+| `Trager\`OnePointModel[y^2 == x^6 + x + 1, {x, y}]` | `"Place" -> {x -> Infinity, y/x^3 -> 1}`, genus 2, `"Semigroup" -> {3, 4, 5}`, four relations |
+| `Trager\`OnePointModel[y^2 == -x^2 - 1, {x, y}]` | `"Decline"`, `"NoRationalPlace"` |
 
 Tests: `tests/test_groebner_logpart.c`.
 

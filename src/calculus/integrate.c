@@ -8344,25 +8344,28 @@ void integrate_init(void) {
         "Integrate`Groebner[f, x] integrates f, an algebraic function of x, through "
         "Trager's pipeline with the logarithmic part of each component decided by "
         "Groebner bases (src/internal/trager/GroebnerLogPart.m): on a one-point model "
-        "of the curve (Y^m = G, G squarefree, gcd(m, deg G) = 1, possibly after moving a "
-        "rational branch point to infinity), the Q-basis residue divisors as pairs of "
+        "of the curve (a C_ab model, or the ring of the functions with poles only at a "
+        "rational place, presented by Miura's relations), the Q-basis residue divisors as pairs of "
         "ideals, their only possible orders by reduction modulo two primes, and one "
         "principality test each by the weighted (pole-order) monomial order -- a "
         "decision procedure. It returns the verified antiderivative, {\"not elementary\", "
-        "reason} (announced as Integrate::nonelem), or {\"failed\", reason} where the "
-        "curve has no such model; there is no fallback to Trager's construction.");
+        "reason} (announced as Integrate::nonelem), or {\"failed\", reason} where no "
+        "rational place is found or the constant field is not Q; there is no fallback to "
+        "Trager's construction.");
     /* The public routines of the Groebner decision procedure: autoload stubs,
      * so they evaluate in a fresh session (Trager.m defines them). */
     {
         static const char* const gb_public[][2] = {
             { "Trager`GroebnerLogPart",
-              "Trager`GroebnerLogPart[f, x] decides the elementarity of the integral of f (one radical power on a curve Y^m = G) by the Groebner decision procedure on a one-point model and returns its record (Curve, Model, Residues, QBasis, Divisors, Ideals, Orders, Bases, Weights, Degrees, Generators, LogPart, Remainder, Verdict, Certificate, Engine)." },
+              "Trager`GroebnerLogPart[f, x] decides the elementarity of the integral of f (algebraic over Q: one radical power on a curve Y^m = G, several components, nested radicals and several radicands through Unnest and the Kummer split) by the Groebner decision procedure on a one-point model of each curve and returns its record (Curve, Model, Residues, QBasis, Divisors, Ideals, Orders, Bases, Weights, Degrees, Generators, LogPart, Remainder, Verdict, Certificate, Engine)." },
             { "Trager`ResidueDivisorIdeals",
               "Trager`ResidueDivisorIdeals[f, x] is the Q-basis residue divisors delta_j = A_j - B_j of f as pairs of ideals on its one-point model." },
             { "Trager`WeightedOrder",
               "Trager`WeightedOrder[m, G, x] is the one-point (C_ab) model of Y^m = G(x) with its pole-order weighted monomial order, or None." },
             { "Trager`GroebnerTorsionOrder",
               "Trager`GroebnerTorsionOrder[f, x] is the only possible order of each Q-basis residue divisor of f, by reduction modulo two good primes (Infinity with a certificate when they disagree)." },
+            { "Trager`OnePointModel",
+              "Trager`OnePointModel[y^m == G, {x, y}] is a one-point model of the curve y^m = G(x) over Q: the ring of the functions with poles only at a rational place P (at infinity when there is one, else an ordinary point), presented by Groebner relations in Miura's form -- the Weierstrass semigroup at P, functions u_i of pole orders n_i from the Riemann-Roch spaces L(k P), and the weighted order under which leading monomials give pole orders. A C_ab curve is its own model." },
             { "Trager`PrincipalGenerator", NULL },
         };
         for (size_t i = 0; i < sizeof gb_public / sizeof gb_public[0]; i++) {
