@@ -1,0 +1,298 @@
+/* ==========================================================================
+   277-hypergeometric -- the Maxima column.  See hypergeometric.m for the cases,
+   labels and the CHECK formula.
+
+     cd benchmarks/277-hypergeometric && maxima --very-quiet -r 'batchload("hypergeometric.mac")$'
+
+   Maxima evaluates hypergeometric([a..], [b..], z) numerically for float and
+   bigfloat arguments (real and complex), so 0F1, 1F1, 2F1 and 3F2 run in every
+   scalar class: machine = float, mpfrN = bfloat at fpprec : N, exact =
+   bfloat(hypergeometric(<exact rationals>)) at fpprec : 30 (Maxima's own exact
+   simplification first, then the bigfloat evaluation).  The regularized heads
+   have no Maxima function: F / gamma(b), as on the Python side.  Every call is
+   wrapped in errcatch; an error or an unevaluated result makes the CHECK read
+   "error" / "nonnumeric" (Maxima raises "Unable to evaluate to requested number
+   of digits" on the issue-195 polynomial rather than answer wrongly).
+
+   n/a (SKIP):
+     U.*      hypergeometric_u / kummer_u exist only as symbolic nouns: no
+              numeric evaluation at any precision.
+     *.vec.*  no array evaluation; an interpreted per-element loop costs
+              0.4-2 ms per element (measured), so 10^5 points is minutes per
+              case.  The scalar classes already time the per-call cost.
+   ========================================================================== */
+load("../harness.mac")$
+fpprec : 30$
+require(["hypergeometric"])$
+
+pts_F01 : [[(1/2), (5/2)],
+  [(3/2), (-1/2)],
+  [(13/4), (41/4)],
+  [(21/2), (-121/4)],
+  [(101/2), (301/2)],
+  [(3/2), (-2001/2)],
+  [(-5/2), (7/2)],
+  [(1/3), (1/10)],
+  [(7/3), (-1/100)],
+  [(5), (50)],
+  [(21/2), (2001/2)],
+  [(1/2), (-401/4)],
+  [(2), (1/1000)],
+  [(40), (-400)],
+  [(3/4), (250)],
+  [(2/3), (-7)],
+  [(9), (-81/2)],
+  [(1/5), (3)],
+  [(17/2), (-1)],
+  [(6), (20)]]$
+ptsC_F01 : [[(1/2), (5/2 + (1)*%i)],
+  [(3/2), (-1/2 + (2)*%i)],
+  [(13/4), (41/4 + (-3)*%i)],
+  [(21/2), (-121/4 + (5)*%i)],
+  [(101/2), (301/2 + (10)*%i)],
+  [(3/2), (-2001/2 + (1)*%i)],
+  [(-5/2), (7/2 + (1/2)*%i)],
+  [(1/3), (1/10 + (1/10)*%i)],
+  [(7/3), (-1/100 + (1/7)*%i)],
+  [(5), (50 + (50)*%i)],
+  [(21/2), (2001/2 + (-20)*%i)],
+  [(1/2), (-401/4 + (3)*%i)],
+  [(2), (1/1000 + (1/3)*%i)],
+  [(40), (-400 + (40)*%i)],
+  [(3/4), (250 + (-5)*%i)],
+  [(2/3), (-7 + (1)*%i)],
+  [(9), (-81/2 + (1)*%i)],
+  [(1/5), (3 + (2)*%i)],
+  [(17/2), (-1 + (-1/2)*%i)],
+  [(6), (20 + (4)*%i)]]$
+pts_F11 : [[(1/2), (3/2), (5/2)],
+  [(1), (2), (-40)],
+  [(-5/2), (7/2), (10)],
+  [(13/4), (1/4), (-30)],
+  [(1/3), (5/3), (100)],
+  [(10), (20), (-50)],
+  [(-20), (3/2), (5)],
+  [(2), (5/2), (1/100)],
+  [(101/2), (51/2), (-301/4)],
+  [(3/4), (-5/2), (7/2)],
+  [(1/2), (3/2), (-200)],
+  [(7), (1/2), (25)],
+  [(1/5), (9/5), (2/5)],
+  [(-7/2), (1/3), (-12)],
+  [(40), (41/2), (-3)],
+  [(2/3), (4), (-500)],
+  [(1), (1/2), (1/2)],
+  [(-30), (5), (20)],
+  [(5/2), (3/2), (300)],
+  [(1/4), (7), (-7/10)]]$
+ptsC_F11 : [[(1/2), (3/2), (5/2 + (1)*%i)],
+  [(1), (2), (-40 + (3)*%i)],
+  [(-5/2), (7/2), (10 + (2)*%i)],
+  [(13/4), (1/4), (-30 + (-5)*%i)],
+  [(1/3), (5/3), (100 + (10)*%i)],
+  [(10), (20), (-50 + (1)*%i)],
+  [(-20), (3/2), (5 + (1)*%i)],
+  [(2), (5/2), (1/100 + (1/10)*%i)],
+  [(101/2), (51/2), (-301/4 + (4)*%i)],
+  [(3/4), (-5/2), (7/2 + (1/2)*%i)],
+  [(1/2), (3/2), (-200 + (7)*%i)],
+  [(7), (1/2), (25 + (-3)*%i)],
+  [(1/5), (9/5), (2/5 + (1)*%i)],
+  [(-7/2), (1/3), (-12 + (2)*%i)],
+  [(40), (41/2), (-3 + (1)*%i)],
+  [(2/3), (4), (-500 + (20)*%i)],
+  [(1), (1/2), (1/2 + (1/2)*%i)],
+  [(-30), (5), (20 + (3)*%i)],
+  [(5/2), (3/2), (300 + (-10)*%i)],
+  [(1/4), (7), (-7/10 + (1/5)*%i)]]$
+pts_FU : [[(1/2), (3/2), (5/2)],
+  [(1), (2), (1/10)],
+  [(-5/2), (7/2), (10)],
+  [(13/4), (1/4), (30)],
+  [(1/3), (5/3), (100)],
+  [(10), (20), (50)],
+  [(2), (5/2), (1/100)],
+  [(3/4), (-5/2), (7/2)],
+  [(1/2), (3/2), (200)],
+  [(7), (1/2), (1/4)],
+  [(-3), (1/2), (2)],
+  [(3/2), (3), (5)],
+  [(1/5), (9/5), (2/5)],
+  [(5/2), (1/2), (1/2)],
+  [(2/3), (4), (3)],
+  [(1), (1), (1)],
+  [(7/2), (5/2), (15)],
+  [(1/4), (-1/3), (8)],
+  [(4), (2), (1/5)],
+  [(3/2), (1/2), (40)]]$
+ptsC_FU : [[(1/2), (3/2), (5/2 + (1)*%i)],
+  [(1), (2), (1/10 + (1/10)*%i)],
+  [(-5/2), (7/2), (10 + (2)*%i)],
+  [(13/4), (1/4), (30 + (-5)*%i)],
+  [(1/3), (5/3), (100 + (10)*%i)],
+  [(10), (20), (50 + (3)*%i)],
+  [(2), (5/2), (1/100 + (1/10)*%i)],
+  [(3/4), (-5/2), (7/2 + (1/2)*%i)],
+  [(1/2), (3/2), (200 + (7)*%i)],
+  [(7), (1/2), (1/4 + (1)*%i)],
+  [(-3), (1/2), (2 + (1)*%i)],
+  [(3/2), (3), (5 + (-2)*%i)],
+  [(1/5), (9/5), (2/5 + (1)*%i)],
+  [(5/2), (1/2), (1/2 + (1/2)*%i)],
+  [(2/3), (4), (3 + (3)*%i)],
+  [(1), (1), (1 + (1)*%i)],
+  [(7/2), (5/2), (15 + (-4)*%i)],
+  [(1/4), (-1/3), (8 + (2)*%i)],
+  [(4), (2), (1/5 + (1/5)*%i)],
+  [(3/2), (1/2), (40 + (9)*%i)]]$
+pts_F21 : [[(1/2), (1/4), (3/2), (1/2)],
+  [(1/3), (2/3), (5/6), (27/32)],
+  [(1), (1), (2), (-1/2)],
+  [(1/2), (1/2), (1), (99/100)],
+  [(2), (3), (4), (-5)],
+  [(1/4), (3/4), (7/2), (-50)],
+  [(-10), (3/2), (5/2), (3)],
+  [(1), (2), (3), (1/2)],
+  [(10), (20), (15), (1/4)],
+  [(3/2), (1/2), (2), (-1)],
+  [(1/2), (1/3), (1/4), (19/20)],
+  [(1), (1), (1/2), (-3/4)],
+  [(-20), (1/2), (3/2), (-2)],
+  [(5/2), (7/2), (1), (9/10)],
+  [(1/5), (2/5), (7/5), (-9/10)],
+  [(3), (-5/2), (1/2), (1/3)],
+  [(1/3), (1), (4/3), (-100)],
+  [(7/4), (1/4), (5/2), (-1/9)],
+  [(2/3), (5/3), (1/2), (3/5)],
+  [(1), (3/2), (5/2), (-20)]]$
+ptsC_F21 : [[(1/2), (1/4), (3/2), (1/2 + (1/2)*%i)],
+  [(1/3), (2/3), (5/6), (27/32 + (1/4)*%i)],
+  [(1), (1), (2), (-1/2 + (1/3)*%i)],
+  [(1/2), (1/2), (1), (99/100 + (1/10)*%i)],
+  [(2), (3), (4), (-5 + (3)*%i)],
+  [(1/4), (3/4), (7/2), (-50 + (10)*%i)],
+  [(-10), (3/2), (5/2), (3 + (1)*%i)],
+  [(1), (2), (3), (1/2 + (3)*%i)],
+  [(10), (20), (15), (1/4 + (1/4)*%i)],
+  [(3/2), (1/2), (2), (-1 + (1)*%i)],
+  [(1/2), (1/3), (1/4), (19/20 + (1/100)*%i)],
+  [(1), (1), (1/2), (-3/4 + (1/2)*%i)],
+  [(-20), (1/2), (3/2), (-2 + (1)*%i)],
+  [(5/2), (7/2), (1), (9/10 + (1/10)*%i)],
+  [(1/5), (2/5), (7/5), (-9/10 + (1/5)*%i)],
+  [(3), (-5/2), (1/2), (1/3 + (1/3)*%i)],
+  [(1/3), (1), (4/3), (-100 + (5)*%i)],
+  [(7/4), (1/4), (5/2), (-1/9 + (1/9)*%i)],
+  [(2/3), (5/3), (1/2), (3/5 + (1/5)*%i)],
+  [(1), (3/2), (5/2), (-20 + (2)*%i)]]$
+pts_P32 : [[(1/2), (1/4), (1), (3/2), (2), (1/2)],
+  [(1), (1), (1), (2), (2), (-1/2)],
+  [(1/3), (2/3), (1), (3/2), (5/2), (9/10)],
+  [(1), (2), (3), (4), (5), (-3/4)],
+  [(-5), (1/2), (3/2), (2), (5/2), (2)],
+  [(1/2), (1/2), (1/2), (1), (1), (1/4)],
+  [(2), (1/2), (1/3), (7/2), (5/2), (-10)],
+  [(1), (1), (1), (2), (2), (1)],
+  [(3/4), (5/4), (1), (7/4), (9/4), (-99/100)],
+  [(1/5), (1), (2), (3), (5/2), (1/3)],
+  [(1/2), (1), (1), (3/2), (2), (-2)],
+  [(1), (1), (1/2), (3), (5/2), (3/5)],
+  [(-3), (2), (1/2), (5/2), (1), (-4)],
+  [(1/3), (1/3), (1/3), (4/3), (4/3), (-1/3)],
+  [(2), (2), (2), (3), (3), (1/10)]]$
+ptsC_P32 : [[(1/2), (1/4), (1), (3/2), (2), (1/2 + (1/2)*%i)],
+  [(1), (1), (1), (2), (2), (-1/2 + (1/4)*%i)],
+  [(1/3), (2/3), (1), (3/2), (5/2), (9/10 + (1/100)*%i)],
+  [(1), (2), (3), (4), (5), (-3/4 + (1/4)*%i)],
+  [(-5), (1/2), (3/2), (2), (5/2), (2 + (1)*%i)],
+  [(1/2), (1/2), (1/2), (1), (1), (1/4 + (1/4)*%i)],
+  [(2), (1/2), (1/3), (7/2), (5/2), (-10 + (3)*%i)],
+  [(1), (1), (1), (2), (2), (1 + (1/3)*%i)],
+  [(3/4), (5/4), (1), (7/4), (9/4), (-99/100 + (1/100)*%i)],
+  [(1/5), (1), (2), (3), (5/2), (1/3 + (1/5)*%i)],
+  [(1/2), (1), (1), (3/2), (2), (-2 + (1)*%i)],
+  [(1), (1), (1/2), (3), (5/2), (3/5 + (1/5)*%i)],
+  [(-3), (2), (1/2), (5/2), (1), (-4 + (2)*%i)],
+  [(1/3), (1/3), (1/3), (4/3), (4/3), (-1/3 + (1/3)*%i)],
+  [(2), (2), (2), (3), (3), (1/10 + (1/10)*%i)]]$
+
+F01(b, z) := hypergeometric([], [b], z)$
+F11(a, b, z) := hypergeometric([a], [b], z)$
+F21(a, b, c, z) := hypergeometric([a, b], [c], z)$
+P32(a1, a2, a3, b1, b2, z) := hypergeometric([a1, a2, a3], [b1, b2], z)$
+F01R(b, z) := F01(b, z) / gamma(b)$
+F11R(a, b, z) := F11(a, b, z) / gamma(b)$
+F21R(a, b, c, z) := F21(a, b, c, z) / gamma(c)$
+
+safe(fn, args) := block([r : errcatch(apply(fn, args))],
+  if r = [] then 'error else r[1])$
+evalAll(fn, pts) := map(lambda([t], safe(fn, t)), pts)$
+evalExact(fn, pts) := map(lambda([t], block([r : errcatch(bfloat(apply(fn, t)))],
+  if r = [] then 'error else r[1])), pts)$
+
+/* Round[10^6 Sum (log|v| + (Re v + Im v)/|v|)], in bigfloat. */
+chkv(vals) := block([s : 0.0b0, r, i, a, bad : false, e],
+  for v in vals do (
+    if v = 'error then (bad : 'error, return(done)),
+    e : errcatch([realpart(rectform(v)), imagpart(rectform(v))]),
+    if e = [] then (bad : 'error, return(done)),
+    r : e[1][1], i : e[1][2],
+    if not (numberp(r) and numberp(i)) then (bad : 'nonnumeric, return(done)),
+    a : sqrt(bfloat(r)^2 + bfloat(i)^2),
+    s : s + log(a) + (bfloat(r) + bfloat(i)) / a),
+  if bad # false then bad else round(10^6 * s))$
+
+/* bench, except that a case whose first (warm-up) run already takes over a
+   second is reported from that single run: Maxima's 2F1 needs ~10 s on the
+   complex set, and four runs of it would put this half past the runner's
+   per-file timeout. */
+benchA(label, f) := block([t0 : elapsed_real_time(), dt],
+  f(), dt : elapsed_real_time() - t0,
+  if dt > 1.0 then printf(true, "BENCH~a~a~a~,3f~%", TAB, label, TAB, 1000.0 * dt)
+  else bench(label, f))$
+
+toF(t) := map(lambda([x], float(rectform(x))), t)$
+toB(t) := map(lambda([x], bfloat(rectform(x))), t)$
+
+runFn(f, fn, pr, pc) := block([r, ptsr, ptsc],
+  ptsr : map(toF, pr), ptsc : map(toF, pc),
+  benchA(concat(f, ".mreal"), lambda([], evalAll(fn, ptsr))),
+  check(concat(f, ".mreal"), chkv(evalAll(fn, ptsr))),
+  benchA(concat(f, ".mcplx"), lambda([], evalAll(fn, ptsc))),
+  check(concat(f, ".mcplx"), chkv(evalAll(fn, ptsc))),
+  fpprec : 30,
+  ptsr : map(toB, pr), ptsc : map(toB, pc),
+  benchA(concat(f, ".mpfr30r"), lambda([], evalAll(fn, ptsr))),
+  check(concat(f, ".mpfr30r"), chkv(evalAll(fn, ptsr))),
+  benchA(concat(f, ".mpfr30c"), lambda([], evalAll(fn, ptsc))),
+  check(concat(f, ".mpfr30c"), chkv(evalAll(fn, ptsc))),
+  fpprec : 100,
+  ptsr : map(toB, pr),
+  benchA(concat(f, ".mpfr100r"), lambda([], evalAll(fn, ptsr))),
+  check(concat(f, ".mpfr100r"), chkv(evalAll(fn, ptsr))),
+  fpprec : 30,
+  benchA(concat(f, ".exact"), lambda([], evalExact(fn, pr))),
+  check(concat(f, ".exact"), chkv(evalExact(fn, pr))),
+  skip(concat(f, ".vec.real"), "no-array-evaluation"),
+  skip(concat(f, ".vec.cplx"), "no-array-evaluation"))$
+
+runFn("0F1", F01, pts_F01, ptsC_F01)$
+runFn("1F1", F11, pts_F11, ptsC_F11)$
+for c in ["mreal", "mcplx", "mpfr30r", "mpfr30c", "mpfr100r", "exact", "vec.real", "vec.cplx"] do
+  skip(concat("U.", c), "kummer_u-symbolic-only")$
+runFn("2F1", F21, pts_F21, ptsC_F21)$
+runFn("3F2", P32, pts_P32, ptsC_P32)$
+runFn("0F1R", F01R, pts_F01, ptsC_F01)$
+runFn("1F1R", F11R, pts_F11, ptsC_F11)$
+runFn("2F1R", F21R, pts_F21, ptsC_F21)$
+
+/* Issue #195. */
+chk1(v) := chkv([v])$
+benchA("2F1.issue195.machine", lambda([], safe(F21, [-700, 1.5, 2.5, 2.0 + %i])))$
+check("2F1.issue195.machine", chk1(safe(F21, [-700, 1.5, 2.5, 2.0 + %i])))$
+fpprec : 30$
+benchA("2F1.issue195.mpfr30", lambda([], safe(F21, [-700, 1.5b0, 2.5b0, 2.0b0 + %i])))$
+check("2F1.issue195.mpfr30", chk1(safe(F21, [-700, 1.5b0, 2.5b0, 2.0b0 + %i])))$
+benchA("2F1.issue195.exact", lambda([], evalExact(F21, [[-700, 3/2, 5/2, 2 + %i]])))$
+check("2F1.issue195.exact", chkv(evalExact(F21, [[-700, 3/2, 5/2, 2 + %i]])))$
+quit()$

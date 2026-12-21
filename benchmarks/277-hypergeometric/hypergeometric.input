@@ -1,0 +1,71 @@
+-- ==========================================================================
+-- 277-hypergeometric -- the FriCAS column.  See hypergeometric.m for the
+-- cases, labels and the CHECK formula.
+--
+--   cd benchmarks/277-hypergeometric && fricas -nosman -nox < hypergeometric.input
+--
+-- FriCAS evaluates exactly one hypergeometric function numerically:
+-- hypergeometric0F1 on DoubleFloat and Complex DoubleFloat
+-- (DoubleFloatSpecialFunctions).  So 0F1 runs in the machine-real,
+-- machine-complex and packed classes, and 0F1R as hypergeometric0F1(b, z) /
+-- Gamma(b) (no regularized function, as on the Python and Maxima sides).
+--
+-- n/a (SKIP), with the reason as the SKIP head:
+--   0F1/0F1R mpfr*, exact   hypergeometric0F1 has no Float (bigfloat)
+--                           signature; a Float argument is coerced to
+--                           DoubleFloat, and the exact
+--                           hypergeometricF([], [b], z) is a symbolic kernel
+--                           that numeric() refuses.
+--   1F1, U, 2F1, 3F2 and their regularized forms, every class
+--                           kummerM / kummerU / hypergeometricF exist only as
+--                           symbolic kernels of Expression: no DoubleFloat or
+--                           Float evaluation ("numeric" raises "Can only
+--                           compute the numerical value of a constant,
+--                           real-valued Expression").
+--
+-- Timing: one warm-up, then the minimum of 3 runs (nowms: wall clock), as in
+-- the other halves; the packed cases (a List DoubleFloat of 10^5 points) run
+-- once after the warm-up.
+-- ==========================================================================
+)read ../siam100_common.input )quiet
+)set message type off
+DF ==> DoubleFloat
+CDF ==> Complex DoubleFloat
+toD(q:Fraction Integer):DF == convert(q)@DF
+mkR(t:List Fraction Integer):List DF == [toD(q) for q in t]
+mkC(t:List Fraction Integer, im:Fraction Integer):List CDF == [complex(toD(t.1), 0), complex(toD(t.2), toD(im))]
+evR(pts:List List DF):List DF == [hypergeometric0F1(t.1, t.2) for t in pts]
+evC(pts:List List CDF):List CDF == [hypergeometric0F1(t.1, t.2) for t in pts]
+evRR(pts:List List DF):List DF == [hypergeometric0F1(t.1, t.2) / Gamma(t.1) for t in pts]
+evCR(pts:List List CDF):List CDF == [hypergeometric0F1(t.1, t.2) / complex(Gamma(real(t.1)), 0) for t in pts]
+chkR(v:List DF):Integer == (s:DF := 0; for x in v repeat s := s + log(abs x) + x/abs(x); wholePart(round(1000000*s)))
+chkC(v:List CDF):Integer == (s:DF := 0; for x in v repeat (a := sqrt(real(x)^2+imag(x)^2); s := s + log(a) + (real(x)+imag(x))/a); wholePart(round(1000000*s)))
+vecR(b:DF, zs:List DF):List DF == [hypergeometric0F1(b, z) for z in zs]
+vecC(b:CDF, zs:List CDF):List CDF == [hypergeometric0F1(b, z) for z in zs]
+vecRR(b:DF, zs:List DF):List DF == (g := Gamma(b); [hypergeometric0F1(b, z) / g for z in zs])
+vecCR(b:CDF, zs:List CDF):List CDF == (g := complex(Gamma(real b), 0); [hypergeometric0F1(b, z) / g for z in zs])
+meanR(v:List DF):Integer == (s:DF := 0; for x in v repeat s := s + x; wholePart(round(1000000*s/(#v)::DF)))
+meanC(v:List CDF):Integer == (s:DF := 0; for x in v repeat s := s + real(x) + imag(x); wholePart(round(1000000*s/(#v)::DF)))
+caseI(lab:String, dt:Float, c:Integer):Void == (emit("BENCH", lab, convert(dt)@String); emit("CHECK", lab, convert(c)@String))
+ptsR : List List Fraction Integer := [[1/2, 5/2], [3/2, -1/2], [13/4, 41/4], [21/2, -121/4], [101/2, 301/2], [3/2, -2001/2], [-5/2, 7/2], [1/3, 1/10], [7/3, -1/100], [5, 50], [21/2, 2001/2], [1/2, -401/4], [2, 1/1000], [40, -400], [3/4, 250], [2/3, -7], [9, -81/2], [1/5, 3], [17/2, -1], [6, 20]]
+ptsI : List Fraction Integer := [1, 2, -3, 5, 10, 1, 1/2, 1/10, 1/7, 50, -20, 3, 1/3, 40, -5, 1, 1, 2, -1/2, 4]
+pr : List List DF := [mkR(t) for t in ptsR]
+pc : List List CDF := [mkC(ptsR.i, ptsI.i) for i in 1..#ptsR]
+-- warm-up (compiles every function), then the min of 3 runs
+r := evR(pr); best := 1.0e30; for k in 1..3 repeat (t0 := nowms(); r := evR(pr); dt := nowms() - t0; if dt < best then best := dt); caseI("0F1.mreal", best, chkR(r))
+rc := evC(pc); best := 1.0e30; for k in 1..3 repeat (t0 := nowms(); rc := evC(pc); dt := nowms() - t0; if dt < best then best := dt); caseI("0F1.mcplx", best, chkC(rc))
+r := evRR(pr); best := 1.0e30; for k in 1..3 repeat (t0 := nowms(); r := evRR(pr); dt := nowms() - t0; if dt < best then best := dt); caseI("0F1R.mreal", best, chkR(r))
+rc := evCR(pc); best := 1.0e30; for k in 1..3 repeat (t0 := nowms(); rc := evCR(pc); dt := nowms() - t0; if dt < best then best := dt); caseI("0F1R.mcplx", best, chkC(rc))
+n : Integer := 100000
+zs : List DF := [toD(-50 + 100*k/(n-1)) for k in 0..(n-1)]
+zc : List CDF := [complex(z, 0.5) for z in zs]
+b : DF := 1.5
+bc : CDF := complex(1.5, 0)
+r := vecR(b, zs); t0 := nowms(); r := vecR(b, zs); caseI("0F1.vec.real", nowms() - t0, meanR(r))
+rc := vecC(bc, zc); t0 := nowms(); rc := vecC(bc, zc); caseI("0F1.vec.cplx", nowms() - t0, meanC(rc))
+r := vecRR(b, zs); t0 := nowms(); r := vecRR(b, zs); caseI("0F1R.vec.real", nowms() - t0, meanR(r))
+rc := vecCR(bc, zc); t0 := nowms(); rc := vecCR(bc, zc); caseI("0F1R.vec.cplx", nowms() - t0, meanC(rc))
+for c in ["mpfr30r", "mpfr30c", "mpfr100r", "exact"] repeat (vskip(concat("0F1.", c), "hypergeometric0F1-DoubleFloat-only"); vskip(concat("0F1R.", c), "hypergeometric0F1-DoubleFloat-only"))
+for f in ["1F1", "U", "2F1", "3F2", "1F1R", "2F1R"] repeat for c in ["mreal", "mcplx", "mpfr30r", "mpfr30c", "mpfr100r", "exact", "vec.real", "vec.cplx"] repeat vskip(concat([f, ".", c]), "symbolic-kernel-only")
+for c in ["machine", "mpfr30", "exact"] repeat vskip(concat("2F1.issue195.", c), "symbolic-kernel-only")
+)quit
