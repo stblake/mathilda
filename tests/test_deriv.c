@@ -332,6 +332,12 @@ static void test_compound_head(void) {
     check("D[Inactive[Integrate][f[x, u], u], x]", "Inactive[Integrate][Derivative[1, 0][f][x, u], u]");
     check("D[Inactive[Integrate][f[u], {u, Sqrt[x]}], x]",
           "D[Inactive[Integrate][f[u], List[u, Power[x, Rational[1, 2]]]], x]");
+    /* a fixed limit contributes no term, even where the integrand has a pole
+     * there (it was 0 times ComplexInfinity: Indeterminate) */
+    check("D[Inactive[Integrate][1/Sqrt[t^3 - 1], {t, 1, Y}], Y]", "Power[Plus[-1, Power[Y, 3]], Rational[-1, 2]]");
+    check("D[Inactive[Integrate][1/(t - 1), {t, 1, x^2}], x]", "Times[2, x, Power[Plus[-1, Power[x, 2]], -1]]");
+    check("D[Inactive[Integrate][f[t], {t, 1, 2}], x]", "0");
+    check("D[Integrate[f[t], {t, 1, 2}], x]", "0");
 }
 
 /* --- D through an unevaluated Sum / Product ---------------------------- */

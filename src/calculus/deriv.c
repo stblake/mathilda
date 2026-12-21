@@ -1202,12 +1202,18 @@ static Expr* compute_deriv(Expr* f, Expr* x, Expr* nonconsts) {
             Expr* u  = args[1]->data.function.args[0];
             Expr* lo = args[1]->data.function.args[1];
             Expr* hi = args[1]->data.function.args[2];
-            Expr* e_hi = eval_and_free(mk_fn2("ReplaceAll", expr_copy(e),
-                             mk_fn2("Rule", expr_copy(u), expr_copy(hi))));
-            Expr* e_lo = eval_and_free(mk_fn2("ReplaceAll", expr_copy(e),
-                             mk_fn2("Rule", expr_copy(u), expr_copy(lo))));
+            /* A limit free of x contributes no term.  Evaluating the integrand
+             * there anyway made 0 times its value: Indeterminate when the
+             * integrand has a pole at that limit, as 1/Sqrt[t^3 - 1] does at the
+             * lower limit 1 of a first integral fitted at y = 1. */
             Expr* dhi = eval_and_free(deriv_of(hi, x, nonconsts));
             Expr* dlo = eval_and_free(deriv_of(lo, x, nonconsts));
+            bool hi_fixed = dhi->type == EXPR_INTEGER && dhi->data.integer == 0;
+            bool lo_fixed = dlo->type == EXPR_INTEGER && dlo->data.integer == 0;
+            Expr* e_hi = hi_fixed ? NULL : eval_and_free(mk_fn2("ReplaceAll", expr_copy(e),
+                             mk_fn2("Rule", expr_copy(u), expr_copy(hi))));
+            Expr* e_lo = lo_fixed ? NULL : eval_and_free(mk_fn2("ReplaceAll", expr_copy(e),
+                             mk_fn2("Rule", expr_copy(u), expr_copy(lo))));
             Expr* de  = eval_and_free(deriv_of(e, x, nonconsts));
             Expr** listitems = malloc(3 * sizeof(Expr*));
             listitems[0] = expr_copy(u);
@@ -1216,13 +1222,14 @@ static Expr* compute_deriv(Expr* f, Expr* x, Expr* nonconsts) {
             Expr* newspec = mk_fnN_adopt(SYM_List, listitems, 3);
             Expr** terms = malloc(3 * sizeof(Expr*));
             size_t nt = 0;
-            terms[nt++] = mk_fn2("Times", e_hi, dhi);
-            terms[nt++] = mk_neg(mk_fn2("Times", e_lo, dlo));
+            if (e_hi) terms[nt++] = mk_fn2("Times", e_hi, dhi); else expr_free(dhi);
+            if (e_lo) terms[nt++] = mk_neg(mk_fn2("Times", e_lo, dlo)); else expr_free(dlo);
             /* an x-free integrand contributes nothing (and Integrate[0, {K[1],
              * a, b}] over an indexed dummy would stay unevaluated) */
             if (de->type == EXPR_INTEGER && de->data.integer == 0) {
                 expr_free(de); expr_free(newspec);
             } else terms[nt++] = mk_fn2("Integrate", de, newspec);
+            if (nt == 0) { free(terms); return mk_int(0); }
             return mk_fnN_adopt(SYM_Plus, terms, nt);
         }
 
@@ -4009,12 +4016,18 @@ static Expr* compute_deriv(Expr* f, Expr* x, Expr* nonconsts) {
             Expr* u  = args[1]->data.function.args[0];
             Expr* lo = args[1]->data.function.args[1];
             Expr* hi = args[1]->data.function.args[2];
-            Expr* e_hi = eval_and_free(mk_fn2("ReplaceAll", expr_copy(e),
-                             mk_fn2("Rule", expr_copy(u), expr_copy(hi))));
-            Expr* e_lo = eval_and_free(mk_fn2("ReplaceAll", expr_copy(e),
-                             mk_fn2("Rule", expr_copy(u), expr_copy(lo))));
+            /* A limit free of x contributes no term.  Evaluating the integrand
+             * there anyway made 0 times its value: Indeterminate when the
+             * integrand has a pole at that limit, as 1/Sqrt[t^3 - 1] does at the
+             * lower limit 1 of a first integral fitted at y = 1. */
             Expr* dhi = eval_and_free(deriv_of(hi, x, nonconsts));
             Expr* dlo = eval_and_free(deriv_of(lo, x, nonconsts));
+            bool hi_fixed = dhi->type == EXPR_INTEGER && dhi->data.integer == 0;
+            bool lo_fixed = dlo->type == EXPR_INTEGER && dlo->data.integer == 0;
+            Expr* e_hi = hi_fixed ? NULL : eval_and_free(mk_fn2("ReplaceAll", expr_copy(e),
+                             mk_fn2("Rule", expr_copy(u), expr_copy(hi))));
+            Expr* e_lo = lo_fixed ? NULL : eval_and_free(mk_fn2("ReplaceAll", expr_copy(e),
+                             mk_fn2("Rule", expr_copy(u), expr_copy(lo))));
             Expr* de  = eval_and_free(deriv_of(e, x, nonconsts));
             Expr** listitems = malloc(3 * sizeof(Expr*));
             listitems[0] = expr_copy(u);
@@ -4027,14 +4040,15 @@ static Expr* compute_deriv(Expr* f, Expr* x, Expr* nonconsts) {
             bool de_zero = (de->type == EXPR_INTEGER && de->data.integer == 0);
             Expr** terms = malloc(3 * sizeof(Expr*));
             size_t nt = 0;
-            terms[nt++] = mk_fn2("Times", e_hi, dhi);
-            terms[nt++] = mk_neg(mk_fn2("Times", e_lo, dlo));
+            if (e_hi) terms[nt++] = mk_fn2("Times", e_hi, dhi); else expr_free(dhi);
+            if (e_lo) terms[nt++] = mk_neg(mk_fn2("Times", e_lo, dlo)); else expr_free(dlo);
             if (de_zero) { expr_free(de); expr_free(newspec); }
             else {
                 Expr* inact = expr_new_function(expr_new_symbol(SYM_Inactive),
                                   (Expr*[]){ expr_new_symbol(SYM_Integrate) }, 1);
                 terms[nt++] = expr_new_function(inact, (Expr*[]){ de, newspec }, 2);
             }
+            if (nt == 0) { free(terms); return mk_int(0); }
             return mk_fnN_adopt(SYM_Plus, terms, nt);
         }
 
