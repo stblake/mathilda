@@ -4888,10 +4888,29 @@ static int pc_eval_cb(const void* ctx, slong wp, slong E, acb_t res, int* logc) 
         }
     if (acb_is_one(Z)) { ok = pc_unit(res, A, P, B, wp); goto out; }
     double az = pc_abs_d(Z);
-    if (az <= PC_INNER) {
+    /* Two cost cuts, measured (3F2 at machine, 30 and 100 digits):
+     *  - 3/4 < |z| <= 0.95: the series itself needs ~wp / -log2|z| <= 13.5 wp
+     *    terms, while the ODE pays P series at |c0| = 3/4 for its initial state
+     *    plus the walk -- 3F2(1/3, 2/3, 1; 3/2, 5/2; 9/10) at 30 digits 14 ms
+     *    -> 0.5 ms. Past 0.95 the series' term count wins it back for the walk.
+     *  - |z| >= 5/4 in the log case (two a's an integer apart): the connection
+     *    formula needs the perturbation, (P + 1) E extra bits and two
+     *    evaluations, while the walk out from |c0| = 3/4 (radially, |c| grows
+     *    1.5x a step) needs neither; it is cheaper while |z| is below a few
+     *    units, further at higher precision (z = -2: 40 -> 8 ms at 100 digits,
+     *    the crossover |z| ~ 2.7 at machine precision, ~6 at 100 digits). */
+    int logcase = 0;
+    if (az >= PC_OUTER)
+        for (slong h = 0; h < P && !logcase; h++)
+            for (slong j = h + 1; j < P && !logcase; j++) {
+                acb_sub(t, A + j, A + h, wp);
+                if (acb_contains_int(t)) logcase = 1;
+            }
+    double ode_max = 1.5 + (double)wp / 96.0;
+    if (az <= 0.95) {
         acb_hypgeom_pfq(res, A, P, B, Q, Z, 0, wp);
         ok = 1;
-    } else if (az >= PC_OUTER) {
+    } else if (az >= PC_OUTER && !(logcase && az <= ode_max)) {
         for (slong h = 0; h < P && !*logc; h++)
             for (slong j = h + 1; j < P && !*logc; j++) {
                 acb_sub(t, A + j, A + h, wp);
