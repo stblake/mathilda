@@ -288,12 +288,25 @@ static void test_declines(void) {
  * of a 2F1 with no named form returned a Pfaff transform of itself; it now
  * returns its input, and a named form is still found. */
 static void test_no_circular_certificate(void) {
-    assert_eval_eq("FunctionExpand[Hypergeometric2F1[1/2, 2/3, 5/3, z]] === "
-                   "Hypergeometric2F1[1/2, 2/3, 5/3, z]", "True", 0);
-    assert_eval_eq("HypergeometricPFQ`Representation[{1/2, 2/3}, {5/3}, z]",
-                   "HypergeometricPFQ`Representation[{1/2, 2/3}, {5/3}, z]", 0);
-    assert_eval_eq("HypergeometricPFQ`Representation[{1/2, 1/3}, {4/3}, -x^3]",
-                   "HypergeometricPFQ`Representation[{1/2, 1/3}, {4/3}, -x^3]", 0);
+    /* The cubic pencils.  Since v0.7339 the parallel integrator's
+     * special-function stage writes them with a real modulus, and whether it
+     * finishes inside the search's 0.3 s CPU budget depends on the machine
+     * and its load: a budgeted search may give a load-dependent answer by
+     * design, so the test must not.  Either outcome is accepted -- no
+     * representation, or one that is not the target in another spelling (no
+     * 2F1 in it) and agrees with the series on both sides of the origin. */
+    assert_eval_eq("With[{r = FunctionExpand[Hypergeometric2F1[1/2, 2/3, 5/3, z]]},"
+                   " r === Hypergeometric2F1[1/2, 2/3, 5/3, z] || (FreeQ[r, Hypergeometric2F1] &&"
+                   " Max[Table[Abs[N[(r /. z -> v) - Hypergeometric2F1[1/2, 2/3, 5/3, v], 30]],"
+                   " {v, {1/3, -1/2}}]] < 10^-20)]", "True", 0);
+    assert_eval_eq("With[{r = HypergeometricPFQ`Representation[{1/2, 2/3}, {5/3}, z]},"
+                   " Head[r] === HypergeometricPFQ`Representation || (FreeQ[r, Hypergeometric2F1] &&"
+                   " Max[Table[Abs[N[(r /. z -> v) - Hypergeometric2F1[1/2, 2/3, 5/3, v], 30]],"
+                   " {v, {1/3, -1/2}}]] < 10^-20)]", "True", 0);
+    assert_eval_eq("With[{r = HypergeometricPFQ`Representation[{1/2, 1/3}, {4/3}, -x^3]},"
+                   " Head[r] === HypergeometricPFQ`Representation || (FreeQ[r, Hypergeometric2F1] &&"
+                   " Max[Table[Abs[N[(r /. x -> v) - Hypergeometric2F1[1/2, 1/3, 4/3, -v^3], 30]],"
+                   " {v, {1/2, -1/3}}]] < 10^-20)]", "True", 0);
     assert_eval_eq("FreeQ[FunctionExpand[Hypergeometric2F1[1/2, 1/4, 5/4, -x^4]], Hypergeometric2F1]",
                    "True", 0);
     assert_eval_eq("FunctionExpand[Hypergeometric2F1[1, 1, 2, z]]", "-Log[1 - z]/z", 0);
@@ -307,7 +320,12 @@ static void test_repeated_calls_hold_no_memory(void) {
     assert_eval_leak_free("FunctionExpand[Hypergeometric2F1[1/2, 1, 3/2, z]]");
     /* these two run CPU-budgeted Integrate probes, so their caches -- and the
      * packages they get far enough to load -- differ from run to run; no
-     * call may leave Module / Unique temporaries behind all the same */
+     * call may leave Module / Unique temporaries behind all the same.  The
+     * first one's probe times out mid-computation on most runs; until the
+     * timeout's grace period was given whenever the evaluator noticed the
+     * deadline first (src/core.c, tc_grace_granted), that timeout was a
+     * siglongjmp past the Module frames, and their locals stayed: 20-240
+     * name$NNN per call, on about half the runs. */
     assert_temporaries_stable("FunctionExpand[Hypergeometric2F1[1/2, 2/3, 5/3, z]]", 3);
     assert_temporaries_stable("FunctionExpand[Hypergeometric2F1[1/2, 1/4, 5/4, -x^4]]", 3);
 }

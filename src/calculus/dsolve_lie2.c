@@ -36,6 +36,7 @@
 #include "../symtab.h"
 #include "../attr.h"
 #include "../common.h"
+#include "integrate.h"          /* g_integrate_quiet: silence the probe quadratures */
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
@@ -154,9 +155,19 @@ static Expr* l2_solve_b(Expr* eq, const char* var) {
     return l2_beval(expr_new_function(expr_new_symbol(SYM_Solve),
                         (Expr*[]){ eq, expr_new_symbol(var) }, 2), 2);
 }
+/* Every caller declines the symmetry when the quadrature does not close, so
+ * the integral is a probe: its Integrate::nonelem / ::incomplete is not the
+ * user's (g_integrate_quiet, as Liouville's and Separable's quadratures).  One
+ * leaked from step 5 of l2_reduce on 3 (1 - y) y y'' == 2 (1 - 2 y) y'^2, whose
+ * integrand holds a 2F1, whenever that integral declined inside its 2 s instead
+ * of running out of them -- and turned Check[DSolve[...], $Failed] into
+ * $Failed. */
 static Expr* l2_integrate_b(Expr* e, const char* v) {
-    return l2_beval(expr_new_function(expr_new_symbol(SYM_Integrate),
-                        (Expr*[]){ e, expr_new_symbol(v) }, 2), 2);
+    g_integrate_quiet++;
+    Expr* r = l2_beval(expr_new_function(expr_new_symbol(SYM_Integrate),
+                           (Expr*[]){ e, expr_new_symbol(v) }, 2), 2);
+    g_integrate_quiet--;
+    return r;
 }
 /* Bounded Simplify: returns a $Aborted-guarded Simplify, falling back to the
  * unsimplified input on timeout (still correct, just less tidy).  e consumed. */

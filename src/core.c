@@ -6966,9 +6966,20 @@ static tc_jmp_t    tc_jmp_env;
  * tc_force_unwind: the backstop -- the computation reached no evaluator step
  * for TC_ASYNC_GRACE_US of CPU after the deadline (a pure C loop), so it is
  * unwound by siglongjmp, at a safe point or asynchronously.  Only that path can
- * leak the C frames it skips. */
+ * leak the C frames it skips.
+ * tc_grace_granted: the handler has started that grace period.  It is NOT
+ * tc_timed_out: the evaluator's poll usually records the timeout first (it
+ * reads the CPU clock itself, and the handler is armed for the same deadline),
+ * and a handler that took tc_timed_out for "my grace has run out" force-unwound
+ * on its very first firing, ~1 ms after the deadline -- while the Abort[] was
+ * still on its way out through Module frames that would have reclaimed their
+ * locals.  Every timeout of a heavy method was a jump that way: the skipped
+ * frames' expressions and their Module temporaries were never freed
+ * (FunctionExpand of a 2F1, whose representation search runs the parallel
+ * integrator under a 0.3 s budget, kept 20-240 name$NNN per call). */
 static volatile sig_atomic_t tc_timed_out = 0;
 static volatile sig_atomic_t tc_force_unwind = 0;
+static volatile sig_atomic_t tc_grace_granted = 0;
 /* AbortProtect depth at entry of the outermost unspent TIME frame, read by the
  * handler: code protected inside a TimeConstrained body is never force-unwound
  * (the reference lets it run to completion). */
@@ -7132,9 +7143,12 @@ static void tc_sigprof_handler(int sig, siginfo_t* info, void* uctx) {
      * allocators (tc_alloc_safepoint) take the jump at a safe point, which a
      * computation that is still rewriting reaches within microseconds.  Only
      * a computation that reaches no safe point for TC_ASYNC_GRACE_US of CPU
-     * -- a pure C loop -- is unwound asynchronously, on the next firing. */
-    if (!tc_timed_out) {
+     * -- a pure C loop -- is unwound asynchronously, on the next firing.
+     * Keyed on tc_grace_granted, not tc_timed_out: a timeout the evaluator's
+     * poll recorded first still gets its grace (see tc_grace_granted). */
+    if (!tc_grace_granted) {
         tc_timed_out = 1;
+        tc_grace_granted = 1;
         tc_arm_prof_us(TC_ASYNC_GRACE_US);
         return;
     }
@@ -7421,6 +7435,7 @@ void tc_frame_spent(int frame) {
     cf_time_spend(frame);
     tc_timed_out = 0;
     tc_force_unwind = 0;
+    tc_grace_granted = 0;
     tc_rearm_from_frames();
 }
 
@@ -7999,9 +8014,11 @@ static Expr* tc_constrained(Expr* res, const char* head, bool cpu) {
     int saved_depth = eval_get_recursion_depth();
     volatile sig_atomic_t saved_timed_out = tc_timed_out;
     volatile sig_atomic_t saved_force     = tc_force_unwind;
+    volatile sig_atomic_t saved_grace     = tc_grace_granted;
     volatile sig_atomic_t saved_body_live = tc_body_live;
     tc_timed_out = 0;
     tc_force_unwind = 0;
+    tc_grace_granted = 0;
 
     /* The deadlines: the earliest of the open TIME frames' on each clock (never
      * later than an enclosing budget's), shared by both enforcement layers.
@@ -8074,6 +8091,7 @@ static Expr* tc_constrained(Expr* res, const char* head, bool cpu) {
 
     tc_timed_out    = saved_timed_out;
     tc_force_unwind = saved_force;
+    tc_grace_granted = saved_grace;
 #ifndef _WIN32
     /* Reinstall the prior handler, then the prior timer.  An enclosing
      * TimeConstrained is re-armed for ITS deadline measured from now -- the
