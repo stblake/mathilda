@@ -235,6 +235,9 @@ bool infer_type(Ctx* c, const Expr* e, CompileType* out) {
         if (llist_global_type(c, nm, out)) return true;        /* a global LinkedList */
         return false;
     }
+    /* An applied InterpolatingFunction (compile_interp.c), before the
+     * symbol-head gate: its head is the object, or a global holding one. */
+    { CompileType it; if (e->type == EXPR_FUNCTION && try_infer_ifn(c, e, &it)) { *out = it; return true; } }
     if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
     const char* h = e->data.function.head->data.symbol.name;
     Expr** A = e->data.function.args; size_t na = e->data.function.arg_count;

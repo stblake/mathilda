@@ -1384,6 +1384,7 @@ set(COMMON_SRC
     ../src/compile/compile_mgd.c
     ../src/compile/compile_mgd_special.c
     ../src/compile/compile_assoc.c
+    ../src/compile/compile_interp.c
     ../src/compile/compile_llist.c
     ../src/compile/compile_llist_vm.c
     ../src/compile/compile_pvec.c

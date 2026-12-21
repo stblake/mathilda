@@ -25,6 +25,7 @@
 #include "../numeric_complex.h"  /* ncpx — arbitrary-precision complex containers */
 #endif
 #include "../numeric.h"          /* numeric_mpq_to_double — bignum Rational literals */
+#include "../interp.h"           /* interp_native_free — the IFN_R handles */
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
@@ -2268,6 +2269,11 @@ static bool emit_node(Ctx* c, const Expr* e, Val* out) {
         c->ok = false; return false;
     }
 
+    /* An applied InterpolatingFunction: the head is the object itself (or
+     * Derivative[n] of it), or a global holding one -- so before the
+     * symbol-head gate. */
+    if (e->type == EXPR_FUNCTION && try_emit_ifn(c, e, out)) return c->ok;
+
     if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) { c->ok = false; return false; }
 
     /* Already computed once at program entry?  The register is reserved below
@@ -2902,6 +2908,8 @@ CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_name
         free(c.callees);
         for (int i = 0; i < c.nllrefs; i++) expr_free(c.llrefs[i]);
         free(c.llrefs);
+        for (int i = 0; i < c.nnatives; i++) interp_native_free(c.natives[i]);
+        free(c.natives);
         ctx_free_managed(&c);
         free(c.code); free(c.argdep); return NULL;
     }
@@ -2945,6 +2953,8 @@ CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_name
         free(c.callees);
         for (int i = 0; i < c.nllrefs; i++) expr_free(c.llrefs[i]);
         free(c.llrefs);
+        for (int i = 0; i < c.nnatives; i++) interp_native_free(c.natives[i]);
+        free(c.natives);
         ctx_free_managed(&c);
         free(c.code); free(c.argdep); return NULL;
     }
@@ -2954,6 +2964,7 @@ CompiledProgram* compile_expr_prec(const Expr* body, const char* const* arg_name
     p->assocs = c.assocs; p->nassocs = c.nassocs;   /* AssocSpecs, likewise (B1) */
     p->callees = c.callees; p->ncallees = c.ncallees;   /* B4 callees */
     p->llrefs = c.llrefs; p->nllrefs = c.nllrefs;        /* folded global lists */
+    p->natives = c.natives; p->nnatives = c.nnatives;    /* InterpolatingFunctions */
     p->uses_llist = c.uses_llist;
     p->code = c.code; p->n = c.n; p->nreg = nreg; p->arr_base = arr_base;
     p->tile_base = tile_base;

@@ -319,6 +319,8 @@ static ImmKind imm_kind(uint16_t op) {
         case OP_ASSOC_LOOKUP_DYN: case OP_ASSOC_KEYSEL: case OP_ASSOC_SET:  return IMM_ASSOC;
         case OP_A_AXIS: case OP_A_NEW: case OP_V_EW: return IMM_INT;
         case OP_V_KERN: case OP_V_KERN2:  return IMM_KERNEL;
+        /* a program-owned InterpNative, not a machine kernel pointer */
+        case OP_IFN_R: case OP_V_IFN:     return IMM_NONE;
         /* a program-owned call descriptor, not a machine kernel pointer */
         case OP_MG_SPECIAL:               return IMM_NONE;
         default: break;
@@ -696,6 +698,10 @@ static void render_meaning(DBuf* b, const CompiledProgram* p, size_t i, ProgList
         return;
     }
     if (c->op == OP_ASSOC_LEN) { db_catf(b, "%s = Length[%s]", rd, ra); return; }
+    if (c->op == OP_IFN_R || c->op == OP_V_IFN) {
+        db_catf(b, "%s = InterpolatingFunction[...][%s]", rd, ra);
+        return;
+    }
     if (c->op == OP_ASSOC_COUNTS) { db_catf(b, "%s = Counts[%s]", rd, ra); return; }
     if (c->op == OP_ASSOC_MAP)    { db_catf(b, "%s = Map[<fn>, %s]", rd, ra); return; }
     if (c->op == OP_ASSOC_SELECT) { db_catf(b, "%s = Select[%s, <fn>]", rd, ra); return; }

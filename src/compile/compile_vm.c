@@ -39,6 +39,7 @@
 #include "../mth_machine_log.h"    /* mth_log_machine_z: the one machine Log */
 #include "../mth_machine_pow.h"    /* mth_powi_machine & co: the one machine Power */
 #include "../mth_machine_elem.h"   /* the one machine elementary function */
+#include "../interp.h"             /* interp_native_eval(_n) — IFN_R / V_IFN */
 #include <math.h>
 #include <complex.h>
 #include <string.h>
@@ -977,6 +978,32 @@ static bool vm_array_op(const Instr* c, Slot* d, Slot* a, Slot* b) {
             r = ndarray_map_unary(a->arr, (const NDUnaryKernel*)c->imm.p);
             break;
 
+        case OP_V_IFN: {
+            /* ifun[v] over a rank-1 real (or integer) buffer: one call of the
+             * shared helper over the whole buffer, the result presented like
+             * the argument (packed List or NDArray), as the interpreter's
+             * vectorised ifun[array] does. */
+            const Expr* av = a->arr;
+            if (!av || av->type != EXPR_NDARRAY || av->data.ndarray.rank != 1) break;
+            size_t n = (size_t)av->data.ndarray.dims[0];
+            double* out = malloc(sizeof(double) * (n ? n : 1));
+            if (!out) break;
+            if (av->data.ndarray.dtype == NDT_FLOAT64) {
+                interp_native_eval_n((InterpNative*)c->imm.p,
+                                     (const double*)av->data.ndarray.data, out, n);
+            } else if (av->data.ndarray.dtype == NDT_INT64) {
+                double* q = malloc(sizeof(double) * (n ? n : 1));
+                if (!q) { free(out); break; }
+                const int64_t* src = (const int64_t*)av->data.ndarray.data;
+                for (size_t i = 0; i < n; i++) q[i] = (double)src[i];
+                interp_native_eval_n((InterpNative*)c->imm.p, q, out, n);
+                free(q);
+            } else { free(out); break; }
+            int64_t dims[1] = { (int64_t)n };
+            r = expr_new_ndarray_like(av, 1, dims, out, NDT_FLOAT64);   /* moves out */
+            break;
+        }
+
         case OP_V_KERN2: {
             Expr* boxa = (ka == AK_ARR) ? NULL : vm_box_scalar(a, ka);
             Expr* boxb = (kb == AK_ARR) ? NULL : vm_box_scalar(b, kb);
@@ -1417,6 +1444,7 @@ vm_loop:
             OP(KERN_II): { int64_t o_; if (!((kfn_ii)c->imm.p)((int64_t)RA.i, &o_)) goto vm_fail;
                            RD.i = (long long)o_; } NEXT();
             OP(KERN_RR): { double o; RD.r = ((kfn_r)c->imm.p)(RA.r, &o) ? vm_lane1_r(c->flags, RA.r, o) : NAN; } NEXT();
+            OP(IFN_R): RD.r = interp_native_eval((InterpNative*)c->imm.p, RA.r); NEXT();
             OP(KERN_R2R): { double orr, oi; RD.r = ((kfn_c)c->imm.p)(RA.r, 0.0, &orr, &oi) ? vm_lane1_r(c->flags, RA.r, orr) : NAN; } NEXT();
             OP(KERN_RC): { double orr, oi; if (((kfn_c)c->imm.p)(RA.r, 0.0, &orr, &oi)) { vm_lane1_z(c->flags, RA.r, 0.0, orr, oi); RD.z = orr + oi * I; } else RD.z = NAN + NAN * I; } NEXT();
             OP(KERN_CC): { double orr, oi, xr = creal(RA.z), xi = cimag(RA.z); if (((kfn_c)c->imm.p)(xr, xi, &orr, &oi)) { vm_lane1_z(c->flags, xr, xi, orr, oi); RD.z = orr + oi * I; } else RD.z = NAN + NAN * I; } NEXT();
@@ -1648,6 +1676,7 @@ vm_loop:
             OP(V_EW):     ARROP();
             OP(V_POW):    ARROP();
             OP(V_KERN):   ARROP();
+            OP(V_IFN):    ARROP();
             OP(V_KERN2):  ARROP();
             OP(V_TOTAL):  ARROP();
             OP(V_NDRED):  ARROP();
@@ -2615,6 +2644,8 @@ void compiled_free(CompiledProgram* p) {
     free(p->callees);
     for (int i = 0; i < p->nllrefs; i++) expr_free(p->llrefs[i]);
     free(p->llrefs);
+    for (int i = 0; i < p->nnatives; i++) interp_native_free(p->natives[i]);
+    free(p->natives);
     for (int i = 0; i < p->nmgd_consts; i++) mgd_const_free(&p->mgd_consts[i]);
     free(p->mgd_consts);
     free(p->mgd_slots);

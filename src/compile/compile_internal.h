@@ -267,6 +267,11 @@ enum {
     X(KERN_CC, K_KERN1) X(KERN_CR, K_KERN1) X(KERN_RI, K_KERN1)            \
     X(KERN_II, K_KERN1)                                                    \
     X(KERN2_RR, K_KERN2) X(KERN2_RC, K_KERN2) X(KERN2_CC, K_KERN2)         \
+    /* An applied InterpolatingFunction (compile_interp.c): imm.p is a        \
+     * program-owned InterpNative, R[a] a machine real.  The interpreter's     \
+     * own helper (interp_native_eval), so the value is the REPL's bit for     \
+     * bit; V_IFN is the rank-1 form, one call over the whole buffer. */      \
+    X(IFN_R, K_KERN1)                                                      \
     X(KERN2_RI, K_KERN2) X(KERN2_II, K_KERN2)                              \
     X(LT_I, K_BIN)    X(LT_R, K_BIN)   X(LE_I, K_BIN)   X(LE_R, K_BIN)     \
     X(GT_I, K_BIN)    X(GT_R, K_BIN)   X(GE_I, K_BIN)   X(GE_R, K_BIN)     \
@@ -295,7 +300,7 @@ enum {
      * reasons about the implicit body -> handler edges. */                     \
     X(MC_ENTER, K_JZ) X(MC_LEAVE, K_JZ)                                     \
     X(AND, K_BIN)     X(OR, K_BIN)     X(XOR, K_BIN)    X(NOT, K_UN)       \
-    X(ARR_FREE, K_ARR) X(V_EW, K_ARR)  X(V_POW, K_ARR)                     \
+    X(ARR_FREE, K_ARR) X(V_EW, K_ARR)  X(V_POW, K_ARR)  X(V_IFN, K_ARR)    \
     X(V_KERN, K_ARR)  X(V_KERN2, K_ARR) X(V_TOTAL, K_ARR) X(V_LEN, K_ARR)  \
     /* Association read-only parameter bag (B1).  Lookup / KeyExistsQ|MemberQ|   \
      * FreeQ are pure K_KERN1 (CSE + LICM hoist a loop-invariant constant-key    \
@@ -702,6 +707,8 @@ struct CompiledProgram {
     int         ncallees;
     Expr**      llrefs;       /* [nllrefs] folded global LinkedLists (LL_REF), one reference each */
     int         nllrefs;
+    struct InterpNative** natives; /* [nnatives] InterpolatingFunction handles (IFN_R / V_IFN) */
+    int         nnatives;
     bool        uses_llist;   /* any LL_* op: runs inside an undo frame */
     int         nreg;
     int         arr_base;     /* array registers are [arr_base, tile_base) */

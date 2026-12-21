@@ -108,6 +108,11 @@ typedef struct {
     AssocSpec** assocs;
     int         nassocs, assocs_cap;
 
+    /* Applied InterpolatingFunction handles (compile_interp.c), pointed at from
+     * IFN_R / V_IFN immediates.  Same lifetime as `parts`. */
+    struct InterpNative** natives;
+    int         nnatives, natives_cap;
+
     /* B4 higher-order transform callees (see AssocCalleeSpec), same lifetime. */
     AssocCalleeSpec** callees;
     int         ncallees, callees_cap;
@@ -362,6 +367,13 @@ bool llist_retry(Ctx* c, const Expr* locals);
 /* PVector (compile_pvec.c): the head hook pair, and `v = rhs` on a PVector
  * local (0: the target is not one; 1: lowered; -1: failed, c->ok cleared). */
 bool try_emit_pvec(Ctx* c, const char* h, Expr** A, size_t na, Val* out);
+/* An applied InterpolatingFunction (compile_interp.c): `ifun[x]`,
+ * `ifun'[x]`, or `f[x]` with f a global holding one (under
+ * COMPILE_FOLD_GLOBALS).  try_emit_ifn returns false when `e` is not such a
+ * call (the ordinary lowering takes it), true when it is (then *out is valid
+ * iff c->ok); try_infer_ifn is its inference-pass twin. */
+bool try_emit_ifn(Ctx* c, const Expr* e, Val* out);
+bool try_infer_ifn(Ctx* c, const Expr* e, CompileType* out);
 bool try_infer_pvec(Ctx* c, const char* h, Expr** A, size_t na, CompileType* out);
 int  pvec_emit_assign(Ctx* c, const Expr* target, const Expr* rhs, Val* out);
 /* Type-inference engine (compile_infer.c): infer_type is the entry; the rest
