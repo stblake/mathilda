@@ -1,6 +1,6 @@
 # Special Functions
 
-Higher transcendental functions: the gamma function `Gamma`, the error function `Erf`, its complement `Erfc` and the imaginary error function `Erfi`, the digamma/polygamma family `PolyGamma`, the log-gamma function `LogGamma`, the harmonic numbers `HarmonicNumber`, the Pochhammer symbol (rising factorial) `Pochhammer`, the Riemann/Hurwitz zeta function `Zeta` (with the inert Stieltjes constants `StieltjesGamma`), the Hurwitz zeta function `HurwitzZeta`, the Bernoulli numbers and polynomials `BernoulliB`, the Euler numbers and polynomials `EulerE`, the polylogarithm `PolyLog`, the Lerch transcendent `LerchPhi`, the Dirichlet L-function `DirichletL`, the hypergeometric family `Hypergeometric0F1`, `Hypergeometric1F1`, `Hypergeometric2F1`, the generalized `HypergeometricPFQ`, and the Tricomi confluent function `HypergeometricU`, the Airy functions `AiryAi` and `AiryBi`, the Lambert W function `ProductLog`, the Legendre functions of the first and second kind (and their associated forms) `LegendreP` and `LegendreQ`, the Jacobi polynomials `JacobiP`, the Riemann–Siegel functions `RiemannSiegelTheta` and `RiemannSiegelZ`, the Chebyshev polynomials of the first and second kind `ChebyshevT` and `ChebyshevU`, the Laguerre polynomials `LaguerreL`, the physicists' Hermite polynomials `HermiteH`, the Whittaker functions `WhittakerM` and `WhittakerW`, the parabolic cylinder function `ParabolicCylinderD`, the Gegenbauer polynomials `GegenbauerC`, the Jacobi theta functions `EllipticTheta` (with `EllipticThetaPrime`), the regularized incomplete beta function `BetaRegularized`, the Appell hypergeometric functions of two variables `AppellF1`, `AppellF2`, `AppellF3`, `AppellF4`, the Weierstrass elliptic functions `WeierstrassP`, `WeierstrassPPrime`, `WeierstrassZeta`, `WeierstrassSigma` (with `WeierstrassHalfPeriods` and `WeierstrassInvariants`), the Hankel functions `HankelH1`, `HankelH2` and the spherical Bessel functions `SphericalBesselJ`, `SphericalBesselY`, `SphericalHankelH1`, `SphericalHankelH2`, the Jacobi elliptic functions `JacobiSN` ... `JacobiSD` (with `JacobiAmplitude` and `InverseJacobiSN`, `InverseJacobiCN`, `InverseJacobiDN`), the even and odd Mathieu functions `MathieuC` and `MathieuS` (with `MathieuCPrime`, `MathieuSPrime`), and the Meijer G-function `MeijerG` (with a minimal `FunctionExpand`, and `MeijerGReduce`, which rewrites an expression in inactive G functions).
+Higher transcendental functions: the gamma function `Gamma`, the error function `Erf`, its complement `Erfc` and the imaginary error function `Erfi`, the digamma/polygamma family `PolyGamma`, the log-gamma function `LogGamma`, the harmonic numbers `HarmonicNumber`, the Pochhammer symbol (rising factorial) `Pochhammer`, the Riemann/Hurwitz zeta function `Zeta` (with the inert Stieltjes constants `StieltjesGamma`), the Hurwitz zeta function `HurwitzZeta`, the Bernoulli numbers and polynomials `BernoulliB`, the Euler numbers and polynomials `EulerE`, the polylogarithm `PolyLog`, the Lerch transcendent `LerchPhi`, the Dirichlet L-function `DirichletL`, the hypergeometric family `Hypergeometric0F1`, `Hypergeometric1F1`, `Hypergeometric2F1`, the generalized `HypergeometricPFQ`, their regularized forms `Hypergeometric0F1Regularized`, `Hypergeometric1F1Regularized`, `Hypergeometric2F1Regularized`, `HypergeometricPFQRegularized`, and the Tricomi confluent function `HypergeometricU`, the Airy functions `AiryAi` and `AiryBi`, the Lambert W function `ProductLog`, the Legendre functions of the first and second kind (and their associated forms) `LegendreP` and `LegendreQ`, the Jacobi polynomials `JacobiP`, the Riemann–Siegel functions `RiemannSiegelTheta` and `RiemannSiegelZ`, the Chebyshev polynomials of the first and second kind `ChebyshevT` and `ChebyshevU`, the Laguerre polynomials `LaguerreL`, the physicists' Hermite polynomials `HermiteH`, the Whittaker functions `WhittakerM` and `WhittakerW`, the parabolic cylinder function `ParabolicCylinderD`, the Gegenbauer polynomials `GegenbauerC`, the Jacobi theta functions `EllipticTheta` (with `EllipticThetaPrime`), the regularized incomplete beta function `BetaRegularized`, the Appell hypergeometric functions of two variables `AppellF1`, `AppellF2`, `AppellF3`, `AppellF4`, the Weierstrass elliptic functions `WeierstrassP`, `WeierstrassPPrime`, `WeierstrassZeta`, `WeierstrassSigma` (with `WeierstrassHalfPeriods` and `WeierstrassInvariants`), the Hankel functions `HankelH1`, `HankelH2` and the spherical Bessel functions `SphericalBesselJ`, `SphericalBesselY`, `SphericalHankelH1`, `SphericalHankelH2`, the Jacobi elliptic functions `JacobiSN` ... `JacobiSD` (with `JacobiAmplitude` and `InverseJacobiSN`, `InverseJacobiCN`, `InverseJacobiDN`), the even and odd Mathieu functions `MathieuC` and `MathieuS` (with `MathieuCPrime`, `MathieuSPrime`), and the Meijer G-function `MeijerG` (with a minimal `FunctionExpand`, and `MeijerGReduce`, which rewrites an expression in inactive G functions).
 
 **Machine overflow/underflow** on a machine-precision argument never leaks a libm
 `inf.0`/`nan`: `Gamma[256.] → 3.35…×10^504`, `Erfi[30.] → 1.38…×10^389`,
@@ -1792,6 +1792,39 @@ polynomial only when it has at most 2000 terms with symbolic parameters, or `10^
 with all-numeric ones; `HypergeometricPFQ[{-10^8, a}, {b}, z]` stays symbolic
 instead of building `10^8` Pochhammer products. Summation theorems and numeric
 evaluation still apply.
+
+### Numeric evaluation of the hypergeometric family (issue #195)
+
+Every numeric call -- every argument a number, at least one inexact -- is
+answered by the numeric evaluator only; the symbolic rewrites (the terminating
+polynomial, the closed forms) are for exact and symbolic calls. Mathilda has no
+significance arithmetic, so the precision of the answer is the minimum precision
+of the inexact arguments, and accuracy comes from the algorithm:
+
+- **Machine numbers** go through one helper shared by the scalar builtin, the
+  packed / NDArray buffers and `Compile[]` (`sf_hyp_pfq_point`,
+  `sf_hyp_u_point`): the double-precision kernels (series with measured loss and
+  a double-double re-sum, transformations, connection formulas, the ODE
+  continuation certified by a second path, asymptotic expansions, a
+  double-exponential integral for `U`) answer where they can vouch for their
+  value; everything else goes to the certified evaluator below at 53 bits, and
+  is rounded once. A value outside the normal double range is a 53-bit MPFR
+  number. The four surfaces agree bit for bit.
+- **The certified evaluator** (`flint_num_hyp_certified`, src/flint_num_bridge.c)
+  uses arb's `acb_hypgeom_0f1` / `_m` / `_u` / `_2f1` / `_pfq` and the p+1Fp
+  continuation, raising the working precision until the ball certifies the
+  requested bits (up to 65536 bits); it starts a terminating series where its
+  cancellation will be (the log2 of its largest term). If it cannot certify, the
+  call stays unevaluated rather than printing uncertified digits.
+- **Exact terminating series** (rational parameters, rational or Gaussian-rational
+  z) are summed by Horner's rule in unreduced GMP integers with one gcd.
+
+`Hypergeometric2F1[-700, 1.5, 2.5, 2.0 + I]` (issue #195) is
+`-2.94346*^102 - 9.80686*^101 I` (it was `4.77997*^337 + 2.3056*^337 I`, the explicit
+degree-700 polynomial summed in double), and the same value at 30 digits and from
+exact input. Accuracy is checked by `hypergeometric_accuracy_tests` (1309
+arb-referenced points x machine / all-machine / 30-digit / exact -> `N`); see
+`docs/design/hypergeometric_review.md`.
 
 ## Hypergeometric0F1
 
@@ -6343,11 +6376,27 @@ Infinity]`, and inexact poles answering the exact call's infinity -- `Factorial[
   lost to the conditioning of `s` near 1. `Listable`, `NumericFunction`, `Protected`. The
   three-argument form is not implemented.
 
-## Hypergeometric2F1Regularized
-- `Hypergeometric2F1Regularized[a, b, c, z]` is `Hypergeometric2F1[a, b, c, z]/Gamma[c]`, finite
-  at `c = -m`: `(a)_(m+1) (b)_(m+1)/(m+1)! z^(m+1) 2F1(a+m+1, b+m+1; m+2; z)`. A four-argument
-  kernel over the shared 2F1 helper (declining at `c = 0, -1, ...`, where the template answers).
-  Symbolic arguments stay unevaluated. `Listable`, `NumericFunction`, `Protected`.
+## Hypergeometric2F1Regularized, Hypergeometric1F1Regularized, Hypergeometric0F1Regularized, HypergeometricPFQRegularized
+- The regularized hypergeometric functions `pFq(a; b; z)/(Gamma[b1] ... Gamma[bq])`:
+  `HypergeometricPFQRegularized[{a1, ...}, {b1, ...}, z]` and the named forms
+  `Hypergeometric0F1Regularized[b, z]`, `Hypergeometric1F1Regularized[a, b, z]`,
+  `Hypergeometric2F1Regularized[a, b, c, z]` (src/special_functions/hypergeopfq.c).
+  Entire in the lower parameters: at `b_j = -m` (a pole of `Gamma[b_j]`) the series
+  restarts past the pole, `F~(a; b; z) = prod (a_i)_(m+1) z^(m+1) F~(a + m + 1; .., m + 2, .., b_k + m + 1; z)`
+  (DLMF 15.2.3 for 2F1, the same reindexing for every p, q):
+  `Hypergeometric0F1Regularized[-2, z]` is `z^3 Hypergeometric0F1Regularized[4, z]`,
+  `Hypergeometric1F1Regularized[2, -1, 3]` is `54 E^3`.
+- Exact / symbolic: the unregularized function's own value over `prod Gamma[b_j]` when it
+  has one (`Hypergeometric1F1Regularized[1, 2, z]` is `(-1 + E^z)/z`,
+  `Hypergeometric1F1Regularized[a, b, 0]` is `1/Gamma[b]`); otherwise the call keeps its
+  head (named form for the 0F1 / 1F1 / 2F1 shapes).
+- Numeric: the same machine surface and certified arb path as the unregularized heads
+  (`acb_hypgeom_*` with the regularized flag), so a machine call answers a full-accuracy
+  machine number and an MPFR call its precision. Packed / NDArray buffers (threaded),
+  `Compile[]` (scalar and rank-1, real and complex; the arbitrary-precision table too).
+- Attributes: the named heads `Listable`, `NumericFunction`, `Protected`;
+  `HypergeometricPFQRegularized` `NumericFunction`, `Protected` (its first two arguments
+  are Lists).
 
 ## EllipticNomeQ, InverseEllipticNomeQ
 - `EllipticNomeQ[m]` is the nome `Exp[-Pi EllipticK[1 - m]/EllipticK[m]]`
