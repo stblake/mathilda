@@ -60,6 +60,9 @@ Expr* flint_multivariate_gcd_normalized(const Expr* a, const Expr* b);
  * Fast and overflow-free (fmpq_mpoly_divides); bypasses the classical
  * pseudo-division that is quadratic-plus on dense, large-coefficient inputs. */
 Expr* flint_multivariate_divexact(const Expr* a, const Expr* b);
+/* Quotient (mode 1), remainder (2) or both (0) in x of polynomials over Q whose
+ * divisor has a rational leading coefficient in x; NULL otherwise. */
+Expr* flint_multivariate_divrem_monic_lead(const Expr* a, const Expr* b, const Expr* x, int mode);
 
 /*
  * Fully expand a polynomial over Q[x_1..x_n] to its distributed normal form

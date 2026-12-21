@@ -2155,6 +2155,69 @@ Expr* flint_multivariate_divexact(const Expr* a, const Expr* b) {
     return q;
 }
 
+/* PolynomialQuotient / PolynomialRemainder / PolynomialQuotientRemainder of
+ * polynomials over Q in several variables, in the variable x, when the
+ * divisor's leading coefficient in x is a non-zero rational.  Then the
+ * division in Q[others][x] never leaves the polynomial ring, and it is
+ * FLINT's multivariate division in lex order with x the most significant
+ * variable: the divisor's leading term is c x^k, so the remainder has no term
+ * divisible by x^k (degree < k in x), and by uniqueness of the univariate
+ * quotient and remainder both agree with the classical division.  The
+ * classical path (poly_div_rem) did it with expression arithmetic, a
+ * Together/Cancel per coefficient step: ~0.25 ms for
+ * PolynomialQuotient[x^3 d^2 + d^3 y + d^5 g^7 h, d, d], called thousands of
+ * times per Simplify of a radical expression (simp_algebraic.c extracting
+ * powers of a radicand).  mode: 0 {Q, R}, 1 Q, 2 R.  NULL: not this case. */
+Expr* flint_multivariate_divrem_monic_lead(const Expr* a, const Expr* b, const Expr* x, int mode) {
+    if (!a || !b || !x || x->type != EXPR_SYMBOL) return NULL;
+    VarSet vs;
+    memset(&vs, 0, sizeof vs);
+    if (!collect_vars(a, &vs) || !collect_vars(b, &vs)) { varset_free(&vs); return NULL; }
+    size_t xi = vs.count;
+    for (size_t i = 0; i < vs.count; i++) if (strcmp(vs.names[i], x->data.symbol.name) == 0) xi = i;
+    if (xi == vs.count) { varset_free(&vs); return NULL; }        /* b free of x */
+    qsort(vs.names, vs.count, sizeof(char*), cmp_str);
+    for (size_t i = 0; i < vs.count; i++)                          /* x first: most significant */
+        if (strcmp(vs.names[i], x->data.symbol.name) == 0) {
+            char* t = vs.names[i];
+            memmove(&vs.names[1], &vs.names[0], i * sizeof(char*));
+            vs.names[0] = t;
+            break;
+        }
+    const fmpq_mpoly_ctx_struct* ctx = bridge_ctx_lex((slong)vs.count);
+    fmpq_mpoly_t A, B, Q, R;
+    fmpq_mpoly_init(A, ctx);
+    fmpq_mpoly_init(B, ctx);
+    fmpq_mpoly_init(Q, ctx);
+    fmpq_mpoly_init(R, ctx);
+    Expr* out = NULL;
+    if (to_mpoly(a, A, ctx, &vs) && to_mpoly(b, B, ctx, &vs) && !fmpq_mpoly_is_zero(B, ctx)) {
+        slong k = fmpq_mpoly_get_term_var_exp_si(B, 0, 0, ctx);
+        bool lc_const = k >= 1 &&
+            (fmpq_mpoly_length(B, ctx) == 1 || fmpq_mpoly_get_term_var_exp_si(B, 1, 0, ctx) < k);
+        /* the leading term itself must be c x^k, free of the other variables */
+        for (slong v = 1; lc_const && v < (slong)vs.count; v++)
+            if (fmpq_mpoly_get_term_var_exp_si(B, 0, v, ctx) != 0) lc_const = false;
+        if (lc_const) {
+            fmpq_mpoly_divrem(Q, R, A, B, ctx);
+            if (mode == 1) out = mpoly_to_expr(Q, ctx, &vs);
+            else if (mode == 2) out = mpoly_to_expr(R, ctx, &vs);
+            else {
+                Expr* qe = mpoly_to_expr(Q, ctx, &vs);
+                Expr* re = qe ? mpoly_to_expr(R, ctx, &vs) : NULL;
+                if (qe && re) out = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ qe, re }, 2);
+                else { if (qe) expr_free(qe); if (re) expr_free(re); }
+            }
+        }
+    }
+    fmpq_mpoly_clear(A, ctx);
+    fmpq_mpoly_clear(B, ctx);
+    fmpq_mpoly_clear(Q, ctx);
+    fmpq_mpoly_clear(R, ctx);
+    varset_free(&vs);
+    return out;
+}
+
 static Expr* flint_multivariate_divexact_plain(const Expr* a, const Expr* b) {
     if (!a || !b) return NULL;
 

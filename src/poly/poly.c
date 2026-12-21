@@ -3152,6 +3152,15 @@ Expr* builtin_polynomialquotient(Expr* res) {
         if (dq) return dq;
     }
 #ifdef USE_FLINT
+    if (!alpha) {                       /* Q[x, y..], leading coefficient in x rational */
+        Expr* mq = flint_multivariate_divrem_monic_lead(p, q, x, 1);
+        if (mq) {
+            if (auto_tower) qa_tower_free(auto_tower);
+            return mq;
+        }
+    }
+#endif
+#ifdef USE_FLINT
     /* Parametric radical field Q(t..)(sqrt k): divide via gr_poly over
      * fmpz_mpoly_q (the classical poly_div_rem over radical rational-function
      * coefficients is slow — the integrator's partial-fraction step). */
@@ -3240,6 +3249,15 @@ Expr* builtin_polynomialremainder(Expr* res) {
         Expr* dr = poly_dense_q_divrem(p, q, x, 2);
         if (dr) return dr;
     }
+#ifdef USE_FLINT
+    if (!alpha) {                       /* Q[x, y..], leading coefficient in x rational */
+        Expr* mq = flint_multivariate_divrem_monic_lead(p, q, x, 2);
+        if (mq) {
+            if (auto_tower) qa_tower_free(auto_tower);
+            return mq;
+        }
+    }
+#endif
 #ifdef USE_FLINT
     {
         Expr* dr = flint_parametric_field_divrem(p, q, x);
@@ -3336,6 +3354,15 @@ Expr* builtin_polynomialquotientremainder(Expr* res) {
         Expr* dqr = poly_dense_q_divrem(p, q, x, 0);
         if (dqr) return dqr;
     }
+#ifdef USE_FLINT
+    if (!alpha) {                       /* Q[x, y..], leading coefficient in x rational */
+        Expr* mq = flint_multivariate_divrem_monic_lead(p, q, x, 0);
+        if (mq) {
+            if (auto_tower) qa_tower_free(auto_tower);
+            return mq;
+        }
+    }
+#endif
 
     /* PolynomialQuotientRemainder#1: terms of p that are not polynomial in x
      * (1/x, Sqrt[x]) were silently dropped by the division, breaking

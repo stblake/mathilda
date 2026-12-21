@@ -510,6 +510,24 @@ static void test_dense_q_division(void) {
     assert_eval_eq("PolynomialQuotientRemainder[x^17, x^17, x]", "{1, 0}", 0);
 }
 
+/* Several variables, the divisor's leading coefficient in x rational: FLINT
+ * multivariate division in lex order with x first (issue #204).  Same quotient
+ * and remainder as the classical division, which is what a symbolic leading
+ * coefficient still takes. */
+static void test_multivariate_rational_lead_division(void) {
+    assert_eval_eq("PolynomialQuotient[x^3 d^2 + d^3 y + d^5 g^7 h, d, d]", "d^4 g^7 h + d x^3 + d^2 y", 0);
+    assert_eval_eq("PolynomialQuotientRemainder[x^3 d^2 + d^3 y + 7, 2 d^2 + x d + 1, d]",
+                   "{1/2 x^3 + 1/2 d y - 1/4 x y, 7 - 1/2 x^3 - 1/2 d x^4 - 1/2 d y + 1/4 x y + 1/4 d x^2 y}", 0);
+    assert_eval_eq("SeedRandom[5]; mdv = {mda, mdb, mdc, x, mdy}; "
+                   "mdrp[n_] := Sum[RandomChoice[{1, -1, 2, -3, 1/2}] Times @@ (#^RandomInteger[{0, 3}] & /@ RandomSample[mdv, 3]), {n}]; "
+                   "And @@ Table[With[{p = mdrp[5], q = 3 x^2 + x (mdrp[1] /. x -> 0) + (mdrp[2] /. x -> 0)}, "
+                   "With[{qr = PolynomialQuotientRemainder[p, q, x]}, Expand[qr[[1]] q + qr[[2]] - p] === 0 && "
+                   "Exponent[qr[[2]], x] < 2 && qr === {PolynomialQuotient[p, q, x], PolynomialRemainder[p, q, x]}]], {200}]", "True", 0);
+    /* symbolic leading coefficient: the classical path */
+    assert_eval_eq("PolynomialRemainder[mdb^2 mdc^2 - 2 mda mdb mdc d + mda^2 d^2, mdb mdc - mda d, mda]", "0", 0);
+    assert_eval_eq("First[Timing[Do[PolynomialQuotient[x^3 d^2 + d^3 y + d^5 g^7 h + k, d, d], {k, 2000}]]] < 0.5", "True", 0);
+}
+
 int main() {
     setbuf(stdout, NULL);
     printf("Starting poly_tests\n");
@@ -542,6 +560,7 @@ int main() {
     TEST(test_polynomial_modulus);
     TEST(test_number_content_leak_free);
     TEST(test_dense_q_division);
+    TEST(test_multivariate_rational_lead_division);
     TEST(test_rational_dividend_division);
     TEST(test_power_variable_polynomial);
 

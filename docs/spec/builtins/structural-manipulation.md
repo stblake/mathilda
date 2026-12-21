@@ -2229,6 +2229,15 @@ Gives the quotient of $p$ and $q$, treated as polynomials in $x$, with any remai
 A dividend or divisor that is not a polynomial in the variable (`x^2.5`,
 `Sqrt[x]`, a List) is `PolynomialQuotient::poly`, unevaluated.
 
+**Several variables, rational leading coefficient** (issue #204). When `p` and
+`q` are polynomials over Q in several variables and the leading coefficient of
+`q` in `x` is a rational number, the division runs in FLINT (multivariate
+division in lex order with `x` first, which is the univariate division in
+`Q[others][x]`), here and in `PolynomialRemainder` /
+`PolynomialQuotientRemainder`. Same quotient and remainder as before;
+`PolynomialQuotient[x^3 d^2 + d^3 y + d^5 g^7 h, d, d]` takes 14 µs instead
+of 0.13-0.24 ms. A symbolic leading coefficient keeps the classical division.
+
 **Rational dividend** (as in the reference; issue #154). A dividend `p = N/Q`
 that is a rational function of `x` with exact coefficients divides too, here
 and in `PolynomialRemainder` / `PolynomialQuotientRemainder`: the remainder
