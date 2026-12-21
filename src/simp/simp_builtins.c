@@ -2763,13 +2763,16 @@ static bool simp_simple_product(const Expr* e) {
     if (!head_is(e, SYM_Times)) return false;
     size_t n = e->data.function.arg_count;
     const char* syms[SIMP_FP_MAXV]; int ns = 0;
+    bool recip_sym[SIMP_FP_MAXV];
     SimpFpVars sums[8]; int nsum = 0;
+    bool sum_unit_pos[8];
     const Expr* f0 = e->data.function.args[0];
     bool neg_coef = (f0->type == EXPR_INTEGER && f0->data.integer < 0) ||
                     (head_is(f0, SYM_Rational) && f0->data.function.args[0]->type == EXPR_INTEGER &&
                      f0->data.function.args[0]->data.integer < 0);
     bool recip_sum = false, unit_sum = false;
     int nrecip = 0;
+    long odd_min = -1; int odd_at = -1;
     for (size_t i = 0; i < n; i++) {
         const Expr* f = e->data.function.args[i];
         if (i == 0 && (f->type == EXPR_INTEGER || head_is(f, SYM_Rational))) continue;
@@ -2788,11 +2791,15 @@ static bool simp_simple_product(const Expr* e) {
                 !head_is(ex, SYM_Rational)) return false;
             if (!simp_free_symbol(b) || ns == SIMP_FP_MAXV) return false;
             for (int k = 0; k < ns; k++) if (syms[k] == b->data.symbol.name) return false;
+            recip_sym[ns] = ex && !(ex->type == EXPR_INTEGER && ex->data.integer > 0) &&
+                            !(head_is(ex, SYM_Rational) && ex->data.function.args[0]->type == EXPR_INTEGER &&
+                              ex->data.function.args[0]->data.integer > 0);
             syms[ns++] = b->data.symbol.name;
             continue;
         }
         if (!head_is(b, SYM_Plus) || nsum == 8) return false;
-        if (ex && !(ex->type == EXPR_INTEGER && ex->data.integer != 0)) return false;
+        bool frac = ex && head_is(ex, SYM_Rational);       /* Sqrt[a + b x], (c + d x)^(5/2) */
+        if (ex && !frac && !(ex->type == EXPR_INTEGER && ex->data.integer != 0)) return false;
         SimpFpVars* vs = &sums[nsum];
         vs->n = 0; vs->linear = false;
         if (!simp_separated_sum(b, vs)) return false;
@@ -2807,11 +2814,23 @@ static bool simp_simple_product(const Expr* e) {
             if (same) return false;
         }
         long flip = simp_flip_cost(b);
-        bool odd = !ex || (ex->data.integer % 2 != 0);
-        if (flip < 0 || (neg_coef && odd && flip <= 3)) return false;
-        if (ex && ex->data.integer == -1) recip_sum = true;
-        if (!ex || ex->data.integer == -1) unit_sum = true;
+        if (flip < 0) return false;
+        bool odd = !frac && (!ex || (ex->data.integer % 2 != 0));
+        if (odd) {
+            if (odd_at < 0 || flip < odd_min) { odd_min = flip; odd_at = (int)i; }
+        }
+        if (ex && !frac && ex->data.integer == -1) recip_sum = true;
+        if (!ex || (!frac && ex->data.integer == -1)) unit_sum = true;
+        sum_unit_pos[nsum] = !ex;
         nsum++;
+    }
+    /* (a + 3 b)/b is dearer than 3 + a/b: a sum to the power 1 that shares a
+     * symbol with a reciprocal factor may be divided term by term. */
+    for (int k = 0; k < nsum; k++) {
+        if (!sum_unit_pos[k]) continue;
+        for (int u = 0; u < sums[k].n; u++)
+            for (int w = 0; w < ns; w++)
+                if (recip_sym[w] && syms[w] == sums[k].v[u]) return false;
     }
     /* x^-1 (a + b)^-1 is dearer than (a x + b x)^-1: a reciprocal sum beside
      * another reciprocal factor may be multiplied out (ExpandDenominator). */
@@ -2819,14 +2838,21 @@ static bool simp_simple_product(const Expr* e) {
     /* (a + 2 b)/2 is dearer than a/2 + b: a fractional coefficient may be
      * multiplied into a sum to the power 1 or -1. */
     if (unit_sum && head_is(f0, SYM_Rational)) return false;
+    /* A negative coefficient may be absorbed by writing an odd power's base the
+     * other way round (-(c^2 - 2 d)^3 -> (-c^2 + 2 d)^3), which saves up to 3;
+     * whether the search does so depends on more than the two costs, so such a
+     * product is left to it unless the flip is clearly dearer. */
+    if (neg_coef && odd_at >= 0 && odd_min <= 3) return false;
     return ns + nsum > 0;
 }
 
-static bool simp_already_simple(const Expr* e) {
+/* A copy of e when Simplify cannot improve on it (see above); NULL otherwise. */
+static Expr* simp_already_simple(const Expr* e) {
     SimpFpVars vs; vs.n = 0; vs.linear = false;
     const Expr* c = NULL;
-    if (head_is(e, SYM_Plus)) return simp_separated_sum(e, &vs);
-    return simp_fp_monomial(e, false, false, &vs, &c) || simp_simple_product(e);
+    if (head_is(e, SYM_Plus)) return simp_separated_sum(e, &vs) ? expr_copy((Expr*)e) : NULL;
+    if (simp_fp_monomial(e, false, false, &vs, &c)) return expr_copy((Expr*)e);
+    return simp_simple_product(e) ? expr_copy((Expr*)e) : NULL;
 }
 
 static bool simp_separated_sum(const Expr* e, SimpFpVars* vs0) {
@@ -2857,12 +2883,12 @@ static bool simp_separated_sum(const Expr* e, SimpFpVars* vs0) {
 static Expr* builtin_simplify_impl(Expr* res) {
     if (res->type == EXPR_FUNCTION && res->data.function.arg_count == 1 &&
         res->data.function.head->type == EXPR_SYMBOL &&
-        res->data.function.head->data.symbol.name == SYM_Simplify &&
-        simp_already_simple(res->data.function.args[0])) {
+        res->data.function.head->data.symbol.name == SYM_Simplify) {
         Expr* d = read_dollar_assumptions();
         bool trivial = d && d->type == EXPR_SYMBOL && d->data.symbol.name == SYM_True;
         if (d) expr_free(d);
-        if (trivial) return expr_copy(res->data.function.args[0]);
+        Expr* simple = trivial ? simp_already_simple(res->data.function.args[0]) : NULL;
+        if (simple) return simple;
     }
     /* A LinkedList expression maps as a List does: one call per element, the
      * answers in a new LinkedList (linkedlist.h, ll_map_arg). */

@@ -1416,6 +1416,12 @@ void test_simplify_already_simple(void) {
     assert_eval_eq("Simplify[(c - h + 3 p)/(2 (3 a b + c^2 + 2 f g))]",
                    "(c - h + 3 p)/(6 a b + 2 c^2 + 4 f g)", 0);
     assert_eval_eq("Simplify[x y, x == 0]", "0", 0);
+    /* fractional powers of separated sums; a sum sharing a symbol with a
+     * reciprocal factor is split by the search */
+    assert_eval_eq("Simplify[(b c - a d)^3 Sqrt[a + b x] y^3]", "(b c - a d)^3 Sqrt[a + b x] y^3", 0);
+    assert_eval_eq("Simplify[x^2 (a + b x)^(3/2) (c + d x)^(5/2)]", "x^2 (a + b x)^(3/2) (c + d x)^(5/2)", 0);
+    assert_eval_eq("Simplify[-((b c - a d)^3 Sqrt[a + b x]) y^3]", "(-b c + a d)^3 Sqrt[a + b x] y^3", 0);
+    assert_eval_eq("Simplify[(a + 3 b)/b]", "3 + a/b", 0);
     /* the shapes Rubi asks for, 2000 times each, in well under a second */
     assert_eval_eq("First[Timing[Do[Simplify[b c - a d + k], {k, 2000}]]] < 0.5", "True", 0);
 }
