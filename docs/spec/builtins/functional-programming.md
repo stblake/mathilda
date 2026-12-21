@@ -212,17 +212,42 @@ of the per-dimension Newton divided-difference polynomials. The order drops to
 linear, three → quadratic). The windowing reproduces the reference's default
 piecewise interpolant.
 
-**Batch (vectorised) application**: applying a 1-D interpolant to an array of
-query points — `ifun[{x1, x2, ...}]` or `ifun[packedArray]` / `ifun[NDArray[...]]`
-— evaluates every point in a single C loop over the grid's double buffers and
-returns a packed result (the counterpart of numpy/scipy's `cs(array)`), rather
-than one evaluator call per point. Per-interval polynomial coefficients are
-precomputed once and reused, and the interval search is branchless, so a random
-`10^5`-point evaluation runs in a few milliseconds — on par with or faster than
-`scipy.interpolate.CubicSpline`. Threads over derivatives (`ifun'[array]`) and
-the `"Spline"` method too; supplied-derivative/Hermite/array-valued/periodic
-objects fall back to per-point evaluation. `Map[ifun, list]` still evaluates one
-point at a time — prefer `ifun[list]` for large batches.
+**Machine fast path (1-D).** A 1-D, scalar-valued, machine-precision object —
+every `NDSolve` solution of an ODE, every `Interpolation` of `{x, y}` data — is
+turned into its piecewise polynomial once, and evaluating it at a point is an
+interval bracket (the previous call's interval is tried first, so a monotone
+sweep never searches) and a Horner loop, with no expression allocated and no
+walk over the table: about 0.3 µs per interpreted `ifun[x]`, whatever the
+table size. The parsed table is kept per table (by identity, several at once), so the
+interpolants of a system evaluated in turn — `x[t] /. sol` with `sol` the rule
+list of three unknowns, which evaluates all three — no longer rebuild each
+other's grids (issue #205: `Plot[x[t] /. sol, {t, 0, 20}]` went from 3 s to
+13 ms). The form per method: the default sliding-window Newton polynomial as
+per-segment monomial coefficients; a two-point Hermite interpolant (supplied
+derivatives, or `Method -> "Hermite"`'s finite-difference slopes) in its basis
+form with the node data as doubles; a natural or periodic cubic spline from
+second derivatives solved once. Periodic default-method, array-valued,
+multi-dimensional and arbitrary-precision objects take the general path.
+
+**One helper, every surface.** The scalar call `ifun[x]`, the batch call
+`ifun[array]` / `ifun[NDArray[...]]`, `Map[ifun, packed]` and `Compile[]` all call
+the same machine helper, so they agree bit for bit. Applying a 1-D interpolant to
+an array of query points evaluates every point in one C loop over the buffers
+and returns a packed result (an `NDArray` for an `NDArray` argument), the
+counterpart of numpy/scipy's `cs(array)`; `Map[ifun, packed]` takes the same loop
+and still gives one `dmval` per out-of-domain element, as one call per element
+does. Threads over derivatives (`ifun'[array]`) and every method above.
+
+**Compile.** An applied 1-D interpolant lowers in `Compile[]` — `ifun[x]`,
+`ifun'[x]`, `Derivative[n][ifun][x]` with the object injected by `With` or
+`Evaluate`, and, in auto-compiled bodies (`Table`, `NIntegrate`, `FindRoot`,
+`Plot`, `NMinimize`), `f[x]` with `f` a global holding the object — to one opcode
+at a scalar argument and one buffer call at a rank-1 one, so a numeric body that
+uses an interpolant is compiled whole instead of falling back to the interpreter
+at every sample. `CompileDiagnostics[{{q, _Real}}, g[q]]` and
+`CompileDiagnostics[{{v, _Real, 1}}, g[v]]` both report `Compiled -> True`; a
+compiled out-of-domain call emits `InterpolatingFunction::dmval` as the
+interpreter does. Objects outside the fast form are not lowered.
 
 **Derivatives**: `Derivative[d1, ..., dm][InterpolatingFunction[...]]` (and so
 `ifun'`, `D[ifun[x], x]`, `D[f[x,y], {x,2}]`, etc.) returns another
@@ -466,6 +491,14 @@ Exact-`Integer`/`Rational`, MPFR, array-valued, and `"Hermite"` interpolants kee
 the boxed table (so exact node values, arbitrary precision, and finite-difference
 Hermite are preserved); an int64 value buffer likewise stays boxed to keep its
 exact-`Integer` nodes.
+
+1-D data with `K` supplied derivatives per node, `{{x}, y, y', ..., y^(K)}` — the
+form of every `NDSolve` solution — is packed too, as an `n × (K+2)` array of rows
+`{x, y, y', ..., y^(K)}`, when it is machine-real, not periodic, and its
+abscissae strictly increase (a repeated abscissa is a jump, which keeps the
+boxed table). An `NDSolve` solution of the Lorenz system over `t ∈ [0, 20]` is
+233 kB instead of 3.3 MB, and `ReplaceAll` and the evaluator never walk into
+its table. `InputForm` still writes the boxed `{{{x}, y, y', ...}, ...}` form.
 
 A malformed call stays unevaluated: a jagged array, a `domain` whose length
 differs from the array depth, a position list whose length does not match its
