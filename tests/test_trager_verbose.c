@@ -168,7 +168,11 @@ static void test_general_curve_and_kauers(void) {
               "residue norm",
               "log part (general)",
               "verification of the general-curve answer");
-    TRACE_HAS("Block[{Trager`$VerboseLevel = True}, Integrate[" TORSION ", x, Method -> \"TragerKauers\"]]",
+    /* the general one-point models now answer this curve on the TragerKauers
+       route (GroebnerQBasis); Kauers' heuristic is traced with them off */
+    TRACE_HAS("(Trager`Private`tragerOption[\"GroebnerKauersOnePoint\"] = False;"
+              " tvK = Block[{Trager`$VerboseLevel = True}, Integrate[" TORSION ", x, Method -> \"TragerKauers\"]];"
+              " Trager`Private`tragerOption[\"GroebnerKauersOnePoint\"] = True; tvK)",
               "method = Kauers",
               "Kauers' ideal J_q",
               "least principal power k");
