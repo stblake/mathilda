@@ -61,4 +61,12 @@ Expr* match_flat_leftover(Expr* expr, Expr* pattern, Expr* replacement, MatchEnv
 
 Expr* builtin_matchq(Expr* res);
 
+/* The matcher's own element classification, for the rule-order cover test:
+ * `p`, an argument of a call pattern on the Flat head `flat_head`, can only
+ * ever match exactly one operand (never a group, never zero); `p` is, or
+ * wraps through Pattern/Shortest/Longest, an Optional (the elements that let
+ * a OneIdentity call pattern match a lone expression through its defaults). */
+bool match_flat_elem_single_span(const Expr* p, const char* flat_head);
+bool match_pat_has_optional(const Expr* p);
+
 #endif // MATCH_H

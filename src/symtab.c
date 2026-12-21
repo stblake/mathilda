@@ -1783,8 +1783,15 @@ static bool pat_blank_covers(const Expr* blank, const Expr* s) {
         return s->data.function.arg_count == 1 && expr_eq(s->data.function.args[0], h);
     if (s->type == EXPR_FUNCTION) {
         if (pat_is_construct(s)) return false;
-        return s->data.function.head->type == EXPR_SYMBOL &&
-               s->data.function.head->data.symbol.name == h->data.symbol.name;
+        if (!(s->data.function.head->type == EXPR_SYMBOL &&
+              s->data.function.head->data.symbol.name == h->data.symbol.name))
+            return false;
+        /* x_^n_. is a call on Power that also matches a lone x through its
+         * default (OneIdentity): _Power does not cover it. */
+        if (get_attributes_def(symtab_node_def(s->data.function.head)) & ATTR_ONEIDENTITY)
+            for (size_t i = 0; i < s->data.function.arg_count; i++)
+                if (match_pat_has_optional(s->data.function.args[i])) return false;
+        return true;
     }
     return pat_atom_head(s) == h->data.symbol.name;
 }
@@ -1817,44 +1824,178 @@ static bool pat_elem_covers(const Expr* ep, const Expr* s_elem, int depth) {
     return ep_blank ? pat_blank_covers(ep, pat_untested(sep)) : pat_sub1(ep, sep, depth + 1);
 }
 
-/* Do g's argument elements G[i..] cover s's S[j..] -- every argument sequence
- * S matches, G matches?  memo[i * (ns + 1) + j]: 0 unknown, 1 yes, 2 no. */
-static bool pat_cover(const Expr* const* G, size_t ng, size_t i,
-                      const Expr* const* S, size_t ns, size_t j,
-                      unsigned char* memo, int depth) {
+/* ---- Argument-list cover ------------------------------------------------
+ *
+ * Do g's argument elements G[0..ng) cover s's S[0..ns) -- does every operand
+ * sequence S matches also match G, under the attributes of their (shared)
+ * head?  The proof is an ASSIGNMENT of s's elements to g's: each g element is
+ * given a set of s elements and must match whatever operands they matched.
+ *
+ *   - Ordered heads: each g element takes a contiguous run of s elements, in
+ *     order (the positional pairing this test always had).
+ *   - Orderless heads (Plus, Times, user heads): the matcher tries every
+ *     assignment of operands to slots, so a g element may take ANY subset of
+ *     the s elements -- the canonical order the two patterns were stored in
+ *     does not matter.  u_/y_ is Times[u_, Power[y_, -1]] and u_/(a_ + b_) is
+ *     Times[Power[Plus[a_, b_], -1], u_]: y_ takes the Plus, u_ the u_.
+ *   - Flat heads: a plain blank g element (u_, no type, test or default)
+ *     takes a whole group of s elements, because under Flat it matches any
+ *     run of one or more operands as one h[...] (u_/(a_*b_) is
+ *     Times[Power[a_,-1], Power[b_,-1], u_]: u_ -> u_ a_^-1, y_ -> b_).
+ *     Conversely, an s element that may itself take a group (a blank, an
+ *     Optional blank, an Alternatives: anything the matcher does not know to
+ *     take exactly one operand, match_flat_elem_single_span) is covered only
+ *     by a g element that takes the same groups -- an untyped blank, or a
+ *     sequence of untyped blanks; never by b_^n_., which under Flat takes a
+ *     single operand (the v0.6121 rule).
+ *
+ * Kinds per element: ONE (exactly one operand), OPT (one, or none and the
+ * default), SEQ1/SEQ0 (one or more / zero or more, each operand matching the
+ * sequence's element pattern).  An OPT g element may take its default only
+ * when there is one: an explicit x_:v, or Default[h] (built in for Plus,
+ * Times and Power) -- o[x_, y_.] does not match o[1] when o has no Default.
+ * An OPT or SEQ0 s element may match nothing, so it never by itself fills a
+ * g element that needs an operand.
+ *
+ * Cost: the per-pair element cover is memoised (cov), and so is the search
+ * (memo: (i, j) for ordered heads, (i, set of s elements used) for Orderless
+ * ones).  The Orderless search is exponential in ns, so it is capped at
+ * PAT_AC_CAP elements; beyond that only the positional assignment -- one
+ * particular assignment, so still a sound proof -- is tried.  Every list is
+ * capped at PAT_ARG_CAP elements; longer ones are "no". */
+
+#define PAT_ARG_CAP 16
+#define PAT_AC_CAP  10
+
+typedef struct {
+    const Expr* const* G;
+    const Expr* const* S;
+    size_t ng, ns;
+    bool flat;
+    PatKind gk[PAT_ARG_CAP], sk[PAT_ARG_CAP];
+    const Expr* gep[PAT_ARG_CAP];   /* OPT: the Optional's pattern; SEQ: element pattern */
+    const Expr* gb[PAT_ARG_CAP];    /* SEQ: the blank sequence itself, or NULL */
+    const Expr* sep[PAT_ARG_CAP];   /* OPT: the Optional's pattern */
+    bool g_dflt[PAT_ARG_CAP];       /* OPT: may take its default */
+    bool g_groups[PAT_ARG_CAP];     /* ONE/OPT: takes every group an s blank can */
+    bool g_run[PAT_ARG_CAP];        /* ONE: a plain blank under Flat, takes a run */
+    bool g_seq_any[PAT_ARG_CAP];    /* SEQ: of untyped blanks (__, ___) */
+    bool s_multi[PAT_ARG_CAP];      /* ONE/OPT: may match a group of operands (Flat) */
+    uint32_t nonempty;              /* bit j: S[j] always takes >= 1 operand */
+    unsigned char cov[PAT_ARG_CAP * PAT_ARG_CAP];   /* 0 unknown, 1 yes, 2 no */
+    unsigned char* memo;
+    int depth;
+} ArgCover;
+
+/* A pattern with names, tests and conditions taken off (and, for an
+ * Optional, its pattern): what decides which operands it can take. */
+static const Expr* pat_core(const Expr* p) {
+    p = pat_untested(p);
+    if (pat_is(p, SYM_Optional) && p->data.function.arg_count >= 1)
+        p = pat_untested(p->data.function.args[0]);
+    return p;
+}
+
+/* Is a call pattern on head h given Default[h] (so x_. may be left out)? */
+static bool pat_head_has_default(const Expr* h) {
+    if (!h || h->type != EXPR_SYMBOL) return false;
+    const char* n = h->data.symbol.name;
+    if (n == SYM_Plus || n == SYM_Times || n == SYM_Power) return true;
+    SymbolDef* d = intern_symbol_node(SYM_Default);
+    if (!d) return false;
+    for (const Rule* r = d->down_values; r; r = r->next) {
+        const Expr* lhs = pat_unname(r->pattern);
+        if (pat_is(lhs, SYM_Default) && lhs->data.function.arg_count == 1 &&
+            lhs->data.function.args[0]->type == EXPR_SYMBOL &&
+            lhs->data.function.args[0]->data.symbol.name == n)
+            return true;
+    }
+    return false;
+}
+
+/* A coarse shape for the Orderless prefilter: which s elements a g element
+ * could possibly cover, decided by pointer compares before any pat_sub1.
+ * PS_WILD: a pattern construct, or a Plus/Times/Power call (which may match
+ * other shapes through its defaults) -- assumed compatible with anything on
+ * the g side; on the s side a lone blank, which only a construct can cover.
+ * PS_ATOM / PS_CALL: a literal atom, a call on the literal symbol *h. */
+typedef enum { PS_WILD, PS_BLANK, PS_ATOM, PS_CALL } PatShape;
+
+static PatShape pat_shape(const Expr* core, const char** h) {
+    *h = NULL;
+    if (core->type != EXPR_FUNCTION) return PS_ATOM;
+    if (pat_is(core, SYM_Blank) || pat_is(core, SYM_BlankSequence) ||
+        pat_is(core, SYM_BlankNullSequence)) return PS_BLANK;
+    if (pat_is_construct(core) || core->data.function.head->type != EXPR_SYMBOL) return PS_WILD;
+    const char* hn = core->data.function.head->data.symbol.name;
+    if (hn == SYM_Plus || hn == SYM_Times || hn == SYM_Power) return PS_WILD;
+    *h = hn;
+    return PS_CALL;
+}
+
+/* Could g shape a cover s shape?  Necessary, not sufficient. */
+static bool pat_shape_compat(PatShape g, const char* gh, const Expr* gc,
+                             PatShape s, const char* sh, const Expr* sc) {
+    if (g == PS_WILD || g == PS_BLANK) return true;
+    if (s == PS_WILD) return true;            /* s Alternatives etc.: ask pat_sub1 */
+    if (s == PS_BLANK || g != s) return false;
+    return g == PS_CALL ? gh == sh : expr_eq(gc, sc);
+}
+
+/* Does g element i match every operand (or group, or run) s element j does? */
+static bool ac_cov(ArgCover* c, size_t i, size_t j) {
+    unsigned char* m = &c->cov[i * c->ns + j];
+    if (*m) return *m == 1;
+    bool r = false;
+    PatKind g = c->gk[i], s = c->sk[j];
+    if (g == PK_ONE || g == PK_OPT) {
+        /* An OPT s element may be absent: only an OPT g element with a
+         * default can follow it there. */
+        if (s == PK_ONE || (s == PK_OPT && g == PK_OPT && c->g_dflt[i])) {
+            const Expr* ge = g == PK_OPT ? c->gep[i] : c->G[i];
+            const Expr* se = s == PK_OPT ? c->sep[j] : c->S[j];
+            r = pat_sub1(ge, se, c->depth + 1);
+            if (r && c->flat && c->s_multi[j] && !c->g_groups[i]) r = false;
+        }
+    } else if (g == PK_SEQ0 || g == PK_SEQ1) {
+        r = pat_elem_covers(c->gep[i], c->S[j], c->depth);
+        if (r && c->flat && (s == PK_ONE || s == PK_OPT) && c->s_multi[j] && !c->g_seq_any[i])
+            r = false;
+    }
+    *m = r ? 1 : 2;
+    return r;
+}
+
+/* Ordered heads: G[i..] covers S[j..].  memo[i * (ns + 1) + j]. */
+static bool ac_ordered(ArgCover* c, size_t i, size_t j) {
+    size_t ng = c->ng, ns = c->ns;
     if (i == ng) return j == ns;
-    unsigned char* m = &memo[i * (ns + 1) + j];
+    unsigned char* m = &c->memo[i * (ns + 1) + j];
     if (*m) return *m == 1;
     bool res = false;
-    const Expr* g = pat_unname(G[i]);
-    const Expr* gep = NULL; const Expr* gb = NULL;
-    PatKind gk = pat_kind(g, &gep, &gb);
-    const Expr* sj = j < ns ? pat_untested(S[j]) : NULL;
-    const Expr* sep = NULL; const Expr* sb = NULL;
-    PatKind sk = sj ? pat_kind(sj, &sep, &sb) : PK_OTHER;
-    switch (gk) {
+    switch (c->gk[i]) {
         case PK_ONE:
-            res = sj && sk == PK_ONE && pat_sub1(G[i], S[j], depth + 1) &&
-                  pat_cover(G, ng, i + 1, S, ns, j + 1, memo, depth);
+            res = j < ns && c->sk[j] == PK_ONE && ac_cov(c, i, j) && ac_ordered(c, i + 1, j + 1);
+            if (!res && c->g_run[i]) {
+                bool nonempty = false;
+                for (size_t k = j + 1; k <= ns && !res; k++) {
+                    if (c->nonempty & (UINT32_C(1) << (k - 1))) nonempty = true;
+                    res = nonempty && ac_ordered(c, i + 1, k);
+                }
+            }
             break;
         case PK_OPT:
-            res = pat_cover(G, ng, i + 1, S, ns, j, memo, depth) ||
-                  (sj && (sk == PK_ONE || sk == PK_OPT) &&
-                   pat_sub1(gep, sk == PK_OPT ? sep : S[j], depth + 1) &&
-                   pat_cover(G, ng, i + 1, S, ns, j + 1, memo, depth));
+            res = (c->g_dflt[i] && ac_ordered(c, i + 1, j)) ||
+                  (j < ns && ac_cov(c, i, j) && ac_ordered(c, i + 1, j + 1));
             break;
         case PK_SEQ0: case PK_SEQ1: {
             bool nonempty = false;
             for (size_t k = j; ; k++) {
                 if (k > j) {
-                    const Expr* t = pat_untested(S[k - 1]);
-                    const Expr* tep = NULL; const Expr* tb = NULL;
-                    PatKind tk = pat_kind(t, &tep, &tb);
-                    if (!pat_elem_covers(gep, S[k - 1], depth)) break;
-                    if (tk == PK_ONE || tk == PK_SEQ1) nonempty = true;
+                    if (!ac_cov(c, i, k - 1)) break;
+                    if (c->nonempty & (UINT32_C(1) << (k - 1))) nonempty = true;
                 }
-                if ((gk == PK_SEQ0 || nonempty) &&
-                    pat_cover(G, ng, i + 1, S, ns, k, memo, depth)) { res = true; break; }
+                if ((c->gk[i] == PK_SEQ0 || nonempty) && ac_ordered(c, i + 1, k)) { res = true; break; }
                 if (k == ns) break;
             }
             break;
@@ -1864,6 +2005,231 @@ static bool pat_cover(const Expr* const* G, size_t ng, size_t i,
     }
     *m = res ? 1 : 2;
     return res;
+}
+
+/* Orderless heads: G[i..] covers the s elements not in `used`.
+ * memo[i << ns | used]. */
+static bool ac_orderless(ArgCover* c, size_t i, uint32_t used) {
+    uint32_t full = (UINT32_C(1) << c->ns) - 1;
+    if (i == c->ng) return used == full;
+    unsigned char* m = &c->memo[((size_t)i << c->ns) | used];
+    if (*m) return *m == 1;
+    uint32_t rem = full & ~used;
+    bool res = false;
+    switch (c->gk[i]) {
+        case PK_ONE:
+            for (size_t j = 0; j < c->ns && !res; j++)
+                if ((rem >> j & 1) && c->sk[j] == PK_ONE && ac_cov(c, i, j))
+                    res = ac_orderless(c, i + 1, used | UINT32_C(1) << j);
+            if (!res && c->g_run[i])        /* any group with an operand */
+                for (uint32_t t = rem; t && !res; t = (t - 1) & rem)
+                    if (t & c->nonempty) res = ac_orderless(c, i + 1, used | t);
+            break;
+        case PK_OPT:
+            res = c->g_dflt[i] && ac_orderless(c, i + 1, used);
+            for (size_t j = 0; j < c->ns && !res; j++)
+                if ((rem >> j & 1) && ac_cov(c, i, j))
+                    res = ac_orderless(c, i + 1, used | UINT32_C(1) << j);
+            break;
+        case PK_SEQ0: case PK_SEQ1: {
+            uint32_t a = 0;
+            for (size_t j = 0; j < c->ns; j++)
+                if ((rem >> j & 1) && ac_cov(c, i, j)) a |= UINT32_C(1) << j;
+            for (uint32_t t = a; ; t = (t - 1) & a) {
+                if ((c->gk[i] == PK_SEQ0 || (t & c->nonempty)) &&
+                    ac_orderless(c, i + 1, used | t)) { res = true; break; }
+                if (!t) break;
+            }
+            break;
+        }
+        default:
+            break;
+    }
+    *m = res ? 1 : 2;
+    return res;
+}
+
+/* A call pattern on a OneIdentity head with an Optional element also matches
+ * a lone expression x through its defaults, as if it were h[x] (match.c).
+ * When s can do that, g must be able to as well -- it needs an Optional of
+ * its own; and under Flat, where for an x that already has head h the matcher
+ * takes this reading only for a pattern with one required element that takes
+ * a single operand, g must qualify whenever s does.  The argument cover then
+ * proves g's arguments match the one-operand sequence {x} that s's did. */
+static bool pat_bare_flat_reading(const Expr* p, const char* head) {
+    size_t n_req = 0;
+    const Expr* req = NULL;
+    for (size_t i = 0; i < p->data.function.arg_count; i++)
+        if (!match_pat_has_optional(p->data.function.args[i])) {
+            n_req++;
+            req = p->data.function.args[i];
+        }
+    return n_req == 1 && match_flat_elem_single_span(req, head);
+}
+
+static bool pat_any_optional(const Expr* p) {
+    for (size_t i = 0; i < p->data.function.arg_count; i++)
+        if (match_pat_has_optional(p->data.function.args[i])) return true;
+    return false;
+}
+
+/* The core a g element is judged by: names and g's own tests taken off (s
+ * has been made to carry the same tests), and an Optional's pattern. */
+static const Expr* pat_g_core(const Expr* p) {
+    for (;;) {
+        p = pat_unname(p);
+        if (pat_is(p, SYM_PatternTest) && p->data.function.arg_count == 2)
+            p = p->data.function.args[0];
+        else if (pat_is(p, SYM_Optional) && p->data.function.arg_count >= 1)
+            p = p->data.function.args[0];
+        else
+            return p;
+    }
+}
+
+/* g and s are calls on the same head (or compatible heads with none of the
+ * attributes Flat, Orderless, OneIdentity); attrs are the head's.  The work
+ * is staged cheapest first, since almost every pair a definition is compared
+ * with fails: element kinds and a count, then (Orderless) a shape test by
+ * pointer compares, then the OneIdentity and Flat facts, then the search. */
+static bool pat_args_cover(const Expr* g, const Expr* s, uint32_t attrs, int depth) {
+    size_t ng = g->data.function.arg_count, ns = s->data.function.arg_count;
+    if (ng > PAT_ARG_CAP || ns > PAT_ARG_CAP) return false;
+    const Expr* hd = g->data.function.head;
+    const char* hname = hd->type == EXPR_SYMBOL ? hd->data.symbol.name : NULL;
+    bool orderless = (attrs & ATTR_ORDERLESS) != 0;
+
+    ArgCover c;
+    c.G = (const Expr* const*)g->data.function.args;
+    c.S = (const Expr* const*)s->data.function.args;
+    c.ng = ng;
+    c.ns = ns;
+    c.flat = (attrs & ATTR_FLAT) != 0 && hname;
+    c.depth = depth;
+    c.nonempty = 0;
+
+    /* 1. Kinds, and a count: every g element that needs an operand of its
+     *    own (ONE, SEQ1) is given a distinct s element that always supplies
+     *    one (ONE, SEQ1). */
+    size_t g_need = 0, s_give = 0;
+    for (size_t i = 0; i < ng; i++) {
+        const Expr* b = NULL;
+        c.gep[i] = NULL;
+        c.gk[i] = pat_kind(pat_unname(c.G[i]), &c.gep[i], &b);
+        if (c.gk[i] == PK_OTHER) return false;
+        c.gb[i] = (c.gk[i] == PK_SEQ0 || c.gk[i] == PK_SEQ1) ? b : NULL;
+        if (c.gk[i] == PK_ONE || c.gk[i] == PK_SEQ1) g_need++;
+    }
+    for (size_t j = 0; j < ns; j++) {
+        const Expr* b = NULL;
+        c.sep[j] = NULL;
+        c.sk[j] = pat_kind(pat_untested(c.S[j]), &c.sep[j], &b);
+        if (c.sk[j] == PK_OTHER) return false;
+        if (c.sk[j] == PK_ONE || c.sk[j] == PK_SEQ1) { c.nonempty |= UINT32_C(1) << j; s_give++; }
+    }
+    if (g_need > s_give) return false;
+
+    /* 2. Orderless: shapes.  Every s element needs a g element that could
+     *    cover it, and every g element that takes exactly one s element of
+     *    its own (a call or atom) needs one it could cover.  Plain blanks
+     *    under Flat may take a run, so they are wild here. */
+    bool search_orderless = orderless && ns <= PAT_AC_CAP;
+    if (search_orderless) {
+        PatShape gs[PAT_ARG_CAP], ss[PAT_ARG_CAP];
+        const char* gh[PAT_ARG_CAP]; const char* sh[PAT_ARG_CAP];
+        const Expr* gc[PAT_ARG_CAP]; const Expr* sc[PAT_ARG_CAP];
+        for (size_t i = 0; i < ng; i++) {
+            gc[i] = NULL; gh[i] = NULL; gs[i] = PS_WILD;
+            if (c.gk[i] == PK_ONE || c.gk[i] == PK_OPT) {
+                gc[i] = pat_g_core(c.G[i]);
+                gs[i] = pat_shape(gc[i], &gh[i]);
+            }
+        }
+        for (size_t j = 0; j < ns; j++) {
+            sc[j] = NULL; sh[j] = NULL; ss[j] = PS_WILD;
+            if (c.sk[j] == PK_ONE || c.sk[j] == PK_OPT) {
+                sc[j] = pat_core(c.S[j]);
+                ss[j] = pat_shape(sc[j], &sh[j]);
+            }
+        }
+        for (size_t j = 0; j < ns; j++) {
+            bool any = false;
+            for (size_t i = 0; i < ng && !any; i++)
+                any = pat_shape_compat(gs[i], gh[i], gc[i], ss[j], sh[j], sc[j]);
+            if (!any) return false;
+        }
+        for (size_t i = 0; i < ng; i++) {
+            if (c.gk[i] != PK_ONE || gs[i] == PS_WILD || gs[i] == PS_BLANK) continue;
+            bool any = false;
+            for (size_t j = 0; j < ns && !any; j++)
+                any = c.sk[j] == PK_ONE &&
+                      pat_shape_compat(gs[i], gh[i], gc[i], ss[j], sh[j], sc[j]);
+            if (!any) return false;
+        }
+    }
+
+    /* 3. OneIdentity: s matching a lone expression through its defaults. */
+    if ((attrs & ATTR_ONEIDENTITY) && pat_any_optional(s)) {
+        if (!pat_any_optional(g)) return false;
+        if (c.flat && pat_bare_flat_reading(s, hname) && !pat_bare_flat_reading(g, hname))
+            return false;
+    }
+
+    /* 4. Defaults, and what takes groups under Flat. */
+    int head_default = -1;                /* looked up on the first x_. */
+    for (size_t i = 0; i < ng; i++) {
+        c.g_dflt[i] = false;
+        if (c.gk[i] == PK_OPT) {
+            const Expr* e = pat_unname(c.G[i]);
+            if (e->data.function.arg_count == 2) c.g_dflt[i] = true;
+            else {
+                if (head_default < 0) head_default = pat_head_has_default(hd);
+                c.g_dflt[i] = head_default == 1;
+            }
+        }
+        c.g_groups[i] = c.g_run[i] = c.g_seq_any[i] = false;
+        if (!c.flat) continue;
+        if (c.gk[i] == PK_ONE || c.gk[i] == PK_OPT) {
+            const Expr* core = pat_g_core(c.G[i]);
+            c.g_groups[i] = pat_is(core, SYM_Blank) &&
+                            (core->data.function.arg_count == 0 ||
+                             (core->data.function.args[0]->type == EXPR_SYMBOL &&
+                              core->data.function.args[0]->data.symbol.name == hname));
+            const Expr* e = pat_unname(c.G[i]);
+            c.g_run[i] = c.gk[i] == PK_ONE && pat_is(e, SYM_Blank) && e->data.function.arg_count == 0;
+        }
+        c.g_seq_any[i] = c.gb[i] && c.gb[i]->data.function.arg_count == 0;
+    }
+    for (size_t j = 0; j < ns; j++) {
+        c.s_multi[j] = false;
+        if (c.flat && (c.sk[j] == PK_ONE || c.sk[j] == PK_OPT)) {
+            const Expr* el = c.sk[j] == PK_OPT ? c.sep[j] : c.S[j];
+            const Expr* core = pat_core(el);
+            bool typed_other = pat_is(core, SYM_Blank) && core->data.function.arg_count == 1 &&
+                               core->data.function.args[0]->type == EXPR_SYMBOL &&
+                               core->data.function.args[0]->data.symbol.name != hname;
+            c.s_multi[j] = !typed_other && !match_flat_elem_single_span(el, hname);
+        }
+    }
+
+    /* 5. The search. */
+    memset(c.cov, 0, ng * ns);
+    bool r;
+    if (search_orderless) {
+        size_t need = (ng + 1) << ns;
+        unsigned char buf[512];
+        c.memo = need <= sizeof buf ? buf : calloc(need, 1);
+        if (!c.memo) return false;
+        if (c.memo == buf) memset(buf, 0, need);
+        r = ac_orderless(&c, 0, 0);
+        if (c.memo != buf) free(c.memo);
+    } else {
+        unsigned char buf[(PAT_ARG_CAP + 1) * (PAT_ARG_CAP + 1)];
+        memset(buf, 0, (ng + 1) * (ns + 1));
+        c.memo = buf;
+        r = ac_ordered(&c, 0, 0);
+    }
+    return r;
 }
 
 /* Does the single pattern g match every expression the single pattern s does? */
@@ -1909,17 +2275,17 @@ static bool pat_sub1(const Expr* g, const Expr* s, int depth) {
     if (g->type != EXPR_FUNCTION || pat_is_construct(g)) return false;
     if (s->type != EXPR_FUNCTION || pat_is_construct(s)) return false;
     if (!pat_sub1(g->data.function.head, s->data.function.head, depth + 1)) return false;
-    size_t ng = g->data.function.arg_count, ns = s->data.function.arg_count;
-    if (ng > 64 || ns > 64) return false;
-    unsigned char memo_buf[256];
-    size_t need = (ng + 1) * (ns + 1);
-    unsigned char* memo = need <= sizeof memo_buf ? memo_buf : calloc(need, 1);
-    if (!memo) return false;
-    if (memo == memo_buf) memset(memo_buf, 0, need);
-    bool r = pat_cover((const Expr* const*)g->data.function.args, ng, 0,
-                       (const Expr* const*)s->data.function.args, ns, 0, memo, depth);
-    if (memo != memo_buf) free(memo);
-    return r;
+    /* The matcher reads Flat, Orderless and OneIdentity off the PATTERN's
+     * head: if either head carries one, g's head must be the very same
+     * symbol, or the two lists are matched by different rules. */
+    const Expr* gh = g->data.function.head;
+    const Expr* sh = s->data.function.head;
+    uint32_t attrs = 0;
+    if (gh->type == EXPR_SYMBOL) attrs |= get_attributes_def(symtab_node_def(gh));
+    if (sh->type == EXPR_SYMBOL) attrs |= get_attributes_def(symtab_node_def(sh));
+    attrs &= ATTR_FLAT | ATTR_ORDERLESS | ATTR_ONEIDENTITY;
+    if (attrs && !expr_eq(gh, sh)) return false;
+    return pat_args_cover(g, s, attrs, depth);
 }
 
 /* Collect pattern names; true if one occurs twice (a nonlinear pattern such as

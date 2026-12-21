@@ -336,6 +336,111 @@ static void test_generality_order(void) {
                  "Last /@ DownValues[o15]", "{2, 1}");
 }
 
+/* Issue #212: the cover test understands Orderless and Flat heads.  Each row
+ * of the issue's table defines the general rule first, the specific second;
+ * "{2, 1}" means the specific rule is tried first.  Every row where the first
+ * pattern strictly covers the second now orders it first, whatever canonical
+ * order Times/Plus stored the arguments in; u_/y_ against u_/y_^2 is
+ * incomparable (z/w^2 does not match u_/y_) and keeps definition order. */
+static void test_generality_order_orderless_flat(void) {
+    static const struct { const char* g; const char* s; const char* want; } rows[] = {
+        { "q[x_]",                "q[x_Integer]",                           "{2, 1}" },
+        { "q[y_]",                "q[a_ + b_]",                             "{2, 1}" },
+        { "q[y_]",                "q[a_^2]",                                "{2, 1}" },
+        { "q[u_ y_]",             "q[u_ (a_ + b_)]",                        "{2, 1}" },
+        { "q[u_^m_]",             "q[u_^(a_ + b_)]",                        "{2, 1}" },
+        { "q[h[u_, y_], x_]",     "q[h[u_, a_ + b_*x_], x_]",               "{2, 1}" },
+        { "q[u_/y_]",             "q[u_/(a_ + b_)]",                        "{2, 1}" },
+        { "q[u_/y_]",             "q[u_/(a_ + b_^2)]",                      "{2, 1}" },
+        { "q[u_/y_]",             "q[u_/(a_*b_)]",                          "{2, 1}" },
+        { "q[u_/y_]",             "q[u_/y_^2]",                             "{1, 2}" },
+        { "q[u_/y_, x_]",         "q[u_/(a_ + b_), x_]",                    "{2, 1}" },
+        { "q[u_/y_]",             "q[u_/(a_ + b_*x_)]",                     "{2, 1}" },
+        { "q[u_/y_]",             "q[u_/(a_ + b_*x_^n_)]",                  "{2, 1}" },
+        { "q[u_/y_, z_]",         "q[u_/(a_ + b_*x_), x_]",                 "{2, 1}" },
+        { "q[u_/y_, x_Symbol]",   "q[u_/(a_ + b_*x_^2), x_Symbol]",         "{2, 1}" },
+        { "q[u_/y_, x_Symbol]",
+          "q[u_/(a_. + b_.*x_^n_. + c_.*x_^n2_.), x_Symbol]",               "{2, 1}" },
+    };
+    char buf[512];
+    for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+        snprintf(buf, sizeof buf, "ClearAll[q]; %s := 1; %s := 2; Last /@ DownValues[q]",
+                 rows[i].g, rows[i].s);
+        expect_order(buf, rows[i].want);
+    }
+    /* The reorder changes which rule fires, as the order says it should. */
+    expect_order("ClearAll[q]; q[u_/y_] := \"general\"; q[u_/(a_ + b_)] := \"specific\"; "
+                 "{q[z/(1 + w)], q[z/w]}", "{\"specific\", \"general\"}");
+
+    /* User heads.  Orderless: any assignment of s's arguments to g's, with
+     * sequences taking any subset; no match without enough arguments. */
+    expect_order("SetAttributes[ol, Orderless]; "
+                 "p1[ol[x__, k[y_]]] := 1; p1[ol[k[a_], b_, c_]] := 2; Last /@ DownValues[p1]",
+                 "{2, 1}");
+    expect_order("p2[ol[x__, k[y_]]] := 1; p2[ol[a_, b_]] := 2; Last /@ DownValues[p2]",
+                 "{1, 2}");
+    expect_order("p3[ol[x_, y_]] := 1; p3[ol[k[a_], k[b_], c_]] := 2; Last /@ DownValues[p3]",
+                 "{1, 2}");                       /* not Flat: 2 slots, 3 operands */
+    expect_order("p4[ol[x___, y___]] := 1; p4[ol[z___]] := 2; Last /@ DownValues[p4]",
+                 "{2, 1}");                       /* mutual cover: newer first */
+    expect_order("p5[ol[x_, k[y_]]] := 1; p5[ol[k[b_], a_]] := 2; Last /@ DownValues[p5]",
+                 "{2}");                          /* same up to renaming: replaced */
+    /* Flat, ordered: a plain blank takes a run of s's arguments. */
+    expect_order("SetAttributes[fa, Flat]; "
+                 "p6[fa[u_, k[y_]]] := 1; p6[fa[u_, k[a_], k[b_]]] := 2; Last /@ DownValues[p6]",
+                 "{2, 1}");
+    expect_order("p7[fa[k[y_], u_]] := 1; p7[fa[u_, k[a_]]] := 2; Last /@ DownValues[p7]",
+                 "{1, 2}");                       /* ordered: k[..] must lead */
+    /* Flat + Orderless: grouping and any assignment together. */
+    expect_order("SetAttributes[fb, {Flat, Orderless}]; "
+                 "p8[fb[u_, k[y_]]] := 1; p8[fb[k[a_], k[b_], u_]] := 2; Last /@ DownValues[p8]",
+                 "{2, 1}");
+    expect_order("p9[fb[k[y_], u_]] := 1; p9[fb[k[a_], u_, v__]] := 2; Last /@ DownValues[p9]",
+                 "{2, 1}");
+    /* Under Flat an s blank can take a group of operands, which a g element
+     * that takes one operand (b_^n_., a call) cannot: fa[c_, d_] matches
+     * fa[1, 2, 3], fa[b_^n_., k_^m_.] does not.  The old positional test
+     * took this as a cover. */
+    expect_order("p10[fa[b_^n_., k_^m_.]] := 1; p10[fa[c_, d_]] := 2; Last /@ DownValues[p10]",
+                 "{1, 2}");
+    expect_order("{MatchQ[fa[1, 2, 3], fa[c_, d_]], MatchQ[fa[1, 2, 3], fa[b_^n_., k_^m_.]]}",
+                 "{True, False}");
+
+    /* Defaults: an x_. may be left out only where the head has a Default
+     * (built in for Plus, Times, Power) -- ol[x_, y_.] does not match ol[1]. */
+    expect_order("p11[ol[x_, y_.]] := 1; p11[ol[a_]] := 2; Last /@ DownValues[p11]", "{1, 2}");
+    expect_order("p12[pq[x_, y_.]] := 1; p12[pq[a_]] := 2; Last /@ DownValues[p12]", "{1, 2}");
+    expect_order("p13[ol[x_, y_:0]] := 1; p13[ol[k[a_]]] := 2; Last /@ DownValues[p13]", "{2, 1}");
+    expect_order("Default[od] = 0; SetAttributes[od, Orderless]; "
+                 "p14[od[x_, y_.]] := 1; p14[od[a_]] := 2; Last /@ DownValues[p14]", "{2, 1}");
+    expect_order("{MatchQ[ol[1], ol[x_, y_.]], MatchQ[od[1], od[x_, y_.]]}", "{False, True}");
+    /* OneIdentity: c_. z_ also matches a lone 5 through its default, which
+     * r___ y_ (no Optional) does not, so it does not cover it. */
+    expect_order("p15[r___ y_] := 1; p15[c_. z_] := 2; Last /@ DownValues[p15]", "{1, 2}");
+    expect_order("{MatchQ[5, c_. z_], MatchQ[5, r___ y_]}", "{True, False}");
+    expect_order("p16[a_. y_] := 1; p16[c_. z_^2] := 2; Last /@ DownValues[p16]", "{2, 1}");
+    /* ...and _Power does not cover x_^n_. (which matches a lone x). */
+    expect_order("p17[x_Power] := 1; p17[y_^n_.] := 2; Last /@ DownValues[p17]", "{1, 2}");
+}
+
+/* The randomised soundness harness (tests/rule_order_soundness.m) at a fixed
+ * seed: every cover the test claims is checked on random instances of the
+ * narrower pattern, which must all match the wider one. */
+static void test_generality_order_soundness_harness(void) {
+    const char* ups[] = { ".", "..", "../..", "../../..", "../../../..", NULL };
+    for (int i = 0; ups[i]; i++) {
+        char path[256];
+        snprintf(path, sizeof path, "%s/tests/rule_order_soundness.m", ups[i]);
+        if (access(path, F_OK) == 0) { (void)!chdir(ups[i]); break; }
+    }
+    char* r = eval_str("seed = 3; npairs = 400; ninst = 20; quietHarness = True; "
+                       "Get[\"tests/rule_order_soundness.m\"]; "
+                       "{ruleOrderUnsound, ruleOrderClaims > 100, ruleOrderInstances > 1000}");
+    if (strcmp(r, "{0, True, True}") != 0) printf("  harness: %s\n", r);
+    ASSERT_STR_EQ(r, "{0, True, True}");
+    free(r);
+}
+
 /* Pattern-free definitions are found through the literal index: memoisation
  * is linear, and redefinition, removal, Block, DownValues[f] = ... and
  * Flat/Orderless heads behave as with the scan (values from the reference). */
@@ -658,6 +763,7 @@ int main(void) {
     TEST(test_specificity_insertion_order_tie_break);
     TEST(test_specificity_overwrite_keeps_position);
     TEST(test_generality_order);
+    TEST(test_generality_order_orderless_flat);
     TEST(test_literal_index);
     TEST(test_alpha_equivalent_redefinition_replaces);
 
@@ -673,6 +779,7 @@ int main(void) {
     TEST(test_arity_mismatch_does_not_fire);
     TEST(test_filter_sound_for_all_atom_kinds);
     TEST(test_classical_recursion_dispatch);
+    TEST(test_generality_order_soundness_harness);   /* last: chdir, globals */
 
     printf("All test_rule_dispatch tests passed!\n");
     symtab_clear();

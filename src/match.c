@@ -414,6 +414,17 @@ static bool flat_elem_single_span(Expr* p, const char* flat_head) {
     return true;      /* OneIdentity never lets it take a group: see below */
 }
 
+/* Exported for the DownValue-order cover test (symtab.c pattern_subsumes),
+ * which must reason with exactly the matcher's notion of a single-operand
+ * Flat element and of an element that carries an Optional. */
+bool match_flat_elem_single_span(const Expr* p, const char* flat_head) {
+    return flat_elem_single_span((Expr*)p, flat_head);
+}
+
+bool match_pat_has_optional(const Expr* p) {
+    return pat_has_optional((Expr*)p);
+}
+
 /* True when `p` contains (at any depth, heads included) a call whose head is
  * the symbol `h1` or `h2` (h2 may be NULL). */
 static bool pat_contains_head(const Expr* p, const char* h1, const char* h2) {
