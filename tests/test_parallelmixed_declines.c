@@ -120,6 +120,21 @@ static void test_index2_and_off(void) {
           " ParallelMixed`Private`pmtSingleRadicalIndex[Log[x]/Sqrt[x^3 + 1], x] === None");
 }
 
+/* No false certificate on a logarithmic derivative: D log(u) is elementary, so
+ * the method on the curve alone ("Prepasses" -> False) never says
+ * "NotElementary", also where its residues sit at ramified (branch) places of
+ * y^2 = q, of a cube root, and for an even-degree q with two places at
+ * infinity (the review of SI II ch. 17: the logand divisor of a residue at a
+ * ramified prime p is div(p)/e_p, and "not torsion" certifies only with one
+ * place at infinity). */
+static void test_logderivatives_never_certified(void) {
+    TRUE_("AllTrue[{x^2 + Sqrt[x^3 - x], x + Sqrt[x^3 - x], 1 + Sqrt[x^3 - x],"
+          " 1 + x^2 + Sqrt[x^3 - x], 1 + Sqrt[x^3 - x]/x, x + Sqrt[x^4 + 1], x^2 + Sqrt[x^4 + 1],"
+          " x^3 + Sqrt[x^6 + x + 1], x + Sqrt[x^3 + 1], 2 + Sqrt[x^3 + 1], x + (x^3 + 1)^(1/3),"
+          " 1 + (x^3 - x)^(1/3), x^2 + Sqrt[x^5 - x]},"
+          " ParallelMixed`ParallelMixedData[Together[D[Log[#], x]], x, \"Prepasses\" -> False][\"Verdict\"] =!= \"NotElementary\" &]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -128,6 +143,7 @@ int main(void) {
     TEST(test_index3_certificates);
     TEST(test_elementary_known);
     TEST(test_index2_and_off);
+    TEST(test_logderivatives_never_certified);
     printf("parallelmixed_declines: %d assertions passed\n", n_assert);
     return 0;
 }
