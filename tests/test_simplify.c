@@ -1426,6 +1426,22 @@ void test_simplify_already_simple(void) {
     assert_eval_eq("First[Timing[Do[Simplify[b c - a d + k], {k, 2000}]]] < 0.5", "True", 0);
 }
 
+/* Factor's form of a product's polynomial part is a candidate whatever stage
+ * produced the product (issue #204 follow-up): Factor is gated off radicals
+ * and four or more generators, so -(b^(3/2) (-b + 2 c m + d y)^5)
+ * (SimplifyCount 22) stayed while Factor gives b^(3/2) (b - 2 c m - d y)^5
+ * (20).  Only Factor's form, taken when strictly cheaper: no free-standing
+ * sign optimiser (the reference has none, see test_simplify_basic). */
+void test_simplify_product_factor_form(void) {
+    assert_eval_eq("Simplify[-(b^(3/2) (-b + 2 c m + d y)^5)]", "b^(3/2) (b - 2 c m - d y)^5", 0);
+    assert_eval_eq("Simplify[-((b c - a d)^3 Sqrt[a + b x]) y^3]", "(-b c + a d)^3 Sqrt[a + b x] y^3", 0);
+    assert_eval_eq("Simplify[-(-2 b^2 + c p^2 + h x)^3]", "(2 b^2 - c p^2 - h x)^3", 0);
+    /* Factor keeps these, so Simplify does */
+    assert_eval_eq("Simplify[-((-1 + d^2 + 2 m^2 - a x)^5/c)]", "-(-1 + d^2 + 2 m^2 - a x)^5/c", 0);
+    assert_eval_eq("(Simplify[(-2 + 6 x) (-4 - 3 a)]) === (-2 (4 + 3 a) (-1 + 3 x))", "True", 0);
+    assert_eval_eq("Simplify[(b c - a d)^3 y]", "(b c - a d)^3 y", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1587,6 +1603,7 @@ int main(void) {
     TEST(test_simplify_keeps_trig_forms);
     TEST(test_simplify_numerator_collect_factor);
     TEST(test_simplify_already_simple);
+    TEST(test_simplify_product_factor_form);
 
     printf("All Simplify tests passed!\n");
     return 0;

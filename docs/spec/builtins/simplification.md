@@ -15,6 +15,14 @@ and `$SimplifyDebug` tune or trace the search.
 
 **Audit wave 4.** A relation the assumptions settle is decided as Refine decides it (`Simplify[x > 0, x > 1]` is True); `Re`, `Im`, `Conjugate`, `Abs` and `Sign` get the structural assumption rewrites (`Simplify[Abs[x]^2, x in Reals]` is `x^2`); a pure Boolean expression in at most 8 atoms is minimised by its truth table (`Simplify[(a && b) || (a && !b)]` is a).
 
+**Factor's form of a product is always a candidate.** Factor is gated off
+radicals and inputs with four or more generators, so the search could miss the
+form Factor gives a product: `Simplify[-(b^(3/2) (-b + 2 c m + d y)^5)]` stayed
+at SimplifyCount 22 although Factor gives `b^(3/2) (b - 2 c m - d y)^5` (20).
+For any product the chain returns, the factors free of fractional powers
+(with the coefficient) go to Factor together, the radical factors stay as they
+are, and the result is taken when it scores strictly lower.
+
 **Inputs that are already as simple as Simplify can make them are returned at
 once** (issue #204). `Simplify[e]` with no options and `$Assumptions` `True`
 returns `e` without the search when it is a monomial (an exact rational times

@@ -3134,6 +3134,63 @@ static Expr* simp_fold_invtrig_pi_walk(const Expr* e) {
     return out;
 }
 
+/* ---- Factor's form of a product's polynomial part ----------------------------
+ *
+ * Factor writes a product in its own convention (content and sign pulled out
+ * of each factor: -2 (4 + 3 a) (-1 + 3 x)), and the search offers Factor's
+ * form as a candidate.  But Factor is gated off radicals and inputs with four
+ * or more generators, so for -(b^(3/2) (-b + 2 c m + d y)^5) (SimplifyCount
+ * 22) the search never saw b^(3/2) (b - 2 c m - d y)^5 (20), which is what
+ * Factor gives for the whole product, while -((b c - a d)^3 Sqrt[a + b x]) y^3
+ * got the same treatment from the algebraic-field stage.  This pass offers
+ * Factor's form for any product the chain returns: the factors free of
+ * fractional powers (with the coefficient) are handed to Factor together --
+ * an already factored product, so cheap -- the radical factors kept as they
+ * are, and the result is taken when it scores strictly lower.  Factor is
+ * exact, so the value is unchanged. */
+static Expr* simp_factor_polynomial_part(Expr* best, const Expr* complexity_func) {
+    if (!best || !head_is(best, SYM_Times) || best->data.function.arg_count > 32) return best;
+    size_t n = best->data.function.arg_count;
+    Expr** poly = malloc(n * sizeof(Expr*));
+    Expr** rad = malloc((n + 1) * sizeof(Expr*));
+    size_t np = 0, nr = 0;
+    bool has_sum = false;
+    for (size_t i = 0; i < n; i++) {
+        const Expr* f = best->data.function.args[i];
+        if (has_non_integer_power(f)) rad[nr++] = expr_copy((Expr*)f);
+        else {
+            if (head_is(f, SYM_Plus) || (head_is(f, SYM_Power) && head_is(f->data.function.args[0], SYM_Plus)))
+                has_sum = true;
+            poly[np++] = expr_copy((Expr*)f);
+        }
+    }
+    if (!has_sum || np < 2 || !contains_variable(best)) {
+        for (size_t i = 0; i < np; i++) expr_free(poly[i]);
+        for (size_t i = 0; i < nr; i++) expr_free(rad[i]);
+        free(poly); free(rad);
+        return best;
+    }
+    Expr* P = expr_new_function(expr_new_symbol(SYM_Times), poly, np);
+    free(poly);
+    factor_memo_push(NULL);
+    Expr* fp = call_unary_owned("Factor", P);
+    factor_memo_pop();
+    Expr* cand = NULL;
+    if (fp) {
+        rad[nr++] = fp;
+        cand = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), rad, nr));
+    } else {
+        for (size_t i = 0; i < nr; i++) expr_free(rad[i]);
+    }
+    free(rad);
+    if (cand && score_with_func(cand, complexity_func) < score_with_func(best, complexity_func)) {
+        expr_free(best);
+        return cand;
+    }
+    if (cand) expr_free(cand);
+    return best;
+}
+
 /* ---- A vanishing factor of a late stage's product --------------------------------
  * The zero deciders at the head of the core chain (constant field, TrigExpVanish,
  * the algebraic field, the atom abstraction) see only the input.  A stage after
@@ -4103,6 +4160,8 @@ static Expr* builtin_simplify_core(Expr* res) {
             expr_free(cur);
         }
     }
+
+    if (best) best = simp_factor_polynomial_part(best, opt_complexity);
 
     /* A late stage's product (in its final, post-passed form) with a factor only the
      * deciders at the head of the chain can see is 0. */
