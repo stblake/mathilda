@@ -79,6 +79,29 @@ color directives) with 3-coordinate `{x,y,z}` points instead of 2-coordinate
 | `GridLines` / `GridLinesStyle` | all plotters (pass-through) |
 | `Background` / `ImageSize` | all plotters (pass-through) |
 
+### One option grammar (`src/graphics/graphics_options.c`)
+
+Every plotter reads the shared options through one parser, so the same
+spellings work everywhere (design: `docs/design/graphics_options.md`):
+
+| Option | Accepted values |
+|---|---|
+| `PlotRange` | `Automatic`, `All`, `Full`, `s` (`{-s, s}` on the dependent axes of `Plot`/`ListPlot`/`Plot3D`, on every axis of a `Graphics`, `ParametricPlot`, `ParametricPlot3D`), `{min, max}` (the last axis; either end may be `Automatic`), `{spec_x, spec_y[, spec_z]}` with each axis `Automatic`/`All`/`Full`/`{min, max}`/`s`. A plot stores a numeric value resolved, `{{xmin, xmax}, {ymin, ymax}[, {zmin, zmax}]}`; a symbolic one as given. An invalid value is `General::prng` and dropped. |
+| `PlotPoints` | `n >= 2`, `Automatic`, `{n1, n2, ...}`; a list shorter than the sampling variables takes the default for the rest; an invalid value is `head::ppts` and the call stays unevaluated |
+| `MaxRecursion` | `n >= 0` (at most 15) or `Automatic` (the default) |
+| `Mesh` | `None`/`False`, `True`/`All` (every sample row / point), `Full` (the initial grid), `Automatic`, `n` (n equally spaced), `{n1, n2}`, `{{p...}, {q...}}`, mixed `{n, {q...}}`; a surface draws lines of constant parameter, a curve points; an invalid value is `Mesh::ilevels` and the default |
+| `MeshStyle` | the style of the mesh lines or points |
+| `Filling` | `Axis`, `Bottom`, `Top`, `y`, `{i -> target}`, `{i -> {target, style}}` (only the curves listed) |
+| `FillingStyle` | a style, or a list cycled over the curves; the style inside `{target, style}` wins |
+
+**What a plot stores.** Styles go on the primitives: a 3D plot's `PlotStyle`
+heads its surface's or curve's own primitives and is not an option of the
+`Graphics3D` (2D `Plot`/`ListPlot` keep `PlotStyle` as a renderer hint for
+the zoom re-sampler, which `Show` bakes into the plot's scope). Options the
+user gave are stored resolved where their meaning depends on the plot
+(`PlotRange`); defaults stay implicit and `PlotRange[g]` /
+`AbsoluteOptions[g]` resolve them on demand.
+
 ### Primitives
 
 | Primitive | Description |
@@ -655,7 +678,13 @@ log through. Only `True`/`False` accepted; no effect in a `USE_GRAPHICS=0` build
   contributes the extent of its primitives -- and stays automatic when no
   input fixes one. Legends (`PlotLegends`) are concatenated.
 - `Show[{g1, g2, ...}, opts]`: the same, for a (possibly nested) list.
-- 2D and 3D graphics cannot be mixed; `Show` then stays unevaluated.
+- The same rule in 2D and 3D: a 3D input's `PlotStyle` option (a
+  hand-written `Graphics3D`) is baked into its own scope, never the whole
+  scene; a range `{zmin, zmax}` of a `Graphics3D` is kept in the union.
+- `GraphicsRow`, `GraphicsColumn`, `GraphicsGrid` and `GraphicsArray` are
+  `Graphics`, so `Show` combines and restyles them like any input.
+- 2D and 3D graphics cannot be mixed: `Show::gcomb`, and `Show` stays
+  unevaluated.
 
 ```mathematica
 In[1]:= Show[Graphics[{Red, Line[{{0, 0}, {1, 1}}]}], Graphics[Point[{2, 2}]]][[1]]
@@ -827,6 +856,56 @@ In[1]:= Show[Graphics[{Point[{0,0}]}], Axes -> True]
 Out[1]= -Graphics-
 ```
 
+## PlotRange (as a function)
+
+`PlotRange[g]` gives the range the `Graphics` or `Graphics3D` `g` is drawn
+over, every axis explicit: its `PlotRange` option read with `Graphics`
+semantics (`s` is `{-s, s}` on every axis, `{min, max}` the last axis), the
+automatic axes from the extent of the primitives. Anything else stays
+unevaluated. `Protected`.
+
+```wl
+In[1]:= PlotRange[Graphics[Line[{{0, 0}, {1, 2}}]]]
+Out[1]= {{0.0, 1.0}, {0.0, 2.0}}
+
+In[2]:= PlotRange[Plot[Sin[x], {x, 0, 3}, PlotRange -> 0.5]]
+Out[2]= {{0.0, 3.0}, {-0.5, 0.5}}
+```
+
+## AbsoluteOptions
+
+`AbsoluteOptions[g]`, `AbsoluteOptions[g, name]`, `AbsoluteOptions[g, {names}]`:
+`Options[g, ...]` with the actual values; for a `Graphics`/`Graphics3D`,
+`PlotRange` is the resolved range (`PlotRange[g]`), added if absent. For any
+other expression it is `Options`. `Protected`.
+
+```wl
+In[1]:= AbsoluteOptions[Graphics[Line[{{0, 0}, {1, 2}}], Axes -> True]]
+Out[1]= {Axes -> True, PlotRange -> {{0.0, 1.0}, {0.0, 2.0}}}
+```
+
+## GraphicsRow / GraphicsColumn / GraphicsGrid / GraphicsArray
+
+`GraphicsRow[{g1, g2, ...}, opts]`, `GraphicsColumn[{g1, ...}, opts]`,
+`GraphicsGrid[{{g11, g12, ...}, ...}, opts]` give one `Graphics` laying the 2D
+graphics out side by side, stacked, or in a grid. Each cell's primitives are
+mapped into its own box (the cell graphic's resolved range shaped by its
+`AspectRatio`; a row is as tall as its tallest cell; cells 0.1 cell widths
+apart), as a `List` scope carrying the cell's own `PlotStyle`; a cell's `Axes`
+or `Frame` is drawn as lines. `Null`, `None` or `""` leave a cell empty. `opts`
+are the options of the result (`Frame -> True` frames the whole layout). The
+result is a `Graphics`, so `Show` accepts it. `GraphicsArray` (obsolete) emits
+`GraphicsArray::obs` and acts as `GraphicsRow` for a list, `GraphicsGrid` for a
+matrix. A `Graphics3D` cell leaves the call unevaluated. All `Protected`.
+
+```wl
+In[1]:= PlotRange[GraphicsRow[{Graphics[Circle[]], Graphics[Disk[]]}]]
+Out[1]= {{0.0, 2.1}, {0.0, 1.0}}
+
+In[2]:= Head[Show[GraphicsGrid[{{Graphics[Circle[]], Graphics[Disk[]]}}], Frame -> True]]
+Out[2]= Graphics
+```
+
 ## Notebook plot JSON (Plotly)
 
 `Graphics[...]` and `Graphics3D[...]` results are sent to the notebook as
@@ -837,7 +916,8 @@ additive: existing keys are unchanged. Option mapping (2D):
 |---|---|
 | `PlotLabel` | `layout.title.text` (also 3D) |
 | `AxesLabel -> {x, y}` | `layout.xaxis.title.text`, `layout.yaxis.title.text`; a single label titles y. With `Frame -> True`, `FrameLabel` takes precedence |
-| `PlotRange -> {ymin, ymax}` / `{{xmin, xmax}, {ymin, ymax}}` | `layout.yaxis.range` / `layout.xaxis.range`; `All`, `Automatic` and non-numeric entries leave the axis auto-ranged |
+| `PlotRange` | the axes the value fixes (`s`, `{ymin, ymax}`, per-axis `{min, max}` or `s`; the shared `gfx_plot_range_fixed_axes`, as the window and PDF read it) give `layout.xaxis.range` / `layout.yaxis.range`; `All`/`Automatic` axes stay auto-ranged. 3D: `scene.xaxis/yaxis/zaxis.range` |
+| `BoxRatios -> {rx, ry, rz}` (3D) | `scene.aspectmode = "manual"`, `scene.aspectratio` |
 | `Frame -> True` (or any `True` edge) | axes get `showline`, `mirror`, `ticks: "outside"`, the zero line is dropped, and `meta.frame = true` |
 | `ImageSize -> w` / `{w, h}` / `Small` etc. | `layout.width`, `layout.height` (height `w * AspectRatio` for a numeric ratio, else 350) |
 | `AspectRatio` | `Automatic`: `layout.yaxis.scaleanchor = "x"`, `scaleratio = 1`. A number, `Full`, `None` or absent: no scale lock. `meta.aspect` is `"automatic" \| "none" \| "full" \| "ratio" \| "default"`, plus `meta.aspectratio` for a number |
@@ -845,7 +925,12 @@ additive: existing keys are unchanged. Option mapping (2D):
 | `Thickness` / `AbsoluteThickness` / `Thick` / `Thin` | trace `line.width` (px; relative sizes use a nominal 500 px plot) |
 | `Dashing` / `Dashed` / `Dotted` / `DotDashed` | trace `line.dash` as a `"a,b,..."` px pattern |
 
-Styles set inside a `List` do not leak out of it. `AspectRatio -> None` is
+Styles set inside a `List` do not leak out of it (2D and 3D). A single
+primitive (`Graphics[Line[...]]`) is drawn as a list of one. In 3D a
+`Directive[...]` applies its directives, one `Polygon`/`Line` may hold several
+coordinate lists, `Point` is drawn as markers, and any numeric coordinate
+(`1/2`, `Sqrt[3]/2`, an MPFR real) is converted, each triangle indexing its own
+polygon's vertices. `AspectRatio -> None` is
 passed through by `Plot`, `ParametricPlot` and `ListPlot` (it used to be
 rewritten to `Automatic`).
 
@@ -862,12 +947,22 @@ subexpressions (located by bisection), so `Plot[Floor[x], {x, 0, 3}]` is three
 `Line`s; `Exclusions -> None` joins them, and an explicit list replaces the
 automatic points unless it contains `Automatic`. `Options[Plot]` lists the
 defaults the code uses (`AspectRatio -> 1/GoldenRatio`, `MaxPlotPoints ->
-Infinity`, `Mesh -> None`, `Exclusions -> Automatic`).
+Infinity`, `Mesh -> None`, `Exclusions -> Automatic`, `PlotStyle`, `Filling`,
+`FillingStyle`, `MeshStyle`, `ColorFunction`, `RegionFunction`,
+`ScalingFunctions`).
+
+The shared option grammar applies (see **One option grammar** above):
+`PlotPoints -> {n}` and `MaxRecursion -> Automatic` are accepted; `Mesh -> n`,
+`{x1, ...}` and `Full` mark points on the curve (`All` every sample), styled by
+`MeshStyle`; `Filling -> {i -> {target, style}}` fills curve `i` only, in that
+style; a numeric `PlotRange` is stored resolved over the plotted domain
+(`PlotRange -> 0.5` is `{{xmin, xmax}, {-0.5, 0.5}}`).
 
 A body that only evaluates to a list -- `Plot[Table[x^n, {n, 3}], {x, 0, 1}]`, a
 symbol holding `{f1, f2}` -- plots each element, as the literal list does. The
-held body is evaluated once under `Block[{x}, Quiet[...]]` (so a global value of
-the variable is irrelevant) and, when that gives a different List, the call is
+held body is evaluated once under `Block[{x}, Quiet[Hold[Evaluate[...]]]]` (so a
+global value of the variable is irrelevant: the value is held before the Block
+restores it) and, when that gives a different List, the call is
 re-dispatched with it (`plot_redispatch_list_body`, `src/graphics/plot_common.c`).
 The same rule serves `PolarPlot`, `ParametricPlot` (including computed parts such
 as `{2 {Cos[t], Sin[t]}, ...}`), `ParametricPlot3D`, `StreamPlot` and `VectorPlot`
@@ -955,9 +1050,21 @@ A function with no real value on the domain, an undefined symbol, or
 `Plot3D::plld` and a non-numeric bound `Plot3D::plln`.
 
 `PlotPoints -> Automatic` and `MaxRecursion -> Automatic` keep the defaults;
-`PlotPoints -> {nx, ny}` samples the adaptive base grid at the finer of the two
-(the refinement then follows the surface). `Mesh -> n`, `{nx, ny}` and `Full`
-draw the mesh along the sampling grid (`Mesh -> 0` turns it off).
+`PlotPoints -> {nx, ny}` (or `{n}`) samples the adaptive base grid at the finer
+of the two (the refinement then follows the surface).
+
+`Mesh` (default `Automatic`) draws lines of constant `x` and `y`, each one
+`Line` through the sampled surface (interpolated between sample rows, broken
+where the surface is undefined): `Automatic` 15 equally spaced lines per
+direction, `n` / `{nx, ny}` that many, `{{x1, ...}, {y1, ...}}` at those
+values, `All` one per interior sample row, `Full` one per initial row, `None`
+(or 0) none. `MeshStyle` styles them (default `GrayLevel[0.15]`).
+
+`PlotStyle` is the style of the surface: it heads the surface's primitives
+(`First[Plot3D[..., PlotStyle -> Red][[1]]]` is `RGBColor[1, 0, 0]`) and is
+not an option of the result, so `Show` keeps it on this surface only.  A
+numeric `PlotRange` is stored resolved over the `x` and `y` domain:
+`PlotRange -> 1` is `{{xmin, xmax}, {ymin, ymax}, {-1.0, 1.0}}`.
 
 Samples and displays a function of two real variables as a surface.
 - `Plot3D[f, {x, xmin, xmax}, {y, ymin, ymax}]`: samples `f` over a uniform
@@ -1043,8 +1150,10 @@ Out[7]= -Graphics3D-  (* cube box: z filled to full height (default is {1,1,0.4}
 
 ## ParametricPlot
 `ColorFunction` receives `f[x, y, t]` for a curve (each scaled to `[0, 1]` unless
-`ColorFunctionScaling -> False`), so `Hue[#]&` colours by `x`. `Mesh -> n` marks
-`n` points equally spaced in `t`. The default `PlotPoints` is 50 for a curve and
+`ColorFunctionScaling -> False`), so `Hue[#]&` colours by `x`. `Mesh` uses the
+shared grammar: on a curve `n` marks `n` points equally spaced in `t`, `{t1, ...}`
+points at those `t`, `All` every sample, `Full` the initial samples; on a region
+`n` / `{n1, n2}` draws lines of constant `t` and `r`; `MeshStyle` styles them. The default `PlotPoints` is 50 for a curve and
 75 for the two-iterator region. A body never numeric on the range is an empty
 `Graphics[{}, ...]`; equal bounds are `ParametricPlot::plld` and a stray argument
 `ParametricPlot::nonopt` (as for `Plot`). The messages of a sample at a singular
@@ -1169,6 +1278,14 @@ A body never numeric on the range is an empty `Graphics3D[{}, ...]`; a singular
 sample's messages are muted (the point is excluded); equal bounds are
 `ParametricPlot3D::plld`. `Options[ParametricPlot3D]` lists its defaults.
 
+`Mesh` (default `Automatic`): a surface draws lines of constant `u` and `v`
+through the shared grid mesh (`Automatic` 15 per direction, `n`, `{n1, n2}`,
+positions, `All`, `Full`, `MeshStyle`); a curve draws points (`All` every
+sample, `n` or `{t1, ...}` at those parameter values). `PlotPoints -> {n}`
+samples `n` in the first parameter and the default in the second. `PlotStyle`
+heads each curve's or surface's primitives (a list cycles over the bodies) and
+is not stored as an option.
+
 Samples and displays a parametric 3D space curve or surface patch, returning
 a `Graphics3D[...]` object rendered in an orbit-camera window.
 
@@ -1241,7 +1358,10 @@ Joined -> True]` draws only the segment from `{3, 3}` to `{4, 4}`). A stray
 argument is `General::nonopt`, a bad `DataRange` value `ListPlot::drng`, and an
 option that is neither ListPlot's, a `Graphics` option nor a recognised plotting
 option is `ListPlot::optx` -- each leaving the call unevaluated rather than passing
-the option into the result.
+the option into the result. `Filling -> {i -> {target, style}}` fills dataset `i`
+only, in that style. A numeric `PlotRange` is stored resolved with the data's x
+extent as the domain: `ListPlot[{1, ..., 6}, PlotRange -> 3]` stores
+`{{1.0, 6.0}, {-3.0, 3.0}}`.
 
 A list of pairs in which some pair is not numeric (`{{1, 2}, {3, x}}`) is still a
 list of points, with the non-numeric pair missing -- not several height datasets.
