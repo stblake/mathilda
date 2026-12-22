@@ -688,8 +688,15 @@ static void rsf2csf(int n, double* T, double* Z) {
 }
 
 /* Complex Schur form of A (complex col-major output T, Q).  A real input goes
- * through the real Schur form (exactly-real real eigenvalues). */
+ * through the real Schur form (exactly-real real eigenvalues).  When `eig` is
+ * not NULL it receives the n eigenvalues (re, im) as LAPACK computed them: for
+ * a real input those of the standardised 2 x 2 blocks, exact conjugate pairs,
+ * which the rsf2csf rotation reproduces on T's diagonal only to rounding. */
+static int schur_complex_eig(const double* A, int n, bool cx, double* T, double* Q, double* eig);
 static int schur_complex(const double* A, int n, bool cx, double* T, double* Q) {
+    return schur_complex_eig(A, n, cx, T, Q, NULL);
+}
+static int schur_complex_eig(const double* A, int n, bool cx, double* T, double* Q, double* eig) {
     if (!mathilda_lapack_probe()) return MF_FAIL;
     size_t nn = (size_t)n * (size_t)n;
     if (cx) {
@@ -697,6 +704,7 @@ static int schur_complex(const double* A, int n, bool cx, double* T, double* Q) 
         if (!wv) return MF_FAIL;
         memcpy(T, A, sizeof(double) * 2 * nn);
         int info = mat_lapack_zgees(n, T, n, wv, Q, n);
+        if (eig) memcpy(eig, wv, sizeof(double) * 2 * (size_t)n);
         free(wv);
         if (info != 0) return MF_FAIL;
     } else {
@@ -707,6 +715,7 @@ static int schur_complex(const double* A, int n, bool cx, double* T, double* Q) 
         if (!Tr || !Qr || !wr || !wi) { free(Tr); free(Qr); free(wr); free(wi); return MF_FAIL; }
         memcpy(Tr, A, sizeof(double) * nn);
         int info = mat_lapack_dgees(n, Tr, n, wr, wi, Qr, n);
+        if (eig) for (int i = 0; i < n; i++) { eig[2 * i] = wr[i]; eig[2 * i + 1] = wi[i]; }
         if (info == 0)
             for (size_t k = 0; k < nn; k++) {
                 T[2 * k] = Tr[k]; T[2 * k + 1] = 0.0;
@@ -1270,4 +1279,249 @@ int mf_schur_fun(const double* A, int n, bool cx, int kind,
     }
     free(T); free(Q); free(Fs); free(W);
     return st;
+}
+
+/* ===================================================================== *
+ *  Spectral data for a symbolic matrix function (issue #230)            *
+ * ===================================================================== */
+
+/* mf_spectral: the confluent Sylvester form f(A) = sum_c sum_k f^(k)(mu_c)
+ * C_{c,k} of a machine matrix A, with every C_{c,k} a NUMERIC n x n matrix.
+ * The caller (matfunc_symbolic.c) pairs it with a SYMBOLIC f -- exp(x t) for
+ * MatrixExp[A t] -- and so builds the answer as a sum of exponentials in t
+ * with machine coefficients.
+ *
+ *   1. Complex Schur form A = Q T Q^H (a real A through the real Schur form,
+ *      so real eigenvalues are exactly real).
+ *   2. Eigenvalues within rounding of each other are put in one cluster, and
+ *      so are two that are close RELATIVE TO THEIR COUPLING: |l_i - l_j|^2 <=
+ *      16 u ||A|| c_ij, with c_ij the largest Schur entry between them.  Those
+ *      are the computed eigenvalues of a defective matrix ({{2., 1.}, {-1.,
+ *      0.}} has 1 +- 9e-9): kept apart, they give coefficients of size 1/d with
+ *      cancelling exponentials (the reference prints 7.65*^7 E^(0.99999999 t)
+ *      - 7.65*^7 E^(1.00000001 t)); merged, the cluster gives E^t and t E^t.
+ *      Merging moves each eigenvalue by at most d/2, which is below the error
+ *      the unmerged form carries (u c_ij / d) exactly when the test holds.
+ *      Well-separated or uncoupled eigenvalues (any normal matrix) never merge.
+ *   3. The Schur form is reordered so each cluster is contiguous, and each
+ *      cluster's diagonal is replaced by its mean mu_c: T' = mu_c I + N_c on
+ *      the cluster block, N_c strictly upper triangular, so nilpotent.
+ *   4. f(T') is linear in the values f^(k)(mu_c), so C_{c,k} is f(T') for the
+ *      "basis function" whose only nonzero value is f^(k)(mu_c) = 1: on the
+ *      diagonal blocks F_cc = N_c^k / k! and F_dd = 0, and the off-diagonal
+ *      blocks by the block Parlett recurrence (the Sylvester equations
+ *      T'_ii X - X T'_jj = ..., solvable because distinct clusters have
+ *      distinct means).  C_{c,k} = Q F Q^H.  O(n^4) for the n basis functions.
+ *
+ * Self-check: sum_c C_{c,0} = I (f = 1) and sum_c mu_c C_{c,0} + C_{c,1} = A
+ * (f = identity) must hold to 1e-6 relative; MF_FAIL otherwise, and the caller
+ * falls back to its exact engine.  Eigenvalue parts and N_c entries at the
+ * rounding level (64 n u ||A||) are set to exact zero. */
+int mf_spectral(const double* A, int n, bool cx, MfSpectral* S) {
+    memset(S, 0, sizeof *S);
+    S->n = n;
+    size_t nn = (size_t)n * (size_t)n, sz = 2 * nn;
+    if (n < 1 || !all_finite((cx ? 2 : 1) * nn, A)) return MF_FAIL;
+
+    double* T  = (double*)malloc(sizeof(double) * sz);
+    double* Q  = (double*)malloc(sizeof(double) * sz);
+    double* F  = (double*)malloc(sizeof(double) * sz);
+    double* W  = (double*)malloc(sizeof(double) * sz);
+    double* Nk = (double*)malloc(sizeof(double) * sz);
+    double* Np = (double*)malloc(sizeof(double) * sz);
+    int* lab   = (int*)malloc(sizeof(int) * (size_t)n);
+    int* start = (int*)malloc(sizeof(int) * (size_t)(n + 1));
+    double* eig = (double*)malloc(sizeof(double) * 2 * (size_t)n);
+    int st = (T && Q && F && W && Nk && Np && lab && start && eig) ? MF_OK : MF_FAIL;
+    if (st == MF_OK) st = schur_complex_eig(A, n, cx, T, Q, eig);
+
+    double scale = norm1(n, cx, A);
+    if (!(scale > 0.0)) scale = 1.0;
+    const double noise = 64.0 * (double)n * MF_U * scale;
+    S->scale = scale;
+
+    if (st == MF_OK && !cx) {
+        /* the diagonal of a triangularised 2 x 2 block onto LAPACK's
+         * eigenvalue: {{0., 1.}, {-1., 0.}} then has +-1. I exactly, and its
+         * MatrixExp[m t] reads Cos[1. t], not Cos[0.9999999999999998 t] */
+        for (int i = 0; i < n; i++) {
+            if (CE(T, i, i)[1] == 0.0) continue;
+            int best = -1;
+            double bd = 0.0;
+            for (int k = 0; k < n; k++) {
+                if (eig[2 * k + 1] == 0.0) continue;
+                double d = c_abs(CE(T, i, i)[0] - eig[2 * k], CE(T, i, i)[1] - eig[2 * k + 1]);
+                if (best < 0 || d < bd) { best = k; bd = d; }
+            }
+            if (best >= 0 && bd <= 1e-12 * scale) {
+                CE(T, i, i)[0] = eig[2 * best];
+                CE(T, i, i)[1] = eig[2 * best + 1];
+            }
+        }
+    }
+    if (st == MF_OK) {
+        /* rounding-level eigenvalue parts are exact zeros */
+        for (int i = 0; i < n; i++) {
+            if (fabs(CE(T, i, i)[0]) <= noise) CE(T, i, i)[0] = 0.0;
+            if (fabs(CE(T, i, i)[1]) <= noise) CE(T, i, i)[1] = 0.0;
+        }
+        /* union-find clustering */
+        for (int i = 0; i < n; i++) lab[i] = i;
+        for (int i = 0; i < n; i++)
+            for (int j = i + 1; j < n; j++) {
+                double d = c_abs(CE(T, i, i)[0] - CE(T, j, j)[0], CE(T, i, i)[1] - CE(T, j, j)[1]);
+                bool merge = d <= noise;
+                if (!merge && d <= 1e-5 * scale) {
+                    double cpl = 0.0;
+                    for (int q = i + 1; q <= j; q++)
+                        for (int p = i; p < q; p++) {
+                            double a = c_abs(CE(T, p, q)[0], CE(T, p, q)[1]);
+                            if (a > cpl) cpl = a;
+                        }
+                    merge = d * d <= 16.0 * MF_U * scale * cpl;
+                }
+                if (!merge) continue;
+                int ri = i, rj = j;
+                while (lab[ri] != ri) ri = lab[ri];
+                while (lab[rj] != rj) rj = lab[rj];
+                if (ri != rj) lab[ri > rj ? ri : rj] = ri < rj ? ri : rj;
+            }
+        for (int i = 0; i < n; i++) { int r = i; while (lab[r] != r) r = lab[r]; lab[i] = r; }
+        /* bubble the labels into ascending order with adjacent Schur swaps */
+        for (int pass = 0; pass < n; pass++) {
+            bool any = false;
+            for (int k = 0; k + 1 < n; k++)
+                if (lab[k] > lab[k + 1]) {
+                    schur_swap(n, T, Q, k);
+                    int t = lab[k]; lab[k] = lab[k + 1]; lab[k + 1] = t;
+                    any = true;
+                }
+            if (!any) break;
+        }
+        int nb = 0;
+        for (int i = 0; i < n; i++) if (i == 0 || lab[i] != lab[i - 1]) start[nb++] = i;
+        start[nb] = n;
+
+        S->nc = nb;
+        S->mu = (double*)calloc(2 * (size_t)nb, sizeof(double));
+        S->mult = (int*)calloc((size_t)nb, sizeof(int));
+        S->nk = (int*)calloc((size_t)nb, sizeof(int));
+        S->C = (double**)calloc((size_t)nb, sizeof(double*));
+        if (!S->mu || !S->mult || !S->nk || !S->C) st = MF_FAIL;
+        /* T': each cluster's diagonal replaced by its mean; N_c noise chopped */
+        for (int b = 0; b < nb && st == MF_OK; b++) {
+            int s0 = start[b], L = start[b + 1] - s0;
+            double mr = 0.0, mi = 0.0;
+            for (int i = s0; i < s0 + L; i++) { mr += CE(T, i, i)[0]; mi += CE(T, i, i)[1]; }
+            mr /= L; mi /= L;
+            if (fabs(mr) <= noise) mr = 0.0;
+            if (fabs(mi) <= noise) mi = 0.0;
+            for (int i = s0; i < s0 + L; i++) { CE(T, i, i)[0] = mr; CE(T, i, i)[1] = mi; }
+            for (int j = s0; j < s0 + L; j++)
+                for (int i = s0; i < j; i++)
+                    if (c_abs(CE(T, i, j)[0], CE(T, i, j)[1]) <= noise) { CE(T, i, j)[0] = 0.0; CE(T, i, j)[1] = 0.0; }
+            S->mu[2 * b] = mr; S->mu[2 * b + 1] = mi;
+            S->mult[b] = L;
+            S->C[b] = (double*)malloc(sizeof(double) * sz * (size_t)L);
+            if (!S->C[b]) st = MF_FAIL;
+        }
+
+        /* the basis functions */
+        for (int c = 0; c < nb && st == MF_OK; c++) {
+            int s0 = start[c], L = start[c + 1] - s0;
+            /* Nk = N_c^k / k! on the cluster block (L x L, stride n) */
+            memset(Nk, 0, sizeof(double) * sz);
+            for (int i = s0; i < s0 + L; i++) CE(Nk, i, i)[0] = 1.0;
+            for (int k = 0; k < L; k++) {
+                if (k > 0) {
+                    /* Nk <- Nk N_c / k */
+                    memset(Np, 0, sizeof(double) * sz);
+                    bool nz = false;
+                    for (int j = s0; j < s0 + L; j++)
+                        for (int i = s0; i < j; i++) {
+                            double ar = 0.0, ai = 0.0, pr, pi;
+                            for (int q = i; q < j; q++) {
+                                c_mul(CE(Nk, i, q)[0], CE(Nk, i, q)[1], CE(T, q, j)[0], CE(T, q, j)[1], &pr, &pi);
+                                ar += pr; ai += pi;
+                            }
+                            CE(Np, i, j)[0] = ar / (double)k; CE(Np, i, j)[1] = ai / (double)k;
+                            if (ar != 0.0 || ai != 0.0) nz = true;
+                        }
+                    if (!nz) break;
+                    memcpy(Nk, Np, sizeof(double) * sz);
+                }
+                /* F: diagonal block c = Nk, the others zero; Parlett for the rest */
+                memcpy(F, Nk, sizeof(double) * sz);
+                for (int bj = 0; bj < nb; bj++) {
+                    int sj = start[bj], ej = start[bj + 1];
+                    for (int bi = bj - 1; bi >= 0; bi--) {
+                        int si_ = start[bi], ei = start[bi + 1];
+                        for (int cc = sj; cc < ej; cc++)
+                            for (int r = ei - 1; r >= si_; r--) {
+                                double cr = 0.0, ci = 0.0, pr, pi;
+                                for (int q = r; q < sj; q++) {
+                                    c_mul(CE(F, r, q)[0], CE(F, r, q)[1], CE(T, q, cc)[0], CE(T, q, cc)[1], &pr, &pi);
+                                    cr += pr; ci += pi;
+                                }
+                                for (int q = ei; q <= cc; q++) {
+                                    c_mul(CE(T, r, q)[0], CE(T, r, q)[1], CE(F, q, cc)[0], CE(F, q, cc)[1], &pr, &pi);
+                                    cr -= pr; ci -= pi;
+                                }
+                                for (int q = sj; q < cc; q++) {
+                                    c_mul(CE(F, r, q)[0], CE(F, r, q)[1], CE(T, q, cc)[0], CE(T, q, cc)[1], &pr, &pi);
+                                    cr += pr; ci += pi;
+                                }
+                                for (int q = r + 1; q < ei; q++) {
+                                    c_mul(CE(T, r, q)[0], CE(T, r, q)[1], CE(F, q, cc)[0], CE(F, q, cc)[1], &pr, &pi);
+                                    cr -= pr; ci -= pi;
+                                }
+                                double dr = CE(T, r, r)[0] - CE(T, cc, cc)[0];
+                                double di = CE(T, r, r)[1] - CE(T, cc, cc)[1];
+                                c_div(cr, ci, dr, di, &CE(F, r, cc)[0], &CE(F, r, cc)[1]);
+                            }
+                    }
+                }
+                back_transform(n, Q, F, S->C[c] + sz * (size_t)k, W);
+                S->nk[c] = k + 1;
+            }
+            if (!all_finite(sz * (size_t)S->nk[c], S->C[c])) st = MF_FAIL;
+        }
+
+        /* self-check: sum C_{c,0} = I and sum mu_c C_{c,0} + C_{c,1} = A */
+        if (st == MF_OK) {
+            double pmax = 1.0, r1 = 0.0, r2 = 0.0;
+            for (int j = 0; j < n; j++)
+                for (int i = 0; i < n; i++) {
+                    double s1r = 0.0, s1i = 0.0, s2r = 0.0, s2i = 0.0;
+                    for (int c = 0; c < nb; c++) {
+                        const double* c0 = CE(S->C[c], i, j);
+                        double a = c_abs(c0[0], c0[1]);
+                        if (a > pmax) pmax = a;
+                        s1r += c0[0]; s1i += c0[1];
+                        double pr, pi;
+                        c_mul(S->mu[2 * c], S->mu[2 * c + 1], c0[0], c0[1], &pr, &pi);
+                        s2r += pr; s2i += pi;
+                        if (S->nk[c] > 1) { s2r += CE(S->C[c] + sz, i, j)[0]; s2i += CE(S->C[c] + sz, i, j)[1]; }
+                    }
+                    if (i == j) s1r -= 1.0;
+                    size_t q = (size_t)i + (size_t)j * (size_t)n;
+                    s2r -= cx ? A[2 * q] : A[q];
+                    s2i -= cx ? A[2 * q + 1] : 0.0;
+                    double e1 = c_abs(s1r, s1i), e2 = c_abs(s2r, s2i);
+                    if (e1 > r1) r1 = e1;
+                    if (e2 > r2) r2 = e2;
+                }
+            if (!(r1 <= 1e-6 * pmax && r2 <= 1e-6 * pmax * scale)) st = MF_FAIL;
+        }
+    }
+    free(T); free(Q); free(F); free(W); free(Nk); free(Np); free(lab); free(start); free(eig);
+    if (st != MF_OK) mf_spectral_free(S);
+    return st;
+}
+
+void mf_spectral_free(MfSpectral* S) {
+    if (!S) return;
+    if (S->C) for (int c = 0; c < S->nc; c++) free(S->C[c]);
+    free(S->C); free(S->mu); free(S->mult); free(S->nk);
+    memset(S, 0, sizeof *S);
 }

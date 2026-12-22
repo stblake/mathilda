@@ -399,6 +399,11 @@ Expr* builtin_nullspace(Expr* res) {
     if (argc < 1) return NULL;
 
     Expr* m = res->data.function.args[0];
+    {
+        bool handled = false;
+        Expr* mixed = matsol_mixed_symbolic_exact(res, 1, &handled);
+        if (handled) return mixed;
+    }
 
     /* Options after the matrix: Method -> "<name>" and/or ZeroTest -> f. */
     MatsolMethod method = MATSOL_AUTOMATIC;

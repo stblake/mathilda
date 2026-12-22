@@ -78,6 +78,29 @@ enum { MF_KIND_FUNC = 0, MF_KIND_LOG = 1, MF_KIND_SQRT = 2 };
 int mf_schur_fun(const double* A, int n, bool cx, int kind,
                  mf_scalar_fn fn, void* ctx, double* F, bool* is_real);
 
+/* The confluent Sylvester (spectral) form of a machine matrix, for a SYMBOLIC
+ * scalar function (issue #230: MatrixExp[A t] with a machine A):
+ *
+ *     f(A) = sum over clusters c, k = 0 .. nk[c]-1 of  f^(k)(mu_c) C_{c,k},
+ *
+ * mu_c a cluster of numerically coincident (or defective-close) eigenvalues
+ * (mu[2c], mu[2c+1] = re, im), mult[c] its size, C[c] + 2 n^2 k the complex
+ * column-major n x n matrix C_{c,k} = P_c N_c^k / k! (P_c the spectral
+ * projector, N_c the nilpotent part).  nk[c] <= mult[c]; scale = ||A||_1.
+ * mf_spectral returns MF_OK or MF_FAIL (no LAPACK, non-finite data, or a
+ * failed self-check); mf_spectral_free releases the arrays (and is a no-op
+ * on a zeroed struct). */
+typedef struct {
+    int n, nc;
+    double* mu;
+    int* mult;
+    int* nk;
+    double** C;
+    double scale;
+} MfSpectral;
+int  mf_spectral(const double* A, int n, bool cx, MfSpectral* S);
+void mf_spectral_free(MfSpectral* S);
+
 /* ---- MPFR kernels (matfunc_mpfr.c) -------------------------------------- */
 #ifdef USE_MPFR
 /* An n x n complex MPFR matrix, ROW-major, (re, im) in two arrays. */
@@ -138,5 +161,40 @@ Expr* mf_derivative_function(const Expr* f, int k);
  * MatrixPower[m, x] with a symbolic x): V . DiagonalMatrix[f /@ vals] .
  * Inverse[V].  NULL when the matrix is not diagonalisable. */
 Expr* mf_eigen_apply(const Expr* m, const Expr* f);
+
+/* ---- symbolic engine (matfunc_symbolic.c) -------------------------------- */
+
+/* Is some entry of the n x n List-of-Lists m not a numeric quantity (NumericQ
+ * false: a free symbol)?  Such a matrix is "symbolic" whatever its numbers. */
+bool mf_matrix_is_symbolic(const Expr* m, int n);
+
+/* f(m) for a symbolic square matrix m (mf_matrix_is_symbolic true).  The
+ * route, cheapest first:
+ *   1. block diagonal under a symmetric permutation -> each block on its own
+ *      (through mf_apply_matrix, so a numeric block takes the numeric path);
+ *   2. m = s B with s a common symbolic scalar and B numeric -> f(x s) on the
+ *      spectrum of B: machine B by mf_spectral (exponentials in s with machine
+ *      coefficients, real Cos/Sin form for a real B), exact B by the exact
+ *      engine, MPFR B through the exact engine at B's precision;
+ *   3. inexact entries otherwise -> rationalised, exact engine, numericalised;
+ *   4. exact -> the exact engine (mf_exact_apply).
+ * NULL (after any message) leaves the call unevaluated. */
+Expr* mf_symbolic_apply(const Expr* m, int n, const Expr* f, MfxKind kind,
+                        const char* head);
+
+/* f(s B) for a NUMERIC n x n List-of-Lists B and a scalar s (1 for f(B)
+ * itself): machine B by the spectral form (so MatrixPower[B, x] and
+ * MatrixFunction[g, B] with a symbolic exponent / an undefined g are sums of
+ * mu^x, g[mu], g'[mu] ... with machine coefficients, defective B included),
+ * exact B by the exact engine, MPFR B through the exact engine at its
+ * precision. */
+Expr* mf_scaled_apply(const Expr* B, int n, const Expr* s, const Expr* f,
+                      MfxKind kind, const char* head);
+
+/* f(m) for any square List-of-Lists m: the dispatcher in matfunc.c (machine,
+ * MPFR, exact or symbolic), used by the symbolic engine for the diagonal
+ * blocks of a reducible matrix.  `f` is Exp for MFX_EXP and Log for MFX_LOG. */
+Expr* mf_apply_matrix(const Expr* m, int n, const Expr* f, MfxKind kind,
+                      const char* head);
 
 #endif /* MATHILDA_LINALG_MATFUNC_INTERNAL_H */

@@ -1312,6 +1312,64 @@ static bool rref_all_rational(const Expr* mat) {
     return true;
 }
 
+/* Does e hold a symbol that is not a numeric constant (a free variable)? */
+static bool matsol_has_free_symbol(const Expr* e) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) return !expr_is_numeric_quantity(e);
+    if (e->type != EXPR_FUNCTION) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (matsol_has_free_symbol(e->data.function.args[i])) return true;
+    return false;
+}
+
+Expr* matsol_mixed_symbolic_exact(const Expr* res, size_t nmat, bool* handled) {
+    *handled = false;
+    if (!res || res->type != EXPR_FUNCTION) return NULL;
+    size_t argc = res->data.function.arg_count;
+    if (nmat > argc) nmat = argc;
+    bool inexact = false, symbolic = false;
+    long bits = 0;
+    for (size_t i = 0; i < nmat; i++) {
+        const Expr* a = res->data.function.args[i];
+        if (!head_is((Expr*)a, SYM_List)) continue;
+        CommonInexactInfo info = common_scan_inexact(a);
+        if (info.has_inexact) {
+            long b = info.min_bits <= 53 ? 53 : info.min_bits;
+            if (!inexact || b < bits) bits = b;
+            inexact = true;
+        }
+        if (matsol_has_free_symbol(a)) symbolic = true;
+    }
+    if (!inexact || !symbolic) return NULL;
+    *handled = true;
+    Expr** args = (Expr**)malloc(sizeof(Expr*) * (argc ? argc : 1));
+    for (size_t i = 0; i < argc; i++) {
+        const Expr* a = res->data.function.args[i];
+        args[i] = (i < nmat && head_is((Expr*)a, SYM_List)) ? common_rationalize_input(a, bits)
+                                                              : expr_copy((Expr*)a);
+    }
+    Expr* call = expr_new_function(expr_copy(res->data.function.head), args, argc);
+    free(args);
+    /* Inverse::sing names the matrix: the user's, not its rationalisation */
+    bool inv = res->data.function.head->type == EXPR_SYMBOL
+            && res->data.function.head->data.symbol.name == SYM_Inverse;
+    if (inv) mth_msg_suppress_push();
+    Expr* ex = eval_and_free(call);
+    if (inv) mth_msg_suppress_pop();
+    if (!ex || (ex->type == EXPR_FUNCTION && expr_eq(ex->data.function.head, res->data.function.head))) {
+        expr_free(ex);
+        if (inv) {
+            char* ms = expr_to_string(res->data.function.args[0]);
+            mth_message("Inverse", "sing", "Matrix %s is singular.", ms ? ms : "?");
+            free(ms);
+        }
+        return NULL;
+    }
+    Expr* out = eval_and_free(common_numericalize_result(ex, bits));
+    expr_free(ex);
+    return out;
+}
+
 Expr* builtin_rowreduce(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
     if (linalg_call_has_ndarray(res)) return linalg_delist_and_reeval(res);
@@ -1319,6 +1377,12 @@ Expr* builtin_rowreduce(Expr* res) {
     if (argc < 1) return builtin_arg_error("RowReduce", argc, 1, SIZE_MAX);
 
     Expr* arg = res->data.function.args[0];
+
+    {
+        bool handled = false;
+        Expr* mixed = matsol_mixed_symbolic_exact(res, 1, &handled);
+        if (handled) return mixed;
+    }
 
     /* A non-matrix is not "already reduced": RowReduce[5], a vector, a ragged
      * list are each RowReduce::matrix, left unevaluated. */
@@ -1521,6 +1585,11 @@ Expr* builtin_linearsolve(Expr* res) {
          (res->data.function.args[1]->data.function.head->data.symbol.name == SYM_Rule ||
           res->data.function.args[1]->data.function.head->data.symbol.name == SYM_RuleDelayed)))
         return linsolvefn_make(res);
+    {
+        bool handled = false;
+        Expr* mixed = matsol_mixed_symbolic_exact(res, 2, &handled);
+        if (handled) return mixed;
+    }
     /* LinearSolve[m, b, Modulus -> p]: the solve over Z/p (linalg_mod.c).
      * Modulus -> 0 is the ordinary solve, re-entered without the option; a
      * Method next to a Modulus is accepted and has nothing to choose. */

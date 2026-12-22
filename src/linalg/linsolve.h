@@ -55,6 +55,19 @@ MatsolMethod matsol_resolve_automatic(const Expr* m);
  * {1, -2.0, 1} instead of {1.0, -2.0, 1.0}. */
 bool matsol_is_inexact(const Expr* e);
 
+/* A matrix call whose leading `nmat` arguments mix inexact numbers with free
+ * symbols ({{0.1, 0.3 t}, {0.2, 0.6 t}}): re-evaluated on the arguments
+ * rationalised at their least precision, and the exact answer numericalised
+ * back to it -- the route PseudoInverse takes.  The structural eliminators
+ * have no tolerance for such a matrix: a rounding residue -6.9*^-18 t passed
+ * as a nonzero pivot, so RowReduce gave the identity for a rank-1 matrix,
+ * NullSpace {}, LinearSolve a 1e16 "solution" of an inconsistent system, and
+ * Inverse of a singular matrix 1/(2.6*^-17 t) (issue #230 audit).  *handled
+ * is set when the gate holds; the caller then returns the result as its own,
+ * NULL included (the exact call stayed unevaluated, after its ::nosol /
+ * ::sing).  `res` is borrowed. */
+Expr* matsol_mixed_symbolic_exact(const Expr* res, size_t nmat, bool* handled);
+
 /* Rate-limit a per-call warning so test loops don't spew.  `key` is
  * hashed to detect repeated invocations of the same call. */
 void matsol_warn_once(uint64_t* last_hash, Expr* key, const char* msg);

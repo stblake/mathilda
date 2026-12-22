@@ -369,6 +369,108 @@ static void test_compile(void) {
     chk_true("Normal[cfe[{{2.}}]] === {{Exp[2.]}}");
 }
 
+/* Issue #230: symbolic matrices.  A machine matrix times a symbol stayed
+ * unevaluated; an exact one times t went through the eigenvalues of the
+ * t-matrix (Sqrt[47200 t^2]) and took 19 s for a 4 x 4.  Each answer is checked
+ * against the numeric MatrixExp of the substituted matrix and against the ODE
+ * d/dt exp(A t) = A exp(A t). */
+static void test_exp_symbolic(void) {
+    chk("symerr[A_, ts_] := Module[{E1 = MatrixExp[A t]}, If[!MatchQ[E1, {{__}..}], 1., "
+        "Max[Table[relerr[E1 /. t -> tv, MatrixExp[N[A tv]]], {tv, ts}]]]]; "
+        "odeerr[A_, tv_] := Module[{E1 = MatrixExp[A t]}, "
+        "Max[Abs[Flatten[N[(D[E1, t] - A . E1) /. t -> tv]]]] / Max[Abs[Flatten[N[E1 /. t -> tv]]]]]; Null", "Null");
+    /* the issue's inputs */
+    chk_true("symerr[{{1.5, 0.3}, {0.6, -0.5}}, {0.3, 1., 2.7}] < 1*^-13");
+    chk_true("relerr[MatrixExp[{{1.5, 0.3}, {0.6, -0.5}} t] /. t -> 1, {{4.7136096577653, 0.59779405025603}, {1.1955881005121, 0.72831598939179}}] < 1*^-13");
+    chk_if("MatrixExp[{{1. t, 0}, {0, 2. t}}]", "{{E^(1.0*t), 0}, {0, E^(2.0*t)}}");
+    chk_if("MatrixExp[{{0., t}, {-t, 0.}}][[1, 2]] /. c_Real :> Round[c, 1/1000]", "Sin[t]");
+    chk_true("FreeQ[MatrixExp[{{0., t}, {-t, 0.}}], _Complex | E]");
+    chk_true("FreeQ[MatrixExp[{{-1., 2.}, {-2., -1.}} t], _Complex]");
+    chk_true("symerr[{{-1., 2.}, {-2., -1.}}, {0.3, 2.7}] < 1*^-13");
+    chk_if("MatrixExp[{{3/2, 3/10}, {3/5, -1/2}} t][[1, 2]]",
+           "(-3*E^((1/2 - Sqrt[59/2]/5)*t))/(2*Sqrt[118]) + (3*E^((1/2 + Sqrt[59/2]/5)*t))/(2*Sqrt[118])");
+    chk_if("MatrixExp[{{0, 1}, {-1, 0}} t]", "{{Cos[t], Sin[t]}, {-Sin[t], Cos[t]}}");
+    /* defective: Jordan blocks give polynomial-in-t terms, exact and machine */
+    chk_if("MatrixExp[{{1., 1.}, {0., 1.}} t]", "{{1.0*E^(1.0*t), 1.0*E^(1.0*t)*t}, {0, 1.0*E^(1.0*t)}}");
+    chk_if("MatrixExp[{{2, 1, 0}, {0, 2, 1}, {0, 0, 2}} t]", "{{E^(2*t), E^(2*t)*t, (E^(2*t)*t^2)/2}, {0, E^(2*t), E^(2*t)*t}, {0, 0, E^(2*t)}}");
+    /* {{2., 1.}, {-1., 0.}}: eigenvalues 1 +- 9e-9 in floating point, merged
+     * into one defective cluster (no 1e8 coefficients) */
+    chk_true("Max[Abs[Cases[MatrixExp[{{2., 1.}, {-1., 0.}} t], c_Real :> c, Infinity]]] < 2");
+    chk_true("symerr[{{2., 1.}, {-1., 0.}}, {0.3, 1., 2.7}] < 1*^-13");
+    chk_true("symerr[{{2., 1., 0.}, {0., 2., 1.}, {0., 0., 2.}}, {0.3, 2.7}] < 1*^-13");
+    /* larger and complex machine matrices; the ODE identity */
+    chk("SeedRandom[3]; r5 = RandomReal[{-1, 1}, {5, 5}]; r8 = RandomReal[{-1, 1}, {8, 8}]; Null", "Null");
+    chk_true("symerr[r5, {0.4, 1.7}] < 1*^-12");
+    chk_true("symerr[r8, {0.4, 1.7}] < 1*^-12");
+    chk_true("odeerr[r5, 0.9] < 1*^-12");
+    chk_true("symerr[{{1. + 2. I, 0.5}, {0.3 I, -1.}}, {0.3, 1.}] < 1*^-13");
+    /* exact matrices times t: B's own spectrum, a RootSum for an irreducible
+     * cubic, which evaluates numerically once t is a number */
+    chk_true("symerr[{{1, 2, 3}, {4, 5, 6}, {7, 8, 10}}, {0.3, 0.7}] < 1*^-12");
+    chk_if("MatrixExp[{{1, 2, 3}, {4, 5, 6}, {7, 8, 10}} t][[1, 1]]",
+           "RootSum[3 - 12*#1 - 16*#1^2 + #1^3 &, (E^(#1*t)*(2 - 15*#1 + #1^2))/(-12 - 32*#1 + 3*#1^2) &]");
+    chk_true("NumberQ[MatrixExp[{{1, 2, 3}, {4, 5, 6}, {7, 8, 10}} t][[1, 1]] /. t -> 0.7]");
+    chk_true("symerr[Rationalize[r5], {0.6}] < 1*^-10");
+    /* MPFR times a symbol keeps its precision */
+    chk_true("Precision[MatrixExp[N[{{3/2, 3/10}, {3/5, -1/2}}, 30] t] /. t -> 1] >= 25");
+    chk_true("symerr[N[{{3/2, 3/10}, {3/5, -1/2}}, 30], {0.7}] < 1*^-14");
+    /* no common scalar: rationalised, exact, numericalised */
+    chk_true("relerr[MatrixExp[{{1.5, 0.3 t}, {0.6, -0.5}}] /. t -> 0.7, MatrixExp[{{1.5, 0.21}, {0.6, -0.5}}]] < 1*^-13");
+    /* a scalar that is not a bare symbol, Parameter, and the vector form */
+    chk_true("relerr[MatrixExp[{{1., 2.}, {2., 1.}} (a + b)] /. {a -> 0.2, b -> 0.3}, MatrixExp[{{0.5, 1.}, {1., 0.5}}]] < 1*^-13");
+    chk_true("MatrixExp[{{1.5, 0.3}, {0.6, -0.5}}, Parameter -> t] === MatrixExp[{{1.5, 0.3}, {0.6, -0.5}} t]");
+    chk_true("relerr[MatrixExp[{{1.5, 0.3}, {0.6, -0.5}} t, {1., 2.}] /. t -> 0.8, MatrixExp[0.8 {{1.5, 0.3}, {0.6, -0.5}}, {1., 2.}]] < 1*^-13");
+    /* general symbolic structure: reducible (block diagonal under a
+     * permutation), triangular, nilpotent */
+    chk("rr = {a -> 0.3, b -> -1.1, c -> 0.7, d -> 0.2, e -> 0.5, f -> 1.3, g -> -0.4, h -> 0.1}; "
+        "pm = {{a, 0, b, 0}, {0, e, 0, f}, {c, 0, d, 0}, {0, g, 0, h}}; Null", "Null");
+    chk_true("relerr[MatrixExp[pm] /. rr, MatrixExp[pm /. rr]] < 1*^-13");
+    chk_true("relerr[MatrixExp[{{a, b}, {c, d}}] /. rr, MatrixExp[{{a, b}, {c, d}} /. rr]] < 1*^-13");
+    chk_if("MatrixExp[{{0, a, b}, {0, 0, c}, {0, 0, 0}}]", "{{1, a, b + (a*c)/2}, {0, 1, c}, {0, 0, 1}}");
+    chk_if("MatrixExp[{{a, 0}, {0, b}}]", "{{E^a, 0}, {0, E^b}}");
+    /* the Jordan form's discriminant is expanded, one radical for both
+     * eigenvalues */
+    chk_true("Length[Union[Cases[Cases[MatrixExp[{{a, b}, {c, d}}], Power[E, x_] :> x, Infinity], Power[_, 1/2], Infinity]]] == 1");
+    /* the other matrix functions on a machine matrix times t */
+    chk_true("relerr[MatrixFunction[Cos, {{1.5, 0.3}, {0.6, -0.5}} t] /. t -> 0.7, MatrixFunction[Cos, 0.7 {{1.5, 0.3}, {0.6, -0.5}}]] < 1*^-13");
+    chk_true("relerr[MatrixFunction[Sin, {{0., 1.}, {-1., 0.}} t] /. t -> 0.7, MatrixFunction[Sin, 0.7 {{0., 1.}, {-1., 0.}}]] < 1*^-13");
+    chk_true("FreeQ[MatrixFunction[Sin, {{0., 1.}, {-1., 0.}} t], _Complex]");
+    chk_true("relerr[MatrixLog[{{1.5, 0.3}, {0.6, 0.5}} t] /. t -> 0.7, MatrixLog[0.7 {{1.5, 0.3}, {0.6, 0.5}}]] < 1*^-13");
+    chk_true("relerr[MatrixPower[{{1.5, 0.3}, {0.6, 0.5}} t, 1/2] /. t -> 0.7, MatrixPower[0.7 {{1.5, 0.3}, {0.6, 0.5}}, 1/2]] < 1*^-13");
+    /* a symbolic exponent / an undefined function on a machine matrix: the
+     * spectral form, defective matrices included */
+    chk_true("relerr[MatrixPower[{{1.5, 0.3}, {0.6, 0.5}}, x] /. x -> 2.5, MatrixPower[{{1.5, 0.3}, {0.6, 0.5}}, 2.5]] < 1*^-13");
+    chk_if("MatrixFunction[g, {{1., 1.}, {0., 1.}}]", "{{1.0*g[1.0], 1.0*Derivative[1][g][1.0]}, {0, 1.0*g[1.0]}}");
+    /* RootSum with an inexact summand evaluates numerically */
+    chk_true("Abs[RootSum[#^3 - # - 1 &, Exp[0.7 #] &] - 3.6894584141161646] < 1*^-13");
+    chk_true("MatchQ[RootSum[#^3 - # - 1 &, Exp[0.7 # x] &], _RootSum]");
+}
+
+/* Issue #230 audit: machine reals with a free symbol.  The structural
+ * eliminators pivoted on rounding residues (-6.9*^-18 t): RowReduce gave the
+ * identity of a rank-1 matrix, NullSpace {}, an inconsistent LinearSolve 1e16,
+ * a singular Inverse 1/(2.6*^-17 t).  Now rationalised, exact, numericalised. */
+static void test_mixed_symbolic_linalg(void) {
+    chk("mx = {{0.1, 0.3 t}, {0.2, 0.6 t}}; Null", "Null");
+    chk_true("Chop[RowReduce[mx] - {{1., 3. t}, {0, 0}}] === {{0, 0}, {0, 0}}");
+    chk_true("Length[NullSpace[mx]] == 1 && Chop[Expand[mx . First[NullSpace[mx]]]] === {0, 0}");
+    chk_true("Length[NullSpace[{{0.1, 0.3, t}, {0.2, 0.6, 2 t}}]] == 2");
+    chk("Check[LinearSolve[mx, {1., 3.}], \"msg\"]", "\"msg\"");
+    chk("Check[Inverse[{{0.1, 0.2, 0.3 t}, {0.4, 0.5, 0.6 t}, {0.7, 0.8, 0.9 t}}], \"msg\"]", "\"msg\"");
+    chk_true("Head[Quiet[Inverse[{{0.1, 0.2, 0.3 t}, {0.4, 0.5, 0.6 t}, {0.7, 0.8, 0.9 t}}]]] === Inverse");
+    chk_true("relerr[Inverse[{{1., 2. t}, {3., 4.}}] /. t -> 0.3, Inverse[{{1., 0.6}, {3., 4.}}]] < 1*^-14");
+    chk_true("relerr[LinearSolve[{{1., 2. t}, {3., 4.}}, {1., 2.}] /. t -> 0.3, LinearSolve[{{1., 0.6}, {3., 4.}}, {1., 2.}]] < 1*^-14");
+    chk("SeedRandom[5]; m5 = RandomReal[{-1, 1}, {5, 5}] + t IdentityMatrix[5]; Null", "Null");
+    chk_true("LeafCount[Inverse[m5]] < 5000 && relerr[Inverse[m5] /. t -> 0.37, Inverse[m5 /. t -> 0.37]] < 1*^-12");
+    /* CharacteristicPolynomial of a symbolic matrix is Det[m - x I] */
+    chk("SeedRandom[2]; m8 = RandomInteger[{-5, 5}, {8, 8}] + t IdentityMatrix[8]; Null", "Null");
+    chk_true("Expand[CharacteristicPolynomial[m8, x] - Det[m8 - x IdentityMatrix[8]]] === 0");
+    chk_true("CharacteristicPolynomial[{{a, b}, {c, d}}, x] === -(b c) + a d - a x - d x + x^2");
+    /* MatrixPower of a mixed matrix: symbolic and non-integer exponents */
+    chk_true("relerr[MatrixPower[{{1., 2. t}, {3., 4.}}, 1/2] /. t -> 0.3, MatrixPower[{{1., 0.6}, {3., 4.}}, 1/2]] < 1*^-13");
+    chk_true("LeafCount[MatrixPower[{{2., t, 1.}, {1., 3., t}, {0., 1., 4.}}, n]] < 100000");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -378,6 +480,8 @@ int main(void) {
     test_exp_mpfr();
     test_exp_hard();
     test_exp_messages();
+    test_exp_symbolic();
+    test_mixed_symbolic_linalg();
     test_log();
     test_function();
     test_function_clustered();

@@ -17,7 +17,11 @@
  *                   it); a case the MPFR kernels decline (a function with no
  *                   MPFR kernel, a singular matrix) runs the exact engine on the
  *                   rationalised input and numericalises the result back;
- *   exact        -> matfunc_exact.c (Jordan form).
+ *   exact        -> matfunc_exact.c (Jordan form);
+ *   symbolic     -> matfunc_symbolic.c, whatever the numbers: a matrix with a
+ *                   free symbol in an entry (MatrixExp[{{1.5, 0.3}, {0.6,
+ *                   -0.5}} t], issue #230) cannot be loaded by the numeric
+ *                   kernels, so it is classified before the precision is.
  *
  * The ND entry points ndla_matrixexp / ndla_matrixlog / ndla_matrixfunction
  * (declared in ndlinalg.h) are these same routines: the builtins dispatch to
@@ -101,12 +105,14 @@ typedef struct {
     int n;
     int cls;
     long bits;
+    bool sym;      /* an entry is not a numeric quantity (a free symbol) */
 } MfOperand;
 
 static void operand_free(MfOperand* op) { expr_free(op->owned); op->owned = NULL; }
 
 static void operand_classify(MfOperand* op) {
     const Expr* m = op->m;
+    op->sym = !is_ndarray(m) && mf_matrix_is_symbolic(m, op->n);
     if (is_ndarray(m)) {
         NDType dt = m->data.ndarray.dtype;
         bool fl = dt == NDT_FLOAT64 || dt == NDT_FLOAT32 || ndt_is_complex(dt);
@@ -262,6 +268,12 @@ static Expr* expm_machine(const MfOperand* op) {
 }
 
 static Expr* expm_any(const MfOperand* op) {
+    if (op->sym) {
+        Expr* f = expr_new_symbol(SYM_Exp);
+        Expr* r = mf_symbolic_apply(op->m, op->n, f, MFX_EXP, "MatrixExp");
+        expr_free(f);
+        return r;
+    }
     if (op->cls == MC_MACHINE) return expm_machine(op);
     if (op->cls == MC_MPFR) {
 #ifdef USE_MPFR
@@ -451,6 +463,12 @@ static void symfn_free(SymFnCtx* c) {
  * ===================================================================== */
 
 static Expr* logm_any(const MfOperand* op, const char* head) {
+    if (op->sym) {
+        Expr* f = expr_new_symbol(SYM_Log);
+        Expr* r = mf_symbolic_apply(op->m, op->n, f, MFX_LOG, head);
+        expr_free(f);
+        return r;
+    }
     if (op->cls == MC_MACHINE) {
         int st;
         Expr* r = schur_machine(op, MF_KIND_LOG, NULL, NULL, &st);
@@ -545,18 +563,27 @@ Expr* matfunc_matrixpower(Expr* res) {
     bool s_num = read_exponent(s, &sr, &sim);
     Expr* result = NULL;
 
-    if (op.cls == MC_EXACT && s_num && si_info.has_inexact) {
+    if (op.sym) {
+        Expr* f = pure_power(s);
+        result = mf_symbolic_apply(op.m, op.n, f, MFX_POWER, "MatrixPower");
+        expr_free(f);
+    } else if (op.cls == MC_EXACT && s_num && si_info.has_inexact) {
         /* exact matrix, inexact exponent: compute at the exponent's precision */
         long b = si_info.min_bits <= 53 ? 53 : si_info.min_bits;
         operand_replace(&op, eval_and_free(common_numericalize_result(op.m, b)));
     }
 
-    if (op.cls == MC_MACHINE) {
+    if (op.sym) {
+        /* done above */
+    } else if (op.cls == MC_MACHINE) {
         if (s_num) result = powm_machine(&op, sr, sim, "MatrixPower");
         else {
             Expr* f = pure_power(s);
             Expr* list = is_ndarray(op.m) ? ndarray_to_nested_list(op.m) : expr_copy((Expr*)op.m);
-            result = mf_eigen_apply(list, f);
+            Expr* one = expr_new_integer(1);
+            result = mf_scaled_apply(list, op.n, one, f, MFX_POWER, "MatrixPower");
+            expr_free(one);
+            if (!result) result = mf_eigen_apply(list, f);
             expr_free(list);
             expr_free(f);
         }
@@ -614,6 +641,8 @@ Expr* matfunc_matrixpower(Expr* res) {
  *  MatrixFunction                                                       *
  * ===================================================================== */
 
+static Expr* mfun_any(const MfOperand* op, const Expr* f);
+
 static Expr* matrixfunction_impl(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
     size_t npos = count_positional(res);
@@ -627,25 +656,38 @@ static Expr* matrixfunction_impl(Expr* res) {
     const Expr* f = res->data.function.args[0];
     MfOperand op;
     if (operand_get(res->data.function.args[1], "MatrixFunction", 2, &op) <= 0) return NULL;
+    Expr* r = mfun_any(&op, f);
+    operand_free(&op);
+    return r;
+}
 
+/* f(m) for an operand of any class: the body of MatrixFunction. */
+static Expr* mfun_any(const MfOperand* op, const Expr* f) {
     Expr* r = NULL;
-    if (is_symbol(f, SYM_Exp)) {
-        r = expm_any(&op);
-    } else if (is_symbol(f, SYM_Log) && op.cls != MC_EXACT) {
-        r = logm_any(&op, "MatrixFunction");
-    } else if (is_symbol(f, SYM_Sqrt) && op.cls == MC_MACHINE) {
-        r = powm_machine(&op, 0.5, 0.0, "MatrixFunction");
-    } else if (op.cls == MC_MACHINE) {
+    if (op->sym) {
+        r = mf_symbolic_apply(op->m, op->n, f, is_symbol(f, SYM_Exp) ? MFX_EXP : MFX_FUNCTION, "MatrixFunction");
+    } else if (is_symbol(f, SYM_Exp)) {
+        r = expm_any(op);
+    } else if (is_symbol(f, SYM_Log) && op->cls != MC_EXACT) {
+        r = logm_any(op, "MatrixFunction");
+    } else if (is_symbol(f, SYM_Sqrt) && op->cls == MC_MACHINE) {
+        r = powm_machine(op, 0.5, 0.0, "MatrixFunction");
+    } else if (op->cls == MC_MACHINE) {
         SymFnCtx ctx;
         memset(&ctx, 0, sizeof ctx);
         ctx.f = f;
         ctx.bad_k = -1;
         int st;
-        r = schur_machine(&op, MF_KIND_FUNC, fn_symbolic, &ctx, &st);
+        r = schur_machine(op, MF_KIND_FUNC, fn_symbolic, &ctx, &st);
         symfn_free(&ctx);
         if (!r && st == MF_NONNUM && ctx.bad_k == 0) {
-            Expr* list = is_ndarray(op.m) ? ndarray_to_nested_list(op.m) : expr_copy((Expr*)op.m);
-            r = mf_eigen_apply(list, f);
+            /* a scalar function with no numeric values (an undefined g):
+             * the spectral form, g[mu] g'[mu] ... with machine coefficients */
+            Expr* list = is_ndarray(op->m) ? ndarray_to_nested_list(op->m) : expr_copy((Expr*)op->m);
+            Expr* one = expr_new_integer(1);
+            r = mf_scaled_apply(list, op->n, one, f, MFX_FUNCTION, "MatrixFunction");
+            expr_free(one);
+            if (!r) r = mf_eigen_apply(list, f);
             expr_free(list);
         } else if (!r && st == MF_NONNUM) {
             char* fs = expr_to_string((Expr*)f);
@@ -658,24 +700,45 @@ static Expr* matrixfunction_impl(Expr* res) {
             mth_message("MatrixFunction", "nosol", "Cannot compute the matrix function for the function %s.", fs ? fs : "?");
             free(fs);
         }
-    } else if (op.cls == MC_MPFR) {
+    } else if (op->cls == MC_MPFR) {
 #ifdef USE_MPFR
         if (is_symbol(f, SYM_Sqrt)) {
             MfMat W;
-            if (mf_mat_load(op.m, op.n, (mpfr_prec_t)op.bits, &W)) {
-                if (mf_mpfr_sqrtm(&W) == MF_OK) r = mf_mat_to_expr(&W, (mpfr_prec_t)op.bits, false);
+            if (mf_mat_load(op->m, op->n, (mpfr_prec_t)op->bits, &W)) {
+                if (mf_mpfr_sqrtm(&W) == MF_OK) r = mf_mat_to_expr(&W, (mpfr_prec_t)op->bits, false);
                 mf_mat_free(&W);
             }
         }
 #endif
 #ifdef USE_MPFR
-        if (!r && !is_ndarray(op.m)) r = mf_mpfr_function(op.m, op.n, op.bits, f);
+        if (!r && !is_ndarray(op->m)) r = mf_mpfr_function(op->m, op->n, op->bits, f);
 #endif
-        if (!r) r = via_exact_numeric(op.m, op.n, op.bits, f, MFX_FUNCTION, "MatrixFunction");
+        if (!r) r = via_exact_numeric(op->m, op->n, op->bits, f, MFX_FUNCTION, "MatrixFunction");
     } else {
-        r = mf_exact_apply(op.m, op.n, f, MFX_FUNCTION, "MatrixFunction");
+        r = mf_exact_apply(op->m, op->n, f, MFX_FUNCTION, "MatrixFunction");
     }
-    operand_free(&op);
+    return r;
+}
+
+/* The dispatcher for one matrix of any class (matfunc_internal.h): the
+ * symbolic engine calls back here for the diagonal blocks of a reducible
+ * matrix.  The answer is a plain List-of-Lists. */
+Expr* mf_apply_matrix(const Expr* m, int n, const Expr* f, MfxKind kind, const char* head) {
+    MfOperand op;
+    memset(&op, 0, sizeof op);
+    op.m = m;
+    op.n = n;
+    operand_classify(&op);
+    Expr* r;
+    if (kind == MFX_EXP)      r = expm_any(&op);
+    else if (kind == MFX_LOG) r = logm_any(&op, head);
+    else if (op.sym)          r = mf_symbolic_apply(m, n, f, kind, head);
+    else                      r = mfun_any(&op, f);
+    if (r && is_ndarray(r)) {
+        Expr* l = ndarray_to_nested_list(r);
+        expr_free(r);
+        r = l;
+    }
     return r;
 }
 

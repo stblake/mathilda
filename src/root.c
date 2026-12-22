@@ -838,10 +838,12 @@ static bool rootsum_is_number(const Expr* e) {
     return false;
 }
 
-/* RootSum[f, form] with inexact numeric coefficients in f: the sum of form
- * over the roots of f (with multiplicity), computed numerically -- as the
- * reference language does.  The roots come from NRoots at the inputs'
- * precision; the form is applied to each and the results added.  NULL (stay
+/* RootSum[f, form] with inexact numeric coefficients in f, or an inexact
+ * number in form (RootSum[#^3 - # - 1 &, Exp[0.7 #] &]: MatrixExp[m t] /. t ->
+ * 0.7 for an exact 3 x 3 m, issue #230): the sum of form over the roots of f
+ * (with multiplicity), computed numerically -- as the reference language does.
+ * The roots come from NRoots at the inputs' precision; the form is applied
+ * to each and the results added.  NULL (stay
  * unevaluated) unless the polynomial is numeric and every term evaluates to a
  * number.  Without this a RootSum whose parameters a sampler had replaced by
  * machine numbers stayed unevaluated, and PossibleZeroQ read a correct
@@ -849,7 +851,8 @@ static bool rootsum_is_number(const Expr* e) {
 static Expr* rootsum_try_numeric(Expr* poly_fn, Expr* body_fn) {
     Expr* poly = rootsum_fn_body_slot(poly_fn);
     if (!poly) return NULL;
-    if (!rootsum_has_inexact(poly)) { expr_free(poly); return NULL; }
+    bool body_inexact = !rootsum_has_inexact(poly) && rootsum_has_inexact(body_fn);
+    if (!rootsum_has_inexact(poly) && !body_inexact) { expr_free(poly); return NULL; }
     Expr* v = expr_new_symbol("RootSum$nv");
     Expr* pv = subst_slot1(poly, v);
     expr_free(poly);
@@ -867,7 +870,7 @@ static Expr* rootsum_try_numeric(Expr* poly_fn, Expr* body_fn) {
      * through PrecisionGoal: NRoots lists WorkingPrecision but leaves a call
      * with it unevaluated (a gap of NRoots, tasks/todo.md) */
     Expr* prec = eval_and_free(expr_new_function(expr_new_symbol("Precision"),
-        (Expr*[]){ expr_copy(pv) }, 1));
+        (Expr*[]){ expr_copy(body_inexact ? body_fn : pv) }, 1));
     bool arbitrary = prec && (prec->type == EXPR_REAL || prec->type == EXPR_INTEGER);
     Expr* eq = expr_new_function(expr_new_symbol(SYM_Equal),
         (Expr*[]){ pv, expr_new_integer(0) }, 2);

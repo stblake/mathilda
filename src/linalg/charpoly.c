@@ -42,6 +42,7 @@
 #include "sym_names.h"
 #include "message.h"
 #include "print.h"
+#include "numeric.h"   /* expr_is_numeric_quantity */
 #include <stdlib.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -166,6 +167,16 @@ static Expr* charpoly_machine(Expr* m, int64_t n, const Expr* var) {
     return out;
 }
 
+/* Does e hold a symbol that is not a numeric constant (a free variable)? */
+static bool charpoly_has_free_symbol(const Expr* e) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) return !expr_is_numeric_quantity(e);
+    if (e->type != EXPR_FUNCTION) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (charpoly_has_free_symbol(e->data.function.args[i])) return true;
+    return false;
+}
+
 Expr* builtin_characteristicpolynomial(Expr* res) {
     size_t argc = (res->type == EXPR_FUNCTION) ? res->data.function.arg_count : 0;
     if (argc != 2)
@@ -201,6 +212,20 @@ Expr* builtin_characteristicpolynomial(Expr* res) {
         if (fast) return fast;
         fast = charpoly_machine(m, n, var);
         if (fast) return fast;
+        /* A matrix with a free symbol: Expand[Det[m - var I]] directly.
+         * Faddeev-Leverrier forms n symbolic matrix products, and their
+         * entries swell: an 8 x 8 integer matrix with one symbol per row ran
+         * past 20 s, where Det (cofactor / fraction-free kernels) takes 13 ms
+         * (issue #230 audit). */
+        if (charpoly_has_free_symbol(m)) {
+            Expr* id = eval_and_free(expr_new_function(expr_new_symbol(SYM_IdentityMatrix),
+                (Expr*[]){ expr_new_integer(n) }, 1));
+            Expr* shifted = expr_new_function(expr_new_symbol(SYM_Plus),
+                (Expr*[]){ expr_copy(m), expr_new_function(expr_new_symbol(SYM_Times),
+                    (Expr*[]){ expr_new_integer(-1), expr_copy(var), id }, 3) }, 2);
+            Expr* det = expr_new_function(expr_new_symbol(SYM_Det), (Expr*[]){ shifted }, 1);
+            return eval_and_free(expr_new_function(expr_new_symbol(SYM_Expand), (Expr*[]){ det }, 1));
+        }
         /* Ordinary: Faddeev-Leverrier gives det(lambda I - m). */
         poly = eigen_char_poly_faddeev(m, lam, (int)n);
         if (!poly) return NULL;

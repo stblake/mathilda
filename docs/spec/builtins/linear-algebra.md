@@ -1078,6 +1078,15 @@ Out[5]= {i, n}
 
 ## Inverse
 Gives the inverse of a square matrix.
+- **Machine reals with a free symbol** (issue #230 audit): `{{0.1, 0.3 t}, {0.2, 0.6 t}}` is
+  rationalised at its least precision, solved exactly and numericalised back
+  (as `PseudoInverse` does). The structural eliminators have no tolerance for
+  such a matrix: a rounding residue `-6.9*^-18 t` passed as a nonzero pivot, so
+  `RowReduce` gave the identity of a rank-1 matrix, `NullSpace` `{}`,
+  `LinearSolve` a `10^16` "solution" of an inconsistent system and `Inverse` of
+  a singular matrix `1/(2.6*^-17 t)`. Now `{{1., 3. t}, {0., 0.}}`, `{{-3. t, 1.}}`,
+  `LinearSolve::nosol`, `Inverse::sing`; a 5 x 5 mixed `Inverse` takes 45 ms
+  (LC 1106) where it took 9.6 s (LC 3.3 million).
 - `Inverse[m]`
 - `Inverse[m, Method -> "<name>"]`
 - `Inverse[m, Modulus -> p]`: the inverse over Z/p (`Inverse::sing` when there is
@@ -1259,6 +1268,13 @@ packing threshold) uses the complex SVD (`zgesdd`, `P = V S^+ U^H` by
 Gives the matrix power of a square matrix.
 - `MatrixPower[m, n]`: gives the n-th matrix power of the matrix `m`.
 - `MatrixPower[m, n, v]`: gives the n-th matrix power of the matrix `m` applied to the vector `v`.
+- A **symbolic** `m` with a non-integer exponent, and a machine `m` with a
+  symbolic exponent, go through the symbolic engine of `MatrixExp` (issue #230):
+  `MatrixPower[{{1.5, 0.3}, {0.6, 0.5}}, x]` is `{{0.118754 0.344256^x +
+  0.881246 1.65574^x, ...}, ...}` (a defective machine matrix included), and
+  `MatrixPower[{{1., 2. t}, {3., 4.}}, 1/2]` evaluates (it stayed unevaluated);
+  `MatrixPower[{{2., t, 1.}, {1., 3., t}, {0., 1., 4.}}, n]` LC 14.6 million ->
+  13034.
 
 **Features**:
 - `Protected`.
@@ -1382,6 +1398,42 @@ The exact path takes a triangular matrix's eigenvalues from its diagonal
   (`MatrixExp[{{0, 1}, {0, 0}}]` is `{{1, 1}, {0, 1}}`). A real exact matrix with
   complex eigenvalues is answered in real form via `ComplexExpand`
   (`MatrixExp[{{0, 1}, {-1, 0}}]` is `{{Cos[1], Sin[1]}, {-Sin[1], Cos[1]}}`).
+- **Symbolic** `m` (issue #230, `src/linalg/matfunc_symbolic.c`; shared by
+  `MatrixLog`, `MatrixFunction` and `MatrixPower`): a matrix with a free symbol
+  is classified before its precision, cheapest structure first.
+  - *Reducible*: block diagonal under a symmetric permutation, each block on
+    its own (a numeric block by the numeric kernels):
+    `MatrixExp[{{1. t, 0}, {0, 2. t}}]` is `{{E^(1. t), 0}, {0, E^(2. t)}}`.
+  - *A common symbolic scalar*, `m = s B` with `B` numeric (`MatrixExp[a t]`,
+    `MatrixExp[a (x + y)]`, `Parameter -> t`): `f(x s)` on the spectrum of `B`.
+    A **machine** `B` goes through `mf_spectral`: the Schur form, eigenvalues
+    clustered when they coincide to rounding or are defective-close relative
+    to their coupling (`|l_i - l_j|^2 <= 16 u ||B|| c_ij`), each cluster's
+    coefficient matrices `C_(c,k) = P_c N_c^k/k!` by the block Parlett
+    recurrence on basis functions, checked against `sum C_(c,0) = I` and
+    `sum mu_c C_(c,0) + C_(c,1) = B`. The answer is a sum of `E^(mu t)` with
+    machine coefficients; a complex-conjugate pair of a real `B` is written as
+    `E^(a t) (p Cos[b t] + q Sin[b t])`, so no imaginary rounding residue
+    appears, and a defective cluster gives `t^k E^(mu t)` terms instead of
+    huge cancelling coefficients. `MatrixExp[{{1.5, 0.3}, {0.6, -0.5}} t]` is
+    `{{0.0397127/E^(0.586278 t) + 0.960287 E^(1.58628 t), ...}, ...}`;
+    `MatrixExp[{{0., t}, {-t, 0.}}]` is `{{1. Cos[1. t], 1. Sin[1. t]}, ...}`
+    (coefficients to rounding); `MatrixExp[{{2., 1.}, {-1., 0.}} t]` (computed
+    eigenvalues `1 +- 9e-9`) is `{{1. E^(1. t) + 1. E^(1. t) t, ...}, ...}`.
+    An **exact** `B` takes the exact engine on `B`, so the eigenvalues are
+    `B`'s (`E^((1/2 + Sqrt[59/2]/5) t)`, not `Sqrt[47200 t^2]`) and an
+    irreducible cubic or higher gives `RootSum[p, E^(#1 t) q(#1)/p'(#1) &]`
+    in `B`'s characteristic polynomial; it evaluates to a number once `t` is
+    one. An **MPFR** `B` runs the exact engine at `B`'s precision.
+  - *Inexact without a common scalar* (`{{1.5, 0.3 t}, {0.6, -0.5}}`):
+    rationalised, exact, numericalised.
+  - *Exact*: a 2 x 2 by Sylvester's formula with the expanded discriminant
+    (the reference's form; `{{a, b}, {c, d}}` in 1 ms), otherwise the Jordan
+    engine, whose eigenvalues now carry expanded radicands.
+  - Timings (2026-12-23): machine `a t` 2 x 2 0.2 ms, 6 x 6 1.3 ms,
+    20 x 20 29 ms (all unevaluated before); exact `a t` 3 x 3 1.3 s -> 1.7 ms,
+    4 x 4 13.6 s -> 3.4 ms (LC 151151 -> 1295), 6 x 6 > 60 s -> 52 ms;
+    `{{a, b}, {c, d}}` 196 ms -> 1.2 ms. Numeric inputs are bit-identical.
 - **Machine** `m` (real or complex): Pade scaling and squaring with the
   Al-Mohy--Higham (2009) degree selection (3/5/7/9/13) and `ell(A, m)`
   backward-error correction against overscaling. A real matrix gives a real
@@ -1455,6 +1507,13 @@ Out[2]= {{1., 2.}, {3., 4.}}
 
 ## MatrixFunction
 
+- A **symbolic** `m` takes `MatrixExp`'s symbolic engine (issue #230):
+  `MatrixFunction[Cos, {{1.5, 0.3}, {0.6, -0.5}} t]` is a sum of
+  `Cos[mu t]` with machine coefficients; for a real machine matrix with a
+  conjugate pair, `Sin`, `Cos`, `Sinh`, `Cosh` are written in real form
+  (`MatrixFunction[Sin, {{0., 1.}, {-1., 0.}} t]` is `{{0, 1. Sinh[1. t]}, ...}`).
+  An undefined `g` on a machine matrix is the spectral sum `c g[mu] + c' g'[mu] ...`
+  (defective matrices included).
 **Audit wave 6.** A rational matrix whose characteristic polynomial p is squarefree with an irreducible factor of degree 3 or more (eigenvalues that are Root objects) is answered by the resolvent form, entry by entry `RootSum[p, f[#] adj(# I - m)_ij / p'[#] &]`: `MatrixFunction[Sin, HilbertMatrix[4]]` returns in milliseconds (it ran past 120 s) and agrees with the machine value to 10^-15.
 
 A primary matrix function.
@@ -1520,6 +1579,15 @@ now takes 0.015 s (scipy `cosm` 0.006 s), with errors of order `1e-15` against
 
 ## RowReduce
 Gives the row-reduced form of the matrix `m`.
+- **Machine reals with a free symbol** (issue #230 audit): `{{0.1, 0.3 t}, {0.2, 0.6 t}}` is
+  rationalised at its least precision, solved exactly and numericalised back
+  (as `PseudoInverse` does). The structural eliminators have no tolerance for
+  such a matrix: a rounding residue `-6.9*^-18 t` passed as a nonzero pivot, so
+  `RowReduce` gave the identity of a rank-1 matrix, `NullSpace` `{}`,
+  `LinearSolve` a `10^16` "solution" of an inconsistent system and `Inverse` of
+  a singular matrix `1/(2.6*^-17 t)`. Now `{{1., 3. t}, {0., 0.}}`, `{{-3. t, 1.}}`,
+  `LinearSolve::nosol`, `Inverse::sing`; a 5 x 5 mixed `Inverse` takes 45 ms
+  (LC 1106) where it took 9.6 s (LC 3.3 million).
 - `RowReduce[m]`
 - `RowReduce[m, Method -> "<name>"]`
 - `RowReduce[m, ZeroTest -> f]`
@@ -1596,6 +1664,15 @@ Out[1]= {{1., 0., -1.}, {0., 1., 2.}, {0., 0., 0.}}
 
 ## NullSpace
 Gives a basis for the null space of a matrix.
+- **Machine reals with a free symbol** (issue #230 audit): `{{0.1, 0.3 t}, {0.2, 0.6 t}}` is
+  rationalised at its least precision, solved exactly and numericalised back
+  (as `PseudoInverse` does). The structural eliminators have no tolerance for
+  such a matrix: a rounding residue `-6.9*^-18 t` passed as a nonzero pivot, so
+  `RowReduce` gave the identity of a rank-1 matrix, `NullSpace` `{}`,
+  `LinearSolve` a `10^16` "solution" of an inconsistent system and `Inverse` of
+  a singular matrix `1/(2.6*^-17 t)`. Now `{{1., 3. t}, {0., 0.}}`, `{{-3. t, 1.}}`,
+  `LinearSolve::nosol`, `Inverse::sing`; a 5 x 5 mixed `Inverse` takes 45 ms
+  (LC 1106) where it took 9.6 s (LC 3.3 million).
 - `NullSpace[m]`
 - `NullSpace[m, Method -> "<name>"]`
 - `NullSpace[m, ZeroTest -> f]`
@@ -3218,6 +3295,15 @@ Out[5]= {3, 2, 1}
 
 ## LinearSolve
 Finds `x` that solves the matrix equation `m . x == b`.
+- **Machine reals with a free symbol** (issue #230 audit): `{{0.1, 0.3 t}, {0.2, 0.6 t}}` is
+  rationalised at its least precision, solved exactly and numericalised back
+  (as `PseudoInverse` does). The structural eliminators have no tolerance for
+  such a matrix: a rounding residue `-6.9*^-18 t` passed as a nonzero pivot, so
+  `RowReduce` gave the identity of a rank-1 matrix, `NullSpace` `{}`,
+  `LinearSolve` a `10^16` "solution" of an inconsistent system and `Inverse` of
+  a singular matrix `1/(2.6*^-17 t)`. Now `{{1., 3. t}, {0., 0.}}`, `{{-3. t, 1.}}`,
+  `LinearSolve::nosol`, `Inverse::sing`; a 5 x 5 mixed `Inverse` takes 45 ms
+  (LC 1106) where it took 9.6 s (LC 3.3 million).
 - `LinearSolve[m, b]`
 - `LinearSolve[m, b, Method -> "<name>"]`
 - `LinearSolve[m, b, Modulus -> p]`: a solution over Z/p (p < 2⁶³; see `Inverse`), entries in
@@ -3662,6 +3748,9 @@ Out[2]= {{1, 0, 0}, {1, 1, 0}, {1, 0, 1}}
 ## CharacteristicPolynomial
 Gives the characteristic polynomial of a square matrix.
 - `CharacteristicPolynomial[m, x]`: the polynomial `Det[m - x I]` in `x`.
+- A matrix with a free symbol is `Expand[Det[m - x I]]` (issue #230 audit):
+  Faddeev-Leverrier's n symbolic matrix products swelled, and an 8 x 8 integer
+  matrix with a symbol per row took over 20 s; now 2 ms.
 - A machine-real matrix multiplies out `prod (lambda_i - x)` over its LAPACK
   eigenvalues; Faddeev-Leverrier lost every digit of the small coefficients (the
   6x6 Hilbert matrix's constant term had the wrong sign).

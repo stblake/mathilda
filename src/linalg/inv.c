@@ -638,6 +638,11 @@ Expr* builtin_inverse(Expr* res) {
 
     size_t argc = res->data.function.arg_count;
     if (argc < 1 || argc > 2) return NULL;
+    {
+        bool handled = false;
+        Expr* mixed = matsol_mixed_symbolic_exact(res, 1, &handled);
+        if (handled) return mixed;
+    }
 
     Expr* arg = res->data.function.args[0];
 

@@ -947,6 +947,7 @@ set(COMMON_SRC
     ../src/linalg/matfunc_machine.c
     ../src/linalg/matfunc_mpfr.c
     ../src/linalg/matfunc_exact.c
+    ../src/linalg/matfunc_symbolic.c
     ../src/readwrite.c
     ../src/loadmodule.c
     ../src/files.c

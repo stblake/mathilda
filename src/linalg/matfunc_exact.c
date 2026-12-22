@@ -141,6 +141,52 @@ static Expr* simplify_coef(Expr* c) {
 
 typedef struct { int start, size, group; } Block;
 
+static size_t leaf_count(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return 1;
+    size_t c = leaf_count(e->data.function.head);
+    for (size_t i = 0; i < e->data.function.arg_count; i++) c += leaf_count(e->data.function.args[i]);
+    return c;
+}
+
+/* Power[b, p] with p a non-integer rational: a radical. */
+static bool is_radical(const Expr* e) {
+    return mf_head_is(e, SYM_Power) && e->data.function.arg_count == 2
+        && mf_head_is(e->data.function.args[1], SYM_Rational);
+}
+
+static bool has_radical(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (is_radical(e)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (has_radical(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* A copy of e with the base of every radical expanded (innermost first). */
+static Expr* expand_radicands(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    size_t na = e->data.function.arg_count;
+    Expr** a = (Expr**)malloc(sizeof(Expr*) * (na ? na : 1));
+    for (size_t i = 0; i < na; i++) a[i] = expand_radicands(e->data.function.args[i]);
+    if (is_radical(e)) a[0] = eval_and_free(mk1(SYM_Expand, a[0]));
+    Expr* r = eval_and_free(expr_new_function(expr_copy(e->data.function.head), a, na));
+    free(a);
+    return r;
+}
+
+/* A copy of e with every occurrence of the symbol v replaced by #1. */
+static Expr* subst_slot(const Expr* e, const Expr* v) {
+    if (e->type == EXPR_SYMBOL && e->data.symbol.name == v->data.symbol.name)
+        return mk1(SYM_Slot, expr_new_integer(1));
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    size_t na = e->data.function.arg_count;
+    Expr** a = (Expr**)malloc(sizeof(Expr*) * (na ? na : 1));
+    for (size_t i = 0; i < na; i++) a[i] = subst_slot(e->data.function.args[i], v);
+    Expr* r = expr_new_function(subst_slot(e->data.function.head, v), a, na);
+    free(a);
+    return r;
+}
+
 /* True when every entry of the n x n matrix is an explicit rational number. */
 static bool mf_rational_matrix(const Expr* m, int n) {
     for (int i = 0; i < n; i++)
@@ -192,18 +238,23 @@ static Expr* mf_resolvent_apply(const Expr* m, int n, const Expr* f) {
         Expr* adj = eval_and_free(mk1(SYM_Cancel, mk2(SYM_Times, expr_copy(p),
                                                        mk1(SYM_Inverse, expr_copy(A)))));
         if (is_square(adj, n)) {
-            Expr* pf = mk2(SYM_Function, mk1(SYM_List, expr_copy(t)), expr_copy(p));
+            /* The summands in slot form, as the reference prints them
+             * (RootSum[3 - 12 #1 - 16 #1^2 + #1^3 &, ... E^(t #1) ... &]), with
+             * f applied first: RootSum holds its arguments, so a Function value
+             * of f (Function[x, E^(x t)] from MatrixExp[m t]) would otherwise
+             * stay an unevaluated application in the body. */
+            Expr* pf = mk1(SYM_Function, subst_slot(p, t));
+            Expr* fx = eval_and_free(expr_new_function(expr_copy((Expr*)f), (Expr*[]){ expr_copy(t) }, 1));
+            Expr* dpinv = eval_and_free(mk2(SYM_Power, expr_copy(dp), expr_new_integer(-1)));
             Expr** rows = (Expr**)malloc(sizeof(Expr*) * (size_t)n);
             for (int i = 0; i < n; i++) {
                 Expr** cells = (Expr**)malloc(sizeof(Expr*) * (size_t)n);
                 for (int j = 0; j < n; j++) {
                     const Expr* q = at(adj, i, j);
                     if (is_zero_int(q)) { cells[j] = expr_new_integer(0); continue; }
-                    Expr* body = mk3(SYM_Times, expr_new_function(expr_copy((Expr*)f),
-                                         (Expr*[]){ expr_copy(t) }, 1),
-                                     expr_copy((Expr*)q),
-                                     mk2(SYM_Power, expr_copy(dp), expr_new_integer(-1)));
-                    Expr* bf = mk2(SYM_Function, mk1(SYM_List, expr_copy(t)), body);
+                    Expr* body = eval_and_free(mk3(SYM_Times, expr_copy(fx), expr_copy((Expr*)q), expr_copy(dpinv)));
+                    Expr* bf = mk1(SYM_Function, subst_slot(body, t));
+                    expr_free(body);
                     cells[j] = eval_and_free(mk2(SYM_RootSum, expr_copy(pf), bf));
                 }
                 rows[i] = expr_new_function(expr_new_symbol(SYM_List), cells, (size_t)n);
@@ -211,7 +262,7 @@ static Expr* mf_resolvent_apply(const Expr* m, int n, const Expr* f) {
             }
             result = expr_new_function(expr_new_symbol(SYM_List), rows, (size_t)n);
             free(rows);
-            expr_free(pf);
+            expr_free(pf); expr_free(fx); expr_free(dpinv);
         }
         expr_free(adj);
     }
@@ -253,6 +304,22 @@ Expr* mf_exact_apply(const Expr* m, int n, const Expr* f, MfxKind kind, const ch
         i += size;
     }
 
+    /* The eigenvalues as f sees them, with every radicand expanded and the
+     * whole expanded: the Jordan form of {{a, b}, {c, d}} carries the
+     * discriminant as Sqrt[(-a - d)^2 - 4 (-(b c) + a d)], so MatrixExp printed
+     * E^((a + d - Sqrt[(-a - d)^2 - 4 (-(b c) + a d)])/2); now E^(a/2 + d/2 -
+     * Sqrt[a^2 + 4 b c - 2 a d + d^2]/2), the same radical for both
+     * eigenvalues (Simplify chose a different form for each).  Kept only when
+     * it is no larger, so a nested radical cannot swell. */
+    Expr** lamv = (Expr**)malloc(sizeof(Expr*) * (size_t)(ng > 0 ? ng : 1));
+    for (int g = 0; g < ng; g++) {
+        lamv[g] = NULL;
+        if (lam[g]->type != EXPR_FUNCTION || !has_radical(lam[g])) continue;
+        Expr* sv = eval_and_free(mk1(SYM_Expand, expand_radicands(lam[g])));
+        if (sv && leaf_count(sv) <= leaf_count(lam[g]) + 4) lamv[g] = sv;
+        else expr_free(sv);
+    }
+
     bool real_input = !has_complex(m);
     bool any_complex_eig = false;
     for (int g = 0; g < ng; g++) if (has_complex(lam[g])) any_complex_eig = true;
@@ -272,7 +339,7 @@ Expr* mf_exact_apply(const Expr* m, int n, const Expr* f, MfxKind kind, const ch
              * engine's own message, so the scalar evaluator's Power::infy /
              * Infinity::indet are muted while the value is formed. */
             mth_msg_suppress_push();
-            Expr* val = fderiv(f, lam[g], k);
+            Expr* val = fderiv(f, lamv[g] ? lamv[g] : lam[g], k);
             mth_msg_suppress_pop();
             if (has_singular(val)) {
                 bool zero = lam[g]->type == EXPR_INTEGER && lam[g]->data.integer == 0;
@@ -345,6 +412,8 @@ Expr* mf_exact_apply(const Expr* m, int n, const Expr* f, MfxKind kind, const ch
         free(terms[q]);
     }
     free(terms); free(nterm);
+    for (int g = 0; g < ng; g++) expr_free(lamv[g]);
+    free(lamv);
     free(blocks); free(lam); free(gmax);
     expr_free(Sinv);
     expr_free(jd);
