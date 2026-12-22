@@ -637,10 +637,13 @@ static Expr** build_param_region(Expr* body, Expr* var1, Expr* var2,
     }
     param_ctx_free(&ctx);
 
-    /* Worst-case allocation: one Polygon per cell + color + opacity + mesh. */
+    /* Worst-case allocation: a Polygon per cell, preceded by its colour when a
+     * ColorFunction is given (two per cell: the old one-per-cell bound wrote
+     * past the end of the array, a heap overflow that crashed), plus the
+     * colour directive and the mesh. */
     size_t ncells = (size_t)(n1-1) * (size_t)(n2-1);
     size_t nmesh  = sopts->mesh ? (size_t)(n1-1) * (size_t)n2 + (size_t)n1 * (size_t)(n2-1) : 0;
-    Expr** prims = malloc(sizeof(Expr*) * (ncells + nmesh + 4));
+    Expr** prims = malloc(sizeof(Expr*) * (2 * ncells + nmesh + 4));
     size_t pc = 0;
 
     /* Color directive up front (solid by default; pass PlotStyle -> {color, Opacity[a]}

@@ -267,6 +267,14 @@ void test_issue208_number_plotrange_resolved(void) {
     assert_eval_eq("Options[Plot[Sin[x], {x, 0, 10}], PlotRange]", "{}", 0);
 }
 
+/* ---- audit: ParametricPlot region + ColorFunction wrote past its array ---- */
+void test_audit_param_region_colorfunction(void) {
+    /* one colour and one polygon per cell: 2 * 19 * 19 primitives */
+    assert_eval_eq("g = ParametricPlot[{r Cos[t], r Sin[t]}, {t, 0, 3}, {r, 0, 1}, PlotPoints -> 20, "
+                   "ColorFunction -> \"Rainbow\"]; {Count[g, _Polygon, Infinity], Count[g, _Hue, Infinity]}",
+                   "{361, 361}", 0);
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -282,6 +290,7 @@ int main(void) {
     TEST(test_issue206_short_plotpoints_list);
     TEST(test_issue207_show_of_layouts);
     TEST(test_issue208_number_plotrange_resolved);
+    TEST(test_audit_param_region_colorfunction);
 
     printf("All graphics option tests passed.\n");
     return 0;
