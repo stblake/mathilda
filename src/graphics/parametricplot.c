@@ -373,9 +373,8 @@ static bool split_options_param(Expr* res, size_t opts_start, long default_plot_
             if (!parse_plot_points_pair(rhs, &v1, &v2)) PFAIL();
             sopts->plot_points = v1; sopts->plot_points2 = v2;
         } else if (name == SYM_MaxRecursion) {
-            long v;
-            if (!parse_long_value(rhs, &v) || v < 0) PFAIL();
-            sopts->max_recursion = (int)v;
+            /* n >= 0 or Automatic (the routine's default), as in Plot3D */
+            if (!gfx_max_recursion(rhs, sopts->max_recursion, &sopts->max_recursion)) PFAIL();
         } else if (name == SYM_MaxPlotPoints) {
             Expr* v = evaluate(rhs);
             bool is_inf = (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Infinity);

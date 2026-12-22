@@ -229,9 +229,8 @@ static bool split_options(Expr* res, PlotSampleOpts* sopts,
             if (!ok) FAIL_CLEANUP();
             sopts->plot_points = out;
         } else if (name == SYM_MaxRecursion) {
-            long v;
-            if (!parse_long_value(rhs, &v) || v < 0) FAIL_CLEANUP();
-            sopts->max_recursion = (int)v;
+            /* n >= 0 or Automatic (the routine's default), as in Plot3D */
+            if (!gfx_max_recursion(rhs, sopts->max_recursion, &sopts->max_recursion)) FAIL_CLEANUP();
         } else if (name == SYM_MaxPlotPoints) {
             Expr* v = evaluate(rhs);
             bool is_inf = (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Infinity);
