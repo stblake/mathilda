@@ -1816,6 +1816,23 @@ RealisePoints[T_, p_, pts_, taus_, Y_, verbose_: False] := Catch[Module[{g, out,
       If[verbose, Do[Print["      norm factor ", o[[2, 1]], " + (", o[[2, 2]], ")*y (N = ", c, "*(", p, ")^", k, "): coefficient ", o[[1]]], {o, out}]];
       Throw[out, "realise"]],
     {kk, 1, 2}, {dd, 0, 2}, {sol, NormSearchShape[T["q"], p, g, kk, dd]}];   (* NormSearchAll, shape by shape *)
+  (* Genus >= 2 (deg q >= 5): no Miller functions on the Jacobian, so the
+     realisation of a residue class over a linear p rests on the norm search
+     alone.  A place P over p with [P - oo] of order M is realised by an
+     element of norm c p^M, so the search goes on in k with b = 1 up to
+     2 deg q: e.g. y - 1 of norm -x^5 on y^2 = x^5 + 1 (order 5). *)
+  If[Exponent[T["q"], g] >= 5 && Exponent[p, g] == 1,
+    Do[{a, b, c, k} = sol; out = {}; ok = True;
+      Do[uu = {a, sg b};
+        hits = Pick[Thread[{pts, taus}], IsZero[ReduceAt[uu[[1]] + uu[[2]] Y, #, Y]] & /@ pts, True];
+        gammas = Simplify[#[[2]]/VanishOrder[T, uu, #[[1]], Y]] & /@ hits;
+        If[gammas === {} || ! AllTrue[gammas, IsZero[# - gammas[[1]]] &], ok = False; Break[]];
+        If[gammas[[1]] =!= 0, AppendTo[out, {gammas[[1]], uu}]],
+        {sg, {1, -1}}];
+      If[ok,
+        If[verbose, Do[Print["      norm factor ", o[[2, 1]], " + (", o[[2, 2]], ")*y (N = ", c, "*(", p, ")^", k, "): coefficient ", o[[1]]], {o, out}]];
+        Throw[out, "realise"]],
+      {kk, 3, 2 Exponent[T["q"], g]}, {sol, NormSearchShape[T["q"], p, g, kk, 0]}]];
   None], "realise"];
 
 (* VinftyResidue[T, f, Y]

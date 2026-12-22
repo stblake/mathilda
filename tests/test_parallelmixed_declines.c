@@ -135,6 +135,20 @@ static void test_logderivatives_never_certified(void) {
           " ParallelMixed`ParallelMixedData[Together[D[Log[#], x]], x, \"Prepasses\" -> False][\"Verdict\"] =!= \"NotElementary\" &]");
 }
 
+/* Genus 2 has no Miller functions in the method, so a residue class over a
+ * linear prime is realised by the norm search alone, which must reach the
+ * order of [P - oo]: y - 1 of norm -x^5 on y^2 = x^5 + 1 (order 5) and
+ * y - 2 of norm -x^5 on y^2 = x^5 + 4.  Until the search went past k = 2
+ * both were "Failed". */
+static void test_genus2_norm_search_realises(void) {
+    TRUE_("With[{f = 1/(x Sqrt[x^5 + 1]) + D[x Sqrt[x^5 + 1], x]},"
+          " With[{d = ParallelMixed`ParallelMixedData[f, x]},"
+          " d[\"Verdict\"] === \"Elementary\" && PossibleZeroQ[D[d[\"Result\"], x] - f]]]");
+    TRUE_("With[{f = 1/(x Sqrt[x^5 + 4])},"
+          " With[{d = ParallelMixed`ParallelMixedData[f, x, \"Prepasses\" -> False]},"
+          " d[\"Verdict\"] === \"Elementary\" && PossibleZeroQ[D[d[\"Result\"], x] - f]]]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -144,6 +158,7 @@ int main(void) {
     TEST(test_elementary_known);
     TEST(test_index2_and_off);
     TEST(test_logderivatives_never_certified);
+    TEST(test_genus2_norm_search_realises);
     printf("parallelmixed_declines: %d assertions passed\n", n_assert);
     return 0;
 }
