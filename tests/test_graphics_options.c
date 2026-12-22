@@ -189,6 +189,24 @@ void test_issue200_filling_style_per_curve(void) {
                    "True", 0);
 }
 
+/* ---- #203: PlotRange[g] and AbsoluteOptions[g, PlotRange] ---- */
+void test_issue203_plotrange_of_graphics(void) {
+    assert_eval_eq("PlotRange[Graphics[Line[{{0, 0}, {1, 2}}]]]", "{{0.0, 1.0}, {0.0, 2.0}}", 0);
+    assert_eval_eq("PlotRange[Graphics[Line[{{0, 0}, {1, 2}}], PlotRange -> {{0, 5}, All}]]",
+                   "{{0.0, 5.0}, {0.0, 2.0}}", 0);
+    assert_eval_eq("PlotRange[Graphics[Line[{{0, 0}, {1, 2}}], PlotRange -> {0, 1}]]",
+                   "{{0.0, 1.0}, {0.0, 1.0}}", 0);
+    assert_eval_eq("PlotRange[Graphics3D[Point[{{0, 0, 0}, {1, 2, 3}}], PlotRange -> {0, 1}]]",
+                   "{{0.0, 1.0}, {0.0, 2.0}, {0.0, 1.0}}", 0);
+    assert_eval_eq("PlotRange[Plot[Sin[x], {x, 0, 3}, PlotRange -> 0.5]]", "{{0.0, 3.0}, {-0.5, 0.5}}", 0);
+    assert_eval_eq("r = PlotRange[Plot[Sin[x], {x, 0, 3}]]; {r[[1]], Abs[r[[2, 2]] - 1] < 10^-3}",
+                   "{{0.0, 3.0}, True}", 0);
+    assert_eval_eq("Head[AbsoluteOptions[Plot[Sin[x], {x, 0, 3}], PlotRange]]", "List", 0);
+    assert_eval_eq("AbsoluteOptions[Graphics[Line[{{0, 0}, {1, 2}}], Axes -> True]]",
+                   "{Axes -> True, PlotRange -> {{0.0, 1.0}, {0.0, 2.0}}}", 0);
+    assert_eval_eq("PlotRange[x]", "PlotRange[x]", 0);
+}
+
 /* ---- #206: a PlotPoints list shorter than the variables ---- */
 void test_issue206_short_plotpoints_list(void) {
     assert_eval_eq("Head /@ {ParametricPlot3D[{q1, q2, q1 + q2}, {q1, 0, 1}, {q2, 0, 1}, PlotPoints -> {2}], "
@@ -203,6 +221,26 @@ void test_issue206_short_plotpoints_list(void) {
                    "_Polygon, Infinity]", "48", 0);
     /* a count below 2 is still refused */
     assert_eval_eq("Head[Plot[x, {x, 0, 1}, PlotPoints -> {1}]]", "Plot", 0);
+}
+
+/* ---- #207: Show of GraphicsRow / GraphicsGrid / GraphicsArray ---- */
+void test_issue207_show_of_layouts(void) {
+    assert_eval_eq("g1 = Graphics[Circle[]]; g2 = Graphics[Disk[]]; "
+                   "Head /@ {Show[GraphicsRow[{g1, g2}]], Show[GraphicsGrid[{{g1, g2}}]], "
+                   "Quiet[Show[GraphicsArray[{g1, g2}]]], Show[GraphicsRow[{g1, g2}], Frame -> True], "
+                   "GraphicsColumn[{g1, g2}]}",
+                   "{Graphics, Graphics, Graphics, Graphics, Graphics}", 0);
+    assert_eval_eq("Options[Show[GraphicsRow[{g1, g2}], Frame -> True], Frame]", "{Frame -> True}", 0);
+    /* two unit cells side by side, 0.1 apart */
+    assert_eval_eq("PlotRange[GraphicsRow[{g1, g2}]]", "{{0.0, 2.1}, {0.0, 1.0}}", 0);
+    assert_eval_eq("PlotRange[GraphicsGrid[{{g1}, {g2}}]]", "{{0.0, 1.0}, {0.0, 2.1}}", 0);
+    /* each cell's primitives are mapped into the cell: the disk is centred at x = 1.6 */
+    assert_eval_eq("Cases[GraphicsRow[{g1, g2}], Disk[c_, r_] :> {c, r}, Infinity]",
+                   "{{{1.6, 0.5}, {0.5, 0.5}}}", 0);
+    /* a cell's style stays in its own scope */
+    assert_eval_eq("FreeQ[GraphicsRow[{Plot[x, {x, 0, 1}, PlotStyle -> Red], g2}][[1, 2]], RGBColor[1, 0, 0]]",
+                   "True", 0);
+    assert_eval_eq("Check[GraphicsArray[{g1, g2}], fail] === fail", "True", 0);
 }
 
 /* ---- #208: a single-number PlotRange is stored resolved ---- */
@@ -240,7 +278,9 @@ int main(void) {
     TEST(test_issue198_parametricplot3d_mesh_forms);
     TEST(test_issue199_plot3d_mesh_count);
     TEST(test_issue200_filling_style_per_curve);
+    TEST(test_issue203_plotrange_of_graphics);
     TEST(test_issue206_short_plotpoints_list);
+    TEST(test_issue207_show_of_layouts);
     TEST(test_issue208_number_plotrange_resolved);
 
     printf("All graphics option tests passed.\n");

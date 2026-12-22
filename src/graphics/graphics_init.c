@@ -8,6 +8,7 @@
  * actually renders it. Only Show and Plot need real C logic. */
 
 #include "graphics.h"
+#include "graphics_layout.h"
 #include "symtab.h"
 #include "attr.h"
 #include "sym_names.h"
@@ -516,6 +517,49 @@ void graphics_init(void) {
         "overlaid, each in its own style scope; options come from g1 unless "
         "given in opts; the plot range is the union of the inputs' ranges.\n"
         "Show[{g1, g2, ...}, opts...]\n\tThe same, for a list of graphics.");
+
+    /* PlotRange[g], AbsoluteOptions and the layout heads read finished
+     * graphics through the shared option layer (graphics_layout.c). */
+    symtab_add_builtin("PlotRange", builtin_plotrange_of);
+    symtab_get_def("PlotRange")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("PlotRange",
+        "PlotRange\n\tA graphics option giving the range of coordinates drawn: Automatic, All, "
+        "Full, s ({-s, s}; on a plot's dependent axis only), {min, max} (the last axis), or "
+        "{{xmin, xmax}, {ymin, ymax}[, {zmin, zmax}]} with any axis Automatic/All/Full.\n"
+        "PlotRange[g]\n\tThe range the Graphics or Graphics3D g is drawn over, every axis "
+        "resolved to explicit numbers.");
+
+    symtab_add_builtin("AbsoluteOptions", builtin_absoluteoptions);
+    symtab_get_def("AbsoluteOptions")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("AbsoluteOptions",
+        "AbsoluteOptions[expr]\n\tThe options of expr with their actual values: for a Graphics "
+        "or Graphics3D, PlotRange is the range actually drawn (Automatic resolved).\n"
+        "AbsoluteOptions[expr, name] / AbsoluteOptions[expr, {names...}]\n\tOnly the options "
+        "named.");
+
+    symtab_add_builtin("GraphicsRow", builtin_graphicsrow);
+    symtab_get_def("GraphicsRow")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("GraphicsRow",
+        "GraphicsRow[{g1, g2, ...}, opts...]\n\tA Graphics with the graphics gi side by side, "
+        "each scaled into its own cell (shaped by its AspectRatio); Null or None leaves a cell "
+        "empty. The options are those of the combined Graphics, so Show can redisplay and "
+        "restyle it.");
+    symtab_add_builtin("GraphicsColumn", builtin_graphicscolumn);
+    symtab_get_def("GraphicsColumn")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("GraphicsColumn",
+        "GraphicsColumn[{g1, g2, ...}, opts...]\n\tA Graphics with the graphics gi stacked "
+        "top to bottom, each in its own cell; see GraphicsRow.");
+    symtab_add_builtin("GraphicsGrid", builtin_graphicsgrid);
+    symtab_get_def("GraphicsGrid")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("GraphicsGrid",
+        "GraphicsGrid[{{g11, g12, ...}, ...}, opts...]\n\tA Graphics with the graphics gij "
+        "laid out in a grid, each in its own cell (a row is as tall as its tallest cell); "
+        "Null or None leaves a cell empty. Show accepts the result like any Graphics.");
+    symtab_add_builtin("GraphicsArray", builtin_graphicsarray);
+    symtab_get_def("GraphicsArray")->attributes |= ATTR_PROTECTED;
+    symtab_set_docstring("GraphicsArray",
+        "GraphicsArray[{g1, g2, ...}] / GraphicsArray[{{g11, ...}, ...}]\n\tObsolete: "
+        "GraphicsRow for a list and GraphicsGrid for a matrix (with GraphicsArray::obs).");
 
     /* ListPlot's data must evaluate (ListPlot[Range[10]] / Table[...]), so —
      * unlike Plot — it is a plain protected builtin, not HoldAll. The option

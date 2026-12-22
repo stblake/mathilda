@@ -1417,6 +1417,7 @@ set(COMMON_SRC
     ../src/graphics/sampling.c
     ../src/graphics/plot_common.c
     ../src/graphics/graphics_options.c
+    ../src/graphics/graphics_layout.c
     ../src/graphics/plot.c
     ../src/graphics/plot3d.c
     ../src/graphics/parametricplot.c
