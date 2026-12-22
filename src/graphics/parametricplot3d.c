@@ -699,6 +699,7 @@ static Expr* p3d_style(const Expr* style, bool have_style, size_t i, bool multi)
 /* ---- Assemble Graphics3D[prim_list, opts..., legend_meta?] ---- */
 static Expr* make_graphics3d(Expr* prim_list, Expr** pass, size_t npass,
                                Expr* legend_meta) {
+    gfx_store_plot_range("ParametricPlot3D", pass, &npass, prim_list, 3, 0, NULL, NULL);
     size_t g_argc = 1 + npass + (legend_meta ? 1 : 0);
     Expr** g_args = malloc(sizeof(Expr*) * g_argc);
     g_args[0] = prim_list;

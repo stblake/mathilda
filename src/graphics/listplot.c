@@ -18,6 +18,7 @@
 #include "listplot.h"
 #include "plot.h"
 #include "plot_common.h"
+#include "graphics_options.h"
 #include "eval.h"
 #include "symtab.h"
 #include "sym_names.h"
@@ -582,6 +583,10 @@ Expr* builtin_listplot(Expr* res) {
     Expr* prim_list = expr_new_function(expr_new_symbol(SYM_List), prims, pc);
     free(prims);
 
+    /* A numeric PlotRange is stored resolved, the data's x being the domain
+     * (issue #208); not under ScalingFunctions (scaled coordinates). */
+    if (o.sf_x == SF_NONE && o.sf_y == SF_NONE)
+        gfx_store_plot_range("ListPlot", passthrough, &passthrough_count, prim_list, 2, 1, NULL, NULL);
     emit_scaling_meta(o.sf_x, o.sf_y, &passthrough, &passthrough_count);
 
     Expr* legend_meta = build_listplot_legend_meta(legends, live, single_color, o.plot_style);

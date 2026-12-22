@@ -61,6 +61,9 @@ static bool plotrange_zband(Expr* rhs, double* lo, double* hi) {
         if (n >= 2 && list2_nums3(v->data.function.args[n - 1], &a, &b)) ok = true;
         else if (n == 2 && numericize_bound(v->data.function.args[0], &a)
                  && numericize_bound(v->data.function.args[1], &b)) ok = true;
+    } else if (v->type != EXPR_SYMBOL && numericize_bound(v, &b) && b > 0) {
+        a = -b;                                     /* s: {-s, s} in z */
+        ok = true;
     }
     expr_free(v);
     if (ok && a > b) { double t = a; a = b; b = t; }
@@ -868,6 +871,13 @@ Expr* builtin_plot3d(Expr* res) {
     if (nfun == 1 && single_color)
         prim_list = gfx_style_scope(surface_color(single_color, 0, 1), prim_list);
     expr_free(single_color);
+
+    /* A numeric PlotRange is stored resolved over the x and y domain
+     * (issues #197, #208). */
+    {
+        double dlo[2] = { xmin, ymin }, dhi[2] = { xmax, ymax };
+        gfx_store_plot_range("Plot3D", passthrough, &passthrough_count, prim_list, 3, 2, dlo, dhi);
+    }
 
     size_t gargc = 1 + passthrough_count;
     Expr** gargs = malloc(sizeof(Expr*) * gargc);

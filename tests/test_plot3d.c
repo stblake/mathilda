@@ -328,11 +328,12 @@ void test_plot3d_region_function_2arg_form(void) {
 }
 
 void test_plot3d_plot_range_stored_in_options(void) {
-    /* PlotRange -> {zmin, zmax} is accepted and stored in the options list. */
+    /* PlotRange -> {zmin, zmax} is accepted and stored resolved over the x
+     * and y domain (issues #197, #208). */
     assert_eval_eq(
         "First[Cases[Plot3D[x + y, {x, -1, 1}, {y, -1, 1},"
         " PlotRange -> {-1, 1}], (PlotRange -> v_) -> v]]",
-        "{-1, 1}", 0);
+        "{{-1.0, 1.0}, {-1.0, 1.0}, {-1.0, 1.0}}", 0);
 }
 
 void test_plot3d_plot_label_stored_in_options(void) {

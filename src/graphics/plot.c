@@ -11,6 +11,7 @@
 
 #include "plot.h"
 #include "plot_common.h"
+#include "graphics_options.h"
 #include "show.h"
 #include "sampling.h"
 #include "iter.h"
@@ -56,6 +57,9 @@ static bool plotrange_yband(Expr* rhs, double* lo, double* hi) {
         if (list2_nums(a1, &a, &b)) ok = true;                 /* {xspec, {ymin,ymax}} */
         else ok = numericize_bound(v->data.function.args[0], &a)
                && numericize_bound(a1, &b);                    /* {ymin, ymax} */
+    } else if (v->type != EXPR_SYMBOL && numericize_bound(v, &b) && b > 0) {
+        a = -b;                                                /* s: {-s, s} in y */
+        ok = true;
     }
     expr_free(v);
     if (ok && a > b) { double t = a; a = b; b = t; }
@@ -1037,6 +1041,14 @@ Expr* builtin_plot(Expr* res) {
      * smooth rather than revealing the original coarse grid. */
     Expr* meta = build_resample_meta(bodies, nfun, ispec.var, &sopts);
     iter_spec_free(&ispec);
+
+    /* A numeric PlotRange is stored resolved: PlotRange -> s is {-s, s} in y
+     * over the whole x domain here, but {-s, s} on every axis of a Graphics,
+     * so the bare value would change meaning in Show (issue #208).  Under
+     * ScalingFunctions the primitives are in scaled coordinates and the value
+     * is left as given. */
+    if (sopts.sf_x == SF_NONE && sopts.sf_y == SF_NONE)
+        gfx_store_plot_range("Plot", passthrough, &passthrough_count, prim_list, 2, 1, &xmin, &xmax);
 
     /* Emit $ScalingMeta when at least one axis uses a non-identity scale so
      * the renderer can draw logarithmic tick labels. */

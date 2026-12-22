@@ -134,6 +134,30 @@ void test_issue197_show_keeps_3d_plotrange(void) {
                    "{PlotRange -> {{0.0, 1.0}, {0.0, 1.0}, {0.0, 1.0}}}", 0);
 }
 
+/* ---- #208: a single-number PlotRange is stored resolved ---- */
+void test_issue208_number_plotrange_resolved(void) {
+    assert_eval_eq("p = Plot[Sin[x], {x, 0, 10}, PlotRange -> 0.5]; "
+                   "{Options[p, PlotRange], Options[Show[p], PlotRange], Options[Show[p, Graphics[Point[{1, 0}]]], PlotRange]}",
+                   "{{PlotRange -> {{0.0, 10.0}, {-0.5, 0.5}}}, {PlotRange -> {{0.0, 10.0}, {-0.5, 0.5}}}, "
+                   "{PlotRange -> {{0.0, 10.0}, {-0.5, 0.5}}}}", 0);
+    assert_eval_eq("l = ListPlot[{1, 2, 3, 4, 5, 6}, PlotRange -> 3]; "
+                   "{Options[l, PlotRange], Options[Show[l, Graphics[Point[{0, 0}]]], PlotRange]}",
+                   "{{PlotRange -> {{1.0, 6.0}, {-3.0, 3.0}}}, {PlotRange -> {{0.0, 6.0}, {-3.0, 3.0}}}}", 0);
+    assert_eval_eq("s = Plot3D[x y, {x, -2, 2}, {y, -2, 2}, PlotRange -> 1]; "
+                   "{Options[s, PlotRange], Options[Show[s, Graphics3D[Point[{0, 0, 0}]]], PlotRange]}",
+                   "{{PlotRange -> {{-2.0, 2.0}, {-2.0, 2.0}, {-1.0, 1.0}}}, "
+                   "{PlotRange -> {{-2.0, 2.0}, {-2.0, 2.0}, {-1.0, 1.0}}}}", 0);
+    assert_eval_eq("Options[ParametricPlot[{2 Cos[t], Sin[t]}, {t, 0, 2 Pi}, PlotRange -> 1.5], PlotRange]",
+                   "{PlotRange -> {{-1.5, 1.5}, {-1.5, 1.5}}}", 0);
+    assert_eval_eq("Options[ParametricPlot3D[{Cos[t], Sin[t], u}, {t, 0, 2 Pi}, {u, 0, 3}, PlotRange -> 2], PlotRange]",
+                   "{PlotRange -> {{-2.0, 2.0}, {-2.0, 2.0}, {-2.0, 2.0}}}", 0);
+    /* the {min, max} band and a per-axis spec are written out too; symbolic values stay */
+    assert_eval_eq("Options[Plot[Sin[x], {x, 0, 10}, PlotRange -> {-0.5, 0.5}], PlotRange]",
+                   "{PlotRange -> {{0.0, 10.0}, {-0.5, 0.5}}}", 0);
+    assert_eval_eq("Options[Plot[Sin[x], {x, 0, 10}, PlotRange -> All], PlotRange]", "{PlotRange -> All}", 0);
+    assert_eval_eq("Options[Plot[Sin[x], {x, 0, 10}], PlotRange]", "{}", 0);
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -142,6 +166,7 @@ int main(void) {
     TEST(test_issue209_exact_coordinates_in_mesh3d);
     TEST(test_issue196_plotstyle_on_3d_primitives);
     TEST(test_issue197_show_keeps_3d_plotrange);
+    TEST(test_issue208_number_plotrange_resolved);
 
     printf("All graphics option tests passed.\n");
     return 0;

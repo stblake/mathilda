@@ -22,6 +22,7 @@
 
 #include "parametricplot.h"
 #include "plot_common.h"
+#include "graphics_options.h"
 #include "compile/autocompile.h"   /* machine fast path for each coordinate */
 #include "iter.h"
 #include "eval.h"
@@ -763,6 +764,9 @@ static Expr* prescan_plotlegends(Expr* res, size_t opts_start) {
  * options, and an optional legend metadata node. */
 static Expr* make_graphics(Expr* prim_list, Expr** pass, size_t npass,
                              Expr* legend_meta) {
+    /* A numeric PlotRange is stored resolved; there is no domain axis, so
+     * PlotRange -> s is {-s, s} on both axes, as on a Graphics (#208). */
+    gfx_store_plot_range("ParametricPlot", pass, &npass, prim_list, 2, 0, NULL, NULL);
     size_t g_argc = 1 + npass + (legend_meta ? 1 : 0);
     Expr** g_args = malloc(sizeof(Expr*) * g_argc);
     g_args[0] = prim_list;
