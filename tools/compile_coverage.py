@@ -399,6 +399,8 @@ EXEMPT = {
     # Fitting / structural results that are not a machine array.
     "Fit": "returns a symbolic Plus in the fit variable, not a machine array "
            "(cf. CharacteristicPolynomial)",
+    "FindFit": "returns a list of parameter rules (or a property), not a machine "
+               "array; its own residual and Jacobian ARE compiled internally",
     "DesignMatrix": "basis is a symbolic function list and a variable, not "
                     "compilable argument types",
     "HermiteDecomposition": "returns a pair of (exact-integer) matrices "

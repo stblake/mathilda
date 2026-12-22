@@ -890,6 +890,8 @@ bool nd_norm2_encode(const Expr* p, CompileType ta, double* imm_r);
  * Defined in compile.c; called by both emit_node and infer_type so the two
  * passes agree on which Norm calls become scalar bodies. */
 Expr* norm_try_expand(const Expr* e);
+/* Power[E, x] as an owned Exp[x], or NULL (compile.c). */
+Expr* compile_e_power_as_exp(const Expr* e);
 
 /* Multinomial[n1, ..., nk] -> the unevaluated product of Binomials over the
  * partial sums (1 for k <= 1).  Defined in compile.c; used by emit_node and

@@ -1100,6 +1100,14 @@ Expr* builtin_findminimum(Expr* res) {
     return fm_stamp_result(findmin_driver(res, "FindMinimum"));
 }
 
+/* The FindMinimum driver run under another builtin's name, so every message it
+ * emits (cvmit, nrnum, ...) carries that head: FindFit hands its general
+ * objectives (other norms, constraints, explicit methods) to FindMinimum this
+ * way.  `res` is a FindMinimum[...]-shaped call, borrowed. */
+Expr* findmin_driver_named(Expr* res, const char* fn_name) {
+    return fm_stamp_result(findmin_driver(res, fn_name));
+}
+
 /* FindMaximum minimises -f, so a user-supplied Gradient -> g (the gradient of
  * f) must become Gradient -> -g for the synthetic FindMinimum (FindMaximum#1:
  * passing g verbatim pointed every step uphill on -f).  A List gradient is

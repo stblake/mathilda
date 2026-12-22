@@ -1,3 +1,21 @@
+# FindFit (issue #237) -- plan (2026-12-23)
+
+Plan file: ~/.claude/plans/pasted-content-id-8f88-*.md. New src/find_fit.c; shared core exported from src/fit.c.
+- [x] Export Fit core via fit.h (data reader, design builder, buffer solver, option parser); extend FitRegularization (Variation/TotalVariation/Curvature/rfun/list) and NormFunction (Huber/Deadzone/Penalty); Fit properties
+- [x] find_fit.c: parse, linear arm -> fit_coefficients, LM arm (compiled vector residual+Jacobian, hoisted shared subexpressions, box projection, quadratic reg, monitors, goals), FindMinimum/NMinimize arm (opaque objective for smooth, explicit + NelderMead polish for non-smooth), MPFR Gauss-Newton refine, properties
+- [x] Register: SYM_FindFit, core_init, docstring, arity, Options[FindFit], pack.c AWARE/INT64_OK, compile_coverage EXEMPT
+- [x] tests/test_find_fit.c (unit) + tests/test_find_fit_stress.c (nightly); leaks --atExit 0, valgrind = startup baseline
+- [x] Docs (numerical-calculus.md, linear-algebra.md, changelog 2026-12-21), v0.7372 bump + tag, gates, full unit tier (981/981)
+- [ ] Reply on and close issue #237
+- [ ] NEXT (user, 2026-12-23): adversarial agent stress-testing FindFit, Fit, FindMinimum (and NMinimize, LeastSquares) once FindFit is pushed and #237 closed; triage + fix its findings
+- [ ] NEXT (user, 2026-12-23): fix Coefficient for the constant term (Coefficient[2.05 + 0.29 x^2, 1] did not give 2.05 -- found writing the FindFit tests); check the reference semantics of Coefficient[expr, 1] first
+
+## Review: FindFit (2026-12-23)
+- Faster than scipy curve_fit and wolframscript FindFit at every size measured (9 pts: 97 us vs 285/539; 1e5: 24 ms vs 28.5/114; 1e6: 197 ms vs 484/1890).
+- Found on the way and fixed: E^packed ~70x slow (interpreter) and pow-lowered in Compile (2.5x, 1 ulp off Exp); Fit's general objective used Norm[r] where ridge/LASSO minimise ||r||^2.
+- Own bugs caught by the tests: fm_parse_var_spec var is borrowed (crash with indexed params); Jacobian stride with regularization rows (wrong Tikhonov fits); MPFR "tiny step" judged in double (WP answers right to ~20 digits only); final GN step rejected below F's rounding (1e-9 off); fresh symbol names per call grew the intern table; cand array leak.
+- Non-smooth norms: gradient search stalls on kinks -> explicit objective + NelderMead polish; at a WorkingPrecision they keep the machine answer with FindFit::nsmooth.
+
 # SI II Chapter 5, Integral Bases -- plan and first draft (2026-12-18)
 
 Plan (book-plan doc §5.1-5.6, ~28 pp.): Bronstein's style (style guide from a study of SI I; drift in ch02-ch04 avoided).

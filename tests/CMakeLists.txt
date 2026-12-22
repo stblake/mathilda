@@ -841,6 +841,7 @@ set(COMMON_SRC
     ../src/stats/movingmedian.c
     ../src/stats/exponentialmovingaverage.c
     ../src/fit.c
+    ../src/find_fit.c
     ../src/info.c
     ../src/meminfo.c
     ../src/checked_alloc.c
@@ -2533,6 +2534,15 @@ target_include_directories(findmin_methods_tests PRIVATE ../src)
 add_executable(fit_tests test_fit.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(fit_tests PRIVATE ../src)
 add_test(NAME fit_tests COMMAND fit_tests)
+
+add_executable(find_fit_tests test_find_fit.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(find_fit_tests PRIVATE ../src)
+add_test(NAME find_fit_tests COMMAND find_fit_tests)
+
+# FindFit under load: ~200 random fits, 10^6 points, degenerate problems (nightly, by name).
+add_executable(find_fit_stress_tests test_find_fit_stress.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(find_fit_stress_tests PRIVATE ../src)
+add_test(NAME find_fit_stress_tests COMMAND find_fit_stress_tests)
 
 add_executable(funcprog_through_tests test_funcprog_through.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(funcprog_through_tests PRIVATE ../src)

@@ -3702,6 +3702,214 @@ Out[10]= {-3.2883713955908964865125964571235283975158511553846230554230811211040
 
 **Wave 5 (2026-11).** An objective that is not a number at the start (`f[x]`, `a x^2`) is `::nrnum`; a variable named twice is `::dupv`; a bracket search still descending after its expansion (unbounded below) is `::cvmit`, with the last iterate returned.
 
+## FindFit
+
+`FindFit[data, expr, pars, vars]` finds numerical values of the parameters
+`pars` that make `expr`, a function of the variables `vars`, the best fit to
+`data`. It returns `{p1 -> v1, ...}`. Issue #237. Lives in `src/find_fit.c`; the
+option model, data reader and linear solver are Fit's (`src/fit.h`).
+
+### Forms
+
+- `FindFit[data, expr, pars, vars]`
+- `FindFit[data, {expr, cons}, pars, vars]`: subject to the parameter
+  constraints `cons`, which may be equations, inequalities, or logical
+  combinations. `{expr, c1, c2, ...}` is the same.
+- `FindFit[data, exprspec, pars, vars, "prop" | {"prop1", ...}]`: a property.
+- `data` is `{f1, f2, ...}` (coordinates `1, 2, ...`) or
+  `{{x1, y1, ..., f1}, ...}` with one coordinate per variable. It may be a
+  `List`, a packed `List`, or a visible `NDArray` of rank 1 or 2 with an
+  integer or real dtype; all three give the same answer. Exact data is fitted
+  in machine numbers.
+- A parameter is written in one of four ways:
+  - `p`: starts at `1`.
+  - `{p, p0}`: starts at `p0`.
+  - `{p, p0, p1}`: starts at `p0`.
+  - `{p, p0, lo, hi}`: starts at `p0` and is kept in `[lo, hi]`.
+
+  The forms mix freely. Indexed parameters `c[1], c[2]` are allowed.
+- `vars` is a symbol or a list of symbols.
+
+### Properties
+
+| Property | Value |
+|---|---|
+| `"BestFitParameters"` | the rules; the default result |
+| `"BestFit"` | `expr /. rules` |
+| `"Function"` | `Function[{vars}, expr /. rules]` |
+| `"Coordinates"` | the data coordinates |
+| `"Response"` | the data response |
+| `"PredictedResponse"` | the model at the coordinates |
+| `"FitResiduals"` | response minus prediction |
+
+The numeric vectors are packed `List`s for a List or packed input, and visible
+`NDArray`s for an `NDArray` input. At a `WorkingPrecision` they are at that
+precision. The names follow `Fit`'s properties, which `FindFit` shares.
+
+### How it solves (the first arm that applies)
+
+1. **Linear in the parameters.** This is the case when every `D[expr, p]` is
+   free of every parameter.
+   - The model is `f0 + Σ p_j f_j` and the fit is exactly `Fit`'s problem:
+     `fit_coefficients` builds the design matrix `f_j(x_i)` column-wise on
+     packed buffers and solves `y - f0` with every norm and regularization
+     `Fit` supports.
+   - The answer is the global optimum, whatever the start values, and is exact
+     under `WorkingPrecision -> Infinity`.
+   - `FindFit[d, c0 + c1 x + c2 x^2, ...]` is `Fit[d, {1, x, x^2}, x]` to the
+     last digit.
+2. **Least squares** (2-norm, no constraint other than a parameter box,
+   regularization absent or quadratic). This is Levenberg–Marquardt.
+   - Each iteration forms `J'J` and `J'r` in one sweep over the Jacobian and
+     solves the damped `k x k` system by Cholesky, with Marquardt column
+     scaling and Nielsen's damping update.
+   - When the column-scaled Gram matrix is ill-conditioned (reciprocal
+     condition `< 1e-10`), that iteration uses a Householder QR of `J`, which
+     does not square the condition number.
+   - Bounds freeze a parameter held on its bound and project the step.
+   - A quadratic regularizer is appended to the residual as `Sqrt[λ] G p`.
+   - A final step below the goals is accepted when `‖r‖²` does not rise beyond
+     its rounding (`~ eps ‖y‖ ‖r‖`). `F` changes as the square of the step, so
+     rejecting that step threw away the last ~1e-9 of the parameters.
+3. **Everything else** goes to `FindMinimum` or `NMinimize`: another norm, a
+   non-quadratic regularizer, general constraints, an explicit FindMinimum
+   method, or `Method -> NMinimize`.
+   - **Smooth objectives** get an opaque objective
+     `Internal`FindFitObjective[id, p1, ...]`, evaluated here on the residual
+     buffer, and an exact gradient `Internal`FindFitGradient[id, j, ...]`: `J'`
+     times the derivative of the norm, plus the symbolic gradient of the
+     regularizer. Neither is a per-point symbolic sum, which made
+     `FindMinimum[Total[(model - y)^2], ...]` cost 2.4–5.5 s on 10^5 points
+     (its symbolic gradient alone was 1.6 million leaves).
+   - **Non-smooth objectives** (1-norm, max-norm, deadzone, a general `normf`
+     or penalty, LASSO / TotalVariation / function regularizers) are written
+     out explicitly, so FindMinimum sees and handles the `Abs` / `Max` kinks.
+     Under `Method -> Automatic` a NelderMead polish then decides, and the
+     lower objective wins. A gradient search on its own stopped on a kink
+     (1-norm 0.4181 against the optimum 0.4175).
+   - **A disjunctive constraint** (`a > 1 || b > 2`) goes to NMinimize.
+   - **`Method -> "Newton"`** on a sum of squares is Gauss–Newton, i.e. the
+     least-squares arm. On any other objective it gets the explicit objective,
+     which can be differentiated twice.
+
+**The residual and Jacobian** are evaluated in the cheapest tier that works:
+
+1. A program compiled with the variables as rank-1 machine arrays.
+2. A scalar program run over the points.
+3. The interpreter with the variables bound to packed columns.
+4. The interpreter point by point.
+
+The Jacobian columns are `D[expr, p_j]`, or the `Gradient` option, or central
+differences (for `Gradient -> "FiniteDifference"`, or when `D` does not reduce
+to numbers, as for an opaque `f[x_?NumericQ]`). **Expensive subexpressions
+shared** by the model and its derivative columns are compiled once and cached
+at the last parameter point. For `a E^(-k x) + c` that is `E^(-k x)`. An
+accepted trial point then hands its transcendentals to the Jacobian, so an
+iteration costs one `Exp` pass instead of three.
+
+**WorkingPrecision** above machine precision solves at machine precision first,
+then refines:
+
+- Arms 1–2 take Gauss–Newton steps, each solved by `LeastSquares` at the
+  working precision, over the data realised from the user's original values
+  (exact data keeps every digit).
+- Arm 3 runs FindMinimum's arbitrary-precision path on the explicit objective.
+- A non-smooth objective cannot be refined by that smooth method, so it keeps
+  the machine answer with `FindFit::nsmooth` rather than show 30 digits of
+  which most are wrong.
+
+### Options
+
+| Option | Default | Notes |
+|---|---|---|
+| `AccuracyGoal`, `PrecisionGoal` | `Automatic` (= WorkingPrecision/2) | step `‖δ‖ ≤ 10^-AG + 10^-PG ‖p‖`, and the relative decrease of `‖r‖²` |
+| `MaxIterations` | `Automatic` (= 100) | `FindFit::cvmit` when reached, with the best point |
+| `Method` | `Automatic` | see below |
+| `Gradient` | `Automatic` | `{∂expr/∂p1, ...}` or `"FiniteDifference"` |
+| `EvaluationMonitor`, `StepMonitor` | `None` | evaluated with the parameters bound to numbers |
+| `WorkingPrecision` | `Automatic` | machine, or the precision of MPFR data; `n`; `Infinity` (linear models only) |
+| `NormFunction` | `Norm` | as for `Fit` |
+| `FitRegularization` | `None` | as for `Fit` |
+
+`Method` accepts these values:
+
+- `Automatic`: the arms above.
+- `"LevenbergMarquardt"`: the least-squares arm, even for a linear model.
+  `"GaussNewton"` is accepted as an alias.
+- `"Newton"`.
+- `NMinimize` or `"NMinimize"`, or `{"NMinimize", Method -> m}` to pass
+  NMinimize a method.
+- `"QuasiNewton"`, `"ConjugateGradient"`, `"PrincipalAxis"`, and every other
+  `FindMinimum` method name: FindMinimum with that method.
+
+### Messages
+
+| Message | Cause |
+|---|---|
+| `FindFit::fitd` | the data is not a rectangular array of real numbers |
+| `FindFit::fdss` | the number of coordinates does not match the number of variables |
+| `FindFit::fitp` | a bad, repeated or empty parameter specification, or a parameter that is also a variable |
+| `FindFit::ivar` | a variable that is not a symbol |
+| `FindFit::argrx`, `FindFit::nonopt`, `FindFit::optx` | arguments or options |
+| `FindFit::prop` | an unknown property |
+| `FindFit::nrnum` | the model is not real at the starting values |
+| `FindFit::cvmit` | `MaxIterations` reached |
+| `FindFit::lstol` | no decrease of the residual available above the goals |
+| `FindFit::nsmooth` | a non-smooth fit kept at machine precision |
+| `FindFit::wprec`, `FindFit::norm`, `FindFit::reg` | option values |
+
+Messages from FindMinimum and NMinimize carry the `FindFit` head. Everything
+routes through `mth_message`, so `Quiet` and `Check` see it. A malformed call
+stays unevaluated.
+
+### Performance
+
+Measured against scipy `curve_fit` (numpy 2, MINPACK) and wolframscript
+`FindFit`, all on the same machine:
+
+| Problem | Mathilda | scipy | wolframscript |
+|---|---|---|---|
+| `a Exp[b x]`, 9 points | 97 µs | 285 µs | 539 µs |
+| `a x^2 + b x + c`, 9 points | 24 µs | 228 µs | 54 µs |
+| `a Exp[-k x] + c`, 10^5 points | 24 ms | 28.5 ms (analytic jac) | 114 ms |
+| `a Exp[-k x] + c`, 10^6 points | 197 ms | 484 ms | 1.89 s |
+| `A Sin[w t + p]`, 10^5 points | 25 ms | — | 134 ms |
+
+The profile that led here also found `E^x` on a packed array taking the
+interpreter's element-by-element path, ~70× slower than `Exp`. It now uses
+`Exp`'s buffer kernel and is bit-identical to `Exp[x]`. In compiled code
+`E^x` lowers as `Exp[x]`, 2.5× faster than `pow`.
+
+### Examples
+
+```mathematica
+In[1]:= d = Table[{x, 2. Exp[0.3 x] + 0.05 (-1)^x}, {x, 0, 8}];
+In[2]:= FindFit[d, a Exp[b x], {a, b}, x]
+Out[2]= {a -> 1.99743, b -> 0.300281}
+
+In[3]:= FindFit[{1, 4, 9.2, 15.8}, a x^2 + c, {a, c}, x]
+Out[3]= {a -> 0.989147, c -> 0.0813953}
+
+In[4]:= FindFit[Table[{t, 1.5 Sin[2. t + 0.4]}, {t, 0., 3., 0.25}],
+                A Sin[w t + p], {{A, 1}, {w, 1.8}, {p, 0}}, t]
+Out[4]= {A -> 1.5, w -> 2.0, p -> 0.4}
+
+In[5]:= FindFit[d, {a Exp[b x], 0 < b < 0.29}, {a, b}, x]
+Out[5]= {a -> 2.14183, b -> 0.29}
+
+In[6]:= FindFit[d, a Exp[b x], {a, b}, x, NormFunction -> (Norm[#, Infinity] &)]
+Out[6]= {a -> 2.0, b -> 0.3}
+
+In[7]:= FindFit[d, a Exp[b x], {a, b}, x, WorkingPrecision -> 30]
+Out[7]= {a -> 1.9974328293012756333528457991, b -> 0.30028050275104368607220671137}
+
+In[8]:= FindFit[{1, 3, 5, 8}, a + b x, {a, b}, x, WorkingPrecision -> Infinity]
+Out[8]= {a -> -3/2, b -> 23/10}
+
+In[9]:= FindFit[d, a Exp[b x], {a, b}, x, {"BestFit", "FitResiduals"}]
+Out[9]= {1.99743 E^(0.300281 x), {0.0525672, -0.0472911, 0.0526353, ...}}
+```
+
 ## NMinimize / NMaximize
 
 Numerical **global** optimisation.  Implemented natively in C in

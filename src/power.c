@@ -14,6 +14,7 @@
 #include "internal.h"
 #include "series.h"
 #include "ndarray.h"
+#include "symtab.h"
 #include "flint_qqbar.h"
 #include "message.h"           /* mth_message: General::ovfl */
 #include "mth_machine_pow.h"   /* mth_pow_machine / mth_powi_machine_c: the one machine Power */
@@ -1434,6 +1435,17 @@ Expr* builtin_power(Expr* res) {
             }
         }
     } else if (is_ndarray(exp)) {
+        /* E^array is Exp[array]: Exp's own buffer kernel, not E numericalised
+         * into a scalar base -- which no branch here accepted, so E^packed
+         * threaded element by element through the interpreter (~70x slower
+         * than Exp) and a visible NDArray stayed unevaluated. */
+        if (base->type == EXPR_SYMBOL && base->data.symbol.name == SYM_E) {
+            SymbolDef* ed = symtab_lookup(SYM_Exp);
+            if (ed && ed->ndarray_unary_kernel) {
+                Expr* fast = ndarray_map_unary(exp, (const NDUnaryKernel*)ed->ndarray_unary_kernel);
+                if (fast) return fast;
+            }
+        }
         double br, bi;
         if (power_scalar_components(base, &br, &bi)) {
             Expr* fast = ndarray_base_scalar_power(br, bi, exp);

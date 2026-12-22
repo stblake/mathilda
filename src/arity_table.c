@@ -294,6 +294,7 @@ static const ArityRow ARITY_ROWS[] = {
     { "Maximize",         2, 3, 2 },
     { "Minimize",         2, 3, 2 },
     { "Fit",              1, 4, 1 },   /* Fit[{m, v}] is the design-matrix form */
+    { "FindFit",          4, 5, 4 },   /* FindFit[data, expr, pars, vars, "prop"] */
 
     /* ---- images ---- */
     { "AlphaChannel",     1, 1, NOOPT },

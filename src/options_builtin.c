@@ -843,6 +843,19 @@ void options_register_defaults(void) {
     ob_commit(&b, "Fit");
 
     ob_init(&b);
+    ob_add(&b, r_sym("AccuracyGoal", "Automatic"));
+    ob_add(&b, r_sym("EvaluationMonitor", "None"));
+    ob_add(&b, r_sym("FitRegularization", "None"));
+    ob_add(&b, r_sym("Gradient", "Automatic"));
+    ob_add(&b, r_sym("MaxIterations", "Automatic"));
+    ob_add(&b, r_sym("Method", "Automatic"));
+    ob_add(&b, r_sym("NormFunction", "Norm"));
+    ob_add(&b, r_sym("PrecisionGoal", "Automatic"));
+    ob_add(&b, r_sym("StepMonitor", "None"));
+    ob_add(&b, r_sym("WorkingPrecision", "Automatic"));
+    ob_commit(&b, "FindFit");
+
+    ob_init(&b);
     ob_add(&b, r_sym("Method", "Automatic"));
     ob_add(&b, r_int("Modulus", 0));
     ob_add(&b, r_sym("ZeroTest", "Automatic"));

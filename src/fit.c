@@ -62,6 +62,8 @@
 #include "numeric.h"
 #include "common.h"   /* head_is */
 #include "ndarray.h"
+#include "pack.h"
+#include "print.h"
 
 #include <gmp.h>
 #include "message.h"   /* mth_message: Quiet/Check funnel */
@@ -176,16 +178,8 @@ static bool fit_to_double(const Expr* e, double* out) {
  *  Options                                                            *
  * ================================================================== */
 
-typedef enum { FIT_WP_AUTO, FIT_WP_MACHINE, FIT_WP_MPFR, FIT_WP_INFINITY } FitWPMode;
-typedef enum { FIT_REG_NONE, FIT_REG_TIKHONOV, FIT_REG_LASSO } FitRegKind;
-
-typedef struct {
-    FitWPMode  wp_mode;
-    long       wp_bits;     /* when wp_mode == FIT_WP_MPFR */
-    FitRegKind reg_kind;
-    Expr*      reg_lambda;  /* borrowed; numeric scalar */
-    Expr*      norm_fun;    /* borrowed; pure Function or NULL (=> 2-norm) */
-} FitOpts;
+/* FitWPMode / FitRegKind / FitNormKind / FitOpts live in fit.h: the option
+ * model is shared with FindFit. */
 
 static bool fit_parse_working_precision(Expr* v, FitWPMode* mode, long* bits) {
     if (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic) {
@@ -214,22 +208,113 @@ static bool fit_parse_working_precision(Expr* v, FitWPMode* mode, long* bits) {
     return true;
 }
 
-static bool fit_parse_regularization(Expr* v, FitRegKind* kind, Expr** lambda) {
-    /* Expect {"name", lambda}. */
+/* One named term {"name", lambda}.  False if `v` is not of that shape or the
+ * name is unknown. */
+static bool fit_parse_reg_named(Expr* v, FitRegTerm* t) {
     if (!fit_is_list(v) || fit_len(v) != 2) return false;
     Expr* name = fit_elem(v, 0);
-    Expr* lam  = fit_elem(v, 1);
     if (name->type != EXPR_STRING) return false;
     const char* s = name->data.string;
     if (strcmp(s, "Tikhonov") == 0 || strcmp(s, "L2") == 0 ||
-        strcmp(s, "RidgeRegression") == 0) {
-        *kind = FIT_REG_TIKHONOV;
-    } else if (strcmp(s, "LASSO") == 0 || strcmp(s, "L1") == 0) {
-        *kind = FIT_REG_LASSO;
-    } else {
+        strcmp(s, "RidgeRegression") == 0)          t->kind = FIT_REG_TIKHONOV;
+    else if (strcmp(s, "LASSO") == 0 || strcmp(s, "L1") == 0)
+                                                     t->kind = FIT_REG_LASSO;
+    else if (strcmp(s, "Variation") == 0)            t->kind = FIT_REG_VARIATION;
+    else if (strcmp(s, "TotalVariation") == 0)       t->kind = FIT_REG_TOTALVARIATION;
+    else if (strcmp(s, "Curvature") == 0)            t->kind = FIT_REG_CURVATURE;
+    else return false;
+    t->param = fit_elem(v, 1);   /* borrowed */
+    return true;
+}
+
+/* A single term: a named pair, or a function rfun (anything that is not a
+ * List or a string). */
+static bool fit_parse_reg_term(Expr* v, FitRegTerm* t) {
+    if (fit_parse_reg_named(v, t)) return true;
+    if (fit_is_list(v) || v->type == EXPR_STRING) return false;
+    if (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_None) return false;
+    t->kind = FIT_REG_FUNCTION;
+    t->param = v;
+    return true;
+}
+
+/* FitRegularization value: None, a term, or {term1, term2, ...}. */
+static bool fit_parse_regularization(Expr* v, FitOpts* opts) {
+    opts->nreg = 0;
+    if (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_None) return true;
+    FitRegTerm t;
+    if (fit_parse_reg_term(v, &t)) { opts->reg[opts->nreg++] = t; return true; }
+    if (!fit_is_list(v) || fit_len(v) == 0 || fit_len(v) > FIT_MAX_REG) return false;
+    for (size_t i = 0; i < fit_len(v); i++) {
+        if (!fit_parse_reg_term(fit_elem(v, i), &t)) { opts->nreg = 0; return false; }
+        opts->reg[opts->nreg++] = t;
+    }
+    return true;
+}
+
+/* Classify a norm FUNCTION (Function[Norm[#, p]] and friends). */
+static FitNormKind fit_classify_norm(const Expr* fn) {
+    if (fn && fn->type == EXPR_SYMBOL && fn->data.symbol.name == SYM_Norm)
+        return FIT_NORM_L2;
+    if (!fn || fn->type != EXPR_FUNCTION ||
+        fn->data.function.head->type != EXPR_SYMBOL ||
+        fn->data.function.head->data.symbol.name != SYM_Function ||
+        fn->data.function.arg_count < 1) {
+        return FIT_NORM_OTHER;
+    }
+    Expr* body = fn->data.function.args[fn->data.function.arg_count - 1];
+    if (!fit_head_is(body, "Norm")) return FIT_NORM_OTHER;
+    /* Only Norm[#] / Norm[#, p] of the slot itself; Norm[2 #] is not a norm. */
+    if (body->data.function.arg_count < 1 ||
+        !fit_head_is(body->data.function.args[0], "Slot")) return FIT_NORM_OTHER;
+    size_t na = body->data.function.arg_count;
+    if (na == 1) return FIT_NORM_L2;               /* Norm[#] is the 2-norm */
+    if (na == 2) {
+        Expr* p = body->data.function.args[1];
+        if (p->type == EXPR_INTEGER) {
+            if (p->data.integer == 2) return FIT_NORM_L2;
+            if (p->data.integer == 1) return FIT_NORM_L1;
+        }
+        double pv;
+        if (fit_to_double(p, &pv)) {
+            if (pv == 2.0) return FIT_NORM_L2;
+            if (pv == 1.0) return FIT_NORM_L1;
+        }
+        return FIT_NORM_OTHER;
+    }
+    return FIT_NORM_OTHER;
+}
+
+/* NormFunction value: Automatic, a function, or one of the documented penalty
+ * specs {"HuberPenalty", a}, {"DeadzoneLinearPenalty", a}, {"Penalty", pf}. */
+static bool fit_parse_norm(Expr* v, FitOpts* opts) {
+    opts->norm_fun = NULL;
+    opts->norm_alpha = NULL;
+    if (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic) {
+        opts->norm_kind = FIT_NORM_L2;
+        return true;
+    }
+    if (fit_is_list(v)) {
+        if (fit_len(v) != 2 || fit_elem(v, 0)->type != EXPR_STRING) return false;
+        const char* s = fit_elem(v, 0)->data.string;
+        Expr* arg = fit_elem(v, 1);
+        if (strcmp(s, "HuberPenalty") == 0 || strcmp(s, "DeadzoneLinearPenalty") == 0) {
+            double a;
+            if (!fit_to_double(arg, &a) || !(a >= 0.0)) return false;
+            opts->norm_kind = s[0] == 'H' ? FIT_NORM_HUBER : FIT_NORM_DEADZONE;
+            opts->norm_alpha = arg;
+            return true;
+        }
+        if (strcmp(s, "Penalty") == 0) {
+            opts->norm_kind = FIT_NORM_PENALTY;
+            opts->norm_fun = arg;
+            return true;
+        }
         return false;
     }
-    *lambda = lam;  /* borrowed */
+    if (v->type == EXPR_STRING) return false;
+    opts->norm_kind = fit_classify_norm(v);
+    opts->norm_fun = v;   /* borrowed */
     return true;
 }
 
@@ -239,7 +324,7 @@ static bool fit_is_option_name(const char* s) {
            s == SYM_NormFunction;
 }
 
-static bool fit_is_option_arg(Expr* e) {
+bool fit_is_fit_option(const Expr* e) {
     if (!e || e->type != EXPR_FUNCTION) return false;
     Expr* h = e->data.function.head;
     if (h->type != EXPR_SYMBOL) return false;
@@ -249,41 +334,247 @@ static bool fit_is_option_arg(Expr* e) {
     return lhs->type == EXPR_SYMBOL && fit_is_option_name(lhs->data.symbol.name);
 }
 
+void fit_opts_init(FitOpts* opts) {
+    memset(opts, 0, sizeof(*opts));
+    opts->wp_mode = FIT_WP_AUTO;
+    opts->norm_kind = FIT_NORM_L2;
+}
+
+bool fit_apply_option(const char* head, Expr* rule, FitOpts* opts) {
+    const char* name = rule->data.function.args[0]->data.symbol.name;
+    Expr* val = rule->data.function.args[1];
+    if (name == SYM_WorkingPrecision) {
+        if (!fit_parse_working_precision(val, &opts->wp_mode, &opts->wp_bits)) {
+            fit_warn(head, "wprec", "invalid WorkingPrecision value");
+            return false;
+        }
+    } else if (name == SYM_FitRegularization) {
+        if (!fit_parse_regularization(val, opts)) {
+            fit_warn(head, "reg",
+                     "FitRegularization must be None, a function, {\"name\", lambda} "
+                     "with name one of Tikhonov, LASSO, Variation, TotalVariation, "
+                     "Curvature, or a list of such terms");
+            return false;
+        }
+    } else if (name == SYM_NormFunction) {
+        if (!fit_parse_norm(val, opts)) {
+            fit_warn(head, "norm",
+                     "NormFunction must be a function, {\"HuberPenalty\", a}, "
+                     "{\"DeadzoneLinearPenalty\", a} or {\"Penalty\", pf}");
+            return false;
+        }
+    }
+    return true;
+}
+
 /* Parse trailing options.  *npos receives the number of leading positional
  * arguments.  Returns false (and emits a diagnostic under `head`, the calling
  * builtin) on an invalid value. */
 static bool fit_parse_options(const char* head, Expr** args, size_t argc, size_t* npos,
                               FitOpts* opts) {
-    opts->wp_mode = FIT_WP_AUTO;
-    opts->wp_bits = 0;
-    opts->reg_kind = FIT_REG_NONE;
-    opts->reg_lambda = NULL;
-    opts->norm_fun = NULL;
-
+    fit_opts_init(opts);
     size_t n = argc;
-    while (n > 0 && fit_is_option_arg(args[n - 1])) n--;
+    while (n > 0 && fit_is_fit_option(args[n - 1])) n--;
     *npos = n;
+    for (size_t i = n; i < argc; i++)
+        if (!fit_apply_option(head, args[i], opts)) return false;
+    return true;
+}
 
-    for (size_t i = n; i < argc; i++) {
-        Expr* rule = args[i];
-        const char* name = rule->data.function.args[0]->data.symbol.name;
-        Expr* val = rule->data.function.args[1];
-        if (name == SYM_WorkingPrecision) {
-            if (!fit_parse_working_precision(val, &opts->wp_mode, &opts->wp_bits)) {
-                fit_warn(head, "wprec", "invalid WorkingPrecision value");
-                return false;
-            }
-        } else if (name == SYM_FitRegularization) {
-            if (!fit_parse_regularization(val, &opts->reg_kind, &opts->reg_lambda)) {
-                fit_warn(head, "reg",
-                         "FitRegularization must be {\"name\", lambda}");
-                return false;
-            }
-        } else if (name == SYM_NormFunction) {
-            opts->norm_fun = val;  /* borrowed */
-        }
+/* ---- regularization helpers ---- */
+
+static bool fit_reg_is_quadratic_kind(FitRegKind k) {
+    return k == FIT_REG_TIKHONOV || k == FIT_REG_VARIATION || k == FIT_REG_CURVATURE;
+}
+
+bool fit_reg_quadratic_only(const FitOpts* opts) {
+    if (opts->nreg == 0) return false;
+    for (size_t i = 0; i < opts->nreg; i++) {
+        double lam;
+        if (!fit_reg_is_quadratic_kind(opts->reg[i].kind)) return false;
+        if (!fit_to_double(opts->reg[i].param, &lam) || !(lam >= 0.0)) return false;
     }
     return true;
+}
+
+/* The single LASSO term with a non-negative numeric lambda, if that is the
+ * whole regularization; false otherwise. */
+static bool fit_reg_single_lasso(const FitOpts* opts, double* lambda) {
+    return opts->nreg == 1 && opts->reg[0].kind == FIT_REG_LASSO &&
+           fit_to_double(opts->reg[0].param, lambda) && *lambda >= 0.0;
+}
+
+/* Rows of the operator G for one quadratic kind over n coefficients:
+ * identity (n rows), first differences (n-1), second differences (n-2). */
+static size_t fit_reg_rows(FitRegKind k, size_t n) {
+    switch (k) {
+        case FIT_REG_TIKHONOV:  return n;
+        case FIT_REG_VARIATION: return n >= 2 ? n - 1 : 0;
+        case FIT_REG_CURVATURE: return n >= 3 ? n - 2 : 0;
+        default:                return 0;
+    }
+}
+
+/* Coefficient of G (kind k) at (row i, column j). */
+static int fit_reg_gamma(FitRegKind k, size_t i, size_t j) {
+    switch (k) {
+        case FIT_REG_TIKHONOV:  return i == j ? 1 : 0;
+        case FIT_REG_VARIATION: return j == i + 1 ? 1 : (j == i ? -1 : 0);
+        case FIT_REG_CURVATURE: return j == i + 2 ? 1 : (j == i + 1 ? -2 : (j == i ? 1 : 0));
+        default:                return 0;
+    }
+}
+
+double* fit_reg_stack(const FitOpts* opts, size_t n, size_t* nrows) {
+    size_t total = 0;
+    for (size_t t = 0; t < opts->nreg; t++) total += fit_reg_rows(opts->reg[t].kind, n);
+    *nrows = total;
+    if (total == 0 || n == 0) return NULL;
+    double* S = calloc(total * n, sizeof(double));
+    if (!S) { *nrows = 0; return NULL; }
+    size_t row = 0;
+    for (size_t t = 0; t < opts->nreg; t++) {
+        double lam = 0.0;
+        fit_to_double(opts->reg[t].param, &lam);
+        double sl = sqrt(lam > 0.0 ? lam : 0.0);
+        size_t m = fit_reg_rows(opts->reg[t].kind, n);
+        for (size_t i = 0; i < m; i++, row++)
+            for (size_t j = 0; j < n; j++)
+                S[row * n + j] = sl * (double)fit_reg_gamma(opts->reg[t].kind, i, j);
+    }
+    return S;
+}
+
+/* The same stacked rows as exact/symbolic Exprs (Sqrt[lambda] * G), for the
+ * boxed exact/MPFR path.  Returns an owned List of Lists, or NULL if none. */
+static Expr* fit_reg_stack_expr(const FitOpts* opts, size_t n) {
+    size_t total = 0;
+    for (size_t t = 0; t < opts->nreg; t++) total += fit_reg_rows(opts->reg[t].kind, n);
+    if (total == 0) return NULL;
+    Expr** rows = calloc(total, sizeof(Expr*));
+    size_t row = 0;
+    for (size_t t = 0; t < opts->nreg; t++) {
+        Expr* sl = eval_and_free(expr_new_function(expr_new_symbol(SYM_Sqrt),
+                       (Expr*[]){ expr_copy(opts->reg[t].param) }, 1));
+        size_t m = fit_reg_rows(opts->reg[t].kind, n);
+        for (size_t i = 0; i < m; i++, row++) {
+            Expr** cells = calloc(n ? n : 1, sizeof(Expr*));
+            for (size_t j = 0; j < n; j++) {
+                int g = fit_reg_gamma(opts->reg[t].kind, i, j);
+                cells[j] = g == 0 ? expr_new_integer(0)
+                         : eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
+                               (Expr*[]){ expr_new_integer(g), expr_copy(sl) }, 2));
+            }
+            rows[row] = fit_list(cells, n);
+            free(cells);
+        }
+        expr_free(sl);
+    }
+    Expr* m = fit_list(rows, total);
+    free(rows);
+    return m;
+}
+
+/* ---- the general objective normf[residual] + reg(a) ---- */
+
+static Expr* fit_mk1(const char* head, Expr* a) {
+    return expr_new_function(expr_new_symbol(head), (Expr*[]){ a }, 1);
+}
+static Expr* fit_mk2(const char* head, Expr* a, Expr* b) {
+    return expr_new_function(expr_new_symbol(head), (Expr*[]){ a, b }, 2);
+}
+
+/* normf[r] for the classified norm.  Consumes `r`.  The penalty forms are
+ * written element-wise with listable heads so a packed residual stays packed:
+ *   Huber:    sum c (2|r| - c),  c = Clip[|r|, {0, alpha}]
+ *             (= r^2 for |r| <= alpha, alpha (2|r| - alpha) beyond)
+ *   Deadzone: sum Ramp[|r| - alpha]
+ *   Penalty:  sum pf /@ r. */
+static Expr* fit_norm_expr(Expr* r, const FitOpts* opts) {
+    switch (opts->norm_kind) {
+        case FIT_NORM_HUBER: {
+            Expr* rv = fit_mk1(SYM_Abs, r);
+            Expr* c = fit_mk2(SYM_Clip, expr_copy(rv),
+                              fit_mk2(SYM_List, expr_new_integer(0),
+                                      expr_copy(opts->norm_alpha)));
+            Expr* two = fit_mk2(SYM_Plus, fit_mk2(SYM_Times, expr_new_integer(2), rv),
+                                fit_mk2(SYM_Times, expr_new_integer(-1), expr_copy(c)));
+            return fit_mk1(SYM_Total, fit_mk2(SYM_Times, c, two));
+        }
+        case FIT_NORM_DEADZONE:
+            return fit_mk1(SYM_Total, fit_mk1(SYM_Ramp,
+                       fit_mk2(SYM_Plus, fit_mk1(SYM_Abs, r),
+                               fit_mk2(SYM_Times, expr_new_integer(-1),
+                                       expr_copy(opts->norm_alpha)))));
+        case FIT_NORM_PENALTY:
+            return fit_mk1(SYM_Total, fit_mk2(SYM_Map, expr_copy(opts->norm_fun), r));
+        case FIT_NORM_L1:
+            /* Total[Abs[r]] rather than Norm[r, 1]: the form whose kinks the
+             * minimiser recognises (an L1 fit through Norm[#, 1] stopped at
+             * 0.4181 where Total[Abs[...]] reaches the optimum 0.4175). */
+            return fit_mk1(SYM_Total, fit_mk1(SYM_Abs, r));
+        case FIT_NORM_L2:
+            /* The 2-norm is minimised SQUARED: the same argmin as Norm[r] with no
+             * regularization, and with one it is the documented ||r||^2 + R(a)
+             * that the ridge / LASSO solvers minimise -- so every route (and
+             * FindFit, which shares this builder) solves one problem. */
+            return fit_mk1(SYM_Total, fit_mk2(SYM_Power, r, expr_new_integer(2)));
+        default:
+            if (opts->norm_fun)
+                return expr_new_function(expr_copy(opts->norm_fun), (Expr*[]){ r }, 1);
+            return fit_mk1(SYM_Norm, r);
+    }
+}
+
+/* One regularization term as an expression in the coefficient vector `a`. */
+static Expr* fit_reg_expr(const FitRegTerm* t, Expr* a) {
+    Expr* body;
+    switch (t->kind) {
+        case FIT_REG_TIKHONOV:
+            body = fit_mk2(SYM_Dot, expr_copy(a), expr_copy(a)); break;
+        case FIT_REG_LASSO:
+            body = fit_mk2(SYM_Norm, expr_copy(a), expr_new_integer(1)); break;
+        case FIT_REG_VARIATION:
+            body = fit_mk1(SYM_Total, fit_mk2(SYM_Power,
+                       fit_mk1(SYM_Differences, expr_copy(a)), expr_new_integer(2)));
+            break;
+        case FIT_REG_TOTALVARIATION:
+            body = fit_mk1(SYM_Total, fit_mk1(SYM_Abs,
+                       fit_mk1(SYM_Differences, expr_copy(a))));
+            break;
+        case FIT_REG_CURVATURE:
+            body = fit_mk1(SYM_Total, fit_mk2(SYM_Power,
+                       fit_mk2(SYM_Differences, expr_copy(a), expr_new_integer(2)),
+                       expr_new_integer(2)));
+            break;
+        case FIT_REG_FUNCTION:
+        default:
+            return expr_new_function(expr_copy(t->param), (Expr*[]){ expr_copy(a) }, 1);
+    }
+    return fit_mk2(SYM_Times, expr_copy(t->param), body);
+}
+
+Expr* fit_norm_apply_expr(Expr* r, const FitOpts* opts) { return fit_norm_expr(r, opts); }
+
+Expr* fit_reg_total_expr(Expr* avec, const FitOpts* opts) {
+    if (opts->nreg == 0) return NULL;
+    if (opts->nreg == 1) return fit_reg_expr(&opts->reg[0], avec);
+    Expr** terms = calloc(opts->nreg, sizeof(Expr*));
+    for (size_t i = 0; i < opts->nreg; i++) terms[i] = fit_reg_expr(&opts->reg[i], avec);
+    Expr* sum = expr_new_function(expr_new_symbol(SYM_Plus), terms, opts->nreg);
+    free(terms);
+    return sum;
+}
+
+Expr* fit_objective_expr(Expr* residual, Expr* avec, const FitOpts* opts) {
+    Expr* obj = fit_norm_expr(residual, opts);
+    if (opts->nreg == 0) return obj;
+    Expr** terms = calloc(opts->nreg + 1, sizeof(Expr*));
+    terms[0] = obj;
+    for (size_t i = 0; i < opts->nreg; i++) terms[i + 1] = fit_reg_expr(&opts->reg[i], avec);
+    Expr* sum = expr_new_function(expr_new_symbol(SYM_Plus), terms, opts->nreg + 1);
+    free(terms);
+    return sum;
 }
 
 /* ================================================================== *
@@ -534,32 +825,27 @@ static Expr* fit_solve_l2(Expr* M, Expr* V, const FitOpts* opts) {
     return coeffs;
 }
 
-/* Ridge / Tikhonov: augment with sqrt(lambda) I and zeros, then L2. */
-static Expr* fit_solve_tikhonov(Expr* M, Expr* V, const FitOpts* opts) {
+/* Quadratic regularization (Tikhonov / Variation / Curvature): append the
+ * rows sqrt(lambda_k) G_k to the design matrix and zeros to the response, then
+ * ordinary least squares -- exact for exact input, MPFR at a WorkingPrecision. */
+static Expr* fit_solve_quadreg(Expr* M, Expr* V, const FitOpts* opts) {
     size_t npts = fit_len(M);
     if (npts == 0) return NULL;
     size_t n = fit_len(fit_elem(M, 0));  /* columns = basis functions */
+    Expr* G = fit_reg_stack_expr(opts, n);
+    size_t ng = G ? fit_len(G) : 0;
 
-    Expr* sqrtlam = eval_and_free(expr_new_function(
-        expr_new_symbol(SYM_Sqrt), (Expr*[]){ expr_copy(opts->reg_lambda) }, 1));
-
-    size_t total = npts + n;
-    Expr** rows = calloc(total, sizeof(Expr*));
+    size_t total = npts + ng;
+    Expr** rows = calloc(total ? total : 1, sizeof(Expr*));
     for (size_t r = 0; r < npts; r++) rows[r] = expr_copy(fit_elem(M, r));
-    for (size_t i = 0; i < n; i++) {
-        Expr** cells = calloc(n, sizeof(Expr*));
-        for (size_t c = 0; c < n; c++)
-            cells[c] = (c == i) ? expr_copy(sqrtlam) : expr_new_integer(0);
-        rows[npts + i] = fit_list(cells, n);
-        free(cells);
-    }
+    for (size_t i = 0; i < ng; i++) rows[npts + i] = expr_copy(fit_elem(G, i));
     Expr* mp = fit_list(rows, total);
     free(rows);
-    expr_free(sqrtlam);
+    if (G) expr_free(G);
 
-    Expr** vcells = calloc(total, sizeof(Expr*));
+    Expr** vcells = calloc(total ? total : 1, sizeof(Expr*));
     for (size_t r = 0; r < npts; r++) vcells[r] = expr_copy(fit_elem(V, r));
-    for (size_t i = 0; i < n; i++) vcells[npts + i] = expr_new_integer(0);
+    for (size_t i = 0; i < ng; i++) vcells[npts + i] = expr_new_integer(0);
     Expr* vp = fit_list(vcells, total);
     free(vcells);
 
@@ -702,7 +988,7 @@ static Expr* fit_solve_lasso(Expr* M, Expr* V, const FitOpts* opts) {
         return NULL;
     }
     double lambda;
-    if (!fit_to_double(opts->reg_lambda, &lambda) || lambda < 0.0) {
+    if (!fit_reg_single_lasso(opts, &lambda)) {
         fit_warn("Fit", "reglam", "regularization parameter must be non-negative");
         return NULL;
     }
@@ -825,7 +1111,7 @@ static bool fit_matrix_dims(const Expr* M, size_t* rows, size_t* cols) {
 /* General NormFunction / combined objective via FindMinimum, warm-started
  * from the L2 solution.  Builds fresh coefficient symbols c$1..c$n.  M may be a
  * boxed List-of-Lists or a packed rank-2 NDArray. */
-static Expr* fit_solve_findmin(Expr* M, Expr* V, const FitOpts* opts) {
+static Expr* fit_solve_findmin(Expr* M, Expr* V, const FitOpts* opts, const char* who) {
     size_t npts = 0, n = 0;
     if (!fit_matrix_dims(M, &npts, &n) || npts == 0) return NULL;
 
@@ -866,29 +1152,8 @@ static Expr* fit_solve_findmin(Expr* M, Expr* V, const FitOpts* opts) {
     Expr* residual = expr_new_function(expr_new_symbol(SYM_Plus),
                                        (Expr*[]){ dotma, negv }, 2);
 
-    /* Objective = normf[residual] + reg(a). */
-    Expr* normf = opts->norm_fun
-        ? expr_new_function(expr_copy(opts->norm_fun),
-                            (Expr*[]){ residual }, 1)
-        : expr_new_function(expr_new_symbol(SYM_Norm),
-                            (Expr*[]){ residual }, 1);
-    Expr* objective = normf;
-    if (opts->reg_kind == FIT_REG_TIKHONOV) {
-        /* + lambda * (a.a) */
-        Expr* aa = expr_new_function(expr_new_symbol(SYM_Dot),
-            (Expr*[]){ expr_copy(aexpr), expr_copy(aexpr) }, 2);
-        Expr* term = expr_new_function(expr_new_symbol(SYM_Times),
-            (Expr*[]){ expr_copy(opts->reg_lambda), aa }, 2);
-        objective = expr_new_function(expr_new_symbol(SYM_Plus),
-            (Expr*[]){ normf, term }, 2);
-    } else if (opts->reg_kind == FIT_REG_LASSO) {
-        Expr* anorm = expr_new_function(expr_new_symbol(SYM_Norm),
-            (Expr*[]){ expr_copy(aexpr), expr_new_integer(1) }, 2);
-        Expr* term = expr_new_function(expr_new_symbol(SYM_Times),
-            (Expr*[]){ expr_copy(opts->reg_lambda), anorm }, 2);
-        objective = expr_new_function(expr_new_symbol(SYM_Plus),
-            (Expr*[]){ normf, term }, 2);
-    }
+    /* Objective = normf[residual] + sum of the regularization terms. */
+    Expr* objective = fit_objective_expr(residual, aexpr, opts);
 
     /* Variable spec {{c$1, x0_1}, ...}. */
     Expr** boxes = calloc(n, sizeof(Expr*));
@@ -933,7 +1198,7 @@ static Expr* fit_solve_findmin(Expr* M, Expr* V, const FitOpts* opts) {
         if (good) { coeffs = fit_list(cells, n); free(cells); }   /* the List copies the array */
         else { for (size_t j = 0; j < n; j++) expr_free(cells[j]); free(cells); }
     }
-    if (!coeffs) fit_warn("Fit", "nmin", "objective minimisation failed");
+    if (!coeffs) fit_warn(who, "nmin", "objective minimisation failed");
     if (fm) expr_free(fm);
     expr_free(aexpr);
     fit_free_array(csyms, n);
@@ -941,54 +1206,19 @@ static Expr* fit_solve_findmin(Expr* M, Expr* V, const FitOpts* opts) {
     return coeffs;
 }
 
-/* ---- norm classification ---- */
-
-typedef enum { FIT_NORM_L2, FIT_NORM_L1, FIT_NORM_OTHER } FitNormKind;
-
-static FitNormKind fit_classify_norm(const Expr* fn) {
-    if (!fn || fn->type != EXPR_FUNCTION ||
-        fn->data.function.head->type != EXPR_SYMBOL ||
-        fn->data.function.head->data.symbol.name != SYM_Function ||
-        fn->data.function.arg_count < 1) {
-        return FIT_NORM_OTHER;
-    }
-    Expr* body = fn->data.function.args[fn->data.function.arg_count - 1];
-    if (!fit_head_is(body, "Norm")) return FIT_NORM_OTHER;
-    size_t na = body->data.function.arg_count;
-    if (na == 1) return FIT_NORM_L2;               /* Norm[#] is the 2-norm */
-    if (na == 2) {
-        Expr* p = body->data.function.args[1];
-        if (p->type == EXPR_INTEGER) {
-            if (p->data.integer == 2) return FIT_NORM_L2;
-            if (p->data.integer == 1) return FIT_NORM_L1;
-        }
-        double pv;
-        if (fit_to_double(p, &pv)) {
-            if (pv == 2.0) return FIT_NORM_L2;
-            if (pv == 1.0) return FIT_NORM_L1;
-        }
-        return FIT_NORM_OTHER;
-    }
-    return FIT_NORM_OTHER;
-}
-
-/* Top-level solver dispatch.  Returns an owned coefficient vector or NULL. */
+/* Top-level solver dispatch on boxed (exact / MPFR / machine) matrices.
+ * Returns an owned coefficient vector or NULL. */
 static Expr* fit_dispatch_solve(Expr* M, Expr* V, const FitOpts* opts) {
-    FitNormKind nk = opts->norm_fun ? fit_classify_norm(opts->norm_fun) : FIT_NORM_L2;
-
-    if (opts->reg_kind == FIT_REG_LASSO) {
-        if (opts->norm_fun && nk != FIT_NORM_L2)
-            return fit_solve_findmin(M, V, opts);
-        return fit_solve_lasso(M, V, opts);
-    }
-    if (nk == FIT_NORM_L1 && opts->reg_kind == FIT_REG_NONE)
+    FitNormKind nk = opts->norm_kind;
+    double lambda;
+    if (nk == FIT_NORM_L2) {
+        if (opts->nreg == 0)               return fit_solve_l2(M, V, opts);
+        if (fit_reg_quadratic_only(opts))  return fit_solve_quadreg(M, V, opts);
+        if (fit_reg_single_lasso(opts, &lambda)) return fit_solve_lasso(M, V, opts);
+    } else if (nk == FIT_NORM_L1 && opts->nreg == 0) {
         return fit_solve_irls_l1(M, V, opts);
-    if (nk == FIT_NORM_OTHER || (nk == FIT_NORM_L1 && opts->reg_kind != FIT_REG_NONE))
-        return fit_solve_findmin(M, V, opts);
-    /* nk == L2 (or no norm): plain L2 or ridge. */
-    if (opts->reg_kind == FIT_REG_TIKHONOV)
-        return fit_solve_tikhonov(M, V, opts);
-    return fit_solve_l2(M, V, opts);
+    }
+    return fit_solve_findmin(M, V, opts, "Fit");
 }
 
 /* ================================================================== *
@@ -1320,30 +1550,33 @@ static bool fit_fast_l2(double* A, const double* b, size_t npts, size_t nfun,
     return ok;
 }
 
-/* Ridge/Tikhonov: solve [A; sqrt(lam) I] a = [b; 0] via the packed LeastSquares
- * path.  No column scaling (it would distort the ||a||^2 penalty). */
-static bool fit_fast_ridge(const double* A, const double* b, size_t npts, size_t nfun,
-                           double lambda, double* cf) {
-    /* Ridge normal equations: (A^T A + lambda I) c = A^T b -- exactly
-     * numpy/sklearn ridge.  lambda I regularises the Gram matrix, so
-     * squaring the condition number (the usual objection to normal
-     * equations) is not a concern here; and it avoids forming and SVD-ing
-     * the (npts+nfun) x nfun augmented system, which for a tall design
-     * matrix cost ~8x scipy.  Same construction fit_irls_l1_dense uses. */
-    double lam = (lambda < 0.0) ? 0.0 : lambda;
+/* Quadratic regularization on buffers: the normal equations
+ *     (A^T A + sum_k lambda_k G_k^T G_k) c = A^T b,
+ * exactly numpy/sklearn ridge for G = I.  The regulariser makes the Gram
+ * matrix positive definite (for lambda > 0), so squaring the condition number
+ * -- the usual objection to normal equations -- is not a concern here; and it
+ * avoids forming and SVD-ing the (npts+m) x nfun augmented system, which for a
+ * tall design matrix cost ~8x scipy.  Same construction fit_irls_l1_dense uses.
+ * No column scaling (it would distort the penalty). */
+static bool fit_fast_quadreg(const double* A, const double* b, size_t npts, size_t nfun,
+                             const FitOpts* opts, double* cf) {
+    size_t ng = 0;
+    double* S = fit_reg_stack(opts, nfun, &ng);
     double* G   = malloc(sizeof(double) * (nfun ? nfun * nfun : 1));
     double* rhs = malloc(sizeof(double) * (nfun ? nfun : 1));
-    if (!G || !rhs) { free(G); free(rhs); return false; }
+    if (!G || !rhs) { free(G); free(rhs); free(S); return false; }
     for (size_t p = 0; p < nfun; p++) {
         for (size_t q = 0; q < nfun; q++) {
             double s = 0.0;
             for (size_t i = 0; i < npts; i++) s += A[i * nfun + p] * A[i * nfun + q];
-            G[p * nfun + q] = s + (p == q ? lam : 0.0);
+            for (size_t i = 0; i < ng; i++)   s += S[i * nfun + p] * S[i * nfun + q];
+            G[p * nfun + q] = s;
         }
         double s = 0.0;
         for (size_t i = 0; i < npts; i++) s += A[i * nfun + p] * b[i];
         rhs[p] = s;
     }
+    free(S);
     bool ok = fit_solve_dense(nfun, G, rhs, cf);
     free(G); free(rhs);
     return ok;
@@ -1351,10 +1584,10 @@ static bool fit_fast_ridge(const double* A, const double* b, size_t npts, size_t
 
 /* Arbitrary norm / combined objective: fast-built matrix, FindMinimum solve. */
 static bool fit_fast_findmin(const double* A, const double* b, size_t npts, size_t nfun,
-                             const FitOpts* opts, double* cf) {
+                             const FitOpts* opts, double* cf, const char* who) {
     Expr* M = fit_pack_matrix(A, npts, nfun);
     Expr* V = fit_pack_vector(b, npts);
-    Expr* c = fit_solve_findmin(M, V, opts);
+    Expr* c = fit_solve_findmin(M, V, opts, who);
     expr_free(M); expr_free(V);
     bool ok = c && fit_coeffs_to_doubles(c, nfun, cf);
     if (c) expr_free(c);
@@ -1379,39 +1612,38 @@ static void fit_snap_coeffs(double* cf, size_t nfun) {
  * fit_dispatch_solve does but entirely on double buffers.  A may be modified in
  * place (plain-L2 column scaling).  Returns a List of reals, or NULL on solver
  * failure.  Shared by the 3-arg fast path and the Fit[{m,v}] numeric path. */
-static Expr* fit_solve_buffers(double* A, const double* b, size_t npts, size_t nfun,
-                               const FitOpts* opts, const char* who) {
+Expr* fit_solve_design(double* A, const double* b, size_t npts, size_t nfun,
+                       const FitOpts* opts, const char* who) {
     double* cf = malloc(sizeof(double) * (nfun ? nfun : 1));
     bool ok = false;
-    FitNormKind nk = opts->norm_fun ? fit_classify_norm(opts->norm_fun) : FIT_NORM_L2;
+    FitNormKind nk = opts->norm_kind;
+    double lambda;
 
-    if (opts->reg_kind == FIT_REG_LASSO) {
-        if (opts->norm_fun && nk != FIT_NORM_L2) {
-            ok = fit_fast_findmin(A, b, npts, nfun, opts, cf);
-        } else {
-            double lambda;
-            if (fit_to_double(opts->reg_lambda, &lambda) && lambda >= 0.0) {
-                double* a = fit_lasso_dense(A, b, npts, nfun, lambda);
-                memcpy(cf, a, sizeof(double) * nfun); free(a); ok = true;
-            } else {
-                fit_warn(who, "reglam", "regularization parameter must be non-negative");
-            }
-        }
-    } else if (nk == FIT_NORM_L1 && opts->reg_kind == FIT_REG_NONE) {
+    if (nk == FIT_NORM_L2 && opts->nreg == 0) {
+        ok = fit_fast_l2(A, b, npts, nfun, cf, who);
+    } else if (nk == FIT_NORM_L2 && fit_reg_quadratic_only(opts)) {
+        ok = fit_fast_quadreg(A, b, npts, nfun, opts, cf);
+    } else if (nk == FIT_NORM_L2 && fit_reg_single_lasso(opts, &lambda)) {
+        double* a = fit_lasso_dense(A, b, npts, nfun, lambda);
+        memcpy(cf, a, sizeof(double) * nfun); free(a); ok = true;
+    } else if (nk == FIT_NORM_L1 && opts->nreg == 0) {
         bool sol_ok = true;
         double* a = fit_irls_l1_dense(A, b, npts, nfun, &sol_ok);
         if (sol_ok) { memcpy(cf, a, sizeof(double) * nfun); free(a); ok = true; }
         else fit_warn(who, "l1sing", "1-norm fit failed (singular system)");
-    } else if (nk == FIT_NORM_OTHER || (nk == FIT_NORM_L1 && opts->reg_kind != FIT_REG_NONE)) {
-        ok = fit_fast_findmin(A, b, npts, nfun, opts, cf);
-    } else if (opts->reg_kind == FIT_REG_TIKHONOV) {
-        double lambda;
-        if (fit_to_double(opts->reg_lambda, &lambda) && lambda >= 0.0)
-            ok = fit_fast_ridge(A, b, npts, nfun, lambda, cf);
-        else
-            fit_warn(who, "reglam", "regularization parameter must be non-negative");
     } else {
-        ok = fit_fast_l2(A, b, npts, nfun, cf, who);
+        /* A quadratic/LASSO term whose lambda is not a non-negative number is
+         * an input error, not something to hand the minimiser. */
+        for (size_t i = 0; i < opts->nreg; i++) {
+            FitRegKind k = opts->reg[i].kind;
+            if (k != FIT_REG_FUNCTION &&
+                (!fit_to_double(opts->reg[i].param, &lambda) || !(lambda >= 0.0))) {
+                fit_warn(who, "reglam", "regularization parameter must be non-negative");
+                free(cf);
+                return NULL;
+            }
+        }
+        ok = fit_fast_findmin(A, b, npts, nfun, opts, cf, who);
     }
 
     if (!ok) { free(cf); return NULL; }
@@ -1454,16 +1686,39 @@ static double* fit_read_vector_buffer(const Expr* v, size_t* n) {
     return fit_vector_doubles(v, n);
 }
 
-/* Attempt the machine-precision packed fast path for the 3-arg Fit form.  On
+/* Variable symbols of `vars` (a symbol or a List of symbols) as borrowed
+ * pointers; NULL when it is neither or the count is not `ncoord`. */
+static Expr** fit_varsyms_borrowed(Expr* vars, size_t ncoord) {
+    size_t nvar = fit_is_list(vars) ? fit_len(vars) : 1;
+    if (nvar != ncoord) return NULL;
+    Expr** varsyms = calloc(ncoord ? ncoord : 1, sizeof(Expr*));
+    if (fit_is_list(vars)) {
+        for (size_t k = 0; k < ncoord; k++) {
+            Expr* s = fit_elem(vars, k);
+            if (s->type != EXPR_SYMBOL) { free(varsyms); return NULL; }
+            varsyms[k] = s;
+        }
+    } else if (vars->type == EXPR_SYMBOL) {
+        varsyms[0] = vars;
+    } else {
+        free(varsyms);
+        return NULL;
+    }
+    return varsyms;
+}
+
+/* Attempt the machine-precision packed fast path for the data form.  On
  * success sets *handled=true and returns the coefficient vector (a List of
  * reals).  If the fast path does not apply — exact/MPFR precision, non-numeric
  * data, a variable/coordinate mismatch, or a basis column that stays symbolic —
  * sets *handled=false and returns NULL so the caller runs the symbolic path
  * (which emits any diagnostics).  On a genuine numeric solver failure sets
- * *handled=true and returns NULL. */
+ * *handled=true and returns NULL.  `offset` (or NULL) is subtracted from the
+ * response; *design_out / *resp_out, when asked for, receive the packed design
+ * matrix and the (shifted) response that were solved. */
 static Expr* fit_fast_3arg(const char* who, const Expr* data, Expr* vars,
-                           Expr** funs, size_t nfun, const FitOpts* opts,
-                           bool* handled) {
+                           Expr** funs, size_t nfun, Expr* offset, const FitOpts* opts,
+                           bool* handled, Expr** design_out, Expr** resp_out) {
     *handled = false;
     if (opts->wp_mode == FIT_WP_INFINITY || opts->wp_mode == FIT_WP_MPFR)
         return NULL;
@@ -1481,71 +1736,29 @@ static Expr* fit_fast_3arg(const char* who, const Expr* data, Expr* vars,
         return NULL;
 
     /* Extract variable symbols quietly; the symbolic path emits diagnostics
-     * on a mismatch.  varsyms are borrowed pointers into `vars`. */
-    size_t nvar = fit_is_list(vars) ? fit_len(vars) : 1;
-    if (nvar != ncoord) { free(coords); free(resp); return NULL; }
-    Expr** varsyms = calloc(ncoord ? ncoord : 1, sizeof(Expr*));
-    bool vok = true;
-    if (fit_is_list(vars)) {
-        for (size_t k = 0; k < ncoord; k++) {
-            Expr* s = fit_elem(vars, k);
-            if (s->type != EXPR_SYMBOL) { vok = false; break; }
-            varsyms[k] = s;
-        }
-    } else if (vars->type == EXPR_SYMBOL) {
-        varsyms[0] = vars;
-    } else {
-        vok = false;
-    }
-    if (!vok) { free(varsyms); free(coords); free(resp); return NULL; }
+     * on a mismatch. */
+    Expr** varsyms = fit_varsyms_borrowed(vars, ncoord);
+    if (!varsyms) { free(coords); free(resp); return NULL; }
 
     double* A = fit_build_design_fast(funs, nfun, coords, npts, ncoord, varsyms);
+    double* off = (A && offset)
+        ? fit_build_design_fast(&offset, 1, coords, npts, ncoord, varsyms) : NULL;
     free(varsyms);
     free(coords);
-    if (!A) { free(resp); return NULL; }
+    if (!A || (offset && !off)) { free(A); free(off); free(resp); return NULL; }
+    if (off) { for (size_t r = 0; r < npts; r++) resp[r] -= off[r]; free(off); }
 
     /* From here the fast path owns the outcome. */
     *handled = true;
-    Expr* coeffs = fit_solve_buffers(A, resp, npts, nfun, opts, who);
+    /* Handed back as properties: present like the data -- a visible NDArray
+     * only when the data was one, a packed List otherwise. */
+    uint8_t pres = is_ndarray(data) ? data->data.ndarray.present_as : NDA_HEAD_LIST;
+    if (design_out) { *design_out = fit_pack_matrix(A, npts, nfun); (*design_out)->data.ndarray.present_as = pres; }
+    if (resp_out)   { *resp_out = fit_pack_vector(resp, npts);      (*resp_out)->data.ndarray.present_as = pres; }
+    Expr* coeffs = fit_solve_design(A, resp, npts, nfun, opts, who);
     free(A);
     free(resp);
     return coeffs;
-}
-
-/* ================================================================== *
- *  Builtins                                                           *
- * ================================================================== */
-
-/* Fit[{m, v}] form: m a design matrix, v a response vector. */
-static Expr* fit_from_design(Expr* arg0, const FitOpts* opts) {
-    if (!fit_is_list(arg0) || fit_len(arg0) != 2) {
-        fit_warn("Fit", "mv", "Fit[{m, v}] expects a matrix and a vector");
-        return NULL;
-    }
-    Expr* m = fit_elem(arg0, 0);
-    Expr* v = fit_elem(arg0, 1);
-
-    /* Numeric machine fast path: read m/v (List-of-Lists or NDArray) into double
-     * buffers and solve on the buffer, tripping the LAPACK/dense solvers. */
-    if (opts->wp_mode != FIT_WP_INFINITY && opts->wp_mode != FIT_WP_MPFR) {
-        size_t rows = 0, cols = 0, vn = 0;
-        double* A = fit_read_matrix_buffer(m, &rows, &cols);
-        double* b = A ? fit_read_vector_buffer(v, &vn) : NULL;
-        if (A && b && rows > 0 && cols > 0 && vn == rows) {
-            Expr* coeffs = fit_solve_buffers(A, b, rows, cols, opts, "Fit");
-            free(A); free(b);
-            return coeffs;   /* NULL only on a genuine solver failure */
-        }
-        free(A); free(b);
-    }
-
-    /* Fallback: exact/MPFR, or a symbolic design matrix. */
-    if (!fit_is_list(m) || fit_len(m) == 0 || !fit_is_list(fit_elem(m, 0)) ||
-        !fit_is_list(v)) {
-        fit_warn("Fit", "mv", "Fit[{m, v}] expects a matrix and a vector");
-        return NULL;
-    }
-    return fit_dispatch_solve(m, v, opts);
 }
 
 /* True iff every entry of the List-of-Lists M is a numeric quantity. */
@@ -1560,31 +1773,11 @@ static bool fit_matrix_is_numeric(const Expr* M) {
     return true;
 }
 
-Expr* builtin_fit(Expr* res) {
-    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 1) return NULL;
-    Expr** args = res->data.function.args;
-    size_t argc = res->data.function.arg_count;
-
-    FitOpts opts;
-    size_t npos;
-    if (!fit_parse_options("Fit", args, argc, &npos, &opts)) return NULL;
-
-    if (npos == 1) {
-        return fit_from_design(args[0], &opts);
-    }
-    if (npos != 3) {
-        return NULL;  /* leave unevaluated */
-    }
-
-    Expr* data = args[0];
-    Expr* funs_list = args[1];
-    Expr* vars = args[2];
-    if (!fit_is_list(funs_list) || fit_len(funs_list) == 0) {
-        fit_warn("Fit", "funs", "second argument must be a non-empty list of functions");
-        return NULL;
-    }
-
-    size_t nfun = fit_len(funs_list);
+Expr* fit_coefficients(const Expr* data, Expr** funs, size_t nfun, Expr* vars,
+                       Expr* offset, const FitOpts* opts, const char* who,
+                       Expr** design_out, Expr** resp_out) {
+    if (design_out) *design_out = NULL;
+    if (resp_out) *resp_out = NULL;
 
     /* Machine-precision packed fast path (numeric data, machine WorkingPrecision).
      * Builds a packed float64 design matrix column-wise and routes the solve
@@ -1592,14 +1785,14 @@ Expr* builtin_fit(Expr* res) {
      * exact/MPFR/symbolic input. */
     {
         bool handled = false;
-        Expr* fastc = fit_fast_3arg("Fit", data, vars,
-                                    funs_list->data.function.args, nfun, &opts, &handled);
+        Expr* fastc = fit_fast_3arg(who, data, vars, funs, nfun, offset, opts, &handled,
+                                    design_out, resp_out);
         if (handled) {
-            Expr* out = fastc
-                ? fit_assemble_output(fastc, funs_list->data.function.args, nfun)
-                : NULL;
-            if (fastc) expr_free(fastc);
-            return out;
+            if (!fastc) {
+                if (design_out && *design_out) { expr_free(*design_out); *design_out = NULL; }
+                if (resp_out && *resp_out) { expr_free(*resp_out); *resp_out = NULL; }
+            }
+            return fastc;
         }
     }
 
@@ -1610,29 +1803,34 @@ Expr* builtin_fit(Expr* res) {
     Expr* M = NULL;
     Expr* V = NULL;
     Expr* coeffs = NULL;
-    Expr* out = NULL;
 
-    if (!fit_normalize_data(data, "Fit", &npts, &ncoord, &coords, &resp))
+    if (!fit_normalize_data(data, who, &npts, &ncoord, &coords, &resp))
         return NULL;
-    if (!fit_normalize_vars(vars, "Fit", ncoord, &varsyms, &nvar))
+    if (!fit_normalize_vars(vars, who, ncoord, &varsyms, &nvar))
         goto cleanup;
 
-    M = fit_build_design_matrix(funs_list->data.function.args, nfun,
-                                coords, npts, ncoord, varsyms);
+    M = fit_build_design_matrix(funs, nfun, coords, npts, ncoord, varsyms);
     /* A basis function that does not reduce to a number at the data points --
      * one in a variable that is not among vars -- leaves a symbolic design
      * matrix, and a "fit" through it is not a least-squares answer. */
     if (!fit_matrix_is_numeric(M)) {
-        fit_warn("Fit", "fitm", "Unable to solve for the fit parameters; the design "
+        fit_warn(who, "fitm", "Unable to solve for the fit parameters; the design "
                  "matrix is nonrectangular, non-numerical, or could not be inverted.");
         goto cleanup;
     }
     V = fit_build_response(resp, npts);
+    if (offset) {
+        Expr* O = fit_build_design_matrix(&offset, 1, coords, npts, ncoord, varsyms);
+        Expr* Oc = eval_and_free(expr_new_function(expr_new_symbol(SYM_Flatten),
+                                                   (Expr*[]){ O }, 1));
+        V = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
+                (Expr*[]){ V, expr_new_function(expr_new_symbol(SYM_Times),
+                                 (Expr*[]){ expr_new_integer(-1), Oc }, 2) }, 2));
+    }
 
-    coeffs = fit_dispatch_solve(M, V, &opts);
-    if (!coeffs) goto cleanup;
-
-    out = fit_assemble_output(coeffs, funs_list->data.function.args, nfun);
+    coeffs = fit_dispatch_solve(M, V, opts);
+    if (coeffs && design_out) { *design_out = M; M = NULL; }
+    if (coeffs && resp_out)   { *resp_out = V; V = NULL; }
 
 cleanup:
     fit_free_array(coords, npts * ncoord);
@@ -1640,7 +1838,289 @@ cleanup:
     fit_free_array(varsyms, nvar);
     if (M) expr_free(M);
     if (V) expr_free(V);
-    if (coeffs) expr_free(coeffs);
+    return coeffs;
+}
+
+/* ================================================================== *
+ *  Properties                                                         *
+ * ================================================================== */
+
+bool fit_parse_props(const char* who, Expr* spec, const char* const* names, size_t nnames,
+                     int* idx, size_t cap, size_t* nidx, bool* listed) {
+    *nidx = 0;
+    *listed = fit_is_list(spec);
+    size_t m = *listed ? fit_len(spec) : 1;
+    if (m > cap) return false;
+    for (size_t i = 0; i < m; i++) {
+        Expr* e = *listed ? fit_elem(spec, i) : spec;
+        int found = -1;
+        if (e->type == EXPR_STRING)
+            for (size_t q = 0; q < nnames; q++)
+                if (strcmp(e->data.string, names[q]) == 0) { found = (int)q; break; }
+        if (found < 0) {
+            char* txt = expr_to_string(e);
+            fit_warn(who, "prop", "%s is not a known property of %s", txt ? txt : "?", who);
+            free(txt);
+            return false;
+        }
+        idx[(*nidx)++] = found;
+    }
+    return true;
+}
+
+Expr* fit_vector_like(const Expr* like, const double* x, size_t n) {
+    int64_t dims[1] = { (int64_t)n };
+    void* buf = NULL;
+    Expr* nd = is_ndarray(like) ? ndbuild_open_like(like, 1, dims, NDT_FLOAT64, &buf)
+                                : ndbuild_open_f64((int64_t)n, (double**)&buf);
+    if (nd) { memcpy(buf, x, sizeof(double) * n); return nd; }
+    return fit_doubles_to_vector(x, n);
+}
+
+/* Coordinates / response from a packed or NDArray buffer. */
+static Expr* fit_nd_columns(const Expr* data, bool response) {
+    const NDArrayData* nd = &data->data.ndarray;
+    size_t n = (size_t)nd->dims[0];
+    size_t rowlen = nd->rank == 2 ? (size_t)nd->dims[1] : 1;
+    size_t ncoord = nd->rank == 2 ? rowlen - 1 : 1;
+    void* buf = NULL;
+    if (response || nd->rank == 1) {
+        int64_t dims[1] = { (int64_t)n };
+        bool exact = !response;             /* rank-1 coordinates are 1..n */
+        NDType dt = exact ? NDT_INT64 : nd->dtype;
+        Expr* out = ndbuild_open_like(data, 1, dims, dt, &buf);
+        if (!out) return NULL;
+        for (size_t r = 0; r < n; r++) {
+            if (exact) { ((int64_t*)buf)[r] = (int64_t)(r + 1); continue; }
+            size_t src = nd->rank == 2 ? r * rowlen + rowlen - 1 : r;
+            memcpy((char*)buf + r * ndt_elem_size(dt), (const char*)nd->data + src * ndt_elem_size(dt), ndt_elem_size(dt));
+        }
+        return out;
+    }
+    int64_t dims2[2] = { (int64_t)n, (int64_t)ncoord };
+    int rank = ncoord == 1 ? 1 : 2;
+    Expr* out = ndbuild_open_like(data, rank, dims2, nd->dtype, &buf);
+    if (!out) return NULL;
+    size_t es = ndt_elem_size(nd->dtype);
+    for (size_t r = 0; r < n; r++)
+        for (size_t c = 0; c < ncoord; c++)
+            memcpy((char*)buf + (r * ncoord + c) * es, (const char*)nd->data + (r * rowlen + c) * es, es);
+    return out;
+}
+
+Expr* fit_data_coordinates(const Expr* data) {
+    if (is_ndarray(data)) return fit_nd_columns(data, false);
+    size_t n = fit_len(data);
+    Expr** el = calloc(n ? n : 1, sizeof(Expr*));
+    for (size_t r = 0; r < n; r++) {
+        Expr* row = fit_elem(data, r);
+        if (!fit_is_list(row)) { el[r] = expr_new_integer((int64_t)(r + 1)); continue; }
+        size_t m = fit_len(row) - 1;
+        if (m == 1) { el[r] = expr_copy(fit_elem(row, 0)); continue; }
+        Expr** c = calloc(m ? m : 1, sizeof(Expr*));
+        for (size_t q = 0; q < m; q++) c[q] = expr_copy(fit_elem(row, q));
+        el[r] = fit_list(c, m);
+        free(c);
+    }
+    Expr* out = fit_list(el, n);
+    free(el);
+    return pack_offer(out);
+}
+
+Expr* fit_data_response(const Expr* data) {
+    if (is_ndarray(data)) return fit_nd_columns(data, true);
+    size_t n = fit_len(data);
+    Expr** el = calloc(n ? n : 1, sizeof(Expr*));
+    for (size_t r = 0; r < n; r++) {
+        Expr* row = fit_elem(data, r);
+        el[r] = expr_copy(fit_is_list(row) ? fit_elem(row, fit_len(row) - 1) : row);
+    }
+    Expr* out = fit_list(el, n);
+    free(el);
+    return pack_offer(out);
+}
+
+/* ================================================================== *
+ *  Builtins                                                           *
+ * ================================================================== */
+
+static const char* const FIT_PROP_NAMES[] = {
+    "BasisFunctions", "BestFit", "BestFitParameters", "Coordinates", "Data",
+    "DesignMatrix", "FitResiduals", "Function", "PredictedResponse", "Response"
+};
+enum { FP_BASIS, FP_BESTFIT, FP_PARAMS, FP_COORDS, FP_DATA, FP_DESIGN,
+       FP_RESIDUALS, FP_FUNCTION, FP_PREDICTED, FP_RESPONSE, FP_COUNT };
+
+/* The property is a strings spec: "prop" or {"prop", ...}. */
+static bool fit_is_prop_spec(const Expr* e) {
+    if (e->type == EXPR_STRING) return true;
+    if (!fit_is_list(e) || fit_len(e) == 0) return false;
+    for (size_t i = 0; i < fit_len(e); i++)
+        if (fit_elem(e, i)->type != EXPR_STRING) return false;
+    return true;
+}
+
+/* All the ingredients a property can be built from; NULL members are not
+ * available in that call form. */
+typedef struct {
+    Expr* data;       /* borrowed */
+    Expr* funs;       /* borrowed List */
+    Expr* vars;       /* borrowed */
+    Expr* coeffs;     /* borrowed */
+    Expr* design;     /* borrowed */
+    Expr* response;   /* borrowed: the response vector solved */
+} FitPropCtx;
+
+static Expr* fit_prop_value(int which, const FitPropCtx* c) {
+    switch (which) {
+        case FP_BASIS:  return c->funs ? expr_copy(c->funs) : NULL;
+        case FP_PARAMS: return expr_copy(c->coeffs);
+        case FP_BESTFIT:
+            if (!c->funs) return expr_copy(c->coeffs);
+            return fit_assemble_output(c->coeffs, c->funs->data.function.args, fit_len(c->funs));
+        case FP_FUNCTION: {
+            if (!c->funs) return NULL;
+            Expr* body = fit_assemble_output(c->coeffs, c->funs->data.function.args, fit_len(c->funs));
+            Expr* vl = fit_is_list(c->vars) ? expr_copy(c->vars)
+                     : expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ expr_copy(c->vars) }, 1);
+            return expr_new_function(expr_new_symbol(SYM_Function), (Expr*[]){ vl, body }, 2);
+        }
+        case FP_COORDS: return c->data ? fit_data_coordinates(c->data) : NULL;
+        case FP_DATA:   return c->data ? expr_copy(c->data) : NULL;
+        case FP_DESIGN: return c->design ? expr_copy(c->design) : NULL;
+        case FP_RESPONSE:
+            return c->data ? fit_data_response(c->data)
+                           : (c->response ? expr_copy(c->response) : NULL);
+        case FP_PREDICTED:
+            return eval_and_free(expr_new_function(expr_new_symbol(SYM_Dot),
+                       (Expr*[]){ expr_copy(c->design), expr_copy(c->coeffs) }, 2));
+        case FP_RESIDUALS: {
+            Expr* pr = eval_and_free(expr_new_function(expr_new_symbol(SYM_Dot),
+                           (Expr*[]){ expr_copy(c->design), expr_copy(c->coeffs) }, 2));
+            return eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
+                       (Expr*[]){ expr_copy(c->response),
+                                  expr_new_function(expr_new_symbol(SYM_Times),
+                                      (Expr*[]){ expr_new_integer(-1), pr }, 2) }, 2));
+        }
+        default: return NULL;
+    }
+}
+
+/* Answer the property spec from `c`; NULL (with Fit::prop) if one is not
+ * available in this call form. */
+static Expr* fit_answer_props(const int* idx, size_t nidx, bool listed, const FitPropCtx* c) {
+    Expr** el = calloc(nidx ? nidx : 1, sizeof(Expr*));
+    for (size_t i = 0; i < nidx; i++) {
+        el[i] = fit_prop_value(idx[i], c);
+        if (!el[i]) {
+            fit_warn("Fit", "prop", "the property %s is not available for Fit[{m, v}]",
+                     FIT_PROP_NAMES[idx[i]]);
+            for (size_t q = 0; q < i; q++) expr_free(el[q]);
+            free(el);
+            return NULL;
+        }
+    }
+    if (!listed) { Expr* one = el[0]; free(el); return one; }
+    Expr* l = fit_list(el, nidx);
+    free(el);
+    return l;
+}
+
+/* Fit[{m, v}] form: m a design matrix, v a response vector. */
+static Expr* fit_from_design(Expr* arg0, const FitOpts* opts, Expr* prop) {
+    if (!fit_is_list(arg0) || fit_len(arg0) != 2) {
+        fit_warn("Fit", "mv", "Fit[{m, v}] expects a matrix and a vector");
+        return NULL;
+    }
+    Expr* m = fit_elem(arg0, 0);
+    Expr* v = fit_elem(arg0, 1);
+    int idx[FP_COUNT * 4]; size_t nidx = 0; bool listed = false;
+    if (prop && !fit_parse_props("Fit", prop, FIT_PROP_NAMES, FP_COUNT, idx,
+                                 sizeof idx / sizeof idx[0], &nidx, &listed))
+        return NULL;
+
+    Expr* coeffs = NULL;
+    /* Numeric machine fast path: read m/v (List-of-Lists or NDArray) into double
+     * buffers and solve on the buffer, tripping the LAPACK/dense solvers. */
+    bool done = false;
+    if (opts->wp_mode != FIT_WP_INFINITY && opts->wp_mode != FIT_WP_MPFR) {
+        size_t rows = 0, cols = 0, vn = 0;
+        double* A = fit_read_matrix_buffer(m, &rows, &cols);
+        double* b = A ? fit_read_vector_buffer(v, &vn) : NULL;
+        if (A && b && rows > 0 && cols > 0 && vn == rows) {
+            coeffs = fit_solve_design(A, b, rows, cols, opts, "Fit");
+            done = true;     /* NULL only on a genuine solver failure */
+        }
+        free(A); free(b);
+    }
+    if (!done) {
+        /* Fallback: exact/MPFR, or a symbolic design matrix. */
+        if (!fit_is_list(m) || fit_len(m) == 0 || !fit_is_list(fit_elem(m, 0)) ||
+            !fit_is_list(v)) {
+            fit_warn("Fit", "mv", "Fit[{m, v}] expects a matrix and a vector");
+            return NULL;
+        }
+        coeffs = fit_dispatch_solve(m, v, opts);
+    }
+    if (!coeffs || !prop) return coeffs;
+    FitPropCtx c = { NULL, NULL, NULL, coeffs, m, v };
+    Expr* out = fit_answer_props(idx, nidx, listed, &c);
+    expr_free(coeffs);
+    return out;
+}
+
+Expr* builtin_fit(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 1) return NULL;
+    Expr** args = res->data.function.args;
+    size_t argc = res->data.function.arg_count;
+
+    FitOpts opts;
+    size_t npos;
+    if (!fit_parse_options("Fit", args, argc, &npos, &opts)) return NULL;
+
+    if (npos == 1) return fit_from_design(args[0], &opts, NULL);
+    if (npos == 2 && fit_is_prop_spec(args[1])) return fit_from_design(args[0], &opts, args[1]);
+    if (npos != 3 && npos != 4) {
+        return NULL;  /* leave unevaluated */
+    }
+    Expr* prop = npos == 4 ? args[3] : NULL;
+    if (prop && !fit_is_prop_spec(prop)) {
+        fit_warn("Fit", "prop", "the fourth argument must be a property name or a list of them");
+        return NULL;
+    }
+    int idx[FP_COUNT * 4]; size_t nidx = 0; bool listed = false;
+    if (prop && !fit_parse_props("Fit", prop, FIT_PROP_NAMES, FP_COUNT, idx,
+                                 sizeof idx / sizeof idx[0], &nidx, &listed))
+        return NULL;
+
+    Expr* data = args[0];
+    Expr* funs_list = args[1];
+    Expr* vars = args[2];
+    if (!fit_is_list(funs_list) || fit_len(funs_list) == 0) {
+        fit_warn("Fit", "funs", "second argument must be a non-empty list of functions");
+        return NULL;
+    }
+    size_t nfun = fit_len(funs_list);
+
+    bool need_mat = false;
+    for (size_t i = 0; i < nidx; i++)
+        need_mat = need_mat || idx[i] == FP_DESIGN || idx[i] == FP_PREDICTED || idx[i] == FP_RESIDUALS;
+    Expr* design = NULL;
+    Expr* resp = NULL;
+    Expr* coeffs = fit_coefficients(data, funs_list->data.function.args, nfun, vars, NULL,
+                                    &opts, "Fit", need_mat ? &design : NULL,
+                                    need_mat ? &resp : NULL);
+    if (!coeffs) return NULL;
+    Expr* out;
+    if (!prop) {
+        out = fit_assemble_output(coeffs, funs_list->data.function.args, nfun);
+    } else {
+        FitPropCtx c = { data, funs_list, vars, coeffs, design, resp };
+        out = fit_answer_props(idx, nidx, listed, &c);
+    }
+    expr_free(coeffs);
+    if (design) expr_free(design);
+    if (resp) expr_free(resp);
     return out;
 }
 
@@ -1732,6 +2212,31 @@ cleanup:
     if (M) expr_free(M);
     expr_free(funs_list);
     return out;
+}
+
+/* ================================================================== *
+ *  Exported core (fit.h) -- thin public names over the static pieces   *
+ * ================================================================== */
+
+bool fit_value_to_double(const Expr* e, double* out) { return fit_to_double(e, out); }
+
+long fit_data_mpfr_bits(const Expr* e) {
+#ifdef USE_MPFR
+    return fit_max_mpfr_bits(e);
+#else
+    (void)e;
+    return 0;
+#endif
+}
+
+bool fit_read_numeric_data(const Expr* data, size_t* npts, size_t* ncoord,
+                           double** coords, double** resp) {
+    return fit_read_numeric(data, npts, ncoord, coords, resp);
+}
+
+double* fit_design_buffer(Expr** funs, size_t nfun, const double* coords,
+                          size_t npts, size_t ncoord, Expr** varsyms) {
+    return fit_build_design_fast(funs, nfun, coords, npts, ncoord, varsyms);
 }
 
 /* ================================================================== *

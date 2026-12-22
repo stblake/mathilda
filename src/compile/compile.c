@@ -2062,6 +2062,20 @@ Expr* multinomial_try_expand(const Expr* e) {
     return out;
 }
 
+/* E^x is Exp[x]: lowered through the Exp opcode / kernel rather than the
+ * general pow(e, x), which is ~2.5x slower over an array and a few ulps away
+ * from Exp[x] (the interpreter's E^x on a machine value is Exp's kernel too).
+ * Returns an owned Exp[x], or NULL when `e` is not E^x. */
+Expr* compile_e_power_as_exp(const Expr* e) {
+    if (e->type != EXPR_FUNCTION || e->data.function.arg_count != 2 ||
+        e->data.function.head->type != EXPR_SYMBOL ||
+        e->data.function.head->data.symbol.name != SYM_Power) return NULL;
+    const Expr* b = e->data.function.args[0];
+    if (b->type != EXPR_SYMBOL || b->data.symbol.name != SYM_E) return NULL;
+    return expr_new_function(expr_new_symbol(SYM_Exp),
+                             (Expr*[]){ expr_copy(e->data.function.args[1]) }, 1);
+}
+
 Expr* norm_try_expand(const Expr* e) {
     if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL
         || e->data.function.head->data.symbol.name != SYM_Norm) return NULL;
@@ -2311,6 +2325,10 @@ static bool emit_node(Ctx* c, const Expr* e, Val* out) {
     }
     if (h == SYM_Multinomial) {
         Expr* ex = multinomial_try_expand(e);
+        if (ex) { bool ok = emit_node(c, ex, out); expr_free(ex); return ok; }
+    }
+    if (h == SYM_Power) {
+        Expr* ex = compile_e_power_as_exp(e);
         if (ex) { bool ok = emit_node(c, ex, out); expr_free(ex); return ok; }
     }
 

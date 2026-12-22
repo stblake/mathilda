@@ -136,6 +136,7 @@
 #include "stats.h"
 #include "partitions.h"
 #include "fit.h"
+#include "find_fit.h"
 #include "info.h"
 #include "meminfo.h"
 #include "parallel.h"
@@ -1356,6 +1357,7 @@ void core_init(void) {
     void matfunc_init(void);
     matfunc_init();
     fit_init();
+    find_fit_init();
     readwrite_init();
     void readlist_init(void);
     readlist_init();

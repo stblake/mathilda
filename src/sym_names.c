@@ -242,6 +242,7 @@ const char* SYM_FEAST = NULL;
 const char* SYM_Factor = NULL;
 const char* SYM_FactorList = NULL;
 const char* SYM_Fit = NULL;
+const char* SYM_FindFit = NULL;
 const char* SYM_FitRegularization = NULL;
 const char* SYM_FactorSquareFree = NULL;
 const char* SYM_FactorSquareFreeList = NULL;
@@ -1554,6 +1555,7 @@ void sym_names_init(void) {
     SYM_ListCorrelate              = intern_symbol("ListCorrelate");
     SYM_ListGradient               = intern_symbol("ListGradient");
     SYM_Fit                        = intern_symbol("Fit");
+    SYM_FindFit                    = intern_symbol("FindFit");
     SYM_FitRegularization          = intern_symbol("FitRegularization");
     SYM_FactorSquareFree           = intern_symbol("FactorSquareFree");
     SYM_FactorSquareFreeList       = intern_symbol("FactorSquareFreeList");

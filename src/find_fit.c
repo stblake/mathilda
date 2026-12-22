@@ -1,0 +1,2269 @@
+/* find_fit.c — FindFit.
+ *
+ *   FindFit[data, expr, pars, vars]
+ *   FindFit[data, {expr, cons}, pars, vars]
+ *   FindFit[data, exprspec, pars, vars, "prop" | {"prop1", ...}]
+ *
+ * finds numerical values of the parameters `pars` that make `expr` (a function
+ * of the variables `vars`) a best fit to `data`, and returns {p1 -> v1, ...}.
+ *
+ * Data is {f1, f2, ...} (coordinate 1, 2, ...) or {{x1, y1, ..., f1}, ...}, as
+ * a List, a packed List or a visible NDArray.  A parameter is p (start 1),
+ * {p, p0}, {p, p0, p1} or {p, p0, lo, hi} (start p0, kept inside [lo, hi]);
+ * indexed parameters a[1] are allowed.
+ *
+ * Solution strategy (the first arm that applies)
+ * ----------------------------------------------
+ *  1. LINEAR.  When every D[expr, p_j] is free of the parameters, the model is
+ *     a + sum p_j f_j(x) and the fit is Fit's problem: the design matrix
+ *     f_j(x_i) is built column-wise by fit_design_buffer and solved by
+ *     fit_solve_design, which handles every norm and regularization Fit does.
+ *     The answer is the global optimum and does not depend on start values.
+ *  2. LEVENBERG-MARQUARDT.  A 2-norm fit with no constraint other than a
+ *     parameter box and with at most quadratic regularization (Tikhonov /
+ *     Variation / Curvature, appended to the residual as rows sqrt(l) G p)
+ *     is solved by a scaled LM (Nielsen damping, Marquardt column scaling,
+ *     a thin QR of the Jacobian per iteration and a small k x k damped solve
+ *     per trial step), projected onto the box.
+ *  3. GENERAL.  Any other norm, a LASSO / TotalVariation / function
+ *     regularizer, constraints, an explicit FindMinimum method, or
+ *     Method -> NMinimize is handed to FindMinimum / NMinimize.  They see an
+ *     OPAQUE objective Internal`FindFitObjective[id, p1, ...] evaluated here
+ *     on the residual buffer (never a per-point symbolic sum, whose symbolic
+ *     gradient grows with the data), and an exact gradient
+ *     Internal`FindFitGradient[id, j, p1, ...] (J^T times the derivative of the
+ *     norm, plus the symbolic gradient of the regularization).
+ *
+ * The residual and the Jacobian are evaluated in the cheapest tier that works:
+ * a program compiled with the variables as rank-1 machine arrays (one call per
+ * model or Jacobian column per iteration), then a scalar program run over the
+ * points, then the interpreter with the variables bound to packed columns,
+ * then the interpreter point by point.  D[expr, p_j] gives the Jacobian, or
+ * the Gradient option, or central differences (Gradient -> "FiniteDifference",
+ * or when D does not reduce to numbers).
+ *
+ * WorkingPrecision above machine precision first solves at machine precision
+ * and then refines: Gauss-Newton steps solved by LeastSquares at the working
+ * precision for arms 1-2, FindMinimum at the working precision on the explicit
+ * objective for arm 3.
+ *
+ * Memory: the builtin follows the evaluator's ownership contract (it never
+ * frees `res`); everything an FfProblem owns is released by ff_problem_free on
+ * every path.
+ */
+
+#include "find_fit.h"
+#include "fit.h"
+#include "expr.h"
+#include "eval.h"
+#include "symtab.h"
+#include "sym_names.h"
+#include "attr.h"
+#include "match.h"
+#include "numeric.h"
+#include "common.h"
+#include "ndarray.h"
+#include "pack.h"
+#include "message.h"
+#include "print.h"
+#include "arithmetic.h"
+#include "compile/compile.h"
+#include "numerical_calculus/findmin_internal.h"
+
+#include <float.h>
+#include <math.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define FF "FindFit"
+#define FF_DEFAULT_MAXIT 100
+
+/* ================================================================== *
+ *  Small helpers                                                      *
+ * ================================================================== */
+
+static bool ff_is_list(const Expr* e) { return head_is(e, SYM_List); }
+static size_t ff_len(const Expr* e) {
+    return (e && e->type == EXPR_FUNCTION) ? e->data.function.arg_count : 0;
+}
+static Expr* ff_at(const Expr* e, size_t i) { return e->data.function.args[i]; }
+
+static Expr* ff_list_take(Expr** elems, size_t n) {
+    return expr_new_function(expr_new_symbol(SYM_List), elems, n);
+}
+static Expr* ff_fn1(const char* h, Expr* a) {
+    return expr_new_function(expr_new_symbol(h), (Expr*[]){ a }, 1);
+}
+static Expr* ff_fn2(const char* h, Expr* a, Expr* b) {
+    return expr_new_function(expr_new_symbol(h), (Expr*[]){ a, b }, 2);
+}
+static Expr* ff_reals_list(const double* x, size_t n) {
+    Expr** el = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) el[i] = expr_new_real(x[i]);
+    Expr* l = ff_list_take(el, n);
+    free(el);
+    return l;
+}
+static bool ff_is_rule(const Expr* e) {
+    return e && e->type == EXPR_FUNCTION && e->data.function.arg_count == 2 &&
+           (head_is(e, SYM_Rule) || head_is(e, SYM_RuleDelayed)) &&
+           e->data.function.args[0]->type == EXPR_SYMBOL;
+}
+static bool ff_contains_head(const Expr* e, const char* h) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_SYMBOL &&
+        e->data.function.head->data.symbol.name == h) return true;
+    if (ff_contains_head(e->data.function.head, h)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (ff_contains_head(e->data.function.args[i], h)) return true;
+    return false;
+}
+static bool ff_contains_sym(const Expr* e, const char* name) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == name;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (ff_contains_sym(e->data.function.head, name)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (ff_contains_sym(e->data.function.args[i], name)) return true;
+    return false;
+}
+
+/* Wrap a double column as a float64 rank-1 NDArray (copying). */
+static Expr* ff_col_nd(const double* x, size_t n) {
+    double* buf = malloc(sizeof(double) * (n ? n : 1));
+    memcpy(buf, x, sizeof(double) * n);
+    int64_t dims[1] = { (int64_t)n };
+    return expr_new_ndarray_raw(1, dims, buf, NDT_FLOAT64);
+}
+
+/* Read an evaluated value that should be n reals (an NDArray, a List, or a
+ * scalar to broadcast) into out[].  False on anything else. */
+static bool ff_read_vector(const Expr* v, size_t n, double* out) {
+    if (is_ndarray(v)) {
+        const NDArrayData* nd = &v->data.ndarray;
+        if (nd->rank != 1 || (size_t)nd->dims[0] != n || ndt_is_complex(nd->dtype)) return false;
+        if (nd->dtype == NDT_FLOAT64) memcpy(out, nd->data, sizeof(double) * n);
+        else for (size_t i = 0; i < n; i++) { double im; ndt_get(nd->data, i, nd->dtype, &out[i], &im); }
+        for (size_t i = 0; i < n; i++) if (!isfinite(out[i])) return false;
+        return true;
+    }
+    if (ff_is_list(v)) {
+        if (ff_len(v) != n) return false;
+        for (size_t i = 0; i < n; i++) {
+            const Expr* el = ff_at(v, i);
+            if (el->type == EXPR_REAL) out[i] = el->data.real;
+            else if (!fit_value_to_double(el, &out[i])) return false;
+            if (!isfinite(out[i])) return false;
+        }
+        return true;
+    }
+    double s;
+    if (v->type == EXPR_REAL) s = v->data.real;
+    else if (!fit_value_to_double(v, &s)) return false;
+    if (!isfinite(s)) return false;
+    for (size_t i = 0; i < n; i++) out[i] = s;
+    return true;
+}
+
+/* ================================================================== *
+ *  The problem                                                        *
+ * ================================================================== */
+
+typedef enum { FF_M_AUTO, FF_M_LM, FF_M_NMIN, FF_M_FINDMIN } FfMethod;
+
+typedef enum { FF_PROP_RULES, FF_PROP_BESTFIT, FF_PROP_FUNCTION, FF_PROP_COORDS,
+               FF_PROP_RESPONSE, FF_PROP_PREDICTED, FF_PROP_RESIDUALS } FfProp;
+
+typedef struct {
+    int64_t id;                 /* key of the opaque objective / gradient      */
+    /* data */
+    size_t  n, d, k;            /* points, coordinates, parameters             */
+    double* X;                  /* column-major: coordinate c of point i at X[c*n+i] */
+    double* y;                  /* response                                    */
+    Expr**  xcol;               /* d float64 NDArray columns of X              */
+    const Expr* data;           /* borrowed: the user's data                   */
+    /* symbols */
+    Expr**  psym;               /* effective (symbol) parameters               */
+    Expr**  porig;              /* the parameters as the user wrote them       */
+    bool*   pfresh;             /* psym[j] synthesized for an indexed a[j]     */
+    Expr**  vsym;               /* variables                                   */
+    const char** names;         /* k + d compile argument names                */
+    /* model */
+    Expr*   model;              /* over psym / vsym                            */
+    Expr*   model_user;         /* the evaluated user expression (porig)       */
+    Expr**  dmodel;             /* k derivative expressions, or NULL           */
+    bool    fd;                 /* Jacobian by central differences             */
+    Expr*   cons;               /* constraints as the user wrote them, or NULL */
+    /* compiled tiers */
+    CompiledProgram*  cvec;     /* model, variables as rank-1 arrays           */
+    CompiledProgram** cvec_d;   /* k derivative columns (entries may be NULL)  */
+    CompiledProgram** cscal;    /* k+1 all-real programs: model, d_1..d_k      */
+    bool    cscal_jac;          /* cscal[1..k] all present                      */
+    bool    compiled;           /* ff_prepare_compile has run                   */
+    /* Hoisted shared subexpressions (vector tier): the expensive var-dependent
+     * subtrees that occur more than once across the model and its derivative
+     * columns (Exp[-k x] in a Exp[-k x] + c and in both derivatives), each
+     * compiled on its own and cached at the last parameter point, so a
+     * Jacobian at an accepted trial point reuses the transcendentals the trial
+     * already computed. */
+    size_t  nt;
+    Expr**  tsym;               /* fresh symbols standing for the subtrees      */
+    CompiledProgram** tprog;    /* subtree i over (params, vars)                */
+    CompiledProgram*  hvec;     /* model over (params, vars, temporaries)       */
+    CompiledProgram** hvec_d;   /* derivative columns, likewise                 */
+    long*   hcol_t;             /* column j IS temporary hcol_t[j] (else -1)    */
+    Expr**  tval;               /* temporaries at tp (NDArrays)                 */
+    double* tp;
+    bool    tvalid;
+    bool    cvec_ok, cscal_ok;  /* tier still trusted (cleared on decline)      */
+    /* bounds */
+    FmBox*  boxes;              /* k, or NULL                                  */
+    /* options */
+    FitOpts fo;
+    FfMethod method;
+    Expr*   method_name;        /* borrowed: the FindMinimum method string     */
+    Expr*   nmin_sub;           /* borrowed: {"NMinimize", subopts...}         */
+    int64_t maxit;
+    double  ag, pg;             /* goals in digits                             */
+    long    wp_bits;            /* 0: machine                                  */
+    Expr*   evalmon;            /* borrowed                                    */
+    Expr*   stepmon;            /* borrowed                                    */
+    Expr*   user_grad;          /* borrowed: Gradient -> {...}                 */
+    Expr**  fm_opts;            /* borrowed FindMinimum-family option rules    */
+    size_t  nfm_opts;
+    /* monitors */
+    FmVarBind* binds;
+    bool    bound;
+    /* quadratic regularization rows (LM) */
+    double* S;                  /* ns x k row-major                            */
+    size_t  ns;
+    /* opaque-objective state */
+    Expr*   reg_total;          /* sum of regularization terms over psym       */
+    Expr**  reg_grad;           /* its gradient, or NULL                        */
+    double* gc_p;               /* gradient cache key                          */
+    double* gc_g;               /* gradient cache value                        */
+    bool    gc_valid;
+} FfProblem;
+
+/* Problems the opaque builtins may be asked about.  A stack: a FindFit inside a
+ * model evaluated by another FindFit nests. */
+static FfProblem** g_ff_active = NULL;
+static size_t g_ff_nactive = 0, g_ff_capactive = 0;
+static int64_t g_ff_next_id = 1;
+
+static void ff_register(FfProblem* P) {
+    if (g_ff_nactive == g_ff_capactive) {
+        size_t nc = g_ff_capactive ? 2 * g_ff_capactive : 4;
+        FfProblem** a = realloc(g_ff_active, nc * sizeof(*a));
+        if (!a) return;
+        g_ff_active = a; g_ff_capactive = nc;
+    }
+    g_ff_active[g_ff_nactive++] = P;
+}
+static void ff_unregister(FfProblem* P) {
+    for (size_t i = g_ff_nactive; i-- > 0; )
+        if (g_ff_active[i] == P) {
+            memmove(&g_ff_active[i], &g_ff_active[i + 1],
+                    (g_ff_nactive - i - 1) * sizeof(*g_ff_active));
+            g_ff_nactive--;
+            return;
+        }
+}
+static FfProblem* ff_lookup(int64_t id) {
+    for (size_t i = g_ff_nactive; i-- > 0; )
+        if (g_ff_active[i]->id == id) return g_ff_active[i];
+    return NULL;
+}
+
+/* Internal symbol `FindFit`Private`<kind><depth>x<j>`: a hoisted temporary
+ * (kind 't') or the stand-in for an indexed parameter (kind 'p').  Names are
+ * reused across calls -- a fresh counter per call (nm_fresh_symbol) interned a
+ * new name every fit, and the intern table only grows -- and keyed by nesting
+ * depth so a FindFit inside a model being fitted gets its own. */
+static Expr* ff_internal_symbol(char kind, size_t depth, size_t j) {
+    char buf[64];
+    snprintf(buf, sizeof buf, "FindFit`Private`%c%zux%zu", kind, depth, j);
+    return expr_new_symbol(buf);
+}
+
+static void ff_free_exprs(Expr** a, size_t n) {
+    if (!a) return;
+    for (size_t i = 0; i < n; i++) if (a[i]) expr_free(a[i]);
+    free(a);
+}
+
+static void ff_unbind(FfProblem* P) {
+    if (!P->bound) return;
+    for (size_t j = 0; j < P->k; j++) { fm_bind_clear_temp(&P->binds[j]); }
+    for (size_t j = P->k; j-- > 0; ) fm_bind_restore(&P->binds[j]);
+    P->bound = false;
+}
+
+static void ff_problem_free(FfProblem* P) {
+    if (!P) return;
+    ff_unregister(P);
+    ff_unbind(P);
+    free(P->binds);
+    free(P->X); free(P->y);
+    ff_free_exprs(P->xcol, P->d);
+    if (P->cvec) compiled_free(P->cvec);
+    if (P->cvec_d) { for (size_t j = 0; j < P->k; j++) if (P->cvec_d[j]) compiled_free(P->cvec_d[j]); free(P->cvec_d); }
+    if (P->cscal) { for (size_t j = 0; j <= P->k; j++) if (P->cscal[j]) compiled_free(P->cscal[j]); free(P->cscal); }
+    if (P->hvec) compiled_free(P->hvec);
+    if (P->hvec_d) { for (size_t j = 0; j < P->k; j++) if (P->hvec_d[j]) compiled_free(P->hvec_d[j]); free(P->hvec_d); }
+    free(P->hcol_t);
+    if (P->tprog) { for (size_t i = 0; i < P->nt; i++) if (P->tprog[i]) compiled_free(P->tprog[i]); free(P->tprog); }
+    ff_free_exprs(P->tval, P->nt);
+    free(P->tp);
+    if (P->tsym) {
+        for (size_t i = 0; i < P->nt; i++) {
+            const char* nm = P->tsym[i]->data.symbol.name;
+            expr_free(P->tsym[i]);
+            symtab_remove_symbol(nm);
+        }
+        free(P->tsym);
+    }
+    ff_free_exprs(P->dmodel, P->k);
+    if (P->model) expr_free(P->model);
+    if (P->model_user) expr_free(P->model_user);
+    if (P->cons) expr_free(P->cons);
+    if (P->reg_total) expr_free(P->reg_total);
+    ff_free_exprs(P->reg_grad, P->k);
+    /* Synthesized parameter symbols: free the nodes, then drop their symtab
+     * entries (a compile or a monitor binding may have created them). */
+    if (P->psym) {
+        for (size_t j = 0; j < P->k; j++) {
+            if (!P->psym[j]) continue;
+            const char* nm = P->pfresh && P->pfresh[j] ? P->psym[j]->data.symbol.name : NULL;
+            expr_free(P->psym[j]);
+            if (nm) symtab_remove_symbol(nm);
+        }
+        free(P->psym);
+    }
+    ff_free_exprs(P->porig, P->k);
+    free(P->pfresh);
+    ff_free_exprs(P->vsym, P->d);
+    free(P->names);
+    free(P->boxes);
+    free(P->S);
+    free(P->gc_p); free(P->gc_g);
+    free(P->fm_opts);
+    free(P);
+}
+
+/* ================================================================== *
+ *  Monitors                                                           *
+ * ================================================================== */
+
+/* Evaluate `mon` with the parameters Block-bound to p (as FindMinimum does). */
+static void ff_fire(FfProblem* P, Expr* mon, const double* p) {
+    if (!mon) return;
+    if (!P->bound) {
+        if (!P->binds) P->binds = calloc(P->k, sizeof(FmVarBind));
+        for (size_t j = 0; j < P->k; j++)
+            fm_bind_snapshot(&P->binds[j], P->psym[j]->data.symbol.name);
+        P->bound = true;
+    }
+    Expr** vals = malloc(sizeof(Expr*) * P->k);
+    for (size_t j = 0; j < P->k; j++) vals[j] = expr_new_real(p[j]);
+    Expr* null = expr_new_symbol(SYM_Null);
+    Expr* r = fm_eval_with_bindings(null, P->binds, vals, P->k, mon, numeric_machine_spec());
+    if (r) expr_free(r);
+    expr_free(null);
+    ff_free_exprs(vals, P->k);
+}
+
+/* ================================================================== *
+ *  Model / Jacobian evaluation                                        *
+ * ================================================================== */
+
+static CompiledProgram* ff_compile(const Expr* body, const char* const* names,
+                                   size_t k, size_t d, bool vector) {
+    CompileType* t = malloc(sizeof(CompileType) * (k + d));
+    for (size_t j = 0; j < k; j++) t[j] = CT_REAL;
+    for (size_t c = 0; c < d; c++) t[k + c] = vector ? CT_ARRAY(CT_REAL, 1) : CT_REAL;
+    CompiledProgram* p = compile_expr(body, names, t, k + d);   /* d counts any temporaries */
+    free(t);
+    if (!p) return NULL;
+    CompileType rt = compiled_result_type(p);
+    bool ok = vector
+        ? (rt == CT_REAL || rt == CT_INT || rt == CT_ARRAY(CT_REAL, 1) || rt == CT_ARRAY(CT_INT, 1))
+        : compiled_program_all_real(p);
+    if (!ok) { compiled_free(p); return NULL; }
+    return p;
+}
+
+/* Run a vector program: parameters p, variables the NDArray columns. */
+static bool ff_run_vec_t(FfProblem* P, const CompiledProgram* prog, const double* p,
+                         Expr* const* temps, size_t nt, double* out) {
+    size_t k = P->k, d = P->d;
+    CompileValue* args = malloc(sizeof(CompileValue) * (k + d + nt));
+    for (size_t j = 0; j < k; j++) { args[j].type = CT_REAL; args[j].v.r = p[j]; }
+    for (size_t c = 0; c < d; c++) { args[k + c].type = CT_ARRAY(CT_REAL, 1); args[k + c].v.a = P->xcol[c]; }
+    for (size_t i = 0; i < nt; i++) { args[k + d + i].type = CT_ARRAY(CT_REAL, 1); args[k + d + i].v.a = temps[i]; }
+    CompileValue o;
+    bool ok = compiled_eval(prog, args, &o);
+    free(args);
+    if (!ok) return false;
+    if (CT_IS_ARRAY(o.type)) {
+        ok = ff_read_vector(o.v.a, P->n, out);
+        expr_free(o.v.a);
+        return ok;
+    }
+    double s = o.type == CT_REAL ? o.v.r : o.type == CT_INT ? (double)o.v.i : NAN;
+    if (!isfinite(s)) return false;
+    for (size_t i = 0; i < P->n; i++) out[i] = s;
+    return true;
+}
+
+static bool ff_run_vec(FfProblem* P, const CompiledProgram* prog, const double* p, double* out) {
+    return ff_run_vec_t(P, prog, p, NULL, 0, out);
+}
+
+/* The hoisted temporaries at p (cached at the last point asked for). */
+static bool ff_temps(FfProblem* P, const double* p) {
+    if (P->tvalid && memcmp(P->tp, p, sizeof(double) * P->k) == 0) return true;
+    P->tvalid = false;
+    size_t k = P->k, d = P->d;
+    CompileValue* args = malloc(sizeof(CompileValue) * (k + d));
+    for (size_t j = 0; j < k; j++) { args[j].type = CT_REAL; args[j].v.r = p[j]; }
+    for (size_t c = 0; c < d; c++) { args[k + c].type = CT_ARRAY(CT_REAL, 1); args[k + c].v.a = P->xcol[c]; }
+    bool ok = true;
+    for (size_t i = 0; i < P->nt && ok; i++) {
+        if (P->tval[i]) { expr_free(P->tval[i]); P->tval[i] = NULL; }
+        CompileValue o;
+        ok = compiled_eval(P->tprog[i], args, &o);
+        if (!ok) break;
+        if (!CT_IS_ARRAY(o.type) || o.v.a->type != EXPR_NDARRAY ||
+            o.v.a->data.ndarray.dtype != NDT_FLOAT64 || o.v.a->data.ndarray.rank != 1 ||
+            (size_t)o.v.a->data.ndarray.dims[0] != P->n) {
+            if (CT_IS_ARRAY(o.type)) expr_free(o.v.a);
+            ok = false;
+            break;
+        }
+        P->tval[i] = o.v.a;
+    }
+    free(args);
+    if (!ok) return false;
+    memcpy(P->tp, p, sizeof(double) * k);
+    P->tvalid = true;
+    return true;
+}
+
+/* A vector-compiled model (j < 0) or derivative column j at p: the hoisted
+ * program first, then the plain one. */
+static bool ff_vec(FfProblem* P, long j, const double* p, double* out) {
+    if (j >= 0 && P->hcol_t && P->hcol_t[j] >= 0 && P->cvec_ok && ff_temps(P, p)) {
+        memcpy(out, P->tval[P->hcol_t[j]]->data.ndarray.data, sizeof(double) * P->n);
+        return true;
+    }
+    const CompiledProgram* h = j < 0 ? P->hvec : (P->hvec_d ? P->hvec_d[j] : NULL);
+    if (h && P->cvec_ok && ff_temps(P, p) && ff_run_vec_t(P, h, p, P->tval, P->nt, out))
+        return true;
+    const CompiledProgram* c = j < 0 ? P->cvec : (P->cvec_d ? P->cvec_d[j] : NULL);
+    return c && P->cvec_ok && ff_run_vec(P, c, p, out);
+}
+
+/* The interpreter: `e` with the parameters at p and the variables bound to the
+ * packed columns, evaluated once; falling back point by point. */
+static bool ff_interp(FfProblem* P, Expr* e, const double* p, double* out) {
+    size_t k = P->k, d = P->d, n = P->n;
+    bool ok = false;
+    arith_warnings_mute_push();
+    MatchEnv* env = env_new();
+    for (size_t j = 0; j < k; j++) {
+        Expr* v = expr_new_real(p[j]);
+        env_set(env, P->psym[j]->data.symbol.name, v);
+        expr_free(v);
+    }
+    for (size_t c = 0; c < d; c++) env_set(env, P->vsym[c]->data.symbol.name, P->xcol[c]);
+    Expr* r = eval_and_free(replace_bindings(e, env));
+    env_free(env);
+    if (r) { ok = ff_read_vector(r, n, out); expr_free(r); }
+    if (!ok) {
+        ok = true;
+        for (size_t i = 0; i < n && ok; i++) {
+            MatchEnv* pe = env_new();
+            for (size_t j = 0; j < k; j++) {
+                Expr* v = expr_new_real(p[j]);
+                env_set(pe, P->psym[j]->data.symbol.name, v);
+                expr_free(v);
+            }
+            for (size_t c = 0; c < d; c++) {
+                Expr* v = expr_new_real(P->X[c * n + i]);
+                env_set(pe, P->vsym[c]->data.symbol.name, v);
+                expr_free(v);
+            }
+            Expr* ri = eval_and_free(replace_bindings(e, pe));
+            env_free(pe);
+            double s = NAN;
+            if (ri && ri->type == EXPR_REAL) s = ri->data.real;
+            else if (!(ri && fit_value_to_double(ri, &s))) s = NAN;
+            if (isfinite(s)) out[i] = s; else ok = false;
+            if (ri) expr_free(ri);
+        }
+    }
+    arith_warnings_mute_pop();
+    return ok;
+}
+
+/* Scalar compiled programs over the points: progs[0..m-1] share the argument
+ * layout; out_cols[q] (n each) receives program q. */
+static bool ff_run_scalar(FfProblem* P, CompiledProgram* const* progs, size_t m,
+                          const double* p, double** out_cols) {
+    size_t k = P->k, d = P->d, n = P->n;
+    double* args = malloc(sizeof(double) * (k + d));
+    double* o = malloc(sizeof(double) * (m ? m : 1));
+    memcpy(args, p, sizeof(double) * k);
+    bool ok = true;
+    for (size_t i = 0; i < n && ok; i++) {
+        for (size_t c = 0; c < d; c++) args[k + c] = P->X[c * n + i];
+        ok = compiled_eval_real_batch((const CompiledProgram* const*)progs, m, args, k + d, o);
+        if (ok) for (size_t q = 0; q < m; q++) out_cols[q][i] = o[q];
+    }
+    free(args); free(o);
+    return ok;
+}
+
+/* f(x_i; p) for every point.  Fires the EvaluationMonitor. */
+static bool ff_eval_model(FfProblem* P, const double* p, double* out) {
+    ff_fire(P, P->evalmon, p);
+    if (ff_vec(P, -1, p, out)) return true;
+    if (P->cscal && P->cscal[0] && P->cscal_ok) {
+        double* cols[1] = { out };
+        if (ff_run_scalar(P, P->cscal, 1, p, cols)) return true;
+    }
+    return ff_interp(P, P->model, p, out);
+}
+
+/* Column-major Jacobian of the model at p: column j at J + j * ld (ld >= n;
+ * the least-squares solve keeps its regularization rows below the n data
+ * rows, so its leading dimension is larger than n). */
+static bool ff_eval_jac(FfProblem* P, const double* p, double* J, size_t ld) {
+    size_t n = P->n, k = P->k;
+    if (!P->fd) {
+        bool ok = true;
+        /* Vector-compiled columns where available, then the scalar batch, then
+         * the interpreter, per column. */
+        bool need_scalar = false;
+        for (size_t j = 0; j < k; j++) {
+            if (ff_vec(P, (long)j, p, J + j * ld)) continue;
+            need_scalar = true;
+            break;
+        }
+        if (!need_scalar) return true;
+        if (P->cscal && P->cscal_jac && P->cscal_ok) {
+            double** cols = malloc(sizeof(double*) * k);
+            for (size_t j = 0; j < k; j++) cols[j] = J + j * ld;
+            ok = ff_run_scalar(P, P->cscal + 1, k, p, cols);
+            free(cols);
+            if (ok) return true;
+        }
+        ok = true;
+        for (size_t j = 0; j < k && ok; j++) ok = ff_interp(P, P->dmodel[j], p, J + j * ld);
+        if (ok) return true;
+        /* D gave something that does not evaluate to numbers: switch to
+         * differences for the rest of the solve. */
+        P->fd = true;
+    }
+    /* Central differences, h ~ eps^(1/3) scaled to the parameter. */
+    double* pp = malloc(sizeof(double) * k);
+    double* fp = malloc(sizeof(double) * n);
+    double* fm = malloc(sizeof(double) * n);
+    bool ok = true;
+    Expr* save = P->evalmon; P->evalmon = NULL;    /* probes are not evaluations */
+    for (size_t j = 0; j < k && ok; j++) {
+        memcpy(pp, p, sizeof(double) * k);
+        double h = 6.0554544523933395e-06 * (fabs(p[j]) > 1.0 ? fabs(p[j]) : 1.0);
+        pp[j] = p[j] + h;
+        volatile double hp = pp[j] - p[j];
+        ok = ff_eval_model(P, pp, fp);
+        pp[j] = p[j] - h;
+        volatile double hm = p[j] - pp[j];
+        if (ok) ok = ff_eval_model(P, pp, fm);
+        if (ok) for (size_t i = 0; i < n; i++) J[j * ld + i] = (fp[i] - fm[i]) / (hp + hm);
+    }
+    P->evalmon = save;
+    free(pp); free(fp); free(fm);
+    return ok;
+}
+
+/* The derivative columns: D[model, p_j], unless given or differenced. */
+static void ff_prepare_derivs(FfProblem* P) {
+    size_t k = P->k, d = P->d;
+    P->names = malloc(sizeof(char*) * (k + d));
+    for (size_t j = 0; j < k; j++) P->names[j] = P->psym[j]->data.symbol.name;
+    for (size_t c = 0; c < d; c++) P->names[k + c] = P->vsym[c]->data.symbol.name;
+
+    if (!P->fd && !P->dmodel) {
+        P->dmodel = calloc(k, sizeof(Expr*));
+        for (size_t j = 0; j < k && !P->fd; j++) {
+            Expr* dj = eval_and_free(ff_fn2(SYM_D, expr_copy(P->model), expr_copy(P->psym[j])));
+            /* A derivative the system could not take (an opaque f[x_?NumericQ],
+             * an unevaluated D) is not a Jacobian. */
+            if (!dj || ff_contains_head(dj, SYM_Derivative) || ff_contains_head(dj, SYM_D))
+                P->fd = true;
+            P->dmodel[j] = dj;
+        }
+        if (P->fd) { ff_free_exprs(P->dmodel, k); P->dmodel = NULL; }
+    }
+}
+
+static bool ff_depends_on_vars(const FfProblem* P, const Expr* e) {
+    for (size_t c = 0; c < P->d; c++)
+        if (ff_contains_sym(e, P->vsym[c]->data.symbol.name)) return true;
+    return false;
+}
+
+/* A node worth computing once: anything but the cheap arithmetic heads
+ * (Plus, Times, and Power to an integer). */
+static bool ff_expensive(const Expr* e) {
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    if (h == SYM_Plus || h == SYM_Times || h == SYM_List) return false;
+    if (h == SYM_Power && e->data.function.arg_count == 2 &&
+        e->data.function.args[1]->type == EXPR_INTEGER) return false;
+    return true;
+}
+
+#define FF_MAX_HOIST 8
+static void ff_collect(const FfProblem* P, const Expr* e, Expr** cand, int* cnt, size_t* nc) {
+    if (e->type != EXPR_FUNCTION) return;
+    if (ff_expensive(e) && ff_depends_on_vars(P, e)) {
+        for (size_t i = 0; i < *nc; i++)
+            if (expr_eq((Expr*)e, cand[i])) { cnt[i]++; return; }
+        if (*nc < 4 * FF_MAX_HOIST) { cand[*nc] = (Expr*)e; cnt[(*nc)++] = 1; }
+        return;                       /* maximal: do not look inside */
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        ff_collect(P, e->data.function.args[i], cand, cnt, nc);
+}
+
+/* Build the hoisted programs; leaves P->nt == 0 when nothing is shared or a
+ * piece does not compile. */
+static void ff_prepare_hoist(FfProblem* P) {
+    size_t k = P->k, d = P->d;
+    Expr* cand[4 * FF_MAX_HOIST]; int cnt[4 * FF_MAX_HOIST]; size_t nc = 0;
+    ff_collect(P, P->model, cand, cnt, &nc);
+    for (size_t j = 0; j < k; j++) ff_collect(P, P->dmodel[j], cand, cnt, &nc);
+    Expr* from[FF_MAX_HOIST]; size_t nt = 0;
+    for (size_t i = 0; i < nc && nt < FF_MAX_HOIST; i++) if (cnt[i] >= 2) from[nt++] = cand[i];
+    if (nt == 0) return;
+    Expr** tsym = malloc(sizeof(Expr*) * nt);
+    for (size_t i = 0; i < nt; i++) tsym[i] = ff_internal_symbol('t', g_ff_nactive, i);
+    const char** names = malloc(sizeof(char*) * (k + d + nt));
+    memcpy(names, P->names, sizeof(char*) * (k + d));
+    for (size_t i = 0; i < nt; i++) names[k + d + i] = tsym[i]->data.symbol.name;
+    bool ok = true;
+    CompiledProgram** tprog = calloc(nt, sizeof(CompiledProgram*));
+    for (size_t i = 0; i < nt && ok; i++) {
+        tprog[i] = ff_compile(from[i], P->names, k, d, true);
+        ok = tprog[i] && CT_IS_ARRAY(compiled_result_type(tprog[i]));
+    }
+    CompiledProgram* hvec = NULL;
+    CompiledProgram** hvec_d = calloc(k, sizeof(CompiledProgram*));
+    long* hcol_t = malloc(sizeof(long) * (k ? k : 1));
+    if (ok) {
+        Expr* m = nm_subst(P->model, from, tsym, nt);
+        hvec = ff_compile(m, names, k, d + nt, true);
+        expr_free(m);
+        ok = hvec != NULL;
+    }
+    for (size_t j = 0; j < k && ok; j++) {
+        Expr* dj = nm_subst(P->dmodel[j], from, tsym, nt);
+        hcol_t[j] = -1;
+        for (size_t i = 0; i < nt; i++)        /* the column is a temporary itself */
+            if (dj->type == EXPR_SYMBOL && dj->data.symbol.name == tsym[i]->data.symbol.name)
+                hcol_t[j] = (long)i;
+        if (hcol_t[j] < 0) hvec_d[j] = ff_compile(dj, names, k, d + nt, true);
+        expr_free(dj);
+        ok = hcol_t[j] >= 0 || hvec_d[j] != NULL;
+    }
+    free(names);
+    if (!ok) {
+        for (size_t i = 0; i < nt; i++) if (tprog[i]) compiled_free(tprog[i]);
+        free(tprog);
+        if (hvec) compiled_free(hvec);
+        for (size_t j = 0; j < k; j++) if (hvec_d[j]) compiled_free(hvec_d[j]);
+        free(hvec_d);
+        free(hcol_t);
+        for (size_t i = 0; i < nt; i++) {
+            const char* nm = tsym[i]->data.symbol.name;
+            expr_free(tsym[i]);
+            symtab_remove_symbol(nm);
+        }
+        free(tsym);
+        return;
+    }
+    P->nt = nt; P->tsym = tsym; P->tprog = tprog; P->hvec = hvec; P->hvec_d = hvec_d;
+    P->hcol_t = hcol_t;
+    P->tval = calloc(nt, sizeof(Expr*));
+    P->tp = malloc(sizeof(double) * (k ? k : 1));
+}
+
+/* The compiled tiers (vector, hoisted, scalar).  Idempotent. */
+static void ff_prepare_compile(FfProblem* P) {
+    if (P->compiled) return;
+    P->compiled = true;
+    size_t k = P->k, d = P->d;
+    P->cvec = ff_compile(P->model, P->names, k, d, true);
+    P->cvec_ok = P->cscal_ok = true;
+    if (P->dmodel) {
+        P->cvec_d = calloc(k, sizeof(CompiledProgram*));
+        for (size_t j = 0; j < k; j++) P->cvec_d[j] = ff_compile(P->dmodel[j], P->names, k, d, true);
+    }
+    /* The scalar tier is the fallback when the vector program cannot be built
+     * (a head with a scalar lowering only); skip it otherwise. */
+    bool vec_all = P->cvec != NULL;
+    if (P->dmodel) for (size_t j = 0; j < k; j++) vec_all = vec_all && P->cvec_d[j];
+    if (vec_all && P->dmodel) ff_prepare_hoist(P);
+    if (!vec_all) {
+        P->cscal = calloc(k + 1, sizeof(CompiledProgram*));
+        P->cscal[0] = ff_compile(P->model, P->names, k, d, false);
+        P->cscal_jac = P->dmodel != NULL && P->cscal[0] != NULL;
+        if (P->dmodel)
+            for (size_t j = 0; j < k; j++) {
+                P->cscal[j + 1] = ff_compile(P->dmodel[j], P->names, k, d, false);
+                if (!P->cscal[j + 1]) P->cscal_jac = false;
+            }
+    }
+}
+
+/* ================================================================== *
+ *  Residuals of the least-squares problem                             *
+ * ================================================================== */
+
+/* r = f(p) - y (n rows), then the quadratic-regularization rows S p. */
+static bool ff_residual(FfProblem* P, const double* p, double* r, double* F) {
+    size_t n = P->n, k = P->k;
+    if (!ff_eval_model(P, p, r)) return false;
+    double s = 0.0;
+    for (size_t i = 0; i < n; i++) { r[i] -= P->y[i]; s += r[i] * r[i]; }
+    for (size_t q = 0; q < P->ns; q++) {
+        double v = 0.0;
+        for (size_t j = 0; j < k; j++) v += P->S[q * k + j] * p[j];
+        r[n + q] = v; s += v * v;
+    }
+    if (!isfinite(s)) return false;
+    *F = s;
+    return true;
+}
+
+/* ================================================================== *
+ *  Levenberg-Marquardt                                                *
+ * ================================================================== */
+
+/* Householder QR of the m x c column-major A (overwritten).  On return R
+ * (c x c, column-major, upper) and qtb = (Q^T b)[0..c-1]; b is overwritten
+ * with Q^T b.  A rank-deficient column leaves a zero diagonal. */
+static void ff_qr(double* A, size_t m, size_t c, double* b, double* R) {
+    for (size_t j = 0; j < c; j++) {
+        double* a = A + j * m;
+        double nrm = 0.0, scale = 0.0;
+        for (size_t i = j; i < m; i++) { double v = fabs(a[i]); if (v > scale) scale = v; }
+        if (scale > 0.0) {
+            for (size_t i = j; i < m; i++) { double v = a[i] / scale; nrm += v * v; }
+            nrm = scale * sqrt(nrm);
+        }
+        if (nrm == 0.0) {
+            for (size_t i = 0; i < c; i++) R[j * c + i] = i < j ? a[i] : 0.0;
+            continue;
+        }
+        double alpha = a[j] > 0.0 ? -nrm : nrm;
+        /* v = a - alpha e_j, stored in a[j..m); beta = 1 / (v^T v / 2) */
+        a[j] -= alpha;
+        double vtv = 0.0;
+        for (size_t i = j; i < m; i++) vtv += a[i] * a[i];
+        double beta = 2.0 / vtv;
+        for (size_t t = j + 1; t < c; t++) {
+            double* at = A + t * m;
+            double s = 0.0;
+            for (size_t i = j; i < m; i++) s += a[i] * at[i];
+            s *= beta;
+            for (size_t i = j; i < m; i++) at[i] -= s * a[i];
+        }
+        { double s = 0.0;
+          for (size_t i = j; i < m; i++) s += a[i] * b[i];
+          s *= beta;
+          for (size_t i = j; i < m; i++) b[i] -= s * a[i]; }
+        for (size_t i = 0; i < c; i++) R[j * c + i] = i < j ? a[i] : (i == j ? alpha : 0.0);
+    }
+}
+
+/* Solve min || [R; sqrt(lam) D] x + [qtb; 0] || for the c x c upper R
+ * (column-major), by a small Householder QR of the 2c x c stack.  x = -sol. */
+static bool ff_damped_solve(const double* R, const double* qtb, const double* D,
+                            double lam, size_t c, double* x) {
+    size_t m = 2 * c;
+    double* A = calloc(m * c, sizeof(double));
+    double* b = calloc(m, sizeof(double));
+    double* Rs = malloc(sizeof(double) * c * c);
+    double sl = sqrt(lam);
+    for (size_t j = 0; j < c; j++) {
+        for (size_t i = 0; i <= j; i++) A[j * m + i] = R[j * c + i];
+        A[j * m + c + j] = sl * D[j];
+    }
+    for (size_t i = 0; i < c; i++) b[i] = -qtb[i];
+    ff_qr(A, m, c, b, Rs);
+    bool ok = true;
+    for (size_t ii = c; ii-- > 0; ) {
+        double s = b[ii];
+        for (size_t j = ii + 1; j < c; j++) s -= Rs[j * c + ii] * x[j];
+        double dg = Rs[ii * c + ii];
+        if (fabs(dg) < 1e-300) { ok = false; x[ii] = 0.0; continue; }
+        x[ii] = s / dg;
+    }
+    free(A); free(b); free(Rs);
+    return ok;
+}
+
+static void ff_project(const FfProblem* P, double* p) {
+    if (!P->boxes) return;
+    for (size_t j = 0; j < P->k; j++) {
+        if (P->boxes[j].has_lo && p[j] < P->boxes[j].lo) p[j] = P->boxes[j].lo;
+        if (P->boxes[j].has_hi && p[j] > P->boxes[j].hi) p[j] = P->boxes[j].hi;
+    }
+}
+
+typedef enum { FF_LM_CONV, FF_LM_MAXIT, FF_LM_STALL, FF_LM_FAIL } FfLmStatus;
+
+/* Cholesky of the c x c SPD matrix A (row-major, overwritten by L in the
+ * lower triangle).  False if a pivot is not positive. */
+static bool ff_chol(double* A, size_t c) {
+    for (size_t j = 0; j < c; j++) {
+        double d = A[j * c + j];
+        for (size_t t = 0; t < j; t++) d -= A[j * c + t] * A[j * c + t];
+        if (!(d > 0.0)) return false;
+        d = sqrt(d);
+        A[j * c + j] = d;
+        for (size_t i = j + 1; i < c; i++) {
+            double v = A[i * c + j];
+            for (size_t t = 0; t < j; t++) v -= A[i * c + t] * A[j * c + t];
+            A[i * c + j] = v / d;
+        }
+    }
+    return true;
+}
+static void ff_chol_solve(const double* L, size_t c, const double* b, double* x) {
+    for (size_t i = 0; i < c; i++) {
+        double v = b[i];
+        for (size_t t = 0; t < i; t++) v -= L[i * c + t] * x[t];
+        x[i] = v / L[i * c + i];
+    }
+    for (size_t i = c; i-- > 0; ) {
+        double v = x[i];
+        for (size_t t = i + 1; t < c; t++) v -= L[t * c + i] * x[t];
+        x[i] = v / L[i * c + i];
+    }
+}
+
+/* G = J^T J (k x k, row-major) and g = J^T r in ONE sweep over the rows of
+ * the column-major m x k Jacobian: the solve's only O(m k^2) work, and
+ * memory-bound, so one pass instead of a QR's ~3k passes matters. */
+static void ff_gram(const double* J, const double* r, size_t m, size_t k, double* G, double* g) {
+    memset(G, 0, sizeof(double) * k * k);
+    memset(g, 0, sizeof(double) * k);
+    if (k == 1) {
+        double s0 = 0.0, s1 = 0.0;
+        for (size_t i = 0; i < m; i++) { double a = J[i]; s0 += a * a; s1 += a * r[i]; }
+        G[0] = s0; g[0] = s1;
+        return;
+    }
+    if (k == 2) {
+        const double* a = J; const double* b = J + m;
+        double aa = 0, ab = 0, bb = 0, ar = 0, br = 0;
+        for (size_t i = 0; i < m; i++) {
+            double x = a[i], y = b[i], z = r[i];
+            aa += x * x; ab += x * y; bb += y * y; ar += x * z; br += y * z;
+        }
+        G[0] = aa; G[1] = G[2] = ab; G[3] = bb; g[0] = ar; g[1] = br;
+        return;
+    }
+    if (k == 3) {
+        const double* a = J; const double* b = J + m; const double* c = J + 2 * m;
+        double aa = 0, ab = 0, ac = 0, bb = 0, bc = 0, cc = 0, ar = 0, br = 0, cr = 0;
+        for (size_t i = 0; i < m; i++) {
+            double x = a[i], y = b[i], w = c[i], z = r[i];
+            aa += x * x; ab += x * y; ac += x * w; bb += y * y; bc += y * w; cc += w * w;
+            ar += x * z; br += y * z; cr += w * z;
+        }
+        G[0] = aa; G[1] = G[3] = ab; G[2] = G[6] = ac; G[4] = bb; G[5] = G[7] = bc; G[8] = cc;
+        g[0] = ar; g[1] = br; g[2] = cr;
+        return;
+    }
+    /* General k: blocks of rows, accumulating the upper triangle. */
+    for (size_t p = 0; p < k; p++) {
+        const double* jp = J + p * m;
+        for (size_t q = p; q < k; q++) {
+            const double* jq = J + q * m;
+            double s = 0.0;
+            for (size_t i = 0; i < m; i++) s += jp[i] * jq[i];
+            G[p * k + q] = G[q * k + p] = s;
+        }
+        double s = 0.0;
+        for (size_t i = 0; i < m; i++) s += jp[i] * r[i];
+        g[p] = s;
+    }
+}
+
+/* Levenberg-Marquardt on F(p) = ||r(p)||^2 (r includes the quadratic
+ * regularization rows).  Marquardt scaling D_j = max over iterations of
+ * ||J_j||; Nielsen's damping update.  Each iteration forms J^T J and J^T r in
+ * one pass and solves the damped k x k system by Cholesky; when the
+ * column-scaled Gram matrix is too ill-conditioned for the normal equations
+ * (reciprocal condition < 1e-10, i.e. cond(J) > 1e5) that iteration uses a
+ * Householder QR of J instead, which does not square the condition number.
+ * Box bounds: variables held on a binding bound are frozen, steps are
+ * projected. */
+static FfLmStatus ff_lm(FfProblem* P, double* p, double* Fout) {
+    size_t n = P->n, k = P->k, m = n + P->ns;
+    double* r   = malloc(sizeof(double) * (m ? m : 1));
+    double* rt  = malloc(sizeof(double) * (m ? m : 1));
+    double* qb  = NULL;
+    double* J   = malloc(sizeof(double) * (m ? m : 1) * k);
+    double* Jf  = NULL;
+    double* R   = malloc(sizeof(double) * k * k);
+    double* G   = malloc(sizeof(double) * k * k);
+    double* Gf  = malloc(sizeof(double) * k * k);
+    double* L   = malloc(sizeof(double) * k * k);
+    double* Dg  = calloc(k, sizeof(double));
+    double* Df  = malloc(sizeof(double) * k);
+    double* g   = malloc(sizeof(double) * k);
+    double* gf  = malloc(sizeof(double) * k);
+    double* dlt = malloc(sizeof(double) * k);
+    double* xs  = malloc(sizeof(double) * k);
+    double* pt  = malloc(sizeof(double) * k);
+    size_t* fr  = malloc(sizeof(size_t) * k);
+    bool*   act = malloc(sizeof(bool) * k);
+    FfLmStatus st = FF_LM_MAXIT;
+
+    double atol = pow(10.0, -P->ag), rtol = pow(10.0, -P->pg);
+    double ftol = pow(10.0, -2.0 * P->pg);
+    if (ftol < 4.0 * DBL_EPSILON) ftol = 4.0 * DBL_EPSILON;
+
+    ff_project(P, p);
+    double F;
+    if (!ff_residual(P, p, r, &F)) { st = FF_LM_FAIL; *Fout = INFINITY; goto done; }
+    /* Rounding in F: each r_i = f_i - y_i carries ~eps |y_i|, so F = ||r||^2
+     * is known to about 2 eps ||y|| ||r||; fnoise * sqrt(F) is that bound
+     * with a safety factor. */
+    double fnoise = 0.0;
+    for (size_t i = 0; i < n; i++) fnoise += P->y[i] * P->y[i];
+    fnoise = 16.0 * DBL_EPSILON * sqrt(fnoise);
+    double lam = 1e-3, nu = 2.0;
+    int64_t it;
+    for (it = 0; it < P->maxit; it++) {
+        if (F == 0.0) { st = FF_LM_CONV; break; }
+        if (!ff_eval_jac(P, p, J, m)) { st = FF_LM_FAIL; break; }
+        for (size_t q = 0; q < P->ns; q++)
+            for (size_t j = 0; j < k; j++) J[j * m + n + q] = P->S[q * k + j];
+        ff_gram(J, r, m, k, G, g);
+        for (size_t j = 0; j < k; j++) {
+            double cn = sqrt(G[j * k + j]);
+            if (cn > Dg[j]) Dg[j] = cn;
+        }
+        if (P->boxes) fm_box_binding_mask(p, g, k, P->boxes, act);
+        else memset(act, 0, sizeof(bool) * k);
+        size_t kf = 0;
+        double gmax = 0.0, rn = sqrt(F);
+        for (size_t j = 0; j < k; j++) {
+            if (act[j]) continue;
+            fr[kf++] = j;
+            double dj = Dg[j] > 0.0 ? Dg[j] : 1.0;
+            double gc = fabs(g[j]) / (dj * rn);
+            if (gc > gmax) gmax = gc;
+        }
+        if (kf == 0 || gmax <= 1e-15) { st = FF_LM_CONV; break; }
+        for (size_t t = 0; t < kf; t++) {
+            Df[t] = Dg[fr[t]] > 0.0 ? Dg[fr[t]] : 1.0;
+            gf[t] = g[fr[t]];
+            for (size_t u = 0; u < kf; u++) Gf[t * kf + u] = G[fr[t] * k + fr[u]];
+        }
+        /* Conditioning of the column-scaled Gram matrix decides the solver. */
+        bool use_qr = false;
+        {
+            for (size_t t = 0; t < kf; t++)
+                for (size_t u = 0; u < kf; u++) L[t * kf + u] = Gf[t * kf + u] / (Df[t] * Df[u]);
+            if (!ff_chol(L, kf)) use_qr = true;
+            else {
+                double dmin = INFINITY, dmax = 0.0;
+                for (size_t t = 0; t < kf; t++) {
+                    double dd = L[t * kf + t] * L[t * kf + t];
+                    if (dd < dmin) dmin = dd;
+                    if (dd > dmax) dmax = dd;
+                }
+                use_qr = !(dmin > 1e-10 * dmax);
+            }
+        }
+        double qn2 = 0.0;
+        if (use_qr) {
+            if (!Jf) { Jf = malloc(sizeof(double) * (m ? m : 1) * k); qb = malloc(sizeof(double) * (m ? m : 1)); }
+            for (size_t t = 0; t < kf; t++) memcpy(Jf + t * m, J + fr[t] * m, sizeof(double) * m);
+            memcpy(qb, r, sizeof(double) * m);
+            ff_qr(Jf, m, kf, qb, R);
+            for (size_t t = 0; t < kf; t++) qn2 += qb[t] * qb[t];
+        }
+
+        bool accepted = false, small_step = false;
+        double Fnew = F;
+        for (int tries = 0; tries < 64; tries++) {
+            if (use_qr) {
+                ff_damped_solve(R, qb, Df, lam, kf, xs);
+            } else {
+                for (size_t t = 0; t < kf; t++) {
+                    for (size_t u = 0; u < kf; u++) L[t * kf + u] = Gf[t * kf + u];
+                    L[t * kf + t] += lam * Df[t] * Df[t];
+                }
+                double* ng = dlt;                   /* scratch: -gf */
+                for (size_t t = 0; t < kf; t++) ng[t] = -gf[t];
+                if (!ff_chol(L, kf)) { lam *= nu; nu *= 2.0; if (lam > 1e30) break; continue; }
+                ff_chol_solve(L, kf, ng, xs);
+            }
+            for (size_t j = 0; j < k; j++) dlt[j] = 0.0;
+            for (size_t t = 0; t < kf; t++) dlt[fr[t]] = xs[t];
+            for (size_t j = 0; j < k; j++) pt[j] = p[j] + dlt[j];
+            ff_project(P, pt);
+            bool tiny = true;
+            for (size_t j = 0; j < k; j++) {
+                dlt[j] = pt[j] - p[j];
+                if (fabs(dlt[j]) > atol + rtol * fabs(p[j])) tiny = false;
+            }
+            /* predicted reduction of the linearised model, on the free set */
+            double pred;
+            if (use_qr) {
+                double pr = 0.0;
+                for (size_t i = 0; i < kf; i++) {
+                    double s2 = qb[i];
+                    for (size_t t = i; t < kf; t++) s2 += R[t * kf + i] * dlt[fr[t]];
+                    pr += s2 * s2;
+                }
+                pred = qn2 - pr;
+            } else {
+                double dg = 0.0, dGd = 0.0;
+                for (size_t t = 0; t < kf; t++) {
+                    double dt = dlt[fr[t]], gd = 0.0;
+                    dg += dt * gf[t];
+                    for (size_t u = 0; u < kf; u++) gd += Gf[t * kf + u] * dlt[fr[u]];
+                    dGd += dt * gd;
+                }
+                pred = -(2.0 * dg + dGd);
+            }
+            double Ft;
+            bool ok = ff_residual(P, pt, rt, &Ft);
+            double rho = (ok && pred > 0.0) ? (F - Ft) / pred : -1.0;
+            /* A step already below the goals is the converged Gauss-Newton
+             * correction; its decrease of F is below F's rounding (F changes
+             * as the SQUARE of the step), so accept it unless F rose beyond
+             * rounding -- rejecting it threw away the last ~1e-9 of the
+             * parameters. */
+            bool final_step = ok && tiny && Ft <= F + fnoise * sqrt(F);
+            if (ok && ((Ft <= F && rho > 1e-4) || final_step)) {
+                double* sw = r; r = rt; rt = sw;
+                memcpy(p, pt, sizeof(double) * k);
+                Fnew = Ft;
+                double tq = 2.0 * rho - 1.0;
+                double fac = 1.0 - tq * tq * tq;
+                lam *= fac > 1.0 / 3.0 ? fac : 1.0 / 3.0;
+                if (lam < 1e-16) lam = 1e-16;
+                nu = 2.0;
+                accepted = true;
+                small_step = tiny;
+                ff_fire(P, P->stepmon, p);
+                break;
+            }
+            if (tiny) { small_step = true; break; }
+            lam *= nu; nu *= 2.0;
+            if (lam > 1e30) break;
+        }
+        if (!accepted) {
+            /* No decrease is available: a step below the goals means we are
+             * at the minimum to the requested tolerance. */
+            st = small_step ? FF_LM_CONV : FF_LM_STALL;
+            break;
+        }
+        double dF = F - Fnew;
+        F = Fnew;
+        if (small_step || dF <= ftol * F) { st = FF_LM_CONV; break; }
+    }
+    if (it >= P->maxit) st = FF_LM_MAXIT;
+    *Fout = F;
+done:
+    free(r); free(rt); free(qb); free(J); free(Jf); free(R); free(G); free(Gf); free(L);
+    free(Dg); free(Df); free(g); free(gf); free(dlt); free(xs); free(pt); free(fr); free(act);
+    return st;
+}
+
+/* ================================================================== *
+ *  Working precision > machine: Gauss-Newton by LeastSquares          *
+ * ================================================================== */
+
+/* The data as Lists: one per coordinate, and the response.  bits == 0: the
+ * machine values of the buffers.  bits > 0: realised at that precision from
+ * the user's ORIGINAL values, so exact data keeps every digit. */
+static void ff_data_lists(const FfProblem* P, long bits, Expr*** xs, Expr** ys) {
+    size_t n = P->n, d = P->d;
+    Expr** cols = malloc(sizeof(Expr*) * (d ? d : 1));
+    Expr** cells = malloc(sizeof(Expr*) * (n ? n : 1));
+#ifdef USE_MPFR
+    NumericSpec sp; sp.mode = NUMERIC_MODE_MPFR; sp.bits = bits;
+    bool list = bits > 0 && ff_is_list(P->data);
+#else
+    (void)bits;
+#endif
+    for (size_t c = 0; c <= d; c++) {             /* c == d: the response */
+        for (size_t i = 0; i < n; i++) {
+            double v = c < d ? P->X[c * n + i] : P->y[i];
+#ifdef USE_MPFR
+            if (bits > 0) {
+                Expr* src = NULL;
+                if (list) {
+                    const Expr* row = ff_at(P->data, i);
+                    if (ff_is_list(row)) src = ff_at(row, c < d ? c : ff_len(row) - 1);
+                    else if (c == d) src = (Expr*)row;
+                }
+                if (src) cells[i] = numericalize(src, sp);
+                else if (list && c < d) {                 /* {f1, ...}: coordinate i + 1 */
+                    Expr* ix = expr_new_integer((int64_t)(i + 1));
+                    cells[i] = numericalize(ix, sp);
+                    expr_free(ix);
+                } else cells[i] = expr_new_mpfr_from_d(v, bits);
+                continue;
+            }
+#endif
+            cells[i] = expr_new_real(v);
+        }
+        Expr* l = ff_list_take(cells, n);
+        if (c < d) cols[c] = l; else *ys = l;
+    }
+    free(cells);
+    *xs = cols;
+}
+
+#ifdef USE_MPFR
+/* e(p, X) at the MPFR values: a List of n numbers, or NULL. */
+static Expr* ff_mpfr_column(const FfProblem* P, Expr* e, Expr* const* pv, Expr* const* xs) {
+    MatchEnv* env = env_new();
+    for (size_t j = 0; j < P->k; j++) env_set(env, P->psym[j]->data.symbol.name, pv[j]);
+    for (size_t c = 0; c < P->d; c++) env_set(env, P->vsym[c]->data.symbol.name, xs[c]);
+    arith_warnings_mute_push();
+    Expr* r = eval_and_free(replace_bindings(e, env));
+    arith_warnings_mute_pop();
+    env_free(env);
+    if (r && !ff_is_list(r)) {             /* a constant column: broadcast */
+        Expr** el = malloc(sizeof(Expr*) * (P->n ? P->n : 1));
+        for (size_t i = 0; i < P->n; i++) el[i] = expr_copy(r);
+        expr_free(r);
+        r = ff_list_take(el, P->n);
+        free(el);
+    }
+    if (!r || ff_len(r) != P->n) { if (r) expr_free(r); return NULL; }
+    for (size_t i = 0; i < P->n; i++)
+        if (!expr_is_numeric_quantity(ff_at(r, i)) || ff_at(r, i)->type == EXPR_FUNCTION) {
+            expr_free(r); return NULL;
+        }
+    return r;
+}
+
+static double ff_mpfr_sumsq(const Expr* r) {
+    double s = 0.0, v;
+    for (size_t i = 0; i < ff_len(r); i++)
+        if (fit_value_to_double(ff_at(r, i), &v)) s += v * v; else return INFINITY;
+    return s;
+}
+
+/* Refine p (machine) to MPFR values pv[k] at `bits` by Gauss-Newton steps on
+ * [r; S p], each solved by LeastSquares at the working precision.  Returns
+ * false (pv untouched) when the model cannot be evaluated at that precision. */
+static bool ff_refine_mpfr(FfProblem* P, const double* p, long bits, Expr** pv_out) {
+    size_t k = P->k;
+    NumericSpec sp; sp.mode = NUMERIC_MODE_MPFR; sp.bits = bits;
+    Expr** xs = NULL; Expr* ys = NULL;
+    ff_data_lists(P, bits, &xs, &ys);
+    Expr** pv = malloc(sizeof(Expr*) * k);
+    for (size_t j = 0; j < k; j++) pv[j] = expr_new_mpfr_from_d(p[j], bits);
+    Expr* Sx = NULL;                             /* exact regularization rows */
+    if (P->ns) {
+        Expr** rows = malloc(sizeof(Expr*) * P->ns);
+        for (size_t q = 0; q < P->ns; q++) rows[q] = ff_reals_list(P->S + q * k, k);
+        Sx = ff_list_take(rows, P->ns);
+        free(rows);
+        Expr* t = numericalize(Sx, sp); expr_free(Sx); Sx = t;
+    }
+    double digits = numeric_bits_to_digits(bits);
+    /* Aim for the working precision itself (less a few guard digits), not
+     * just the goals (WorkingPrecision/2 by default): each Gauss-Newton step
+     * is cheap, and an answer shown to 40 digits should not be right to 22. */
+    double ag = P->ag > digits - 5.0 ? P->ag : digits - 5.0;
+    double pg = P->pg > digits - 5.0 ? P->pg : digits - 5.0;
+    double tol_a = pow(10.0, -ag), tol_r = pow(10.0, -pg);
+    bool ok = false;
+    double F = INFINITY;
+    for (int it = 0; it < 40; it++) {
+        Expr* f = ff_mpfr_column(P, P->model, pv, xs);
+        if (!f) break;
+        Expr* r = eval_and_free(ff_fn2(SYM_Plus, f, ff_fn2(SYM_Times, expr_new_integer(-1), expr_copy(ys))));
+        Expr* Jt = NULL;   /* k columns */
+        Expr** jc = malloc(sizeof(Expr*) * k);
+        bool jok = true;
+        for (size_t j = 0; j < k && jok; j++) {
+            if (P->dmodel) jc[j] = ff_mpfr_column(P, P->dmodel[j], pv, xs);
+            else {
+                /* central difference at the working precision */
+                Expr* h = expr_new_mpfr_from_d(pow(10.0, -digits / 3.0), bits);
+                Expr* sc = eval_and_free(ff_fn2(SYM_Times, h,
+                              ff_fn2(SYM_Max, expr_new_integer(1), ff_fn1(SYM_Abs, expr_copy(pv[j])))));
+                Expr* keep = pv[j];
+                pv[j] = eval_and_free(ff_fn2(SYM_Plus, expr_copy(keep), expr_copy(sc)));
+                Expr* fp = ff_mpfr_column(P, P->model, pv, xs);
+                expr_free(pv[j]);
+                pv[j] = eval_and_free(ff_fn2(SYM_Plus, expr_copy(keep),
+                            ff_fn2(SYM_Times, expr_new_integer(-1), expr_copy(sc))));
+                Expr* fm = ff_mpfr_column(P, P->model, pv, xs);
+                expr_free(pv[j]);
+                pv[j] = keep;
+                if (fp && fm)
+                    jc[j] = eval_and_free(ff_fn2(SYM_Times,
+                                ff_fn2(SYM_Plus, fp, ff_fn2(SYM_Times, expr_new_integer(-1), fm)),
+                                ff_fn2(SYM_Power, ff_fn2(SYM_Times, expr_new_integer(2), sc), expr_new_integer(-1))));
+                else { if (fp) expr_free(fp); if (fm) expr_free(fm); expr_free(sc); jc[j] = NULL; }
+            }
+            if (!jc[j]) jok = false;
+        }
+        if (!jok) { ff_free_exprs(jc, k); expr_free(r); break; }
+        Jt = ff_list_take(jc, k);
+        free(jc);
+        Expr* J = eval_and_free(ff_fn1(SYM_Transpose, Jt));
+        Expr* rhs = eval_and_free(ff_fn2(SYM_Times, expr_new_integer(-1), r));
+        if (Sx) {                                 /* append S, -S p */
+            Expr** pc = malloc(sizeof(Expr*) * k);
+            for (size_t j = 0; j < k; j++) pc[j] = expr_copy(pv[j]);
+            Expr* pl = ff_list_take(pc, k); free(pc);
+            Expr* negsp = eval_and_free(ff_fn2(SYM_Times, expr_new_integer(-1),
+                                               ff_fn2(SYM_Dot, expr_copy(Sx), pl)));
+            J = eval_and_free(ff_fn2(SYM_Join, J, expr_copy(Sx)));
+            rhs = eval_and_free(ff_fn2(SYM_Join, rhs, negsp));
+        }
+        F = ff_mpfr_sumsq(rhs);
+        Expr* dl = eval_and_free(ff_fn2(SYM_LeastSquares, J, rhs));
+        if (!ff_is_list(dl) || ff_len(dl) != k) { expr_free(dl); break; }
+        /* damped acceptance: halve until the residual does not grow */
+        bool step_ok = false, tiny = true;
+        for (int h = 0; h < 30 && !step_ok; h++) {
+            Expr** cand = malloc(sizeof(Expr*) * k);
+            Expr* fac = expr_new_mpfr_from_d(ldexp(1.0, -h), bits);
+            for (size_t j = 0; j < k; j++)
+                cand[j] = eval_and_free(ff_fn2(SYM_Plus, expr_copy(pv[j]),
+                              ff_fn2(SYM_Times, expr_copy(fac), expr_copy(ff_at(dl, j)))));
+            expr_free(fac);
+            if (P->boxes) for (size_t j = 0; j < k; j++) {
+                double cv; fit_value_to_double(cand[j], &cv);
+                if (P->boxes[j].has_lo && cv < P->boxes[j].lo) { expr_free(cand[j]); cand[j] = expr_new_mpfr_from_d(P->boxes[j].lo, bits); }
+                if (P->boxes[j].has_hi && cv > P->boxes[j].hi) { expr_free(cand[j]); cand[j] = expr_new_mpfr_from_d(P->boxes[j].hi, bits); }
+            }
+            Expr* fc = ff_mpfr_column(P, P->model, cand, xs);
+            double Fc = INFINITY;
+            if (fc) {
+                Expr* rc = eval_and_free(ff_fn2(SYM_Plus, fc, ff_fn2(SYM_Times, expr_new_integer(-1), expr_copy(ys))));
+                Fc = ff_mpfr_sumsq(rc);
+                expr_free(rc);
+                if (Sx) {   /* add ||S p||^2 */
+                    Expr** pc = malloc(sizeof(Expr*) * k);
+                    for (size_t j = 0; j < k; j++) pc[j] = expr_copy(cand[j]);
+                    Expr* sp2 = eval_and_free(ff_fn2(SYM_Dot, expr_copy(Sx), ff_list_take(pc, k)));
+                    free(pc);
+                    Fc += ff_mpfr_sumsq(sp2);
+                    expr_free(sp2);
+                }
+            }
+            if (Fc <= F * (1.0 + 1e-12) || Fc == 0.0) {
+                /* The step's size from its own components (small numbers a
+                 * double holds well), never as a difference of two converted
+                 * parameter values: at 40 digits a 1e-20 change vanishes in
+                 * double, and every step after the first looked like zero. */
+                double fd = ldexp(1.0, -h);
+                for (size_t j = 0; j < k; j++) {
+                    double dj, b;
+                    if (fit_value_to_double(ff_at(dl, j), &dj) && fit_value_to_double(pv[j], &b) &&
+                        fabs(fd * dj) > tol_a + tol_r * fabs(b)) tiny = false;
+                    expr_free(pv[j]); pv[j] = cand[j];
+                }
+                free(cand);                     /* its elements moved into pv */
+                step_ok = true;
+            } else {
+                ff_free_exprs(cand, k);
+            }
+        }
+        expr_free(dl);
+        if (!step_ok) { ok = true; break; }
+        ok = true;
+        if (tiny) break;
+    }
+    ff_free_exprs(xs, P->d);
+    expr_free(ys);
+    if (Sx) expr_free(Sx);
+    if (!ok) { ff_free_exprs(pv, k); return false; }
+    for (size_t j = 0; j < k; j++) pv_out[j] = pv[j];
+    free(pv);
+    return true;
+}
+#endif
+
+/* ================================================================== *
+ *  Arm 1: linear in the parameters -> the Fit pipeline                *
+ * ================================================================== */
+
+/* Affine in the parameters: every derivative is free of every parameter. */
+static bool ff_is_linear(const FfProblem* P) {
+    if (!P->dmodel) return false;
+    for (size_t j = 0; j < P->k; j++)
+        for (size_t q = 0; q < P->k; q++)
+            if (ff_contains_sym(P->dmodel[j], P->psym[q]->data.symbol.name)) return false;
+    return true;
+}
+
+/* model at p = 0: the part of an affine model that carries no parameter. */
+static Expr* ff_offset_expr(const FfProblem* P) {
+    MatchEnv* env = env_new();
+    Expr* z = expr_new_integer(0);
+    for (size_t j = 0; j < P->k; j++) env_set(env, P->psym[j]->data.symbol.name, z);
+    expr_free(z);
+    Expr* f0 = eval_and_free(replace_bindings(P->model, env));
+    env_free(env);
+    return f0;
+}
+
+static Expr* ff_vars_list(const FfProblem* P) {
+    Expr** el = malloc(sizeof(Expr*) * (P->d ? P->d : 1));
+    for (size_t c = 0; c < P->d; c++) el[c] = expr_copy(P->vsym[c]);
+    Expr* l = ff_list_take(el, P->d);
+    free(el);
+    return l;
+}
+
+/* Solve by fit_coefficients at the requested precision (machine, MPFR or
+ * exact).  On success *coeffs is the List of values (in parameter order). */
+static bool ff_solve_linear(FfProblem* P, Expr** coeffs) {
+    Expr* f0 = ff_offset_expr(P);
+    bool zero = f0->type == EXPR_INTEGER && f0->data.integer == 0;
+    Expr* vars = ff_vars_list(P);
+    *coeffs = fit_coefficients(P->data, P->dmodel, P->k, vars, zero ? NULL : f0,
+                               &P->fo, FF, NULL, NULL);
+    expr_free(vars);
+    expr_free(f0);
+    return *coeffs && ff_is_list(*coeffs) && ff_len(*coeffs) == P->k;
+}
+
+/* ================================================================== *
+ *  Arm 3: the opaque objective handed to FindMinimum / NMinimize      *
+ * ================================================================== */
+
+/* normf of the residual vector r (n), without regularization. */
+static bool ff_norm_value(FfProblem* P, const double* r, double* out) {
+    size_t n = P->n;
+    double s = 0.0, a = 0.0;
+    switch (P->fo.norm_kind) {
+        case FIT_NORM_L2:
+            for (size_t i = 0; i < n; i++) s += r[i] * r[i];
+            break;
+        case FIT_NORM_L1:
+            for (size_t i = 0; i < n; i++) s += fabs(r[i]);
+            break;
+        case FIT_NORM_HUBER:
+            fit_value_to_double(P->fo.norm_alpha, &a);
+            for (size_t i = 0; i < n; i++) {
+                double v = fabs(r[i]), c = v < a ? v : a;
+                s += c * (2.0 * v - c);
+            }
+            break;
+        case FIT_NORM_DEADZONE:
+            fit_value_to_double(P->fo.norm_alpha, &a);
+            for (size_t i = 0; i < n; i++) { double v = fabs(r[i]) - a; if (v > 0.0) s += v; }
+            break;
+        default: {
+            Expr* e = eval_and_free(fit_norm_apply_expr(ff_col_nd(r, n), &P->fo));
+            bool ok = e && fit_value_to_double(e, &s);
+            if (e) expr_free(e);
+            if (!ok) return false;
+        }
+    }
+    *out = s;
+    return isfinite(s);
+}
+
+/* Value of an expression in the parameters at p (the regularization terms). */
+static bool ff_param_value(const FfProblem* P, Expr* e, const double* p, double* out) {
+    MatchEnv* env = env_new();
+    for (size_t j = 0; j < P->k; j++) {
+        Expr* v = expr_new_real(p[j]);
+        env_set(env, P->psym[j]->data.symbol.name, v);
+        expr_free(v);
+    }
+    Expr* r = eval_and_free(replace_bindings(e, env));
+    env_free(env);
+    bool ok = r && fit_value_to_double(r, out) && isfinite(*out);
+    if (r) expr_free(r);
+    return ok;
+}
+
+static bool ff_objective(FfProblem* P, const double* p, double* out) {
+    double* r = malloc(sizeof(double) * (P->n ? P->n : 1));
+    bool ok = ff_eval_model(P, p, r);
+    if (ok) for (size_t i = 0; i < P->n; i++) r[i] -= P->y[i];
+    double v = 0.0, rg = 0.0;
+    if (ok) ok = ff_norm_value(P, r, &v);
+    if (ok && P->reg_total) ok = ff_param_value(P, P->reg_total, p, &rg);
+    free(r);
+    if (ok) *out = v + rg;
+    return ok;
+}
+
+/* Gradient of the objective: J^T w with w = d normf / d r, plus the gradient
+ * of the regularization.  A general normf is differenced. */
+static bool ff_objective_grad(FfProblem* P, const double* p, double* g) {
+    size_t n = P->n, k = P->k;
+    double* f = malloc(sizeof(double) * (n ? n : 1));
+    double* J = malloc(sizeof(double) * (n ? n : 1) * k);
+    double* w = malloc(sizeof(double) * (n ? n : 1));
+    bool ok = ff_eval_model(P, p, f) && ff_eval_jac(P, p, J, n);
+    double a = 0.0;
+    if (P->fo.norm_alpha) fit_value_to_double(P->fo.norm_alpha, &a);
+    FitNormKind nk = P->fo.norm_kind;
+    if (ok && (nk == FIT_NORM_OTHER || nk == FIT_NORM_PENALTY)) {
+        /* d normf / d r_i is not known: difference along J's columns instead,
+         * normf(r + h J_j) - normf(r - h J_j) / 2h, which is exact to O(h^2)
+         * in the linearised residual. */
+        double* rp = malloc(sizeof(double) * (n ? n : 1));
+        for (size_t j = 0; j < k && ok; j++) {
+            double h = 6.0554544523933395e-06 * (fabs(p[j]) > 1.0 ? fabs(p[j]) : 1.0);
+            double vp, vm;
+            for (size_t i = 0; i < n; i++) rp[i] = f[i] - P->y[i] + h * J[j * n + i];
+            ok = ff_norm_value(P, rp, &vp);
+            for (size_t i = 0; i < n; i++) rp[i] = f[i] - P->y[i] - h * J[j * n + i];
+            if (ok) ok = ff_norm_value(P, rp, &vm);
+            if (ok) g[j] = (vp - vm) / (2.0 * h);
+        }
+        free(rp);
+    } else if (ok) {
+        for (size_t i = 0; i < n; i++) {
+            double r = f[i] - P->y[i];
+            double sg = r > 0.0 ? 1.0 : (r < 0.0 ? -1.0 : 0.0);
+            switch (nk) {
+                case FIT_NORM_L2:       w[i] = 2.0 * r; break;
+                case FIT_NORM_L1:       w[i] = sg; break;
+                case FIT_NORM_HUBER:    w[i] = fabs(r) <= a ? 2.0 * r : 2.0 * a * sg; break;
+                case FIT_NORM_DEADZONE: w[i] = fabs(r) > a ? sg : 0.0; break;
+                default:                w[i] = 0.0;
+            }
+        }
+        for (size_t j = 0; j < k; j++) {
+            double s = 0.0;
+            for (size_t i = 0; i < n; i++) s += J[j * n + i] * w[i];
+            g[j] = s;
+        }
+    }
+    if (ok && P->reg_grad)
+        for (size_t j = 0; j < k && ok; j++) {
+            double v;
+            ok = ff_param_value(P, P->reg_grad[j], p, &v);
+            if (ok) g[j] += v;
+        }
+    free(f); free(J); free(w);
+    return ok;
+}
+
+/* Read machine parameter values from the opaque builtins' arguments. */
+static FfProblem* ff_opaque_args(Expr* res, size_t lead, double** p_out) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < lead) return NULL;
+    Expr* ide = res->data.function.args[0];
+    if (ide->type != EXPR_INTEGER) return NULL;
+    FfProblem* P = ff_lookup(ide->data.integer);
+    if (!P || res->data.function.arg_count != lead + P->k) return NULL;
+    double* p = malloc(sizeof(double) * (P->k ? P->k : 1));
+    for (size_t j = 0; j < P->k; j++) {
+        Expr* a = res->data.function.args[lead + j];
+        if (a->type == EXPR_REAL) p[j] = a->data.real;
+        else if (!(a->type == EXPR_INTEGER || head_is(a, SYM_Rational)) ||
+                 !fit_value_to_double(a, &p[j])) { free(p); return NULL; }
+    }
+    *p_out = p;
+    return P;
+}
+
+/* Internal`FindFitObjective[id, p1, ..., pk] */
+static Expr* builtin_findfit_objective(Expr* res) {
+    double* p = NULL;
+    FfProblem* P = ff_opaque_args(res, 1, &p);
+    if (!P) return NULL;
+    double v;
+    bool ok = ff_objective(P, p, &v);
+    free(p);
+    return ok ? expr_new_real(v) : expr_new_symbol(SYM_Indeterminate);
+}
+
+/* Internal`FindFitGradient[id, j, p1, ..., pk] -- component j of the gradient;
+ * the whole vector is computed once per point and cached. */
+static Expr* builtin_findfit_gradient(Expr* res) {
+    double* p = NULL;
+    FfProblem* P = ff_opaque_args(res, 2, &p);
+    if (!P) return NULL;
+    Expr* je = res->data.function.args[1];
+    if (je->type != EXPR_INTEGER || je->data.integer < 1 || (size_t)je->data.integer > P->k) {
+        free(p); return NULL;
+    }
+    size_t j = (size_t)je->data.integer - 1;
+    if (!P->gc_valid || memcmp(P->gc_p, p, sizeof(double) * P->k) != 0) {
+        if (!P->gc_p) { P->gc_p = malloc(sizeof(double) * P->k); P->gc_g = malloc(sizeof(double) * P->k); }
+        P->gc_valid = ff_objective_grad(P, p, P->gc_g);
+        memcpy(P->gc_p, p, sizeof(double) * P->k);
+        if (!P->gc_valid) { free(p); return expr_new_symbol(SYM_Indeterminate); }
+    }
+    free(p);
+    return expr_new_real(P->gc_g[j]);
+}
+
+/* Find the value of `var` in a {lhs -> v, ...} rule list. */
+static Expr* ff_rule_value(const Expr* rules, const Expr* var) {
+    for (size_t r = 0; r < ff_len(rules); r++) {
+        const Expr* ru = ff_at(rules, r);
+        if (head_is(ru, SYM_Rule) && ff_len(ru) == 2 && expr_eq(ff_at(ru, 0), (Expr*)var))
+            return ff_at(ru, 1);
+    }
+    return NULL;
+}
+
+static bool ff_is_nonsmooth(const FfProblem* P) {
+    FitNormKind nk = P->fo.norm_kind;
+    if (nk == FIT_NORM_L1 || nk == FIT_NORM_DEADZONE || nk == FIT_NORM_OTHER ||
+        nk == FIT_NORM_PENALTY) return true;
+    for (size_t i = 0; i < P->fo.nreg; i++)
+        if (P->fo.reg[i].kind == FIT_REG_LASSO || P->fo.reg[i].kind == FIT_REG_TOTALVARIATION ||
+            P->fo.reg[i].kind == FIT_REG_FUNCTION) return true;
+    return false;
+}
+
+/* The objective's first argument: obj, or {obj, cons...}. */
+static Expr* ff_with_cons(const FfProblem* P, Expr* obj) {
+    if (!P->cons) return obj;
+    size_t nc = ff_is_list(P->cons) ? ff_len(P->cons) : 1;
+    Expr** el = malloc(sizeof(Expr*) * (nc + 1));
+    el[0] = obj;
+    for (size_t i = 0; i < nc; i++)
+        el[i + 1] = expr_copy(ff_is_list(P->cons) ? ff_at(P->cons, i) : P->cons);
+    Expr* l = ff_list_take(el, nc + 1);
+    free(el);
+    return l;
+}
+
+static Expr* ff_rule(const char* name, Expr* v) {
+    return ff_fn2(SYM_Rule, expr_new_symbol(name), v);
+}
+
+/* Solve through FindMinimum or NMinimize.  `objective` (consumed) is the
+ * objective expression in the user's parameters; `grad` (consumed, may be
+ * NULL) a Gradient list.  `wp` > 0: at that working precision.  On success
+ * the values come back in vals[] (owned Exprs, parameter order). */
+static bool ff_delegate(FfProblem* P, Expr* objective, Expr* grad, const double* p,
+                        long wp, Expr** vals) {
+    size_t k = P->k;
+    Expr** opts = malloc(sizeof(Expr*) * (P->nfm_opts + 8));
+    size_t no = 0;
+    bool nmin = P->method == FF_M_NMIN;
+    Expr** specs = malloc(sizeof(Expr*) * (k ? k : 1));
+    for (size_t j = 0; j < k; j++) {
+        bool box = P->boxes && P->boxes[j].has_lo && P->boxes[j].has_hi;
+        if (nmin) {
+            specs[j] = box ? ff_list_take((Expr*[]){ expr_copy(P->porig[j]),
+                                expr_new_real(P->boxes[j].lo), expr_new_real(P->boxes[j].hi) }, 3)
+                           : expr_copy(P->porig[j]);
+        } else if (box) {
+            specs[j] = ff_list_take((Expr*[]){ expr_copy(P->porig[j]), expr_new_real(p[j]),
+                                expr_new_real(P->boxes[j].lo), expr_new_real(P->boxes[j].hi) }, 4);
+        } else {
+            Expr* x0 = wp > 0 ? expr_new_mpfr_from_d(p[j], wp) : expr_new_real(p[j]);
+            specs[j] = ff_list_take((Expr*[]){ expr_copy(P->porig[j]), x0 }, 2);
+        }
+    }
+    Expr* speclist = ff_list_take(specs, k);
+    free(specs);
+
+    for (size_t i = 0; i < P->nfm_opts; i++) opts[no++] = expr_copy(P->fm_opts[i]);
+    if (wp > 0)
+        opts[no++] = ff_rule(SYM_WorkingPrecision, expr_new_real(numeric_bits_to_digits(wp)));
+    if (nmin) {
+        if (P->nmin_sub) opts[no++] = ff_rule(SYM_Method, expr_copy(P->nmin_sub));
+    } else {
+        if (P->method_name) opts[no++] = ff_rule(SYM_Method, expr_copy(P->method_name));
+        if (grad) { opts[no++] = ff_rule(SYM_Gradient, grad); grad = NULL; }
+    }
+    if (grad) expr_free(grad);
+
+    Expr** cargs = malloc(sizeof(Expr*) * (no + 2));
+    cargs[0] = ff_with_cons(P, objective);
+    cargs[1] = speclist;
+    for (size_t i = 0; i < no; i++) cargs[2 + i] = opts[i];
+    free(opts);
+    Expr* call = expr_new_function(expr_new_symbol(nmin ? SYM_NMinimize : SYM_FindMinimum),
+                                   cargs, no + 2);
+    free(cargs);
+    Expr* r = nmin ? nm_minimize_driver(call, FF) : findmin_driver_named(call, FF);
+    expr_free(call);
+    bool ok = r && ff_is_list(r) && ff_len(r) == 2 && ff_is_list(ff_at(r, 1));
+    for (size_t j = 0; j < k && ok; j++) {
+        Expr* v = ff_rule_value(ff_at(r, 1), P->porig[j]);
+        if (!v || !expr_is_numeric_quantity(v)) { ok = false; break; }
+        vals[j] = expr_copy(v);
+    }
+    if (!ok) for (size_t j = 0; j < k; j++) { if (vals[j]) { expr_free(vals[j]); vals[j] = NULL; } }
+    if (r) expr_free(r);
+    return ok;
+}
+
+/* The machine-precision opaque objective and its gradient, in the user's
+ * parameters. */
+static Expr* ff_opaque_call(const FfProblem* P, const char* head, int64_t comp) {
+    size_t lead = comp > 0 ? 2 : 1;
+    Expr** el = malloc(sizeof(Expr*) * (P->k + lead));
+    el[0] = expr_new_integer(P->id);
+    if (comp > 0) el[1] = expr_new_integer(comp);
+    for (size_t j = 0; j < P->k; j++) el[lead + j] = expr_copy(P->porig[j]);
+    Expr* c = expr_new_function(expr_new_symbol(head), el, P->k + lead);
+    free(el);
+    return c;
+}
+
+static bool ff_solve_general(FfProblem* P, double* p) {
+    size_t k = P->k;
+    Expr** av = malloc(sizeof(Expr*) * (k ? k : 1));
+    for (size_t j = 0; j < k; j++) av[j] = expr_copy(P->psym[j]);
+    Expr* avec = ff_list_take(av, k);
+    free(av);
+    P->reg_total = fit_reg_total_expr(avec, &P->fo);
+    expr_free(avec);
+    if (P->reg_total) {
+        Expr* rt = eval_and_free(expr_copy(P->reg_total));
+        expr_free(P->reg_total);
+        P->reg_total = rt;
+        P->reg_grad = fm_compute_gradient(P->reg_total, P->psym, k);
+    }
+    Expr* obj = ff_opaque_call(P, "Internal`FindFitObjective", 0);
+    Expr* grad = NULL;
+    if (P->method != FF_M_NMIN) {
+        Expr** g = malloc(sizeof(Expr*) * (k ? k : 1));
+        for (size_t j = 0; j < k; j++) g[j] = ff_opaque_call(P, "Internal`FindFitGradient", (int64_t)j + 1);
+        grad = ff_list_take(g, k);
+        free(g);
+    }
+    Expr** vals = calloc(k ? k : 1, sizeof(Expr*));
+    /* The monitors are FindMinimum's to fire now (it binds the parameters). */
+    Expr* em = P->evalmon; Expr* sm = P->stepmon;
+    P->evalmon = P->stepmon = NULL;
+    bool ok = ff_delegate(P, obj, grad, p, 0, vals);
+    P->evalmon = em; P->stepmon = sm;
+    for (size_t j = 0; j < k && ok; j++) ok = fit_value_to_double(vals[j], &p[j]);
+    ff_free_exprs(vals, k);
+    return ok;
+}
+
+/* Arm 3 on the EXPLICIT objective normf[model(X) - Y] + reg over the data
+ * as Lists: at a working precision (bits > 0, FindMinimum's
+ * arbitrary-precision path, started from the machine answer), or at machine
+ * precision for a method that differentiates the objective twice (Newton),
+ * which the opaque objective cannot be. */
+static bool ff_general_explicit(FfProblem* P, const double* p, long bits, Expr** vals) {
+    Expr** xs = NULL; Expr* ys = NULL;
+    ff_data_lists(P, bits, &xs, &ys);
+    MatchEnv* env = env_new();
+    for (size_t c = 0; c < P->d; c++) env_set(env, P->vsym[c]->data.symbol.name, xs[c]);
+    Expr* fx = replace_bindings(P->model_user, env);
+    env_free(env);
+    Expr* r = ff_fn2(SYM_Plus, fx, ff_fn2(SYM_Times, expr_new_integer(-1), ys));
+    Expr** av = malloc(sizeof(Expr*) * (P->k ? P->k : 1));
+    for (size_t j = 0; j < P->k; j++) av[j] = expr_copy(P->porig[j]);
+    Expr* avec = ff_list_take(av, P->k);
+    free(av);
+    Expr* obj = fit_objective_expr(r, avec, &P->fo);
+    expr_free(avec);
+    ff_free_exprs(xs, P->d);
+    Expr* em = P->evalmon; Expr* sm = P->stepmon;
+    P->evalmon = P->stepmon = NULL;
+    bool ok = ff_delegate(P, obj, NULL, p, bits, vals);
+    P->evalmon = em; P->stepmon = sm;
+    return ok;
+}
+
+/* ================================================================== *
+ *  Properties                                                         *
+ * ================================================================== */
+
+static const char* const FF_PROP_NAMES[] = {
+    "BestFitParameters", "BestFit", "Function", "Coordinates", "Response",
+    "PredictedResponse", "FitResiduals"
+};
+#define FF_NPROP 7
+
+/* The predicted response at the answer: machine values when the answer is
+ * machine, else the model evaluated at the MPFR values. */
+static Expr* ff_predicted(FfProblem* P, Expr* const* vals, bool mp, const double* p) {
+#ifdef USE_MPFR
+    if (mp) {
+        long bits = 0;
+        for (size_t j = 0; j < P->k; j++) {
+            long b = fit_data_mpfr_bits(vals[j]);
+            if (b > bits) bits = b;
+        }
+        if (bits > 0) {
+            Expr** xs = NULL; Expr* ys = NULL;
+            ff_data_lists(P, bits, &xs, &ys);
+            Expr* f = ff_mpfr_column(P, P->model, vals, xs);
+            ff_free_exprs(xs, P->d);
+            expr_free(ys);
+            if (f) return f;
+        }
+    }
+#else
+    (void)vals; (void)mp;
+#endif
+    double* f = malloc(sizeof(double) * (P->n ? P->n : 1));
+    Expr* save = P->evalmon; P->evalmon = NULL;
+    bool ok = ff_eval_model(P, p, f);
+    P->evalmon = save;
+    Expr* out = ok ? fit_vector_like(P->data, f, P->n) : NULL;
+    free(f);
+    return out;
+}
+
+static Expr* ff_prop(FfProblem* P, int which, Expr* rules, Expr* const* vals, bool mp,
+                     const double* p) {
+    switch (which) {
+        case 0: return expr_copy(rules);
+        case 1:
+        case 2: {
+            Expr* bf = eval_and_free(ff_fn2(SYM_ReplaceAll, expr_copy(P->model_user), expr_copy(rules)));
+            if (which == 1) return bf;
+            Expr* vl = ff_vars_list(P);
+            return ff_fn2(SYM_Function, vl, bf);
+        }
+        case 3: return fit_data_coordinates(P->data);
+        case 4: return fit_data_response(P->data);
+        case 5: return ff_predicted(P, vals, mp, p);
+        case 6: {
+            Expr* pr = ff_predicted(P, vals, mp, p);
+            if (!pr) return NULL;
+            return eval_and_free(ff_fn2(SYM_Plus, fit_data_response(P->data),
+                                        ff_fn2(SYM_Times, expr_new_integer(-1), pr)));
+        }
+        default: return NULL;
+    }
+}
+
+/* ================================================================== *
+ *  Argument parsing                                                   *
+ * ================================================================== */
+
+/* Method -> Automatic | "LevenbergMarquardt" | NMinimize | "NMinimize" |
+ * {"NMinimize", subopts...} | a FindMinimum method name. */
+static bool ff_parse_method(FfProblem* P, Expr* v) {
+    if (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic) { P->method = FF_M_AUTO; return true; }
+    if (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_NMinimize) { P->method = FF_M_NMIN; return true; }
+    Expr* name = v;
+    Expr* sub = NULL;
+    if (ff_is_list(v) && ff_len(v) >= 1) {
+        name = ff_at(v, 0);
+        if (ff_len(v) > 1) sub = v;
+    }
+    if (name->type == EXPR_SYMBOL && name->data.symbol.name == SYM_NMinimize) {
+        P->method = FF_M_NMIN;
+    } else if (name->type == EXPR_STRING) {
+        const char* s = name->data.string;
+        if (strcmp(s, "LevenbergMarquardt") == 0 || strcmp(s, "GaussNewton") == 0) {
+            P->method = FF_M_LM; return true;
+        }
+        if (strcmp(s, "NMinimize") == 0) P->method = FF_M_NMIN;
+        else {
+            /* Validate against FindMinimum's own method table. */
+            FmOpts probe;
+            memset(&probe, 0, sizeof probe);
+            Expr* rule = ff_fn2(SYM_Rule, expr_new_symbol(SYM_Method), expr_copy(name));
+            g_fm_name = FF;
+            bool ok = fm_apply_option(rule, &probe);
+            expr_free(rule);
+            if (!ok) return false;
+            P->method = FF_M_FINDMIN;
+            P->method_name = name;
+            return true;
+        }
+    } else {
+        mth_message(FF, "bdmtd", "Value of option Method is not Automatic, "
+                    "\"LevenbergMarquardt\", NMinimize, or a FindMinimum method.");
+        return false;
+    }
+    /* NMinimize: {"NMinimize", Method -> m} passes m on. */
+    if (sub) {
+        for (size_t i = 1; i < ff_len(sub); i++) {
+            Expr* o = ff_at(sub, i);
+            if (ff_is_rule(o) && ff_at(o, 0)->data.symbol.name == SYM_Method) P->nmin_sub = ff_at(o, 1);
+        }
+    }
+    return true;
+}
+
+/* Parameter specs into porig / p0 / boxes.  Returns k or 0 (with a message). */
+static size_t ff_parse_pars(FfProblem* P, Expr* pars, double** p0_out) {
+    Expr** items;
+    size_t m;
+    Expr* single[1];
+    if (ff_is_list(pars)) {
+        /* {p, p0} with p0 numeric is ONE spec, not two parameters. */
+        bool one_spec = ff_len(pars) >= 2 && fm_is_var_atom(ff_at(pars, 0)) &&
+                        expr_is_numeric_quantity(ff_at(pars, 1));
+        if (one_spec) { single[0] = pars; items = single; m = 1; }
+        else { items = pars->data.function.args; m = ff_len(pars); }
+    } else { single[0] = pars; items = single; m = 1; }
+    if (m == 0) { mth_message(FF, "fitp", "The parameter list is empty."); return 0; }
+    P->porig = calloc(m, sizeof(Expr*));
+    double* p0 = malloc(sizeof(double) * m);
+    FmBox* boxes = calloc(m, sizeof(FmBox));
+    bool any_box = false;
+    for (size_t j = 0; j < m; j++) {
+        Expr *var, *x0, *x1, *lo, *hi;
+        FmSpecKind kd = fm_parse_var_spec(items[j], &var, &x0, &x1, &lo, &hi);
+        bool ok = kd != FM_SPEC_BAD && var && fm_is_var_atom(var);
+        p0[j] = 1.0;
+        if (ok && x0 && !fit_value_to_double(x0, &p0[j])) ok = false;
+        if (ok && kd == FM_SPEC_BRACKET) {
+            double l, h;
+            if (fit_value_to_double(lo, &l) && fit_value_to_double(hi, &h) && l <= h) {
+                boxes[j].has_lo = boxes[j].has_hi = true;
+                boxes[j].lo = l; boxes[j].hi = h;
+                any_box = true;
+            } else ok = false;
+        }
+        if (x0) expr_free(x0);
+        if (x1) expr_free(x1);
+        if (lo) expr_free(lo);
+        if (hi) expr_free(hi);
+        if (!ok) {
+            char* t = expr_to_string(items[j]);
+            mth_message(FF, "fitp", "%s is not a valid parameter specification.", t ? t : "?");
+            free(t);
+            P->k = j;
+            free(p0); free(boxes);
+            return 0;
+        }
+        P->porig[j] = expr_copy(var);   /* fm_parse_var_spec's var is BORROWED */
+    }
+    for (size_t j = 0; j < m; j++)
+        for (size_t q = 0; q < j; q++)
+            if (expr_eq(P->porig[j], P->porig[q])) {
+                char* t = expr_to_string(P->porig[j]);
+                mth_message(FF, "fitp", "The parameter %s is given more than once.", t ? t : "?");
+                free(t);
+                P->k = m;
+                free(p0); free(boxes);
+                return 0;
+            }
+    P->k = m;
+    if (any_box) P->boxes = boxes; else free(boxes);
+    *p0_out = p0;
+    return m;
+}
+
+/* ================================================================== *
+ *  The builtin                                                        *
+ * ================================================================== */
+
+Expr* builtin_findfit(Expr* res) {
+    if (res->type != EXPR_FUNCTION) return NULL;
+    Expr** args = res->data.function.args;
+    size_t argc = res->data.function.arg_count;
+    size_t npos = argc;
+    while (npos > 0 && ff_is_rule(args[npos - 1])) npos--;
+    if (npos < 4 || npos > 5) {
+        if (npos > 5) {
+            char* t = expr_to_string(args[5]);
+            mth_message(FF, "nonopt", "Options expected (instead of %s) beyond position 5 in "
+                        "FindFit. An option must be a rule or a list of rules.", t ? t : "?");
+            free(t);
+        } else {
+            mth_message(FF, "argrx", "FindFit called with %zu arguments; 4 or 5 arguments "
+                        "are expected.", npos);
+        }
+        return NULL;
+    }
+    Expr* data = args[0];
+    Expr* exprspec = args[1];
+    Expr* pars = args[2];
+    Expr* vars = args[3];
+    Expr* prop = npos == 5 ? args[4] : NULL;
+
+    int pidx[FF_NPROP * 4]; size_t npidx = 0; bool plisted = false;
+    if (prop) {
+        bool strs = prop->type == EXPR_STRING;
+        if (ff_is_list(prop)) { strs = ff_len(prop) > 0;
+            for (size_t i = 0; i < ff_len(prop); i++) strs = strs && ff_at(prop, i)->type == EXPR_STRING; }
+        if (!strs) {
+            char* t = expr_to_string(prop);
+            mth_message(FF, "nonopt", "Options expected (instead of %s) beyond position 4 in "
+                        "FindFit. An option must be a rule or a list of rules.", t ? t : "?");
+            free(t);
+            return NULL;
+        }
+        if (!fit_parse_props(FF, prop, FF_PROP_NAMES, FF_NPROP, pidx,
+                             sizeof pidx / sizeof pidx[0], &npidx, &plisted))
+            return NULL;
+    }
+
+    FfProblem* P = calloc(1, sizeof(FfProblem));
+    P->data = data;
+    P->id = g_ff_next_id++;
+    fit_opts_init(&P->fo);
+    P->maxit = FF_DEFAULT_MAXIT;
+    P->fm_opts = malloc(sizeof(Expr*) * (argc ? argc : 1));
+    double ag = -1.0, pg = -1.0;
+    double* p = NULL;
+    Expr* out = NULL;
+    Expr** vals = NULL;
+    Expr* lin_coeffs = NULL;
+    const char* saved_name = g_fm_name;
+    g_fm_name = FF;
+
+    /* ---- options ---- */
+    for (size_t i = npos; i < argc; i++) {
+        Expr* o = args[i];
+        const char* nm = ff_at(o, 0)->data.symbol.name;
+        Expr* v = ff_at(o, 1);
+        if (fit_is_fit_option(o)) {
+            if (!fit_apply_option(FF, o, &P->fo)) goto fail;
+        } else if (nm == SYM_Method) {
+            if (!ff_parse_method(P, v)) goto fail;
+        } else if (nm == SYM_MaxIterations) {
+            if (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic) continue;
+            if (v->type != EXPR_INTEGER || v->data.integer <= 0) {
+                mth_message(FF, "ioppm", "Value of option MaxIterations -> %s should be a "
+                            "positive integer or Automatic.", "the given value");
+                goto fail;
+            }
+            P->maxit = v->data.integer;
+            P->fm_opts[P->nfm_opts++] = o;
+        } else if (nm == SYM_AccuracyGoal || nm == SYM_PrecisionGoal) {
+            double dg;
+            if (!fm_parse_goal(v, &dg)) {
+                mth_message(FF, "ioppf", "Value of option %s should be a number, Automatic or Infinity.", nm);
+                goto fail;
+            }
+            if (nm == SYM_AccuracyGoal) ag = dg; else pg = dg;
+            P->fm_opts[P->nfm_opts++] = o;
+        } else if (nm == SYM_Gradient) {
+            if (v->type == EXPR_STRING && strcmp(v->data.string, "FiniteDifference") == 0) P->fd = true;
+            else if (ff_is_list(v)) P->user_grad = v;
+            else if (!(v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic)) {
+                mth_message(FF, "gdsm", "Value of option Gradient should be Automatic, "
+                            "\"FiniteDifference\" or a list of derivatives of the model.");
+                goto fail;
+            }
+        } else if (nm == SYM_EvaluationMonitor || nm == SYM_StepMonitor) {
+            if (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_None) continue;
+            if (nm == SYM_EvaluationMonitor) P->evalmon = v; else P->stepmon = v;
+            P->fm_opts[P->nfm_opts++] = o;
+        } else {
+            char* t = expr_to_string(o);
+            mth_message(FF, "optx", "Unknown option %s in FindFit.", t ? t : "?");
+            free(t);
+            goto fail;
+        }
+    }
+
+    /* ---- precision and goals ---- */
+    switch (P->fo.wp_mode) {
+        case FIT_WP_MPFR:     P->wp_bits = P->fo.wp_bits; break;
+        case FIT_WP_AUTO:     P->wp_bits = fit_data_mpfr_bits(data); break;
+        case FIT_WP_MACHINE:  P->wp_bits = 0; break;
+        case FIT_WP_INFINITY: P->wp_bits = -1; break;   /* exact: linear models only */
+    }
+#ifndef USE_MPFR
+    if (P->wp_bits > 0) P->wp_bits = 0;
+#endif
+    {
+        double wpd = P->wp_bits > 0 ? numeric_bits_to_digits(P->wp_bits) : NUMERIC_MACHINE_PRECISION_DIGITS;
+        P->ag = ag >= 0.0 ? ag : wpd / 2.0;
+        P->pg = pg >= 0.0 ? pg : wpd / 2.0;
+    }
+
+    /* ---- data, variables ---- */
+    if (!fit_read_numeric_data(data, &P->n, &P->d, &P->X, &P->y)) {
+        char* t = expr_to_string(data);
+        mth_message(FF, "fitd", "The first argument %s%s in FindFit is not a list or a "
+                    "rectangular array of real numbers.", t && strlen(t) < 60 ? t : "",
+                    t && strlen(t) < 60 ? "" : "(data)");
+        free(t);
+        goto fail;
+    }
+    {
+        size_t nv = ff_is_list(vars) ? ff_len(vars) : 1;
+        if (nv != P->d) {
+            mth_message(FF, "fdss", "Number of coordinates (%zu) is not equal to the number "
+                        "of variables (%zu).", P->d, nv);
+            goto fail;
+        }
+        P->vsym = calloc(P->d, sizeof(Expr*));
+        for (size_t c = 0; c < P->d; c++) {
+            Expr* s = ff_is_list(vars) ? ff_at(vars, c) : vars;
+            if (s->type != EXPR_SYMBOL) {
+                char* t = expr_to_string(s);
+                mth_message(FF, "ivar", "%s is not a valid variable.", t ? t : "?");
+                free(t);
+                goto fail;
+            }
+            P->vsym[c] = expr_copy(s);
+        }
+        P->xcol = calloc(P->d, sizeof(Expr*));
+        for (size_t c = 0; c < P->d; c++) P->xcol[c] = ff_col_nd(P->X + c * P->n, P->n);
+    }
+
+    /* ---- model, constraints ---- */
+    size_t ne = ff_is_list(exprspec) ? exprspec->data.function.arg_count : 0;
+    if (ne >= 2) {
+        P->model_user = expr_copy(ff_at(exprspec, 0));
+        if (ne == 2) P->cons = expr_copy(ff_at(exprspec, 1));
+        else {
+            Expr** el = calloc(ne, sizeof(Expr*));
+            for (size_t i = 1; i < ne; i++) el[i - 1] = expr_copy(ff_at(exprspec, i));
+            P->cons = ff_list_take(el, ne - 1);
+            free(el);
+        }
+        if (P->cons->type == EXPR_SYMBOL && P->cons->data.symbol.name == SYM_True) {
+            expr_free(P->cons); P->cons = NULL;
+        }
+    } else {
+        P->model_user = expr_copy(ff_is_list(exprspec) && ff_len(exprspec) == 1 ? ff_at(exprspec, 0) : exprspec);
+    }
+
+    /* ---- parameters ---- */
+    if (!ff_parse_pars(P, pars, &p)) goto fail;
+    for (size_t j = 0; j < P->k; j++)
+        for (size_t c = 0; c < P->d; c++)
+            if (expr_eq(P->porig[j], P->vsym[c])) {
+                char* t = expr_to_string(P->vsym[c]);
+                mth_message(FF, "fitp", "%s is both a parameter and a variable.", t ? t : "?");
+                free(t);
+                goto fail;
+            }
+    P->psym = calloc(P->k, sizeof(Expr*));
+    P->pfresh = calloc(P->k, sizeof(bool));
+    {
+        bool indexed = false;
+        for (size_t j = 0; j < P->k; j++) {
+            if (P->porig[j]->type == EXPR_SYMBOL) P->psym[j] = expr_copy(P->porig[j]);
+            else { P->psym[j] = ff_internal_symbol('p', g_ff_nactive, j); P->pfresh[j] = true; indexed = true; }
+        }
+        P->model = indexed ? nm_subst(P->model_user, P->porig, P->psym, P->k)
+                           : expr_copy(P->model_user);
+        if (P->user_grad) {
+            if (ff_len(P->user_grad) != P->k) {
+                mth_message(FF, "gdsm", "The Gradient list must have one derivative per parameter.");
+                goto fail;
+            }
+            Expr* g = indexed ? nm_subst(P->user_grad, P->porig, P->psym, P->k)
+                              : expr_copy(P->user_grad);
+            P->dmodel = calloc(P->k, sizeof(Expr*));
+            for (size_t j = 0; j < P->k; j++) P->dmodel[j] = expr_copy(ff_at(g, j));
+            expr_free(g);
+        }
+    }
+    ff_register(P);
+    ff_prepare_derivs(P);
+
+    /* ---- solve ---- */
+    bool quad_reg = P->fo.nreg == 0 || fit_reg_quadratic_only(&P->fo);
+    bool lsq = P->fo.norm_kind == FIT_NORM_L2 && quad_reg && !P->cons;
+    /* Newton's method on a sum of squares is Gauss-Newton: the LM arm.  On any
+     * other objective FindMinimum's Newton needs a Hessian, which only the
+     * explicit objective can give. */
+    bool newton = P->method == FF_M_FINDMIN && P->method_name &&
+                  strcmp(P->method_name->data.string, "Newton") == 0;
+    if (newton && lsq) P->method = FF_M_LM;
+    /* A disjunction (a > 1 || b > 2) is NMinimize's: FindMinimum's local
+     * methods take conjunctions only. */
+    if (P->method == FF_M_AUTO && P->cons &&
+        (ff_contains_head(P->cons, SYM_Or) || ff_contains_head(P->cons, SYM_Xor) ||
+         ff_contains_head(P->cons, SYM_Not) || ff_contains_head(P->cons, SYM_Nor) ||
+         ff_contains_head(P->cons, SYM_Nand)))
+        P->method = FF_M_NMIN;
+    bool general = !lsq || P->method == FF_M_NMIN || P->method == FF_M_FINDMIN;
+    /* An affine model is Fit's problem whatever the norm or regularization
+     * (Fit's pipeline falls back to its own minimiser where it must). */
+    bool linear = P->method == FF_M_AUTO && !P->cons && !P->boxes && !P->evalmon &&
+                  !P->stepmon && ff_is_linear(P);
+    if (P->wp_bits < 0 && !linear) {
+        mth_message(FF, "wprec", "WorkingPrecision -> Infinity requires a model that is "
+                    "linear in the parameters.");
+        goto fail;
+    }
+    bool mp = P->wp_bits > 0;
+    vals = calloc(P->k, sizeof(Expr*));
+    if (linear && ff_solve_linear(P, &lin_coeffs)) {
+        for (size_t j = 0; j < P->k; j++) {
+            vals[j] = expr_copy(ff_at(lin_coeffs, j));
+            double v; if (fit_value_to_double(vals[j], &v)) p[j] = v;
+        }
+        mp = P->wp_bits != 0;
+    } else {
+        if (linear && lin_coeffs) { expr_free(lin_coeffs); lin_coeffs = NULL; }
+        if (P->wp_bits < 0) goto fail;
+        ff_prepare_compile(P);
+        if (!general || (!P->cons && P->method == FF_M_AUTO)) {
+            /* least squares: the answer, or the warm start of arm 3 (where the
+             * monitors are FindMinimum's to fire, not the warm start's) */
+            Expr* em = P->evalmon; Expr* sm = P->stepmon;
+            if (general) P->evalmon = P->stepmon = NULL;
+            if (quad_reg && P->fo.nreg) P->S = fit_reg_stack(&P->fo, P->k, &P->ns);
+            double F = 0.0;
+            double* p_user = malloc(sizeof(double) * P->k);
+            memcpy(p_user, p, sizeof(double) * P->k);
+            FfLmStatus st = ff_lm(P, p, &F);
+            P->evalmon = em; P->stepmon = sm;
+            if (st == FF_LM_FAIL) {
+                if (!general) {
+                    free(p_user);
+                    mth_message(FF, "nrnum", "The model could not be evaluated to real "
+                                "numbers at the data points for the current parameter values.");
+                    goto fail;
+                }
+                memcpy(p, p_user, sizeof(double) * P->k);   /* start the general solver as given */
+            } else if (!general && st == FF_LM_MAXIT) {
+                mth_message(FF, "cvmit", "Failed to converge to the requested accuracy or "
+                            "precision within %lld iterations.", (long long)P->maxit);
+            } else if (!general && st == FF_LM_STALL) {
+                mth_message(FF, "lstol", "The line search decreased the step size to within "
+                            "the tolerance specified by AccuracyGoal and PrecisionGoal but was "
+                            "unable to find a sufficient decrease in the norm of the residual.");
+            }
+            free(p_user);
+            free(P->S); P->S = NULL; P->ns = 0;
+        }
+        bool explicit_done = false;
+        /* The explicit objective for Newton (it needs a Hessian) and for a
+         * non-smooth objective: FindMinimum recognises the Abs / Max / kink
+         * structure of an explicit 1-norm, max-norm or deadzone objective and
+         * handles it (an L1 fit reached 0.4175 where a derivative-free search on
+         * the opaque objective stalled at 0.4199); the opaque objective hides
+         * that structure.  NMinimize needs values only. */
+        if (general && (newton || (ff_is_nonsmooth(P) && P->method != FF_M_NMIN))) {
+            ff_unbind(P);
+            explicit_done = ff_general_explicit(P, p, 0, vals);
+            if (!explicit_done) goto fail;
+            for (size_t j = 0; j < P->k; j++) {
+                fit_value_to_double(vals[j], &p[j]);
+                expr_free(vals[j]); vals[j] = NULL;
+            }
+            /* A gradient-based search can stop on a kink of a non-smooth
+             * objective (L1, deadzone): under Method -> Automatic a
+             * derivative-free polish from its point decides, and the lower
+             * objective wins. */
+            if (P->method == FF_M_AUTO && !P->cons) {
+                double* q = malloc(sizeof(double) * P->k);
+                memcpy(q, p, sizeof(double) * P->k);
+                Expr* nm = expr_new_string("NelderMead");
+                P->method_name = nm;
+                bool okq = ff_general_explicit(P, q, 0, vals);
+                P->method_name = NULL;
+                expr_free(nm);
+                if (okq) {
+                    for (size_t j = 0; j < P->k; j++) {
+                        fit_value_to_double(vals[j], &q[j]);
+                        expr_free(vals[j]); vals[j] = NULL;
+                    }
+                    double fp, fq;
+                    Expr* em = P->evalmon; P->evalmon = NULL;
+                    if (ff_objective(P, q, &fq) && (!ff_objective(P, p, &fp) || fq < fp))
+                        memcpy(p, q, sizeof(double) * P->k);
+                    P->evalmon = em;
+                } else {
+                    for (size_t j = 0; j < P->k; j++) if (vals[j]) { expr_free(vals[j]); vals[j] = NULL; }
+                }
+                free(q);
+            }
+        } else if (general && !ff_solve_general(P, p)) {
+            goto fail;
+        }
+        if (mp) {
+#ifdef USE_MPFR
+            ff_unbind(P);
+            bool ok;
+            if (general && ff_is_nonsmooth(P)) {
+                /* The arbitrary-precision minimiser is a smooth (BFGS) method:
+                 * at a kink of an L1 / max-norm / deadzone objective it cannot
+                 * deliver the digits a WorkingPrecision promises, so the machine
+                 * answer stands, labelled as such, rather than 30 digits of
+                 * which most are wrong. */
+                ok = false;
+                mth_message(FF, "nsmooth", "The objective is not smooth; the fit was "
+                            "computed with machine precision.");
+            } else if (general) {
+                ok = ff_general_explicit(P, p, P->wp_bits, vals);
+            } else {
+                if (quad_reg && P->fo.nreg) P->S = fit_reg_stack(&P->fo, P->k, &P->ns);
+                ok = ff_refine_mpfr(P, p, P->wp_bits, vals);
+            }
+            if (!ok) {
+                ff_free_exprs(vals, P->k);
+                vals = calloc(P->k, sizeof(Expr*));
+                mp = false;
+            }
+#else
+            mp = false;
+#endif
+        }
+        if (!mp) for (size_t j = 0; j < P->k; j++) {
+            if (vals[j]) expr_free(vals[j]);
+            vals[j] = expr_new_real(p[j]);
+        }
+    }
+    ff_unbind(P);
+
+    /* ---- answer ---- */
+    {
+        Expr** rl = malloc(sizeof(Expr*) * P->k);
+        for (size_t j = 0; j < P->k; j++) rl[j] = ff_fn2(SYM_Rule, expr_copy(P->porig[j]), expr_copy(vals[j]));
+        Expr* rules = ff_list_take(rl, P->k);
+        free(rl);
+        if (!prop) out = rules;
+        else {
+            Expr** el = calloc(npidx ? npidx : 1, sizeof(Expr*));
+            bool ok = true;
+            for (size_t i = 0; i < npidx && ok; i++) {
+                el[i] = ff_prop(P, pidx[i], rules, vals, mp, p);
+                if (!el[i]) ok = false;
+            }
+            if (!ok) { ff_free_exprs(el, npidx); out = NULL; }
+            else if (!plisted) { out = el[0]; free(el); }
+            else { out = ff_list_take(el, npidx); free(el); }
+            expr_free(rules);
+        }
+    }
+
+fail:
+    g_fm_name = saved_name;
+    if (lin_coeffs) expr_free(lin_coeffs);
+    if (vals) ff_free_exprs(vals, P->k);
+    free(p);
+    ff_problem_free(P);
+    return out;
+}
+
+/* ================================================================== *
+ *  Registration                                                       *
+ * ================================================================== */
+
+void find_fit_init(void) {
+    symtab_add_builtin(SYM_FindFit, builtin_findfit);
+    symtab_get_def(SYM_FindFit)->attributes |= ATTR_PROTECTED;
+    symtab_add_builtin("Internal`FindFitObjective", builtin_findfit_objective);
+    symtab_get_def("Internal`FindFitObjective")->attributes |= ATTR_PROTECTED;
+    symtab_add_builtin("Internal`FindFitGradient", builtin_findfit_gradient);
+    symtab_get_def("Internal`FindFitGradient")->attributes |= ATTR_PROTECTED;
+}

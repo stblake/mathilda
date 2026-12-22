@@ -1023,6 +1023,8 @@ Expr* nm_build_result(double fmin, Expr** vars, const double* vals,
                              const bool* is_int, size_t n);
 Expr* nm_build_infeasible(Expr** vars, size_t n);
 Expr* nm_minimize_driver(Expr* res, const char* fn_name);
+/* FindMinimum's driver under another head's name (findmin_driver.c). */
+Expr* findmin_driver_named(Expr* res, const char* fn_name);
 Expr* builtin_nminimize(Expr* res);
 Expr* builtin_nmaximize(Expr* res);
 

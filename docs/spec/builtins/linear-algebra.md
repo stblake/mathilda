@@ -3664,19 +3664,65 @@ response vector `v`.
   reals while preserving the precision of already-approximate (`N[..., p]`)
   input; `-> n` uses `n`-digit MPFR arithmetic; `-> Infinity` keeps exact
   rational arithmetic.
-- **FitRegularization** `-> {"Tikhonov", lambda}` (aliases `"L2"`,
-  `"RidgeRegression"`) minimises `Norm[m.a-v]^2 + lambda Norm[a]^2` (ridge),
-  reduced to ordinary least squares on the augmented system
-  `[m; Sqrt[lambda] I]` / `[v; 0]`. `-> {"LASSO", lambda}` (alias `"L1"`)
-  minimises `Norm[m.a-v]^2 + lambda Norm[a, 1]`, solved by cyclic coordinate
-  descent with soft-thresholding (machine precision; selects basis functions by
-  driving small coefficients to exactly zero).
-- **NormFunction** `-> Function[Norm[#, 1]]` fits in the 1-norm (least absolute
-  deviations) via iteratively reweighted least squares; `Norm[#, 2]` is the
-  default 2-norm; any other norm (or a norm combined with regularisation) is
-  minimised by `FindMinimum`, warm-started from the L2 solution. This path freed its
-  coefficient vector twice and crashed (audit Fit#1); `NormFunction -> Function[Norm[#,
-  Infinity]]` now gives the minimax fit (`0.2 + 0.6 x` on `{{0,1},{1,0},{3,2},{5,4}}`).
+- **FitRegularization** adds a penalty on the coefficient vector `a`. A 2-norm
+  fit minimises `Norm[m.a - v]^2 + R(a)`; any other norm minimises
+  `normf[m.a - v] + R(a)`. The forms are:
+  - `{"Tikhonov", lambda}` (aliases `"L2"`, `"RidgeRegression"`):
+    `lambda Norm[a]^2`.
+  - `{"Variation", lambda}`: `lambda Norm[Differences[a]]^2`.
+  - `{"Curvature", lambda}`: `lambda Norm[Differences[a, 2]]^2`.
+  - `{"LASSO", lambda}` (alias `"L1"`): `lambda Norm[a, 1]`.
+  - `{"TotalVariation", lambda}`: `lambda Norm[Differences[a], 1]`.
+  - `rfun`: any function, as `rfun[a]`.
+  - `{r1, r2, ...}`: the sum of the terms.
+
+  The three quadratic terms are `lambda Norm[G.a]^2` for a fixed matrix `G` (the
+  identity, first differences, second differences). With the 2-norm they stay a
+  linear least-squares problem: the rows `Sqrt[lambda] G` are appended to the
+  design matrix (machine: the normal equations `(m'm + Σ λ G'G) a = m'v`), so
+  they are exact under `WorkingPrecision -> Infinity` and at an MPFR precision.
+  A single LASSO term with the 2-norm is cyclic coordinate descent with
+  soft-thresholding, which drives small coefficients to exactly zero. Every
+  other combination is minimised by `FindMinimum`, warm-started from the 2-norm
+  solution. `FindFit` shares this option parser and objective builder.
+- **NormFunction** has these forms:
+  - `Function[Norm[#, 1]]`: the 1-norm (least absolute deviations), by
+    iteratively reweighted least squares.
+  - `Norm` or `Norm[#]`: the default 2-norm.
+  - `{"HuberPenalty", alpha}`: `Σ r^2` for `|r| <= alpha`, else
+    `alpha (2 |r| - alpha)`.
+  - `{"DeadzoneLinearPenalty", alpha}`: `Σ Max[0, |r| - alpha]`.
+  - `{"Penalty", pf}`: `Σ pf[r_i]`.
+  - Any other function `normf`.
+
+  The penalties are written with listable heads (`Clip`, `Ramp`) so a packed
+  residual stays packed. Everything other than the 1-norm and 2-norm is
+  minimised by `FindMinimum`. `NormFunction -> Function[Norm[#, Infinity]]`
+  gives the minimax fit (`0.2 + 0.6 x` on `{{0,1},{1,0},{3,2},{5,4}}`).
+- **Properties.** `Fit[data, funs, vars, "prop"]` and `Fit[{m, v}, "prop"]`
+  return a property instead of the fit. A list `{"prop1", ...}` returns a list
+  of them:
+
+  | Property | Value |
+  |---|---|
+  | `"BasisFunctions"` | `funs` |
+  | `"BestFit"` | `a . funs` |
+  | `"BestFitParameters"` | the coefficient vector `a` |
+  | `"Coordinates"` | the data coordinates |
+  | `"Data"` | the data |
+  | `"DesignMatrix"` | `m` |
+  | `"FitResiduals"` | response minus prediction |
+  | `"Function"` | `Function[{vars}, a . funs]` |
+  | `"PredictedResponse"` | `m . a` |
+  | `"Response"` | the response vector |
+
+  - Numeric vectors and matrices keep the data's surface: a packed `List` for
+    a List or packed input, a visible `NDArray[...]` for an `NDArray` input.
+    Exact `List` entries stay exact.
+  - The design-matrix form has no basis, coordinates or variables, so
+    `"BasisFunctions"`, `"Coordinates"`, `"Data"` and `"Function"` are
+    `Fit::prop` there. Its `"BestFit"` is the coefficient vector.
+  - An unknown name is also `Fit::prop`, and the call stays unevaluated.
 - L2 and ridge solves route through `LeastSquares`, so they inherit exact,
   machine and MPFR arithmetic. Malformed data (ragged rows, a variable count
   that does not match the data coordinates, empty data) issues a `Fit::...`
@@ -3718,6 +3764,14 @@ Out[5]= 0.499985 + 0.00549961 x + 5.0496e-05 x^2
 In[6]:= Fit[{{0,1},{1,0},{3,2},{5,4}}, {1, x}, x,
             NormFunction -> Function[Norm[#, 1]]]
 Out[6]= -1.0 + 1.0 x
+
+In[7]:= Fit[{1, 2, 4}, {1, x}, x, {"BestFitParameters", "PredictedResponse", "FitResiduals"},
+            WorkingPrecision -> Infinity]
+Out[7]= {{-2/3, 3/2}, {5/6, 7/3, 23/6}, {1/6, -1/3, 1/6}}
+
+In[8]:= Fit[data, {1, x, x^2}, x, FitRegularization -> {{"Variation", 0.5}, {"Tikhonov", 0.1}}]
+
+In[9]:= Fit[{{0,1},{1,0},{3,2},{5,4}}, {1, x}, x, NormFunction -> {"HuberPenalty", 0.5}]
 ```
 
 ## DesignMatrix

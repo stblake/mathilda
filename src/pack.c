@@ -957,6 +957,12 @@ static void pack_mark_aware_heads(void) {
          * for the same reason -- it keeps its exact List output, it just no
          * longer errors on a packed/NDArray argument. */
         "Fit", "DesignMatrix",
+        /* FindFit reads its data through the same fit_read_numeric_data and,
+         * for its own residual evaluations, binds the variables to float64
+         * columns; the exact / MPFR paths delist an NDArray themselves
+         * (fit_normalize_data) or read the buffer's doubles, so a packed data
+         * matrix must not be materialised first (10^6 points: 440 ms). */
+        "FindFit",
         /* Interpolation reads a packed/NDArray data table straight through
          * ndarray_to_nested_list (src/interp.c) instead of erroring, so the gate
          * must not pre-materialise it.  Separately, applying the resulting
@@ -1261,6 +1267,10 @@ static void pack_mark_aware_heads(void) {
          * computation either way, so the float coefficients are identical -- the
          * flag only spares an int64 data matrix from materialising. */
         "Fit",
+        /* FindFit, for the same reason: a fit is a machine-real computation,
+         * and the exact linear path (WorkingPrecision -> Infinity) delists the
+         * int64 buffer through fit_normalize_data, keeping every integer. */
+        "FindFit",
         /* DirichletCharacter reads its int64 n buffer through ndt_get_i (exact)
          * and answers 0 / +-1 (int64) or exact roots of unity. */
         "DirichletCharacter",
