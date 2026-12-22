@@ -133,16 +133,17 @@ static bool ig_p_series(double a, double x, double fac, double* P) {
  * multiply-add per two levels.
  *
  * The depth: the number of backward levels after which the value no longer
- * changes at 2e-16 was measured over a <= 20.5, max(a, 1.1) <= x <= 300
- * (tools/gen_incgamma_tables.py documents the grid); it stays below
- *     110/x + 10 + 4 sqrt(a) min(1, 2 sqrt(a)/(x - a + 1))
- * by a factor 1.33 at worst, and N is 1.5 times that plus 4.  (An a-priori
+ * changes by more than 5e-16 was measured over 0.001 <= a <= 20.5,
+ * max(a, 1.1) <= x <= 500 (a 1.03 x 1.02 geometric grid); it stays below
+ *     90/x + 8 + 1.6 sqrt(a) min(1, sqrt(a)/(x - a + 1))
+ * by a factor 1.085 at worst, and N is 1.3 times that plus 6.  (An a-priori
  * depth saves the forward pass a convergence test would need, which costs as
  * much as the evaluation.)  A positive integer a terminates the fraction
  * (a_a = 0), harmlessly inside the recurrence. */
 static bool ig_q_cf(double a, double x, double fac, double* Q) {
-    double est = 110.0 / x + 10.0 + 4.0 * sqrt(a) * fmin(1.0, 2.0 * sqrt(a) / (x - a + 1.0));
-    int N = (int)(1.5 * est) + 4;
+    double ra = sqrt(a);
+    double est = 90.0 / x + 8.0 + 1.6 * ra * fmin(1.0, ra / (x - a + 1.0));
+    int N = (int)(1.3 * est) + 6;
     if (N > 4000) return false;
     N += N & 1;                                    /* even: whole two-level steps */
     double q = 1.0, p = 0.0;
@@ -249,7 +250,12 @@ static bool ig_pq(double a, double x, double* P, double* Q, double* fac_out) {
              * dependent multiply-adds at a ~ 2) while the series for P still
              * takes only a few dozen cheap terms: where it finds P <= 2/3, the
              * complement Q >= 1/3 loses at most a bit, so take it. */
-            if (fac != 0.0 && x < a + 2.0 * sqrt(a) + 2.0 && ig_p_series(a, x, fac, &p) &&
+            /* below the Wilson-Hilferty 0.6-quantile a (1 - 1/(9a) + z/(3 sqrt a))^3,
+             * z = Phi^-1(0.6) = 0.2533, P is (very nearly always) <= 2/3: only
+             * there is the series tried, so the fraction's points do not pay
+             * for it as well */
+            double w = 1.0 - 1.0 / (9.0 * a) + 0.08444 / sqrt(a);
+            if (fac != 0.0 && x < a * w * w * w && ig_p_series(a, x, fac, &p) &&
                 p <= 2.0 / 3.0) {
                 q = 1.0 - p;
                 if (fac_out) *fac_out = fac;

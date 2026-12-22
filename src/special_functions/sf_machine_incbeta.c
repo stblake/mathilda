@@ -129,10 +129,25 @@ static bool ib_pref(sdd X, double a, sdd Y, double b, double Bc, double* out) {
             if (isfinite(r) && r >= DBL_MIN) { *out = r; return true; }
         }
     }
-    /* an intermediate left the double range: the logarithm */
-    double lb = lgamma(a) + lgamma(b) - lgamma(a + b);
-    double lx = log(X.hi) + X.lo / X.hi, ly = log(Y.hi) + Y.lo / Y.hi;
-    double r = exp(a * lx + b * ly - lb);
+    /* an intermediate left the double range: the logarithm, with ln B(a, b)
+     * through Stirling's difference when a parameter is large (lgamma(2116) -
+     * lgamma(2121.7) cancels 13 digits of two numbers near 14100) */
+    double lb;
+    if (a >= 10.0 || b >= 10.0) {
+        double M = a > b ? a : b, m = a > b ? b : a;
+        double dl = (M - 0.5) * log1p(m / M) + m * log(M + m) - m +
+                    ib_stirling(M + m) - ib_stirling(M);
+        lb = (m >= 10.0 ? (m - 0.5) * log(m) - m + 0.91893853320467274178 + ib_stirling(m)
+                        : lgamma(m)) - dl;
+    } else {
+        lb = lgamma(a) + lgamma(b) - lgamma(a + b);
+    }
+    /* a ln x + b ln y in double-double: in a deep tail the exponent is several
+     * hundred, and its rounding in double would cost that many ulps (the
+     * inverse at p = 1e-296 lost 1,200) */
+    sdd e = sdd_add(sdd_mul_d(sdd_log(X), a), sdd_mul_d(sdd_log(Y), b));
+    e = sdd_add_d(e, -lb);
+    double r = exp(e.hi) * (1.0 + e.lo);
     if (!isfinite(r)) return false;
     *out = r;
     return true;
@@ -151,22 +166,22 @@ static bool ib_pref(sdd X, double a, sdd Y, double b, double Bc, double* out) {
  * level), the value from the backward ratio recurrence t_m = A_m/(B_m + t_{m+1}),
  * which damps each level's rounding rather than compounding it.  Both rescale
  * to keep the exponents in range. */
-static inline void ib_frac_terms(double a, double b, double x, double lam, double dm,
-                                 double* Am, double* Bm) {
-    double d = a + 2.0 * dm - 1.0;
-    *Bm = dm * d * (d + 2.0) + dm * (b - dm) * x * (d + 2.0) +
-          (a + dm) * (lam + 1.0 + dm * (2.0 - x)) * d;
-    double num = (a + dm - 1.0) * (a + b + dm - 1.0) * dm * (b - dm) * x * x;
-    *Am = (dm == 1.0) ? num * (a + 3.0) / (a + 1.0) : num * (d + 2.0) * (d - 2.0);
+typedef struct { double a, b, x, lam1, twox, abm1, am1, x2; } IbFrac;
+static inline void ib_frac_terms(const IbFrac* c, double dm, double* Am, double* Bm) {
+    double d = c->am1 + 2.0 * dm, d2 = d + 2.0, bm = c->b - dm;
+    *Bm = dm * d2 * (d + bm * c->x) + (c->a + dm) * (c->lam1 + dm * c->twox) * d;
+    double num = (c->am1 + dm) * (c->abm1 + dm) * dm * bm * c->x2;
+    *Am = (dm == 1.0) ? num * (c->a + 3.0) / (c->a + 1.0) : num * d2 * (d - 2.0);
 }
 static bool ib_frac(double a, double b, double x, double lam, double* F) {
+    IbFrac c = { a, b, x, lam + 1.0, 2.0 - x, a + b - 1.0, a - 1.0, x * x };
     double b0 = a * (lam + 1.0) / (a + 1.0);
     double Am2 = 1.0, Am1 = b0, Bm2 = 0.0, Bm1 = 1.0;
     double gold = b0;
     int depth = -1;
     for (int m = 1; m <= 100000; m++) {
         double am, bm;
-        ib_frac_terms(a, b, x, lam, (double)m, &am, &bm);
+        ib_frac_terms(&c, (double)m, &am, &bm);
         double A = bm * Am1 + am * Am2, B = bm * Bm1 + am * Bm2;
         Am2 = Am1; Am1 = A; Bm2 = Bm1; Bm1 = B;
         if (am == 0.0) { depth = m; break; }            /* integer b: terminates */
@@ -184,7 +199,7 @@ static bool ib_frac(double a, double b, double x, double lam, double* F) {
     double p = 0.0, q = 1.0;                         /* the tail as p/q */
     for (int m = N; m >= 1; m--) {
         double am, bm;
-        ib_frac_terms(a, b, x, lam, (double)m, &am, &bm);
+        ib_frac_terms(&c, (double)m, &am, &bm);
         double np = am * q, nq = bm * q + p;
         p = np; q = nq;
         double sc = fabs(q);

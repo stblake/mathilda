@@ -6006,13 +6006,15 @@ static void nb_gamma_lower_series(arb_t res, const arb_t a, const arb_t z, slong
     mag_clear(tail);
 }
 
-/* the lower function, by the series where it applies (z <= 3a/4), else arb's */
+/* the lower function: the series for a large a (> 64) and z <= 3a/4, else
+ * arb's (which for a small a with a dyadic value binary-splits, faster at
+ * high precision than the plain series) */
 static void nb_gamma_lower_reg(arb_t res, const arb_t a, const arb_t z, slong prec) {
     arb_t q;
     arb_init(q);
     arb_mul_2exp_si(q, a, -2);
     arb_mul_ui(q, q, 3, prec);                    /* 3a/4 */
-    if (arb_is_nonnegative(z) && arb_le(z, q))
+    if (arf_cmp_si(arb_midref(a), 64) > 0 && arb_is_nonnegative(z) && arb_le(z, q))
         nb_gamma_lower_series(res, a, z, prec);
     else
         arb_hypgeom_gamma_lower(res, a, z, 1, prec);
