@@ -293,8 +293,11 @@ static void test_special_functions(void) {
     check("Abs[DawsonF[30.] - N[DawsonF[30], 40]]/DawsonF[30.] < 10^-15", "True");
     check("Abs[DawsonF[1. + 0.5 I] - N[DawsonF[1 + I/2], 30]] < 10^-14", "True");
     check("GammaRegularized[2, 1]", "2/E");
-    check("GammaRegularized[2, 1, 2]", "-3/E^2 + 2/E");
-    check("GammaRegularized[a, 0]", "1");
+    /* the reference keeps an exact three-argument form with a >= 2 and a
+     * symbolic Q(a, 0) (issue #222); a = 1 closes */
+    check("GammaRegularized[2, 1, 2]", "GammaRegularized[2, 1, 2]");
+    check("GammaRegularized[1, 1, 2]", "-1/E^2 + 1/E");
+    check("GammaRegularized[a, 0]", "GammaRegularized[a, 0]");
     check("Abs[GammaRegularized[1/2, 2.] - Erfc[Sqrt[2.]]] < 10^-15", "True");
     check("Abs[Hypergeometric2F1Regularized[1, 2, 3, 0.5] - Hypergeometric2F1[1, 2, 3, 0.5]/2] < 10^-15",
           "True");

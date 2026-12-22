@@ -54,15 +54,17 @@
 /* log(1 + x) - x without cancellation (x > -1). */
 static double ig_log1pmx(double x) {
     if (fabs(x) < 0.5) {
-        /* -x^2/2 + x^3/3 - ...: |x| < 1/2 needs at most ~50 terms */
-        double xk = x, sum = 0.0;
-        for (int k = 2; k < 60; k++) {
-            xk *= -x;
-            double t = xk / k;
-            sum += t;
-            if (fabs(t) < IG_EPS * fabs(sum)) break;
+        /* with u = x/(2 + x): log(1 + x) = 2 atanh(u) and 2u - x = -x u, so
+         * log1p(x) - x = -x u + 2 (u^3/3 + u^5/5 + ...), a series in u^2 <= 0.04:
+         * no cancellation and about ten terms */
+        double u = x / (2.0 + x), u2 = u * u, t = u * u2, s = 0.0;
+        for (int k = 3; k < 80; k += 2) {
+            double term = t / k;
+            s += term;
+            if (fabs(term) <= IG_EPS * 0.25 * fabs(s)) break;
+            t *= u2;
         }
-        return sum;
+        return -x * u + 2.0 * s;
     }
     return log1p(x) - x;
 }

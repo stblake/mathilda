@@ -5966,6 +5966,59 @@ void flint_num_bridge_init(void) {
 static int nb_pos_real(const acb_t z) { return acb_is_real(z) && arb_is_positive(acb_realref(z)); }
 static int nb_nonneg_real(const acb_t z) { return acb_is_real(z) && arb_is_nonnegative(acb_realref(z)); }
 
+/* P(a, z) for real a > 0 and 0 <= z <= 3a/4 by its positive series,
+ *     P = z^a e^-z/Gamma(a + 1) sum_n z^n/((a+1)...(a+n)),
+ * the terms falling at least geometrically (ratio <= 3/4), with the truncated
+ * tail (at most 3 times the last term) added to the radius.  arb's generic
+ * lower function climbs the ladder for a large a (P(97247, 47325) ~ e^-20000:
+ * minutes), this is a few hundred multiplications. */
+static void nb_gamma_lower_series(arb_t res, const arb_t a, const arb_t z, slong prec) {
+    if (arb_is_zero(z)) { arb_zero(res); return; }
+    arb_t t, s, d, pref;
+    mag_t tail;
+    arb_init(t); arb_init(s); arb_init(d); arb_init(pref);
+    mag_init(tail);
+    slong wp = prec + 16;
+    arb_one(t);
+    arb_one(s);
+    for (slong n = 1; n < 1000000; n++) {
+        arb_add_si(d, a, n, wp);
+        arb_mul(t, t, z, wp);
+        arb_div(t, t, d, wp);
+        arb_add(s, s, t, wp);
+        /* stop once the term is below 2^-(prec + 8) of the sum */
+        if (arf_cmpabs_2exp_si(arb_midref(t), arf_abs_bound_lt_2exp_si(arb_midref(s)) - prec - 8) < 0)
+            break;
+    }
+    arb_get_mag(tail, t);
+    mag_mul_ui(tail, tail, 3);
+    arb_add_error_mag(s, tail);
+    /* z^a e^-z/Gamma(a + 1) */
+    arb_log(pref, z, wp);
+    arb_mul(pref, pref, a, wp);
+    arb_sub(pref, pref, z, wp);
+    arb_add_ui(d, a, 1, wp);
+    arb_lgamma(d, d, wp);
+    arb_sub(pref, pref, d, wp);
+    arb_exp(pref, pref, wp);
+    arb_mul(res, pref, s, prec);
+    arb_clear(t); arb_clear(s); arb_clear(d); arb_clear(pref);
+    mag_clear(tail);
+}
+
+/* the lower function, by the series where it applies (z <= 3a/4), else arb's */
+static void nb_gamma_lower_reg(arb_t res, const arb_t a, const arb_t z, slong prec) {
+    arb_t q;
+    arb_init(q);
+    arb_mul_2exp_si(q, a, -2);
+    arb_mul_ui(q, q, 3, prec);                    /* 3a/4 */
+    if (arb_is_nonnegative(z) && arb_le(z, q))
+        nb_gamma_lower_series(res, a, z, prec);
+    else
+        arb_hypgeom_gamma_lower(res, a, z, 1, prec);
+    arb_clear(q);
+}
+
 static void nb_gammareg2(acb_t res, const acb_t a, const acb_t z, slong prec) {
     if (nb_pos_real(a) && nb_nonneg_real(z)) {
         arb_hypgeom_gamma_upper(acb_realref(res), acb_realref(a), acb_realref(z), 1, prec);
@@ -5980,8 +6033,8 @@ static void nb_gammareg3(acb_t res, const acb_t a, const acb_t z0, const acb_t z
         arb_init(u); arb_init(v);
         bool lower = arb_le(acb_realref(z0), acb_realref(a)) && arb_le(acb_realref(z1), acb_realref(a));
         if (lower) {
-            arb_hypgeom_gamma_lower(u, acb_realref(a), acb_realref(z1), 1, prec);
-            arb_hypgeom_gamma_lower(v, acb_realref(a), acb_realref(z0), 1, prec);
+            nb_gamma_lower_reg(u, acb_realref(a), acb_realref(z1), prec);
+            nb_gamma_lower_reg(v, acb_realref(a), acb_realref(z0), prec);
         } else {
             arb_hypgeom_gamma_upper(u, acb_realref(a), acb_realref(z0), 1, prec);
             arb_hypgeom_gamma_upper(v, acb_realref(a), acb_realref(z1), 1, prec);
@@ -6078,7 +6131,7 @@ static bool nb_inverse_newton(arb_t x_out, double lx0, int seed_bits, const arb_
 typedef struct { const arb_struct* a; const arb_struct* lga; int lower; } nb_igam_ctx;
 static void nb_igam_eval(arb_t F, arb_t dl, const arb_t x, const arb_t lx, const void* vctx, slong w) {
     const nb_igam_ctx* c = (const nb_igam_ctx*)vctx;
-    if (c->lower) arb_hypgeom_gamma_lower(F, c->a, x, 1, w);
+    if (c->lower) nb_gamma_lower_reg(F, c->a, x, w);
     else          arb_hypgeom_gamma_upper(F, c->a, x, 1, w);
     arb_mul(dl, c->a, lx, w);
     arb_sub(dl, dl, x, w);
@@ -6107,7 +6160,7 @@ Expr* flint_num_inverse_gammareg(const Expr* a_e, const Expr* z0_e, const Expr* 
         if (z0_e) {
             if (!arb_is_nonnegative(Z0)) goto done;
             arb_hypgeom_gamma_upper(tq, A, Z0, 1, w);
-            arb_hypgeom_gamma_lower(tp, A, Z0, 1, w);
+            nb_gamma_lower_reg(tp, A, Z0, w);
             arb_sub(tq, tq, S, w);       /* Q(z) = Q(z0) - s */
             arb_add(tp, tp, S, w);       /* P(z) = P(z0) + s */
         } else {
