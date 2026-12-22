@@ -300,10 +300,16 @@ Expr* builtin_show(Expr* res) {
         }
     }
     if (ok && gs.n == 0) ok = false;
-    /* All inputs must share one container head: 2D and 3D do not mix. */
+    /* All inputs must share one container head: 2D and 3D do not mix
+     * (Show::gcomb, as in the reference; it was silent). */
     for (size_t i = 1; ok && i < gs.n; i++)
         if (gs.v[i]->data.function.head->data.symbol.name
-            != gs.v[0]->data.function.head->data.symbol.name) ok = false;
+            != gs.v[0]->data.function.head->data.symbol.name) {
+            ok = false;
+            char* rs = expr_to_string(res);
+            mth_message("Show", "gcomb", "Could not combine the graphics objects in %s.", rs ? rs : "?");
+            free(rs);
+        }
 
     /* Rendering is owned by the front end (the REPL renders any top-level
      * Graphics[...] result); Show[] just builds the object and returns it.

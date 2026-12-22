@@ -370,6 +370,12 @@ void test_audit_options_tables(void) {
     assert_eval_eq("Options[Plot3D, MeshStyle]", "{MeshStyle -> Automatic}", 0);
 }
 
+/* ---- audit: Show of 2D with 3D says why (Show::gcomb) ---- */
+void test_audit_show_gcomb(void) {
+    assert_eval_eq("Check[Show[Graphics[Point[{0, 0}]], Graphics3D[Point[{0, 0, 0}]]], msg]", "msg", 0);
+    assert_eval_eq("Quiet[Head[Show[Graphics[Point[{0, 0}]], Graphics3D[Point[{0, 0, 0}]]]]]", "Show", 0);
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -392,6 +398,7 @@ int main(void) {
     TEST(test_audit_maxrecursion_automatic);
     TEST(test_audit_plotpoints_message);
     TEST(test_audit_options_tables);
+    TEST(test_audit_show_gcomb);
 
     printf("All graphics option tests passed.\n");
     return 0;
