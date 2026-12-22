@@ -126,8 +126,9 @@ bool gfx_graphic_range(const Expr* g, double* lo, double* hi, size_t* d,
  * plot with `nvars` sampling variables.  out[k] receives the count for
  * variable k (>= 2): an Automatic entry, or a list shorter than nvars, takes
  * defaults[k].  A list longer than nvars uses its first nvars entries.  False
- * on anything else (a count below 2, a non-integer). */
-bool gfx_plot_points(const Expr* v, size_t nvars, const long* defaults, long* out);
+ * on anything else (a count below 2, a non-integer), after head::ppts when
+ * head is not NULL. */
+bool gfx_plot_points(const char* head, const Expr* v, size_t nvars, const long* defaults, long* out);
 
 /* ---------------------------------------------------------------- Mesh --- */
 

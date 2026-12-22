@@ -361,7 +361,7 @@ static bool split_options_param3d(Expr* res, size_t opts_start, long default_plo
              * n2 in the second (issue #193).  A curve has one parameter and
              * reads n1. */
             long v1 = sopts->plot_points, v2 = sopts->plot_points2;
-            if (!parse_plot_points_pair(rhs, &v1, &v2)) P3D_FAIL();
+            if (!parse_plot_points_pair("ParametricPlot3D", rhs, &v1, &v2)) P3D_FAIL();
             sopts->plot_points = v1; sopts->plot_points2 = v2;
         } else if (name == SYM_MaxRecursion) {
             /* n >= 0 or Automatic (the routine's default), as in Plot3D */

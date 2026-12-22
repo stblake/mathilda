@@ -395,19 +395,28 @@ static bool pp_entry(const Expr* e, long* out) {
     return false;
 }
 
-bool gfx_plot_points(const Expr* v, size_t nvars, const long* defaults, long* out) {
+static bool pp_bad(const char* head, const Expr* v) {
+    if (head) {
+        char* vs = expr_to_string((Expr*)v);
+        mth_message(head, "ppts", "Value of option PlotPoints -> %s is not an integer >= 2.", vs ? vs : "?");
+        free(vs);
+    }
+    return false;
+}
+
+bool gfx_plot_points(const char* head, const Expr* v, size_t nvars, const long* defaults, long* out) {
     for (size_t k = 0; k < nvars; k++) out[k] = defaults[k];
     if (!head_is(v, SYM_List)) {
         long n = -1;
-        if (!pp_entry(v, &n)) return false;
+        if (!pp_entry(v, &n)) return pp_bad(head, v);
         if (n > 0) for (size_t k = 0; k < nvars; k++) out[k] = n;
         return true;
     }
     size_t n = v->data.function.arg_count;
-    if (n == 0) return false;
+    if (n == 0) return pp_bad(head, v);
     for (size_t k = 0; k < n; k++) {
         long c = k < nvars ? out[k] : 0;
-        if (!pp_entry(v->data.function.args[k], &c)) return false;
+        if (!pp_entry(v->data.function.args[k], &c)) return pp_bad(head, v);
         if (k < nvars) out[k] = c;
     }
     return true;

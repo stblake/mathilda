@@ -46,8 +46,8 @@ bool is_rule_arg(Expr* e);
 /* PlotPoints -> n | {nx, ny} | {n} | Automatic, read by the shared grammar
  * (gfx_plot_points).  On entry *nx / *ny hold the plot's defaults; on success
  * they hold the counts (each >= 2; an Automatic entry or a missing one keeps
- * its default).  False for anything else. */
-bool parse_plot_points_pair(Expr* rhs, long* nx, long* ny);
+ * its default).  False for anything else, after head::ppts. */
+bool parse_plot_points_pair(const char* head, Expr* rhs, long* nx, long* ny);
 
 /* Evaluate `rhs` and require it to be a plain machine integer. */
 bool parse_long_value(Expr* rhs, long* out);

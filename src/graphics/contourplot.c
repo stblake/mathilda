@@ -138,7 +138,7 @@ static bool split_contour_options(Expr* res, ContourOpts* co,
         if (name == SYM_PlotPoints) {
             /* n, {nx, ny} (audit ContourPlot#1), {n} or Automatic */
             long vx = co->plot_points, vy = co->plot_points_y;
-            if (!parse_plot_points_pair(rhs, &vx, &vy)) CP_FAIL();
+            if (!parse_plot_points_pair("ContourPlot", rhs, &vx, &vy)) CP_FAIL();
             co->plot_points = (int)vx; co->plot_points_y = (int)vy;
         } else if (name == SYM_Contours) {
             co->contours_set = true;

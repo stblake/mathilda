@@ -1068,12 +1068,12 @@ Expr* plot_redispatch_list_body(const Expr* res, size_t nspecs) {
     return out;
 }
 
-bool parse_plot_points_pair(Expr* rhs, long* nx, long* ny) {
+bool parse_plot_points_pair(const char* head, Expr* rhs, long* nx, long* ny) {
     /* The shared PlotPoints grammar (graphics_options.c): n, Automatic,
      * {n1, n2}, a short list padded with the defaults (issue #206). */
     Expr* v = evaluate(rhs);
     long def[2] = { *nx, *ny }, out[2];
-    bool ok = gfx_plot_points(v, 2, def, out);
+    bool ok = gfx_plot_points(head, v, 2, def, out);
     expr_free(v);
     if (ok) { *nx = out[0]; *ny = out[1]; }
     return ok;

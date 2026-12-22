@@ -349,6 +349,15 @@ void test_audit_maxrecursion_automatic(void) {
     assert_eval_eq("Head[Plot[Sin[x], {x, 0, 3}, MaxRecursion -> -1]]", "Plot", 0);
 }
 
+/* ---- audit: a bad PlotPoints says why (head::ppts) ---- */
+void test_audit_plotpoints_message(void) {
+    assert_eval_eq("{Check[Plot[x, {x, 0, 1}, PlotPoints -> -1], msg], "
+                   "Check[Plot3D[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> {2, 1}], msg], "
+                   "Check[ContourPlot[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> x], msg]}",
+                   "{msg, msg, msg}", 0);
+    assert_eval_eq("Quiet[Head[Plot[x, {x, 0, 1}, PlotPoints -> -1]]]", "Plot", 0);
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -369,6 +378,7 @@ int main(void) {
     TEST(test_audit_backends_read_plotrange);
     TEST(test_audit_curve_mesh_forms);
     TEST(test_audit_maxrecursion_automatic);
+    TEST(test_audit_plotpoints_message);
 
     printf("All graphics option tests passed.\n");
     return 0;

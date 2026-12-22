@@ -72,7 +72,7 @@ static bool split_density_options(Expr* res, DensityOpts* o,
         if (name == SYM_PlotPoints) {
             /* n, {nx, ny} (audit DensityPlot#1), {n} or Automatic */
             long vx = o->plot_points, vy = o->plot_points_y;
-            if (!parse_plot_points_pair(rhs, &vx, &vy)) DP_FAIL();
+            if (!parse_plot_points_pair("DensityPlot", rhs, &vx, &vy)) DP_FAIL();
             o->plot_points = (int)vx; o->plot_points_y = (int)vy;
         } else if (name == SYM_ColorFunction) {
             o->color_function = rhs;          /* borrowed */

@@ -224,7 +224,7 @@ static bool split_options(Expr* res, PlotSampleOpts* sopts,
             /* the shared grammar: n, {n}, Automatic (issue #206) */
             Expr* v = evaluate(rhs);
             long def = sopts->plot_points, out;
-            bool ok = gfx_plot_points(v, 1, &def, &out);
+            bool ok = gfx_plot_points("Plot", v, 1, &def, &out);
             expr_free(v);
             if (!ok) FAIL_CLEANUP();
             sopts->plot_points = out;

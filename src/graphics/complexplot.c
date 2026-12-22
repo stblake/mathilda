@@ -89,7 +89,7 @@ static bool split_cplot_options(Expr* res, size_t first_opt_idx, int default_plo
         if (name == SYM_PlotPoints) {
             /* n, {nx, ny} (audit ComplexPlot#2), {n} or Automatic */
             long vx = o->plot_points, vy = o->plot_points_y;
-            if (!parse_plot_points_pair(rhs, &vx, &vy)) CP_FAIL();
+            if (!parse_plot_points_pair(is3d ? "ComplexPlot3D" : "ComplexPlot", rhs, &vx, &vy)) CP_FAIL();
             o->plot_points = (int)vx; o->plot_points_y = (int)vy;
         } else if (name == SYM_ColorFunction) {
             o->color_function = rhs; /* borrowed */
