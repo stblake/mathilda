@@ -174,6 +174,21 @@ void test_issue199_plot3d_mesh_count(void) {
                    "8", 0);
 }
 
+/* ---- #200: the style inside Filling -> {i -> {target, style}} ---- */
+void test_issue200_filling_style_per_curve(void) {
+    assert_eval_eq("MemberQ[Plot[x, {x, 0, 1}, Filling -> {1 -> {Axis, Red}}], RGBColor[1, 0, 0], Infinity]",
+                   "True", 0);
+    assert_eval_eq("MemberQ[Plot[x, {x, 0, 1}, Filling -> Axis, FillingStyle -> Red], RGBColor[1, 0, 0], Infinity]",
+                   "True", 0);
+    /* only the curves listed are filled */
+    assert_eval_eq("Count[Plot[x, {x, 0, 1}, Filling -> {2 -> Axis}], _Polygon, Infinity]", "0", 0);
+    assert_eval_eq("g = Plot[{x, x + 2}, {x, 0, 1}, PlotPoints -> 5, MaxRecursion -> 0, "
+                   "Filling -> {2 -> {1, Red}}]; {Count[g, _Polygon, Infinity] > 0, "
+                   "Min[Cases[g, Polygon[p_] :> Min[p[[All, 2]]], Infinity]]}", "{True, 1.0}", 0);
+    assert_eval_eq("MemberQ[ListPlot[{1, 2, 3}, Filling -> {1 -> {Axis, Red}}], RGBColor[1, 0, 0], Infinity]",
+                   "True", 0);
+}
+
 /* ---- #206: a PlotPoints list shorter than the variables ---- */
 void test_issue206_short_plotpoints_list(void) {
     assert_eval_eq("Head /@ {ParametricPlot3D[{q1, q2, q1 + q2}, {q1, 0, 1}, {q2, 0, 1}, PlotPoints -> {2}], "
@@ -224,6 +239,7 @@ int main(void) {
     TEST(test_issue197_show_keeps_3d_plotrange);
     TEST(test_issue198_parametricplot3d_mesh_forms);
     TEST(test_issue199_plot3d_mesh_count);
+    TEST(test_issue200_filling_style_per_curve);
     TEST(test_issue206_short_plotpoints_list);
     TEST(test_issue208_number_plotrange_resolved);
 

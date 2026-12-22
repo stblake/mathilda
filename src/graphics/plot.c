@@ -515,19 +515,8 @@ static Range1D* split_at_exclusions(double xmin, double xmax, const double* excl
     return ranges;
 }
 
-/* ---- Filling: baseline resolution + per-run fill polygon ---- */
-
-static double filling_baseline(Expr* filling, double run_ymin, double run_ymax) {
-    if (!filling) return 0.0;
-    if (filling->type == EXPR_SYMBOL) {
-        if (filling->data.symbol.name == SYM_Axis) return 0.0;
-        if (filling->data.symbol.name == SYM_Bottom) return run_ymin;
-        if (filling->data.symbol.name == SYM_Top) return run_ymax;
-    }
-    double v;
-    if (numericize_bound(filling, &v)) return v;
-    return 0.0;
-}
+/* ---- Filling: per-run fill polygon (the baseline comes from the shared
+ * Filling grammar, gfx_filling_for_curve / gfx_fill_baseline) ---- */
 
 /* One small quad Polygon[] per consecutive point pair in the run, each
  * (p_i, p_{i+1}, (x_{i+1},baseline), (x_i,baseline)) -- rather than one
@@ -642,7 +631,7 @@ static Expr** build_fill_quads(const PlotPoint* pts, size_t run_start, size_t ru
  * shadowed the iterator variable. */
 static Expr** sample_lines(Expr* body, Expr* var, double xmin, double xmax,
                             const PlotSampleOpts* sopts, Expr* curve_color,
-                            size_t* out_count) {
+                            size_t curve_index, size_t* out_count) {
     *out_count = 0;
 
     size_t nexcl = 0;
@@ -693,22 +682,26 @@ static Expr** sample_lines(Expr* body, Expr* var, double xmin, double xmax,
      * over-allocation here is harmless, unlike under-allocating. */
     Expr** prims = malloc(sizeof(Expr*) * (npts * 6 + 24));
     size_t prim_count = 0;
+    /* This curve's fill: the shared Filling grammar, so {i -> {Axis, style}}
+     * fills curve i only, in its own style (issue #200). */
+    GfxFill fill;
+    gfx_filling_for_curve(sopts->filling, sopts->filling_style, curve_index, &fill);
     size_t run_start = 0;
     for (size_t i = 1; i <= npts; i++) {
         bool end_of_run = (i == npts) || pts[i].break_before;
         if (end_of_run) {
             size_t run_len = i - run_start;
             if (run_len >= 2) {
-                if (sopts->filling) {
+                if (fill.kind != GFX_FILL_NONE) {
                     double run_ymin = pts[run_start].y, run_ymax = pts[run_start].y;
                     for (size_t j = 1; j < run_len; j++) {
                         double yy = pts[run_start + j].y;
                         if (yy < run_ymin) run_ymin = yy;
                         if (yy > run_ymax) run_ymax = yy;
                     }
-                    double baseline = filling_baseline(sopts->filling, run_ymin, run_ymax);
-                    if (sopts->filling_style) {
-                        prims[prim_count++] = evaluate(sopts->filling_style);
+                    double baseline = gfx_fill_baseline(&fill, run_ymin, run_ymax);
+                    if (fill.style) {
+                        prims[prim_count++] = expr_copy(fill.style);
                     } else {
                         Expr* op_arg[1] = { expr_new_real(0.3) };
                         prims[prim_count++] = expr_new_function(expr_new_symbol(SYM_Opacity), op_arg, 1);
@@ -717,7 +710,7 @@ static Expr** sample_lines(Expr* body, Expr* var, double xmin, double xmax,
                     Expr** quads = build_fill_quads(pts, run_start, run_len, baseline, &nquads);
                     for (size_t qi = 0; qi < nquads; qi++) prims[prim_count++] = quads[qi];
                     free(quads);
-                    if (!sopts->filling_style) {
+                    if (!fill.style) {
                         Expr* op_arg2[1] = { expr_new_integer(1) };
                         prims[prim_count++] = expr_new_function(expr_new_symbol(SYM_Opacity), op_arg2, 1);
                     }
@@ -778,6 +771,7 @@ static Expr** sample_lines(Expr* body, Expr* var, double xmin, double xmax,
     }
 
     plot_points_free(pts);
+    gfx_fill_clear(&fill);
     if (prim_count == 0) { free(prims); return NULL; }
     *out_count = prim_count;
     return prims;
@@ -825,7 +819,7 @@ static Expr* build_plot_primitives(Expr** bodies, size_t nfun, Expr* var,
             expr_free(base);
             curve_color = styles[fi];
         }
-        per[fi] = sample_lines(bodies[fi], var, xmin, xmax, sopts, curve_color, &per_count[fi]);
+        per[fi] = sample_lines(bodies[fi], var, xmin, xmax, sopts, curve_color, fi, &per_count[fi]);
         total += per_count[fi];
         if (per_count[fi] > 0) any = true;
     }

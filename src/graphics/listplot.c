@@ -174,17 +174,6 @@ typedef struct {
                              * single_color); NULL when not given */
 } ListPlotOpts;
 
-static double stem_baseline(Expr* filling, double ymin, double ymax) {
-    if (!filling) return 0.0;
-    if (filling->type == EXPR_SYMBOL) {
-        if (filling->data.symbol.name == SYM_Axis)   return 0.0;
-        if (filling->data.symbol.name == SYM_Bottom) return ymin;
-        if (filling->data.symbol.name == SYM_Top)    return ymax;
-    }
-    double v;
-    if (numericize_bound(filling, &v)) return v;
-    return 0.0;
-}
 
 /* Split res's trailing Rule args into ListPlot's consumed options and a
  * passthrough Rule list bound for the Graphics[...] result. *legends_out
@@ -385,19 +374,23 @@ static Expr* coords_list(const PointSet* ps) {
  * the dataset's colour or Directive -- its palette entry or PlotStyle entry;
  * it also restores the style after a Filling block. */
 static void emit_dataset(Expr** prims, size_t* pc, const PointSet* ps,
-                         bool multi, const ListPlotOpts* o, Expr* style) {
+                         bool multi, const ListPlotOpts* o, Expr* style, size_t index) {
     if (multi && style) prims[(*pc)++] = expr_copy(style);
 
-    if (o->filling && ps->n > 0) {
+    /* The shared Filling grammar: {i -> {target, style}} fills dataset i
+     * only, in its own style (issue #200). */
+    GfxFill fill;
+    gfx_filling_for_curve(o->filling, o->filling_style, index, &fill);
+    if (fill.kind != GFX_FILL_NONE && ps->n > 0) {
         double ymin = ps->ys[0], ymax = ps->ys[0];
         for (size_t j = 1; j < ps->n; j++) {
             if (ps->ys[j] < ymin) ymin = ps->ys[j];
             if (ps->ys[j] > ymax) ymax = ps->ys[j];
         }
-        double base = stem_baseline(o->filling, ymin, ymax);
+        double base = gfx_fill_baseline(&fill, ymin, ymax);
 
-        if (o->filling_style) {
-            prims[(*pc)++] = expr_copy(o->filling_style);
+        if (fill.style) {
+            prims[(*pc)++] = expr_copy(fill.style);
         } else {
             Expr* op_arg[1] = { expr_new_real(0.3) };
             prims[(*pc)++] = expr_new_function(expr_new_symbol(SYM_Opacity), op_arg, 1);
@@ -424,13 +417,14 @@ static void emit_dataset(Expr** prims, size_t* pc, const PointSet* ps,
                 prims[(*pc)++] = expr_new_function(expr_new_symbol(SYM_Line), la, 1);
             }
         }
-        if (!o->filling_style) {
+        if (!fill.style) {
             Expr* op2[1] = { expr_new_integer(1) };
             prims[(*pc)++] = expr_new_function(expr_new_symbol(SYM_Opacity), op2, 1);
         }
         /* Restore the curve colour the markers/line should draw in. */
         if (style) prims[(*pc)++] = expr_copy(style);
     }
+    gfx_fill_clear(&fill);
 
     if (o->joined) {
         /* One Line per run between missing entries; a run of one point has
@@ -568,11 +562,11 @@ Expr* builtin_listplot(Expr* res) {
              * List scope so they cannot restyle the next dataset. */
             Expr** sub = malloc(sizeof(Expr*) * (3 * psets[i].n + 8));
             size_t sc = 0;
-            emit_dataset(sub, &sc, &psets[i], multi, &o, style);
+            emit_dataset(sub, &sc, &psets[i], multi, &o, style, i);
             prims[pc++] = expr_new_function(expr_new_symbol(SYM_List), sub, sc);
             free(sub);
         } else {
-            emit_dataset(prims, &pc, &psets[i], multi, &o, style);
+            emit_dataset(prims, &pc, &psets[i], multi, &o, style, i);
         }
         expr_free(owned);
     }
