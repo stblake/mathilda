@@ -83,13 +83,24 @@ Expr* transforms_pkg_call(const char* head, Expr** args, size_t n) {
     return tx_call(head, args, n);
 }
 
-/* InverseLaplaceTransform[F, s, t]: Transforms`ILT (see Transforms.m).
- * A list F is threaded over. */
+static bool tx_head_is(const Expr* e, const char* name) {
+    return e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL &&
+           e->data.function.head->data.symbol.name == name;
+}
+
+/* InverseLaplaceTransform[F, s, t, opts]: Transforms`ILT (see Transforms.m).
+ * A list F is threaded over; s and t may be lists of variables (the
+ * multivariate transform); opts are rules (Assumptions is honoured). */
 Expr* builtin_inverselaplacetransform(Expr* res) {
-    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 3) return NULL;
-    if (res->data.function.args[1]->type != EXPR_SYMBOL) return NULL;
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 3) return NULL;
+    Expr* s = res->data.function.args[1];
+    if (s->type != EXPR_SYMBOL && !tx_head_is(s, SYM_List)) return NULL;
+    for (size_t i = 3; i < res->data.function.arg_count; i++) {
+        Expr* o = res->data.function.args[i];
+        if (!tx_head_is(o, SYM_Rule) && !tx_head_is(o, SYM_RuleDelayed)) return NULL;
+    }
     if (!tx_ensure_loaded()) return NULL;
-    return tx_call("Transforms`ILT", res->data.function.args, 3);
+    return tx_call("Transforms`ILT", res->data.function.args, res->data.function.arg_count);
 }
 
 /* The FourierParameters {a, b} of the options after the third argument
@@ -226,9 +237,12 @@ void transforms_extra_init(void) {
     }
     symtab_set_docstring("InverseLaplaceTransform",
         "InverseLaplaceTransform[F, s, t]\n\tgives the inverse Laplace transform f(t) of F(s): rational F by\n"
-        "\tresidues; a table of standard pairs (s^-nu, Log[s]/s, E^(-k Sqrt[s]) forms, 1/Sqrt[s^2 + a^2], ...)\n"
-        "\treached through shifts F(s - a), scalings F(c s), delays E^(-c s), differentiation and\n"
-        "\tintegration in s and convolution products. Other F stay unevaluated.");
+        "\tresidues; a table of standard pairs (s^-nu, Log[s]/s, E^(-k Sqrt[s]) forms, 1/Sqrt[s^2 + a^2],\n"
+        "\t1/(Sqrt[s] + a), E^(-a/s)/s^(nu+1), ...) reached through shifts F(s - a), scalings F(c s), delays\n"
+        "\tE^(-c s) and geometric series of delays (periodic F/(1 -+ E^(-T s)), written with Floor),\n"
+        "\tdifferentiation and integration in s and convolution products. Other F stay unevaluated.\n"
+        "InverseLaplaceTransform[F, {s1, s2, ...}, {t1, t2, ...}]\n\tgives the multivariate inverse transform.\n"
+        "\tA list F is threaded over; the option Assumptions is honoured.");
     symtab_set_docstring("FourierTransform",
         "FourierTransform[f, t, w]\n\tgives the Fourier transform Sqrt[|b|/(2 Pi)^(1 - a)] Integrate[f E^(I b w t),\n"
         "\t{t, -Infinity, Infinity}] with FourierParameters -> {a, b} (default {0, 1}): a table of standard\n"

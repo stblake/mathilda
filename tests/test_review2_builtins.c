@@ -528,6 +528,66 @@ static void test_bincounts(void) {
           "{True, 1000}");
 }
 
+/* ---- #227: delays and periodic (geometric) transforms ----------------------
+ * The delay rule used to replace the one exponential it found by 1, also in a
+ * denominator: 1/(s (1 + E^-s)) became HeavisideTheta[t - 1]/2.  Exponential
+ * shifts now factor exactly, F = Sum_j z^j c_j(s)/(D(z) Ds(s)), z = E^(-w s);
+ * a geometric D gives a finite sum to Floor[t/T].  Every answer below was
+ * checked numerically against the defining integral at s = 1.3 (piecewise
+ * NIntegrate over [k/4, (k+1)/4], k < 240). */
+static void test_ilt_periodic(void) {
+    /* the issue's inputs */
+    check("InverseLaplaceTransform[1/(s (1 + E^(-s))), s, t]", "1/2 (1 + (-1)^Floor[t])");
+    check("InverseLaplaceTransform[1/(s^2 (1 + E^(-s))), s, t]",
+          "1/4 (1 + 2 t - (-1)^Floor[t] (1 - 2 t + 2 Floor[t]))");
+    check("InverseLaplaceTransform[1/(s (1 - E^(-s))), s, t]", "1 + Floor[t]");
+    check("InverseLaplaceTransform[E^s/(E^s - 1), s, t]",
+          "Sum[DiracDelta[t - K[1]], {K[1], 0, Infinity}]");
+    check("InverseLaplaceTransform[1/(s (1 + E^(-s))), s, t] /. t -> {0.5, 1.5, 2.5, 3.7}",
+          "{1, 0, 1, 0}");
+    check("LaplaceTransform[InverseLaplaceTransform[1/(s (1 - E^(-s))), s, t], t, s]",
+          "E^s/((-1 + E^s) s)");
+    /* alternating / periodic families */
+    check("InverseLaplaceTransform[1/(s (1 - E^(-s))^2), s, t]", "1/2 (1 + Floor[t]) (2 + Floor[t])");
+    check("InverseLaplaceTransform[1/(s (2 - E^(-s))), s, t]", "1 - 2^(-1 - Floor[t])");
+    check("InverseLaplaceTransform[E^(2 s)/(s (E^(3 s) - 1)), s, t]", "1 + Floor[1/3 (-1 + t)]");
+    check("InverseLaplaceTransform[1/(s (1 - E^(-s)) (1 + E^(-2 s))), s, t]",
+          "2 + Floor[1/4 (-1 + t)] + Floor[1/4 t]");
+    check("InverseLaplaceTransform[1/((s^2 + 1) (1 - E^(-Pi s))), s, t]",
+          "1/2 (Sin[t] + Sin[t - Pi Floor[t/Pi]])");
+    check("InverseLaplaceTransform[Sech[s]/s, s, t]", "1 + (-1)^Floor[1/2 (-1 + t)]");
+    check("InverseLaplaceTransform[1/(s (1 + E^(-a s))), s, t]", "1/2 (1 + (-1)^Floor[t/a])");
+    check("InverseLaplaceTransform[1/(1 + E^(-s)), s, t]",
+          "Sum[(-1)^K[1] DiracDelta[t - K[1]], {K[1], 0, Infinity}]");
+    /* a shift that does not factor is a decline, never a dropped exponential */
+    check("InverseLaplaceTransform[1/(s + E^(-s)), s, t]", "InverseLaplaceTransform[1/(E^(-s) + s), s, t]");
+    check("InverseLaplaceTransform[Log[1 + E^(-s)], s, t]",
+          "InverseLaplaceTransform[Log[1 + E^(-s)], s, t]");
+    check("InverseLaplaceTransform[E^(2 s)/s, s, t]", "InverseLaplaceTransform[E^(2 s)/s, s, t]");
+    /* delays: constant parts of the exponent, non-linear parts, DiracDelta */
+    check("InverseLaplaceTransform[E^(-(s + 1))/(s + 1), s, t]", "HeavisideTheta[-1 + t]/E^t");
+    check("InverseLaplaceTransform[E^(-s) E^(-Sqrt[s]), s, t]",
+          "HeavisideTheta[-1 + t]/(2 E^(1/(4 (-1 + t))) Sqrt[Pi] (-1 + t)^(3/2))");
+    check("InverseLaplaceTransform[E^(-a s - b s)/s, s, t]", "HeavisideTheta[-a - b + t]");
+    check("InverseLaplaceTransform[E^(-s), s, t]", "DiracDelta[-1 + t]");
+    check("InverseLaplaceTransform[(s + 1) E^(-2 s)/s, s, t]", "DiracDelta[-2 + t] + HeavisideTheta[-2 + t]");
+    check("InverseLaplaceTransform[E^(-1.5 s)/s, s, t]", "HeavisideTheta[-1.5 + t]");
+    /* audit: new table pairs and forms */
+    check("InverseLaplaceTransform[1/(Sqrt[s] + 1), s, t]", "1/(Sqrt[Pi] Sqrt[t]) - E^t Erfc[Sqrt[t]]");
+    check("InverseLaplaceTransform[Exp[-a/s]/s, s, t]", "BesselJ[0, 2 Sqrt[a t]]");
+    check("InverseLaplaceTransform[Exp[2/s]/s, s, t]", "BesselI[0, 2 Sqrt[2 t]]");
+    check("InverseLaplaceTransform[Exp[-1/s]/s^3, s, t]", "t BesselJ[2, 2 Sqrt[t]]");
+    check("InverseLaplaceTransform[1/Sqrt[s (s + 1)], s, t]", "BesselI[0, 1/2 t]/E^(1/2 t)");
+    check("InverseLaplaceTransform[Sqrt[s + 1] - Sqrt[s], s, t]", "(1 - E^(-t))/(2 Sqrt[Pi] t^(3/2))");
+    check("InverseLaplaceTransform[1/(s^3 + 1), s, t]",
+          "1/(3 E^t) - 1/3 E^(1/2 t) Cos[1/2 Sqrt[3] t] + (E^(1/2 t) Sin[1/2 Sqrt[3] t])/Sqrt[3]");
+    /* lists, several variables, options */
+    check("InverseLaplaceTransform[{1/s, 1/s^2}, s, t]", "{1, t}");
+    check("InverseLaplaceTransform[1/((s1 + 1) (s2 + 2)), {s1, s2}, {t1, t2}]", "E^(-t1 - 2 t2)");
+    check("InverseLaplaceTransform[Exp[-k Sqrt[s]], s, t, Assumptions -> k > 0]",
+          "k/(2 E^(k^2/(4 t)) Sqrt[Pi] t^(3/2))");
+}
+
 /* ---- the transform tables -----------------------------------------------
  * Each pair is the reference's (forms may differ in arrangement); every
  * non-distributional pair was checked numerically against the defining
@@ -578,7 +638,7 @@ static void test_transform_tables(void) {
     check("InverseLaplaceTransform[1/Sqrt[s^2 + a^2], s, t]",
           "BesselJ[0, a t]");
     check("InverseLaplaceTransform[1/Sqrt[s^2 - a^2], s, t]",
-          "BesselJ[0, I a t]");
+          "BesselI[0, a t]");
     check("InverseLaplaceTransform[1/Sqrt[s^2 + 2 s + 5], s, t]",
           "BesselJ[0, 2 t]/E^t");
     check("InverseLaplaceTransform[s/(s^2 + a^2)^(3/2), s, t]",
@@ -776,6 +836,7 @@ int main(void) {
     TEST(test_string_templates);
     TEST(test_bincounts);
     TEST(test_transform_tables);
+    TEST(test_ilt_periodic);
     TEST(test_minimize_transcendental);
 
     if (g_fail) { printf("%d review2 builtin checks failed\n", g_fail); return 1; }

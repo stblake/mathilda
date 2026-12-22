@@ -12,7 +12,9 @@
 
    INVERSE LAPLACE.  F is split into terms (linearity, constant factors out).
    A term is inverted, in this order, by
-     1. a delay E^(-c s), c >= 0:        HeavisideTheta[t - c] f(t - c);
+     1. a delay E^(-c s), c >= 0:        HeavisideTheta[t - c] f(t - c), and
+        geometric series of delays F(s)/(1 -+ E^(-T s)) (periodic and
+        alternating functions), see geomILT;
      2. a proper rational function:       residues of F E^(s t), in real form;
      3. the table, after normalising the argument: for each linear
         kappa s + mu occurring in F (and each s^2 + beta s + gamma, completed
@@ -28,6 +30,9 @@
           1/Sqrt[s^2 + a^2]     BesselJ[0, a t]
           s/(s^2 + a^2)^(3/2)   t BesselJ[0, a t]
           1/(s^2 + a^2)^(3/2)   t BesselJ[1, a t]/a
+          1/(Sqrt[s] + a)       1/Sqrt[Pi t] - a E^(a^2 t) Erfc[a Sqrt[t]]
+          E^(k/s)/s^(nu + 1)    (t/k)^(nu/2) BesselI[nu, 2 Sqrt[k t]]  (Re nu > -1;
+                                BesselJ for k = -a)
         (a condition k > 0 that is not decided is kept as a
         ConditionalExpression, as the reference does);
      4. differentiation in s: when F' inverts and F -> 0 as s -> Infinity,
@@ -105,14 +110,142 @@ residueG[g_, x_, z_, p_, k_] := Module[{},
 
 (* ---------------------------------------------------- inverse Laplace *)
 
-(* the delay of E^(-c s) factors of r: {c, rest} (c = 0 when none) *)
-delay[r_, s_] := Module[{es, c},
-  es = Union[Cases[{r}, E^e_ /; !FreeQ[e, s] :> e, Infinity]];
-  If[es === {}, Return[{0, r}]];
-  If[Length[es] != 1 || !PolynomialQ[es[[1]], s] || Exponent[es[[1]], s] != 1, Return[{0, r}]];
-  c = -Coefficient[es[[1]], s];
-  If[!TrueQ[Simplify[es[[1]] + c s] == 0], Return[{0, r}]];
-  {c, r /. E^e_ /; !FreeQ[e, s] -> 1}];
+(* ------------------------------------------ delays and geometric series
+   Every exponential of s whose exponent has a part linear in s, E^(e) with
+   e = a s + rest (a free of s), is a shift; hyperbolic functions of a linear
+   argument are first written as exponentials.  The coefficients a must be
+   commensurable: with w > 0 their common unit, z = E^(-w s) and every
+   E^(a s) = E^(rest) z^(-a/w), F becomes a rational function of z,
+     F = Sum_j z^j c_j(s) / (D(z) Ds(s)),
+   the denominator split into a z-only part D and an s-only part Ds (a factor
+   carrying both is a decline: 1/(s + E^-s) is no shift of anything).  An
+   advance (D(0) = 0 after cancelling) is a decline too.  With
+   1/D(z) = Sum_l a_l z^(m l) and g_j = L^-1[c_j/Ds],
+     f(t) = Sum_j Sum_(l >= 0) a_l g_j(t - (j + m l) w) HeavisideTheta[...],
+   a finite sum for each t: l runs to Floor[(t - j w)/(m w)].  For a binomial
+   D = d0 + dm z^m (the periodic and alternating cases 1 -+ E^(-T s)), a_l =
+   (-dm/d0)^l/d0; otherwise m = 1 and a_l comes from the residues of
+   z^(-l-1)/D at the roots of D.  The sum over l is closed by Sum with a
+   symbolic upper limit n and n -> Floor[...] (the square wave
+   1/(s (1 + E^-s)) -> (1 + (-1)^Floor[t])/2, the staircase 1/(s (1 - E^-s)) ->
+   1 + Floor[t]); a sum Sum cannot close stays a Sum to Floor[...], still
+   finite.  DiracDelta terms of g_j give the comb Sum[... DiracDelta[t - ...],
+   {K[1], 0, Infinity}].  D = 1 is a plain delay: HeavisideTheta[t - c] g(t - c). *)
+
+$sHyp = Sinh | Cosh | Tanh | Coth | Sech | Csch;
+
+(* the s-coefficient of an exponent (0 when it has no part linear in s) *)
+expLin[e_, s_] := Module[{a = Coefficient[Expand[e], s, 1]}, If[FreeQ[a, s], a, 0]];
+
+(* hyperbolic functions of a linear argument as exponentials *)
+hypToExp[F_, s_] := F /. (h : $sHyp)[u_] /; !FreeQ[u, s] && PolynomialQ[u, s] && Exponent[u, s] == 1 :>
+  TrigToExp[h[u]];
+
+hasLinExp[F_, s_] := !FreeQ[hypToExp[F, s], E^e_ /; !FreeQ[e, s] && expLin[e, s] =!= 0];
+
+(* a coefficient that is negative by its form (-a, -a - b, -2 a) *)
+negForm[x_] := Which[NumericQ[x], TrueQ[x < 0],
+  Head[x] === Plus, AllTrue[List @@ x, negForm],
+  Head[x] === Times, NumericQ[First[x]] && TrueQ[First[x] < 0],
+  True, False];
+
+(* the delta part and the regular part of g *)
+deltaSplit[g_] := With[{ts = terms[Expand[g]]},
+  If[FreeQ[g, DiracDelta], {0, g},
+    {Total[Select[ts, !FreeQ[#, DiracDelta] &]], Total[Select[ts, FreeQ[#, DiracDelta] &]]}]];
+
+(* Sum_(l = 0)^(Floor[tau/P]) cf[l] g(tau - l P), tau = t - sh, for a regular g;
+   hd says whether a HeavisideTheta[tau] is needed when the closed form does
+   not vanish at the empty sum *)
+(* Sum[cf[k] g(t - sh - k P), {K[1], 0, top}] with the dummy K[1], unevaluated
+   when top is Infinity (a DiracDelta comb) *)
+kSum[cf_, g_, t_, sh_, P_, top_] := With[{body = cf[System`K[1]] (g /. t -> t - sh - System`K[1] P)},
+  Sum[body, {System`K[1], 0, top}]];
+
+geoSum[cf_, g_, t_, sh_, P_, needH_] := Module[{n, l, S, top = Floor[(t - sh)/P]},
+  S = Quiet[Sum[Evaluate[cf[l] (g /. t -> t - sh - l P)], {l, 0, n}]];
+  If[!FreeQ[S, Sum] || !FreeQ[S, Indeterminate | ComplexInfinity],
+    Return[kSum[cf, g, t, sh, P, top]]];
+  S = Simplify[S];
+  If[needH || !TrueQ[Simplify[(S /. n -> -1) == 0]],
+    HeavisideTheta[t - sh] (S /. n -> top),
+    S /. n -> top]];
+
+geomILT[F0_, s_, t_, depth_] := Module[{F, as, rat, gen, w, z, Fz, num, den, dfs, Dz, Ds,
+                                        cl, nz, m, d0, cf, P, roots, out = 0, cj, g, gd, gr, sh},
+  F = hypToExp[F0, s];
+  as = DeleteCases[Union[Cases[{F}, E^e_ /; !FreeQ[e, s] :> expLin[e, s], Infinity]], 0];
+  If[as === {}, Return[$Failed]];
+  (* inexact coefficients: the ratios are rationalised (1.5 s and 0.5 s are
+     commensurable) *)
+  rat = With[{x = Together[#/as[[1]]]}, If[MatchQ[x, _Real], Rationalize[x], x]] & /@ as;
+  If[!AllTrue[rat, MatchQ[#, _Integer | _Rational] &], Return[$Failed]];
+  gen = as[[1]] (GCD @@ Numerator[rat])/(LCM @@ Denominator[rat]);
+  w = Which[TrueQ[Simplify[gen > 0]], gen, TrueQ[Simplify[gen < 0]], -gen,
+            negForm[gen], -gen, True, gen];
+  If[NumericQ[w] && !TrueQ[Im[w] == 0 && Re[w] > 0] || TrueQ[Simplify[w <= 0]], Return[$Failed]];
+  Fz = F /. E^e_ /; !FreeQ[e, s] && expLin[e, s] =!= 0 :>
+    With[{a = expLin[e, s]},
+      E^(Expand[e - a s]) z^(-With[{x = Together[a/w]}, If[MatchQ[x, _Real], Rationalize[x], x]])];
+  If[!FreeQ[Fz, E^e_ /; !FreeQ[e, z]], Return[$Failed]];
+  Fz = Together[Fz];
+  num = Numerator[Fz]; den = Denominator[Fz];
+  If[!PolynomialQ[num, z], num = Expand[num]];
+  If[!PolynomialQ[num, z], Return[$Failed]];
+  dfs = If[Head[den] === Times, List @@ den, {den}];
+  dfs = Flatten[Map[If[!FreeQ[#, z] && !FreeQ[#, s],
+      With[{f = Factor[#]}, If[Head[f] === Times, List @@ f, {f}]], {#}] &, dfs]];
+  If[AnyTrue[dfs, !FreeQ[#, z] && !FreeQ[#, s] &], Return[$Failed]];
+  Dz = Expand[Times @@ Select[dfs, !FreeQ[#, z] &]];
+  Ds = Times @@ Select[dfs, FreeQ[#, z] &];
+  If[!PolynomialQ[Dz, z] || TrueQ[(Dz /. z -> 0) == 0], Return[$Failed]];
+  (* a squarefree D dividing a binomial z^M - c (all its roots of one modulus,
+     their arguments commensurable): numerator and denominator times the
+     cofactor, so the series has a periodic coefficient.
+     (1 - z)(1 + z^2) -> 1 - z^4, numerator 1 + z *)
+  If[Length[Select[CoefficientList[Dz, z], # =!= 0 &]] > 2,
+    Module[{dg = Exponent[Dz, z], rem, cof},
+      Do[rem = PolynomialRemainder[z^M, Dz, z];
+         If[FreeQ[rem, z] && rem =!= 0,
+           cof = PolynomialQuotient[z^M - rem, Dz, z];
+           If[PolynomialRemainder[z^M - rem, Dz, z] === 0,
+             num = Expand[num cof]; Dz = Expand[z^M - rem]; Break[]]],
+        {M, dg + 1, 4 dg + 4}]]];
+  (* the series 1/Dz = Sum_l cf[l] z^(m l) *)
+  cl = CoefficientList[Dz, z];
+  nz = Select[Range[0, Length[cl] - 1], cl[[# + 1]] =!= 0 &];
+  d0 = cl[[1]];
+  Which[
+    Length[nz] == 1, m = 0,
+    Length[nz] == 2,
+      m = nz[[2]];
+      With[{q = -cl[[m + 1]]/d0}, cf = Function[l, q^l/d0]],
+    True,
+      m = 1;
+      roots = rootsOf[Dz, z];
+      If[roots === $Failed, Return[$Failed]];
+      With[{tl = Tally[roots]},
+        cf = Function[l, Evaluate[Simplify[-Sum[
+          With[{rho = pk[[1]], mu = pk[[2]], y = Unique["y"]},
+            (D[Cancel[(y - rho)^mu/(Dz /. z -> y)] y^(-l - 1), {y, mu - 1}] /. y -> rho)/(mu - 1)!],
+          {pk, tl}]]]]]];
+  P = m w;
+  Do[
+    cj = Coefficient[num, z, j];
+    If[cj === 0, Continue[]];
+    g = iltSum[cj/Ds, s, t, depth + 1];
+    If[g === $Failed, Return[$Failed, Module]];
+    sh = j w;
+    {gd, gr} = deltaSplit[g];
+    If[m == 0,
+      (* a plain delay: a DiracDelta term carries no HeavisideTheta *)
+      out += ((gd /. t -> t - sh) + If[j == 0, gr, HeavisideTheta[t - sh] (gr /. t -> t - sh)])/d0,
+      If[gd =!= 0,
+        out += kSum[cf, gd, t, sh, P, Infinity]];
+      If[gr =!= 0,
+        out += geoSum[cf, gr, t, sh, P, j >= m]]],
+    {j, 0, Exponent[num, z]}];
+  out];
 
 (* inverse of a rational function of s: the polynomial part gives
    derivatives of DiracDelta[t], the proper part the residues; or $Failed *)
@@ -138,7 +271,11 @@ iltRational[R0_, s_, t_] := Module[{R = Together[R0], num, den, roots, res = 0, 
                        s, t, q[[1]], q[[2]]], {q, tl}],
     Do[res += residue[R, s, t, q[[1]], q[[2]]], {q, tl}]];
   If[!FreeQ[res, Limit] || !FreeQ[res, Indeterminate], Return[$Failed]];
-  out = If[FreeQ[{num, den}, Complex] && !FreeQ[res, Complex],
+  (* complex poles of real data, as Complex numbers or as roots of -1
+     ((-1)^(1/3) for 1/(s^3 + 1)): the real form *)
+  out = If[FreeQ[{num, den}, Complex] &&
+           !FreeQ[res, Complex | Power[-1, Rational[_, 3 | 4 | 6]]] &&
+           FreeQ[res, Power[-1, Rational[_, Except[2 | 3 | 4 | 6]]]],
     If[!FreeQ[den, _Real],
       (* real data, real t: the conjugate poles give a real result, so keep
          Re (the imaginary parts cancel to rounding) and drop the 0.0 + noise
@@ -160,6 +297,22 @@ positive[k_, val_] := Which[
 
 sqrtOf[a2_] := PowerExpand[Sqrt[a2]];
 
+(* L^-1[E^(k/s)/s^(nu+1)] = (t/k)^(nu/2) BesselI[nu, 2 Sqrt[k t]] for Re nu > -1;
+   for k = -a (negative by its form) the BesselJ form (t/a)^(nu/2)
+   BesselJ[nu, 2 Sqrt[a t]] of the same entire function of k *)
+iltBessel[k_, m1_, t_] := Module[{nu = m1 - 1},
+  If[!NumericQ[nu] || !TrueQ[Re[nu] > -1], Throw[$Failed, tabFail]];
+  If[negForm[k],
+    (t/(-k))^(nu/2) BesselJ[nu, 2 Sqrt[-k t]],
+    (t/k)^(nu/2) BesselI[nu, 2 Sqrt[k t]]]];
+
+(* BesselJ[0, a t] and BesselJ[1, a t]/a for a^2 = a2; for a negative a2
+   (1/Sqrt[s^2 - b^2], 1/Sqrt[s (s + 1)]) the same functions as BesselI[0, b t]
+   and BesselI[1, b t]/b, b^2 = -a2 *)
+besNeg[a2_] := TrueQ[NumericQ[a2] && Im[a2] == 0 && a2 < 0] || !NumericQ[a2] && negForm[a2];
+besJ0[a2_, t_] := If[besNeg[a2], BesselI[0, sqrtOf[-a2] t], BesselJ[0, sqrtOf[a2] t]];
+besJ1[a2_, t_] := If[besNeg[a2], BesselI[1, sqrtOf[-a2] t]/sqrtOf[-a2], BesselJ[1, sqrtOf[a2] t]/sqrtOf[a2]];
+
 (* the table, for r with its constant factor already removed *)
 tab[r_, s_, t_] := Replace[r, {
     s^m_. /; FreeQ[m, s] && !(NumericQ[m] && TrueQ[m >= 0]) :> t^(-m - 1)/Gamma[-m],
@@ -171,10 +324,13 @@ tab[r_, s_, t_] := Replace[r, {
     E^(k_. Sqrt[s])/s /; FreeQ[k, s] :> positive[-k, Erfc[-k/(2 Sqrt[t])]],
     E^(k_. Sqrt[s])/Sqrt[s] /; FreeQ[k, s] :>
       positive[-k, E^(-k^2/(4 t))/(Sqrt[Pi] Sqrt[t])],
-    (k_. s^2 + a2_)^(-1/2) /; FreeQ[{k, a2}, s] :> BesselJ[0, sqrtOf[a2/k] t]/sqrtOf[k],
-    s (k_. s^2 + a2_)^(-3/2) /; FreeQ[{k, a2}, s] :> t BesselJ[0, sqrtOf[a2/k] t]/k^(3/2),
-    (k_. s^2 + a2_)^(-3/2) /; FreeQ[{k, a2}, s] :>
-      t BesselJ[1, sqrtOf[a2/k] t]/(sqrtOf[a2/k] k^(3/2)),
+    (k_. Sqrt[s] + a_)^(-1) /; FreeQ[{k, a}, s] :>
+      (1/(Sqrt[Pi] Sqrt[t]) - (a/k) E^(a^2 t/k^2) Erfc[a Sqrt[t]/k])/k,
+    E^(k_. s^-1) /; FreeQ[k, s] :> iltBessel[k, 0, t],
+    E^(k_. s^-1) s^m_ /; FreeQ[{k, m}, s] :> iltBessel[k, -m, t],
+    (k_. s^2 + a2_)^(-1/2) /; FreeQ[{k, a2}, s] :> besJ0[a2/k, t]/sqrtOf[k],
+    s (k_. s^2 + a2_)^(-3/2) /; FreeQ[{k, a2}, s] :> t besJ0[a2/k, t]/k^(3/2),
+    (k_. s^2 + a2_)^(-3/2) /; FreeQ[{k, a2}, s] :> t besJ1[a2/k, t]/k^(3/2),
     _ :> Throw[$Failed, tabFail]}];
 
 tabC[F_, s_, t_] := Module[{c, r},
@@ -186,9 +342,10 @@ tabC[F_, s_, t_] := Module[{c, r},
 shifts[F_, s_] := Module[{lin, quad},
   lin = Cases[{F}, p_ /; PolynomialQ[p, s] && Exponent[p, s] == 1 :>
                {Coefficient[p, s, 1], Coefficient[p, s, 0]}, Infinity];
-  quad = Cases[{F}, p_Plus /; PolynomialQ[p, s] && Exponent[p, s] == 2 &&
-                 Coefficient[p, s, 1] =!= 0 && FreeQ[Coefficient[p, s, 2], s] :>
-               {1, Coefficient[p, s, 1]/(2 Coefficient[p, s, 2])}, Infinity];
+  (* a quadratic also as a product: Sqrt[s (s + 1)] completes to (s + 1/2)^2 - 1/4 *)
+  quad = Cases[{F}, p : (_Plus | _Times) /; PolynomialQ[p, s] && Exponent[p, s] == 2 &&
+                 Coefficient[Expand[p], s, 1] =!= 0 && FreeQ[Coefficient[Expand[p], s, 2], s] :>
+               {1, Coefficient[Expand[p], s, 1]/(2 Coefficient[Expand[p], s, 2])}, Infinity];
   DeleteCases[DeleteDuplicates[Join[{{1, 0}}, lin, quad]], {_, c_} /; !FreeQ[c, s]]];
 
 (* the table after a normalisation, or $Failed *)
@@ -232,13 +389,11 @@ iltTerm[F_, s_, t_, depth_] := Module[{c, r, g, Fp, fs, tau, g1, g2, n, sym},
   If[MatchQ[r, Derivative[_Integer?Positive][_Symbol][s]],
     n = r[[0, 0, 1]]; sym = r[[0, 1]];
     Return[c (-t)^n InverseLaplaceTransform[sym[s], s, t]]];
-  (* 1. delay *)
-  With[{d = delay[r, s]},
-    If[d[[1]] =!= 0,
-      If[!FreeQ[d[[1]], s] || TrueQ[Simplify[d[[1]] < 0]], Return[$Failed]];
-      g = iltTerm[d[[2]], s, t, depth];
-      If[g === $Failed, Return[$Failed]];
-      Return[c HeavisideTheta[t - d[[1]]] (g /. t -> t - d[[1]])]]];
+  (* 1. delays and geometric series of delays; an exponential shift that
+     does not factor out is a decline, never dropped *)
+  If[hasLinExp[r, s],
+    g = geomILT[r, s, t, depth];
+    Return[If[g === $Failed, $Failed, c g]]];
   (* 2. rational *)
   If[rationalQ[r, s], Return[With[{q = iltRational[r, s, t]}, If[q === $Failed, $Failed, c q]]]];
   (* 3. table *)
@@ -272,15 +427,41 @@ iltTerm[F_, s_, t_, depth_] := Module[{c, r, g, Fp, fs, tau, g1, g2, n, sym},
       {sub, Subsets[Range[Length[fs]], {1, Length[fs] - 1}]}]];
   $Failed];
 
-iltSum[F_, s_, t_, depth_] := Module[{ts, rs, e = F},
+iltSum[F_, s_, t_, depth_] := Module[{ts, rs, e = F, g},
+  If[depth > 4, Return[$Failed]];
+  (* the shifts of the whole sum first: (1 + E^-s)/(s (1 - E^-s)) is one series *)
+  If[hasLinExp[e, s],
+    g = geomILT[e, s, t, depth];
+    If[g =!= $Failed, Return[g]]];
   If[!rationalQ[e, s], e = Expand[e]];
   ts = If[rationalQ[e, s], {e}, terms[e]];
   rs = iltTerm[#, s, t, depth] & /@ ts;
-  If[MemberQ[rs, $Failed], $Failed, Total[rs]]];
+  If[!MemberQ[rs, $Failed], Return[Total[rs]]];
+  (* a sum whose terms are no transforms of functions but which vanishes at
+     infinity (Sqrt[s + 1] - Sqrt[s]): differentiation in s on the whole *)
+  If[Length[ts] > 1 && depth < 2 && !FreeQ[F, Power[_, _Rational]] &&
+     TrueQ[Quiet[Limit[F, s -> Infinity]] == 0],
+    g = iltSum[Together[D[F, s]], s, t, depth + 1];
+    If[g =!= $Failed, Return[tsimp[-g/t]]]];
+  $Failed];
 
+Transforms`ILT[F_List, s_, t_, opts___] := InverseLaplaceTransform[#, s, t, opts] & /@ F;
 Transforms`ILT[F_, s_Symbol, t_] := Module[{r},
   r = Catch[iltSum[F, s, t, 0]];
   If[r === $Failed || !FreeQ[r, Limit], $Failed, r]];
+(* the multivariate transform, one variable at a time (innermost first) *)
+Transforms`ILT[F_, ss : {__Symbol}, ts_List, opts___] /; Length[ss] == Length[ts] :=
+  Module[{r = F},
+    Do[r = If[{opts} === {}, Transforms`ILT[r, ss[[i]], ts[[i]]],
+                             Transforms`ILT[r, ss[[i]], ts[[i]], opts]];
+       If[r === $Failed, Return[$Failed, Module]],
+      {i, Length[ss]}];
+    r];
+(* options: Assumptions is added to $Assumptions; GenerateConditions and the
+   others change nothing here *)
+Transforms`ILT[F_, s_Symbol, t_, opts__Rule] := Module[{as = Assumptions /. {opts} /. Assumptions -> True},
+  If[as === Automatic, as = True];
+  Block[{$Assumptions = $Assumptions && as}, Transforms`ILT[F, s, t]]];
 
 (* ------------------------------------------------------------- Fourier *)
 
