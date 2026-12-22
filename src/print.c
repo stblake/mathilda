@@ -60,6 +60,11 @@ static Expr* print_neg_int(int64_t v) {
     return e;
 }
 
+static int int_atom_negative(const Expr* e) {
+    return (e->type == EXPR_INTEGER && e->data.integer < 0) ||
+           (e->type == EXPR_BIGINT && mpz_sgn(e->data.bigint) < 0);
+}
+
 static Expr* print_neg_int_exp(const Expr* exp) {
     if (exp->type == EXPR_INTEGER && exp->data.integer < 0)
         return print_neg_int(exp->data.integer);
@@ -1987,12 +1992,13 @@ static void print_standard_impl(Expr* e, int parent_prec) {
                            a0->data.function.head->type == EXPR_SYMBOL &&
                            a0->data.function.head->data.symbol.name == SYM_Rational &&
                            a0->data.function.arg_count == 2 &&
-                           a0->data.function.args[0]->type == EXPR_INTEGER &&
-                           a0->data.function.args[0]->data.integer < 0) {
+                           (a0->data.function.args[0]->type == EXPR_INTEGER ||
+                            a0->data.function.args[0]->type == EXPR_BIGINT) &&
+                           int_atom_negative(a0->data.function.args[0])) {
                     flipped_sign = true;
                     Expr* num = a0->data.function.args[0];
                     Expr* den = a0->data.function.args[1];
-                    Expr* rargs[2] = { print_neg_int(num->data.integer), expr_copy(den) };
+                    Expr* rargs[2] = { print_neg_int_exp(num), expr_copy(den) };
                     flipped_head = expr_new_function(expr_new_symbol(SYM_Rational), rargs, 2);
                 } else if (a0->type == EXPR_FUNCTION &&
                            a0->data.function.head->type == EXPR_SYMBOL &&
@@ -2332,7 +2338,9 @@ static void print_standard_impl(Expr* e, int parent_prec) {
 #endif
                         } else if (f_arg->type == EXPR_FUNCTION && f_arg->data.function.head->type == EXPR_SYMBOL && f_arg->data.function.head->data.symbol.name == SYM_Rational) {
                             Expr* num = f_arg->data.function.args[0];
-                            if (num->type == EXPR_INTEGER && num->data.integer < 0) {
+                            /* machine or BigInt numerator: a - 10^20/7 x, not a + -10^20/7 x */
+                            Expr* neg_num = print_neg_int_exp(num);
+                            if (neg_num) {
                                 is_negative = true;
                                 t_copy = expr_unshare(expr_copy(arg));
                                 /* Need to mutate the rational nested inside
@@ -2340,7 +2348,7 @@ static void print_standard_impl(Expr* e, int parent_prec) {
                                 Expr* rat = expr_unshare(t_copy->data.function.args[0]);
                                 t_copy->data.function.args[0] = rat;
                                 expr_free(rat->data.function.args[0]);
-                                rat->data.function.args[0] = print_neg_int(num->data.integer);
+                                rat->data.function.args[0] = neg_num;
                                 to_print = t_copy;
                             }
                         } else if (f_arg->type == EXPR_FUNCTION &&
@@ -2366,11 +2374,12 @@ static void print_standard_impl(Expr* e, int parent_prec) {
                         }
                     } else if (h == SYM_Rational && arg->data.function.arg_count == 2) {
                         Expr* num = arg->data.function.args[0];
-                        if (num->type == EXPR_INTEGER && num->data.integer < 0) {
+                        Expr* neg_num = print_neg_int_exp(num);   /* machine or BigInt */
+                        if (neg_num) {
                             is_negative = true;
                             t_copy = expr_unshare(expr_copy(arg));
                             expr_free(t_copy->data.function.args[0]);
-                            t_copy->data.function.args[0] = print_neg_int(num->data.integer);
+                            t_copy->data.function.args[0] = neg_num;
                             to_print = t_copy;
                         }
                     } else if (h == SYM_Complex && arg->data.function.arg_count == 2 &&

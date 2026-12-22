@@ -321,6 +321,63 @@ static double atom_value(const Expr* e, int* ok) {
     *ok = 0; return 0;
 }
 
+/* Exact integers in the LaTeX forms.  A Rational's numerator and
+ * denominator are integers of any size, so they are printed from the
+ * integer itself, never through a double (which loses digits past 2^53 and
+ * turns 137942876 into "1.37943e+08" under %g). */
+static int int_is_negative(const Expr* e) {
+    if (!e) return 0;
+    if (e->type == EXPR_INTEGER) return e->data.integer < 0;
+    if (e->type == EXPR_BIGINT)  return mpz_sgn(e->data.bigint) < 0;
+    return 0;
+}
+
+/* |e| for an EXPR_INTEGER or EXPR_BIGINT, exactly. */
+static void lb_cat_abs_int(LBuf* b, const Expr* e) {
+    if (e->type == EXPR_INTEGER) {
+        if (e->data.integer >= 0) {
+            lb_catf(b, "%" PRId64, e->data.integer);
+        } else if (e->data.integer == INT64_MIN) {
+            lb_cat(b, "9223372036854775808");
+        } else {
+            lb_catf(b, "%" PRId64, -e->data.integer);
+        }
+        return;
+    }
+    if (e->type == EXPR_BIGINT) {
+        char* str = mpz_get_str(NULL, 10, e->data.bigint);
+        lb_cat(b, str[0] == '-' ? str + 1 : str);
+        mth_gmp_str_free(str);
+    }
+}
+
+/* -e for an integer atom, as a new expression (INT64_MIN promotes). */
+static Expr* int_negate(const Expr* e) {
+    if (e->type == EXPR_INTEGER && e->data.integer != INT64_MIN)
+        return expr_new_integer(-e->data.integer);
+    mpz_t z;
+    mpz_init(z);
+    if (e->type == EXPR_INTEGER) {          /* INT64_MIN: -(-2^63) = 2^63 */
+        mpz_set_ui(z, 1);
+        mpz_mul_2exp(z, z, 63);
+    } else {
+        mpz_neg(z, e->data.bigint);
+    }
+    Expr* r = expr_bigint_normalize(expr_new_bigint_from_mpz(z));
+    mpz_clear(z);
+    return r;
+}
+
+/* \frac{|p|}{q} for Rational[p, q]. */
+static void render_rational_abs_frac(LBuf* b, const Expr* p, const Expr* q) {
+    lb_cat(b, "\\frac{");
+    lb_cat_abs_int(b, p);
+    lb_cat(b, "}{");
+    if (q->type == EXPR_INTEGER || q->type == EXPR_BIGINT) lb_cat_abs_int(b, q);
+    else to_latex_prec(b, q, PREC_ATOM);
+    lb_cat(b, "}");
+}
+
 /* =========================================================================
  * Fraction detection: split Times[...] into numerator / denominator factors.
  * Returns 1 if the expression has a non-trivial denominator.
@@ -408,10 +465,8 @@ static void render_denom_factor(LBuf* b, const Expr* pow_expr, int alone) {
         lb_catf(b, "%lld", (long long)-nexp->data.integer);
     } else if (head_is(nexp, SYM_Rational)) {
         /* Render as fraction: Rational[-p, q] → p/q */
-        int ok; double p = atom_value(nexp->data.function.args[0], &ok);
-        double q = atom_value(nexp->data.function.args[1], &ok);
-        if (q == 1) { lb_catf(b, "%g", -p); }
-        else        { lb_catf(b, "\\frac{%g}{%g}", -p, q); }
+        render_rational_abs_frac(b, nexp->data.function.args[0],
+                                 nexp->data.function.args[1]);
     } else {
         to_latex_prec(b, nexp, PREC_ATOM); /* fallback */
     }
@@ -685,13 +740,16 @@ static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec) {
 
     /* ---- Rational[p, q] ---- */
     if (hname == SYM_Rational && argc == 2) {
-        lb_cat(b, "\\frac{");
-        int ok; double p = atom_value(args[0], &ok);
-        if (p < 0) { lb_catf(b, "-"); p = -p; }
-        lb_catf(b, "%g}{", p);
-        to_latex_prec(b, args[1], PREC_ATOM);
-        lb_cat(b, "}");
-        return;
+        if (args[0]->type == EXPR_INTEGER || args[0]->type == EXPR_BIGINT) {
+            /* \frac{-p}{q}: the sign stays in the numerator, as before. */
+            lb_cat(b, "\\frac{");
+            if (int_is_negative(args[0])) lb_cat(b, "-");
+            lb_cat_abs_int(b, args[0]);
+            lb_cat(b, "}{");
+            to_latex_prec(b, args[1], PREC_ATOM);
+            lb_cat(b, "}");
+            return;
+        }
     }
 
     /* ---- Complex[a, b] → a + b i ---- */
@@ -1043,17 +1101,12 @@ static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec) {
  * printer, rather than "+ -1/6" (surfaced by series output, gh #22). */
 static int is_neg_rational(const Expr* e) {
     return head_is(e, SYM_Rational) && e->data.function.arg_count == 2
-        && e->data.function.args[0]->type == EXPR_INTEGER
-        && e->data.function.args[0]->data.integer < 0;
+        && int_is_negative(e->data.function.args[0]);
 }
 
 /* Render |Rational[-p, q]| = \frac{p}{q} (numerator already known negative). */
 static void render_rational_abs(LBuf* b, const Expr* e) {
-    lb_cat(b, "\\frac{");
-    lb_catf(b, "%lld", (long long)(-e->data.function.args[0]->data.integer));
-    lb_cat(b, "}{");
-    to_latex_prec(b, e->data.function.args[1], PREC_ATOM);
-    lb_cat(b, "}");
+    render_rational_abs_frac(b, e->data.function.args[0], e->data.function.args[1]);
 }
 
 /* True if e is a negative term: Times[-1, ...] or negative integer/real,
@@ -1092,7 +1145,7 @@ static void render_negate(LBuf* b, const Expr* e) {
         } else if (first->type == EXPR_REAL && first->data.real < 0) {
             pos = expr_new_real(-first->data.real);
         } else if (is_neg_rational(first)) {
-            Expr* r[2] = { expr_new_integer(-first->data.function.args[0]->data.integer),
+            Expr* r[2] = { int_negate(first->data.function.args[0]),
                            expr_copy(first->data.function.args[1]) };
             pos = expr_new_function(expr_new_symbol(SYM_Rational), r, 2);
         } else {

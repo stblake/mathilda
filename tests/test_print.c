@@ -696,6 +696,39 @@ static void test_patterntest_infix(void) {
     printf("PASS: PatternTest prints infix and round-trips\n");
 }
 
+/* A Rational's numerator and denominator are exact in the LaTeX forms,
+ * whatever their size: RootApproximant[7.1947934857234, 2] is
+ * 137942876/19172597, and the notebook showed \frac{1.37943e+08}{19172597}
+ * (the numerator went through a double and %g). Negative BigInt numerators
+ * also take the subtraction sign in both printers. */
+static void check_tex(const char* in, const char* want_tex, const char* want_str) {
+    Expr* e = parse_expression(in);
+    Expr* res = evaluate(e);
+    char* tex = expr_to_latex(res);
+    if (strcmp(tex, want_tex) != 0) printf("  latex of %s: got %s\n", in, tex);
+    ASSERT(strcmp(tex, want_tex) == 0);
+    free(tex);
+    if (want_str) {
+        char* str = expr_to_string(res);
+        if (strcmp(str, want_str) != 0) printf("  string of %s: got %s\n", in, str);
+        ASSERT(strcmp(str, want_str) == 0);
+        free(str);
+    }
+    expr_free(e);
+    expr_free(res);
+}
+
+void test_latex_rational_exact() {
+    check_tex("RootApproximant[7.1947934857234, 2]", "\\frac{137942876}{19172597}", "137942876/19172597");
+    check_tex("-137942876/19172597", "\\frac{-137942876}{19172597}", NULL);
+    check_tex("(2^70 + 1)/3^50", "\\frac{1180591620717411303425}{717897987691852588770249}", NULL);
+    check_tex("x^(123456789/1000000007)", "x^{\\frac{123456789}{1000000007}}", NULL);
+    check_tex("1 - 98765432109876543210/7 x", "1-\\frac{98765432109876543210}{7}\\,x",
+              "1 - 98765432109876543210/7 x");
+    check_tex("a - 9223372036854775808/5", "\\frac{-9223372036854775808}{5}+a",
+              "-9223372036854775808/5 + a");
+}
+
 void test_latex_integer_coefficient_over_denominator() {
     /* gh #143: Simplify[4 Cos[4x]^2/(1 - Sin[4x])^2 - 4 Sin[4x]/(1 - Sin[4x])]
      * is -4/(-1 + Sin[4 x]) = Times[-4, Power[-1 + Sin[4 x], -1]]. The
@@ -806,6 +839,7 @@ int main() {
     TEST(test_standardform_latex);
     TEST(test_selectable_standardform);
     TEST(test_latex_integer_coefficient_over_denominator);
+    TEST(test_latex_rational_exact);
     TEST(test_radical_body_unbracketed);
     TEST(test_texform_fraction_parenthesisation);
     TEST(test_texform_pure_functions);
