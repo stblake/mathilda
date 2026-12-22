@@ -206,12 +206,11 @@ static Expr* show_multi(const PtrVec* gs, const PtrVec* opts) {
 
     /* Overlaid primitives, one scope per input. */
     Expr** scopes = malloc(sizeof(Expr*) * gs->n);
-    /* (The 3D renderer takes a surface's style from the PlotStyle option
-     * rather than from directives, so 3D inputs are overlaid as they are
-     * and keep g1's PlotStyle.) */
+    /* The same rule in 2D and 3D (issue #196): an input's PlotStyle is baked
+     * into its own scope, so it styles that input only -- never the whole
+     * combined scene, and it is not lost when the input is not g1. */
     for (size_t i = 0; i < gs->n; i++)
-        scopes[i] = d == 3 ? expr_copy(gs->v[i]->data.function.args[0])
-                           : scoped_prims(gs->v[i]);
+        scopes[i] = scoped_prims(gs->v[i]);
     Expr* prims = expr_new_function(expr_new_symbol(SYM_List), scopes, gs->n);
     free(scopes);
 
@@ -237,7 +236,7 @@ static Expr* show_multi(const PtrVec* gs, const PtrVec* opts) {
         if (show_is_rule(a)) {
             const Expr* lhs = a->data.function.args[0];
             if (lhs->type == EXPR_SYMBOL
-                && ((lhs->data.symbol.name == SYM_PlotStyle && d == 2)
+                && (lhs->data.symbol.name == SYM_PlotStyle
                     || lhs->data.symbol.name == SYM_PlotRange
                     || opts_have(opts, lhs->data.symbol.name)))
                 continue;

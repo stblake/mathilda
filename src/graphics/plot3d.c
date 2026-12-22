@@ -21,6 +21,9 @@
 
 #include "plot3d.h"
 #include "plot_common.h"
+#include "graphics_options.h"
+#include "message.h"
+#include "print.h"
 #include "sampling.h"
 #include "compile/autocompile.h"
 #include "iter.h"
@@ -99,13 +102,13 @@ static bool split_options3(Expr* res, Plot3DSampleOpts* sopts,
     *single_color_out = NULL;
 
     size_t argc = res->data.function.arg_count;
-    /* +3 headroom for the Axes/PlotStyle/BoxRatios defaults potentially
+    /* +3 headroom for the Axes/BoxRatios defaults potentially
      * appended below when the caller didn't already supply them. */
     size_t cap = (argc > 3 ? argc - 3 : 0) + 3;
     Expr** passthrough = malloc(sizeof(Expr*) * cap);
     size_t n = 0;
 
-    bool have_axes = false, have_style = false, have_box_ratios = false;
+    bool have_axes = false, have_box_ratios = false;
 
 #define FAIL_CLEANUP3() do { free(passthrough); expr_free(*single_color_out); *single_color_out = NULL; return false; } while (0)
 
@@ -171,11 +174,17 @@ static bool split_options3(Expr* res, Plot3DSampleOpts* sopts,
             Expr* a[2] = { expr_copy(lhs), val };
             passthrough[n++] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
         } else if (name == SYM_PlotStyle) {
-            have_style = true;
+            /* The style goes on the surface's primitives (graphics_options.h,
+             * "what a plot stores"), not into the picture's options, so Show
+             * keeps it on this surface only (issue #196). */
             if (*single_color_out) expr_free(*single_color_out);
             *single_color_out = evaluate(rhs);
-            Expr* a[2] = { expr_copy(lhs), expr_copy(*single_color_out) };
-            passthrough[n++] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
+            if (*single_color_out && (*single_color_out)->type == EXPR_SYMBOL
+                && ((*single_color_out)->data.symbol.name == SYM_Automatic
+                    || (*single_color_out)->data.symbol.name == SYM_None)) {
+                expr_free(*single_color_out);
+                *single_color_out = NULL;
+            }
         } else {
             if (name == SYM_Axes) have_axes = true;
             else if (name == SYM_BoxRatios) have_box_ratios = true;
@@ -205,16 +214,6 @@ static bool split_options3(Expr* res, Plot3DSampleOpts* sopts,
         Expr* rl = expr_new_function(expr_new_symbol(SYM_List), r, 3);
         Expr* a[2] = { expr_new_symbol(SYM_BoxRatios), rl };
         passthrough[n++] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
-    }
-    if (!have_style) {
-        Expr* rgb_args[3] = { expr_new_real(0.2), expr_new_real(0.4), expr_new_real(0.8) };
-        Expr* rgb = expr_new_function(expr_new_symbol(SYM_RGBColor), rgb_args, 3);
-        Expr* a[2] = { expr_new_symbol(SYM_PlotStyle), expr_copy(rgb) };
-        passthrough[n++] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
-        /* Do NOT set single_color_out here: the default blue goes into the
-         * passthrough for the single-surface renderer, but multi-surface plots
-         * must fall through to palette_color(fi) in surface_color(). */
-        expr_free(rgb);
     }
 
     *passthrough_out = passthrough;
@@ -863,8 +862,12 @@ Expr* builtin_plot3d(Expr* res) {
                                    &sopts, single_color);
     iter_spec_free(&ix);
     iter_spec_free(&iy);
-    expr_free(single_color);
     if (!prim_list) prim_list = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
+    /* A single surface carries its PlotStyle as the head of its own scope
+     * (a multi-surface plot has one colour per surface already). */
+    if (nfun == 1 && single_color)
+        prim_list = gfx_style_scope(surface_color(single_color, 0, 1), prim_list);
+    expr_free(single_color);
 
     size_t gargc = 1 + passthrough_count;
     Expr** gargs = malloc(sizeof(Expr*) * gargc);

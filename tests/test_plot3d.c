@@ -136,12 +136,14 @@ void test_plot3d_color_function_custom_3arg(void) {
 }
 
 void test_plot3d_plot_style_and_axes_defaults(void) {
+    /* PlotStyle is a style of the surface's primitives, not an option of the
+     * picture (issue #196): no PlotStyle rule in the result, the colour heads
+     * the surface's primitives. */
     assert_eval_eq(
-        "First[Cases[Plot3D[x, {x, -1, 1}, {y, -1, 1}], (PlotStyle -> v_) -> v]]",
-        "RGBColor[0.2, 0.4, 0.8]", 0);
+        "Cases[Plot3D[x, {x, -1, 1}, {y, -1, 1}], (PlotStyle -> v_) -> v]",
+        "{}", 0);
     assert_eval_eq(
-        "First[Cases[Plot3D[x, {x, -1, 1}, {y, -1, 1}, PlotStyle -> Red],"
-        " (PlotStyle -> v_) -> v]]",
+        "First[Plot3D[x, {x, -1, 1}, {y, -1, 1}, PlotStyle -> Red][[1]]]",
         "RGBColor[1, 0, 0]", 0);
     assert_eval_eq(
         "First[Cases[Plot3D[x, {x, -1, 1}, {y, -1, 1}], (Axes -> v_) -> v]]",

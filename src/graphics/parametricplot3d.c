@@ -24,6 +24,9 @@
 
 #include "parametricplot3d.h"
 #include "plot_common.h"
+#include "graphics_options.h"
+#include "message.h"
+#include "print.h"
 #include "compile/autocompile.h"   /* machine fast path for each coordinate */
 #include "iter.h"
 #include "eval.h"
@@ -306,6 +309,7 @@ typedef struct {
     Expr* region_function;   /* borrowed */
     Expr* color_function;    /* borrowed */
     bool  color_function_scaling;
+    bool  have_style;        /* PlotStyle given (else the default colour) */
 } Param3DSampleOpts;
 
 /* Parses trailing Rule args starting at opts_start.
@@ -386,11 +390,17 @@ static bool split_options_param3d(Expr* res, size_t opts_start, long default_plo
                 !(v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_False);
             expr_free(v);
         } else if (name == SYM_PlotStyle) {
+            /* Styles go on the primitives, not into the picture's options
+             * (graphics_options.h; issue #196). */
+            Expr* v = evaluate(rhs);
+            if (v->type == EXPR_SYMBOL
+                && (v->data.symbol.name == SYM_Automatic || v->data.symbol.name == SYM_None)) {
+                expr_free(v);
+                continue;
+            }
             have_style = true;
             if (*single_color_out) expr_free(*single_color_out);
-            *single_color_out = evaluate(rhs);
-            Expr* a[2] = { expr_copy(lhs), expr_copy(*single_color_out) };
-            pass[n++] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
+            *single_color_out = v;
         } else {
             /* AspectRatio: silently drop — no meaning for the orbit camera. */
             if (name == SYM_AspectRatio) continue;
@@ -407,11 +417,9 @@ static bool split_options_param3d(Expr* res, size_t opts_start, long default_plo
     }
     if (!have_style) {
         Expr* rgb_a[3] = { expr_new_real(0.4), expr_new_real(0.7), expr_new_real(1.0) };
-        Expr* rgb = expr_new_function(expr_new_symbol(SYM_RGBColor), rgb_a, 3);
-        Expr* a[2] = { expr_new_symbol(SYM_PlotStyle), expr_copy(rgb) };
-        pass[n++] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
-        *single_color_out = rgb;
+        *single_color_out = expr_new_function(expr_new_symbol(SYM_RGBColor), rgb_a, 3);
     }
+    sopts->have_style = have_style;
 
     *pass_out       = pass;
     *pass_count_out = n;
@@ -674,6 +682,20 @@ static Expr* prescan_plotlegends3d(Expr* res, size_t opts_start) {
     return NULL;
 }
 
+/* The style of surface/curve i: its PlotStyle entry (a List of styles
+ * cycles), else the palette colour of a multi-body plot, else the single
+ * default colour.  Owned. */
+static Expr* p3d_style(const Expr* style, bool have_style, size_t i, bool multi) {
+    if (!have_style) return multi ? palette_color(i) : expr_copy((Expr*)style);
+    if (style->type == EXPR_FUNCTION && style->data.function.head->type == EXPR_SYMBOL
+        && style->data.function.head->data.symbol.name == SYM_List) {
+        size_t n = style->data.function.arg_count;
+        if (n == 0) return palette_color(i);
+        return expr_copy(style->data.function.args[i % n]);
+    }
+    return expr_copy((Expr*)style);
+}
+
 /* ---- Assemble Graphics3D[prim_list, opts..., legend_meta?] ---- */
 static Expr* make_graphics3d(Expr* prim_list, Expr** pass, size_t npass,
                                Expr* legend_meta) {
@@ -782,11 +804,11 @@ Expr* builtin_parametricplot3d(Expr* res) {
         bool any = false;
 
         for (size_t si = 0; si < nsub; si++) {
-            Expr* sc = multi2 ? palette_color(si) : color;
+            Expr* sc = p3d_style(color, sopts.have_style, si, multi2);
             per_prims[si] = build_param3d_surface(sub_bodies[si], var1, var2,
                                                    t1min, t1max, t2min, t2max,
                                                    &sopts, sc, &per_counts[si]);
-            if (multi2) expr_free(sc);
+            expr_free(sc);
             if (per_counts[si] > 0) any = true;
             total += per_counts[si];
         }
@@ -855,11 +877,12 @@ Expr* builtin_parametricplot3d(Expr* res) {
         size_t* per_counts = malloc(sizeof(size_t)  * nbodies);
         bool any = false;
 
+        Expr** cstyles = malloc(sizeof(Expr*) * (nbodies ? nbodies : 1));
         for (size_t ci = 0; ci < nbodies; ci++) {
-            Expr* cc = multi ? palette_color(ci) : single_color;
+            Expr* cc = p3d_style(single_color, sopts.have_style, ci, multi);
+            cstyles[ci] = cc;
             per_prims[ci] = build_param3d_curve(bodies[ci], var1, t1min, t1max,
                                                   &sopts, cc, &per_counts[ci]);
-            if (multi) expr_free(cc);
             if (per_counts[ci] > 0) any = true;
             total += per_counts[ci];
         }
@@ -874,10 +897,14 @@ Expr* builtin_parametricplot3d(Expr* res) {
         Expr** prims = malloc(sizeof(Expr*) * cap);
         size_t pc = 0;
         for (size_t ci = 0; ci < nbodies; ci++) {
-            if (multi) prims[pc++] = palette_color(ci);
+            /* each curve's style heads its primitives (a ColorFunction
+             * colours every segment itself) */
+            if (!sopts.color_function || multi) { prims[pc++] = cstyles[ci]; cstyles[ci] = NULL; }
+            expr_free(cstyles[ci]);
             for (size_t j = 0; j < per_counts[ci]; j++) prims[pc++] = per_prims[ci][j];
             free(per_prims[ci]);
         }
+        free(cstyles);
         free(per_prims); free(per_counts);
 
         Expr* prim_list = expr_new_function(expr_new_symbol(SYM_List), prims, pc);

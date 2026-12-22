@@ -99,6 +99,30 @@ void test_issue209_exact_coordinates_in_mesh3d(void) {
     free(json);
 }
 
+/* ---- #196: a 3D plot's PlotStyle lives on its primitives ---- */
+void test_issue196_plotstyle_on_3d_primitives(void) {
+    assert_eval_eq("c = ParametricPlot3D[{t, t^2, t^3}, {t, 0, 1}, PlotStyle -> Red]; "
+                   "p = Graphics3D[Point[{0, 0, 0}]]; Options[c, PlotStyle]", "{}", 0);
+    assert_eval_eq("{FreeQ[c, RGBColor[1, 0, 0]], FreeQ[Show[p, c], RGBColor[1, 0, 0]], "
+                   "FreeQ[Show[c, p], RGBColor[1, 0, 0]]}", "{False, False, False}", 0);
+    /* the red stays in the curve's scope: the point's scope has none */
+    assert_eval_eq("FreeQ[Show[c, p][[1, 2]], RGBColor[1, 0, 0]]", "True", 0);
+    assert_eval_eq("Options[Show[c, p], PlotStyle]", "{}", 0);
+    /* Plot3D and a ParametricPlot3D surface: the same rule */
+    assert_eval_eq("s = Plot3D[x y, {x, 0, 1}, {y, 0, 1}, PlotStyle -> Red, PlotPoints -> 3]; "
+                   "{Options[s, PlotStyle], First[s[[1]]]}", "{{}, RGBColor[1, 0, 0]}", 0);
+    assert_eval_eq("{FreeQ[Show[p, s], RGBColor[1, 0, 0]], FreeQ[Show[s, p][[1, 2]], RGBColor[1, 0, 0]]}",
+                   "{False, True}", 0);
+    assert_eval_eq("Options[ParametricPlot3D[{u, v, u v}, {u, 0, 1}, {v, 0, 1}, PlotStyle -> Green], PlotStyle]",
+                   "{}", 0);
+    /* a PlotStyle list styles the curves/surfaces in turn */
+    assert_eval_eq("Cases[ParametricPlot3D[{{t, 0, 0}, {0, t, 0}}, {t, 0, 1}, PlotStyle -> {Red, Blue}][[1]], "
+                   "_RGBColor]", "{RGBColor[1, 0, 0], RGBColor[0, 0, 1]}", 0);
+    /* a hand-written Graphics3D with a PlotStyle option: Show bakes it into its scope */
+    assert_eval_eq("Show[Graphics3D[Point[{0, 0, 0}], PlotStyle -> Red], Graphics3D[Point[{1, 1, 1}]]][[1]]",
+                   "{{RGBColor[1, 0, 0], Point[{0, 0, 0}]}, {Point[{1, 1, 1}]}}", 0);
+}
+
 /* ---- #197: Show keeps the PlotRange of a 3D plot ---- */
 void test_issue197_show_keeps_3d_plotrange(void) {
     assert_eval_eq("s = Plot3D[x^2 + y^2, {x, -1, 1}, {y, -1, 1}, PlotRange -> {0, 1}]; "
@@ -116,6 +140,7 @@ int main(void) {
     core_init();
 
     TEST(test_issue209_exact_coordinates_in_mesh3d);
+    TEST(test_issue196_plotstyle_on_3d_primitives);
     TEST(test_issue197_show_keeps_3d_plotrange);
 
     printf("All graphics option tests passed.\n");
