@@ -920,7 +920,10 @@ Expr* builtin_parametricplot3d(Expr* res) {
         for (size_t ci = 0; ci < nbodies; ci++) {
             /* each curve's style heads its primitives (a ColorFunction
              * colours every segment itself) */
-            if (!sopts.color_function || multi) { prims[pc++] = cstyles[ci]; cstyles[ci] = NULL; }
+            if ((!sopts.color_function || multi) && per_counts[ci] > 0) {
+                prims[pc++] = cstyles[ci];       /* an empty curve carries no style */
+                cstyles[ci] = NULL;
+            }
             expr_free(cstyles[ci]);
             for (size_t j = 0; j < per_counts[ci]; j++) prims[pc++] = per_prims[ci][j];
             free(per_prims[ci]);
