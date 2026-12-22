@@ -63,9 +63,9 @@ static void compute_bbox3(const Expr* node, Box3D* bb) {
 
     if (name == SYM_List) {
         double x, y, z;
-        if (n == 3 && expr_to_d(node->data.function.args[0], &x)
-            && expr_to_d(node->data.function.args[1], &y)
-            && expr_to_d(node->data.function.args[2], &z)) {
+        if (n == 3 && gfx_coerce_double(node->data.function.args[0], &x)
+            && gfx_coerce_double(node->data.function.args[1], &y)
+            && gfx_coerce_double(node->data.function.args[2], &z)) {
             update_bbox3(bb, x, y, z);
             return;
         }
@@ -262,9 +262,11 @@ static Vector3 scene_key_light(Vector3 right, Vector3 fwd) {
 static bool expr_point3(const Expr* e, Vector3* out) {
     double x, y, z;
     if (e && e->type == EXPR_FUNCTION && e->data.function.arg_count == 3
-        && expr_to_d(e->data.function.args[0], &x)
-        && expr_to_d(e->data.function.args[1], &y)
-        && expr_to_d(e->data.function.args[2], &z)) {
+        && gfx_coerce_double(e->data.function.args[0], &x)
+        && gfx_coerce_double(e->data.function.args[1], &y)
+        && gfx_coerce_double(e->data.function.args[2], &z)) {
+        /* any numeric coordinate (1/2, Sqrt[3]/2, an MPFR real), as in the
+         * notebook export (issue #209) */
         *out = to_v3(x, y, z);
         return true;
     }
@@ -334,12 +336,39 @@ static void bake_node(const Expr* node, Color* cur_color, BakedMesh* bm) {
     size_t n = node->data.function.arg_count;
 
     if (name == SYM_List) {
+        /* A List is a directive scope, as in 2D: a colour or opacity set
+         * inside it ends with it (Show's per-input scopes, a plot's styled
+         * surface).  A List of coordinate lists is not reached here. */
+        Color saved = *cur_color;
+        for (size_t i = 0; i < n; i++) bake_node(node->data.function.args[i], cur_color, bm);
+        *cur_color = saved;
+        return;
+    }
+    if (name == SYM_Directive) {
         for (size_t i = 0; i < n; i++) bake_node(node->data.function.args[i], cur_color, bm);
         return;
     }
     {
         RGBA8 c;
         if (resolve_color(node, &c)) { *cur_color = to_raylib(c); return; }
+    }
+    /* Polygon[{poly1, poly2, ...}] / Line[{line1, line2, ...}]: one primitive
+     * per coordinate list. */
+    if ((name == SYM_Polygon || name == SYM_Line) && n >= 1) {
+        const Expr* a0 = node->data.function.args[0];
+        if (a0->type == EXPR_FUNCTION && a0->data.function.arg_count > 0) {
+            const Expr* f = a0->data.function.args[0];
+            if (f->type == EXPR_FUNCTION && f->data.function.arg_count > 0
+                && f->data.function.args[0]->type == EXPR_FUNCTION) {
+                for (size_t i = 0; i < a0->data.function.arg_count; i++) {
+                    Expr* one_args[1] = { expr_copy(a0->data.function.args[i]) };
+                    Expr* one = expr_new_function(expr_new_symbol(name), one_args, 1);
+                    bake_node(one, cur_color, bm);
+                    expr_free(one);
+                }
+                return;
+            }
+        }
     }
     if (name == SYM_Opacity && n >= 1) {
         double a;

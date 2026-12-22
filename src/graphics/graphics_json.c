@@ -882,194 +882,260 @@ static void flush_line_trace(Buf* data_buf, int* first_trace,
 /* -----------------------------------------------------------------------
  * graphics3d_to_plotly_json
  *
- * Converts Graphics3D[...] produced by ParametricPlot3D / Plot3D into
- * Plotly scatter3d (space curves from Line[]) and mesh3d (surfaces from
- * Polygon[] quads) traces.
+ * Converts a Graphics3D[...] (Plot3D, ParametricPlot3D, Show, or written by
+ * hand) into Plotly scatter3d traces (Line -> one wireframe trace per colour,
+ * Point -> markers) and ONE mesh3d trace (every Polygon, fan-triangulated,
+ * colour per triangle in facecolor).
  *
- * scatter3d carries the curve color via line.color; mesh3d carries it via
- * the color field.  Both respect RGBColor[]/Opacity[] directives in the
- * primitive list exactly as the 2D converter does.
+ * The primitive tree is walked the way the renderers walk it: a List is a
+ * directive scope (the colour/opacity set inside it ends with it),
+ * Directive[...] applies each of its directives, Line and Polygon accept one
+ * coordinate list or a list of them, and a coordinate may be any numeric
+ * expression (1/2, Sqrt[3]/2, an MPFR real) -- gfx_coerce_double, the
+ * coercion every other graphics path uses.  A polygon's triangle indices
+ * are computed from the vertices actually appended for it, so they are
+ * always in range (issue #209).
  * --------------------------------------------------------------------- */
+
+typedef struct {
+    Buf* data;                 /* the "data" array being built */
+    int first_trace;
+    /* the shared mesh3d trace */
+    Buf mx, my, mz, mi, mj, mk, mfc;
+    size_t mesh_vcount, mesh_qcount;
+    double mesh_opacity;
+    /* the current wireframe block (one colour) */
+    Buf lx, ly, lz;
+    size_t lpts;
+    double lr, lg, lb;
+    /* the current style */
+    double r, g, b, opacity;
+} Json3D;
+
+/* A 3D point from {x, y, z} with any numeric coordinates. */
+static int j3_point(const Expr* vp, double* x, double* y, double* z) {
+    return head_is(vp, SYM_List) && vp->data.function.arg_count == 3
+        && gfx_coerce_double(vp->data.function.args[0], x)
+        && gfx_coerce_double(vp->data.function.args[1], y)
+        && gfx_coerce_double(vp->data.function.args[2], z);
+}
+
+/* True when `e` is a list of coordinate lists ({{x,y,z}, ...}) rather than a
+ * list of such lists (several lines / polygons in one primitive). */
+static int j3_is_point_list(const Expr* e) {
+    if (!head_is(e, SYM_List) || e->data.function.arg_count == 0) return 0;
+    const Expr* f = e->data.function.args[0];
+    return head_is(f, SYM_List) && f->data.function.arg_count > 0
+        && !head_is(f->data.function.args[0], SYM_List);
+}
+
+static void j3_flush_lines(Json3D* st) {
+    flush_line_trace(st->data, &st->first_trace, &st->lx, &st->ly, &st->lz, &st->lpts,
+                     st->lr, st->lg, st->lb);
+}
+
+static void j3_line(Json3D* st, const Expr* pts) {
+    if (!j3_is_point_list(pts)) {
+        if (head_is(pts, SYM_List))
+            for (size_t i = 0; i < pts->data.function.arg_count; i++)
+                j3_line(st, pts->data.function.args[i]);
+        return;
+    }
+    if (st->lpts > 0 && (st->lr != st->r || st->lg != st->g || st->lb != st->b))
+        j3_flush_lines(st);             /* a block is one colour */
+    int started = 0;
+    for (size_t vi = 0; vi < pts->data.function.arg_count; vi++) {
+        double vx, vy, vz;
+        if (!j3_point(pts->data.function.args[vi], &vx, &vy, &vz)) continue;
+        if (st->lpts == 0) {
+            st->lr = st->r; st->lg = st->g; st->lb = st->b;
+        } else {
+            buf_cat(&st->lx, ","); buf_cat(&st->ly, ","); buf_cat(&st->lz, ",");
+            if (!started) {           /* break from the previous segment */
+                buf_cat(&st->lx, "null,"); buf_cat(&st->ly, "null,"); buf_cat(&st->lz, "null,");
+                st->lpts++;
+            }
+        }
+        started = 1;
+        buf_catd(&st->lx, vx); buf_catd(&st->ly, vy); buf_catd(&st->lz, vz);
+        st->lpts++;
+    }
+}
+
+static void j3_polygon(Json3D* st, const Expr* pts) {
+    if (!j3_is_point_list(pts)) {
+        if (head_is(pts, SYM_List))
+            for (size_t i = 0; i < pts->data.function.arg_count; i++)
+                j3_polygon(st, pts->data.function.args[i]);
+        return;
+    }
+    size_t nv = pts->data.function.arg_count;
+    double* xyz = malloc(sizeof(double) * 3 * nv);
+    size_t m = 0;
+    for (size_t vi = 0; vi < nv; vi++)
+        if (j3_point(pts->data.function.args[vi], &xyz[3 * m], &xyz[3 * m + 1], &xyz[3 * m + 2])) m++;
+    if (m >= 3) {
+        size_t base = st->mesh_vcount;          /* this polygon's first vertex */
+        for (size_t k = 0; k < m; k++) {
+            if (st->mesh_vcount > 0) { buf_cat(&st->mx, ","); buf_cat(&st->my, ","); buf_cat(&st->mz, ","); }
+            buf_catd(&st->mx, xyz[3 * k]); buf_catd(&st->my, xyz[3 * k + 1]); buf_catd(&st->mz, xyz[3 * k + 2]);
+            st->mesh_vcount++;
+        }
+        char fcbuf[72];
+        rgba_str(fcbuf, sizeof(fcbuf), st->r, st->g, st->b, 1.0);
+        for (size_t k = 1; k + 1 < m; k++) {     /* fan (0, k, k+1) */
+            if (st->mesh_qcount > 0) {
+                buf_cat(&st->mi, ","); buf_cat(&st->mj, ","); buf_cat(&st->mk, ",");
+                buf_cat(&st->mfc, ",");
+            }
+            char ibuf[32];
+            snprintf(ibuf, sizeof(ibuf), "%lu", (unsigned long)base);           buf_cat(&st->mi, ibuf);
+            snprintf(ibuf, sizeof(ibuf), "%lu", (unsigned long)(base + k));     buf_cat(&st->mj, ibuf);
+            snprintf(ibuf, sizeof(ibuf), "%lu", (unsigned long)(base + k + 1)); buf_cat(&st->mk, ibuf);
+            buf_cat(&st->mfc, "\""); buf_cat(&st->mfc, fcbuf); buf_cat(&st->mfc, "\"");
+            st->mesh_qcount++;
+        }
+        st->mesh_opacity = st->opacity;
+    }
+    free(xyz);
+}
+
+/* Point[{x,y,z}] / Point[{{x,y,z}, ...}]: one markers trace. */
+static void j3_points(Json3D* st, const Expr* pts) {
+    Buf x, y, z;
+    buf_init(&x, 256); buf_init(&y, 256); buf_init(&z, 256);
+    buf_cat(&x, "["); buf_cat(&y, "["); buf_cat(&z, "[");
+    size_t n = 0;
+    double vx, vy, vz;
+    if (j3_point(pts, &vx, &vy, &vz)) {
+        buf_catd(&x, vx); buf_catd(&y, vy); buf_catd(&z, vz);
+        n = 1;
+    } else if (head_is(pts, SYM_List)) {
+        for (size_t i = 0; i < pts->data.function.arg_count; i++) {
+            if (!j3_point(pts->data.function.args[i], &vx, &vy, &vz)) continue;
+            if (n) { buf_cat(&x, ","); buf_cat(&y, ","); buf_cat(&z, ","); }
+            buf_catd(&x, vx); buf_catd(&y, vy); buf_catd(&z, vz);
+            n++;
+        }
+    }
+    if (n) {
+        buf_cat(&x, "]"); buf_cat(&y, "]"); buf_cat(&z, "]");
+        char cs[72];
+        rgba_str(cs, sizeof(cs), st->r, st->g, st->b, 1.0);
+        if (!st->first_trace) buf_cat(st->data, ",");
+        st->first_trace = 0;
+        buf_cat(st->data, "{\"type\":\"scatter3d\",\"mode\":\"markers\",\"x\":");
+        buf_cat(st->data, x.buf);
+        buf_cat(st->data, ",\"y\":"); buf_cat(st->data, y.buf);
+        buf_cat(st->data, ",\"z\":"); buf_cat(st->data, z.buf);
+        buf_cat(st->data, ",\"marker\":{\"color\":\""); buf_cat(st->data, cs);
+        buf_cat(st->data, "\",\"size\":3},\"showlegend\":false}");
+    }
+    buf_free(&x); buf_free(&y); buf_free(&z);
+}
+
+static void j3_walk(Json3D* st, const Expr* p);
+
+/* A directive: a colour, Opacity, or Directive[...] of them.  True if `p`
+ * was one. */
+static int j3_directive(Json3D* st, const Expr* p) {
+    double r, g_c, b, a;
+    if (resolve_color_rgb(p, &r, &g_c, &b, &a)) {
+        st->r = r; st->g = g_c; st->b = b;
+        return 1;
+    }
+    if (head_is(p, SYM_Opacity) && p->data.function.arg_count >= 1) {
+        double op;
+        if (gfx_coerce_double(p->data.function.args[0], &op)) st->opacity = op;
+        return 1;
+    }
+    if (head_is(p, SYM_Directive)) {
+        for (size_t i = 0; i < p->data.function.arg_count; i++)
+            j3_directive(st, p->data.function.args[i]);
+        return 1;
+    }
+    return 0;
+}
+
+static void j3_walk(Json3D* st, const Expr* p) {
+    if (!p || p->type != EXPR_FUNCTION) return;
+    if (head_is(p, SYM_List)) {
+        /* a directive scope: what is set inside it ends with it */
+        double r = st->r, g = st->g, b = st->b, op = st->opacity;
+        for (size_t i = 0; i < p->data.function.arg_count; i++)
+            j3_walk(st, p->data.function.args[i]);
+        st->r = r; st->g = g; st->b = b; st->opacity = op;
+        return;
+    }
+    if (j3_directive(st, p)) return;
+    if (p->data.function.arg_count < 1) return;
+    const Expr* a0 = p->data.function.args[0];
+    if (head_is(p, SYM_Line)) j3_line(st, a0);
+    else if (head_is(p, SYM_Polygon)) j3_polygon(st, a0);
+    else if (head_is(p, SYM_Point)) j3_points(st, a0);
+}
 
 char* graphics3d_to_plotly_json(const Expr* g) {
     if (!g || !head_is(g, SYM_Graphics3D) || g->data.function.arg_count < 1)
         return NULL;
 
     const Expr* prim_list = g->data.function.args[0];
-    if (!head_is(prim_list, SYM_List)) return NULL;
 
     Buf data_buf;
     if (!buf_init(&data_buf, 65536)) return NULL;
-
-    double cur_r = 0.4, cur_g_val = 0.7, cur_b = 1.0; /* default: light blue */
-    double cur_opacity = 0.85;
-    int first_trace = 1;
-
-    /* Every Polygon[] quad accumulates into ONE mesh3d trace; per-quad colour
-     * is carried by Plotly's facecolor array (one colour per triangle). A
-     * Plot3D surface shades each quad a slightly different colour, so emitting
-     * a trace per colour was ~1,700 traces / ~300 KB for a single plot — enough
-     * separate WebGL objects to hang (and appear to "crash") the front end. One
-     * trace with facecolor renders identically and is cheap. */
-    Buf mesh_x, mesh_y, mesh_z, mesh_i, mesh_j, mesh_k, mesh_fc;
-    buf_init(&mesh_x, 65536); buf_init(&mesh_y, 65536); buf_init(&mesh_z, 65536);
-    buf_init(&mesh_i, 32768); buf_init(&mesh_j, 32768); buf_init(&mesh_k, 32768);
-    buf_init(&mesh_fc, 65536);
-    size_t mesh_vcount = 0;  /* total vertices accumulated */
-    size_t mesh_qcount = 0;  /* total triangles accumulated */
-    double mesh_opacity = cur_opacity;
-
-    /* Prime the mesh buffers with opening brackets. */
-    buf_cat(&mesh_x, "["); buf_cat(&mesh_y, "["); buf_cat(&mesh_z, "[");
-    buf_cat(&mesh_i, "["); buf_cat(&mesh_j, "["); buf_cat(&mesh_k, "[");
-    buf_cat(&mesh_fc, "[");
-
-    /* Line[] segments accumulate into ONE scatter3d trace per colour, separated
-     * by JSON null (see flush_line_trace). */
-    Buf line_x, line_y, line_z;
-    buf_init(&line_x, 65536); buf_init(&line_y, 65536); buf_init(&line_z, 65536);
-    buf_cat(&line_x, "["); buf_cat(&line_y, "["); buf_cat(&line_z, "[");
-    size_t line_pts = 0;                 /* array elements in the current block */
-    double line_r = cur_r, line_g_val = cur_g_val, line_b = cur_b;
-
     buf_cat(&data_buf, "[");
 
-    size_t n = prim_list->data.function.arg_count;
-    for (size_t pi = 0; pi < n; pi++) {
-        const Expr* p = prim_list->data.function.args[pi];
-        if (!p) continue;
-
-        /* Color directive (RGBColor / GrayLevel / Hue / CMYKColor) → flush mesh, update color. */
-        {
-            double r, g_c, b, a;
-            if (resolve_color_rgb(p, &r, &g_c, &b, &a)) {
-                /* The surface stays one trace (colour -> facecolor), but a line
-                 * block is one colour, so flush the current wireframe block
-                 * before the new colour takes effect. */
-                flush_line_trace(&data_buf, &first_trace,
-                                 &line_x, &line_y, &line_z, &line_pts,
-                                 line_r, line_g_val, line_b);
-                cur_r = r; cur_g_val = g_c; cur_b = b;
-                continue;
-            }
-        }
-
-        /* Opacity → update fill opacity. */
-        if (head_is(p, SYM_Opacity) && p->data.function.arg_count >= 1) {
-            double op;
-            if (expr_to_double(p->data.function.args[0], &op)) {
-                cur_opacity = op;
-                mesh_opacity = op;
-            }
-            continue;
-        }
-
-        /* Line[List[List[x,y,z], ...]] → accumulate into the shared scatter3d
-         * line buffers, breaking from the previous segment with a null. */
-        if (head_is(p, SYM_Line) && p->data.function.arg_count >= 1) {
-            const Expr* pts = p->data.function.args[0];
-            if (!head_is(pts, SYM_List) || pts->data.function.arg_count < 2) continue;
-            /* Confirm it's 3D by checking the first point has 3 elements. */
-            const Expr* first_pt = pts->data.function.args[0];
-            if (!head_is(first_pt, SYM_List) || first_pt->data.function.arg_count < 3) continue;
-
-            if (line_pts == 0) {
-                /* First segment of a new block fixes the block's colour. */
-                line_r = cur_r; line_g_val = cur_g_val; line_b = cur_b;
-            } else {
-                /* Break from the previous segment with a null element. */
-                buf_cat(&line_x, ",null"); buf_cat(&line_y, ",null"); buf_cat(&line_z, ",null");
-                line_pts++;
-            }
-            for (size_t vi = 0; vi < pts->data.function.arg_count; vi++) {
-                const Expr* vp = pts->data.function.args[vi];
-                if (!head_is(vp, SYM_List) || vp->data.function.arg_count < 3) continue;
-                double vx, vy, vz;
-                if (!expr_to_double(vp->data.function.args[0], &vx)) continue;
-                if (!expr_to_double(vp->data.function.args[1], &vy)) continue;
-                if (!expr_to_double(vp->data.function.args[2], &vz)) continue;
-                if (line_pts > 0) { buf_cat(&line_x, ","); buf_cat(&line_y, ","); buf_cat(&line_z, ","); }
-                buf_catd(&line_x, vx); buf_catd(&line_y, vy); buf_catd(&line_z, vz);
-                line_pts++;
-            }
-            continue;
-        }
-
-        /* Polygon[List[pts...]] → accumulate into mesh3d.
-         * Each quad (4 verts) is split into 2 triangles: (0,1,2) and (0,2,3).
-         * Triangles (3 verts) are emitted as-is: (0,1,2). */
-        if (head_is(p, SYM_Polygon) && p->data.function.arg_count >= 1) {
-            const Expr* pts = p->data.function.args[0];
-            if (!head_is(pts, SYM_List)) continue;
-            size_t nv = pts->data.function.arg_count;
-            if (nv < 3) continue;
-            const Expr* fp = pts->data.function.args[0];
-            if (!head_is(fp, SYM_List) || fp->data.function.arg_count < 3) continue;
-
-            /* Append vertices. */
-            for (size_t vi = 0; vi < nv; vi++) {
-                const Expr* vp = pts->data.function.args[vi];
-                if (!head_is(vp, SYM_List) || vp->data.function.arg_count < 3) continue;
-                double vx, vy, vz;
-                if (!expr_to_double(vp->data.function.args[0], &vx)) continue;
-                if (!expr_to_double(vp->data.function.args[1], &vy)) continue;
-                if (!expr_to_double(vp->data.function.args[2], &vz)) continue;
-                if (mesh_vcount > 0) {
-                    buf_cat(&mesh_x, ","); buf_cat(&mesh_y, ","); buf_cat(&mesh_z, ",");
-                }
-                buf_catd(&mesh_x, vx); buf_catd(&mesh_y, vy); buf_catd(&mesh_z, vz);
-                mesh_vcount++;
-            }
-
-            /* Triangle indices. base = start of this polygon's vertices. */
-            size_t base = mesh_vcount - nv;
-            char fcbuf[72];
-            rgba_str(fcbuf, sizeof(fcbuf), cur_r, cur_g_val, cur_b, 1.0);
-            /* Fan: (0, k, k+1) for k in 1..nv-2. Per-triangle colour -> facecolor. */
-            for (size_t k = 1; k + 1 < nv; k++) {
-                if (mesh_qcount > 0) {
-                    buf_cat(&mesh_i, ","); buf_cat(&mesh_j, ","); buf_cat(&mesh_k, ",");
-                    buf_cat(&mesh_fc, ",");
-                }
-                char ibuf[32];
-                snprintf(ibuf, sizeof(ibuf), "%zu", base);     buf_cat(&mesh_i, ibuf);
-                snprintf(ibuf, sizeof(ibuf), "%zu", base + k); buf_cat(&mesh_j, ibuf);
-                snprintf(ibuf, sizeof(ibuf), "%zu", base + k + 1); buf_cat(&mesh_k, ibuf);
-                buf_cat(&mesh_fc, "\""); buf_cat(&mesh_fc, fcbuf); buf_cat(&mesh_fc, "\"");
-                mesh_qcount++;
-            }
-            continue;
-        }
+    Json3D st;
+    memset(&st, 0, sizeof st);
+    st.data = &data_buf;
+    st.first_trace = 1;
+    st.r = 0.4; st.g = 0.7; st.b = 1.0;           /* default: light blue */
+    st.opacity = 0.85;
+    st.mesh_opacity = st.opacity;
+    /* A PlotStyle option (an old-style result, or one given by hand) is the
+     * initial style of the whole picture, as in the 3D renderer. */
+    {
+        const Expr* ps = json_find_option(g, SYM_PlotStyle);
+        if (head_is(ps, SYM_List) && ps->data.function.arg_count == 1) ps = ps->data.function.args[0];
+        if (ps) j3_directive(&st, ps);
     }
+    buf_init(&st.mx, 65536); buf_init(&st.my, 65536); buf_init(&st.mz, 65536);
+    buf_init(&st.mi, 32768); buf_init(&st.mj, 32768); buf_init(&st.mk, 32768);
+    buf_init(&st.mfc, 65536);
+    buf_cat(&st.mx, "["); buf_cat(&st.my, "["); buf_cat(&st.mz, "[");
+    buf_cat(&st.mi, "["); buf_cat(&st.mj, "["); buf_cat(&st.mk, "[");
+    buf_cat(&st.mfc, "[");
+    buf_init(&st.lx, 65536); buf_init(&st.ly, 65536); buf_init(&st.lz, 65536);
+    buf_cat(&st.lx, "["); buf_cat(&st.ly, "["); buf_cat(&st.lz, "[");
+    st.lr = st.r; st.lg = st.g; st.lb = st.b;
 
-    /* Emit the accumulated line wireframe as one trace, then free its buffers. */
-    flush_line_trace(&data_buf, &first_trace, &line_x, &line_y, &line_z, &line_pts,
-                     line_r, line_g_val, line_b);
-    buf_free(&line_x); buf_free(&line_y); buf_free(&line_z);
+    j3_walk(&st, prim_list);
 
-    /* Emit the single accumulated mesh3d trace for the whole surface. */
-    if (mesh_qcount > 0) {
-        buf_cat(&mesh_x, "]"); buf_cat(&mesh_y, "]"); buf_cat(&mesh_z, "]");
-        buf_cat(&mesh_i, "]"); buf_cat(&mesh_j, "]"); buf_cat(&mesh_k, "]");
-        buf_cat(&mesh_fc, "]");
+    /* The accumulated wireframe, then the single mesh3d trace. */
+    j3_flush_lines(&st);
+    buf_free(&st.lx); buf_free(&st.ly); buf_free(&st.lz);
+
+    if (st.mesh_qcount > 0) {
+        buf_cat(&st.mx, "]"); buf_cat(&st.my, "]"); buf_cat(&st.mz, "]");
+        buf_cat(&st.mi, "]"); buf_cat(&st.mj, "]"); buf_cat(&st.mk, "]");
+        buf_cat(&st.mfc, "]");
         char opbuf[32];
-        snprintf(opbuf, sizeof(opbuf), "%.3f", mesh_opacity);
-        if (!first_trace) buf_cat(&data_buf, ",");
-        first_trace = 0;
+        snprintf(opbuf, sizeof(opbuf), "%.3f", st.mesh_opacity);
+        if (!st.first_trace) buf_cat(&data_buf, ",");
+        st.first_trace = 0;
         buf_cat(&data_buf, "{\"type\":\"mesh3d\",");
-        buf_cat(&data_buf, "\"x\":"); buf_cat(&data_buf, mesh_x.buf);
-        buf_cat(&data_buf, ",\"y\":"); buf_cat(&data_buf, mesh_y.buf);
-        buf_cat(&data_buf, ",\"z\":"); buf_cat(&data_buf, mesh_z.buf);
-        buf_cat(&data_buf, ",\"i\":"); buf_cat(&data_buf, mesh_i.buf);
-        buf_cat(&data_buf, ",\"j\":"); buf_cat(&data_buf, mesh_j.buf);
-        buf_cat(&data_buf, ",\"k\":"); buf_cat(&data_buf, mesh_k.buf);
-        buf_cat(&data_buf, ",\"facecolor\":"); buf_cat(&data_buf, mesh_fc.buf);
+        buf_cat(&data_buf, "\"x\":"); buf_cat(&data_buf, st.mx.buf);
+        buf_cat(&data_buf, ",\"y\":"); buf_cat(&data_buf, st.my.buf);
+        buf_cat(&data_buf, ",\"z\":"); buf_cat(&data_buf, st.mz.buf);
+        buf_cat(&data_buf, ",\"i\":"); buf_cat(&data_buf, st.mi.buf);
+        buf_cat(&data_buf, ",\"j\":"); buf_cat(&data_buf, st.mj.buf);
+        buf_cat(&data_buf, ",\"k\":"); buf_cat(&data_buf, st.mk.buf);
+        buf_cat(&data_buf, ",\"facecolor\":"); buf_cat(&data_buf, st.mfc.buf);
         buf_cat(&data_buf, ",\"opacity\":"); buf_cat(&data_buf, opbuf);
         buf_cat(&data_buf, ",\"flatshading\":true,\"showscale\":false}");
     }
-
-    buf_free(&mesh_x); buf_free(&mesh_y); buf_free(&mesh_z);
-    buf_free(&mesh_i); buf_free(&mesh_j); buf_free(&mesh_k); buf_free(&mesh_fc);
+    buf_free(&st.mx); buf_free(&st.my); buf_free(&st.mz);
+    buf_free(&st.mi); buf_free(&st.mj); buf_free(&st.mk); buf_free(&st.mfc);
 
     buf_cat(&data_buf, "]");
 

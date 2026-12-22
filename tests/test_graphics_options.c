@@ -1,0 +1,123 @@
+/* Regression tests for the shared graphics option layer
+ * (src/graphics/graphics_options.c, docs/design/graphics_options.md) and the
+ * option-handling issues it fixed.  Everything is checked structurally --
+ * option values, InputForm of the result, the notebook's Plotly JSON --
+ * never by pixels.  MATHILDA_NO_GRAPHICS_WINDOW keeps the suite headless. */
+#include "expr.h"
+#include "eval.h"
+#include "parse.h"
+#include "print.h"
+#include "symtab.h"
+#include "core.h"
+#include "test_utils.h"
+#include "graphics_json.h"
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+
+/* The Plotly JSON of `src` (a Graphics3D), or exit. Caller frees. */
+static char* json3d_of(const char* src) {
+    Expr* g = evaluate(parse_expression(src));
+    char* json = g ? graphics3d_to_plotly_json(g) : NULL;
+    if (!json) { printf("FAIL: no Plotly JSON for %s\n", src); exit(1); }
+    expr_free(g);
+    return json;
+}
+
+/* The integers of the JSON array following `key` ("\"i\":"), into out[]. */
+static size_t json_int_array(const char* json, const char* key, long* out, size_t max) {
+    const char* p = strstr(json, key);
+    size_t n = 0;
+    if (!p) return 0;
+    p = strchr(p, '[');
+    if (!p) return 0;
+    p++;
+    while (*p && *p != ']' && n < max) {
+        char* end;
+        long v = strtol(p, &end, 10);
+        if (end == p) break;
+        out[n++] = v;
+        p = end;
+        while (*p == ',' || *p == ' ') p++;
+    }
+    return n;
+}
+
+/* The number of entries of the JSON array following `key`. */
+static size_t json_array_len(const char* json, const char* key) {
+    const char* p = strstr(json, key);
+    if (!p || !(p = strchr(p, '['))) return 0;
+    if (p[1] == ']') return 0;
+    size_t n = 1;
+    for (p++; *p && *p != ']'; p++) if (*p == ',') n++;
+    return n;
+}
+
+static void expect(bool ok, const char* what) {
+    if (!ok) { printf("FAIL: %s\n", what); exit(1); }
+}
+
+/* ---- #209: Plotly mesh indices for exact coordinates ---- */
+void test_issue209_exact_coordinates_in_mesh3d(void) {
+    const char* cases[] = {
+        "Graphics3D[{Polygon[{{0, 0, 0}, {1, 0, 0}, {1/2, Sqrt[3]/2, 0}}]}]",
+        "Graphics3D[{Polygon[{{0, 0, 0}, {1, 0, 0}, {N[1/2, 20], 1, 0}}]}]",
+        "Graphics3D[{Polygon[{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}], Polygon[{{0, 0, 1}, {1, 0, 1}, {1/2, 1, 1}}]}]",
+        "Graphics3D[{Polygon[{{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}, {{0, 0, 1}, {1, 0, 1}, {0, 1, 1}}, {{0, 0, 2}, {1, 0, 2}, {0, 1, 2}}}]}]",
+    };
+    const size_t want_v[] = { 3, 3, 6, 9 };
+    const size_t want_t[] = { 1, 1, 2, 3 };
+    for (size_t c = 0; c < 4; c++) {
+        char* json = json3d_of(cases[c]);
+        size_t nv = json_array_len(json, "\"x\":");
+        long idx[64];
+        size_t ni = json_int_array(json, "\"i\":", idx, 64);
+        size_t nj = json_int_array(json, "\"j\":", idx + 16, 16);
+        size_t nk = json_int_array(json, "\"k\":", idx + 32, 16);
+        expect(nv == want_v[c], "mesh3d keeps every vertex of an exact polygon");
+        expect(ni == want_t[c] && nj == ni && nk == ni, "one triangle per polygon");
+        for (size_t t = 0; t < ni; t++) {
+            expect(idx[t] >= 0 && (size_t)idx[t] < nv, "i index in range");
+            expect(idx[16 + t] >= 0 && (size_t)idx[16 + t] < nv, "j index in range");
+            expect(idx[32 + t] >= 0 && (size_t)idx[32 + t] < nv, "k index in range");
+            /* each triangle uses its own polygon's three vertices */
+            expect((size_t)idx[t] == 3 * t && (size_t)idx[16 + t] == 3 * t + 1
+                   && (size_t)idx[32 + t] == 3 * t + 2, "triangle indexes its own polygon");
+        }
+        free(json);
+    }
+    /* The vertex 1/2, Sqrt[3]/2 is written as a number. */
+    char* json = json3d_of(cases[0]);
+    expect(strstr(json, "0.8660254") != NULL, "exact coordinate is numericised");
+    free(json);
+    /* A List is a style scope: the red stays inside it. */
+    json = json3d_of("Graphics3D[{{Red, Polygon[{{0,0,0},{1,0,0},{0,1,0}}]}, Polygon[{{0,0,1},{1,0,1},{0,1,1}}]}]");
+    expect(strstr(json, "rgba(255,0,0") != NULL, "scoped colour is used");
+    const char* fc = strstr(json, "\"facecolor\":");
+    expect(fc && strstr(fc, "rgba(255,0,0") && strstr(strstr(fc, "rgba(255,0,0") + 5, "rgba(255,0,0") == NULL,
+           "the colour ends with its scope");
+    free(json);
+}
+
+/* ---- #197: Show keeps the PlotRange of a 3D plot ---- */
+void test_issue197_show_keeps_3d_plotrange(void) {
+    assert_eval_eq("s = Plot3D[x^2 + y^2, {x, -1, 1}, {y, -1, 1}, PlotRange -> {0, 1}]; "
+                   "p = Graphics3D[Point[{0, 0, 0}]]; Options[Show[s, p], PlotRange]",
+                   "{PlotRange -> {{-1.0, 1.0}, {-1.0, 1.0}, {0.0, 1.0}}}", 0);
+    assert_eval_eq("Options[Show[s, p, PlotRange -> {0, 1}], PlotRange]", "{PlotRange -> {0, 1}}", 0);
+    /* a hand-written Graphics3D with a z band {min, max} */
+    assert_eval_eq("Options[Show[Graphics3D[Point[{{0, 0, 0}, {1, 1, 5}}], PlotRange -> {0, 1}], p], PlotRange]",
+                   "{PlotRange -> {{0.0, 1.0}, {0.0, 1.0}, {0.0, 1.0}}}", 0);
+}
+
+int main(void) {
+    setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
+    symtab_init();
+    core_init();
+
+    TEST(test_issue209_exact_coordinates_in_mesh3d);
+    TEST(test_issue197_show_keeps_3d_plotrange);
+
+    printf("All graphics option tests passed.\n");
+    return 0;
+}

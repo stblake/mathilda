@@ -3,7 +3,7 @@
  * provides the real graphics_show(); this file's stub is excluded then (see
  * the #ifndef below) so there's exactly one definition either way.
  *
- * Show follows Mathematica:
+ * Show follows the reference implementation:
  *
  *   Show[g, opts]           g with opts overriding its own options.
  *   Show[g1, g2, ..., opts] the graphics overlaid. Each input's primitives
@@ -28,6 +28,7 @@
 #include "render3d.h"
 #include "sym_names.h"
 #include "plot_common.h"
+#include "graphics_options.h"
 #include "message.h"
 #include "print.h"
 #include <math.h>
@@ -80,13 +81,7 @@ static bool collect_graphics(const Expr* e, PtrVec* gs, const Expr** bad) {
 
 /* The value of option `sym` among a graphic's own options, or NULL. */
 static const Expr* graphic_option(const Expr* g, const char* sym) {
-    for (size_t i = 1; i < g->data.function.arg_count; i++) {
-        const Expr* a = g->data.function.args[i];
-        if (show_is_rule(a) && a->data.function.args[0]->type == EXPR_SYMBOL
-            && a->data.function.args[0]->data.symbol.name == sym)
-            return a->data.function.args[1];
-    }
-    return NULL;
+    return gopt_find(g, sym);
 }
 
 static bool opts_have(const PtrVec* opts, const char* sym) {
@@ -139,173 +134,24 @@ static Expr* show_single(const Expr* g, const PtrVec* opts) {
 
 /* ------------------------------------------------------ range handling --- */
 
-#define SHOW_MAX_DIM 3
-typedef struct { double lo[SHOW_MAX_DIM], hi[SHOW_MAX_DIM]; bool any; } Box;
-
-static void box_add(Box* b, const double* p, size_t d) {
-    for (size_t k = 0; k < d; k++) {
-        if (!b->any || p[k] < b->lo[k]) b->lo[k] = p[k];
-        if (!b->any || p[k] > b->hi[k]) b->hi[k] = p[k];
-    }
-    b->any = true;
-}
-
-/* A List of exactly d numbers, read as a point. */
-static bool read_point(const Expr* e, size_t d, double* p) {
-    if (!head_is(e, SYM_List) || e->data.function.arg_count != d) return false;
-    for (size_t k = 0; k < d; k++)
-        if (!gfx_coerce_double(e->data.function.args[k], &p[k])) return false;
-    return true;
-}
-
-/* Every point inside a coordinate argument (a point, or nested Lists). */
-static void coords_extent(const Expr* e, size_t d, Box* b) {
-    double p[SHOW_MAX_DIM];
-    if (read_point(e, d, p)) { box_add(b, p, d); return; }
-    if (head_is(e, SYM_List))
-        for (size_t i = 0; i < e->data.function.arg_count; i++)
-            coords_extent(e->data.function.args[i], d, b);
-}
-
-/* Extent of a primitive tree: coordinates of the geometric primitives only,
- * so a directive such as Dashing[{0.02, 0.02}] is never mistaken for a point. */
-static void prims_extent(const Expr* e, size_t d, Box* b) {
-    if (!e || e->type != EXPR_FUNCTION) return;
-    size_t n = e->data.function.arg_count;
-    if (head_is(e, SYM_List)) {
-        for (size_t i = 0; i < n; i++) prims_extent(e->data.function.args[i], d, b);
-        return;
-    }
-    if ((head_is(e, SYM_Disk) || head_is(e, SYM_Circle)) && d == 2) {
-        /* Circle[] / Circle[c] / Circle[c, r]: unit circle at the origin by
-         * default; Circle[c, {rx, ry}] an ellipse (audit Show#3). */
-        double c[2] = { 0.0, 0.0 }, rr[2] = { 1.0, 1.0 };
-        if (n >= 1 && !read_point(e->data.function.args[0], 2, c)) return;
-        if (n >= 2 && !read_point(e->data.function.args[1], 2, rr)
-            && gfx_coerce_double(e->data.function.args[1], &rr[0]))
-            rr[1] = rr[0];
-        rr[0] = fabs(rr[0]); rr[1] = fabs(rr[1]);
-        double lo[2] = { c[0] - rr[0], c[1] - rr[1] }, hi[2] = { c[0] + rr[0], c[1] + rr[1] };
-        box_add(b, lo, 2); box_add(b, hi, 2);
-        return;
-    }
-    const char* hn = e->data.function.head->type == EXPR_SYMBOL ? e->data.function.head->data.symbol.name : "";
-    if ((strcmp(hn, "Sphere") == 0 || strcmp(hn, "Ball") == 0) && d == 3) {
-        /* Sphere[] / Sphere[c] / Sphere[c, r] (audit Show#2) */
-        double c[3] = { 0.0, 0.0, 0.0 }, r = 1.0;
-        if (n >= 1 && !read_point(e->data.function.args[0], 3, c)) {
-            coords_extent(e->data.function.args[0], 3, b);     /* several centres */
-            return;
-        }
-        if (n >= 2) gfx_coerce_double(e->data.function.args[1], &r);
-        double lo[3] = { c[0] - r, c[1] - r, c[2] - r }, hi[3] = { c[0] + r, c[1] + r, c[2] + r };
-        box_add(b, lo, 3); box_add(b, hi, 3);
-        return;
-    }
-    if (n == 0) return;
-    if (strcmp(hn, "GraphicsComplex") == 0 || strcmp(hn, "BezierCurve") == 0
-        || strcmp(hn, "BSplineCurve") == 0 || strcmp(hn, "Cuboid") == 0
-        || strcmp(hn, "Triangle") == 0 || strcmp(hn, "Tetrahedron") == 0) {
-        /* every coordinate in the first argument: a GraphicsComplex's vertex list, a curve's
-         * control points, a cuboid's corner (audit Show#2) */
-        coords_extent(e->data.function.args[0], d, b);
-        if (strcmp(hn, "Cuboid") == 0 && n >= 2) coords_extent(e->data.function.args[1], d, b);
-        if (strcmp(hn, "Cuboid") == 0 && n == 1) {
-            double c[3];
-            if (d == 3 && read_point(e->data.function.args[0], 3, c)) {
-                double hi[3] = { c[0] + 1.0, c[1] + 1.0, c[2] + 1.0 };
-                box_add(b, hi, 3);
-            }
-        }
-        return;
-    }
-    if ((strcmp(hn, "Cylinder") == 0 || strcmp(hn, "Cone") == 0 || strcmp(hn, "Tube") == 0) && d == 3) {
-        Box inner; memset(&inner, 0, sizeof inner);
-        coords_extent(e->data.function.args[0], 3, &inner);
-        if (!inner.any) return;
-        double r = 1.0;
-        if (n >= 2) gfx_coerce_double(e->data.function.args[1], &r);
-        double lo[3], hi[3];
-        for (int k = 0; k < 3; k++) { lo[k] = inner.lo[k] - r; hi[k] = inner.hi[k] + r; }
-        box_add(b, lo, 3); box_add(b, hi, 3);
-        return;
-    }
-    if (head_is(e, SYM_Line) || head_is(e, SYM_Point) || head_is(e, SYM_Polygon)
-        || head_is(e, SYM_Arrow)) {
-        coords_extent(e->data.function.args[0], d, b);
-    } else if (head_is(e, SYM_Rectangle)) {
-        for (size_t i = 0; i < n && i < 2; i++) coords_extent(e->data.function.args[i], d, b);
-        double c[2];
-        if (n == 1 && d == 2 && read_point(e->data.function.args[0], 2, c)) {
-            /* Rectangle[{x, y}] is the unit square up to {x + 1, y + 1} (audit Show#4) */
-            double hi[2] = { c[0] + 1.0, c[1] + 1.0 };
-            box_add(b, hi, 2);
-        }
-    } else if (head_is(e, SYM_Text) && n >= 2) {
-        coords_extent(e->data.function.args[1], d, b);
-    }
-}
-
-/* A graphic's range: its explicit numeric PlotRange where given (the 2D
- * y-only form {ymin, ymax} keeps the x extent of the primitives), else the
- * extent of its primitives. *explicit_out reports whether any axis was fixed. */
+/* A graphic's range and whether its PlotRange fixed any axis: the shared
+ * resolver (graphics_options.c), the same one PlotRange[g] and the layout
+ * heads use, so 2D and 3D, a bare number, a {min, max} band and a per-axis
+ * spec are all read one way. */
+typedef GfxBox Box;
 static void graphic_range(const Expr* g, size_t d, Box* b, bool* explicit_out) {
     memset(b, 0, sizeof(*b));
-    *explicit_out = false;
-    prims_extent(g->data.function.args[0], d, b);
-    const Expr* pr = graphic_option(g, SYM_PlotRange);
-    double lo, hi, r;
-    /* PlotRange -> r is {{-r, r}, ...} on every axis (audit Show#1) */
-    if (pr && !head_is(pr, SYM_List) && gfx_coerce_double(pr, &r) && r > 0.0) {
-        for (size_t k = 0; k < d; k++) { b->lo[k] = -r; b->hi[k] = r; }
-        b->any = true;
-        *explicit_out = true;
+    double lo[GFX_MAX_DIM], hi[GFX_MAX_DIM];
+    size_t gd;
+    if (!gfx_graphic_range(g, lo, hi, &gd, explicit_out) || gd != d) { *explicit_out = false; return; }
+    if (!*explicit_out) {
+        /* no fixed range: the primitives' own extent (a lone point stays a
+         * point, not the padded box a resolved range would give it) */
+        gfx_prims_extent(g->data.function.args[0], d, b);
         return;
     }
-    if (!head_is(pr, SYM_List)) return;
-    if (pr->data.function.arg_count == d) {
-        bool all = true;
-        double rl[SHOW_MAX_DIM], rh[SHOW_MAX_DIM];
-        for (size_t k = 0; k < d && all; k++) {
-            const Expr* ax = pr->data.function.args[k];
-            all = head_is(ax, SYM_List) && ax->data.function.arg_count == 2
-                && gfx_coerce_double(ax->data.function.args[0], &rl[k])
-                && gfx_coerce_double(ax->data.function.args[1], &rh[k]);
-        }
-        if (all) {
-            for (size_t k = 0; k < d; k++) { b->lo[k] = rl[k]; b->hi[k] = rh[k]; }
-            b->any = true;
-            *explicit_out = true;
-            return;
-        }
-        /* A partial spec {{0, 1}, All}: the fixed axes as given, an All / Automatic axis from the
-         * primitives (audit Show#1). */
-        bool partial = b->any, fixed_any = false;
-        for (size_t k = 0; k < d && partial; k++) {
-            const Expr* ax = pr->data.function.args[k];
-            if (head_is(ax, SYM_List) && ax->data.function.arg_count == 2
-                && gfx_coerce_double(ax->data.function.args[0], &rl[k])
-                && gfx_coerce_double(ax->data.function.args[1], &rh[k])) { fixed_any = true; continue; }
-            if (ax->type == EXPR_SYMBOL && (ax->data.symbol.name == SYM_All
-                                            || ax->data.symbol.name == SYM_Automatic)) {
-                rl[k] = b->lo[k]; rh[k] = b->hi[k];
-                continue;
-            }
-            partial = false;
-        }
-        if (partial && fixed_any) {
-            for (size_t k = 0; k < d; k++) { b->lo[k] = rl[k]; b->hi[k] = rh[k]; }
-            *explicit_out = true;
-            return;
-        }
-    }
-    if (d == 2 && pr->data.function.arg_count == 2
-        && gfx_coerce_double(pr->data.function.args[0], &lo)
-        && gfx_coerce_double(pr->data.function.args[1], &hi)) {
-        if (!b->any) { b->lo[0] = 0.0; b->hi[0] = 1.0; b->any = true; }
-        b->lo[1] = lo; b->hi[1] = hi;
-        *explicit_out = true;
-    }
+    gfx_box_add(b, lo, d);
+    gfx_box_add(b, hi, d);
 }
 
 /* PlotRange -> union of the inputs' ranges, or NULL when none fixes one. */
@@ -318,16 +164,11 @@ static Expr* merged_plot_range(const PtrVec* gs, size_t d) {
         graphic_range(gs->v[i], d, &b, &ex);
         any_explicit |= ex;
         if (!b.any) continue;
-        box_add(&u, b.lo, d);
-        box_add(&u, b.hi, d);
+        gfx_box_add(&u, b.lo, d);
+        gfx_box_add(&u, b.hi, d);
     }
     if (!any_explicit || !u.any) return NULL;
-    Expr* axes[SHOW_MAX_DIM];
-    for (size_t k = 0; k < d; k++) {
-        Expr* ab[2] = { expr_new_real(u.lo[k]), expr_new_real(u.hi[k]) };
-        axes[k] = expr_new_function(expr_new_symbol(SYM_List), ab, 2);
-    }
-    Expr* val = expr_new_function(expr_new_symbol(SYM_List), axes, d);
+    Expr* val = gfx_range_value(u.lo, u.hi, d);
     Expr* ra[2] = { expr_new_symbol(SYM_PlotRange), val };
     return expr_new_function(expr_new_symbol(SYM_Rule), ra, 2);
 }
