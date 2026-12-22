@@ -779,8 +779,12 @@ static Expr* factor_monic_base(const Expr* b, Expr** lc_out) {
     }
     expr_free(rules);
     int64_t n, d;
+    /* A Gaussian-rational leading coefficient too: Factor of a sum with
+     * approximate complex coefficients otherwise kept the round trip's
+     * 10^48-sized integers and a 10^-50 content (issue #228). */
     bool exact_num = lc && (expr_is_integer_like(lc) || is_rational(lc, &n, &d)
-                            || head_is(lc, SYM_Rational));
+                            || head_is(lc, SYM_Rational)
+                            || (head_is(lc, SYM_Complex) && !internal_contains_inexact(lc)));
     if (!exact_num || (lc->type == EXPR_INTEGER && lc->data.integer == 1)) {
         expr_free(lc);
         return NULL;

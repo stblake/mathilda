@@ -529,6 +529,39 @@ static void test_setprecision_infinity_exact(void) {
     assert_eval_eq("Hold[0.1] // SetPrecision[#, Infinity] &", "Hold[0.1]", 0);
 }
 
+/* Issue #228: the polynomial-algebra round trip rescales its exact answer to
+ * the magnitude of the approximate coefficients: each polynomial factor is
+ * monic in its leading term and the leading coefficients form the content
+ * (dropped for a GCD/LCM), and an exact symbolic exponent stays exact. */
+static void test_round_trip_rescale_issue228(void) {
+    const char* e1 =
+        "(2.7755575615628914*^-17 - 0.7769020215688299 I) (0.0 + (-0.1739163982499836"
+        " + 0.6435817981144258 I) E^(-t)) + (5.551115123125783*^-17 + 0.7769020215688298 I)"
+        " (0.0 + (-0.1739163982499836 - 0.6435817981144258 I) E^(-2 t))";
+    const char* heads[] = { "Together", "Cancel", "Factor", "Apart" };
+    char buf[1024];
+    for (size_t i = 0; i < sizeof heads / sizeof heads[0]; i++) {
+        snprintf(buf, sizeof buf, "With[{r = %s[%s]}, Max[Abs[Cases[r, _Complex | _Real,"
+                 " Infinity]]] < 2 && Min[Abs[Cases[r, _Complex, Infinity]]] > 0.1 &&"
+                 " FreeQ[r, _Real _Symbol] && Abs[(r - (%s)) /. t -> 0.7] < 10^-14]",
+                 heads[i], e1, e1);
+        assert_eval_eq(buf, "True", 0);
+    }
+    assert_eval_eq("Together[0.25 x + 0.5 y]", "0.25 x + 0.5 y", 0);
+    assert_eval_eq("Together[1/(2.0 x + 3.0)]", "0.5/(1.5 + x)", 0);
+    assert_eval_eq("Together[0.5 + Sqrt[x] + 1/(x + 0.3)]",
+                   "(1.15 + 0.3 Sqrt[x] + 0.5 x + x^(3/2))/(0.3 + x)", 0);
+    assert_eval_eq("Together[0.5 E^(t/2) + 1.0/(1 + E^t)]",
+                   "(0.5 (2.0 + E^(1/2 t) + E^(3/2 t)))/(1.0 + E^t)", 0);
+    assert_eval_eq("Cancel[(x^2 - 0.25)/(x - 0.5)]", "0.5 + x", 0);
+    assert_eval_eq("Apart[(x + 0.3)/((x + 0.5) (x + 0.25))]",
+                   "0.2/(0.25 + x) + 0.8/(0.5 + x)", 0);
+    assert_eval_eq("PolynomialLCM[x + 0.7769020215688299, x + 0.123]",
+                   "(0.123 + x) (0.776902 + x)", 0);
+    assert_eval_eq("PolynomialGCD[(x + 0.7769020215688299) (2.0 x + 1.0),"
+                   " (x + 0.7769020215688299) (x + 2.0)]", "0.776902 + x", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -582,6 +615,7 @@ int main(void) {
 #endif
     TEST(test_n_rounds_once);
     TEST(test_setprecision_infinity_exact);
+    TEST(test_round_trip_rescale_issue228);
 
     printf("All rationalize_tests passed.\n");
     return 0;

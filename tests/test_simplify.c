@@ -1442,6 +1442,57 @@ void test_simplify_product_factor_form(void) {
     assert_eval_eq("Simplify[(b c - a d)^3 y]", "(b c - a d)^3 y", 0);
 }
 
+
+/* Issue #228: an approximate input was simplified through an exact round
+ * trip whose rationals (2.7755575615628914*^-17 = 1/2^55, ...) gave the
+ * answer a numeric content near 10^-50 times coefficients near 10^48, which
+ * Chop sent to 0; a short-decimal sum came back as 0.005 ((100 + 27 I) ...);
+ * an exact exponent E^(-2 t) came back as E^(2.0 t). */
+static void test_simplify_inexact_content_issue228(void) {
+    const char* e1 =
+        "(2.7755575615628914*^-17 - 0.7769020215688299 I) (0.0 + (-0.1739163982499836"
+        " + 0.6435817981144258 I) E^(-t)) + (5.551115123125783*^-17 + 0.7769020215688298 I)"
+        " (0.0 + (-0.1739163982499836 - 0.6435817981144258 I) E^(-2 t))";
+    char buf[1024];
+    /* The value is unchanged, and no number in the answer is out of scale. */
+    snprintf(buf, sizeof buf, "With[{r = Simplify[%s]}, Max[Abs[(r - (%s)) /. t -> #] & /@"
+             " {-0.7, 0.3, 1.9}] < 10^-14]", e1, e1);
+    assert_eval_eq(buf, "True", 0);
+    snprintf(buf, sizeof buf, "With[{r = Simplify[%s]}, Max[Abs[Cases[r, _Complex | _Real,"
+             " Infinity]]] < 2 && Min[Abs[Cases[r, _Complex, Infinity]]] > 0.1]", e1);
+    assert_eval_eq(buf, "True", 0);
+    /* The reference's form: one sum over E^(2 t), the content distributed. */
+    snprintf(buf, sizeof buf, "MatchQ[Simplify[%s], Times[Plus[_Complex, Times[_Complex,"
+             " E^t]], E^(-2 t)]]", e1);
+    assert_eval_eq(buf, "True", 0);
+    /* Chop keeps it (it was 0). */
+    snprintf(buf, sizeof buf, "With[{r = Chop[Simplify[%s]]}, r =!= 0 &&"
+             " Abs[(r - (%s)) /. t -> 0.4] < 10^-14]", e1, e1);
+    assert_eval_eq(buf, "True", 0);
+    /* The exact exponents of the input stay exact. */
+    snprintf(buf, sizeof buf, "FreeQ[Simplify[%s], _Real _Symbol]", e1);
+    assert_eval_eq(buf, "True", 0);
+    /* No content is pulled out of approximate coefficients. */
+    assert_eval_eq("Simplify[(0.5 + 0.135 I) E^((-0.05 - 1.3 I) t) + (0.5 - 0.135 I) E^((-0.05 + 1.3 I) t)]",
+                   "(0.5 + 0.135*I) E^((-0.05 - 1.3*I) t) + (0.5 - 0.135*I) E^((-0.05 + 1.3*I) t)", 0);
+    assert_eval_eq("Simplify[0.5 x + 0.25 y]", "0.5 x + 0.25 y", 0);
+    assert_eval_eq("Simplify[0.3 x + 0.6 y + 0.9 z]", "0.3 x + 0.6 y + 0.9 z", 0);
+    assert_eval_eq("Simplify[2.0 x + 2.0 y]", "2.0 x + 2.0 y", 0);
+    assert_eval_eq("Simplify[0.5 x^2 + x/3.0]", "(0.333333 + 0.5 x) x", 0);
+    assert_eval_eq("Simplify[E^(-2 t) (0.5 + 0.25 E^t)]", "(0.5 + 0.25 E^t)/E^(2 t)", 0);
+    assert_eval_eq("Simplify[0.5 E^(t/2) + 1.0/(1 + E^t)]", "0.5 E^(1/2 t) + 1/(1.0 + E^t)", 0);
+    /* An input as simple as the answer stands. */
+    assert_eval_eq("Simplify[2.0 (x + y)]", "2.0 (x + y)", 0);
+    assert_eval_eq("Simplify[1/(2.0 x + 3.0)]", "1/(3.0 + 2.0 x)", 0);
+    /* A content the polynomial cannot carry stays, at its own magnitude. */
+    assert_eval_eq("Simplify[0.1 x^2 + 0.2 x + 0.1]", "0.1 (1.0 + x)^2", 0);
+    assert_eval_eq("Simplify[0.5 (x + y) (x - y)]", "0.5 (x - y) (x + y)", 0);
+    /* A residue near 1e-16 is a numerator at its own scale, not 1/(9e15 x - 7e15). */
+    assert_eval_eq("With[{r = Simplify[(1.0000000000000002 x^2 - 0.7769020215688299 x"
+                   " + 1.1102230246251565*^-16)/(x - 0.7769020215688299)]},"
+                   " Max[Abs[Cases[r, _Real, Infinity]]] < 2]", "True", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1604,6 +1655,7 @@ int main(void) {
     TEST(test_simplify_numerator_collect_factor);
     TEST(test_simplify_already_simple);
     TEST(test_simplify_product_factor_form);
+    TEST(test_simplify_inexact_content_issue228);
 
     printf("All Simplify tests passed!\n");
     return 0;

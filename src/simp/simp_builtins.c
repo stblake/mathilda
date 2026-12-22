@@ -3278,6 +3278,19 @@ static bool simp_shifted_is_zero(const Expr* sh, const Expr* res, double spent) 
     return zero;
 }
 
+/* Does the Simplify call `res` carry a ComplexityFunction option? */
+static bool simplify_has_complexity_option(const Expr* res) {
+    for (size_t i = 1; i < res->data.function.arg_count; i++) {
+        const Expr* a = res->data.function.args[i];
+        if ((head_is(a, SYM_Rule) || head_is(a, SYM_RuleDelayed))
+            && a->data.function.arg_count == 2
+            && a->data.function.args[0]->type == EXPR_SYMBOL
+            && strcmp(a->data.function.args[0]->data.symbol.name, "ComplexityFunction") == 0)
+            return true;
+    }
+    return false;
+}
+
 static Expr* builtin_simplify_core(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
@@ -3297,8 +3310,23 @@ static Expr* builtin_simplify_core(Expr* res) {
             return simplify_thread_list(res);
         }
         g_simp_inexact_depth++;
-        Expr* out = internal_rationalize_then_numericalize(res, builtin_simplify);
+        /* The exact answer's numeric content is an artefact of the
+         * rationalisation; rescale it before numericalising (issue #228). */
+        Expr* out = internal_rationalize_then_numericalize_post(res, builtin_simplify,
+                                                                internal_inexact_rescale_absorb);
         g_simp_inexact_depth--;
+        /* Measured on the approximate forms, the answer must be simpler
+         * than the input, or the input stands: the exact core compared
+         * rationals, whose digit counts an approximate number does not
+         * have, so its choice can be a tie or a loss once numericalised
+         * (2.0 (x + y) -> 2.0 x + 2.0 y after the rescale; 1/(3.0 + 2.0 x)
+         * -> 0.5/(1.5 + x)).  The default measure only; a
+         * ComplexityFunction is the caller's to apply. */
+        if (out && !simplify_has_complexity_option(res)
+            && simp_default_complexity(out) >= simp_default_complexity(expr0)) {
+            expr_free(out);
+            out = expr_copy(expr0);
+        }
         return out;
     }
 

@@ -2218,7 +2218,8 @@ static Expr* builtin_cancel_compute(Expr* res) {
      * machinery (e.g. (x^2/9 - y^2/25.) — the 25. defeats Polynomial GCD).
      * Force-rationalise on the way in, numericalise on the way out. */
     if (internal_args_contain_inexact_coefficient(res)) {
-        return internal_rationalize_then_numericalize_algebraic(res, builtin_cancel, NULL);
+        return internal_rationalize_then_numericalize_algebraic(res, builtin_cancel,
+                                                               internal_inexact_rescale_keep);
     }
 
 #ifdef USE_FLINT
@@ -3008,7 +3009,8 @@ static Expr* builtin_together_compute(Expr* res) {
     /* Inexact coefficients can't be combined by exact polynomial-LCM
      * machinery; rationalise inputs, run, then re-numericalise. */
     if (internal_args_contain_inexact_coefficient(res)) {
-        return internal_rationalize_then_numericalize_algebraic(res, builtin_together, NULL);
+        return internal_rationalize_then_numericalize_algebraic(res, builtin_together,
+                                                               internal_inexact_rescale_keep);
     }
 
 #ifdef USE_FLINT

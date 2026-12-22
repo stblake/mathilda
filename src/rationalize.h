@@ -186,6 +186,22 @@ Expr* internal_rationalize_then_numericalize_post(Expr* res, Expr* (*core)(Expr*
 Expr* internal_rationalize_then_numericalize_algebraic(Expr* res, Expr* (*core)(Expr*),
                                                        Expr* (*post)(Expr*));
 
+/* Post passes for the approximate round trips above (issue #228): rescale
+ * the EXACT answer so its numbers have the magnitude of the approximate
+ * coefficients they stand for, not of the integers the rationalisation
+ * produced.  Every sum that is a factor (of the top-level product, or of a
+ * term of a top-level sum) is divided by its leading coefficient and those
+ * coefficients are gathered into the numeric content.  _keep leaves the
+ * content in front (Together, Cancel, Apart: 0.5/(1.5 + x)), distributing a
+ * bare content-times-sum; _absorb, for Simplify, folds it into the one
+ * numerator sum (alone, or when no more complex once numericalised).
+ * Both consume their argument and return the replacement. */
+Expr* internal_inexact_rescale_keep(Expr* exact);
+Expr* internal_inexact_rescale_absorb(Expr* exact);
+/* As _keep, for PolynomialGCD/LCM: the gathered leading coefficients are
+ * dropped (the answer is defined up to a constant). */
+Expr* internal_inexact_rescale_drop(Expr* exact);
+
 /* Register the Rationalize symbol with the global symbol table. Called
  * from core_init. */
 void rationalize_init(void);

@@ -304,7 +304,8 @@ static void test_inexact_exponent_stays_inexact(void) {
     assert_eval_eq("Together[x^(0.5 a) + 1/x]", "(1 + x^(1 + 0.5 a))/x", 0);
     assert_eval_eq("Together[E^(0.5 x) + 1/x]", "(1 + E^(0.5 x) x)/x", 0);
     /* an inexact coefficient elsewhere is still numericalised */
-    assert_eval_eq("Together[1.5 x^0.3 + 1/x]", "(0.5 (2.0 + 3.0 x^1.3))/x", 0);
+    /* Monic in the leading term, content in front, as the reference (issue #228). */
+    assert_eval_eq("Together[1.5 x^0.3 + 1/x]", "(1.5 (0.666667 + x^1.3))/x", 0);
     assert_eval_eq("Together[f[0.5] + x^0.3]", "x^0.3 + f[0.5]", 0);
     /* an integer-valued exponent is still a polynomial power */
     assert_eval_eq("Cancel[(x^2.0 - 1)/(x - 1)]", "1.0 + x", 0);

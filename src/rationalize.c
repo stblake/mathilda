@@ -1221,11 +1221,155 @@ static Expr* rn_swap(const Expr* e, Expr** from, Expr** to, size_t n, bool* hit)
     return r;
 }
 
+/* ------------------------------------------------------------------------
+ *  Exact symbolic exponents survive the numericalise (issue #228).
+ *
+ *  The final numericalise turns the exact answer's coefficients back into
+ *  machine numbers.  A symbolic exponent is not a coefficient: E^(-2 t) in
+ *  the input came back as E^(2.0 t), and Together[0.5 E^(t/2) + ...] as
+ *  E^(0.5 t), an approximate exponent the input never had.  So an exponent
+ *  u of a power b^u is parked behind a placeholder symbol across the
+ *  numericalise when it is exact and "rational-linear": not itself a
+ *  numeric quantity, and with no numeric quantity in it other than plain
+ *  exact numbers (-2 t, t/2, (1 + I) t; not Pi t or Log[2] t, which
+ *  numericalise as coefficients always have).
+ *
+ *  Only when every exponent the core saw was exact in the input: the
+ *  polynomial-algebra round trip parks its inexact exponents opaquely and
+ *  restores them verbatim, so for it this always holds; the plain round
+ *  trip (Simplify, Series, Limit) rationalises an inexact exponent along with
+ *  everything else, and an input with one keeps the old numericalise-all.
+ * ---------------------------------------------------------------------- */
+static bool rn_plain_exact_number(const Expr* e) {
+    if (!e) return false;
+    if (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT) return true;
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    if (h == SYM_Rational) return e->data.function.arg_count == 2;
+    if (h == SYM_Complex && e->data.function.arg_count == 2)
+        return rn_plain_exact_number(e->data.function.args[0])
+            && rn_plain_exact_number(e->data.function.args[1]);
+    return false;
+}
+
+static bool rn_exponent_linear(const Expr* u) {
+    if (rn_plain_exact_number(u)) return true;
+    if (is_inexact_leaf(u)) return false;
+    if (u->type == EXPR_SYMBOL) return !is_numeric_quantity(u);
+    if (u->type != EXPR_FUNCTION) return true;
+    if (is_numeric_quantity(u)) return false;
+    if (!rn_exponent_linear(u->data.function.head)) return false;
+    for (size_t i = 0; i < u->data.function.arg_count; i++)
+        if (!rn_exponent_linear(u->data.function.args[i])) return false;
+    return true;
+}
+
+static bool rn_exponent_keepable(const Expr* u) {
+    return u && !is_numeric_quantity(u) && rn_exponent_linear(u);
+}
+
+/* Does `e` carry a power with an inexact number in its exponent? */
+static bool rn_has_inexact_exponent(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (head_is(e, SYM_Power) && e->data.function.arg_count == 2
+        && internal_contains_inexact(e->data.function.args[1])) return true;
+    if (rn_has_inexact_exponent(e->data.function.head)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (rn_has_inexact_exponent(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* Does `e` mention a symbol whose name starts with `prefix`? */
+static bool rn_mentions_prefix(const Expr* e, const char* prefix) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL)
+        return strncmp(e->data.symbol.name, prefix, strlen(prefix)) == 0;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (rn_mentions_prefix(e->data.function.head, prefix)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (rn_mentions_prefix(e->data.function.args[i], prefix)) return true;
+    return false;
+}
+
+/* Rebuild `e` with every keepable exponent (rn_exponent_keepable) parked
+ * behind a "RationalizeExponent$k" placeholder, one per distinct exponent,
+ * recorded in `x` (orig = the exponent, ph = its placeholder).  Structural
+ * only; nothing is evaluated. */
+static Expr* rn_park_exponents(const Expr* e, RnKernels* x) {
+    if (!e || e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    if (is_hold_head_sym(e->data.function.head)) return expr_copy((Expr*)e);
+    size_t m = e->data.function.arg_count;
+    bool pow = head_is(e, SYM_Power) && m == 2
+               && rn_exponent_keepable(e->data.function.args[1]);
+    Expr** args = malloc(sizeof(Expr*) * (m ? m : 1));
+    for (size_t i = 0; i < m; i++) {
+        const Expr* a = e->data.function.args[i];
+        if (pow && i == 1) {
+            size_t j = 0;
+            while (j < x->n && !expr_eq((Expr*)a, x->orig[j])) j++;
+            if (j == x->n) {
+                if (x->n == x->cap) {
+                    x->cap = x->cap ? 2 * x->cap : 8;
+                    x->orig  = realloc(x->orig,  sizeof(Expr*) * x->cap);
+                    x->exact = realloc(x->exact, sizeof(Expr*) * x->cap);
+                    x->ph    = realloc(x->ph,    sizeof(Expr*) * x->cap);
+                }
+                char buf[48];
+                snprintf(buf, sizeof buf, "RationalizeExponent$%zu", x->n);
+                x->orig[x->n]  = expr_copy((Expr*)a);
+                x->exact[x->n] = NULL;
+                x->ph[x->n]    = expr_new_symbol(buf);
+                x->n++;
+            }
+            args[i] = expr_copy(x->ph[j]);
+        } else {
+            args[i] = rn_park_exponents(a, x);
+        }
+    }
+    Expr* r = expr_new_function(expr_copy(e->data.function.head), args, m);
+    free(args);
+    return r;
+}
+
+/* Does `e` reach a power with a keepable exponent?  (Read-only, so an
+ * answer with none costs one scan and no copy.) */
+static bool rn_has_keepable_exponent(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION || is_hold_head_sym(e->data.function.head))
+        return false;
+    if (head_is(e, SYM_Power) && e->data.function.arg_count == 2
+        && rn_exponent_keepable(e->data.function.args[1])) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (rn_has_keepable_exponent(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* common_numericalize_keep_exp, with the keepable exponents of `e` held
+ * exact when `keep_exponents`. */
+static Expr* rn_numericalize(const Expr* e, NumericSpec spec, bool keep_exponents) {
+    if (!keep_exponents || !rn_has_keepable_exponent(e)
+        || rn_mentions_prefix(e, "RationalizeExponent$"))
+        return common_numericalize_keep_exp(e, spec);
+    RnKernels x = {0};
+    Expr* parked = rn_park_exponents(e, &x);
+    Expr* out;
+    if (x.n == 0) {
+        out = common_numericalize_keep_exp(e, spec);
+    } else {
+        Expr* num = common_numericalize_keep_exp(parked, spec);
+        bool hit = false;
+        out = num ? eval_and_free(rn_swap(num, x.ph, x.orig, x.n, &hit)) : NULL;
+        expr_free(num);
+    }
+    expr_free(parked);
+    rn_kernels_free(&x);
+    return out;
+}
+
 /* Numericalise an exact round-trip result, keeping the input's kernels as
  * they were written (see the block comment above).  `bits` is the round
  * trip's working precision: 0 for machine, else the MPFR precision. */
 static Expr* rn_numericalize_keeping_kernels(const Expr* exact_result, const Expr* res,
-                                             long bits, bool numeric) {
+                                             long bits, bool numeric, bool keep_exponents) {
     NumericSpec spec = numeric_machine_spec();
 #ifdef USE_MPFR
     if (bits > 0) { spec.mode = NUMERIC_MODE_MPFR; spec.bits = bits; }
@@ -1248,7 +1392,7 @@ static Expr* rn_numericalize_keeping_kernels(const Expr* exact_result, const Exp
         bool hit = false;
         Expr* parked = rn_swap(exact_result, k.exact, k.ph, k.n, &hit);
         if (hit) {
-            Expr* num = common_numericalize_keep_exp(parked, spec);
+            Expr* num = rn_numericalize(parked, spec, keep_exponents);
             bool back = false;
             out = eval_and_free(rn_swap(num, k.ph, k.orig, k.n, &back));
             expr_free(num);
@@ -1258,7 +1402,7 @@ static Expr* rn_numericalize_keeping_kernels(const Expr* exact_result, const Exp
     rn_kernels_free(&k);
     /* E^u keeps its base (audit DSolve#1: Simplify[E^(0.5 x) c] was
      * 2.71828^(0.5 x) c). */
-    return out ? out : common_numericalize_keep_exp(exact_result, spec);
+    return out ? out : rn_numericalize(exact_result, spec, keep_exponents);
 }
 
 /* Park every power with an inexact exponent (rn_is_inexact_power) that `e`
@@ -1306,6 +1450,289 @@ static bool rn_mentions_power_placeholder(const Expr* e) {
     for (size_t i = 0; i < e->data.function.arg_count; i++)
         if (rn_mentions_power_placeholder(e->data.function.args[i])) return true;
     return false;
+}
+
+/* ------------------------------------------------------------------------
+ *  A meaningful scale for an approximate answer (issue #228).
+ *
+ *  The exact core sees each inexact coefficient as the rational the
+ *  rationalisation chose for it -- 2.7755575615628914*^-17 as 1/2^55,
+ *  0.7769020215688299 as a 16-digit fraction -- and writes its answer over
+ *  the integers: a primitive polynomial times a rational content.  For an
+ *  exact input that is the canonical form; for an approximate one the size of
+ *  those integers is an artefact of the rationalisation, and numericalising
+ *  it verbatim gave Together[...] = 7.7*^-50 (6.5*^48 - 1.7*^48 I + ...):
+ *  the right value, written as a factor near 10^-50 times coefficients near
+ *  10^48, which Chop then sent to 0.  So before the numericalise the exact
+ *  answer is rescaled to the reference's approximate normal form: every sum
+ *  that is a factor (a numerator or denominator polynomial, to any integer
+ *  power) is divided by the coefficient of its leading term -- the last term
+ *  in canonical order; by its absolute value when real, so no sign moves --
+ *  and those leading coefficients are gathered into the numeric content.
+ *  The content then has the magnitude the coefficients really have.
+ *
+ *  Where the content goes depends on the head:
+ *    RN_CONTENT_KEEP    Together, Cancel, Apart, PolynomialGCD/LCM: in front,
+ *                       0.5/(1.5 + x), as the reference writes them, except
+ *                       that a bare content times one sum is distributed
+ *                       (Together[0.25 x + 0.5 y] is 0.25 x + 0.5 y);
+ *    RN_CONTENT_DROP    PolynomialGCD, PolynomialLCM: dropped, as the answer
+ *                       is defined up to a constant (the input's own numeric
+ *                       factor stays);
+ *    RN_CONTENT_ABSORB  Simplify: into the sum when the product has just
+ *                       one, to the first power (a numerator) -- a numeric
+ *                       content has no meaning for approximate coefficients,
+ *                       and the exact core's preference for it (1/200
+ *                       (100 + 27 I) is smaller than 1/2 + 27/200 I) rests on
+ *                       the digit counts of the rationals; with several sums,
+ *                       into the first numerator one unless that is more
+ *                       complex once numericalised, so 0.5 (x - y) (x + y)
+ *                       keeps its content.  Never into a denominator: that
+ *                       would undo the rescale (1/(2^53 x - p) is
+ *                       1.1*^-16/(x - 0.78)).
+ *  A sum is reached as a factor of the top-level product, or of a term of a
+ *  top-level sum (Apart's partial fractions); deeper ones are left alone.
+ *  Linear in the size of the answer; no polynomial arithmetic.
+ * ---------------------------------------------------------------------- */
+typedef enum { RN_CONTENT_KEEP, RN_CONTENT_ABSORB, RN_CONTENT_DROP } RnContentMode;
+
+/* The numeric coefficient of a term (borrowed), or NULL when it is 1. */
+static const Expr* rn_term_coefficient(const Expr* t) {
+    if (rn_plain_exact_number(t)) return t;
+    if (head_is(t, SYM_Times) && t->data.function.arg_count >= 2
+        && rn_plain_exact_number(t->data.function.args[0]))
+        return t->data.function.args[0];
+    return NULL;
+}
+
+/* Is the plain exact number `c` a negative real? */
+static bool rn_exact_real_negative(const Expr* c) {
+    if (c->type == EXPR_INTEGER) return c->data.integer < 0;
+    if (c->type == EXPR_BIGINT) return mpz_sgn(c->data.bigint) < 0;
+    if (head_is(c, SYM_Rational)) return rn_exact_real_negative(c->data.function.args[0]);
+    return false;   /* Complex: divided by itself */
+}
+
+static bool rn_is_unit(const Expr* c) {
+    return c && c->type == EXPR_INTEGER && (c->data.integer == 1 || c->data.integer == -1);
+}
+
+/* s * p, distributed over the terms of the sum p (evaluated). */
+static Expr* rn_scale_sum(const Expr* p, const Expr* s) {
+    size_t n = p->data.function.arg_count;
+    Expr** t = malloc(sizeof(Expr*) * n);
+    for (size_t i = 0; i < n; i++)
+        t[i] = expr_new_function(expr_new_symbol(SYM_Times),
+                   (Expr*[]){ expr_copy((Expr*)s), expr_copy(p->data.function.args[i]) }, 2);
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), t, n));
+    free(t);
+    return r;
+}
+
+static Expr* rn_times2(Expr* a, Expr* b) {
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ a, b }, 2));
+}
+
+static Expr* rn_power(Expr* a, int64_t k) {
+    if (k == 1) return a;
+    return eval_and_free(expr_new_function(expr_new_symbol(SYM_Power),
+                             (Expr*[]){ a, expr_new_integer(k) }, 2));
+}
+
+/* Simplify's default complexity (SimplifyCount) of `e` as it will be once
+ * numericalised: every number a Real (2), a Complex one 5 -- not the digit
+ * counts of the rationalisation's integers. */
+static size_t rn_numeric_count(const Expr* e) {
+    if (!e) return 0;
+    if (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT) return 2;
+    if (e->type != EXPR_FUNCTION) return 1;
+    if (head_is(e, SYM_Rational)) return 2;
+    if (head_is(e, SYM_Complex)) return 5;
+    size_t n = rn_numeric_count(e->data.function.head);
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        n += rn_numeric_count(e->data.function.args[i]);
+    return n;
+}
+
+/* The sum factor of `f` and its integer exponent: f = base^k, base a Plus. */
+static const Expr* rn_sum_factor(const Expr* f, int64_t* k) {
+    if (head_is(f, SYM_Plus) && f->data.function.arg_count >= 2) { *k = 1; return f; }
+    if (head_is(f, SYM_Power) && f->data.function.arg_count == 2
+        && f->data.function.args[1]->type == EXPR_INTEGER
+        && f->data.function.args[1]->data.integer != 0
+        && head_is(f->data.function.args[0], SYM_Plus)
+        && f->data.function.args[0]->data.function.arg_count >= 2) {
+        *k = f->data.function.args[1]->data.integer;
+        return f->data.function.args[0];
+    }
+    return NULL;
+}
+
+/* Rescale one product (see above).  NULL when nothing changes. */
+static Expr* rn_rescale_product(const Expr* e, RnContentMode mode) {
+    bool is_times = head_is(e, SYM_Times);
+    size_t m = is_times ? e->data.function.arg_count : 1;
+    Expr* const* fs = is_times ? e->data.function.args : (Expr* const*)&e;
+
+    /* A quick no-op test, so a product with no sum factor costs one scan. */
+    size_t nsum = 0, nother = 0, isum = 0;
+    int64_t ksum = 0;
+    for (size_t i = 0; i < m; i++) {
+        int64_t k;
+        if (rn_sum_factor(fs[i], &k)) { nsum++; isum = i; ksum = k; }
+        else if (!rn_plain_exact_number(fs[i])) nother++;
+    }
+    if (nsum == 0) return NULL;
+
+    /* One sum, to the first power, that will take the content whatever its
+     * leading coefficient: the leading coefficient cancels, so the content is
+     * multiplied straight in -- one distribution, no monic form. */
+    if (ksum == 1 && nsum == 1
+        && (mode == RN_CONTENT_ABSORB || (mode == RN_CONTENT_KEEP && nother == 0))) {
+        Expr* c = expr_new_integer(1);
+        for (size_t i = 0; i < m; i++)
+            if (rn_plain_exact_number(fs[i])) c = rn_times2(c, expr_copy(fs[i]));
+        if (c->type == EXPR_INTEGER && c->data.integer == 1) { expr_free(c); return NULL; }
+        Expr** a = malloc(sizeof(Expr*) * m);
+        size_t na = 0;
+        for (size_t i = 0; i < m; i++) {
+            if (i == isum) a[na++] = rn_scale_sum(fs[i], c);
+            else if (!rn_plain_exact_number(fs[i])) a[na++] = expr_copy(fs[i]);
+        }
+        expr_free(c);
+        Expr* r = na == 1 ? a[0]
+                : eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), a, na));
+        free(a);
+        return r;
+    }
+
+    Expr* content = expr_new_integer(1);
+    Expr* input_content = expr_new_integer(1);
+    Expr** out = malloc(sizeof(Expr*) * m);
+    int64_t* kk = malloc(sizeof(int64_t) * m);   /* exponent of a sum factor, else 0 */
+    size_t no = 0;
+    bool changed = false;
+    for (size_t i = 0; i < m; i++) {
+        const Expr* f = fs[i];
+        int64_t k = 0;
+        const Expr* p = rn_sum_factor(f, &k);
+        if (!p && rn_plain_exact_number(f)) {
+            content = rn_times2(content, expr_copy((Expr*)f));
+            input_content = rn_times2(input_content, expr_copy((Expr*)f));
+            continue;
+        }
+        if (!p) { kk[no] = 0; out[no++] = expr_copy((Expr*)f); continue; }
+        const Expr* lc = rn_term_coefficient(p->data.function.args[p->data.function.arg_count - 1]);
+        Expr* base;
+        if (lc && !rn_is_unit(lc)) {
+            Expr* l = expr_copy((Expr*)lc);
+            if (rn_exact_real_negative(l)) l = rn_times2(expr_new_integer(-1), l);
+            Expr* inv = eval_and_free(expr_new_function(expr_new_symbol(SYM_Power),
+                            (Expr*[]){ expr_copy(l), expr_new_integer(-1) }, 2));
+            base = rn_scale_sum(p, inv);
+            expr_free(inv);
+            content = rn_times2(content, rn_power(l, k));
+            changed = true;
+        } else {
+            base = expr_copy((Expr*)p);
+        }
+        kk[no] = k;
+        out[no++] = base;   /* the exponent is put back below */
+    }
+
+    /* Where the content goes. */
+    bool unit_content = content->type == EXPR_INTEGER && content->data.integer == 1;
+    size_t absorb = no;
+    if (!unit_content) {
+        if (mode == RN_CONTENT_KEEP) {
+            if (no == 1 && kk[0] == 1) absorb = 0;
+        } else if (mode == RN_CONTENT_ABSORB) {
+            for (size_t i = 0; i < no && absorb == no; i++) if (kk[i] == 1) absorb = i;
+        }
+    }
+    if (mode == RN_CONTENT_DROP) {
+        /* A GCD or LCM is defined up to a constant: the leading
+         * coefficients are dropped, the input's own content is kept. */
+        expr_free(content);
+        content = expr_copy(input_content);
+    }
+    if ((!changed && absorb == no) || (mode == RN_CONTENT_DROP && !changed)) {
+        for (size_t i = 0; i < no; i++) expr_free(out[i]);
+        free(out); free(kk); expr_free(content); expr_free(input_content);
+        return NULL;
+    }
+
+    /* The content-in-front form, unless the content is surely absorbed. */
+    bool absorb_only = absorb < no && (mode == RN_CONTENT_KEEP || nsum == 1);
+    Expr** a = malloc(sizeof(Expr*) * (no + 1));
+    Expr* front = NULL;
+    if (!absorb_only) {
+        for (size_t i = 0; i < no; i++)
+            a[i] = kk[i] ? rn_power(expr_copy(out[i]), kk[i]) : expr_copy(out[i]);
+        a[no] = expr_copy(content);
+        front = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), a, no + 1));
+    }
+
+    Expr* best = front;
+    if (absorb < no) {
+        Expr* scaled = rn_scale_sum(out[absorb], content);
+        for (size_t i = 0; i < no; i++)
+            a[i] = i == absorb ? rn_power(scaled, kk[i])
+                 : kk[i] ? rn_power(expr_copy(out[i]), kk[i]) : expr_copy(out[i]);
+        Expr* in = eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), a, no));
+        if (absorb_only || rn_numeric_count(in) <= rn_numeric_count(front)) {
+            best = in;
+            expr_free(front);
+        } else {
+            expr_free(in);
+        }
+    }
+    free(a);
+    for (size_t i = 0; i < no; i++) expr_free(out[i]);
+    free(out); free(kk); expr_free(content); expr_free(input_content);
+    return best;
+}
+
+/* Rescale an exact round-trip answer (consumes it): the product itself, or
+ * each term of a sum. */
+static Expr* rn_rescale(Expr* exact, RnContentMode mode) {
+    if (!exact || exact->type != EXPR_FUNCTION) return exact;
+    if (head_is(exact, SYM_Plus)) {
+        size_t n = exact->data.function.arg_count;
+        Expr** t = NULL;
+        for (size_t i = 0; i < n; i++) {
+            Expr* r = rn_rescale_product(exact->data.function.args[i], mode);
+            if (!r) continue;
+            if (!t) {
+                t = malloc(sizeof(Expr*) * n);
+                for (size_t j = 0; j < n; j++) t[j] = NULL;
+            }
+            t[i] = r;
+        }
+        if (!t) return exact;
+        for (size_t i = 0; i < n; i++)
+            if (!t[i]) t[i] = expr_copy(exact->data.function.args[i]);
+        Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus), t, n));
+        free(t);
+        expr_free(exact);
+        return r;
+    }
+    Expr* r = rn_rescale_product(exact, mode);
+    if (!r) return exact;
+    expr_free(exact);
+    return r;
+}
+
+Expr* internal_inexact_rescale_keep(Expr* exact) {
+    return rn_rescale(exact, RN_CONTENT_KEEP);
+}
+
+Expr* internal_inexact_rescale_absorb(Expr* exact) {
+    return rn_rescale(exact, RN_CONTENT_ABSORB);
+}
+
+Expr* internal_inexact_rescale_drop(Expr* exact) {
+    return rn_rescale(exact, RN_CONTENT_DROP);
 }
 
 /* Smallest precision, in bits, over the inexact leaves of `e`'s arguments
@@ -1402,7 +1829,9 @@ static Expr* rn_round_trip(Expr* res, Expr* (*core)(Expr*), Expr* (*post)(Expr*)
 
     /* Round-trip the exact result back to numeric so callers see
      * inexact-in / inexact-out, then put the parked powers back. */
-    Expr* out = rn_numericalize_keeping_kernels(exact_result, res, bits, numeric);
+    bool keep_exponents = park || !rn_has_inexact_exponent(res);
+    Expr* out = rn_numericalize_keeping_kernels(exact_result, res, bits, numeric,
+                                                keep_exponents);
     expr_free(exact_result);
     if (parked.n > 0) {
         bool hit = false;
