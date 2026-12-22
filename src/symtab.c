@@ -8,6 +8,7 @@
 #include "eval.h"
 #include "arithmetic.h"
 #include "options.h"
+#include "attr.h"
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -158,6 +159,7 @@ static void reset_node_payload(SymbolDef* d) {
     if (d->docstring) { free(d->docstring); d->docstring = NULL; }
     if (d->default_options) { expr_free(d->default_options); d->default_options = NULL; }
     d->builtin_func = NULL;
+    attr_note_change(d->attributes, 0);
     d->attributes = 0;
     d->numeric_q = 0;
     d->has_def = 0;

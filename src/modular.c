@@ -1329,6 +1329,7 @@ static void blk_restore_frame(BlockFrame* f) {
 #endif
         bool attrs_changed = def->attributes != f->saved[i].old_attrs ||
                              def->builtin_func != f->saved[i].old_builtin;
+        attr_note_change(def->attributes, f->saved[i].old_attrs);
         def->attributes  = f->saved[i].old_attrs;
         def->builtin_func = f->saved[i].old_builtin;
         /* Restored directly, behind add_rule's back, so invalidate: the value
@@ -1428,7 +1429,10 @@ static void bind_restore(BindFrame* b) {
         cur_down = def->down_values;
         def->down_values = b->saved_down;
     }
-    if (b->flags & MTH_BIND_ATTRS) def->attributes = b->saved_attrs;
+    if (b->flags & MTH_BIND_ATTRS) {
+        attr_note_change(def->attributes, b->saved_attrs);
+        def->attributes = b->saved_attrs;
+    }
     b->flags &= ~BIND_LIVE;
     if (cur_own != b->saved_own) blk_free_rules(cur_own);
     if (cur_down != b->saved_down) blk_free_rules(cur_down);
@@ -1599,6 +1603,7 @@ void* mth_block_enter(Expr* const* specs, size_t n) {
              * Sin[{0, 1}]; FeynCalc's TeX preview runs //. on inert Plus and
              * Times inside Block[{Plus, Times}, ...]). */
             if (def->attributes || def->builtin_func) {
+                attr_note_change(def->attributes, 0);
                 def->attributes = 0;
                 def->builtin_func = NULL;
                 eval_bump_definition_swap(def, true);
@@ -1702,6 +1707,7 @@ static Expr* builtin_inherited_block(Expr* res) {
             BlockSavedVar* sv = &frame->saved[i];
             if (!sv->name) continue;
             SymbolDef* def = symtab_get_def(sv->name);
+            attr_note_change(def->attributes, sv->old_attrs);
             def->attributes = sv->old_attrs;
             def->builtin_func = sv->old_builtin;
             if (!def->own_values) inherit_rules(sv->name, sv->old_own, true);

@@ -1148,9 +1148,53 @@ static bool ops_assign(Expr** run, size_t L, bool* used,
 }
 
 
+/* Could the symbol name `h` (interned) head one of the pattern constructs
+ * match_internal_impl dispatches on before it compares structure?  A 256-bit
+ * Bloom filter over the constructs' interned name pointers: "no" is exact, so
+ * a call on any other head (Plus, Power, f, ... -- most nodes of a pattern)
+ * skips the construct tests; "maybe" runs them as before. */
+static uint64_t g_construct_bloom[4];
+static bool g_construct_bloom_ready = false;
+
+static inline unsigned construct_bloom_bit(const char* h) {
+    uint64_t a = (uint64_t)(uintptr_t)h;
+    return (unsigned)(((a >> 4) * UINT64_C(0x9E3779B97F4A7C15)) >> 56);
+}
+
+static void construct_bloom_build(void) {
+    const char* names[] = {
+        SYM_HoldPattern, SYM_Literal, SYM_OptionsPattern, SYM_Verbatim, SYM_Longest,
+        SYM_Shortest, SYM_Optional, SYM_KeyValuePattern, SYM_Except, SYM_Condition,
+        SYM_Blank, SYM_BlankSequence, SYM_BlankNullSequence, SYM_Repeated,
+        SYM_RepeatedNull, SYM_Pattern, SYM_Alternatives, SYM_PatternTest
+    };
+    size_t n = sizeof names / sizeof names[0];
+    for (size_t i = 0; i < n; i++) if (!names[i]) return;   /* not interned yet */
+    for (size_t i = 0; i < n; i++) {
+        unsigned b = construct_bloom_bit(names[i]);
+        g_construct_bloom[b >> 6] |= UINT64_C(1) << (b & 63);
+    }
+    g_construct_bloom_ready = true;
+}
+
+static inline bool head_maybe_construct(const char* h) {
+    if (!g_construct_bloom_ready) {
+        construct_bloom_build();
+        if (!g_construct_bloom_ready) return true;
+    }
+    unsigned b = construct_bloom_bit(h);
+    return (g_construct_bloom[b >> 6] >> (b & 63)) & 1;
+}
+
 static bool match_internal_impl(Expr* expr, Expr* pattern, MatchEnv* env, ParentMatch* parent) {
     if (!pattern) return false;
     if (!expr) return false;
+
+    /* A call on a head that is not a pattern construct is compared
+     * structurally: none of the construct cases below can apply. */
+    if (pattern->type == EXPR_FUNCTION && pattern->data.function.head->type == EXPR_SYMBOL
+        && !head_maybe_construct(pattern->data.function.head->data.symbol.name))
+        goto structural;
 
     /* HoldPattern[p] is equivalent to p for matching purposes. The
      * HoldAll attribute on HoldPattern prevents the inner expression from
@@ -1447,6 +1491,7 @@ static bool match_internal_impl(Expr* expr, Expr* pattern, MatchEnv* env, Parent
         return false;
     }
 
+structural:
     if (expr->type == pattern->type) {
         switch (expr->type) {
             case EXPR_INTEGER:
@@ -1609,50 +1654,73 @@ static bool pat_is_single_elem(Expr* p) {
  * Conservative: "true" when unsure -- a false "true" only costs a deferral; a
  * false "false" would give the wrong enumeration order.  PatternTest and
  * Except commit to the first match of their operand, so they have none.
- * A slot that answers false is matched in place, exactly as before. */
-static bool pat_multi_alt(Expr* p) {
-    if (p->type != EXPR_FUNCTION) return false;
+ * A slot that answers false is matched in place, exactly as before.
+ *
+ * Computed together with pat_is_literal, bottom-up, each node visited once:
+ * *lit = pat_is_literal(p), *malt = the answer.  (Asked separately, the
+ * literal walk at every level of the multi-way recursion made the property
+ * of one element quadratic in its depth, and so matching a deeply nested
+ * pattern, whose every level is an element, cubic.) */
+static void pat_lit_malt(Expr* p, bool* lit, bool* malt) {
+    *lit = true;
+    *malt = false;
+    if (p->type != EXPR_FUNCTION) return;
     Expr* hd = p->data.function.head;
     size_t n = p->data.function.arg_count;
     Expr** a = p->data.function.args;
-    if (hd->type == EXPR_SYMBOL) {
-        const char* h = hd->data.symbol.name;
-        if (h == SYM_Blank || h == SYM_BlankSequence || h == SYM_BlankNullSequence
-            || h == SYM_Verbatim || h == SYM_PatternTest || h == SYM_Except)
-            return false;
-        if (h == SYM_Pattern) return n == 2 && pat_multi_alt(a[1]);
-        if ((h == SYM_Condition || SYM_IS_HOLDPATTERN(h) || h == SYM_Longest
-             || h == SYM_Shortest) && n >= 1)
-            return pat_multi_alt(a[0]);
-        if (h == SYM_Alternatives) {
-            for (size_t i = 0; i < n; i++)
-                if (!pat_is_literal(a[i])) return true;
-            return false;
-        }
-        if (h == SYM_Optional || h == SYM_Repeated || h == SYM_RepeatedNull
-            || h == SYM_PatternSequence || h == SYM_OrderlessPatternSequence
-            || h == SYM_KeyValuePattern || h == SYM_OptionsPattern)
-            return true;
-    } else if (pat_multi_alt(hd)) {
-        return true;
-    }
+
+    /* The arguments, each once: are they all literal, and what the generic
+     * rule below needs of the non-literal ones. */
+    bool args_lit = true, nonlit_malt = false, malt0 = false, malt1 = false;
     size_t nonlit = 0, nvar = 0;
     for (size_t i = 0; i < n; i++) {
-        if (pat_is_literal(a[i])) continue;
+        bool l, m;
+        pat_lit_malt(a[i], &l, &m);
+        if (i == 0) malt0 = m;
+        if (i == 1) malt1 = m;
+        if (l) continue;
+        args_lit = false;
         nonlit++;
-        if (pat_multi_alt(a[i])) return true;
+        if (m) nonlit_malt = true;
         if (!pat_is_single_elem(a[i])) nvar++;
     }
-    if (nonlit == 0) return false;
+
+    if (hd->type == EXPR_SYMBOL) {
+        const char* h = hd->data.symbol.name;
+        bool construct = h == SYM_Blank || h == SYM_BlankSequence || h == SYM_BlankNullSequence ||
+            h == SYM_Pattern || h == SYM_Alternatives || h == SYM_Except ||
+            h == SYM_PatternTest || h == SYM_Condition || h == SYM_Optional ||
+            h == SYM_Repeated || h == SYM_RepeatedNull || SYM_IS_HOLDPATTERN(h) ||
+            h == SYM_Verbatim || h == SYM_Longest || h == SYM_Shortest ||
+            h == SYM_OptionsPattern || h == SYM_PatternSequence ||
+            h == SYM_OrderlessPatternSequence || h == SYM_KeyValuePattern;
+        *lit = !construct && args_lit;
+        if (h == SYM_Blank || h == SYM_BlankSequence || h == SYM_BlankNullSequence
+            || h == SYM_Verbatim || h == SYM_PatternTest || h == SYM_Except)
+            return;
+        if (h == SYM_Pattern) { *malt = n == 2 && malt1; return; }
+        if ((h == SYM_Condition || SYM_IS_HOLDPATTERN(h) || h == SYM_Longest
+             || h == SYM_Shortest) && n >= 1) { *malt = malt0; return; }
+        if (h == SYM_Alternatives) { *malt = nonlit > 0; return; }
+        if (h == SYM_Optional || h == SYM_Repeated || h == SYM_RepeatedNull
+            || h == SYM_PatternSequence || h == SYM_OrderlessPatternSequence
+            || h == SYM_KeyValuePattern || h == SYM_OptionsPattern) { *malt = true; return; }
+    } else {
+        bool hl, hm;
+        pat_lit_malt(hd, &hl, &hm);
+        *lit = hl && args_lit;
+        if (hm) { *malt = true; return; }
+    }
+    if (nonlit_malt) { *malt = true; return; }
+    if (nonlit == 0) return;
     /* Two variable-width arguments split in several ways; one (LorentzIndex[
      * z_, dim___]) takes whatever the fixed-width ones leave, in one way. */
-    if (nvar >= 2) return true;
+    if (nvar >= 2) { *malt = true; return; }
     if (hd->type == EXPR_SYMBOL) {
         uint32_t at = get_attributes_def(symtab_node_def(hd));
-        if ((at & ATTR_ORDERLESS) && nonlit >= 2) return true;
-        if ((at & ATTR_FLAT) && n >= 2) return true;
+        if ((at & ATTR_ORDERLESS) && nonlit >= 2) { *malt = true; return; }
+        if ((at & ATTR_FLAT) && n >= 2) { *malt = true; return; }
     }
-    return false;
 }
 
 /* ---- Per-element pattern properties, computed once (issue #211) ---------
@@ -1665,14 +1733,18 @@ static bool pat_multi_alt(Expr* p) {
  * alone (and, for the group question, on the Flat head's name).  Recomputed,
  * those walks were about a quarter of the matching time.
  *
- * They are kept here, per element NODE, in a small direct-mapped table keyed
- * by address (declared in expr.h).  The table holds no reference: expr_free
+ * They are kept here, per element NODE, in a two-way set-associative table
+ * keyed by address (declared in expr.h).  The table holds no reference: expr_free
  * drops a node's entry when the node is physically freed, and
  * expr_invalidate_hash when it is rewritten in place, so an address can never
  * answer for a dead or changed node, and caching retains no memory.  Every
- * property is a function of the element's structure only: none reads
- * Default, attributes or definitions (defaults_position_free, which does, is
- * still asked at the call).  Atoms are answered without the table.
+ * property is a function of the element's structure, except the multi-way
+ * one, which also reads the Orderless and Flat attributes of the heads inside
+ * the element: each entry records the attribute epoch it was computed in
+ * (g_pp_attr_epoch, advanced by every change of either bit, attr.h) and is
+ * recomputed when that has moved.  None reads Default or definitions
+ * (defaults_position_free, which does, is still asked at the call).  Atoms
+ * are answered without the table.
  * MATHILDA_NO_PATPROP=1
  * computes everything afresh (the A/B baseline). */
 
@@ -1683,11 +1755,20 @@ enum {
     PP_VARSEQ   = 1u << 3,   /* pat_is_variable_seq of the Optional-stripped element */
     PP_FLATGRP  = 1u << 4,   /* !flat_elem_single_span(stripped, flat_hn) for entry's flat_hn */
     PP_OPS      = 1u << 5,   /* ops_unwrap_c finds an OrderlessPatternSequence */
-    PP_MULTIALT = 1u << 6,   /* pat_multi_alt */
-    PP_FLATSET  = 1u << 7    /* PP_FLATGRP has been computed for entry's flat_hn */
+    PP_MULTIALT = 1u << 6,   /* multi-way (pat_lit_malt) */
+    PP_FLATSET  = 1u << 7,   /* PP_FLATGRP has been computed for entry's flat_hn */
+    PP_HOLDPAT  = 1u << 8,   /* HoldPattern[p]: the level is unwrapped first */
+    PP_PRIORITY = 1u << 9,   /* Shortest[p, pri] / Longest[p, pri] (pat_priority) */
+    PP_BLANK1   = 1u << 10,  /* pat_is_blank_single */
+    PP_PSEQ     = 1u << 11,  /* PatternSequence[...] (spliced in place) */
+    PP_SEQALT   = 1u << 12,  /* Alternatives with a branch of other width than one */
+    PP_PEELED   = 1u << 13   /* the entry's ElemPeel (below) is valid */
 };
 
+static bool pat_priority(const Expr* p, double* pri, int* pref);
+
 PatPropEntry g_pp_cache[1u << PP_CACHE_BITS];
+unsigned g_pp_attr_epoch = 1;      /* see expr.h; entries start at 0 = stale */
 static int g_pp_off = -1;          /* MATHILDA_NO_PATPROP, read once */
 
 static Expr* pp_strip_optional(Expr* q) {
@@ -1700,30 +1781,85 @@ static Expr* pp_strip_optional(Expr* q) {
 
 static unsigned pp_compute(Expr* q) {
     unsigned f = 0;
-    if (pat_is_literal(q)) f |= PP_LIT;
+    bool lit, malt;
+    pat_lit_malt(q, &lit, &malt);
+    if (lit) f |= PP_LIT;
     if (pat_has_optional(q)) f |= PP_OPT;
     if (pat_has_positional_optional(q)) f |= PP_POSOPT;
     if (pat_is_variable_seq(pp_strip_optional(q))) f |= PP_VARSEQ;
     Expr* b = NULL; Expr* c = NULL;
     if (ops_unwrap_c(q, &b, &c)) f |= PP_OPS;
-    if (pat_multi_alt(q)) f |= PP_MULTIALT;
+    if (malt) f |= PP_MULTIALT;
+    if (q->type == EXPR_FUNCTION && q->data.function.head->type == EXPR_SYMBOL) {
+        const char* h = q->data.function.head->data.symbol.name;
+        double pr; int pf;
+        if (SYM_IS_HOLDPATTERN(h) && q->data.function.arg_count == 1) f |= PP_HOLDPAT;
+        if (pat_priority(q, &pr, &pf)) f |= PP_PRIORITY;
+        if (h == SYM_PatternSequence) f |= PP_PSEQ;
+        if (h == SYM_Alternatives && !pat_is_single_elem(q)) f |= PP_SEQALT;
+    }
+    if (pat_is_blank_single(q)) f |= PP_BLANK1;
     return f;
 }
 
-static unsigned pat_props_slow(Expr* q, const char* flat_hn, PatPropEntry* e) {
+/* An element destructured (see "The element descriptor" below); kept in the
+ * slot of g_pp_peel that matches the element's g_pp_cache entry. */
+typedef struct ElemPeel {
+    Expr* bind_sym;        /* the peeled Pattern name (or the Condition's) */
+    Expr* opt_container;   /* the Optional peeled, else the element */
+    Expr* opt_pat;         /* the element with its wrappers peeled */
+    Expr* seq_test;        /* __?test: the test */
+    Expr* seq_cond;        /* block___ /; c: the guard chain */
+    Expr* extra_bind_sym;  /* x:(b___ /; c): the inner name */
+    Expr* inner_p;         /* opt_pat without its name */
+    Expr* p_sym;           /* the name binding the element's match */
+    Expr* b_head;          /* the sequence blank's head */
+    Expr* rep_pat;         /* the Repeated body */
+    const char* cap_hn;    /* EP_CAP_HEAD: inner_p's head */
+    int min_len, max_len;  /* sequence / repeat bounds */
+    unsigned bits;         /* EP_* */
+} ElemPeel;
+
+static ElemPeel g_pp_peel[1u << PP_CACHE_BITS];
+static ElemPeel g_pp_peel_tmp;     /* atoms, and MATHILDA_NO_PATPROP */
+
+/* The entry of q, keyed to q: found in q's set, or made by moving the set's
+ * first entry (with its descriptor) to the second -- the older one is
+ * evicted -- and computing q's flags afresh.  NULL when caching is off. */
+static PatPropEntry* pp_entry(Expr* q) {
     if (g_pp_off < 0) {
         const char* v = getenv("MATHILDA_NO_PATPROP");
         g_pp_off = (v && *v && *v != '0') ? 1 : 0;
     }
-    if (g_pp_off) {
+    if (g_pp_off) return NULL;
+    size_t slot = patprop_slot(q);
+    PatPropEntry* e = &g_pp_cache[slot];
+    PatPropEntry* hit = e[0].node == q ? &e[0] : e[1].node == q ? &e[1] : NULL;
+    if (hit) {
+        if (hit->epoch != g_pp_attr_epoch) {   /* an Orderless / Flat bit changed */
+            hit->flags = pp_compute(q);
+            hit->flat_hn = NULL;
+            hit->epoch = g_pp_attr_epoch;
+        }
+        return hit;
+    }
+    if (e[0].node) {
+        e[1] = e[0];
+        if (e[1].flags & PP_PEELED) g_pp_peel[slot + 1] = g_pp_peel[slot];
+    }
+    e[0].flags = pp_compute(q);
+    e[0].flat_hn = NULL;
+    e[0].epoch = g_pp_attr_epoch;
+    e[0].node = q;
+    return &e[0];
+}
+
+static unsigned pat_props_slow(Expr* q, const char* flat_hn) {
+    PatPropEntry* e = pp_entry(q);
+    if (!e) {
         unsigned f = pp_compute(q);
         if (flat_hn && !flat_elem_single_span(pp_strip_optional(q), flat_hn)) f |= PP_FLATGRP;
         return f;
-    }
-    if (e->node != q) {
-        e->flags = pp_compute(q);
-        e->flat_hn = NULL;
-        e->node = q;
     }
     if (flat_hn && !((e->flags & PP_FLATSET) && e->flat_hn == flat_hn)) {
         e->flags &= ~(unsigned)PP_FLATGRP;
@@ -1735,18 +1871,275 @@ static unsigned pat_props_slow(Expr* q, const char* flat_hn, PatPropEntry* e) {
 }
 
 /* The properties of element q; when flat_hn is non-NULL, PP_FLATGRP is valid
- * for that Flat head.  The hit is a load and two compares. */
+ * for that Flat head.  A hit is a load and a compare or two. */
 static inline unsigned pat_props(Expr* q, const char* flat_hn) {
     if (q->type != EXPR_FUNCTION) return PP_LIT;          /* an atom */
     PatPropEntry* e = &g_pp_cache[patprop_slot(q)];
-    if (e->node == q && (!flat_hn || ((e->flags & PP_FLATSET) && e->flat_hn == flat_hn)))
+    if (e->node != q) {
+        e++;
+        if (e->node != q) return pat_props_slow(q, flat_hn);
+    }
+    if (e->epoch == g_pp_attr_epoch
+        && (!flat_hn || ((e->flags & PP_FLATSET) && e->flat_hn == flat_hn)))
         return e->flags;
-    return pat_props_slow(q, flat_hn, e);
+    return pat_props_slow(q, flat_hn);
 }
 
 
 static bool pp_is_literal(Expr* q) { return (pat_props(q, NULL) & PP_LIT) != 0; }
 static bool pp_has_optional(Expr* q) { return (pat_props(q, NULL) & PP_OPT) != 0; }
+
+/* ---- The element descriptor: an element destructured once -----------------
+ *
+ * Every call of match_args_internal takes its first element apart before it
+ * can enumerate anything: it peels Pattern / Shortest / Longest / Optional,
+ * strips a PatternTest or Condition off a sequence blank, recognises a named
+ * PatternSequence, an OptionsPattern, a sequence blank, a Repeated, and asks
+ * whether the element's inner pattern is a call that takes a single operand
+ * under a Flat head.  The level is entered once per recursion step,
+ * candidate assignment and continuation, so the same element was
+ * destructured afresh hundreds of times per match -- with the property
+ * walks, about a third of the matching time on the issue #211 loops.
+ *
+ * The answer is a function of the element's structure alone, so it is kept
+ * in an ElemPeel beside the element's PatPropEntry (the same slot of a
+ * parallel table, valid while the entry is keyed to the node and carries
+ * PP_PEELED).  The fields point into the element's own subtree, which lives
+ * exactly as long as the node; the entry is dropped when its node is freed or
+ * rewritten in place (expr.h), and a nested match may overwrite any entry, so
+ * callers copy the fields out before matching anything.  One thing is not
+ * structural: a malformed Repeated spec is reported (Repeated::range /
+ * ::order) every time it is reached, so the descriptor only records that it
+ * is malformed (EP_REP_BAD) and the caller asks is_repeated_ex again to warn.
+ * Only O(1) steps are taken here: the questions that walk the inner
+ * pattern's subtree (literal? multi-way? holds a Condition?) are asked where
+ * the enumeration needs them, through the property table, as before -- asked
+ * eagerly for every element they made matching a deeply nested pattern
+ * cubic.  peel_compute must not touch the property table: pat_peel writes the
+ * descriptor into the slot of an entry that a nested insertion could move.
+ * The steps themselves are described where match_args_internal uses them. */
+enum {
+    EP_OPTIONAL   = 1u << 0,   /* an Optional was peeled (opt_container) */
+    EP_SHORTEST   = 1u << 1,
+    EP_LONGEST    = 1u << 2,
+    EP_NAMEDPS    = 1u << 3,   /* the named / Longest / Shortest / guarded
+                                * PatternSequence (or sequence-alternative) branch */
+    EP_NAMEDALT   = 1u << 4,   /* ... with opt_pat a sequence Alternatives */
+    EP_OPTSPAT    = 1u << 5,   /* opt_pat is OptionsPattern[...] */
+    EP_SEQ        = 1u << 6,   /* inner_p is a sequence blank */
+    EP_REP        = 1u << 7,   /* inner_p is a well-formed Repeated */
+    EP_REP_BAD    = 1u << 8,   /* inner_p is a malformed Repeated (warns) */
+    EP_REP_VARW   = 1u << 9,   /* EP_REP with a variable-width body */
+    EP_CAP_ALWAYS = 1u << 10,  /* under a Flat head inner_p takes one operand */
+    EP_CAP_HEAD   = 1u << 11   /* ... unless its head (cap_hn) is the Flat head */
+};
+
+
+/* A head the Flat single-operand cap does not apply to: a construct that may
+ * match a group (the Flat head itself is compared by the caller). */
+static bool peel_cap_exempt_head(const char* h) {
+    return h == SYM_Blank || h == SYM_BlankSequence || h == SYM_BlankNullSequence
+        || h == SYM_Pattern || SYM_IS_HOLDPATTERN(h) || h == SYM_Alternatives
+        || h == SYM_Condition || h == SYM_PatternTest || h == SYM_Optional
+        || h == SYM_Shortest || h == SYM_Longest || h == SYM_Repeated
+        || h == SYM_RepeatedNull;
+}
+
+/* Destructure element p exactly as match_args_internal reads it; no side
+ * effects (a malformed repeat spec is recorded, not reported). */
+static void peel_compute(Expr* p, ElemPeel* d) {
+    memset(d, 0, sizeof *d);
+    unsigned bits = 0;
+    Expr* bind_sym = NULL;
+    Expr* opt_container = p;
+    Expr* cur = p;
+    while (cur->type == EXPR_FUNCTION && cur->data.function.head->type == EXPR_SYMBOL
+           && cur->data.function.arg_count >= 1) {
+        const char* head = cur->data.function.head->data.symbol.name;
+        if (head == SYM_Pattern && cur->data.function.arg_count == 2) {
+            bind_sym = cur->data.function.args[0];
+            cur = cur->data.function.args[1];
+        } else if (head == SYM_Shortest) {
+            bits |= EP_SHORTEST;
+            cur = cur->data.function.args[0];
+        } else if (head == SYM_Longest) {
+            bits |= EP_LONGEST;
+            bits &= ~(unsigned)EP_SHORTEST;
+            cur = cur->data.function.args[0];
+        } else if (head == SYM_Optional) {
+            bits |= EP_OPTIONAL;
+            opt_container = cur;
+            cur = cur->data.function.args[0];
+        } else {
+            break;
+        }
+    }
+    Expr* opt_pat = cur;
+
+    /* __?test / ___?test: a PatternTest wrapping a sequence blank applies the
+     * predicate to EVERY matched element.  Strip the PatternTest here (leaving
+     * the bare sequence blank / named sequence blank for the machinery below)
+     * and remember the test; the subset loop re-applies it per element.  A
+     * PatternTest on a non-sequence pattern is deliberately left intact so
+     * match_internal's single-element PatternTest handler runs instead. */
+    Expr* seq_test = NULL;
+    if (opt_pat->type == EXPR_FUNCTION && opt_pat->data.function.head->type == EXPR_SYMBOL
+        && opt_pat->data.function.head->data.symbol.name == SYM_PatternTest
+        && opt_pat->data.function.arg_count == 2) {
+        Expr* pt_inner = opt_pat->data.function.args[0];
+        Expr* tsym = NULL, *tpat = NULL;
+        Expr* seqcheck = pt_inner;
+        if (is_pattern(pt_inner, &tsym, &tpat)) seqcheck = tpat;
+        Expr* dummy_h = NULL; int dummy_ml = 0;
+        if (is_sequence_blank(seqcheck, &dummy_h, &dummy_ml)) {
+            seq_test = opt_pat->data.function.args[1];
+            opt_pat = pt_inner;
+        }
+    }
+
+    /* block___ /; c   (also nested  block___ /; c1 /; c2,  and named
+     * x:(block___ /; c)):  a Condition wrapping a SEQUENCE blank / Repeated.
+     * match_internal's Condition handler can only gate a single matched element,
+     * so a multi-element `x__ /; test` silently failed to match (only the
+     * width-1 case slipped through, because a BlankSequence also matches one
+     * element).  Strip the Condition layer(s) here -- leaving the bare (possibly
+     * named) sequence blank / Repeated for the machinery below -- and remember
+     * the guard chain in `seq_cond`; it is evaluated once, after the sequence is
+     * bound, at each commit point.  Left intact when the inner pattern is NOT a
+     * sequence blank / Repeated, so the well-tested single-element `x_ /; test`
+     * path is unchanged.  A surviving inner name under an already-peeled outer
+     * name (x:(block___ /; c) binds both x and block to the same sequence) is
+     * remembered in `extra_bind_sym`. */
+    Expr* seq_cond = NULL;
+    Expr* extra_bind_sym = NULL;
+    if (opt_pat->type == EXPR_FUNCTION && opt_pat->data.function.head->type == EXPR_SYMBOL
+        && opt_pat->data.function.head->data.symbol.name == SYM_Condition
+        && opt_pat->data.function.arg_count == 2) {
+        Expr* base = opt_pat;
+        while (base->type == EXPR_FUNCTION && base->data.function.head->type == EXPR_SYMBOL
+               && base->data.function.head->data.symbol.name == SYM_Condition
+               && base->data.function.arg_count == 2) {
+            base = base->data.function.args[0];
+        }
+        Expr* iname = NULL, *ipat = NULL;
+        Expr* seqcheck = base;
+        if (is_pattern(base, &iname, &ipat)) seqcheck = ipat;
+        Expr* dh = NULL; int dml = 0;
+        Expr* drp = NULL; int drmin = 0, drmax = -1;
+        bool opts_pat = seqcheck->type == EXPR_FUNCTION
+            && seqcheck->data.function.head->type == EXPR_SYMBOL
+            && seqcheck->data.function.head->data.symbol.name == SYM_OptionsPattern;
+        if (opts_pat) {
+            /* (opts:OptionsPattern[]) /; test: the guard is checked once the
+             * options are bound (the OptionsPattern block below), as for a
+             * sequence blank. It used to never match: FeynCalc's
+             * Isolate[ex_, (opts:OptionsPattern[]) /; opts =!= {}] was dead. */
+            seq_cond = opt_pat;
+            if (iname && !bind_sym) bind_sym = iname;
+            else if (iname) extra_bind_sym = iname;
+            opt_pat = seqcheck;
+        } else if (seqcheck->type == EXPR_FUNCTION
+                   && seqcheck->data.function.head->type == EXPR_SYMBOL
+                   && seqcheck->data.function.head->data.symbol.name == SYM_PatternSequence) {
+            /* PatternSequence[q..] /; test (named or not): the guard needs the
+             * whole consumed run bound, so it is checked by the (named)
+             * PatternSequence block below once the prefix has matched.  Left
+             * to match_internal it was a one-argument test and never matched
+             * (audit PatternSequence#1). */
+            seq_cond = opt_pat;
+            if (iname && !bind_sym) bind_sym = iname;
+            else if (iname) extra_bind_sym = iname;
+            opt_pat = seqcheck;
+        } else if (is_sequence_blank(seqcheck, &dh, &dml)
+            || is_repeated(seqcheck, &drp, &drmin, &drmax)) {
+            seq_cond = opt_pat;
+            if (iname && bind_sym) {
+                extra_bind_sym = iname;
+                opt_pat = seqcheck;
+            } else {
+                opt_pat = base;
+            }
+        }
+    }
+
+    /* Named / guarded PatternSequence, sequence alternative, OptionsPattern */
+    bool opt_sym_head = opt_pat->type == EXPR_FUNCTION
+        && opt_pat->data.function.head->type == EXPR_SYMBOL;
+    const char* oh = opt_sym_head ? opt_pat->data.function.head->data.symbol.name : NULL;
+    bool named_seq_alt = opt_sym_head && oh == SYM_Alternatives && !pat_is_single_elem(opt_pat);
+    bool cond_ps = seq_cond && opt_sym_head && oh == SYM_PatternSequence;
+    if (named_seq_alt) bits |= EP_NAMEDALT;
+    if (cond_ps || (((bind_sym && bind_sym->type == EXPR_SYMBOL)
+                     || (bits & (EP_LONGEST | EP_SHORTEST)))
+                    && opt_sym_head && (oh == SYM_PatternSequence || named_seq_alt)))
+        bits |= EP_NAMEDPS;
+    if (opt_sym_head && oh == SYM_OptionsPattern) bits |= EP_OPTSPAT;
+
+    /* The name, the inner pattern, sequence blank / Repeated */
+    Expr* inner_p = opt_pat;
+    Expr* p_sym = bind_sym;
+    if (!p_sym) is_pattern(opt_pat, &p_sym, &inner_p);
+    Expr* b_head = NULL;
+    Expr* rep_pat = NULL;
+    int min_len = 0, max_len = -1;
+    if (is_sequence_blank(inner_p, &b_head, &min_len)) {
+        bits |= EP_SEQ;
+    } else if (pat_head_is_repeated(inner_p)) {
+        if (is_repeated_ex(inner_p, &rep_pat, &min_len, &max_len, false)) {
+            bits |= EP_REP;
+            if (!pat_is_single_elem(rep_pat)) bits |= EP_REP_VARW;
+        } else {
+            bits |= EP_REP_BAD;
+        }
+    }
+
+    /* What the inner pattern is, for the enumeration */
+    const char* cap_hn = NULL;
+    if (inner_p->type != EXPR_FUNCTION) {
+        bits |= EP_CAP_ALWAYS;                   /* a literal atom */
+    } else if (inner_p->data.function.head
+               && inner_p->data.function.head->type != EXPR_SYMBOL) {
+        bits |= EP_CAP_ALWAYS;                   /* a pattern or compound head */
+    } else if (inner_p->data.function.head) {
+        const char* ih = inner_p->data.function.head->data.symbol.name;
+        if (!peel_cap_exempt_head(ih)) { bits |= EP_CAP_HEAD; cap_hn = ih; }
+    }
+
+    d->bind_sym = bind_sym;
+    d->opt_container = opt_container;
+    d->opt_pat = opt_pat;
+    d->seq_test = seq_test;
+    d->seq_cond = seq_cond;
+    d->extra_bind_sym = extra_bind_sym;
+    d->inner_p = inner_p;
+    d->p_sym = p_sym;
+    d->b_head = b_head;
+    d->rep_pat = rep_pat;
+    d->cap_hn = cap_hn;
+    d->min_len = min_len;
+    d->max_len = max_len;
+    d->bits = bits;
+}
+
+/* The descriptor of element q.  The pointer is valid only until the next
+ * match: copy what is needed first. */
+static const ElemPeel* pat_peel(Expr* q) {
+    if (q->type == EXPR_FUNCTION) {
+        PatPropEntry* e = &g_pp_cache[patprop_slot(q)];
+        if (e->node != q) e++;
+        if (e->node == q && (e->flags & PP_PEELED) && e->epoch == g_pp_attr_epoch)
+            return &g_pp_peel[e - g_pp_cache];
+        e = pp_entry(q);            /* keys an entry to q (NULL: caching is off) */
+        if (e) {
+            ElemPeel* d = &g_pp_peel[e - g_pp_cache];
+            peel_compute(q, d);
+            e->flags |= PP_PEELED;
+            return d;
+        }
+    }
+    peel_compute(q, &g_pp_peel_tmp);
+    return &g_pp_peel_tmp;
+}
 
 
 /* Static bounds on how many arguments pattern `p` can consume in a sequence:
@@ -2082,14 +2475,6 @@ static bool opt_match_prefix(Expr** exprs, size_t take, size_t n_exprs, Expr** p
         return false;
 }
 
-/* Is element `q` of an Orderless level a leftover-taker -- a sequence blank,
- * or (Flat head `flat_hn`) an element that may take a group -- judged by what
- * an Optional wraps?  These are matched after the fixed elements. */
-static bool pat_is_late(Expr* q, const char* flat_hn) {
-    unsigned f = pat_props(q, flat_hn);
-    return (f & PP_VARSEQ) || (flat_hn && (f & PP_FLATGRP));
-}
-
 /* Is the positional default Default[h, i, n] independent of i for head h?
  * Plus and Times (Protected, fixed defaults 0 and 1) always; any head while
  * Default has no rules at all (there is then no default but the built-in). */
@@ -2113,14 +2498,15 @@ static bool opt_variants_needed(Expr** pats, size_t n_pats, const char* flat_hn)
     size_t n_opt = 0;
     for (size_t i = 0; i < n_pats; i++) {
         Expr* q = pats[i];
-        bool opt = pp_has_optional(q);
+        unsigned f = pat_props(q, flat_hn);
+        bool opt = (f & PP_OPT) != 0;
         if (opt) {
             if (q->type != EXPR_FUNCTION || q->data.function.head->type != EXPR_SYMBOL
                 || q->data.function.head->data.symbol.name != SYM_Optional) return false;
             if (++n_opt > 16) return false;
             if (i > 0 && (i + 1 < n_pats || varied_before)) need = true;
         }
-        if (opt || pat_is_late(q, flat_hn)) varied_before = true;
+        if (opt || (f & PP_VARSEQ) || (flat_hn && (f & PP_FLATGRP))) varied_before = true;
     }
     return need;
 }
@@ -2321,115 +2707,26 @@ static int match_args_priority(Expr** exprs, size_t n_exprs, Expr** pats, size_t
     return r ? 1 : 0;
 }
 
-static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_t n_pats, MatchEnv* env, Expr* condition, Expr* pat_head, size_t total_pats, ParentMatch* parent) {
+/* The rarely taken branches of match_args_internal, out of line so that its
+ * frame and its hot path (the enumeration) stay small: each is entered with
+ * the level as match_args_internal received it and returns its answer. */
+#if defined(__GNUC__)
+#  define MATCH_NOINLINE __attribute__((noinline))
+#else
+#  define MATCH_NOINLINE
+#endif
 
-    /* HoldPattern is transparent to matching, including for the width of an
-     * argument: {HoldPattern[({1} | {-1})..]} matches {{1}, {1}} and
-     * {HoldPattern[__]} matches {1, 2}, as in the reference (FeynCalc's
-     * FCMellinJoin checks its eta signs that way).  Unwrapped into a
-     * temporary array; every continuation runs inside the recursive call. */
-    for (size_t i = 0; i < n_pats; i++) {
-        Expr* pi = pats[i];
-        if (pi->type == EXPR_FUNCTION && pi->data.function.head->type == EXPR_SYMBOL
-            && SYM_IS_HOLDPATTERN(pi->data.function.head->data.symbol.name)
-            && pi->data.function.arg_count == 1) {
-            Expr** np = malloc(sizeof(Expr*) * n_pats);
-            for (size_t j = 0; j < n_pats; j++) {
-                Expr* pj = pats[j];
-                while (pj->type == EXPR_FUNCTION && pj->data.function.head->type == EXPR_SYMBOL
-                       && SYM_IS_HOLDPATTERN(pj->data.function.head->data.symbol.name)
-                       && pj->data.function.arg_count == 1)
-                    pj = pj->data.function.args[0];
-                np[j] = pj;
-            }
-            bool r = match_args_internal(exprs, n_exprs, np, n_pats, env, condition,
-                                         pat_head, total_pats, parent);
-            free(np);
-            return r;
-        }
-    }
-
-    if (n_pats == 0) {
-        if (n_exprs != 0) return false;
-
-        if (condition && !eval_guard_true(condition, env)) return false;
-
-        return call_parent(env, parent);
-    }
-
-    {   /* Shortest[p, pri] / Longest[p, pri] reorder the level's choices. */
-        int pr = match_args_priority(exprs, n_exprs, pats, n_pats, env, condition,
-                                     pat_head, total_pats, parent);
-        if (pr >= 0) return pr == 1;
-    }
-
-    /* Deterministic prefix, matched iteratively.  Each pattern element is
-     * otherwise matched with "the rest of this level" as its continuation, so
-     * the C stack -- and match_recursion_depth, bounded by $RecursionLimit --
-     * grows by one level PER ARGUMENT: MatchQ[e, e] failed for a 512-term sum
-     * (issue #116).  An element that can match in exactly one way never needs
-     * that continuation, because there is no alternative assignment to
-     * backtrack into, so a leading run of them is consumed in a loop:
-     *   - ordered, non-Flat head: a literal, `_`, `_h`, `x_` or `x_h` takes
-     *     exactly the next argument;
-     *   - Orderless head: a literal takes the FIRST equal argument, as the
-     *     lit_elem path below does (one candidate, no bindings).
-     * Only a leading run is taken, so the order in which the remaining
-     * elements enumerate their matches (ReplaceList) is unchanged. */
-    if (n_pats >= 2 && n_exprs > 0 && pat_head && pat_head->type == EXPR_SYMBOL
-        && (pat_is_blank_single(pats[0]) || pp_is_literal(pats[0]))) {
-        SymbolDef* hd = symtab_node_def(pat_head);
-        uint32_t at = hd ? hd->attributes : 0;
-        size_t saved = env->count;
-        if (!(at & (ATTR_FLAT | ATTR_ORDERLESS))) {
-            size_t i = 0;
-            while (i < n_pats && i < n_exprs
-                   && (pat_is_blank_single(pats[i]) || pp_is_literal(pats[i]))) {
-                if (!match_internal(exprs[i], pats[i], env, NULL)) {
-                    env_rollback(env, saved);
-                    return false;
-                }
-                i++;
-            }
-            bool r = match_args_internal(exprs + i, n_exprs - i, pats + i, n_pats - i, env,
-                                         condition, pat_head, total_pats, parent);
-            if (!r) env_rollback(env, saved);
-            return r;
-        }
-        if ((at & ATTR_ORDERLESS) && pp_is_literal(pats[0])) {
-            /* A literal headed by a Flat pattern head could equal a GROUP of
-             * arguments; leave that to the general path. */
-            Expr** rem = malloc(n_exprs * sizeof(Expr*));
-            memcpy(rem, exprs, n_exprs * sizeof(Expr*));
-            size_t m = n_exprs, j = 0;
-            while (j < n_pats && pp_is_literal(pats[j])
-                   && !(pats[j]->type == EXPR_FUNCTION && expr_eq(pats[j]->data.function.head, pat_head))) {
-                size_t idx = 0;
-                while (idx < m && !expr_eq(rem[idx], pats[j])) idx++;
-                if (idx == m) { free(rem); return false; }
-                memmove(rem + idx, rem + idx + 1, (m - idx - 1) * sizeof(Expr*));
-                m--;
-                j++;
-            }
-            if (j > 0) {
-                bool r = match_args_internal(rem, m, pats + j, n_pats - j, env,
-                                             condition, pat_head, total_pats, parent);
-                free(rem);
-                if (!r) env_rollback(env, saved);
-                return r;
-            }
-            free(rem);
-        }
-    }
-
+static MATCH_NOINLINE bool mai_first_seq(Expr** exprs, size_t n_exprs, Expr** pats,
+                                         size_t n_pats, MatchEnv* env, Expr* condition,
+                                         Expr* pat_head, size_t total_pats,
+                                         ParentMatch* parent, unsigned f0) {
     /* PatternSequence[q1, ..., qm] as a pattern element expands in place to the
      * m sub-patterns q1..qm; PatternSequence[] matches zero arguments.  Splice
      * it into the pattern list and recurse.  total_pats grows by the net number
      * of spliced elements so Optional positional defaults downstream keep a
      * consistent arity.  (A named x:PatternSequence[...] is not spliced here --
      * it needs the sequence bound to a name, handled separately.) */
-    if (pats[0]->type == EXPR_FUNCTION && pats[0]->data.function.head->type == EXPR_SYMBOL
-        && pats[0]->data.function.head->data.symbol.name == SYM_PatternSequence) {
+    if (f0 & PP_PSEQ) {
         Expr* ps = pats[0];
         size_t m = ps->data.function.arg_count;
         size_t new_n = m + (n_pats - 1);
@@ -2449,9 +2746,7 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
      * as many arguments as it needs and the rest of the list continues after
      * it. {a, b, d} matches {PatternSequence[a, b] | c, d}. Plain alternatives
      * (a | b | _h) keep the cheaper single-argument path in match_internal. */
-    if (pats[0]->type == EXPR_FUNCTION && pats[0]->data.function.head->type == EXPR_SYMBOL
-        && pats[0]->data.function.head->data.symbol.name == SYM_Alternatives
-        && !pat_is_single_elem(pats[0])) {
+    if (f0 & PP_SEQALT) {
         Expr* alts = pats[0];
         Expr** newpats = malloc(sizeof(Expr*) * n_pats);
         for (size_t i = 1; i < n_pats; i++) newpats[i] = pats[i];
@@ -2478,8 +2773,7 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
     {
         Expr* ops_bind = NULL;
         Expr* ops_cond = NULL;
-        Expr* ops = (pat_props(pats[0], NULL) & PP_OPS)
-                    ? ops_unwrap_c(pats[0], &ops_bind, &ops_cond) : NULL;
+        Expr* ops = ops_unwrap_c(pats[0], &ops_bind, &ops_cond);
         if (ops) {
             size_t nq = ops->data.function.arg_count;
             Expr** qs = malloc((nq ? nq : 1) * sizeof(Expr*));
@@ -2505,6 +2799,216 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
         }
     }
 
+    return false;
+}
+
+/* Named PatternSequence / sequence alternative, Longest / Shortest or a
+ * guarded PatternSequence (see where match_args_internal calls it). */
+static MATCH_NOINLINE bool mai_named_seq(Expr** exprs, size_t n_exprs, Expr** pats,
+                                         size_t n_pats, MatchEnv* env, Expr* condition,
+                                         Expr* pat_head, size_t total_pats,
+                                         ParentMatch* parent, Expr* opt_pat,
+                                         Expr* bind_sym, Expr* extra_bind_sym,
+                                         Expr* seq_cond, bool is_longest, bool named_seq_alt) {
+    Expr* named_alt_slot = opt_pat;
+    Expr** qs = named_seq_alt ? &named_alt_slot : opt_pat->data.function.args;
+    size_t m = named_seq_alt ? 1 : opt_pat->data.function.arg_count;
+    for (size_t t = 0; t <= n_exprs; t++) {
+        size_t k = is_longest ? n_exprs - t : t;
+        size_t saved = env->count;
+        /* Full boolean sub-match of exprs[0..k) against q1..qm (parent NULL
+         * => success when both sub-lists are exhausted, without firing the
+         * outer callback). */
+        if (match_args_internal(exprs, k, qs, m, env, NULL, pat_head, m, NULL)) {
+            bool okbind = true;
+            Expr* names[2] = { bind_sym, extra_bind_sym };
+            for (int nb = 0; nb < 2 && okbind; nb++) {
+                if (!names[nb] || names[nb]->type != EXPR_SYMBOL) continue;
+                Expr* seqv = expr_new_function(expr_new_symbol(SYM_Sequence), NULL, k);
+                for (size_t i = 0; i < k; i++)
+                    seqv->data.function.args[i] = expr_copy(exprs[i]);
+                Expr* existing = env_get(env, names[nb]->data.symbol.name);
+                if (existing) { if (!expr_eq(seqv, existing)) okbind = false; }
+                else env_set(env, names[nb]->data.symbol.name, seqv);
+                expr_free(seqv);
+            }
+            if (okbind && seq_cond && !eval_seq_conditions(seq_cond, env)) okbind = false;
+            if (okbind && match_args_internal(exprs + k, n_exprs - k, pats + 1,
+                    n_pats - 1, env, condition, pat_head, total_pats, parent))
+                return true;
+        }
+        env_rollback(env, saved);
+    }
+    return false;
+}
+
+/* OptionsPattern[] in first position (see where match_args_internal calls it). */
+static MATCH_NOINLINE bool mai_options_seq(Expr** exprs, size_t n_exprs, Expr** pats,
+                                           size_t n_pats, MatchEnv* env, Expr* condition,
+                                           Expr* pat_head, size_t total_pats,
+                                           ParentMatch* parent, Expr* opt_pat,
+                                           Expr* bind_sym, Expr* extra_bind_sym,
+                                           Expr* seq_cond, uint32_t hattr) {
+    /* Not necessarily the last pattern element: s[a__, OptionsPattern[]]
+     * on an Orderless head is sorted to s[OptionsPattern[], a__], and
+     * t[OptionsPattern[], a_] matches t[x] in the reference. So the slot
+     * takes a PREFIX of option arguments -- the longest first, down to
+     * none -- and the rest goes to the later pattern elements. As the last
+     * element only the whole run can succeed, as before. */
+    if ((hattr & ATTR_ORDERLESS) && n_exprs > 0) {
+        /* Under an Orderless head the arguments are in canonical order, so
+         * the options need not lead: h[1, o -> v] against the sorted LHS
+         * h[OptionsPattern[], a_] (issue #123). Move the option arguments
+         * to the front -- stable, so their relative order is kept -- and
+         * take a prefix of THAT, longest first, as below. */
+        Expr** ord = malloc(sizeof(Expr*) * n_exprs);
+        size_t nopt = 0, k = 0;
+        for (size_t i = 0; i < n_exprs; i++)
+            if (mo_is_option_rule(exprs[i]) || mo_is_list(exprs[i])) ord[k++] = exprs[i];
+        nopt = k;
+        for (size_t i = 0; i < n_exprs; i++)
+            if (!(mo_is_option_rule(exprs[i]) || mo_is_list(exprs[i]))) ord[k++] = exprs[i];
+        bool ok = false;
+        for (size_t take = nopt + 1; take-- > 0 && !ok; ) {
+            if (n_pats == 1 && take != n_exprs) continue;
+            ok = opt_match_prefix(ord, take, n_exprs, pats, n_pats, opt_pat, bind_sym,
+                                  extra_bind_sym, seq_cond, env, condition, pat_head,
+                                  total_pats, parent);
+        }
+        free(ord);
+        return ok;
+    }
+    size_t run = 0;                    /* leading arguments that are options */
+    while (run < n_exprs && (mo_is_option_rule(exprs[run]) || mo_is_list(exprs[run]))) run++;
+    for (size_t take = run + 1; take-- > 0; ) {
+        if (n_pats == 1 && take != n_exprs) continue;   /* last slot: everything */
+        if (opt_match_prefix(exprs, take, n_exprs, pats, n_pats, opt_pat, bind_sym,
+                             extra_bind_sym, seq_cond, env, condition, pat_head,
+                             total_pats, parent))
+            return true;
+    }
+    return false;
+}
+
+static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_t n_pats, MatchEnv* env, Expr* condition, Expr* pat_head, size_t total_pats, ParentMatch* parent) {
+
+    if (n_pats == 0) {
+        if (n_exprs != 0) return false;
+
+        if (condition && !eval_guard_true(condition, env)) return false;
+
+        return call_parent(env, parent);
+    }
+
+    /* The head's attributes, and the level's element properties in one pass
+     * (a table load each, see pat_props): which constructs the level holds at
+     * all decides which of the steps below can apply.  PP_FLATGRP is asked
+     * only under an Orderless and Flat head (lvl_flat), and masked otherwise. */
+    uint32_t hattr = 0;
+    if (pat_head && pat_head->type == EXPR_SYMBOL) {
+        SymbolDef* hd = symtab_node_def(pat_head);
+        hattr = hd ? hd->attributes : 0;
+    }
+    const char* lvl_flat =
+        ((hattr & (ATTR_ORDERLESS | ATTR_FLAT)) == (ATTR_ORDERLESS | ATTR_FLAT))
+        ? pat_head->data.symbol.name : NULL;
+    unsigned f0 = pat_props(pats[0], lvl_flat);
+    unsigned lvl = f0;
+    for (size_t i = 1; i < n_pats; i++) lvl |= pat_props(pats[i], lvl_flat);
+    if (!lvl_flat) { f0 &= ~(unsigned)PP_FLATGRP; lvl &= ~(unsigned)PP_FLATGRP; }
+
+    /* HoldPattern is transparent to matching, including for the width of an
+     * argument: {HoldPattern[({1} | {-1})..]} matches {{1}, {1}} and
+     * {HoldPattern[__]} matches {1, 2}, as in the reference (FeynCalc's
+     * FCMellinJoin checks its eta signs that way).  Unwrapped into a
+     * temporary array; every continuation runs inside the recursive call. */
+    if (lvl & PP_HOLDPAT) {
+        Expr** np = malloc(sizeof(Expr*) * n_pats);
+        for (size_t j = 0; j < n_pats; j++) {
+            Expr* pj = pats[j];
+            while (pj->type == EXPR_FUNCTION && pj->data.function.head->type == EXPR_SYMBOL
+                   && SYM_IS_HOLDPATTERN(pj->data.function.head->data.symbol.name)
+                   && pj->data.function.arg_count == 1)
+                pj = pj->data.function.args[0];
+            np[j] = pj;
+        }
+        bool r = match_args_internal(exprs, n_exprs, np, n_pats, env, condition,
+                                     pat_head, total_pats, parent);
+        free(np);
+        return r;
+    }
+
+    if (n_pats >= 2 && (lvl & PP_PRIORITY)) {
+        /* Shortest[p, pri] / Longest[p, pri] reorder the level's choices. */
+        int pr = match_args_priority(exprs, n_exprs, pats, n_pats, env, condition,
+                                     pat_head, total_pats, parent);
+        if (pr >= 0) return pr == 1;
+    }
+
+    /* Deterministic prefix, matched iteratively.  Each pattern element is
+     * otherwise matched with "the rest of this level" as its continuation, so
+     * the C stack -- and match_recursion_depth, bounded by $RecursionLimit --
+     * grows by one level PER ARGUMENT: MatchQ[e, e] failed for a 512-term sum
+     * (issue #116).  An element that can match in exactly one way never needs
+     * that continuation, because there is no alternative assignment to
+     * backtrack into, so a leading run of them is consumed in a loop:
+     *   - ordered, non-Flat head: a literal, `_`, `_h`, `x_` or `x_h` takes
+     *     exactly the next argument;
+     *   - Orderless head: a literal takes the FIRST equal argument, as the
+     *     lit_elem path below does (one candidate, no bindings).
+     * Only a leading run is taken, so the order in which the remaining
+     * elements enumerate their matches (ReplaceList) is unchanged. */
+    if (n_pats >= 2 && n_exprs > 0 && pat_head && pat_head->type == EXPR_SYMBOL
+        && (f0 & (PP_BLANK1 | PP_LIT))) {
+        uint32_t at = hattr;
+        size_t saved = env->count;
+        if (!(at & (ATTR_FLAT | ATTR_ORDERLESS))) {
+            size_t i = 0;
+            while (i < n_pats && i < n_exprs
+                   && (pat_props(pats[i], NULL) & (PP_BLANK1 | PP_LIT))) {
+                if (!match_internal(exprs[i], pats[i], env, NULL)) {
+                    env_rollback(env, saved);
+                    return false;
+                }
+                i++;
+            }
+            bool r = match_args_internal(exprs + i, n_exprs - i, pats + i, n_pats - i, env,
+                                         condition, pat_head, total_pats, parent);
+            if (!r) env_rollback(env, saved);
+            return r;
+        }
+        if ((at & ATTR_ORDERLESS) && (f0 & PP_LIT)) {
+            /* A literal headed by a Flat pattern head could equal a GROUP of
+             * arguments; leave that to the general path. */
+            Expr** rem = malloc(n_exprs * sizeof(Expr*));
+            memcpy(rem, exprs, n_exprs * sizeof(Expr*));
+            size_t m = n_exprs, j = 0;
+            while (j < n_pats && pp_is_literal(pats[j])
+                   && !(pats[j]->type == EXPR_FUNCTION && expr_eq(pats[j]->data.function.head, pat_head))) {
+                size_t idx = 0;
+                while (idx < m && !expr_eq(rem[idx], pats[j])) idx++;
+                if (idx == m) { free(rem); return false; }
+                memmove(rem + idx, rem + idx + 1, (m - idx - 1) * sizeof(Expr*));
+                m--;
+                j++;
+            }
+            if (j > 0) {
+                bool r = match_args_internal(rem, m, pats + j, n_pats - j, env,
+                                             condition, pat_head, total_pats, parent);
+                free(rem);
+                if (!r) env_rollback(env, saved);
+                return r;
+            }
+            free(rem);
+        }
+    }
+
+    /* PatternSequence, a sequence alternative or an OrderlessPatternSequence
+     * in first position (mai_first_seq). */
+    if (f0 & (PP_PSEQ | PP_SEQALT | PP_OPS))
+        return mai_first_seq(exprs, n_exprs, pats, n_pats, env, condition, pat_head,
+                             total_pats, parent, f0);
+
     /* Constraint ordering for Orderless AC-matching.  In an Orderless head a
      * leading variable-length sequence blank (__/___) forces the matcher to
      * enumerate every subset of the subject for that blank *before* a later,
@@ -2527,183 +3031,105 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
      * element carries a positional default (x_.) whose value may depend on its
      * index, which reordering would shift: a head other than Plus/Times while
      * Default has rules.  x_:0 carries its own default and moves freely. */
+    /* Stack scratch shared by the reorder below (its first n_pats slots, when
+     * it reorders) and the Orderless subset / remainder / combination block
+     * (oscratch, after them), so neither costs a malloc in the common case. */
     Expr* reorder_storage[MATCH_REORDER_CAP];
-    if (n_pats >= 2 && pat_head && pat_head->type == EXPR_SYMBOL) {
-        SymbolDef* hd = symtab_node_def(pat_head);
-        if (hd && (hd->attributes & ATTR_ORDERLESS)) {
-            const char* flat_hn = (hd->attributes & ATTR_FLAT) ? pat_head->data.symbol.name : NULL;
-#define MATCH_LATE(q) pat_is_late((q), flat_hn)
-            bool any_opt = false, pos_dep = false, need = false, seen_seq = false;
-            for (size_t i = 0; i < n_pats; i++) {
-                unsigned pf = pat_props(pats[i], flat_hn);
-                if (pf & PP_OPT) {
-                    any_opt = true;
-                    if ((pf & PP_POSOPT) && !defaults_position_free(pat_head)) { pos_dep = true; break; }
-                }
-                if (MATCH_LATE(pats[i])) seen_seq = true;
-                else if (seen_seq) need = true;  /* fixed element after a blank */
+    size_t local_used = 0;
+    /* Nothing to move and no Optional to vary when the level holds neither an
+     * Optional nor a leftover-taker (the common case, and every continuation
+     * of a level already reordered). */
+    if (n_pats >= 2 && (hattr & ATTR_ORDERLESS) && pat_head && pat_head->type == EXPR_SYMBOL
+        && (lvl & (PP_OPT | PP_VARSEQ | PP_FLATGRP))) {
+        const char* flat_hn = lvl_flat;
+        /* Is an element a leftover-taker -- a sequence blank, or (Flat head
+         * flat_hn) an element that may take a group -- judged by what an
+         * Optional wraps?  Those are matched after the fixed elements.  Read
+         * from its flags taken with flat_hn (PP_FLATGRP is masked without a
+         * Flat head, as in the level pass). */
+#define MATCH_LATE_F(f) (((f) & (PP_VARSEQ | PP_FLATGRP)) != 0)
+#define MATCH_LATE(q) \
+        MATCH_LATE_F(pat_props((q), flat_hn) & (flat_hn ? ~0u : ~(unsigned)PP_FLATGRP))
+        bool any_opt = false, pos_dep = false, need = false, seen_seq = false;
+        for (size_t i = 0; i < n_pats; i++) {
+            unsigned pf = pat_props(pats[i], flat_hn);
+            if (!flat_hn) pf &= ~(unsigned)PP_FLATGRP;
+            if (pf & PP_OPT) {
+                any_opt = true;
+                if ((pf & PP_POSOPT) && !defaults_position_free(pat_head)) { pos_dep = true; break; }
             }
-            if (!pos_dep && need) {
-                /* Fast path: reorder into the stack buffer for the common case.
-                 * For a very wide pattern (> MATCH_REORDER_CAP elements) fall
-                 * back to a heap buffer and recurse once so the fail-fast
-                 * ordering still applies -- the recursive call sees fixed
-                 * elements first, so `need` is false and it does not re-reorder.
-                 * This keeps the O(2^n) blowup fix working at any width without
-                 * an arbitrary element cap or a per-call malloc in the common
-                 * case. */
-                Expr** dst = reorder_storage;
-                Expr** heap = NULL;
-                if (n_pats > MATCH_REORDER_CAP) {
-                    heap = malloc(n_pats * sizeof(Expr*));
-                    dst = heap;
-                }
-                size_t w = 0;
-                for (size_t i = 0; i < n_pats; i++)
-                    if (!MATCH_LATE(pats[i])) dst[w++] = pats[i];
-                for (size_t i = 0; i < n_pats; i++)
-                    if (MATCH_LATE(pats[i])) dst[w++] = pats[i];
-                if (heap) {
-                    bool r = match_args_internal(exprs, n_exprs, heap, n_pats, env,
-                                                 condition, pat_head, total_pats, parent);
-                    free(heap);
-                    return r;
-                }
-                pats = dst;
-            }
-            /* Optional defaults are the OUTERMOST loop of a level: every match
-             * with no slot defaulted comes first, then those with the last
-             * Optional slot defaulted, ..., the earliest one counting most:
-             * ReplaceList[s[1] s[2] s[3], r_. q_. s[a_] :> {r, q, a}] gives
-             * the six {s[i], s[j], a} first, then the three r -> 1, then the
-             * three q -> 1.  The in-place default (after the element's own
-             * choices) gives that order on its own when the Optional slot is
-             * first, or last behind slots of fixed width (whose consumption
-             * fixes whether anything is left for it); otherwise split here. */
-            if (any_opt && !pos_dep && opt_variants_needed(pats, n_pats, flat_hn))
-                return match_optional_variants(exprs, n_exprs, pats, n_pats, env, condition,
-                                               pat_head, total_pats, parent);
+            if (MATCH_LATE_F(pf)) seen_seq = true;
+            else if (seen_seq) need = true;  /* fixed element after a blank */
         }
+        if (!pos_dep && need) {
+            /* Fast path: reorder into the stack buffer for the common case.
+             * For a very wide pattern (> MATCH_REORDER_CAP elements) fall
+             * back to a heap buffer and recurse once so the fail-fast
+             * ordering still applies -- the recursive call sees fixed
+             * elements first, so `need` is false and it does not re-reorder.
+             * This keeps the O(2^n) blowup fix working at any width without
+             * an arbitrary element cap or a per-call malloc in the common
+             * case. */
+            Expr** dst = reorder_storage;
+            Expr** heap = NULL;
+            if (n_pats > MATCH_REORDER_CAP) {
+                heap = malloc(n_pats * sizeof(Expr*));
+                dst = heap;
+            }
+            size_t w = 0;
+            for (size_t i = 0; i < n_pats; i++)
+                if (!MATCH_LATE(pats[i])) dst[w++] = pats[i];
+            for (size_t i = 0; i < n_pats; i++)
+                if (MATCH_LATE(pats[i])) dst[w++] = pats[i];
+            if (heap) {
+                bool r = match_args_internal(exprs, n_exprs, heap, n_pats, env,
+                                             condition, pat_head, total_pats, parent);
+                free(heap);
+                return r;
+            }
+            pats = dst;
+            local_used = n_pats;
+        }
+        /* Optional defaults are the OUTERMOST loop of a level: every match
+         * with no slot defaulted comes first, then those with the last
+         * Optional slot defaulted, ..., the earliest one counting most:
+         * ReplaceList[s[1] s[2] s[3], r_. q_. s[a_] :> {r, q, a}] gives
+         * the six {s[i], s[j], a} first, then the three r -> 1, then the
+         * three q -> 1.  The in-place default (after the element's own
+         * choices) gives that order on its own when the Optional slot is
+         * first, or last behind slots of fixed width (whose consumption
+         * fixes whether anything is left for it); otherwise split here. */
+        if (any_opt && !pos_dep && opt_variants_needed(pats, n_pats, flat_hn))
+            return match_optional_variants(exprs, n_exprs, pats, n_pats, env, condition,
+                                           pat_head, total_pats, parent);
     }
 #undef MATCH_LATE
+#undef MATCH_LATE_F
 
     Expr* p = pats[0];
 
-    bool is_optional = false;
-    bool is_shortest = false;
-    bool is_longest = false;
-    Expr* opt_container = p;
-    Expr* bind_sym = NULL;
-    Expr* current_p = p;
-
-    while (current_p->type == EXPR_FUNCTION && current_p->data.function.head->type == EXPR_SYMBOL && current_p->data.function.arg_count >= 1) {
-        const char* head = current_p->data.function.head->data.symbol.name;
-        if (head == SYM_Pattern && current_p->data.function.arg_count == 2) {
-            bind_sym = current_p->data.function.args[0];
-            current_p = current_p->data.function.args[1];
-        } else if (head == SYM_Shortest) {
-            is_shortest = true;
-            current_p = current_p->data.function.args[0];
-        } else if (head == SYM_Longest) {
-            is_longest = true;
-            is_shortest = false;
-            current_p = current_p->data.function.args[0];
-        } else if (head == SYM_Optional) {
-            is_optional = true;
-            opt_container = current_p;
-            current_p = current_p->data.function.args[0];
-        } else {
-            break;
-        }
-    }
-    
-    Expr* opt_pat = current_p;
-
-    /* __?test / ___?test: a PatternTest wrapping a sequence blank applies the
-     * predicate to EVERY matched element.  Strip the PatternTest here (leaving
-     * the bare sequence blank / named sequence blank for the machinery below)
-     * and remember the test; the subset loop re-applies it per element.  A
-     * PatternTest on a non-sequence pattern is deliberately left intact so
-     * match_internal's single-element PatternTest handler runs instead. */
-    Expr* seq_test = NULL;
-    if (opt_pat->type == EXPR_FUNCTION && opt_pat->data.function.head->type == EXPR_SYMBOL
-        && opt_pat->data.function.head->data.symbol.name == SYM_PatternTest
-        && opt_pat->data.function.arg_count == 2) {
-        Expr* pt_inner = opt_pat->data.function.args[0];
-        Expr* tsym = NULL, *tpat = NULL;
-        Expr* seqcheck = pt_inner;
-        if (is_pattern(pt_inner, &tsym, &tpat)) seqcheck = tpat;
-        Expr* dummy_h = NULL; int dummy_ml = 0;
-        if (is_sequence_blank(seqcheck, &dummy_h, &dummy_ml)) {
-            seq_test = opt_pat->data.function.args[1];
-            opt_pat = pt_inner;
-        }
-    }
-
-    /* block___ /; c   (also nested  block___ /; c1 /; c2,  and named
-     * x:(block___ /; c)):  a Condition wrapping a SEQUENCE blank / Repeated.
-     * match_internal's Condition handler can only gate a single matched element,
-     * so a multi-element `x__ /; test` silently failed to match (only the
-     * width-1 case slipped through, because a BlankSequence also matches one
-     * element).  Strip the Condition layer(s) here -- leaving the bare (possibly
-     * named) sequence blank / Repeated for the machinery below -- and remember
-     * the guard chain in `seq_cond`; it is evaluated once, after the sequence is
-     * bound, at each commit point.  Left intact when the inner pattern is NOT a
-     * sequence blank / Repeated, so the well-tested single-element `x_ /; test`
-     * path is unchanged.  A surviving inner name under an already-peeled outer
-     * name (x:(block___ /; c) binds both x and block to the same sequence) is
-     * remembered in `extra_bind_sym`. */
-    Expr* seq_cond = NULL;
-    Expr* extra_bind_sym = NULL;
-    if (opt_pat->type == EXPR_FUNCTION && opt_pat->data.function.head->type == EXPR_SYMBOL
-        && opt_pat->data.function.head->data.symbol.name == SYM_Condition
-        && opt_pat->data.function.arg_count == 2) {
-        Expr* base = opt_pat;
-        while (base->type == EXPR_FUNCTION && base->data.function.head->type == EXPR_SYMBOL
-               && base->data.function.head->data.symbol.name == SYM_Condition
-               && base->data.function.arg_count == 2) {
-            base = base->data.function.args[0];
-        }
-        Expr* iname = NULL, *ipat = NULL;
-        Expr* seqcheck = base;
-        if (is_pattern(base, &iname, &ipat)) seqcheck = ipat;
-        Expr* dh = NULL; int dml = 0;
-        Expr* drp = NULL; int drmin = 0, drmax = -1;
-        bool opts_pat = seqcheck->type == EXPR_FUNCTION
-            && seqcheck->data.function.head->type == EXPR_SYMBOL
-            && seqcheck->data.function.head->data.symbol.name == SYM_OptionsPattern;
-        if (opts_pat) {
-            /* (opts:OptionsPattern[]) /; test: the guard is checked once the
-             * options are bound (the OptionsPattern block below), as for a
-             * sequence blank. It used to never match: FeynCalc's
-             * Isolate[ex_, (opts:OptionsPattern[]) /; opts =!= {}] was dead. */
-            seq_cond = opt_pat;
-            if (iname && !bind_sym) bind_sym = iname;
-            else if (iname) extra_bind_sym = iname;
-            opt_pat = seqcheck;
-        } else if (seqcheck->type == EXPR_FUNCTION
-                   && seqcheck->data.function.head->type == EXPR_SYMBOL
-                   && seqcheck->data.function.head->data.symbol.name == SYM_PatternSequence) {
-            /* PatternSequence[q..] /; test (named or not): the guard needs the
-             * whole consumed run bound, so it is checked by the (named)
-             * PatternSequence block below once the prefix has matched.  Left
-             * to match_internal it was a one-argument test and never matched
-             * (audit PatternSequence#1). */
-            seq_cond = opt_pat;
-            if (iname && !bind_sym) bind_sym = iname;
-            else if (iname) extra_bind_sym = iname;
-            opt_pat = seqcheck;
-        } else if (is_sequence_blank(seqcheck, &dh, &dml)
-            || is_repeated(seqcheck, &drp, &drmin, &drmax)) {
-            seq_cond = opt_pat;              /* guard chain, evaluated at commit */
-            if (iname && bind_sym) {         /* x:(block___ /; c): two names, one seq */
-                extra_bind_sym = iname;
-                opt_pat = seqcheck;          /* bare blank/Repeated; outer name is p_sym */
-            } else {
-                opt_pat = base;              /* bare, or single inner-named Pattern[b,..] */
-            }
-        }
-    }
+    /* The element, destructured once (ElemPeel): the wrappers peeled from it
+     * (Pattern name, Shortest / Longest, Optional), and what each step below
+     * found.  Copied out at once: a nested match may reuse the table slot. */
+    const ElemPeel* pk_d = pat_peel(p);
+    const unsigned pk = pk_d->bits;
+    bool is_optional = (pk & EP_OPTIONAL) != 0;
+    bool is_shortest = (pk & EP_SHORTEST) != 0;
+    bool is_longest = (pk & EP_LONGEST) != 0;
+    Expr* opt_container = pk_d->opt_container;
+    Expr* bind_sym = pk_d->bind_sym;
+    Expr* opt_pat = pk_d->opt_pat;
+    Expr* seq_test = pk_d->seq_test;
+    Expr* seq_cond = pk_d->seq_cond;
+    Expr* extra_bind_sym = pk_d->extra_bind_sym;
+    Expr* inner_p = pk_d->inner_p;
+    Expr* p_sym = pk_d->p_sym;
+    Expr* b_head = pk_d->b_head;
+    Expr* rep_pat = pk_d->rep_pat;
+    const char* cap_hn = pk_d->cap_hn;
+    int min_len = pk_d->min_len;
+    int max_len = pk_d->max_len;
+    pk_d = NULL;
 
     /* Named PatternSequence: x:PatternSequence[q1..qm] binds x to the Sequence
      * of the arguments consumed by q1..qm.  (The unnamed form is spliced away
@@ -2718,53 +3144,16 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
     /* The same applies to a named sequence alternative, x:(PatternSequence[a,
      * b] | c): the body is matched as a one-pattern sequence (the unnamed
      * splice above then picks the branch) and x binds what it consumed. */
-    Expr* named_alt_slot = opt_pat;
-    bool named_seq_alt = opt_pat->type == EXPR_FUNCTION
-        && opt_pat->data.function.head->type == EXPR_SYMBOL
-        && opt_pat->data.function.head->data.symbol.name == SYM_Alternatives
-        && !pat_is_single_elem(opt_pat);
-    bool cond_ps = seq_cond && opt_pat->type == EXPR_FUNCTION
-        && opt_pat->data.function.head->type == EXPR_SYMBOL
-        && opt_pat->data.function.head->data.symbol.name == SYM_PatternSequence;
+    bool named_seq_alt = (pk & EP_NAMEDALT) != 0;
     /* Longest[...] / Shortest[...] around a PatternSequence (named or not)
      * also lands here once the wrapper is peeled: Longest tries the longest
      * prefix first, Shortest (the default order) the shortest.  The unnamed
      * Longest[PatternSequence[a, b]] used to fall through to the
      * single-argument matcher and never match (audit PatternSequence#2). */
-    if (cond_ps || (((bind_sym && bind_sym->type == EXPR_SYMBOL) || is_longest || is_shortest)
-        && opt_pat->type == EXPR_FUNCTION && opt_pat->data.function.head->type == EXPR_SYMBOL
-        && (opt_pat->data.function.head->data.symbol.name == SYM_PatternSequence
-            || named_seq_alt))) {
-        Expr** qs = named_seq_alt ? &named_alt_slot : opt_pat->data.function.args;
-        size_t m = named_seq_alt ? 1 : opt_pat->data.function.arg_count;
-        for (size_t t = 0; t <= n_exprs; t++) {
-            size_t k = is_longest ? n_exprs - t : t;
-            size_t saved = env->count;
-            /* Full boolean sub-match of exprs[0..k) against q1..qm (parent NULL
-             * => success when both sub-lists are exhausted, without firing the
-             * outer callback). */
-            if (match_args_internal(exprs, k, qs, m, env, NULL, pat_head, m, NULL)) {
-                bool okbind = true;
-                Expr* names[2] = { bind_sym, extra_bind_sym };
-                for (int nb = 0; nb < 2 && okbind; nb++) {
-                    if (!names[nb] || names[nb]->type != EXPR_SYMBOL) continue;
-                    Expr* seqv = expr_new_function(expr_new_symbol(SYM_Sequence), NULL, k);
-                    for (size_t i = 0; i < k; i++)
-                        seqv->data.function.args[i] = expr_copy(exprs[i]);
-                    Expr* existing = env_get(env, names[nb]->data.symbol.name);
-                    if (existing) { if (!expr_eq(seqv, existing)) okbind = false; }
-                    else env_set(env, names[nb]->data.symbol.name, seqv);
-                    expr_free(seqv);
-                }
-                if (okbind && seq_cond && !eval_seq_conditions(seq_cond, env)) okbind = false;
-                if (okbind && match_args_internal(exprs + k, n_exprs - k, pats + 1,
-                        n_pats - 1, env, condition, pat_head, total_pats, parent))
-                    return true;
-            }
-            env_rollback(env, saved);
-        }
-        return false;
-    }
+    if (pk & EP_NAMEDPS)
+        return mai_named_seq(exprs, n_exprs, pats, n_pats, env, condition, pat_head,
+                             total_pats, parent, opt_pat, bind_sym, extra_bind_sym,
+                             seq_cond, is_longest, named_seq_alt);
 
     /* OptionsPattern[]: consume the remaining option arguments (each a
      * Rule/RuleDelayed with a symbol/string name, or a List of such rules),
@@ -2773,51 +3162,10 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
      * It is the least-specific, variable-arity slot, so it greedily takes the
      * whole trailing option run; any remaining non-option argument makes this
      * rule fail to match (e.g. f[OptionsPattern[]] does not match f[x]). */
-    if (opt_pat->type == EXPR_FUNCTION
-        && opt_pat->data.function.head->type == EXPR_SYMBOL
-        && opt_pat->data.function.head->data.symbol.name == SYM_OptionsPattern) {
-        /* Not necessarily the last pattern element: s[a__, OptionsPattern[]]
-         * on an Orderless head is sorted to s[OptionsPattern[], a__], and
-         * t[OptionsPattern[], a_] matches t[x] in the reference. So the slot
-         * takes a PREFIX of option arguments -- the longest first, down to
-         * none -- and the rest goes to the later pattern elements. As the last
-         * element only the whole run can succeed, as before. */
-        SymbolDef* phdef = (pat_head && pat_head->type == EXPR_SYMBOL)
-                           ? symtab_node_def(pat_head) : NULL;
-        if (phdef && (phdef->attributes & ATTR_ORDERLESS) && n_exprs > 0) {
-            /* Under an Orderless head the arguments are in canonical order, so
-             * the options need not lead: h[1, o -> v] against the sorted LHS
-             * h[OptionsPattern[], a_] (issue #123). Move the option arguments
-             * to the front -- stable, so their relative order is kept -- and
-             * take a prefix of THAT, longest first, as below. */
-            Expr** ord = malloc(sizeof(Expr*) * n_exprs);
-            size_t nopt = 0, k = 0;
-            for (size_t i = 0; i < n_exprs; i++)
-                if (mo_is_option_rule(exprs[i]) || mo_is_list(exprs[i])) ord[k++] = exprs[i];
-            nopt = k;
-            for (size_t i = 0; i < n_exprs; i++)
-                if (!(mo_is_option_rule(exprs[i]) || mo_is_list(exprs[i]))) ord[k++] = exprs[i];
-            bool ok = false;
-            for (size_t take = nopt + 1; take-- > 0 && !ok; ) {
-                if (n_pats == 1 && take != n_exprs) continue;
-                ok = opt_match_prefix(ord, take, n_exprs, pats, n_pats, opt_pat, bind_sym,
-                                      extra_bind_sym, seq_cond, env, condition, pat_head,
-                                      total_pats, parent);
-            }
-            free(ord);
-            return ok;
-        }
-        size_t run = 0;                    /* leading arguments that are options */
-        while (run < n_exprs && (mo_is_option_rule(exprs[run]) || mo_is_list(exprs[run]))) run++;
-        for (size_t take = run + 1; take-- > 0; ) {
-            if (n_pats == 1 && take != n_exprs) continue;   /* last slot: everything */
-            if (opt_match_prefix(exprs, take, n_exprs, pats, n_pats, opt_pat, bind_sym,
-                                 extra_bind_sym, seq_cond, env, condition, pat_head,
-                                 total_pats, parent))
-                return true;
-        }
-        return false;
-    }
+    if (pk & EP_OPTSPAT)
+        return mai_options_seq(exprs, n_exprs, pats, n_pats, env, condition, pat_head,
+                               total_pats, parent, opt_pat, bind_sym, extra_bind_sym,
+                               seq_cond, hattr);
 
     if (is_optional && is_shortest) {
         size_t saved_env_count = env->count;
@@ -2851,35 +3199,19 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
         }
     }
 
-    Expr* inner_p = opt_pat;
-    Expr* p_sym = bind_sym;
-    int min_len = 0;
-    int max_len = -1;
-    Expr* b_head = NULL;
-    Expr* rep_pat = NULL;
-
-    bool is_seq = false;
-    bool is_rep = false;
-    if (!p_sym && is_pattern(opt_pat, &p_sym, &inner_p)) {
-        is_seq = is_sequence_blank(inner_p, &b_head, &min_len);
-        if (!is_seq && pat_head_is_repeated(inner_p))
-            is_rep = is_repeated_ex(inner_p, &rep_pat, &min_len, &max_len, true);
-    } else {
-        is_seq = is_sequence_blank(inner_p, &b_head, &min_len);
-        if (!is_seq && pat_head_is_repeated(inner_p))
-            is_rep = is_repeated_ex(inner_p, &rep_pat, &min_len, &max_len, true);
+    /* inner_p / p_sym: the element without its name, and the name.  A
+     * sequence blank or a Repeated takes a run of arguments.  A malformed
+     * repeat spec is reported here, at every attempt as before, and the
+     * element is then matched as one argument. */
+    bool is_seq = (pk & EP_SEQ) != 0;
+    bool is_rep = (pk & EP_REP) != 0;
+    if (pk & EP_REP_BAD) {
+        Expr* rp = NULL; int rlo = 0, rhi = -1;
+        (void)is_repeated_ex(inner_p, &rp, &rlo, &rhi, true);
     }
 
-
-    bool is_orderless = false;
-    bool is_flat = false;
-    if (pat_head && pat_head->type == EXPR_SYMBOL) {
-        SymbolDef* def = symtab_node_def(pat_head);
-        if (def) {
-            if (def->attributes & ATTR_FLAT) is_flat = true;
-            if (def->attributes & ATTR_ORDERLESS) is_orderless = true;
-        }
-    }
+    bool is_orderless = pat_head && pat_head->type == EXPR_SYMBOL && (hattr & ATTR_ORDERLESS);
+    bool is_flat = pat_head && pat_head->type == EXPR_SYMBOL && (hattr & ATTR_FLAT);
 
     size_t min_k, max_k;
     if (is_seq) {
@@ -2895,7 +3227,7 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
             if ((size_t)min_len <= n_exprs) { min_k = max_k = n_exprs; }
             else { min_k = 1; max_k = 0; }   /* not enough args for this blank */
         }
-    } else if (is_rep && !pat_is_single_elem(rep_pat)) {
+    } else if (is_rep && (pk & EP_REP_VARW)) {
         /* A variable-width body (PatternSequence[...].., (p | PatternSequence[
          * ...]).., x__..): the repeat bounds count UNITS, not arguments, and a
          * unit's width is only known while matching, so offer every span and
@@ -2926,41 +3258,25 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
          * one (see below). Without this guard the orderless+Flat enumeration is
          * exponential in the factor count even though k > 1 cannot
          * succeed -- dominates Simplify on multi-factor trig products. */
-        if (inner_p && inner_p->type == EXPR_FUNCTION
-            && inner_p->data.function.head
-            && inner_p->data.function.head->type == EXPR_SYMBOL
-            && pat_head && pat_head->type == EXPR_SYMBOL) {
-            const char* inner_hn = inner_p->data.function.head->data.symbol.name;
-            if (inner_hn != pat_head->data.symbol.name
-                && inner_hn != SYM_Blank && inner_hn != SYM_BlankSequence
-                && inner_hn != SYM_BlankNullSequence && inner_hn != SYM_Pattern
-                && !SYM_IS_HOLDPATTERN(inner_hn)
-                && inner_hn != SYM_Alternatives && inner_hn != SYM_Condition
-                && inner_hn != SYM_PatternTest && inner_hn != SYM_Optional
-                && inner_hn != SYM_Shortest && inner_hn != SYM_Longest
-                && inner_hn != SYM_Repeated && inner_hn != SYM_RepeatedNull) {
-                /* A call on another head matches ONE operand, never a group
-                 * pat_head[subset]: not even when that head is OneIdentity and
-                 * its other arguments have defaults.  In the reference
-                 * MatchQ[2 x y, y_^n_. x] is False and ReplaceList[a + b + c,
-                 * n_ o1_. + o2_ :> ...] binds n to a, b or c alone; offering the
-                 * group spans gave those extra matches and made the pattern
-                 * n_?NumberQ o1_. + o2_:0 exponential in the length of the sum
-                 * (FeynCalc's DotSimplify: 4 s on a 16-term sum). */
-                max_k = (n_exprs > 0) ? 1 : 0;
-            }
-        } else if (inner_p && inner_p->type == EXPR_FUNCTION &&
-                   inner_p->data.function.head &&
-                   inner_p->data.function.head->type != EXPR_SYMBOL) {
+        if ((pk & EP_CAP_HEAD) && cap_hn != pat_head->data.symbol.name) {
+            /* A call on another head matches ONE operand, never a group
+             * pat_head[subset]: not even when that head is OneIdentity and
+             * its other arguments have defaults.  In the reference
+             * MatchQ[2 x y, y_^n_. x] is False and ReplaceList[a + b + c,
+             * n_ o1_. + o2_ :> ...] binds n to a, b or c alone; offering the
+             * group spans gave those extra matches and made the pattern
+             * n_?NumberQ o1_. + o2_:0 exponential in the length of the sum
+             * (FeynCalc's DotSimplify: 4 s on a 16-term sum).  (A head that
+             * is a pattern construct may match a group, and is not capped.) */
+            max_k = (n_exprs > 0) ? 1 : 0;
+        } else if (pk & EP_CAP_ALWAYS) {
             /* A call with a pattern (or compound) head, g_[y__] or _[x_],
              * matches one operand, never a group pat_head[subset]: in the
              * reference ReplaceList[ff[a[1], b[2], c[3]], ff[g_[y__], c[3]]
              * :> ...] (ff Flat, Orderless) is {}, and an UpValue
              * q[z_, x_] f_[y__] never tries f -> Times over the other
-             * factors (FeynCalc's DiracTrace PairContract rules). */
-            max_k = (n_exprs > 0) ? 1 : 0;
-        } else if (inner_p && inner_p->type != EXPR_FUNCTION) {
-            /* A literal atom (integer/real/symbol/string/bigint) as a
+             * factors (FeynCalc's DiracTrace PairContract rules).
+             * A literal atom (integer/real/symbol/string/bigint) as a
              * pattern element can only match a single subject element that
              * is structurally equal to it: a constructed pat_head[subset]
              * with k > 1 is a Function and can never equal an atom, so the
@@ -3018,12 +3334,24 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
      * index combination (k ints) of every span and every combination tried by
      * the loop below fit in ONE block of n_exprs pointers + n_exprs ints.  Each
      * combination's recursion has returned before the next combination is
-     * extracted, so the block is reused throughout; it is allocated once per
-     * call instead of three times per combination (that malloc/free pair was
-     * the largest single cost of matching a Times/Plus pattern). */
+     * extracted, so the block is reused throughout.  It lives in the frame's
+     * scratch (reorder_storage, after the reorder's slots) whenever it fits,
+     * and on the heap only for a wider level: the malloc/free pair it cost at
+     * every Orderless call was a sixth of the time of the issue #211 loops. */
     Expr** oscratch = NULL;
-    if (is_orderless && min_k <= max_k && n_exprs > 0)
-        oscratch = malloc(n_exprs * (sizeof(Expr*) + sizeof(int)));
+    bool oscratch_heap = false;
+    if (is_orderless && min_k <= max_k && n_exprs > 0) {
+        /* n_exprs pointers, then n_exprs ints rounded up to pointer slots:
+         * in the frame's scratch after the reorder's slots when they fit. */
+        size_t slots = n_exprs + (n_exprs * sizeof(int) + sizeof(Expr*) - 1) / sizeof(Expr*);
+        if (local_used + slots <= MATCH_REORDER_CAP) {
+            oscratch = reorder_storage + local_used;
+        } else {
+            oscratch = malloc(slots * sizeof(Expr*));
+            oscratch_heap = true;
+        }
+    }
+#define OSCRATCH_RELEASE() do { if (oscratch_heap) free(oscratch); } while (0)
 
     /* Enumeration order.  The reference enumerates the matches of one level
      * (one call's arguments) in this order, for every head:
@@ -3050,7 +3378,7 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
      * run in slot order (defer_run_all), with their alternatives backtracking
      * against each other, then the condition, then the parent.  Deferral only
      * happens where it changes the order: the slot has alternatives
-     * (pat_multi_alt) and some later slot still has a choice of elements --
+     * (pat_lit_malt) and some later slot still has a choice of elements --
      * or an earlier slot of the level is already deferred (whose alternatives
      * must then stay outside this slot's).  A slot that matches its element
      * in at most one way -- the common case -- is matched in place as before,
@@ -3193,7 +3521,7 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
                                           is_orderless ? NULL : pat_head, seq_commit, &sc)
                         : seq_commit(env, &sc);
                     if (done) {
-                        free(oscratch);
+                        OSCRATCH_RELEASE();
                         return true;
                     }
                 }
@@ -3267,7 +3595,7 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
                                                             n_pats - 1, env, NULL, pat_head,
                                                             total_pats, &df.pm)) {
                             expr_free(matched_val);
-                            free(oscratch);
+                            OSCRATCH_RELEASE();
                             return true;
                         }
                     } else if (bind_ok) {
@@ -3286,7 +3614,7 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
                         }
                         if (match_internal(matched_val, inner_p, env, kont)) {
                             expr_free(matched_val);
-                            free(oscratch);
+                            OSCRATCH_RELEASE();
                             return true;
                         }
                     }
@@ -3301,7 +3629,8 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
         } while (is_orderless && !lit_done && next_combination(comb, n_exprs, (int)k));
         }
     }
-    free(oscratch);
+    OSCRATCH_RELEASE();
+#undef OSCRATCH_RELEASE
 
     if (is_optional && !is_shortest) {
         size_t saved_env_count = env->count;

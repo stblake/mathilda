@@ -66,4 +66,14 @@ void attr_init(void);
 // ATTR_LOCKED; called by core_init after every builtin is registered.
 void attr_seed_locked(void);
 
+/* Record an attribute change of one symbol from `before` to `after`.  The
+ * matcher's pattern-property table (expr.h) caches answers that depend on the
+ * Orderless and Flat bits of heads inside a pattern; a change of either bit
+ * advances its epoch, which invalidates every entry.  Every writer of a
+ * SymbolDef's attributes after startup calls this (the C-side registrations
+ * in the *_init functions run before any pattern is matched). */
+static inline void attr_note_change(uint32_t before, uint32_t after) {
+    if ((before ^ after) & (ATTR_ORDERLESS | ATTR_FLAT)) g_pp_attr_epoch++;
+}
+
 #endif // ATTR_H

@@ -302,24 +302,34 @@ uint64_t expr_hash(const Expr* e);
  * Orderless comparison recomputes instead of using the pre-mutation value. A
  * no-op on NULL and on nodes never hashed/compared. */
 /* The matcher's per-element pattern-property table (src/match.c, issue #211),
- * a direct-mapped cache keyed by node ADDRESS.  It holds no reference: a node
- * is dropped from it when it is physically freed (expr_free) or rewritten in
- * place (expr_invalidate_hash), so an address is never matched to a dead or
- * changed node.  patprop_forget is that hook: one load and a compare. */
-#define PP_CACHE_BITS 12
+ * a two-way set-associative cache keyed by node ADDRESS (PP_CACHE_BITS counts
+ * entries; a set is two adjacent entries, patprop_slot its first).  It holds
+ * no reference: a node is dropped from it when it is physically freed
+ * (expr_free) or rewritten in place (expr_invalidate_hash), so an address is
+ * never matched to a dead or changed node.  patprop_forget is that hook: two
+ * loads and compares, in one set. */
+#define PP_CACHE_BITS 14
 typedef struct PatPropEntry {
     const struct Expr* node;
     const char* flat_hn;
     unsigned flags;
+    unsigned epoch;    /* g_pp_attr_epoch when the flags were computed */
 } PatPropEntry;
 extern PatPropEntry g_pp_cache[1u << PP_CACHE_BITS];
+/* One property (multi-way, see pat_lit_malt in match.c) reads the Orderless
+ * and Flat attributes of the heads inside an element, so an entry is valid
+ * only while those attributes are unchanged: every change of either bit on
+ * any symbol advances this epoch (attr_note_change, attr.h), and an entry
+ * whose epoch differs is recomputed on lookup -- one integer compare. */
+extern unsigned g_pp_attr_epoch;
 static inline size_t patprop_slot(const Expr* q) {
     uintptr_t a = (uintptr_t)q;
-    return (size_t)(((a >> 5) ^ (a >> (5 + PP_CACHE_BITS))) & ((1u << PP_CACHE_BITS) - 1));
+    return (size_t)(((a >> 5) ^ (a >> (4 + PP_CACHE_BITS))) & ((1u << (PP_CACHE_BITS - 1)) - 1)) << 1;
 }
 static inline void patprop_forget(const Expr* e) {
     PatPropEntry* p = &g_pp_cache[patprop_slot(e)];
-    if (p->node == e) p->node = NULL;
+    if (p[0].node == e) p[0].node = NULL;
+    if (p[1].node == e) p[1].node = NULL;
 }
 
 static inline void expr_invalidate_hash(Expr* e) {

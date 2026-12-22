@@ -2007,6 +2007,7 @@ static void core_clear_all_one(const char* name) {
     symtab_clear_symbol(name);          /* values */
     SymbolDef* def = symtab_get_def(name);
     if (def->attributes != 0 || def->numeric_q) {   /* attributes, NumericQ[s] = True */
+        attr_note_change(def->attributes, 0);
         def->attributes = 0;
         def->numeric_q = 0;
         eval_rule_epoch_bump();

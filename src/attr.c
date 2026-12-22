@@ -326,6 +326,7 @@ void set_attributes(const char* symbol_name, uint32_t attrs) {
     SymbolDef* def = symtab_get_def(symbol_name);
     if (def) {
         if (def->attributes != attrs) {
+            attr_note_change(def->attributes, attrs);
             def->attributes = attrs;
             /* Attribute changes (Hold*, Listable, Flat, Orderless,
              * NumericFunction, Protected, OneIdentity, ...) all change
@@ -416,6 +417,7 @@ static void remove_single_attribute(SymbolDef* def, Expr* attr_expr) {
             if (bit != c && (bit & c) == bit && (def->attributes & c) == c) return;
         }
         if (bit != ATTR_NONE && (def->attributes & bit)) {
+            attr_note_change(def->attributes, def->attributes & ~bit);
             def->attributes &= ~bit;
             /* Real attribute change -- invalidate cached evaluations (and any
              * GROUND node using this head) by advancing the rule epoch. */
@@ -435,6 +437,7 @@ static void add_single_attribute(SymbolDef* def, Expr* attr_expr) {
          * it is present: SetAttributes[h, HoldAll] on a HoldFirst h used to
          * see the overlap and add nothing. */
         if (bit != ATTR_NONE && (def->attributes & bit) != bit) {
+            attr_note_change(def->attributes, def->attributes | bit);
             def->attributes |= bit;
             /* Real attribute change -- invalidate cached evaluations (and any
              * GROUND node using this head) by advancing the rule epoch. */
