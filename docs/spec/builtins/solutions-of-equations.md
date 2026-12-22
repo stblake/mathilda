@@ -19,6 +19,18 @@ called on entry by `Solve`, `Reduce`, `Resolve`, `NSolve`, `FindInstance`,
 (there `x[0] == {0, 1}` is one equation in a vector-valued unknown). `Equal`
 itself never threads: `{x, y} == {1, 2}` stays an `Equal` of lists.
 
+**Equations between power series (issue #215).** An equation with a
+`SeriesData` side is read as its coefficient equations, exactly as
+`LogicalExpand` expands it, inside a bare equation, a List or an And:
+`Solve[(a[1] - 1) + (a[2] - 2) x + O[x]^2 == 0, {a[1], a[2]}]` is
+`{{a[1] -> 1, a[2] -> 2}}`, and `Solve[(a[1] - 1) + (a[2] - 2) x + O[x]^2 == 0, a[1]]`
+is `{}` (the x^1 coefficient fixes `a[2]`, a parameter here). Before, the
+whole `SeriesData` was solved for as if it were a variable. Without variables
+the unknowns are those of the coefficient equations, so
+`Solve[(a[1] - 1) + (a[2] - 2) x + O[x]^2 == 0]` gives `{{a[1] -> 1, a[2] -> 2}}`;
+the reference implementation returns `{}` there, which would say the equation
+has no solution.
+
 **Coincident inverse-trig branches.** `Sin`, `Cos`, `Sec`, `Csc`, `Sinh` and
 `Cosh` equations give two families sharing one `C[k]`; when their offsets
 differ by a whole number of periods they are one family and only the principal
@@ -1778,6 +1790,39 @@ here may differ cosmetically (`Table[in == out, ...]` over the atoms is still al
 `True`).
 
 **Wave 5 (2026-11).** An equation (inequation) between lists of the same length is the conjunction (disjunction) of the componentwise ones: `{a, b} == {c, d}` is `a == c && b == d`.
+
+**Equations between power series (issue #215).** An equation with a `SeriesData`
+side is the conjunction of one equation per power, up to the lower of the two
+orders; equations that are `True` are dropped, and one that is `False` makes the
+whole conjunction `False`. This is the "equate coefficients" step of a power-series
+solution. The other side may be a series, a polynomial, a constant or any
+expression the series arithmetic can expand (`Sin[x]`, `q[x]`); fractional powers
+and negative powers are covered, a multivariate (nested) series gives one equation
+per monomial, and an n-ary `Equal` is the chain of its adjacent pairs. Each
+equation is `c == 0`, where `c` is the coefficient of the difference of the two
+sides, taken in canonical order (the later side minus the earlier), as the
+reference implementation writes it.
+
+- `LogicalExpand[(a[1] - 1) + (a[2] - 2) x + O[x]^2 == 0] -> -1 + a[1] == 0 && -2 + a[2] == 0`.
+- `LogicalExpand[1 + a x + O[x]^2 == 1 + 2 x + O[x]^3] -> -2 + a == 0` (the lower order; the `True` constant equation is dropped).
+- `LogicalExpand[a/x + b + O[x] == 3/x + 5 + O[x]] -> -3 + a == 0 && -5 + b == 0`.
+- `LogicalExpand[a + b x + O[x]^3 == c + d x + O[x]^3] -> -a + c == 0 && -b + d == 0`.
+- `LogicalExpand[a + b y + O[y]^2 == c + d x + O[x]^2] -> b == 0 && a - c == 0 && -d == 0` (series in different variables).
+- `LogicalExpand[1 + O[x] == 1 + O[x]] -> True`; `LogicalExpand[x + O[x]^2 == 0] -> False`.
+
+The expansion applies where the equation occurs positively (inside `And`, `Or`,
+`Implies`'s conclusion, a `Not` of an inequation). A negated equation stays one
+literal: `LogicalExpand[a + O[x]^2 != 0]` and the negative branch of an `Xor` keep
+`SeriesData[...] != 0`. Series that cannot be combined (different expansion points)
+leave the equation as it is. `Solve` reads a series equation the same way (see
+`Solve`), so `Solve[LogicalExpand[D[ser, x] == ser]]` with
+`ser = Sum[a[k] x^k, {k, 0, 4}] + O[x]^5 /. a[0] -> 1` is
+`{{a[1] -> 1, a[2] -> 1/2, a[3] -> 1/6, a[4] -> 1/24}}`.
+
+**Output order.** The conjuncts of each clause, and the clauses, are listed in
+canonical order, as the reference implementation does:
+`LogicalExpand[z || y && x || w] -> w || z || x && y`,
+`LogicalExpand[c == 0 && z == 0 && a == 0] -> a == 0 && c == 0 && z == 0`.
 
 ## NotElement
 

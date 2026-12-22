@@ -2168,10 +2168,74 @@ Expr* builtin_solve(Expr* res) {
     return r;
 }
 
+/* An equation between power series (a SeriesData side) is the conjunction of
+ * its coefficient equations, one per power up to the lower order: rewrite each
+ * such equation of the system (a bare equation, or one inside a List or And)
+ * through LogicalExpand, which does exactly that (issue #215).  Without this
+ * the system dispatch solved for the whole SeriesData as if it were a
+ * variable.  Returns an owned copy of `sys`; *changed reports a rewrite. */
+static bool solve_eq_has_series(const Expr* eq) {
+    if (!head_is(eq, SYM_Equal)) return false;
+    for (size_t i = 0; i < eq->data.function.arg_count; i++)
+        if (head_is(eq->data.function.args[i], SYM_SeriesData)) return true;
+    return false;
+}
+static Expr* solve_expand_series_eqs(const Expr* sys, bool* changed) {
+    if (solve_eq_has_series(sys)) {
+        Expr* le = expr_new_function(expr_new_symbol(SYM_LogicalExpand),
+                                     (Expr*[]){ expr_copy((Expr*)sys) }, 1);
+        Expr* r = eval_and_free(le);
+        if (r && !expr_eq(r, sys)) { *changed = true; return r; }
+        if (r) expr_free(r);
+        return expr_copy((Expr*)sys);
+    }
+    if (head_is(sys, SYM_List) || head_is(sys, SYM_And)) {
+        size_t n = sys->data.function.arg_count;
+        bool any = false;
+        for (size_t i = 0; i < n && !any; i++)
+            any = solve_eq_has_series(sys->data.function.args[i]);
+        if (!any) return expr_copy((Expr*)sys);
+        /* a conjunction produced for an element is spliced into the List */
+        size_t cap = n ? n : 1, m = 0;
+        Expr** a = (Expr**)malloc(cap * sizeof(Expr*));
+        for (size_t i = 0; i < n; i++) {
+            Expr* r = solve_expand_series_eqs(sys->data.function.args[i], changed);
+            size_t k = head_is(r, SYM_And) ? r->data.function.arg_count : 1;
+            if (m + k > cap) { while (m + k > cap) cap *= 2; a = (Expr**)realloc(a, cap * sizeof(Expr*)); }
+            if (head_is(r, SYM_And)) {
+                for (size_t j = 0; j < k; j++) a[m++] = expr_copy(r->data.function.args[j]);
+                expr_free(r);
+            } else {
+                a[m++] = r;
+            }
+        }
+        Expr* out = expr_new_function(expr_copy(sys->data.function.head), a, m);
+        free(a);
+        return out;
+    }
+    return expr_copy((Expr*)sys);
+}
+
 static Expr* builtin_solve_impl(Expr* res) {
     if (!res || res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
     if (argc < 1) return NULL;
+
+    /* Series equations -> coefficient equations (issue #215); the rewritten
+     * call is re-evaluated by the evaluator. */
+    {
+        bool changed = false;
+        Expr* sys = solve_expand_series_eqs(res->data.function.args[0], &changed);
+        if (changed) {
+            Expr** na = (Expr**)malloc(argc * sizeof(Expr*));
+            na[0] = sys;
+            for (size_t i = 1; i < argc; i++) na[i] = expr_copy(res->data.function.args[i]);
+            Expr* call = expr_new_function(expr_copy(res->data.function.head), na, argc);
+            free(na);
+            return call;
+        }
+        expr_free(sys);
+    }
 
     /* Walk trailing args, peeling options.  Position of first option
      * = end of positional args. */

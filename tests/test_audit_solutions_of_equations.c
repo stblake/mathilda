@@ -173,6 +173,54 @@ static void test_wave5_g5(void) {
 }
 /* ---- Wave 5 G5 END ---- */
 
+/* Issue #215: an equation between power series is one equation per power,
+ * up to the lower of the two orders, with the True ones dropped; expected
+ * values are the reference implementation's. */
+static void test_series_equations(void) {
+    audit_chk("LE#215", "LogicalExpand[(a[1] - 1) + (a[2] - 2) x + O[x]^2 == 0]", "-1 + a[1] == 0 && -2 + a[2] == 0");
+    audit_chk("LE#215", "LogicalExpand[1 + a x + O[x]^2 == 1 + 2 x + O[x]^3]", "-2 + a == 0");
+    audit_chk("LE#215", "LogicalExpand[a/x + b + O[x] == 3/x + 5 + O[x]]", "-3 + a == 0 && -5 + b == 0");
+    audit_chk("LE#215", "LogicalExpand[1 + O[x] == 1 + O[x]]", "True");
+    audit_chk("LE#215", "LogicalExpand[x + O[x]^2 == 0]", "False");
+    audit_chk("LE#215", "LogicalExpand[a + b x + O[x]^3 == 1 + 2 x + 3 x^2]", "False");
+    audit_chk("LE#215", "LogicalExpand[a + b x + c x^2 + O[x]^3 == 1 + x]", "-1 + a == 0 && -1 + b == 0 && c == 0");
+    audit_chk("LE#215", "LogicalExpand[5 == a + b x + O[x]^3]", "-5 + a == 0 && b == 0");
+    audit_chk("LE#215", "LogicalExpand[a + b x + O[x]^3 == c + d x + O[x]^3]", "-a + c == 0 && -b + d == 0");
+    audit_chk("LE#215", "LogicalExpand[a x^2 + O[x]^3 == b + O[x]^3]", "-a == 0 && b == 0");
+    audit_chk("LE#215", "LogicalExpand[a + b x + O[x]^2 == Sin[x]]", "-a == 0 && 1 - b == 0");
+    audit_chk("LE#215", "LogicalExpand[a + b x + O[x]^2 == q[x]]", "a - q[0] == 0 && b - Derivative[1][q][0] == 0");
+    audit_chk("LE#215", "LogicalExpand[a + b Sqrt[x] + O[x] == 0]", "a == 0 && b == 0");
+    audit_chk("LE#215", "LogicalExpand[x^(1/2) a + b x + O[x]^2 == c x^(1/3) + O[x]]", "a == 0 && -c == 0");
+    audit_chk("LE#215", "LogicalExpand[a + b (x - 1) + O[x, 1]^2 == c + d x]", "b - d == 0 && a - c - d == 0");
+    audit_chk("LE#215", "LogicalExpand[a + b y + O[y]^2 == c + d x + O[x]^2]", "b == 0 && a - c == 0 && -d == 0");
+    audit_chk("LE#215", "LogicalExpand[Series[z + q x + r y + a x y, {x, 0, 1}, {y, 0, 1}] == 0]", "a == 0 && q == 0 && r == 0 && z == 0");
+    audit_chk("LE#215", "LogicalExpand[Equal[a + b x + O[x]^2, 0, c + O[x]^2]]", "a == 0 && b == 0 && c == 0");
+    /* logical position: expanded where positive, one literal where negative */
+    audit_chk("LE#215", "LogicalExpand[(a - 1) + O[x]^2 != 0]", "(-1 + a) + O[x]^2 != 0");
+    audit_chk("LE#215", "LogicalExpand[!(a + b x + O[x]^2 != 0)]", "a == 0 && b == 0");
+    audit_chk("LE#215", "LogicalExpand[p && (a + b x + O[x]^2 == 0)]", "p && a == 0 && b == 0");
+    audit_chk("LE#215", "LogicalExpand[Implies[q, a + b x + O[x]^2 == 0]]", "a == 0 && b == 0 || !q");
+    audit_chk("LE#215", "LogicalExpand[Xor[a + O[x]^2 == 0, p]]", "p && a + O[x]^2 != 0 || a == 0 && !p");
+    audit_chk("LE#215", "LogicalExpand[a + b x + O[x]^2 == 0 && (c + d x + O[x]^2 == 0 || e == 1)]",
+              "a == 0 && b == 0 && e == 1 || a == 0 && b == 0 && c == 0 && d == 0");
+    audit_chk("LE#215", "LogicalExpand[x + O[x]^2 == 0 || q]", "q");
+    /* series that cannot be combined stay one equation */
+    audit_chk("LE#215", "LogicalExpand[a + b (x - 1) + O[x, 1]^2 == c + d x + O[x]^2]",
+              "a + b (x - 1) + O[x - 1]^2 == c + d x + O[x]^2");
+    /* canonical order of conjuncts and disjuncts */
+    audit_chk("LE#215", "LogicalExpand[z || y && x || w]", "w || z || x && y");
+    audit_chk("LE#215", "LogicalExpand[c == 0 && z == 0 && a == 0]", "a == 0 && c == 0 && z == 0");
+    /* the classroom use: equate coefficients, then Solve */
+    audit_chk("Solve#215", "ser = Sum[a[k] x^k, {k, 0, 4}] + O[x]^5 /. a[0] -> 1; Solve[LogicalExpand[D[ser, x] == ser]]",
+              "{{a[1] -> 1, a[2] -> 1/2, a[3] -> 1/6, a[4] -> 1/24}}");
+    audit_chk("Solve#215", "Solve[(a[1] - 1) + (a[2] - 2) x + O[x]^2 == 0, {a[1], a[2]}]", "{{a[1] -> 1, a[2] -> 2}}");
+    audit_chk("Solve#215", "Solve[(a[1] - 1) + (a[2] - 2) x + O[x]^2 == 0]", "{{a[1] -> 1, a[2] -> 2}}");
+    audit_chk("Solve#215", "Solve[(a[1] - 1) + (a[2] - 2) x + O[x]^2 == 0, a[1]]", "{}");
+    audit_chk("Solve#215", "Solve[{(a - 1) + (b - 1) x + O[x]^2 == 0, c == 2}, {a, b, c}]", "{{a -> 1, b -> 1, c -> 2}}");
+    audit_chk("Solve#215", "Solve[x + O[x]^2 == 0, a]", "{}");
+    audit_chk("Solve#215", "ClearAll[ser]; 0", "0");
+}
+
 int main(void) {
     audit_init();
     TEST(test_root_multiplicity);
@@ -184,5 +232,6 @@ int main(void) {
     TEST(test_s11_special_values);
     TEST(test_wave4_solve);
     TEST(test_wave5_g5);
+    TEST(test_series_equations);
     return audit_finish("audit_solutions_of_equations");
 }

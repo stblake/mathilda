@@ -1275,7 +1275,7 @@ static void test_logical_expand(void) {
     /* Xor expands to its odd-parity minterms. */
     run_test("LogicalExpand[Xor[p, q, r]]",
              "Or[And[p, q, r], And[p, Not[q], Not[r]], "
-             "And[Not[p], q, Not[r]], And[Not[p], Not[q], r]]");
+             "And[q, Not[p], Not[r]], And[r, Not[p], Not[q]]]");
 
     /* Absorption over relational atoms (treated as opaque Booleans). */
     run_test("LogicalExpand[x == a && y == b || x == a || y == b]",

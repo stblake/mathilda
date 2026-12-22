@@ -216,11 +216,93 @@ static Dnf dnf_or(Dnf a, Dnf b) {
 }
 
 /* ------------------------------------------------------------------ *
+ *  Equations between power series (issue #215)                        *
+ * ------------------------------------------------------------------ */
+
+static bool le_is_series(const Expr* e) {
+    return is_head_sym(e, SYM_SeriesData) && nargs(e) == 6 && is_head_sym(argn(e, 2), SYM_List);
+}
+
+/* `Equal[c, 0]`, evaluated unless c is itself a series (a coefficient of a
+ * multivariate series): that equation is left for the caller to expand. */
+static Expr* le_coeff_eq(const Expr* c) {
+    Expr* eq = expr_new_function(expr_new_symbol(SYM_Equal),
+                                 (Expr*[]){ xcopy(c), expr_new_integer(0) }, 2);
+    if (le_is_series(c)) return eq;
+    Expr* r = evaluate(eq);
+    expr_free(eq);
+    return r;
+}
+
+/* One pair `l == r` with a series on at least one side.  The difference is
+ * taken in canonical order, later minus earlier -- the orientation of the
+ * reference implementation (a + b x + O[x]^2 == c + d x + O[x]^2 gives
+ * -a + c == 0, a + b x + O[x]^2 == 5 gives -5 + a == 0) -- and evaluated by the
+ * series arithmetic, which converts a non-series side and truncates at the
+ * lower of the two orders.  The result is the And of `c_k == 0` over its
+ * coefficients; NULL when the difference is not a series (the sides cannot be
+ * combined: different expansion points, a list side). */
+static Expr* le_series_pair(const Expr* l, const Expr* r) {
+    if (!le_is_series(l) && !le_is_series(r)) return NULL;
+    const Expr* first  = l;
+    const Expr* second = r;
+    if (expr_compare(l, r) > 0) { first = r; second = l; }
+    Expr* neg = expr_new_function(expr_new_symbol(SYM_Times),
+                                  (Expr*[]){ expr_new_integer(-1), xcopy(first) }, 2);
+    Expr* sum = expr_new_function(expr_new_symbol(SYM_Plus),
+                                  (Expr*[]){ xcopy(second), neg }, 2);
+    Expr* d = evaluate(sum);
+    expr_free(sum);
+    if (!le_is_series(d)) { expr_free(d); return NULL; }
+    const Expr* cl = argn(d, 2);
+    size_t m = nargs(cl);
+    Expr** eqs = malloc((m ? m : 1) * sizeof(Expr*));
+    for (size_t i = 0; i < m; i++) eqs[i] = le_coeff_eq(argn(cl, i));
+    Expr* out = expr_new_function(expr_new_symbol(SYM_And), eqs, m);  /* And[] = True */
+    free(eqs);
+    expr_free(d);
+    return out;
+}
+
+/* An equation with a SeriesData side, as the equivalent conjunction of one
+ * equation per power up to the lower of the orders (issue #215); an n-ary
+ * Equal is the chain of its adjacent pairs.  Returns an owned, unevaluated
+ * And (to be expanded by to_dnf: its True conjuncts vanish, a False one
+ * collapses it, a series coefficient's equation is expanded in turn), or NULL
+ * when `eq` is not such an equation. */
+static Expr* le_series_equation(const Expr* eq) {
+    if (!is_head_sym(eq, SYM_Equal) || nargs(eq) < 2) return NULL;
+    size_t n = nargs(eq);
+    bool any = false;
+    for (size_t i = 0; i < n && !any; i++) any = le_is_series(argn(eq, i));
+    if (!any) return NULL;
+    if (n == 2) return le_series_pair(argn(eq, 0), argn(eq, 1));
+    Expr** pairs = malloc((n - 1) * sizeof(Expr*));
+    for (size_t i = 0; i + 1 < n; i++)
+        pairs[i] = expr_new_function(expr_new_symbol(SYM_Equal),
+                       (Expr*[]){ xcopy(argn(eq, i)), xcopy(argn(eq, i + 1)) }, 2);
+    Expr* out = expr_new_function(expr_new_symbol(SYM_And), pairs, n - 1);
+    free(pairs);
+    return out;
+}
+
+/* ------------------------------------------------------------------ *
  *  Recursive DNF builder                                              *
  * ------------------------------------------------------------------ */
 
 static Dnf to_dnf(const Expr* e);
 static Dnf to_dnf_neg(const Expr* e);   /* DNF of Not[e] */
+
+/* A series equation in positive position becomes its coefficient equations;
+ * in negative position it stays one literal (`s != 0`), as in the reference
+ * implementation.  `!(s != 0)` is the positive equation. */
+static bool series_eq_dnf(const Expr* e, Dnf* out) {
+    Expr* x = le_series_equation(e);
+    if (!x) return false;
+    *out = to_dnf(x);
+    expr_free(x);
+    return true;
+}
 
 static Dnf leaf_dnf(const Expr* e, bool neg) {
     Dnf d = dnf_false();
@@ -329,6 +411,7 @@ static Dnf to_dnf(const Expr* e) {
     if (is_head_sym(e, SYM_Equivalent))               return equivalent_dnf(e, false);
     if ((is_head_sym(e, SYM_Element) || is_head_sym(e, SYM_NotElement)) && nargs(e) == 2 && is_container(argn(e, 0)))
         return element_multi_dnf(e, is_head_sym(e, SYM_NotElement));
+    { Dnf d; if (series_eq_dnf(e, &d)) return d; }
     return leaf_dnf(e, false);
 }
 
@@ -347,6 +430,13 @@ static Dnf to_dnf_neg(const Expr* e) {
     if (is_head_sym(e, SYM_Equivalent))               return equivalent_dnf(e, true);
     if ((is_head_sym(e, SYM_Element) || is_head_sym(e, SYM_NotElement)) && nargs(e) == 2 && is_container(argn(e, 0)))
         return element_multi_dnf(e, !is_head_sym(e, SYM_NotElement));
+    if (is_head_sym(e, SYM_Unequal) && nargs(e) == 2) {
+        Expr* eq = relhead_swap(e, SYM_Equal);
+        Dnf d;
+        bool hit = series_eq_dnf(eq, &d);
+        expr_free(eq);
+        if (hit) return d;
+    }
     return leaf_dnf(e, true);
 }
 
@@ -354,18 +444,26 @@ static Dnf to_dnf_neg(const Expr* e) {
  *  Emission                                                           *
  * ------------------------------------------------------------------ */
 
+/* The output lists its conjuncts, and its disjuncts, in canonical order, as
+ * the reference implementation does (a + b y + O[y]^2 == c + d x + O[x]^2 is
+ * b == 0 && a - c == 0 && -d == 0, z || x && y || w is w || z || x && y). */
+static int expr_ptr_cmp(const void* p, const void* q) {
+    return expr_compare(*(Expr* const*)p, *(Expr* const*)q);
+}
 static Expr* clause_to_expr(const Clause* c) {
     if (c->n == 1) return expr_copy(c->lit[0]);
-    Expr** a = malloc(sizeof(Expr*) * c->n);
+    Expr** a = malloc(sizeof(Expr*) * (size_t)(c->n > 0 ? c->n : 1));
     for (int i = 0; i < c->n; i++) a[i] = expr_copy(c->lit[i]);
+    qsort(a, (size_t)c->n, sizeof(Expr*), expr_ptr_cmp);
     Expr* r = expr_new_function(expr_new_symbol(SYM_And), a, (size_t)c->n);
     free(a);
     return r;
 }
 static Expr* dnf_to_expr(const Dnf* d) {
     if (d->n == 1) return clause_to_expr(&d->cl[0]);
-    Expr** a = malloc(sizeof(Expr*) * d->n);
+    Expr** a = malloc(sizeof(Expr*) * (size_t)(d->n > 0 ? d->n : 1));
     for (int i = 0; i < d->n; i++) a[i] = clause_to_expr(&d->cl[i]);
+    qsort(a, (size_t)d->n, sizeof(Expr*), expr_ptr_cmp);
     Expr* r = expr_new_function(expr_new_symbol(SYM_Or), a, (size_t)d->n);
     free(a);
     return r;
@@ -2919,7 +3017,9 @@ void reduce_companions_init(void) {
         "\tabsorption laws, and expanding Implies and Xor.  Returns True for a\n"
         "\ttautology and False for a contradiction.  Every non-logical\n"
         "\tsubexpression is treated as an opaque Boolean atom (no domain\n"
-        "\treasoning), so e.g. x==a and x!=a are complementary literals.");
+        "\treasoning), so e.g. x==a and x!=a are complementary literals.\n"
+        "\tAn equation between power series (a SeriesData side) becomes one\n"
+        "\tequation per power up to the lower order, the True ones dropped.");
     symtab_set_docstring("NotElement",
         "NotElement[x, dom]\n"
         "\tThe statement that x is not an element of the domain dom -- the\n"
