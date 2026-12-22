@@ -11426,54 +11426,13 @@ Out[4]= {True, False}
 
 ## InverseLaplaceTransform
 - `InverseLaplaceTransform[F, s, t]`, a program in `src/internal/Transforms.m` (read on first use).
-  A list `F` is threaded over (`InverseLaplaceTransform[{1/s, 1/s^2}, s, t]` is `{1, t}`);
-  `InverseLaplaceTransform[F, {s1, s2, ...}, {t1, t2, ...}]` inverts one variable at a time; the
-  option `Assumptions` is added to `$Assumptions` (`Exp[-k Sqrt[s]]` with `Assumptions -> k > 0`
-  drops its `ConditionalExpression`), other options are accepted and change nothing.
   `F` is split into terms (linearity; factors free of `s` come out) and each term is inverted by,
   in order:
-  1. delays and geometric series of delays (issue #227). Every exponential whose exponent has a
-     part linear in `s`, `E^(a s + rest)`, is a shift (hyperbolic functions of a linear argument
-     are first written as exponentials; `rest` -- a constant, `-Sqrt[s]` -- stays with the
-     transform). The coefficients `a` must be commensurable, with unit `w > 0` (a symbolic `w` is
-     taken positive, as for `E^(-a s)/s -> HeavisideTheta[t - a]`); with `z = E^(-w s)`, `F` is
-     factored *exactly* as `Sum_j z^j c_j(s)/(D(z) Ds(s))`. A denominator factor holding both
-     `z` and `s` (`1/(s + E^-s)`), an exponential inside another function (`Log[1 + E^-s]`) or
-     an advance (`D(0) = 0`: `E^(2 s)/s`) is a decline -- an exponential is never dropped. With
-     `g_j = L^-1[c_j/Ds]` and `1/D(z) = Sum_l a_l z^(m l)`,
-     `f(t) = Sum_j Sum_l a_l g_j(t - (j + m l) w)`, for each `t` a finite sum to
-     `Floor[(t - j w)/(m w)]`:
-     - `D = 1`, a plain delay: `HeavisideTheta[t - c] g(t - c)` (a `DiracDelta` term carries no
-       `HeavisideTheta`: `E^(-s)` gives `DiracDelta[-1 + t]`);
-     - `D = d0 + dm z^m` (the periodic and alternating transforms `F/(1 -+ E^(-T s))`):
-       `a_l = (-dm/d0)^l/d0`; a squarefree `D` dividing some binomial `z^M - c` is first
-       multiplied up to it (`(1 - z)(1 + z^2) -> 1 - z^4`); any other `D` takes `a_l` from the
-       residues of `z^(-l-1)/D` at its roots;
-     - the sum over `l` is closed by `Sum` with a symbolic upper limit and `Floor` substituted
-       (one that does not close stays a `Sum` to `Floor[...]`); a `HeavisideTheta[t - j w]` is
-       added only where the closed form would not vanish before the first jump;
-     - the `DiracDelta` part of `g_j` gives an unevaluated comb
-       `Sum[a_K[1] DiracDelta[t - ...], {K[1], 0, Infinity}]`.
-
-     | `F(s)` | `f(t)` |
-     |---|---|
-     | `1/(s (1 + E^(-s)))` | `(1 + (-1)^Floor[t])/2` (square wave) |
-     | `1/(s^2 (1 + E^(-s)))` | `(1 + 2 t - (-1)^Floor[t] (1 - 2 t + 2 Floor[t]))/4` |
-     | `1/(s (1 - E^(-s)))` | `1 + Floor[t]` (staircase) |
-     | `E^s/(E^s - 1)` | `Sum[DiracDelta[t - K[1]], {K[1], 0, Infinity}]` |
-     | `1/(s (1 - E^(-s))^2)` | `(1 + Floor[t]) (2 + Floor[t])/2` |
-     | `1/((s^2 + 1) (1 - E^(-Pi s)))` | `(Sin[t] + Sin[t - Pi Floor[t/Pi]])/2` (half-wave) |
-     | `Sech[s]/s` | `1 + (-1)^Floor[(t - 1)/2]` |
-     | `E^(-s) E^(-Sqrt[s])` | `HeavisideTheta[t - 1] E^(-1/(4 (t - 1)))/(2 Sqrt[Pi] (t - 1)^(3/2))` |
-
-     These are the right-continuous values for `t > 0`; the reference writes the same functions
-     as Fourier series over the poles `s = (2 n + 1) Pi I/T` (resp. `2 n Pi I/T`) in an
-     `Inactive[Sum]`. The forward `LaplaceTransform` of the `Floor` forms gives the input back;
+  1. a delay `E^(-c s)`, `c >= 0`: `HeavisideTheta[t - c] f(t - c)`;
   2. a rational function: the polynomial part gives `DiracDelta[t]` and its derivatives
      (`InverseLaplaceTransform[s, s, t]` is `DiracDelta'[t]`), the proper part the sum of the
      residues of `F E^(s t)` (each a substitution into the derivatives of `(s - p)^k F`, no
-     limits), restated in real form by `ComplexExpand` (also when the poles are roots of `-1` of
-     order 3, 4 or 6: `1/(s^3 + 1)`). Symbolic parameters are taken real, as
+     limits), restated in real form by `ComplexExpand`. Symbolic parameters are taken real, as
      the reference does: `1/(s^2 + a^2)^2` gives `-(t Cos[a t])/(2 a^2) + Sin[a t]/(2 a^3)`;
      With inexact (Real) coefficients the roots are only approximate, so each `(s - p)^k F` is
      formed from the factored denominator (numerator over the leading coefficient times the other
@@ -11495,19 +11454,12 @@ Out[4]= {True, False}
      | `1/Sqrt[s^2 + a^2]` | `BesselJ[0, a t]` |
      | `s/(s^2 + a^2)^(3/2)` | `t BesselJ[0, a t]` |
      | `1/(s^2 + a^2)^(3/2)` | `t BesselJ[1, a t]/a` |
-     | `1/(Sqrt[s] + a)` | `1/Sqrt[Pi t] - a E^(a^2 t) Erfc[a Sqrt[t]]` |
-     | `E^(k/s)/s^(nu + 1)`, `Re nu > -1` | `(t/k)^(nu/2) BesselI[nu, 2 Sqrt[k t]]` |
-     | `E^(-k/s)/s^(nu + 1)`, `Re nu > -1` | `(t/k)^(nu/2) BesselJ[nu, 2 Sqrt[k t]]` |
 
-     For a negative `a^2` the Bessel pairs are written with `BesselI`: `1/Sqrt[s^2 - a^2]` gives
-     `BesselI[0, a t]`, and `1/Sqrt[s (s + 1)]` (a quadratic given as a product is completed to a
-     square too) gives `E^(-t/2) BesselI[0, t/2]`. The `E^(-k Sqrt[s])` pairs need `k > 0`; when that is not decided the answer is
+     The `E^(-k Sqrt[s])` pairs need `k > 0`; when that is not decided the answer is
      `ConditionalExpression[f, k > 0]`, as the reference gives it;
   4. differentiation in `s`: when `F' ` inverts and `F -> 0` as `s -> Infinity`,
      `f = -L^-1[F']/t` (`ArcTan[a/s]` gives `Sin[a t]/t`, `Log[(s + a)/(s + b)]` gives
-     `(E^(-b t) - E^(-a t))/t`, `Log[1 + a^2/s^2]` gives `(2 - 2 Cos[a t])/t`); also for a whole
-     sum of fractional powers whose terms are not transforms of functions but which vanishes at
-     infinity (`Sqrt[s + 1] - Sqrt[s]` gives `(1 - E^(-t))/(2 Sqrt[Pi] t^(3/2))`);
+     `(E^(-b t) - E^(-a t))/t`, `Log[1 + a^2/s^2]` gives `(2 - 2 Cos[a t])/t`);
   5. division by `s`: `L^-1[G/s] = Integrate[g, {tau, 0, t}]` (an integral with a singular end
      point is the antiderivative's limit there): `Log[s]/s^2` gives `t (1 - EulerGamma - Log[t])`;
   6. convolution: a product of two invertible factors gives
