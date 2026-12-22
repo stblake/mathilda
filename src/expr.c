@@ -135,6 +135,7 @@ static Expr* expr_alloc_node(void) {
 /* Return a physically-dead node to the pool, or to the OS once the pool is at
  * capacity. Caller must have already released any owned payload. */
 static void expr_release_node(Expr* e) {
+    patprop_forget(e);          /* the matcher's property table (expr.h) */
     MTH_MEM_RELEASE(sizeof(Expr));
     if (g_expr_pool_size >= EXPR_POOL_CAP) {
         free(e);

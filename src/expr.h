@@ -301,9 +301,31 @@ uint64_t expr_hash(const Expr* e);
  * payload IN PLACE (rather than building a fresh node), so a later expr_hash /
  * Orderless comparison recomputes instead of using the pre-mutation value. A
  * no-op on NULL and on nodes never hashed/compared. */
+/* The matcher's per-element pattern-property table (src/match.c, issue #211),
+ * a direct-mapped cache keyed by node ADDRESS.  It holds no reference: a node
+ * is dropped from it when it is physically freed (expr_free) or rewritten in
+ * place (expr_invalidate_hash), so an address is never matched to a dead or
+ * changed node.  patprop_forget is that hook: one load and a compare. */
+#define PP_CACHE_BITS 12
+typedef struct PatPropEntry {
+    const struct Expr* node;
+    const char* flat_hn;
+    unsigned flags;
+} PatPropEntry;
+extern PatPropEntry g_pp_cache[1u << PP_CACHE_BITS];
+static inline size_t patprop_slot(const Expr* q) {
+    uintptr_t a = (uintptr_t)q;
+    return (size_t)(((a >> 5) ^ (a >> (5 + PP_CACHE_BITS))) & ((1u << PP_CACHE_BITS) - 1));
+}
+static inline void patprop_forget(const Expr* e) {
+    PatPropEntry* p = &g_pp_cache[patprop_slot(e)];
+    if (p->node == e) p->node = NULL;
+}
+
 static inline void expr_invalidate_hash(Expr* e) {
     if (!e) return;
     e->hash_cache = 0;
+    if (e->type == EXPR_FUNCTION) patprop_forget(e);
     /* The binder summary (symsum.h) describes the same structure: drop it too
      * (an odd word in the index slot; an AssocIndex pointer is left alone). */
     if (e->type == EXPR_FUNCTION && ((uintptr_t)e->data.function.index & 1))

@@ -18,6 +18,8 @@
 #include <stdio.h>
 #include <limits.h>
 
+static bool pp_has_optional(Expr* q);   /* per-element property cache, below */
+
 /* An option argument: Rule[name,val] / RuleDelayed[name,val] with a
  * symbol/string name. Used by OptionsPattern matching. */
 static bool mo_is_option_rule(const Expr* e) {
@@ -264,6 +266,14 @@ static bool is_repeated_ex(Expr* e, Expr** rep_pat, int* min_len, int* max_len, 
 bad_range:
     if (warn) repeat_spec_message(e, false);
     return false;
+}
+
+/* The cheap head test is_repeated_ex starts with, for the per-element hot
+ * path of match_args_internal (no call for the common non-Repeated element). */
+static inline bool pat_head_is_repeated(const Expr* e) {
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    return h == SYM_Repeated || h == SYM_RepeatedNull;
 }
 
 static bool is_repeated(Expr* e, Expr** rep_pat, int* min_len, int* max_len) {
@@ -1516,7 +1526,7 @@ static bool match_internal_impl(Expr* expr, Expr* pattern, MatchEnv* env, Parent
         bool any_optional = false;
         if (def && (def->attributes & ATTR_ONEIDENTITY)) {
             for (size_t i = 0; i < pattern->data.function.arg_count && !any_optional; i++)
-                any_optional = pat_has_optional(pattern->data.function.args[i]);
+                any_optional = pp_has_optional(pattern->data.function.args[i]);
         }
         /* Under Flat, a subject that already has this head is covered by the
          * ordinary path (the defaulted element leaves the rest to group into
@@ -1531,7 +1541,7 @@ static bool match_internal_impl(Expr* expr, Expr* pattern, MatchEnv* env, Parent
             size_t n_req = 0;
             Expr* req = NULL;
             for (size_t i = 0; i < pattern->data.function.arg_count; i++)
-                if (!pat_has_optional(pattern->data.function.args[i])) {
+                if (!pp_has_optional(pattern->data.function.args[i])) {
                     n_req++;
                     req = pattern->data.function.args[i];
                 }
@@ -1644,6 +1654,100 @@ static bool pat_multi_alt(Expr* p) {
     }
     return false;
 }
+
+/* ---- Per-element pattern properties, computed once (issue #211) ---------
+ *
+ * The Orderless and Flat paths of match_args_internal ask the same questions
+ * of every pattern element on every attempt -- is it a literal, does it wrap
+ * an Optional (a positional one), does it take a variable number of operands
+ * or (under a Flat head) a group, is it an OrderlessPatternSequence wrapper,
+ * a multi-way alternative -- although every answer depends on the element
+ * alone (and, for the group question, on the Flat head's name).  Recomputed,
+ * those walks were about a quarter of the matching time.
+ *
+ * They are kept here, per element NODE, in a small direct-mapped table keyed
+ * by address (declared in expr.h).  The table holds no reference: expr_free
+ * drops a node's entry when the node is physically freed, and
+ * expr_invalidate_hash when it is rewritten in place, so an address can never
+ * answer for a dead or changed node, and caching retains no memory.  Every
+ * property is a function of the element's structure only: none reads
+ * Default, attributes or definitions (defaults_position_free, which does, is
+ * still asked at the call).  Atoms are answered without the table.
+ * MATHILDA_NO_PATPROP=1
+ * computes everything afresh (the A/B baseline). */
+
+enum {
+    PP_LIT      = 1u << 0,   /* pat_is_literal */
+    PP_OPT      = 1u << 1,   /* pat_has_optional */
+    PP_POSOPT   = 1u << 2,   /* pat_has_positional_optional */
+    PP_VARSEQ   = 1u << 3,   /* pat_is_variable_seq of the Optional-stripped element */
+    PP_FLATGRP  = 1u << 4,   /* !flat_elem_single_span(stripped, flat_hn) for entry's flat_hn */
+    PP_OPS      = 1u << 5,   /* ops_unwrap_c finds an OrderlessPatternSequence */
+    PP_MULTIALT = 1u << 6,   /* pat_multi_alt */
+    PP_FLATSET  = 1u << 7    /* PP_FLATGRP has been computed for entry's flat_hn */
+};
+
+PatPropEntry g_pp_cache[1u << PP_CACHE_BITS];
+static int g_pp_off = -1;          /* MATHILDA_NO_PATPROP, read once */
+
+static Expr* pp_strip_optional(Expr* q) {
+    if (q->type == EXPR_FUNCTION && q->data.function.head->type == EXPR_SYMBOL
+        && q->data.function.head->data.symbol.name == SYM_Optional
+        && q->data.function.arg_count >= 1)
+        return q->data.function.args[0];
+    return q;
+}
+
+static unsigned pp_compute(Expr* q) {
+    unsigned f = 0;
+    if (pat_is_literal(q)) f |= PP_LIT;
+    if (pat_has_optional(q)) f |= PP_OPT;
+    if (pat_has_positional_optional(q)) f |= PP_POSOPT;
+    if (pat_is_variable_seq(pp_strip_optional(q))) f |= PP_VARSEQ;
+    Expr* b = NULL; Expr* c = NULL;
+    if (ops_unwrap_c(q, &b, &c)) f |= PP_OPS;
+    if (pat_multi_alt(q)) f |= PP_MULTIALT;
+    return f;
+}
+
+static unsigned pat_props_slow(Expr* q, const char* flat_hn, PatPropEntry* e) {
+    if (g_pp_off < 0) {
+        const char* v = getenv("MATHILDA_NO_PATPROP");
+        g_pp_off = (v && *v && *v != '0') ? 1 : 0;
+    }
+    if (g_pp_off) {
+        unsigned f = pp_compute(q);
+        if (flat_hn && !flat_elem_single_span(pp_strip_optional(q), flat_hn)) f |= PP_FLATGRP;
+        return f;
+    }
+    if (e->node != q) {
+        e->flags = pp_compute(q);
+        e->flat_hn = NULL;
+        e->node = q;
+    }
+    if (flat_hn && !((e->flags & PP_FLATSET) && e->flat_hn == flat_hn)) {
+        e->flags &= ~(unsigned)PP_FLATGRP;
+        if (!flat_elem_single_span(pp_strip_optional(q), flat_hn)) e->flags |= PP_FLATGRP;
+        e->flags |= PP_FLATSET;
+        e->flat_hn = flat_hn;
+    }
+    return e->flags;
+}
+
+/* The properties of element q; when flat_hn is non-NULL, PP_FLATGRP is valid
+ * for that Flat head.  The hit is a load and two compares. */
+static inline unsigned pat_props(Expr* q, const char* flat_hn) {
+    if (q->type != EXPR_FUNCTION) return PP_LIT;          /* an atom */
+    PatPropEntry* e = &g_pp_cache[patprop_slot(q)];
+    if (e->node == q && (!flat_hn || ((e->flags & PP_FLATSET) && e->flat_hn == flat_hn)))
+        return e->flags;
+    return pat_props_slow(q, flat_hn, e);
+}
+
+
+static bool pp_is_literal(Expr* q) { return (pat_props(q, NULL) & PP_LIT) != 0; }
+static bool pp_has_optional(Expr* q) { return (pat_props(q, NULL) & PP_OPT) != 0; }
+
 
 /* Static bounds on how many arguments pattern `p` can consume in a sequence:
  * [*lo, *hi], *hi == SIZE_MAX when unbounded. Conservative -- the true widths
@@ -1978,21 +2082,12 @@ static bool opt_match_prefix(Expr** exprs, size_t take, size_t n_exprs, Expr** p
         return false;
 }
 
-/* Optional[q] / Optional[q, d] -> q; anything else unchanged. */
-static Expr* pat_strip_optional(Expr* q) {
-    if (q->type == EXPR_FUNCTION && q->data.function.head->type == EXPR_SYMBOL
-        && q->data.function.head->data.symbol.name == SYM_Optional
-        && q->data.function.arg_count >= 1)
-        return q->data.function.args[0];
-    return q;
-}
-
 /* Is element `q` of an Orderless level a leftover-taker -- a sequence blank,
  * or (Flat head `flat_hn`) an element that may take a group -- judged by what
  * an Optional wraps?  These are matched after the fixed elements. */
 static bool pat_is_late(Expr* q, const char* flat_hn) {
-    Expr* s = pat_strip_optional(q);
-    return pat_is_variable_seq(s) || (flat_hn && !flat_elem_single_span(s, flat_hn));
+    unsigned f = pat_props(q, flat_hn);
+    return (f & PP_VARSEQ) || (flat_hn && (f & PP_FLATGRP));
 }
 
 /* Is the positional default Default[h, i, n] independent of i for head h?
@@ -2018,7 +2113,7 @@ static bool opt_variants_needed(Expr** pats, size_t n_pats, const char* flat_hn)
     size_t n_opt = 0;
     for (size_t i = 0; i < n_pats; i++) {
         Expr* q = pats[i];
-        bool opt = pat_has_optional(q);
+        bool opt = pp_has_optional(q);
         if (opt) {
             if (q->type != EXPR_FUNCTION || q->data.function.head->type != EXPR_SYMBOL
                 || q->data.function.head->data.symbol.name != SYM_Optional) return false;
@@ -2041,7 +2136,7 @@ static bool match_optional_variants(Expr** exprs, size_t n_exprs, Expr** pats, s
                                     size_t total_pats, ParentMatch* parent) {
     size_t m = 0;
     for (size_t i = 0; i < n_pats; i++)
-        if (pat_has_optional(pats[i])) m++;
+        if (pp_has_optional(pats[i])) m++;
     Expr** np = malloc(n_pats * sizeof(Expr*));
     bool r = false;
     for (uint32_t v = 0; v < (UINT32_C(1) << m) && !r; v++) {
@@ -2050,7 +2145,7 @@ static bool match_optional_variants(Expr** exprs, size_t n_exprs, Expr** pats, s
         size_t w = 0, t = 0;
         for (size_t i = 0; i < n_pats && ok; i++) {
             Expr* q = pats[i];
-            if (!pat_has_optional(q)) { np[w++] = q; continue; }
+            if (!pp_has_optional(q)) { np[w++] = q; continue; }
             bool use_default = (v >> (m - 1 - t)) & 1;
             t++;
             if (!use_default) { np[w++] = q->data.function.args[0]; continue; }
@@ -2282,14 +2377,14 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
      * Only a leading run is taken, so the order in which the remaining
      * elements enumerate their matches (ReplaceList) is unchanged. */
     if (n_pats >= 2 && n_exprs > 0 && pat_head && pat_head->type == EXPR_SYMBOL
-        && (pat_is_blank_single(pats[0]) || pat_is_literal(pats[0]))) {
+        && (pat_is_blank_single(pats[0]) || pp_is_literal(pats[0]))) {
         SymbolDef* hd = symtab_node_def(pat_head);
         uint32_t at = hd ? hd->attributes : 0;
         size_t saved = env->count;
         if (!(at & (ATTR_FLAT | ATTR_ORDERLESS))) {
             size_t i = 0;
             while (i < n_pats && i < n_exprs
-                   && (pat_is_blank_single(pats[i]) || pat_is_literal(pats[i]))) {
+                   && (pat_is_blank_single(pats[i]) || pp_is_literal(pats[i]))) {
                 if (!match_internal(exprs[i], pats[i], env, NULL)) {
                     env_rollback(env, saved);
                     return false;
@@ -2301,13 +2396,13 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
             if (!r) env_rollback(env, saved);
             return r;
         }
-        if ((at & ATTR_ORDERLESS) && pat_is_literal(pats[0])) {
+        if ((at & ATTR_ORDERLESS) && pp_is_literal(pats[0])) {
             /* A literal headed by a Flat pattern head could equal a GROUP of
              * arguments; leave that to the general path. */
             Expr** rem = malloc(n_exprs * sizeof(Expr*));
             memcpy(rem, exprs, n_exprs * sizeof(Expr*));
             size_t m = n_exprs, j = 0;
-            while (j < n_pats && pat_is_literal(pats[j])
+            while (j < n_pats && pp_is_literal(pats[j])
                    && !(pats[j]->type == EXPR_FUNCTION && expr_eq(pats[j]->data.function.head, pat_head))) {
                 size_t idx = 0;
                 while (idx < m && !expr_eq(rem[idx], pats[j])) idx++;
@@ -2383,7 +2478,8 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
     {
         Expr* ops_bind = NULL;
         Expr* ops_cond = NULL;
-        Expr* ops = ops_unwrap_c(pats[0], &ops_bind, &ops_cond);
+        Expr* ops = (pat_props(pats[0], NULL) & PP_OPS)
+                    ? ops_unwrap_c(pats[0], &ops_bind, &ops_cond) : NULL;
         if (ops) {
             size_t nq = ops->data.function.arg_count;
             Expr** qs = malloc((nq ? nq : 1) * sizeof(Expr*));
@@ -2439,10 +2535,10 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
 #define MATCH_LATE(q) pat_is_late((q), flat_hn)
             bool any_opt = false, pos_dep = false, need = false, seen_seq = false;
             for (size_t i = 0; i < n_pats; i++) {
-                if (pat_has_optional(pats[i])) {
+                unsigned pf = pat_props(pats[i], flat_hn);
+                if (pf & PP_OPT) {
                     any_opt = true;
-                    if (pat_has_positional_optional(pats[i])
-                        && !defaults_position_free(pat_head)) { pos_dep = true; break; }
+                    if ((pf & PP_POSOPT) && !defaults_position_free(pat_head)) { pos_dep = true; break; }
                 }
                 if (MATCH_LATE(pats[i])) seen_seq = true;
                 else if (seen_seq) need = true;  /* fixed element after a blank */
@@ -2766,10 +2862,12 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
     bool is_rep = false;
     if (!p_sym && is_pattern(opt_pat, &p_sym, &inner_p)) {
         is_seq = is_sequence_blank(inner_p, &b_head, &min_len);
-        if (!is_seq) is_rep = is_repeated_ex(inner_p, &rep_pat, &min_len, &max_len, true);
+        if (!is_seq && pat_head_is_repeated(inner_p))
+            is_rep = is_repeated_ex(inner_p, &rep_pat, &min_len, &max_len, true);
     } else {
         is_seq = is_sequence_blank(inner_p, &b_head, &min_len);
-        if (!is_seq) is_rep = is_repeated_ex(inner_p, &rep_pat, &min_len, &max_len, true);
+        if (!is_seq && pat_head_is_repeated(inner_p))
+            is_rep = is_repeated_ex(inner_p, &rep_pat, &min_len, &max_len, true);
     }
 
 
@@ -2971,7 +3069,7 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
                     if (!pat_is_single_elem(pats[i])) later = true;
         }
         if ((later || parent_defer) && !(parent_defer && condition)) {
-            defer_slot = pat_multi_alt(inner_p)
+            defer_slot = (pat_props(inner_p, NULL) & PP_MULTIALT)
                 || (parent_defer && pat_contains_head(inner_p, SYM_Condition, NULL));
             /* A probe pays whenever some slot follows: even a forced
              * leftover-taker builds its group before the end of the level. */
@@ -3013,7 +3111,7 @@ static bool match_args_internal(Expr** exprs, size_t n_exprs, Expr** pats, size_
          * ReplaceList[o[a, a], o[a, x_] :> x] is {a}, not {a, a}.
          * Unequal candidates are skipped without building the continuation. */
         bool lit_elem = is_orderless && k == 1 && !is_seq && !is_rep && !p_sym
-                        && pat_is_literal(inner_p);
+                        && pp_is_literal(inner_p);
         bool lit_done = false;
         do {
             /* For an ordered (non-Orderless) head the do-while runs exactly once
