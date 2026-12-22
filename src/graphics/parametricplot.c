@@ -309,8 +309,10 @@ typedef struct {
     long  plot_points2;     /* samples in the second variable (regions only) */
     int   max_recursion;
     long  max_plot_points;
-    bool  mesh;
-    long  mesh_n;           /* Mesh -> n: n mesh points equally spaced in t (curves) */
+    GfxMesh mesh;           /* shared Mesh grammar: a curve draws points (All:
+                             * every sample; n / positions / Full: at those t),
+                             * a region lines of constant t and r */
+    Expr* mesh_style;       /* borrowed; held MeshStyle; NULL = default */
     Expr* region_function;  /* borrowed */
     Expr* color_function;   /* borrowed */
     bool  color_function_scaling;
@@ -329,8 +331,8 @@ static bool split_options_param(Expr* res, size_t opts_start, long default_plot_
     sopts->plot_points2           = default_plot_points;
     sopts->max_recursion          = 6;
     sopts->max_plot_points        = -1;
-    sopts->mesh                   = false;
-    sopts->mesh_n                 = 0;
+    gfx_mesh_parse(NULL, 2, &sopts->mesh);     /* None */
+    sopts->mesh_style             = NULL;
     sopts->region_function        = NULL;
     sopts->color_function         = NULL;
     sopts->color_function_scaling = true;
@@ -343,7 +345,8 @@ static bool split_options_param(Expr* res, size_t opts_start, long default_plot_
 
     bool have_axes = false, have_aspect = false, have_style = false, have_frame = false;
 
-#define PFAIL() do { free(pass); expr_free(*single_color_out); *single_color_out = NULL; return false; } while (0)
+#define PFAIL() do { for (size_t k_ = 0; k_ < n; k_++) expr_free(pass[k_]); free(pass); \
+        gfx_mesh_free(&sopts->mesh); expr_free(*single_color_out); *single_color_out = NULL; return false; } while (0)
 
     for (size_t i = opts_start; i < argc; i++) {
         Expr* arg = res->data.function.args[i];
@@ -383,16 +386,11 @@ static bool split_options_param(Expr* res, size_t opts_start, long default_plot_
             if (!ok) PFAIL();
             sopts->max_plot_points = lv;
         } else if (name == SYM_Mesh) {
-            Expr* v = evaluate(rhs);
-            bool on  = (v->type == EXPR_SYMBOL && (v->data.symbol.name == SYM_All  || v->data.symbol.name == SYM_True));
-            bool off = (v->type == EXPR_SYMBOL && (v->data.symbol.name == SYM_None || v->data.symbol.name == SYM_False));
-            /* Mesh -> n: n points equally spaced in the parameter (audit
-             * ParametricPlot#7); Mesh -> 0 is none. */
-            bool count = (v->type == EXPR_INTEGER && v->data.integer >= 0 && v->data.integer <= 100000);
-            if (count) sopts->mesh_n = (long)v->data.integer;
-            expr_free(v);
-            if (!on && !off && !count) PFAIL();
-            sopts->mesh = on;
+            /* the shared Mesh grammar (None, All, Full, Automatic, n,
+             * {n1, n2}, positions); an invalid value is Mesh::ilevels */
+            gfx_mesh_option(rhs, 2, &sopts->mesh);
+        } else if (name == SYM_MeshStyle) {
+            sopts->mesh_style = rhs;
         } else if (name == SYM_RegionFunction) {
             sopts->region_function = rhs;
         } else if (name == SYM_ColorFunction) {
@@ -474,13 +472,19 @@ static Expr** build_param_curve(Expr* body, Expr* var1,
     ParamPt* pts = param_sample(&ctx, tmin, tmax,
                                   sopts->plot_points, sopts->max_recursion,
                                   sopts->max_plot_points, &npts);
-    /* Mesh -> n: the curve at t_k = tmin + k (tmax - tmin)/(n + 1), k = 1..n. */
+    /* Mesh -> n / {t1, ...} / Full: the curve at those t (n: t_k = tmin +
+     * k (tmax - tmin)/(n + 1), k = 1..n). */
     Expr** mesh_pts = NULL;
     size_t nmesh = 0;
-    if (sopts->mesh_n > 0 && pts && npts > 0) {
-        mesh_pts = malloc(sizeof(Expr*) * (size_t)sopts->mesh_n);
-        for (long k = 1; k <= sopts->mesh_n; k++) {
-            double t = tmin + (tmax - tmin) * (double)k / (double)(sopts->mesh_n + 1);
+    const GfxMeshAxis* max = &sopts->mesh.axis[0];
+    size_t nts = 0;
+    double* mts = (max->kind == GFX_MESH_COUNT || max->kind == GFX_MESH_POSITIONS
+                   || max->kind == GFX_MESH_FULL) && pts && npts > 0
+        ? gfx_mesh_positions(max, tmin, tmax, (long)npts, sopts->plot_points, &nts) : NULL;
+    if (nts > 0) {
+        mesh_pts = malloc(sizeof(Expr*) * nts);
+        for (size_t k = 0; k < nts; k++) {
+            double t = mts[k];
             double x, y;
             if (param_eval_at(&ctx, &t, 1, &x, &y)) {
                 Expr* xy[2] = { expr_new_real(x), expr_new_real(y) };
@@ -489,6 +493,7 @@ static Expr** build_param_curve(Expr* body, Expr* var1,
         }
     }
     param_ctx_free(&ctx);
+    free(mts);
     if (!pts || npts == 0) { free(pts); free(mesh_pts); return NULL; }
 
     /* The curve's extent, for ColorFunction's scaled x and y. */
@@ -551,8 +556,9 @@ static Expr** build_param_curve(Expr* body, Expr* var1,
         run_start = i;
     }
 
-    if (sopts->mesh && npts > 0) {
+    if (max->kind == GFX_MESH_ALL && npts > 0) {
         if (curve_color && !sopts->color_function) prims[pc++] = expr_copy(curve_color);
+        if (sopts->mesh_style) prims[pc++] = evaluate(sopts->mesh_style);
         /* PointSize is a diameter as a fraction of the plot width. */
         Expr* ps_arg[1] = { expr_new_real(0.005) };
         prims[pc++] = expr_new_function(expr_new_symbol(SYM_PointSize), ps_arg, 1);
@@ -569,6 +575,7 @@ static Expr** build_param_curve(Expr* body, Expr* var1,
 
     if (nmesh > 0) {
         if (curve_color && !sopts->color_function) prims[pc++] = expr_copy(curve_color);
+        if (sopts->mesh_style) prims[pc++] = evaluate(sopts->mesh_style);
         Expr* ps_arg[1] = { expr_new_real(0.01) };
         prims[pc++] = expr_new_function(expr_new_symbol(SYM_PointSize), ps_arg, 1);
         Expr* dot_list = expr_new_function(expr_new_symbol(SYM_List), mesh_pts, nmesh);
@@ -592,14 +599,6 @@ typedef struct { double x, y; bool valid; } GridPt2D;
 static Expr* xy_pair(double x, double y) {
     Expr* a[2] = { expr_new_real(x), expr_new_real(y) };
     return expr_new_function(expr_new_symbol(SYM_List), a, 2);
-}
-
-/* Helper: make a Line[{{xa,ya},{xb,yb}}] between two grid points. */
-static Expr* grid_line_2d(const GridPt2D* a, const GridPt2D* b) {
-    Expr* pts[2] = { xy_pair(a->x, a->y), xy_pair(b->x, b->y) };
-    Expr* pts_list = expr_new_function(expr_new_symbol(SYM_List), pts, 2);
-    Expr* largs[1] = { pts_list };
-    return expr_new_function(expr_new_symbol(SYM_Line), largs, 1);
 }
 
 /* Build a Polygon/Line primitive list from a 2-iterator ParametricPlot.
@@ -642,8 +641,8 @@ static Expr** build_param_region(Expr* body, Expr* var1, Expr* var2,
      * past the end of the array, a heap overflow that crashed), plus the
      * colour directive and the mesh. */
     size_t ncells = (size_t)(n1-1) * (size_t)(n2-1);
-    size_t nmesh  = sopts->mesh ? (size_t)(n1-1) * (size_t)n2 + (size_t)n1 * (size_t)(n2-1) : 0;
-    Expr** prims = malloc(sizeof(Expr*) * (2 * ncells + nmesh + 4));
+    size_t pcap = 2 * ncells + 4;
+    Expr** prims = malloc(sizeof(Expr*) * pcap);
     size_t pc = 0;
 
     /* Color directive up front (solid by default; pass PlotStyle -> {color, Opacity[a]}
@@ -683,22 +682,15 @@ static Expr** build_param_region(Expr* body, Expr* var1, Expr* var2,
         }
     }
 
-    /* Optional mesh: draw interior grid edges as Line[]. */
-    if (sopts->mesh) {
-        for (long i = 0; i < n1-1; i++) {
-            for (long j = 0; j < n2; j++) {
-                GridPt2D* pa = &grid[i * n2 + j];
-                GridPt2D* pb = &grid[(i+1) * n2 + j];
-                if (pa->valid && pb->valid) prims[pc++] = grid_line_2d(pa, pb);
-            }
-        }
-        for (long i = 0; i < n1; i++) {
-            for (long j = 0; j < n2-1; j++) {
-                GridPt2D* pa = &grid[i * n2 + j];
-                GridPt2D* pb = &grid[i * n2 + (j+1)];
-                if (pa->valid && pb->valid) prims[pc++] = grid_line_2d(pa, pb);
-            }
-        }
+    /* Mesh: lines of constant t and r through the shared grid mesh
+     * (Mesh -> n draws n per direction; All one per interior sample row). */
+    if (gfx_mesh_any(&sopts->mesh)) {
+        GfxGridPt* gg = malloc(sizeof(GfxGridPt) * ntotal);
+        for (size_t k = 0; k < ntotal; k++) gg[k] = (GfxGridPt){ grid[k].x, grid[k].y, 0.0, grid[k].valid };
+        Expr* ms = sopts->mesh_style ? evaluate(sopts->mesh_style) : NULL;
+        gfx_mesh_grid_lines(&sopts->mesh, gg, n1, n2, t1min, t1max, t2min, t2max, n1, n2, 2, ms,
+                            &prims, &pc, &pcap);
+        free(gg);
     }
 
     free(grid);
@@ -864,6 +856,7 @@ Expr* builtin_parametricplot(Expr* res) {
         if (!mth_alloc2_ok(sopts.plot_points, sopts.plot_points2, sizeof(GridPt2D))) {
             for (size_t k = 0; k < npass; k++) expr_free(pass[k]);
             free(pass); expr_free(color); expr_free(legends);
+            gfx_mesh_free(&sopts.mesh);
             return mth_nomem_abort();
         }
 
@@ -892,6 +885,7 @@ Expr* builtin_parametricplot(Expr* res) {
 
         iter_spec_restore(var2, old2);
         iter_spec_restore(var1, old1);
+        gfx_mesh_free(&sopts.mesh);
 
         (void)any;   /* nothing plottable is an empty plot (audit ParametricPlot#4) */
 
@@ -977,6 +971,7 @@ Expr* builtin_parametricplot(Expr* res) {
         }
 
         iter_spec_restore(var1, old1);
+        gfx_mesh_free(&sopts.mesh);
 
         /* A body never numeric on the range (ParametricPlot[{x, y}, ...]) is
          * an empty plot, Graphics[{}, ...], as in the reference (audit

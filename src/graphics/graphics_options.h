@@ -186,7 +186,21 @@ typedef struct { double x, y, z; bool valid; } GfxGridPt;
 size_t gfx_mesh_grid_lines(const GfxMesh* m, const GfxGridPt* grid,
                            long n1, long n2, double u0, double u1,
                            double v0, double v1, long nbase1, long nbase2,
-                           Expr* style, Expr*** prims, size_t* n, size_t* cap);
+                           size_t dim, Expr* style, Expr*** prims, size_t* n, size_t* cap);
+
+/* Mesh points along a sampled curve: the parameter values of axis `ax`
+ * (Count / Positions / Full) over [u0, u1], each located on the polyline
+ * (us[i], xs[i], ys[i], zs[i]) -- us increasing within a run, brk[i] set
+ * where a run starts -- by linear interpolation.  dim 2 ignores zs.  All
+ * gives every sample.  Returns a Point[{...}] primitive, or NULL when there
+ * are no points.  nbase is the initial sample count (Full). */
+Expr* gfx_mesh_curve_points(const GfxMeshAxis* ax, const double* us, const double* xs,
+                            const double* ys, const double* zs, const bool* brk,
+                            size_t npts, double u0, double u1, long nbase, size_t dim);
+
+/* MaxRecursion -> n | Automatic (rhs may be held): *out = n (n >= 0) or
+ * `def` for Automatic.  False for anything else. */
+bool gfx_max_recursion(const Expr* rhs, int def, int* out);
 
 /* -------------------------------------------------------------- Filling --- */
 

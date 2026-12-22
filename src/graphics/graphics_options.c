@@ -563,7 +563,7 @@ static void prims_push(Expr*** prims, size_t* n, size_t* cap, Expr* e) {
 /* One mesh line at parameter value p of direction `dir` (0: rows i, 1:
  * columns j): the runs of valid interpolated points, each a Line. */
 static size_t mesh_one_line(const GfxGridPt* grid, long n1, long n2, int dir,
-                            double p, double u0, double u1,
+                            double p, double u0, double u1, size_t dim,
                             Expr*** prims, size_t* n, size_t* cap, Expr** style) {
     long nr = dir == 0 ? n1 : n2;          /* rows across the mesh direction */
     long nc = dir == 0 ? n2 : n1;          /* points along one mesh line */
@@ -589,7 +589,15 @@ static size_t mesh_one_line(const GfxGridPt* grid, long n1, long n2, int dir,
                 q.z = A->z + t * (B->z - A->z);
             }
         }
-        if (ok) { run[rn++] = point3(q.x, q.y, q.z); continue; }
+        if (ok) {
+            if (dim == 2) {
+                Expr* a2[2] = { expr_new_real(q.x), expr_new_real(q.y) };
+                run[rn++] = mk_list(a2, 2);
+            } else {
+                run[rn++] = point3(q.x, q.y, q.z);
+            }
+            continue;
+        }
         if (rn >= 2) {
             if (*style) { prims_push(prims, n, cap, *style); *style = NULL; }
             Expr* la[1] = { mk_list(run, rn) };
@@ -607,7 +615,7 @@ static size_t mesh_one_line(const GfxGridPt* grid, long n1, long n2, int dir,
 size_t gfx_mesh_grid_lines(const GfxMesh* m, const GfxGridPt* grid,
                            long n1, long n2, double u0, double u1,
                            double v0, double v1, long nbase1, long nbase2,
-                           Expr* style, Expr*** prims, size_t* n, size_t* cap) {
+                           size_t dim, Expr* style, Expr*** prims, size_t* n, size_t* cap) {
     size_t emitted = 0;
     if (!style) {
         Expr* ga[1] = { expr_new_real(0.15) };
@@ -620,12 +628,69 @@ size_t gfx_mesh_grid_lines(const GfxMesh* m, const GfxGridPt* grid,
             double* ps = gfx_mesh_positions(&m->axis[dir], a0, a1, dir == 0 ? n1 : n2,
                                             dir == 0 ? nbase1 : nbase2, &np);
             for (size_t k = 0; k < np; k++)
-                emitted += mesh_one_line(grid, n1, n2, dir, ps[k], a0, a1, prims, n, cap, &style);
+                emitted += mesh_one_line(grid, n1, n2, dir, ps[k], a0, a1, dim, prims, n, cap, &style);
             free(ps);
         }
     }
     expr_free(style);
     return emitted;
+}
+
+Expr* gfx_mesh_curve_points(const GfxMeshAxis* ax, const double* us, const double* xs,
+                            const double* ys, const double* zs, const bool* brk,
+                            size_t npts, double u0, double u1, long nbase, size_t dim) {
+    if (npts == 0) return NULL;
+    size_t nm = 0;
+    double* ts = NULL;
+    if (ax->kind == GFX_MESH_COUNT || ax->kind == GFX_MESH_POSITIONS || ax->kind == GFX_MESH_FULL)
+        ts = gfx_mesh_positions(ax, u0, u1, (long)npts, nbase, &nm);
+    else if (ax->kind != GFX_MESH_ALL)
+        return NULL;
+    size_t cnt = ax->kind == GFX_MESH_ALL ? npts : nm;
+    if (cnt == 0) { free(ts); return NULL; }
+    Expr** pts = malloc(sizeof(Expr*) * cnt);
+    size_t np = 0;
+    for (size_t k = 0; k < cnt; k++) {
+        double x, y, z = 0.0;
+        if (ax->kind == GFX_MESH_ALL) {
+            x = xs[k]; y = ys[k]; if (zs) z = zs[k];
+        } else {
+            size_t j;
+            bool found = false;
+            for (j = 0; j + 1 < npts; j++) {
+                if (brk && brk[j + 1]) continue;
+                if (us[j] <= ts[k] && ts[k] <= us[j + 1]) { found = true; break; }
+            }
+            if (!found) continue;
+            double span = us[j + 1] - us[j];
+            double w = span > 0 ? (ts[k] - us[j]) / span : 0.0;
+            x = xs[j] + w * (xs[j + 1] - xs[j]);
+            y = ys[j] + w * (ys[j + 1] - ys[j]);
+            if (zs) z = zs[j] + w * (zs[j + 1] - zs[j]);
+        }
+        if (dim == 2) {
+            Expr* a2[2] = { expr_new_real(x), expr_new_real(y) };
+            pts[np++] = mk_list(a2, 2);
+        } else {
+            pts[np++] = point3(x, y, z);
+        }
+    }
+    free(ts);
+    if (np == 0) { free(pts); return NULL; }
+    Expr* pa[1] = { mk_list(pts, np) };
+    free(pts);
+    return expr_new_function(expr_new_symbol(SYM_Point), pa, 1);
+}
+
+bool gfx_max_recursion(const Expr* rhs, int def, int* out) {
+    Expr* v = evaluate((Expr*)rhs);
+    bool ok = true;
+    if (is_sym(v, SYM_Automatic)) *out = def;
+    else if (v->type == EXPR_INTEGER && v->data.integer >= 0)
+        *out = v->data.integer > 15 ? 15 : (int)v->data.integer;
+    else ok = false;
+    expr_free(v);
+    return ok;
 }
 
 /* -------------------------------------------------------------- Filling --- */

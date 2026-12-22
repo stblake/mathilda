@@ -317,6 +317,25 @@ void test_audit_backends_read_plotrange(void) {
     free(k);
 }
 
+/* ---- audit: Plot / ParametricPlot / PolarPlot read Mesh and MeshStyle through the shared grammar ---- */
+void test_audit_curve_mesh_forms(void) {
+    assert_eval_eq("Head /@ {Plot[Sin[x], {x, 0, 3}, Mesh -> 5], Plot[Sin[x], {x, 0, 3}, Mesh -> {5}], "
+                   "Plot[Sin[x], {x, 0, 3}, Mesh -> Automatic], Plot[Sin[x], {x, 0, 3}, Mesh -> Full], "
+                   "ParametricPlot[{Cos[t], Sin[t]}, {t, 0, 3}, Mesh -> {3}], PolarPlot[1, {t, 0, 3}, Mesh -> Full], "
+                   "Quiet[Plot[Sin[x], {x, 0, 3}, Mesh -> foo]]}",
+                   "{Graphics, Graphics, Graphics, Graphics, Graphics, Graphics, Graphics}", 0);
+    assert_eval_eq("Cases[Plot[Sin[x], {x, 0, 3}, Mesh -> 5], Point[p_] :> Length[p], Infinity]", "{5}", 0);
+    assert_eval_eq("Cases[Plot[x, {x, 0, 3}, Mesh -> {1, 2}], Point[p_] :> p, Infinity]",
+                   "{{{1.0, 1.0}, {2.0, 2.0}}}", 0);
+    assert_eval_eq("Check[Plot[x, {x, 0, 1}, Mesh -> foo]; ok, msg]", "msg", 0);
+    assert_eval_eq("MemberQ[Plot[x, {x, 0, 1}, Mesh -> 3, MeshStyle -> Red], RGBColor[1, 0, 0], Infinity]",
+                   "True", 0);
+    /* the region form draws n lines per direction */
+    assert_eval_eq("Count[ParametricPlot[{r Cos[t], r Sin[t]}, {t, 0, 3}, {r, 0, 1}, Mesh -> {2, 4}], _Line, Infinity]",
+                   "6", 0);
+    assert_eval_eq("Cases[PolarPlot[1, {t, 0, 3}, Mesh -> 4], Point[p_] :> Length[p], Infinity]", "{4}", 0);
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -335,6 +354,7 @@ int main(void) {
     TEST(test_audit_param_region_colorfunction);
     TEST(test_audit_iterator_global_value);
     TEST(test_audit_backends_read_plotrange);
+    TEST(test_audit_curve_mesh_forms);
 
     printf("All graphics option tests passed.\n");
     return 0;

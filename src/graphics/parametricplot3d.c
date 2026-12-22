@@ -668,7 +668,7 @@ static Expr** build_param3d_surface(Expr* body, Expr* var1, Expr* var2,
             gg[k] = (GfxGridPt){ grid[k].x, grid[k].y, grid[k].z, grid[k].valid };
         Expr* ms = sopts->mesh_style ? evaluate(sopts->mesh_style) : NULL;
         gfx_mesh_grid_lines(&sopts->mesh, gg, n1, n2, t1min, t1max, t2min, t2max,
-                            n1, n2, ms, &prims, &pc, &pcap);
+                            n1, n2, 3, ms, &prims, &pc, &pcap);
         free(gg);
     }
 

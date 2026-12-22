@@ -641,7 +641,7 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
             Expr* ms = sopts->mesh_style ? evaluate(sopts->mesh_style) : NULL;
             size_t pcap = cap;
             gfx_mesh_grid_lines(&sopts->mesh, gg, n, n, xmin, xmax, ymin, ymax,
-                                sopts->plot_points, sopts->plot_points, ms,
+                                sopts->plot_points, sopts->plot_points, 3, ms,
                                 &prims, &prim_count, &pcap);
             cap = pcap;
             free(gg);

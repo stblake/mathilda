@@ -120,7 +120,10 @@ typedef struct {
     long plot_points;
     int  max_recursion;
     long max_plot_points; /* <= 0 means unbounded */
-    bool mesh;            /* Mesh -> All: also emit the sample points as dots */
+    GfxMesh mesh;         /* Mesh (shared grammar): All = the sample points as
+                           * dots, n / positions / Full = points at those x */
+    Expr* mesh_rhs;       /* borrowed; held Mesh value (kept for re-sampling) */
+    Expr* mesh_style;     /* borrowed; held MeshStyle; NULL = the curve's style */
     Expr* region_function; /* borrowed; held; NULL = none */
     Expr* exclusions;      /* borrowed; held; NULL = none */
     bool  auto_exclusions; /* Exclusions -> Automatic (the default): break the
@@ -181,7 +184,9 @@ static bool split_options(Expr* res, PlotSampleOpts* sopts,
     sopts->plot_points = 50;
     sopts->max_recursion = 6;
     sopts->max_plot_points = -1;
-    sopts->mesh = false;
+    gfx_mesh_parse(NULL, 1, &sopts->mesh);     /* None */
+    sopts->mesh_rhs = NULL;
+    sopts->mesh_style = NULL;
     sopts->region_function = NULL;
     sopts->exclusions = NULL;
     sopts->auto_exclusions = true;
@@ -205,7 +210,8 @@ static bool split_options(Expr* res, PlotSampleOpts* sopts,
 
     bool have_axes = false, have_aspect = false, have_style = false, have_frame = false;
 
-#define FAIL_CLEANUP() do { free(passthrough); expr_free(*single_color_out); *single_color_out = NULL; return false; } while (0)
+#define FAIL_CLEANUP() do { for (size_t k_ = 0; k_ < n; k_++) expr_free(passthrough[k_]); free(passthrough); \
+        gfx_mesh_free(&sopts->mesh); expr_free(*single_color_out); *single_color_out = NULL; return false; } while (0)
 
     for (size_t i = 2; i < argc; i++) {
         Expr* arg = res->data.function.args[i];
@@ -236,17 +242,15 @@ static bool split_options(Expr* res, PlotSampleOpts* sopts,
             if (!ok) FAIL_CLEANUP();
             sopts->max_plot_points = lv;
         } else if (name == SYM_Mesh) {
-            /* Mesh -> All (or True) overlays the evaluation points as dots;
-             * None/False (the default) draws the line only. Consumed here, so
-             * it never reaches the Graphics[...] result. */
-            Expr* v = evaluate(rhs);
-            bool on = (v->type == EXPR_SYMBOL
-                       && (v->data.symbol.name == SYM_All || v->data.symbol.name == SYM_True));
-            bool off = (v->type == EXPR_SYMBOL
-                        && (v->data.symbol.name == SYM_None || v->data.symbol.name == SYM_False));
-            expr_free(v);
-            if (!on && !off) FAIL_CLEANUP();
-            sopts->mesh = on;
+            /* The shared Mesh grammar: All (or True) overlays the evaluation
+             * points as dots, n / {x1, ...} / Full draws points at those x,
+             * None/False/Automatic (the default) the line only; an invalid
+             * value is Mesh::ilevels and the default.  Consumed here, so it
+             * never reaches the Graphics[...] result. */
+            gfx_mesh_option(rhs, 1, &sopts->mesh);
+            sopts->mesh_rhs = rhs;
+        } else if (name == SYM_MeshStyle) {
+            sopts->mesh_style = rhs;
         } else if (name == SYM_RegionFunction) {
             sopts->region_function = rhs;
         } else if (name == SYM_Exclusions) {
@@ -754,20 +758,29 @@ static Expr** sample_lines(Expr* body, Expr* var, double xmin, double xmax,
      * (the directives precede these so the dots inherit it). Sized as a small
      * fraction of the x-span, which render scales by the same zoom as the
      * curve, so dots stay ~constant on screen regardless of the plot range. */
-    if (sopts->mesh && npts > 0) {
-        /* PointSize is a diameter as a fraction of the plot width. */
-        Expr* ps_arg[1] = { expr_new_real(0.005) };
-        prims[prim_count++] = expr_new_function(expr_new_symbol(SYM_PointSize), ps_arg, 1);
-
-        Expr** dots = malloc(sizeof(Expr*) * npts);
-        for (size_t j = 0; j < npts; j++) {
-            Expr* xy[2] = { expr_new_real(pts[j].x), expr_new_real(pts[j].y) };
-            dots[j] = expr_new_function(expr_new_symbol(SYM_List), xy, 2);
+    if (gfx_mesh_any(&sopts->mesh) && npts > 0) {
+        double* xs = malloc(sizeof(double) * npts);
+        double* ys = malloc(sizeof(double) * npts);
+        bool* brk = malloc(sizeof(bool) * npts);
+        for (size_t j = 0; j < npts; j++) { xs[j] = pts[j].x; ys[j] = pts[j].y; brk[j] = pts[j].break_before; }
+        Expr* dots = gfx_mesh_curve_points(&sopts->mesh.axis[0], xs, xs, ys, NULL, brk, npts,
+                                           scale_apply(sopts->sf_x, xmin), scale_apply(sopts->sf_x, xmax),
+                                           sopts->plot_points, 2);
+        free(xs); free(ys); free(brk);
+        if (dots) {
+            /* PointSize is a diameter as a fraction of the plot width. */
+            Expr* ps_arg[1] = { expr_new_real(0.005) };
+            Expr* psz = expr_new_function(expr_new_symbol(SYM_PointSize), ps_arg, 1);
+            if (sopts->mesh_style) {
+                /* MeshStyle: the dots in their own scope, so the style does
+                 * not reach the next curve */
+                Expr* sc[3] = { evaluate(sopts->mesh_style), psz, dots };
+                prims[prim_count++] = expr_new_function(expr_new_symbol(SYM_List), sc, 3);
+            } else {
+                prims[prim_count++] = psz;
+                prims[prim_count++] = dots;
+            }
         }
-        Expr* dot_list = expr_new_function(expr_new_symbol(SYM_List), dots, npts);
-        free(dots);
-        Expr* pt_args[1] = { dot_list };
-        prims[prim_count++] = expr_new_function(expr_new_symbol(SYM_Point), pt_args, 1);
     }
 
     plot_points_free(pts);
@@ -856,6 +869,14 @@ static Expr* build_plot_primitives(Expr** bodies, size_t nfun, Expr* var,
     return prim_list;
 }
 
+/* The Mesh entry of $PlotResample: {Mesh value, MeshStyle}, None for an
+ * option not given. */
+static Expr* mesh_meta(const PlotSampleOpts* sopts) {
+    Expr* a[2] = { sopts->mesh_rhs ? expr_copy(sopts->mesh_rhs) : expr_new_symbol(SYM_None),
+                   sopts->mesh_style ? expr_copy(sopts->mesh_style) : expr_new_symbol(SYM_None) };
+    return expr_new_function(expr_new_symbol(SYM_List), a, 2);
+}
+
 /* Build the hidden $PlotResample[var, {bodies}, {opts...}] node embedded in
  * the returned Graphics[...], capturing everything plot_resample needs to
  * re-sample later -- including ColorFunction/Filling/RegionFunction/
@@ -874,7 +895,8 @@ static Expr* build_resample_meta(Expr** bodies, size_t nfun, Expr* var,
         expr_new_integer(sopts->plot_points),
         expr_new_integer(sopts->max_recursion),
         expr_new_integer(sopts->max_plot_points),
-        expr_new_integer(sopts->mesh ? 1 : 0),
+        /* Mesh as {held value, held MeshStyle}, re-read on re-sampling */
+        mesh_meta(sopts),
         sopts->region_function ? expr_copy(sopts->region_function) : expr_copy(none_expr),
         sopts->exclusions ? expr_copy(sopts->exclusions)
             : (sopts->auto_exclusions ? expr_new_symbol(SYM_Automatic) : expr_copy(none_expr)),
@@ -892,6 +914,20 @@ static Expr* build_resample_meta(Expr** bodies, size_t nfun, Expr* var,
 
 static Expr* opt_or_none(Expr* e) {
     return (e && e->type == EXPR_SYMBOL && e->data.symbol.name == SYM_None) ? NULL : e;
+}
+
+/* Re-read a stored Mesh: the {value, style} pair of mesh_meta (a 0/1
+ * integer from an older result is None/All). */
+static void mesh_from_meta(PlotSampleOpts* sopts, Expr* m) {
+    gfx_mesh_parse(NULL, 1, &sopts->mesh);
+    if (m->type == EXPR_INTEGER) {
+        if (m->data.integer != 0) sopts->mesh.axis[0].kind = GFX_MESH_ALL;
+        return;
+    }
+    if (m->type != EXPR_FUNCTION || m->data.function.arg_count != 2) return;
+    Expr* v = opt_or_none(m->data.function.args[0]);
+    if (v) { gfx_mesh_option(v, 1, &sopts->mesh); sopts->mesh_rhs = v; }
+    sopts->mesh_style = opt_or_none(m->data.function.args[1]);
 }
 
 Expr* plot_resample(const Expr* graphics_expr, double xmin, double xmax,
@@ -920,7 +956,7 @@ Expr* plot_resample(const Expr* graphics_expr, double xmin, double xmax,
     if (!olist || olist->type != EXPR_FUNCTION || olist->data.function.arg_count != 10) return NULL;
 
     PlotSampleOpts sopts = {
-        .plot_points = 50, .max_recursion = 6, .max_plot_points = -1, .mesh = false,
+        .plot_points = 50, .max_recursion = 6, .max_plot_points = -1,
         .region_function = NULL, .exclusions = NULL, .color_function = NULL,
         .color_function_scaling = true, .filling = NULL, .filling_style = NULL,
         /* Re-sample against the current zoom's visible band so detail tracks
@@ -940,7 +976,7 @@ Expr* plot_resample(const Expr* graphics_expr, double xmin, double xmax,
     if (o[0]->type == EXPR_INTEGER && o[0]->data.integer >= 2) sopts.plot_points = (long)o[0]->data.integer;
     if (o[1]->type == EXPR_INTEGER && o[1]->data.integer >= 0) sopts.max_recursion = (int)o[1]->data.integer;
     if (o[2]->type == EXPR_INTEGER) sopts.max_plot_points = (long)o[2]->data.integer;
-    if (o[3]->type == EXPR_INTEGER) sopts.mesh = (o[3]->data.integer != 0);
+    mesh_from_meta(&sopts, o[3]);
     sopts.region_function = opt_or_none(o[4]);
     set_exclusions(&sopts, o[5]);
     sopts.color_function = opt_or_none(o[6]);
@@ -951,8 +987,10 @@ Expr* plot_resample(const Expr* graphics_expr, double xmin, double xmax,
     /* Re-sampling has no single-curve PlotStyle handy here; NULL just skips
      * the Filling restore-color step (the original draw's colour directive,
      * already in the static primitive list's defaults, stays in force). */
-    return build_plot_primitives(blist->data.function.args, blist->data.function.arg_count,
-                                 var, xmin, xmax, &sopts, NULL);
+    Expr* out = build_plot_primitives(blist->data.function.args, blist->data.function.arg_count,
+                                      var, xmin, xmax, &sopts, NULL);
+    gfx_mesh_free(&sopts.mesh);
+    return out;
 }
 
 Expr* builtin_plot(Expr* res) {
@@ -1038,6 +1076,7 @@ Expr* builtin_plot(Expr* res) {
      * zoom (see plot_resample) -- this is what keeps a magnified Sin[1/x^2]
      * smooth rather than revealing the original coarse grid. */
     Expr* meta = build_resample_meta(bodies, nfun, ispec.var, &sopts);
+    gfx_mesh_free(&sopts.mesh);
     iter_spec_free(&ispec);
 
     /* A numeric PlotRange is stored resolved: PlotRange -> s is {-s, s} in y
