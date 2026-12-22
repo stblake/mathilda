@@ -76,7 +76,8 @@ static bool plotrange_zband(Expr* rhs, double* lo, double* hi) {
 typedef struct {
     long plot_points;
     int  max_recursion;
-    bool mesh;               /* Mesh -> All/True (default): overlay grid wireframe */
+    GfxMesh mesh;            /* Mesh (shared grammar; default Automatic, 15 lines) */
+    Expr* mesh_style;        /* borrowed; held MeshStyle; NULL = GrayLevel[0.15] */
     Expr* region_function;   /* borrowed; held; NULL = none */
     Expr* color_function;    /* borrowed; held (function, or string "Rainbow"); NULL = none */
     bool  color_function_scaling; /* default true */
@@ -95,7 +96,9 @@ static bool split_options3(Expr* res, Plot3DSampleOpts* sopts,
                             Expr** single_color_out) {
     sopts->plot_points = 25;
     sopts->max_recursion = 2;
-    sopts->mesh = true;
+    gfx_mesh_parse(NULL, 2, &sopts->mesh);
+    sopts->mesh.axis[0].kind = sopts->mesh.axis[1].kind = GFX_MESH_AUTOMATIC;
+    sopts->mesh_style = NULL;
     sopts->region_function = NULL;
     sopts->color_function = NULL;
     sopts->color_function_scaling = true;
@@ -113,7 +116,8 @@ static bool split_options3(Expr* res, Plot3DSampleOpts* sopts,
 
     bool have_axes = false, have_box_ratios = false;
 
-#define FAIL_CLEANUP3() do { free(passthrough); expr_free(*single_color_out); *single_color_out = NULL; return false; } while (0)
+#define FAIL_CLEANUP3() do { for (size_t k_ = 0; k_ < n; k_++) expr_free(passthrough[k_]); free(passthrough); \
+        gfx_mesh_free(&sopts->mesh); expr_free(*single_color_out); *single_color_out = NULL; return false; } while (0)
 
     for (size_t i = 3; i < argc; i++) {
         Expr* arg = res->data.function.args[i];
@@ -139,28 +143,12 @@ static bool split_options3(Expr* res, Plot3DSampleOpts* sopts,
                 sopts->max_recursion = (int)v;
             }
         } else if (name == SYM_Mesh) {
-            /* Default True (unlike Plot's default None) -- Mathematica's
-             * Plot3D shows grid lines on the surface out of the box. */
-            Expr* v = evaluate(rhs);
-            /* Mesh -> n, {nx, ny} and Full draw the mesh too (audit Plot3D#4); the lines follow
-             * the sampling grid rather than n evenly spaced curves. */
-            bool on = (v->type == EXPR_SYMBOL
-                       && (v->data.symbol.name == SYM_All || v->data.symbol.name == SYM_True
-                           || v->data.symbol.name == SYM_Automatic
-                           || v->data.symbol.name == SYM_Full))
-                      || (v->type == EXPR_INTEGER && v->data.integer > 0)
-                      || (v->type == EXPR_FUNCTION && v->data.function.head->type == EXPR_SYMBOL
-                          && v->data.function.head->data.symbol.name == SYM_List);
-            if (v->type == EXPR_INTEGER && v->data.integer == 0) {
-                expr_free(v);
-                sopts->mesh = false;
-                continue;
-            }
-            bool off = (v->type == EXPR_SYMBOL
-                        && (v->data.symbol.name == SYM_None || v->data.symbol.name == SYM_False));
-            expr_free(v);
-            if (!on && !off) FAIL_CLEANUP3();
-            sopts->mesh = on;
+            /* The shared Mesh grammar (graphics_options.h): None, All, Full,
+             * Automatic (15 lines, the default), n, {nx, ny}, positions --
+             * n equally spaced lines in each direction (issue #199). */
+            gfx_mesh_option(rhs, 2, &sopts->mesh);
+        } else if (name == SYM_MeshStyle) {
+            sopts->mesh_style = rhs;
         } else if (name == SYM_RegionFunction) {
             sopts->region_function = rhs;
         } else if (name == SYM_ColorFunction) {
@@ -646,39 +634,17 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
          * lines at both the rectangular domain perimeter (no cell beyond
          * the outer row/column) and at any RegionFunction exclusion
          * boundary (invalid neighbour → line omitted). */
-        if (sopts->mesh) {
-            bool mesh_started = false;
-            for (long i = 0; i + 1 < n; i++) {
-                for (long j = 0; j + 1 < n; j++) {
-                    GridPt* p00 = &grid[i * n + j],     *p10 = &grid[(i + 1) * n + j];
-                    GridPt* p01 = &grid[i * n + j + 1], *p11 = &grid[(i + 1) * n + j + 1];
-                    if (!p00->valid || !p10->valid || !p01->valid || !p11->valid) continue;
-                    /* Bottom edge: only when the cell below is also fully valid. */
-                    if (j > 0) {
-                        GridPt* b0 = &grid[i * n + (j - 1)], *b1 = &grid[(i + 1) * n + (j - 1)];
-                        if (b0->valid && b1->valid) {
-                            if (!mesh_started) {
-                                Expr* _a[1] = { expr_new_real(0.15) };
-                                PUSH(expr_new_function(expr_new_symbol(SYM_GrayLevel), _a, 1));
-                                mesh_started = true;
-                            }
-                            PUSH(mesh_line(p00, p10));
-                        }
-                    }
-                    /* Left edge: only when the cell to the left is also fully valid. */
-                    if (i > 0) {
-                        GridPt* l0 = &grid[(i - 1) * n + j], *l1 = &grid[(i - 1) * n + j + 1];
-                        if (l0->valid && l1->valid) {
-                            if (!mesh_started) {
-                                Expr* _a[1] = { expr_new_real(0.15) };
-                                PUSH(expr_new_function(expr_new_symbol(SYM_GrayLevel), _a, 1));
-                                mesh_started = true;
-                            }
-                            PUSH(mesh_line(p01, p00));
-                        }
-                    }
-                }
-            }
+        if (gfx_mesh_any(&sopts->mesh)) {
+            GfxGridPt* gg = malloc(sizeof(GfxGridPt) * (size_t)n * (size_t)n);
+            for (long k = 0; k < n * n; k++)
+                gg[k] = (GfxGridPt){ grid[k].x, grid[k].y, grid[k].z, grid[k].valid };
+            Expr* ms = sopts->mesh_style ? evaluate(sopts->mesh_style) : NULL;
+            size_t pcap = cap;
+            gfx_mesh_grid_lines(&sopts->mesh, gg, n, n, xmin, xmax, ymin, ymax,
+                                sopts->plot_points, sopts->plot_points, ms,
+                                &prims, &prim_count, &pcap);
+            cap = pcap;
+            free(gg);
         }
 
         /* ---- ExclusionStyle: boundary of the valid region ----
@@ -837,6 +803,7 @@ Expr* builtin_plot3d(Expr* res) {
         iter_spec_free(&ix);
         iter_spec_free(&iy);
         expr_free(single_color);
+        gfx_mesh_free(&sopts.mesh);
         for (size_t i = 0; i < passthrough_count; i++) expr_free(passthrough[i]);
         free(passthrough);
         return mth_nomem_abort();
@@ -863,6 +830,7 @@ Expr* builtin_plot3d(Expr* res) {
     Expr* prim_list = nfun == 0 ? NULL
         : build_surface_primitives(bodies, nfun, ix.var, iy.var, xmin, xmax, ymin, ymax,
                                    &sopts, single_color);
+    gfx_mesh_free(&sopts.mesh);
     iter_spec_free(&ix);
     iter_spec_free(&iy);
     if (!prim_list) prim_list = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);

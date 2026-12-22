@@ -134,6 +134,46 @@ void test_issue197_show_keeps_3d_plotrange(void) {
                    "{PlotRange -> {{0.0, 1.0}, {0.0, 1.0}, {0.0, 1.0}}}", 0);
 }
 
+/* ---- #198: ParametricPlot3D accepts every Mesh form ---- */
+void test_issue198_parametricplot3d_mesh_forms(void) {
+    assert_eval_eq("Head /@ {ParametricPlot3D[{u, v, u v}, {u, 0, 1}, {v, 0, 1}, Mesh -> 3], "
+                   "ParametricPlot3D[{u, v, u v}, {u, 0, 1}, {v, 0, 1}, Mesh -> Automatic], "
+                   "ParametricPlot3D[{u, v, u v}, {u, 0, 1}, {v, 0, 1}, Mesh -> {2, 5}], "
+                   "ParametricPlot3D[{u, v, u v}, {u, 0, 1}, {v, 0, 1}, Mesh -> None], "
+                   "ParametricPlot3D[{u, v, u v}, {u, 0, 1}, {v, 0, 1}], "
+                   "ParametricPlot3D[{u, v, u v}, {u, 0, 1}, {v, 0, 1}, Mesh -> 3, PlotPoints -> {5, 7}]}",
+                   "{Graphics3D, Graphics3D, Graphics3D, Graphics3D, Graphics3D, Graphics3D}", 0);
+    assert_eval_eq("Options[ParametricPlot3D, Mesh]", "{Mesh -> Automatic}", 0);
+    assert_eval_eq("Table[Count[ParametricPlot3D[{u, v, u v}, {u, 0, 1}, {v, 0, 1}, Mesh -> m], _Line, Infinity], "
+                   "{m, {3, {2, 5}, Automatic, None, {{0.5}, {0.25, 0.75}}}}]",
+                   "{6, 7, 30, 0, 3}", 0);
+    /* MeshStyle is honoured */
+    assert_eval_eq("MemberQ[ParametricPlot3D[{u, v, u v}, {u, 0, 1}, {v, 0, 1}, Mesh -> 2, MeshStyle -> Red][[1]], "
+                   "RGBColor[1, 0, 0]]", "True", 0);
+    /* a curve: Mesh -> n draws n points */
+    assert_eval_eq("Cases[ParametricPlot3D[{t, t, t}, {t, 0, 1}, Mesh -> 3], Point[p_] :> Length[p], Infinity]",
+                   "{3}", 0);
+}
+
+/* ---- #199: Plot3D draws Mesh -> n as n equally spaced lines ---- */
+void test_issue199_plot3d_mesh_count(void) {
+    assert_eval_eq("xl[g_] := Sort[Cases[g, Line[p_] /; Length[Union[p[[All, 1]]]] == 1 :> p[[1, 1]], Infinity]]; "
+                   "yl[g_] := Sort[Cases[g, Line[p_] /; Length[Union[p[[All, 2]]]] == 1 :> p[[1, 2]], Infinity]]; "
+                   "g3 = Plot3D[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 10, Mesh -> 3]; "
+                   "Max[Abs[xl[g3] - {0.25, 0.5, 0.75}]] < 10^-9 && Max[Abs[yl[g3] - {0.25, 0.5, 0.75}]] < 10^-9",
+                   "True", 0);
+    assert_eval_eq("g26 = Plot3D[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 10, Mesh -> {2, 6}]; "
+                   "{Max[Abs[xl[g26] - {1/3, 2/3}]] < 10^-9, Max[Abs[yl[g26] - Range[6]/7]] < 10^-9}",
+                   "{True, True}", 0);
+    assert_eval_eq("ga = Plot3D[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 10]; "
+                   "{Length[xl[ga]], Max[Abs[xl[ga] - Range[15]/16]] < 10^-9}", "{15, True}", 0);
+    assert_eval_eq("Count[Plot3D[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 10, Mesh -> None], _Line, Infinity]",
+                   "0", 0);
+    /* Mesh -> All: one line per interior sample row */
+    assert_eval_eq("Length[xl[Plot3D[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 10, MaxRecursion -> 0, Mesh -> All]]]",
+                   "8", 0);
+}
+
 /* ---- #206: a PlotPoints list shorter than the variables ---- */
 void test_issue206_short_plotpoints_list(void) {
     assert_eval_eq("Head /@ {ParametricPlot3D[{q1, q2, q1 + q2}, {q1, 0, 1}, {q2, 0, 1}, PlotPoints -> {2}], "
@@ -182,6 +222,8 @@ int main(void) {
     TEST(test_issue209_exact_coordinates_in_mesh3d);
     TEST(test_issue196_plotstyle_on_3d_primitives);
     TEST(test_issue197_show_keeps_3d_plotrange);
+    TEST(test_issue198_parametricplot3d_mesh_forms);
+    TEST(test_issue199_plot3d_mesh_count);
     TEST(test_issue206_short_plotpoints_list);
     TEST(test_issue208_number_plotrange_resolved);
 

@@ -66,19 +66,18 @@ void test_plot3d_honors_plot_points_and_max_recursion(void) {
 }
 
 void test_plot3d_mesh_default_and_toggle(void) {
-    /* Mesh defaults to True (unlike Plot's None).  The interior-only mesh
-     * draws each shared edge exactly once: for a 4x4 grid (9 cells) there
-     * are 2x3 = 6 horizontal interior edges and 3x2 = 6 vertical interior
-     * edges (domain perimeter edges are suppressed), so:
-     *   9 cell colours + 9 polygons + 1 GrayLevel directive + 12 Line edges = 31. */
+    /* Mesh defaults to Automatic (unlike Plot's None): 15 equally spaced lines
+     * in each direction, one Line each when the whole surface is valid
+     * (issue #199), whatever the sampling grid:
+     *   9 cell colours + 9 polygons + 1 GrayLevel directive + 30 Lines = 49. */
     assert_eval_eq(
         "Length[Plot3D[x + y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 4,"
         " MaxRecursion -> 0][[1]]]",
-        "31", 0);
+        "49", 0);
     assert_eval_eq(
         "Count[Plot3D[x + y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 4,"
         " MaxRecursion -> 0][[1]], _Line]",
-        "12", 0);
+        "30", 0);
     /* The mesh color directive sits right after all 9 coloured polygon fills. */
     assert_eval_eq(
         "Head[Plot3D[x + y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 4,"
@@ -92,15 +91,17 @@ void test_plot3d_mesh_default_and_toggle(void) {
 }
 
 void test_plot3d_mesh_interior_only(void) {
-    /* Verify that no mesh lines are emitted at the domain perimeter.
-     * For a 3x3 grid (2x2 = 4 cells): interior lines =
-     *   bottom edges (j=1): 2 (i=0,1)
-     *   left  edges (i=1): 2 (j=0,1)
-     * Total = 4.  The 8 perimeter edges are never emitted. */
+    /* Mesh -> All: one line through every interior sample row and column,
+     * never along the domain perimeter.  A 3x3 grid has one interior row and
+     * one interior column: 2 Lines, each across the whole surface. */
     assert_eval_eq(
         "Length[Cases[Plot3D[x + y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 3,"
-        " MaxRecursion -> 0][[1]], Line[___]]]",
-        "4", 0);
+        " MaxRecursion -> 0, Mesh -> All][[1]], Line[___]]]",
+        "2", 0);
+    assert_eval_eq(
+        "Cases[Plot3D[x + y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 3,"
+        " MaxRecursion -> 0, Mesh -> All][[1]], Line[p_] :> Length[p]]",
+        "{3, 3}", 0);
 }
 
 void test_plot3d_color_function_rainbow(void) {

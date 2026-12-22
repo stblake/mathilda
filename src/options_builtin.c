@@ -961,6 +961,7 @@ void options_register_defaults(void) {
     ob_add(&b, r_sym("Lighting", "Automatic"));
     ob_add(&b, r_int("MaxRecursion", 2));
     ob_add(&b, r_sym("Mesh", "Automatic"));
+    ob_add(&b, r_sym("MeshStyle", "Automatic"));
     ob_add(&b, r_sym("PlotLabel", "None"));
     ob_add(&b, r_int("PlotPoints", 25));
     ob_add(&b, r_sym("PlotRange", "Automatic"));
@@ -980,7 +981,8 @@ void options_register_defaults(void) {
     ob_add(&b, r_sym("Lighting", "Automatic"));
     ob_add(&b, r_sym("MaxPlotPoints", "Infinity"));
     ob_add(&b, r_int("MaxRecursion", 6));
-    ob_add(&b, r_sym("Mesh", "None"));
+    ob_add(&b, r_sym("Mesh", "Automatic"));
+    ob_add(&b, r_sym("MeshStyle", "Automatic"));
     ob_add(&b, r_sym("PlotLegends", "None"));
     ob_add(&b, r_int("PlotPoints", 25));
     ob_add(&b, r_sym("PlotRange", "Automatic"));

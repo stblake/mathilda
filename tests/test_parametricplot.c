@@ -731,9 +731,10 @@ void test_parametricplot3d_plotpoints_pair(void) {
     ASSERT(eval_int("Count[Cases[ParametricPlot3D[{x, y, x + y}, {x, -1, 1}, {y, -1, 1},"
                     " PlotPoints -> {2, 3}], _Polygon, Infinity][[All, 1, All, 2]],"
                     " {-1., -1., 0., 0.} | {0., 0., 1., 1.}]") == 2);
-    /* mesh lines on a 4 x 6 grid: 3*6 + 4*5 */
+    /* Mesh -> All on a 4 x 6 grid: one Line through each interior row and
+     * column (the shared grid mesh, issue #198): 2 + 4 */
     ASSERT(eval_int("Length[Cases[ParametricPlot3D[{x, y, x + y}, {x, -1, 1}, {y, -1, 1},"
-                    " PlotPoints -> {4, 6}, Mesh -> All], _Line, Infinity]]") == 38);
+                    " PlotPoints -> {4, 6}, Mesh -> All], _Line, Infinity]]") == 6);
     ASSERT(eval_int("Length[Cases[ParametricPlot3D[{x, y, x + y}, {x, -1, 1}, {y, -1, 1},"
                     " PlotPoints -> Automatic], _Polygon, Infinity]]") == 576);
     ASSERT(eval_int("Length[Cases[ParametricPlot[{x, y}, {x, 0, 1}, {y, 0, 2},"

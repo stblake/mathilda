@@ -305,7 +305,8 @@ typedef struct {
     long  plot_points2;      /* samples in the second variable (surfaces only) */
     int   max_recursion;
     long  max_plot_points;
-    bool  mesh;
+    GfxMesh mesh;            /* shared Mesh grammar (default Automatic) */
+    Expr* mesh_style;        /* borrowed; held MeshStyle; NULL = GrayLevel[0.15] */
     Expr* region_function;   /* borrowed */
     Expr* color_function;    /* borrowed */
     bool  color_function_scaling;
@@ -324,7 +325,9 @@ static bool split_options_param3d(Expr* res, size_t opts_start, long default_plo
     sopts->plot_points2           = default_plot_points;
     sopts->max_recursion          = 6;
     sopts->max_plot_points        = -1;
-    sopts->mesh                   = false;
+    gfx_mesh_parse(NULL, 2, &sopts->mesh);
+    sopts->mesh.axis[0].kind = sopts->mesh.axis[1].kind = GFX_MESH_AUTOMATIC;
+    sopts->mesh_style             = NULL;
     sopts->region_function        = NULL;
     sopts->color_function         = NULL;
     sopts->color_function_scaling = true;
@@ -338,7 +341,9 @@ static bool split_options_param3d(Expr* res, size_t opts_start, long default_plo
     bool have_axes = false, have_style = false;
 
 #define P3D_FAIL() do { \
+    for (size_t k_ = 0; k_ < n; k_++) expr_free(pass[k_]); \
     free(pass); \
+    gfx_mesh_free(&sopts->mesh); \
     expr_free(*single_color_out); \
     *single_color_out = NULL; \
     return false; \
@@ -372,14 +377,13 @@ static bool split_options_param3d(Expr* res, size_t opts_start, long default_plo
             if (!ok) P3D_FAIL();
             sopts->max_plot_points = lv;
         } else if (name == SYM_Mesh) {
-            Expr* v = evaluate(rhs);
-            bool on  = (v->type == EXPR_SYMBOL
-                        && (v->data.symbol.name == SYM_All || v->data.symbol.name == SYM_True));
-            bool off = (v->type == EXPR_SYMBOL
-                        && (v->data.symbol.name == SYM_None || v->data.symbol.name == SYM_False));
-            expr_free(v);
-            if (!on && !off) P3D_FAIL();
-            sopts->mesh = on;
+            /* The shared Mesh grammar (issue #198): None, All, Full,
+             * Automatic, n, {n1, n2}, positions.  A surface draws mesh lines
+             * in each parameter; a curve draws points (All: every sample;
+             * n / positions: at those parameter values). */
+            gfx_mesh_option(rhs, 2, &sopts->mesh);
+        } else if (name == SYM_MeshStyle) {
+            sopts->mesh_style = rhs;
         } else if (name == SYM_RegionFunction) {
             sopts->region_function = rhs;
         } else if (name == SYM_ColorFunction) {
@@ -517,20 +521,45 @@ static Expr** build_param3d_curve(Expr* body, Expr* var1,
         run_start = i;
     }
 
-    if (sopts->mesh && npts > 0) {
-        if (curve_color && !sopts->color_function) prims[pc++] = expr_copy(curve_color);
-        double diag = sqrt((xhi-xlo)*(xhi-xlo) + (yhi-ylo)*(yhi-ylo) + (zhi-zlo)*(zhi-zlo));
-        double msize = (diag > 0) ? diag * 0.0025 : 0.005;
-        Expr* ps_arg[1] = { expr_new_real(msize) };
-        prims[pc++] = expr_new_function(expr_new_symbol(SYM_PointSize), ps_arg, 1);
-        Expr** dots = malloc(sizeof(Expr*) * npts);
-        for (size_t j = 0; j < npts; j++)
-            dots[j] = xyz_point(pts[j].x, pts[j].y, pts[j].z);
-        Expr* dot_list = expr_new_function(expr_new_symbol(SYM_List), dots, npts);
+    /* Mesh on a curve: points -- every sample (All), or the curve at the
+     * parameter values of Mesh -> n / {t1, ...} (interpolated between the
+     * bracketing samples). */
+    const GfxMeshAxis* max = &sopts->mesh.axis[0];
+    size_t nmesh = 0;
+    double* mts = NULL;
+    if (max->kind == GFX_MESH_COUNT || max->kind == GFX_MESH_POSITIONS)
+        mts = gfx_mesh_positions(max, tmin, tmax, (long)npts, sopts->plot_points, &nmesh);
+    if ((max->kind == GFX_MESH_ALL || nmesh > 0) && npts > 0) {
+        Expr** dots = malloc(sizeof(Expr*) * (npts > nmesh ? npts : nmesh));
+        size_t nd = 0;
+        if (max->kind == GFX_MESH_ALL) {
+            for (size_t j = 0; j < npts; j++) dots[nd++] = xyz_point(pts[j].x, pts[j].y, pts[j].z);
+        } else {
+            for (size_t k = 0; k < nmesh; k++) {
+                for (size_t j = 0; j + 1 < npts; j++) {
+                    if (pts[j + 1].break_before || !(pts[j].t <= mts[k] && mts[k] <= pts[j + 1].t)) continue;
+                    double span = pts[j + 1].t - pts[j].t;
+                    double u = span > 0 ? (mts[k] - pts[j].t) / span : 0.0;
+                    dots[nd++] = xyz_point(pts[j].x + u * (pts[j + 1].x - pts[j].x),
+                                           pts[j].y + u * (pts[j + 1].y - pts[j].y),
+                                           pts[j].z + u * (pts[j + 1].z - pts[j].z));
+                    break;
+                }
+            }
+        }
+        if (nd > 0) {
+            if (curve_color && !sopts->color_function) prims[pc++] = expr_copy(curve_color);
+            double diag = sqrt((xhi-xlo)*(xhi-xlo) + (yhi-ylo)*(yhi-ylo) + (zhi-zlo)*(zhi-zlo));
+            double msize = (diag > 0) ? diag * 0.0025 : 0.005;
+            Expr* ps_arg[1] = { expr_new_real(msize) };
+            prims[pc++] = expr_new_function(expr_new_symbol(SYM_PointSize), ps_arg, 1);
+            Expr* dot_list = expr_new_function(expr_new_symbol(SYM_List), dots, nd);
+            Expr* pt_args[1] = { dot_list };
+            prims[pc++] = expr_new_function(expr_new_symbol(SYM_Point), pt_args, 1);
+        }
         free(dots);
-        Expr* pt_args[1] = { dot_list };
-        prims[pc++] = expr_new_function(expr_new_symbol(SYM_Point), pt_args, 1);
     }
+    free(mts);
 
     free(pts);
     if (pc == 0) { free(prims); return NULL; }
@@ -589,8 +618,8 @@ static Expr** build_param3d_surface(Expr* body, Expr* var1, Expr* var2,
 
     /* Worst-case capacity: 2 per cell (color+polygon) + mesh lines. */
     size_t ncells = (size_t)(n1-1) * (size_t)(n2-1);
-    size_t nmesh  = sopts->mesh ? (size_t)(n1-1) * (size_t)n2 + (size_t)n1 * (size_t)(n2-1) : 0;
-    Expr** prims = malloc(sizeof(Expr*) * (2 * ncells + nmesh + 4));
+    size_t pcap = 2 * ncells + 4;
+    Expr** prims = malloc(sizeof(Expr*) * pcap);
     size_t pc = 0;
 
     /* Color directive up front (solid by default; pass PlotStyle -> {color, Opacity[a]}
@@ -630,28 +659,17 @@ static Expr** build_param3d_surface(Expr* body, Expr* var1, Expr* var2,
         }
     }
 
-    /* Optional mesh: interior grid lines (all edges since we have no
-     * neighbour-validity filter; the surface is parametric, not over a
-     * Cartesian domain, so all cells are equally "interior"). */
-    if (sopts->mesh) {
-        for (long i = 0; i < n1-1; i++) {
-            for (long j = 0; j < n2; j++) {
-                GridPt3DParam* pa = &grid[i * n2 + j];
-                GridPt3DParam* pb = &grid[(i+1) * n2 + j];
-                if (pa->valid && pb->valid)
-                    prims[pc++] = line3d_two_pts(pa->x, pa->y, pa->z,
-                                                  pb->x, pb->y, pb->z);
-            }
-        }
-        for (long i = 0; i < n1; i++) {
-            for (long j = 0; j < n2-1; j++) {
-                GridPt3DParam* pa = &grid[i * n2 + j];
-                GridPt3DParam* pb = &grid[i * n2 + (j+1)];
-                if (pa->valid && pb->valid)
-                    prims[pc++] = line3d_two_pts(pa->x, pa->y, pa->z,
-                                                  pb->x, pb->y, pb->z);
-            }
-        }
+    /* Mesh: lines of constant first / second parameter, through the shared
+     * grid mesh (Mesh -> n draws n equally spaced lines per direction,
+     * Automatic 15, All one per sample row; issue #198). */
+    if (gfx_mesh_any(&sopts->mesh)) {
+        GfxGridPt* gg = malloc(sizeof(GfxGridPt) * ntotal);
+        for (size_t k = 0; k < ntotal; k++)
+            gg[k] = (GfxGridPt){ grid[k].x, grid[k].y, grid[k].z, grid[k].valid };
+        Expr* ms = sopts->mesh_style ? evaluate(sopts->mesh_style) : NULL;
+        gfx_mesh_grid_lines(&sopts->mesh, gg, n1, n2, t1min, t1max, t2min, t2max,
+                            n1, n2, ms, &prims, &pc, &pcap);
+        free(gg);
     }
 
     free(grid);
@@ -793,6 +811,7 @@ Expr* builtin_parametricplot3d(Expr* res) {
         if (!mth_alloc2_ok(sopts.plot_points, sopts.plot_points2, sizeof(GridPt3DParam))) {
             for (size_t k = 0; k < npass; k++) expr_free(pass[k]);
             free(pass); expr_free(color); expr_free(legends);
+            gfx_mesh_free(&sopts.mesh);
             return mth_nomem_abort();
         }
 
@@ -816,6 +835,7 @@ Expr* builtin_parametricplot3d(Expr* res) {
 
         iter_spec_restore(var2, old2);
         iter_spec_restore(var1, old1);
+        gfx_mesh_free(&sopts.mesh);
 
         (void)any;   /* nothing plottable is an empty Graphics3D (audit ParametricPlot3D#2) */
 
@@ -889,6 +909,7 @@ Expr* builtin_parametricplot3d(Expr* res) {
         }
 
         iter_spec_restore(var1, old1);
+        gfx_mesh_free(&sopts.mesh);
 
         /* A body never numeric on the range is an empty Graphics3D[{}, ...],
          * as in the reference (audit ParametricPlot3D#2). */
