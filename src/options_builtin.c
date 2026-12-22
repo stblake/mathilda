@@ -870,7 +870,69 @@ void options_register_defaults(void) {
     ob_add(&b, r_sym("Exclusions", "Automatic"));
     ob_add(&b, r_sym("Frame", "False"));
     ob_add(&b, r_sym("PlotRange", "Automatic"));
+    /* The other options plot.c reads, at the values it uses when they are
+     * not given (audit: Options[Plot] listed fewer than Plot honours). */
+    ob_add(&b, r_sym("ColorFunction", "Automatic"));
+    ob_add(&b, r_sym("ColorFunctionScaling", "True"));
+    ob_add(&b, r_sym("Filling", "None"));
+    ob_add(&b, r_sym("FillingStyle", "Automatic"));
+    ob_add(&b, r_sym("MeshStyle", "Automatic"));
+    ob_add(&b, r_sym("PlotLegends", "None"));
+    ob_add(&b, r_sym("PlotStyle", "Automatic"));
+    ob_add(&b, r_sym("RegionFunction", "None"));
+    ob_add(&b, r_sym("ScalingFunctions", "None"));
     ob_commit(&b, "Plot");
+
+    /* ParametricPlot (parametricplot.c split_options_param): PlotPoints is
+     * Automatic because the default depends on the form (50 for a curve, 75
+     * for a region). */
+    ob_init(&b);
+    ob_add(&b, r_sym("AspectRatio", "Automatic"));
+    ob_add(&b, r_sym("Axes", "True"));
+    ob_add(&b, r_sym("ColorFunction", "Automatic"));
+    ob_add(&b, r_sym("ColorFunctionScaling", "True"));
+    ob_add(&b, r_sym("MaxPlotPoints", "Infinity"));
+    ob_add(&b, r_int("MaxRecursion", 6));
+    ob_add(&b, r_sym("Mesh", "None"));
+    ob_add(&b, r_sym("MeshStyle", "Automatic"));
+    ob_add(&b, r_sym("PlotLegends", "None"));
+    ob_add(&b, r_sym("PlotPoints", "Automatic"));
+    ob_add(&b, r_sym("PlotRange", "Automatic"));
+    ob_add(&b, r_sym("PlotStyle", "Automatic"));
+    ob_add(&b, r_sym("RegionFunction", "None"));
+    ob_commit(&b, "ParametricPlot");
+
+    /* ContourPlot / DensityPlot (contourplot.c, densityplot.c): framed, no
+     * axes, square by default. */
+    ob_init(&b);
+    ob_add(&b, r_int("AspectRatio", 1));
+    ob_add(&b, r_sym("Axes", "False"));
+    ob_add(&b, r_sym("ColorFunction", "Automatic"));
+    ob_add(&b, r_sym("ColorFunctionScaling", "True"));
+    ob_add(&b, r_sym("ContourLabels", "None"));
+    ob_add(&b, r_int("Contours", 10));
+    ob_add(&b, r_sym("ContourShading", "Automatic"));
+    ob_add(&b, r_sym("ContourStyle", "Automatic"));
+    ob_add(&b, r_sym("Frame", "True"));
+    ob_add(&b, r_sym("PlotLegends", "None"));
+    ob_add(&b, r_int("PlotPoints", 75));
+    ob_add(&b, r_sym("PlotRange", "Automatic"));
+    ob_add(&b, r_sym("RegionFunction", "None"));
+    ob_add(&b, r_sym("ScalingFunctions", "None"));
+    ob_commit(&b, "ContourPlot");
+
+    ob_init(&b);
+    ob_add(&b, r_int("AspectRatio", 1));
+    ob_add(&b, r_sym("Axes", "False"));
+    ob_add(&b, r_sym("ColorFunction", "Automatic"));
+    ob_add(&b, r_sym("ColorFunctionScaling", "True"));
+    ob_add(&b, r_sym("Frame", "True"));
+    ob_add(&b, r_sym("PlotLegends", "None"));
+    ob_add(&b, r_int("PlotPoints", 50));
+    ob_add(&b, r_sym("PlotRange", "Automatic"));
+    ob_add(&b, r_sym("RegionFunction", "None"));
+    ob_add(&b, r_sym("ScalingFunctions", "None"));
+    ob_commit(&b, "DensityPlot");
 
     ob_init(&b);
     ob_add(&b, r_sym("Joined", "False"));
@@ -998,6 +1060,7 @@ void options_register_defaults(void) {
     ob_add(&b, r_sym("MaxPlotPoints", "Infinity"));
     ob_add(&b, r_int("MaxRecursion", 6));
     ob_add(&b, r_sym("Mesh", "None"));
+    ob_add(&b, r_sym("MeshStyle", "Automatic"));
     ob_add(&b, r_sym("PlotLegends", "None"));
     ob_add(&b, r_int("PlotPoints", 75));
     ob_add(&b, r_sym("PlotRange", "Automatic"));

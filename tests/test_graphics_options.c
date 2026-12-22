@@ -358,6 +358,18 @@ void test_audit_plotpoints_message(void) {
     assert_eval_eq("Quiet[Head[Plot[x, {x, 0, 1}, PlotPoints -> -1]]]", "Plot", 0);
 }
 
+/* ---- audit: Options[head] lists what the plot honours ---- */
+void test_audit_options_tables(void) {
+    assert_eval_eq("Options[Plot, {PlotStyle, Filling, MeshStyle}]",
+                   "{PlotStyle -> Automatic, Filling -> None, MeshStyle -> Automatic}", 0);
+    assert_eval_eq("Options[ParametricPlot, {Mesh, PlotPoints, AspectRatio}]",
+                   "{Mesh -> None, PlotPoints -> Automatic, AspectRatio -> Automatic}", 0);
+    assert_eval_eq("Options[ContourPlot, {Contours, PlotPoints, Frame}]",
+                   "{Contours -> 10, PlotPoints -> 75, Frame -> True}", 0);
+    assert_eval_eq("Options[DensityPlot, {PlotPoints, AspectRatio}]", "{PlotPoints -> 50, AspectRatio -> 1}", 0);
+    assert_eval_eq("Options[Plot3D, MeshStyle]", "{MeshStyle -> Automatic}", 0);
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -379,6 +391,7 @@ int main(void) {
     TEST(test_audit_curve_mesh_forms);
     TEST(test_audit_maxrecursion_automatic);
     TEST(test_audit_plotpoints_message);
+    TEST(test_audit_options_tables);
 
     printf("All graphics option tests passed.\n");
     return 0;
