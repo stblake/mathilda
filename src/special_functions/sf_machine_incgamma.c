@@ -44,6 +44,9 @@
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
+#ifndef M_SQRT2
+#define M_SQRT2 1.41421356237309504880
+#endif
 
 #define IG_EPS   1.1102230246251565e-16          /* 2^-53 */
 #define IG_EULER 0.57721566490153286061
