@@ -162,6 +162,10 @@ eulerStep[e_, v_Symbol, q_] := Module[{Y = Unique["Y"], w = Unique["w"], c0, c1,
   If[degreeOf[e, q, v] =!= 2 || ! PolynomialQ[Together[q], v] || Exponent[Together[q], v] =!= 2, Return[None]];
   {c0, c1, c2} = PadRight[CoefficientList[Expand[Together[q]], v], 3];
   If[! FreeQ[{c0, c1, c2}, v], Return[None]];
+  (* a degenerate conic, q = c2 (v - r)^2, is no curve to parametrise: its
+     Euler parameter y/(v - r) is a constant, the change of variable v = v(w)
+     collapses and the image is 0 (perfectPowerRadicals takes such a radical) *)
+  If[Together[c1^2 - 4 c0 c2] === 0, Return[None]];
   ps = conicParams[c0, c1, c2, v, w, e];
   If[ps === {}, Return[None]];
   e1 = replaceRoots[e, q, Y, 2];
@@ -177,6 +181,7 @@ conicPowerStep[e_, v_Symbol, q_] := Module[{p = Expand[Together[q]], k, X = Uniq
   Q = p /. v -> X^(1/k);
   If[! PolynomialQ[Q, X] || Exponent[Q, X] =!= 2, Return[None]];
   {c0, c1, c2} = PadRight[CoefficientList[Q, X], 3];
+  If[Together[c1^2 - 4 c0 c2] === 0, Return[None]];
   ps = conicParams[c0, c1, c2, X, w, e];
   e1 = replaceRoots[e, q, Y, 2];
   cands = Function[pp, With[{tw = Power[pp[[1]], 1/k], lit = pp[[3]][Sqrt[q], v^k], xw = pp[[1]]},

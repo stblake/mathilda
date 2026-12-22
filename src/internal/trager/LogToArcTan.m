@@ -1441,8 +1441,11 @@ canonicalLogands[F_, f_, x_Symbol, verify_] := Module[{G},
      (x^4 (x^2 - 1)^(1/4))/(3 x^4 - 4) on {2, 10}), every logand is only
      respelled in place instead: the same value term by term, so the same
      jumps (a sample cannot tell that better than the identity) *)
-  With[{j0 = clImJumps[f, F, x]},
-    If[IntegerQ[j0] && !TrueQ[clImJumps[f, G, x] <= j0],
+  (* each count samples F numerically: under the real form's budget, and an
+     expired count keeps F (a large answer's count took tens of seconds) *)
+  With[{j0 = Quiet[Internal`CPUTimeConstrained[clImJumps[f, F, x], 4 tragerOption["RealFormTime"], $Aborted]]},
+    If[j0 === $Aborted, Return[F, Module]];
+    If[IntegerQ[j0] && !TrueQ[Quiet[Internal`CPUTimeConstrained[clImJumps[f, G, x], 4 tragerOption["RealFormTime"], $Aborted]] <= j0],
       G = Quiet[Internal`CPUTimeConstrained[canonicalLogandsRaw[f, F, x, False], tragerOption["RealFormTime"], F]];
       If[G === F || !FreeQ[G, $Failed | $Aborted], Return[F, Module]]]];
   If[TrueQ[Quiet[Internal`CPUTimeConstrained[verify[G], 4 tragerOption["RealFormTime"], False]]], G, F]];

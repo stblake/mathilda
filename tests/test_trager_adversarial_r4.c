@@ -538,6 +538,28 @@ static void test_b03(void) {
             " {Sqrt[x (x + 1)^2]/((x + 1) Sqrt[x])}, x] === None");
 }
 
+/* Shootout corpus (SI II): a flat radical inside a nested one whose radicand
+ * is a constant times a perfect power, Sqrt[2 (x - 1)^2] = (x - 1) u with
+ * u^2 = 2 locally constant.  The curve y^2 = 2 (x - 1)^2 is reducible over
+ * Q(Sqrt[2]): Unnest took it for a conic, its Euler parameter y/(x - 1) is a
+ * constant, the image was 0 and the answer was declined (all four are
+ * elementary).  Unnest now refuses a degenerate conic and the perfect-power
+ * route takes the inner radical, u reduced modulo u^2 - 2. */
+static void test_cfield(void) {
+    TR_TRUE("r4Anti[1/(-1 - Sqrt[2*x^2])^(1/3)]");
+    TR_TRUE("LeafCount[Integrate[1/(-1 - Sqrt[2*x^2])^(1/3), x, Method -> \"Trager\"]] < 40");
+    TR_TRUE("r4Anti[(-2 - 4*x + x^2)/(2 + 3*Sqrt[2 - 4*x + 2*x^2])^(1/3)]");
+    TR_TRUE("r4Anti[((-1 + 3*x^2)*Sqrt[3 + Sqrt[2 - 4*x + 2*x^2]])/x]");
+    TR_TRUE("r4Anti[((1 + 2*x)*(-4 + 4*x))/(4*(-1 + x)*Sqrt[2 - 4*x + 2*x^2]*Sqrt[-1 + Sqrt[2 - 4*x + 2*x^2]])"
+            " + (2*Sqrt[-1 + Sqrt[2 - 4*x + 2*x^2]])/(-1 + x) - ((1 + 2*x)*Sqrt[-1 + Sqrt[2 - 4*x + 2*x^2]])/(-1 + x)^2"
+            " + (2*(1 + (-4 + 4*x)/(4*Sqrt[2 - 4*x + 2*x^2]*Sqrt[-1 + Sqrt[2 - 4*x + 2*x^2]])))/(-1 + x + Sqrt[-1 + Sqrt[2 - 4*x + 2*x^2]])]");
+    /* a degenerate conic is no change of variable */
+    TR_TRUE("Unnest`UnnestRadicals[1/(-1 - Sqrt[2*x^2])^(1/3), x] === $Failed");
+    /* the default cascade too */
+    TR_TRUE("Module[{f = (-2 - 4*x + x^2)/(2 + 3*Sqrt[2 - 4*x + 2*x^2])^(1/3), F}, F = Integrate[f, x];"
+            " FreeQ[F, Integrate] && TrueQ[PossibleZeroQ[D[F, x] - f]]]");
+}
+
 #define R4_GROUP(name, fn) \
     if (all || strcmp(g, name) == 0) { fn(); printf("  %s ok\n", name); fflush(stdout); }
 
@@ -547,6 +569,7 @@ int main(int argc, char** argv) {
     tr_init();
     define_helpers();
     R4_GROUP("d01", test_d01);
+    R4_GROUP("cfield", test_cfield);
     R4_GROUP("hardening", test_hardening);
     R4_GROUP("c01", test_c01);
     R4_GROUP("c02", test_c02);

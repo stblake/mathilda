@@ -2068,12 +2068,19 @@ perfectPowerRadicals::usage = "perfectPowerRadicals[f, x, method] integrates f w
 (* it is the rational 1/(u x^2 + u x + 1); likewise Sqrt[x^3] = x s with         *)
 (* s = Sqrt[x^3]/x, s^2 = x: 2 x/(Sqrt[x^3] + 1) is 2 x/(x s + 1) (317 leaves). *)
 perfectPowerRadicals[f_, x_Symbol, method_String] := Module[
-  {pows, bases, data, rules = {}, back = {}, params = {}, f1, F1, F, rads, split, ok = True, cands},
+  {pows, bases, data, rules = {}, back = {}, params = {}, ureduce = {}, f1, F1, F1r, F, rads, split, ok = True, cands},
   pows = radicalPowers[f, x];
   If[pows === {} || !FreeQ[f, _Complex | _Real] || tragerParamsOf[f, x] =!= {}, Return[None, Module]];
   bases = DeleteDuplicates[Together[First[#]] & /@ pows];
-  (* nested radicals are Unnest's *)
-  If[!AllTrue[bases, rationalFunctionQ[#, x] &], Return[None, Module]];
+  (* only flat radicands are split; a nested radical is Unnest's, but a flat
+     radical INSIDE one is split here: Sqrt[2 (x - 1)^2] in
+     (2 + 3 Sqrt[2 (x - 1)^2])^(-1/3) is (x - 1) u with u^2 = 2 locally
+     constant, and the image (2 + 3 u (x - 1))^(-1/3) is flat over Q(u) --
+     Unnest would read y^2 = 2 (x - 1)^2 as a conic, which it is not (the
+     curve is reducible over Q(Sqrt[2]), its Euler parameter y/(x - 1) a
+     constant) *)
+  bases = Select[bases, rationalFunctionQ[#, x] &];
+  If[bases === {}, Return[None, Module]];
   (* b = H^q R: every factor of numerator and denominator whose multiplicity
      is at least q goes to H with Quotient[e, q] (the content stays in R).  A
      denominator of lower multiplicity stays: Sqrt[(1 + x)/(x - 1)] is
@@ -2095,6 +2102,8 @@ perfectPowerRadicals[f_, x_Symbol, method_String] := Module[
         (* s a parameter: R^(1/q) free of x, or already a radical of f *)
         With[{u = Unique["Trager`Private`ppu"]},
           AppendTo[params, u];
+          (* u^q = R exactly on every branch when R is free of x *)
+          If[FreeQ[R, x], AppendTo[ureduce, {u, q, R}]];
           AppendTo[rules, Power[bb_, e_Rational] /; Together[bb] === b :> (H u If[FreeQ[R, x], 1, R^(1/q)])^(e q)];
           AppendTo[back, u -> b0^(1/q)/(H If[FreeQ[R, x], 1, R^(1/q)])]],
         AppendTo[rules, Power[bb_, e_Rational] /; Together[bb] === b :> (H R^(1/q))^(e q)];
@@ -2125,6 +2134,15 @@ perfectPowerRadicals[f_, x_Symbol, method_String] := Module[
      2 ArcTan[u (1 + 2 x)/Sqrt[4 u - u^2]]/Sqrt[4 u - u^2]: 129 -> 97 leaves
      in x (R4-B03).  The unit cannot be dropped: it is 1 on the real domain
      x > -1, but Exp[-2 Pi I/3] on x < -1, where the integrand is complex *)
+  (* a unit with u^q = R, R free of x, is reduced modulo u^q - R: u^k ->
+     R^Quotient[k, q] u^Mod[k, q] (exact; the answer's rational part then
+     needs no Sqrt[2 (x - 1)^2]^2/(x - 1)^2 written back).  An extra
+     candidate, beside F1 and its tidied forms (R4-B03's 97 leaves come from
+     F1 unreduced) *)
+  F1r = If[ureduce === {}, F1,
+    Fold[Function[{G, ur}, With[{u = ur[[1]], q = ur[[2]], R = ur[[3]]},
+        With[{red = {r_RootSum :> r, Power[u, k_Integer] /; k >= q || k < 0 :> R^Quotient[k, q] u^Mod[k, q]}},
+          Quiet[Internal`CPUTimeConstrained[(Together /@ (G /. red)) /. red, tragerOption["RealFormTime"], G]]]]], F1, ureduce]];
   cands = {F1};
   If[params =!= {},
     With[{F2 = Quiet[Internal`CPUTimeConstrained[F1 /. {r_RootSum :> r,
@@ -2136,13 +2154,22 @@ perfectPowerRadicals[f_, x_Symbol, method_String] := Module[
                 If[rationalNumberQ[c] && c > 0, c^r (Together[b/c])^r, Power[b, r]]]}) /.
             {r_RootSum :> r, (h : Log | ArcTan | ArcTanh)[a_] :> h[Factor[Together[a]]]}, tragerOption["RealFormTime"], F1]]},
       cands = DeleteDuplicates[{F1, F2, F3}]]];
+  cands = DeleteDuplicates[Append[cands, F1r]];
   cands = Function[F0, Module[{Fc = F0 /. Cases[back, _Rule], okc = True},
       Do[With[{R = bk[[1]], q = bk[[2]], s = bk[[3]]},
           Fc = Fc /. Power[B_, t_Rational] /; !FreeQ[B, x] && FreeQ[B, Power[_, _Rational]] :>
             With[{k = Together[B/R]}, If[rationalNumberQ[k] && k > 0 && IntegerQ[t q], k^t s^(t q), okc = False; Power[B, t]]]],
         {bk, Cases[back, _List]}];
       If[okc, Fc, None]]] /@ cands;
-  F = SelectFirst[SortBy[DeleteCases[cands, None], LeafCount], TrueQ[antiderivativeQ[f, #, x]] &, None];
+  (* each also with its radicands and log/arctan arguments in lowest terms:
+     u -> b^(1/q)/H written back into a radicand leaves (x - 1) u spelt
+     -S/(x - 1) + x S/(x - 1), which Together cancels to S (the radicand is
+     the same function, so the principal branch is too) *)
+  cands = DeleteCases[cands, None];
+  cands = DeleteDuplicates[Join[cands, Quiet[Internal`CPUTimeConstrained[
+      # /. {r_RootSum :> r, Power[b_, e_Rational] /; !FreeQ[b, x] :> Power[Together[b], e],
+           (h : Log | ArcTan | ArcTanh)[a_] /; !FreeQ[a, x] :> h[Together[a]]}, tragerOption["RealFormTime"], #]] & /@ cands]];
+  F = SelectFirst[SortBy[cands, LeafCount], TrueQ[antiderivativeQ[f, #, x]] &, None];
   If[F === None, Return[None, Module]];
   tragerNoteRoute["PerfectPowerRadicals"];
   (* the units u, locally constant: their constants matched to the principal
@@ -2793,11 +2820,15 @@ complexStretchForm[f_, F_, x_Symbol] := Module[{gens, oddNeg, j0, G, j1},
   If[Length[gens] =!= 1 || EvenQ[gens[[1, 2]]] || FreeQ[F, Log | ArcTan], Return[F]];
   oddNeg = AnyTrue[{-10, -3, -2, -3/2, -1/2, 1/2, 2, 3, 10}, With[{v = gens[[1, 1]] /. x -> #}, NumericQ[v] && v < 0] &];
   If[!oddNeg, Return[F]];
-  j0 = complexStretchJumps[f, F, x, gens[[1, 1]]];
-  If[j0 === 0 || j0 === $Failed, Return[F]];
+  (* the jump count samples F numerically at up to ~190 points: on a large
+     answer that alone took minutes (227 s on a cube root of x^2 (x - 1) with
+     six logarithms, an integral itself found in seconds), so each count runs
+     under the real form's budget, and an expired count keeps F *)
+  j0 = Quiet[Internal`CPUTimeConstrained[complexStretchJumps[f, F, x, gens[[1, 1]]], 4 tragerOption["RealFormTime"], $Failed]];
+  If[j0 === 0 || !IntegerQ[j0], Return[F]];
   G = Quiet[Internal`CPUTimeConstrained[complexStretchRewrite[F, gens, x], tragerOption["RealFormTime"], F]];
   If[G === F, Return[F]];
-  j1 = complexStretchJumps[f, G, x, gens[[1, 1]]];
+  j1 = Quiet[Internal`CPUTimeConstrained[complexStretchJumps[f, G, x, gens[[1, 1]]], 4 tragerOption["RealFormTime"], $Failed]];
   If[IntegerQ[j1] && j1 < j0 && TrueQ[Quiet[Internal`CPUTimeConstrained[antiderivativeQ[f, G, x], 4 tragerOption["RealFormTime"], False]]],
     G, F]];
 complexStretchRewrite::usage = "complexStretchRewrite[F, gens, x] is F with its Log and ArcTan arguments in the radical alone, logands split into factors, ArcTan arguments reduced (complexStretchForm).";
