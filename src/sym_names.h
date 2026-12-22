@@ -1377,6 +1377,11 @@ extern const char* SYM_ExponentialDistribution;
 extern const char* SYM_BinomialDistribution;
 extern const char* SYM_PoissonDistribution;
 extern const char* SYM_ChiSquareDistribution;
+extern const char* SYM_BetaDistribution;
+extern const char* SYM_GammaDistribution;
+extern const char* SYM_ErlangDistribution;
+extern const char* SYM_StudentTDistribution;
+extern const char* SYM_FRatioDistribution;
 extern const char* SYM_UpperCaseQ;
 
 /* Populate every SYM_* by interning its name string. Idempotent: safe

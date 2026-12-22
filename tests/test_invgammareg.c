@@ -1,5 +1,7 @@
 /* Tests for InverseGammaRegularized[a, s] (the x with GammaRegularized[a, x] == s)
  * and for the x-derivative of GammaRegularized (issues #186 and #184).
+ * (The three-argument forms, GammaRegularized and the inverse-beta family are in
+ * test_incgamma_beta_family.c, issue #222.)
  *
  * Reference: InverseGammaRegularized[2, 3/10] = 2.4392164832802043608...
  * (30-digit value from the arbitrary-precision path; the reference system's
@@ -44,8 +46,11 @@ void test_igr_issue_values() {
 }
 
 void test_igr_special_and_symbolic() {
-    assert_eval_eq("InverseGammaRegularized[a, 0]", "Infinity", 0);
-    assert_eval_eq("InverseGammaRegularized[a, 1]", "0", 0);
+    /* a symbolic a stays (the reference's): s = 0, 1 close only for a numeric a > 0 */
+    assert_eval_eq("InverseGammaRegularized[a, 0]", "InverseGammaRegularized[a, 0]", 0);
+    assert_eval_eq("InverseGammaRegularized[a, 1]", "InverseGammaRegularized[a, 1]", 0);
+    assert_eval_eq("InverseGammaRegularized[2, 0]", "Infinity", 0);
+    assert_eval_eq("InverseGammaRegularized[2, 1]", "0", 0);
     assert_eval_eq("InverseGammaRegularized[2, 0.]", "Infinity", 0);
     assert_eval_eq("InverseGammaRegularized[2, 1/3]", "InverseGammaRegularized[2, 1/3]", 0);
     assert_eval_eq("InverseGammaRegularized[a, s]", "InverseGammaRegularized[a, s]", 0);

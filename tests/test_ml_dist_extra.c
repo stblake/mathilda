@@ -69,7 +69,10 @@ static void test_chisquare(void) {
                    "CDF[ChiSquareDistribution[3], -2.]}", "{0, 0, 0}", 0);
     assert_eval_eq("PDF[ChiSquareDistribution[2], 4]", "1/(2 E^2)", 0);
     assert_eval_eq("CDF[ChiSquareDistribution[2], 4]", "1 - 1/E^2", 0);
-    assert_eval_eq("Quantile[ChiSquareDistribution[2], 1/2]", "2 Log[2]", 0);
+    /* the reference's form, 2 InverseGammaRegularized[nu/2, 0, q], kept for exact q
+     * (issue #222); its value is 2 Log[2] */
+    assert_eval_eq("Quantile[ChiSquareDistribution[2], 1/2]", "2 InverseGammaRegularized[1, 0, 1/2]", 0);
+    assert_eval_eq("Abs[N[Quantile[ChiSquareDistribution[2], 1/2], 30] - 2 Log[2]] < 10^-28", "True", 0);
     /* PDF is the derivative of CDF; CDF(Quantile(q)) = q */
     assert_eval_eq("Abs[PDF[ChiSquareDistribution[5], 3.3] - (CDF[ChiSquareDistribution[5], 3.3 + 10^-5] - "
                    "CDF[ChiSquareDistribution[5], 3.3 - 10^-5])/(2 10^-5)] < 10^-8", "True", 0);
@@ -77,7 +80,7 @@ static void test_chisquare(void) {
                    "{v, {1, 2.5, 7, 30, 120}}, {q, {0.001, 0.2, 0.5, 0.9, 0.999}}]]", "True", 0);
     assert_eval_eq("{Quantile[ChiSquareDistribution[4], 0], Quantile[ChiSquareDistribution[4], 1]}",
                    "{0, Infinity}", 0);
-    assert_eval_eq("Head[Quantile[ChiSquareDistribution[9], 3/10]]", "Quantile", 0);
+    assert_eval_eq("Quantile[ChiSquareDistribution[9], 3/10]", "2 InverseGammaRegularized[9/2, 0, 3/10]", 0);
 }
 
 static void test_symbolic_and_invalid(void) {

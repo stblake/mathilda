@@ -611,6 +611,10 @@ set(COMMON_SRC
     ../src/special_functions/sf_machine_bessel_ktab.c
     ../src/special_functions/inverfc.c
     ../src/special_functions/invgammareg.c
+    ../src/special_functions/invbetareg.c
+    ../src/special_functions/gammaregularized.c
+    ../src/special_functions/sf_machine_incgamma.c
+    ../src/special_functions/sf_machine_incbeta.c
     ../src/special_functions/loggamma.c
     ../src/special_functions/polygamma.c
     ../src/special_functions/harmonicnumber.c
@@ -744,6 +748,7 @@ set(COMMON_SRC
     ../src/ml/dist.c
     ../src/ml/dist_formula.c
     ../src/ml/dist_extra.c
+    ../src/ml/dist_betagamma.c
     ../src/ml/encode.c
     ../src/ml/tree.c
     ../src/ml/classify.c
@@ -5006,6 +5011,10 @@ add_test(NAME elliptic_theta_tests COMMAND elliptic_theta_tests)
 add_executable(invgammareg_tests test_invgammareg.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(invgammareg_tests PRIVATE ../src)
 add_test(NAME invgammareg_tests COMMAND invgammareg_tests)
+
+add_executable(incgamma_beta_family_tests test_incgamma_beta_family.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(incgamma_beta_family_tests PRIVATE ../src)
+add_test(NAME incgamma_beta_family_tests COMMAND incgamma_beta_family_tests)
 
 add_executable(betaregularized_tests test_betaregularized.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(betaregularized_tests PRIVATE ../src)

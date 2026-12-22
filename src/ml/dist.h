@@ -69,4 +69,12 @@ Expr* ml_dist_property(MlDistProp prop, Expr* dist, const Expr* x);
  * input is not handled (the call then stays unevaluated). Arguments borrowed. */
 Expr* ml_dist_extra(MlDistProp prop, const Expr* dist, const Expr* x);
 
+/* PDF / CDF / Quantile / Mean / Variance / Median of BetaDistribution[a, b],
+ * GammaDistribution[a, b], ErlangDistribution[k, l], StudentTDistribution[n] and
+ * FRatioDistribution[n, m] (dist_betagamma.c): the CDFs are regularized
+ * incomplete beta / gamma functions and the quantiles their inverses. NULL when
+ * `dist` is none of these, a numeric parameter is invalid (a message is issued),
+ * or a probability is outside [0, 1]. Arguments borrowed. */
+Expr* ml_dist_betagamma(MlDistProp prop, const Expr* dist, const Expr* x);
+
 #endif /* ML_DIST_H */

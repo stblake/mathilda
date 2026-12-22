@@ -166,6 +166,27 @@ HEAD_SHAPES = {
         ("sg_sk", "scalar", "{{k, _Integer}, {x, _Real}}", "StieltjesGamma[k, x]"),
         ("sg_v",  "array",  "{{v, _Real, 1}}", "StieltjesGamma[2, v]"),
     ],
+    # GammaRegularized[a, z] and [a, z0, z1] (z0 = 0: the lower function).
+    "GammaRegularized": [
+        ("gr_s",  "scalar", "{{x, _Real}}",    "GammaRegularized[2.5, x]"),
+        ("gr_s3", "scalar", "{{x, _Real}}",    "GammaRegularized[2.5, 0, x]"),
+        ("gr_v",  "array",  "{{v, _Real, 1}}", "GammaRegularized[2.5, v]"),
+        ("gr_v3", "array",  "{{v, _Real, 1}}", "GammaRegularized[2.5, 0, v]"),
+    ],
+    # InverseGammaRegularized[a, s] and [a, z0, s]: the probability last.
+    "InverseGammaRegularized": [
+        ("igr_s",  "scalar", "{{x, _Real}}",    "InverseGammaRegularized[2.5, x]"),
+        ("igr_s3", "scalar", "{{x, _Real}}",    "InverseGammaRegularized[2.5, 0, x]"),
+        ("igr_v",  "array",  "{{v, _Real, 1}}", "InverseGammaRegularized[2.5, v]"),
+        ("igr_v3", "array",  "{{v, _Real, 1}}", "InverseGammaRegularized[2.5, 0, v]"),
+    ],
+    # InverseBetaRegularized[s, a, b] and [z0, s, a, b].
+    "InverseBetaRegularized": [
+        ("ibr_s",  "scalar", "{{x, _Real}}",    "InverseBetaRegularized[x, 2.5, 3.5]"),
+        ("ibr_s4", "scalar", "{{x, _Real}}",    "InverseBetaRegularized[0.1, x, 2.5, 3.5]"),
+        ("ibr_v",  "array",  "{{v, _Real, 1}}", "InverseBetaRegularized[v, 2.5, 3.5]"),
+        ("ibr_v4", "array",  "{{v, _Real, 1}}", "InverseBetaRegularized[0.1, v, 2.5, 3.5]"),
+    ],
     # BetaRegularized[z, a, b] and [z0, z1, a, b]: ternary / quaternary.
     "BetaRegularized": [
         ("br_s",  "scalar", "{{x, _Real}}",    "BetaRegularized[x, 2.5, 3.5]"),
@@ -585,6 +606,10 @@ PREC_REAL_ONLY = {
     "Surd": "the real root by definition; a complex argument is outside its domain",
     "CubeRoot": "the real cube root by definition; a complex argument is outside "
                 "its domain",
+    "InverseGammaRegularized": "the inverse is real-valued by definition (the reference "
+                               "leaves a complex argument unevaluated)",
+    "InverseBetaRegularized": "the inverse is real-valued by definition (the reference "
+                              "leaves a complex argument unevaluated)",
 }
 
 PREC_PROBE = """

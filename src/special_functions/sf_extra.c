@@ -5,7 +5,8 @@
  *   Gudermannian[z]         2 ArcTan[Tanh[z/2]]
  *   InverseGudermannian[z]  2 ArcTanh[Tan[z/2]]
  *   DawsonF[z]              Sqrt[Pi]/2 Exp[-z^2] Erfi[z]
- *   GammaRegularized[a, z]  Gamma[a, z]/Gamma[a]   (and [a, z0, z1])
+ *   (the complex machine helper of GammaRegularized, sfx_gamma_regularized_c;
+ *    the builtin is in gammaregularized.c)
  *   EllipticNomeQ[m]        Exp[-Pi EllipticK[1 - m]/EllipticK[m]]
  *   InverseEllipticNomeQ[q] (EllipticTheta[2, 0, q]/EllipticTheta[3, 0, q])^4
  *   KleinInvariantJ[tau]    4/27 (1 - l + l^2)^3/(l^2 (1 - l)^2), l = lambda(tau)
@@ -19,8 +20,8 @@
  *   2. an expression template in terms of existing heads, evaluated for every
  *      other inexact argument (MPFR working precision, or where a helper
  *      declines: overflow, a branch it does not cover);
- *   3. exact special values (Haversine[Pi/3] = 1/4, GammaRegularized[2, 1] =
- *      2/E, DedekindEta[I] = Gamma[1/4]/(2 Pi^(3/4)), ...): the template is
+ *   3. exact special values (Haversine[Pi/3] = 1/4,
+ *      DedekindEta[I] = Gamma[1/4]/(2 Pi^(3/4)), ...): the template is
  *      evaluated on the exact arguments and kept only when it closes, i.e.
  *      no longer contains the transcendental head it was written with;
  *      otherwise the call stays unevaluated. */
@@ -264,8 +265,6 @@ static const NDUnaryKernel NDKU_KleinInvariantJ =
     { sfx_klein_j_c, NULL, false, false, NULL, NULL, false, NULL };
 static const NDUnaryKernel NDKU_DedekindEta =
     { sfx_dedekind_eta_c, NULL, false, false, NULL, NULL, false, NULL };
-static const NDBinaryKernel NDKB_GammaRegularized =
-    { .cplx = sfx_gamma_regularized_c, .real_closed = true };
 
 /* ---- builtin plumbing ------------------------------------------------------------ */
 
@@ -470,59 +469,6 @@ Expr* builtin_dedekindeta(Expr* res) {
     return sx_unary(res, &d);
 }
 
-/* GammaRegularized[a, z] = Gamma[a, z]/Gamma[a]; [a, z0, z1] = Gamma[a, z0, z1]/Gamma[a]. */
-Expr* builtin_gammaregularized(Expr* res) {
-    if (res->type != EXPR_FUNCTION) return NULL;
-    size_t n = res->data.function.arg_count;
-    Expr** A = res->data.function.args;
-    if (n < 2 || n > 3) return NULL;
-    if (n == 2) {
-        double ar, ai, zr, zi, o, oi; bool ca, cz;
-        bool ma = sx_machine(A[0], &ar, &ai, &ca);
-        if (!ma && A[0]->type == EXPR_INTEGER) { ar = (double)A[0]->data.integer; ai = 0.0; ma = true; }
-        bool mz = sx_machine(A[1], &zr, &zi, &cz);
-        if (!mz && A[1]->type == EXPR_INTEGER && sx_inexact(A[0])) {
-            zr = (double)A[1]->data.integer; zi = 0.0; mz = true;
-        }
-        if (ma && mz && (sx_inexact(A[0]) || sx_inexact(A[1])) &&
-            sfx_gamma_regularized_c(ar, ai, zr, zi, &o, &oi))
-            return (ai == 0.0 && zi == 0.0) ? expr_new_real(o) : sx_complex(o, oi);
-        if (expr_is_numeric_zero(A[1]) && !sx_inexact(A[1])) return expr_new_integer(1);
-        if (A[1]->type == EXPR_SYMBOL && A[1]->data.symbol.name == SYM_Infinity) return expr_new_integer(0);
-    }
-    if (n == 3 && (sx_inexact(A[0]) || sx_inexact(A[1]) || sx_inexact(A[2]))) {
-        /* machine real a > 0, 0 <= z0, z1 <= Infinity: the regularized difference
-         * directly (no Gamma(a, z0) - Gamma(a, z1) cancellation). */
-        double v[3] = { 0.0, 0.0, 0.0 }, im, o;
-        bool ok = true, c;
-        for (int i = 0; i < 3 && ok; i++) {
-            if (i == 2 && A[2]->type == EXPR_SYMBOL && A[2]->data.symbol.name == SYM_Infinity) {
-                v[2] = INFINITY;
-            } else if (sx_machine(A[i], &v[i], &im, &c)) {
-                ok = !c && im == 0.0;
-            } else if (A[i]->type == EXPR_INTEGER) {
-                v[i] = (double)A[i]->data.integer;
-            } else ok = false;
-        }
-        if (ok && gamma_reg_diff_machine(v[0], v[1], v[2], &o)) return expr_new_real(o);
-    }
-    for (size_t i = 0; i < n; i++) if (!sx_numeric(A[i])) return NULL;
-    Expr* r = sx_template(n == 2 ? "Function[{a, z}, Gamma[a, z]/Gamma[a]]"
-                                 : "Function[{a, z0, z1}, Gamma[a, z0, z1]/Gamma[a]]", A, n);
-    if (!r) return NULL;
-    bool inexact = false;
-    for (size_t i = 0; i < n; i++) inexact |= sx_inexact(A[i]);
-    if (inexact) return r;
-    /* exact: keep only a closed form (no incomplete Gamma left) */
-    if (sx_has_head(r, "Gamma")) {
-        Expr* probe = sx_template("Function[{e}, FreeQ[e, Gamma[_, __]]]", &r, 1);
-        bool closed = probe && probe->type == EXPR_SYMBOL && probe->data.symbol.name == SYM_True;
-        expr_free(probe);
-        if (!closed) { expr_free(r); return NULL; }
-    }
-    return r;
-}
-
 /* ---- ClebschGordan and SphericalHarmonicY -------------------------------------------- */
 
 /* ClebschGordan[{j1, m1}, {j2, m2}, {j, m}]: <j1 m1 j2 m2 | j m> by Racah's
@@ -592,9 +538,6 @@ void sf_extra_init(void) {
         { "DawsonF", builtin_dawsonf,
           "DawsonF[z]\n\tgives the Dawson integral F(z) = Exp[-z^2] Integrate[Exp[t^2], {t, 0, z}]\n"
           "\t= Sqrt[Pi]/2 Exp[-z^2] Erfi[z]." },
-        { "GammaRegularized", builtin_gammaregularized,
-          "GammaRegularized[a, z]\n\tgives the regularized incomplete gamma function Q(a, z) = Gamma[a, z]/Gamma[a].\n"
-          "GammaRegularized[a, z0, z1]\n\tgives Q(a, z0) - Q(a, z1)." },
         { "EllipticNomeQ", builtin_ellipticnomeq,
           "EllipticNomeQ[m]\n\tgives the nome q = Exp[-Pi EllipticK[1 - m]/EllipticK[m]] of parameter m." },
         { "InverseEllipticNomeQ", builtin_inverseellipticnomeq,
@@ -628,5 +571,4 @@ void sf_extra_init(void) {
     symtab_set_ndarray_unary_kernel("InverseEllipticNomeQ", &NDKU_InverseEllipticNomeQ);
     symtab_set_ndarray_unary_kernel("KleinInvariantJ", &NDKU_KleinInvariantJ);
     symtab_set_ndarray_unary_kernel("DedekindEta", &NDKU_DedekindEta);
-    symtab_set_ndarray_binary_kernel("GammaRegularized", &NDKB_GammaRegularized);
 }

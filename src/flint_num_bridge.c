@@ -36,6 +36,8 @@
 #include "special_functions/weierstrass.h"   /* sf_wp_normalize */
 #include "flint_compat.h"   /* mth_arb_mid_d, mth_arb_mid */
 #include "special_functions/appell.h"        /* appell_acb */
+#include "special_functions/sf_machine_incgamma.h"  /* sf_igamma_inv: Newton seeds */
+#include "special_functions/sf_machine_incbeta.h"   /* sf_ibeta_inv */
 #include <flint/dirichlet.h>
 #include <flint/ulong_extras.h>
 #include <flint/acb_elliptic.h>
@@ -5951,6 +5953,324 @@ void flint_num_bridge_init(void) {
         "Unevaluated for negative or non-integer n.");
 }
 
+/* ------------------------------------------------------------------ */
+/*  Regularized incomplete gamma and beta: forward and inverses        */
+/* ------------------------------------------------------------------ */
+/* GammaRegularized[a, z] = Q(a, z) and [a, z0, z1] = Q(a, z0) - Q(a, z1) on
+ * the shared ladder.  Real a > 0 and real z >= 0 take arb's real regularized
+ * functions (faster than the complex ones), the three-argument form through
+ * the pair that is small (P(z1) - P(z0) when both points lie below a, so a
+ * lower tail is not a difference of two numbers near 1); everything else is
+ * acb's regularized upper function, whose continuation is the reference
+ * system's (a branch cut along z < 0). */
+static int nb_pos_real(const acb_t z) { return acb_is_real(z) && arb_is_positive(acb_realref(z)); }
+static int nb_nonneg_real(const acb_t z) { return acb_is_real(z) && arb_is_nonnegative(acb_realref(z)); }
+
+static void nb_gammareg2(acb_t res, const acb_t a, const acb_t z, slong prec) {
+    if (nb_pos_real(a) && nb_nonneg_real(z)) {
+        arb_hypgeom_gamma_upper(acb_realref(res), acb_realref(a), acb_realref(z), 1, prec);
+        arb_zero(acb_imagref(res));
+        return;
+    }
+    acb_hypgeom_gamma_upper(res, a, z, 1, prec);
+}
+static void nb_gammareg3(acb_t res, const acb_t a, const acb_t z0, const acb_t z1, slong prec) {
+    if (nb_pos_real(a) && nb_nonneg_real(z0) && nb_nonneg_real(z1)) {
+        arb_t u, v;
+        arb_init(u); arb_init(v);
+        bool lower = arb_le(acb_realref(z0), acb_realref(a)) && arb_le(acb_realref(z1), acb_realref(a));
+        if (lower) {
+            arb_hypgeom_gamma_lower(u, acb_realref(a), acb_realref(z1), 1, prec);
+            arb_hypgeom_gamma_lower(v, acb_realref(a), acb_realref(z0), 1, prec);
+        } else {
+            arb_hypgeom_gamma_upper(u, acb_realref(a), acb_realref(z0), 1, prec);
+            arb_hypgeom_gamma_upper(v, acb_realref(a), acb_realref(z1), 1, prec);
+        }
+        arb_sub(acb_realref(res), u, v, prec);
+        arb_zero(acb_imagref(res));
+        arb_clear(u); arb_clear(v);
+        return;
+    }
+    acb_t t;
+    acb_init(t);
+    acb_hypgeom_gamma_upper(res, a, z0, 1, prec);
+    acb_hypgeom_gamma_upper(t, a, z1, 1, prec);
+    acb_sub(res, res, t, prec);
+    acb_clear(t);
+}
+
+Expr* flint_num_gammareg(const Expr* a, const Expr* z0, const Expr* z1) {
+    if (!z1) return nb_eval2(a, z0, nb_gammareg2);
+    return nb_eval3(a, z0, z1, nb_gammareg3);
+}
+
+/* A real ball's midpoint as a real Expr of `bits` bits. */
+static Expr* nb_arb_to_real_expr(const arb_t x, slong bits) {
+    acb_t z;
+    acb_init(z);
+    arb_set(acb_realref(z), x);
+    arb_zero(acb_imagref(z));
+    Expr* out = acb_to_expr(z, bits);
+    acb_clear(z);
+    return out;
+}
+
+/* ln of a positive ball as a double (a seed only; the ball may lie far outside
+ * the double range). */
+static double nb_arb_log_d(const arb_t t) {
+    arb_t l;
+    arb_init(l);
+    arb_log(l, t, 64);
+    double d = arf_get_d(arb_midref(l), ARF_RND_NEAR);
+    arb_clear(l);
+    return d;
+}
+
+/* Newton's method on r(ln x) = ln(F(x)/t), F a regularized function that
+ * moves monotonically in x, with the working precision DOUBLED at every step
+ * from the machine seed: the cost is that of about two evaluations at the
+ * target precision (the last full-precision step, one of half the precision,
+ * ...), not one per digit-doubling.  `eval` writes F(x) and the logarithmic
+ * derivative x F'(x)/F(x) at precision w. */
+typedef void (*nb_inv_eval)(arb_t F, arb_t dlog, const arb_t x, const arb_t lx,
+                            const void* ctx, slong w);
+static bool nb_inverse_newton(arb_t x_out, double lx0, int seed_bits, const arb_t t,
+                              nb_inv_eval eval, const void* ctx, slong wp) {
+    arb_t lx, x, F, dl, lt, r;
+    arb_init(lx); arb_init(x); arb_init(F); arb_init(dl); arb_init(lt); arb_init(r);
+    arb_set_d(lx, lx0);
+    slong have = seed_bits;
+    bool ok = false;
+    for (int it = 0; it < 80; it++) {
+        slong target = have * 2 < wp ? have * 2 : wp;
+        slong w = target + NB_GUARD;
+        arb_exp(x, lx, w);
+        eval(F, dl, x, lx, ctx, w);
+        if (!arb_is_positive(F) || !arb_is_finite(dl) || arb_contains_zero(dl)) {
+            /* the ball lost its sign: climb */
+            if (have >= wp) break;
+            have = target;
+            continue;
+        }
+        arb_log(r, F, w);
+        arb_log(lt, t, w);
+        arb_sub(r, r, lt, w);             /* ln(F/t) */
+        arb_div(r, r, dl, w);             /* the Newton step in ln x */
+        arb_get_mid_arb(r, r);
+        arb_sub(lx, lx, r, w);
+        arb_get_mid_arb(lx, lx);
+        double step = fabs(arf_get_d(arb_midref(r), ARF_RND_NEAR));
+        if (!isfinite(step)) break;
+        /* bits the step leaves right: a step of 2^-k means the iterate was good
+         * to ~k bits, so the new one to ~2k */
+        slong k = step > 0.0 ? (slong)(-log2(step)) : wp;
+        if (k < 2) k = 2;
+        have = (2 * k < target) ? 2 * k : target;
+        if (target >= wp && (step == 0.0 || k >= wp - 4)) { ok = true; break; }
+        if (target >= wp && have < wp / 2) have = wp / 2;   /* stay at full precision */
+    }
+    if (ok) arb_exp(x_out, lx, wp);
+    arb_clear(lx); arb_clear(x); arb_clear(F); arb_clear(dl); arb_clear(lt); arb_clear(r);
+    return ok;
+}
+
+/* InverseGammaRegularized: F = P (lower) or Q, d ln F/d ln x = +- x^a e^-x/(Gamma(a) F). */
+typedef struct { const arb_struct* a; const arb_struct* lga; int lower; } nb_igam_ctx;
+static void nb_igam_eval(arb_t F, arb_t dl, const arb_t x, const arb_t lx, const void* vctx, slong w) {
+    const nb_igam_ctx* c = (const nb_igam_ctx*)vctx;
+    if (c->lower) arb_hypgeom_gamma_lower(F, c->a, x, 1, w);
+    else          arb_hypgeom_gamma_upper(F, c->a, x, 1, w);
+    arb_mul(dl, c->a, lx, w);
+    arb_sub(dl, dl, x, w);
+    arb_sub(dl, dl, c->lga, w);
+    arb_exp(dl, dl, w);                   /* x^a e^-x/Gamma(a) */
+    arb_div(dl, dl, F, w);
+    if (!c->lower) arb_neg(dl, dl);
+}
+
+/* The two targets of an inverse, tq = the upper and tp = the lower one, as balls
+ * with `wp` relative bits each (a cancellation in Q(z0) - s climbs). */
+Expr* flint_num_inverse_gammareg(const Expr* a_e, const Expr* z0_e, const Expr* s_e) {
+    const Expr* args[3] = { a_e, s_e, z0_e };
+    slong bits = pick_out_bits(args, z0_e ? 3 : 2);
+    slong wp = bits + 8;
+    arb_t A, S, Z0, tp, tq, X, lga, u;
+    arb_init(A); arb_init(S); arb_init(Z0); arb_init(tp); arb_init(tq);
+    arb_init(X); arb_init(lga); arb_init(u);
+    Expr* out = NULL;
+    slong w = wp + NB_GUARD;
+    bool ok = false;
+    for (int att = 0; att < NB_MAX_DOUBLINGS; att++, w *= 2) {
+        if (!scalar_to_arb(a_e, A, w) || !scalar_to_arb(s_e, S, w)) goto done;
+        if (z0_e && !scalar_to_arb(z0_e, Z0, w)) goto done;
+        if (!arb_is_positive(A) || !arb_is_finite(S)) goto done;
+        if (z0_e) {
+            if (!arb_is_nonnegative(Z0)) goto done;
+            arb_hypgeom_gamma_upper(tq, A, Z0, 1, w);
+            arb_hypgeom_gamma_lower(tp, A, Z0, 1, w);
+            arb_sub(tq, tq, S, w);       /* Q(z) = Q(z0) - s */
+            arb_add(tp, tp, S, w);       /* P(z) = P(z0) + s */
+        } else {
+            arb_set(tq, S);
+            arb_sub_si(tp, S, 1, w);
+            arb_neg(tp, tp);
+        }
+        if (arb_is_negative(tq) || arb_is_negative(tp)) goto done;     /* out of range */
+        if (arb_is_zero(tq) || arb_is_zero(tp)) { ok = true; break; }
+        const arb_struct* sm = arf_cmp(arb_midref(tp), arb_midref(tq)) < 0 ? tp : tq;
+        if (arb_is_positive(sm) && arb_rel_accuracy_bits(sm) >= wp) { ok = true; break; }
+        if (!z0_e) { ok = arb_is_positive(sm); break; }               /* exact targets */
+    }
+    if (!ok) goto done;
+    if (arb_is_zero(tq)) { out = expr_new_symbol(SYM_Infinity); goto done; }
+    if (arb_is_zero(tp)) { arb_zero(X); out = nb_arb_to_real_expr(X, bits); goto done; }
+    if (!arb_is_positive(tq) || !arb_is_positive(tp)) goto done;
+    {
+        int lower = arf_cmp(arb_midref(tp), arb_midref(tq)) < 0;
+        const arb_struct* t = lower ? tp : tq;
+        double a_d = arf_get_d(arb_midref(A), ARF_RND_NEAR);
+        double p_d = arf_get_d(arb_midref(tp), ARF_RND_NEAR);
+        double q_d = arf_get_d(arb_midref(tq), ARF_RND_NEAR);
+        double lt = nb_arb_log_d(t), x0, lx0;
+        int seed_bits = 40;
+        if (isfinite(a_d) && p_d >= DBL_MIN && q_d >= DBL_MIN && sf_igamma_inv(a_d, p_d, q_d, &x0) &&
+            x0 > 0.0 && isfinite(x0)) {
+            lx0 = log(x0);
+        } else if (lower) {
+            lx0 = (lt + lgamma(a_d + 1.0)) / a_d;        /* P ~ x^a/Gamma(a+1) */
+            seed_bits = 4;
+        } else {                                         /* Q ~ x^(a-1) e^-x/Gamma(a) */
+            double y = -lt - lgamma(a_d), xx = y > 1.0 ? y : 1.0;
+            for (int i = 0; i < 30; i++) xx = y + (a_d - 1.0) * log(xx);
+            lx0 = log(xx > 1e-300 ? xx : 1e-300);
+            seed_bits = 4;
+        }
+        if (!isfinite(lx0)) goto done;
+        arb_lgamma(lga, A, wp + 2 * NB_GUARD);
+        nb_igam_ctx ctx = { A, lga, lower };
+        if (nb_inverse_newton(X, lx0, seed_bits, t, nb_igam_eval, &ctx, wp))
+            out = nb_arb_to_real_expr(X, bits);
+    }
+done:
+    arb_clear(A); arb_clear(S); arb_clear(Z0); arb_clear(tp); arb_clear(tq);
+    arb_clear(X); arb_clear(lga); arb_clear(u);
+    return out;
+}
+
+/* InverseBetaRegularized: F = I_x(a, b) (lower) or 1 - I_x(a, b) = I_(1-x)(b, a),
+ * d ln F/d ln x = +- x^a (1-x)^(b-1)/(B(a, b) F).  The iterate is the smaller of
+ * x and 1 - x (the problem is flipped, a <-> b, so it is always x), so an answer
+ * next to 1 keeps its digits. */
+typedef struct { const arb_struct* a; const arb_struct* b; const arb_struct* lB; int lower; } nb_ibeta_ctx;
+static void nb_ibeta_eval(arb_t F, arb_t dl, const arb_t x, const arb_t lx, const void* vctx, slong w) {
+    const nb_ibeta_ctx* c = (const nb_ibeta_ctx*)vctx;
+    arb_t y, l1;
+    arb_init(y); arb_init(l1);
+    arb_sub_si(y, x, 1, w);
+    arb_neg(y, y);                        /* 1 - x */
+    if (c->lower) arb_hypgeom_beta_lower(F, c->a, c->b, x, 1, w);
+    else          arb_hypgeom_beta_lower(F, c->b, c->a, y, 1, w);
+    arb_log(l1, y, w);
+    arb_mul(dl, c->a, lx, w);
+    arb_sub_ui(y, c->b, 1, w);
+    arb_mul(l1, l1, y, w);
+    arb_add(dl, dl, l1, w);
+    arb_sub(dl, dl, c->lB, w);
+    arb_exp(dl, dl, w);                   /* x^a (1-x)^(b-1)/B(a, b) */
+    arb_div(dl, dl, F, w);
+    if (!c->lower) arb_neg(dl, dl);
+    arb_clear(y); arb_clear(l1);
+}
+
+Expr* flint_num_inverse_betareg(const Expr* z0_e, const Expr* s_e, const Expr* a_e, const Expr* b_e) {
+    const Expr* args[4] = { s_e, a_e, b_e, z0_e };
+    slong bits = pick_out_bits(args, z0_e ? 4 : 3);
+    slong wp = bits + 8;
+    arb_t A, B, S, Z0, tp, tq, X, lB, u;
+    arb_init(A); arb_init(B); arb_init(S); arb_init(Z0); arb_init(tp); arb_init(tq);
+    arb_init(X); arb_init(lB); arb_init(u);
+    Expr* out = NULL;
+    slong w = wp + NB_GUARD;
+    bool ok = false;
+    for (int att = 0; att < NB_MAX_DOUBLINGS; att++, w *= 2) {
+        if (!scalar_to_arb(a_e, A, w) || !scalar_to_arb(b_e, B, w) || !scalar_to_arb(s_e, S, w)) goto done;
+        if (z0_e && !scalar_to_arb(z0_e, Z0, w)) goto done;
+        if (!arb_is_positive(A) || !arb_is_positive(B) || !arb_is_finite(S)) goto done;
+        if (z0_e) {
+            arb_one(u);
+            if (!arb_is_nonnegative(Z0) || !arb_le(Z0, u)) goto done;
+            arb_hypgeom_beta_lower(tp, A, B, Z0, 1, w);     /* I(z0) */
+            arb_sub_si(u, Z0, 1, w);
+            arb_neg(u, u);
+            arb_hypgeom_beta_lower(tq, B, A, u, 1, w);      /* 1 - I(z0) */
+            arb_add(tp, tp, S, w);       /* I(z) = I(z0) + s */
+            arb_sub(tq, tq, S, w);
+        } else {
+            arb_set(tp, S);
+            arb_sub_si(tq, S, 1, w);
+            arb_neg(tq, tq);
+        }
+        if (arb_is_negative(tq) || arb_is_negative(tp)) goto done;
+        if (arb_is_zero(tq) || arb_is_zero(tp)) { ok = true; break; }
+        const arb_struct* sm = arf_cmp(arb_midref(tp), arb_midref(tq)) < 0 ? tp : tq;
+        if (arb_is_positive(sm) && arb_rel_accuracy_bits(sm) >= wp) { ok = true; break; }
+        if (!z0_e) { ok = arb_is_positive(sm); break; }
+    }
+    if (!ok) goto done;
+    if (arb_is_zero(tp)) { arb_zero(X); out = nb_arb_to_real_expr(X, bits); goto done; }
+    if (arb_is_zero(tq)) { arb_one(X); out = nb_arb_to_real_expr(X, bits); goto done; }
+    if (!arb_is_positive(tq) || !arb_is_positive(tp)) goto done;
+    {
+        double a_d = arf_get_d(arb_midref(A), ARF_RND_NEAR);
+        double b_d = arf_get_d(arb_midref(B), ARF_RND_NEAR);
+        double p_d = arf_get_d(arb_midref(tp), ARF_RND_NEAR);
+        double q_d = arf_get_d(arb_midref(tq), ARF_RND_NEAR);
+        double x0 = NAN;
+        bool seeded = isfinite(a_d) && isfinite(b_d) && p_d >= DBL_MIN && q_d >= DBL_MIN &&
+                      sf_ibeta_inv(a_d, b_d, p_d, q_d, &x0) && x0 > 0.0 && x0 < 1.0;
+        /* the side: iterate in the smaller of x and 1 - x */
+        int flip;
+        double lu0;
+        int seed_bits = 40;
+        double lB_d = lgamma(a_d) + lgamma(b_d) - lgamma(a_d + b_d);
+        if (seeded) {
+            flip = x0 > 0.5;
+            lu0 = flip ? log1p(-x0) : log(x0);
+            if (flip && x0 == 1.0) seeded = false;
+        }
+        if (!seeded) {
+            seed_bits = 4;
+            int lowtail = arf_cmp(arb_midref(tp), arb_midref(tq)) < 0;
+            if (lowtail) { flip = 0; lu0 = (nb_arb_log_d(tp) + log(a_d) + lB_d) / a_d; }
+            else         { flip = 1; lu0 = (nb_arb_log_d(tq) + log(b_d) + lB_d) / b_d; }
+            if (lu0 > log(0.5)) lu0 = log(0.5);
+        }
+        if (!isfinite(lu0)) goto done;
+        const arb_struct* pa = flip ? B : A;
+        const arb_struct* pb = flip ? A : B;
+        const arb_struct* P = flip ? tq : tp;     /* I_u(pa, pb) = P */
+        const arb_struct* Qt = flip ? tp : tq;
+        int lower = arf_cmp(arb_midref(P), arb_midref(Qt)) <= 0;
+        const arb_struct* t = lower ? P : Qt;
+        slong lw = wp + 2 * NB_GUARD;
+        arb_lgamma(lB, A, lw);
+        arb_lgamma(u, B, lw);
+        arb_add(lB, lB, u, lw);
+        arb_add(u, A, B, lw);
+        arb_lgamma(u, u, lw);
+        arb_sub(lB, lB, u, lw);                     /* ln B(a, b) */
+        nb_ibeta_ctx ctx = { pa, pb, lB, lower };
+        if (nb_inverse_newton(X, lu0, seed_bits, t, nb_ibeta_eval, &ctx, wp)) {
+            if (flip) { arb_sub_si(X, X, 1, wp + NB_GUARD); arb_neg(X, X); }
+            out = nb_arb_to_real_expr(X, bits);
+        }
+    }
+done:
+    arb_clear(A); arb_clear(B); arb_clear(S); arb_clear(Z0); arb_clear(tp); arb_clear(tq);
+    arb_clear(X); arb_clear(lB); arb_clear(u);
+    return out;
+}
+
 #else /* !(USE_FLINT && USE_MPFR) */
 
 void flint_cert_binding_clear(void) {}
@@ -6168,6 +6488,15 @@ bool flint_dirichlet_l_interval(double lo, double hi, uint64_t q, uint64_t den,
     (void)eul_num; (void)out_lo; (void)out_hi; return false;
 }
 void  flint_num_bridge_init(void) { /* no FLINT/MPFR: nothing to register */ }
+Expr* flint_num_gammareg(const Expr* a, const Expr* z0, const Expr* z1) {
+    (void)a; (void)z0; (void)z1; return NULL;
+}
+Expr* flint_num_inverse_gammareg(const Expr* a, const Expr* z0, const Expr* s) {
+    (void)a; (void)z0; (void)s; return NULL;
+}
+Expr* flint_num_inverse_betareg(const Expr* z0, const Expr* s, const Expr* a, const Expr* b) {
+    (void)z0; (void)s; (void)a; (void)b; return NULL;
+}
 
 
 Expr* flint_num_appell(int kind, const Expr* const* args, int n) {

@@ -349,6 +349,10 @@ Expr* ml_dist_closed_form(MlDistProp prop, const Expr* dist, const Expr* x) {
         if (dh == SYM_BinomialDistribution || dh == SYM_PoissonDistribution ||
             dh == SYM_ChiSquareDistribution)
             return ml_dist_extra(prop, dist, x);
+        if (dh == SYM_BetaDistribution || dh == SYM_GammaDistribution ||
+            dh == SYM_ErlangDistribution || dh == SYM_StudentTDistribution ||
+            dh == SYM_FRatioDistribution)
+            return ml_dist_betagamma(prop, dist, x);
     }
     Expr *p0 = NULL, *p1 = NULL;
     FdKind k = fd_read(dist, &p0, &p1);

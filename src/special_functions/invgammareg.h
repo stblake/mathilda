@@ -1,10 +1,14 @@
-/* Mathilda -- InverseGammaRegularized[a, s]. See invgammareg.c. */
+/* Mathilda -- InverseGammaRegularized[a, s] and [a, z0, s]. See invgammareg.c. */
 #ifndef MATHILDA_INVGAMMAREG_H
 #define MATHILDA_INVGAMMAREG_H
 
-#include "expr.h"
+#include <stdbool.h>
 
-Expr* builtin_inversegammaregularized(Expr* res);   /* InverseGammaRegularized[a, s] */
-void  invgammareg_init(void);
+/* The machine helpers behind every machine surface: the x with Q(a, x) = s,
+ * and the x with Q(a, z0) - Q(a, x) = s (+inf where the target is 0). */
+bool sf_machine_invgammareg(double a, double s, double* x);
+bool sf_machine_invgammareg3(double a, double z0, double s, double* x);
+
+void invgammareg_init(void);
 
 #endif

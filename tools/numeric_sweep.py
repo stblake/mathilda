@@ -575,9 +575,21 @@ P("mathieuc", "special", "MathieuC[7.449109739529178, 5., p]",
 # MathieuS at a = b_2(5): se_2, against mathieu_sem (x in degrees).
 P("mathieus", "special", "MathieuS[2.0994604454866654, 5., p]",
   "sp.mathieu_sem(2, 5.0, np.degrees(p))[0]")
-# GammaRegularized / BetaRegularized are not implemented in Mathilda (they returned
-# unevaluated -> the probes only ever reported UNEVAL mismatches). Removed; tracked
-# as a feature gap in tasks/special_functions_perf_review_2026-10-16.md.
+# The regularized incomplete gamma / beta family and the inverses (issue #222),
+# against SciPy's gammainc / gammaincc / gammaincinv / gammainccinv / betainc /
+# betaincinv. The probabilities stay inside (0.01, 0.99).
+P("gammaregularized", "special", "GammaRegularized[2.5, 5. v + 0.01]",
+  "sp.gammaincc(2.5, 5.0*v + 0.01)")
+P("gammaregularized_lower", "special", "GammaRegularized[2.5, 0, 5. v + 0.01]",
+  "sp.gammainc(2.5, 5.0*v + 0.01)")
+P("inversegammaregularized", "special", "InverseGammaRegularized[2.5, 0.98 v + 0.01]",
+  "sp.gammainccinv(2.5, 0.98*v + 0.01)")
+P("inversegammaregularized_lower", "special", "InverseGammaRegularized[2.5, 0, 0.98 v + 0.01]",
+  "sp.gammaincinv(2.5, 0.98*v + 0.01)")
+P("betaregularized", "special", "BetaRegularized[0.98 v + 0.01, 2.5, 3.5]",
+  "sp.betainc(2.5, 3.5, 0.98*v + 0.01)")
+P("inversebetaregularized", "special", "InverseBetaRegularized[0.98 v + 0.01, 2.5, 3.5]",
+  "sp.betaincinv(2.5, 3.5, 0.98*v + 0.01)")
 P("factorial_real", "special", "Factorial[10. v]", "sp.gamma(10.0*v + 1.0)")
 
 # The Legendre elliptic integrals. PARAMETER convention m = k^2, which is also

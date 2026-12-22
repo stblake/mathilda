@@ -219,6 +219,18 @@ Expr* flint_num_wp_invariants(const Expr* w1, const Expr* w3);
 Expr* flint_num_betareg(const Expr* z, const Expr* a, const Expr* b);
 bool flint_betareg_d(double zr, double zi, double ar, double ai, double br, double bi,
                      double* rr, double* ri);
+/* GammaRegularized[a, z] (z1 == NULL) and [a, z0, z1] on the precision
+ * ladder: arb's real regularized P/Q for a > 0 and z >= 0 (the three-argument
+ * form through the small pair), acb's regularized upper function otherwise. */
+Expr* flint_num_gammareg(const Expr* a, const Expr* z0, const Expr* z1);
+/* InverseGammaRegularized[a, s] (z0 == NULL) and [a, z0, s]; and
+ * InverseBetaRegularized[s, a, b] (z0 == NULL) and [z0, s, a, b]: Newton's
+ * method in ln x on arb's regularized functions, the working precision doubled
+ * at each step from the machine solution.  Real arguments only; NULL when an
+ * argument is not a real number, a parameter is not positive, or the target
+ * is outside [0, 1].  The result has the arguments' precision (MPFR). */
+Expr* flint_num_inverse_gammareg(const Expr* a, const Expr* z0, const Expr* s);
+Expr* flint_num_inverse_betareg(const Expr* z0, const Expr* s, const Expr* a, const Expr* b);
 /* CarlsonRF[x, y, z] and JacobiZeta[phi, m] on the precision ladder; the
  * R_F machine twin at 53 bits (complex or negative arguments). */
 Expr* flint_num_carlson_rf(const Expr* x, const Expr* y, const Expr* z);

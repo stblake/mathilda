@@ -998,6 +998,10 @@ static void pack_mark_aware_heads(void) {
         /* src/special_functions/sf_extra.c: double kernels, real and complex. */
         "Haversine", "InverseHaversine", "Gudermannian", "InverseGudermannian",
         "DawsonF", "GammaRegularized",
+        /* the regularized incomplete gamma / beta family and the inverses
+         * (gammaregularized.c, invgammareg.c, betaregularized.c, invbetareg.c):
+         * binary and n-ary double kernels. */
+        "InverseGammaRegularized", "BetaRegularized", "InverseBetaRegularized",
         "EllipticNomeQ", "InverseEllipticNomeQ", "KleinInvariantJ", "DedekindEta",
         /* GeometricMean / HarmonicMean rewrite a float64 vector into Log / Power /
          * Mean, which stay on the buffer (src/stats/means_extra.c). */

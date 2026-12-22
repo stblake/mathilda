@@ -61,6 +61,8 @@
 #include "inverf.h"
 #include "inverfc.h"
 #include "invgammareg.h"
+#include "gammaregularized.h"
+#include "invbetareg.h"
 #include "loggamma.h"
 #include "polygamma.h"
 #include "harmonicnumber.h"
@@ -1112,13 +1114,15 @@ void core_init(void) {
     carlsonrf_init();      /* CarlsonRF[x, y, z] */
     jacobizeta_init();     /* JacobiZeta[phi, m] */
     sinc_init();
-    sf_extra_init();   /* Haversine, DawsonF, GammaRegularized, ... */
+    sf_extra_init();   /* Haversine, DawsonF, EllipticNomeQ, ... */
     surd_init();
     riemannr_init();
     kroneckerdelta_init();
     inverf_init();
     inverfc_init();
     invgammareg_init();
+    gammaregularized_init();
+    invbetareg_init();
     loggamma_init();
     polygamma_init();
     harmonicnumber_init();

@@ -15,6 +15,7 @@
 #include "pca.h"       /* ml_column_mean */
 #include "gmm.h"       /* ml_gmm_fit / ml_gmm_param_count -- extracted in iteration 9 for this */
 #include "dist.h"
+#include "pack.h"
 #include "numeric.h"   /* expr_is_numeric_quantity, numericalize_machine_unplanned */
 #include "eval.h"
 #include "opform.h"   /* PDF[dist][x] */
@@ -786,9 +787,47 @@ static Expr* ct_randomvariate(Expr* outs, Expr* prs, bool one, size_t n) {
     return out;
 }
 
+/* RandomVariate of a distribution whose quantile is an inverse regularized
+ * incomplete beta / gamma function (Beta, Gamma, Erlang, StudentT, FRatio):
+ * inverse-transform sampling, Quantile[d, u] at uniform draws u from the
+ * user-visible stream (so SeedRandom reproduces it).  n draws go to the quantile
+ * as one packed vector, which the inverse's buffer kernel maps in one pass.
+ * NULL (fall through) for any other head or a non-numeric parameter. */
+static Expr* bg_randomvariate(Expr* dist, size_t argc, Expr* ne) {
+    if (dist->type != EXPR_FUNCTION || dist->data.function.head->type != EXPR_SYMBOL) return NULL;
+    const char* h = dist->data.function.head->data.symbol.name;
+    if (h != SYM_BetaDistribution && h != SYM_GammaDistribution && h != SYM_ErlangDistribution &&
+        h != SYM_StudentTDistribution && h != SYM_FRatioDistribution) return NULL;
+    for (size_t i = 0; i < dist->data.function.arg_count; i++)
+        if (!expr_is_numeric_quantity(dist->data.function.args[i])) return NULL;
+    Expr* u;
+    if (argc == 1) {
+        u = expr_new_real(random_uniform_01());
+    } else {
+        if (ne->type != EXPR_INTEGER || ne->data.integer < 0 || ne->data.integer > INT64_C(100000000))
+            return NULL;
+        size_t n = (size_t)ne->data.integer;
+        double* v = malloc(sizeof(double) * (n ? n : 1));
+        if (!v) return NULL;
+        for (size_t i = 0; i < n; i++) v[i] = random_uniform_01();
+        u = ml_list_of_reals(v, n);
+        free(v);
+        if (!u) return NULL;
+        u = pack_offer(u);            /* a packed vector: the inverse maps the buffer */
+    }
+    Expr* r = ml_dist_property(ML_PROP_QUANTILE, dist, u);
+    expr_free(u);
+    return r;
+}
+
 static Expr* builtin_randomvariate(Expr* res) {
     size_t argc = res->data.function.arg_count;
     if (argc < 1 || argc > 2) return NULL;
+    {
+        Expr* bg = bg_randomvariate(res->data.function.args[0], argc,
+                                    argc == 2 ? res->data.function.args[1] : NULL);
+        if (bg) return bg;
+    }
     {
         /* a nominal distribution draws outcomes, not numbers */
         Expr *outs, *prs;
@@ -1375,7 +1414,8 @@ void ml_dist_init(void) {
     symtab_set_docstring("InverseCDF",
         "InverseCDF[dist, q] gives the inverse of the CDF of dist at the probability q: "
         "for the continuous univariate distributions here, Quantile[dist, q] "
-        "(NormalDistribution, UniformDistribution, ExponentialDistribution, ChiSquareDistribution "
+        "(NormalDistribution, UniformDistribution, ExponentialDistribution, ChiSquareDistribution, "
+        "BetaDistribution, GammaDistribution, ErlangDistribution, StudentTDistribution, FRatioDistribution "
         "and a univariate SmoothKernel LearnedDistribution); for BinomialDistribution and "
         "PoissonDistribution the least integer k with CDF[k] >= q.");
 
@@ -1417,7 +1457,35 @@ void ml_dist_init(void) {
         "ChiSquareDistribution[nu] represents the chi-square distribution with nu > 0 "
         "degrees of freedom: PDF x^(nu/2-1) E^(-x/2)/(2^(nu/2) Gamma[nu/2]) for x > 0, CDF "
         "GammaRegularized[nu/2, 0, x/2], Mean nu, Variance 2 nu. Quantile and InverseCDF "
-        "give a machine number for approximate input.");
+        "give 2 InverseGammaRegularized[nu/2, 0, q].");
+    static const struct { const char* name; const char* doc; } BGD[] = {
+        { "BetaDistribution",
+          "BetaDistribution[a, b] represents the beta distribution on [0, 1] with shape parameters "
+          "a, b > 0: PDF x^(a-1) (1-x)^(b-1)/Beta[a, b], CDF BetaRegularized[x, a, b], Quantile "
+          "InverseBetaRegularized[q, a, b], Mean a/(a+b), Variance a b/((a+b)^2 (1+a+b)). Supported "
+          "by PDF, CDF, Quantile, InverseCDF, Mean, Median, Variance and RandomVariate." },
+        { "GammaDistribution",
+          "GammaDistribution[a, b] represents the gamma distribution with shape a > 0 and scale "
+          "b > 0: PDF x^(a-1) E^(-x/b)/(b^a Gamma[a]) for x > 0, CDF GammaRegularized[a, 0, x/b], "
+          "Quantile b InverseGammaRegularized[a, 0, q], Mean a b, Variance a b^2. Supported by PDF, "
+          "CDF, Quantile, InverseCDF, Mean, Median, Variance and RandomVariate." },
+        { "ErlangDistribution",
+          "ErlangDistribution[k, l] represents the Erlang distribution with integer shape k > 0 and "
+          "rate l > 0 (GammaDistribution[k, 1/l]): CDF GammaRegularized[k, 0, l x], Quantile "
+          "InverseGammaRegularized[k, 0, q]/l, Mean k/l, Variance k/l^2." },
+        { "StudentTDistribution",
+          "StudentTDistribution[n] represents Student's t distribution with n > 0 degrees of "
+          "freedom: PDF (n/(n + x^2))^((n+1)/2)/(Sqrt[n] Beta[n/2, 1/2]), CDF through BetaRegularized, "
+          "Quantile Sqrt[n] Sqrt[-1 + 1/InverseBetaRegularized[2 (1-q), n/2, 1/2]] above 1/2." },
+        { "FRatioDistribution",
+          "FRatioDistribution[n, m] represents the F-ratio distribution with n, m > 0 degrees of "
+          "freedom: CDF BetaRegularized[n x/(m + n x), n/2, m/2], Quantile "
+          "m (-1 + 1/InverseBetaRegularized[1, -q, m/2, n/2])/n." },
+    };
+    for (size_t i = 0; i < sizeof BGD / sizeof BGD[0]; i++) {
+        symtab_get_def(BGD[i].name)->attributes |= ATTR_PROTECTED;
+        symtab_set_docstring(BGD[i].name, BGD[i].doc);
+    }
 
     symtab_get_def("UniformDistribution")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("UniformDistribution",

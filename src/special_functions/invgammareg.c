@@ -1,269 +1,198 @@
-/* Mathilda -- InverseGammaRegularized[a, s].
+/* Mathilda -- InverseGammaRegularized, the inverse of GammaRegularized in its
+ * (last) argument.
  *
- *   InverseGammaRegularized[a, s]   the x >= 0 solving GammaRegularized[a, x] == s,
- *                                   i.e. the inverse of the UPPER regularized
- *                                   incomplete gamma function Q(a, x) in x.
+ *   InverseGammaRegularized[a, s]      the x >= 0 with GammaRegularized[a, x] == s,
+ *                                      i.e. Q(a, x) = s (the upper function);
+ *   InverseGammaRegularized[a, z0, s]  the x with GammaRegularized[a, z0, x] == s,
+ *                                      i.e. Q(a, x) = Q(a, z0) - s.  z0 = 0 inverts
+ *                                      the lower function P(a, x) = s (the quantile
+ *                                      of a gamma distribution).
  *
- * Convention (checked against the issue's reference value):
- *   GammaRegularized[2., 2.4392164832802052] == 0.3, so
- *   InverseGammaRegularized[2, 0.3] == 2.4392164832802052.
+ * Exact and symbolic values (the reference system's):
+ *   [a, Infinity, s] = InverseGammaRegularized[a, -s] for every s;
+ *   [a, 0] = Infinity and [a, 1] = 0 for a numeric a > 0, and likewise
+ *   [a, 0, 1] = Infinity, [a, 0, 0] = 0;  [1, s] = -Log[s] for an exact numeric s.
+ *   Anything else exact stays unevaluated (InverseGammaRegularized[2, 1/3]); so
+ *   does a complex argument, a non-positive a, and a target outside [0, 1].
  *
- * Evaluation:
- *   exact special values   s == 0 -> Infinity,  s == 1 -> 0   (any a)
- *   numeric a > 0, real s in (0, 1), at least one inexact argument
- *       seed  : Numerical-Recipes / DiDonato-Morris style closed form, held as
- *               ln x so a tiny root (a < 1, s near 1) never underflows;
- *       solve : Halley iteration on r(x) = ln(Q(a, x)/s), Q' = -x^(a-1) e^-x/Gamma(a),
- *               safeguarded by a bracket [lo, hi] (Q is strictly decreasing in x),
- *               run in MPFR (mpfr_gamma_inc) at a working precision raised by the
- *               bits lost to the conditioning of s near 1.
- *       machine arguments use 53-bit output, MPFR arguments the lowest MPFR
- *       precision among the arguments.
- *   everything else (symbolic, exact s, a <= 0, s outside [0, 1], complex)
- *       stays unevaluated.
- * Without MPFR support the numeric branch declines.
+ * Numerics -- one helper per surface, shared by the scalar builtin, the packed /
+ * NDArray kernels and Compile[]:
+ *   machine:              sf_igamma_inv / sf_igamma_inv3 (sf_machine_incgamma.c:
+ *                         DiDonato-Morris initial approximation, Halley's method
+ *                         on ln(F/t), safeguarded by a bracket);
+ *   arbitrary precision:  flint_num_inverse_gammareg (Newton in ln x on arb's
+ *                         regularized functions, the precision doubled at each
+ *                         step from the machine solution).
+ * A machine answer that leaves the normal double range declines to the
+ * arbitrary-precision path at 53 bits.
  *
  * Attributes: Listable, NumericFunction, Protected.
  */
 #include "invgammareg.h"
-#include "ndarray.h"   /* NDBinaryKernel: machine-precision Compile[] / packed-array path */
-#include "sym_names.h"
+#include "sf_machine_incgamma.h"
+#include "sf_scalar.h"
+#include "ndarray.h"
 
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
-#include "arithmetic.h"
 #include "attr.h"
+#include "common.h"
+#include "eval.h"
 #include "expr.h"
+#include "parse.h"
+#include "numeric.h"
+#include "flint_num_bridge.h"
 #include "symtab.h"
+#include "../sym_names.h"
 
-#ifdef USE_MPFR
-#include <mpfr.h>
-#endif
+/* ---- machine helpers --------------------------------------------------------- */
 
-#ifdef USE_MPFR
-
-#define IGR_MAX_ITER 200
-
-/* Load a real numeric Expr (Integer, int64 Rational, Real, MPFR) into `out`. */
-static bool igr_load(const Expr* e, mpfr_t out) {
-    int64_t n, d;
-    if (e->type == EXPR_INTEGER) { mpfr_set_si(out, (long)e->data.integer, MPFR_RNDN); return true; }
-    if (e->type == EXPR_REAL) { mpfr_set_d(out, e->data.real, MPFR_RNDN); return true; }
-    if (e->type == EXPR_MPFR) { mpfr_set(out, e->data.mpfr, MPFR_RNDN); return true; }
-    if (is_rational(e, &n, &d) && d != 0) {
-        mpfr_set_si(out, (long)n, MPFR_RNDN);
-        mpfr_div_si(out, out, (long)d, MPFR_RNDN);
-        return true;
-    }
-    return false;
+/* The x with Q(a, x) = s: real a > 0, 0 <= s <= 1.  s = 0 gives +inf (the
+ * scalar builtin answers Infinity; a buffer declines). */
+bool sf_machine_invgammareg(double a, double s, double* x) {
+    if (!(s >= 0.0) || !(s <= 1.0)) return false;
+    return sf_igamma_inv(a, 1.0 - s, s, x);
 }
 
-/* Seed ln x. lq = ln s, lp = ln(1 - s) (both doubles, finite). */
-static double igr_seed_lnx(double a, double s_d, double lq, double lp) {
-    if (a > 1.0) {
-        double pp_ln = (s_d < 0.5) ? lq : lp;           /* ln min(P, Q) */
-        double t = sqrt(-2.0 * pp_ln);
-        double z = (2.30753 + t * 0.27061) / (1.0 + t * (0.99229 + t * 0.04481)) - t;
-        if (s_d > 0.5) z = -z;                          /* P < 0.5 */
-        double base = 1.0 - 1.0 / (9.0 * a) - z / (3.0 * sqrt(a));
-        double x = a * base * base * base;
-        if (!(x > 1e-3)) x = 1e-3;
-        /* Tiny s: the leading asymptotics x = L + (a-1) ln L - lgamma(a). */
-        if (lq < -20.0) {
-            double L = -lq;
-            double xa = L + (a - 1.0) * log(L) - lgamma(a);
-            if (xa > x) x = xa;
-        }
-        return log(x);
-    }
-    {   /* a <= 1: P(a, x) ~ x^a / Gamma(a+1) for small x */
-        double t = 1.0 - a * (0.253 + a * 0.12);
-        if (lp < log(t)) return (lp - log(t)) / a;      /* P < t */
-        return log(1.0 - (lq - log(1.0 - t)));
-    }
+/* The x with Q(a, z0) - Q(a, x) = s. */
+bool sf_machine_invgammareg3(double a, double z0, double s, double* x) {
+    return sf_igamma_inv3(a, z0, s, x);
 }
 
-/* Solve Q(a, x) = s for 0 < s < 1, a > 0 into `out` (prec `prec`). */
-static bool igr_solve(mpfr_t out, const mpfr_t a, const mpfr_t s, mpfr_prec_t prec) {
-    mpfr_prec_t wp = prec + 40;
-    {   /* conditioning when s is near 1: P = 1 - s has few significant bits */
-        mpfr_t p; mpfr_init2(p, wp + 64);
-        mpfr_ui_sub(p, 1, s, MPFR_RNDN);
-        if (mpfr_zero_p(p) || mpfr_sgn(p) <= 0) { mpfr_clear(p); return false; }
-        long e = (long)mpfr_get_exp(p);
-        if (e < 0) wp += (mpfr_prec_t)(-e);
-        mpfr_clear(p);
-    }
-    mpfr_t A, S, x, lo, hi, q, ga, lga, f, d, u, h, xn, t;
-    mpfr_inits2(wp, A, S, x, lo, hi, q, ga, lga, f, d, u, h, xn, t, (mpfr_ptr)0);
-    bool hi_set = false, ok = false;
-    mpfr_set(A, a, MPFR_RNDN);
-    mpfr_set(S, s, MPFR_RNDN);
-    mpfr_set_zero(lo, 1);
-    mpfr_gamma(ga, A, MPFR_RNDN);
-    mpfr_lngamma(lga, A, MPFR_RNDN);  /* a > 0: no sign issue */
-
-    {   /* seed */
-        double a_d = mpfr_get_d(A, MPFR_RNDN), s_d = mpfr_get_d(S, MPFR_RNDN);
-        mpfr_log(t, S, MPFR_RNDN);
-        double lq = mpfr_get_d(t, MPFR_RNDN);
-        mpfr_ui_sub(t, 1, S, MPFR_RNDN);
-        mpfr_log(t, t, MPFR_RNDN);
-        double lp = mpfr_get_d(t, MPFR_RNDN);
-        double lx = igr_seed_lnx(a_d, s_d, lq, lp);
-        if (!isfinite(lx)) lx = 0.0;
-        mpfr_set_d(x, lx, MPFR_RNDN);
-        mpfr_exp(x, x, MPFR_RNDN);
-    }
-
-    for (int it = 0; it < IGR_MAX_ITER; it++) {
-        mpfr_gamma_inc(q, A, x, MPFR_RNDN);
-        mpfr_div(q, q, ga, MPFR_RNDN);                  /* Q(a, x) */
-        mpfr_sub(f, q, S, MPFR_RNDN);                   /* f = Q - s */
-        if (mpfr_zero_p(f)) { ok = true; break; }
-        if (mpfr_sgn(f) > 0) { mpfr_set(lo, x, MPFR_RNDN); }   /* x too small */
-        else { mpfr_set(hi, x, MPFR_RNDN); hi_set = true; }
-        /* d = x^(a-1) e^-x / Gamma(a) = -f' */
-        mpfr_log(t, x, MPFR_RNDN);
-        mpfr_sub_ui(u, A, 1, MPFR_RNDN);
-        mpfr_mul(t, t, u, MPFR_RNDN);
-        mpfr_sub(t, t, x, MPFR_RNDN);
-        mpfr_sub(t, t, lga, MPFR_RNDN);
-        mpfr_exp(d, t, MPFR_RNDN);
-        /* Halley on r(x) = ln(Q(x)/s) rather than on Q - s: r is nearly linear
-         * in x where Q is exponentially small (a tiny s), where the plain
-         * residual makes Newton crawl one unit per step.
-         *   r'  = -d/Q,   r''/r' = f''/f' + d/Q = (a-1)/x - 1 + d/Q. */
-        bool have = !mpfr_zero_p(d) && mpfr_number_p(d) && !mpfr_zero_p(q);
-        if (have) {
-            mpfr_div(u, f, S, MPFR_RNDN);
-            mpfr_log1p(u, u, MPFR_RNDN);                /* r = ln(Q/s) */
-            mpfr_mul(u, u, q, MPFR_RNDN);
-            mpfr_div(u, u, d, MPFR_RNDN);
-            mpfr_neg(u, u, MPFR_RNDN);                  /* u = r/r' */
-            mpfr_sub_ui(h, A, 1, MPFR_RNDN);
-            mpfr_div(h, h, x, MPFR_RNDN);
-            mpfr_sub_ui(h, h, 1, MPFR_RNDN);
-            mpfr_div(t, d, q, MPFR_RNDN);
-            mpfr_add(h, h, t, MPFR_RNDN);               /* r''/r' */
-            mpfr_mul(h, h, u, MPFR_RNDN);
-            mpfr_div_2ui(h, h, 1, MPFR_RNDN);
-            mpfr_ui_sub(h, 1, h, MPFR_RNDN);            /* 1 - u r''/(2 r') */
-            if (mpfr_zero_p(h) || !mpfr_number_p(h)) have = false;
-            else { mpfr_div(h, u, h, MPFR_RNDN); mpfr_sub(xn, x, h, MPFR_RNDN); }
-        }
-        if (have && mpfr_number_p(xn) && mpfr_sgn(xn) > 0) {
-            /* Converged: the Halley step is below the target precision.  Checked
-             * before the bracket test, which a step of ~0 would otherwise trip. */
-            mpfr_sub(t, xn, x, MPFR_RNDN);
-            if (mpfr_zero_p(t) ||
-                mpfr_get_exp(t) < mpfr_get_exp(xn) - (mpfr_exp_t)(prec + 10)) {
-                mpfr_set(x, xn, MPFR_RNDN);
-                ok = true;
-                break;
-            }
-        }
-        bool bad = !have || !mpfr_number_p(xn) || mpfr_sgn(xn) <= 0 ||
-                   mpfr_cmp(xn, lo) <= 0 || (hi_set && mpfr_cmp(xn, hi) >= 0);
-        if (bad) {
-            if (hi_set) {
-                mpfr_add(xn, lo, hi, MPFR_RNDN);
-                mpfr_div_2ui(xn, xn, 1, MPFR_RNDN);
-            } else {
-                mpfr_mul_2ui(xn, x, 1, MPFR_RNDN);
-            }
-        }
-        mpfr_set(x, xn, MPFR_RNDN);
-    }
-    if (ok) mpfr_set(out, x, MPFR_RNDN);
-    mpfr_clears(A, S, x, lo, hi, q, ga, lga, f, d, u, h, xn, t, (mpfr_ptr)0);
-    return ok && mpfr_number_p(out);
-}
-#endif /* USE_MPFR */
-
-static bool igr_is_zero_int(const Expr* e) { return e->type == EXPR_INTEGER && e->data.integer == 0; }
-static bool igr_is_one_int(const Expr* e)  { return e->type == EXPR_INTEGER && e->data.integer == 1; }
-
-Expr* builtin_inversegammaregularized(Expr* res) {
-    if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 2) return NULL;
-    Expr* a = res->data.function.args[0];
-    Expr* s = res->data.function.args[1];
-
-    /* Exact special values, valid for any a. */
-    if (igr_is_zero_int(s)) return expr_new_symbol(SYM_Infinity);
-    if (igr_is_one_int(s))  return expr_new_integer(0);
-
-#ifdef USE_MPFR
-    bool a_mach = a->type == EXPR_REAL, s_mach = s->type == EXPR_REAL;
-    bool a_mp = a->type == EXPR_MPFR,   s_mp = s->type == EXPR_MPFR;
-    if (!(a_mach || s_mach || a_mp || s_mp)) return NULL;       /* both exact */
-    bool machine = a_mach || s_mach;
-    mpfr_prec_t prec = 53;
-    if (!machine) {
-        prec = 0;
-        if (a_mp) prec = mpfr_get_prec(a->data.mpfr);
-        if (s_mp && (prec == 0 || mpfr_get_prec(s->data.mpfr) < prec)) prec = mpfr_get_prec(s->data.mpfr);
-    }
-    mpfr_t A, S, R;
-    mpfr_init2(A, prec + 64);
-    mpfr_init2(S, (s_mp ? mpfr_get_prec(s->data.mpfr) : 64) + 64);
-    mpfr_init2(R, prec);
-    Expr* out = NULL;
-    if (igr_load(a, A) && igr_load(s, S) && mpfr_number_p(A) && mpfr_number_p(S) &&
-        mpfr_sgn(A) > 0) {
-        int c0 = mpfr_sgn(S), c1 = mpfr_cmp_ui(S, 1);
-        if (c0 == 0) out = expr_new_symbol(SYM_Infinity);
-        else if (c1 == 0) out = machine ? expr_new_real(0.0) : expr_new_mpfr_from_si(0, prec);
-        else if (c0 > 0 && c1 < 0 && igr_solve(R, A, S, prec)) {
-            if (machine) out = expr_new_real(mpfr_get_d(R, MPFR_RNDN));
-            else out = expr_new_mpfr_copy(R);
-        }
-    }
-    mpfr_clears(A, S, R, (mpfr_ptr)0);
-    return out;
-#else
-    (void)a;
-    return NULL;
-#endif
-}
-
-#ifdef USE_MPFR
-/* Machine-precision element kernel for Compile[] and packed arrays: a real
- * a > 0 and real s in (0, 1).  s == 0, s == 1 and everything else decline, so
- * the scalar builtin (exact Infinity / 0, or unevaluated) answers them. */
-static bool igr_kernel_c(double ar, double ai, double sr, double si,
-                         double* orr, double* oi) {
+static bool k_igr2(double ar, double ai, double sr, double si, double* rr, double* ri) {
     if (ai != 0.0 || si != 0.0) return false;
-    if (!(isfinite(ar) && ar > 0.0 && isfinite(sr) && sr > 0.0 && sr < 1.0)) return false;
-    mpfr_t A, S, R;
-    mpfr_init2(A, 53 + 64);
-    mpfr_init2(S, 53 + 64);
-    mpfr_init2(R, 53);
-    mpfr_set_d(A, ar, MPFR_RNDN);
-    mpfr_set_d(S, sr, MPFR_RNDN);
-    bool ok = igr_solve(R, A, S, 53);
-    if (ok) { *orr = mpfr_get_d(R, MPFR_RNDN); *oi = 0.0; ok = isfinite(*orr); }
-    mpfr_clears(A, S, R, (mpfr_ptr)0);
-    return ok;
+    double x;
+    if (!sf_machine_invgammareg(ar, sr, &x) || !isfinite(x)) return false;
+    *rr = x; *ri = 0.0;
+    return true;
 }
-static const NDBinaryKernel NDKB_InverseGammaRegularized =
-    { .cplx = igr_kernel_c, .real_closed = true };
+static const NDBinaryKernel NDKB_InverseGammaRegularized = { .cplx = k_igr2, .real_closed = true };
+
+static bool k_igr3(const double* re, const double* im, size_t n, double* rr, double* ri) {
+    if (n != 3 || im[0] != 0.0 || im[1] != 0.0 || im[2] != 0.0) return false;
+    double x;
+    if (!sf_machine_invgammareg3(re[0], re[1], re[2], &x) || !isfinite(x)) return false;
+    *rr = x; *ri = 0.0;
+    return true;
+}
+static const NDNaryKernel NDKN_InverseGammaRegularized = { k_igr3, 3, true, 0, 0 };
+
+/* ---- builtin -------------------------------------------------------------------- */
+
+static bool igr_is_inf(const Expr* e) {
+    return e->type == EXPR_SYMBOL && e->data.symbol.name == SYM_Infinity;
+}
+static bool igr_int(const Expr* e, int64_t v) { return e->type == EXPR_INTEGER && e->data.integer == v; }
+
+/* An exact (Integer / BigInt / Rational) or numeric-constant expression? */
+static bool igr_exact_numeric(const Expr* e) {
+    if (e->type == EXPR_REAL) return false;
+#ifdef USE_MPFR
+    if (e->type == EXPR_MPFR) return false;
 #endif
+    return expr_is_numeric_quantity(e) && numeric_min_inexact_bits(e) == 0;
+}
+
+/* a provably positive real number (exact, inexact or a numeric constant) */
+static bool igr_positive(const Expr* a) {
+    if (a->type == EXPR_INTEGER) return a->data.integer > 0;
+    if (a->type == EXPR_REAL) return a->data.real > 0.0;
+#ifdef USE_MPFR
+    if (a->type == EXPR_MPFR) return mpfr_sgn(a->data.mpfr) > 0;
+#endif
+    if (!expr_is_numeric_quantity(a)) return false;
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_Positive),
+                                              (Expr*[]){ expr_copy((Expr*)a) }, 1));
+    bool t = r && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_True;
+    if (r) expr_free(r);
+    return t;
+}
+
+static Expr* igr_real_or_inf(double x) {
+    if (isinf(x)) return expr_new_symbol(SYM_Infinity);
+    return expr_new_real(x);
+}
+
+/* The arbitrary-precision route: real numeric arguments, one inexact. */
+static Expr* igr_mp(Expr* a, Expr* z0, Expr* s) {
+    long bits = 0;
+    Expr* av[3] = { a, s, z0 };
+    for (int i = 0; i < 3 && av[i]; i++) {
+        if (!expr_is_numeric_quantity(av[i])) return NULL;
+        long b = numeric_min_inexact_bits(av[i]);
+        if (b > 0 && (bits == 0 || b < bits)) bits = b;
+    }
+    if (bits == 0) return NULL;
+    Expr* r = flint_num_inverse_gammareg(a, z0, s);
+    if (r && bits <= 53) r = numeric_lower_mpfr_to_machine(r);
+    return r;
+}
+
+static Expr* builtin_inversegammaregularized(Expr* res) {
+    if (res->type != EXPR_FUNCTION) return NULL;
+    size_t n = res->data.function.arg_count;
+    if (n != 2 && n != 3) return builtin_arg_error("InverseGammaRegularized", n, 2, 3);
+    Expr** A = res->data.function.args;
+
+    if (n == 3) {
+        Expr *a = A[0], *z0 = A[1], *s = A[2];
+        if (igr_is_inf(z0)) {                 /* Q(a, x) = -s */
+            Expr* ns = expr_new_function(expr_new_symbol(SYM_Times),
+                                         (Expr*[]){ expr_new_integer(-1), expr_copy(s) }, 2);
+            return eval_and_free(expr_new_function(expr_new_symbol("InverseGammaRegularized"),
+                                 (Expr*[]){ expr_copy(a), ns }, 2));
+        }
+        if (igr_int(z0, 0) && (igr_int(s, 0) || igr_int(s, 1)) && igr_positive(a))
+            return igr_int(s, 0) ? expr_new_integer(0) : expr_new_symbol(SYM_Infinity);
+        SFMachineArgs ma;
+        if (sf_machine_scalar_args(res, &ma)) {
+            if (ma.any_complex) return NULL;
+            double x;
+            if (sf_machine_invgammareg3(ma.re[0], ma.re[1], ma.re[2], &x)) return igr_real_or_inf(x);
+        }
+        return igr_mp(a, z0, s);
+    }
+
+    Expr *a = A[0], *s = A[1];
+    if ((igr_int(s, 0) || igr_int(s, 1)) && igr_positive(a)) {
+        if (igr_int(s, 0)) return expr_new_symbol(SYM_Infinity);
+        /* x = 0, inexact when a is (InverseGammaRegularized[2., 1] = 0.) */
+        if (a->type == EXPR_REAL) return expr_new_real(0.0);
+#ifdef USE_MPFR
+        if (a->type == EXPR_MPFR) return expr_new_mpfr_from_si(0, mpfr_get_prec(a->data.mpfr));
+#endif
+        return expr_new_integer(0);
+    }
+    if (igr_int(a, 1) && igr_exact_numeric(s)) {          /* Q(1, x) = E^-x */
+        Expr* l = expr_new_function(expr_new_symbol(SYM_Log), (Expr*[]){ expr_copy(s) }, 1);
+        return eval_and_free(expr_new_function(expr_new_symbol(SYM_Times),
+                             (Expr*[]){ expr_new_integer(-1), l }, 2));
+    }
+    SFMachineArgs ma;
+    if (sf_machine_scalar_args(res, &ma)) {
+        if (ma.any_complex) return NULL;
+        double x;
+        if (sf_machine_invgammareg(ma.re[0], ma.re[1], &x)) return igr_real_or_inf(x);
+    }
+    return igr_mp(a, NULL, s);
+}
 
 void invgammareg_init(void) {
     symtab_add_builtin("InverseGammaRegularized", builtin_inversegammaregularized);
     symtab_set_docstring("InverseGammaRegularized",
         "InverseGammaRegularized[a, s]\n"
-        "\tgives the x solving GammaRegularized[a, x] == s (inverse of the upper\n"
-        "\tregularized incomplete gamma function in its second argument), for\n"
-        "\ta > 0 and 0 <= s <= 1. InverseGammaRegularized[a, 0] = Infinity,\n"
-        "\tInverseGammaRegularized[a, 1] = 0. Numeric at machine and arbitrary precision.");
+        "\tgives the x with GammaRegularized[a, x] == s (the inverse of the upper\n"
+        "\tregularized incomplete gamma function Q(a, x) in x), for a > 0, 0 <= s <= 1.\n"
+        "InverseGammaRegularized[a, z0, s]\n"
+        "\tgives the x with GammaRegularized[a, z0, x] == s; InverseGammaRegularized[a, 0, p]\n"
+        "\tinverts the lower function P(a, x) = p (the gamma-distribution quantile).\n"
+        "[a, 0] = Infinity, [a, 1] = 0, [1, s] = -Log[s], [a, Infinity, s] = [a, -s].\n"
+        "Numeric at machine and arbitrary precision; threads over packed arrays and compiles.");
     symtab_get_def("InverseGammaRegularized")->attributes |=
         (ATTR_LISTABLE | ATTR_NUMERICFUNCTION | ATTR_PROTECTED);
-#ifdef USE_MPFR
     symtab_set_ndarray_binary_kernel("InverseGammaRegularized", &NDKB_InverseGammaRegularized);
-#endif
+    symtab_set_ndarray_nary_kernel("InverseGammaRegularized", &NDKN_InverseGammaRegularized);
 }

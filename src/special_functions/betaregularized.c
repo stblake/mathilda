@@ -48,6 +48,7 @@
 #include "sf_scalar.h"
 #include "sf_dd.h"
 #include "sf_machine_gamma.h"
+#include "sf_machine_incbeta.h"
 #include "symtab.h"
 #include "../sym_names.h"
 
@@ -227,9 +228,14 @@ static bool br_large(double x, double a, double b, double* out) {
     return true;
 }
 
-/* I_x(a, b), 0 <= x <= 1, a, b > 0 */
+/* I_x(a, b), 0 <= x <= 1, a, b > 0: the shared machine kernel of the
+ * incomplete-beta family (sf_machine_incbeta.c: DiDonato and Morris's BFRAC
+ * and BPSER, with an exact-pair prefactor), whose inverse InverseBetaRegularized
+ * also uses -- so I_x and its inverse agree on every surface.  The routes below
+ * are its fallbacks for what it declines. */
 static bool br_real(double x, double a, double b, double* out) {
     if (!(a > 0.0) || !(b > 0.0) || !(x >= 0.0) || !(x <= 1.0)) return false;
+    if (sf_ibeta_pq(x, a, b, out, NULL)) return true;
     if (a < 1e-150 || b < 1e-150) return false;
     if (!(a + b < 1e7)) return isfinite(a + b) && br_large(x, a, b, out);
     if (x == 0.0) { *out = 0.0; return true; }
@@ -345,6 +351,7 @@ bool sf_machine_betareg4(double z0r, double z0i, double z1r, double z1i, double 
     bool real = z0i == 0.0 && z1i == 0.0 && ai == 0.0 && bi == 0.0;
     if (z0r == z1r && z0i == z1i) { *rr = 0.0; *ri = 0.0; return true; }
     double v0, v1;
+    if (real && sf_ibeta_diff(z0r, z1r, ar, br, &v0)) return br_out(v0, 0.0, rr, ri);
     if (real && br_real(z0r, ar, br, &v0) && br_real(z1r, ar, br, &v1)) {
         double d = v1 - v0;
         if (fabs(d) * 8.0 >= fmax(fabs(v0), fabs(v1))) return br_out(d, 0.0, rr, ri);
@@ -398,9 +405,25 @@ static bool br_leaf(const Expr* e, double* re, double* im, bool* inexact, bool* 
 }
 
 /* the exact rules for I_z(a, b) at one endpoint (NULL: none applies) */
+/* a provably positive number */
+static bool br_positive(const Expr* a) {
+    if (a->type == EXPR_INTEGER) return a->data.integer > 0;
+    if (!expr_is_numeric_quantity(a)) return false;
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_Positive),
+                                              (Expr*[]){ expr_copy((Expr*)a) }, 1));
+    bool t = r && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_True;
+    if (r) expr_free(r);
+    return t;
+}
+
 static Expr* br_exact(Expr* z, Expr* a, Expr* b) {
     int64_t ia, ib;
     bool ha = br_int(a, &ia), hb = br_int(b, &ib);
+    /* the endpoints, for positive parameters (the binomial sum below would
+     * meet 0^0 at z = 1): I_0 = 0, I_1 = 1 */
+    if (z->type == EXPR_INTEGER && (z->data.integer == 0 || z->data.integer == 1) &&
+        br_positive(a) && br_positive(b))
+        return expr_new_integer(z->data.integer);
     if (ha && ia <= 0 && !(hb && ib <= 0)) return expr_new_integer(1);
     if (hb && ib <= 0 && !(ha && ia <= 0)) return expr_new_integer(0);
     if (ha && ia == 1) return br_apply("(1 - (1 - #1)^#2)&", (Expr*[]){ z, b }, 2);
@@ -441,6 +464,7 @@ static Expr* builtin_betaregularized(Expr* res) {
     bool numeric = true;
     for (size_t i = 0; i < argc; i++) numeric &= expr_is_numeric_quantity(A[i]);
     long bits = br_bits(A, (int)argc);
+    if (argc == 4 && expr_eq(A[0], A[1])) return expr_new_integer(0);   /* [z, z, a, b] */
     if (!numeric || bits == 0) {
         /* exact (or symbolic) arguments */
         if (argc == 3) return br_exact(A[0], A[1], A[2]);

@@ -17,9 +17,8 @@
  *                 ChiSquareDistribution[nu]
  *   PDF[d, x]     x^(nu/2-1) E^(-x/2) / (2^(nu/2) Gamma[nu/2])     x > 0, else 0
  *   CDF[d, x]     GammaRegularized[nu/2, 0, x/2]                   x > 0, else 0
- *   Quantile[d,q] machine root of CDF = q (Newton / bisection on a local regularized
- *                 incomplete gamma, so it does not depend on InverseGammaRegularized);
- *                 -2 Log[1-q] for nu == 2; unevaluated for fully exact q, nu otherwise
+ *   Quantile[d,q] 2 InverseGammaRegularized[nu/2, 0, q]  (a ConditionalExpression for
+ *                 a symbolic q, as the reference gives it)
  *   Mean nu, Variance 2 nu.
  *
  * Discrete CDFs are step functions: a numeric x uses Floor[x]; a symbolic x gives a
@@ -507,149 +506,25 @@ static Expr* pois_point(MlDistProp prop, const Expr* mu, const Expr* x) {
 
 /* ---- ChiSquare --------------------------------------------------------- */
 
-/* log P(a, y) and log Q(a, y) for the regularized incomplete gamma, y > 0, in doubles and
- * without ever forming a probability that underflows: the lower power series (all terms
- * positive) below a + 1 and Legendre's continued fraction above it, each multiplied onto
- * the log of the prefactor y^a e^-y / Gamma(a); the complementary tail is log1p of the
- * other. False when neither converges. *lpref receives the log prefactor. */
-static bool gamma_logpq(double a, double y, double* lP, double* lQ, double* lpref) {
-    double lp = a * log(y) - y - lgamma(a);
-    *lpref = lp;
-    if (y < a + 1.0) {
-        double term = 1.0 / a, sum = term;
-        int n;
-        for (n = 1; n < 2000000; n++) {
-            term *= y / (a + n);
-            sum += term;
-            if (term < sum * 1e-17) break;
-        }
-        if (n >= 2000000) return false;
-        *lP = lp + log(sum);
-        *lQ = (*lP > -0.6931471805599453) ? log(-expm1(*lP)) : log1p(-exp(*lP));
-        return true;
-    }
-    const double tiny = 1e-300;
-    double b = y + 1.0 - a, c = 1.0 / tiny, d = 1.0 / b, h = d;
-    if (!isfinite(d)) return false;
-    int i;
-    for (i = 1; i < 2000000; i++) {
-        double an = -(double)i * ((double)i - a);
-        b += 2.0;
-        d = an * d + b; if (fabs(d) < tiny) d = tiny;
-        c = b + an / c; if (fabs(c) < tiny) c = tiny;
-        d = 1.0 / d;
-        double del = d * c;
-        h *= del;
-        if (fabs(del - 1.0) < 1e-16) break;
-    }
-    if (i >= 2000000 || !(h > 0.0)) return false;
-    *lQ = lp + log(h);
-    *lP = (*lQ > -0.6931471805599453) ? log(-expm1(*lQ)) : log1p(-exp(*lQ));
-    return true;
-}
-
-/* The y with P(a, y) = q (lower: target = log q) or Q(a, y) = s (upper: target = log s):
- * safeguarded Newton in log y on h = +-(log P or log Q - target), which is increasing,
- * so it converges from any bracket whatever the size of the tail (1e-300 included). */
-static double gamma_inv_log(double a, double target, bool upper) {
-    double y = upper ? a + 2.0 + fabs(target) : exp((target + lgamma(a + 1.0)) / a);
-    if (!(y >= DBL_MIN) || !isfinite(y)) {
-        if (!upper) return NAN;               /* the root underflows a double: decline */
-        y = a;
-    }
-    double lP, lQ, lp;
-    double ylo = 0.0, yhi = INFINITY;
-    double sg = upper ? -1.0 : 1.0;
-    for (int it = 0; it < 400; it++) {
-        if (!gamma_logpq(a, y, &lP, &lQ, &lp)) return NAN;
-        double lx = upper ? lQ : lP;
-        double hv = sg * (lx - target);
-        if (hv < 0.0) ylo = y; else yhi = y;
-        double hd = exp(lp - lx);                          /* d h / d log y > 0 */
-        double dt = -hv / hd;
-        double yn;
-        if (!isfinite(dt) || dt > 50.0) dt = 50.0;
-        if (dt < -50.0) dt = -50.0;
-        yn = y + y * expm1(dt);
-        if (fabs(dt) < 4e-16) return yn;                   /* converged (before the bracket test: hv == 0 puts y on a bracket end) */
-        if (!(yn > ylo && yn < yhi)) {                     /* leave the bracket: bisect it */
-            if (ylo > 0.0 && isfinite(yhi)) yn = sqrt(ylo) * sqrt(yhi);
-            else if (ylo > 0.0) yn = ylo * 2.0;
-            else yn = yhi * 0.5;
-        }
-        if (yn == y) return yn;
-        y = yn;
-    }
-    return y;
-}
-
-/* ChiSquareDistribution[nu] quantile at machine precision: the lower tail (q <= 1/2)
- * solves P = q, the upper tail solves Q = 1 - q = s with s formed in the input's own
- * precision, so q = 1 - 1e-12 keeps its twelve digits and q = 1e-300 is exact. */
-static double chi_quantile_machine(double nu, double q, double s) {
-    double a = nu / 2.0;
-    double y = q <= 0.5 ? gamma_inv_log(a, log(q), false) : gamma_inv_log(a, log(s), true);
-    return (y >= DBL_MIN * 0.5 && isfinite(y)) ? 2.0 * y : NAN;
-}
-
-/* Quantile of ChiSquareDistribution[nu] at `bits` > 53 bits: Newton's method on
- * P(nu/2, y) = q (lower tail, GammaRegularized[a, 0, y]) or Q(nu/2, y) = 1 - q (upper,
- * GammaRegularized[a, y], accurate where Q is tiny), started from the machine root r and
- * run at working precision bits + guard, guard covering the digits a tail of size
- * min(q, 1 - q) cancels. Quadratic convergence: each step doubles the correct digits. */
-static Expr* chi_quantile_big(const Expr* nu, const Expr* x, long bits, double q, double s,
-                              double r) {
-    static const char* code =
-        "Function[{a, q, y0, dg, od, up}, Module[{aa = SetPrecision[a/2, dg], y = SetPrecision[y0/2, dg], "
-        "t = If[up, 1 - SetPrecision[q, dg], SetPrecision[q, dg]], pdf, k}, "
-        "Do[pdf = y^(aa - 1) E^(-y)/Gamma[aa]; "
-        "y = If[up, y + (GammaRegularized[aa, y] - t)/pdf, y - (GammaRegularized[aa, 0, y] - t)/pdf], {k, 8}]; "
-        "SetPrecision[2 y, od]]]";
-    bool up = q > 0.5;
-    double tail = up ? s : q;
-    double od = floor((double)bits * 0.30102999566398120) ;
-    double guard = tail > 0.0 ? ceil(-log10(tail)) : 0.0;
-    Expr* f = parse_expression(code);
-    if (!f) return NULL;
-    Expr* args[6] = { C(nu), C(x), expr_new_real(r), expr_new_real(od + guard + 15.0),
-                      expr_new_real(od), expr_new_symbol(up ? SYM_True : SYM_False) };
-    /* dg / od are digit counts: integers keep SetPrecision from reading them as approximate */
-    expr_free(args[3]); expr_free(args[4]);
-    args[3] = I((int64_t)(od + guard + 15.0));
-    args[4] = I((int64_t)od);
-    Expr* out = ev(expr_new_function(f, args, 6));
-#ifdef USE_MPFR
-    if (out && out->type == EXPR_MPFR) return out;
-#endif
-    if (out) expr_free(out);
-    return NULL;
-}
-
 static Expr* chi_point(MlDistProp prop, const Expr* nu, const Expr* x) {
     if (prop == ML_PROP_QUANTILE) {
-        double q;
-        if (!rd(x, &q) || !(q >= 0.0 && q <= 1.0)) return NULL;
-        if (q_is_zero(x, q)) return I(0);
-        if (q_is_one(x)) return expr_new_symbol(SYM_Infinity);
-        bool inexact = has_inexact(nu) || has_inexact(x);
-        if (nu->type == EXPR_INTEGER && nu->data.integer == 2) {
-            if (!inexact || !is_num(x))
-                return ev(mk2(SYM_Times, I(-2), mk1(SYM_Log, sub(I(1), C(x)))));
-            /* -2 Log[1 - q] without the cancellation of 1 - q for small q */
-            if (!has_mpfr(x)) return expr_new_real(-2.0 * log1p(-q));
-            return ev(mk2(SYM_Times, I(-2), mk1(SYM_Log, sub(I(1), C(x)))));
+        /* 2 InverseGammaRegularized[nu/2, 0, q], the reference's form: exact q
+         * stays in it (Quantile[ChiSquareDistribution[3], 1/2] =
+         * 2 InverseGammaRegularized[3/2, 0, 1/2]), approximate q gets the
+         * inverse's machine or arbitrary-precision kernel */
+        Expr* body = mk2(SYM_Times, I(2), mk3("InverseGammaRegularized",
+                         mk2(SYM_Times, rat(1, 2), C(nu)), I(0), C(x)));
+        if (is_num(x)) {
+            double q;
+            if (!rd(x, &q) || !(q >= 0.0 && q <= 1.0)) { expr_free(body); return NULL; }
+            return ev(body);
         }
-        if (!inexact) return NULL;
-        double n, s1;
-        if (!rd(nu, &n) || !complement_d(x, &s1)) return NULL;
-        double r = chi_quantile_machine(n, q, s1);
-        if (!isfinite(r)) return NULL;
-        long bits = 53;
-        { CommonInexactInfo a = common_scan_inexact(nu), b = common_scan_inexact(x);
-          if (a.has_inexact) bits = a.min_bits;
-          if (b.has_inexact && (!a.has_inexact || b.min_bits < bits)) bits = b.min_bits; }
-        if (bits > 53) return chi_quantile_big(nu, x, bits, q, s1, r);
-        return expr_new_real(r);
+        /* ConditionalExpression[Piecewise[{{body, 0 < q < 1}, {0, q <= 0}}, Infinity], 0 <= q <= 1] */
+        Expr* c1 = mk3(SYM_Less, I(0), C(x), I(1));
+        Expr* c2 = mk2(SYM_LessEqual, C(x), I(0));
+        Expr* pw_ = mk2(SYM_Piecewise, mk2(SYM_List, mk2(SYM_List, body, c1), mk2(SYM_List, I(0), c2)),
+                        expr_new_symbol(SYM_Infinity));
+        return ev(mk2(SYM_ConditionalExpression, pw_, mk3(SYM_LessEqual, I(0), C(x), I(1))));
     }
     Expr* half = mk2(SYM_Times, rat(1, 2), C(nu));
     Expr* body;
