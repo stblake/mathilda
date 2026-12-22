@@ -4626,6 +4626,7 @@ static bool mcv_load_succeeded = false;
             integrate_conv_take_divergence(cur, x, a, b, assumptions)) {        \
             integrate_emit_idiv(cur, a, b);                                     \
             expr_free(cur);                                                     \
+            expr_free(range_as);  /* the step's outer-range assumptions */      \
             return NULL;                                                        \
         }                                                                       \
     } while (0)
@@ -4888,6 +4889,157 @@ static Expr* integrate_pythagorean_prepass(Expr* cur, const Expr* x) {
     return cur;
 }
 
+/* ---- Outer-range assumptions of an iterated integral (issue #231) --------
+ *
+ * Integrate[f, {x, a, b}, {y, c, d}] integrates y first, then x.  While y is
+ * integrated, x is a parameter that is known to range over [a, b]; without
+ * that fact a stage that must decide a sign (Abs[x + y] on y in [0, 1]) or a
+ * convergence condition (E^(-x y) on y in [0, Infinity)) declines, and the
+ * whole iterated integral stays unevaluated -- although it closes when the
+ * user restates the range as an Assumptions option.  The cascade therefore
+ * integrates the k-th spec under the user's assumptions conjoined with one
+ * range fact for every outer spec 1..k-1:
+ *
+ *   both limits finite    a < x < b when a < b is provable, b < x < a when
+ *                         b < a is, Min[a, b] <= x <= Max[a, b] otherwise
+ *   one limit infinite    x > finite limit,  or x < finite limit
+ *   both limits infinite  Element[x, Reals]
+ *
+ * The facts are strict where the order is known: the endpoints are a null set
+ * of the outer integral, and the inner integral may hold only off them
+ * (E^(-x y) over y in [0, Infinity) converges for x > 0, not at x = 0).
+ * An empty range {x, a, a} adds nothing (the fold makes it 0).
+ *
+ * A fact is added only for a real-axis spec whose finite limits are provably
+ * real (under the user's assumptions and the outer facts already gathered,
+ * so a limit depending on an outer variable is judged in its range); a
+ * complex or line spec, or a limit not known to be real, adds nothing.  An
+ * outer variable that a more inner spec rebinds is shadowed and skipped.
+ * The facts are scoped to the step: they never reach the final Refine of the
+ * folded result, which is still gated on the user's own option. */
+
+static bool ira_is_pos_inf(const Expr* e) {
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == SYM_Infinity;
+    return head_is(e, SYM_DirectedInfinity) && e->data.function.arg_count == 1 &&
+           e->data.function.args[0]->type == EXPR_INTEGER &&
+           e->data.function.args[0]->data.integer == 1;
+}
+
+static bool ira_is_neg_inf(const Expr* e) {
+    if (head_is(e, SYM_DirectedInfinity) && e->data.function.arg_count == 1 &&
+        e->data.function.args[0]->type == EXPR_INTEGER &&
+        e->data.function.args[0]->data.integer == -1) return true;
+    return head_is(e, SYM_Times) && e->data.function.arg_count == 2 &&
+           e->data.function.args[0]->type == EXPR_INTEGER &&
+           e->data.function.args[0]->data.integer == -1 &&
+           ira_is_pos_inf(e->data.function.args[1]);
+}
+
+/* The conjunction of the user's assumptions and the facts gathered so far
+ * (owned; True when there are none). */
+static Expr* ira_context(const Expr* user, Expr** facts, size_t nf) {
+    size_t n = (user ? 1 : 0) + nf;
+    if (n == 0) return expr_new_symbol(SYM_True);
+    Expr** a = malloc(n * sizeof(Expr*));
+    size_t i = 0;
+    if (user) a[i++] = expr_copy((Expr*)user);
+    for (size_t j = 0; j < nf; j++) a[i++] = expr_copy(facts[j]);
+    Expr* out = (n == 1) ? a[0] : expr_new_function(expr_new_symbol(SYM_And), a, n);
+    free(a);
+    return out;
+}
+
+/* Refine[q, ctx] === True.  Takes ownership of q. */
+static bool ira_proves(Expr* q, const Expr* ctx) {
+    Expr* r = eval_and_free(expr_new_function(expr_new_symbol(SYM_Refine),
+                  (Expr*[]){ q, expr_copy((Expr*)ctx) }, 2));
+    bool ok = r && r->type == EXPR_SYMBOL && r->data.symbol.name == SYM_True;
+    if (r) expr_free(r);
+    return ok;
+}
+
+static bool ira_is_real(const Expr* lim, const Expr* ctx) {
+    if (lim->type == EXPR_INTEGER || lim->type == EXPR_BIGINT || lim->type == EXPR_REAL)
+        return true;
+    if (head_is(lim, SYM_Rational)) return true;
+    return ira_proves(expr_new_function(expr_new_symbol(SYM_Element),
+                          (Expr*[]){ expr_copy((Expr*)lim), expr_new_symbol(SYM_Reals) }, 2),
+                      ctx);
+}
+
+/* Inequality[lo, rel, x, rel, hi] */
+static Expr* ira_ineq(const Expr* lo, const char* rel, const Expr* x, const Expr* hi) {
+    return expr_new_function(expr_new_symbol(SYM_Inequality), (Expr*[]){
+        expr_copy((Expr*)lo), expr_new_symbol(rel), expr_copy((Expr*)x),
+        expr_new_symbol(rel), expr_copy((Expr*)hi) }, 5);
+}
+
+static Expr* ira_rel(const char* rel, const Expr* x, const Expr* c) {
+    return expr_new_function(expr_new_symbol(rel),
+                             (Expr*[]){ expr_copy((Expr*)x), expr_copy((Expr*)c) }, 2);
+}
+
+/* The range fact for one real spec {x, a, b}, or NULL when none is sound. */
+static Expr* ira_range_fact(const Expr* x, const Expr* a, const Expr* b, const Expr* ctx) {
+    bool ap = ira_is_pos_inf(a), an = ira_is_neg_inf(a);
+    bool bp = ira_is_pos_inf(b), bn = ira_is_neg_inf(b);
+    bool a_inf = ap || an, b_inf = bp || bn;
+    if (a_inf && b_inf) {
+        if (ap == bp) return NULL;                       /* empty: {x, Inf, Inf} */
+        return expr_new_function(expr_new_symbol(SYM_Element),
+                   (Expr*[]){ expr_copy((Expr*)x), expr_new_symbol(SYM_Reals) }, 2);
+    }
+    if (a_inf || b_inf) {
+        const Expr* fin = a_inf ? b : a;
+        if (!ira_is_real(fin, ctx)) return NULL;
+        bool up = ap || bp;                              /* the open end is +Infinity */
+        return ira_rel(up ? SYM_Greater : SYM_Less, x, fin);
+    }
+    if (expr_eq((Expr*)a, (Expr*)b)) return NULL;        /* empty: the fold gives 0 */
+    if (!ira_is_real(a, ctx) || !ira_is_real(b, ctx)) return NULL;
+    if (ira_proves(ira_rel(SYM_Less, a, b), ctx)) return ira_ineq(a, SYM_Less, x, b);
+    if (ira_proves(ira_rel(SYM_Less, b, a), ctx)) return ira_ineq(b, SYM_Less, x, a);
+    Expr* lo = expr_new_function(expr_new_symbol(SYM_Min),
+                   (Expr*[]){ expr_copy((Expr*)a), expr_copy((Expr*)b) }, 2);
+    Expr* hi = expr_new_function(expr_new_symbol(SYM_Max),
+                   (Expr*[]){ expr_copy((Expr*)a), expr_copy((Expr*)b) }, 2);
+    Expr* out = ira_ineq(lo, SYM_LessEqual, x, hi);
+    expr_free(lo);
+    expr_free(hi);
+    return out;
+}
+
+/* The assumptions under which spec k (1-based) of res is integrated: the user's
+ * option conjoined with the range facts of specs 1..k-1.  Owned, or NULL when
+ * no fact applies (the caller then uses the user's option unchanged). */
+static Expr* integrate_outer_range_assumptions(const Expr* res, size_t k, const Expr* user) {
+    if (k < 2) return NULL;
+    Expr** facts = malloc((k - 1) * sizeof(Expr*));
+    size_t nf = 0;
+    for (size_t j = 1; j < k; j++) {
+        const Expr* sp = res->data.function.args[j];
+        if (!head_is(sp, SYM_List) || sp->data.function.arg_count != 3 ||
+            integrate_line_spec_is_complex(sp)) continue;
+        const Expr* x = sp->data.function.args[0];
+        if (x->type != EXPR_SYMBOL && x->type != EXPR_FUNCTION) continue;
+        bool shadowed = false;                          /* rebound further in */
+        for (size_t i = j + 1; i <= k && !shadowed; i++) {
+            const Expr* si = res->data.function.args[i];
+            if (head_is(si, SYM_List) && si->data.function.arg_count >= 1 &&
+                expr_eq((Expr*)si->data.function.args[0], (Expr*)x)) shadowed = true;
+        }
+        if (shadowed) continue;
+        Expr* ctx = ira_context(user, facts, nf);
+        Expr* fact = ira_range_fact(x, sp->data.function.args[1], sp->data.function.args[2], ctx);
+        expr_free(ctx);
+        if (fact) facts[nf++] = fact;
+    }
+    Expr* out = nf ? ira_context(user, facts, nf) : NULL;
+    for (size_t j = 0; j < nf; j++) expr_free(facts[j]);
+    free(facts);
+    return out;
+}
+
 static Expr* integrate_definite(Expr* res) {
     size_t argc = res->data.function.arg_count;
     Expr* f = res->data.function.args[0];
@@ -4915,7 +5067,7 @@ static Expr* integrate_definite(Expr* res) {
 
     const char* method = NULL;
     IntegrateMethod mech = METHOD_AUTOMATIC;
-    Expr* assumptions = NULL;   /* borrowed from res: the Assumptions option value */
+    Expr* user_assumptions = NULL;   /* borrowed from res: the Assumptions option value */
     bool principal_value = false;
     size_t tail = 1 + nspecs;
     /* Trailing options, in any order: `Method -> ...` and/or `Assumptions -> ...`.
@@ -4924,7 +5076,7 @@ static Expr* integrate_definite(Expr* res) {
     for (size_t t = tail; t < argc; t++) {
         Expr* opt = res->data.function.args[t];
         if (option_lhs_is(opt, SYM_Assumptions)) {
-            assumptions = opt->data.function.args[1];   /* borrowed */
+            user_assumptions = opt->data.function.args[1];   /* borrowed */
             continue;
         }
         /* TimeConstraint -> t: same option as on the indefinite form.  The
@@ -4967,11 +5119,19 @@ static Expr* integrate_definite(Expr* res) {
         return NULL;
     }
 
-    /* Fold from the innermost (last) spec outward. */
+    /* Fold from the innermost (last) spec outward.  Spec k is integrated
+     * under `assumptions`: the user's option, conjoined with the ranges of
+     * the outer specs 1..k-1 when any applies (range_as, owned; see
+     * integrate_outer_range_assumptions). */
     Expr* cur = expr_copy(f);
+    Expr* range_as = NULL;
+    Expr* assumptions = user_assumptions;
     for (size_t k = nspecs; k >= 1; k--) {
         Expr* spec = res->data.function.args[1 + (k - 1)];
         Expr* r;
+        expr_free(range_as);
+        range_as = integrate_outer_range_assumptions(res, k, user_assumptions);
+        assumptions = range_as ? range_as : user_assumptions;
         if (integrate_line_spec_is_complex(spec)) {
             /* Complex line / contour integral (non-real endpoint or polyline). */
             r = integrate_line_from_spec(cur, spec, method);
@@ -4996,6 +5156,7 @@ static Expr* integrate_definite(Expr* res) {
             if (!r) r = integrate_dirac_try(cur, x, a, b);
             if (!r && integrate_dirac_in(cur, x)) {     /* see integrate_dirac.h */
                 expr_free(cur);
+                expr_free(range_as);
                 return NULL;
             }
             /* Whole-line Log[Abs[affine]]/(quadratic) -- taken BEFORE piecewise,
@@ -5043,6 +5204,7 @@ static Expr* integrate_definite(Expr* res) {
             if (!r && diverges) {
                 integrate_emit_idiv(cur, a, b);
                 expr_free(cur);
+                expr_free(range_as);
                 return NULL;
             }
             /* Origin-symmetry reduction, after residue (which keeps its clean
@@ -5288,9 +5450,11 @@ static Expr* integrate_definite(Expr* res) {
             if (r && depends_on_var(r, x)) { expr_free(r); r = NULL; }
         }
         expr_free(cur);
-        if (!r) return NULL;
+        if (!r) { expr_free(range_as); return NULL; }
         cur = r;
     }
+    expr_free(range_as);
+    assumptions = user_assumptions;
     /* Special-function closed forms.  A method stage can close the integral in
      * a representation the user should not see: MeijerConvolution answers in
      * MeijerG, Newton-Leibniz leaves PolyLog/Log values at roots of unity

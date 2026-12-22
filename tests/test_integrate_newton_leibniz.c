@@ -198,6 +198,33 @@ static void test_iterated(void) {
     check_eq("Integrate[1, {x, 0, 1}, {y, 0, x}]",   "1/2");
 }
 
+/* Issue #231: the inner integral is taken knowing the outer variables'
+ * ranges, as if the user had restated them as Assumptions. */
+static void test_iterated_outer_ranges(void) {
+    check_eq("Integrate[Abs[x + y], {x, 0, 1}, {y, 0, 1}]", "1");
+    check_eq("Integrate[Abs[r], {s, 0, 4}, {r, 0, 2 + Cos[Pi s]}]", "9");
+    check_eq("Integrate[Abs[r (r Cos[t] - 5)], {t, 0, 2 Pi}, {r, 0, 2}]", "20 Pi");
+    check_eq("Integrate[E^(-x y), {x, 1, 2}, {y, 0, Infinity}]", "Log[2]");
+    /* the outer range is open: at x = 0 the inner integral diverges */
+    check_eq("Chop[Integrate[x^2 y E^(-0.8 x - 0.3 x y), {x, 0, Infinity}, "
+             "{y, 0, Infinity}] - 13.888888888888889, 10^-10]", "0");
+    /* a reversed outer range, a dependent inner limit, three levels */
+    check_eq("Integrate[Abs[x + y], {x, 1, 0}, {y, 0, 1}]", "-1");
+    check_eq("Integrate[Abs[x - y], {x, 0, 1}, {y, 0, 1}]", "1/3");
+    check_eq("Integrate[Abs[x - y], {x, 0, 1}, {y, 0, x}]", "1/6");
+    check_eq("Integrate[Abs[x + y], {x, -1, 1}, {y, -1, 1}]", "8/3");
+    check_eq("Integrate[r^2 Abs[Sin[p]], {r, 0, 1}, {t, 0, 2 Pi}, {p, 0, Pi}]",
+             "4/3 Pi");
+    /* the range facts join the ambient assumptions, not replace them */
+    check_eq("Assuming[c > 0, Integrate[Abs[x + y], {x, 0, c}, {y, 0, 1}]]",
+             "1/2 c + 1/2 c^2");
+    /* a limit not known to be real adds no fact */
+    check_eq("Integrate[E^(-x y), {x, a, 2}, {y, 0, Infinity}]",
+             "Integrate[E^(-x y), {x, a, 2}, {y, 0, Infinity}]");
+    /* a variable rebound further in is not the outer one */
+    check_eq("Integrate[Abs[x], {x, 0, 1}, {x, -1, 1}]", "1");
+}
+
 /* ------------------------------------------------------------------ */
 /* 6. Explicit entry point, Method selection, Method pass-through.      */
 /* ------------------------------------------------------------------ */
@@ -520,6 +547,7 @@ int main(void) {
     TEST(test_reversed_limits);
     TEST(test_continuous_periodic);
     TEST(test_iterated);
+    TEST(test_iterated_outer_ranges);
     TEST(test_entry_points);
     TEST(test_unevaluated);
     TEST(test_stress_numeric);
