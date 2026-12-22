@@ -71,4 +71,33 @@ typedef struct { char** text; size_t count; } LatexParts;
 char* expr_to_latex_selectable(const Expr* e, LatexParts* parts);
 void  latex_parts_free(LatexParts* p);
 
+/*
+ * latex_derivative_mark(e, &fn)
+ *
+ * The one derivative-typesetting rule, shared by every LaTeX printer (the
+ * notebook's `latex`/`slatex` fields here and TeXForm in print.c), so the two
+ * cannot drift apart.
+ *
+ * When e is the pure derivative Derivative[n1, ..., nk][f] with every order a
+ * non-negative machine integer, sets *fn to f (borrowed) and returns the
+ * heap-allocated mark to write after f:
+ *     Derivative[0][f]       ""            (f itself)
+ *     Derivative[1][f]       "'"
+ *     Derivative[2][f]       "''"
+ *     Derivative[n][f]       "^{(n)}"      n >= 3
+ *     Derivative[1, 0][f]    "^{(1,0)}"    any k >= 2
+ * Otherwise (not a Derivative, symbolic or negative orders, no orders, not
+ * exactly one function) returns NULL and leaves *fn alone: the caller prints
+ * the expression generically. Caller frees the mark.
+ *
+ * The caller sets f itself (a symbol bare, anything else parenthesised, so a
+ * prime on (#^2 &) or f[a] has an unambiguous operand) and then the call's
+ * arguments, if any, in its own bracket style.
+ */
+char* latex_derivative_mark(const Expr* e, const Expr** fn);
+
+/* Nonzero exactly when latex_derivative_mark(e, ...) would succeed: e is a
+ * pure derivative Derivative[n1, ..., nk][f] it typesets. Allocates nothing. */
+int latex_is_derivative(const Expr* e);
+
 #endif /* MATHILDA_PRINT_LATEX_H */

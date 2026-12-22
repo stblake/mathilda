@@ -122,6 +122,49 @@ static int head_is(const Expr* e, const char* sym) {
 }
 
 /* =========================================================================
+ * Derivatives: Derivative[n][f] is f', f'', f^{(n)}; Derivative[n1, n2][f] is
+ * f^{(n1,n2)} -- the typeset form of the reference's StandardForm and TeXForm.
+ * Exported (print_latex.h) so TeXForm in print.c applies the same rule.
+ * ======================================================================== */
+
+int latex_is_derivative(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.arg_count != 1) return 0;
+    const Expr* d = e->data.function.head;            /* Derivative[n1, ...] */
+    if (!head_is(d, SYM_Derivative) || d->data.function.arg_count == 0) return 0;
+    for (size_t i = 0; i < d->data.function.arg_count; i++) {
+        const Expr* n = d->data.function.args[i];
+        if (n->type != EXPR_INTEGER || n->data.integer < 0) return 0;
+    }
+    return 1;
+}
+
+char* latex_derivative_mark(const Expr* e, const Expr** fn) {
+    if (!latex_is_derivative(e)) return NULL;
+    const Expr* d = e->data.function.head;
+    size_t k = d->data.function.arg_count;
+
+    /* Room for "^{(" + k orders of at most 20 digits and a comma + ")}". */
+    size_t cap = 8 + k * 22;
+    char* mark = malloc(cap);
+    if (!mark) return NULL;
+    int64_t n0 = d->data.function.args[0]->data.integer;
+    if (k == 1 && n0 <= 2) {
+        /* Zero, one or two primes. */
+        int64_t j;
+        for (j = 0; j < n0; j++) mark[j] = '\'';
+        mark[j] = '\0';
+    } else {
+        size_t len = (size_t)snprintf(mark, cap, "^{(");
+        for (size_t i = 0; i < k; i++)
+            len += (size_t)snprintf(mark + len, cap - len, i ? ",%" PRId64 : "%" PRId64,
+                                    d->data.function.args[i]->data.integer);
+        snprintf(mark + len, cap - len, ")}");
+    }
+    *fn = e->data.function.args[0];
+    return mark;
+}
+
+/* =========================================================================
  * Heads that print INFIX.
  *
  * Without this table every one of them fell through to the generic
@@ -599,6 +642,20 @@ static size_t count_nodes_capped(const Expr* e, size_t cap) {
 
 static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec);
 
+/* The argument list of a call, `[a, b, ...]`, in the buffer's notation.
+ * StandardForm brackets grow with the arguments (Sin[1/2] must not clip its
+ * fraction) and are braced so KaTeX sees an ordinary atom: a bare
+ * \left...\right is an "inner" one, which it sets a thin space away from the
+ * name (`Sin [x]`). */
+static void render_call_brackets(LBuf* b, const Expr** args, size_t argc) {
+    lb_cat(b, b->std ? "{\\left[" : "[");
+    for (size_t i = 0; i < argc; i++) {
+        if (i) lb_cat(b, ", ");
+        to_latex_prec(b, args[i], 0);
+    }
+    lb_cat(b, b->std ? "\\right]}" : "]");
+}
+
 /* Every recursive render goes through here, so tagging covers every node the
  * renderers visit -- including the display temporaries some build (the
  * positive part of a subtracted term, a packed-array element), whose text is
@@ -697,6 +754,33 @@ static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec) {
     const Expr* head = e->data.function.head;
     size_t argc = e->data.function.arg_count;
     const Expr** args = (const Expr**)e->data.function.args;
+
+    /* ---- Derivatives (issue #238) ----
+     * Derivative[1][f] is f', Derivative[1, 1][f] is f^{(1,1)}, and a call of
+     * one, Derivative[1][y][x], is that followed by the arguments in the same
+     * brackets as any other call -- not the FullForm `Derivative[1][y][x]`
+     * that the non-symbol-head fallback below would print. */
+    {
+        const Expr* fn = NULL;
+        char* mark = latex_derivative_mark(e, &fn);
+        if (mark) {
+            if (fn->type == EXPR_SYMBOL) {
+                render_symbol(b, fn->data.symbol.name);
+            } else {             /* (#^2 &)', (f[a])': a bracketed operand */
+                lb_cat(b, "\\left(");
+                to_latex_prec(b, fn, 0);
+                lb_cat(b, "\\right)");
+            }
+            lb_cat(b, mark);
+            free(mark);
+            return;
+        }
+        if (latex_is_derivative(head)) {
+            to_latex_prec(b, head, PREC_ATOM);   /* f' via the arm above */
+            render_call_brackets(b, args, argc);
+            return;
+        }
+    }
 
     if (!head || head->type != EXPR_SYMBOL) goto fallback;
     const char* hname = head->data.symbol.name;
@@ -879,7 +963,15 @@ static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec) {
 
         /* General Power[base, exp] → base^{exp} */
     general_power:
-        to_latex_maybe_paren(b, base, PREC_POW + 1); /* base needs parens if lower prec */
+        if (latex_is_derivative(base)) {
+            /* (f^{(3)})^{2}: a bare derivative's mark is itself a superscript
+             * (or primes), so it is bracketed -- f^{(3)}^{2} is not even TeX. */
+            lb_cat(b, "\\left(");
+            to_latex_prec(b, base, 0);
+            lb_cat(b, "\\right)");
+        } else {
+            to_latex_maybe_paren(b, base, PREC_POW + 1); /* base needs parens if lower prec */
+        }
         lb_cat(b, "^{");
         to_latex_prec(b, exp, PREC_ATOM);
         lb_cat(b, "}");
@@ -1075,15 +1167,7 @@ static void to_latex_node(LBuf* b, const Expr* e, int ctx_prec) {
              * happens to be a constant (E[x]) is still spelled out. */
             if (b->std) lb_cat_mathrm_name(b, head->data.symbol.name);
             else        lb_cat(b, sym_latex(head->data.symbol.name));
-            /* Braced so KaTeX sees an ordinary atom: a bare \left...\right
-             * is an "inner" one, which it sets a thin space away from the
-             * name (`Sin [x]`). */
-            lb_cat(b, b->std ? "{\\left[" : "[");
-            for (size_t i = 0; i < argc; i++) {
-                if (i) lb_cat(b, ", ");
-                to_latex_prec(b, args[i], 0);
-            }
-            lb_cat(b, b->std ? "\\right]}" : "]");
+            render_call_brackets(b, args, argc);
             return;
         }
         /* Non-symbol head or atom: fall back to the plain string form. */

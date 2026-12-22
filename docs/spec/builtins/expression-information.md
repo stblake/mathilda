@@ -1866,6 +1866,18 @@ Remove::rmlck: Symbol f is Locked and cannot be removed.
   A `Function` with named variables keeps its call form. Until v0.6744 these printed as calls,
   `\text{Function}(\text{Slot}(1)^{3}+2)`, and that is how every `Root` and `RootSum` in an
   `Integrate` answer read in the integration reports.
+- **Derivatives are typeset in TeXForm and in the notebook's LaTeX alike** (v0.7371, issue #238).
+  `Derivative[n][f]` is `f'` and `f''` for `n` = 1 and 2 and `f^{(n)}` from 3 on;
+  `Derivative[n1, n2, ...][f]` is `f^{(n1,n2,...)}`; a call of one is followed by its arguments in
+  the printer's own brackets. So `TeXForm[D[f[x, y], x]]` is `f^{(1,0)}(x,y)`,
+  `TeXForm[Derivative[1][f]]` is `f'` and `TeXForm[Derivative[3][y][x]]` is `y^{(3)}(x)`; the
+  notebook's TraditionalForm `latex` of `y''[x] + 3 y'[x]` is `3\,y'[x]+y''[x]` and its
+  StandardForm `slatex` of `D[f[x, y], x, y]` is `\mathrm{f}^{(1,1)}{\left[\mathrm{x}, \mathrm{y}\right]}`.
+  `Derivative[0][f]` is `f`. A function that is not a symbol is bracketed, `\left(\#1^{2}\&\right)'`,
+  and so is a bare derivative raised to a power, `\left(f^{(3)}\right)^{2}`. A symbolic or negative
+  order keeps the functional form. Both printers apply one rule (`latex_derivative_mark`,
+  `src/print_latex.c`). Until v0.7371 the notebook LaTeX was the FullForm `Derivative[1][y][x]`, and
+  TeXForm wrote partial derivatives as `\text{Derivative}(1,0)(f)(x,y)` and a third derivative as `y'''`.
 - **TeXForm sets a solution set as an `aligned` block** (v0.7034, issue #147): a list whose
   every element is a non-empty list of rules, the shape `Solve` and `DSolve` return, is written
   one solution per line, aligned on the arrows, with no enclosing parentheses:
@@ -2785,7 +2797,7 @@ Out[2]= True
 
 **Wave 4 G8.** Strings and multi-letter symbols in `\text{}` escape the TeX special characters (`_ % & # $ { } ~ ^ \`); a Greek-letter symbol is its command (`\alpha`, `\Gamma`); a held (unevaluated) Integrate / Sum / Product / Limit is typeset as `\int_a^b f \, dx`, `\sum _{i=1}^n f`, `\lim_{x\to a} f`.
 
-**Wave 5 G8.** Standard notations: `n!`, `\binom{n}{k}`, `\zeta (s)`, `J_n(x)` (and `Y`, `I`, `K`), `x_1` for `Subscript[x, 1]`, `f'(x)` for `Derivative[1][f][x]` (primes up to three, then `f^{(n)}`), `a.b` for `Dot`. A rectangular list of lists is a matrix: `\left(\begin{array}{cc} 1 & 2 \\ 3 & 4 \\ \end{array}\right)`, one row per line.
+**Wave 5 G8.** Standard notations: `n!`, `\binom{n}{k}`, `\zeta (s)`, `J_n(x)` (and `Y`, `I`, `K`), `x_1` for `Subscript[x, 1]`, `f'(x)` for `Derivative[1][f][x]` (one or two primes, then `f^{(n)}`; see the derivative rule below), `a.b` for `Dot`. A rectangular list of lists is a matrix: `\left(\begin{array}{cc} 1 & 2 \\ 3 & 4 \\ \end{array}\right)`, one row per line.
 
 ## Out
 `Out[n]`, written `%n`, is the value produced on output line `n`. `Out[]` and

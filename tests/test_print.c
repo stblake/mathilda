@@ -466,6 +466,112 @@ void test_texform_pure_functions() {
     printf("PASS: TeXForm typesets pure functions as #n and &\n");
 }
 
+/* Issue #238: derivatives typeset as f', f'', f^{(n)} (n >= 3) and
+ * f^{(n1,n2,...)}, then the call's arguments in each printer's own brackets --
+ * in the notebook LaTeX (TraditionalForm `latex`, StandardForm `slatex`) and in
+ * TeXForm alike, which share latex_derivative_mark. The LaTeX used to be the
+ * FullForm `Derivative[1][y][x]`, and TeXForm left partial derivatives and the
+ * bare pure derivative as \text{Derivative}(1,0)(f)(x,y).
+ *
+ * `eval` = 0 rows are parsed only, so held shapes (Derivative[0][f], a nested
+ * Derivative, a non-symbol function) reach the printer as written. */
+void test_derivative_latex() {
+    static const struct { const char* in; int eval; const char* trad; const char* std; } cases[] = {
+        /* the issue's first table */
+        {"y'[x]", 1, "y'[x]", "\\mathrm{y}'{\\left[\\mathrm{x}\\right]}"},
+        {"y''[x] + 3 y'[x]", 1, "3\\,y'[x]+y''[x]",
+         "3\\,\\mathrm{y}'{\\left[\\mathrm{x}\\right]}+\\mathrm{y}''{\\left[\\mathrm{x}\\right]}"},
+        {"Derivative[1][f]", 1, "f'", "\\mathrm{f}'"},
+        {"D[f[x, y], x, y]", 1, "f^{(1,1)}[x, y]",
+         "\\mathrm{f}^{(1,1)}{\\left[\\mathrm{x}, \\mathrm{y}\\right]}"},
+        {"D[f[x[t], y[t]], t] /. t -> 0.8", 1,
+         "y'[0.8]\\,f^{(0,1)}[x[0.8], y[0.8]]+x'[0.8]\\,f^{(1,0)}[x[0.8], y[0.8]]", NULL},
+        /* the order rule: primes to two, then a superscript */
+        {"Derivative[3][y][x]", 1, "y^{(3)}[x]", NULL},
+        {"Derivative[4][y][x]", 1, "y^{(4)}[x]", "\\mathrm{y}^{(4)}{\\left[\\mathrm{x}\\right]}"},
+        {"D[f[x, y], x]", 1, "f^{(1,0)}[x, y]", NULL},
+        {"Derivative[1, 2, 0][g][a, b, c]", 1, "g^{(1,2,0)}[a, b, c]", NULL},
+        /* Greek and multi-letter function names */
+        {"Derivative[1][\\[Alpha]][t]", 1, "\xce\xb1'[t]",
+         "\\mathrm{\xce\xb1}'{\\left[\\mathrm{t}\\right]}"},
+        {"Derivative[1][Alpha][t]", 1, "\\alpha'[t]", "\\mathrm{Alpha}'{\\left[\\mathrm{t}\\right]}"},
+        {"Derivative[2][myFun][t]", 1, "myFun''[t]", NULL},
+        /* edge cases, held */
+        {"Derivative[0][f]", 0, "f", "\\mathrm{f}"},
+        {"Derivative[0][f][x]", 0, "f[x]", NULL},
+        {"Derivative[1][f[a]][x]", 0, "\\left(f[a]\\right)'[x]", NULL},
+        {"Derivative[1][#^2 &]", 0, "\\left(Function[Slot[1]^{2}]\\right)'", NULL},
+        {"Derivative[1][Derivative[1][f]][x]", 0, "\\left(f'\\right)'[x]", NULL},
+        {"Derivative[3][f]^2", 0, "\\left(f^{(3)}\\right)^{2}", NULL},
+        {"Derivative[1][f][x]^2", 0, "f'[x]^{2}", NULL},
+        /* not typeset as a derivative: symbolic, negative or no orders */
+        {"Derivative[n][f][x]", 0, "Derivative[n][f][x]", NULL},
+        {"Derivative[-1][f][x]", 0, "Derivative[-1][f][x]", NULL},
+        {"Derivative[][f]", 0, "Derivative[][f]", NULL},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        Expr* in = parse_expression(cases[i].in);
+        ASSERT(in != NULL);
+        Expr* e = in;
+        if (cases[i].eval) { e = evaluate(in); expr_free(in); }   /* evaluate borrows */
+        char* tt = expr_to_latex(e);
+        char* st = expr_to_latex_form(e, LATEX_FORM_STANDARD);
+        LatexParts parts;
+        char* sel = expr_to_latex_selectable(e, &parts);
+        if (!tt || strcmp(tt, cases[i].trad) != 0)
+            printf("  latex of %s: got %s, expected %s\n",
+                   cases[i].in, tt ? tt : "(null)", cases[i].trad);
+        ASSERT(tt && strcmp(tt, cases[i].trad) == 0);
+        if (cases[i].std) {
+            if (!st || strcmp(st, cases[i].std) != 0)
+                printf("  slatex of %s: got %s, expected %s\n",
+                       cases[i].in, st ? st : "(null)", cases[i].std);
+            ASSERT(st && strcmp(st, cases[i].std) == 0);
+        }
+        ASSERT(sel != NULL);
+        free(tt); free(st); free(sel);
+        latex_parts_free(&parts);
+        expr_free(e);
+    }
+
+    /* TeXForm: the issue's second table, the same edge cases, and the
+     * ordinary derivatives it already set right (which must not move). */
+    static const struct { const char* in; const char* tex; } tex_cases[] = {
+        {"TeXForm[y'[x]]",                       "y'(x)"},
+        {"TeXForm[Derivative[4][y][x]]",         "y^{(4)}(x)"},
+        {"TeXForm[D[f[x, y], x]]",               "f^{(1,0)}(x,y)"},
+        {"TeXForm[D[f[x, y], x, y]]",            "f^{(1,1)}(x,y)"},
+        {"TeXForm[Derivative[1][f]]",            "f'"},
+        {"TeXForm[y''[x] + 3 y'[x]]",            "3 y'(x)+y''(x)"},
+        {"TeXForm[Derivative[3][y][x]]",         "y^{(3)}(x)"},
+        {"TeXForm[Derivative[1, 2, 0][g][a, b, c]]", "g^{(1,2,0)}(a,b,c)"},
+        {"TeXForm[D[f[x[t], y[t]], t] /. t -> 0.8]",
+         "y'(0.8) f^{(0,1)}(x(0.8),y(0.8))+x'(0.8) f^{(1,0)}(x(0.8),y(0.8))"},
+        {"TeXForm[Derivative[1][\\[Alpha]][t]]", "\\alpha '(t)"},
+        {"TeXForm[Derivative[2][myFun][t]]",     "\\text{myFun}''(t)"},
+        {"TeXForm[HoldForm[Derivative[0][f][x]]]", "f(x)"},
+        {"TeXForm[HoldForm[Derivative[1][f[a]][x]]]", "\\left(f(a)\\right)'(x)"},
+        {"TeXForm[HoldForm[Derivative[1][#^2 &]]]", "\\left(\\#1^{2}\\&\\right)'"},
+        {"TeXForm[HoldForm[Derivative[1][Derivative[1][f]][x]]]", "\\left(f'\\right)'(x)"},
+        {"TeXForm[Derivative[3][f]^2]",          "\\left(f^{(3)}\\right)^{2}"},
+        {"TeXForm[HoldForm[Derivative[-1][f][x]]]", "\\text{Derivative}(-1)(f)(x)"},
+    };
+    for (size_t i = 0; i < sizeof(tex_cases) / sizeof(tex_cases[0]); i++) {
+        Expr* in = parse_expression(tex_cases[i].in);
+        ASSERT(in != NULL);
+        Expr* res = evaluate(in);
+        char* str = expr_to_string(res);
+        if (!str || strcmp(str, tex_cases[i].tex) != 0)
+            printf("  %s\n    got      %s\n    expected %s\n",
+                   tex_cases[i].in, str ? str : "(null)", tex_cases[i].tex);
+        ASSERT(str && strcmp(str, tex_cases[i].tex) == 0);
+        free(str);
+        expr_free(res);
+        expr_free(in);
+    }
+    printf("PASS: derivatives typeset as f', f^{(n)}, f^{(n1,n2)} (issue #238)\n");
+}
+
 /* A denominator is the right operand of a left-associative `/`: a factor
  * that itself prints as a quotient (a negative Power, a Rational) must be
  * parenthesised, or the text re-reads as a different value -- "1/1/x" is
@@ -843,6 +949,7 @@ int main() {
     TEST(test_radical_body_unbracketed);
     TEST(test_texform_fraction_parenthesisation);
     TEST(test_texform_pure_functions);
+    TEST(test_derivative_latex);
     TEST(test_quotient_denominator_parenthesised);
     TEST(test_inputform_real_roundtrip);
     TEST(test_dot_infix);

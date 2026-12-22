@@ -14,6 +14,7 @@
 #include "linkedlist.h"
 #include "print_fortran.h"
 #include "print_lean.h"
+#include "print_latex.h"     /* latex_derivative_mark: the shared derivative rule */
 #include "expr.h"
 #include "arithmetic.h"
 #include "context.h"
@@ -3573,15 +3574,25 @@ static bool tex_is_rule_rows(const Expr* e) {
     return true;
 }
 
-/* n when h is Derivative[n][f] with one positive machine integer n, else 0. */
-static int64_t tex_derivative_order(const Expr* h) {
-    if (h->type != EXPR_FUNCTION || h->data.function.arg_count != 1) return 0;
-    const Expr* d = h->data.function.head;
-    if (d->type != EXPR_FUNCTION || d->data.function.head->type != EXPR_SYMBOL ||
-        d->data.function.head->data.symbol.name != SYM_Derivative || d->data.function.arg_count != 1)
-        return 0;
-    const Expr* n = d->data.function.args[0];
-    return (n->type == EXPR_INTEGER && n->data.integer > 0) ? n->data.integer : 0;
+/* A pure derivative Derivative[n1, ..., nk][f] as f', f'', f^{(n)} or
+ * f^{(n1,...,nk)} -- the notebook LaTeX's rule (latex_derivative_mark in
+ * print_latex.c), so the two printers agree. f is bare when it is a symbol and
+ * bracketed otherwise: (\#1^{2}\&)', (f(a))'. False, printing nothing, when e
+ * is not one. */
+static bool print_tex_derivative(Expr* e) {
+    const Expr* fn = NULL;
+    char* mark = latex_derivative_mark(e, &fn);
+    if (!mark) return false;
+    if (fn->type == EXPR_SYMBOL) {
+        print_tex((Expr*)fn, 9500);
+    } else {
+        printf("\\left(");
+        print_tex((Expr*)fn, 0);
+        printf("\\right)");
+    }
+    printf("%s", mark);
+    free(mark);
+    return true;
 }
 
 /* Emits a comma-separated argument list wrapped in (...). */
@@ -3920,6 +3931,9 @@ static void print_tex_impl(Expr* e, int parent_prec) {
                 else if (base->type == EXPR_REAL && base->data.real < 0.0) base_paren = true;
                 else if (base->type == EXPR_BIGINT && mpz_sgn(base->data.bigint) < 0) base_paren = true;
                 else if (is_rational(base, &bn, &bd) && bn < 0) base_paren = true;
+                /* (f^{(3)})^{2}: a bare derivative's mark is itself a
+                 * superscript (or primes); f^{(3)}^{2} is not even TeX. */
+                if (latex_is_derivative(base)) base_paren = true;
                 if (base_paren) {
                     printf("\\left(");
                     print_tex(base, 0);
@@ -4321,12 +4335,10 @@ static void print_tex_impl(Expr* e, int parent_prec) {
                 }
             }
         }
-    } else if (tex_derivative_order(head_expr) > 0) {
-        /* Derivative[n][f][x]: f(x) with n primes up to three, then f^{(n)}(x). */
-        int64_t n = tex_derivative_order(head_expr);
-        print_tex(head_expr->data.function.args[0], 9500);
-        if (n <= 3) for (int64_t k = 0; k < n; k++) printf("'");
-        else printf("^{(%" PRId64 ")}", n);
+    } else if (print_tex_derivative(e)) {
+        /* Derivative[1][f] is f', Derivative[1, 0][f] is f^{(1,0)}. */
+    } else if (print_tex_derivative(head_expr)) {
+        /* Derivative[1][y][x] is y'(x), D[f[x, y], x] is f^{(1,0)}(x,y). */
         print_tex_args_parens(e, 0);
     } else {
         /* Non-symbol head: render as (head)(args...). */
