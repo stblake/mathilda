@@ -272,6 +272,92 @@ static void test_list_equations_thread(void) {
     ASSERT_STR_EQ(s, "{{x -> 1.0, y -> 2.0, z -> 3.0}}"); free(s);
 }
 
+/* Issue #226: constraints beside the equations -- !=, <, <=, >, >=, chains,
+ * Element / NotElement, And / Or / Not / Implies / Xor -- are decided on the
+ * solutions of the equations, never dropped.  Expected values are the
+ * reference kernel's answers. */
+static void test_constraints_issue226(void) {
+    char* s = eval_str("NSolve[{x^2 + y^2 == 5, x == y, x > 0}, {x, y}]");
+    ASSERT_STR_EQ(s, "{{x -> 1.58114, y -> 1.58114}}"); free(s);
+    s = eval_str("NSolve[{x^2 + y^2 == 5, x == y, x > 10}, {x, y}]");
+    ASSERT_STR_EQ(s, "{}"); free(s);
+    s = eval_str("NSolve[x^2 + y^2 == 5 && x == y && x > 0, {x, y}]");
+    ASSERT_STR_EQ(s, "{{x -> 1.58114, y -> 1.58114}}"); free(s);
+    s = eval_str("NSolve[{x^2 + y^2 == 5, x == y, x != y}, {x, y}]");
+    ASSERT_STR_EQ(s, "{}"); free(s);
+    s = eval_str("NSolve[x^2 == 5 && x > 0, x]");
+    ASSERT_STR_EQ(s, "{{x -> 2.23607}}"); free(s);
+
+    /* Chains, Inequality, several constraints at once. */
+    s = eval_str("NSolve[{x^2 + y^2 == 5, x y == 2, 0 < x < 1.5}, {x, y}]");
+    ASSERT_STR_EQ(s, "{{x -> 1.0, y -> 2.0}}"); free(s);
+    s = eval_str("NSolve[{x^2 + y^2 == 5, x y == 2, x > 0, y > x}, {x, y}]");
+    ASSERT_STR_EQ(s, "{{x -> 1.0, y -> 2.0}}"); free(s);
+    s = eval_str("NSolve[{x^2 + y^2 + z^2 == 14, x + y + z == 6, x y z == 6, x < y < z}, {x, y, z}]");
+    ASSERT_STR_EQ(s, "{{x -> 1.0, y -> 2.0, z -> 3.0}}"); free(s);
+    s = eval_str("NSolve[{x^2 == 4, x > 0, x < 1}, x]");
+    ASSERT_STR_EQ(s, "{}"); free(s);
+
+    /* Domains: Element / NotElement; the Reals domain still applies. */
+    ASSERT_TRUE("Length[NSolve[{x^5 - 3 x + 1 == 0, Element[x, Reals]}, x]] == 3");
+    ASSERT_TRUE("NSolve[{x^4 - 5 x^2 + 4 == 0, Element[x, Integers], x != 1}, x] == {{x -> -2.}, {x -> -1.}, {x -> 2.}}");
+    ASSERT_TRUE("NSolve[{x^2 + y^2 == 5, x y == 2, NotElement[x, Integers]}, {x, y}] == {}");
+    ASSERT_TRUE("Length[NSolve[{x^2 + y^2 == 5, x y == 2, x > 0}, {x, y}, Reals]] == 2");
+
+    /* Re / Im / Abs make the variable a complex one, not a real one. */
+    ASSERT_TRUE("Length[NSolve[{x^4 + 1 == 0, Im[x] > 0}, x]] == 2");
+    ASSERT_TRUE("Length[NSolve[{x^4 + 1 == 0, Abs[x - 1] < 1}, x]] == 2");
+    ASSERT_TRUE("Length[NSolve[{x^4 + 1 == 0, x > 0}, x]] == 0");
+
+    /* Logical structure: disjunctive normal form, then a union. */
+    s = eval_str("NSolve[x^2 == 1 && (x > 0 || x < -5), x]");
+    ASSERT_STR_EQ(s, "{{x -> 1.0}}"); free(s);
+    s = eval_str("NSolve[{x^2 == 1, x > 0 || x < -5}, x]");
+    ASSERT_STR_EQ(s, "{{x -> 1.0}}"); free(s);
+    s = eval_str("NSolve[x^2 + y^2 == 5 && x y == 2 && Xor[x > 0, y > 1.5], {x, y}]");
+    ASSERT_STR_EQ(s, "{{x -> 2.0, y -> 1.0}}"); free(s);
+    ASSERT_TRUE("Length[NSolve[x^2 + y^2 == 5 && x y == 2 && !(x > 0 && y > 0), {x, y}]] == 2");
+    ASSERT_TRUE("Length[NSolve[x^2 + y^2 == 5 && x y == 2 && Implies[x > 0, y > 1.5], {x, y}]] == 3");
+
+    /* MaxRoots counts the solutions that satisfy the constraints. */
+    ASSERT_TRUE("Length[NSolve[{x^6 == 1, x != 1}, x, MaxRoots -> 2]] == 2");
+
+    /* Tolerance: boundary roots, tiny roots, coincident values. */
+    ASSERT_TRUE("NSolve[x^2 == 0 && x >= 0, x] == {{x -> 0.}, {x -> 0.}}");
+    ASSERT_TRUE("NSolve[x^2 == 0 && x > 0, x] == {}");
+    ASSERT_TRUE("Length[NSolve[x^2 - 10^-20 == 0 && x > 0, x]] == 1");
+    ASSERT_TRUE("Length[NSolve[(x - 10^6) (x - 10^-3) == 0 && x > 0, x]] == 2");
+    /* A double root from the system engine sits ~1e-9 off its boundary. */
+    ASSERT_TRUE("Length[NSolve[{(x - 1)^2 == 0, y == x^2, x >= 1, y >= 1}, {x, y}]] == 2");
+    ASSERT_TRUE("Length[NSolve[x^2 + 10^-20 == 0 && Element[x, Reals], x]] == 0");
+
+    /* A pole of a constraint at a solution: the point fails, no message. */
+    s = eval_str("Check[NSolve[x (x - 1) == 0 && 1/x > 0, x], fired]");
+    ASSERT_STR_EQ(s, "{{x -> 1.0}}"); free(s);
+
+    /* Arbitrary working precision decides at that precision. */
+    ASSERT_TRUE("Module[{s = NSolve[{x^2 + y^2 == 5, x == y, x > 0}, {x, y}, WorkingPrecision -> 30]}, "
+                "Length[s] == 1 && Abs[(x /. s[[1]]) - Sqrt[5/2]] < 10^-25]");
+
+    /* Transcendental equation: the seeded roots are filtered. */
+    ASSERT_TRUE("Module[{s = x /. NSolve[Sin[x] == 0 && 0 < x < 10, x]}, "
+                "Length[s] == 3 && Max[Abs[Sort[s] - {Pi, 2 Pi, 3 Pi}]] < 10^-8]");
+
+    /* A constraint that cannot be decided is never dropped: unevaluated. */
+    s = eval_str("Quiet[NSolve[{x^2 == 1, x > a}, x]]");
+    ASSERT_STR_EQ(s, "NSolve[{x^2 == 1, x > a}, x]"); free(s);
+    s = eval_str("Quiet[NSolve[{x^2 == 1, f[x] > 0}, x]]");
+    ASSERT_STR_EQ(s, "NSolve[{x^2 == 1, f[x] > 0}, x]"); free(s);
+    s = eval_str("Check[NSolve[{x^2 == 1, x > a}, x], fired]");
+    ASSERT_STR_EQ(s, "fired"); free(s);
+    /* Constraints without an equation: not isolated points. */
+    s = eval_str("Quiet[NSolve[x^2 + y^2 < 1, {x, y}]]");
+    ASSERT_STR_EQ(s, "NSolve[x^2 + y^2 < 1, {x, y}]"); free(s);
+
+    /* Every returned solution satisfies equations and constraints. */
+    ASSERT_SYS("{x^2 + y^2 - 5, x y - 2}", "NSolve[{x^2 + y^2 == 5, x y == 2, x >= 1, y <= 2}, {x, y}]", "1e-10");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -291,6 +377,7 @@ int main(void) {
     TEST(test_attributes);
     TEST(test_memory_loop);
     TEST(test_list_equations_thread);
+    TEST(test_constraints_issue226);
 
     printf("All nsolve_tests passed.\n");
     return 0;

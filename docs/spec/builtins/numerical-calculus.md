@@ -2215,8 +2215,82 @@ single variable, roots are repeated by multiplicity.  A disjunction
 `e1 || e2 || …` is the union of the branches' solutions (duplicates removed):
 `NSolve[x^2 == 1 || x == 3, x]` is `{{x -> -1.}, {x -> 1.}, {x -> 3.}}`.
 
-Implemented in `src/numerical_roots/nsolve.{c}` (dispatcher) and
-`nsolve_system.{c,h}` (the polynomial-system engine). Attribute: `Protected`.
+Implemented in `src/numerical_roots/nsolve.{c}` (dispatcher),
+`nsolve_system.{c,h}` (the polynomial-system engine) and
+`nsolve_constraints.{c,h}` (constraints, below). Attribute: `Protected`.
+
+### Constraints: inequations, inequalities, domains, logic (issue #226)
+
+A system may carry, besides its equations, constraints that cut the solution
+set down: `a != b` (and `Unequal[a, b, c, …]`, pairwise distinct), `<`, `<=`,
+`>`, `>=` including chains (`0 < x <= 1`, `Inequality[…]`),
+`Element[x, Reals | Integers | Complexes]` / `Element[{x, y}, …]`,
+`NotElement[…]`, given in a list, with `&&`, or mixed. Logical structure below
+the conjunction — `x^2 == 1 && (x > 0 || x < -5)`, `Implies`, `Xor`,
+`Equivalent`, a `Not` of a compound — is put in disjunctive normal form with
+`LogicalExpand` and each disjunct solved; the answer is their union.
+
+| Input | Output |
+|-------|--------|
+| `NSolve[{x^2 + y^2 == 5, x == y, x > 0}, {x, y}]` | `{{x -> 1.58114, y -> 1.58114}}` |
+| `NSolve[{x^2 + y^2 == 5, x == y, x > 10}, {x, y}]` | `{}` |
+| `NSolve[{x^2 + y^2 == 5, x == y, x != y}, {x, y}]` | `{}` |
+| `NSolve[{x^2 + y^2 + z^2 == 14, x + y + z == 6, x y z == 6, x < y < z}, {x, y, z}]` | `{{x -> 1., y -> 2., z -> 3.}}` |
+| `NSolve[{x^4 + 1 == 0, Im[x] > 0}, x]` | the two roots in the upper half plane |
+| `NSolve[x^2 == 1 && (x > 0 \|\| x < -5), x]` | `{{x -> 1.}}` |
+| `NSolve[Sin[x] == 0 && 0 < x < 10, x]` | `{{x -> 3.14159}, {x -> 6.28319}, {x -> 9.42478}}` |
+
+**Method.** The constraints are split off and compiled once into a numeric
+predicate: each side is numericalised and lowered to a postfix program over
+complex doubles (`Plus`, `Times`, `Power`, `Sqrt`, `Exp`, `Log`, the circular
+and hyperbolic functions, `Abs`, `Re`, `Im`), so deciding a solution costs a
+few dozen flops with no evaluator call; a side with another head is
+substituted and numericalised for that side only. The equations alone go to
+the numeric engines (`NRoots`, the eigenvalue / elimination system engines)
+and their finite solution set is filtered; `MaxRoots` counts the solutions
+that pass. When the engines decline (non-polynomial, positive-dimensional),
+`Solve` is given the whole system, constraints included, and its numericalised
+answer is filtered again; a univariate transcendental equation is grid-seeded
+with the predicate deciding which roots count. At `WorkingPrecision` above
+machine precision every comparison is formed by the evaluator at that
+precision.
+
+**Semantics.** A variable occurring algebraically in an inequality is real
+(and both sides must be real); below `Re`, `Im`, `Abs`, `Arg`, `Conjugate` it
+stays complex. A variable a constraint shows real is reported with its real
+part.
+
+**Tolerance.** With `p` the working precision in bits, `tol = 2^(-p/2)`
+(machine: about `1.5*10^-8`, the tolerance the system engine already uses to
+call a root real; a double root is accurate to about that) and `S` the largest
+magnitude of any value in the solution being decided, values `a`, `b` are
+equal when `|a - b| <= tol max(|a|, |b|, S)`; a value `v` is real when
+`|Im v| <= tol max(|v|, S)` and an integer when it is real and within the same
+bound of `Round[v]`. So `a < b` needs `b - a` above the bound, `a <= b` keeps a
+root computed a rounding error outside its boundary (`x^2 == 0 && x >= 0`
+keeps both zeros, `x^2 == 0 && x > 0` gives `{}`), and `a != b` removes
+numerically coincident values. The bound is relative to the solution, not to
+1 and not to the whole solution set, so tiny roots are decided correctly
+(`x^2 == 10^-20 && x > 0` gives `{{x -> 1.*10^-10}}`, and
+`(x - 10^6) (x - 10^-3) == 0 && x > 0` keeps both roots), while a coordinate
+that should be zero, computed at rounding level beside the others, is zero.
+
+**Never dropped.** A constraint that cannot be decided at a numeric solution —
+it holds a symbol other than the variables (`x > a`), an unsupported domain
+(`Element[x, Rationals]`), or a function with no numeric value — leaves the
+whole system to `Solve`; if that declines, `NSolve` stays unevaluated with
+`NSolve::ncon`. A system of constraints with no equation
+(`NSolve[x^2 + y^2 < 1, {x, y}]`) has an open (or empty) solution set, not
+isolated points: unevaluated with `NSolve::ineqs` (over `Integers`, `Solve`
+still enumerates it). A pole of a constraint at a solution (`1/x > 0` at
+`x = 0`) fails there, silently.
+
+**Cost.** A system without constraints pays one structural walk of its
+top-level conjunction. With constraints, the univariate case now runs `NRoots`
+plus the filter instead of the symbolic solver — `NSolve[p == 0 && x > 0, x]`
+for a degree-50 integer polynomial went from 36.8 ms to 3.2 ms (degree 200:
+148 ms to 44 ms), the same as the unconstrained call; on a degree-6 call the
+split, compile and filter together are about 2.5% of the profile.
 The dispatcher routes each input to the most specific method:
 
 | Input | Method |
@@ -2262,10 +2336,13 @@ same solution set.
 The supported envelope is polynomial and linear systems plus the
 `Solve`/`FindRoot` fallbacks. Not yet handled (the input is left unevaluated
 or routed to a fallback rather than guessed): real-algebraic solving of strict
-inequalities `>`, `>=` (no CAD); `MaxRoots -> Infinity` symbolic root families;
+inequalities with no equation (a positive-dimensional real set; no CAD
+sampling); `MaxRoots -> Infinity` symbolic root families;
 quantified systems (`Exists`); bounded-region holomorphic / special-function
 solving; and full transcendental completeness (grid-seeding samples a bounded
-region only). `!=` is honoured only as a post-filter. `"Homotopy"` is routed to
+region only). Constraints are decided on the finite solution set of the
+equations (see above), so an underdetermined system with constraints is
+left to `Solve`. `"Homotopy"` is routed to
 the eigenvalue engine (no continuation tracker).
 
 ### Examples

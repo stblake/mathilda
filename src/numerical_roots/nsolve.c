@@ -62,6 +62,7 @@
 #include "arithmetic.h"      /* is_number, is_rational */
 #include "poly/poly.h"       /* is_polynomial */
 #include "nsolve_system.h"   /* nsolve_polynomial_system */
+#include "nsolve_constraints.h" /* inequations / inequalities / domains */
 #include "findroot.h"        /* builtin_findroot */
 #include "message.h"   /* mth_message: Quiet/Check funnel */
 
@@ -632,23 +633,29 @@ static Expr* nsolve_via_solve(Expr* expr, Expr* varlist,
  *  Multivariate polynomial-system path
  * ------------------------------------------------------------------ */
 
-/* True iff `e` is a relational head other than Equal (skipped by the
- * polynomial-system collector). */
-static bool is_skipped_relation(const Expr* e) {
+/* True iff `e` is a relational head other than Equal.  NSolve hands this
+ * collector equations only -- constraints are split off and decided by
+ * nsolve_constraints.c -- so meeting one here means the system was not split,
+ * and the engine must decline rather than solve without it (issue #226: the
+ * relation used to be skipped, and its solutions returned unfiltered). */
+static bool is_relation(const Expr* e) {
     return is_head(e, SYM_Unequal) || is_head(e, SYM_Greater)
         || is_head(e, SYM_GreaterEqual) || is_head(e, SYM_Less)
-        || is_head(e, SYM_LessEqual) || is_head(e, SYM_Inequality);
+        || is_head(e, SYM_LessEqual) || is_head(e, SYM_Inequality)
+        || is_head(e, SYM_Element) || is_head(e, SYM_NotElement)
+        || is_head(e, SYM_Or) || is_head(e, SYM_Not);
 }
 
 /* Recursively collect residual polynomials (lhs - rhs, or a bare expression)
- * from an And / List / Equal system.  Inequalities are skipped. */
-static void collect_residuals_rec(Expr* e, Expr*** out, size_t* n, size_t* cap) {
+ * from an And / List / Equal system.  A relation sets *bad. */
+static void collect_residuals_rec(Expr* e, Expr*** out, size_t* n, size_t* cap,
+                                  bool* bad) {
     if (is_head(e, SYM_And) || is_head(e, SYM_List)) {
         for (size_t i = 0; i < e->data.function.arg_count; i++)
-            collect_residuals_rec(e->data.function.args[i], out, n, cap);
+            collect_residuals_rec(e->data.function.args[i], out, n, cap, bad);
         return;
     }
-    if (is_skipped_relation(e)) return;
+    if (is_relation(e)) { *bad = true; return; }
 
     Expr* resid;
     if (is_head(e, SYM_Equal) && e->data.function.arg_count == 2) {
@@ -675,8 +682,13 @@ static Expr* nsolve_system_path(Expr* expr, Expr* varlist, bool reals_only,
     int nvar = (int)varlist->data.function.arg_count;
 
     Expr** resid = NULL; size_t nres = 0, cap = 0;
-    collect_residuals_rec(expr, &resid, &nres, &cap);
-    if (nres == 0) { free(resid); return NULL; }
+    bool bad = false;
+    collect_residuals_rec(expr, &resid, &nres, &cap, &bad);
+    if (bad || nres == 0) {
+        for (size_t i = 0; i < nres; i++) expr_free(resid[i]);
+        free(resid);
+        return NULL;
+    }
 
     /* Rationalise inexact coefficients and confirm each residual is a
      * polynomial in the variables. */
@@ -802,10 +814,13 @@ static Expr* findroot_at(Expr* residual, Expr* var, double re0, double im0,
 }
 
 /* Seed FindRoot from a grid and collect distinct verified roots of a single
- * non-polynomial equation.  Inherently incomplete (a finite sample). */
+ * non-polynomial equation.  Inherently incomplete (a finite sample).  With
+ * `cons` non-NULL only roots satisfying the constraints are kept (and count
+ * towards the cap); an undecidable root is dropped -- the seeder never saw the
+ * constraints, so it cannot vouch for one. */
 static Expr* nsolve_seed_transcendental(Expr* expr, Expr* var, bool reals_only,
                                         bool want_machine, long bits,
-                                        long max_roots) {
+                                        long max_roots, const NsCons* cons) {
     Expr* residual = equation_residual(expr);
     if (!residual) return NULL;
 
@@ -833,6 +848,12 @@ static Expr* nsolve_seed_transcendental(Expr* expr, Expr* var, bool reals_only,
                 for (int k = 0; k < nv; k++)
                     if (hypot(vre - gr[k], vim - gi[k]) < 1e-5) { dup = true; break; }
                 if (dup) { expr_free(val); continue; }
+                if (cons) {
+                    Expr* sol = make_rule_list(var, expr_copy(val));
+                    int ok = nsolve_cons_check(cons, sol, -1.0);
+                    expr_free(sol);
+                    if (ok != 1) { expr_free(val); continue; }
+                }
                 gr = realloc(gr, sizeof(double) * (size_t)(nv + 1));
                 gi = realloc(gi, sizeof(double) * (size_t)(nv + 1));
                 vals = realloc(vals, sizeof(Expr*) * (size_t)(nv + 1));
@@ -849,6 +870,107 @@ static Expr* nsolve_seed_transcendental(Expr* expr, Expr* var, bool reals_only,
     free(vals);
     Expr* out = expr_new_function(expr_new_symbol(SYM_List), sols, (size_t)nv);
     free(sols);
+    /* snap the values the constraints show real */
+    if (cons) out = nsolve_cons_filter(cons, out, false, NULL);
+    return out;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Constrained systems (issue #226)
+ * ------------------------------------------------------------------ */
+
+/* Solve a system whose conjunction holds constraints (!=, <, <=, >, >=,
+ * Inequality chains, Element / NotElement) besides the equations `eqexpr`.
+ * `expr` is the whole system.  Every argument is borrowed.
+ *
+ *  1. The constraints are compiled once into a numeric predicate.
+ *  2. The equations alone go to the numeric engines (NRoots for a univariate
+ *     polynomial, the eigenvalue / elimination engines for a polynomial
+ *     system), and their finite solution set is filtered by the predicate.
+ *     The engines never see the constraints; a solution the predicate cannot
+ *     decide sends the whole system on to step 3.
+ *  3. Otherwise Solve gets the WHOLE system (constraints included), and its
+ *     numericalised answer is filtered again where decidable.
+ *  4. Last, a univariate non-polynomial equation is grid-seeded, the
+ *     predicate deciding which roots count.
+ * MaxRoots applies after filtering.  A constraint that cannot be compiled
+ * (a parameter, an unsupported domain) is never dropped: only step 3 runs, and
+ * if Solve declines NSolve stays unevaluated with NSolve::ncon. */
+static Expr* nsolve_constrained(Expr* expr, Expr* eqexpr, Expr** cons, size_t ncons,
+                                Expr* varlist, Expr* dom, bool reals_only,
+                                bool integers_dom, bool want_machine, long bits,
+                                const NSolveOpts* opts) {
+    size_t nvars = varlist->data.function.arg_count;
+
+    /* Constraints and no equation: the solution set of inequalities and
+     * inequations is open (or empty) -- not isolated points.  Over the
+     * integers it can be finite, and Solve enumerates it. */
+    if (!eqexpr && !integers_dom) {
+        char* shown = expr_to_string(expr);
+        mth_message("NSolve", "ineqs",
+                    "The system %s has constraints but no equations; its solution set is not a finite set of points, which is what NSolve returns.",
+                    shown ? shown : "?");
+        free(shown);
+        return NULL;
+    }
+
+    NsCons* c = nsolve_cons_compile(cons, ncons, varlist, want_machine, bits);
+    NSolveOpts all = *opts;
+    all.max_roots = -1;          /* cap after filtering, not before */
+    Expr* out = NULL;
+    bool undecidable = false;    /* a constraint did not decide on a solution */
+
+    if (c && !integers_dom && eqexpr) {
+        if (nvars == 1) {
+            Expr* var = varlist->data.function.args[0];
+            if (has_huge_power(eqexpr, var, NSOLVE_MAX_POLY_DEGREE)) {
+                mth_message("NSolve", "deg", "the polynomial degree exceeds the supported limit (%d); leaving unevaluated.", NSOLVE_MAX_POLY_DEGREE);
+                nsolve_cons_free(c);
+                return NULL;
+            }
+            out = nsolve_polynomial(eqexpr, var, reals_only, &all);
+        } else {
+            out = nsolve_system_path(eqexpr, varlist, reals_only, want_machine, bits, &all);
+        }
+        if (out) out = nsolve_cons_filter(c, out, true, &undecidable);
+    }
+
+    if (!out) {
+        out = nsolve_via_solve(expr, varlist, dom, want_machine, bits, -1);
+        if (out && c) out = nsolve_cons_filter(c, out, false, NULL);
+    }
+
+    if (!out && c && eqexpr && nvars == 1 && !integers_dom) {
+        Expr* var = varlist->data.function.args[0];
+        out = nsolve_seed_transcendental(eqexpr, var, reals_only, want_machine,
+                                         bits, opts->max_roots, c);
+    }
+
+    if (!out && (!c || undecidable)) {
+        char* shown = NULL;
+        for (size_t i = 0; i < ncons && !shown; i++) {
+            NsCons* one = nsolve_cons_compile(&cons[i], 1, varlist, want_machine, bits);
+            if (one) nsolve_cons_free(one);
+            else     shown = expr_to_string(cons[i]);
+        }
+        if (!shown && ncons == 1) shown = expr_to_string(cons[0]);
+        if (!shown) {
+            /* each compiles: the one that did not decide is a function with
+             * no numeric value at the solutions */
+            Expr** cc = malloc(sizeof(Expr*) * ncons);
+            for (size_t i = 0; i < ncons; i++) cc[i] = expr_copy(cons[i]);
+            Expr* all_c = expr_new_function(expr_new_symbol(SYM_And), cc, ncons);
+            free(cc);
+            shown = expr_to_string(all_c);
+            expr_free(all_c);
+        }
+        mth_message("NSolve", "ncon",
+                    "The constraint %s cannot be decided at the numeric solutions (a symbol other than the variables, an unsupported domain, or a function with no numeric value); NSolve leaves the system unevaluated rather than ignore it.",
+                    shown ? shown : "?");
+        free(shown);
+    }
+    nsolve_cons_free(c);
+    if (out) out = cap_solutions(out, opts->max_roots);
     return out;
 }
 
@@ -959,6 +1081,39 @@ Expr* builtin_nsolve(Expr* res) {
 
     bool reals_only = dom && dom->data.symbol.name == SYM_Reals;
 
+    /* Logical structure below the conjunction -- x^2 == 1 && (x > 0 || x < -5),
+     * Implies, Xor, a Not of a compound -- is put in disjunctive normal form,
+     * and the call is made again on it: each disjunct is then a plain
+     * conjunction of equations and constraints, split by the Or branch below.
+     * LogicalExpand is idempotent on its output, so the re-dispatched call does
+     * not come back here. */
+    if (nsolve_needs_logical_expand(expr)) {
+        Expr* src;
+        if (head_is(expr, SYM_List)) {
+            size_t m = expr->data.function.arg_count;
+            Expr** ca = malloc(sizeof(Expr*) * (m ? m : 1));
+            for (size_t i = 0; i < m; i++) ca[i] = expr_copy(expr->data.function.args[i]);
+            src = expr_new_function(expr_new_symbol(SYM_And), ca, m);
+            free(ca);
+        } else {
+            src = expr_copy(expr);
+        }
+        Expr* le = eval_and_free(expr_new_function(expr_new_symbol(SYM_LogicalExpand),
+                                                   (Expr*[]){ expr_copy(src) }, 1));
+        bool changed = !expr_eq(le, src) && !expr_eq(le, expr);
+        expr_free(src);
+        if (changed) {
+            Expr** a = malloc(sizeof(Expr*) * argc);
+            a[0] = le;
+            for (size_t i = 1; i < argc; i++) a[i] = expr_copy(res->data.function.args[i]);
+            Expr* again = eval_and_free(expr_new_function(expr_copy(res->data.function.head), a, argc));
+            free(a);
+            if (head_is(again, SYM_NSolve)) { expr_free(again); return NULL; }
+            return again;
+        }
+        expr_free(le);
+    }
+
     /* NSolve#1: a disjunction is the union of its branches' solution sets.
      * Nothing below splits an Or, so x^2 == 1 || x == 3 fell through to the
      * transcendental grid seeding (a flood of FindRoot::nlnum) and stayed
@@ -1015,9 +1170,32 @@ Expr* builtin_nsolve(Expr* res) {
     }
     size_t nvars = varlist->data.function.arg_count;
 
+    bool integers_dom = dom && dom->data.symbol.name == SYM_Integers;
+
+    /* Constraints (issue #226): split them from the equations and decide them
+     * on the solutions.  A system without any pays one structural walk of its
+     * top-level conjunction here and is otherwise untouched. */
+    {
+        Expr* eqexpr = NULL; Expr** cons = NULL; size_t ncons = 0;
+        int sp = nsolve_split_system(expr, &eqexpr, &cons, &ncons);
+        if (sp < 0) {
+            expr_free(varlist);
+            return expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
+        }
+        if (sp > 0) {
+            Expr* cout = nsolve_constrained(expr, eqexpr, cons, ncons, varlist, dom,
+                                            reals_only, integers_dom, want_machine,
+                                            bits, &opts);
+            if (eqexpr) expr_free(eqexpr);
+            for (size_t i = 0; i < ncons; i++) expr_free(cons[i]);
+            free(cons);
+            expr_free(varlist);
+            return cout;
+        }
+    }
+
     /* Univariate polynomial -> NRoots (the explicit requirement).  The Integers
      * domain is left to Solve, which can restrict to concrete integers. */
-    bool integers_dom = dom && dom->data.symbol.name == SYM_Integers;
     Expr* out = NULL;
     if (nvars == 1 && !integers_dom) {
         Expr* var = varlist->data.function.args[0];
@@ -1051,7 +1229,7 @@ Expr* builtin_nsolve(Expr* res) {
     if (!out && nvars == 1 && !integers_dom) {
         Expr* var = varlist->data.function.args[0];
         out = nsolve_seed_transcendental(expr, var, reals_only, want_machine,
-                                         bits, opts.max_roots);
+                                         bits, opts.max_roots, NULL);
     }
 
     expr_free(varlist);

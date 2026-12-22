@@ -1417,6 +1417,7 @@ set(COMMON_SRC
     ../src/numerical_roots/nroots_adaptive.c
     ../src/numerical_roots/nsolve.c
     ../src/numerical_roots/nsolve_system.c
+    ../src/numerical_roots/nsolve_constraints.c
     ../src/graphics/graphics_init.c
     ../src/graphics/graphics_json.c
     ../src/graphics/graphics_export.c
