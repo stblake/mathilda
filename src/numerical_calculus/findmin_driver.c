@@ -30,7 +30,28 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
             return NULL;
         }
     }
-    if (pos_end != 2) {
+    /* FindMinimum[f, {x, x0}, {y, y0}, ...]: variable specifications given as
+     * separate arguments are read as the list form {{x, x0}, {y, y0}, ...}, as
+     * FindRoot already does (issue #216). Only taken when every positional
+     * argument after f is a List spec of at least two elements, so a malformed
+     * call still reports argt. The list is owned here and handed to var_eval
+     * below, which frees it at cleanup. */
+    Expr* sep_specs = NULL;
+    if (pos_end > 2) {
+        bool all_specs = true;
+        for (size_t i = 1; i < pos_end && all_specs; i++) {
+            const Expr* sp = res->data.function.args[i];
+            all_specs = head_is(sp, SYM_List) && sp->data.function.arg_count >= 2;
+        }
+        if (all_specs) {
+            size_t nsp = pos_end - 1;
+            Expr** sps = (Expr**)malloc(sizeof(Expr*) * nsp);
+            for (size_t i = 0; i < nsp; i++) sps[i] = expr_copy(res->data.function.args[1 + i]);
+            sep_specs = expr_new_function(expr_new_symbol(SYM_List), sps, nsp);
+            free(sps);
+        }
+    }
+    if (pos_end != 2 && !sep_specs) {
         fm_warn(fn_name, "argt", "needs exactly 2 positional arguments (got %zu)", pos_end);
         return NULL;
     }
@@ -46,7 +67,10 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
     opts.step_monitor = NULL;
     opts.eval_monitor = NULL;
     for (size_t i = pos_end; i < argc; i++) {
-        if (!fm_apply_option(res->data.function.args[i], &opts)) return NULL;
+        if (!fm_apply_option(res->data.function.args[i], &opts)) {
+            expr_free(sep_specs);
+            return NULL;
+        }
     }
     double wp_digits = (opts.prec_mode == FM_PREC_MACHINE)
         ? NUMERIC_MACHINE_PRECISION_DIGITS
@@ -65,7 +89,8 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
     Expr* f_raw = f_arg;
     Expr* cons = NULL;
     Expr* cons_built = NULL;   /* owned And[c1, c2, ...] for the >= 3-element form */
-    Expr* var_eval = NULL;     /* owned evaluated variable spec, when resolved    */
+    Expr* var_eval = sep_specs; /* owned evaluated variable spec, when resolved   */
+    if (sep_specs) var_arg = sep_specs;
     if (f_arg->type == EXPR_FUNCTION
         && f_arg->data.function.head->type == EXPR_SYMBOL
         && f_arg->data.function.head->data.symbol.name == SYM_List

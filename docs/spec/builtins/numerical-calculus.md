@@ -3038,6 +3038,9 @@ objective value before returning.
   (`FindMinimum[x Cos[x], {x, 5, 8}]` returns `{-9.47729, {x -> 9.52933}}`).
 - `FindMinimum[f, {x, xstart, xmin, xmax}]` -- bracket Brent on `[xmin, xmax]`.
 - `FindMinimum[f, {{x, x0}, {y, y0}, ...}]` -- n-D from a user start.
+- `FindMinimum[f, {x, x0}, {y, y0}, ...]` -- the older form with the
+  specifications as separate arguments; read as the list form above (as
+  `FindRoot` does), for `FindMaximum` too, with options after them.
 - `FindMinimum[f, {x, y, ...}]` -- n-D auto-start at 1 for each variable
   (matches the reference; avoids the common saddle-at-origin trap for
   oscillatory objectives like `Sin[x] Sin[2 y]` whose gradient vanishes

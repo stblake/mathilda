@@ -559,6 +559,28 @@ static void test_constraint_list_form(void) {
                "- Sqrt[2.]] < 1.*^-5");
 }
 
+static void test_separate_var_specs(void) {
+    /* Issue #216: FindMinimum[f, {x, x0}, {y, y0}, ...] reads the separate
+     * specifications as the list form {{x, x0}, {y, y0}, ...}, as FindRoot
+     * does; the result is stored and read back by Part (not only printed). */
+    check_true("With[{r = FindMinimum[(x - 1)^2 + (y - 2)^2, {x, 0}, {y, 0}]}, "
+               "Abs[First[r]] < 1.*^-10 && Abs[(x /. r[[2]]) - 1] < 1.*^-5 && "
+               "Abs[(y /. r[[2]]) - 2] < 1.*^-5]");
+    check_true("With[{r = FindMaximum[4 - (x - 1)^2 - (y - 2)^2, {x, 0}, {y, 0}]}, "
+               "Abs[First[r] - 4] < 1.*^-10 && Abs[(x /. r[[2]]) - 1] < 1.*^-5 && "
+               "Abs[(y /. r[[2]]) - 2] < 1.*^-5]");
+    check_true("With[{r = FindMinimum[(x - 1)^2 + (y - 2)^2, {x, 0}, {y, 0}, AccuracyGoal -> 6]}, "
+               "Abs[(x /. Last[r]) - 1] < 1.*^-5 && Abs[(y /. Last[r]) - 2] < 1.*^-5]");
+    check_true("With[{r = FindMinimum[(x - 1)^2 + (y - 2)^2 + (z + 1)^2, {x, 0}, {y, 0}, {z, 3}]}, "
+               "Norm[({x, y, z} /. Last[r]) - {1, 2, -1}] < 1.*^-5]");
+    /* Same answer as the list form. */
+    check_true("FindMinimum[(x - 1)^2 + (y - 2)^2, {x, 0}, {y, 0}] === "
+               "FindMinimum[(x - 1)^2 + (y - 2)^2, {{x, 0}, {y, 0}}]");
+    /* A bare symbol among the positional arguments is not a spec: still argt. */
+    mute_stderr_once();
+    check_eq("Head[FindMinimum[(x - 1)^2 + (y - 2)^2, {x, 0}, y]]", "FindMinimum");
+}
+
 static void test_mpfr_bracket_domain_edge(void) {
     /* The downhill bracket expansion from x = 3 steps past x = 0, where
      * Log[x] is complex; it now backs off instead of failing ("MPFR
@@ -815,6 +837,7 @@ int main(void) {
     TEST(test_arbprec_start_and_assigned_vars);
     TEST(test_option_values_evaluated);
     TEST(test_constraint_list_form);
+    TEST(test_separate_var_specs);
     TEST(test_mpfr_bracket_domain_edge);
     TEST(test_cvmit_warning);
     TEST(test_cg_rosenbrock_converges);
