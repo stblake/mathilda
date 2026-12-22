@@ -1037,10 +1037,24 @@ Expr* plot_redispatch_list_body(const Expr* res, size_t nspecs) {
     }
     Expr* vlist = expr_new_function(expr_new_symbol(SYM_List), vars, nv);
     free(vars);
-    Expr* quiet = expr_new_function(expr_new_symbol("Quiet"), (Expr*[]){ expr_copy((Expr*)body) }, 1);
+    /* Block[{vars}, Quiet[Hold[Evaluate[body]]]]: the value is taken INSIDE
+     * the Block and held, because Block's result is evaluated again after the
+     * Block has restored the variables -- without the Hold a variable with a
+     * global value (x = 5, or a graphic left in s) was substituted back into
+     * the body, which then differed from the held one and was plotted as the
+     * new body: an empty plot. */
+    Expr* evl = expr_new_function(expr_new_symbol(SYM_Evaluate), (Expr*[]){ expr_copy((Expr*)body) }, 1);
+    Expr* hold = expr_new_function(expr_new_symbol(SYM_Hold), (Expr*[]){ evl }, 1);
+    Expr* quiet = expr_new_function(expr_new_symbol("Quiet"), (Expr*[]){ hold }, 1);
     Expr* blk = expr_new_function(expr_new_symbol(SYM_Block), (Expr*[]){ vlist, quiet }, 2);
-    Expr* ev = evaluate(blk);
+    Expr* held = evaluate(blk);
     expr_free(blk);
+    Expr* ev = NULL;
+    if (held->type == EXPR_FUNCTION && held->data.function.head->type == EXPR_SYMBOL
+        && held->data.function.head->data.symbol.name == SYM_Hold && held->data.function.arg_count == 1)
+        ev = expr_copy(held->data.function.args[0]);
+    expr_free(held);
+    if (!ev) return NULL;
     bool is_list = ev->type == EXPR_FUNCTION && ev->data.function.head->type == EXPR_SYMBOL
                    && ev->data.function.head->data.symbol.name == SYM_List;
     if (!is_list || expr_eq(ev, body)) { expr_free(ev); return NULL; }

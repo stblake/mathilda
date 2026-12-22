@@ -275,6 +275,16 @@ void test_audit_param_region_colorfunction(void) {
                    "{361, 361}", 0);
 }
 
+/* ---- audit: a global value of an iterator variable emptied a list-bodied plot ---- */
+void test_audit_iterator_global_value(void) {
+    assert_eval_eq("s = foo[1]; u = Graphics3D[{}]; "
+                   "{Count[ParametricPlot3D[{s, u, s + u}, {s, 0, 1}, {u, 0, 1}, PlotPoints -> {3, 4}, Mesh -> None], "
+                   "_Polygon, Infinity], Count[ParametricPlot[{s, s^2}, {s, 0, 1}], _Line, Infinity] > 0, "
+                   "Count[ParametricPlot3D[{s, s, 1}, {s, 0, 1}], _Line, Infinity] > 0}",
+                   "{6, True, True}", 0);
+    assert_eval_eq("Clear[s, u]; s", "s", 0);
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -291,6 +301,7 @@ int main(void) {
     TEST(test_issue207_show_of_layouts);
     TEST(test_issue208_number_plotrange_resolved);
     TEST(test_audit_param_region_colorfunction);
+    TEST(test_audit_iterator_global_value);
 
     printf("All graphics option tests passed.\n");
     return 0;
