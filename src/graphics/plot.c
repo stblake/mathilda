@@ -215,9 +215,13 @@ static bool split_options(Expr* res, PlotSampleOpts* sopts,
         const char* name = (lhs->type == EXPR_SYMBOL) ? lhs->data.symbol.name : NULL;
 
         if (name == SYM_PlotPoints) {
-            long v;
-            if (!parse_long_value(rhs, &v) || v < 2) FAIL_CLEANUP();
-            sopts->plot_points = v;
+            /* the shared grammar: n, {n}, Automatic (issue #206) */
+            Expr* v = evaluate(rhs);
+            long def = sopts->plot_points, out;
+            bool ok = gfx_plot_points(v, 1, &def, &out);
+            expr_free(v);
+            if (!ok) FAIL_CLEANUP();
+            sopts->plot_points = out;
         } else if (name == SYM_MaxRecursion) {
             long v;
             if (!parse_long_value(rhs, &v) || v < 0) FAIL_CLEANUP();

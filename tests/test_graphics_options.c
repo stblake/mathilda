@@ -134,6 +134,22 @@ void test_issue197_show_keeps_3d_plotrange(void) {
                    "{PlotRange -> {{0.0, 1.0}, {0.0, 1.0}, {0.0, 1.0}}}", 0);
 }
 
+/* ---- #206: a PlotPoints list shorter than the variables ---- */
+void test_issue206_short_plotpoints_list(void) {
+    assert_eval_eq("Head /@ {ParametricPlot3D[{q1, q2, q1 + q2}, {q1, 0, 1}, {q2, 0, 1}, PlotPoints -> {2}], "
+                   "ParametricPlot3D[{q1, q2, q1 + q2}, {q1, 0, 1}, {q2, 0, 1}, PlotPoints -> {2, 2}], "
+                   "ParametricPlot3D[{q1, q2, q1 + q2}, {q1, 0, 1}, {q2, 0, 1}, PlotPoints -> 2], "
+                   "Plot[x, {x, 0, 1}, PlotPoints -> {10}], Plot3D[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> {4}], "
+                   "ContourPlot[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> {10}], "
+                   "DensityPlot[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> {10, Automatic}]}",
+                   "{Graphics3D, Graphics3D, Graphics3D, Graphics, Graphics3D, Graphics, Graphics}", 0);
+    /* the missing count is the default (25 for ParametricPlot3D) */
+    assert_eval_eq("Count[ParametricPlot3D[{q1, q2, q1 + q2}, {q1, 0, 1}, {q2, 0, 1}, PlotPoints -> {3}, Mesh -> None], "
+                   "_Polygon, Infinity]", "48", 0);
+    /* a count below 2 is still refused */
+    assert_eval_eq("Head[Plot[x, {x, 0, 1}, PlotPoints -> {1}]]", "Plot", 0);
+}
+
 /* ---- #208: a single-number PlotRange is stored resolved ---- */
 void test_issue208_number_plotrange_resolved(void) {
     assert_eval_eq("p = Plot[Sin[x], {x, 0, 10}, PlotRange -> 0.5]; "
@@ -166,6 +182,7 @@ int main(void) {
     TEST(test_issue209_exact_coordinates_in_mesh3d);
     TEST(test_issue196_plotstyle_on_3d_primitives);
     TEST(test_issue197_show_keeps_3d_plotrange);
+    TEST(test_issue206_short_plotpoints_list);
     TEST(test_issue208_number_plotrange_resolved);
 
     printf("All graphics option tests passed.\n");

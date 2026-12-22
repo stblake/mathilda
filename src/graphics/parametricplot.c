@@ -366,9 +366,9 @@ static bool split_options_param(Expr* res, size_t opts_start, long default_plot_
             /* n, Automatic, or {n1, n2}: n1 samples in the first parameter and
              * n2 in the second (issue #193).  A curve has one parameter and
              * reads n1. */
-            long v1, v2;
+            long v1 = sopts->plot_points, v2 = sopts->plot_points2;
             if (!parse_plot_points_pair(rhs, &v1, &v2)) PFAIL();
-            if (v1 > 0) { sopts->plot_points = v1; sopts->plot_points2 = v2; }
+            sopts->plot_points = v1; sopts->plot_points2 = v2;
         } else if (name == SYM_MaxRecursion) {
             long v;
             if (!parse_long_value(rhs, &v) || v < 0) PFAIL();

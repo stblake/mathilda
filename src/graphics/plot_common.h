@@ -43,8 +43,10 @@ Expr* plot_splice_option_lists(const Expr* res, size_t from);
 /* True if `e` is Rule[_,_] or RuleDelayed[_,_] (a trailing opts... arg). */
 bool is_rule_arg(Expr* e);
 
-/* PlotPoints -> n | {nx, ny} | Automatic. Fills *nx / *ny (each >= 2), or sets both to 0 for
- * Automatic (keep the plot's default). False for anything else. */
+/* PlotPoints -> n | {nx, ny} | {n} | Automatic, read by the shared grammar
+ * (gfx_plot_points).  On entry *nx / *ny hold the plot's defaults; on success
+ * they hold the counts (each >= 2; an Automatic entry or a missing one keeps
+ * its default).  False for anything else. */
 bool parse_plot_points_pair(Expr* rhs, long* nx, long* ny);
 
 /* Evaluate `rhs` and require it to be a plain machine integer. */

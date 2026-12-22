@@ -136,9 +136,10 @@ static bool split_contour_options(Expr* res, ContourOpts* co,
         const char* name = (lhs->type == EXPR_SYMBOL) ? lhs->data.symbol.name : NULL;
 
         if (name == SYM_PlotPoints) {
-            long vx, vy;          /* n, {nx, ny} (audit ContourPlot#1) or Automatic */
+            /* n, {nx, ny} (audit ContourPlot#1), {n} or Automatic */
+            long vx = co->plot_points, vy = co->plot_points_y;
             if (!parse_plot_points_pair(rhs, &vx, &vy)) CP_FAIL();
-            if (vx > 0) { co->plot_points = (int)vx; co->plot_points_y = (int)vy; }
+            co->plot_points = (int)vx; co->plot_points_y = (int)vy;
         } else if (name == SYM_Contours) {
             co->contours_set = true;
             Expr* v = evaluate(rhs);

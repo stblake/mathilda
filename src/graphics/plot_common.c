@@ -2,6 +2,7 @@
  * (plot3d.c) reuses the exact same option/evaluation idioms as Plot. */
 
 #include "plot_common.h"
+#include "graphics_options.h"
 #include "eval.h"
 #include "symtab.h"
 #include "sym_names.h"
@@ -1053,37 +1054,14 @@ Expr* plot_redispatch_list_body(const Expr* res, size_t nspecs) {
     return out;
 }
 
-/* A PlotPoints count as a long: values past PLOT_POINTS_CAP are clamped
- * there rather than truncated to int (2^32 + 2 read as 2, audit
- * DensityPlot#2), so a grid that large reaches the plotter's allocation
- * check and aborts with General::nomem. */
-#define PLOT_POINTS_CAP (1L << 24)
-static long pp_clamp(int64_t v) { return v > PLOT_POINTS_CAP ? PLOT_POINTS_CAP : (long)v; }
-
 bool parse_plot_points_pair(Expr* rhs, long* nx, long* ny) {
+    /* The shared PlotPoints grammar (graphics_options.c): n, Automatic,
+     * {n1, n2}, a short list padded with the defaults (issue #206). */
     Expr* v = evaluate(rhs);
-    bool ok = false;
-    *nx = *ny = 0;
-    if (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic) {
-        ok = true;
-    } else if (v->type == EXPR_BIGINT && mpz_sgn(v->data.bigint) > 0) {
-        *nx = *ny = PLOT_POINTS_CAP;
-        ok = true;
-    } else if (v->type == EXPR_INTEGER && v->data.integer >= 2) {
-        *nx = *ny = pp_clamp(v->data.integer);
-        ok = true;
-    } else if (v->type == EXPR_FUNCTION && v->data.function.head->type == EXPR_SYMBOL
-               && v->data.function.head->data.symbol.name == SYM_List
-               && v->data.function.arg_count == 2
-               && v->data.function.args[0]->type == EXPR_INTEGER
-               && v->data.function.args[1]->type == EXPR_INTEGER
-               && v->data.function.args[0]->data.integer >= 2
-               && v->data.function.args[1]->data.integer >= 2) {
-        *nx = pp_clamp(v->data.function.args[0]->data.integer);
-        *ny = pp_clamp(v->data.function.args[1]->data.integer);
-        ok = true;
-    }
+    long def[2] = { *nx, *ny }, out[2];
+    bool ok = gfx_plot_points(v, 2, def, out);
     expr_free(v);
+    if (ok) { *nx = out[0]; *ny = out[1]; }
     return ok;
 }
 

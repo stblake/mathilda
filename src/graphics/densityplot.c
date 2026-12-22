@@ -70,9 +70,10 @@ static bool split_density_options(Expr* res, DensityOpts* o,
         const char* name = (lhs->type == EXPR_SYMBOL) ? lhs->data.symbol.name : NULL;
 
         if (name == SYM_PlotPoints) {
-            long vx, vy;          /* n, {nx, ny} (audit DensityPlot#1) or Automatic */
+            /* n, {nx, ny} (audit DensityPlot#1), {n} or Automatic */
+            long vx = o->plot_points, vy = o->plot_points_y;
             if (!parse_plot_points_pair(rhs, &vx, &vy)) DP_FAIL();
-            if (vx > 0) { o->plot_points = (int)vx; o->plot_points_y = (int)vy; }
+            o->plot_points = (int)vx; o->plot_points_y = (int)vy;
         } else if (name == SYM_ColorFunction) {
             o->color_function = rhs;          /* borrowed */
         } else if (name == SYM_ColorFunctionScaling) {

@@ -126,9 +126,9 @@ static bool split_options3(Expr* res, Plot3DSampleOpts* sopts,
             /* n, Automatic (the default, audit Plot3D#2) or {nx, ny} (audit Plot3D#3). The
              * adaptive sampler refines one square base grid, so a per-axis count samples the
              * base grid at the finer of the two and lets the refinement follow the surface. */
-            long vx, vy;
+            long vx = sopts->plot_points, vy = sopts->plot_points;
             if (!parse_plot_points_pair(rhs, &vx, &vy)) FAIL_CLEANUP3();
-            if (vx > 0) sopts->plot_points = vx > vy ? vx : vy;
+            sopts->plot_points = vx > vy ? vx : vy;
         } else if (name == SYM_MaxRecursion) {
             Expr* mv = evaluate(rhs);
             bool automatic = mv->type == EXPR_SYMBOL && mv->data.symbol.name == SYM_Automatic;
