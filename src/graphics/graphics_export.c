@@ -40,6 +40,7 @@
 #include "print.h"          /* expr_to_string, for non-string labels */
 #include "graphics_export.h"
 #include "plot_common.h"    /* gfx_coerce_double + shared style directives */
+#include "graphics_options.h" /* gfx_plot_range_fixed_axes: one PlotRange reader */
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -234,6 +235,7 @@ static void bbox_walk(const Expr* p, Range* r) {
 typedef struct {
     Range range;          /* plot range in world coords */
     int   have_range;     /* PlotRange gave explicit numeric bounds */
+    int   fix_x, fix_y;   /* PlotRange fixed this axis (range.* holds it) */
     int   frame;          /* Frame -> True */
     int   axes;           /* Axes -> True (default for Plot) */
     int   axes_set;       /* Axes option was present */
@@ -260,26 +262,21 @@ static int opt_is_true(const Expr* v) {
     return v && v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_True;
 }
 
-/* Parse PlotRange -> {{x0,x1},{y0,y1}} when fully numeric. */
+/* PlotRange through the shared resolver (graphics_options.h): the axes the
+ * value fixes (s, {ymin, ymax}, per-axis {min, max} or s); the others are
+ * fitted to the primitives when the page is laid out. */
 static void parse_range(const Expr* v, Opts* o) {
-    if (!head_is(v, SYM_List) || v->data.function.arg_count != 2) return;
-    const Expr* xr = v->data.function.args[0];
-    const Expr* yr = v->data.function.args[1];
-    double x0, x1, y0, y1;
-    if (head_is(xr, SYM_List) && xr->data.function.arg_count == 2
-        && head_is(yr, SYM_List) && yr->data.function.arg_count == 2
-        && to_double(xr->data.function.args[0], &x0)
-        && to_double(xr->data.function.args[1], &x1)
-        && to_double(yr->data.function.args[0], &y0)
-        && to_double(yr->data.function.args[1], &y1)) {
-        o->range.xmin = x0; o->range.xmax = x1;
-        o->range.ymin = y0; o->range.ymax = y1;
-        o->have_range = 1;
-    }
+    bool fx[2];
+    double lo[2], hi[2];
+    o->fix_x = o->fix_y = 0;
+    if (!gfx_plot_range_fixed_axes(v, 2, fx, lo, hi)) return;
+    if (fx[0]) { o->fix_x = 1; o->range.xmin = lo[0]; o->range.xmax = hi[0]; }
+    if (fx[1]) { o->fix_y = 1; o->range.ymin = lo[1]; o->range.ymax = hi[1]; }
+    o->have_range = fx[0] && fx[1];
 }
 
 static void parse_opts(const Expr* g, Opts* o) {
-    o->have_range = 0; o->frame = 0; o->axes = 1; o->axes_set = 0;
+    o->have_range = 0; o->fix_x = o->fix_y = 0; o->frame = 0; o->axes = 1; o->axes_set = 0;
     o->have_bg = 0; o->width = 504.0; o->height = 360.0; /* 7in x 5in default */
     o->equal_aspect = 0; o->size_pair = 0;
 
@@ -1003,6 +1000,9 @@ int graphics_export_pdf(const Expr* g, const char* path) {
         if (xpad <= 0) xpad = 1;
         if (ypad <= 0) ypad = 1;
         r.xmin -= xpad; r.xmax += xpad; r.ymin -= ypad; r.ymax += ypad;
+        /* an axis PlotRange fixed by itself keeps its range */
+        if (o.fix_x) { r.xmin = o.range.xmin; r.xmax = o.range.xmax; }
+        if (o.fix_y) { r.ymin = o.range.ymin; r.ymax = o.range.ymax; }
     }
     double dw = r.xmax - r.xmin, dh = r.ymax - r.ymin;
     if (dw <= 0) dw = 1;

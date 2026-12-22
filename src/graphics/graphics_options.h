@@ -84,6 +84,15 @@ bool gfx_plot_range_resolve(const Expr* pr, const GfxRangeCtx* c,
  * resolves it. */
 bool gfx_plot_range_symbolic(const Expr* pr);
 
+/* The axes a PlotRange value fixes by itself, without the data: s fixes
+ * every axis to {-s, s}; {min, max} (both numeric) the last axis; a per-axis
+ * spec each axis given as {min, max} or s.  fixed[k] is set for those axes
+ * and lo[k] < hi[k] filled in; the other axes stay automatic (the back end
+ * fits them to the data).  Returns whether any axis is fixed.  The back ends
+ * (window renderer, notebook export, PDF export) all read PlotRange through
+ * this, so a value draws the same range everywhere. */
+bool gfx_plot_range_fixed_axes(const Expr* pr, size_t d, bool* fixed, double* lo, double* hi);
+
 /* {{lo1, hi1}, ..., {lod, hid}} as machine reals. */
 Expr* gfx_range_value(const double* lo, const double* hi, size_t d);
 

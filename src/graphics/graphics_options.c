@@ -244,6 +244,55 @@ bool gfx_plot_range_resolve(const Expr* pr, const GfxRangeCtx* c, double* lo, do
     return true;
 }
 
+/* {min, max} with both ends numeric; or s for {-s, s}. */
+static bool fixed_axis(const Expr* e, double* lo, double* hi) {
+    if (head_is(e, SYM_List)) {
+        return e->data.function.arg_count == 2
+            && gfx_coerce_double(e->data.function.args[0], lo)
+            && gfx_coerce_double(e->data.function.args[1], hi);
+    }
+    double s;
+    if (range_sym(e) || !gfx_coerce_double(e, &s) || !(s > 0)) return false;
+    *lo = -s; *hi = s;
+    return true;
+}
+
+bool gfx_plot_range_fixed_axes(const Expr* pr, size_t d, bool* fixed, double* lo, double* hi) {
+    bool any = false;
+    for (size_t k = 0; k < d; k++) fixed[k] = false;
+    if (!pr || range_sym(pr)) return false;
+    if (!head_is(pr, SYM_List)) {
+        double s;
+        if (!gfx_coerce_double(pr, &s) || !(s > 0)) return false;
+        for (size_t k = 0; k < d; k++) { fixed[k] = true; lo[k] = -s; hi[k] = s; }
+        return true;
+    }
+    size_t n = pr->data.function.arg_count;
+    bool any_list = false, all_sym = true;
+    for (size_t i = 0; i < n; i++) {
+        if (head_is(pr->data.function.args[i], SYM_List)) any_list = true;
+        if (!range_sym(pr->data.function.args[i])) all_sym = false;
+    }
+    if (n == d && (any_list || all_sym)) {
+        for (size_t k = 0; k < d; k++)
+            if (fixed_axis(pr->data.function.args[k], &lo[k], &hi[k])) { fixed[k] = true; any = true; }
+    } else if (n == 2 && !any_list) {
+        if (gfx_coerce_double(pr->data.function.args[0], &lo[d - 1])
+            && gfx_coerce_double(pr->data.function.args[1], &hi[d - 1])) {
+            fixed[d - 1] = true;
+            any = true;
+        }
+    }
+    for (size_t k = 0; k < d; k++) {
+        if (!fixed[k]) continue;
+        if (!isfinite(lo[k]) || !isfinite(hi[k]) || lo[k] == hi[k]) { fixed[k] = false; continue; }
+        if (lo[k] > hi[k]) { double t = lo[k]; lo[k] = hi[k]; hi[k] = t; }
+    }
+    any = false;
+    for (size_t k = 0; k < d; k++) any = any || fixed[k];
+    return any;
+}
+
 Expr* gfx_range_value(const double* lo, const double* hi, size_t d) {
     Expr* axes[GFX_MAX_DIM];
     for (size_t k = 0; k < d; k++) {

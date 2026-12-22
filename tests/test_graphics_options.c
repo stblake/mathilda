@@ -285,6 +285,38 @@ void test_audit_iterator_global_value(void) {
     assert_eval_eq("Clear[s, u]; s", "s", 0);
 }
 
+/* ---- audit: every back end reads PlotRange through the shared resolver ---- */
+static char* json2d_of(const char* src) {
+    Expr* g = evaluate(parse_expression(src));
+    char* json = g ? graphics_to_plotly_json(g) : NULL;
+    if (!json) { printf("FAIL: no Plotly JSON for %s\n", src); exit(1); }
+    expr_free(g);
+    return json;
+}
+
+void test_audit_backends_read_plotrange(void) {
+    /* a bare number fixes both axes of a Graphics (it was ignored) */
+    char* j = json2d_of("Graphics[Line[{{0, 0}, {1, 2}}], PlotRange -> 0.5]");
+    const char* xa = strstr(j, "\"xaxis\"");
+    const char* ya = strstr(j, "\"yaxis\"");
+    expect(xa && strstr(xa, "\"range\":[-0.5,0.5]") && ya && strstr(ya, "\"range\":[-0.5,0.5]"),
+           "PlotRange -> s fixes both notebook axes");
+    free(j);
+    /* {xspec, All}: x fixed, y automatic */
+    j = json2d_of("Graphics[Line[{{0, 0}, {1, 2}}], PlotRange -> {{0, 5}, All}]");
+    xa = strstr(j, "\"xaxis\"");
+    ya = strstr(j, "\"yaxis\"");
+    expect(xa && ya && strstr(xa, "\"range\":[0,5]") && strstr(xa, "\"range\":[0,5]") < ya
+           && !strstr(ya, "\"range\""), "a per-axis spec fixes only its axis");
+    free(j);
+    /* 3D: the scene axes carry PlotRange; BoxRatios sets the aspect */
+    char* k = json3d_of("Graphics3D[Point[{{0, 0, 0}, {1, 1, 5}}], PlotRange -> {0, 1}, BoxRatios -> {1, 1, 0.4}]");
+    const char* za = strstr(k, "\"zaxis\"");
+    expect(za && strstr(za, "\"range\":[0,1]"), "3D PlotRange {zmin, zmax} fixes the z axis");
+    expect(strstr(k, "\"aspectmode\":\"manual\"") && strstr(k, "\"z\":0.4"), "BoxRatios sets the scene aspect");
+    free(k);
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -302,6 +334,7 @@ int main(void) {
     TEST(test_issue208_number_plotrange_resolved);
     TEST(test_audit_param_region_colorfunction);
     TEST(test_audit_iterator_global_value);
+    TEST(test_audit_backends_read_plotrange);
 
     printf("All graphics option tests passed.\n");
     return 0;

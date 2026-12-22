@@ -44,6 +44,7 @@
 #include "sym_names.h"
 #include "numeric.h"
 #include "plot_common.h"
+#include "graphics_options.h"
 #include "print.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -614,27 +615,18 @@ static char* label_text(const Expr* e) {
     return expr_to_string((Expr*)e);
 }
 
-/* Parse a {lo, hi} pair of real numbers. */
-static int range_pair(const Expr* e, double* lo, double* hi) {
-    return head_is(e, SYM_List) && e->data.function.arg_count == 2
-        && expr_to_double(e->data.function.args[0], lo)
-        && expr_to_double(e->data.function.args[1], hi) && *lo < *hi;
-}
 
 /* PlotRange -> {ymin,ymax} | {{xmin,xmax},{ymin,ymax}} (Automatic/All and
  * non-numeric entries leave that axis auto-ranged). */
 static void parse_plot_range(const Expr* pr, int* has_x, double* xr,
                              int* has_y, double* yr) {
+    /* the shared resolver: s, {ymin, ymax}, per-axis {min, max} or s */
+    bool fx[2];
+    double lo[2], hi[2];
     *has_x = *has_y = 0;
-    if (!head_is(pr, SYM_List) || pr->data.function.arg_count != 2) return;
-    const Expr* a0 = pr->data.function.args[0];
-    const Expr* a1 = pr->data.function.args[1];
-    if (head_is(a0, SYM_List) || head_is(a1, SYM_List)) {
-        *has_x = range_pair(a0, &xr[0], &xr[1]);
-        *has_y = range_pair(a1, &yr[0], &yr[1]);
-    } else {
-        *has_y = range_pair(pr, &yr[0], &yr[1]);
-    }
+    if (!gfx_plot_range_fixed_axes(pr, 2, fx, lo, hi)) return;
+    if (fx[0]) { *has_x = 1; xr[0] = lo[0]; xr[1] = hi[0]; }
+    if (fx[1]) { *has_y = 1; yr[0] = lo[1]; yr[1] = hi[1]; }
 }
 
 /* True unless the Frame value is False/None (any True entry in a per-edge
@@ -714,9 +706,22 @@ char* graphics_to_plotly_json(const Expr* g) {
     if (!g || !head_is(g, SYM_Graphics) || g->data.function.arg_count < 1)
         return NULL;
 
-    /* The first argument is the primitive list. */
+    /* The first argument is the primitive list.  A single primitive
+     * (Graphics[Line[...]], Graphics[Circle[]]) is a list of one: it was
+     * rejected, so the notebook drew nothing for it. */
     const Expr* prim_list = g->data.function.args[0];
-    if (!head_is(prim_list, SYM_List)) return NULL;
+    if (!head_is(prim_list, SYM_List)) {
+        size_t ga = g->data.function.arg_count;
+        Expr** a = malloc(sizeof(Expr*) * ga);
+        Expr* one[1] = { expr_copy((Expr*)prim_list) };
+        a[0] = expr_new_function(expr_new_symbol(SYM_List), one, 1);
+        for (size_t i = 1; i < ga; i++) a[i] = expr_copy(g->data.function.args[i]);
+        Expr* g2 = expr_new_function(expr_copy(g->data.function.head), a, ga);
+        free(a);
+        char* r = graphics_to_plotly_json(g2);
+        expr_free(g2);
+        return r;
+    }
 
     size_t n = prim_list->data.function.arg_count;
 
@@ -1143,13 +1148,38 @@ char* graphics3d_to_plotly_json(const Expr* g) {
     char* title3 = label_text(json_find_option(g, SYM_PlotLabel));
     Buf lay3;
     if (!buf_init(&lay3, 512)) { buf_free(&data_buf); free(title3); return NULL; }
+    /* Scene axes: a PlotRange axis fixes that axis's range; BoxRatios
+     * {rx, ry, rz} sets the box's aspect (else the data's own proportions). */
+    {
+        bool fx[3];
+        double lo[3], hi[3];
+        gfx_plot_range_fixed_axes(json_find_option(g, SYM_PlotRange), 3, fx, lo, hi);
+        static const char* const ax[3] = { "xaxis", "yaxis", "zaxis" };
+        buf_cat(&lay3, "{\"scene\":{");
+        for (int k = 0; k < 3; k++) {
+            buf_cat(&lay3, "\""); buf_cat(&lay3, ax[k]);
+            buf_cat(&lay3, "\":{\"showgrid\":true,\"zeroline\":false");
+            if (fx[k]) {
+                buf_cat(&lay3, ",\"range\":["); buf_catd(&lay3, lo[k]);
+                buf_cat(&lay3, ","); buf_catd(&lay3, hi[k]); buf_cat(&lay3, "]");
+            }
+            buf_cat(&lay3, "},");
+        }
+        const Expr* br = json_find_option(g, SYM_BoxRatios);
+        double r[3];
+        if (head_is(br, SYM_List) && br->data.function.arg_count == 3
+            && gfx_coerce_double(br->data.function.args[0], &r[0]) && r[0] > 0
+            && gfx_coerce_double(br->data.function.args[1], &r[1]) && r[1] > 0
+            && gfx_coerce_double(br->data.function.args[2], &r[2]) && r[2] > 0) {
+            buf_cat(&lay3, "\"aspectmode\":\"manual\",\"aspectratio\":{\"x\":"); buf_catd(&lay3, r[0]);
+            buf_cat(&lay3, ",\"y\":"); buf_catd(&lay3, r[1]);
+            buf_cat(&lay3, ",\"z\":"); buf_catd(&lay3, r[2]); buf_cat(&lay3, "}");
+        } else {
+            buf_cat(&lay3, "\"aspectmode\":\"data\"");
+        }
+        buf_cat(&lay3, "},");
+    }
     buf_cat(&lay3,
-        "{\"scene\":{"
-          "\"xaxis\":{\"showgrid\":true,\"zeroline\":false},"
-          "\"yaxis\":{\"showgrid\":true,\"zeroline\":false},"
-          "\"zaxis\":{\"showgrid\":true,\"zeroline\":false},"
-          "\"aspectmode\":\"data\""
-        "},"
         "\"margin\":{\"l\":0,\"r\":0,\"t\":20,\"b\":0},"
         "\"height\":420,"
         "\"showlegend\":false,"

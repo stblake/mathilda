@@ -17,6 +17,7 @@
 #include "print.h"
 #include "eval.h"
 #include "plot_common.h"
+#include "graphics_options.h"
 #include "graphics_export.h"
 #include <raylib.h>
 #include <gmp.h>
@@ -426,25 +427,16 @@ static void gfx_options_parse(const Expr* graphics, GfxOptions* o) {
                 && (rhs->data.symbol.name == SYM_Automatic || rhs->data.symbol.name == SYM_All)) {
                 o->clip_outliers = (rhs->data.symbol.name != SYM_All);
             }
-            /* Two numeric forms:
-             *   {{xmin, xmax}, {ymin, ymax}}  -- fix both axes
-             *   {ymin, ymax}                  -- fix y only, x stays automatic */
-            else if (rhs->type == EXPR_FUNCTION && rhs->data.function.head->type == EXPR_SYMBOL
-                && rhs->data.function.head->data.symbol.name == SYM_List
-                && rhs->data.function.arg_count == 2) {
-                const Expr* a0 = rhs->data.function.args[0];
-                const Expr* a1 = rhs->data.function.args[1];
-                double xmin, xmax, ymin, ymax;
-                if (a0->type == EXPR_FUNCTION && a0->data.function.arg_count == 2
-                    && a1->type == EXPR_FUNCTION && a1->data.function.arg_count == 2
-                    && expr_to_d(a0->data.function.args[0], &xmin) && expr_to_d(a0->data.function.args[1], &xmax)
-                    && expr_to_d(a1->data.function.args[0], &ymin) && expr_to_d(a1->data.function.args[1], &ymax)) {
-                    o->x_auto = false; o->y_auto = false;
-                    o->range.xmin = xmin; o->range.xmax = xmax;
-                    o->range.ymin = ymin; o->range.ymax = ymax;
-                } else if (expr_to_d(a0, &ymin) && expr_to_d(a1, &ymax)) {
-                    o->y_auto = false;
-                    o->range.ymin = ymin; o->range.ymax = ymax;
+            /* Numeric forms, read by the shared resolver (the notebook and
+             * PDF exports read it the same way): s, {ymin, ymax}, and
+             * {xspec, yspec} with each axis {min, max} or s; an axis left
+             * Automatic/All stays auto-fitted. */
+            else {
+                bool fx[2];
+                double lo[2], hi[2];
+                if (gfx_plot_range_fixed_axes(rhs, 2, fx, lo, hi)) {
+                    if (fx[0]) { o->x_auto = false; o->range.xmin = lo[0]; o->range.xmax = hi[0]; }
+                    if (fx[1]) { o->y_auto = false; o->range.ymin = lo[1]; o->range.ymax = hi[1]; }
                 }
             }
         } else if (name == SYM_AxesLabel) {
