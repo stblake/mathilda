@@ -290,6 +290,8 @@ const char* context_path_at(size_t i) {
 const char* context_home(const char* bare, const SymbolDef* def) {
     if (intern_is_mathilda(bare)) return "Mathilda`";
     if (def && def->builtin_func != NULL) return "System`";
+    /* Created by an explicit System`name: System` whatever its spelling. */
+    if (intern_is_explicit_system(bare)) return "System`";
     bool spelled = bare[0] == '$' || (bare[0] >= 'A' && bare[0] <= 'Z');
     return (spelled && intern_is_system(bare)) ? "System`" : "Global`";
 }
@@ -423,8 +425,18 @@ char* context_resolve_name(const char* raw) {
         /* Only a DIRECT System` member is bare: System`Private`x lives in
          * the context System`Private` (the reference reports that context
          * and prints the full name), not in Private` (issue #152). */
-        if (strncmp(q, sys, sn) == 0 && q[sn] != '\0' && !has_backtick(q + sn))
+        if (strncmp(q, sys, sn) == 0 && q[sn] != '\0' && !has_backtick(q + sn)) {
             out = ctx_strdup(q + sn);
+            /* A name written with a context is created in that context
+             * (issue #201): System`MyTint is a System` symbol, so it is
+             * visible from every package (System` is always on the path)
+             * and Context reports System`.  Only a name not yet interned
+             * is created there: a kernel System` / Mathilda` name keeps its
+             * flag, and a Global` symbol already written (even one with no
+             * value yet) shares the bare key, so it is reused as before
+             * rather than silently moved into System`. */
+            intern_mark_system(out);
+        }
         else if (strncmp(q, mth, mn) == 0 && q[mn] != '\0' && intern_is_mathilda(q + mn))
             out = ctx_strdup(q + mn);                 /* Mathilda`Foo is stored bare too */
         else if (strncmp(q, "Developer`", 10) == 0 && is_developer_alias(q + 10))

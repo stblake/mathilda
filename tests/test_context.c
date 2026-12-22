@@ -228,6 +228,38 @@ static void test_system_prefix_stripped_in_parser(void) {
     assert_eval_eq("System`Plus[2, 3]", "5", 0);
 }
 
+/* Issue #201: a name written with an explicit System` context is created in
+ * System`, so it reports that context, Names lists it there, and a package's
+ * private code (whose $ContextPath is {Pkg`, System`}) finds it. */
+static void test_explicit_system_context_symbol(void) {
+    assert_eval_eq("System`MyTint201 = 1", "1", 0);
+    assert_eval_eq("{Context[System`MyTint201], Names[\"System`MyTint201\"], "
+                   "Names[\"Global`MyTint201\"]}",
+                   "{\"System`\", {\"MyTint201\"}, {}}", 0);
+    assert_eval_eq("Context[\"System`MyTint201\"]", "\"System`\"", 0);
+    /* One statement per evaluation, as a script is read: a name is resolved
+     * when its statement is parsed. */
+    assert_eval_eq("BeginPackage[\"Toy201`\"]", "Null", 0);
+    assert_eval_eq("f201", "f201", 0);
+    assert_eval_eq("Begin[\"Toy201`Private`\"]", "\"Toy201`Private`\"", 0);
+    assert_eval_eq("f201[] := MyTint201", "Null", 0);
+    assert_eval_eq("Context[MyTint201]", "\"System`\"", 0);
+    assert_eval_eq("End[]", "\"Toy201`Private`\"", 0);
+    assert_eval_eq("EndPackage[]", "Null", 0);
+    assert_eval_eq("Toy201`f201[]", "1", 0);
+    /* Any spelling: a lowercase name is System` too. */
+    assert_eval_eq("System`myLow201 = 2; Context[myLow201]", "\"System`\"", 0);
+    assert_eval_eq("BeginPackage[\"Toy201b`\"]", "Null", 0);
+    assert_eval_eq("g201[] := myLow201", "Null", 0);
+    assert_eval_eq("EndPackage[]", "Null", 0);
+    assert_eval_eq("Toy201b`g201[]", "2", 0);
+    /* Kernel System` symbols are unaffected, and a Global` symbol of the
+     * same name stays Global` (Global` precedes System` on the path). */
+    assert_eval_eq("System`Plus[1, 2]", "3", 0);
+    assert_eval_eq("glob201 = 3; System`glob201; {glob201, Context[glob201]}",
+                   "{3, \"Global`\"}", 0);
+}
+
 static void test_context_of_user_symbol(void) {
     assert_eval_eq("myvar = 5", "5", 0);
     assert_eval_eq("Context[myvar]", "\"Global`\"", 0);
@@ -485,6 +517,7 @@ int main(void) {
     TEST(test_nested_begin_private);
     TEST(test_system_prefix_stripped_in_parser);
     TEST(test_context_of_user_symbol);
+    TEST(test_explicit_system_context_symbol);
     TEST(test_package_dollar_symbol);
     TEST(test_context_of_system_symbols);
     TEST(test_inert_frontend_names_are_system);

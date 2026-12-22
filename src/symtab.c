@@ -532,7 +532,12 @@ void symtab_temp_release(SymbolDef* d) {
 
 int intern_is_system(const char* name) {
     SymbolDef* d = node_find(name);
-    return d ? d->is_system == 1 : 0;
+    return d ? (d->is_system == 1 || d->is_system == 3) : 0;
+}
+
+int intern_is_explicit_system(const char* name) {
+    SymbolDef* d = node_find(name);
+    return d ? d->is_system == 3 : 0;
 }
 
 int intern_is_mathilda(const char* name) {
@@ -543,6 +548,12 @@ int intern_is_mathilda(const char* name) {
 void intern_mark_mathilda(const char* name) {
     SymbolDef* d = node_find(name);
     if (d) d->is_system = 2;
+}
+
+void intern_mark_system(const char* name) {
+    bool created = false;
+    SymbolDef* d = node_intern_ex(name, 0, &created);
+    if (d && created) d->is_system = 3;
 }
 
 void intern_mark_all_system(void) {

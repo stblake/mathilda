@@ -2186,10 +2186,20 @@ Gives the current context, or the context of a symbol.
 **Features**:
 - `Protected`, `HoldFirst`.
 - A qualified symbol reports its prefix (`Context[a`b`x]` is `"a`b`"`).
-- A bare symbol reports `"System`"` in three cases: builtins; kernel System
+- A bare symbol reports `"System`"` in four cases: builtins; kernel System
   symbols without a function definition (`Pi`, `Automatic`, `List`,
-  `$Version`, `$Failed`, …); and heads defined by the kernel's own `.m`
-  modules, such as `DiracDelta`. Otherwise it reports `"Global`"`.
+  `$Version`, `$Failed`, …); heads defined by the kernel's own `.m`
+  modules, such as `DiracDelta`; and a new symbol first written with an
+  explicit ``System` `` context. Otherwise it reports `"Global`"`.
+  - **Explicit `System`` context** (issue #201). A name written with a context
+    is created in that context: after ``System`MyTint = 1``, `Context[MyTint]`
+    is `"System`"`, `Names["System`MyTint"]` lists it, and a package's private
+    code that writes `MyTint` finds it (`System`` is on every `$ContextPath`).
+    This holds for any spelling (``System`myTint`` too). Only a name that does
+    not exist yet is created in `System``: a kernel symbol, or a `Global``
+    symbol already written (even without a value), is not moved. Since
+    `Global`` and `System`` symbols share bare names, ``System`x`` then refers
+    to that existing symbol.
   - The module case is decided when the symbol is first defined inside a
     module load, and only for names spelled like System names (a leading
     capital or `$`). A module's lowercase pattern variables stay ordinary, and

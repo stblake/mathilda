@@ -165,7 +165,9 @@ typedef struct SymbolDef {
      *               symtab_remove_symbol / symtab_clear reset this to 0 (the
      *               node and its name survive so live Exprs' pointers stay
      *               valid); intern_clear frees the node outright. */
-    uint8_t  is_system;      /* 1: System`, 2: Mathilda` (Mathilda-only), 0: neither */
+    uint8_t  is_system;      /* 1: System`, 2: Mathilda` (Mathilda-only), 0: neither,
+                              * 3: System` by an explicit System`name spelling
+                              *    (intern_mark_system; issue #201) */
     uint8_t  has_def;
     /* Nonzero once an INERT fixed point (eval.c) has been stamped relying on
      * this symbol -- its having no value and no rules, as a leaf or a head, or

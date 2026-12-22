@@ -4810,7 +4810,9 @@ Expr* builtin_information(Expr* res) {
      * option lines (audit Information#1); the short form shows them only when
      * there is no usage to show instead. */
     SymbolDef* sd = symtab_lookup(sym_name);
-    bool internal_own = sd && sd->is_system;
+    /* A user's own System`name (is_system 3, issue #201) is not a kernel
+     * constant: its value is a definition and is shown. */
+    bool internal_own = sd && sd->is_system && sd->is_system != 3;
     char* defs = (doc && !long_form) ? NULL : render_definitions(sym_name, internal_own);
     if (doc || defs) {
         size_t n = (doc ? strlen(doc) : 0) + (defs ? strlen(defs) : 0) + 2;
