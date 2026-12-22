@@ -407,9 +407,9 @@ Out[3]= {}
   with `CDF[k] >= q` (`Quantile[d, 1]` is `n` / `Infinity`). Binomial `CDF` is the sum of the PDF (exact for exact
   `p`), `BetaRegularized[1 - p, n - k, k + 1]` past 200 terms; Poisson `CDF` is `E^-mu Sum[mu^j/j!, {j, 0, k}]`
   (`GammaRegularized[k + 1, mu]` past 200 terms). Chi-square `PDF` is `x^(nu/2-1) E^(-x/2)/(2^(nu/2) Gamma[nu/2])` for
-  `x > 0`, `CDF` is `GammaRegularized[nu/2, 0, x/2]`; its `Quantile` is a machine number for approximate input
-  (a local Newton/bisection inversion), `-2 Log[1 - q]` for `nu = 2`, and stays unevaluated for exact `q`, `nu`
-  otherwise. Approximate input: discrete `PDF` is evaluated in log space (Loader saddle point, O(1) in `n`, no
+  `x > 0`, `CDF` is `GammaRegularized[nu/2, 0, x/2]`; its `Quantile` is `2 InverseGammaRegularized[nu/2, 0, q]`
+  (exact `q` stays in that form, approximate `q` takes the inverse's machine or arbitrary-precision kernel; a
+  symbolic `q` gives the reference's `ConditionalExpression[Piecewise[...], 0 <= q <= 1]`). Approximate input: discrete `PDF` is evaluated in log space (Loader saddle point, O(1) in `n`, no
   overflow: `PDF[PoissonDistribution[10^8.], 10^8]`), discrete `Quantile` scans the lower tail for `q <= 1/2` and the
   survival function `1 - q` (formed in the input's own precision) above it, with a `1e-12` relative tie tolerance so
   `Quantile[BinomialDistribution[5, 0.5], 0.5]` is `2`; chi-square `Quantile` solves in log space (tails to `1e-300`,
@@ -418,6 +418,23 @@ Out[3]= {}
   exact distribution at an approximate point gives a real. `StandardDeviation[dist]` is `Sqrt[Variance[dist]]` also
   for approximate parameters. Invalid numeric parameters give `BinomialDistribution::intnm` / `prbrng` or `::posprm` and stay
   unevaluated. Symbolic `n` is left unevaluated.
+- `BetaDistribution[a, b]`, `GammaDistribution[a, b]` (shape `a`, scale `b`), `ErlangDistribution[k, l]`
+  (integer `k`, rate `l`), `StudentTDistribution[n]` and `FRatioDistribution[n, m]` (`src/ml/dist_betagamma.c`,
+  issue #222) support `PDF`, `CDF`, `Quantile`, `InverseCDF`, `Mean`, `Variance`, `Median` and
+  `RandomVariate`, with the reference system's formulas: the CDFs are `BetaRegularized[x, a, b]`,
+  `GammaRegularized[a, 0, x/b]`, `GammaRegularized[k, 0, l x]`, `BetaRegularized[n/(n + x^2), n/2, 1/2]/2` (x <= 0)
+  and `BetaRegularized[n x/(m + n x), n/2, m/2]`; the quantiles are their inverses --
+  `InverseBetaRegularized[q, a, b]`, `b InverseGammaRegularized[a, 0, q]`, `InverseGammaRegularized[k, 0, q]/l`,
+  `+-Sqrt[n] Sqrt[-1 + 1/InverseBetaRegularized[2 q, n/2, 1/2]]` (2 (1 - q) above 1/2) and
+  `m (-1 + 1/InverseBetaRegularized[1, -q, m/2, n/2])/n`. Exact input stays exact
+  (`Quantile[BetaDistribution[2, 3], 1/2]` is a `Root`, `Quantile[GammaDistribution[2, 1], 1/2]` is
+  `InverseGammaRegularized[2, 0, 1/2]`), approximate input is a number at the input's precision, a symbolic
+  probability gives the reference's `ConditionalExpression[Piecewise[...], 0 <= q <= 1]`, and a probability
+  outside `[0, 1]` leaves `Quantile` unevaluated. A List (packed or not) of probabilities goes to the inverse
+  in one call, so a packed vector stays on the inverse's buffer kernel; `RandomVariate` is inverse-transform
+  sampling at a packed vector of uniform draws from the user-visible stream (`SeedRandom` reproduces it).
+  A numeric parameter outside its domain is `Head::posprm` (`posint` for Erlang's `k`) and the call stays
+  unevaluated.
 - `UniformDistribution[{{a1, b1}, ...}]`, the uniform distribution on a box: `PDF` is `1/Product[bi - ai]` inside, `0` outside; `CDF` the product of the coordinates' CDFs; `Mean` the midpoints.
 
 ## CDF, Mean, Variance, Median, Quantile of a distribution

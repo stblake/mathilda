@@ -1,6 +1,6 @@
 # Special Functions
 
-Higher transcendental functions: the gamma function `Gamma`, the error function `Erf`, its complement `Erfc` and the imaginary error function `Erfi`, the digamma/polygamma family `PolyGamma`, the log-gamma function `LogGamma`, the harmonic numbers `HarmonicNumber`, the Pochhammer symbol (rising factorial) `Pochhammer`, the Riemann/Hurwitz zeta function `Zeta` (with the inert Stieltjes constants `StieltjesGamma`), the Hurwitz zeta function `HurwitzZeta`, the Bernoulli numbers and polynomials `BernoulliB`, the Euler numbers and polynomials `EulerE`, the polylogarithm `PolyLog`, the Lerch transcendent `LerchPhi`, the Dirichlet L-function `DirichletL`, the hypergeometric family `Hypergeometric0F1`, `Hypergeometric1F1`, `Hypergeometric2F1`, the generalized `HypergeometricPFQ`, their regularized forms `Hypergeometric0F1Regularized`, `Hypergeometric1F1Regularized`, `Hypergeometric2F1Regularized`, `HypergeometricPFQRegularized`, and the Tricomi confluent function `HypergeometricU`, the Airy functions `AiryAi` and `AiryBi`, the Lambert W function `ProductLog`, the Legendre functions of the first and second kind (and their associated forms) `LegendreP` and `LegendreQ`, the Jacobi polynomials `JacobiP`, the Riemann–Siegel functions `RiemannSiegelTheta` and `RiemannSiegelZ`, the Chebyshev polynomials of the first and second kind `ChebyshevT` and `ChebyshevU`, the Laguerre polynomials `LaguerreL`, the physicists' Hermite polynomials `HermiteH`, the Whittaker functions `WhittakerM` and `WhittakerW`, the parabolic cylinder function `ParabolicCylinderD`, the Gegenbauer polynomials `GegenbauerC`, the Jacobi theta functions `EllipticTheta` (with `EllipticThetaPrime`), the regularized incomplete beta function `BetaRegularized`, the Appell hypergeometric functions of two variables `AppellF1`, `AppellF2`, `AppellF3`, `AppellF4`, the Weierstrass elliptic functions `WeierstrassP`, `WeierstrassPPrime`, `WeierstrassZeta`, `WeierstrassSigma` (with `WeierstrassHalfPeriods` and `WeierstrassInvariants`), the Hankel functions `HankelH1`, `HankelH2` and the spherical Bessel functions `SphericalBesselJ`, `SphericalBesselY`, `SphericalHankelH1`, `SphericalHankelH2`, the Jacobi elliptic functions `JacobiSN` ... `JacobiSD` (with `JacobiAmplitude` and `InverseJacobiSN`, `InverseJacobiCN`, `InverseJacobiDN`), the even and odd Mathieu functions `MathieuC` and `MathieuS` (with `MathieuCPrime`, `MathieuSPrime`), and the Meijer G-function `MeijerG` (with a minimal `FunctionExpand`, and `MeijerGReduce`, which rewrites an expression in inactive G functions).
+Higher transcendental functions: the gamma function `Gamma`, the error function `Erf`, its complement `Erfc` and the imaginary error function `Erfi`, the digamma/polygamma family `PolyGamma`, the log-gamma function `LogGamma`, the harmonic numbers `HarmonicNumber`, the Pochhammer symbol (rising factorial) `Pochhammer`, the Riemann/Hurwitz zeta function `Zeta` (with the inert Stieltjes constants `StieltjesGamma`), the Hurwitz zeta function `HurwitzZeta`, the Bernoulli numbers and polynomials `BernoulliB`, the Euler numbers and polynomials `EulerE`, the polylogarithm `PolyLog`, the Lerch transcendent `LerchPhi`, the Dirichlet L-function `DirichletL`, the hypergeometric family `Hypergeometric0F1`, `Hypergeometric1F1`, `Hypergeometric2F1`, the generalized `HypergeometricPFQ`, their regularized forms `Hypergeometric0F1Regularized`, `Hypergeometric1F1Regularized`, `Hypergeometric2F1Regularized`, `HypergeometricPFQRegularized`, and the Tricomi confluent function `HypergeometricU`, the Airy functions `AiryAi` and `AiryBi`, the Lambert W function `ProductLog`, the Legendre functions of the first and second kind (and their associated forms) `LegendreP` and `LegendreQ`, the Jacobi polynomials `JacobiP`, the Riemann–Siegel functions `RiemannSiegelTheta` and `RiemannSiegelZ`, the Chebyshev polynomials of the first and second kind `ChebyshevT` and `ChebyshevU`, the Laguerre polynomials `LaguerreL`, the physicists' Hermite polynomials `HermiteH`, the Whittaker functions `WhittakerM` and `WhittakerW`, the parabolic cylinder function `ParabolicCylinderD`, the Gegenbauer polynomials `GegenbauerC`, the Jacobi theta functions `EllipticTheta` (with `EllipticThetaPrime`), the regularized incomplete gamma and beta functions `GammaRegularized` and `BetaRegularized` with their inverses `InverseGammaRegularized` and `InverseBetaRegularized`, the Appell hypergeometric functions of two variables `AppellF1`, `AppellF2`, `AppellF3`, `AppellF4`, the Weierstrass elliptic functions `WeierstrassP`, `WeierstrassPPrime`, `WeierstrassZeta`, `WeierstrassSigma` (with `WeierstrassHalfPeriods` and `WeierstrassInvariants`), the Hankel functions `HankelH1`, `HankelH2` and the spherical Bessel functions `SphericalBesselJ`, `SphericalBesselY`, `SphericalHankelH1`, `SphericalHankelH2`, the Jacobi elliptic functions `JacobiSN` ... `JacobiSD` (with `JacobiAmplitude` and `InverseJacobiSN`, `InverseJacobiCN`, `InverseJacobiDN`), the even and odd Mathieu functions `MathieuC` and `MathieuS` (with `MathieuCPrime`, `MathieuSPrime`), and the Meijer G-function `MeijerG` (with a minimal `FunctionExpand`, and `MeijerGReduce`, which rewrites an expression in inactive G functions).
 
 **Machine overflow/underflow** on a machine-precision argument never leaks a libm
 `inf.0`/`nan`: `Gamma[256.] → 3.35…×10^504`, `Erfi[30.] → 1.38…×10^389`,
@@ -4253,13 +4253,13 @@ Hypergeometric2F1[a, 1 - b, a + 1, z]` (its analytic continuation to complex
 arguments and `z` outside `[0, 1]`). `BetaRegularized[z0, z1, a, b]` gives
 `I_z1(a, b) - I_z0(a, b)`.
 
-- **Wave 6.** The machine continued fraction declines when it needs more than 64
-  levels (near the transition point of large parameters, where its rounding
-  accumulated to 1.3e-13 at `a = b = 10^6`); arb then answers (20-30 ms), so
-  `BetaRegularized[0.5, 1.*^6, 1.*^6]` is `0.5`.
+- **Issue #222.** The machine kernel is now the shared `sf_ibeta_pq` (BFRAC / BPSER);
+  large parameters no longer fall back to arb at 20-30 ms (`BetaRegularized[0.5, 1.*^6,
+  1.*^6]` is `0.5` in a few microseconds).
 
-- **Exact rules** (the reference system's): a non-positive integer `a` gives `1`, a
-  non-positive integer `b` gives `0` (also for machine `0.`); `a = 1` gives
+- **Exact rules** (the reference system's): `z = 0, 1` give `0, 1` for numeric
+  `a, b > 0` (`BetaRegularized[1, 1/2, 3] = 1`), `BetaRegularized[z, z, a, b] = 0`; a
+  non-positive integer `a` gives `1`, a non-positive integer `b` gives `0` (also for machine `0.`); `a = 1` gives
   `1 - (1 - z)^b`, `b = 1` gives `z^a - 0^a`; an exact numeric `z` with positive
   integer `a`, `b` the terminating binomial sum (`BetaRegularized[1/2, 2, 3] =
   11/16`, `BetaRegularized[1/5, 1/2, 2, 3] = 5067/10000`); other exact calls
@@ -4267,18 +4267,30 @@ arguments and `z` outside `[0, 1]`). `BetaRegularized[z0, z1, a, b]` gives
   prints an exact `1`, which would make a packed result two-headed).
 - **Machine kernel** `sf_machine_betareg` (scalar, packed / `NDArray` through the
   n-ary map -- one kernel for both arities, `nargs_alt` -- and `Compile[]` at scalar
-  and rank 1 for both forms): for `0 <= z <= 1`, `a, b > 0` the continued fraction
-  (modified Lentz, DLMF 8.17.22) on `I_z(a, b)` or `1 - I_(1-z)(b, a)`, times the
-  prefactor `z^a (1-z)^b/(a Beta[a, b])` -- `pow` and the shared machine `Beta` for
-  small parameters, the Stirling form with a `log1p(u) - u` exponent (whose linear
-  parts cancel exactly) for `a, b >= 10` -- with `1 - z` as a double-double. A
-  complement below `1/8`, an exponent beyond 64, a non-converging fraction, and
-  every complex, out-of-range or negative-parameter call go to arb
-  (`acb_hypgeom_beta_lower`, regularized) inside the kernel. For `a + b >= 1e7`,
-  where the fraction is not calibrated, a `z` on the complement side whose
-  complement has a rigorous upper bound below `e^-48` answers exactly `1.`
-  (`BetaRegularized[0.5, 2, 1.*^10]`, which hung in arb's `2F1(a, 1 - b; a + 1; z)`
-  with a 10^10-sized parameter; audit BetaRegularized#1).
+  and rank 1 for both forms). For `0 <= z <= 1`, `a, b > 0` it is `sf_ibeta_pq`
+  (`src/special_functions/sf_machine_incbeta.c`, shared with `InverseBetaRegularized`):
+  `z` and `1 - z` carried as an exact pair; on the side of the mean (`z <= a/(a+b)`)
+  `I` directly, else `J = I_(1-z)(b, a)`, the other as the complement; the value is
+  the prefactor `z^a (1-z)^b/B(a, b)` over DiDonato and Morris's continued fraction
+  BFRAC (ACM TOMS 18 (1992); Boost's `ibeta_fraction2`), whose partial denominators
+  carry `lambda = a (1 - z) - b z` formed from the exact pair -- unlike DLMF 8.17.22 it
+  stays well conditioned at the transition point of large and unbalanced parameters
+  (`a = 66, b = 73641, z = 9.1e-4`: 4 ulp, where the old fraction lost 11,000) and needs
+  no cap on its depth (`a = b = 10^6` at `z = 0.5` in 552 levels) -- evaluated backward,
+  division-free, from a depth located by Wallis's recurrences. For a parameter `<= 1`
+  with `b z <= 0.7` the power series BPSER, with the complement formed by `expm1`
+  (small `a` puts `I` next to 1). The prefactor: `pow`, `pow` and three `tgamma`s for
+  `a, b < 10`; the Stirling form `sqrt(a b/(2 pi n)) exp(a log1pmx(u) + b log1pmx(v) +
+  S(n) - S(a) - S(b))`, whose two `log1pmx` terms are both `<= 0`, for `a, b >= 10`
+  (the log of the ratio directly far from the mean); a Stirling-difference `Beta` where
+  `Gamma(a + b)` overflows. Genuinely complex arguments with `|z| <= 0.8`, `|a|, |b| <= 12`
+  and `|a Log z| <= 4` take `sf_ibeta_complex` (the continuation's series
+  `z^a/B(a, b) sum (1-b)_n z^n/(n! (a+n))` in (re, im) arithmetic, declined where its
+  terms cancel). What these decline -- other complex, out-of-range or negative-parameter
+  calls, and `a + b >= 1e7` beyond the exactly-`1.` rule below -- goes to the previous
+  routes and to arb (`acb_hypgeom_beta_lower`, regularized) inside the kernel. For `a + b >= 1e7`, a `z` on the complement side whose complement has a
+  rigorous upper bound below `e^-48` answers exactly `1.` (audit BetaRegularized#1).
+  The four-argument form differences the small pair (`sf_ibeta_diff`).
 - **Arbitrary precision**: `arb_hypgeom_beta_lower` (real `z` in `[0, 1]`) /
   `acb_hypgeom_beta_lower` on the shared precision ladder; the four-argument form
   on its own ladder, so a cancelling difference climbs.
@@ -4287,18 +4299,17 @@ arguments and `z` outside `[0, 1]`). `BetaRegularized[z0, z1, a, b]` gives
   BetaRegularized[z, a, b] (Log[z] - PolyGamma[0, a] + PolyGamma[0, a + b])`; in
   `b` the same through `I_z(a, b) = 1 - I_(1-z)(b, a)` (checked against central
   differences at 30 digits); the four-argument form as the difference.
-- **Accuracy** against mpmath at 40 digits (600 points): `0 <= z <= 1`, `a, b` in
-  `[0.01, 100]` median 0.9 ulp, max 59 ulp; complex / out-of-range / negative
-  parameters (arb) max 0.9 ulp. The reference system prints
-  `BetaRegularized[0.3, 200., 300.] = 1.0496985243291939*10^-6` (true
+- **Accuracy**: `tools/incgamma_beta_sweep.py` (3000 random points, `a, b` in
+  `[1e-3, 1e5]`, `z` around the mean, uniform and in both tails, against mpmath at 50
+  digits at the exact double inputs): median 0 ulp, within a small multiple of the
+  problem's condition number everywhere (the deep tails of large parameters, whose
+  exponent has several hundred units, are where the ulps are); complex /
+  out-of-range / negative parameters (arb) are correctly rounded. The reference system
+  prints `BetaRegularized[0.3, 200., 300.] = 1.0496985243291939*10^-6` (true
   `1.04969852432929467*10^-6`).
-- **Performance** (2.2 GHz Intel): scalar 0.44 µs (wolframscript 1.5 µs; SciPy
-  `betainc` 2.2 µs per Python call, mpmath 156 µs); 10^6 packed 0.049 s (SciPy
-  0.36 s, wolframscript 1.8 s); `a, b = 200, 300` over 10^5 points 0.058 s (SciPy
-  0.037 s); complex 68 µs (wolframscript 95 µs, mpmath 247 µs); 50 digits 130 µs
-  (wolframscript 15 µs, mpmath 235 µs). Open: the 50-digit case is arb-bound, and
-  far tails at large parameters (`a, b ~ 10^3`, values below `e^-64`) fall back to
-  arb at milliseconds per point, where SciPy answers in double.
+- **Performance**: the table under issue #222 in `docs/spec/changelog/2026-12-21.md`
+  (machine scalar and packed against SciPy, mpmath, the reference system and Maxima; 30,
+  100 and 1000 digits).
 
 Attributes: `Listable`, `NumericFunction`, `Protected`.
 
@@ -6381,26 +6392,87 @@ Infinity]`, and inexact poles answering the exact call's infinity -- `Factorial[
 - Surfaces: the raw-double helper in `src/special_functions/sf_extra.c` is the scalar path for machine arguments, the packed / `NDArray` element kernel (on `AWARE`) and the `Compile[]` lowering; other inexact arguments (MPFR working precision, or where the helper declines) evaluate the defining template, which is also the `WorkingPrecision -> n` lowering (`compile_mgd_special.c`). Exact arguments are kept only when the template closes; otherwise the call stays unevaluated.
 
 ## GammaRegularized
-- `GammaRegularized[a, z]` is `Gamma[a, z]/Gamma[a]` and `GammaRegularized[a, z0, z1]` is
-  `Gamma[a, z0, z1]/Gamma[a]`. `GammaRegularized[2, 1]` is `2/E`, `GammaRegularized[a, 0]` is `1`,
-  `GammaRegularized[a, Infinity]` is `0`. Binary kernel through the shared upper-incomplete-gamma
-  and Lanczos helpers (real in, real out; it declines at a pole of `Gamma[a]`, where the
-  template's limit answers). `Listable`, `NumericFunction`, `Protected`.
+- `GammaRegularized[a, z]` is the regularized upper incomplete gamma function
+  `Q(a, z) = Gamma[a, z]/Gamma[a]`; `GammaRegularized[a, z0, z1]` is `Q(a, z0) - Q(a, z1)`,
+  so `GammaRegularized[a, 0, z]` is the lower function `P(a, z)` (`src/special_functions/gammaregularized.c`).
+  `Listable`, `NumericFunction`, `Protected`; `argt` / `argtu` outside 2 or 3 arguments.
+- **Exact and symbolic values** (the reference system's): `Q(a, Infinity) = 0`; `Q(a, z) = 0` for a
+  non-positive integer `a` (also machine: `GammaRegularized[-1., 2.]` is `0`); `Q(1, z) = E^-z`;
+  `Q(n, z) = E^-z Sum[z^k/k!, {k, 0, n-1}]` for a positive integer `n` and a RATIONAL `z`
+  (`GammaRegularized[2, 3/2] = 5/(2 E^(3/2))`; `GammaRegularized[2, Pi]` stays); `Q(a, 0) = 1` for a
+  numeric `a` with `Re a > 0` (also at `z = 0.`), `ComplexInfinity` for `Re a < 0`, `Indeterminate` on
+  `Re a = 0`; `GammaRegularized[a, 0]` with a symbolic `a` stays. Three arguments: `[a, z, z] = 0`
+  (except `[a, 0, 0]` with a symbolic `a`), `[a, z0, Infinity] = GammaRegularized[a, z0]`,
+  `[1, z0, z1] = E^-z0 - E^-z1`; other exact calls stay (`GammaRegularized[3, 1, 2]`,
+  `GammaRegularized[1/2, 1]`).
+- **Machine** (one helper, `sf_machine_gammareg` / `sf_machine_gammareg3`, behind the scalar builtin, the
+  packed / `NDArray` binary and n-ary kernels and `Compile[]` at scalar and rank 1): real `a > 0`,
+  `z >= 0` go to `sf_igamma_pq` (`src/special_functions/sf_machine_incgamma.c`): Temme's uniform
+  expansion (DLMF 8.12.8, a generated 25 x 40 table of `c_k(eta)` Taylor coefficients,
+  `tools/gen_incgamma_tables.py`) for `a > 20` and `|eta| <= 1.2`; otherwise the positive series for `P`,
+  Legendre's continued fraction for `Q` (evaluated backward as a division-free ratio from a measured
+  depth bound), or the small-`x` series of `Q` with `1 - x^a/Gamma(1+a)` formed by `expm1` and an
+  `lgamma(1+a)` Taylor series. The smaller of `P` and `Q` is computed directly, the other as its
+  complement; the three-argument form differences the pair that is small. Genuinely complex arguments
+  take `sf_igamma_q_complex` (Legendre's fraction for `|z| > 1.5 |a| + 4`, else the series of `P` and its
+  complement, in (re, im) arithmetic; it declines where the series' terms cancel or the complement
+  does, ~5% of a random sweep), then `sfx_gamma_regularized_c` (arb at 53 bits), which also takes real
+  `z < 0` and `a < 0`. A value outside the normal double range declines to arbitrary precision at 53 bits.
+- **Arbitrary precision**: `flint_num_gammareg` -- arb's real regularized `P`/`Q`
+  (`arb_hypgeom_gamma_lower/upper`, regularized) for real `a > 0`, `z >= 0`, acb's regularized upper
+  function otherwise, on the shared precision ladder.
 - `D[GammaRegularized[a, z], z]` is `-z^(a - 1) E^-z/Gamma[a]` (chain rule applied; the
   three-argument form differentiates as `Q(a, z0) - Q(a, z1)`). The derivative in `a` stays
   `Derivative[1, 0][GammaRegularized][a, z]`, as in the reference system.
 
 ## InverseGammaRegularized
-- `InverseGammaRegularized[a, s]` is the `x` with `GammaRegularized[a, x] == s` (the inverse of
-  the upper regularized incomplete gamma function). `InverseGammaRegularized[a, 0]` is `Infinity`
-  and `InverseGammaRegularized[a, 1]` is `0`. Numeric for real `a > 0` and real `0 < s < 1` when
-  at least one argument is inexact: machine arguments give a machine result, MPFR arguments the
-  lowest MPFR precision among them. Exact arguments, symbolic arguments, `a <= 0`, and `s`
-  outside `[0, 1]` stay unevaluated (no message). Algorithm (`src/special_functions/invgammareg.c`):
-  a closed-form seed (held as `ln x`, so a root below the double range does not underflow), then
-  safeguarded Halley iteration on `ln(Q(a, x)/s)` at an MPFR working precision raised by the bits
-  lost to the conditioning of `s` near 1. `Listable`, `NumericFunction`, `Protected`. The
-  three-argument form is not implemented.
+- `InverseGammaRegularized[a, s]` is the `x` with `GammaRegularized[a, x] == s` (the inverse of the
+  upper function); `InverseGammaRegularized[a, z0, s]` is the `x` with `GammaRegularized[a, z0, x] == s`,
+  i.e. `Q(a, x) = Q(a, z0) - s` -- `InverseGammaRegularized[a, 0, p]` inverts the lower function
+  `P(a, x) = p`, the gamma-distribution quantile (`src/special_functions/invgammareg.c`).
+  `Listable`, `NumericFunction`, `Protected`; `argt` / `argtu` outside 2 or 3 arguments.
+- **Exact and symbolic values**: `[a, Infinity, s] = InverseGammaRegularized[a, -s]` for every `s`;
+  `[a, 0] = Infinity` and `[a, 1] = 0` (`0.` for an inexact `a`) for a numeric `a > 0`
+  (`InverseGammaRegularized[a, 0]` with a symbolic `a` stays); `[a, 0, 0] = 0`, `[a, 0, 1] = Infinity`;
+  `[1, s] = -Log[s]` for an exact numeric `s` (`InverseGammaRegularized[1, 1/3] = Log[3]`). Other exact
+  calls, complex arguments, `a <= 0` and a target outside `[0, 1]` stay unevaluated, without a message.
+  A target of exactly 0 gives `Infinity` (`InverseGammaRegularized[2, 1., Q(2, 1.)]`); `s = 0` in the
+  three-argument form gives `z0` itself.
+- **Machine** (`sf_machine_invgammareg` / `sf_machine_invgammareg3`, shared by every machine surface):
+  `sf_igamma_inv` takes both targets `p` and `q = 1 - p` and works on the smaller; the initial
+  approximation of DiDonato and Morris (ACM TOMS 12 (1986), eqs. 21-36) is refined by Halley's method on
+  `ln(F(x)/t)` (nearly linear in the tails), safeguarded by a bracket, with a Newton step in `ln x` where a
+  step leaves it; it stops after a Halley step below `1e-7` relative (the cubic convergence leaves
+  `~1e-21`). An answer outside the normal double range (`InverseGammaRegularized[0.00001, 0.5] ~
+  e^-69315`) declines to arbitrary precision at 53 bits, which keeps the exponent.
+- **Arbitrary precision**: `flint_num_inverse_gammareg` -- Newton's method in `ln x` on arb's regularized
+  `P`/`Q`, the working precision doubled at each step from the machine root (the whole inverse costs
+  about two forward evaluations at the target precision); tails beyond the double range start from the
+  asymptotic forms.
+
+## InverseBetaRegularized
+- `InverseBetaRegularized[s, a, b]` is the `x` in `[0, 1]` with `BetaRegularized[x, a, b] == s` (the
+  beta-distribution quantile); `InverseBetaRegularized[z0, s, a, b]` is the `x` with
+  `BetaRegularized[z0, x, a, b] == s`, i.e. `I_x(a, b) = I_z0(a, b) + s` (`src/special_functions/invbetareg.c`).
+  `Listable`, `NumericFunction`, `Protected`; `argt` outside 3 or 4 arguments.
+- **Exact values** for an exact rational `0 < s < 1` (the reference system's): `a = b = 1/2` gives
+  `Sin[Pi s/2]^2` (`InverseBetaRegularized[1/3, 1/2, 1/2] = 1/4`); positive integers `a, b <= 50` give the
+  root in `(0, 1)` of `den(s) I_x(a, b) - num(s)` as a `Root` object, which reduces itself where it can
+  (`InverseBetaRegularized[1/3, 2, 3] = Root[-1 + 18 #1^2 - 24 #1^3 + 9 #1^4 &, 2]`,
+  `InverseBetaRegularized[1/3, 2, 1] = 1/Sqrt[3]`); `a = 1/2, b = n <= 50` gives `(1 - 2 y)^2` with
+  `y = InverseBetaRegularized[(1 - s)/2, n, n]`, and `a = n, b = 1/2` gives `4 y (1 - y)` with
+  `y = InverseBetaRegularized[s/2, n, n]`; `s = 0, 1` give `0, 1` for numeric `a, b > 0`. The
+  four-argument form with exact arguments becomes `InverseBetaRegularized[I_z0 + s, a, b]` where that
+  target is an exact rational in `[0, 1]` and closes (`InverseBetaRegularized[1/4, 1/3, 1, 1] = 7/12`).
+  Anything else exact stays, as do complex arguments, parameters `<= 0` and targets outside `[0, 1]`.
+- **Machine** (`sf_machine_invbetareg` / `sf_machine_invbetareg4`, one n-ary kernel for both arities,
+  shared by every machine surface): `sf_ibeta_inv` (`src/special_functions/sf_machine_incbeta.c`) iterates
+  in whichever of `x` and `1 - x` is small (an answer next to 1 keeps its digits), from the Numerical
+  Recipes / A&S 26.5.22 normal-quantile approximation or the power-law tails (which also detect an
+  answer below `DBL_MIN` -- declined to arbitrary precision -- or within `2^-54` of 1 -- exactly `1.`),
+  by Halley's method on `ln(F/t)` with a bracket, over the forward kernel `sf_ibeta_pq`.
+- **Arbitrary precision**: `flint_num_inverse_betareg` -- Newton in `ln x` (of the smaller of `x`,
+  `1 - x`) on `arb_hypgeom_beta_lower`, precision doubled per step from the machine root.
 
 ## Hypergeometric2F1Regularized, Hypergeometric1F1Regularized, Hypergeometric0F1Regularized, HypergeometricPFQRegularized
 - The regularized hypergeometric functions `pFq(a; b; z)/(Gamma[b1] ... Gamma[bq])`:
