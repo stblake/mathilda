@@ -279,6 +279,9 @@ bool sf_machine_betareg(double zr, double zi, double ar, double ai, double br, d
     double v;
     if (real && br_real(zr, ar, br, &v)) return br_out(v, 0.0, rr, ri);
     double vr, vi;
+    /* genuinely complex arguments: the machine series first (|z| <= 0.8,
+     * moderate parameters; ~1 us against arb's ~40 us) */
+    if (!real && sf_ibeta_complex(zr, zi, ar, ai, br, bi, &vr, &vi)) return br_out(vr, vi, rr, ri);
     if (!flint_betareg_d(zr, zi, ar, ai, br, bi, &vr, &vi)) return false;
     if (real && zr >= 0.0 && zr <= 1.0) vi = 0.0;
     return br_out(vr, vi, rr, ri);

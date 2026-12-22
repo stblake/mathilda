@@ -472,3 +472,72 @@ bool sf_ibeta_inv4(double z0, double s, double a, double b, double* z) {
     if (!(pt >= 0.0) || !(qt >= 0.0)) return false;
     return sf_ibeta_inv(a, b, pt, qt, z);
 }
+
+/* ---- complex arguments ------------------------------------------------------- */
+
+static void ibc_mul(double a, double b, double c, double d, double* r, double* i) {
+    *r = a * c - b * d; *i = a * d + b * c;
+}
+static bool ibc_div(double a, double b, double c, double d, double* r, double* i) {
+    if (fabs(c) >= fabs(d)) {
+        if (c == 0.0) return false;
+        double t = d / c, den = c + d * t;
+        *r = (a + b * t) / den; *i = (b - a * t) / den;
+    } else {
+        double t = c / d, den = c * t + d;
+        *r = (a * t + b) / den; *i = (b * t - a) / den;
+    }
+    return isfinite(*r) && isfinite(*i);
+}
+
+/* I_z(a, b) for complex z, a, b with |z| <= 0.8: the reference's continuation
+ * z^a/(a B(a, b)) 2F1(a, 1 - b; a + 1; z) (principal z^a), summed as
+ *     z^a/B(a, b) sum_n c_n z^n/(a + n),  c_n = (1 - b)_n/n!,
+ * in (re, im) arithmetic with the shared complex machine Beta.  False -- the
+ * caller takes arb at 53 bits -- for |z| > 0.8, a non-positive integer a, or
+ * terms that rise far above the sum (cancellation). */
+bool sf_ibeta_complex(double zr, double zi, double ar, double ai, double br, double bi,
+                      double* rr, double* ri) {
+    if (!isfinite(zr) || !isfinite(zi) || !isfinite(ar) || !isfinite(ai) ||
+        !isfinite(br) || !isfinite(bi)) return false;
+    double az = hypot(zr, zi);
+    if (!(az > 0.0) || az > 0.8) return false;
+    if (ai == 0.0 && ar <= 0.0 && ar == floor(ar)) return false;
+    /* only where every rounding stays a few ulps: moderate parameters (the
+     * complex Beta and the series terms) and |a Log z| <= 4 (z^a = exp of it);
+     * the rest is arb's */
+    if (hypot(ar, ai) > 12.0 || hypot(br, bi) > 12.0 ||
+        hypot(ar, ai) * hypot(log(az), atan2(zi, zr)) > 4.0) return false;
+    double Br, Bi;
+    if (!sfg_beta_c(ar, ai, br, bi, &Br, &Bi) || !(hypot(Br, Bi) > 0.0)) return false;
+    double cr = 1.0, ci = 0.0;                   /* c_n z^n */
+    double sr, si;
+    if (!ibc_div(1.0, 0.0, ar, ai, &sr, &si)) return false;   /* n = 0: 1/a */
+    double big = hypot(sr, si);
+    int small = 0;
+    for (int n = 1; n < 400; n++) {
+        /* c_n z^n = c_(n-1) z^(n-1) (n - b) z / n */
+        double fr = (n - br) / n, fi = -bi / n, tr, ti;
+        ibc_mul(cr, ci, fr, fi, &tr, &ti);
+        ibc_mul(tr, ti, zr, zi, &cr, &ci);
+        double ur, ui;
+        if (!ibc_div(cr, ci, ar + n, ai, &ur, &ui)) return false;
+        sr += ur; si += ui;
+        double m = hypot(ur, ui), sm = hypot(sr, si);
+        if (m > big) big = m;
+        if (m <= 0.25 * IB_EPS * sm) { if (++small == 2) break; }
+        else small = 0;
+        if (n == 399) return false;
+    }
+    double sm = hypot(sr, si);
+    if (!(sm > 0.0) || big > 2.0 * sm) return false;
+    /* z^a = exp(a Log z) */
+    double lr = log(az), li = atan2(zi, zr), er, ei;
+    ibc_mul(ar, ai, lr, li, &er, &ei);
+    double e = exp(er);
+    if (!isfinite(e) || e == 0.0) return false;
+    double pr = e * cos(ei), pi_ = e * sin(ei), qr, qi;
+    if (!ibc_div(pr, pi_, Br, Bi, &qr, &qi)) return false;
+    ibc_mul(qr, qi, sr, si, rr, ri);
+    return isfinite(*rr) && isfinite(*ri);
+}

@@ -92,9 +92,17 @@ static double ig_stirling(double a) {
 double sf_igamma_fac(double a, double x) {
     if (!(x > 0.0)) return 0.0;
     if (a <= 170.0) {
+        double g = tgamma(a);
+        /* a ln x - x small: one exp of it is within ~|l| + 1 ulp, and log + exp
+         * cost two thirds of pow + exp */
+        double l = a * log(x) - x;
+        if (fabs(l) <= 2.0 && isfinite(g) && g > 0.0) {
+            double r = exp(l) / g;
+            if (isfinite(r) && r >= DBL_MIN) return r;
+        }
         /* pow, exp and tgamma are each within an ulp or two whatever the size
          * of their results: the most accurate route while all stay normal */
-        double g = tgamma(a), px = pow(x, a), ex = exp(-x);
+        double px = pow(x, a), ex = exp(-x);
         if (isfinite(g) && g > 0.0 && isfinite(px) && px >= DBL_MIN && ex >= DBL_MIN) {
             double r = (px / g) * ex;
             if (isfinite(r) && r >= DBL_MIN) return r;

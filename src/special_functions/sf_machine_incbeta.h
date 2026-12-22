@@ -34,4 +34,10 @@ bool sf_ibeta_inv(double a, double b, double p, double q, double* x);
  * I_z = I_z0 + s.  False when that target is outside [0, 1]. */
 bool sf_ibeta_inv4(double z0, double s, double a, double b, double* z);
 
+/* I_z(a, b) for complex z, a, b (|z| <= 0.8; the analytic continuation
+ * z^a/(a B(a, b)) 2F1(a, 1 - b; a + 1; z)); false outside its range or where the
+ * series cancels (the caller takes arb at 53 bits). */
+bool sf_ibeta_complex(double zr, double zi, double ar, double ai, double br, double bi,
+                      double* rr, double* ri);
+
 #endif /* MATHILDA_SF_MACHINE_INCBETA_H */
