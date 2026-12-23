@@ -102,6 +102,7 @@ static const ArityRow ARITY_ROWS[] = {
     { "KelvinKer",        1, 2, NOOPT },
     { "KelvinKei",        1, 2, NOOPT },
     { "StieltjesGamma",   1, 2, NOOPT },
+    { "Cyclotomic",       2, 2, NOOPT },
     { "Piecewise",        1, 2, NOOPT },
     { "MathieuCharacteristicA", 2, 2, NOOPT },
     { "QPochhammer",      1, 3, NOOPT },

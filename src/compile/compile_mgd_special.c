@@ -85,6 +85,7 @@ static const MgdSpecialEntry g_table[] = {
     { "Coth",                   1, 1, RC_ },
     { "Csch",                   1, 1, RC_ },
     { "CubeRoot",               1, 1, R_  },
+    { "Cyclotomic",             2, 2, RC_ },   /* literal index n               */
     { "DirichletL",             3, 3, RCO_ },  /* complex characters */
     { "EllipticE",              1, 2, RC_ },
     { "EllipticNomeQ",          1, 1, RC_ },

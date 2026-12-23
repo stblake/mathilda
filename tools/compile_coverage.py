@@ -166,6 +166,13 @@ HEAD_SHAPES = {
         ("sg_sk", "scalar", "{{k, _Integer}, {x, _Real}}", "StieltjesGamma[k, x]"),
         ("sg_v",  "array",  "{{v, _Real, 1}}", "StieltjesGamma[2, v]"),
     ],
+    # Cyclotomic[n, x]: the same exact-Integer index (Cyclotomic[2., x] is
+    # Cyclotomic::intnm).
+    "Cyclotomic": [
+        ("cy_s",  "scalar", "{{x, _Real}}",    "Cyclotomic[105, x]"),
+        ("cy_sk", "scalar", "{{k, _Integer}, {x, _Real}}", "Cyclotomic[k, x]"),
+        ("cy_v",  "array",  "{{v, _Real, 1}}", "Cyclotomic[105, v]"),
+    ],
     # GammaRegularized[a, z] and [a, z0, z1] (z0 = 0: the lower function).
     "GammaRegularized": [
         ("gr_s",  "scalar", "{{x, _Real}}",    "GammaRegularized[2.5, x]"),
@@ -526,6 +533,7 @@ PREC_BODIES = {
     "PolyLog": ["PolyLog[1/3, x]", "PolyLog[2, 1, x]"],
     "ProductLog": ["ProductLog[x]", "ProductLog[-1, -x/3]"],
     "StieltjesGamma": ["StieltjesGamma[1, x]"],
+    "Cyclotomic": ["Cyclotomic[105, x]"],
     "MathieuC": ["MathieuC[2/5, 1/3, x]"],
     "MathieuS": ["MathieuS[2/5, 1/3, x]"],
     "MathieuCPrime": ["MathieuCPrime[2/5, 1/3, x]"],

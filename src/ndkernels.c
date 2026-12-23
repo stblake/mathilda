@@ -38,6 +38,7 @@
 #include "mth_machine_elem.h"               /* the one machine elementary function (scalar/ND/VM) */
 #include "piecewise.h"                         /* Unitize machine helpers */
 #include "numbertheory/numbertheory.h"          /* factorialpower_machine */
+#include "numbertheory/cyclotomic.h"            /* cyclo_machine_r/_c, cyclo_exact_i64 */
 #include "special_functions/sf_machine.h"
 #include "special_functions/sf_machine_gamma.h"
 #include "special_functions/sf_machine_expint.h"
@@ -1129,6 +1130,30 @@ static bool ndk_ParabolicCylinderD_c(double are, double aim, double bre, double 
 static const NDBinaryKernel NDKB_ParabolicCylinderD = { .cplx = ndk_ParabolicCylinderD_c,
   .real_closed = true };
 
+/* Cyclotomic[n, x]: the product formula in scaled doubles (cyclotomic.c),
+ * real or complex x, shared with the scalar builtin and Compile[]. The index n
+ * must be an exact Integer (Cyclotomic[2., x] is Cyclotomic::intnm), hence
+ * a0_exact_int; it reaches the kernel as a double, exact to 2^53. An int64
+ * buffer takes the exact arm (cyclo_exact_i64), which declines -- to the List
+ * path's GMP answer -- for a value past int64. An exact 0 is a genuine value
+ * (Cyclotomic[1, 1.]), so the lanes are checked for range only. */
+static bool ndk_Cyclotomic_c(double are, double aim, double bre, double bim,
+                             double* ore, double* oim) {
+    if (aim != 0.0 || are != floor(are) || are < 0.0 || are > 9007199254740992.0)
+        return false;
+    int64_t n = (int64_t)are;
+    if (bim == 0.0) {
+        double v; if (!cyclo_machine_r(n, bre, &v)) return false;
+        *ore = v; *oim = 0.0; return true;
+    }
+    return cyclo_machine_c(n, bre, bim, ore, oim);
+}
+static bool ndk_Cyclotomic_ii(int64_t n, int64_t x, int64_t* out) {
+    return cyclo_exact_i64(n, x, out);
+}
+static const NDBinaryKernel NDKB_Cyclotomic = { .cplx = ndk_Cyclotomic_c, .real_closed = true,
+  .to_int_i = ndk_Cyclotomic_ii, .to_int = true, .a0_exact_int = true };
+
 /* GegenbauerC[n, z] = 2 ChebyshevT[n, z]/n: sf_machine_gegenbauer2_c, the
  * scalar builtin's helper. Complex beyond z = -1 for a non-integer n, so not
  * real-closed. */
@@ -1560,6 +1585,7 @@ static const NDBinaryKernel* const ND_LANE_RANGE_B[] = {
     &NDKB_Mod, &NDKB_Quotient, &NDKB_Unitize, &NDKB_Log, &NDKB_Binomial,
     &NDKB_Pochhammer, &NDKB_QPochhammer, &NDKB_Erf,
     &NDKB_UnitTriangle,   /* UnitTriangle[0.3, 2.] is a genuine 0. */
+    &NDKB_Cyclotomic,     /* Cyclotomic[1, 1.] is a genuine 0. */
 };
 #define ND_COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
@@ -1669,6 +1695,7 @@ void ndkernels_init(void) {
     REG_B(ExpIntegralE, NDKB_ExpIntegralE);
     REG_B(ChebyshevT,  NDKB_ChebyshevT);
     REG_B(ChebyshevU,  NDKB_ChebyshevU);
+    REG_B(Cyclotomic,  NDKB_Cyclotomic);  /* Cyclotomic[n, x] (array x) */
     REG_B(LaguerreL,   NDKB_LaguerreL);   /* LaguerreL[n, x] (array x) */
     REG_B(HermiteH,    NDKB_HermiteH);    /* HermiteH[n, x] (array x) */
     REG_B(ParabolicCylinderD, NDKB_ParabolicCylinderD); /* D_nu(z), real nu */

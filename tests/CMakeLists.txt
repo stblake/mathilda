@@ -546,6 +546,7 @@ set(COMMON_SRC
     ../src/numbertheory/divisors.c
     ../src/numbertheory/divisorsigma.c
     ../src/numbertheory/moebiusmu.c
+    ../src/numbertheory/cyclotomic.c
     ../src/numbertheory/liouvillelambda.c
     ../src/numbertheory/mangoldtlambda.c
     ../src/numbertheory/primeomega.c
@@ -1870,6 +1871,10 @@ add_test(NAME mixed_numericalize_tests COMMAND mixed_numericalize_tests)
 add_executable(moebiusmu_tests test_moebiusmu.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(moebiusmu_tests PRIVATE ../src)
 add_test(NAME moebiusmu_tests COMMAND moebiusmu_tests)
+
+add_executable(cyclotomic_tests test_cyclotomic.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(cyclotomic_tests PRIVATE ../src)
+add_test(NAME cyclotomic_tests COMMAND cyclotomic_tests)
 
 add_executable(factorinteger_tests test_factorinteger.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(factorinteger_tests PRIVATE ../src ../src/numbertheory/factorinteger)

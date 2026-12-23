@@ -222,6 +222,7 @@ const char* SYM_KelvinKei = NULL;
 const char* SYM_LogIntegral = NULL;
 const char* SYM_RiemannR = NULL;
 const char* SYM_CubeRoot = NULL;
+const char* SYM_Cyclotomic = NULL;
 const char* SYM_Surd = NULL;
 const char* SYM_SinIntegral = NULL;
 const char* SYM_CosIntegral = NULL;
@@ -1527,6 +1528,7 @@ void sym_names_init(void) {
     SYM_LogIntegral                = intern_symbol("LogIntegral");
     SYM_RiemannR                   = intern_symbol("RiemannR");
     SYM_CubeRoot                   = intern_symbol("CubeRoot");
+    SYM_Cyclotomic                 = intern_symbol("Cyclotomic");
     SYM_Surd                       = intern_symbol("Surd");
     SYM_SinIntegral                = intern_symbol("SinIntegral");
     SYM_CosIntegral                = intern_symbol("CosIntegral");

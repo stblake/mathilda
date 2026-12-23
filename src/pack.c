@@ -1441,6 +1441,10 @@ static void pack_mark_aware_heads(void) {
          * has no int64 answer; ndarray_map_binary declines it and the List path
          * answers with the Real elements, exactly as before. */
         "Mod", "Quotient",
+        /* Cyclotomic[n, v] over an int64 v: NDKB_Cyclotomic.to_int_i evaluates
+         * Phi_n exactly in GMP (cyclo_exact_i64) and abandons the whole array
+         * for a value past int64; a float64 v takes the real kernel. */
+        "Cyclotomic",
         /* The number-theoretic heads, once src/ndinteger.c gave them int64
          * kernels. int64 IS their domain -- EulerPhi[3.] is not EulerPhi[3] --
          * so unlike every other entry on this list the int64 claim is not an

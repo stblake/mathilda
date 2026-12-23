@@ -1,6 +1,6 @@
 # Number Theory
 
-Integer and number-theoretic functions: greatest common divisor and least common multiple (`GCD`, `LCM`, `ExtendedGCD`), modular arithmetic (`PowerMod`, `MultiplicativeOrder`, `PrimitiveRoot`, `ChineseRemainder`), primality and factorization (`PrimeQ`, `PrimePowerQ`, `Prime`, `PrimePi`, `NextPrime`, `FactorInteger`, `SquareFreeQ`), arithmetic functions (`EulerPhi`), partitions (`IntegerPartitions`, `PartitionsP`, `PartitionsQ`), and continued fractions (`ContinuedFraction`, `FromContinuedFraction`).
+Integer and number-theoretic functions: greatest common divisor and least common multiple (`GCD`, `LCM`, `ExtendedGCD`), modular arithmetic (`PowerMod`, `MultiplicativeOrder`, `PrimitiveRoot`, `ChineseRemainder`), primality and factorization (`PrimeQ`, `PrimePowerQ`, `Prime`, `PrimePi`, `NextPrime`, `FactorInteger`, `SquareFreeQ`), arithmetic functions (`EulerPhi`), cyclotomic polynomials (`Cyclotomic`), partitions (`IntegerPartitions`, `PartitionsP`, `PartitionsQ`), and continued fractions (`ContinuedFraction`, `FromContinuedFraction`).
 
 ## GCD, LCM
 
@@ -1390,6 +1390,79 @@ Out[2]= 618970019642690137449562110
 > **Packed arrays.** Runs on an `int64` buffer, factoring by trial division
 > in `int64`. `EulerPhi[3.]` is not `EulerPhi[3]`, so a real buffer takes the
 > ordinary path.
+
+## Cyclotomic
+
+- `Cyclotomic[n, x]`: the `n`-th cyclotomic polynomial `Phi_n(x)`, the monic
+  integer polynomial of degree `EulerPhi[n]` whose roots are the primitive
+  `n`-th roots of unity, so `x^n - 1 = Product[Cyclotomic[d, x], {d, Divisors[n]}]`.
+  `Cyclotomic[0, x]` is `1`.
+
+**Features**:
+- `Listable`, `Protected` (the reference's attributes; no `NumericFunction`).
+- `n` must be a non-negative machine integer. A numeric `n` that is not one
+  (`-1`, `1/2`, `2.`, `I`, `Pi`, `10^20`) draws `Cyclotomic::intnm` and stays
+  unevaluated; a symbolic `n` stays unevaluated silently; a wrong argument count
+  draws `Cyclotomic::argr` / `Cyclotomic::argrx`.
+- A symbolic `x` gives the expanded polynomial. Only the squarefree kernel
+  `m = rad(n)` is expanded, since `Phi_n(x) = Phi_m(x^(n/m))`
+  (`Cyclotomic[2^62, x]` is `1 + x^2305843009213693952`). The coefficients of
+  `Phi_m` come from the Moebius product `Prod_{d|m} (1 - x^d)^mu(m/d)` as a
+  truncated power series: one O(deg) sweep per squarefree divisor, half the
+  coefficients (the polynomial is palindromic), divisors in Gray-code order so
+  multiplications and divisions alternate. int64 arithmetic with an overflow
+  check, redone in GMP only if an intermediate overflows. `Cyclotomic[15015, x]`
+  (degree 5760) takes 6 ms, `Cyclotomic[1000003, x]` 0.8 s.
+- A compound `x` (`x + y`, `Sin[y]`, `Sqrt[2]`, an `Interval`) is substituted
+  into the polynomial and evaluated, as in the reference:
+  `Cyclotomic[6, x + y]` is `1 - x - y + (x + y)^2`.
+- An exact integer or rational `x` gives the exact value from the same product
+  in homogeneous form, `Prod (A^d - B^d)^mu / B^EulerPhi[n]` with
+  `x^(n/m) = A/B`: 2^k GMP products for `k` prime factors, no Horner pass. An
+  arbitrary-precision real `x` takes the same product in MPFR at its precision
+  (with guard bits, every factor through `expm1`/`log1p`, so nothing cancels
+  near `x = +-1`); an exact or arbitrary-precision complex `x` is evaluated by
+  Horner over the coefficients in the evaluator's arithmetic.
+- A machine real or complex `x` evaluates the Moebius product in scaled doubles
+  (a mantissa with a separate exponent, so no intermediate overflows). Each
+  factor `x^D - 1` comes from exact-tracking repeated squaring, or from
+  `expm1(D log x)` when `x^D` is inexact and near 1, so there is no
+  cancellation and small integer-valued inputs come out exact
+  (`Cyclotomic[6, 2.]` is `3.`). A real result outside the normal double range
+  is the same product in MPFR, returned as a 53-bit MPFR number
+  (`Cyclotomic[7, 1.*^100]` is about `1.*^600`, and
+  `Cyclotomic[2^40 + 15, 1.0000001]` needs no expansion of its degree
+  ~10^12 polynomial). A complex one, or a complex root of unity (a `0/0`
+  factor), falls back to Horner in the evaluator's arithmetic.
+- Packed arrays and `NDArray`: `NDKB_Cyclotomic` runs the same helper over a
+  real or complex buffer of `x`, so scalar, `List`, packed `List`, `NDArray` and
+  `Compile[]` agree bit for bit. An `int64` buffer takes an exact arm and stays
+  exact (`Cyclotomic[6, {1, 2, 3}]` packed is `{1, 3, 7}`); an element whose
+  value does not fit an int64 sends the buffer to the exact `List` path. A
+  buffer of `n` takes the `List` path.
+- `Compile[]` lowers it at scalar and array shapes, with an `_Integer` literal
+  or variable `n`, and at `WorkingPrecision -> n` (the arbitrary-precision
+  special-function registry, real and complex `x`).
+- Differences from the reference: a zero imaginary part collapses
+  (`Cyclotomic[6, 0.5 + I]` is `-0.25`, the reference `-0.25 + 0.*I`), as it
+  does for every Mathilda complex result; machine values may differ from the
+  reference's in the last bit or two (`Cyclotomic[105, 1.5]` is
+  `4.902928530994021*^8`, the reference `4.9029285309940195*^8`), and a packed
+  input gives a packed result.
+
+```mathematica
+In[1]:= Cyclotomic[30, x]
+Out[1]= 1 + x - x^3 - x^4 - x^5 + x^7 + x^8
+
+In[2]:= Coefficient[Cyclotomic[105, x], x, 7]
+Out[2]= -2
+
+In[3]:= Cyclotomic[6, {x + y, 2, 1/3, 2.}]
+Out[3]= {1 - x - y + (x + y)^2, 3, 7/9, 3.0}
+
+In[4]:= Expand[Product[Cyclotomic[d, x], {d, Divisors[12]}]]
+Out[4]= -1 + x^12
+```
 
 ## SquareFreeQ
 

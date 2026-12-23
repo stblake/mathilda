@@ -9,6 +9,7 @@
 #include "numbertheory.h"
 #include "symtab.h"
 #include "attr.h"
+#include "cyclotomic.h"
 
 void numbertheory_init(void) {
     symtab_add_builtin("GCD", builtin_gcd);
@@ -72,4 +73,5 @@ void numbertheory_init(void) {
     symtab_get_def("PrimePi")->attributes |= (ATTR_PROTECTED | ATTR_LISTABLE);
     mangoldtlambda_init();
     combinatorial_init();
+    cyclotomic_init();
 }
