@@ -6,14 +6,17 @@ Brief: scratchpad/campaign/ndsolve_brief.md. Five worktree agents, file-owned; d
 - [ ] core: forms, DAE, delay, BVP, WhenEvent, InterpolatingFunction, options/messages, compile cliffs (ndsolve.c, common, events, compile, funcinterp.c)
 - [ ] mol: MethodOfLines PDEs, stencils, banded/sparse Jacobians (ndsolve_mol.c, stencil, operator)
 - [ ] (user, mid-campaign) implement EVERY DE solver in the reference AND scipy (union); per-owner list in the brief ADDENDUM; scipy names as Mathilda Method aliases; FiniteElement scoped honestly (mol)
-- [ ] integrate serially; full unit tier; gates; benchmarks/ndsolve/* committed; merged docs
+- [x] integrated: mol v0.7387, core v0.7388, stiff v0.7390 (+ hooked classic steppers for newton_hook problems, Extrapolation registered), mpfr v0.7391
+- [ ] rk: parked on branch ndsolve-rk-integration (its self-driven driver bypassed core events/monitors/delay + stiff watchdog -> Robertson Automatic 1e32); reconciliation agent running; then release, full tier, gates
+- [x] DECISION (user 2026-12-23): NDSolve machine-precision default AccuracyGoal stays MachinePrecision (accuracy on decaying solutions), documented divergence from the reference's WorkingPrecision/2
+- [ ] follow-up: stiff loop honouring newton_hook/jac_csr_hook (MOL/FEM on the new BDF/Radau)
 
 # FindFit campaign close-out (2026-12-23, user: "fix 2-4 and re-run 5")
 - [x] 2. (v0.7383: LM 0.13 s, Automatic 0.5 s; overflow-guard in Plus) FindMinimum on a 1e5-term sum of squares: LM 12.4 s, QuasiNewton 47.7 s vs FindFit 0.038 s. Fix: anti-unify the residuals (one template, numbers varying) into data columns -> FindFit's vectorised LM; lift the 2000-square Automatic cap
 - [x] 3. v0.7385: Newton / CG / PrincipalAxis at WorkingPrecision, full digits vs mpmath
 - [x] 4. v0.7386: option tables vs parsers, make check-option-defaults (157 heads, BASELINE empty). Follow-up: options wrapped in a list {opt -> v} fail for 92/157 heads
 - [x] 5a. Re-measured (v0.7384): ahead of scipy and the reference on every case; 1e6 142 ms. Open: explicit QuasiNewton on a 1e5-term sum 50 s (reference 16 s)
-- [ ] 5b. Adversarial round 3 running (report -> scratchpad/adv3/report.md)
+- [x] 5b. Adversarial round 3: 18/19 round-2 fixed; 13 new -> optimisers v0.7392, Fit #2/#7 v0.7389; evaluator (#1 SetOptions leak, #4 recursion-limit Hold) agent running; open: #12 template fallback on x=0 rows, FindFit tag leftovers
 
 # Adversarial findings campaign: FindFit / Fit / FindMinimum family (2026-12-23)
 
