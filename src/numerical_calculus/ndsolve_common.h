@@ -476,6 +476,9 @@ Expr* nd_mol_coord(Expr** c, size_t m);
  * pair (or fixed RK4 when the requested method is RK4) and returns the assembled
  * MPFR InterpolatingFunction rule list, or NULL on failure. */
 Expr* nd_solve_mpfr(NdProblem* P, const NdOpts* o, const NdStepper* S);
+/* Does the arbitrary-precision driver handle (or deliberately decline, with
+ * a message) Method -> name?  (ndsolve_mpfr.c) */
+bool nd_mpfr_knows_method(const char* name);
 
 /* Grid parameters describing a 1-D method-of-lines problem, so the MPFR path can
  * assemble the 2-D InterpolatingFunction over (t, x). */

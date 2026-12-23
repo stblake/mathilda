@@ -32,7 +32,21 @@ typedef struct NdTaylorTape NdTaylorTape;
 NdTaylorTape* nd_taylor_build(Expr* const* f, size_t d, Expr* const* ysym,
                               const char* tvar, long bits);
 
+/* As nd_taylor_build, for `nout` expressions f[0..nout-1] over the d state
+ * symbols (nout need not be d): a tape for nd_taylor_eval only (a Jacobian,
+ * d*d entries).  nd_taylor_coeffs requires nout == d. */
+NdTaylorTape* nd_taylor_build_n(Expr* const* f, size_t nout, Expr* const* ysym,
+                                size_t d, const char* tvar, long bits);
+
 void nd_taylor_free(NdTaylorTape* T);
+
+/* Values of the tape's outputs at (t, Y): out[i] = f_i(t, Y), i < nout, at the
+ * tape precision.  False on a non-finite value or a Log of a non-positive
+ * argument (the caller then uses the interpreter, which says why). */
+bool nd_taylor_eval(NdTaylorTape* T, const mpfr_t t, mpfr_t* Y, mpfr_t* out);
+
+/* Number of tape nodes (a cost measure: one evaluation is ~ that many ops). */
+size_t nd_taylor_node_count(const NdTaylorTape* T);
 
 /* Taylor coefficients of the solution through (t0, Y0) up to order p:
  * C[k*d + i] receives Y_i^(k)(t0) / k! for k = 0..p (C must hold (p+1)*d

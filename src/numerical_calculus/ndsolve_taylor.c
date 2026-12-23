@@ -64,7 +64,8 @@ typedef struct {
 
 struct NdTaylorTape {
     long     bits;
-    size_t   d;
+    size_t   d;         /* state components (TN_Y nodes)                  */
+    size_t   nout;      /* outputs: d for an RHS tape, any for an evaluator */
     TNode*   nodes;
     int      n, cap;
     int*     out;       /* out[i]: node holding f_i */
@@ -479,11 +480,16 @@ void nd_taylor_free(NdTaylorTape* T) {
 
 NdTaylorTape* nd_taylor_build(Expr* const* f, size_t d, Expr* const* ysym,
                               const char* tvar, long bits) {
-    if (d == 0) return NULL;
+    return nd_taylor_build_n(f, d, ysym, d, tvar, bits);
+}
+
+NdTaylorTape* nd_taylor_build_n(Expr* const* f, size_t nout, Expr* const* ysym,
+                                size_t d, const char* tvar, long bits) {
+    if (d == 0 || nout == 0) return NULL;
     NdTaylorTape* T = calloc(1, sizeof(NdTaylorTape));
     if (!T) return NULL;
-    T->bits = bits; T->d = d; T->ysym = ysym; T->tvar = tvar; T->dir = 1;
-    T->out = malloc(sizeof(int) * d);
+    T->bits = bits; T->d = d; T->nout = nout; T->ysym = ysym; T->tvar = tvar; T->dir = 1;
+    T->out = malloc(sizeof(int) * nout);
     T->ynode = malloc(sizeof(int) * d);
     if (!T->out || !T->ynode) { nd_taylor_free(T); return NULL; }
     for (size_t i = 0; i < d; i++) {
@@ -493,7 +499,7 @@ NdTaylorTape* nd_taylor_build(Expr* const* f, size_t d, Expr* const* ysym,
         T->nodes[y].yi = (int)i;
         T->ynode[i] = y;
     }
-    for (size_t i = 0; i < d; i++) {
+    for (size_t i = 0; i < nout; i++) {
         T->out[i] = tn_build(T, f[i]);
         if (T->out[i] < 0) { nd_taylor_free(T); return NULL; }
     }
@@ -526,7 +532,7 @@ static bool tn_reserve(NdTaylorTape* T, int p) {
 
 bool nd_taylor_coeffs(NdTaylorTape* T, const mpfr_t t0, mpfr_t* Y0, int p,
                       mpfr_t* C) {
-    if (!T || p < 1 || !tn_reserve(T, p)) return false;
+    if (!T || T->nout != T->d || p < 1 || !tn_reserve(T, p)) return false;
     size_t d = T->d;
     mpfr_t acc, tmp, s2;
     mpfr_inits2(T->bits, acc, tmp, s2, (mpfr_ptr)0);
@@ -699,6 +705,50 @@ bool nd_taylor_coeffs(NdTaylorTape* T, const mpfr_t t0, mpfr_t* Y0, int p,
     return ok;
 }
 
+/* Order-0 evaluation: the value of every tape node at (t, Y), and out[i] =
+ * output i.  One pass over the tape, no allocation: the arbitrary-precision
+ * integrators' right-hand side (and Jacobian) evaluator.  Abs takes the sign
+ * of its argument's value (no kink bookkeeping). */
+bool nd_taylor_eval(NdTaylorTape* T, const mpfr_t t, mpfr_t* Y, mpfr_t* out) {
+    if (!T || !tn_reserve(T, 1)) return false;
+    for (int n = 0; n < T->n; n++) {
+        TNode* nd = &T->nodes[n];
+        mpfr_ptr v = V(T, n, 0);
+        switch (nd->kind) {
+        case TN_CONST: mpfr_set(v, nd->c, RND); break;
+        case TN_T:     mpfr_set(v, t, RND); break;
+        case TN_Y:     mpfr_set(v, Y[nd->yi], RND); break;
+        case TN_COS: case TN_COSH: break;   /* computed with its pair */
+        case TN_ADD:
+            mpfr_set(v, V(T, nd->args[0], 0), RND);
+            for (int j = 1; j < nd->nargs; j++) mpfr_add(v, v, V(T, nd->args[j], 0), RND);
+            break;
+        case TN_SCALE: mpfr_mul(v, nd->c, V(T, nd->a, 0), RND); break;
+        case TN_MUL:   mpfr_mul(v, V(T, nd->a, 0), V(T, nd->b, 0), RND); break;
+        case TN_POW:   mpfr_pow(v, V(T, nd->a, 0), nd->c, RND); break;
+        case TN_EXP:   mpfr_exp(v, V(T, nd->a, 0), RND); break;
+        case TN_LOG:
+            if (mpfr_sgn(V(T, nd->a, 0)) <= 0) return false;
+            mpfr_log(v, V(T, nd->a, 0), RND);
+            break;
+        case TN_SIN:
+            mpfr_sin_cos(v, V(T, nd->pair, 0), V(T, nd->a, 0), RND);
+            break;
+        case TN_SINH:
+            mpfr_sinh_cosh(v, V(T, nd->pair, 0), V(T, nd->a, 0), RND);
+            break;
+        case TN_ATAN:  mpfr_atan(v, V(T, nd->a, 0), RND); break;
+        case TN_ABS:   mpfr_abs(v, V(T, nd->a, 0), RND); break;
+        default: return false;
+        }
+        if (!mpfr_number_p(v)) return false;
+    }
+    for (size_t i = 0; i < T->nout; i++) mpfr_set(out[i], V(T, T->out[i], 0), RND);
+    return true;
+}
+
+size_t nd_taylor_node_count(const NdTaylorTape* T) { return T ? (size_t)T->n : 0; }
+
 void nd_taylor_set_direction(NdTaylorTape* T, int dir) { if (T) T->dir = dir < 0 ? -1 : 1; }
 int  nd_taylor_kink_count(const NdTaylorTape* T) { return T ? T->nabs : 0; }
 int  nd_taylor_kink_sign(const NdTaylorTape* T, int j) { return T->nodes[T->absn[j]].sgn; }
@@ -715,7 +765,7 @@ bool nd_taylor_singular(const NdTaylorTape* T) { return T && T->singular; }
 
 bool nd_taylor_coeffs_d(NdTaylorTape* T, double t0, const double* Y0, int p,
                         double* C) {
-    if (!T || p < 1) return false;
+    if (!T || T->nout != T->d || p < 1) return false;
     if (!T->dv || p > T->dpcap) {
         free(T->dv);
         T->dpcap = p < 4 ? 4 : p;

@@ -515,6 +515,11 @@ static NdMethodClass nd_method_class(const char* name) {
     for (size_t i = 0; i < sizeof(ND_METHOD_TABLE) / sizeof(ND_METHOD_TABLE[0]); i++)
         if (strcmp(name, ND_METHOD_TABLE[i].name) == 0) return ND_METHOD_TABLE[i].cls;
     if (nd_lookup_stepper(name)) return ND_MC_IVP;
+#ifdef USE_MPFR
+    /* [mpfr] a name only the arbitrary-precision driver runs (Taylor, ...):
+     * accepted here; at machine precision that driver is not reached */
+    if (nd_mpfr_knows_method(name)) return ND_MC_IVP;
+#endif
     return ND_MC_UNKNOWN;
 }
 

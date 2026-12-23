@@ -9,7 +9,7 @@
  * high-precision request for an implicit/multistep method uses the adaptive
  * DOPRI5 integrator (a note is emitted by the front-end). */
 #include "ndsolve_common.h"
-#include "ndsolve_tableau.h"
+#include "ndsolve_mpfr_internal.h"
 #include "../sym_names.h"
 #include "../eval.h"
 #include "../common.h"
@@ -42,12 +42,12 @@ void nd_ac_prec_free(NdProblem* P) {
 #ifdef USE_MPFR
 
 /* ---- mpfr vector helpers ---- */
-static mpfr_t* mp_vec(size_t n, long bits) {
+mpfr_t* mp_vec(size_t n, long bits) {
     mpfr_t* v = malloc(sizeof(mpfr_t) * n);
     for (size_t i = 0; i < n; i++) mpfr_init2(v[i], bits);
     return v;
 }
-static void mp_vec_free(mpfr_t* v, size_t n) {
+void mp_vec_free(mpfr_t* v, size_t n) {
     if (!v) return;
     for (size_t i = 0; i < n; i++) mpfr_clear(v[i]);
     free(v);
@@ -86,7 +86,7 @@ static void nd_rhs_mpfr_compile(NdProblem* P, long bits) {
 }
 
 /* Evaluate the reduced RHS at (t, Y) in MPFR: out[i] = f_i(t, Y). */
-static bool nd_rhs_mpfr(NdProblem* P, const mpfr_t t, mpfr_t* Y, mpfr_t* out, long bits) {
+bool nd_rhs_mpfr(NdProblem* P, const mpfr_t t, mpfr_t* Y, mpfr_t* out, long bits) {
     size_t d = P->d;
 
     if (!P->ac_prec_tried) { P->ac_prec_tried = true; nd_rhs_mpfr_compile(P, bits); }
@@ -147,7 +147,7 @@ static bool nd_rhs_mpfr(NdProblem* P, const mpfr_t t, mpfr_t* Y, mpfr_t* out, lo
  * the same abscissa -- toward a singular point the steps shrink geometrically
  * and the integrator went on 16 digits past the returned precision, where
  * the nodes collapsed onto the endpoint with derivatives of order 10^1000. */
-static long mp_resolution_bits(long bits) {
+long mp_resolution_bits(long bits) {
     long r = bits > 64 + 53 ? bits - 64 : 53;
     return r > 1000 ? 1000 : r;
 }
@@ -247,42 +247,13 @@ static bool dopri5_mpfr(NdProblem* P, const MpDopri* T, const mpfr_t t, mpfr_t* 
     return ok;
 }
 
-/* One classical RK4 step in MPFR (fixed order 4). */
-static bool rk4_mpfr(NdProblem* P, const mpfr_t t, mpfr_t* Y, const mpfr_t h,
-                     mpfr_t* Ynew, mpfr_t* k, long bits) {
-    size_t d = P->d;
-    mpfr_t* tmp = mp_vec(d, bits);
-    mpfr_t th, hh, prod; mpfr_init2(th, bits); mpfr_init2(hh, bits); mpfr_init2(prod, bits);
-    mpfr_mul_d(hh, h, 0.5, MPFR_RNDN);
-    bool ok = nd_rhs_mpfr(P, t, Y, &k[0], bits);
-    if (ok) { for (size_t i = 0; i < d; i++) { mpfr_mul(prod, hh, k[0*d+i], MPFR_RNDN); mpfr_add(tmp[i], Y[i], prod, MPFR_RNDN); }
-              mpfr_add(th, t, hh, MPFR_RNDN); ok = nd_rhs_mpfr(P, th, tmp, &k[1*d], bits); }
-    if (ok) { for (size_t i = 0; i < d; i++) { mpfr_mul(prod, hh, k[1*d+i], MPFR_RNDN); mpfr_add(tmp[i], Y[i], prod, MPFR_RNDN); }
-              ok = nd_rhs_mpfr(P, th, tmp, &k[2*d], bits); }
-    if (ok) { for (size_t i = 0; i < d; i++) { mpfr_mul(prod, h, k[2*d+i], MPFR_RNDN); mpfr_add(tmp[i], Y[i], prod, MPFR_RNDN); }
-              mpfr_add(th, t, h, MPFR_RNDN); ok = nd_rhs_mpfr(P, th, tmp, &k[3*d], bits); }
-    if (ok) for (size_t i = 0; i < d; i++) {
-        mpfr_t s; mpfr_init2(s, bits); mpfr_set_zero(s, 1);
-        mpfr_add(s, s, k[0*d+i], MPFR_RNDN);
-        mpfr_mul_d(prod, k[1*d+i], 2.0, MPFR_RNDN); mpfr_add(s, s, prod, MPFR_RNDN);
-        mpfr_mul_d(prod, k[2*d+i], 2.0, MPFR_RNDN); mpfr_add(s, s, prod, MPFR_RNDN);
-        mpfr_add(s, s, k[3*d+i], MPFR_RNDN);
-        mpfr_mul(s, s, h, MPFR_RNDN); mpfr_div_d(s, s, 6.0, MPFR_RNDN);
-        mpfr_add(Ynew[i], Y[i], s, MPFR_RNDN); mpfr_clear(s);
-    }
-    mp_vec_free(tmp, d);
-    mpfr_clear(th); mpfr_clear(hh); mpfr_clear(prod);
-    return ok;
-}
-
 /* ---- mpfr solution store ----
  * Each node carries t, Y and Y'; a node produced by the Taylor integrator also
  * carries the higher derivatives Y'', ..., Y^(K) (hd, K - 1 per component),
  * which the result hands to Interpolation as a degree-(2K+1) Hermite table. */
-typedef struct { size_t n, cap, d; long bits; int K; mpfr_t* t; mpfr_t* Y; mpfr_t* dY; mpfr_t* hd; } MpSol;
-static void mpsol_init(MpSol* s, size_t d, long bits) { s->n=s->cap=0; s->d=d; s->bits=bits; s->K=1; s->t=NULL; s->Y=NULL; s->dY=NULL; s->hd=NULL; }
+void mpsol_init(MpSol* s, size_t d, long bits) { s->n=s->cap=0; s->d=d; s->bits=bits; s->K=1; s->t=NULL; s->Y=NULL; s->dY=NULL; s->hd=NULL; }
 static size_t mpsol_nhd(const MpSol* s) { return s->K > 1 ? (size_t)(s->K - 1) * s->d : 0; }
-static void mpsol_free(MpSol* s) {
+void mpsol_free(MpSol* s) {
     size_t nh = mpsol_nhd(s);
     for (size_t i = 0; i < s->n; i++) mpfr_clear(s->t[i]);
     for (size_t i = 0; i < s->n * s->d; i++) { mpfr_clear(s->Y[i]); mpfr_clear(s->dY[i]); }
@@ -298,7 +269,7 @@ static void mpsol_grow(MpSol* s) {
     if (mpsol_nhd(s)) s->hd = realloc(s->hd, sizeof(mpfr_t) * nc * mpsol_nhd(s));
     s->cap = nc;
 }
-static void mpsol_push(MpSol* s, const mpfr_t t, mpfr_t* Y, mpfr_t* dY) {
+void mpsol_push(MpSol* s, const mpfr_t t, mpfr_t* Y, mpfr_t* dY) {
     mpsol_grow(s);
     mpfr_init2(s->t[s->n], s->bits); mpfr_set(s->t[s->n], t, MPFR_RNDN);
     for (size_t i = 0; i < s->d; i++) {
@@ -309,7 +280,7 @@ static void mpsol_push(MpSol* s, const mpfr_t t, mpfr_t* Y, mpfr_t* dY) {
 }
 /* Push a node from its Taylor coefficients C[k*d + i] (k = 0..K): the
  * derivatives are Y^(k) = k! C_k. */
-static void mpsol_push_taylor(MpSol* s, const mpfr_t t, mpfr_t* C) {
+void mpsol_push_taylor(MpSol* s, const mpfr_t t, mpfr_t* C) {
     mpsol_grow(s);
     size_t d = s->d, nh = mpsol_nhd(s), n = s->n;
     mpfr_init2(s->t[n], s->bits); mpfr_set(s->t[n], t, MPFR_RNDN);
@@ -330,7 +301,7 @@ static void mpsol_push_taylor(MpSol* s, const mpfr_t t, mpfr_t* C) {
 }
 /* After pushing the post-event node of a state reset (same abscissa as the
  * node before it): integrating backward it belongs before that node. */
-static void mpsol_order_jump(MpSol* s, int dir) {
+void mpsol_order_jump(MpSol* s, int dir) {
     if (dir >= 0 || s->n < 2) return;
     size_t d = s->d, nh = mpsol_nhd(s), a = s->n - 2, b = s->n - 1;
     for (size_t c = 0; c < d; c++) { mpfr_swap(s->Y[a*d+c], s->Y[b*d+c]); mpfr_swap(s->dY[a*d+c], s->dY[b*d+c]); }
@@ -420,84 +391,58 @@ static void mp_predict(const mpfr_t t1, mpfr_t* th, mpfr_t* yh, int q, size_t d,
     mpfr_clear(nu); mpfr_clear(de); mpfr_clear(diff); mpfr_clear(term);
 }
 
-/* MPFR dense Gaussian elimination with partial pivoting: solve M x = b in place
- * (M destroyed, b overwritten with x).  Returns false on a singular pivot. */
-static bool mp_dense_solve(size_t n, mpfr_t* M, mpfr_t* b, long bits) {
-    mpfr_t factor, t; mpfr_init2(factor, bits); mpfr_init2(t, bits);
-    bool ok = true;
-    for (size_t col = 0; col < n && ok; col++) {
-        size_t piv = col;
-        for (size_t r = col + 1; r < n; r++)
-            if (mpfr_cmpabs(M[r*n + col], M[piv*n + col]) > 0) piv = r;
-        if (mpfr_zero_p(M[piv*n + col])) { ok = false; break; }
-        if (piv != col) {
-            for (size_t j = col; j < n; j++) mpfr_swap(M[col*n + j], M[piv*n + j]);
-            mpfr_swap(b[col], b[piv]);
-        }
-        for (size_t r = col + 1; r < n; r++) {
-            mpfr_div(factor, M[r*n + col], M[col*n + col], MPFR_RNDN);
-            if (mpfr_zero_p(factor)) continue;
-            for (size_t j = col; j < n; j++) {
-                mpfr_mul(t, factor, M[col*n + j], MPFR_RNDN);
-                mpfr_sub(M[r*n + j], M[r*n + j], t, MPFR_RNDN);
-            }
-            mpfr_mul(t, factor, b[col], MPFR_RNDN);
-            mpfr_sub(b[r], b[r], t, MPFR_RNDN);
-        }
-    }
-    for (size_t i = n; ok && i-- > 0; ) {
-        for (size_t j = i + 1; j < n; j++) {
-            mpfr_mul(t, M[i*n + j], b[j], MPFR_RNDN);
-            mpfr_sub(b[i], b[i], t, MPFR_RNDN);
-        }
-        mpfr_div(b[i], b[i], M[i*n + i], MPFR_RNDN);
-    }
-    mpfr_clear(factor); mpfr_clear(t);
-    return ok;
-}
-
-/* MPFR Newton for  Z = Ybase + coef * f(t1, Z)  (coef = 1/c0).  The iteration
- * matrix I - coef*J is built from the DOUBLE Jacobian (its inaccuracy only slows
- * convergence, not the root), but the residual G and the linear SOLVE are MPFR,
- * so the correction dZ — and hence the root — reaches full working precision
- * (a double solve would floor dZ at ~1e-16 and never satisfy a tight goal). */
-static bool mp_newton_bdf(NdProblem* P, const mpfr_t t1, mpfr_t* Ybase, const mpfr_t coef,
-                          mpfr_t* guess, mpfr_t* Ynew, NdTol tol, long bits) {
-    size_t d = P->d;
+/* MPFR Newton for  Z = Ybase + coef * f(t1, Z)  (coef = 1/c0).  The Jacobian
+ * is the MPFR one (symbolic, evaluated through the tape / compiled programs),
+ * taken once at the predictor, and I - coef J is factored once in MPFR: a
+ * simplified Newton iteration whose contraction is the predictor's distance
+ * from the root, not the 1e-8 of a double finite-difference Jacobian. */
+static bool mp_newton_bdf(MpCtx* C, const mpfr_t t1, mpfr_t* Ybase, const mpfr_t coef,
+                          mpfr_t* guess, mpfr_t* Ynew) {
+    size_t d = C->d;
+    long bits = C->bits;
     mpfr_t* Z = mp_vec(d, bits);
     mpfr_t* f = mp_vec(d, bits);
     mpfr_t* G = mp_vec(d, bits);
-    mpfr_t* M = mp_vec(d * d, bits);
+    mpfr_t* J = mp_vec(d * d, bits);
     mpfr_t  tmp; mpfr_init2(tmp, bits);
-    double* Jd = malloc(sizeof(double) * d * d);
-    double* Zd = malloc(sizeof(double) * d);
-    double* dZd = malloc(sizeof(double) * d);
+    MpLU F; mp_lu_init(&F, d, bits);
     for (size_t i = 0; i < d; i++) mpfr_set(Z[i], guess[i], MPFR_RNDN);
-    double t1d = mpfr_get_d(t1, MPFR_RNDN), coefd = mpfr_get_d(coef, MPFR_RNDN);
-    bool conv = false;
-    for (int it = 0; it < 20; it++) {
-        if (!nd_rhs_mpfr(P, t1, Z, f, bits)) break;
+    bool conv = false, fact = false;
+    double prev = 0.0;
+    for (int it = 0; it < 12; it++) {
+        if (!mpc_rhs(C, t1, Z, f)) break;
+        if (!fact) {
+            if (!mpc_jac(C, t1, Z, f, J, NULL)) break;
+            for (size_t i = 0; i < d; i++)
+                for (size_t j = 0; j < d; j++) {
+                    mpfr_mul(F.a[i*d + j], coef, J[i*d + j], MPFR_RNDN);
+                    mpfr_neg(F.a[i*d + j], F.a[i*d + j], MPFR_RNDN);
+                    if (i == j) mpfr_add_ui(F.a[i*d + j], F.a[i*d + j], 1, MPFR_RNDN);
+                }
+            C->nlu++;
+            if (!mp_lu_factor(&F)) break;
+            fact = true;
+        }
         for (size_t i = 0; i < d; i++) {                 /* G = Z - Ybase - coef f  */
             mpfr_mul(tmp, coef, f[i], MPFR_RNDN);
             mpfr_sub(tmp, Z[i], tmp, MPFR_RNDN);
             mpfr_sub(G[i], tmp, Ybase[i], MPFR_RNDN);
-            Zd[i] = mpfr_get_d(Z[i], MPFR_RNDN);
         }
-        if (!nd_jacobian_real(P, t1d, Zd, Jd)) break;    /* double Jacobian        */
-        for (size_t i = 0; i < d; i++)
-            for (size_t j = 0; j < d; j++)
-                mpfr_set_d(M[i*d + j], (i == j ? 1.0 : 0.0) - coefd * Jd[i*d + j], MPFR_RNDN);
-        if (!mp_dense_solve(d, M, G, bits)) break;        /* G := dZ (MPFR)         */
-        for (size_t i = 0; i < d; i++) {
-            mpfr_sub(Z[i], Z[i], G[i], MPFR_RNDN);
-            dZd[i] = mpfr_get_d(G[i], MPFR_RNDN);
-        }
-        double nrm = nd_wrms_norm(d, dZd, Zd, NULL, tol);
+        mp_lu_solve(&F, G);                               /* G := dZ                */
+        for (size_t i = 0; i < d; i++) mpfr_sub(Z[i], Z[i], G[i], MPFR_RNDN);
+        double nrm = mpc_err(C, G, Z, NULL);
         if (nrm <= 1e-3) { conv = true; break; }
+        if (it > 0 && prev > 0.0) {
+            double th = nrm / prev;
+            if (th >= 1.0) break;                         /* diverging: smaller step */
+            if (nrm * th / (1.0 - th) <= 1e-3) { conv = true; break; }
+        }
+        prev = nrm;
     }
     if (conv) for (size_t i = 0; i < d; i++) mpfr_set(Ynew[i], Z[i], MPFR_RNDN);
-    mp_vec_free(Z, d); mp_vec_free(f, d); mp_vec_free(G, d); mp_vec_free(M, d * d);
-    mpfr_clear(tmp); free(Jd); free(Zd); free(dZd);
+    mp_vec_free(Z, d); mp_vec_free(f, d); mp_vec_free(G, d); mp_vec_free(J, d * d);
+    mp_lu_clear(&F);
+    mpfr_clear(tmp);
     return conv;
 }
 
@@ -512,9 +457,12 @@ static bool mp_bdf_ev_advance(void* ctx, const mpfr_t s, mpfr_t* Ys) {
 
 /* Variable-step variable-order MPFR BDF in one direction (mirrors the machine
  * bdf_dir: MPFR state + double control). */
-static NdStatus mpfr_bdf_dir(NdProblem* P, const NdOpts* o, MpSol* sol, NdTol tol,
+static NdStatus mpfr_bdf_dir(MpCtx* C, MpSol* sol,
                              const mpfr_t t0m, mpfr_t* Y0, const mpfr_t targetm,
-                             long bits, int64_t* budget) {
+                             int64_t* budget) {
+    NdProblem* P = C->P;
+    const NdOpts* o = C->o;
+    long bits = C->bits;
     size_t d = P->d;
     int cmp0 = mpfr_cmp(targetm, t0m);
     if (cmp0 == 0) return ND_OK;
@@ -535,7 +483,7 @@ static NdStatus mpfr_bdf_dir(NdProblem* P, const NdOpts* o, MpSol* sol, NdTol to
     mpfr_init2(t, bits); mpfr_init2(t1m, bits); mpfr_init2(coef, bits);
     mpfr_init2(acc, bits); mpfr_init2(tmp, bits);
     double* y0d    = malloc(sizeof(double) * d);
-    double* fcur_d = malloc(sizeof(double) * d);
+    mpfr_t* fcurm = mp_vec(d, bits);               /* f at the history's start (BE predictor) */
     long ubits = mp_resolution_bits(bits);
     MpBdfEvAdv eva; eva.d = d; eva.bits = bits; eva.q = 1;
     eva.th2 = P->events ? mp_vec((size_t)CAP + 1, bits) : NULL;
@@ -550,11 +498,9 @@ static NdStatus mpfr_bdf_dir(NdProblem* P, const NdOpts* o, MpSol* sol, NdTol to
     for (size_t i = 0; i < d; i++) { mpfr_set(yh[i], Y0[i], MPFR_RNDN); y0d[i] = mpfr_get_d(Y0[i], MPFR_RNDN); }
     int m = 1;
     NdStatus st = ND_OK;
-    double t0d = mpfr_get_d(t0m, MPFR_RNDN);
-    if (!nd_rhs_real(P, t0d, y0d, fcur_d)) { st = ND_ERR_SAMPLE; goto done; }
+    if (!mpc_rhs(C, t0m, Y0, fcurm)) { st = ND_ERR_SAMPLE; goto done; }
 
-    double h = (o->starting_step > 0.0) ? dir * o->starting_step
-                                        : nd_initial_step(P, o, tol, t0d, y0d, fcur_d, 1, dir);
+    double h = dir * mpc_initial_step(C, t0m, Y0, fcurm, 1, span);
     if (h == 0.0) h = dir * span / 100.0;
     int qtarget = 1, hold = 0;
     bool no_grow = false;
@@ -574,7 +520,7 @@ static NdStatus mpfr_bdf_dir(NdProblem* P, const NdOpts* o, MpSol* sol, NdTol to
         double hs = dir * hmag;
         bool last = (hmag >= fabs(remd));
         if (last) hs = remd;
-        else if (fabs(hs) < 1e-14 * (fabs(td) + 1.0)) { st = ND_ERR_STEPSIZE; break; }
+        else if (!(fabs(hs) > (fabs(td) + span) * ldexp(1.0, -(int)ubits + 8))) { st = ND_ERR_STEPSIZE; break; }  /* not 1e-14: a 50-digit goal starts far below it */
         if (--(*budget) < 0) { st = ND_ERR_MAXSTEPS; break; }
         if (last) mpfr_set(t1m, targetm, MPFR_RNDN);
         else      mpfr_add_d(t1m, t, hs, MPFR_RNDN);
@@ -583,11 +529,11 @@ static NdStatus mpfr_bdf_dir(NdProblem* P, const NdOpts* o, MpSol* sol, NdTol to
         bool ok;
         if (m == 1) {
             q = 1;                                           /* backward Euler start */
-            for (size_t i = 0; i < d; i++) { mpfr_set_d(tmp, hs * fcur_d[i], MPFR_RNDN);
-                mpfr_add(predm[i], yh[i], tmp, MPFR_RNDN); }
+            mpfr_set_d(tmp, hs, MPFR_RNDN);
+            for (size_t i = 0; i < d; i++) mpfr_fma(predm[i], tmp, fcurm[i], yh[i], MPFR_RNDN);
             mpfr_set_d(coef, hs, MPFR_RNDN);                 /* c0=1/hs -> coef=hs */
             for (size_t i = 0; i < d; i++) mpfr_set(base[i], yh[i], MPFR_RNDN);
-            ok = mp_newton_bdf(P, t1m, base, coef, predm, ynext, tol, bits);
+            ok = mp_newton_bdf(C, t1m, base, coef, predm, ynext);
         } else {
             q = qtarget; if (q > m - 1) q = m - 1; if (q > MP_QMAX) q = MP_QMAX; if (q < 1) q = 1;
             mp_bdf_coeffs(t1m, th, q, cc, bits);
@@ -598,15 +544,15 @@ static NdStatus mpfr_bdf_dir(NdProblem* P, const NdOpts* o, MpSol* sol, NdTol to
             }
             mpfr_ui_div(coef, 1, cc[0], MPFR_RNDN);          /* coef = 1/c0        */
             mp_predict(t1m, th, yh, q, d, predm, bits);
-            ok = mp_newton_bdf(P, t1m, base, coef, predm, ynext, tol, bits);
+            ok = mp_newton_bdf(C, t1m, base, coef, predm, ynext);
         }
 
         if (!ok) { no_grow = true; if (qtarget > 1) qtarget--; h = 0.5 * hs;
-                   if (fabs(h) < 1e-14 * (fabs(td) + 1.0)) { st = ND_ERR_NONCONV; break; } continue; }
+                   if (!(fabs(h) > (fabs(td) + span) * ldexp(1.0, -(int)ubits + 8))) { st = ND_ERR_NONCONV; break; } continue; }
 
         /* MPFR local-error estimate: corrector - predictor (no cancellation). */
         for (size_t i = 0; i < d; i++) mpfr_sub(diffm[i], ynext[i], predm[i], MPFR_RNDN);
-        double err = mp_wrms(d, diffm, yh, ynext, tol);
+        double err = mpc_err(C, diffm, yh, ynext);
         double qexp = (double)q + 1.0;
 
         if (err <= 1.0) {
@@ -626,25 +572,22 @@ static NdStatus mpfr_bdf_dir(NdProblem* P, const NdOpts* o, MpSol* sol, NdTol to
                 }
             }
             mpfr_set(t, t1m, MPFR_RNDN);
-            if (!nd_rhs_mpfr(P, t, ynext, fnext, bits)) { st = ND_ERR_SAMPLE; break; }
-            mpsol_push(sol, t, ynext, fnext);
-            if (o->step_monitor) { Expr* mo = eval_and_free(expr_copy(o->step_monitor)); expr_free(mo); }
+            if (!mpc_rhs(C, t, ynext, fnext) || !mpc_push(C, sol, t, ynext, fnext)) { st = ND_ERR_SAMPLE; break; }
+            mpc_step_monitor(C);
             if (ev >= 0) {
                 unsigned fl = nd_events_fire_mp(P, ev, t, ynext, Yr, bits);
                 if (fl & ND_EVF_STOP) break;
                 if (fl & ND_EVF_RESET) {
                     for (size_t i = 0; i < d; i++) mpfr_set(ynext[i], Yr[i], MPFR_RNDN);
-                    if (!nd_rhs_mpfr(P, t, ynext, fnext, bits)) { st = ND_ERR_SAMPLE; break; }
-                    mpsol_push(sol, t, ynext, fnext);
+                    if (!mpc_rhs(C, t, ynext, fnext) || !mpc_push(C, sol, t, ynext, fnext)) { st = ND_ERR_SAMPLE; break; }
                     mpsol_order_jump(sol, (int)dir);
                 }
                 /* restart the history at the event (order 1, fresh step) */
                 mpfr_set(th[0], t, MPFR_RNDN);
                 for (size_t i = 0; i < d; i++) { mpfr_set(yh[i], ynext[i], MPFR_RNDN); y0d[i] = mpfr_get_d(ynext[i], MPFR_RNDN); }
-                double tdn = mpfr_get_d(t, MPFR_RNDN);
-                if (!nd_rhs_real(P, tdn, y0d, fcur_d)) { st = ND_ERR_SAMPLE; break; }
+                if (!mpc_rhs(C, t, ynext, fcurm)) { st = ND_ERR_SAMPLE; break; }
                 m = 1; qtarget = 1; hold = 0; no_grow = false;
-                h = nd_initial_step(P, o, tol, tdn, y0d, fcur_d, 1, dir);
+                h = dir * mpc_initial_step(C, t, ynext, fcurm, 1, span);
                 continue;
             }
             int qnew = q; double fac = 1.0;
@@ -655,7 +598,7 @@ static NdStatus mpfr_bdf_dir(NdProblem* P, const NdOpts* o, MpSol* sol, NdTol to
                 if (q > 1) {
                     mp_predict(t1m, th, yh, q - 1, d, predm2, bits);
                     for (size_t i = 0; i < d; i++) mpfr_sub(diffm[i], ynext[i], predm2[i], MPFR_RNDN);
-                    double err_dn = mp_wrms(d, diffm, yh, ynext, tol);
+                    double err_dn = mpc_err(C, diffm, yh, ynext);
                     double fac_dn = pow(1.0 / (err_dn > 1e-300 ? err_dn : 1e-300), 1.0 / (double)q);
                     if (fac_dn > 1.5 * fac_same) qnew = q - 1;
                 }
@@ -691,7 +634,7 @@ done:
     mp_vec_free(base, d); mp_vec_free(ynext, d); mp_vec_free(fnext, d);
     mp_vec_free(predm, d); mp_vec_free(predm2, d); mp_vec_free(diffm, d);
     mpfr_clear(t); mpfr_clear(t1m); mpfr_clear(coef); mpfr_clear(acc); mpfr_clear(tmp);
-    free(y0d); free(fcur_d);
+    free(y0d); mp_vec_free(fcurm, d);
     if (eva.th2) mp_vec_free(eva.th2, (size_t)CAP + 1);
     if (eva.yh2) mp_vec_free(eva.yh2, (size_t)(CAP + 1) * d);
     if (Ye) mp_vec_free(Ye, d);
@@ -710,117 +653,9 @@ static bool mp_rk_ev_advance(void* ctx, const mpfr_t s, mpfr_t* Ys) {
     mpfr_sub(h, s, c->ta, MPFR_RNDN);
     bool ok;
     if (mpfr_zero_p(h)) { for (size_t i = 0; i < c->P->d; i++) mpfr_set(Ys[i], c->Ya[i], MPFR_RNDN); ok = true; }
-    else if (c->adaptive) ok = dopri5_mpfr(c->P, c->T, c->ta, c->Ya, h, Ys, NULL, c->k, c->bits);
-    else ok = rk4_mpfr(c->P, c->ta, c->Ya, h, Ys, c->k, c->bits);
+    else ok = dopri5_mpfr(c->P, c->T, c->ta, c->Ya, h, Ys, NULL, c->k, c->bits);
     mpfr_clear(h);
     return ok;
-}
-
-/* Integrate one direction from (t0, Y0) toward `target` with the chosen
- * explicit mpfr method.  The start, the initial state and the end are taken
- * at the working precision (rounding them to a double first would cap the
- * answer at ~16 digits whatever WorkingPrecision asks for), and the last step
- * lands on `target` exactly. */
-static NdStatus mpfr_dir(NdProblem* P, const NdOpts* o, MpSol* sol, NdTol tol,
-                         bool adaptive, const mpfr_t t0, mpfr_t* Y0,
-                         const mpfr_t target, long bits, int64_t* budget) {
-    size_t d = P->d;
-    int cmp0 = mpfr_cmp(target, t0);
-    if (cmp0 == 0) return ND_OK;
-    double dir = (cmp0 > 0) ? 1.0 : -1.0;
-    double span = fabs(P->tmax - P->tmin);
-    long ubits = mp_resolution_bits(bits);
-
-    mpfr_t t, h, rem;
-    mpfr_inits2(bits, t, h, rem, (mpfr_ptr)0);
-    mpfr_set(t, t0, MPFR_RNDN);
-    double hcur = (o->starting_step > 0.0) ? o->starting_step : fabs(nd_fixed_step(P, o, tol, 1.0));
-
-    mpfr_t* Y  = mp_vec(d, bits);
-    mpfr_t* Yn = mp_vec(d, bits);
-    mpfr_t* Ye_err = mp_vec(d, bits);
-    mpfr_t* fn = mp_vec(d, bits);
-    mpfr_t* k  = mp_vec(7 * d, bits);
-    for (size_t i = 0; i < d; i++) mpfr_set(Y[i], Y0[i], MPFR_RNDN);
-    MpDopri T;
-    mp_dopri_init(&T, bits);
-
-    double h_cap = (o->max_step_size > 0.0) ? o->max_step_size : HUGE_VAL;
-    double frac_cap = (o->max_step_fraction > 0.0) ? o->max_step_fraction * span : HUGE_VAL;
-    NdStatus st = ND_OK;
-    mpfr_t* Ye = P->events ? mp_vec(d, bits) : NULL;
-    mpfr_t* Yr = P->events ? mp_vec(d, bits) : NULL;
-    mpfr_t te, tb; mpfr_inits2(bits, te, tb, (mpfr_ptr)0);
-    if (P->events) nd_events_begin_mp(P, t0, Y0, bits);
-
-    for (;;) {
-        mpfr_sub(rem, target, t, MPFR_RNDN);
-        double remd = mpfr_get_d(rem, MPFR_RNDN);
-        if (mpfr_zero_p(rem) || dir * remd <= 0.0) break;
-        remd = fabs(remd);
-        double hm = hcur;
-        if (hm > h_cap) hm = h_cap;
-        if (hm > frac_cap) hm = frac_cap;
-        double tscale = fabs(mpfr_get_d(t, MPFR_RNDN)) + span;
-        if (!(hm > tscale * ldexp(1.0, -(int)ubits + 8))) { st = ND_ERR_STEPSIZE; break; }
-        bool last = (hm >= remd);
-        if (last) mpfr_set(h, rem, MPFR_RNDN);
-        else      mpfr_set_d(h, dir * hm, MPFR_RNDN);
-
-        bool ok; double err = 0.0;
-        if (adaptive) ok = dopri5_mpfr(P, &T, t, Y, h, Yn, Ye_err, k, bits);
-        else          ok = rk4_mpfr(P, t, Y, h, Yn, k, bits);
-        if (--(*budget) < 0) { st = ND_ERR_MAXSTEPS; break; }
-        if (!ok) { hcur = 0.5 * fabs(mpfr_get_d(h, MPFR_RNDN)); continue; }
-        if (adaptive) err = mp_wrms(d, Ye_err, Y, Yn, tol);
-        const int q = 5;
-        if (!adaptive || err <= 1.0) {
-            if (last) mpfr_set(tb, target, MPFR_RNDN);
-            else      mpfr_add(tb, t, h, MPFR_RNDN);
-            int ev = -1;
-            if (P->events) {
-                MpRkEvAdv ac = { P, &T, t, Y, k, adaptive, bits };
-                ev = nd_events_locate_mp(P, t, Y, tb, Yn, mp_rk_ev_advance, &ac, te, Ye, bits, ubits);
-                if (ev >= 0) {
-                    mpfr_set(tb, te, MPFR_RNDN);
-                    for (size_t i = 0; i < d; i++) mpfr_set(Yn[i], Ye[i], MPFR_RNDN);
-                }
-            }
-            mpfr_set(t, tb, MPFR_RNDN);
-            for (size_t i = 0; i < d; i++) mpfr_set(Y[i], Yn[i], MPFR_RNDN);
-            if (!nd_rhs_mpfr(P, t, Y, fn, bits)) { st = ND_ERR_SAMPLE; break; }
-            mpsol_push(sol, t, Y, fn);
-            if (o->step_monitor) { Expr* m = eval_and_free(expr_copy(o->step_monitor)); expr_free(m); }
-            if (ev >= 0) {
-                unsigned fl = nd_events_fire_mp(P, ev, t, Y, Yr, bits);
-                if (fl & ND_EVF_STOP) break;
-                if (fl & ND_EVF_RESET) {
-                    for (size_t i = 0; i < d; i++) mpfr_set(Y[i], Yr[i], MPFR_RNDN);
-                    if (!nd_rhs_mpfr(P, t, Y, fn, bits)) { st = ND_ERR_SAMPLE; break; }
-                    mpsol_push(sol, t, Y, fn);
-                    mpsol_order_jump(sol, (int)dir);
-                }
-                continue;   /* keep the step size the controller had */
-            }
-            double fac = adaptive ? (err > 0.0 ? 0.9 * pow(1.0/err, 1.0/q) : 5.0) : 1.0;
-            if (fac < 0.2) fac = 0.2;
-            if (fac > 5.0) fac = 5.0;
-            /* a short landing step says nothing about the step the solution allows */
-            if (!(last && fac * fabs(mpfr_get_d(h, MPFR_RNDN)) < hm))
-                hcur = fac * fabs(mpfr_get_d(h, MPFR_RNDN));
-        } else {
-            double fac = 0.9 * pow(1.0/err, 1.0/q);
-            if (fac < 0.2) fac = 0.2;
-            if (fac > 1.0) fac = 1.0;
-            hcur = fac * fabs(mpfr_get_d(h, MPFR_RNDN));
-        }
-    }
-    mp_dopri_clear(&T);
-    mp_vec_free(Y, d); mp_vec_free(Yn, d); mp_vec_free(Ye_err, d); mp_vec_free(fn, d); mp_vec_free(k, 7*d);
-    if (Ye) mp_vec_free(Ye, d);
-    if (Yr) mp_vec_free(Yr, d);
-    mpfr_clears(t, h, rem, te, tb, (mpfr_ptr)0);
-    return st;
 }
 
 /* Build the mpfr InterpolatingFunction rule list from the node store. */
@@ -1125,7 +960,8 @@ static bool mp_taylor_ev_advance(void* ctx, const mpfr_t s, mpfr_t* Ys) {
 static NdStatus mpfr_taylor_dir(NdProblem* P, const NdOpts* o, NdTaylorTape* TT,
                                 MpSol* sol, NdTol tol, int p,
                                 const mpfr_t t0, mpfr_t* Y0, const mpfr_t target,
-                                bool push_first, long bits, int64_t* budget) {
+                                bool push_first, long bits, int64_t* budget,
+                                MpCtx* X, mpfr_t tsw, mpfr_t* Ysw, bool* switched) {
     size_t d = P->d;
     int cmp0 = mpfr_cmp(target, t0);
     if (cmp0 == 0) return ND_OK;
@@ -1156,6 +992,8 @@ static NdStatus mpfr_taylor_dir(NdProblem* P, const NdOpts* o, NdTaylorTape* TT,
     NdStatus st = ND_OK;
     bool first_node = true;
     double hprev = 0.0;
+    long ntaylor = 0, nextcheck = 200;
+    if (switched) *switched = false;
     for (;;) {
         if (!nd_taylor_coeffs(TT, t, Y, p, C)) { st = ND_ERR_SAMPLE; break; }
         if (!first_node || push_first) {
@@ -1176,6 +1014,26 @@ static NdStatus mpfr_taylor_dir(NdProblem* P, const NdOpts* o, NdTaylorTape* TT,
             if (st != ND_OK || done) break;
             first_node = false;
             continue;
+        }
+
+        /* Stiffness (the Automatic method only): every 200 steps, would one
+         * Radau IIA step a hundred times longer than the series' last step
+         * meet the tolerance?  Then the series' step is limited by stability,
+         * not accuracy -- Robertson's took 669049 series steps to t = 1000,
+         * the implicit method takes 34 -- and the rest of the interval is
+         * integrated by Radau IIA from this node. */
+        if (X && !P->events && ++ntaylor >= nextcheck && hprev > 0.0) {
+            nextcheck = ntaylor + 200;
+            double Ht = 100.0 * hprev;
+            if (Ht > remd) Ht = remd;
+            if (Ht > 2.0 * hprev
+                && mp_irk_trial(X, MPI_RADAU_IIA, mp_irk_default_stages(MPI_RADAU_IIA, X->tol.digits),
+                                t, Y, dir * Ht)) {
+                mpfr_set(tsw, t, MPFR_RNDN);
+                for (size_t i = 0; i < d; i++) mpfr_set(Ysw[i], Y[i], MPFR_RNDN);
+                *switched = true;
+                break;
+            }
         }
 
         double hm = mp_taylor_step(d, C, p, Y, tol);
@@ -1268,68 +1126,292 @@ static NdStatus mpfr_taylor_dir(NdProblem* P, const NdOpts* o, NdTaylorTape* TT,
     return st;
 }
 
-/* Run the shared mpfr integration of P into `sol`; returns the status. */
+/* ------------------------------------------------------------------ *
+ *  Method selection at arbitrary precision                            *
+ * ------------------------------------------------------------------ *
+ * The driver dispatches on the Method name (and its sub-options) itself;
+ * every name below runs at the working precision with exact coefficients:
+ *
+ *   Automatic, MethodOfLines   Taylor series (elementary RHS), else Extrapolation
+ *   "Taylor"                   the Taylor-series integrator
+ *   "ExplicitRungeKutta"       exact pairs by "DifferenceOrder" (Automatic: 8)
+ *   "ExplicitEuler" "ExplicitMidpoint" "ExplicitModifiedMidpoint" "RK4"
+ *   "RungeKutta" "RK23" "RK45" "Dopri5" "DOP853" "Dop853"      (tableaux)
+ *   "Extrapolation"            with Method -> "ExplicitModifiedMidpoint" (default),
+ *                              "ExplicitMidpoint", "ExplicitEuler",
+ *                              "LinearlyImplicitEuler", "LinearlyImplicitMidpoint",
+ *                              "LinearlyImplicitModifiedMidpoint"; "MaxDifferenceOrder"
+ *   "LinearlyImplicit*"        that base, extrapolated
+ *   "ImplicitRungeKutta"       "Coefficients" -> Gauss | RadauIA | RadauIIA |
+ *                              LobattoIIIA | LobattoIIIB | LobattoIIIC, any
+ *                              "DifferenceOrder" (Automatic: by the precision)
+ *   "BackwardEuler" "ImplicitMidpoint" "ImplicitTrapezoid" "Radau"   (IRK)
+ *   "BDF" "NDF" "IDA"          variable-order MPFR BDF, MPFR Newton
+ *   "StiffnessSwitching" "LSODA" "VODE"   linearly implicit Euler extrapolation
+ *   "Adams"                    runs as Extrapolation (message NDSolve::mpadams)
+ *   "EventLocator" "DoubleStep" "FixedStep"   their "Method" sub-method
+ *
+ * The rest (SymplecticPartitionedRungeKutta, Projection, OrthogonalProjection,
+ * Splitting, Composition, LocallyExact, Shooting, Chasing, Collocation,
+ * FiniteElement, IndexReduction, ZVODE) is declined with NDSolve::mpmeth and
+ * the call stays unevaluated. */
+/* Counters of the last arbitrary-precision integration (f evaluations,
+ * Jacobians, LU factorisations, steps, rejected steps), for the tests. */
+static long g_mp_stats[5];
+void nd_mpfr_last_stats(long out[5]) { for (int i = 0; i < 5; i++) out[i] = g_mp_stats[i]; }
+
+typedef enum { MK_AUTO, MK_TAYLOR, MK_ERK, MK_EXTRAP, MK_IRK, MK_BDF, MK_DECLINE } MpKind;
+typedef struct {
+    MpKind kind;
+    const MpErkTableau* tab;
+    MpExtrapBase xb;
+    int kmax;
+    MpIrkFamily fam;
+    int stages;
+    const char* name;
+} MpPlan;
+
+static bool str_is(const char* a, const char* b) { return a && b && strcmp(a, b) == 0; }
+
+/* The value (evaluated, owned) of sub-option `key` of a Method list
+ * {"Name", key -> v, ...}, or NULL. */
+static Expr* mp_subopt(const Expr* list, const char* key) {
+    if (!list || !head_is((Expr*)list, SYM_List)) return NULL;
+    for (size_t i = 1; i < list->data.function.arg_count; i++) {
+        const Expr* r = list->data.function.args[i];
+        if (!(head_is((Expr*)r, SYM_Rule) || head_is((Expr*)r, SYM_RuleDelayed))
+            || r->data.function.arg_count != 2) continue;
+        const Expr* k = r->data.function.args[0];
+        const char* kn = k->type == EXPR_STRING ? k->data.string
+                       : k->type == EXPR_SYMBOL ? k->data.symbol.name : NULL;
+        if (str_is(kn, key)) return eval_and_free(expr_copy(r->data.function.args[1]));
+    }
+    return NULL;
+}
+
+/* A sub-option holding a method: its name and (if a list) the list itself. */
+static const char* mp_submethod(const Expr* list, Expr** sublist) {
+    *sublist = mp_subopt(list, "Method");
+    Expr* v = *sublist;
+    if (!v) return NULL;
+    if (v->type == EXPR_STRING) return intern_symbol(v->data.string);
+    if (v->type == EXPR_SYMBOL) return v->data.symbol.name;
+    if (head_is(v, SYM_List) && v->data.function.arg_count >= 1) {
+        const Expr* h = v->data.function.args[0];
+        if (h->type == EXPR_STRING) return intern_symbol(h->data.string);
+        if (h->type == EXPR_SYMBOL) return h->data.symbol.name;
+    }
+    return NULL;
+}
+
+static int mp_subopt_int(const Expr* list, const char* key, int dflt) {
+    Expr* v = mp_subopt(list, key);
+    int r = dflt;
+    double x;
+    if (v && v->type == EXPR_INTEGER) r = (int)v->data.integer;
+    else if (v && nd_to_double(v, &x) && x >= 1.0 && x < 1e6) r = (int)x;
+    expr_free(v);
+    return r;
+}
+
+static const char* const MP_DECLINED[] = {
+    "SymplecticPartitionedRungeKutta", "Projection", "OrthogonalProjection", "Splitting",
+    "Composition", "LocallyExact", "Shooting", "Chasing", "Collocation", "FiniteElement",
+    "IndexReduction", "ZVODE", NULL
+};
+
+static bool mp_plan_name(const char* nm, const Expr* sub, double digits, MpPlan* pl, int depth) {
+    pl->name = nm;
+    if (!nm || str_is(nm, "Automatic") || str_is(nm, "MethodOfLines")) { pl->kind = MK_AUTO; return true; }
+    if (str_is(nm, "Taylor")) { pl->kind = MK_TAYLOR; return true; }
+    if (str_is(nm, "ExplicitRungeKutta")) {
+        int ord = mp_subopt_int(sub, "DifferenceOrder", 8);
+        pl->kind = MK_ERK; pl->tab = mp_erk_lookup(NULL, ord); return true;
+    }
+    if (str_is(nm, "ExplicitModifiedMidpoint")) nm = "ExplicitMidpoint";
+    const MpErkTableau* tb = NULL;
+    if (str_is(nm, "ExplicitEuler") || str_is(nm, "ExplicitMidpoint") || str_is(nm, "RK4")
+        || str_is(nm, "RungeKutta") || str_is(nm, "RK23") || str_is(nm, "RK45")
+        || str_is(nm, "Dopri5") || str_is(nm, "DOPRI5") || str_is(nm, "DOP853") || str_is(nm, "Dop853"))
+        tb = mp_erk_lookup(nm, 0);
+    if (tb) { pl->kind = MK_ERK; pl->tab = tb; return true; }
+    if (str_is(nm, "Extrapolation")) {
+        Expr* sl = NULL;
+        const char* b = mp_submethod(sub, &sl);
+        expr_free(sl);
+        pl->kind = MK_EXTRAP; pl->xb = MPX_MIDPOINT;
+        if (str_is(b, "ExplicitEuler")) pl->xb = MPX_EULER;
+        else if (str_is(b, "LinearlyImplicitEuler")) pl->xb = MPX_LI_EULER;
+        else if (str_is(b, "LinearlyImplicitMidpoint") || str_is(b, "LinearlyImplicitModifiedMidpoint"))
+            pl->xb = MPX_LI_MIDPOINT;
+        int mdo = mp_subopt_int(sub, "MaxDifferenceOrder", 0);
+        pl->kmax = mdo > 0 ? (pl->xb == MPX_MIDPOINT || pl->xb == MPX_LI_MIDPOINT ? (mdo + 1) / 2 : mdo) : 0;
+        return true;
+    }
+    if (str_is(nm, "LinearlyImplicitEuler")) { pl->kind = MK_EXTRAP; pl->xb = MPX_LI_EULER; return true; }
+    if (str_is(nm, "LinearlyImplicitMidpoint") || str_is(nm, "LinearlyImplicitModifiedMidpoint")) {
+        pl->kind = MK_EXTRAP; pl->xb = MPX_LI_MIDPOINT; return true;
+    }
+    if (str_is(nm, "BackwardEuler")) { pl->kind = MK_IRK; pl->fam = MPI_RADAU_IIA; pl->stages = 1; return true; }
+    if (str_is(nm, "ImplicitMidpoint")) { pl->kind = MK_IRK; pl->fam = MPI_GAUSS; pl->stages = 1; return true; }
+    if (str_is(nm, "ImplicitTrapezoid")) { pl->kind = MK_IRK; pl->fam = MPI_LOBATTO_IIIA; pl->stages = 2; return true; }
+    if (str_is(nm, "Radau")) { pl->kind = MK_IRK; pl->fam = MPI_RADAU_IIA; pl->stages = 3; return true; }
+    if (str_is(nm, "ImplicitRungeKutta")) {
+        pl->kind = MK_IRK; pl->fam = MPI_GAUSS;
+        Expr* cf = mp_subopt(sub, "Coefficients");
+        const char* cn = cf && cf->type == EXPR_STRING ? cf->data.string
+                       : cf && cf->type == EXPR_SYMBOL ? cf->data.symbol.name : NULL;
+        if (cn) {
+            if (strstr(cn, "RadauIIA")) pl->fam = MPI_RADAU_IIA;
+            else if (strstr(cn, "RadauIA")) pl->fam = MPI_RADAU_IA;
+            else if (strstr(cn, "LobattoIIIA")) pl->fam = MPI_LOBATTO_IIIA;
+            else if (strstr(cn, "LobattoIIIB")) pl->fam = MPI_LOBATTO_IIIB;
+            else if (strstr(cn, "LobattoIIIC")) pl->fam = MPI_LOBATTO_IIIC;
+        }
+        expr_free(cf);
+        int ord = mp_subopt_int(sub, "DifferenceOrder", 0);
+        if (ord <= 0) pl->stages = mp_irk_default_stages(pl->fam, digits);   /* Automatic */
+        else if (pl->fam == MPI_GAUSS) pl->stages = (ord + 1) / 2;
+        else if (pl->fam == MPI_RADAU_IIA || pl->fam == MPI_RADAU_IA) pl->stages = (ord + 2) / 2;
+        else pl->stages = (ord + 3) / 2;
+        if (pl->stages > 30) pl->stages = 30;
+        return true;
+    }
+    if (str_is(nm, "BDF") || str_is(nm, "NDF") || str_is(nm, "IDA")) { pl->kind = MK_BDF; return true; }
+    if (str_is(nm, "StiffnessSwitching") || str_is(nm, "LSODA") || str_is(nm, "VODE")) {
+        pl->kind = MK_EXTRAP; pl->xb = MPX_LI_EULER; return true;
+    }
+    if (str_is(nm, "Adams")) {
+        mth_message("NDSolve", "mpadams",
+                    "Method -> \"Adams\" at WorkingPrecision > MachinePrecision is integrated by \"Extrapolation\".");
+        pl->kind = MK_EXTRAP; pl->xb = MPX_MIDPOINT; return true;
+    }
+    if (str_is(nm, "EventLocator") || str_is(nm, "DoubleStep") || str_is(nm, "FixedStep")) {
+        if (depth > 4) { pl->kind = MK_AUTO; return true; }
+        Expr* sl = NULL;
+        const char* b = mp_submethod(sub, &sl);
+        bool r = mp_plan_name(b, sl && head_is(sl, SYM_List) ? sl : NULL, digits, pl, depth + 1);
+        expr_free(sl);
+        return r;
+    }
+    for (int i = 0; MP_DECLINED[i]; i++)
+        if (str_is(nm, MP_DECLINED[i])) { pl->kind = MK_DECLINE; return true; }
+    return false;
+}
+
+bool nd_mpfr_knows_method(const char* name) {
+    MpPlan pl; memset(&pl, 0, sizeof pl);
+    if (str_is(name, "Adams")) return true;          /* (no message from a probe) */
+    return mp_plan_name(name, NULL, 15.0, &pl, 0);
+}
+
+/* Integrate both directions with the planned method into sol. */
+static NdStatus mpfr_integrate_plan(MpCtx* C, const MpPlan* pl, MpSol* sol,
+                                    const mpfr_t t0m, mpfr_t* Y0) {
+    NdProblem* P = C->P;
+    const NdOpts* o = C->o;
+    long bits = C->bits;
+    int64_t budget = (o->max_steps > 0) ? o->max_steps : ND_AUTO_MAX_STEPS;
+    int ord;
+    switch (pl->kind) {
+    case MK_ERK:    ord = pl->tab->order; break;
+    case MK_EXTRAP: ord = (int)((pl->xb == MPX_MIDPOINT || pl->xb == MPX_LI_MIDPOINT ? 1.15 : 1.0)
+                                * (C->tol.digits > 4.0 ? C->tol.digits : 4.0)); break;
+    case MK_IRK:    ord = mp_irk_order(pl->fam, pl->stages); break;
+    default:        ord = 5; break;
+    }
+    mpc_set_dense(C, sol, ord);
+    if (!mpc_push(C, sol, t0m, Y0, NULL)) return ND_ERR_SAMPLE;
+    NdStatus st = ND_OK;
+    mpfr_t tend; mpfr_init2(tend, bits);
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass == 0 && !(P->tmax > P->t0)) continue;
+        if (pass == 1 && !(P->tmin < P->t0)) continue;
+        if (pass == 0) mp_from_expr(P->tmax_expr, P->tmax, tend, bits);
+        else mp_from_expr(P->tmin_expr, P->tmin, tend, bits);
+        NdStatus s2;
+        switch (pl->kind) {
+        case MK_ERK:    s2 = mp_erk_dir(C, sol, pl->tab, t0m, Y0, tend, &budget); break;
+        case MK_EXTRAP: s2 = mp_extrap_dir(C, sol, pl->xb, pl->kmax, t0m, Y0, tend, &budget); break;
+        case MK_IRK:    s2 = mp_irk_dir(C, sol, pl->fam, pl->stages, t0m, Y0, tend, &budget); break;
+        default:        s2 = mpfr_bdf_dir(C, sol, t0m, Y0, tend, &budget); break;
+        }
+        if (st == ND_OK) st = s2;
+    }
+    mpfr_clear(tend);
+    return st;
+}
+
+/* Run the shared mpfr integration of P into `sol`; returns the status
+ * (ND_ERR_NONCONV with *declined set: the method is not available). */
 static NdStatus mpfr_integrate(NdProblem* P, const NdOpts* o, const NdStepper* S,
-                               MpSol* sol, long bits, bool allow_taylor) {
+                               MpSol* sol, long bits, bool allow_taylor, bool* declined) {
+    (void)S;
+    *declined = false;
     NdTol tol = nd_resolve_tol(o);
-    /* Stiff (implicit / multistep) methods use the MPFR BDF; explicit methods use
-     * the DOPRI5/RK4 path.  RK4 alone is the fixed-step explicit request. */
-    bool implicit = S && (S->flags & (ND_IMPLICIT | ND_MULTISTEP));
-    bool adaptive = !(S && S->name && strcmp(S->name, "RK4") == 0);
+    MpCtx C; mpc_init(&C, P, o, bits);
+    MpPlan pl; memset(&pl, 0, sizeof pl);
+    if (!mp_plan_name(o->method, o->method_subopts, C.tol.digits, &pl, 0)) pl.kind = MK_AUTO;
+    if (pl.kind == MK_DECLINE) {
+        mth_message("NDSolve", "mpmeth",
+                    "Method -> \"%s\" is not available at WorkingPrecision > MachinePrecision.",
+                    pl.name ? pl.name : "?");
+        mpc_clear(&C);
+        *declined = true;
+        return ND_ERR_NONCONV;
+    }
     mpfr_t t0m; mpfr_init2(t0m, bits);
     mp_from_expr(P->t0_expr, P->t0, t0m, bits);
     mpfr_t* Y0 = mp_vec(P->d, bits);
-    mpfr_t* f0 = mp_vec(P->d, bits);
     for (size_t i = 0; i < P->d; i++)
         mp_from_expr(P->Y0_expr && i < P->y0_expr_n ? P->Y0_expr[i] : NULL,
                      P->Y0[i], Y0[i], bits);
     NdStatus st = ND_OK;
-    /* Automatic method at arbitrary precision: the Taylor-series integrator
-     * when the RHS is in its vocabulary (high order, exact node derivatives),
-     * else the explicit Runge-Kutta below.  A named method is honoured. */
+    /* Automatic at arbitrary precision: the Taylor-series integrator when the
+     * RHS is in its vocabulary (high order, exact node derivatives), else
+     * Gragg-Bulirsch-Stoer extrapolation. */
     NdTaylorTape* TT = NULL;
-    if (allow_taylor && !o->method && !P->eval_monitor)
+    if ((pl.kind == MK_AUTO || pl.kind == MK_TAYLOR) && allow_taylor && !P->eval_monitor)
         TT = nd_taylor_build(P->f, P->d, P->ysym, P->tvar, bits);
+    if (pl.kind == MK_TAYLOR && !TT)
+        mth_message("NDSolve", "mptaylor",
+                    "The right-hand side is outside the Taylor-series vocabulary; using \"Extrapolation\".");
     if (TT) {
-        P->tol.rtol = tol.rtol; P->tol.atol = tol.atol;
         int p = mp_taylor_order(tol);
         sol->K = (p + 1) / 2;
         if (sol->K > INTERP_MAX_SUPPLIED) sol->K = INTERP_MAX_SUPPLIED;
         int64_t budget = (o->max_steps > 0) ? o->max_steps : ND_AUTO_MAX_STEPS;
-        mpfr_t tend; mpfr_init2(tend, bits);
+        mpfr_t tend, tsw; mpfr_init2(tend, bits); mpfr_init2(tsw, bits);
+        mpfr_t* Ysw = mp_vec(P->d, bits);
+        MpCtx* X = (pl.kind == MK_AUTO) ? &C : NULL;   /* stiffness switching */
         bool pushed = false;
-        if (P->tmax > P->t0) {
-            mp_from_expr(P->tmax_expr, P->tmax, tend, bits);
-            st = mpfr_taylor_dir(P, o, TT, sol, tol, p, t0m, Y0, tend, true, bits, &budget);
+        for (int pass = 0; pass < 2; pass++) {
+            if (pass == 0 && !(P->tmax > P->t0)) continue;
+            if (pass == 1 && !(P->tmin < P->t0)) continue;
+            if (pass == 0) mp_from_expr(P->tmax_expr, P->tmax, tend, bits);
+            else mp_from_expr(P->tmin_expr, P->tmin, tend, bits);
+            bool sw = false;
+            NdStatus s2 = mpfr_taylor_dir(P, o, TT, sol, tol, p, t0m, Y0, tend, !pushed, bits, &budget,
+                                          X, tsw, Ysw, &sw);
             pushed = true;
-        }
-        if (P->tmin < P->t0) {
-            mp_from_expr(P->tmin_expr, P->tmin, tend, bits);
-            NdStatus s2 = mpfr_taylor_dir(P, o, TT, sol, tol, p, t0m, Y0, tend, !pushed, bits, &budget);
+            if (sw && s2 == ND_OK) {
+                mpc_adopt_dense(&C, sol);
+                s2 = mp_irk_dir(&C, sol, MPI_RADAU_IIA, mp_irk_default_stages(MPI_RADAU_IIA, C.tol.digits),
+                                tsw, Ysw, tend, &budget);
+            }
             if (st == ND_OK) st = s2;
         }
-        mpfr_clear(tend);
+        mp_vec_free(Ysw, P->d);
+        mpfr_clear(tend); mpfr_clear(tsw);
         nd_taylor_free(TT);
-    } else if (!nd_rhs_mpfr(P, t0m, Y0, f0, bits)) st = ND_ERR_SAMPLE;
-    else {
-        P->tol.rtol = tol.rtol; P->tol.atol = tol.atol;
-        mpsol_push(sol, t0m, Y0, f0);
-        int64_t budget = (o->max_steps > 0) ? o->max_steps : ND_AUTO_MAX_STEPS;
-        mpfr_t tend; mpfr_init2(tend, bits);
-        if (P->tmax > P->t0) {
-            mp_from_expr(P->tmax_expr, P->tmax, tend, bits);
-            st = implicit ? mpfr_bdf_dir(P, o, sol, tol, t0m, Y0, tend, bits, &budget)
-                          : mpfr_dir(P, o, sol, tol, adaptive, t0m, Y0, tend, bits, &budget);
-        }
-        if (P->tmin < P->t0) {
-            mp_from_expr(P->tmin_expr, P->tmin, tend, bits);
-            NdStatus s2 = implicit ? mpfr_bdf_dir(P, o, sol, tol, t0m, Y0, tend, bits, &budget)
-                                   : mpfr_dir(P, o, sol, tol, adaptive, t0m, Y0, tend, bits, &budget);
-            if (st == ND_OK) st = s2;
-        }
-        mpfr_clear(tend);
+    } else {
+        if (pl.kind == MK_AUTO || pl.kind == MK_TAYLOR) { pl.kind = MK_EXTRAP; pl.xb = MPX_MIDPOINT; }
+        st = mpfr_integrate_plan(&C, &pl, sol, t0m, Y0);
     }
-    mp_vec_free(Y0, P->d); mp_vec_free(f0, P->d); mpfr_clear(t0m);
+    g_mp_stats[0] = C.nfev; g_mp_stats[1] = C.njev; g_mp_stats[2] = C.nlu;
+    g_mp_stats[3] = C.nsteps; g_mp_stats[4] = C.nrej;
+    mpc_clear(&C);
+    mp_vec_free(Y0, P->d); mpfr_clear(t0m);
     mpsol_sort(sol);
     return st;
 }
@@ -1345,7 +1427,9 @@ Expr* nd_solve_mpfr_mol(NdProblem* P, const NdOpts* o, const NdStepper* S,
      * diffusion spectrum only through the series' radius.  The MPFR BDF it
      * replaces as the default here ran for minutes at WorkingPrecision 30 and
      * returned nothing at 50 or more (its step control is in double). */
-    NdStatus st = mpfr_integrate(P, o, S, &sol, bits, true);
+    bool declined = false;
+    NdStatus st = mpfr_integrate(P, o, S, &sol, bits, true, &declined);
+    if (declined) { mpsol_free(&sol); return NULL; }
     if (st == ND_ERR_STEPSIZE)
         mth_message("NDSolve", "ndsz", "step size effectively zero; singularity or stiffness suspected");
     else if (st == ND_ERR_MAXSTEPS)
@@ -1411,7 +1495,9 @@ Expr* nd_solve_mpfr(NdProblem* P, const NdOpts* o, const NdStepper* S) {
     long out_bits = o->wp_bits > 53 ? o->wp_bits : 53;
     long bits = out_bits + 64;               /* guard digits */
     MpSol sol; mpsol_init(&sol, P->d, bits);
-    NdStatus st = mpfr_integrate(P, o, S, &sol, bits, true);    /* routes explicit/implicit */
+    bool declined = false;
+    NdStatus st = mpfr_integrate(P, o, S, &sol, bits, true, &declined);
+    if (declined) { mpsol_free(&sol); return NULL; }
     /* The solution is returned up to where the integration reached either
      * way; say why it ends short (its "Domain" shows where), as the machine
      * driver does. */

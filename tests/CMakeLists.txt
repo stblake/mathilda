@@ -1379,6 +1379,10 @@ set(COMMON_SRC
     ../src/numerical_calculus/ndsolve_implicit.c
     ../src/numerical_calculus/ndsolve_adams.c
     ../src/numerical_calculus/ndsolve_mpfr.c
+    ../src/numerical_calculus/ndsolve_mpfr_ctx.c
+    ../src/numerical_calculus/ndsolve_mpfr_erk.c
+    ../src/numerical_calculus/ndsolve_mpfr_extrap.c
+    ../src/numerical_calculus/ndsolve_mpfr_irk.c
     ../src/numerical_calculus/ndsolve_taylor.c
     ../src/numerical_calculus/ndsolve_mol.c
     ../src/numerical_calculus/ndsolve_molvec.c
@@ -2319,6 +2323,9 @@ target_include_directories(ndsolve_compile_tests PRIVATE ../src ../src/numerical
 
 add_executable(ndsolve_taylor_tests test_ndsolve_taylor.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(ndsolve_taylor_tests PRIVATE ../src ../src/numerical_calculus)
+
+add_executable(ndsolve_mpfr_tests test_ndsolve_mpfr.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(ndsolve_mpfr_tests PRIVATE ../src ../src/numerical_calculus)
 
 add_executable(compile_tests test_compile.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(compile_tests PRIVATE ../src ../src/compile)
