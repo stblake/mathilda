@@ -3735,7 +3735,16 @@ response vector `v`.
   The penalties are written with listable heads (`Clip`, `Ramp`) so a packed
   residual stays packed. A number is not a norm function (`NormFunction -> 3`
   is `Fit::norm`). `WorkingPrecision -> Automatic` computes at the LOWEST
-  precision of the data: machine when any entry is a machine number. `NormFunction -> Function[Norm[#, Infinity]]`
+  precision of the data, decided once over the whole data set: machine when
+  any entry is a machine number. Exact coordinates beside 30-digit responses
+  had given a machine fit. Complex data is fitted by complex least squares.
+  `Indeterminate`, `Infinity` or `ComplexInfinity` in the data is `Fit::fitm`,
+  and the call stays unevaluated; symbolic data is still a symbolic fit.
+  `Fit[{m, v}]` takes a `SparseArray` `m` or `v`. A basis function with a free
+  symbol (`a x`) is `Fit::fitm`. A coefficient is snapped to 0 only when its
+  contribution `|c_j| ||A_j||` is below 1e-12 of the largest; by raw size,
+  `2 x^2` beside a constant `2e12` (a monomial basis at `x ~ 1e6`) had been
+  dropped. `NormFunction -> Function[Norm[#, Infinity]]`
   gives the minimax fit (`0.2 + 0.6 x` on `{{0,1},{1,0},{3,2},{5,4}}`).
 - **Properties.** `Fit[data, funs, vars, "prop"]` and `Fit[{m, v}, "prop"]`
   return a property instead of the fit. A list `{"prop1", ...}` returns a list

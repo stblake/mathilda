@@ -361,6 +361,18 @@ static void test_const_fold_still_folds_numerics(void) {
     diff("Module[{x = 0.5}, Do[x = Cos[x] + Pi/4, {200}]; x]");
 }
 
+/* E^x in a mapped pure function is Exp[x], bit for bit (it lowered as
+ * pow(N[E], x): 3.7e-14 off at x = 700; adversarial round 2 #6). */
+static void test_map_e_power_is_exp(void) {
+    Expr* e = parse_expression("xs = {10.3, 100.7, 300.3, 700.1, 709.7}; "
+        "{Map[E^# &, xs] === Exp[xs], Map[Function[v, E^v], xs] === Exp[xs], "
+        "Map[E^(2 #) &, xs/2] === Exp[xs], Map[E^# + 1. &, xs] === Exp[xs] + 1.}");
+    Expr* r = evaluate(e);
+    char* s = expr_to_string(r);
+    ASSERT_STR_EQ(s, "{True, True, True, True}");
+    free(s); expr_free(r); expr_free(e);
+}
+
 /* ================= The list-producing heads =================
  *
  * NestList / FoldList / NestWhileList / FixedPointList / Scan / Accumulate.
@@ -692,6 +704,7 @@ int main(void) {
     TEST(test_no_speculative_numericalize);
     TEST(test_no_fold_of_delayed_ownvalue);
     TEST(test_const_fold_still_folds_numerics);
+    TEST(test_map_e_power_is_exp);
 
     printf("All numloop tests passed!\n");
     return 0;

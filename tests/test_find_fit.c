@@ -48,7 +48,9 @@ void test_result_form(void) {
     /* a parameter without a start value starts at 1 */
     assert_eval_eq("FindFit[{1., 2., 3.}, a x, a, x]", "{a -> 1.0}", 0);
     assert_eval_eq("FindFit[{1., 2., 3.}, a x, {a}, x]", "{a -> 1.0}", 0);
-    assert_eval_eq("FindFit[{1., 2., 3.}, a x, {a, 5}, x]", "{a -> 1.0}", 0);
+    assert_eval_eq("FindFit[{1., 2., 3.}, a x, {{a, 5}}, x]", "{a -> 1.0}", 0);
+    /* a flat {a, 5} is two parameters, and 5 is not one (the reference's ivar) */
+    assert_eval_eq("Check[FindFit[{1., 2., 3.}, a x, {a, 5}, x], \"ivar\", FindFit::ivar]", "\"ivar\"", 0);
     /* a parameter's global value does not leak into the rules */
     ok("Module[{r}, r = FindFit[{1., 2., 3.}, q x, q, x]; ValueQ[q] === False && r === {q -> 1.0}]");
 }
@@ -302,7 +304,6 @@ void test_errors(void) {
         "FindFit[{1, 2, 3}, a x, {{a, u}}, x]",                    /* fitp: start not numeric */
         "FindFit[{1, 2, 3}, a x, x, x]",                           /* fitp: parameter is the variable */
         "FindFit[{1, 2, 3}, a x, a, 2]",                           /* ivar */
-        "FindFit[{1, 2, 3}, a Log[-1 - x], a, x]",                 /* nrnum: complex model */
         "FindFit[{1, 2, 3}, a x, a, x, NormFunction -> \"x\"]",    /* norm */
         "FindFit[{1, 2, 3}, a x, a, x, WorkingPrecision -> -3]",   /* wprec */
         "FindFit[{1, 2, 3}, a x, a, x, MaxIterations -> 0]",       /* ioppm */
@@ -556,6 +557,58 @@ void test_adv2_nonsmooth_methods(void) {
     assert_eval_leak_free("FindFit[d3, {a + b x, b <= 1}, {a, b}, x, NormFunction -> (Norm[#, Infinity] &)]");
 }
 
+/* adversarial round 2: WorkingPrecision with an active bound (#4), extreme
+ * data scales (#7), mixed precisions (#9), Throw from a norm function (#13),
+ * non-symbol parameters (#14), indexed variables (#17), complex data (#18) */
+void test_adv2_precision_scale_forms(void) {
+    run("dl = {{0, 1}, {1, 0}, {3, 2}, {5, 4}};");
+    /* projected Gauss-Newton at 30 digits: the exact 5/8 (was 0.624996) */
+    ok("Abs[(a /. FindFit[dl, {a + b x, b <= 1/2}, {a, b}, x, WorkingPrecision -> 30]) - 5/8] < 10^-25");
+    ok("Abs[(a /. FindFit[dl, a + b x, {a, {b, 0, 0, 1/2}}, x, WorkingPrecision -> 30]) - 5/8] < 10^-25");
+    ok("Abs[(a /. FindFit[dl, {a + b x, b >= 1}, {a, b}, x, WorkingPrecision -> 30]) + 1/2] < 10^-25");
+    /* nonlinear, an active bound: mpmath 2.14182738626790174604769216984700601 */
+    run("de = Table[{x, 2 Exp[3 x/10] + (-1)^x/20}, {x, 0, 8}];");
+    ok("Abs[(a /. FindFit[de, {a Exp[b x], b <= 29/100}, {a, b}, x, WorkingPrecision -> 30]) - "
+       "2.14182738626790174604769216984700601`30] < 10^-25");
+    ok("Precision[a /. FindFit[de, {a Exp[b x], b <= 29/100}, {a, b}, x, WorkingPrecision -> 50]] > 45");
+    /* data at 1e-200 and 1e200: the unscaled fit's shape (start returned / wrong point) */
+    run("base = Table[{x, 3. Exp[-0.7 x] + 1.2 + 0.01 Sin[13. x]}, {x, 0., 10., 0.25}];"
+        "k0 = k /. FindFit[base, a Exp[-k x] + c, {{a, 1}, {k, 1}, {c, 1}}, x];");
+    ok("Abs[(k /. FindFit[{#[[1]], 1.*^-200 #[[2]]} & /@ base, a Exp[-k x] + c, {{a, 1.*^-200}, {k, 1}, {c, 1.*^-200}}, x]) - k0] < 10^-8");
+    ok("Abs[(k /. FindFit[{#[[1]], 1.*^200 #[[2]]} & /@ base, a Exp[-k x] + c, {{a, 1.*^200}, {k, 1}, {c, 1.*^200}}, x]) - k0] < 10^-8");
+    /* mixed MPFR precisions: the lowest one (was machine) */
+    run("dm = {{0, N[1, 20]}, {1, N[1/3, 30]}, {3, N[2, 30]}, {5, N[4, 30]}};");
+    ok("Precision[a /. FindFit[dm, a + b x, {a, b}, x]] == 20.");
+    ok("Precision[a /. FindFit[{{0, N[1, 25]}, {1, N[1/3, 25]}, {3, 2}, {5, 4}}, a + b x, {a, b}, x]] == 25.");
+    /* an opaque model at a WorkingPrecision: refined there (was machine) */
+    run("fo[a_?NumericQ, b_?NumericQ, x_?NumericQ] := a Exp[b x];");
+    ok("Precision[a /. FindFit[d9, fo[a, b, x], {a, b}, x, WorkingPrecision -> 25]] > 20");
+    ok("Abs[(a /. FindFit[d9, fo[a, b, x], {a, b}, x, WorkingPrecision -> 25]) - 1.99743282930127563335] < 10^-16");
+    /* Throw from NormFunction / FitRegularization, and the norm function's argument is a List */
+    assert_eval_eq("Catch[" FIT9 ", NormFunction -> (Throw[\"nrm\"] &)]]", "\"nrm\"", 0);
+    assert_eval_eq("Catch[" FIT9 ", NormFunction -> (Throw[Head[#]] &)]]", "List", 0);
+    assert_eval_eq("Check[Catch[Fit[d9, {1, x}, x, FitRegularization -> (Throw[\"r\"] &)]], \"msg\"]", "\"r\"", 0);
+    /* a flat parameter list: Pi and 3 are not parameters (the reference's ivar) */
+    assert_eval_eq("Check[FindFit[d9, a Exp[b x], {a, Pi}, x], \"ivar\", FindFit::ivar]", "\"ivar\"", 0);
+    assert_eval_eq("Head[Quiet[FindFit[d9, a Exp[b x], {a, 3}, x]]]", "FindFit", 0);
+    /* indexed variables (reference values) */
+    ok("Max[Abs[({a, b, c} /. FindFit[dl, a + b t[1] + c t[1]^2, {a, b, c}, t[1]]) - "
+       "{0.6783919597989952, -0.2663316582914573, 0.19095477386934664}]] < 10^-12");
+    ok("Max[Abs[({a, b, c} /. FindFit[{{0, 1, 1}, {1, 0, 2}, {3, 2, 0}, {5, 4, 1}}, a + b t[1] + c t[2], "
+       "{a, b, c}, {t[1], t[2]}]) - {1.375, 0.125, -0.375}]] < 10^-12");
+    ok("MatchQ[FindFit[dl, a Exp[b t[1]], {a, b}, t[1], \"BestFit\"], _ E^(_ t[1])]");
+    ok("MatchQ[FindFit[dl, a Exp[b t[1]], {a, b}, t[1], NormFunction -> (Norm[#, 1] &)], {a -> _Real, b -> _Real}]");
+    /* a complex-valued linear model on real data: the complex least-squares
+     * answer, as the reference (it was FindFit::nrnum) */
+    ok("Abs[(a /. FindFit[{1, 2, 3}, a Log[-1 - x], a, x]) - (0.21221172442505293 - 0.5674495896141535 I)] < 10^-12");
+    /* complex data, linear model (reference: a -> 1 + I, b -> 1 + I) */
+    ok("Max[Abs[({a, b} /. FindFit[{{0, 1. + I}, {1, 2. + 2 I}, {2, 3. + 3 I}}, a + b x, {a, b}, x]) - {1 + I, 1 + I}]] < 10^-12");
+    assert_eval_leak_free("FindFit[{{0, 1. + I}, {1, 2. + 2 I}, {2, 3. + 3 I}}, a + b x, {a, b}, x]");
+    assert_eval_leak_free("FindFit[dl, {a + b x, b <= 1/2}, {a, b}, x, WorkingPrecision -> 30]");
+    assert_eval_leak_free("FindFit[dl, a Exp[b t[1]], {a, b}, t[1]]");
+    assert_eval_leak_free("Catch[" FIT9 ", NormFunction -> (Throw[\"nrm\"] &)]]");
+}
+
 /* ---- memory: every arm, every property, every error path ---- */
 
 void test_no_leaks(void) {
@@ -613,6 +666,7 @@ int main(void) {
     TEST(test_findmin_lm);
     TEST(test_adv2_constraints_every_arm);
     TEST(test_adv2_nonsmooth_methods);
+    TEST(test_adv2_precision_scale_forms);
     TEST(test_no_leaks);
 
     printf("All FindFit tests passed!\n");

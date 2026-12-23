@@ -174,6 +174,32 @@ void test_fit_deadzone_regularized(void) {
                    "dz[M . c1 - y] + 0.1 Norm[c1, 1] < 0.009368696297647035 + 10^-15}]", "{True, True}", 0);
 }
 
+/* adversarial round 2: a monomial basis at a large offset keeps every column
+ * (the coefficient snap compared raw sizes: 2 x^2 beside 2e12 was dropped);
+ * non-finite data is Fit::fitm; a symbol in the basis is fitm without
+ * NDArray::sym; complex data; Fit[{SparseArray, v}]; mixed precisions */
+void test_fit_adv2(void) {
+    assert_eval_eq("Module[{dat = Table[{x, 3. + 2 (x - 1.*^7)^2}, {x, 1.*^7, 1.*^7 + 10}], r}, "
+                   "r = Quiet[Fit[dat, {1, x, x^2}, x, \"FitResiduals\"]]; Max[Abs[r]] < 1]", "True", 0);
+    assert_eval_eq("Module[{dat = Table[{x, 3. + 2 (x - 1.*^6)^2}, {x, 1.*^6, 1.*^6 + 10}]}, "
+                   "Abs[Coefficient[Quiet[Fit[dat, {1, x, x^2}, x]], x^2] - 2] < 10^-3]", "True", 0);
+    assert_eval_eq("Check[Fit[{{1., 2.}, {2., Indeterminate}, {3., 4.}}, {1, x}, x], \"fitm\", Fit::fitm]", "\"fitm\"", 0);
+    assert_eval_eq("Check[Fit[{{1., 2.}, {2., Infinity}, {3., 4.}}, {1, x}, x], \"fitm\", Fit::fitm]", "\"fitm\"", 0);
+    assert_eval_eq("Check[Fit[{{1., 2.}, {2., ComplexInfinity}, {3., 4.}}, {1, x}, x], \"fitm\", Fit::fitm]", "\"fitm\"", 0);
+    assert_eval_eq("Check[Fit[{{0, 1}, {1, 0}, {3, 2}, {5, 4}}, {1, x, a x}, x], \"m\", NDArray::sym]", "Fit[{{0, 1}, {1, 0}, {3, 2}, {5, 4}}, {1, x, a x}, x]", 0);
+    /* symbolic data is still a symbolic fit (reference) */
+    assert_eval_eq("FreeQ[Fit[{{0, a}, {1, b}, {2, c}}, {1, x}, x], Fit]", "True", 0);
+    /* complex data (reference: (0.333 + 1.5 I) + (1. - 0.5 I) x) */
+    assert_eval_eq("Max[Abs[CoefficientList[Fit[{{0, 1. + I}, {1, 2. I}, {2, 3.}}, {1, x}, x], x] - {1/3 + 3/2 I, 1 - I/2}]] < 10^-12",
+                   "True", 0);
+    assert_eval_eq("Max[Abs[Fit[{SparseArray[N[{{1, 0}, {1, 1}, {1, 3}, {1, 5}}]], N[{1, 0, 2, 4}]}] - "
+                   "{0.1864406779661022, 0.6949152542372881}]] < 10^-12", "True", 0);
+    assert_eval_eq("Precision[Coefficient[Fit[{{0, N[1, 20]}, {1, N[1/3, 30]}, {3, N[2, 30]}, {5, N[4, 30]}}, {1, x}, x], x]] == 20",
+                   "True", 0);
+    assert_eval_eq("Precision[Coefficient[Fit[{{0, N[1, 30]}, {1, N[1/3, 30]}, {3, N[2, 30]}, {5, N[4, 30]}}, {1, x}, x], x]] == 30",
+                   "True", 0);
+}
+
 /* ---- DesignMatrix ---- */
 
 void test_designmatrix_univariate(void) {
@@ -292,6 +318,7 @@ int main(void) {
     TEST(test_fit_lasso_monotone);
     TEST(test_fit_l1_norm);
     TEST(test_fit_deadzone_regularized);
+    TEST(test_fit_adv2);
     TEST(test_fit_ndarray_input);
     TEST(test_fit_surfaces_agree);
     TEST(test_fit_design_form_ndarray);

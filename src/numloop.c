@@ -421,6 +421,16 @@ static void compile_walk(NumProg* p, const VarCtx* vc, const Expr* e) {
     if (head == SYM_Times) { compile_fold(p, vc, e, OP_MUL, 1.0); return; }
 
     if (head == SYM_Power && argc == 2) {
+        /* E^x is Exp[x]: the Exp op, not pow(N[E], x), which is a few ulps
+         * off Exp[x] (3.7e-14 at x = 700) -- Map[E^# &, v] then disagreed with
+         * E^v and with (E^# &)[x] (adversarial round 2 #6) */
+        const Expr* b0 = e->data.function.args[0];
+        if (b0->type == EXPR_SYMBOL && b0->data.symbol.name == SYM_E &&
+            unary_op_for(SYM_Exp) != (NumOp)255) {
+            compile_walk(p, vc, e->data.function.args[1]);
+            emit(p, unary_op_for(SYM_Exp), 0, 0);
+            return;
+        }
         compile_walk(p, vc, e->data.function.args[0]);   /* base */
         compile_walk(p, vc, e->data.function.args[1]);   /* exponent */
         emit(p, OP_POW, 0, -1);                          /* pop 2, push 1 */

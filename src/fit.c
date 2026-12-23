@@ -1214,7 +1214,8 @@ static Expr* fit_solve_findmin(Expr* M, Expr* V, const FitOpts* opts, const char
     }
     for (size_t j = 0; j < nv; j++) if (xv[j]) expr_free(xv[j]);
     free(xv);
-    if (!coeffs) fit_warn(who, "nmin", "objective minimisation failed");
+    if (!coeffs && !eval_unwind_pending())       /* not after a Throw from normf / rfun */
+        fit_warn(who, "nmin", "objective minimisation failed");
     expr_free(first);
     expr_free(objective);
     expr_free(aexpr);
@@ -1380,6 +1381,13 @@ static bool fit_read_numeric(const Expr* data, size_t* npts_out, size_t* ncoord_
             coords[r] = (double)(r + 1);
         }
     }
+    /* Infinity read as a double inf: not data (the symbolic path reports
+     * Fit::fitm, as the reference; the fit came back as Infinity) */
+    for (size_t i = 0; i < npts; i++) {
+        bool bad = !isfinite(resp[i]);
+        for (size_t k = 0; k < ncoord && !bad; k++) bad = !isfinite(coords[k * npts + i]);
+        if (bad) { free(coords); free(resp); return false; }
+    }
     *npts_out = npts; *ncoord_out = ncoord;
     *coords_out = coords; *resp_out = resp;
     return true;
@@ -1431,9 +1439,29 @@ static bool fit_coeffs_to_doubles(const Expr* c, size_t n, double* out) {
  * coordinate vectors.  Returns a malloc'd buffer, or NULL if a column does not
  * reduce to npts numbers or a broadcastable scalar (caller falls back to the
  * symbolic builder).  varsyms are borrowed. */
+/* Does e hold a symbol, outside head position, that is neither one of the
+ * variables nor a numeric constant (Pi, E)?  Such a basis function (a x)
+ * cannot be a numeric column: evaluated over the coordinate buffer it only
+ * provoked NDArray::sym before the symbolic path's Fit::fitm. */
+static bool fit_has_foreign_symbol(const Expr* e, Expr** varsyms, size_t nv) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL) {
+        for (size_t k = 0; k < nv; k++)
+            if (varsyms[k]->type == EXPR_SYMBOL && varsyms[k]->data.symbol.name == e->data.symbol.name)
+                return false;
+        return !expr_is_numeric_quantity(e);
+    }
+    if (e->type != EXPR_FUNCTION) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (fit_has_foreign_symbol(e->data.function.args[i], varsyms, nv)) return true;
+    return false;
+}
+
 static double* fit_build_design_fast(Expr** funs, size_t nfun,
                                      const double* coords, size_t npts, size_t ncoord,
                                      Expr** varsyms) {
+    for (size_t j = 0; j < nfun; j++)
+        if (fit_has_foreign_symbol(funs[j], varsyms, ncoord)) return NULL;
     Expr** cvec = calloc(ncoord ? ncoord : 1, sizeof(Expr*));
     MatchEnv* env = env_new();
     for (size_t k = 0; k < ncoord; k++) {
@@ -1646,11 +1674,14 @@ static bool fit_fast_findmin(const double* A, const double* b, size_t npts, size
  * value depends on the BLAS/LAPACK build; snapping keeps the output clean and
  * platform-stable (matching Mathematica's 0.).  The threshold is far below any
  * meaningful coefficient, so genuine terms are untouched. */
-static void fit_snap_coeffs(double* cf, size_t nfun) {
+/* Snap to 0 a coefficient whose CONTRIBUTION |c_j| ||A_j|| is below 1e-12 of
+ * the largest: by raw size, 2 x^2 beside a constant 2e12 (a monomial basis at
+ * x ~ 1e6) was "negligible" and the fit lost its x^2 term. */
+static void fit_snap_coeffs(double* cf, size_t nfun, const double* colnorm) {
     double mx = 0.0;
-    for (size_t j = 0; j < nfun; j++) { double a = fabs(cf[j]); if (a > mx) mx = a; }
+    for (size_t j = 0; j < nfun; j++) { double a = fabs(cf[j]) * colnorm[j]; if (a > mx) mx = a; }
     double tol = 1.0e-12 * mx;
-    for (size_t j = 0; j < nfun; j++) if (fabs(cf[j]) <= tol) cf[j] = 0.0;
+    for (size_t j = 0; j < nfun; j++) if (fabs(cf[j]) * colnorm[j] <= tol) cf[j] = 0.0;
 }
 
 /* Solve for coefficients given a row-major npts x nfun design buffer A and a
@@ -1664,6 +1695,12 @@ Expr* fit_solve_design(double* A, const double* b, size_t npts, size_t nfun,
     bool ok = false;
     FitNormKind nk = opts->norm_kind;
     double lambda;
+    double* colnorm = malloc(sizeof(double) * (nfun ? nfun : 1));   /* before A is scaled */
+    for (size_t j = 0; j < nfun; j++) {
+        double c2 = 0.0;
+        for (size_t r = 0; r < npts; r++) c2 += A[r * nfun + j] * A[r * nfun + j];
+        colnorm[j] = c2 > 0.0 ? sqrt(c2) : 1.0;
+    }
 
     FitConvex cv;
     if (nk == FIT_NORM_L2 && opts->nreg == 0) {
@@ -1684,15 +1721,16 @@ Expr* fit_solve_design(double* A, const double* b, size_t npts, size_t nfun,
             if (k != FIT_REG_FUNCTION &&
                 (!fit_to_double(opts->reg[i].param, &lambda) || !(lambda >= 0.0))) {
                 fit_warn(who, "reglam", "regularization parameter must be non-negative");
-                free(cf);
+                free(cf); free(colnorm);
                 return NULL;
             }
         }
         ok = fit_fast_findmin(A, b, npts, nfun, opts, cf, who);
     }
 
-    if (!ok) { free(cf); return NULL; }
-    fit_snap_coeffs(cf, nfun);
+    if (!ok) { free(cf); free(colnorm); return NULL; }
+    fit_snap_coeffs(cf, nfun, colnorm);
+    free(colnorm);
     Expr* coeffs = fit_doubles_to_vector(cf, nfun);
     free(cf);
     return coeffs;
@@ -1818,6 +1856,21 @@ static bool fit_matrix_is_numeric(const Expr* M) {
     return true;
 }
 
+/* Indeterminate, Infinity, ComplexInfinity anywhere in e: not data a fit can
+ * use (the reference: Fit::fitm; the "fit" came back as Indeterminate). */
+static bool fit_has_nonfinite(const Expr* e) {
+    if (!e) return false;
+    if (e->type == EXPR_SYMBOL)
+        return e->data.symbol.name == SYM_Indeterminate || e->data.symbol.name == SYM_ComplexInfinity ||
+               e->data.symbol.name == SYM_Infinity;
+    if (e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_SYMBOL &&
+        e->data.function.head->data.symbol.name == SYM_DirectedInfinity) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (fit_has_nonfinite(e->data.function.args[i])) return true;
+    return false;
+}
+
 Expr* fit_coefficients(const Expr* data, Expr** funs, size_t nfun, Expr* vars,
                        Expr* offset, const FitOpts* opts, const char* who,
                        Expr** design_out, Expr** resp_out) {
@@ -1840,6 +1893,18 @@ Expr* fit_coefficients(const Expr* data, Expr** funs, size_t nfun, Expr* vars,
             return fastc;
         }
     }
+    /* WorkingPrecision -> Automatic is the LOWEST precision in the whole data
+     * (machine if any entry is machine), decided once here: realised piece by
+     * piece, the exact design matrix of 30-digit responses at integer x read
+     * as machine and the fit came back in doubles. */
+    FitOpts ropts = *opts;
+#ifdef USE_MPFR
+    if (ropts.wp_mode == FIT_WP_AUTO) {
+        long bits = fit_data_working_bits(data);
+        if (bits > 0) { ropts.wp_mode = FIT_WP_MPFR; ropts.wp_bits = bits; }
+    }
+#endif
+    opts = &ropts;
 
     size_t npts = 0, ncoord = 0, nvar = 0;
     Expr** coords = NULL;
@@ -1864,6 +1929,11 @@ Expr* fit_coefficients(const Expr* data, Expr** funs, size_t nfun, Expr* vars,
         goto cleanup;
     }
     V = fit_build_response(resp, npts);
+    if (fit_has_nonfinite(V)) {
+        fit_warn(who, "fitm", "Unable to solve for the fit parameters; the design "
+                 "matrix is nonrectangular, non-numerical, or could not be inverted.");
+        goto cleanup;
+    }
     if (offset) {
         Expr* O = fit_build_design_matrix(&offset, 1, coords, npts, ncoord, varsyms);
         Expr* Oc = eval_and_free(expr_new_function(expr_new_symbol(SYM_Flatten),
@@ -1874,6 +1944,13 @@ Expr* fit_coefficients(const Expr* data, Expr** funs, size_t nfun, Expr* vars,
     }
 
     coeffs = fit_dispatch_solve(M, V, opts);
+    /* LeastSquares answers complex data with a packed complex array, which is
+     * not a List node: every consumer reads coefficients as a List (Fit with
+     * complex data came back unevaluated, with no message) */
+    if (coeffs && is_ndarray(coeffs)) {
+        Expr* u = pack_unpack(coeffs);
+        if (u) { expr_free(coeffs); coeffs = u; }
+    }
     if (coeffs && design_out) { *design_out = M; M = NULL; }
     if (coeffs && resp_out)   { *resp_out = V; V = NULL; }
 
@@ -2071,6 +2148,8 @@ static Expr* fit_answer_props(const int* idx, size_t nidx, bool listed, const Fi
     return l;
 }
 
+static Expr* fit_from_design_mv(Expr* m, Expr* v, const FitOpts* opts, Expr* prop);
+
 /* Fit[{m, v}] form: m a design matrix, v a response vector. */
 static Expr* fit_from_design(Expr* arg0, const FitOpts* opts, Expr* prop) {
     if (!fit_is_list(arg0) || fit_len(arg0) != 2) {
@@ -2079,6 +2158,20 @@ static Expr* fit_from_design(Expr* arg0, const FitOpts* opts, Expr* prop) {
     }
     Expr* m = fit_elem(arg0, 0);
     Expr* v = fit_elem(arg0, 1);
+    /* a SparseArray design matrix or response: its dense form (the solvers are
+     * dense); it was Fit::mv */
+    Expr* m_dense = NULL; Expr* v_dense = NULL;
+    if (m->type == EXPR_SPARSE)
+        m = m_dense = eval_and_free(expr_new_function(expr_new_symbol(SYM_Normal), (Expr*[]){ expr_copy(m) }, 1));
+    if (v->type == EXPR_SPARSE)
+        v = v_dense = eval_and_free(expr_new_function(expr_new_symbol(SYM_Normal), (Expr*[]){ expr_copy(v) }, 1));
+    Expr* out = fit_from_design_mv(m, v, opts, prop);
+    if (m_dense) expr_free(m_dense);
+    if (v_dense) expr_free(v_dense);
+    return out;
+}
+
+static Expr* fit_from_design_mv(Expr* m, Expr* v, const FitOpts* opts, Expr* prop) {
     int idx[FP_COUNT * 4]; size_t nidx = 0; bool listed = false;
     if (prop && !fit_parse_props("Fit", prop, FIT_PROP_NAMES, FP_COUNT, idx,
                                  sizeof idx / sizeof idx[0], &nidx, &listed))

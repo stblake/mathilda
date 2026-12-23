@@ -3888,6 +3888,20 @@ precision. The names follow `Fit`'s properties, which `FindFit` shares.
      on a kink: Newton on a max-norm fit ended at a maximum residual of 1.95
      against 0.05.
 
+**Scaling.** Levenberg-Marquardt is invariant to scaling the residual vector
+and the parameters, and FindFit keeps its arithmetic in range accordingly:
+- Data far outside `[1e-100, 1e100]` has its residuals scaled by a power of
+  two (at 1e-200 the sum of squares underflowed to 0 and the start point came
+  back unchanged; at 1e200 it overflowed).
+- Jacobian columns of very different sizes are equilibrated before `J'J` is
+  formed.
+
+**Complex data** with a model linear in the parameters (and no constraints,
+options or properties) is Fit's complex least squares:
+`FindFit[{{0, 1. + I}, {1, 2. + 2 I}, {2, 3. + 3 I}}, a + b x, {a, b}, x]` is
+`{a -> 1. + 1. I, b -> 1. + 1. I}`. A complex-valued linear model on real data
+(`a Log[-1 - x]`) also gets its complex answer, as in the reference.
+
 **The residual and Jacobian** are evaluated in the cheapest tier that works:
 
 1. A program compiled with the variables as rank-1 machine arrays.
@@ -3908,7 +3922,12 @@ then refines:
 
 - Arms 1–2 take Gauss–Newton steps, each solved by `LeastSquares` at the
   working precision, over the data realised from the user's original values
-  (exact data keeps every digit).
+  (exact data keeps every digit). The steps are **projected**: a parameter on
+  its bound whose step points out of the box is held there, and its column is
+  dropped from that solve. Clamping after a full step had left `a = 0.624996`
+  for `5/8` with `b <= 1/2` active. A model that evaluates only on numbers
+  (`f[a_?NumericQ, x_?NumericQ]`) is evaluated point by point, its Jacobian
+  by central differences at the working precision.
 - Arm 3 runs FindMinimum's arbitrary-precision path on the explicit objective.
 - A non-smooth objective cannot be refined by that smooth method, so it keeps
   the machine answer with `FindFit::nsmooth` rather than show 30 digits of
@@ -3942,11 +3961,11 @@ then refines:
 
 | Message | Cause |
 |---|---|
-| `FindFit::fitd` | the data is not a rectangular array of real numbers |
+| `FindFit::fitd` | the data is not a rectangular array of real numbers (complex data with a model that is not linear in the parameters included) |
 | `FindFit::fdss` | the number of coordinates does not match the number of variables |
 | `FindFit::fitp` | a bad, repeated or empty parameter specification, a parameter that is also a variable, or one that is not a free symbol (`Pi`, a symbol with a value) |
 | `FindFit::fitc` | a constraint in a symbol that is not a parameter (the variable, a typo) |
-| `FindFit::ivar` | a variable that is not a symbol |
+| `FindFit::ivar` | a variable that is neither a symbol nor indexed (`t[1]` is a variable), or a non-symbol in the parameter list: `{a, Pi}` and `{a, 1}` are lists of two parameters, as in the reference, not one spec |
 | `FindFit::argrx`, `FindFit::nonopt`, `FindFit::optx` | arguments or options |
 | `FindFit::prop` | an unknown property |
 | `FindFit::nrnum` | the model is not real at the starting values |

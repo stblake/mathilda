@@ -92,7 +92,10 @@ Expr* qr_mpfr_dispatch(Expr* m, int n, int p, const QrOpts* opts)
  * ------------------------------------------------------------------ */
 static void qrm_warn_once(uint64_t* counter, const char* msg)
 {
-    if (*counter) return;
+    /* A fast-path fallback is an internal event, not a user diagnostic (the
+     * answer is the same): reported only under MATHILDA_LINALG_DIAG.  It
+     * used to go to stderr always, bypassing Quiet and Check. */
+    if (*counter || !getenv("MATHILDA_LINALG_DIAG")) return;
     *counter = 1;
     fprintf(stderr, "%s", msg);
 }
