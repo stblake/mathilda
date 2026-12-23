@@ -260,6 +260,43 @@ void test_contourplot3d(void) {
                           "PlotPoints -> 3, ContourStyle -> Red, Mesh -> None]");
 }
 
+void test_regionplot3d(void) {
+    /* A sheet of zero samples without an interior is not a solid. */
+    assert_eval_eq("Count[RegionPlot3D[x^2 < 0, {x, -1, 1}, {y, -1, 1}, {z, -1, 1}, "
+                   "PlotPoints -> 3], _Polygon, Infinity]", "0", 0);
+    assert_eval_eq("Count[RegionPlot3D[x <= x, {x, -1, 1}, {y, -1, 1}, {z, -1, 1}, "
+                   "PlotPoints -> 2], _Polygon, Infinity]", "12", 0);
+    assert_eval_eq("g = RegionPlot3D[x^2 + y^2 + z^2 < 0.64, {x, -1, 1}, {y, -1, 1}, {z, -1, 1}, "
+                   "PlotPoints -> 5, Mesh -> None, MaxRecursion -> 0]; "
+                   "Cases[g, _Polygon, Infinity] === Cases[ContourPlot3D[x^2 + y^2 + z^2 == 0.64, "
+                   "{x, -1, 1}, {y, -1, 1}, {z, -1, 1}, PlotPoints -> 5, Mesh -> None, "
+                   "MaxRecursion -> 0], _Polygon, Infinity]", "True", 0);
+    assert_eval_eq("g = RegionPlot3D[-0.7 < x <= 0.3 && y >= -0.4, {x, -1, 1}, {y, -1, 1}, "
+                   "{z, -1, 1}, PlotPoints -> 5, MaxRecursion -> 0, Mesh -> None]; "
+                   "v = Cases[g, Polygon[p_] :> p, Infinity]; "
+                   "Abs[Max[Flatten[v, 1][[All, 1]]] - 0.3] < 10^-9", "True", 0);
+    assert_eval_eq("Clear[v]; Count[RegionPlot3D[!(x < -0.7 || x > 0.3), "
+                   "{x, -1, 1}, {y, -1, 1}, {z, -1, 1}, PlotPoints -> 5], "
+                   "_Polygon, Infinity] > 0", "True", 0);
+    assert_eval_eq("g = RegionPlot3D[True, {x, 0, 1}, {y, 0, 1}, {z, 0, 1}, PlotPoints -> 2, Mesh -> None, BoundaryStyle -> None]; "
+                   "{Head[g], Count[g, _Polygon, Infinity], Count[g, _Line, Infinity]}",
+                   "{Graphics3D, 12, 0}", 0);
+    assert_eval_eq("Count[RegionPlot3D[False, {x, 0, 1}, {y, 0, 1}, {z, 0, 1}, "
+                   "PlotPoints -> 3], _Polygon, Infinity]", "0", 0);
+    assert_eval_eq("Count[RegionPlot3D[{{True}, {True}}, {x, 0, 1}, {y, 0, 1}, {z, 0, 1}, "
+                   "PlotPoints -> 2, PlotStyle -> {Red, Green}], _Polygon, Infinity]", "24", 0);
+    assert_eval_eq("x = 7; g = RegionPlot3D[x^2 + y^2 + z^2 < 1 && z > 0, {x, -1, 1}, {y, -1, 1}, "
+                   "{z, -1, 1}, {PlotPoints -> 5, Mesh -> None}]; "
+                   "{Head[g], Count[g, _Polygon, Infinity] > 0, x}", "{Graphics3D, True, 7}", 0);
+    assert_eval_eq("Clear[x, g]; Options[RegionPlot3D, Mesh]", "{Mesh -> Automatic}", 0);
+    assert_eval_eq("Count[RegionPlot3D[x < 0, {x, -1, 1}, {y, -1, 1}, {z, -1, 1}, "
+                   "Mesh -> {1, 1, 1}, PlotPoints -> 4], _Line, Infinity] > 0", "True", 0);
+    assert_eval_eq("Count[RegionPlot3D[True, {x, 0, 1}, {y, 0, 1}, {z, 0, 1}, "
+                   "PlotPoints -> 2, Mesh -> None], _Line, Infinity]", "12", 0);
+    assert_eval_leak_free("RegionPlot3D[x < y, {x, 0, 1}, {y, 0, 1}, {z, 0, 1}, "
+                          "PlotStyle -> Green, PlotPoints -> 3, Mesh -> 1]");
+}
+
 void test_issue207_show_of_layouts(void) {
     assert_eval_eq("g1 = Graphics[Circle[]]; g2 = Graphics[Disk[]]; "
                    "Head /@ {Show[GraphicsRow[{g1, g2}]], Show[GraphicsGrid[{{g1, g2}}]], "
@@ -426,6 +463,7 @@ int main(void) {
     TEST(test_issue203_plotrange_of_graphics);
     TEST(test_issue206_short_plotpoints_list);
     TEST(test_contourplot3d);
+    TEST(test_regionplot3d);
     TEST(test_issue207_show_of_layouts);
     TEST(test_issue208_number_plotrange_resolved);
     TEST(test_audit_param_region_colorfunction);

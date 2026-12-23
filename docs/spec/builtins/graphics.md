@@ -56,6 +56,7 @@ color directives) with 3-coordinate `{x,y,z}` points instead of 2-coordinate
 | Function | Purpose | Key options |
 |----------|---------|-------------|
 | [`ContourPlot3D`](#contourplot3d) | Implicit surfaces in a box | `Contours`, `ContourStyle`, `PlotPoints`, `MaxRecursion`, `Mesh` |
+| [`RegionPlot3D`](#regionplot3d) | Boundary of a region in a box | `PlotStyle`, `PlotPoints`, `MaxRecursion`, `Mesh` |
 | [`Plot3D`](#plot3d) | Surface plot of `f(x,y)` with orbit camera | `PlotPoints`, `Mesh`, `ColorFunction`, `RegionFunction`, `Lighting`, `BoxRatios` |
 | [`ParametricPlot3D`](#parametricplot3d) | Parametric space curves or surfaces in 3D | `ColorFunction`, `RegionFunction`, `Mesh` |
 | [`ComplexPlot3D`](#complexplot3d) | 3D surface `height=|f(z)|`, `color=Arg(f(z))` | `PlotPoints`, `ColorFunction`, `ColorFunctionScaling`, `RegionFunction`, `PlotLegends`, `Lighting` |
@@ -1074,6 +1075,35 @@ to remove the outline. Use `Mesh -> None` to remove the mesh.
 ```wolfram
 ContourPlot3D[x^2 + y^2 + z^2 == 1, {x, -1, 1}, {y, -1, 1}, {z, -1, 1}, Mesh -> None]
 ContourPlot3D[x y + z, {x, -1, 1}, {y, -1, 1}, {z, -1, 1}, Contours -> {-0.5, 0.5}]
+```
+
+## RegionPlot3D
+
+`RegionPlot3D[pred, {x, xmin, xmax}, {y, ymin, ymax}, {z, zmin, zmax}]`
+returns one `Graphics3D` containing the boundary of the part of the box
+that satisfies `pred`. A list of predicates draws several regions. A region
+that reaches the box is closed along the sides it meets. By default
+`PlotRange` uses the three iterator ranges.
+
+For inequalities, the sampler uses the signed difference of the two
+sides. It combines intersections with `Max`, unions with `Min` and
+complements by negation. Chained inequalities use adjacent pairs.
+Strict and non-strict bounds use the same zero-level surface. A sample
+must be strictly inside to seed a solid. Other predicates use a Boolean
+indicator.
+
+The sampler uses [ContourPlot3D](#contourplot3d)'s grid and surface
+extraction. `PlotPoints` controls the grid and `MaxRecursion` sets the
+number of bisections on edges where the predicate changes. A small region
+without a true sample can be missed. `PlotStyle` sets the surface style.
+
+The default surface is opaque. The coordinate mesh and the black outline
+where a surface meets the box are independent. Use `BoundaryStyle -> None`
+to remove the outline. Use `Mesh -> None` to remove the mesh.
+
+```wolfram
+RegionPlot3D[x^2 + y^2 + z^2 < 1 && z > 0, {x, -1, 1}, {y, -1, 1}, {z, -1, 1}]
+RegionPlot3D[{x < -0.5, x > 0.5}, {x, -1, 1}, {y, 0, 1}, {z, 0, 1}, PlotStyle -> {Red, Blue}]
 ```
 
 ## Plot3D

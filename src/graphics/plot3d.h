@@ -34,6 +34,7 @@ bool eval_region3(Expr* region_fn, double x, double y, double z);
  * and returns it. The REPL front end renders any top-level Graphics3D[...]
  * result, exactly as it does for Graphics[...] (see repl.c). */
 Expr* builtin_plot3d(Expr* res);
+Expr* builtin_regionplot3d(Expr* res);
 Expr* builtin_contourplot3d(Expr* res);
 
 #endif /* MATHILDA_GRAPHICS_PLOT3D_H */

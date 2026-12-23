@@ -1311,7 +1311,7 @@ void options_register_defaults(void) {
      * resulting Graphics3D). Alphabetical; values are the actual defaults the
      * C code uses. BoxRatios -> {1, 1, 0.4} mirrors Mathematica's Plot3D so a
      * shallow z-range still reads as a surface rather than a flat sheet. */
-    for (int volume = 0; volume <= 1; volume++) {
+    for (int volume = 0; volume <= 2; volume++) {
         ob_init(&b);
         ob_add(&b, r_sym("Axes", "True"));
         ob_add(&b, r_sym("Background", "Automatic"));
@@ -1335,12 +1335,12 @@ void options_register_defaults(void) {
         ob_add(&b, r_sym("RegionFunction", "None"));
         ob_add(&b, r_sym("Ticks", "Automatic"));
         if (volume) ob_add(&b, r_sym("BoundaryStyle", "Automatic"));
-        if (volume) {
+        if (volume == 1) {
             ob_add(&b, r_sym("Contours", "Automatic"));
             ob_add(&b, r_sym("ContourStyle", "Automatic"));
-            ob_add(&b, r_sym("PlotLegends", "None"));
         }
-        ob_commit(&b, volume ? "ContourPlot3D" : "Plot3D");
+        if (volume) ob_add(&b, r_sym("PlotLegends", "None"));
+        ob_commit(&b, volume == 2 ? "RegionPlot3D" : volume == 1 ? "ContourPlot3D" : "Plot3D");
     }
 
     /* ParametricPlot3D (parametricplot3d.c split_options_param3d) and

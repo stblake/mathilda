@@ -31,6 +31,7 @@ typedef struct {
 } IsoEnd;
 
 typedef struct {
+    bool solid;
     Expr* var[3];
     Expr* body;
     AutoCompiled* ac;
@@ -80,16 +81,25 @@ static IsoPoint iso_lerp(IsoPoint a, IsoPoint b, double t) {
     return p;
 }
 
+/* Require an interior sample for a solid. Treating zero as interior
+ * can create two coincident faces along a crease of a compound field.
+ * Zero is still the exact crossing, for both < and <=. */
+static bool iso_inside(const IsoGrid* g, double value, double level) {
+    return g->solid ? value < level : value <= level;
+}
+
 /* a is on the inside (low side), b outside. Refine only crossing edges.
  * Linear interpolation gives the exact crossing for an affine field. */
 static IsoPoint iso_cut(const IsoGrid* g, IsoPoint a, IsoPoint b, double level) {
+    if (b.value == level) return b;
     int depth = g->opts->max_recursion;
     for (int k = 0; k < depth; k++) {
         if (a.value == level) return a;
         IsoPoint m = iso_lerp(a, b, 0.5);
         m.value = iso_sample(g, m.x);
         if (!isfinite(m.value)) { m.x[0] = NAN; return m; }
-        if (m.value <= level) a = m;
+        if (m.value == level) return m;
+        if (m.value < level) a = m;
         else b = m;
     }
     if (a.value == level) return a;
@@ -259,7 +269,7 @@ static void iso_tetra(IsoGrid* g, const IsoPoint* v, double level) {
     int a = 0, b = 0;
     for (int i = 0; i < 4; i++) {
         if (!isfinite(v[i].value)) return;
-        if (v[i].value <= level) low[a++] = v[i];
+        if (iso_inside(g, v[i].value, level)) low[a++] = v[i];
         else high[b++] = v[i];
     }
     if (!a || !b) return;
@@ -269,7 +279,32 @@ static void iso_tetra(IsoGrid* g, const IsoPoint* v, double level) {
             cuts[k++] = iso_cut(g, low[i], high[j], level);
     /* In the two-by-two case walk the four crossings around the perimeter. */
     if (k == 4) { IsoPoint tmp = cuts[2]; cuts[2] = cuts[3]; cuts[3] = tmp; }
-    iso_face(g, cuts, k, high[0]);
+    /* A sample exactly on the level cannot orient the face. Reflect
+     * an interior point through the first crossing in this case. */
+    IsoPoint outside = high[0];
+    if (outside.value == level)
+        for (int d = 0; d < 3; d++) outside.x[d] = 2 * cuts[0].x[d] - low[0].x[d];
+    iso_face(g, cuts, k, outside);
+}
+
+/* Close a solid against the six sides of the sampling box. Each
+ * tetrahedron contributes one triangle on the low face of its last
+ * axis and one on the high face of its first axis. Clip those triangles
+ * with precisely the same crossings as the interior surface. */
+static void iso_cap(IsoGrid* g, const IsoPoint* v, int axis, int side) {
+    IsoPoint poly[4];
+    int n = 0;
+    for (int i = 0; i < 3; i++) {
+        IsoPoint a = v[i], b = v[(i + 1) % 3];
+        if (!isfinite(a.value)) return;
+        if (a.value < 0) poly[n++] = a;
+        if ((a.value < 0) != (b.value < 0))
+            poly[n++] = a.value < 0 ? iso_cut(g, a, b, 0.0) : iso_cut(g, b, a, 0.0);
+    }
+    if (!n) return;
+    IsoPoint outside = v[0];
+    outside.x[axis] += side * g->step[axis];
+    iso_face(g, poly, n, outside);
 }
 
 static void iso_extract(IsoGrid* g, const double* samples, double level) {
@@ -291,26 +326,87 @@ static void iso_extract(IsoGrid* g, const double* samples, double level) {
                 at = at * (size_t)n[d] + (size_t)pos;
             }
             cube[i].value = samples[at];
-            if (cube[i].value <= level) mask |= 1 << i;
+            if (iso_inside(g, cube[i].value, level)) mask |= 1 << i;
         }
-        if (!mask || mask == 255) continue;
+        if (!mask) continue;
+        if (mask == 255 && (!g->solid ||
+            (index[0] && index[1] && index[2] && index[0] + 2 < n[0] &&
+             index[1] + 2 < n[1] && index[2] + 2 < n[2]))) continue;
         for (int t = 0; t < 6; t++) {
             const int* p = perm[t];
             IsoPoint v[4] = { cube[0], cube[1 << p[0]], cube[7 ^ (1 << p[2])], cube[7] };
-            iso_tetra(g, v, level);
+            if (mask != 255) iso_tetra(g, v, level);
+            if (g->solid) {
+                if (!index[p[2]]) iso_cap(g, v, p[2], -1);
+                if (index[p[0]] + 2 == n[p[0]]) iso_cap(g, v + 1, p[0], 1);
+            }
         }
     }
 }
 
-static Expr* iso_field(Expr* body) {
-    /* ContourPlot and ContourPlot3D read lhs == rhs as level zero of
-     * lhs - rhs. Keep both sides held until all iterators are local. */
-    if (iso_head(body, SYM_Equal) && body->data.function.arg_count == 2) {
-        Expr** args = body->data.function.args;
-        Expr* neg[2] = { expr_new_integer(-1), expr_copy(args[1]) };
-        Expr* diff[2] = { expr_copy(args[0]), expr_new_function(expr_new_symbol(SYM_Times), neg, 2) };
-        return expr_new_function(expr_new_symbol(SYM_Plus), diff, 2);
+/* Keep the difference held until all three iterators are local. */
+static Expr* iso_difference(Expr* lhs, Expr* rhs) {
+    Expr* neg[2] = { expr_new_integer(-1), expr_copy(rhs) };
+    Expr* diff[2] = { expr_copy(lhs), expr_new_function(expr_new_symbol(SYM_Times), neg, 2) };
+    return expr_new_function(expr_new_symbol(SYM_Plus), diff, 2);
+}
+
+/* Negative inside, positive outside. Both strict and non-strict bounds
+ * describe the same geometric boundary at zero. If any term is not a
+ * supported inequality, leave the entire predicate to the evaluator. */
+static Expr* iso_signed(Expr* e) {
+    if (e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return NULL;
+    const char* h = e->data.function.head->data.symbol.name;
+    Expr** a = e->data.function.args;
+    size_t n = e->data.function.arg_count;
+    if (h == SYM_Not && n == 1) {
+        Expr* inner = iso_signed(a[0]);
+        if (!inner) return NULL;
+        Expr* neg[2] = { expr_new_integer(-1), inner };
+        return expr_new_function(expr_new_symbol(SYM_Times), neg, 2);
     }
+
+    bool logical = h == SYM_And || h == SYM_Or;
+    bool mixed = h == SYM_Inequality;
+    if (n < 2 || (mixed && n % 2 == 0)) return NULL;
+    size_t count = logical ? n : mixed ? n / 2 : n - 1;
+    Expr** terms = mth_xmalloc(count * sizeof(*terms));
+    for (size_t i = 0; i < count; i++) {
+        Expr* term = NULL;
+        if (logical) term = iso_signed(a[i]);
+        else {
+            size_t j = mixed ? 2*i : i;
+            Expr* lhs = a[j];
+            Expr* rhs = a[j + (mixed ? 2 : 1)];
+            const char* op = h;
+            if (mixed && a[j + 1]->type == EXPR_SYMBOL) op = a[j + 1]->data.symbol.name;
+            /* A comparison like x < x has no crossing. Preserve its truth value. */
+            if (expr_eq(lhs, rhs)) op = NULL;
+            if (op == SYM_Less || op == SYM_LessEqual) term = iso_difference(lhs, rhs);
+            if (op == SYM_Greater || op == SYM_GreaterEqual) term = iso_difference(rhs, lhs);
+        }
+        if (!term) {
+            for (size_t k = 0; k < i; k++) expr_free(terms[k]);
+            free(terms);
+            return NULL;
+        }
+        terms[i] = term;
+    }
+    Expr* result = count == 1 ? terms[0]
+                 : expr_new_function(expr_new_symbol(h == SYM_Or ? SYM_Min : SYM_Max), terms, count);
+    free(terms);
+    return result;
+}
+
+static Expr* iso_field(Expr* body, bool solid) {
+    if (solid) {
+        Expr* field = iso_signed(body);
+        if (field) return field;
+        Expr* args[3] = { expr_copy(body), expr_new_real(-1.0), expr_new_real(1.0) };
+        return expr_new_function(expr_new_symbol(SYM_If), args, 3);
+    }
+    if (iso_head(body, SYM_Equal) && body->data.function.arg_count == 2)
+        return iso_difference(body->data.function.args[0], body->data.function.args[1]);
     return expr_copy(body);
 }
 
@@ -319,7 +415,7 @@ static void iso_draw_levels(IsoGrid* g, const double* grid, double min, double m
                             size_t nbodies, IsoPrims* out) {
     if (equation) levels = NULL;
     bool explicit_list = iso_head(levels, SYM_List);
-    size_t count = equation ? 1 : 3;
+    size_t count = (g->solid || equation) ? 1 : 3;
     if (explicit_list) count = levels->data.function.arg_count;
     else if (levels && levels->type == EXPR_INTEGER && levels->data.integer >= 0)
         count = levels->data.integer > 1000 ? 1000 : (size_t)levels->data.integer;
@@ -327,9 +423,9 @@ static void iso_draw_levels(IsoGrid* g, const double* grid, double min, double m
         double level = 0;
         if (explicit_list) {
             if (!numericize_bound(levels->data.function.args[k], &level)) continue;
-        } else if (!equation)
+        } else if (!g->solid && !equation)
             level = min + (max - min) * ((double)(k + 1) / (double)(count + 1));
-        if (level < min || level > max || min == max) continue;
+        if (!g->solid && (level < min || level > max || min == max)) continue;
 
         iso_extract(g, grid, level);
         if (g->faces.n) {
@@ -370,7 +466,7 @@ static Expr* iso_surfaces(IsoGrid* g, Expr** bodies, size_t count,
     }
 
     for (size_t i = 0; i < count && !eval_unwind_pending(); i++) {
-        g->body = iso_field(bodies[i]);
+        g->body = iso_field(bodies[i], g->solid);
         g->ac = autocompile_new(g->body, vars, 3);
         size_t pos = 0;
         double min = INFINITY, max = -INFINITY;
@@ -399,13 +495,13 @@ static Expr* iso_surfaces(IsoGrid* g, Expr** bodies, size_t count,
     return iso_list(&result);
 }
 
-Expr* builtin_contourplot3d(Expr* res) {
+static Expr* implicit_plot(Expr* res, bool solid) {
     if (res->data.function.arg_count < 4) return NULL;
     const char* name = res->data.function.head->data.symbol.name;
     Expr** args = res->data.function.args;
     Expr* flat = plot_splice_option_lists(res, 4);
     if (flat) return flat;
-    IsoGrid grid = {0};
+    IsoGrid grid = { .solid = solid };
     for (int d = 0; d < 3; d++) {
         Expr* spec = args[d + 1];
         if (!plot_range_bounds(name, spec, &grid.lo[d], &grid.hi[d])) return NULL;
@@ -439,7 +535,7 @@ Expr* builtin_contourplot3d(Expr* res) {
                  : expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ expr_copy(args[0]) }, 1);
     size_t count = bodies->data.function.arg_count;
     Expr** fields = bodies->data.function.args;
-    Expr* levels = opts.contours ? evaluate(opts.contours) : NULL;
+    Expr* levels = !solid && opts.contours ? evaluate(opts.contours) : NULL;
     grid.pen = opts.boundary ? evaluate(opts.boundary) : expr_new_symbol(SYM_Automatic);
     if (grid.pen && grid.pen->type == EXPR_SYMBOL) {
         if (grid.pen->data.symbol.name == SYM_None) {
@@ -480,4 +576,12 @@ Expr* builtin_contourplot3d(Expr* res) {
     Expr* result = expr_new_function(expr_new_symbol(SYM_Graphics3D), out, npass + 1);
     free(out);
     return result;
+}
+
+Expr* builtin_contourplot3d(Expr* res) {
+    return implicit_plot(res, false);
+}
+
+Expr* builtin_regionplot3d(Expr* res) {
+    return implicit_plot(res, true);
 }

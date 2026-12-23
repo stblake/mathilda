@@ -1156,6 +1156,14 @@ void graphics_init(void) {
         "levels. A list overlays surfaces. Returns one Graphics3D. Options include "
         "PlotPoints, MaxRecursion, Mesh, ContourStyle, ColorFunction and BoxRatios.");
 
+    symtab_add_builtin("RegionPlot3D", builtin_regionplot3d);
+    symtab_get_def("RegionPlot3D")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("RegionPlot3D",
+        "RegionPlot3D[pred, {x, xmin, xmax}, {y, ymin, ymax}, {z, zmin, zmax}, opts...]\n\t"
+        "Plots the boundary of the part of a box where pred is True. A list "
+        "overlays regions in one Graphics3D. Options include PlotPoints, "
+        "MaxRecursion, PlotStyle, Mesh, ColorFunction, BoxRatios and Lighting.");
+
     symtab_add_builtin("Plot3D", builtin_plot3d);
     symtab_get_def("Plot3D")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
     symtab_set_docstring("Plot3D",
