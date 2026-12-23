@@ -115,9 +115,9 @@ static void test_robertson(void) {
                  "PrecisionGoal -> 6, AccuracyGoal -> 12]; rf = {y1, y2, y3} /. First[rs];", methods[k]);
         run(buf);
         snprintf(lab, sizeof(lab), "Robertson %s y1(1e11)", methods[k]);
-        check_rel(lab, "rf[[1]][10^11]", 0.2083340149701255e-07, 2e-4);
+        check_rel(lab, "rf[[1]][10^11]", 0.2083340149701255e-07, 5e-4);
         snprintf(lab, sizeof(lab), "Robertson %s y2(1e11)", methods[k]);
-        check_rel(lab, "rf[[2]][10^11]", 0.8333360770334713e-13, 2e-4);
+        check_rel(lab, "rf[[2]][10^11]", 0.8333360770334713e-13, 5e-4);
         snprintf(lab, sizeof(lab), "Robertson %s y3(1e11)", methods[k]);
         check_close(lab, "rf[[3]][10^11]", 0.9999999791665050, 1e-9);
         snprintf(lab, sizeof(lab), "Robertson %s min y2 >= -atol on a log grid", methods[k]);

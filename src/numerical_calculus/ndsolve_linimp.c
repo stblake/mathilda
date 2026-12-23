@@ -49,6 +49,7 @@ typedef struct {
     NdsLu lu;
     double lu_hs;
     double* T;            /* (kmax + 1) rows                              */
+    double* S;            /* end-point slope estimates, extrapolated alike */
     double *yi, *Di, *fi, *tmp, *scale;
     bool stab_test;
     bool last_rejected;
@@ -56,6 +57,7 @@ typedef struct {
 } LiEngine;
 
 #define TROW(E, j) (&(E)->T[(size_t)(j) * (E)->d])
+#define SROW(E, j) (&(E)->S[(size_t)(j) * (E)->d])
 
 static double li_norm(const LiEngine* E, const double* v) {
     double s = 0.0;
@@ -77,7 +79,13 @@ static void li_solve(LiEngine* E, double hs, double* r) {
 
 /* One base-method sweep of n substeps over [t, t + H]; result in out.
  * Returns 0 ok, 1 sampling failure, 2 stability-test failure. */
-static int li_sweep(LiEngine* E, NdsCtx* C, double t, double H, int n, double* out) {
+/* out: the sweep's value at t + H; slope: its damped estimate of y'(t + H)
+ * -- the last increment over hs (Euler; an expansion in hs), or the
+ * symmetric (y_{n+1} - y_{n-1}) / (2 hs) of the smoothing step (midpoint; in
+ * hs^2).  Extrapolated like the values, it is the node slope of the dense
+ * output: f(t + H, T) itself carries the stiff eigenvalues times the
+ * off-manifold part of T and is useless for interpolation over long steps. */
+static int li_sweep(LiEngine* E, NdsCtx* C, double t, double H, int n, double* out, double* slope, bool check) {
     size_t d = E->d;
     double hs = H / n;
     if (!li_factor(E, C, hs)) return 2;
@@ -87,21 +95,22 @@ static int li_sweep(LiEngine* E, NdsCtx* C, double t, double H, int n, double* o
         for (int i = 0; i < n; i++) {
             if (i == 0) memcpy(E->fi, C->f, sizeof(double) * d);
             else if (!nds_f(C, t + i * hs, E->yi, E->fi)) return 1;
-            for (size_t q = 0; q < d; q++) E->Di[q] = hs * E->fi[q];
-            if (E->stab_test && i == 1)
-                for (size_t q = 0; q < d; q++) E->tmp[q] = E->Di[q];   /* D_0, before D_1 overwrites */
-            li_solve(E, hs, E->Di);
-            if (E->stab_test && i <= 1) {
-                if (i == 0) dn0 = li_norm(E, E->Di);
-                else {
-                    /* SEULEX: the change of the increment, relative to max(1, |D_0|) */
-                    for (size_t q = 0; q < d; q++) E->tmp[q] = E->Di[q] - E->tmp[q];
-                    if (li_norm(E, E->tmp) > fmax(1.0, dn0)) return 2;
-                }
+            if (E->stab_test && check && i == 1) {
+                /* SEULEX's stability test: the Newton correction of the implicit
+                 * Euler equation after the first substep, (I - hs J)^-1 (hs f(y_1)
+                 * - D_0), must be small against max(1, |D_0|) -- else the
+                 * linearisation is not contracting at this step size */
+                for (size_t q = 0; q < d; q++) E->tmp[q] = hs * E->fi[q] - E->Di[q];
+                li_solve(E, hs, E->tmp);
+                if (li_norm(E, E->tmp) > fmax(1.0, dn0)) return 2;
             }
+            for (size_t q = 0; q < d; q++) E->Di[q] = hs * E->fi[q];
+            li_solve(E, hs, E->Di);
+            if (i == 0) dn0 = li_norm(E, E->Di);
             for (size_t q = 0; q < d; q++) E->yi[q] += E->Di[q];
         }
         memcpy(out, E->yi, sizeof(double) * d);
+        for (size_t q = 0; q < d; q++) slope[q] = E->Di[q] / hs;
         return 0;
     }
     /* midpoint */
@@ -113,19 +122,20 @@ static int li_sweep(LiEngine* E, NdsCtx* C, double t, double H, int n, double* o
         if (!nds_f(C, t + i * hs, E->yi, E->fi)) return 1;
         for (size_t q = 0; q < d; q++) E->tmp[q] = 2.0 * (hs * E->fi[q] - E->Di[q]);
         li_solve(E, hs, E->tmp);
-        if (E->stab_test && i == 1) {
-            double dn = 0.5 * li_norm(E, E->tmp);   /* |D_1 - D_0| */
+        if (E->stab_test && check && i == 1) {
+            double dn = 0.5 * li_norm(E, E->tmp);   /* (I - hs J)^-1 (hs f(y_1) - D_0) */
             if (dn > fmax(1.0, dn0)) return 2;
         }
         for (size_t q = 0; q < d; q++) { E->Di[q] += E->tmp[q]; E->yi[q] += E->Di[q]; }
     }
-    if (E->basek == 2) {
-        if (!nds_f(C, t + H, E->yi, E->fi)) return 1;
-        for (size_t q = 0; q < d; q++) E->tmp[q] = hs * E->fi[q] - E->Di[q];
-        li_solve(E, hs, E->tmp);
-        /* S = (y_{n-1} + y_{n+1}) / 2 = y_n + (I - hs J)^-1 (hs f(y_n) - D_{n-1}) */
-        for (size_t q = 0; q < d; q++) E->yi[q] += E->tmp[q];
-    }
+    /* the smoothing quantities: (I - hs J)^-1 (hs f(y_n) - D_{n-1}) = (D_n - D_{n-1}) / 2 */
+    if (!nds_f(C, t + H, E->yi, E->fi)) return 1;
+    for (size_t q = 0; q < d; q++) E->tmp[q] = hs * E->fi[q] - E->Di[q];
+    li_solve(E, hs, E->tmp);
+    /* (y_{n+1} - y_{n-1}) / (2 hs) = (D_n + D_{n-1}) / (2 hs) = (D_{n-1} + tmp) / hs */
+    for (size_t q = 0; q < d; q++) slope[q] = (E->Di[q] + E->tmp[q]) / hs;
+    /* smoothed value S = (y_{n-1} + y_{n+1}) / 2 = y_n + tmp */
+    if (E->basek == 2) for (size_t q = 0; q < d; q++) E->yi[q] += E->tmp[q];
     memcpy(out, E->yi, sizeof(double) * d);
     return 0;
 }
@@ -167,7 +177,7 @@ static NdStatus li_step(NdsEngine* E_, NdsCtx* C) {
         int jmax = E->extrap ? E->k + 1 : 2;
         if (jmax > E->kmax) jmax = E->kmax;
         for (int j = 1; j <= jmax; j++) {
-            int r = li_sweep(E, C, t, H, E->nseq[j], TROW(E, j));
+            int r = li_sweep(E, C, t, H, E->nseq[j], TROW(E, j), SROW(E, j), j <= 2);
             if (r == 1) return ND_ERR_SAMPLE;
             if (r == 2) { stab = true; break; }
             if (j == 1) continue;
@@ -176,8 +186,10 @@ static NdStatus li_step(NdsEngine* E_, NdsCtx* C) {
                 for (int l = j - 1; l >= 1; l--) {
                     double ratio = (double)E->nseq[j] / (double)E->nseq[l];
                     double fac = (E->expo == 2 ? ratio * ratio : ratio) - 1.0;
-                    for (size_t q = 0; q < d; q++)
+                    for (size_t q = 0; q < d; q++) {
                         TROW(E, l)[q] = TROW(E, l + 1)[q] + (TROW(E, l + 1)[q] - TROW(E, l)[q]) / fac;
+                        SROW(E, l)[q] = SROW(E, l + 1)[q] + (SROW(E, l + 1)[q] - SROW(E, l)[q]) / fac;
+                    }
                 }
                 /* TROW(1) is T_jj; the previous diagonal T_{j,j-1} is in TROW(2) */
                 for (size_t q = 0; q < d; q++) E->tmp[q] = TROW(E, 1)[q] - TROW(E, 2)[q];
@@ -204,7 +216,10 @@ static NdStatus li_step(NdsEngine* E_, NdsCtx* C) {
                 errk[j] = li_norm(E, E->tmp);
                 jlast = j;
                 if (!(errk[j] == errk[j])) errk[j] = 1e10;
-                if (errk[j] <= 1.0) { kacc = j; for (size_t q = 0; q < d; q++) TROW(E, 1)[q] = TROW(E, 2)[q]; }
+                if (errk[j] <= 1.0) {
+                    kacc = j;
+                    for (size_t q = 0; q < d; q++) { TROW(E, 1)[q] = TROW(E, 2)[q]; SROW(E, 1)[q] = SROW(E, 2)[q]; }
+                }
                 else reject = true;
             }
         }
@@ -227,7 +242,6 @@ static NdStatus li_step(NdsEngine* E_, NdsCtx* C) {
             hopt[j] = aH * fac;
             work[j] = E->cost[j] / hopt[j];
         }
-        if (getenv("NDS_DEBUG")) fprintf(stderr, "li t=%g H=%g k=%d kacc=%d rej=%d err2=%g err3=%g\n", t, aH, E->k, kacc, (int)reject, jtop >= 2 ? errk[2] : -1.0, jtop >= 3 ? errk[3] : -1.0);
         if (kacc < 0 || reject) {
             nds_stats.rejects++;
             /* ODEX after a rejection: the cheaper of the columns reached */
@@ -252,6 +266,8 @@ static NdStatus li_step(NdsEngine* E_, NdsCtx* C) {
         C->t = last ? C->t_end : t + H;
         memcpy(C->y, TROW(E, 1), sizeof(double) * d);
         if (!nds_f(C, C->t, C->y, C->f)) return ND_ERR_SAMPLE;
+        memcpy(C->fnode, SROW(E, 1), sizeof(double) * d);
+        C->fnode_valid = true;
         double hn;
         if (E->extrap) {
             /* ODEX order and step selection (work per unit step) */
@@ -302,7 +318,7 @@ static double li_hnext(NdsEngine* E_) { return ((LiEngine*)E_)->h; }
 static void li_destroy(NdsEngine* E_) {
     LiEngine* E = (LiEngine*)E_;
     nds_lu_free(&E->lu);
-    free(E->T); free(E->yi); free(E->Di); free(E->fi); free(E->tmp); free(E->scale);
+    free(E->T); free(E->S); free(E->yi); free(E->Di); free(E->fi); free(E->tmp); free(E->scale);
     free(E);
 }
 
@@ -338,10 +354,11 @@ NdsEngine* nds_linimp_create(NdsCtx* C, int basek, bool extrapolate) {
     Expr* st = nds_subopt(C, "StabilityTest");
     if (st && st->type == EXPR_SYMBOL && strcmp(st->data.symbol.name, "False") == 0) E->stab_test = false;
     E->T = malloc(sizeof(double) * (size_t)(LI_KMAX + 2) * d);
+    E->S = malloc(sizeof(double) * (size_t)(LI_KMAX + 2) * d);
     E->yi = malloc(sizeof(double) * d); E->Di = malloc(sizeof(double) * d);
     E->fi = malloc(sizeof(double) * d); E->tmp = malloc(sizeof(double) * d);
     E->scale = malloc(sizeof(double) * d);
-    if (!E->T || !E->yi || !E->Di || !E->fi || !E->tmp || !E->scale) { li_destroy(&E->base); return NULL; }
+    if (!E->T || !E->S || !E->yi || !E->Di || !E->fi || !E->tmp || !E->scale) { li_destroy(&E->base); return NULL; }
     nds_lu_init(&E->lu, d, false);
     return &E->base;
 }

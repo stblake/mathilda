@@ -489,7 +489,6 @@ static NdStatus nord_step(NdsEngine* E_, NdsCtx* C) {
             continue;
         }
         /* ---- accepted ---- */
-        if (getenv("NDS_DEBUG")) fprintf(stderr, "nord t=%g h=%g q=%d meth=%d dsm=%g\n", C->t, E->h, E->nq, E->meth, dsm);
         E->ncf = 0;
         E->nst++;
         for (int j = 0; j <= E->nq; j++) {

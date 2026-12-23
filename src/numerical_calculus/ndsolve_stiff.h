@@ -131,6 +131,10 @@ typedef struct NdsCtx {
     double       t, *y, *f;
     /* the step just taken: [t_old, t] (engines' dense output covers it)     */
     double       t_old, *y_old, *f_old;
+    /* an engine's own estimate of y'(t) for the dense output, when f(t, y)
+     * is a poor interpolation slope (set per step; the loop clears it) */
+    double*      fnode;
+    bool         fnode_valid;
     NdsJac*      jac;
     Expr*        subopts;   /* borrowed method sub-option list, or NULL       */
 } NdsCtx;
@@ -186,6 +190,9 @@ NdsEngine* nds_bdf_create(NdsCtx* C, bool ndf, int maxorder);
 /* Nordsieck (LSODE/VODE-style) engine: kind 0 Adams, 1 BDF, 2 LSODA
  * (automatic Adams <-> BDF switching). */
 NdsEngine* nds_nordsieck_create(NdsCtx* C, int kind, int maxord_adams, int maxord_bdf);
+/* Variable-coefficient Nordsieck (VODE/CVODE) engine: BDF with modified
+ * Newton (bdf = true) or Adams with functional iteration. */
+NdsEngine* nds_cvode_create(NdsCtx* C, bool bdf, int qmax);
 /* Linearly implicit extrapolation: base 0 Euler (SEULEX), 1 midpoint,
  * 2 modified midpoint (SODEX); fixed = true for the single base step with
  * Richardson-free order 1/2 step control. */

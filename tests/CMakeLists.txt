@@ -1400,6 +1400,7 @@ set(COMMON_SRC
     ../src/numerical_calculus/ndsolve_irk_coeffs.c
     ../src/numerical_calculus/ndsolve_bdf.c
     ../src/numerical_calculus/ndsolve_linimp.c
+    ../src/numerical_calculus/ndsolve_cvode.c
     ../src/compile/compile.c
     ../src/compile/compile_ndtables.c
     ../src/compile/compile_mgd.c

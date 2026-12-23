@@ -31,9 +31,38 @@ def run(name, method, rtol, reps=3):
     err = np.max(np.abs(y - np.array(yref)) / (sc + np.abs(np.array(yref))))
     return (name, method, rtol, err, len(r.t) - 1, r.nfev, r.njev, r.nlu, best)
 
+def run_ode(name, integ, method, rtol, reps=3):
+    """scipy.integrate.ode ('vode' / 'lsoda') and odeint, to the end point."""
+    from scipy.integrate import ode, odeint
+    f, jac, y0, ts = PROBLEMS[name]
+    yref, sc = REF[name]
+    best = None; y = None; nfe = -1
+    for _ in range(reps):
+        t0 = time.perf_counter()
+        if integ == "odeint":
+            out, info = odeint(f, y0, [ts[0], ts[1]], Dfun=jac, tfirst=True, rtol=rtol, atol=rtol * sc,
+                               mxstep=10**6, full_output=True)
+            y = out[-1]; nfe = int(info["nfe"][-1])
+        else:
+            r = ode(f, jac).set_integrator(integ, method=method, rtol=rtol, atol=rtol * sc, nsteps=10**6,
+                                           with_jacobian=(method == "bdf"))
+            r.set_initial_value(y0, ts[0])
+            r.integrate(ts[1])
+            y = r.y
+        dt = time.perf_counter() - t0
+        best = dt if best is None else min(best, dt)
+    err = np.max(np.abs(np.array(y) - np.array(yref)) / (sc + np.abs(np.array(yref))))
+    return (name, integ + ("/" + method if method else ""), rtol, err, nfe, best)
+
 if __name__ == "__main__":
     rtols = [float(x) for x in sys.argv[1:]] or [1e-4, 1e-6, 1e-8, 1e-10]
     for name in REF:
         for m in ("Radau", "BDF", "LSODA"):
             for rt in rtols:
                 print(run(name, m, rt), flush=True)
+        for integ, meth in (("vode", "bdf"), ("vode", "adams"), ("lsoda", None), ("odeint", None)):
+            for rt in rtols:
+                try:
+                    print(run_ode(name, integ, meth, rt), flush=True)
+                except Exception as ex:   # an integrator that gives up
+                    print((name, integ, rt, "FAIL", str(ex)[:60]), flush=True)

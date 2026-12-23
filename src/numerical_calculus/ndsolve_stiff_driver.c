@@ -29,7 +29,6 @@
 #include "../parse.h"
 #include "../message.h"
 #include "../numeric.h"
-#include "../mtime.h"
 #include <math.h>
 #include <float.h>
 #include <string.h>
@@ -232,7 +231,7 @@ static NdsEngine* make_engine(NdsCtx* C, MKind k, const NdStepper* S, bool extra
             int mo = nds_subopt_int(C, "MaxDifferenceOrder", 12);
             if (mo < 1) mo = 1;
             if (mo > 12) mo = 12;
-            return nds_nordsieck_create(C, 0, mo, 5);
+            return nds_cvode_create(C, false, mo);
         }
         case M_LSODA: {
             int ma = nds_subopt_int(C, "MaxDifferenceOrder", 12);
@@ -249,7 +248,7 @@ static NdsEngine* make_engine(NdsCtx* C, MKind k, const NdStepper* S, bool extra
             int mo = nds_subopt_int(C, "MaxDifferenceOrder", adams ? 12 : 5);
             if (mo < 1) mo = 1;
             if (mo > (adams ? 12 : 5)) mo = adams ? 12 : 5;
-            return nds_nordsieck_create(C, adams ? 0 : 1, adams ? mo : 12, adams ? 5 : mo);
+            return nds_cvode_create(C, !adams, mo);
         }
         case M_LIE: return nds_linimp_create(C, 0, extrapolate);
         case M_LIM: return nds_linimp_create(C, 1, extrapolate);
@@ -318,6 +317,7 @@ static NdStatus run_loop(NdsCtx* C, NdsEngine** Ep, NdsEngine** E2p, NdSolution*
     int cooldown = 0;
     while ((C->t_end - C->t) * C->dir > 0.0) {
         if (--(*budget) < 0) { st = ND_ERR_MAXSTEPS; break; }
+        C->fnode_valid = false;
         st = E->step(E, C);
         if (st != ND_OK) break;
         nds_stats.steps++;
@@ -330,9 +330,10 @@ static NdStatus run_loop(NdsCtx* C, NdsEngine** Ep, NdsEngine** E2p, NdSolution*
                 C->t = te;
                 memcpy(C->y, Ye, sizeof(double) * d);
                 if (!nds_f(C, C->t, C->y, C->f)) { st = ND_ERR_SAMPLE; break; }
+                C->fnode_valid = false;
             }
         }
-        nd_solution_push(sol, C->t, C->y, C->f);
+        nd_solution_push(sol, C->t, C->y, C->fnode_valid ? C->fnode : C->f);
         run_monitor(C);
         if (ev >= 0) {
             unsigned fl = nd_events_fire(P, ev, C->t, C->y, Yr);
@@ -375,12 +376,13 @@ static void ctx_init(NdsCtx* C, NdProblem* P, const NdOpts* o, NdsJac* jac) {
     C->hstart = o->starting_step > 0.0 ? o->starting_step : 0.0;
     C->y = malloc(sizeof(double) * C->d); C->f = malloc(sizeof(double) * C->d);
     C->y_old = malloc(sizeof(double) * C->d); C->f_old = malloc(sizeof(double) * C->d);
+    C->fnode = malloc(sizeof(double) * C->d); C->fnode_valid = false;
     C->jac = jac;
     C->subopts = o->method_subopts;
 }
 
 static void ctx_free(NdsCtx* C) {
-    free(C->y); free(C->f); free(C->y_old); free(C->f_old);
+    free(C->y); free(C->f); free(C->y_old); free(C->f_old); free(C->fnode);
 }
 
 static const char* switch_stiff_name(NdsCtx* C) {
@@ -412,9 +414,7 @@ NdStatus nd_stiff_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o, N
     NdsJac jac;
     memset(&jac, 0, sizeof(jac));
     bool need_jac = needs_jacobian(k);
-    double tm0 = mth_mono_seconds();
     if (need_jac) nds_jac_init(&jac, P);
-    double tm1 = mth_mono_seconds();
     NdsCtx C;
     ctx_init(&C, P, o, need_jac ? &jac : NULL);
     double* f0 = malloc(sizeof(double) * d);
@@ -457,7 +457,6 @@ NdStatus nd_stiff_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o, N
         if (st == ND_OK) st = s2;
     }
 out:
-    if (getenv("NDS_DEBUG")) fprintf(stderr, "stiff: jacobian setup %.3fs, integration %.3fs\n", tm1 - tm0, mth_mono_seconds() - tm1);
     free(f0);
     ctx_free(&C);
     if (need_jac || jac.J) nds_jac_free(&jac);
@@ -511,10 +510,14 @@ void nd_stiff_watch_end(void) {
     memset(&W, 0, sizeof(W));
 }
 
-/* One power-iteration step of the RHS around (t, y): returns rho. */
+/* One power-iteration step of the RHS around (t, y): returns rho, the norm
+ * of J v for the unit iterate v, and in *rq the Rayleigh quotient v.J v.  A
+ * stiff decaying mode makes v.J v ~ -rho; an oscillatory pair (a
+ * non-converging, rotating iterate) makes it ~ Re(lambda), near 0. */
 static double power_step(NdProblem* P, size_t d, double t, const double* y, const double* f,
-                         double* v, double* yp, double* fp) {
+                         double* v, double* yp, double* fp, double* rq) {
     double vn = 0.0, yn = 0.0;
+    *rq = 0.0;
     for (size_t i = 0; i < d; i++) { vn += v[i] * v[i]; yn += y[i] * y[i]; }
     vn = sqrt(vn); yn = sqrt(yn);
     if (!(vn > 0.0)) {
@@ -525,14 +528,26 @@ static double power_step(NdProblem* P, size_t d, double t, const double* y, cons
         for (size_t i = 0; i < d; i++) v[i] = fn > 0.0 ? f[i] / fn : ((i & 1) ? -1.0 : 1.0) / sqrt((double)d);
         vn = 1.0;
     }
+    for (size_t i = 0; i < d; i++) v[i] /= vn;
     double del = sqrt(DBL_EPSILON) * (1.0 + yn);
-    for (size_t i = 0; i < d; i++) yp[i] = y[i] + del * v[i] / vn;
+    for (size_t i = 0; i < d; i++) yp[i] = y[i] + del * v[i];
     if (!nd_rhs_real(P, t, yp, fp)) return 0.0;
-    double wn = 0.0;
-    for (size_t i = 0; i < d; i++) { double w = (fp[i] - f[i]) / del; fp[i] = w; wn += w * w; }
+    double wn = 0.0, q = 0.0;
+    for (size_t i = 0; i < d; i++) { double w = (fp[i] - f[i]) / del; fp[i] = w; wn += w * w; q += w * v[i]; }
     wn = sqrt(wn);
+    *rq = q;
     if (wn > 0.0) for (size_t i = 0; i < d; i++) v[i] = fp[i] / wn;
     return wn;
+}
+
+/* The step h of an explicit Runge-Kutta method is held by stability: either
+ * at the stability boundary (h rho beyond ~3, any eigenvalue direction), or
+ * well past the decay time of a dominant real negative mode (h rho > 1.5 with
+ * v.J v < -rho/2) -- a mode that has long died out and still limits the step. */
+static bool stability_limited(double h, double rho, double rq) {
+    double hr = fabs(h) * rho;
+    if (hr > NDS_STAB_BOUNDARY) return true;
+    return hr > 1.5 && rq < -0.5 * rho;
 }
 
 bool nd_stiff_watch_step(NdProblem* P, double t, const double* Y, const double* f, double h) {
@@ -541,16 +556,19 @@ bool nd_stiff_watch_step(NdProblem* P, double t, const double* Y, const double* 
     nds_stats.steps++;
     /* check every step at first, then every 4th */
     if (W.nstep > 40 && (W.nstep & 3) != 0) return false;
-    double rho = power_step(P, W.d, t, Y, f, W.v, W.yp, W.fp);
+    double rq;
+    double rho = power_step(P, W.d, t, Y, f, W.v, W.yp, W.fp, &rq);
     nds_stats.nfev++;
     W.rho = rho;
     W.nchk++;
-    bool stiff = fabs(h) * rho > NDS_STAB_BOUNDARY;
+    bool stiff = stability_limited(h, rho, rq);
     W.hist = ((W.hist << 1) | (stiff ? 1 : 0)) & 0xFF;
-    if (W.nchk < 6) return false;
-    int cnt = 0;
-    for (int b = 0; b < 8; b++) cnt += (W.hist >> b) & 1;
-    if (cnt >= 6) {
+    if (W.nchk < 8) return false;
+    /* switch only when the step has been stability-limited on every one of
+     * the last 8 checks (32 steps once past the first 40), and the rest of
+     * the interval is worth a stiff method: >= 200 explicit steps of this size */
+    double rem = h > 0.0 ? P->tmax - t : t - P->tmin;
+    if ((W.hist & 0xFF) == 0xFF && rem > 200.0 * fabs(h)) {
         W.fired = true;
         W.t = t; W.h = fabs(h);
         memcpy(W.y, Y, sizeof(double) * W.d);
@@ -671,9 +689,10 @@ static int exp_stiffness(NdsEngine* E_, NdsCtx* C) {
     E->nstep++;
     if (E->nstep > 40 && (E->nstep & 3) != 0) return 0;
     nds_stats.nfev++;
-    double rho = power_step(C->P, E->d, C->t, C->y, C->f, E->v, E->yp, E->fp + E->d);
+    double rq;
+    double rho = power_step(C->P, E->d, C->t, C->y, C->f, E->v, E->yp, E->fp + E->d, &rq);
     E->nchk++;
-    bool stiff = E->last_h * rho > NDS_STAB_BOUNDARY;
+    bool stiff = stability_limited(E->last_h, rho, rq);
     E->hist = ((E->hist << 1) | (stiff ? 1 : 0)) & 0xFF;
     if (E->nchk < 6) return 0;
     int cnt = 0;

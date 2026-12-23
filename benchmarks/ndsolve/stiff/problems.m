@@ -26,11 +26,13 @@ probs = <|
 
 (* Run one (problem, method, rtol): end-point error (max over components of
    |y - yref| / (atolscale + |yref|)), accepted steps, wall time. *)
-bench[name_, meth_, rtol_] := Module[{p = probs[name], s, tm, n = 0, y, err, ag, pg, t1},
+bench[name_, meth_, rtol_, reps_ : 1] := Module[{p = probs[name], s, tm, n = 0, y, err, ag, pg, t1, st},
   t1 = p[[3, 3]];
   pg = -Log10[rtol]; ag = -Log10[rtol p[[5]]];
-  tm = First@AbsoluteTiming[s = Quiet@NDSolve[p[[1]], p[[2]], p[[3]], Method -> meth,
-        PrecisionGoal -> pg, AccuracyGoal -> ag, MaxSteps -> 10^6, StepMonitor :> n++]];
+  (* wall time: the minimum over reps runs (without the StepMonitor) *)
+  tm = Min[Table[First@AbsoluteTiming[s = Quiet@NDSolve[p[[1]], p[[2]], p[[3]], Method -> meth,
+        PrecisionGoal -> pg, AccuracyGoal -> ag, MaxSteps -> 10^6]], {reps}]];
+  n = Internal`NDSolveStatistics[]["Steps"];
   If[Head[s] =!= List, Return[{name, meth, rtol, "FAIL", n, tm}]];
   y = Through[(p[[2]] /. s[[1]])[t1]];
   err = Max[Abs[y - p[[4]]]/(p[[5]] + Abs[p[[4]]])];
