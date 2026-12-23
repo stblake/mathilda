@@ -3758,22 +3758,54 @@ precision. The names follow `Fit`'s properties, which `FindFit` shares.
      under `WorkingPrecision -> Infinity`.
    - `FindFit[d, c0 + c1 x + c2 x^2, ...]` is `Fit[d, {1, x, x^2}, x]` to the
      last digit.
-2. **Least squares** (2-norm, no constraint other than a parameter box,
+2. **Least squares** (2-norm, no constraint other than parameter bounds,
    regularization absent or quadratic). This is Levenberg–Marquardt.
    - Each iteration forms `J'J` and `J'r` in one sweep over the Jacobian and
-     solves the damped `k x k` system by Cholesky, with Marquardt column
-     scaling and Nielsen's damping update.
+     solves the damped `k x k` system by Cholesky, with Nielsen's damping
+     update.
+   - The damping is scaled by the CURRENT column norms (Marquardt), not
+     MINPACK's running maximum.
+   - The convergence test is scale-invariant: `‖D δ‖ ≤ 10^-PG ‖D p‖ +
+     10^-AG ‖y‖` in that scaling, so a fit to data at 1e-12 or 1e6 gives the
+     same shape parameters as at 1. Before this, a parameter near 1e-8 met an
+     absolute tolerance at once, and a maximum kept from the start froze the
+     others. That gave `{2.52, -0.233, 0.415}` for
+     `a (1 + b x + c x^2)` at y ~ 1e-8, against `{1.0002, 1.9995, 0.49996}`.
    - When the column-scaled Gram matrix is ill-conditioned (reciprocal
      condition `< 1e-10`), that iteration uses a Householder QR of `J`, which
      does not square the condition number.
-   - Bounds freeze a parameter held on its bound and project the step.
+   - Bounds freeze a parameter held on its bound and project the step. Bounds
+     can come from `{p, p0, lo, hi}` (±Infinity allowed) or from constraints
+     that are only simple bounds on single parameters (`a <= 1`,
+     `0 < b < 0.29`, and conjunctions of those). Each bound is kept EXACT, so
+     at a `WorkingPrecision` the refinement clamps at the bound's own value:
+     `b <= 1/10` holds to every digit, where it had held only to the double
+     0.1.
    - A quadratic regularizer is appended to the residual as `Sqrt[λ] G p`.
    - A final step below the goals is accepted when `‖r‖²` does not rise beyond
      its rounding (`~ eps ‖y‖ ‖r‖`). `F` changes as the square of the step, so
      rejecting that step threw away the last ~1e-9 of the parameters.
-3. **Everything else** goes to `FindMinimum` or `NMinimize`: another norm, a
-   non-quadratic regularizer, general constraints, an explicit FindMinimum
-   method, or `Method -> NMinimize`.
+3. **Convex non-smooth objectives** (1-norm, Huber, deadzone data; LASSO /
+   TotalVariation with quadratic regularizers) without constraints. These use
+   iteratively reweighted least squares over the compiled, weighted LM
+   (`fit_convex.h`).
+   - The weights are `ρ'(t)/2t`, with the kink smoothed by ε and ε tightened
+     once each level settles.
+   - A deadzone term is split exactly as
+     `Max[0, |t| - α] = |t - α|/2 + |t + α|/2 - α`, which is one weighted row
+     with a shift.
+   - It finishes with sequential linear programming. The residuals are
+     linearised, the exact active-set polish runs (with a local vertex search
+     for piecewise-linear objectives), and each step is kept only if the true
+     objective drops.
+   - A 1-norm fit at 10^4 points takes 0.1 s; the explicit objective took
+     7.1 s. It also works for a model that only evaluates at numbers
+     (`f[x_?NumericQ]`).
+   - `Method -> "Newton"` on these objectives gets `FindFit::nsmooth` and
+     this solver.
+4. **Everything else** goes to `FindMinimum` or `NMinimize`: a max-norm or user
+   norm function, a user regularizer, general constraints, an explicit
+   FindMinimum method, or `Method -> NMinimize`.
    - **Smooth objectives** get an opaque objective
      `Internal`FindFitObjective[id, p1, ...]`, evaluated here on the residual
      buffer, and an exact gradient `Internal`FindFitGradient[id, j, ...]`: `J'`
@@ -3781,13 +3813,15 @@ precision. The names follow `Fit`'s properties, which `FindFit` shares.
      regularizer. Neither is a per-point symbolic sum, which made
      `FindMinimum[Total[(model - y)^2], ...]` cost 2.4–5.5 s on 10^5 points
      (its symbolic gradient alone was 1.6 million leaves).
-   - **Non-smooth objectives** (1-norm, max-norm, deadzone, a general `normf`
-     or penalty, LASSO / TotalVariation / function regularizers) are written
+   - **Non-smooth objectives** (the max-norm, or a user `normf`, penalty or
+     regularizer with a kink head: Abs, Max, Clip, Ramp, If, ...) are written
      out explicitly, so FindMinimum sees and handles the `Abs` / `Max` kinks.
      Under `Method -> Automatic` a NelderMead polish then decides, and the
      lower objective wins. A gradient search on its own stopped on a kink
      (1-norm 0.4181 against the optimum 0.4175).
-   - **A disjunctive constraint** (`a > 1 || b > 2`) goes to NMinimize.
+   - **A disjunctive constraint** (`a > 1 || b > 2`, and `Xor` / `Nand` /
+     `Nor` / `Not` / `Implies` after `LogicalExpand` to disjunctive normal
+     form) goes to NMinimize.
    - **`Method -> "Newton"`** on a sum of squares is Gauss–Newton, i.e. the
      least-squares arm. On any other objective it gets the explicit objective,
      which can be differentiated twice.
@@ -3822,8 +3856,8 @@ then refines:
 
 | Option | Default | Notes |
 |---|---|---|
-| `AccuracyGoal`, `PrecisionGoal` | `Automatic` (= WorkingPrecision/2) | step `‖δ‖ ≤ 10^-AG + 10^-PG ‖p‖`, and the relative decrease of `‖r‖²` |
-| `MaxIterations` | `Automatic` (= 100) | `FindFit::cvmit` when reached, with the best point |
+| `AccuracyGoal`, `PrecisionGoal` | `Automatic` (= WorkingPrecision/2) | step `‖D δ‖ ≤ 10^-PG ‖D p‖ + 10^-AG ‖y‖` (scale-invariant), and the relative decrease of `‖r‖²`; the WorkingPrecision refinement aims at the working precision itself |
+| `MaxIterations` | `Automatic` (= 500) | `Infinity` allowed; `FindFit::cvmit` when reached, with the best point |
 | `Method` | `Automatic` | see below |
 | `Gradient` | `Automatic` | `{∂expr/∂p1, ...}` or `"FiniteDifference"` |
 | `EvaluationMonitor`, `StepMonitor` | `None` | evaluated with the parameters bound to numbers |
@@ -3848,14 +3882,15 @@ then refines:
 |---|---|
 | `FindFit::fitd` | the data is not a rectangular array of real numbers |
 | `FindFit::fdss` | the number of coordinates does not match the number of variables |
-| `FindFit::fitp` | a bad, repeated or empty parameter specification, or a parameter that is also a variable |
+| `FindFit::fitp` | a bad, repeated or empty parameter specification, a parameter that is also a variable, or one that is not a free symbol (`Pi`, a symbol with a value) |
+| `FindFit::fitc` | a constraint in a symbol that is not a parameter (the variable, a typo) |
 | `FindFit::ivar` | a variable that is not a symbol |
 | `FindFit::argrx`, `FindFit::nonopt`, `FindFit::optx` | arguments or options |
 | `FindFit::prop` | an unknown property |
 | `FindFit::nrnum` | the model is not real at the starting values |
 | `FindFit::cvmit` | `MaxIterations` reached |
 | `FindFit::lstol` | no decrease of the residual available above the goals |
-| `FindFit::nsmooth` | a non-smooth fit kept at machine precision |
+| `FindFit::nsmooth` | a non-smooth fit kept at machine precision, or `Method -> "Newton"` on a non-smooth objective |
 | `FindFit::wprec`, `FindFit::norm`, `FindFit::reg` | option values |
 
 Messages from FindMinimum and NMinimize carry the `FindFit` head. Everything

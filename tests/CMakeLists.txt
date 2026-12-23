@@ -842,6 +842,7 @@ set(COMMON_SRC
     ../src/stats/exponentialmovingaverage.c
     ../src/fit.c
     ../src/find_fit.c
+    ../src/fit_convex.c
     ../src/info.c
     ../src/meminfo.c
     ../src/checked_alloc.c

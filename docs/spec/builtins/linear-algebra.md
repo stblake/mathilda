@@ -3681,13 +3681,40 @@ response vector `v`.
   linear least-squares problem: the rows `Sqrt[lambda] G` are appended to the
   design matrix (machine: the normal equations `(m'm + Σ λ G'G) a = m'v`), so
   they are exact under `WorkingPrecision -> Infinity` and at an MPFR precision.
-  A single LASSO term with the 2-norm is cyclic coordinate descent with
-  soft-thresholding, which drives small coefficients to exactly zero. Every
-  other combination is minimised by `FindMinimum`, warm-started from the 2-norm
-  solution. `FindFit` shares this option parser and objective builder.
+
+  Every other combination of the 1-norm, Huber, deadzone or 2-norm data with
+  LASSO, TotalVariation or quadratic regularizers is convex and piecewise
+  quadratic. It is solved by `fit_convex` (`src/fit_convex.c`):
+  - **Reweighting.** Iteratively reweighted least squares, each round a QR on
+    equilibrated columns, so a basis up to `x^4 ~ 8e5` next to `1` is
+    harmless. The kink is smoothed by ε in continuation. A deadzone is the
+    1-norm of the data rows taken twice, at `±α`.
+  - **Exact finish.** At a piecewise-quadratic optimum the terms on a kink are
+    equalities and the rest have fixed gradients, so one small KKT solve
+    lands exactly on it. The active set is tried in three ways: the terms at
+    their kinks, the k nearest kinks, and a greedy one-at-a-time activation
+    that zeroes a LASSO coefficient at the edge of its threshold. For a
+    piecewise-linear objective a local vertex search follows, solving every
+    k-subset of the 2k nearest kinks. A step is kept only when the objective
+    does not rise.
+  - **Results.** The 1-norm and deadzone + LASSO fits reach the LP optimum to
+    the last digit. A Huber fit on a badly scaled basis had come back as
+    garbage (objective 6.76 against 0.0030), and LASSO by coordinate descent
+    stopped at up to 2.8× the optimum.
+
+  The max-norm, a user norm function or penalty, and a user regularizer go to
+  `FindMinimum`:
+  - The variables are column-scaled.
+  - The max-norm, with any regularizer, is the epigraph problem
+    `min t + R(a)`, `-t <= r_i <= t` (an absolute regularizer adds its own
+    `z_q`). For a linear model that is an LP / QP the constrained solver
+    solves exactly; with TotalVariation it had stalled at 0.2288 against
+    0.2170.
+  - A NelderMead polish decides, the lower objective winning.
+  - Those internal runs are muted. A failure of all of them is `Fit::nmin`.
 - **NormFunction** has these forms:
   - `Function[Norm[#, 1]]`: the 1-norm (least absolute deviations), by
-    iteratively reweighted least squares.
+    `fit_convex` (above): the exact LP optimum.
   - `Norm` or `Norm[#]`: the default 2-norm.
   - `{"HuberPenalty", alpha}`: `Σ r^2` for `|r| <= alpha`, else
     `alpha (2 |r| - alpha)`.
@@ -3696,8 +3723,9 @@ response vector `v`.
   - Any other function `normf`.
 
   The penalties are written with listable heads (`Clip`, `Ramp`) so a packed
-  residual stays packed. Everything other than the 1-norm and 2-norm is
-  minimised by `FindMinimum`. `NormFunction -> Function[Norm[#, Infinity]]`
+  residual stays packed. A number is not a norm function (`NormFunction -> 3`
+  is `Fit::norm`). `WorkingPrecision -> Automatic` computes at the LOWEST
+  precision of the data: machine when any entry is a machine number. `NormFunction -> Function[Norm[#, Infinity]]`
   gives the minimax fit (`0.2 + 0.6 x` on `{{0,1},{1,0},{3,2},{5,4}}`).
 - **Properties.** `Fit[data, funs, vars, "prop"]` and `Fit[{m, v}, "prop"]`
   return a property instead of the fit. A list `{"prop1", ...}` returns a list

@@ -662,6 +662,15 @@ void test_sum_inside_compile(void) {
         "True", 0);
 }
 
+/* A row whose compiled body is an ARRAY ({x, x}) is answered by the
+ * interpreter; the compiled array it declined was leaked (node, dims, buffer)
+ * every row -- 90 blocks for 30 rows. */
+void test_table_array_row_no_leak(void) {
+    assert_eval_eq("Table[{x, x}, {x, 0., 1., 0.5}]", "{{0.0, 0.0}, {0.5, 0.5}, {1.0, 1.0}}", 0);
+    assert_eval_leak_free("Table[{x, x^2}, {x, 0., 1., 0.1}]");
+    assert_eval_leak_free("Table[{Sin[x], {x, 2 x}}, {x, 0., 2., 0.25}]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -708,6 +717,7 @@ int main(void) {
     TEST(test_product_parity);
     TEST(test_sum_autocompile_switch);
     TEST(test_sum_inside_compile);
+    TEST(test_table_array_row_no_leak);
 
     printf("All auto-compile tests passed!\n");
     return 0;

@@ -1294,6 +1294,26 @@ Expr* builtin_power(Expr* res) {
         if (r) return r;
     }
 
+    /* E^x for a machine x is Exp[x]: Exp's machine helper (mth_exp_machine_z,
+     * shared with its buffer kernel and the Compile[] VM), with its overflow
+     * promotion to MPFR.  Left to the generic path it was pow(e, x), whose
+     * error grows like |x| eps (E^700. was 3.7e-14 off) -- and then the
+     * scalar, the plain List, a packed array whose kernel declined on one
+     * overflowing lane, and Compile's interpreter fallback all disagreed with
+     * Exp[x] and with the packed result. */
+    if (base->type == EXPR_SYMBOL && base->data.symbol.name == SYM_E) {
+        bool machine = exp->type == EXPR_REAL;
+        if (!machine && head_is(exp, SYM_Complex) && exp->data.function.arg_count == 2) {
+            const Expr* re = exp->data.function.args[0];
+            const Expr* im = exp->data.function.args[1];
+            machine = (re->type == EXPR_REAL || im->type == EXPR_REAL) &&
+                      (re->type == EXPR_REAL || re->type == EXPR_INTEGER) &&
+                      (im->type == EXPR_REAL || im->type == EXPR_INTEGER);
+        }
+        if (machine)
+            return expr_new_function(expr_new_symbol(SYM_Exp), (Expr*[]){ expr_copy(exp) }, 1);
+    }
+
     /* E^(I q Pi) with q an integer or half-integer: +-1 or +-I, as Exp[] and
      * Mathematica give (E^(I Pi) = -1, E^(-I Pi/2) = -I).  Exp[] already did
      * this, but the identical Power[E, ..] -- the form every antiderivative

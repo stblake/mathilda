@@ -52,7 +52,7 @@ typedef struct {
  * OTHER is any other function normf, minimised as normf[residual]. */
 typedef enum {
     FIT_NORM_L2, FIT_NORM_L1, FIT_NORM_HUBER, FIT_NORM_DEADZONE,
-    FIT_NORM_PENALTY, FIT_NORM_OTHER
+    FIT_NORM_PENALTY, FIT_NORM_INF, FIT_NORM_OTHER
 } FitNormKind;
 
 typedef struct {
@@ -104,6 +104,11 @@ bool fit_value_to_double(const Expr* e, double* out);
 
 /* Largest MPFR precision (bits) occurring anywhere in `e`; 0 if none. */
 long fit_data_mpfr_bits(const Expr* e);
+
+/* The precision WorkingPrecision -> Automatic computes at for data `e`: the
+ * LOWEST precision in it -- machine (0) when any entry is a machine number,
+ * else the smallest MPFR precision (0 for exact data). */
+long fit_data_working_bits(const Expr* e);
 
 /* Read numeric data -- {v1, ...}, {{x, ..., v}, ...}, as a List, a packed List
  * or a rank-1/rank-2 real NDArray -- into column-major coordinates

@@ -64,6 +64,8 @@
 #include "ndarray.h"
 #include "pack.h"
 #include "print.h"
+#include "fit_convex.h"
+#include "numerical_calculus/findmin_internal.h"
 
 #include <gmp.h>
 #include "message.h"   /* mth_message: Quiet/Check funnel */
@@ -78,6 +80,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <limits.h>
 
 /* ================================================================== *
  *  Diagnostics                                                        *
@@ -275,6 +278,7 @@ static FitNormKind fit_classify_norm(const Expr* fn) {
             if (p->data.integer == 2) return FIT_NORM_L2;
             if (p->data.integer == 1) return FIT_NORM_L1;
         }
+        if (fit_is_infinity(p)) return FIT_NORM_INF;
         double pv;
         if (fit_to_double(p, &pv)) {
             if (pv == 2.0) return FIT_NORM_L2;
@@ -313,6 +317,8 @@ static bool fit_parse_norm(Expr* v, FitOpts* opts) {
         return false;
     }
     if (v->type == EXPR_STRING) return false;
+    /* a number is not a function (NormFunction -> 3 applied it as 3.0[r]) */
+    if (expr_is_numeric_quantity(v)) return false;
     opts->norm_kind = fit_classify_norm(v);
     opts->norm_fun = v;   /* borrowed */
     return true;
@@ -395,13 +401,6 @@ bool fit_reg_quadratic_only(const FitOpts* opts) {
         if (!fit_to_double(opts->reg[i].param, &lam) || !(lam >= 0.0)) return false;
     }
     return true;
-}
-
-/* The single LASSO term with a non-negative numeric lambda, if that is the
- * whole regularization; false otherwise. */
-static bool fit_reg_single_lasso(const FitOpts* opts, double* lambda) {
-    return opts->nreg == 1 && opts->reg[0].kind == FIT_REG_LASSO &&
-           fit_to_double(opts->reg[0].param, lambda) && *lambda >= 0.0;
 }
 
 /* Rows of the operator G for one quadratic kind over n coefficients:
@@ -781,9 +780,11 @@ static Expr* fit_realize_precision(Expr* e, const FitOpts* opts) {
             return numericalize(e, spec);
         }
         case FIT_WP_AUTO: {
-            /* Exact input -> machine, but already-approximate MPFR input keeps
-             * its own precision (WorkingPrecision -> Automatic semantics). */
-            long bits = fit_max_mpfr_bits(e);
+            /* Exact input -> machine; approximate input computes at its LOWEST
+             * precision -- machine if any entry is a machine number (mixed
+             * 20- and 40-digit data with one machine 5. is a machine fit,
+             * not a 40-digit one). */
+            long bits = fit_data_working_bits(e);
             if (bits > 0) {
                 NumericSpec spec;
                 spec.mode = NUMERIC_MODE_MPFR;
@@ -932,166 +933,6 @@ static Expr* fit_doubles_to_vector(const double* x, size_t n) {
     return v;
 }
 
-/* LASSO coordinate-descent core, operating directly on raw double buffers
- * (row-major A is npts x n, b is length npts).  Minimises
- * ||A a - b||^2 + lambda ||a||_1.  The subgradient of the smooth part is
- * 2 A^T (A a - b), so the soft-threshold level is lambda/2.  Returns a freshly
- * malloc'd coefficient array of length n (never NULL); the buffers A and b are
- * read only, not freed.  Shared by the boxed wrapper and the packed fast path
- * so neither rebuilds the matrix the other already has. */
-static double* fit_lasso_dense(const double* A, const double* b,
-                               size_t npts, size_t n, double lambda) {
-    double* a = calloc(n, sizeof(double));
-    double* col_sq = calloc(n, sizeof(double));   /* ||A_j||^2 */
-    double* r = malloc(sizeof(double) * (npts ? npts : 1));  /* residual A a - b */
-    for (size_t j = 0; j < n; j++) {
-        double s = 0.0;
-        for (size_t i = 0; i < npts; i++) s += A[i * n + j] * A[i * n + j];
-        col_sq[j] = s;
-    }
-    for (size_t i = 0; i < npts; i++) r[i] = -b[i];  /* a = 0 */
-
-    const int MAXIT = 5000;
-    for (int it = 0; it < MAXIT; it++) {
-        double max_delta = 0.0, max_abs = 0.0;
-        for (size_t j = 0; j < n; j++) {
-            if (col_sq[j] < 1e-300) continue;
-            /* rho = A_j^T (b - A a_{-j}) = a_j col_sq - A_j^T r */
-            double dot = 0.0;
-            for (size_t i = 0; i < npts; i++) dot += A[i * n + j] * r[i];
-            double rho = a[j] * col_sq[j] - dot;
-            double thr = lambda / 2.0;
-            double a_new;
-            if (rho > thr)       a_new = (rho - thr) / col_sq[j];
-            else if (rho < -thr) a_new = (rho + thr) / col_sq[j];
-            else                 a_new = 0.0;
-            double delta = a_new - a[j];
-            if (delta != 0.0) {
-                for (size_t i = 0; i < npts; i++) r[i] += A[i * n + j] * delta;
-                a[j] = a_new;
-            }
-            if (fabs(delta) > max_delta) max_delta = fabs(delta);
-            if (fabs(a[j]) > max_abs) max_abs = fabs(a[j]);
-        }
-        if (max_delta < 1e-12 * (1.0 + max_abs)) break;
-    }
-    free(col_sq); free(r);
-    return a;
-}
-
-/* LASSO via cyclic coordinate descent (machine precision).  Boxed-input
- * wrapper: extracts the double buffers then defers to fit_lasso_dense. */
-static Expr* fit_solve_lasso(Expr* M, Expr* V, const FitOpts* opts) {
-    if (opts->wp_mode == FIT_WP_INFINITY || opts->wp_mode == FIT_WP_MPFR) {
-        fit_warn("Fit", "lassonum",
-                 "LASSO requires machine WorkingPrecision");
-        return NULL;
-    }
-    double lambda;
-    if (!fit_reg_single_lasso(opts, &lambda)) {
-        fit_warn("Fit", "reglam", "regularization parameter must be non-negative");
-        return NULL;
-    }
-
-    Expr* mR = numericalize(M, numeric_machine_spec());
-    Expr* vR = numericalize(V, numeric_machine_spec());
-    size_t npts = 0, n = 0, nb = 0;
-    double* A = fit_matrix_doubles(mR, &npts, &n);
-    double* b = fit_vector_doubles(vR, &nb);
-    expr_free(mR);
-    expr_free(vR);
-    if (!A || !b || nb != npts) {
-        free(A); free(b);
-        fit_warn("Fit", "numdata", "data must be numeric for this method");
-        return NULL;
-    }
-
-    double* a = fit_lasso_dense(A, b, npts, n, lambda);
-    Expr* result = fit_doubles_to_vector(a, n);
-    free(A); free(b); free(a);
-    return result;
-}
-
-/* Least-absolute-deviations IRLS core on raw double buffers (row-major A is
- * npts x n, b is length npts).  Minimises sum_i |A a - b|_i.  Returns a freshly
- * malloc'd coefficient array of length n, or NULL on a singular weighted system
- * (*ok set accordingly).  A and b are read only, not freed.  Shared by the
- * boxed wrapper and the packed fast path. */
-static double* fit_irls_l1_dense(const double* A, const double* b,
-                                 size_t npts, size_t n, bool* ok) {
-    double* a = calloc(n, sizeof(double));
-    double* w = malloc(sizeof(double) * (npts ? npts : 1));
-    double* ATA = malloc(sizeof(double) * n * n);
-    double* ATb = malloc(sizeof(double) * n);
-    double* anew = malloc(sizeof(double) * n);
-    for (size_t i = 0; i < npts; i++) w[i] = 1.0;  /* first pass: ordinary LS */
-
-    const int MAXIT = 200;
-    *ok = true;
-    for (int it = 0; it < MAXIT; it++) {
-        /* Weighted normal equations: (A^T W A) a = A^T W b. */
-        for (size_t p = 0; p < n; p++) {
-            for (size_t q = 0; q < n; q++) {
-                double s = 0.0;
-                for (size_t i = 0; i < npts; i++) s += w[i] * A[i * n + p] * A[i * n + q];
-                ATA[p * n + q] = s;
-            }
-            double s = 0.0;
-            for (size_t i = 0; i < npts; i++) s += w[i] * A[i * n + p] * b[i];
-            ATb[p] = s;
-        }
-        if (!fit_solve_dense(n, ATA, ATb, anew)) { *ok = false; break; }
-
-        double max_delta = 0.0, max_abs = 0.0;
-        for (size_t j = 0; j < n; j++) {
-            double d = fabs(anew[j] - a[j]);
-            if (d > max_delta) max_delta = d;
-            if (fabs(anew[j]) > max_abs) max_abs = fabs(anew[j]);
-            a[j] = anew[j];
-        }
-        /* Update weights from the new residuals: w_i = 1/max(|r_i|, eps). */
-        for (size_t i = 0; i < npts; i++) {
-            double ri = -b[i];
-            for (size_t j = 0; j < n; j++) ri += A[i * n + j] * a[j];
-            double ar = fabs(ri);
-            w[i] = 1.0 / (ar > 1e-8 ? ar : 1e-8);
-        }
-        if (it > 0 && max_delta < 1e-10 * (1.0 + max_abs)) break;
-    }
-    free(w); free(ATA); free(ATb); free(anew);
-    if (!*ok) { free(a); return NULL; }
-    return a;
-}
-
-/* Least absolute deviations via IRLS (machine precision).  Boxed-input
- * wrapper: extracts the double buffers then defers to fit_irls_l1_dense. */
-static Expr* fit_solve_irls_l1(Expr* M, Expr* V, const FitOpts* opts) {
-    if (opts->wp_mode == FIT_WP_INFINITY || opts->wp_mode == FIT_WP_MPFR) {
-        fit_warn("Fit", "l1num",
-                 "the 1-norm fit requires machine WorkingPrecision");
-        return NULL;
-    }
-    Expr* mR = numericalize(M, numeric_machine_spec());
-    Expr* vR = numericalize(V, numeric_machine_spec());
-    size_t npts = 0, n = 0, nb = 0;
-    double* A = fit_matrix_doubles(mR, &npts, &n);
-    double* b = fit_vector_doubles(vR, &nb);
-    expr_free(mR);
-    expr_free(vR);
-    if (!A || !b || nb != npts || npts < n) {
-        free(A); free(b);
-        fit_warn("Fit", "numdata", "data must be numeric for this method");
-        return NULL;
-    }
-
-    bool ok = true;
-    double* a = fit_irls_l1_dense(A, b, npts, n, &ok);
-    Expr* result = ok ? fit_doubles_to_vector(a, n) : NULL;
-    if (!ok) fit_warn("Fit", "l1sing", "1-norm fit failed (singular system)");
-    free(A); free(b); free(a);
-    return result;
-}
-
 /* Design-matrix dimensions, accepting both a boxed List-of-Lists and a packed
  * rank-2 NDArray (the shape the machine fast path hands the solvers). */
 static bool fit_matrix_dims(const Expr* M, size_t* rows, size_t* cols) {
@@ -1108,101 +949,285 @@ static bool fit_matrix_dims(const Expr* M, size_t* rows, size_t* cols) {
     return false;
 }
 
-/* General NormFunction / combined objective via FindMinimum, warm-started
- * from the L2 solution.  Builds fresh coefficient symbols c$1..c$n.  M may be a
- * boxed List-of-Lists or a packed rank-2 NDArray. */
+static double* fit_read_matrix_buffer(const Expr* m, size_t* rows, size_t* cols);
+static double* fit_read_vector_buffer(const Expr* v, size_t* n);
+
+/* Value of the objective expression `obj` with the symbols syms[0..n) bound
+ * to vals (a numeric evaluation); NaN when it is not a real number. */
+static double fit_obj_at(Expr* obj, Expr** syms, const double* vals, size_t n) {
+    MatchEnv* env = env_new();
+    for (size_t j = 0; j < n; j++) {
+        Expr* v = expr_new_real(vals[j]);
+        env_set(env, syms[j]->data.symbol.name, v);
+        expr_free(v);
+    }
+    Expr* r = eval_and_free(replace_bindings(obj, env));
+    env_free(env);
+    double d = NAN;
+    if (r) { if (!fit_to_double(r, &d)) d = NAN; expr_free(r); }
+    return d;
+}
+
+/* One FindMinimum run (under `who`, its messages muted: a failed internal
+ * attempt is not the user's message -- the caller reports a failure of all
+ * of them as who::nmin).  `first` is the objective or {objective, cons...};
+ * x (n) is the start in and the result out. */
+static bool fit_findmin_run(Expr* first, Expr** syms, size_t n, double* x, Expr** xv,
+                            const char* method, const FitOpts* opts, const char* who) {
+    Expr** sp = calloc(n ? n : 1, sizeof(Expr*));
+    for (size_t j = 0; j < n; j++)
+        sp[j] = fit_list((Expr*[]){ expr_copy(syms[j]), expr_new_real(x[j]) }, 2);
+    Expr* specs = fit_list(sp, n);
+    free(sp);
+    Expr* args[4];
+    size_t na = 0;
+    args[na++] = expr_copy(first);
+    args[na++] = specs;
+    if (method) args[na++] = expr_new_function(expr_new_symbol(SYM_Rule),
+                     (Expr*[]){ expr_new_symbol(SYM_Method), expr_new_string(method) }, 2);
+    if (opts->wp_mode == FIT_WP_MPFR)
+        args[na++] = expr_new_function(expr_new_symbol(SYM_Rule),
+                     (Expr*[]){ expr_new_symbol(SYM_WorkingPrecision),
+                                expr_new_integer((int64_t)numeric_bits_to_digits(opts->wp_bits)) }, 2);
+    Expr* call = expr_new_function(expr_new_symbol(SYM_FindMinimum), args, na);
+    bool saved_q = g_fm_quiet;
+    g_fm_quiet = true;
+    Expr* fm = findmin_driver_named(call, who);
+    g_fm_quiet = saved_q;
+    expr_free(call);
+    bool ok = fm && fit_is_list(fm) && fit_len(fm) == 2 && fit_is_list(fit_elem(fm, 1));
+    for (size_t j = 0; j < n && ok; j++) {
+        Expr* rules = fit_elem(fm, 1);
+        Expr* val = NULL;
+        for (size_t r = 0; r < fit_len(rules) && !val; r++) {
+            Expr* rule = fit_elem(rules, r);
+            if (rule->type == EXPR_FUNCTION && rule->data.function.arg_count == 2 &&
+                rule->data.function.args[0]->type == EXPR_SYMBOL &&
+                rule->data.function.args[0]->data.symbol.name == syms[j]->data.symbol.name)
+                val = rule->data.function.args[1];
+        }
+        if (!val || !fit_to_double(val, &x[j])) ok = false;
+        else if (xv) xv[j] = expr_copy(val);     /* the full-precision value */
+    }
+    if (fm) expr_free(fm);
+    return ok;
+}
+
+/* General NormFunction / combined objective via FindMinimum: a max-norm, a
+ * user norm function or penalty, a user regularizer (every convex
+ * L1 / Huber / deadzone / LASSO / TV combination is fit_convex's).
+ *
+ *  - The variables are COLUMN-SCALED (machine precision): c_j' = s_j c_j with
+ *    s_j the column norm, and the regularizer written in c_j = c_j' / s_j; a
+ *    basis up to x^4 ~ 8e5 next to 1 otherwise leaves the minimiser a
+ *    condition number it cannot work with.
+ *  - The max-norm is the EPIGRAPH problem min t + R(c), -t <= r_i <= t (and
+ *    -z_q <= (G c)_q <= z_q, + lambda z_q for an absolute regularizer): for a
+ *    linear model an LP / QP that the constrained solver solves exactly, where
+ *    the kinked objective stalled (0.2288 against 0.2170 with TotalVariation).
+ *  - A derivative-free polish from the result decides, the lower objective
+ *    winning (a gradient search stops on a kink).
+ * M may be a boxed List-of-Lists or a packed rank-2 NDArray. */
 static Expr* fit_solve_findmin(Expr* M, Expr* V, const FitOpts* opts, const char* who) {
     size_t npts = 0, n = 0;
     if (!fit_matrix_dims(M, &npts, &n) || npts == 0) return NULL;
+    bool machine = opts->wp_mode != FIT_WP_MPFR && opts->wp_mode != FIT_WP_INFINITY;
 
-    /* Warm start: machine L2 solution. */
+    /* Warm start: machine L2 solution; column norms of the machine matrix. */
     Expr* mMach = numericalize(M, numeric_machine_spec());
     Expr* vMach = numericalize(V, numeric_machine_spec());
     Expr* l2 = fit_leastsquares(mMach, vMach);
+    double* scale = malloc(sizeof(double) * n);
+    for (size_t j = 0; j < n; j++) scale[j] = 1.0;
+    if (machine) {
+        size_t R = 0, C = 0;
+        double* Ad = fit_read_matrix_buffer(mMach, &R, &C);
+        if (Ad && C == n) {
+            for (size_t j = 0; j < n; j++) {
+                double s2 = 0.0;
+                for (size_t i = 0; i < R; i++) s2 += Ad[i * n + j] * Ad[i * n + j];
+                scale[j] = s2 > 0.0 ? sqrt(s2) : 1.0;
+            }
+        }
+        free(Ad);
+    }
     expr_free(mMach);
     expr_free(vMach);
     double* x0 = calloc(n, sizeof(double));
-    if (l2 && fit_is_list(l2) && fit_len(l2) == n) {
+    if (l2 && fit_is_list(l2) && fit_len(l2) == n)
         for (size_t j = 0; j < n; j++) fit_to_double(fit_elem(l2, j), &x0[j]);
-    }
     if (l2) expr_free(l2);
 
-    /* Coefficient symbol vector a = {c$1, ..., c$n}. */
-    Expr** csyms = calloc(n, sizeof(Expr*));
-    Expr** avec = calloc(n, sizeof(Expr*));
-    for (size_t j = 0; j < n; j++) {
-        char buf[32];
-        snprintf(buf, sizeof(buf), "c$%zu", j + 1);
-        csyms[j] = expr_new_symbol(buf);
-        avec[j] = expr_new_symbol(buf);
+    /* Scaled variables c$j, the coefficients a_j = c$j / s_j. */
+    bool inf = opts->norm_kind == FIT_NORM_INF && machine && npts <= 5000;
+    FitConvex rows;                      /* the regularizer rows, for the epigraph */
+    bool rows_ok = false;
+    if (inf) {
+        FitOpts o2 = *opts;
+        o2.norm_kind = FIT_NORM_L2;      /* only its regularizer rows are used */
+        bool has_fun = false;
+        for (size_t t = 0; t < opts->nreg; t++) has_fun |= opts->reg[t].kind == FIT_REG_FUNCTION;
+        if (has_fun) {                   /* user rfun: its own term, rest by rows */
+            size_t keep = 0;
+            for (size_t t = 0; t < opts->nreg; t++)
+                if (opts->reg[t].kind != FIT_REG_FUNCTION) o2.reg[keep++] = opts->reg[t];
+            o2.nreg = keep;
+        }
+        rows_ok = fit_convex_init(&rows, &o2, n);
+        if (!rows_ok) inf = false;
     }
-    Expr* aexpr = fit_list(avec, n);
-    free(avec);
+    size_t nz = 0;
+    if (inf) for (size_t q = 0; q < rows.m; q++) nz += rows.rkind[q] == FC_ABS;
+    size_t nv = n + (inf ? 1 + nz : 0);
+    Expr** syms = calloc(nv, sizeof(Expr*));
+    for (size_t j = 0; j < nv; j++) {
+        char buf[48];
+        snprintf(buf, sizeof(buf), "Fit`Private`c%zu", j + 1);
+        syms[j] = expr_new_symbol(buf);
+    }
+    Expr** av = calloc(n, sizeof(Expr*));
+    for (size_t j = 0; j < n; j++)          /* no machine factor in an MPFR objective */
+        av[j] = machine ? expr_new_function(expr_new_symbol(SYM_Times),
+                              (Expr*[]){ expr_new_real(1.0 / scale[j]), expr_copy(syms[j]) }, 2)
+                        : expr_copy(syms[j]);
+    Expr* aexpr = fit_list(av, n);
+    free(av);
 
-    /* Residual = M . a - V  (realised to the requested precision). */
     Expr* mR = fit_realize_precision(M, opts);
     Expr* vR = fit_realize_precision(V, opts);
-    /* expr_new_function adopts its arguments: aexpr is still used by the
-     * regularisation terms and freed below, so the Dot takes a reference
-     * (passing it bare freed it twice -- audit Fit#1). */
-    Expr* dotma = expr_new_function(expr_new_symbol(SYM_Dot),
-                                    (Expr*[]){ mR, expr_copy(aexpr) }, 2);
-    Expr* negv = expr_new_function(expr_new_symbol(SYM_Times),
-                                   (Expr*[]){ expr_new_integer(-1), vR }, 2);
-    Expr* residual = expr_new_function(expr_new_symbol(SYM_Plus),
-                                       (Expr*[]){ dotma, negv }, 2);
+    Expr* residual = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
+        expr_new_function(expr_new_symbol(SYM_Dot), (Expr*[]){ expr_copy(mR), expr_copy(aexpr) }, 2),
+        expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_new_integer(-1), expr_copy(vR) }, 2) }, 2);
 
-    /* Objective = normf[residual] + sum of the regularization terms. */
-    Expr* objective = fit_objective_expr(residual, aexpr, opts);
-
-    /* Variable spec {{c$1, x0_1}, ...}. */
-    Expr** boxes = calloc(n, sizeof(Expr*));
-    for (size_t j = 0; j < n; j++) {
-        Expr** pair = calloc(2, sizeof(Expr*));
-        pair[0] = expr_copy(csyms[j]);
-        pair[1] = expr_new_real(x0[j]);
-        boxes[j] = fit_list(pair, 2);
-        free(pair);
-    }
-    Expr* varspec = fit_list(boxes, n);
-    free(boxes);
-
-    Expr* call = expr_new_function(expr_new_symbol(SYM_FindMinimum),
-                                   (Expr*[]){ objective, varspec }, 2);
-    Expr* fm = evaluate(call);
-    expr_free(call);
-
-    /* Result is {fmin, {c$j -> val, ...}}; extract values in symbol order. */
-    Expr* coeffs = NULL;
-    if (fm && fit_is_list(fm) && fit_len(fm) == 2 && fit_is_list(fit_elem(fm, 1))) {
-        Expr* rules = fit_elem(fm, 1);
-        Expr** cells = calloc(n, sizeof(Expr*));
-        bool good = (fit_len(rules) == n);
-        for (size_t j = 0; j < n && good; j++) {
-            /* Find the rule whose LHS matches c$j. */
-            Expr* val = NULL;
-            for (size_t r = 0; r < fit_len(rules); r++) {
-                Expr* rule = fit_elem(rules, r);
-                if (rule->type == EXPR_FUNCTION && rule->data.function.arg_count == 2) {
-                    Expr* lhs = rule->data.function.args[0];
-                    if (lhs->type == EXPR_SYMBOL &&
-                        lhs->data.symbol.name == csyms[j]->data.symbol.name) {
-                        val = rule->data.function.args[1];
-                        break;
-                    }
-                }
-            }
-            if (val) cells[j] = expr_copy(val);
-            else good = false;
+    Expr* objective;                     /* the true objective, for comparisons */
+    Expr* first;                         /* what FindMinimum minimises          */
+    double* x = calloc(nv, sizeof(double));
+    for (size_t j = 0; j < n; j++) x[j] = x0[j] * scale[j];
+    objective = fit_objective_expr(expr_copy(residual), aexpr, opts);
+    if (inf) {
+        /* min t + Σ λ z_q + Σ λ (G a)_q^2 [+ rfun[a]],  -t <= r_i <= t,
+         * -z_q <= (G a)_q <= z_q.  Rows of the residual as scalar expressions. */
+        Expr* rv = eval_and_free(expr_copy(residual));     /* a List of n linear forms */
+        size_t ncons = 2 * npts + 2 * nz;
+        Expr** cons = calloc(ncons + 1, sizeof(Expr*));
+        size_t ci = 1;
+        Expr* tsym = syms[n];
+        double tmax = 0.0;
+        bool rv_ok = fit_is_list(rv) && fit_len(rv) == npts;
+        for (size_t i = 0; i < npts && rv_ok; i++) {
+            Expr* ri = fit_elem(rv, i);
+            cons[ci++] = expr_new_function(expr_new_symbol(SYM_LessEqual),
+                (Expr*[]){ expr_copy(ri), expr_copy(tsym) }, 2);
+            cons[ci++] = expr_new_function(expr_new_symbol(SYM_LessEqual),
+                (Expr*[]){ expr_new_function(expr_new_symbol(SYM_Times),
+                               (Expr*[]){ expr_new_integer(-1), expr_copy(ri) }, 2),
+                           expr_copy(tsym) }, 2);
         }
-        if (good) { coeffs = fit_list(cells, n); free(cells); }   /* the List copies the array */
-        else { for (size_t j = 0; j < n; j++) expr_free(cells[j]); free(cells); }
+        Expr** terms = calloc(2 + rows.m, sizeof(Expr*));
+        size_t nt = 0, zi = 0;
+        terms[nt++] = expr_copy(tsym);
+        for (size_t q = 0; q < rows.m && rv_ok; q++) {
+            /* (G a)_q as an expression */
+            Expr** f = calloc(n, sizeof(Expr*));
+            size_t nf = 0;
+            for (size_t j = 0; j < n; j++)
+                if (rows.G[q * n + j] != 0.0)
+                    f[nf++] = expr_new_function(expr_new_symbol(SYM_Times),
+                        (Expr*[]){ expr_new_real(rows.G[q * n + j]), expr_copy(aexpr->data.function.args[j]) }, 2);
+            Expr* g = nf == 1 ? f[0] : expr_new_function(expr_new_symbol(SYM_Plus), f, nf);
+            free(f);
+            if (rows.rkind[q] == FC_ABS) {
+                Expr* z = syms[n + 1 + zi++];
+                cons[ci++] = expr_new_function(expr_new_symbol(SYM_LessEqual), (Expr*[]){ expr_copy(g), expr_copy(z) }, 2);
+                cons[ci++] = expr_new_function(expr_new_symbol(SYM_LessEqual), (Expr*[]){
+                    expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_new_integer(-1), g }, 2),
+                    expr_copy(z) }, 2);
+                terms[nt++] = expr_new_function(expr_new_symbol(SYM_Times),
+                    (Expr*[]){ expr_new_real(rows.rlam[q]), expr_copy(z) }, 2);
+            } else {
+                terms[nt++] = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+                    expr_new_real(rows.rlam[q]),
+                    expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ g, expr_new_integer(2) }, 2) }, 2);
+            }
+        }
+        for (size_t t = 0; t < opts->nreg; t++)
+            if (opts->reg[t].kind == FIT_REG_FUNCTION)
+                terms = realloc(terms, sizeof(Expr*) * (nt + 1)),
+                terms[nt++] = expr_new_function(expr_copy(opts->reg[t].param), (Expr*[]){ expr_copy(aexpr) }, 1);
+        cons[0] = nt == 1 ? terms[0] : expr_new_function(expr_new_symbol(SYM_Plus), terms, nt);
+        free(terms);
+        first = fit_list(cons, ci);
+        free(cons);
+        expr_free(rv);
+        /* start: t and z at their tightest at the L2 point */
+        double* rr = calloc(npts, sizeof(double));
+        {
+            size_t R = 0, C = 0;
+            Expr* mm = numericalize(M, numeric_machine_spec());
+            Expr* vm = numericalize(V, numeric_machine_spec());
+            double* Ad = fit_read_matrix_buffer(mm, &R, &C);
+            double* bd = fit_read_vector_buffer(vm, &R);
+            if (Ad && bd)
+                for (size_t i = 0; i < npts; i++) {
+                    double s = -bd[i];
+                    for (size_t j = 0; j < n; j++) s += Ad[i * n + j] * x0[j];
+                    if (fabs(s) > tmax) tmax = fabs(s);
+                }
+            free(Ad); free(bd); expr_free(mm); expr_free(vm);
+        }
+        free(rr);
+        x[n] = tmax;
+        zi = 0;
+        for (size_t q = 0; q < rows.m; q++)
+            if (rows.rkind[q] == FC_ABS) {
+                double gq = 0.0;
+                for (size_t j = 0; j < n; j++) gq += rows.G[q * n + j] * x0[j];
+                x[n + 1 + zi++] = fabs(gq);
+            }
+    } else {
+        first = expr_copy(objective);
     }
+    expr_free(residual);
+
+    /* Solve; then (machine) a derivative-free polish on the true objective. */
+    Expr** xv = calloc(nv, sizeof(Expr*));
+    bool ok = fit_findmin_run(first, syms, nv, x, machine ? NULL : xv, NULL, opts, who);
+    if (ok && machine) {
+        double* y = malloc(sizeof(double) * n);
+        memcpy(y, x, sizeof(double) * n);
+        double fx = fit_obj_at(objective, syms, x, n);
+        if (fit_findmin_run(objective, syms, n, y, NULL, "NelderMead", opts, who)) {
+            double fy = fit_obj_at(objective, syms, y, n);
+            if (fy < fx || isnan(fx)) memcpy(x, y, sizeof(double) * n);
+        }
+        free(y);
+    }
+    Expr* coeffs = NULL;
+    if (ok) {
+        Expr** cells = calloc(n, sizeof(Expr*));
+        for (size_t j = 0; j < n; j++) {
+            if (machine) cells[j] = expr_new_real(x[j] / scale[j]);
+            else { cells[j] = xv[j]; xv[j] = NULL; }
+        }
+        coeffs = fit_list(cells, n);
+        free(cells);
+    }
+    for (size_t j = 0; j < nv; j++) if (xv[j]) expr_free(xv[j]);
+    free(xv);
     if (!coeffs) fit_warn(who, "nmin", "objective minimisation failed");
-    if (fm) expr_free(fm);
+    expr_free(first);
+    expr_free(objective);
     expr_free(aexpr);
-    fit_free_array(csyms, n);
-    free(x0);
+    expr_free(mR);
+    expr_free(vR);
+    for (size_t j = 0; j < nv; j++) {
+        const char* nm = syms[j]->data.symbol.name;
+        expr_free(syms[j]);
+        symtab_remove_symbol(nm);
+    }
+    free(syms);
+    if (rows_ok) fit_convex_free(&rows);
+    free(x0); free(x); free(scale);
     return coeffs;
 }
 
@@ -1210,13 +1235,34 @@ static Expr* fit_solve_findmin(Expr* M, Expr* V, const FitOpts* opts, const char
  * Returns an owned coefficient vector or NULL. */
 static Expr* fit_dispatch_solve(Expr* M, Expr* V, const FitOpts* opts) {
     FitNormKind nk = opts->norm_kind;
-    double lambda;
     if (nk == FIT_NORM_L2) {
         if (opts->nreg == 0)               return fit_solve_l2(M, V, opts);
         if (fit_reg_quadratic_only(opts))  return fit_solve_quadreg(M, V, opts);
-        if (fit_reg_single_lasso(opts, &lambda)) return fit_solve_lasso(M, V, opts);
-    } else if (nk == FIT_NORM_L1 && opts->nreg == 0) {
-        return fit_solve_irls_l1(M, V, opts);
+    }
+    FitConvex cv;
+    size_t r0 = 0, c0 = 0;
+    fit_matrix_dims(M, &r0, &c0);
+    if (fit_convex_init(&cv, opts, c0 ? c0 : 1)) {
+        /* An L1 / Huber / deadzone / LASSO / TV objective: fit_convex on the
+         * machine buffers -- a machine computation, as the 1-norm and LASSO
+         * always were (an exact or MPFR WorkingPrecision is ::lassonum). */
+        fit_convex_free(&cv);
+        if (opts->wp_mode == FIT_WP_INFINITY || opts->wp_mode == FIT_WP_MPFR) {
+            fit_warn("Fit", "lassonum", "this NormFunction / FitRegularization is computed "
+                     "in machine precision; WorkingPrecision must be machine precision");
+            return NULL;
+        }
+        Expr* mR = numericalize(M, numeric_machine_spec());
+        Expr* vR = numericalize(V, numeric_machine_spec());
+        size_t R = 0, C = 0, nb = 0;
+        double* A = fit_read_matrix_buffer(mR, &R, &C);
+        double* b = A ? fit_read_vector_buffer(vR, &nb) : NULL;
+        expr_free(mR); expr_free(vR);
+        Expr* out = NULL;
+        if (A && b && nb == R) out = fit_solve_design(A, b, R, C, opts, "Fit");
+        else fit_warn("Fit", "numdata", "data must be numeric for this method");
+        free(A); free(b);
+        return out;
     }
     return fit_solve_findmin(M, V, opts, "Fit");
 }
@@ -1619,18 +1665,17 @@ Expr* fit_solve_design(double* A, const double* b, size_t npts, size_t nfun,
     FitNormKind nk = opts->norm_kind;
     double lambda;
 
+    FitConvex cv;
     if (nk == FIT_NORM_L2 && opts->nreg == 0) {
         ok = fit_fast_l2(A, b, npts, nfun, cf, who);
     } else if (nk == FIT_NORM_L2 && fit_reg_quadratic_only(opts)) {
         ok = fit_fast_quadreg(A, b, npts, nfun, opts, cf);
-    } else if (nk == FIT_NORM_L2 && fit_reg_single_lasso(opts, &lambda)) {
-        double* a = fit_lasso_dense(A, b, npts, nfun, lambda);
-        memcpy(cf, a, sizeof(double) * nfun); free(a); ok = true;
-    } else if (nk == FIT_NORM_L1 && opts->nreg == 0) {
-        bool sol_ok = true;
-        double* a = fit_irls_l1_dense(A, b, npts, nfun, &sol_ok);
-        if (sol_ok) { memcpy(cf, a, sizeof(double) * nfun); free(a); ok = true; }
-        else fit_warn(who, "l1sing", "1-norm fit failed (singular system)");
+    } else if (fit_convex_init(&cv, opts, nfun)) {
+        /* L1 / Huber / deadzone data, LASSO / TV regularization: IRLS on
+         * equilibrated columns + the exact active-set polish (fit_convex.c). */
+        ok = fit_convex_linear(A, b, npts, nfun, &cv, cf);
+        fit_convex_free(&cv);
+        if (!ok) fit_warn(who, "l1sing", "the fit failed (singular system)");
     } else {
         /* A quadratic/LASSO term whose lambda is not a non-negative number is
          * an input error, not something to hand the minimiser. */
@@ -1726,7 +1771,7 @@ static Expr* fit_fast_3arg(const char* who, const Expr* data, Expr* vars,
     /* WorkingPrecision -> Automatic preserves the precision of MPFR input, so
      * MPFR data must take the symbolic/MPFR path, not the machine fast path.
      * (An explicit WorkingPrecision -> MachinePrecision still fast-paths.) */
-    if (opts->wp_mode == FIT_WP_AUTO && fit_max_mpfr_bits(data) > 0)
+    if (opts->wp_mode == FIT_WP_AUTO && fit_data_working_bits(data) > 0)
         return NULL;
 #endif
 
@@ -2219,6 +2264,27 @@ cleanup:
  * ================================================================== */
 
 bool fit_value_to_double(const Expr* e, double* out) { return fit_to_double(e, out); }
+
+/* Smallest MPFR precision in e (LONG_MAX if none); *machine set when a
+ * machine real occurs. */
+static void fit_min_bits(const Expr* e, long* minb, bool* machine) {
+    if (!e) return;
+    if (e->type == EXPR_REAL) { *machine = true; return; }
+#ifdef USE_MPFR
+    if (e->type == EXPR_MPFR) { long b = (long)mpfr_get_prec(e->data.mpfr); if (b < *minb) *minb = b; return; }
+#endif
+    if (is_ndarray(e)) { if (!ndt_is_complex(e->data.ndarray.dtype) && e->data.ndarray.dtype != NDT_INT64) *machine = true; return; }
+    if (e->type != EXPR_FUNCTION) return;
+    for (size_t i = 0; i < e->data.function.arg_count; i++) fit_min_bits(e->data.function.args[i], minb, machine);
+}
+
+long fit_data_working_bits(const Expr* e) {
+    long minb = LONG_MAX;
+    bool machine = false;
+    fit_min_bits(e, &minb, &machine);
+    if (machine || minb == LONG_MAX) return 0;
+    return minb;
+}
 
 long fit_data_mpfr_bits(const Expr* e) {
 #ifdef USE_MPFR

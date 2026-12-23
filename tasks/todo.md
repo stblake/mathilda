@@ -1,3 +1,19 @@
+# Adversarial findings campaign: FindFit / Fit / FindMinimum family (2026-12-23)
+
+Plan: ~/.claude/plans/pasted-content-id-8f88-*.md. Reproducers: scratchpad/adv/. Workers (worktrees): setoptions (B6), optimisers (B1-B5).
+- [x] A1 LM scale invariance (MINPACK scaled step test; MPFR refine relative)
+- [x] A2 E^machine -> Exp (scalar, delist fallback, compile fallback)
+- [x] A3 IRLS driver + vertex/equioscillation polish (L1, Huber, Deadzone, Inf, LASSO, TV) for Fit, linear and nonlinear FindFit; scaled CD LASSO; scaled + polished Fit general path
+- [x] A4 FindFit box-only constraints stay on LM; exact bounds at MPFR
+- [x] A5 forms/messages: Infinity bounds, MaxIterations -> Infinity, Xor/Nand/Nor -> DNF, fitc, fitp for constants, norm parse, smooth Penalty, Newton nonsmooth
+- [x] A6 WP Infinity exact properties; Automatic = lowest data precision
+- [ ] B5 FindFit's part: ff_interp / ff_fire park unwinds (after optimisers branch lands)
+- [ ] B4 FindMinimum Method -> "LevenbergMarquardt" via FindFit's LM core (after optimisers branch lands)
+- [x] B7 autocompile array-result leak (Table real iterator)
+- [ ] Integrate workers (optimisers, setoptions) serially with bumps; full unit tier; gates; leaks; perf
+- [ ] Adversarial round 2; triage
+- [ ] Option tables vs parsers (found by the SetOptions worker; matter now that SetOptions works): Modulus -> 0 in PolynomialGCD/LCM/Quotient/Remainder/QuotientRemainder/Solve; FixedPoint(List) SameTest -> Automatic; MinimalPolynomial Extension -> None; NRoots WorkingPrecision -> MachinePrecision; NLimit/ND Scale -> Automatic, ND Accuracy/PrecisionGoal defaults; LinearSolve ZeroTest -> Automatic; HessenbergDecomposition Pivoting/TargetStructure; NDEigenvalues Method/DependentVariables; parsers ignoring :> options (PolynomialGCD, PrimePowerQ)
+
 # FindFit (issue #237) -- plan (2026-12-23)
 
 Plan file: ~/.claude/plans/pasted-content-id-8f88-*.md. New src/find_fit.c; shared core exported from src/fit.c.

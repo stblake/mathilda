@@ -148,6 +148,14 @@ bool autocompiled_result_is_real(const AutoCompiled* ac) {
     return ac && ac->real_result;
 }
 
+/* A compiled result these scalar entry points do not use is still OWNED by
+ * the caller (compile.h): an array (or persistent vector) result must be
+ * freed before declining.  Table[{x, x}, {x, 0., 1., 0.5}] lost its compiled
+ * row -- node, dims and buffer -- every row before the interpreter redid it. */
+static void ac_drop(CompileValue* o) {
+    if (CT_NOT_SCALAR(o->type) && o->v.a) expr_free(o->v.a);
+}
+
 bool autocompiled_eval_real(const AutoCompiled* ac, const double* xs, double* out) {
     if (ac->real_result)
         return compiled_eval_real(ac->prog, xs, out);   /* all-real: no boxing, self-guards finite */
@@ -164,7 +172,7 @@ bool autocompiled_eval_real(const AutoCompiled* ac, const double* xs, double* ou
         case CT_COMPLEX:
             if (cimag(o.v.z) == 0.0) { *out = creal(o.v.z); return isfinite(*out); }
             return false;   /* genuinely complex → no real value here */
-        default: return false;
+        default: ac_drop(&o); return false;   /* BOOL / array result: not a real value */
     }
 }
 
@@ -183,7 +191,7 @@ bool autocompiled_eval_complex(const AutoCompiled* ac, const double* xs, double 
         case CT_INT:     *out = (double)o.v.i; return true;
         case CT_REAL:    *out = o.v.r;         return true;
         case CT_COMPLEX: *out = o.v.z;         return true;
-        default:         return false;         /* BOOL: not a number */
+        default:         ac_drop(&o); return false;   /* BOOL / array: not a number */
     }
 }
 
@@ -206,7 +214,7 @@ Expr* autocompiled_eval_boxed(const AutoCompiled* ac, const double* xs) {
             return cimag(o.v.z) == 0.0
                  ? expr_new_real(creal(o.v.z))
                  : make_complex(expr_new_real(creal(o.v.z)), expr_new_real(cimag(o.v.z)));
-        default: return NULL;                   /* BOOL / array: interpreter handles it */
+        default: ac_drop(&o); return NULL;      /* BOOL / array: interpreter handles it */
     }
 }
 
@@ -259,7 +267,7 @@ bool autocompiled_eval_z(const AutoCompiled* ac, const double _Complex* zs,
         case CT_INT:     *out = (double)o.v.i; return true;
         case CT_REAL:    *out = o.v.r;         return true;
         case CT_COMPLEX: *out = o.v.z;         return true;
-        default:         return false;         /* BOOL / array: not a sample value */
+        default:         ac_drop(&o); return false;   /* BOOL / array: not a sample value */
     }
 }
 

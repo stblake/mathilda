@@ -54,6 +54,7 @@
 
 #include "find_fit.h"
 #include "fit.h"
+#include "fit_convex.h"
 #include "expr.h"
 #include "eval.h"
 #include "symtab.h"
@@ -80,7 +81,11 @@
 #include <string.h>
 
 #define FF "FindFit"
-#define FF_DEFAULT_MAXIT 100
+/* MaxIterations -> Automatic: LM iterations (Jacobians).  500, as FindMinimum:
+ * a curved valley -- a (1 + b x + c x^2) at y ~ 1e4..1e6 from the start
+ * (1, 1, 1), where a must travel to 1e4..1e6 with a b and a c fixed -- takes
+ * 159..285 iterations (scipy's lm fails at 1e6); an easy fit stops in ~10. */
+#define FF_DEFAULT_MAXIT 500
 
 /* ================================================================== *
  *  Small helpers                                                      *
@@ -130,6 +135,22 @@ static bool ff_contains_sym(const Expr* e, const char* name) {
     for (size_t i = 0; i < e->data.function.arg_count; i++)
         if (ff_contains_sym(e->data.function.args[i], name)) return true;
     return false;
+}
+
+/* +1 for Infinity, -1 for -Infinity, 0 otherwise. */
+static int ff_inf_sign(const Expr* e) {
+    if (!e) return 0;
+    if (e->type == EXPR_SYMBOL && e->data.symbol.name == SYM_Infinity) return 1;
+    if (head_is(e, SYM_DirectedInfinity) && e->data.function.arg_count == 1) {
+        const Expr* a = e->data.function.args[0];
+        if (a->type == EXPR_INTEGER) return a->data.integer > 0 ? 1 : (a->data.integer < 0 ? -1 : 0);
+    }
+    if (head_is(e, SYM_Times) && e->data.function.arg_count == 2) {   /* -Infinity unevaluated */
+        const Expr* a = e->data.function.args[0];
+        const Expr* b = e->data.function.args[1];
+        if (a->type == EXPR_INTEGER && a->data.integer == -1 && ff_inf_sign(b) == 1) return -1;
+    }
+    return 0;
 }
 
 /* Wrap a double column as a float64 rank-1 NDArray (copying). */
@@ -222,6 +243,9 @@ typedef struct {
     bool    cvec_ok, cscal_ok;  /* tier still trusted (cleared on decline)      */
     /* bounds */
     FmBox*  boxes;              /* k, or NULL                                  */
+    Expr**  blo;                /* k exact lower bounds (entries NULL), or NULL */
+    Expr**  bhi;                /* k exact upper bounds                         */
+    Expr*   maxit_rule;         /* owned MaxIterations -> n for FindMinimum      */
     /* options */
     FitOpts fo;
     FfMethod method;
@@ -238,6 +262,10 @@ typedef struct {
     /* monitors */
     FmVarBind* binds;
     bool    bound;
+    /* IRLS (a convex non-smooth objective): row i of the least-squares
+     * residual is rw[i] (f_i - y_i - rsh[i]); NULL means 1 and 0 */
+    double* rw;
+    double* rsh;
     /* quadratic regularization rows (LM) */
     double* S;                  /* ns x k row-major                            */
     size_t  ns;
@@ -349,7 +377,11 @@ static void ff_problem_free(FfProblem* P) {
     ff_free_exprs(P->vsym, P->d);
     free(P->names);
     free(P->boxes);
+    ff_free_exprs(P->blo, P->k);
+    ff_free_exprs(P->bhi, P->k);
+    if (P->maxit_rule) expr_free(P->maxit_rule);
     free(P->S);
+    free(P->rw); free(P->rsh);
     free(P->gc_p); free(P->gc_g);
     free(P->fm_opts);
     free(P);
@@ -742,7 +774,11 @@ static bool ff_residual(FfProblem* P, const double* p, double* r, double* F) {
     size_t n = P->n, k = P->k;
     if (!ff_eval_model(P, p, r)) return false;
     double s = 0.0;
-    for (size_t i = 0; i < n; i++) { r[i] -= P->y[i]; s += r[i] * r[i]; }
+    for (size_t i = 0; i < n; i++) {
+        r[i] -= P->y[i] + (P->rsh ? P->rsh[i] : 0.0);
+        if (P->rw) r[i] *= P->rw[i];
+        s += r[i] * r[i];
+    }
     for (size_t q = 0; q < P->ns; q++) {
         double v = 0.0;
         for (size_t j = 0; j < k; j++) v += P->S[q * k + j] * p[j];
@@ -953,19 +989,33 @@ static FfLmStatus ff_lm(FfProblem* P, double* p, double* Fout) {
      * with a safety factor. */
     double fnoise = 0.0;
     for (size_t i = 0; i < n; i++) fnoise += P->y[i] * P->y[i];
-    fnoise = 16.0 * DBL_EPSILON * sqrt(fnoise);
+    double ynorm = sqrt(fnoise);
+    fnoise = 16.0 * DBL_EPSILON * ynorm;
     double lam = 1e-3, nu = 2.0;
     int64_t it;
     for (it = 0; it < P->maxit; it++) {
         if (F == 0.0) { st = FF_LM_CONV; break; }
         if (!ff_eval_jac(P, p, J, m)) { st = FF_LM_FAIL; break; }
+        if (P->rw)
+            for (size_t j = 0; j < k; j++)
+                for (size_t i = 0; i < n; i++) J[j * m + i] *= P->rw[i];
         for (size_t q = 0; q < P->ns; q++)
             for (size_t j = 0; j < k; j++) J[j * m + n + q] = P->S[q * k + j];
         ff_gram(J, r, m, k, G, g);
+        /* Marquardt scaling by the CURRENT column norms (diag(J'J)), not
+         * MINPACK's running maximum: when a parameter's column shrinks by
+         * orders of magnitude during the solve -- a(1 + b x + c x^2) with the
+         * data at 1e-8, where a falls from its start 1 to 1e-8 and takes the
+         * b and c columns with it -- a maximum kept from the start leaves
+         * lambda D_b^2 dwarfing the real curvature and freezes b and c
+         * (they stopped at -0.233, 0.415 against 2, 0.5). */
+        double dmax = 0.0;
         for (size_t j = 0; j < k; j++) {
-            double cn = sqrt(G[j * k + j]);
-            if (cn > Dg[j]) Dg[j] = cn;
+            Dg[j] = sqrt(G[j * k + j]);
+            if (Dg[j] > dmax) dmax = Dg[j];
         }
+        for (size_t j = 0; j < k; j++)          /* a dead column: scale 1 relative */
+            if (!(Dg[j] > 1e-150 * dmax)) Dg[j] = dmax > 0.0 ? dmax : 1.0;
         if (P->boxes) fm_box_binding_mask(p, g, k, P->boxes, act);
         else memset(act, 0, sizeof(bool) * k);
         size_t kf = 0;
@@ -1027,11 +1077,18 @@ static FfLmStatus ff_lm(FfProblem* P, double* p, double* Fout) {
             for (size_t t = 0; t < kf; t++) dlt[fr[t]] = xs[t];
             for (size_t j = 0; j < k; j++) pt[j] = p[j] + dlt[j];
             ff_project(P, pt);
-            bool tiny = true;
+            /* Converged step, scale-invariant (MINPACK's form in the scaled
+             * norm): ||D dp|| -- the linearised change of the fitted values --
+             * below 10^-PG of ||D p|| plus 10^-AG of the data's own size.  A
+             * per-parameter absolute 10^-AG swamped every parameter near 1e-8
+             * and declared convergence with the gradient still at 0.3. */
+            double dn = 0.0, pn = 0.0;
             for (size_t j = 0; j < k; j++) {
                 dlt[j] = pt[j] - p[j];
-                if (fabs(dlt[j]) > atol + rtol * fabs(p[j])) tiny = false;
+                dn += (Dg[j] * dlt[j]) * (Dg[j] * dlt[j]);
+                pn += (Dg[j] * p[j]) * (Dg[j] * p[j]);
             }
+            bool tiny = sqrt(dn) <= rtol * sqrt(pn) + atol * ynorm;
             /* predicted reduction of the linearised model, on the free set */
             double pred;
             if (use_qr) {
@@ -1098,13 +1155,159 @@ done:
 }
 
 /* ================================================================== *
+ *  A convex non-smooth objective: IRLS over the weighted LM            *
+ * ================================================================== */
+
+/* The model residuals f - y at p (n), quietly (no monitor). */
+static bool ff_raw_residual(FfProblem* P, const double* p, double* r) {
+    Expr* em = P->evalmon; P->evalmon = NULL;
+    bool ok = ff_eval_model(P, p, r);
+    P->evalmon = em;
+    if (ok) for (size_t i = 0; i < P->n; i++) r[i] -= P->y[i];
+    return ok;
+}
+
+/* L1 / Huber / deadzone data with LASSO / TV / quadratic regularization on a
+ * nonlinear model (fit_convex.h): iteratively reweighted least squares, each
+ * round a weighted Levenberg-Marquardt solve over the compiled residual --
+ * where the explicit objective handed to FindMinimum cost 0.7 ms per data
+ * point (27 s for 3e4 points) and fails outright for a model that only
+ * evaluates at numbers (f[x_?NumericQ]).  A deadzone term is split into two
+ * shifted absolute values (fit_convex.c), which in a weighted least-squares
+ * row is one row with weight W = w1 + w2 and shift s = alpha (w1 - w2) / W.
+ * Finished by Newton active-set polish steps on the Jacobian. */
+static bool ff_solve_convex(FfProblem* P, const FitConvex* cv, double* p) {
+    size_t n = P->n, k = P->k, m = cv->m;
+    bool dead = cv->dkind == FC_DEAD;
+    FitConvex ab = *cv;                       /* the 1-norm form of a deadzone */
+    if (dead) { ab.dkind = FC_ABS; ab.dlam = 0.5 * cv->dlam; ab.dalpha = 0.0; }
+    double* r   = malloc(sizeof(double) * (n ? n : 1));
+    double* r2  = malloc(sizeof(double) * 2 * (n ? n : 1));
+    double* w   = malloc(sizeof(double) * 2 * (n ? n : 1));
+    double* wr  = malloc(sizeof(double) * (m ? m : 1));
+    double* best = malloc(sizeof(double) * (k ? k : 1));
+    double* prev = malloc(sizeof(double) * (k ? k : 1));
+    double* J   = malloc(sizeof(double) * (n ? n : 1) * (k ? k : 1));
+    double* A2  = malloc(sizeof(double) * 2 * (n ? n : 1) * (k ? k : 1));
+    double* cn  = malloc(sizeof(double) * (k ? k : 1));
+    P->rw  = malloc(sizeof(double) * (n ? n : 1));
+    P->rsh = calloc(n ? n : 1, sizeof(double));
+    P->S   = m ? malloc(sizeof(double) * m * k) : NULL;
+    P->ns  = m;
+    int64_t maxit = P->maxit;
+    bool ok = ff_raw_residual(P, p, r);
+    double fbest = ok ? fit_convex_value(cv, r, n, p) : INFINITY;
+    memcpy(best, p, sizeof(double) * k);
+    double eps = 1.0, eps_min = 1e-14;
+    if (ok) {
+        if (dead) {
+            for (size_t i = 0; i < n; i++) { r2[i] = r[i] - cv->dalpha; r2[n + i] = r[i] + cv->dalpha; }
+            fit_convex_eps_range(&ab, r2, 2 * n, p, &eps, &eps_min);
+        } else fit_convex_eps_range(cv, r, n, p, &eps, &eps_min);
+    }
+    bool kinks = fit_convex_nonsmooth(cv);
+    int at_eps = 0;
+    P->maxit = 25;
+    for (int outer = 0; ok && outer < 300; outer++) {
+        if (dead) {
+            for (size_t i = 0; i < n; i++) { r2[i] = r[i] - cv->dalpha; r2[n + i] = r[i] + cv->dalpha; }
+            fit_convex_weights(&ab, r2, 2 * n, p, eps, w, wr);
+            for (size_t i = 0; i < n; i++) {
+                double W = w[i] + w[n + i];
+                P->rw[i] = sqrt(W);
+                P->rsh[i] = W > 0.0 ? cv->dalpha * (w[i] - w[n + i]) / W : 0.0;
+            }
+        } else {
+            fit_convex_weights(cv, r, n, p, eps, w, wr);
+            for (size_t i = 0; i < n; i++) P->rw[i] = sqrt(w[i]);
+        }
+        for (size_t q = 0; q < m; q++)
+            for (size_t j = 0; j < k; j++) P->S[q * k + j] = sqrt(wr[q]) * cv->G[q * k + j];
+        memcpy(prev, p, sizeof(double) * k);
+        double F;
+        if (ff_lm(P, p, &F) == FF_LM_FAIL) { memcpy(p, prev, sizeof(double) * k); break; }
+        if (!ff_raw_residual(P, p, r)) { memcpy(p, prev, sizeof(double) * k); break; }
+        double f = fit_convex_value(cv, r, n, p);
+        if (f < fbest) { fbest = f; memcpy(best, p, sizeof(double) * k); }
+        double dn = 0.0, pn = 0.0;
+        for (size_t j = 0; j < k; j++) { dn += (p[j] - prev[j]) * (p[j] - prev[j]); pn += p[j] * p[j]; }
+        bool settled = sqrt(dn) <= 1e-9 * (sqrt(pn) + 1e-300);
+        at_eps++;
+        if (kinks) {
+            if (settled || at_eps >= 30) {
+                if (eps <= eps_min && settled) break;
+                eps = eps * 0.1 > eps_min ? eps * 0.1 : eps_min;
+                at_eps = 0;
+            }
+        } else if (sqrt(dn) <= 1e-13 * (sqrt(pn) + 1e-300)) break;
+    }
+    P->maxit = maxit;
+    free(P->rw); P->rw = NULL;
+    free(P->rsh); P->rsh = NULL;
+    free(P->S); P->S = NULL; P->ns = 0;
+    memcpy(p, best, sizeof(double) * k);
+    /* Sequential linear programming: linearise the residuals at p
+     * (r(c) ~ r + J (c - p), i.e. A = J, b = J p - r), run the exact finish
+     * of the linear problem (fit_convex_refine: active-set polish and the
+     * local vertex search), keep the point when the TRUE objective drops. */
+    if (ok && kinks) {
+        double* bl = malloc(sizeof(double) * (n ? n : 1));
+        double* rn = malloc(sizeof(double) * (n ? n : 1));
+        for (int pol = 0; pol < 20; pol++) {
+            if (!ff_raw_residual(P, p, r)) break;
+            Expr* em = P->evalmon; P->evalmon = NULL;
+            bool jok = ff_eval_jac(P, p, J, n);
+            P->evalmon = em;
+            if (!jok) break;
+            for (size_t i = 0; i < n; i++) {
+                double s = -r[i];
+                for (size_t j = 0; j < k; j++) {
+                    A2[i * k + j] = J[j * n + i];
+                    s += J[j * n + i] * p[j];
+                }
+                bl[i] = s;
+            }
+            memcpy(cn, p, sizeof(double) * k);
+            fit_convex_refine(A2, bl, n, k, cv, cn);
+            if (!ff_raw_residual(P, cn, rn)) break;
+            double f = fit_convex_value(cv, rn, n, cn);
+            if (!(f < fbest * (1.0 - 4.0 * DBL_EPSILON))) break;
+            fbest = f;
+            memcpy(p, cn, sizeof(double) * k);
+        }
+        free(bl); free(rn);
+    }
+    free(r); free(r2); free(w); free(wr); free(best); free(prev); free(J); free(A2); free(cn);
+    return ok;
+}
+
+/* ================================================================== *
  *  Working precision > machine: Gauss-Newton by LeastSquares          *
  * ================================================================== */
 
 /* The data as Lists: one per coordinate, and the response.  bits == 0: the
  * machine values of the buffers.  bits > 0: realised at that precision from
- * the user's ORIGINAL values, so exact data keeps every digit. */
+ * the user's ORIGINAL values, so exact data keeps every digit.  bits < 0: the
+ * original values themselves (WorkingPrecision -> Infinity). */
 static void ff_data_lists(const FfProblem* P, long bits, Expr*** xs, Expr** ys) {
+    if (bits < 0 && ff_is_list(P->data)) {
+        size_t n = P->n, d = P->d;
+        Expr** cols = malloc(sizeof(Expr*) * (d ? d : 1));
+        Expr** cells = malloc(sizeof(Expr*) * (n ? n : 1));
+        for (size_t c = 0; c <= d; c++) {
+            for (size_t i = 0; i < n; i++) {
+                const Expr* row = ff_at(P->data, i);
+                if (ff_is_list(row)) cells[i] = expr_copy(ff_at(row, c < d ? c : ff_len(row) - 1));
+                else cells[i] = c < d ? expr_new_integer((int64_t)(i + 1)) : expr_copy((Expr*)row);
+            }
+            Expr* l = ff_list_take(cells, n);
+            if (c < d) cols[c] = l; else *ys = l;
+        }
+        free(cells);
+        *xs = cols;
+        return;
+    }
+    if (bits < 0) bits = 0;
     size_t n = P->n, d = P->d;
     Expr** cols = malloc(sizeof(Expr*) * (d ? d : 1));
     Expr** cells = malloc(sizeof(Expr*) * (n ? n : 1));
@@ -1161,10 +1364,8 @@ static Expr* ff_mpfr_column(const FfProblem* P, Expr* e, Expr* const* pv, Expr* 
         free(el);
     }
     if (!r || ff_len(r) != P->n) { if (r) expr_free(r); return NULL; }
-    for (size_t i = 0; i < P->n; i++)
-        if (!expr_is_numeric_quantity(ff_at(r, i)) || ff_at(r, i)->type == EXPR_FUNCTION) {
-            expr_free(r); return NULL;
-        }
+    for (size_t i = 0; i < P->n; i++)          /* numbers, exact ones included */
+        if (!expr_is_numeric_quantity(ff_at(r, i))) { expr_free(r); return NULL; }
     return r;
 }
 
@@ -1200,6 +1401,10 @@ static bool ff_refine_mpfr(FfProblem* P, const double* p, long bits, Expr** pv_o
     double ag = P->ag > digits - 5.0 ? P->ag : digits - 5.0;
     double pg = P->pg > digits - 5.0 ? P->pg : digits - 5.0;
     double tol_a = pow(10.0, -ag), tol_r = pow(10.0, -pg);
+    double ynorm = 0.0;
+    for (size_t i = 0; i < P->n; i++) ynorm += P->y[i] * P->y[i];
+    ynorm = sqrt(ynorm);
+    double* cn = calloc(k ? k : 1, sizeof(double));
     bool ok = false;
     double F = INFINITY;
     for (int it = 0; it < 40; it++) {
@@ -1234,6 +1439,13 @@ static bool ff_refine_mpfr(FfProblem* P, const double* p, long bits, Expr** pv_o
             if (!jc[j]) jok = false;
         }
         if (!jok) { ff_free_exprs(jc, k); expr_free(r); break; }
+        /* column norms (doubles are plenty for a scale) for the scaled step test */
+        for (size_t j = 0; j < k; j++) {
+            double c2 = 0.0, v;
+            for (size_t i = 0; i < ff_len(jc[j]); i++)
+                if (fit_value_to_double(ff_at(jc[j], i), &v)) c2 += v * v;
+            cn[j] = sqrt(c2);
+        }
         Jt = ff_list_take(jc, k);
         free(jc);
         Expr* J = eval_and_free(ff_fn1(SYM_Transpose, Jt));
@@ -1259,10 +1471,21 @@ static bool ff_refine_mpfr(FfProblem* P, const double* p, long bits, Expr** pv_o
                 cand[j] = eval_and_free(ff_fn2(SYM_Plus, expr_copy(pv[j]),
                               ff_fn2(SYM_Times, expr_copy(fac), expr_copy(ff_at(dl, j)))));
             expr_free(fac);
+            /* the box at the working precision, from the EXACT bounds: a
+             * comparison in double cannot see 0.1000...055 > 1/10 */
             if (P->boxes) for (size_t j = 0; j < k; j++) {
-                double cv; fit_value_to_double(cand[j], &cv);
-                if (P->boxes[j].has_lo && cv < P->boxes[j].lo) { expr_free(cand[j]); cand[j] = expr_new_mpfr_from_d(P->boxes[j].lo, bits); }
-                if (P->boxes[j].has_hi && cv > P->boxes[j].hi) { expr_free(cand[j]); cand[j] = expr_new_mpfr_from_d(P->boxes[j].hi, bits); }
+                for (int side = 0; side < 2; side++) {
+                    Expr* bnd = side == 0 ? (P->blo ? P->blo[j] : NULL) : (P->bhi ? P->bhi[j] : NULL);
+                    if (!bnd) continue;
+                    Expr* bmp = numericalize(bnd, sp);
+                    Expr* diff = eval_and_free(ff_fn2(SYM_Plus, expr_copy(cand[j]),
+                                     ff_fn2(SYM_Times, expr_new_integer(-1), expr_copy(bmp))));
+                    double dd = 0.0;
+                    bool out = fit_value_to_double(diff, &dd) && (side == 0 ? dd < 0.0 : dd > 0.0);
+                    expr_free(diff);
+                    if (out) { expr_free(cand[j]); cand[j] = bmp; }
+                    else expr_free(bmp);
+                }
             }
             Expr* fc = ff_mpfr_column(P, P->model, cand, xs);
             double Fc = INFINITY;
@@ -1284,13 +1507,19 @@ static bool ff_refine_mpfr(FfProblem* P, const double* p, long bits, Expr** pv_o
                  * double holds well), never as a difference of two converted
                  * parameter values: at 40 digits a 1e-20 change vanishes in
                  * double, and every step after the first looked like zero. */
-                double fd = ldexp(1.0, -h);
+                /* ...and in the scaled norm, as ff_lm: ||D dp|| against
+                 * 10^-PG ||D p|| + 10^-AG ||y||, so a parameter near 1e-8 is
+                 * resolved relatively, not to an absolute 10^-AG. */
+                double fd = ldexp(1.0, -h), dn = 0.0, pn = 0.0;
                 for (size_t j = 0; j < k; j++) {
-                    double dj, b;
-                    if (fit_value_to_double(ff_at(dl, j), &dj) && fit_value_to_double(pv[j], &b) &&
-                        fabs(fd * dj) > tol_a + tol_r * fabs(b)) tiny = false;
+                    double dj = 0.0, b = 0.0;
+                    fit_value_to_double(ff_at(dl, j), &dj);
+                    fit_value_to_double(pv[j], &b);
+                    dn += (cn[j] * fd * dj) * (cn[j] * fd * dj);
+                    pn += (cn[j] * b) * (cn[j] * b);
                     expr_free(pv[j]); pv[j] = cand[j];
                 }
+                tiny = sqrt(dn) <= tol_r * sqrt(pn) + tol_a * ynorm;
                 free(cand);                     /* its elements moved into pv */
                 step_ok = true;
             } else {
@@ -1302,6 +1531,7 @@ static bool ff_refine_mpfr(FfProblem* P, const double* p, long bits, Expr** pv_o
         ok = true;
         if (tiny) break;
     }
+    free(cn);
     ff_free_exprs(xs, P->d);
     expr_free(ys);
     if (Sx) expr_free(Sx);
@@ -1432,7 +1662,7 @@ static bool ff_objective_grad(FfProblem* P, const double* p, double* g) {
     double a = 0.0;
     if (P->fo.norm_alpha) fit_value_to_double(P->fo.norm_alpha, &a);
     FitNormKind nk = P->fo.norm_kind;
-    if (ok && (nk == FIT_NORM_OTHER || nk == FIT_NORM_PENALTY)) {
+    if (ok && (nk == FIT_NORM_OTHER || nk == FIT_NORM_PENALTY || nk == FIT_NORM_INF)) {
         /* d normf / d r_i is not known: difference along J's columns instead,
          * normf(r + h J_j) - normf(r - h J_j) / 2h, which is exact to O(h^2)
          * in the linearised residual. */
@@ -1535,10 +1765,33 @@ static Expr* ff_rule_value(const Expr* rules, const Expr* var) {
     return NULL;
 }
 
+/* A head that makes a function kinked or discontinuous. */
+static bool ff_has_kink(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_SYMBOL) {
+        const char* h = e->data.function.head->data.symbol.name;
+        if (h == SYM_Abs || h == SYM_Max || h == SYM_Min || h == SYM_Sign || h == SYM_Clip ||
+            h == SYM_Ramp || h == SYM_UnitStep || h == SYM_If || h == SYM_Piecewise ||
+            h == SYM_Floor || h == SYM_Ceiling || h == SYM_Round || h == SYM_Which ||
+            h == SYM_Switch) return true;
+        if (h == SYM_Norm && e->data.function.arg_count == 2) {
+            const Expr* q = e->data.function.args[1];
+            double qv;
+            if (ff_inf_sign(q) || !fit_value_to_double(q, &qv) || qv <= 1.0) return true;
+        }
+    }
+    if (ff_has_kink(e->data.function.head)) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (ff_has_kink(e->data.function.args[i])) return true;
+    return false;
+}
+
 static bool ff_is_nonsmooth(const FfProblem* P) {
     FitNormKind nk = P->fo.norm_kind;
-    if (nk == FIT_NORM_L1 || nk == FIT_NORM_DEADZONE || nk == FIT_NORM_OTHER ||
-        nk == FIT_NORM_PENALTY) return true;
+    if (nk == FIT_NORM_L1 || nk == FIT_NORM_DEADZONE || nk == FIT_NORM_INF) return true;
+    /* a user norm function or penalty: by its kinks (Norm[#, 3] and #^4 are
+     * smooth and refine at a WorkingPrecision; Abs and Max are not) */
+    if ((nk == FIT_NORM_OTHER || nk == FIT_NORM_PENALTY) && ff_has_kink(P->fo.norm_fun)) return true;
     for (size_t i = 0; i < P->fo.nreg; i++)
         if (P->fo.reg[i].kind == FIT_REG_LASSO || P->fo.reg[i].kind == FIT_REG_TOTALVARIATION ||
             P->fo.reg[i].kind == FIT_REG_FUNCTION) return true;
@@ -1695,6 +1948,119 @@ static bool ff_general_explicit(FfProblem* P, const double* p, long bits, Expr**
     return ok;
 }
 
+/* ---- constraints ---- */
+
+/* Every symbol of the constraints is a parameter or a system symbol (Pi,
+ * True, ...): a constraint in another symbol -- the variable, or a typo --
+ * cannot be satisfied by choosing parameters. */
+static bool ff_cons_symbols_ok(const FfProblem* P, const Expr* e) {
+    if (!e) return true;
+    if (e->type == EXPR_SYMBOL) {
+        for (size_t j = 0; j < P->k; j++)
+            if (P->psym[j]->data.symbol.name == e->data.symbol.name) return true;
+        SymbolDef* d = symtab_lookup(e->data.symbol.name);
+        return d && (d->attributes & ATTR_PROTECTED);
+    }
+    if (e->type != EXPR_FUNCTION) return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)   /* heads are functions */
+        if (!ff_cons_symbols_ok(P, e->data.function.args[i])) return false;
+    return true;
+}
+
+static long ff_param_index(const FfProblem* P, const Expr* e) {
+    if (!e || e->type != EXPR_SYMBOL) return -1;
+    for (size_t j = 0; j < P->k; j++)
+        if (P->psym[j]->data.symbol.name == e->data.symbol.name) return (long)j;
+    return -1;
+}
+
+/* Record one bound p >= v (lower) or p <= v (upper) with the exact value. */
+static bool ff_add_bound(FfProblem* P, FmBox* bx, Expr** lo, Expr** hi, size_t j,
+                         const Expr* v, bool lower) {
+    double d;
+    if (!expr_is_numeric_quantity(v) || !fit_value_to_double(v, &d)) return false;
+    if (lower) {
+        if (!bx[j].has_lo || d > bx[j].lo) {
+            bx[j].has_lo = true; bx[j].lo = d;
+            if (lo[j]) expr_free(lo[j]);
+            lo[j] = expr_copy((Expr*)v);
+        }
+    } else {
+        if (!bx[j].has_hi || d < bx[j].hi) {
+            bx[j].has_hi = true; bx[j].hi = d;
+            if (hi[j]) expr_free(hi[j]);
+            hi[j] = expr_copy((Expr*)v);
+        }
+    }
+    (void)P;
+    return true;
+}
+
+/* One comparison a OP b with OP one of < <= > >=: a parameter on one side, a
+ * number on the other. */
+static bool ff_pair_bound(FfProblem* P, FmBox* bx, Expr** lo, Expr** hi,
+                          const Expr* a, const char* op, const Expr* b) {
+    bool less = op == SYM_Less || op == SYM_LessEqual;
+    bool greater = op == SYM_Greater || op == SYM_GreaterEqual;
+    if (!less && !greater) return false;
+    long ja = ff_param_index(P, a), jb = ff_param_index(P, b);
+    if (ja >= 0 && jb < 0) return ff_add_bound(P, bx, lo, hi, (size_t)ja, b, greater);  /* p < v: upper */
+    if (jb >= 0 && ja < 0) return ff_add_bound(P, bx, lo, hi, (size_t)jb, a, less);     /* v < p: lower */
+    return false;
+}
+
+/* The constraints, if they are all simple bounds on single parameters
+ * (p < v, v <= p <= w, conjunctions and lists of those): their box with the
+ * EXACT bound values.  Such a fit stays in the least-squares arm with exact
+ * projection -- FindMinimum's one-variable path ignored bounds -- and the
+ * working-precision refinement clamps at the bound's own value (b <= 1/10
+ * held only to the double 0.1).  False (nothing changed) otherwise. */
+static bool ff_box_only(FfProblem* P, const Expr* cons) {
+    size_t k = P->k;
+    FmBox* bx = calloc(k, sizeof(FmBox));
+    Expr** lo = calloc(k, sizeof(Expr*));
+    Expr** hi = calloc(k, sizeof(Expr*));
+    if (P->boxes) memcpy(bx, P->boxes, sizeof(FmBox) * k);
+    for (size_t j = 0; j < k; j++) {
+        if (P->blo[j]) lo[j] = expr_copy(P->blo[j]);
+        if (P->bhi[j]) hi[j] = expr_copy(P->bhi[j]);
+    }
+    /* flatten List / And into conjuncts */
+    const Expr* stack[256];
+    size_t sp = 0;
+    bool ok = true;
+    stack[sp++] = cons;
+    while (sp && ok) {
+        const Expr* c = stack[--sp];
+        if ((ff_is_list(c) || head_is(c, SYM_And)) && sp + ff_len(c) < 256) {
+            for (size_t i = 0; i < ff_len(c); i++) stack[sp++] = ff_at(c, i);
+            continue;
+        }
+        if (c->type != EXPR_FUNCTION || c->data.function.head->type != EXPR_SYMBOL) { ok = false; break; }
+        const char* h = c->data.function.head->data.symbol.name;
+        size_t na = c->data.function.arg_count;
+        if (h == SYM_Inequality) {          /* Inequality[a, op, b, op, c, ...] */
+            if (na < 3 || na % 2 == 0) { ok = false; break; }
+            for (size_t i = 0; i + 2 < na && ok; i += 2) {
+                const Expr* opx = ff_at(c, i + 1);
+                ok = opx->type == EXPR_SYMBOL &&
+                     ff_pair_bound(P, bx, lo, hi, ff_at(c, i), opx->data.symbol.name, ff_at(c, i + 2));
+            }
+        } else if (na >= 2) {              /* Less[a, b, c] chains */
+            for (size_t i = 0; i + 1 < na && ok; i++)
+                ok = ff_pair_bound(P, bx, lo, hi, ff_at(c, i), h, ff_at(c, i + 1));
+        } else ok = false;
+    }
+    for (size_t j = 0; j < k && ok; j++)
+        if (bx[j].has_lo && bx[j].has_hi && bx[j].lo > bx[j].hi) ok = false;
+    if (!ok) { free(bx); ff_free_exprs(lo, k); ff_free_exprs(hi, k); return false; }
+    free(P->boxes);
+    P->boxes = bx;
+    ff_free_exprs(P->blo, k); P->blo = lo;
+    ff_free_exprs(P->bhi, k); P->bhi = hi;
+    return true;
+}
+
 /* ================================================================== *
  *  Properties                                                         *
  * ================================================================== */
@@ -1708,6 +2074,14 @@ static const char* const FF_PROP_NAMES[] = {
 /* The predicted response at the answer: machine values when the answer is
  * machine, else the model evaluated at the MPFR values. */
 static Expr* ff_predicted(FfProblem* P, Expr* const* vals, bool mp, const double* p) {
+    if (P->wp_bits < 0 && vals) {        /* exact (WorkingPrecision -> Infinity) */
+        Expr** xs = NULL; Expr* ys = NULL;
+        ff_data_lists(P, -1, &xs, &ys);
+        Expr* f = ff_mpfr_column(P, P->model, vals, xs);
+        ff_free_exprs(xs, P->d);
+        expr_free(ys);
+        if (f) return f;
+    }
 #ifdef USE_MPFR
     if (mp) {
         long bits = 0;
@@ -1825,6 +2199,8 @@ static size_t ff_parse_pars(FfProblem* P, Expr* pars, double** p0_out) {
     } else { single[0] = pars; items = single; m = 1; }
     if (m == 0) { mth_message(FF, "fitp", "The parameter list is empty."); return 0; }
     P->porig = calloc(m, sizeof(Expr*));
+    P->blo = calloc(m, sizeof(Expr*));
+    P->bhi = calloc(m, sizeof(Expr*));
     double* p0 = malloc(sizeof(double) * m);
     FmBox* boxes = calloc(m, sizeof(FmBox));
     bool any_box = false;
@@ -1832,15 +2208,23 @@ static size_t ff_parse_pars(FfProblem* P, Expr* pars, double** p0_out) {
         Expr *var, *x0, *x1, *lo, *hi;
         FmSpecKind kd = fm_parse_var_spec(items[j], &var, &x0, &x1, &lo, &hi);
         bool ok = kd != FM_SPEC_BAD && var && fm_is_var_atom(var);
+        /* a parameter is a free symbol (or an indexed v[k]): not Pi, E, or a
+         * symbol holding a value (it gave D::ivar) */
+        if (ok && var->type == EXPR_SYMBOL && !fm_symbol_is_free(var)) ok = false;
         p0[j] = 1.0;
         if (ok && x0 && !fit_value_to_double(x0, &p0[j])) ok = false;
         if (ok && kd == FM_SPEC_BRACKET) {
-            double l, h;
-            if (fit_value_to_double(lo, &l) && fit_value_to_double(hi, &h) && l <= h) {
-                boxes[j].has_lo = boxes[j].has_hi = true;
-                boxes[j].lo = l; boxes[j].hi = h;
-                any_box = true;
-            } else ok = false;
+            /* {p, p0, lo, hi}: either bound may be -Infinity / Infinity */
+            double l = 0.0, h = 0.0;
+            int il = ff_inf_sign(lo), ih = ff_inf_sign(hi);
+            bool okl = il < 0 || (il == 0 && fit_value_to_double(lo, &l));
+            bool okh = ih > 0 || (ih == 0 && fit_value_to_double(hi, &h));
+            if (il > 0 || ih < 0 || !okl || !okh || (il == 0 && ih == 0 && l > h)) ok = false;
+            else {
+                if (il == 0) { boxes[j].has_lo = true; boxes[j].lo = l; P->blo[j] = expr_copy(lo); }
+                if (ih == 0) { boxes[j].has_hi = true; boxes[j].hi = h; P->bhi[j] = expr_copy(hi); }
+                if (boxes[j].has_lo || boxes[j].has_hi) any_box = true;
+            }
         }
         if (x0) expr_free(x0);
         if (x1) expr_free(x1);
@@ -1942,6 +2326,14 @@ Expr* builtin_findfit(Expr* res) {
             if (!ff_parse_method(P, v)) goto fail;
         } else if (nm == SYM_MaxIterations) {
             if (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic) continue;
+            if (ff_inf_sign(v) > 0) {             /* no iteration limit */
+                P->maxit = INT64_C(1000000000);
+                if (P->maxit_rule) expr_free(P->maxit_rule);
+                P->maxit_rule = ff_fn2(SYM_Rule, expr_new_symbol(SYM_MaxIterations),
+                                       expr_new_integer(P->maxit));
+                P->fm_opts[P->nfm_opts++] = P->maxit_rule;
+                continue;
+            }
             if (v->type != EXPR_INTEGER || v->data.integer <= 0) {
                 mth_message(FF, "ioppm", "Value of option MaxIterations -> %s should be a "
                             "positive integer or Automatic.", "the given value");
@@ -1980,7 +2372,7 @@ Expr* builtin_findfit(Expr* res) {
     /* ---- precision and goals ---- */
     switch (P->fo.wp_mode) {
         case FIT_WP_MPFR:     P->wp_bits = P->fo.wp_bits; break;
-        case FIT_WP_AUTO:     P->wp_bits = fit_data_mpfr_bits(data); break;
+        case FIT_WP_AUTO:     P->wp_bits = fit_data_working_bits(data); break;
         case FIT_WP_MACHINE:  P->wp_bits = 0; break;
         case FIT_WP_INFINITY: P->wp_bits = -1; break;   /* exact: linear models only */
     }
@@ -2074,6 +2466,30 @@ Expr* builtin_findfit(Expr* res) {
             expr_free(g);
         }
     }
+    /* ---- constraints: over the effective parameters ---- */
+    if (P->cons) {
+        bool any_indexed = false;
+        for (size_t j = 0; j < P->k; j++) any_indexed |= P->pfresh[j];
+        Expr* cps = any_indexed ? nm_subst(P->cons, P->porig, P->psym, P->k) : expr_copy(P->cons);
+        if (!ff_cons_symbols_ok(P, cps)) {
+            char* t = expr_to_string(P->cons);
+            mth_message(FF, "fitc", "The constraints %s involve symbols that are not parameters.",
+                        t ? t : "?");
+            free(t);
+            expr_free(cps);
+            goto fail;
+        }
+        if (ff_box_only(P, cps)) { expr_free(P->cons); P->cons = NULL; }
+        else if (ff_contains_head(P->cons, SYM_Xor) || ff_contains_head(P->cons, SYM_Not) ||
+                 ff_contains_head(P->cons, SYM_Nor) || ff_contains_head(P->cons, SYM_Nand) ||
+                 ff_contains_head(P->cons, SYM_Implies)) {
+            /* to disjunctive normal form, which NMinimize takes */
+            Expr* dnf = eval_and_free(ff_fn1(SYM_LogicalExpand, expr_copy(P->cons)));
+            expr_free(P->cons);
+            P->cons = dnf;
+        }
+        expr_free(cps);
+    }
     ff_register(P);
     ff_prepare_derivs(P);
 
@@ -2146,13 +2562,36 @@ Expr* builtin_findfit(Expr* res) {
             free(P->S); P->S = NULL; P->ns = 0;
         }
         bool explicit_done = false;
+        /* An L1 / Huber / deadzone / LASSO / TV objective without constraints:
+         * IRLS over the compiled weighted LM (also for Newton, which needs a
+         * smooth objective -- the reference's Newton stalled at 0.376 against
+         * 0.4175 on an L1 fit). */
+        FitConvex cvx;
+        bool cvx_ok = general && !P->cons &&
+                      (P->method == FF_M_AUTO || (newton && ff_is_nonsmooth(P))) &&
+                      fit_convex_init(&cvx, &P->fo, P->k);
+        if (cvx_ok) {
+            if (newton)
+                mth_message(FF, "nsmooth", "Newton's method needs a smooth objective; "
+                            "the non-smooth fit was solved by reweighted least squares.");
+            bool okc = ff_solve_convex(P, &cvx, p);
+            fit_convex_free(&cvx);
+            if (!okc) {
+                mth_message(FF, "nrnum", "The model could not be evaluated to real "
+                            "numbers at the data points for the current parameter values.");
+                goto fail;
+            }
+            explicit_done = true;
+        }
         /* The explicit objective for Newton (it needs a Hessian) and for a
          * non-smooth objective: FindMinimum recognises the Abs / Max / kink
          * structure of an explicit 1-norm, max-norm or deadzone objective and
          * handles it (an L1 fit reached 0.4175 where a derivative-free search on
          * the opaque objective stalled at 0.4199); the opaque objective hides
          * that structure.  NMinimize needs values only. */
-        if (general && (newton || (ff_is_nonsmooth(P) && P->method != FF_M_NMIN))) {
+        if (cvx_ok) {
+            /* solved above */
+        } else if (general && (newton || (ff_is_nonsmooth(P) && P->method != FF_M_NMIN))) {
             ff_unbind(P);
             explicit_done = ff_general_explicit(P, p, 0, vals);
             if (!explicit_done) goto fail;

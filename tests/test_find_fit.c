@@ -378,6 +378,97 @@ void test_e_power_kernel(void) {
     ok("Module[{g = Compile[{{v, _Real, 1}}, E^v], w = N[Range[-20, 20]/3]}, g[w] === Exp[w]]");
     ok("Module[{h = Compile[{{z, _Complex}}, E^z]}, h[1. + 2. I] == Exp[1. + 2. I]]");
     assert_eval_eq("E^{1, 2}", "{E, E^2}", 0);
+    /* every machine path, not only the packed kernel: the scalar, a plain List,
+     * a packed array whose kernel declined on an under/overflowing lane, and
+     * Compile's interpreter fallback (adversarial round 1, #8) */
+    ok("E^700. === Exp[700.] && E^3. === Exp[3.] && E^800. === Exp[800.] && E^(-746.) === Exp[-746.]");
+    ok("E^{2., 3.} === Exp[{2., 3.}] && E^(1. + 2. I) === Exp[1. + 2. I]");
+    ok("Module[{v}, SeedRandom[1]; v = RandomReal[{-50, 50}, 10^4]; E^(-v^2/2) === Exp[-v^2/2]]");
+    ok("Compile[{{x, _Real, 1}}, E^x][{710., -746., 2., 3.}] === Exp[{710., -746., 2., 3.}]");
+    ok("Compile[{{x, _Real}}, E^x][710.] === Exp[710.]");
+    assert_eval_eq("{E^{1, 1/2, Log[3], I Pi}, E^x}", "{{E, Sqrt[E], 3, -1}, E^x}", 0);
+}
+
+/* ---- adversarial round 1 (2026-12-23): each finding's reproducer, with the
+ * oracle value (scipy least_squares / linprog, NMinimize) in the comment ---- */
+
+void test_adv_scale_invariance(void) {
+    /* #2: the step test was absolute and MINPACK's running-max scaling froze b, c
+     * once a collapsed to 1e-8 -- {2.52, -0.233, 0.415} at s <= 1e-8 */
+    ok("And @@ Table[Module[{dy = Table[{x, s (1 + 2 x + 0.5 x^2) + s 1.*^-3 Sin[13 x]}, {x, 0., 5., 0.1}], r},"
+       " r = FindFit[dy, a (1 + b x + c x^2), {a, b, c}, x];"
+       " Max[Abs[({a/s, b, c} /. r) - {1.00015119, 1.99954024, 0.49995657}]] < 10^-6], {s, {1., 1.*^-6, 1.*^-8, 1.*^-12}}]");
+    ok("Abs[(k /. FindFit[Table[{x, 2.*^-9 Exp[-0.37 x]}, {x, 0., 5., 0.1}], a Exp[-k x], {a, k}, x]) - 0.37] < 10^-10");
+    /* x ~ 1e8, y ~ 3e-12: scipy's best sum of squares 2.21296e-27 */
+    ok("Module[{ds = Table[{x, 3.*^-12 Exp[-2.*^-8 (x - 1.*^8)] + 1.*^-14 Sin[x/1.*^7]}, {x, 1.*^8, 2.*^8, 2.*^6}], r},"
+       " r = FindFit[ds, a Exp[-k (x - 1.*^8)], {{a, 1.*^-12}, {k, 1.*^-8}}, x];"
+       " Total[(ds[[All, 2]] - (a Exp[-k (ds[[All, 1]] - 1.*^8)] /. r))^2] < 2.2130*^-27]");
+    /* the 30-digit answer at s = 1e-12 is stationary to working precision */
+    ok("Module[{s = 10.^-12, dy, r, g}, dy = Table[{x, s (1 + 2 x + 0.5 x^2) + s 1.*^-3 Sin[13 x]}, {x, 0., 5., 0.1}];"
+       " r = FindFit[dy, a (1 + b x + c x^2), {a, b, c}, x, WorkingPrecision -> 30];"
+       " g = D[Total[(a (1 + b SetPrecision[dy[[All, 1]], 40] + c SetPrecision[dy[[All, 1]], 40]^2) - "
+       "SetPrecision[dy[[All, 2]], 40])^2], {{a, b, c}}] /. r; Max[Abs[g/{s, s^2, s^2}]] < 10^-25]");
+}
+
+void test_adv_convex_optimality(void) {
+    run("dd15 = Table[{x, Sin[x] + 0.1 Cos[7 x]}, {x, 0., 3., 0.2}]; f15 = {1, x, x^2, x^3};"
+        "res15[c_] := (c . {1, #, #^2, #^3}) & /@ dd15[[All, 1]] - dd15[[All, 2]];"
+        "dh = Table[{x, Sin[x/10.] + 0.01 Cos[3 x]}, {x, 0., 30., 0.5}]; fh = {1, x, x^2, x^3, x^4};"
+        "resh[c_] := (c . {1, #, #^2, #^3, #^4}) & /@ dh[[All, 1]] - dh[[All, 2]];"
+        "hub[r_, al_] := Total[Map[If[Abs[#] <= al, #^2, al (2 Abs[#] - al)] &, r]];");
+    /* LP optima (scipy linprog / HiGHS) */
+    ok("Abs[Total[Abs[res15[Fit[dd15, f15, x, \"BestFitParameters\", NormFunction -> (Norm[#, 1] &)]]]] - 0.9643916739156] < 10^-10");
+    ok("Module[{c = Fit[dd15, f15, x, \"BestFitParameters\", NormFunction -> {\"DeadzoneLinearPenalty\", 0.02}, "
+       "FitRegularization -> {\"LASSO\", 0.1}]}, Abs[Total[Map[Max[0, Abs[#] - 0.02] &, res15[c]]] + 0.1 Total[Abs[c]] "
+       "- 0.7942271566231] < 10^-9]");
+    ok("Module[{c = Fit[dd15, f15, x, \"BestFitParameters\", NormFunction -> (Norm[#, Infinity] &), "
+       "FitRegularization -> {\"TotalVariation\", 0.1}]}, Abs[Max[Abs[res15[c]]] + 0.1 Total[Abs[Differences[c]]] "
+       "- 0.217015137] < 10^-8]");
+    ok("Module[{c = Fit[dd15, f15, x, \"BestFitParameters\", NormFunction -> (Norm[#, 1] &), "
+       "FitRegularization -> {\"TotalVariation\", 0.1}]}, Total[Abs[res15[c]]] + 0.1 Total[Abs[Differences[c]]] "
+       "< 1.130818714]");
+    ok("Module[{c = Fit[dd15, f15, x, \"BestFitParameters\", NormFunction -> (Norm[#, Infinity] &), "
+       "FitRegularization -> {\"LASSO\", 0.1}]}, Max[Abs[res15[c]]] + 0.1 Total[Abs[c]] < 0.2223533963]");
+    /* #3: a badly scaled basis -- Huber returned 3.5e-11 + 5.4e-10 x + ... (6.76 vs 0.0030) */
+    /* every least-squares residual is below 0.1: the Huber optimum IS the
+     * least-squares one */
+    ok("Abs[hub[resh[Fit[dh, fh, x, \"BestFitParameters\", NormFunction -> {\"HuberPenalty\", 0.1}]], 0.1] - "
+       "Total[resh[Fit[dh, fh, x, \"BestFitParameters\"]]^2]] < 10^-12");
+    ok("Check[Fit[dh, fh, x, NormFunction -> {\"HuberPenalty\", 0.005}]; True, False]");
+    /* #4: LASSO by coordinate descent stopped at 2.8x the optimum (0.0040573 per the oracle) */
+    ok("Module[{c = Fit[dh, fh, x, \"BestFitParameters\", FitRegularization -> {\"LASSO\", 0.01}]}, "
+       "Total[resh[c]^2] + 0.01 Total[Abs[c]] < 0.0040574]");
+    ok("Module[{c = Fit[dh, fh, x, \"BestFitParameters\", FitRegularization -> {\"LASSO\", 1}]}, "
+       "Total[resh[c]^2] + Total[Abs[c]] < 0.0988]");
+    /* nonlinear: the optimum, also for a model that evaluates only at numbers (#11) */
+    ok("Abs[(Total[Abs[a Exp[b d9[[All, 1]]] - d9[[All, 2]]]] /. " FIT9 ", NormFunction -> (Norm[#, 1] &)]) - 0.4175427] < 10^-6");
+    ok("Module[{f11}, f11[a_?NumericQ, b_?NumericQ, x_?NumericQ] := a Exp[b x]; "
+       "Abs[(a /. FindFit[d9, f11[a, b, x], {a, b}, x, NormFunction -> (Norm[#, 1] &)]) - 2.01949] < 10^-4]");
+    assert_eval_eq("Check[" FIT9 ", Method -> \"Newton\", NormFunction -> (Norm[#, 1] &)], \"msg\"]", "\"msg\"", 0);
+    ok("Abs[(a /. Quiet[" FIT9 ", Method -> \"Newton\", NormFunction -> (Norm[#, 1] &)]]) - 2.01949] < 10^-4");
+}
+
+void test_adv_constraints_forms(void) {
+    /* #1 via FindFit: a bound stays in the LM arm (FindMinimum's 1-D path gave a -> 3.) */
+    assert_eval_eq("FindFit[{{0., 3.}, {1., 3.}}, {a, a <= 1}, {{a, 5}}, x]", "{a -> 1.0}", 0);
+    /* #9: the bound holds at the working precision (it was the double 0.1) */
+    ok("Module[{de = Table[{x, 2 Exp[3 x/10] + (-1)^x/20}, {x, 0, 8}], b0}, "
+       "b0 = b /. FindFit[de, {a Exp[b x], b <= 1/10}, {a, b}, x, WorkingPrecision -> 30]; b0 <= 1/10 && Precision[b0] > 25]");
+    ok("MatchQ[FindFit[d9, a Exp[b x], {{a, 1, -Infinity, Infinity}, {b, 0.1, 0, Infinity}}, x], {a -> _Real, b -> _Real}]");
+    ok("MatchQ[" FIT9 ", MaxIterations -> Infinity], {a -> _Real, b -> _Real}]");
+    ok("Module[{r = FindFit[d9, {a Exp[b x], Xor[a > 2.05, b > 0.31]}, {a, b}, x]}, MatchQ[r, {a -> _Real, b -> _Real}]]");
+    /* #14: messages, unevaluated */
+    assert_eval_eq("Check[FindFit[d9, {a Exp[b x], q > 0}, {a, b}, x], \"msg\"]", "\"msg\"", 0);
+    assert_eval_eq("Check[FindFit[d9, {a Exp[b x], x > 0}, {a, b}, x], \"msg\"]", "\"msg\"", 0);
+    assert_eval_eq("Check[FindFit[d9, a Exp[b x], {Pi, b}, x], \"msg\"]", "\"msg\"", 0);
+    assert_eval_eq("Check[FindFit[d9, a Exp[b x], {a, b}, x, NormFunction -> 3], \"msg\"]", "\"msg\"", 0);
+    /* a smooth penalty refines at the working precision (no ::nsmooth) */
+    ok("Precision[a /. Check[" FIT9 ", NormFunction -> {\"Penalty\", #^4 &}, WorkingPrecision -> 20], 0]] > 15");
+    /* #15: exact properties; the lowest precision of mixed data */
+    assert_eval_eq("FindFit[{1, 3, 5, 8}, a + b x, {a, b}, x, {\"PredictedResponse\", \"FitResiduals\"}, "
+                   "WorkingPrecision -> Infinity]", "{{4/5, 31/10, 27/5, 77/10}, {1/5, -1/10, -2/5, 3/10}}", 0);
+    ok("Module[{m = {{1, N[2, 20]}, {2, N[3, 40]}, {3, 5.}, {4, 8}}}, "
+       "MachineNumberQ[a /. FindFit[m, a Exp[b x], {a, b}, x]] && MachineNumberQ[First[Fit[m, {1, x}, x, \"BestFitParameters\"]]]]");
 }
 
 /* ---- memory: every arm, every property, every error path ---- */
@@ -430,6 +521,9 @@ int main(void) {
     TEST(test_fit_properties);
     TEST(test_fit_new_options);
     TEST(test_e_power_kernel);
+    TEST(test_adv_scale_invariance);
+    TEST(test_adv_convex_optimality);
+    TEST(test_adv_constraints_forms);
     TEST(test_no_leaks);
 
     printf("All FindFit tests passed!\n");

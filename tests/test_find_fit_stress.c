@@ -87,6 +87,25 @@ void test_large_data(void) {
     ok("Developer`PackedArrayQ[FindFit[big, a Exp[-k x] + c, {a, k, c}, x, \"FitResiduals\"]]");
 }
 
+/* Scale invariance (adversarial round 1, #2): the same problem with the
+ * response scaled by 1e-12 .. 1e4 gives the same shape parameters.  (1e6 from
+ * the start (1, 1, 1) is a curved valley -- scipy lm fails there -- that LM
+ * crosses in ~285 iterations, inside the Automatic limit of 500.) */
+void test_scale_sweep(void) {
+    ok("Module[{mk, ref}, mk[s_] := Table[{x, s (1 + 2 x + 0.5 x^2) + s 1.*^-3 Sin[13 x]}, {x, 0., 5., 0.05}];"
+       " ref = {a, b, c} /. FindFit[mk[1.], a (1 + b x + c x^2), {a, b, c}, x];"
+       " And @@ Table[Module[{r = Quiet[FindFit[mk[s], a (1 + b x + c x^2), {a, b, c}, x]]},"
+       "   MatchQ[r, {__Rule}] && Max[Abs[({a/s, b, c} /. r) - ref]] < 10^-7], {s, 10.^Range[-12, 6, 2]}]]");
+}
+
+/* A non-linear 1-norm fit at 1e5 points is reweighted least squares over the
+ * compiled residual -- it was 0.7 ms per point through an explicit objective
+ * (27 s at 3e4, > 290 s at 1e6). */
+void test_l1_large(void) {
+    ok("Module[{t, r}, {t, r} = AbsoluteTiming[FindFit[big[[;; 100000]], a Exp[-k x] + c, {a, k, c}, x, "
+       "NormFunction -> (Norm[#, 1] &)]]; t < 30 && Max[Abs[({a, k, c} /. r) - {2, 0.7, 0.5}]] < 10^-2]");
+}
+
 void test_degenerate(void) {
     const char* cases[] = {
         "FindFit[{{1, 2.}}, a Exp[b x], {a, b}, x]",                 /* one point, two parameters */
@@ -128,6 +147,8 @@ int main(void) {
 
     TEST(test_recovery);
     TEST(test_large_data);
+    TEST(test_scale_sweep);
+    TEST(test_l1_large);
     TEST(test_degenerate);
     TEST(test_repeat_no_growth);
 
