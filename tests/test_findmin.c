@@ -68,6 +68,118 @@ static void check_true(const char* input) {
 }
 
 /* ------------------------------------------------------------------ */
+/* 16. Second optimiser audit (2026-12-23)                             */
+/* ------------------------------------------------------------------ */
+
+/* #10: the quasi-Newton is scale-invariant (strong-Wolfe search that expands,
+ * H0 = (s.y / y.y) I).  At data scale 1e3 it stopped at a -> 1499 with
+ * cvmit, at 1e5 at a -> 100499.  Truth: a = 2 s, b = 0.3 exactly (the data
+ * are noise-free). */
+static void test_qn_scale_invariant(void) {
+    check_true("With[{xs = Range[0., 8.]}, AllTrue[{1., 1.*^3, 1.*^5}, "
+               "Function[s, With[{r = Quiet[FindMinimum[Total[(a Exp[b xs] - s 2. Exp[0.3 xs])^2], "
+               "{{a, s}, {b, 0.2}}, Method -> \"QuasiNewton\"]]}, "
+               "Abs[(a /. Last[r])/(2 s) - 1] < 1.*^-10 && Abs[(b /. Last[r]) - 0.3] < 1.*^-10]]]]");
+    /* Automatic on a sum of squares is Levenberg-Marquardt, as in the
+     * reference: at 1e8 (Hessian condition ~1e18) the quasi-Newton cannot
+     * converge -- the reference's own QuasiNewton stops with lstol, and so
+     * does ours, no longer silently -- while Automatic does. */
+    check_true("With[{xs = Range[0., 8.]}, With[{r = Check[FindMinimum[Total[(a Exp[b xs] - "
+               "1.*^8 2. Exp[0.3 xs])^2], {{a, 1.*^8}, {b, 0.2}}], $Failed]}, "
+               "Abs[(a /. Last[r])/2.*^8 - 1] < 1.*^-12 && Abs[(b /. Last[r]) - 0.3] < 1.*^-12]]");
+    check_eq("With[{xs = Range[0., 8.]}, Check[FindMinimum[Total[(a Exp[b xs] - "
+             "1.*^8 2. Exp[0.3 xs])^2], {{a, 1.*^8}, {b, 0.2}}, Method -> \"QuasiNewton\"]; "
+             "\"silent\", \"warned\"]]", "\"warned\"");
+    /* Rosenbrock and Beale: the gradient polish after LM gives every digit */
+    check_eq("FindMinimum[100 (y - x^2)^2 + (1 - x)^2, {{x, -1.2}, {y, 1}}]",
+             "List[0.0, List[Rule[x, 1.0], Rule[y, 1.0]]]");
+}
+
+/* #12: correct answers carry no message (Check took the failure branch). */
+static void test_no_spurious_messages(void) {
+    check_true("Check[FindMinimum[(x - 1.*^6)^2 + (y - 1)^2, {{x, 0}, {y, 0}}], $Failed] === "
+               "{0., {x -> 1.*^6, y -> 1.}}");
+    check_true("Check[FindMinimum[(x - 1.*^6)^2 + (1.*^6 y - 1)^2, {{x, 0}, {y, 0}}], $Failed] === "
+               "{0., {x -> 1.*^6, y -> 1.*^-6}}");
+    check_true("Check[FindMinimum[1.*^20 ((x - 3)^2 + (y - 4)^2), {{x, 0}, {y, 0}}], $Failed] === "
+               "{0., {x -> 3., y -> 4.}}");
+    /* the same through the quasi-Newton itself (Automatic is LM here) */
+    check_true("Check[FindMinimum[(x - 1.*^6)^2 + (1.*^6 y - 1)^2, {{x, 0}, {y, 0}}, "
+               "Method -> \"QuasiNewton\"], $Failed] === {0., {x -> 1.*^6, y -> 1.*^-6}}");
+    check_true("Check[FindMinimum[1.*^20 ((x - 3)^2 + (y - 4)^2), {{x, 0}, {y, 0}}, "
+               "Method -> \"QuasiNewton\"], $Failed] === {0., {x -> 3., y -> 4.}}");
+    check_true("Check[Abs[(x /. Last[FindMinimum[(x - 1.*^6)^2 + Exp[y] + Exp[-y], {{x, 0}, "
+               "{y, 1}}, Method -> \"QuasiNewton\"]]) - 1.*^6] < 1.*^-6, False]");
+    /* far minima reached in a few iterations (the step was capped at 1) */
+    check_eq("FindMinimum[Log[1 + (x - 1.*^4)^2] + y^2, {{x, 0}, {y, 1}}, Method -> \"QuasiNewton\"]",
+             "List[0.0, List[Rule[x, 10000.0], Rule[y, 0.0]]]");
+}
+
+/* #8: the two-start / principal-axis form converges to the last digits
+ * (a value test |phi| < 1e-8 stopped each line search at y = -0.99997899). */
+static void test_two_start_full_accuracy(void) {
+    check_true("With[{r = FindMinimum[(x - 3)^2 + (y + 1)^2, {{x, 0, 1}, {y, 0, 1}}]}, "
+               "Abs[(x /. Last[r]) - 3] < 1.*^-12 && Abs[(y /. Last[r]) + 1] < 1.*^-12]");
+    check_true("With[{r = FindMinimum[100 (y - x^2)^2 + (1 - x)^2, {{x, -1.2, -1.1}, {y, 1, 1.1}}, "
+               "Method -> \"PrincipalAxis\"]}, Abs[(x /. Last[r]) - 1] < 1.*^-6 && "
+               "Abs[(y /. Last[r]) - 1] < 1.*^-6]");
+}
+
+/* #18: forms the reference evaluates. */
+static void test_reference_forms_2(void) {
+    /* Xor: the better branch, a <= 2.5 && b > 0.35 (oracle: a = 2, b = 0.35) */
+    check_true("With[{r = FindMinimum[{(a - 2)^2 + (b - 0.3)^2, Xor[a > 2.5, b > 0.35]}, {a, b}]}, "
+               "Abs[First[r] - 0.0025] < 1.*^-8 && Abs[(a /. Last[r]) - 2] < 1.*^-6 && "
+               "Abs[(b /. Last[r]) - 0.35] < 1.*^-6]");
+    check_true("With[{r = FindMinimum[{(a - 2)^2 + (b - 0.3)^2, a > 2.5 || b > 0.35}, {a, b}]}, "
+               "Abs[First[r] - 0.0025] < 1.*^-8]");
+    check_true("With[{r = FindMinimum[{(c[1] - 2)^2 + (c[2] - 0.3)^2, Xor[c[1] > 2.5, c[2] > 0.35]}, "
+               "{c[1], c[2]}]}, Abs[(c[2] /. Last[r]) - 0.35] < 1.*^-6]");
+    /* Method sub-options: honoured (oracle (x - 1)^2 + (y + 2)^2 at (1, -2)) */
+    check_true("With[{r = FindMinimum[(x - 1)^2 + 3 (y + 2)^2, {{x, 0}, {y, 0}}, "
+               "Method -> {\"QuasiNewton\", \"StepMemory\" -> 3}]}, "
+               "Abs[(x /. Last[r]) - 1] < 1.*^-7 && Abs[(y /. Last[r]) + 2] < 1.*^-7]");
+    check_true("With[{r = FindMinimum[(x - 1)^4 + (y + 2)^2, {{x, 0}, {y, 0}}, "
+               "Method -> {\"Newton\", \"Hessian\" -> {{12 (x - 1)^2, 0}, {0, 2}}}]}, "
+               "Abs[(x /. Last[r]) - 1] < 1.*^-3 && Abs[(y /. Last[r]) + 2] < 1.*^-8]");
+    check_true("With[{r = FindMinimum[(x - 1)^4 + (y + 2)^2, {{x, 0}, {y, 0}}, "
+               "Method -> {\"Newton\", \"StepControl\" -> \"TrustRegion\"}]}, "
+               "Abs[(x /. Last[r]) - 1] < 1.*^-3 && Abs[(y /. Last[r]) + 2] < 1.*^-8]");
+    /* an unknown sub-option or an incompatible StepControl: a message and
+     * the call unevaluated, as in the reference */
+    check_eq("Check[FindMinimum[x^2, {x, 1}, Method -> {\"QuasiNewton\", \"Bogus\" -> 3}], "
+             "\"m\", FindMinimum::moptx]", "\"m\"");
+    check_eq("Head[Quiet[FindMinimum[x^2 + y^2, {{x, 1}, {y, 1}}, "
+             "Method -> {\"ConjugateGradient\", \"StepControl\" -> \"TrustRegion\"}]]]", "FindMinimum");
+    /* InteriorPoint runs SQP; {f} is the objective with no constraints */
+    check_true("Abs[(x /. Last[FindMinimum[(x^2 - 2)^2, {x, 1}, Method -> \"InteriorPoint\"]]) "
+               "- Sqrt[2.]] < 1.*^-8");
+    check_true("With[{r = FindMinimum[{(x - 1)^2 + y^2, x + y >= 3}, {x, y}, Method -> \"InteriorPoint\"]}, "
+               "Abs[(x /. Last[r]) - 2] < 1.*^-6 && Abs[(y /. Last[r]) - 1] < 1.*^-6]");
+    check_eq("FindMinimum[{(x - 1)^2}, {x, 0}]", "List[0.0, List[Rule[x, 1.0]]]");
+    check_eq("FindMaximum[{-(x - 1)^2}, {x, 0}]", "List[0.0, List[Rule[x, 1.0]]]");
+    /* #19: the reference's tags */
+    check_eq("Check[FindMinimum[x^2, {x, 1}, Method -> \"Bogus\"], \"m\", FindMinimum::bdmtd]", "\"m\"");
+    check_eq("Check[FindMinimum[x^2, {x, 1}, 3], \"m\", FindMinimum::ivar]", "\"m\"");
+    assert_eval_leak_free("FindMinimum[{(a - 2)^2 + (b - 0.3)^2, Xor[a > 2.5, b > 0.35]}, {a, b}]");
+    assert_eval_leak_free("FindMinimum[(x - 1)^4 + (y + 2)^2, {{x, 0}, {y, 0}}, "
+                          "Method -> {\"Newton\", \"Hessian\" -> {{12 (x - 1)^2, 0}, {0, 2}}}]");
+    assert_eval_leak_free("FindMinimum[100 (y - x^2)^2 + (1 - x)^2, {{x, -1.2}, {y, 1}}]");
+    assert_eval_leak_free("Quiet[FindMinimum[x^2, {x, 1}, Method -> {\"QuasiNewton\", \"Bogus\" -> 3}]]");
+}
+
+/* #7: an opaque objective at a WorkingPrecision is evaluated there (25
+ * digits); Newton keeps its documented fall-back to the MPFR quasi-Newton
+ * and the answer has every digit (oracle Sqrt[2] to 30). */
+static void test_working_precision_opaque(void) {
+    check_true("Module[{f, r}, f[a_?NumericQ, b_?NumericQ] := (a - 1/3)^2 + (b - 1/7)^2; "
+               "r = FindMinimum[f[a, b], {{a, 0}, {b, 1}}, WorkingPrecision -> 25]; "
+               "Precision[r] == 25 && Abs[(a /. Last[r]) - 1/3] < 10^-20 && Abs[(b /. Last[r]) - 1/7] < 10^-20]");
+    check_true("With[{r = Quiet[FindMinimum[(x^2 - 2)^2, {x, 1}, WorkingPrecision -> 30, "
+               "Method -> \"Newton\"]]}, Abs[(x /. Last[r]) - Sqrt[2]] < 10^-28]");
+}
+
+/* ------------------------------------------------------------------ */
 /* 1. Golden 1D paths                                                  */
 /* ------------------------------------------------------------------ */
 
@@ -953,6 +1065,13 @@ int main(void) {
     TEST(test_exact_bound_at_working_precision);
     TEST(test_reference_forms);
     TEST(test_throw_abort_unwinds);
+
+    /* 16. Second audit 2026-12-23 */
+    TEST(test_qn_scale_invariant);
+    TEST(test_no_spurious_messages);
+    TEST(test_two_start_full_accuracy);
+    TEST(test_reference_forms_2);
+    TEST(test_working_precision_opaque);
 
     /* 13. Memory */
     TEST(test_no_leak_many_calls);

@@ -17,6 +17,31 @@
  * the variables or not): the residual List {Sqrt[c_i] e_i}, owned; NULL when
  * f is not of that form.  f is evaluated first, so Total[(model - y)^2] and
  * Dot[r, r] arrive as a Plus of squares. */
+/* Automatic picks Levenberg-Marquardt for a sum of at most this many squares. */
+#define FM_AUTO_LM_MAX_RESIDUALS 2000
+
+/* Whether f, held, names a symbol whose value is a list (or packed array) of
+ * more than `cap` elements -- data that would make the evaluated sum of
+ * squares longer than `cap` terms.  Lets Automatic skip the LM probe (an
+ * evaluation of the whole objective) on a big-data objective without paying
+ * for it; deeper or generated sums are caught by the length test after
+ * evaluation. */
+static bool fm_names_long_data(const Expr* f, size_t cap, int depth) {
+    if (!f || depth > 64) return false;
+    if (f->type == EXPR_SYMBOL) {
+        SymbolDef* d = symtab_lookup(f->data.symbol.name);
+        if (!d || !d->own_values || !d->own_values->replacement) return false;
+        const Expr* v = d->own_values->replacement;
+        if (v->type == EXPR_NDARRAY) return v->data.ndarray.rank >= 1 && (size_t)v->data.ndarray.dims[0] > cap;
+        return head_is(v, SYM_List) && v->data.function.arg_count > cap;
+    }
+    if (f->type != EXPR_FUNCTION) return false;
+    if (fm_names_long_data(f->data.function.head, cap, depth + 1)) return true;
+    for (size_t i = 0; i < f->data.function.arg_count; i++)
+        if (fm_names_long_data(f->data.function.args[i], cap, depth + 1)) return true;
+    return false;
+}
+
 static Expr* fm_sum_of_squares(Expr* f, Expr** vars, size_t n) {
     (void)vars; (void)n;
     Expr* fe = eval_and_free(expr_copy(f));
@@ -52,6 +77,122 @@ static Expr* fm_sum_of_squares(Expr* f, Expr** vars, size_t n) {
     free(res);
     expr_free(fe);
     return out;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Disjunctive constraints (Or, Xor, Nand, Nor, Implies, Not, ...)     *
+ * ------------------------------------------------------------------ *
+ * The smooth local solvers take a conjunction of comparisons.  A constraint
+ * with another connective is put in disjunctive normal form (LogicalExpand,
+ * which also turns Not[a > b] into a <= b); each branch, a conjunction, is
+ * solved from the same start, and the feasible branch with the lowest
+ * objective is the answer -- the reference's FindMinimum[{(a - 2)^2 +
+ * (b - 0.3)^2, Xor[a > 2.5, b > 0.35]}, {a, b}] is {0.0025, {a -> 2.,
+ * b -> 0.35}}, the better of the two branches (finding #18). */
+#define FM_MAX_DNF_BRANCHES 32
+
+static bool fm_has_logical(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_SYMBOL) {
+        const char* h = e->data.function.head->data.symbol.name;
+        if (h == SYM_Or || h == SYM_Xor || h == SYM_Nand || h == SYM_Nor || h == SYM_Implies
+            || h == SYM_Equivalent || h == SYM_Not)
+            return true;
+        if (h != SYM_And && h != SYM_List) return false;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (fm_has_logical(e->data.function.args[i])) return true;
+    return false;
+}
+
+/* The violation of the conjunction `branch` at the rules `sol` (0 when
+ * satisfied to 1e-6 relative); +Infinity when a comparison cannot be read. */
+static double fm_branch_violation(Expr* branch, Expr* sol) {
+    Expr* norm = comparison_chains_as_inequalities(branch);
+    size_t nc = head_is(norm, SYM_And) ? norm->data.function.arg_count : 1;
+    Expr* const* cs = head_is(norm, SYM_And) ? norm->data.function.args : &norm;
+    double viol = 0.0;
+    for (size_t k = 0; k < nc; k++) {
+        Expr* c = cs[k];
+        if (c->type == EXPR_SYMBOL && c->data.symbol.name == SYM_True) continue;
+        /* binary comparisons, and the pairs of an Inequality chain */
+        size_t npairs = 0;
+        bool chain = head_is(c, SYM_Inequality) && c->data.function.arg_count >= 3
+                  && (c->data.function.arg_count & 1u);
+        if (chain) npairs = (c->data.function.arg_count - 1) / 2;
+        else if (c->type == EXPR_FUNCTION && c->data.function.arg_count == 2) npairs = 1;
+        else { viol = INFINITY; break; }
+        for (size_t q = 0; q < npairs; q++) {
+            Expr* a = chain ? c->data.function.args[2 * q] : c->data.function.args[0];
+            Expr* b = chain ? c->data.function.args[2 * q + 2] : c->data.function.args[1];
+            const char* op = chain
+                ? (c->data.function.args[2 * q + 1]->type == EXPR_SYMBOL
+                   ? c->data.function.args[2 * q + 1]->data.symbol.name : NULL)
+                : (c->data.function.head->type == EXPR_SYMBOL
+                   ? c->data.function.head->data.symbol.name : NULL);
+            Expr* av = eval_and_free(expr_new_function(expr_new_symbol(SYM_N), (Expr*[]){
+                expr_new_function(expr_new_symbol(SYM_ReplaceAll), (Expr*[]){ expr_copy(a), expr_copy(sol) }, 2) }, 1));
+            Expr* bv = eval_and_free(expr_new_function(expr_new_symbol(SYM_N), (Expr*[]){
+                expr_new_function(expr_new_symbol(SYM_ReplaceAll), (Expr*[]){ expr_copy(b), expr_copy(sol) }, 2) }, 1));
+            double ad, bd;
+            bool num = fm_expr_to_double_real(av, &ad) && fm_expr_to_double_real(bv, &bd);
+            expr_free(av); expr_free(bv);
+            if (!num || !op) { viol = INFINITY; break; }
+            double dlt = ad - bd, tol = 1e-6 * (1.0 + fabs(ad) + fabs(bd)), v = 0.0;
+            if (op == SYM_Less || op == SYM_LessEqual)            v = dlt > tol ? dlt : 0.0;
+            else if (op == SYM_Greater || op == SYM_GreaterEqual) v = -dlt > tol ? -dlt : 0.0;
+            else if (op == SYM_Equal)                             v = fabs(dlt) > tol ? fabs(dlt) : 0.0;
+            else if (op == SYM_Unequal)                           v = fabs(dlt) <= 0.0 ? 1.0 : 0.0;
+            else { viol = INFINITY; break; }
+            viol += v;
+        }
+        if (!isfinite(viol)) break;
+    }
+    expr_free(norm);
+    return viol;
+}
+
+static Expr* findmin_driver(Expr* res, const char* fn_name);
+
+/* Solve FindMinimum[{f, branch_k}, specs, opts] for every branch of the DNF
+ * `dnf` (an Or of conjunctions) quietly and return the feasible result with
+ * the lowest objective (owned), or NULL after FindMinimum::nsol.  `specs` and
+ * the trailing options of `res` are those of the call. */
+static Expr* fm_solve_dnf(Expr* res, size_t pos_end, const char* fn_name,
+                          Expr* f_raw, Expr* dnf, Expr* specs) {
+    size_t nb = dnf->data.function.arg_count;
+    size_t argc = res->data.function.arg_count;
+    Expr* best = NULL;
+    double best_f = INFINITY;
+    bool saved_quiet = g_fm_quiet;
+    for (size_t k = 0; k < nb; k++) {
+        Expr* br = dnf->data.function.args[k];
+        size_t nargc = 2 + (argc - pos_end);
+        Expr** na = (Expr**)malloc(sizeof(Expr*) * nargc);
+        na[0] = expr_new_function(expr_new_symbol(SYM_List),
+                                  (Expr*[]){ expr_copy(f_raw), expr_copy(br) }, 2);
+        na[1] = expr_copy(specs);
+        for (size_t i = pos_end; i < argc; i++) na[2 + i - pos_end] = expr_copy(res->data.function.args[i]);
+        Expr* call = expr_new_function(expr_new_symbol(SYM_FindMinimum), na, nargc);
+        free(na);
+        g_fm_quiet = true;
+        Expr* r = findmin_driver(call, fn_name);
+        g_fm_quiet = saved_quiet;
+        expr_free(call);
+        if (eval_unwind_pending()) { expr_free(r); expr_free(best); return NULL; }
+        double fv;
+        if (r && head_is(r, SYM_List) && r->data.function.arg_count == 2
+            && fm_expr_to_double_real(r->data.function.args[0], &fv)
+            && fm_branch_violation(br, r->data.function.args[1]) == 0.0 && fv < best_f) {
+            expr_free(best);
+            best = r; best_f = fv;
+        } else {
+            expr_free(r);
+        }
+    }
+    if (!best)
+        fm_warn(fn_name, "nsol", "There are no points that satisfy the constraints.");
+    return best;
 }
 
 static Expr* findmin_driver(Expr* res, const char* fn_name) {
@@ -93,6 +234,16 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
         }
     }
     if (pos_end != 2 && !sep_specs) {
+        /* the trailing positional arguments are variable specifications; the
+         * first that is not a list is the reference's FindMinimum::ivar */
+        for (size_t i = 2; i < pos_end; i++) {
+            const Expr* sp = res->data.function.args[i];
+            if (head_is(sp, SYM_List) && sp->data.function.arg_count >= 2) continue;
+            char* vs = expr_to_string((Expr*)sp);
+            fm_warn(fn_name, "ivar", "%s is not a valid variable.", vs ? vs : "?");
+            free(vs);
+            return NULL;
+        }
         fm_warn(fn_name, "argt", "needs exactly 2 positional arguments (got %zu)", pos_end);
         return NULL;
     }
@@ -107,6 +258,9 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
     opts.gradient = NULL;
     opts.step_monitor = NULL;
     opts.eval_monitor = NULL;
+    opts.hessian = NULL;
+    opts.step_memory = 0;
+    opts.step_control = FM_STEP_LINESEARCH;
     for (size_t i = pos_end; i < argc; i++) {
         if (!fm_apply_option(res->data.function.args[i], &opts)) {
             expr_free(sep_specs);
@@ -132,6 +286,9 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
     Expr* cons_built = NULL;   /* owned And[c1, c2, ...] for the >= 3-element form */
     Expr* var_eval = sep_specs; /* owned evaluated variable spec, when resolved   */
     if (sep_specs) var_arg = sep_specs;
+    /* {f}: the objective with no constraints, as in the reference */
+    if (head_is(f_arg, SYM_List) && f_arg->data.function.arg_count == 1)
+        f_raw = f_arg->data.function.args[0];
     if (f_arg->type == EXPR_FUNCTION
         && f_arg->data.function.head->type == EXPR_SYMBOL
         && f_arg->data.function.head->data.symbol.name == SYM_List
@@ -271,6 +428,8 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
     Expr* f_norm = NULL;          /* owned objective rewritten over fresh symbols */
     Expr* cons_norm = NULL;       /* owned constraints rewritten over fresh syms  */
     Expr* grad_norm = NULL;       /* owned Gradient option rewritten over fresh   */
+    Expr* hess_norm = NULL;       /* owned "Hessian" sub-option, likewise          */
+    Expr* dnf_cons = NULL;        /* owned LogicalExpand of a logical constraint   */
     /* The starting values as given (owned copies, NULL when absent), so a
      * WorkingPrecision run starts from 46/100 itself rather than from the
      * double 0.46000000000000000222 -- an MPFR start carrying a binary
@@ -391,6 +550,8 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
           cons_norm = nm_subst(ce, vars, eff, n); expr_free(ce); }
         if (opts.gradient) { Expr* ge = eval_and_free(expr_copy(opts.gradient));
           grad_norm = nm_subst(ge, vars, eff, n); expr_free(ge); }
+        if (opts.hessian) { Expr* he = eval_and_free(expr_copy(opts.hessian));
+          hess_norm = nm_subst(he, vars, eff, n); expr_free(he); }
         nm_heads_restore(hs, nih);
         free(hs); free(ihead);
         /* Swap the fresh scalar symbols in for the solver. vars[i] were borrowed
@@ -401,6 +562,7 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
         f_raw = f_norm;
         if (cons) cons = cons_norm;
         if (opts.gradient) opts.gradient = grad_norm;
+        if (opts.hessian) opts.hessian = hess_norm;
     }
 
     /* FindMinimum#5: a variable named twice ({{x, 1}, {x, 2}}) has no single
@@ -470,8 +632,73 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
         }
     }
 
+    /* A constraint with a connective other than And: its disjunctive normal
+     * form, one branch solved at a time (fm_solve_dnf).  The variables are
+     * unbound here, so LogicalExpand sees the symbols. */
+    if (cons && fm_has_logical(cons)) {
+        for (size_t i = 0; i < n; i++) fm_bind_clear_temp(&binds[i]);
+        Expr* dnf = eval_and_free(expr_new_function(expr_new_symbol(SYM_LogicalExpand),
+                                                    (Expr*[]){ expr_copy(cons) }, 1));
+        if (dnf && dnf->type == EXPR_SYMBOL && dnf->data.symbol.name == SYM_False) {
+            expr_free(dnf);
+            fm_warn(fn_name, "nsol", "There are no points that satisfy the constraints.");
+            goto cleanup;
+        }
+        if (head_is(dnf, SYM_Or) && dnf->data.function.arg_count <= FM_MAX_DNF_BRANCHES) {
+            /* specs over the solver's variables (fresh symbols when indexed;
+             * the rules are mapped back below), the start as given */
+            Expr** sp = (Expr**)malloc(sizeof(Expr*) * (n ? n : 1));
+            for (size_t i = 0; i < n; i++) {
+                Expr* x0 = (x0_keep && x0_keep[i]) ? expr_copy(x0_keep[i]) : expr_new_real(x_vec[i]);
+                if (boxes[i].has_lo && boxes[i].has_hi)
+                    sp[i] = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ expr_copy(vars[i]), x0,
+                            expr_new_real(boxes[i].lo), expr_new_real(boxes[i].hi) }, 4);
+                else
+                    sp[i] = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ expr_copy(vars[i]), x0 }, 2);
+            }
+            Expr* specs = expr_new_function(expr_new_symbol(SYM_List), sp, n);
+            free(sp);
+            for (size_t i = 0; i < n; i++) fm_bind_restore(&binds[i]);
+            free(binds); binds = NULL;
+            Expr* r = fm_solve_dnf(res, pos_end, fn_name, f_raw, dnf, specs);
+            expr_free(specs);
+            expr_free(dnf);
+            if (r && indexed) {
+                Expr* rules = r->data.function.args[1];
+                for (size_t i = 0; i < rules->data.function.arg_count && i < n; i++) {
+                    Expr* rl = rules->data.function.args[i];
+                    if (!head_is(rl, SYM_Rule)) continue;
+                    for (size_t j = 0; j < n; j++)
+                        if (expr_eq(rl->data.function.args[0], vars[j])) {
+                            Expr* nr = expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){
+                                expr_copy(orig_vars[j]), expr_copy(rl->data.function.args[1]) }, 2);
+                            expr_free(rules->data.function.args[i]);
+                            rules->data.function.args[i] = nr;
+                            break;
+                        }
+                }
+            }
+            result_out = r;
+            goto cleanup;
+        }
+        if (head_is(dnf, SYM_Or)) {
+            expr_free(dnf);
+            fm_warn(fn_name, "nimpl", "a disjunctive constraint with more than %d branches "
+                    "is not supported", FM_MAX_DNF_BRANCHES);
+            goto cleanup;
+        }
+        /* a single conjunction (or True) after all */
+        if (dnf && dnf->type == EXPR_SYMBOL && dnf->data.symbol.name == SYM_True) {
+            expr_free(dnf); dnf = NULL;
+        }
+        expr_free(dnf_cons);
+        dnf_cons = dnf;
+        cons = dnf;
+    }
+
     /* Constraints. FindMinimum passes no disjunction sink: its smooth gradient
-     * penalty method cannot use the non-smooth min penalty an Or requires. */
+     * penalty method cannot use the non-smooth min penalty an Or requires
+     * (disjunctions are split into branches above). */
     if (cons) {
         if (!fm_collect_constraints(cons, vars, n, boxes, &gens, &ngens, &gcap,
                                     NULL, NULL, NULL))
@@ -508,9 +735,35 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
      * steps (this objective's MPFR quasi-Newton stopped at 1e-12 with lstol).
      * Not a sum of squares, or general constraints: ::lmnsq / ::lmcons and
      * QuasiNewton. */
-    if (opts.method == FM_METHOD_LM) {
-        Expr* resid = ngens > 0 ? NULL : fm_sum_of_squares(f_raw, vars, n);
-        if (!resid) {
+    /* Method -> Automatic on an unconstrained sum of squares of two or more
+     * variables is Levenberg-Marquardt too, as in the reference (its
+     * Automatic and "LevenbergMarquardt" runs of such an objective take the
+     * same evaluations).  The quasi-Newton model of a sum of squares whose
+     * residuals live on very different scales is hopelessly conditioned (a
+     * 1e8-scaled exponential fit: Hessian condition ~1e18), and the reference's
+     * own QuasiNewton stops there with lstol, as ours now does. Not taken for
+     * the two-start (principal-axis) form, a user Gradient, one variable
+     * (Brent), or a WorkingPrecision (the MPFR quasi-Newton).  LM's point
+     * then seeds the ordinary machine path below (lm_seeded): the gradient
+     * polish takes it from LM's ~1e-12 to the last bit, as the reference's
+     * answers are (Rosenbrock's {1., 1.}, not 0.99999999999584). */
+    bool auto_lm = opts.method == FM_METHOD_AUTOMATIC && ngens == 0 && n >= 2
+                && n_two_start != n && !opts.gradient
+                && opts.prec_mode == FM_PREC_MACHINE;
+    bool lm_seeded = false;
+    if (opts.method == FM_METHOD_LM || auto_lm) {
+        Expr* resid = (ngens > 0 || (auto_lm && fm_names_long_data(f_raw, FM_AUTO_LM_MAX_RESIDUALS, 0)))
+                    ? NULL : fm_sum_of_squares(f_raw, vars, n);
+        /* Cost gate for Automatic: FindFit's LM differentiates and compiles
+         * the residual vector term by term, ~6 s for 1e5 residuals, where
+         * the quasi-Newton on the same sum takes ~5 s in all; a long residual
+         * vector keeps the quasi-Newton. */
+        if (resid && auto_lm && resid->data.function.arg_count > FM_AUTO_LM_MAX_RESIDUALS) {
+            expr_free(resid); resid = NULL;
+        }
+        if (!resid && auto_lm) {
+            /* not a sum of squares: the ordinary Automatic choice below */
+        } else if (!resid) {
             if (ngens > 0)
                 fm_warn(fn_name, "lmcons", "Method -> \"LevenbergMarquardt\" does not take general "
                         "constraints; Method -> \"QuasiNewton\" is used instead.");
@@ -526,22 +779,59 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
             if (opts.prec_mode == FM_PREC_MPFR) lm_bits = opts.wp_bits;
 #endif
             Expr* lm_res = NULL;
+            double* x_start = auto_lm ? (double*)malloc(sizeof(double) * n) : NULL;
+            if (x_start) for (size_t i = 0; i < n; i++) x_start[i] = x_vec[i];
             int st = find_fit_lm_residuals(resid, vars, n, x_vec, any_box ? boxes : NULL,
                                            opts.max_iter, opts.acc_goal_digits, opts.prec_goal_digits,
                                            opts.eval_monitor, opts.step_monitor, lm_bits,
                                            indexed ? orig_vars : vars, &lm_res);
             expr_free(resid);
-            if (st < 0 || !lm_res) {
+            for (size_t i = 0; i < n; i++) fm_bind_clear_temp(&binds[i]);
+            if (auto_lm) {
+                /* Automatic: LM's point seeds the machine path; a failed LM
+                 * (residuals not real at the start) falls back to it from the
+                 * original start, where the ordinary messages arise. */
+                if (lm_res) expr_free(lm_res);
+                bool finite = st >= 0;
+                for (size_t i = 0; finite && i < n; i++) finite = isfinite(x_vec[i]);
+                if (finite) {
+                    lm_seeded = true;
+                    if (st == 1) fm_warn_maxit(&opts);
+                } else if (x_start) {
+                    for (size_t i = 0; i < n; i++) x_vec[i] = x_start[i];
+                }
+                free(x_start);
+            } else if (st < 0 || !lm_res) {
                 if (lm_res) expr_free(lm_res);
                 fm_warn(fn_name, "nrnum", "The residuals are not real numbers at the starting point.");
                 goto cleanup;
             }
-            if (st == 1) fm_warn_maxit(&opts);
-            result_out = lm_res;
-            goto cleanup;
+            else {
+                if (st == 1) fm_warn_maxit(&opts);
+                result_out = lm_res;
+                goto cleanup;
+            }
         }
     }
     FmMethod method = opts.method;
+    /* "StepMemory" -> m: the limited-memory quasi-Newton with m pairs (the
+     * reference's QuasiNewton is limited-memory; ours is full-memory BFGS
+     * unless a memory is asked for).  Machine precision; at a
+     * WorkingPrecision the full-memory MPFR quasi-Newton runs. */
+    if (method == FM_METHOD_QUASINEWTON && opts.step_memory > 0 && opts.prec_mode == FM_PREC_MACHINE)
+        method = FM_METHOD_LBFGSB;
+    /* "StepControl": Newton -> "TrustRegion" runs the exact-Hessian trust
+     * region (More-Sorensen) solver; a quasi-Newton trust region or no step
+     * control at all is not implemented, which is said, and the line search
+     * runs. */
+    bool newton_tr = false;
+    if (opts.step_control == FM_STEP_TRUSTREGION && method == FM_METHOD_NEWTON
+        && ngens == 0 && opts.prec_mode == FM_PREC_MACHINE)
+        newton_tr = true;
+    else if (opts.step_control != FM_STEP_LINESEARCH)
+        fm_warn(fn_name, "stepc", "StepControl -> %s is not implemented for this method; "
+                "StepControl -> \"LineSearch\" is used.",
+                opts.step_control == FM_STEP_NONE ? "None" : "\"TrustRegion\"");
     if (method == FM_METHOD_AUTOMATIC) {
         method = (n == 1 && !cons) ? FM_METHOD_BRENT : FM_METHOD_QUASINEWTON;
         /* {{x, x0, x1}, {y, y0, y1}, ...}: derivative-free, by the
@@ -582,7 +872,26 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
             }
         }
     }
-    if (needs_hess) {
+    if (needs_hess && opts.hessian) {
+        /* Method -> {"Newton", "Hessian" -> h}: the user's n x n matrix, held
+         * and evaluated per point like Gradient. */
+        Expr* h = opts.hessian;
+        bool shape = head_is(h, SYM_List) && h->data.function.arg_count == n;
+        for (size_t i = 0; shape && i < n; i++)
+            shape = head_is(h->data.function.args[i], SYM_List)
+                 && h->data.function.args[i]->data.function.arg_count == n;
+        if (!shape) {
+            fm_warn(fn_name, "hess", "The Hessian method option must be an %zu x %zu matrix "
+                    "in the variables.", n, n);
+            goto cleanup;
+        }
+        H_exprs = (Expr***)malloc(sizeof(Expr**) * n);
+        for (size_t i = 0; i < n; i++) {
+            H_exprs[i] = (Expr**)malloc(sizeof(Expr*) * n);
+            for (size_t j = 0; j < n; j++)
+                H_exprs[i][j] = expr_copy(h->data.function.args[i]->data.function.args[j]);
+        }
+    } else if (needs_hess) {
         H_exprs = fm_compute_hessian(f_raw, vars, n);
         /* OK if NULL — Newton will fall back to BFGS-style steepest. */
     }
@@ -903,6 +1212,12 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
             }
         }
         if (ok) { x_vec[0] = xm; fx_min = fm; }
+    } else if (method == FM_METHOD_QUASINEWTON && lm_seeded) {
+        /* Automatic on a sum of squares: Levenberg-Marquardt has already run
+         * (above); its point gets the gradient polish below. */
+        ok = fm_eval_scalar(f_raw, binds, x_vec, n, &opts, &fx_min);
+        if (!ok) fm_warn(fn_name, "nrnum", "The function value is not a real number at the "
+                         "Levenberg-Marquardt solution.");
     } else if (method == FM_METHOD_QUASINEWTON) {
         bool done_sqp = false;
         if (has_general_cons && opts.method == FM_METHOD_AUTOMATIC
@@ -969,6 +1284,9 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
         } else {
             ok = fm_run_cg(f_raw, vars, n, binds, g_exprs, x_vec, NULL, 0, 0.0, boxes, &opts, &fx_min);
         }
+    } else if (method == FM_METHOD_NEWTON && newton_tr) {
+        ok = fm_run_trust_region(f_raw, vars, n, binds, g_exprs, H_exprs,
+                                 x_vec, boxes, &opts, &fx_min, fm_tr_moresorensen, true);
     } else if (method == FM_METHOD_NEWTON) {
         if (has_general_cons) {
             ok = fm_run_penalty(f_raw, vars, n, binds, FM_METHOD_NEWTON,
@@ -1209,6 +1527,8 @@ cleanup:
     expr_free(f_norm);
     expr_free(cons_norm);
     expr_free(grad_norm);
+    expr_free(hess_norm);
+    expr_free(dnf_cons);
     free(vars);
     free(x_vec);
     fm_boxes_release(boxes, n);
@@ -1291,8 +1611,8 @@ Expr* builtin_findmaximum(Expr* res) {
     if (f_orig->type == EXPR_FUNCTION
         && f_orig->data.function.head->type == EXPR_SYMBOL
         && f_orig->data.function.head->data.symbol.name == SYM_List
-        && f_orig->data.function.arg_count >= 2) {
-        /* {f, cons} or {f, c1, c2, ...}: wrap the inner f only and carry the
+        && f_orig->data.function.arg_count >= 1) {
+        /* {f}, {f, cons} or {f, c1, c2, ...}: wrap the inner f only and carry the
          * constraint elements across unchanged (negating the whole list would
          * thread Times[-1, ...] over the constraints). */
         size_t m = f_orig->data.function.arg_count;

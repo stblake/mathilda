@@ -798,6 +798,8 @@ void nm_local_polish(NmDriver* D, double* x, double* f_out, double* pen_out) {
         /* Compiled objective ⇒ finite-difference gradient off it (see the
          * matching note in nm_continuous_solve). */
         Expr** ge = D->f_prog ? NULL : D->g_exprs;
+        double* x0 = (png > 0 && !pg) ? (double*)malloc(sizeof(double) * D->n) : NULL;
+        if (x0) for (size_t j = 0; j < D->n; j++) x0[j] = x[j];
         if (png > 0)
             (void)fm_run_penalty(D->f_raw, D->vars, D->n, D->binds,
                                  FM_METHOD_QUASINEWTON, ge, NULL, x,
@@ -805,9 +807,32 @@ void nm_local_polish(NmDriver* D, double* x, double* f_out, double* pen_out) {
         else
             (void)fm_run_bfgs(D->f_raw, D->vars, D->n, D->binds, ge, x,
                               NULL, 0, 0.0, D->boxes, D->opts, &fx);
+        nm_eval(D, x, f_out, pen_out);
+        /* The penalty schedule ended infeasible: try SQP from the same start,
+         * whose linearised constraints keep the iterates on a linear equality
+         * (an unbounded {x - y, x + y == 1} drifted off its line under the
+         * penalty and was reported infeasible).  Adopted only on a Deb
+         * improvement, so it never worsens the penalty answer. */
+        if (x0 && *pen_out > NM_FEAS_RETURN) {
+            double* xs = (double*)malloc(sizeof(double) * D->n);
+            if (xs) {
+                for (size_t j = 0; j < D->n; j++) xs[j] = x0[j];
+                double fs = 0.0, fsv, psv;
+                bool bu = g_fm_bfgs_unbounded;
+                (void)fm_run_slsqp(D->f_raw, D->vars, D->n, D->binds, D->g_exprs, xs,
+                                   D->gens, D->ngens, 0.0, D->boxes, D->opts, &fs);
+                g_fm_bfgs_unbounded = bu;
+                nm_eval(D, xs, &fsv, &psv);
+                if (nm_better_return(fsv, psv, *f_out, *pen_out)) {
+                    for (size_t j = 0; j < D->n; j++) x[j] = xs[j];
+                    *f_out = fsv; *pen_out = psv;
+                }
+                free(xs);
+            }
+        }
+        free(x0);
         if (pg) fm_free_gens(pg, png, D->n);
         g_fm_quiet = saved_quiet;
-        nm_eval(D, x, f_out, pen_out);
     }
 }
 
@@ -903,7 +928,10 @@ static bool nm_parse_method(Expr* rhs, NmConfig* nc, const char* fn) {
     if (rhs->type == EXPR_STRING) {
         int m;
         if (nm_method_from_string(rhs->data.string, &m)) { nc->method = m; return true; }
-        fm_warn(fn, "nimpl", "Method \"%s\" is not supported", rhs->data.string);
+        fm_warn(fn, "bdmtd", "Value of option Method -> %s is not Automatic, "
+                "\"DifferentialEvolution\", \"NelderMead\", \"RandomSearch\", "
+                "\"SimulatedAnnealing\", or one of the additional methods \"SHGO\", "
+                "\"DualAnnealing\", \"DIRECT\", \"BasinHopping\".", rhs->data.string);
         return false;
     }
     if (nm_is_head(rhs, SYM_List) && rhs->data.function.arg_count >= 1) {

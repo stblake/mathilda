@@ -284,6 +284,7 @@ static const ArityRow ARITY_ROWS[] = {
     { "Limit",            2, 2, 2 },
     { "FindMinimum",      2, ANY, 2 },
     { "FindMaximum",      2, ANY, 2 },
+    { "FindRoot",         2, ANY, 2 },
     { "NMinimize",        2, 3, 2 },
     { "NMaximize",        2, 3, 2 },
     { "NSum",             2, ANY, 2 },

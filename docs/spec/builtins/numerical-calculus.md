@@ -3200,8 +3200,79 @@ variables.)
 | n = 1, no constraint  | Brent          |
 | n = 1 with constraints | QuasiNewton (projected for a box; SQP / augmented Lagrangian for general constraints) |
 | n >= 2                | QuasiNewton (BFGS) |
+| n >= 2, unconstrained sum of at most 2000 squares, machine precision | LevenbergMarquardt, then the gradient polish |
 | `{x, x0, x1}` (1D)    | Brent (two-start bracket search) |
 | `{{x, x0, x1}, {y, y0, y1}, ...}` | Powell (principal axis, derivative-free; machine precision, no general constraint) |
+
+**Scale-invariant quasi-Newton** (second audit, 2026-12-23).  The BFGS line
+search is the strong-Wolfe bracketing search shared with L-BFGS-B: it tries the
+quasi-Newton unit step, **expands** a step that is still descending steeply and
+closes a bracket by safeguarded cubic interpolation, relative to the bracket's
+own size.  The first step, with no curvature yet, starts at `1/|g|`; the first
+curvature pair rescales `H0 = I` to `(s.y/y.y) I` (Nocedal & Wright (6.20)).
+The old Armijo backtracking capped every step at `|a d| <= 1`, so
+`(x - 1.*^6)^2 + (y - 1)^2` ran out of iterations (`cvmit`), the 1e3- and
+1e5-scaled exponential least squares stopped far from the minimum, and the
+1e8-scaled one stopped at its start with `lstol`.  Convergence is the gradient
+test `|grad f| < 10^-AccuracyGoal`, or a quasi-Newton step of a few ulps in
+every coordinate (the gradient of `1.*^20 ((x - 3)^2 + (y - 4)^2)` cannot reach
+`1e-8` at most representable points), or the reference's step test
+`|s_i| <= max(10^-a, 10^-p |x_i|)` when the gradient moves `f` by less than
+`10^-p |f|` across that tolerance box (a finite-difference gradient at its
+floor).  A short step with a large gradient is not convergence: an
+ill-conditioned crawl continues, and ends in `lstol` or `cvmit`, as the
+reference's QuasiNewton does.  A correct answer carries no message, so
+`Check[FindMinimum[...], $Failed]` keeps it.  A line search whose expansions
+grow the step a billion-fold with `f` still falling reports the objective as
+unbounded (`FindMinimum::cvmit`) instead of iterating to overflow.  The
+augmented-Lagrangian inner solves keep the capped Armijo search: an expanding
+step lets the first penalty round jump to a stationary point of the penalty.
+
+**Automatic on a sum of squares is Levenberg-Marquardt**, as in the reference
+(whose `Automatic` and `"LevenbergMarquardt"` take the same evaluations there):
+the quasi-Newton model of `Total[(a Exp[b xs] - 1.*^8 2. Exp[0.3 xs])^2]` has a
+Hessian of condition ~1e18 and cannot converge (the reference's own
+QuasiNewton stops at `b -> 0.3945` with `lstol`, and so does ours), while LM
+gives `{a -> 2.*^8, b -> 0.3}`.  LM's point then gets the gradient polish, so
+Rosenbrock is `{0., {x -> 1., y -> 1.}}` to the last bit.  Not taken for one
+variable (Brent), the two-start form, a user `Gradient`, a `WorkingPrecision`,
+or a sum of more than 2000 squares (FindFit's LM differentiates and compiles the
+residuals term by term, which then costs more than the quasi-Newton; an
+objective naming a data list that long skips the probe without evaluating it).
+
+**Two-start accuracy.** Powell's Brent line searches stop on the bracket width
+only; an absolute test `|phi| < 10^-AccuracyGoal` stopped every line search of
+an objective whose minimum value is 0 once it fell below `1e-8`, so
+`FindMinimum[(x - 3)^2 + (y + 1)^2, {{x, 0, 1}, {y, 0, 1}}]` ended at
+`y -> -0.99997899`.  It is now `-0.9999999999999999`.
+
+**Disjunctive constraints.** A constraint with `Or`, `Xor`, `Nand`, `Nor`,
+`Implies`, `Equivalent` or `Not` is put in disjunctive normal form
+(`LogicalExpand`); each branch, a conjunction, is solved from the same start and
+the feasible branch with the lowest objective is the answer (at most 32
+branches; more is `FindMinimum::nimpl`).
+`FindMinimum[{(a - 2)^2 + (b - 0.3)^2, Xor[a > 2.5, b > 0.35]}, {a, b}]` is
+`{0.0025, {a -> 2., b -> 0.35}}`.  `FindMinimum[{f}, vars]` (and
+`FindMaximum`) is the objective `f` with no constraints.
+
+**Method sub-options** (as the reference documents them; any other is
+`FindMinimum::moptx` and the call stays unevaluated):
+
+| Method | Sub-options |
+|---|---|
+| `"QuasiNewton"` | `"StepMemory" -> m`: the limited-memory BFGS with `m` pairs (machine precision); `"StepControl"` |
+| `"Newton"` | `"Hessian" -> h` (an `n x n` matrix in the variables, held and evaluated per point like `Gradient`; else `FindMinimum::hess`); `"StepControl" -> "TrustRegion"`: the exact-Hessian (More-Sorensen) trust region |
+| `"ConjugateGradient"` | `"StepControl" -> "LineSearch"` only (else `FindMinimum::scone`, unevaluated); `"Method" -> "PolakRibiere"` (the update implemented; another is said and PR used) |
+| `"Gradient"` | `"StepControl" -> "LineSearch"` only |
+
+`"StepControl" -> "TrustRegion"` with the quasi-Newton, or `None`, is not
+implemented: `FindMinimum::stepc` says so and the line search runs.
+`"InteriorPoint"` runs SQP (`"SLSQP"`): there is no interior-point code, and SQP
+is the existing method closest to it (box and general constraints taken
+directly, the same KKT point).  `"LinearProgramming"` and
+`"QuadraticProgramming"` are `FindMinimum::nimpl`.  An unknown method is
+`FindMinimum::bdmtd` (the reference's tag; was `badmeth`), and a non-list
+positional argument after the variables `FindMinimum::ivar`.
 
 **One variable with constraints** (2026-12-23). Brent knows a box only as the
 bracket it closes in on and cannot take a general constraint, so a constrained
@@ -3246,11 +3317,9 @@ vector `{Sqrt[c_i] e_i}` with FindFit's Levenberg-Marquardt core:
 Any other objective is `FindMinimum::lmnsq`, and general constraints are
 `FindMinimum::lmcons`; both run QuasiNewton instead.  Brent
 is golden-section search with parabolic interpolation (derivative-free),
-QuasiNewton is BFGS with Armijo backtracking line search (the sufficient
-decrease `f(x + a d) <= f(x) + 1e-4 a g.d`; only a step the box projection
-actually clipped, no longer along `d`, falls back to a plain decrease of
-`1e-12 |f|` -- applied to every step, as it once was, it ended an unbounded run
-with `FindMinimum::lstol` 12 digits into the minimum value), ConjugateGradient
+QuasiNewton is BFGS with the strong-Wolfe line search described above (box
+bounds cap the step at the nearest face; the augmented-Lagrangian inner solves
+keep Armijo backtracking), ConjugateGradient
 is Polak-Ribière+ with a strong-Wolfe line search (`c2 = 0.1`, seeded by the
 Nocedal-Wright initial step) and Powell's orthogonality restart (the
 penalty-wrapped and box-bounded solves keep the projected Armijo search), Newton uses the symbolic Hessian (via
@@ -4054,6 +4123,35 @@ integer coordinate sits on the edge of the search region, the region is grown
 and the search repeated (`(x - 50)^2` over the integers finds `x -> 50`).  An
 objective that is never a real number at any sampled point (`a x - x^2` with a
 free `a`) gives `NMinimize::nnum` / `NMaximize::nnum` and stays unevaluated.
+
+**The default region is a start region, not a bound** (second audit,
+2026-12-23).  A coordinate with no box bound or interval hint is sampled in
+`[-10, 10]` (an open side of a one-sided box, 20 beyond the bound), but its
+polish is free, and the quasi-Newton polish now travels (its step was capped at
+1 per iteration: `Abs[x - 777.7]` answered `x -> 210`, `Log[1 + (x - 1.*^4)^2]`
+the non-stationary `x -> 10.04`).  When the polished best point leaves its
+region, or a widened region improves the best value, the soft sides of the
+region are widened to 10x the distance of the best point and the search is
+re-run, up to four times: `Cos[x/100] + (x/5000 - 1)^2` reaches the global
+minimum `-0.99669384` at `x -> 4712.62`, `Abs[x - 500] + Abs[y + 400]` is `0`.
+
+**Unbounded problems** are `NMinimize::ubnd` ("The problem is unbounded.") and
+`{-Infinity, {x -> Indeterminate, ...}}` (`NMaximize`: `{Infinity, ...}`), as in
+the reference: when the polish's line search finds the objective falling
+without bound, when the best point still escapes after the last widening or
+keeps moving out at the region's own scale (`x + y^2`), or when a feasible polish
+ends where the double grid is coarser than 0.1 (`|x| > 1e15`) still descending
+along the way it came (`{x - y, x + y == 1}`, which the penalty polish used to
+leave infeasible: `NMinimize::nsol`).  `NMinimize[x, x]` was `{-210., ...}`.  A
+constrained polish whose penalty schedule ends infeasible is retried by SQP from
+the same start (kept only on a Deb improvement).  An unbounded integer
+coordinate now gives the same `{-Infinity, ...}` result (it stayed
+unevaluated).
+
+**Constraints with other connectives.** `Xor`, `Nand`, `Nor`, `Implies`,
+`Equivalent` and `Not` are put in disjunctive normal form (`LogicalExpand`), whose
+`Or` the search handles as a disjunction; `{f}` is the objective with no
+constraints.  An unknown method is `NMinimize::bdmtd` (was `::nimpl`).
 
 ### Minimax objectives (`Max[p_1, ..., p_m]`)
 

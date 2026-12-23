@@ -97,7 +97,6 @@ static bool fm_brent_line(Expr* f, FmVarBind* binds, size_t n,
                           double* xtmp, double* t_out, double* fx_out) {
     if (a > c) { double t = a; a = c; c = t; }
     double tol = pow(10.0, -opts->prec_goal_digits);
-    double tol_acc = pow(10.0, -opts->acc_goal_digits);
     double e = 0.0, dd = 0.0;
     double x, w, v;
     x = w = v = b;
@@ -109,8 +108,12 @@ static bool fm_brent_line(Expr* f, FmVarBind* binds, size_t n,
         double xm = 0.5 * (a + c);
         double tol1 = tol * fabs(x) + FM_ZEPS;
         double tol2 = 2.0 * tol1;
-        if (fabs(x - xm) <= tol2 - 0.5 * (c - a)
-            || fabs(fx) < tol_acc * (1.0 + fabs(fx))) {
+        /* Bracket-width test only.  An absolute test on the VALUE,
+         * |phi| < 10^-AccuracyGoal, stopped every line search of an
+         * objective whose minimum value is 0 as soon as phi fell below 1e-8,
+         * so (x - 3)^2 + (y + 1)^2 from the two-start form ended at
+         * y = -0.99997899 (|phi| = 4e-10). */
+        if (fabs(x - xm) <= tol2 - 0.5 * (c - a)) {
             *t_out = x; *fx_out = fx; return true;
         }
         double u = x;

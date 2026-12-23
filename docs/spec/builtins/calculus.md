@@ -10895,7 +10895,33 @@ global symbol table is not perturbed during iteration.
   freely: `{F[x, y] == {0, 0}, z^2 == 2}` in `{x, y, z}`.
 
 Each `f_i` may be either an expression (treated as `f_i == 0`) or an
-explicit equation `lhs_i == rhs_i`.
+explicit equation `lhs_i == rhs_i`; `e1 && e2 && ...` is the system
+`{e1, e2, ...}`.
+
+**Rewritten variables** (second optimiser audit, 2026-12-23).  Three forms the
+reference accepts are solved by rewriting the call over fresh scalar symbols
+and mapping the rules back:
+- an **indexed variable** `c[k]`:
+  `FindRoot[{c[1] + c[2] == 3, c[1] - c[2] == 1}, {{c[1], 0}, {c[2], 0}}]` is
+  `{c[1] -> 2., c[2] -> 1.}` (it was `FindRoot::ivar`); a global value of `c[1]`
+  does not capture the variable;
+- a **vector variable** `{v, {v1, ..., vk}}`: `v -> {s_1, ..., s_k}` is
+  substituted into the equations, so `v . v` and `v[[1]]` are its components,
+  and the answer is `v -> {...}`
+  (`FindRoot[v . v - 2 == 0 && v[[1]] == v[[2]], {v, {1, 0.5}}]` is
+  `{v -> {1., 1.}}`; it was `FindRoot::vecvar`);
+- a **complex start in a system**: the system is solved as the real system of
+  twice the size in the real and imaginary parts (`x -> a + I b`, equations
+  `Re[F] == 0` and `Im[F] == 0`; for a holomorphic `F` this is complex Newton,
+  with a differenced Jacobian), and every variable is reported complex, as the
+  reference does: `FindRoot[{x^2 + y == 0, y - 1 == 0}, {{x, I}, {y, 0.5}}]` is
+  `{x -> 0. + 1. I, y -> 1. + 0. I}` (it was `FindRoot::syscplx`).
+
+An unknown method is `FindRoot::bdmtd`, one argument `FindRoot::argmu`, and a
+search specification that is not a list `FindRoot::fdss` (the reference's tags).
+`Options[FindRoot]` gives `AccuracyGoal -> Automatic` and `DampingFactor -> 1`,
+the reference's spellings (both goals resolve to `WorkingPrecision / 2`, as
+before).
 
 **System Jacobian.** A scalar equation with a usable derivative gets its row
 from `D`; a vector equation, or one whose derivative is an inert

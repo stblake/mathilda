@@ -9,6 +9,7 @@
 #include "common.h"    /* comparison_chain_as_inequality */
 #include "compile/autocompile.h"  /* MPFR programs for the WorkingPrecision path */
 #include "numeric.h"
+#include "print.h"     /* expr_to_string: FindMinimum::bdmtd */
 
 
 /* ------------------------------------------------------------------ *
@@ -179,6 +180,101 @@ bool fm_parse_goal(Expr* val, double* digits_out) {
 
 static bool fm_apply_option_value(const char* name, Expr* rhs, FmOpts* opts);
 
+/* Method -> {"name", "sub" -> v, ...} (rhs held).  The method name and every
+ * sub-option value but "Hessian" are evaluated; "Hessian" stays held, an
+ * expression in the variables evaluated per point (like Gradient).  Each
+ * method takes the sub-options the reference documents for it:
+ *   "QuasiNewton"       "StepMemory" -> m (limited-memory BFGS, m pairs),
+ *                       "StepControl"
+ *   "Newton"            "Hessian" -> h, "StepControl"
+ *   "ConjugateGradient" "StepControl" -> "LineSearch" only (else ::scone),
+ *                       "Method" -> "PolakRibiere"
+ *   "Gradient"          "StepControl"
+ * Any other sub-option is FindMinimum::moptx and the call stays unevaluated. */
+static bool fm_apply_option_value(const char* name, Expr* rhs, FmOpts* opts);
+static bool fm_apply_method_suboptions(Expr* rhs, FmOpts* opts) {
+    Expr* mname = eval_and_free(expr_copy(rhs->data.function.args[0]));
+    if (!mname) return false;
+    bool ok = fm_apply_option_value(SYM_Method, mname, opts);
+    const char* ms = mname->type == EXPR_STRING ? mname->data.string : "";
+    FmMethod m = opts->method;
+    const char* allowed =
+        m == FM_METHOD_QUASINEWTON ? "{StepControl, StepMemory}" :
+        m == FM_METHOD_NEWTON      ? "{Hessian, StepControl}" :
+        m == FM_METHOD_CONJGRAD    ? "{Method, StepControl}" :
+        m == FM_METHOD_GRADIENT    ? "{StepControl}" : "{}";
+    for (size_t i = 1; ok && i < rhs->data.function.arg_count; i++) {
+        Expr* r = rhs->data.function.args[i];
+        bool is_rule = r->type == EXPR_FUNCTION && r->data.function.head->type == EXPR_SYMBOL
+            && (r->data.function.head->data.symbol.name == SYM_Rule
+                || r->data.function.head->data.symbol.name == SYM_RuleDelayed)
+            && r->data.function.arg_count == 2;
+        const Expr* k = is_rule ? r->data.function.args[0] : NULL;
+        const char* kn = !k ? NULL : k->type == EXPR_STRING ? k->data.string
+                       : k->type == EXPR_SYMBOL ? k->data.symbol.name : NULL;
+        Expr* held = is_rule ? r->data.function.args[1] : NULL;
+        bool known = false;
+        if (kn && strcmp(kn, "Hessian") == 0 && m == FM_METHOD_NEWTON) {
+            known = true;
+            opts->hessian = (held->type == EXPR_SYMBOL && held->data.symbol.name == SYM_Automatic)
+                          ? NULL : held;
+        } else if (kn && strcmp(kn, "StepMemory") == 0 && m == FM_METHOD_QUASINEWTON) {
+            known = true;
+            Expr* v = eval_and_free(expr_copy(held));
+            if (v && v->type == EXPR_INTEGER && v->data.integer > 0 && v->data.integer <= 1000)
+                opts->step_memory = (int)v->data.integer;
+            else if (!(v && v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic)) {
+                fm_warn(g_fm_name, "smem", "Value of the StepMemory method option should be "
+                        "a positive integer.");
+                ok = false;
+            }
+            expr_free(v);
+        } else if (kn && strcmp(kn, "StepControl") == 0
+                   && (m == FM_METHOD_QUASINEWTON || m == FM_METHOD_NEWTON
+                       || m == FM_METHOD_CONJGRAD || m == FM_METHOD_GRADIENT)) {
+            known = true;
+            Expr* v = eval_and_free(expr_copy(held));
+            if (v && v->type == EXPR_STRING && strcmp(v->data.string, "LineSearch") == 0)
+                opts->step_control = FM_STEP_LINESEARCH;
+            else if (v && v->type == EXPR_STRING && strcmp(v->data.string, "TrustRegion") == 0)
+                opts->step_control = FM_STEP_TRUSTREGION;
+            else if (v && v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_None)
+                opts->step_control = FM_STEP_NONE;
+            else if (v && v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic)
+                opts->step_control = FM_STEP_LINESEARCH;
+            else {
+                fm_warn(g_fm_name, "stepc", "Value of the StepControl method option should be "
+                        "\"LineSearch\", \"TrustRegion\" or None.");
+                ok = false;
+            }
+            expr_free(v);
+            if (ok && opts->step_control != FM_STEP_LINESEARCH
+                && (m == FM_METHOD_CONJGRAD || m == FM_METHOD_GRADIENT)) {
+                fm_warn(g_fm_name, "scone", "The method you have chosen is only compatible "
+                        "with StepControl -> LineSearch.");
+                ok = false;
+            }
+        } else if (kn && strcmp(kn, "Method") == 0 && m == FM_METHOD_CONJGRAD) {
+            known = true;
+            Expr* v = eval_and_free(expr_copy(held));
+            if (!(v && v->type == EXPR_STRING && strcmp(v->data.string, "PolakRibiere") == 0)
+                && !(v && v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic)) {
+                /* the only update implemented is Polak-Ribiere+ */
+                fm_warn(g_fm_name, "nimpl", "the conjugate-gradient update \"PolakRibiere\" is "
+                        "the one implemented; it is used.");
+            }
+            expr_free(v);
+        }
+        if (!known && ok) {
+            fm_warn(g_fm_name, "moptx", "Method option %s in {%s, ...} is not one of %s.",
+                    kn ? kn : "?", ms, allowed);
+            ok = false;
+        }
+    }
+    expr_free(mname);
+    return ok;
+}
+
 bool fm_apply_option(Expr* rule, FmOpts* opts) {
     Expr* lhs = rule->data.function.args[0];
     Expr* rhs = rule->data.function.args[1];
@@ -191,6 +287,11 @@ bool fm_apply_option(Expr* rule, FmOpts* opts) {
      * expressions in the optimization variables, evaluated per point. */
     if (name == SYM_Gradient || name == SYM_StepMonitor || name == SYM_EvaluationMonitor)
         return fm_apply_option_value(name, rhs, opts);
+    if (name == SYM_Method && rhs->type == EXPR_FUNCTION
+        && rhs->data.function.head->type == EXPR_SYMBOL
+        && rhs->data.function.head->data.symbol.name == SYM_List
+        && rhs->data.function.arg_count >= 1)
+        return fm_apply_method_suboptions(rhs, opts);
     Expr* val = eval_and_free(expr_copy(rhs));
     if (!val) return false;
     bool ok = fm_apply_option_value(name, val, opts);
@@ -240,13 +341,26 @@ static bool fm_apply_option_value(const char* name, Expr* rhs, FmOpts* opts) {
              || strcmp(s, "trust-krylov") == 0)       { opts->method = FM_METHOD_TRUSTKRYLOV; return true; }
             if (strcmp(s, "LevenbergMarquardt") == 0
              || strcmp(s, "GaussNewton") == 0)        { opts->method = FM_METHOD_LM;          return true; }
-            if (strcmp(s, "InteriorPoint") == 0
-             || strcmp(s, "LinearProgramming") == 0) {
+            /* No interior-point code exists: "InteriorPoint" runs SQP, the
+             * constrained method closest to it (it takes box and general
+             * constraints directly and converges to the same KKT point). */
+            if (strcmp(s, "InteriorPoint") == 0)  { opts->method = FM_METHOD_SLSQP;       return true; }
+            if (strcmp(s, "LinearProgramming") == 0
+             || strcmp(s, "QuadraticProgramming") == 0) {
                 fm_warn(g_fm_name, "nimpl", "Method \"%s\" is not yet implemented", s);
                 return false;
             }
         }
-        fm_warn(g_fm_name, "badmeth", "unknown Method value");
+        {
+            char* ms = expr_to_string(rhs);
+            fm_warn(g_fm_name, "bdmtd", "Value of option Method -> %s is not Automatic, "
+                    "\"Gradient\", \"ConjugateGradient\", \"InteriorPoint\", \"QuasiNewton\", "
+                    "\"Newton\", \"LevenbergMarquardt\", \"PrincipalAxis\", \"Brent\", or one of "
+                    "the additional methods \"LBFGSB\", \"TNC\", \"SLSQP\", \"COBYLA\", "
+                    "\"COBYQA\", \"NelderMead\", \"NewtonCG\", \"Dogleg\", \"TrustNCG\", "
+                    "\"TrustExact\", \"TrustKrylov\".", ms ? ms : "?");
+            free(ms);
+        }
         return false;
     }
     if (name == SYM_WorkingPrecision) {

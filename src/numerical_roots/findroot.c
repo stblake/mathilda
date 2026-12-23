@@ -41,6 +41,7 @@
 #include "deriv.h"         /* deriv_numeric_for: registered numeric derivatives */
 #include "../modular.h"
 #include "../print.h"   /* expr_to_string: FindRoot::jsing */
+#include "findmin_internal.h"  /* nm_subst, nm_heads_localize */
 
 #include <float.h>
 #include <math.h>
@@ -357,7 +358,10 @@ static bool fr_apply_option_value(const char* name, Expr* rhs, FrOpts* opts) {
             if (strcmp(s, "Secant") == 0) { opts->method = FR_METHOD_SECANT; return true; }
             if (strcmp(s, "Brent")  == 0) { opts->method = FR_METHOD_BRENT;  return true; }
         }
-        fr_warn("badmeth", "unknown Method value");
+        char* ms = expr_to_string(rhs);
+        fr_warn("bdmtd", "Value of option Method -> %s is not Automatic, \"Brent\", "
+                "\"Secant\", or \"Newton\".", ms ? ms : "?");
+        free(ms);
         return false;
     }
     if (name == SYM_WorkingPrecision) {
@@ -2303,9 +2307,11 @@ cleanup:
  * with a vector-valued F.  Caller owns. */
 static Expr* fr_normalize_eqn_list(Expr* eqlist) {
     if (!eqlist) return NULL;
+    /* e1 && e2 && ... is the system {e1, e2, ...}, as in the reference */
     bool is_list = eqlist->type == EXPR_FUNCTION
         && eqlist->data.function.head->type == EXPR_SYMBOL
-        && eqlist->data.function.head->data.symbol.name == SYM_List;
+        && (eqlist->data.function.head->data.symbol.name == SYM_List
+            || eqlist->data.function.head->data.symbol.name == SYM_And);
     if (!is_list) {
         Expr* one[1] = { fr_normalize_eqn(eqlist) };
         return expr_new_function(expr_new_symbol(SYM_List), one, 1);
@@ -3111,6 +3117,268 @@ static Expr* fr_solve_scalar(const FrScalarProblem* P, FrVarBind* bind,
     }
 }
 
+/* ------------------------------------------------------------------ *
+ *  Variable rewriting: indexed, vector-valued, complex system starts   *
+ * ------------------------------------------------------------------ *
+ *
+ * The solvers below are keyed on scalar symbols with real (or, for one
+ * equation, complex) starts.  Three spellings the reference accepts are
+ * reduced to that form by rewriting the call over fresh scalar symbols,
+ * solving it, and mapping the rules back (finding #17/#18 of the second
+ * optimiser audit; FindMinimum and NMinimize already did the first):
+ *
+ *   - an indexed variable c[1] (a function with a symbol head other than
+ *     List) becomes a fresh symbol, as in FindMinimum;
+ *   - a vector variable {v, {v1, ..., vk}} becomes k fresh symbols s_j,
+ *     with v -> {s_1, ..., s_k} substituted into the equations (so v . v and
+ *     v[[1]] evaluate to their components), and is reported v -> {...};
+ *   - a system with a complex start is solved as the real system of twice
+ *     the size in the real and imaginary parts, x -> a + I b, equations
+ *     Re[F] == 0 && Im[F] == 0 (a holomorphic F makes this exactly complex
+ *     Newton; the Jacobian of Re/Im is differenced), and every variable is
+ *     reported complex, as the reference does. */
+
+static bool fr_is_list_expr(const Expr* e) {
+    return e && e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL
+        && e->data.function.head->data.symbol.name == SYM_List;
+}
+
+/* An indexed accessor v[k]: a function whose head is a symbol other than List. */
+static bool fr_is_indexed_atom(const Expr* e) {
+    return e && e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL
+        && e->data.function.head->data.symbol.name != SYM_List;
+}
+
+/* Equations as a List: And[e1, e2, ...] is read as {e1, e2, ...}.  Consumes
+ * e; builds a new node (e may be shared). */
+static Expr* fr_and_to_list(Expr* e) {
+    if (e && e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL
+        && e->data.function.head->data.symbol.name == SYM_And) {
+        size_t m = e->data.function.arg_count;
+        Expr** a = malloc(sizeof(Expr*) * (m ? m : 1));
+        for (size_t i = 0; i < m; i++) a[i] = expr_copy(e->data.function.args[i]);
+        Expr* l = expr_new_function(expr_new_symbol(SYM_List), a, m);
+        free(a);
+        expr_free(e);
+        return l;
+    }
+    return e;
+}
+
+/* A fresh variable symbol FindRoot$k, k counted from 0 per rewrite and
+ * skipping names in use (a nested FindRoot's), so repeated calls reuse the
+ * same few interned names instead of growing the symbol table. */
+static Expr* fr_fresh_symbol(unsigned* k) {
+    char buf[64];
+    for (;;) {
+        snprintf(buf, sizeof(buf), "FindRoot$%u", (*k)++);
+        if (!symtab_lookup(buf)) break;
+    }
+    return expr_new_symbol(buf);
+}
+
+/* *handled = false when the call needs no rewrite; otherwise the result (or
+ * NULL: the call stays unevaluated, messages already issued). */
+static Expr* findroot_impl(Expr* res);
+static Expr* fr_rewrite_solve(Expr* res, size_t pos_end, bool* handled) {
+    *handled = false;
+    Expr* f_raw = res->data.function.args[0];
+    Expr* var_spec = res->data.function.args[1];
+    if (!fr_is_list_expr(var_spec) || var_spec->data.function.arg_count == 0) return NULL;
+    bool sys = fr_is_list_expr(var_spec->data.function.args[0]);
+    size_t ns = sys ? var_spec->data.function.arg_count : 1;
+    Expr* const* specs = sys ? var_spec->data.function.args : &var_spec;
+    for (size_t i = 0; i < ns; i++)
+        if (!fr_is_list_expr(specs[i]) || specs[i]->data.function.arg_count < 2) return NULL;
+
+    /* Classify: indexed / vector variables (stage 1), else a complex start
+     * in a system (stage 2). */
+    bool stage1 = false, any_cplx = false;
+    Expr** starts = calloc(ns, sizeof(Expr*));
+    for (size_t i = 0; i < ns; i++) {
+        Expr* v = specs[i]->data.function.args[0];
+        starts[i] = eval_and_free(expr_copy(specs[i]->data.function.args[1]));
+        if (fr_is_indexed_atom(v)) stage1 = true;
+        if (fr_is_list_expr(starts[i]) && specs[i]->data.function.arg_count == 2
+            && (v->type == EXPR_SYMBOL || fr_is_indexed_atom(v))) stage1 = true;
+        if (fr_is_complex_value(starts[i])) any_cplx = true;
+    }
+    bool stage2 = !stage1 && any_cplx && ns > 1;
+    if (stage2) {
+        /* only plain symbol variables with {x, x0} specs, and no user Jacobian */
+        for (size_t i = 0; i < ns && stage2; i++)
+            if (specs[i]->data.function.args[0]->type != EXPR_SYMBOL
+                || specs[i]->data.function.arg_count != 2 || fr_is_list_expr(starts[i]))
+                stage2 = false;
+        for (size_t i = pos_end; i < res->data.function.arg_count && stage2; i++) {
+            Expr* o = res->data.function.args[i];
+            if (o->type == EXPR_FUNCTION && o->data.function.arg_count == 2
+                && o->data.function.args[0]->type == EXPR_SYMBOL
+                && o->data.function.args[0]->data.symbol.name == SYM_Jacobian)
+                stage2 = false;
+        }
+    }
+    if (!stage1 && !stage2) {
+        for (size_t i = 0; i < ns; i++) expr_free(starts[i]);
+        free(starts);
+        return NULL;
+    }
+    *handled = true;
+    unsigned fresh_k = 0;
+
+    /* from[i] -> to[i] substitutions; the new specs; synthesized names.
+     * Each original spec yields k (a k-vector), 2 (stage 2) or 1 new specs. */
+    size_t cap = 0;
+    for (size_t i = 0; i < ns; i++)
+        cap += (stage1 && fr_is_list_expr(starts[i]) && specs[i]->data.function.arg_count == 2)
+             ? starts[i]->data.function.arg_count : stage2 ? 2 : 1;
+    size_t nfrom = 0, nnew = 0, nsyn = 0;
+    Expr** from = malloc(sizeof(Expr*) * ns);
+    Expr** to   = malloc(sizeof(Expr*) * ns);
+    Expr** nspecs = malloc(sizeof(Expr*) * (cap ? cap : 1));
+    const char** syn = malloc(sizeof(char*) * (cap ? cap : 1));
+    size_t* width = calloc(ns, sizeof(size_t));   /* new specs per original var */
+    const char** heads = malloc(sizeof(char*) * (ns ? ns : 1));
+    size_t nheads = 0;
+    for (size_t i = 0; i < ns; i++) {
+        Expr* v = specs[i]->data.function.args[0];
+        size_t sc = specs[i]->data.function.arg_count;
+        if (fr_is_indexed_atom(v)) {
+            const char* hn = v->data.function.head->data.symbol.name;
+            bool seen = false;
+            for (size_t j = 0; j < nheads; j++) if (heads[j] == hn) seen = true;
+            if (!seen) heads[nheads++] = hn;
+        }
+        if (stage1 && fr_is_list_expr(starts[i]) && sc == 2) {
+            size_t k = starts[i]->data.function.arg_count;
+            Expr** comps = malloc(sizeof(Expr*) * (k ? k : 1));
+            for (size_t j = 0; j < k; j++) {
+                Expr* fs = fr_fresh_symbol(&fresh_k);
+                syn[nsyn++] = fs->data.symbol.name;
+                comps[j] = expr_copy(fs);
+                nspecs[nnew++] = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){
+                    fs, expr_copy(starts[i]->data.function.args[j]) }, 2);
+            }
+            from[nfrom] = v; to[nfrom++] = expr_new_function(expr_new_symbol(SYM_List), comps, k);
+            free(comps);
+            width[i] = k;
+        } else if (stage1 && v->type == EXPR_SYMBOL) {
+            nspecs[nnew++] = expr_copy(specs[i]);
+            width[i] = 1;
+        } else if (stage1) {
+            Expr* fs = fr_fresh_symbol(&fresh_k);
+            syn[nsyn++] = fs->data.symbol.name;
+            /* a new node: expr_copy shares, so the spec must not be edited */
+            Expr** sa = malloc(sizeof(Expr*) * sc);
+            sa[0] = expr_copy(fs);
+            for (size_t j = 1; j < sc; j++) sa[j] = expr_copy(specs[i]->data.function.args[j]);
+            nspecs[nnew++] = expr_new_function(expr_new_symbol(SYM_List), sa, sc);
+            free(sa);
+            from[nfrom] = v; to[nfrom++] = fs;
+            width[i] = 1;
+        } else {                               /* stage 2: x -> a + I b */
+            Expr* a = fr_fresh_symbol(&fresh_k);
+            Expr* b = fr_fresh_symbol(&fresh_k);
+            syn[nsyn++] = a->data.symbol.name;
+            syn[nsyn++] = b->data.symbol.name;
+            Expr* re = eval_and_free(expr_new_function(expr_new_symbol(SYM_Re), (Expr*[]){ expr_copy(starts[i]) }, 1));
+            Expr* im = eval_and_free(expr_new_function(expr_new_symbol(SYM_Im), (Expr*[]){ expr_copy(starts[i]) }, 1));
+            nspecs[nnew++] = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ expr_copy(a), re }, 2);
+            nspecs[nnew++] = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ expr_copy(b), im }, 2);
+            from[nfrom] = v;
+            to[nfrom++] = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ a,
+                expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_new_symbol(SYM_I), b }, 2) }, 2);
+            width[i] = 2;
+        }
+    }
+
+    /* The equations over the fresh symbols: evaluated with the indexed heads
+     * localized (a global c[1] = 5 must not capture the variable), then
+     * substituted and evaluated again (v . v of the components). */
+    NmHeadSave* hs = calloc(nheads ? nheads : 1, sizeof(NmHeadSave));
+    nm_heads_localize(hs, heads, nheads);
+    Expr* fe = eval_and_free(expr_copy(f_raw));
+    Expr* fs2 = nm_subst(fe, from, to, nfrom);
+    expr_free(fe);
+    fe = fr_and_to_list(eval_and_free(fs2));
+    nm_heads_restore(hs, nheads);
+    free(hs);
+    if (stage2) {
+        /* each equation lhs == rhs (or expression) -> Re[lhs - rhs], Im[lhs - rhs] */
+        Expr* lst = fr_is_list_expr(fe) ? fe
+                  : expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ fe }, 1);
+        size_t m = lst->data.function.arg_count;
+        Expr** parts = malloc(sizeof(Expr*) * (m ? 2 * m : 1));
+        for (size_t i = 0; i < m; i++) {
+            Expr* c = fr_normalize_eqn(lst->data.function.args[i]);
+            parts[2 * i] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Re), (Expr*[]){ expr_copy(c) }, 1));
+            parts[2 * i + 1] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Im), (Expr*[]){ c }, 1));
+        }
+        expr_free(lst);
+        fe = expr_new_function(expr_new_symbol(SYM_List), parts, 2 * m);
+        free(parts);
+    }
+
+    /* The rewritten call (a single scalar spec stays a scalar spec). */
+    Expr* vs = (nnew == 1 && !sys) ? expr_copy(nspecs[0])
+             : expr_new_function(expr_new_symbol(SYM_List), nspecs, nnew);
+    if (nnew == 1 && !sys) expr_free(nspecs[0]);
+    size_t argc = res->data.function.arg_count;
+    size_t nargc = 2 + (argc - pos_end);
+    Expr** na = malloc(sizeof(Expr*) * nargc);
+    na[0] = fe; na[1] = vs;
+    for (size_t i = pos_end; i < argc; i++) na[2 + i - pos_end] = expr_copy(res->data.function.args[i]);
+    Expr* call = expr_new_function(expr_new_symbol(SYM_FindRoot), na, nargc);
+    free(na);
+    Expr* sol = findroot_impl(call);
+    expr_free(call);
+
+    /* Map the rules back onto the original variables. */
+    Expr* out = NULL;
+    if (sol && fr_is_list_expr(sol)) {
+        size_t nr = sol->data.function.arg_count;
+        Expr** vals = sol->data.function.args;   /* Rule[fresh, value] in spec order */
+        Expr** rules = malloc(sizeof(Expr*) * ns);
+        size_t pos = 0;
+        bool ok = true;
+        size_t nbuilt = 0;
+        for (size_t i = 0; i < ns && ok; i++) {
+            Expr* v = specs[i]->data.function.args[0];
+            size_t w = width[i];
+            if (pos + w > nr) { ok = false; break; }
+            for (size_t j = 0; j < w; j++)
+                if (!head_is(vals[pos + j], SYM_Rule)) ok = false;
+            if (!ok) break;
+            Expr* val;
+            if (stage2) {
+                val = make_complex(expr_copy(vals[pos]->data.function.args[1]),
+                                   expr_copy(vals[pos + 1]->data.function.args[1]));
+            } else if (fr_is_list_expr(starts[i]) && specs[i]->data.function.arg_count == 2) {
+                Expr** el = malloc(sizeof(Expr*) * (w ? w : 1));
+                for (size_t j = 0; j < w; j++) el[j] = expr_copy(vals[pos + j]->data.function.args[1]);
+                val = expr_new_function(expr_new_symbol(SYM_List), el, w);
+                free(el);
+            } else {
+                val = expr_copy(vals[pos]->data.function.args[1]);
+            }
+            pos += w;
+            rules[i] = expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){ expr_copy(v), val }, 2);
+            nbuilt++;
+        }
+        if (ok) out = expr_new_function(expr_new_symbol(SYM_List), rules, ns);
+        else for (size_t i = 0; i < nbuilt; i++) expr_free(rules[i]);
+        free(rules);
+    }
+    expr_free(sol);
+    for (size_t i = 0; i < nfrom; i++) expr_free(to[i]);
+    free(from); free(to); free(nspecs); free(width); free(heads);
+    for (size_t i = 0; i < ns; i++) expr_free(starts[i]);
+    free(starts);
+    for (size_t i = 0; i < nsyn; i++) symtab_remove_symbol(syn[i]);
+    free(syn);
+    return out;
+}
+
 static Expr* findroot_impl(Expr* res) {
     if (!res || res->type != EXPR_FUNCTION) return NULL;
     /* {a, b} == {c, d} is read as a == c && b == d (issue #161). */
@@ -3160,8 +3428,24 @@ static Expr* findroot_impl(Expr* res) {
         }
     }
     if (pos_end != 2) {
+        /* trailing positional arguments are search specifications */
+        for (size_t i = 2; i < pos_end; i++) {
+            const Expr* sp = res->data.function.args[i];
+            if (fr_is_list_expr(sp) && sp->data.function.arg_count >= 1
+                && sp->data.function.arg_count <= 5) continue;
+            char* ss = expr_to_string((Expr*)sp);
+            fr_warn("fdss", "Search specification %s should be a list with 1 to 5 elements.",
+                    ss ? ss : "?");
+            free(ss);
+            return NULL;
+        }
         fr_warn("argt", "needs exactly 2 positional arguments (got %zu)", pos_end);
         return NULL;
+    }
+    {
+        bool handled = false;
+        Expr* rw = fr_rewrite_solve(res, pos_end, &handled);
+        if (handled) return rw;
     }
 
     /* Default options. */

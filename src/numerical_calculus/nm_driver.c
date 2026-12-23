@@ -10,6 +10,21 @@
  *  Driver                                                             *
  * ------------------------------------------------------------------ */
 
+/* A connective the constraint collector does not read directly. */
+static bool nm_has_logical_connective(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (e->data.function.head->type == EXPR_SYMBOL) {
+        const char* h = e->data.function.head->data.symbol.name;
+        if (h == SYM_Xor || h == SYM_Nand || h == SYM_Nor || h == SYM_Implies
+            || h == SYM_Equivalent || h == SYM_Not)
+            return true;
+        if (h != SYM_And && h != SYM_Or && h != SYM_List) return false;
+    }
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (nm_has_logical_connective(e->data.function.args[i])) return true;
+    return false;
+}
+
 Expr* nm_minimize_driver(Expr* res, const char* fn_name) {
     g_fm_name = fn_name;
     if (!res || res->type != EXPR_FUNCTION) return NULL;
@@ -43,6 +58,9 @@ Expr* nm_minimize_driver(Expr* res, const char* fn_name) {
     opts.gradient = NULL;
     opts.step_monitor = NULL;
     opts.eval_monitor = NULL;
+    opts.hessian = NULL;
+    opts.step_memory = 0;
+    opts.step_control = FM_STEP_LINESEARCH;
 
     NmConfig nc;
     nc.method = NM_AUTO;
@@ -201,6 +219,9 @@ Expr* nm_minimize_driver(Expr* res, const char* fn_name) {
     Expr* f_raw = f_arg;
     Expr* cons = NULL;         /* borrowed, or points at cons_built           */
     Expr* cons_built = NULL;   /* owned And[...] for a multi-constraint list  */
+    /* {f}: the objective with no constraints, as in the reference */
+    if (nm_is_head(f_arg, SYM_List) && f_arg->data.function.arg_count == 1)
+        f_raw = f_arg->data.function.args[0];
     if (nm_is_head(f_arg, SYM_List) && f_arg->data.function.arg_count >= 2) {
         /* {f, cons} or {f, c1, c2, ...}: the objective is the first element
          * and every remaining element is a constraint, implicitly And-ed. */
@@ -224,13 +245,19 @@ Expr* nm_minimize_driver(Expr* res, const char* fn_name) {
     Expr* f_eff = f_raw;   bool f_owned = false;
     Expr* cons_eff = cons; bool cons_owned = false;
     bool infeasible_pre = false;
-    bool expand_cons = (cons != NULL) && !nm_is_constraint_tree(cons);
+    /* Xor / Nand / Nor / Implies / Equivalent / Not: the disjunctive normal
+     * form (LogicalExpand), whose Or is a disjunction the search handles. */
+    bool logical_cons = cons && nm_has_logical_connective(cons);
+    bool expand_cons = (cons != NULL) && (!nm_is_constraint_tree(cons) || logical_cons);
     if (indexed || expand_cons) {
         NmHeadSave* hs = (NmHeadSave*)calloc(nheads ? nheads : 1, sizeof(NmHeadSave));
         nm_heads_localize(hs, heads, nheads);
 
         if (cons) {
             Expr* ce = eval_and_free(expr_copy(cons));   /* expand, vars free */
+            if (logical_cons && ce)
+                ce = eval_and_free(expr_new_function(expr_new_symbol(SYM_LogicalExpand),
+                                                     (Expr*[]){ ce }, 1));
             if (ce && ce->type == EXPR_SYMBOL && ce->data.symbol.name == SYM_True) {
                 expr_free(ce); ce = NULL;
             } else if (ce && ce->type == EXPR_SYMBOL && ce->data.symbol.name == SYM_False) {
@@ -288,6 +315,8 @@ Expr* nm_minimize_driver(Expr* res, const char* fn_name) {
     double* reg_lo = NULL;
     double* reg_hi = NULL;
     bool*   used_default = NULL;   /* dim used the default +-SPAN (fully unbounded) */
+    bool*   soft_lo = NULL;        /* region side is a default extent only      */
+    bool*   soft_hi = NULL;
     double* xbest = NULL;
     Expr* result_out = NULL;
     CompiledProgram*  f_prog = NULL;   /* compiled objective (machine prec)     */
@@ -321,6 +350,11 @@ Expr* nm_minimize_driver(Expr* res, const char* fn_name) {
     reg_lo = (double*)malloc(sizeof(double) * n);
     reg_hi = (double*)malloc(sizeof(double) * n);
     used_default = (bool*)calloc(n ? n : 1, sizeof(bool));
+    /* soft_lo/soft_hi: that side of the search region is neither a box bound
+     * nor a starting-interval hint -- only a default extent, which the
+     * continuous escape growth below may widen. */
+    soft_lo = (bool*)calloc(n ? n : 1, sizeof(bool));
+    soft_hi = (bool*)calloc(n ? n : 1, sizeof(bool));
     bool any_default = false;
     /* The search clamps every trial point into [reg_lo, reg_hi] and judges only
      * the general constraints by penalty, so the region must lie inside the box
@@ -345,6 +379,7 @@ Expr* nm_minimize_driver(Expr* res, const char* fn_name) {
         if (blo && hhi && hi < lo) hhi = false;
         if (bhi && hlo && lo > hi) hlo = false;
         bool klo = blo || hlo, khi = bhi || hhi;
+        soft_lo[i] = !klo; soft_hi[i] = !khi;
         if (klo && khi)      { reg_lo[i] = lo; reg_hi[i] = hi; }
         else if (klo)        { reg_lo[i] = lo; reg_hi[i] = lo + NM_BOUND_SPAN; }
         else if (khi)        { reg_hi[i] = hi; reg_lo[i] = hi - NM_BOUND_SPAN; }
@@ -484,8 +519,24 @@ Expr* nm_minimize_driver(Expr* res, const char* fn_name) {
     double* xattempt = (double*)malloc(sizeof(double) * n);
     int grown = 0, good_runs = 0, edge_grown = 0;
     bool edge_unresolved = false;   /* best point still on a free edge after the last growth */
+    /* Continuous escape growth (finding #2 of the second optimiser audit).
+     * The sampling region of an unbounded coordinate is a START region, not a
+     * bound: the polish is free to leave it, and when the best point it
+     * reaches lies outside the region, or a widened region keeps improving
+     * the best value, the region is widened around it (10x its distance from
+     * the anchor) and the search re-run, up to NM_MAX_REGION_EXPAND times.
+     * NMinimize[Abs[x - 777.7], x] answered x -> 210 (a polish confined by a
+     * step cap) and Cos[x/100] + (x/5000 - 1)^2 a far local minimum.  A best
+     * point still escaping after the last widening, or a polish whose line
+     * search found f unbounded below (g_fm_bfgs_unbounded), is NMinimize::ubnd
+     * {-Infinity, {x -> Indeterminate}}, as in the reference. */
+    #define NM_UNBOUNDED_X 1e15
+    int esc_grown = 0;
+    bool attempt_unbounded = false, best_unbounded = false, esc_unresolved = false;
+    double f_before_growth = 1e300;
     for (int attempt = 0; ; attempt++) {
         double fa = 1e300, pa = 1e300;
+        attempt_unbounded = false;
         NmRng rng;
         nm_rng_seed(&rng, nc.seed + (uint64_t)attempt * 0x100000001B3ULL);
         switch (method) {
@@ -507,7 +558,28 @@ Expr* nm_minimize_driver(Expr* res, const char* fn_name) {
             double* xsave = (double*)malloc(sizeof(double) * n);
             for (size_t i = 0; i < n; i++) xsave[i] = xattempt[i];
             double fsave = fa, psave = pa;
+            g_fm_bfgs_unbounded = false;
             nm_local_polish(&D, xattempt, &fa, &pa);
+            attempt_unbounded = g_fm_bfgs_unbounded && pa <= NM_FEAS_RETURN;
+            /* A feasible polish that ran out to where the double grid is
+             * coarser than 0.1 (|x| > NM_UNBOUNDED_X) and is still going
+             * downhill along the way it travelled is unbounded too: an SQP
+             * polish of {x - y, x + y == 1} stops near 2^53 for want of
+             * resolution, not at a minimum.  A genuine far minimum, e.g.
+             * (x - 1e16)^2, rises along that direction. */
+            if (!attempt_unbounded && pa <= NM_FEAS_RETURN && !vs.any_int) {
+                bool far = false;
+                for (size_t i = 0; i < n; i++)
+                    if ((soft_lo[i] || soft_hi[i]) && fabs(xattempt[i]) > NM_UNBOUNDED_X) far = true;
+                if (far) {
+                    double* xp = (double*)malloc(sizeof(double) * n);
+                    double fp, pp;
+                    for (size_t i = 0; i < n; i++) xp[i] = 2.0 * xattempt[i] - xsave[i];
+                    nm_eval(&D, xp, &fp, &pp);
+                    if (fp < fa) attempt_unbounded = true;
+                    free(xp);
+                }
+            }
             /* TIGHT: post-polish overshoot guard is a return-path comparison. */
             if (nm_better_return(fsave, psave, fa, pa)) {
                 for (size_t i = 0; i < n; i++) xattempt[i] = xsave[i];
@@ -517,9 +589,54 @@ Expr* nm_minimize_driver(Expr* res, const char* fn_name) {
         }
         /* TIGHT: penbest is what the feasibility gate below judges, so the
          * point that reaches it must be chosen under the return threshold. */
-        if (attempt == 0 || nm_better_return(fa, pa, fbest, penbest)) {
+        if (attempt == 0 || nm_better_return(fa, pa, fbest, penbest) || attempt_unbounded) {
             for (size_t i = 0; i < n; i++) xbest[i] = xattempt[i];
             fbest = fa; penbest = pa;
+            best_unbounded = attempt_unbounded;
+        }
+        if (best_unbounded) break;
+        /* Did the (feasible) best point escape a soft side of its region, or
+         * did the last widening improve the best value?  Then widen again. */
+        bool escaped = false;
+        if (penbest <= NM_FEAS_RETURN && do_post && !infeasible_box && !infeasible_pre)
+            for (size_t i = 0; i < n; i++) {
+                if (vs.is_int[i]) continue;
+                double w = reg_hi[i] - reg_lo[i];
+                double tol = 1e-6 * (w > 1.0 ? w : 1.0);
+                if ((soft_lo[i] && xbest[i] < reg_lo[i] - tol)
+                    || (soft_hi[i] && xbest[i] > reg_hi[i] + tol))
+                    escaped = true;
+            }
+        bool improved = esc_grown > 0 && penbest <= NM_FEAS_RETURN
+                     && fbest < f_before_growth - 1e-6 * (1.0 + fabs(f_before_growth));
+        /* Out of widenings: still escaping, or still improving with the best
+         * point out at the scale of the region (it moves out as fast as the
+         * region grows -- x + y^2 reached x -> -1e46), is unbounded.  A far
+         * minimum found by the last widening sits deep inside it instead. */
+        bool at_scale = false;
+        if (improved)
+            for (size_t i = 0; i < n; i++) {
+                if (vs.is_int[i] || !(soft_lo[i] || soft_hi[i])) continue;
+                double anchor = !soft_lo[i] ? reg_lo[i] : !soft_hi[i] ? reg_hi[i] : 0.0;
+                double ext = (reg_hi[i] - reg_lo[i]) * (soft_lo[i] && soft_hi[i] ? 0.5 : 1.0);
+                if (fabs(xbest[i] - anchor) > 0.05 * ext) at_scale = true;
+            }
+        esc_unresolved = (escaped || at_scale) && esc_grown >= NM_MAX_REGION_EXPAND;
+        if ((escaped || improved) && esc_grown < NM_MAX_REGION_EXPAND) {
+            esc_grown++;
+            good_runs = 0;
+            f_before_growth = fbest;
+            for (size_t i = 0; i < n; i++) {
+                if (vs.is_int[i] || !(soft_lo[i] || soft_hi[i])) continue;
+                /* anchor: the bound side, else the origin */
+                double anchor = !soft_lo[i] ? reg_lo[i] : !soft_hi[i] ? reg_hi[i] : 0.0;
+                double ext = fabs(xbest[i] - anchor);
+                double cur = (reg_hi[i] - reg_lo[i]) * (soft_lo[i] && soft_hi[i] ? 0.5 : 1.0);
+                double e = 10.0 * (ext > cur ? ext : cur);
+                if (soft_lo[i]) reg_lo[i] = anchor - e;
+                if (soft_hi[i]) reg_hi[i] = anchor + e;
+            }
+            continue;
         }
         /* NMinimize#3: an integer coordinate with no bound has nothing to carry
          * it out of the default region (the continuous ones are polished free
@@ -572,10 +689,12 @@ Expr* nm_minimize_driver(Expr* res, const char* fn_name) {
      * x] reached x -> -111110): the objective keeps decreasing past every
      * region tried, so the problem appears unbounded.  The edge point is not a
      * minimum; say so and stay unevaluated. */
-    if (feasible && edge_unresolved) {
-        fm_warn(fn_name, "ubnd",
-                "the objective keeps improving past every search region tried "
-                "(the problem may be unbounded); no minimum is reported");
+    if (feasible && (edge_unresolved || esc_unresolved || best_unbounded)) {
+        fm_warn(fn_name, "ubnd", "The problem is unbounded.");
+        result_out = nm_build_infeasible(orig_vars, n);
+        expr_free(result_out->data.function.args[0]);
+        result_out->data.function.args[0] = expr_new_function(
+            expr_new_symbol(SYM_DirectedInfinity), (Expr*[]){ expr_new_integer(-1) }, 1);
         goto cleanup;
     }
 
@@ -752,6 +871,8 @@ cleanup:
     free(reg_lo);
     free(reg_hi);
     free(used_default);
+    free(soft_lo);
+    free(soft_hi);
     free(xbest);
     if (eff_vars)  { for (size_t i = 0; i < n; i++) expr_free(eff_vars[i]);  free(eff_vars); }
     if (orig_vars) { for (size_t i = 0; i < n; i++) expr_free(orig_vars[i]); free(orig_vars); }
@@ -784,8 +905,8 @@ Expr* builtin_nmaximize(Expr* res) {
     }
     Expr* f_orig = res->data.function.args[0];
     Expr* new_first;
-    if (nm_is_head(f_orig, SYM_List) && f_orig->data.function.arg_count >= 2) {
-        /* {f, cons} or {f, c1, c2, ...}: negate ONLY the objective and carry
+    if (nm_is_head(f_orig, SYM_List) && f_orig->data.function.arg_count >= 1) {
+        /* {f}, {f, cons} or {f, c1, c2, ...}: negate ONLY the objective and carry
          * every constraint element across unchanged. Negating the whole list
          * (the old fallback for three or more elements) made Times[-1, {...}]
          * thread over the constraints, turning c1, c2 into -c1, -c2 garbage and
@@ -829,6 +950,11 @@ Expr* builtin_nmaximize(Expr* res) {
             if (fm_expr_to_double_real(fmin_e, &fmin)) {
                 expr_free(fmin_e);
                 min_result->data.function.args[0] = expr_new_real(-fmin);
+            } else if (head_is(fmin_e, SYM_DirectedInfinity)) {
+                /* unbounded minimisation (-Infinity): the maximum is +Infinity */
+                expr_free(fmin_e);
+                min_result->data.function.args[0] = expr_new_function(
+                    expr_new_symbol(SYM_DirectedInfinity), (Expr*[]){ expr_new_integer(1) }, 1);
             } else if (fmin_e && fmin_e->type == EXPR_SYMBOL &&
                        fmin_e->data.symbol.name == SYM_Infinity) {
                 /* The infeasible sentinel of the minimisation is +Infinity;

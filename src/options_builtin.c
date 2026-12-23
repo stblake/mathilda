@@ -915,9 +915,10 @@ void options_register_defaults(void) {
     ob_add(&b, r_sym("Method", "Automatic"));
     ob_add(&b, r_sym("WorkingPrecision", "MachinePrecision"));
     ob_add(&b, r_int("MaxIterations", 100));
-    ob_add(&b, r_sym("AccuracyGoal", "MachinePrecision"));
+    /* the reference's spellings; both goals resolve to WorkingPrecision / 2 */
+    ob_add(&b, r_sym("AccuracyGoal", "Automatic"));
     ob_add(&b, r_sym("PrecisionGoal", "Automatic"));
-    ob_add(&b, r_real("DampingFactor", 1.0));
+    ob_add(&b, r_int("DampingFactor", 1));
     ob_add(&b, r_sym("Jacobian", "Automatic"));
     ob_add(&b, r_sym("EvaluationMonitor", "None"));
     ob_add(&b, r_sym("StepMonitor", "None"));

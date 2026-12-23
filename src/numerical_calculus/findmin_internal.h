@@ -96,7 +96,13 @@ typedef struct {
     Expr*      gradient;         /* borrowed; user-supplied list or NULL */
     Expr*      step_monitor;     /* borrowed; or NULL                    */
     Expr*      eval_monitor;     /* borrowed; or NULL                    */
+    /* Method sub-options (Method -> {"Newton", "Hessian" -> h, ...}).  A
+     * zeroed FmOpts (memset) is the all-defaults setting. */
+    Expr*      hessian;          /* borrowed, held: "Hessian" -> h, or NULL */
+    int        step_memory;      /* "StepMemory" -> m (QuasiNewton); 0 = default */
+    int        step_control;     /* FM_STEP_LINESEARCH / _TRUSTREGION / _NONE */
 } FmOpts;
+enum { FM_STEP_LINESEARCH = 0, FM_STEP_TRUSTREGION = 1, FM_STEP_NONE = 2 };
 
 /* Per-variable snapshot for Block-style binding. */
 typedef struct {
@@ -851,6 +857,15 @@ bool fm_lbfgs_linesearch(const FmLbfgsCtx* c, const double* x, const double* d,
 /* fm_lbfgs_linesearch whose first trial step is a_init (capped at alpha_max)
  * instead of the unit step: L-BFGS-B's first iteration, whose direction -g
  * carries no curvature scale, starts at 1/|d| as the reference code does. */
+/* Set by fm_lbfgs_linesearch(_from) when its expansion budget ran out with f
+ * still falling steeply, the step grown FM_LS_UNBOUNDED_STEP-fold or more over
+ * its first trial: the objective decreases without bound along d.  Cleared on
+ * entry. */
+#define FM_LS_UNBOUNDED_STEP 1e9
+extern bool g_fm_ls_unbounded;
+/* Whether the last fm_run_bfgs stopped because its line search found the
+ * objective unbounded below along the search direction (set by every run). */
+extern bool g_fm_bfgs_unbounded;
 bool fm_lbfgs_linesearch_from(const FmLbfgsCtx* c, const double* x, const double* d,
                               double f0, double dphi0, double alpha_max, double a_init,
                               double* xa, double* ga, double* f_out, double* a_out);

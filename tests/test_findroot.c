@@ -326,9 +326,9 @@ static void test_diag_argt(void) {
 }
 
 static void test_diag_vector_rejected(void) {
-    /* Vector-valued start is the deferred path; v1 rejects it. */
-    mute_stderr_once();
-    check_eq("Head[FindRoot[x, {x, {1, 2}}]]", "FindRoot");
+    /* A vector-valued start makes x a vector variable (as in the reference):
+     * x -> {s1, s2} componentwise, reported x -> {...}. */
+    check_eq("FindRoot[x, {x, {1, 2}}]", "List[Rule[x, List[0.0, 0.0]]]");
 }
 
 static void test_diag_ivar(void) {
@@ -781,6 +781,40 @@ static void test_throw_abort_unwinds(void) {
     assert_eval_leak_free("Catch[FindRoot[x^2 - 2, {x, 1}, EvaluationMonitor :> Throw[\"r\"]]]");
 }
 
+/* Second optimiser audit (2026-12-23) #17/#18: indexed variables, vector
+ * variables, complex starts in systems, And of equations; #19 tags. */
+static void test_rewritten_variables(void) {
+    check_eq("FindRoot[{c[1] + c[2] == 3, c[1] - c[2] == 1}, {{c[1], 0}, {c[2], 0}}]",
+             "List[Rule[c[1], 2.0], Rule[c[2], 1.0]]");
+    check_true("Abs[(c[1] /. FindRoot[c[1]^2 - 2, {c[1], 1}]) - Sqrt[2.]] < 1.*^-14");
+    check_true("Abs[(c[1] /. FindRoot[c[1]^2 - 2, {c[1], 1}, WorkingPrecision -> 20]) - Sqrt[2]] < 10^-18");
+    /* a global value of c[1] does not capture the variable */
+    check_true("Module[{r}, c[1] = 7; r = FindRoot[c[1]^2 - 2, {c[1], 1}]; c[1] =.; "
+               "Abs[(c[1] /. r) - Sqrt[2.]] < 1.*^-14]");
+    check_eq("Quiet[FindRoot[v . v - 2 == 0 && v[[1]] == v[[2]], {v, {1, 0.5}}]]",
+             "List[Rule[v, List[1.0, 1.0]]]");
+    check_eq("Quiet[FindRoot[{v . {1, 1} == 3, v[[1]] - v[[2]] == 1}, {v, {0, 0}}]]",
+             "List[Rule[v, List[2.0, 1.0]]]");
+    /* complex start in a system: every variable is complex (reference) */
+    check_true("With[{r = FindRoot[{x^2 + y == 0, y - 1 == 0}, {{x, I}, {y, 0.5}}]}, "
+               "Abs[(x /. r) - I] < 1.*^-12 && Abs[(y /. r) - 1] < 1.*^-12]");
+    check_true("With[{r = FindRoot[{x^2 + y^2 == 1, x == y}, {{x, 1 + I}, {y, 0.3}}]}, "
+               "Abs[(x /. r) - Sqrt[0.5]] < 1.*^-12 && Abs[(y /. r) - Sqrt[0.5]] < 1.*^-12]");
+    check_true("With[{r = FindRoot[{x^2 == -1, y == 2}, {{x, 0.5 + 0.5 I}, {y, 1}}, "
+               "WorkingPrecision -> 25]}, Abs[(x /. r) - I] < 10^-22]");
+    check_eq("FindRoot[x + y == 3 && x - y == 1, {{x, 0}, {y, 0}}]",
+             "List[Rule[x, 2.0], Rule[y, 1.0]]");
+    /* #19 */
+    check_eq("Check[FindRoot[x^2 - 2, {x, 1}, Method -> \"Bogus\"], \"m\", FindRoot::bdmtd]", "\"m\"");
+    check_eq("Check[FindRoot[x^2 - 2], \"m\", FindRoot::argmu]", "\"m\"");
+    check_eq("Check[FindRoot[x^2, {x, 1}, 3], \"m\", FindRoot::fdss]", "\"m\"");
+    check_eq("Options[FindRoot, {AccuracyGoal, DampingFactor}]",
+             "List[Rule[AccuracyGoal, Automatic], Rule[DampingFactor, 1]]");
+    assert_eval_leak_free("FindRoot[{c[1] + c[2] == 3, c[1] - c[2] == 1}, {{c[1], 0}, {c[2], 0}}]");
+    assert_eval_leak_free("FindRoot[{x^2 + y == 0, y - 1 == 0}, {{x, I}, {y, 0.5}}]");
+    assert_eval_leak_free("Quiet[FindRoot[v . v - 2 == 0 && v[[1]] == v[[2]], {v, {1, 0.5}}]]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -861,6 +895,7 @@ int main(void) {
     TEST(test_no_leak_many_calls);
 
     TEST(test_throw_abort_unwinds);
+    TEST(test_rewritten_variables);
 
     printf("All FindRoot tests passed!\n");
     return 0;

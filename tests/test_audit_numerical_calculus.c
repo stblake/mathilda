@@ -74,10 +74,11 @@ static void test_nminimize_integer_edge(void) {
     /* still on the edge after the last growth: unbounded, no minimum reported */
     audit_chk("NMinimize#3", "Check[NMinimize[{x, Element[x, Integers]}, x], fired, NMinimize::ubnd]",
               "fired");
+    /* the reference's unbounded result (second optimiser audit #2) */
     audit_chk("NMinimize#3", "Quiet[NMinimize[{x, Element[x, Integers]}, x]]",
-              "NMinimize[{x, Element[x, Integers]}, x]");
+              "{-Infinity, {x -> Indeterminate}}");
     audit_chk("NMinimize#3", "Quiet[NMaximize[{x, Element[x, Integers]}, x]]",
-              "NMaximize[{x, Element[x, Integers]}, x]");
+              "{Infinity, {x -> Indeterminate}}");
 }
 
 /* NMaximize#2: the 1e300 "not a number" sentinel was reported as the optimum. */

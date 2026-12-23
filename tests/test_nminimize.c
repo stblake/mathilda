@@ -1738,6 +1738,55 @@ static void test_reference_forms_and_unwind(void) {
     check_true("Check[Catch[NMinimize[x^2, x, EvaluationMonitor :> Throw[1]]]; True, False]");
 }
 
+/* Second optimiser audit (2026-12-23), finding #2: the unconstrained search is
+ * not confined to its +-10 start region.  Oracles are the closed forms; the
+ * Cos one, Cos[x/100] + (x/5000 - 1)^2, has its global minimum
+ * -0.996693840958 at x = 4712.618 (scipy basinhopping and the stationarity
+ * condition). */
+static void test_unconstrained_unconfined(void) {
+    check_true("With[{r = NMinimize[Abs[x - 777.7], x]}, Abs[First[r]] < 1.*^-8 && "
+               "Abs[(x /. Last[r]) - 777.7] < 1.*^-8]");
+    check_true("With[{r = NMinimize[Log[1 + (x - 1.*^4)^2], x]}, Abs[First[r]] < 1.*^-12 && "
+               "Abs[(x /. Last[r]) - 1.*^4] < 1.*^-6]");
+    check_true("With[{r = NMinimize[Abs[x - 500] + Abs[y + 400], {x, y}]}, Abs[First[r]] < 1.*^-6]");
+    check_true("With[{r = NMinimize[-1/(1 + (x - 250)^2), x]}, Abs[First[r] + 1] < 1.*^-12]");
+    check_true("With[{r = NMinimize[Cos[x/100] + (x/5000 - 1)^2, x]}, "
+               "Abs[First[r] + 0.996693840958] < 1.*^-9 && Abs[(x /. Last[r]) - 4712.618] < 1.*^-2]");
+    check_true("With[{r = NMinimize[{Abs[x - 777.7], x >= 0}, x]}, Abs[First[r]] < 1.*^-8]");
+    check_true("With[{r = NMaximize[-Abs[x + 999], x]}, Abs[First[r]] < 1.*^-8]");
+}
+
+/* ... and an unbounded problem is NMinimize::ubnd {-Infinity, Indeterminate}
+ * (it was a finite value at the region's edge, or ::nsol). */
+static void test_unbounded(void) {
+    check_true("With[{r = Quiet[NMinimize[x, x]]}, First[r] === -Infinity && "
+               "Last[r] === {x -> Indeterminate}]");
+    check_eq("Check[NMinimize[x, x], \"u\", NMinimize::ubnd]", "\"u\"");
+    check_true("With[{r = Quiet[NMinimize[{x - y, x + y == 1}, {x, y}]]}, First[r] === -Infinity && "
+               "Last[r] === {x -> Indeterminate, y -> Indeterminate}]");
+    check_true("First[Quiet[NMinimize[{-x - y, x + 2 y <= 4, x >= 0}, {x, y}]]] === -Infinity");
+    check_true("First[Quiet[NMinimize[x + y^2, {x, y}]]] === -Infinity");
+    check_true("First[Quiet[NMaximize[x^3, x]]] === Infinity");
+    /* bounded neighbours are not flagged */
+    check_true("With[{r = NMinimize[{x, x >= -5}, x]}, Abs[First[r] + 5] < 1.*^-8]");
+    check_true("With[{r = NMinimize[{x - y, x + y == 1, x >= -5}, {x, y}]}, Abs[First[r] + 11] < 1.*^-6]");
+    assert_eval_leak_free("Quiet[NMinimize[x, x]]");
+    assert_eval_leak_free("Quiet[NMinimize[{x - y, x + y == 1}, {x, y}]]");
+    assert_eval_leak_free("NMinimize[Abs[x - 777.7], x]");
+}
+
+/* #18: Xor and the other connectives (their disjunctive normal form), and
+ * {f}. */
+static void test_logical_constraints_and_list1(void) {
+    check_true("With[{r = NMinimize[{(a - 2)^2 + (b - 0.3)^2, Xor[a > 2.5, b > 0.35]}, {a, b}]}, "
+               "Abs[First[r] - 0.0025] < 1.*^-8]");
+    check_true("With[{r = NMinimize[{(a - 2)^2 + (b - 0.3)^2, Implies[a < 2.5, b > 0.35]}, {a, b}]}, "
+               "Abs[First[r] - 0.0025] < 1.*^-8]");
+    check_eq("NMinimize[{(x - 1)^2}, x]", "List[0.0, List[Rule[x, 1.0]]]");
+    check_eq("NMaximize[{-(x - 1)^2}, x]", "List[0.0, List[Rule[x, 1.0]]]");
+    check_eq("Check[NMinimize[x^2, x, Method -> \"Bogus\"], \"m\", NMinimize::bdmtd]", "\"m\"");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1871,6 +1920,11 @@ int main(void) {
     /* Campaign 2026-12-23 */
     TEST(test_working_precision_refines);
     TEST(test_reference_forms_and_unwind);
+
+    /* Second audit 2026-12-23 */
+    TEST(test_unconstrained_unconfined);
+    TEST(test_unbounded);
+    TEST(test_logical_constraints_and_list1);
 
     printf("All NMinimize tests passed.\n");
     return 0;

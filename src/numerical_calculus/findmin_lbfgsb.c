@@ -116,27 +116,71 @@ static bool fm_lbfgs_phi(const FmLbfgsCtx* c, const double* x, const double* d,
     return true;
 }
 
+/* The trial step inside the bracket [a_lo, a_hi]: the minimiser of the cubic
+ * through (a_lo, f_lo, g_lo) and (a_hi, f_hi, g_hi) (Nocedal & Wright
+ * (3.59)), else of the quadratic through f_lo, g_lo, f_hi, safeguarded to the
+ * middle 80% of the bracket; bisection when neither is usable (g_hi unknown
+ * is passed as NAN, f_hi unknown as NAN). */
+static double fm_ls_interp(double a_lo, double f_lo, double g_lo,
+                           double a_hi, double f_hi, double g_hi) {
+    double lo = a_lo < a_hi ? a_lo : a_hi, hi = a_lo < a_hi ? a_hi : a_lo;
+    double w = hi - lo, pad = 0.1 * w;
+    double a = NAN;
+    if (isfinite(f_hi) && isfinite(g_hi) && isfinite(g_lo)) {
+        double d1 = g_lo + g_hi - 3.0 * (f_lo - f_hi) / (a_lo - a_hi);
+        double disc = d1 * d1 - g_lo * g_hi;
+        if (disc >= 0.0) {
+            double d2 = (a_hi > a_lo ? 1.0 : -1.0) * sqrt(disc);
+            double den = g_hi - g_lo + 2.0 * d2;
+            if (den != 0.0) a = a_hi - (a_hi - a_lo) * (g_hi + d2 - d1) / den;
+        }
+    }
+    if (!(isfinite(a) && a >= lo + pad && a <= hi - pad) && isfinite(f_hi) && isfinite(g_lo)) {
+        double da = a_hi - a_lo;
+        double den = 2.0 * (f_hi - f_lo - g_lo * da);
+        a = (den > 0.0) ? a_lo - g_lo * da * da / den : NAN;
+    }
+    if (!(isfinite(a) && a >= lo + pad && a <= hi - pad)) a = 0.5 * (a_lo + a_hi);
+    return a;
+}
+
 /* "zoom" between a bracketing pair (Nocedal & Wright, Alg. 3.6). a_lo has the
  * lower function value and satisfies Armijo; the strong-Wolfe minimiser lies
- * between a_lo and a_hi. Always returns a usable point (the bracket's low end
- * if the curvature condition is not met within the budget), so the search never
- * aborts a solve. On return xa/ga hold the accepted point and its gradient. */
+ * between a_lo and a_hi. The trial points are interpolated (fm_ls_interp),
+ * with a bisection whenever two trials in a row fail to halve the bracket.
+ * Always returns a usable point (the bracket's low end if the curvature
+ * condition is not met within the budget), so the search never aborts a
+ * solve. On return xa/ga hold the accepted point and its gradient. */
 static bool fm_lbfgs_zoom(const FmLbfgsCtx* c, const double* x, const double* d,
                           double f0, double dphi0, double c1, double c2,
-                          double a_lo, double f_lo, double a_hi,
+                          double a_lo, double f_lo, double g_lo,
+                          double a_hi, double f_hi, double g_hi,
                           double* xa, double* ga, double* f_out, double* a_out) {
-    for (int it = 0; it < 30; it++) {
-        double a_j = 0.5 * (a_lo + a_hi);           /* bisection: always safe */
+    /* The bracket is closed RELATIVE to its own size: a first step of
+     * 1/|d| = 1e-19 (a 1e8-scaled objective) made every alpha smaller than
+     * the old absolute 1e-18 cutoff, so the zoom quit at once and the solve
+     * stopped at its start with lstol. */
+    double w_prev2 = HUGE_VAL, w_prev = fabs(a_hi - a_lo);
+    for (int it = 0; it < 60; it++) {
+        double w = fabs(a_hi - a_lo);
+        double a_j = (w > 0.5 * w_prev2)
+                   ? 0.5 * (a_lo + a_hi)                   /* stalled: bisect */
+                   : fm_ls_interp(a_lo, f_lo, g_lo, a_hi, f_hi, g_hi);
+        w_prev2 = w_prev; w_prev = w;
         double phi, dphi;
-        if (!fm_lbfgs_phi(c, x, d, a_j, xa, ga, &phi, &dphi)) { a_hi = a_j; continue; }
+        if (!fm_lbfgs_phi(c, x, d, a_j, xa, ga, &phi, &dphi)) {
+            a_hi = a_j; f_hi = NAN; g_hi = NAN;
+            continue;
+        }
         if (phi > f0 + c1 * a_j * dphi0 || phi >= f_lo) {
-            a_hi = a_j;
+            a_hi = a_j; f_hi = phi; g_hi = dphi;
         } else {
             if (fabs(dphi) <= -c2 * dphi0) { *f_out = phi; *a_out = a_j; return true; }
-            if (dphi * (a_hi - a_lo) >= 0.0) a_hi = a_lo;
-            a_lo = a_j; f_lo = phi;
+            if (dphi * (a_hi - a_lo) >= 0.0) { a_hi = a_lo; f_hi = f_lo; g_hi = g_lo; }
+            a_lo = a_j; f_lo = phi; g_lo = dphi;
         }
-        if (fabs(a_hi - a_lo) < 1e-18) break;
+        double amag = fabs(a_lo) > fabs(a_hi) ? fabs(a_lo) : fabs(a_hi);
+        if (fabs(a_hi - a_lo) <= 1e-18 * amag) break;
     }
     /* Curvature not met in budget: settle on the low bracket point, which is a
      * genuine sufficient-decrease step (so the outer loop keeps progressing). */
@@ -166,40 +210,52 @@ bool fm_lbfgs_linesearch(const FmLbfgsCtx* c, const double* x, const double* d,
 bool fm_lbfgs_linesearch_from(const FmLbfgsCtx* c, const double* x, const double* d,
                               double f0, double dphi0, double alpha_max, double a_init,
                               double* xa, double* ga, double* f_out, double* a_out) {
+    g_fm_ls_unbounded = false;
     if (dphi0 >= 0.0) return false;             /* not a descent direction */
     const double c1 = 1e-4, c2 = 0.9;
-    double a_prev = 0.0, f_prev = f0;
+    double a_prev = 0.0, f_prev = f0, g_prev = dphi0;
     double a_cur = (alpha_max < a_init) ? alpha_max : a_init;
     if (a_cur <= 0.0) return false;
+    const double a_first = a_cur;
     bool have_prev_ok = false;                  /* a_prev is a valid Armijo point */
     for (int it = 0; it < 40; it++) {
         double phi, dphi;
         if (!fm_lbfgs_phi(c, x, d, a_cur, xa, ga, &phi, &dphi)) {
             a_cur = 0.5 * (a_prev + a_cur);     /* domain/non-finite: shrink */
-            if (a_cur - a_prev < 1e-18) break;
+            if (a_cur - a_prev <= 1e-18 * a_cur) break;
             continue;
         }
         if (phi > f0 + c1 * a_cur * dphi0 || (it > 0 && phi >= f_prev))
             return fm_lbfgs_zoom(c, x, d, f0, dphi0, c1, c2,
-                                 a_prev, f_prev, a_cur, xa, ga, f_out, a_out);
+                                 a_prev, f_prev, g_prev, a_cur, phi, dphi,
+                                 xa, ga, f_out, a_out);
         if (fabs(dphi) <= -c2 * dphi0) { *f_out = phi; *a_out = a_cur; return true; }
         if (dphi >= 0.0)
             return fm_lbfgs_zoom(c, x, d, f0, dphi0, c1, c2,
-                                 a_cur, phi, a_prev, xa, ga, f_out, a_out);
+                                 a_cur, phi, dphi, a_prev, f_prev, g_prev,
+                                 xa, ga, f_out, a_out);
         /* Armijo holds and the slope is still steeply negative: expand. */
         if (a_cur >= alpha_max) { *f_out = phi; *a_out = a_cur; return true; }  /* on a face */
-        a_prev = a_cur; f_prev = phi; have_prev_ok = true;
+        a_prev = a_cur; f_prev = phi; g_prev = dphi; have_prev_ok = true;
         a_cur = (2.0 * a_cur < alpha_max) ? 2.0 * a_cur : alpha_max;
     }
-    /* Budget exhausted: fall back to the last accepted Armijo point. */
+    /* Budget exhausted: fall back to the last accepted Armijo point.  When
+     * the expansions multiplied the first trial step FM_LS_UNBOUNDED_STEP-fold
+     * (or until f overflowed) with the slope still steep, the objective falls
+     * without bound along d: say so in g_fm_ls_unbounded for the caller
+     * (NMinimize::ubnd; BFGS stops). */
     if (have_prev_ok) {
         double phi, dphi;
         if (fm_lbfgs_phi(c, x, d, a_prev, xa, ga, &phi, &dphi)) {
+            if (a_prev >= FM_LS_UNBOUNDED_STEP * a_first && phi < f0)
+                g_fm_ls_unbounded = true;
             *f_out = phi; *a_out = a_prev; return true;
         }
     }
     return false;
 }
+
+bool g_fm_ls_unbounded = false;
 
 /* The shared body of L-BFGS-B (steepest == false) and of the projected
  * steepest-descent "Gradient" method (steepest == true): the same projected
@@ -213,7 +269,8 @@ static bool fm_lbfgsb_core(Expr* f, size_t n,
                            const FmBox* boxes,
                            const FmOpts* opts,
                            double* fx_out, bool steepest) {
-    size_t m = FM_LBFGS_DEFAULT_M;
+    /* "StepMemory" -> m of Method -> {"QuasiNewton", ...} sets the depth */
+    size_t m = opts->step_memory > 0 ? (size_t)opts->step_memory : FM_LBFGS_DEFAULT_M;
     FmLbfgsMem mem;
     mem.n = n; mem.m = m; mem.cnt = 0; mem.head = 0; mem.gamma = 1.0;
     mem.S   = (double*)malloc(sizeof(double) * m * n);

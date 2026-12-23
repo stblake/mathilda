@@ -156,10 +156,19 @@ static void test_cross_in_tray(void) {
 }
 
 static void test_shubert(void) {
-    /* 18 global minima, f = -186.7309. */
+    /* 18 global minima, f = -186.7309.  The basins are ~0.3 wide: the
+     * 400-point simplicial complex puts no minimiser-pool vertex in one, and
+     * 400 passed only because the old step-capped BFGS polish happened to
+     * jump from (-0.625, 1.875) across several basins into a global one.  The
+     * strong-Wolfe polish stays in the seed's basin, as a local solver
+     * should; 800 points seed a global basin.  Sobol finds it from 100. */
     check_true("Abs[First[NMinimize[{(Sum[j Cos[(j+1)x+j],{j,1,5}])"
                "(Sum[j Cos[(j+1)y+j],{j,1,5}]), -10<=x<=10 && -10<=y<=10}, {x,y}, "
-               "Method->{\"SHGO\",\"SearchPoints\"->400}]] - (-186.7309)] < 1.*^-2");
+               "Method->{\"SHGO\",\"SearchPoints\"->800}]] - (-186.7309)] < 1.*^-2");
+    check_true("Abs[First[NMinimize[{(Sum[j Cos[(j+1)x+j],{j,1,5}])"
+               "(Sum[j Cos[(j+1)y+j],{j,1,5}]), -10<=x<=10 && -10<=y<=10}, {x,y}, "
+               "Method->{\"SHGO\",\"SearchPoints\"->400,\"SamplingMethod\"->\"Sobol\"}]]"
+               " - (-186.7309)] < 1.*^-2");
 }
 
 static void test_styblinski_tang_2d(void) {
