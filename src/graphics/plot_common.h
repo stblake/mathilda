@@ -94,6 +94,9 @@ Expr* eval_color_function3(Expr* color_fn,
  * the evaluator to re-dispatch; NULL otherwise (the caller proceeds). */
 Expr* plot_redispatch_list_body(const Expr* res, size_t nspecs);
 
+/* As above, also unpacking rows of coordinate tuples for curves. */
+Expr* plot_parametric_body(const Expr* res, bool two_iter, size_t dim);
+
 /* Evaluate a Manipulate / Animate control spec {var, min, max, ...} WITHOUT
  * evaluating the control variable: the variable is local to the control, so a
  * global value of it must not turn {x, 0, 1} into {5, 0, 1} (audit

@@ -1161,6 +1161,11 @@ Out[7]= -Graphics3D-  (* cube box: z filled to full height (default is {1,1,0.4}
 ```
 
 ## ParametricPlot
+A computed table can supply several curves in each row.
+`ParametricPlot[Table[{{t,a},{t,a+1/2}}, {a,0,2}], {t,0,1}]`
+draws six curves. Multiple rows of consecutive coordinate pairs work too.
+`ParametricPlot3D` uses triples. This applies to one-parameter curves.
+
 `ColorFunction` receives `f[x, y, t]` for a curve (each scaled to `[0, 1]` unless
 `ColorFunctionScaling -> False`), so `Hue[#]&` colours by `x`. `Mesh` uses the
 shared grammar: on a curve `n` marks `n` points equally spaced in `t`, `{t1, ...}`

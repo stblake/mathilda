@@ -428,6 +428,23 @@ void test_issue224_range_padding(void) {
     assert_eval_leak_free("Plot[x, {x, 0, 1}, PlotRange -> {0, 1}]");
 }
 
+void test_issue220_tables_of_curves(void) {
+    assert_eval_eq("Count[ParametricPlot[Table[{{t, a}, {t, a + 1/2}}, {a, 0, 2}], "
+                   "{t, 0, 1}], _Line, Infinity]", "6", 0);
+    assert_eval_eq("Count[ParametricPlot[Table[{t, a, t, a}, {a, 0, 2}], "
+                   "{t, 0, 1}], _Line, Infinity]", "6", 0);
+    assert_eval_eq("Count[ParametricPlot[{{t, 1, t, 2}, {t, 3, t, 4}}, "
+                   "{t, 0, 1}], _Line, Infinity]", "4", 0);
+    assert_eval_eq("Count[ParametricPlot[Table[{t, a, t, a + 1}, {a, 1}], "
+                   "{t, 0, 1}], _Line, Infinity]", "2", 0);
+    assert_eval_eq("Count[ParametricPlot[{t, 1, t, 2}, {t, 0, 1}], _Line, Infinity]", "0", 0);
+    assert_eval_eq("Count[ParametricPlot3D[Table[{{u, a, 0}, {u, a, 1}}, {a, 0, 2}], "
+                   "{u, 0, 1}], _Line, Infinity]", "6", 0);
+    assert_eval_eq("Count[ParametricPlot3D[Table[{u, a, 0, u, a, 1}, {a, 0, 2}], "
+                   "{u, 0, 1}], _Line, Infinity]", "6", 0);
+    assert_eval_leak_free("ParametricPlot[Table[{{t, a}, {t, a + 1}}, {a, 0, 1}], {t, 0, 1}]");
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -457,6 +474,8 @@ int main(void) {
     TEST(test_issue229_exact_plot_samples);
 
     TEST(test_issue224_range_padding);
+
+    TEST(test_issue220_tables_of_curves);
 
     printf("All graphics option tests passed.\n");
     return 0;

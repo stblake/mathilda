@@ -1025,6 +1025,17 @@ Expr* plot_style_color(const Expr* directive, const Expr* base) {
     return expr_copy((Expr*)base);
 }
 
+static Expr* with_plot_body(const Expr* res, Expr* ev) {
+    /* a fresh node: expr_copy is a refcount bump and must not be written through */
+    size_t n = res->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * n);
+    a[0] = ev;
+    for (size_t i = 1; i < n; i++) a[i] = expr_copy(res->data.function.args[i]);
+    Expr* out = expr_new_function(expr_copy(res->data.function.head), a, n);
+    free(a);
+    return out;
+}
+
 Expr* plot_redispatch_list_body(const Expr* res, size_t nspecs) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 1 + nspecs) return NULL;
     const Expr* body = res->data.function.args[0];
@@ -1065,14 +1076,67 @@ Expr* plot_redispatch_list_body(const Expr* res, size_t nspecs) {
     bool is_list = ev->type == EXPR_FUNCTION && ev->data.function.head->type == EXPR_SYMBOL
                    && ev->data.function.head->data.symbol.name == SYM_List;
     if (!is_list || expr_eq(ev, body)) { expr_free(ev); return NULL; }
-    /* a fresh node: expr_copy is a refcount bump and must not be written through */
-    size_t n = res->data.function.arg_count;
-    Expr** a = malloc(sizeof(Expr*) * n);
-    a[0] = ev;
-    for (size_t i = 1; i < n; i++) a[i] = expr_copy(res->data.function.args[i]);
-    Expr* out = expr_new_function(expr_copy(res->data.function.head), a, n);
-    free(a);
-    return out;
+    return with_plot_body(res, ev);
+}
+
+static bool list_of_lists(const Expr* e) {
+    if (!head_named(e, SYM_List) || !e->data.function.arg_count) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (!head_named(e->data.function.args[i], SYM_List)) return false;
+    return true;
+}
+
+/* A computed table can give several curves per row, as lists of
+ * tuples or as consecutive coordinates. Unpack before styling and
+ * compilation so every curve takes the usual single-tuple path. */
+Expr* plot_parametric_body(const Expr* res, bool two_iter, size_t dim) {
+    const Expr* body = res->data.function.args[0];
+    Expr* rd = NULL;
+    if (!list_of_lists(body)) {
+        rd = plot_redispatch_list_body(res, two_iter ? 2 : 1);
+        if (!rd) return NULL;
+        body = rd->data.function.args[0];
+        if (!list_of_lists(body)) return rd;
+    }
+    size_t rows = body->data.function.arg_count;
+    bool table = head_named(res->data.function.args[0], SYM_Table);
+    if (two_iter || (!table && rows == 1 && !list_of_lists(body->data.function.args[0]))) return rd;
+    bool nested = table || rows == 1;
+
+    Expr** row = body->data.function.args;
+    size_t count = 0;
+    for (size_t i = 0; i < rows; i++) {
+        size_t n = row[i]->data.function.arg_count;
+        if (nested && list_of_lists(row[i])) {
+            for (size_t j = 0; j < n; j++)
+                if (row[i]->data.function.args[j]->data.function.arg_count != dim) return rd;
+            count += n;
+        } else {
+            if (!n || n % dim) return rd;
+            count += n / dim;
+        }
+    }
+    if (count == rows) return rd;
+
+    Expr** tuples = malloc(count * sizeof(*tuples));
+    size_t k = 0;
+    for (size_t i = 0; i < rows; i++) {
+        Expr** items = row[i]->data.function.args;
+        size_t n = row[i]->data.function.arg_count;
+        if (nested && list_of_lists(row[i])) {
+            for (size_t j = 0; j < n; j++) tuples[k++] = expr_copy(items[j]);
+        } else {
+            for (size_t j = 0; j < n; j += dim) {
+                Expr* coords[3];
+                for (size_t d = 0; d < dim; d++) coords[d] = expr_copy(items[j + d]);
+                tuples[k++] = expr_new_function(expr_new_symbol(SYM_List), coords, dim);
+            }
+        }
+    }
+    Expr* curves = expr_new_function(expr_new_symbol(SYM_List), tuples, count);
+    free(tuples);
+    expr_free(rd);
+    return with_plot_body(res, curves);
 }
 
 bool parse_plot_points_pair(const char* head, Expr* rhs, long* nx, long* ny) {
