@@ -325,6 +325,11 @@ static void test_option_and_smooth(void) {
     exec("c2 = 0; NDSolveValue[{y''[t] == -y[t] + Cos[t]/10, y[0] == 1, y'[0] == 0}, y[10], {t, 0, 10}, "
          "StepMonitor :> c2++, Method -> {\"DiscontinuityProcessing\" -> False}];");
     check_true("c1 == c2 && c1 > 0");
+    /* ... also with the method named: {Automatic, "DiscontinuityProcessing" -> False}
+     * left {Automatic}, read as a configured ExplicitRungeKutta (29 steps, not 31) */
+    exec("c3 = 0; NDSolveValue[{y''[t] == -y[t] + Cos[t]/10, y[0] == 1, y'[0] == 0}, y[10], {t, 0, 10}, "
+         "StepMonitor :> c3++, Method -> {Automatic, \"DiscontinuityProcessing\" -> False}];");
+    check_true("c1 == c3");
     /* a switch under a function not defined for every real argument stays
      * live: Max[p, 0]^(3/2) frozen to p^(3/2) is complex just past p = 0 */
     check_true("(NDSolveValue[{p''[x] == Max[p[x], 0]^(3/2), p[0] == 1, p'[0] == -2}, p[3], {x, 0, 3}]; "

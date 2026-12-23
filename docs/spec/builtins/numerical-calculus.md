@@ -3088,6 +3088,98 @@ The default action, and `Throw[_, "StopIntegration"]`, is `"StopIntegration"`.
 
 **DiscreteVariables.** `DiscreteVariables -> {a, ...}` makes each listed variable a state with `a' == 0`, reset by events (`WhenEvent[t == 1/2, a[t] -> -1]`). Its InterpolatingFunction is piecewise constant.
 
+### Discontinuity processing
+
+A right-hand side that contains a function which switches along a surface `g(t, y) = 0` is not
+smooth there, and an error-controlled integrator that steps across the surface fights the kink. Where
+the field points into the surface from both sides the solution should slide along it; an integrator
+that does not know this chatters across it with ever smaller steps. `y'[t] == -Sign[y[t] - 1/2],
+y[0] == 1` used to stop with `NDSolve::ndsz` at `t = 0.5` under every method (Automatic first
+handed the chattering to BDF as "stiff"), and `y[2]` extrapolated to `-9.9*^24`.
+
+By default, NDSolve processes these functions (`src/numerical_calculus/ndsolve_discont.c`), as the
+reference does:
+
+- **What is a switching function.** `Sign`, `UnitStep`, `HeavisideTheta`, `Boole`, `If`
+  (three arguments), `Piecewise`, `Which` (with a final `True` clause), and the comparisons
+  (`Less`, `Greater`, `LessEqual`, `GreaterEqual`, `Positive`, `Negative`, `NonNegative`,
+  `NonPositive`, `Inequality`, with `And`/`Or`/`Not`/`Xor`) in their conditions; the
+  integer-valued `Floor`, `Ceiling`, `Round` (also with a step argument), and through them
+  `IntegerPart`, `FractionalPart`, `Mod` and `Quotient` (modulus free of `t` and the state); and
+  the functions whose derivative switches, `Abs`, `Ramp`, `Max`, `Min` and `Clip`. A function whose
+  argument is free of `t` and the state (`Sign[Pi - 3]`) is not a switch. `Equal`/`Unequal`
+  conditions (a surface of measure zero) are left as they are.
+- **Frozen branches.** Each switching surface gets a discrete branch variable, a state component
+  with zero derivative (as the reference's `NDSolve`s$nnn` discrete variables): `Sign[g] -> 2 w - 1`,
+  `UnitStep[g] -> w`, `Abs[g] -> (2 w - 1) g`, `Max[a, b] -> b + w (a - b)`,
+  `If[c, a, b] -> B a + (1 - B) b` with `B` the 0/1 arithmetic of the condition, `Floor[g] -> n`.
+  Uses of one surface share one variable (`g > 0` and `g < 0` are `w` and `1 - w`). Between
+  switches the right-hand side is smooth, so every method keeps its order and its step, and the
+  compiled, Taylor-tape and BLAS fast paths all apply (the branch variables are ordinary state
+  components to them).
+- **Crossing.** Each surface is an internal event of the WhenEvent layer, located on the step's
+  frozen branch, whose analytic continuation past the surface makes the location as accurate as
+  the solution. A frozen branch gives the step-size control no reason to slow down near a surface,
+  so a step may span several crossings (`Sign[Sin[50 t]]` with steps of 0.3): the surface function
+  is marched along the step's cubic Hermite interpolant, each sample no farther than half the
+  distance to zero its slope and curvature predict, and a sign change found there is confirmed on
+  the method's own states. The event resets the branch and the step restarts there (every
+  integration loop, explicit, stiff, multistep and MPFR, already restarts at a WhenEvent reset); the
+  `InterpolatingFunction` carries the switch as a repeated abscissa with the two one-sided slopes.
+  A surface in `t` alone (`UnitStep[t - 1]`, `Floor[t]`, `Piecewise` in `t`) is located to the
+  rounding of `t`. A switch exactly at the end of the range makes no repeated node there.
+- **Sliding (Filippov).** If at a crossing the field points into the surface from both sides
+  (`dg/dt < 0` with the branch on the `g > 0` side and `> 0` with the other, along the direction of
+  integration), the solution slides along the surface: a sliding flag (a second discrete component)
+  replaces the branch value by its equivalent value `sigma = G(lo) / (G(lo) - G(hi))`, where `G(v)`
+  is `dg/dt` with the branch at `v`, which makes the field the convex combination of the two
+  one-sided fields that is tangent to the surface. For a field affine in the branch (every use above
+  but a nonlinear one such as `Exp[Sign[g]]`) that is the switch's equivalent value: `Sign -> 0`
+  for `y' == -Sign[y - 1/2]`, `Sign -> -10 x` for the stuck Coulomb oscillator `x'' == -x -
+  Sign[x']/10`; any other field slides on `If[m > 1/2, f(lo) + (sigma - lo)(f(hi) - f(lo)), f]`,
+  the Filippov combination itself. Sliding ends when `sigma` reaches a branch value, i.e. when the
+  field on that side turns away from the surface (`x' == -Sign[x] + y` leaves `x = 0` when `y`
+  reaches 1). On the surface at the initial point the field decides: `y' == -Sign[y], y[0] == 0`
+  slides (`y = 0`), `y' == Sign[y], y[0] == 0` leaves on the side the field points to (`y = t`).
+- **Events and resets.** After any event every switch is reconciled with the post-event state: a
+  WhenEvent reset that jumps across a surface (the bouncing ball `y'' == -9.8 - 0.1 y' Abs[y']`,
+  whose reset flips the sign of `y'` and with it the branch of `Abs[y']`) gets the new branch at
+  once, and a surface met at the same time as a WhenEvent (`WhenEvent[t == 1, ...]` with
+  `UnitStep[t - 1]`) gets its branch from the field's direction.
+- **Where a frozen branch cannot be continued.** A frozen branch is evaluated up to one step past
+  its surface before the event is located, so a switch is frozen only where every enclosing
+  function is defined for all real arguments (sums, products, integer powers, constant bases, `Exp`,
+  `Sin`, `Cos`, `Sinh`, `Cosh`, `Tanh`, `ArcTan`); under any other head it stays live, as without
+  processing. `Max[p, 0]^(3/2)` frozen to `p^(3/2)` would be complex just past `p = 0`, as would
+  `Sqrt[Abs[y]]` frozen to `Sqrt[y]`.
+- **A branch that cannot be continued.** When a branch of an `If`/`Piecewise`/`Which` is not
+  defined beyond its surface (it contains `Sqrt`, `Log`, a negative or fractional power, ...: only
+  sums, products, natural powers, `Exp`, `Sin`, `Cos`, `Sinh`, `Cosh`, `Tanh`, `ArcTan` and `Abs`
+  count as safe), the right-hand side keeps the live choice (`If[y > 0, -Sqrt[y], 0]` stays an
+  `If` on `y > 0`); the surface is still an event, so sliding is still detected.
+  `y' == If[y > 0, -Sqrt[y], 0], y[0] == 1` gives `y = (1 - t/2)^2` to `t = 2` and `0` after it
+  (the reference: `y[3] = 0.25`, the frozen branch continued past the surface).
+- **Scope.** ODE initial-value problems at machine and arbitrary precision (`WorkingPrecision`), with
+  every method; boundary-value problems through their shooting IVPs; `ParametricNDSolve`. Not:
+  delay equations, complex-valued ODEs, DAEs, the method of lines (their right-hand sides are left
+  as they are). The reduced state grows by one component per surface and one per surface that can
+  slide; their error estimates are zero, so the WRMS norm is taken over a few more components.
+- **Option.** `Method -> {"DiscontinuityProcessing" -> False}` (also with a method:
+  `Method -> {"BDF", "DiscontinuityProcessing" -> False}`, or `{Automatic, ...}`) turns it off: the
+  right-hand side is integrated as given. The rule is taken out of the sub-options the
+  time integrator reads, so no method rejects it.
+- **Statistics.** `NDSolve`DiscontinuityStatistics[]` gives `<|"Switches" -> ..., "Crossings" -> ...,
+  "SlidingModes" -> ..., "Reconciliations" -> ...|>` for the last initial-value solve.
+
+| Problem | Mathilda | the reference | processing off |
+|---|---|---|---|
+| `y' == -Sign[y - 1/2]`, `y[2]` | `0.5` exactly, 13 steps | `0.5`, 16 steps | `ndsz` at 0.5, `-9.9*^24` |
+| Coulomb `x'' == -x - Sign[x']/10`, `x[20]` | `1.5*^-8` (exact 0), 198 steps | `9.9*^-9`, 223 steps | `4.3*^12` |
+| relay `x'' == -Sign[x]`, `x[10]` | error `3*^-14` | error `1e-11` | error `4*^-6` |
+| `Sign[Sin[50 t]]`, `y[3]` | error `2*^-15` | (see benchmarks) | error `0.25` |
+| `If[y > 0, -Sqrt[y], 0]`, `y[3]` | `-3*^-24` (exact 0) | `0.25` | — |
+| Coulomb at `WorkingPrecision -> 30`, `x[5]` | error `1.3*^-18`, 20 steps | | error `8*^-5`, 247207 steps |
+
 ### ParametricNDSolve, ParametricNDSolveValue
 
 `ParametricNDSolveValue[eqns, expr, {t, t0, t1}, pars]` gives a ParametricFunction pf. `pars` is `{p1, ...}` or `{{p1, lo, hi}, ...}`.
@@ -3343,6 +3435,12 @@ variable-order (1–5); Adams is adaptive variable-step but capped at order 2. W
   an explicit Runge–Kutta pair chosen by the goal, with a stiffness watchdog that switches to BDF. On the non-stiff
   benchmark set at the same goals, it is 10-1000x more accurate than the reference's Automatic. It spends more
   evaluations at loose goals and fewer at tight ones.
+- **Discontinuity processing** also freezes `Abs`, `Max`, `Min`, `Clip` and `Ramp` (the reference
+  leaves them in the right-hand side: they are continuous, only their derivative switches), so the
+  integrator keeps its order across their kinks; and a branch undefined beyond its surface keeps
+  the live choice instead of being continued (the reference gives `y[3] = 0.25` for
+  `y' == If[y > 0, -Sqrt[y], 0], y[0] == 1`; the solution is 0). `NDSolve`DiscontinuityStatistics[]`
+  is a Mathilda extension.
 
 ### Examples
 

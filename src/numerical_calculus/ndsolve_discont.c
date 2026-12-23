@@ -748,6 +748,20 @@ static bool dc_disabled(NdProblem* P, NdOpts* o) {
     size_t m = 0;
     for (size_t i = 0; i < n; i++)
         if (!dc_is_dp_rule(l->data.function.args[i])) a[m++] = expr_copy(l->data.function.args[i]);
+    /* ... nor is {Name} alone: the name is already o->method */
+    if (m == 1 && dc_head(a[0]) != SYM_Rule && dc_head(a[0]) != SYM_RuleDelayed) {
+        expr_free(a[0]);
+        m = 0;
+    }
+    if (m == 0) {
+        /* {"DiscontinuityProcessing" -> v} alone: no sub-options left, so the
+         * method is plain Automatic (an empty list read as a configured
+         * ExplicitRungeKutta, with that method's default controller, not
+         * Automatic's tuned one: a smooth problem took 29 steps against 31) */
+        free(a);
+        o->method_subopts = NULL;
+        return off;
+    }
     Expr* fl = expr_new_function(expr_new_symbol(SYM_List), a, m);
     free(a);
     o->method_subopts = fl;
