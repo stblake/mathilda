@@ -3106,6 +3106,73 @@ The machine right-hand side compiles in more cases than before:
 
 `NDSolve`CompileStatistics[]` reports how many right-hand sides ran compiled and how many fell back to the interpreter (`{"Compiled" -> n, "Interpreted" -> m}`); `["Reset"]` zeroes the counts. The one cliff left on the benchmark probe (`benchmarks/ndsolve/core/cliffs.m`) is `Clip`, which has no lowering in `Compile[]`.
 
+### Stiff and multistep methods
+
+Every method below runs in one time loop (`src/numerical_calculus/ndsolve_stiff_driver.c`)
+that owns both integration directions, `MaxSteps`, `WhenEvent` (located through each
+method's own dense output), `StepMonitor`, the solution table and method switching. Work
+counts of the last machine-precision solve are available from
+``Internal`NDSolveStatistics[]`` (steps, rejected steps, RHS / Jacobian evaluations, LU
+factorisations, linear solves, Newton iterations, method switches, Jacobian kind).
+
+| `Method ->` | Algorithm | Sub-options |
+|---|---|---|
+| `"ImplicitRungeKutta"` | Implicit Runge–Kutta of any order: Gauss, RadauIA, RadauIIA, LobattoIIIA/B/C | `"Coefficients"` (default `"ImplicitRungeKuttaGaussCoefficients"`), `"DifferenceOrder"` (default 10; 5 for RadauIIA), `"ImplicitSolver" -> "Newton" \| "FixedPoint"`, `"NewtonTolerance"`, `"MaxIterations"` |
+| `"Radau"` | RadauIIA, 3 stages, order 5 (RADAU5 / scipy Radau) | as `"ImplicitRungeKutta"` |
+| `"BackwardEuler"`, `"ImplicitMidpoint"`, `"ImplicitTrapezoid"` | the one-stage RadauIIA, one-stage Gauss and two-stage LobattoIIIA methods, adaptive | |
+| `"BDF"` | variable-order (1–5) BDF, quasi-constant step with interpolated history (ode15s / scipy BDF design) | `"MaxDifferenceOrder"` (5), `"NDF" -> True` (numerical differentiation formulas, = scipy's BDF) |
+| `"NDF"` | `{"BDF", "NDF" -> True}` | |
+| `"Adams"` | variable-order (1–12) Adams–Moulton in variable-coefficient Nordsieck form (CVODE/VODE), functional iteration | `"MaxDifferenceOrder"` (12) |
+| `"VODE"`, `"ZVODE"` | variable-coefficient Nordsieck BDF (orders 1–5, modified Newton) or Adams (scipy `ode` `vode`/`zvode`); a complex system runs in its real form | `"Method" -> "BDF"` (default) \| `"Adams"`, `"MaxDifferenceOrder"` |
+| `"LSODA"`, `"odeint"` | Petzold's LSODA: LSODE Nordsieck Adams (1–12) ↔ BDF (1–5) with automatic stiffness switching | `"MaxDifferenceOrder"`, `"MaxStiffDifferenceOrder"` |
+| `"StiffnessSwitching"` | explicit Runge–Kutta (DOPRI5) ↔ stiff method, switching on a stability-limited step and back | `Method -> {nonstiff, stiff}`; stiff one of `"BDF"` (default), `"Radau"`, `"ImplicitRungeKutta"`, `"Extrapolation"`, a linearly implicit method |
+| `"LinearlyImplicitEuler"`, `"LinearlyImplicitMidpoint"`, `"LinearlyImplicitModifiedMidpoint"` | linearly implicit (Rosenbrock-type) base methods: one LU per step, no Newton; alone, at their own order with a step-doubling estimate | `"StabilityTest"` (True) |
+| `{"Extrapolation", Method -> "LinearlyImplicit…"}` | extrapolation of the linearly implicit methods: SEULEX (Euler, harmonic sequence) and SODEX (Bader–Deuflhard midpoint, sequence 2, 6, 10, 14, 22, …), Hairer's order/step control | `"MaxDifferenceOrder"` (columns), `"StabilityTest"` |
+
+**Jacobian.** The structural sparsity of df/dy is read off the reduced right-hand sides.
+Each structural non-zero is differentiated symbolically and compiled (constant entries need
+no program); a system whose pattern is narrow (the method of lines) is stored and factored
+as a band. Beyond 1500 structural non-zeros, or when an entry cannot be differentiated or
+compiled, the Jacobian is formed by band-coloured forward differences (or the shared
+CPR-coloured differences) over the compiled right-hand side. A compiled linear operator
+supplies its constant matrix.
+
+**Linear algebra and reuse.** Iteration matrices are (a + i b) I − J, factored by LAPACK
+(dgetrf/dgbtrf, zgetrf/zgbtrf) when present, an in-house partial-pivoting LU otherwise. An
+implicit Runge–Kutta method is decoupled through the eigen-decomposition of A⁻¹ (cached per
+family and stage count): one real LU per real eigenvalue, one complex LU per conjugate pair.
+Factors are kept while the step is unchanged and Jacobians while Newton converges (Radau:
+refreshed only when the convergence rate exceeds 10⁻³; BDF: only when Newton fails with an
+old one; Nordsieck engines: every 20 steps or on failure, LU while h l₀ changes < 30 %). So
+LU factorisations and Jacobians are far fewer than steps.
+
+**Error control.** Implicit Runge–Kutta: the embedded estimate g₀ h f(y₀) + Σ eⱼ h Fⱼ
+filtered through (I − h g₀ J)⁻¹ (RADAU5's filter, same factor as the Newton iteration),
+recomputed with f(y₀ + err) after a rejection; Gustafsson's predictive controller. BDF:
+error constant × the corrector difference, order chosen from orders q−1, q, q+1 every
+q + 1 steps. Nordsieck engines: LSODE / CVODE tests.
+
+**Automatic.** The default method stays the explicit Dormand–Prince pair, with a stiffness
+watchdog: a nonlinear power iteration estimates the spectral radius ρ of df/dy (one extra RHS
+evaluation per check; every step for 40 steps, then every 4th) and when h ρ exceeds the
+explicit stability boundary on 6 of the last 8 checks, the rest of the interval is handed to
+BDF. Non-stiff problems never switch (their results are unchanged); Robertson, Van der Pol
+μ = 10⁶, HIRES, Oregonator and E5 switch within a few dozen steps.
+
+**Dense output.** A solution computed (even in part) by a stiff method is interpolated by
+cubic Hermite polynomials through the nodes: the Taylor node derivatives used for non-stiff
+solutions are amplified by the stiff eigenvalues and are not used.
+
+**Exact coefficient tables.** ``NDSolve`ImplicitRungeKuttaGaussCoefficients[p, prec]`` and
+the five other families (`…RadauIACoefficients`, `…RadauIIACoefficients`,
+`…LobattoIIIACoefficients`, `…LobattoIIIBCoefficients`, `…LobattoIIICCoefficients`) give
+`{A, b, c}` for the member of order p (s = ⌈p/2⌉ stages for Gauss and Radau, ⌈p/2⌉ + 1 for
+Lobatto, as the reference): exact for `prec = Infinity` (rationals and radicals, `Root`
+objects where the node polynomial is not solvable), machine numbers for
+`MachinePrecision`, prec-digit numbers otherwise (nodes by Newton's method on the Legendre
+combination at the working precision, conditions B(s), C(s) / D(s) solved at that
+precision).
+
 ### Beyond / unlike the reference's NDSolve
 
 Supported: ODE initial-value problems — scalar, systems, and higher-order,
@@ -3132,6 +3199,18 @@ variable-order (1–5); Adams is adaptive variable-step but capped at order 2. W
   - events with `direction` are the inequality forms (`e > 0` for +1, `e < 0` for −1) or EventLocator's `"Direction"`;
   - `dense_output` is the InterpolatingFunction, which evaluates 1e6 packed points in 0.32 s (scipy 0.41 s, the reference 3.5 s);
   - `t_eval` is the InterpolatingFunction applied to a packed vector of times.
+- scipy names accepted as methods: `"Radau"`, `"NDF"`, `"VODE"`, `"ZVODE"`, `"odeint"`
+  (and `"BDF"`, `"LSODA"`, which the reference also has).
+- `"LobattoIIIA"` and `"LobattoIIIB"` coefficients work (the reference refuses them for
+  `"ImplicitRungeKutta"` with `NDSolve`ImplicitRungeKutta::cmsing`): the Newton iteration
+  runs on the invertible implicit block of A, the explicit stage is evaluated directly.
+- `"ImplicitRungeKutta"` default order is 10 (Gauss, 5 stages); the reference's `Automatic`
+  order is not documented.
+- `"BackwardEuler"`, `"ImplicitMidpoint"`, `"ImplicitTrapezoid"` are adaptive (embedded
+  filtered estimate); the reference has no top-level methods of these names.
+- `"StiffnessSwitching"`'s non-stiff side is the explicit Runge–Kutta pair and its default
+  stiff side BDF (the reference pairs explicit and linearly implicit extrapolation).
+- ``Internal`NDSolveStatistics[]`` has no reference counterpart.
 
 ### Examples
 

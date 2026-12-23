@@ -1399,6 +1399,7 @@ set(COMMON_SRC
     ../src/numerical_calculus/ndsolve_irk.c
     ../src/numerical_calculus/ndsolve_irk_coeffs.c
     ../src/numerical_calculus/ndsolve_bdf.c
+    ../src/numerical_calculus/ndsolve_hooked.c
     ../src/numerical_calculus/ndsolve_linimp.c
     ../src/numerical_calculus/ndsolve_cvode.c
     ../src/compile/compile.c

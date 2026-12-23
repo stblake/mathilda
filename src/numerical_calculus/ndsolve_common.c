@@ -971,7 +971,12 @@ NdStatus nd_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o, NdSolut
     P->tol.rtol = tol.rtol; P->tol.atol = tol.atol;
     if (P->delay) nd_delay_set_solution(P->delay, sol);
     /* [stiff] the stiff/multistep family runs its own loop (ndsolve_stiff_driver.c) */
-    if (nd_stiff_handles(S, o)) {
+    /* not for a problem that brings its own Newton solve (the method of lines,
+     * finite elements: P->newton_hook, a sparse / mass-matrix iteration the
+     * stiff loop's own dense or banded LU would bypass -- fem_evolution
+     * crashed there) */
+    if (P->newton_hook) S = nd_hooked_counterpart(S);   /* the classic implicit steppers */
+    else if (nd_stiff_handles(S, o)) {
         NdStatus ms = nd_stiff_integrate(P, S, o, sol);
         nd_solution_sort(sol);
         return ms;
@@ -979,6 +984,7 @@ NdStatus nd_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o, NdSolut
     /* Multistep methods run their own history-managed loop. */
     if (S->flags & ND_MULTISTEP) {
         NdStatus ms = (S == &nd_stepper_adams) ? nd_multistep_adams(P, o, sol)
+                    : (S == &nd_stepper_bdf_hooked) ? nd_multistep_bdf_hooked(P, o, sol)
                                                : nd_multistep_bdf(P, o, sol);
         nd_solution_sort(sol);
         return ms;

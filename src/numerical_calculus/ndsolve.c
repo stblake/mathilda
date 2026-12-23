@@ -505,6 +505,8 @@ static const struct { const char* name; NdMethodClass cls; } ND_METHOD_TABLE[] =
     { "EventLocator",       ND_MC_CTRL },
     { "MethodOfLines",      ND_MC_PDE  },
     { "FiniteElement",      ND_MC_PDE  },
+    { "Extrapolation",      ND_MC_IVP  },   /* [stiff] linearly implicit sub-methods
+                                               (ndsolve_stiff_driver.c); [rk] explicit */
     /* ---- other areas: add one line per method above this marker ---- */
 };
 

@@ -407,6 +407,11 @@ NdStatus nd_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o,
  * dedicated fixed-step loop; nd_integrate dispatches to these for the
  * ND_MULTISTEP steppers.  The initial node must NOT be pre-recorded. */
 NdStatus nd_multistep_bdf(NdProblem* P, const NdOpts* o, NdSolution* sol);
+/* The classic implicit steppers for problems with their own Newton solve
+ * (P->newton_hook: method of lines, finite elements; ndsolve_hooked.c). */
+extern const NdStepper nd_stepper_bdf_hooked;
+NdStatus nd_multistep_bdf_hooked(NdProblem* P, const NdOpts* o, NdSolution* sol);
+const NdStepper* nd_hooked_counterpart(const NdStepper* S);
 NdStatus nd_multistep_adams(NdProblem* P, const NdOpts* o, NdSolution* sol);
 
 /* Shared: choose a fixed step for the multistep methods (Hairer initial step,
