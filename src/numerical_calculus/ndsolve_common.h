@@ -428,6 +428,30 @@ typedef enum {
 NdStatus nd_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o,
                       NdSolution* sol);
 
+/* ------------------------------------------------------------------ *
+ *  Services every machine-precision one-step driver provides          *
+ *  (the classic driver in ndsolve_common.c and the explicit family's  *
+ *  nd_osm_integrate in ndsolve_rk.c call the same functions, so a     *
+ *  problem's limits, monitors, events, delays, stiffness watchdog and *
+ *  abort polling do not depend on which driver runs it)              *
+ * ------------------------------------------------------------------ */
+/* The limits on a trial step h (signed, direction dir) from t toward target:
+ * MaxStepSize, MaxStepFraction of the span, and for a delay equation
+ * integrated forward no step longer than the smallest delay (each delayed
+ * point then lies in the computed part) and an end on the next breakpoint the
+ * step would cross.  Landing on `target` itself is the caller's. */
+double nd_limit_step(const NdProblem* P, const NdOpts* o, double t, double h,
+                     double target, double dir);
+/* Cooperative TimeConstrained and Ctrl-C poll: a compiled right-hand side
+ * never enters the evaluator, so the loop polls on every 64th value of its
+ * step counter n.  true = leave the loop now (the evaluator raises the abort
+ * at its next poll). */
+bool nd_poll_stop(int64_t n);
+/* StepMonitor at the accepted node (t, Y), with t and the state bound.  true
+ * when a Throw / Abort[] (from it or from earlier user code) is unwinding:
+ * the driver then returns ND_ERR_UNWIND. */
+bool nd_step_monitor(NdProblem* P, const NdOpts* o, double t, const double* Y);
+
 /* Multistep integrators (BDF, Adams) manage their own history and run a
  * dedicated fixed-step loop; nd_integrate dispatches to these for the
  * ND_MULTISTEP steppers.  The initial node must NOT be pre-recorded. */

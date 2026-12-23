@@ -21,6 +21,7 @@
  * (BDF) after a few dozen steps instead of grinding through 10^6 of them. */
 #include "ndsolve_stiff.h"
 #include "ndsolve_events.h"
+#include "ndsolve_rk.h"   /* the explicit engine's Dormand-Prince method object */
 #include "../sym_names.h"
 #include "../sym_intern.h"
 #include "../eval.h"
@@ -625,12 +626,15 @@ NdStatus nd_stiff_watch_resume(NdProblem* P, const NdOpts* o, NdSolution* sol,
 /* ------------------------------------------------------------------ *
  *  Explicit engine (non-stiff side of StiffnessSwitching)             *
  * ------------------------------------------------------------------ */
+/* The step is the Dormand-Prince 5(4) method object of the explicit family
+ * (ndsolve_rk.c, the default method's own pair and controller), driven here
+ * one step at a time so the loop can switch engines between steps. */
 typedef struct {
     NdsEngine base;
-    const NdStepper* S;
+    NdOsm* M;
     size_t d;
     double h;
-    double *yn, *yerr, *K, *v, *yp, *fp;
+    double *yn, *v, *yp, *fp;
     int hist, nchk;
     long nstep;
     double last_h;
@@ -638,31 +642,32 @@ typedef struct {
 
 static void exp_restart(NdsEngine* E_, NdsCtx* C, double h) {
     ExpEngine* E = (ExpEngine*)E_;
-    E->h = h > 0.0 ? h : nds_initial_step(C, E->S->order);
+    E->h = h > 0.0 ? h : nds_initial_step(C, E->M->order);
     E->hist = 0; E->nchk = 0; E->nstep = 0;
     memset(E->v, 0, sizeof(double) * E->d);
 }
 
 static NdStatus exp_step(NdsEngine* E_, NdsCtx* C) {
     ExpEngine* E = (ExpEngine*)E_;
+    NdOsm* M = E->M;
     NdProblem* P = C->P;
     size_t d = E->d;
-    bool fsal = (E->S->flags & ND_FSAL) != 0;
+    int q = M->q + 1;
     for (;;) {
         if (E->h < nds_hmin(C, C->t)) return ND_ERR_STEPSIZE;
         bool last;
         double h = nds_clamp_step(C, E->h, &last);
-        P->fsal = fsal;
-        if (fsal) { P->fsal_cur = C->f; P->fsal_pending = E->fp; }
-        nds_stats.nfev += E->S->stages > 0 ? E->S->stages - (fsal ? 1 : 0) : 4;
-        bool ok = E->S->single_step(E->S, P, C->t, C->y, h, E->yn, E->yerr, E->K);
-        P->fsal = false; P->fsal_cur = P->fsal_pending = NULL;
+        long fev0 = M->nfev;
+        double err = 0.0, hn = 0.0;
+        bool ok = M->step(M, P, C->t, C->y, C->f, h, E->yn, M->fsal ? E->fp : NULL, &err, &hn);
+        nds_stats.nfev += M->nfev - fev0;
+        if (eval_unwind_pending()) return ND_ERR_UNWIND;
+        if (ok && !(err == err)) ok = false;          /* NaN: a failed sample */
         if (!ok) { E->h *= 0.5; nds_stats.rejects++; continue; }
-        double err = (E->S->flags & ND_ADAPTIVE) ? nds_norm(C, E->yerr, C->y, E->yn) : 0.0;
-        int q = (E->S->order < E->S->err_order ? E->S->order : E->S->err_order) + 1;
         if (err > 1.0) {
-            double fac = 0.9 * pow(1.0 / err, 1.0 / q);
-            if (fac < 0.2) fac = 0.2;
+            double fac = M->safety * pow(1.0 / err, 1.0 / q);
+            if (fac < M->rmin) fac = M->rmin;
+            if (fac > 1.0) fac = 1.0;
             E->h = fabs(h) * fac; nds_stats.rejects++;
             continue;
         }
@@ -671,11 +676,11 @@ static NdStatus exp_step(NdsEngine* E_, NdsCtx* C) {
         C->t_old = C->t;
         C->t = last ? C->t_end : C->t + h;
         memcpy(C->y, E->yn, sizeof(double) * d);
-        if (fsal) memcpy(C->f, E->fp, sizeof(double) * d);
+        if (M->fsal) memcpy(C->f, E->fp, sizeof(double) * d);
         else if (!nds_f(C, C->t, C->y, C->f)) return ND_ERR_SAMPLE;
-        double fac = err > 0.0 ? 0.9 * pow(1.0 / err, 1.0 / q) : 5.0;
-        if (fac < 0.2) fac = 0.2;
-        if (fac > 5.0) fac = 5.0;
+        double fac = err > 0.0 ? M->safety * pow(1.0 / err, 1.0 / q) : M->rmax;
+        if (fac < M->rmin) fac = M->rmin;
+        if (fac > M->rmax) fac = M->rmax;
         E->last_h = fabs(h);
         E->h = fabs(h) * fac;
         return ND_OK;
@@ -711,7 +716,8 @@ static int exp_stiffness(NdsEngine* E_, NdsCtx* C) {
 
 static void exp_destroy(NdsEngine* E_) {
     ExpEngine* E = (ExpEngine*)E_;
-    free(E->yn); free(E->yerr); free(E->K); free(E->v); free(E->yp); free(E->fp);
+    if (E->M) nd_osm_free(E->M);
+    free(E->yn); free(E->v); free(E->yp); free(E->fp);
     free(E);
 }
 
@@ -725,14 +731,13 @@ NdsEngine* nds_explicit_create(NdsCtx* C) {
     E->base.hnext = exp_hnext;
     E->base.stiffness = exp_stiffness;
     E->base.destroy = exp_destroy;
-    E->S = nd_default_stepper();
     E->d = C->d;
     size_t d = C->d;
-    E->yn = malloc(sizeof(double) * d); E->yerr = malloc(sizeof(double) * d);
-    E->K = E->S->stages > 0 ? malloc(sizeof(double) * (size_t)E->S->stages * d) : NULL;
+    E->M = nd_osm_build(C->P, C->o, NULL, "DOPRI5");
+    E->yn = malloc(sizeof(double) * d);
     E->v = calloc(d, sizeof(double)); E->yp = malloc(sizeof(double) * d);
     E->fp = malloc(sizeof(double) * 2 * d);
-    if (!E->yn || !E->yerr || !E->v || !E->yp || !E->fp) { exp_destroy(&E->base); return NULL; }
+    if (!E->M || !E->yn || !E->v || !E->yp || !E->fp) { exp_destroy(&E->base); return NULL; }
     return &E->base;
 }
 

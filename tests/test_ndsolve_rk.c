@@ -312,6 +312,54 @@ static void test_large_system(void) {
     check_le("Max[Table[Abs[(lxs[[k]][10] /. slin[[1]]) - Exp[-k/(10 nl) 10] Cos[(1 + k/nl) 10]], {k, 1, nl, 7}]]", 1e-7);
 }
 
+/* The services every one-step driver gives a problem hold in this driver too
+ * (shared with the classic driver, ndsolve_common.c): between-node event
+ * detection, StepMonitor / event Throws unwinding the call, a delay
+ * equation's step cap and breakpoints, MaxStepSize, the cooperative
+ * TimeConstrained poll; and the matrix-valued unknowns and the
+ * StiffnessSwitching explicit phase that run on this family's pairs. */
+static void test_driver_services(void) {
+    static const char* const ms[] = { "\"RK45\"", "\"DOP853\"", "\"RK23\"", "\"Extrapolation\"",
+                                      "\"ExplicitRungeKutta\"", "\"ExplicitEuler\"" };
+    char buf[512];
+    for (size_t i = 0; i < sizeof(ms) / sizeof(ms[0]); i++) {
+        /* Sin[50 y] with y = t: 15 zeros in (0, 1), most of them between nodes */
+        snprintf(buf, sizeof(buf), "Length[First[Reap[NDSolve[{y'[t] == 1, y[0] == 0, WhenEvent[Sin[50 y[t]] == 0, "
+                 "Sow[t]]}, y, {t, 0, 1}, Method -> %s, " G8 "]][[2]]]]", ms[i]);
+        check_range(buf, 15, 15);
+    }
+    check_le("Max[Abs[First[Reap[NDSolve[{y'[t] == 1, y[0] == 0, WhenEvent[Sin[50 y[t]] == 0, Sow[t]]}, y, {t, 0, 1}, "
+             "Method -> \"DOP853\", " G8 "]][[2]]] - Range[15] Pi/50]]", 1e-12);
+    check_true("v = Catch[NDSolve[{y'[t] == y[t], y[0] == 1}, y, {t, 0, 1}, Method -> \"DOP853\", "
+               "StepMonitor :> If[t > 0.5, Throw[t]]]]; NumberQ[v] && 0.5 < v < 0.8");
+    check_le("Abs[Catch[NDSolve[{y'[t] == y[t], y[0] == 1, WhenEvent[y[t] == 2, Throw[t]]}, y, {t, 0, 1}, "
+             "Method -> \"RK45\"]] - Log[2.]]", 1e-7);
+    /* y' = -y(t - 1), y = 1 for t <= 0: y(3) = -1/6 (piecewise polynomial,
+     * exact once the steps land on the breakpoints 1, 2) */
+    static const char* const dm[] = { "\"DOP853\"", "\"RK45\"", "\"Extrapolation\"", "\"ExplicitRungeKutta\"" };
+    for (size_t i = 0; i < sizeof(dm) / sizeof(dm[0]); i++) {
+        snprintf(buf, sizeof(buf), "Abs[NDSolveValue[{y'[t] == -y[t - 1], y[t /; t <= 0] == 1}, y[3], {t, 0, 3}, "
+                 "Method -> %s] + 1/6]", dm[i]);
+        check_le(buf, 1e-12);
+    }
+    expr_free(run("NDSolve[{y'[t] == -y[t], y[0] == 1}, y, {t, 0, 3}, MaxStepSize -> 1/10, Method -> \"RK45\"];"));
+    check_range(STEPS, 30, 40);
+    /* the compiled right-hand side never enters the evaluator: the driver polls */
+    check_true("TimeConstrained[NDSolve[{y'[t] == Cos[t] y[t], y[0] == 1}, y, {t, 0, 10^7}, MaxSteps -> Infinity, "
+               "Method -> \"DOP853\"], 0.5, \"late\"] === \"late\"");
+    /* a matrix-valued unknown: Y is the reshaped component array */
+    expr_free(run("mrot = {{0, 1}, {-1, 0}}; smat = NDSolve[{Y'[t] == mrot . Y[t], Y[0] == IdentityMatrix[2]}, Y, "
+                  "{t, 0, 10}, " G8 "];"));
+    check_true("Dimensions[Y[3] /. smat[[1]]] === {2, 2}");
+    check_le("Max[Abs[(Y[10] /. smat[[1]]) - {{Cos[10], Sin[10]}, {-Sin[10], Cos[10]}}]]", 1e-6);
+    /* StiffnessSwitching's explicit phase is the Dormand-Prince pair with its
+     * error control (it took unchecked steps of a stub stepper), both ways */
+    expr_free(run("sss = NDSolve[" HO ", y, {t, -10, 10}, Method -> \"StiffnessSwitching\", " G8 "];"
+                  "sst = Internal`NDSolveStatistics[];"));
+    check_le("Max[Abs[(y[10] /. sss[[1]]) - Cos[10]], Abs[(y[-10] /. sss[[1]]) - Cos[10]]]", 1e-6);
+    check_true("!sst[\"StiffnessDetected\"]");
+}
+
 int main(void) {
     test_mute_messages();
     symtab_init();
@@ -324,6 +372,7 @@ int main(void) {
     TEST(test_fixed_and_extrapolation);
     TEST(test_geometric);
     TEST(test_large_system);
+    TEST(test_driver_services);
 
     if (failures == 0) printf("\nAll NDSolve explicit one-step method tests passed.\n");
     else printf("\n%d checks FAILED.\n", failures);

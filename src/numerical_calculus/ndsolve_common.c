@@ -13,6 +13,8 @@
 #include "ndsolve_events.h"     /* WhenEvent location + actions */
 #include "ndsolve_delay.h"      /* delayed values of a DDE */
 #include "ndsolve_stiff.h"      /* [stiff] stiff/multistep family: steppers, loop, watchdog */
+#include "../core.h"            /* tc_deadline_passed: cooperative TimeConstrained */
+#include "../term/term_interrupt.h"
 #ifdef USE_LAPACK
 #include "../linalg/lapack.h"   /* dgbtrf_/dgbtrs_/dgetrf_/dgetrs_ */
 #endif
@@ -758,6 +760,38 @@ void nd_solution_push_jump(NdSolution* s, double t, const double* Y, const doubl
     }
 }
 
+/* ---- services shared by the one-step drivers (see ndsolve_common.h) ---- */
+double nd_limit_step(const NdProblem* P, const NdOpts* o, double t, double h,
+                     double target, double dir) {
+    double span = fabs(P->tmax - P->tmin);
+    double hmag = fabs(h);
+    if (o->max_step_size > 0.0 && hmag > o->max_step_size) hmag = o->max_step_size;
+    if (o->max_step_fraction > 0.0 && hmag > o->max_step_fraction * span)
+        hmag = o->max_step_fraction * span;
+    h = dir * hmag;
+    if (P->delay && dir > 0.0) {
+        double tm = nd_delay_min_tau(P->delay);
+        if (fabs(h) > tm) h = dir * tm;
+        double bp = nd_delay_next_breakpoint(P->delay, t);
+        if (bp < target && t + h > bp) h = bp - t;
+    }
+    return h;
+}
+
+bool nd_poll_stop(int64_t n) {
+    if ((n & 63) != 0) return false;
+    if (tc_deadline_passed()) { tc_note_deadline(); return true; }
+    return mth_interrupt_pending();   /* Ctrl-C: Abort[] follows */
+}
+
+bool nd_step_monitor(NdProblem* P, const NdOpts* o, double t, const double* Y) {
+    if (o->step_monitor) {
+        nd_bind_point(P, t, Y);
+        nd_fire_monitor(o->step_monitor);
+    }
+    return eval_unwind_pending();
+}
+
 /* Integrate in one direction from (start_t, start_Y) toward `target`.
  * The starting node is assumed already recorded by the caller. */
 static NdStatus nd_integrate_dir(NdProblem* P, const NdStepper* S, const NdOpts* o,
@@ -795,8 +829,6 @@ static NdStatus nd_integrate_dir(NdProblem* P, const NdStepper* S, const NdOpts*
 
     NdStatus status = ND_OK;
     int64_t steps = 0;
-    double h_cap = (o->max_step_size > 0.0) ? o->max_step_size : HUGE_VAL;
-    double frac_cap = (o->max_step_fraction > 0.0) ? o->max_step_fraction * span : HUGE_VAL;
     double* Ye = P->events ? malloc(sizeof(double) * d) : NULL;
     double* Yr = P->events ? malloc(sizeof(double) * d) : NULL;
     double* fa_ev = P->events ? malloc(sizeof(double) * d) : NULL;
@@ -804,20 +836,9 @@ static NdStatus nd_integrate_dir(NdProblem* P, const NdStepper* S, const NdOpts*
     if (P->events) nd_events_begin(P, start_t, start_Y);
 
     while ((target - t) * dir > 16.0 * DBL_EPSILON * (fabs(t) + 1.0)) {
-        /* clamp step magnitude */
-        double hmag = fabs(h);
-        if (hmag > h_cap) hmag = h_cap;
-        if (hmag > frac_cap) hmag = frac_cap;
-        h = dir * hmag;
-        /* a delay equation: no step longer than the smallest delay (each
-         * delayed point then lies in the computed part), and every step ends
-         * on the next breakpoint it would cross */
-        if (P->delay && dir > 0.0) {
-            double tm = nd_delay_min_tau(P->delay);
-            if (fabs(h) > tm) h = dir * tm;
-            double bp = nd_delay_next_breakpoint(P->delay, t);
-            if (bp < target && t + h > bp) h = bp - t;
-        }
+        if (nd_poll_stop(steps)) break;
+        /* MaxStepSize / MaxStepFraction, delay cap and breakpoints */
+        h = nd_limit_step(P, o, t, h, target, dir);
         /* land exactly on target */
         if ((t + h - target) * dir > 0.0) h = target - t;
         if (fabs(h) < 16.0 * DBL_EPSILON * (fabs(t) + 1.0)) { status = ND_ERR_STEPSIZE; break; }
@@ -865,11 +886,7 @@ static NdStatus nd_integrate_dir(NdProblem* P, const NdStepper* S, const NdOpts*
                 memcpy(P->fsal_cur, P->fsal_pending, sizeof(double) * d);
             } else if (!nd_rhs_real(P, t, Y, fn)) { status = ND_ERR_SAMPLE; break; }
             nd_solution_push(sol, t, Y, fn);
-            if (o->step_monitor) {
-                nd_bind_point(P, t, Y);
-                nd_fire_monitor(o->step_monitor);
-                if (eval_unwind_pending()) { status = ND_ERR_UNWIND; break; }
-            }
+            if (nd_step_monitor(P, o, t, Y)) { status = ND_ERR_UNWIND; break; }
             if (ev >= 0) {
                 unsigned fl = nd_events_fire(P, ev, t, Y, Yr);
                 if (fl & ND_EVF_STOP) break;

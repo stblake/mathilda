@@ -2389,6 +2389,9 @@ for a transcendental equation Solve cannot reduce.
 makes `y` a vector unknown; it is solved through components (`y'[x] == m.y[x]`
 threads into `n` scalar equations) and returned as
 `y -> Function[{t}, {if1[t], ..., ifn[t]}]`, so `y[1] /. sol` is the vector.
+A matrix (or any rectangular array) initial condition, `Y[0] == IdentityMatrix[2]`,
+is the same with `Times @@ Dimensions` components in row-major order (the layout
+`OrthogonalProjection`'s `"Dimensions" -> {n, p}` reads); `Y[t]` is the array.
 *Periodic events*: `WhenEvent[Mod[u, p] == c, ...]` (numeric `p > 0`, `0 <= c < p`)
 follows `Mod[u - c + p/2, p] - p/2`, which changes sign continuously at every
 `u = c + k p` (`Mod[t, 1] == 0` never changed sign and never fired). At

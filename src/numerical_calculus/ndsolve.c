@@ -24,7 +24,8 @@
 #include "../nc_accuracy.h"   /* shared AccuracyGoal/PrecisionGoal handling */
 #include "message.h"   /* mth_message: Quiet/Check funnel */
 #include "../print.h"  /* expr_to_string: NDSolve::ndnl / ::ndinnt */
-#include "../core.h"   /* tc_register_unwind_counter */
+#include "../core.h"   /* tc_register_unwind_counter, tc_deadline_passed */
+#include "../term/term_interrupt.h"   /* mth_interrupt_pending */
 #include <math.h>
 #include <float.h>
 #include <string.h>
@@ -1618,6 +1619,15 @@ static Expr* ndsolve_core(Expr* res, const char* forced_method) {
             nd_solution_free(&sol);
             goto nd_core_cleanup;
         }
+        if (tc_deadline_passed() || mth_interrupt_pending()) {
+            /* the loop left on a TimeConstrained deadline or Ctrl-C
+             * (nd_poll_stop): no result -- building one evaluates, and the
+             * evaluator's deadline jump from inside nd_build_result skipped
+             * every free of the partial solution's tables */
+            tc_note_deadline();
+            nd_solution_free(&sol);
+            goto nd_core_cleanup;
+        }
         if (st == ND_ERR_MAXSTEPS) {
             /* NDSolve#2: ran out of the step budget before the endpoint --
              * NDSolve::mxst, as in the reference, naming the budget and the
@@ -1703,23 +1713,29 @@ static Expr* nd_and_to_list(Expr* res) {
  * Cos[t]} evaluates to {m.y[t] + Sin[t], m.y[t] + Cos[t]}, a symbolic m.y[t]
  * being a scalar to Plus -- has, after the substitution, a length-n list as
  * its k-th element where a scalar is due: its k-th entry is the intended
- * component (fixr).  The equation used to be left unevaluated (nrnum). */
+ * component (fixr).  The equation used to be left unevaluated (nrnum).
+ * A matrix- (or tensor-) valued unknown, Y[0] == IdentityMatrix[2], is the
+ * same with Times @@ Dimensions components in row-major order (the layout
+ * OrthogonalProjection's "Dimensions" -> {n, p} reads): Y is the reshaped
+ * component array and each array equation threads element by element. */
 static const char* ND_VECTOR_REWRITE =
     "Function[{eqs, spec, rest},"
-    " Module[{vecs, sub, comps, neqs, nspec, sol, tt, i, fixr},"
-    "  vecs = DeleteDuplicates[Cases[Flatten[{eqs}], Equal[(f_Symbol)[_?NumericQ], v_List] :> {f, Length[v]}]];"
+    " Module[{vecs, sub, comps, neqs, nspec, sol, tt, i, fixr, thr},"
+    "  vecs = DeleteDuplicates[Cases[Flatten[{eqs}], Equal[(f_Symbol)[_?NumericQ], v_List /; ArrayQ[v]] :> {f, Dimensions[v]}]];"
     "  vecs = Select[vecs, MemberQ[Flatten[{spec}], First[#]] &];"
     "  If[vecs === {}, $Failed,"
-    "   comps = Table[Table[Symbol[ToString[vecs[[i, 1]]] <> \"$ndv\" <> ToString[k]], {k, vecs[[i, 2]]}], {i, Length[vecs]}];"
-    "   sub = Table[vecs[[i, 1]] -> (Function @@ {{tt}, Through[comps[[i]][tt]]}), {i, Length[vecs]}];"
+    "   comps = Table[Table[Symbol[ToString[vecs[[i, 1]]] <> \"$ndv\" <> ToString[k]], {k, Times @@ vecs[[i, 2]]}], {i, Length[vecs]}];"
+    "   sub = Table[vecs[[i, 1]] -> (Function @@ {{tt}, ArrayReshape[Through[comps[[i]][tt]], vecs[[i, 2]]]}), {i, Length[vecs]}];"
     "   fixr = Function[{l, r}, If[ListQ[l] && ListQ[r] && Length[l] == Length[r],"
     "      MapIndexed[If[ListQ[#1] && Length[#1] == Length[l] && !ListQ[l[[First[#2]]]], #1[[First[#2]]], #1] &, r], r]];"
-    "   neqs = Flatten[Map[If[Head[#] === Equal && ListQ[First[#]], Thread[Equal[First[#], fixr[First[#], Last[#]]]], #] &, Flatten[{eqs /. sub}]]];"
+    "   thr = Function[{l, r}, If[ArrayDepth[l] > 1 && Dimensions[l] === Dimensions[r],"
+    "      Thread[Equal[Flatten[l], Flatten[r]]], Thread[Equal[l, fixr[l, r]]]]];"
+    "   neqs = Flatten[Map[If[Head[#] === Equal && ListQ[First[#]], thr[First[#], Last[#]], #] &, Flatten[{eqs /. sub}]]];"
     "   nspec = Flatten[{spec} /. Table[vecs[[i, 1]] -> comps[[i]], {i, Length[vecs]}]];"
     "   sol = Apply[NDSolve, Join[{neqs, nspec}, rest]];"
     "   If[!ListQ[sol], $Failed,"
     "    Map[Function[s, Join[DeleteCases[s, Rule[Alternatives @@ Flatten[comps], _]],"
-    "       Table[vecs[[i, 1]] -> (Function @@ {{tt}, Through[(comps[[i]] /. s)[tt]]}), {i, Length[vecs]}]]], sol]]]]]";
+    "       Table[vecs[[i, 1]] -> (Function @@ {{tt}, ArrayReshape[Through[(comps[[i]] /. s)[tt]], vecs[[i, 2]]]}), {i, Length[vecs]}]]], sol]]]]]";
 
 /* Cheap structural screen: does some equation read f[number] == {...}? */
 static bool nd_has_vector_ic(const Expr* e) {

@@ -19,6 +19,7 @@
 #include "ndsolve_rk.h"
 #include "ndsolve_events.h"
 #include "ndsolve_taylor.h"
+#include "ndsolve_stiff.h"   /* the Automatic stiffness watchdog */
 #include "../sym_names.h"
 #include "../sym_intern.h"
 #include "../eval.h"
@@ -308,6 +309,8 @@ static bool nd_mentions(const Expr* e, const char* sym) {
 static NdOperator* nd_rk_try_linear(NdProblem* P) {
     size_t d = P->d;
     if (d < 32 || !P->f || !P->ysym || P->op) return NULL;
+    /* delayed terms and a hooked right-hand side bypass P->op in nd_rhs_real */
+    if (P->delay || P->nextra || P->rhs_hook) return NULL;
     /* D and the forcing are evaluated symbolically: t and the states must be
      * unbound (a value would fold into a "constant" coefficient) */
     if (!P->tvar || symtab_get_def(P->tvar)->own_values) return NULL;
@@ -912,17 +915,18 @@ static bool nd_osm_advance(void* ctx, double s, double* Ys) {
     return c->M->step(c->M, c->P, c->ta, c->Ya, c->fa, s - c->ta, Ys, NULL, &err, &hn);
 }
 
-static void nd_osm_monitor(NdProblem* P, Expr* mon, double t, const double* Y) {
-    if (!mon) return;
-    nd_bind_point(P, t, Y);
-    Expr* m = eval_and_free(expr_copy(mon));
-    expr_free(m);
-}
-
+/* One direction of the driver.  The services every one-step driver gives a
+ * problem come from ndsolve_common.c, shared with the classic driver: the
+ * step limits (MaxStepSize, MaxStepFraction, a delay equation's step cap and
+ * breakpoints: nd_limit_step), the TimeConstrained / Ctrl-C poll
+ * (nd_poll_stop), StepMonitor with t and the state bound and a Throw or
+ * Abort[] unwinding the call (nd_step_monitor), WhenEvent location with the
+ * between-node sign check on the step's end slopes, and the Automatic
+ * stiffness watchdog on every accepted step (nd_stiff_watch_step). */
 static NdStatus nd_osm_dir(NdProblem* P, NdOsm* M, const NdOpts* o, NdSolution* sol,
                            NdTol tol, double start_t, const double* start_Y,
                            const double* start_f, double target, int64_t max_steps,
-                           Expr* monitor, NdRkStats* st, bool taylor_ok) {
+                           NdRkStats* st, bool taylor_ok) {
     size_t d = P->d;
     double dir = (target > start_t) ? 1.0 : -1.0;
     double span = fabs(P->tmax - P->tmin);
@@ -946,12 +950,13 @@ static NdStatus nd_osm_dir(NdProblem* P, NdOsm* M, const NdOpts* o, NdSolution* 
     double* Yr = malloc(sizeof(double) * d);
     double* Yd = malloc(sizeof(double) * d);
     double* fd = malloc(sizeof(double) * d);
+    double* fb = P->events ? malloc(sizeof(double) * d) : NULL;   /* f at the step's end */
     memcpy(Y, start_Y, sizeof(double) * d);
     memcpy(f, start_f, sizeof(double) * d);
     if (P->events) nd_events_begin(P, start_t, start_Y);
-
-    double h_cap = (o->max_step_size > 0.0) ? o->max_step_size : HUGE_VAL;
-    double frac_cap = (o->max_step_fraction > 0.0) ? o->max_step_fraction * span : HUGE_VAL;
+    /* a constant-step method keeps its step: a step cut short (a delay
+     * breakpoint, an event) does not shrink the ones after it */
+    double h_fixed = fabs(h);
     bool dense_nodes = M->dense && (o->interp_order == ND_INTERP_ORDER_ALL
                                     || (o->interp_order < 0 && !taylor_ok));
     double t = start_t, err_prev = 1.0;
@@ -961,10 +966,8 @@ static NdStatus nd_osm_dir(NdProblem* P, NdOsm* M, const NdOpts* o, NdSolution* 
     long guard = 0;
 
     while ((target - t) * dir > 16.0 * DBL_EPSILON * (fabs(t) + 1.0)) {
-        double hmag = fabs(h);
-        if (hmag > h_cap) hmag = h_cap;
-        if (hmag > frac_cap) hmag = frac_cap;
-        h = dir * hmag;
+        if (nd_poll_stop(guard)) break;
+        h = nd_limit_step(P, o, t, h, target, dir);
         /* land exactly on the end: an overshoot, or a fixed step that falls a
          * few ulps short of it (t accumulates rounding), takes the remainder */
         if ((t + h - target) * dir > -1e-6 * fabs(h)) h = target - t;
@@ -973,6 +976,7 @@ static NdStatus nd_osm_dir(NdProblem* P, NdOsm* M, const NdOpts* o, NdSolution* 
 
         double err = 0.0, h_next = 0.0;
         bool ok = M->step(M, P, t, Y, f, h, Yn, M->fsal ? fn : NULL, &err, &h_next);
+        if (eval_unwind_pending()) { status = ND_ERR_UNWIND; break; }
         if (ok && !(err == err)) ok = false;           /* NaN error: a failed sample */
         if (!ok) {
             st->rejected++;
@@ -997,9 +1001,17 @@ static NdStatus nd_osm_dir(NdProblem* P, NdOsm* M, const NdOpts* o, NdSolution* 
         naccept++;
         st->accepted++;
         int ev = -1; double te = t + h;
+        bool have_fb = false;
         if (P->events) {
+            /* the step's end slopes for the between-node sign check: the
+             * FSAL stage, else f at the end (reused as the node's slope) */
+            if (M->fsal) { memcpy(fb, fn, sizeof(double) * d); have_fb = true; }
+            else have_fb = nd_osm_rhs(M, P, t + h, Yn, fb);
+            if (eval_unwind_pending()) { status = ND_ERR_UNWIND; break; }
+            if (have_fb) nd_events_set_step_slopes(P, f, fb);
             NdOsmAdv ac = { M, P, t, h, Y, f, Yd };
             ev = nd_events_locate(P, t, Y, t + h, Yn, nd_osm_advance, &ac, &te, Ye);
+            if (eval_unwind_pending()) { status = ND_ERR_UNWIND; break; }
             if (ev >= 0) memcpy(Yn, Ye, sizeof(double) * d);
         }
         /* dense interior node(s) for InterpolationOrder -> All */
@@ -1018,24 +1030,35 @@ static NdStatus nd_osm_dir(NdProblem* P, NdOsm* M, const NdOpts* o, NdSolution* 
         t = (ev >= 0) ? te : t + h;
         memcpy(Y, Yn, sizeof(double) * d);
         bool need_f = !M->fsal || ev >= 0;
-        if (M->post && M->post(M, P, t, Y)) need_f = true;
-        if (need_f) { if (!nd_osm_rhs(M, P, t, Y, f)) { status = ND_ERR_SAMPLE; break; } }
-        else memcpy(f, fn, sizeof(double) * d);
+        bool projected = M->post && M->post(M, P, t, Y);
+        if (projected) need_f = true;
+        if (need_f && ev < 0 && !projected && have_fb) {
+            memcpy(f, fb, sizeof(double) * d);         /* f(t, Y) already known */
+            need_f = false;
+        }
+        if (need_f) {
+            if (!nd_osm_rhs(M, P, t, Y, f)) {
+                status = eval_unwind_pending() ? ND_ERR_UNWIND : ND_ERR_SAMPLE;
+                break;
+            }
+        } else if (M->fsal) memcpy(f, fn, sizeof(double) * d);
         nd_solution_push(sol, t, Y, f);
-        nd_osm_monitor(P, monitor, t, Y);
+        if (nd_step_monitor(P, o, t, Y)) { status = ND_ERR_UNWIND; break; }
         if (M->stop) break;
         if (ev >= 0) {
             unsigned fl = nd_events_fire(P, ev, t, Y, Yr);
+            if (eval_unwind_pending()) { status = ND_ERR_UNWIND; break; }
             if (fl & ND_EVF_STOP) break;
             if (fl & ND_EVF_RESET) {
                 memcpy(Y, Yr, sizeof(double) * d);
                 if (!nd_osm_rhs(M, P, t, Y, f)) { status = ND_ERR_SAMPLE; break; }
                 nd_solution_push_jump(sol, t, Y, f, dir);
             }
-            if (fixed) h = dir * fabs(h);
-            (void)hstep;
         }
-        if (fixed) { after_reject = false; continue; }
+        /* Automatic: hand a stiff problem to the stiff family (armed only for
+         * the default method; nd_osm_integrate resumes with BDF) */
+        if (nd_stiff_watch_step(P, t, Y, f, hstep)) break;
+        if (fixed) { h = dir * h_fixed; after_reject = false; continue; }
         if (h_next != 0.0) { h = h_next; after_reject = false; err_prev = err > 1e-4 ? err : 1e-4; continue; }
         double fac;
         if (err <= 0.0) fac = M->rmax;
@@ -1050,7 +1073,7 @@ static NdStatus nd_osm_dir(NdProblem* P, NdOsm* M, const NdOpts* o, NdSolution* 
         err_prev = err > 1e-4 ? err : 1e-4;
         after_reject = false;
     }
-    free(Y); free(f); free(Yn); free(fn); free(Ye); free(Yr); free(Yd); free(fd);
+    free(Y); free(f); free(Yn); free(fn); free(Ye); free(Yr); free(Yd); free(fd); free(fb);
     return status;
 }
 
@@ -1069,13 +1092,15 @@ NdStatus nd_osm_integrate(NdProblem* P, NdOsm* M, const NdOpts* o, NdSolution* s
     if (!P->op && !P->eval_monitor) P->op = nd_rk_try_linear(P);
     if (!nd_osm_rhs(M, P, P->t0, Y0, f0)) { free(Y0); free(f0); return ND_ERR_SAMPLE; }
     nd_solution_push(sol, P->t0, Y0, f0);
-    Expr* mon = o->step_monitor ? nd_rk_to_reduced(P, o->step_monitor) : NULL;
     /* The result is a degree-7 Hermite interpolant when the RHS has a Taylor
      * tape (exact node derivatives), else a cubic one; in the second case a
      * pair with a continuous extension adds its own interior nodes. */
     bool taylor_ok = true;
+    /* (a delay equation's delayed terms and a hooked right-hand side are no
+     * function of the node state: no Taylor node derivatives) */
 #ifdef USE_MPFR
-    if (M->dense && o->interp_order < 0 && d <= 200 && P->f && P->ysym) {
+    if (P->nextra || P->rhs_hook) taylor_ok = false;
+    else if (M->dense && o->interp_order < 0 && d <= 200 && P->f && P->ysym) {
         NdTaylorTape* TT = nd_taylor_build(P->f, d, P->ysym, P->tvar, 64);
         taylor_ok = TT != NULL;
         nd_taylor_free(TT);
@@ -1084,13 +1109,17 @@ NdStatus nd_osm_integrate(NdProblem* P, NdOsm* M, const NdOpts* o, NdSolution* s
     taylor_ok = false;
 #endif
     NdStatus s = ND_OK;
-    if (P->tmax > P->t0)
-        s = nd_osm_dir(P, M, o, sol, tol, P->t0, Y0, f0, P->tmax, max_steps, mon, &st, taylor_ok);
-    if (P->tmin < P->t0 && !M->stop) {
-        NdStatus s2 = nd_osm_dir(P, M, o, sol, tol, P->t0, Y0, f0, P->tmin, max_steps, mon, &st, taylor_ok);
+    /* the stiffness watchdog (armed by nd_rk_integrate for Automatic) hands
+     * the rest of a direction to BDF after nd_osm_dir stops on it */
+    if (P->tmax > P->t0) {
+        s = nd_osm_dir(P, M, o, sol, tol, P->t0, Y0, f0, P->tmax, max_steps, &st, taylor_ok);
+        s = nd_stiff_watch_resume(P, o, sol, P->tmax, s);
+    }
+    if (P->tmin < P->t0 && !M->stop && s != ND_ERR_UNWIND) {
+        NdStatus s2 = nd_osm_dir(P, M, o, sol, tol, P->t0, Y0, f0, P->tmin, max_steps, &st, taylor_ok);
+        s2 = nd_stiff_watch_resume(P, o, sol, P->tmin, s2);
         if (s == ND_OK) s = s2;
     }
-    expr_free(mon);
     st.nfev = M->nfev - fev0;
     st.rhs = P->op ? 2 : P->compiled ? 1 : 0;
     nd_rk_last_stats = st;
@@ -1199,7 +1228,9 @@ NdStatus nd_rk_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o, NdSo
     NdOsm* M = nd_osm_build(P, o, spec ? spec : NULL, S->name);
     M = nd_osm_top_wrap(P, o, M);
     if (!M) return ND_ERR_INIT;
+    nd_stiff_watch_begin(P, S, o);   /* Automatic: the stiffness watchdog */
     NdStatus st = nd_osm_integrate(P, M, o, sol);
+    nd_stiff_watch_end();
     nd_osm_free(M);
     return st;
 }
