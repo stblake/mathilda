@@ -637,6 +637,11 @@ static bool ns_apply_option(Expr* rule, NsOpts* o) {
         if (rhs->type == EXPR_INTEGER && rhs->data.integer >= 1) {
             o->extra_terms = (int)rhs->data.integer; return true;
         }
+        /* Automatic is the registered default (Options[NSum]): the length
+         * the method picks, as when the option is absent. */
+        if (rhs->type == EXPR_SYMBOL && rhs->data.symbol.name == SYM_Automatic) {
+            o->extra_terms = -1; return true;
+        }
         ns_warn("badopt", "NSumExtraTerms must be a positive integer"); return false;
     }
     if (name == SYM_WynnDegree) {

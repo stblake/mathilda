@@ -134,6 +134,33 @@ Expr* builtin_filterrules(Expr* res);
  * _init so all option-name symbols are interned. */
 void options_builtin_init(void);
 
+/* ---- SetOptions on a builtin (src/options_builtin.c; eval.c step 5) ----
+ * A builtin parses only the options in its call, so the evaluator appends the
+ * head's SetOptions-modified options to a call that does not name them. */
+struct SymbolDef;
+/* Before a user change of sym's stored options (SetOptions, Options[s] =):
+ * a builtin head keeps a snapshot of its defaults and is marked
+ * SYMTAB_OPT_TRACKED. */
+void options_track_before_set(const char* sym);
+/* After any store on a TRACKED head (symtab_set_options): recompute the rules
+ * that differ from the snapshot and the SYMTAB_OPT_MODIFIED flag. */
+void options_tracked_refresh(struct SymbolDef* d);
+/* The head's definition is being reset: drop its snapshot. */
+void options_tracked_forget(struct SymbolDef* d);
+/* For a MODIFIED head: a new copy of `call` with each modified option it does
+ * not name appended (*ninj of them), or NULL when there is nothing to add. */
+Expr* options_inject_call(struct SymbolDef* d, const Expr* call, size_t* ninj);
+/* After the builtin answered the injected copy with `ret` (owned, or NULL):
+ * an answer that is the injected copy itself is a decline, and a decline that
+ * printed no message since msg_before is retried on `call` as written.
+ * Returns the answer (owned) or NULL. */
+Expr* options_inject_finish(struct SymbolDef* d, Expr* call, size_t ninj, Expr* ret,
+                            unsigned long msg_before);
+/* Diagnostics for the tests: calls given stored options, and silent declines
+ * retried without them. */
+unsigned long options_inject_count(void);
+unsigned long options_inject_retry_count(void);
+
 /* Functional rewrite used by apply_down_values when a fired DownValue's LHS
  * carried an OptionsPattern. Returns a NEW tree (caller frees the old one) in
  * which each context-dependent OptionValue node is rewritten into the explicit

@@ -369,6 +369,8 @@ static bool fr_apply_option_value(const char* name, Expr* rhs, FrOpts* opts) {
     }
     if (name == SYM_MaxIterations) {
         if (nc_parse_positive_count(rhs, &opts->max_iter)) return true;
+        /* Automatic: the default limit (100), as when the option is absent */
+        if (rhs->type == EXPR_SYMBOL && rhs->data.symbol.name == SYM_Automatic) return true;
         fr_warn("badopt", "MaxIterations must be a positive integer");
         return false;
     }
@@ -388,7 +390,13 @@ static bool fr_apply_option_value(const char* name, Expr* rhs, FrOpts* opts) {
         opts->damping = d;
         return true;
     }
-    if (name == SYM_Jacobian)         { opts->jacobian = (Expr*)rhs;     return true; }
+    if (name == SYM_Jacobian) {
+        /* Automatic, the registered default, is the symbolic derivative --
+         * the same as no Jacobian option (it is not a Jacobian matrix). */
+        bool aut = rhs->type == EXPR_SYMBOL && rhs->data.symbol.name == SYM_Automatic;
+        opts->jacobian = aut ? NULL : (Expr*)rhs;
+        return true;
+    }
     if (name == SYM_StepMonitor)      { opts->step_monitor = (Expr*)rhs; return true; }
     if (name == SYM_EvaluationMonitor){ opts->eval_monitor = (Expr*)rhs; return true; }
     return false;

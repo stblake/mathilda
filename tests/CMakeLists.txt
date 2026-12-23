@@ -2185,6 +2185,10 @@ add_test(NAME sequence_tests COMMAND sequence_tests)
 add_executable(options_tests test_options.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(options_tests PRIVATE ../src)
 
+add_executable(setoptions_dispatch_tests test_setoptions_dispatch.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(setoptions_dispatch_tests PRIVATE ../src)
+add_test(NAME setoptions_dispatch_tests COMMAND setoptions_dispatch_tests)
+
 add_executable(interval_tests test_interval.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(interval_tests PRIVATE ../src)
 add_test(NAME interval_tests COMMAND interval_tests)

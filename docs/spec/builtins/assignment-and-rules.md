@@ -911,6 +911,39 @@ and user symbols.
   `SetOptions[{s1, s2, ...}, rules]` sets them on every symbol in the list and
   returns the list of their new options:
   `SetOptions[{g, h}, opt -> False]` is `{{opt -> False, o2 -> 1}, {opt -> False}}`.
+- **SetOptions on a built-in function is honoured by the function.** A built-in
+  written in C reads only the options in its call, so the evaluator supplies the
+  stored ones: while a built-in head has a stored option whose value differs from
+  its registered default, a call of that head that does not name the option is
+  given it (appended after the call's arguments). `SetOptions[FindMinimum,
+  MaxIterations -> 3]` makes the next `FindMinimum` stop after 3 iterations
+  (`FindMinimum::cvmit`), `SetOptions[Expand, Modulus -> 2]` makes `Expand[(1 +
+  x)^2]` give `1 + x^2`, `SetOptions[NIntegrate, WorkingPrecision -> 30]` gives
+  30-digit integrals, `SetOptions[Integrate, GenerateConditions -> False]` drops
+  the conditions. The same holds for `FindFit`, `Fit`, `FindMaximum`,
+  `NMinimize`, `NMaximize`, `FindRoot`, `LeastSquares`, `NSum`, `NDSolve` and
+  every other built-in with options.
+  - An option given in the call wins over the stored one.
+  - The injected options never show: an unevaluated call (`FindMinimum[f, x]`
+    with an undefined `f`) comes back exactly as written.
+  - Setting the options back to their defaults (`SetOptions[h, opt -> default]`,
+    or `SetOptions[h, saved]` with `saved = Options[h]` taken before) restores
+    the plain path. `Automatic` is accepted as the default where it is the
+    reference's default (`FindMinimum`/`FindRoot` `MaxIterations`, `NSum`
+    `NSumExtraTerms`, `FindRoot` `Jacobian`, `NDSolve` `AccuracyGoal`).
+  - Only user-level calls are affected: a call made from inside another
+    built-in's own computation (the `Expand` inside `Integrate`, the
+    `FindMinimum` that `FindFit` or `NMaximize` drives) keeps the defaults it
+    was written for. A call reached through a user function or a scoping or
+    iteration construct (`Module`, `Table`, `Map`, `Do`, ...) is user-level.
+  - A call with no more arguments than an operator form of the head
+    (`Cases[patt]`, `Map[f]`) is left alone, as is a call with no
+    arguments.
+  - Heads that already read their stored options themselves (the string
+    functions, `ReplaceRepeated`, `FileNameJoin`, `NumberForm`, `Compile`,
+    `Refine`, `RootReduce`, ...) keep doing so.
+  - If the call with the stored options is declined without a message, the
+    call as written is tried instead.
 - `OptionValue[name]`, `OptionValue[f, name]`, `OptionValue[f, opts, name]`,
   `OptionValue[f, opts, name, Hold]`: resolve a single option value from the
   explicit rules `opts` first, then the defaults derived from `f` (a symbol, a
@@ -1027,6 +1060,8 @@ FilterRules[{opts}, Except[Options[Plot]]]         (* the rest *)
 ## SetOptions
 
 - `SetOptions[{s1, s2, ...}, rules]` changes nothing when one symbol refuses an option (audit SetOptions#1).
+- A built-in honours its `SetOptions` settings (adversarial finding #12): see
+  [Options, SetOptions, OptionValue](#options-setoptions-optionvalue).
 
 ## OptionValue
 

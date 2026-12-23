@@ -127,7 +127,13 @@ static void nd_apply_option(const Expr* opt, NdOpts* o) {
             o->method = intern_symbol(mv->data.function.args[0]->data.string);
         expr_free(mv);
     } else if (lhs->data.symbol.name == SYM_AccuracyGoal) {
-        Expr* v = eval_and_free(expr_copy(rhs)); nd_parse_goal(v, &o->acc_goal); expr_free(v);
+        Expr* v = eval_and_free(expr_copy(rhs));
+        /* Automatic, the registered default (Options[NDSolve]), is the
+         * default goal chosen below -- the same answer as no option; it is
+         * also what SetOptions[NDSolve, AccuracyGoal -> Automatic] restores. */
+        if (v && v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic) o->acc_goal = NAN;
+        else nd_parse_goal(v, &o->acc_goal);
+        expr_free(v);
     } else if (lhs->data.symbol.name == SYM_PrecisionGoal) {
         Expr* v = eval_and_free(expr_copy(rhs)); nd_parse_goal(v, &o->prec_goal); expr_free(v);
     } else if (lhs->data.symbol.name == SYM_WorkingPrecision) {

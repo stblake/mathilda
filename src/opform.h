@@ -50,6 +50,12 @@ bool opform_matches(const Expr* head);
  * argument is consumed. */
 Expr* opform_apply(const Expr* head, const Expr* x);
 
+/* The most operator arguments `interned` (an interned head name) accepts in
+ * an operator form h[o1..ok], or 0 when it has none registered: a call of h
+ * with at most that many arguments may be an operator form, not a full call
+ * (SetOptions dispatch, src/options_builtin.c, appends no options to one). */
+size_t opform_max_ops(const char* interned);
+
 /* Registers the built-in operator-form table.  Called from core_init(). */
 void opform_init(void);
 

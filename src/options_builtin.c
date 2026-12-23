@@ -34,6 +34,7 @@
 #include <string.h>
 #include <stdio.h>
 #include "message.h"   /* mth_message: Quiet/Check funnel */
+#include "opform.h"    /* opform_max_ops: no options on an operator form */
 
 /* ---------- small option helpers ---------- */
 
@@ -218,6 +219,7 @@ static bool so_collect_rules(const Expr* a, const Expr*** rv, size_t* rn, size_t
 /* Set the rules r[0..rn) on symbol sym and return its new Options[sym], or
  * NULL (and leave it unchanged) when a rule names an option it lacks. */
 static Expr* so_set_one(const char* sym, const Expr** r, size_t rn) {
+    options_track_before_set(sym);   /* a builtin keeps its defaults (below) */
     /* Working copy of the current options as a flat vector of rule copies. */
     Expr* cur = symtab_get_options(sym);
     size_t cn = is_list(cur) ? cur->data.function.arg_count : 0;
@@ -315,6 +317,243 @@ Expr* builtin_setoptions(Expr* res) {
     free(r);
     return out;
 }
+
+/* ---------- SetOptions on a builtin ----------
+ *
+ * A builtin written in C parses the options present in its call and falls
+ * back to defaults compiled into its parser; it never reads Options[head].
+ * So SetOptions[FindMinimum, MaxIterations -> 3] changed Options[FindMinimum]
+ * and nothing else.  Rather than teach ~150 parsers to consult the stored
+ * list, the evaluator supplies it: while a builtin head has a stored option
+ * that differs from its registered default, a call of the head that does not
+ * name that option is handed to the builtin with the option appended
+ * (eval.c, step 5; options_inject_call / options_inject_finish below).
+ *
+ *   Snapshot.  The first SetOptions on a builtin head (or Options[h] = ...
+ *   on an unprotected one) keeps a copy of its options as they stood -- the
+ *   registered defaults, since nothing else writes them -- and marks the
+ *   SymbolDef SYMTAB_OPT_TRACKED.  Lazily, so every registration site (there
+ *   are ~40 besides options_register_defaults) is covered without a hook.
+ *
+ *   Flag.  Every later store (symtab_set_options) recomputes the list of
+ *   stored rules that differ from the snapshot (expr_eq on the whole rule, so
+ *   a :> for a -> also counts) and sets SYMTAB_OPT_MODIFIED while it is
+ *   non-empty.  SetOptions back to the defaults clears it, and the head is on
+ *   the plain path again.
+ *
+ *   Dispatch.  Only a MODIFIED head pays anything: one byte test, in the line
+ *   the builtin path already reads.  The call is copied (refcount bumps) with
+ *   the modified options the call does not name appended after its
+ *   arguments; explicit options therefore win.  The copy is the builtin's;
+ *   the original call is what an unevaluated result, a message or a trace
+ *   shows -- an injected option never appears in output.
+ *
+ * Not injected:
+ *   - heads that read Options[head] themselves (OPT_SELF_READERS): they
+ *     honour SetOptions already, and for some an explicit option outranks a
+ *     positional argument (CornerFilter[img, r, "Harris"] with a stored
+ *     Method), so injecting would change the answer;
+ *   - a call with no more arguments than an operator form of the head takes
+ *     (Map[f], Cases[patt]): appending an option would turn the
+ *     operator into a data argument;
+ *   - a call with no arguments (RandomReal[]).
+ *
+ * A builtin's internal C-to-C call (NMaximize driving NMinimize's engine,
+ * FindFit driving FindMinimum's) does not go through the evaluator and sees
+ * only what its caller passes. */
+
+/* Heads whose C code reads Options[head] for an option the call omits (the
+ * symtab_get_options / options_extract sites), so SetOptions already works. */
+static const char* const OPT_SELF_READERS[] = {
+    "ReplaceRepeated",                                   /* replace.c */
+    "StringMatchQ", "StringContainsQ", "StringFreeQ",    /* strings/regex */
+    "StringStartsQ", "StringEndsQ", "StringCases", "StringCount",
+    "StringPosition", "StringReplace", "StringDelete", "StringReplaceList",
+    "StringSplit", "StringTrim",                         /* strings */
+    "FileNameJoin", "FileNameSplit", "FileNames",        /* files.c */
+    "Dialog", "RootReduce", "Refine", "NumberForm",
+    "Compile",                                           /* compiled_function.c */
+    "CornerFilter", "ImageCorners", "RandomImage",       /* options_extract */
+    "Read", "ReadList", "ArrayPad", "ListGradient", "FunctionInterpolation",
+};
+
+/* Heads with a one-argument operator form that is not in the opform table
+ * (their builtin curries the call itself): Cases[patt] is an operator. */
+static const char* const OPT_OWN_OPFORMS[] = {
+    "Cases", "Count", "DeleteCases", "MemberQ", "FirstPosition", "MapAll",
+};
+
+typedef struct {
+    SymbolDef* def;
+    Expr* snapshot;     /* the options before the first SetOptions (owned) */
+    Expr* injected;     /* List of the stored rules that differ, or NULL */
+    size_t min_args;    /* fewest call arguments that get options appended */
+} OptTrack;
+
+static OptTrack* g_opt_track = NULL;
+static size_t g_opt_track_n = 0, g_opt_track_cap = 0;
+static unsigned long g_opt_inject_calls = 0;     /* calls given stored options */
+static unsigned long g_opt_inject_retries = 0;   /* ... that declined silently */
+
+static OptTrack* opt_track_find(const SymbolDef* d) {
+    for (size_t i = 0; i < g_opt_track_n; i++)
+        if (g_opt_track[i].def == d) return &g_opt_track[i];
+    return NULL;
+}
+
+static bool name_in(const char* nm, const char* const* tab, size_t n) {
+    for (size_t i = 0; i < n; i++)
+        if (strcmp(nm, tab[i]) == 0) return true;
+    return false;
+}
+
+/* The bare option name of a rule's left side (context stripped), or NULL. */
+static const char* rule_key(const Expr* r) {
+    if (!is_option_rule(r)) return NULL;
+    const char* s = opt_name_text(r->data.function.args[0]);
+    return s ? strip_context(s) : NULL;
+}
+
+void options_track_before_set(const char* sym) {
+    SymbolDef* d = symtab_lookup(sym);
+    if (!d || !d->builtin_func || (d->options_state & SYMTAB_OPT_TRACKED)) return;
+    if (!is_list(d->default_options) || d->default_options->data.function.arg_count == 0) return;
+    if (name_in(sym, OPT_SELF_READERS, sizeof OPT_SELF_READERS / sizeof *OPT_SELF_READERS)) return;
+    if (g_opt_track_n == g_opt_track_cap) {
+        g_opt_track_cap = g_opt_track_cap ? 2 * g_opt_track_cap : 16;
+        g_opt_track = realloc(g_opt_track, g_opt_track_cap * sizeof *g_opt_track);
+    }
+    OptTrack* t = &g_opt_track[g_opt_track_n++];
+    t->def = d;
+    t->snapshot = expr_copy(d->default_options);
+    t->injected = NULL;
+    size_t ops = opform_max_ops(d->symbol_name);
+    if (name_in(sym, OPT_OWN_OPFORMS, sizeof OPT_OWN_OPFORMS / sizeof *OPT_OWN_OPFORMS) && ops < 1)
+        ops = 1;
+    t->min_args = ops + 1;
+    d->options_state |= SYMTAB_OPT_TRACKED;
+}
+
+void options_tracked_refresh(SymbolDef* d) {
+    OptTrack* t = opt_track_find(d);
+    if (!t) { d->options_state = 0; return; }
+    if (t->injected) { expr_free(t->injected); t->injected = NULL; }
+    d->options_state &= (uint8_t)~SYMTAB_OPT_MODIFIED;
+    Expr* cur = d->default_options;
+    if (!is_list(cur)) return;
+    size_t cn = cur->data.function.arg_count, k = 0;
+    Expr** diff = malloc(sizeof(Expr*) * (cn ? cn : 1));
+    for (size_t i = 0; i < cn; i++) {
+        Expr* c = cur->data.function.args[i];
+        const char* key = rule_key(c);
+        if (!key) continue;
+        const Expr* s = NULL;
+        for (size_t j = 0; j < t->snapshot->data.function.arg_count && !s; j++) {
+            const char* sk = rule_key(t->snapshot->data.function.args[j]);
+            if (sk && strcmp(sk, key) == 0) s = t->snapshot->data.function.args[j];
+        }
+        if (!s || !expr_eq(c, s)) diff[k++] = expr_copy(c);
+    }
+    if (k) {
+        t->injected = list_from(diff, k);
+        d->options_state |= SYMTAB_OPT_MODIFIED;
+    }
+    free(diff);
+}
+
+void options_tracked_forget(SymbolDef* d) {
+    d->options_state = 0;
+    for (size_t i = 0; i < g_opt_track_n; i++) {
+        if (g_opt_track[i].def != d) continue;
+        expr_free(g_opt_track[i].snapshot);
+        if (g_opt_track[i].injected) expr_free(g_opt_track[i].injected);
+        g_opt_track[i] = g_opt_track[--g_opt_track_n];
+        return;
+    }
+}
+
+/* Does `call` name option `key` (a top-level rule, or one in a list of
+ * rules among its arguments)? */
+static bool call_names_option(const Expr* call, const char* key) {
+    for (size_t i = 0; i < call->data.function.arg_count; i++) {
+        const Expr* a = call->data.function.args[i];
+        const char* k = rule_key(a);
+        if (k && strcmp(k, key) == 0) return true;
+        if (is_list(a)) {
+            for (size_t j = 0; j < a->data.function.arg_count; j++) {
+                k = rule_key(a->data.function.args[j]);
+                if (k && strcmp(k, key) == 0) return true;
+            }
+        }
+    }
+    return false;
+}
+
+Expr* options_inject_call(SymbolDef* d, const Expr* call, size_t* ninj) {
+    *ninj = 0;
+    OptTrack* t = opt_track_find(d);
+    if (!t || !t->injected || call->type != EXPR_FUNCTION) return NULL;
+    size_t n = call->data.function.arg_count;
+    if (n < t->min_args) return NULL;
+    size_t m = t->injected->data.function.arg_count;
+    Expr** args = malloc(sizeof(Expr*) * (n + m));
+    for (size_t i = 0; i < n; i++) args[i] = expr_copy(call->data.function.args[i]);
+    size_t k = n;
+    for (size_t i = 0; i < m; i++) {
+        Expr* r = t->injected->data.function.args[i];
+        if (!call_names_option(call, rule_key(r))) args[k++] = expr_copy(r);
+    }
+    if (k == n) {                                  /* the call names them all */
+        for (size_t i = 0; i < n; i++) expr_free(args[i]);
+        free(args);
+        return NULL;
+    }
+    Expr* out = expr_new_function(expr_copy(call->data.function.head), args, k);
+    free(args);
+    *ninj = k - n;
+    g_opt_inject_calls++;
+    return out;
+}
+
+/* Is `ret` the call `call` given back with the `ninj` injected options
+ * appended -- a builtin that answers its own call unevaluated? */
+static bool inject_echo(const OptTrack* t, const Expr* call, size_t ninj, const Expr* ret) {
+    if (ret->type != EXPR_FUNCTION || !expr_eq(ret->data.function.head, call->data.function.head))
+        return false;
+    size_t n = call->data.function.arg_count;
+    if (ret->data.function.arg_count != n + ninj) return false;
+    for (size_t i = 0; i < n; i++)
+        if (!expr_eq(ret->data.function.args[i], call->data.function.args[i])) return false;
+    for (size_t i = n; i < n + ninj; i++) {
+        bool found = false;
+        for (size_t j = 0; j < t->injected->data.function.arg_count && !found; j++)
+            found = expr_eq(ret->data.function.args[i], t->injected->data.function.args[j]);
+        if (!found) return false;
+    }
+    return true;
+}
+
+Expr* options_inject_finish(SymbolDef* d, Expr* call, size_t ninj, Expr* ret,
+                            unsigned long msg_before) {
+    OptTrack* t = opt_track_find(d);
+    if (ret && t && inject_echo(t, call, ninj, ret)) {
+        expr_free(ret);
+        ret = NULL;
+    }
+    /* Declined without a word: the call may be one the builtin reads
+     * differently with a trailing option (a form this layer cannot tell from
+     * a full call).  Answer the call as written, as before SetOptions.  A
+     * decline that printed a message rejected the call, and an abort is
+     * not a decline; neither is retried. */
+    if (!ret && mth_msg_fired_count() == msg_before && !eval_abort_raised()) {
+        g_opt_inject_retries++;
+        ret = d->builtin_func(call);
+    }
+    return ret;
+}
+
+unsigned long options_inject_count(void) { return g_opt_inject_calls; }
+unsigned long options_inject_retry_count(void) { return g_opt_inject_retries; }
 
 /* ---------- OptionValue ---------- */
 
@@ -1113,6 +1352,9 @@ void options_register_defaults(void) {
      * restores the unbounded behaviour.  3 is measured, not chosen: see
      * INTEGRATE_DEFAULT_TIME_CONSTRAINT in src/calculus/integrate.c. */
     ob_add(&b, r_int("TimeConstraint", 3));
+    /* The reference's default; Integrate reads an explicit Automatic as no
+     * option, so SetOptions[Integrate, GenerateConditions -> False] works. */
+    ob_add(&b, r_sym("GenerateConditions", "Automatic"));
     ob_commit(&b, "Integrate");
 
     ob_init(&b);

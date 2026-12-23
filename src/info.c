@@ -4230,7 +4230,9 @@ void info_init(void) {
         "SetOptions[{s1, s2, ...}, rules] sets them on every symbol and returns\n"
         "\tthe list of the new options.  It can change Protected symbols,\n"
         "\tand only changes existing options -- an unknown name raises\n"
-        "\tSetOptions::optnf.  Use AppendTo[Options[s], ...] to add one.");
+        "\tSetOptions::optnf.  Use AppendTo[Options[s], ...] to add one.\n"
+        "\tA built-in function uses its changed defaults in every user-level\n"
+        "\tcall that does not give the option itself.");
     symtab_set_docstring("OptionValue",
         "OptionValue[name] gives the value of an option named name in the\n"
         "\toptions matched by OptionsPattern[] in the enclosing rule.\n"

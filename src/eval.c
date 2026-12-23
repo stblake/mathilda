@@ -53,6 +53,7 @@
 #include "calculus/series.h" /* series_apply_unary: f[SeriesData] composes */
 #include "arity.h"           /* declared argument counts (step 5) */
 #include "common.h"          /* head_is, expr_is_number_atom */
+#include "options.h"         /* options_inject_call: SetOptions on a builtin */
 
 /*
  * The maximum number of evaluation steps to prevent infinite recursion
@@ -2536,6 +2537,7 @@ static bool apply_assignment(Expr* lhs, Expr* rhs, bool is_delayed) {
                 }
             }
             if (all_rules) {
+                options_track_before_set(osym);   /* an unprotected builtin */
                 symtab_set_options(lhs->data.function.args[0]->data.symbol.name,
                                    expr_copy(rhs));
                 eval_clock_bump();
@@ -4725,6 +4727,23 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                             { extern void dispatch_stats_taint(SymbolDef*); dispatch_stats_taint(hdef); }
                         }
                     }
+                    /* SetOptions on this builtin left a stored option off
+                     * its registered default: the builtin, which parses only
+                     * its call, is given a copy with those options appended
+                     * (options_builtin.c, "SetOptions on a builtin").  One
+                     * byte test for every other head.  A user-level call only
+                     * (no opaque builtin below this one): a builtin's own
+                     * Expand[...] or FindMinimum[...] keeps the defaults its
+                     * code was written for -- SetOptions[Expand, Modulus -> 2]
+                     * must not reach the Expand inside Integrate, and
+                     * Trig -> True there recursed without end. */
+                    Expr* bcall = res;
+                    size_t ninj = 0;
+                    if ((hdef->options_state & SYMTAB_OPT_MODIFIED) &&
+                        g_builtin_depth - opaque == 0) {
+                        Expr* inj = options_inject_call(hdef, res, &ninj);
+                        if (inj) bcall = inj;
+                    }
 #ifdef USE_MPFR
                     /* D5: MPFR's underflow flag, scoped to this numeric call.
                      * An enclosing call's raised flag is saved and restored
@@ -4735,28 +4754,34 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                     /* a repeated numeric call inside one sum (NfMemoEntry) */
                     uint64_t nf_h = 0;
                     const bool nf_memo = (attrs & ATTR_NUMERICFUNCTION) && !(attrs & ATTR_FLAT) &&
-                                         nfmemo_eligible(res, g_builtin_depth - opaque);
+                                         nfmemo_eligible(bcall, g_builtin_depth - opaque);
                     Expr* ret = NULL;
                     if (nf_memo) {
-                        nf_h = expr_hash(res);
-                        ret = nfmemo_find(res, nf_h);
+                        nf_h = expr_hash(bcall);
+                        ret = nfmemo_find(bcall, nf_h);
                     }
                     if (!ret && nf_memo) {
                         /* the key is built before the call: the builtin owns
                          * the call it is given and may take it apart */
-                        Expr* key = nfmemo_key(res);
-                        ret = hdef->builtin_func(res);
+                        Expr* key = nfmemo_key(bcall);
+                        ret = hdef->builtin_func(bcall);
                         if (key && ret && mth_msg_fired_count() == msg_before &&
                             !mpfr_underflow_p() &&  /* D5 runs after: never memo its 0 */
                             !eval_abort_raised())   /* may carry the Abort[] sentinel */
                             nfmemo_put(key, nf_h, ret);
                         else if (key) expr_free(key);
                     } else if (!ret) {
-                        ret = hdef->builtin_func(res);
+                        ret = hdef->builtin_func(bcall);
                     }
 #else
-                    Expr* ret = hdef->builtin_func(res);
+                    Expr* ret = hdef->builtin_func(bcall);
 #endif
+                    if (bcall != res) {
+                        /* the copy is ours on both paths; an echo of it, or a
+                         * silent decline, falls back to the call as written */
+                        ret = options_inject_finish(hdef, res, ninj, ret, msg_before);
+                        expr_free(bcall);
+                    }
                     /* 5a. Mixed exact/inexact numeric arguments. A numeric
                      * builtin that declined f[2., Sqrt[2]] is re-called once
                      * with its exact numeric arguments numericalized to the

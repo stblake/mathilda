@@ -158,6 +158,7 @@ static void reset_node_payload(SymbolDef* d) {
     free_n_value_list(d->n_values); d->n_values = NULL;
     if (d->docstring) { free(d->docstring); d->docstring = NULL; }
     if (d->default_options) { expr_free(d->default_options); d->default_options = NULL; }
+    if (d->options_state) options_tracked_forget(d);
     d->builtin_func = NULL;
     attr_note_change(d->attributes, 0);
     d->attributes = 0;
@@ -663,6 +664,9 @@ void symtab_set_options(const char* symbol_name, Expr* list) {
     SymbolDef* def = symtab_get_def(symbol_name);
     if (def->default_options) expr_free(def->default_options);
     def->default_options = list;
+    /* A builtin's options changed since its defaults were snapshotted:
+     * recompute what the evaluator appends to its calls (options_builtin.c). */
+    if (def->options_state & SYMTAB_OPT_TRACKED) options_tracked_refresh(def);
     /* Options[f] = ... / SetOptions change what OptionValue reads: a change of
      * f's definitions, invalidating what relied on them (eval.c). */
     eval_clock_bump_binding(def);

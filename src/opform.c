@@ -92,6 +92,11 @@ static const OpFormSpec* opform_spec_for(const Expr* head) {
     return spec;
 }
 
+size_t opform_max_ops(const char* interned) {
+    const OpFormSpec* spec = opform_find(interned);
+    return spec ? spec->max_ops : 0;
+}
+
 bool opform_matches(const Expr* head) {
     return opform_spec_for(head) != NULL;
 }

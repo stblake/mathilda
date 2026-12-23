@@ -226,6 +226,13 @@ typedef struct SymbolDef {
      * line the evaluator reads for `attributes`, so an undeclared or
      * well-formed call touches no other line. */
     uint8_t  arity_fast;
+    /* SetOptions on a builtin (src/options_builtin.c, "SetOptions on a
+     * builtin"): SYMTAB_OPT_TRACKED once a snapshot of the head's registered
+     * defaults is kept, SYMTAB_OPT_MODIFIED while a stored option differs from
+     * that snapshot -- the evaluator then appends the modified options to a
+     * call of the builtin that does not name them (eval.c, step 5).  One byte
+     * in padding the builtin path already reads; 0 for every other head. */
+    uint8_t  options_state;
     /* Full 32-bit hash of symbol_name (the bucket is this mod the table size):
      * a chain walk compares it before strcmp.  Module mints a fresh name per
      * call, so a long session interns 10^5-10^6 symbols and every miss used to
@@ -528,6 +535,8 @@ void symtab_set_sparse_native(const char* symbol_name, const void* fn);
 // to clear. symtab_get_options returns a borrowed pointer (do not free),
 // or NULL when the symbol has no registered options.
 void symtab_set_options(const char* symbol_name, Expr* list);
+#define SYMTAB_OPT_TRACKED  0x01u   /* a defaults snapshot is kept */
+#define SYMTAB_OPT_MODIFIED 0x02u   /* a stored option differs from it */
 Expr* symtab_get_options(const char* symbol_name);
 
 // Add an OwnValue rule (e.g., x = 4)
