@@ -977,13 +977,9 @@ static void style_collect(const Expr* s, Expr*** items, size_t* n, size_t* cap,
     if (is_color_head(s)) *has_color = true; else *has_other = true;
 }
 
-Expr* plot_curve_style(const Expr* style, size_t i, const Expr* base, bool* scoped) {
+/* Resolve one selected style for either a 2D or a 3D plot. */
+static Expr* resolve_style(const Expr* s, const Expr* base, bool* scoped) {
     *scoped = false;
-    const Expr* s = style;
-    if (head_named(s, SYM_List)) {
-        size_t len = s->data.function.arg_count;
-        s = len ? s->data.function.args[i % len] : NULL;
-    }
     if (!s || sym_named(s, SYM_None) || sym_named(s, SYM_Automatic))
         return expr_copy((Expr*)base);
     if (is_color_head(s)) return expr_copy((Expr*)s);
@@ -1005,6 +1001,41 @@ Expr* plot_curve_style(const Expr* style, size_t i, const Expr* base, bool* scop
     free(args);
     *scoped = has_other;
     return d;
+}
+
+Expr* plot_curve_style(const Expr* style, size_t i, const Expr* base, bool* scoped) {
+    const Expr* s = style;
+    if (head_named(s, SYM_List)) {
+        size_t len = s->data.function.arg_count;
+        s = len ? s->data.function.args[i % len] : NULL;
+    }
+    return resolve_style(s, base, scoped);
+}
+
+static Expr* plot3d_base_color(size_t i, size_t count) {
+    if (count > 1) return palette_color(i);
+    Expr* rgb[3] = { expr_new_real(0.4), expr_new_real(0.7), expr_new_real(1.0) };
+    return expr_new_function(expr_new_symbol(SYM_RGBColor), rgb, 3);
+}
+
+Expr* plot3d_style(Expr* style, size_t i, size_t count) {
+    if (!style) return plot3d_base_color(i, count);
+    if (head_named(style, SYM_List)) {
+        size_t len = style->data.function.arg_count;
+        if (len == 0) return palette_color(i);
+        /* A flat list styles one body together. For several bodies, or a
+         * list of style lists, take one entry per body, cycling if short. */
+        if (count > 1 || head_named(style->data.function.args[0], SYM_List))
+            style = style->data.function.args[i % len];
+    }
+
+    /* A bare List would end its scope before the primitives. As in 2D,
+     * keep the body's colour when the style gives only e.g. thickness. */
+    Expr* base = plot3d_base_color(i, count);
+    bool scoped;
+    Expr* out = resolve_style(style, base, &scoped);
+    expr_free(base);
+    return out;
 }
 
 Expr* plot_style_color(const Expr* directive, const Expr* base) {

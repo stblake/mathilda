@@ -418,10 +418,7 @@ static bool split_options_param3d(Expr* res, size_t opts_start, long default_plo
         Expr* a[2] = { expr_new_symbol(SYM_Axes), expr_new_symbol(SYM_True) };
         pass[n++] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
     }
-    if (!have_style) {
-        Expr* rgb_a[3] = { expr_new_real(0.4), expr_new_real(0.7), expr_new_real(1.0) };
-        *single_color_out = expr_new_function(expr_new_symbol(SYM_RGBColor), rgb_a, 3);
-    }
+    if (!have_style) *single_color_out = plot3d_style(NULL, 0, 1);
     sopts->have_style = have_style;
 
     *pass_out       = pass;
@@ -699,20 +696,6 @@ static Expr* prescan_plotlegends3d(Expr* res, size_t opts_start) {
     return NULL;
 }
 
-/* The style of surface/curve i: its PlotStyle entry (a List of styles
- * cycles), else the palette colour of a multi-body plot, else the single
- * default colour.  Owned. */
-static Expr* p3d_style(const Expr* style, bool have_style, size_t i, bool multi) {
-    if (!have_style) return multi ? palette_color(i) : expr_copy((Expr*)style);
-    if (style->type == EXPR_FUNCTION && style->data.function.head->type == EXPR_SYMBOL
-        && style->data.function.head->data.symbol.name == SYM_List) {
-        size_t n = style->data.function.arg_count;
-        if (n == 0) return palette_color(i);
-        return expr_copy(style->data.function.args[i % n]);
-    }
-    return expr_copy((Expr*)style);
-}
-
 /* ---- Assemble Graphics3D[prim_list, opts..., legend_meta?] ---- */
 static Expr* make_graphics3d(Expr* prim_list, Expr** pass, size_t npass,
                                Expr* legend_meta) {
@@ -822,8 +805,9 @@ Expr* builtin_parametricplot3d(Expr* res) {
         size_t* per_counts = malloc(sizeof(size_t)  * nsub);
         bool any = false;
 
+        Expr* style = multi2 && !sopts.have_style ? NULL : color;
         for (size_t si = 0; si < nsub; si++) {
-            Expr* sc = p3d_style(color, sopts.have_style, si, multi2);
+            Expr* sc = plot3d_style(style, si, nsub);
             per_prims[si] = build_param3d_surface(sub_bodies[si], var1, var2,
                                                    t1min, t1max, t2min, t2max,
                                                    &sopts, sc, &per_counts[si]);
@@ -898,8 +882,9 @@ Expr* builtin_parametricplot3d(Expr* res) {
         bool any = false;
 
         Expr** cstyles = malloc(sizeof(Expr*) * (nbodies ? nbodies : 1));
+        Expr* style = multi && !sopts.have_style ? NULL : single_color;
         for (size_t ci = 0; ci < nbodies; ci++) {
-            Expr* cc = p3d_style(single_color, sopts.have_style, ci, multi);
+            Expr* cc = plot3d_style(style, ci, nbodies);
             cstyles[ci] = cc;
             per_prims[ci] = build_param3d_curve(bodies[ci], var1, t1min, t1max,
                                                   &sopts, cc, &per_counts[ci]);

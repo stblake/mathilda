@@ -1089,8 +1089,11 @@ sheet. A raw `Graphics3D[...]` with no `BoxRatios` renders at true scale.
 
 `PlotStyle -> color` on a single surface renders it in that solid colour,
 overriding the automatic `"Viridis"` height gradient (an explicit
-`ColorFunction` still wins over both). Multi-surface plots keep their
-per-surface palette.
+`ColorFunction` still wins over both). With one surface, a flat list such as
+`PlotStyle -> {Opacity[0.5], Green}` applies both directives. With several
+surfaces the entries cycle, one per surface. A style without a colour, such as
+`Opacity[0.5]`, keeps the default or the corresponding palette colour.
+Use a nested list or a `Directive` to group the styles for one entry.
 
 `Axes -> True` (the `Plot3D` default) draws the bounding box with ticks on each
 of the three edges meeting at the `(xmin, ymin, zmin)` corner. **Major ticks**
@@ -1309,6 +1312,11 @@ a `Graphics3D[...]` object rendered in an orbit-camera window.
   (issue #193).  A grid too large to allocate emits `General::nomem`.
 
 `HoldAll`, `Protected`. Options: see **Feature summary** above. `ColorFunction` receives scaled spatial `{xs,ys,zs}` coordinates (not parameter values). `RegionFunction` is tried as `f[x,y,z]` first, then `f[x,y]`. Interactive controls same as `Plot3D`.
+
+As in `Plot3D`, a flat `PlotStyle` list applies all its directives to a single
+curve or patch. For example, `PlotStyle -> {AbsoluteThickness[3], Green}`
+draws one thick green curve. With two curves it gives the thickness to the
+first and the colour to the second.
 
 ```mathematica
 (* --- One-iterator: space curves --- *)

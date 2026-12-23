@@ -123,6 +123,51 @@ void test_issue196_plotstyle_on_3d_primitives(void) {
                    "{{RGBColor[1, 0, 0], Point[{0, 0, 0}]}, {Point[{1, 1, 1}]}}", 0);
 }
 
+/* ---- #223: a flat PlotStyle list styles one 3D curve or surface together ---- */
+void test_issue223_plotstyle_list_3d(void) {
+    assert_eval_eq("ParametricPlot3D[{t, t^2, t^3}, {t, 0, 1}, "
+                   "PlotStyle -> {AbsoluteThickness[3], Green}][[1, 1]]",
+                   "Directive[AbsoluteThickness[3], RGBColor[0, 1, 0]]", 0);
+    assert_eval_eq("ParametricPlot3D[{{t, t^2, t^3}}, {t, 0, 1}, "
+                   "PlotStyle -> {Green, AbsoluteThickness[3]}][[1, 1]]",
+                   "Directive[RGBColor[0, 1, 0], AbsoluteThickness[3]]", 0);
+    assert_eval_eq("ParametricPlot3D[{u, v, u v}, {u, 0, 1}, {v, 0, 1}, PlotPoints -> 3, "
+                   "PlotStyle -> {Opacity[0.5], Green}][[1, 1]]",
+                   "Directive[Opacity[0.5], RGBColor[0, 1, 0]]", 0);
+    /* Check the rendered style too: a bare List would end its scope before the polygons. */
+    char* json = json3d_of("Plot3D[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 3, "
+                           "PlotStyle -> {Opacity[0.5], Green}]");
+    expect(strstr(json, "rgba(0,255,0,") && strstr(json, "\"opacity\":0.5"), "green, half-opaque surface");
+    free(json);
+    /* Multiple bodies still cycle through the list. A nested list is one entry. */
+    assert_eval_eq("Cases[ParametricPlot3D[{{t, 0, 0}, {0, t, 0}, {0, 0, t}}, {t, 0, 1}, "
+                   "PlotStyle -> {AbsoluteThickness[3], Green}][[1]], _AbsoluteThickness | RGBColor[0, 1, 0], Infinity]",
+                   "{AbsoluteThickness[3], RGBColor[0, 1, 0], AbsoluteThickness[3]}", 0);
+    /* A thickness alone keeps the default colour, or the respective palette entries. */
+    assert_eval_eq("ParametricPlot3D[{t, 0, 0}, {t, 0, 1}, PlotStyle -> {Thickness[0.02]}][[1, 1]]",
+                   "Directive[RGBColor[0.4, 0.7, 1.0], Thickness[0.02]]", 0);
+    /* The same without braces. */
+    assert_eval_eq("ParametricPlot3D[{t, 0, 0}, {t, 0, 1}, PlotStyle -> Thickness[0.02]][[1, 1]]",
+                   "Directive[RGBColor[0.4, 0.7, 1.0], Thickness[0.02]]", 0);
+    assert_eval_eq("Plot3D[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 3, PlotStyle -> Directive[Opacity[0.5]]][[1, 1]]",
+                   "Directive[RGBColor[0.4, 0.7, 1.0], Opacity[0.5]]", 0);
+    assert_eval_eq("Cases[Plot3D[{x, y}, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 3, "
+                   "PlotStyle -> Opacity[0.5]][[1]], _RGBColor, Infinity] === "
+                   "Cases[Plot3D[{x, y}, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 3][[1]], _RGBColor, Infinity]",
+                   "True", 0);
+    assert_eval_eq("Cases[Plot3D[{x, y}, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 3, "
+                   "PlotStyle -> {Opacity[0.5], Thick}][[1]], _RGBColor, Infinity] === "
+                   "Cases[Plot3D[{x, y}, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 3][[1]], _RGBColor, Infinity]",
+                   "True", 0);
+    assert_eval_eq("Plot3D[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 3, "
+                   "PlotStyle -> {{Green, Opacity[0.5]}, {Red}}][[1, 1]]",
+                   "Directive[RGBColor[0, 1, 0], Opacity[0.5]]", 0);
+    assert_eval_leak_free("ParametricPlot3D[{t, t^2, t^3}, {t, 0, 1}, "
+                          "PlotStyle -> {AbsoluteThickness[3], Green}]");
+    assert_eval_leak_free("Plot3D[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 3, "
+                          "PlotStyle -> {Opacity[0.5], Green}]");
+}
+
 /* ---- #197: Show keeps the PlotRange of a 3D plot ---- */
 void test_issue197_show_keeps_3d_plotrange(void) {
     assert_eval_eq("s = Plot3D[x^2 + y^2, {x, -1, 1}, {y, -1, 1}, PlotRange -> {0, 1}]; "
@@ -383,6 +428,7 @@ int main(void) {
 
     TEST(test_issue209_exact_coordinates_in_mesh3d);
     TEST(test_issue196_plotstyle_on_3d_primitives);
+    TEST(test_issue223_plotstyle_list_3d);
     TEST(test_issue197_show_keeps_3d_plotrange);
     TEST(test_issue198_parametricplot3d_mesh_forms);
     TEST(test_issue199_plot3d_mesh_count);

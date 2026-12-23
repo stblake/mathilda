@@ -249,6 +249,9 @@ bool gfx_point_radius_pts(const Expr* d, double plot_w, double* pts);
 #define GFX_MAX_DASH 64
 bool gfx_dash_pts(const Expr* d, double plot_w, double* out, int max, int* n);
 
+/* Owned style for body i of a 3D plot. NULL uses the default colour or palette. */
+Expr* plot3d_style(Expr* style, size_t i, size_t count);
+
 /* PlotStyle resolution for curve/dataset i of a plot. `style` is the
  * evaluated PlotStyle value (NULL, None or Automatic mean "unstyled"); a
  * List of styles is cycled, Mathematica's rule, so for a single curve

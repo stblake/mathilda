@@ -480,26 +480,6 @@ static bool grid_zrange(const GridPt* grid, long n, double* zlo, double* zhi) {
     return *zlo < *zhi;
 }
 
-/* Return the per-surface color directive for surface `fi` of `nfun`.
- * - single_color NULL -> fall back to palette
- * - single_color is a List -> index into it (cycling if short)
- * - single_color is a direct color -> use it for all surfaces */
-static Expr* surface_color(Expr* single_color, size_t fi, size_t nfun) {
-    (void)nfun;
-    if (!single_color) return palette_color(fi);
-
-    bool is_list = (single_color->type == EXPR_FUNCTION
-                    && single_color->data.function.head->type == EXPR_SYMBOL
-                    && single_color->data.function.head->data.symbol.name == SYM_List);
-    if (is_list) {
-        size_t len = single_color->data.function.arg_count;
-        if (len == 0) return palette_color(fi);
-        return expr_copy(single_color->data.function.args[fi % len]);
-    }
-
-    return expr_copy(single_color);
-}
-
 /* Sample every body over the grid and assemble the flat primitive
  * List[...] that becomes Graphics3D[...]'s first argument.
  *
@@ -556,7 +536,7 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
 
         /* Per-surface color directive from PlotStyle (or palette fallback for
          * multi-surface plots). */
-        if (multi) PUSH(surface_color(single_color, fi, nfun));
+        if (multi) PUSH(plot3d_style(single_color, fi, nfun));
 
         /* Compute z-range once per surface for ColorFunction3 scaling. */
         double zlo = 0.0, zhi = 1.0;
@@ -837,7 +817,7 @@ Expr* builtin_plot3d(Expr* res) {
     /* A single surface carries its PlotStyle as the head of its own scope
      * (a multi-surface plot has one colour per surface already). */
     if (nfun == 1 && single_color)
-        prim_list = gfx_style_scope(surface_color(single_color, 0, 1), prim_list);
+        prim_list = gfx_style_scope(plot3d_style(single_color, 0, 1), prim_list);
     expr_free(single_color);
 
     /* A numeric PlotRange is stored resolved over the x and y domain
