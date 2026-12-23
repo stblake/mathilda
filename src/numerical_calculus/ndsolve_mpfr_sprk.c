@@ -153,8 +153,7 @@ static bool sprk_separable(MpCtx* C, const bool* isq) {
     for (size_t i = 0; i < d; i++)
         for (size_t j = 0; j < d; j++) {
             if (isq[i] != isq[j]) continue;
-            Expr* args[2] = { expr_copy(P->f[i]), expr_copy(P->ysym[j]) };
-            Expr* dij = eval_and_free(expr_new_function(expr_new_symbol(SYM_D), args, 2));
+            Expr* dij = mpc_derivative(P, P->f[i], P->ysym[j]);
             bool z = is_zero_expr(dij);
             expr_free(dij);
             if (!z) return false;

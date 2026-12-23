@@ -93,6 +93,8 @@ typedef struct MpCtx {
 } MpCtx;
 
 void mpc_init(MpCtx* C, NdProblem* P, const NdOpts* o, long bits);
+/* D[f, v] (v a state symbol or t), safe while the state symbols are bound. */
+Expr* mpc_derivative(NdProblem* P, const Expr* f, const Expr* v);
 void mpc_clear(MpCtx* C);
 /* out = f(t, Y) */
 bool mpc_rhs(MpCtx* C, const mpfr_t t, mpfr_t* Y, mpfr_t* out);

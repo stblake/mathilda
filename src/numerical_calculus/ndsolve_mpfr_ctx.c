@@ -32,6 +32,7 @@
 #include "../sym_intern.h"
 #include "../interp.h"
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -169,6 +170,46 @@ static bool has_head(const Expr* e, const char* h) {
     return false;
 }
 
+/* A structural copy of e with the symbols named from[k] renamed to[k]. */
+static Expr* mp_rename(const Expr* e, const char** from, const char** to, size_t n) {
+    if (e->type == EXPR_SYMBOL) {
+        for (size_t k = 0; k < n; k++)
+            if (e->data.symbol.name == from[k]) return expr_new_symbol(to[k]);
+        return expr_copy((Expr*)e);
+    }
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    size_t na = e->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * (na ? na : 1));
+    for (size_t i = 0; i < na; i++) a[i] = mp_rename(e->data.function.args[i], from, to, n);
+    Expr* r = expr_new_function(mp_rename(e->data.function.head, from, to, n), a, na);
+    free(a);
+    return r;
+}
+
+/* D[f, v] for v a state symbol or t, evaluated on renamed symbols: during an
+ * integration the state symbols are bound to numbers (the interpreter path of
+ * the right-hand side), and D[f, y] would then see a number for y. */
+Expr* mpc_derivative(NdProblem* P, const Expr* f, const Expr* v) {
+    size_t d = P->d, n = d + 1;
+    const char** from = malloc(sizeof(char*) * n);
+    const char** to = malloc(sizeof(char*) * n);
+    char buf[64];
+    for (size_t i = 0; i < d; i++) {
+        from[i] = P->ysym[i]->data.symbol.name;
+        snprintf(buf, sizeof buf, "NDSolveMPFR$y%zu", i);
+        to[i] = intern_symbol(buf);
+    }
+    from[d] = P->tvar; to[d] = intern_symbol("NDSolveMPFR$t");
+    Expr* fr = mp_rename(f, from, to, n);
+    Expr* vr = mp_rename(v, from, to, n);
+    Expr* args[2] = { fr, vr };
+    Expr* dr = eval_and_free(expr_new_function(expr_new_symbol(SYM_D), args, 2));
+    Expr* r = dr ? mp_rename(dr, to, from, n) : NULL;
+    expr_free(dr);
+    free(from); free(to);
+    return r;
+}
+
 static void mpc_jac_build(MpCtx* C) {
     if (C->jac_tried) return;
     C->jac_tried = true;
@@ -181,8 +222,7 @@ static void mpc_jac_build(MpCtx* C) {
     for (size_t k = 0; k < nj && ok; k++) {
         size_t i = k < d * d ? k / d : k - d * d;
         Expr* v = k < d * d ? P->ysym[k % d] : tsym;
-        Expr* args[2] = { expr_copy(P->f[i]), expr_copy(v) };
-        C->jexpr[k] = eval_and_free(expr_new_function(expr_new_symbol(SYM_D), args, 2));
+        C->jexpr[k] = mpc_derivative(P, P->f[i], v);
         if (!C->jexpr[k] || has_head(C->jexpr[k], SYM_D) || has_head(C->jexpr[k], SYM_Derivative))
             ok = false;
     }

@@ -175,6 +175,17 @@ static void test_high_precision(void) {
              DIG("x[10] /. First[NDSolve[{x''[t] == -x[t], x[0] == 1, x'[0] == 0}, x, {t, 0, 10}, "
                  "WorkingPrecision -> 60, PrecisionGoal -> 40, AccuracyGoal -> 40, Method -> \"Extrapolation\"]]",
                  "Cos[10]"), 38.5);
+    /* Automatic (Taylor) past the double range: the order is ln(1/tol)/2, not
+     * capped at the 31 a node pair holds, and the tolerance is a logarithm
+     * (it used to underflow to the 1e-300 floor: 300 digits on a 375 goal) */
+    check_ge("exp WP750 Automatic (goal 375)",
+             DIG("y[1] /. First[NDSolve[{y'[t] == y[t], y[0] == 1}, y, {t, 0, 1}, WorkingPrecision -> 750]]", "E"),
+             372.0);
+    /* interior nodes from the series keep the dense output at the goal when
+     * the order exceeds the node pair's 31 */
+    check_ge("dense output WP100 Automatic (goal 50)",
+             "Module[{s = x /. First[NDSolve[{x''[t] == -x[t], x[0] == 1, x'[0] == 0}, x, {t, 0, 7}, "
+             "WorkingPrecision -> 100]]}, -Log[10, Max[Table[Abs[s[k 7/101] - Cos[k 7/101]], {k, 1, 100}]]]]", 49.0);
     /* goals below the double range: 10^-320 is not a double */
     check_ge("exp WP400 goal 320, Extrapolation",
              DIG("y[1] /. First[NDSolve[{y'[t] == y[t], y[0] == 1}, y, {t, 0, 1}, "
@@ -315,7 +326,28 @@ static void test_sprk(void) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 8. Declined methods stay unevaluated                                  */
+/* 8. A right-hand side outside the Taylor tape                         */
+/* ------------------------------------------------------------------ */
+static void test_nontape_rhs(void) {
+    /* y' = BesselJ[0, t] y: compiled MPFR programs evaluate the RHS and the
+     * Jacobian; y(1) = Exp[Integrate[BesselJ[0, t], {t, 0, 1}]] (mpmath, 40
+     * digits).  The Jacobian D[f, y] used to be taken while y was bound to a
+     * number by the interpreter path (D::ivar, and a finite-difference
+     * fallback). */
+    const char* M[] = { "\"Extrapolation\"", "\"BDF\"", "\"ImplicitRungeKutta\"", "\"Adams\"",
+                        "{\"Extrapolation\", Method -> \"LinearlyImplicitEuler\"}", NULL };
+    char buf[600], what[128];
+    for (int i = 0; M[i]; i++) {
+        snprintf(buf, sizeof buf,
+                 "Check[-Log[10, Abs[(y[1] /. First[NDSolve[{y'[t] == BesselJ[0, t] y[t], y[0] == 1}, y, {t, -1, 1},"
+                 " WorkingPrecision -> 30, Method -> %s]]) - 2.508614001743121979041671426886019515607`40]], -1]", M[i]);
+        snprintf(what, sizeof what, "BesselJ RHS WP30 (no message), %s", M[i]);
+        check_ge(what, buf, strstr(M[i], "BDF") ? 11.0 : 14.0);
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* 9. Declined methods stay unevaluated                                  */
 /* ------------------------------------------------------------------ */
 static void test_declined(void) {
     check_eq("OrthogonalProjection at WP30 is declined",
@@ -342,6 +374,7 @@ int main(void) {
     TEST(test_dense_output);
     TEST(test_events);
     TEST(test_sprk);
+    TEST(test_nontape_rhs);
     TEST(test_declined);
 
     if (failures == 0) printf("\nAll NDSolve WorkingPrecision tests passed.\n");

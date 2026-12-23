@@ -152,20 +152,6 @@ long mp_resolution_bits(long bits) {
     return r > 1000 ? 1000 : r;
 }
 
-/* Scalar WRMS error from mpfr e against a double-scale sc_i = atol+rtol*max|y|. */
-static double mp_wrms(size_t d, mpfr_t* e, mpfr_t* y, mpfr_t* yn, NdTol tol) {
-    double sum = 0.0;
-    for (size_t i = 0; i < d; i++) {
-        double ay = fabs(mpfr_get_d(y[i], MPFR_RNDN));
-        double an = fabs(mpfr_get_d(yn[i], MPFR_RNDN));
-        double sc = tol.atol + tol.rtol * (ay > an ? ay : an);
-        if (sc <= 0.0) sc = 1e-300;
-        double r = mpfr_get_d(e[i], MPFR_RNDN) / sc;
-        sum += r * r;
-    }
-    return sqrt(sum / (double)d);
-}
-
 /* The Dormand-Prince 5(4) tableau as exact rationals, rounded once to the
  * working precision.  The double tableau (ndsolve_tableau.h) is exact only to
  * ~1e-17, so a step built from it satisfies the order conditions only to that
@@ -780,40 +766,69 @@ static void mp_from_expr(Expr* e, double fallback, mpfr_t out, long bits) {
  *     h = 0.9 min_{k = p-1, p} (1 / max_i (|C_k,i| / sc_i))^(1/k),
  *     sc_i = atol + rtol |Y_i|,
  * and the order p ~ ln(1/tol)/2 balances the O(p^2) work per step against the
- * step length (the usual optimum for a Taylor method).  Every node keeps its
- * exact derivatives up to order K = (p+1)/2, so the two-point Hermite
- * interpolant of degree 2K+1 >= p between consecutive nodes is as accurate as
- * the step itself: the high-order dense output a minimisation or root search
- * over the resulting InterpolatingFunction needs. */
-static int mp_taylor_order(NdTol tol) {
-    double eps = tol.atol + tol.rtol;
-    if (!(eps > 0.0)) eps = 1e-300;
-    int p = (int)ceil(-log(eps) / 2.0) + 2;
+ * step length (the usual optimum for a Taylor method; 60 at 50 digits).
+ * Every node keeps its exact derivatives up to order K = min((p+1)/2, 15),
+ * so the two-point Hermite interpolant of degree 2K+1 between consecutive
+ * nodes is as accurate as the step itself (with interior nodes from the
+ * step's series when p > 31): the high-order dense output a minimisation or
+ * root search over the resulting InterpolatingFunction needs. */
+/* The Taylor integrator's tolerances as natural logarithms (-inf for a zero
+ * goal): 10^-350 is not a double, and a goal past 10^-308 used to underflow
+ * to the 1e-300 floor, quietly capping Automatic at 300 digits. */
+typedef struct { double lr, la; } MpLTol;
+
+static double mp_ln_mpfr(mpfr_srcptr x) {
+    if (mpfr_zero_p(x)) return -HUGE_VAL;
+    long ex;
+    double m = mpfr_get_d_2exp(&ex, x, MPFR_RNDN);
+    return log(fabs(m)) + (double)ex * log(2.0);
+}
+
+/* ln(atol + rtol |y|) */
+static double mp_ln_scale(MpLTol tol, double lny) {
+    double a = tol.la, b = tol.lr + lny;
+    double hi = a > b ? a : b, lo = a > b ? b : a;
+    if (hi == -HUGE_VAL) return -700.0 * log(10.0);
+    return hi + log1p(exp(lo - hi));
+}
+
+/* The work-optimal order of a Taylor method for D goal digits: minimising
+ * p^2 tol^(-1/p) gives p = ln(1/tol)/2.  Orders above the 31 a degree-31
+ * Hermite node pair can hold get interior dense-output nodes (below). */
+static int mp_taylor_order(double digits) {
+    int p = (int)ceil(digits * log(10.0) / 2.0) + 2;
     if (p < 6) p = 6;
-    if (p > 2 * INTERP_MAX_SUPPLIED + 1) p = 2 * INTERP_MAX_SUPPLIED + 1;
+    if (p > 160) p = 160;
     return p;
 }
 
 /* ln max_i (|C_k,i| / sc_i), -HUGE_VAL when every coefficient is zero. */
-static double mp_taylor_lnorm(size_t d, mpfr_t* C, int k, mpfr_t* Y, NdTol tol) {
+static double mp_taylor_lnorm(size_t d, mpfr_t* C, int k, mpfr_t* Y, MpLTol tol) {
     double best = -HUGE_VAL;
     for (size_t i = 0; i < d; i++) {
         mpfr_ptr c = C[(size_t)k * d + i];
         if (mpfr_zero_p(c)) continue;
-        long ex;
-        double m = mpfr_get_d_2exp(&ex, c, MPFR_RNDN);
-        double lc = log(fabs(m)) + (double)ex * log(2.0);
-        double ay = fabs(mpfr_get_d(Y[i], MPFR_RNDN));
-        double sc = tol.atol + tol.rtol * ay;
-        if (!(sc > 0.0)) sc = 1e-300;
-        double v = lc - log(sc);
+        double v = mp_ln_mpfr(c) - mp_ln_scale(tol, mp_ln_mpfr(Y[i]));
         if (v > best) best = v;
     }
     return best;
 }
 
+/* WRMS of e against atol + rtol max(|y|, |yn|), in logs. */
+static double mp_wrms_l(size_t d, mpfr_t* e, mpfr_t* y, mpfr_t* yn, MpLTol tol) {
+    double sum = 0.0;
+    for (size_t i = 0; i < d; i++) {
+        double ly = mp_ln_mpfr(y[i]), ln = mp_ln_mpfr(yn[i]);
+        double le = mp_ln_mpfr(e[i]);
+        if (le == -HUGE_VAL) continue;
+        double r = exp(le - mp_ln_scale(tol, ly > ln ? ly : ln));
+        sum += r * r;
+    }
+    return sqrt(sum / (double)(d ? d : 1));
+}
+
 /* The Taylor step h (from the two trailing terms), before the caps. */
-static double mp_taylor_step(size_t d, mpfr_t* C, int p, mpfr_t* Y, NdTol tol) {
+static double mp_taylor_step(size_t d, mpfr_t* C, int p, mpfr_t* Y, MpLTol tol) {
     double hm = HUGE_VAL;
     for (int k = p - 1; k <= p; k++) {
         double ln = mp_taylor_lnorm(d, C, k, Y, tol);
@@ -881,7 +896,7 @@ static int mp_first_kink(NdTaylorTape* TT, int p, const mpfr_t h, mpfr_t root, l
  * return (t, Y) is the point to resume the series from; it has not been
  * pushed.  *done is set when the target was reached (and pushed). */
 static NdStatus mp_cross_singular(NdProblem* P, const NdOpts* o, NdTaylorTape* TT,
-                                  MpSol* sol, NdTol tol, int p, mpfr_t t, mpfr_t* Y,
+                                  MpSol* sol, MpLTol tol, int p, mpfr_t t, mpfr_t* Y,
                                   mpfr_t* C, const mpfr_t target, double hstart,
                                   long bits, int64_t* budget, bool* done) {
     size_t d = P->d;
@@ -908,7 +923,7 @@ static NdStatus mp_cross_singular(NdProblem* P, const NdOpts* o, NdTaylorTape* T
         else mpfr_set_d(h, dir * hcur, MPFR_RNDN);
         if (--(*budget) < 0) { st = ND_ERR_MAXSTEPS; break; }
         if (!dopri5_mpfr(P, &T, t, Y, h, Yn, Ye, k, bits)) { hcur *= 0.5; continue; }
-        double err = mp_wrms(d, Ye, Y, Yn, tol);
+        double err = mp_wrms_l(d, Ye, Y, Yn, tol);
         double hd = fabs(mpfr_get_d(h, MPFR_RNDN));
         double fac = err > 0.0 ? 0.9 * pow(1.0 / err, 0.2) : 5.0;
         if (err > 1.0) { hcur = hd * (fac < 0.2 ? 0.2 : fac); continue; }
@@ -977,13 +992,51 @@ static bool mp_taylor_ev_advance(void* ctx, const mpfr_t s, mpfr_t* Ys) {
     return ok;
 }
 
+/* Interior dense-output nodes for a series step of order p above the
+ * degree-(2K+1) Hermite pair a node holds: between nodes delta apart that
+ * interpolant errs by about |C_(2K+2)| (delta/2)^(2K+2), so the step (t, t+hs)
+ * gets m - 1 equally spaced interior nodes, each with its derivatives from
+ * the step's own series (a Taylor shift, O(p^2) per component, no new
+ * right-hand side evaluations). */
+static void mp_taylor_interior(MpSol* sol, int p, mpfr_t* C, size_t d, const mpfr_t t,
+                               const mpfr_t hs, mpfr_t* Y, MpLTol tol, long bits) {
+    int K = sol->K, q = 2 * K + 2;
+    if (p < q) return;
+    double ln = mp_taylor_lnorm(d, C, q, Y, tol);
+    if (ln == -HUGE_VAL) return;
+    double delta = 2.0 * 0.8 * exp(-ln / (double)q);
+    double H = fabs(mpfr_get_d(hs, MPFR_RNDN));
+    if (!(delta > 0.0) || delta >= H) return;
+    int m = (int)ceil(H / delta);
+    if (m > 64) m = 64;
+    mpfr_t* a = mp_vec((size_t)(p + 1), bits);
+    mpfr_t* Cs = mp_vec((size_t)(K + 1) * d, bits);
+    mpfr_t sj, tj; mpfr_init2(sj, bits); mpfr_init2(tj, bits);
+    for (int j = 1; j < m; j++) {
+        mpfr_mul_si(sj, hs, j, MPFR_RNDN);
+        mpfr_div_si(sj, sj, m, MPFR_RNDN);
+        for (size_t i = 0; i < d; i++) {
+            for (int k = 0; k <= p; k++) mpfr_set(a[k], C[(size_t)k * d + i], MPFR_RNDN);
+            for (int r = 0; r <= K; r++)          /* shifted coefficients b_0..b_K */
+                for (int k = p - 1; k >= r; k--)
+                    mpfr_fma(a[k], a[k + 1], sj, a[k], MPFR_RNDN);
+            for (int r = 0; r <= K; r++) mpfr_set(Cs[(size_t)r * d + i], a[r], MPFR_RNDN);
+        }
+        mpfr_add(tj, t, sj, MPFR_RNDN);
+        mpsol_push_taylor(sol, tj, Cs);
+    }
+    mpfr_clear(sj); mpfr_clear(tj);
+    mp_vec_free(a, (size_t)(p + 1));
+    mp_vec_free(Cs, (size_t)(K + 1) * d);
+}
+
 /* Integrate from (t0, Y0) to `target` (either direction), pushing a node with
  * its Taylor data at every step (and at t0 itself when push_first).  A step
  * ends on the first zero of an Abs argument within it (where Abs[a] changes
  * branch); a point where the series does not exist is crossed by
  * mp_cross_singular. */
 static NdStatus mpfr_taylor_dir(NdProblem* P, const NdOpts* o, NdTaylorTape* TT,
-                                MpSol* sol, NdTol tol, int p,
+                                MpSol* sol, MpLTol tol, int p,
                                 const mpfr_t t0, mpfr_t* Y0, const mpfr_t target,
                                 bool push_first, long bits, int64_t* budget,
                                 MpCtx* X, mpfr_t tsw, mpfr_t* Ysw, bool* switched) {
@@ -1046,8 +1099,11 @@ static NdStatus mpfr_taylor_dir(NdProblem* P, const NdOpts* o, NdTaylorTape* TT,
          * meet the tolerance?  Then the series' step is limited by stability,
          * not accuracy -- Robertson's took 669049 series steps to t = 1000,
          * the implicit method takes 34 -- and the rest of the interval is
-         * integrated by Radau IIA from this node. */
-        if (X && !P->events && ++ntaylor >= nextcheck && hprev > 0.0) {
+         * integrated by Radau IIA from this node.  Only for small systems:
+         * the Radau IIA iteration matrix is (s d) x (s d) (a method-of-lines
+         * system is stiff by construction and stays on the series). */
+        if (X && !P->events && ++ntaylor >= nextcheck && hprev > 0.0
+            && (size_t)mp_irk_default_stages(MPI_RADAU_IIA, X->tol.digits) * d <= 64) {
             nextcheck = ntaylor + 200;
             double Ht = 100.0 * hprev;
             if (Ht > remd) Ht = remd;
@@ -1106,6 +1162,8 @@ static NdStatus mpfr_taylor_dir(NdProblem* P, const NdOpts* o, NdTaylorTape* TT,
             MpTaylorEvAdv ac = { t, C, p, d, bits };
             int ev = nd_events_locate_mp(P, t, C, tb, Y, mp_taylor_ev_advance, &ac, te, Ye, bits, ubits);
             if (ev >= 0) {
+                mpfr_sub(h, te, t, MPFR_RNDN);
+                mp_taylor_interior(sol, p, C, d, t, h, Y, tol, bits);
                 mpfr_set(t, te, MPFR_RNDN);
                 for (size_t i = 0; i < d; i++) mpfr_set(Y[i], Ye[i], MPFR_RNDN);
                 unsigned fl = nd_events_fire_mp(P, ev, t, Y, Yr, bits);
@@ -1140,6 +1198,7 @@ static NdStatus mpfr_taylor_dir(NdProblem* P, const NdOpts* o, NdTaylorTape* TT,
             at_kink = true;
         }
         hprev = fabs(mpfr_get_d(h, MPFR_RNDN));
+        mp_taylor_interior(sol, p, C, d, t, h, Y, tol, bits);
         if (last) mpfr_set(t, target, MPFR_RNDN);
         else      mpfr_add(t, t, h, MPFR_RNDN);
         if (kink >= 0) nd_taylor_force_kink_zero(TT, kink);
@@ -1256,7 +1315,12 @@ static bool mp_plan_name(const char* nm, const Expr* sub, double digits, MpPlan*
     if (str_is(nm, "Taylor")) { pl->kind = MK_TAYLOR; return true; }
     if (str_is(nm, "ExplicitRungeKutta")) {
         int ord = mp_subopt_int(sub, "DifferenceOrder", 8);
-        pl->kind = MK_ERK; pl->tab = mp_erk_lookup(NULL, ord); return true;
+        pl->kind = MK_ERK; pl->tab = mp_erk_lookup(NULL, ord);
+        if (pl->tab->order != ord && ord > 1)
+            mth_message("NDSolve", "mpord",
+                        "\"DifferenceOrder\" -> %d has no exact pair at WorkingPrecision > MachinePrecision; "
+                        "the order-%d pair is used.", ord, pl->tab->order);
+        return true;
     }
     if (str_is(nm, "ExplicitModifiedMidpoint")) nm = "ExplicitMidpoint";
     const MpErkTableau* tb = NULL;
@@ -1388,7 +1452,6 @@ static NdStatus mpfr_integrate(NdProblem* P, const NdOpts* o, const NdStepper* S
                                MpSol* sol, long bits, bool allow_taylor, bool* declined) {
     (void)S;
     *declined = false;
-    NdTol tol = nd_resolve_tol(o);
     MpCtx C; mpc_init(&C, P, o, bits);
     MpPlan pl; memset(&pl, 0, sizeof pl);
     if (!mp_plan_name(o->method, o->method_subopts, C.tol.digits, &pl, 0)) pl.kind = MK_AUTO;
@@ -1418,7 +1481,8 @@ static NdStatus mpfr_integrate(NdProblem* P, const NdOpts* o, const NdStepper* S
         mth_message("NDSolve", "mptaylor",
                     "The right-hand side is outside the Taylor-series vocabulary; using \"Extrapolation\".");
     if (TT) {
-        int p = mp_taylor_order(tol);
+        int p = mp_taylor_order(C.tol.digits);
+        MpLTol ltol = { mp_ln_mpfr(C.tol.rtol), mp_ln_mpfr(C.tol.atol) };
         sol->K = (p + 1) / 2;
         if (sol->K > INTERP_MAX_SUPPLIED) sol->K = INTERP_MAX_SUPPLIED;
         int64_t budget = (o->max_steps > 0) ? o->max_steps : ND_AUTO_MAX_STEPS;
@@ -1432,7 +1496,7 @@ static NdStatus mpfr_integrate(NdProblem* P, const NdOpts* o, const NdStepper* S
             if (pass == 0) mp_from_expr(P->tmax_expr, P->tmax, tend, bits);
             else mp_from_expr(P->tmin_expr, P->tmin, tend, bits);
             bool sw = false;
-            NdStatus s2 = mpfr_taylor_dir(P, o, TT, sol, tol, p, t0m, Y0, tend, !pushed, bits, &budget,
+            NdStatus s2 = mpfr_taylor_dir(P, o, TT, sol, ltol, p, t0m, Y0, tend, !pushed, bits, &budget,
                                           X, tsw, Ysw, &sw);
             pushed = true;
             if (sw && s2 == ND_OK) {
