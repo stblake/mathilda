@@ -39,6 +39,8 @@ typedef struct {
     int     tp;            /* truth at the current node (RISE/BOOL)            */
     double  gscale;        /* |g| across the last located step (ZERO)          */
     double  groot;         /* g at the located root (ZERO)                     */
+    int     detect;        /* EV_DET_*: "DetectionMethod"                       */
+    int     locate;        /* EV_LOC_*: "LocationMethod"                        */
     AutoCompiled* ac;      /* machine compiled g, or NULL                      */
     bool    ac_tried;
 #ifdef USE_MPFR
@@ -50,10 +52,29 @@ typedef struct {
 #endif
 } NdEvent;
 
+/* "DetectionMethod": Automatic and "Interpolation" also look for a sign
+ * change of g between the step's ends (an even number of crossings inside one
+ * step leaves the end signs equal: Sin[50 y] == 0 at y' = 1 fired at 5 of its 15
+ * zeros in [0, 1]) on the step's cubic Hermite interpolant; "Sign" checks the
+ * ends only; "Derivative" samples the interpolant too. */
+enum { EV_DET_AUTO = 0, EV_DET_SIGN, EV_DET_INTERP };
+/* "LocationMethod": Automatic / "Brent" (safeguarded Illinois to the working
+ * precision), "LinearInterpolation" (one secant), "StepBegin", "StepEnd". */
+enum { EV_LOC_AUTO = 0, EV_LOC_LINEAR, EV_LOC_BEGIN, EV_LOC_END };
+
 struct NdEvents {
     size_t   n;
     NdEvent* ev;
+    /* slopes f(ta, Ya), f(tb, Yb) of the step being checked (borrowed, set by
+     * nd_events_set_step_slopes for the next nd_events_locate), or NULL */
+    const double* fa;
+    const double* fb;
 };
+
+void nd_events_set_step_slopes(NdProblem* P, const double* fa, const double* fb) {
+    if (!P->events) return;
+    P->events->fa = fa; P->events->fb = fb;
+}
 
 bool nd_is_when_event(const Expr* e) {
     return e && e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL
@@ -86,6 +107,11 @@ void nd_events_free(struct NdEvents* E) {
 /* Structural (non-evaluating) substitution: every subexpression equal to
  * lits[i] is replaced by a copy of subs[i].  WhenEvent holds its arguments, and
  * an action such as Sow[t] must not run while it is being rewritten. */
+static Expr* ev_subst(const Expr* e, Expr** lits, Expr** subs, size_t n);
+Expr* nd_subst_struct(const Expr* e, Expr** lits, Expr** subs, size_t n) {
+    return ev_subst(e, lits, subs, n);
+}
+
 static Expr* ev_subst(const Expr* e, Expr** lits, Expr** subs, size_t n) {
     for (size_t i = 0; i < n; i++) if (expr_eq(e, lits[i])) return expr_copy(subs[i]);
     if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
@@ -256,7 +282,39 @@ bool nd_events_build(NdProblem* P, Expr** items, size_t nitems,
             ev_warn("wevarg", "WhenEvent needs an event and an action: WhenEvent[event, action]");
             ok = false; break;
         }
+        size_t first = E->n;
         ok = ev_add(&B, E, w->data.function.args[0], w->data.function.args[1]);
+        /* options: "DetectionMethod", "LocationMethod" (others, such as
+         * "IntegrateEvent" and "Priority", are accepted) */
+        for (size_t a = 2; ok && a < w->data.function.arg_count; a++) {
+            const Expr* r = w->data.function.args[a];
+            if (!(ev_head(r, SYM_Rule, 2) || ev_head(r, SYM_RuleDelayed, 2))) {
+                ev_warn("wevopt", "WhenEvent options must be rules name -> value");
+                ok = false; break;
+            }
+            const Expr* k = r->data.function.args[0];
+            const Expr* v = r->data.function.args[1];
+            const char* kn = k->type == EXPR_STRING ? k->data.string : (k->type == EXPR_SYMBOL ? k->data.symbol.name : "");
+            const char* vn = v->type == EXPR_STRING ? v->data.string : (v->type == EXPR_SYMBOL ? v->data.symbol.name : "");
+            int code = -1;
+            if (strcmp(kn, "DetectionMethod") == 0) {
+                if (strcmp(vn, "Automatic") == 0) code = EV_DET_AUTO;
+                else if (strcmp(vn, "Sign") == 0) code = EV_DET_SIGN;
+                else if (strcmp(vn, "Interpolation") == 0 || strcmp(vn, "Derivative") == 0) code = EV_DET_INTERP;
+                for (size_t q = first; q < E->n && code >= 0; q++) E->ev[q].detect = code;
+            } else if (strcmp(kn, "LocationMethod") == 0) {
+                if (strcmp(vn, "Automatic") == 0 || strcmp(vn, "Brent") == 0) code = EV_LOC_AUTO;
+                else if (strcmp(vn, "LinearInterpolation") == 0) code = EV_LOC_LINEAR;
+                else if (strcmp(vn, "StepBegin") == 0) code = EV_LOC_BEGIN;
+                else if (strcmp(vn, "StepEnd") == 0) code = EV_LOC_END;
+                for (size_t q = first; q < E->n && code >= 0; q++) E->ev[q].locate = code;
+            } else continue;
+            if (code < 0) {
+                mth_message("NDSolve", "wevopt", "unknown value %s of the WhenEvent option \"%s\"",
+                            vn[0] ? vn : "?", kn);
+                ok = false;
+            }
+        }
     }
     if (!ok) { nd_events_free(E); return false; }
     P->events = E;
@@ -382,7 +440,6 @@ int nd_events_locate(NdProblem* P, double ta, const double* Ya,
                      NdEvAdvance adv, void* ctx, double* te, double* Ye) {
     struct NdEvents* E = P->events;
     if (!E) return -1;
-    (void)Ya;
     size_t d = P->d;
     double* gb = malloc(sizeof(double) * E->n);
     int* tbv = malloc(sizeof(int) * E->n);
@@ -399,18 +456,57 @@ int nd_events_locate(NdProblem* P, double ta, const double* Ya,
         if (!okb[i] || !v->known) continue;
         bool fire;
         int sb = 0;
+        double a = ta, ga = v->gp, b = tb, gbb = gb[i];
         if (v->kind == EVK_ZERO) {
             sb = gb[i] > 0.0 ? 1 : (gb[i] < 0.0 ? -1 : 0);
             fire = v->gp != 0.0 && (sb == 0 || (v->gp > 0.0) != (sb > 0));
             if (sb == 0) sb = v->gp > 0.0 ? -1 : 1;
+            /* an even number of crossings inside the step: look for a sign
+             * change on the step's cubic Hermite interpolant, then confirm it
+             * on the integrator's own states at the bracket's ends */
+            /* A step that starts ON the surface (just after this event
+             * fired) has no sign at ta: its reference sign is the first
+             * sample's, and the end is compared with the last sample. */
+            if (!fire && v->detect != EV_DET_SIGN && E->fa && E->fb) {
+                const int NS = 4;
+                double sprev = ta, gprev = v->gp;
+                for (int q = 1; q <= NS && !fire; q++) {
+                    double sq = ta + (tb - ta) * (double)q / NS, th = (double)q / NS, hh = tb - ta;
+                    double h00 = (1 + 2 * th) * (1 - th) * (1 - th), h10 = th * (1 - th) * (1 - th);
+                    double h01 = th * th * (3 - 2 * th), h11 = th * th * (th - 1);
+                    for (size_t c = 0; c < d; c++)
+                        Ys[c] = h00 * Ya[c] + h10 * hh * E->fa[c] + h01 * Yb[c] + h11 * hh * E->fb[c];
+                    double gq; int tq;
+                    if (q == NS) { gq = gb[i]; sq = tb; }
+                    else if (!ev_value(P, v, sq, Ys, &gq, &tq)) break;
+                    if (gprev == 0.0) { sprev = sq; gprev = gq; continue; }
+                    if (q == NS && v->gp != 0.0) break;   /* the end check above */
+                    if ((gq > 0.0) != (gprev > 0.0) || gq == 0.0) {
+                        /* confirm with the method's states at the bracket ends */
+                        double ga2 = gprev, gb2 = gq; int t2;
+                        bool okc = true;
+                        if (sprev != ta) { nadv++; okc = adv(ctx, sprev, Ys) && ev_value(P, v, sprev, Ys, &ga2, &t2); }
+                        if (okc && sq != tb) { nadv++; okc = adv(ctx, sq, Ys) && ev_value(P, v, sq, Ys, &gb2, &t2); }
+                        if (okc && ga2 != 0.0 && (gb2 == 0.0 || (ga2 > 0.0) != (gb2 > 0.0))) {
+                            fire = true; a = sprev; ga = ga2; b = sq; gbb = gb2;
+                            sb = gb2 > 0.0 ? 1 : (gb2 < 0.0 ? -1 : (ga2 > 0.0 ? -1 : 1));
+                        }
+                    }
+                    sprev = sq; gprev = gq;
+                }
+            }
         } else fire = !v->tp && tbv[i];
         if (!fire) continue;
         double t;
-        if (v->kind == EVK_ZERO && gb[i] == 0.0) t = tb;
+        if (v->locate == EV_LOC_BEGIN) t = ta;
+        else if (v->locate == EV_LOC_END) t = tb;
+        else if (v->kind == EVK_ZERO && gbb == 0.0) t = b;
+        else if (v->locate == EV_LOC_LINEAR && v->kind != EVK_BOOL && ga != gbb)
+            t = a - ga * (b - a) / (gbb - ga);
         else {
-            v->gscale = fabs(v->gp) + fabs(gb[i]);
+            v->gscale = fabs(ga) + fabs(gbb);
             bool jump = false;
-            t = ev_solve(P, v, ta, v->gp, tb, gb[i], sb, adv, ctx, Ys, &nadv, &jump);
+            t = ev_solve(P, v, a, ga, b, gbb, sb, adv, ctx, Ys, &nadv, &jump);
             if (jump) continue;          /* a discontinuity, not an event */
         }
         if (best < 0 || (t - tbest) * dir < 0.0) { best = (int)i; tbest = t; }
@@ -434,13 +530,16 @@ int nd_events_locate(NdProblem* P, double ta, const double* Ya,
         }
     }
     free(gb); free(tbv); free(okb); free(Ys);
+    E->fa = E->fb = NULL;   /* the slopes are per step */
     return best;
 }
 
 /* Run the expression actions with t and the state bound to the event point. */
 static void ev_run_actions(NdEvent* v) {
     for (size_t j = 0; j < v->nact; j++) {
+        if (eval_unwind_pending()) return;
         Expr* r = eval_and_free(expr_copy(v->act[j]));
+        nd_park_user_unwind(r);   /* Catch[NDSolve[..., WhenEvent[c, Throw[t]]]] */
         expr_free(r);
     }
 }

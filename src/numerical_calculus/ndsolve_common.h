@@ -206,7 +206,20 @@ struct NdProblem {
                         double theta, const double* rhs_const, const double* Zguess,
                         double* Ynew, NdTol tol);
     void*    hook_ctx;
+    /* Extra inputs of the right-hand side besides t and the state: the
+     * delayed values z_m = u^(j)(t - tau_m) of a delay equation
+     * (ndsolve_delay.{c,h}), filled by the sampler before every evaluation.
+     * The compiled RHS takes them as arguments after t; the interpreted one
+     * binds the symbols. */
+    struct NdDelay* delay;   /* owned, or NULL                                  */
+    size_t   nextra;
+    Expr**   extra_sym;      /* [nextra] symbols (owned)                        */
+    NdBind*  bind_extra;     /* [nextra]                                        */
+    double*  extra_val;      /* [nextra] current values (owned)                 */
 };
+
+/* Problems whose RHS compiled / fell back to the interpreter (statistics). */
+extern int64_t g_nd_rhs_compiled, g_nd_rhs_interpreted;
 
 /* Evaluate the reduced RHS at (t, Y): writes out[0..d-1] = f(t, Y).
  * Returns false if any component fails to numericalize to a finite double. */
@@ -217,6 +230,13 @@ bool nd_rhs_real(NdProblem* P, double t, const double* Y, double* out);
  * Shared by the RHS sampler and the event layer (ndsolve_events.c). */
 void nd_bind_point(NdProblem* P, double t, const double* Y);
 bool nd_eval_bound(NdProblem* P, Expr* e, double* out);
+
+/* Run a StepMonitor / EvaluationMonitor body; a Throw or Abort[] it raises is
+ * parked so the NDSolve call unwinds with it (eval_unwind_pending() is then
+ * true and every loop must stop).  nd_park_user_unwind parks an evaluated
+ * result of user code the same way. */
+void nd_fire_monitor(Expr* m);
+void nd_park_user_unwind(const Expr* r);
 
 /* Free the MPFR RHS compiled fast path (P->ac_prec[0..d-1]).  Safe on NULL and
  * idempotent; called from every NdProblem teardown site (ndsolve.c + MoL). */
@@ -373,7 +393,8 @@ typedef enum {
     ND_ERR_MAXSTEPS,     /* MaxSteps exhausted (partial solution returned)     */
     ND_ERR_STEPSIZE,     /* step size collapsed (singularity/stiffness)        */
     ND_ERR_NONCONV,      /* implicit Newton failed to converge                 */
-    ND_ERR_SAMPLE        /* RHS could not be evaluated at t0                    */
+    ND_ERR_SAMPLE,       /* RHS could not be evaluated at t0                    */
+    ND_ERR_UNWIND        /* a Throw / Abort[] from user code is unwinding      */
 } NdStatus;
 
 /* Integrate the problem with the given stepper and options, accumulating

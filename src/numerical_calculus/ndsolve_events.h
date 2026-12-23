@@ -36,6 +36,11 @@
 
 #include "ndsolve_common.h"
 
+/* Structural (non-evaluating) substitution: every subexpression equal to
+ * lits[i] becomes a copy of subs[i].  Used for held user code (event actions,
+ * StepMonitor / EvaluationMonitor bodies) that refers to the state as u[t]. */
+Expr* nd_subst_struct(const Expr* e, Expr** lits, Expr** subs, size_t n);
+
 /* Is `e` a WhenEvent[...] item of an NDSolve equation list? */
 bool nd_is_when_event(const Expr* e);
 
@@ -70,6 +75,13 @@ void nd_events_begin(NdProblem* P, double t0, const double* Y0);
 int nd_events_locate(NdProblem* P, double ta, const double* Ya,
                      double tb, const double* Yb,
                      NdEvAdvance adv, void* ctx, double* te, double* Ye);
+
+/* Optional, before nd_events_locate: the slopes f(ta, Ya) and f(tb, Yb) of
+ * the step (borrowed for that one call).  With them a sign change of an
+ * event function BETWEEN the step's ends is found on the step's cubic Hermite
+ * interpolant (and confirmed on the method's own states); without them only
+ * the ends are compared. */
+void nd_events_set_step_slopes(NdProblem* P, const double* fa, const double* fb);
 
 /* Run event k's actions at (te, Ye).  Ynew receives the post-event state
  * (a copy of Ye when nothing is reset).  Returns ND_EVF_* flags. */

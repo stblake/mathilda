@@ -13,6 +13,11 @@
 #include "ndsolve_compile.h"
 #include "../compile/compile.h"
 #include "../expr.h"
+#include "../sym_names.h"
+#include "../symtab.h"
+#include "../attr.h"
+#include "../common.h"
+#include "ndsolve_events.h"   /* nd_subst_struct */
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,7 +25,9 @@
 struct NdCompiled {
     size_t d;
     CompiledProgram** prog;   /* [d] one program per reduced component      */
-    double*  args;            /* [d+1] scratch: [Y_0..Y_{d-1}, t]           */
+    double*  args;            /* [d+1+ne] scratch: [Y_0..Y_{d-1}, t, extra] */
+    size_t   ne;              /* extra inputs (delayed values of a DDE)     */
+    const double* extra;      /* borrowed: NdProblem.extra_val              */
     int**    dep;             /* [d] dep[i] = sorted state indices row i reads */
     int*     ndep;            /* [d]                                        */
     /* CPR coloring for the finite-difference Jacobian */
@@ -31,6 +38,69 @@ struct NdCompiled {
 };
 
 /* ------------------------------------------------------------------ *
+ *  Inlining numeric user functions                                    *
+ * ------------------------------------------------------------------ */
+/* g[x_?NumericQ] := body (the standard way to hand NDSolve a black-box
+ * function) cannot be compiled as a call: the compiler sees g[NDSolve`y0]
+ * and sent the whole right-hand side to the interpreter.  But the compiled
+ * program only ever calls it with numbers, where the rule always applies, so
+ * the call is the body with the arguments substituted.  Inlined here for the
+ * compiler only (the symbolic RHS is untouched; a body that does not compile
+ * still falls back to the interpreter): a function with exactly one
+ * DownValue whose arguments are x_, x_?NumericQ / NumberQ / RealValuedNumericQ
+ * / RealValuedNumberQ or x_Real, and whose body carries no Condition. */
+static const char* nd_simple_pattern_name(const Expr* p) {
+    if (head_is((Expr*)p, SYM_PatternTest) && p->data.function.arg_count == 2) {
+        const Expr* q = p->data.function.args[1];
+        if (q->type != EXPR_SYMBOL) return NULL;
+        const char* qn = q->data.symbol.name;
+        if (strcmp(qn, "NumericQ") != 0 && strcmp(qn, "NumberQ") != 0
+            && strcmp(qn, "RealValuedNumericQ") != 0 && strcmp(qn, "RealValuedNumberQ") != 0) return NULL;
+        p = p->data.function.args[0];
+    }
+    if (!head_is((Expr*)p, SYM_Pattern) || p->data.function.arg_count != 2
+        || p->data.function.args[0]->type != EXPR_SYMBOL) return NULL;
+    const Expr* b = p->data.function.args[1];
+    if (!head_is((Expr*)b, SYM_Blank)) return NULL;
+    if (b->data.function.arg_count == 1) {
+        const Expr* h = b->data.function.args[0];
+        if (h->type != EXPR_SYMBOL || strcmp(h->data.symbol.name, "Real") != 0) return NULL;
+    } else if (b->data.function.arg_count != 0) return NULL;
+    return p->data.function.args[0]->data.symbol.name;
+}
+
+static Expr* nd_inline_user(const Expr* e, int depth) {
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    size_t na = e->data.function.arg_count;
+    Expr* head = nd_inline_user(e->data.function.head, depth);
+    Expr** args = malloc(sizeof(Expr*) * (na ? na : 1));
+    for (size_t i = 0; i < na; i++) args[i] = nd_inline_user(e->data.function.args[i], depth);
+    Expr* r = expr_new_function(head, args, na);
+    free(args);
+    const Expr* h = r->data.function.head;
+    if (depth >= 8 || h->type != EXPR_SYMBOL || na == 0 || na > 8) return r;
+    SymbolDef* def = symtab_lookup(h->data.symbol.name);
+    if (!def || def->builtin_func || !def->down_values || def->down_values->next
+        || (def->attributes & (ATTR_HOLDFIRST | ATTR_HOLDREST | ATTR_HOLDALL | ATTR_HOLDALLCOMPLETE))) return r;
+    const Expr* lhs = def->down_values->pattern;
+    const Expr* rhs = def->down_values->replacement;
+    if (lhs->type != EXPR_FUNCTION || lhs->data.function.arg_count != na || !rhs
+        || head_is((Expr*)rhs, SYM_Condition)) return r;
+    Expr* lits[8]; Expr* subs[8];
+    for (size_t i = 0; i < na; i++) {
+        const char* nm = nd_simple_pattern_name(lhs->data.function.args[i]);
+        if (!nm) { for (size_t j = 0; j < i; j++) expr_free(lits[j]); return r; }
+        lits[i] = expr_new_symbol(nm);
+        subs[i] = r->data.function.args[i];
+    }
+    Expr* body = nd_subst_struct(rhs, lits, subs, na);
+    for (size_t i = 0; i < na; i++) expr_free(lits[i]);
+    Expr* out = nd_inline_user(body, depth + 1);
+    expr_free(body); expr_free(r);
+    return out;
+}
+
+/* ------------------------------------------------------------------ *
  *  Compile: one program per component, then CPR coloring              *
  * ------------------------------------------------------------------ */
 NdCompiled* nd_compile_rhs(const NdProblem* P) {
@@ -39,8 +109,9 @@ NdCompiled* nd_compile_rhs(const NdProblem* P) {
 
     /* argument set shared by every component: the d reduced-state symbols, then
      * the time variable — all real (complex PDEs are realified before compile). */
-    const char** names = malloc(sizeof(char*) * (d + 1));
-    CompileType* types = malloc(sizeof(CompileType) * (d + 1));
+    size_t ne = P->nextra;
+    const char** names = malloc(sizeof(char*) * (d + 1 + ne));
+    CompileType* types = malloc(sizeof(CompileType) * (d + 1 + ne));
     if (!names || !types) { free(names); free(types); return NULL; }
     for (size_t k = 0; k < d; k++) {
         if (!P->ysym[k] || P->ysym[k]->type != EXPR_SYMBOL) { free(names); free(types); return NULL; }
@@ -48,25 +119,54 @@ NdCompiled* nd_compile_rhs(const NdProblem* P) {
         types[k] = CT_REAL;
     }
     names[d] = P->tvar; types[d] = CT_REAL;
+    for (size_t k = 0; k < ne; k++) {
+        if (!P->extra_sym[k] || P->extra_sym[k]->type != EXPR_SYMBOL) { free(names); free(types); return NULL; }
+        names[d + 1 + k] = P->extra_sym[k]->data.symbol.name; types[d + 1 + k] = CT_REAL;
+    }
 
     NdCompiled* C = calloc(1, sizeof(*C));
     if (!C) { free(names); free(types); return NULL; }
-    C->d = d;
+    C->d = d; C->ne = ne; C->extra = P->extra_val;
     C->prog = calloc(d, sizeof(CompiledProgram*));
     C->dep = calloc(d, sizeof(int*));
     C->ndep = calloc(d, sizeof(int));
-    C->args = malloc(sizeof(double) * (d + 1));
+    C->args = malloc(sizeof(double) * (d + 1 + ne));
     if (!C->prog || !C->dep || !C->ndep || !C->args) { free(names); free(types); nd_compiled_free(C); return NULL; }
 
-    int* depbuf = malloc(sizeof(int) * (d + 1));
+    int* depbuf = malloc(sizeof(int) * (d + 1 + ne));
     bool ok = depbuf != NULL;
     for (size_t i = 0; i < d && ok; i++) {
-        C->prog[i] = compile_expr(P->f[i], names, types, d + 1);
-        /* compiled_eval_real needs an all-real signature; a non-real result
-         * (an oddity for a real PDE) is bailed to the symbolic sampler. */
+        C->prog[i] = compile_expr(P->f[i], names, types, d + 1 + ne);
+        /* compiled_eval_real needs an all-real signature.  A component whose
+         * value is an integer (If[y > 0.2, -1, 1], Piecewise[{{1, t < 1/2}},
+         * -1], Sign[y]) is compiled as 0. + f: it used to send the whole
+         * right-hand side to the interpreter (a cliff on every switched or
+         * bang-bang system).  Any other non-real result is bailed. */
+        if (C->prog[i] && compiled_result_type(C->prog[i]) == CT_INT) {
+            compiled_free(C->prog[i]);
+            Expr* fr = expr_new_function(expr_new_symbol(SYM_Plus),
+                           (Expr*[]){ expr_new_real(0.0), expr_copy(P->f[i]) }, 2);
+            C->prog[i] = compile_expr(fr, names, types, d + 1 + ne);
+            expr_free(fr);
+        }
+        if (!C->prog[i]) {
+            /* a numeric user function g[x_?NumericQ] := ...: inline it */
+            Expr* fi = nd_inline_user(P->f[i], 0);
+            if (!expr_eq(fi, P->f[i])) {
+                C->prog[i] = compile_expr(fi, names, types, d + 1 + ne);
+                if (C->prog[i] && compiled_result_type(C->prog[i]) == CT_INT) {
+                    compiled_free(C->prog[i]);
+                    Expr* fr = expr_new_function(expr_new_symbol(SYM_Plus),
+                                   (Expr*[]){ expr_new_real(0.0), expr_copy(fi) }, 2);
+                    C->prog[i] = compile_expr(fr, names, types, d + 1 + ne);
+                    expr_free(fr);
+                }
+            }
+            expr_free(fi);
+        }
         if (!C->prog[i] || compiled_result_type(C->prog[i]) != CT_REAL) { ok = false; break; }
         /* per-row state dependencies (drop the time column d) for the Jacobian */
-        size_t nraw = compiled_arg_deps(C->prog[i], depbuf, d + 1);
+        size_t nraw = compiled_arg_deps(C->prog[i], depbuf, d + 1 + ne);
         int nd = 0;
         for (size_t r = 0; r < nraw; r++) if (depbuf[r] < (int)d) nd++;
         C->dep[i] = malloc(sizeof(int) * (nd ? nd : 1));
@@ -118,9 +218,10 @@ NdCompiled* nd_compile_rhs(const NdProblem* P) {
 bool nd_compiled_eval(NdCompiled* C, double t, const double* Y, double* out) {
     memcpy(C->args, Y, sizeof(double) * C->d);
     C->args[C->d] = t;
+    if (C->ne) memcpy(C->args + C->d + 1, C->extra, sizeof(double) * C->ne);
     /* batch: load the shared state+t once, run every component on one frame */
     return compiled_eval_real_batch((const CompiledProgram* const*)C->prog, C->d,
-                                    C->args, C->d + 1, out);
+                                    C->args, C->d + 1 + C->ne, out);
 }
 
 static bool jac_alloc(NdCompiled* C) {

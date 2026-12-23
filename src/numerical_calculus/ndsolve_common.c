@@ -11,6 +11,7 @@
 #include "ndsolve_compile.h"    /* nonlinear RHS bytecode compiler */
 #include "ndsolve_taylor.h"     /* node derivatives for the dense output */
 #include "ndsolve_events.h"     /* WhenEvent location + actions */
+#include "ndsolve_delay.h"      /* delayed values of a DDE */
 #ifdef USE_LAPACK
 #include "../linalg/lapack.h"   /* dgbtrf_/dgbtrs_/dgetrf_/dgetrs_ */
 #endif
@@ -132,18 +133,44 @@ void nd_bind_point(NdProblem* P, double t, const double* Y) {
     eval_clock_bump();
 }
 
+/* Park a Throw / Abort[] raised by the user's code (a monitor, the
+ * right-hand side, an event action) so it unwinds the NDSolve call -- even
+ * under the arithmetic-warning mute the samplers evaluate under, where
+ * eval_park_unwind alone is a no-op.  It used to be evaluated and dropped:
+ * Catch[NDSolve[..., StepMonitor :> If[t > 0.5, Throw[t]]]] was the solution,
+ * not 0.5..., and an Abort[] in a monitor did not abort. */
+void nd_park_user_unwind(const Expr* r) {
+    int saved = g_arith_warnings_muted;
+    g_arith_warnings_muted = 0;
+    eval_park_unwind(r);
+    g_arith_warnings_muted = saved;
+}
+
+void nd_fire_monitor(Expr* m) {
+    if (!m || eval_unwind_pending()) return;
+    Expr* r = eval_and_free(expr_copy(m));
+    nd_park_user_unwind(r);
+    expr_free(r);
+}
+
 /* Evaluate a bound expression to a finite double. */
 bool nd_eval_bound(NdProblem* P, Expr* e, double* out) {
+    if (eval_unwind_pending()) return false;
     arith_warnings_mute_push();
     Expr* raw = eval_and_free(expr_copy(e));
     arith_warnings_mute_pop();
     if (!raw) return false;
+    nd_park_user_unwind(raw);
     Expr* num = numericalize(raw, P->spec);
     expr_free(raw);
     bool ok = num && nd_to_double(num, out) && isfinite(*out);
     expr_free(num);
     return ok;
 }
+
+/* Compile statistics (NDSolve`CompileStatistics[]): problems whose
+ * right-hand side ran compiled vs through the interpreter. */
+int64_t g_nd_rhs_compiled = 0, g_nd_rhs_interpreted = 0;
 
 bool nd_rhs_real(NdProblem* P, double t, const double* Y, double* out) {
     if (P->rhs_hook) return P->rhs_hook(P, t, Y, out);   /* method of lines (molvec) */
@@ -164,10 +191,15 @@ bool nd_rhs_real(NdProblem* P, double t, const double* Y, double* out) {
         }
         if (P->eval_monitor) {
             nd_bind_point(P, t, Y);
-            Expr* m = eval_and_free(expr_copy(P->eval_monitor)); expr_free(m);
+            nd_fire_monitor(P->eval_monitor);
+            if (eval_unwind_pending()) return false;
         }
         return true;
     }
+    /* A delay equation: the delayed values at t first (history or the
+     * solution so far), read by the compiled program as extra arguments and
+     * bound for the interpreted one. */
+    if (P->delay && !nd_delay_values(P->delay, t, P->extra_val)) return false;
     /* Compiled nonlinear fast path: run bytecode over the state, no evaluator.
      * Compile lazily on first use; fall back to the symbolic sampler if the RHS
      * uses a construct the compiler does not support, or an EvaluationMonitor is
@@ -175,12 +207,17 @@ bool nd_rhs_real(NdProblem* P, double t, const double* Y, double* out) {
     if (!P->compile_failed && !P->compiled && !P->eval_monitor && P->f) {
         P->compiled = nd_compile_rhs(P);
         if (!P->compiled) P->compile_failed = true;
+        if (P->compiled) g_nd_rhs_compiled++; else g_nd_rhs_interpreted++;
     }
     if (P->compiled)
         return nd_compiled_eval(P->compiled, t, Y, out);
 
     nd_bind_point(P, t, Y);
-    if (P->eval_monitor) { Expr* m = eval_and_free(expr_copy(P->eval_monitor)); expr_free(m); }
+    for (size_t i = 0; i < P->nextra; i++) nd_bind_set(&P->bind_extra[i], expr_new_real(P->extra_val[i]));
+    if (P->eval_monitor) {
+        nd_fire_monitor(P->eval_monitor);
+        if (eval_unwind_pending()) return false;
+    }
     for (size_t i = 0; i < P->d; i++)
         if (!nd_eval_bound(P, P->f[i], &out[i])) return false;
     return true;
@@ -739,6 +776,8 @@ static NdStatus nd_integrate_dir(NdProblem* P, const NdStepper* S, const NdOpts*
     double frac_cap = (o->max_step_fraction > 0.0) ? o->max_step_fraction * span : HUGE_VAL;
     double* Ye = P->events ? malloc(sizeof(double) * d) : NULL;
     double* Yr = P->events ? malloc(sizeof(double) * d) : NULL;
+    double* fa_ev = P->events ? malloc(sizeof(double) * d) : NULL;
+    double* fb_ev = P->events ? malloc(sizeof(double) * d) : NULL;
     if (P->events) nd_events_begin(P, start_t, start_Y);
 
     while ((target - t) * dir > 16.0 * DBL_EPSILON * (fabs(t) + 1.0)) {
@@ -747,12 +786,22 @@ static NdStatus nd_integrate_dir(NdProblem* P, const NdStepper* S, const NdOpts*
         if (hmag > h_cap) hmag = h_cap;
         if (hmag > frac_cap) hmag = frac_cap;
         h = dir * hmag;
+        /* a delay equation: no step longer than the smallest delay (each
+         * delayed point then lies in the computed part), and every step ends
+         * on the next breakpoint it would cross */
+        if (P->delay && dir > 0.0) {
+            double tm = nd_delay_min_tau(P->delay);
+            if (fabs(h) > tm) h = dir * tm;
+            double bp = nd_delay_next_breakpoint(P->delay, t);
+            if (bp < target && t + h > bp) h = bp - t;
+        }
         /* land exactly on target */
         if ((t + h - target) * dir > 0.0) h = target - t;
         if (fabs(h) < 16.0 * DBL_EPSILON * (fabs(t) + 1.0)) { status = ND_ERR_STEPSIZE; break; }
 
-        double err; int q;
+        double err = 0.0; int q = 1;
         bool ok = nd_take_step(S, P, tol, t, Y, h, adaptive, Yn, K, &err, &q);
+        if (eval_unwind_pending()) { status = ND_ERR_UNWIND; break; }
         steps++;
         if (steps > max_steps) { status = ND_ERR_MAXSTEPS; break; }
         if (!ok) {
@@ -773,6 +822,14 @@ static NdStatus nd_integrate_dir(NdProblem* P, const NdStepper* S, const NdOpts*
             int ev = -1; double te = t + h;
             if (P->events) {
                 NdOneStepAdv ac = { S, P, tol, t, Y, adaptive, K };
+                /* the step's end slopes for the between-node sign check: the
+                 * FSAL stages when the method has them, else f at both ends */
+                if (use_fsal) {
+                    memcpy(fa_ev, P->fsal_cur, sizeof(double) * d);
+                    memcpy(fb_ev, P->fsal_pending, sizeof(double) * d);
+                    nd_events_set_step_slopes(P, fa_ev, fb_ev);
+                } else if (nd_rhs_real(P, t, Y, fa_ev) && nd_rhs_real(P, t + h, Yn, fb_ev))
+                    nd_events_set_step_slopes(P, fa_ev, fb_ev);
                 ev = nd_events_locate(P, t, Y, t + h, Yn, nd_onestep_advance, &ac, &te, Ye);
                 if (ev >= 0) { h = te - t; memcpy(Yn, Ye, sizeof(double) * d); }
             }
@@ -785,7 +842,11 @@ static NdStatus nd_integrate_dir(NdProblem* P, const NdStepper* S, const NdOpts*
                 memcpy(P->fsal_cur, P->fsal_pending, sizeof(double) * d);
             } else if (!nd_rhs_real(P, t, Y, fn)) { status = ND_ERR_SAMPLE; break; }
             nd_solution_push(sol, t, Y, fn);
-            if (o->step_monitor) { Expr* m = eval_and_free(expr_copy(o->step_monitor)); expr_free(m); }
+            if (o->step_monitor) {
+                nd_bind_point(P, t, Y);
+                nd_fire_monitor(o->step_monitor);
+                if (eval_unwind_pending()) { status = ND_ERR_UNWIND; break; }
+            }
             if (ev >= 0) {
                 unsigned fl = nd_events_fire(P, ev, t, Y, Yr);
                 if (fl & ND_EVF_STOP) break;
@@ -809,7 +870,7 @@ static NdStatus nd_integrate_dir(NdProblem* P, const NdStepper* S, const NdOpts*
             h *= fac;
         }
     }
-    free(Y); free(Yn); free(fn); free(K); free(Ye); free(Yr);
+    free(Y); free(Yn); free(fn); free(K); free(Ye); free(Yr); free(fa_ev); free(fb_ev);
     if (use_fsal) { free(P->fsal_cur); free(P->fsal_pending);
                     P->fsal_cur = P->fsal_pending = NULL; P->fsal = false; }
     return status;
@@ -893,6 +954,7 @@ NdStatus nd_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o, NdSolut
     size_t d = P->d;
     NdTol tol = nd_resolve_tol(o);
     P->tol.rtol = tol.rtol; P->tol.atol = tol.atol;
+    if (P->delay) nd_delay_set_solution(P->delay, sol);
     /* Multistep methods run their own history-managed loop. */
     if (S->flags & ND_MULTISTEP) {
         NdStatus ms = (S == &nd_stepper_adams) ? nd_multistep_adams(P, o, sol)
@@ -905,6 +967,7 @@ NdStatus nd_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o, NdSolut
     double* Y0 = malloc(sizeof(double) * d);
     double* f0 = malloc(sizeof(double) * d);
     memcpy(Y0, P->Y0, sizeof(double) * d);
+    if (P->delay) nd_delay_set_solution(P->delay, sol);
     if (!nd_rhs_real(P, P->t0, Y0, f0)) { free(Y0); free(f0); return ND_ERR_SAMPLE; }
     nd_solution_push(sol, P->t0, Y0, f0);
 
@@ -976,6 +1039,7 @@ static double* nd_node_derivatives(NdProblem* P, const NdOpts* o,
     if (o && o->interp_order >= 0 && o->interp_order <= 3) return NULL;
     size_t n = sol->n, d = sol->d;
     if (n < 2 || d != P->d || !P->f || !P->ysym) return NULL;
+    if (P->nextra) return NULL;   /* a delayed term is no function of the node state */
     NdTaylorTape* TT = nd_taylor_build(P->f, P->d, P->ysym, P->tvar, 64);
     if (!TT) return NULL;
     int K = ND_DENSE_K;

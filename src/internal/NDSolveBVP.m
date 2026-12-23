@@ -131,6 +131,20 @@ Shoot[odes_List, conds_List, funcs_, {x_, xa_, xb_}, heads_List, orders_List,
       If[stepN <= tolN (1 + Norm[s]), Break[]]];
     sol = NDSolve[Join[odes, Equal @@@ fixed, Thread[unk == s]], funcs, {x, xa, xb}, opts];
     If[!MatchQ[sol, {{__Rule}, ___}], Return[{"fail"}]];
+    (* An unstable direction: when the shot's sensitivity matrix has a
+       condition number near 1/precision, the conditions are met by values
+       that are rounding noise amplified (y'' == 400 y over [0, 10] met
+       y(10) == 1 and gave 6e27 for y(5) = 2.7e-44).  Not an answer. *)
+    (* the measure: how many digits of the shot s the conditions need --
+       ||J|| ||s|| relative to the conditions' scale, and the conditioning of
+       J itself *)
+    If[m > 0 && MatrixQ[J, NumericQ] &&
+       Module[{sv = SingularValueList[N[J], Tolerance -> 0], lim, scl},
+         lim = If[wp === MachinePrecision, 10.^12, 10^(Round[0.8 wp])];
+         scl = 1 + Max[Abs[N[Flatten[{Last /@ rest}] /. First[sol]]]];
+         Length[sv] < m || Min[sv] == 0 || Max[sv]/Min[sv] > lim ||
+           Max[sv] (1 + Max[Abs[N[s]]])/scl > lim],
+       Return[{"illc"}]];
     If[rel > Sqrt[tol], {"berr", sol, rel}, {"ok", sol}]];
 
 End[];
