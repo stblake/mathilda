@@ -801,13 +801,42 @@ $(TARGET): $(OBJ) $(BUILD_FLAGS_FILE)
 #        USE_LAPACK=0 USE_GRAPHICS=0 USE_FLINT=0 USE_REGEX=0 USE_FFTW=0
 AR ?= ar
 LIB_OBJ = $(filter-out $(SRC_DIR)/repl.o $(SRC_DIR)/repl_cmds.o $(SRC_DIR)/term/term_readline.o,$(OBJ)) $(FFI_OBJ)
-# Remove any existing archive first: `ar rcs` MERGES into an existing .a rather
-# than replacing it, so without this a cross-arch rebuild (iOS/Android) would
-# leave stale host-arch members (render.o, label_font.o, …) behind, producing
-# "neither ET_REL nor LLVM bitcode" linker warnings and a polluted archive.
+# The archive is built FRESH and ATOMICALLY: `ar rcs` into a new, per-process
+# temporary name, checked, then renamed over libmathilda.a in one step.
+#  - Fresh: `ar rcs` MERGES into an existing .a rather than replacing it, so
+#    updating in place would let a cross-arch rebuild (iOS/Android) keep stale
+#    host-arch members (render.o, label_font.o, …) — "neither ET_REL nor LLVM
+#    bitcode" linker warnings and a polluted archive.
+#  - Atomic: a consumer (the xeus kernel's link, a concurrent `make lib`) sees
+#    either the previous archive or the complete new one, never a half-written
+#    file; an interrupted build leaves the old archive untouched.
+#  - Checked: an EMPTY member is refused (lib_archive_check below). A 0-byte
+#    object once reached the archive when `make libmathilda.a` (the kernel
+#    build) ran while a second `make -j` in the same tree was rewriting that
+#    object in place, and the kernel then failed with the cryptic
+#    "ld: archive member 'flint_num_bridge.o' not a mach-o file". Objects are
+#    now written atomically too (the %.o rule), so the check is a backstop.
+# The macOS warning "libmathilda.a(sym_intern.o) has no symbols" is benign:
+# sym_intern.c is an intentionally empty translation unit.
 libmathilda.a: $(LIB_OBJ)
-	rm -f $@
-	$(AR) rcs $@ $(LIB_OBJ)
+	$(AR) rcs $@.tmp$$$$ $(LIB_OBJ) \
+	  && $(call lib_archive_check,$@.tmp$$$$,$@) \
+	  && mv -f $@.tmp$$$$ $@ \
+	  || { rm -f $@.tmp$$$$; exit 1; }
+
+# lib_archive_check(ARCHIVE, NAME): fail, naming each culprit, if ARCHIVE has
+# no members or an empty (0-byte) one. `ar tv` prints "mode uid/gid size date
+# name" in GNU ar, BSD/cctools ar and llvm-ar alike, so the size is field 3.
+lib_archive_check = $(AR) tv $(1) | awk '$$3 == "0" { print "error: $(2): empty archive member " $$NF " (a truncated object: delete it, e.g. find src -name \"*.o\" -size 0 -delete, and rebuild)"; bad = 1 } END { if (NR == 0) { print "error: $(2): archive has no members"; bad = 1 } exit bad }' >&2
+
+# Verify the EXISTING libmathilda.a (no rebuild). The xeus kernel build runs it
+# after `make libmathilda.a`, so a bad archive left by an older makefile, which
+# make considers up to date, fails here with the remedy instead of at the link.
+check-lib-archive:
+	@test -f libmathilda.a || { echo "error: libmathilda.a not built (run: make libmathilda.a)" >&2; exit 1; }
+	@$(call lib_archive_check,libmathilda.a,libmathilda.a) \
+	  || { echo "remedy (with no other build running in this tree):" >&2; \
+	       echo "  find $(SRC_DIR) -name '*.o' -size 0 -delete; rm -f libmathilda.a && make libmathilda.a" >&2; exit 1; }
 
 # ---------------------------------------------------------------------------
 # Shared library (issue #88): the same LIB_OBJ, linked as a shared object whose
@@ -846,8 +875,16 @@ else
   SHLIB_LDFLAGS  = -shared -Wl,-soname,$(SHLIB) -Wl,--no-undefined
 endif
 
+# Linked into a private temporary DIRECTORY under its real basename, then
+# renamed into place: atomic like the archive (a running process that has the
+# old library mapped keeps it; nobody sees a half-written one), and the basename
+# the linker records is unchanged — a MinGW DLL takes its export name from the
+# output file name, so a `libmathilda.dll.tmp` output would be a different DLL.
 $(SHLIB): $(LIB_OBJ) $(BUILD_FLAGS_FILE)
-	$(CC) $(CFLAGS) $(SHLIB_LDFLAGS) -o $@ $(LIB_OBJ) $(LDFLAGS_DEDUP) $(EXTRA_LIBS)
+	mkdir .shlib.tmp$$$$ \
+	  && $(CC) $(CFLAGS) $(SHLIB_LDFLAGS) -o .shlib.tmp$$$$/$(SHLIB) $(LIB_OBJ) $(LDFLAGS_DEDUP) $(EXTRA_LIBS) \
+	  && mv -f .shlib.tmp$$$$/$(SHLIB) $@; \
+	  s=$$?; rm -rf .shlib.tmp$$$$; exit $$s
 ifdef SHLIB_DEVLINK
 	ln -sf $(SHLIB) $(SHLIB_DEVLINK)
 endif
@@ -858,25 +895,38 @@ lib: libmathilda.a $(SHLIB)
 # includes; -MP adds a phony target for each header so deleting a header does
 # not break the build with a "no rule to make target" error. The .d files are
 # consumed by the `-include $(DEP)` line below.
+#
+# Each object (and its .d) is written ATOMICALLY: compiled to a per-process
+# temporary name and renamed into place only on success. The compiler truncates
+# its -o file when it starts, so writing $@ directly left a 0-byte or partial
+# object visible for the whole compile — and a second make in the same tree
+# (e.g. the xeus kernel's `make libmathilda.a` beside a `make -j`) saw a file
+# newer than its source, took it as up to date, and archived it. With the
+# rename, the old object stays valid until the new one is complete, and an
+# interrupted compile leaves no truncated object for the next make to trust.
+# -MT/-MF keep the .d naming the real object, not the temporary.
 $(SRC_DIR)/%.o: $(SRC_DIR)/%.c $(BUILD_FLAGS_FILE)
-	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
+	$(CC) $(CFLAGS) -MMD -MP -MT $@ -MF $(@:.o=.d).tmp$$$$ -c $< -o $@.tmp$$$$ \
+	  && mv -f $(@:.o=.d).tmp$$$$ $(@:.o=.d) && mv -f $@.tmp$$$$ $@ \
+	  || { rm -f $@.tmp$$$$ $(@:.o=.d).tmp$$$$; exit 1; }
 
+# Per-process temporary for the same reason: concurrent makes must not share it.
 $(BUILD_FLAGS_FILE): FORCE
-	@printf '%s\n' '$(subst ','\'',$(BUILD_FLAGS))' > $@.tmp; \
-	 if cmp -s $@.tmp $@; then rm -f $@.tmp; \
+	@t=$@.tmp$$$$; printf '%s\n' '$(subst ','\'',$(BUILD_FLAGS))' > $$t; \
+	 if cmp -s $$t $@; then rm -f $$t; \
 	 else if [ -f $@ ]; then echo "build configuration changed; rebuilding every object"; fi; \
-	      mv -f $@.tmp $@; fi
+	      mv -f $$t $@; fi
 FORCE:
 .PHONY: FORCE
 
 clean:
 	rm -f $(OBJ) $(DEP) $(TARGET) $(BUILD_FLAGS_FILE)
 	rm -f libmathilda.a $(SHLIB) $(SHLIB_DEVLINK) $(SHLIB_IMPLIB)
-	rm -rf *.dSYM
+	rm -rf *.dSYM libmathilda.a.tmp* .shlib.tmp* $(BUILD_FLAGS_FILE).tmp*
 	# Sweep the whole src tree, not just the current source list, so objects and
 	# dep files orphaned by a moved/renamed/deleted source (e.g. src/foo.c ->
 	# src/bar/foo.c) don't linger as dead, unlinked artifacts.
-	find $(SRC_DIR) \( -name '*.o' -o -name '*.d' \) -delete
+	find $(SRC_DIR) \( -name '*.o' -o -name '*.d' -o -name '*.o.tmp*' -o -name '*.d.tmp*' \) -delete
 	rm -f $(TEST_BINARIES)
 	rm -f *~
 	rm -f $(SRC_DIR)/*~
@@ -1434,7 +1484,7 @@ print-flags:
 print-libs:
 	@echo "$(PC_LIBS_PRIVATE)"
 
-.PHONY: bench-osp-famous all lib clean install uninstall check-install docs docs-build docs-serve check-docs-examples check-tutorials check-c99 check-equality check-bronstein-coverage check-bertrand-coverage check-bronstein-completeness bench-integrate bench-integrate-compact bench-integrate-decision bench-integrate-bottom bench-integrate-vs-fricas check-feyncalc check-differentialforms check-interval check-packed-aware \
+.PHONY: bench-osp-famous all lib check-lib-archive clean install uninstall check-install docs docs-build docs-serve check-docs-examples check-tutorials check-c99 check-equality check-bronstein-coverage check-bertrand-coverage check-bronstein-completeness bench-integrate bench-integrate-compact bench-integrate-decision bench-integrate-bottom bench-integrate-vs-fricas check-feyncalc check-differentialforms check-interval check-packed-aware \
         check-messages check-tc-unwind check-corpus-indvar \
         check-array-exactness check-nd-surfaces check-linkedlist check-compile-coverage check-machine-boundary \
         check-refine-stress \

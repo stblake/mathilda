@@ -10,6 +10,12 @@
 *.a
 *.lib
 *.la
+# Per-process temporaries of the makefile's atomic writes (renamed into place
+# on success; left behind only by an interrupted build, swept by `make clean`)
+*.o.tmp*
+*.d.tmp*
+/libmathilda.a.tmp*
+/.shlib.tmp*
 *.lo
 *.so
 *.so.*
@@ -111,4 +117,4 @@ benchmarks/261-compact-integrals-x4/report/*
 !benchmarks/261-compact-integrals-x4/report/report.pdf
 benchmarks/257-compact-integrals/REPORT-partial.md
 /.build-flags
-/.build-flags.tmp
+/.build-flags.tmp*

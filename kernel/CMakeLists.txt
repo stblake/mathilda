@@ -67,9 +67,16 @@ endif()
 # build the archive once and then never again — the kernel silently embedded a
 # weeks-old evaluator while the REPL moved on. xmathilda links the archive by
 # full path, so CMake relinks it whenever make rewrites the file.
+#
+# `check-lib-archive` then verifies the archive make left (no rebuild): a bad
+# one that make considers up to date -- an empty member captured while another
+# build rewrote that object, before the makefile wrote objects atomically --
+# fails here with the remedy, not at the link as
+# "ld: archive member 'X.o' not a mach-o file".
 set(MATHILDA_LIB "${MATHILDA_ROOT}/libmathilda.a")
 add_custom_target(mathilda_lib
     COMMAND make -C "${MATHILDA_ROOT}" libmathilda.a ${_mth_make_flags}
+    COMMAND make -s --no-print-directory -C "${MATHILDA_ROOT}" check-lib-archive ${_mth_make_flags}
     BYPRODUCTS "${MATHILDA_LIB}"
     WORKING_DIRECTORY "${MATHILDA_ROOT}"
     COMMENT "make libmathilda.a (incremental)"

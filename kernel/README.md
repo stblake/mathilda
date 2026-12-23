@@ -73,6 +73,16 @@ pass `-DMATHILDA_EXTRA_LIBS="gmp;mpfr;..."`. A build directory configured
 before this change caches the old guessed list: reconfigure with
 `-DMATHILDA_EXTRA_LIBS=` (empty) or start from a fresh build directory.
 
+The kernel build shares the source tree's objects with any other `make` you run
+there. The makefile writes every object and the archive atomically (temporary
+file, then rename), so running the two at once can no longer corrupt
+`libmathilda.a`. The archive may still be out of date, though: the next build
+updates it. After building, `make check-lib-archive` checks the archive. A
+build from an older makefile could leave an empty member, which made the link
+fail with `ld: archive member 'X.o' not a mach-o file`. If the check reports
+one, wait until no other build is running, then run
+`find src -name '*.o' -size 0 -delete; rm -f libmathilda.a && make libmathilda.a`.
+
 ## Use
 
 ```bash
