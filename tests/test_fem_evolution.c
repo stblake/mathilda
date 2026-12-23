@@ -141,9 +141,36 @@ static void test_fem2d_p1(void) {
     check_close("P1 triangles, heat on the square", "p1h[0.1, 0.5, 0.5]", exp(-2 * PI * PI * 0.1), 2e-3);
 }
 
+/* ---- the stiff family's loop in the mass-matrix form ---- *
+ * fem_time.c hands the integrators B y' = g with B = m1 M (first order) or
+ * diag(I, m2 M) (second order) and the constant sparse Jacobian of g; they
+ * factor a B - G (the Schur complement a^2 m2 M + a m1 M + K on V at second
+ * order), by the nested-dissection Cholesky. */
+static void test_fem_stiff_loop(void) {
+    run("fh = NDSolveValue[{D[u[t, x, y], t] == Laplacian[u[t, x, y], {x, y}], u[0, x, y] == Sin[Pi x] Sin[Pi y], "
+        "DirichletCondition[u[t, x, y] == 0, True]}, u, {t, 0, 0.1}, {x, y} \\[Element] Rectangle[]]; "
+        "fst = Internal`NDSolveStatistics[];");
+    check_close("FEM heat (BDF, mass form): u(0.1, 1/2, 1/2)", "fh[0.1, 0.5, 0.5]", exp(-2 * PI * PI * 0.1), 1e-6);
+    check_range("FEM heat: the stiff loop ran BDF", "Boole[fst[\"Method\"] === \"BDF\"]", 1, 1);
+    check_range("FEM heat: mass-matrix Jacobian", "Boole[fst[\"Jacobian\"] === \"SparseMass\"]", 1, 1);
+    check_range("FEM heat: steps (117 on the classic BDF)", "fst[\"Steps\"]", 40, 120);
+    check_range("FEM heat: one Jacobian (constant)", "fst[\"JacobianEvaluations\"]", 1, 2);
+    /* the wave equation by BDF: the second-order (Schur) form */
+    run("fw = NDSolveValue[{D[u[t, x, y], {t, 2}] == Laplacian[u[t, x, y], {x, y}], "
+        "u[0, x, y] == BesselJ[0, 2.404825557695773 Sqrt[x^2 + y^2]], Derivative[1, 0, 0][u][0, x, y] == 0, "
+        "DirichletCondition[u[t, x, y] == 0, True]}, u, {t, 0, 0.5}, {x, y} \\[Element] Disk[], Method -> \"BDF\"]; "
+        "wst = Internal`NDSolveStatistics[];");
+    double j = 2.404825557695773;
+    check_close("FEM wave (BDF, second-order form): u(1/2, 0.1, 0.2)", "fw[0.5, 0.1, 0.2]",
+                cos(0.5 * j) * j0(j * sqrt(0.05)), 1e-5);
+    check_range("FEM wave BDF: mass-matrix Jacobian", "Boole[wst[\"Jacobian\"] === \"SparseMass\"]", 1, 1);
+    check_range("FEM wave BDF: steps", "wst[\"Steps\"]", 100, 700);
+}
+
 int main(void) {
     test_mute_messages();
     core_init();
+    test_fem_stiff_loop();
     test_fem1d_steady();
     test_fem1d_time();
     test_fem2d_time();

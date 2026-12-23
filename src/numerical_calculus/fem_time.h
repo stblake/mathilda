@@ -9,13 +9,14 @@
  * - m2 Mc g''(t) carrying the source and the Dirichlet values g(t) of the
  * fixed nodes through the free-fixed couplings Kc, Mc.  This module hands it
  * to the shared NDSolve integrators through the NdProblem hooks: the right
- * side applies M^-1 (one sparse Cholesky of M, factored once), and the
- * implicit integrators' Newton step is the structured solve
- *     first order:   (m1 M + c K) dz = m1 M G
- *     second order:  ((m2 + c m1) M + c^2 K) dV = m2 M G_V - c K G_U,
- *                    dU = G_U + c dV
- * with the factor reused while c stays within 30% of the one it was built
- * with.  The Jacobian is exact, so Newton converges in one iteration. */
+ * side applies M^-1 (one sparse Cholesky of M, factored once) for the
+ * explicit methods, and the implicit ones (the stiff family,
+ * ndsolve_stiff_la.c) get the mass-matrix form B y' = g(t, y) with its
+ * constant Jacobian G:
+ *     first order:   B = m1 M,             G = -K
+ *     second order:  y = (U, V), B = diag(I, m2 M),  G = [[0, I], [-K, -m1 M]]
+ * and factor the sparse a B - G themselves (real and complex shifts, so every
+ * implicit method applies), never the dense M^-1 K. */
 #ifndef MATHILDA_FEM_TIME_H
 #define MATHILDA_FEM_TIME_H
 

@@ -11,13 +11,23 @@
  * band-coloured forward differences (kl + ku + 1 right-hand sides) for a band,
  * the shared nd_jacobian_real (CPR-coloured over the compiled RHS) otherwise.
  *
+ * A problem that supplies its own sparse Jacobian (P->jac_csr_hook: the
+ * vectorised method of lines, finite elements) is taken as given: the matrix
+ * is merged with the diagonal (or with its mass matrix) into one CSR pattern,
+ * stored as a band when the pattern is narrow (a 1-D grid) and factored by the
+ * sparse LU otherwise (periodic grids, 2-D grids, meshes).
+ *
  * LU.  The iteration matrices of every implicit method here have the form
  * (a + i b) I - J: a real shift for BDF, Rosenbrock-type and the real
  * eigenvalue of an implicit Runge-Kutta method, a complex one for each of its
  * complex-conjugate pairs.  The factor is LAPACK's dgetrf/dgbtrf/zgetrf/
- * zgbtrf when present, an in-house partial-pivoting LU otherwise.  Engines
- * keep a factor while the shift (h) is unchanged and reuse a Jacobian while
- * Newton converges, so LU factorisations are far fewer than steps. */
+ * zgbtrf when present, an in-house partial-pivoting LU otherwise; a sparse
+ * pattern goes to spf_factor (UMFPACK, else the RCM band factor).  In the
+ * mass-matrix form M y' = g (J = M^-1 G) the matrix factored is (a + i b) M - G
+ * and a solve multiplies its right-hand side by M first:
+ *   ((a + i b) I - M^-1 G) x = b   <=>   ((a + i b) M - G) x = M b.
+ * Engines keep a factor while the shift (h) is unchanged and reuse a Jacobian
+ * while Newton converges, so LU factorisations are far fewer than steps. */
 #include "ndsolve_stiff.h"
 #include "../compile/compile.h"
 #include "../sym_names.h"
@@ -25,10 +35,13 @@
 #include "../eval.h"
 #include "../symtab.h"
 #include "../linalg/lapack.h"   /* wrappers; stubs return -1 without LAPACK */
+#include "../sparse/sparse_la.h" /* spf_factor: the sparse LU of a hooked Jacobian */
+#include "fem_chol.h"               /* nested-dissection Cholesky (planar SPD matrices) */
 #include <math.h>
 #include <float.h>
 #include <string.h>
 #include <stdlib.h>
+#include <stdio.h>
 
 NdsStats nds_stats;
 
@@ -289,6 +302,18 @@ void nds_jac_init(NdsJac* J, NdProblem* P) {
     size_t d = P->d;
     J->d = d;
     J->tj = NAN;
+    if (P->jac_csr_hook) {
+        /* the problem's own sparse Jacobian: the storage layout is chosen
+         * from its pattern at the first evaluation */
+        J->kind = NDS_JAC_HOOK;
+        J->mass = P->mass_rp != NULL;
+        J->mrp = P->mass_rp; J->mci = P->mass_ci; J->mx = P->mass_x;
+        J->xy = P->hook_xy;
+        J->so_wanted = P->hook_second_order;
+        J->kl = J->ku = 0;
+        strcpy(nds_stats.jacobian, J->mass ? "SparseMass" : "Sparse");
+        return;
+    }
     if (P->op) {
         J->kind = NDS_JAC_CONST;
         J->kl = P->op->kl; J->ku = P->op->ku;
@@ -349,7 +374,306 @@ void nds_jac_free(NdsJac* J) {
     if (J->prog) for (size_t k = 0; k < J->nprog; k++) compiled_free((CompiledProgram*)J->prog[k]);
     free(J->prog); free(J->ri); free(J->ci); free(J->vals); free(J->args);
     free(J->J); free(J->yp); free(J->fp);
+    free(J->prp); free(J->pci); free(J->pj); free(J->pm); free(J->pmark);
+    free(J->perm); free(J->iperm);
+    free(J->frp); free(J->fci); free(J->fc2); free(J->fc1); free(J->fc0);
+    free(J->gurp); free(J->guci); free(J->gux);
     memset(J, 0, sizeof(*J));
+}
+
+/* ------------------------------------------------------------------ *
+ *  The problem's sparse Jacobian (NDS_JAC_HOOK)                       *
+ * ------------------------------------------------------------------ *
+ * Two patterns.  The MERGED pattern (prp, pci; J values pj, M values pm) is
+ * the d x d Jacobian with the diagonal (or M) added: matrix-vector products
+ * and norms read it.  The FACTOR pattern (frp, fci, nf rows) is the matrix
+ * the LU layer factors, with value  a^2 fc2 + a fc1 + fc0  at the shift a:
+ *   first-order form   nf = d,    a M - J        (fc2 = 0, fc1 = M, fc0 = -J);
+ *   second-order form  nf = d/2,  the Schur complement of a B - G on the V
+ *     block, y = (U, V), U' = V (P->hook_second_order):
+ *         a B - G = [[a I, -I], [-Gu, a Bv - Gv]]
+ *         S = a^2 Bv - a Gv - Gu                 (fc2 = Bv, fc1 = -Gv, fc0 = -Gu),
+ *     so (a B - G)(x, y) = (r, s)  is  S y = a s + Gu r,  x = (r + y) / a:
+ *     half the size, and symmetric positive definite for a finite-element
+ *     wave equation at a real shift. */
+static bool grow_i64(int64_t** p, size_t need) { int64_t* q = realloc(*p, sizeof(int64_t) * (need ? need : 1)); if (!q) return false; *p = q; return true; }
+static bool grow_dbl(double** p, size_t need) { double* q = realloc(*p, sizeof(double) * (need ? need : 1)); if (!q) return false; *p = q; return true; }
+
+static bool hook_grow(NdsJac* J, size_t need) {
+    if (need <= J->pcap) return true;
+    size_t cap = J->pcap ? J->pcap : 64;
+    while (cap < need) cap *= 2;
+    if (!grow_i64(&J->pci, cap) || !grow_dbl(&J->pj, cap) || !grow_dbl(&J->pm, cap)) return false;
+    J->pcap = cap;
+    return true;
+}
+
+static bool fact_grow(NdsJac* J, size_t need) {
+    if (need <= J->fcap) return true;
+    size_t cap = J->fcap ? J->fcap : 64;
+    while (cap < need) cap *= 2;
+    if (!grow_i64(&J->fci, cap) || !grow_dbl(&J->fc2, cap) || !grow_dbl(&J->fc1, cap)
+        || !grow_dbl(&J->fc0, cap)) return false;
+    J->fcap = cap;
+    return true;
+}
+
+/* The factor pattern's entry (i, j), or -1 (columns sorted in each row). */
+static int64_t fact_find(const NdsJac* J, size_t i, int64_t j) {
+    int64_t lo = J->frp[i], hi = J->frp[i + 1] - 1;
+    while (lo <= hi) {
+        int64_t m = (lo + hi) / 2;
+        if (J->fci[m] == j) return m;
+        if (J->fci[m] < j) lo = m + 1; else hi = m - 1;
+    }
+    return -1;
+}
+
+/* Is the factored matrix symmetric at every shift: the pattern and each
+ * coefficient set symmetric to rounding (assembled stiffness and mass)? */
+static bool fact_symmetric(const NdsJac* J) {
+    const double* c[3] = { J->fc2, J->fc1, J->fc0 };
+    for (int k = 0; k < 3; k++) {
+        double sc = 0.0;
+        for (size_t q = 0; q < J->fnnz; q++) if (fabs(c[k][q]) > sc) sc = fabs(c[k][q]);
+        double tl = 1e-13 * sc;
+        for (size_t i = 0; i < J->nf; i++)
+            for (int64_t q = J->frp[i]; q < J->frp[i + 1]; q++) {
+                int64_t r = fact_find(J, (size_t)J->fci[q], (int64_t)i);
+                if (r < 0 || fabs(c[k][q] - c[k][r]) > tl) return false;
+            }
+    }
+    return true;
+}
+
+/* Reverse Cuthill-McKee renumbering of the (symmetrised) factor pattern:
+ * J->perm (perm[new] = old), J->iperm, and the bandwidth it gives.  rcm_ok
+ * when that band is a small fraction of the matrix. */
+static void fact_rcm(NdsJac* J) {
+    size_t d = J->nf, nnz = J->fnnz;
+    J->rcm_ok = false;
+    free(J->perm); free(J->iperm);
+    J->perm = malloc(sizeof(int) * (d ? d : 1));
+    J->iperm = malloc(sizeof(int) * (d ? d : 1));
+    int64_t* arp = calloc(d + 1, sizeof(int64_t));
+    int* adj = malloc(sizeof(int) * (2 * nnz + 1));
+    int* deg = calloc(d ? d : 1, sizeof(int));
+    int* queue = malloc(sizeof(int) * (d ? d : 1));
+    char* seen = calloc(d ? d : 1, 1);
+    int64_t* fill = malloc(sizeof(int64_t) * (d ? d : 1));
+    if (!J->perm || !J->iperm || !arp || !adj || !deg || !queue || !seen || !fill) goto out;
+    /* symmetric adjacency (duplicates are harmless) */
+    for (size_t i = 0; i < d; i++)
+        for (int64_t q = J->frp[i]; q < J->frp[i + 1]; q++) {
+            size_t j = (size_t)J->fci[q];
+            if (j == i) continue;
+            arp[i + 1]++; arp[j + 1]++;
+        }
+    for (size_t i = 0; i < d; i++) arp[i + 1] += arp[i];
+    memcpy(fill, arp, sizeof(int64_t) * d);
+    for (size_t i = 0; i < d; i++)
+        for (int64_t q = J->frp[i]; q < J->frp[i + 1]; q++) {
+            size_t j = (size_t)J->fci[q];
+            if (j == i) continue;
+            adj[fill[i]++] = (int)j; adj[fill[j]++] = (int)i;
+        }
+    for (size_t i = 0; i < d; i++) deg[i] = (int)(arp[i + 1] - arp[i]);
+    size_t nout = 0;
+    while (nout < d) {
+        /* a pseudo-peripheral start in the next component: the minimum-degree
+         * unvisited node, then twice the last node of a breadth-first sweep */
+        int start = -1;
+        for (size_t i = 0; i < d; i++) if (!seen[i] && (start < 0 || deg[i] < deg[start])) start = (int)i;
+        for (int sweep = 0; sweep < 2; sweep++) {
+            size_t h = 0, tl = 0;
+            queue[tl++] = start; seen[start] = 2;
+            while (h < tl) {
+                int u = queue[h++];
+                for (int64_t q = arp[u]; q < arp[u + 1]; q++)
+                    if (seen[adj[q]] == 0) { seen[adj[q]] = 2; queue[tl++] = adj[q]; }
+            }
+            int last = queue[tl - 1];
+            for (size_t k = 0; k < tl; k++) seen[queue[k]] = 0;
+            start = last;
+        }
+        /* Cuthill-McKee from start: the neighbours by increasing degree */
+        size_t h = nout, tl = nout;
+        J->perm[tl++] = start; seen[start] = 1;
+        while (h < tl) {
+            int u = J->perm[h++];
+            size_t b0 = tl;
+            for (int64_t q = arp[u]; q < arp[u + 1]; q++)
+                if (!seen[adj[q]]) { seen[adj[q]] = 1; J->perm[tl++] = adj[q]; }
+            for (size_t a = b0 + 1; a < tl; a++) {
+                int v = J->perm[a]; size_t b = a;
+                while (b > b0 && deg[J->perm[b - 1]] > deg[v]) { J->perm[b] = J->perm[b - 1]; b--; }
+                J->perm[b] = v;
+            }
+        }
+        nout = tl;
+    }
+    for (size_t i = 0; i < d / 2; i++) { int t = J->perm[i]; J->perm[i] = J->perm[d - 1 - i]; J->perm[d - 1 - i] = t; }
+    for (size_t i = 0; i < d; i++) J->iperm[J->perm[i]] = (int)i;
+    {
+        int kl = 0, ku = 0;
+        for (size_t i = 0; i < d; i++)
+            for (int64_t q = J->frp[i]; q < J->frp[i + 1]; q++) {
+                int off = J->iperm[J->fci[q]] - J->iperm[i];
+                if (-off > kl) kl = -off;
+                if (off > ku) ku = off;
+            }
+        J->rkl = kl; J->rku = ku;
+        J->rcm_ok = (size_t)(2 * kl + ku + 1) * 4 <= d;
+    }
+out:
+    free(arp); free(adj); free(deg); free(queue); free(seen); free(fill);
+}
+
+/* Build the factor pattern from the merged one (see above). */
+static bool fact_build(NdsJac* J) {
+    size_t d = J->d, n = J->so ? d / 2 : d, nnz = 0;
+    J->nf = n;
+    if (!grow_i64(&J->frp, n + 1)) return false;
+    J->frp[0] = 0;
+    if (!J->so) {
+        if (!fact_grow(J, J->pnnz)) return false;
+        for (size_t q = 0; q < J->pnnz; q++) {
+            J->fci[q] = J->pci[q]; J->fc2[q] = 0.0; J->fc1[q] = J->pm[q]; J->fc0[q] = -J->pj[q];
+        }
+        memcpy(J->frp, J->prp, sizeof(int64_t) * (d + 1));
+        J->fnnz = J->pnnz;
+        return true;
+    }
+    /* second-order form: Gu (rows n.., columns < n) kept as its own CSR for
+     * the solve's right-hand side a s + Gu r; S on the V block */
+    if (!grow_i64(&J->gurp, n + 1)) return false;
+    size_t gn = 0;
+    J->gurp[0] = 0;
+    for (size_t i = 0; i < n; i++) {
+        size_t row = n + i;
+        size_t extra = (size_t)(J->prp[row + 1] - J->prp[row]);
+        if (!fact_grow(J, nnz + extra)) return false;
+        if (!grow_i64(&J->guci, gn + extra) || !grow_dbl(&J->gux, gn + extra)) return false;
+        size_t rs = nnz;
+        for (int64_t q = J->prp[row]; q < J->prp[row + 1]; q++) {
+            size_t c = (size_t)J->pci[q];
+            size_t cc = c < n ? c : c - n;
+            if (c < n && J->pj[q] != 0.0) { J->guci[gn] = (int64_t)c; J->gux[gn] = J->pj[q]; gn++; }
+            long at = J->pmark[cc] >= (long)rs ? J->pmark[cc] : -1;
+            if (at < 0) {
+                at = (long)nnz; J->pmark[cc] = at;
+                J->fci[nnz] = (int64_t)cc; J->fc2[nnz] = J->fc1[nnz] = J->fc0[nnz] = 0.0; nnz++;
+            }
+            if (c < n) J->fc0[at] -= J->pj[q];
+            else { J->fc2[at] += J->pm[q]; J->fc1[at] -= J->pj[q]; }
+        }
+        for (size_t a = rs + 1; a < nnz; a++) {
+            int64_t cc = J->fci[a]; double v2 = J->fc2[a], v1 = J->fc1[a], v0 = J->fc0[a];
+            size_t b = a;
+            while (b > rs && J->fci[b - 1] > cc) {
+                J->fci[b] = J->fci[b - 1]; J->fc2[b] = J->fc2[b - 1]; J->fc1[b] = J->fc1[b - 1]; J->fc0[b] = J->fc0[b - 1]; b--;
+            }
+            J->fci[b] = cc; J->fc2[b] = v2; J->fc1[b] = v1; J->fc0[b] = v0;
+        }
+        J->frp[i + 1] = (int64_t)nnz;
+        J->gurp[i + 1] = (int64_t)gn;
+    }
+    J->fnnz = nnz;
+    for (size_t i = 0; i < d; i++) J->pmark[i] = -1;
+    return true;
+}
+
+/* Does the problem's pattern have the second-order structure: the first d/2
+ * rows are U' = V (M = I there, J = [0 I])? */
+static bool hook_is_second_order(const NdsJac* J) {
+    size_t d = J->d, n = d / 2;
+    if (d % 2 || n == 0) return false;
+    for (size_t i = 0; i < n; i++)
+        for (int64_t q = J->prp[i]; q < J->prp[i + 1]; q++) {
+            size_t c = (size_t)J->pci[q];
+            double em = c == i ? 1.0 : 0.0, ej = c == n + i ? 1.0 : 0.0;
+            if (J->pm[q] != em || J->pj[q] != ej) return false;
+        }
+    return true;
+}
+
+/* Evaluate the problem's Jacobian and merge it with the diagonal (or the
+ * mass matrix) into the provider's pattern; build the factor pattern and
+ * choose its storage layout. */
+static bool hook_eval(NdsJac* J, NdProblem* P, double t, const double* y) {
+    size_t d = J->d;
+    const int64_t *rp = NULL, *ci = NULL; const double* x = NULL;
+    if (!P->jac_csr_hook(P, t, y, &rp, &ci, &x) || !rp) return false;
+    if (!J->prp) J->prp = malloc(sizeof(int64_t) * (d + 1));
+    if (!J->pmark) J->pmark = malloc(sizeof(long) * (d ? d : 1));
+    if (!J->prp || !J->pmark) return false;
+    for (size_t i = 0; i < d; i++) J->pmark[i] = -1;
+    const int64_t* mrp = J->mrp; const int64_t* mci = J->mci; const double* mx = J->mx;
+    size_t nnz = 0;
+    J->prp[0] = 0;
+    for (size_t i = 0; i < d; i++) {
+        size_t extra = (size_t)(rp[i + 1] - rp[i]) + (mrp ? (size_t)(mrp[i + 1] - mrp[i]) : 1);
+        if (!hook_grow(J, nnz + extra)) return false;
+        size_t rs = nnz;
+        /* the mass (or identity) part first, then the Jacobian's */
+        if (mrp) {
+            for (int64_t q = mrp[i]; q < mrp[i + 1]; q++) {
+                size_t c = (size_t)mci[q];
+                if (J->pmark[c] >= (long)rs) { J->pm[J->pmark[c]] += mx[q]; continue; }
+                J->pmark[c] = (long)nnz; J->pci[nnz] = (int64_t)c; J->pm[nnz] = mx[q]; J->pj[nnz] = 0.0; nnz++;
+            }
+        } else {
+            J->pmark[i] = (long)nnz; J->pci[nnz] = (int64_t)i; J->pm[nnz] = 1.0; J->pj[nnz] = 0.0; nnz++;
+        }
+        for (int64_t q = rp[i]; q < rp[i + 1]; q++) {
+            size_t c = (size_t)ci[q];
+            if (c >= d) return false;
+            if (J->pmark[c] >= (long)rs) { J->pj[J->pmark[c]] += x[q]; continue; }
+            J->pmark[c] = (long)nnz; J->pci[nnz] = (int64_t)c; J->pj[nnz] = x[q]; J->pm[nnz] = 0.0; nnz++;
+        }
+        /* sort the row by column (rows are short: insertion sort) */
+        for (size_t a = rs + 1; a < nnz; a++) {
+            int64_t cc = J->pci[a]; double vj = J->pj[a], vm = J->pm[a];
+            size_t b = a;
+            while (b > rs && J->pci[b - 1] > cc) {
+                J->pci[b] = J->pci[b - 1]; J->pj[b] = J->pj[b - 1]; J->pm[b] = J->pm[b - 1]; b--;
+            }
+            J->pci[b] = cc; J->pj[b] = vj; J->pm[b] = vm;
+        }
+        J->prp[i + 1] = (int64_t)nnz;
+    }
+    J->pnnz = nnz;
+    for (size_t i = 0; i < d; i++) J->pmark[i] = -1;
+    J->so = J->so_wanted && hook_is_second_order(J);
+    if (!fact_build(J)) return false;
+    /* the factor's layout: a band when it is a small fraction of the matrix
+     * (a 1-D grid), dense when the system is tiny, else sparse */
+    size_t n = J->nf;
+    int kl = 0, ku = 0;
+    for (size_t i = 0; i < n; i++)
+        for (int64_t q = J->frp[i]; q < J->frp[i + 1]; q++) {
+            long off = (long)J->fci[q] - (long)i;
+            if (-off > kl) kl = (int)-off;
+            if (off > ku) ku = (int)off;
+        }
+    J->kl = kl; J->ku = ku;
+    J->banded = n >= 16 && (size_t)(2 * kl + ku + 1) * 4 <= n;
+    J->sparse = !J->banded && n >= 16;
+    J->ldj = J->banded ? kl + ku + 1 : 0;
+    J->sym = false; J->rcm_ok = false;
+    if (J->sparse) {
+        if (J->xy) J->sym = fact_symmetric(J);
+        if (!spla_have_umfpack()) fact_rcm(J);
+    }
+    return true;
+}
+
+static void hook_matvec(const NdsJac* J, const double* v, double* out) {
+    for (size_t i = 0; i < J->d; i++) {
+        double s = 0.0;
+        for (int64_t q = J->prp[i]; q < J->prp[i + 1]; q++) s += J->pj[q] * v[J->pci[q]];
+        out[i] = s;
+    }
 }
 
 /* store J(i,j) = v */
@@ -373,6 +697,12 @@ static inline double jget(const NdsJac* J, size_t i, size_t j) {
 bool nds_jac_eval(NdsJac* J, NdProblem* P, double t, const double* y, const double* f) {
     size_t d = J->d;
     nds_stats.njev++;
+    if (J->kind == NDS_JAC_HOOK) {
+        (void)f;
+        if (!hook_eval(J, P, t, y)) return false;
+        J->valid = true; J->tj = t;
+        return true;
+    }
     if (J->kind == NDS_JAC_CONST) {
         if (J->valid) return true;              /* constant: evaluated once */
         const double* A = P->op->A;
@@ -441,8 +771,41 @@ fd:
     }
 }
 
+bool nds_jac_can_matvec(const NdsJac* J) {
+    return J && J->kind != NDS_JAC_FD && !(J->kind == NDS_JAC_HOOK && J->mass);
+}
+
+double nds_jac_wnorm(const NdsJac* J, const double* ewt) {
+    size_t d = J->d;
+    double mx = 0.0;
+    if (J->kind == NDS_JAC_HOOK) {
+        if (!J->valid) return 0.0;
+        for (size_t i = 0; i < d; i++) {
+            double s = 0.0, mii = 1.0;
+            for (int64_t q = J->prp[i]; q < J->prp[i + 1]; q++) {
+                s += fabs(J->pj[q]) / ewt[J->pci[q]];
+                if ((size_t)J->pci[q] == i && J->mass) mii = fabs(J->pm[q]);
+            }
+            s *= ewt[i];
+            if (mii > 0.0) s /= mii;            /* a lumped M^-1 */
+            if (s > mx) mx = s;
+        }
+        return mx;
+    }
+    for (size_t i = 0; i < d; i++) {
+        double s = 0.0;
+        size_t j0 = 0, j1 = d - 1;
+        if (J->banded) { j0 = (long)i - J->kl > 0 ? i - (size_t)J->kl : 0; j1 = i + (size_t)J->ku < d - 1 ? i + (size_t)J->ku : d - 1; }
+        for (size_t j = j0; j <= j1; j++) s += fabs(jget(J, i, j)) / ewt[j];
+        s *= ewt[i];
+        if (s > mx) mx = s;
+    }
+    return mx;
+}
+
 void nds_jac_matvec(const NdsJac* J, const double* v, double* out) {
     size_t d = J->d;
+    if (J->kind == NDS_JAC_HOOK) { hook_matvec(J, v, out); return; }
     for (size_t i = 0; i < d; i++) {
         double s = 0.0;
         if (J->banded) {
@@ -462,12 +825,34 @@ void nds_jac_matvec(const NdsJac* J, const double* v, double* out) {
  * ------------------------------------------------------------------ */
 void nds_lu_init(NdsLu* L, size_t d, bool cplx) {
     memset(L, 0, sizeof(*L));
-    L->d = d; L->cplx = cplx;
+    L->d = d; L->nf = d; L->cplx = cplx;
+}
+
+/* The factor pattern's entry q at the shift a = ar + i ai:
+ * a^2 fc2 + a fc1 + fc0. */
+static inline void fact_val(const NdsJac* J, int64_t q, double ar, double ai, double* re, double* im) {
+    double c2 = J->fc2[q], c1 = J->fc1[q];
+    *re = (ar * ar - ai * ai) * c2 + ar * c1 + J->fc0[q];
+    *im = 2.0 * ar * ai * c2 + ai * c1;
 }
 
 void nds_lu_free(NdsLu* L) {
-    free(L->a); free(L->ipiv);
-    L->a = NULL; L->ipiv = NULL; L->ok = false;
+    free(L->a); free(L->ipiv); free(L->mrhs); free(L->perm);
+    spf_free((SpFactor*)L->sf);
+    fem_chol_free((FemChol*)L->chol);
+    L->a = NULL; L->ipiv = NULL; L->mrhs = NULL; L->perm = NULL; L->sf = NULL; L->chol = NULL;
+    L->ok = false; L->cap = 0;
+}
+
+/* Storage of at least `need` doubles in L->a (and d pivots). */
+static bool lu_reserve(NdsLu* L, size_t need) {
+    if (need > L->cap) {
+        free(L->a);
+        L->a = malloc(sizeof(double) * (need ? need : 1));
+        L->cap = L->a ? need : 0;
+    }
+    if (!L->ipiv) L->ipiv = malloc(sizeof(int) * (L->d ? L->d : 1));
+    return L->a && L->ipiv;
 }
 
 /* In-house dense LU with partial pivoting, column-major (real), in place;
@@ -585,21 +970,129 @@ static bool lu_band_cplx(int n, int kl, int ku, double* ab, int ldab, int* ipiv)
     return true;
 }
 
+/* The band factor of the matrix in L->a (LAPACK gbtrf layout): LAPACK, else
+ * the in-house partial-pivoting band LU. */
+static bool lu_band_run(NdsLu* L, int n, int kl, int ku) {
+    int info = L->cplx ? mat_lapack_zgbtrf(n, kl, ku, L->a, L->ldab, L->ipiv)
+                       : mat_lapack_dgbtrf(n, kl, ku, L->a, L->ldab, L->ipiv);
+    L->lapack = 1;
+    if (info < 0) {      /* no LAPACK (stub): in-house, 0-based pivots */
+        L->lapack = 0;
+        bool ok = L->cplx ? lu_band_cplx(n, kl, ku, L->a, L->ldab, L->ipiv)
+                          : lu_band_real(n, kl, ku, L->a, L->ldab, L->ipiv);
+        info = ok ? 0 : 1;
+    }
+    L->ok = (info == 0);
+    return L->ok;
+}
+
+/* (ar + i ai) M - J of the hooked pattern into band storage, row i / column j
+ * of the pattern at (map[i], map[j]) (map NULL: the identity). */
+static bool lu_band_fill_hook(NdsLu* L, const NdsJac* J, int kl, int ku, const int* map,
+                              double ar, double ai) {
+    size_t n = L->nf;
+    bool cplx = L->cplx;
+    L->kl = kl; L->ku = ku; L->ldab = 2 * kl + ku + 1;
+    size_t need = (size_t)L->ldab * n * (cplx ? 2 : 1);
+    if (!lu_reserve(L, need)) return false;
+    memset(L->a, 0, sizeof(double) * need);
+    for (size_t i = 0; i < n; i++) {
+        long ii = map ? map[i] : (long)i;
+        for (int64_t q = J->frp[i]; q < J->frp[i + 1]; q++) {
+            long jj = map ? map[J->fci[q]] : (long)J->fci[q];
+            size_t pos = (size_t)(kl + ku + ii - jj) + (size_t)jj * (size_t)L->ldab;
+            double re, im;
+            fact_val(J, q, ar, ai, &re, &im);
+            if (cplx) { L->a[2 * pos] = re; L->a[2 * pos + 1] = im; }
+            else L->a[pos] = re;
+        }
+    }
+    return true;
+}
+
+/* The sparse factor of (ar + i ai) M - J on the hooked pattern:
+ *   - a symmetric positive definite matrix whose unknowns sit in the plane
+ *     (finite elements at a real shift): the nested-dissection Cholesky;
+ *   - UMFPACK when linked;
+ *   - else the band LU of the reverse Cuthill-McKee renumbering, when that
+ *     band is narrow (a periodic or 2-D grid);
+ *   - else spf_factor (its own band or dense fallback). */
+static bool lu_factor_sparse(NdsLu* L, const NdsJac* J, double ar, double ai) {
+    size_t nnz = J->fnnz, d = L->nf;
+    bool cplx = L->cplx;
+    spf_free((SpFactor*)L->sf); L->sf = NULL;
+    fem_chol_free((FemChol*)L->chol); L->chol = NULL;
+    free(L->perm); L->perm = NULL;
+    L->banded = false;
+    if (!cplx && J->sym && J->xy) {
+        double* x = malloc(sizeof(double) * (nnz ? nnz : 1));
+        if (x) {
+            double im;
+            for (size_t q = 0; q < nnz; q++) fact_val(J, (int64_t)q, ar, 0.0, &x[q], &im);
+            const char* why = NULL;
+            L->chol = fem_chol_factor((int64_t)d, J->frp, J->fci, x, J->xy, &why);
+            free(x);
+            if (L->chol) { L->ok = true; return true; }
+        }
+    }
+    if (!spla_have_umfpack() && J->rcm_ok) {
+        L->perm = malloc(sizeof(int) * (d ? d : 1));
+        if (!L->perm) return false;
+        memcpy(L->perm, J->perm, sizeof(int) * d);
+        if (!lu_band_fill_hook(L, J, J->rkl, J->rku, J->iperm, ar, ai)) return false;
+        L->banded = true;
+        L->sparse = false;
+        return lu_band_run(L, (int)d, J->rkl, J->rku);   /* d = nf here */
+    }
+    if (!lu_reserve(L, nnz * (cplx ? 2 : 1))) return false;
+    for (size_t q = 0; q < nnz; q++) {
+        double re, im;
+        fact_val(J, (int64_t)q, ar, ai, &re, &im);
+        if (cplx) { L->a[2 * q] = re; L->a[2 * q + 1] = im; }
+        else L->a[q] = re;
+    }
+    SpMat A; memset(&A, 0, sizeof A);
+    A.m = A.n = (int64_t)d; A.nnz = (int64_t)nnz;
+    A.rp = J->frp; A.ci = J->fci; A.x = L->a; A.cplx = cplx;
+    SpfStatus st;
+    L->sf = spf_factor(&A, cplx ? SPF_WANT_LU : SPF_WANT_AUTO, &st);
+    L->ok = L->sf != NULL;
+    return L->ok;
+}
+
 bool nds_lu_factor(NdsLu* L, const NdsJac* J, double ar, double ai) {
     size_t d = L->d;
     bool cplx = L->cplx;
     int w = cplx ? 2 : 1;
+    bool hook = J->kind == NDS_JAC_HOOK;
     L->ok = false; L->ar = ar; L->ai = ai;
     nds_stats.nlu++;
     L->banded = J->banded;
+    L->sparse = hook && J->sparse;
+    L->jac = J;
+    L->nf = hook ? J->nf : d;
+    /* scratch for the mass-matrix form (M b), the RCM permutation, the
+     * interleaved complex right-hand side of a sparse solve and the
+     * second-order form's Schur right-hand side */
+    if (hook && !L->mrhs) {
+        L->mrhs = malloc(sizeof(double) * 4 * (d ? d : 1));
+        if (!L->mrhs) return false;
+    }
+    if (L->sparse) return lu_factor_sparse(L, J, ar, ai);
+    if (L->sf) { spf_free((SpFactor*)L->sf); L->sf = NULL; }
+    if (L->chol) { fem_chol_free((FemChol*)L->chol); L->chol = NULL; }
+    if (L->perm) { free(L->perm); L->perm = NULL; }
     if (J->banded) {
-        L->kl = J->kl; L->ku = J->ku; L->ldab = 2 * J->kl + J->ku + 1;
-        size_t need = (size_t)L->ldab * d * (size_t)w;
-        if (!L->a) L->a = malloc(sizeof(double) * need);
-        if (!L->ipiv) L->ipiv = malloc(sizeof(int) * d);
-        if (!L->a || !L->ipiv) return false;
-        memset(L->a, 0, sizeof(double) * need);
         int kl = J->kl, ku = J->ku;
+        if (hook) {
+            /* (ar + i ai) M - J straight from the factor pattern */
+            if (!lu_band_fill_hook(L, J, kl, ku, NULL, ar, ai)) return false;
+            return lu_band_run(L, (int)L->nf, kl, ku);
+        }
+        L->kl = kl; L->ku = ku; L->ldab = 2 * kl + ku + 1;
+        size_t need = (size_t)L->ldab * d * (size_t)w;
+        if (!lu_reserve(L, need)) return false;
+        memset(L->a, 0, sizeof(double) * need);
         for (size_t j = 0; j < d; j++) {
             size_t i0 = j > (size_t)ku ? j - (size_t)ku : 0;
             size_t i1 = j + (size_t)kl < d - 1 ? j + (size_t)kl : d - 1;
@@ -612,22 +1105,22 @@ bool nds_lu_factor(NdsLu* L, const NdsJac* J, double ar, double ai) {
                 } else L->a[pos] = (i == j ? ar : 0.0) - jv;
             }
         }
-        int info = cplx ? mat_lapack_zgbtrf((int)d, kl, ku, L->a, L->ldab, L->ipiv)
-                        : mat_lapack_dgbtrf((int)d, kl, ku, L->a, L->ldab, L->ipiv);
-        L->lapack = 1;
-        if (info < 0) {      /* no LAPACK (stub): in-house, 0-based pivots */
-            L->lapack = 0;
-            bool ok = cplx ? lu_band_cplx((int)d, kl, ku, L->a, L->ldab, L->ipiv)
-                           : lu_band_real((int)d, kl, ku, L->a, L->ldab, L->ipiv);
-            info = ok ? 0 : 1;
-        }
-        L->ok = (info == 0);
-        return L->ok;
+        return lu_band_run(L, (int)d, kl, ku);
     }
+    if (hook) d = L->nf;
     size_t need = d * d * (size_t)w;
-    if (!L->a) L->a = malloc(sizeof(double) * need);
-    if (!L->ipiv) L->ipiv = malloc(sizeof(int) * d);
-    if (!L->a || !L->ipiv) return false;
+    if (!lu_reserve(L, need)) return false;
+    if (hook) {
+        memset(L->a, 0, sizeof(double) * need);
+        for (size_t i = 0; i < d; i++)
+            for (int64_t q = J->frp[i]; q < J->frp[i + 1]; q++) {
+                size_t pos = i + (size_t)J->fci[q] * d;
+                double re, im;
+                fact_val(J, q, ar, ai, &re, &im);
+                if (cplx) { L->a[2 * pos] = re; L->a[2 * pos + 1] = im; }
+                else L->a[pos] = re;
+            }
+    } else
     for (size_t j = 0; j < d; j++)
         for (size_t i = 0; i < d; i++) {
             double jv = J->J[i * d + j];
@@ -653,10 +1146,108 @@ bool nds_lu_factor(NdsLu* L, const NdsJac* J, double ar, double ai) {
 /* Pivot index as 0-based (LAPACK returns 1-based). */
 static inline int piv0(const NdsLu* L, size_t k) { return L->lapack ? L->ipiv[k] - 1 : L->ipiv[k]; }
 
+/* The mass-matrix form: b <- M b (the problem's constant M). */
+static void lu_apply_mass(const NdsLu* L, double* b) {
+    const NdsJac* J = L->jac;
+    if (!J || J->kind != NDS_JAC_HOOK || !J->mass) return;
+    const int64_t* rp = J->mrp; const int64_t* ci = J->mci; const double* x = J->mx;
+    double* t = L->mrhs;
+    for (size_t i = 0; i < L->d; i++) {
+        double s = 0.0;
+        for (int64_t q = rp[i]; q < rp[i + 1]; q++) s += x[q] * b[ci[q]];
+        t[i] = s;
+    }
+    memcpy(b, t, sizeof(double) * L->d);
+}
+
+static void lu_solve_band_real(NdsLu* L, double* b);
+static void lu_solve_band_cplx(NdsLu* L, double* br, double* bi);
+
+static void lu_core_solve(NdsLu* L, double* b);
+static void lu_core_solve_c(NdsLu* L, double* br, double* bi);
+
+/* The second-order form's solve, from the Schur factor on V:
+ * S y = a s + Gu r,  x = (r + y) / a  for (r, s) = b (after M b). */
+static void lu_so_solve(NdsLu* L, double* br, double* bi) {
+    const NdsJac* J = L->jac;
+    size_t n = L->nf;
+    double ar = L->ar, ai = L->ai;
+    double* wr = L->mrhs + 2 * L->d;
+    double* wi = wr + n;
+    double *rr = br, *sr = br + n;
+    double *ri = bi, *si = bi ? bi + n : NULL;
+    for (size_t i = 0; i < n; i++) {
+        double gr = 0.0, gi = 0.0;
+        for (int64_t q = J->gurp[i]; q < J->gurp[i + 1]; q++) {
+            gr += J->gux[q] * rr[J->guci[q]];
+            if (bi) gi += J->gux[q] * ri[J->guci[q]];
+        }
+        if (bi) { wr[i] = ar * sr[i] - ai * si[i] + gr; wi[i] = ar * si[i] + ai * sr[i] + gi; }
+        else wr[i] = ar * sr[i] + gr;
+    }
+    if (bi) lu_core_solve_c(L, wr, wi); else lu_core_solve(L, wr);
+    if (bi) {
+        double den = ar * ar + ai * ai;
+        for (size_t i = 0; i < n; i++) {
+            double pr = rr[i] + wr[i], pi = ri[i] + wi[i];
+            rr[i] = (pr * ar + pi * ai) / den; ri[i] = (pi * ar - pr * ai) / den;
+            sr[i] = wr[i]; si[i] = wi[i];
+        }
+    } else
+        for (size_t i = 0; i < n; i++) { rr[i] = (rr[i] + wr[i]) / ar; sr[i] = wr[i]; }
+}
+
 void nds_lu_solve(NdsLu* L, double* b) {
-    size_t d = L->d;
     nds_stats.nsolve++;
-    if (L->banded) {
+    lu_apply_mass(L, b);
+    if (L->jac && L->jac->kind == NDS_JAC_HOOK && L->nf != L->d) { lu_so_solve(L, b, NULL); return; }
+    lu_core_solve(L, b);
+}
+
+void nds_lu_solve_c(NdsLu* L, double* br, double* bi) {
+    nds_stats.nsolve++;
+    lu_apply_mass(L, br);
+    lu_apply_mass(L, bi);
+    if (L->jac && L->jac->kind == NDS_JAC_HOOK && L->nf != L->d) { lu_so_solve(L, br, bi); return; }
+    lu_core_solve_c(L, br, bi);
+}
+
+static void lu_core_solve(NdsLu* L, double* b) {
+    size_t d = L->nf;
+    if (L->chol) { fem_chol_solve((const FemChol*)L->chol, b, b); return; }
+    if (L->sf) { spf_solve((const SpFactor*)L->sf, b, b, 1, false); return; }
+    if (L->perm) {
+        /* the RCM-renumbered band: z = P b, solve, b = P^T z */
+        double* z = L->mrhs;
+        for (size_t i = 0; i < d; i++) z[i] = b[L->perm[i]];
+        lu_solve_band_real(L, z);
+        for (size_t i = 0; i < d; i++) b[L->perm[i]] = z[i];
+        return;
+    }
+    if (L->banded) { lu_solve_band_real(L, b); return; }
+    const double* a = L->a;
+    for (size_t k = 0; k < d; k++) {
+        size_t p = (size_t)piv0(L, k);
+        if (p != k) { double t = b[k]; b[k] = b[p]; b[p] = t; }
+    }
+    for (size_t j = 0; j < d; j++) {          /* L, unit diagonal, column sweep */
+        double bj = b[j];
+        if (bj == 0.0) continue;
+        const double* cj = &a[j * d];
+        for (size_t i = j + 1; i < d; i++) b[i] -= cj[i] * bj;
+    }
+    for (size_t j = d; j-- > 0; ) {           /* U */
+        const double* cj = &a[j * d];
+        b[j] /= cj[j];
+        double bj = b[j];
+        if (bj == 0.0) continue;
+        for (size_t i = 0; i < j; i++) b[i] -= cj[i] * bj;
+    }
+}
+
+static void lu_solve_band_real(NdsLu* L, double* b) {
+    size_t d = L->nf;
+    {   /* the factor's own band; for the RCM layout b is already renumbered */
         int kl = L->kl, ku = L->ku, ldab = L->ldab, kv = kl + ku;
         const double* ab = L->a;
         /* forward: apply P and L */
@@ -678,33 +1269,58 @@ void nds_lu_solve(NdsLu* L, double* b) {
             for (size_t i = i0; i < j; i++)
                 b[i] -= ab[(size_t)(kv + (long)i - (long)j) + j * (size_t)ldab] * bj;
         }
-        return;
-    }
-    const double* a = L->a;
-    for (size_t k = 0; k < d; k++) {
-        size_t p = (size_t)piv0(L, k);
-        if (p != k) { double t = b[k]; b[k] = b[p]; b[p] = t; }
-    }
-    for (size_t j = 0; j < d; j++) {          /* L, unit diagonal, column sweep */
-        double bj = b[j];
-        if (bj == 0.0) continue;
-        const double* cj = &a[j * d];
-        for (size_t i = j + 1; i < d; i++) b[i] -= cj[i] * bj;
-    }
-    for (size_t j = d; j-- > 0; ) {           /* U */
-        const double* cj = &a[j * d];
-        b[j] /= cj[j];
-        double bj = b[j];
-        if (bj == 0.0) continue;
-        for (size_t i = 0; i < j; i++) b[i] -= cj[i] * bj;
     }
 }
 
-void nds_lu_solve_c(NdsLu* L, double* br, double* bi) {
-    size_t d = L->d;
-    nds_stats.nsolve++;
+static void lu_core_solve_c(NdsLu* L, double* br, double* bi) {
+    size_t d = L->nf;
+    if (L->sf) {
+        double* z = L->mrhs;                     /* interleaved (re, im) */
+        for (size_t i = 0; i < d; i++) { z[2 * i] = br[i]; z[2 * i + 1] = bi[i]; }
+        spf_solve((const SpFactor*)L->sf, z, z, 1, false);
+        for (size_t i = 0; i < d; i++) { br[i] = z[2 * i]; bi[i] = z[2 * i + 1]; }
+        return;
+    }
+    if (L->perm) {
+        double* zr = L->mrhs; double* zi = L->mrhs + d;
+        for (size_t i = 0; i < d; i++) { zr[i] = br[L->perm[i]]; zi[i] = bi[L->perm[i]]; }
+        lu_solve_band_cplx(L, zr, zi);
+        for (size_t i = 0; i < d; i++) { br[L->perm[i]] = zr[i]; bi[L->perm[i]] = zi[i]; }
+        return;
+    }
+    if (L->banded) { lu_solve_band_cplx(L, br, bi); return; }
     const double* a = L->a;
-    if (L->banded) {
+    for (size_t k = 0; k < d; k++) {
+        size_t p = (size_t)piv0(L, k);
+        if (p != k) { double t = br[k]; br[k] = br[p]; br[p] = t; t = bi[k]; bi[k] = bi[p]; bi[p] = t; }
+    }
+    for (size_t j = 0; j < d; j++) {
+        double xr = br[j], xi = bi[j];
+        if (xr == 0.0 && xi == 0.0) continue;
+        for (size_t i = j + 1; i < d; i++) {
+            size_t q = i + j * d;
+            double lr = a[2 * q], li = a[2 * q + 1];
+            br[i] -= lr * xr - li * xi; bi[i] -= lr * xi + li * xr;
+        }
+    }
+    for (size_t j = d; j-- > 0; ) {
+        size_t q = j + j * d;
+        double ur = a[2 * q], ui = a[2 * q + 1], den = ur * ur + ui * ui;
+        double xr = (br[j] * ur + bi[j] * ui) / den, xi = (bi[j] * ur - br[j] * ui) / den;
+        br[j] = xr; bi[j] = xi;
+        if (xr == 0.0 && xi == 0.0) continue;
+        for (size_t i = 0; i < j; i++) {
+            size_t q2 = i + j * d;
+            double vr = a[2 * q2], vi = a[2 * q2 + 1];
+            br[i] -= vr * xr - vi * xi; bi[i] -= vr * xi + vi * xr;
+        }
+    }
+}
+
+static void lu_solve_band_cplx(NdsLu* L, double* br, double* bi) {
+    size_t d = L->nf;
+    const double* a = L->a;
+    {
         int kl = L->kl, ku = L->ku, ldab = L->ldab, kv = kl + ku;
         #define POS(i, j) ((size_t)(kv + (long)(i) - (long)(j)) + (size_t)(j) * (size_t)ldab)
         for (size_t k = 0; k < d; k++) {
@@ -733,31 +1349,5 @@ void nds_lu_solve_c(NdsLu* L, double* br, double* bi) {
             }
         }
         #undef POS
-        return;
-    }
-    for (size_t k = 0; k < d; k++) {
-        size_t p = (size_t)piv0(L, k);
-        if (p != k) { double t = br[k]; br[k] = br[p]; br[p] = t; t = bi[k]; bi[k] = bi[p]; bi[p] = t; }
-    }
-    for (size_t j = 0; j < d; j++) {
-        double xr = br[j], xi = bi[j];
-        if (xr == 0.0 && xi == 0.0) continue;
-        for (size_t i = j + 1; i < d; i++) {
-            size_t q = i + j * d;
-            double lr = a[2 * q], li = a[2 * q + 1];
-            br[i] -= lr * xr - li * xi; bi[i] -= lr * xi + li * xr;
-        }
-    }
-    for (size_t j = d; j-- > 0; ) {
-        size_t q = j + j * d;
-        double ur = a[2 * q], ui = a[2 * q + 1], den = ur * ur + ui * ui;
-        double xr = (br[j] * ur + bi[j] * ui) / den, xi = (bi[j] * ur - br[j] * ui) / den;
-        br[j] = xr; bi[j] = xi;
-        if (xr == 0.0 && xi == 0.0) continue;
-        for (size_t i = 0; i < j; i++) {
-            size_t q2 = i + j * d;
-            double vr = a[2 * q2], vi = a[2 * q2 + 1];
-            br[i] -= vr * xr - vi * xi; bi[i] -= vr * xi + vi * xr;
-        }
     }
 }

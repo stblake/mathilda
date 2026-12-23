@@ -166,21 +166,7 @@ static void nord_restart(NdsEngine* E_, NdsCtx* C, double h) {
 
 /* Weighted max-row-sum norm of the Jacobian (LSODA's FNORM). */
 static double jac_norm(NordEngine* E, NdsCtx* C) {
-    size_t d = E->d;
-    NdsJac* J = C->jac;
-    double mx = 0.0;
-    for (size_t i = 0; i < d; i++) {
-        double s = 0.0;
-        size_t j0 = 0, j1 = d - 1;
-        if (J->banded) { j0 = (long)i - J->kl > 0 ? i - (size_t)J->kl : 0; j1 = i + (size_t)J->ku < d - 1 ? i + (size_t)J->ku : d - 1; }
-        for (size_t j = j0; j <= j1; j++) {
-            double v = J->banded ? J->J[(size_t)(J->ku + (long)i - (long)j) + j * (size_t)J->ldj] : J->J[i * d + j];
-            s += fabs(v) / E->ewt[j];
-        }
-        s *= E->ewt[i];
-        if (s > mx) mx = s;
-    }
-    return mx;
+    return nds_jac_wnorm(C->jac, E->ewt);
 }
 
 static bool new_jacobian(NordEngine* E, NdsCtx* C, double t, const double* y) {
@@ -268,7 +254,7 @@ static double adams_rho(NordEngine* E, NdsCtx* C) {
     vn = sqrt(vn);
     for (size_t i = 0; i < d; i++) v[i] /= vn;
     double rho = 0.0;
-    if (C->jac && C->jac->kind != NDS_JAC_FD) {
+    if (C->jac && nds_jac_can_matvec(C->jac)) {
         if (!nds_jac_eval(C->jac, C->P, C->t, C->y, NULL)) return E->pdlast;
         for (int it = 0; it < 8; it++) {
             nds_jac_matvec(C->jac, v, E->del);

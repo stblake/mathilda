@@ -20,9 +20,9 @@
  *    E_s being the (boundary-eliminated) linear spatial operators, recovered
  *    once by structured probing, the pointwise partials by central differences
  *    in argument space.  It is handed to the implicit integrators as a sparse
- *    matrix through the NdProblem Newton hook (sparse LU: UMFPACK, else a band
- *    LU), with the Jacobian and its factor reused across Newton iterations and
- *    steps (modified Newton).
+ *    matrix through the NdProblem's jac_csr_hook; they factor their own
+ *    iteration matrix from it (a band LU, else the sparse LU: UMFPACK or the
+ *    RCM band factor), reused across Newton iterations and steps.
  *
  * Scope: one or two spatial dimensions, any number of dependent functions of
  * temporal order 1 or 2, spatial derivatives up to order 8 (mixed in 2-D),

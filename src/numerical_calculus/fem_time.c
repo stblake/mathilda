@@ -49,12 +49,15 @@ static void ft_mv(const int64_t* rp, const int64_t* ci, const double* x, int64_t
 
 typedef struct {
     FemTimeProblem* T;
-    FtSolver Ms;                  /* M, factored once                      */
-    /* the merged pattern of M and K, and where each entry of M and K goes */
-    int64_t *Arp, *Aci; double* Ax; int64_t *mpos, *kpos;
-    FtSolver As; double As_c; bool As_valid;
-    double *F, *g, *gd, *gdd, *r, *w, *G, *dz, *Z, *f;
-    long nfac, nrhs, nnewt;
+    FtSolver Ms;                  /* M, factored once (the right-hand side) */
+    /* the mass-matrix form handed to the implicit integrators (constant):
+     * first order  m1 M U' = F - K U,
+     * second order (U' = V, m2 M V' = F - K U - m1 M V):
+     *   mass blockdiag(I, m2 M),  Jacobian [[0, I], [-K, -m1 M]] */
+    int64_t *Brp, *Bci; double* Bx;   /* mass matrix                        */
+    int64_t *Grp, *Gci; double* Gx;   /* Jacobian of the right side         */
+    double *F, *g, *gd, *gdd, *r, *w;
+    long nrhs;
     bool src_done, fix_done;
 } FtEng;
 
@@ -103,68 +106,59 @@ static bool ft_rhs(NdProblem* P, double t, const double* Y, double* out) {
     return true;
 }
 
-/* A = a M + b K on the merged pattern, factored */
-static bool ft_iter_factor(FtEng* E, double c) {
-    FemTimeProblem* T = E->T;
-    int64_t n = T->n;
-    double a, b;
-    if (T->torder == 1) { a = T->m1; b = c; }
-    else { a = T->m2 + c * T->m1; b = c * c; }
-    memset(E->Ax, 0, sizeof(double) * (size_t)E->Arp[n]);
-    for (int64_t p = 0; p < T->Mrp[n]; p++) E->Ax[E->mpos[p]] += a * T->Mx[p];
-    for (int64_t p = 0; p < T->Krp[n]; p++) E->Ax[E->kpos[p]] += b * T->Kx[p];
-    E->nfac++;
-    if (!ft_solver_factor(&E->As, n, E->Arp, E->Aci, E->Ax, T->xy, T->symmetric)) return false;
-    E->As_c = c; E->As_valid = true;
+static bool ft_jac(NdProblem* P, double t, const double* Y, const int64_t** rp,
+                   const int64_t** ci, const double** x) {
+    FtEng* E = (FtEng*)P->hook_ctx;
+    (void)t; (void)Y;
+    *rp = E->Grp; *ci = E->Gci; *x = E->Gx;
     return true;
 }
 
-static bool ft_newton(NdProblem* P, double t1, const double* Ybase, double h, double theta,
-                      const double* rc, const double* Zguess, double* Ynew, NdTol tol) {
-    FtEng* E = (FtEng*)P->hook_ctx;
+/* Append row i of the CSR (rp, ci, x) scaled by s, its columns offset by c0. */
+static void ft_put_row(int64_t* ci_out, double* x_out, int64_t* w, const int64_t* rp, const int64_t* ci,
+                       const double* x, int64_t i, double s, int64_t c0) {
+    for (int64_t p = rp[i]; p < rp[i + 1]; p++) { ci_out[*w] = ci[p] + c0; x_out[*w] = s * x[p]; (*w)++; }
+}
+
+/* The constant mass matrix and Jacobian of the mass-matrix form. */
+static bool ft_build_forms(FtEng* E) {
     FemTimeProblem* T = E->T;
-    int64_t n = T->n, d = (int64_t)P->d;
-    double c = h * theta;
-    bool exact = false;
-    if (!E->As_valid || fabs(c / E->As_c - 1.0) > 0.3) { if (!ft_iter_factor(E, c)) return false; exact = true; }
-    else exact = (c == E->As_c);
-    memcpy(E->Z, Zguess ? Zguess : Ybase, sizeof(double) * (size_t)d);
-    double prev = 0.0;
-    for (int it = 0; it < 8; it++) {
-        if (!ft_rhs(P, t1, E->Z, E->f)) return false;
-        for (int64_t i = 0; i < d; i++) E->G[i] = E->Z[i] - Ybase[i] - c * E->f[i] - (rc ? rc[i] : 0.0);
-        /* structured solve of (I - c J) dz = G */
-        if (T->torder == 1) {
-            ft_mv(T->Mrp, T->Mci, T->Mx, n, E->G, E->w);
-            for (int64_t i = 0; i < n; i++) E->w[i] *= T->m1;
-            if (!ft_solve(&E->As, E->w, E->dz)) return false;
-        } else {
-            const double* GU = E->G; const double* GV = E->G + n;
-            ft_mv(T->Mrp, T->Mci, T->Mx, n, GV, E->w);
-            ft_mv(T->Krp, T->Kci, T->Kx, n, GU, E->r);
-            for (int64_t i = 0; i < n; i++) E->w[i] = T->m2 * E->w[i] - c * E->r[i];
-            double* dV = E->dz + n;
-            if (!ft_solve(&E->As, E->w, dV)) return false;
-            for (int64_t i = 0; i < n; i++) E->dz[i] = GU[i] + c * dV[i];
+    int64_t n = T->n, nm = T->Mrp[n], nk = T->Krp[n];
+    if (T->torder == 1) {
+        E->Brp = malloc(sizeof(int64_t) * (size_t)(n + 1)); E->Bci = malloc(sizeof(int64_t) * (size_t)(nm ? nm : 1));
+        E->Bx = malloc(sizeof(double) * (size_t)(nm ? nm : 1));
+        E->Grp = malloc(sizeof(int64_t) * (size_t)(n + 1)); E->Gci = malloc(sizeof(int64_t) * (size_t)(nk ? nk : 1));
+        E->Gx = malloc(sizeof(double) * (size_t)(nk ? nk : 1));
+        if (!E->Brp || !E->Bci || !E->Bx || !E->Grp || !E->Gci || !E->Gx) return false;
+        int64_t wb = 0, wg = 0;
+        E->Brp[0] = E->Grp[0] = 0;
+        for (int64_t i = 0; i < n; i++) {
+            ft_put_row(E->Bci, E->Bx, &wb, T->Mrp, T->Mci, T->Mx, i, T->m1, 0);
+            ft_put_row(E->Gci, E->Gx, &wg, T->Krp, T->Kci, T->Kx, i, -1.0, 0);
+            E->Brp[i + 1] = wb; E->Grp[i + 1] = wg;
         }
-        for (int64_t i = 0; i < d; i++) E->Z[i] -= E->dz[i];
-        double dn = nd_wrms_norm((size_t)d, E->dz, E->Z, NULL, tol);
-        /* the Jacobian is exact: with the factor at this c one iteration
-         * solves the linear stage equation */
-        if (exact || dn < 1e-10) break;
-        if (it > 0) {
-            double rate = prev > 0 ? dn / prev : 0.0;
-            if (rate >= 1.0) {
-                if (!ft_iter_factor(E, c)) return false;
-                exact = true;
-                memcpy(E->Z, Zguess ? Zguess : Ybase, sizeof(double) * (size_t)d);
-                prev = 0.0; continue;
-            }
-            if (rate / (1.0 - rate) * dn < 1e-3) break;
-        }
-        prev = dn;
+        return true;
     }
-    memcpy(Ynew, E->Z, sizeof(double) * (size_t)d);
+    int64_t d = 2 * n;
+    size_t bn = (size_t)(n + nm), gn = (size_t)(n + nk + nm);
+    E->Brp = malloc(sizeof(int64_t) * (size_t)(d + 1)); E->Bci = malloc(sizeof(int64_t) * bn);
+    E->Bx = malloc(sizeof(double) * bn);
+    E->Grp = malloc(sizeof(int64_t) * (size_t)(d + 1)); E->Gci = malloc(sizeof(int64_t) * gn);
+    E->Gx = malloc(sizeof(double) * gn);
+    if (!E->Brp || !E->Bci || !E->Bx || !E->Grp || !E->Gci || !E->Gx) return false;
+    int64_t wb = 0, wg = 0;
+    E->Brp[0] = E->Grp[0] = 0;
+    for (int64_t i = 0; i < n; i++) {           /* U rows: U' = V */
+        E->Bci[wb] = i; E->Bx[wb] = 1.0; wb++;
+        E->Gci[wg] = n + i; E->Gx[wg] = 1.0; wg++;
+        E->Brp[i + 1] = wb; E->Grp[i + 1] = wg;
+    }
+    for (int64_t i = 0; i < n; i++) {           /* V rows */
+        ft_put_row(E->Bci, E->Bx, &wb, T->Mrp, T->Mci, T->Mx, i, T->m2, n);
+        ft_put_row(E->Gci, E->Gx, &wg, T->Krp, T->Kci, T->Kx, i, -1.0, 0);
+        if (T->m1 != 0.0) ft_put_row(E->Gci, E->Gx, &wg, T->Mrp, T->Mci, T->Mx, i, -T->m1, n);
+        E->Brp[n + i + 1] = wb; E->Grp[n + i + 1] = wg;
+    }
     return true;
 }
 
@@ -180,7 +174,10 @@ static bool ft_num(Expr* e, double* v) { return nd_eval_to_double(e, numeric_mac
 bool fem_time_solve(FemTimeProblem* T, Expr** opts, size_t nopt, const char* tvar,
                     double t0, double tmin, double tmax, NdSolution* sol) {
     NdOpts o; nd_opts_default(&o);
-    o.acc_goal = NUMERIC_MACHINE_PRECISION_DIGITS;
+    /* AccuracyGoal Automatic: WorkingPrecision/2, as the method of lines (a
+     * machine-precision absolute floor asks for relative accuracy on the
+     * rounding-level values of a decayed solution) */
+    o.acc_goal = -1.0;
     for (size_t i = 0; i < nopt; i++) {
         const char* k = ft_key(opts[i]);
         if (!k) continue;
@@ -213,48 +210,16 @@ bool fem_time_solve(FemTimeProblem* T, Expr** opts, size_t nopt, const char* tva
     E.T = T;
     bool ok = n > 0 && ft_solver_factor(&E.Ms, n, T->Mrp, T->Mci, T->Mx, T->xy, true);
     if (!ok) { mth_message("NDSolve", "femfail", "The finite element mass matrix is singular."); return false; }
-    /* merged pattern of M and K (rows sorted by column) */
-    E.Arp = malloc(sizeof(int64_t) * (size_t)(n + 1));
-    int64_t cap = T->Mrp[n] + T->Krp[n];
-    E.Aci = malloc(sizeof(int64_t) * (size_t)(cap ? cap : 1));
-    E.mpos = malloc(sizeof(int64_t) * (size_t)(T->Mrp[n] ? T->Mrp[n] : 1));
-    E.kpos = malloc(sizeof(int64_t) * (size_t)(T->Krp[n] ? T->Krp[n] : 1));
-    int64_t* mark = malloc(sizeof(int64_t) * (size_t)n);
-    for (int64_t i = 0; i < n; i++) mark[i] = -1;
-    int64_t w = 0; E.Arp[0] = 0;
-    for (int64_t i = 0; i < n; i++) {
-        int64_t rs = w;
-        for (int64_t p = T->Mrp[i]; p < T->Mrp[i + 1]; p++) {
-            int64_t c = T->Mci[p];
-            if (mark[c] < rs) { mark[c] = w; E.Aci[w++] = c; }
-            E.mpos[p] = mark[c];
-        }
-        for (int64_t p = T->Krp[i]; p < T->Krp[i + 1]; p++) {
-            int64_t c = T->Kci[p];
-            if (mark[c] < rs) { mark[c] = w; E.Aci[w++] = c; }
-            E.kpos[p] = mark[c];
-        }
-        /* sort the row's columns, remapping the positions */
-        int64_t len = w - rs;
-        for (int64_t a = rs + 1; a < w; a++) {
-            int64_t cc = E.Aci[a], b = a - 1;
-            while (b >= rs && E.Aci[b] > cc) { E.Aci[b + 1] = E.Aci[b]; b--; }
-            E.Aci[b + 1] = cc;
-        }
-        for (int64_t a = rs; a < w; a++) mark[E.Aci[a]] = a;
-        for (int64_t p = T->Mrp[i]; p < T->Mrp[i + 1]; p++) E.mpos[p] = mark[T->Mci[p]];
-        for (int64_t p = T->Krp[i]; p < T->Krp[i + 1]; p++) E.kpos[p] = mark[T->Kci[p]];
-        (void)len;
-        E.Arp[i + 1] = w;
+    if (!ft_build_forms(&E)) {
+        ft_solver_free(&E.Ms);
+        free(E.Brp); free(E.Bci); free(E.Bx); free(E.Grp); free(E.Gci); free(E.Gx);
+        mth_message("NDSolve", "femfail", "Out of memory setting up the finite element time integration.");
+        return false;
     }
-    free(mark);
-    E.Ax = malloc(sizeof(double) * (size_t)(w ? w : 1));
     size_t nz = (size_t)n;
     E.F = malloc(sizeof(double) * nz); E.r = malloc(sizeof(double) * nz); E.w = malloc(sizeof(double) * nz);
     size_t nf = (size_t)(T->nfix > 0 ? T->nfix : 1);
     E.g = calloc(nf, sizeof(double)); E.gd = calloc(nf, sizeof(double)); E.gdd = calloc(nf, sizeof(double));
-    E.G = malloc(sizeof(double) * d); E.dz = malloc(sizeof(double) * d);
-    E.Z = malloc(sizeof(double) * d); E.f = malloc(sizeof(double) * d);
 
     NdProblem P; memset(&P, 0, sizeof P);
     P.d = d; P.spec = numeric_machine_spec(); P.tvar = tvar;
@@ -262,7 +227,16 @@ bool fem_time_solve(FemTimeProblem* T, Expr** opts, size_t nopt, const char* tva
     P.Y0 = malloc(sizeof(double) * d);
     memcpy(P.Y0, T->U0, sizeof(double) * (size_t)n);
     if (T->torder == 2) memcpy(P.Y0 + n, T->V0, sizeof(double) * (size_t)n);
-    P.hook_ctx = &E; P.rhs_hook = ft_rhs; P.newton_hook = ft_newton;
+    P.hook_ctx = &E; P.rhs_hook = ft_rhs;
+    /* the implicit integrators factor a B - G from the mass-matrix form */
+    P.jac_csr_hook = ft_jac;
+    P.mass_rp = E.Brp; P.mass_ci = E.Bci; P.mass_x = E.Bx;
+    /* second order: the stiff family factors the Schur complement on V,
+     * a^2 m2 M + a m1 M + K; the factored unknowns are the free nodes in both
+     * forms, whose planar coordinates order the nested-dissection Cholesky of
+     * that symmetric positive definite matrix */
+    P.hook_second_order = T->torder == 2;
+    P.hook_xy = T->xy;
     const NdStepper* S = o.method ? nd_lookup_stepper(o.method)
                                   : (T->torder == 1 ? nd_lookup_stepper("BDF") : nd_default_stepper());
     if (!S) S = T->torder == 1 ? nd_lookup_stepper("BDF") : nd_default_stepper();
@@ -275,12 +249,11 @@ bool fem_time_solve(FemTimeProblem* T, Expr** opts, size_t nopt, const char* tva
     else if (st == ND_ERR_SAMPLE) mth_message("NDSolve", "femfail", "The finite element right-hand side did not evaluate to numbers.");
     ok = sol->n >= 2;
     if (getenv("MATHILDA_MOLVEC_STATS"))
-        fprintf(stderr, "femtime: n=%lld steps=%zu rhs=%ld factorizations=%ld\n", (long long)n,
-                sol->n ? sol->n - 1 : 0, E.nrhs, E.nfac);
+        fprintf(stderr, "femtime: n=%lld steps=%zu rhs=%ld\n", (long long)n,
+                sol->n ? sol->n - 1 : 0, E.nrhs);
     free(P.Y0);
-    ft_solver_free(&E.Ms); ft_solver_free(&E.As);
-    free(E.Arp); free(E.Aci); free(E.Ax); free(E.mpos); free(E.kpos);
+    ft_solver_free(&E.Ms);
+    free(E.Brp); free(E.Bci); free(E.Bx); free(E.Grp); free(E.Gci); free(E.Gx);
     free(E.F); free(E.r); free(E.w); free(E.g); free(E.gd); free(E.gdd);
-    free(E.G); free(E.dz); free(E.Z); free(E.f);
     return ok;
 }

@@ -15,10 +15,19 @@
  * spectral radius of df/dy.  rho is estimated by a nonlinear power iteration
  * carried across steps, rho ~ |f(y + dv) - f(y)| / |dv| with v the previous
  * iterate (Hairer's DOPRI5 test, one extra RHS evaluation per check).  When
- * h rho exceeds the boundary on most recent checks the problem is stiff.  The
- * Automatic method is the shared DOPRI5 driver with this watchdog attached:
- * on a stiff problem it hands the rest of the interval to a stiff method
- * (BDF) after a few dozen steps instead of grinding through 10^6 of them. */
+ * h rho exceeds the boundary on most recent checks the problem is stiff; a
+ * dominant mode near the imaginary axis (a dispersive PDE) is held at the
+ * much smaller imaginary-axis boundary, h rho ~ 1, and counts as stiff when it
+ * is far faster than the solution moves.  The Automatic method is the shared
+ * explicit driver with this watchdog attached: on a stiff problem it hands
+ * the rest of the interval to a stiff method after a few dozen steps instead
+ * of grinding through 10^6 of them -- BDF, or Radau (A-stable) when the
+ * dominant spectrum is oscillatory.
+ *
+ * Problems with their own numerics (the method of lines, finite elements:
+ * P->jac_csr_hook, P->mass_*) run here like any other: the Jacobian provider
+ * (ndsolve_stiff_la.c) takes their sparse Jacobian and factors the iteration
+ * matrix as a band or a sparse LU, in the mass-matrix form when they give one. */
 #include "ndsolve_stiff.h"
 #include "ndsolve_events.h"
 #include "ndsolve_rk.h"   /* the explicit engine's Dormand-Prince method object */
@@ -361,6 +370,13 @@ static NdStatus run_loop(NdsCtx* C, NdsEngine** Ep, NdsEngine** E2p, NdSolution*
             int sw = E->stiffness(E, C);
             if (sw != 0) {
                 double h = E->hnext(E);
+                /* [hooks] an oscillatory stiff spectrum and an automatic stiff
+                 * method: Radau (A-stable) in place of BDF */
+                if (sw == 2 && C->auto_stiff) {
+                    NdsEngine* R = nds_irk_create(C, NDS_IRK_RADAU_IIA, 3);
+                    if (R) { (*E2p)->destroy(*E2p); *E2p = R; }
+                    C->auto_stiff = false;
+                }
                 NdsEngine* other = *E2p;
                 *E2p = E; *Ep = other; E = other;
                 nds_stats.switches++;
@@ -449,8 +465,10 @@ NdStatus nd_stiff_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o, N
         NdsEngine* E = NULL; NdsEngine* E2 = NULL;
         if (k == M_SWITCH) {
             E = nds_explicit_create(&C);
-            if (!jac.J) { nds_jac_init(&jac, P); C.jac = &jac; }
-            E2 = make_stiff_engine(&C, switch_stiff_name(&C));
+            if (!need_jac) { nds_jac_init(&jac, P); C.jac = &jac; need_jac = true; }
+            const char* sn = switch_stiff_name(&C);
+            C.auto_stiff = !sn || strcmp(sn, "Automatic") == 0;
+            E2 = make_stiff_engine(&C, sn);
         } else {
             E = make_engine(&C, k, S, extrapolate);
         }
@@ -469,24 +487,58 @@ NdStatus nd_stiff_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o, N
 out:
     free(f0);
     ctx_free(&C);
-    if (need_jac || jac.J) nds_jac_free(&jac);
+    if (need_jac) nds_jac_free(&jac);
     return st;
 }
 
 /* ------------------------------------------------------------------ *
  *  Automatic: stiffness watchdog on the shared one-step driver        *
  * ------------------------------------------------------------------ */
+/* The dominant eigenvalue of df/dy, tracked across steps by a nonlinear
+ * power iteration (one RHS evaluation a check):  w = J v ~ (f(y + del v) -
+ * f(y)) / del.  Two consecutive checks give v0, J v0 and J (J v0 / |J v0|),
+ * so J^2 v0, and the least-squares fit  J^2 v0 = alpha J v0 + beta v0  is
+ * the characteristic polynomial of the dominant mode(s): a complex pair has
+ * |lambda| = sqrt(-beta), Re lambda = alpha / 2; a real pair the roots.  Unlike
+ * the Rayleigh quotient v.J v this holds for a non-normal J (u'' = -w^2 u in
+ * first-order form, whose J = [[0, 1], [-w^2, 0]] has v.J v up to w^2 / 2 for
+ * eigenvalues +-i w), and |J v| of a rotating iterate (between 1 and w^2
+ * there) is not |lambda| either. */
+typedef struct {
+    size_t d;
+    double *v, *yp, *fp;   /* iterate, scratch, J v                         */
+    double *vin, *v0, *w0; /* this check's unit iterate; the last check's and its image */
+    bool have0;
+} NdsSpec;
+
+static bool spec_init(NdsSpec* S, size_t d) {
+    memset(S, 0, sizeof(*S));
+    S->d = d;
+    S->v = calloc(d ? d : 1, sizeof(double));
+    S->yp = malloc(sizeof(double) * (d ? d : 1)); S->fp = malloc(sizeof(double) * (d ? d : 1));
+    S->vin = malloc(sizeof(double) * (d ? d : 1));
+    S->v0 = malloc(sizeof(double) * (d ? d : 1)); S->w0 = malloc(sizeof(double) * (d ? d : 1));
+    return S->v && S->yp && S->fp && S->vin && S->v0 && S->w0;
+}
+static void spec_free(NdsSpec* S) {
+    free(S->v); free(S->yp); free(S->fp); free(S->vin); free(S->v0); free(S->w0);
+    memset(S, 0, sizeof(*S));
+}
+static void spec_reset(NdsSpec* S) {
+    if (S->v) memset(S->v, 0, sizeof(double) * S->d);
+    S->have0 = false;
+}
+
 static struct {
     bool armed, fired;
     NdProblem* P;
     const NdOpts* o;
     size_t d;
     long nstep;
-    double* v;          /* power-iteration vector                        */
-    double* yp;
-    double* fp;
+    NdsSpec sp;         /* the dominant-eigenvalue tracker               */
     double rho;
     int hist;           /* bit history of recent checks (1 = stiff)      */
+    int osc;            /* bit history: the stiff check was oscillatory   */
     int nchk;
     double t, h;
     double* y;
@@ -507,16 +559,14 @@ void nd_stiff_watch_begin(NdProblem* P, const NdStepper* S, const NdOpts* o) {
     W.armed = true; W.P = P; W.o = o; W.d = P->d;
     nds_stats_reset();
     snprintf(nds_stats.method, sizeof(nds_stats.method), "Automatic");
-    W.v = calloc(P->d, sizeof(double));
-    W.yp = malloc(sizeof(double) * P->d);
-    W.fp = malloc(sizeof(double) * P->d);
+    bool ok = spec_init(&W.sp, P->d);
     W.y = malloc(sizeof(double) * P->d);
     W.f = malloc(sizeof(double) * P->d);
-    if (!W.v || !W.yp || !W.fp || !W.y || !W.f) nd_stiff_watch_end();
+    if (!ok || !W.y || !W.f) nd_stiff_watch_end();
 }
 
 void nd_stiff_watch_end(void) {
-    free(W.v); free(W.yp); free(W.fp); free(W.y); free(W.f);
+    spec_free(&W.sp); free(W.y); free(W.f);
     memset(&W, 0, sizeof(W));
 }
 
@@ -550,14 +600,109 @@ static double power_step(NdProblem* P, size_t d, double t, const double* y, cons
     return wn;
 }
 
+/* One check of the tracker at (t, y), f = f(t, y): the modulus of the
+ * dominant eigenvalue, and its real part in *re. */
+static double spec_step(NdsSpec* S, NdProblem* P, double t, const double* y, const double* f, double* re) {
+    size_t d = S->d;
+    double vn = 0.0;
+    for (size_t i = 0; i < d; i++) vn += S->v[i] * S->v[i];
+    vn = sqrt(vn);
+    if (!(vn > 0.0)) {
+        /* seed with f, else a fixed alternating vector (as power_step) */
+        double fn = 0.0;
+        for (size_t i = 0; i < d; i++) fn += f[i] * f[i];
+        fn = sqrt(fn);
+        for (size_t i = 0; i < d; i++) S->v[i] = fn > 0.0 ? f[i] / fn : ((i & 1) ? -1.0 : 1.0) / sqrt((double)d);
+        vn = 1.0;
+        S->have0 = false;
+    }
+    for (size_t i = 0; i < d; i++) S->vin[i] = S->v[i] / vn;
+    double rq;
+    double wn = power_step(P, d, t, y, f, S->v, S->yp, S->fp, &rq);   /* fp = J vin */
+    *re = rq;
+    double rho = wn;
+    if (wn > 0.0 && S->have0) {
+        /* vin = w0 / |w0|, so J^2 v0 = |w0| J vin = |w0| fp */
+        double n0 = 0.0;
+        for (size_t i = 0; i < d; i++) n0 += S->w0[i] * S->w0[i];
+        n0 = sqrt(n0);
+        double aa = 0.0, ab = 0.0, bb = 0.0, ca = 0.0, cb = 0.0;
+        for (size_t i = 0; i < d; i++) {
+            double c = n0 * S->fp[i];
+            aa += S->w0[i] * S->w0[i]; ab += S->w0[i] * S->v0[i]; bb += S->v0[i] * S->v0[i];
+            ca += c * S->w0[i]; cb += c * S->v0[i];
+        }
+        double det = aa * bb - ab * ab;
+        if (det > 1e-6 * aa * bb) {
+            double al = (ca * bb - cb * ab) / det, be = (aa * cb - ab * ca) / det;
+            double disc = al * al + 4.0 * be, rr, ri;
+            if (disc < 0.0) { rr = 0.5 * al; ri = 0.5 * sqrt(-disc); }
+            else {
+                double r1 = 0.5 * (al + sqrt(disc)), r2 = 0.5 * (al - sqrt(disc));
+                rr = fabs(r1) >= fabs(r2) ? r1 : r2; ri = 0.0;
+            }
+            double m = sqrt(rr * rr + ri * ri);
+            if (m > 0.0 && isfinite(m)) { rho = m; *re = rr; }
+        }
+        /* else v0 and J v0 are parallel: a converged real mode, rho = |J v| */
+    }
+    if (wn > 0.0) {
+        memcpy(S->v0, S->vin, sizeof(double) * d);
+        memcpy(S->w0, S->fp, sizeof(double) * d);
+        S->have0 = true;
+    } else S->have0 = false;
+    return rho;
+}
+
 /* The step h of an explicit Runge-Kutta method is held by stability: either
  * at the stability boundary (h rho beyond ~3, any eigenvalue direction), or
  * well past the decay time of a dominant real negative mode (h rho > 1.5 with
- * v.J v < -rho/2) -- a mode that has long died out and still limits the step. */
-static bool stability_limited(double h, double rho, double rq) {
+ * Re lambda < -rho/2) -- a mode that has long died out and still limits the
+ * step.  rho and Re lambda are the tracker's (spec_step).
+ *
+ * [hooks] Or at the boundary on the imaginary axis: a dispersive
+ * semi-discretisation (KdV's u_xxx, a wave equation) has its dominant
+ * eigenvalues near the imaginary axis (|Re lambda| << rho), where the explicit
+ * pairs are stable only to h rho ~ 1 (Dormand-Prince 5(4): |R(i y)| > 1 past
+ * y ~ 0.95), so the step sits there, far below the 3 of the real axis.  That
+ * an oscillatory mode limits the step is stiffness only when the mode is
+ * much faster than the solution itself moves: rho > 50 |f| / |y| (a
+ * harmonic oscillator, rho ~ |f| / |y|, is never flagged).  *osc reports
+ * that the oscillatory test fired: the stiff method then has to be A-stable
+ * (Radau), not BDF, whose high orders are unstable near the imaginary axis. */
+#define NDS_STAB_IMAG 0.25
+#define NDS_STIFF_RATIO 50.0
+
+static bool stability_limited(double h, double rho, double re, double rate, bool* osc) {
     double hr = fabs(h) * rho;
-    if (hr > NDS_STAB_BOUNDARY) return true;
-    return hr > 1.5 && rq < -0.5 * rho;
+    *osc = false;
+    if (hr > NDS_STAB_BOUNDARY) { *osc = fabs(re) < 0.5 * rho; return true; }
+    if (hr > 1.5 && re < -0.5 * rho) return true;
+    if (hr > NDS_STAB_IMAG && fabs(re) < 0.5 * rho && rho > NDS_STIFF_RATIO * rate) { *osc = true; return true; }
+    return false;
+}
+
+/* Is the dominant spectrum at (t, y) oscillatory?  Six further checks of the
+ * tracker at the switching point, averaged: |Re lambda| < |lambda| / 2.
+ * Decides the stiff method at a switch. */
+static bool dominant_oscillatory(NdsSpec* S, NdProblem* P, double t, const double* y, const double* f) {
+    double sre = 0.0, srho = 0.0;
+    for (int k = 0; k < 6; k++) {
+        double re;
+        double rho = spec_step(S, P, t, y, f, &re);
+        nds_stats.nfev++;
+        if (!(rho > 0.0)) return false;
+        if (k >= 1) { sre += fabs(re); srho += rho; }
+    }
+    return sre < 0.5 * srho;
+}
+
+/* The solution's own rate of change |f| / |y| (the time scale an accurate
+ * explicit step resolves); HUGE_VAL at y = 0. */
+static double solution_rate(size_t d, const double* y, const double* f) {
+    double yn = 0.0, fn = 0.0;
+    for (size_t i = 0; i < d; i++) { yn += y[i] * y[i]; fn += f[i] * f[i]; }
+    return yn > 0.0 ? sqrt(fn / yn) : HUGE_VAL;
 }
 
 bool nd_stiff_watch_step(NdProblem* P, double t, const double* Y, const double* f, double h) {
@@ -566,13 +711,15 @@ bool nd_stiff_watch_step(NdProblem* P, double t, const double* Y, const double* 
     nds_stats.steps++;
     /* check every step at first, then every 4th */
     if (W.nstep > 40 && (W.nstep & 3) != 0) return false;
-    double rq;
-    double rho = power_step(P, W.d, t, Y, f, W.v, W.yp, W.fp, &rq);
+    double re;
+    double rho = spec_step(&W.sp, P, t, Y, f, &re);
     nds_stats.nfev++;
     W.rho = rho;
     W.nchk++;
-    bool stiff = stability_limited(h, rho, rq);
+    bool osc;
+    bool stiff = stability_limited(h, rho, re, solution_rate(W.d, Y, f), &osc);
     W.hist = ((W.hist << 1) | (stiff ? 1 : 0)) & 0xFF;
+    W.osc = ((W.osc << 1) | (stiff && osc ? 1 : 0)) & 0xFF;
     if (W.nchk < 8) return false;
     /* switch only when the step has been stability-limited on every one of
      * the last 8 checks (32 steps once past the first 40), and the rest of
@@ -595,7 +742,9 @@ NdStatus nd_stiff_watch_resume(NdProblem* P, const NdOpts* o, NdSolution* sol,
     if (st != ND_OK) return st;
     nds_stats.stiff_detected = true;
     nds_stiff_problem = P;
-    snprintf(nds_stats.method, sizeof(nds_stats.method), "Automatic/BDF");
+    /* an oscillatory dominant spectrum: Radau, which is A-stable; else BDF */
+    bool radau = W.osc != 0 && dominant_oscillatory(&W.sp, P, W.t, W.y, W.f);
+    snprintf(nds_stats.method, sizeof(nds_stats.method), radau ? "Automatic/Radau" : "Automatic/BDF");
     NdsJac jac;
     nds_jac_init(&jac, P);
     NdsCtx C;
@@ -607,7 +756,7 @@ NdStatus nd_stiff_watch_resume(NdProblem* P, const NdOpts* o, NdSolution* sol,
     C.t = W.t; C.t_old = W.t;
     memcpy(C.y, W.y, sizeof(double) * d); memcpy(C.y_old, W.y, sizeof(double) * d);
     memcpy(C.f, W.f, sizeof(double) * d); memcpy(C.f_old, W.f, sizeof(double) * d);
-    NdsEngine* E = nds_bdf_create(&C, false, 5);
+    NdsEngine* E = radau ? nds_irk_create(&C, NDS_IRK_RADAU_IIA, 3) : nds_bdf_create(&C, false, 5);
     NdStatus s2 = ND_ERR_NONCONV;
     if (E) {
         int64_t budget = (o->max_steps > 0) ? o->max_steps : ND_AUTO_MAX_STEPS;
@@ -618,8 +767,8 @@ NdStatus nd_stiff_watch_resume(NdProblem* P, const NdOpts* o, NdSolution* sol,
     ctx_free(&C);
     nds_jac_free(&jac);
     /* re-arm for the other direction */
-    W.nstep = 0; W.nchk = 0; W.hist = 0;
-    memset(W.v, 0, sizeof(double) * W.d);
+    W.nstep = 0; W.nchk = 0; W.hist = 0; W.osc = 0;
+    spec_reset(&W.sp);
     return s2;
 }
 
@@ -634,8 +783,9 @@ typedef struct {
     NdOsm* M;
     size_t d;
     double h;
-    double *yn, *v, *yp, *fp;
-    int hist, nchk;
+    double *yn, *fp;
+    NdsSpec sp;
+    int hist, osc, nchk;
     long nstep;
     double last_h;
 } ExpEngine;
@@ -643,8 +793,8 @@ typedef struct {
 static void exp_restart(NdsEngine* E_, NdsCtx* C, double h) {
     ExpEngine* E = (ExpEngine*)E_;
     E->h = h > 0.0 ? h : nds_initial_step(C, E->M->order);
-    E->hist = 0; E->nchk = 0; E->nstep = 0;
-    memset(E->v, 0, sizeof(double) * E->d);
+    E->hist = 0; E->osc = 0; E->nchk = 0; E->nstep = 0;
+    spec_reset(&E->sp);
 }
 
 static NdStatus exp_step(NdsEngine* E_, NdsCtx* C) {
@@ -703,21 +853,27 @@ static int exp_stiffness(NdsEngine* E_, NdsCtx* C) {
     E->nstep++;
     if (E->nstep > 40 && (E->nstep & 3) != 0) return 0;
     nds_stats.nfev++;
-    double rq;
-    double rho = power_step(C->P, E->d, C->t, C->y, C->f, E->v, E->yp, E->fp + E->d, &rq);
+    double re;
+    double rho = spec_step(&E->sp, C->P, C->t, C->y, C->f, &re);
     E->nchk++;
-    bool stiff = stability_limited(E->last_h, rho, rq);
+    bool osc;
+    bool stiff = stability_limited(E->last_h, rho, re, solution_rate(E->d, C->y, C->f), &osc);
     E->hist = ((E->hist << 1) | (stiff ? 1 : 0)) & 0xFF;
     if (E->nchk < 6) return 0;
+    E->osc = ((E->osc << 1) | (stiff && osc ? 1 : 0)) & 0xFF;
     int cnt = 0;
     for (int b = 0; b < 8; b++) cnt += (E->hist >> b) & 1;
-    return cnt >= 6 ? 1 : 0;
+    if (cnt < 6) return 0;
+    /* 2: an oscillatory dominant spectrum */
+    if (E->osc && dominant_oscillatory(&E->sp, C->P, C->t, C->y, C->f)) return 2;
+    return 1;
 }
 
 static void exp_destroy(NdsEngine* E_) {
     ExpEngine* E = (ExpEngine*)E_;
     if (E->M) nd_osm_free(E->M);
-    free(E->yn); free(E->v); free(E->yp); free(E->fp);
+    free(E->yn); free(E->fp);
+    spec_free(&E->sp);
     free(E);
 }
 
@@ -735,9 +891,9 @@ NdsEngine* nds_explicit_create(NdsCtx* C) {
     size_t d = C->d;
     E->M = nd_osm_build(C->P, C->o, NULL, "DOPRI5");
     E->yn = malloc(sizeof(double) * d);
-    E->v = calloc(d, sizeof(double)); E->yp = malloc(sizeof(double) * d);
-    E->fp = malloc(sizeof(double) * 2 * d);
-    if (!E->M || !E->yn || !E->v || !E->yp || !E->fp) { exp_destroy(&E->base); return NULL; }
+    E->fp = malloc(sizeof(double) * d);
+    bool sok = spec_init(&E->sp, d);
+    if (!E->M || !E->yn || !E->fp || !sok) { exp_destroy(&E->base); return NULL; }
     return &E->base;
 }
 

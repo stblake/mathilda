@@ -23,13 +23,15 @@
  * come from central differences of the compiled G_k in argument space.
  *   J[(p,k,top), (q,l,0)] = sum_s dG_k/d arg_s (p) * E_s[p, q]
  * plus the diagonal value partials and the chain rows of second-order
- * functions.  Newton solves (I - coef J) dz = G by a sparse LU, reused while
- * coef and J are unchanged. */
+ * functions.  The implicit integrators (ndsolve_stiff_la.c) take it through
+ * the NdProblem's jac_csr_hook and factor their own iteration matrix from it
+ * (a band LU when the band is narrow, the sparse LU otherwise), reused across
+ * Newton iterations and steps. */
 #include "ndsolve_molvec.h"
 #include "ndsolve_mol_internal.h"
 #include "ndsolve_stencil.h"
 #include "../compile/compile.h"
-#include "../sparse/sparse_la.h"
+#include "ndsolve_stiff.h"     /* nds_stats: the implicit integrators' counts */
 #include "../sym_names.h"
 #include "../sym_intern.h"
 #include "../symtab.h"
@@ -335,11 +337,6 @@ typedef struct {
     bool E_valid;
     bool E_tdep;                 /* boundary coefficients depend on t        */
     int64_t *jrp; int64_t *jci; double* jx; size_t jnnz;
-    bool J_valid;
-    SpFactor* fac; double fac_coef; bool fac_valid;
-    double* mx;                  /* I - coef J values                        */
-    /* Newton scratch */
-    double *nz, *nf_, *ng, *ndz;
     NdTol tol;
 } MvEng;
 
@@ -814,28 +811,9 @@ static bool mv_jacobian(MvEng* E, double t, const double* Y) {
     /* rows were produced in increasing order (node-major), rp is complete */
     free(mark);
     for (int k = 0; k < E->nf; k++) for (int a = 0; a < E->narg; a++) free(part[k][a]);
-    free(E->jrp); free(E->jci); free(E->jx); free(E->mx);
+    free(E->jrp); free(E->jci); free(E->jx);
     E->jrp = rp; E->jci = ci; E->jx = x; E->jnnz = nnz;
-    E->mx = malloc(sizeof(double) * (nnz ? nnz : 1));
-    E->J_valid = true; E->fac_valid = false;
     g_stats.jac_nnz = (int64_t)nnz;
-    return true;
-}
-
-static bool mv_factor(MvEng* E, double coef) {
-    spf_free(E->fac); E->fac = NULL;
-    size_t d = E->d;
-    for (size_t i = 0; i < d; i++)
-        for (int64_t q = E->jrp[i]; q < E->jrp[i + 1]; q++)
-            E->mx[q] = ((size_t)E->jci[q] == i ? 1.0 : 0.0) - coef * E->jx[q];
-    SpMat M; memset(&M, 0, sizeof M);
-    M.m = M.n = (int64_t)d; M.nnz = (int64_t)E->jnnz;
-    M.rp = E->jrp; M.ci = E->jci; M.x = E->mx; M.cplx = false;
-    SpfStatus st;
-    E->fac = spf_factor(&M, SPF_WANT_LU, &st);
-    g_stats.nlu++;
-    if (!E->fac) return false;
-    E->fac_coef = coef; E->fac_valid = true;
     return true;
 }
 
@@ -862,59 +840,6 @@ static bool mv_hook_jac_csr(NdProblem* P, double t, const double* Y, const int64
     if (!mv_jacobian(E, t, Y)) return false;
     *rp = E->jrp; *ci = E->jci; *x = E->jx;
     return true;
-}
-
-/* Modified Newton for Z = Ybase + coef f(t1, Z) + rc, with the sparse
- * iteration matrix reused while J and coef are unchanged; a stale J that
- * does not converge is refreshed once (scipy BDF's policy). */
-static bool mv_hook_newton(NdProblem* P, double t1, const double* Ybase, double h, double theta,
-                           const double* rc, const double* Zguess, double* Ynew, NdTol tol) {
-    MvEng* E = (MvEng*)P->hook_ctx;
-    size_t d = E->d;
-    double coef = h * theta;
-    double rt = tol.rtol > 1e-300 ? tol.rtol : 1e-300;
-    double ntol = 10.0 * DBL_EPSILON / rt;
-    double cap = sqrt(rt) < 0.03 ? sqrt(rt) : 0.03;
-    if (ntol < cap) ntol = cap;
-    /* The factor of I - c J is kept while c stays within 30% of the
-     * coefficient it was built with (CVODE's rule); the residual always uses
-     * the true coefficient, so a stale factor only slows the iteration.  A
-     * failed iteration refactors at the exact coefficient, then refreshes J. */
-    bool fresh = false, exact = false;
-    for (int attempt = 0; attempt < 3; attempt++) {
-        if (!E->J_valid) { if (!mv_jacobian(E, t1, Zguess ? Zguess : Ybase)) return false; fresh = true; }
-        bool reuse = E->fac_valid && !exact && fabs(coef / E->fac_coef - 1.0) <= 0.3;
-        if (!reuse) {
-            if (!mv_factor(E, coef)) {
-                if (fresh) return false;
-                E->J_valid = false; continue;
-            }
-            exact = true;
-        }
-        memcpy(E->nz, Zguess ? Zguess : Ybase, sizeof(double) * d);
-        double prev = 0.0, rate = -1.0;
-        bool conv = false;
-        for (int it = 0; it < 6; it++) {
-            g_stats.nnewton++;
-            if (!mv_rhs(E, t1, E->nz, E->nf_)) break;
-            for (size_t i = 0; i < d; i++)
-                E->ndz[i] = E->nz[i] - Ybase[i] - coef * E->nf_[i] - (rc ? rc[i] : 0.0);
-            if (!spf_solve(E->fac, E->ndz, E->ndz, 1, false)) break;
-            for (size_t i = 0; i < d; i++) E->nz[i] -= E->ndz[i];
-            double dn = nd_wrms_norm(d, E->ndz, E->nz, NULL, tol);
-            if (it > 0) rate = prev > 0.0 ? dn / prev : 0.0;
-            if (dn == 0.0 || (rate >= 0.0 && rate < 1.0 && rate / (1.0 - rate) * dn < ntol)
-                || (rate < 0.0 && dn < 1e-3 * ntol)) { conv = true; break; }
-            if (rate >= 1.0) break;
-            prev = dn;
-        }
-        if (conv) { memcpy(Ynew, E->nz, sizeof(double) * d); return true; }
-        if (!exact) { exact = true; E->fac_valid = false; continue; }   /* refactor at this c */
-        if (fresh) return false;
-        E->J_valid = false;          /* stale Jacobian: refresh and retry */
-        exact = false;
-    }
-    return false;
 }
 
 /* ------------------------------------------------------------------ *
@@ -1202,9 +1127,7 @@ static void mv_free(MvEng* E) {
         mv_csr_free(&E->E[a]);
     }
     free(E->tmp); free(E->gout); free(E->gp); free(E->gm); free(E->scal_args);
-    free(E->jrp); free(E->jci); free(E->jx); free(E->mx);
-    spf_free(E->fac);
-    free(E->nz); free(E->nf_); free(E->ng); free(E->ndz);
+    free(E->jrp); free(E->jci); free(E->jx);
 }
 
 /* ------------------------------------------------------------------ *
@@ -1255,9 +1178,21 @@ Expr* nd_molvec_solve(Expr* res, const NdOpts* o0, const char* forced_method, bo
 
     /* ---- options ---- */
     const Expr* methopt = NULL;
+    /* [hooks] AccuracyGoal: Automatic (or not given) is WorkingPrecision/2, the
+     * reference's Automatic, not the machine-precision floor the ODE front end
+     * defaults to.  A grid function has components at rounding level (the
+     * tails of a soliton, a decayed mode), and an absolute floor of 1e-16
+     * asks for relative accuracy on that noise: KdV on 1537 points took 8615
+     * Radau steps for the answer 252 steps give.  The time integration only:
+     * the grid below is chosen with the front end's goals. */
+    bool acc_auto = true;
     for (size_t i = pos_end; i < argc; i++) {
         const char* k = mv_key(A[i]);
         if (!k) continue;
+        if (k == SYM_AccuracyGoal) {
+            const Expr* v = A[i]->data.function.args[1];
+            acc_auto = v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic;
+        }
         /* several Method options (a MethodOfLines list beside a time
          * integrator name): the spatial one is the list that carries the
          * method of lines' sub-options */
@@ -1270,6 +1205,10 @@ Expr* nd_molvec_solve(Expr* res, const NdOpts* o0, const char* forced_method, bo
             if (off) MV_DECLINE();
         }
     }
+    /* the spatial grid keeps the front end's goals (the grid's tolerance is
+     * the initial data's interpolation error, which no time step repairs) */
+    NdOpts ogrid = o;
+    if (acc_auto) o.acc_goal = -1.0;
     const Expr* sd = methopt ? mv_find_opt(methopt, "SpatialDiscretization") : NULL;
     const Expr* optsrc = sd ? sd : methopt;
     if (methopt && (mv_find_opt(methopt, "Upwind") || mv_find_opt(methopt, "DonorCell")
@@ -1541,7 +1480,7 @@ Expr* nd_molvec_solve(Expr* res, const NdOpts* o0, const char* forced_method, bo
     (void)any_free;
 
     /* ---- grids ---- */
-    NdTol tl = nd_resolve_tol(&o);
+    NdTol tl = nd_resolve_tol(&ogrid);
     double grid_excess = 0.0, msg_excess = 0.0;
     long auto_npts = 0;
     bool auto_grid = false;
@@ -1749,7 +1688,7 @@ Expr* nd_molvec_solve(Expr* res, const NdOpts* o0, const char* forced_method, bo
     P.Y0 = calloc(E->d, sizeof(double));
     P.hook_ctx = E;
     P.rhs_hook = mv_hook_rhs; P.jac_hook = mv_hook_jac;
-    P.jac_csr_hook = mv_hook_jac_csr; P.newton_hook = mv_hook_newton;
+    P.jac_csr_hook = mv_hook_jac_csr;
     {
         size_t Nu = E->Nu, nux = E->ax[0].nu;
         double* xs = malloc(sizeof(double) * Nu); double* ys = malloc(sizeof(double) * Nu);
@@ -1820,8 +1759,6 @@ Expr* nd_molvec_solve(Expr* res, const NdOpts* o0, const char* forced_method, bo
             ok = false; goto done;
         }
     }
-    E->nz = malloc(sizeof(double) * E->d); E->nf_ = malloc(sizeof(double) * E->d);
-    E->ng = malloc(sizeof(double) * E->d); E->ndz = malloc(sizeof(double) * E->d);
 
     /* ---- integrate ---- */
     {
@@ -1832,8 +1769,11 @@ Expr* nd_molvec_solve(Expr* res, const NdOpts* o0, const char* forced_method, bo
         const NdStepper* S = tim ? nd_lookup_stepper(tim) : (parabolic ? nd_lookup_stepper("BDF") : nd_default_stepper());
         if (!S) S = nd_default_stepper();
         nd_solution_free(&sol); nd_solution_init(&sol, E->d);
+        nds_stats_reset();
         NdStatus st = nd_integrate(&P, S, &o, &sol);
         integrated = true;
+        g_stats.nlu = nds_stats.nlu;            /* the stiff family factors J */
+        g_stats.nnewton = nds_stats.nnewton;
         if (st == ND_ERR_MAXSTEPS) mth_message("NDSolve", "mxst", "Maximum number of steps reached; returning the partial solution.");
         else if (st == ND_ERR_STEPSIZE) mth_message("NDSolve", "ndsz", "At %s == %.10g, step size is effectively zero; singularity or stiff system suspected.",
                                                     E->tvar, sol.n ? sol.ts[sol.n - 1] : t0);

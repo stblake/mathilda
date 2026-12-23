@@ -7,16 +7,28 @@
  * nd_stiff_integrate and the Automatic stiffness watchdog).
  *
  * Layers
- *   1. NdsJac   -- the Jacobian provider.  The constant matrix of a compiled
- *                  linear operator; else the ANALYTIC Jacobian (symbolic D of
- *                  every structurally non-zero entry, each compiled to
- *                  bytecode); else finite differences (band-coloured over the
- *                  RHS, or the shared dense nd_jacobian_real).  The sparsity
- *                  pattern is read off the right-hand sides, so a method-of-
- *                  lines system gets a BANDED Jacobian and banded LUs.
+ *   1. NdsJac   -- the Jacobian provider.  The problem's own sparse
+ *                  Jacobian when it supplies one (P->jac_csr_hook: the
+ *                  vectorised method of lines, finite elements); else the
+ *                  constant matrix of a compiled linear operator; else the
+ *                  ANALYTIC Jacobian (symbolic D of every structurally
+ *                  non-zero entry, each compiled to bytecode); else finite
+ *                  differences (band-coloured over the RHS, or the shared
+ *                  dense nd_jacobian_real).  The sparsity pattern is read off
+ *                  the right-hand sides (or the supplied matrix), so a
+ *                  method-of-lines system gets a BANDED Jacobian and banded
+ *                  LUs, and a wider sparse one (periodic, 2-D, a mesh) a
+ *                  sparse LU.
  *   2. NdsLu    -- LU factors of  a I - J  (real a) and  (a + i b) I - J
- *                  (complex), dense or banded, LAPACK when present.  A factor
- *                  is kept across Newton iterations and across steps.
+ *                  (complex), dense, banded or sparse, LAPACK when present.
+ *                  A factor is kept across Newton iterations and steps.
+ *
+ * The mass-matrix form.  A problem may state itself as  M y' = g(t, y)  with
+ * a constant sparse M (P->mass_*, finite elements); its jac_csr_hook is then
+ * the Jacobian G of g, and rhs_hook still returns f = M^-1 g.  The engines
+ * are unchanged: they solve (a I - J) x = b with J = M^-1 G, which the LU
+ * layer does as (a M - G) x = M b, factoring the sparse a M - G -- never the
+ * dense M^-1 G.
  *   3. engines  -- each method is an NdsEngine (create / restart / step /
  *                  dense / destroy) that makes ONE accepted step at a time.
  *   4. the loop -- ndsolve_stiff_driver.c owns the time loop: endpoints,
@@ -55,7 +67,7 @@ void nds_stats_reset(void);
 /* ------------------------------------------------------------------ *
  *  Jacobian provider                                                  *
  * ------------------------------------------------------------------ */
-enum { NDS_JAC_CONST = 0, NDS_JAC_ANALYTIC = 1, NDS_JAC_FD = 2 };
+enum { NDS_JAC_CONST = 0, NDS_JAC_ANALYTIC = 1, NDS_JAC_FD = 2, NDS_JAC_HOOK = 3 };
 
 typedef struct NdsJac {
     size_t d;
@@ -78,6 +90,36 @@ typedef struct NdsJac {
     double* args;         /* d + 1 scratch: (Y, t)                           */
     /* finite differences (banded colouring) scratch */
     double *yp, *fp;
+    /* NDS_JAC_HOOK: the problem's sparse Jacobian (P->jac_csr_hook) on a
+     * pattern merged with the diagonal (or with the mass matrix, P->mass_*):
+     * row pointers prp[d+1], columns pci[pnnz] (sorted in each row), the
+     * Jacobian's values pj and the mass matrix's (1 on the diagonal without
+     * one) pm on that pattern.  The storage layout (dense / banded / sparse)
+     * is chosen from the pattern at each evaluation. */
+    bool    sparse;       /* factor with the sparse LU (no band storage)     */
+    bool    mass;         /* the mass-matrix form M y' = g                   */
+    size_t  pnnz, pcap;
+    int64_t *prp, *pci;
+    double  *pj, *pm;
+    long*   pmark;        /* d scratch for the pattern merge                 */
+    const int64_t *mrp, *mci; const double* mx;   /* M (borrowed from P)   */
+    const double* xy;     /* planar coordinates of the unknowns (P->hook_xy) */
+    /* the factor pattern (ndsolve_stiff_la.c): nf rows, value
+     * a^2 fc2 + a fc1 + fc0 at the shift a; nf = d/2 in the second-order
+     * form (so), whose solve also needs Gu (gurp, guci, gux) */
+    bool    so_wanted, so;
+    size_t  nf, fnnz, fcap;
+    int64_t *frp, *fci;
+    double  *fc2, *fc1, *fc0;
+    int64_t *gurp, *guci;
+    double  *gux;
+    bool    sym;          /* the factor pattern and its values are symmetric */
+    /* sparse layout without UMFPACK: a reverse Cuthill-McKee renumbering
+     * (perm[new] = old) and the bandwidth of the renumbered pattern */
+    int*    perm;
+    int*    iperm;
+    int     rkl, rku;
+    bool    rcm_ok;
 } NdsJac;
 
 /* Build the provider for P (pattern, analytic programs).  Never fails: the
@@ -87,8 +129,15 @@ void nds_jac_free(NdsJac* J);
 /* Evaluate the Jacobian at (t, y); f = f(t, y) (used by the finite-difference
  * fallback; may be NULL).  Counts nds_stats.njev. */
 bool nds_jac_eval(NdsJac* J, NdProblem* P, double t, const double* y, const double* f);
-/* out = J * v  (for the stiffness estimates). */
+/* out = J * v  (for the stiffness estimates).  Available unless the
+ * Jacobian is a finite-difference one or in the mass-matrix form (J = M^-1 G
+ * is not at hand there): nds_jac_can_matvec. */
 void nds_jac_matvec(const NdsJac* J, const double* v, double* out);
+bool nds_jac_can_matvec(const NdsJac* J);
+/* LSODA's weighted max-row-sum norm  max_i w_i sum_j |J_ij| / w_j  (w = ewt);
+ * in the mass-matrix form each row of G is divided by M's diagonal (a
+ * lumped M^-1). */
+double nds_jac_wnorm(const NdsJac* J, const double* ewt);
 
 /* ------------------------------------------------------------------ *
  *  LU factors of  (ar + i ai) I - J                                   *
@@ -103,6 +152,15 @@ typedef struct NdsLu {
     bool   ok;            /* holds a usable factor                           */
     double ar, ai;        /* the shift it was built for                      */
     int    lapack;        /* 1: LAPACK factor, 0: in-house                    */
+    size_t cap;           /* doubles allocated in a                          */
+    bool   sparse;        /* a sparse factor (sf / chol) of the pattern      */
+    void*  sf;            /* SpFactor* (src/sparse/sparse_la.h)              */
+    void*  chol;          /* FemChol* (fem_chol.h): SPD, planar unknowns     */
+    int*   perm;          /* banded factor of the RCM-renumbered matrix:
+                           * perm[new] = old (owned copy), else NULL        */
+    double* mrhs;         /* 4d scratch: M b, RCM / interleaved / Schur      */
+    size_t nf;            /* order of the factored matrix (d, or d/2)        */
+    const NdsJac* jac;    /* the provider it was factored from (mass form)   */
 } NdsLu;
 
 void nds_lu_init(NdsLu* L, size_t d, bool cplx);
@@ -137,6 +195,7 @@ typedef struct NdsCtx {
     bool         fnode_valid;
     NdsJac*      jac;
     Expr*        subopts;   /* borrowed method sub-option list, or NULL       */
+    bool         auto_stiff; /* StiffnessSwitching's stiff method is the default */
 } NdsCtx;
 
 /* Counted right-hand side. */
@@ -177,8 +236,9 @@ struct NdsEngine {
     /* Current step-size suggestion (signed or magnitude, see engines). */
     double   (*hnext)(NdsEngine* E);
     /* Switching signal after an accepted step: +1 the problem looks stiff
-     * (a non-stiff engine asks for a stiff one), -1 it looks non-stiff (a
-     * stiff engine asks for an explicit one), 0 stay.  May be NULL. */
+     * (a non-stiff engine asks for a stiff one), +2 stiff with an oscillatory
+     * dominant spectrum, -1 it looks non-stiff (a stiff engine asks for an
+     * explicit one), 0 stay.  May be NULL. */
     int      (*stiffness)(NdsEngine* E, NdsCtx* C);
     void     (*destroy)(NdsEngine* E);
 };

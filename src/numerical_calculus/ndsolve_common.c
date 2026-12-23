@@ -532,8 +532,6 @@ void nd_iter_factor_free(NdIterFactor* F) {
 bool nd_newton_theta(NdProblem* P, double t1, const double* Ybase,
                      double h, double theta, const double* rhs_const,
                      const double* Zguess, double* Ynew, NdTol tol) {
-    if (P->newton_hook)                                   /* method of lines (molvec) */
-        return P->newton_hook(P, t1, Ybase, h, theta, rhs_const, Zguess, Ynew, tol);
     size_t d = P->d;
     double coef = h * theta;
     bool op_const = (P->op != NULL);   /* constant Jacobian -> factor once */
@@ -1006,13 +1004,10 @@ NdStatus nd_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o, NdSolut
     NdTol tol = nd_resolve_tol(o);
     P->tol.rtol = tol.rtol; P->tol.atol = tol.atol;
     if (P->delay) nd_delay_set_solution(P->delay, sol);
-    /* [stiff] the stiff/multistep family runs its own loop (ndsolve_stiff_driver.c) */
-    /* not for a problem that brings its own Newton solve (the method of lines,
-     * finite elements: P->newton_hook, a sparse / mass-matrix iteration the
-     * stiff loop's own dense or banded LU would bypass -- fem_evolution
-     * crashed there) */
-    if (P->newton_hook) S = nd_hooked_counterpart(S);   /* the classic implicit steppers */
-    else if (nd_stiff_handles(S, o)) {
+    /* [stiff] the stiff/multistep family runs its own loop (ndsolve_stiff_driver.c);
+     * [hooks] a problem with its own sparse or mass-matrix Jacobian too
+     * (P->jac_csr_hook, P->mass_*: the method of lines, finite elements) */
+    if (nd_stiff_handles(S, o)) {
         NdStatus ms = nd_stiff_integrate(P, S, o, sol);
         nd_solution_sort(sol);
         return ms;
@@ -1026,7 +1021,6 @@ NdStatus nd_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o, NdSolut
     /* Multistep methods run their own history-managed loop. */
     if (S->flags & ND_MULTISTEP) {
         NdStatus ms = (S == &nd_stepper_adams) ? nd_multistep_adams(P, o, sol)
-                    : (S == &nd_stepper_bdf_hooked) ? nd_multistep_bdf_hooked(P, o, sol)
                                                : nd_multistep_bdf(P, o, sol);
         nd_solution_sort(sol);
         return ms;

@@ -200,19 +200,33 @@ struct NdProblem {
     int      node_k;
 
     /* Problem-supplied numerics (the vectorised method of lines,
-     * ndsolve_molvec.c).  When set, nd_rhs_real, nd_jacobian_real and
-     * nd_newton_theta dispatch to them before anything else; hook_ctx is the
-     * owner's state.  jac_csr_hook is the sparse Jacobian itself (CSR, d rows,
-     * int64 indices, owned by the problem and valid until the next call), for
-     * an integrator that factors its own iteration matrix: prefer it to the
-     * dense jac_hook, which is O(d^2). */
+     * ndsolve_molvec.c; finite elements, fem_time.c).  When set, nd_rhs_real
+     * and nd_jacobian_real dispatch to them before anything else; hook_ctx is
+     * the owner's state.  jac_csr_hook is the sparse Jacobian itself (CSR, d
+     * rows, int64 indices, owned by the problem and valid until the next
+     * call), which the stiff family (ndsolve_stiff_la.c) factors as a band or
+     * sparse iteration matrix: prefer it to the dense jac_hook, O(d^2).
+     * [hooks] The mass-matrix form: when mass_rp is set the system is
+     * M y' = g(t, y) with the constant sparse M (CSR d x d, borrowed, valid
+     * for the integration); jac_csr_hook is then dg/dy, and rhs_hook still
+     * returns f = M^-1 g.  The stiff family factors a M - dg/dy, never the
+     * dense M^-1 dg/dy. */
     bool (*rhs_hook)(NdProblem* P, double t, const double* Y, double* out);
     bool (*jac_hook)(NdProblem* P, double t, const double* Y, double* Jdense);
     bool (*jac_csr_hook)(NdProblem* P, double t, const double* Y, const int64_t** rp,
                          const int64_t** ci, const double** x);
-    bool (*newton_hook)(NdProblem* P, double t1, const double* Ybase, double h,
-                        double theta, const double* rhs_const, const double* Zguess,
-                        double* Ynew, NdTol tol);
+    const int64_t* mass_rp;   /* [hooks] mass matrix (NULL: the identity)     */
+    const int64_t* mass_ci;
+    const double*  mass_x;
+    /* [hooks] the second-order form: y = (U, V) with U' = V in the first d/2
+     * rows (M = I, Jacobian [0 I] there); the stiff family then factors the
+     * d/2 x d/2 Schur complement on V instead of the d x d matrix. */
+    bool           hook_second_order;
+    /* [hooks] planar coordinates of the factored unknowns (2 each: all d, or
+     * the d/2 V unknowns of the second-order form; borrowed) or NULL: a
+     * symmetric positive definite iteration matrix is then factored by the
+     * geometric nested-dissection Cholesky (fem_chol.h). */
+    const double*  hook_xy;
     void*    hook_ctx;
     /* Extra inputs of the right-hand side besides t and the state: the
      * delayed values z_m = u^(j)(t - tau_m) of a delay equation
@@ -460,11 +474,6 @@ bool nd_step_monitor(NdProblem* P, const NdOpts* o, double t, const double* Y);
  * dedicated fixed-step loop; nd_integrate dispatches to these for the
  * ND_MULTISTEP steppers.  The initial node must NOT be pre-recorded. */
 NdStatus nd_multistep_bdf(NdProblem* P, const NdOpts* o, NdSolution* sol);
-/* The classic implicit steppers for problems with their own Newton solve
- * (P->newton_hook: method of lines, finite elements; ndsolve_hooked.c). */
-extern const NdStepper nd_stepper_bdf_hooked;
-NdStatus nd_multistep_bdf_hooked(NdProblem* P, const NdOpts* o, NdSolution* sol);
-const NdStepper* nd_hooked_counterpart(const NdStepper* S);
 NdStatus nd_multistep_adams(NdProblem* P, const NdOpts* o, NdSolution* sol);
 /* The explicit one-step family (ND_SELF_DRIVEN steppers), ndsolve_rk.c. */
 NdStatus nd_rk_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o, NdSolution* sol);

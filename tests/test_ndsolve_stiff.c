@@ -352,10 +352,31 @@ static void test_mol_banded(void) {
     check_range("Bruss N=100 Radau steps (scipy 124)", "st[\"Steps\"]", 90, 170);
 }
 
+/* ---- the watchdog on an oscillatory stiff spectrum ---- *
+ * u'' + 10^6 u = Cos[t] from the slow particular solution: the fast mode
+ * (+-1000 i) is never excited, yet it holds an explicit step at the
+ * imaginary-axis boundary (h rho ~ 0.4).  The watchdog's two-step
+ * eigenvalue fit sees |lambda| = 1000, Re lambda = 0 (the Rayleigh quotient
+ * of this non-normal J does not), far faster than the solution moves:
+ * Radau.  A plain oscillator, rho ~ |f| / |y|, is never flagged.  Before:
+ * 247,923 explicit steps; scipy Radau 12,097 at the same tolerances. */
+static void test_watchdog_oscillatory(void) {
+    run("so = NDSolveValue[{u''[t] + 10^6 u[t] == Cos[t], u[0] == 1/(10^6 - 1), u'[0] == 0}, u, {t, 0, 100}, "
+        "AccuracyGoal -> 14]; sost = Internal`NDSolveStatistics[];");
+    check_close("stiff oscillator: u(100)", "so[100.]", cos(100.0) / (1e6 - 1.0), 1e-14);
+    check_true("stiff oscillator: the watchdog chose Radau", "sost[\"Method\"] === \"Automatic/Radau\"");
+    check_range("stiff oscillator: steps", "sost[\"Steps\"]", 1000, 12000);
+    run("ho = NDSolveValue[{u''[t] + u[t] == 0, u[0] == 1, u'[0] == 0}, u, {t, 0, 1000}]; "
+        "host = Internal`NDSolveStatistics[];");
+    check_close("harmonic oscillator: u(1000)", "ho[1000.]", cos(1000.0), 1e-5);
+    check_true("harmonic oscillator: not stiff", "host[\"StiffnessDetected\"] === False");
+}
+
 int main(void) {
     test_mute_messages();
     symtab_init();
     core_init();
+    TEST(test_watchdog_oscillatory);
     TEST(test_coefficients);
     TEST(test_robertson);
     TEST(test_automatic);

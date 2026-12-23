@@ -226,9 +226,70 @@ static void test_messages(void) {
                 "\"MaxPoints\"->49}}]; False, True, NDSolve::eerr]]", 1, 1);
 }
 
+/* ---- the stiff family's loop on the problem's own sparse Jacobian ---- *
+ * The implicit integrators factor the iteration matrix from jac_csr_hook: a
+ * band LU on a 1-D Dirichlet grid, the reverse Cuthill-McKee band of a
+ * periodic one.  Step counts are scipy's for the same discretisation
+ * (benchmarks/ndsolve/mol/mol_scipy.py: Brusselator BDF 195, Radau 124;
+ * KdV 441 points Radau 272). */
+static void test_stiff_loop(void) {
+    /* KdV at default settings: NDSolve's own grid and time integrator.  The
+     * dispersive u_xxx holds the explicit step at the imaginary-axis
+     * stability boundary; the watchdog hands over to Radau (A-stable).
+     * Exact: the soliton 2 Sech[x - 4 t]^2.  It ran 441,595 explicit steps
+     * without finishing before. */
+    run("kv = NDSolveValue[{D[u[t, x], t] + 6 u[t, x] D[u[t, x], x] + D[u[t, x], {x, 3}] == 0, "
+        "u[0, x] == 2 Sech[x]^2, u[t, -15] == u[t, 15]}, u[1, 2], {t, 0, 1}, {x, -15, 15}]; "
+        "kst = Internal`NDSolveStatistics[];");
+    check_close("KdV default: u(1, 2) (exact 2 Sech[-2]^2)", "kv", 2.0 / (cosh(2.0) * cosh(2.0)), 1e-5);
+    check_range("KdV default: the watchdog chose Radau", "Boole[kst[\"Method\"] === \"Automatic/Radau\"]", 1, 1);
+    check_range("KdV default: stiffness detected", "Boole[kst[\"StiffnessDetected\"]]", 1, 1);
+    check_range("KdV default: steps (explicit + Radau)", "kst[\"Steps\"]", 100, 1000);
+    check_range("KdV default: sparse Jacobian", "Boole[kst[\"Jacobian\"] === \"Sparse\"]", 1, 1);
+    /* the periodic grid's iteration matrix (sparse: the RCM band) */
+    run("kv4 = NDSolveValue[{D[u[t, x], t] + 6 u[t, x] D[u[t, x], x] + D[u[t, x], {x, 3}] == 0, "
+        "u[0, x] == 2 Sech[x]^2, u[t, -15] == u[t, 15]}, u[1, 2], {t, 0, 1}, {x, -15, 15}, "
+        "Method -> {\"MethodOfLines\", Method -> \"Radau\", \"SpatialDiscretization\" -> "
+        "{\"TensorProductGrid\", \"MinPoints\" -> 441, \"MaxPoints\" -> 441}}]; kst = Internal`NDSolveStatistics[];");
+    check_close("KdV 441 points Radau: u(1, 2)", "kv4", 2.0 / (cosh(2.0) * cosh(2.0)), 5e-5);
+    check_range("KdV 441 points Radau: steps (scipy 272)", "kst[\"Steps\"]", 200, 340);
+    /* the method of lines with each implicit integrator (Brusselator, 501
+     * points, order 4; reference u(10, 1/2) from 4001 points at 1e-11) */
+    const char* bru = "NDSolve[{D[u[t, x], t] == 1 + u[t, x]^2 v[t, x] - 4 u[t, x] + 1/50 D[u[t, x], x, x], "
+        "D[v[t, x], t] == 3 u[t, x] - u[t, x]^2 v[t, x] + 1/50 D[v[t, x], x, x], "
+        "u[0, x] == 1 + Sin[2 Pi x], v[0, x] == 3, u[t, 0] == 1, u[t, 1] == 1, v[t, 0] == 3, v[t, 1] == 3}, "
+        "{u, v}, {t, 0, 10}, {x, 0, 1}, Method -> {\"MethodOfLines\", Method -> %s, \"SpatialDiscretization\" -> "
+        "{\"TensorProductGrid\", \"MinPoints\" -> 501, \"MaxPoints\" -> 501, \"DifferenceOrder\" -> 4}}, "
+        "PrecisionGoal -> 6, AccuracyGoal -> 6]";
+    static const struct { const char* m; double lo, hi; } meth[] = {
+        { "\"BDF\"", 150, 260 }, { "\"Radau\"", 90, 170 }, { "\"LSODA\"", 150, 400 } };
+    for (int k = 0; k < 3; k++) {
+        char buf[2048], lab[96];
+        snprintf(buf, sizeof buf, "bs = ");
+        snprintf(buf + 5, sizeof buf - 5, bru, meth[k].m);
+        strncat(buf, "; bst = Internal`NDSolveStatistics[];", sizeof buf - strlen(buf) - 1);
+        run(buf);
+        snprintf(lab, sizeof lab, "Brusselator 501 %s: u(10, 1/2)", meth[k].m);
+        check_close(lab, "u[10., 0.5] /. First[bs]", 0.429855026193704, 2e-5);
+        snprintf(lab, sizeof lab, "Brusselator 501 %s: steps", meth[k].m);
+        check_range(lab, "bst[\"Steps\"]", meth[k].lo, meth[k].hi);
+        snprintf(lab, sizeof lab, "Brusselator 501 %s: banded sparse Jacobian", meth[k].m);
+        check_range(lab, "Boole[bst[\"Jacobian\"] === \"Sparse\"]", 1, 1);
+    }
+    /* the watchdog on a stiff hyperbolic problem: advection with a fast
+     * relaxation (Automatic, not parabolic: the explicit start).  Exact
+     * Sin[x - t]; the relaxation's -1000 is a real mode: BDF */
+    run("ar = NDSolveValue[{D[u[t, x], t] + D[u[t, x], x] == -1000 (u[t, x] - Sin[x - t]), u[0, x] == Sin[x], "
+        "u[t, 0] == u[t, 2 Pi]}, u, {t, 0, 10}, {x, 0, 2 Pi}]; ast = Internal`NDSolveStatistics[];");
+    check_close("advection-relaxation: u(10, 1)", "ar[10., 1.]", sin(1.0 - 10.0), 1e-7);
+    check_range("advection-relaxation: the watchdog chose BDF", "Boole[ast[\"Method\"] === \"Automatic/BDF\"]", 1, 1);
+    check_range("advection-relaxation: steps", "ast[\"Steps\"]", 50, 600);
+}
+
 int main(void) {
     test_mute_messages();
     core_init();
+    test_stiff_loop();
     test_orders();
     test_pseudospectral();
     test_coordinates();
