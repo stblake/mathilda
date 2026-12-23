@@ -1263,10 +1263,14 @@ static void test_unsupported_guards(void) {
               "u[t,0]==0,u[t,1]==0}, u, {t,0,0.1},{x,0,1}]", hd, sizeof hd);
     check_true("temporal order 3 stays unevaluated", strcmp(hd, "NDSolve") == 0, hd[0] ? hd : "(null)");
 
-    eval_head("NDSolve[{D[u[t,x,y],t]==D[u[t,x,y],{x,2}]+D[u[t,x,y],{y,2}], "
-              "u[0,x,y]==Sin[2 Pi x]Sin[Pi y], u[t,0,y]==u[t,1,y], "
-              "u[t,x,0]==0, u[t,x,1]==0}, u, {t,0,0.01},{x,0,1},{y,0,1}]", hd, sizeof hd);
-    check_true("2-D periodic BC stays unevaluated", strcmp(hd, "NDSolve") == 0, hd[0] ? hd : "(null)");
+    /* a periodic axis in 2-D is solved (the vectorised engine); it used to be
+     * left unevaluated.  Exact: e^{-5 pi^2 t} sin(2 pi x) sin(pi y). */
+    run("p2d = NDSolve[{D[u[t,x,y],t]==D[u[t,x,y],{x,2}]+D[u[t,x,y],{y,2}], "
+        "u[0,x,y]==Sin[2 Pi x]Sin[Pi y], u[t,0,y]==u[t,1,y], "
+        "u[t,x,0]==0, u[t,x,1]==0}, u, {t,0,0.01},{x,0,1},{y,0,1}, "
+        "Method->{\"MethodOfLines\",\"SpatialDiscretization\"->{\"TensorProductGrid\",\"MinPoints\"->33}}];");
+    CHECK("2-D periodic x, Dirichlet y", "First[u[0.01, 0.125, 0.5] /. p2d]",
+          exp(-5.0 * PI * PI * 0.01) * sin(2 * PI * 0.125) * sin(PI * 0.5), 2e-5);
 }
 
 /* ============================================================= *

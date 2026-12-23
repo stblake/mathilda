@@ -120,6 +120,9 @@ void nd_iter_factor_free(NdIterFactor* F);
 /* ------------------------------------------------------------------ *
  *  Compiled problem: dY/dt = f(t, Y)                                  *
  * ------------------------------------------------------------------ */
+/* Resolved tolerances (see nd_resolve_tol). */
+typedef struct { double rtol, atol; } NdTol;
+
 typedef struct NdProblem NdProblem;
 
 struct NdProblem {
@@ -187,6 +190,22 @@ struct NdProblem {
      * (owned; freed with nd_events_free). */
     struct NdEvents* events;
     size_t   d_complex;     /* original complex dimension when realified       */
+
+    /* Problem-supplied numerics (the vectorised method of lines,
+     * ndsolve_molvec.c).  When set, nd_rhs_real, nd_jacobian_real and
+     * nd_newton_theta dispatch to them before anything else; hook_ctx is the
+     * owner's state.  jac_csr_hook is the sparse Jacobian itself (CSR, d rows,
+     * int64 indices, owned by the problem and valid until the next call), for
+     * an integrator that factors its own iteration matrix: prefer it to the
+     * dense jac_hook, which is O(d^2). */
+    bool (*rhs_hook)(NdProblem* P, double t, const double* Y, double* out);
+    bool (*jac_hook)(NdProblem* P, double t, const double* Y, double* Jdense);
+    bool (*jac_csr_hook)(NdProblem* P, double t, const double* Y, const int64_t** rp,
+                         const int64_t** ci, const double** x);
+    bool (*newton_hook)(NdProblem* P, double t1, const double* Ybase, double h,
+                        double theta, const double* rhs_const, const double* Zguess,
+                        double* Ynew, NdTol tol);
+    void*    hook_ctx;
 };
 
 /* Evaluate the reduced RHS at (t, Y): writes out[0..d-1] = f(t, Y).
@@ -253,7 +272,6 @@ typedef struct {
 void nd_opts_default(NdOpts* o);
 
 /* Resolved tolerances from goals + working precision. */
-typedef struct { double rtol, atol; } NdTol;
 NdTol nd_resolve_tol(const NdOpts* o);
 
 /* ------------------------------------------------------------------ *

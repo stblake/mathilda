@@ -146,6 +146,7 @@ bool nd_eval_bound(NdProblem* P, Expr* e, double* out) {
 }
 
 bool nd_rhs_real(NdProblem* P, double t, const double* Y, double* out) {
+    if (P->rhs_hook) return P->rhs_hook(P, t, Y, out);   /* method of lines (molvec) */
     /* Compiled linear fast path: out = A*Y + s(t), pure arithmetic. */
     if (P->op) {
         NdOperator* op = P->op;
@@ -204,6 +205,7 @@ static void nd_build_jacobian(NdProblem* P) {
 
 bool nd_jacobian_real(NdProblem* P, double t, const double* Y, double* Jout) {
     size_t d = P->d;
+    if (P->jac_hook) return P->jac_hook(P, t, Y, Jout);  /* method of lines (molvec) */
     /* Compiled linear fast path: the Jacobian is exactly the constant A. */
     if (P->op) { memcpy(Jout, P->op->A, sizeof(double) * d * d); return true; }
     /* Compiled nonlinear fast path: colored finite differences over the bytecode
@@ -487,6 +489,8 @@ void nd_iter_factor_free(NdIterFactor* F) {
 bool nd_newton_theta(NdProblem* P, double t1, const double* Ybase,
                      double h, double theta, const double* rhs_const,
                      const double* Zguess, double* Ynew, NdTol tol) {
+    if (P->newton_hook)                                   /* method of lines (molvec) */
+        return P->newton_hook(P, t1, Ybase, h, theta, rhs_const, Zguess, Ynew, tol);
     size_t d = P->d;
     double coef = h * theta;
     bool op_const = (P->op != NULL);   /* constant Jacobian -> factor once */

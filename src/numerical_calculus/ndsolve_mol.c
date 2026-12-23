@@ -32,6 +32,8 @@
 #include "ndsolve_stencil.h"
 #include "ndsolve_operator.h"
 #include "ndsolve_compile.h"
+#include "ndsolve_mol_internal.h"
+#include "ndsolve_molvec.h"
 #include "../sym_names.h"
 #include "../sym_intern.h"
 #include "../eval.h"
@@ -233,28 +235,32 @@ static bool nd_eval_at(const Expr* e, const char* var, double value,
  * data that never resolves (a kink, a jump, an incompatible boundary value)
  * runs to max_points, the finest grid the caller affords.  Returns n_default
  * when the data does not sample numerically. */
-static long nd_mol_auto_points(Expr* const* ic, int nic, const char* xvar,
-                               double xmin, double xmax, NumericSpec spec, int order,
-                               double rtol, double atol, long n_default, long max_points,
-                               double* excess) {
+long nd_mol_auto_points_sampled(NdMolSampler sample, void* ctx, int nic,
+                                double xmin, double xmax, int order,
+                                double rtol, double atol, long n_default,
+                                long max_points, double* excess) {
     *excess = 0.0;
     if (order < 2) order = 2;
     if (order > 8) order = 8;
     long n = n_default;
     for (;;) {
         double h = (xmax - xmin) / (double)(n - 1);
-        double* f = malloc(sizeof(double) * (size_t)n);
+        double* xs = malloc(sizeof(double) * (size_t)(2 * n));
+        double* f = malloc(sizeof(double) * (size_t)(2 * n));
+        double* fm = f + n;
         double err = 0.0, scale = 0.0;
-        bool ok = true;
+        bool ok = xs && f;
+        for (long j = 0; j < n && ok; j++) {
+            xs[j] = xmin + (double)j * h;
+            xs[n + j] = xmin + ((double)j + 0.5) * h;     /* midpoints (n-1 used) */
+        }
         for (int m = 0; m < nic && ok; m++) {
+            ok = sample(ctx, m, xs, (size_t)n, f) && sample(ctx, m, xs + n, (size_t)(n - 1), fm);
             for (long j = 0; j < n && ok; j++) {
-                ok = nd_eval_at(ic[m], xvar, xmin + (double)j * h, spec, &f[j]) && isfinite(f[j]);
-                if (ok && fabs(f[j]) > scale) scale = fabs(f[j]);
+                if (!isfinite(f[j]) || (j + 1 < n && !isfinite(fm[j]))) ok = false;
+                else if (fabs(f[j]) > scale) scale = fabs(f[j]);
             }
             for (long j = 0; j + 1 < n && ok; j++) {
-                double xm = xmin + ((double)j + 0.5) * h, fm;
-                ok = nd_eval_at(ic[m], xvar, xm, spec, &fm) && isfinite(fm);
-                if (!ok) break;
                 /* the `order` nodes nearest the midpoint, inside the grid */
                 long lo = j + 1 - order / 2;
                 if (lo < 0) lo = 0;
@@ -267,11 +273,11 @@ static long nd_mol_auto_points(Expr* const* ic, int nic, const char* xvar,
                         if (b != a) w *= ((double)j + 0.5 - (double)b) / (double)(a - b);
                     p += w * f[a];
                 }
-                double e = fabs(fm - p);
+                double e = fabs(fm[j] - p);
                 if (e > err) err = e;
             }
         }
-        free(f);
+        free(xs); free(f);
         if (!ok) return n_default;
         if (err <= rtol * scale + atol) return n;
         long n2 = 2 * (n - 1) + 1;
@@ -281,6 +287,34 @@ static long nd_mol_auto_points(Expr* const* ic, int nic, const char* xvar,
         }
         n = n2;
     }
+}
+
+/* The symbolic sampler: each initial function evaluated point by point. */
+typedef struct { Expr* const* ic; const char* xvar; NumericSpec spec; } NdMolSymSample;
+static bool nd_mol_sym_sample(void* ctx, int which, const double* xs, size_t n, double* out) {
+    NdMolSymSample* c = (NdMolSymSample*)ctx;
+    for (size_t i = 0; i < n; i++)
+        if (!nd_eval_at(c->ic[which], c->xvar, xs[i], c->spec, &out[i])) return false;
+    return true;
+}
+
+static long nd_mol_auto_points(Expr* const* ic, int nic, const char* xvar,
+                               double xmin, double xmax, NumericSpec spec, int order,
+                               double rtol, double atol, long n_default, long max_points,
+                               double* excess) {
+    NdMolSymSample c = { ic, xvar, spec };
+    return nd_mol_auto_points_sampled(nd_mol_sym_sample, &c, nic, xmin, xmax, order,
+                                      rtol, atol, n_default, max_points, excess);
+}
+
+void nd_mol_eerr(double est, const char* tvar, double t, const char* xvar, long npts) {
+    mth_message("NDSolve", "eerr",
+                "Warning: scaled local spatial error estimate of %.6g at %s = %.6g in the "
+                "direction of independent variable %s is much greater than the prescribed "
+                "error tolerance. Grid spacing with %ld points may be too large to achieve "
+                "the desired accuracy or precision. A singularity may have formed or a "
+                "smaller grid spacing can be specified using the MaxStepSize or MinPoints "
+                "method options.", est, tvar, t, xvar, npts);
 }
 
 /* The mean of e over [a, b], split at s when a < s < b (a jump of e there):
@@ -327,7 +361,7 @@ static bool nd_mol_mean(const Expr* e, const char* xvar, double a, double s, dou
  * the bisection, kinks never pass the dominance test, so their nodes keep
  * point values.  Returns a vector of n values with NaN where the point value
  * stands, or NULL when there is no jump. */
-static double* nd_mol_jump_values(const Expr* e, const char* xvar, double xmin, double xmax,
+double* nd_mol_jump_values(const Expr* e, const char* xvar, double xmin, double xmax,
                                   long n, NumericSpec spec, double atol) {
     double h = (xmax - xmin) / (double)(n - 1);
     double* f = malloc(sizeof(double) * (size_t)n);
@@ -598,7 +632,6 @@ static double nd_mol_final_spatial_error(const double* Y, size_t nunk, int strid
     return sc > 0 ? e / sc : 0.0;
 }
 
-static void nd_mol_coord_d(const double* c, size_t m, double* out);
 
 static Expr* nd_mol_build_result(NdProblem* P, const char* fname, bool applied,
                                  const char* tvar, const char* xvar,
@@ -1496,7 +1529,7 @@ Expr* nd_mol_coord(Expr** c, size_t m) {
 }
 
 /* nd_mol_coord on doubles: the canonical coordinates c in user order. */
-static void nd_mol_coord_d(const double* c, size_t m, double* out) {
+void nd_mol_coord_d(const double* c, size_t m, double* out) {
     for (size_t k = 0; k < m; k++) out[k] = (g_mol_m == m && m <= ND_MOL_MAXV) ? c[g_mol_q[k]] : c[k];
 }
 
@@ -1721,6 +1754,11 @@ Expr* nd_mol_solve(Expr* res, const NdOpts* o0, const char* forced_method) {
  *  Method of Lines solver (Phase 1)                                   *
  * ------------------------------------------------------------------ */
 static Expr* nd_mol_solve_canonical(Expr* res, const NdOpts* o0, const char* forced_method) {
+    {   /* the vectorised engine first; it declines what it does not cover */
+        bool declined = true;
+        Expr* r = nd_molvec_solve(res, o0, forced_method, &declined);
+        if (!declined) return r;
+    }
     NdOpts o = *o0;
     if (forced_method && strcmp(forced_method, "MethodOfLines") != 0)
         o.method = intern_symbol(forced_method);

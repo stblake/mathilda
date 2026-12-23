@@ -976,6 +976,7 @@ void ndsolve_init(void) {
     OPT_DependentVariables = intern_symbol("DependentVariables");
 
     symtab_add_builtin("NDSolve", builtin_ndsolve);
+    { void nd_molvec_init(void); nd_molvec_init(); }   /* method of lines (molvec) */
     tc_register_unwind_counter(&g_nd_value_depth);
     symtab_get_def("NDSolve")->attributes |= ATTR_PROTECTED;
 
