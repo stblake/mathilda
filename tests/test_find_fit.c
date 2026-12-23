@@ -609,6 +609,30 @@ void test_adv2_precision_scale_forms(void) {
     assert_eval_leak_free("Catch[" FIT9 ", NormFunction -> (Throw[\"nrm\"] &)]]");
 }
 
+/* A long sum of squares built from data is one residual template over data
+ * columns (anti-unification), so FindMinimum's LM -- and Automatic, no longer
+ * capped at 2000 squares -- runs FindFit's vectorised core: 1e5 residuals in
+ * ~0.1 s, where LM took 12 s and Automatic 48 s. */
+void test_findmin_long_sum_template(void) {
+    run("SeedRandom[7]; lsx = RandomReal[{0, 5}, 20000]; lsy = 2. Exp[0.3 lsx] + RandomReal[{-0.05, 0.05}, 20000];"
+        "lsobj = Total[(a Exp[b lsx] - lsy)^2];"
+        "lsff = FindFit[Transpose[{lsx, lsy}], a Exp[b x], {{a, 1}, {b, 0.1}}, x];");
+    ok("Module[{t, r}, {t, r} = AbsoluteTiming[FindMinimum[lsobj, {{a, 1}, {b, 0.1}}, Method -> \"LevenbergMarquardt\"]]; "
+       "t < 5 && Max[Abs[({a, b} /. r[[2]]) - ({a, b} /. lsff)]] < 10^-8]");
+    ok("Module[{t, r}, {t, r} = AbsoluteTiming[FindMinimum[lsobj, {{a, 1}, {b, 0.1}}]]; "
+       "t < 5 && Max[Abs[({a, b} /. r[[2]]) - ({a, b} /. lsff)]] < 10^-8]");
+    /* residuals that are not one template (a term vanishes at x = 0) still fit */
+    run("lsz = Table[{x, 2. Exp[0.3 x]}, {x, 0, 3000}][[All, 1]]; lsw = 2. Exp[0.001 lsz];"
+        "lsobj2 = Total[(a Exp[b lsz] - lsw)^2];");
+    ok("Max[Abs[({a, b} /. Quiet[FindMinimum[lsobj2, {{a, 1}, {b, 0.0005}}]][[2]]) - {2, 0.001}]] < 10^-6");
+    /* a non-real start is still FindMinimum::nrnum on the deferred-check paths */
+    assert_eval_eq("Check[FindMinimum[undefinedF[x] + y^2, {{x, 1}, {y, 1}}], \"nrnum\", FindMinimum::nrnum]",
+                   "\"nrnum\"", 0);
+    assert_eval_eq("Check[FindMinimum[(undefinedF[x] - 1)^2 + y^2, {{x, 1}, {y, 1}}, Method -> \"LevenbergMarquardt\"], "
+                   "\"nrnum\", FindMinimum::nrnum]", "\"nrnum\"", 0);
+    assert_eval_leak_free("FindMinimum[lsobj, {{a, 1}, {b, 0.1}}]");
+}
+
 /* ---- memory: every arm, every property, every error path ---- */
 
 void test_no_leaks(void) {
@@ -667,6 +691,7 @@ int main(void) {
     TEST(test_adv2_constraints_every_arm);
     TEST(test_adv2_nonsmooth_methods);
     TEST(test_adv2_precision_scale_forms);
+    TEST(test_findmin_long_sum_template);
     TEST(test_no_leaks);
 
     printf("All FindFit tests passed!\n");

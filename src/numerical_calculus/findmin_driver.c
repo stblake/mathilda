@@ -20,27 +20,6 @@
 /* Automatic picks Levenberg-Marquardt for a sum of at most this many squares. */
 #define FM_AUTO_LM_MAX_RESIDUALS 2000
 
-/* Whether f, held, names a symbol whose value is a list (or packed array) of
- * more than `cap` elements -- data that would make the evaluated sum of
- * squares longer than `cap` terms.  Lets Automatic skip the LM probe (an
- * evaluation of the whole objective) on a big-data objective without paying
- * for it; deeper or generated sums are caught by the length test after
- * evaluation. */
-static bool fm_names_long_data(const Expr* f, size_t cap, int depth) {
-    if (!f || depth > 64) return false;
-    if (f->type == EXPR_SYMBOL) {
-        SymbolDef* d = symtab_lookup(f->data.symbol.name);
-        if (!d || !d->own_values || !d->own_values->replacement) return false;
-        const Expr* v = d->own_values->replacement;
-        if (v->type == EXPR_NDARRAY) return v->data.ndarray.rank >= 1 && (size_t)v->data.ndarray.dims[0] > cap;
-        return head_is(v, SYM_List) && v->data.function.arg_count > cap;
-    }
-    if (f->type != EXPR_FUNCTION) return false;
-    if (fm_names_long_data(f->data.function.head, cap, depth + 1)) return true;
-    for (size_t i = 0; i < f->data.function.arg_count; i++)
-        if (fm_names_long_data(f->data.function.args[i], cap, depth + 1)) return true;
-    return false;
-}
 
 static Expr* fm_sum_of_squares(Expr* f, Expr** vars, size_t n) {
     (void)vars; (void)n;
@@ -150,6 +129,66 @@ static double fm_branch_violation(Expr* branch, Expr* sol) {
     }
     expr_free(norm);
     return viol;
+}
+
+/* FindMinimum#7: an objective that is not a real number at the starting
+ * point (an undefined f[x]) is FindMinimum::nrnum, as in the reference -- the
+ * bracket search reported "bracket-finding failed".  Machine runs only; the
+ * MPFR path evaluates its own way.  False (with the message) when the start
+ * is not a real number.  One evaluation of the whole objective: on the
+ * Levenberg-Marquardt path, which evaluates the residuals itself, it is
+ * deferred until that path declines (on a 1e5-term sum of squares it was a
+ * third of the call). */
+static bool fm_start_value_ok(const char* fn_name, Expr* f_raw, FmVarBind* binds, const double* x_vec,
+                              size_t n, FmOpts* opts_p, Expr** vars, Expr** orig_vars) {
+#define opts (*opts_p)
+
+        double f0;
+        bool saved_q = g_fm_quiet;
+        g_fm_quiet = true;
+        bool num0 = fm_eval_scalar(f_raw, binds, x_vec, n, &opts, &f0);
+        g_fm_quiet = saved_q;
+        for (size_t i = 0; i < n; i++) fm_bind_clear_temp(&binds[i]);
+        if (!num0) {
+            Expr** vals = (Expr**)malloc(sizeof(Expr*) * n);
+            for (size_t i = 0; i < n; i++) vals[i] = expr_new_real(x_vec[i]);
+            NumericSpec ms; ms.mode = NUMERIC_MODE_MACHINE; ms.bits = 53;
+            Expr* fv = fm_eval_with_bindings(f_raw, binds, vals, n, NULL, ms);
+            /* Only a value that is no number at all (it still carries a
+             * symbol): a pole or a complex value at the start is left to the
+             * solvers, which may step off it. */
+            bool real_num = !fv || expr_is_numeric_quantity(fv) ||
+                            (fv->type == EXPR_SYMBOL &&
+                             (fv->data.symbol.name == SYM_Indeterminate ||
+                              fv->data.symbol.name == SYM_ComplexInfinity ||
+                              fv->data.symbol.name == SYM_Infinity)) ||
+                            head_is(fv, SYM_DirectedInfinity) ||
+                            (head_is(fv, SYM_Times) && fv->data.function.arg_count == 2 &&
+                             fv->data.function.args[1]->type == EXPR_SYMBOL &&
+                             fv->data.function.args[1]->data.symbol.name == SYM_Infinity);
+            if (!real_num) {
+                char* fs = fv ? expr_to_string(fv) : NULL;
+                Expr* vl = expr_new_function(expr_new_symbol(SYM_List), NULL, n);
+                Expr* pl = expr_new_function(expr_new_symbol(SYM_List), NULL, n);
+                for (size_t i = 0; i < n; i++) {
+                    vl->data.function.args[i] = expr_copy(orig_vars ? orig_vars[i] : vars[i]);
+                    pl->data.function.args[i] = expr_new_real(x_vec[i]);
+                }
+                char* vs = expr_to_string(vl);
+                char* ps = expr_to_string(pl);
+                fm_warn(fn_name, "nrnum", "The function value %s is not a real number at %s = %s.",
+                        fs ? fs : "?", vs ? vs : "?", ps ? ps : "?");
+                free(fs); free(vs); free(ps);
+                expr_free(vl); expr_free(pl);
+            }
+            if (fv) expr_free(fv);
+            for (size_t i = 0; i < n; i++) fm_bind_clear_temp(&binds[i]);
+            for (size_t i = 0; i < n; i++) expr_free(vals[i]);
+            free(vals);
+            if (!real_num) return false;
+        }
+    #undef opts
+    return true;
 }
 
 static Expr* findmin_driver(Expr* res, const char* fn_name);
@@ -585,52 +624,12 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
      * point (an undefined f[x]) is FindMinimum::nrnum, as in the reference --
      * the bracket search reported "bracket-finding failed".  Machine runs
      * only; the MPFR path evaluates its own way. */
-    if (opts.prec_mode == FM_PREC_MACHINE && !cons && n > 0) {
-        double f0;
-        bool saved_q = g_fm_quiet;
-        g_fm_quiet = true;
-        bool num0 = fm_eval_scalar(f_raw, binds, x_vec, n, &opts, &f0);
-        g_fm_quiet = saved_q;
-        for (size_t i = 0; i < n; i++) fm_bind_clear_temp(&binds[i]);
-        if (!num0) {
-            Expr** vals = (Expr**)malloc(sizeof(Expr*) * n);
-            for (size_t i = 0; i < n; i++) vals[i] = expr_new_real(x_vec[i]);
-            NumericSpec ms; ms.mode = NUMERIC_MODE_MACHINE; ms.bits = 53;
-            Expr* fv = fm_eval_with_bindings(f_raw, binds, vals, n, NULL, ms);
-            /* Only a value that is no number at all (it still carries a
-             * symbol): a pole or a complex value at the start is left to the
-             * solvers, which may step off it. */
-            bool real_num = !fv || expr_is_numeric_quantity(fv) ||
-                            (fv->type == EXPR_SYMBOL &&
-                             (fv->data.symbol.name == SYM_Indeterminate ||
-                              fv->data.symbol.name == SYM_ComplexInfinity ||
-                              fv->data.symbol.name == SYM_Infinity)) ||
-                            head_is(fv, SYM_DirectedInfinity) ||
-                            (head_is(fv, SYM_Times) && fv->data.function.arg_count == 2 &&
-                             fv->data.function.args[1]->type == EXPR_SYMBOL &&
-                             fv->data.function.args[1]->data.symbol.name == SYM_Infinity);
-            if (!real_num) {
-                char* fs = fv ? expr_to_string(fv) : NULL;
-                Expr* vl = expr_new_function(expr_new_symbol(SYM_List), NULL, n);
-                Expr* pl = expr_new_function(expr_new_symbol(SYM_List), NULL, n);
-                for (size_t i = 0; i < n; i++) {
-                    vl->data.function.args[i] = expr_copy(orig_vars ? orig_vars[i] : vars[i]);
-                    pl->data.function.args[i] = expr_new_real(x_vec[i]);
-                }
-                char* vs = expr_to_string(vl);
-                char* ps = expr_to_string(pl);
-                fm_warn(fn_name, "nrnum", "The function value %s is not a real number at %s = %s.",
-                        fs ? fs : "?", vs ? vs : "?", ps ? ps : "?");
-                free(fs); free(vs); free(ps);
-                expr_free(vl); expr_free(pl);
-            }
-            if (fv) expr_free(fv);
-            for (size_t i = 0; i < n; i++) fm_bind_clear_temp(&binds[i]);
-            for (size_t i = 0; i < n; i++) expr_free(vals[i]);
-            free(vals);
-            if (!real_num) goto cleanup;
-        }
-    }
+    bool f0_deferred = opts.prec_mode == FM_PREC_MACHINE && !cons && n > 0 &&
+        (opts.method == FM_METHOD_LM ||
+         (opts.method == FM_METHOD_AUTOMATIC && n >= 2 && !opts.gradient));
+    if (opts.prec_mode == FM_PREC_MACHINE && !cons && n > 0 && !f0_deferred &&
+        !fm_start_value_ok(fn_name, f_raw, binds, x_vec, n, &opts, vars, orig_vars))
+        goto cleanup;
 
     /* A constraint with a connective other than And: its disjunctive normal
      * form, one branch solved at a time (fm_solve_dnf).  The variables are
@@ -752,15 +751,13 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
                 && opts.prec_mode == FM_PREC_MACHINE;
     bool lm_seeded = false;
     if (opts.method == FM_METHOD_LM || auto_lm) {
-        Expr* resid = (ngens > 0 || (auto_lm && fm_names_long_data(f_raw, FM_AUTO_LM_MAX_RESIDUALS, 0)))
-                    ? NULL : fm_sum_of_squares(f_raw, vars, n);
-        /* Cost gate for Automatic: FindFit's LM differentiates and compiles
-         * the residual vector term by term, ~6 s for 1e5 residuals, where
-         * the quasi-Newton on the same sum takes ~5 s in all; a long residual
-         * vector keeps the quasi-Newton. */
-        if (resid && auto_lm && resid->data.function.arg_count > FM_AUTO_LM_MAX_RESIDUALS) {
-            expr_free(resid); resid = NULL;
-        }
+        Expr* resid = ngens > 0 ? NULL : fm_sum_of_squares(f_raw, vars, n);
+        /* Cost gate for Automatic: a long residual vector goes to LM only as
+         * one template over data columns (find_fit_lm_residuals'
+         * anti-unification: 1e5 residuals fit in ~0.1 s); one that is not --
+         * every residual a different expression -- would be differentiated
+         * and compiled term by term, and keeps the quasi-Newton. */
+        bool long_sum = resid && resid->data.function.arg_count > FM_AUTO_LM_MAX_RESIDUALS;
         if (!resid && auto_lm) {
             /* not a sum of squares: the ordinary Automatic choice below */
         } else if (!resid) {
@@ -784,10 +781,21 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
             int st = find_fit_lm_residuals(resid, vars, n, x_vec, any_box ? boxes : NULL,
                                            opts.max_iter, opts.acc_goal_digits, opts.prec_goal_digits,
                                            opts.eval_monitor, opts.step_monitor, lm_bits,
-                                           indexed ? orig_vars : vars, &lm_res);
+                                           indexed ? orig_vars : vars, &lm_res, auto_lm && long_sum);
             expr_free(resid);
             for (size_t i = 0; i < n; i++) fm_bind_clear_temp(&binds[i]);
-            if (auto_lm) {
+            if (auto_lm && st == -2) {
+                /* a long sum that is not one template: the quasi-Newton below */
+                free(x_start);
+            } else if (auto_lm && long_sum && st >= 0 && lm_res) {
+                /* a long templated sum: LM's answer, as the explicit method's
+                 * (the gradient polish would evaluate the whole interpreted
+                 * sum again, seconds on 1e5 terms, for its last ~1e-12) */
+                free(x_start);
+                if (st == 1) fm_warn_maxit(&opts);
+                result_out = lm_res;
+                goto cleanup;
+            } else if (auto_lm) {
                 /* Automatic: LM's point seeds the machine path; a failed LM
                  * (residuals not real at the start) falls back to it from the
                  * original start, where the ordinary messages arise. */
@@ -813,6 +821,8 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
             }
         }
     }
+    if (f0_deferred && !fm_start_value_ok(fn_name, f_raw, binds, x_vec, n, &opts, vars, orig_vars))
+        goto cleanup;
     FmMethod method = opts.method;
     /* "StepMemory" -> m: the limited-memory quasi-Newton with m pairs (the
      * reference's QuasiNewton is limited-memory; ours is full-memory BFGS

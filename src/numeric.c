@@ -3284,7 +3284,18 @@ static Expr* of_rebuild(const Expr* res, unsigned keep, bool with_o, const char*
     return r;
 }
 
+/* Is any operand Overflow[] itself (the only thing of_class calls OF_OVER)?
+ * The hooks below do nothing without one, and of_class's numeric test walks
+ * each whole operand: run on every Plus, it made each evaluation of a 1e5-term
+ * sum of squares cost a full tree walk (most of FindMinimum's time on one). */
+static bool of_any_overflow(const Expr* res) {
+    for (size_t i = 0; i < res->data.function.arg_count; i++)
+        if (uf_head0(res->data.function.args[i], SYM_Overflow)) return true;
+    return false;
+}
+
 Expr* numeric_overflow_times(const Expr* res) {
+    if (!of_any_overflow(res)) return NULL;
     size_t n = res->data.function.arg_count, cnt[OF_OTHER + 1] = {0};
     for (size_t i = 0; i < n; i++) cnt[of_class(res->data.function.args[i])]++;
     if (cnt[OF_OVER] == 0 || cnt[OF_UNDER] > 0) return NULL;   /* Underflow[]: its rule */
@@ -3296,6 +3307,7 @@ Expr* numeric_overflow_times(const Expr* res) {
 }
 
 Expr* numeric_overflow_plus(const Expr* res) {
+    if (!of_any_overflow(res)) return NULL;
     size_t n = res->data.function.arg_count, cnt[OF_OTHER + 1] = {0};
     for (size_t i = 0; i < n; i++) cnt[of_class(res->data.function.args[i])]++;
     if (cnt[OF_OVER] == 0) return NULL;

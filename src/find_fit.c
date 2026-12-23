@@ -3175,12 +3175,124 @@ fail:
  *  FindMinimum[..., Method -> "LevenbergMarquardt"]                    *
  * ================================================================== */
 
+/* ---- residual templates (anti-unification) ----
+ *
+ * A sum of squares built from data, Total[(a Exp[b xs] - ys)^2], reaches
+ * FindMinimum as 10^5 separate residual expressions that differ only in their
+ * numbers.  Differentiated and compiled term by term, LM took 12 s on such a
+ * sum (and FindMinimum's quasi-Newton 48 s), where FindFit fits the same data
+ * in 0.04 s.  ff_antiunify finds the template: the first residual with every
+ * numeric leaf that varies across the residuals replaced by a data symbol,
+ * those leaves read into columns.  The residual vector is then an ordinary
+ * FindFit model over d data columns (with y = 0), compiled once over the
+ * columns.  Any structural difference (a term that vanished for one data
+ * point) declines, and the residuals are taken one by one as before. */
+
+static bool ff_is_num_leaf(const Expr* e) {
+    if (e->type == EXPR_INTEGER || e->type == EXPR_REAL || e->type == EXPR_BIGINT) return true;
+#ifdef USE_MPFR
+    if (e->type == EXPR_MPFR) return true;
+#endif
+    return e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL &&
+           e->data.function.head->data.symbol.name == SYM_Rational && e->data.function.arg_count == 2;
+}
+
+/* Walk t (the template candidate) and e in lockstep; the l-th numeric leaf of
+ * t pairs with e's, whose value goes to vals[l * stride + col]. */
+static bool ff_au_walk(const Expr* t, const Expr* e, size_t* l, size_t L,
+                       double* vals, size_t stride, size_t col) {
+    if (ff_is_num_leaf(t)) {
+        double v;
+        if (*l >= L || !ff_is_num_leaf(e) || !fit_value_to_double(e, &v) || !isfinite(v)) return false;
+        vals[(*l)++ * stride + col] = v;
+        return true;
+    }
+    if (t->type != e->type) return false;
+    switch (t->type) {
+        case EXPR_SYMBOL: return t->data.symbol.name == e->data.symbol.name;
+        case EXPR_STRING: return strcmp(t->data.string, e->data.string) == 0;
+        case EXPR_FUNCTION: {
+            size_t na = t->data.function.arg_count;
+            if (e->data.function.arg_count != na) return false;
+            if (!ff_au_walk(t->data.function.head, e->data.function.head, l, L, vals, stride, col)) return false;
+            for (size_t i = 0; i < na; i++)
+                if (!ff_au_walk(t->data.function.args[i], e->data.function.args[i], l, L, vals, stride, col))
+                    return false;
+            return true;
+        }
+        default: return false;                 /* an NDArray or other atom: not a template */
+    }
+}
+
+static size_t ff_au_count(const Expr* t) {
+    if (ff_is_num_leaf(t)) return 1;
+    if (t->type != EXPR_FUNCTION) return 0;
+    size_t c = ff_au_count(t->data.function.head);
+    for (size_t i = 0; i < t->data.function.arg_count; i++) c += ff_au_count(t->data.function.args[i]);
+    return c;
+}
+
+/* Copy t with numeric leaf l replaced by syms[col_of[l]] where col_of[l] != SIZE_MAX. */
+static Expr* ff_au_build(const Expr* t, size_t* l, const size_t* col_of, Expr* const* syms) {
+    if (ff_is_num_leaf(t)) {
+        size_t c = col_of[(*l)++];
+        return c == (size_t)-1 ? expr_copy((Expr*)t) : expr_copy(syms[c]);
+    }
+    if (t->type != EXPR_FUNCTION) return expr_copy((Expr*)t);
+    Expr* h = ff_au_build(t->data.function.head, l, col_of, syms);
+    size_t na = t->data.function.arg_count;
+    Expr** a = malloc(sizeof(Expr*) * (na ? na : 1));
+    for (size_t i = 0; i < na; i++) a[i] = ff_au_build(t->data.function.args[i], l, col_of, syms);
+    Expr* r = expr_new_function(h, a, na);
+    free(a);
+    return r;
+}
+
+/* On success: *tmpl (owned) the residual template over the data symbols
+ * syms[0..d-1] (owned), X (n x d column-major, owned).  Only for n >= 2 and
+ * at most 64 varying leaves. */
+static bool ff_antiunify(const Expr* resid, Expr** tmpl, Expr*** syms_out, double** X_out, size_t* d_out) {
+    size_t n = ff_len(resid);
+    if (n < 2) return false;
+    const Expr* t = ff_at(resid, 0);
+    size_t L = ff_au_count(t);
+    if (L == 0 || L > 4096) return false;
+    double* vals = malloc(sizeof(double) * L * n);    /* leaf-major: vals[l * n + i] */
+    bool ok = true;
+    for (size_t i = 0; i < n && ok; i++) {
+        size_t l = 0;
+        ok = ff_au_walk(t, ff_at(resid, i), &l, L, vals, n, i) && l == L;
+    }
+    size_t* col_of = malloc(sizeof(size_t) * L);
+    size_t d = 0;
+    if (ok)
+        for (size_t l = 0; l < L; l++) {
+            bool vary = false;
+            for (size_t i = 1; i < n && !vary; i++) vary = vals[l * n + i] != vals[l * n];
+            col_of[l] = vary ? d++ : (size_t)-1;
+        }
+    if (!ok || d == 0 || d > 64) { free(vals); free(col_of); return false; }
+    double* X = malloc(sizeof(double) * n * d);
+    Expr** syms = malloc(sizeof(Expr*) * d);
+    for (size_t l = 0; l < L; l++)
+        if (col_of[l] != (size_t)-1) memcpy(X + col_of[l] * n, vals + l * n, sizeof(double) * n);
+    for (size_t c = 0; c < d; c++) syms[c] = ff_internal_symbol('z', g_ff_nactive, c);
+    size_t l = 0;
+    *tmpl = ff_au_build(t, &l, col_of, syms);
+    *syms_out = syms; *X_out = X; *d_out = d;
+    free(vals); free(col_of);
+    return true;
+}
+
 int find_fit_lm_residuals(Expr* resid, Expr** vars, size_t k, double* x,
                           const FmBox* boxes, int64_t maxit, double ag, double pg,
                           Expr* evalmon, Expr* stepmon, long bits,
-                          Expr** result_vars, Expr** result) {
+                          Expr** result_vars, Expr** result, bool require_template) {
     *result = NULL;
     if (!ff_is_list(resid) || k == 0) return -1;
+    Expr* tmpl = NULL; Expr** zs = NULL; double* X = NULL; size_t d = 0;
+    bool templ = bits == 0 && ff_antiunify(resid, &tmpl, &zs, &X, &d);
+    if (require_template && !templ) return -2;
     FfProblem* P = calloc(1, sizeof(FfProblem));
     P->id = g_ff_next_id++;
     P->n = ff_len(resid);
@@ -3191,8 +3303,21 @@ int find_fit_lm_residuals(Expr* resid, Expr** vars, size_t k, double* x,
     P->porig = calloc(k, sizeof(Expr*));
     P->pfresh = calloc(k, sizeof(bool));
     for (size_t j = 0; j < k; j++) { P->psym[j] = expr_copy(vars[j]); P->porig[j] = expr_copy(vars[j]); }
-    P->model = expr_copy(resid);
-    P->model_user = expr_copy(resid);
+    /* machine precision: the residuals as one template over data columns
+     * (ff_antiunify); a WorkingPrecision keeps them one by one, so the
+     * refinement sees their exact numbers */
+    if (templ) {
+        P->d = d;
+        P->X = X;
+        P->vsym = zs;
+        P->xcol = calloc(d, sizeof(Expr*));
+        for (size_t c = 0; c < d; c++) P->xcol[c] = ff_col_nd(P->X + c * P->n, P->n);
+        P->model = tmpl;
+        P->model_user = expr_copy(tmpl);
+    } else {
+        P->model = expr_copy(resid);
+        P->model_user = expr_copy(resid);
+    }
     if (boxes) { P->boxes = malloc(sizeof(FmBox) * k); memcpy(P->boxes, boxes, sizeof(FmBox) * k); }
     fit_opts_init(&P->fo);
     P->maxit = maxit > 0 ? maxit : FF_DEFAULT_MAXIT;

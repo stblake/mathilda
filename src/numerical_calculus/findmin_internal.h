@@ -1087,11 +1087,13 @@ Expr* nm_minimize_driver(Expr* res, const char* fn_name);
  * monitors.  x (k) is the start in and the result out.  bits > 0: refined by
  * Gauss-Newton at that MPFR precision.  *result receives {sum of squares,
  * {result_vars[j] -> value, ...}} (owned).  Returns 0 converged, 1
- * MaxIterations reached, 2 stalled, -1 failed (not real at the start). */
+ * MaxIterations reached, 2 stalled, -1 failed (not real at the start), -2
+ * (only with require_template, before any work) when the residuals are not
+ * one template over data columns -- the long-sum gate of Automatic. */
 int find_fit_lm_residuals(Expr* resid, Expr** vars, size_t k, double* x,
                           const FmBox* boxes, int64_t maxit, double ag, double pg,
                           Expr* evalmon, Expr* stepmon, long bits,
-                          Expr** result_vars, Expr** result);
+                          Expr** result_vars, Expr** result, bool require_template);
 
 /* FindMinimum's driver under another head's name (findmin_driver.c). */
 Expr* findmin_driver_named(Expr* res, const char* fn_name);

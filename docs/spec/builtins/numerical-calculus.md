@@ -3200,7 +3200,7 @@ variables.)
 | n = 1, no constraint  | Brent          |
 | n = 1 with constraints | QuasiNewton (projected for a box; SQP / augmented Lagrangian for general constraints) |
 | n >= 2                | QuasiNewton (BFGS) |
-| n >= 2, unconstrained sum of at most 2000 squares, machine precision | LevenbergMarquardt, then the gradient polish |
+| n >= 2, unconstrained sum of squares, machine precision | LevenbergMarquardt, then the gradient polish (a templated sum of more than 2000 squares: LM's answer) |
 | `{x, x0, x1}` (1D)    | Brent (two-start bracket search) |
 | `{{x, x0, x1}, {y, y0, y1}, ...}` | Powell (principal axis, derivative-free; machine precision, no general constraint) |
 
@@ -3236,9 +3236,28 @@ QuasiNewton stops at `b -> 0.3945` with `lstol`, and so does ours), while LM
 gives `{a -> 2.*^8, b -> 0.3}`.  LM's point then gets the gradient polish, so
 Rosenbrock is `{0., {x -> 1., y -> 1.}}` to the last bit.  Not taken for one
 variable (Brent), the two-start form, a user `Gradient`, a `WorkingPrecision`,
-or a sum of more than 2000 squares (FindFit's LM differentiates and compiles the
-residuals term by term, which then costs more than the quasi-Newton; an
-objective naming a data list that long skips the probe without evaluating it).
+or a sum of more than 2000 squares that is not one residual template.
+
+**Long sums of squares.** A sum built from data, such as
+`Total[(a Exp[b xs] - ys)^2]` over `10^5` points, reaches FindMinimum as `10^5`
+residual expressions that differ only in their numbers.
+- `find_fit_lm_residuals` anti-unifies them: the first residual, with every
+  numeric leaf that varies across them replaced by a data symbol, is the
+  template, and the varying leaves become data columns.
+- The residual vector is then an ordinary FindFit model over those columns,
+  compiled once.
+- Any structural difference declines (a term that vanishes at one data point,
+  at most 64 varying leaves), and then the residuals are taken one by one.
+- A long templated sum under Automatic returns LM's answer without the
+  gradient polish, which would evaluate the whole interpreted sum again.
+- Machine precision only: a WorkingPrecision refines over the residuals' own
+  numbers.
+
+On `10^5` points, LM went from 12.4 s to 0.13 s and Automatic from 47.7 s to
+0.5 s (the reference: 13 s for both). The start-value check (`nrnum`)
+is deferred on the LM path, which evaluates the residuals itself; an explicit
+`"QuasiNewton"` on such a sum still evaluates and differentiates it whole (50 s;
+the reference 16 s).
 
 **Two-start accuracy.** Powell's Brent line searches stop on the bracket width
 only; an absolute test `|phi| < 10^-AccuracyGoal` stopped every line search of
