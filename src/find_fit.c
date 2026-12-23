@@ -1076,29 +1076,41 @@ static FfLmStatus ff_lm(FfProblem* P, double* p, double* Fout) {
                 for (size_t i = 0; i < n; i++) J[j * m + i] *= P->rscale;
         for (size_t q = 0; q < P->ns; q++)
             for (size_t j = 0; j < k; j++) J[j * m + n + q] = P->S[q * k + j];
+        ff_gram(J, r, m, k, G, g);
         /* Columns far apart in size (a parameter at 1e-200 next to one at 1:
          * its column is 1 while the other's is 1e-200) overflow or underflow
          * J'J itself.  Then the step is solved in u_j = cs_j p_j, the columns
          * divided by their norms (exact up to rounding: the Marquardt scaling
-         * below is by those norms anyway), and converted back. */
+         * below is by those norms anyway), and converted back.  Detected from
+         * J'J's diagonal, which the sweep has just formed -- a separate pass
+         * over J every iteration cost ~20% of a 1e6-point fit. */
         {
-            double cmin = INFINITY, cmax = 0.0;
+            double gmin = INFINITY, gmax = 0.0;
+            bool bad = false;
             for (size_t j = 0; j < k; j++) {
-                double c2 = 0.0, sc = 0.0;
-                for (size_t i = 0; i < m; i++) sc = fmax(sc, fabs(J[j * m + i]));
-                if (sc > 0.0) {
-                    for (size_t i = 0; i < m; i++) { double v = J[j * m + i] / sc; c2 += v * v; }
-                    cs[j] = sc * sqrt(c2);
-                } else cs[j] = 0.0;
-                if (cs[j] > 0.0) { cmin = fmin(cmin, cs[j]); cmax = fmax(cmax, cs[j]); }
+                double gj = G[j * k + j];
+                if (!isfinite(gj)) { bad = true; break; }
+                if (gj > 0.0) { gmin = fmin(gmin, gj); gmax = fmax(gmax, gj); continue; }
+                for (size_t i = 0; i < m; i++)        /* 0: underflowed, or a dead column? */
+                    if (J[j * m + i] != 0.0) { bad = true; break; }
+                if (bad) break;
             }
-            bool eq = cmax > 0.0 && (cmax > 1e150 || cmin < 1e-150 || cmax > 1e100 * cmin);
-            for (size_t j = 0; j < k; j++) {
-                if (!eq || !(cs[j] > 0.0)) { cs[j] = 1.0; continue; }
-                for (size_t i = 0; i < m; i++) J[j * m + i] /= cs[j];
+            bool eq = bad || (gmax > 0.0 && (gmax > 1e290 || gmin < 1e-290 || gmax > 1e200 * gmin));
+            if (eq) {
+                for (size_t j = 0; j < k; j++) {
+                    double c2 = 0.0, sc = 0.0;
+                    for (size_t i = 0; i < m; i++) sc = fmax(sc, fabs(J[j * m + i]));
+                    if (sc > 0.0) {
+                        for (size_t i = 0; i < m; i++) { double v = J[j * m + i] / sc; c2 += v * v; }
+                        cs[j] = sc * sqrt(c2);
+                        for (size_t i = 0; i < m; i++) J[j * m + i] /= cs[j];
+                    } else cs[j] = 1.0;
+                }
+                ff_gram(J, r, m, k, G, g);
+            } else {
+                for (size_t j = 0; j < k; j++) cs[j] = 1.0;
             }
         }
-        ff_gram(J, r, m, k, G, g);
         /* Marquardt scaling by the CURRENT column norms (diag(J'J)), not
          * MINPACK's running maximum: when a parameter's column shrinks by
          * orders of magnitude during the solve -- a(1 + b x + c x^2) with the

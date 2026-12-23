@@ -4073,15 +4073,22 @@ stays unevaluated.
 ### Performance
 
 Measured against scipy `curve_fit` (numpy 2, MINPACK) and wolframscript
-`FindFit`, all on the same machine:
+`FindFit`, all on the same machine (re-measured at v0.7384, after both
+adversarial rounds; Mathilda's large-n numbers are within noise of v0.7374's
+when both are timed back to back):
 
 | Problem | Mathilda | scipy | wolframscript |
 |---|---|---|---|
-| `a Exp[b x]`, 9 points | 97 µs | 285 µs | 539 µs |
-| `a x^2 + b x + c`, 9 points | 24 µs | 228 µs | 54 µs |
-| `a Exp[-k x] + c`, 10^5 points | 24 ms | 28.5 ms (analytic jac) | 114 ms |
-| `a Exp[-k x] + c`, 10^6 points | 197 ms | 484 ms | 1.89 s |
-| `A Sin[w t + p]`, 10^5 points | 25 ms | — | 134 ms |
+| `a Exp[b x]`, 9 points | 78 µs | 288 µs | 500 µs |
+| `a x^2 + b x + c`, 9 points | 21 µs | 236 µs | 183 µs |
+| `a Exp[-k x] + c`, 10^5 points | 28 ms | 29 ms (analytic jac) | 119 ms |
+| `a Exp[-k x] + c`, 10^6 points | 142 ms | 485 ms | 1.86 s |
+| `A Sin[w t + p]`, 10^5 points | 32 ms | — | 138 ms |
+
+FindMinimum on the same data written as a sum of squares,
+`Total[(a Exp[b xs] - ys)^2]` with 10^5 points, is 0.13 s with
+`"LevenbergMarquardt"` and 0.5 s with Automatic (the reference: 13 s each), through
+the residual templates above.
 
 The profile that led here also found `E^x` on a packed array taking the
 interpreter's element-by-element path, ~70× slower than `Exp`. It now uses
