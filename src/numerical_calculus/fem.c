@@ -40,6 +40,8 @@
 #include "fem.h"
 #include "fem_mesh.h"
 #include "fem_chol.h"
+#include "fem1d.h"
+#include "fem_time.h"
 #include "ndsolve_common.h"
 #include "../sym_names.h"
 #include "../sym_intern.h"
@@ -726,12 +728,19 @@ typedef struct {
     Coo K, M;            /* over the free nodes */
     double* F;           /* load over the free nodes */
     bool symmetric;
+    /* evolution problems (fem_ndsolve_time): the free x fixed couplings of K
+     * and M (columns are mesh node indices), and which DirichletCondition
+     * fixed each node (-1: free) */
+    bool want_couple;
+    Coo Kc, Mc;
+    int* fixk;
 } FemSystem;
 
 static void fem_system_free(FemSystem* S) {
     fem_mesh_free(&S->mesh);
     free(S->map); free(S->ufix); free(S->F);
     coo_free(&S->K); coo_free(&S->M);
+    coo_free(&S->Kc); coo_free(&S->Mc); free(S->fixk);
 }
 
 /* Coordinates of the free nodes, for the nested-dissection ordering. */
@@ -752,6 +761,10 @@ static bool fem_assemble(const FemPde* P, FemSystem* S, bool want_mass, bool wan
     /* Dirichlet nodes */
     S->map = malloc(sizeof(int64_t) * (size_t)nn);
     S->ufix = calloc((size_t)nn, sizeof(double));
+    if (S->want_couple) {
+        S->fixk = malloc(sizeof(int) * (size_t)nn);
+        for (int64_t i = 0; i < nn; i++) S->fixk[i] = -1;
+    }
     int64_t nf = 0;
     for (int64_t i = 0; i < nn; i++) {
         S->map[i] = -2;
@@ -766,6 +779,7 @@ static bool fem_assemble(const FemPde* P, FemSystem* S, bool want_mass, bool wan
                     *why = "a Dirichlet value is not numeric"; return false;
                 }
                 S->map[i] = -1; S->ufix[i] = v;
+                if (S->fixk) S->fixk[i] = k;
                 break;
             }
         }
@@ -792,12 +806,13 @@ static bool fem_assemble(const FemPde* P, FemSystem* S, bool want_mass, bool wan
                     *why = "a Dirichlet value is not numeric"; return false;
                 }
                 S->map[i] = -1; S->ufix[i] = v;
+                if (S->fixk) S->fixk[i] = k;
             }
         }
     }
     for (int64_t i = 0; i < nn; i++) if (S->map[i] == -2) S->map[i] = nf++;
     S->nfree = nf;
-    S->K.n = nf; S->M.n = nf;
+    S->K.n = nf; S->M.n = nf; S->Kc.n = nf; S->Mc.n = nf;
     if (want_load) S->F = calloc((size_t)(nf ? nf : 1), sizeof(double));
 
     /* quadrature points of every element, for batch field evaluation */
@@ -863,8 +878,12 @@ static bool fem_assemble(const FemPde* P, FemSystem* S, bool want_mass, bool wan
                 if (gj >= 0) {
                     coo_add(&S->K, gi, gj, Ke[i][j]);
                     if (want_mass) coo_add(&S->M, gi, gj, Me[i][j]);
-                } else if (want_load) {
-                    S->F[gi] -= Ke[i][j] * S->ufix[t[j]];
+                } else {
+                    if (want_load) S->F[gi] -= Ke[i][j] * S->ufix[t[j]];
+                    if (S->want_couple) {
+                        coo_add(&S->Kc, gi, t[j], Ke[i][j]);
+                        if (want_mass) coo_add(&S->Mc, gi, t[j], Me[i][j]);
+                    }
                 }
             }
             if (want_load) S->F[gi] += Fe[i];
@@ -913,7 +932,10 @@ static bool fem_assemble(const FemPde* P, FemSystem* S, bool want_mass, bool wan
                             if (a == 0.0) continue;
                             int64_t gj = S->map[nd3[j]];
                             if (gj >= 0) coo_add(&S->K, gi, gj, a);
-                            else if (want_load) S->F[gi] -= a * S->ufix[nd3[j]];
+                            else {
+                                if (want_load) S->F[gi] -= a * S->ufix[nd3[j]];
+                                if (S->want_couple) coo_add(&S->Kc, gi, nd3[j], a);
+                            }
                         }
                     }
                 }
@@ -957,9 +979,18 @@ static Expr* fem_function_expr(Expr* meshE, const FemMesh* m, const double* vals
 }
 
 bool fem_is_mesh_function(const Expr* table) {
-    return head_is((Expr*)table, SYM_FEMFunction) && table->data.function.arg_count == 2
+    return head_is((Expr*)table, SYM_FEMFunction)
+        && (table->data.function.arg_count == 2 || table->data.function.arg_count == 4)
         && head_is(table->data.function.args[0], SYM_FEMMesh)
         && table->data.function.args[0]->data.function.arg_count == 4;
+}
+
+/* A mesh function of space only (the NIntegrate / ContourPlot paths); the
+ * 4-argument form is an evolution solution over (t, x, y). */
+static Expr* fem_interp_apply_time(Expr* ifun, Expr** call_args, size_t argc);
+static Expr* fem_ndsolve_time(Expr* res);
+static bool fem_mf_static(const Expr* table) {
+    return fem_is_mesh_function(table) && table->data.function.arg_count == 2;
 }
 
 /* Point location: a uniform bucket grid over the elements' bounding boxes. */
@@ -1192,6 +1223,7 @@ static bool fem_eval_point(const FemLocator* L, const double* V, int dx, int dy,
 Expr* fem_interp_apply(Expr* ifun, Expr** call_args, size_t argc) {
     Expr* table = ifun->data.function.args[1];
     Expr* meshE = table->data.function.args[0];
+    if (table->data.function.arg_count == 4) return fem_interp_apply_time(ifun, call_args, argc);
     if (argc == 1 && call_args[0]->type == EXPR_STRING) {
         const char* p = call_args[0]->data.string;
         if (strcmp(p, "Domain") == 0) return expr_copy(ifun->data.function.args[0]);
@@ -1275,7 +1307,7 @@ static Expr* fem_find_mesh(const Expr* e, Expr* found, bool* clash) {
     if (!e || e->type != EXPR_FUNCTION) return found;
     const Expr* h = e->data.function.head;
     if (head_is((Expr*)h, SYM_InterpolatingFunction) && h->data.function.arg_count >= 2
-        && fem_is_mesh_function(h->data.function.args[1])) {
+        && fem_mf_static(h->data.function.args[1])) {
         Expr* m = h->data.function.args[1]->data.function.args[0];
         if (found && found != m && !expr_eq(found, m)) *clash = true;
         if (!found) found = m;
@@ -1294,7 +1326,7 @@ static int fem_collect_calls(const Expr* e, const Expr** calls, int n) {
     if (!e || e->type != EXPR_FUNCTION) return n;
     const Expr* h = e->data.function.head;
     if (head_is((Expr*)h, SYM_InterpolatingFunction) && h->data.function.arg_count >= 2
-        && fem_is_mesh_function(h->data.function.args[1]) && e->data.function.arg_count == 2) {
+        && fem_mf_static(h->data.function.args[1]) && e->data.function.arg_count == 2) {
         for (int k = 0; k < n; k++) if (expr_eq(calls[k], e)) return n;
         if (n < FEM_MAXCALLS) calls[n++] = e;
         else return FEM_MAXCALLS + 1;
@@ -1749,7 +1781,7 @@ static void femfn_init(FemFn* F, Expr* body, const char* xv, const char* yv) {
      * mesh directly (the eigenfunction of a nodal-line plot) */
     const Expr* h = body->type == EXPR_FUNCTION ? body->data.function.head : NULL;
     if (h && body->data.function.arg_count == 2 && head_is((Expr*)h, SYM_InterpolatingFunction)
-        && h->data.function.arg_count == 2 && fem_is_mesh_function(h->data.function.args[1])
+        && h->data.function.arg_count == 2 && fem_mf_static(h->data.function.args[1])
         && body->data.function.args[0]->type == EXPR_SYMBOL && body->data.function.args[0]->data.symbol.name == xv
         && body->data.function.args[1]->type == EXPR_SYMBOL && body->data.function.args[1]->data.symbol.name == yv) {
         Expr* table = h->data.function.args[1];
@@ -2136,6 +2168,23 @@ Expr* fem_ndsolve(Expr* res) {
     Expr** A = res->data.function.args;
     size_t argc = res->data.function.arg_count;
     const char* why = NULL;
+    /* an interval ({x} in Line / Interval), steady or with a time range
+     * first: the 1-D elements of fem1d.c */
+    {
+        const char* xv; double xa, xb;
+        int ri = (argc > 3 && fem1d_region(A[3], &xv, &xa, &xb)) ? 3
+               : (argc > 2 && fem1d_region(A[2], &xv, &xa, &xb)) ? 2 : -1;
+        if (ri > 0) {
+            bool declined = true;
+            Expr* r = fem1d_solve(A[0], A[1], ri == 3 ? A[2] : NULL, xv, xa, xb, A + ri + 1,
+                                  argc - (size_t)ri - 1, &declined);
+            if (declined) mth_message("NDSolve", "femfail", "The equations are not a linear second-order "
+                                      "problem on the interval the finite element method supports.");
+            return r;
+        }
+    }
+    /* a time range first, then {x, y} in region: an evolution equation */
+    if (argc > 3 && fem_is_region_spec(A[3]) && head_is(A[2], SYM_List)) return fem_ndsolve_time(res);
     FemSpec F;
     if (argc < 3 || !fem_read_spec(A[1], A[2], &F, &why)) {
         if (why) mth_message("NDSolve", "femspec", "%s.", why);
@@ -2538,6 +2587,433 @@ static Expr* builtin_ndeigensystem(Expr* res) { return fem_eigen(res, true); }
 /* ------------------------------------------------------------------ */
 /*  Registration                                                       */
 /* ------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------------ */
+/*  Evolution problems: heat and wave equations on a region            */
+/* ------------------------------------------------------------------ */
+
+/* e with t replaced by the value tv (evaluated); e borrowed. */
+static Expr* fem_at_t(Expr* e, const char* tvar, double tv) {
+    if (!e) return NULL;
+    Expr* l = expr_new_symbol(tvar); Expr* v = expr_new_real(tv);
+    Expr* r = nd_replace_all(expr_copy(e), &l, &v, 1);
+    expr_free(l); expr_free(v);
+    return r;
+}
+
+/* Rewrite every application of u in e: u[t, x, y] -> u[x, y],
+ * Derivative[0, i, j][u][t, x, y] -> Derivative[i, j][u][x, y],
+ * Derivative[k, 0, 0][u][t, x, y] -> the symbols Ut (k = 1), Utt (k = 2).
+ * False when u appears otherwise (a mixed space-time derivative, another
+ * point). */
+static Expr* fem_drop_t(const Expr* e, const char* u, const char* tv, const char* xv, const char* yv,
+                        Expr* Ut, Expr* Utt, bool* ok) {
+    if (!e) return NULL;
+    if (e->type == EXPR_FUNCTION && e->data.function.arg_count == 3) {
+        const Expr* h = e->data.function.head;
+        int o[3] = { 0, 0, 0 }; bool isu = false;
+        if (h->type == EXPR_SYMBOL && h->data.symbol.name == u) isu = true;
+        else if (h->type == EXPR_FUNCTION && h->data.function.arg_count == 1 && h->data.function.args[0]->type == EXPR_SYMBOL
+                 && h->data.function.args[0]->data.symbol.name == u && head_is(h->data.function.head, SYM_Derivative)
+                 && h->data.function.head->data.function.arg_count == 3) {
+            isu = true;
+            for (int k = 0; k < 3; k++) {
+                const Expr* d = h->data.function.head->data.function.args[k];
+                if (d->type != EXPR_INTEGER) { *ok = false; return expr_copy((Expr*)e); }
+                o[k] = (int)d->data.integer;
+            }
+        }
+        if (isu) {
+            const Expr* const* a = (const Expr* const*)e->data.function.args;
+            bool plain = a[0]->type == EXPR_SYMBOL && a[0]->data.symbol.name == tv
+                      && a[1]->type == EXPR_SYMBOL && a[1]->data.symbol.name == xv
+                      && a[2]->type == EXPR_SYMBOL && a[2]->data.symbol.name == yv;
+            if (!plain || (o[0] && (o[1] || o[2])) || o[0] > 2) { *ok = false; return expr_copy((Expr*)e); }
+            if (o[0] == 1) return expr_copy(Ut);
+            if (o[0] == 2) return expr_copy(Utt);
+            FemPde Q; memset(&Q, 0, sizeof Q); Q.u = u; Q.xv = xv; Q.yv = yv;
+            return fem_ulit(&Q, o[1], o[2]);
+        }
+    }
+    if (e->type == EXPR_FUNCTION) {
+        size_t n = e->data.function.arg_count;
+        Expr** args = malloc(sizeof(Expr*) * (n ? n : 1));
+        for (size_t i = 0; i < n; i++) args[i] = fem_drop_t(e->data.function.args[i], u, tv, xv, yv, Ut, Utt, ok);
+        Expr* r = expr_new_function(fem_drop_t(e->data.function.head, u, tv, xv, yv, Ut, Utt, ok), args, n);
+        free(args);
+        return r;
+    }
+    return expr_copy((Expr*)e);
+}
+
+/* the load of the source r(t) and NeumannValue g0(t) terms (Dirichlet
+ * couplings apart): what fem_assemble puts in F, at time t */
+typedef struct {
+    FemPde* P;              /* the operator at t0 (coefficients, predicates)    */
+    FemSystem* S;
+    const char* tv;
+    Expr* r_t;              /* the source as a function of t (owned)           */
+    Expr* nvg0_t[FEM_MAXCOND];
+    Expr* dc_t[FEM_MAXCOND], *dcd_t[FEM_MAXCOND], *dcdd_t[FEM_MAXCOND];
+    int64_t* fixnodes; int64_t nfixed;
+} FemTimeCtx;
+
+static bool fem_time_source(void* ctx, double t, double* F) {
+    FemTimeCtx* C = (FemTimeCtx*)ctx;
+    FemPde* P = C->P; FemSystem* S = C->S;
+    /* re-assemble the load only, on a scratch system sharing the mesh and map */
+    FemPde Q = *P;
+    Q.r = fem_at_t(C->r_t, C->tv, t);
+    for (int k = 0; k < P->nnv; k++) Q.nv_g0[k] = fem_at_t(C->nvg0_t[k], C->tv, t);
+    double z;
+    if (Q.r && fem_num(Q.r, &z) && z == 0.0) { expr_free(Q.r); Q.r = NULL; }
+    FemSystem T; memset(&T, 0, sizeof T);
+    T.mesh = S->mesh;
+    /* fem_assemble recomputes the map from the conditions: no fixed values
+     * enter (ufix = 0 here; the couplings carry them separately) */
+    for (int k = 0; k < Q.ndc; k++) Q.dc_val[k] = NULL;
+    Expr* zero = expr_new_integer(0);
+    Expr* dsave[FEM_MAXCOND];
+    for (int k = 0; k < Q.ndc; k++) { dsave[k] = P->dc_val[k]; Q.dc_val[k] = zero; }
+    const char* why = NULL;
+    bool ok = fem_assemble(&Q, &T, false, true, &why);
+    if (ok) memcpy(F, T.F, sizeof(double) * (size_t)S->nfree);
+    T.mesh.x = NULL; T.mesh.tri = NULL; T.mesh.curved = NULL; T.mesh.bedge = NULL; T.mesh.bnode = NULL;
+    free(T.map); free(T.ufix); free(T.F); coo_free(&T.K); coo_free(&T.M);
+    expr_free(zero);
+    expr_free(Q.r);
+    for (int k = 0; k < P->nnv; k++) expr_free(Q.nv_g0[k]);
+    (void)dsave;
+    return ok;
+}
+
+static bool fem_time_fixed(void* ctx, double t, double* g, double* gd, double* gdd) {
+    FemTimeCtx* C = (FemTimeCtx*)ctx;
+    FemSystem* S = C->S;
+    for (int64_t q = 0; q < C->nfixed; q++) {
+        int64_t i = C->fixnodes[q];
+        int k = S->fixk[i];
+        double x = S->mesh.x[2 * i], y = S->mesh.x[2 * i + 1];
+        Expr* e0 = fem_at_t(C->dc_t[k], C->tv, t);
+        bool ok = fem_field(e0, C->P->xv, C->P->yv, &x, &y, 1, &g[i]);
+        expr_free(e0);
+        if (ok && gd) { Expr* e1 = fem_at_t(C->dcd_t[k], C->tv, t); ok = fem_field(e1, C->P->xv, C->P->yv, &x, &y, 1, &gd[i]); expr_free(e1); }
+        if (ok && gdd) { Expr* e2 = fem_at_t(C->dcdd_t[k], C->tv, t); ok = fem_field(e2, C->P->xv, C->P->yv, &x, &y, 1, &gdd[i]); expr_free(e2); }
+        if (!ok) return false;
+    }
+    return true;
+}
+
+static Expr* fem_ndsolve_time(Expr* res) {
+    Expr** A = res->data.function.args;
+    size_t argc = res->data.function.arg_count;
+    const char* why = NULL;
+    Expr* tr = A[2];
+    if (!head_is(tr, SYM_List) || tr->data.function.arg_count != 3 || tr->data.function.args[0]->type != EXPR_SYMBOL) return NULL;
+    const char* tv = tr->data.function.args[0]->data.symbol.name;
+    double t0, t1;
+    if (!fem_num(tr->data.function.args[1], &t0) || !fem_num(tr->data.function.args[2], &t1)) return NULL;
+    /* the unknown: u or u[t, x, y] */
+    FemSpec F; memset(&F, 0, sizeof F);
+    Expr* rs = A[3];
+    Expr* vs = rs->data.function.args[0];
+    if (vs->data.function.arg_count != 2 || vs->data.function.args[0]->type != EXPR_SYMBOL || vs->data.function.args[1]->type != EXPR_SYMBOL) {
+        mth_message("NDSolve", "femspec", "the spatial specification must be {x, y} in region."); return NULL;
+    }
+    F.xv = vs->data.function.args[0]->data.symbol.name; F.yv = vs->data.function.args[1]->data.symbol.name;
+    F.region = rs->data.function.args[1];
+    Expr* u = A[1];
+    if (head_is(u, SYM_List) && u->data.function.arg_count == 1) u = u->data.function.args[0];
+    if (u->type == EXPR_SYMBOL) F.u = u->data.symbol.name;
+    else if (u->type == EXPR_FUNCTION && u->data.function.head->type == EXPR_SYMBOL && u->data.function.arg_count == 3) {
+        F.u = u->data.function.head->data.symbol.name; F.applied = true;
+    } else { mth_message("NDSolve", "femspec", "the unknown must be u or u[t, x, y]."); return NULL; }
+    fem_mesh_options(A + 4, argc - 4, &F);
+
+    FemPde P; memset(&P, 0, sizeof P);
+    P.u = F.u; P.xv = F.xv; P.yv = F.yv;
+    Expr* Ut = expr_new_symbol(intern_symbol("NDSolve`FEM`Ut"));
+    Expr* Utt = expr_new_symbol(intern_symbol("NDSolve`FEM`Utt"));
+    Expr** eqs; size_t neq;
+    if (head_is(A[0], SYM_List)) { eqs = A[0]->data.function.args; neq = A[0]->data.function.arg_count; }
+    else { eqs = &A[0]; neq = 1; }
+    Expr* pde = NULL; Expr* ic[2] = { NULL, NULL };
+    bool ok = true;
+    Expr* dcs_t[FEM_MAXCOND]; int ndc = 0;
+    for (size_t i = 0; i < neq && ok; i++) {
+        Expr* e = eqs[i];
+        if (head_is(e, SYM_DirichletCondition) && e->data.function.arg_count == 2) {
+            /* DirichletCondition[u[t, x, y] == h(t, x, y), pred] -> read at t0, kept in t */
+            bool dok = true;
+            Expr* e2 = fem_drop_t(e, F.u, tv, F.xv, F.yv, Ut, Utt, &dok);
+            if (!dok) { expr_free(e2); ok = false; why = "a DirichletCondition must prescribe u[t, x, y]"; break; }
+            Expr* e0 = fem_at_t(e2, tv, t0);
+            ok = fem_read_dirichlet(&P, e0, &why);
+            if (ok) { dcs_t[ndc++] = expr_copy(e2->data.function.args[0]->data.function.args[1] == NULL ? NULL : e2); }
+            expr_free(e0); expr_free(e2);
+            continue;
+        }
+        if (!head_is(e, SYM_Equal) || e->data.function.arg_count != 2) { ok = false; why = "each item must be an equation or a DirichletCondition"; break; }
+        /* an initial condition: u or u_t at t = t0 */
+        Expr* L = e->data.function.args[0];
+        int k = -1;
+        if (L->type == EXPR_FUNCTION && L->data.function.arg_count == 3) {
+            double tz;
+            if (fem_num(L->data.function.args[0], &tz)) {
+                const Expr* h = L->data.function.head;
+                if (h->type == EXPR_SYMBOL && h->data.symbol.name == F.u) k = 0;
+                else if (h->type == EXPR_FUNCTION && h->data.function.arg_count == 1 && head_is(h->data.function.head, SYM_Derivative)
+                         && h->data.function.head->data.function.arg_count == 3
+                         && h->data.function.head->data.function.args[0]->type == EXPR_INTEGER
+                         && h->data.function.head->data.function.args[0]->data.integer == 1
+                         && h->data.function.head->data.function.args[1]->type == EXPR_INTEGER
+                         && h->data.function.head->data.function.args[1]->data.integer == 0) k = 1;
+                if (k < 0 || fabs(tz - t0) > 1e-12 * (fabs(t0) + 1) || ic[k]) { ok = false; why = "an initial condition must give u or its time derivative at the initial time"; break; }
+                ic[k] = e->data.function.args[1];
+                continue;
+            }
+        }
+        if (pde) { ok = false; why = "only one partial differential equation is supported"; break; }
+        pde = e;
+    }
+    if (ok && !pde) { ok = false; why = "there is no partial differential equation"; }
+    if (ok && !ic[0]) { ok = false; why = "the initial value u[t0, x, y] is missing"; }
+    double m1 = 0, m2 = 0;
+    Expr* Rs = NULL;
+    if (ok) {
+        Expr* R = eval_and_free(nd_call2(SYM_Subtract, expr_copy(pde->data.function.args[0]), expr_copy(pde->data.function.args[1])));
+        bool dok = true;
+        Expr* R2 = fem_drop_t(R, F.u, tv, F.xv, F.yv, Ut, Utt, &dok);
+        expr_free(R);
+        R2 = eval_and_free(R2);
+        if (!dok) { ok = false; why = "the equation has a mixed space-time derivative or u at a fixed point"; }
+        Expr* c1 = ok ? eval_and_free(nd_call2(SYM_D, expr_copy(R2), expr_copy(Ut))) : NULL;
+        Expr* c2 = ok ? eval_and_free(nd_call2(SYM_D, expr_copy(R2), expr_copy(Utt))) : NULL;
+        if (ok && !(fem_num(c1, &m1) && fem_num(c2, &m2))) { ok = false; why = "the time derivative must have a constant coefficient"; }
+        if (ok && m1 == 0 && m2 == 0) { ok = false; why = "the equation has no time derivative"; }
+        expr_free(c1); expr_free(c2);
+        if (ok) {
+            Expr* z = expr_new_integer(0);
+            Expr* lits[2] = { Ut, Utt }; Expr* subs[2] = { z, z };
+            Rs = nd_replace_all(R2, lits, subs, 2);
+            R2 = NULL;
+            expr_free(z);
+            /* a negative-definite spatial part (u_t == Laplacian[u]) is read
+             * as its negative by fem_read_operator: the time terms flip with it */
+            Expr* uxx = fem_ulit(&P, 2, 0);
+            Expr* s20 = expr_new_symbol(intern_symbol("NDSolve`FEM`s20"));
+            Expr* Rq = nd_replace_all(expr_copy(Rs), &uxx, &s20, 1);
+            Expr* cxx = eval_and_free(nd_call2(SYM_D, Rq, expr_copy(s20)));
+            double cx;
+            if (fem_num(cxx, &cx) && cx > 0) { m1 = -m1; m2 = -m2; }
+            expr_free(cxx); expr_free(uxx); expr_free(s20);
+        }
+        expr_free(R2);
+    }
+    /* the operator at t0 (its coefficients must not depend on t) */
+    FemTimeCtx C; memset(&C, 0, sizeof C);
+    if (ok) {
+        Expr* R0 = fem_at_t(Rs, tv, t0);
+        ok = fem_read_operator(&P, R0, false, &why);
+        expr_free(R0);
+        if (ok && (fem_contains_symbol(Rs, tv))) {
+            /* only the source and the Neumann values may depend on t: read the
+             * operator with t symbolic and compare the coefficients */
+            FemPde Pt; memset(&Pt, 0, sizeof Pt); Pt.u = F.u; Pt.xv = F.xv; Pt.yv = F.yv;
+            const char* w2 = NULL;
+            if (fem_read_operator(&Pt, Rs, false, &w2)) {
+                if (fem_contains_symbol(Pt.d, tv) || fem_contains_symbol(Pt.bx, tv) || fem_contains_symbol(Pt.by, tv)) {
+                    ok = false; why = "the coefficients of the operator must not depend on time";
+                } else {
+                    C.r_t = Pt.r; Pt.r = NULL;
+                    for (int k = 0; k < Pt.nnv && k < P.nnv; k++) { C.nvg0_t[k] = Pt.nv_g0[k]; Pt.nv_g0[k] = NULL; }
+                }
+            } else { ok = false; why = w2; }
+            fem_pde_free(&Pt);
+        } else if (ok) {
+            C.r_t = P.r ? expr_copy(P.r) : NULL;
+            for (int k = 0; k < P.nnv; k++) C.nvg0_t[k] = expr_copy(P.nv_g0[k]);
+        }
+    }
+    FemSystem S; memset(&S, 0, sizeof S);
+    S.want_couple = true;
+    if (ok) ok = fem_build_mesh(&F, &P, &S.mesh, &why);
+    if (ok) ok = fem_assemble(&P, &S, true, false, &why);
+    Expr* out = NULL;
+    if (ok) {
+        int64_t nn = S.mesh.nn, nf = S.nfree;
+        Csr K, M, Kc, Mc;
+        csr_from_coo(&S.K, 0.0, NULL, &K); csr_from_coo(&S.M, 0.0, NULL, &M);
+        S.Kc.n = nf; S.Mc.n = nf;
+        csr_from_coo(&S.Kc, 0.0, NULL, &Kc); csr_from_coo(&S.Mc, 0.0, NULL, &Mc);
+        double* xyf = fem_free_xy(&S);
+        /* the Dirichlet values in t, their derivatives */
+        Expr* tsym = expr_new_symbol(tv);
+        for (int k = 0; k < ndc; k++) {
+            Expr* e2 = dcs_t[k];
+            Expr* eq = e2->data.function.args[0];
+            Expr* ul = fem_ulit(&P, 0, 0);
+            Expr* val = expr_eq(eq->data.function.args[0], ul) ? eq->data.function.args[1] : eq->data.function.args[0];
+            expr_free(ul);
+            C.dc_t[k] = expr_copy(val);
+            C.dcd_t[k] = eval_and_free(nd_call2(SYM_D, expr_copy(val), expr_copy(tsym)));
+            C.dcdd_t[k] = eval_and_free(nd_call2(SYM_D, expr_copy(C.dcd_t[k]), expr_copy(tsym)));
+        }
+        expr_free(tsym);
+        C.P = &P; C.S = &S; C.tv = tv;
+        C.fixnodes = malloc(sizeof(int64_t) * (size_t)(nn ? nn : 1));
+        for (int64_t i = 0; i < nn; i++) if (S.map[i] < 0) C.fixnodes[C.nfixed++] = i;
+        /* initial values at the free nodes */
+        double* U0 = malloc(sizeof(double) * (size_t)(nf ? nf : 1));
+        double* V0 = calloc((size_t)(nf ? nf : 1), sizeof(double));
+        double* Xn = malloc(sizeof(double) * (size_t)nn); double* Yn = malloc(sizeof(double) * (size_t)nn);
+        double* vals = malloc(sizeof(double) * (size_t)nn);
+        for (int64_t i = 0; i < nn; i++) { Xn[i] = S.mesh.x[2 * i]; Yn[i] = S.mesh.x[2 * i + 1]; }
+        Expr* ic0 = fem_at_t(ic[0], tv, t0);
+        ok = fem_field(ic0, F.xv, F.yv, Xn, Yn, nn, vals);
+        expr_free(ic0);
+        for (int64_t i = 0; i < nn && ok; i++) if (S.map[i] >= 0) U0[S.map[i]] = vals[i];
+        if (ok && m2 != 0 && ic[1]) {
+            Expr* ic1 = fem_at_t(ic[1], tv, t0);
+            ok = fem_field(ic1, F.xv, F.yv, Xn, Yn, nn, vals);
+            expr_free(ic1);
+            for (int64_t i = 0; i < nn && ok; i++) if (S.map[i] >= 0) V0[S.map[i]] = vals[i];
+        }
+        if (!ok) why = "the initial data did not evaluate to real numbers";
+        FemTimeProblem T; memset(&T, 0, sizeof T);
+        T.n = nf; T.Krp = K.rp; T.Kci = K.ci; T.Kx = K.x; T.Mrp = M.rp; T.Mci = M.ci; T.Mx = M.x;
+        T.nfix = nn; T.Kcrp = Kc.rp; T.Kcci = Kc.ci; T.Kcx = Kc.x; T.Mcrp = Mc.rp; T.Mcci = Mc.ci; T.Mcx = Mc.x;
+        T.xy = xyf; T.symmetric = S.symmetric; T.torder = m2 != 0 ? 2 : 1; T.m1 = m1; T.m2 = m2;
+        T.source = fem_time_source; T.fixed = fem_time_fixed; T.ctx = &C;
+        T.source_const = !fem_contains_symbol(C.r_t, tv);
+        for (int k = 0; k < P.nnv; k++) if (fem_contains_symbol(C.nvg0_t[k], tv)) T.source_const = false;
+        T.fixed_const = true;
+        for (int k = 0; k < ndc; k++) if (fem_contains_symbol(C.dc_t[k], tv)) T.fixed_const = false;
+        T.U0 = U0; T.V0 = V0;
+        NdSolution sol;
+        if (ok && fem_time_solve(&T, A + 4, argc - 4, tv, t0, t0 < t1 ? t0 : t1, t0 < t1 ? t1 : t0, &sol)) {
+            size_t nt = sol.n, d = sol.d;
+            double* Vt = malloc(sizeof(double) * nt * (size_t)nn);
+            double* Dt = malloc(sizeof(double) * nt * (size_t)nn);
+            double* ts = malloc(sizeof(double) * nt);
+            double* g = calloc((size_t)nn, sizeof(double)); double* gd = calloc((size_t)nn, sizeof(double));
+            for (size_t i = 0; i < nt; i++) {
+                ts[i] = sol.ts[i];
+                fem_time_fixed(&C, sol.ts[i], g, gd, NULL);
+                for (int64_t j = 0; j < nn; j++) {
+                    int64_t m = S.map[j];
+                    Vt[i * (size_t)nn + (size_t)j] = m >= 0 ? sol.Ys[i * d + (size_t)m] : g[j];
+                    Dt[i * (size_t)nn + (size_t)j] = m >= 0 ? sol.dYs[i * d + (size_t)m] : gd[j];
+                }
+            }
+            free(g); free(gd);
+            Expr* meshE = fem_mesh_expr(&S.mesh, F.region);
+            Expr* targs[4] = { meshE, fem_packed(Vt, 2, (int64_t)nt, nn), fem_packed(ts, 1, (int64_t)nt, 0),
+                               fem_packed(Dt, 2, (int64_t)nt, nn) };
+            Expr* table = expr_new_function(expr_new_symbol(SYM_FEMFunction), targs, 4);
+            Expr* r0[2] = { expr_new_real(sol.ts[0] < sol.ts[nt - 1] ? sol.ts[0] : sol.ts[nt - 1]),
+                            expr_new_real(sol.ts[0] < sol.ts[nt - 1] ? sol.ts[nt - 1] : sol.ts[0]) };
+            Expr* r1[2] = { expr_new_real(S.mesh.bbox[0]), expr_new_real(S.mesh.bbox[1]) };
+            Expr* r2[2] = { expr_new_real(S.mesh.bbox[2]), expr_new_real(S.mesh.bbox[3]) };
+            Expr* dom[3] = { fem_list(r0, 2), fem_list(r1, 2), fem_list(r2, 2) };
+            Expr* ia[2] = { fem_list(dom, 3), table };
+            Expr* ifun = expr_new_function(expr_new_symbol(SYM_InterpolatingFunction), ia, 2);
+            Expr* lhs;
+            if (F.applied) {
+                Expr* ar[3] = { expr_new_symbol(tv), expr_new_symbol(F.xv), expr_new_symbol(F.yv) };
+                lhs = expr_new_function(expr_new_symbol(F.u), ar, 3);
+                Expr* ar2[3] = { expr_new_symbol(tv), expr_new_symbol(F.xv), expr_new_symbol(F.yv) };
+                ifun = expr_new_function(ifun, ar2, 3);
+            } else lhs = expr_new_symbol(F.u);
+            Expr* rule = nd_call2(SYM_Rule, lhs, ifun);
+            Expr* inner = fem_list(&rule, 1);
+            out = fem_list(&inner, 1);
+            nd_solution_free(&sol);
+        } else ok = false;
+        free(U0); free(V0); free(Xn); free(Yn); free(vals); free(xyf); free(C.fixnodes);
+        csr_free(&K); csr_free(&M); csr_free(&Kc); csr_free(&Mc);
+    }
+    if (!ok && why) mth_message("NDSolve", "femfail", "%s.", why);
+    expr_free(C.r_t);
+    for (int k = 0; k < FEM_MAXCOND; k++) { expr_free(C.nvg0_t[k]); expr_free(C.dc_t[k]); expr_free(C.dcd_t[k]); expr_free(C.dcdd_t[k]); }
+    for (int k = 0; k < ndc; k++) expr_free(dcs_t[k]);
+    expr_free(Rs); expr_free(Ut); expr_free(Utt);
+    fem_system_free(&S);
+    fem_pde_free(&P);
+    return out;
+}
+
+/* Evaluate an evolution mesh function at (t, x, y): the spatial interpolant
+ * of the bracketing time nodes, combined by cubic Hermite interpolation in t
+ * with the stored time derivatives. */
+static Expr* fem_interp_apply_time(Expr* ifun, Expr** call_args, size_t argc) {
+    Expr* table = ifun->data.function.args[1];
+    Expr* meshE = table->data.function.args[0];
+    if (argc == 1 && call_args[0]->type == EXPR_STRING) {
+        const char* p = call_args[0]->data.string;
+        if (strcmp(p, "Domain") == 0) return expr_copy(ifun->data.function.args[0]);
+        if (strcmp(p, "ElementMesh") == 0) return expr_copy(meshE);
+        if (strcmp(p, "Coordinates") == 0 || strcmp(p, "Grid") == 0)
+            return fem_list((Expr*[]){ expr_copy(table->data.function.args[2]), expr_copy(meshE->data.function.args[0]) }, 2);
+        if (strcmp(p, "ValuesOnGrid") == 0) return expr_copy(table->data.function.args[1]);
+        return NULL;
+    }
+    if (argc != 3) return NULL;
+    int dt = 0, dx = 0, dy = 0;
+    if (ifun->data.function.arg_count >= 3) {
+        Expr* ds = ifun->data.function.args[2];
+        if (!head_is(ds, SYM_List) || ds->data.function.arg_count != 3) return NULL;
+        for (int k = 0; k < 3; k++) if (ds->data.function.args[k]->type != EXPR_INTEGER) return NULL;
+        dt = (int)ds->data.function.args[0]->data.integer;
+        dx = (int)ds->data.function.args[1]->data.integer;
+        dy = (int)ds->data.function.args[2]->data.integer;
+        if (dt < 0 || dt > 1 || dx < 0 || dy < 0 || dx + dy > 2) return NULL;
+    }
+    FemLocator* L = fem_locator(meshE);
+    if (!L) return NULL;
+    Expr* te = table->data.function.args[2];
+    if (te->type != EXPR_NDARRAY) return NULL;
+    int64_t nt = te->data.ndarray.dims[0];
+    const double* ts = (const double*)te->data.ndarray.data;
+    const double* V = fem_buffer(table->data.function.args[1], nt * L->nn);
+    const double* D = fem_buffer(table->data.function.args[3], nt * L->nn);
+    double t, px, py;
+    if (!V || !D || nt < 2 || !nd_to_double(call_args[0], &t) || !nd_to_double(call_args[1], &px)
+        || !nd_to_double(call_args[2], &py) || !isfinite(t) || !isfinite(px) || !isfinite(py)) return NULL;
+    bool asc = ts[nt - 1] > ts[0];
+    double tlo = asc ? ts[0] : ts[nt - 1], thi = asc ? ts[nt - 1] : ts[0];
+    if (t < tlo - 1e-12 * (fabs(tlo) + 1) || t > thi + 1e-12 * (fabs(thi) + 1))
+        mth_message("InterpolatingFunction", "dmval", "Input value {%.6g, %.6g, %.6g} lies outside the range of data "
+                    "in the interpolating function. Extrapolation will be used.", t, px, py);
+    /* the bracketing nodes (a solution is ordered in t) */
+    int64_t lo = 0, hi = nt - 1;
+    while (hi - lo > 1) {
+        int64_t mid = (lo + hi) / 2;
+        bool left = asc ? (ts[mid] <= t) : (ts[mid] >= t);
+        if (left) lo = mid; else hi = mid;
+    }
+    double h = ts[hi] - ts[lo];
+    if (h == 0.0) { hi = lo + 1 < nt ? lo + 1 : lo; h = ts[hi] - ts[lo]; }
+    double s = h != 0.0 ? (t - ts[lo]) / h : 0.0;
+    double v0, v1, d0, d1;
+    bool outside = false;
+    if (!fem_eval_point(L, V + lo * L->nn, dx, dy, px, py, &v0, &outside)
+        || !fem_eval_point(L, V + hi * L->nn, dx, dy, px, py, &v1, &outside)
+        || !fem_eval_point(L, D + lo * L->nn, dx, dy, px, py, &d0, &outside)
+        || !fem_eval_point(L, D + hi * L->nn, dx, dy, px, py, &d1, &outside)) return NULL;
+    if (outside)
+        mth_message("InterpolatingFunction", "femdmval", "Input value {%.6g, %.6g} lies outside the range of data in the "
+                    "interpolating function. Extrapolation will be used.", px, py);
+    double r;
+    if (dt == 0) {
+        double h00 = (1 + 2 * s) * (1 - s) * (1 - s), h10 = s * (1 - s) * (1 - s), h01 = s * s * (3 - 2 * s), h11 = s * s * (s - 1);
+        r = h00 * v0 + h10 * h * d0 + h01 * v1 + h11 * h * d1;
+    } else {
+        double g00 = 6 * s * s - 6 * s, g10 = 3 * s * s - 4 * s + 1, g01 = -6 * s * s + 6 * s, g11 = 3 * s * s - 2 * s;
+        r = (g00 * v0 + g01 * v1) / h + g10 * d0 + g11 * d1;
+    }
+    return expr_new_real(r);
+}
 
 void fem_init(void) {
     SYM_DirichletCondition = intern_symbol("DirichletCondition");

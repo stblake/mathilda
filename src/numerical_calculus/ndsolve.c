@@ -5,6 +5,7 @@
 #include "ndsolve.h"
 #include "ndsolve_common.h"
 #include "fem.h"
+#include "fem1d.h"
 #include "ndsolve_compile.h"
 #include "ndsolve_events.h"
 #include "../sym_names.h"
@@ -399,7 +400,7 @@ static Expr* ndsolve_core(Expr* res, const char* forced_method) {
     size_t argc = res->data.function.arg_count;
 
     /* ---- an elliptic PDE on a region, {x, y} \[Element] reg: finite elements ---- */
-    if (fem_is_region_spec(A[2])) return fem_ndsolve(res);
+    if (fem_is_region_spec(A[2]) || (argc > 3 && fem_is_region_spec(A[3]))) return fem_ndsolve(res);  /* + time first (FEM) */
 
     /* ---- options (trailing) ---- */
     NdOpts o; nd_opts_default(&o);
@@ -436,6 +437,17 @@ static Expr* ndsolve_core(Expr* res, const char* forced_method) {
                 && r->data.function.args[0]->type == EXPR_SYMBOL) nranges++;
         }
         if (nranges >= 2) return nd_mol_solve(res, &o, forced_method);
+    }
+    /* Method -> "FiniteElement" on {x, a, b}: the 1-D finite element method (fem1d.c) */
+    if (fem1d_requested(A + 3, argc - 3) && head_is(A[2], SYM_List) && A[2]->data.function.arg_count == 3
+        && A[2]->data.function.args[0]->type == EXPR_SYMBOL) {
+        double xa, xb;
+        if (nd_eval_to_double(A[2]->data.function.args[1], o.spec, &xa) && nd_eval_to_double(A[2]->data.function.args[2], o.spec, &xb)) {
+            bool declined = true;
+            Expr* r = fem1d_solve(A[0], A[1], NULL, A[2]->data.function.args[0]->data.symbol.name,
+                                  xa < xb ? xa : xb, xa < xb ? xb : xa, A + 3, argc - 3, &declined);
+            if (!declined) return r;
+        }
     }
 
     /* ---- range {x, xmin, xmax} ---- */

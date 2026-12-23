@@ -1385,6 +1385,8 @@ set(COMMON_SRC
     ../src/numerical_calculus/fem.c
     ../src/numerical_calculus/fem_mesh.c
     ../src/numerical_calculus/fem_chol.c
+    ../src/numerical_calculus/fem1d.c
+    ../src/numerical_calculus/fem_time.c
     ../src/numerical_calculus/ndsolve_stencil.c
     ../src/numerical_calculus/ndsolve_operator.c
     ../src/numerical_calculus/ndsolve_compile.c
@@ -2288,6 +2290,8 @@ add_executable(ndsolve_pde_tests test_ndsolve_pde.c $<TARGET_OBJECTS:mathilda_co
 target_include_directories(ndsolve_pde_tests PRIVATE ../src ../src/numerical_calculus)
 add_executable(ndsolve_molvec_tests test_ndsolve_molvec.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(ndsolve_molvec_tests PRIVATE ../src ../src/numerical_calculus)
+add_executable(fem_evolution_tests test_fem_evolution.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(fem_evolution_tests PRIVATE ../src ../src/numerical_calculus)
 
 add_executable(fem_tests test_fem.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(fem_tests PRIVATE ../src ../src/numerical_calculus)

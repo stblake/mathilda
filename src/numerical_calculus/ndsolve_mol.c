@@ -34,6 +34,7 @@
 #include "ndsolve_compile.h"
 #include "ndsolve_mol_internal.h"
 #include "ndsolve_molvec.h"
+#include "fem1d.h"
 #include "../sym_names.h"
 #include "../sym_intern.h"
 #include "../eval.h"
@@ -1754,6 +1755,22 @@ Expr* nd_mol_solve(Expr* res, const NdOpts* o0, const char* forced_method) {
  *  Method of Lines solver (Phase 1)                                   *
  * ------------------------------------------------------------------ */
 static Expr* nd_mol_solve_canonical(Expr* res, const NdOpts* o0, const char* forced_method) {
+    /* "SpatialDiscretization" -> "FiniteElement" (or Method -> "FiniteElement")
+     * on one spatial interval: the 1-D finite element method */
+    if (res->data.function.arg_count > 4 && fem1d_requested(res->data.function.args + 4, res->data.function.arg_count - 4)
+        && head_is(res->data.function.args[3], SYM_List) && res->data.function.args[3]->data.function.arg_count == 3
+        && res->data.function.args[3]->data.function.args[0]->type == EXPR_SYMBOL) {
+        Expr* rx = res->data.function.args[3];
+        double xa, xb;
+        if (nd_eval_to_double(rx->data.function.args[1], numeric_machine_spec(), &xa)
+            && nd_eval_to_double(rx->data.function.args[2], numeric_machine_spec(), &xb)) {
+            bool declined = true;
+            Expr* r = fem1d_solve(res->data.function.args[0], res->data.function.args[1], res->data.function.args[2],
+                                  rx->data.function.args[0]->data.symbol.name, xa < xb ? xa : xb, xa < xb ? xb : xa,
+                                  res->data.function.args + 4, res->data.function.arg_count - 4, &declined);
+            if (!declined) return r;
+        }
+    }
     {   /* the vectorised engine first; it declines what it does not cover */
         bool declined = true;
         Expr* r = nd_molvec_solve(res, o0, forced_method, &declined);
