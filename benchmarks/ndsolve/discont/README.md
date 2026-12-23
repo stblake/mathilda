@@ -1,7 +1,7 @@
 # NDSolve discontinuity processing: benchmarks
 
 Right-hand sides with switching functions (`Sign`, `UnitStep`, `If`, `Floor`, `Abs`, `Max`, ...),
-against closed forms. Three scripts, one problem set:
+against closed forms. Three scripts, one problem set (outputs: `mathilda.txt`, `reference.txt`, `scipy.txt`):
 
 | Script | Runs |
 |---|---|
@@ -49,6 +49,24 @@ What the table shows:
 - **`WorkingPrecision -> 30`.** Mathilda's Taylor integrator crosses every surface at the working
   precision (the Coulomb oscillator in 20 steps, 1.3e-18).
 
-scipy `solve_ivp` (no processing; `rtol = atol = 1e-8`) is in `scipy.txt` once run: on the
-sliding problems its explicit methods chatter (hundreds of thousands of steps) and the implicit
-ones stall.
+## scipy `solve_ivp` (no processing; `rtol = atol = 1e-8`; `scipy.txt`)
+
+A run is stopped after 20 s.
+
+| Case | RK45 | DOP853 | Radau | BDF | LSODA |
+|---|---|---|---|---|---|
+| `-Sign[y - 1/2]` | no end (t = 0.81 at 20 s) | no end (0.51) | fails (status -1) | fails | no end (0.50) |
+| `UnitStep[t - 1]` | 1.6e-7, 31 steps | 2.7e-9 | 3.1e-9 | 2.3e-8 | 3.8e-9, 132 steps |
+| `Floor[t]` | 2.4e-6 | 3.1e-7 | 1.7e-8 | 6.9e-8 | 5.2e-8 |
+| `If[y > 0, -1, 1]` | no end (1.21) | no end (1.01) | fails | fails | no end (1.00) |
+| `Abs[y] - 1/2` | 1.2e-7 | 6.5e-8 | 5.0e-10 | 5.9e-6 | 1.1e-6 |
+| `Max[y, 1/2] - y^2` | 5.1e-8 | 1.3e-8 | 9.4e-11 | 2.6e-8 | 4.8e-8 |
+| Coulomb `x[20]` | no end (18.7) | no end (15.8) | 0.70 (wrong) | 199 (wrong) | no end (15.9) |
+| relay `x[10]` | 1.4e-5 | 2.8e-6 | 2.0e-9 | 9.0e-7 | 6.5e-7 |
+| 2-D sliding | no end (2.02) | no end (2.04) | fails | fails | no end (2.00) |
+| `Sign[Sin[50 t]]` | 0.38 (wrong) | 6.0e-7 | 0.38 (wrong) | 0.25 (wrong) | 2.5 (wrong) |
+| stiff `UnitStep` forcing | | | 0, 164 steps | 1.1e-16 | 0 |
+
+Without processing every scipy method either chatters on a sliding surface until stopped or gives
+up; on Coulomb friction two of them return wrong answers silently, and four of five miss crossings
+of `Sign[Sin[50 t]]`.

@@ -1,0 +1,53 @@
+sign-slide     RK45   did not finish in 20 s (reached t = 0.806219)
+sign-slide     DOP853 did not finish in 20 s (reached t = 0.510471)
+sign-slide     Radau  err=nan steps=3467 nfev=89713 t=6422.31ms status=-1
+sign-slide     BDF    err=nan steps=61 nfev=389 t=56.21ms status=-1
+sign-slide     LSODA  did not finish in 20 s (reached t = 0.501785)
+unitstep       RK45   err=1.55e-07 steps=31 nfev=326 t=4.34ms status=0
+unitstep       DOP853 err=2.73e-09 steps=33 nfev=746 t=8.53ms status=0
+unitstep       Radau  err=3.14e-09 steps=37 nfev=425 t=34.12ms status=0
+unitstep       BDF    err=2.34e-08 steps=52 nfev=124 t=18.81ms status=0
+unitstep       LSODA  err=3.77e-09 steps=132 nfev=189 t=1.94ms status=0
+floor          RK45   err=2.37e-06 steps=62 nfev=746 t=9.46ms status=0
+floor          DOP853 err=3.12e-07 steps=70 nfev=1706 t=19.71ms status=0
+floor          Radau  err=1.74e-08 steps=90 nfev=1192 t=97.33ms status=0
+floor          BDF    err=6.88e-08 steps=129 nfev=362 t=57.10ms status=0
+floor          LSODA  err=5.16e-08 steps=309 nfev=452 t=3.68ms status=0
+if-slide       RK45   did not finish in 20 s (reached t = 1.21127)
+if-slide       DOP853 did not finish in 20 s (reached t = 1.00745)
+if-slide       Radau  err=nan steps=2143 nfev=54780 t=3828.41ms status=-1
+if-slide       BDF    err=nan steps=45 nfev=299 t=40.09ms status=-1
+if-slide       LSODA  did not finish in 20 s (reached t = 1.00189)
+abs            RK45   err=1.15e-07 steps=29 nfev=176 t=2.53ms status=0
+abs            DOP853 err=6.49e-08 steps=6 nfev=74 t=0.99ms status=0
+abs            Radau  err=4.95e-10 steps=76 nfev=549 t=34.55ms status=0
+abs            BDF    err=5.94e-06 steps=76 nfev=160 t=20.74ms status=0
+abs            LSODA  err=1.10e-06 steps=39 nfev=85 t=0.64ms status=0
+max            RK45   err=5.13e-08 steps=24 nfev=218 t=3.71ms status=0
+max            DOP853 err=1.26e-08 steps=15 nfev=314 t=3.83ms status=0
+max            Radau  err=9.37e-11 steps=71 nfev=585 t=39.55ms status=0
+max            BDF    err=2.57e-08 steps=103 nfev=255 t=30.61ms status=0
+max            LSODA  err=4.80e-08 steps=73 nfev=169 t=1.59ms status=0
+coulomb x(20)  RK45   did not finish in 20 s (reached t = 18.7029)
+coulomb x(20)  DOP853 did not finish in 20 s (reached t = 15.8252)
+coulomb x(20)  Radau  err=7.01e-01 steps=50 nfev=377 t=19.39ms status=0
+coulomb x(20)  BDF    err=1.99e+02 steps=27 nfev=56 t=7.16ms status=0
+coulomb x(20)  LSODA  did not finish in 20 s (reached t = 15.9401)
+relay          RK45   err=1.38e-05 steps=90 nfev=1106 t=10.89ms status=0
+relay          DOP853 err=2.80e-06 steps=89 nfev=2102 t=19.76ms status=0
+relay          Radau  err=2.02e-09 steps=131 nfev=1946 t=120.07ms status=0
+relay          BDF    err=9.01e-07 steps=200 nfev=622 t=66.92ms status=0
+relay          LSODA  err=6.51e-07 steps=342 nfev=690 t=4.18ms status=0
+2d-slide       RK45   did not finish in 20 s (reached t = 2.01949)
+2d-slide       DOP853 did not finish in 20 s (reached t = 2.04019)
+2d-slide       Radau  err=nan steps=129 nfev=2333 t=147.69ms status=-1
+2d-slide       BDF    err=nan steps=137 nfev=599 t=76.12ms status=-1
+2d-slide       LSODA  did not finish in 20 s (reached t = 2.00199)
+sign-sin50     RK45   err=3.77e-01 steps=521 nfev=6884 t=83.16ms status=0
+sign-sin50     DOP853 err=6.05e-07 steps=820 nfev=21086 t=229.20ms status=0
+sign-sin50     Radau  err=3.77e-01 steps=1028 nfev=14863 t=1047.64ms status=0
+sign-sin50     BDF    err=2.51e-01 steps=757 nfev=2347 t=278.39ms status=0
+sign-sin50     LSODA  err=2.51e+00 steps=357 nfev=528 t=2.89ms status=0
+stiff-step     Radau  err=0.00e+00 steps=164 nfev=1387 t=88.60ms status=0
+stiff-step     BDF    err=1.11e-16 steps=198 nfev=450 t=51.47ms status=0
+stiff-step     LSODA  err=0.00e+00 steps=166 nfev=335 t=1.57ms status=0
