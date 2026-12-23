@@ -1088,3 +1088,50 @@ Expr* builtin_revolutionplot3d(Expr* res) {
     if (!body) { expr_free(angle); return NULL; }
     return coordinate_surface(res, body, angle, start, key);
 }
+
+/* ---- SphericalPlot3D ---- */
+
+/* Multiply by the radial unit vector, leaving the symbolic work to the
+ * iterator-local expansion in coordinate_surface. Polar angle t is
+ * measured from +z, azimuth p from +x towards +y. */
+static Expr* spherical_profile(Expr* radius, Expr* t, Expr* p) {
+    Expr* sint = expr_new_function(expr_new_symbol(SYM_Sin), (Expr*[]){ expr_copy(t) }, 1);
+    Expr* cost = expr_new_function(expr_new_symbol(SYM_Cos), (Expr*[]){ expr_copy(t) }, 1);
+    Expr* sinp = expr_new_function(expr_new_symbol(SYM_Sin), (Expr*[]){ expr_copy(p) }, 1);
+    Expr* cosp = expr_new_function(expr_new_symbol(SYM_Cos), (Expr*[]){ expr_copy(p) }, 1);
+    Expr* v[3] = {
+        expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_copy(sint), cosp }, 2),
+        expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ sint, sinp }, 2),
+        cost
+    };
+    Expr* point[2] = { expr_copy(radius), expr_new_function(expr_new_symbol(SYM_List), v, 3) };
+    return expr_new_function(expr_new_symbol(SYM_Times), point, 2);
+}
+
+Expr* builtin_sphericalplot3d(Expr* res) {
+    size_t argc = res->data.function.arg_count;
+    Expr** a = res->data.function.args;
+    if (argc < 3 || !is_iterator_3d(a[1]) || !is_iterator_3d(a[2])) return NULL;
+    Expr* flat = plot_splice_option_lists(res, 3);
+    if (flat) return flat;
+    for (size_t i = 3; i < argc; i++)
+        if (!is_rule_arg(a[i])) return NULL;
+
+    Expr* t = a[1]->data.function.args[0];
+    Expr* p = a[2]->data.function.args[0];
+    Expr* body;
+    if (surface_list(a[0])) {
+        size_t n = a[0]->data.function.arg_count;
+        if (n == 0) return NULL;
+        Expr** points = malloc(n * sizeof(*points));
+        for (size_t i = 0; i < n; i++)
+            points[i] = spherical_profile(a[0]->data.function.args[i], t, p);
+        body = expr_new_function(expr_new_symbol(SYM_List), points, n);
+        free(points);
+    } else {
+        Expr* rd = plot_redispatch_list_body(res, 2);
+        if (rd) return rd;
+        body = spherical_profile(a[0], t, p);
+    }
+    return coordinate_surface(res, body, expr_copy(a[2]), 3, NULL);
+}

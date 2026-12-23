@@ -677,6 +677,14 @@ void graphics_init(void) {
     symtab_set_docstring("RevolutionAxis",
         "RevolutionAxis\n\tAxis through the origin for RevolutionPlot3D. Default {0, 0, 1}.");
 
+    symtab_add_builtin("SphericalPlot3D", builtin_sphericalplot3d);
+    symtab_get_def("SphericalPlot3D")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("SphericalPlot3D",
+        "SphericalPlot3D[r, {t, tmin, tmax}, {p, pmin, pmax}]\n"
+        "\tPlot radius r at polar angle t from +z and azimuth p from +x toward +y. "
+        "A list of radii gives several surfaces in one Graphics3D. "
+        "Options and sampling as for ParametricPlot3D.");
+
     /* Lighting is an inert option keyword recognised by the renderer. */
     symtab_get_def("Lighting")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("Lighting",

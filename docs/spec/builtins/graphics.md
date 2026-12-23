@@ -58,6 +58,7 @@ color directives) with 3-coordinate `{x,y,z}` points instead of 2-coordinate
 | [`Plot3D`](#plot3d) | Surface plot of `f(x,y)` with orbit camera | `PlotPoints`, `Mesh`, `ColorFunction`, `RegionFunction`, `Lighting`, `BoxRatios` |
 | [`ParametricPlot3D`](#parametricplot3d) | Parametric space curves or surfaces in 3D | `ColorFunction`, `RegionFunction`, `Mesh` |
 | [`RevolutionPlot3D`](#revolutionplot3d) | Rotate one or more profiles about an axis | `RevolutionAxis`, `ParametricPlot3D` options |
+| [`SphericalPlot3D`](#sphericalplot3d) | Plot radii over polar and azimuthal angles | `ParametricPlot3D` options |
 | [`ComplexPlot3D`](#complexplot3d) | 3D surface `height=|f(z)|`, `color=Arg(f(z))` | `PlotPoints`, `ColorFunction`, `ColorFunctionScaling`, `RegionFunction`, `PlotLegends`, `Lighting` |
 
 ### Shared option cross-reference
@@ -1371,6 +1372,21 @@ are those of [ParametricPlot3D](#parametricplot3d).
 RevolutionPlot3D[x^2, {x, 0, 1}, {p, 0, Pi}, Mesh -> None]
 RevolutionPlot3D[{2 + Cos[t], Sin[t]}, {t, 0, 2 Pi}, PlotPoints -> {31, 61}]
 RevolutionPlot3D[x^2, {x, 0, 1}, RevolutionAxis -> "X"]
+```
+
+## SphericalPlot3D
+
+`SphericalPlot3D[r, {t, a, b}, {p, c, d}]` samples the radius `r` at
+polar angle `t` from the positive z axis and azimuth `p` from the
+positive x axis toward the positive y axis. Angles are in radians.
+Each point is `r {Sin[t] Cos[p], Sin[t] Sin[p], Cos[t]}`.
+The radius may be negative. A list of radii gives several surfaces
+in a single `Graphics3D`. Sampling and options are those of
+[ParametricPlot3D](#parametricplot3d).
+
+```wolfram
+SphericalPlot3D[1 + Cos[t], {t, 0, Pi}, {p, 0, 2 Pi}, Mesh -> None]
+SphericalPlot3D[{1, 2}, {t, 0, Pi}, {p, 0, 3 Pi/2}, PlotStyle -> {Red, Blue}]
 ```
 
 ## ListPlot

@@ -268,6 +268,7 @@ SKIP = {
     "ParametricPlot": "graphics: renders",
     "ParametricPlot3D": "graphics: renders",
     "RevolutionPlot3D": "graphics: renders",
+    "SphericalPlot3D": "graphics: renders",
     "PolarPlot": "graphics: renders",
     "ContourPlot": "graphics: renders",
     "DensityPlot": "graphics: renders",

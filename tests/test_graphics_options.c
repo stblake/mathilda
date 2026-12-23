@@ -187,6 +187,24 @@ void test_revolutionplot3d(void) {
 }
 
 
+void test_sphericalplot3d(void) {
+    assert_eval_eq("g = SphericalPlot3D[1 + Cos[t], {t, 0, Pi}, {p, 0, 2 Pi}, PlotPoints -> {4, 5}, Mesh -> None]; "
+                   "{Head[g], Count[g, _Polygon, Infinity]}", "{Graphics3D, 12}", 0);
+    assert_eval_eq("Cases[g, _Polygon, Infinity] === Cases[ParametricPlot3D["
+                   "(1 + Cos[t]) {Sin[t] Cos[p], Sin[t] Sin[p], Cos[t]}, {t, 0, Pi}, {p, 0, 2 Pi}, "
+                   "PlotPoints -> {4, 5}, Mesh -> None], _Polygon, Infinity]", "True", 0);
+    assert_eval_eq("Count[SphericalPlot3D[{1, 2}, {t, 0, Pi}, {p, 0, 3 Pi/2}, PlotPoints -> 4, "
+                   "Mesh -> None, PlotStyle -> {Red, Blue}], _Polygon, Infinity]", "18", 0);
+    assert_eval_eq("radii = {1, 2}; t = 4; p = 7; {Count[SphericalPlot3D[radii, {t, 0, Pi}, "
+                   "{p, 0, Pi}, {PlotPoints -> 3, Mesh -> None}], _Polygon, Infinity], t, p}",
+                   "{8, 4, 7}", 0);
+    assert_eval_eq("Clear[g, t, p, radii]; Options[SphericalPlot3D] === Options[ParametricPlot3D]", "True", 0);
+    assert_eval_eq("Options[SphericalPlot3D[-2, {t, 0, Pi}, {p, 0, Pi}, Lighting -> None, "
+                   "PlotPoints -> 4], Lighting]", "{Lighting -> None}", 0);
+    assert_eval_leak_free("SphericalPlot3D[1 + Cos[t], {t, 0, Pi}, {p, 0, 2 Pi}, PlotPoints -> 4]");
+}
+
+
 void test_issue199_plot3d_mesh_count(void) {
     assert_eval_eq("xl[g_] := Sort[Cases[g, Line[p_] /; Length[Union[p[[All, 1]]]] == 1 :> p[[1, 1]], Infinity]]; "
                    "yl[g_] := Sort[Cases[g, Line[p_] /; Length[Union[p[[All, 2]]]] == 1 :> p[[1, 2]], Infinity]]; "
@@ -417,6 +435,8 @@ int main(void) {
     TEST(test_issue197_show_keeps_3d_plotrange);
     TEST(test_issue198_parametricplot3d_mesh_forms);
     TEST(test_revolutionplot3d);
+
+    TEST(test_sphericalplot3d);
 
     TEST(test_issue199_plot3d_mesh_count);
     TEST(test_issue200_filling_style_per_curve);

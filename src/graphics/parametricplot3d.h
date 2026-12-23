@@ -14,6 +14,7 @@
  * maps each to (x,y,z) via the body, and emits Polygon[] quads, producing
  * Graphics3D[{Polygon[...], ...}, opts]. */
 Expr* builtin_parametricplot3d(Expr* res);
+Expr* builtin_sphericalplot3d(Expr* res);
 Expr* builtin_revolutionplot3d(Expr* res);
 
 #endif /* MATHILDA_GRAPHICS_PARAMETRICPLOT3D_H */

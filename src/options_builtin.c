@@ -1364,6 +1364,9 @@ void options_register_defaults(void) {
     ob_add(&b, rule2(expr_new_symbol("RevolutionAxis"), list_from(axis, 3)));
     ob_commit(&b, "RevolutionPlot3D");
 
+    parametric3d_defaults(&b);
+    ob_commit(&b, "SphericalPlot3D");
+
     ob_init(&b);
     ob_add(&b, r_sym("AspectRatio", "Automatic"));
     ob_add(&b, r_sym("Axes", "True"));
