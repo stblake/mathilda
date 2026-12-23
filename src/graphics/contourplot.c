@@ -276,7 +276,7 @@ static AutoCompiled* grid_compile(const GridCtx* ctx) {
 static double eval_at(const GridCtx* ctx, double x, double y) {
     if (ctx->ac) {
         double in[2] = { x, y }, v;
-        if (autocompiled_eval_real(ctx->ac, in, &v) && isfinite(v)) return v;
+        if (plot_sample_compiled(ctx->ac, in, &v) && isfinite(v)) return v;
         /* Fall through rather than reporting a hole.  A compiled real program
          * declines both where the interpreter has no real value (the same
          * exclusion) and where a kernel is outside its covered domain — and only

@@ -134,7 +134,7 @@ static double dp_eval(const AutoCompiled* ac,
                       Expr* xvar, Expr* yvar, Expr* body, double x, double y) {
     if (ac) {
         double in[2] = { x, y }, v;
-        if (autocompiled_eval_real(ac, in, &v) && isfinite(v)) return v;
+        if (plot_sample_compiled(ac, in, &v) && isfinite(v)) return v;
         /* Fall through: a compiled decline can mean either "no real value here"
          * or "a kernel is outside its covered domain", and only the interpreter
          * distinguishes them.  Re-evaluating those few nodes is no worse than

@@ -37,6 +37,10 @@ color directives) with 3-coordinate `{x,y,z}` points instead of 2-coordinate
 Function plots also accept exact real samples returned by user functions.
 For example, `f[x_] := Pi; Plot[f[t], {t, 0, 1}]` draws a horizontal line
 at `N[Pi]`. An unresolved function call still leaves a gap.
+Real-valued sampling accepts an imaginary remainder of at most
+`10^-14` times the magnitude of the real part. For example,
+`Plot[x + 1.*^-17 I, {x, 0, 1}]` draws a curve. A purely imaginary
+nonzero sample is still excluded.
 
 ### 2D plotters
 

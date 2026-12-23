@@ -255,7 +255,7 @@ static bool cp_eval(const AutoCompiled* ac, Expr* zvar, Expr* body, double x, do
 
     double rv;
     Expr *rp, *ip;
-    if (plot_sample_real(result, &rv)) {
+    if (!is_complex(result, NULL, NULL) && plot_sample_real(result, &rv)) {
         r = rv; i = 0.0; ok = true;
     } else if (is_complex(result, &rp, &ip)) {
         double rv2, iv;

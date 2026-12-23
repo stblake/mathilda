@@ -83,10 +83,10 @@ static bool plot_eval_fn(double u, void* ctx_, double* y_out) {
 
     /* Compiled fast path: evaluate the body over machine numbers with no Expr
      * allocation.  A non-finite / non-real result excludes the point, exactly as
-     * the interpreter path below does (expr_to_real_double rejects complex). */
+     * the interpreter path below does, allowing for roundoff. */
     if (ctx->ac) {
         double y;
-        if (!autocompiled_eval_real(ctx->ac, &x, &y) || !isfinite(y)) return false;
+        if (!plot_sample_compiled(ctx->ac, &x, &y) || !isfinite(y)) return false;
         if (ctx->region_function && !eval_region(ctx->region_function, x, y)) return false;
         double wy = scale_apply(ctx->sf_y, y);
         if (!isfinite(wy)) return false;

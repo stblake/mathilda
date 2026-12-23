@@ -454,6 +454,18 @@ void test_automatic_pole_exclusions(void) {
     assert_eval_leak_free("Plot[Tan[x], {x, 0, 6}]");
 }
 
+void test_roundoff_in_plot_samples(void) {
+    assert_eval_eq("Count[Plot[x + 1.*^-17 I, {x, 0, 1}], _Line, Infinity]", "1", 0);
+    assert_eval_eq("Count[Plot[x + 1.*^-12 I, {x, 0, 1}], _Line, Infinity]", "0", 0);
+    assert_eval_eq("Count[Plot[1.*^-17 I, {x, 0, 1}], _Line, Infinity]", "0", 0);
+    assert_eval_eq("Count[Plot[x + 1.*^-12 I, {x, 100000, 200000}], _Line, Infinity]", "1", 0);
+    assert_eval_eq("f[u_] := u + 1.*^-17 I; Count[Plot[f[x], {x, 0, 1}], _Line, Infinity]", "1", 0);
+    assert_eval_eq("Count[Plot3D[f[x], {x, 1, 2}, {y, 0, 1}, PlotPoints -> 4], "
+                   "_Polygon, Infinity] > 0", "True", 0);
+    assert_eval_leak_free("Plot[f[x], {x, 1, 2}, PlotPoints -> 4, MaxRecursion -> 0]");
+    assert_eval_eq("Clear[f]", "Null", 0);
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -487,6 +499,8 @@ int main(void) {
     TEST(test_issue220_tables_of_curves);
 
     TEST(test_automatic_pole_exclusions);
+
+    TEST(test_roundoff_in_plot_samples);
 
     printf("All graphics option tests passed.\n");
     return 0;

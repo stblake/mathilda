@@ -10,6 +10,7 @@
 #define MATHILDA_GRAPHICS_PLOT_COMMON_H
 
 #include "expr.h"
+#include "compile/autocompile.h"
 #include "print.h"
 #include <stdbool.h>
 #include <stddef.h>
@@ -232,6 +233,7 @@ bool gfx_coerce_double(const Expr* e, double* out);
 
 /* An evaluated sample may still be exact, e.g. f[x_] := Sqrt[2]. */
 bool plot_sample_real(const Expr* e, double* out);
+bool plot_sample_compiled(const AutoCompiled* ac, const double* args, double* out);
 
 typedef enum { GFX_SIZE_THICKNESS, GFX_SIZE_POINT, GFX_SIZE_DASH } GfxSizeKind;
 

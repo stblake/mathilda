@@ -128,7 +128,7 @@ static bool param3d_eval_at(Param3DEvalCtx* ctx, const double* vals, size_t nval
         double c[3];
         bool ok = true;
         for (int i = 0; i < 3 && ok; i++)
-            ok = autocompiled_eval_real(ctx->ac[i], vals, &c[i]) && isfinite(c[i]);
+            ok = plot_sample_compiled(ctx->ac[i], vals, &c[i]) && isfinite(c[i]);
         if (ok) {
             if (!param3d_region_ok(ctx, c[0], c[1], c[2])) return false;
             *xo = c[0]; *yo = c[1]; *zo = c[2];

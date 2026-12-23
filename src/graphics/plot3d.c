@@ -251,7 +251,7 @@ static bool eval_region3(Expr* region_fn, double x, double y, double z) {
 static bool plot3d_eval_z(double x, double y, Plot3DEvalCtx* ctx, double* z_out) {
     if (ctx->ac) {
         double xs[2] = { x, y }, z;
-        if (!autocompiled_eval_real(ctx->ac, xs, &z) || !isfinite(z)) return false;
+        if (!plot_sample_compiled(ctx->ac, xs, &z) || !isfinite(z)) return false;
         *z_out = z;
         return true;
     }
@@ -272,7 +272,7 @@ static bool plot3d_eval_z(double x, double y, Plot3DEvalCtx* ctx, double* z_out)
 static bool plot3d_eval_fn(double x, double y, Plot3DEvalCtx* ctx, double* z_out) {
     if (ctx->ac) {
         double xs[2] = { x, y }, z;
-        if (!autocompiled_eval_real(ctx->ac, xs, &z) || !isfinite(z)) return false;
+        if (!plot_sample_compiled(ctx->ac, xs, &z) || !isfinite(z)) return false;
         if (ctx->region_function && !eval_region3(ctx->region_function, x, y, z)) return false;
         *z_out = z;
         return true;

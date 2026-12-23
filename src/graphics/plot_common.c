@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <complex.h>
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
@@ -876,7 +877,28 @@ bool gfx_coerce_double(const Expr* e, double* out) {
     return ok;
 }
 
+/* Relative to the real part, with no absolute floor: a small pure
+ * imaginary value is still imaginary. Only real-valued plots use this
+ * test, never option parsing or a complex-valued plot. */
+static bool sample_real_part(double re, double im, double* out) {
+    if (!isfinite(re) || !isfinite(im) || fabs(im) > 1e-14 * fabs(re)) return false;
+    *out = re;
+    return true;
+}
+
+bool plot_sample_compiled(const AutoCompiled* ac, const double* args, double* out) {
+    double _Complex z;
+    return autocompiled_eval_complex(ac, args, &z)
+        && sample_real_part(creal(z), cimag(z), out);
+}
+
 bool plot_sample_real(const Expr* e, double* out) {
+    if (head_named(e, SYM_Complex) && e->data.function.arg_count == 2) {
+        double re, im;
+        return gfx_coerce_double(e->data.function.args[0], &re)
+            && gfx_coerce_double(e->data.function.args[1], &im)
+            && sample_real_part(re, im, out);
+    }
     /* The body was already evaluated at the sample point. Do not
      * evaluate a residual user call again under N. */
     if (expr_to_real_double(e, out)) return isfinite(*out);

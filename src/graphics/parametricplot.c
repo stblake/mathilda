@@ -133,8 +133,8 @@ static bool param_eval_at(ParamEvalCtx* ctx, const double* vals, size_t nvals,
     for (size_t i = 0; i < ctx->ncur; i++) ctx->cur[i] = vals[i];
     if (ctx->acx) {
         double x, y;
-        if (autocompiled_eval_real(ctx->acx, vals, &x) && isfinite(x)
-            && autocompiled_eval_real(ctx->acy, vals, &y) && isfinite(y)) {
+        if (plot_sample_compiled(ctx->acx, vals, &x) && isfinite(x)
+            && plot_sample_compiled(ctx->acy, vals, &y) && isfinite(y)) {
             if (!param_region_ok(ctx, x, y)) return false;
             *x_out = x; *y_out = y;
             return true;
