@@ -170,6 +170,12 @@ static void test_methods_and_messages(void) {
               "\"msg\"");
     check_str("Quiet[Head[NDSolve[{y'[t] == y[t], y[0] == 1, y[0] == 2}, y, {t, 0, 1}]]]", "NDSolve");
     check_str("Quiet[Head[NDSolve[{y'[t] == z[t], y[0] == 1}, y, {t, 0, 1}]]]", "NDSolve");
+    /* option values the reference rejects: precg / ioppf, unevaluated */
+    check_str("Quiet[Head[NDSolve[{y'[t] == y[t], y[0] == 1}, y, {t, 0, 1}, PrecisionGoal -> \"x\"]]]", "NDSolve");
+    check_str("Quiet[Head[NDSolve[{y'[t] == y[t], y[0] == 1}, y, {t, 0, 1}, MaxSteps -> -3]]]", "NDSolve");
+    check_str("Quiet[Head[NDSolve[{y'[t] == y[t], y[0] == 1}, y, {t, 0, 1}, MaxStepFraction -> 2]]]", "NDSolve");
+    /* a non-numeric derivative at t0: NDSolveValue::ndnum, unevaluated */
+    check_str("Check[NDSolveValue[{y'[t] == y[t] + b, y[0] == 1}, y[1], {t, 0, 1}], \"msg\"]", "\"msg\"");
     /* EventLocator is WhenEvent under another spelling */
     check_close("(y /. First[NDSolve[{y''[t] == -1, y[0] == 1, y'[0] == 0}, y, {t, 0, 5}, "
                 "Method -> {\"EventLocator\", \"Event\" -> y[t]}]])[\"Domain\"][[1, 2]]", sqrt(2.0), 1e-8);

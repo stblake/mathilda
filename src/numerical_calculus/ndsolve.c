@@ -195,6 +195,51 @@ static void nd_apply_option(const Expr* opt, NdOpts* o) {
     (void)OPT_DependentVariables;
 }
 
+/* Option values the reference rejects, with its messages; the call is then
+ * left unevaluated (PrecisionGoal -> "x" and MaxSteps -> -3 were silently
+ * replaced by the defaults). */
+static const char* nd_head(void);
+static bool nd_valid_option(const Expr* opt) {
+    const char* k = opt->data.function.args[0]->data.symbol.name;
+    Expr* v = eval_and_free(expr_copy(opt->data.function.args[1]));
+    bool isauto = v && v->type == EXPR_SYMBOL && (v->data.symbol.name == SYM_Automatic);
+    bool isinf = v && head_is(v, SYM_DirectedInfinity);
+    if (v && v->type == EXPR_SYMBOL && strcmp(v->data.symbol.name, "Infinity") == 0) isinf = true;
+    double x = 0.0;
+    bool num = v && nd_eval_to_double(v, numeric_machine_spec(), &x);
+    bool ok = true;
+    const char* tag = NULL; const char* what = NULL;
+    if (k == SYM_PrecisionGoal || k == SYM_AccuracyGoal) {
+        bool mp = v && v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_MachinePrecision;
+        ok = isauto || isinf || mp || num;
+        tag = k == SYM_PrecisionGoal ? "precg" : "accg";
+        what = "is not Automatic, Infinity, or a positive machine-sized integer or real";
+    } else if (k == OPT_MaxSteps) {
+        ok = isauto || isinf || (num && x >= 1.0);
+        tag = "ioppf"; what = "should be a positive integer or Infinity";
+    } else if (k == OPT_MaxStepSize) {
+        ok = isauto || isinf || (num && x > 0.0);
+        tag = "ioppf"; what = "should be a positive real number or Infinity";
+    } else if (k == OPT_StartingStepSize) {
+        ok = isauto || (num && x > 0.0);
+        tag = "ioppf"; what = "should be a positive real number or Automatic";
+    } else if (k == OPT_MaxStepFraction) {
+        ok = isinf || (num && x > 0.0 && x <= 1.0);
+        tag = "ioppf"; what = "should be a real number between 0 and 1, or Infinity";
+    } else if (k == SYM_WorkingPrecision) {
+        bool mp = v && v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_MachinePrecision;
+        ok = mp || (num && x > 0.0);
+        tag = "wprec"; what = "should be a positive real number or MachinePrecision";
+    }
+    if (!ok) {
+        char* vs = expr_to_string(opt->data.function.args[1]);
+        mth_message(nd_head(), tag, "Value of option %s -> %s %s.", k, vs ? vs : "?", what);
+        free(vs);
+    }
+    expr_free(v);
+    return ok;
+}
+
 /* ------------------------------------------------------------------ *
  *  Problem cleanup                                                    *
  * ------------------------------------------------------------------ */
@@ -928,7 +973,10 @@ static Expr* ndsolve_core(Expr* res, const char* forced_method) {
     size_t pos_end = argc;
     while (pos_end > 3 && nd_is_option(A[pos_end - 1])) pos_end--;
     /* allow exactly 3 positional args; options after */
-    for (size_t i = 3; i < argc; i++) if (nd_is_option(A[i])) nd_apply_option(A[i], &o);
+    for (size_t i = 3; i < argc; i++) if (nd_is_option(A[i])) {
+        if (!nd_valid_option(A[i])) return NULL;   /* precg / ioppf, unevaluated */
+        nd_apply_option(A[i], &o);
+    }
     bool acc_given = !isnan(o.acc_goal);
     if (!acc_given)
         o.acc_goal = o.wp_bits > 53 ? -1.0 : NUMERIC_MACHINE_PRECISION_DIGITS;
@@ -1577,7 +1625,9 @@ static Expr* ndsolve_core(Expr* res, const char* forced_method) {
                         "singularity or stiff system suspected.", P.tvar ? P.tvar : "x",
                         sol.n > 0 ? sol.ts[sol.n - 1] : 0.0);
         else if (st == ND_ERR_NONCONV) nd_warn("ndcf", "corrector failed to converge");
-        else if (st == ND_ERR_SAMPLE) nd_warn("nrnum", "right-hand side did not evaluate to a number");
+        else if (st == ND_ERR_SAMPLE)
+            mth_message(nd_head(), "ndnum", "Encountered non-numerical value for a derivative at %s == %.17g.",
+                        P.tvar ? P.tvar : "x", sol.n > 0 ? sol.ts[sol.n - 1] : P.t0);
         result = cplx ? nd_build_result_complex(&P, &o, &sol)
                       : nd_build_result(&P, &o, &sol);
         nd_solution_free(&sol);
