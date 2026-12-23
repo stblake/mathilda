@@ -7,9 +7,8 @@
  * Reference values: closed forms (Exp, Cos, the Kepler orbit's return to its
  * initial state after one period 2 Pi), mpmath.odefun at 70 digits (Van der
  * Pol, mu = 10 and 100, at t = 2), and for Robertson at t = 1000 two
- * independent 60/70-digit runs (Radau IIA and linearly implicit Euler
- * extrapolation) that agree to 55 digits and agree with scipy's Radau at
- * rtol = 1e-13 to its tolerance.
+ * independent runs (Radau IIA at WP 140, Radau IA at WP 120) that agree to
+ * 60 digits and agree with scipy's Radau at rtol = 1e-13 to its tolerance.
  *
  * Step counts are asserted as ceilings (efficiency is part of the contract:
  * a double-valued tableau or a machine-precision controller shows up as a
@@ -228,7 +227,7 @@ static void test_stiff(void) {
         " b'[t] == 4/100 a[t] - 10^4 b[t] c[t] - 3 10^7 b[t]^2, c'[t] == 3 10^7 b[t]^2,"
         " a[0] == 1, b[0] == 0, c[0] == 0}, {a, b, c}, {t, 0, 1000}, WorkingPrecision -> wp, Method -> m,"
         " MaxSteps -> 10^6, StepMonitor :> robN++]])");
-    run("robRef = 0.6631234556369748301868979173714962280635336505160126002321414672114`60");
+    run("robRef = 0.6631234556369748301868979173714962281361389369406026896164767386822096834`70");
     /* Automatic: the Taylor series detects that its step is stability-
      * limited and hands over to Radau IIA (it took 669049 series steps) */
     const char* R[] = { "Automatic",

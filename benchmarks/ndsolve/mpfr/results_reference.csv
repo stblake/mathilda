@@ -1,0 +1,107 @@
+arenstorf,30,Automatic,1.476,2201,1.9300647533161296277906652003`3.*^-10
+arenstorf,30,ExplicitRungeKutta,1.188,580,4.8145067884148255913443925`3.*^-13
+arenstorf,30,Extrapolation,0.395,84,2.62950693973758737664625275`3.*^-11
+arenstorf,30,ImplicitRungeKutta,21.68,420,8.43699943853910748871607`3.*^-15
+arenstorf,30,{ImplicitRungeKutta;Coefficients->ImplicitRungeKuttaRadauIIACoefficients},23.323,416,3.05751251824829620443534`3.*^-15
+arenstorf,30,{Extrapolation;Method->LinearlyImplicitEuler},1.637,127,3.168535680586340591036058099`3.*^-11
+arenstorf,30,BDF,6.193,15463,1.424845197174555421523599313217`3.*^-8
+arenstorf,50,Automatic,6.266,12321,6.248453652647700879`3.*^-20
+arenstorf,50,ExplicitRungeKutta,13.32,7500,1.537300817469224`3.*^-23
+arenstorf,50,Extrapolation,1.289,134,3.03950466902080382`3.*^-21
+arenstorf,50,ImplicitRungeKutta,211.627,690,1.00594580528191`3.*^-24
+arenstorf,50,{ImplicitRungeKutta;Coefficients->ImplicitRungeKuttaRadauIIACoefficients},228.865,649,3.01869235020308`3.*^-24
+arenstorf,50,{Extrapolation;Method->LinearlyImplicitEuler},6.895,196,1.05987006310708178`3.*^-21
+arenstorf,50,BDF,timeout/failed,396761,-
+twobody,30,Automatic,0.469,845,4.607144291656364564450225939`3.*^-11
+twobody,30,ExplicitRungeKutta,0.238,206,1.9652812305344776685422672`3.*^-13
+twobody,30,Extrapolation,0.132,37,6.98401112173235585855992704`3.*^-12
+twobody,30,ImplicitRungeKutta,14.494,176,6.7926944518176322218484`3.*^-16
+twobody,30,{ImplicitRungeKutta;Coefficients->ImplicitRungeKuttaRadauIIACoefficients},13.581,171,7.4345030066658736576767`3.*^-16
+twobody,30,{Extrapolation;Method->LinearlyImplicitEuler},0.914,78,1.980859034195224728161666794`3.*^-11
+twobody,30,BDF,3.22,6225,2.98701934240645375768596413729`3.*^-9
+twobody,50,Automatic,3.44,5010,6.6082341956052315`3.*^-22
+twobody,50,ExplicitRungeKutta,5.211,2688,3.651084567749844`3.*^-23
+twobody,50,Extrapolation,0.449,63,2.2465568666677175`3.*^-22
+twobody,50,ImplicitRungeKutta,81.55,290,9.413442201822`3.*^-26
+twobody,50,{ImplicitRungeKutta;Coefficients->ImplicitRungeKuttaRadauIIACoefficients},84.644,298,7.0123617291852`3.*^-25
+twobody,50,{Extrapolation;Method->LinearlyImplicitEuler},2.005,115,7.1966004312796488`3.*^-22
+twobody,50,BDF,80.468,286385,1.527997226872620776931`3.*^-17
+lorenz,30,Automatic,1.142,7771,5.8676474755560082180183404923`3.*^-10
+lorenz,30,ExplicitRungeKutta,1.19,2546,4.0925481591555869102158716`3.*^-13
+lorenz,30,Extrapolation,0.422,195,3.74401125974997622455560082`3.*^-11
+lorenz,30,ImplicitRungeKutta,30.157,1199,3.634658305863258132952`3.*^-17
+lorenz,30,{ImplicitRungeKutta;Coefficients->ImplicitRungeKuttaRadauIIACoefficients},30.208,1179,5.427035922808546764155`3.*^-17
+lorenz,30,{Extrapolation;Method->LinearlyImplicitEuler},2.662,307,7.84091514012931867931708376`3.*^-11
+lorenz,30,BDF,12.365,66706,5.53607326743254227015798627994`3.*^-9
+lorenz,50,Automatic,8.654,36653,4.7780276169916473701`3.*^-19
+lorenz,50,ExplicitRungeKutta,17.862,32897,4.186142238916514`3.*^-23
+lorenz,50,Extrapolation,0.998,270,2.124536354818916699`3.*^-20
+lorenz,50,ImplicitRungeKutta,192.551,1885,1.326553769321`3.*^-26
+lorenz,50,{ImplicitRungeKutta;Coefficients->ImplicitRungeKuttaRadauIIACoefficients},214.556,1904,5.503386579862`3.*^-26
+lorenz,50,{Extrapolation;Method->LinearlyImplicitEuler},7.714,468,2.57901347403741698`3.*^-21
+NDSolve::mxst: Maximum number of 1000000 steps reached at the point t == 7.6350717151130009989410523821651688540647954322139.
+InterpolatingFunction::dmval: Input value {20} lies outside the range of data in the interpolating function. Extrapolation will be used.
+InterpolatingFunction::dmval: Input value {20} lies outside the range of data in the interpolating function. Extrapolation will be used.
+InterpolatingFunction::dmval: Input value {20} lies outside the range of data in the interpolating function. Extrapolation will be used.
+General::stop: Further output of InterpolatingFunction::dmval will be suppressed during this calculation.
+lorenz,50,BDF,238.301,1000001,85628.9959680033101932608`3.
+lotka,30,Automatic,0.119,653,1.751780773982947564912412`3.*^-14
+lotka,30,ExplicitRungeKutta,0.06,132,5.53491034549560320324`3.*^-17
+lotka,30,Extrapolation,0.027,24,1.56560948861583831132195`3.*^-15
+lotka,30,ImplicitRungeKutta,1.388,118,2.2264007599102257055`3.*^-19
+lotka,30,{ImplicitRungeKutta;Coefficients->ImplicitRungeKuttaRadauIIACoefficients},1.253,111,1.0636321149505803725`3.*^-19
+lotka,30,{Extrapolation;Method->LinearlyImplicitEuler},0.149,36,4.9430844205905656664794`3.*^-16
+lotka,30,BDF,0.606,3768,4.3673389650850484859735954`3.*^-13
+lotka,50,Automatic,0.647,3064,8.37820874533201`3.*^-24
+lotka,50,ExplicitRungeKutta,0.89,1656,6.9142042569192219511585600552267`3.*^-27
+lotka,50,Extrapolation,0.071,37,2.1507875123203`3.*^-25
+lotka,50,ImplicitRungeKutta,8.413,197,7.0984935073359403704979806178`3.*^-30
+lotka,50,{ImplicitRungeKutta;Coefficients->ImplicitRungeKuttaRadauIIACoefficients},8.953,199,1.72772784576493514524736870457`3.*^-29
+lotka,50,{Extrapolation;Method->LinearlyImplicitEuler},0.415,69,6.047899074213`3.*^-26
+lotka,50,BDF,27.564,172846,1.58600298238514346`3.*^-21
+vdp10,30,Automatic,0.056,323,1.23437868470711891236447`3.*^-15
+vdp10,30,ExplicitRungeKutta,0.076,166,5.02969129966773036`3.*^-19
+vdp10,30,Extrapolation,0.044,35,7.748951773470007222229`3.*^-17
+vdp10,30,ImplicitRungeKutta,1.108,110,2.68365864845655934`3.*^-21
+vdp10,30,{ImplicitRungeKutta;Coefficients->ImplicitRungeKuttaRadauIIACoefficients},0.93,107,1.40073065744846993`3.*^-21
+vdp10,30,{Extrapolation;Method->LinearlyImplicitEuler},0.214,59,1.0015977155838082407362`3.*^-16
+vdp10,30,BDF,0.192,1162,3.104541096403768331302565`3.*^-14
+vdp10,50,Automatic,0.227,1140,1.21199452013139`3.*^-24
+vdp10,50,ExplicitRungeKutta,1.11,1931,6.90202212047453237931260429212`3.*^-29
+vdp10,50,Extrapolation,0.117,52,2.0126393542398153729723718187395`3.*^-27
+vdp10,50,ImplicitRungeKutta,7.246,180,7.158356453905404700082438785`3.*^-31
+vdp10,50,{ImplicitRungeKutta;Coefficients->ImplicitRungeKuttaRadauIIACoefficients},7.151,183,2.041125139544180622616621658`3.*^-31
+vdp10,50,{Extrapolation;Method->LinearlyImplicitEuler},0.946,148,4.565047195924589546428692570661`3.*^-28
+vdp10,50,BDF,9.459,50992,1.5733086365351831`3.*^-22
+vdp100,30,Automatic,0.054,290,1.45633107707950578563381`3.*^-15
+vdp100,30,ExplicitRungeKutta,0.238,509,4.0793323977886525405`3.*^-19
+NDSolve::ndstf: At t == 0.0965361844831739099465805132121, system appears to be stiff. Methods Automatic, BDF, or StiffnessSwitching may be more appropriate.
+NDSolve::ndstf: At t == 0.0965361844831739099465805132121, system appears to be stiff. Methods Automatic, BDF, or StiffnessSwitching may be more appropriate.
+NDSolve::ndstf: At t == 0.0965361844831739099465805132121, system appears to be stiff. Methods Automatic, BDF, or StiffnessSwitching may be more appropriate.
+General::stop: Further output of NDSolve::ndstf will be suppressed during this calculation.
+vdp100,30,Extrapolation,0.032,20,1.8120737238189417763773582242619`3.*^-7
+vdp100,30,ImplicitRungeKutta,2.163,182,2.2787259510380865`3.*^-22
+vdp100,30,{ImplicitRungeKutta;Coefficients->ImplicitRungeKuttaRadauIIACoefficients},2.12,191,3.2695274208337836`3.*^-22
+vdp100,30,{Extrapolation;Method->LinearlyImplicitEuler},0.425,124,1.189727081581372904828885`3.*^-14
+vdp100,30,BDF,0.13,823,6.32350456635285671360241`3.*^-15
+vdp100,50,Automatic,0.348,1708,6.8616117055265`3.*^-25
+vdp100,50,ExplicitRungeKutta,3.205,5261,9.5070967474037100815658430603`3.*^-30
+vdp100,50,Extrapolation,0.631,275,3.1532980612535651533929872973975`3.*^-27
+vdp100,50,ImplicitRungeKutta,13.86,385,1.39066740524269846490011836`3.*^-32
+vdp100,50,{ImplicitRungeKutta;Coefficients->ImplicitRungeKuttaRadauIIACoefficients},13.832,395,1.871076945295893085727473307`3.*^-31
+vdp100,50,{Extrapolation;Method->LinearlyImplicitEuler},3.479,523,9.9216354911572374948977300206352`3.*^-27
+vdp100,50,BDF,4.934,34029,2.81112196189454`3.*^-23
+robertson,30,Automatic,0.638,3237,1.5015299819894151642816569`3.*^-13
+robertson,30,ExplicitRungeKutta,32.497,49979,189.5530818159560370658`3.
+robertson,30,Extrapolation,0.028,20,2.051418967587322759575427`3.*^6
+robertson,30,ImplicitRungeKutta,timeout/failed,7608,-
+robertson,30,{ImplicitRungeKutta;Coefficients->ImplicitRungeKuttaRadauIIACoefficients},timeout/failed,10573,-
+robertson,30,{Extrapolation;Method->LinearlyImplicitEuler},timeout/failed,87078,-
+robertson,30,BDF,0.623,3238,1.5906123045147836968683094`3.*^-13
+robertson,50,Automatic,30.542,146144,8.7095393072541119`3.*^-22
+robertson,50,ExplicitRungeKutta,timeout/failed,349050,-
+robertson,50,Extrapolation,166.727,28999,1479.6535234250187497873`3.
+robertson,50,ImplicitRungeKutta,timeout/failed,2001,-
+robertson,50,{ImplicitRungeKutta;Coefficients->ImplicitRungeKuttaRadauIIACoefficients},timeout/failed,3339,-
+robertson,50,{Extrapolation;Method->LinearlyImplicitEuler},timeout/failed,25392,-
+robertson,50,BDF,27.288,127717,8.7514336589992724`3.*^-22

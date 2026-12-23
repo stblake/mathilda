@@ -1,0 +1,13 @@
+robertson,30,Automatic,0.391,225,1.938629`3.*^-17
+robertson,30,ImplicitRungeKutta,0.329,32,2.4459898`3.*^-15
+robertson,30,{ImplicitRungeKutta;Coefficients->ImplicitRungeKuttaRadauIIACoefficients},0.368,34,6.50241914`3.*^-20
+robertson,30,BDF,0.604,3471,7.42032456`3.*^-14
+robertson,50,Automatic,3.19,252,6.06583914`3.*^-29
+robertson,50,ImplicitRungeKutta,2.576,59,2.3985612`3.*^-23
+robertson,50,{ImplicitRungeKutta;Coefficients->ImplicitRungeKuttaRadauIIACoefficients},3.198,66,1.8581093`3.*^-29
+robertson,50,BDF,37.1,152653,3.62917845`3.*^-22
+robertson,100,Automatic,45.196,7469,1.13304077`3.*^-52
+robertson,100,ImplicitRungeKutta,60.613,1469,7.04812191`3.*^-47
+robertson,100,{ImplicitRungeKutta;Coefficients->ImplicitRungeKuttaRadauIIACoefficients},39.437,690,2.15268851`3.*^-49
+NDSolve::mxst: maximum number of steps reached; returning partial solution
+robertson,100,BDF,timeout/failed,1000000,-

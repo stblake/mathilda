@@ -1,0 +1,54 @@
+arenstorf,30,none,0.068,184,6.89994231`3.*^-13
+arenstorf,30,ExplicitRungeKutta,0.807,7950,4.12378621`3.*^-11
+arenstorf,30,BDF,1.68,19725,4.79571527`3.*^-9
+arenstorf,50,none,0.199,192,1.93282337`3.*^-23
+arenstorf,50,ExplicitRungeKutta,121.115,795105,4.20610487`3.*^-21
+NDSolve::ndsz: step size effectively zero; singularity or stiffness suspected
+NDSolve::ndsz: step size effectively zero; singularity or stiffness suspected
+NDSolve::ndsz: step size effectively zero; singularity or stiffness suspected
+General::stop: Further output of NDSolve::ndsz will be suppressed during this calculation.
+arenstorf,50,BDF,timeout/failed,0,-
+twobody,30,none,0.018,73,1.07947636`3.*^-14
+twobody,30,ExplicitRungeKutta,0.271,2779,6.38007214`3.*^-12
+twobody,30,BDF,0.651,7948,7.29913477`3.*^-10
+twobody,50,none,0.059,76,2.98737281`3.*^-24
+twobody,50,ExplicitRungeKutta,33.099,277807,5.33058961`3.*^-22
+twobody,50,BDF,timeout/failed,0,-
+lorenz,30,none,0.075,599,1.35684556`3.*^-14
+lorenz,30,ExplicitRungeKutta,3.02,44521,1.87542676`3.*^-10
+lorenz,30,BDF,7.371,86209,1.0255625`3.*^-9
+lorenz,50,none,0.202,581,1.39263638`3.*^-24
+NDSolve::mxst: maximum number of steps reached; returning partial solution
+InterpolatingFunction::dmval: Input value 20 lies outside the range of data in the interpolating function. Extrapolation will be used.
+InterpolatingFunction::dmval: Input value 20 lies outside the range of data in the interpolating function. Extrapolation will be used.
+InterpolatingFunction::dmval: Input value 20 lies outside the range of data in the interpolating function. Extrapolation will be used.
+General::stop: Further output of InterpolatingFunction::dmval will be suppressed during this calculation.
+lorenz,50,ExplicitRungeKutta,82.679,999998,24.2193723`3.
+lorenz,50,BDF,timeout/failed,0,-
+lotka,30,none,0.006,40,4.95968893`3.*^-17
+lotka,30,ExplicitRungeKutta,0.093,2060,2.21184469`3.*^-16
+lotka,30,BDF,0.251,4864,1.05241995`3.*^-13
+lotka,50,none,0.013,41,9.97180848`3.*^-29
+lotka,50,ExplicitRungeKutta,10.077,205562,2.73778484`3.*^-26
+lotka,50,BDF,15.963,222674,5.13033897`3.*^-22
+vdp10,30,none,0.002,21,4.00166742`3.*^-19
+vdp10,30,ExplicitRungeKutta,0.063,1291,3.5706208`3.*^-16
+vdp10,30,BDF,0.079,1499,5.93193817`3.*^-15
+vdp10,50,none,0.006,21,3.46366294`3.*^-30
+vdp10,50,ExplicitRungeKutta,6.846,127903,3.5334549`3.*^-26
+vdp10,50,BDF,timeout/failed,0,-
+vdp100,30,none,0.007,80,7.26602688`3.*^-18
+vdp100,30,ExplicitRungeKutta,0.068,1286,3.3636622`3.*^-16
+vdp100,30,BDF,0.051,982,2.1577942`3.*^-16
+vdp100,50,none,0.015,59,4.52240558`3.*^-29
+vdp100,50,ExplicitRungeKutta,6.287,122612,3.31289926`3.*^-26
+vdp100,50,BDF,timeout/failed,0,-
+robertson,30,none,123.092,669049,9.03683962`3.*^-18
+NDSolve::mxst: maximum number of steps reached; returning partial solution
+robertson,30,ExplicitRungeKutta,68.976,975171,0.0170697346`3.
+robertson,30,BDF,0.226,3471,7.4203825`3.*^-14
+robertson,50,none,timeout/failed,307978,-
+NDSolve::mxst: maximum number of steps reached; returning partial solution
+General::stop: Further output of NDSolve::mxst will be suppressed during this calculation.
+robertson,50,ExplicitRungeKutta,timeout/failed,999991,-
+robertson,50,BDF,timeout/failed,0,-

@@ -1,0 +1,29 @@
+arenstorf,100,Automatic,timeout/failed,675735,-
+arenstorf,100,Extrapolation,4.045,249,1.6438638185569708013913917341742`3.*^-46
+twobody,100,Automatic,94.176,373517,2.28268548591103`3.*^-44
+twobody,100,Extrapolation,0.767,136,8.221916626745356163303220435865`3.*^-47
+NDSolve::ndcf: Repeated convergence test failure at t == 0.1575806683914930804201798874901071639430739787110198266766369056476387910704043337442333327294649400; unable to continue.
+InterpolatingFunction::dmval: Input value {20} lies outside the range of data in the interpolating function. Extrapolation will be used.
+InterpolatingFunction::dmval: Input value {20} lies outside the range of data in the interpolating function. Extrapolation will be used.
+InterpolatingFunction::dmval: Input value {20} lies outside the range of data in the interpolating function. Extrapolation will be used.
+General::stop: Further output of InterpolatingFunction::dmval will be suppressed during this calculation.
+lorenz,100,Automatic,3.181,22141,681180.0391771139885795901`3.
+lorenz,100,Extrapolation,2.827,674,2.3194251079912962196874723041111`3.*^-46
+NDSolve::ndcf: Repeated convergence test failure at t == 0.5270037457376791735067275661578782219576849030434485018012722575467004410400215750295413928481922869; unable to continue.
+NDSolve::ndcf: Repeated convergence test failure at t == 0.5270037457376791735067275661578782219576849030434485018012722575467004410400215750295413928481922869; unable to continue.
+General::stop: Further output of NDSolve::ndcf will be suppressed during this calculation.
+lotka,100,Automatic,1.197,10898,751.7480244459365757084`3.
+lotka,100,Extrapolation,0.144,81,4.019042430785747240989422561`3.*^-50
+vdp10,100,Automatic,timeout/failed,881666,-
+vdp10,100,Extrapolation,1.37,123,7.8817221997574294686548567`3.*^-52
+NDSolve::mxst: Maximum number of 1000000 steps reached at the point t == 0.006369636112332123929626955997035996044876031282628098154901666227403850543162564135553265943265646971.
+vdp100,100,Automatic,285.97,1000001,34993.0645766040801591243`3.
+vdp100,100,Extrapolation,1.729,603,8.0985554371150303300148581`3.*^-52
+                                                                                                                                                   -8
+NDSolve::nderr: Error test failure at t == 3.564818632156130391306614315626997700587204225595028071809864621617541614917424627047935171081726904 10  ; unable to continue.
+                                                                                                                                                   -8
+NDSolve::nderr: Error test failure at t == 3.564818632156130391306614315626997700587204225595028071809864621617541614917424627047935171081726904 10  ; unable to continue.
+                                                                                                                                                   -8
+NDSolve::nderr: Error test failure at t == 3.564818632156130391306614315626997700587204225595028071809864621617541614917424627047935171081726904 10  ; unable to continue.
+General::stop: Further output of NDSolve::nderr will be suppressed during this calculation.
+robertson,100,Automatic,0.014,82,1.5999999846896`3.*^13
