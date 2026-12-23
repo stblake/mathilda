@@ -138,6 +138,7 @@ static void test_kepler_methods(void) {
         { "{\"ImplicitRungeKutta\", \"Coefficients\" -> \"ImplicitRungeKuttaLobattoIIICCoefficients\"}", 12.0, 80 },
         { "\"StiffnessSwitching\"",                      11.7,    90 },
         { "\"BDF\"",                                      8.6, 12000 },
+        { "\"Adams\"",                                   12.0,   900 },
         { NULL, 0, 0 }
     };
     char buf[512], what[256];
@@ -236,7 +237,7 @@ static void test_stiff(void) {
 /* ------------------------------------------------------------------ */
 static void test_dense_output(void) {
     const char* M[] = { "\"ExplicitRungeKutta\"", "\"Extrapolation\"", "\"ImplicitRungeKutta\"",
-                        "{\"Extrapolation\", Method -> \"LinearlyImplicitEuler\"}", "\"BDF\"", NULL };
+                        "{\"Extrapolation\", Method -> \"LinearlyImplicitEuler\"}", "\"BDF\"", "\"Adams\"", NULL };
     char buf[512], what[256];
     for (int i = 0; M[i]; i++) {
         /* the largest error at 101 interior points of x'' = -x on [0, 7] */
@@ -245,7 +246,7 @@ static void test_dense_output(void) {
                  "WorkingPrecision -> 40, Method -> %s, MaxSteps -> 10^6]]}, "
                  "-Log[10, Max[Table[Abs[s[k 7/101] - Cos[k 7/101]], {k, 1, 100}]]]]", M[i]);
         snprintf(what, sizeof what, "dense output WP40 (goal 20), %s", M[i]);
-        check_ge(what, buf, strstr(M[i], "BDF") ? 14.0 : 18.5);
+        check_ge(what, buf, strstr(M[i], "BDF") ? 14.0 : strstr(M[i], "Adams") ? 17.5 : 18.5);
     }
 }
 
@@ -254,7 +255,7 @@ static void test_dense_output(void) {
 /* ------------------------------------------------------------------ */
 static void test_events(void) {
     const char* M[] = { "\"ExplicitRungeKutta\"", "\"Extrapolation\"", "\"ImplicitRungeKutta\"",
-                        "{\"Extrapolation\", Method -> \"LinearlyImplicitEuler\"}", NULL };
+                        "{\"Extrapolation\", Method -> \"LinearlyImplicitEuler\"}", "\"Adams\"", "\"BDF\"", NULL };
     char buf[600], what[256];
     for (int i = 0; M[i]; i++) {
         /* x'' = -x stopped where x = 0: t = Pi/2 */
@@ -263,24 +264,63 @@ static void test_events(void) {
                  "WhenEvent[x[t] == 0, \"StopIntegration\"]}, x, {t, 0, 5}, WorkingPrecision -> 40, "
                  "Method -> %s]])[\"Domain\"]]] - Pi/2]]", M[i]);
         snprintf(what, sizeof what, "event time WP40, %s", M[i]);
-        check_ge(what, buf, 18.5);
+        check_ge(what, buf, strstr(M[i], "BDF") ? 14.0 : 18.5);
         /* a bouncing ball: y'' = -1, y(0) = 1, velocity reversed at y = 0 */
         snprintf(buf, sizeof buf,
                  "-Log[10, Abs[(y[3] /. First[NDSolve[{y''[t] == -1, y[0] == 1, y'[0] == 0, "
                  "WhenEvent[y[t] == 0, y'[t] -> -y'[t]]}, y, {t, 0, 3}, WorkingPrecision -> 40, "
                  "Method -> %s]]) - (1 - (3 - 2 Sqrt[2])^2/2)]]", M[i]);
         snprintf(what, sizeof what, "bouncing ball WP40, %s", M[i]);
-        check_ge(what, buf, 18.0);
+        check_ge(what, buf, strstr(M[i], "BDF") ? 14.0 : 18.0);
     }
 }
 
 /* ------------------------------------------------------------------ */
-/* 7. Declined methods stay unevaluated                                  */
+/* 7. Symplectic partitioned Runge-Kutta at the working precision        */
+/* ------------------------------------------------------------------ */
+static void test_sprk(void) {
+    /* Kepler e = 0.5: the energy is conserved to the working precision (the
+     * composition coefficients 1/(2 - 2^(1/(2k+1))) are computed in MPFR), the
+     * orbit closes to the fixed step's accuracy */
+    run("kep5 = {q1''[t] == -q1[t]/(q1[t]^2 + q2[t]^2)^(3/2), q2''[t] == -q2[t]/(q1[t]^2 + q2[t]^2)^(3/2),"
+        " q1[0] == 1/2, q1'[0] == 0, q2[0] == 0, q2'[0] == Sqrt[3]}");
+    const char* O[] = { "4", "6", "8", NULL };
+    char buf[700], what[128];
+    for (int i = 0; O[i]; i++) {
+        snprintf(buf, sizeof buf,
+                 "Module[{s = NDSolve[kep5, {q1, q2}, {t, 0, 2 Pi}, WorkingPrecision -> 30, MaxSteps -> 10^6,"
+                 " Method -> {\"SymplecticPartitionedRungeKutta\", \"DifferenceOrder\" -> %s}]},"
+                 " -Log[10, Abs[((q1'[t]^2 + q2'[t]^2)/2 - 1/Sqrt[q1[t]^2 + q2[t]^2] /. s[[1]] /. t -> 2 Pi) + 1/2] + 10^-60]]",
+                 O[i]);
+        snprintf(what, sizeof what, "SPRK order %s energy WP30", O[i]);
+        check_ge(what, buf, 28.0);
+        snprintf(buf, sizeof buf,
+                 "Module[{s = NDSolve[kep5, {q1, q2}, {t, 0, 2 Pi}, WorkingPrecision -> 30, MaxSteps -> 10^6,"
+                 " Method -> {\"SymplecticPartitionedRungeKutta\", \"DifferenceOrder\" -> %s}]},"
+                 " -Log[10, Abs[(q1[2 Pi] /. s[[1]]) - 1/2] + Abs[q2[2 Pi] /. s[[1]]]]]", O[i]);
+        snprintf(what, sizeof what, "SPRK order %s orbit closes WP30", O[i]);
+        check_ge(what, buf, 9.5);
+    }
+    /* a first-order pendulum with the positions named */
+    check_ge("SPRK pendulum energy, PositionVariables",
+             "-Log[10, Abs[(p[10]^2/2 - Cos[x[10]] /. First[NDSolve[{x'[t] == p[t], p'[t] == -Sin[x[t]],"
+             " x[0] == 1, p[0] == 0}, {x, p}, {t, 0, 10}, WorkingPrecision -> 30,"
+             " Method -> {\"SymplecticPartitionedRungeKutta\", \"DifferenceOrder\" -> 8,"
+             " \"PositionVariables\" -> {x[t]}}]]) + Cos[1]]]", 18.0);
+    /* not separable: declined, unevaluated, with NDSolve::mpsprk */
+    check_eq("SPRK on a non-separable system is declined",
+             "Check[Head[NDSolve[{x'[t] == p[t] x[t], p'[t] == -x[t], x[0] == 1, p[0] == 0}, {x, p}, {t, 0, 1},"
+             " WorkingPrecision -> 30, Method -> {\"SymplecticPartitionedRungeKutta\","
+             " \"PositionVariables\" -> {x[t]}}]], 1, NDSolve::mpsprk]", "1");
+}
+
+/* ------------------------------------------------------------------ */
+/* 8. Declined methods stay unevaluated                                  */
 /* ------------------------------------------------------------------ */
 static void test_declined(void) {
-    check_eq("SymplecticPartitionedRungeKutta at WP30 is declined",
+    check_eq("OrthogonalProjection at WP30 is declined",
              "Head[NDSolve[{y'[t] == y[t], y[0] == 1}, y, {t, 0, 1}, WorkingPrecision -> 30, "
-             "Method -> \"SymplecticPartitionedRungeKutta\"]]", "NDSolve");
+             "Method -> \"OrthogonalProjection\"]]", "NDSolve");
     check_eq("a declined method says so (NDSolve::mpmeth)",
              "Check[NDSolve[{y'[t] == y[t], y[0] == 1}, y, {t, 0, 1}, WorkingPrecision -> 30, "
              "Method -> \"Projection\"]; 0, 1, NDSolve::mpmeth]", "1");
@@ -301,6 +341,7 @@ int main(void) {
     TEST(test_stiff);
     TEST(test_dense_output);
     TEST(test_events);
+    TEST(test_sprk);
     TEST(test_declined);
 
     if (failures == 0) printf("\nAll NDSolve WorkingPrecision tests passed.\n");

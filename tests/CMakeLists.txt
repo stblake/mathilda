@@ -1380,6 +1380,8 @@ set(COMMON_SRC
     ../src/numerical_calculus/ndsolve_adams.c
     ../src/numerical_calculus/ndsolve_mpfr.c
     ../src/numerical_calculus/ndsolve_mpfr_ctx.c
+    ../src/numerical_calculus/ndsolve_mpfr_adams.c
+    ../src/numerical_calculus/ndsolve_mpfr_sprk.c
     ../src/numerical_calculus/ndsolve_mpfr_erk.c
     ../src/numerical_calculus/ndsolve_mpfr_extrap.c
     ../src/numerical_calculus/ndsolve_mpfr_irk.c

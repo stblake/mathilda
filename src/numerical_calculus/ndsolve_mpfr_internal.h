@@ -9,6 +9,8 @@
  *   ndsolve_mpfr_extrap.c   extrapolation: Gragg-Bulirsch-Stoer (explicit
  *                           midpoint), explicit Euler, linearly implicit Euler
  *                           and midpoint
+ *   ndsolve_mpfr_adams.c    Adams-Bashforth-Moulton, variable step and order
+ *   ndsolve_mpfr_sprk.c     symplectic partitioned RK (triple-jump compositions)
  *   ndsolve_mpfr_irk.c      implicit Runge-Kutta (Gauss, Radau IA/IIA, Lobatto
  *                           IIIA/B/C), coefficients computed at the working
  *                           precision
@@ -146,6 +148,17 @@ typedef enum {
 } MpExtrapBase;
 NdStatus mp_extrap_dir(MpCtx* C, MpSol* sol, MpExtrapBase base, int kmax_user,
                        const mpfr_t t0, mpfr_t* Y0, const mpfr_t target, int64_t* budget);
+
+/* Variable-step variable-order (1-12) Adams PECE (ndsolve_mpfr_adams.c). */
+NdStatus mp_adams_dir(MpCtx* C, MpSol* sol, const mpfr_t t0, mpfr_t* Y0,
+                      const mpfr_t target, int64_t* budget);
+
+/* Symplectic partitioned RK for separable q' = F(t, p), p' = G(t, q): fixed
+ * steps of the triple-jump composition of Stormer-Verlet, any even order
+ * (ndsolve_mpfr_sprk.c).  *declined: the system is not separable. */
+NdStatus mp_sprk_dir(MpCtx* C, MpSol* sol, int order, const Expr* posvars,
+                     const mpfr_t t0, mpfr_t* Y0, const mpfr_t target, int64_t* budget,
+                     bool* declined);
 
 typedef enum {
     MPI_GAUSS = 0, MPI_RADAU_IIA, MPI_RADAU_IA, MPI_LOBATTO_IIIA,
