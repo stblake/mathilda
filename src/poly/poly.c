@@ -543,10 +543,35 @@ static bool coef_term_has_var_denominator(BPList* term_bp, BPList* target_bp) {
 /*                                                                     */
 /* For the much more common atomic-variable case, internal callers     */
 /* should use `get_coeff_expanded` directly to skip the BP machinery.  */
+/* An explicit number (NumberQ): Integer, Real, BigInt, MPFR, or Rational /
+ * Complex of numbers.  Symbolic constants (Pi, E, Sqrt[2]) are not numbers in
+ * this sense -- they are valid Coefficient forms. */
+static bool coef_is_explicit_number(const Expr* e) {
+    if (e->type == EXPR_INTEGER || e->type == EXPR_REAL || e->type == EXPR_BIGINT) return true;
+#ifdef USE_MPFR
+    if (e->type == EXPR_MPFR) return true;
+#endif
+    if ((head_is(e, SYM_Rational) || head_is(e, SYM_Complex)) && e->data.function.arg_count == 2)
+        return coef_is_explicit_number(e->data.function.args[0]) &&
+               coef_is_explicit_number(e->data.function.args[1]);
+    return false;
+}
+
 Expr* builtin_coefficient(Expr* res) {
     if (res->type != EXPR_FUNCTION || (res->data.function.arg_count < 2 || res->data.function.arg_count > 3)) return NULL;
     Expr* original_expr = res->data.function.args[0];
     Expr* form = res->data.function.args[1];
+    /* A number is not a variable: Coefficient[2.05 + 0.29 x^2, 1] is
+     * Coefficient::ivar and stays unevaluated, as in the reference (the
+     * constant term is Coefficient[expr, x, 0]).  It answered 0 -- and 1 for
+     * (1 + x)^2, where the literal 1 term matched -- and Coefficient[2 x + 3, 2]
+     * answered x. */
+    if (coef_is_explicit_number(form)) {
+        char* t = expr_to_string(form);
+        mth_message("Coefficient", "ivar", "%s is not a valid variable.", t ? t : "?");
+        free(t);
+        return NULL;
+    }
     /* A non-integer exponent (a symbol, Real, or Rational) has no determined
      * coefficient: stay unevaluated rather than silently reading it as n = 1.
      * Coefficient[t + 2 t^2, t, i] with symbolic i must NOT return 1 -- that
@@ -639,9 +664,34 @@ Expr* builtin_coefficient(Expr* res) {
 
     for (size_t i = 0; i < term_count; i++) {
         Expr* term = terms[i];
+        /* An explicit-number factor of a term is always part of its
+         * coefficient (a number is never the form -- that is ::ivar above).
+         * Kept out of the base/power decomposition, so it cannot merge with a
+         * radical of the same base: 2 Sqrt[2] decomposed as 2^1 2^(1/2) =
+         * 2^(3/2), and Coefficient[a + 2 Sqrt[2], Sqrt[2]] was 0, not 2. */
+        Expr* numfac = NULL;            /* owned product of the number factors */
+        Expr* rest = NULL;              /* owned term without them, or NULL */
+        if (head_is(term, SYM_Times)) {
+            size_t na = term->data.function.arg_count, nn = 0, nr = 0;
+            Expr** nums = malloc(sizeof(Expr*) * na);
+            Expr** oth = malloc(sizeof(Expr*) * na);
+            for (size_t q = 0; q < na; q++) {
+                Expr* f = term->data.function.args[q];
+                if (coef_is_explicit_number(f)) nums[nn++] = expr_copy(f);
+                else oth[nr++] = expr_copy(f);
+            }
+            if (nn > 0 && nr > 0) {
+                numfac = nn == 1 ? nums[0] : internal_times(nums, nn);
+                rest = nr == 1 ? oth[0] : expr_new_function(expr_new_symbol(SYM_Times), oth, nr);
+            } else {
+                for (size_t q = 0; q < nn; q++) expr_free(nums[q]);
+                for (size_t q = 0; q < nr; q++) expr_free(oth[q]);
+            }
+            free(nums); free(oth);
+        }
         BPList term_bp;
         bp_init(&term_bp);
-        decompose_to_bp(term, &term_bp);
+        decompose_to_bp(rest ? rest : term, &term_bp);
 
         bool kok = true;
         int64_t k = get_k_strict(&term_bp, &target_bp, &kok);
@@ -669,13 +719,18 @@ Expr* builtin_coefficient(Expr* res) {
                         }
                     }
                 }
-                if (rem_count == 0) coeffs[c_count++] = expr_new_integer(1);
-                else if (rem_count == 1) coeffs[c_count++] = rem_args[0];
-                else coeffs[c_count++] = internal_times(rem_args, rem_count);
+                Expr* cf;
+                if (rem_count == 0) cf = expr_new_integer(1);
+                else if (rem_count == 1) cf = rem_args[0];
+                else cf = internal_times(rem_args, rem_count);
                 free(rem_args);
+                if (numfac) { cf = internal_times((Expr*[]){ numfac, cf }, 2); numfac = NULL; }
+                coeffs[c_count++] = cf;
             }
         }
         bp_free(&term_bp);
+        if (numfac) expr_free(numfac);
+        if (rest) expr_free(rest);
     }
 
     bp_free(&target_bp);

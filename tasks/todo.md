@@ -6,9 +6,10 @@ Plan file: ~/.claude/plans/pasted-content-id-8f88-*.md. New src/find_fit.c; shar
 - [x] Register: SYM_FindFit, core_init, docstring, arity, Options[FindFit], pack.c AWARE/INT64_OK, compile_coverage EXEMPT
 - [x] tests/test_find_fit.c (unit) + tests/test_find_fit_stress.c (nightly); leaks --atExit 0, valgrind = startup baseline
 - [x] Docs (numerical-calculus.md, linear-algebra.md, changelog 2026-12-21), v0.7372 bump + tag, gates, full unit tier (981/981)
-- [ ] Reply on and close issue #237
-- [ ] NEXT (user, 2026-12-23): adversarial agent stress-testing FindFit, Fit, FindMinimum (and NMinimize, LeastSquares) once FindFit is pushed and #237 closed; triage + fix its findings
-- [ ] NEXT (user, 2026-12-23): fix Coefficient for the constant term (Coefficient[2.05 + 0.29 x^2, 1] did not give 2.05 -- found writing the FindFit tests); check the reference semantics of Coefficient[expr, 1] first
+- [x] Reply on and close issue #237 (v0.7372, 44ccbc2fd)
+- [x] NEXT (user, 2026-12-23): adversarial agent stress-testing FindFit, Fit, FindMinimum (and NMinimize, LeastSquares) once FindFit is pushed and #237 closed; triage + fix its findings
+- [x] NEXT (user, 2026-12-23): fix Coefficient for the constant term -- the reference makes Coefficient[expr, 1] Coefficient::ivar (unevaluated; the constant term is Coefficient[expr, x, 0]); Mathilda answered 0 / garbage. Fixed, plus Coefficient[a + 2 Sqrt[2], Sqrt[2]] = 2 (v0.7373)
+- [ ] Adversarial findings (18): plan + fix campaign (plan mode)
 
 ## Review: FindFit (2026-12-23)
 - Faster than scipy curve_fit and wolframscript FindFit at every size measured (9 pts: 97 us vs 285/539; 1e5: 24 ms vs 28.5/114; 1e6: 197 ms vs 484/1890).

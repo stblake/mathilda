@@ -1533,6 +1533,15 @@ is `1/6`.
   elsewhere count (`Coefficient[x Sin[x] + x, x]` is `1 + Sin[x]`).
 - `Coefficient[expr, form, n]` stays unevaluated when `n` is not an explicit
   integer (a symbol, `Real`, or `Rational`).
+- A number is not a variable. `Coefficient[expr, 1]`, `Coefficient[3 + 2 x, 2]`,
+  `Coefficient[e, 1/2]` and `Coefficient[e, I]` are `Coefficient::ivar` and
+  stay unevaluated, as in the reference. The constant term is
+  `Coefficient[expr, x, 0]`. These had answered `0`, or `x` for
+  `Coefficient[3 + 2 x, 2]`, or `1` for `(1 + x)^2`. A symbolic constant is a
+  valid form: `Coefficient[a + 3 Pi + Pi x, Pi]` is `3 + x`.
+- A number factor of a term is its coefficient and never merges with a radical
+  of the same base. `Coefficient[a + 2 Sqrt[2], Sqrt[2]]` is `2`; it was `0`,
+  because `2 Sqrt[2]` was read as `2^(3/2)`.
 - Expands only in `form`, as the reference does, after taking out the factors
   free of it: `Coefficient[(a l^2 + b l^2 + c)/d, l, 2]` is `(a + b)/d` and
   `Coefficient[(a + b) x/c + d x, x]` is `(a + b)/c + d` (v0.592).

@@ -61,6 +61,28 @@ void test_level() {
     run_test("Level[x^2+y^3, 3, Heads->True]", "List[Plus, Power, x, 2, Power[x, 2], Power, y, 3, Power[y, 3]]");
 }
 
+/* A number is not a variable: Coefficient[expr, 1] is Coefficient::ivar and
+ * stays unevaluated (the constant term is Coefficient[expr, x, 0]); symbolic
+ * constants are forms; a number factor of a term never merges with a radical
+ * of the same base.  Expected values are the reference's. */
+void test_coefficient_numeric_form() {
+    run_test("Quiet[Coefficient[2.05 + 0.29 x^2, 1]]", "Coefficient[Plus[2.05, Times[0.29, Power[x, 2]]], 1]");
+    run_test("Quiet[Coefficient[(1 + x)^2, 1]]", "Coefficient[Power[Plus[1, x], 2], 1]");
+    run_test("Quiet[Coefficient[3 + 2 x, 2]]", "Coefficient[Plus[3, Times[2, x]], 2]");
+    run_test("Quiet[Coefficient[a + b x, 1/2]]", "Coefficient[Plus[a, Times[b, x]], Rational[1, 2]]");
+    run_test("Quiet[Coefficient[a + b x, I]]", "Coefficient[Plus[a, Times[b, x]], Complex[0, 1]]");
+    run_test("Quiet[Coefficient[3 + x, 1, 0]]", "Coefficient[Plus[3, x], 1, 0]");
+    run_test("Check[Coefficient[a + b x, 2], \"msg\"]", "\"msg\"");
+    run_test("Coefficient[2.05 + 0.29 x^2, x, 0]", "2.05");
+    run_test("Coefficient[a + 3 Pi + Pi x, Pi]", "Plus[3, x]");
+    run_test("Coefficient[a + b E, E]", "b");
+    run_test("Coefficient[a + 2 Sqrt[2], Sqrt[2]]", "2");
+    run_test("Coefficient[x + 2 Sqrt[2] x^2, Sqrt[2]]", "Times[2, Power[x, 2]]");
+    run_test("Coefficient[a + 3 Sqrt[5] + Sqrt[5] x, Sqrt[5]]", "Plus[3, x]");
+    run_test("Coefficient[6 x y + 2 x, x]", "Plus[2, Times[6, y]]");
+    run_test("Coefficient[-3 x^2 + 1/2 x, x, 2]", "-3");
+}
+
 void test_expand_coeff() {
     run_test("Expand[(x+1)^3]", "Plus[1, Times[3, x], Times[3, Power[x, 2]], Power[x, 3]]");
     run_test("Coefficient[(x+1)^3, x, 2]", "3");
@@ -551,6 +573,7 @@ int main() {
     TEST(test_collect);
     TEST(test_collect_zero_base_power);
     TEST(test_coefficientlist);
+    TEST(test_coefficient_numeric_form);
     TEST(test_decompose);
     TEST(test_hornerform);
     TEST(test_resultant);
