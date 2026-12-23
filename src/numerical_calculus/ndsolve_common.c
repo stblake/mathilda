@@ -111,6 +111,9 @@ bool nd_eval_to_double(Expr* e, NumericSpec spec, double* out) {
 }
 
 Expr* nd_replace_all(Expr* body, Expr** lits, Expr** subs, size_t n) {
+    /* rk hook: literal left sides (u[t], u'[t], ...) by one hashed walk */
+    Expr* fast = nd_replace_literal_fast(body, lits, subs, n);
+    if (fast) return fast;
     Expr** rules = malloc(sizeof(Expr*) * n);
     for (size_t i = 0; i < n; i++) {
         Expr* ra[2] = { expr_copy(lits[i]), expr_copy(subs[i]) };
@@ -571,6 +574,12 @@ static const NdStepper* const nd_steppers[] = {
     &nd_stepper_explicit_midpoint,
     &nd_stepper_rk4,
     &nd_stepper_dopri5,
+    /* explicit one-step family (ndsolve_rk*.c, ND_SELF_DRIVEN) */
+    &nd_stepper_erk, &nd_stepper_rk23, &nd_stepper_rk45, &nd_stepper_dop853,
+    &nd_stepper_explicit_modified_midpoint, &nd_stepper_extrapolation,
+    &nd_stepper_doublestep, &nd_stepper_projection, &nd_stepper_orthoproj,
+    &nd_stepper_sprk, &nd_stepper_composition, &nd_stepper_splitting,
+    &nd_stepper_locallyexact,
     &nd_stepper_backward_euler,
     &nd_stepper_implicit_trapezoid,
     &nd_stepper_bdf,
@@ -598,9 +607,10 @@ const NdStepper* nd_default_stepper(void) { return &nd_stepper_dopri5; }
 const NdStepper* nd_lookup_stepper(const char* name) {
     if (!name) return nd_default_stepper();
     if (strcmp(name, "Automatic") == 0) return nd_default_stepper();
-    /* "ExplicitRungeKutta" is the adaptive DOPRI5 workhorse. */
-    if (strcmp(name, "ExplicitRungeKutta") == 0) return &nd_stepper_dopri5;
     if (strcmp(name, "RungeKutta") == 0) return &nd_stepper_rk4;
+    /* scipy / ode-class names of the explicit pairs (ndsolve_rk.c) */
+    if (strcmp(name, "Dopri5") == 0) return &nd_stepper_rk45;
+    if (strcmp(name, "Dop853") == 0) return &nd_stepper_dop853;
     for (size_t i = 0; i < nd_nsteppers; i++)
         if (strcmp(name, nd_steppers[i]->name) == 0) return nd_steppers[i];
     return NULL;
@@ -980,6 +990,12 @@ NdStatus nd_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o, NdSolut
         NdStatus ms = nd_stiff_integrate(P, S, o, sol);
         nd_solution_sort(sol);
         return ms;
+    }
+    /* The explicit one-step family runs its own driver (ndsolve_rk.c). */
+    if (S->flags & ND_SELF_DRIVEN) {
+        NdStatus rs = nd_rk_integrate(P, S, o, sol);
+        nd_solution_sort(sol);
+        return rs;
     }
     /* Multistep methods run their own history-managed loop. */
     if (S->flags & ND_MULTISTEP) {

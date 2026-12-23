@@ -1,0 +1,14 @@
+enc[x_, r_] := Module[{e = Expand[x], b, a}, b = Coefficient[e, Sqrt[r]]; a = Together[e - b Sqrt[r]];
+   If[!(Head[a] === Integer || Head[a] === Rational) || !(Head[b] === Integer || Head[b] === Rational), Print["BAD ", x]];
+   ToString[a, InputForm] <> " " <> ToString[b, InputForm]];
+Do[c = NDSolve`EmbeddedExplicitRungeKuttaCoefficients[p, Infinity];
+  r = If[p == 3, 82, 6];
+  {A, b, cc, e} = c; s = Length[b];
+  str = OpenWrite["erk" <> ToString[p] <> ".txt"];
+  WriteString[str, "s ", s, "\n"];
+  Do[WriteString[str, "a ", i, " ", j, " ", enc[A[[i-1, j]], r], "\n"], {i, 2, s}, {j, 1, i-1}];
+  Do[WriteString[str, "b ", i, " ", enc[b[[i]], r], "\n"], {i, s}];
+  Do[WriteString[str, "c ", i, " ", enc[If[i==1, 0, cc[[i-1]]], r], "\n"], {i, s}];
+  Do[WriteString[str, "e ", i, " ", enc[e[[i]], r], "\n"], {i, s}];
+  WriteString[str, "r ", r, "\n"];
+  Close[str], {p, 2, 9}];

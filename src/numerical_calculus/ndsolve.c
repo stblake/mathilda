@@ -138,6 +138,7 @@ static void nd_apply_option(const Expr* opt, NdOpts* o) {
             o->method = NULL;   /* {"IndexReduction" -> Automatic, ...}: Automatic */
         else o->method = intern_symbol("$NDSolveBadMethod");
         /* [stiff] keep {"Name", subopts...} for the method (borrowed from the call) */
+        /* rk hook: the Method list's sub-options (read by ndsolve_rk.c) */
         if (head_is(rhs, SYM_List)) o->method_subopts = rhs;
         expr_free(mv);
     } else if (lhs->data.symbol.name == SYM_AccuracyGoal) {
@@ -186,6 +187,9 @@ static void nd_apply_option(const Expr* opt, NdOpts* o) {
     } else if (lhs->data.symbol.name == SYM_InterpolationOrder) {
         Expr* v = eval_and_free(expr_copy(rhs));
         if (v && v->type == EXPR_INTEGER) o->interp_order = (int)v->data.integer;
+        /* rk hook: InterpolationOrder -> All = the method's own dense output */
+        else if (v && v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_All)
+            o->interp_order = ND_INTERP_ORDER_ALL;
         expr_free(v);
     } else if (lhs->data.symbol.name == SYM_StepMonitor) {
         o->step_monitor = rhs;
@@ -1335,6 +1339,7 @@ static Expr* ndsolve_core(Expr* res, const char* forced_method) {
     P.eval_monitor = o.eval_monitor;
     P.nfun = nreq; P.fun_applied = applied;   /* only the requested ones are returned */
     P.fun_names = fnames;
+    P.nfun_all = nfun;   /* rk hook: every unknown, for nd_rk_to_reduced */
     P.fun_state0 = malloc(sizeof(size_t) * nfun);
     for (size_t k = 0; k < nfun; k++) P.fun_state0[k] = base[k];
     P.ysym = ysym;
@@ -2040,6 +2045,7 @@ static Expr* builtin_ndsolve_compile_stats(Expr* res) {
 }
 
 void ndsolve_init(void) {
+    nd_rk_init();   /* rk hook: coefficient and statistics builtins */
     OPT_MaxSteps         = intern_symbol("MaxSteps");
     OPT_MaxStepSize      = intern_symbol("MaxStepSize");
     OPT_MaxStepFraction  = intern_symbol("MaxStepFraction");
@@ -2177,7 +2183,7 @@ void ndsolve_init(void) {
     }
     /* Wolfram-facing method-name aliases (resolved by nd_lookup_stepper). */
     static const char* const aliases[] = {
-        "ExplicitRungeKutta", "RungeKutta"
+        "RungeKutta", "Dopri5", "Dop853"
     };
     for (size_t i = 0; i < sizeof(aliases)/sizeof(aliases[0]); i++) {
         snprintf(buf, sizeof(buf), "NDSolve`%s", aliases[i]);

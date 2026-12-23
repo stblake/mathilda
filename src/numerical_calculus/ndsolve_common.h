@@ -65,6 +65,9 @@ bool nd_eval_to_double(Expr* e, NumericSpec spec, double* out);
  * The lits/subs arrays are borrowed (copied internally).  Returns the rewritten
  * expression (caller owns). */
 Expr* nd_replace_all(Expr* body, Expr** lits, Expr** subs, size_t n);
+/* Its fast path for literal left sides (ndsolve_rk.c); NULL = not applicable,
+ * body untouched. */
+Expr* nd_replace_literal_fast(Expr* body, Expr** lits, Expr** subs, size_t n);
 
 /* ------------------------------------------------------------------ *
  *  Compiled linear operator (fast path)                               *
@@ -182,6 +185,7 @@ struct NdProblem {
 
     /* result assembly: mapping reduced components -> dependent functions */
     size_t   nfun;          /* number of dependent functions                  */
+    size_t   nfun_all;      /* ... including unrequested unknowns (0 = nfun)   */
     const char** fun_names; /* array[nfun] interned names (borrowed)          */
     size_t*  fun_state0;    /* array[nfun] reduced index of each function's y  */
     bool     fun_applied;   /* NDSolve[..,u[x],..] -> return u[x] -> IF form   */
@@ -283,11 +287,14 @@ typedef struct {
     double      max_step_size; /* <= 0 => unbounded                          */
     double      max_step_fraction; /* default 1/10                           */
     double      starting_step; /* <= 0 => automatic (Hairer)                 */
-    int         interp_order;  /* -1 => Automatic (3, cubic Hermite)          */
+    int         interp_order;  /* -1 => Automatic (3, cubic Hermite); ND_INTERP_ORDER_ALL */
     Expr*       step_monitor;  /* borrowed, or NULL                          */
     Expr*       eval_monitor;  /* borrowed, or NULL                          */
     Expr*       norm_function; /* borrowed, or NULL (reserved)               */
 } NdOpts;
+
+/* InterpolationOrder -> All: the method's own dense output adds interior nodes. */
+#define ND_INTERP_ORDER_ALL 1000
 
 void nd_opts_default(NdOpts* o);
 
@@ -301,7 +308,10 @@ typedef enum {
     ND_ADAPTIVE  = 1u << 0,  /* single_step fills Yerr (embedded estimate)    */
     ND_IMPLICIT  = 1u << 1,  /* needs Jacobian + Newton per step              */
     ND_MULTISTEP = 1u << 2,  /* keeps history; needs startup + reset          */
-    ND_FSAL      = 1u << 3   /* first-same-as-last: K[0..d) reusable next step */
+    ND_FSAL      = 1u << 3,  /* first-same-as-last: K[0..d) reusable next step */
+    /* explicit one-step family (ndsolve_rk.h): nd_integrate hands the whole
+     * integration to nd_rk_integrate, which reads Method's sub-options */
+    ND_SELF_DRIVEN = 1u << 4
 } NdStepperFlags;
 
 typedef struct NdStepper NdStepper;
@@ -342,6 +352,20 @@ extern const NdStepper nd_stepper_backward_euler;
 extern const NdStepper nd_stepper_implicit_trapezoid;
 extern const NdStepper nd_stepper_bdf;
 extern const NdStepper nd_stepper_adams;
+/* explicit one-step family (ndsolve_rk*.c, ND_SELF_DRIVEN) */
+extern const NdStepper nd_stepper_erk;
+extern const NdStepper nd_stepper_rk23;
+extern const NdStepper nd_stepper_rk45;
+extern const NdStepper nd_stepper_dop853;
+extern const NdStepper nd_stepper_explicit_modified_midpoint;
+extern const NdStepper nd_stepper_extrapolation;
+extern const NdStepper nd_stepper_doublestep;
+extern const NdStepper nd_stepper_projection;
+extern const NdStepper nd_stepper_orthoproj;
+extern const NdStepper nd_stepper_sprk;
+extern const NdStepper nd_stepper_composition;
+extern const NdStepper nd_stepper_splitting;
+extern const NdStepper nd_stepper_locallyexact;
 
 /* ------------------------------------------------------------------ *
  *  Shared numeric helpers used by steppers                            *
@@ -394,7 +418,8 @@ typedef enum {
     ND_ERR_STEPSIZE,     /* step size collapsed (singularity/stiffness)        */
     ND_ERR_NONCONV,      /* implicit Newton failed to converge                 */
     ND_ERR_SAMPLE,       /* RHS could not be evaluated at t0                    */
-    ND_ERR_UNWIND        /* a Throw / Abort[] from user code is unwinding      */
+    ND_ERR_UNWIND,       /* a Throw / Abort[] from user code is unwinding      */
+    ND_ERR_INIT          /* the method's set-up failed (message already given)  */
 } NdStatus;
 
 /* Integrate the problem with the given stepper and options, accumulating
@@ -413,6 +438,9 @@ extern const NdStepper nd_stepper_bdf_hooked;
 NdStatus nd_multistep_bdf_hooked(NdProblem* P, const NdOpts* o, NdSolution* sol);
 const NdStepper* nd_hooked_counterpart(const NdStepper* S);
 NdStatus nd_multistep_adams(NdProblem* P, const NdOpts* o, NdSolution* sol);
+/* The explicit one-step family (ND_SELF_DRIVEN steppers), ndsolve_rk.c. */
+NdStatus nd_rk_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o, NdSolution* sol);
+void nd_rk_init(void);
 
 /* Shared: choose a fixed step for the multistep methods (Hairer initial step,
  * clamped).  `dir` is +1 (toward tmax) or -1 (toward tmin). */
