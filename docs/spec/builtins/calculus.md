@@ -1740,7 +1740,10 @@ inputs (used by `DSolve`'s Green's-function solutions of impulse-forced ODEs).
   universal — every proper rational integrand admits this form, with
   derivatives flowing through the body via the `D[RootSum, x]` rule
   in `src/calculus/deriv.c`.  See `src/root.c` for the held `Root` and
-  `RootSum` constructs (HoldAll + Protected).  Direct port of
+  `RootSum` constructs.  `RootSum` is `{Protected}`, as in the reference
+  (v0.7382; it was HoldAll): its arguments evaluate, `Function` holding its own
+  body, so a `Function`-valued symbol is its `Function` — held, it reached `D`
+  as a bare symbol and `D[RootSum[p, g], x]` was 0.  Direct port of
   `IntegrateRational.m:1116-1124`.  `RootSum[Function[t, d], Function[t, R(t)/(x - t)]]`
   now also evaluates to the closed rational form `A(x)/d(x)` for a *general*
   rational body — by the Rothstein–Trager reduction `A = R d' mod d` (guarded on
@@ -1750,7 +1753,7 @@ inputs (used by `DSolve`'s Green's-function solutions of impulse-forced ODEs).
   denominator closes too.  `N[RootSum[…]]` sums the body over the numericalized
   roots, so a `Log` logand or other non-rational body evaluates numerically
   (docs/notes/MATHILDA_DIVERGENCES.md A12).  A literal `Function` argument whose body is `Evaluate[...]` is evaluated
-  (RootSum is HoldAll, so the `Evaluate` was otherwise never honoured):
+  (when RootSum was HoldAll the `Evaluate` was otherwise never honoured):
   `With[{v = a - b t}, RootSum[p, Function[Evaluate[# Log[v /. t -> #]]]]]` is
   `RootSum[p, Log[a - b #1] #1 &]`, and its derivative is a derivative rather
   than `Derivative[1][Evaluate][...]`.

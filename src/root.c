@@ -1622,7 +1622,11 @@ void root_init(void) {
         "\tReduce returns such objects for exp-trig-polynomial breakpoints.");
 
     symtab_add_builtin("RootSum", builtin_rootsum);
-    symtab_get_def("RootSum")->attributes |= ATTR_PROTECTED | ATTR_HOLDALL;
+    /* {Protected}, as in the reference: the arguments evaluate (Function holds
+     * its own body), so a Function-valued symbol is its Function.  HoldAll kept
+     * RootSum[p, g] with g = Function[t, c Log[x - t]] as the bare symbol g,
+     * and D[RootSum[p, g], x] was 0. */
+    symtab_get_def("RootSum")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("RootSum",
         "RootSum[Function[t, p[t]], Function[t, body[t]]]\n"
         "\tThe formal sum of body[\\[Alpha]] over the roots \\[Alpha] of\n"

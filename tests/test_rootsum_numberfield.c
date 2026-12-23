@@ -147,6 +147,19 @@ static void test_plain_constants_unchanged(void) {
     RUN("D[RootSum[#^3 + # + 1 &, Log[x - #] # &], x]", "(-3 - 2*x)/(1 + x + x^3)");
 }
 
+/* RootSum is {Protected}, as in the reference: its arguments evaluate, so a
+ * Function-valued symbol is its Function.  As HoldAll, D[RootSum[p, g], x]
+ * with g = Function[t, c Log[x - t]] (c assigned outside) was 0. */
+static void test_function_valued_symbols(void) {
+    RUN("Attributes[RootSum]", "{Protected}");
+    RUN("ClearAll[rsc, rsg]; rsg = Function[t, rsc Log[x - t]]; rsc = 4; "
+        "D[RootSum[#^3 + # + 1 &, rsg], x]", "(4 + 12*x^2)/(1 + x + x^3)");
+    RUN("rsg3 = (rsc Log[x - #]) &; D[RootSum[#^3 + # + 1 &, rsg3], x]", "(4 + 12*x^2)/(1 + x + x^3)");
+    RUN("rsp = #^3 + # + 1 &; D[RootSum[rsp, Log[x - #] &], x]", "(1 + 3*x^2)/(1 + x + x^3)");
+    RUN("ClearAll[rsc]; D[RootSum[#^3 + # + 1 &, rsg], x]", "(rsc + 3*rsc*x^2)/(1 + x + x^3)");
+    RUN("Head[RootSum[#^3 + # + 1 &, rsg]]", "RootSum");
+}
+
 int main(int argc, char** argv) {
     setbuf(stdout, NULL);
     printf("Starting rootsum_numberfield_tests\n");
@@ -161,6 +174,7 @@ int main(int argc, char** argv) {
     TEST(test_radical_of_x);
     TEST(test_plain_algebraic_beside_radical);
     TEST(test_plain_constants_unchanged);
+    TEST(test_function_valued_symbols);
 
     printf("All rootsum_numberfield tests passed (%d checks)\n", n_checks);
     return 0;
