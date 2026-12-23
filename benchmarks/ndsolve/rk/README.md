@@ -89,6 +89,31 @@ is fixed cost:
 
 Both belong to the shared front-end (`ndsolve.c` / `nd_build_result`), not to the methods.
 
+## Fixed-step and geometric methods against the reference
+
+These runs use `y'' = -y`, `y(0) = 1`, `y'(0) = 0` on [0, 10]. Unless a row says otherwise,
+`StartingStepSize -> 1/10`. Each method is a deterministic map, so the end-point errors should
+agree to round-off. `tests/test_ndsolve_rk.c` asserts the Mathilda values.
+
+| method | Mathilda error | reference error |
+|---|---|---|
+| SymplecticPartitionedRungeKutta, order 1 | 2.96867e-2 | 2.96867e-2 |
+| ... order 2 | 2.27660e-3 | 2.27660e-3 |
+| ... order 3 | 6.58164e-6 | 6.58164e-6 |
+| ... order 4 | 5.05354e-7 | 5.05354e-7 |
+| ... order 6 | 1.759e-10 | 1.759e-10 |
+| ... order 8 | 2.6e-15 | 6.6e-15 |
+| ... Automatic (default goals; constant step from the tolerance) | 77 steps, 6.2e-14 | 87 steps, 2.2e-14 |
+| Splitting, Strang (A B A), ExplicitEuler pieces | 2.27660e-3 | 2.27660e-3 |
+| Splitting, Strang, LocallyExact pieces | 2.27660e-3 | 2.27660e-3 |
+| Composition of order-2 SPRK to order 4 | 5.05354e-7 | (`NDSolve::cstruct` without a coefficient function) |
+| Projection, ExplicitEuler, h = 1/100, invariant y^2 + y'^2 | 1.81283e-4 | 1.81283e-4 |
+| OrthogonalProjection, ExplicitEuler, h = 1/100, Y' = {{0,1},{-1,0}}.Y | Y(10)[[1,1]] = -0.839252811954 | -0.839252811954 |
+| ExplicitEuler, h = 1/100 | 4.32085e-2 | 4.32085e-2 |
+| ExplicitMidpoint, h = 1/100 | 8.96e-5 (1000 steps) | stops at t = 1.89 (`NDSolve::mxst`, 10003 steps) |
+| LocallyExact (no StartingStepSize) | 22 steps, 1.1e-16 | 91431 steps, 2.9e-12 |
+| Extrapolation (default goals) | 22 steps, 505 evaluations, 4.6e-10 | 14 steps, 516 evaluations, 1.8e-10 |
+
 ## Tables (tolerances 1e-4, 1e-8, 1e-12; the TSVs have 1e-3 ... 1e-12)
 
 #### scalar
