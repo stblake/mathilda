@@ -360,6 +360,145 @@ static void test_driver_services(void) {
     check_true("!sst[\"StiffnessDetected\"]");
 }
 
+/* Method -> Automatic at machine precision: ExplicitRungeKutta with the pair
+ * the precision goal calls for (ndsolve_rk.c, nd_osm_auto_new).  Verner 6(5)
+ * below PrecisionGoal 4 and Verner 9(8) from 4 on, the result's nodes then
+ * carrying five Taylor derivatives; with InterpolationOrder -> All the pairs
+ * with a continuous extension (Dormand-Prince 5(4) below 6, DOP853 from 6);
+ * without Taylor node derivatives (a delay equation, a complex system)
+ * Dormand-Prince 5(4).  Step counts are this implementation's at these goals
+ * (+-15%); the accuracy is against the closed form, at the end and on a fine
+ * grid between the nodes. */
+#define ORDER "(\"DifferenceOrder\" /. NDSolve`ExplicitStatistics[])"
+#define SCAL "{y'[t] == y[t] Cos[t], y[0] == 1}"
+static void test_automatic(void) {
+    static const struct { int k; int order; int slo, shi; double tol_end, tol_max; } G[] = {
+        /* goal, order, steps range, |y(20) - e^sin 20| bound, max over [0, 20] bound */
+        {  3, 6,  15,  21, 5e-3,  5e-3  },
+        {  6, 9,  20,  28, 1e-6,  1e-6  },
+        {  8, 9,  34,  46, 2e-8,  2e-8  },
+        { 10, 9,  54,  73, 2e-10, 2e-10 },
+        { 13, 9, 108, 146, 5e-13, 5e-13 },
+    };
+    char buf[1024];
+    expr_free(run("gsc = N[Range[0, 20, 1/200]];"));
+    for (size_t i = 0; i < sizeof(G) / sizeof(G[0]); i++) {
+        snprintf(buf, sizeof(buf), "sa = NDSolve[" SCAL ", y, {t, 0, 20}, PrecisionGoal -> %d, AccuracyGoal -> %d];",
+                 G[i].k, G[i].k);
+        expr_free(run(buf));
+        check_range(ORDER, G[i].order, G[i].order);
+        check_range(STEPS, G[i].slo, G[i].shi);
+        check_le("Abs[(y[20] /. sa[[1]]) - Exp[Sin[20.]]]", G[i].tol_end);
+        check_le("Max[Abs[(y /. sa[[1]]) /@ gsc - Exp[Sin[gsc]]]]", G[i].tol_max);
+    }
+    /* the default goals (PrecisionGoal 8, AccuracyGoal MachinePrecision) */
+    expr_free(run("sa = NDSolve[" SCAL ", y, {t, 0, 20}];"));
+    check_range(ORDER, 9, 9);
+    check_range(STEPS, 36, 48);
+    check_le("Max[Abs[(y /. sa[[1]]) /@ gsc - Exp[Sin[gsc]]]]", 1e-8);
+    /* Arenstorf orbit, one period (the gap this closes: Dormand-Prince took
+     * 794 steps and 4777 evaluations at goal 10, and 3165 steps at 13) */
+    expr_free(run("mu = 0.012277471; mup = 1 - mu; "
+        "D1[x_, y_] := ((x + mu)^2 + y^2)^(3/2); D2[x_, y_] := ((x - mup)^2 + y^2)^(3/2); "
+        "arA = {ax1'[t] == av1[t], ax2'[t] == av2[t], "
+        "av1'[t] == ax1[t] + 2 av2[t] - mup (ax1[t] + mu)/D1[ax1[t], ax2[t]] - mu (ax1[t] - mup)/D2[ax1[t], ax2[t]], "
+        "av2'[t] == ax2[t] - 2 av1[t] - mup ax2[t]/D1[ax1[t], ax2[t]] - mu ax2[t]/D2[ax1[t], ax2[t]], "
+        "ax1[0] == 0.994, ax2[0] == 0, av1[0] == 0, av2[0] == -2.00158510637908252240537862224}; "
+        "Tar = 17.0652165601579625588917206249; are0 = {0.994, 0, 0, -2.00158510637908252240537862224};"));
+    static const struct { int k; int slo, shi, fhi; double err; } A[] = {
+        {  3,  30,  41,  410, 3.0 },      /* a loose goal: the orbit is not closed, the run is */
+        {  6,  56,  76, 1480, 1e-3 },
+        {  8,  82, 111, 2080, 1e-5 },
+        { 10, 129, 175, 3150, 3e-7 },
+        { 13, 261, 353, 5700, 5e-10 },
+    };
+    for (size_t i = 0; i < sizeof(A) / sizeof(A[0]); i++) {
+        snprintf(buf, sizeof(buf), "sa = NDSolve[arA, {ax1, ax2, av1, av2}, {t, 0, Tar}, PrecisionGoal -> %d, AccuracyGoal -> %d];",
+                 A[i].k, A[i].k);
+        expr_free(run(buf));
+        check_range(STEPS, A[i].slo, A[i].shi);
+        check_le(FEVS, A[i].fhi);
+        check_le("Max[Abs[Through[({ax1, ax2, av1, av2} /. sa[[1]])[Tar]] - are0]]", A[i].err);
+    }
+    /* PrecisionGoal 3 with the default (machine) AccuracyGoal: two components
+     * start at 0, and Hairer's starting-step estimate fell below the rounding
+     * floor of t (NDSolve::ndsz at t == 0, with every pair) */
+    check_true("Head[sa = NDSolve[arA, {ax1, ax2, av1, av2}, {t, 0, Tar}, PrecisionGoal -> 3]] === List && "
+               "(ax1 /. sa[[1]])[[1, 1, 2]] == Tar");
+    check_true("Head[NDSolve[arA, {ax1, ax2, av1, av2}, {t, 0, Tar}, PrecisionGoal -> 3, Method -> \"DOPRI5\"]] === List");
+    /* InterpolationOrder -> All: the pairs with a continuous extension */
+    expr_free(run("sa = NDSolve[" SCAL ", y, {t, 0, 20}, PrecisionGoal -> 4, AccuracyGoal -> 4, InterpolationOrder -> All];"));
+    check_range(ORDER, 5, 5);
+    check_le("Max[Abs[(y /. sa[[1]]) /@ gsc - Exp[Sin[gsc]]]]", 2e-3);
+    expr_free(run("sa = NDSolve[" SCAL ", y, {t, 0, 20}, PrecisionGoal -> 8, AccuracyGoal -> 8, InterpolationOrder -> All];"));
+    check_range(ORDER, 8, 8);
+    check_le("Max[Abs[(y /. sa[[1]]) /@ gsc - Exp[Sin[gsc]]]]", 5e-7);
+    /* no Taylor node derivatives: Dormand-Prince with its interior nodes */
+    expr_free(run("sa = NDSolve[{w'[t] == I w[t], w[0] == 1}, w, {t, 0, 10}, PrecisionGoal -> 10];"));
+    check_range(ORDER, 5, 5);
+    check_le("Max[Abs[(w /. sa[[1]]) /@ N[Range[0, 10, 1/400]] - Exp[I N[Range[0, 10, 1/400]]]]]", 2e-9);
+    check_le("Abs[NDSolveValue[{y'[t] == -y[t - 1], y[t /; t <= 0] == 1}, y[3], {t, 0, 3}, PrecisionGoal -> 10] + 1/6]", 1e-12);
+    check_range(ORDER, 5, 5);
+    /* events on every pair Automatic chooses: 15 zeros of Sin[50 y], y = t,
+     * most of them between nodes, each located to rounding; and the bouncing
+     * ball's second bounce */
+    static const char* const ev[] = {
+        "PrecisionGoal -> 3", "PrecisionGoal -> 8", "PrecisionGoal -> 13",
+        "PrecisionGoal -> 4, InterpolationOrder -> All", "PrecisionGoal -> 8, InterpolationOrder -> All" };
+    static const int evo[] = { 6, 9, 9, 5, 8 };
+    for (size_t i = 0; i < sizeof(ev) / sizeof(ev[0]); i++) {
+        snprintf(buf, sizeof(buf), "zs = Reap[NDSolve[{y'[t] == 1, y[0] == 0, WhenEvent[Sin[50 y[t]] == 0, Sow[t]]}, "
+                 "y, {t, 0, 1}, %s]][[2]]; Length[First[zs]]", ev[i]);
+        check_range(buf, 15, 15);
+        check_range(ORDER, evo[i], evo[i]);
+        check_le("Max[Abs[First[zs] - Range[15] Pi/50]]", 1e-13);
+        snprintf(buf, sizeof(buf), "tb = Sqrt[2/9.81]; Abs[NDSolveValue[{x''[t] == -9.81, x[0] == 1, x'[0] == 0, "
+                 "WhenEvent[x[t] == 0, x'[t] -> -x'[t]]}, x[1.5], {t, 0, 1.5}, %s] - "
+                 "(9.81 tb (1.5 - 3 tb) - 9.81/2 (1.5 - 3 tb)^2)]", ev[i]);
+        check_le(buf, 1e-11);
+    }
+    /* StepMonitor sees every accepted step */
+    check_true("tsm = {}; NDSolve[{y'[t] == Cos[t] y[t], y[0] == 1}, y, {t, 0, 10}, StepMonitor :> AppendTo[tsm, t]]; "
+               "Length[Union[tsm]] == (\"Steps\" /. NDSolve`ExplicitStatistics[]) && Max[tsm] == 10");
+    /* the stiffness watchdog still hands stiff problems to BDF, whatever pair
+     * the goal chose, and leaves non-stiff ones alone */
+    static const char* const goals[] = { "PrecisionGoal -> 3", "PrecisionGoal -> Automatic", "PrecisionGoal -> 10" };
+    for (size_t i = 0; i < 3; i++) {
+        snprintf(buf, sizeof(buf), "NDSolve[{y1'[t] == -0.04 y1[t] + 10^4 y2[t] y3[t], "
+                 "y2'[t] == 0.04 y1[t] - 10^4 y2[t] y3[t] - 3*10^7 y2[t]^2, y3'[t] == 3*10^7 y2[t]^2, "
+                 "y1[0] == 1, y2[0] == 0, y3[0] == 0}, {y1, y2, y3}, {t, 0, 10^11}, %s]; "
+                 "Internal`NDSolveStatistics[][\"StiffnessDetected\"]", goals[i]);
+        check_true(buf);
+        snprintf(buf, sizeof(buf), "NDSolve[{x1'[t] == x2[t], x2'[t] == ((1 - x1[t]^2) x2[t] - x1[t])/10^-6, "
+                 "x1[0] == 2, x2[0] == -0.66}, {x1, x2}, {t, 0, 2}, %s]; "
+                 "Internal`NDSolveStatistics[][\"StiffnessDetected\"] && (\"Steps\" /. NDSolve`ExplicitStatistics[]) < 100", goals[i]);
+        check_true(buf);
+        snprintf(buf, sizeof(buf), "NDSolve[arA, {ax1, ax2, av1, av2}, {t, 0, Tar}, %s]; "
+                 "!Internal`NDSolveStatistics[][\"StiffnessDetected\"]", goals[i]);
+        check_true(buf);
+    }
+    /* the Dormand-Prince pair of the old default is still there by name */
+    expr_free(run("NDSolve[" SCAL ", y, {t, 0, 20}, Method -> \"DOPRI5\", PrecisionGoal -> 10, AccuracyGoal -> 10];"));
+    check_range(STEPS, 340, 360);
+    check_range(ORDER, 5, 5);
+}
+
+/* A named pair of order >= 6 gets the degree-11 node pieces too: between its
+ * nodes the solution is as accurate as at them. */
+static void test_high_order_dense(void) {
+    static const char* const ms[] = { "\"DOP853\"", "{\"ExplicitRungeKutta\", \"DifferenceOrder\" -> 9}",
+                                      "{\"ExplicitRungeKutta\", \"DifferenceOrder\" -> 7}",
+                                      "{\"ExplicitRungeKutta\", \"DifferenceOrder\" -> 6}" };
+    char buf[1024];
+    expr_free(run("gsc = N[Range[0, 20, 1/200]];"));
+    for (size_t i = 0; i < sizeof(ms) / sizeof(ms[0]); i++) {
+        snprintf(buf, sizeof(buf), "sa = NDSolve[" SCAL ", y, {t, 0, 20}, Method -> %s, PrecisionGoal -> 10, "
+                 "AccuracyGoal -> 10]; Max[Abs[(y /. sa[[1]]) /@ gsc - Exp[Sin[gsc]]]]", ms[i]);
+        check_le(buf, 2e-9);
+        check_true("Dimensions[(y /. sa[[1]])[[2]]][[2]] == 7");
+    }
+}
+
 int main(void) {
     test_mute_messages();
     symtab_init();
@@ -373,6 +512,8 @@ int main(void) {
     TEST(test_geometric);
     TEST(test_large_system);
     TEST(test_driver_services);
+    TEST(test_automatic);
+    TEST(test_high_order_dense);
 
     if (failures == 0) printf("\nAll NDSolve explicit one-step method tests passed.\n");
     else printf("\n%d checks FAILED.\n", failures);

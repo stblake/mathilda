@@ -194,6 +194,10 @@ struct NdProblem {
      * (owned; freed with nd_events_free). */
     struct NdEvents* events;
     size_t   d_complex;     /* original complex dimension when realified       */
+    /* [autoorder] Taylor node derivatives K of the result's Hermite pieces
+     * (degree 2K + 1); 0 = the default 3.  The explicit driver raises it for
+     * a pair whose steps outrun the degree-7 piece (ndsolve_rk.c). */
+    int      node_k;
 
     /* Problem-supplied numerics (the vectorised method of lines,
      * ndsolve_molvec.c).  When set, nd_rhs_real, nd_jacobian_real and

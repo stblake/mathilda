@@ -3110,6 +3110,41 @@ The machine right-hand side compiles in more cases than before:
 
 `NDSolve`CompileStatistics[]` reports how many right-hand sides ran compiled and how many fell back to the interpreter (`{"Compiled" -> n, "Interpreted" -> m}`); `["Reset"]` zeroes the counts. The one cliff left on the benchmark probe (`benchmarks/ndsolve/core/cliffs.m`) is `Clip`, which has no lowering in `Compile[]`.
 
+### Automatic at machine precision
+
+`Method -> Automatic` is `ExplicitRungeKutta` with the pair the precision goal calls for, on
+the method's own controller (`StepSizeRatioBounds` `{1/8, 4}`). The pairs and thresholds come
+from the work-precision sweep in `benchmarks/ndsolve/rk` (README, "Automatic"): at each goal, the
+pair that spends the fewest evaluations for the error it reaches.
+
+| result built from | `PrecisionGoal` < threshold | ≥ threshold |
+|---|---|---|
+| Taylor node derivatives (RHS in the tape vocabulary; the usual case) | Verner 6(5), below 4 | Verner 9(8), safety factor 0.8, from 4 |
+| `InterpolationOrder -> All` | Dormand–Prince 5(4), below 6 | DOP853, from 6 |
+| cubic Hermite (delay equations, complex systems, RHS outside the tape, `InterpolationOrder <= 3`) | Dormand–Prince 5(4) | Dormand–Prince 5(4) |
+
+- **Defaults.** `PrecisionGoal` 8 and `AccuracyGoal -> MachinePrecision` select Verner 9(8).
+- **Order reported.** `` NDSolve`ExplicitStatistics[] `` gives the order chosen as `"DifferenceOrder"`.
+- **The old default.** It is still available as `Method -> "DOPRI5"`.
+- **Against the old default.** At the default goal, Automatic takes 3-5x fewer steps and 1.1-1.9x
+  fewer evaluations, with errors 12-720x smaller. At goal 13 it takes 4-6x fewer evaluations.
+  - Arenstorf orbit at goal 10: 794 steps and 4777 evaluations before, 152 steps and 2733
+    evaluations now.
+- **Events.** A pair with no continuous extension (the Verner pairs) locates an event by
+  re-stepping from the step's start. That is exact to the pair's order.
+
+**Node derivatives of high-order methods.** A method of order 6 or more stores five Taylor
+derivatives at each node of its result, giving degree-11 Hermite pieces. Methods below order 6
+store three (degree 7). This costs no evaluations. With three, the long steps of an order-9 pair
+lost up to 50x between the nodes: on y' = y cos t at goal 8, the error was 9.2e-7 between nodes
+and 1.7e-8 at them. With five, it is 1.7e-8 everywhere. This applies to the named pairs too
+(DOP853, Verner 6-9, Extrapolation).
+
+**Starting step.** Hairer's estimate scales by the initial state. A component that starts at 0
+under the default machine-precision AccuracyGoal can push the estimate below the rounding floor
+of t. The explicit driver now starts from that floor instead of stopping with `NDSolve::ndsz` at
+t = 0, which happened with every pair, for example on the Arenstorf orbit at `PrecisionGoal -> 3`.
+
 ### Stiff and multistep methods
 
 Every method below runs in one time loop (`src/numerical_calculus/ndsolve_stiff_driver.c`)
@@ -3156,12 +3191,13 @@ recomputed with f(y₀ + err) after a rejection; Gustafsson's predictive control
 error constant × the corrector difference, order chosen from orders q−1, q, q+1 every
 q + 1 steps. Nordsieck engines: LSODE / CVODE tests.
 
-**Automatic.** The default method stays the explicit Dormand–Prince pair, with a stiffness
-watchdog: a nonlinear power iteration estimates the spectral radius ρ of df/dy (one extra RHS
-evaluation per check; every step for 40 steps, then every 4th) and when h ρ exceeds the
-explicit stability boundary on 6 of the last 8 checks, the rest of the interval is handed to
-BDF. Non-stiff problems never switch (their results are unchanged); Robertson, Van der Pol
-μ = 10⁶, HIRES, Oregonator and E5 switch within a few dozen steps.
+**Automatic.** At machine precision the default method is `ExplicitRungeKutta`, with the pair
+the precision goal calls for (below), and a stiffness watchdog. A nonlinear power iteration
+estimates the spectral radius ρ of df/dy, at the cost of one extra RHS evaluation per check. It
+checks every step for the first 40 steps, then every 4th step. When h ρ exceeds the explicit
+stability boundary on the last 8 checks, the rest of the interval is handed to BDF. Non-stiff
+problems never switch. Robertson, Van der Pol with μ = 10⁶, HIRES, Oregonator and E5 switch
+within a few dozen steps.
 
 **Dense output.** A solution computed (even in part) by a stiff method is interpolated by
 cubic Hermite polynomials through the nodes: the Taylor node derivatives used for non-stiff
@@ -3185,8 +3221,7 @@ error-controlled steps on the WRMS norm of the embedded estimate, scaled by
 step, as scipy does); a PI controller, `fac = s err^(-k1/(q+1)) err_prev^(k2/(q+1))`,
 clamped to `StepSizeRatioBounds` (default `{1/8, 4}`, no growth right after a rejection). The
 scipy names `RK23`, `RK45` and `DOP853` use scipy's bounds `[0.2, 10]`, so their steps match
-scipy's. `DOPRI5`, the `Automatic` default, keeps its historical `[0.2, 5]`, so default answers
-are unchanged.
+scipy's. `DOPRI5` keeps the historical `[0.2, 5]` of the old Automatic default.
 `MaxSteps` counts accepted steps; `MaxStepSize`, `MaxStepFraction` (1/10 of the interval)
 and `StartingStepSize` as for every method. The step lands exactly on the interval end.
 `StepMonitor` is evaluated with `t` and the solution (`y[t]`, `y'[t]`, ...) bound to the
@@ -3303,6 +3338,11 @@ variable-order (1–5); Adams is adaptive variable-step but capped at order 2. W
 - Fixed-step maps without `StartingStepSize` are error-controlled by step doubling.
 - `"ExtrapolationSequence"` also accepts `"Harmonic"`, `"Romberg"` and `"Bulirsch"`.
 - `Composition` and `Splitting` accept a numeric list of step fractions as `"Coefficients"`.
+- The reference's Automatic at machine precision is LSODA (Adams / BDF). `NDSolve`ProcessEquations` and the state's
+  `"MethodData"` show `NDSolve`LSODA`, with an Adams order of 3 at goal 3 rising to 8 at goal 10. Mathilda's Automatic is
+  an explicit Runge–Kutta pair chosen by the goal, with a stiffness watchdog that switches to BDF. On the non-stiff
+  benchmark set at the same goals, it is 10-1000x more accurate than the reference's Automatic. It spends more
+  evaluations at loose goals and fewer at tight ones.
 
 ### Examples
 

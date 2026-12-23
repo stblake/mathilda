@@ -191,7 +191,10 @@ static void test_machine_dense_output(void) {
              "- Exp[-q]], {q, 0., 5., 0.05}]]]", 8.5);
     check_ge("-Log[10, Max[Table[Abs[(y'[q] /. #) + Sin[q]], {q, 0., 20., 0.05}]]] &[First[NDSolve[{y''[x] == -y[x], "
              "y[0] == 1, y'[0] == 0}, y, {x, 0, 20}]]]", 7.0);
-    check_eq("(y /. First[NDSolve[{y'[x] == -y[x], y[0] == 1}, y, {x, 0, 5}]])[\"InterpolationOrder\"]", "List[7]");
+    /* the default method (an order-9 pair at the default goals) carries five
+     * Taylor derivatives a node: degree-11 pieces; a 5(4) pair carries three */
+    check_eq("(y /. First[NDSolve[{y'[x] == -y[x], y[0] == 1}, y, {x, 0, 5}]])[\"InterpolationOrder\"]", "List[11]");
+    check_eq("(y /. First[NDSolve[{y'[x] == -y[x], y[0] == 1}, y, {x, 0, 5}, Method -> \"RK45\"]])[\"InterpolationOrder\"]", "List[7]");
     /* InterpolationOrder -> 3 keeps the cubic */
     check_eq("(y /. First[NDSolve[{y'[x] == -y[x], y[0] == 1}, y, {x, 0, 5}, InterpolationOrder -> 3]])"
              "[\"InterpolationOrder\"]", "List[3]");

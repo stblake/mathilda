@@ -128,6 +128,7 @@ const char* nd_rk_head(void);
 typedef struct {
     long accepted, rejected, nfev;
     int  rhs;            /* 0 interpreted, 1 compiled programs, 2 linear operator */
+    int  order;          /* order of the propagated solution (the pair's p)       */
 } NdRkStats;
 extern NdRkStats nd_rk_last_stats;
 

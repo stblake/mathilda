@@ -1545,6 +1545,7 @@ static Expr* ndsolve_core(Expr* res, const char* forced_method) {
         double* Y0re = malloc(d * sizeof(double));
         memcpy(Y0re, P.Y0, d * sizeof(double));
         if (!nd_realify(&P, d, Y0re, Y0im)) build_ok = false;
+        else P.realified = true;   /* [autoorder] the explicit driver reads it */
         free(Y0re);
     }
     free(Y0im);

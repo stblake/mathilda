@@ -246,6 +246,19 @@ static void test_ndsolve_table_packed(void) {
                "Abs[b[13.1] - lx[13.1]] < 1*^-12 && Abs[b'[0.37] - lx'[0.37]] < 1*^-9]]");
 }
 
+/* The default method's solution (an order-9 pair at the default goals, its
+ * nodes carrying five Taylor derivatives): a packed n x 7 table, and every
+ * surface of it within the goal of the true solution, between the nodes too. */
+static void test_default_method_solution(void) {
+    eval_quiet("osd = NDSolve[{u''[s] + u[s] == 0, u[0] == 1, u'[0] == 0}, u, {s, 0, 10}]; "
+               "oud = u /. osd[[1]]; gpt = N[Range[0, 10, 1/400]];");
+    check_true("NDArrayQ[oud[[2]]] && Dimensions[oud[[2]]][[2]] == 7");
+    check_true("Max[Abs[oud[gpt] - Cos[gpt]]] < 1*^-7");
+    check_true("Max[Abs[oud'[gpt] + Sin[gpt]]] < 1*^-7");
+    check_true("With[{c = Compile[{{v, _Real, 1}}, oud[v]]}, c[gpt] === oud[gpt]]");
+    check_true("Map[oud, gpt] === oud[gpt]");
+}
+
 /* The per-point cost no longer follows the table size when several
  * interpolants alternate (the issue's three-unknown rule list).  Measured as a
  * ratio of a 40000-node triple to a 64-node triple, both timed under the same
@@ -270,13 +283,24 @@ static void test_alternating_cost_is_flat(void) {
 int main(void) {
     symtab_init();
     core_init();
+    /* The probes test the interpolation layer against its own earlier
+     * outputs, and the NDSolve solutions in the setup are only their data
+     * (a Lorenz orbit to t = 20, whose digits belong to the integrator that
+     * made it).  They were captured under the Dormand-Prince pair the
+     * Automatic method used then, still available by name: make the data
+     * with it, so the probes keep testing the interpolants, not the default
+     * integrator.  test_default_method_solution checks the default one
+     * against the true solution instead. */
+    eval_quiet("SetOptions[NDSolve, Method -> \"DOPRI5\"];");
     for (int i = 0; IFP_SETUP[i]; i++) eval_quiet(IFP_SETUP[i]);
+    eval_quiet("SetOptions[NDSolve, Method -> Automatic];");
 
     test_against_previous_outputs();
     test_surface_bit_equality();
     test_compile_diagnostics();
     test_plot_samples_unchanged();
     test_ndsolve_table_packed();
+    test_default_method_solution();
     test_alternating_cost_is_flat();
 
     symtab_clear();

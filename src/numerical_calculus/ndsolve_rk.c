@@ -38,6 +38,10 @@
 
 NdRkStats nd_rk_last_stats;
 
+/* Taylor node derivatives a node in the result of a method of order >= 6
+ * (NdProblem.node_k; the default is 3, a degree-7 Hermite piece). */
+#define ND_HIGH_ORDER_NODE_K 5
+
 const char* nd_rk_head(void) { return "NDSolve"; }
 
 /* ------------------------------------------------------------------ *
@@ -940,7 +944,17 @@ static NdStatus nd_osm_dir(NdProblem* P, NdOsm* M, const NdOpts* o, NdSolution* 
          * chooses it (within ~10%) */
         double tl = tol.rtol > 0.0 ? tol.rtol : (tol.atol > 0.0 ? tol.atol : 1e-8);
         h = dir * pow(tl, 1.0 / (M->order + 1));
-    } else h = nd_initial_step(P, o, tol, start_t, start_Y, start_f, M->order, dir);
+    } else {
+        h = nd_initial_step(P, o, tol, start_t, start_Y, start_f, M->order, dir);
+        /* Hairer's estimate scales by the initial state alone, so a component
+         * that starts at 0 under a tiny absolute tolerance (AccuracyGoal ->
+         * MachinePrecision, the default) can drive it below the rounding
+         * floor of t, where the loop would stop at once with NDSolve::ndsz
+         * (the Arenstorf orbit at PrecisionGoal 3).  Start from that floor:
+         * the controller grows the step by up to 4x a step from there. */
+        double hfloor = 64.0 * DBL_EPSILON * (fabs(start_t) + 1.0);
+        if (fabs(h) < hfloor) h = dir * hfloor;
+    }
 
     double* Y  = malloc(sizeof(double) * d);
     double* f  = malloc(sizeof(double) * d);
@@ -957,6 +971,9 @@ static NdStatus nd_osm_dir(NdProblem* P, NdOsm* M, const NdOpts* o, NdSolution* 
     /* a constant-step method keeps its step: a step cut short (a delay
      * breakpoint, an event) does not shrink the ones after it */
     double h_fixed = fabs(h);
+    /* interior nodes from the pair's continuous extension, where the nodes
+     * alone do not carry the solution between them: InterpolationOrder ->
+     * All, and the cubic Hermite fallback (no Taylor node derivatives) */
     bool dense_nodes = M->dense && (o->interp_order == ND_INTERP_ORDER_ALL
                                     || (o->interp_order < 0 && !taylor_ok));
     double t = start_t, err_prev = 1.0;
@@ -1082,7 +1099,7 @@ NdStatus nd_osm_integrate(NdProblem* P, NdOsm* M, const NdOpts* o, NdSolution* s
     NdTol tol = nd_resolve_tol(o);
     P->tol.rtol = tol.rtol; P->tol.atol = tol.atol;
     int64_t max_steps = (o->max_steps > 0) ? o->max_steps : ND_AUTO_MAX_STEPS;
-    NdRkStats st = { 0, 0, 0, 0 };
+    NdRkStats st = { 0, 0, 0, 0, M->order };
     double* Y0 = malloc(sizeof(double) * d);
     double* f0 = malloc(sizeof(double) * d);
     memcpy(Y0, P->Y0, sizeof(double) * d);
@@ -1108,6 +1125,15 @@ NdStatus nd_osm_integrate(NdProblem* P, NdOsm* M, const NdOpts* o, NdSolution* s
 #else
     taylor_ok = false;
 #endif
+    /* a realified complex system's result is the cubic Hermite pair Re + I Im
+     * (nd_build_result_complex): it needs the interior nodes */
+    if (P->realified) taylor_ok = false;
+    /* A method of order 6 or more takes steps long enough that the degree-7
+     * Hermite piece through the nodes misses its accuracy between them (the
+     * order-9 pair on y' = y cos t at PrecisionGoal 8: 9.2e-7 between nodes,
+     * 1.7e-8 at them): the result carries five Taylor derivatives a node
+     * (degree 11, 1.7e-8 everywhere) at no extra evaluation. */
+    if (M->order >= 6 && P->node_k == 0) P->node_k = ND_HIGH_ORDER_NODE_K;
     NdStatus s = ND_OK;
     /* the stiffness watchdog (armed by nd_rk_integrate for Automatic) hands
      * the rest of a direction to BDF after nd_osm_dir stops on it */
@@ -1212,6 +1238,79 @@ static NdOsm* nd_osm_top_wrap(NdProblem* P, const NdOpts* o, NdOsm* M) {
     return nd_osm_doublestep_wrap(P, M, true);
 }
 
+/* ------------------------------------------------------------------ *
+ *  Method -> Automatic at machine precision                          *
+ * ------------------------------------------------------------------ */
+/* Automatic is ExplicitRungeKutta with the pair the precision goal calls for,
+ * on the method's own controller (ratio bounds {1/8, 4}; safety 0.9, 0.8 for
+ * the 9(8) pair), with
+ * the stiffness watchdog of nd_rk_integrate.  The pairs and the thresholds are
+ * read off the work-precision sweep of benchmarks/ndsolve/rk (README,
+ * "Automatic"): for each goal, the pair that needs the fewest evaluations for
+ * the error it reaches, over the non-stiff problem set.
+ *
+ * The solution between the nodes decides which pairs qualify.  Where the
+ * result is built from Taylor node derivatives (a right-hand side in the tape
+ * vocabulary, the usual case), its pieces are Hermite polynomials through the
+ * nodes; with five derivatives a node (degree 11) they carry even the long
+ * steps of an order-9 pair at its own accuracy, so no pair needs a continuous
+ * extension:
+ *   PrecisionGoal <  ND_AUTO_PG_HIGH   Verner 6(5)
+ *   PrecisionGoal >= ND_AUTO_PG_HIGH   Verner 9(8)
+ * InterpolationOrder -> All asks for interior nodes from the pair's own dense
+ * output, so only pairs that have one qualify:
+ *   PrecisionGoal <  ND_AUTO_PG_DENSE  Dormand-Prince 5(4), quartic dense output
+ *   PrecisionGoal >= ND_AUTO_PG_DENSE  Hairer's DOP853, degree-7 dense output
+ * Without Taylor node derivatives (a delay equation, a realified complex
+ * system, a right-hand side outside the tape, InterpolationOrder <= 3) the
+ * result is a cubic Hermite interpolant, whose pieces must be short whatever
+ * the pair: Dormand-Prince 5(4), whose interior nodes cost one evaluation
+ * each (DOP853's take three more stages a step and gave a complex
+ * oscillator 6-200x the error at PrecisionGoal 8-13).
+ * The 3(2) pair is on no envelope: at goals 2-4 the 5(4) and 6(5) pairs take
+ * as many evaluations or fewer and are 3-10x more accurate. */
+#define ND_AUTO_PG_HIGH  4.0
+#define ND_AUTO_PG_DENSE 6.0
+
+static bool nd_rk_is_automatic(const NdStepper* S, const NdOpts* o, const Expr* spec) {
+    return S == nd_default_stepper() && !spec
+        && (!o->method || strcmp(o->method, "Automatic") == 0);
+}
+
+/* Will the result be built from Taylor node derivatives (nd_build_result)? */
+static bool nd_rk_taylor_nodes(NdProblem* P, const NdOpts* o) {
+#ifdef USE_MPFR
+    if (o->interp_order >= 0 && o->interp_order <= 3) return false;
+    if (P->nextra || P->rhs_hook || P->realified || !P->f || !P->ysym) return false;
+    /* a large system is not probed (as nd_osm_integrate does not): building
+     * the tape of 1000 equations twice cost 50 ms, a third of a loose solve */
+    if (P->d > 200) return true;
+    NdTaylorTape* TT = nd_taylor_build(P->f, P->d, P->ysym, P->tvar, 64);
+    bool ok = TT != NULL;
+    nd_taylor_free(TT);
+    return ok;
+#else
+    (void)P; (void)o;
+    return false;
+#endif
+}
+
+static NdOsm* nd_osm_auto_new(NdProblem* P, const NdOpts* o) {
+    double pg = P->tol.rtol > 0.0 ? -log10(P->tol.rtol) : 16.0;
+    const NdErkTableau* T = &nd_erk_dp54;
+    if (nd_rk_taylor_nodes(P, o)) {
+        if (o->interp_order == ND_INTERP_ORDER_ALL)
+            T = (pg >= ND_AUTO_PG_DENSE) ? &nd_erk_dop853 : &nd_erk_dp54;
+        else
+            T = (pg >= ND_AUTO_PG_HIGH) ? &nd_erk_verner98 : &nd_erk_verner65;
+    }
+    /* the order-9 pair under safety factor 0.8: 3-8% fewer evaluations than
+     * 0.9 at every goal from 4 on (fewer rejected steps; same sweep) */
+    NdOsm* M = nd_osm_erk_new(P, T, false, NULL, NULL, T == &nd_erk_verner98 ? 0.8 : 0.0, false);
+    if (M) M->name = "Automatic";
+    return M;
+}
+
 /* Entry point from nd_integrate for an ND_SELF_DRIVEN stepper. */
 NdStatus nd_rk_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o, NdSolution* sol) {
     NdTol tol = nd_resolve_tol(o);
@@ -1224,8 +1323,9 @@ NdStatus nd_rk_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o, NdSo
         if (T != S) spec = NULL;
     }
     nd_rk_last_stats.accepted = nd_rk_last_stats.rejected = nd_rk_last_stats.nfev = 0;
-    nd_rk_last_stats.rhs = 0;
-    NdOsm* M = nd_osm_build(P, o, spec ? spec : NULL, S->name);
+    nd_rk_last_stats.rhs = 0; nd_rk_last_stats.order = 0;
+    NdOsm* M = nd_rk_is_automatic(S, o, spec) ? nd_osm_auto_new(P, o)
+             : nd_osm_build(P, o, spec ? spec : NULL, S->name);
     M = nd_osm_top_wrap(P, o, M);
     if (!M) return ND_ERR_INIT;
     nd_stiff_watch_begin(P, S, o);   /* Automatic: the stiffness watchdog */
@@ -1391,11 +1491,12 @@ static Expr* builtin_explicit_statistics(Expr* res) {
     if (res->data.function.arg_count != 0) return NULL;
     static const char* const how[3] = { "Interpreted", "Compiled", "LinearOperator" };
     Expr* ra[2] = { expr_new_string("RightHandSide"), expr_new_string(how[nd_rk_last_stats.rhs]) };
-    Expr* r[4] = { nd_rule_str("Steps", nd_rk_last_stats.accepted),
+    Expr* r[5] = { nd_rule_str("Steps", nd_rk_last_stats.accepted),
                    nd_rule_str("RejectedSteps", nd_rk_last_stats.rejected),
                    nd_rule_str("FunctionEvaluations", nd_rk_last_stats.nfev),
-                   expr_new_function(expr_new_symbol(SYM_Rule), ra, 2) };
-    return nd_list(r, 4);
+                   expr_new_function(expr_new_symbol(SYM_Rule), ra, 2),
+                   nd_rule_str("DifferenceOrder", nd_rk_last_stats.order) };
+    return nd_list(r, 5);
 }
 
 void nd_rk_init(void) {
@@ -1412,6 +1513,7 @@ void nd_rk_init(void) {
     symtab_set_docstring("NDSolve`ExplicitStatistics",
         "NDSolve`ExplicitStatistics[]\n"
         "\tthe accepted steps, rejected steps and right-hand-side evaluations of the\n"
-        "\tlast NDSolve run of an explicit one-step method, and how its right-hand\n"
-        "\tside was evaluated (\"Compiled\", \"LinearOperator\" or \"Interpreted\").");
+        "\tlast NDSolve run of an explicit one-step method, how its right-hand\n"
+        "\tside was evaluated (\"Compiled\", \"LinearOperator\" or \"Interpreted\"),\n"
+        "\tand the order of the solution (\"DifferenceOrder\": the pair Automatic chose).");
 }

@@ -27,6 +27,9 @@ Files:
 - `bench_mathilda.m`, `bench_scipy.py`, `bench_reference.wls`: the three sides.
 - `results_*.tsv`: their output.
 - `make_table.py`: the join used for the tables below.
+- `bench_auto_pairs.m`, `analyse_auto.py`, `bench_auto.m`, `bench_reference_auto.wls`,
+  `make_auto_table.py` and `results_auto*.tsv`, `results_reference_auto.tsv`: the Automatic
+  section (pair selection and the before/after table).
 - `gen/`: the tableau generator (`gen.py`, `qr.py`) and its coefficient data
   (`gen/data/erk*.txt`, exported by `export_coefficients.wls`). It writes
   `src/numerical_calculus/ndsolve_rk_tableau.c` after checking every order condition exactly.
@@ -88,6 +91,129 @@ is fixed cost:
   boxed rows, and the evaluator walks them. At RK23 1e-8 that is 1681 nodes x 1000.
 
 Both belong to the shared front-end (`ndsolve.c` / `nd_build_result`), not to the methods.
+
+## Automatic
+
+`Method -> Automatic` at machine precision is `ExplicitRungeKutta` with the pair the precision
+goal calls for, plus the stiffness watchdog (unchanged). Until December 2026 it was always
+Dormand-Prince 5(4), whatever the goal. (The reference's Automatic at machine precision is
+LSODA: `NDSolve`ProcessEquations` / `"MethodData"` show `NDSolve`LSODA` with an Adams order
+rising from 3 at goal 3 to 8 at goal 10. Its `ExplicitRungeKutta` with an automatic order takes
+order 4 up to goal 5, 7 at 6-7, and 9 from 8.)
+
+**How the pair is chosen.** `bench_auto_pairs.m` runs every candidate pair on the seven small
+problems at `AccuracyGoal = PrecisionGoal = k`, k = 2, 2.5, ..., 14 (`results_auto_pairs.tsv`).
+`analyse_auto.py` then asks, at each k: how many evaluations does a pair spend, relative to the
+fewest that *any* candidate (run at its own tolerance) needs for the end-point error this pair
+reaches? That ratio is 1 on the work-precision envelope. The table gives the geometric mean
+over the problems:
+
+| k | 5(4) DP | 6(5) Verner | 7(6) Verner | DOP853 | 9(8) Verner, safety 0.8 | old Automatic (DOPRI5) | Automatic |
+|---|---|---|---|---|---|---|---|
+| 3 | 1.26 | **1.17** | 1.72 | 1.35 | 1.63 | 1.39 | 1.17 |
+| 4 | 1.41 | 1.30 | 1.49 | 1.38 | **1.13** | 1.52 | 1.13 |
+| 6 | 1.47 | 1.27 | 1.38 | 1.11 | **1.05** | 1.48 | 1.05 |
+| 8 | 1.82 | 1.54 | 1.30 | 1.37 | **1.02** | 1.85 | 1.02 |
+| 10 | 2.72 | 1.85 | 1.55 | 1.40 | **1.06** | 2.73 | 1.06 |
+| 13 | 5.86 | 2.88 | 1.93 | 1.31 | **1.02** | 5.88 | 1.02 |
+
+The 3(2) pair never comes near the envelope. At goals 2 to 4, the 5(4) and 6(5) pairs need as
+many evaluations or fewer, and their errors are 3-10x smaller. A PI controller
+(`StepSizeControlParameters -> {0.7, 0.4}`) did not help any pair. The 9(8) pair with safety
+factor 0.8 instead of 0.9 rejects fewer steps, and takes 3-8% fewer evaluations at every goal
+from 4 up.
+
+**The solution between the nodes** decides which pairs qualify. A result built from Taylor node
+derivatives (a right-hand side in the tape vocabulary, the usual case) is Hermite through the
+nodes. With three derivatives per node (degree 7), the long steps of the order-9 pair lost up to
+50x between the nodes. On y' = y cos t at goal 8, the error was 9.2e-7 between nodes and 1.7e-8
+at them. A method of order 6 or more now gives each node five derivatives (degree 11), which
+costs no evaluations, and the error is 1.7e-8 everywhere. So the Verner pairs need no
+continuous extension. The rule:
+
+- With Taylor node derivatives: Verner 6(5) below goal 4, and Verner 9(8) (safety 0.8) from 4 up.
+- With `InterpolationOrder -> All`, the interior nodes come from the pair's own dense output:
+  Dormand-Prince 5(4) below goal 6, and DOP853 from 6 up.
+- Without Taylor node derivatives, the result is a cubic Hermite interpolant whose pieces must
+  be short, whatever the pair. This covers a delay equation, a complex system, a right-hand
+  side outside the tape, and `InterpolationOrder <= 3`. Automatic uses Dormand-Prince 5(4),
+  whose interior nodes cost one evaluation each. On a complex oscillator, DOP853 gave 6-200x
+  the error.
+
+`NDSolve`ExplicitStatistics[]` reports the order chosen as `"DifferenceOrder"`. `Method ->
+"DOPRI5"` is the old default, unchanged.
+
+**The result**, from `bench_auto.m`, `bench_reference_auto.wls` and `make_auto_table.py`. Each
+cell is steps / evaluations / end-point error / ms, at `AccuracyGoal = PrecisionGoal = k`.
+"Before" is the old Automatic, run by the pre-change binary. The reference column is its
+Automatic (LSODA), whose evaluation counts include its Jacobian-free predictor evaluations.
+
+| problem | goal | before (DOPRI5) steps / fev / err / ms | now steps / fev / err / ms | reference Automatic (LSODA) steps / fev / err |
+|---|---|---|---|---|
+| scalar | 3 | 18 / 139 / 2.1e-02 / 0.16 | 18 / 169 / 1.5e-03 / 0.16 | 83 / 205 / 4.3e-02 |
+| scalar | 6 | 62 / 517 / 9.1e-06 / 0.32 | 24 / 385 / 2.7e-07 / 0.22 | 207 / 477 / 2.6e-05 |
+| scalar | 8 | 144 / 1045 / 9.6e-08 / 0.4 | 40 / 686 / 4.1e-09 / 0.26 | 287 / 640 / 9.4e-09 |
+| scalar | 10 | 349 / 2281 / 7.2e-10 / 0.86 | 63 / 1114 / 4.3e-11 / 0.35 | 311 / 644 / 1.2e-09 |
+| scalar | 13 | 1368 / 8419 / 9.1e-13 / 3 | 127 / 2108 / 8.3e-14 / 0.5 | 836 / 1781 / 1.6e-11 |
+| lotka | 3 | 48 / 361 / 6.8e-02 / 0.46 | 40 / 393 / 1.3e-02 / 0.4 | 179 / 400 / 2.4e-01 |
+| lotka | 6 | 167 / 1171 / 2.1e-05 / 0.88 | 61 / 1157 / 3.4e-07 / 0.57 | 412 / 903 / 7.4e-04 |
+| lotka | 8 | 406 / 2563 / 1.4e-07 / 1.6 | 94 / 1670 / 1.1e-08 / 0.67 | 590 / 1267 / 1.6e-05 |
+| lotka | 10 | 1009 / 6109 / 1.6e-09 / 3.7 | 147 / 2443 / 2.2e-10 / 1.1 | 902 / 1904 / 1.9e-07 |
+| lotka | 13 | 4008 / 24055 / 1.8e-12 / 19 | 306 / 4942 / 1.4e-13 / 1.8 | 1505 / 3150 / 3.7e-10 |
+| arenstorf | 3 | 35 / 295 / 1.9e+00 / 1.1 | 35 / 353 / 2.0e+00 / 1.1 | 139 / 320 / 1.9e+00 |
+| arenstorf | 6 | 134 / 1051 / 9.6e-03 / 1.9 | 66 / 1282 / 3.5e-04 / 1.6 | 369 / 819 / 3.9e-02 |
+| arenstorf | 8 | 320 / 2119 / 1.5e-04 / 3.2 | 96 / 1807 / 2.3e-06 / 2.3 | 600 / 1297 / 2.1e-03 |
+| arenstorf | 10 | 794 / 4777 / 3.3e-06 / 7.2 | 152 / 2733 / 5.7e-08 / 2.7 | 900 / 1910 / 1.0e-05 |
+| arenstorf | 13 | 3165 / 19003 / 3.7e-09 / 36 | 307 / 4943 / 9.5e-11 / 4.8 | 6634 / 13366 / 3.5e-07 |
+| twobody | 3 | 53 / 481 / 4.1e+00 / 0.9 | 46 / 473 / 3.8e+00 / 0.75 | 290 / 706 / 3.7e+00 |
+| twobody | 6 | 145 / 1243 / 7.2e-02 / 1.5 | 73 / 1394 / 2.8e-03 / 1.1 | 431 / 989 / 6.9e-01 |
+| twobody | 8 | 338 / 2479 / 5.6e-04 / 2.9 | 105 / 2251 / 5.1e-06 / 1.8 | 674 / 1488 / 1.4e-02 |
+| twobody | 10 | 832 / 4999 / 6.8e-06 / 5.6 | 158 / 2964 / 9.6e-07 / 2.2 | 998 / 2148 / 3.5e-05 |
+| twobody | 13 | 3316 / 19903 / 5.6e-09 / 31 | 325 / 5231 / 5.8e-10 / 3.4 | 8155 / 16460 / 7.1e-07 |
+| bruss | 3 | 43 / 391 / 5.8e-03 / 0.5 | 33 / 361 / 9.3e-05 / 0.5 | 131 / 316 / 1.5e-02 |
+| bruss | 6 | 114 / 871 / 3.0e-06 / 0.76 | 47 / 873 / 7.6e-08 / 0.64 | 311 / 698 / 4.3e-05 |
+| bruss | 8 | 264 / 1753 / 2.7e-08 / 1 | 70 / 1286 / 3.6e-10 / 0.62 | 495 / 1081 / 4.3e-07 |
+| bruss | 10 | 646 / 3985 / 1.5e-10 / 2.3 | 108 / 1894 / 7.9e-12 / 0.81 | 693 / 1470 / 4.7e-09 |
+| bruss | 13 | 2553 / 15337 / 1.3e-14 / 12 | 221 / 3627 / 6.2e-15 / 1.4 | 1305 / 2696 / 6.3e-12 |
+| lorenz | 3 | 204 / 1663 / 1.8e+01 / 1.4 | 159 / 1593 / 2.4e+01 / 1.2 | 712 / 1512 / 1.7e+01 |
+| lorenz | 6 | 734 / 4909 / 4.0e+00 / 4.1 | 279 / 4765 / 3.6e-03 / 2.1 | 1486 / 3091 / 1.1e+00 |
+| lorenz | 8 | 1789 / 10933 / 2.3e-02 / 11 | 437 / 7263 / 3.2e-05 / 2.8 | 2288 / 4691 / 4.6e-02 |
+| lorenz | 10 | 4464 / 26815 / 2.4e-04 / 32 | 689 / 11220 / 3.8e-08 / 4.4 | 3216 / 6548 / 7.3e-05 |
+| lorenz | 13 | 17731 / 106393 / 2.4e-07 / 1.4e+02 | 1383 / 22219 / 1.2e-09 / 11 | 5843 / 11822 / 5.4e-07 |
+| pleiades | 3 | 58 / 631 / 1.8e+00 / 20 | 51 / 569 / 1.4e-01 / 19 | 1839 / 4463 / 6.4e+00 |
+| pleiades | 6 | 152 / 1285 / 2.4e-03 / 29 | 77 / 1518 / 2.4e-05 / 29 | 493 / 1109 / 1.1e-02 |
+| pleiades | 8 | 359 / 2515 / 9.1e-06 / 49 | 114 / 2320 / 7.6e-07 / 38 | 758 / 1653 / 1.5e-04 |
+| pleiades | 10 | 888 / 5329 / 2.7e-08 / 96 | 175 / 3206 / 2.3e-09 / 52 | 1123 / 2392 / 1.2e-06 |
+| pleiades | 13 | 3546 / 21277 / 2.3e-11 / 4.3e+02 | 360 / 5806 / 3.4e-12 / 84 | 3435 / 6985 / 1.8e-09 |
+| linear1000 | 3 | 16 / 97 / 1.4e-02 / 2.6e+02 | 12 / 97 / 5.5e-03 / 2.7e+02 | - |
+| linear1000 | 6 | 60 / 361 / 9.0e-06 / 3e+02 | 19 / 305 / 2.9e-07 / 2.7e+02 | - |
+| linear1000 | 8 | 148 / 889 / 9.3e-08 / 4.2e+02 | 30 / 481 / 2.6e-09 / 2.9e+02 | - |
+| linear1000 | 10 | 371 / 2227 / 9.5e-10 / 6.6e+02 | 47 / 753 / 2.5e-11 / 3.2e+02 | - |
+| linear1000 | 13 | 1476 / 8857 / 9.6e-13 / 2.5e+03 | 98 / 1569 / 2.3e-14 / 4e+02 | - |
+
+At goal 8 (the default precision goal), Automatic takes 3.1-4.9x fewer steps than before, and
+1.1-1.9x fewer evaluations, with errors 12-720x smaller. At goal 13 it takes 3.7-5.6x fewer
+evaluations. At goal 3 it spends the same evaluations, give or take 20%, and is more accurate
+on 6 of 8 problems.
+
+- **Arenstorf at goal 10** (the gap this closes): 794 steps and 4777 evaluations before, with
+  error 3.3e-6. Now 152 steps and 2733 evaluations, with error 5.7e-8.
+- **The reference's LSODA** spends fewer evaluations per step, but its errors at the same goal
+  are 10-1000x larger.
+- **linear1000** costs the same at goal 3 (the front end dominates) and 2-5x less from goal
+  10 up. A system of more than 200 equations is not probed for a Taylor tape: building the
+  tape of 1000 equations twice cost 50 ms.
+
+**Unchanged by the switch:**
+- The stiffness watchdog. Robertson, Van der Pol with mu = 1e6, HIRES and the Oregonator still
+  switch at goals 3, 6, 10 and the default. The Oregonator at goal 10 now switches after 23
+  explicit steps instead of 8032 (62000 evaluations before, 21000 now).
+- No non-stiff problem of the set switches, at any goal from 2 to 14, whether the
+  AccuracyGoal is k or the default.
+- Events, including the between-node sign check. A pair without dense output locates the
+  root by re-stepping from the step's start, which is exact to the pair's order.
+- Delay equations, StepMonitor, and `InterpolationOrder -> All` (see the rule above).
+- `tests/test_ndsolve_rk.c` (`test_automatic`, `test_high_order_dense`) asserts each of these.
 
 ## Fixed-step and geometric methods against the reference
 

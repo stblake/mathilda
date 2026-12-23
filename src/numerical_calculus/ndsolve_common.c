@@ -1111,7 +1111,7 @@ static double* nd_node_derivatives(NdProblem* P, const NdOpts* o,
     if (P->nextra) return NULL;   /* a delayed term is no function of the node state */
     NdTaylorTape* TT = nd_taylor_build(P->f, P->d, P->ysym, P->tvar, 64);
     if (!TT) return NULL;
-    int K = ND_DENSE_K;
+    int K = P->node_k > 0 ? P->node_k : ND_DENSE_K;   /* [autoorder] */
     double* hd = malloc(sizeof(double) * n * d * (size_t)(K - 1));
     double* C = malloc(sizeof(double) * d * (size_t)(K + 1));
     bool ok = hd && C;
@@ -1142,7 +1142,7 @@ Expr* nd_build_result(NdProblem* P, const NdOpts* o, const NdSolution* sol) {
     size_t nr = 0;
     for (size_t k = 0; k < P->nfun; k++) {
         size_t comp = P->fun_state0[k];
-        Expr* ifun = nd_build_component(sol, comp, hd, ND_DENSE_K);
+        Expr* ifun = nd_build_component(sol, comp, hd, P->node_k > 0 ? P->node_k : ND_DENSE_K);   /* [autoorder] */
         if (!ifun) {
             for (size_t q = 0; q < nr; q++) expr_free(rules[q]);
             free(rules); free(hd); return NULL;
