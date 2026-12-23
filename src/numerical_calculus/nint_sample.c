@@ -231,7 +231,24 @@ static void ni_ac_prepare(NiCtx* c) {
  * An Abort[] or Throw raised by the integrand is parked so it unwinds the
  * NIntegrate call -- dropped as a non-numeric sample it was swallowed and a
  * wrong number came back (audit Abort#1) -- and NULL is returned. */
+/* Park an Abort[] / Throw raised by the integrand or the EvaluationMonitor.
+ * Those are user code NIntegrate runs on purpose, so the unwind is parked
+ * even under NIntegrate's own sampling mute (eval_park_unwind does nothing
+ * while arithmetic warnings are muted, and the half-line and oscillatory
+ * rules sample under one: Catch[NIntegrate[Exp[-x^2], {x, 0, Infinity},
+ * EvaluationMonitor :> Throw[2]]] lost the Throw, returned 0. and reported
+ * NIntegrate::izero). */
+static void ni_park_user_unwind(const Expr* r) {
+    int saved = g_arith_warnings_muted;
+    g_arith_warnings_muted = 0;
+    eval_park_unwind(r);
+    g_arith_warnings_muted = saved;
+}
+
 Expr* ni_sample_eval_aux(Expr* body) {
+    /* Once an unwind is parked the call is over: no further sample (and no
+     * further run of the user's code). */
+    if (eval_unwind_pending()) return NULL;
     /* A sample's own diagnostics are sampling noise, hidden from Quiet and
      * Check alike (the fired count is restored): General::unfl from
      * Exp[-x^2] far out on a half line, say.  The compiled samplers never
@@ -246,7 +263,7 @@ Expr* ni_sample_eval_aux(Expr* body) {
     mth_msg_suppress_pop();
     mth_msg_fired_restore(fired);
     if (raw && eval_is_inflight_unwind(raw)) {
-        eval_park_unwind(raw);
+        ni_park_user_unwind(raw);
         expr_free(raw);
         return NULL;
     }
@@ -263,7 +280,7 @@ Expr* ni_sample_eval(Expr* body) {
     if (raw && g_ni_monitor_def && g_ni_monitor_def->own_values) {
         Expr* m = eval_and_free(expr_copy(g_ni_monitor_def->own_values->replacement));
         if (m && eval_is_inflight_unwind(m)) {
-            eval_park_unwind(m);
+            ni_park_user_unwind(m);
             expr_free(m);
             expr_free(raw);
             return NULL;

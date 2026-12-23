@@ -113,6 +113,9 @@ bool fm_run_penalty(Expr* f, Expr** vars, size_t n,
             case FM_METHOD_TNC:
                 ok = fm_run_tnc(f, vars, n, binds, g_exprs, x, gens, ngens, mu, boxes, opts, &fx);
                 break;
+            case FM_METHOD_GRADIENT:
+                ok = fm_run_gradient(f, vars, n, binds, g_exprs, x, gens, ngens, mu, boxes, opts, &fx);
+                break;
             default:
                 ok = fm_run_bfgs(f, vars, n, binds, g_exprs, x, gens, ngens, mu, boxes, opts, &fx);
         }

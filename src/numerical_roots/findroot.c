@@ -149,6 +149,10 @@ typedef struct {
  * ------------------------------------------------------------------ */
 
 static void fr_warn(const char* tag, const char* fmt, ...) {
+    /* After a Throw / Abort from the function or a monitor has been parked
+     * the call's value is that sentinel; the solver's complaints about the
+     * evaluations it then could not make are noise. */
+    if (eval_unwind_pending()) return;
     va_list ap;
     va_start(ap, fmt);
     mth_message_v(0, "FindRoot", tag, fmt, ap);
@@ -518,9 +522,11 @@ static Expr* fr_normalize_eqn(Expr* e) {
  * passed as `EvaluationMonitor :> body`. Since it arrived under HoldAll
  * inside a held RuleDelayed, we simply evaluate `body`. */
 static void fr_fire_monitor(Expr* monitor) {
-    if (!monitor) return;
-    Expr* tmp = eval_and_free(expr_copy(monitor));
-    expr_free(tmp);
+    /* A user callback: a Throw / Abort[] it raises is parked (eval_callback)
+     * and unwinds the FindRoot call -- it used to be dropped, so
+     * Catch[FindRoot[..., EvaluationMonitor :> Throw[t]]] gave the root. */
+    if (!monitor || eval_unwind_pending()) return;
+    expr_free(eval_callback(monitor));
 }
 
 /* Run the StepMonitor with the search variable bound to the NEW iterate (the
@@ -640,13 +646,23 @@ static Expr* fr_eval_with_bindings(Expr* f, FrVarBind* binds,
         }
 #endif
     }
+    /* A parked Throw / Abort ends the search: evaluate nothing more. */
+    if (eval_unwind_pending()) return NULL;
     for (size_t i = 0; i < n; i++) {
         fr_bind_set(&binds[i], values[i]);
     }
     eval_clock_bump();
     fr_fire_monitor(opts->eval_monitor);
+    if (eval_unwind_pending()) return NULL;
     Expr* raw = eval_and_free(expr_copy(f));
     if (!raw) return NULL;
+    /* A Throw / Abort[] raised by the function itself unwinds FindRoot (it
+     * was read as a non-numeric value and the iteration went on). */
+    if (eval_is_inflight_unwind(raw)) {
+        eval_park_unwind(raw);
+        expr_free(raw);
+        return NULL;
+    }
     Expr* num = numericalize(raw, spec);
     expr_free(raw);
     return num;

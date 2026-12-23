@@ -1705,6 +1705,39 @@ static void test_ranges_evaluated_in_table(void) {
                "Abs[First[r] - 3] < 1.*^-6]");
 }
 
+/* B3 (campaign 2026-12-23): the WorkingPrecision refinement of the machine
+ * minimiser.  Started within AccuracyGoal of the minimiser, the MPFR
+ * quasi-Newton converged before any update and its polish took H = I
+ * gradient steps, which overshoot; the double came back labelled with 30
+ * digits (x -> 1.41421356237309514547...).  Oracles: closed forms. */
+static void test_working_precision_refines(void) {
+    check_true("With[{r = NMinimize[(x - Sqrt[2])^2 + 1, x, WorkingPrecision -> 30]}, "
+               "Abs[(x /. Last[r]) - Sqrt[2]] < 10^-28]");
+    check_true("With[{r = NMinimize[(x - 1/3)^2 + 1, x, WorkingPrecision -> 30]}, "
+               "Abs[(x /. Last[r]) - 1/3] < 10^-28]");
+    check_true("With[{r = NMinimize[{(x - Sqrt[2])^2 + 1, x >= 0}, x, WorkingPrecision -> 30]}, "
+               "Abs[(x /. Last[r]) - Sqrt[2]] < 10^-28]");
+    /* constrained: the KKT Newton stopped a quarter of the digits short
+     * (27 of 30; 41 of 50 on the disc).  Oracle: the projections of
+     * (Sqrt[2], 1) onto x + y <= 2 and onto x^2 + y^2 <= 2. */
+    check_true("With[{r = NMinimize[{(x-Sqrt[2])^2+(y-1)^2, x + y <= 2}, {x, y}, "
+               "WorkingPrecision -> 30]}, Abs[(x /. Last[r]) - (Sqrt[2]+1)/2] < 10^-28 && "
+               "Abs[(y /. Last[r]) - (3-Sqrt[2])/2] < 10^-28]");
+    check_true("With[{r = NMinimize[{(x-Sqrt[2])^2+(y-1)^2, x^2 + y^2 <= 2}, {x, y}, "
+               "WorkingPrecision -> 50]}, Abs[(x /. Last[r]) - 2/Sqrt[3]] < 10^-48]");
+}
+
+/* B4/B5 (campaign 2026-12-23): MaxIterations -> Infinity is accepted (the
+ * global stages keep their own stopping rules), and a Throw from a monitor
+ * unwinds NMinimize.  Oracle: x^4 - 3 x at (3/4)^(1/3). */
+static void test_reference_forms_and_unwind(void) {
+    check_true("Abs[(x /. Last[NMinimize[x^4 - 3 x, x, MaxIterations -> Infinity]]) "
+               "- (3/4)^(1/3)] < 1.*^-6");
+    check_eq("Catch[NMinimize[x^2, x, EvaluationMonitor :> Throw[\"n\"]]]", "\"n\"");
+    check_eq("Catch[NMinimize[{x^2, x >= 1}, x, StepMonitor :> Throw[\"ns\"]]]", "\"ns\"");
+    check_true("Check[Catch[NMinimize[x^2, x, EvaluationMonitor :> Throw[1]]]; True, False]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1834,6 +1867,10 @@ int main(void) {
     TEST(test_nmaximize_blackbox_gradient_step);
     TEST(test_minimax_epigraph);
     TEST(test_blackbox_argmin_polish);
+
+    /* Campaign 2026-12-23 */
+    TEST(test_working_precision_refines);
+    TEST(test_reference_forms_and_unwind);
 
     printf("All NMinimize tests passed.\n");
     return 0;

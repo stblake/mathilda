@@ -1886,7 +1886,11 @@ to choose a rule (the numeric check of the integrand, the oscillation probes), s
 the monitor sees every point the integrand was evaluated at.  An iterated integral
 reports its innermost samples, with every variable bound, never its outer axis
 alone.  `Sow`, counters and `Print` work in it; a `Throw` or `Abort[]` from it
-leaves the call; its own messages reach `Check`.  A monitored call samples in the
+leaves the call -- on every rule, including the half-line and oscillatory ones that
+sample under NIntegrate's own arithmetic mute (an infinite range lost the `Throw`,
+returned `0.` and reported `NIntegrate::izero` until 2026-12-23) -- with no
+`NIntegrate::inumr` / `izero` about the samples it stopped; its own messages reach
+`Check`.  A monitored call samples in the
 interpreter (it implies `Compiled -> False`) and skips the power-law phase
 substitution, which would bind a different variable.  An `NIntegrate` in the
 integrand without the option does not report to an enclosing monitor.
@@ -3193,14 +3197,43 @@ variables.)
 
 | Spec                  | Default method |
 |-----------------------|----------------|
-| n = 1                 | Brent          |
+| n = 1, no constraint  | Brent          |
+| n = 1 with constraints | QuasiNewton (projected for a box; SQP / augmented Lagrangian for general constraints) |
 | n >= 2                | QuasiNewton (BFGS) |
 | `{x, x0, x1}` (1D)    | Brent (two-start bracket search) |
+| `{{x, x0, x1}, {y, y0, y1}, ...}` | Powell (principal axis, derivative-free; machine precision, no general constraint) |
+
+**One variable with constraints** (2026-12-23). Brent knows a box only as the
+bracket it closes in on and cannot take a general constraint, so a constrained
+one-variable problem goes to the n-variable constrained machinery like any
+other: `FindMinimum[{(x-3)^2, x <= 1}, {x, 5}]` is `{4., {x -> 1.}}` (Brent had
+returned `x -> 3.`, searching outside the one-sided box it started outside),
+`x >= 1` on `Exp[x]` is `x -> 1.` (was `0.75`), and `2 x <= 2`, `x^2 <= 1` are
+accepted (were `FindMinimum::nimpl`).  An explicit `Method -> "Brent"` starts its
+bracket inside the box, and the `{x, xstart, xmin, xmax}` form, which keeps
+Brent, snaps onto a bound it ends within a few tolerances of, at machine and
+working precision.
+
+**Bounds at `WorkingPrecision`** (2026-12-23). A box bound given exactly
+(`b <= 1/10`, `{b, 0, 0, 1/10}`) is held at the working precision: the MPFR
+paths clamp to the bound itself, rounded into the box, not to its double
+(`0.1000000000000000055...`, which violates `b <= 1/10` at 30 digits).  The
+MPFR quasi-Newton converges on the projected gradient (a coordinate on a bound
+whose gradient pushes outward is held there), so a minimum on a bound no longer
+ends in `FindMinimum::lstol`, and its final unconstrained polish is undone if it
+would leave the box.
 
 Methods overridable via `Method -> "Brent" | "Newton" | "QuasiNewton"
-| "ConjugateGradient" | "LBFGSB" | "Powell" | "NelderMead" | "TNC" | "SLSQP"
+| "Gradient" | "ConjugateGradient" | "LBFGSB" | "Powell" | "NelderMead" | "TNC" | "SLSQP"
 | "COBYLA" | "COBYQA" | "NewtonCG" | "Dogleg" | "TrustNCG" | "TrustExact"
-| "TrustKrylov"`.  Brent
+| "TrustKrylov"`.  `"Gradient"` (alias `"SteepestDescent"`) is steepest descent:
+`x <- P(x - a grad f)` with the strong-Wolfe step of the L-BFGS-B search along
+the box-masked negative gradient, the next initial step carried over from the
+last (`a_prev (g.d)_prev / (g.d)`); it converges linearly and so meets
+`MaxIterations` (`cvmit`) on badly scaled problems, as steepest descent must.
+General constraints go through the augmented-Lagrangian wrapper; at a higher
+`WorkingPrecision` it falls back to QuasiNewton with `FindMinimum::nimpl`.
+`"LevenbergMarquardt"` remains `FindMinimum::nimpl`.  Brent
 is golden-section search with parabolic interpolation (derivative-free),
 QuasiNewton is BFGS with Armijo backtracking line search (the sufficient
 decrease `f(x + a d) <= f(x) + 1e-4 a g.d`; only a step the box projection
@@ -3556,12 +3589,12 @@ constraint tolerance (1e-12).
 |---------------------|----------------|--------|
 | `Method`            | `Automatic`    | `"Brent"`, `"QuasiNewton"`, `"ConjugateGradient"`, `"Newton"`, `"LBFGSB"`, `"Powell"` (alias `"PrincipalAxis"`), `"NelderMead"`, `"TNC"` (alias `"TruncatedNewton"`), or `Automatic`. |
 | `WorkingPrecision`  | `MachinePrecision` | `MachinePrecision`, or a digit count (>= ~16 routes through MPFR).  Lifts the 1D `Brent` and n-D `QuasiNewton` iterations into MPFR at the requested precision so the result `{f_min, {x -> ...}}` carries MPFR leaves with that many digits.  Explicit `Method -> "Newton"` or `"ConjugateGradient"` at MPFR currently falls back to `QuasiNewton` with a `FindMinimum::nimpl` diagnostic; general (non-box) constraints, linear or nonlinear, are solved at machine precision and refined at the working precision by Newton on the KKT system of the active set (see *Constraints*). See *Arbitrary-precision convergence* below. |
-| `MaxIterations`     | `500`          | Iteration limit on the inner loop. Every local method emits `FindMinimum::cvmit` ("Failed to converge to the requested accuracy or precision within n iterations.") when its main loop reaches the limit before meeting the goals, and still returns the best iterate; the message routes through the funnel, so `Quiet` silences it and `Check` sees it.  Inner solves of the penalty wrapper and of `NMinimize`'s polish stay silent. |
+| `MaxIterations`     | `500`          | Iteration limit on the inner loop; `Infinity` removes it (the search then stops only on its goals or when no step makes progress). Every local method emits `FindMinimum::cvmit` ("Failed to converge to the requested accuracy or precision within n iterations.") when its main loop reaches the limit before meeting the goals, and still returns the best iterate; the message routes through the funnel, so `Quiet` silences it and `Check` sees it.  Inner solves of the penalty wrapper and of `NMinimize`'s polish stay silent. |
 | `AccuracyGoal`      | `Automatic`    | Digit count `n` ⇒ stop when `\|grad\| < 10^{-n}`. `Infinity` disables. `Automatic` resolves to `WorkingPrecision/2`. |
 | `PrecisionGoal`     | `Automatic`    | Digit count `n` ⇒ stop when `\|step\| < \|x\| * 10^{-n}`. |
 | `Gradient`          | `Automatic`    | Explicit `{dfdx1, ..., dfdxN}` overrides the symbolic gradient. |
 | `StepMonitor`       | `None`         | A held expression evaluated after each step. |
-| `EvaluationMonitor` | `None`         | A held expression evaluated each time `f` (or any partial) is evaluated. Setting it disables the compiled fast path below (the monitor fires from the interpreter), so it trades speed for the trace. |
+| `EvaluationMonitor` | `None`         | A held expression evaluated each time `f` (or any partial) is evaluated. Setting it disables the compiled fast path below (the monitor fires from the interpreter), so it trades speed for the trace. A `Throw` or `Abort[]` raised by either monitor, or by the objective itself, unwinds the call (`Catch[FindMinimum[x^2, {x, 1}, EvaluationMonitor :> Throw["t"]]]` is `"t"`); after it no further user code runs and no convergence message is issued. |
 
 ### Evaluation (auto-compilation)
 
@@ -4249,7 +4282,19 @@ ignored. This mirrors how top-level options already report an unrecognised name.
 `"PostProcess"`
 defaults to on: the global best is refined by the exact local optimizer (and,
 for continuous box/unconstrained problems at `WorkingPrecision > MachinePrecision`,
-by an MPFR BFGS step). It accepts the full reference value set — `True`,
+by an MPFR BFGS step; with general constraints by Newton on the KKT system of the
+machine active set). The machine minimiser is usually already within
+`AccuracyGoal`, so the MPFR BFGS converges before any update; its polish then
+takes the difference Hessian (the identity's gradient steps overshoot, and
+`NMinimize[(x - Sqrt[2])^2 + 1, x, WorkingPrecision -> 30]` returned the double
+`1.41421356237309514547...` as 30 digits until 2026-12-23).  The KKT Newton takes
+one further step past its convergence test, kept only if it lowers the residual,
+so a constrained refinement reaches the working precision (it stopped about a
+quarter of the digits short).  `MaxIterations -> Infinity` is accepted and keeps
+each method's own budget and stopping rule (the global stages are budgeted
+searches that a literal unbounded schedule would never end); a `Throw` or
+`Abort[]` from `EvaluationMonitor` / `StepMonitor` or the objective unwinds the
+call. It accepts the full reference value set — `True`,
 `Automatic`, or a named local method as a string (`"InteriorPoint"`,
 `"FindMinimum"`, `"KKT"`, …) or `{"method", opts…}` turn the polish on; `False`
 or `None` turn it off. Mathilda has a single `FindMinimum`-style local polish

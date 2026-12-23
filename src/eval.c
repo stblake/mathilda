@@ -3602,6 +3602,10 @@ void eval_unwind_consumed(void) {
     if (g_pending_unwind) { expr_free(g_pending_unwind); g_pending_unwind = NULL; }
 }
 
+bool eval_unwind_pending(void) {
+    return g_pending_unwind != NULL && eval_recursion_depth > 0;
+}
+
 bool eval_abort_raised(void) {
     /* cf_abort_actionable, not cf_poll: read-only, so a worker thread may ask */
     return (MTH_CF_POLL_DUE() && cf_abort_actionable()) ||

@@ -222,6 +222,7 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
     size_t n = 0;
     bool two_start = false;       /* scalar {x, x0, x1} form */
     double two_start_x1 = 0.0;
+    size_t n_two_start = 0;       /* system specs of the {x, x0, x1} form */
     /* Indexed-variable normalization state (see the block after parsing). */
     bool indexed = false;         /* any variable was an indexed accessor v[k]   */
     Expr** orig_vars = NULL;      /* owned copies of the original var exprs       */
@@ -246,7 +247,12 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
             Expr* sub = var_arg->data.function.args[i];
             Expr *u, *x0e = NULL, *x1e = NULL, *xmin = NULL, *xmax = NULL;
             FmSpecKind k = fm_parse_var_spec(sub, &u, &x0e, &x1e, &xmin, &xmax);
-            if (k != FM_SPEC_VAR_ONLY && k != FM_SPEC_SINGLE && k != FM_SPEC_BRACKET) {
+            /* {x, x0, x1}: x0 is the start; x1 a second value, which the
+             * reference reads as "search without derivatives" -- counted
+             * here, and when every variable has one the derivative-free
+             * principal-axis method runs (method selection below). */
+            if (k == FM_SPEC_TWO_START) n_two_start++;
+            else if (k != FM_SPEC_VAR_ONLY && k != FM_SPEC_SINGLE && k != FM_SPEC_BRACKET) {
                 fm_warn(fn_name, "ivar", "variable spec %zu malformed", i);
                 expr_free(x0e); expr_free(x1e); expr_free(xmin); expr_free(xmax);
                 goto cleanup;
@@ -259,6 +265,8 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
                 if (fm_expr_to_double_real(xmin, &lo) && fm_expr_to_double_real(xmax, &hi)) {
                     boxes[i].has_lo = true; boxes[i].lo = lo;
                     boxes[i].has_hi = true; boxes[i].hi = hi;
+                    fm_box_set_exact(&boxes[i], false, xmin);
+                    fm_box_set_exact(&boxes[i], true, xmax);
                 }
             }
             expr_free(x0e); expr_free(x1e); expr_free(xmin); expr_free(xmax);
@@ -284,6 +292,8 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
             if (fm_expr_to_double_real(xmin, &lo) && fm_expr_to_double_real(xmax, &hi)) {
                 boxes[0].has_lo = true; boxes[0].lo = lo;
                 boxes[0].has_hi = true; boxes[0].hi = hi;
+                fm_box_set_exact(&boxes[0], false, xmin);
+                fm_box_set_exact(&boxes[0], true, xmax);
             }
         }
         /* {x, x0, x1}: x0 and x1 are the first two values of x (Mathematica's
@@ -297,7 +307,6 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
             if (fm_expr_to_double_real(x1e, &b) && isfinite(b)) {
                 two_start = true;
                 two_start_x1 = b;
-                if (opts.method == FM_METHOD_AUTOMATIC) opts.method = FM_METHOD_BRENT;
             }
         }
         expr_free(x0e); expr_free(x1e); expr_free(xmin); expr_free(xmax);
@@ -444,14 +453,27 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
         }
     }
 
-    /* Method selection. */
+    /* Method selection.  One variable: Brent, unless there are constraints.
+     * Brent knows a box only as the bracket it closes in on and cannot take a
+     * general constraint at all, so a constrained one-variable problem goes to
+     * the n-variable constrained machinery (projected quasi-Newton for a box,
+     * SQP / augmented Lagrangian for the rest) like any other: Brent had
+     * returned x -> 3. for FindMinimum[{(x - 3)^2, x <= 1}, {x, 5}], started
+     * outside its one-sided box, and refused 2 x <= 2 outright.  The
+     * {x, x0, xmin, xmax} form keeps Brent: its two bounds are a bracket. */
     FmMethod method = opts.method;
     if (method == FM_METHOD_AUTOMATIC) {
-        method = (n == 1) ? FM_METHOD_BRENT : FM_METHOD_QUASINEWTON;
+        method = (n == 1 && !cons) ? FM_METHOD_BRENT : FM_METHOD_QUASINEWTON;
+        /* {{x, x0, x1}, {y, y0, y1}, ...}: derivative-free, by the
+         * principal-axis method (Powell), as the reference does.  It takes a
+         * box but no general constraint, and runs at machine precision. */
+        if (n > 1 && n_two_start == n && ngens == 0 && opts.prec_mode == FM_PREC_MACHINE)
+            method = FM_METHOD_POWELL;
     }
 
     /* Compute symbolic gradient/Hessian when needed. */
     bool needs_grad = (method == FM_METHOD_QUASINEWTON
+                    || method == FM_METHOD_GRADIENT
                     || method == FM_METHOD_CONJGRAD
                     || method == FM_METHOD_NEWTON
                     || method == FM_METHOD_LBFGSB
@@ -652,8 +674,8 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
             mpfr_init2(fc_m, opts.wp_bits);
             bool bracketed = false;
             if (boxes[0].has_lo && boxes[0].has_hi) {
-                mpfr_set_d(a_m, boxes[0].lo, MPFR_RNDN);
-                mpfr_set_d(c_m, boxes[0].hi, MPFR_RNDN);
+                fm_box_bound_mpfr(&boxes[0], false, a_m);
+                fm_box_bound_mpfr(&boxes[0], true, c_m);
                 mpfr_add(b_m, a_m, c_m, MPFR_RNDN); mpfr_div_ui(b_m, b_m, 2, MPFR_RNDN);
                 /* If user gave a start inside, use it. */
                 if (x_vec[0] > boxes[0].lo && x_vec[0] < boxes[0].hi)
@@ -673,6 +695,12 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
                 if (ok) {
                     mpfr_set(x_vec_mpfr[0], xm_m, MPFR_RNDN);
                     mpfr_set(fx_min_mpfr, fmin_m, MPFR_RNDN);
+                    /* Brent stops within its tolerance of a minimum on a
+                     * bound, short of the bound itself (x = 0.9999999998 for
+                     * a bound at 1): take the bound when it is that close and
+                     * no worse -- the machine path's edge snap. */
+                    fm_brent_snap_bound_mpfr(f_raw, binds, &opts, &boxes[0],
+                                             x_vec_mpfr[0], fx_min_mpfr);
                     /* Brent compares values of f, so it locates x only to
                      * half the working digits; polish on the derivative. */
                     fm_polish_min_mpfr(f_raw, binds, g_exprs, 1, &opts, boxes,
@@ -687,6 +715,7 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
             /* n-D path: BFGS handles QuasiNewton; Newton/CG fall back to
              * BFGS at MPFR with a one-shot diagnostic. */
             if (method == FM_METHOD_NEWTON || method == FM_METHOD_CONJGRAD
+                || method == FM_METHOD_GRADIENT
                 || method == FM_METHOD_LBFGSB || method == FM_METHOD_POWELL
                 || method == FM_METHOD_NELDERMEAD || method == FM_METHOD_TNC
                 || method == FM_METHOD_SLSQP || method == FM_METHOD_COBYLA
@@ -694,6 +723,7 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
                 || method == FM_METHOD_DOGLEG || method == FM_METHOD_TRUSTNCG
                 || method == FM_METHOD_TRUSTEXACT || method == FM_METHOD_TRUSTKRYLOV) {
                 const char* mname = method == FM_METHOD_NEWTON ? "Newton"
+                                  : method == FM_METHOD_GRADIENT ? "Gradient"
                                   : method == FM_METHOD_CONJGRAD ? "ConjugateGradient"
                                   : method == FM_METHOD_LBFGSB ? "LBFGSB"
                                   : method == FM_METHOD_POWELL ? "Powell"
@@ -777,6 +807,21 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
             double xc = xm < a ? a : c, fc;
             if (fm_eval_scalar(f_raw, binds, &xc, 1, &opts, &fc)) { xm = xc; fm = fc; }
         }
+        /* A minimum on a bound: Brent closes in to within its tolerance of
+         * the bound and stops short of it (x = 0.99999998630 for the bound
+         * 1).  Take the bound when it is that close and no worse, as the
+         * WorkingPrecision path does (fm_brent_snap_bound_mpfr). */
+        for (int side = 0; ok && side < 2; side++) {
+            bool upper = side == 1;
+            if (upper ? !boxes[0].has_hi : !boxes[0].has_lo) continue;
+            double bnd = upper ? boxes[0].hi : boxes[0].lo, fb;
+            double tolb = 4.0 * pow(10.0, -opts.prec_goal_digits) * (1.0 + fabs(bnd));
+            if (xm == bnd || fabs(xm - bnd) > tolb) continue;
+            if (fm_eval_scalar(f_raw, binds, &bnd, 1, &opts, &fb) && fb <= fm) {
+                xm = bnd; fm = fb;
+                break;
+            }
+        }
         if (ok) { x_vec[0] = xm; fx_min = fm; }
     } else if (method == FM_METHOD_QUASINEWTON) {
         bool done_sqp = false;
@@ -857,6 +902,13 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
                                 g_exprs, NULL, x_vec, gens, ngens, boxes, &opts, &fx_min);
         } else {
             ok = fm_run_lbfgsb(f_raw, vars, n, binds, g_exprs, x_vec, NULL, 0, 0.0, boxes, &opts, &fx_min);
+        }
+    } else if (method == FM_METHOD_GRADIENT) {
+        if (has_general_cons) {
+            ok = fm_run_penalty(f_raw, vars, n, binds, FM_METHOD_GRADIENT,
+                                g_exprs, NULL, x_vec, gens, ngens, boxes, &opts, &fx_min);
+        } else {
+            ok = fm_run_gradient(f_raw, vars, n, binds, g_exprs, x_vec, NULL, 0, 0.0, boxes, &opts, &fx_min);
         }
     } else if (method == FM_METHOD_POWELL) {
         /* Derivative-free; matches scipy's Powell, which supports box bounds
@@ -1079,6 +1131,7 @@ cleanup:
     expr_free(grad_norm);
     free(vars);
     free(x_vec);
+    fm_boxes_release(boxes, n);
     free(boxes);
     expr_free(cons_built);
     expr_free(var_eval);   /* vars[] borrowed from it; freed last */

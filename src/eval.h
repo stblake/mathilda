@@ -86,6 +86,12 @@ size_t eval_rhs_condition_count(const Expr* rhs);
 /* A Catch / CheckAbort that consumes an in-flight sentinel calls this so the
  * enclosing frame does not re-raise it (see g_pending_unwind in eval.c). */
 void eval_unwind_consumed(void);
+/* True when a callback evaluated in the current frame has parked a Throw /
+ * Abort (eval_callback / eval_park_unwind): the builtin's result will be
+ * replaced by that sentinel, so a numeric solver driving user code should stop
+ * evaluating it -- and stop reporting convergence trouble the unwind caused.
+ * Read-only and O(1). */
+bool eval_unwind_pending(void);
 /* True while an abort is due: a TimeConstrained / MemoryConstrained trip or an
  * interactive interrupt that the evaluator's next poll turns into the Abort[]
  * sentinel.  While it holds, every unstamped evaluate() returns Abort[], and C

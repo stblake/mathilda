@@ -16,7 +16,11 @@ void ni_warn(const char* tag, const char* fmt, ...) {
      * multidimensional NIntegrate evaluates each outer sample by running an
      * *inner* NIntegrate over the remaining variables; the inner integral's
      * convergence diagnostics are sampling noise — only the outer integral's
-     * verdict should reach the user. */
+     * verdict should reach the user.
+     * Nothing at all once a Throw / Abort[] from the integrand or the
+     * EvaluationMonitor has been parked: the call's value is that sentinel,
+     * and an inumr about the samples it stopped is noise. */
+    if (eval_unwind_pending()) return;
     va_list ap;
     va_start(ap, fmt);
     mth_message_v(g_arith_warnings_muted, "NIntegrate", tag, fmt, ap);

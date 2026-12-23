@@ -309,6 +309,28 @@ static void test_no_leak_many_calls(void) {
 
 /* ------------------------------------------------------------------ */
 
+/* B2 (campaign 2026-12-23): the first L-BFGS-B iteration (no curvature
+ * pair yet) took the unit step along -grad f, |grad f| ~ 10^4, onto the
+ * plateau b ~ -211 of a fit objective (SS 1069) and stopped there.  It now
+ * starts at 1/|d|, as the reference L-BFGS-B does.  Oracles (scipy BFGS,
+ * unconstrained): a = 1.99743308, b = 0.30028048, SS = 0.021878035; with
+ * a == 2.1 (scipy SLSQP from (0, 0)): b = 0.29327838. */
+static void test_first_step_scaled(void) {
+    const char* setup = "d = Table[{x, 2. Exp[0.3 x] + 0.05 (-1)^x}, {x, 0, 8}]; "
+                        "obj = Total[(a Exp[b d[[All,1]]] - d[[All,2]])^2]; ";
+    char buf[1024];
+    snprintf(buf, sizeof buf, "%s%s", setup,
+             "With[{r = FindMinimum[obj, {{a, 2}, {b, 0.5}}, Method -> \"LBFGSB\"]}, "
+             "Abs[(a /. Last[r]) - 1.99743308] < 1.*^-5 && Abs[(b /. Last[r]) - 0.30028048] < 1.*^-6 && "
+             "Abs[First[r] - 0.021878035] < 1.*^-7]");
+    check_true(buf);
+    snprintf(buf, sizeof buf, "%s%s", setup,
+             "With[{r = FindMinimum[{obj, a == 2.1}, {{a, 2}, {b, 0.5}}, Method -> \"LBFGSB\"]}, "
+             "Abs[(b /. Last[r]) - 0.29327838] < 1.*^-5]");
+    check_true(buf);
+    check_true("Clear[d, obj]; True");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -355,6 +377,9 @@ int main(void) {
 
     /* G7 memory */
     TEST(test_no_leak_many_calls);
+
+    /* B2: first step scaled */
+    TEST(test_first_step_scaled);
 
     printf("All L-BFGS-B tests passed!\n");
     return 0;

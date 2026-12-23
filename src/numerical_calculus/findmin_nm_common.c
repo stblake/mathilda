@@ -675,7 +675,7 @@ static FmGenCon* nm_polish_gens(NmDriver* D, const double* x, size_t* nout) {
 static void nm_continuous_solve(NmDriver* D, double* x, bool pin_int,
                                 double* f_out, double* pen_out) {
     size_t n = D->n;
-    FmBox* tb = (FmBox*)malloc(sizeof(FmBox) * n);
+    FmBox* tb = (FmBox*)calloc(n ? n : 1, sizeof(FmBox));
     if (!tb) { nm_eval(D, x, f_out, pen_out); return; }
     for (size_t j = 0; j < n; j++) {
         if (pin_int && D->is_int[j]) {
@@ -1348,12 +1348,18 @@ bool nm_apply_option(Expr* rule, FmOpts* opts, NmConfig* nc, const char* fn) {
     if (name == SYM_MaxIterations) {
         if (rhs->type == EXPR_SYMBOL && rhs->data.symbol.name == SYM_Automatic)
             return true;                       /* keep the NMinimize default */
+        /* Infinity: no user cap.  The global stages are budgeted searches
+         * (annealing schedules, hop counts, generations) whose own stopping
+         * rules end them within the Automatic budget, so Infinity keeps that
+         * budget -- a literal unbounded schedule would never return. */
+        if (rhs->type == EXPR_SYMBOL && rhs->data.symbol.name == SYM_Infinity)
+            return true;
         if (rhs->type == EXPR_INTEGER && rhs->data.integer > 0) {
             opts->max_iter = rhs->data.integer;
             opts->max_iter_set = true;
             return true;
         }
-        fm_warn(fn, "badopt", "MaxIterations must be a positive integer or Automatic");
+        fm_warn(fn, "badopt", "MaxIterations must be a positive integer, Infinity or Automatic");
         return false;
     }
     if (name == SYM_AccuracyGoal)  return fm_parse_goal(rhs, &opts->acc_goal_digits);

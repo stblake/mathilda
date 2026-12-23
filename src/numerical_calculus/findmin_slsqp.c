@@ -405,6 +405,8 @@ bool fm_run_slsqp(Expr* f, Expr** vars, size_t n,
     double best_viol = HUGE_VAL;       /* smallest max-violation seen so far */
     int    zero_streak = 0;
 
+    /* B is the identity (no curvature yet: the start, or after a reset). */
+    bool b_fresh = true;
     int64_t it;
     for (it = 0; it < opts->max_iter; it++) {
         /* Factor a COPY of B (tau-retry); reset B=I if it is not SPD. */
@@ -419,6 +421,7 @@ bool fm_run_slsqp(Expr* f, Expr** vars, size_t n,
             for (size_t i = 0; i < n; i++) B[i * n + i] = 1.0;
             for (size_t t = 0; t < n * n; t++) L[t] = B[t];
             fm_chol_factor(L, n, 0.0);
+            b_fresh = true;
         }
 
         if (!fm_slsqp_qp(L, n, g, gens, c, Jac, ngens, boxes, x, d, lam))
@@ -458,8 +461,25 @@ bool fm_run_slsqp(Expr* f, Expr** vars, size_t n,
             dphi = -dBd;
         }
 
-        /* Armijo backtracking on the merit; track the best trial step. */
-        double alpha = 1.0, best_alpha = 0.0, best_phi = phi0, best_ft = fx;
+        /* Armijo backtracking on the merit; track the best trial step.
+         * With B = I the QP step is the (projected) gradient step itself, of
+         * whatever length |grad f| happens to have: no curvature has been
+         * seen yet to scale it.  Start such a step no longer than the scale
+         * of x (max(1, |x|_inf)), as the quasi-Newton line search does -- the
+         * unit step moved a fit's exponent from b = 0.5 to b = -423, a
+         * plateau where Exp[b x] underflows, the merit is lower than at the
+         * start and the gradient vanishes, and SLSQP stopped there with no
+         * message (SS 1069 for a constrained optimum of 0.153). */
+        double alpha = 1.0;
+        if (b_fresh) {
+            double d2 = 0.0;
+            for (size_t i = 0; i < n; i++) d2 += d[i] * d[i];
+            d2 = sqrt(d2);
+            double scale = fm_slsqp_infnorm(x, n);
+            if (scale < 1.0) scale = 1.0;
+            if (d2 > scale) alpha = scale / d2;
+        }
+        double best_alpha = 0.0, best_phi = phi0, best_ft = fx;
         bool ls_ok = false;
         for (int bt = 0; bt < 40; bt++) {
             double ft;
@@ -489,6 +509,7 @@ bool fm_run_slsqp(Expr* f, Expr** vars, size_t n,
             zero_streak++;
             for (size_t t = 0; t < n * n; t++) B[t] = 0.0;
             for (size_t i = 0; i < n; i++) B[i * n + i] = 1.0;
+            b_fresh = true;
             if (zero_streak >= 2) { ok = true; break; }
             continue;
         }
@@ -546,6 +567,7 @@ bool fm_run_slsqp(Expr* f, Expr** vars, size_t n,
                 for (size_t i = 0; i < n; i++)
                     for (size_t j = 0; j < n; j++)
                         B[i * n + j] += yvec[i] * yvec[j] / sr - Bs[i] * Bs[j] / sBs;
+                b_fresh = false;
             }
         }
 
@@ -672,7 +694,7 @@ bool fm_linear_refine_mpfr(Expr* f, Expr** vars, size_t n, FmVarBind* binds,
     int*    act  = (int*)calloc(g1, sizeof(int));
     Expr**  sub  = (Expr**)malloc(sizeof(Expr*) * n1);
     FmVarBind* sb = (FmVarBind*)malloc(sizeof(FmVarBind) * n1);
-    FmBox*  sbox = (FmBox*)malloc(sizeof(FmBox) * n1);
+    FmBox*  sbox = (FmBox*)calloc(n1, sizeof(FmBox));
     size_t* sidx = (size_t*)malloc(sizeof(size_t) * n1);
     Expr *fixed = NULL, *sol = NULL, *allr = NULL, *fred = NULL;
     Expr** gm = NULL;
@@ -730,8 +752,11 @@ bool fm_linear_refine_mpfr(Expr* f, Expr** vars, size_t n, FmVarBind* binds,
         for (size_t i = 0; i < n; i++)
             if (role[i] == 1 || role[i] == 2) {
                 double d = role[i] == 1 ? boxes[i].lo : boxes[i].hi;
+                Expr* bx_exact = role[i] == 1 ? boxes[i].lo_x : boxes[i].hi_x;
                 Expr* bx;
-                if (d == floor(d) && fabs(d) < 9.0e15) {
+                if (bx_exact) {               /* the bound as written (1/10) */
+                    bx = expr_copy(bx_exact);
+                } else if (d == floor(d) && fabs(d) < 9.0e15) {
                     bx = expr_new_integer((int64_t)d);
                 } else {                     /* the double, exactly, in MPFR */
                     mpfr_t b; mpfr_init2(b, bits > 64 ? bits : 64);
@@ -1272,8 +1297,8 @@ bool fm_kkt_refine_mpfr(Expr* f, size_t n, FmVarBind* binds, Expr** g_exprs,
          * coordinates exactly on their bounds */
         size_t m = 0, na = 0;
         for (size_t i = 0; i < n; i++) {
-            if (role[i] == 1) mpfr_set_d(x[i], boxes[i].lo, MPFR_RNDN);
-            else if (role[i] == 2) mpfr_set_d(x[i], boxes[i].hi, MPFR_RNDN);
+            if (role[i] == 1) fm_box_bound_mpfr(&boxes[i], false, x[i]);
+            else if (role[i] == 2) fm_box_bound_mpfr(&boxes[i], true, x[i]);
             else { mpfr_set_d(x[i], xm[i], MPFR_RNDN); fidx[m++] = i; }
             mpfr_set(xs[i], x[i], MPFR_RNDN);
         }
@@ -1342,8 +1367,20 @@ bool fm_kkt_refine_mpfr(Expr* f, size_t n, FmVarBind* binds, Expr** g_exprs,
         mpfr_set_ui(tol, 1, MPFR_RNDN);
         mpfr_mul_2si(tol, tol, -(3 * p) / 4, MPFR_RNDN);
         int t0 = 0;
+        bool final_step = false;
         for (int it = 0; it < FM_KKT_NEWTON; it++) {
-            if (mpfr_cmp(rn, tol) <= 0) { conv = true; break; }
+            /* Converged -- and then one more Newton step, kept only if it
+             * lowers the residual: the error is first order in the residual,
+             * so stopping at 2^(-3p/4) left the last quarter of the digits
+             * wrong (a WorkingPrecision -> 30 NMinimize on x + y <= 2 had 27
+             * correct digits, at 50 on a disc 41), where the quadratic
+             * convergence of one further step reaches the working
+             * precision. */
+            if (mpfr_cmp(rn, tol) <= 0) {
+                conv = true;
+                if (final_step) break;
+                final_step = true;
+            }
             /* The Newton step at a rising rank tolerance (fm_kkt_tdiv): the
              * first whose residual falls fourfold is taken, else the best that
              * fell at all.  Near a manifold of minimisers the Hessian has

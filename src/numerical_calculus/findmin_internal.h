@@ -65,7 +65,8 @@ typedef enum {
     FM_METHOD_DOGLEG,        /* trust-region Powell dogleg (needs SPD Hessian)       */
     FM_METHOD_TRUSTNCG,      /* trust-region Steihaug-Toint CG (Hessian-free)        */
     FM_METHOD_TRUSTEXACT,    /* trust-region Moré-Sorensen (exact subproblem)        */
-    FM_METHOD_TRUSTKRYLOV    /* trust-region GLTR/Lanczos (Hessian-free)             */
+    FM_METHOD_TRUSTKRYLOV,   /* trust-region GLTR/Lanczos (Hessian-free)             */
+    FM_METHOD_GRADIENT       /* steepest descent (projected, strong-Wolfe search)     */
 } FmMethod;
 
 typedef enum {
@@ -108,7 +109,24 @@ typedef struct {
 typedef struct {
     bool   has_lo, has_hi;
     double lo, hi;
+    /* The bound as written when it is not a machine number (1/10, a
+     * 30-digit MPFR value), or NULL.  The machine solvers use lo/hi; the
+     * WorkingPrecision paths clamp to THIS, numericalised at the working
+     * precision and rounded into the feasible side (fm_box_bound_mpfr) --
+     * the double 0.1 is 0.1000000000000000055..., which violates b <= 1/10
+     * at 30 digits.  Owned by the array that fm_collect_constraints / the
+     * driver filled (released by fm_boxes_release); a struct copy of a box
+     * only borrows it.  Zero-initialise (calloc) every FmBox array. */
+    Expr*  lo_x;
+    Expr*  hi_x;
 } FmBox;
+
+/* Release the exact bounds held by boxes[0..n) (the array itself is the
+ * caller's).  NULL-safe. */
+void fm_boxes_release(FmBox* boxes, size_t n);
+/* Record `exact` (borrowed; a reference is kept unless it is a machine Real)
+ * as the exact form of the lower / upper bound of `b`, replacing any. */
+void fm_box_set_exact(FmBox* b, bool upper, const Expr* exact);
 
 /* General (non-box) inequality g(x) <= 0 or equality h(x) == 0. The
  * objective during the outer μ loop is f(x) + μ * Σ max(0,g_i)^2
@@ -745,6 +763,17 @@ bool fm_collect_constraints(Expr* cons, Expr** vars, size_t nvars,
                                    FmDisjunction** disj_inout,
                                    size_t* ndisj_inout, size_t* disj_cap_inout);
 void fm_project_box(double* x, size_t n, const FmBox* boxes);
+#ifdef USE_MPFR
+/* The lower (upper = false) or upper bound of `b` at out's precision: the
+ * exact bound rounded toward the inside of the box when there is one, else
+ * the double. */
+void fm_box_bound_mpfr(const FmBox* b, bool upper, mpfr_t out);
+/* After a 1-D Brent search at the working precision: move x onto a bound of
+ * box1 that lies within a few PrecisionGoal tolerances of it when f is no
+ * larger there (x, fx updated in place). */
+void fm_brent_snap_bound_mpfr(Expr* f, FmVarBind* bind, const FmOpts* opts,
+                              const FmBox* box1, mpfr_t x, mpfr_t fx);
+#endif
 bool fm_eval_penalty(const FmGenCon* gens, size_t ngens,
                             FmVarBind* binds, const double* x, size_t n,
                             const FmOpts* opts, double* pen_out);
@@ -818,7 +847,20 @@ bool fm_lbfgs_fg(const FmLbfgsCtx* c, const double* p, double* fval, double* g);
 bool fm_lbfgs_linesearch(const FmLbfgsCtx* c, const double* x, const double* d,
                                 double f0, double dphi0, double alpha_max,
                                 double* xa, double* ga, double* f_out, double* a_out);
+/* fm_lbfgs_linesearch whose first trial step is a_init (capped at alpha_max)
+ * instead of the unit step: L-BFGS-B's first iteration, whose direction -g
+ * carries no curvature scale, starts at 1/|d| as the reference code does. */
+bool fm_lbfgs_linesearch_from(const FmLbfgsCtx* c, const double* x, const double* d,
+                              double f0, double dphi0, double alpha_max, double a_init,
+                              double* xa, double* ga, double* f_out, double* a_out);
 bool fm_run_lbfgsb(Expr* f, Expr** vars, size_t n,
+                          FmVarBind* binds, Expr** g_exprs,
+                          double* x, /* in/out */
+                          const FmGenCon* gens, size_t ngens, double mu,
+                          const FmBox* boxes,
+                          const FmOpts* opts,
+                          double* fx_out);
+bool fm_run_gradient(Expr* f, Expr** vars, size_t n,
                           FmVarBind* binds, Expr** g_exprs,
                           double* x, /* in/out */
                           const FmGenCon* gens, size_t ngens, double mu,

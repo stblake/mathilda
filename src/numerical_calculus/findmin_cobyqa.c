@@ -249,7 +249,7 @@ bool fm_run_cobyqa(Expr* f, Expr** vars, size_t n,
          * a shifted box so `lo <= x0+d` becomes `d_i >= lo - x0_i`. */
         FmBox* rbox = NULL;
         if (boxes) {
-            rbox = (FmBox*)malloc(sizeof(FmBox) * n);
+            rbox = (FmBox*)calloc(n, sizeof(FmBox));
             if (!rbox) goto cleanup;
             for (size_t i = 0; i < n; i++) {
                 rbox[i].has_lo = boxes[i].has_lo; rbox[i].has_hi = boxes[i].has_hi;

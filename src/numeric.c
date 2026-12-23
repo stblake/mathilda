@@ -3002,7 +3002,12 @@ Expr* numeric_underflow_if_zero(Expr* r) {
     }
     if (!zero) return r;
     expr_free(r);
-    mth_message("General", "unfl", "Underflow occurred in computation.");
+    /* gated like General::ovfl above: an internal numeric probe (a
+     * FindMinimum / NMinimize trial point, NIntegrate's sampling) runs with
+     * the arithmetic warnings muted, and its underflow is sampling noise --
+     * Exp[b x] at a trial b = -600 printed General::unfl three times */
+    mth_message_gated(g_arith_warnings_muted, "General", "unfl",
+                      "Underflow occurred in computation.");
     Expr* u = expr_new_function(expr_new_symbol(SYM_Underflow), NULL, 0);
     if (!neg) return u;
     Expr* a[2] = { expr_new_integer(-1), u };

@@ -1326,6 +1326,16 @@ static void test_piecewise_head_breakpoints(void) {
                     "2 - 2 Cos[1]", 1e-25));
 }
 
+/* B5 (campaign 2026-12-23): a Throw from the EvaluationMonitor unwinds
+ * NIntegrate without a stray NIntegrate::inumr about the samples it stopped. */
+static void test_monitor_throw_no_inumr(void) {
+    ASSERT_EQ_STR("Catch[NIntegrate[x^2, {x, 0, 1}, EvaluationMonitor :> Throw[\"ni\"]]]", "\"ni\"");
+    ASSERT_EQ_STR("Check[Catch[NIntegrate[x^2, {x, 0, 1}, EvaluationMonitor :> Throw[1]]], \"msg\"]",
+                  "1");
+    ASSERT_EQ_STR("Check[Catch[NIntegrate[Exp[-x^2], {x, 0, Infinity}, "
+                  "EvaluationMonitor :> Throw[2]]], \"msg\"]", "2");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1387,6 +1397,8 @@ int main(void) {
     TEST(test_piecewise_head_breakpoints);
     TEST(test_iterated_wp_machine_twin);
     TEST(test_bessel_products_halfline);
+
+    TEST(test_monitor_throw_no_inumr);
 
     printf("All nint_tests passed.\n");
     return 0;

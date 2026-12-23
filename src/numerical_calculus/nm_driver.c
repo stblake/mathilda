@@ -747,6 +747,7 @@ cleanup:
         free(g_progs);
     }
     nm_free_onehots(&D);
+    fm_boxes_release(boxes, n);
     free(boxes);
     free(reg_lo);
     free(reg_hi);

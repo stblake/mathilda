@@ -354,6 +354,36 @@ static void test_nonlinear_constraints_wp(void) {
                "Abs[(y /. Last[r]) - 1/4] < 10^-30]");
 }
 
+/* B2 (campaign 2026-12-23): the first SQP step, taken with B = I, is the
+ * raw gradient step; on a fit objective it moved the exponent from b = 0.5 to
+ * b = -423, a plateau where Exp[b x] underflows and the merit (1069) is below
+ * the start's, and the run stopped there silently.  Oracles (scipy SLSQP from
+ * (0, 0); the 1-D minimisation over b with a = 2.1 by scipy BFGS):
+ * a == 2.1 -> b = 0.29327838, SS = 0.15266164; the two linear inequalities ->
+ * a = 1.46790537, b = 0.30320946, SS = 67.2799067. */
+static void test_fit_plateau_first_step(void) {
+    const char* setup = "d = Table[{x, 2. Exp[0.3 x] + 0.05 (-1)^x}, {x, 0, 8}]; "
+                        "obj = Total[(a Exp[b d[[All,1]]] - d[[All,2]])^2]; ";
+    char buf[1024];
+    const char* cases[] = {
+        "With[{r = FindMinimum[{obj, a == 2.1}, {{a, 2}, {b, 0.5}}]}, "
+        "Abs[(b /. Last[r]) - 0.29327838] < 1.*^-6 && Abs[First[r] - 0.15266164] < 1.*^-7]",
+        "With[{r = FindMinimum[{obj, a == 2.1}, {a, b}]}, Abs[(b /. Last[r]) - 0.29327838] < 1.*^-6]",
+        "With[{r = FindMinimum[{obj, a == 2.1}, {{a, 2}, {b, 0.5}}, Method -> \"SLSQP\"]}, "
+        "Abs[(b /. Last[r]) - 0.29327838] < 1.*^-6]",
+        "With[{r = FindMinimum[{obj, a + 10 b <= 4.5, a + b <= 2}, {{a, 2}, {b, 0.5}}]}, "
+        "Abs[(a /. Last[r]) - 1.46790537] < 1.*^-5 && Abs[(b /. Last[r]) - 0.30320946] < 1.*^-6 && "
+        "Abs[First[r] - 67.2799067] < 1.*^-5]",
+        /* no General::unfl from the internal probes */
+        "Check[FindMinimum[{obj, a == 2.1}, {{a, 2}, {b, -600}}]; True, False]",
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        snprintf(buf, sizeof buf, "%s%s", setup, cases[i]);
+        check_true(buf);
+    }
+    check_true("Clear[d, obj]; True");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -406,6 +436,9 @@ int main(void) {
 
     /* S10 nonlinear constraints at WorkingPrecision */
     TEST(test_nonlinear_constraints_wp);
+
+    /* B2: first step on a plateau */
+    TEST(test_fit_plateau_first_step);
 
     printf("All SLSQP tests passed!\n");
     return 0;

@@ -11075,7 +11075,7 @@ etc.
 | `DampingFactor`     | `1`            | Multiplier on the Newton step.  Useful for repeated roots (set to the multiplicity for quadratic convergence). |
 | `Jacobian`          | `Automatic`    | An `n x n` matrix for `n` equations -- `{{d}}` for one equation, or the bare expression `d` -- overriding the call to `D[]`.  Entries are evaluated per point, so they need only be numeric once the variables have values (`g[x]` with a `?NumberQ` guard).  Any other shape: `FindRoot::jacsh`. |
 | `StepMonitor`       | `None`         | A held expression evaluated after each step, with the variables bound to the new iterate. |
-| `EvaluationMonitor` | `None`         | A held expression evaluated each time `f` (or any of its derivatives) is evaluated (the compiled fast path is bypassed so every evaluation is seen). |
+| `EvaluationMonitor` | `None`         | A held expression evaluated each time `f` (or any of its derivatives) is evaluated (the compiled fast path is bypassed so every evaluation is seen). A `Throw` or `Abort[]` from either monitor, or from `f` itself, unwinds `FindRoot` (`Catch[FindRoot[x^2 - 2, {x, 1}, EvaluationMonitor :> Throw["r"]]]` is `"r"`; until 2026-12-23 the root came back); no further user code runs after it and no convergence message is issued. |
 
 The scalar option values (`Method`, `WorkingPrecision`, `MaxIterations`,
 `AccuracyGoal`, `PrecisionGoal`, `DampingFactor`) are evaluated before use, so

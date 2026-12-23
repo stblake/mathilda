@@ -765,6 +765,22 @@ static void test_list_equations_thread(void) {
     check_true("Module[{r = NMaximize[{-x^2 - y^2, {x, y} == {1, 2}}, {x, y}]}, Abs[r[[1]] + 5] < 1.*^-6]");
 }
 
+/* B5 (campaign 2026-12-23): a Throw / Abort[] from a monitor or from the
+ * function unwinds FindRoot -- Catch[...] is the thrown value, as in the
+ * reference; before, the root came back. */
+static void test_throw_abort_unwinds(void) {
+    check_eq("Catch[FindRoot[x^2 - 2, {x, 1}, EvaluationMonitor :> Throw[\"r\"]]]", "\"r\"");
+    check_eq("Catch[FindRoot[x^2 - 2, {x, 1}, StepMonitor :> Throw[\"rs\"]]]", "\"rs\"");
+    check_eq("Catch[FindRoot[If[x > 1.2, Throw[\"fr\"], x^2 - 2], {x, 1}]]", "\"fr\"");
+    check_eq("CheckAbort[FindRoot[x^2 - 2, {x, 1}, EvaluationMonitor :> Abort[]], \"aborted\"]",
+             "\"aborted\"");
+    check_true("Check[Catch[FindRoot[x^2 - 2, {x, 1}, StepMonitor :> Throw[1]]]; True, False]");
+    /* MaxIterations -> Infinity: no limit (oracle: Cos[x] == x at 0.7390851332) */
+    check_true("Abs[(x /. FindRoot[Cos[x] - x, {x, 1}, MaxIterations -> Infinity]) "
+               "- 0.7390851332151607] < 1.*^-12");
+    assert_eval_leak_free("Catch[FindRoot[x^2 - 2, {x, 1}, EvaluationMonitor :> Throw[\"r\"]]]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -843,6 +859,8 @@ int main(void) {
     TEST(test_line_search_scale_free);
 
     TEST(test_no_leak_many_calls);
+
+    TEST(test_throw_abort_unwinds);
 
     printf("All FindRoot tests passed!\n");
     return 0;

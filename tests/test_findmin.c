@@ -748,6 +748,106 @@ static void test_working_precision_compiled_objective(void) {
     check_true(buf);
 }
 
+/* ------------------------------------------------------------------ */
+/* 15. Campaign 2026-12-23 (optimisers): constraints, WP, unwinds       */
+/* ------------------------------------------------------------------ */
+
+/* B1: a one-variable constrained FindMinimum honours its constraints.
+ * Oracle (closed form): min (x-3)^2 over x <= 1 is 4 at x = 1; min Exp[x]
+ * over x >= 1 is E at x = 1.  Before: x -> 3. (Brent ignored the one-sided
+ * box it started outside), 1.125 + cvmit, 0.75, and `2 x <= 2` / `x^2 <= 1`
+ * refused as nimpl. */
+static void test_1d_constrained_honours_bounds(void) {
+    check_true("With[{r = FindMinimum[{(x-3)^2, x <= 1}, {x, 5}]}, "
+               "Abs[(x /. Last[r]) - 1] < 1.*^-8 && Abs[First[r] - 4] < 1.*^-7]");
+    check_true("Abs[(x /. Last[FindMinimum[{(x-3)^2, x <= 1}, {x, 1.5}]]) - 1] < 1.*^-8");
+    check_true("With[{r = FindMinimum[{Exp[x], x >= 1}, {x, 0}]}, "
+               "Abs[(x /. Last[r]) - 1] < 1.*^-8 && Abs[First[r] - E] < 1.*^-7]");
+    check_true("Abs[(x /. Last[FindMinimum[{(x-3)^2, 2 x <= 2}, {x, 0}]]) - 1] < 1.*^-6");
+    check_true("Abs[(x /. Last[FindMinimum[{(x-3)^2, x^2 <= 1}, {x, 0}]]) - 1] < 1.*^-6");
+    /* explicit Brent with a one-sided box starts inside it */
+    check_true("Abs[(x /. Last[FindMinimum[{(x-3)^2, x <= 1}, {x, 5}, Method -> \"Brent\"]]) - 1] < 1.*^-8");
+    check_true("Abs[(x /. Last[FindMinimum[(x-3)^2, {x, 0.5, 0, 1}]]) - 1] < 1.*^-8");
+    /* no convergence complaint on the way */
+    check_true("Check[FindMinimum[{(x-3)^2, x <= 1}, {x, 1.5}]; True, False]");
+}
+
+/* B1 at WorkingPrecision: the box holds at every digit.  Oracle: x = 1
+ * exactly, f = 4 (before: x -> 3.000... at 30 and 20 digits). */
+static void test_1d_constrained_working_precision(void) {
+    check_true("With[{r = FindMinimum[{(x-3)^2, 0 <= x <= 1}, {x, 0.5}, WorkingPrecision -> 30]}, "
+               "(x /. Last[r]) <= 1 && Abs[(x /. Last[r]) - 1] < 10^-28 && Precision[First[r]] >= 29]");
+    check_true("With[{r = FindMinimum[(x-3)^2, {x, 0.5, 0, 1}, WorkingPrecision -> 20]}, "
+               "(x /. Last[r]) <= 1 && Abs[(x /. Last[r]) - 1] < 10^-18]");
+    check_true("With[{r = FindMinimum[{(x-3)^2, x <= 1}, {x, 5}, WorkingPrecision -> 30]}, "
+               "Abs[(x /. Last[r]) - 1] < 10^-28]");
+    check_true("With[{r = FindMinimum[{Exp[x], x >= 1}, {x, 0}, WorkingPrecision -> 25]}, "
+               "Abs[(x /. Last[r]) - 1] < 10^-23 && Abs[First[r] - E] < 10^-22]");
+    /* #10: a box bound active in two variables -- before, FindMinimum::lstol
+     * (the full gradient never vanishes on the bound).  Oracle: (1, 1), f = 4. */
+    check_true("Check[With[{r = FindMinimum[{(x-3)^2 + (y-1)^2, x <= 1}, {x, y}, "
+               "WorkingPrecision -> 30]}, Abs[(x /. Last[r]) - 1] < 10^-28 && "
+               "Abs[(y /. Last[r]) - 1] < 10^-25 && Abs[First[r] - 4] < 10^-27], False]");
+}
+
+/* #9: an exact bound holds at the working precision.  The double 0.1 is
+ * 0.1000000000000000055 > 1/10; the clamp now uses 1/10 itself, rounded into
+ * the box.  Oracle: b = 1/10, (b - 3)^2 = 8.41. */
+static void test_exact_bound_at_working_precision(void) {
+    check_true("With[{r = FindMinimum[{(b-3)^2, b <= 1/10}, {b, 0}, WorkingPrecision -> 30]}, "
+               "(b /. Last[r]) <= 1/10 && Abs[(b /. Last[r]) - 1/10] < 10^-29 && "
+               "Abs[First[r] - 841/100] < 10^-27]");
+    check_true("With[{r = FindMinimum[{(b+3)^2, b >= 1/10}, {b, 1}, WorkingPrecision -> 40]}, "
+               "(b /. Last[r]) >= 1/10 && Abs[(b /. Last[r]) - 1/10] < 10^-39]");
+    check_true("With[{r = FindMinimum[(b-3)^2, {b, 0, 0, 1/10}, WorkingPrecision -> 30]}, "
+               "(b /. Last[r]) <= 1/10]");
+    check_true("With[{r = FindMinimum[{(b-3)^2 + (a-1)^2, b <= 1/10}, {{a, 0}, {b, 0}}, "
+               "WorkingPrecision -> 30]}, (b /. Last[r]) <= 1/10 && Abs[(a /. Last[r]) - 1] < 10^-25]");
+    check_true("With[{r = FindMinimum[{(b-3)^2 + c^2, b <= 1/10, b + c >= 1}, {b, c}, "
+               "WorkingPrecision -> 30]}, (b /. Last[r]) <= 1/10 && Abs[(c /. Last[r]) - 9/10] < 10^-25]");
+}
+
+/* B4: Method -> "Gradient" (steepest descent), MaxIterations -> Infinity and
+ * the system two-start form.  Oracles: (x-1)^2 + 3 (y+2)^2 at (1, -2);
+ * x^4 - 3 x at (3/4)^(1/3) = 0.9085602964. */
+static void test_reference_forms(void) {
+    check_true("With[{r = FindMinimum[(x-1)^2 + 3 (y+2)^2, {{x, 0}, {y, 0}}, Method -> \"Gradient\"]}, "
+               "Abs[(x /. Last[r]) - 1] < 1.*^-6 && Abs[(y /. Last[r]) + 2] < 1.*^-6]");
+    check_true("With[{r = FindMinimum[{(x-1)^2 + 3 (y+2)^2, x >= 2}, {{x, 3}, {y, 0}}, "
+               "Method -> \"Gradient\"]}, Abs[(x /. Last[r]) - 2] < 1.*^-6 && Abs[(y /. Last[r]) + 2] < 1.*^-6]");
+    check_true("Abs[(x /. Last[FindMinimum[x^4 - 3 x, {x, 1}, MaxIterations -> Infinity]]) "
+               "- (3/4)^(1/3)] < 1.*^-6");
+    check_true("Abs[(x /. Last[FindMaximum[-x^4 + 3 x, {x, 1}, MaxIterations -> Infinity]]) "
+               "- (3/4)^(1/3)] < 1.*^-6");
+    check_true("With[{r = FindMinimum[(x-1)^2 + 3 (y+2)^2, {{x, 0, 1}, {y, 0, 1}}]}, "
+               "Abs[(x /. Last[r]) - 1] < 1.*^-6 && Abs[(y /. Last[r]) + 2] < 1.*^-6]");
+    /* LevenbergMarquardt stays nimpl here (FindFit's own) */
+    check_eq("Head[Quiet[FindMinimum[x^4 - 3 x, {x, 1}, Method -> \"LevenbergMarquardt\"]]]",
+             "FindMinimum");
+}
+
+/* B5: a Throw / Abort[] from a monitor or from the objective unwinds
+ * FindMinimum, as in the reference (Catch[...] is the thrown value).  Before,
+ * the minimum came back. */
+static void test_throw_abort_unwinds(void) {
+    check_eq("Catch[FindMinimum[x^2, {x, 1}, EvaluationMonitor :> Throw[\"t\"]]]", "\"t\"");
+    check_eq("Catch[FindMinimum[x^2, {x, 1}, StepMonitor :> Throw[\"s\"]]]", "\"s\"");
+    check_eq("Catch[FindMinimum[(x-1)^2 + y^2, {{x, 0}, {y, 1}}, StepMonitor :> Throw[\"s2\"]]]",
+             "\"s2\"");
+    check_eq("Catch[FindMinimum[x^2, {x, 1}, WorkingPrecision -> 30, "
+             "EvaluationMonitor :> Throw[\"wp\"]]]", "\"wp\"");
+    check_eq("Catch[FindMaximum[-x^2, {x, 1}, EvaluationMonitor :> Throw[\"max\"]]]", "\"max\"");
+    check_eq("Catch[FindMinimum[If[x < 0.5, Throw[\"obj\"], (x - 0.2)^2], {x, 1}]]", "\"obj\"");
+    check_eq("CheckAbort[FindMinimum[x^2, {x, 1}, EvaluationMonitor :> Abort[]], \"aborted\"]",
+             "\"aborted\"");
+    /* the first Throw wins, and no further monitor runs after it */
+    check_eq("Module[{k = 0}, {Catch[FindMinimum[x^2, {x, 1}, "
+             "EvaluationMonitor :> (k++; Throw[k])]], k}]", "List[1, 1]");
+    /* nothing reported about the search the Throw stopped */
+    check_true("Check[Catch[FindMinimum[x^2, {x, 1}, StepMonitor :> Throw[1]]]; True, False]");
+    assert_eval_leak_free("Catch[FindMinimum[x^2, {x, 1}, EvaluationMonitor :> Throw[\"t\"]]]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -844,6 +944,13 @@ int main(void) {
     TEST(test_hs071_default_method);
     TEST(test_abs_objective_with_constraint);
     TEST(test_stress_beale);
+
+    /* 15. Campaign 2026-12-23 */
+    TEST(test_1d_constrained_honours_bounds);
+    TEST(test_1d_constrained_working_precision);
+    TEST(test_exact_bound_at_working_precision);
+    TEST(test_reference_forms);
+    TEST(test_throw_abort_unwinds);
 
     /* 13. Memory */
     TEST(test_no_leak_many_calls);

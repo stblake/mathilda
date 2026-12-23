@@ -159,10 +159,17 @@ static bool fm_lbfgs_zoom(const FmLbfgsCtx* c, const double* x, const double* d,
 bool fm_lbfgs_linesearch(const FmLbfgsCtx* c, const double* x, const double* d,
                                 double f0, double dphi0, double alpha_max,
                                 double* xa, double* ga, double* f_out, double* a_out) {
+    return fm_lbfgs_linesearch_from(c, x, d, f0, dphi0, alpha_max, 1.0,
+                                    xa, ga, f_out, a_out);
+}
+
+bool fm_lbfgs_linesearch_from(const FmLbfgsCtx* c, const double* x, const double* d,
+                              double f0, double dphi0, double alpha_max, double a_init,
+                              double* xa, double* ga, double* f_out, double* a_out) {
     if (dphi0 >= 0.0) return false;             /* not a descent direction */
     const double c1 = 1e-4, c2 = 0.9;
     double a_prev = 0.0, f_prev = f0;
-    double a_cur = (alpha_max < 1.0) ? alpha_max : 1.0;
+    double a_cur = (alpha_max < a_init) ? alpha_max : a_init;
     if (a_cur <= 0.0) return false;
     bool have_prev_ok = false;                  /* a_prev is a valid Armijo point */
     for (int it = 0; it < 40; it++) {
@@ -194,14 +201,18 @@ bool fm_lbfgs_linesearch(const FmLbfgsCtx* c, const double* x, const double* d,
     return false;
 }
 
-bool fm_run_lbfgsb(Expr* f, Expr** vars, size_t n,
-                          FmVarBind* binds, Expr** g_exprs,
-                          double* x, /* in/out */
-                          const FmGenCon* gens, size_t ngens, double mu,
-                          const FmBox* boxes,
-                          const FmOpts* opts,
-                          double* fx_out) {
-    (void)vars;
+/* The shared body of L-BFGS-B (steepest == false) and of the projected
+ * steepest-descent "Gradient" method (steepest == true): the same projected
+ * gradient, active-set masking, face-bounded strong-Wolfe line search and
+ * stopping tests; steepest descent simply keeps no correction pairs, so its
+ * direction is always the masked -grad f. */
+static bool fm_lbfgsb_core(Expr* f, size_t n,
+                           FmVarBind* binds, Expr** g_exprs,
+                           double* x, /* in/out */
+                           const FmGenCon* gens, size_t ngens, double mu,
+                           const FmBox* boxes,
+                           const FmOpts* opts,
+                           double* fx_out, bool steepest) {
     size_t m = FM_LBFGS_DEFAULT_M;
     FmLbfgsMem mem;
     mem.n = n; mem.m = m; mem.cnt = 0; mem.head = 0; mem.gamma = 1.0;
@@ -209,6 +220,10 @@ bool fm_run_lbfgsb(Expr* f, Expr** vars, size_t n,
     mem.Y   = (double*)malloc(sizeof(double) * m * n);
     mem.rho = (double*)malloc(sizeof(double) * m);
     double* alpha = (double*)malloc(sizeof(double) * m);
+    /* steepest descent: the previous step's alpha and slope g.d, for the
+     * next initial step a_prev (g_prev.d_prev) / (g.d) (Nocedal & Wright
+     * (3.60): the first-order change of f is kept from step to step) */
+    double sd_a_prev = 0.0, sd_dphi_prev = 0.0;
     double* g     = (double*)malloc(sizeof(double) * n);
     double* gm    = (double*)malloc(sizeof(double) * n);   /* masked gradient */
     double* g_new = (double*)malloc(sizeof(double) * n);
@@ -303,9 +318,26 @@ bool fm_run_lbfgsb(Expr* f, Expr** vars, size_t n,
         }
         if (alpha_max <= 0.0) { ok = true; break; }   /* pinned at a corner */
 
+        /* With no curvature pair stored (the first iteration, or after a
+         * reset) d is the bare projected gradient, whose length says nothing
+         * about a good step: start the search at 1/|d|, as the reference
+         * L-BFGS-B does (it may still expand from there).  The unit step it
+         * took instead jumped a fit's exponent from b = 0.5 to b = -211, onto
+         * the plateau where Exp[b x] underflows and the gradient vanishes,
+         * and stopped there (SS 1069 for an optimum of 0.022). */
+        double a_init = 1.0;
+        if (steepest && sd_a_prev > 0.0 && sd_dphi_prev < 0.0) {
+            a_init = sd_a_prev * sd_dphi_prev / dphi0;
+            if (!(a_init > 0.0) || !isfinite(a_init)) a_init = 1.0;
+        } else if (mem.cnt == 0) {
+            double dn = 0.0;
+            for (size_t i = 0; i < n; i++) dn += d[i] * d[i];
+            dn = sqrt(dn);
+            if (dn > 1.0) a_init = 1.0 / dn;
+        }
         double a, fx_new;
-        if (!fm_lbfgs_linesearch(&ctx, x, d, fx, dphi0, alpha_max,
-                                 x_new, g_new, &fx_new, &a)) {
+        if (!fm_lbfgs_linesearch_from(&ctx, x, d, fx, dphi0, alpha_max, a_init,
+                                      x_new, g_new, &fx_new, &a)) {
             /* Silent at high mu in the penalty schedule — fm_run_penalty's
              * feasibility check is the authoritative signal there. */
             if (!ctx.augmented)
@@ -330,7 +362,8 @@ bool fm_run_lbfgsb(Expr* f, Expr** vars, size_t n,
         /* fm_lbfgs_linesearch already left g_new = grad(x_new). Store the
          * correction pair (curvature-guarded). */
         for (size_t i = 0; i < n; i++) { s[i] = x_new[i] - x[i]; y[i] = g_new[i] - g[i]; }
-        fm_lbfgs_push(&mem, s, y);
+        if (steepest) { sd_a_prev = a; sd_dphi_prev = dphi0; }
+        else fm_lbfgs_push(&mem, s, y);
 
         for (size_t i = 0; i < n; i++) { x[i] = x_new[i]; g[i] = g_new[i]; }
         fx = fx_new;
@@ -347,4 +380,33 @@ cleanup:
     free(mem.S); free(mem.Y); free(mem.rho); free(alpha);
     free(g); free(gm); free(g_new); free(d); free(x_new); free(s); free(y); free(q);
     return ok;
+}
+
+bool fm_run_lbfgsb(Expr* f, Expr** vars, size_t n,
+                          FmVarBind* binds, Expr** g_exprs,
+                          double* x, /* in/out */
+                          const FmGenCon* gens, size_t ngens, double mu,
+                          const FmBox* boxes,
+                          const FmOpts* opts,
+                          double* fx_out) {
+    (void)vars;
+    return fm_lbfgsb_core(f, n, binds, g_exprs, x, gens, ngens, mu, boxes, opts,
+                          fx_out, false);
+}
+
+/* Method -> "Gradient": steepest descent, x <- P(x - a grad f) with a the
+ * strong-Wolfe step along the (box-masked) negative gradient.  Linear
+ * convergence -- a badly scaled problem runs into MaxIterations (cvmit), as
+ * steepest descent must; the method is offered because the reference offers
+ * it, and is not an alias of a quasi-Newton one. */
+bool fm_run_gradient(Expr* f, Expr** vars, size_t n,
+                     FmVarBind* binds, Expr** g_exprs,
+                     double* x, /* in/out */
+                     const FmGenCon* gens, size_t ngens, double mu,
+                     const FmBox* boxes,
+                     const FmOpts* opts,
+                     double* fx_out) {
+    (void)vars;
+    return fm_lbfgsb_core(f, n, binds, g_exprs, x, gens, ngens, mu, boxes, opts,
+                          fx_out, true);
 }
