@@ -1,8 +1,8 @@
 # FindFit campaign close-out (2026-12-23, user: "fix 2-4 and re-run 5")
-- [ ] 2. FindMinimum on a 1e5-term sum of squares: LM 12.4 s, QuasiNewton 47.7 s vs FindFit 0.038 s. Fix: anti-unify the residuals (one template, numbers varying) into data columns -> FindFit's vectorised LM; lift the 2000-square Automatic cap
+- [x] 2. (v0.7383: LM 0.13 s, Automatic 0.5 s; overflow-guard in Plus) FindMinimum on a 1e5-term sum of squares: LM 12.4 s, QuasiNewton 47.7 s vs FindFit 0.038 s. Fix: anti-unify the residuals (one template, numbers varying) into data columns -> FindFit's vectorised LM; lift the 2000-square Automatic cap
 - [ ] 3. FindMinimum Newton / ConjugateGradient / PrincipalAxis at WorkingPrecision (nimpl -> QuasiNewton): worker A
 - [ ] 4. Option tables vs parsers (Modulus -> 0, SameTest -> Automatic, ...): worker B
-- [ ] 5a. Re-measure FindFit vs scipy / wolframscript (docs table)
+- [x] 5a. Re-measured (v0.7384): ahead of scipy and the reference on every case; 1e6 142 ms. Open: explicit QuasiNewton on a 1e5-term sum 50 s (reference 16 s)
 - [ ] 5b. Adversarial round 3 (verify rounds 1-2 + fresh)
 
 # Adversarial findings campaign: FindFit / Fit / FindMinimum family (2026-12-23)
