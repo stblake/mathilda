@@ -393,13 +393,14 @@ static double* parse_exclusions(Expr* exclusions, Expr* var, size_t* out_count) 
     return out;
 }
 
-/* ---- Exclusions -> Automatic: the jumps of piecewise-constant heads ---- */
+/* ---- Exclusions -> Automatic: step changes and poles ---- */
 
 /* A jump-carrying subexpression of the body: h[g] for a head h whose value
  * is a step function of its argument g.  kind: 0 Floor-like (jumps where g
  * crosses an integer), 1 Ceiling, 2 Round (half-integers), 3 IntegerPart /
  * FractionalPart (integers, truncating), 4 UnitStep / HeavisideTheta (g = 0),
- * 5 Sign (g = 0). */
+ * 5 Sign (g = 0), 6 Tan/Sec (half-integer multiples of Pi), 7 Cot/Csc
+ * (integer multiples of Pi), 8 negative integer powers (zeros of g). */
 typedef struct { const Expr* g; int kind; } PlotJumpArg;
 
 #define PLOT_MAX_JUMP_ARGS 16
@@ -417,8 +418,16 @@ static void collect_jump_args(const Expr* e, const char* var, PlotJumpArg* out, 
         else if (hn == SYM_IntegerPart || hn == SYM_FractionalPart) kind = 3;
         else if (hn == SYM_UnitStep || hn == SYM_HeavisideTheta) kind = 4;
         else if (hn == SYM_Sign) kind = 5;
+        else if (hn == SYM_Tan || hn == SYM_Sec) kind = 6;
+        else if (hn == SYM_Cot || hn == SYM_Csc) kind = 7;
         if (kind >= 0 && iter_expr_mentions_symbol(e->data.function.args[0], var))
             out[(*n)++] = (PlotJumpArg){ e->data.function.args[0], kind };
+    } else if (h->type == EXPR_SYMBOL && h->data.symbol.name == SYM_Power
+               && e->data.function.arg_count == 2) {
+        const Expr* power = e->data.function.args[1];
+        if (power->type == EXPR_INTEGER && power->data.integer < 0
+            && iter_expr_mentions_symbol(e->data.function.args[0], var))
+            out[(*n)++] = (PlotJumpArg){ e->data.function.args[0], 8 };
     }
     for (size_t i = 0; i < e->data.function.arg_count; i++)
         collect_jump_args(e->data.function.args[i], var, out, n);
@@ -432,35 +441,29 @@ static double jump_key(int kind, double v) {
     case 2: return floor(v + 0.5);
     case 3: return trunc(v);
     case 4: return v >= 0.0 ? 1.0 : 0.0;
+    case 6: return floor(v / acos(-1.0) + 0.5);
+    case 7: return floor(v / acos(-1.0));
     default: return (v > 0.0) - (v < 0.0);
     }
 }
 
-/* g at x (the iterator variable is shadowed by the caller); false when not a
- * finite real. */
-static bool jump_eval(const Expr* g, Expr* var, double x, double* out) {
-    PlotEvalCtx ctx = { .var = var, .body = (Expr*)g, .region_function = NULL,
-                        .sf_x = SF_NONE, .sf_y = SF_NONE, .ac = NULL };
-    return plot_eval_fn(x, &ctx, out);
-}
-
 /* Bisect [a, b] (keys ka != kb) down to every key change inside it. */
-static void jump_bisect(const PlotJumpArg* ja, Expr* var, double a, double ka, double b, double kb,
+static void jump_bisect(int kind, PlotEvalCtx* ctx, double a, double ka, double b, double kb,
                         double tol, int depth, double** xs, size_t* n, size_t* cap) {
     if (ka == kb || *n >= PLOT_MAX_JUMPS) return;
     double m = 0.5 * (a + b), gm;
-    if (b - a <= tol || depth > 60 || !jump_eval(ja->g, var, m, &gm)) {
+    if (b - a <= tol || depth > 60 || !plot_eval_fn(m, ctx, &gm)) {
         if (*n == *cap) { *cap = *cap ? 2 * *cap : 16; *xs = realloc(*xs, sizeof(double) * *cap); }
         (*xs)[(*n)++] = m;
         return;
     }
-    double km = jump_key(ja->kind, gm);
-    jump_bisect(ja, var, a, ka, m, km, tol, depth + 1, xs, n, cap);
-    jump_bisect(ja, var, m, km, b, kb, tol, depth + 1, xs, n, cap);
+    double km = jump_key(kind, gm);
+    jump_bisect(kind, ctx, a, ka, m, km, tol, depth + 1, xs, n, cap);
+    jump_bisect(kind, ctx, m, km, b, kb, tol, depth + 1, xs, n, cap);
 }
 
 /* Exclusions -> Automatic: append to excl[0 .. *nexcl) the x in [xmin, xmax]
- * where a step-function subexpression of the body jumps, so the curve is
+ * where a step changes or a pole separates two branches. The curve is
  * drawn as separate pieces with no vertical connector (audit Plot#4).  A
  * body with no such head costs one tree walk. */
 static double* add_jump_exclusions(Expr* body, Expr* var, double xmin, double xmax,
@@ -474,16 +477,25 @@ static double* add_jump_exclusions(Expr* body, Expr* var, double xmin, double xm
     double tol = (xmax - xmin) * 1e-12;
     for (size_t k = 0; k < nja; k++) {
         double xa = xmin, ga, ka = 0.0;
-        bool have = jump_eval(ja[k].g, var, xa, &ga);
+        PlotEvalCtx ctx = { .var = var, .body = (Expr*)ja[k].g,
+                            .sf_x = SF_NONE, .sf_y = SF_NONE };
+        /* Do not probe arbitrary user calls in a denominator hundreds
+         * of times. For poles, search only compiled arguments. */
+        if (ja[k].kind >= 6) {
+            ctx.ac = autocompile_new(ctx.body, (const Expr* const*)&var, 1);
+            if (!ctx.ac) continue;
+        }
+        bool have = plot_eval_fn(xa, &ctx, &ga);
         if (have) ka = jump_key(ja[k].kind, ga);
         for (int i = 1; i <= grid; i++) {
             double xb = (i == grid) ? xmax : xmin + (xmax - xmin) * (double)i / grid, gb;
-            if (!jump_eval(ja[k].g, var, xb, &gb)) { have = false; continue; }
+            if (!plot_eval_fn(xb, &ctx, &gb)) { have = false; continue; }
             double kb = jump_key(ja[k].kind, gb);
             if (have && kb != ka)
-                jump_bisect(&ja[k], var, xa, ka, xb, kb, tol, 0, &excl, nexcl, &cap);
+                jump_bisect(ja[k].kind, &ctx, xa, ka, xb, kb, tol, 0, &excl, nexcl, &cap);
             xa = xb; ka = kb; have = true;
         }
+        autocompiled_free(ctx.ac);
     }
     for (size_t i = 1; i < *nexcl; i++) {       /* insertion sort, as above */
         double key = excl[i];

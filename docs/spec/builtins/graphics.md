@@ -957,7 +957,11 @@ undefined `f`) or `Plot[{}, ...]` is an empty `Graphics[{}, ...]`. The default
 `Round`, `IntegerPart`, `FractionalPart`, `UnitStep`, `HeavisideTheta` and `Sign`
 subexpressions (located by bisection), so `Plot[Floor[x], {x, 0, 3}]` is three
 `Line`s; `Exclusions -> None` joins them, and an explicit list replaces the
-automatic points unless it contains `Automatic`. `Options[Plot]` lists the
+automatic points unless it contains `Automatic`. The same search splits at
+poles of `Tan`, `Cot`, `Sec` and `Csc` and at zero crossings of bases raised
+to a negative integer power, for compilable arguments. This is a sampled
+search, so closely spaced poles and tangential zeros can be missed.
+`Options[Plot]` lists the
 defaults the code uses (`AspectRatio -> 1/GoldenRatio`, `MaxPlotPoints ->
 Infinity`, `Mesh -> None`, `Exclusions -> Automatic`, `PlotStyle`, `Filling`,
 `FillingStyle`, `MeshStyle`, `ColorFunction`, `RegionFunction`,

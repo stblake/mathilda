@@ -445,6 +445,15 @@ void test_issue220_tables_of_curves(void) {
     assert_eval_leak_free("ParametricPlot[Table[{{t, a}, {t, a + 1}}, {a, 0, 1}], {t, 0, 1}]");
 }
 
+void test_automatic_pole_exclusions(void) {
+    assert_eval_eq("Count[Plot[Tan[x], {x, 0, 6}], _Line, Infinity]", "3", 0);
+    assert_eval_eq("Count[Plot[1/(x + 6), {x, -10, 0}], _Line, Infinity]", "2", 0);
+    assert_eval_eq("Count[Plot[1/(x + 6), {x, -10, 0}, Exclusions -> {-6}], _Line, Infinity]", "2", 0);
+    assert_eval_eq("Count[Plot[Tan[x], {x, 0, 6}, Exclusions -> None], _Line, Infinity]", "1", 0);
+    assert_eval_eq("Count[Plot[1/(1 + x^2), {x, -1, 1}], _Line, Infinity]", "1", 0);
+    assert_eval_leak_free("Plot[Tan[x], {x, 0, 6}]");
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -476,6 +485,8 @@ int main(void) {
     TEST(test_issue224_range_padding);
 
     TEST(test_issue220_tables_of_curves);
+
+    TEST(test_automatic_pole_exclusions);
 
     printf("All graphics option tests passed.\n");
     return 0;
