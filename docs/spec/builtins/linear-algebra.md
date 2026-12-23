@@ -3693,12 +3693,22 @@ response vector `v`.
     equalities and the rest have fixed gradients, so one small KKT solve
     lands exactly on it. The active set is tried in three ways: the terms at
     their kinks, the k nearest kinks, and a greedy one-at-a-time activation
-    that zeroes a LASSO coefficient at the edge of its threshold. For a
-    piecewise-linear objective a local vertex search follows, solving every
-    k-subset of the 2k nearest kinks. A step is kept only when the objective
-    does not rise.
-  - **Results.** The 1-norm and deadzone + LASSO fits reach the LP optimum to
-    the last digit. A Huber fit on a badly scaled basis had come back as
+    that zeroes a LASSO coefficient at the edge of its threshold. With 1-norm
+    data a local vertex search follows, solving every k-subset of the 2k
+    nearest kinks. A step is kept only when the objective does not rise.
+  - **Exact active-set method.** When every term is linear-with-a-kink or
+    quadratic (1-norm, deadzone, LASSO, TotalVariation, the 2-norm, quadratic
+    regularizers; not Huber), a primal active-set method finishes, in
+    column-equilibrated coordinates. It holds a set of terms on their kinks,
+    takes the Newton step to the quadratic's minimum on that face (or, where
+    the face's Hessian is singular, walks a simplex edge over its breakpoints
+    while the slope stays negative), adds a term whose kink the step reaches,
+    and releases a term whose multiplier exceeds its λ. The objective is
+    convex, so the face that passes that check holds the global minimum. A
+    deadzone + LASSO fit had stopped at 2.5× the LP optimum, because the
+    optimal vertex was not among the 2k nearest kinks of the IRLS point.
+  - **Results.** The 1-norm and deadzone fits with any regularizer reach the
+    LP / QP optimum to the last digit (480 oracle problems). A Huber fit on a badly scaled basis had come back as
     garbage (objective 6.76 against 0.0030), and LASSO by coordinate descent
     stopped at up to 2.8× the optimum.
 

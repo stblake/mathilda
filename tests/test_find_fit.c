@@ -511,6 +511,51 @@ void test_findmin_lm(void) {
     assert_eval_leak_free("FindMinimum[obj9, {{a, 1}, {b, 0.1}}, Method -> \"LevenbergMarquardt\", WorkingPrecision -> 25]");
 }
 
+/* adversarial round 2 #1: a constraint is honoured by every arm (v0.7374
+ * moved single-parameter bounds into boxes, which only LM read) */
+void test_adv2_constraints_every_arm(void) {
+    run("d3 = {{0, 1.}, {1, 3.}, {2, 5.}};");
+    const char* arms[] = { "Method -> \"QuasiNewton\"", "Method -> \"ConjugateGradient\"",
+                           "Method -> NMinimize", "NormFunction -> (Norm[#, 1] &)",
+                           "NormFunction -> (Norm[#, Infinity] &)", "FitRegularization -> {\"LASSO\", 0.01}",
+                           "FitRegularization -> {\"Tikhonov\", 0.01}", "Method -> \"NelderMead\"", NULL };
+    char buf[512];
+    for (size_t i = 0; arms[i]; i++) {
+        snprintf(buf, sizeof buf, "(b /. Quiet[FindFit[d3, {a + b x, b <= 1}, {a, b}, x, %s]]) <= 1 + 10^-9", arms[i]);
+        ok(buf);
+        snprintf(buf, sizeof buf, "(b /. Quiet[FindFit[d3, a + b x, {a, {b, 0, -5, 1}}, x, %s]]) <= 1 + 10^-9", arms[i]);
+        ok(buf);
+    }
+    /* the constrained optimum, a one-sided bound under QuasiNewton */
+    assert_eval_eq("Round[{a, b} /. FindFit[d3, {a + b x, b <= 1}, {a, b}, x, Method -> \"QuasiNewton\"], 10^-6]",
+                   "{2, 1}", 0);
+    /* no stray lstol from a gradient run stopped on a kink under Automatic */
+    assert_eval_eq("Check[FindFit[d3, {a + b x, b <= 1}, {a, b}, x, NormFunction -> (Norm[#, 1] &)]; 1, \"msg\"]", "1", 0);
+}
+
+/* #11 and the method x norm matrix: a gradient method on a non-smooth
+ * objective is FindFit::nsmooth and the non-smooth route; the max-norm fit is
+ * its epigraph plus a Remez finish (exact equioscillation) */
+void test_adv2_nonsmooth_methods(void) {
+    run("mxr[r_] := Max[Abs[(a Exp[b #[[1]]] /. r) - #[[2]] & /@ d9]];");
+    assert_eval_eq("Check[" FIT9 ", NormFunction -> (Norm[#, Infinity] &), Method -> \"Newton\"], \"msg\"]", "\"msg\"", 0);
+    ok("Abs[mxr[Quiet[" FIT9 ", NormFunction -> (Norm[#, Infinity] &), Method -> \"Newton\"]]] - 0.05] < 10^-13");
+    ok("Abs[mxr[" FIT9 ", NormFunction -> (Norm[#, Infinity] &)]] - 0.05] < 10^-13");
+    run("dd = Table[{x, 3. Exp[-0.4 x] + 0.5 + 0.02 Sin[7 x]}, {x, 0., 10., 0.5}];"
+        "rr[r_] := ((a Exp[-b #[[1]]] + c /. r) - #[[2]]) & /@ dd;");
+    /* oracles: scipy SLSQP epigraph / Nelder-Mead, recorded */
+    ok("Abs[Max[Abs[rr[Quiet[FindFit[dd, a Exp[-b x] + c, {a, b, c}, x, NormFunction -> (Norm[#, Infinity] &), "
+       "Method -> \"QuasiNewton\"]]]]] - 0.0195684041528] < 10^-11");
+    ok("Module[{r = FindFit[dd, a Exp[-b x] + c, {a, b, c}, x, NormFunction -> (Norm[#, Infinity] &), "
+       "FitRegularization -> {\"Tikhonov\", 0.1}]}, Abs[Max[Abs[rr[r]]] + 0.1 ({a, b, c} . {a, b, c} /. r) - 0.933076367927] < 10^-8]");   /* PrecisionGoal 8 */
+    ok("Module[{r = FindFit[dd, a Exp[-b x] + c, {a, b, c}, x, NormFunction -> (Norm[#, 1] &), "
+       "FitRegularization -> {\"Tikhonov\", 0.1}]}, Total[Abs[rr[r]]] + 0.1 ({a, b, c} . {a, b, c} /. r) < 1.18409090711 + 10^-9]");   /* at or below the oracle */
+    /* a derivative-free method is kept: no nsmooth */
+    assert_eval_eq("Check[" FIT9 ", NormFunction -> (Norm[#, 1] &), Method -> \"NelderMead\"]; 1, \"msg\"]", "1", 0);
+    assert_eval_leak_free("FindFit[dd, a Exp[-b x] + c, {a, b, c}, x, NormFunction -> (Norm[#, Infinity] &)]");
+    assert_eval_leak_free("FindFit[d3, {a + b x, b <= 1}, {a, b}, x, NormFunction -> (Norm[#, Infinity] &)]");
+}
+
 /* ---- memory: every arm, every property, every error path ---- */
 
 void test_no_leaks(void) {
@@ -566,6 +611,8 @@ int main(void) {
     TEST(test_adv_constraints_forms);
     TEST(test_adv_throw);
     TEST(test_findmin_lm);
+    TEST(test_adv2_constraints_every_arm);
+    TEST(test_adv2_nonsmooth_methods);
     TEST(test_no_leaks);
 
     printf("All FindFit tests passed!\n");

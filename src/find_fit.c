@@ -1823,15 +1823,70 @@ static bool ff_is_nonsmooth(const FfProblem* P) {
     return false;
 }
 
-/* The objective's first argument: obj, or {obj, cons...}. */
-static Expr* ff_with_cons(const FfProblem* P, Expr* obj) {
-    if (!P->cons) return obj;
-    size_t nc = ff_is_list(P->cons) ? ff_len(P->cons) : 1;
-    Expr** el = malloc(sizeof(Expr*) * (nc + 1));
-    el[0] = obj;
+/* Does the chosen method need derivatives (and so a smooth objective)?
+ * Levenberg-Marquardt and every FindMinimum method but the derivative-free
+ * ones (Brent, Powell, PrincipalAxis, NelderMead, COBYLA, COBYQA). */
+static bool ff_gradient_method(const FfProblem* P) {
+    if (P->method == FF_M_LM) return true;
+    if (P->method != FF_M_FINDMIN) return false;
+    if (!P->method_name || P->method_name->type != EXPR_STRING) return true;
+    static const char* const dfree[] = { "Brent", "Powell", "PrincipalAxis", "NelderMead",
+                                         "COBYLA", "COBYQA", NULL };
+    for (size_t i = 0; dfree[i]; i++)
+        if (strcmp(P->method_name->data.string, dfree[i]) == 0) return false;
+    return true;
+}
+
+/* Is the max-norm fit solved as its epigraph (ff_general_explicit)?  Machine
+ * precision, up to 5000 points (2n constraints), a local method or Automatic
+ * (NMinimize takes the max-norm objective itself), and no user norm. */
+static bool ff_epigraph(const FfProblem* P, long bits) {
+    return P->fo.norm_kind == FIT_NORM_INF && bits == 0 && P->n <= 5000 && P->d > 0 &&
+           P->method != FF_M_NMIN && (!P->method_name || ff_gradient_method(P));
+}
+
+/* A box bound as an Expr: the exact bound when the user wrote one (b <= 1/10
+ * must hold at a WorkingPrecision; the double 0.1 does not), else the double. */
+static Expr* ff_box_bound(const FmBox* b, bool hi) {
+    Expr* x = hi ? b->hi_x : b->lo_x;
+    return x ? expr_copy(x) : expr_new_real(hi ? b->hi : b->lo);
+}
+
+/* Is parameter j's box passed to the delegate in its variable spec
+ * ({p, p0, lo, hi}: FindMinimum's two-sided box)?  The rest of every box is
+ * passed as constraints (ff_with_cons): a one-sided bound has no spec form,
+ * and NMinimize's {p, lo, hi} is a start region, not a bound. */
+static bool ff_box_in_spec(const FfProblem* P, size_t j, bool nmin) {
+    return !nmin && P->boxes && P->boxes[j].has_lo && P->boxes[j].has_hi;
+}
+
+/* The objective's first argument: obj, or {obj, cons...}, where cons are the
+ * user's constraints plus the box bounds the variable specs do not carry
+ * (ff_box_only moved single-parameter bounds into P->boxes for the LM arm;
+ * every other arm must still honour them). */
+static Expr* ff_with_cons(const FfProblem* P, Expr* obj, bool nmin, Expr* xcons) {
+    size_t nc = !P->cons ? 0 : ff_is_list(P->cons) ? ff_len(P->cons) : 1;
+    size_t nx = xcons ? ff_len(xcons) : 0;
+    size_t nb = 0;
+    if (P->boxes)
+        for (size_t j = 0; j < P->k; j++)
+            if (!ff_box_in_spec(P, j, nmin)) nb += (size_t)P->boxes[j].has_lo + (size_t)P->boxes[j].has_hi;
+    if (nc + nb + nx == 0) { if (xcons) expr_free(xcons); return obj; }
+    Expr** el = malloc(sizeof(Expr*) * (nc + nb + nx + 1));
+    size_t m = 0;
+    el[m++] = obj;
     for (size_t i = 0; i < nc; i++)
-        el[i + 1] = expr_copy(ff_is_list(P->cons) ? ff_at(P->cons, i) : P->cons);
-    Expr* l = ff_list_take(el, nc + 1);
+        el[m++] = expr_copy(ff_is_list(P->cons) ? ff_at(P->cons, i) : P->cons);
+    if (nb)
+        for (size_t j = 0; j < P->k; j++) {
+            if (ff_box_in_spec(P, j, nmin)) continue;
+            const FmBox* b = &P->boxes[j];
+            if (b->has_lo) el[m++] = ff_fn2(SYM_GreaterEqual, expr_copy(P->porig[j]), ff_box_bound(b, false));
+            if (b->has_hi) el[m++] = ff_fn2(SYM_LessEqual, expr_copy(P->porig[j]), ff_box_bound(b, true));
+        }
+    for (size_t i = 0; i < nx; i++) el[m++] = expr_copy(ff_at(xcons, i));
+    if (xcons) expr_free(xcons);
+    Expr* l = ff_list_take(el, m);
     free(el);
     return l;
 }
@@ -1845,27 +1900,30 @@ static Expr* ff_rule(const char* name, Expr* v) {
  * NULL) a Gradient list.  `wp` > 0: at that working precision.  On success
  * the values come back in vals[] (owned Exprs, parameter order). */
 static bool ff_delegate(FfProblem* P, Expr* objective, Expr* grad, const double* p,
-                        long wp, Expr** vals) {
+                        long wp, Expr** vals, Expr* xspec, Expr* xcons) {
     size_t k = P->k;
     Expr** opts = malloc(sizeof(Expr*) * (P->nfm_opts + 8));
     size_t no = 0;
     bool nmin = P->method == FF_M_NMIN;
-    Expr** specs = malloc(sizeof(Expr*) * (k ? k : 1));
+    Expr** specs = malloc(sizeof(Expr*) * (k + 1));
     for (size_t j = 0; j < k; j++) {
-        bool box = P->boxes && P->boxes[j].has_lo && P->boxes[j].has_hi;
+        bool box2 = P->boxes && P->boxes[j].has_lo && P->boxes[j].has_hi;
         if (nmin) {
-            specs[j] = box ? ff_list_take((Expr*[]){ expr_copy(P->porig[j]),
+            /* a two-sided box is also NMinimize's start region */
+            specs[j] = box2 ? ff_list_take((Expr*[]){ expr_copy(P->porig[j]),
                                 expr_new_real(P->boxes[j].lo), expr_new_real(P->boxes[j].hi) }, 3)
-                           : expr_copy(P->porig[j]);
-        } else if (box) {
-            specs[j] = ff_list_take((Expr*[]){ expr_copy(P->porig[j]), expr_new_real(p[j]),
-                                expr_new_real(P->boxes[j].lo), expr_new_real(P->boxes[j].hi) }, 4);
+                            : expr_copy(P->porig[j]);
+        } else if (ff_box_in_spec(P, j, nmin)) {
+            Expr* x0 = wp > 0 ? expr_new_mpfr_from_d(p[j], wp) : expr_new_real(p[j]);
+            specs[j] = ff_list_take((Expr*[]){ expr_copy(P->porig[j]), x0,
+                                ff_box_bound(&P->boxes[j], false), ff_box_bound(&P->boxes[j], true) }, 4);
         } else {
             Expr* x0 = wp > 0 ? expr_new_mpfr_from_d(p[j], wp) : expr_new_real(p[j]);
             specs[j] = ff_list_take((Expr*[]){ expr_copy(P->porig[j]), x0 }, 2);
         }
     }
-    Expr* speclist = ff_list_take(specs, k);
+    if (xspec) specs[k] = xspec;           /* an auxiliary variable (the epigraph's t) */
+    Expr* speclist = ff_list_take(specs, k + (xspec ? 1 : 0));
     free(specs);
 
     for (size_t i = 0; i < P->nfm_opts; i++) opts[no++] = expr_copy(P->fm_opts[i]);
@@ -1880,7 +1938,7 @@ static bool ff_delegate(FfProblem* P, Expr* objective, Expr* grad, const double*
     if (grad) expr_free(grad);
 
     Expr** cargs = malloc(sizeof(Expr*) * (no + 2));
-    cargs[0] = ff_with_cons(P, objective);
+    cargs[0] = ff_with_cons(P, objective, nmin, xcons);
     cargs[1] = speclist;
     for (size_t i = 0; i < no; i++) cargs[2 + i] = opts[i];
     free(opts);
@@ -1939,7 +1997,7 @@ static bool ff_solve_general(FfProblem* P, double* p) {
     /* The monitors are FindMinimum's to fire now (it binds the parameters). */
     Expr* em = P->evalmon; Expr* sm = P->stepmon;
     P->evalmon = P->stepmon = NULL;
-    bool ok = ff_delegate(P, obj, grad, p, 0, vals);
+    bool ok = ff_delegate(P, obj, grad, p, 0, vals, NULL, NULL);
     P->evalmon = em; P->stepmon = sm;
     for (size_t j = 0; j < k && ok; j++) ok = fit_value_to_double(vals[j], &p[j]);
     ff_free_exprs(vals, k);
@@ -1951,6 +2009,90 @@ static bool ff_solve_general(FfProblem* P, double* p) {
  * arbitrary-precision path, started from the machine answer), or at machine
  * precision for a method that differentiates the objective twice (Newton),
  * which the opaque objective cannot be. */
+/* Gaussian elimination with partial pivoting on the d x d system K x = rhs
+ * (row-major, both destroyed). */
+static bool ff_gauss(double* K, double* rhs, size_t d, double* x) {
+    for (size_t c = 0; c < d; c++) {
+        size_t piv = c;
+        for (size_t r = c + 1; r < d; r++) if (fabs(K[r * d + c]) > fabs(K[piv * d + c])) piv = r;
+        if (K[piv * d + c] == 0.0) return false;
+        if (piv != c) {
+            for (size_t t = 0; t < d; t++) { double u = K[c * d + t]; K[c * d + t] = K[piv * d + t]; K[piv * d + t] = u; }
+            double u = rhs[c]; rhs[c] = rhs[piv]; rhs[piv] = u;
+        }
+        for (size_t r = c + 1; r < d; r++) {
+            double f = K[r * d + c] / K[c * d + c];
+            for (size_t t = c; t < d; t++) K[r * d + t] -= f * K[c * d + t];
+            rhs[r] -= f * rhs[c];
+        }
+    }
+    for (size_t i = d; i-- > 0; ) {
+        double v = rhs[i];
+        for (size_t t = i + 1; t < d; t++) v -= K[i * d + t] * x[t];
+        x[i] = v / K[i * d + i];
+    }
+    return true;
+}
+
+/* The max-norm fit's exact finish (Remez): at a minimax optimum k + 1
+ * residuals equioscillate, r_i = s_i h.  Newton on those k + 1 equations in
+ * (p, h), the set the k + 1 largest |r_i| with their signs, kept while the
+ * maximum residual falls.  Unregularized and unconstrained only (the
+ * equations are those of max |r| alone). */
+static void ff_minimax_polish(FfProblem* P, double* p) {
+    size_t n = P->n, k = P->k, d = k + 1;
+    if (n < d || P->fo.nreg || P->cons || P->boxes) return;
+    double* m  = malloc(sizeof(double) * n);
+    double* J  = malloc(sizeof(double) * n * k);
+    double* K  = malloc(sizeof(double) * d * d);
+    double* rh = malloc(sizeof(double) * d);
+    double* sol = malloc(sizeof(double) * d);
+    double* q  = malloc(sizeof(double) * k);
+    size_t* E  = malloc(sizeof(size_t) * d);
+    Expr* em = P->evalmon; P->evalmon = NULL;
+    double fmax_cur = INFINITY;
+    if (ff_eval_model(P, p, m)) {
+        fmax_cur = 0.0;
+        for (size_t i = 0; i < n; i++) fmax_cur = fmax(fmax_cur, fabs(m[i] - P->y[i]));
+    }
+    for (int it = 0; it < 30 && isfinite(fmax_cur); it++) {
+        if (!ff_eval_model(P, p, m) || !ff_eval_jac(P, p, J, n)) break;
+        /* the k + 1 largest |r| */
+        for (size_t e = 0; e < d; e++) E[e] = n;
+        for (size_t i = 0; i < n; i++) {
+            double a = fabs(m[i] - P->y[i]);
+            size_t pos = d;
+            while (pos > 0 && (E[pos - 1] == n || fabs(m[E[pos - 1]] - P->y[E[pos - 1]]) < a)) pos--;
+            if (pos < d) {
+                for (size_t e = d - 1; e > pos; e--) E[e] = E[e - 1];
+                E[pos] = i;
+            }
+        }
+        for (size_t e = 0; e < d; e++) {
+            size_t i = E[e];
+            double r = m[i] - P->y[i];
+            double sgn = r >= 0.0 ? 1.0 : -1.0;
+            for (size_t j = 0; j < k; j++) K[e * d + j] = J[j * n + i];
+            K[e * d + k] = -sgn;
+            rh[e] = -r;
+        }
+        if (!ff_gauss(K, rh, d, sol)) break;
+        for (size_t j = 0; j < k; j++) q[j] = p[j] + sol[j];
+        if (!ff_eval_model(P, q, m)) break;
+        double fq = 0.0;
+        for (size_t i = 0; i < n; i++) fq = fmax(fq, fabs(m[i] - P->y[i]));
+        if (!(fq < fmax_cur)) break;
+        bool small = true;
+        for (size_t j = 0; j < k; j++)
+            if (fabs(sol[j]) > 1e-15 * (fabs(p[j]) + 1e-300)) small = false;
+        memcpy(p, q, sizeof(double) * k);
+        fmax_cur = fq;
+        if (small) break;
+    }
+    P->evalmon = em;
+    free(m); free(J); free(K); free(rh); free(sol); free(q); free(E);
+}
+
 static bool ff_general_explicit(FfProblem* P, const double* p, long bits, Expr** vals) {
     Expr** xs = NULL; Expr* ys = NULL;
     ff_data_lists(P, bits, &xs, &ys);
@@ -1963,12 +2105,49 @@ static bool ff_general_explicit(FfProblem* P, const double* p, long bits, Expr**
     for (size_t j = 0; j < P->k; j++) av[j] = expr_copy(P->porig[j]);
     Expr* avec = ff_list_take(av, P->k);
     free(av);
-    Expr* obj = fit_objective_expr(r, avec, &P->fo);
+    Expr* xspec = NULL; Expr* xcons = NULL;
+    Expr* obj = NULL;
+    if (ff_epigraph(P, bits)) {
+        /* max-norm: min t + reg(p) subject to -t <= r_i(p) <= t, a smooth
+         * problem in (p, t) -- the max-norm objective's kinks stopped every
+         * search 0.16% above the optimum with a Tikhonov term */
+        Expr* rv = eval_and_free(expr_copy(r));
+        double* mv = malloc(sizeof(double) * (P->n ? P->n : 1));
+        Expr* em0 = P->evalmon; P->evalmon = NULL;
+        bool okm = ff_eval_model(P, p, mv);
+        P->evalmon = em0;
+        if (okm && ff_is_list(rv) && ff_len(rv) == P->n) {
+            double t0 = 0.0;
+            for (size_t i = 0; i < P->n; i++) t0 = fmax(t0, fabs(mv[i] - P->y[i]));
+            Expr* tsym = ff_internal_symbol('e', g_ff_nactive, 0);
+            Expr** cl = malloc(sizeof(Expr*) * 2 * P->n);
+            for (size_t i = 0; i < P->n; i++) {
+                cl[2 * i] = ff_fn2(SYM_LessEqual, expr_copy(ff_at(rv, i)), expr_copy(tsym));
+                cl[2 * i + 1] = ff_fn2(SYM_LessEqual,
+                    ff_fn2(SYM_Times, expr_new_integer(-1), expr_copy(ff_at(rv, i))), expr_copy(tsym));
+            }
+            xcons = ff_list_take(cl, 2 * P->n);
+            free(cl);
+            Expr* reg = fit_reg_total_expr(avec, &P->fo);
+            obj = reg ? ff_fn2(SYM_Plus, expr_copy(tsym), reg) : expr_copy(tsym);
+            xspec = ff_list_take((Expr*[]){ tsym, expr_new_real(t0) }, 2);
+            expr_free(r);
+        }
+        free(mv);
+        expr_free(rv);
+    }
+    if (!obj) obj = fit_objective_expr(r, avec, &P->fo);
     expr_free(avec);
     ff_free_exprs(xs, P->d);
     Expr* em = P->evalmon; Expr* sm = P->stepmon;
     P->evalmon = P->stepmon = NULL;
-    bool ok = ff_delegate(P, obj, NULL, p, bits, vals);
+    /* the epigraph's constraints are FindFit's own (always feasible): with
+     * none of the user's, its messages are not the user's either -- the
+     * minimax polish then finishes */
+    bool saved_q = g_fm_quiet;
+    if (xspec && !P->cons && !P->boxes) g_fm_quiet = true;
+    bool ok = ff_delegate(P, obj, NULL, p, bits, vals, xspec, xcons);
+    g_fm_quiet = saved_q;
     P->evalmon = em; P->stepmon = sm;
     return ok;
 }
@@ -2527,6 +2706,22 @@ Expr* builtin_findfit(Expr* res) {
     bool newton = P->method == FF_M_FINDMIN && P->method_name &&
                   strcmp(P->method_name->data.string, "Newton") == 0;
     if (newton && lsq) P->method = FF_M_LM;
+    /* A non-smooth objective (1-norm, max-norm, deadzone, LASSO, TV, a kinked
+     * norm function) under a gradient method: the method assumes a smooth
+     * objective and stops on a kink -- Newton on a max-norm fit ended at a
+     * maximum residual of 1.95 against 0.05, QuasiNewton 20% above the optimum
+     * with a constraint.  FindFit::nsmooth, then the Automatic route
+     * (reweighted least squares, or the explicit objective with a
+     * derivative-free polish).  A derivative-free method is the user's to keep. */
+    if (ff_is_nonsmooth(P) && ff_gradient_method(P)) {
+        ff_msg("nsmooth", "The objective is not smooth, which Method -> %s assumes; "
+                    "it was minimised by the methods for a non-smooth objective.",
+                    P->method == FF_M_LM ? "\"LevenbergMarquardt\"" :
+                    P->method_name ? P->method_name->data.string : "FindMinimum");
+        P->method = FF_M_AUTO;
+        P->method_name = NULL;
+        newton = false;
+    }
     /* A disjunction (a > 1 || b > 2) is NMinimize's: FindMinimum's local
      * methods take conjunctions only. */
     if (P->method == FF_M_AUTO && P->cons &&
@@ -2592,13 +2787,9 @@ Expr* builtin_findfit(Expr* res) {
          * smooth objective -- the reference's Newton stalled at 0.376 against
          * 0.4175 on an L1 fit). */
         FitConvex cvx;
-        bool cvx_ok = general && !P->cons &&
-                      (P->method == FF_M_AUTO || (newton && ff_is_nonsmooth(P))) &&
-                      fit_convex_init(&cvx, &P->fo, P->k);
+        bool cvx_ok = general && !P->cons && !P->boxes &&
+                      P->method == FF_M_AUTO && fit_convex_init(&cvx, &P->fo, P->k);
         if (cvx_ok) {
-            if (newton)
-                ff_msg("nsmooth", "Newton's method needs a smooth objective; "
-                            "the non-smooth fit was solved by reweighted least squares.");
             bool okc = ff_solve_convex(P, &cvx, p);
             fit_convex_free(&cvx);
             if (!okc) {
@@ -2618,17 +2809,25 @@ Expr* builtin_findfit(Expr* res) {
             /* solved above */
         } else if (general && (newton || (ff_is_nonsmooth(P) && P->method != FF_M_NMIN))) {
             ff_unbind(P);
+            /* Under Method -> Automatic the polish below decides (and reports):
+             * a gradient run stopping on a kink (lstol, cvmit) is not a failure. */
+            bool polish = P->method == FF_M_AUTO && !P->cons &&
+                          !(ff_epigraph(P, 0) && (P->fo.nreg == 0 || fit_reg_quadratic_only(&P->fo)));
+            bool saved_q = g_fm_quiet;
+            if (polish) g_fm_quiet = true;
             explicit_done = ff_general_explicit(P, p, 0, vals);
+            g_fm_quiet = saved_q;
             if (!explicit_done) goto fail;
             for (size_t j = 0; j < P->k; j++) {
                 fit_value_to_double(vals[j], &p[j]);
                 expr_free(vals[j]); vals[j] = NULL;
             }
+            if (ff_epigraph(P, 0)) ff_minimax_polish(P, p);
             /* A gradient-based search can stop on a kink of a non-smooth
              * objective (L1, deadzone): under Method -> Automatic a
              * derivative-free polish from its point decides, and the lower
              * objective wins. */
-            if (P->method == FF_M_AUTO && !P->cons) {
+            if (polish) {
                 double* q = malloc(sizeof(double) * P->k);
                 memcpy(q, p, sizeof(double) * P->k);
                 Expr* nm = expr_new_string("NelderMead");

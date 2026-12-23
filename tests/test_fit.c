@@ -153,6 +153,27 @@ void test_fit_l1_norm(void) {
                    "-1.0 + 1.0 x", 0);
 }
 
+/* Deadzone + a regularizer: the exact active-set finish (IRLS's vertex
+ * heuristics stopped 2.5x above the LP optimum here; adversarial round 2 #3).
+ * Oracle values: scipy linprog (LASSO) and SLSQP (Tikhonov), recorded. */
+void test_fit_deadzone_regularized(void) {
+    assert_eval_eq("Module[{d1, M1, y1, ob1, c3}, d1 = Table[{x, Sin[x] + 0.1 Cos[7 x]}, {x, 0., 3., 0.2}]; "
+                   "M1 = Outer[#2 /. x -> #1 &, d1[[All, 1]], {1, x, x^2, x^3}]; y1 = d1[[All, 2]]; "
+                   "ob1[c_] := Total[Max[0, Abs[#] - 0.5] & /@ (M1 . c - y1)] + 0.0001 Norm[c, 1]; "
+                   "c3 = Fit[d1, {1, x, x^2, x^3}, x, \"BestFitParameters\", "
+                   "NormFunction -> {\"DeadzoneLinearPenalty\", 0.5}, FitRegularization -> {\"LASSO\", 0.0001}]; "
+                   "Abs[ob1[c3] - 4.488782829677958*^-5] < 10^-15]", "True", 0);
+    assert_eval_eq("Module[{dh, bas, M, y, dz, c1, c2}, dh = Table[{x, Sin[x/10.] + 0.01 Cos[3 x]}, {x, 0., 30., 0.5}]; "
+                   "bas = {1, x, x^2, x^3, x^4}; M = Outer[#2 /. x -> #1 &, dh[[All, 1]], bas]; y = dh[[All, 2]]; "
+                   "dz[r_] := Total[Max[0, Abs[#] - 0.02] & /@ r]; "
+                   "c2 = Fit[dh, bas, x, \"BestFitParameters\", NormFunction -> {\"DeadzoneLinearPenalty\", 0.02}, "
+                   "FitRegularization -> {\"Tikhonov\", 0.1}]; "
+                   "c1 = Fit[dh, bas, x, \"BestFitParameters\", NormFunction -> {\"DeadzoneLinearPenalty\", 0.02}, "
+                   "FitRegularization -> {\"LASSO\", 0.1}]; "
+                   "{dz[M . c2 - y] + 0.1 c2 . c2 < 0.000720015476548835 + 10^-15, "
+                   "dz[M . c1 - y] + 0.1 Norm[c1, 1] < 0.009368696297647035 + 10^-15}]", "{True, True}", 0);
+}
+
 /* ---- DesignMatrix ---- */
 
 void test_designmatrix_univariate(void) {
@@ -270,6 +291,7 @@ int main(void) {
     TEST(test_fit_lasso_sparsity);
     TEST(test_fit_lasso_monotone);
     TEST(test_fit_l1_norm);
+    TEST(test_fit_deadzone_regularized);
     TEST(test_fit_ndarray_input);
     TEST(test_fit_surfaces_agree);
     TEST(test_fit_design_form_ndarray);

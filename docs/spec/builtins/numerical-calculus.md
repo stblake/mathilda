@@ -3863,12 +3863,30 @@ precision. The names follow `Fit`'s properties, which `FindFit` shares.
      Under `Method -> Automatic` a NelderMead polish then decides, and the
      lower objective wins. A gradient search on its own stopped on a kink
      (1-norm 0.4181 against the optimum 0.4175).
+   - **The max-norm** (up to 5000 points) is solved as its epigraph,
+     `min t + R(p)` subject to `-t <= r_i(p) <= t`, which is smooth: with a
+     Tikhonov term every search on `Max[Abs[r]]` had stopped 0.16% above the
+     optimum. Unregularized and unconstrained, a **Remez finish** follows:
+     Newton on the k + 1 largest residuals held at `±h`, which reaches exact
+     equioscillation (a maximum residual of `0.05000000000000` where the
+     epigraph solve alone left `0.0500012`).
+   - **Constraints in every arm.** A single-parameter bound (`b <= 1`, a box
+     `{b, 0, -5, 1}`) is projected in the least-squares arm and passed to
+     every other arm as a constraint (FindMinimum's two-sided box, or an
+     inequality; NMinimize gets both).
    - **A disjunctive constraint** (`a > 1 || b > 2`, and `Xor` / `Nand` /
      `Nor` / `Not` / `Implies` after `LogicalExpand` to disjunctive normal
      form) goes to NMinimize.
    - **`Method -> "Newton"`** on a sum of squares is Gauss–Newton, i.e. the
-     least-squares arm. On any other objective it gets the explicit objective,
-     which can be differentiated twice.
+     least-squares arm. On any other smooth objective it gets the explicit
+     objective, which can be differentiated twice.
+   - **A gradient method on a non-smooth objective** (`"LevenbergMarquardt"`,
+     `"Newton"`, `"QuasiNewton"`, `"ConjugateGradient"`, `"Gradient"`, and
+     every FindMinimum method but the derivative-free `"NelderMead"`,
+     `"Powell"`, `"PrincipalAxis"`, `"Brent"`, `"COBYLA"`, `"COBYQA"`):
+     `FindFit::nsmooth`, then the `Automatic` route above. Those methods stop
+     on a kink: Newton on a max-norm fit ended at a maximum residual of 1.95
+     against 0.05.
 
 **The residual and Jacobian** are evaluated in the cheapest tier that works:
 
@@ -3934,7 +3952,7 @@ then refines:
 | `FindFit::nrnum` | the model is not real at the starting values |
 | `FindFit::cvmit` | `MaxIterations` reached |
 | `FindFit::lstol` | no decrease of the residual available above the goals |
-| `FindFit::nsmooth` | a non-smooth fit kept at machine precision, or `Method -> "Newton"` on a non-smooth objective |
+| `FindFit::nsmooth` | a non-smooth fit kept at machine precision, or a gradient method on a non-smooth objective (solved by the non-smooth route instead) |
 | `FindFit::wprec`, `FindFit::norm`, `FindFit::reg` | option values |
 
 A `Throw` or `Abort[]` from a monitor or from the model itself unwinds FindFit:
