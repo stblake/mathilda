@@ -43,6 +43,7 @@ color directives) with 3-coordinate `{x,y,z}` points instead of 2-coordinate
 | [`ListPlot`](#listplot) | Scatter / line plot of discrete data | `Joined`, `Filling`, `DataRange`, `PlotStyle`, `ScalingFunctions` |
 | [`ParametricPlot`](#parametricplot) | Parametric curves `{fx(t), fy(t)}` (1-iter) or surfaces `{fx(t,u), fy(t,u)}` (2-iter) | `ColorFunction`, `RegionFunction`, `Mesh` |
 | [`PolarPlot`](#polarplot) | Polar curve `r(θ)` | `ColorFunction`, `PlotStyle`, `RegionFunction` |
+| [`RegionPlot`](#regionplot) | Fill the part of a rectangle satisfying a predicate | `PlotPoints`, `PlotStyle`, `BoundaryStyle`, `MaxRecursion`, `Mesh` |
 | [`ContourPlot`](#contourplot) | Iso-contour lines / filled contours of `f(x,y)` | `Contours`, `ContourStyle`, `ContourShading`, `ColorFunction`, `ContourLabels`, `ScalingFunctions` |
 | [`DensityPlot`](#densityplot) | Heatmap of `f(x,y)` | `ColorFunction`, `ColorFunctionScaling`, `RegionFunction`, `PlotLegends`, `ScalingFunctions` |
 | [`ArrayPlot`](#arrayplot) | Grid heatmap of a literal 2D array (no interpolation) — also a raw pixel-grid renderer for a matrix of colours | `ColorFunction`, `ColorFunctionScaling`, `Mesh`, `PlotLegends` |
@@ -1506,6 +1507,34 @@ Out[9]= -Graphics-
 (* --- Animated flow particles --- *)
 In[10]:= StreamPlot[{-y, x}, {x, -2, 2}, {y, -2, 2}, StreamAnimate -> True]
 Out[10]= -Graphics-   (* dots visibly orbit along each circular streamline *)
+```
+
+## RegionPlot
+
+`RegionPlot[pred, {x, xmin, xmax}, {y, ymin, ymax}]` fills the part of the
+rectangle where `pred` evaluates to `True`. Nested lists are flattened. A list of predicates overlays
+several regions in one `Graphics`. The full rectangle is the default plot
+range. The frame is on, the axes are off and the aspect ratio is 1.
+
+The initial sampling grid is shared with [ContourPlot](#contourplot).
+`PlotPoints` sets the number of cells along each axis (default 75) and
+accepts a pair. On edges where the predicate changes, `MaxRecursion`
+bounds the number of bisections (default 4). A component that does not
+reach any grid node can be missed. Increase `PlotPoints` for small features.
+
+`PlotStyle` and `BoundaryStyle` set the fill and outline independently.
+By default each region uses its palette colour at opacity 0.3 with a
+matching opaque outline two points wide. A fill colour supplied through
+`PlotStyle` is opaque unless an opacity is given. The automatic boundary
+keeps the palette colour. Use `None` to suppress either the fill or the
+outline. The default mesh is off. `Mesh`,
+`MeshStyle`, `ScalingFunctions` and `PlotLegends` use the shared plotting
+options.
+
+```wolfram
+RegionPlot[x^2 + y^2 < 1, {x, -2, 2}, {y, -2, 2}]
+RegionPlot[x < y && x + y < 1, {x, 0, 1}, {y, 0, 1}, BoundaryStyle -> None]
+RegionPlot[{x < 0, y > 0}, {x, -1, 1}, {y, -1, 1}, PlotStyle -> {Red, Blue}]
 ```
 
 ## ContourPlot

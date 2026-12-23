@@ -1227,6 +1227,21 @@ void options_register_defaults(void) {
     ob_init(&b);
     ob_add(&b, r_int("AspectRatio", 1));
     ob_add(&b, r_sym("Axes", "False"));
+    ob_add(&b, r_sym("BoundaryStyle", "Automatic"));
+    ob_add(&b, r_sym("Frame", "True"));
+    ob_add(&b, r_int("MaxRecursion", 4));
+    ob_add(&b, r_sym("Mesh", "None"));
+    ob_add(&b, r_sym("MeshStyle", "Automatic"));
+    ob_add(&b, r_sym("PlotLegends", "None"));
+    ob_add(&b, r_int("PlotPoints", 75));
+    ob_add(&b, r_sym("PlotRange", "Automatic"));
+    ob_add(&b, r_sym("PlotStyle", "Automatic"));
+    ob_add(&b, r_sym("ScalingFunctions", "None"));
+    ob_commit(&b, "RegionPlot");
+
+    ob_init(&b);
+    ob_add(&b, r_int("AspectRatio", 1));
+    ob_add(&b, r_sym("Axes", "False"));
     ob_add(&b, r_sym("ColorFunction", "Automatic"));
     ob_add(&b, r_sym("ColorFunctionScaling", "True"));
     ob_add(&b, r_sym("Frame", "True"));

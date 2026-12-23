@@ -6,5 +6,6 @@
 
 /* HoldAll builtin: f and the iterator specs must not be pre-evaluated. */
 Expr* builtin_contourplot(Expr* res);
+Expr* builtin_regionplot(Expr* res);
 
 #endif /* MATHILDA_GRAPHICS_CONTOURPLOT_H */

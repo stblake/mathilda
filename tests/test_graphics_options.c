@@ -217,6 +217,54 @@ void test_discreteplot(void) {
     assert_eval_leak_free("DiscretePlot[Sin[n], {n, 0, 6}, PlotStyle -> Red]");
 }
 
+void test_regionplot(void) {
+    assert_eval_eq("g = RegionPlot[x < 0, {x, -1, 1}, {y, -1, 1}, PlotPoints -> 4]; "
+                   "{Cases[g, _Opacity, Infinity], Count[g, AbsoluteThickness[2.], Infinity], "
+                   "Length[DeleteDuplicates[Cases[g, _RGBColor, Infinity]]]}",
+                   "{{Opacity[0.3]}, 2, 1}", 0);
+    assert_eval_eq("r = RegionPlot[x < 0, {x, -1, 1}, {y, -1, 1}, PlotPoints -> 4, PlotStyle -> Red]; "
+                   "{Cases[r, _Opacity, Infinity], Count[r, RGBColor[1, 0, 0], Infinity], "
+                   "Last[Cases[r, _RGBColor, Infinity]] === Last[Cases[g, _RGBColor, Infinity]]}",
+                   "{{Opacity[1]}, 1, True}", 0);
+    assert_eval_eq("r = RegionPlot[{x < 0, y < 0}, {x, -1, 1}, {y, -1, 1}, PlotPoints -> 4, "
+                   "PlotStyle -> {Red, Blue}]; {Count[r, RGBColor[1, 0, 0], Infinity], Count[r, RGBColor[0, 0, 1], Infinity], "
+                   "Count[r, Opacity[1], Infinity]}", "{1, 1, 2}", 0);
+    assert_eval_eq("Cases[RegionPlot[x < 0, {x, -1, 1}, {y, -1, 1}, PlotPoints -> 4, "
+                   "PlotStyle -> Directive[Red, Opacity[0.6]]], _Opacity, Infinity]", "{Opacity[0.6]}", 0);
+    assert_eval_eq("r = RegionPlot[x < 0, {x, -1, 1}, {y, -1, 1}, PlotPoints -> 4, PlotStyle -> None]; "
+                   "{Count[r, _Polygon, Infinity], Count[r, _Line, Infinity] > 0}", "{0, True}", 0);
+    assert_eval_eq("r = RegionPlot[x < 0, {x, -1, 1}, {y, -1, 1}, PlotPoints -> 4, "
+                   "BoundaryStyle -> Black]; Count[r, Evaluate[Black], Infinity]", "1", 0);
+    assert_eval_eq("RegionPlot[x < 0, {x, -1, 1}, {y, -1, 1}, PlotPoints -> 4, "
+                   "BoundaryStyle -> Automatic] === g", "True", 0);
+    assert_eval_eq("Clear[r]; Count[RegionPlot[x < 0, {x, -1, 1}, {y, -1, 1}, PlotPoints -> 4, "
+                   "BoundaryStyle -> None], _Line, Infinity]", "0", 0);
+    assert_eval_eq("g = RegionPlot[x^2 + y^2 < 1, {x, -2, 2}, {y, -2, 2}, PlotPoints -> 8]; "
+                   "{Head[g], Count[g, _Polygon, Infinity] > 0, Count[g, _Line, Infinity] > 0}",
+                   "{Graphics, True, True}", 0);
+    assert_eval_eq("Count[RegionPlot[False, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 4], "
+                   "_Polygon | _Line, Infinity]", "0", 0);
+    assert_eval_eq("Count[RegionPlot[x + y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 4], "
+                   "_Polygon, Infinity]", "0", 0);
+    assert_eval_eq("g = RegionPlot[True, {x, 0, 1}, {y, 0, 1}, PlotPoints -> {4, 5}, "
+                   "BoundaryStyle -> None]; {Count[g, _Polygon, Infinity], Count[g, _Line, Infinity]}",
+                   "{5, 0}", 0);
+    assert_eval_eq("Count[RegionPlot[x < y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 4, "
+                   "BoundaryStyle -> None, Mesh -> All], _Line, Infinity] > 0", "True", 0);
+    assert_eval_eq("Count[RegionPlot[{{True}, {True, True}}, {x, 0, 1}, {y, 0, 1}, "
+                   "PlotPoints -> 4], _Polygon, Infinity]", "12", 0);
+    assert_eval_eq("Head[RegionPlot[{}, {x, 0, 1}, {y, 0, 1}]]", "Graphics", 0);
+    assert_eval_eq("x = 8; y = 9; g = RegionPlot[{x < y, x + y < 1}, {x, 0, 1}, {y, 0, 1}, "
+                   "{PlotPoints -> 4, PlotStyle -> {Red, Blue}, PlotLegends -> Automatic}]; "
+                   "{Head[g], Count[g, _Polygon, Infinity] > 0, x, y}", "{Graphics, True, 8, 9}", 0);
+    assert_eval_eq("Clear[g, x, y]; Options[RegionPlot[x < y, {x, 0, 1}, {y, 0, 1}, "
+                   "PlotPoints -> 4, Frame -> False], Frame]", "{Frame -> False}", 0);
+    assert_eval_eq("Options[RegionPlot, BoundaryStyle]", "{BoundaryStyle -> Automatic}", 0);
+    assert_eval_eq("Quiet[Check[RegionPlot[x < y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 1], msg]]", "msg", 0);
+    assert_eval_leak_free("RegionPlot[x < y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 4, "
+                          "PlotStyle -> Green, BoundaryStyle -> Red, Mesh -> 2]");
+}
+
 void test_issue203_plotrange_of_graphics(void) {
     assert_eval_eq("PlotRange[Graphics[Line[{{0, 0}, {1, 2}}]]]", "{{0.0, 1.0}, {0.0, 2.0}}", 0);
     assert_eval_eq("PlotRange[Graphics[Line[{{0, 0}, {1, 2}}], PlotRange -> {{0, 5}, All}]]",
@@ -415,6 +463,7 @@ int main(void) {
     TEST(test_issue199_plot3d_mesh_count);
     TEST(test_issue200_filling_style_per_curve);
     TEST(test_discreteplot);
+    TEST(test_regionplot);
     TEST(test_issue203_plotrange_of_graphics);
     TEST(test_issue206_short_plotpoints_list);
     TEST(test_issue207_show_of_layouts);

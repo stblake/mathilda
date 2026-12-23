@@ -681,6 +681,17 @@ void graphics_init(void) {
         "Lighting -> None (or False): disables shading and draws surfaces in their "
         "raw PlotStyle/ColorFunction color.");
 
+    symtab_add_builtin("RegionPlot", builtin_regionplot);
+    symtab_get_def("RegionPlot")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    register_inert("BoundaryStyle",
+        "BoundaryStyle\n\tStyle of the boundary of a plotted region. None suppresses it.");
+    symtab_set_docstring("RegionPlot",
+        "RegionPlot[pred, {x, xmin, xmax}, {y, ymin, ymax}, opts...]\n\t"
+        "Draws the part of a rectangle where pred is True. A list of predicates "
+        "overlays multiple regions in one Graphics. PlotStyle sets the fill, "
+        "BoundaryStyle the outline. PlotPoints sets the sampling grid and "
+        "MaxRecursion limits refinement of crossings.");
+
     symtab_add_builtin("ContourPlot", builtin_contourplot);
     symtab_get_def("ContourPlot")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
     symtab_set_docstring("ContourPlot",
