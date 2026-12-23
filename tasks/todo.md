@@ -1,3 +1,10 @@
+# NDSolve polyalgorithm follow-up (2026-12-23, user: "Yes" to fixing the 3 gaps)
+Battery: scratchpad/poly/battery{,2}.m. Three worktree agents:
+- [ ] discont: switching functions in the RHS as events + Filippov sliding (y' == -Sign[y - 0.5] -> 1e25, reference 0.5); ndsolve_discont.c, ndsolve_events.c
+- [ ] hooks: stiff loop honours MOL/FEM hooks (jac_csr_hook sparse LU, mass matrix), watchdog for MOL (KdV >120 s vs reference 0.17 s); remove the newton_hook -> classic routing
+- [ ] autoorder: Automatic picks the ExplicitRungeKutta order from the precision goal (DP5 always: 794 vs 139 steps on Arenstorf at 1e-10); un-pin interp_fastpath DOPRI5 values
+- [ ] integrate serially, full tier, gates
+
 # NDSolve review campaign (2026-12-23, user: full review vs scipy / reference, all methods, machine + MPFR; "start several agents")
 Brief: scratchpad/campaign/ndsolve_brief.md. Five worktree agents, file-owned; docs + changelog to scratchpad/campaign/ndsolve_<x>.{docs,changelog}.md; lead integrates serially (bump each).
 - [x] rk: ExplicitRungeKutta orders 2-9, Extrapolation, DoubleStep, Projection, SPRK (ndsolve_rk.c, tableau.h, euler.c)
