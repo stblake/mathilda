@@ -125,7 +125,10 @@ static inline char* nd_rk_str(const Expr* e) { return e ? expr_to_string((Expr*)
 const char* nd_rk_head(void);
 
 /* Last driver run's statistics, exposed as NDSolve`ExplicitStatistics[]. */
-typedef struct { long accepted, rejected, nfev; } NdRkStats;
+typedef struct {
+    long accepted, rejected, nfev;
+    int  rhs;            /* 0 interpreted, 1 compiled programs, 2 linear operator */
+} NdRkStats;
 extern NdRkStats nd_rk_last_stats;
 
 /* Map the dependent-variable forms of `e` (u[t], u'[t], ..., by the problem's

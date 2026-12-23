@@ -308,6 +308,12 @@ static bool nd_mentions(const Expr* e, const char* sym) {
 static NdOperator* nd_rk_try_linear(NdProblem* P) {
     size_t d = P->d;
     if (d < 32 || !P->f || !P->ysym || P->op) return NULL;
+    /* D and the forcing are evaluated symbolically: t and the states must be
+     * unbound (a value would fold into a "constant" coefficient) */
+    if (!P->tvar || symtab_get_def(P->tvar)->own_values) return NULL;
+    for (size_t k = 0; k < d; k++)
+        if (P->ysym[k] && P->ysym[k]->type == EXPR_SYMBOL
+            && symtab_get_def(P->ysym[k]->data.symbol.name)->own_values) return NULL;
     NdSymIdx H; H.cap = 2 * d + 1;
     H.name = calloc(H.cap, sizeof(char*));
     size_t* slot_state = malloc(sizeof(size_t) * H.cap);
@@ -1053,7 +1059,7 @@ NdStatus nd_osm_integrate(NdProblem* P, NdOsm* M, const NdOpts* o, NdSolution* s
     NdTol tol = nd_resolve_tol(o);
     P->tol.rtol = tol.rtol; P->tol.atol = tol.atol;
     int64_t max_steps = (o->max_steps > 0) ? o->max_steps : ND_AUTO_MAX_STEPS;
-    NdRkStats st = { 0, 0, 0 };
+    NdRkStats st = { 0, 0, 0, 0 };
     double* Y0 = malloc(sizeof(double) * d);
     double* f0 = malloc(sizeof(double) * d);
     memcpy(Y0, P->Y0, sizeof(double) * d);
@@ -1086,6 +1092,7 @@ NdStatus nd_osm_integrate(NdProblem* P, NdOsm* M, const NdOpts* o, NdSolution* s
     }
     expr_free(mon);
     st.nfev = M->nfev - fev0;
+    st.rhs = P->op ? 2 : P->compiled ? 1 : 0;
     nd_rk_last_stats = st;
     free(Y0); free(f0);
     return s;
@@ -1188,6 +1195,7 @@ NdStatus nd_rk_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o, NdSo
         if (T != S) spec = NULL;
     }
     nd_rk_last_stats.accepted = nd_rk_last_stats.rejected = nd_rk_last_stats.nfev = 0;
+    nd_rk_last_stats.rhs = 0;
     NdOsm* M = nd_osm_build(P, o, spec ? spec : NULL, S->name);
     M = nd_osm_top_wrap(P, o, M);
     if (!M) return ND_ERR_INIT;
@@ -1350,10 +1358,13 @@ static Expr* nd_rule_str(const char* k, long v) {
 
 static Expr* builtin_explicit_statistics(Expr* res) {
     if (res->data.function.arg_count != 0) return NULL;
-    Expr* r[3] = { nd_rule_str("Steps", nd_rk_last_stats.accepted),
+    static const char* const how[3] = { "Interpreted", "Compiled", "LinearOperator" };
+    Expr* ra[2] = { expr_new_string("RightHandSide"), expr_new_string(how[nd_rk_last_stats.rhs]) };
+    Expr* r[4] = { nd_rule_str("Steps", nd_rk_last_stats.accepted),
                    nd_rule_str("RejectedSteps", nd_rk_last_stats.rejected),
-                   nd_rule_str("FunctionEvaluations", nd_rk_last_stats.nfev) };
-    return nd_list(r, 3);
+                   nd_rule_str("FunctionEvaluations", nd_rk_last_stats.nfev),
+                   expr_new_function(expr_new_symbol(SYM_Rule), ra, 2) };
+    return nd_list(r, 4);
 }
 
 void nd_rk_init(void) {
@@ -1370,5 +1381,6 @@ void nd_rk_init(void) {
     symtab_set_docstring("NDSolve`ExplicitStatistics",
         "NDSolve`ExplicitStatistics[]\n"
         "\tthe accepted steps, rejected steps and right-hand-side evaluations of the\n"
-        "\tlast NDSolve run of an explicit one-step method.");
+        "\tlast NDSolve run of an explicit one-step method, and how its right-hand\n"
+        "\tside was evaluated (\"Compiled\", \"LinearOperator\" or \"Interpreted\").");
 }

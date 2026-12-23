@@ -2,6 +2,7 @@
 for each problem, pair and tolerance, steps / evaluations / end-point error /
 time on each side.  Usage: python -I make_table.py [tols...] > tables.md"""
 import csv, os, sys, math
+sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 def load(name):
@@ -23,6 +24,7 @@ def norm_tol(s):
 
 def num(s):
     s = s.strip().replace("*^", "e")
+    if s.startswith("CForm[") and s.endswith("]"): s = s[6:-1]
     try: return float(s)
     except ValueError: return float("nan")
 

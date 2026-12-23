@@ -118,6 +118,8 @@ static void test_scipy_parity(void) {
         "Tar = 17.0652165601579625588917206249;"));
     expr_free(run("sa = NDSolve[are, {x1, x2, v1, v2}, {t, 0, Tar}, Method -> \"DOP853\", " G8 "];"));
     check_range(STEPS, 103, 109);
+    /* no interpreter cliff: the right-hand side ran as compiled programs */
+    check_true("(\"RightHandSide\" /. NDSolve`ExplicitStatistics[]) === \"Compiled\"");
     check_le("Max[Abs[Through[({x1, x2, v1, v2} /. sa[[1]])[Tar]] - {0.994, 0, 0, -2.00158510637908252240537862224}]]", 2e-4);
 }
 
@@ -306,6 +308,7 @@ static void test_large_system(void) {
                   "Table[lxs[[k]][0] == 1, {k, nl}], Table[lvs[[k]][0] == 0, {k, nl}]]; "
                   "slin = NDSolve[leq, Join[lxs, lvs], {t, 0, 10}, Method -> \"DOP853\", " G8 "];"));
     check_le(STEPS, 40);
+    check_true("(\"RightHandSide\" /. NDSolve`ExplicitStatistics[]) === \"LinearOperator\"");
     check_le("Max[Table[Abs[(lxs[[k]][10] /. slin[[1]]) - Exp[-k/(10 nl) 10] Cos[(1 + k/nl) 10]], {k, 1, nl, 7}]]", 1e-7);
 }
 
