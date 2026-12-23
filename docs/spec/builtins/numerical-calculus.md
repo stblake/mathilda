@@ -4096,9 +4096,18 @@ Inside the `{f, cons}` form, `cons` is a boolean tree of comparisons:
   compliance, ~6e-4 over designs of size 50), was dominated by the penalty
   from the first round, barely moved, looked "stabilised and feasible", and
   came back as the start point.
-- `Or[...]`, `Element[...]`, `x ∈ Integers` and the rest of the
-  reference's constraint surface are not yet implemented -- they emit
-  `FindMinimum::nimpl`.
+- **Region constraints** `Element[{x, y, ...}, reg]` (`FindMinimum` and
+  `NMinimize` alike) become the region's inequalities: `Disk[]`, `Disk[c]`,
+  `Disk[c, r]`, `Disk[c, {rx, ry}]`, `Ball[...]` in any dimension,
+  `Rectangle`, `Cuboid`, `Interval[{a, b}]` for a scalar, a `Triangle` or
+  convex `Polygon` (one half-plane per edge), and any region `RegionMember`
+  states as inequalities.  `Element[x, Reals]` says nothing.  A non-convex
+  polygon and other domains (`x ∈ Integers` in FindMinimum) emit
+  `FindMinimum::nimpl`.  Disjunctions (`Or`, `Xor`, ...) are solved branch by
+  branch (see above).
+- `Method -> "PrincipalAxis"`, `"NelderMead"` and the trust-region family take
+  a box but no general constraint: `FindMinimum::ucmtd` ("Method -> m can only
+  be used for unconstrained problems."), unevaluated, as in the reference.
 
 The penalty wrapper converges from feasible *or* infeasible starting
 points on smooth nonlinear constraints (linear/quadratic inequalities,
@@ -4112,13 +4121,15 @@ constraint tolerance (1e-12).
 
 | Option              | Default        | Effect |
 |---------------------|----------------|--------|
-| `Method`            | `Automatic`    | `"Brent"`, `"QuasiNewton"`, `"ConjugateGradient"`, `"Newton"`, `"LBFGSB"`, `"Powell"` (alias `"PrincipalAxis"`), `"NelderMead"`, `"TNC"` (alias `"TruncatedNewton"`), or `Automatic`. |
-| `WorkingPrecision`  | `MachinePrecision` | `MachinePrecision`, or a digit count (>= ~16 routes through MPFR).  Lifts the 1D `Brent` and the n-D `QuasiNewton`, `Newton`, `ConjugateGradient` and `PrincipalAxis` (`Powell`) iterations into MPFR at the requested precision so the result `{f_min, {x -> ...}}` carries MPFR leaves with that many digits.  The other explicit methods (`"Gradient"`, `"LBFGSB"`, `"NelderMead"`, `"TNC"`, `"SLSQP"`, `"COBYLA"`, `"COBYQA"`, the trust-region family) fall back at MPFR to `QuasiNewton` with a `FindMinimum::nimpl` diagnostic; general (non-box) constraints, linear or nonlinear, are solved at machine precision and refined at the working precision by Newton on the KKT system of the active set (see *Constraints*). See *Arbitrary-precision convergence* below. |
-| `MaxIterations`     | `500`          | Iteration limit on the inner loop; `Infinity` removes it (the search then stops only on its goals or when no step makes progress). Every local method emits `FindMinimum::cvmit` ("Failed to converge to the requested accuracy or precision within n iterations.") when its main loop reaches the limit before meeting the goals, and still returns the best iterate; the message routes through the funnel, so `Quiet` silences it and `Check` sees it.  Inner solves of the penalty wrapper and of `NMinimize`'s polish stay silent. |
-| `AccuracyGoal`      | `Automatic`    | Digit count `n` ⇒ stop when `\|grad\| < 10^{-n}`. `Infinity` disables. `Automatic` resolves to `WorkingPrecision/2`. |
+| `Method`            | `Automatic`    | `"Brent"`, `"QuasiNewton"`, `"ConjugateGradient"`, `"Gradient"`, `"Newton"`, `"LevenbergMarquardt"`, `"LBFGSB"`, `"Powell"` (alias `"PrincipalAxis"`), `"NelderMead"`, `"TNC"` (alias `"TruncatedNewton"`), or `Automatic` (also spelled `"Automatic"`). `"Gradient"` is steepest descent as the spectral projected gradient (Barzilai-Borwein step lengths, nonmonotone Armijo acceptance over the last 10 values, a line minimisation for the first step): the exponential fit `a Exp[b x]` from `{1, 1}` converges in ~60 iterations where exact line searches zigzagged to `cvmit` at `a = 1.353`. |
+| `WorkingPrecision`  | `MachinePrecision` | `MachinePrecision`, `Automatic` (machine precision), or a digit count (>= ~16 routes through MPFR).  Machine numbers the objective, constraints, `Gradient` or `"Hessian"` reach -- written in them or through a symbol's value (`c = 0.1; FindMinimum[(x - c)^2 + .., WorkingPrecision -> 30]`) -- are `FindMinimum::precw` ("The precision of the argument function (f) is less than WorkingPrecision (30.).", once per call) and are extended to the working precision (`SetPrecision`) before the search, as in the reference: the search had run at machine precision and tagged a 9-digit answer with 30.  Lifts the 1D `Brent` and the n-D `QuasiNewton`, `Newton`, `ConjugateGradient` and `PrincipalAxis` (`Powell`) iterations into MPFR at the requested precision so the result `{f_min, {x -> ...}}` carries MPFR leaves with that many digits.  The other explicit methods (`"Gradient"`, `"LBFGSB"`, `"NelderMead"`, `"TNC"`, `"SLSQP"`, `"COBYLA"`, `"COBYQA"`, the trust-region family) fall back at MPFR to `QuasiNewton` with a `FindMinimum::nimpl` diagnostic; general (non-box) constraints, linear or nonlinear, are solved at machine precision and refined at the working precision by Newton on the KKT system of the active set (see *Constraints*). See *Arbitrary-precision convergence* below. |
+| `MaxIterations`     | `Automatic` (500) | Iteration limit on the inner loop; `Infinity` removes it (the search then stops only on its goals or when no step makes progress). Every local method emits `FindMinimum::cvmit` ("Failed to converge to the requested accuracy or precision within n iterations.") when its main loop reaches the limit before meeting the goals, and still returns the best iterate; the message routes through the funnel, so `Quiet` silences it and `Check` sees it.  Inner solves of the penalty wrapper and of `NMinimize`'s polish stay silent. |
+| `AccuracyGoal`      | `Automatic`    | Digit count `n` ⇒ stop when `\|grad\| < 10^{-n}`. `Infinity` disables. `Automatic` resolves to `WorkingPrecision/2`.  A pair `{a1, a2}` (the reference's goals for the value and the position) uses the looser. |
 | `PrecisionGoal`     | `Automatic`    | Digit count `n` ⇒ stop when `\|step\| < \|x\| * 10^{-n}`. |
 | `Gradient`          | `Automatic`    | Explicit `{dfdx1, ..., dfdxN}` overrides the symbolic gradient. |
 | `StepMonitor`       | `None`         | A held expression evaluated after each step. |
+| `Compiled`          | `Automatic`    | `False`: the objective, gradient and constraints are evaluated by the interpreter only (no bytecode, no MPFR programs); `True` / `Automatic` compile when they can (the default). |
+| `PerformanceGoal`   | `:> $PerformanceGoal` | Accepted, as the reference lists it; the search is the same. |
 | `EvaluationMonitor` | `None`         | A held expression evaluated each time `f` (or any partial) is evaluated. Setting it disables the compiled fast path below (the monitor fires from the interpreter), so it trades speed for the trace. A `Throw` or `Abort[]` raised by either monitor, or by the objective itself, unwinds the call (`Catch[FindMinimum[x^2, {x, 1}, EvaluationMonitor :> Throw["t"]]]` is `"t"`); after it no further user code runs and no convergence message is issued. |
 
 ### Evaluation (auto-compilation)
@@ -4151,8 +4162,13 @@ evaluation.
 | `FindMinimum::badopt`  | Unknown option name or invalid value. |
 | `FindMinimum::nimpl`   | Method, constraint shape, or domain restriction not yet supported. |
 | `FindMinimum::nlnum`   | `f`, gradient, or constraint did not evaluate to a number. |
+| `FindMinimum::nrnum`   | The objective is not a real number at the start: symbolic, or complex (`Sqrt[x]` at `x = -1`, a complex weight).  A long value is shown as a skeleton (`a + <<2998>> + b`), not whole. |
+| `FindMinimum::nrlnum`  | The residuals of a sum of squares are not real numbers at the start (complex data `Total[(a Exp[b xs] - (ys + 0.1 I))^2]`, a free symbol); unevaluated, as in the reference. |
+| `FindMinimum::precw`   | A machine number in the problem at a `WorkingPrecision` (see *Options*). |
+| `FindMinimum::fmgz`    | The objective's value at the start is past the machine range (`FindMinimum[Exp[x], {x, 1000}]`): the result is that arbitrary-precision value at the start, as in the reference.  A trial point that overflows (a value or gradient past the machine range) is a bad point, never the double `inf`: it had leaked into the result (`{inf, {x -> 7.4*^8}}`) and steered `(Exp[800. b] - 1.)^2` to `b = 465163`. |
+| `FindMinimum::ucmtd`   | A general constraint with a method that takes none. |
 | `FindMinimum::cvmit`   | Inner-loop `MaxIterations` exhausted. |
-| `FindMinimum::lstol`   | Line search could not find a sufficient decrease. |
+| `FindMinimum::lstol`   | "The line search decreased the step size to within the tolerance specified by AccuracyGoal and PrecisionGoal but was unable to find a sufficient decrease in the function. You may need more than MachinePrecision digits of working precision to meet these tolerances."  Not issued when the quasi-Newton step that failed is already inside the goals (`max(10^-AccuracyGoal, 10^-PrecisionGoal \|x_i\|)` in every coordinate): that point is converged.  A 3000-term objective written as `Sum[..]`, `r . r`, `Total[..] + 5` or `Log[Total[..]]` reached the minimiser and still reported `lstol`, because its value carries ~1e-13 of rounding. |
 | `FindMinimum::dsing`   | Hessian non-positive-definite (Newton). |
 | `FindMinimum::infeas`  | Penalty outer loop could not satisfy all constraints. |
 
@@ -4748,8 +4764,8 @@ gate keeps the reported point feasible.  For example,
 returns the Himmelblau minimum `0` at `(3, 2)`, the branch that contains it, and
 `NMinimize[{x^2, x<=-2 || x>=2}, x]` returns `4` at `x = ±2` — the branch
 boundary, not the infeasible `x = 0` in the gap between branches.  (`FindMinimum`,
-whose gradient penalty method requires a smooth penalty, still rejects `Or` with
-`FindMinimum::nimpl`.)
+whose gradient penalty method requires a smooth penalty, solves each branch of
+the disjunctive normal form separately and keeps the best feasible one.)
 
 For a **mixed-integer** problem whose feasible region lies outside the default
 `±10` search span, the polish adds a continuous-relaxation recovery step: it
@@ -4785,8 +4801,30 @@ negative non-physical point), so it returns a feasible point rather than the
 textbook physical optimum until the standard bounds
 `1 <= x1, x2 <= 99 && 10 <= x3, x4 <= 240` are added.
 
+**Integer coordinates on an unbounded side** whose best point sits on the edge
+of the search region widen that side geometrically (ten times the region's
+width, up to sixteen times, to the end of the double integer grid at 2^53)
+and the search is re-run; still on the edge after the last widening is
+`NMinimize::ubnd` with `{-Infinity, {x -> Indeterminate}}`.  The former
+additive growth reached only ~1.1e5: `NMinimize[{(x - 10^6 - 0.3)^2,
+Element[x, Integers]}, x]` was `::ubnd`; it is `{0.09, {x -> 1000000}}`.
+
+**Region constraints** `Element[{x, y, ...}, reg]` become the region's
+inequalities (`Disk`, `Ball`, `Rectangle`, `Cuboid`, `Interval`, `Triangle`, a
+convex `Polygon`, and any region `RegionMember` writes as inequalities): the
+reference's `NMinimize[{x + y, {x, y} ∈ Disk[]}, {x, y}]` is `-Sqrt[2]`.
+
+**WorkingPrecision with machine numbers.**  NMinimize evaluates its arguments,
+so a machine number the objective reaches (a literal, or a symbol's value) is
+in it already; the refinement at the working precision used it and reported a
+value right to 17 digits as 30.  Now `NMinimize::precw` ("The precision of the
+argument function (f) is less than WorkingPrecision (30).", once) and the
+refinement runs with those numbers extended to the working precision, as the
+reference does; the global search keeps the machine objective.
+
 Not yet supported (emit `NMinimize::nimpl` and abstain / fall back): vector and
-matrix variables (`Vectors[n, dom]`, `Matrices`), geometric-region domains,
+matrix variables (`Vectors[n, dom]`, `Matrices`), a non-convex polygon and other
+geometric regions without an inequality form,
 `VectorGreaterEqual`, domains other than
 `Integers`/`Reals`, and disjunctive (`Or`) constraints or integer domains at
 `WorkingPrecision > MachinePrecision`.
@@ -5403,6 +5441,97 @@ Out[5]= {Infinity, {x -> Indeterminate}}
 
 In[6]:= NMaximize[{x + y, x^2 + y^2 <= 1}, {x, y}]
 Out[6]= {1.41421, {x -> 0.70710, y -> 0.70711}}
+```
+
+## FindArgMin / FindMinValue / FindArgMax / FindMaxValue / NArgMin / NMinValue / NArgMax / NMaxValue
+
+The position and value parts of the four optimisers, as heads of their own
+(`src/numerical_calculus/findmin_argvalue.c`).  Each is a thin wrapper: it hands
+a copy of its call to the `FindMinimum` / `FindMaximum` / `NMinimize` /
+`NMaximize` driver, which runs under the wrapper's name (so every message the
+engine emits carries `FindArgMin`, `NMinValue`, ...), and takes the result
+`{value, {x -> x*, ...}}` apart.  When the engine fails the call stays
+unevaluated.
+
+| Head | Same as | Returns |
+|------|---------|---------|
+| `FindArgMin[args]` | `FindMinimum[args]` | `{x*, y*, ...}`, always a list (`{2.}` for one variable) |
+| `FindMinValue[args]` | `FindMinimum[args]` | the minimum value |
+| `FindArgMax[args]` | `FindMaximum[args]` | `{x*, y*, ...}`, always a list |
+| `FindMaxValue[args]` | `FindMaximum[args]` | the maximum value |
+| `NArgMin[f, vars]`, `NArgMin[f, cons, vars]` | `NMinimize[f, vars]`, `NMinimize[{f, cons}, vars]` | `x*` for a single variable, `{x*, y*, ...}` for a list of variables |
+| `NMinValue[...]` | `NMinimize[...]` | the minimum value |
+| `NArgMax[...]` | `NMaximize[...]` | as `NArgMin` |
+| `NMaxValue[...]` | `NMaximize[...]` | the maximum value |
+
+**Forms.** `FindArgMin` & co. take every variable specification of
+`FindMinimum` (`{x, x0}`, `{{x, x0}, {y, y0}}`, `{x, y}`, `x`, `{x, x0, x1}`,
+`{x, x0, xmin, xmax}`, several specs as separate arguments) and `{f, cons}`
+constraints.  `NArgMin` & co. take two or three positional arguments:
+`NArgMin[f, vars]`, `NArgMin[{f, cons}, vars]`, and `NArgMin[f, cons, vars]`
+(the constraints as their own argument; a list of constraints is spliced, so
+`NArgMin[f, {c1, c2}, x]` is `NMinimize[{f, c1, c2}, x]`).  An integer
+variable is a constraint, `Element[x, Integers]`:
+`NArgMin[(x - 2.3)^2, Element[x, Integers], x]` is `2`.  A list equation
+`{x, y} == {1, 2}` in the objective or the constraint argument is threaded, as
+in `NMinimize`.
+
+**Attributes.** `FindArgMin`, `FindMinValue`, `FindArgMax`, `FindMaxValue`:
+`{HoldAll, Protected}` (as `FindMinimum`: `{x, x0}` must not evaluate, and a
+global value of `x` does not leak in).  `NArgMin`, `NMinValue`, `NArgMax`,
+`NMaxValue`: `{Protected}` (as `NMinimize`).
+
+**Options.** The reference's lists, in its order:
+
+- `Options[FindArgMin]` (= `FindMinValue`, `FindArgMax`, `FindMaxValue`):
+  `{AccuracyGoal -> Automatic, Compiled -> Automatic, EvaluationMonitor -> None,
+  Gradient -> Automatic, MaxIterations -> Automatic, Method -> Automatic,
+  PerformanceGoal :> $PerformanceGoal, PrecisionGoal -> Automatic,
+  StepMonitor -> None, WorkingPrecision -> MachinePrecision}`.
+- `Options[NArgMin]` (= `NMinValue`, `NArgMax`, `NMaxValue`):
+  `{AccuracyGoal -> Automatic, EvaluationMonitor -> None, MaxIterations -> Automatic,
+  Method -> Automatic, PrecisionGoal -> Automatic, StepMonitor -> None,
+  WorkingPrecision -> MachinePrecision}`.
+
+Every option is passed through to the engine unchanged; `SetOptions` on a
+wrapper reaches the engine too.
+
+**Messages.** The argument count is checked before any search:
+`FindArgMin[f]` is `FindArgMin::argmu` ("called with 1 argument; 2 or more
+arguments are expected"), `FindArgMin[]` `::argm`, `NArgMin[f]` `::argtu`
+("2 or 3 arguments are expected"), `NArgMin[]` `::argt`, a fourth positional
+argument (or a third after a `{f, cons}` objective) `::nonopt`, and an unknown
+option name `::optx` (`NArgMin[..., Compiled -> True]` included: the global
+heads take no `Compiled`).  The engine's own messages (`bdmtd`, `cvmit`,
+`lstol`, `nsol`, `ubnd`, `ivar`, ...) carry the wrapper's head.
+
+**No optimum.** An unbounded problem gives `NArgMin[x, x]` = `Indeterminate`
+and `NMinValue[x, x]` = `-Infinity` with `::ubnd`; an infeasible one gives
+`Indeterminate` and `Infinity` with `::nsol` (the rule value and the optimum
+of the `NMinimize` result).  `FindArgMin[x, {x, 0}]` returns the last point of
+the local search, a one-element list, with the engine's convergence message
+under `FindArgMin`.
+
+```
+In[1]:= {FindArgMin[(x - 2)^2, {x, 0}], FindMinValue[(x - 2)^2 + 1, {x, 0}],
+         NArgMin[(x - 2)^2, x], NArgMin[(x - 2)^2, {x}], NMaxValue[-(x - 2)^2 + 1, x]}
+Out[1]= {{2.}, 1., 2., {2.}, 1.}
+
+In[2]:= FindArgMin[(x - 2)^2 + (y - 1)^2, {{x, 0}, {y, 0}}]
+Out[2]= {2., 1.}
+
+In[3]:= FindMinValue[(x - 2)^2 + 1, {x, 0}, WorkingPrecision -> 20]
+Out[3]= 1.0000000000000000000
+
+In[4]:= NArgMin[(x - 2)^2, x <= 1, x]
+Out[4]= 1.
+
+In[5]:= NArgMin[(x - 2.3)^2 + (y - 1.6)^2, Element[x | y, Integers], {x, y}]
+Out[5]= {2, 2}
+
+In[6]:= NMinValue[x, x]
+NMinValue::ubnd: The problem is unbounded.
+Out[6]= -Infinity
 ```
 
 ## Audit wave 4 notes

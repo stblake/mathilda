@@ -64,6 +64,7 @@
 #include "numeric.h"
 #include "nc_accuracy.h"  /* shared AccuracyGoal/PrecisionGoal handling */
 #include "compile/autocompile.h"
+#include "pack.h"         /* pack_eval_plain: LeastSquares of a singular Jacobian */
 #include "sym_names.h"
 #include "symtab.h"
 
@@ -79,8 +80,24 @@ typedef enum {
     FR_METHOD_AUTOMATIC = 0,
     FR_METHOD_NEWTON,
     FR_METHOD_SECANT,
-    FR_METHOD_BRENT
+    FR_METHOD_BRENT,
+    FR_METHOD_ACN       /* "AffineCovariantNewton": Deuflhard's damped Newton */
 } FrMethod;
+
+/* Newton's "StepControl" sub-option.  "TrustRegion" is accepted and runs the
+ * line search (the iterates differ from the reference's, the roots do not). */
+typedef enum {
+    FR_STEP_LINESEARCH = 0,   /* Automatic, "LineSearch", "TrustRegion" */
+    FR_STEP_NONE              /* None: every full Newton step is taken  */
+} FrStepControl;
+
+/* Jacobian -> Automatic | "Symbolic" (both: D where it is closed-form, a
+ * difference quotient elsewhere) | "FiniteDifference" (always differenced) |
+ * an explicit derivative / matrix (FrOpts.jacobian). */
+typedef enum {
+    FR_JAC_AUTO = 0,
+    FR_JAC_FD
+} FrJacMode;
 
 typedef enum {
     FR_PREC_MACHINE = 0
@@ -104,6 +121,14 @@ typedef struct {
     double     acc_goal_digits;  /* WorkingPrecision/2 by default        */
     double     prec_goal_digits; /* WorkingPrecision/2 by default        */
     double     damping;          /* default 1.0                          */
+    FrStepControl step_control;  /* Newton's StepControl sub-option      */
+    int64_t    update_jacobian;  /* Newton's UpdateJacobian: steps per Jacobian */
+    double     acn_lambda0;      /* ACN "InitialDampingFactor" (default 1)      */
+    double     acn_lambda_min;   /* ACN "MinimumDampingFactor" (default 10^-4)  */
+    FrJacMode  jac_mode;         /* Jacobian -> "FiniteDifference" forces FD    */
+    bool       no_compile;       /* Compiled -> False: interpreter only         */
+    double     wp_digits;        /* WorkingPrecision as given, for ::precw      */
+    bool       precw_warned;     /* FindRoot::precw issued (once per call)      */
     Expr*      jacobian;         /* borrowed; user-supplied or NULL      */
     Expr*      step_monitor;     /* borrowed; or NULL                    */
     Expr*      eval_monitor;     /* borrowed; or NULL                    */
@@ -172,6 +197,7 @@ static bool fr_is_known_option_name(const char* s) {
         || s == SYM_PrecisionGoal
         || s == SYM_DampingFactor
         || s == SYM_Jacobian
+        || s == SYM_Compiled
         || s == SYM_StepMonitor
         || s == SYM_EvaluationMonitor;
 }
@@ -323,6 +349,202 @@ static bool fr_parse_goal(Expr* val, double* digits_out) {
     return nc_parse_goal(val, digits_out);
 }
 
+static bool fr_is_list_expr(const Expr* e);
+
+/* The name of a sub-option rule "name" -> v / name -> v, or NULL. */
+static const char* fr_subopt_name(const Expr* r) {
+    if (!(head_is((Expr*)r, SYM_Rule) || head_is((Expr*)r, SYM_RuleDelayed))
+        || r->data.function.arg_count != 2) return NULL;
+    const Expr* l = r->data.function.args[0];
+    if (l->type == EXPR_STRING) return l->data.string;
+    if (l->type == EXPR_SYMBOL) return l->data.symbol.name;
+    return NULL;
+}
+
+/* A positive real number no larger than 1, as a double. */
+static bool fr_unit_fraction(Expr* v, double* out) {
+    double d;
+    if (!fr_expr_to_double_real(v, &d) || !(d > 0.0) || d > 1.0) return false;
+    *out = d;
+    return true;
+}
+
+/* Method -> name | {name, "sub" -> value, ...}.  The sub-options each method
+ * accepts are the reference's: Newton {StepControl, UpdateJacobian}, Secant
+ * {StepControl}, Brent none, AffineCovariantNewton {BroydenUpdate,
+ * InitialDampingFactor, MinimumDampingFactor, RelativeTolerance}.  An unknown
+ * one is FindRoot::moptx, a bad StepControl ::sctl, a bad UpdateJacobian
+ * ::iopnm -- the call then stays unevaluated.  A bad InitialDampingFactor is
+ * ::idf and the default is used, as in the reference. */
+static bool fr_parse_method(Expr* rhs, FrOpts* opts) {
+    Expr* nm = rhs;
+    size_t nsub = 0;
+    Expr* const* sub = NULL;
+    if (fr_is_list_expr(rhs) && rhs->data.function.arg_count >= 1) {
+        nm = rhs->data.function.args[0];
+        sub = rhs->data.function.args + 1;
+        nsub = rhs->data.function.arg_count - 1;
+    }
+    FrMethod m = FR_METHOD_AUTOMATIC;
+    bool known = false;
+    if (nm->type == EXPR_SYMBOL && nm->data.symbol.name == SYM_Automatic) {
+        known = nsub == 0;     /* {Automatic, ..} is ::bdmtd in the reference */
+    } else if (nm->type == EXPR_STRING) {
+        const char* s = nm->data.string;
+        known = true;
+        if      (strcmp(s, "Newton") == 0) m = FR_METHOD_NEWTON;
+        else if (strcmp(s, "Secant") == 0) m = FR_METHOD_SECANT;
+        else if (strcmp(s, "Brent")  == 0) m = FR_METHOD_BRENT;
+        else if (strcmp(s, "AffineCovariantNewton") == 0) m = FR_METHOD_ACN;
+        else known = false;
+    }
+    for (size_t i = 0; known && i < nsub; i++) known = fr_subopt_name(sub[i]) != NULL;
+    if (!known) {
+        char* ms = expr_to_string(rhs);
+        fr_warn("bdmtd", "Value of option Method -> %s is not Automatic, \"Brent\", "
+                "\"Secant\", \"AffineCovariantNewton\" or \"Newton\".", ms ? ms : "?");
+        free(ms);
+        return false;
+    }
+    static const char* const newton_subs[] = { "StepControl", "UpdateJacobian", NULL };
+    static const char* const secant_subs[] = { "StepControl", NULL };
+    static const char* const brent_subs[]  = { NULL };
+    static const char* const acn_subs[]    = { "BroydenUpdate", "InitialDampingFactor",
+                                               "MinimumDampingFactor", "RelativeTolerance", NULL };
+    const char* const* allowed = m == FR_METHOD_SECANT ? secant_subs
+                               : m == FR_METHOD_BRENT  ? brent_subs
+                               : m == FR_METHOD_ACN    ? acn_subs : newton_subs;
+    Expr* idf = NULL;          /* InitialDampingFactor, checked after the minimum */
+    for (size_t i = 0; i < nsub; i++) {
+        const char* sn = fr_subopt_name(sub[i]);
+        Expr* v = sub[i]->data.function.args[1];
+        bool ok = false;
+        for (size_t j = 0; allowed[j]; j++) if (strcmp(sn, allowed[j]) == 0) ok = true;
+        if (!ok) {
+            char* ms = expr_to_string(rhs);
+            size_t cap = 16;
+            for (size_t j = 0; allowed[j]; j++) cap += strlen(allowed[j]) + 2;
+            char* list = malloc(cap);
+            strcpy(list, "{");
+            for (size_t j = 0; allowed[j]; j++) {
+                if (j) strcat(list, ", ");
+                strcat(list, allowed[j]);
+            }
+            strcat(list, "}");
+            fr_warn("moptx", "Method option %s in %s is not one of %s.", sn,
+                    ms ? ms : "?", list);
+            free(list);
+            free(ms);
+            return false;
+        }
+        if (strcmp(sn, "StepControl") == 0) {
+            const char* sv = v->type == EXPR_STRING ? v->data.string
+                           : v->type == EXPR_SYMBOL ? v->data.symbol.name : NULL;
+            if (sv && (strcmp(sv, "LineSearch") == 0 || strcmp(sv, "TrustRegion") == 0
+                       || sv == SYM_Automatic)) {
+                opts->step_control = FR_STEP_LINESEARCH;
+            } else if (sv && sv == SYM_None) {
+                opts->step_control = FR_STEP_NONE;
+            } else {
+                char* vs = expr_to_string(v);
+                fr_warn("sctl", "The value of the option StepControl -> %s is not one of "
+                        "Automatic, LineSearch, TrustRegion, or None.", vs ? vs : "?");
+                free(vs);
+                return false;
+            }
+        } else if (strcmp(sn, "UpdateJacobian") == 0) {
+            /* a non-negative integer: the Jacobian is re-evaluated every n
+             * steps (0 and 1: at every step) */
+            if (v->type != EXPR_INTEGER || v->data.integer < 0) {
+                char* vs = expr_to_string(v);
+                fr_warn("iopnm", "Value of option UpdateJacobian -> %s should be a "
+                        "non-negative machine-sized integer.", vs ? vs : "?");
+                free(vs);
+                return false;
+            }
+            opts->update_jacobian = v->data.integer > 1 ? v->data.integer : 1;
+        } else if (strcmp(sn, "MinimumDampingFactor") == 0) {
+            double d;
+            if (fr_unit_fraction(v, &d)) opts->acn_lambda_min = d;
+        } else if (strcmp(sn, "InitialDampingFactor") == 0) {
+            idf = v;
+        }
+        /* BroydenUpdate (the Jacobian is evaluated at every step) and
+         * RelativeTolerance (the goals are AccuracyGoal / PrecisionGoal) are
+         * accepted and change nothing; the reference ignores bad values of
+         * both, and of MinimumDampingFactor, silently too. */
+    }
+    if (idf && !(idf->type == EXPR_SYMBOL && idf->data.symbol.name == SYM_Automatic)) {
+        double d;
+        if (fr_unit_fraction(idf, &d) && d > opts->acn_lambda_min) {
+            opts->acn_lambda0 = d;
+        } else {
+            char* vs = expr_to_string(idf);
+            char mbuf[64];
+            if (opts->acn_lambda_min == 1e-4) snprintf(mbuf, sizeof mbuf, "1/10000");
+            else snprintf(mbuf, sizeof mbuf, "%.6g", opts->acn_lambda_min);
+            fr_warn("idf", "The initial damping factor given as %s should be a number "
+                    "larger than the minimal damping factor %s and less than or equal "
+                    "to 1.", vs ? vs : "?", mbuf);
+            free(vs);
+        }
+    }
+    opts->method = m;
+    return true;
+}
+
+/* Jacobian -> Automatic | "Symbolic" | "FiniteDifference" | {one of those,
+ * "DifferenceOrder" -> n, "Sparse" -> b} | the derivative / matrix itself.
+ * The sub-options are accepted (the differences are central for a scalar,
+ * forward for a system, and the matrix is dense, whatever they say); an
+ * unknown one is Jacobian::optx and the call stays unevaluated. */
+static bool fr_parse_jacobian(Expr* rhs, FrOpts* opts) {
+    Expr* key = rhs;
+    size_t nsub = 0;
+    Expr* const* sub = NULL;
+    if (fr_is_list_expr(rhs) && rhs->data.function.arg_count >= 1) {
+        Expr* a0 = rhs->data.function.args[0];
+        if (a0->type == EXPR_STRING
+            || (a0->type == EXPR_SYMBOL && a0->data.symbol.name == SYM_Automatic)) {
+            key = a0;
+            sub = rhs->data.function.args + 1;
+            nsub = rhs->data.function.arg_count - 1;
+        }
+    }
+    bool aut = key->type == EXPR_SYMBOL && key->data.symbol.name == SYM_Automatic;
+    bool sym = key->type == EXPR_STRING && strcmp(key->data.string, "Symbolic") == 0;
+    bool fd  = key->type == EXPR_STRING && strcmp(key->data.string, "FiniteDifference") == 0;
+    if (!aut && !sym && !fd) {      /* the derivative or matrix itself */
+        opts->jacobian = (Expr*)rhs;
+        opts->jac_mode = FR_JAC_AUTO;
+        return true;
+    }
+    for (size_t i = 0; i < nsub; i++) {
+        const char* sn = fr_subopt_name(sub[i]);
+        if (sn && (strcmp(sn, "DifferenceOrder") == 0 || strcmp(sn, "Sparse") == 0))
+            continue;
+        char* ss = sn ? NULL : expr_to_string(sub[i]);
+        char* call = NULL;
+        {
+            Expr** a = malloc(sizeof(Expr*) * (nsub + 1));
+            a[0] = expr_copy(key);
+            for (size_t j = 0; j < nsub; j++) a[1 + j] = expr_copy(sub[j]);
+            Expr* jc = expr_new_function(expr_new_symbol(SYM_Jacobian), a, nsub + 1);
+            free(a);
+            call = expr_to_string(jc);
+            expr_free(jc);
+        }
+        mth_message("Jacobian", "optx", "Unknown option %s in %s.",
+                    sn ? sn : (ss ? ss : "?"), call ? call : "?");
+        free(ss);
+        free(call);
+        return false;
+    }
+    opts->jacobian = NULL;
+    opts->jac_mode = fd ? FR_JAC_FD : FR_JAC_AUTO;
+    return true;
+}
+
 /* Apply a recognised Rule[opt, val] to `opts`. Returns false if the
  * value is structurally invalid for the option's role. */
 static bool fr_apply_option_value(const char* name, Expr* rhs, FrOpts* opts);
@@ -337,7 +559,8 @@ static bool fr_apply_option(Expr* rule, FrOpts* opts) {
      * expressions in the search variables, evaluated per point. */
     if (name == SYM_Method || name == SYM_WorkingPrecision
         || name == SYM_MaxIterations || name == SYM_AccuracyGoal
-        || name == SYM_PrecisionGoal || name == SYM_DampingFactor) {
+        || name == SYM_PrecisionGoal || name == SYM_DampingFactor
+        || name == SYM_Compiled) {
         Expr* v = eval_and_free(expr_copy(rhs));
         bool ok = v && fr_apply_option_value(name, v, opts);
         expr_free(v);
@@ -348,27 +571,39 @@ static bool fr_apply_option(Expr* rule, FrOpts* opts) {
 
 static bool fr_apply_option_value(const char* name, Expr* rhs, FrOpts* opts) {
 
-    if (name == SYM_Method) {
-        if (rhs->type == EXPR_SYMBOL && rhs->data.symbol.name == SYM_Automatic) {
-            opts->method = FR_METHOD_AUTOMATIC; return true;
-        }
-        if (rhs->type == EXPR_STRING) {
-            const char* s = rhs->data.string;
-            if (strcmp(s, "Newton") == 0) { opts->method = FR_METHOD_NEWTON; return true; }
-            if (strcmp(s, "Secant") == 0) { opts->method = FR_METHOD_SECANT; return true; }
-            if (strcmp(s, "Brent")  == 0) { opts->method = FR_METHOD_BRENT;  return true; }
-        }
-        char* ms = expr_to_string(rhs);
-        fr_warn("bdmtd", "Value of option Method -> %s is not Automatic, \"Brent\", "
-                "\"Secant\", or \"Newton\".", ms ? ms : "?");
-        free(ms);
-        return false;
-    }
+    if (name == SYM_Method) return fr_parse_method(rhs, opts);
     if (name == SYM_WorkingPrecision) {
         if (!fr_parse_working_precision(rhs, &opts->prec_mode, &opts->wp_bits)) {
             fr_warn("badopt", "invalid WorkingPrecision value");
             return false;
         }
+        bool machine;
+        if (!nc_parse_working_precision(rhs, &opts->wp_digits, &machine) || machine)
+            opts->wp_digits = NUMERIC_MACHINE_PRECISION_DIGITS;
+        return true;
+    }
+    if (name == SYM_Compiled) {
+        /* True | False | Automatic, or {True | False, compile options..}; only
+         * False changes anything (no compiled programs, interpreter only). */
+        Expr* b = rhs;
+        bool ok = true;
+        if (fr_is_list_expr(rhs) && rhs->data.function.arg_count >= 1) {
+            b = rhs->data.function.args[0];
+            for (size_t i = 1; i < rhs->data.function.arg_count && ok; i++)
+                ok = head_is(rhs->data.function.args[i], SYM_Rule)
+                  || head_is(rhs->data.function.args[i], SYM_RuleDelayed);
+            if (b->type == EXPR_SYMBOL && b->data.symbol.name == SYM_Automatic) ok = false;
+        }
+        ok = ok && b->type == EXPR_SYMBOL && (b->data.symbol.name == SYM_True
+             || b->data.symbol.name == SYM_False || b->data.symbol.name == SYM_Automatic);
+        if (!ok) {
+            char* cs = expr_to_string(rhs);
+            fr_warn("copt", "The option Compiled -> %s should be True, False, or a list "
+                    "starting with True or False, followed by options.", cs ? cs : "?");
+            free(cs);
+            return false;
+        }
+        opts->no_compile = b->data.symbol.name == SYM_False;
         return true;
     }
     if (name == SYM_MaxIterations) {
@@ -394,13 +629,7 @@ static bool fr_apply_option_value(const char* name, Expr* rhs, FrOpts* opts) {
         opts->damping = d;
         return true;
     }
-    if (name == SYM_Jacobian) {
-        /* Automatic, the registered default, is the symbolic derivative --
-         * the same as no Jacobian option (it is not a Jacobian matrix). */
-        bool aut = rhs->type == EXPR_SYMBOL && rhs->data.symbol.name == SYM_Automatic;
-        opts->jacobian = aut ? NULL : (Expr*)rhs;
-        return true;
-    }
+    if (name == SYM_Jacobian) return fr_parse_jacobian(rhs, opts);
     if (name == SYM_StepMonitor)      { opts->step_monitor = (Expr*)rhs; return true; }
     if (name == SYM_EvaluationMonitor){ opts->eval_monitor = (Expr*)rhs; return true; }
     return false;
@@ -858,6 +1087,33 @@ static bool fr_fd_deriv_mpfr_complex(Expr* f, FrVarBind* bind,
 }
 #endif /* USE_MPFR */
 
+/* FindRoot::jsing at the point binds = vals (n machine or MPFR Exprs, borrowed). */
+static void fr_warn_jsing(const FrVarBind* binds, Expr* const* vals, size_t n) {
+    Expr** v = malloc(sizeof(Expr*) * (n ? n : 1));
+    Expr** p = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) {
+        v[i] = expr_new_symbol(binds[i].name ? binds[i].name : "x");
+        p[i] = expr_copy(vals[i]);
+    }
+    Expr* ve = expr_new_function(expr_new_symbol(SYM_List), v, n);
+    Expr* pe = expr_new_function(expr_new_symbol(SYM_List), p, n);
+    free(v); free(p);
+    char* vs = expr_to_string(ve);
+    char* ps = expr_to_string(pe);
+    fr_warn("jsing", "Encountered a singular Jacobian at the point %s = %s. "
+            "Try perturbing the initial point(s).", vs ? vs : "?", ps ? ps : "?");
+    free(vs); free(ps);
+    expr_free(ve); expr_free(pe);
+}
+
+static void fr_warn_jsing_d(const FrVarBind* binds, const double* x, size_t n) {
+    Expr** vals = calloc(n ? n : 1, sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) vals[i] = expr_new_real(x[i]);
+    fr_warn_jsing(binds, vals, n);
+    for (size_t i = 0; i < n; i++) expr_free(vals[i]);
+    free(vals);
+}
+
 /* Build the final result {var1 -> val1, var2 -> val2, ...}.
  * `vars[i]` are borrowed; `vals[i]` are owned by this function on
  * entry (consumed into the result tree, NOT freed by the caller). */
@@ -999,6 +1255,22 @@ static double fr_ls_clip_m(mpfr_t scale, const mpfr_t step_len, const mpfr_t x_l
 #define FR_LSTOL_MSG "The line search decreased the step size to within the " \
     "tolerance but was unable to find a sufficient decrease in the merit function."
 
+/* Is the line search (backtracking and the exponential-regime step) on?
+ * Method -> {"Newton", "StepControl" -> None} takes every Newton step, only
+ * clipped to the maximum step (fr_ls_clip) as the reference's are: ArcTan[x]
+ * from 3 goes -9.49, 95.41 (= -9.49 + 10 (9.49 + 1)), -868.7, ... and
+ * diverges. */
+static bool fr_ls_on(const FrOpts* opts) { return opts->step_control != FR_STEP_NONE; }
+
+/* AffineCovariantNewton never cuts its damping factor by more than this per
+ * retry (fr_run_acn_system_real). */
+#define FR_ACN_FCBND 0.1
+
+/* Brent without a real bracket of a univariate real function: the reference's
+ * FindRoot::bbrac, and the call stays unevaluated. */
+#define FR_BBRAC_MSG "Method -> Brent is only applicable to univariate real " \
+    "functions and requires two real starting values that bracket the root."
+
 /* Machine Newton: may a point whose residual and arriving step both pass be
  * returned?  Only when that step was already in the noise of x, or a step has
  * been taken since the step test first passed.  The goals are half the working
@@ -1116,9 +1388,9 @@ static Expr* fr_run_newton_real(Expr* f, Expr* df,
         double fv = 0.0;
         bool ok_f = fv_expr && fr_value_real_d(fv_expr, &fv);
         expr_free(fv_expr);
-        bool weak = k > 0 && ok_f &&
+        bool weak = fr_ls_on(opts) && k > 0 && ok_f &&
             fr_newton_should_back_off(fabs(fv), resid, clip * lam, tol_acc, polished);
-        if (k > 0 && (!ok_f || weak)) {
+        if (k > 0 && fr_ls_on(opts) && (!ok_f || weak)) {
             /* The step left the domain where f is real (a Log or a
              * fractional power of an argument Newton overshot past zero), or
              * did not decrease the residual enough: shorten it from the last
@@ -1171,20 +1443,15 @@ static Expr* fr_run_newton_real(Expr* f, Expr* df,
             /* FindRoot#2: as the reference, FindRoot::jsing and the point
              * reached (it was left unevaluated after "derivative vanished"). */
             Expr* xe = expr_new_real(x);
-            char* xs = expr_to_string(xe);
-            expr_free(xe);
-            fr_warn("jsing", "Encountered a singular Jacobian at the point {%s} = {%s}. "
-                    "Try perturbing the initial point(s).", bind->name ? bind->name : "x",
-                    xs ? xs : "?");
-            free(xs);
-            return expr_new_real(x);
+            fr_warn_jsing(bind, &xe, 1);
+            return xe;
         }
         double step = opts->damping * fv / dv;
         if (!isfinite(step)) {
             if (polished >= 0 || resid_ok) return expr_new_real(x);
             fr_warn("noconv", "divergence (non-finite step)"); return NULL;
         }
-        if (have_pt && polished < 0 && opts->damping == 1.0) {
+        if (have_pt && polished < 0 && opts->damping == 1.0 && fr_ls_on(opts)) {
             double es;                    /* the exponential regime (above) */
             if (fr_exp_regime_step(x - pt_x, dv / pt_d, (fv - pt_f) / (dv - pt_d),
                                    step, &es))
@@ -1250,9 +1517,9 @@ static Expr* fr_run_newton_complex(Expr* f, Expr* df,
          * a step to where f is not a number (Zeta's ComplexInfinity far out),
          * or one that made |f| worse, is shortened from the last good point
          * (fr_ls_next_lambda) until it is within the step tolerance. */
-        bool weak = k > 0 && ok_f &&
+        bool weak = fr_ls_on(opts) && k > 0 && ok_f &&
             fr_newton_should_back_off(cabs(fv), resid, clip * lam, tol_acc, polished);
-        if (k > 0 && (!ok_f || weak)) {
+        if (k > 0 && fr_ls_on(opts) && (!ok_f || weak)) {
             double next = fr_ls_next_lambda(lam, clip, ok_f ? cabs(fv) / resid : NAN);
             double full = cabs(last_step) / lam;
             if (next * full < tol_acc + cabs(z_prev) * tol_prec) {
@@ -1292,7 +1559,10 @@ static Expr* fr_run_newton_complex(Expr* f, Expr* df,
         }
         if (dv == 0.0) {
             if (polished >= 0 || resid_ok) return fr_expr_from_complex_d(z);
-            fr_warn("dsing", "derivative vanished"); return NULL;
+            /* as the real iteration: ::jsing and the point reached */
+            Expr* ze = fr_expr_from_complex_d(z);
+            fr_warn_jsing(bind, &ze, 1);
+            return ze;
         }
         double complex step = opts->damping * fv / dv;
         if (!isfinite(creal(step)) || !isfinite(cimag(step))) {
@@ -1327,6 +1597,157 @@ static Expr* fr_run_newton_complex(Expr* f, Expr* df,
             (long long)opts->max_iter);
     fr_warn_goal(opts, resid, cabs(z));
     return fr_expr_from_complex_d(z);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Affine-covariant Newton (machine precision, scalar)                *
+ * ------------------------------------------------------------------ */
+
+/* f at the machine point z: a complex value, or (real_only) a real one --
+ * round-off imaginary parts read as real (fr_value_real_d). */
+static bool fr_acn_eval(Expr* f, FrVarBind* bind, double complex z, bool real_only,
+                        const FrOpts* opts, double complex* out) {
+    Expr* a[1] = { real_only ? expr_new_real(creal(z)) : fr_expr_from_complex_d(z) };
+    Expr* e = fr_eval_with_bindings(f, bind, a, 1, opts);
+    expr_free(a[0]);
+    bool ok;
+    if (real_only) {
+        double v;
+        ok = e && fr_value_real_d(e, &v);
+        *out = ok ? v : 0.0;
+    } else {
+        ok = e && fr_expr_to_complex(e, out);
+    }
+    expr_free(e);
+    return ok;      /* a non-finite value is an MPFR one beyond the double range */
+}
+
+static bool fr_c_finite(double complex v) { return isfinite(creal(v)) && isfinite(cimag(v)); }
+
+/* Method -> "AffineCovariantNewton" for one equation: the iteration of
+ * fr_run_acn_system_real (see there for the damping strategy) with the 1 x 1
+ * Jacobian f'(z), so the simplified correction at a trial is f(trial)/f'(z),
+ * in double complex arithmetic (a real start stays real: a trial where f has
+ * no real value is halved).  The derivative is the symbolic one, or a central
+ * difference.  Converged when the residual is within the AccuracyGoal and the
+ * step that arrived within the goals (or in the noise of z); the simplified
+ * correction there is applied too -- the free last step of NLEQ-ERR. */
+static Expr* fr_run_acn_scalar(Expr* f, Expr* df, FrVarBind* bind,
+                               double complex z0, bool real_only, const FrOpts* opts) {
+#define FR_ACN_OUT(v) (real_only ? expr_new_real(creal(v)) : fr_expr_from_complex_d(v))
+    double tol_acc  = pow(10.0, -opts->acc_goal_digits);
+    double tol_prec = pow(10.0, -opts->prec_goal_digits);
+    double complex z = z0, fv, ft = 0.0, dxb = 0.0, dxb_prev = 0.0;
+    double prev_step = INFINITY, lam_prev = 1.0, ndx_prev = 0.0, ndxb_prev = 0.0;
+    bool have_prev = false;
+    if (!fr_acn_eval(f, bind, z, real_only, opts, &fv)) {
+        fr_warn("nlnum", "non-real f at the start point");
+        return NULL;
+    }
+    /* outside the double range: the entry point reruns in MPFR (fr_overflowed) */
+    if (fr_overflowed(fr_c_finite(fv) ? 0.0 : INFINITY, opts)) return NULL;
+    if (fv == 0.0) return FR_ACN_OUT(z);
+    for (int64_t k = 0; k < opts->max_iter; k++) {
+        double complex dv;
+        if (df) {
+            Expr* a[1] = { FR_ACN_OUT(z) };
+            Expr* de = fr_eval_with_bindings(df, bind, a, 1, opts);
+            expr_free(a[0]);
+            double dr;
+            bool ok_d = de && (real_only ? fr_value_real_d(de, &dr) : fr_expr_to_complex(de, &dv));
+            if (ok_d && real_only) dv = dr;
+            expr_free(de);
+            if (!ok_d) { fr_warn("nlnum", "non-numeric derivative"); return NULL; }
+        } else {
+            double h = fr_fd_increment(cabs(z), prev_step);
+            bool ok_d;
+            if (real_only) {
+                double dr;
+                ok_d = fr_fd_deriv_real(f, bind, creal(z), h, opts, &dr);
+                dv = dr;
+            } else {
+                ok_d = fr_fd_deriv_complex(f, bind, z, h, opts, &dv);
+            }
+            if (!ok_d) {
+                fr_warn("nlnum", "could not evaluate finite-difference derivative");
+                return NULL;
+            }
+        }
+        if (fr_overflowed(fr_c_finite(dv) ? 0.0 : INFINITY, opts)) return NULL;
+        if (dv == 0.0) {
+            if (cabs(fv) < tol_acc) return FR_ACN_OUT(z);
+            Expr* ze = FR_ACN_OUT(z);
+            fr_warn_jsing(bind, &ze, 1);
+            return ze;
+        }
+        double complex dx = opts->damping * fv / dv;       /* z - lam dx */
+        double ndx = cabs(dx);
+        if (!isfinite(ndx)) { fr_warn("noconv", "divergence (non-finite step)"); return NULL; }
+        /* Newton's maximum step bounds lam (fr_run_acn_system_real) */
+        double lam_max = fr_ls_clip(ndx, cabs(z));
+        double lam_floor = opts->acn_lambda_min * lam_max;
+        double lam = opts->acn_lambda0;
+        if (have_prev) {
+            double den = cabs(dxb_prev - dx) * ndx;
+            double mu = den > 0.0 ? ndx_prev * ndxb_prev * lam_prev / den : INFINITY;
+            lam = mu < 1.0 ? mu : 1.0;
+        }
+        if (lam > lam_max) lam = lam_max;
+        if (lam < lam_floor) lam = lam_floor;
+        bool retried_up = false;
+        double complex zt;
+        for (;;) {
+            zt = z - lam * dx;
+            double lam_new;
+            if (!fr_acn_eval(f, bind, zt, real_only, opts, &ft) || !fr_c_finite(ft)) {
+                lam_new = 0.5 * lam;          /* no value there, or an overflow */
+            } else {
+                dxb = ft / dv;
+                double theta = cabs(dxb) / ndx;
+                double nw = cabs(dxb - (1.0 - lam) * dx);
+                double mu = nw > 0.0 ? 0.5 * ndx * lam * lam / nw : INFINITY;
+                bool tiny = cabs(ft) < tol_acc
+                         || lam * ndx <= FR_NOISE_ULPS * DBL_EPSILON * cabs(z);
+                if (theta <= 1.0 - 0.25 * lam || tiny) {
+                    double up = mu < lam_max ? mu : lam_max;
+                    if (!retried_up && lam < lam_max && up >= 4.0 * lam && !tiny) {
+                        retried_up = true;
+                        lam = up;
+                        continue;
+                    }
+                    break;                                   /* accepted */
+                }
+                lam_new = mu < 0.5 * lam ? mu : 0.5 * lam;
+                if (!(lam_new >= FR_ACN_FCBND * lam)) lam_new = FR_ACN_FCBND * lam;
+            }
+            if (!(lam_new >= lam_floor)) {
+                fr_warn("lstol", FR_LSTOL_MSG);
+                return FR_ACN_OUT(z);
+            }
+            lam = lam_new;
+        }
+        double step = lam * ndx;
+        z = zt; fv = ft;
+        dxb_prev = dxb; have_prev = true;
+        lam_prev = lam; ndx_prev = ndx; ndxb_prev = cabs(dxb);
+        if (opts->step_monitor) {
+            Expr* zn = FR_ACN_OUT(z);
+            fr_fire_step_monitor(opts, bind, zn);
+            expr_free(zn);
+        }
+        if (fv == 0.0) return FR_ACN_OUT(z);
+        double noise = FR_NOISE_ULPS * DBL_EPSILON * cabs(z);
+        if ((cabs(fv) < tol_acc && step < tol_acc + cabs(z) * tol_prec) || step <= noise) {
+            if (lam == 1.0 && isfinite(cabs(dxb))) z -= dxb;   /* the free last step */
+            return FR_ACN_OUT(z);
+        }
+        prev_step = step;
+    }
+    fr_warn("cvmit", "failed to converge within %lld iterations",
+            (long long)opts->max_iter);
+    fr_warn_goal(opts, cabs(fv), cabs(z));
+    return FR_ACN_OUT(z);
+#undef FR_ACN_OUT
 }
 
 /* ------------------------------------------------------------------ *
@@ -1416,7 +1837,7 @@ static Expr* fr_run_brent_real(Expr* f, FrVarBind* bind,
     if (!fr_eval_real_d(f, bind, xa, opts, &fa)
         || !fr_eval_real_d(f, bind, xb, opts, &fb)) return NULL;
     if (fa * fb > 0.0) {
-        fr_warn("brnoth", "function values at bracket endpoints have the same sign");
+        fr_warn("bbrac", FR_BBRAC_MSG);
         return NULL;
     }
     return fr_brent_real_core(f, bind, xa, fa, xb, fb, opts->max_iter, opts);
@@ -1595,10 +2016,10 @@ static Expr* fr_run_newton_mpfr_real(Expr* f, Expr* df,
             mpfr_div(tmp, tmp, resid_m, MPFR_RNDN);
             ratio = mpfr_get_d(tmp, MPFR_RNDN);
         }
-        bool weak = k > 0 && ok_f && mpfr_number_p(resid_m) &&
+        bool weak = fr_ls_on(opts) && k > 0 && ok_f && mpfr_number_p(resid_m) &&
             fr_newton_ratio_should_back_off(ratio, clip * lam,
                                             mpfr_cmp(resid_m, tol_acc) >= 0, polished);
-        if (k > 0 && (!ok_f || weak)) {
+        if (k > 0 && fr_ls_on(opts) && (!ok_f || weak)) {
             double next = fr_ls_next_lambda(lam, clip, ratio);
             /* tmp = the step tolerance at the last good point, step = the
              * full Newton step times the next fraction */
@@ -1665,7 +2086,9 @@ static Expr* fr_run_newton_mpfr_real(Expr* f, Expr* df,
             if (polished >= 0 || resid_ok) {
                 result = expr_new_mpfr_copy(x); converged = true; break;
             }
-            fr_warn("dsing", "derivative vanished"); goto cleanup;
+            result = expr_new_mpfr_copy(x);       /* ::jsing and the point */
+            fr_warn_jsing(bind, &result, 1);
+            goto cleanup;
         }
         mpfr_div(step, fv, dv, MPFR_RNDN);
         mpfr_mul_d(step, step, opts->damping, MPFR_RNDN);
@@ -1675,7 +2098,7 @@ static Expr* fr_run_newton_mpfr_real(Expr* f, Expr* df,
             }
             fr_warn("noconv", "divergence (non-finite step)"); goto cleanup;
         }
-        if (have_pt && polished < 0 && opts->damping == 1.0) {
+        if (have_pt && polished < 0 && opts->damping == 1.0 && fr_ls_on(opts)) {
             /* The exponential regime (fr_exp_regime_step), on ratios that are
              * doubles even where f is not (E^1000 near x = 1). */
             mpfr_sub(tmp, x, pt_x, MPFR_RNDN);
@@ -1942,12 +2365,12 @@ static Expr* fr_run_brent_mpfr_real(Expr* f, FrVarBind* bind,
     Expr* result = NULL;
     if (!get_approx_mpfr(a_expr, a, im, &dummy) || !mpfr_zero_p(im)
         || !get_approx_mpfr(b_expr, b, im, &dummy) || !mpfr_zero_p(im)) {
-        fr_warn("nlnum", "Brent endpoints must be real numbers");
+        fr_warn("bbrac", FR_BBRAC_MSG);
     } else if (!fr_eval_mpfr_real(f, bind, a, opts, bits, fa)
                || !fr_eval_mpfr_real(f, bind, b, opts, bits, fb)) {
         fr_warn("nlnum", "non-real f at bracket endpoints");
     } else if (mpfr_sgn(fa) * mpfr_sgn(fb) > 0) {
-        fr_warn("brnoth", "function values at bracket endpoints have the same sign");
+        fr_warn("bbrac", FR_BBRAC_MSG);
     } else {
         result = fr_brent_mpfr_core(f, bind, a, fa, b, fb, opts->max_iter, opts);
     }
@@ -2158,10 +2581,10 @@ static Expr* fr_run_newton_mpfr_complex(Expr* f, Expr* df,
             mpfr_div(tmp2, tmp1, resid_m, MPFR_RNDN);
             ratio = mpfr_get_d(tmp2, MPFR_RNDN);
         }
-        bool weak = k > 0 && ok_f && mpfr_number_p(resid_m) &&
+        bool weak = fr_ls_on(opts) && k > 0 && ok_f && mpfr_number_p(resid_m) &&
             fr_newton_ratio_should_back_off(ratio, clip * lam,
                                             mpfr_cmp(resid_m, tol_acc) >= 0, polished);
-        if (k > 0 && (!ok_f || weak)) {
+        if (k > 0 && fr_ls_on(opts) && (!ok_f || weak)) {
             double next = fr_ls_next_lambda(lam, clip, ratio);
             /* tmp2 = the step tolerance at zp, tmp1 = the next step's length */
             mpfr_hypot(tmp2, zpr, zpi, MPFR_RNDN);
@@ -2228,7 +2651,12 @@ static Expr* fr_run_newton_mpfr_complex(Expr* f, Expr* df,
             if (polished >= 0 || resid_ok) {
                 result = fr_expr_from_complex_mpfr(zr, zi); converged = true; break;
             }
-            fr_warn("dsing", "derivative vanished or divergence"); goto cleanup;
+            if (mpfr_zero_p(dr) && mpfr_zero_p(di)) {   /* ::jsing and the point */
+                result = fr_expr_from_complex_mpfr(zr, zi);
+                fr_warn_jsing(bind, &result, 1);
+                goto cleanup;
+            }
+            fr_warn("noconv", "divergence (non-finite step)"); goto cleanup;
         }
         /* |step| = sqrt(step_r^2 + step_i^2). */
         mpfr_mul(tmp1, step_r, step_r, MPFR_RNDN);
@@ -2394,6 +2822,10 @@ typedef struct {
     Expr**        vars;      /* borrowed                                    */
     FrVarBind*    binds;     /* borrowed                                    */
     const FrOpts* opts;
+    FrOpts        qopts;     /* opts without the EvaluationMonitor: the
+                              * components and Jacobian entries of one point
+                              * are evaluated with it, the monitor fired once
+                              * per point (fr_sys_point_monitor)              */
     Expr***       jac;       /* owned: jac[r] (n entries) or NULL (FD row)  */
     bool*         jz;        /* owned: structurally-zero symbolic entries   */
     bool*         fd_comp;   /* owned: component has a differenced row      */
@@ -2423,7 +2855,16 @@ static void fr_sys_free(FrSys* S) {
  * interpreter.  Returns the value (caller owns) or NULL. */
 static Expr* fr_sys_comp_value(const FrSys* S, size_t i, Expr* const* xv) {
     return fr_eval_with_bindings(S->comps->data.function.args[i], S->binds,
-                                 xv, S->n, S->opts);
+                                 xv, S->n, &S->qopts);
+}
+
+/* The EvaluationMonitor, once for the evaluation of the function at the point
+ * xv (it fired once per COMPONENT, and never on the compiled path). */
+static void fr_sys_point_monitor(const FrSys* S, Expr* const* xv) {
+    if (!S->opts->eval_monitor || eval_unwind_pending()) return;
+    for (size_t q = 0; q < S->n; q++) fr_bind_set(&S->binds[q], xv[q]);
+    eval_clock_bump();
+    fr_fire_monitor(S->opts->eval_monitor);
 }
 
 /* Measure the component widths by evaluating every component at the start
@@ -2474,6 +2915,8 @@ static bool fr_sys_setup(FrSys* S, bool machine) {
     for (size_t i = 0; i < m; i++) {
         size_t row = S->off[i];
         if (S->w[i] != 1) { S->fd_comp[i] = true; continue; }
+        /* Jacobian -> "FiniteDifference": every row differenced */
+        if (S->opts->jac_mode == FR_JAC_FD) { S->fd_comp[i] = true; continue; }
         Expr* fi = S->comps->data.function.args[i];
         Expr** jr = malloc(sizeof(Expr*) * (n > 0 ? n : 1));
         bool usable = true;
@@ -2498,7 +2941,10 @@ static bool fr_sys_setup(FrSys* S, bool machine) {
     }
     for (size_t i = 0; i < m; i++) if (S->fd_comp[i]) S->any_fd = true;
 
-    if (machine) {
+    /* Not under an EvaluationMonitor: it runs once per evaluation with the
+     * variables bound, which only the interpreted path does (as in the scalar
+     * fast path, fr_eval_with_bindings) -- a compiled system never fired it. */
+    if (machine && !S->opts->eval_monitor) {
         /* Compile each scalar component and Jacobian entry as a function of all
          * n variables; structurally-zero entries are never compiled. */
         S->ac_f = calloc(m > 0 ? m : 1, sizeof(AutoCompiled*));
@@ -2535,6 +2981,11 @@ static bool fr_sys_resid_d(const FrSys* S, const double* x, double* F, bool only
     size_t n = S->n;
     Expr** xv = NULL;
     bool ok = true;
+    if (S->opts->eval_monitor) {
+        xv = malloc(sizeof(Expr*) * n);
+        for (size_t q = 0; q < n; q++) xv[q] = expr_new_real(x[q]);
+        fr_sys_point_monitor(S, xv);
+    }
     for (size_t i = 0; i < S->m && ok; i++) {
         if (only_fd && !S->fd_comp[i]) continue;
         size_t row = S->off[i];
@@ -2582,7 +3033,7 @@ static bool fr_sys_jacobian_d(const FrSys* S, const double* x, const double* F,
                 xv = malloc(sizeof(Expr*) * n);
                 for (size_t q = 0; q < n; q++) xv[q] = expr_new_real(x[q]);
             }
-            Expr* dv = fr_eval_with_bindings(S->jac[r][j], S->binds, xv, n, S->opts);
+            Expr* dv = fr_eval_with_bindings(S->jac[r][j], S->binds, xv, n, &S->qopts);
             ok = dv && fr_value_real_d(dv, &Jm[r * n + j]) && isfinite(Jm[r * n + j]);
             expr_free(dv);
         }
@@ -2605,46 +3056,128 @@ static bool fr_sys_jacobian_d(const FrSys* S, const double* x, const double* F,
     return ok;
 }
 
-/* Solve J dx = F (n x n, row-major, both overwritten) by Gaussian elimination
- * with partial pivoting.  False when J is singular. */
-static bool fr_lu_solve_d(double* J, double* F, double* dx, size_t n) {
+/* LU factorisation with partial pivoting of J (n x n, row-major, in place):
+ * piv[col] is the row swapped into position col.  False when a pivot column is
+ * exactly zero (J singular). */
+static bool fr_lu_factor_d(double* J, size_t* piv, size_t n) {
     for (size_t col = 0; col < n; col++) {
-        size_t piv = col;
+        size_t p = col;
         double maxv = fabs(J[col * n + col]);
         for (size_t r = col + 1; r < n; r++) {
             double v = fabs(J[r * n + col]);
-            if (v > maxv) { maxv = v; piv = r; }
+            if (v > maxv) { maxv = v; p = r; }
         }
         if (maxv == 0.0) return false;
-        if (piv != col) {
-            for (size_t j = col; j < n; j++) {
-                double t = J[col * n + j]; J[col * n + j] = J[piv * n + j]; J[piv * n + j] = t;
+        piv[col] = p;
+        if (p != col)
+            for (size_t j = 0; j < n; j++) {
+                double t = J[col * n + j]; J[col * n + j] = J[p * n + j]; J[p * n + j] = t;
             }
-            double t = F[col]; F[col] = F[piv]; F[piv] = t;
-        }
         for (size_t r = col + 1; r < n; r++) {
             double mlt = J[r * n + col] / J[col * n + col];
+            J[r * n + col] = mlt;                         /* L below the diagonal */
             if (mlt == 0.0) continue;
-            for (size_t j = col; j < n; j++) J[r * n + j] -= mlt * J[col * n + j];
-            F[r] -= mlt * F[col];
+            for (size_t j = col + 1; j < n; j++) J[r * n + j] -= mlt * J[col * n + j];
         }
     }
-    for (size_t i = n; i-- > 0; ) {
-        double s = F[i];
-        for (size_t j = i + 1; j < n; j++) s -= J[i * n + j] * dx[j];
-        dx[i] = s / J[i * n + i];
-    }
     return true;
+}
+
+/* Solve with the factors of fr_lu_factor_d: dx = J^-1 b (b is not changed; dx
+ * may not alias b). */
+static void fr_lu_apply_d(const double* LU, const size_t* piv, const double* b,
+                          double* dx, size_t n) {
+    memcpy(dx, b, sizeof(double) * n);
+    /* whole rows were swapped (L included), so P b first, then L and U */
+    for (size_t col = 0; col < n; col++)
+        if (piv[col] != col) { double t = dx[col]; dx[col] = dx[piv[col]]; dx[piv[col]] = t; }
+    for (size_t col = 0; col < n; col++)
+        for (size_t r = col + 1; r < n; r++) dx[r] -= LU[r * n + col] * dx[col];
+    for (size_t i = n; i-- > 0; ) {
+        double sum = dx[i];
+        for (size_t j = i + 1; j < n; j++) sum -= LU[i * n + j] * dx[j];
+        dx[i] = sum / LU[i * n + i];
+    }
+}
+
+/* The step of a singular Jacobian.  When J dx = F is still consistent (a
+ * linear system with dependent equations, two equations with the same
+ * gradient), Newton's correction is not unique, and the reference takes the
+ * one of least norm: from {0, 0}, x + y == 1 && 2 x + 2 y == 2 goes to
+ * {1/2, 1/2} in one step.  That is LeastSquares[J, F], which is the
+ * minimum-norm solution for a rank-deficient J, at machine precision here and
+ * at the working precision in the MPFR twin.  It is a solution only when the
+ * residual J dx - F vanishes to the working precision; otherwise the equations
+ * are inconsistent at x and the caller reports FindRoot::jsing.  `J` and `F`
+ * are borrowed (the Jacobian BEFORE factorisation); dx is written on success. */
+static bool fr_minnorm_eval(Expr* Je, Expr* Fe, Expr** out) {
+    mth_msg_suppress_push();
+    arith_warnings_mute_push();
+    unsigned long fired = mth_msg_fired_count();
+    /* the solution may come back as a packed buffer: materialised */
+    Expr* call = expr_new_function(expr_new_symbol("LeastSquares"), (Expr*[]){ Je, Fe }, 2);
+    *out = pack_eval_plain(call);
+    expr_free(call);
+    mth_msg_fired_restore(fired);
+    arith_warnings_mute_pop();
+    mth_msg_suppress_pop();
+    return *out != NULL;
+}
+
+static bool fr_minnorm_solve_d(const double* J, const double* F, double* dx, size_t n) {
+    Expr** rows = malloc(sizeof(Expr*) * n);
+    Expr** fv = malloc(sizeof(Expr*) * n);
+    for (size_t i = 0; i < n; i++) {
+        Expr** e = malloc(sizeof(Expr*) * n);
+        for (size_t j = 0; j < n; j++) e[j] = expr_new_real(J[i * n + j]);
+        rows[i] = expr_new_function(expr_new_symbol(SYM_List), e, n);
+        free(e);
+        fv[i] = expr_new_real(F[i]);
+    }
+    Expr* Je = expr_new_function(expr_new_symbol(SYM_List), rows, n);
+    Expr* Fe = expr_new_function(expr_new_symbol(SYM_List), fv, n);
+    free(rows); free(fv);
+    Expr* sol = NULL;
+    bool ok = fr_minnorm_eval(Je, Fe, &sol) && fr_is_list_n(sol, n);
+    for (size_t i = 0; ok && i < n; i++)
+        ok = fr_expr_to_double_real(sol->data.function.args[i], &dx[i]) && isfinite(dx[i]);
+    expr_free(sol);
+    /* consistency: |J dx - F| within the noise of the products */
+    double fmax = fr_maxabs_d(F, n);
+    for (size_t i = 0; ok && i < n; i++) {
+        double r = -F[i], sc = fabs(F[i]);
+        for (size_t j = 0; j < n; j++) { r += J[i * n + j] * dx[j]; sc += fabs(J[i * n + j] * dx[j]); }
+        if (fabs(r) > 1e3 * n * DBL_EPSILON * (sc + fmax)) ok = false;
+    }
+    return ok;
+}
+
+/* Newton's correction dx = J^-1 F at machine precision for the iteration's
+ * Jacobian Jm (destroyed: on return it holds the LU factors used by later
+ * fr_lu_apply_d calls; when *factored is false the matrix is in Jcopy).
+ * A singular J falls back to the least-norm correction (fr_minnorm_solve_d),
+ * which needs the matrix itself, so it is copied first.  False (the system is
+ * inconsistent at x) after nothing: the caller reports ::jsing. */
+static bool fr_newton_correction_d(double* Jm, double* Jcopy, size_t* piv, const double* F,
+                                   double* dx, size_t n, bool* factored) {
+    memcpy(Jcopy, Jm, sizeof(double) * n * n);
+    *factored = fr_lu_factor_d(Jm, piv, n);
+    if (*factored) { fr_lu_apply_d(Jm, piv, F, dx, n); return true; }
+    return fr_minnorm_solve_d(Jcopy, F, dx, n);
 }
 
 /* Newton's iteration for a system at machine precision, with a backtracking
  * line search on the residual max-norm: a full step that increases the
  * residual, or lands where the function is not real (an ODE that blows up, a
- * Log of a negative intermediate), is halved -- up to FR_LS_MAX times, keeping
- * the best trial -- instead of being taken blindly, which is what sent a
- * shooting solve from a good start off to a far branch or a failed evaluation.
- * Converged when the residual and the step are within the AccuracyGoal, or the
- * step is within the PrecisionGoal relative to x. */
+ * Log of a negative intermediate), is shortened -- keeping the best trial --
+ * instead of being taken blindly, which is what sent a shooting solve from a
+ * good start off to a far branch or a failed evaluation.  StepControl -> None
+ * takes every full step.  UpdateJacobian -> n re-evaluates (and refactors) the
+ * Jacobian every n steps, the chord iteration in between.  A singular
+ * Jacobian takes the least-norm correction while the linearised equations are
+ * consistent, and otherwise stops with FindRoot::jsing at the point reached,
+ * as the reference does.  Converged when the residual and the step are within
+ * the AccuracyGoal, or the step is within the PrecisionGoal relative to x. */
 static Expr* fr_run_newton_system_real(FrSys* S, double* x_vec) {
     const FrOpts* opts = S->opts;
     size_t n = S->n;
@@ -2654,12 +3187,15 @@ static Expr* fr_run_newton_system_real(FrSys* S, double* x_vec) {
     double* Ft = malloc(sizeof(double) * n);
     double* Fb = malloc(sizeof(double) * n);
     double* Jm = malloc(sizeof(double) * (n * n > 0 ? n * n : 1));
+    double* Jc = malloc(sizeof(double) * (n * n > 0 ? n * n : 1));
+    size_t* piv = malloc(sizeof(size_t) * (n ? n : 1));
     double* dx = malloc(sizeof(double) * n);
     double* xt = malloc(sizeof(double) * n);
     double* xb = malloc(sizeof(double) * n);
     Expr* result = NULL;
-    bool converged = false;
+    bool converged = false, factored = false;
     double resid = INFINITY, xmag = 0.0;
+    bool full_steps = opts->step_control == FR_STEP_NONE;
 
     if (!fr_sys_resid_d(S, x_vec, F, false)) {
         fr_warn("nlnum", "the function is not a list of real numbers at the start point");
@@ -2671,14 +3207,18 @@ static Expr* fr_run_newton_system_real(FrSys* S, double* x_vec) {
     if (resid < tol_acc) { converged = true; goto build; }
 
     for (int64_t k = 0; k < opts->max_iter; k++) {
-        if (!fr_sys_jacobian_d(S, x_vec, F, Jm)) {
-            fr_warn("nlnum", "non-real Jacobian during iteration");
-            goto done;
-        }
-        memcpy(Ft, F, sizeof(double) * n);
-        if (!fr_lu_solve_d(Jm, Ft, dx, n)) {
-            fr_warn("dsing", "Jacobian is singular at iteration %lld", (long long)k);
-            goto done;
+        if (!factored || k % opts->update_jacobian == 0) {
+            if (!fr_sys_jacobian_d(S, x_vec, F, Jm)) {
+                fr_warn("nlnum", "non-real Jacobian during iteration");
+                goto done;
+            }
+            if (!fr_newton_correction_d(Jm, Jc, piv, F, dx, n, &factored)) {
+                fr_warn_jsing_d(S->binds, x_vec, n);
+                converged = true;            /* the reference returns the point */
+                goto build;
+            }
+        } else {
+            fr_lu_apply_d(Jm, piv, F, dx, n);  /* the chord step: J kept */
         }
         for (size_t i = 0; i < n; i++) {
             dx[i] *= opts->damping;
@@ -2692,19 +3232,19 @@ static Expr* fr_run_newton_system_real(FrSys* S, double* x_vec) {
          * precision goal (the residual is then in the noise of f, where it
          * need not fall), and keeping the best trial. */
         double lam = 1.0, best = INFINITY, best_lam = 0.0;
-        double clip = fr_ls_clip(fr_maxabs_d(dx, n), xmag);
+        double clip = fr_ls_clip(fr_maxabs_d(dx, n), xmag);   /* None too */
         for (size_t i = 0; i < n; i++) dx[i] *= clip;
         double dmax = fr_maxabs_d(dx, n), steptol = (xmag + 1e-300) * tol_prec;
         bool have = false;
         for (;;) {
             for (size_t i = 0; i < n; i++) xt[i] = x_vec[i] - lam * dx[i];
             double rt = fr_sys_resid_d(S, xt, Ft, false) ? fr_maxabs_d(Ft, n) : NAN;
-            if (rt < best) {
+            if (rt < best || (full_steps && !isnan(rt))) {
                 best = rt; best_lam = lam; have = true;
                 memcpy(xb, xt, sizeof(double) * n);
                 memcpy(Fb, Ft, sizeof(double) * n);
             }
-            if (rt < resid || lam * dmax < steptol) break;
+            if (full_steps || rt < resid || lam * dmax < steptol) break;
             lam = fr_ls_next_lambda(lam, clip, rt / resid);
         }
         if (!have) {
@@ -2733,7 +3273,180 @@ build: {
         free(vals);
     }
 done:
-    free(F); free(Ft); free(Fb); free(Jm); free(dx); free(xt); free(xb);
+    free(F); free(Ft); free(Fb); free(Jm); free(Jc); free(piv); free(dx); free(xt); free(xb);
+    return result;
+}
+
+/* Euclidean norm of an n-vector. */
+static double fr_norm2_d(const double* v, size_t n) {
+    double s = 0.0, m = fr_maxabs_d(v, n);
+    if (m == 0.0 || !isfinite(m)) return m;
+    for (size_t i = 0; i < n; i++) { double t = v[i] / m; s += t * t; }
+    return m * sqrt(s);
+}
+
+/* Method -> "AffineCovariantNewton": Deuflhard's damped Newton iteration
+ * (NLEQ-ERR; P. Deuflhard, Newton Methods for Nonlinear Problems, Springer
+ * 2004, sec. 3.3), for a system at machine precision -- a scalar equation is
+ * the system of one.  The trial factor is bounded by Newton's maximum step
+ * (fr_ls_clip), and the minimum factor scales with that bound.
+ *
+ * With dx = J(x)^-1 F(x) the Newton correction, a damping factor lam is
+ * accepted when the SIMPLIFIED correction at the trial, dxb = J(x)^-1
+ * F(x - lam dx) (the old Jacobian's factors, no new evaluation of J), passes
+ * the restricted natural monotonicity test
+ *     theta = |dxb| / |dx| <= 1 - lam/4.
+ * Both corrections are measured in the domain, so the test -- unlike a test
+ * on |F| -- does not change when the equations are rescaled or mixed (affine
+ * covariance).  A failed trial is retried at
+ *     lam' = min(mu, lam/2),   mu = |dx| lam^2 / (2 |dxb - (1 - lam) dx|),
+ * the minimiser of the local Kantorovich model, but never below lam/10 (NLEQ1's
+ * bound FCBND: the quadratic model badly underestimates an exponential's
+ * curvature -- Exp[x] == 10^6 from x = 10 would retry at 5 10^-5 and stop);
+ * an accepted one whose model
+ * damping min(1, mu) is at least 4 lam is retried at that larger factor once.
+ * The first trial of the next step is predicted from the last two corrections,
+ *     lam0 = min(1, |dx_prev| |dxb_prev| lam_prev / (|dxb_prev - dx| |dx|)).
+ * "InitialDampingFactor" is the first step's trial (default 1),
+ * "MinimumDampingFactor" the floor below which the iteration stops with
+ * ::lstol at the last point (default 1/10000).  A trial where the function has
+ * no real value is halved.  Stopping, the singular-Jacobian step and the
+ * messages are those of fr_run_newton_system_real. */
+static Expr* fr_run_acn_system_real(FrSys* S, double* x_vec) {
+    const FrOpts* opts = S->opts;
+    size_t n = S->n;
+    double tol_acc  = pow(10.0, -opts->acc_goal_digits);
+    double tol_prec = pow(10.0, -opts->prec_goal_digits);
+    size_t nn = n * n > 0 ? n * n : 1;
+    double* F   = malloc(sizeof(double) * n);
+    double* Ft  = malloc(sizeof(double) * n);
+    double* Jm  = malloc(sizeof(double) * nn);
+    double* Jc  = malloc(sizeof(double) * nn);
+    size_t* piv = malloc(sizeof(size_t) * (n ? n : 1));
+    double* dx  = malloc(sizeof(double) * n);
+    double* dxb = malloc(sizeof(double) * n);
+    double* dxbp = malloc(sizeof(double) * n);   /* the last accepted dxb */
+    double* w   = malloc(sizeof(double) * n);
+    double* xt  = malloc(sizeof(double) * n);
+    Expr* result = NULL;
+    bool converged = false, factored = false, have_prev = false;
+    double resid = INFINITY, xmag = 0.0;
+    double lam_prev = 1.0, ndx_prev = 0.0, ndxb_prev = 0.0;
+
+    if (!fr_sys_resid_d(S, x_vec, F, false)) {
+        fr_warn("nlnum", "the function is not a list of real numbers at the start point");
+        goto done;
+    }
+    resid = fr_maxabs_d(F, n);
+    xmag = fr_maxabs_d(x_vec, n);
+    if (resid < tol_acc) { converged = true; goto build; }
+
+    for (int64_t k = 0; k < opts->max_iter; k++) {
+        if (!fr_sys_jacobian_d(S, x_vec, F, Jm)) {
+            fr_warn("nlnum", "non-real Jacobian during iteration");
+            goto done;
+        }
+        if (!fr_newton_correction_d(Jm, Jc, piv, F, dx, n, &factored)) {
+            fr_warn_jsing_d(S->binds, x_vec, n);
+            converged = true;
+            goto build;
+        }
+        for (size_t i = 0; i < n; i++) {
+            dx[i] *= opts->damping;
+            if (!isfinite(dx[i])) {
+                fr_warn("noconv", "divergence during system Newton");
+                goto done;
+            }
+        }
+        double ndx = fr_norm2_d(dx, n);
+        if (ndx == 0.0) { converged = true; break; }
+        /* lam_max: Newton's maximum step (fr_ls_clip), so a trial never goes
+         * further than FR_MAX_REL_STEP (|x| + 1) -- from 0, Exp[x] == 10^6
+         * would otherwise try Exp[10^6]; the floor scales with it */
+        double lam_max = fr_ls_clip(fr_maxabs_d(dx, n), xmag);
+        double lam_floor = opts->acn_lambda_min * lam_max;
+        /* the predicted damping factor */
+        double lam = opts->acn_lambda0;
+        if (have_prev) {
+            for (size_t i = 0; i < n; i++) w[i] = dxbp[i] - dx[i];
+            double den = fr_norm2_d(w, n) * ndx;
+            double mu = den > 0.0 ? ndx_prev * ndxb_prev * lam_prev / den : INFINITY;
+            lam = mu < 1.0 ? mu : 1.0;
+        }
+        if (lam > lam_max) lam = lam_max;
+        if (lam < lam_floor) lam = lam_floor;
+        bool retried_up = false;
+        double ndxb = 0.0;
+        for (;;) {
+            for (size_t i = 0; i < n; i++) xt[i] = x_vec[i] - lam * dx[i];
+            bool ok_t = fr_sys_resid_d(S, xt, Ft, false);
+            double lam_new;
+            if (!ok_t) {
+                lam_new = 0.5 * lam;            /* no value there: halve */
+            } else {
+                if (factored) fr_lu_apply_d(Jm, piv, Ft, dxb, n);
+                else if (!fr_minnorm_solve_d(Jc, Ft, dxb, n)) {
+                    fr_warn_jsing_d(S->binds, x_vec, n);
+                    converged = true;
+                    goto build;
+                }
+                ndxb = fr_norm2_d(dxb, n);
+                double theta = ndxb / ndx;
+                for (size_t i = 0; i < n; i++) w[i] = dxb[i] - (1.0 - lam) * dx[i];
+                double nw = fr_norm2_d(w, n);
+                double mu = nw > 0.0 ? 0.5 * ndx * lam * lam / nw : INFINITY;
+                bool tiny = fr_maxabs_d(Ft, n) < tol_acc
+                         || lam * fr_maxabs_d(dx, n) < (xmag + 1e-300) * tol_prec;
+                if (theta <= 1.0 - 0.25 * lam || tiny) {
+                    double up = mu < lam_max ? mu : lam_max;
+                    if (!retried_up && lam < lam_max && up >= 4.0 * lam && !tiny) {
+                        retried_up = true;
+                        lam = up;
+                        continue;
+                    }
+                    break;                       /* accepted */
+                }
+                lam_new = mu < 0.5 * lam ? mu : 0.5 * lam;
+                if (!(lam_new >= FR_ACN_FCBND * lam)) lam_new = FR_ACN_FCBND * lam;
+            }
+            if (!(lam_new >= lam_floor)) {
+                if (!ok_t && lam <= lam_floor) {
+                    fr_warn("nlnum", "the function is not a list of real numbers near the iterate");
+                    goto done;
+                }
+                fr_warn("lstol", FR_LSTOL_MSG);
+                converged = true;                /* the last point, as Newton's ::lstol */
+                goto build;
+            }
+            lam = lam_new;
+        }
+        double max_step = lam * fr_maxabs_d(dx, n);
+        memcpy(x_vec, xt, sizeof(double) * n);
+        memcpy(F, Ft, sizeof(double) * n);
+        memcpy(dxbp, dxb, sizeof(double) * n);
+        have_prev = true;
+        lam_prev = lam; ndx_prev = ndx; ndxb_prev = ndxb;
+        fr_fire_monitor(opts->step_monitor);
+        resid = fr_maxabs_d(F, n);
+        xmag = fr_maxabs_d(x_vec, n);
+        bool acc_ok = (resid < tol_acc) && (max_step < tol_acc);
+        bool prec_ok = (max_step < (xmag + 1e-300) * tol_prec);
+        if (resid == 0.0 || acc_ok || prec_ok) { converged = true; break; }
+    }
+    if (!converged) {
+        fr_warn("cvmit", "failed to converge within %lld iterations",
+                (long long)opts->max_iter);
+        fr_warn_goal(opts, resid, xmag);
+    }
+build: {
+        Expr** vals = malloc(sizeof(Expr*) * (n ? n : 1));
+        for (size_t i = 0; i < n; i++) vals[i] = expr_new_real(x_vec[i]);
+        result = fr_build_rule_list(S->vars, vals, n);
+        free(vals);
+    }
+done:
+    free(F); free(Ft); free(Jm); free(Jc); free(piv); free(dx); free(dxb); free(dxbp);
+    free(w); free(xt);
     return result;
 }
 
@@ -2765,6 +3478,7 @@ static bool fr_sys_resid_m(const FrSys* S, mpfr_t* x, mpfr_t* F, bool only_fd) {
     Expr** xv = malloc(sizeof(Expr*) * (n > 0 ? n : 1));
     for (size_t q = 0; q < n; q++) xv[q] = expr_new_mpfr_copy(x[q]);
     bool ok = true;
+    fr_sys_point_monitor(S, xv);
     for (size_t i = 0; i < S->m && ok; i++) {
         if (only_fd && !S->fd_comp[i]) continue;
         size_t row = S->off[i];
@@ -2799,7 +3513,7 @@ static bool fr_sys_jacobian_m(const FrSys* S, mpfr_t* x, mpfr_t* F, mpfr_t* Jm) 
         if (!S->jac[r]) continue;
         for (size_t j = 0; j < n && ok; j++) {
             if (S->jz[r * n + j]) { mpfr_set_zero(Jm[r * n + j], +1); continue; }
-            Expr* dv = fr_eval_with_bindings(S->jac[r][j], S->binds, xv, n, S->opts);
+            Expr* dv = fr_eval_with_bindings(S->jac[r][j], S->binds, xv, n, &S->qopts);
             ok = fr_value_real_m(dv, bits, Jm[r * n + j]);
             expr_free(dv);
         }
@@ -2876,6 +3590,55 @@ static void fr_maxabs_m(mpfr_t out, mpfr_t* v, size_t n) {
         if (mpfr_cmpabs(v[i], out) > 0) mpfr_abs(out, v[i], MPFR_RNDN);
 }
 
+/* fr_minnorm_solve_d at the working precision: LeastSquares of the MPFR
+ * matrix (J, F borrowed), consistent to 2^(10 - p) of the products. */
+static bool fr_minnorm_solve_m(mpfr_t* J, mpfr_t* F, mpfr_t* dx, size_t n, long bits) {
+    Expr** rows = malloc(sizeof(Expr*) * (n ? n : 1));
+    Expr** fv = malloc(sizeof(Expr*) * (n ? n : 1));
+    for (size_t i = 0; i < n; i++) {
+        Expr** e = malloc(sizeof(Expr*) * (n ? n : 1));
+        for (size_t j = 0; j < n; j++) e[j] = expr_new_mpfr_copy(J[i * n + j]);
+        rows[i] = expr_new_function(expr_new_symbol(SYM_List), e, n);
+        free(e);
+        fv[i] = expr_new_mpfr_copy(F[i]);
+    }
+    Expr* Je = expr_new_function(expr_new_symbol(SYM_List), rows, n);
+    Expr* Fe = expr_new_function(expr_new_symbol(SYM_List), fv, n);
+    free(rows); free(fv);
+    Expr* sol = NULL;
+    bool ok = fr_minnorm_eval(Je, Fe, &sol) && fr_is_list_n(sol, n);
+    for (size_t i = 0; ok && i < n; i++)
+        ok = fr_value_real_m(sol->data.function.args[i], bits, dx[i]);
+    expr_free(sol);
+    mpfr_t r, sc, t, fmax;
+    mpfr_inits2(bits, r, sc, t, fmax, (mpfr_ptr)0);
+    fr_maxabs_m(fmax, F, n);
+    for (size_t i = 0; ok && i < n; i++) {
+        mpfr_neg(r, F[i], MPFR_RNDN);
+        mpfr_abs(sc, F[i], MPFR_RNDN);
+        mpfr_add(sc, sc, fmax, MPFR_RNDN);
+        for (size_t j = 0; j < n; j++) {
+            mpfr_mul(t, J[i * n + j], dx[j], MPFR_RNDN);
+            mpfr_add(r, r, t, MPFR_RNDN);
+            mpfr_abs(t, t, MPFR_RNDN);
+            mpfr_add(sc, sc, t, MPFR_RNDN);
+        }
+        mpfr_mul_2si(sc, sc, 10 - numeric_width_precision_bits(bits), MPFR_RNDN);
+        mpfr_mul_ui(sc, sc, (unsigned long)n, MPFR_RNDN);
+        if (mpfr_cmpabs(r, sc) > 0) ok = false;
+    }
+    mpfr_clears(r, sc, t, fmax, (mpfr_ptr)0);
+    return ok;
+}
+
+static void fr_warn_jsing_m(const FrVarBind* binds, mpfr_t* x, size_t n) {
+    Expr** vals = calloc(n ? n : 1, sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) vals[i] = expr_new_mpfr_copy(x[i]);
+    fr_warn_jsing(binds, vals, n);
+    for (size_t i = 0; i < n; i++) expr_free(vals[i]);
+    free(vals);
+}
+
 /* Newton for a system at WorkingPrecision -> p: the machine solver's
  * iteration (backtracking included) with every value, the Jacobian and the
  * elimination in MPFR at p bits.  Before it existed a system ignored the
@@ -2896,6 +3659,9 @@ static Expr* fr_run_newton_system_mpfr(FrSys* S, Expr* const* x0s) {
     mpfr_t* xb = fr_mpfr_alloc(n, bits);
     mpfr_t* dx = fr_mpfr_alloc(n, bits);
     mpfr_t* Jm = fr_mpfr_alloc(n * n, bits);
+    mpfr_t* Jk = fr_mpfr_alloc(n * n, bits);   /* the Jacobian itself (Jm is factored) */
+    bool have_jk = false;
+    bool full_steps = opts->step_control == FR_STEP_NONE;
     mpfr_t tol_acc, tol_prec, resid, rt, best, dmax, step, prev_step, xmag, lim, im;
     mpfr_inits2(bits, tol_acc, tol_prec, resid, rt, best, dmax, step, prev_step,
                 xmag, lim, im, (mpfr_ptr)0);
@@ -2920,15 +3686,27 @@ static Expr* fr_run_newton_system_mpfr(FrSys* S, Expr* const* x0s) {
     if (mpfr_zero_p(resid)) { converged = true; goto build; }
 
     for (int64_t k = 0; k < opts->max_iter; k++) {
-        if (!fr_sys_jacobian_m(S, x, F, Jm)) {
-            fr_warn("nlnum", "non-real Jacobian during iteration");
-            goto done;
+        /* UpdateJacobian -> m: a new Jacobian every m steps (the chord step,
+         * with the kept one, between) */
+        if (!have_jk || k % opts->update_jacobian == 0) {
+            if (!fr_sys_jacobian_m(S, x, F, Jk)) {
+                fr_warn("nlnum", "non-real Jacobian during iteration");
+                goto done;
+            }
+            have_jk = true;
         }
+        for (size_t i = 0; i < n * n; i++) mpfr_set(Jm[i], Jk[i], MPFR_RNDN);
         for (size_t i = 0; i < n; i++) mpfr_set(Ft[i], F[i], MPFR_RNDN);
         if (!fr_lu_solve_m(Jm, Ft, dx, n, bits)) {
             if (polished >= 0) { converged = true; break; }
-            fr_warn("dsing", "Jacobian is singular at iteration %lld", (long long)k);
-            goto done;
+            /* singular: the least-norm correction while consistent, else
+             * ::jsing and the point reached (fr_newton_correction_d) */
+            if (!fr_minnorm_solve_m(Jk, F, dx, n, bits)) {
+                fr_warn_jsing_m(S->binds, x, n);
+                converged = true;
+                goto build;
+            }
+            have_jk = false;                 /* re-evaluate at the next point */
         }
         for (size_t i = 0; i < n; i++) {
             mpfr_mul_d(dx[i], dx[i], opts->damping, MPFR_RNDN);
@@ -2942,7 +3720,7 @@ static Expr* fr_run_newton_system_mpfr(FrSys* S, Expr* const* x0s) {
         fr_maxabs_m(dmax, dx, n);
         fr_maxabs_m(xmag, x, n);
         /* the line search's step clip (fr_ls_clip), the factor into rt */
-        double clip = fr_ls_clip_m(rt, dmax, xmag);
+        double clip = fr_ls_clip_m(rt, dmax, xmag);          /* None too */
         if (mpfr_cmp_ui(rt, 1) < 0) {
             for (size_t i = 0; i < n; i++) mpfr_mul(dx[i], dx[i], rt, MPFR_RNDN);
             mpfr_mul(dmax, dmax, rt, MPFR_RNDN);
@@ -2964,7 +3742,7 @@ static Expr* fr_run_newton_system_mpfr(FrSys* S, Expr* const* x0s) {
             bool ok_t = fr_sys_resid_m(S, xt, Ft, false);
             if (ok_t) {
                 fr_maxabs_m(rt, Ft, n);
-                if (mpfr_cmp(rt, best) < 0) {
+                if (mpfr_cmp(rt, best) < 0 || full_steps) {
                     mpfr_set(best, rt, MPFR_RNDN);
                     best_lam = lam; have = true;
                     for (size_t i = 0; i < n; i++) {
@@ -2974,7 +3752,7 @@ static Expr* fr_run_newton_system_mpfr(FrSys* S, Expr* const* x0s) {
                 }
             }
             mpfr_mul_d(step, dmax, lam, MPFR_RNDN);
-            if ((ok_t && mpfr_cmp(rt, resid) < 0) || mpfr_cmp(step, lim) < 0) break;
+            if (full_steps || (ok_t && mpfr_cmp(rt, resid) < 0) || mpfr_cmp(step, lim) < 0) break;
             double ratio = NAN;
             if (ok_t) {                       /* rt / resid, as a double */
                 mpfr_div(rt, rt, resid, MPFR_RNDN);
@@ -3026,7 +3804,7 @@ build: {
 done:
     fr_mpfr_release(x, n); fr_mpfr_release(F, n); fr_mpfr_release(Ft, n);
     fr_mpfr_release(Fb, n); fr_mpfr_release(xt, n); fr_mpfr_release(xb, n);
-    fr_mpfr_release(dx, n); fr_mpfr_release(Jm, n * n);
+    fr_mpfr_release(dx, n); fr_mpfr_release(Jm, n * n); fr_mpfr_release(Jk, n * n);
     mpfr_clears(tol_acc, tol_prec, resid, rt, best, dmax, step, prev_step,
                 xmag, lim, im, (mpfr_ptr)0);
     return result;
@@ -3037,6 +3815,38 @@ done:
 /* ------------------------------------------------------------------ *
  *  Entry point                                                        *
  * ------------------------------------------------------------------ */
+
+/* At a WorkingPrecision above machine precision, machine numbers in the
+ * function -- literal, or reached through a symbol's value (c = 0.1) -- would
+ * make every evaluation a machine one, and the root, tagged with the working
+ * precision, wrong from the 17th digit.  As in the reference, FindRoot::precw
+ * (once per call) and the function is lifted to the working precision:
+ * SetPrecision of its evaluated form, with the variables already blocked.
+ * Returns the lifted form of `held` (owned) or NULL to keep `held` as is.
+ * The escalated rerun of a machine solve asked for machine numbers: none. */
+static Expr* fr_precw_lift_held(const Expr* held, FrOpts* opts) {
+#ifdef USE_MPFR
+    if (!held || opts->prec_mode != FR_PREC_MPFR || opts->escalated) return NULL;
+    char dt[48];
+    double d = opts->wp_digits;
+    if (d == floor(d) && d < 1e15) snprintf(dt, sizeof dt, "%.0f.", d);
+    else snprintf(dt, sizeof dt, "%.15g", d);
+    return fm_precw_lift("FindRoot", held, d, dt, &opts->precw_warned, NULL);
+#else
+    (void)held; (void)opts;
+    return NULL;
+#endif
+}
+
+/* The function and a user Jacobian through fr_precw_lift_held: *f_io and
+ * opts->jacobian are replaced by their lifted forms, which the caller frees
+ * through *f_own / *jac_own. */
+static void fr_precw_lift_inputs(Expr** f_io, FrOpts* opts, Expr** f_own, Expr** jac_own) {
+    *f_own = fr_precw_lift_held(*f_io, opts);
+    if (*f_own) *f_io = *f_own;
+    *jac_own = fr_precw_lift_held(opts->jacobian, opts);
+    if (*jac_own) opts->jacobian = *jac_own;
+}
 
 /* One scalar root-finding problem, as the entry point decoded it.  All
  * pointers borrowed. */
@@ -3056,12 +3866,12 @@ static Expr* fr_solve_scalar(const FrScalarProblem* P, FrVarBind* bind,
                              const FrOpts* opts) {
     if (P->method == FR_METHOD_BRENT) {
         /* Brent accepts a {var, x0, x1} pair as the bracket, or a
-         * full {var, xstart, xmin, xmax} spec. */
+         * full {var, xstart, xmin, xmax} spec -- of real values. */
         Expr *ea, *eb;
         if (P->kind == FR_SPEC_BRACKET)        { ea = P->xmin; eb = P->xmax; }
         else if (P->kind == FR_SPEC_TWO_START) { ea = P->x0;   eb = P->x1;   }
         else {
-            fr_warn("brnoth", "Brent requires {var, a, b} or {var, xstart, xmin, xmax}");
+            fr_warn("bbrac", FR_BBRAC_MSG);
             return NULL;
         }
 #ifdef USE_MPFR
@@ -3071,27 +3881,46 @@ static Expr* fr_solve_scalar(const FrScalarProblem* P, FrVarBind* bind,
 #endif
         double a, b;
         if (!fr_expr_to_double_real(ea, &a) || !fr_expr_to_double_real(eb, &b)) {
-            fr_warn("nlnum", "Brent endpoints must be real numbers");
+            fr_warn("bbrac", FR_BBRAC_MSG);
             return NULL;
         }
         return fr_run_brent_real(P->f, bind, a, b, opts);
     } else if (P->method == FR_METHOD_SECANT) {
+        /* From a single start the reference takes 0 as the second point (1
+         * when the start is 0), read off its EvaluationMonitor. */
+        Expr* x1 = P->x1;
+        Expr* x1_own = NULL;
         if (P->kind != FR_SPEC_TWO_START) {
-            fr_warn("argt", "Secant requires a {var, x0, x1} spec");
-            return NULL;
+            double z;
+            bool zero = fr_expr_to_double_real(P->x0, &z) && z == 0.0;
+            x1 = x1_own = expr_new_integer(zero ? 1 : 0);
         }
+        Expr* r = NULL;
 #ifdef USE_MPFR
         if (opts->prec_mode == FR_PREC_MPFR) {
-            return fr_run_secant_mpfr_real(P->f, bind, P->x0, P->x1, opts);
+            r = fr_run_secant_mpfr_real(P->f, bind, P->x0, x1, opts);
+            expr_free(x1_own);
+            return r;
         }
 #endif
-        double x0, x1;
+        double x0, x1d;
         if (!fr_expr_to_double_real(P->x0, &x0)
-            || !fr_expr_to_double_real(P->x1, &x1)) {
+            || !fr_expr_to_double_real(x1, &x1d)) {
             fr_warn("nlnum", "Secant starting points must be real numbers");
+        } else {
+            r = fr_run_secant_real(P->f, bind, x0, x1d, opts);
+        }
+        expr_free(x1_own);
+        return r;
+    } else if (P->method == FR_METHOD_ACN && opts->prec_mode == FR_PREC_MACHINE) {
+        /* "AffineCovariantNewton" from x0 (a bracket's xstart); at a
+         * WorkingPrecision above machine precision Newton's iteration runs */
+        double complex z0;
+        if (!fr_expr_to_complex(P->x0, &z0)) {
+            fr_warn("nlnum", "start point not numeric");
             return NULL;
         }
-        return fr_run_secant_real(P->f, bind, x0, x1, opts);
+        return fr_run_acn_scalar(P->f, P->deriv, bind, z0, !P->want_complex, opts);
     } else {
 #ifdef USE_MPFR
         if (opts->prec_mode == FR_PREC_MPFR) {
@@ -3465,6 +4294,14 @@ static Expr* findroot_impl(Expr* res) {
     opts.acc_goal_digits = NC_GOAL_MACHINE;
     opts.prec_goal_digits = NC_GOAL_AUTO;
     opts.damping = 1.0;
+    opts.step_control = FR_STEP_LINESEARCH;
+    opts.update_jacobian = 1;
+    opts.acn_lambda0 = 1.0;
+    opts.acn_lambda_min = 1e-4;
+    opts.jac_mode = FR_JAC_AUTO;
+    opts.no_compile = false;
+    opts.wp_digits = NUMERIC_MACHINE_PRECISION_DIGITS;
+    opts.precw_warned = false;
     opts.jacobian = NULL;
     opts.step_monitor = NULL;
     opts.eval_monitor = NULL;
@@ -3520,6 +4357,10 @@ static Expr* findroot_impl(Expr* res) {
     /* ============================================================== *
      *  System path                                                    *
      * ============================================================== */
+    if (is_system && opts.method == FR_METHOD_BRENT) {
+        fr_warn("bbrac", FR_BBRAC_MSG);                /* univariate only */
+        return NULL;
+    }
     if (is_system) {
         size_t nvars = var_spec->data.function.arg_count;
         Expr** vars = malloc(sizeof(Expr*) * nvars);
@@ -3527,6 +4368,7 @@ static Expr* findroot_impl(Expr* res) {
         for (size_t i = 0; i < nvars; i++) { vars[i] = NULL; x0s[i] = NULL; }
         FrVarBind* binds = calloc(nvars, sizeof(FrVarBind));
         Expr* fnorm = NULL;
+        Expr *f_lift = NULL, *jac_lift = NULL;   /* fr_precw_lift_inputs */
         Expr* out = NULL;
         double* xvec = NULL;
         FrSys sys;
@@ -3550,7 +4392,9 @@ static Expr* findroot_impl(Expr* res) {
             fr_bind_snapshot(&binds[i], vars[i]->data.symbol.name);
         }
 
-        fnorm = fr_normalize_eqn_list(f_raw);
+        Expr* f_sys = f_raw;
+        fr_precw_lift_inputs(&f_sys, &opts, &f_lift, &jac_lift);
+        fnorm = fr_normalize_eqn_list(f_sys);
         /* Check for complex starts (system complex path not in v1). */
         for (size_t i = 0; i < nvars; i++) {
             if (fr_is_complex_value(x0s[i])) {
@@ -3572,6 +4416,8 @@ static Expr* findroot_impl(Expr* res) {
         sys.vars = vars;
         sys.binds = binds;
         sys.opts = &opts;
+        sys.qopts = opts;
+        sys.qopts.eval_monitor = NULL;
         sys.w = malloc(sizeof(size_t) * (sys.m > 0 ? sys.m : 1));
         for (size_t i = 0; i < sys.m; i++) sys.w[i] = 1;
         if (sys.m != nvars) {
@@ -3600,14 +4446,15 @@ static Expr* findroot_impl(Expr* res) {
             free(xs);
             if (!wok) goto sys_cleanup;
         }
-        if (!fr_sys_setup(&sys, machine)) goto sys_cleanup;
+        if (!fr_sys_setup(&sys, machine && !opts.no_compile)) goto sys_cleanup;
 #ifdef USE_MPFR
-        if (!machine) {
+        if (!machine) {           /* AffineCovariantNewton too: Newton's iteration */
             out = fr_run_newton_system_mpfr(&sys, x0s);
             goto sys_cleanup;
         }
 #endif
-        out = fr_run_newton_system_real(&sys, xvec);
+        out = opts.method == FR_METHOD_ACN ? fr_run_acn_system_real(&sys, xvec)
+                                           : fr_run_newton_system_real(&sys, xvec);
 
     sys_cleanup:
         for (size_t i = 0; i < nvars; i++) fr_bind_restore(&binds[i]);
@@ -3618,6 +4465,8 @@ static Expr* findroot_impl(Expr* res) {
         free(xvec);
         fr_sys_free(&sys);
         expr_free(fnorm);
+        expr_free(f_lift);
+        expr_free(jac_lift);
         return out;
     }
 
@@ -3637,7 +4486,15 @@ static Expr* findroot_impl(Expr* res) {
     FrVarBind bind = {0};
     fr_bind_snapshot(&bind, var->data.symbol.name);
 
-    Expr* fnorm = fr_normalize_eqn(f_raw);
+    Expr *f_lift = NULL, *jac_lift = NULL;
+    Expr* f_one = f_raw;
+    fr_precw_lift_inputs(&f_one, &opts, &f_lift, &jac_lift);
+    /* {eq} in one variable is the equation eq (the reference's {x -> 1.41421}
+     * for FindRoot[{x^2 == 2}, {x, 1}]; longer lists are ::systno above) */
+    if (fr_is_list_expr(f_one) && f_one->data.function.arg_count == 1)
+        f_one = f_one->data.function.args[0];
+    Expr* fnorm = fr_normalize_eqn(f_one);
+    expr_free(f_lift);
     Expr* result = NULL;
 
     /* Choose method. */
@@ -3654,7 +4511,7 @@ static Expr* findroot_impl(Expr* res) {
     /* Auto-compile the function for the scalar, machine-precision, real path.
      * The compiled program has real inputs, so complex/MPFR searches never use
      * it (fr_eval_with_bindings guards on spec.mode and a real argument). */
-    if (!want_complex) {
+    if (!want_complex && !opts.no_compile) {     /* Compiled -> False: none */
         const Expr* vs[1] = { var };
         if (opts.prec_mode == FR_PREC_MACHINE) {
             opts.ac_f = autocompile_new(fnorm, vs, 1);
@@ -3673,11 +4530,11 @@ static Expr* findroot_impl(Expr* res) {
      * Derivative[..] (e.g. Zeta', PolyGamma order derivatives) -- Newton falls
      * back to a finite-difference derivative (deriv == NULL signals that). */
     Expr* deriv = NULL;
-    if (method == FR_METHOD_NEWTON) {
+    if (method == FR_METHOD_NEWTON || method == FR_METHOD_ACN) {
         if (opts.jacobian) {
             deriv = fr_scalar_jacobian(opts.jacobian);
             if (!deriv) goto scalar_cleanup;
-        } else {
+        } else if (opts.jac_mode != FR_JAC_FD) {  /* FD: deriv stays NULL */
             deriv = fr_compute_derivative(fnorm, var);
             if (deriv && fr_has_inert_derivative(deriv)) {
                 expr_free(deriv);
@@ -3736,6 +4593,7 @@ scalar_cleanup:
     autocompiled_free(opts.ac_d);
     autocompiled_free(opts.ac_d_prec);
     expr_free(fnorm);
+    expr_free(jac_lift);
     expr_free(x0_e); expr_free(x1_e); expr_free(xmin_e); expr_free(xmax_e);
 
     if (!result) return NULL;

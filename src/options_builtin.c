@@ -929,28 +929,45 @@ void options_register_defaults(void) {
     ob_add(&b, r_sym("Jacobian", "Automatic"));
     ob_add(&b, r_sym("EvaluationMonitor", "None"));
     ob_add(&b, r_sym("StepMonitor", "None"));
+    ob_add(&b, r_sym("Compiled", "Automatic"));
     ob_commit(&b, "FindRoot");
 
     ob_init(&b);
     ob_add(&b, r_sym("Method", "Automatic"));
     ob_add(&b, r_sym("WorkingPrecision", "MachinePrecision"));
-    ob_add(&b, r_int("MaxIterations", 500));
+    ob_add(&b, r_sym("MaxIterations", "Automatic"));
     ob_add(&b, r_sym("AccuracyGoal", "Automatic"));
     ob_add(&b, r_sym("PrecisionGoal", "Automatic"));
     ob_add(&b, r_sym("Gradient", "Automatic"));
     ob_add(&b, r_sym("EvaluationMonitor", "None"));
     ob_add(&b, r_sym("StepMonitor", "None"));
+    ob_add(&b, r_sym("Compiled", "Automatic"));
+    {   /* PerformanceGoal :> $PerformanceGoal (accepted; one search) */
+        Expr** ra = malloc(2 * sizeof(Expr*));
+        ra[0] = expr_new_symbol(SYM_PerformanceGoal);
+        ra[1] = expr_new_symbol("$PerformanceGoal");
+        ob_add(&b, expr_new_function(expr_new_symbol(SYM_RuleDelayed), ra, 2));
+        free(ra);
+    }
     ob_commit(&b, "FindMinimum");
 
     ob_init(&b);
     ob_add(&b, r_sym("Method", "Automatic"));
     ob_add(&b, r_sym("WorkingPrecision", "MachinePrecision"));
-    ob_add(&b, r_int("MaxIterations", 500));
+    ob_add(&b, r_sym("MaxIterations", "Automatic"));
     ob_add(&b, r_sym("AccuracyGoal", "Automatic"));
     ob_add(&b, r_sym("PrecisionGoal", "Automatic"));
     ob_add(&b, r_sym("Gradient", "Automatic"));
     ob_add(&b, r_sym("EvaluationMonitor", "None"));
     ob_add(&b, r_sym("StepMonitor", "None"));
+    ob_add(&b, r_sym("Compiled", "Automatic"));
+    {   /* PerformanceGoal :> $PerformanceGoal (accepted; one search) */
+        Expr** ra = malloc(2 * sizeof(Expr*));
+        ra[0] = expr_new_symbol(SYM_PerformanceGoal);
+        ra[1] = expr_new_symbol("$PerformanceGoal");
+        ob_add(&b, expr_new_function(expr_new_symbol(SYM_RuleDelayed), ra, 2));
+        free(ra);
+    }
     ob_commit(&b, "FindMaximum");
 
     /* ---- Numerical global optimization ---- */

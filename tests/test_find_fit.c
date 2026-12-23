@@ -631,8 +631,9 @@ void test_findmin_long_sum_template(void) {
     /* a non-real start is still FindMinimum::nrnum on the deferred-check paths */
     assert_eval_eq("Check[FindMinimum[undefinedF[x] + y^2, {{x, 1}, {y, 1}}], \"nrnum\", FindMinimum::nrnum]",
                    "\"nrnum\"", 0);
+    /* ... and residuals that are not real numbers are ::nrlnum, as the reference */
     assert_eval_eq("Check[FindMinimum[(undefinedF[x] - 1)^2 + y^2, {{x, 1}, {y, 1}}, Method -> \"LevenbergMarquardt\"], "
-                   "\"nrnum\", FindMinimum::nrnum]", "\"nrnum\"", 0);
+                   "\"nrlnum\", FindMinimum::nrlnum]", "\"nrlnum\"", 0);
     assert_eval_leak_free("FindMinimum[lsobj, {{a, 1}, {b, 0.1}}]");
 }
 

@@ -27,6 +27,8 @@ void findmin_init(void) {
     symtab_get_def("NMinimize")->attributes |= ATTR_PROTECTED;
     symtab_add_builtin("NMaximize", builtin_nmaximize);
     symtab_get_def("NMaximize")->attributes |= ATTR_PROTECTED;
+    /* FindArgMin, FindMinValue, ..., NMaxValue (findmin_argvalue.c) */
+    findmin_argvalue_init();
     /* Minimize/Maximize (the EXACT symbolic optimizers) are a calculus module,
      * registered by minimize_init() in src/calculus/minimize.c. */
 }

@@ -71,6 +71,130 @@ void fm_warn_maxit(const FmOpts* opts) {
             "%lld iterations.", (long long)opts->max_iter);
 }
 
+/* ------------------------------------------------------------------ *
+ *  Message text: Short-style skeletons                                *
+ * ------------------------------------------------------------------ */
+
+static void fm_sb_add(char** buf, size_t* len, size_t* cap, const char* s) {
+    size_t k = strlen(s);
+    if (*len + k + 1 > *cap) {
+        size_t nc = (*cap ? 2 * *cap : 64);
+        while (nc < *len + k + 1) nc *= 2;
+        char* nb = (char*)realloc(*buf, nc);
+        if (!nb) return;
+        *buf = nb; *cap = nc;
+    }
+    memcpy(*buf + *len, s, k + 1);
+    *len += k;
+}
+
+char* fm_short_string(const Expr* e, size_t budget) {
+    char* s = expr_to_string((Expr*)e);
+    if (!s || strlen(s) <= budget) return s;
+    if (budget < 16) budget = 16;
+    const char* sep = NULL;
+    const char* open = "";
+    const char* close = "";
+    bool fn = e && e->type == EXPR_FUNCTION && e->data.function.arg_count >= 2;
+    if (fn && head_is(e, SYM_Plus)) sep = " + ";
+    else if (fn && head_is(e, SYM_Times)) sep = " ";
+    else if (fn && head_is(e, SYM_List)) { sep = ", "; open = "{"; close = "}"; }
+    if (sep) {
+        size_t na = e->data.function.arg_count;
+        char* a = fm_short_string(e->data.function.args[0], budget / 3);
+        char* b = fm_short_string(e->data.function.args[na - 1], budget / 3);
+        char cnt[32];
+        snprintf(cnt, sizeof cnt, "<<%zu>>", na - 2);
+        char* out = NULL; size_t len = 0, cap = 0;
+        fm_sb_add(&out, &len, &cap, open);
+        fm_sb_add(&out, &len, &cap, a ? a : "?");
+        if (na > 2) { fm_sb_add(&out, &len, &cap, sep); fm_sb_add(&out, &len, &cap, cnt); }
+        fm_sb_add(&out, &len, &cap, sep);
+        fm_sb_add(&out, &len, &cap, b ? b : "?");
+        fm_sb_add(&out, &len, &cap, close);
+        free(a); free(b);
+        if (out) { free(s); return out; }
+    }
+    /* anything else: the head of the text and a skeleton mark */
+    size_t keep = budget;
+    while (keep > 0 && (s[keep] & 0xC0) == 0x80) keep--;   /* UTF-8 boundary */
+    s[keep] = '\0';
+    char* out = NULL; size_t len = 0, cap = 0;
+    fm_sb_add(&out, &len, &cap, s);
+    fm_sb_add(&out, &len, &cap, "<<>>");
+    free(s);
+    return out;
+}
+
+Expr* fm_precw_lift(const char* head, const Expr* held, double digits,
+                    const char* digits_text, bool* warned, const Expr* fn_text) {
+    if (!held) return NULL;
+    /* quietly: a held NIntegrate[.., {t, 0, x}] or the like complains about
+     * its symbolic argument; the search evaluates it at numbers later */
+    mth_msg_suppress_push();
+    arith_warnings_mute_push();
+    unsigned long fired = mth_msg_fired_count();
+    Expr* ev = eval_and_free(expr_copy((Expr*)held));
+    mth_msg_fired_restore(fired);
+    arith_warnings_mute_pop();
+    mth_msg_suppress_pop();
+    if (!ev) return NULL;
+    if (eval_is_inflight_unwind(ev) || !common_has_machine_real(ev)) {
+        expr_free(ev);
+        return NULL;
+    }
+    if (!*warned) {
+        *warned = true;
+        char* fs = fm_short_string(fn_text ? fn_text : ev, 400);
+        fm_warn(head, "precw", "The precision of the argument function (%s) is less than "
+                "WorkingPrecision (%s).", fs ? fs : "?", digits_text ? digits_text : "?");
+        free(fs);
+    }
+    Expr* lifted = eval_and_free(expr_new_function(expr_new_symbol(SYM_SetPrecision),
+                                 (Expr*[]){ ev, expr_new_real(digits) }, 2));
+    return lifted;
+}
+
+bool fm_step_within_goals(const double* x, const double* d, const double* g, double fx,
+                          size_t n, const FmOpts* opts) {
+    double ta = pow(10.0, -opts->acc_goal_digits), tp = pow(10.0, -opts->prec_goal_digits);
+    double lin = 0.0;
+    for (size_t i = 0; i < n; i++) {
+        double t = tp * fabs(x[i]);
+        if (t < ta) t = ta;
+        if (!(fabs(d[i]) <= t)) return false;
+        lin += fabs(g[i]) * t;
+    }
+    /* ... and the gradient moves f by less than its goal across that box: a
+     * short step that comes with a large gradient is a poor H on an
+     * ill-conditioned problem, not convergence */
+    double fg = tp * fabs(fx);
+    if (fg < ta) fg = ta;
+    return lin <= fg;
+}
+
+/* g_fm_name::lstol in the reference's words: the line search shrank the step
+ * to the tolerance without a sufficient decrease.  `opts` gives the working
+ * precision the text names (NULL: machine precision). */
+void fm_warn_lstol(const FmOpts* opts) {
+#ifdef USE_MPFR
+    if (opts && opts->prec_mode == FM_PREC_MPFR) {
+        double d = opts->wp_digits > 0.0 ? opts->wp_digits : numeric_bits_to_digits(opts->wp_bits);
+        fm_warn(g_fm_name, "lstol", "The line search decreased the step size to within the "
+                "tolerance specified by AccuracyGoal and PrecisionGoal but was unable to find a "
+                "sufficient decrease in the function. You may need more than %.15g. digits of "
+                "working precision to meet these tolerances.", d);
+        return;
+    }
+#else
+    (void)opts;
+#endif
+    fm_warn(g_fm_name, "lstol", "The line search decreased the step size to within the "
+            "tolerance specified by AccuracyGoal and PrecisionGoal but was unable to find a "
+            "sufficient decrease in the function. You may need more than MachinePrecision "
+            "digits of working precision to meet these tolerances.");
+}
+
 /* The driver function name is captured by the outer call (FindMinimum vs
  * FindMaximum) and threaded through so all diagnostics carry the right
  * tag. */
@@ -130,7 +254,9 @@ static bool fm_is_known_option_name(const char* s) {
         || s == SYM_PrecisionGoal
         || s == SYM_Gradient
         || s == SYM_StepMonitor
-        || s == SYM_EvaluationMonitor;
+        || s == SYM_EvaluationMonitor
+        || s == SYM_Compiled
+        || s == SYM_PerformanceGoal;
 }
 
 bool fm_is_option_arg(Expr* e) {
@@ -170,6 +296,16 @@ bool fm_parse_working_precision(Expr* val,
 }
 
 bool fm_parse_goal(Expr* val, double* digits_out) {
+    /* {g1, g2}: the reference's pair of goals (the function value's and the
+     * position's); the search stops on the looser of the two */
+    if (head_is(val, SYM_List) && val->data.function.arg_count == 2) {
+        double a, b;
+        if (!fm_parse_goal(val->data.function.args[0], &a)
+            || !fm_parse_goal(val->data.function.args[1], &b)) return false;
+        if (a < 0.0 || b < 0.0) { *digits_out = a < 0.0 ? b : a; return true; }
+        *digits_out = a < b ? a : b;
+        return true;
+    }
     if (val->type == EXPR_SYMBOL) {
         if (val->data.symbol.name == SYM_Automatic) { *digits_out = -1.0; return true; }
         if (val->data.symbol.name == SYM_Infinity)  { *digits_out = INFINITY; return true; }
@@ -304,12 +440,33 @@ bool fm_apply_option(Expr* rule, FmOpts* opts) {
  * expressions are borrowed, from the caller's still-live rule. */
 static bool fm_apply_option_value(const char* name, Expr* rhs, FmOpts* opts) {
 
+    if (name == SYM_Compiled) {
+        /* Compiled -> False: the objective and its derivatives are evaluated
+         * by the interpreter only; True and Automatic compile when they can */
+        if (rhs->type == EXPR_SYMBOL && (rhs->data.symbol.name == SYM_True
+            || rhs->data.symbol.name == SYM_False || rhs->data.symbol.name == SYM_Automatic)) {
+            opts->no_compile = rhs->data.symbol.name == SYM_False;
+            return true;
+        }
+        fm_warn(g_fm_name, "badopt", "Compiled must be True, False or Automatic");
+        return false;
+    }
+    if (name == SYM_PerformanceGoal) {
+        /* accepted, as the reference's Options list it; the search is the
+         * same for "Speed" and "Quality" */
+        if (rhs->type == EXPR_STRING || (rhs->type == EXPR_SYMBOL
+            && (rhs->data.symbol.name == SYM_Automatic || rhs->data.symbol.name == SYM_None)))
+            return true;
+        fm_warn(g_fm_name, "badopt", "PerformanceGoal must be \"Speed\", \"Quality\" or Automatic");
+        return false;
+    }
     if (name == SYM_Method) {
         if (rhs->type == EXPR_SYMBOL && rhs->data.symbol.name == SYM_Automatic) {
             opts->method = FM_METHOD_AUTOMATIC; return true;
         }
         if (rhs->type == EXPR_STRING) {
             const char* s = rhs->data.string;
+            if (strcmp(s, "Automatic") == 0)         { opts->method = FM_METHOD_AUTOMATIC;    return true; }
             if (strcmp(s, "Brent") == 0)             { opts->method = FM_METHOD_BRENT;        return true; }
             if (strcmp(s, "QuasiNewton") == 0)       { opts->method = FM_METHOD_QUASINEWTON;  return true; }
             if (strcmp(s, "ConjugateGradient") == 0) { opts->method = FM_METHOD_CONJGRAD;     return true; }
@@ -364,10 +521,18 @@ static bool fm_apply_option_value(const char* name, Expr* rhs, FmOpts* opts) {
         return false;
     }
     if (name == SYM_WorkingPrecision) {
+        /* Automatic: the precision of the input, which a machine-number
+         * objective's is (the reference runs it at machine precision) */
+        if (rhs->type == EXPR_SYMBOL && rhs->data.symbol.name == SYM_Automatic) {
+            opts->prec_mode = FM_PREC_MACHINE; opts->wp_bits = 0;
+            return true;
+        }
         if (!fm_parse_working_precision(rhs, &opts->prec_mode, &opts->wp_bits)) {
             fm_warn(g_fm_name, "badopt", "invalid WorkingPrecision value");
             return false;
         }
+        double d;
+        opts->wp_digits = fm_expr_to_double_real(rhs, &d) ? d : 0.0;
         return true;
     }
     if (name == SYM_MaxIterations) {
@@ -793,7 +958,11 @@ bool fm_eval_scalar(Expr* f, FmVarBind* binds,
     for (size_t i = 0; i < n; i++) expr_free(xv[i]);
     free(xv);
     if (!res) return false;
-    bool ok = fm_expr_to_double_real(res, out);
+    /* A value past the machine range (Exp[1000.] is an arbitrary-precision
+     * number) is no machine value: the point is bad, as a non-number is --
+     * read as the double inf it became, it leaked into the answer
+     * ({inf, {x -> 7.4e8}}) and steered the search the wrong way. */
+    bool ok = fm_expr_to_double_real(res, out) && isfinite(*out);
     expr_free(res);
     return ok;
 }
@@ -958,7 +1127,9 @@ bool fm_eval_gradient(Expr** g_exprs, FmVarBind* binds,
         Expr* gi = fm_eval_with_bindings(g_exprs[i], binds, xv, n,
                                          opts->eval_monitor,
                                          fm_numeric_spec(opts));
-        if (!gi || !fm_expr_to_double_real(gi, &g_out[i])) { ok = false; expr_free(gi); break; }
+        if (!gi || !fm_expr_to_double_real(gi, &g_out[i]) || !isfinite(g_out[i])) {
+            ok = false; expr_free(gi); break;
+        }
         expr_free(gi);
     }
     if (xv) { for (size_t i = 0; i < n; i++) expr_free(xv[i]); free(xv); }
@@ -1956,7 +2127,6 @@ bool fm_run_bfgs_mpfr(Expr* f, Expr** vars, size_t n,
     bool ok = false;
     bool converged = false, ls_failed = false;
     bool h_curved = false;            /* H has had a BFGS update */
-    int64_t ls_iter = 0;
     if (!fm_eval_scalar_mpfr(f, binds, x, n, opts, fx)) goto cleanup;
 
     bool got_grad = g_exprs
@@ -2032,7 +2202,6 @@ bool fm_run_bfgs_mpfr(Expr* f, Expr** vars, size_t n,
              * construction once f's changes fall under its resolution,
              * which is where x still has half its digits to gain. */
             ls_failed = true;
-            ls_iter = k;
             break;
         }
         fm_fire_monitor(opts->step_monitor);
@@ -2128,8 +2297,7 @@ bool fm_run_bfgs_mpfr(Expr* f, Expr** vars, size_t n,
             ls_failed = false;
     }
     if (ls_failed)
-        fm_warn(g_fm_name, "lstol",
-                "line search (MPFR) failed at iter %lld", (long long)ls_iter);
+        fm_warn_lstol(opts);
     mpfr_set(fx_out, fx, MPFR_RNDN);
     ok = true;
 cleanup:
@@ -2380,6 +2548,157 @@ bool fm_bool_supported(Expr* c) {
  * And-nested) Or[...] is collected into the disjunction sink when one is
  * provided; if `disj_inout` is NULL (FindMinimum), Or is rejected as nimpl.
  * Returns false if any branch is unsupported. */
+/* ------------------------------------------------------------------ *
+ *  Region constraints: Element[{x, y}, Disk[]] and the like            *
+ * ------------------------------------------------------------------ */
+
+static Expr* fm_rc_fn2(const char* h, Expr* a, Expr* b) {
+    return expr_new_function(expr_new_symbol(h), (Expr*[]){ a, b }, 2);
+}
+
+/* The coordinates of a point spec of dimension k (a List of k numbers),
+ * borrowed; NULL otherwise. */
+static Expr* const* fm_rc_point(const Expr* p, size_t k) {
+    if (!head_is((Expr*)p, SYM_List) || p->data.function.arg_count != k) return NULL;
+    for (size_t i = 0; i < k; i++)
+        if (!expr_is_numeric_quantity(p->data.function.args[i])) return NULL;
+    return p->data.function.args;
+}
+
+/* sum_i ((v_i - c_i) / r_i)^2 <= 1 (r == NULL: radius rr, <= rr^2). */
+static Expr* fm_rc_ellipsoid(Expr* const* v, Expr* const* c, Expr* const* r,
+                             const Expr* rr, size_t k) {
+    Expr** t = (Expr**)malloc(sizeof(Expr*) * k);
+    for (size_t i = 0; i < k; i++) {
+        Expr* dlt = fm_rc_fn2(SYM_Plus, expr_copy(v[i]), c
+            ? fm_rc_fn2(SYM_Times, expr_new_integer(-1), expr_copy(c[i])) : expr_new_integer(0));
+        if (r) dlt = fm_rc_fn2(SYM_Times, dlt,
+                               fm_rc_fn2(SYM_Power, expr_copy(r[i]), expr_new_integer(-1)));
+        t[i] = fm_rc_fn2(SYM_Power, dlt, expr_new_integer(2));
+    }
+    Expr* sum = expr_new_function(expr_new_symbol(SYM_Plus), t, k);
+    free(t);
+    Expr* rhs = r ? expr_new_integer(1)
+                  : (rr ? fm_rc_fn2(SYM_Power, expr_copy((Expr*)rr), expr_new_integer(2))
+                        : expr_new_integer(1));
+    return fm_rc_fn2(SYM_LessEqual, sum, rhs);
+}
+
+/* lo_i <= v_i <= hi_i for every i */
+static Expr* fm_rc_box(Expr* const* v, Expr* const* lo, Expr* const* hi, size_t k,
+                       bool hi_is_offset) {
+    Expr** t = (Expr**)malloc(sizeof(Expr*) * 2 * k);
+    for (size_t i = 0; i < k; i++) {
+        Expr* h = hi_is_offset ? fm_rc_fn2(SYM_Plus, expr_copy(lo[i]), expr_new_integer(1))
+                               : expr_copy(hi[i]);
+        t[2 * i]     = fm_rc_fn2(SYM_GreaterEqual, expr_copy(v[i]), expr_copy(lo[i]));
+        t[2 * i + 1] = fm_rc_fn2(SYM_LessEqual, expr_copy(v[i]), h);
+    }
+    Expr* out = expr_new_function(expr_new_symbol(SYM_And), t, 2 * k);
+    free(t);
+    return out;
+}
+
+Expr* fm_region_constraint(const Expr* pt, const Expr* region_in) {
+    Expr* region = eval_and_free(expr_copy((Expr*)region_in));
+    Expr* out = NULL;
+    size_t k = head_is((Expr*)pt, SYM_List) ? pt->data.function.arg_count : 1;
+    Expr* const* v = head_is((Expr*)pt, SYM_List) ? pt->data.function.args : (Expr* const*)&pt;
+    size_t na = region && region->type == EXPR_FUNCTION ? region->data.function.arg_count : 0;
+    Expr* const* ra = na ? region->data.function.args : NULL;
+    if (!region || region->type != EXPR_FUNCTION || k == 0) goto done;
+    if (head_is(region, SYM_Disk) || head_is(region, SYM_Ball)) {
+        /* Disk[] / Ball[]: the unit disk / ball at the origin of dimension k
+         * (Disk is planar); Disk[c], Disk[c, r], Disk[c, {rx, ry}] */
+        if (head_is(region, SYM_Disk) && k != 2) goto done;
+        if (na == 0) { out = fm_rc_ellipsoid(v, NULL, NULL, NULL, k); goto done; }
+        Expr* const* c = fm_rc_point(ra[0], k);
+        if (!c || na > 2) goto done;
+        if (na == 1) { out = fm_rc_ellipsoid(v, c, NULL, NULL, k); goto done; }
+        if (expr_is_numeric_quantity(ra[1])) { out = fm_rc_ellipsoid(v, c, NULL, ra[1], k); goto done; }
+        Expr* const* r = fm_rc_point(ra[1], k);
+        if (r) out = fm_rc_ellipsoid(v, c, r, NULL, k);
+        goto done;
+    }
+    if (head_is(region, SYM_Rectangle) || head_is(region, SYM_Cuboid)) {
+        if (head_is(region, SYM_Rectangle) && k != 2) goto done;
+        if (na == 0) {
+            Expr** z = (Expr**)malloc(sizeof(Expr*) * k);
+            for (size_t i = 0; i < k; i++) z[i] = expr_new_integer(0);
+            out = fm_rc_box(v, z, NULL, k, true);
+            for (size_t i = 0; i < k; i++) expr_free(z[i]);
+            free(z);
+            goto done;
+        }
+        Expr* const* lo = fm_rc_point(ra[0], k);
+        if (!lo || na > 2) goto done;
+        if (na == 1) { out = fm_rc_box(v, lo, NULL, k, true); goto done; }
+        Expr* const* hi = fm_rc_point(ra[1], k);
+        if (hi) out = fm_rc_box(v, lo, hi, k, false);
+        goto done;
+    }
+    if ((head_is(region, SYM_Triangle) || head_is(region, SYM_Polygon)) && k == 2 && na == 1
+        && head_is(ra[0], SYM_List) && ra[0]->data.function.arg_count >= 3) {
+        /* a convex polygon: the half-plane of every edge on the side of the
+         * interior, cross(p_{j+1} - p_j, v - p_j) * orientation >= 0 */
+        size_t m = ra[0]->data.function.arg_count;
+        double* px = (double*)malloc(sizeof(double) * m);
+        double* py = (double*)malloc(sizeof(double) * m);
+        bool okp = true;
+        for (size_t j = 0; j < m && okp; j++) {
+            Expr* const* q = fm_rc_point(ra[0]->data.function.args[j], 2);
+            okp = q && fm_expr_to_double_real(q[0], &px[j]) && fm_expr_to_double_real(q[1], &py[j]);
+        }
+        int sgn = 0;
+        for (size_t j = 0; j < m && okp; j++) {
+            size_t j1 = (j + 1) % m, j2 = (j + 2) % m;
+            double cr = (px[j1] - px[j]) * (py[j2] - py[j1]) - (py[j1] - py[j]) * (px[j2] - px[j1]);
+            int sj = cr > 0.0 ? 1 : cr < 0.0 ? -1 : 0;
+            if (sj == 0) continue;
+            if (sgn == 0) sgn = sj; else if (sj != sgn) okp = false;   /* not convex */
+        }
+        if (okp && sgn != 0) {
+            Expr** t = (Expr**)malloc(sizeof(Expr*) * m);
+            for (size_t j = 0; j < m; j++) {
+                size_t j1 = (j + 1) % m;
+                Expr* const* a = fm_rc_point(ra[0]->data.function.args[j], 2);
+                Expr* const* b = fm_rc_point(ra[0]->data.function.args[j1], 2);
+                /* (bx - ax)(y - ay) - (by - ay)(x - ax) */
+                Expr* ex = fm_rc_fn2(SYM_Plus, expr_copy(b[0]), fm_rc_fn2(SYM_Times, expr_new_integer(-1), expr_copy(a[0])));
+                Expr* ey = fm_rc_fn2(SYM_Plus, expr_copy(b[1]), fm_rc_fn2(SYM_Times, expr_new_integer(-1), expr_copy(a[1])));
+                Expr* vx = fm_rc_fn2(SYM_Plus, expr_copy(v[0]), fm_rc_fn2(SYM_Times, expr_new_integer(-1), expr_copy(a[0])));
+                Expr* vy = fm_rc_fn2(SYM_Plus, expr_copy(v[1]), fm_rc_fn2(SYM_Times, expr_new_integer(-1), expr_copy(a[1])));
+                Expr* cr = fm_rc_fn2(SYM_Plus, fm_rc_fn2(SYM_Times, ex, vy),
+                                     fm_rc_fn2(SYM_Times, expr_new_integer(-1), fm_rc_fn2(SYM_Times, ey, vx)));
+                t[j] = fm_rc_fn2(sgn > 0 ? SYM_GreaterEqual : SYM_LessEqual,
+                                 eval_and_free(cr), expr_new_integer(0));
+            }
+            out = expr_new_function(expr_new_symbol(SYM_And), t, m);
+            free(t);
+        }
+        free(px); free(py);
+        goto done;
+    }
+    if (head_is(region, SYM_Interval) && k == 1 && na == 1) {
+        Expr* const* lh = fm_rc_point(ra[0], 2);
+        if (lh) out = fm_rc_fn2(SYM_And, fm_rc_fn2(SYM_GreaterEqual, expr_copy(v[0]), expr_copy(lh[0])),
+                                fm_rc_fn2(SYM_LessEqual, expr_copy(v[0]), expr_copy(lh[1])));
+        goto done;
+    }
+    /* any other region RegionMember can state as inequalities over the
+     * point (it adds Element[_, Reals], which says nothing here) */
+    {
+        Expr* pl = head_is((Expr*)pt, SYM_List) ? expr_copy((Expr*)pt)
+                 : expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ expr_copy((Expr*)pt) }, 1);
+        Expr* rm = eval_and_free(fm_rc_fn2(SYM_RegionMember, expr_copy(region), pl));
+        if (rm && !head_is(rm, SYM_RegionMember) && rm->type == EXPR_FUNCTION) out = rm;
+        else expr_free(rm);
+    }
+done:
+    expr_free(region);
+    return out;
+}
+
 bool fm_collect_constraints(Expr* cons, Expr** vars, size_t nvars,
                                    FmBox* boxes,
                                    FmGenCon** gens_inout, size_t* ngens_inout,
@@ -2467,10 +2786,24 @@ bool fm_collect_constraints(Expr* cons, Expr** vars, size_t nvars,
         (*ndisj_inout)++;
         return true;
     }
-    /* Reject Element[...] (e.g. x ∈ Integers) outright. */
+    /* Element[pt, region]: the region's inequalities (fm_region_constraint);
+     * Element[x, Reals] says nothing.  Any other domain is unsupported. */
     if (cons->type == EXPR_FUNCTION
         && cons->data.function.head->type == EXPR_SYMBOL
         && cons->data.function.head->data.symbol.name == SYM_Element) {
+        if (cons->data.function.arg_count == 2
+            && cons->data.function.args[1]->type == EXPR_SYMBOL
+            && cons->data.function.args[1]->data.symbol.name == SYM_Reals)
+            return true;
+        Expr* rc = cons->data.function.arg_count == 2
+            ? fm_region_constraint(cons->data.function.args[0], cons->data.function.args[1]) : NULL;
+        if (rc) {
+            bool ok = fm_collect_constraints(rc, vars, nvars, boxes, gens_inout, ngens_inout,
+                                             gens_cap_inout, disj_inout, ndisj_inout,
+                                             disj_cap_inout);
+            expr_free(rc);
+            return ok;
+        }
         fm_warn(g_fm_name, "nimpl", "Element / domain constraints are not yet supported");
         return false;
     }

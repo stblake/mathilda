@@ -101,6 +101,8 @@ typedef struct {
     Expr*      hessian;          /* borrowed, held: "Hessian" -> h, or NULL */
     int        step_memory;      /* "StepMemory" -> m (QuasiNewton); 0 = default */
     int        step_control;     /* FM_STEP_LINESEARCH / _TRUSTREGION / _NONE */
+    double     wp_digits;        /* WorkingPrecision as given (digits), for ::precw */
+    bool       no_compile;       /* Compiled -> False: interpreter evaluation only */
 } FmOpts;
 enum { FM_STEP_LINESEARCH = 0, FM_STEP_TRUSTREGION = 1, FM_STEP_NONE = 2 };
 
@@ -557,6 +559,9 @@ typedef struct {
 #define NM_DEFAULT_SEED   20260814ULL
 #define NM_MAX_REGION_EXPAND 4     /* infeasible-region rescue: grow +-SPAN by
                                     * 10^k for k = 1..this (up to +-1e5)       */
+#define NM_MAX_INT_EDGE_EXPAND 16 /* an integer best point pinned to an unbounded
+                                    * side: widen it 10x up to this many times
+                                    * (10 * 10^16 > 2^53) before ::ubnd */
 
 /* Dual Annealing (Generalized Simulated Annealing) defaults, matching
  * scipy.optimize.dual_annealing. See nm_dual_annealing. */
@@ -670,8 +675,43 @@ void   fm_mpfr_progs_release(size_t mark);
 /* ============ cross-file function prototypes ============ */
 
 void fm_warn(const char* fn, const char* tag, const char* fmt, ...);
+/* The expression as a message would show it: the InputForm string when it
+ * is at most `budget` characters, else a skeleton in the style of Short --
+ * a long Plus / Times / List keeps its first and last elements around a
+ * <<k>> count (a 3000-term objective in FindMinimum::nrnum printed whole).
+ * Owned string. */
+char* fm_short_string(const Expr* e, size_t budget);
+/* Head::precw, shared by FindMinimum, FindMaximum, NMinimize, NMaximize and
+ * FindRoot.  `held` is the objective (or system, constraint, gradient ...)
+ * as the call gave it, its variables already blocked.  At a WorkingPrecision
+ * a machine number it reaches -- written in it, or through a symbol's value
+ * (c = 0.1; FindMinimum[(x - c)^2, ..., WorkingPrecision -> 30]) -- would run
+ * the whole search at machine precision while the answer is tagged with the
+ * working precision.  When the evaluated form holds a machine real this
+ * says so once (*warned guards repeats; `fn_text` is the text shown in the
+ * message, NULL for the evaluated expression itself) and returns
+ * SetPrecision[evaluated, digits], owned, as the reference computes: the
+ * machine numbers extended to the working precision.  NULL when there is
+ * no machine number (the caller keeps `held`).  `digits_text` is the
+ * WorkingPrecision as the message prints it ("30." or "30"). */
+Expr* fm_precw_lift(const char* head, const Expr* held, double digits,
+                    const char* digits_text, bool* warned, const Expr* fn_text);
 /* g_fm_name::cvmit -- the main iteration loop hit MaxIterations. */
 void fm_warn_maxit(const FmOpts* opts);
+/* g_fm_name::lstol, the reference's text (opts: the precision it names). */
+void fm_warn_lstol(const FmOpts* opts);
+/* Element[pt, region] as inequalities over pt (a List of the region's
+ * dimension, or a scalar for an Interval): Disk, Ball, Rectangle, Cuboid,
+ * Interval, and whatever RegionMember states as inequalities.  Owned; NULL
+ * when the region is not one of those. */
+Expr* fm_region_constraint(const Expr* pt, const Expr* region);
+/* Every |d_i| <= t_i = max(10^-AccuracyGoal, 10^-PrecisionGoal |x_i|), and
+ * sum |g_i| t_i <= max(10^-PrecisionGoal |f|, 10^-AccuracyGoal): a predicted
+ * step to the minimiser inside the requested tolerance, across which the
+ * gradient is noise at f's goal (a line search that fails there has
+ * converged, not failed). */
+bool fm_step_within_goals(const double* x, const double* d, const double* g, double fx,
+                          size_t n, const FmOpts* opts);
 bool fm_expr_to_double_real(Expr* e, double* out);
 bool fm_is_option_arg(Expr* e);
 bool fm_parse_working_precision(Expr* val,
@@ -1135,6 +1175,8 @@ Expr* nm_build_result(double fmin, Expr** vars, const double* vals,
                              const bool* is_int, size_t n);
 Expr* nm_build_infeasible(Expr** vars, size_t n);
 Expr* nm_minimize_driver(Expr* res, const char* fn_name);
+/* NMaximize under the head fn_name (NArgMax, NMaxValue); res borrowed. */
+Expr* nm_maximize_driver(Expr* res, const char* fn_name);
 /* Levenberg-Marquardt over the residual list `resid` (a List of expressions
  * in the k symbols vars) -- FindFit's LM core in residual-vector mode
  * (find_fit.c): compiled residual and symbolic Jacobian, box projection,
@@ -1151,7 +1193,12 @@ int find_fit_lm_residuals(Expr* resid, Expr** vars, size_t k, double* x,
 
 /* FindMinimum's driver under another head's name (findmin_driver.c). */
 Expr* findmin_driver_named(Expr* res, const char* fn_name);
+/* FindMaximum under the head fn_name (FindArgMax, FindMaxValue); res borrowed. */
+Expr* findmax_driver_named(Expr* res, const char* fn_name);
 Expr* builtin_nminimize(Expr* res);
 Expr* builtin_nmaximize(Expr* res);
+/* Registers FindArgMin, FindMinValue, FindArgMax, FindMaxValue, NArgMin,
+ * NMinValue, NArgMax and NMaxValue (findmin_argvalue.c). */
+void findmin_argvalue_init(void);
 
 #endif /* FINDMIN_INTERNAL_H */

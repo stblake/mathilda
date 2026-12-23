@@ -1787,6 +1787,64 @@ static void test_logical_constraints_and_list1(void) {
     check_eq("Check[NMinimize[x^2, x, Method -> \"Bogus\"], \"m\", NMinimize::bdmtd]", "\"m\"");
 }
 
+
+/* ------------------------------------------------------------------ */
+/* Third optimiser audit (2026-12-23)                                  */
+/* ------------------------------------------------------------------ */
+
+/* #3: NMinimize evaluates its arguments, so a machine number reached through
+ * a symbol is already in the objective; the WorkingPrecision refinement used
+ * it and reported a value right to 17 digits as 30.  Now ::precw and the
+ * numbers extended to 30 digits.  Oracle (mpmath, binary 0.1 and 1.3):
+ * x* = -0.35552398692611197890341209322767429790,
+ * f* = 1.1185500765172846110489303871348386955; f(0.1) =
+ * 1.4367221934983419693100784462446776074. */
+static void test_wp_machine_numbers_lifted(void) {
+    check_true("c = 0.1; d = 1.3; True");
+    check_eq("Check[NMinimize[(x - c)^2 + d Exp[x], x, WorkingPrecision -> 30]; \"silent\", "
+             "\"precw\", NMinimize::precw]", "\"precw\"");
+    check_true("With[{r = Quiet[NMinimize[(x - c)^2 + d Exp[x], x, WorkingPrecision -> 30]]}, "
+               "Abs[(x /. Last[r]) + 0.35552398692611197890341209322767429790`40] < 10^-26 && "
+               "Abs[First[r] - 1.1185500765172846110489303871348386955`40] < 10^-27]");
+    check_true("With[{r = Quiet[NMinimize[{(x - c)^2 + d Exp[x], x >= c}, x, WorkingPrecision -> 30]]}, "
+               "Abs[First[r] - 1.4367221934983419693100784462446776074`40] < 10^-27]");
+    check_eq("Check[NMinimize[(x - 1/3)^2, x, WorkingPrecision -> 30]; \"silent\", \"warned\"]",
+             "\"silent\"");
+    check_true("ClearAll[c, d]; True");
+}
+
+/* #5: an integer variable's region grew additively to ~1.1e5 and a farther
+ * optimum was NMinimize::ubnd -Infinity; it now grows geometrically. */
+static void test_integer_far_optimum(void) {
+    check_true("With[{r = NMinimize[{(x - 10^6 - 0.3)^2, Element[x, Integers]}, x]}, "
+               "(x /. Last[r]) === 1000000 && Abs[First[r] - 0.09] < 1.*^-9]");
+    check_true("(x /. Last[NMinimize[{(x - 123456.7)^2, Element[x, Integers]}, x]]) === 123457");
+    check_true("NMinimize[{(x + 123456789)^2 + 1, Element[x, Integers]}, x] === "
+               "{1., {x -> -123456789}}");
+    check_true("(y /. Last[NMinimize[{(x - 3.4)^2 + (y - 2*10^7)^2, Element[x | y, Integers]}, "
+               "{x, y}]]) === 20000000");
+    /* still unbounded where it is */
+    check_eq("Check[NMinimize[{x, Element[x, Integers]}, x]; \"bounded\", \"ubnd\", NMinimize::ubnd]",
+             "\"ubnd\"");
+}
+
+/* #10: region constraints Element[{x, y}, region]. */
+static void test_region_constraints(void) {
+    check_true("Abs[First[NMinimize[{x + y, Element[{x, y}, Disk[]]}, {x, y}]] + Sqrt[2]] < 1.*^-7");
+    check_true("Abs[First[NMinimize[{x + y, Element[{x, y}, Disk[{1, 1}, 2]]}, {x, y}]] - "
+               "(2 - 2 Sqrt[2])] < 1.*^-7");
+    check_true("Abs[First[NMinimize[{(x - 3)^2 + (y - 1)^2, Element[{x, y}, "
+               "Rectangle[{0, 0}, {1, 2}]]}, {x, y}]] - 4] < 1.*^-7");
+    check_true("Abs[First[NMinimize[{x + y + z, Element[{x, y, z}, Ball[]]}, {x, y, z}]] + "
+               "Sqrt[3]] < 1.*^-7");
+    check_true("Abs[First[NMinimize[{x, Element[x, Interval[{2, 5}]]}, x]] - 2] < 1.*^-9");
+    check_true("Abs[First[NMaximize[{x y, Element[{x, y}, Disk[{0, 0}, {2, 1}]]}, {x, y}]] - 1] < 1.*^-7");
+    check_true("Abs[First[NMinimize[{x + y, Element[{x, y}, Triangle[{{0, 0}, {1, 0}, {0, 1}}]]}, "
+               "{x, y}]]] < 1.*^-7");
+    check_true("Abs[First[NMaximize[{x + 2 y, Element[{x, y}, Polygon[{{0, 0}, {2, 0}, {2, 1}, "
+               "{0, 3}}]]}, {x, y}]] - 6] < 1.*^-7");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1925,6 +1983,9 @@ int main(void) {
     TEST(test_unconstrained_unconfined);
     TEST(test_unbounded);
     TEST(test_logical_constraints_and_list1);
+    TEST(test_wp_machine_numbers_lifted);
+    TEST(test_integer_far_optimum);
+    TEST(test_region_constraints);
 
     printf("All NMinimize tests passed.\n");
     return 0;

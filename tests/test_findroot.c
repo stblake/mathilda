@@ -14,7 +14,7 @@
  *   - StepMonitor / EvaluationMonitor fire each iteration / eval.
  *   - HoldAll + Block: variables are not polluted in the outer scope.
  *   - User-supplied Jacobian short-circuits symbolic D[].
- *   - Diagnostics: argt, ivar, vecvar, badmeth, brnoth, badopt.
+ *   - Diagnostics: argt, ivar, vecvar, badmeth, bbrac, badopt.
  *
  * Run binary directly: ./findroot_tests
  * (per MEMORY.md note: ctest is not configured in tests/CMakeLists.txt). */
@@ -154,7 +154,7 @@ static void test_method_invalid(void) {
 }
 
 static void test_brent_no_bracket(void) {
-    /* f(a)*f(b) > 0 → brnoth diagnostic, unevaluated. */
+    /* f(a)*f(b) > 0 → bbrac diagnostic, unevaluated. */
     mute_stderr_once();
     check_eq("Head[FindRoot[x^2 + 1, {x, 0.0, 1.0}, Method -> \"Brent\"]]", "FindRoot");
 }
@@ -815,6 +815,177 @@ static void test_rewritten_variables(void) {
     assert_eval_leak_free("Quiet[FindRoot[v . v - 2 == 0 && v[[1]] == v[[2]], {v, {1, 0.5}}]]");
 }
 
+/* Third optimiser audit (2026-12-23), FindRoot.
+ * #1: machine numbers reached through a symbol's value (or literal) at a
+ * WorkingPrecision: FindRoot::precw and the function lifted to the working
+ * precision -- the root of 2 (x - c) + d Exp[x] with c = 0.1, d = 1.3 was
+ * wrong from the 18th digit.  Oracle: mpmath at 40 digits on the binary 0.1
+ * and 1.3 (the reference prints the same ::precw text and the same root). */
+static void test_audit3_precw_lift(void) {
+    mute_stderr_once();
+    check_true("Block[{c = 0.1, d = 1.3}, Abs[(x /. Quiet[FindRoot[2 (x - c) + d Exp[x] == 0, "
+               "{x, 0}, WorkingPrecision -> 30]]) + "
+               "0.3555239869261119789034120932276742485215045085216410968668`50] < 10^-28]");
+    check_eq("Block[{c = 0.1, d = 1.3}, Check[FindRoot[2 (x - c) + d Exp[x] == 0, {x, 0}, "
+             "WorkingPrecision -> 30], \"m\", FindRoot::precw]]", "\"m\"");
+    check_true("Block[{c = 0.1, d = 1.3}, Precision[x /. Quiet[FindRoot[2 (x - c) + d Exp[x] == 0, "
+               "{x, 0}, WorkingPrecision -> 30]]] == 30]");
+    /* a literal machine number too; Brent, Secant, complex Newton, a system */
+    check_true("Abs[(x /. Quiet[FindRoot[x - 0.1 == 0, {x, 0}, WorkingPrecision -> 30]]) - "
+               "SetPrecision[0.1, 50]] < 10^-29");
+    check_true("Block[{c = 0.1}, Abs[(x /. Quiet[FindRoot[x - c == 0, {x, 0, 1}, Method -> \"Brent\", "
+               "WorkingPrecision -> 30]]) - SetPrecision[0.1, 50]] < 10^-28]");
+    check_true("Block[{c = 0.1}, Abs[(x /. Quiet[FindRoot[x - c == 0, {x, 0, 1}, "
+               "WorkingPrecision -> 30]]) - SetPrecision[0.1, 50]] < 10^-28]");
+    check_true("Block[{c = 0.1}, Abs[(x /. Quiet[FindRoot[x^2 + c == 0, {x, I}, "
+               "WorkingPrecision -> 30]]) - I Sqrt[SetPrecision[0.1, 50]]] < 10^-28]");
+    check_true("Block[{c = 0.1, d = 1.3}, With[{r = Quiet[FindRoot[{x + c y == 1, x - d y == 0}, "
+               "{{x, 0}, {y, 0}}, WorkingPrecision -> 30]]}, "
+               "Abs[(y /. r) - 0.7142857142857142602244713734020191141824`40] < 10^-28 && "
+               "Abs[(x /. r) - 0.9285714285714285700124706318556677285657`40] < 10^-28]]");
+    /* a user Jacobian is lifted as well */
+    check_true("Abs[(x /. Quiet[FindRoot[x^2 - 2 == 0, {x, 1}, Jacobian -> 2.0 x, "
+               "WorkingPrecision -> 30]]) - Sqrt[2]] < 10^-28");
+    /* an exact function: no message */
+    check_true("Check[FindRoot[x^2 - 2, {x, 1}, WorkingPrecision -> 30], \"m\", FindRoot::precw] =!= \"m\"");
+    assert_eval_leak_free("Block[{c = 0.1, d = 1.3}, Quiet[FindRoot[2 (x - c) + d Exp[x] == 0, "
+                          "{x, 0}, WorkingPrecision -> 30]]]");
+}
+
+/* #2: forms the reference evaluates. */
+static void test_audit3_forms(void) {
+    mute_stderr_once();
+    /* {eq} in one variable (a false ::nlnum) */
+    check_true("Abs[(x /. FindRoot[{x^2 == 2}, {x, 1}]) - Sqrt[2.]] < 1.*^-14");
+    check_true("Abs[(x /. FindRoot[{x^2 - 2}, {x, 1}, WorkingPrecision -> 30]) - Sqrt[2]] < 10^-28");
+    /* Method sub-options: Newton {StepControl, UpdateJacobian}, Secant
+     * {StepControl}, Brent none; StepControl -> None takes the clipped full
+     * Newton steps, the reference's iterates -9.49, 95.41, -868.7 */
+    check_eq("Map[Abs[(x /. FindRoot[Cos[x] == x, {x, 1}, Method -> {\"Newton\", \"StepControl\" -> #}]) "
+             "- 0.7390851332151607] < 1.*^-15 &, {\"LineSearch\", \"TrustRegion\", None, Automatic}]",
+             "List[True, True, True, True]");
+    check_true("Max[Abs[Reap[Quiet[FindRoot[ArcTan[x], {x, 3}, Method -> {\"Newton\", \"StepControl\" -> None}, "
+               "MaxIterations -> 3, StepMonitor :> Sow[x]]]][[2, 1]] - "
+               "{-9.490457723982544, 95.4141195158429, -868.7270756425861}]] < 1.*^-9");
+    check_true("Abs[(x /. FindRoot[Cos[x] == x, {x, 1, 2}, Method -> {\"Secant\", \"StepControl\" -> "
+               "\"LineSearch\"}]) - 0.7390851332151607] < 1.*^-12");
+    check_true("With[{r = FindRoot[{Exp[x] - y == 0, x^2 + y^2 == 4}, {{x, 1}, {y, 1}}, "
+               "Method -> {\"Newton\", \"UpdateJacobian\" -> 3}]}, Abs[(x /. r) - 0.6392630748084195] < 1.*^-13]");
+    check_true("With[{r = FindRoot[{Exp[x] - y == 0, x^2 + y^2 == 4}, {{x, 1}, {y, 1}}, "
+               "Method -> {\"Newton\", \"UpdateJacobian\" -> 3, \"StepControl\" -> None}, WorkingPrecision -> 30]}, "
+               "Abs[(x /. r) - 0.63926307480841889600389680330264342`30] < 10^-27]");
+    check_eq("Check[FindRoot[Cos[x] == x, {x, 1}, Method -> {\"Newton\", \"Foo\" -> 1}], \"m\", FindRoot::moptx]", "\"m\"");
+    check_eq("Check[FindRoot[Cos[x] == x, {x, 1, 2}, Method -> {\"Secant\", \"Foo\" -> 1}], \"m\", FindRoot::moptx]", "\"m\"");
+    check_eq("Check[FindRoot[Cos[x] == x, {x, 0, 1}, Method -> {\"Brent\", \"StepControl\" -> None}], \"m\", FindRoot::moptx]", "\"m\"");
+    check_eq("Check[FindRoot[Cos[x] == x, {x, 1}, Method -> {\"Newton\", \"StepControl\" -> \"Foo\"}], \"m\", FindRoot::sctl]", "\"m\"");
+    check_eq("Check[FindRoot[Cos[x] == x, {x, 1}, Method -> {\"Newton\", \"UpdateJacobian\" -> -1}], \"m\", FindRoot::iopnm]", "\"m\"");
+    check_eq("Check[FindRoot[Cos[x] == x, {x, 1}, Method -> {Automatic, \"StepControl\" -> None}], \"m\", FindRoot::bdmtd]", "\"m\"");
+    /* Jacobian -> "FiniteDifference" (differenced: more evaluations) / "Symbolic" */
+    check_eq("Map[Abs[(x /. FindRoot[Cos[x] == x, {x, 1}, Jacobian -> #]) - 0.7390851332151607] < 1.*^-15 &, "
+             "{\"FiniteDifference\", \"Symbolic\", {\"FiniteDifference\", \"DifferenceOrder\" -> 4}, "
+             "{\"Symbolic\", \"Sparse\" -> False}, {Automatic, \"Sparse\" -> False}}]",
+             "List[True, True, True, True, True]");
+    check_true("With[{r = FindRoot[{Exp[x] - y == 0, x^2 + y^2 == 4}, {{x, 1}, {y, 1}}, "
+               "Jacobian -> \"FiniteDifference\"]}, Abs[(x /. r) - 0.6392630748084195] < 1.*^-12]");
+    check_true("Block[{k1 = 0, k2 = 0}, FindRoot[Cos[x] == x, {x, 1}, Jacobian -> \"FiniteDifference\", "
+               "EvaluationMonitor :> k1++]; FindRoot[Cos[x] == x, {x, 1}, EvaluationMonitor :> k2++]; k1 > k2]");
+    check_eq("Check[FindRoot[Cos[x] == x, {x, 1}, Jacobian -> {\"FiniteDifference\", \"Foo\" -> 4}], \"m\", Jacobian::optx]", "\"m\"");
+    /* Compiled -> True | False | Automatic | {False} */
+    check_eq("Map[Abs[(x /. FindRoot[Cos[x] == x, {x, 1}, Compiled -> #]) - 0.7390851332151607] < 1.*^-15 &, "
+             "{True, False, Automatic, {False}}]", "List[True, True, True, True]");
+    check_true("Abs[(x /. FindRoot[Cos[x] == x, {x, 1}, Compiled -> False, WorkingPrecision -> 30]) - "
+               "0.7390851332151606416553120876738733778983`40] < 10^-28");
+    check_true("With[{r = FindRoot[{Exp[x] - y == 0, x^2 + y^2 == 4}, {{x, 1}, {y, 1}}, Compiled -> False]}, "
+               "Abs[(x /. r) - 0.6392630748084195] < 1.*^-13]");
+    check_eq("Check[FindRoot[Cos[x] == x, {x, 1}, Compiled -> 7], \"m\", FindRoot::copt]", "\"m\"");
+    /* Secant from one start: the second point is 0 (1 from a start at 0) */
+    check_true("Abs[(x /. FindRoot[Cos[x] == x, {x, 1}, Method -> \"Secant\"]) - 0.7390851332151607] < 1.*^-12");
+    check_eq("Reap[FindRoot[Cos[x] == x, {x, 1}, Method -> \"Secant\", EvaluationMonitor :> Sow[x]]][[2, 1, 1 ;; 2]]",
+             "List[1.0, 0.0]");
+    check_eq("Reap[FindRoot[Cos[x] == x, {x, 0}, Method -> \"Secant\", EvaluationMonitor :> Sow[x]]][[2, 1, 1 ;; 2]]",
+             "List[0.0, 1.0]");
+    check_true("Abs[(x /. FindRoot[Cos[x] == x, {x, 1}, Method -> \"Secant\", WorkingPrecision -> 30]) - "
+               "0.7390851332151606416553120876738733778983`40] < 10^-28");
+    /* the EvaluationMonitor of a system fires once per point (it never fired
+     * on the compiled path, and once per equation on the interpreted one) */
+    check_eq("Block[{k = 0}, FindRoot[{Exp[x] - y == 0, x^2 + y^2 == 4}, {{x, 1}, {y, 1}}, "
+             "EvaluationMonitor :> k++]; k]", "7");
+    assert_eval_leak_free("FindRoot[Cos[x] == x, {x, 1}, Method -> {\"Newton\", \"StepControl\" -> None}, "
+                          "Jacobian -> \"FiniteDifference\", Compiled -> False]");
+    assert_eval_leak_free("FindRoot[{Exp[x] - y == 0, x^2 + y^2 == 4}, {{x, 1}, {y, 1}}, "
+                          "Method -> {\"Newton\", \"UpdateJacobian\" -> 3}, WorkingPrecision -> 30]");
+}
+
+/* #2: Method -> "AffineCovariantNewton" (Deuflhard's damped Newton with the
+ * natural monotonicity test), on the problems Newton solves. */
+static void test_audit3_affine_covariant_newton(void) {
+    mute_stderr_once();
+    check_true("Abs[(x /. FindRoot[Cos[x] == x, {x, 1}, Method -> \"AffineCovariantNewton\"]) - "
+               "0.7390851332151607] < 1.*^-15");
+    check_eq("x /. FindRoot[ArcTan[x], {x, 3}, Method -> \"AffineCovariantNewton\"]", "0.0");
+    check_true("Abs[(x /. FindRoot[Exp[x] == 10^6, {x, 0}, Method -> \"AffineCovariantNewton\"]) - Log[10.^6]] < 1.*^-13");
+    check_true("Abs[(x /. FindRoot[Exp[1000 x] - 2, {x, 1}, Method -> \"AffineCovariantNewton\"]) - Log[2.]/1000] < 1.*^-17");
+    check_true("Abs[(x /. FindRoot[x^2 + 1 == 0, {x, 1 + I}, Method -> \"AffineCovariantNewton\"]) - I] < 1.*^-14");
+    check_true("Abs[(z /. FindRoot[Zeta[z], {z, 1 + 300 I}, Method -> \"AffineCovariantNewton\"]) - "
+               "(0.5 + 299.8403260537213 I)] < 1.*^-10");
+    check_true("Abs[(x /. FindRoot[Sqrt[x] == 1, {x, 10}, Method -> \"AffineCovariantNewton\"]) - 1] < 1.*^-14");
+    check_true("Abs[(x /. FindRoot[Cos[x] == x, {x, 1}, Method -> \"AffineCovariantNewton\", "
+               "WorkingPrecision -> 30]) - 0.7390851332151606416553120876738733778983`40] < 10^-28");
+    check_eq("FindRoot[{10 (y - x^2) == 0, 1 - x == 0}, {{x, -1.2}, {y, 1}}, Method -> \"AffineCovariantNewton\"]",
+             "List[Rule[x, 1.0], Rule[y, 1.0]]");
+    check_true("With[{r = FindRoot[{Exp[x] - y == 0, x^2 + y^2 == 4}, {{x, 1}, {y, 1}}, "
+               "Method -> \"AffineCovariantNewton\"]}, Abs[(x /. r) - 0.6392630748084195] < 1.*^-13 && "
+               "Abs[(y /. r) - 1.8950838295934265] < 1.*^-13]");
+    check_true("Abs[(x /. FindRoot[Cos[x] == x, {x, 1}, Method -> {\"AffineCovariantNewton\", "
+               "\"InitialDampingFactor\" -> 1/2, \"MinimumDampingFactor\" -> 10^-6, \"BroydenUpdate\" -> False, "
+               "\"RelativeTolerance\" -> Automatic}]) - 0.7390851332151607] < 1.*^-15");
+    /* a bad InitialDampingFactor: ::idf and the default, as the reference */
+    check_eq("Check[FindRoot[Cos[x] == x, {x, 1}, Method -> {\"AffineCovariantNewton\", "
+             "\"InitialDampingFactor\" -> -1}], \"m\", FindRoot::idf]", "\"m\"");
+    check_true("Abs[(x /. Quiet[FindRoot[Cos[x] == x, {x, 1}, Method -> {\"AffineCovariantNewton\", "
+               "\"InitialDampingFactor\" -> -1}]]) - 0.7390851332151607] < 1.*^-15");
+    check_eq("Check[FindRoot[Cos[x] == x, {x, 1}, Method -> {\"AffineCovariantNewton\", \"Foo\" -> 1}], "
+             "\"m\", FindRoot::moptx]", "\"m\"");
+    check_eq("FindRoot[{x + y == 1, 2 x + 2 y == 2}, {{x, 0}, {y, 0}}, Method -> \"AffineCovariantNewton\"]",
+             "List[Rule[x, 0.5], Rule[y, 0.5]]");
+    assert_eval_leak_free("FindRoot[{Exp[x] - y == 0, x^2 + y^2 == 4}, {{x, 1}, {y, 1}}, "
+                          "Method -> \"AffineCovariantNewton\"]");
+    assert_eval_leak_free("FindRoot[Exp[x] == 10^6, {x, 0}, Method -> \"AffineCovariantNewton\"]");
+}
+
+/* #2/#3: singular Jacobians and Brent without a bracket, as the reference. */
+static void test_audit3_singular_and_brent(void) {
+    mute_stderr_once();
+    /* consistent: the least-norm Newton correction, no message */
+    check_eq("Check[FindRoot[{x + y == 1, 2 x + 2 y == 2}, {{x, 0}, {y, 0}}], \"m\"]",
+             "List[Rule[x, 0.5], Rule[y, 0.5]]");
+    check_true("With[{r = FindRoot[{x + y + z == 1, 2 x + 2 y + 2 z == 2, x - z == 0}, "
+               "{{x, 0}, {y, 0}, {z, 0}}]}, Max[Abs[({x, y, z} /. r) - 1/3]] < 1.*^-14]");
+    check_true("With[{r = FindRoot[{x^2 + y^2 == 1, x^2 + y^2 == 1}, {{x, 1}, {y, 1}}]}, "
+               "Abs[(x /. r) - Sqrt[0.5]] < 1.*^-14 && Abs[(y /. r) - Sqrt[0.5]] < 1.*^-14]");
+    check_true("With[{r = FindRoot[{x + y == 1, 2 x + 2 y == 2}, {{x, 0}, {y, 0}}, WorkingPrecision -> 30]}, "
+               "Abs[(x /. r) - 1/2] < 10^-28 && Abs[(y /. r) - 1/2] < 10^-28]");
+    /* inconsistent: ::jsing and the point reached (was ::dsing, unevaluated) */
+    check_eq("Quiet[FindRoot[{x + y == 1, 2 x + 2 y == 3}, {{x, 0}, {y, 0}}]]",
+             "List[Rule[x, 0.0], Rule[y, 0.0]]");
+    check_eq("Check[FindRoot[{x + y == 1, 2 x + 2 y == 3}, {{x, 0}, {y, 0}}], \"m\", FindRoot::jsing]", "\"m\"");
+    check_eq("Check[FindRoot[{x + y == 1, 2 x + 2 y == 3}, {{x, 0}, {y, 0}}, WorkingPrecision -> 30], "
+             "\"m\", FindRoot::jsing]", "\"m\"");
+    check_eq("Check[FindRoot[{x^2 + y^2 == 1, x - y == 0}, {{x, 0}, {y, 0}}], \"m\", FindRoot::jsing]", "\"m\"");
+    check_eq("Check[FindRoot[x^2 + 1 == 0, {x, 0. + 0. I}], \"m\", FindRoot::jsing]", "\"m\"");
+    /* Brent needs a real bracket of a univariate real function: ::bbrac */
+    check_eq("Check[FindRoot[Cos[x] == x, {x, 1}, Method -> \"Brent\"], \"m\", FindRoot::bbrac]", "\"m\"");
+    check_eq("Quiet[FindRoot[Cos[x] == x, {x, 1}, Method -> \"Brent\"]]",
+             "FindRoot[Equal[Cos[x], x], List[x, 1], Rule[Method, \"Brent\"]]");
+    check_eq("Check[FindRoot[x^2 + 1, {x, 0, 1}, Method -> \"Brent\"], \"m\", FindRoot::bbrac]", "\"m\"");
+    check_eq("Check[FindRoot[x^2 + 1, {x, 0, 1}, Method -> \"Brent\", WorkingPrecision -> 30], \"m\", "
+             "FindRoot::bbrac]", "\"m\"");
+    check_eq("Check[FindRoot[{x == 1, y == 2}, {{x, 1}, {y, 2}}, Method -> \"Brent\"], \"m\", FindRoot::bbrac]", "\"m\"");
+    check_eq("Check[FindRoot[x^2 + 1, {x, I, 2 I}, Method -> \"Brent\"], \"m\", FindRoot::bbrac]", "\"m\"");
+    assert_eval_leak_free("FindRoot[{x + y == 1, 2 x + 2 y == 2}, {{x, 0}, {y, 0}}, WorkingPrecision -> 30]");
+    assert_eval_leak_free("Quiet[FindRoot[{x + y == 1, 2 x + 2 y == 3}, {{x, 0}, {y, 0}}]]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -896,6 +1067,10 @@ int main(void) {
 
     TEST(test_throw_abort_unwinds);
     TEST(test_rewritten_variables);
+    TEST(test_audit3_precw_lift);
+    TEST(test_audit3_forms);
+    TEST(test_audit3_affine_covariant_newton);
+    TEST(test_audit3_singular_and_brent);
 
     printf("All FindRoot tests passed!\n");
     return 0;

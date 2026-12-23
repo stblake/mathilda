@@ -10922,6 +10922,76 @@ and mapping the rules back:
   reference does: `FindRoot[{x^2 + y == 0, y - 1 == 0}, {{x, I}, {y, 0.5}}]` is
   `{x -> 0. + 1. I, y -> 1. + 0. I}` (it was `FindRoot::syscplx`).
 
+**Third optimiser audit (2026-12-23).**
+- **Machine numbers at a WorkingPrecision.** Machine numbers in the function --
+  literal, or reached through a symbol's value -- made every evaluation a
+  machine one while the root was tagged with the working precision:
+  `c = 0.1; d = 1.3; FindRoot[2 (x - c) + d Exp[x] == 0, {x, 0}, WorkingPrecision -> 30]`
+  was wrong from the 18th digit. Now, as in the reference, `FindRoot::precw`
+  ("The precision of the argument function (1.3 E^x + 2 (-0.1 + x) == 0) is less
+  than WorkingPrecision (30.).", once per call) and the function -- and a user
+  `Jacobian` -- is lifted with `SetPrecision` of its evaluated form (variables
+  blocked), for every method, real and complex, scalar and system. The root is
+  `-0.35552398692611197890341209322767...` (mpmath on the binary 0.1 and 1.3).
+- `FindRoot[{x^2 == 2}, {x, 1}]` (a list of one equation in one variable) is
+  `{x -> 1.41421}`; it was a false `FindRoot::nlnum`.
+- **Method sub-options**, the reference's sets: `{"Newton", "StepControl" -> s,
+  "UpdateJacobian" -> n}`, `{"Secant", "StepControl" -> s}`, `"Brent"` none, and
+  `{"AffineCovariantNewton", "BroydenUpdate" -> .., "InitialDampingFactor" -> ..,
+  "MinimumDampingFactor" -> .., "RelativeTolerance" -> ..}`. `StepControl` is
+  `Automatic`, `"LineSearch"`, `"TrustRegion"` (runs the line search) or `None`:
+  every Newton step is taken, only capped at `10 (|x| + 1)` -- the reference's
+  iterates, `ArcTan[x]` from 3 goes `-9.49, 95.41, -868.7, ...`. `UpdateJacobian
+  -> n` re-evaluates a system's Jacobian every `n` steps (the chord step with the
+  kept one in between; a scalar derivative is evaluated at every step).
+  `BroydenUpdate` and `RelativeTolerance` are accepted and change nothing. An
+  unknown sub-option is `FindRoot::moptx`, a bad `StepControl` `::sctl`, a bad
+  `UpdateJacobian` (not a non-negative integer) `::iopnm` (the call stays
+  unevaluated); a bad `InitialDampingFactor` is `::idf` and the default is used.
+  `{Automatic, ..}` is `::bdmtd`, as in the reference.
+- **`Method -> "AffineCovariantNewton"`**: Deuflhard's damped Newton (NLEQ-ERR).
+  A damping factor `lam` is accepted when the simplified correction at the trial,
+  `J(x)^-1 F(x - lam dx)` (the old Jacobian's factors), passes the restricted
+  natural monotonicity test `|dxb| <= (1 - lam/4) |dx|` -- measured in the domain,
+  so the test is unchanged when the equations are rescaled or mixed; a failed
+  trial is retried at `min(mu, lam/2)` (no lower than `lam/10`), `mu` the
+  minimiser of the local Kantorovich model, and the next step's first factor is
+  predicted from the last two corrections. `InitialDampingFactor` (default 1) is
+  the first trial, `MinimumDampingFactor` (default `1/10000`) the floor at which
+  it stops with `::lstol`; the factor is also capped by Newton's maximum step.
+  It runs at machine precision on one equation (real or complex) and on systems,
+  and converges on the problems Newton does (`Exp[x] == 10^6` from 0, where the
+  reference's stops, `Zeta[z]` from `1 + 300 I`, `ArcTan[x]` from 3, Rosenbrock's
+  system); at a higher `WorkingPrecision` Newton's iteration runs (the reference
+  answers with machine numbers there).
+- **`Jacobian -> "FiniteDifference"`** differences every derivative (central for
+  one equation, forward for a system); `Jacobian -> "Symbolic"` is the default
+  `D` (difference rows only where `D` is inert); either may be a list with
+  `"DifferenceOrder"` / `"Sparse"` sub-options (accepted), any other is
+  `Jacobian::optx` and the call stays unevaluated. Both were a false `::nlnum`.
+- **`Compiled -> True | False | Automatic`** (or `{True | False, opts..}`) is
+  accepted; `False` runs every evaluation in the interpreter (no compiled
+  programs, machine or MPFR). Any other value is `FindRoot::copt`.
+- **`Method -> "Secant"` from one start** `{x, x0}` takes `0` as the second point
+  (`1` when `x0` is `0`), read off the reference's `EvaluationMonitor`; it was
+  `FindRoot::argt`.
+- **Singular Jacobian.** When the linearised equations at a singular Jacobian
+  are still consistent, the step is the least-norm Newton correction
+  (`LeastSquares[J, F]`, at the working precision), as in the reference:
+  `FindRoot[{x + y == 1, 2 x + 2 y == 2}, {{x, 0}, {y, 0}}]` is
+  `{x -> 0.5, y -> 0.5}` with no message (it was `FindRoot::dsing`, unevaluated).
+  Inconsistent ones (`2 x + 2 y == 3`) give `FindRoot::jsing` ("Encountered a
+  singular Jacobian at the point {x, y} = {0., 0.}. Try perturbing the initial
+  point(s).") and the point reached, as a scalar Newton already did; the complex
+  and arbitrary-precision scalar iterations now do the same.
+- **`Method -> "Brent"`** without a real bracket -- one start, endpoints of the
+  same sign, complex values, or a system -- is `FindRoot::bbrac` ("Method ->
+  Brent is only applicable to univariate real functions and requires two real
+  starting values that bracket the root."), the call unevaluated (it was
+  `::brnoth`, and a system ran Newton).
+- A system's `EvaluationMonitor` fires once per point; it never fired on the
+  compiled path and fired once per equation on the interpreted one.
+
 An unknown method is `FindRoot::bdmtd`, one argument `FindRoot::argmu`, and a
 search specification that is not a list `FindRoot::fdss` (the reference's tags).
 `Options[FindRoot]` gives `AccuracyGoal -> Automatic` and `DampingFactor -> 1`,
@@ -10996,8 +11066,8 @@ to the line search.  A quadratically converging Newton has `c f/f' -> 0`, so
 ordinary problems keep their iterates.  `FindRoot[Exp[1000 x] - 2, {x, 1}]` is
 `{x -> 0.000693147}` within the default 100 iterations (it was `::cvmit` at
 `0.9`); likewise `Exp[50 x] - 3` from `2` and `Exp[-1000 x] - 2` from `-1`.
-From `x = 1`, `Exp[-1000 x] - 2` has `f' = 0` in doubles and stays
-`FindRoot::dsing`.
+From `x = 1`, `Exp[-1000 x] - 2` has `f' = 0` in doubles and stops with
+`FindRoot::jsing` at `x = 1.`.
 
 **Real values.** A real search reads `x + 0. I`, or any complex value whose
 imaginary part is round-off of its real part (`|im| <= 2^-(p-8) (|re| + 1)`),
@@ -11019,8 +11089,10 @@ form that `Solve` returns.
 | `{{x,x0},{y,y0},...}` (system)             | Newton         |
 
 The `Method` option overrides this when explicit (`"Newton"`,
-`"Secant"`, or `"Brent"`).  `Method -> "Brent"` accepts either a
-4-element bracket spec or a 2-start spec used as `[a, b]`.
+`"Secant"`, `"Brent"` or `"AffineCovariantNewton"`, with the sub-options
+above).  `Method -> "Brent"` accepts either a 4-element bracket spec or a
+2-start spec used as `[a, b]`; `"Secant"` takes a single start too;
+`"AffineCovariantNewton"` starts from `x0` (the `xstart` of a bracket).
 
 All three scalar methods run at the requested `WorkingPrecision`: with a
 digit count above machine precision every value, step and convergence test
@@ -11098,13 +11170,14 @@ etc.
 
 | Option              | Default        | Effect |
 |---------------------|----------------|--------|
-| `Method`            | `Automatic`    | `"Newton"`, `"Secant"`, `"Brent"`, or `Automatic`. |
+| `Method`            | `Automatic`    | `"Newton"`, `"Secant"`, `"Brent"`, `"AffineCovariantNewton"`, or `Automatic`; `{name, "sub" -> v, ..}` for the sub-options above. |
 | `WorkingPrecision`  | `MachinePrecision` | `MachinePrecision`, or a positive digit count -- Integer, Rational or Real, so the `100.` that `N` makes of `100` is accepted (>= ~16 routes through MPFR). |
 | `MaxIterations`     | `100`          | Iteration limit: a positive integer, an integer-valued Real, or `Infinity`. |
 | `AccuracyGoal`      | `Automatic`    | Digit count `n` ⇒ the residual goal `|f| < 10^{-n}` (and the absolute part of the step goal). `Infinity` disables this criterion. `Automatic` resolves to `WorkingPrecision/2`. |
 | `PrecisionGoal`     | `Automatic`    | Digit count `n` ⇒ the step goal `|step| < 10^{-AccuracyGoal} + |x| * 10^{-n}`; Newton accepts a point where both goals hold (see the stopping rule above).  Same defaults / specials as `AccuracyGoal`. |
 | `DampingFactor`     | `1`            | Multiplier on the Newton step.  Useful for repeated roots (set to the multiplicity for quadratic convergence). |
-| `Jacobian`          | `Automatic`    | An `n x n` matrix for `n` equations -- `{{d}}` for one equation, or the bare expression `d` -- overriding the call to `D[]`.  Entries are evaluated per point, so they need only be numeric once the variables have values (`g[x]` with a `?NumberQ` guard).  Any other shape: `FindRoot::jacsh`. |
+| `Jacobian`          | `Automatic`    | `"Symbolic"` (the default `D`), `"FiniteDifference"` (every derivative differenced), or an `n x n` matrix for `n` equations -- `{{d}}` for one equation, or the bare expression `d` -- overriding the call to `D[]`.  Entries are evaluated per point, so they need only be numeric once the variables have values (`g[x]` with a `?NumberQ` guard).  Any other shape: `FindRoot::jacsh`. |
+| `Compiled`          | `Automatic`    | `True` / `Automatic`: the function and its derivatives run as compiled programs where they lower; `False`: interpreter only. |
 | `StepMonitor`       | `None`         | A held expression evaluated after each step, with the variables bound to the new iterate. |
 | `EvaluationMonitor` | `None`         | A held expression evaluated each time `f` (or any of its derivatives) is evaluated (the compiled fast path is bypassed so every evaluation is seen). A `Throw` or `Abort[]` from either monitor, or from `f` itself, unwinds `FindRoot` (`Catch[FindRoot[x^2 - 2, {x, 1}, EvaluationMonitor :> Throw["r"]]]` is `"r"`; until 2026-12-23 the root came back); no further user code runs after it and no convergence message is issued. |
 
@@ -11124,11 +11197,16 @@ monitors stay held.
 | `FindRoot::cvmit`   | `MaxIterations` exhausted (the last iterate is still returned). |
 | `FindRoot::noconv`  | Divergence (non-finite step), or a horizontal secant. |
 | `FindRoot::jacsh`   | A `Jacobian` that is not an `n x n` matrix for `n` equations. |
-| `FindRoot::brnoth`  | Brent given non-bracketing endpoints. |
+| `FindRoot::bbrac`   | `Method -> "Brent"` without two real starting values that bracket the root of a univariate real function (the call stays unevaluated). |
+| `FindRoot::precw`   | A machine number in the function at a higher `WorkingPrecision` (the function is lifted; once per call). |
+| `FindRoot::jsing`   | A singular Jacobian whose linearised equations are inconsistent (the point reached is returned). |
+| `FindRoot::lstol`   | The line search (or `AffineCovariantNewton`'s damping) found no sufficient decrease. |
+| `FindRoot::moptx` / `::sctl` / `::iopnm` / `::idf` | A `Method` sub-option that is unknown / a bad `StepControl` / a bad `UpdateJacobian` / a bad `InitialDampingFactor` (the default is used). |
+| `FindRoot::copt`    | A `Compiled` value other than `True`, `False`, `Automatic`, or a list of `True` or `False` and options. |
+| `Jacobian::optx`    | An unknown sub-option of `Jacobian -> {"FiniteDifference", ..}` or `{"Symbolic", ..}`. |
 | `FindRoot::badopt`  | Unknown option name or invalid value. |
 | `FindRoot::badmeth` | Unknown `Method` value. |
 | `FindRoot::vecvar`  | Vector-valued variable spec (deferred to a follow-up). |
-| `FindRoot::dsing`   | Derivative vanished and `|f|` was not already below tolerance. |
 
 ### Examples
 

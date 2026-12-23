@@ -498,7 +498,7 @@ bool fm_run_newton_cg(Expr* f, Expr** vars, size_t n, FmVarBind* binds,
         double a, fx_new;
         if (!fm_lbfgs_linesearch(&ctx, x, p, fx, dphi0, HUGE_VAL,
                                  x_new, g_new, &fx_new, &a)) {
-            fm_warn(g_fm_name, "lstol", "line search failed at iter %lld", (long long)k);
+            fm_warn_lstol(opts);
             break;
         }
         fm_fire_monitor(opts->step_monitor);

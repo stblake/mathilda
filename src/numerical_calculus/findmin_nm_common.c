@@ -1371,6 +1371,8 @@ bool nm_apply_option(Expr* rule, FmOpts* opts, NmConfig* nc, const char* fn) {
             fm_warn(fn, "badopt", "invalid WorkingPrecision value");
             return false;
         }
+        double d;
+        opts->wp_digits = fm_expr_to_double_real(rhs, &d) ? d : 0.0;
         return true;
     }
     if (name == SYM_MaxIterations) {

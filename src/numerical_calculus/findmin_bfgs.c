@@ -118,6 +118,20 @@ static bool fm_run_bfgs_augmented(Expr* f, Expr** vars, size_t n,
         }
         double g_dot_d = 0.0;
         for (size_t i = 0; i < n; i++) g_dot_d += g[i] * d[i];
+        if (!isfinite(g_dot_d)) {
+            /* A gradient near the top of the machine range (Cosh[x] at
+             * x = 700, 5e303): g.d overflows, and every Armijo test against
+             * it is meaningless -- the search stopped at its start with
+             * lstol.  The direction's length is free (the line search sets
+             * the step), so scale it to a largest component of 1. */
+            double dm = 0.0;
+            for (size_t i = 0; i < n; i++) if (fabs(d[i]) > dm) dm = fabs(d[i]);
+            if (dm > 0.0 && isfinite(dm)) {
+                for (size_t i = 0; i < n; i++) d[i] /= dm;
+                g_dot_d = 0.0;
+                for (size_t i = 0; i < n; i++) g_dot_d += g[i] * d[i];
+            }
+        }
         if (g_dot_d >= 0.0) {
             /* Not a descent direction — reset H to I and use steepest. */
             for (size_t i = 0; i < n*n; i++) H[i] = 0.0;
@@ -146,8 +160,7 @@ static bool fm_run_bfgs_augmented(Expr* f, Expr** vars, size_t n,
              * authoritative signal in that case, so stay silent here and
              * let it speak instead. */
             if (!augmented) {
-                fm_warn(g_fm_name, "lstol", "line search failed at iter %lld",
-                        (long long)k);
+                fm_warn_lstol(opts);
             }
             break;
         }
@@ -310,6 +323,17 @@ bool fm_run_bfgs(Expr* f, Expr** vars, size_t n,
         }
         double g_dot_d = 0.0;
         for (size_t i = 0; i < n; i++) g_dot_d += g[i] * d[i];
+        if (!isfinite(g_dot_d)) {
+            /* g.d overflowed (a gradient near the top of the machine range):
+             * scale the direction to a largest component of 1, as above */
+            double dm = 0.0;
+            for (size_t i = 0; i < n; i++) if (fabs(d[i]) > dm) dm = fabs(d[i]);
+            if (dm > 0.0 && isfinite(dm)) {
+                for (size_t i = 0; i < n; i++) d[i] /= dm;
+                g_dot_d = 0.0;
+                for (size_t i = 0; i < n; i++) g_dot_d += g[i] * d[i];
+            }
+        }
         if (g_dot_d >= 0.0) {
             /* Not a descent direction — reset H to I and use steepest. */
             for (size_t i = 0; i < n*n; i++) H[i] = 0.0;
@@ -360,14 +384,17 @@ bool fm_run_bfgs(Expr* f, Expr** vars, size_t n,
                                               x_new, g_new, &fx_new, &alpha);
         if (!ls_ok) {
             /* No decrease along d at this precision.  When the predicted
-             * quasi-Newton step -H g is already inside the step tolerance the
-             * iterate IS the minimiser to the requested goals: converged, no
-             * message.  Otherwise report lstol. */
-            bool within = have_curv;
-            for (size_t i = 0; within && i < n; i++)
-                if (fabs(d[i]) > FM_BFGS_XROUND(x[i])) within = false;
+             * quasi-Newton step -H g (the estimate of x - x*) is already
+             * inside the requested tolerance max(10^-AccuracyGoal,
+             * 10^-PrecisionGoal |x_i|) the iterate IS the minimiser to the
+             * requested goals: converged, no message.  Otherwise report
+             * lstol.  (An 8-ulp bound stood here: a 3000-term objective
+             * written as Sum[..] or r . r, whose value carries ~1e-13 of
+             * rounding, stopped at the scipy minimiser with a 3e-10 step
+             * left and reported lstol.) */
+            bool within = have_curv && fm_step_within_goals(x, d, g, fx, n, opts);
             if (within) { ok = true; break; }
-            fm_warn(g_fm_name, "lstol", "line search failed at iter %lld", (long long)k);
+            fm_warn_lstol(opts);
             break;
         }
         fm_fire_monitor(opts->step_monitor);

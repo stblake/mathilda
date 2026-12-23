@@ -1068,6 +1068,186 @@ static void test_throw_abort_unwinds(void) {
     assert_eval_leak_free("Catch[FindMinimum[x^2, {x, 1}, EvaluationMonitor :> Throw[\"t\"]]]");
 }
 
+
+/* ------------------------------------------------------------------ */
+/* 18. Third optimiser audit (2026-12-23)                              */
+/* ------------------------------------------------------------------ */
+
+int  mth_msg_suppress_depth_save(void);
+void mth_msg_suppress_depth_load(int d);
+
+/* The bytes the messages of `input` print (Quiet and the test mute lifted). */
+static long message_bytes(const char* input) {
+    const char* path = "findmin_msg_capture.txt";
+    int depth = mth_msg_suppress_depth_save();
+    mth_msg_suppress_depth_load(0);
+    int saved = test_stderr_redirect(path);
+    Expr* e = parse_expression(input);
+    Expr* r = evaluate(e);
+    expr_free(e); expr_free(r);
+    test_stderr_restore(saved);
+    mth_msg_suppress_depth_load(depth);
+    FILE* fp = fopen(path, "rb");
+    long n = -1;
+    if (fp) { fseek(fp, 0, SEEK_END); n = ftell(fp); fclose(fp); }
+    remove(path);
+    return n;
+}
+
+/* #3: at a WorkingPrecision, machine numbers reached through a symbol's value
+ * ran the search at machine precision while the answer was tagged 30 digits
+ * (wrong from the 9th).  Now ::precw and the numbers extended to 30 digits,
+ * as the reference.  Oracle (mpmath, 50 digits, the binary 0.1 and 1.3):
+ * x* = -0.35552398692611197890341209322767429790,
+ * f* = 1.1185500765172846110489303871348386955. */
+static void test_wp_machine_numbers_lifted(void) {
+    mute_stderr_once();
+    check_true("c = 0.1; d = 1.3; True");
+    check_eq("Check[FindMinimum[(x - c)^2 + d Exp[x], {x, 0}, WorkingPrecision -> 30]; "
+             "\"silent\", \"precw\", FindMinimum::precw]", "\"precw\"");
+    check_true("With[{r = Quiet[FindMinimum[(x - c)^2 + d Exp[x], {x, 0}, WorkingPrecision -> 30]]}, "
+               "Abs[(x /. Last[r]) + 0.35552398692611197890341209322767429790`40] < 10^-26 && "
+               "Abs[First[r] - 1.1185500765172846110489303871348386955`40] < 10^-27 && "
+               "Precision[First[r]] == 30.]");
+    check_true("With[{r = Quiet[FindMaximum[-(x - c)^2 - d Exp[x], {x, 0}, WorkingPrecision -> 30]]}, "
+               "Abs[(x /. Last[r]) + 0.35552398692611197890341209322767429790`40] < 10^-26]");
+    /* a literal machine number is the same thing, and so is a constraint */
+    check_eq("Check[FindMinimum[(x - 0.1)^2 + 1.3 Exp[x], {x, 0}, WorkingPrecision -> 30]; "
+             "\"silent\", \"precw\", FindMinimum::precw]", "\"precw\"");
+    check_eq("Check[FindMinimum[{(x - c)^2, x >= d}, {x, 0}, WorkingPrecision -> 30]; "
+             "\"silent\", \"precw\", FindMinimum::precw]", "\"precw\"");
+    /* exact data: no message */
+    check_eq("Check[FindMinimum[(x - 1/3)^2, {x, 0}, WorkingPrecision -> 30]; \"silent\", "
+             "\"warned\"]", "\"silent\"");
+    /* machine lists held in a symbol, every method (oracle mpmath on the
+     * exported data: a = 1.99800451464983999872074071692229,
+     * b = 0.30012827000324468780768914014656) */
+    check_true("xs = N[Range[0, 9]/9 10]; ys = 2 Exp[0.3 xs] + 0.05 Sin[7 xs]; "
+               "And @@ Table[With[{r = Quiet[FindMinimum[Total[(a Exp[b xs] - ys)^2], "
+               "{{a, 1}, {b, 1/10}}, WorkingPrecision -> 30, Method -> m]]}, "
+               "Abs[(a /. Last[r]) - 1.99800451464983999872074071692229`35] < 10^-24 && "
+               "Abs[(b /. Last[r]) - 0.30012827000324468780768914014656`35] < 10^-24], "
+               "{m, {Automatic, \"ConjugateGradient\", \"PrincipalAxis\", \"QuasiNewton\", \"Newton\"}}]");
+    check_true("ClearAll[c, d, xs, ys]; True");
+}
+
+/* #6: an objective past the machine range at the start was read as IEEE inf
+ * ({inf, {x -> 7.4e8}}, unparseable) and walked the wrong way.  Now the
+ * arbitrary-precision value at the start and ::fmgz, as the reference. */
+static void test_overflow_objective(void) {
+    mute_stderr_once();
+    check_eq("Check[FindMinimum[Exp[x], {x, 1000}]; \"silent\", \"fmgz\", FindMinimum::fmgz]",
+             "\"fmgz\"");
+    check_true("With[{r = Quiet[FindMinimum[Exp[x], {x, 1000}]]}, NumberQ[First[r]] && "
+               "First[r] > 10^434 && (x /. Last[r]) == 1000]");
+    check_true("With[{r = Quiet[FindMinimum[(Exp[b 800.] - 1.)^2, {{b, 1}}]]}, NumberQ[First[r]] && "
+               "First[r] > 10^694 && (b /. Last[r]) == 1]");
+    check_true("With[{r = Quiet[FindMinimum[Cosh[x], {x, 800}]]}, NumberQ[First[r]] && "
+               "StringFreeQ[ToString[FullForm[r]], \"inf\"]]");
+    check_true("With[{r = Quiet[FindMinimum[Cosh[x] + y^2, {{x, 800}, {y, 1}}]]}, "
+               "NumberQ[First[r]] && First[r] > 10^347]");
+    check_true("With[{r = Quiet[FindMaximum[-Exp[x], {x, 1000}]]}, First[r] < -10^434]");
+    /* below the overflow, a gradient of 5e303 no longer stops the search at
+     * its start with lstol: it moves downhill */
+    check_true("With[{r = Quiet[FindMinimum[Cosh[x] + y^2, {{x, 700}, {y, 1}}]]}, "
+               "First[r] < 10^300 && Abs[y /. Last[r]] < 10^-6]");
+}
+
+/* #8: a complex-valued objective came back unevaluated with no message. */
+static void test_complex_objective_messages(void) {
+    mute_stderr_once();
+    check_true("xs5 = N[Range[0, 4]/4]; ys5 = 2 Exp[0.3 xs5]; True");
+    /* complex residuals of a sum of squares: ::nrlnum, as the reference */
+    check_eq("Check[FindMinimum[Total[(a Exp[b xs5] - (ys5 + 0.1 I))^2], {{a, 1}, {b, 0.1}}]; "
+             "\"silent\", \"nrlnum\", FindMinimum::nrlnum]", "\"nrlnum\"");
+    check_true("Head[Quiet[FindMinimum[Total[(a Exp[b xs5] - (ys5 + 0.1 I))^2], "
+               "{{a, 1}, {b, 0.1}}]]] === FindMinimum");
+    /* a complex weight, and a complex value at the start: ::nrnum */
+    check_eq("Check[FindMinimum[Total[{1, I, 1, 1, 1} (a Exp[b xs5] - ys5)^2], {{a, 1}, {b, 0.1}}]; "
+             "\"silent\", \"nrnum\", FindMinimum::nrnum]", "\"nrnum\"");
+    check_eq("Check[FindMinimum[Sqrt[x] + (x - 2)^2, {x, -1}]; \"silent\", \"nrnum\", "
+             "FindMinimum::nrnum]", "\"nrnum\"");
+    check_true("Head[Quiet[FindMinimum[Sqrt[x] + (x - 2)^2, {x, -1}]]] === FindMinimum");
+    check_true("ClearAll[xs5, ys5]; True");
+}
+
+/* #9: correct minima of long sums not written as Total[..] reported lstol
+ * (the line search failed with the quasi-Newton step already inside the
+ * goals).  Oracle scipy least_squares: a = 2.00077898, b = 0.29994651. */
+static void test_long_sum_no_lstol(void) {
+    mute_stderr_once();
+    check_true("n3 = 3000; xs3 = N[Range[0, n3 - 1]/(n3 - 1) 10]; "
+               "ys3 = 2 Exp[0.3 xs3] + 0.05 Sin[7 xs3]; True");
+    const char* forms[] = {
+        "Sum[(a Exp[b xs3[[i]]] - ys3[[i]])^2, {i, n3}]",
+        "(a Exp[b xs3] - ys3) . (a Exp[b xs3] - ys3)",
+        "Total[(a Exp[b xs3] - ys3)^2] + 5",
+        "Log[Total[(a Exp[b xs3] - ys3)^2]]",
+    };
+    for (size_t i = 0; i < sizeof forms / sizeof forms[0]; i++) {
+        char buf[512];
+        snprintf(buf, sizeof buf, "With[{r = Check[FindMinimum[%s, {{a, 1}, {b, 0.1}}], $Failed]}, "
+                 "r =!= $Failed && Abs[(a /. Last[r]) - 2.00077898] < 1.*^-7 && "
+                 "Abs[(b /. Last[r]) - 0.29994651] < 1.*^-7]", forms[i]);
+        check_true(buf);
+    }
+    check_true("ClearAll[n3, xs3, ys3]; True");
+}
+
+/* #11: Method -> "Gradient" stopped with cvmit at a = 1.353 (exact line
+ * searches zigzag); the spectral (Barzilai-Borwein) steps converge.  Oracle
+ * scipy least_squares: a = 1.99743283, b = 0.30028050, SSE 0.0218780352429. */
+static void test_gradient_method_converges(void) {
+    mute_stderr_once();
+    check_true("dg = Table[{x, 2. Exp[0.3 x] + 0.05 (-1)^x}, {x, 0, 8}]; True");
+    check_true("With[{r = Check[FindMinimum[Total[(a Exp[b dg[[All, 1]]] - dg[[All, 2]])^2], "
+               "{{a, 1}, {b, 1}}, Method -> \"Gradient\"], $Failed]}, r =!= $Failed && "
+               "Abs[(a /. Last[r]) - 1.99743283] < 1.*^-7 && Abs[(b /. Last[r]) - 0.30028050] < 1.*^-7 && "
+               "Abs[First[r] - 0.0218780352429] < 1.*^-11]");
+    check_true("With[{r = Check[FindFit[dg, a Exp[b x], {a, b}, x, Method -> \"Gradient\"], $Failed]}, "
+               "r =!= $Failed && Abs[(a /. r) - 1.99743283] < 1.*^-7]");
+    /* Rosenbrock, a box, and a general constraint */
+    check_true("With[{r = FindMinimum[(x - 1)^2 + 100 (y - x^2)^2, {{x, -1.2}, {y, 1}}, "
+               "Method -> \"Gradient\"]}, Abs[(x /. Last[r]) - 1] < 1.*^-6]");
+    check_eq("FindMinimum[(x - 1)^2 + 10 (y - 2)^2, {{x, 0, -1, 0.5}, {y, 0, -5, 5}}, "
+             "Method -> \"Gradient\"]", "List[0.25, List[Rule[x, 0.5], Rule[y, 2.0]]]");
+    check_true("ClearAll[dg]; True");
+}
+
+/* #10, #13: option forms the reference accepts, region constraints, and the
+ * reference's messages. */
+static void test_reference_forms_3(void) {
+    mute_stderr_once();
+    const char* f = "(x - 1)^4 + (y + 2)^2 + x y, {{x, 0}, {y, 0}}";
+    const char* opts[] = { "WorkingPrecision -> Automatic", "AccuracyGoal -> {10, 8}",
+                           "Method -> \"Automatic\"", "Compiled -> False", "Compiled -> True",
+                           "PerformanceGoal -> \"Quality\"" };
+    for (size_t i = 0; i < sizeof opts / sizeof opts[0]; i++) {
+        char buf[512];
+        snprintf(buf, sizeof buf, "With[{r = Check[FindMinimum[%s, %s], $Failed]}, r =!= $Failed && "
+                 "Abs[First[r] + 4.0464625102539085] < 1.*^-10 && Abs[(x /. Last[r]) - 1.90367182] < 1.*^-6]",
+                 f, opts[i]);
+        check_true(buf);
+    }
+    check_true("Options[FindMinimum, MaxIterations] === {MaxIterations -> Automatic}");
+    check_true("MemberQ[Options[FindMinimum], Compiled -> Automatic] && "
+               "MemberQ[Options[FindMaximum], PerformanceGoal :> $PerformanceGoal]");
+    /* PrincipalAxis takes no general constraint: ::ucmtd, unevaluated */
+    check_eq("Check[FindMinimum[{(x - 2)^2 + (y - 1)^2, x + y <= 1}, {{x, 0}, {y, 0}}, "
+             "Method -> \"PrincipalAxis\"]; \"silent\", \"ucmtd\", FindMinimum::ucmtd]", "\"ucmtd\"");
+    check_true("Head[Quiet[FindMinimum[{(x - 2)^2 + (y - 1)^2, x + y <= 1}, {{x, 0}, {y, 0}}, "
+               "Method -> \"PrincipalAxis\"]]] === FindMinimum");
+    /* a region constraint */
+    check_true("With[{r = FindMinimum[{x + y, Element[{x, y}, Disk[]]}, {{x, 0}, {y, 0}}]}, "
+               "Abs[First[r] + Sqrt[2]] < 1.*^-7]");
+    /* ::nrnum shows a 3000-term value as a skeleton, not whole */
+    long nb = message_bytes("FindMinimum[Total[(a Exp[b Range[3000.]/300] - cc)^2], {{a, 1}, {b, 0.1}}]");
+    if (!(nb > 0 && nb < 1500)) {
+        printf("FAIL: the nrnum message of a 3000-term objective printed %ld bytes\n", nb);
+        ASSERT(nb > 0 && nb < 1500);
+    }
+}
+
 int main(void) {
     symtab_init();
     core_init();
@@ -1181,6 +1361,14 @@ int main(void) {
 
     /* 17. Newton / ConjugateGradient / PrincipalAxis at a WorkingPrecision */
     TEST(test_working_precision_named_methods);
+
+    /* 18. Third audit 2026-12-23 */
+    TEST(test_wp_machine_numbers_lifted);
+    TEST(test_overflow_objective);
+    TEST(test_complex_objective_messages);
+    TEST(test_long_sum_no_lstol);
+    TEST(test_gradient_method_converges);
+    TEST(test_reference_forms_3);
 
     /* 13. Memory */
     TEST(test_no_leak_many_calls);

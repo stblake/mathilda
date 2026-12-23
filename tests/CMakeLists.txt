@@ -1288,6 +1288,7 @@ set(COMMON_SRC
     ../src/numerical_calculus/findmin_cobyqa.c
     ../src/numerical_calculus/findmin_penalty.c
     ../src/numerical_calculus/findmin_driver.c
+    ../src/numerical_calculus/findmin_argvalue.c
     ../src/numerical_calculus/nm_de.c
     ../src/numerical_calculus/nm_neldermead.c
     ../src/numerical_calculus/nm_randomsearch.c
@@ -2499,6 +2500,11 @@ target_include_directories(findmin_tests PRIVATE ../src)
 
 add_executable(nminimize_tests test_nminimize.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(nminimize_tests PRIVATE ../src)
+
+# FindArgMin / FindMinValue / FindArgMax / FindMaxValue / NArgMin / NMinValue /
+# NArgMax / NMaxValue -- wrappers over the FindMinimum and NMinimize drivers.
+add_executable(findmin_argvalue_tests test_findmin_argvalue.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(findmin_argvalue_tests PRIVATE ../src)
 
 # Minimize / Maximize — exact (symbolic) global optimization (run the binary
 # directly, matching the findmin_tests / nminimize_tests convention — no

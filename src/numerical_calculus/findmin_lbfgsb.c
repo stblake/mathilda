@@ -257,18 +257,15 @@ bool fm_lbfgs_linesearch_from(const FmLbfgsCtx* c, const double* x, const double
 
 bool g_fm_ls_unbounded = false;
 
-/* The shared body of L-BFGS-B (steepest == false) and of the projected
- * steepest-descent "Gradient" method (steepest == true): the same projected
- * gradient, active-set masking, face-bounded strong-Wolfe line search and
- * stopping tests; steepest descent simply keeps no correction pairs, so its
- * direction is always the masked -grad f. */
+/* L-BFGS-B: the projected gradient, active-set masking, face-bounded
+ * strong-Wolfe line search and stopping tests. */
 static bool fm_lbfgsb_core(Expr* f, size_t n,
                            FmVarBind* binds, Expr** g_exprs,
                            double* x, /* in/out */
                            const FmGenCon* gens, size_t ngens, double mu,
                            const FmBox* boxes,
                            const FmOpts* opts,
-                           double* fx_out, bool steepest) {
+                           double* fx_out) {
     /* "StepMemory" -> m of Method -> {"QuasiNewton", ...} sets the depth */
     size_t m = opts->step_memory > 0 ? (size_t)opts->step_memory : FM_LBFGS_DEFAULT_M;
     FmLbfgsMem mem;
@@ -277,10 +274,6 @@ static bool fm_lbfgsb_core(Expr* f, size_t n,
     mem.Y   = (double*)malloc(sizeof(double) * m * n);
     mem.rho = (double*)malloc(sizeof(double) * m);
     double* alpha = (double*)malloc(sizeof(double) * m);
-    /* steepest descent: the previous step's alpha and slope g.d, for the
-     * next initial step a_prev (g_prev.d_prev) / (g.d) (Nocedal & Wright
-     * (3.60): the first-order change of f is kept from step to step) */
-    double sd_a_prev = 0.0, sd_dphi_prev = 0.0;
     double* g     = (double*)malloc(sizeof(double) * n);
     double* gm    = (double*)malloc(sizeof(double) * n);   /* masked gradient */
     double* g_new = (double*)malloc(sizeof(double) * n);
@@ -383,10 +376,7 @@ static bool fm_lbfgsb_core(Expr* f, size_t n,
          * the plateau where Exp[b x] underflows and the gradient vanishes,
          * and stopped there (SS 1069 for an optimum of 0.022). */
         double a_init = 1.0;
-        if (steepest && sd_a_prev > 0.0 && sd_dphi_prev < 0.0) {
-            a_init = sd_a_prev * sd_dphi_prev / dphi0;
-            if (!(a_init > 0.0) || !isfinite(a_init)) a_init = 1.0;
-        } else if (mem.cnt == 0) {
+        if (mem.cnt == 0) {
             double dn = 0.0;
             for (size_t i = 0; i < n; i++) dn += d[i] * d[i];
             dn = sqrt(dn);
@@ -396,10 +386,11 @@ static bool fm_lbfgsb_core(Expr* f, size_t n,
         if (!fm_lbfgs_linesearch_from(&ctx, x, d, fx, dphi0, alpha_max, a_init,
                                       x_new, g_new, &fx_new, &a)) {
             /* Silent at high mu in the penalty schedule — fm_run_penalty's
-             * feasibility check is the authoritative signal there. */
+             * feasibility check is the authoritative signal there.  A
+             * quasi-Newton step already inside the goals is convergence. */
+            if (mem.cnt > 0 && fm_step_within_goals(x, d, g, fx, n, opts)) { ok = true; break; }
             if (!ctx.augmented)
-                fm_warn(g_fm_name, "lstol", "line search failed at iter %lld",
-                        (long long)k);
+                fm_warn_lstol(opts);
             break;
         }
         fm_fire_monitor(opts->step_monitor);
@@ -419,8 +410,7 @@ static bool fm_lbfgsb_core(Expr* f, size_t n,
         /* fm_lbfgs_linesearch already left g_new = grad(x_new). Store the
          * correction pair (curvature-guarded). */
         for (size_t i = 0; i < n; i++) { s[i] = x_new[i] - x[i]; y[i] = g_new[i] - g[i]; }
-        if (steepest) { sd_a_prev = a; sd_dphi_prev = dphi0; }
-        else fm_lbfgs_push(&mem, s, y);
+        fm_lbfgs_push(&mem, s, y);
 
         for (size_t i = 0; i < n; i++) { x[i] = x_new[i]; g[i] = g_new[i]; }
         fx = fx_new;
@@ -448,14 +438,74 @@ bool fm_run_lbfgsb(Expr* f, Expr** vars, size_t n,
                           double* fx_out) {
     (void)vars;
     return fm_lbfgsb_core(f, n, binds, g_exprs, x, gens, ngens, mu, boxes, opts,
-                          fx_out, false);
+                          fx_out);
 }
 
-/* Method -> "Gradient": steepest descent, x <- P(x - a grad f) with a the
- * strong-Wolfe step along the (box-masked) negative gradient.  Linear
- * convergence -- a badly scaled problem runs into MaxIterations (cvmit), as
- * steepest descent must; the method is offered because the reference offers
- * it, and is not an alias of a quasi-Newton one. */
+/* Method -> "Gradient": steepest descent, as the spectral projected gradient
+ * method (Birgin, Martinez & Raydan 2000, SPG2).  The direction is the
+ * projected negative gradient d = P(x - lam g) - x; the step length lam is
+ * the Barzilai-Borwein one, s.s / s.y, which carries the curvature seen along
+ * the last step, and it is accepted by a nonmonotone Armijo test against the
+ * largest of the last FM_SPG_MEMORY values (backtracking by safeguarded
+ * quadratic interpolation).  Exact line searches along -g zigzag on a badly
+ * scaled problem -- the exponential fit a Exp[b x] stopped with cvmit at
+ * a = 1.353 after 500 iterations; the reference's Gradient converges there --
+ * while the Barzilai-Borwein step converges in a few dozen.  Still a gradient
+ * method: no Hessian approximation is kept, only the scalar lam. */
+#define FM_SPG_MEMORY 10
+
+/* phi(a) = f(x + a d), value only; +inf at a bad point */
+static double fm_spg_phi(const FmLbfgsCtx* c, const double* x, const double* d,
+                         double a, double* xt) {
+    for (size_t i = 0; i < c->n; i++) xt[i] = x[i] + a * d[i];
+    double v;
+    bool ok = c->augmented
+        ? fm_eval_augmented(c->f, c->binds, xt, c->n, c->gens, c->ngens, c->mu, c->opts, &v)
+        : fm_eval_scalar(c->f, c->binds, xt, c->n, c->opts, &v);
+    return ok && isfinite(v) ? v : INFINITY;
+}
+
+/* The first step, which has no curvature to scale it: the minimiser of f
+ * along d (to ~1e-5 of the bracket), by bracketing and golden sections.
+ * The Barzilai-Borwein steps that follow inherit their scale from it; an
+ * Armijo-accepted unit step instead overshot the exponential fit's valley
+ * (b from 1 to 0, where Exp[b x] is flat) and the iteration crawled there.
+ * A box keeps a in [0, 1] (d already ends on the projection).  False when
+ * no decrease is found. */
+static bool fm_spg_line_min(const FmLbfgsCtx* c, const double* x, const double* d,
+                            double f0, double* xt, double* a_out) {
+    double A = 1.0, fA = fm_spg_phi(c, x, d, A, xt), hi;
+    if (!(fA < f0)) {
+        int k = 0;
+        for (; k < 60; k++) { A *= 0.5; fA = fm_spg_phi(c, x, d, A, xt); if (fA < f0) break; }
+        if (k == 60) return false;
+        hi = 2.0 * A;
+    } else if (c->boxes) {
+        hi = 1.0;
+    } else {
+        hi = 2.0 * A;
+        for (int k = 0; k < 40; k++) {
+            double fh = fm_spg_phi(c, x, d, hi, xt);
+            if (!(fh < fA)) break;
+            A = hi; fA = fh; hi *= 2.0;
+        }
+    }
+    const double r = 0.6180339887498949;
+    double lo = 0.0, best = A, fbest = fA;
+    double u = hi - r * (hi - lo), v = lo + r * (hi - lo);
+    double fu = fm_spg_phi(c, x, d, u, xt), fv = fm_spg_phi(c, x, d, v, xt);
+    for (int k = 0; k < 25; k++) {
+        if (fu < fbest) { fbest = fu; best = u; }
+        if (fv < fbest) { fbest = fv; best = v; }
+        if (fu < fv) { hi = v; v = u; fv = fu; u = hi - r * (hi - lo); fu = fm_spg_phi(c, x, d, u, xt); }
+        else         { lo = u; u = v; fu = fv; v = lo + r * (hi - lo); fv = fm_spg_phi(c, x, d, v, xt); }
+    }
+    if (fu < fbest) { fbest = fu; best = u; }
+    if (fv < fbest) { fbest = fv; best = v; }
+    *a_out = best;
+    return fbest < f0;
+}
+
 bool fm_run_gradient(Expr* f, Expr** vars, size_t n,
                      FmVarBind* binds, Expr** g_exprs,
                      double* x, /* in/out */
@@ -464,6 +514,113 @@ bool fm_run_gradient(Expr* f, Expr** vars, size_t n,
                      const FmOpts* opts,
                      double* fx_out) {
     (void)vars;
-    return fm_lbfgsb_core(f, n, binds, g_exprs, x, gens, ngens, mu, boxes, opts,
-                          fx_out, true);
+    FmLbfgsCtx ctx;
+    ctx.f = f; ctx.g_exprs = g_exprs; ctx.binds = binds; ctx.n = n;
+    ctx.gens = gens; ctx.ngens = ngens; ctx.mu = mu; ctx.boxes = boxes;
+    ctx.opts = opts; ctx.augmented = (mu > 0.0 && gens && ngens > 0);
+    const double lam_min = 1e-30, lam_max = 1e30, gam = 1e-4;
+    double* g  = (double*)malloc(sizeof(double) * (n ? n : 1));
+    double* gt = (double*)malloc(sizeof(double) * (n ? n : 1));
+    double* d  = (double*)malloc(sizeof(double) * (n ? n : 1));
+    double* xt = (double*)malloc(sizeof(double) * (n ? n : 1));
+    double fhist[FM_SPG_MEMORY];
+    bool ok = false;
+    double fx = 0.0;
+    if (!g || !gt || !d || !xt) goto cleanup;
+    if (boxes) fm_project_box(x, n, boxes);
+    if (!fm_lbfgs_fg(&ctx, x, &fx, g)) {
+        fm_warn(g_fm_name, "nlnum", "objective/gradient evaluation failed at start point");
+        goto cleanup;
+    }
+    for (int j = 0; j < FM_SPG_MEMORY; j++) fhist[j] = fx;
+    double tol_acc = pow(10.0, -opts->acc_goal_digits);
+    /* the first step: 1 / |P(x - g) - x|_inf, the scale-free choice */
+    double lam = 1.0;
+    {
+        double pn = 0.0;
+        for (size_t i = 0; i < n; i++) xt[i] = x[i] - g[i];
+        if (boxes) fm_project_box(xt, n, boxes);
+        for (size_t i = 0; i < n; i++) if (fabs(xt[i] - x[i]) > pn) pn = fabs(xt[i] - x[i]);
+        if (pn > 0.0 && isfinite(pn)) lam = 1.0 / pn;
+    }
+    int64_t k;
+    for (k = 0; k < opts->max_iter; k++) {
+        /* projected-gradient infinity norm */
+        double pgnorm = 0.0;
+        for (size_t i = 0; i < n; i++) xt[i] = x[i] - g[i];
+        if (boxes) fm_project_box(xt, n, boxes);
+        for (size_t i = 0; i < n; i++) if (fabs(xt[i] - x[i]) > pgnorm) pgnorm = fabs(xt[i] - x[i]);
+        if (pgnorm < tol_acc) { ok = true; break; }
+        if (lam < lam_min) lam = lam_min;
+        if (lam > lam_max) lam = lam_max;
+        for (size_t i = 0; i < n; i++) xt[i] = x[i] - lam * g[i];
+        if (boxes) fm_project_box(xt, n, boxes);
+        double gd = 0.0, dmax = 0.0, xmax = 0.0;
+        for (size_t i = 0; i < n; i++) {
+            d[i] = xt[i] - x[i];
+            gd += g[i] * d[i];
+            if (fabs(d[i]) > dmax) dmax = fabs(d[i]);
+            if (fabs(x[i]) > xmax) xmax = fabs(x[i]);
+        }
+        if (!(gd < 0.0) || !isfinite(gd)) { ok = true; break; }   /* no descent: KKT */
+        double fmax = fhist[0];
+        for (int j = 1; j < FM_SPG_MEMORY; j++) if (fhist[j] > fmax) fmax = fhist[j];
+        /* nonmonotone backtracking; the first step is a line minimisation */
+        double a = 1.0, ft = 0.0;
+        bool acc = false;
+        if (k == 0) {
+            if (fm_spg_line_min(&ctx, x, d, fx, xt, &a)) {
+                for (size_t i = 0; i < n; i++) xt[i] = x[i] + a * d[i];
+                acc = fm_lbfgs_fg(&ctx, xt, &ft, gt);
+            }
+            if (!acc) a = 1.0;
+        }
+        for (int ls = 0; ls < 60 && !acc; ls++) {
+            for (size_t i = 0; i < n; i++) xt[i] = x[i] + a * d[i];
+            bool good = fm_lbfgs_fg(&ctx, xt, &ft, gt);
+            if (good && ft <= fmax + gam * a * gd) { acc = true; break; }
+            double at = 0.5 * a;
+            if (good) {
+                double den = ft - fx - a * gd;
+                double q = den > 0.0 ? -0.5 * a * a * gd / den : -1.0;
+                if (q >= 0.1 * a && q <= 0.9 * a) at = q;
+            }
+            a = at;
+            if (a * dmax <= 1e-16 * (1.0 + xmax)) break;
+        }
+        if (!acc) {
+            /* no decrease even on a step below the round-off of x: the
+             * iterate is the minimiser to machine resolution when the
+             * projected gradient is already small next to f's scale */
+            if (!ctx.augmented) fm_warn_lstol(opts);
+            break;
+        }
+        double ss = 0.0, sy = 0.0, smax = 0.0;
+        for (size_t i = 0; i < n; i++) {
+            double si = xt[i] - x[i], yi = gt[i] - g[i];
+            ss += si * si; sy += si * yi;
+            if (fabs(si) > smax) smax = fabs(si);
+            x[i] = xt[i]; g[i] = gt[i];
+        }
+        fx = ft;
+        fhist[(k + 1) % FM_SPG_MEMORY] = fx;
+        fm_fire_monitor(opts->step_monitor);
+        /* s.y <= 0 (negative curvature along the step): SPG's lam_max
+         * assumes a bounded feasible set; unbounded, it launched the next
+         * trial to 1e30 and the backtracking never came back.  Take a step
+         * as long as the last one instead. */
+        if (sy > 0.0) lam = ss / sy;
+        else {
+            double gg = 0.0;
+            for (size_t i = 0; i < n; i++) gg += g[i] * g[i];
+            if (gg > 0.0) lam = sqrt(ss / gg);
+        }
+        if (smax <= 1e-15 * (1.0 + xmax)) { ok = true; break; }   /* stagnated */
+    }
+    if (k >= opts->max_iter && !ctx.augmented) fm_warn_maxit(opts);
+    *fx_out = fx;
+    ok = true;
+cleanup:
+    free(g); free(gt); free(d); free(xt);
+    return ok;
 }

@@ -232,7 +232,7 @@ bool fm_run_cg(Expr* f, Expr** vars, size_t n,
                                    boxes, opts, &alpha, &fx_new, x_new);
         }
         if (!ls_ok) {
-            if (!augmented) fm_warn(g_fm_name, "lstol", "line search failed");
+            if (!augmented) fm_warn_lstol(opts);
             stopped = true;
             break;
         }
@@ -644,7 +644,7 @@ bool fm_run_cg_mpfr(Expr* f, size_t n, FmVarBind* binds, Expr** g_exprs,
     if (converged || ls_failed) {
         bool better = fm_polish_min_mpfr(f, binds, g_exprs, NULL, n, opts, boxes, x, fx);
         if (ls_failed && !better)
-            fm_warn(g_fm_name, "lstol", "conjugate-gradient line search (MPFR) failed");
+            fm_warn_lstol(opts);
     }
     mpfr_set(fx_out, fx, MPFR_RNDN);
     ok = true;

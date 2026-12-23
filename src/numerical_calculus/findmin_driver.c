@@ -131,6 +131,13 @@ static double fm_branch_violation(Expr* branch, Expr* sol) {
     return viol;
 }
 
+/* A Complex[a, b] number whose imaginary part is not a rounding residue
+ * (fm_expr_to_double_real reads those as real). */
+static bool fm_is_complex_value(Expr* v) {
+    double d;
+    return head_is(v, SYM_Complex) && !fm_expr_to_double_real(v, &d);
+}
+
 /* FindMinimum#7: an objective that is not a real number at the starting
  * point (an undefined f[x]) is FindMinimum::nrnum, as in the reference -- the
  * bracket search reported "bracket-finding failed".  Machine runs only; the
@@ -140,7 +147,8 @@ static double fm_branch_violation(Expr* branch, Expr* sol) {
  * deferred until that path declines (on a 1e5-term sum of squares it was a
  * third of the call). */
 static bool fm_start_value_ok(const char* fn_name, Expr* f_raw, FmVarBind* binds, const double* x_vec,
-                              size_t n, FmOpts* opts_p, Expr** vars, Expr** orig_vars) {
+                              size_t n, FmOpts* opts_p, Expr** vars, Expr** orig_vars,
+                              Expr** ovf_out) {
 #define opts (*opts_p)
 
         double f0;
@@ -150,14 +158,16 @@ static bool fm_start_value_ok(const char* fn_name, Expr* f_raw, FmVarBind* binds
         g_fm_quiet = saved_q;
         for (size_t i = 0; i < n; i++) fm_bind_clear_temp(&binds[i]);
         if (!num0) {
-            Expr** vals = (Expr**)malloc(sizeof(Expr*) * n);
+            Expr** vals = (Expr**)calloc(n ? n : 1, sizeof(Expr*));
             for (size_t i = 0; i < n; i++) vals[i] = expr_new_real(x_vec[i]);
             NumericSpec ms; ms.mode = NUMERIC_MODE_MACHINE; ms.bits = 53;
             Expr* fv = fm_eval_with_bindings(f_raw, binds, vals, n, NULL, ms);
-            /* Only a value that is no number at all (it still carries a
-             * symbol): a pole or a complex value at the start is left to the
-             * solvers, which may step off it. */
-            bool real_num = !fv || expr_is_numeric_quantity(fv) ||
+            /* A value that is no number at all (it still carries a symbol)
+             * or a complex number (Sqrt[x] at x = -1, complex data: the
+             * search returned unevaluated with no message) is ::nrnum, as in
+             * the reference; a pole at the start is left to the solvers,
+             * which may step off it. */
+            bool real_num = !fv || (expr_is_numeric_quantity(fv) && !fm_is_complex_value(fv)) ||
                             (fv->type == EXPR_SYMBOL &&
                              (fv->data.symbol.name == SYM_Indeterminate ||
                               fv->data.symbol.name == SYM_ComplexInfinity ||
@@ -166,8 +176,19 @@ static bool fm_start_value_ok(const char* fn_name, Expr* f_raw, FmVarBind* binds
                             (head_is(fv, SYM_Times) && fv->data.function.arg_count == 2 &&
                              fv->data.function.args[1]->type == EXPR_SYMBOL &&
                              fv->data.function.args[1]->data.symbol.name == SYM_Infinity);
+            /* A real value past the machine range (Exp[1000.]): no machine
+             * search can start there; the caller answers with it (*ovf_out,
+             * owned), as the reference does. */
+            double dv;
+            if (fv && ovf_out && fm_expr_to_double_real(fv, &dv) && !isfinite(dv)) {
+                *ovf_out = fv;
+                for (size_t i = 0; i < n; i++) fm_bind_clear_temp(&binds[i]);
+                for (size_t i = 0; i < n; i++) expr_free(vals[i]);
+                free(vals);
+                return false;
+            }
             if (!real_num) {
-                char* fs = fv ? expr_to_string(fv) : NULL;
+                char* fs = fv ? fm_short_string(fv, 200) : NULL;
                 Expr* vl = expr_new_function(expr_new_symbol(SYM_List), NULL, n);
                 Expr* pl = expr_new_function(expr_new_symbol(SYM_List), NULL, n);
                 for (size_t i = 0; i < n; i++) {
@@ -189,6 +210,63 @@ static bool fm_start_value_ok(const char* fn_name, Expr* f_raw, FmVarBind* binds
         }
     #undef opts
     return true;
+}
+
+/* FindMinimum::nrlnum: evaluate the residual list `resid` at the start x0;
+ * when some entry is not a real number (complex, or symbolic) say so and
+ * return true.  False (silent) when every entry is real, or the list did not
+ * evaluate to one. */
+static bool fm_residuals_not_real(const char* fn_name, Expr* resid, FmVarBind* binds,
+                                  const double* x0, size_t n, Expr** vars, Expr** orig_vars) {
+    Expr** vals = (Expr**)calloc(n ? n : 1, sizeof(Expr*));
+    for (size_t i = 0; i < n; i++) vals[i] = expr_new_real(x0[i]);
+    NumericSpec ms; ms.mode = NUMERIC_MODE_MACHINE; ms.bits = 53;
+    Expr* rv = fm_eval_with_bindings(resid, binds, vals, n, NULL, ms);
+    for (size_t i = 0; i < n; i++) fm_bind_clear_temp(&binds[i]);
+    bool bad = false;
+    if (rv && head_is(rv, SYM_List))
+        for (size_t k = 0; k < rv->data.function.arg_count && !bad; k++) {
+            Expr* e = rv->data.function.args[k];
+            double d;
+            bad = !fm_expr_to_double_real(e, &d)
+                && (fm_is_complex_value(e) || !expr_is_numeric_quantity(e));
+        }
+    if (bad) {
+        char* fs = fm_short_string(rv, 200);
+        Expr* vl = expr_new_function(expr_new_symbol(SYM_List), NULL, n);
+        Expr* pl = expr_new_function(expr_new_symbol(SYM_List), NULL, n);
+        for (size_t i = 0; i < n; i++) {
+            vl->data.function.args[i] = expr_copy(orig_vars ? orig_vars[i] : vars[i]);
+            pl->data.function.args[i] = expr_new_real(x0[i]);
+        }
+        char* vs = expr_to_string(vl);
+        char* ps = expr_to_string(pl);
+        fm_warn(fn_name, "nrlnum", "The function value %s is not a list of real numbers with "
+                "dimensions {%zu} at %s = %s.", fs ? fs : "?", rv->data.function.arg_count,
+                vs ? vs : "?", ps ? ps : "?");
+        free(fs); free(vs); free(ps);
+        expr_free(vl); expr_free(pl);
+    }
+    expr_free(rv);
+    for (size_t i = 0; i < n; i++) expr_free(vals[i]);
+    free(vals);
+    return bad;
+}
+
+/* The answer when the objective's value at the start is past the machine
+ * range (FindMinimum[Exp[x], {x, 1000}]): every machine trial point near it
+ * overflows too, so there is no machine search to run.  The reference
+ * answers with the arbitrary-precision value at the start and ::fmgz; so
+ * does this (fval owned, consumed). */
+static Expr* fm_overflow_start_result(const char* fn_name, Expr* fval, Expr** vars,
+                                      Expr** orig_vars, const double* x_vec, size_t n) {
+    fm_warn(fn_name, "fmgz", "Encountered a gradient that is effectively zero. The result "
+            "returned may not be a minimum; it may be a maximum or a saddle point.");
+    Expr* rl = expr_new_function(expr_new_symbol(SYM_List), NULL, n);
+    for (size_t i = 0; i < n; i++)
+        rl->data.function.args[i] = expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){
+            expr_copy(orig_vars ? orig_vars[i] : vars[i]), expr_new_real(x_vec[i]) }, 2);
+    return expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ fval, rl }, 2);
 }
 
 static Expr* findmin_driver(Expr* res, const char* fn_name);
@@ -287,6 +365,7 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
         return NULL;
     }
     FmOpts opts;
+    memset(&opts, 0, sizeof opts);
     opts.method = FM_METHOD_AUTOMATIC;
     opts.prec_mode = FM_PREC_MACHINE;
     opts.wp_bits = 0;
@@ -470,6 +549,10 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
     Expr* grad_norm = NULL;       /* owned Gradient option rewritten over fresh   */
     Expr* hess_norm = NULL;       /* owned "Hessian" sub-option, likewise          */
     Expr* dnf_cons = NULL;        /* owned LogicalExpand of a logical constraint   */
+    Expr* f_lift = NULL;          /* owned ::precw lifts (SetPrecision'd) of the  */
+    Expr* cons_lift = NULL;       /*   objective, constraints, Gradient, Hessian  */
+    Expr* grad_lift = NULL;
+    Expr* hess_lift = NULL;
     /* The starting values as given (owned copies, NULL when absent), so a
      * WorkingPrecision run starts from 46/100 itself rather than from the
      * double 0.46000000000000000222 -- an MPFR start carrying a binary
@@ -621,6 +704,32 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
     binds = (FmVarBind*)calloc(n, sizeof(FmVarBind));
     for (size_t i = 0; i < n; i++) fm_bind_snapshot(&binds[i], vars[i]->data.symbol.name);
 
+#ifdef USE_MPFR
+    /* ::precw.  At a WorkingPrecision every machine number the objective
+     * reaches -- written in it, or through a symbol's value (c = 0.1;
+     * FindMinimum[(x - c)^2 + .., WorkingPrecision -> 30]) -- made the
+     * search run at machine precision while the answer was tagged 30
+     * digits (wrong from the 9th).  As the reference: say so once, and
+     * compute with those numbers extended to the working precision.  The
+     * constraints, Gradient and "Hessian" are lifted the same way. */
+    if (opts.prec_mode == FM_PREC_MPFR) {
+        char dt[40];
+        snprintf(dt, sizeof dt, "%.15g.", opts.wp_digits);
+        bool warned = false;
+        /* indexed variables: the message names v[1], not the solver's symbols */
+        Expr* shown = indexed ? nm_subst(f_raw, vars, orig_vars, n) : NULL;   /* f_norm: evaluated */
+        Expr* l = fm_precw_lift(fn_name, f_raw, opts.wp_digits, dt, &warned, shown);
+        expr_free(shown);
+        if (l) { f_lift = l; f_raw = l; }
+        if (cons && (l = fm_precw_lift(fn_name, cons, opts.wp_digits, dt, &warned, NULL)))
+            { cons_lift = l; cons = l; }
+        if (opts.gradient && (l = fm_precw_lift(fn_name, opts.gradient, opts.wp_digits, dt, &warned, NULL)))
+            { grad_lift = l; opts.gradient = l; }
+        if (opts.hessian && (l = fm_precw_lift(fn_name, opts.hessian, opts.wp_digits, dt, &warned, NULL)))
+            { hess_lift = l; opts.hessian = l; }
+    }
+#endif
+
     /* FindMinimum#7: an objective that is not a real number at the starting
      * point (an undefined f[x]) is FindMinimum::nrnum, as in the reference --
      * the bracket search reported "bracket-finding failed".  Machine runs
@@ -628,9 +737,12 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
     bool f0_deferred = opts.prec_mode == FM_PREC_MACHINE && !cons && n > 0 &&
         (opts.method == FM_METHOD_LM ||
          (opts.method == FM_METHOD_AUTOMATIC && n >= 2 && !opts.gradient));
+    Expr* f0_ovf = NULL;   /* the objective's value at the start, past the machine range */
     if (opts.prec_mode == FM_PREC_MACHINE && !cons && n > 0 && !f0_deferred &&
-        !fm_start_value_ok(fn_name, f_raw, binds, x_vec, n, &opts, vars, orig_vars))
+        !fm_start_value_ok(fn_name, f_raw, binds, x_vec, n, &opts, vars, orig_vars, &f0_ovf)) {
+        if (f0_ovf) result_out = fm_overflow_start_result(fn_name, f0_ovf, vars, orig_vars, x_vec, n);
         goto cleanup;
+    }
 
     /* A constraint with a connective other than And: its disjunctive normal
      * form, one branch solved at a time (fm_solve_dnf).  The variables are
@@ -777,14 +889,26 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
             if (opts.prec_mode == FM_PREC_MPFR) lm_bits = opts.wp_bits;
 #endif
             Expr* lm_res = NULL;
-            double* x_start = auto_lm ? (double*)malloc(sizeof(double) * n) : NULL;
-            if (x_start) for (size_t i = 0; i < n; i++) x_start[i] = x_vec[i];
+            double* x_start = (double*)malloc(sizeof(double) * (n ? n : 1));
+            for (size_t i = 0; i < n; i++) x_start[i] = x_vec[i];
             int st = find_fit_lm_residuals(resid, vars, n, x_vec, any_box ? boxes : NULL,
                                            opts.max_iter, opts.acc_goal_digits, opts.prec_goal_digits,
                                            opts.eval_monitor, opts.step_monitor, lm_bits,
                                            indexed ? orig_vars : vars, &lm_res, auto_lm && long_sum);
-            expr_free(resid);
             for (size_t i = 0; i < n; i++) fm_bind_clear_temp(&binds[i]);
+            /* Residuals that are not real numbers at the start -- complex
+             * data (Total[(a Exp[b xs] - (ys + 0.1 I))^2]) or a free symbol --
+             * are ::nrlnum, as in the reference; the call stays unevaluated
+             * (it came back unevaluated with no message). */
+            bool nrl = st == -1 && fm_residuals_not_real(fn_name, resid, binds, x_start, n,
+                                                          vars, orig_vars);
+            expr_free(resid);
+            if (nrl) {
+                if (lm_res) expr_free(lm_res);
+                free(x_start);
+                goto cleanup;
+            }
+            if (!auto_lm) { free(x_start); x_start = NULL; }
             if (auto_lm && st == -2) {
                 /* a long sum that is not one template: the quasi-Newton below */
                 free(x_start);
@@ -822,8 +946,10 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
             }
         }
     }
-    if (f0_deferred && !fm_start_value_ok(fn_name, f_raw, binds, x_vec, n, &opts, vars, orig_vars))
+    if (f0_deferred && !fm_start_value_ok(fn_name, f_raw, binds, x_vec, n, &opts, vars, orig_vars, &f0_ovf)) {
+        if (f0_ovf) result_out = fm_overflow_start_result(fn_name, f0_ovf, vars, orig_vars, x_vec, n);
         goto cleanup;
+    }
     FmMethod method = opts.method;
     /* "StepMemory" -> m: the limited-memory quasi-Newton with m pairs (the
      * reference's QuasiNewton is limited-memory; ours is full-memory BFGS
@@ -850,6 +976,23 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
          * box but no general constraint, at machine or working precision. */
         if (n > 1 && n_two_start == n && ngens == 0)
             method = FM_METHOD_POWELL;
+    }
+    /* The unconstrained methods (a box is fine for the derivative-free two;
+     * the trust-region family takes none, and says so below) cannot take a
+     * general constraint: FindMinimum::ucmtd, unevaluated, as the reference
+     * -- not ::nimpl naming the internal name of the method. */
+    if (ngens > 0 && (method == FM_METHOD_POWELL || method == FM_METHOD_NELDERMEAD
+                      || method == FM_METHOD_NEWTONCG || method == FM_METHOD_DOGLEG
+                      || method == FM_METHOD_TRUSTNCG || method == FM_METHOD_TRUSTEXACT
+                      || method == FM_METHOD_TRUSTKRYLOV)) {
+        const char* mn = method == FM_METHOD_POWELL ? "PrincipalAxis"
+                       : method == FM_METHOD_NELDERMEAD ? "NelderMead"
+                       : method == FM_METHOD_NEWTONCG ? "NewtonCG"
+                       : method == FM_METHOD_DOGLEG   ? "Dogleg"
+                       : method == FM_METHOD_TRUSTNCG ? "TrustNCG"
+                       : method == FM_METHOD_TRUSTEXACT ? "TrustExact" : "TrustKrylov";
+        fm_warn(fn_name, "ucmtd", "Method -> %s can only be used for unconstrained problems.", mn);
+        goto cleanup;
     }
 
     /* Compute symbolic gradient/Hessian when needed. */
@@ -940,7 +1083,7 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
      * path bypasses, so compiling would silently stop the monitor from firing.
      * Monitoring is a debugging aid, not a performance path, so falling back to
      * the interpreter there is the right trade. */
-    if (opts.prec_mode == FM_PREC_MACHINE && n > 0 && !opts.eval_monitor) {
+    if (opts.prec_mode == FM_PREC_MACHINE && n > 0 && !opts.eval_monitor && !opts.no_compile) {
         const char** cnames = (const char**)malloc(sizeof(char*) * n);
         CompileType* ctypes = (CompileType*)malloc(sizeof(CompileType) * n);
         for (size_t i = 0; i < n; i++) { cnames[i] = vars[i]->data.symbol.name; ctypes[i] = CT_REAL; }
@@ -981,7 +1124,8 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
      * (fm_mpfr_progs_register). A body the arbitrary-precision compiler cannot
      * lower stays on the interpreter, and so does a point whose compiled value
      * is not finite. */
-    if (opts.prec_mode == FM_PREC_MPFR && n > 0 && !opts.eval_monitor && opts.wp_bits > 0) {
+    if (opts.prec_mode == FM_PREC_MPFR && n > 0 && !opts.eval_monitor && opts.wp_bits > 0
+        && !opts.no_compile) {
         mp_progs = (AutoCompiled**)calloc(n + 1, sizeof(AutoCompiled*));
         for (size_t i = 0; mp_progs && i <= n; i++) {
             Expr* e = (i == 0) ? f_raw : (g_exprs ? g_exprs[i - 1] : NULL);
@@ -1351,22 +1495,11 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
         }
     } else if (method == FM_METHOD_POWELL) {
         /* Derivative-free; matches scipy's Powell, which supports box bounds
-         * but no general nonlinear constraints -- reject those (mirror Brent)
-         * so the comparison stays apples-to-apples. */
-        if (has_general_cons) {
-            fm_warn(fn_name, "nimpl",
-                    "general (non-box) constraints are not supported with Method \"Powell\"");
-            ok = false; goto cleanup;
-        }
+         * but no general nonlinear constraints (::ucmtd above). */
         ok = fm_run_powell(f_raw, vars, n, binds, NULL, x_vec, NULL, 0, 0.0, boxes, &opts, &fx_min);
     } else if (method == FM_METHOD_NELDERMEAD) {
         /* Derivative-free downhill simplex; like scipy's Nelder-Mead it supports
-         * box bounds but no general nonlinear constraints -- reject those. */
-        if (has_general_cons) {
-            fm_warn(fn_name, "nimpl",
-                    "general (non-box) constraints are not supported with Method \"NelderMead\"");
-            ok = false; goto cleanup;
-        }
+         * box bounds but no general nonlinear constraints (::ucmtd above). */
         ok = fm_run_neldermead(f_raw, vars, n, binds, NULL, x_vec, NULL, 0, 0.0, boxes, &opts, &fx_min);
     } else if (method == FM_METHOD_TNC) {
         /* Hessian-free truncated Newton. Gradient-based like LBFGSB, so general
@@ -1411,11 +1544,6 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
                        : method == FM_METHOD_TRUSTNCG ? "TrustNCG"
                        : method == FM_METHOD_TRUSTEXACT ? "TrustExact"
                        : "TrustKrylov";
-        if (has_general_cons) {
-            fm_warn(fn_name, "nimpl",
-                    "general (non-box) constraints are not supported with Method \"%s\"", mn);
-            ok = false; goto cleanup;
-        }
         /* scipy's trust-region methods cannot handle box bounds either — warn
          * and solve unconstrained rather than silently dropping them. */
         bool any_box = false;
@@ -1568,6 +1696,7 @@ cleanup:
         if (synth) for (size_t i = 0; i < n; i++) if (synth[i]) symtab_remove_symbol(synth[i]);
     }
     free(synth);
+    expr_free(f_lift); expr_free(cons_lift); expr_free(grad_lift); expr_free(hess_lift);
     if (orig_vars) { for (size_t i = 0; i < n; i++) expr_free(orig_vars[i]); free(orig_vars); }
     expr_free(f_norm);
     expr_free(cons_norm);
@@ -1643,10 +1772,17 @@ static Expr* fm_negate_gradient_option(const Expr* opt) {
 
 /* FindMaximum: build FindMinimum[-f, vars, opts...] internally. */
 Expr* builtin_findmaximum(Expr* res) {
+    return findmax_driver_named(res, "FindMaximum");
+}
+
+/* FindMaximum run under another builtin's name (FindArgMax, FindMaxValue), so
+ * its messages carry that head.  `res` is a FindMaximum[...]-shaped call,
+ * borrowed. */
+Expr* findmax_driver_named(Expr* res, const char* fn_name) {
     if (!res || res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
     if (argc < 2) {
-        fm_warn("FindMaximum", "argt", "needs at least 2 arguments; got %zu", argc);
+        fm_warn(fn_name, "argt", "needs at least 2 arguments; got %zu", argc);
         return NULL;
     }
     /* Negate the objective (or the f inside {f, cons}). */
@@ -1684,7 +1820,7 @@ Expr* builtin_findmaximum(Expr* res) {
     Expr* synthetic = expr_new_function(expr_new_symbol(SYM_FindMinimum), new_args, argc);
     free(new_args);
     /* Drive findmin directly so the diagnostic tag is FindMaximum. */
-    Expr* min_result = findmin_driver(synthetic, "FindMaximum");
+    Expr* min_result = findmin_driver(synthetic, fn_name);
     expr_free(synthetic);
     if (!min_result) return NULL;
     /* min_result is {fmin, {rules}}; negate fmin while preserving its

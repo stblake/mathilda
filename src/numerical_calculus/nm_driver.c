@@ -48,6 +48,7 @@ Expr* nm_minimize_driver(Expr* res, const char* fn_name) {
     }
 
     FmOpts opts;
+    memset(&opts, 0, sizeof opts);
     opts.method = FM_METHOD_AUTOMATIC;
     opts.prec_mode = FM_PREC_MACHINE;
     opts.wp_bits = 0;
@@ -643,28 +644,43 @@ Expr* nm_minimize_driver(Expr* res, const char* fn_name) {
          * of it), so a best point pinned to that region's edge -- (x - 50)^2
          * over the integers answered x -> 10 -- means the optimum may lie
          * beyond it: grow the region as for infeasibility. */
+        /* "on the edge" relative to the region's width: a stochastic search
+         * over a 1e14-wide region does not land on its last integer */
         bool on_edge = false;
         if (penbest <= NM_FEAS_RETURN && !infeasible_box && !infeasible_pre)
-            for (size_t i = 0; i < n; i++)
+            for (size_t i = 0; i < n; i++) {
+                double et = 1e-3 * (reg_hi[i] - reg_lo[i]);
+                if (et < 0.5) et = 0.5;
                 if (vs.is_int[i]
-                    && ((!boxes[i].has_lo && fabs(xbest[i] - reg_lo[i]) < 0.5)
-                        || (!boxes[i].has_hi && fabs(xbest[i] - reg_hi[i]) < 0.5)))
+                    && ((!boxes[i].has_lo && fabs(xbest[i] - reg_lo[i]) < et)
+                        || (!boxes[i].has_hi && fabs(xbest[i] - reg_hi[i]) < et)))
                     on_edge = true;
-        bool int_edge = on_edge && edge_grown < NM_MAX_REGION_EXPAND;
+            }
+        bool int_edge = on_edge && edge_grown < NM_MAX_INT_EDGE_EXPAND;
         edge_unresolved = on_edge && !int_edge;
         if (penbest <= NM_FEAS_RETURN && !int_edge) {
             /* feasible: do the best-of-K runs */
             if (++good_runs >= auto_runs) break;
         } else if (penbest <= NM_FEAS_RETURN) {
+            /* Geometric growth, as for a continuous coordinate's escape: the
+             * pinned side moves out to ten times its distance from the far
+             * side, so a far optimum is reached in a logarithmic number of
+             * re-runs.  The former additive steps (10, 100, ..., 1e5) capped
+             * the reach at ~1.1e5: (x - 10^6 - 0.3)^2 over the integers was
+             * NMinimize::ubnd -Infinity.  The integer grid ends at 2^53. */
             edge_grown++;
             good_runs = 0;
-            double span = NM_DEFAULT_SPAN * pow(10.0, (double)edge_grown);
             for (size_t i = 0; i < n; i++) {
                 if (!vs.is_int[i]) continue;
-                if (!boxes[i].has_lo && fabs(xbest[i] - reg_lo[i]) < 0.5)
-                    reg_lo[i] = floor(reg_lo[i] - span);
-                if (!boxes[i].has_hi && fabs(xbest[i] - reg_hi[i]) < 0.5)
-                    reg_hi[i] = ceil(reg_hi[i] + span);
+                double w = reg_hi[i] - reg_lo[i];
+                double span = 10.0 * (w > NM_DEFAULT_SPAN ? w : NM_DEFAULT_SPAN);
+                if (span > 9007199254740992.0) span = 9007199254740992.0;
+                double et = 1e-3 * w;
+                if (et < 0.5) et = 0.5;
+                if (!boxes[i].has_lo && fabs(xbest[i] - reg_lo[i]) < et)
+                    reg_lo[i] = floor(reg_hi[i] - span);
+                if (!boxes[i].has_hi && fabs(xbest[i] - reg_hi[i]) < et)
+                    reg_hi[i] = ceil(reg_lo[i] + span);
             }
         } else {                               /* infeasible: grow region to rescue */
             if (grown >= max_region) break;
@@ -771,20 +787,38 @@ Expr* nm_minimize_driver(Expr* res, const char* fn_name) {
         xm = fm_mpfr_array(n, opts.wp_bits);
         for (size_t i = 0; i < n; i++) mpfr_set_d(xm[i], xbest[i], MPFR_RNDN);
         mpfr_init2(fmv, opts.wp_bits);
+        /* ::precw: NMinimize evaluates its arguments, so a machine number
+         * the objective reaches (c = 0.1; NMinimize[(x - c)^2 + .., x,
+         * WorkingPrecision -> 30]) is already in it; the refinement ran with
+         * it and reported a value right to 17 digits as 30.  Say so once
+         * and refine with those numbers extended to the working precision,
+         * as the reference does.  The global search above keeps the machine
+         * objective, which is all a double search can use. */
+        Expr* f_mp = NULL;
+        {
+            double dg = opts.wp_digits > 0.0 ? opts.wp_digits : numeric_bits_to_digits(opts.wp_bits);
+            char dt[40];
+            snprintf(dt, sizeof dt, "%.15g", dg);
+            bool warned = false;
+            f_mp = fm_precw_lift(fn_name, f_eff, dg, dt, &warned, NULL);
+            if (cons_eff && !warned) expr_free(fm_precw_lift(fn_name, cons_eff, dg, dt, &warned, NULL));
+        }
+        Expr* f_ref = f_mp ? f_mp : f_eff;
         bool saved_quiet = g_fm_quiet;
         g_fm_quiet = true;
         /* a minimax objective: Newton on the machine point's active set; the
          * quasi-Newton below (which assumes a gradient) only when that fails */
         bool mok = have_mmx
-                && fm_minimax_refine_mpfr(&mmx, f_eff, eff_vars, n, boxes, &opts,
+                && fm_minimax_refine_mpfr(&mmx, f_ref, eff_vars, n, boxes, &opts,
                                           xbest, xm, fmv);
-        Expr** gm = mok ? NULL : fm_compute_gradient(f_eff, eff_vars, n);
+        Expr** gm = mok ? NULL : fm_compute_gradient(f_ref, eff_vars, n);
         if (!mok && ngens > 0)
-            mok = fm_kkt_refine_mpfr(f_eff, n, binds, gm, gens, ngens, boxes, &opts,
+            mok = fm_kkt_refine_mpfr(f_ref, n, binds, gm, gens, ngens, boxes, &opts,
                                      xbest, xm, fmv);
         else if (!mok)
-            mok = fm_run_bfgs_mpfr(f_eff, eff_vars, n, binds, gm, xm, boxes, &opts, fmv);
+            mok = fm_run_bfgs_mpfr(f_ref, eff_vars, n, binds, gm, xm, boxes, &opts, fmv);
         g_fm_quiet = saved_quiet;
+        expr_free(f_mp);
         if (!mok && ngens > 0)
             fm_warn(fn_name, "nimpl",
                     "the constrained solution could not be refined at "
@@ -898,9 +932,17 @@ Expr* builtin_nmaximize(Expr* res) {
     if (!res || res->type != EXPR_FUNCTION) return NULL;
     /* {a, b} == {c, d} is read as a == c && b == d (issue #161). */
     { Expr* te = equation_lists_call(res, 0, false); if (te) return te; }
+    return nm_maximize_driver(res, "NMaximize");
+}
+
+/* NMaximize run under another builtin's name (NArgMax, NMaxValue), so its
+ * messages carry that head.  `res` is an NMaximize[...]-shaped call,
+ * borrowed. */
+Expr* nm_maximize_driver(Expr* res, const char* fn_name) {
+    if (!res || res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
     if (argc < 2) {
-        fm_warn("NMaximize", "argt", "needs at least 2 arguments; got %zu", argc);
+        fm_warn(fn_name, "argt", "needs at least 2 arguments; got %zu", argc);
         return NULL;
     }
     Expr* f_orig = res->data.function.args[0];
@@ -929,7 +971,7 @@ Expr* builtin_nmaximize(Expr* res) {
     for (size_t i = 1; i < argc; i++) new_args[i] = expr_copy(res->data.function.args[i]);
     Expr* synthetic = expr_new_function(expr_new_symbol(SYM_NMinimize), new_args, argc);
     free(new_args);
-    Expr* min_result = nm_minimize_driver(synthetic, "NMaximize");
+    Expr* min_result = nm_minimize_driver(synthetic, fn_name);
     expr_free(synthetic);
     if (!min_result) return NULL;
     /* Negate the reported optimum value while preserving its numeric type. */

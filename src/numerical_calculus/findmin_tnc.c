@@ -224,8 +224,7 @@ bool fm_run_tnc(Expr* f, Expr** vars, size_t n,
         if (!fm_lbfgs_linesearch(&ctx, x, p, fx, dphi0, alpha_max,
                                  x_new, g_new, &fx_new, &a)) {
             if (!ctx.augmented)
-                fm_warn(g_fm_name, "lstol", "line search failed at iter %lld",
-                        (long long)k);
+                fm_warn_lstol(opts);
             break;
         }
         fm_fire_monitor(opts->step_monitor);
