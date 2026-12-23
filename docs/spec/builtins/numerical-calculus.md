@@ -147,7 +147,10 @@ Out[8]= -3.6287999994567658842202915*10^6   (= Derivative[10][Zeta][0])
 
 **Wave 6.** The default goals steer the adaptive refinement of the tableau, but
 `ND::accgl` is issued only for an `AccuracyGoal` or `PrecisionGoal` the caller
-set: `ND[Cos[x]^3, {x, 2}, 0]` is `-3.` (to ~1e-10) with no message.
+set: `ND[Cos[x]^3, {x, 2}, 0]` is `-3.` (to ~1e-10) with no message.  A goal
+spelled out at its registered default (`AccuracyGoal -> MachinePrecision`,
+`PrecisionGoal -> Automatic`) is not one the caller set: it is the plain call,
+message for message.
 
 Numerical derivative.  `ND[expr, x, x0]` gives a numerical approximation to
 the derivative of `expr` with respect to `x` at `x = x0`; `ND[expr, {x, n},
@@ -202,7 +205,7 @@ and silently returns the derivative of the analytic continuation otherwise
 | Option | Default | Meaning |
 |--------|---------|---------|
 | `Method` | `EulerSum` | `EulerSum` or `NIntegrate`. |
-| `Scale` | `1` | EulerSum: step size / complex direction.  NIntegrate: contour radius. |
+| `Scale` | `1` | EulerSum: step size / complex direction.  NIntegrate: contour radius.  `Automatic` reads as `1`. |
 | `Terms` | `7` | EulerSum extrapolation depth. |
 | `WorkingPrecision` | `MachinePrecision` | machine `double` or, for a digit count, MPFR. |
 | `AccuracyGoal` | `MachinePrecision` | Absolute-error target (digits); combines with PrecisionGoal as 10^-a + \|x\|10^-p.  Automatic/MachinePrecision track WorkingPrecision; Infinity disables. |
@@ -429,7 +432,7 @@ since the head already names the method.  Attributes are
 | `Method` | `Automatic` | `Automatic` (best of Richardson / Wynn / Levin-u), `EulerSum`, `SequenceLimit`, or `"Levin"` / `"LevinU"` / `"LevinT"` / `"LevinV"`. |
 | `WorkingPrecision` | `MachinePrecision` | `MachinePrecision`, or digits → MPFR. |
 | `Direction` | `Automatic` (≡ `-1`) | complex approach vector for finite `z0`; also Limit's `"FromAbove"` (≡ `-1`) and `"FromBelow"` (≡ `1`). |
-| `Scale` | `1` | initial step (finite) / distance from origin (infinite).  Left at its default, a ladder whose starting samples hit a singularity unrelated to the limit (`Sqrt[x^2]/(x + x^2)` at `x = -1` on the way to 0) is retried up to three times on a ladder shrunk by φ = 0.618…, which shares no point with any dyadic ladder.  An explicit `Scale` is used as given. |
+| `Scale` | `Automatic` | initial step (finite) / distance from origin (infinite); `Automatic` is `1`.  Left at `Automatic`, a ladder whose starting samples hit a singularity unrelated to the limit (`Sqrt[x^2]/(x + x^2)` at `x = -1` on the way to 0) is retried up to three times on a ladder shrunk by φ = 0.618…, which shares no point with any dyadic ladder.  An explicit `Scale` is used as given. |
 | `Terms` | `13` | *starting* number of sample points / extrapolation depth, grown adaptively to meet `AccuracyGoal`.  This, not `WorkingPrecision`, sets the accuracy on a branch-point / fractional-power approach: 13 samples resolve such a tail to ~12 machine digits, where the historical `7` reached only ~3. |
 | `WynnDegree` | `1` | `SequenceLimit` iterations. |
 | `AccuracyGoal` | `MachinePrecision` | Absolute-error target (digits); combines with PrecisionGoal as 10^-a + \|x\|10^-p.  Automatic/MachinePrecision track WorkingPrecision; Infinity disables. |
@@ -2160,7 +2163,10 @@ residual a returned root must meet, combined with `PrecisionGoal` as
 warning), `PrecisionGoal` (`Automatic` ⇒ machine precision; a digit
 count selects arbitrary precision via MPFR), `MaxIterations` (caps the Aberth
 sweep; `Automatic` ⇒ `100 + 20·degree`), `StepMonitor` (accepted for
-compatibility). Diagnostics: `NRoots::neqn` (not an equation),
+compatibility). `Options[NRoots]` lists exactly these five, with `StepMonitor ->
+None`; it listed a `WorkingPrecision` the parser never read (as the reference has
+none), so `NRoots[p, x, WorkingPrecision -> MachinePrecision]` stayed
+unevaluated. Diagnostics: `NRoots::neqn` (not an equation),
 `NRoots::ivar` (variable not a symbol), `NRoots::npoly` (not polynomial in the
 variable), `NRoots::nnum` (non-numeric coefficient), `NRoots::bdmtd` (unknown
 method), `NRoots::conv` (a method did not converge).

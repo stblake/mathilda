@@ -602,7 +602,7 @@ Out[9]= False
   - So `3 + 4 I = -I (2 + I)^2` is `True`, but `5 (2 + I)` is `False`.
   - With `GaussianIntegers -> True`, `5` and `25` give `False`, while `2`, `3`, `8` and `9` give `True`.
 - `GaussianIntegers -> False` with a complex argument gives `PrimePowerQ::par` and stays unevaluated.
-- A well-formed `GaussianIntegers :> v` answers `False`, as the reference does.
+- `GaussianIntegers :> v` reads as `GaussianIntegers -> v`, so `PrimePowerQ[4, GaussianIntegers :> True]` is `True`. The reference answers `False` for every argument when `:>` is written in the call, but honours `GaussianIntegers :> v` stored with `SetOptions`. Here `SetOptions` reaches the builtin by appending the stored rule to the call, so the two forms cannot differ, and the stored form is followed.
 - Any other exact expression (`x`, `Pi`, `"s"`) gives `False`.
 - An inexact number gives `PrimePowerQ::exact` and stays unevaluated.
 - Argument and option errors (`argt`, `nonopt`, `optx`, `opttfa`) also stay unevaluated.

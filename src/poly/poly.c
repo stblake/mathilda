@@ -2899,6 +2899,26 @@ static Expr* polynomialdivrem_with_extension(Expr* p, Expr* q, Expr* x,
 static int64_t poly_max_int_exponent(const Expr* e);   /* fwd: high-degree FLINT gate */
 #endif
 
+/* The registered defaults of the polynomial-division and GCD family
+ * (options_builtin.c): spelled out, or written with :>, they must read as no
+ * option at all.  The parsers below were written for Modulus -> p and
+ * Extension -> a, so PolynomialGCD[p, q, Modulus -> 0] declined and
+ * PolynomialGCD[p, q, Modulus :> 0] took the rule for a third polynomial (and
+ * answered 1).  POLY_NORMALIZE_OPTIONS drops a default and rewrites :> as ->
+ * before any of them runs (options.h, options_call_normalized). */
+static const OptDefault POLY_OPT_DEFAULTS[] = {
+    { "Extension", "None" }, { "Modulus", "0" },
+};
+static const OptDefault POLY_XGCD_OPT_DEFAULTS[] = { { "Modulus", "0" } };
+#define POLY_NORMALIZE_OPTIONS(self, tab)                                           \
+    do {                                                                            \
+        bool handled_;                                                              \
+        Expr* norm_ = options_call_normalized(res, self, tab,                       \
+                                              sizeof(tab) / sizeof((tab)[0]),       \
+                                              &handled_);                           \
+        if (handled_) return norm_;                                                 \
+    } while (0)
+
 /* If the last argument of `res` is `Modulus -> m`, return m (borrowed, owned by
  * res) and set *base_argc to the number of leading non-option arguments; else
  * return NULL and leave *base_argc = arg_count. */
@@ -3153,6 +3173,7 @@ static bool polyquot_args_polynomial(Expr* res) {
 
 Expr* builtin_polynomialquotient(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 3) return NULL;
+    POLY_NORMALIZE_OPTIONS(builtin_polynomialquotient, POLY_OPT_DEFAULTS);
     { Expr* rq = polydiv_rational_dispatch(res, 1); if (rq) return rq; }
     if (!polyquot_args_polynomial(res)) return NULL;
 
@@ -3256,6 +3277,7 @@ Expr* builtin_polynomialquotient(Expr* res) {
 
 Expr* builtin_polynomialremainder(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 3) return NULL;
+    POLY_NORMALIZE_OPTIONS(builtin_polynomialremainder, POLY_OPT_DEFAULTS);
     { Expr* rr = polydiv_rational_dispatch(res, 2); if (rr) return rr; }
 
     /* Modulus -> m: remainder over F_p (A3). */
@@ -3353,6 +3375,7 @@ Expr* builtin_polynomialremainder(Expr* res) {
 /* BronsteinRational pipeline (ExtendedEuclidean).                         */
 Expr* builtin_polynomialquotientremainder(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 3) return NULL;
+    POLY_NORMALIZE_OPTIONS(builtin_polynomialquotientremainder, POLY_OPT_DEFAULTS);
     { Expr* rqr = polydiv_rational_dispatch(res, 0); if (rqr) return rqr; }
 
     /* Modulus -> m: {quotient, remainder} over F_p (A3). */
@@ -4447,6 +4470,7 @@ static Expr* poly_gcdlcm_over_exponent_generators(Expr* res, const char* head) {
 
 Expr* builtin_polynomialgcd(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 1) return NULL;
+    POLY_NORMALIZE_OPTIONS(builtin_polynomialgcd, POLY_OPT_DEFAULTS);
     { Expr* q = polygcd_rationals(res); if (q) return q; }
     { Expr* g = poly_gcdlcm_over_exponent_generators(res, SYM_PolynomialGCD); if (g) return g; }
 
@@ -5198,6 +5222,7 @@ static Expr* polynomiallcm_kernels(Expr* res, size_t n) {
 
 Expr* builtin_polynomiallcm(Expr* res) {
     if (res->type == EXPR_FUNCTION) {
+        POLY_NORMALIZE_OPTIONS(builtin_polynomiallcm, POLY_OPT_DEFAULTS);
         Expr* g = poly_gcdlcm_over_exponent_generators(res, SYM_PolynomialLCM);
         if (g) return g;
     }
@@ -7593,6 +7618,10 @@ static bool resultant_has_symbolic_denominator(const Expr* e) {
 
 Expr* builtin_resultant(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
+    {   /* a default spelled out, or an option written with :> (options.h) */
+        static const OptDefault defaults[] = { { "Method", "Automatic" }, { "Modulus", "0" } };
+        POLY_NORMALIZE_OPTIONS(builtin_resultant, defaults);
+    }
     /* Resultant[p, q, x, Modulus -> m]: the resultant is a polynomial in the
      * coefficients with integer coefficients, so reducing it modulo m is the
      * resultant over Z/m (audit Resultant#2).  Method -> Automatic is the
@@ -8284,6 +8313,7 @@ static int64_t mod_inverse_int_poly(int64_t a, int64_t m) {
 /* The result is finally normalised so the gcd is monic in `x`.        */
 Expr* builtin_polynomialextendedgcd(Expr* res) {
     if (res->type != EXPR_FUNCTION || (res->data.function.arg_count != 3 && res->data.function.arg_count != 4)) return NULL;
+    POLY_NORMALIZE_OPTIONS(builtin_polynomialextendedgcd, POLY_XGCD_OPT_DEFAULTS);
     Expr* A = res->data.function.args[0];
     Expr* B = res->data.function.args[1];
     Expr* x = res->data.function.args[2];

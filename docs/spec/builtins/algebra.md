@@ -192,6 +192,8 @@ Out[4]= RatCanonCancel[1 + Sin[x]/x]
 
 **Audit wave 4.** `Trig -> True` combines over the circular functions as rational functions of Sin and Cos: `Together[Tan[x] + 1, Trig -> True]` is `(Cos[x] + Sin[x]) Sec[x]`.
 
+**Registered defaults.** `Extension -> None`, `Modulus -> 0` and `Trig -> False`, spelled out or written with `:>`, are the plain call in `Together`, `Cancel` and `Apart`: `Together[1/x + 1/(x + 1), Extension -> None]` is `(1 + 2 x)/(x (1 + x))` (the denominator came back expanded), and the `:>` forms stayed unevaluated.
+
 
 Puts terms in a sum over a common denominator, and cancels factors in the result.
 - `Together[expr]`
@@ -1472,6 +1474,8 @@ Out[3]= 2 x Sqrt[y^2]
 ```
 
 ## MinimalPolynomial
+
+`Extension -> None` (`Options[MinimalPolynomial]`) is no extension, and `Extension :> a` is `Extension -> a`: `MinimalPolynomial[Sqrt[2] + Sqrt[3], x, Extension -> None]` is `1 - 10 x^2 + x^4` (it stayed unevaluated).
 
 
 **Audit wave 6.** A `Root` whose polynomial has algebraic coefficients is walked coefficient by coefficient: `MinimalPolynomial[Root[#^2 - Sqrt[2] &, 2], x]` is `-2 + x^4` (it was `-Sqrt[2] + x^2`).

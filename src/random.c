@@ -936,7 +936,9 @@ static Expr* random_real_array(double xmin, double xmax,
 }
 
 /*
- * Detect a trailing option of the form Rule[WorkingPrecision, n].
+ * Detect a trailing option of the form Rule[WorkingPrecision, n] (or
+ * RuleDelayed: WorkingPrecision :> n is read as WorkingPrecision -> n, its
+ * value evaluated -- it was taken for a range and RandomReal::unifr).
  *
  * If arg is `WorkingPrecision -> MachinePrecision` (or omitted), *is_machine
  * is set to true and *bits to 0. If arg is `WorkingPrecision -> digits`
@@ -948,15 +950,27 @@ static Expr* random_real_array(double xmin, double xmax,
  * to machine precision so existing programs keep working — a one-shot
  * stderr warning communicates the loss.
  */
+static bool parse_working_precision_value(Expr* val, long* bits, bool* is_machine);
+
 static bool parse_working_precision_opt(Expr* arg, long* bits, bool* is_machine) {
     if (!arg || arg->type != EXPR_FUNCTION) return false;
     Expr* head = arg->data.function.head;
-    if (head->type != EXPR_SYMBOL || head->data.symbol.name != SYM_Rule) return false;
+    if (head->type != EXPR_SYMBOL ||
+        (head->data.symbol.name != SYM_Rule && head->data.symbol.name != SYM_RuleDelayed))
+        return false;
     if (arg->data.function.arg_count != 2) return false;
     Expr* key = arg->data.function.args[0];
     if (key->type != EXPR_SYMBOL || key->data.symbol.name != SYM_WorkingPrecision) return false;
+    if (head->data.symbol.name == SYM_RuleDelayed) {
+        Expr* v = evaluate(arg->data.function.args[1]);
+        bool ok = parse_working_precision_value(v, bits, is_machine);
+        expr_free(v);
+        return ok;
+    }
+    return parse_working_precision_value(arg->data.function.args[1], bits, is_machine);
+}
 
-    Expr* val = arg->data.function.args[1];
+static bool parse_working_precision_value(Expr* val, long* bits, bool* is_machine) {
     if (val->type == EXPR_SYMBOL && val->data.symbol.name == SYM_MachinePrecision) {
         *bits = 0;
         *is_machine = true;
@@ -1267,7 +1281,8 @@ static bool parse_complex_range(Expr* arg, double* re_min, double* re_max,
 static void rnd_wp_or_diagnose(const char* head, Expr* res, size_t argc, bool cplx) {
     if (argc >= 1) {
         Expr* last = res->data.function.args[argc - 1];
-        if (head_is(last, SYM_Rule) && last->data.function.arg_count == 2 &&
+        if ((head_is(last, SYM_Rule) || head_is(last, SYM_RuleDelayed)) &&
+            last->data.function.arg_count == 2 &&
             last->data.function.args[0]->type == EXPR_SYMBOL &&
             last->data.function.args[0]->data.symbol.name == SYM_WorkingPrecision) {
             char* ps = expr_to_string(last->data.function.args[1]);

@@ -3215,7 +3215,20 @@ static Expr* builtin_cancel_body(Expr* res);
  * radical in the argument, the exponent-generator and cancel passes multiply
  * it back through the evaluator, which respells it, so the numeric-radical
  * unit of the coefficient division stays off and the old behaviour holds. */
+/* Options[Together] = Options[Cancel] = Options[Apart]: spelled out, or
+ * written with :>, a registered default is no option at all (options.h).
+ * Together[e, Extension -> None] lost the factored denominator and
+ * Together[e, Modulus :> 0] stayed unevaluated. */
+static const OptDefault RAT_OPT_DEFAULTS[] = {
+    { "Extension", "None" }, { "Modulus", "0" }, { "Trig", "False" },
+};
+
 Expr* builtin_cancel(Expr* res) {
+    {
+        bool handled;
+        Expr* n = options_call_normalized(res, builtin_cancel, RAT_OPT_DEFAULTS, 3, &handled);
+        if (handled) return n;
+    }
     {
         Expr* t = trig_option_apply(res, SYM_Cancel, builtin_cancel, true);
         if (t) return t;
@@ -3496,6 +3509,11 @@ static Expr* builtin_together_wrap(Expr* e) {
 }
 
 Expr* builtin_together(Expr* res) {
+    {
+        bool handled;
+        Expr* n = options_call_normalized(res, builtin_together, RAT_OPT_DEFAULTS, 3, &handled);
+        if (handled) return n;
+    }
     {
         Expr* t = trig_option_apply(res, SYM_Together, builtin_together, false);
         if (t) return t;

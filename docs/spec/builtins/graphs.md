@@ -667,6 +667,10 @@ Out[4]= StarGraph[x]
 
 ## RandomGraph
 
+- `DirectedEdges -> False` (`Options[RandomGraph]`) is the plain call, and
+  `DirectedEdges :> v` is `DirectedEdges -> v` (it was read as a second
+  positional argument).
+
 - `RandomGraph[{n, m}]`: a random undirected graph with `n` vertices and `m`
   distinct edges.
 - `RandomGraph[{n, m}, k]`: a list of `k` independently sampled such graphs.

@@ -434,11 +434,13 @@ static bool ppq_to_mpq(const Expr* e, mpq_t out) {
     return false;
 }
 
-/* PPQ_GI_DELAYED: a well-formed GaussianIntegers :> v.  Mathematica 14
- * answers False for every argument then (PrimePowerQ[4, GaussianIntegers :>
- * True] is False, though PrimeQ honours :>); matched deliberately, since the
- * reference behaviour is the specification. */
-typedef enum { PPQ_GI_AUTOMATIC, PPQ_GI_TRUE, PPQ_GI_FALSE, PPQ_GI_DELAYED } PpqGaussian;
+/* GaussianIntegers :> v reads as GaussianIntegers -> v, as PrimeQ and every
+ * other option parser read it.  The reference answers False for every argument
+ * when :> is written in the call, yet honours GaussianIntegers :> v stored by
+ * SetOptions; here SetOptions reaches a builtin by appending the stored rule to
+ * the call (options_inject_call), so the two cannot differ, and the stored
+ * form is the one that is not a defect. */
+typedef enum { PPQ_GI_AUTOMATIC, PPQ_GI_TRUE, PPQ_GI_FALSE } PpqGaussian;
 
 /* Is the rational number x (+ y I when y != 0, or when `gaussian`) a prime
  * power?  A rational or Gaussian rational z is one iff z or 1/z is an
@@ -503,10 +505,7 @@ static bool ppq_parse_option(Expr* res, PpqGaussian* out) {
         return false;
     }
     const char* v = val->type == EXPR_SYMBOL ? val->data.symbol.name : NULL;
-    bool valid = v == SYM_True || v == SYM_False || v == SYM_Automatic;
-    if (valid && opt->data.function.head->data.symbol.name == SYM_RuleDelayed)
-        *out = PPQ_GI_DELAYED;
-    else if (v == SYM_True)      *out = PPQ_GI_TRUE;
+    if (v == SYM_True)           *out = PPQ_GI_TRUE;
     else if (v == SYM_False)     *out = PPQ_GI_FALSE;
     else if (v == SYM_Automatic) *out = PPQ_GI_AUTOMATIC;
     else {
@@ -551,7 +550,6 @@ Expr* builtin_primepowerq(Expr* res) {
         free(s);
         return NULL;
     }
-    if (mode == PPQ_GI_DELAYED) return expr_new_symbol(SYM_False);
 
     /* Machine integers skip GMP entirely (the common case, e.g. Select over
      * a Range). The magnitude is taken in uint64 so INT64_MIN = -2^63 works. */

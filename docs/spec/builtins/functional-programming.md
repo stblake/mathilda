@@ -1027,6 +1027,7 @@ Generates the list of successive iterates of a function until a fixed point is r
 - `FixedPointList[f, expr]`: Generates `{expr, f[expr], f[f[expr]], ...}`, continuing until two consecutive results are `SameQ`. The returned list always begins with `expr`, and its last two elements are always equal (the fixed point appears twice).
 - `FixedPointList[f, expr, n]`: Stops after at most `n` applications of `f`. If `n` is reached before convergence, the last two elements need not be equal.
 - `FixedPointList[f, expr, SameTest -> s]`: Uses the binary predicate `s` instead of `SameQ` to test successive pairs of results. Iteration stops when `s[prev, current]` evaluates to `True`.
+- `SameTest -> Automatic`, the registered default (`Options[FixedPoint]`, `Options[FixedPointList]`), is the built-in comparison, as with no `SameTest`. It was applied as a function, `Automatic[a, b]`, which is never `True`, so the iteration ran to its safety cap and the call stayed unevaluated.
 - `FixedPointList[f, expr, n, SameTest -> s]`: Combines a bounded iteration count with a custom equivalence test.
 
 **Features**:

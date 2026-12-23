@@ -573,7 +573,15 @@ static bool nd_apply_option(Expr* rule, NdOpts* o) {
         o->method = SYM_EulerSum;
         return true;
     }
-    if (name == SYM_Scale) { o->scale = rhs; return true; }
+    if (name == SYM_Scale) {
+        /* Scale -> 1 is the registered default (Options[ND], as in the
+         * reference); Automatic, the value the table carried before, still
+         * reads as it, so a stored SetOptions[ND, Scale -> Automatic] keeps
+         * working instead of making every call ND::badscl. */
+        o->scale = (rhs->type == EXPR_SYMBOL && rhs->data.symbol.name == SYM_Automatic)
+                 ? NULL : rhs;
+        return true;
+    }
     if (name == SYM_Terms) {
         if (rhs->type == EXPR_INTEGER && rhs->data.integer >= 1) {
             o->terms = (int)rhs->data.integer;
@@ -618,6 +626,15 @@ static bool nd_apply_option(Expr* rule, NdOpts* o) {
         return true;
     }
     return false;
+}
+
+/* Did the caller set a goal of its own?  The registered defaults
+ * (AccuracyGoal -> MachinePrecision, PrecisionGoal -> Automatic) spelled out
+ * are not a promise: ND[f, x, x0, AccuracyGoal -> MachinePrecision] must be
+ * ND[f, x, x0], message for message (it drew ND::accgl on every call). */
+static bool nd_goal_given(const NdOpts* o) {
+    return (o->ag_val && o->acc_goal != NC_GOAL_MACHINE) ||
+           (o->pg_val && o->prec_goal != NC_GOAL_AUTO);
 }
 
 /* ------------------------------------------------------------------ *
@@ -840,7 +857,7 @@ Expr* builtin_nd(Expr* res) {
              * message, as the reference's finite-difference ND gives its
              * Terms -> 7 value silently (audit ND#1; ND::accgl on every
              * documented example). */
-            if (result && goal_active && (o.ag_val || o.pg_val)) {
+            if (result && goal_active && nd_goal_given(&o)) {
                 double tol = nc_combined_tol(o.acc_goal, o.prec_goal, nd_mag_of(result), wp_digits);
                 if (best_err > tol) nc_warn_goal("ND", best_err, tol);
             }

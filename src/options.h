@@ -208,4 +208,48 @@ bool options_is_option_arg(const Expr* e);
  * the option is not given. */
 const Expr* options_find(Expr* const* args, size_t n, const char* name);
 
+/* ---- registered defaults and delayed options ---------------------------------
+ *
+ * Options[f] promises that each value in it is what f reads as "no option", so
+ * f[a, Name -> default] must be f[a].  It matters more than it looks: SetOptions
+ * on a builtin appends the stored options to every user-level call (eval.c,
+ * options_inject_call), so a parser that rejects a registered default breaks the
+ * function for everyone who stores it.  Several parsers here were written for the
+ * NON-default settings (Modulus -> p, Extension -> a) and either declined the
+ * default spelled out or read only Rule, not RuleDelayed (Modulus :> 0 reached
+ * PolynomialGCD as a third polynomial).  options_normalize_call is the shared
+ * front for such a parser: it returns a NEW call in which
+ *
+ *   - every trailing option of the head whose value is its listed default is
+ *     dropped, and
+ *   - every remaining trailing option of the head written `name :> v` is
+ *     rewritten `name -> v`, v evaluated (the reference reads an option's
+ *     RuleDelayed value by evaluating it);
+ *
+ * or NULL when there is nothing to change -- the common case, which looks at the
+ * trailing arguments and allocates nothing.  Only the trailing run of rules whose
+ * name is in `opts` (a symbol or a string) is touched, never the first argument,
+ * so a positional rule (Limit's x -> 0, Replace's rules, Together[a -> b]) is
+ * never read as an option.
+ *
+ * opts[i].value is the default as text: a symbol name ("None", "Automatic") or a
+ * decimal integer ("0"); NULL names an option whose :> form is normalised but
+ * whose value is never dropped.  `tools/check_option_defaults.py` (make
+ * check-option-defaults) is the audit that finds a parser needing this. */
+typedef struct {
+    const char* name;
+    const char* value;
+} OptDefault;
+
+Expr* options_normalize_call(const Expr* res, const OptDefault* opts, size_t n);
+
+/* options_normalize_call, then the normalised call handed to `self` (the builtin
+ * itself, which then parses no default and no :> option).  When there is nothing
+ * to normalise, returns NULL with *handled = false and the caller parses `res` as
+ * usual.  Otherwise *handled = true and the result is self's answer for the
+ * normalised call -- NULL leaves the call unevaluated AS WRITTEN (res is not
+ * touched). */
+Expr* options_call_normalized(Expr* res, Expr* (*self)(Expr*),
+                              const OptDefault* opts, size_t n, bool* handled);
+
 #endif /* MATHILDA_OPTIONS_H */

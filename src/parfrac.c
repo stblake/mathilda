@@ -589,6 +589,14 @@ static Expr* apart_compound_variable(Expr* res) {
 
 Expr* builtin_apart(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 1) return NULL;
+    {   /* a registered default spelled out, or an option written with :> */
+        static const OptDefault defaults[] = {
+            { "Extension", "None" }, { "Modulus", "0" }, { "Trig", "False" },
+        };
+        bool handled;
+        Expr* n = options_call_normalized(res, builtin_apart, defaults, 3, &handled);
+        if (handled) return n;
+    }
     /* A Rule, relation or logical connective threads, as in the reference
      * (Apart[x -> 1/(a (a + 1)), a] is x -> 1/a - 1/(1 + a)). */
     {

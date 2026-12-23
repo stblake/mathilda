@@ -46,6 +46,7 @@ Out[7]= True
 
 ## RandomReal
 Gives pseudorandom real numbers.
+- `WorkingPrecision :> n` is `WorkingPrecision -> n` (its value evaluated), here and in `RandomComplex`; it was read as a range (`RandomReal::unifr`).
 - `RandomReal[]`: gives a pseudorandom real number in the range 0 to 1.
 - `RandomReal[{xmin, xmax}]`: gives a pseudorandom real number in the range xmin to xmax.
 - `RandomReal[xmax]`: gives a pseudorandom real number in the range 0 to xmax.

@@ -192,7 +192,8 @@ materialising to the List path at ~22× the cost.)
 
 `ToNDArray[list]` returns `list` stored as a dense buffer, ignoring the size
 threshold that automatic packing applies. `ToNDArray[list, DataType -> "..."]`
-forces the element type.
+forces the element type; `DataType -> Automatic`, the registered default, is
+the plain `ToNDArray[list]` (it was `ToNDArray::dtype`).
 
 A value a single-precision `DataType` cannot hold (past `FLT_MAX`) leaves the
 list unpacked rather than storing `inf`.

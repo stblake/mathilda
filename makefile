@@ -1132,6 +1132,18 @@ check-packed-aware:
 check-messages:
 	python3 tools/check_message_routing.py
 
+# `make check-option-defaults` -- does every builtin read the values in its own
+# Options[] table as its defaults?  SetOptions on a builtin appends the stored
+# options to every user-level call (src/eval.c, options_inject_call), so a
+# parser that rejects a registered default (Modulus -> 0 in PolynomialGCD,
+# SameTest -> Automatic in FixedPoint) breaks the function for everyone who
+# stores it.  Runs ./Mathilda once per head: f[args] against f[args, opt -> v],
+# f[args, opt :> v] and both under SetOptions, for every option of every head
+# with a sample call; ratchets with EXEMPT/BASELINE
+# (tools/check_option_defaults.py).  Needs a built ./Mathilda.
+check-option-defaults:
+	python3 tools/check_option_defaults.py
+
 # `make check-tc-unwind` -- is every nesting counter (a static int the module both
 # raises and lowers: a recursion depth, a re-entry guard, a mode bracket)
 # registered with tc_register_unwind_counter? A TimeConstrained timeout leaves its
@@ -1485,7 +1497,7 @@ print-libs:
 	@echo "$(PC_LIBS_PRIVATE)"
 
 .PHONY: bench-osp-famous all lib check-lib-archive clean install uninstall check-install docs docs-build docs-serve check-docs-examples check-tutorials check-c99 check-equality check-bronstein-coverage check-bertrand-coverage check-bronstein-completeness bench-integrate bench-integrate-compact bench-integrate-decision bench-integrate-bottom bench-integrate-vs-fricas check-feyncalc check-differentialforms check-interval check-packed-aware \
-        check-messages check-tc-unwind check-corpus-indvar \
+        check-messages check-tc-unwind check-option-defaults check-corpus-indvar \
         check-array-exactness check-nd-surfaces check-linkedlist check-compile-coverage check-machine-boundary \
         check-refine-stress \
         check-fastpath-sweep check-menu-ids check-pipe-protocol bench-gap bench-integrate-rational bench-integrate-rational-grid check-diophantine-heldout print-cc print-flags print-libs

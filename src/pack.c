@@ -551,6 +551,8 @@ static size_t pack_take_dtype(Expr* res, bool* have, NDType* dt, bool* bad) {
         if (val->type == EXPR_STRING && ndt_from_string(val->data.string, &t)) {
             *have = true;                          /* scanned right to left: */
             *dt = t;                               /* the leftmost is kept */
+        } else if (val->type == EXPR_SYMBOL && val->data.symbol.name == SYM_Automatic) {
+            *have = false;                         /* the registered default */
         } else if (!*bad) {
             *bad = true;
             char* vs = expr_to_string((Expr*)val);

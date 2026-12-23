@@ -726,6 +726,11 @@ Out[3]= f[f[g[a, x], g[a, y], g[a, z]], f[g[b, x], g[b, y], g[b, z]]]
 
 - Operands with different heads are `Outer::heads` (`Outer[f, {a, b}, g[c, d]]`), unevaluated; an Association operand leaves the call unevaluated (it built an Association of non-rules).
 ## Det
+
+`Det[m, Modulus -> 0]` (the registered default) is answered as `Det[m]` directly,
+not handed back as `Det[m]` for re-evaluation: with `Modulus :> 0` stored by
+`SetOptions`, that hand-back was given the option again and came back
+unevaluated.
 Gives the determinant of a square matrix.
 - `Det[m]`
 - `Det[m, Modulus -> p]`: the determinant over Z/p -- the exact `Det[m]` reduced
@@ -3295,6 +3300,10 @@ Out[5]= {3, 2, 1}
 
 ## LinearSolve
 Finds `x` that solves the matrix equation `m . x == b`.
+- **Registered defaults.** `Options[LinearSolve]` is `{Method -> Automatic,
+  Modulus -> 0, ZeroTest -> Automatic}`, as in the reference; each spelled out,
+  or written with `:>`, is the plain call. `ZeroTest -> Automatic` was read by
+  the Method parser and drew `LinearSolve::method`.
 - **Machine reals with a free symbol** (issue #230 audit): `{{0.1, 0.3 t}, {0.2, 0.6 t}}` is
   rationalised at its least precision, solved exactly and numericalised back
   (as `PseudoInverse` does). The structural eliminators have no tolerance for

@@ -883,8 +883,14 @@ void options_register_defaults(void) {
     ob_add(&b, r_sym("Method", "Automatic"));
     ob_commit(&b, "NResidue");
 
+    /* NLimit: Method -> Automatic (the best-of-extrapolations default that
+     * runs when no Method is given; an explicit EulerSum is Richardson alone)
+     * and Scale -> Automatic (the unit ladder with retries off a singular
+     * sample point, which an explicit Scale disables) are what a call without
+     * options does, so they are the defaults; the reference's EulerSum, 1 and
+     * Terms -> 7 are accepted values with their own meaning here. */
     ob_init(&b);
-    ob_add(&b, r_sym("Method", "EulerSum"));
+    ob_add(&b, r_sym("Method", "Automatic"));
     ob_add(&b, r_sym("Direction", "Automatic"));
     ob_add(&b, r_sym("Scale", "Automatic"));
     ob_add(&b, r_int("Terms", 13));
@@ -894,9 +900,10 @@ void options_register_defaults(void) {
     ob_add(&b, r_sym("PrecisionGoal", "Automatic"));
     ob_commit(&b, "NLimit");
 
+    /* ND: Scale -> 1, as in the reference (Automatic is still read as 1). */
     ob_init(&b);
     ob_add(&b, r_sym("Method", "EulerSum"));
-    ob_add(&b, r_sym("Scale", "Automatic"));
+    ob_add(&b, r_int("Scale", 1));
     ob_add(&b, r_int("Terms", 7));
     ob_add(&b, r_sym("WorkingPrecision", "MachinePrecision"));
     ob_add(&b, r_sym("AccuracyGoal", "MachinePrecision"));
@@ -980,12 +987,15 @@ void options_register_defaults(void) {
     ob_add(&b, r_int("TimeConstraint", 30));   /* seconds per internal probe */
     ob_commit(&b, "Maximize");
 
+    /* NRoots has no WorkingPrecision (nor has the reference's): the table
+     * listed one the parser never knew, so NRoots[p, x, WorkingPrecision ->
+     * MachinePrecision] stayed unevaluated.  StepMonitor is the reference's. */
     ob_init(&b);
     ob_add(&b, r_sym("Method", "Automatic"));
     ob_add(&b, r_sym("MaxIterations", "Automatic"));
     ob_add(&b, r_sym("AccuracyGoal", "MachinePrecision"));
     ob_add(&b, r_sym("PrecisionGoal", "Automatic"));
-    ob_add(&b, r_sym("WorkingPrecision", "MachinePrecision"));
+    ob_add(&b, r_sym("StepMonitor", "None"));
     ob_commit(&b, "NRoots");
 
     ob_init(&b);
@@ -1372,8 +1382,10 @@ void options_register_defaults(void) {
     ob_add(&b, r_list0("NonConstants"));
     ob_commit(&b, "D");
 
+    /* Dt's option is Constants, as in the reference (NonConstants is D's):
+     * the table said NonConstants, which Dt reads as one more variable. */
     ob_init(&b);
-    ob_add(&b, r_list0("NonConstants"));
+    ob_add(&b, r_list0("Constants"));
     ob_commit(&b, "Dt");
 
     ob_init(&b);

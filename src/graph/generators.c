@@ -19,6 +19,7 @@
  * Memory (SPEC section 4): returns freshly-allocated trees; frees res.
  */
 
+#include "options.h"
 #include "graph.h"
 #include "expr.h"
 #include "sym_names.h"
@@ -372,6 +373,14 @@ static Expr* bernoulli_random_graph(const Expr* dist) {
 }
 
 Expr* builtin_random_graph(Expr* res) {
+    /* DirectedEdges :> v is DirectedEdges -> v (it was read as a second
+     * positional argument); the default False spelled out is the plain call. */
+    {
+        static const OptDefault defaults[] = { { "DirectedEdges", "False" } };
+        bool handled;
+        Expr* r = options_call_normalized(res, builtin_random_graph, defaults, 1, &handled);
+        if (handled) return r;
+    }
     size_t argc = res->data.function.arg_count;
     /* a trailing DirectedEdges -> True | False */
     bool directed = false;

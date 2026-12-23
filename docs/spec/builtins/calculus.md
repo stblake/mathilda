@@ -222,6 +222,8 @@ Total derivative.
   function of that variable, so it contributes a `Dt[s, x]` term rather
   than vanishing. `Dt[x, x]` is `1`; a bare `Dt[s, x]` is its own normal
   form and stays unevaluated.
+- `Options[Dt]` is `{Constants -> {}}`, as in the reference (it listed `D`'s
+  `NonConstants`, which `Dt` reads as one more variable).
 - `Dt[f, ..., Constants -> {c1, ...}]` -- the `ci` are constants for this
   derivative: `Dt[a x^2, x, Constants -> {a}]` is `2 a x`.
 

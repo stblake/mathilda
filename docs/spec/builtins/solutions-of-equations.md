@@ -4,6 +4,8 @@ The equation solver and its supporting machinery: `Solve`, `Reduce`, the quantif
 
 ## Solve
 
+**`Modulus -> 0`**, the registered default (`Options[Solve]`), is characteristic 0: the ordinary solve. It reached the modular solver, which declined, and the call stayed unevaluated.
+
 **Equations between lists (issue #161).** Every solver reads an equation
 between lists as the equations between their elements: `{a, b} == {c, d}` is
 `a == c && b == d`, recursively for nested lists and matrices, inside `And`,

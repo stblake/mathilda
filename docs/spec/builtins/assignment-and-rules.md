@@ -944,6 +944,36 @@ and user symbols.
     `Refine`, `RootReduce`, ...) keep doing so.
   - If the call with the stored options is declined without a message, the
     call as written is tried instead.
+- **Every value in `Options[f]` reads as the default.** `f[args, opt -> v]`,
+  `f[args, opt :> v]`, `SetOptions[f, opt -> v]` and `SetOptions[f, opt :> v]`
+  give exactly `f[args]`, message for message, for each registered `opt -> v`.
+  SetOptions makes this load-bearing: a stored option is appended to every call,
+  so a parser that rejected its own registered default broke the function for
+  everyone who stored it. `make check-option-defaults`
+  (`tools/check_option_defaults.py`) runs all four forms over every option of
+  157 heads (184 sample calls) and ratchets, assert-empty. The mismatches it
+  found, now fixed: `Modulus -> 0` in `PolynomialGCD`, `PolynomialLCM`,
+  `PolynomialQuotient`, `PolynomialRemainder`, `PolynomialQuotientRemainder`
+  and `Solve`; `SameTest -> Automatic` in `FixedPoint` and `FixedPointList`;
+  `Extension -> None` in `MinimalPolynomial` and `Together`; `ZeroTest ->
+  Automatic` in `LinearSolve`; `Scale -> Automatic` in `NLimit` and `ND`, and
+  `ND`'s goals (`ND::accgl`); `DataType -> Automatic` in `ToNDArray`; a stored
+  `Modulus :> 0` in `Det`. Table entries corrected to what the function reads:
+  `Options[Dt]` is `{Constants -> {}}` (it listed `D`'s `NonConstants`),
+  `Options[ND]` has `Scale -> 1`, `Options[NLimit]` has `Method -> Automatic`,
+  and `Options[NRoots]` lists `StepMonitor -> None` and no `WorkingPrecision`
+  (which `NRoots` never read).
+- **An option written with `:>` is the option written with `->`**, its value
+  evaluated, wherever the head reads options. `PolynomialGCD[p, q, Modulus :>
+  0]` took the rule for a third polynomial and answered `1`; `:>` was ignored
+  (call left unevaluated, or read positionally) in `PolynomialLCM`,
+  `PolynomialQuotient`, `PolynomialRemainder`, `PolynomialQuotientRemainder`,
+  `PolynomialExtendedGCD`, `Resultant`, `Together`, `Cancel`, `Apart`,
+  `Series` (`Assumptions`), `RandomReal`/`RandomComplex` (`WorkingPrecision`),
+  `RandomGraph` (`DirectedEdges`) and `PrimePowerQ` (`GaussianIntegers`). The
+  shared front for such a parser is `options_call_normalized` (`src/options.h`):
+  it drops the trailing options that sit at their registered default, rewrites
+  `:>` as `->`, and hands the call back to the builtin.
 - `OptionValue[name]`, `OptionValue[f, name]`, `OptionValue[f, opts, name]`,
   `OptionValue[f, opts, name, Hold]`: resolve a single option value from the
   explicit rules `opts` first, then the defaults derived from `f` (a symbol, a

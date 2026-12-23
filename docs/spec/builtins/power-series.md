@@ -205,6 +205,8 @@ Out[5]= 1 + Log[2] x + Log[2]^2/2 x^2 + Log[2]^3/6 x^3 + O[x]^4
 
 ## Series
 
+`Assumptions :> a` is `Assumptions -> a` (evaluated), and `Assumptions -> Automatic`, the registered default, is the plain call: the `:>` form was taken for one more expansion spec and threaded into every coefficient (`SeriesData[x, 0, {Series[1, Assumptions :> Automatic], ...}]`).
+
 **Audit wave 4.** An equation or inequality threads: `Series[x == Sin[x], {x, 0, 3}]` is `(x + O[x]^4) == (x - x^3/6 + O[x]^4)`. `Normal` drops the O-terms of the coefficients of a multivariate series too, and `SeriesCoefficient[f, {x, x0, m}, {y, y0, n}]` is the iterated coefficient.
 
 Produces the power-series expansion of an expression about a point.

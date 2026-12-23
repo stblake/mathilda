@@ -4849,6 +4849,14 @@ static bool parse_fp_opts(Expr* res, size_t start,
         }
     }
 
+    /* SameTest -> Automatic is the registered default (Options[FixedPoint]):
+     * the built-in comparison, as if no SameTest were given.  It was applied as
+     * a function -- Automatic[a, b] is never True, so the call ran to the
+     * safety cap and stayed unevaluated. */
+    if (same_test && same_test->type == EXPR_SYMBOL &&
+        same_test->data.symbol.name == SYM_Automatic)
+        same_test = NULL;
+
     *out_same_test = same_test;
     *out_max = max_apps;
     *out_max_inf = max_inf;

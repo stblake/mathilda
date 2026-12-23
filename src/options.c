@@ -5,6 +5,7 @@
 #include "sym_names.h"
 #include "message.h"
 #include "print.h"
+#include "eval.h"
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -271,4 +272,87 @@ const Expr* options_find(Expr* const* args, size_t n, const char* name) {
         if (v) return v;
     }
     return NULL;
+}
+
+/* ---- registered defaults and delayed options (see options.h) --------------- */
+
+/* The option name of a trailing rule, context stripped, or NULL. */
+static const char* optdef_rule_name(const Expr* e) {
+    if (!opt_is_rule(e)) return NULL;
+    const Expr* k = e->data.function.args[0];
+    const char* s = k->type == EXPR_SYMBOL ? k->data.symbol.name : k->data.string;
+    const char* tick = strrchr(s, '`');
+    return tick ? tick + 1 : s;
+}
+
+static const OptDefault* optdef_lookup(const char* name, const OptDefault* opts, size_t n) {
+    for (size_t i = 0; i < n; i++)
+        if (strcmp(opts[i].name, name) == 0) return &opts[i];
+    return NULL;
+}
+
+/* Is `v` the default written as `text` (a symbol name or a decimal integer)? */
+static bool optdef_value_is(const Expr* v, const char* text) {
+    if (!text || !v) return false;
+    if (v->type == EXPR_SYMBOL) return strcmp(v->data.symbol.name, text) == 0;
+    if (v->type == EXPR_INTEGER) {
+        char* end = NULL;
+        long long k = strtoll(text, &end, 10);
+        return end && *end == '\0' && end != text && (long long)v->data.integer == k;
+    }
+    return false;
+}
+
+Expr* options_normalize_call(const Expr* res, const OptDefault* opts, size_t n) {
+    if (!res || res->type != EXPR_FUNCTION) return NULL;
+    size_t argc = res->data.function.arg_count;
+    /* The trailing option run; the first argument is always positional
+     * (Together[Modulus -> 1/x + 1/y] threads over the rule). */
+    size_t first = argc;
+    while (first > 1) {
+        const char* nm = optdef_rule_name(res->data.function.args[first - 1]);
+        if (!nm || !optdef_lookup(nm, opts, n)) break;
+        first--;
+    }
+    if (first == argc) return NULL;
+
+    /* Anything to do?  A delayed option, or one at its default. */
+    bool change = false;
+    for (size_t i = first; i < argc && !change; i++) {
+        const Expr* r = res->data.function.args[i];
+        const OptDefault* d = optdef_lookup(optdef_rule_name(r), opts, n);
+        change = r->data.function.head->data.symbol.name == SYM_RuleDelayed
+              || optdef_value_is(r->data.function.args[1], d->value);
+    }
+    if (!change) return NULL;
+
+    Expr** args = malloc(sizeof(Expr*) * (argc ? argc : 1));
+    size_t k = 0;
+    for (size_t i = 0; i < first; i++) args[k++] = expr_copy(res->data.function.args[i]);
+    for (size_t i = first; i < argc; i++) {
+        const Expr* r = res->data.function.args[i];
+        const OptDefault* d = optdef_lookup(optdef_rule_name(r), opts, n);
+        Expr* v = r->data.function.head->data.symbol.name == SYM_RuleDelayed
+                ? evaluate(r->data.function.args[1])
+                : expr_copy(r->data.function.args[1]);
+        if (optdef_value_is(v, d->value)) { expr_free(v); continue; }
+        Expr** rv = malloc(sizeof(Expr*) * 2);
+        rv[0] = expr_copy(r->data.function.args[0]);
+        rv[1] = v;
+        args[k++] = expr_new_function(expr_new_symbol(SYM_Rule), rv, 2);
+        free(rv);
+    }
+    Expr* out = expr_new_function(expr_copy(res->data.function.head), args, k);
+    free(args);
+    return out;
+}
+
+Expr* options_call_normalized(Expr* res, Expr* (*self)(Expr*),
+                              const OptDefault* opts, size_t n, bool* handled) {
+    Expr* call = options_normalize_call(res, opts, n);
+    *handled = call != NULL;
+    if (!call) return NULL;
+    Expr* out = self(call);
+    expr_free(call);       /* a builtin owns its call either way; this one is ours */
+    return out;
 }

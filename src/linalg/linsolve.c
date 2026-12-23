@@ -31,6 +31,7 @@
  *                                            textbook Cramer form for small n.
  */
 
+#include "options.h"
 #include "rref_numeric.h"   /* inexact RowReduce / LinearSolve */
 #include "linsolve.h"
 #include "core.h"   /* tc_deadline_passed */
@@ -1578,6 +1579,17 @@ static Expr* linearsolve_sparse_methods(Expr* res, bool* handled) {
 
 Expr* builtin_linearsolve(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
+    /* Options[LinearSolve]'s defaults spelled out, or any of its options
+     * written with :>, read as the plain call (options.h).  ZeroTest ->
+     * Automatic reached the Method parser below and was LinearSolve::method. */
+    {
+        static const OptDefault defaults[] = {
+            { "Method", "Automatic" }, { "Modulus", "0" }, { "ZeroTest", "Automatic" },
+        };
+        bool handled;
+        Expr* r = options_call_normalized(res, builtin_linearsolve, defaults, 3, &handled);
+        if (handled) return r;
+    }
     /* LinearSolve[m] / LinearSolve[m, opts]: a LinearSolveFunction */
     if (res->data.function.arg_count == 1 ||
         (res->data.function.arg_count >= 2 && res->data.function.args[1]->type == EXPR_FUNCTION &&

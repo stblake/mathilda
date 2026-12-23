@@ -364,10 +364,13 @@ void test_ppq_option() {
           "True");
     check("PrimePowerQ[5, GaussianIntegers -> Automatic]",
           "True");
+    /* :> is read as -> (the stored SetOptions form; see facint.c) */
     check("PrimePowerQ[4, GaussianIntegers :> True]",
-          "False");
+          "True");
     check("PrimePowerQ[5, GaussianIntegers :> True]",
           "False");
+    check("PrimePowerQ[8, GaussianIntegers :> Automatic]",
+          "True");
     check("PrimePowerQ[4, {GaussianIntegers -> True}]",
           "{True}");
     check("PrimePowerQ[Range[10], GaussianIntegers -> True]",

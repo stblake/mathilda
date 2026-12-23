@@ -23,6 +23,7 @@
  * Normal[s] drops the O-term from a SeriesData and returns an ordinary sum.
  */
 
+#include "options.h"
 #include "infinity_rules.h"   /* infinity_direction: series about Infinity */
 #include "ds_ops.h"
 #include "stack_guard.h"
@@ -10017,6 +10018,15 @@ static Expr* series_restore_exact_points(Expr* out, const Expr* res) {
 }
 
 Expr* builtin_series(Expr* res) {
+    /* Assumptions :> a is Assumptions -> a (it was taken for one more
+     * expansion spec and threaded into every coefficient); Assumptions ->
+     * Automatic, the registered default, is no option (options.h). */
+    {
+        static const OptDefault defaults[] = { { "Assumptions", "Automatic" } };
+        bool handled;
+        Expr* r = options_call_normalized(res, builtin_series, defaults, 1, &handled);
+        if (handled) return r;
+    }
     /* An Assumptions -> lo < x < hi option is read as the Inequality it
      * abbreviates (the assumption readers are written against Inequality). */
     { Expr* cc = comparison_chains_assumptions_call(res); if (cc) return cc; }

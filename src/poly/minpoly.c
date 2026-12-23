@@ -29,6 +29,7 @@
  * (never frees res).  The internal_* helpers consume their argument Exprs and
  * return an owned result; numericalize does not consume its input.
  */
+#include "options.h"
 #include "minpoly.h"
 #include "eval.h"
 #include "sym_names.h"
@@ -828,6 +829,14 @@ static Expr* mp_extension(const Expr* s, const Expr* x, const Expr* a) {
 
 Expr* builtin_minimalpolynomial(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
+    /* Extension -> None, the registered default, is no extension; and
+     * Extension :> a is Extension -> a (options.h). */
+    {
+        static const OptDefault defaults[] = { { "Extension", "None" } };
+        bool handled;
+        Expr* r = options_call_normalized(res, builtin_minimalpolynomial, defaults, 1, &handled);
+        if (handled) return r;
+    }
     size_t argc = res->data.function.arg_count;
     Expr* const* args = res->data.function.args;
 

@@ -2135,6 +2135,15 @@ Out[5]= 7 (9 + 2 x + 5 x y + 3 y)
 
 ## PolynomialGCD
 
+**Registered defaults.** `Modulus -> 0` and `Extension -> None`
+(`Options[PolynomialGCD]`), spelled out or written with `:>`, are the plain
+call, in `PolynomialGCD`, `PolynomialLCM`, `PolynomialQuotient`,
+`PolynomialRemainder` and `PolynomialQuotientRemainder` (and `Modulus` in
+`PolynomialExtendedGCD`, `Method`/`Modulus` in `Resultant`). `Modulus -> 0`
+left the call unevaluated, and `PolynomialGCD[p, q, Modulus :> 0]` took the
+rule for a third polynomial and answered `1`; `Modulus :> p` now means
+`Modulus -> p`.
+
 **Audit wave 6.** Symbolic-exponent powers are generators (`x^(2a) = (x^a)^2`): `PolynomialGCD[x^a - 1, x^(2a) - 1]` is `-1 + x^a`.
 
 Of exact rational numbers: the gcd of the numerators over the lcm of the denominators

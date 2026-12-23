@@ -134,8 +134,15 @@ Expr* builtin_det(Expr* res) {
         for (size_t k = 1; k < res->data.function.arg_count; k++)
             if (linalg_mod_parse_option(res->data.function.args[k], &p) != 1) return NULL;
         if (p == 0) {
+            /* answered here, not handed back as Det[m] for the evaluator to
+             * re-run: with Modulus :> 0 stored by SetOptions, central
+             * dispatch appends it to that Det[m] again, and the call came
+             * back as its own fixed point, unevaluated */
             Expr* a = expr_copy(res->data.function.args[0]);
-            return expr_new_function(expr_new_symbol(SYM_Det), &a, 1);
+            Expr* call = expr_new_function(expr_new_symbol(SYM_Det), &a, 1);
+            Expr* r = builtin_det(call);
+            expr_free(call);
+            return r;
         }
         return linalg_mod_det(res->data.function.args[0], p);
     }

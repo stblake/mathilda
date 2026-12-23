@@ -730,6 +730,13 @@ static bool nl_apply_option(Expr* rule, NlOpts* o) {
         return true;
     }
     if (name == SYM_Scale) {
+        /* Scale -> Automatic is the registered default: the unit ladder, with
+         * the phi-shrunk retries an explicit Scale turns off (nl_run_machine).
+         * It was stored as an explicit Scale and every call went unevaluated. */
+        if (rhs->type == EXPR_SYMBOL && rhs->data.symbol.name == SYM_Automatic) {
+            o->scale = NULL;
+            return true;
+        }
         /* NLimit#2: a zero Scale puts every sample on the limit point */
         if ((rhs->type == EXPR_INTEGER && rhs->data.integer == 0) ||
             (rhs->type == EXPR_REAL && rhs->data.real == 0.0)) {

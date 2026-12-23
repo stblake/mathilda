@@ -126,8 +126,11 @@ static void apply_option(const Expr* rule, SolveOpts* opts) {
     if (name == SYM_Modulus) {
         /* Store the modulus rhs (borrowed).  builtin_solve dispatches to
          * the modular pre-pass when this is set; the value is validated
-         * there. */
-        opts->modulus = (Expr*)rhs;
+         * there.  Modulus -> 0, the registered default, is characteristic 0:
+         * the ordinary solve (it reached the modular solver, which declined,
+         * and the call stayed unevaluated). */
+        opts->modulus = (rhs->type == EXPR_INTEGER && rhs->data.integer == 0)
+                      ? NULL : (Expr*)rhs;
         return;
     }
     if (name == SYM_VerifySolutions) {
