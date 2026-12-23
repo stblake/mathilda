@@ -278,6 +278,15 @@ Expr* builtin_show(Expr* res) {
     size_t argc = res->data.function.arg_count;
     if (argc < 1) return NULL;
 
+    /* Only lists made entirely of rules splice. Leave graphics lists
+     * to collect_graphics and keep the original call on failure. */
+    Expr* flat = plot_splice_option_lists(res, 1);
+    if (flat) {
+        Expr* out = builtin_show(flat);
+        expr_free(flat);
+        return out;
+    }
+
     /* Graphics (possibly in Lists) first, then trailing options. */
     PtrVec gs = { NULL, 0, 0 }, opts = { NULL, 0, 0 };
     bool ok = true;

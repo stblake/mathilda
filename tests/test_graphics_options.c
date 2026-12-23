@@ -376,6 +376,20 @@ void test_audit_show_gcomb(void) {
     assert_eval_eq("Quiet[Head[Show[Graphics[Point[{0, 0}]], Graphics3D[Point[{0, 0, 0}]]]]]", "Show", 0);
 }
 
+void test_issue219_show_option_lists(void) {
+    assert_eval_eq("g = Graphics[Point[{0, 0}], Axes -> False]; "
+                   "opts = {PlotRange -> All, Axes -> True}; "
+                   "Show[g, opts] === Show[g, PlotRange -> All, Axes -> True]", "True", 0);
+    assert_eval_eq("Show[g, {PlotRange -> All}, Axes -> True] === Show[g, opts]", "True", 0);
+    assert_eval_eq("Show[{g, {g}}, {{Axes -> True}, {PlotRange -> All}}] === "
+                   "Show[g, g, Axes -> True, PlotRange -> All]", "True", 0);
+    assert_eval_eq("Options[Show[Graphics3D[Point[{1, 1, 1}]], {Boxed -> False}], Boxed]",
+                   "{Boxed -> False}", 0);
+    assert_eval_eq("Head[Quiet[Show[g, {Axes -> True, g}]]]", "Show", 0);
+    assert_eval_leak_free("Show[g, opts]");
+    assert_eval_eq("Clear[g, opts]", "Null", 0);
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -399,6 +413,8 @@ int main(void) {
     TEST(test_audit_plotpoints_message);
     TEST(test_audit_options_tables);
     TEST(test_audit_show_gcomb);
+
+    TEST(test_issue219_show_option_lists);
 
     printf("All graphics option tests passed.\n");
     return 0;

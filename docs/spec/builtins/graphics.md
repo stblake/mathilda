@@ -668,6 +668,9 @@ log through. Only `True`/`False` accepted; no effect in a `USE_GRAPHICS=0` build
 - `Show[graphics, opt -> val, ...]`: merges the given options into
   `graphics`'s option list (a later/explicit option overrides one already
   present) and returns the merged `Graphics[...]`.
+- Options can also be given in lists, as in
+  `Show[g, {PlotRange -> All}, Axes -> True]`. Nested lists of rules
+  preserve their order. Lists of graphics still specify the inputs.
 - `Show[g1, g2, ..., opts]`: combines several graphics -- `Plot`, `ListPlot`,
   `ParametricPlot`, plain `Graphics`, ... outputs -- into one, overlaying
   their primitives. Each input becomes its own `{...}` directive scope, so a
