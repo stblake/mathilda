@@ -1216,7 +1216,7 @@ static NdStatus mpfr_taylor_dir(NdProblem* P, const NdOpts* o, NdTaylorTape* TT,
  * The driver dispatches on the Method name (and its sub-options) itself;
  * every name below runs at the working precision with exact coefficients:
  *
- *   Automatic, MethodOfLines   Taylor series (elementary RHS), else Extrapolation
+ *   Automatic                  Taylor series (elementary RHS), else Extrapolation
  *   "Taylor"                   the Taylor-series integrator
  *   "ExplicitRungeKutta"       exact pairs by "DifferenceOrder" (Automatic: 8)
  *   "ExplicitEuler" "ExplicitMidpoint" "ExplicitModifiedMidpoint" "RK4"
@@ -1233,7 +1233,8 @@ static NdStatus mpfr_taylor_dir(NdProblem* P, const NdOpts* o, NdTaylorTape* TT,
  *   "BDF" "NDF" "IDA"          variable-order MPFR BDF, MPFR Newton
  *   "StiffnessSwitching" "LSODA" "VODE"   linearly implicit Euler extrapolation
  *   "Adams"                    variable-step, variable-order (1-12) Adams PECE
- *   "EventLocator" "DoubleStep" "FixedStep"   their "Method" sub-method
+ *   "EventLocator" "DoubleStep" "FixedStep" "MethodOfLines"
+ *                              their "Method" sub-method (Automatic without one)
  *
  *   "SymplecticPartitionedRungeKutta"  triple-jump Stormer-Verlet, any even
  *                              "DifferenceOrder", "PositionVariables"; fixed step
@@ -1311,7 +1312,7 @@ static const char* const MP_DECLINED[] = {
 
 static bool mp_plan_name(const char* nm, const Expr* sub, double digits, MpPlan* pl, int depth) {
     pl->name = nm;
-    if (!nm || str_is(nm, "Automatic") || str_is(nm, "MethodOfLines")) { pl->kind = MK_AUTO; return true; }
+    if (!nm || str_is(nm, "Automatic")) { pl->kind = MK_AUTO; return true; }
     if (str_is(nm, "Taylor")) { pl->kind = MK_TAYLOR; return true; }
     if (str_is(nm, "ExplicitRungeKutta")) {
         int ord = mp_subopt_int(sub, "DifferenceOrder", 8);
@@ -1385,10 +1386,12 @@ static bool mp_plan_name(const char* nm, const Expr* sub, double digits, MpPlan*
         pl->posvars = mp_subopt(sub, "PositionVariables");
         return true;
     }
-    if (str_is(nm, "EventLocator") || str_is(nm, "DoubleStep") || str_is(nm, "FixedStep")) {
+    if (str_is(nm, "EventLocator") || str_is(nm, "DoubleStep") || str_is(nm, "FixedStep")
+        || str_is(nm, "MethodOfLines")) {
         if (depth > 4) { pl->kind = MK_AUTO; return true; }
         Expr* sl = NULL;
         const char* b = mp_submethod(sub, &sl);
+        if (!b) { expr_free(sl); pl->kind = MK_AUTO; pl->name = nm; return true; }
         bool r = mp_plan_name(b, sl && head_is(sl, SYM_List) ? sl : NULL, digits, pl, depth + 1);
         expr_free(sl);
         return r;
