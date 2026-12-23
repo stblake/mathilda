@@ -240,7 +240,7 @@ At WP 100 only Automatic, Extrapolation and Adams were run.
 | vdp100 | Adams | 16.885 | 62635 | 4.2e-53 | 285.97 | 1000001 | 3.5e+04 |  |  |  |
 | vdp100 | *mpmath.odefun, dps 50* | | | | 3.380 | | 5.16e-52 | | | |
 | robertson | Automatic | 45.196 | 7469 | 1.1e-52 | 0.014 | 82 | 1.6e+13 |  |  |  |
-| robertson | Extrapolation | timeout/failed | 63614 | - | n/a |  |  |  |  |  |
+| robertson | Extrapolation | timeout/failed | 63614 | - | timeout/failed | 56058 | - |  |  |  |
 | robertson | IRK (Gauss) | 60.613 | 1469 | 7.0e-47 | n/a |  |  |  |  |  |
 | robertson | IRK Radau IIA | 39.437 | 690 | 2.2e-49 | n/a |  |  |  |  |  |
 | robertson | BDF | timeout/failed | 1000000 | - | n/a |  |  |  |  |  |
@@ -256,7 +256,13 @@ At WP 100 only Automatic, Extrapolation and Adams were run.
   - on Lorenz and Lotka-Volterra it stops with NDSolve::ndcf ("repeated convergence test
     failure") at t = 0.16 and 0.53, and returns a solution extrapolated to T, with
     relative errors of 7e5 and 7e2;
-  - on Arenstorf it times out (300 s), and on Kepler it takes 94 s.
+  - on Robertson it stops with NDSolve::nderr after 82 steps (relative error 2e13);
+  - on Van der Pol mu = 100 it reaches MaxSteps (error 3e4);
+  - on Arenstorf and on Van der Pol mu = 10 it times out (300 s), and on Kepler it takes 94 s.
+
+  The reference's Extrapolation at WP 100 is robust, and is 2x faster than Mathilda's
+  Extrapolation on Arenstorf and Kepler. Mathilda's is faster on Lorenz, Lotka and Van
+  der Pol.
 
   Mathilda's Automatic (Taylor) takes 0.07-4.5 s for 50 digits on these problems.
 - **Accuracy against the goals.** Every method controls the local error. Comparing the

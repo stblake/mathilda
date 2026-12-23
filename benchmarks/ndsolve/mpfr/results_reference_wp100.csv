@@ -27,3 +27,4 @@ NDSolve::nderr: Error test failure at t == 3.56481863215613039130661431562699770
 NDSolve::nderr: Error test failure at t == 3.564818632156130391306614315626997700587204225595028071809864621617541614917424627047935171081726904 10  ; unable to continue.
 General::stop: Further output of NDSolve::nderr will be suppressed during this calculation.
 robertson,100,Automatic,0.014,82,1.5999999846896`3.*^13
+robertson,100,Extrapolation,timeout/failed,56058,-
