@@ -5662,3 +5662,14 @@ moved 17 cases from dd to none.
 - Chapter edits are mirrored to the chapter's Claude Doc: pull first, edit the .tex, make the
   same change in the doc with a targeted find/replace (a full re-upload detaches comments),
   then `docsync.py push` and `record` the new export.
+
+## 2026-12-23: release integration (FindFit adversarial campaign)
+- Amending a commit to add the version bump leaves it UNTAGGED: the tag step is easy to drop when the
+  bump is an amend, not a fresh commit. Tag immediately after the final amend, and before pushing check
+  `git ls-remote --tags origin 'v0.73*'` against every `; vX` subject since the last pushed tag.
+- `git push origin vA vB vC` with one nonexistent tag pushes NONE of them (the whole push fails), and
+  `| grep -c 'new tag'` hides the error. Push tags without filtering the output.
+- Two `make` runs in one tree (the Xeus kernel's CMake runs `make libmathilda.a` on every build) could
+  archive a 0-byte object mid-assembly: gcc's assembler truncates its output first. Fixed by atomic
+  object/archive writes (02ef64483) and `make check-lib-archive`; a stale archive heals by
+  `rm -f libmathilda.a && make libmathilda.a`.
