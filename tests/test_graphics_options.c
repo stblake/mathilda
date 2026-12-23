@@ -224,6 +224,42 @@ void test_issue206_short_plotpoints_list(void) {
 }
 
 /* ---- #207: Show of GraphicsRow / GraphicsGrid / GraphicsArray ---- */
+void test_contourplot3d(void) {
+    assert_eval_eq("g = ContourPlot3D[z == 0, {x, -4, 4}, {y, -2, 2}, {z, -1, 1}, "
+                   "PlotPoints -> 5, Mesh -> {1, 1, 0}, BoundaryStyle -> None]; "
+                   "{Options[g, PlotRange], Count[g, _Line, Infinity]}",
+                   "{{PlotRange -> {{-4.0, 4.0}, {-2.0, 2.0}, {-1.0, 1.0}}}, 2}", 0);
+    assert_eval_eq("Options[ContourPlot3D[z == 0, {x, -4, 4}, {y, -2, 2}, {z, -1, 1}, "
+                   "PlotRange -> {{-1, 1}, {-2, 2}, {-3, 3}}, PlotPoints -> 3], PlotRange]",
+                   "{PlotRange -> {{-1.0, 1.0}, {-2.0, 2.0}, {-3.0, 3.0}}}", 0);
+    assert_eval_eq("g = ContourPlot3D[x^2 + y^2 + z^2 == 1, {x, -1, 1}, {y, -1, 1}, {z, -1, 1}, "
+                   "PlotPoints -> 6, Mesh -> None]; {Head[g], Count[g, _Polygon, Infinity] > 0, "
+                   "Count[g, _Line, Infinity]}", "{Graphics3D, True, 0}", 0);
+    assert_eval_eq("Head[Show[g, Graphics3D[Point[{0, 0, 0}]]]]", "Graphics3D", 0);
+    assert_eval_eq("g = ContourPlot3D[z == 0, {x, -1, 1}, {y, -1, 1}, {z, -1, 1}, "
+                   "PlotPoints -> {4, 5, 3}, Mesh -> None]; Count[g, _Polygon, Infinity]", "24", 0);
+    assert_eval_eq("Count[ContourPlot3D[z, {x, -1, 1}, {y, -1, 1}, {z, -1, 1}, Contours -> {-0.5, 0.5}, "
+                   "Mesh -> None, PlotPoints -> {3, 3, 5}], _Polygon, Infinity]", "16", 0);
+    assert_eval_eq("Count[ContourPlot3D[z == 4, {x, 0, 1}, {y, 0, 1}, {z, 0, 1}, PlotPoints -> 3], "
+                   "_Polygon, Infinity]", "0", 0);
+    assert_eval_eq("Count[ContourPlot3D[z == 0, {x, -1, 1}, {y, -1, 1}, {z, -1, 1}, "
+                   "PlotPoints -> 3, Mesh -> None, Contours -> {5}], _Polygon, Infinity]", "8", 0);
+    assert_eval_eq("x = 4; y = 5; z = 6; g = ContourPlot3D[{{x == 0}, {y == 0}}, {x, -1, 1}, "
+                   "{y, -1, 1}, {z, -1, 1}, {PlotPoints -> 3, Mesh -> {1, 1, 1}, "
+                   "ContourStyle -> {Red, Blue}}]; {Count[g, _Polygon, Infinity], "
+                   "Count[g, _Line, Infinity] > 0, x, y, z}", "{16, True, 4, 5, 6}", 0);
+    assert_eval_eq("Clear[g, x, y, z]; Quiet[Check[ContourPlot3D[z == 1, {x, 0, 1}, "
+                   "{y, 0, 1}, {z, 0, 2}, PlotPoints -> 1], bad]]", "bad", 0);
+    assert_eval_eq("Options[ContourPlot3D, Lighting] === Options[Plot3D, Lighting]", "True", 0);
+    assert_eval_eq("g = ContourPlot3D[z == 0, {x, -1, 1}, {y, -1, 1}, {z, -1, 1}, "
+                   "PlotPoints -> 3, Mesh -> None, BoundaryStyle -> Red]; "
+                   "{Count[g, _Line, Infinity], Count[g, RGBColor[1, 0, 0], Infinity]}", "{8, 1}", 0);
+    assert_eval_eq("Clear[g]; Count[ContourPlot3D[z == 0, {x, -1, 1}, {y, -1, 1}, {z, -1, 1}, "
+                   "PlotPoints -> 3, Mesh -> None, BoundaryStyle -> None], _Line, Infinity]", "0", 0);
+    assert_eval_leak_free("ContourPlot3D[z == x, {x, 0, 1}, {y, 0, 1}, {z, 0, 1}, "
+                          "PlotPoints -> 3, ContourStyle -> Red, Mesh -> None]");
+}
+
 void test_issue207_show_of_layouts(void) {
     assert_eval_eq("g1 = Graphics[Circle[]]; g2 = Graphics[Disk[]]; "
                    "Head /@ {Show[GraphicsRow[{g1, g2}]], Show[GraphicsGrid[{{g1, g2}}]], "
@@ -389,6 +425,7 @@ int main(void) {
     TEST(test_issue200_filling_style_per_curve);
     TEST(test_issue203_plotrange_of_graphics);
     TEST(test_issue206_short_plotpoints_list);
+    TEST(test_contourplot3d);
     TEST(test_issue207_show_of_layouts);
     TEST(test_issue208_number_plotrange_resolved);
     TEST(test_audit_param_region_colorfunction);

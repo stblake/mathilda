@@ -313,6 +313,7 @@ static const ArityRow ARITY_ROWS[] = {
     { "Plot",             2, 2, OPT_NOCHECK },
     { "ParametricPlot",   2, 3, OPT_NOCHECK },
     { "PolarPlot",        2, 2, OPT_NOCHECK },
+    { "ContourPlot3D",    4, 4, OPT_NOCHECK },
     { "Plot3D",           3, 3, OPT_NOCHECK },
     { "ParametricPlot3D", 2, 3, OPT_NOCHECK },
     { "ListPlot",         1, 1, OPT_NOCHECK },

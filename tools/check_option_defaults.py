@@ -263,6 +263,7 @@ SAMPLES = {
 # SKIPPED in the report; this table only says why it stays that way.)
 SKIP = {
     "Plot": "graphics: renders",
+    "ContourPlot3D": "graphics: renders",
     "Plot3D": "graphics: renders",
     "ListPlot": "graphics: renders",
     "ParametricPlot": "graphics: renders",

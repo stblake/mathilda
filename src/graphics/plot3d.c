@@ -30,6 +30,7 @@
 #include "eval.h"
 #include "symtab.h"
 #include "sym_names.h"
+#include "sym_intern.h"
 #include "checked_alloc.h"   /* mth_alloc2_ok: the PlotPoints grid */
 #include <stdlib.h>
 #include <math.h>
@@ -73,31 +74,20 @@ static bool plotrange_zband(Expr* rhs, double* lo, double* hi) {
 
 /* ---- Option parsing ---- */
 
-typedef struct {
-    long plot_points;
-    int  max_recursion;
-    GfxMesh mesh;            /* Mesh (shared grammar; default Automatic, 15 lines) */
-    Expr* mesh_style;        /* borrowed; held MeshStyle; NULL = GrayLevel[0.15] */
-    Expr* region_function;   /* borrowed; held; NULL = none */
-    Expr* color_function;    /* borrowed; held (function, or string "Rainbow"); NULL = none */
-    bool  color_function_scaling; /* default true */
-    Expr* exclusion_style;   /* borrowed; held; NULL = none (use default dark-gray line) */
-    /* Explicit numeric z-band from PlotRange, fed to the refinement test the
-     * same way Plot's yclip feeds sampling.c's flatness test. Degenerate
-     * (lo >= hi) means "no explicit PlotRange z" -> use the full data extent. */
-    double zclip_lo, zclip_hi;
-} Plot3DSampleOpts;
-
-/* Splits res's trailing Rule args (starting at index 3, after f/{x,..}/{y,..})
- * into the sampler options above and a passthrough list of evaluated Rule
- * expressions destined for the Graphics3D[...] result. */
-static bool split_options3(Expr* res, Plot3DSampleOpts* sopts,
+/* Plot3D has two parameters. An implicit surface uses three axes
+ * and reads the same rendering, style and sampling options. */
+bool plot3d_split_options(Expr* res, size_t dim, Plot3DSampleOpts* sopts,
                             Expr*** passthrough_out, size_t* passthrough_count_out,
                             Expr** single_color_out) {
+    const char* name3 = res->data.function.head->data.symbol.name;
     sopts->plot_points = 25;
+    for (size_t k = 0; k < 3; k++) sopts->shape[k] = 25;
+    sopts->boundary = NULL;
+    sopts->contours = NULL;
+    sopts->legends = NULL;
     sopts->max_recursion = 2;
-    gfx_mesh_parse(NULL, 2, &sopts->mesh);
-    sopts->mesh.axis[0].kind = sopts->mesh.axis[1].kind = GFX_MESH_AUTOMATIC;
+    gfx_mesh_parse(NULL, dim, &sopts->mesh);
+    for (size_t k = 0; k < dim; k++) sopts->mesh.axis[k].kind = GFX_MESH_AUTOMATIC;
     sopts->mesh_style = NULL;
     sopts->region_function = NULL;
     sopts->color_function = NULL;
@@ -119,14 +109,28 @@ static bool split_options3(Expr* res, Plot3DSampleOpts* sopts,
 #define FAIL_CLEANUP3() do { for (size_t k_ = 0; k_ < n; k_++) expr_free(passthrough[k_]); free(passthrough); \
         gfx_mesh_free(&sopts->mesh); expr_free(*single_color_out); *single_color_out = NULL; return false; } while (0)
 
-    for (size_t i = 3; i < argc; i++) {
+    for (size_t i = dim + 1; i < argc; i++) {
         Expr* arg = res->data.function.args[i];
         if (!is_rule_arg(arg)) FAIL_CLEANUP3();
         Expr* lhs = arg->data.function.args[0];
         Expr* rhs = arg->data.function.args[1];
         const char* name = (lhs->type == EXPR_SYMBOL) ? lhs->data.symbol.name : NULL;
 
-        if (name == SYM_PlotPoints) {
+        if (dim == 3 && name == intern_symbol("BoundaryStyle")) {
+            sopts->boundary = rhs;
+        } else if (dim == 3 && name == SYM_Contours) {
+            sopts->contours = rhs;
+        } else if (dim == 3 && name == SYM_PlotLegends) {
+            sopts->legends = rhs;
+        } else if (dim == 3 && name == SYM_PlotPoints) {
+            Expr* v = evaluate(rhs);
+            long defaults[3] = {25, 25, 25};
+            bool ok = gfx_plot_points(name3, v, 3, defaults, sopts->shape);
+            expr_free(v);
+            if (!ok) FAIL_CLEANUP3();
+        } else if (dim == 3 && name == SYM_MaxRecursion) {
+            if (!gfx_max_recursion(rhs, 2, &sopts->max_recursion)) FAIL_CLEANUP3();
+        } else if (name == SYM_PlotPoints) {
             /* n, Automatic (the default, audit Plot3D#2) or {nx, ny} (audit Plot3D#3). The
              * adaptive sampler refines one square base grid, so a per-axis count samples the
              * base grid at the finer of the two and lets the refinement follow the surface. */
@@ -146,7 +150,7 @@ static bool split_options3(Expr* res, Plot3DSampleOpts* sopts,
             /* The shared Mesh grammar (graphics_options.h): None, All, Full,
              * Automatic (15 lines, the default), n, {nx, ny}, positions --
              * n equally spaced lines in each direction (issue #199). */
-            gfx_mesh_option(rhs, 2, &sopts->mesh);
+            gfx_mesh_option(rhs, dim, &sopts->mesh);
         } else if (name == SYM_MeshStyle) {
             sopts->mesh_style = rhs;
         } else if (name == SYM_RegionFunction) {
@@ -164,7 +168,7 @@ static bool split_options3(Expr* res, Plot3DSampleOpts* sopts,
             Expr* val = evaluate(rhs);
             Expr* a[2] = { expr_copy(lhs), val };
             passthrough[n++] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
-        } else if (name == SYM_PlotStyle) {
+        } else if (name == SYM_PlotStyle || (dim == 3 && name == SYM_ContourStyle)) {
             /* The style goes on the surface's primitives (graphics_options.h,
              * "what a plot stores"), not into the picture's options, so Show
              * keeps it on this surface only (issue #196). */
@@ -198,10 +202,10 @@ static bool split_options3(Expr* res, Plot3DSampleOpts* sopts,
         passthrough[n++] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
     }
     if (!have_box_ratios) {
-        /* Mathematica's Plot3D default: a display box of side ratios 1:1:0.4,
+        /* Implicit surfaces use a cube. Plot3D retains a display box of side ratios 1:1:0.4,
          * so the z-shape reads clearly instead of being flattened to true
          * scale (where a small z-range hides the surface). */
-        Expr* r[3] = { expr_new_real(1.0), expr_new_real(1.0), expr_new_real(0.4) };
+        Expr* r[3] = { expr_new_real(1.0), expr_new_real(1.0), expr_new_real(dim == 3 ? 1.0 : 0.4) };
         Expr* rl = expr_new_function(expr_new_symbol(SYM_List), r, 3);
         Expr* a[2] = { expr_new_symbol(SYM_BoxRatios), rl };
         passthrough[n++] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
@@ -233,7 +237,7 @@ typedef struct {
  * convention); anything that doesn't resolve to True/False falls back to
  * the shared 2-arg/1-arg idiom (eval_region) Plot already uses, so a
  * RegionFunction written for Plot keeps working under Plot3D too. */
-static bool eval_region3(Expr* region_fn, double x, double y, double z) {
+bool eval_region3(Expr* region_fn, double x, double y, double z) {
     Expr* args3[3] = { expr_new_real(x), expr_new_real(y), expr_new_real(z) };
     Expr* call3 = expr_new_function(expr_copy(region_fn), args3, 3);
     Expr* r3 = evaluate(call3);
@@ -790,7 +794,7 @@ Expr* builtin_plot3d(Expr* res) {
     Expr** passthrough = NULL;
     size_t passthrough_count = 0;
     Expr* single_color = NULL;
-    if (!split_options3(res, &sopts, &passthrough, &passthrough_count, &single_color)) {
+    if (!plot3d_split_options(res, 2, &sopts, &passthrough, &passthrough_count, &single_color)) {
         iter_spec_free(&ix);
         iter_spec_free(&iy);
         return NULL;

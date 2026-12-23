@@ -55,6 +55,7 @@ color directives) with 3-coordinate `{x,y,z}` points instead of 2-coordinate
 
 | Function | Purpose | Key options |
 |----------|---------|-------------|
+| [`ContourPlot3D`](#contourplot3d) | Implicit surfaces in a box | `Contours`, `ContourStyle`, `PlotPoints`, `MaxRecursion`, `Mesh` |
 | [`Plot3D`](#plot3d) | Surface plot of `f(x,y)` with orbit camera | `PlotPoints`, `Mesh`, `ColorFunction`, `RegionFunction`, `Lighting`, `BoxRatios` |
 | [`ParametricPlot3D`](#parametricplot3d) | Parametric space curves or surfaces in 3D | `ColorFunction`, `RegionFunction`, `Mesh` |
 | [`ComplexPlot3D`](#complexplot3d) | 3D surface `height=|f(z)|`, `color=Arg(f(z))` | `PlotPoints`, `ColorFunction`, `ColorFunctionScaling`, `RegionFunction`, `PlotLegends`, `Lighting` |
@@ -1042,6 +1043,37 @@ A symbolic 3D graphics object, as built by `Plot3D[]`.
 ```mathematica
 In[1]:= Graphics3D[{Polygon[{{0,0,0}, {1,0,0}, {1,1,1}, {0,1,1}}]}]
 Out[1]= -Graphics3D-
+```
+
+## ContourPlot3D
+
+`ContourPlot3D[f == g, {x, xmin, xmax}, {y, ymin, ymax}, {z, zmin, zmax}]`
+plots the zero level of `f - g`. A scalar field draws three levels by default. Use
+`Contours -> {c1, c2, ...}` to select levels or specify a count for equally
+spaced levels within the sampled range. Lists of equations or functions
+share one `Graphics3D`. The result can be combined with other 3D graphics
+using `Show`.
+
+Each field is compiled where possible and sampled on a rectangular grid.
+`PlotPoints` takes one count or a list of three. Each cube is divided into
+six tetrahedra. `MaxRecursion` limits bisection of crossing edges before
+linear interpolation. Increase `PlotPoints` when a feature lies entirely
+between grid nodes. Undefined samples leave holes.
+
+Use `ContourStyle` or `PlotStyle` to set the surface style. `Mesh` and
+`MeshStyle` control lines at coordinate planes. `RegionFunction` is checked
+at face centres. The plot shares colour functions, lighting and graphics
+options with [Plot3D](#plot3d). The default box ratios are `{1, 1, 1}`.
+The three iterator ranges set the plot box unless `PlotRange` is given.
+Connected mesh segments form polylines within each coordinate plane.
+
+The default surface is opaque. The coordinate mesh and the black outline
+where a surface meets the box are independent. Use `BoundaryStyle -> None`
+to remove the outline. Use `Mesh -> None` to remove the mesh.
+
+```wolfram
+ContourPlot3D[x^2 + y^2 + z^2 == 1, {x, -1, 1}, {y, -1, 1}, {z, -1, 1}, Mesh -> None]
+ContourPlot3D[x y + z, {x, -1, 1}, {y, -1, 1}, {z, -1, 1}, Contours -> {-0.5, 0.5}]
 ```
 
 ## Plot3D
