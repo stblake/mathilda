@@ -57,6 +57,7 @@ color directives) with 3-coordinate `{x,y,z}` points instead of 2-coordinate
 |----------|---------|-------------|
 | [`Plot3D`](#plot3d) | Surface plot of `f(x,y)` with orbit camera | `PlotPoints`, `Mesh`, `ColorFunction`, `RegionFunction`, `Lighting`, `BoxRatios` |
 | [`ParametricPlot3D`](#parametricplot3d) | Parametric space curves or surfaces in 3D | `ColorFunction`, `RegionFunction`, `Mesh` |
+| [`RevolutionPlot3D`](#revolutionplot3d) | Rotate one or more profiles about an axis | `RevolutionAxis`, `ParametricPlot3D` options |
 | [`ComplexPlot3D`](#complexplot3d) | 3D surface `height=|f(z)|`, `color=Arg(f(z))` | `PlotPoints`, `ColorFunction`, `ColorFunctionScaling`, `RegionFunction`, `PlotLegends`, `Lighting` |
 
 ### Shared option cross-reference
@@ -1350,6 +1351,26 @@ Out[9]= -Graphics3D-  (* two concentric spheres in palette colours *)
 In[10]:= ParametricPlot3D[{Cos[u] Sin[v], Sin[u] Sin[v], Cos[v]},
            {u, 0, 2 Pi}, {v, 0, Pi}, Lighting -> None]
 Out[10]= -Graphics3D-  (* flat color, no shading *)
+```
+
+## RevolutionPlot3D
+
+`RevolutionPlot3D[f, {t, a, b}]` rotates the profile `{t, 0, f}` about
+the z axis. A pair `{x, z}` gives the profile `{x, 0, z}`, a triple
+`{x, y, z}` gives a space curve, and a list of profiles draws several
+surfaces in one `Graphics3D`; several heights are written `{{f1}, {f2}}`.
+An optional third argument `{p, lo, hi}` restricts the turn to an angle interval in radians. The default is a
+full turn. The expression can depend on both parameters.
+
+`RevolutionAxis` specifies a direction through the origin. Use `"X"`,
+`"Y"`, `"Z"` or a nonzero three-vector (default `{0, 0, 1}`). Rotation
+follows `RotationMatrix[p, axis]`. Surface sampling and the other options
+are those of [ParametricPlot3D](#parametricplot3d).
+
+```wolfram
+RevolutionPlot3D[x^2, {x, 0, 1}, {p, 0, Pi}, Mesh -> None]
+RevolutionPlot3D[{2 + Cos[t], Sin[t]}, {t, 0, 2 Pi}, PlotPoints -> {31, 61}]
+RevolutionPlot3D[x^2, {x, 0, 1}, RevolutionAxis -> "X"]
 ```
 
 ## ListPlot

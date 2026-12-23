@@ -32,7 +32,8 @@
 #include "eval.h"
 #include "symtab.h"
 #include "sym_names.h"
-#include "message.h"
+#include "sym_intern.h"
+#include "modular.h"
 #include "checked_alloc.h"   /* mth_alloc2_ok: the PlotPoints grid */
 #include <stdlib.h>
 #include <math.h>
@@ -361,7 +362,7 @@ static bool split_options_param3d(Expr* res, size_t opts_start, long default_plo
              * n2 in the second (issue #193).  A curve has one parameter and
              * reads n1. */
             long v1 = sopts->plot_points, v2 = sopts->plot_points2;
-            if (!parse_plot_points_pair("ParametricPlot3D", rhs, &v1, &v2)) P3D_FAIL();
+            if (!parse_plot_points_pair(res->data.function.head->data.symbol.name, rhs, &v1, &v2)) P3D_FAIL();
             sopts->plot_points = v1; sopts->plot_points2 = v2;
         } else if (name == SYM_MaxRecursion) {
             /* n >= 0 or Automatic (the routine's default), as in Plot3D */
@@ -729,6 +730,8 @@ static Expr* make_graphics3d(Expr* prim_list, Expr** pass, size_t npass,
 
 /* ---- Entry point ---- */
 
+static Expr* parametric3d_run(Expr* res);
+
 Expr* builtin_parametricplot3d(Expr* res) {
     size_t argc = res->data.function.arg_count;
     if (argc < 2) return NULL;
@@ -756,9 +759,16 @@ Expr* builtin_parametricplot3d(Expr* res) {
         }
     }
 
+    return parametric3d_run(res);
+}
+
+static Expr* parametric3d_run(Expr* res) {
+    size_t argc = res->data.function.arg_count;
+    const char* name = res->data.function.head->data.symbol.name;
+    Expr* iter1 = res->data.function.args[1];
     Expr* var1 = iter1->data.function.args[0];
     double t1min, t1max;
-    if (!plot_range_bounds("ParametricPlot3D", iter1, &t1min, &t1max)) return NULL;
+    if (!plot_range_bounds(name, iter1, &t1min, &t1max)) return NULL;
 
     /* Check for optional second iterator → 2-iterator (surface) form. */
     bool two_iter = (argc >= 3) && is_iterator_3d(res->data.function.args[2]);
@@ -771,7 +781,7 @@ Expr* builtin_parametricplot3d(Expr* res) {
         Expr* iter2 = res->data.function.args[2];
         Expr* var2  = iter2->data.function.args[0];
         double t2min, t2max;
-        if (!plot_range_bounds("ParametricPlot3D", iter2, &t2min, &t2max)) { expr_free(legends); return NULL; }
+        if (!plot_range_bounds(name, iter2, &t2min, &t2max)) { expr_free(legends); return NULL; }
 
         Expr* body = res->data.function.args[0];
 
@@ -942,4 +952,139 @@ Expr* builtin_parametricplot3d(Expr* res) {
         expr_free(single_color);
         return g;
     }
+}
+
+/* ---- RevolutionPlot3D ---- */
+
+/* Reduce a surface to held Cartesian coordinates. Expand them under the
+ * same iterator Block as ParametricPlot3D, before coordinate compilation.
+ * The original head is retained for range and option diagnostics. */
+static Expr* coordinate_surface(Expr* res, Expr* body, Expr* angle, size_t start,
+                                const char* skip) {
+    size_t argc = res->data.function.arg_count;
+    Expr** args = malloc((argc + 1) * sizeof(*args));
+    args[0] = body;
+    args[1] = expr_copy(res->data.function.args[1]);
+    args[2] = angle;
+    size_t n = 3;
+    for (size_t i = start; i < argc; i++) {
+        Expr* opt = res->data.function.args[i];
+        if (skip && is_rule_arg(opt) && opt->data.function.args[0]->type == EXPR_SYMBOL
+            && opt->data.function.args[0]->data.symbol.name == skip) continue;
+        args[n++] = expr_copy(opt);
+    }
+    Expr* call = expr_new_function(expr_copy(res->data.function.head), args, n);
+    free(args);
+    Expr* expanded = plot_redispatch_list_body(call, 2);
+    Expr* result = parametric3d_run(expanded ? expanded : call);
+    expr_free(expanded);
+    expr_free(call);
+    return result;
+}
+
+static bool surface_list(const Expr* e) {
+    return e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL
+        && e->data.function.head->data.symbol.name == SYM_List;
+}
+
+static Expr* unit_axis(int i) {
+    Expr* v[3];
+    for (int j = 0; j < 3; j++) v[j] = expr_new_integer(i == j);
+    return expr_new_function(expr_new_symbol(SYM_List), v, 3);
+}
+
+static Expr* revolution_axis(Expr* rhs) {
+    Expr* e = evaluate(rhs);
+    if (surface_list(e) && e->data.function.arg_count == 3) {
+        double v[3];
+        if (gfx_coerce_double(e->data.function.args[0], &v[0])
+            && gfx_coerce_double(e->data.function.args[1], &v[1])
+            && gfx_coerce_double(e->data.function.args[2], &v[2])
+            && (v[0] != 0 || v[1] != 0 || v[2] != 0)) return e;
+    } else if (e->type == EXPR_STRING) {
+        for (int i = 0; i < 3; i++) {
+            if (e->data.string[0] == "XYZ"[i] && e->data.string[1] == '\0') {
+                expr_free(e);
+                return unit_axis(i);
+            }
+        }
+    }
+    char* s = expr_to_string(e);
+    mth_message("RevolutionPlot3D", "axis",
+                "The value of the option RevolutionAxis -> %s is not \"X\", \"Y\", \"Z\" or a vector.",
+                s ? s : "?");
+    free(s);
+    expr_free(e);
+    return unit_axis(2);
+}
+
+/* RotationMatrix[angle, axis] . {x, y, z}. Use the kernel's own
+ * rotation convention, including normalization of oblique axes. */
+static Expr* rotate_profile(Expr* f, Expr* var, Expr* matrix) {
+    Expr* point;
+    /* {f} is the height f, the form that lists several: {{f1}, {f2}}. */
+    if (surface_list(f) && f->data.function.arg_count == 1) f = f->data.function.args[0];
+    if (surface_list(f) && f->data.function.arg_count == 3) {
+        point = expr_copy(f);
+    } else {
+        bool pair = surface_list(f);
+        if (pair && f->data.function.arg_count != 2) return NULL;
+        Expr* p[3] = { expr_copy(pair ? f->data.function.args[0] : var), expr_new_integer(0),
+                       expr_copy(pair ? f->data.function.args[1] : f) };
+        point = expr_new_function(expr_new_symbol(SYM_List), p, 3);
+    }
+    Expr* dot[2] = { expr_copy(matrix), point };
+    return expr_new_function(expr_new_symbol(SYM_Dot), dot, 2);
+}
+
+Expr* builtin_revolutionplot3d(Expr* res) {
+    size_t argc = res->data.function.arg_count;
+    Expr** a = res->data.function.args;
+    if (argc < 2 || !is_iterator_3d(a[1])) return NULL;
+    Expr* flat = plot_splice_option_lists(res, 2);
+    if (flat) return flat;
+    bool explicit_angle = argc > 2 && is_iterator_3d(a[2]);
+    size_t start = explicit_angle ? 3 : 2;
+    const char* key = intern_symbol("RevolutionAxis");
+    Expr* axis = NULL;
+    for (size_t i = start; i < argc; i++) {
+        if (!is_rule_arg(a[i])) return NULL;
+        Expr* lhs = a[i]->data.function.args[0];
+        if (!axis && lhs->type == EXPR_SYMBOL && lhs->data.symbol.name == key)
+            axis = a[i]->data.function.args[1];
+    }
+    if (!surface_list(a[0])) {
+        Expr* rd = plot_redispatch_list_body(res, start - 1);
+        if (rd) return rd;
+    }
+    Expr* angle;
+    if (explicit_angle) angle = expr_copy(a[2]);
+    else {
+        Expr* turn[2] = { expr_new_integer(2), expr_new_symbol(SYM_Pi) };
+        Expr* spec[3] = { mth_scratch_symbol("phi"), expr_new_integer(0),
+                          expr_new_function(expr_new_symbol(SYM_Times), turn, 2) };
+        angle = expr_new_function(expr_new_symbol(SYM_List), spec, 3);
+    }
+    Expr* rot[2] = { expr_copy(angle->data.function.args[0]),
+                     axis ? revolution_axis(axis) : unit_axis(2) };
+    Expr* matrix = expr_new_function(expr_new_symbol("RotationMatrix"), rot, 2);
+    Expr* var = a[1]->data.function.args[0];
+    Expr* body = NULL;
+    if (surface_list(a[0]) && a[0]->data.function.arg_count && surface_list(a[0]->data.function.args[0])) {
+        size_t n = a[0]->data.function.arg_count;
+        Expr** profiles = malloc(n * sizeof(*profiles));
+        size_t i = 0;
+        for (; i < n; i++) {
+            profiles[i] = rotate_profile(a[0]->data.function.args[i], var, matrix);
+            if (!profiles[i]) break;
+        }
+        if (i == n) body = expr_new_function(expr_new_symbol(SYM_List), profiles, n);
+        else while (i) expr_free(profiles[--i]);
+        free(profiles);
+    } else {
+        body = rotate_profile(a[0], var, matrix);
+    }
+    expr_free(matrix);
+    if (!body) { expr_free(angle); return NULL; }
+    return coordinate_surface(res, body, angle, start, key);
 }
