@@ -70,6 +70,7 @@ typedef struct NdsJac {
     double tj;            /* where it was evaluated                          */
     /* analytic: one compiled program per structural non-zero */
     size_t nnz;
+    size_t nprog;         /* entries 0..nprog-1 have programs; the rest are constants (in vals) */
     int*   ri;            /* row of entry k                                  */
     int*   ci;            /* column of entry k                               */
     void** prog;          /* CompiledProgram* per entry                      */

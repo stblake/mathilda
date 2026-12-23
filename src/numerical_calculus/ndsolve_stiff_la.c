@@ -218,9 +218,13 @@ static void rebind_all(NdProblem* P, SavedOwn* s) {
     eval_clock_bump();
 }
 
-/* Cap on the analytic Jacobian: beyond this many structural non-zeros the
- * symbolic differentiation alone would cost more than the integration. */
-#define NDS_ANALYTIC_MAX_NNZ 60000
+/* Cap on the analytic Jacobian.  Each structural non-zero costs a symbolic
+ * derivative (~20 us) and, unless constant, a compiled program (~60 us); past
+ * ~1500 entries (a method-of-lines system of several hundred unknowns) that
+ * set-up costs more than the whole integration, and a band- or CPR-coloured
+ * finite-difference Jacobian over the compiled right-hand side (a handful of
+ * RHS evaluations, a few dozen times per solve) is the cheaper choice. */
+#define NDS_ANALYTIC_MAX_NNZ 1500
 
 static bool build_analytic(NdsJac* J, NdProblem* P, int** rows, int* nrow) {
     size_t d = P->d, nnz = 0;
@@ -232,15 +236,20 @@ static bool build_analytic(NdsJac* J, NdProblem* P, int** rows, int* nrow) {
     J->prog = calloc(nnz ? nnz : 1, sizeof(void*));
     J->vals = malloc(sizeof(double) * (nnz ? nnz : 1));
     J->args = malloc(sizeof(double) * (d + 1));
-    if (!J->ri || !J->ci || !J->prog || !J->vals || !J->args) return false;
+    int* cri = malloc(sizeof(int) * (nnz ? nnz : 1));
+    int* cci = malloc(sizeof(int) * (nnz ? nnz : 1));
+    double* cv = malloc(sizeof(double) * (nnz ? nnz : 1));
+    if (!J->ri || !J->ci || !J->prog || !J->vals || !J->args || !cri || !cci || !cv) {
+        free(cri); free(cci); free(cv); return false;
+    }
     const char** names = malloc(sizeof(char*) * (d + 1));
     CompileType* types = malloc(sizeof(CompileType) * (d + 1));
-    if (!names || !types) { free(names); free(types); return false; }
+    if (!names || !types) { free(names); free(types); free(cri); free(cci); free(cv); return false; }
     for (size_t k = 0; k < d; k++) { names[k] = P->ysym[k]->data.symbol.name; types[k] = CT_REAL; }
     names[d] = P->tvar; types[d] = CT_REAL;
     SavedOwn* sv = unbind_all(P);
     bool ok = sv != NULL;
-    size_t k = 0;
+    size_t k = 0, nc = 0;   /* program entries first, constant entries after */
     for (size_t i = 0; i < d && ok; i++)
         for (int q = 0; q < nrow[i] && ok; q++) {
             int j = rows[i][q];
@@ -248,6 +257,13 @@ static bool build_analytic(NdsJac* J, NdProblem* P, int** rows, int* nrow) {
             /* machine-number coefficients (an exact constant entry such as -1
              * would otherwise compile to an integer-typed program) */
             if (dij) dij = eval_and_free(nd_call1(SYM_N, dij));
+            double cval;
+            if (dij && nd_to_double(dij, &cval) && isfinite(cval)) {
+                /* a constant entry (linear coupling): no program */
+                cri[nc] = (int)i; cci[nc] = j; cv[nc] = cval; nc++;
+                expr_free(dij);
+                continue;
+            }
             CompiledProgram* pr = dij ? compile_expr(dij, names, types, d + 1) : NULL;
             expr_free(dij);
             if (!pr || compiled_result_type(pr) != CT_REAL) { if (pr) compiled_free(pr); ok = false; break; }
@@ -258,9 +274,13 @@ static bool build_analytic(NdsJac* J, NdProblem* P, int** rows, int* nrow) {
     if (!ok) {
         for (size_t q = 0; q < k; q++) compiled_free((CompiledProgram*)J->prog[q]);
         free(J->prog); J->prog = NULL; free(J->ri); J->ri = NULL; free(J->ci); J->ci = NULL;
-        free(J->vals); J->vals = NULL; free(J->args); J->args = NULL; J->nnz = 0;
+        free(J->vals); J->vals = NULL; free(J->args); J->args = NULL; J->nnz = 0; J->nprog = 0;
+        free(cri); free(cci); free(cv);
         return false;
     }
+    J->nprog = k;
+    for (size_t q = 0; q < nc; q++) { J->ri[k + q] = cri[q]; J->ci[k + q] = cci[q]; J->vals[k + q] = cv[q]; }
+    free(cri); free(cci); free(cv);
     return true;
 }
 
@@ -326,7 +346,7 @@ void nds_jac_init(NdsJac* J, NdProblem* P) {
 }
 
 void nds_jac_free(NdsJac* J) {
-    if (J->prog) for (size_t k = 0; k < J->nnz; k++) compiled_free((CompiledProgram*)J->prog[k]);
+    if (J->prog) for (size_t k = 0; k < J->nprog; k++) compiled_free((CompiledProgram*)J->prog[k]);
     free(J->prog); free(J->ri); free(J->ci); free(J->vals); free(J->args);
     free(J->J); free(J->yp); free(J->fp);
     memset(J, 0, sizeof(*J));
@@ -367,7 +387,7 @@ bool nds_jac_eval(NdsJac* J, NdProblem* P, double t, const double* y, const doub
     if (J->kind == NDS_JAC_ANALYTIC) {
         memcpy(J->args, y, sizeof(double) * d);
         J->args[d] = t;
-        if (J->nnz && !compiled_eval_real_batch((const CompiledProgram* const*)J->prog, J->nnz,
+        if (J->nprog && !compiled_eval_real_batch((const CompiledProgram* const*)J->prog, J->nprog,
                                                 J->args, d + 1, J->vals)) {
             /* a non-finite entry (a singular point of a derivative): FD this once */
             goto fd;

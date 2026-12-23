@@ -29,6 +29,7 @@
 #include "../parse.h"
 #include "../message.h"
 #include "../numeric.h"
+#include "../mtime.h"
 #include <math.h>
 #include <float.h>
 #include <string.h>
@@ -411,7 +412,9 @@ NdStatus nd_stiff_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o, N
     NdsJac jac;
     memset(&jac, 0, sizeof(jac));
     bool need_jac = needs_jacobian(k);
+    double tm0 = mth_mono_seconds();
     if (need_jac) nds_jac_init(&jac, P);
+    double tm1 = mth_mono_seconds();
     NdsCtx C;
     ctx_init(&C, P, o, need_jac ? &jac : NULL);
     double* f0 = malloc(sizeof(double) * d);
@@ -454,6 +457,7 @@ NdStatus nd_stiff_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o, N
         if (st == ND_OK) st = s2;
     }
 out:
+    if (getenv("NDS_DEBUG")) fprintf(stderr, "stiff: jacobian setup %.3fs, integration %.3fs\n", tm1 - tm0, mth_mono_seconds() - tm1);
     free(f0);
     ctx_free(&C);
     if (need_jac || jac.J) nds_jac_free(&jac);
@@ -712,23 +716,24 @@ NdsEngine* nds_explicit_create(NdsCtx* C) {
  * conditions solved exactly, each entry simplified. */
 static const char* ND_IRK_EXACT =
     "Function[{fam, s},"
-    " Module[{x, poly, c, b, A, V, k, i, j, n, sol, simp},"
-    "  simp = Function[e, Module[{r = Together[e]}, If[FreeQ[r, Root], Simplify[r], RootReduce[r]]]];"
+    " Module[{x, poly, c, b, A, V, k, i, j, jj, simp, pw},"
+    "  simp = Function[e, Together[RootReduce[Together[e]]]];"
+    "  pw = Function[{z, n}, If[n == 0, 1, z^n]];"   /* c^0 = 1 also at the node 0 */
     "  poly = Which[fam == 0, LegendreP[s, 2 x - 1],"
     "    fam == 1, LegendreP[s, 2 x - 1] + LegendreP[s - 1, 2 x - 1],"
     "    fam == 2, LegendreP[s, 2 x - 1] - LegendreP[s - 1, 2 x - 1],"
     "    True, Expand[x (x - 1) D[LegendreP[s - 1, 2 x - 1], x]]];"
     "  c = SortBy[Map[simp, x /. Solve[poly == 0, x]], N];"
-    "  V = Table[c[[j]]^(k - 1), {k, s}, {j, s}];"
+    "  V = Table[pw[c[[j]], k - 1], {k, s}, {j, s}];"
     "  b = Map[simp, LinearSolve[V, Table[1/k, {k, s}]]];"
     "  A = Which["
     "    fam == 0 || fam == 2 || fam == 3,"
     "     Table[LinearSolve[V, Table[c[[i]]^k/k, {k, s}]], {i, s}],"
     "    fam == 1 || fam == 4,"
-    "     Transpose[Table[LinearSolve[Table[b[[i]] c[[i]]^(k - 1), {k, s}, {i, s}],"
+    "     Transpose[Table[LinearSolve[Table[b[[i]] pw[c[[i]], k - 1], {k, s}, {i, s}],"
     "        Table[b[[j]] (1 - c[[j]]^k)/k, {k, s}]], {j, s}]],"
     "    True,"
-    "     Table[Join[{b[[1]]}, LinearSolve[Table[c[[jj]]^(k - 1), {k, s - 1}, {jj, 2, s}],"
+    "     Table[Join[{b[[1]]}, LinearSolve[Table[pw[c[[jj]], k - 1], {k, s - 1}, {jj, 2, s}],"
     "        Table[c[[i]]^k/k - If[k == 1, b[[1]], 0], {k, s - 1}]]], {i, s}]];"
     "  {Map[simp, A, {2}], b, c}]]";
 
@@ -739,7 +744,7 @@ static Expr* coeff_numeric(int fam, int s, double digits, bool machine) {
     Expr* out = NULL;
 #ifdef USE_MPFR
     if (!machine) {
-        long bits = (long)ceil(digits * 3.3219280948873622) + 2;
+        long bits = numeric_digits_to_bits(digits);   /* the width of a digits-digit number */
         if (bits < 2) bits = 2;
         mpfr_t* Am = malloc(sizeof(mpfr_t) * (size_t)(s * s));
         mpfr_t* bm = malloc(sizeof(mpfr_t) * (size_t)s);

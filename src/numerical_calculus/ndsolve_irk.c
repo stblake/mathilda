@@ -304,6 +304,12 @@ static const IrkMethod* irk_method(int fam, int s) {
     for (int j = 0; j < q; j++) M->eb[nz[j]] = (double)(-M->g0 * Vqi[j * q + 0]);
     int so = stage_order(fam, s);
     M->est_order = q < so + 1 ? q : so + 1;
+    if (q == 0) {
+        /* every node is 0 (RadauIA, s = 1): compare with the stage at 0, whose
+         * derivative F_1 = f(y0 + z_1) differs from f0 by O(h) */
+        M->eb[0] = -M->g0;
+        M->est_order = 1;
+    }
     if (M->est_order < 1) M->est_order = 1;
     M->ok = true;
     return M;

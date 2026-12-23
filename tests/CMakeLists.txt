@@ -1394,6 +1394,12 @@ set(COMMON_SRC
     ../src/numerical_calculus/ndsolve_dae.c
     ../src/numerical_calculus/ndsolve_delay.c
     ../src/numerical_calculus/ndsolve_bvp.c
+    ../src/numerical_calculus/ndsolve_stiff_la.c
+    ../src/numerical_calculus/ndsolve_stiff_driver.c
+    ../src/numerical_calculus/ndsolve_irk.c
+    ../src/numerical_calculus/ndsolve_irk_coeffs.c
+    ../src/numerical_calculus/ndsolve_bdf.c
+    ../src/numerical_calculus/ndsolve_linimp.c
     ../src/compile/compile.c
     ../src/compile/compile_ndtables.c
     ../src/compile/compile_mgd.c
@@ -2301,6 +2307,10 @@ target_include_directories(fem_tests PRIVATE ../src ../src/numerical_calculus)
 
 add_executable(ndsolve_core_tests test_ndsolve_core.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(ndsolve_core_tests PRIVATE ../src ../src/numerical_calculus)
+# Stiff and multistep solvers: ImplicitRungeKutta families, BDF/NDF, LSODA,
+# VODE, linearly implicit extrapolation, StiffnessSwitching, Automatic.
+add_executable(ndsolve_stiff_tests test_ndsolve_stiff.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(ndsolve_stiff_tests PRIVATE ../src ../src/numerical_calculus)
 
 add_executable(ndsolve_compile_tests test_ndsolve_compile.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(ndsolve_compile_tests PRIVATE ../src ../src/numerical_calculus)
