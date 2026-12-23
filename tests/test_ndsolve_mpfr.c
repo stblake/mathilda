@@ -264,6 +264,18 @@ static void test_dense_output(void) {
 /* ------------------------------------------------------------------ */
 /* 6. Events at the working precision                                   */
 /* ------------------------------------------------------------------ */
+static void test_step_monitor(void) {
+    /* the StepMonitor sees the accepted node: t is bound to its time (with
+     * the tape and compiled right-hand sides nothing else binds it) */
+    check_eq("StepMonitor sees numeric t (Taylor)",
+             "Module[{ts = {}}, NDSolve[{y'[t] == -y[t], y[0] == 1}, y, {t, 0, 1}, WorkingPrecision -> 30,"
+             " StepMonitor :> AppendTo[ts, t]]; And @@ (NumericQ /@ ts) && Last[ts] == 1]", "True");
+    check_eq("StepMonitor sees numeric t (Extrapolation)",
+             "Module[{ts = {}}, NDSolve[{y'[t] == -y[t], y[0] == 1}, y, {t, 0, 1}, WorkingPrecision -> 30,"
+             " Method -> \"Extrapolation\", StepMonitor :> AppendTo[ts, t]]; And @@ (NumericQ /@ ts) && Last[ts] == 1]",
+             "True");
+}
+
 static void test_events(void) {
     const char* M[] = { "\"ExplicitRungeKutta\"", "\"Extrapolation\"", "\"ImplicitRungeKutta\"",
                         "{\"Extrapolation\", Method -> \"LinearlyImplicitEuler\"}", "\"Adams\"", "\"BDF\"", NULL };
@@ -372,6 +384,7 @@ int main(void) {
     TEST(test_high_precision);
     TEST(test_stiff);
     TEST(test_dense_output);
+    TEST(test_step_monitor);
     TEST(test_events);
     TEST(test_sprk);
     TEST(test_nontape_rhs);

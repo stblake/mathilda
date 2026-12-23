@@ -229,7 +229,7 @@ NdStatus mp_sprk_dir(MpCtx* C, MpSol* sol, int order, const Expr* posvars,
         mpfr_set(t, tb, MPFR_RNDN);
         for (size_t i = 0; i < d; i++) mpfr_set(Y[i], Yn[i], MPFR_RNDN);
         if (!mpc_push(C, sol, t, Y, NULL)) { st = ND_ERR_SAMPLE; break; }
-        mpc_step_monitor(C);
+        mpc_step_monitor(C, t, Y);
         if (ev >= 0) {
             unsigned fl = nd_events_fire_mp(P, ev, t, Y, Yr, bits);
             if (fl & ND_EVF_STOP) break;

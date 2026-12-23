@@ -523,7 +523,7 @@ NdStatus mp_irk_dir(MpCtx* C, MpSol* sol, MpIrkFamily fam, int stages,
         X.jac_ok = false;
         if (!mpc_rhs(C, t, Y, X.f0)) { st = ND_ERR_SAMPLE; break; }
         if (!mpc_push(C, sol, t, Y, X.f0)) { st = ND_ERR_SAMPLE; break; }
-        mpc_step_monitor(C);
+        mpc_step_monitor(C, t, Y);
         if (ev >= 0) {
             unsigned fl = nd_events_fire_mp(P, ev, t, Y, Yr, bits);
             if (fl & ND_EVF_STOP) break;

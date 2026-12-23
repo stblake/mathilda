@@ -200,7 +200,7 @@ NdStatus mp_adams_dir(MpCtx* C, MpSol* sol, const mpfr_t t0, mpfr_t* Y0,
         mpfr_set(t, t1, MPFR_RNDN);
         for (size_t i = 0; i < d; i++) mpfr_set(Y[i], Yc[i], MPFR_RNDN);
         if (!mpc_push(C, sol, t, Y, fc)) { st = ND_ERR_SAMPLE; break; }
-        mpc_step_monitor(C);
+        mpc_step_monitor(C, t, Y);
         if (ev >= 0) {
             unsigned fl = nd_events_fire_mp(P, ev, t, Y, Yr, bits);
             if (fl & ND_EVF_STOP) break;

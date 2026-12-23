@@ -433,9 +433,20 @@ bool mpc_push(MpCtx* C, MpSol* sol, const mpfr_t t, mpfr_t* Y, mpfr_t* f) {
     return true;
 }
 
-void mpc_step_monitor(MpCtx* C) {
+void mp_step_monitor(NdProblem* P, const NdOpts* o, const mpfr_t t, mpfr_t* Y) {
+    if (!o->step_monitor) return;
+    /* the monitor sees the accepted node (the tape and compiled right-hand
+     * sides bind nothing, and the interpreter's binding is a stage point) */
+    nd_bind_set(&P->bind_t, expr_new_mpfr_copy(t));
+    for (size_t i = 0; i < P->d; i++) nd_bind_set(&P->bind_y[i], expr_new_mpfr_copy(Y[i]));
+    eval_clock_bump();
+    Expr* m = eval_and_free(expr_copy(o->step_monitor));
+    expr_free(m);
+}
+
+void mpc_step_monitor(MpCtx* C, const mpfr_t t, mpfr_t* Y) {
     C->nsteps++;
-    if (C->o->step_monitor) { Expr* m = eval_and_free(expr_copy(C->o->step_monitor)); expr_free(m); }
+    mp_step_monitor(C->P, C->o, t, Y);
 }
 
 double mpc_step_cap(const MpCtx* C) {

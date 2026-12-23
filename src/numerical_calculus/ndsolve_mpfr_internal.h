@@ -119,8 +119,9 @@ double mpc_initial_step(MpCtx* C, const mpfr_t t0, mpfr_t* Y0, mpfr_t* f0, int o
                         double span);
 /* Step caps from MaxStepSize / MaxStepFraction */
 double mpc_step_cap(const MpCtx* C);
-/* Run the StepMonitor, if any. */
-void mpc_step_monitor(MpCtx* C);
+/* Run the StepMonitor, if any, with t and the state bound to the node. */
+void mpc_step_monitor(MpCtx* C, const mpfr_t t, mpfr_t* Y);
+void mp_step_monitor(NdProblem* P, const NdOpts* o, const mpfr_t t, mpfr_t* Y);
 
 /* ---- integrators (one direction, from (t0, Y0) to target; node at t0 is
  * pushed by the caller) ---- */

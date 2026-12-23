@@ -583,7 +583,7 @@ static NdStatus mpfr_bdf_dir(MpCtx* C, MpSol* sol,
             }
             mpfr_set(t, t1m, MPFR_RNDN);
             if (!mpc_rhs(C, t, ynext, fnext) || !mpc_push(C, sol, t, ynext, fnext)) { st = ND_ERR_SAMPLE; break; }
-            mpc_step_monitor(C);
+            mpc_step_monitor(C, t, ynext);
             if (ev >= 0) {
                 unsigned fl = nd_events_fire_mp(P, ev, t, ynext, Yr, bits);
                 if (fl & ND_EVF_STOP) break;
@@ -951,7 +951,7 @@ static NdStatus mp_cross_singular(NdProblem* P, const NdOpts* o, NdTaylorTape* T
                 mpfr_clear(te); mp_vec_free(Yev, d);
                 if (fail) { st = ND_ERR_SAMPLE; break; }
                 if (fl & ND_EVF_STOP) { *done = true; break; }
-                if (o->step_monitor) { Expr* m = eval_and_free(expr_copy(o->step_monitor)); expr_free(m); }
+                mp_step_monitor(P, o, t, Y);
                 continue;
             }
             mpfr_clear(te); mp_vec_free(Yev, d);
@@ -966,7 +966,7 @@ static NdStatus mp_cross_singular(NdProblem* P, const NdOpts* o, NdTaylorTape* T
         }
         if (!nd_taylor_singular(TT) && mp_taylor_step(d, C, p, Y, tol) >= hd) break;
         mpsol_push_taylor(sol, t, C);
-        if (o->step_monitor) { Expr* m = eval_and_free(expr_copy(o->step_monitor)); expr_free(m); }
+        mp_step_monitor(P, o, t, Y);
     }
     mp_dopri_clear(&T);
     mp_vec_free(Yn, d); mp_vec_free(Ye, d); mp_vec_free(k, 7 * d);
@@ -1076,7 +1076,7 @@ static NdStatus mpfr_taylor_dir(NdProblem* P, const NdOpts* o, NdTaylorTape* TT,
         if (!nd_taylor_coeffs(TT, t, Y, p, C)) { st = ND_ERR_SAMPLE; break; }
         if (!first_node || push_first) {
             mpsol_push_taylor(sol, t, at_kink ? Cl : C);
-            if (o->step_monitor) { Expr* m = eval_and_free(expr_copy(o->step_monitor)); expr_free(m); }
+            mp_step_monitor(P, o, t, Y);
         }
         mpfr_sub(rem, target, t, MPFR_RNDN);
         double remd = mpfr_get_d(rem, MPFR_RNDN);
@@ -1173,7 +1173,7 @@ static NdStatus mpfr_taylor_dir(NdProblem* P, const NdOpts* o, NdTaylorTape* TT,
                     /* the event node, on the series it was reached by */
                     if (!nd_taylor_coeffs(TT, t, Y, p, C)) { st = ND_ERR_SAMPLE; break; }
                     mpsol_push_taylor(sol, t, C);
-                    if (o->step_monitor) { Expr* m = eval_and_free(expr_copy(o->step_monitor)); expr_free(m); }
+                    mp_step_monitor(P, o, t, Y);
                     if (fl & ND_EVF_STOP) break;
                     /* the reset state is pushed (a repeated abscissa) at the top */
                     for (size_t i = 0; i < d; i++) mpfr_set(Y[i], Yr[i], MPFR_RNDN);
@@ -1231,7 +1231,8 @@ static NdStatus mpfr_taylor_dir(NdProblem* P, const NdOpts* o, NdTaylorTape* TT,
  *                              "DifferenceOrder" (Automatic: by the precision)
  *   "BackwardEuler" "ImplicitMidpoint" "ImplicitTrapezoid" "Radau"   (IRK)
  *   "BDF" "NDF" "IDA"          variable-order MPFR BDF, MPFR Newton
- *   "StiffnessSwitching" "LSODA" "VODE"   linearly implicit Euler extrapolation
+ *   "StiffnessSwitching" "LSODA" "VODE"   the Automatic driver (Taylor, switching to
+ *                              Radau IIA when stiff); Radau IIA without the tape
  *   "Adams"                    variable-step, variable-order (1-12) Adams PECE
  *   "EventLocator" "DoubleStep" "FixedStep" "MethodOfLines"
  *                              their "Method" sub-method (Automatic without one)
@@ -1257,6 +1258,7 @@ typedef struct {
     MpIrkFamily fam;
     int stages;
     int order;            /* SPRK */
+    bool stiffsw;         /* StiffnessSwitching: Radau IIA when there is no tape */
     Expr* posvars;        /* SPRK "PositionVariables" (owned) */
     const char* name;
 } MpPlan;
@@ -1374,7 +1376,10 @@ static bool mp_plan_name(const char* nm, const Expr* sub, double digits, MpPlan*
     }
     if (str_is(nm, "BDF") || str_is(nm, "NDF") || str_is(nm, "IDA")) { pl->kind = MK_BDF; return true; }
     if (str_is(nm, "StiffnessSwitching") || str_is(nm, "LSODA") || str_is(nm, "VODE")) {
-        pl->kind = MK_EXTRAP; pl->xb = MPX_LI_EULER; return true;
+        /* the automatic driver already switches (Taylor series, then Radau
+         * IIA once the series is stability-limited); without the tape, Radau
+         * IIA throughout */
+        pl->kind = MK_AUTO; pl->stiffsw = true; return true;
     }
     if (str_is(nm, "Adams")) { pl->kind = MK_ADAMS; return true; }
     if (str_is(nm, "SymplecticPartitionedRungeKutta")) {
@@ -1513,7 +1518,10 @@ static NdStatus mpfr_integrate(NdProblem* P, const NdOpts* o, const NdStepper* S
         mpfr_clear(tend); mpfr_clear(tsw);
         nd_taylor_free(TT);
     } else {
-        if (pl.kind == MK_AUTO || pl.kind == MK_TAYLOR) { pl.kind = MK_EXTRAP; pl.xb = MPX_MIDPOINT; }
+        if (pl.kind == MK_AUTO && pl.stiffsw) {
+            pl.kind = MK_IRK; pl.fam = MPI_RADAU_IIA;
+            pl.stages = mp_irk_default_stages(MPI_RADAU_IIA, C.tol.digits);
+        } else if (pl.kind == MK_AUTO || pl.kind == MK_TAYLOR) { pl.kind = MK_EXTRAP; pl.xb = MPX_MIDPOINT; }
         st = mpfr_integrate_plan(&C, &pl, sol, t0m, Y0, declined);
     }
     expr_free(pl.posvars);
