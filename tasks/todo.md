@@ -11,7 +11,12 @@ Plan: ~/.claude/plans/pasted-content-id-8f88-*.md. Reproducers: scratchpad/adv/.
 - [x] B4 FindMinimum Method -> "LevenbergMarquardt" via find_fit_lm_residuals, GN refine at WP; lmnsq/lmcons (v0.7376)
 - [x] B7 autocompile array-result leak (Table real iterator)
 - [x] Integrate workers: optimisers v0.7375, setoptions v0.7377 (+ Xeus atomic-build fix 02ef64483, no bump); full unit tier 982/982; check-c99/messages/packed-aware OK; pushed with tags
-- [ ] Adversarial round 2 (running, report -> scratchpad/adv2/report.md); triage
+- [x] Adversarial round 2: ~1700 probes, 19 new findings (report scratchpad/adv2/report.md, repros adv2/repro/f*.m)
+  - [x] v0.7378: #1 constraints in every arm (regression), #3 deadzone+reg (exact active-set fc_active_set), #11 + matrix (nsmooth reroute, max-norm epigraph + Remez)
+  - [x] v0.7379: #4 projected GN at WP, #5 coefficient snap, #6 numloop E^x, #7 LM scaling, #9 precision Automatic + opaque WP, #13 Throw normf, #14 ivar, #15 linalg stderr, #16 nonfinite fitm, #17 t[1], #18 Fit/FindFit complex + SparseArray
+  - [ ] worker (worktree): #2 NMinimize |x|<=210, #8 PrincipalAxis two-start, #10 QN scale, #12 spurious cvmit/lstol, #17 FindRoot c[1], #18 FindMinimum/FindRoot forms, #19 optimiser tags; integrate serially (bump, changelog from scratchpad/campaign/optim2.changelog.md)
+  - [ ] leftovers (cosmetic): FindFit Indeterminate data -> FindFit::fitm (reference) not fitd; FindFit::wprec wording; unused parameter 0.0 vs reference 1. + ::fmgz
+- [ ] Cyclotomic (user 2026-12-23): agent in worktree; integrate (bump, changelog from scratchpad/campaign/cyclotomic.changelog.md), close nothing (no issue)
 - [ ] Option tables vs parsers (found by the SetOptions worker; matter now that SetOptions works): Modulus -> 0 in PolynomialGCD/LCM/Quotient/Remainder/QuotientRemainder/Solve; FixedPoint(List) SameTest -> Automatic; MinimalPolynomial Extension -> None; NRoots WorkingPrecision -> MachinePrecision; NLimit/ND Scale -> Automatic, ND Accuracy/PrecisionGoal defaults; LinearSolve ZeroTest -> Automatic; HessenbergDecomposition Pivoting/TargetStructure; NDEigenvalues Method/DependentVariables; parsers ignoring :> options (PolynomialGCD, PrimePowerQ)
 
 # FindFit (issue #237) -- plan (2026-12-23)
