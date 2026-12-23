@@ -2679,6 +2679,69 @@ applied as `u[t, x]`. Stencils are central where they fit and one-sided of the
 same order near a boundary; `DifferenceOrder` (default 4) selects the accuracy —
 error is `O(h^DifferenceOrder)`. Any spatial derivative order is handled.
 
+**The vectorised engine (`ndsolve_molvec.c`).** At machine precision every
+method-of-lines problem goes first to an engine that keeps the PDE as one
+compiled program per dependent function: the equation is solved once for each
+function's highest time derivative, `G_k(t, x, y, u_l, ∂u_l, ...)`, and `G_k`
+runs over whole grid arrays (an affine `G_k` with constant coefficients — heat,
+wave, advection — as a plain axpy). The spatial derivatives are applied
+numerically along each axis to the full node line, whose boundary values are
+eliminated from the boundary conditions at every evaluation. The state is
+node-major (all functions and time levels of a node together), so a 1-D
+Jacobian is banded and a 2-D one block-banded. The Jacobian has the exact
+structure `J = Σ_s diag(∂G/∂arg_s) E_s`: the linear spatial operators `E_s`
+(boundary elimination included) are recovered once by grouped probing, the
+pointwise partials by central differences in argument space. Implicit steppers
+solve `(I − cJ)` by a sparse LU (UMFPACK when linked, else a reverse
+Cuthill–McKee band LU) kept while `c` stays within 30% of the coefficient it
+was built with; the Jacobian is refreshed only when Newton fails to converge.
+`NDSolve`MethodOfLinesStatistics[]` reports the counters of the last solve
+(`"Vectorized"`, `"RHSEvaluations"`, `"JacobianEvaluations"`,
+`"Factorizations"`, `"NewtonIterations"`, `"Probes"`, `"Points"`,
+`"Unknowns"`, `"JacobianNonzeros"`, `"RHSKind"`). The symbolic per-node
+builders described below remain for `WorkingPrecision` above machine
+precision, complex-valued PDEs, `Compiled -> False`, an `EvaluationMonitor`,
+and the upwind schemes (`"DifferenceOrder" -> 1`, `"Upwind"`,
+`"LaxFriedrichs"`).
+
+Scope of the engine: one or two spatial dimensions; any number of dependent
+functions, each of temporal order 1 or 2; spatial derivatives up to order 8
+along each axis and mixed derivatives (`u_xy`) in 2-D; boundary conditions
+`a u + b u_n + r == 0` (Dirichlet, Neumann, Robin) whose coefficients may
+depend on `t` and on the tangential coordinate, periodic axes (in 2-D too), and
+a free (outflow) end on an axis where every derivative is first order
+(`u_t + u_x == 0` with only the inflow condition).
+
+**`"SpatialDiscretization" -> {"TensorProductGrid", ...}` sub-options.**
+- `"DifferenceOrder" -> n` — Fornberg finite differences of order `n` (default
+  4); `"DifferenceOrder" -> "Pseudospectral"` — Chebyshev–Gauss–Lobatto nodes
+  with barycentric spectral differentiation on a non-periodic axis, Fourier
+  differentiation on a periodic one. Without `"MinPoints"` the spectral grid is
+  the coarsest `2^k + 1` (from 17) on which the Chebyshev/Fourier coefficient
+  tail of the initial data is below the tolerance, up to `"MaxPoints"` (257 in
+  1-D, 65 per axis in 2-D).
+- `"Coordinates" -> {{x1, ..., xn}}` (`{{x...}, {y...}}` in 2-D) — the grid
+  itself: finite differences on the given, possibly non-uniform, nodes, which
+  must start and end at the interval ends.
+- `"MinPoints"`, `"MaxPoints"`, `"DifferenceOrder"` may be lists, one entry
+  per spatial axis. The automatic finite-difference grid of a 2-D problem is
+  chosen along `x` from three transverse lines (at most 129 points per axis).
+- The time integrator is `Method -> {"MethodOfLines", Method -> name, ...}` (or
+  a separate `Method -> name` beside the `MethodOfLines` list); parabolic
+  problems default to `"BDF"`, others to the explicit default.
+
+**Messages.** `NDSolve::ibcinc` — "Warning: boundary and initial conditions
+are inconsistent." — when the initial data violate a boundary condition at the
+initial time (the solve continues: the boundary nodes take the boundary
+values); `NDSolve::eerr` from the automatic grid as before.
+
+**Measured.** Spatial order (error ratio on grid doubling, heat equation):
+Dirichlet 2.00 / 4.98 / 6.76 for `"DifferenceOrder"` 2 / 4 / 6, Neumann 2 / 4.9,
+Robin 2.0 / 3.9, periodic 4.0; Chebyshev, 17 nodes, 1.1·10⁻¹¹; Fourier, 32
+modes, 1.8·10⁻¹¹. Against the scipy method-of-lines baseline (numpy finite
+differences + `solve_ivp(BDF, jac_sparsity)`, the same discretisation) and the
+reference: see `benchmarks/ndsolve/mol/README.md`.
+
 The front-end lives in `ndsolve_mol.c` (registered as the controller
 `` NDSolve`MethodOfLines ``, reachable via `Method -> "MethodOfLines"`). It
 solves the PDE symbolically for its highest temporal derivative, then per grid
@@ -3095,6 +3158,74 @@ Attributes: `NDEigenvalues`, `NDEigensystem`, `DirichletCondition`,
 `{DependentVariables -> Automatic, Method -> Automatic}`.
 
 **Wave 5 (2026-11).** The eigenvalues are sorted ascending again after Richardson extrapolation (which could swap a near-degenerate pair), the eigenfunctions permuted with them.
+
+
+### Finite elements in one dimension and in time
+
+**Intervals.** `NDSolve[eqs, u, {x} ∈ Line[{{a}, {b}}]]` (or
+`Interval[{a, b}]`), `NDSolve[eqs, u, {x, a, b}, Method -> "FiniteElement"]`,
+and for an evolution equation `NDSolve[eqs, u, {t, t0, t1}, {x} ∈ Line[...]]`
+or `NDSolve[eqs, u, {t, t0, t1}, {x, a, b}, Method -> {"MethodOfLines",
+"SpatialDiscretization" -> {"FiniteElement"}}]` (also the reference's
+`"PDEDiscretization" -> {"MethodOfLines", "SpatialDiscretization" ->
+{"FiniteElement"}}`) solve the linear second-order problem
+
+    m2 u_tt + m1 u_t + a2(x) u_xx + a1(x) u_x + a0(x) u + r(t, x)
+        + s NeumannValue[g, pred] == 0
+
+(`m1 = m2 = 0`: a boundary-value problem — Poisson, Helmholtz,
+reaction–diffusion) by Lagrange elements on a uniform mesh (`src/numerical_calculus/fem1d.c`):
+`"MeshOrder" -> 1 | 2` (default 2), `"MaxCellMeasure" -> h` the element length
+(default `(b − a)/100`), both under `"MeshOptions"`. Weak form
+`∫ −a2 u′v′ + (a1 − a2′) u′v + a0 u v`, 5-point Gauss–Legendre per element.
+End conditions: Dirichlet (`u[t, a] == g(t)`, `DirichletCondition[u[x] == g,
+pred]`), Neumann (`Derivative[0, 1][u][t, a] == g`, `NeumannValue[g, pred]`, the
+flux `n·(c u′)` with the outward normal), Robin (`α u + β u′ + ρ == 0`, or a
+`NeumannValue` linear in `u`); an end with none is natural (zero flux). The
+answer is an `InterpolatingFunction` over the nodes (and the accepted times).
+
+**Evolution equations on a region.** `NDSolve[{eq, u[t0, x, y] == u0,
+(Derivative[1, 0, 0][u][t0, x, y] == v0,) DirichletCondition[u[t, x, y] == h, pred]},
+u, {t, t0, t1}, {x, y} ∈ reg]` for `m1 u_t (+ m2 u_tt) + op u == f(t, x, y) +
+NeumannValue[...]` with the elliptic operators of the section above
+(constant `m1`, `m2`; the operator's coefficients independent of `t`; the
+source, Neumann values and Dirichlet values may depend on `t`). The P2 mesh and
+assembly are the elliptic solver's; a time-dependent Dirichlet value enters
+through the free–fixed couplings of `K` and `M` (with its time derivatives).
+The answer is an `InterpolatingFunction` over `(t, x, y)`: the element
+interpolant in space at the accepted steps, cubic Hermite in `t` with the
+stored time derivatives; `Derivative[1, 0, 0]` and the spatial derivatives
+apply.
+
+**Time integration (`fem_time.c`).** The semi-discrete system `m2 M U'' + m1 M U′
++ K U = F(t)` goes to the shared steppers: the right-hand side applies `M⁻¹`
+(one sparse Cholesky, factored once); the implicit Newton step is the exact
+structured solve `(m1 M + cK) δ = m1 M G` (first order) or `((m2 + c m1) M +
+c²K) δV = m2 M G_V − cK G_U`, `δU = G_U + c δV` (second order), with the factor
+reused while `c` stays within 30%. First-order problems default to `"BDF"`,
+second-order to the explicit default; `Method -> name` chooses another.
+
+**Accuracy** (closed forms): 1-D Poisson 2·10⁻¹⁴, reaction–diffusion 2.5·10⁻¹²
+(P2) / 1.9·10⁻⁶ (P1, 100 elements), heat 6·10⁻⁹, wave 1.3·10⁻⁸; on the unit
+square heat 1.1·10⁻⁷ and wave 1.3·10⁻⁶ at the default mesh (the reference's
+default heat answer is 8·10⁻⁵ off), a Bessel mode on the disk 4·10⁻⁷.
+
+**Linear triangles.** `"MeshOptions" -> {"MeshOrder" -> 1}` (under
+`Method -> {"FiniteElement", ...}`) uses the linear basis on the vertices of the
+same mesh, steady and evolving; each midside node of the answer is the mean of
+its edge's ends, so the result is the P1 interpolant (measured order 2.1 against
+P2's ~3 on a smooth Poisson problem).
+
+**Not yet:** quadrilateral elements, 3-D regions, nonlinear equations under
+finite elements (the reference's `FiniteElement` linearises them), systems of
+PDEs under finite elements, operator coefficients depending on `t`, and linear
+triangles in `NDEigenvalues`/`NDEigensystem`.
+
+<!-- "Beyond / unlike the reference's NDSolve" additions -->
+- The vectorised method of lines takes 2-D systems, 2-D periodic axes and
+  mixed spatial derivatives, any `"DifferenceOrder"`, `"Pseudospectral"`
+  (Chebyshev and Fourier) and `"Coordinates"` grids, and reports its counters
+  through `NDSolve`MethodOfLinesStatistics[]` (a Mathilda extension).
 
 ## FindMinimum / FindMaximum
 
