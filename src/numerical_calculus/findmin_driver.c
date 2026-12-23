@@ -456,6 +456,7 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
     size_t            prog_mark = fm_progs_mark();
     size_t            mp_mark = fm_mpfr_progs_mark();
     AutoCompiled**    mp_progs = NULL;   /* MPFR programs: objective, gradient */
+    AutoCompiled**    mp_hprogs = NULL;  /* MPFR programs: Hessian entries (n*n) */
     size_t n = 0;
     bool two_start = false;       /* scalar {x, x0, x1} form */
     double two_start_x1 = 0.0;
@@ -846,8 +847,8 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
         method = (n == 1 && !cons) ? FM_METHOD_BRENT : FM_METHOD_QUASINEWTON;
         /* {{x, x0, x1}, {y, y0, y1}, ...}: derivative-free, by the
          * principal-axis method (Powell), as the reference does.  It takes a
-         * box but no general constraint, and runs at machine precision. */
-        if (n > 1 && n_two_start == n && ngens == 0 && opts.prec_mode == FM_PREC_MACHINE)
+         * box but no general constraint, at machine or working precision. */
+        if (n > 1 && n_two_start == n && ngens == 0)
             method = FM_METHOD_POWELL;
     }
 
@@ -863,7 +864,14 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
                     || method == FM_METHOD_DOGLEG
                     || method == FM_METHOD_TRUSTNCG
                     || method == FM_METHOD_TRUSTEXACT
-                    || method == FM_METHOD_TRUSTKRYLOV);
+                    || method == FM_METHOD_TRUSTKRYLOV
+#ifdef USE_MPFR
+                    /* derivative-free at a WorkingPrecision too, but its final
+                     * polish resolves the minimiser on the gradient
+                     * (fm_run_powell_mpfr): the symbolic one when it exists */
+                    || (method == FM_METHOD_POWELL && opts.prec_mode == FM_PREC_MPFR)
+#endif
+                    );
     bool needs_hess = (method == FM_METHOD_NEWTON
                     || method == FM_METHOD_DOGLEG
                     || method == FM_METHOD_TRUSTEXACT);
@@ -981,6 +989,18 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
             mp_progs[i] = autocompile_new_prec(e, (const Expr* const*)vars, n, opts.wp_bits);
             if (mp_progs[i]) fm_mpfr_progs_register(e, mp_progs[i], n);
         }
+        /* Newton's Hessian, every iteration: its upper triangle (the
+         * evaluator reads no more) */
+        if (H_exprs && method == FM_METHOD_NEWTON)
+            mp_hprogs = (AutoCompiled**)calloc(n * n, sizeof(AutoCompiled*));
+        for (size_t i = 0; mp_hprogs && i < n; i++)
+            for (size_t j = i; j < n; j++) {
+                Expr* e = H_exprs[i][j];
+                if (!e || e->type == EXPR_INTEGER || e->type == EXPR_REAL) continue;
+                mp_hprogs[i * n + j] = autocompile_new_prec(e, (const Expr* const*)vars, n,
+                                                            opts.wp_bits);
+                if (mp_hprogs[i * n + j]) fm_mpfr_progs_register(e, mp_hprogs[i * n + j], n);
+            }
     }
 #endif
     g_fm_obj_expr = f_raw; g_fm_obj_prog = f_prog; g_fm_obj_nargs = n;
@@ -1061,7 +1081,9 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
                 mpfr_set(x_vec_mpfr[i], re, MPFR_RNDN);
             mpfr_clears(re, im, (mpfr_ptr)0);
         }
-        if (method == FM_METHOD_BRENT) {
+        /* one variable: the principal-axis method is a single line search,
+         * Brent's (as fm_run_powell delegates at machine precision) */
+        if (method == FM_METHOD_BRENT || (method == FM_METHOD_POWELL && n == 1)) {
             if (n != 1) {
                 fm_warn(fn_name, "badmeth", "Method \"Brent\" requires a single variable");
                 ok = false; goto run_done;
@@ -1102,8 +1124,8 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
                                              x_vec_mpfr[0], fx_min_mpfr);
                     /* Brent compares values of f, so it locates x only to
                      * half the working digits; polish on the derivative. */
-                    fm_polish_min_mpfr(f_raw, binds, g_exprs, 1, &opts, boxes,
-                                       x_vec_mpfr, fx_min_mpfr);
+                    (void)fm_polish_min_mpfr(f_raw, binds, g_exprs, NULL, 1, &opts, boxes,
+                                             x_vec_mpfr, fx_min_mpfr);
                 }
                 mpfr_clears(xm_m, fmin_m, (mpfr_ptr)0);
             } else {
@@ -1111,21 +1133,18 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
             }
             mpfr_clears(a_m, b_m, c_m, fa_m, fb_m, fc_m, (mpfr_ptr)0);
         } else {
-            /* n-D path: BFGS handles QuasiNewton; Newton/CG fall back to
-             * BFGS at MPFR with a one-shot diagnostic. */
-            if (method == FM_METHOD_NEWTON || method == FM_METHOD_CONJGRAD
-                || method == FM_METHOD_GRADIENT
-                || method == FM_METHOD_LBFGSB || method == FM_METHOD_POWELL
+            /* n-D path: QuasiNewton, Newton, ConjugateGradient and the
+             * principal-axis method run at the working precision; the other
+             * methods fall back to the quasi-Newton one, saying so. */
+            if (method == FM_METHOD_GRADIENT
+                || method == FM_METHOD_LBFGSB
                 || method == FM_METHOD_NELDERMEAD || method == FM_METHOD_TNC
                 || method == FM_METHOD_SLSQP || method == FM_METHOD_COBYLA
                 || method == FM_METHOD_COBYQA || method == FM_METHOD_NEWTONCG
                 || method == FM_METHOD_DOGLEG || method == FM_METHOD_TRUSTNCG
                 || method == FM_METHOD_TRUSTEXACT || method == FM_METHOD_TRUSTKRYLOV) {
-                const char* mname = method == FM_METHOD_NEWTON ? "Newton"
-                                  : method == FM_METHOD_GRADIENT ? "Gradient"
-                                  : method == FM_METHOD_CONJGRAD ? "ConjugateGradient"
+                const char* mname = method == FM_METHOD_GRADIENT ? "Gradient"
                                   : method == FM_METHOD_LBFGSB ? "LBFGSB"
-                                  : method == FM_METHOD_POWELL ? "Powell"
                                   : method == FM_METHOD_NELDERMEAD ? "NelderMead"
                                   : method == FM_METHOD_TNC ? "TNC"
                                   : method == FM_METHOD_SLSQP ? "SLSQP"
@@ -1166,8 +1185,20 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
                 }
                 expr_free(fev);
             }
-            ok = mm_ok || fm_run_bfgs_mpfr(f_raw, vars, n, binds, g_exprs,
-                                           x_vec_mpfr, boxes, &opts, fx_min_mpfr);
+            if (mm_ok)
+                ok = true;
+            else if (method == FM_METHOD_NEWTON)
+                ok = fm_run_newton_mpfr(f_raw, n, binds, g_exprs, H_exprs,
+                                        x_vec_mpfr, boxes, &opts, fx_min_mpfr);
+            else if (method == FM_METHOD_CONJGRAD)
+                ok = fm_run_cg_mpfr(f_raw, n, binds, g_exprs,
+                                    x_vec_mpfr, boxes, &opts, fx_min_mpfr);
+            else if (method == FM_METHOD_POWELL)
+                ok = fm_run_powell_mpfr(f_raw, n, binds, g_exprs,
+                                        x_vec_mpfr, boxes, &opts, fx_min_mpfr);
+            else
+                ok = fm_run_bfgs_mpfr(f_raw, vars, n, binds, g_exprs,
+                                      x_vec_mpfr, boxes, &opts, fx_min_mpfr);
         }
         mpfr_result = ok;
     } else {
@@ -1493,6 +1524,10 @@ cleanup:
     if (mp_progs) {
         for (size_t i = 0; i <= n; i++) if (mp_progs[i]) autocompiled_free(mp_progs[i]);
         free(mp_progs);
+    }
+    if (mp_hprogs) {
+        for (size_t i = 0; i < n * n; i++) if (mp_hprogs[i]) autocompiled_free(mp_hprogs[i]);
+        free(mp_hprogs);
     }
     if (con_progs) {
         for (size_t k = 0; k < ngens * (1 + n); k++) if (con_progs[k]) compiled_free(con_progs[k]);

@@ -731,18 +731,72 @@ bool fm_run_bfgs_mpfr(Expr* f, Expr** vars, size_t n,
                              const FmBox* boxes,
                              const FmOpts* opts,
                              mpfr_t fx_out);
-/* Gradient polish of an MPFR minimiser found without curvature information
- * (Brent's 1-D search): seeds the inverse Hessian from a difference Hessian of
- * the gradient, then runs fm_run_bfgs_mpfr's final polish.  x, fx in/out; a
- * point on a box bound, or a Hessian that is not positive definite, is left
- * unchanged. */
-void fm_polish_min_mpfr(Expr* f, FmVarBind* binds, Expr** g_exprs, size_t n,
-                        const FmOpts* opts, const FmBox* boxes,
+/* Gradient polish of an MPFR minimiser: quasi-Newton steps judged by the
+ * gradient (fm_run_bfgs_mpfr's final polish), which resolve the minimiser
+ * to nearly the working precision where tests on values of f stop at half
+ * of it.  The inverse Hessian is seeded from the exact Hessian when H_exprs
+ * (may be NULL) evaluates at x, else from a difference Hessian of the
+ * gradient (g_exprs may be NULL: differences of f).  A coordinate on a bound
+ * of its box is held and the others are polished; a polished point that
+ * leaves the box, or a Hessian that is not positive definite, leaves x
+ * unchanged.  x, fx in/out; true when the polish moved x. */
+bool fm_polish_min_mpfr(Expr* f, FmVarBind* binds, Expr** g_exprs, Expr*** H_exprs,
+                        size_t n, const FmOpts* opts, const FmBox* boxes,
                         mpfr_t* x, mpfr_t fx);
 /* f at the MPFR point x (n coordinates) into out, at opts->wp_bits; false
  * when f is not real-valued there. */
 bool fm_eval_at_mpfr(Expr* f, FmVarBind* binds, mpfr_t* x, size_t n,
                      const FmOpts* opts, mpfr_t out);
+/* --- shared pieces of the WorkingPrecision solvers (findmin_common.c) --- */
+/* The gradient at x: the symbolic one when g_exprs evaluates there, else
+ * central differences of f at the working precision. */
+bool fm_gradient_mpfr(Expr* f, FmVarBind* binds, Expr** g_exprs,
+                      mpfr_t* x, size_t n, const FmOpts* opts, mpfr_t* g_out);
+/* The symbolic Hessian H_exprs (n x n) at x into H_out (row-major, n*n);
+ * false when H_exprs is NULL or an entry is not a real number there. */
+bool fm_eval_hessian_mpfr(Expr*** H_exprs, FmVarBind* binds, mpfr_t* x, size_t n,
+                          const FmOpts* opts, mpfr_t* H_out);
+/* A forward-difference Hessian of the gradient (symbolic, else central
+ * differences) at x into A (n*n), symmetrised; the columns of coordinates
+ * marked in act (may be NULL) are skipped and left zero. */
+bool fm_fd_hessian_mpfr(Expr* f, FmVarBind* binds, Expr** g_exprs,
+                        mpfr_t* x, size_t n, const FmOpts* opts,
+                        const bool* act, mpfr_t* A);
+/* Projected Armijo line search along d from x (value f0, gradient g,
+ * g.d = g_dot_d < 0) at the working precision; the accepted step, value and
+ * point into alpha_out, f_out, x_out.  False when no step decreases f. */
+bool fm_line_search_mpfr(Expr* f, FmVarBind* binds, size_t n,
+                         mpfr_t const* x, mpfr_t const* d, mpfr_t const* g,
+                         const mpfr_t f0, const mpfr_t g_dot_d,
+                         const FmBox* boxes, const FmOpts* opts,
+                         mpfr_t alpha_out, mpfr_t f_out, mpfr_t* x_out);
+void fm_project_box_mpfr(mpfr_t* x, size_t n, const FmBox* boxes);
+void fm_mpfr_norm2(mpfr_t out, mpfr_t* v, size_t n);
+/* out = 10^-digits (0 for an infinite goal). */
+void fm_tol_from_digits(mpfr_t out, double digits);
+/* Brent's parabolic minimiser of a function of one real variable at the
+ * working precision on the bracket a < b < c (any order of a and c), the
+ * iterates clamped to [lo, hi] (either may be NULL: unbounded).  With line
+ * true it is a line search of a multi-variable method: the bracket-width
+ * test alone (no test on the value), no StepMonitor, no cvmit.  The
+ * minimiser and its value into x_out, fx_out; false when ev fails. */
+typedef bool (*FmMpfrLineFn)(void* ctx, const mpfr_t t, mpfr_t out);
+bool fm_brent_core_mpfr(FmMpfrLineFn ev, void* ctx, const FmOpts* opts,
+                        mpfr_srcptr a_in, mpfr_srcptr b_in, mpfr_srcptr c_in,
+                        mpfr_srcptr lo, mpfr_srcptr hi, bool line,
+                        mpfr_t x_out, mpfr_t fx_out);
+/* Newton (exact or user Hessian, Levenberg-shifted Cholesky), Polak-Ribiere+
+ * conjugate gradient and Powell's principal-axis method at the working
+ * precision: the MPFR twins of fm_run_newton / fm_run_cg / fm_run_powell,
+ * box constraints only.  x in/out at opts->wp_bits, the minimum into fx_out;
+ * false when f or its gradient cannot be evaluated at the start. */
+bool fm_run_newton_mpfr(Expr* f, size_t n, FmVarBind* binds, Expr** g_exprs,
+                        Expr*** H_exprs, mpfr_t* x, const FmBox* boxes,
+                        const FmOpts* opts, mpfr_t fx_out);
+bool fm_run_cg_mpfr(Expr* f, size_t n, FmVarBind* binds, Expr** g_exprs,
+                    mpfr_t* x, const FmBox* boxes, const FmOpts* opts, mpfr_t fx_out);
+bool fm_run_powell_mpfr(Expr* f, size_t n, FmVarBind* binds, Expr** g_exprs,
+                        mpfr_t* x, const FmBox* boxes, const FmOpts* opts, mpfr_t fx_out);
 #endif /* USE_MPFR */
 FmSpecKind fm_parse_var_spec(Expr* spec, Expr** var_out,
                                     Expr** x0_out, Expr** x1_out,

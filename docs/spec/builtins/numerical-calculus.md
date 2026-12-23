@@ -3202,7 +3202,7 @@ variables.)
 | n >= 2                | QuasiNewton (BFGS) |
 | n >= 2, unconstrained sum of squares, machine precision | LevenbergMarquardt, then the gradient polish (a templated sum of more than 2000 squares: LM's answer) |
 | `{x, x0, x1}` (1D)    | Brent (two-start bracket search) |
-| `{{x, x0, x1}, {y, y0, y1}, ...}` | Powell (principal axis, derivative-free; machine precision, no general constraint) |
+| `{{x, x0, x1}, {y, y0, y1}, ...}` | Powell (principal axis, derivative-free, at machine or working precision; no general constraint) |
 
 **Scale-invariant quasi-Newton** (second audit, 2026-12-23).  The BFGS line
 search is the strong-Wolfe bracketing search shared with L-BFGS-B: it tries the
@@ -3310,8 +3310,11 @@ paths clamp to the bound itself, rounded into the box, not to its double
 (`0.1000000000000000055...`, which violates `b <= 1/10` at 30 digits).  The
 MPFR quasi-Newton converges on the projected gradient (a coordinate on a bound
 whose gradient pushes outward is held there), so a minimum on a bound no longer
-ends in `FindMinimum::lstol`, and its final unconstrained polish is undone if it
-would leave the box.
+ends in `FindMinimum::lstol`.  Its final gradient polish holds every coordinate
+that sits on a bound and polishes the others (it used to be skipped there, so
+the free coordinates kept half the working digits: `FindMinimum[{(x-2)^2 +
+Exp[y] - 3 y + x y, x <= 1}, {{x, 0}, {y, 0}}, WorkingPrecision -> 30]` had
+`y -> Log[2]` to 16 digits, now 35), and it is undone if it would leave the box.
 
 Methods overridable via `Method -> "Brent" | "Newton" | "QuasiNewton"
 | "Gradient" | "ConjugateGradient" | "LBFGSB" | "Powell" | "NelderMead" | "TNC" | "SLSQP"
@@ -3395,8 +3398,9 @@ feasible `t`-interval (SciPy added bounded Powell in 1.5); general
 (SciPy's Powell has no constrained form either).  The objective still rides
 the compiled fast path at `MachinePrecision` (Powell, value-only across
 thousands of evaluations, is its single biggest beneficiary);
-`WorkingPrecision > MachinePrecision` falls back to `QuasiNewton` with a
-diagnostic.  `n == 1` delegates to the exact `"Brent"` path.  Reference:
+at `WorkingPrecision > MachinePrecision` the same method runs in MPFR (see
+*Arbitrary-precision convergence*).  `n == 1` delegates to the exact `"Brent"`
+path.  Reference:
 Powell 1964; Press et al., *Numerical Recipes*, §10.5.
 
 `"NelderMead"` is the Nelder & Mead (1965) **downhill simplex**: `n+1`
@@ -3687,7 +3691,7 @@ constraint tolerance (1e-12).
 | Option              | Default        | Effect |
 |---------------------|----------------|--------|
 | `Method`            | `Automatic`    | `"Brent"`, `"QuasiNewton"`, `"ConjugateGradient"`, `"Newton"`, `"LBFGSB"`, `"Powell"` (alias `"PrincipalAxis"`), `"NelderMead"`, `"TNC"` (alias `"TruncatedNewton"`), or `Automatic`. |
-| `WorkingPrecision`  | `MachinePrecision` | `MachinePrecision`, or a digit count (>= ~16 routes through MPFR).  Lifts the 1D `Brent` and n-D `QuasiNewton` iterations into MPFR at the requested precision so the result `{f_min, {x -> ...}}` carries MPFR leaves with that many digits.  Explicit `Method -> "Newton"` or `"ConjugateGradient"` at MPFR currently falls back to `QuasiNewton` with a `FindMinimum::nimpl` diagnostic; general (non-box) constraints, linear or nonlinear, are solved at machine precision and refined at the working precision by Newton on the KKT system of the active set (see *Constraints*). See *Arbitrary-precision convergence* below. |
+| `WorkingPrecision`  | `MachinePrecision` | `MachinePrecision`, or a digit count (>= ~16 routes through MPFR).  Lifts the 1D `Brent` and the n-D `QuasiNewton`, `Newton`, `ConjugateGradient` and `PrincipalAxis` (`Powell`) iterations into MPFR at the requested precision so the result `{f_min, {x -> ...}}` carries MPFR leaves with that many digits.  The other explicit methods (`"Gradient"`, `"LBFGSB"`, `"NelderMead"`, `"TNC"`, `"SLSQP"`, `"COBYLA"`, `"COBYQA"`, the trust-region family) fall back at MPFR to `QuasiNewton` with a `FindMinimum::nimpl` diagnostic; general (non-box) constraints, linear or nonlinear, are solved at machine precision and refined at the working precision by Newton on the KKT system of the active set (see *Constraints*). See *Arbitrary-precision convergence* below. |
 | `MaxIterations`     | `500`          | Iteration limit on the inner loop; `Infinity` removes it (the search then stops only on its goals or when no step makes progress). Every local method emits `FindMinimum::cvmit` ("Failed to converge to the requested accuracy or precision within n iterations.") when its main loop reaches the limit before meeting the goals, and still returns the best iterate; the message routes through the funnel, so `Quiet` silences it and `Check` sees it.  Inner solves of the penalty wrapper and of `NMinimize`'s polish stay silent. |
 | `AccuracyGoal`      | `Automatic`    | Digit count `n` ⇒ stop when `\|grad\| < 10^{-n}`. `Infinity` disables. `Automatic` resolves to `WorkingPrecision/2`. |
 | `PrecisionGoal`     | `Automatic`    | Digit count `n` ⇒ stop when `\|step\| < \|x\| * 10^{-n}`. |
@@ -3782,6 +3786,35 @@ refinement and FindMaximum) converges to nearly the working precision in the
   machine goals) whatever the `WorkingPrecision`; only the refinement is MPFR.
   They used to evaluate every trial point in MPFR through the interpreter
   (C4: 1.27 s -> 0.05 s).
+- **Newton, ConjugateGradient, PrincipalAxis at MPFR** (2026-12-23). The named
+  method runs at the working precision -- no `FindMinimum::nimpl`, no fallback
+  to the quasi-Newton method:
+  - `"Newton"` (`fm_run_newton_mpfr`): the exact Hessian (the symbolic `D`
+    matrix, or the `"Hessian"` sub-option), its upper triangle served by MPFR
+    programs like the gradient; a difference Hessian of the gradient only when
+    it does not evaluate to real numbers.  A Hessian that is not positive
+    definite is shifted by `tau I` (`tau = 10^-3`, doubled) until its Cholesky
+    factorisation succeeds -- the machine method's modification -- binding
+    bounds are held in the reduced system, and the line search is the MPFR
+    projected Armijo search; the polish is seeded with the exact inverse
+    Hessian, so the last steps are Newton's.
+  - `"ConjugateGradient"` (`fm_run_cg_mpfr`): Polak-Ribière+ with the
+    strong-Wolfe search (`c2 = 0.1`, Nocedal-Wright initial step, Powell's
+    restart) in MPFR, the projected Armijo search and an `n`-periodic restart
+    on a box -- as at machine precision.
+  - `"PrincipalAxis"` / `"Powell"` (`fm_run_powell_mpfr`): the machine method's
+    direction set, line bracket, replace-direction test and rotated-basis
+    restarts, its line minimiser the 1-D method's MPFR Brent
+    (`fm_brent_core_mpfr`, bracket-width test only).  The search is
+    derivative-free; its final polish uses the symbolic gradient when there is
+    one and differences of `f` otherwise.  One variable (`{x, x0, x1}`
+    included) is the MPFR Brent search; `{{x, x0, x1}, ...}` with `Automatic`
+    is this method at a `WorkingPrecision` too.
+  Each ends with the gradient polish, which takes them from the half digits
+  their value-based searches resolve to the working precision.  Against mpmath
+  at 30 and 50 digits (Rosenbrock, `(x^2 - 2)^2`, `Exp[x] - 2 x`, the box
+  problem above, a smooth 5-variable problem) every method gives the minimiser
+  to 35+/53+ digits, in 0.05-7 ms (30 digits) and 0.06-19 ms (50 digits).
 - **1-D (Brent) at MPFR.** Brent's search compares values of `f`, so it
   locates `x` to half the working digits; it is followed by the gradient
   polish, seeded with the inverse of a difference second derivative.

@@ -15,13 +15,13 @@
  * gradient -- so it serves the non-smooth / black-box objectives the
  * gradient methods cannot.  The line search reuses the same Brent
  * parabolic-interpolation minimiser as the 1-D "Brent" method,
- * restricted to phi(t) = f(p + t d) via fm_eval_line.  Machine precision
- * only: it rides the compiled objective in g_fm_obj_prog through
- * fm_eval_scalar, and WorkingPrecision > MachinePrecision falls back to
- * QuasiNewton in the driver.  The replace-direction test, the direction
- * cycling and the extrapolated point all match scipy's _minimize_powell,
- * so the two agree on the minimiser to rounding.  Exposed as
- * Method -> "Powell" and its Mathematica alias "PrincipalAxis". */
+ * restricted to phi(t) = f(p + t d) via fm_eval_line.  It rides the
+ * compiled objective in g_fm_obj_prog through fm_eval_scalar; the
+ * WorkingPrecision twin is fm_run_powell_mpfr below.  The
+ * replace-direction test, the direction cycling and the extrapolated point
+ * all match scipy's _minimize_powell, so the two agree on the minimiser to
+ * rounding.  Exposed as Method -> "Powell" and the reference's name for it,
+ * "PrincipalAxis". */
 
 /* phi(t) = f(p + t d), written into xtmp.  No box projection here:
  * clamping t (fm_bracket_line / fm_brent_line) is what keeps the line
@@ -393,3 +393,303 @@ cleanup:
     free(direc); free(x_start); free(x_extra); free(d_avg); free(xtmp);
     return ok;
 }
+
+#ifdef USE_MPFR
+/* ------------------------------------------------------------------ *
+ *  Powell / principal axis at WorkingPrecision (MPFR)                  *
+ * ------------------------------------------------------------------ *
+ * fm_run_powell at the working precision, sweep for sweep: the same
+ * direction set, line bracket (unit first step, strict descent), Brent line
+ * minimiser (fm_brent_core_mpfr, the 1-D method's MPFR Brent with the
+ * bracket-width test alone), replace-direction test and rotated-basis
+ * restarts.  The search compares values of f only, which locate a minimiser
+ * whose value is not 0 to half the working digits; the final
+ * fm_polish_min_mpfr resolves it to the working precision on the gradient --
+ * the symbolic one when the driver could form it, else differences of f --
+ * holding any coordinate the search left on a bound.  One variable is the
+ * driver's MPFR Brent path. */
+
+typedef struct {
+    Expr* f; FmVarBind* binds; size_t n; const FmOpts* opts;
+    mpfr_t* p; mpfr_t* d; mpfr_t* xt; mpfr_t tmp;
+} FmPowLineMpfr;
+
+/* phi(t) = f(p + t d) */
+static bool fm_powell_phi_mpfr(void* ctx, const mpfr_t t, mpfr_t out) {
+    FmPowLineMpfr* L = (FmPowLineMpfr*)ctx;
+    for (size_t i = 0; i < L->n; i++) {
+        mpfr_mul(L->tmp, t, L->d[i], MPFR_RNDN);
+        mpfr_add(L->xt[i], L->p[i], L->tmp, MPFR_RNDN);
+    }
+    return fm_eval_at_mpfr(L->f, L->binds, L->xt, L->n, L->opts, out);
+}
+
+/* c = b + 1.618 (b - a) */
+static void fm_powell_golden_step(mpfr_t c, const mpfr_t a, const mpfr_t b) {
+    mpfr_sub(c, b, a, MPFR_RNDN);
+    mpfr_mul_d(c, c, 1.618, MPFR_RNDN);
+    mpfr_add(c, b, c, MPFR_RNDN);
+}
+
+/* fm_bracket_line at the working precision: a < b < c (after ordering) in
+ * [t_lo, t_hi] (either may be infinite). */
+static bool fm_bracket_line_mpfr(FmPowLineMpfr* L, const mpfr_t t_lo, const mpfr_t t_hi,
+                                 mpfr_t a, mpfr_t b, mpfr_t c) {
+    long bits = L->opts->wp_bits;
+    mpfr_t fa, fb, fc;
+    mpfr_inits2(bits, fa, fb, fc, (mpfr_ptr)0);
+    bool ok = false;
+    mpfr_set_zero(a, +1);
+    if (!fm_powell_phi_mpfr(L, a, fa)) goto done;
+    mpfr_set_ui(b, 1, MPFR_RNDN);
+    if (mpfr_cmp(b, t_hi) > 0) { mpfr_add(b, a, t_hi, MPFR_RNDN); mpfr_div_2ui(b, b, 1, MPFR_RNDN); }
+    if (mpfr_cmp(b, t_lo) < 0) { mpfr_add(b, a, t_lo, MPFR_RNDN); mpfr_div_2ui(b, b, 1, MPFR_RNDN); }
+    if (!fm_powell_phi_mpfr(L, b, fb)) goto done;
+    if (mpfr_cmp(fb, fa) > 0) { mpfr_swap(a, b); mpfr_swap(fa, fb); }
+    fm_powell_golden_step(c, a, b);
+    if (mpfr_cmp(c, t_hi) > 0) mpfr_set(c, t_hi, MPFR_RNDN);
+    if (mpfr_cmp(c, t_lo) < 0) mpfr_set(c, t_lo, MPFR_RNDN);
+    if (!fm_powell_phi_mpfr(L, c, fc)) goto done;
+    /* strict <, as fm_bracket_line (a flat direction stops the growth) */
+    for (int k = 0; k < 100 && mpfr_cmp(fc, fb) < 0; k++) {
+        mpfr_swap(a, b); mpfr_swap(fa, fb);            /* a = b */
+        mpfr_set(b, c, MPFR_RNDN); mpfr_set(fb, fc, MPFR_RNDN);
+        fm_powell_golden_step(c, a, b);
+        if (mpfr_cmp(c, t_hi) >= 0) {
+            mpfr_set(c, t_hi, MPFR_RNDN);
+            if (!fm_powell_phi_mpfr(L, c, fc)) goto done;
+            break;
+        }
+        if (mpfr_cmp(c, t_lo) <= 0) {
+            mpfr_set(c, t_lo, MPFR_RNDN);
+            if (!fm_powell_phi_mpfr(L, c, fc)) goto done;
+            break;
+        }
+        if (!fm_powell_phi_mpfr(L, c, fc)) goto done;
+    }
+    if (mpfr_cmp(a, c) > 0) mpfr_swap(a, c);
+    ok = true;
+done:
+    mpfr_clears(fa, fb, fc, (mpfr_ptr)0);
+    return ok;
+}
+
+/* fm_powell_line_min at the working precision: minimise along d from p
+ * within the box; on a strict decrease advance p (a coordinate the step left
+ * within rounding of a bound is put on it), update f_cur and t_star. */
+static bool fm_powell_line_min_mpfr(FmPowLineMpfr* L, const FmBox* boxes,
+                                    mpfr_t f_cur, mpfr_t t_star) {
+    size_t n = L->n;
+    long bits = L->opts->wp_bits;
+    long p = numeric_width_precision_bits(bits);
+    mpfr_t* pp = L->p;
+    mpfr_t* d = L->d;
+    mpfr_t t_lo, t_hi, tl, tu, bnd, ta, tb, tc, tmin, fmin, w;
+    mpfr_inits2(bits, t_lo, t_hi, tl, tu, bnd, ta, tb, tc, tmin, fmin, w, (mpfr_ptr)0);
+    bool moved = false;
+    mpfr_set_zero(t_star, +1);
+    fm_mpfr_norm2(w, d, n);
+    if (mpfr_zero_p(w) || !mpfr_number_p(w)) goto done;
+    mpfr_set_inf(t_lo, -1);
+    mpfr_set_inf(t_hi, +1);
+    if (boxes) {
+        for (size_t i = 0; i < n; i++) {
+            if (mpfr_zero_p(d[i])) continue;           /* component fixed */
+            bool pos = mpfr_sgn(d[i]) > 0;
+            const bool has_l = pos ? boxes[i].has_lo : boxes[i].has_hi;
+            const bool has_u = pos ? boxes[i].has_hi : boxes[i].has_lo;
+            if (has_l) {
+                fm_box_bound_mpfr(&boxes[i], !pos, bnd);
+                mpfr_sub(tl, bnd, pp[i], MPFR_RNDN);
+                mpfr_div(tl, tl, d[i], MPFR_RNDN);
+                if (mpfr_cmp(tl, t_lo) > 0) mpfr_set(t_lo, tl, MPFR_RNDN);
+            }
+            if (has_u) {
+                fm_box_bound_mpfr(&boxes[i], pos, bnd);
+                mpfr_sub(tu, bnd, pp[i], MPFR_RNDN);
+                mpfr_div(tu, tu, d[i], MPFR_RNDN);
+                if (mpfr_cmp(tu, t_hi) < 0) mpfr_set(t_hi, tu, MPFR_RNDN);
+            }
+        }
+        /* pinned in a corner along d */
+        mpfr_sub(w, t_hi, t_lo, MPFR_RNDN);
+        mpfr_set_ui(tl, 1, MPFR_RNDN);
+        mpfr_mul_2si(tl, tl, -(p - 4), MPFR_RNDN);
+        if (mpfr_cmp(w, tl) < 0) goto done;
+    }
+    if (!fm_bracket_line_mpfr(L, t_lo, t_hi, ta, tb, tc)) goto done;
+    if (!fm_brent_core_mpfr(fm_powell_phi_mpfr, L, L->opts, ta, tb, tc,
+                            mpfr_inf_p(t_lo) ? NULL : t_lo,
+                            mpfr_inf_p(t_hi) ? NULL : t_hi, true, tmin, fmin))
+        goto done;
+    if (mpfr_cmp(fmin, f_cur) < 0) {
+        bool snapped = false;
+        for (size_t i = 0; i < n; i++) {          /* xt: the point found */
+            mpfr_mul(w, tmin, d[i], MPFR_RNDN);
+            mpfr_add(L->xt[i], pp[i], w, MPFR_RNDN);
+            mpfr_set(pp[i], L->xt[i], MPFR_RNDN);
+        }
+        if (boxes) {
+            fm_project_box_mpfr(pp, n, boxes);
+            for (size_t i = 0; i < n; i++)
+                for (int side = 0; side < 2; side++) {
+                    bool upper = side == 1;
+                    if (upper ? !boxes[i].has_hi : !boxes[i].has_lo) continue;
+                    fm_box_bound_mpfr(&boxes[i], upper, bnd);
+                    if (mpfr_equal_p(pp[i], bnd)) continue;
+                    mpfr_sub(w, pp[i], bnd, MPFR_RNDN);
+                    mpfr_abs(tl, bnd, MPFR_RNDN);
+                    mpfr_add_ui(tl, tl, 1, MPFR_RNDN);
+                    mpfr_mul_2si(tl, tl, -(p - 8), MPFR_RNDN);
+                    if (mpfr_cmpabs(w, tl) <= 0) { mpfr_set(pp[i], bnd, MPFR_RNDN); snapped = true; }
+                }
+        }
+        if (snapped) {
+            mpfr_set(w, fmin, MPFR_RNDN);
+            /* the bound itself does not evaluate: keep the point found */
+            if (!fm_eval_at_mpfr(L->f, L->binds, pp, n, L->opts, fmin)) {
+                for (size_t i = 0; i < n; i++) mpfr_set(pp[i], L->xt[i], MPFR_RNDN);
+                mpfr_set(fmin, w, MPFR_RNDN);
+            }
+        }
+        mpfr_set(f_cur, fmin, MPFR_RNDN);
+        mpfr_set(t_star, tmin, MPFR_RNDN);
+        moved = true;
+    }
+done:
+    mpfr_clears(t_lo, t_hi, tl, tu, bnd, ta, tb, tc, tmin, fmin, w, (mpfr_ptr)0);
+    return moved;
+}
+
+bool fm_run_powell_mpfr(Expr* f, size_t n, FmVarBind* binds, Expr** g_exprs,
+                        mpfr_t* x, const FmBox* boxes, const FmOpts* opts, mpfr_t fx_out) {
+    long bits = opts->wp_bits;
+    long p = numeric_width_precision_bits(bits);
+    mpfr_t* direc   = fm_mpfr_array(n * n, bits);
+    mpfr_t* x_start = fm_mpfr_array(n, bits);
+    mpfr_t* x_extra = fm_mpfr_array(n, bits);
+    mpfr_t* d_avg   = fm_mpfr_array(n, bits);
+    mpfr_t* xt      = fm_mpfr_array(n, bits);
+    double* rot     = (double*)malloc(sizeof(double) * (n > 0 ? n * n : 1));
+    mpfr_t f_cur, f_start, f_extra, delta, dec, f_before, tstep, ftol, tol_prec,
+           tiny, s1, s2, t, tmp, max_step, max_x;
+    mpfr_inits2(bits, f_cur, f_start, f_extra, delta, dec, f_before, tstep, ftol,
+                tol_prec, tiny, s1, s2, t, tmp, max_step, max_x, (mpfr_ptr)0);
+    FmPowLineMpfr L;
+    L.f = f; L.binds = binds; L.n = n; L.opts = opts; L.p = x; L.d = NULL; L.xt = xt;
+    mpfr_init2(L.tmp, bits);
+    bool ok = false, converged = false;
+    if (!rot) goto cleanup;
+    for (size_t i = 0; i < n * n; i++) mpfr_set_zero(direc[i], +1);
+    for (size_t i = 0; i < n; i++) mpfr_set_ui(direc[i * n + i], 1, MPFR_RNDN);
+    if (boxes) fm_project_box_mpfr(x, n, boxes);
+    if (!fm_eval_at_mpfr(f, binds, x, n, opts, f_cur)) {
+        fm_warn(g_fm_name, "nlnum", "objective evaluation failed at start point");
+        goto cleanup;
+    }
+    fm_tol_from_digits(ftol, opts->acc_goal_digits);
+    fm_tol_from_digits(tol_prec, opts->prec_goal_digits);
+    mpfr_set_ui(tiny, 1, MPFR_RNDN);
+    mpfr_mul_2si(tiny, tiny, -(p + 16), MPFR_RNDN);    /* the machine method's 1e-20 */
+
+    /* restart-on-stall in a rotated basis, as fm_run_powell */
+    const int max_restarts = 10 + 2 * (int)n;
+    int restarts = 0;
+    bool just_restarted = false;
+    uint64_t rot_state = UINT64_C(0x9E3779B97F4A7C15);
+
+    for (int64_t k = 0; k < opts->max_iter; k++) {
+        for (size_t i = 0; i < n; i++) mpfr_set(x_start[i], x[i], MPFR_RNDN);
+        mpfr_set(f_start, f_cur, MPFR_RNDN);
+        mpfr_set_zero(delta, +1);
+        size_t ibig = 0;
+        for (size_t i = 0; i < n; i++) {
+            mpfr_set(f_before, f_cur, MPFR_RNDN);
+            L.d = &direc[i * n];
+            fm_powell_line_min_mpfr(&L, boxes, f_cur, tstep);
+            mpfr_sub(dec, f_before, f_cur, MPFR_RNDN);
+            if (mpfr_cmp(dec, delta) > 0) { mpfr_set(delta, dec, MPFR_RNDN); ibig = i; }
+        }
+        /* 2 (f_start - f_cur) <= ftol (|f_start| + |f_cur|) + tiny */
+        mpfr_sub(s1, f_start, f_cur, MPFR_RNDN);
+        mpfr_mul_2ui(s1, s1, 1, MPFR_RNDN);
+        mpfr_abs(s2, f_start, MPFR_RNDN);
+        mpfr_abs(tmp, f_cur, MPFR_RNDN);
+        mpfr_add(s2, s2, tmp, MPFR_RNDN);
+        mpfr_mul(s2, s2, ftol, MPFR_RNDN);
+        mpfr_add(s2, s2, tiny, MPFR_RNDN);
+        bool stalled = mpfr_cmp(s1, s2) <= 0;
+        if (!stalled) {
+            mpfr_set_zero(max_step, +1);
+            mpfr_set_zero(max_x, +1);
+            for (size_t i = 0; i < n; i++) {
+                mpfr_sub(tmp, x[i], x_start[i], MPFR_RNDN); mpfr_abs(tmp, tmp, MPFR_RNDN);
+                if (mpfr_cmp(tmp, max_step) > 0) mpfr_set(max_step, tmp, MPFR_RNDN);
+                mpfr_abs(tmp, x[i], MPFR_RNDN);
+                if (mpfr_cmp(tmp, max_x) > 0) mpfr_set(max_x, tmp, MPFR_RNDN);
+            }
+            mpfr_mul(tmp, tol_prec, max_x, MPFR_RNDN);
+            stalled = mpfr_cmp(max_step, tmp) < 0;
+        }
+        if (stalled) {
+            if (just_restarted || restarts >= max_restarts) { converged = true; break; }
+            fm_powell_rotated_basis(rot, n, &rot_state);
+            for (size_t i = 0; i < n * n; i++) mpfr_set_d(direc[i], rot[i], MPFR_RNDN);
+            restarts++;
+            just_restarted = true;
+            fm_fire_monitor(opts->step_monitor);
+            continue;
+        }
+        just_restarted = false;
+        for (size_t i = 0; i < n; i++) {
+            mpfr_sub(d_avg[i], x[i], x_start[i], MPFR_RNDN);
+            mpfr_add(x_extra[i], x[i], d_avg[i], MPFR_RNDN);
+        }
+        if (boxes) fm_project_box_mpfr(x_extra, n, boxes);
+        if (!fm_eval_at_mpfr(f, binds, x_extra, n, opts, f_extra)) {
+            fm_fire_monitor(opts->step_monitor);
+            continue;
+        }
+        if (mpfr_cmp(f_start, f_extra) > 0) {
+            /* t = 2 (f_start + f_extra - 2 f_cur) s1^2 - delta s2^2,
+             * s1 = f_start - f_cur - delta, s2 = f_start - f_extra */
+            mpfr_sub(s1, f_start, f_cur, MPFR_RNDN);
+            mpfr_sub(s1, s1, delta, MPFR_RNDN);
+            mpfr_sub(s2, f_start, f_extra, MPFR_RNDN);
+            mpfr_add(t, f_start, f_extra, MPFR_RNDN);
+            mpfr_mul_2ui(tmp, f_cur, 1, MPFR_RNDN);
+            mpfr_sub(t, t, tmp, MPFR_RNDN);
+            mpfr_mul_2ui(t, t, 1, MPFR_RNDN);
+            mpfr_sqr(s1, s1, MPFR_RNDN);
+            mpfr_mul(t, t, s1, MPFR_RNDN);
+            mpfr_sqr(s2, s2, MPFR_RNDN);
+            mpfr_mul(s2, s2, delta, MPFR_RNDN);
+            mpfr_sub(t, t, s2, MPFR_RNDN);
+            if (mpfr_sgn(t) < 0) {
+                L.d = d_avg;
+                bool moved = fm_powell_line_min_mpfr(&L, boxes, f_cur, tstep);
+                if (moved && !mpfr_zero_p(tstep)) {
+                    for (size_t i = 0; i < n; i++) {
+                        mpfr_set(direc[ibig * n + i], direc[(n - 1) * n + i], MPFR_RNDN);
+                        mpfr_mul(direc[(n - 1) * n + i], tstep, d_avg[i], MPFR_RNDN);
+                    }
+                }
+            }
+        }
+        fm_fire_monitor(opts->step_monitor);
+    }
+    if (!converged) fm_warn_maxit(opts);
+    else (void)fm_polish_min_mpfr(f, binds, g_exprs, NULL, n, opts, boxes, x, f_cur);
+    mpfr_set(fx_out, f_cur, MPFR_RNDN);
+    ok = true;
+cleanup:
+    fm_mpfr_array_free(direc, n * n); fm_mpfr_array_free(x_start, n);
+    fm_mpfr_array_free(x_extra, n); fm_mpfr_array_free(d_avg, n);
+    fm_mpfr_array_free(xt, n);
+    free(rot);
+    mpfr_clear(L.tmp);
+    mpfr_clears(f_cur, f_start, f_extra, delta, dec, f_before, tstep, ftol, tol_prec,
+                tiny, s1, s2, t, tmp, max_step, max_x, (mpfr_ptr)0);
+    return ok;
+}
+#endif /* USE_MPFR */

@@ -662,7 +662,7 @@ static bool fm_eval_scalar_mpfr(Expr* f, FmVarBind* binds,
 /* Set `out = 10^-digits` at the current MPFR precision. Treats Infinity
  * (digits == +inf) and large finite values uniformly: anything past the
  * representable exponent becomes +0. */
-static void fm_tol_from_digits(mpfr_t out, double digits) {
+void fm_tol_from_digits(mpfr_t out, double digits) {
     if (isinf(digits) || digits > 1e9) { mpfr_set_zero(out, +1); return; }
     mpfr_set_ui(out, 10, MPFR_RNDN);
     mpfr_pow_si(out, out, -(long)digits, MPFR_RNDN);
@@ -1300,7 +1300,7 @@ static bool fm_eval_gradient_mpfr(Expr** g_exprs, FmVarBind* binds,
 }
 
 /* MPFR project x into box. */
-static void fm_project_box_mpfr(mpfr_t* x, size_t n, const FmBox* boxes) {
+void fm_project_box_mpfr(mpfr_t* x, size_t n, const FmBox* boxes) {
     long bits = mpfr_get_prec(x[0]);
     mpfr_t bnd; mpfr_init2(bnd, bits);
     for (size_t i = 0; i < n; i++) {
@@ -1324,7 +1324,7 @@ static void fm_project_box_mpfr(mpfr_t* x, size_t n, const FmBox* boxes) {
  * can deliver once x is within ~10^-6 of the minimiser, so every
  * WorkingPrecision -> 60 FindMinimum (all of which pass a box array, bounded
  * or not) stopped there with FindMinimum::lstol and ~12 correct digits. */
-static bool fm_line_search_mpfr(Expr* f, FmVarBind* binds, size_t n,
+bool fm_line_search_mpfr(Expr* f, FmVarBind* binds, size_t n,
                                 mpfr_t const* x, mpfr_t const* d,
                                 mpfr_t const* g,
                                 const mpfr_t f0, const mpfr_t g_dot_d,
@@ -1403,7 +1403,7 @@ static bool fm_line_search_mpfr(Expr* f, FmVarBind* binds, size_t n,
 }
 
 /* sqrt(sum v_i^2) into out. */
-static void fm_mpfr_norm2(mpfr_t out, mpfr_t* v, size_t n) {
+void fm_mpfr_norm2(mpfr_t out, mpfr_t* v, size_t n) {
     long bits = mpfr_get_prec(out);
     mpfr_t t; mpfr_init2(t, bits);
     mpfr_set_zero(out, +1);
@@ -1607,9 +1607,12 @@ static bool fm_polish_calibrate_mpfr(Expr* f, FmVarBind* binds, Expr** g_exprs,
  * argmin of a WorkingPrecision -> 60 FindMinimum now has ~55 digits instead of
  * ~30, and the minimum value all of them.  Stops when |g| stops halving, on a
  * rejected step, or after FM_POLISH_MAX steps.  x, g, fx, H are updated in
- * place; the remaining arrays are scratch.  True when a step was accepted. */
+ * place; the remaining arrays are scratch.  True when a step was accepted.
+ * act (NULL: none) marks coordinates held on a bound: their gradient
+ * components are dropped and H must have zero rows and columns for them, so
+ * the steps move only the free coordinates and |g| is the reduced gradient. */
 static bool fm_bfgs_polish_mpfr(Expr* f, FmVarBind* binds, Expr** g_exprs,
-                                size_t n, const FmOpts* opts,
+                                size_t n, const FmOpts* opts, const bool* act,
                                 mpfr_t* x, mpfr_t* g, mpfr_t fx, mpfr_t* H,
                                 mpfr_t* xt, mpfr_t* gt, mpfr_t* d,
                                 mpfr_t* s_v, mpfr_t* y_v, mpfr_t* Hy) {
@@ -1628,6 +1631,7 @@ static bool fm_bfgs_polish_mpfr(Expr* f, FmVarBind* binds, Expr** g_exprs,
     if (!hadj || !fm_polish_calibrate_mpfr(f, binds, g_exprs, x, n, opts, fx, hadj, g,
                                            &fd, floor_g))
         goto done;
+    if (act) for (size_t i = 0; i < n; i++) if (act[i]) mpfr_set_zero(g[i], +1);
     fm_mpfr_norm2(gn, g, n);
     for (int it = 0; it < FM_POLISH_MAX && !mpfr_zero_p(gn); it++) {
         /* A difference gradient at its rounding level is noise: another step
@@ -1645,6 +1649,7 @@ static bool fm_bfgs_polish_mpfr(Expr* f, FmVarBind* binds, Expr** g_exprs,
             mpfr_add(xt[i], x[i], d[i], MPFR_RNDN);
         }
         if (!fm_polish_gradient_mpfr(f, binds, g_exprs, xt, n, opts, hadj, gt)) break;
+        if (act) for (size_t i = 0; i < n; i++) if (act[i]) mpfr_set_zero(gt[i], +1);
         fm_mpfr_norm2(gtn, gt, n);
         if (!mpfr_number_p(gtn) || mpfr_cmp(gtn, gn) >= 0) break;
         if (!fm_eval_scalar_mpfr(f, binds, xt, n, opts, ft)) break;
@@ -1701,26 +1706,58 @@ static bool fm_curvature_gradient_mpfr(Expr* f, FmVarBind* binds, Expr** g_exprs
     return fm_grad_finite_diff_mpfr_ord(f, binds, (mpfr_t const*)x, n, opts, 2, NULL, g_out);
 }
 
-/* The inverse of a difference Hessian at x into H (n*n): forward differences
- * of fm_curvature_gradient_mpfr with increment (|x_j| + 1) 2^(-p/3),
- * symmetrised, inverted by Gauss-Jordan.  False when a gradient fails or the
- * Hessian is not positive definite (a pivot <= 0). */
-static bool fm_inverse_fd_hessian_mpfr(Expr* f, FmVarBind* binds, Expr** g_exprs,
-                                       mpfr_t* x, size_t n, const FmOpts* opts,
-                                       mpfr_t* H) {
+/* See findmin_internal.h. */
+bool fm_gradient_mpfr(Expr* f, FmVarBind* binds, Expr** g_exprs,
+                      mpfr_t* x, size_t n, const FmOpts* opts, mpfr_t* g_out) {
+    if (g_exprs && fm_eval_gradient_mpfr(g_exprs, binds, (mpfr_t const*)x, n, opts, g_out))
+        return true;
+    return fm_grad_finite_diff_mpfr(f, binds, (mpfr_t const*)x, n, opts, g_out);
+}
+
+/* See findmin_internal.h. */
+bool fm_eval_hessian_mpfr(Expr*** H_exprs, FmVarBind* binds, mpfr_t* x, size_t n,
+                          const FmOpts* opts, mpfr_t* H_out) {
+    if (!H_exprs || n == 0) return false;
+    long bits = opts->wp_bits;
+    Expr** xv = (Expr**)malloc(sizeof(Expr*) * n);
+    if (!xv) return false;
+    for (size_t i = 0; i < n; i++) xv[i] = expr_new_mpfr_copy(x[i]);
+    bool ok = true;
+    /* the Hessian of a smooth f is symmetric: evaluate the upper triangle */
+    for (size_t i = 0; i < n && ok; i++)
+        for (size_t j = i; j < n && ok; j++) {
+            Expr* hij = fm_eval_with_bindings(H_exprs[i][j], binds, xv, n,
+                                              opts->eval_monitor, fm_numeric_spec(opts));
+            ok = hij && fm_mpfr_extract_real(hij, bits, H_out[i * n + j])
+              && mpfr_number_p(H_out[i * n + j]);
+            expr_free(hij);
+            if (ok && j != i) mpfr_set(H_out[j * n + i], H_out[i * n + j], MPFR_RNDN);
+        }
+    for (size_t i = 0; i < n; i++) expr_free(xv[i]);
+    free(xv);
+    return ok;
+}
+
+/* See findmin_internal.h. */
+bool fm_fd_hessian_mpfr(Expr* f, FmVarBind* binds, Expr** g_exprs,
+                        mpfr_t* x, size_t n, const FmOpts* opts,
+                        const bool* act, mpfr_t* A) {
     long bits = opts->wp_bits;
     long p = numeric_width_precision_bits(bits);
     mpfr_t* gp = fm_mpfr_array(n, bits);
     mpfr_t* xp = fm_mpfr_array(n, bits);
-    mpfr_t* A  = fm_mpfr_array(n * n, bits);
     mpfr_t* gc = fm_mpfr_array(n, bits);
-    mpfr_t h, t, piv;
-    mpfr_inits2(bits, h, t, piv, (mpfr_ptr)0);
+    mpfr_t h, t;
+    mpfr_inits2(bits, h, t, (mpfr_ptr)0);
     bool saved_quiet = g_fm_quiet;
     g_fm_quiet = true;
     bool ok = fm_curvature_gradient_mpfr(f, binds, g_exprs, x, n, opts, gc);
     for (size_t i = 0; i < n; i++) mpfr_set(xp[i], x[i], MPFR_RNDN);
     for (size_t j = 0; j < n && ok; j++) {
+        if (act && act[j]) {                 /* a held coordinate: no column */
+            for (size_t i = 0; i < n; i++) mpfr_set_zero(A[i * n + j], +1);
+            continue;
+        }
         mpfr_abs(h, x[j], MPFR_RNDN);
         mpfr_add_ui(h, h, 1, MPFR_RNDN);
         mpfr_mul_2si(h, h, -(p / 3), MPFR_RNDN);
@@ -1734,14 +1771,45 @@ static bool fm_inverse_fd_hessian_mpfr(Expr* f, FmVarBind* binds, Expr** g_exprs
         mpfr_set(xp[j], x[j], MPFR_RNDN);
     }
     g_fm_quiet = saved_quiet;
-    if (ok) {
+    if (ok)                                  /* symmetrise */
         for (size_t i = 0; i < n; i++)
             for (size_t j = i + 1; j < n; j++) {
+                if (act && (act[i] || act[j])) continue;
                 mpfr_add(t, A[i * n + j], A[j * n + i], MPFR_RNDN);
                 mpfr_div_2ui(t, t, 1, MPFR_RNDN);
                 mpfr_set(A[i * n + j], t, MPFR_RNDN);
                 mpfr_set(A[j * n + i], t, MPFR_RNDN);
             }
+    mpfr_clears(h, t, (mpfr_ptr)0);
+    fm_mpfr_array_free(gp, n); fm_mpfr_array_free(xp, n); fm_mpfr_array_free(gc, n);
+    return ok;
+}
+
+/* The inverse Hessian at x into H (n*n), for the polish: the exact Hessian
+ * when H_exprs is given and evaluates there, else a difference Hessian
+ * (fm_fd_hessian_mpfr).  A coordinate held on a bound (act[i]) is decoupled
+ * -- its row and column of the inverse are zero, so the polish steps leave it
+ * where it is.  Inverted by Gauss-Jordan.  False when a gradient fails or the
+ * (reduced) Hessian is not positive definite (a pivot <= 0). */
+static bool fm_inverse_hessian_mpfr(Expr* f, FmVarBind* binds, Expr** g_exprs,
+                                    Expr*** H_exprs, mpfr_t* x, size_t n,
+                                    const FmOpts* opts, const bool* act, mpfr_t* H) {
+    long bits = opts->wp_bits;
+    mpfr_t* A  = fm_mpfr_array(n * n, bits);
+    mpfr_t t, piv;
+    mpfr_inits2(bits, t, piv, (mpfr_ptr)0);
+    bool saved_quiet = g_fm_quiet;
+    g_fm_quiet = true;
+    bool ok = fm_eval_hessian_mpfr(H_exprs, binds, x, n, opts, A)
+           || fm_fd_hessian_mpfr(f, binds, g_exprs, x, n, opts, act, A);
+    g_fm_quiet = saved_quiet;
+    if (ok) {
+        if (act)
+            for (size_t i = 0; i < n; i++) if (act[i])
+                for (size_t j = 0; j < n; j++) {
+                    mpfr_set_ui(A[i * n + j], i == j ? 1 : 0, MPFR_RNDN);
+                    mpfr_set_ui(A[j * n + i], i == j ? 1 : 0, MPFR_RNDN);
+                }
         for (size_t i = 0; i < n * n; i++) mpfr_set_zero(H[i], +1);
         for (size_t i = 0; i < n; i++) mpfr_set_ui(H[i * n + i], 1, MPFR_RNDN);
         /* Gauss-Jordan without pivoting: a positive-definite A has positive
@@ -1764,19 +1832,47 @@ static bool fm_inverse_fd_hessian_mpfr(Expr* f, FmVarBind* binds, Expr** g_exprs
                 }
             }
         }
+        if (ok && act)
+            for (size_t i = 0; i < n; i++) if (act[i])
+                for (size_t j = 0; j < n; j++) {
+                    mpfr_set_zero(H[i * n + j], +1);
+                    mpfr_set_zero(H[j * n + i], +1);
+                }
     }
-    mpfr_clears(h, t, piv, (mpfr_ptr)0);
-    fm_mpfr_array_free(gp, n); fm_mpfr_array_free(xp, n); fm_mpfr_array_free(A, n * n);
-    fm_mpfr_array_free(gc, n);
+    mpfr_clears(t, piv, (mpfr_ptr)0);
+    fm_mpfr_array_free(A, n * n);
     return ok;
 }
 
 /* See findmin_internal.h. */
-void fm_polish_min_mpfr(Expr* f, FmVarBind* binds, Expr** g_exprs, size_t n,
-                        const FmOpts* opts, const FmBox* boxes,
+bool fm_polish_min_mpfr(Expr* f, FmVarBind* binds, Expr** g_exprs, Expr*** H_exprs,
+                        size_t n, const FmOpts* opts, const FmBox* boxes,
                         mpfr_t* x, mpfr_t fx) {
-    if (n == 0 || fm_box_touched_mpfr(x, n, boxes)) return;
+    if (n == 0) return false;
     long bits = opts->wp_bits;
+    /* A coordinate ON a bound of its box is held there and the polish runs
+     * on the others (one variable: nothing is left, as after a Brent search
+     * that ended on its bound). */
+    bool* act = NULL;
+    size_t nact = 0;
+    if (fm_box_touched_mpfr(x, n, boxes)) {
+        act = (bool*)calloc(n, sizeof(bool));
+        if (!act) return false;
+        mpfr_t bnd; mpfr_init2(bnd, bits);
+        for (size_t i = 0; i < n; i++) {
+            if (boxes[i].has_lo) {
+                fm_box_bound_mpfr(&boxes[i], false, bnd);
+                if (mpfr_cmp(x[i], bnd) <= 0) act[i] = true;
+            }
+            if (!act[i] && boxes[i].has_hi) {
+                fm_box_bound_mpfr(&boxes[i], true, bnd);
+                if (mpfr_cmp(x[i], bnd) >= 0) act[i] = true;
+            }
+            if (act[i]) nact++;
+        }
+        mpfr_clear(bnd);
+        if (nact == n) { free(act); return false; }
+    }
     /* The polish is an unconstrained quasi-Newton step on grad f = 0.  A
      * point just inside a bound whose minimum lies beyond it (Brent ends a
      * tolerance short of the bound) is no stationary point, and the polish
@@ -1795,17 +1891,21 @@ void fm_polish_min_mpfr(Expr* f, FmVarBind* binds, Expr** g_exprs, size_t n,
     mpfr_t* s4 = fm_mpfr_array(n, bits);
     mpfr_t* s5 = fm_mpfr_array(n, bits);
     mpfr_t* s6 = fm_mpfr_array(n, bits);
-    if (fm_inverse_fd_hessian_mpfr(f, binds, g_exprs, x, n, opts, H))
-        fm_bfgs_polish_mpfr(f, binds, g_exprs, n, opts, x, g, fx, H,
-                            s1, s2, s3, s4, s5, s6);
+    bool better = false;
+    if (fm_inverse_hessian_mpfr(f, binds, g_exprs, H_exprs, x, n, opts, act, H))
+        better = fm_bfgs_polish_mpfr(f, binds, g_exprs, n, opts, act, x, g, fx, H,
+                                     s1, s2, s3, s4, s5, s6);
     if (!fm_in_box_mpfr(x, n, boxes)) {
         for (size_t i = 0; i < n; i++) mpfr_set(x[i], x_in[i], MPFR_RNDN);
         mpfr_set(fx, fx_in, MPFR_RNDN);
+        better = false;
     }
     fm_mpfr_array_free(x_in, n); mpfr_clear(fx_in);
     fm_mpfr_array_free(g, n); fm_mpfr_array_free(H, n * n);
     fm_mpfr_array_free(s1, n); fm_mpfr_array_free(s2, n); fm_mpfr_array_free(s3, n);
     fm_mpfr_array_free(s4, n); fm_mpfr_array_free(s5, n); fm_mpfr_array_free(s6, n);
+    free(act);
+    return better;
 }
 
 /* See findmin_internal.h. */
@@ -2007,11 +2107,11 @@ bool fm_run_bfgs_mpfr(Expr* f, Expr** vars, size_t n,
          * point, |g| does not fall, and the double 0.33333333333333331483
          * came back as 30 digits.  Give the polish the difference Hessian it
          * gets after a Brent search (fm_polish_min_mpfr). */
-        if (!h_curved && !fm_inverse_fd_hessian_mpfr(f, binds, g_exprs, x, n, opts, H)) {
+        if (!h_curved && !fm_inverse_hessian_mpfr(f, binds, g_exprs, NULL, x, n, opts, NULL, H)) {
             for (size_t i = 0; i < n * n; i++) mpfr_set_zero(H[i], +1);   /* back to I */
             for (size_t i = 0; i < n; i++) mpfr_set_ui(H[i * n + i], 1, MPFR_RNDN);
         }
-        bool better = fm_bfgs_polish_mpfr(f, binds, g_exprs, n, opts, x, g, fx, H,
+        bool better = fm_bfgs_polish_mpfr(f, binds, g_exprs, n, opts, NULL, x, g, fx, H,
                                           x_new, g_new, d, s_v, y_v, Hy);
         if (better && !fm_in_box_mpfr(x, n, boxes)) {
             for (size_t i = 0; i < n; i++) mpfr_set(x[i], pg[i], MPFR_RNDN);
@@ -2019,6 +2119,13 @@ bool fm_run_bfgs_mpfr(Expr* f, Expr** vars, size_t n,
             better = false;
         }
         if (better) ls_failed = false;
+    } else if (converged || ls_failed) {
+        /* A minimum with coordinates on bounds: polish the free ones with
+         * those held (the full polish above would move them off the bound
+         * and be undone, leaving the free coordinates at half the working
+         * digits). */
+        if (fm_polish_min_mpfr(f, binds, g_exprs, NULL, n, opts, boxes, x, fx))
+            ls_failed = false;
     }
     if (ls_failed)
         fm_warn(g_fm_name, "lstol",
@@ -2958,10 +3065,36 @@ void fm_brent_snap_bound_mpfr(Expr* f, FmVarBind* bind, const FmOpts* opts,
     mpfr_clears(bnd, dist, tol, fb, (mpfr_ptr)0);
 }
 
+/* The 1-D objective of fm_brent_min_mpfr: f of one variable. */
+typedef struct { Expr* f; FmVarBind* bind; const FmOpts* opts; } FmBrent1Ctx;
+static bool fm_brent1_eval(void* ctx, const mpfr_t t, mpfr_t out) {
+    FmBrent1Ctx* c = (FmBrent1Ctx*)ctx;
+    return fm_eval_scalar_mpfr_1d(c->f, c->bind, t, c->opts, out);
+}
+
 bool fm_brent_min_mpfr(Expr* f, FmVarBind* bind, const FmOpts* opts,
                               const mpfr_t a_in, const mpfr_t b_in, const mpfr_t c_in,
                               const FmBox* box1,
                               mpfr_t x_out, mpfr_t fx_out) {
+    long bits = opts->wp_bits;
+    FmBrent1Ctx ctx = { f, bind, opts };
+    mpfr_t lo, hi;
+    mpfr_inits2(bits, lo, hi, (mpfr_ptr)0);
+    bool has_lo = box1 && box1->has_lo, has_hi = box1 && box1->has_hi;
+    if (has_lo) fm_box_bound_mpfr(box1, false, lo);
+    if (has_hi) fm_box_bound_mpfr(box1, true, hi);
+    bool ok = fm_brent_core_mpfr(fm_brent1_eval, &ctx, opts, a_in, b_in, c_in,
+                                 has_lo ? lo : NULL, has_hi ? hi : NULL, false,
+                                 x_out, fx_out);
+    mpfr_clears(lo, hi, (mpfr_ptr)0);
+    return ok;
+}
+
+/* See findmin_internal.h. */
+bool fm_brent_core_mpfr(FmMpfrLineFn ev, void* ctx, const FmOpts* opts,
+                        mpfr_srcptr a_in, mpfr_srcptr b_in, mpfr_srcptr c_in,
+                        mpfr_srcptr lo, mpfr_srcptr hi, bool line,
+                        mpfr_t x_out, mpfr_t fx_out) {
     long bits = opts->wp_bits;
     mpfr_t a, c; mpfr_init2(a, bits); mpfr_init2(c, bits);
     if (mpfr_cmp(a_in, c_in) <= 0) { mpfr_set(a, a_in, MPFR_RNDN); mpfr_set(c, c_in, MPFR_RNDN); }
@@ -2999,7 +3132,7 @@ bool fm_brent_min_mpfr(Expr* f, FmVarBind* bind, const FmOpts* opts,
 
     bool ok = false;
     bool converged = false;
-    if (!fm_eval_scalar_mpfr_1d(f, bind, x, opts, fx)) goto cleanup;
+    if (!ev(ctx, x, fx)) goto cleanup;
     mpfr_set(fw, fx, MPFR_RNDN);
     mpfr_set(fv, fx, MPFR_RNDN);
 
@@ -3020,7 +3153,9 @@ bool fm_brent_min_mpfr(Expr* f, FmVarBind* bind, const FmOpts* opts,
         mpfr_abs(abs_fx, fx, MPFR_RNDN);
         mpfr_add_ui(thresh, abs_fx, 1, MPFR_RNDN);
         mpfr_mul(thresh, thresh, tol_acc, MPFR_RNDN);
-        bool cvg2 = (mpfr_cmp(abs_fx, thresh) < 0);
+        /* (the value test is the 1-D method's; a line search of Powell's
+         * method has only the bracket-width test, as fm_brent_line) */
+        bool cvg2 = !line && (mpfr_cmp(abs_fx, thresh) < 0);
         if (cvg1 || cvg2) { converged = true; break; }
 
         bool used_parabolic = false;
@@ -3081,20 +3216,10 @@ bool fm_brent_min_mpfr(Expr* f, FmVarBind* bind, const FmOpts* opts,
         if (mpfr_cmpabs(d, tol1) >= 0) { mpfr_add(u, x, d, MPFR_RNDN); }
         else if (mpfr_sgn(d) >= 0)     { mpfr_add(u, x, tol1, MPFR_RNDN); }
         else                            { mpfr_sub(u, x, tol1, MPFR_RNDN); }
-        if (box1) {
-            if (box1->has_lo) {
-                mpfr_t blo; mpfr_init2(blo, bits); fm_box_bound_mpfr(box1, false, blo);
-                if (mpfr_cmp(u, blo) < 0) mpfr_set(u, blo, MPFR_RNDN);
-                mpfr_clear(blo);
-            }
-            if (box1->has_hi) {
-                mpfr_t bhi; mpfr_init2(bhi, bits); fm_box_bound_mpfr(box1, true, bhi);
-                if (mpfr_cmp(u, bhi) > 0) mpfr_set(u, bhi, MPFR_RNDN);
-                mpfr_clear(bhi);
-            }
-        }
-        if (!fm_eval_scalar_mpfr_1d(f, bind, u, opts, fu)) goto cleanup_inner;
-        fm_fire_monitor(opts->step_monitor);
+        if (lo && mpfr_cmp(u, lo) < 0) mpfr_set(u, lo, MPFR_RNDN);
+        if (hi && mpfr_cmp(u, hi) > 0) mpfr_set(u, hi, MPFR_RNDN);
+        if (!ev(ctx, u, fu)) goto cleanup_inner;
+        if (!line) fm_fire_monitor(opts->step_monitor);
         if (mpfr_cmp(fu, fx) <= 0) {
             if (mpfr_cmp(u, x) >= 0) mpfr_set(a, x, MPFR_RNDN);
             else                      mpfr_set(c, x, MPFR_RNDN);
@@ -3111,7 +3236,7 @@ bool fm_brent_min_mpfr(Expr* f, FmVarBind* bind, const FmOpts* opts,
             }
         }
     }
-    if (!converged) {
+    if (!converged && !line) {
         fm_warn(g_fm_name, "cvmit",
                 "Brent (MPFR) failed to converge within %lld iterations",
                 (long long)opts->max_iter);

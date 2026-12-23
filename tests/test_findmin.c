@@ -189,6 +189,112 @@ static void test_min_parabola(void) {
     check_true("Abs[First[FindMinimum[x^2, {x, 1}]]] < 1.*^-6");
 }
 
+/* Newton, ConjugateGradient and PrincipalAxis at a WorkingPrecision run the
+ * named method in MPFR (fm_run_newton_mpfr / fm_run_cg_mpfr /
+ * fm_run_powell_mpfr) -- no FindMinimum::nimpl, no fallback to the
+ * quasi-Newton method, no cvmit/lstol -- and resolve the minimiser to the
+ * working precision.  Oracles: the exact minimisers (1, Sqrt[2], Log[2], the
+ * box minimum (1, Log[2]) of (x-2)^2 + Exp[y] - 3y + x y on x <= 1) and, for
+ * the five-variable problem, a 60-digit mpmath Newton solve of grad f = 0. */
+static const char* WP_METHODS[] = { "Newton", "ConjugateGradient", "PrincipalAxis" };
+static const char* WP_PROBLEMS[][3] = {
+    { "(1-x)^2 + 100 (y-x^2)^2", "{{x, -6/5}, {y, 1}}", "{x -> 1, y -> 1}" },
+    { "(x^2-2)^2", "{{x, 1}}", "{x -> Sqrt[2]}" },
+    { "Exp[x] - 2 x", "{{x, 0}}", "{x -> Log[2]}" },
+    { "{(x-2)^2 + Exp[y] - 3 y + x y, x <= 1}", "{{x, 0}, {y, 0}}", "{x -> 1, y -> Log[2]}" },
+    { "Exp[a] - 2 a + (b-a)^2 + (c-b/2)^2 (1+c^2) + (d-1)^4 + (d-1)^2 + (e+c)^2 + Exp[e] - e",
+      "{{a, 0}, {b, 0}, {c, 0}, {d, 0}, {e, 0}}",
+      "{a -> 0.65446608813997280204457887633702015971935358837886157`60, "
+      "b -> 0.6165235557887891216382502741678455132915357775855365`60, "
+      "c -> 0.23639286213615629283354780115411146690953062381532562`60, d -> 1, "
+      "e -> -0.1617287999104707540380862092116071768643194829306924`60}" },
+};
+static void test_working_precision_named_methods(void) {
+    char buf[2048];
+    for (size_t m = 0; m < sizeof WP_METHODS / sizeof WP_METHODS[0]; m++)
+        for (int wp = 30; wp <= 50; wp += 20)
+            for (size_t k = 0; k < sizeof WP_PROBLEMS / sizeof WP_PROBLEMS[0]; k++) {
+                /* every variable to wp - 2 digits, the result at wp, no message */
+                snprintf(buf, sizeof buf,
+                         "With[{r = Check[FindMinimum[%s, %s, Method -> \"%s\", "
+                         "WorkingPrecision -> %d], $Failed], ex = %s}, r =!= $Failed && "
+                         "Precision[r[[2, 1, 2]]] == %d && "
+                         "Max[Table[Abs[SetPrecision[v /. r[[2]], 80] - N[v /. ex, 80]], "
+                         "{v, ex[[All, 1]]}]] < 10^-%d]",
+                         WP_PROBLEMS[k][0], WP_PROBLEMS[k][1], WP_METHODS[m], wp,
+                         WP_PROBLEMS[k][2], wp, wp - 2);
+                check_true(buf);
+            }
+    /* FindMaximum, each method */
+    for (size_t m = 0; m < sizeof WP_METHODS / sizeof WP_METHODS[0]; m++) {
+        snprintf(buf, sizeof buf,
+                 "With[{r = Check[FindMaximum[2 x - Exp[x] - (y - x)^2, {{x, 0}, {y, 0}}, "
+                 "Method -> \"%s\", WorkingPrecision -> 40], $Failed]}, r =!= $Failed && "
+                 "Abs[(x /. r[[2]]) - Log[2]] < 10^-38 && Abs[(y /. r[[2]]) - Log[2]] < 10^-38 && "
+                 "Abs[r[[1]] - (2 Log[2] - 2)] < 10^-38]", WP_METHODS[m]);
+        check_true(buf);
+    }
+    /* the derivative-free two-start forms: Method -> "PrincipalAxis", and
+     * Automatic when every variable has two starts (the principal-axis method,
+     * as at machine precision); one variable is Brent's line search */
+    check_true("With[{r = Check[FindMinimum[(1-x)^2 + 100 (y-x^2)^2, {{x, -6/5, -1}, {y, 1, 11/10}}, "
+               "Method -> \"PrincipalAxis\", WorkingPrecision -> 30], $Failed]}, r =!= $Failed && "
+               "Abs[(x /. r[[2]]) - 1] < 10^-28 && Abs[(y /. r[[2]]) - 1] < 10^-28]");
+    check_true("With[{r = Check[FindMinimum[(x - 1/3)^2 + Cosh[y - x], {{x, 0, 1}, {y, 0, 1}}, "
+               "WorkingPrecision -> 50], $Failed]}, r =!= $Failed && "
+               "Abs[(x /. r[[2]]) - 1/3] < 10^-48 && Abs[(y /. r[[2]]) - 1/3] < 10^-48]");
+    check_true("With[{r = Check[FindMinimum[Exp[x] - 2 x, {x, 0, 1}, Method -> \"PrincipalAxis\", "
+               "WorkingPrecision -> 50], $Failed]}, r =!= $Failed && "
+               "Abs[(x /. r[[2]]) - Log[2]] < 10^-48]");
+    /* Newton with a user Hessian, and from a start where the Hessian is not
+     * positive definite (the Levenberg shift) */
+    check_true("With[{r = Check[FindMinimum[(1-x)^2 + 100 (y-x^2)^2, {{x, -6/5}, {y, 1}}, "
+               "Method -> {\"Newton\", \"Hessian\" -> {{1200 x^2 - 400 y + 2, -400 x}, {-400 x, 200}}}, "
+               "WorkingPrecision -> 40], $Failed]}, r =!= $Failed && "
+               "Abs[(x /. r[[2]]) - 1] < 10^-38 && Abs[(y /. r[[2]]) - 1] < 10^-38]");
+    check_true("With[{r = Check[FindMinimum[x^4 - 3 x^2 + y^2 + x, {{x, 1/10}, {y, 1}}, "
+               "Method -> \"Newton\", WorkingPrecision -> 40], $Failed], "
+               "x0 = x /. FindRoot[4 x^3 - 6 x + 1, {x, -13/10}, WorkingPrecision -> 60]}, "
+               "r =!= $Failed && Abs[(x /. r[[2]]) - x0] < 10^-38 && Abs[y /. r[[2]]] < 10^-38]");
+    /* an opaque objective: difference gradient and Hessian */
+    check_true("f$wp[a_?NumericQ, b_?NumericQ] := (a - 1)^2 + Exp[b] - 2 b + a b/10; "
+               "s$wp = {a, b} /. FindRoot[{2 (a - 1) + b/10, Exp[b] - 2 + a/10}, {{a, 1}, {b, 6/10}}, "
+               "WorkingPrecision -> 50]; "
+               "And @@ Table[With[{r = Check[FindMinimum[f$wp[a, b], {{a, 0}, {b, 1}}, Method -> m, "
+               "WorkingPrecision -> 25], $Failed]}, r =!= $Failed && "
+               "Max[Abs[({a, b} /. r[[2]]) - s$wp]] < 10^-23], "
+               "{m, {\"Newton\", \"ConjugateGradient\", \"PrincipalAxis\"}}]");
+    /* MaxIterations: the named method stops there and says so */
+    for (size_t m = 0; m < sizeof WP_METHODS / sizeof WP_METHODS[0]; m++) {
+        snprintf(buf, sizeof buf,
+                 "Check[FindMinimum[(1-x)^2 + 100 (y-x^2)^2, {{x, -6/5}, {y, 1}}, "
+                 "Method -> \"%s\", WorkingPrecision -> 30, MaxIterations -> 3]; \"none\", "
+                 "\"cvmit\", FindMinimum::cvmit]", WP_METHODS[m]);
+        check_eq(buf, "\"cvmit\"");
+    }
+    for (size_t m = 0; m < sizeof WP_METHODS / sizeof WP_METHODS[0]; m++) {
+        snprintf(buf, sizeof buf,
+                 "FindMinimum[(1-x)^2 + 100 (y-x^2)^2, {{x, -6/5}, {y, 1}}, Method -> \"%s\", "
+                 "WorkingPrecision -> 30]", WP_METHODS[m]);
+        assert_eval_leak_free(buf);
+        snprintf(buf, sizeof buf,
+                 "FindMinimum[{(x-2)^2 + Exp[y] - 3 y + x y, x <= 1}, {{x, 0}, {y, 0}}, "
+                 "Method -> \"%s\", WorkingPrecision -> 50]", WP_METHODS[m]);
+        assert_eval_leak_free(buf);
+        snprintf(buf, sizeof buf,
+                 "Catch[FindMinimum[(1-x)^2 + 100 (y-x^2)^2, {{x, -6/5}, {y, 1}}, Method -> \"%s\", "
+                 "WorkingPrecision -> 30, EvaluationMonitor :> If[x > 0, Throw[1]]]]", WP_METHODS[m]);
+        assert_eval_leak_free(buf);
+    }
+    assert_eval_leak_free("FindMinimum[(1-x)^2 + 100 (y-x^2)^2, {{x, -6/5, -1}, {y, 1, 11/10}}, "
+                          "WorkingPrecision -> 30]");
+    assert_eval_leak_free("FindMinimum[Exp[x] - 2 x, {x, 0, 1}, Method -> \"PrincipalAxis\", "
+                          "WorkingPrecision -> 30]");
+    assert_eval_leak_free("FindMinimum[(1-x)^2 + 100 (y-x^2)^2, {{x, -6/5}, {y, 1}}, "
+                          "Method -> {\"Newton\", \"Hessian\" -> {{1200 x^2 - 400 y + 2, -400 x}, "
+                          "{-400 x, 200}}}, WorkingPrecision -> 30]");
+}
+
 static void test_min_shifted_parabola(void) {
     /* (x-3)^2 + 1 → minimum at x=3, value=1. */
     check_true("Abs[(x /. Last[FindMinimum[(x-3)^2 + 1, {x, 0}]]) - 3.0] < 1.*^-5");
@@ -1072,6 +1178,9 @@ int main(void) {
     TEST(test_two_start_full_accuracy);
     TEST(test_reference_forms_2);
     TEST(test_working_precision_opaque);
+
+    /* 17. Newton / ConjugateGradient / PrincipalAxis at a WorkingPrecision */
+    TEST(test_working_precision_named_methods);
 
     /* 13. Memory */
     TEST(test_no_leak_many_calls);
