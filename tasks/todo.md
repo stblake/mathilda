@@ -1,9 +1,19 @@
+# NDSolve review campaign (2026-12-23, user: full review vs scipy / reference, all methods, machine + MPFR; "start several agents")
+Brief: scratchpad/campaign/ndsolve_brief.md. Five worktree agents, file-owned; docs + changelog to scratchpad/campaign/ndsolve_<x>.{docs,changelog}.md; lead integrates serially (bump each).
+- [ ] rk: ExplicitRungeKutta orders 2-9, Extrapolation, DoubleStep, Projection, SPRK (ndsolve_rk.c, tableau.h, euler.c)
+- [ ] stiff: BDF, Adams, LSODA, StiffnessSwitching, ImplicitRungeKutta families, LinearlyImplicit; Jacobian/LU reuse (ndsolve_implicit.c, adams.c)
+- [ ] mpfr: every method at WorkingPrecision; Taylor, extrapolation; compiled MPFR RHS (ndsolve_mpfr.c, taylor.c)
+- [ ] core: forms, DAE, delay, BVP, WhenEvent, InterpolatingFunction, options/messages, compile cliffs (ndsolve.c, common, events, compile, funcinterp.c)
+- [ ] mol: MethodOfLines PDEs, stencils, banded/sparse Jacobians (ndsolve_mol.c, stencil, operator)
+- [ ] (user, mid-campaign) implement EVERY DE solver in the reference AND scipy (union); per-owner list in the brief ADDENDUM; scipy names as Mathilda Method aliases; FiniteElement scoped honestly (mol)
+- [ ] integrate serially; full unit tier; gates; benchmarks/ndsolve/* committed; merged docs
+
 # FindFit campaign close-out (2026-12-23, user: "fix 2-4 and re-run 5")
 - [x] 2. (v0.7383: LM 0.13 s, Automatic 0.5 s; overflow-guard in Plus) FindMinimum on a 1e5-term sum of squares: LM 12.4 s, QuasiNewton 47.7 s vs FindFit 0.038 s. Fix: anti-unify the residuals (one template, numbers varying) into data columns -> FindFit's vectorised LM; lift the 2000-square Automatic cap
-- [ ] 3. FindMinimum Newton / ConjugateGradient / PrincipalAxis at WorkingPrecision (nimpl -> QuasiNewton): worker A
-- [ ] 4. Option tables vs parsers (Modulus -> 0, SameTest -> Automatic, ...): worker B
+- [x] 3. v0.7385: Newton / CG / PrincipalAxis at WorkingPrecision, full digits vs mpmath
+- [x] 4. v0.7386: option tables vs parsers, make check-option-defaults (157 heads, BASELINE empty). Follow-up: options wrapped in a list {opt -> v} fail for 92/157 heads
 - [x] 5a. Re-measured (v0.7384): ahead of scipy and the reference on every case; 1e6 142 ms. Open: explicit QuasiNewton on a 1e5-term sum 50 s (reference 16 s)
-- [ ] 5b. Adversarial round 3 (verify rounds 1-2 + fresh)
+- [ ] 5b. Adversarial round 3 running (report -> scratchpad/adv3/report.md)
 
 # Adversarial findings campaign: FindFit / Fit / FindMinimum family (2026-12-23)
 
