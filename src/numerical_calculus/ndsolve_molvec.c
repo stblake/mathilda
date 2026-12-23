@@ -279,6 +279,9 @@ typedef struct {
     CompiledProgram* sca;     /* all-scalar signature, run node by node     */
     bool is_const; double cval;
     int deps[MV_MAXARG]; int ndeps;
+    /* affine in the state arguments with constant coefficients (heat, wave,
+     * advection): out = c0 + sum lc[i] * arg[li[i]], no program run */
+    bool linear; double c0; int nlin; int li[MV_MAXARG]; double lc[MV_MAXARG];
 } MvProg;
 
 static void mv_prog_free(MvProg* p) { compiled_free(p->arr); compiled_free(p->sca); memset(p, 0, sizeof *p); }
@@ -344,6 +347,14 @@ typedef struct {
 static bool mv_prog_eval(MvEng* E, MvProg* p, double t, double* out) {
     size_t Nu = E->Nu;
     if (p->is_const) { for (size_t i = 0; i < Nu; i++) out[i] = p->cval; return true; }
+    if (p->linear) {
+        for (size_t i = 0; i < Nu; i++) out[i] = p->c0;
+        for (int k = 0; k < p->nlin; k++) {
+            const double* b = E->arg[p->li[k]].buf; double c = p->lc[k];
+            for (size_t i = 0; i < Nu; i++) out[i] += c * b[i];
+        }
+        return true;
+    }
     if (p->arr) {
         CompileValue av[MV_MAXARG];
         for (int a = 0; a < E->narg; a++) {
@@ -411,6 +422,33 @@ static bool mv_prog_compile(MvEng* E, Expr* body, MvProg* p) {
         size_t nd = compiled_arg_deps(q, deps, MV_MAXARG);
         p->ndeps = (int)nd;
         for (size_t i = 0; i < nd; i++) p->deps[i] = deps[i];
+        /* the affine fast path: every partial in a state argument a number,
+         * and nothing left once they are removed but a number */
+        bool lin = true;
+        Expr* zero = expr_new_integer(0);
+        Expr* lits[MV_MAXARG]; Expr* subs[MV_MAXARG]; int nl = 0;
+        for (int i = 0; i < p->ndeps && lin; i++) {
+            int a = p->deps[i];
+            if (a < 0 || a >= E->narg) { lin = false; break; }
+            if (E->arg[a].kind == MA_T || E->arg[a].kind == MA_COORD) { lin = false; break; }
+            Expr* sy = expr_new_symbol(E->arg[a].name);
+            Expr* da[2] = { expr_copy(b), expr_copy(sy) };
+            Expr* dv = eval_and_free(expr_new_function(expr_new_symbol(SYM_D), da, 2));
+            double c;
+            if (dv && mv_is_number(dv, &c)) { p->li[p->nlin] = a; p->lc[p->nlin] = c; p->nlin++; }
+            else lin = false;
+            expr_free(dv);
+            lits[nl] = sy; subs[nl] = zero; nl++;
+        }
+        if (lin) {
+            Expr* rest = nd_replace_all(expr_copy(b), lits, subs, (size_t)nl);
+            lin = rest && mv_is_number(rest, &p->c0);
+            expr_free(rest);
+        }
+        for (int i = 0; i < nl; i++) expr_free(lits[i]);
+        expr_free(zero);
+        p->linear = lin;
+        if (!lin) p->nlin = 0;
     }
     expr_free(b);
     return q != NULL;
@@ -1701,7 +1739,7 @@ Expr* nd_molvec_solve(Expr* res, const NdOpts* o0, const char* forced_method, bo
     g_stats.npts[0] = (int64_t)E->ax[0].nfull;
     g_stats.npts[1] = E->ns == 2 ? (int64_t)E->ax[1].nfull : 0;
     g_stats.nunknowns = (int64_t)E->d;
-    g_stats.rhs_kind = E->F[0].g.arr ? "array" : "scalar";
+    g_stats.rhs_kind = E->F[0].g.linear ? "linear" : E->F[0].g.arr ? "array" : "scalar";
     if (auto_grid && msg_excess > 10.0)
         nd_mol_eerr(msg_excess, E->tvar, t0, E->ax[0].var, auto_npts);
 

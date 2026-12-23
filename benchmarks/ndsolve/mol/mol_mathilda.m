@@ -102,3 +102,17 @@ If[run["bruss1d"], Do[bruss1d[n, 2, 8], {n, {101, 501, 1001, 2001}}];
 If[run["allencahn"], Do[allencahn[n, 4], {n, {101, 401}}]];
 If[run["kdv"], Do[kdv[n, 4], {n, {201, 401}}]];
 If[run["bruss2d"], bruss2d[52, 2]];
+
+(* finite elements: 1-D Poisson, 2-D heat (rectangle) and wave (disk) *)
+fem1d[] := Module[{t, s},
+  {t, s} = tm[NDSolveValue[{-u''[x] == Pi^2 Sin[Pi x], DirichletCondition[u[x] == 0, True]}, u, {x} \[Element] Line[{{0}, {1}}]]];
+  out["fem1d poisson", 0, Max[Table[Abs[s[xx] - Sin[Pi xx]], {xx, 0, 1, 0.01}]], 0, t]];
+femheat[] := Module[{t, s},
+  {t, s} = tm[NDSolveValue[{D[u[t, x, y], t] == Laplacian[u[t, x, y], {x, y}], u[0, x, y] == Sin[Pi x] Sin[Pi y],
+       DirichletCondition[u[t, x, y] == 0, True]}, u, {t, 0, 0.1}, {x, y} \[Element] Rectangle[], tol]];
+  out["fem2d heat rectangle", 0, Max[Table[Abs[s[0.1, a, b] - Exp[-2 Pi^2 0.1] Sin[Pi a] Sin[Pi b]], {a, 0.1, 0.9, 0.2}, {b, 0.1, 0.9, 0.2}]], 0, t]];
+femwave[] := Module[{t, s, j = 2.404825557695773},
+  {t, s} = tm[NDSolveValue[{D[u[t, x, y], {t, 2}] == Laplacian[u[t, x, y], {x, y}], u[0, x, y] == BesselJ[0, j Sqrt[x^2 + y^2]],
+       Derivative[1, 0, 0][u][0, x, y] == 0, DirichletCondition[u[t, x, y] == 0, True]}, u, {t, 0, 1}, {x, y} \[Element] Disk[], tol]];
+  out["fem2d wave disk", 0, Abs[s[1., 0.1, 0.2] - Cos[j] BesselJ[0, j Sqrt[0.05]]], 0, t]];
+If[run["fem"], fem1d[]; femheat[]; femwave[]];

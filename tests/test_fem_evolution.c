@@ -126,12 +126,28 @@ static void test_fem2d_time(void) {
                 exp(-2.404825557695773 * 2.404825557695773 * 0.2) * j0(2.404825557695773 * sqrt(0.05)), 2e-5);
 }
 
+/* ---- linear triangles ("MeshOrder" -> 1) ---- */
+static void test_fem2d_p1(void) {
+    run("p1e[a_, o_] := Module[{s = NDSolveValue[{-Laplacian[u[x, y], {x, y}] == 2 Pi^2 Sin[Pi x] Sin[Pi y], "
+        "DirichletCondition[u[x, y] == 0, True]}, u, {x, y} \\[Element] Rectangle[], Method -> {\"FiniteElement\", "
+        "\"MeshOptions\" -> {\"MaxCellMeasure\" -> a, \"MeshOrder\" -> o}}]}, "
+        "Max[Flatten[Table[Abs[s[xx, yy] - Sin[Pi xx] Sin[Pi yy]], {xx, 0.1, 0.9, 0.1}, {yy, 0.1, 0.9, 0.1}]]]];");
+    check_range("P1 triangles, Poisson: error at MaxCellMeasure 1/400", "p1e[1/400, 1]", 1e-4, 1e-2);
+    check_range("P1 triangles converge at second order (area / 4 -> error / 4)", "Log[2, p1e[1/400, 1]/p1e[1/1600, 1]]", 1.6, 2.6);
+    check_range("P2 beats P1 on the same mesh", "p1e[1/400, 2]/p1e[1/400, 1]", 0.0, 0.05);
+    run("p1h = NDSolveValue[{D[u[t, x, y], t] == Laplacian[u[t, x, y], {x, y}], u[0, x, y] == Sin[Pi x] Sin[Pi y], "
+        "DirichletCondition[u[t, x, y] == 0, True]}, u, {t, 0, 0.1}, {x, y} \\[Element] Rectangle[], "
+        "Method -> {\"FiniteElement\", \"MeshOptions\" -> {\"MaxCellMeasure\" -> 1/1600, \"MeshOrder\" -> 1}}];");
+    check_close("P1 triangles, heat on the square", "p1h[0.1, 0.5, 0.5]", exp(-2 * PI * PI * 0.1), 2e-3);
+}
+
 int main(void) {
     test_mute_messages();
     core_init();
     test_fem1d_steady();
     test_fem1d_time();
     test_fem2d_time();
+    test_fem2d_p1();
     if (failures == 0) printf("\nAll finite element (1-D and evolution) tests passed.\n");
     else printf("\n%d finite element test(s) FAILED.\n", failures);
     return failures ? 1 : 0;

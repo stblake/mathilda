@@ -734,6 +734,9 @@ typedef struct {
     bool want_couple;
     Coo Kc, Mc;
     int* fixk;
+    /* "MeshOrder" -> 1: linear elements on the vertices; the midside nodes
+     * are no unknowns (map -3) and take the mean of their edge's ends */
+    bool p1;
 } FemSystem;
 
 static void fem_system_free(FemSystem* S) {
@@ -810,6 +813,7 @@ static bool fem_assemble(const FemPde* P, FemSystem* S, bool want_mass, bool wan
             }
         }
     }
+    if (S->p1) for (int64_t i = m->nvert; i < nn; i++) S->map[i] = -3;
     for (int64_t i = 0; i < nn; i++) if (S->map[i] == -2) S->map[i] = nf++;
     S->nfree = nf;
     S->K.n = nf; S->M.n = nf; S->Kc.n = nf; S->Mc.n = nf;
@@ -821,6 +825,12 @@ static bool fem_assemble(const FemPde* P, FemSystem* S, bool want_mass, bool wan
     double* QY = malloc(sizeof(double) * (size_t)nqp);
     double Nq[NQ][6], Nxq[NQ][6], Neq[NQ][6];
     for (int q = 0; q < NQ; q++) p2_shape(DQ[q][0], DQ[q][1], Nq[q], Nxq[q], Neq[q]);
+    if (S->p1)   /* the linear basis in the six-node frame (midside entries 0) */
+        for (int q = 0; q < NQ; q++) {
+            double l1 = DQ[q][0], l2 = DQ[q][1], l0 = 1.0 - l1 - l2;
+            double Np[6] = { l0, l1, l2, 0, 0, 0 }, Xp[6] = { -1, 1, 0, 0, 0, 0 }, Ep[6] = { -1, 0, 1, 0, 0, 0 };
+            memcpy(Nq[q], Np, sizeof Np); memcpy(Nxq[q], Xp, sizeof Xp); memcpy(Neq[q], Ep, sizeof Ep);
+        }
     for (int64_t e = 0; e < ne; e++) {
         const int64_t* t = m->tri + 6 * e;
         for (int q = 0; q < NQ; q++) {
@@ -910,6 +920,7 @@ static bool fem_assemble(const FemPde* P, FemSystem* S, bool want_mass, bool wan
                 for (int q = 0; q < 5; q++) {
                     double s = GL[q][0];
                     L[q][0] = (1 - s) * (1 - 2 * s); L[q][1] = 4 * s * (1 - s); L[q][2] = s * (2 * s - 1);
+                    if (S->p1) { L[q][0] = 1 - s; L[q][1] = 0; L[q][2] = s; }
                     double d0 = 4 * s - 3, d1 = 4 - 8 * s, d2 = 4 * s - 1;
                     double tx = d0 * ex[0] + d1 * ex[1] + d2 * ex[2], ty = d0 * ey[0] + d1 * ey[1] + d2 * ey[2];
                     qx[q] = L[q][0] * ex[0] + L[q][1] * ex[1] + L[q][2] * ex[2];
@@ -944,6 +955,16 @@ static bool fem_assemble(const FemPde* P, FemSystem* S, bool want_mass, bool wan
         }
     }
     return true;
+}
+
+/* Linear elements: each midside node is the mean of its edge's ends. */
+static void fem_p1_fill(const FemMesh* m, double* U) {
+    for (int64_t e = 0; e < m->ne; e++) {
+        const int64_t* t = m->tri + 6 * e;
+        U[t[3]] = 0.5 * (U[t[0]] + U[t[1]]);
+        U[t[4]] = 0.5 * (U[t[1]] + U[t[2]]);
+        U[t[5]] = 0.5 * (U[t[2]] + U[t[0]]);
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1673,6 +1694,7 @@ typedef struct {
     const char* xv; const char* yv;
     Expr* region;          /* borrowed */
     double max_area, max_bedge;
+    int order;             /* "MeshOrder": 2 (default) or 1 */
 } FemSpec;
 
 /* u or u[x, y]; {x, y} in reg */
@@ -1704,6 +1726,7 @@ static void fem_mesh_options(Expr** opts, size_t nopt, FemSpec* F) {
         double v;
         if (fem_find_opt(opts[i], "MaxCellMeasure", &v) && v > 0) F->max_area = v;
         if (fem_find_opt(opts[i], "MaxBoundaryCellMeasure", &v) && v > 0) F->max_bedge = v;
+        if (fem_find_opt(opts[i], "MeshOrder", &v) && v == 1) F->order = 1;
     }
 }
 
@@ -2215,6 +2238,7 @@ Expr* fem_ndsolve(Expr* res) {
         expr_free(R);
     }
     FemSystem S; memset(&S, 0, sizeof S);
+    S.p1 = F.order == 1;
     if (ok) ok = fem_build_mesh(&F, &P, &S.mesh, &why);
     if (ok) ok = fem_assemble(&P, &S, false, true, &why);
     Expr* out = NULL;
@@ -2234,6 +2258,7 @@ Expr* fem_ndsolve(Expr* res) {
         }
         if (solved) {
             for (int64_t i = 0; i < S.mesh.nn; i++) U[i] = S.map[i] >= 0 ? xf[S.map[i]] : S.ufix[i];
+            if (S.p1) fem_p1_fill(&S.mesh, U);
             Expr* meshE = fem_mesh_expr(&S.mesh, F.region);
             Expr* ifun = fem_function_expr(meshE, &S.mesh, U);
             expr_free(meshE);
@@ -2837,6 +2862,7 @@ static Expr* fem_ndsolve_time(Expr* res) {
     }
     FemSystem S; memset(&S, 0, sizeof S);
     S.want_couple = true;
+    S.p1 = F.order == 1;
     if (ok) ok = fem_build_mesh(&F, &P, &S.mesh, &why);
     if (ok) ok = fem_assemble(&P, &S, true, false, &why);
     Expr* out = NULL;
@@ -2862,7 +2888,7 @@ static Expr* fem_ndsolve_time(Expr* res) {
         expr_free(tsym);
         C.P = &P; C.S = &S; C.tv = tv;
         C.fixnodes = malloc(sizeof(int64_t) * (size_t)(nn ? nn : 1));
-        for (int64_t i = 0; i < nn; i++) if (S.map[i] < 0) C.fixnodes[C.nfixed++] = i;
+        for (int64_t i = 0; i < nn; i++) if (S.map[i] == -1) C.fixnodes[C.nfixed++] = i;
         /* initial values at the free nodes */
         double* U0 = malloc(sizeof(double) * (size_t)(nf ? nf : 1));
         double* V0 = calloc((size_t)(nf ? nf : 1), sizeof(double));
@@ -2905,6 +2931,7 @@ static Expr* fem_ndsolve_time(Expr* res) {
                     Vt[i * (size_t)nn + (size_t)j] = m >= 0 ? sol.Ys[i * d + (size_t)m] : g[j];
                     Dt[i * (size_t)nn + (size_t)j] = m >= 0 ? sol.dYs[i * d + (size_t)m] : gd[j];
                 }
+                if (S.p1) { fem_p1_fill(&S.mesh, Vt + i * (size_t)nn); fem_p1_fill(&S.mesh, Dt + i * (size_t)nn); }
             }
             free(g); free(gd);
             Expr* meshE = fem_mesh_expr(&S.mesh, F.region);

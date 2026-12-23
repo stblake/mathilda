@@ -821,6 +821,7 @@ static void nd_solution_sort(NdSolution* s) {
     /* simple insertion sort (node lists are already piecewise monotone) */
     for (size_t i = 1; i < s->n; i++) {
         double t = s->ts[i];
+        if (!(s->ts[i - 1] > t)) continue;   /* in order: no row copies (method of lines: d ~ 10^3) */
         double* yr = malloc(sizeof(double) * d);
         double* dr = malloc(sizeof(double) * d);
         memcpy(yr, &s->Ys[i*d],  sizeof(double) * d);
