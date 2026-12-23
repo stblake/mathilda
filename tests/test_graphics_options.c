@@ -190,6 +190,33 @@ void test_issue200_filling_style_per_curve(void) {
 }
 
 /* ---- #203: PlotRange[g] and AbsoluteOptions[g, PlotRange] ---- */
+void test_discreteplot(void) {
+    assert_eval_eq("g = DiscretePlot[n^2, {n, 3}]; {Head[g], Count[g, _Line, Infinity], "
+                   "Cases[g, _Point, Infinity] === Cases[ListPlot[{1, 4, 9}], _Point, Infinity]}",
+                   "{Graphics, 3, True}", 0);
+    assert_eval_eq("Cases[DiscretePlot[n^2, {n, 3, 1, -1}], _Point, Infinity] === "
+                   "Cases[g, _Point, Infinity]", "True", 0);
+    assert_eval_eq("Cases[DiscretePlot[n^2, {n, {1, 3, 2}}], _Point, Infinity] === "
+                   "Cases[g, _Point, Infinity]", "True", 0);
+    assert_eval_eq("Cases[DiscretePlot[n^2, {n, 1, 2, 1/2}], _Point, Infinity] === "
+                   "Cases[ListPlot[{{1, 1}, {1.5, 2.25}, {2, 4}}], _Point, Infinity]", "True", 0);
+    assert_eval_eq("Count[DiscretePlot[{{n}, {n^2, n + 1}}, {n, 3}], _Point, Infinity]", "3", 0);
+    assert_eval_eq("Count[DiscretePlot[{n}, {n, 3}], _Point, Infinity]", "1", 0);
+    assert_eval_eq("Head[DiscretePlot[{}, {n, 3}]]", "Graphics", 0);
+    assert_eval_eq("n = 42; {Cases[DiscretePlot[If[IntegerQ[n], n, -1], {n, 3}], _Point, Infinity] "
+                   "=== Cases[ListPlot[{1, 2, 3}], _Point, Infinity], n}", "{True, 42}", 0);
+    assert_eval_eq("Clear[n]; g = DiscretePlot[{n, -n}, {n, 2}, {Filling -> None, PlotStyle -> {Red, Blue}}]; "
+                   "{Count[g, _Point, Infinity], Count[g, _Line, Infinity]}", "{2, 0}", 0);
+    assert_eval_eq("Count[DiscretePlot[n^2, {n, 4}, Joined -> True, Filling -> None], _Line, Infinity]",
+                   "1", 0);
+    assert_eval_eq("Count[DiscretePlot[If[n == 3, missing, n], {n, 5}, Joined -> True, "
+                   "Filling -> None], _Line, Infinity]", "2", 0);
+    assert_eval_eq("Count[DiscretePlot[missing[n], {n, 5}], _Point, Infinity]", "0", 0);
+    assert_eval_eq("Quiet[Check[DiscretePlot[n, {n, 3, 1}], bad]]", "bad", 0);
+    assert_eval_eq("Clear[g]; Options[DiscretePlot, Filling]", "{Filling -> Automatic}", 0);
+    assert_eval_leak_free("DiscretePlot[Sin[n], {n, 0, 6}, PlotStyle -> Red]");
+}
+
 void test_issue203_plotrange_of_graphics(void) {
     assert_eval_eq("PlotRange[Graphics[Line[{{0, 0}, {1, 2}}]]]", "{{0.0, 1.0}, {0.0, 2.0}}", 0);
     assert_eval_eq("PlotRange[Graphics[Line[{{0, 0}, {1, 2}}], PlotRange -> {{0, 5}, All}]]",
@@ -387,6 +414,7 @@ int main(void) {
     TEST(test_issue198_parametricplot3d_mesh_forms);
     TEST(test_issue199_plot3d_mesh_count);
     TEST(test_issue200_filling_style_per_curve);
+    TEST(test_discreteplot);
     TEST(test_issue203_plotrange_of_graphics);
     TEST(test_issue206_short_plotpoints_list);
     TEST(test_issue207_show_of_layouts);

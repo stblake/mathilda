@@ -39,6 +39,7 @@ color directives) with 3-coordinate `{x,y,z}` points instead of 2-coordinate
 | Function | Purpose | Key options |
 |----------|---------|-------------|
 | [`Plot`](#plot) | Adaptive function curve(s) of one variable | `PlotPoints`, `MaxRecursion`, `Filling`, `ColorFunction`, `RegionFunction`, `Exclusions`, `ScalingFunctions` |
+| [`DiscretePlot`](#discreteplot) | Sample a function on an iterator | `Joined`, `Filling`, `FillingStyle`, `PlotStyle`, `PlotLegends` |
 | [`ListPlot`](#listplot) | Scatter / line plot of discrete data | `Joined`, `Filling`, `DataRange`, `PlotStyle`, `ScalingFunctions` |
 | [`ParametricPlot`](#parametricplot) | Parametric curves `{fx(t), fy(t)}` (1-iter) or surfaces `{fx(t,u), fy(t,u)}` (2-iter) | `ColorFunction`, `RegionFunction`, `Mesh` |
 | [`PolarPlot`](#polarplot) | Polar curve `r(θ)` | `ColorFunction`, `PlotStyle`, `RegionFunction` |
@@ -1405,6 +1406,25 @@ Out[4]= -Graphics-
 
 In[5]:= ListPlot[{1, 4, 9, 16}, Filling -> Axis]
 Out[5]= -Graphics-
+```
+
+## DiscretePlot
+
+`DiscretePlot[f, {n, nmin, nmax, dn}]` evaluates a function at the values of
+a `Table` iterator and returns one `Graphics`. The default step is 1.
+`{n, nmax}` starts at 1. Use `{n, {x1, x2, ...}}` for explicit positions.
+The samples appear in order of increasing abscissa. The iterator is local.
+
+A list of functions gives several series. Nested lists are flattened. The point, line, fill, style and
+legend code is shared with [ListPlot](#listplot). The default filling
+draws stems to the axis. `Joined -> True` connects adjacent samples and
+fills to the axis. `Filling -> None` removes the fill. A missing ordinate
+breaks a joined line. The iterator supplies the horizontal coordinates.
+
+```wolfram
+DiscretePlot[n^2, {n, 5}]
+DiscretePlot[Sin[t], {t, 0, 6, 1/2}, Filling -> None, Joined -> True]
+DiscretePlot[{x, x^2}, {x, {0, 1, 3}}, PlotStyle -> {Red, Blue}]
 ```
 
 ## StreamPlot

@@ -577,6 +577,14 @@ void graphics_init(void) {
         "(default None). Currently accepted but rendered with the default "
         "marker.");
 
+    symtab_add_builtin("DiscretePlot", builtin_discreteplot);
+    symtab_get_def("DiscretePlot")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("DiscretePlot",
+        "DiscretePlot[f, {n, nmin, nmax, dn}, opts...]\n\tPlots f at discrete values of n. "
+        "The step and lower bound default to 1. An explicit list {n, {x1, x2, ...}} "
+        "gives the sample positions. A list of functions gives several series. "
+        "Filling -> None removes the stems and Joined -> True connects adjacent samples.");
+
     symtab_add_builtin("ListPlot", builtin_listplot);
     symtab_get_def("ListPlot")->attributes |= ATTR_PROTECTED;
     symtab_set_docstring("ListPlot",

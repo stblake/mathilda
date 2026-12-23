@@ -14,5 +14,6 @@
  *
  * Elements not of a plottable form are treated as missing and skipped. */
 Expr* builtin_listplot(Expr* res);
+Expr* builtin_discreteplot(Expr* res);
 
 #endif /* MATHILDA_GRAPHICS_LISTPLOT_H */
