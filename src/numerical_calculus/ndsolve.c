@@ -8,6 +8,7 @@
 #include "fem1d.h"
 #include "ndsolve_compile.h"
 #include "ndsolve_events.h"
+#include "ndsolve_discont.h"   /* [discont] */
 #include "ndsolve_dae.h"
 #include "ndsolve_delay.h"
 #include "ndsolve_bvp.h"
@@ -137,6 +138,10 @@ static void nd_apply_option(const Expr* opt, NdOpts* o) {
                  && (head_is(mv->data.function.args[0], SYM_Rule)
                      || head_is(mv->data.function.args[0], SYM_RuleDelayed)))
             o->method = NULL;   /* {"IndexReduction" -> Automatic, ...}: Automatic */
+        else if (head_is(mv, SYM_List) && mv->data.function.arg_count >= 1
+                 && mv->data.function.args[0]->type == EXPR_SYMBOL
+                 && mv->data.function.args[0]->data.symbol.name == SYM_Automatic)
+            o->method = NULL;   /* [discont] {Automatic, "DiscontinuityProcessing" -> False} */
         else o->method = intern_symbol("$NDSolveBadMethod");
         /* [stiff] keep {"Name", subopts...} for the method (borrowed from the call) */
         /* rk hook: the Method list's sub-options (read by ndsolve_rk.c) */
@@ -1594,6 +1599,10 @@ static Expr* ndsolve_core(Expr* res, const char* forced_method) {
         free(el); free(es);
     }
 
+    /* [discont] switching functions of the right-hand side become discrete
+     * branch variables with events on their surfaces (ndsolve_discont.c) */
+    if (build_ok && ic_ok && ev_ok && !cplx) nd_discont_setup(&P, &o);
+
     Expr* result = NULL;
     if (build_ok && ic_ok && ev_ok) {
         const NdStepper* S = nd_lookup_stepper(o.method);
@@ -2218,6 +2227,7 @@ void ndsolve_init(void) {
         "\tmachine-precision NDSolve right-hand sides ran compiled, and how many fell back to\n"
         "\tthe interpreter, since the last NDSolve`CompileStatistics[\"Reset\"].");
     nd_stiff_init();   /* [stiff] IRK coefficient builtins, Internal`NDSolveStatistics */
+    nd_discont_init(); /* [discont] NDSolve`DiscontinuityStatistics */
 
     /* PDE controller: the Method-of-Lines spatial discretization. */
     symtab_add_builtin("NDSolve`MethodOfLines", builtin_ndsolve_method);

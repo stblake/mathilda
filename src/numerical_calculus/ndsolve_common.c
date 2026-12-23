@@ -950,7 +950,16 @@ static void nd_solution_sort(NdSolution* s) {
             bool jump = s->ts[i] == s->ts[w-1]
                 && memcmp(&s->Ys[i*d], &s->Ys[(w-1)*d], sizeof(double) * d) != 0
                 && !(w > 1 && s->ts[w-2] == s->ts[w-1]);
-            if (!jump) continue;
+            if (!jump) {
+                /* [discont] the last node is the end of the domain (an event's
+                 * StopIntegration): keep it, not the node an ulp inside it */
+                if (i == s->n - 1) {
+                    s->ts[w-1] = s->ts[i];
+                    memcpy(&s->Ys[(w-1)*d],  &s->Ys[i*d],  sizeof(double) * d);
+                    memcpy(&s->dYs[(w-1)*d], &s->dYs[i*d], sizeof(double) * d);
+                }
+                continue;
+            }
         }
         if (i != w) {
             s->ts[w] = s->ts[i];

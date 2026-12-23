@@ -1401,6 +1401,7 @@ set(COMMON_SRC
     ../src/numerical_calculus/ndsolve_operator.c
     ../src/numerical_calculus/ndsolve_compile.c
     ../src/numerical_calculus/ndsolve_events.c
+    ../src/numerical_calculus/ndsolve_discont.c
     ../src/numerical_calculus/ndsolve_dae.c
     ../src/numerical_calculus/ndsolve_delay.c
     ../src/numerical_calculus/ndsolve_bvp.c
@@ -2348,6 +2349,9 @@ target_include_directories(ndsolve_mpfr_tests PRIVATE ../src ../src/numerical_ca
 
 add_executable(ndsolve_rk_tests test_ndsolve_rk.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(ndsolve_rk_tests PRIVATE ../src ../src/numerical_calculus)
+
+add_executable(ndsolve_discont_tests test_ndsolve_discont.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(ndsolve_discont_tests PRIVATE ../src ../src/numerical_calculus)
 
 add_executable(compile_tests test_compile.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(compile_tests PRIVATE ../src ../src/compile)

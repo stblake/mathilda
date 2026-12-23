@@ -55,6 +55,18 @@ bool nd_events_build(NdProblem* P, Expr** items, size_t nitems,
                      const int* maxorder, size_t nfun);
 void nd_events_free(struct NdEvents* E);
 
+/* [discont] Discontinuity processing (ndsolve_discont.{c,h}): add the event
+ * of switching surface k, with event function g (consumed; positive while the
+ * branch agrees with the state), creating P->events when there is none; and
+ * hand the switches to the event layer (owned by it from then on), which
+ * resets the branch whenever a surface event fires and reconciles every
+ * switch after any event. */
+struct NdDiscont;
+void nd_events_add_switch(NdProblem* P, Expr* g, size_t k);
+void nd_events_set_discont(NdProblem* P, struct NdDiscont* D);
+/* Keep `e` (consumed) alive until the events are freed. */
+void nd_events_keep(NdProblem* P, Expr* e);
+
 /* Results of nd_events_fire. */
 #define ND_EVF_STOP  1u   /* "StopIntegration": end the integration here   */
 #define ND_EVF_RESET 2u   /* the state was reset: restart from Ynew         */
