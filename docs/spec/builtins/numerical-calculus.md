@@ -2459,9 +2459,10 @@ starting state; there must be enough to determine the solution.
 Two-way modularity under `src/numerical_calculus/ndsolve*`:
 
 1. **Problem class** — a user problem is compiled into a first-order reduced
-   system `dY/dt = f(t, Y)` (`NdProblem`). ODE IVPs and 1-D evolution PDEs (by
-   the method of lines, `ndsolve_mol.c`) are supported; multi-D PDEs, BVP and DAE
-   are the deferred extension seam.
+   system `dY/dt = f(t, Y)` (`NdProblem`). ODE IVPs, evolution PDEs (by the
+   method of lines, `ndsolve_mol.c` / `ndsolve_molvec.c`, and finite elements),
+   DAEs (`ndsolve_dae.c`), delay equations (`ndsolve_delay.c`) and BVPs
+   (`ndsolve_bvp.c`) are supported; see the subsections below.
 2. **Method** — each integrator is a self-contained module exposing an
    `NdStepper` single-step vtable; a shared adaptive driver owns the time loop,
    error-controlled step-size selection (WRMS norm, Hairer starting step),
@@ -2647,8 +2648,9 @@ whenever `event` occurs during the integration.
   of a series singularity) runs it, forward and backward. Event functions are
   compiled (`autocompile`, machine and MPFR) when possible.
 - **Not supported:** events in PDEs, boundary-value problems
-  (`NDSolve::bvev`) and complex-valued ODEs (`NDSolve::cev`), discrete
-  variables, `WhenEvent` options (`DetectionMethod`, `LocationMethod`, …).
+  (`NDSolve::bvev`), complex-valued ODEs (`NDSolve::cev`) and DAEs
+  (`NDSolve::daev`). Discrete variables and the `WhenEvent` options are
+  covered under *Events: further options* below.
 
 Before `WhenEvent` was implemented such an item was silently ignored and the solution ran to
 the end of the range: a wrong answer for every first-passage time (SIAM
@@ -2920,6 +2922,190 @@ Remaining (deferred): periodic BCs and mixed spatial derivatives in 2-D (a
 periodic coupling `u[t,xmin,y]==u[t,xmax,y]` is detected and reported rather than
 mis-solved).
 
+### Method names
+
+`Method -> "Name"` or `Method -> {"Name", subopts...}` takes either a time-stepper from the registry (`nd_lookup_stepper`) or one of the problem-class methods below. Each class has its own method table in `ndsolve.c` (`ND_METHOD_TABLE`).
+
+| Class | Methods |
+|---|---|
+| boundary-value | `"Shooting"`, `"Chasing"`, `"Collocation"` |
+| differential-algebraic | `"IDA"`, `"IndexReduction"` |
+| controller | `"EventLocator"` |
+| PDE | `"MethodOfLines"`, `"FiniteElement"` |
+
+Any other name is `NDSolve::bdmtd`, as in the reference, and the call stays unevaluated. Before, it ran the default method after a warning.
+
+`Method -> {"IndexReduction" -> Automatic}` is a list of sub-options with no method name; it means the Automatic method with those sub-options.
+
+### Option checks
+
+The option values the reference rejects leave the call unevaluated, each with the reference's message:
+
+| Message | Option | Rejected values |
+|---|---|---|
+| `NDSolve::precg`, `NDSolve::accg` | `PrecisionGoal`, `AccuracyGoal` | anything other than Automatic, Infinity, MachinePrecision or a number |
+| `NDSolve::ioppf` | `MaxSteps` | anything other than Automatic, Infinity or an integer of at least 1 |
+| `NDSolve::ioppf` | `MaxStepSize` | anything other than Automatic, Infinity or a positive number |
+| `NDSolve::ioppf` | `StartingStepSize` | anything other than Automatic or a positive number |
+| `NDSolve::ioppf` | `MaxStepFraction` | anything other than Infinity or a number in (0, 1] |
+| `NDSolve::wprec` | `WorkingPrecision` | anything other than MachinePrecision or a positive number |
+
+The number of conditions must equal the total differential order of the system; otherwise the call is `NDSolve::ndnco`.
+
+If a function in the right-hand side is neither defined nor an unknown, the call is `NDSolve::underdet` ("more dependent variables than equations").
+
+If the derivative is not numeric at the initial point, the call is `NDSolve::ndnum`.
+
+`AccuracyGoal -> Automatic` is MachinePrecision at machine precision and `WorkingPrecision/2` above it (see *Options*). The differential-algebraic solver uses `WorkingPrecision/2` at machine precision too: an absolute goal of 1e-16 is below the rounding error of its Newton iteration.
+
+### Monitors
+
+The bodies of `StepMonitor` and `EvaluationMonitor` see `t`, `u[t]`, `u'[t]` and so on, bound to the current point. Before, they saw neither, because the compiled right-hand side binds nothing.
+
+A `Throw` or `Abort[]` raised by a monitor, by the right-hand side, or by a `WhenEvent` action unwinds the whole NDSolve call:
+
+```
+Catch[NDSolve[{y'[t] == y[t], y[0] == 1}, y, {t, 0, 1},
+              StepMonitor :> If[t > 0.5, Throw[t]]]]
+```
+
+gives the first step time past 0.5. Before, the `Throw` was swallowed and the solution was returned.
+
+### Differential-algebraic equations (Method "IDA")
+
+**When the solver is used.** NDSolve uses the differential-algebraic solver in any of these cases:
+- an unknown appears in the equations but is never differentiated (`x'[t] == -x[t] + y[t], x[t] + y[t] == 1`; `NDSolveValue` finds `y` itself);
+- `Method -> "IDA"` is given;
+- the method has `"IndexReduction"` as a sub-option;
+- an equation is not linear in its highest derivative and cannot be solved for it.
+
+**The problem it solves.** The system is written as n residuals `F(t, Y, Y') = 0`. The state Y holds u, u', …, u^(m-1) for every unknown, or u alone for an algebraic unknown.
+
+**The integration scheme** is that of IDA:
+- a variable-order (1–5), variable-step BDF;
+- Y' at t_{n+1} is the derivative of the interpolant through the last k+1 points on the actual mesh;
+- modified Newton solves `F(t, Y, α₀Y + β) = 0`, using the exact Jacobian `∂F/∂Y + α₀ ∂F/∂Y'`, compiled entry by entry;
+- the error estimate is the predictor–corrector difference times the method's error constant;
+- the order is chosen from the scaled divided differences for orders k−1, k and k+1.
+
+**Initial values.** The given initial values are made consistent first, as IDA's `YA_YDP_INIT` does: the algebraic components and the derivatives of the differential ones are computed from F(t0) = 0 by damped Newton. If a value that was given has to change, NDSolve issues `NDSolve::ivres`, as the reference does.
+
+**Higher index.** A system whose iteration matrix is singular at the start has index above 1 and gives `NDSolve::ndsdtc`. With `Method -> {"IndexReduction" -> Automatic}`, an equation that contains no derivative and no algebraic unknown (the pendulum's `x^2 + y^2 == 1`) is handled like this:
+1. It is replaced by its time derivative until the result involves a derivative.
+2. The original equation and each intermediate derivative are kept as invariants.
+3. After every step, the state is projected back onto those invariants by Gauss–Newton steps with the minimum-norm correction. This is the reference's `"ConstraintMethod" -> "Projection"`.
+
+**Accuracy.**
+
+| Problem | Result |
+|---|---|
+| Robertson DAE to t = 4e5 (`AccuracyGoal -> 14`) | relative error 8e-8, 4 ms |
+| Index-3 pendulum at t = 10 | error 1.5e-7; the constraint holds to 1e-15 |
+
+The error tracks the goals: PrecisionGoal 4, 6, 8, 10 and 12 gives errors of 5e-4, 8e-6, 1.5e-7, 4e-9 and 1.4e-10.
+
+**Not supported.** WhenEvent in a differential-algebraic system (`NDSolve::daev`).
+
+### Implicit ODEs
+
+An equation that is not linear in its highest derivative is first solved for that derivative. Each branch that is real at the initial point becomes its own problem, and NDSolve returns one solution per branch.
+
+`y'[t]^2 + y[t]^2 == 1, y[0] == 0` gives the two solutions `-Sin` and `Sin`. `NDSolveValue` returns the first, with `NDSolveValue::ndsvb`.
+
+When the equation cannot be solved for the derivative (`y' + Sin[y'] == y`), NDSolve issues `NDSolve::ntdvdae` and uses the differential-algebraic solver.
+
+### Delay-differential equations
+
+`y'[t] == f[t, y[t], y[t - τ1], ..., y'[t - τk]]` is solved by the method of steps, for constant delays τ > 0.
+
+**History.** The history is given as `y[t /; t <= t0] == phi[t]`. A plain `y[t0] == c` is the constant history c, with `NDSolve::ihist`.
+
+**Evaluating a delayed term.** Each delayed term is an extra input of the compiled right-hand side. Its value depends on where `t - τ` falls:
+- at or before t0, it is the history (or its derivative);
+- after t0, it is the cubic Hermite interpolant of the solution so far, from its values and slopes. So a neutral term `y'[t - τ]` reads the slope.
+
+**Steps.**
+- No step is longer than the smallest delay.
+- Every step ends on the next breakpoint `t0 + Σ nᵢ τᵢ`, since the solution's derivatives jump there.
+
+As a result, `y' == -y[t - 1], y[t /; t <= 0] == 1` is exact to 1e-16 (y(3) = −1/6).
+
+**Not supported:**
+- delays that depend on t or on the solution (`y[t/2]`, `NDSolve::cdelay`);
+- backward integration;
+- WorkingPrecision above machine precision: the integration runs at machine precision, with `NDSolve::ndde`.
+
+### Boundary-value methods
+
+Conditions at the two ends of the interval can be solved by three methods:
+
+| Method | What it does | Restrictions |
+|---|---|---|
+| `"Collocation"` | scipy's `solve_bvp` (Kierzenka–Shampine; see below) | two-point conditions; machine precision |
+| `"Chasing"` | Abramov's stable transfer of conditions (see below) | linear problems with separated conditions |
+| `"Shooting"` | `src/internal/NDSolveBVP.m`, as before | none |
+
+**Collocation** (as in scipy's `solve_bvp`):
+- the C1 cubic of 3-stage Lobatto IIIA collocation (4th order) on a mesh;
+- damped Newton on the global system, using a banded LU when each condition reads one end only;
+- a Sherman–Morrison–Woodbury correction for conditions that couple both ends (periodic ones);
+- mesh refinement until the RMS of `(S' − f(x, S))/(1 + |f|)`, by 5-point Lobatto quadrature, is below 10^-PrecisionGoal on every interval.
+
+**Chasing** (Abramov's transfer of conditions):
+- the conditions at each end are carried across the interval with orthonormalized rows, by `U' = −U A + (U A Uᵀ) U` and `v' = U g + (U A Uᵀ) v`;
+- the backward sweep lands on every node of the forward sweep;
+- at each node, the solution is the solution of `[U_a; U_b] y = [v_a; v_b]`;
+- a nonlinear problem is `NDSolve::bvlin`.
+
+**Shooting** passes the `"Method"` sub-option of `Method -> {"Shooting", "Method" -> m}` on to its shots. `"StartingInitialConditions" -> {u'[a] == c, ...}` sets the first shot's unknown initial values; the others start at 0. For example, `y'[0] == 10` gives the upper branch of the Bratu problem, 4.0914673, as the reference does. A shot whose sensitivity needs more digits than the working precision has is `NDSolve::bvill`, and the call stays unevaluated. For `y'' == 400 y` on [0, 10], shooting used to meet the conditions with rounding noise and return y(5) = 6e27 without a message. The reference returns 2.9e70 with `berr`.
+
+**Automatic** uses Collocation at machine precision. It falls back to shooting when a condition sits at an interior point, or when collocation fails. Above machine precision, Automatic is shooting.
+
+The answers of the three methods, on y'' = −y with y(0) = 0 and y(π/2) = 1:
+- Collocation: error 3e-12;
+- Chasing: error 2e-10;
+- Shooting: error 7e-10.
+
+### Events: further options
+
+**Sign changes inside a step.** By default, an event is also found where its function changes sign between a step's ends, when the two end values have the same sign. The function is sampled on the step's cubic Hermite interpolant, and a sign change is confirmed on the integrator's own states before it is located. This finds all 15 zeros of `Sin[50 t]` on [0, 1]; the reference finds 5 and scipy's `solve_ivp` finds 1. The same check runs on the first step after an event fires.
+
+**WhenEvent options:**
+- `"DetectionMethod"`: Automatic, `"Interpolation"` and `"Derivative"` sample the interpolant; `"Sign"` compares the step's ends only.
+- `"LocationMethod"`: Automatic and `"Brent"` use the safeguarded Illinois iteration to the working precision; `"LinearInterpolation"` uses one secant step; `"StepBegin"` and `"StepEnd"` use the step's start or end.
+- `"IntegrateEvent"` and `"Priority"` are accepted.
+
+**EventLocator.** `Method -> {"EventLocator", "Event" -> e, "Direction" -> d, "EventAction" :> a, "Method" -> m}` is the reference's event controller. It is equivalent to `WhenEvent[c, a]` with the sub-method m:
+- Direction 0 gives `c = (e == 0)`;
+- Direction 1 gives `c = (e > 0)`;
+- Direction −1 gives `c = (e < 0)`.
+
+The default action, and `Throw[_, "StopIntegration"]`, is `"StopIntegration"`.
+
+**DiscreteVariables.** `DiscreteVariables -> {a, ...}` makes each listed variable a state with `a' == 0`, reset by events (`WhenEvent[t == 1/2, a[t] -> -1]`). Its InterpolatingFunction is piecewise constant.
+
+### ParametricNDSolve, ParametricNDSolveValue
+
+`ParametricNDSolveValue[eqns, expr, {t, t0, t1}, pars]` gives a ParametricFunction pf. `pars` is `{p1, ...}` or `{{p1, lo, hi}, ...}`.
+
+- `pf[v1, ...]` is the NDSolveValue at those parameter values.
+- A non-numeric argument leaves the application unevaluated.
+- `ParametricNDSolve[eqns, u | {u, ...}, ...]` gives `{u -> pf}`, with one rule per function; `pf[v]` is then the InterpolatingFunction.
+- Every NDSolve option and PDE ranges are accepted.
+
+**Sensitivities.** `Derivative[0, ..., 1, ..., 0][pf]` is the sensitivity d expr/d pj. It comes from the forward variational equations: every unknown u gains a companion s_u = du/dpj, from d/dε of each equation with u → u + ε s_u and pj → pj + ε. The augmented system is solved once, so the sensitivity is as accurate as the solution itself. For `y' == a y` the error of `pf'[2]` is 2.6e-8; the reference's is 2.4e-5.
+
+Only first derivatives are supported, and a system with a WhenEvent leaves the derivative unevaluated.
+
+### Compilation
+
+The machine right-hand side compiles in more cases than before:
+- **Integer-valued components** (`If`, `Piecewise`, `Which`, `Sign`, Boolean tests) are compiled as `0. + f`. Before, they sent the whole right-hand side to the interpreter.
+- **Numeric user functions** with one DownValue `g[x_?NumericQ] := body` (or `x_`, `x_Real`, `?NumberQ`) are inlined for the compiler. The compiled program only ever calls them with numbers.
+- **A vector right-hand side that `Plus` threaded early**, such as `-m.y[t] + {Sin[t], Cos[t]}` (which evaluates to `{Sin[t] - m.y[t], ...}`), is repaired in the vector rewrite.
+
+`NDSolve`CompileStatistics[]` reports how many right-hand sides ran compiled and how many fell back to the interpreter (`{"Compiled" -> n, "Interpreted" -> m}`); `["Reset"]` zeroes the counts. The one cliff left on the benchmark probe (`benchmarks/ndsolve/core/cliffs.m`) is `Clip`, which has no lowering in `Compile[]`.
+
 ### Beyond / unlike the reference's NDSolve
 
 Supported: ODE initial-value problems — scalar, systems, and higher-order,
@@ -2938,6 +3124,14 @@ variable-order (1–5); Adams is adaptive variable-step but capped at order 2. W
 `MaxSteps` is exhausted the partial `InterpolatingFunction` is returned with an
 `NDSolve::mxst` warning; querying it beyond the reached domain additionally emits
 `InterpolatingFunction::dmval` (extrapolation), as in the reference.
+- `Method -> "Collocation"` is scipy's `solve_bvp` (the reference has no such method name).
+- `Method -> "IDA"` also solves an explicit ODE.
+- Automatic two-point BVPs use collocation, where the reference uses Chasing or Shooting.
+- For scipy's `solve_ivp` features:
+  - events with `terminal` are `"StopIntegration"`;
+  - events with `direction` are the inequality forms (`e > 0` for +1, `e < 0` for −1) or EventLocator's `"Direction"`;
+  - `dense_output` is the InterpolatingFunction, which evaluates 1e6 packed points in 0.32 s (scipy 0.41 s, the reference 3.5 s);
+  - `t_eval` is the InterpolatingFunction applied to a packed vector of times.
 
 ### Examples
 
