@@ -109,9 +109,9 @@ static bool eval_body_xyz(Param3DEvalCtx* ctx, double* xo, double* yo, double* z
         && result->data.function.head->data.symbol.name == SYM_List
         && result->data.function.arg_count == 3) {
         double x, y, z;
-        if (expr_to_real_double(result->data.function.args[0], &x) && isfinite(x)
-            && expr_to_real_double(result->data.function.args[1], &y) && isfinite(y)
-            && expr_to_real_double(result->data.function.args[2], &z) && isfinite(z)
+        if (plot_sample_real(result->data.function.args[0], &x)
+            && plot_sample_real(result->data.function.args[1], &y)
+            && plot_sample_real(result->data.function.args[2], &z)
             && param3d_region_ok(ctx, x, y, z)) {
             *xo = x; *yo = y; *zo = z; ok = true;
         }

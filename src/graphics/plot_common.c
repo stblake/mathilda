@@ -876,6 +876,13 @@ bool gfx_coerce_double(const Expr* e, double* out) {
     return ok;
 }
 
+bool plot_sample_real(const Expr* e, double* out) {
+    /* The body was already evaluated at the sample point. Do not
+     * evaluate a residual user call again under N. */
+    if (expr_to_real_double(e, out)) return isfinite(*out);
+    return expr_is_numeric_quantity(e) && gfx_coerce_double(e, out);
+}
+
 bool gfx_named_size(const Expr* e, GfxSizeKind kind, double* pts) {
     if (!e || e->type != EXPR_SYMBOL) return false;
     /* Tiny, Small, Medium, Large. Thickness in points; PointSize as a

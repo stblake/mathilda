@@ -390,6 +390,22 @@ void test_issue219_show_option_lists(void) {
     assert_eval_eq("Clear[g, opts]", "Null", 0);
 }
 
+void test_issue229_exact_plot_samples(void) {
+    /* The call to a user function takes the interpreter path. Its
+     * result can be exact even with a machine-real argument. */
+    assert_eval_eq("f[u_] := Pi; Count[Plot[f[x], {x, 0, 1}], _Line, Infinity]", "1", 0);
+    assert_eval_eq("Count[Plot3D[f[x], {x, 0, 1}, {y, 0, 1}, PlotPoints -> 4], "
+                   "_Polygon, Infinity] > 0", "True", 0);
+    assert_eval_eq("f[u_] := Sqrt[2]; Count[Plot[f[x], {x, 0, 1}], _Line, Infinity]", "1", 0);
+    assert_eval_eq("Count[ParametricPlot[{x, f[x]}, {x, 0, 1}], _Line, Infinity]", "1", 0);
+    assert_eval_eq("Count[ParametricPlot3D[{x, x, f[x]}, {x, 0, 1}], _Line, Infinity]", "1", 0);
+    assert_eval_eq("Count[VectorPlot[{f[x], 1}, {x, 0, 1}, {y, 0, 1}, VectorPoints -> 3], "
+                   "_Arrow, Infinity] > 0", "True", 0);
+    assert_eval_leak_free("Plot[f[x], {x, 0, 1}, PlotPoints -> 4, MaxRecursion -> 0]");
+    assert_eval_eq("f[u_] := I; Count[Plot[f[x], {x, 0, 1}], _Line, Infinity]", "0", 0);
+    assert_eval_eq("Clear[f]; Count[Plot[f[x], {x, 0, 1}], _Line, Infinity]", "0", 0);
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -415,6 +431,8 @@ int main(void) {
     TEST(test_audit_show_gcomb);
 
     TEST(test_issue219_show_option_lists);
+
+    TEST(test_issue229_exact_plot_samples);
 
     printf("All graphics option tests passed.\n");
     return 0;

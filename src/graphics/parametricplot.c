@@ -112,8 +112,8 @@ static bool eval_body_xy(ParamEvalCtx* ctx, double* x_out, double* y_out) {
         && result->data.function.head->data.symbol.name == SYM_List
         && result->data.function.arg_count == 2) {
         double x, y;
-        if (expr_to_real_double(result->data.function.args[0], &x) && isfinite(x)
-            && expr_to_real_double(result->data.function.args[1], &y) && isfinite(y)
+        if (plot_sample_real(result->data.function.args[0], &x)
+            && plot_sample_real(result->data.function.args[1], &y)
             && param_region_ok(ctx, x, y)) {
             *x_out = x; *y_out = y; ok = true;
         }

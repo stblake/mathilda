@@ -146,7 +146,7 @@ static double dp_eval(const AutoCompiled* ac,
     symtab_add_own_value(yvar->data.symbol.name, yvar, yv);
     Expr* r = evaluate(body);
     double v;
-    bool ok = expr_to_real_double(r, &v) && isfinite(v);
+    bool ok = plot_sample_real(r, &v);
     expr_free(r); expr_free(xv); expr_free(yv);
     return ok ? v : NAN;
 }

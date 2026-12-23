@@ -80,8 +80,8 @@ static bool eval_field(const FieldCtx* ctx, double x, double y,
     Expr* ry = evaluate(ctx->vy);
 
     double dvx, dvy;
-    bool ok = expr_to_real_double(rx, &dvx) && isfinite(dvx)
-           && expr_to_real_double(ry, &dvy) && isfinite(dvy);
+    bool ok = plot_sample_real(rx, &dvx)
+           && plot_sample_real(ry, &dvy);
     expr_free(rx);
     expr_free(ry);
     expr_free(xval);

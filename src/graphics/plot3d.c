@@ -261,7 +261,7 @@ static bool plot3d_eval_z(double x, double y, Plot3DEvalCtx* ctx, double* z_out)
     symtab_add_own_value(ctx->vary->data.symbol.name, ctx->vary, yval);
     Expr* result = evaluate(ctx->body);
     double z;
-    bool ok = expr_to_real_double(result, &z) && isfinite(z);
+    bool ok = plot_sample_real(result, &z);
     expr_free(result);
     expr_free(xval);
     expr_free(yval);
@@ -284,7 +284,7 @@ static bool plot3d_eval_fn(double x, double y, Plot3DEvalCtx* ctx, double* z_out
     Expr* result = evaluate(ctx->body);
 
     double z;
-    bool ok = expr_to_real_double(result, &z) && isfinite(z);
+    bool ok = plot_sample_real(result, &z);
     expr_free(result);
 
     if (ok && ctx->region_function && !eval_region3(ctx->region_function, x, y, z)) ok = false;

@@ -99,7 +99,7 @@ static bool plot_eval_fn(double u, void* ctx_, double* y_out) {
     Expr* result = evaluate(ctx->body);
 
     double y;
-    bool ok = expr_to_real_double(result, &y) && isfinite(y);
+    bool ok = plot_sample_real(result, &y);
     expr_free(result);
 
     if (ok && ctx->region_function && !eval_region(ctx->region_function, x, y)) ok = false;

@@ -169,7 +169,7 @@ static bool bound_to_complex(Expr* e, double* re_out, double* im_out) {
     Expr *re, *im;
     if (is_complex(e, &re, &im)) {
         double rv, iv;
-        if (expr_to_real_double(re, &rv) && isfinite(rv)
+        if (plot_sample_real(re, &rv)
             && expr_to_real_double(im, &iv) && isfinite(iv)) {
             *re_out = rv;
             *im_out = iv;
@@ -255,11 +255,11 @@ static bool cp_eval(const AutoCompiled* ac, Expr* zvar, Expr* body, double x, do
 
     double rv;
     Expr *rp, *ip;
-    if (expr_to_real_double(result, &rv) && isfinite(rv)) {
+    if (plot_sample_real(result, &rv)) {
         r = rv; i = 0.0; ok = true;
     } else if (is_complex(result, &rp, &ip)) {
         double rv2, iv;
-        if (expr_to_real_double(rp, &rv2) && isfinite(rv2)
+        if (plot_sample_real(rp, &rv2)
             && expr_to_real_double(ip, &iv) && isfinite(iv)) {
             r = rv2; i = iv; ok = true;
         }

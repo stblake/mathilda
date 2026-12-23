@@ -227,6 +227,9 @@ Expr* build_legend_meta(Expr* legends, Expr** bodies, size_t nfun, Expr* single_
  * Returns false for anything that is not a finite real. */
 bool gfx_coerce_double(const Expr* e, double* out);
 
+/* An evaluated sample may still be exact, e.g. f[x_] := Sqrt[2]. */
+bool plot_sample_real(const Expr* e, double* out);
+
 typedef enum { GFX_SIZE_THICKNESS, GFX_SIZE_POINT, GFX_SIZE_DASH } GfxSizeKind;
 
 /* Tiny/Small/Medium/Large -> printer's points for the given kind. */

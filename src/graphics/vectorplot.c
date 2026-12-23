@@ -209,8 +209,8 @@ static Vec2 vp_eval(const VpField* f, Expr* xvar, Expr* yvar,
     Expr* rvx = evaluate(vx_body);
     Expr* rvy = evaluate(vy_body);
     double vx_val = 0.0, vy_val = 0.0;
-    bool ok = expr_to_real_double(rvx, &vx_val) && isfinite(vx_val)
-           && expr_to_real_double(rvy, &vy_val) && isfinite(vy_val);
+    bool ok = plot_sample_real(rvx, &vx_val)
+           && plot_sample_real(rvy, &vy_val);
     expr_free(rvx); expr_free(rvy);
     expr_free(xv); expr_free(yv);
     return (Vec2){ vx_val, vy_val, ok };

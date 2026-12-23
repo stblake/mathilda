@@ -34,6 +34,10 @@ color directives) with 3-coordinate `{x,y,z}` points instead of 2-coordinate
 | [`Animate`](#animate) | Animate any expression over a parameter range in an interactive window | `AnimationDirection`, `AnimationRate`, `AnimationRepetitions`, `AnimationRunning`, `AppearanceElements`, `DefaultDuration`, `ControlPlacement`, `RefreshRate` |
 | [`Manipulate`](#manipulate) | Interactively vary one or more parameters (sliders and discrete button sets) driving any expression | — |
 
+Function plots also accept exact real samples returned by user functions.
+For example, `f[x_] := Pi; Plot[f[t], {t, 0, 1}]` draws a horizontal line
+at `N[Pi]`. An unresolved function call still leaves a gap.
+
 ### 2D plotters
 
 | Function | Purpose | Key options |

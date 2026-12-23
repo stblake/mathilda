@@ -289,7 +289,7 @@ static double eval_at(const GridCtx* ctx, double x, double y) {
     symtab_add_own_value(ctx->yvar->data.symbol.name, ctx->yvar, yv);
     Expr* result = evaluate(ctx->body);
     double v;
-    bool ok = expr_to_real_double(result, &v) && isfinite(v);
+    bool ok = plot_sample_real(result, &v);
     expr_free(result);
     expr_free(xv);
     expr_free(yv);
