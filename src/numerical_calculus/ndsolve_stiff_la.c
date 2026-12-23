@@ -41,7 +41,6 @@
 #include <float.h>
 #include <string.h>
 #include <stdlib.h>
-#include <stdio.h>
 
 NdsStats nds_stats;
 

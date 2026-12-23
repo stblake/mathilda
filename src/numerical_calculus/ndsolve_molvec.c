@@ -1768,6 +1768,11 @@ Expr* nd_molvec_solve(Expr* res, const NdOpts* o0, const char* forced_method, bo
         if (tim && (strcmp(tim, "MethodOfLines") == 0 || strcmp(tim, "Automatic") == 0)) tim = NULL;
         const NdStepper* S = tim ? nd_lookup_stepper(tim) : (parabolic ? nd_lookup_stepper("BDF") : nd_default_stepper());
         if (!S) S = nd_default_stepper();
+        /* [hooks] an automatic time integrator is Automatic to the drivers (a
+         * leftover "MethodOfLines" kept the stiffness watchdog unarmed: KdV
+         * with a MethodOfLines spec and no inner Method ran 42862 explicit
+         * steps) */
+        if (!tim) o.method = NULL;
         nd_solution_free(&sol); nd_solution_init(&sol, E->d);
         nds_stats_reset();
         NdStatus st = nd_integrate(&P, S, &o, &sol);

@@ -246,6 +246,15 @@ static void test_stiff_loop(void) {
     check_range("KdV default: stiffness detected", "Boole[kst[\"StiffnessDetected\"]]", 1, 1);
     check_range("KdV default: steps (explicit + Radau)", "kst[\"Steps\"]", 100, 1000);
     check_range("KdV default: sparse Jacobian", "Boole[kst[\"Jacobian\"] === \"Sparse\"]", 1, 1);
+    /* a MethodOfLines spec without an inner Method is Automatic too: the
+     * watchdog is armed (it was not: 42862 explicit steps) */
+    run("kmo = NDSolveValue[{D[u[t, x], t] + 6 u[t, x] D[u[t, x], x] + D[u[t, x], {x, 3}] == 0, "
+        "u[0, x] == 2 Sech[x]^2, u[t, -15] == u[t, 15]}, u[1, 2], {t, 0, 1}, {x, -15, 15}, "
+        "Method -> {\"MethodOfLines\", \"SpatialDiscretization\" -> {\"TensorProductGrid\", "
+        "\"MinPoints\" -> 441, \"MaxPoints\" -> 441}}]; kst = Internal`NDSolveStatistics[];");
+    check_close("KdV, MethodOfLines spec: u(1, 2)", "kmo", 2.0 / (cosh(2.0) * cosh(2.0)), 5e-5);
+    check_range("KdV, MethodOfLines spec: the watchdog chose Radau", "Boole[kst[\"Method\"] === \"Automatic/Radau\"]", 1, 1);
+    check_range("KdV, MethodOfLines spec: steps", "kst[\"Steps\"]", 100, 1000);
     /* the periodic grid's iteration matrix (sparse: the RCM band) */
     run("kv4 = NDSolveValue[{D[u[t, x], t] + 6 u[t, x] D[u[t, x], x] + D[u[t, x], {x, 3}] == 0, "
         "u[0, x] == 2 Sech[x]^2, u[t, -15] == u[t, 15]}, u[1, 2], {t, 0, 1}, {x, -15, 15}, "

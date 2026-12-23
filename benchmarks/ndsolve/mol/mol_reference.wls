@@ -116,3 +116,28 @@ femwave[] := Module[{t, s, j = 2.404825557695773},
        Derivative[1, 0, 0][u][0, x, y] == 0, DirichletCondition[u[t, x, y] == 0, True]}, u, {t, 0, 1}, {x, y} \[Element] Disk[], tol]];
   out["fem2d wave disk", 0, Abs[s[1., 0.1, 0.2] - Cos[j] BesselJ[0, j Sqrt[0.05]]], 0, t]];
 If[run["fem"], fem1d[]; femheat[]; femwave[]];
+
+(* the KdV soliton at default settings: u_t + 6 u u_x + u_xxx = 0, u(0, x) = 2 Sech[x]^2,
+   periodic on [-15, 15]; exact 2 Sech[x - 4 t]^2.  The grid and the time integrator are
+   NDSolve's own choice (no Method, no goals), then the method of lines with each implicit
+   time integrator. *)
+kdv6[m_, np_] := Module[{t, s, xs, err, f, n, mo, mm},
+  (* "Radau" is not a method name here: the RadauIIA implicit Runge-Kutta of order 5 *)
+  mm = If[m === "Radau", {"ImplicitRungeKutta", "Coefficients" -> "ImplicitRungeKuttaRadauIIACoefficients",
+      "DifferenceOrder" -> 5}, m];
+  mo = Which[m === Automatic && np === Automatic, {},
+    np === Automatic, {Method -> {"MethodOfLines", Method -> mm}},
+    True, {Method -> {"MethodOfLines", Method -> mm, "SpatialDiscretization" -> {"TensorProductGrid", "MinPoints" -> np, "MaxPoints" -> np}}}];
+  {t, s} = tm[NDSolve[{D[u[t, x], t] + 6 u[t, x] D[u[t, x], x] + D[u[t, x], {x, 3}] == 0,
+       u[0, x] == 2 Sech[x]^2, u[t, -15] == u[t, 15]}, u, {t, 0, 1}, {x, -15, 15}, Sequence @@ mo]];
+  f = u /. First[s]; n = Length[f["Coordinates"][[2]]];
+  xs = Range[-15., 15., 30/(n - 1)];
+  err = Max[Abs[f[1., #] - 2 Sech[# - 4.]^2] & /@ xs];
+  out["kdv6 " <> ToString[m] <> " u(1,2)=" <> ToString[NumberForm[f[1., 2.], 10]], n, err, steps[s, u], t]];
+(* default settings; Radau on the default grid; the slow BDF / LSODA on the reference's 441 *)
+If[run["kdv6"], kdv6[Automatic, Automatic]; kdv6["Radau", Automatic]; kdv6["Radau", 441]; kdv6["LSODA", 441]; kdv6["BDF", 441]];
+femwaveimp[m_] := Module[{t, s, j = 2.404825557695773},
+  {t, s} = tm[NDSolveValue[{D[u[t, x, y], {t, 2}] == Laplacian[u[t, x, y], {x, y}], u[0, x, y] == BesselJ[0, j Sqrt[x^2 + y^2]],
+       Derivative[1, 0, 0][u][0, x, y] == 0, DirichletCondition[u[t, x, y] == 0, True]}, u, {t, 0, 1}, {x, y} \[Element] Disk[], tol, Method -> m]];
+  out["fem2d wave disk " <> m, 0, Abs[s[1., 0.1, 0.2] - Cos[j] BesselJ[0, j Sqrt[0.05]]], 0, t]];
+If[run["femimp"], femwaveimp["BDF"]];

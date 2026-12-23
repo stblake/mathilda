@@ -283,6 +283,22 @@ def kdv(n, order=4, c=1.0, L=20.0, T=5.0):
     report(f"kdv o{order}", n, err, sol, dt)
 
 
+def kdv6(n, order=4, method='Radau'):
+    # the default-settings KdV of mol_mathilda.m: u_t + 6 u u_x + u_xxx = 0, periodic
+    # [-15, 15], u0 = 2 sech^2 x, to t = 1; exact 2 sech^2(x - 4 t).  n = the grid NDSolve
+    # chose (Mathilda 1537, the reference 441); the exact sparse Jacobian.
+    M = n - 1
+    h = 30.0 / M
+    D1, _ = diff_matrix(n, 1, order, h, 'periodic')
+    D3, _ = diff_matrix(n, 3, order, h, 'periodic')
+    x = -15.0 + np.arange(M) * h
+    f = lambda t, u: -6 * u * (D1 @ u) - D3 @ u
+    jac = lambda t, u: (-6 * (sp.diags(D1 @ u) + sp.diags(u) @ D1) - D3).tocsc()
+    sol, dt = run(f, 2 / np.cosh(x)**2, (0, 1), jac=jac, method=method)
+    err = np.max(np.abs(sol.y[:, -1] - 2 / np.cosh(x - 4)**2))
+    report(f"kdv6 {method}", n, err, sol, dt)
+
+
 CASES = {
     'heat1d': lambda: [heat1d(n) for n in (101, 501, 2001)],
     'heat1d2': lambda: [heat1d(n, order=2) for n in (101, 501, 2001)],
@@ -294,6 +310,7 @@ CASES = {
     'bruss2d': lambda: bruss2d(52),
     'allencahn': lambda: [allen_cahn(n) for n in (101, 401)],
     'kdv': lambda: [kdv(n) for n in (201, 401)],
+    'kdv6': lambda: [kdv6(441, method='Radau'), kdv6(1537, method='Radau'), kdv6(441, method='BDF')],
 }
 
 
