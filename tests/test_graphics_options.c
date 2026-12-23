@@ -466,6 +466,21 @@ void test_roundoff_in_plot_samples(void) {
     assert_eval_eq("Clear[f]", "Null", 0);
 }
 
+void test_histogram_heights(void) {
+    /* The two outside values do not contribute to the denominator. */
+    assert_eval_eq("d = {-1, 0, 1, 2, 3, 4}; "
+                   "Cases[Histogram[d, {0, 4, 2}, \"Probability\"], Rectangle[_, {_, h_}] :> h, Infinity]",
+                   "{0.5, 0.5}", 0);
+    assert_eval_eq("Cases[Histogram[d, {0, 4, 2}, \"PDF\", ChartStyle -> Red], "
+                   "Rectangle[_, {_, h_}] :> h, Infinity]", "{0.25, 0.25}", 0);
+    assert_eval_eq("Histogram[d, {1}, \"Count\"] === Histogram[d, {1}]", "True", 0);
+    assert_eval_eq("Head[Histogram[d, Automatic, \"PDF\"]]", "Graphics", 0);
+    assert_eval_eq("Head[Histogram[d, {1}, \"unknown\"]]", "Histogram", 0);
+    assert_eval_eq("Count[Histogram[d, {8, 10, 1}, \"Probability\"], _Rectangle, Infinity]", "0", 0);
+    assert_eval_leak_free("Histogram[d, {1}, \"Probability\"]");
+    assert_eval_eq("Clear[d]", "Null", 0);
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -501,6 +516,8 @@ int main(void) {
     TEST(test_automatic_pole_exclusions);
 
     TEST(test_roundoff_in_plot_samples);
+
+    TEST(test_histogram_heights);
 
     printf("All graphics option tests passed.\n");
     return 0;

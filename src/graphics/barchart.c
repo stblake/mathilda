@@ -566,7 +566,17 @@ Expr* builtin_histogram(Expr* res) {
                                               &bin_min, &bin_max, &n_bins,
                                               &explicit_range);
 
-    if (n_bins == -2) return mth_nomem_abort();
+    if (n_bins == -2) { free(vals); return mth_nomem_abort(); }
+    enum { COUNT, PROBABILITY, PDF } height = COUNT;
+    if (opts_start == 2 && res->data.function.arg_count > 2) {
+        const Expr* h = res->data.function.args[2];
+        if (h->type == EXPR_STRING) {
+            if (strcmp(h->data.string, "Probability") == 0) height = PROBABILITY;
+            else if (strcmp(h->data.string, "PDF") == 0) height = PDF;
+            else if (strcmp(h->data.string, "Count") != 0) { free(vals); return NULL; }
+            opts_start++;
+        }
+    }
     /* Apply Sturges' rule if not specified. */
     if (n_bins < 1) {
         n_bins = (int)ceil(log2((double)n_vals)) + 1;
@@ -593,8 +603,18 @@ Expr* builtin_histogram(Expr* res) {
     free(vals);
 
     int max_count = 0;
-    for (int b = 0; b < n_bins; b++)
+    size_t included = 0;
+    for (int b = 0; b < n_bins; b++) {
         if (counts[b] > max_count) max_count = counts[b];
+        included += (size_t)counts[b];
+    }
+    /* Normalize only the observations inside the bins. A PDF has unit
+     * area, whereas probability heights add to one. */
+    double scale = 1.0;
+    if (included && height != COUNT) {
+        scale = 1.0 / (double)included;
+        if (height == PDF) scale /= bin_w;
+    }
 
     ChartOpts co;
     Expr** pt = NULL; size_t pt_n = 0;
@@ -613,11 +633,11 @@ Expr* builtin_histogram(Expr* res) {
         double x1 = x0 + bin_w;
         /* one colour for every bin of the one dataset (audit Histogram#5) */
         Expr*  col = bar_color(co.chart_style, 0, 1);
-        np = emit_bar(prims, np, x0, 0.0, x1, (double)counts[b], col);
+        np = emit_bar(prims, np, x0, 0.0, x1, (double)counts[b] * scale, col);
     }
     free(counts);
 
-    /* PlotRange covering full x domain and [0, max_count * 1.05]. */
+    /* Keep the automatic range in the same units as the bars. */
     {
         bool have_pr = false;
         for (size_t i = 0; i < pt_n; i++) {
@@ -631,7 +651,7 @@ Expr* builtin_histogram(Expr* res) {
             pt = realloc(pt, sizeof(Expr*) * (pt_n + 1));
             Expr* xr[2] = { expr_new_real(bin_min), expr_new_real(bin_max) };
             Expr* yr[2] = { expr_new_real(0.0),
-                            expr_new_real((double)max_count * 1.06 + 0.5) };
+                            expr_new_real(((double)max_count * 1.06 + 0.5) * scale) };
             Expr* xrng  = expr_new_function(expr_new_symbol(SYM_List), xr, 2);
             Expr* yrng  = expr_new_function(expr_new_symbol(SYM_List), yr, 2);
             Expr* rl[2] = { xrng, yrng };

@@ -931,6 +931,8 @@ void graphics_init(void) {
         "\tBins of width step.\n"
         "Histogram[data, {min, max, step}, opts...]\n"
         "\tExplicit range and width.\n"
+        "Histogram[data, bins, height, opts...]\n"
+        "\tUse \"Count\" (default), \"Probability\" (fraction in each bin) or \"PDF\" (density).\n"
         "\n"
         "\tOptions:\n"
         "\t  ChartStyle   the fill colour of the bins (default the first palette colour)\n"

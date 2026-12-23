@@ -1886,7 +1886,13 @@ Histogram[data, opts...]
 Histogram[data, k, opts...]
 Histogram[data, {step}, opts...]
 Histogram[data, {min, max, step}, opts...]
+Histogram[data, bins, height, opts...]
 ```
+
+The optional third argument selects bar heights. `"Count"` (the default)
+uses the number in each bin. `"Probability"` divides by the total count
+inside the bins. `"PDF"` divides that fraction by the bin width, giving
+unit total area when at least one observation falls inside the bins.
 
 Bins numeric `data` and draws a frequency histogram. Default bin count: Sturges' rule (`⌈log₂(n)⌉ + 1`). With an explicit `{min, max, step}` the bins are left-closed, `[min + k step, min + (k+1) step)`, and data outside them is **not counted** (`Histogram[{1, 5, 9, 15}, {0, 10, 5}]` has bar heights 1 and 2: 15 is in no bin). Options: `ChartStyle` (the bins' single fill colour; default the first palette colour), standard `Graphics` options. The bins are contiguous (there is no `BarSpacing`). A bin count too large to allocate (`Histogram[data, 2^32 + 2]`) aborts with `General::nomem` rather than being truncated. Defaults: `Axes→True`, `AspectRatio→0.618`.
 
