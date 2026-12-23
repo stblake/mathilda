@@ -66,7 +66,8 @@ typedef enum {
     FM_METHOD_TRUSTNCG,      /* trust-region Steihaug-Toint CG (Hessian-free)        */
     FM_METHOD_TRUSTEXACT,    /* trust-region Moré-Sorensen (exact subproblem)        */
     FM_METHOD_TRUSTKRYLOV,   /* trust-region GLTR/Lanczos (Hessian-free)             */
-    FM_METHOD_GRADIENT       /* steepest descent (projected, strong-Wolfe search)     */
+    FM_METHOD_GRADIENT,      /* steepest descent (projected, strong-Wolfe search)     */
+    FM_METHOD_LM             /* Levenberg-Marquardt on a sum of squares (FindFit's LM) */
 } FmMethod;
 
 typedef enum {
@@ -1065,6 +1066,18 @@ Expr* nm_build_result(double fmin, Expr** vars, const double* vals,
                              const bool* is_int, size_t n);
 Expr* nm_build_infeasible(Expr** vars, size_t n);
 Expr* nm_minimize_driver(Expr* res, const char* fn_name);
+/* Levenberg-Marquardt over the residual list `resid` (a List of expressions
+ * in the k symbols vars) -- FindFit's LM core in residual-vector mode
+ * (find_fit.c): compiled residual and symbolic Jacobian, box projection,
+ * monitors.  x (k) is the start in and the result out.  bits > 0: refined by
+ * Gauss-Newton at that MPFR precision.  *result receives {sum of squares,
+ * {result_vars[j] -> value, ...}} (owned).  Returns 0 converged, 1
+ * MaxIterations reached, 2 stalled, -1 failed (not real at the start). */
+int find_fit_lm_residuals(Expr* resid, Expr** vars, size_t k, double* x,
+                          const FmBox* boxes, int64_t maxit, double ag, double pg,
+                          Expr* evalmon, Expr* stepmon, long bits,
+                          Expr** result_vars, Expr** result);
+
 /* FindMinimum's driver under another head's name (findmin_driver.c). */
 Expr* findmin_driver_named(Expr* res, const char* fn_name);
 Expr* builtin_nminimize(Expr* res);

@@ -821,9 +821,11 @@ static void test_reference_forms(void) {
                "- (3/4)^(1/3)] < 1.*^-6");
     check_true("With[{r = FindMinimum[(x-1)^2 + 3 (y+2)^2, {{x, 0, 1}, {y, 0, 1}}]}, "
                "Abs[(x /. Last[r]) - 1] < 1.*^-6 && Abs[(y /. Last[r]) + 2] < 1.*^-6]");
-    /* LevenbergMarquardt stays nimpl here (FindFit's own) */
+    /* LevenbergMarquardt on an objective that is not a sum of squares:
+     * FindMinimum::lmnsq and the QuasiNewton answer (sums of squares are
+     * FindFit's LM core; see tests/test_find_fit.c test_findmin_lm) */
     check_eq("Head[Quiet[FindMinimum[x^4 - 3 x, {x, 1}, Method -> \"LevenbergMarquardt\"]]]",
-             "FindMinimum");
+             "List");
 }
 
 /* B5: a Throw / Abort[] from a monitor or from the objective unwinds

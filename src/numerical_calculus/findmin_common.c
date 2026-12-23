@@ -239,7 +239,8 @@ static bool fm_apply_option_value(const char* name, Expr* rhs, FmOpts* opts) {
             if (strcmp(s, "TrustKrylov") == 0
              || strcmp(s, "trust-krylov") == 0)       { opts->method = FM_METHOD_TRUSTKRYLOV; return true; }
             if (strcmp(s, "LevenbergMarquardt") == 0
-             || strcmp(s, "InteriorPoint") == 0
+             || strcmp(s, "GaussNewton") == 0)        { opts->method = FM_METHOD_LM;          return true; }
+            if (strcmp(s, "InteriorPoint") == 0
              || strcmp(s, "LinearProgramming") == 0) {
                 fm_warn(g_fm_name, "nimpl", "Method \"%s\" is not yet implemented", s);
                 return false;

@@ -13,6 +13,47 @@
  *  Driver                                                              *
  * ------------------------------------------------------------------ */
 
+/* f as a sum of squares sum_i c_i e_i^2 (c_i >= 0 constants, e_i depending on
+ * the variables or not): the residual List {Sqrt[c_i] e_i}, owned; NULL when
+ * f is not of that form.  f is evaluated first, so Total[(model - y)^2] and
+ * Dot[r, r] arrive as a Plus of squares. */
+static Expr* fm_sum_of_squares(Expr* f, Expr** vars, size_t n) {
+    (void)vars; (void)n;
+    Expr* fe = eval_and_free(expr_copy(f));
+    if (!fe) return NULL;
+    size_t nt = head_is(fe, SYM_Plus) ? fe->data.function.arg_count : 1;
+    Expr* const* terms = head_is(fe, SYM_Plus) ? fe->data.function.args : &fe;
+    Expr** res = calloc(nt ? nt : 1, sizeof(Expr*));
+    bool ok = true;
+    for (size_t i = 0; i < nt && ok; i++) {
+        Expr* t = terms[i];
+        Expr* c = NULL;
+        Expr* sq = t;
+        if (head_is(t, SYM_Times) && t->data.function.arg_count == 2 &&
+            expr_is_numeric_quantity(t->data.function.args[0])) {
+            c = t->data.function.args[0];
+            sq = t->data.function.args[1];
+        }
+        double cv = 1.0;
+        if (c && (!fm_expr_to_double_real(c, &cv) || cv < 0.0)) { ok = false; break; }
+        if (head_is(sq, SYM_Power) && sq->data.function.arg_count == 2 &&
+            sq->data.function.args[1]->type == EXPR_INTEGER && sq->data.function.args[1]->data.integer == 2) {
+            Expr* e = expr_copy(sq->data.function.args[0]);
+            res[i] = c ? eval_and_free(expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+                             expr_new_function(expr_new_symbol(SYM_Sqrt), (Expr*[]){ expr_copy(c) }, 1), e }, 2))
+                       : e;
+        } else if (!c && expr_is_numeric_quantity(t) && fm_expr_to_double_real(t, &cv) && cv >= 0.0) {
+            res[i] = eval_and_free(expr_new_function(expr_new_symbol(SYM_Sqrt), (Expr*[]){ expr_copy(t) }, 1));
+        } else ok = false;
+    }
+    Expr* out = NULL;
+    if (ok) out = expr_new_function(expr_new_symbol(SYM_List), res, nt);
+    else for (size_t i = 0; i < nt; i++) if (res[i]) expr_free(res[i]);
+    free(res);
+    expr_free(fe);
+    return out;
+}
+
 static Expr* findmin_driver(Expr* res, const char* fn_name) {
     g_fm_name = fn_name;
     if (!res || res->type != EXPR_FUNCTION) return NULL;
@@ -461,6 +502,45 @@ static Expr* findmin_driver(Expr* res, const char* fn_name) {
      * returned x -> 3. for FindMinimum[{(x - 3)^2, x <= 1}, {x, 5}], started
      * outside its one-sided box, and refused 2 x <= 2 outright.  The
      * {x, x0, xmin, xmax} form keeps Brent: its two bounds are a bracket. */
+    /* Method -> "LevenbergMarquardt": a sum of squares sum_i c_i e_i^2 is
+     * minimised as the residual vector {Sqrt[c_i] e_i} by FindFit's LM core
+     * (find_fit_lm_residuals), refined at a WorkingPrecision by its Gauss-Newton
+     * steps (this objective's MPFR quasi-Newton stopped at 1e-12 with lstol).
+     * Not a sum of squares, or general constraints: ::lmnsq / ::lmcons and
+     * QuasiNewton. */
+    if (opts.method == FM_METHOD_LM) {
+        Expr* resid = ngens > 0 ? NULL : fm_sum_of_squares(f_raw, vars, n);
+        if (!resid) {
+            if (ngens > 0)
+                fm_warn(fn_name, "lmcons", "Method -> \"LevenbergMarquardt\" does not take general "
+                        "constraints; Method -> \"QuasiNewton\" is used instead.");
+            else
+                fm_warn(fn_name, "lmnsq", "The objective is not a sum of squares; "
+                        "Method -> \"QuasiNewton\" is used instead of \"LevenbergMarquardt\".");
+            opts.method = FM_METHOD_QUASINEWTON;
+        } else {
+            bool any_box = false;
+            for (size_t i = 0; i < n; i++) any_box |= boxes[i].has_lo || boxes[i].has_hi;
+            long lm_bits = 0;
+#ifdef USE_MPFR
+            if (opts.prec_mode == FM_PREC_MPFR) lm_bits = opts.wp_bits;
+#endif
+            Expr* lm_res = NULL;
+            int st = find_fit_lm_residuals(resid, vars, n, x_vec, any_box ? boxes : NULL,
+                                           opts.max_iter, opts.acc_goal_digits, opts.prec_goal_digits,
+                                           opts.eval_monitor, opts.step_monitor, lm_bits,
+                                           indexed ? orig_vars : vars, &lm_res);
+            expr_free(resid);
+            if (st < 0 || !lm_res) {
+                if (lm_res) expr_free(lm_res);
+                fm_warn(fn_name, "nrnum", "The residuals are not real numbers at the starting point.");
+                goto cleanup;
+            }
+            if (st == 1) fm_warn_maxit(&opts);
+            result_out = lm_res;
+            goto cleanup;
+        }
+    }
     FmMethod method = opts.method;
     if (method == FM_METHOD_AUTOMATIC) {
         method = (n == 1 && !cons) ? FM_METHOD_BRENT : FM_METHOD_QUASINEWTON;

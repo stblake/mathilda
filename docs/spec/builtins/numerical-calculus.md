@@ -3233,7 +3233,18 @@ last (`a_prev (g.d)_prev / (g.d)`); it converges linearly and so meets
 `MaxIterations` (`cvmit`) on badly scaled problems, as steepest descent must.
 General constraints go through the augmented-Lagrangian wrapper; at a higher
 `WorkingPrecision` it falls back to QuasiNewton with `FindMinimum::nimpl`.
-`"LevenbergMarquardt"` remains `FindMinimum::nimpl`.  Brent
+`"LevenbergMarquardt"` (alias `"GaussNewton"`) takes an objective that is a sum
+of squares `Σ c_i e_i^2` (`c_i >= 0`; a `Plus` of squares after evaluation, so
+`Total[(model - y)^2]` and `Dot[r, r]` qualify). It minimises the residual
+vector `{Sqrt[c_i] e_i}` with FindFit's Levenberg-Marquardt core:
+- a compiled residual and symbolic Jacobian;
+- box projection and monitors;
+- at a `WorkingPrecision`, Gauss-Newton refinement by `LeastSquares` at that
+  precision. On the exponential fit, the MPFR quasi-Newton stopped about 1e-12
+  away with `lstol`.
+
+Any other objective is `FindMinimum::lmnsq`, and general constraints are
+`FindMinimum::lmcons`; both run QuasiNewton instead.  Brent
 is golden-section search with parabolic interpolation (derivative-free),
 QuasiNewton is BFGS with Armijo backtracking line search (the sufficient
 decrease `f(x + a d) <= f(x) + 1e-4 a g.d`; only a step the box projection
@@ -3925,6 +3936,10 @@ then refines:
 | `FindFit::lstol` | no decrease of the residual available above the goals |
 | `FindFit::nsmooth` | a non-smooth fit kept at machine precision, or `Method -> "Newton"` on a non-smooth objective |
 | `FindFit::wprec`, `FindFit::norm`, `FindFit::reg` | option values |
+
+A `Throw` or `Abort[]` from a monitor or from the model itself unwinds FindFit:
+`Catch[FindFit[..., EvaluationMonitor :> Throw[v]]]` is `v`, and no message
+follows the unwind.
 
 Messages from FindMinimum and NMinimize carry the `FindFit` head. Everything
 routes through `mth_message`, so `Quiet` and `Check` see it. A malformed call

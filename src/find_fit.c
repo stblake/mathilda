@@ -91,6 +91,17 @@
  *  Small helpers                                                      *
  * ================================================================== */
 
+/* FindFit's messages: none once a Throw / Abort from the user's code is
+ * unwinding the call (a cvmit or nrnum after it is noise, and the call's
+ * value is the thrown one). */
+static void ff_msg(const char* tag, const char* fmt, ...) {
+    if (eval_unwind_pending()) return;
+    va_list ap;
+    va_start(ap, fmt);
+    mth_message_v(0, FF, tag, fmt, ap);
+    va_end(ap);
+}
+
 static bool ff_is_list(const Expr* e) { return head_is(e, SYM_List); }
 static size_t ff_len(const Expr* e) {
     return (e && e->type == EXPR_FUNCTION) ? e->data.function.arg_count : 0;
@@ -515,6 +526,12 @@ static bool ff_interp(FfProblem* P, Expr* e, const double* p, double* out) {
     for (size_t c = 0; c < d; c++) env_set(env, P->vsym[c]->data.symbol.name, P->xcol[c]);
     Expr* r = eval_and_free(replace_bindings(e, env));
     env_free(env);
+    if (r && eval_is_inflight_unwind(r)) {   /* a Throw / Abort from the model */
+        arith_warnings_mute_pop();
+        eval_park_unwind(r);                 /* parks only outside the mute */
+        expr_free(r);
+        return false;
+    }
     if (r) { ok = ff_read_vector(r, n, out); expr_free(r); }
     if (!ok) {
         ok = true;
@@ -532,6 +549,12 @@ static bool ff_interp(FfProblem* P, Expr* e, const double* p, double* out) {
             }
             Expr* ri = eval_and_free(replace_bindings(e, pe));
             env_free(pe);
+            if (ri && eval_is_inflight_unwind(ri)) {
+                arith_warnings_mute_pop();
+                eval_park_unwind(ri);
+                expr_free(ri);
+                return false;
+            }
             double s = NAN;
             if (ri && ri->type == EXPR_REAL) s = ri->data.real;
             else if (!(ri && fit_value_to_double(ri, &s))) s = NAN;
@@ -563,7 +586,9 @@ static bool ff_run_scalar(FfProblem* P, CompiledProgram* const* progs, size_t m,
 
 /* f(x_i; p) for every point.  Fires the EvaluationMonitor. */
 static bool ff_eval_model(FfProblem* P, const double* p, double* out) {
+    if (eval_unwind_pending()) return false;   /* a Throw is unwinding: stop */
     ff_fire(P, P->evalmon, p);
+    if (eval_unwind_pending()) return false;
     if (ff_vec(P, -1, p, out)) return true;
     if (P->cscal && P->cscal[0] && P->cscal_ok) {
         double* cols[1] = { out };
@@ -2171,7 +2196,7 @@ static bool ff_parse_method(FfProblem* P, Expr* v) {
             return true;
         }
     } else {
-        mth_message(FF, "bdmtd", "Value of option Method is not Automatic, "
+        ff_msg("bdmtd", "Value of option Method is not Automatic, "
                     "\"LevenbergMarquardt\", NMinimize, or a FindMinimum method.");
         return false;
     }
@@ -2197,7 +2222,7 @@ static size_t ff_parse_pars(FfProblem* P, Expr* pars, double** p0_out) {
         if (one_spec) { single[0] = pars; items = single; m = 1; }
         else { items = pars->data.function.args; m = ff_len(pars); }
     } else { single[0] = pars; items = single; m = 1; }
-    if (m == 0) { mth_message(FF, "fitp", "The parameter list is empty."); return 0; }
+    if (m == 0) { ff_msg("fitp", "The parameter list is empty."); return 0; }
     P->porig = calloc(m, sizeof(Expr*));
     P->blo = calloc(m, sizeof(Expr*));
     P->bhi = calloc(m, sizeof(Expr*));
@@ -2232,7 +2257,7 @@ static size_t ff_parse_pars(FfProblem* P, Expr* pars, double** p0_out) {
         if (hi) expr_free(hi);
         if (!ok) {
             char* t = expr_to_string(items[j]);
-            mth_message(FF, "fitp", "%s is not a valid parameter specification.", t ? t : "?");
+            ff_msg("fitp", "%s is not a valid parameter specification.", t ? t : "?");
             free(t);
             P->k = j;
             free(p0); free(boxes);
@@ -2244,7 +2269,7 @@ static size_t ff_parse_pars(FfProblem* P, Expr* pars, double** p0_out) {
         for (size_t q = 0; q < j; q++)
             if (expr_eq(P->porig[j], P->porig[q])) {
                 char* t = expr_to_string(P->porig[j]);
-                mth_message(FF, "fitp", "The parameter %s is given more than once.", t ? t : "?");
+                ff_msg("fitp", "The parameter %s is given more than once.", t ? t : "?");
                 free(t);
                 P->k = m;
                 free(p0); free(boxes);
@@ -2269,11 +2294,11 @@ Expr* builtin_findfit(Expr* res) {
     if (npos < 4 || npos > 5) {
         if (npos > 5) {
             char* t = expr_to_string(args[5]);
-            mth_message(FF, "nonopt", "Options expected (instead of %s) beyond position 5 in "
+            ff_msg("nonopt", "Options expected (instead of %s) beyond position 5 in "
                         "FindFit. An option must be a rule or a list of rules.", t ? t : "?");
             free(t);
         } else {
-            mth_message(FF, "argrx", "FindFit called with %zu arguments; 4 or 5 arguments "
+            ff_msg("argrx", "FindFit called with %zu arguments; 4 or 5 arguments "
                         "are expected.", npos);
         }
         return NULL;
@@ -2291,7 +2316,7 @@ Expr* builtin_findfit(Expr* res) {
             for (size_t i = 0; i < ff_len(prop); i++) strs = strs && ff_at(prop, i)->type == EXPR_STRING; }
         if (!strs) {
             char* t = expr_to_string(prop);
-            mth_message(FF, "nonopt", "Options expected (instead of %s) beyond position 4 in "
+            ff_msg("nonopt", "Options expected (instead of %s) beyond position 4 in "
                         "FindFit. An option must be a rule or a list of rules.", t ? t : "?");
             free(t);
             return NULL;
@@ -2335,7 +2360,7 @@ Expr* builtin_findfit(Expr* res) {
                 continue;
             }
             if (v->type != EXPR_INTEGER || v->data.integer <= 0) {
-                mth_message(FF, "ioppm", "Value of option MaxIterations -> %s should be a "
+                ff_msg("ioppm", "Value of option MaxIterations -> %s should be a "
                             "positive integer or Automatic.", "the given value");
                 goto fail;
             }
@@ -2344,7 +2369,7 @@ Expr* builtin_findfit(Expr* res) {
         } else if (nm == SYM_AccuracyGoal || nm == SYM_PrecisionGoal) {
             double dg;
             if (!fm_parse_goal(v, &dg)) {
-                mth_message(FF, "ioppf", "Value of option %s should be a number, Automatic or Infinity.", nm);
+                ff_msg("ioppf", "Value of option %s should be a number, Automatic or Infinity.", nm);
                 goto fail;
             }
             if (nm == SYM_AccuracyGoal) ag = dg; else pg = dg;
@@ -2353,7 +2378,7 @@ Expr* builtin_findfit(Expr* res) {
             if (v->type == EXPR_STRING && strcmp(v->data.string, "FiniteDifference") == 0) P->fd = true;
             else if (ff_is_list(v)) P->user_grad = v;
             else if (!(v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic)) {
-                mth_message(FF, "gdsm", "Value of option Gradient should be Automatic, "
+                ff_msg("gdsm", "Value of option Gradient should be Automatic, "
                             "\"FiniteDifference\" or a list of derivatives of the model.");
                 goto fail;
             }
@@ -2363,7 +2388,7 @@ Expr* builtin_findfit(Expr* res) {
             P->fm_opts[P->nfm_opts++] = o;
         } else {
             char* t = expr_to_string(o);
-            mth_message(FF, "optx", "Unknown option %s in FindFit.", t ? t : "?");
+            ff_msg("optx", "Unknown option %s in FindFit.", t ? t : "?");
             free(t);
             goto fail;
         }
@@ -2388,7 +2413,7 @@ Expr* builtin_findfit(Expr* res) {
     /* ---- data, variables ---- */
     if (!fit_read_numeric_data(data, &P->n, &P->d, &P->X, &P->y)) {
         char* t = expr_to_string(data);
-        mth_message(FF, "fitd", "The first argument %s%s in FindFit is not a list or a "
+        ff_msg("fitd", "The first argument %s%s in FindFit is not a list or a "
                     "rectangular array of real numbers.", t && strlen(t) < 60 ? t : "",
                     t && strlen(t) < 60 ? "" : "(data)");
         free(t);
@@ -2397,7 +2422,7 @@ Expr* builtin_findfit(Expr* res) {
     {
         size_t nv = ff_is_list(vars) ? ff_len(vars) : 1;
         if (nv != P->d) {
-            mth_message(FF, "fdss", "Number of coordinates (%zu) is not equal to the number "
+            ff_msg("fdss", "Number of coordinates (%zu) is not equal to the number "
                         "of variables (%zu).", P->d, nv);
             goto fail;
         }
@@ -2406,7 +2431,7 @@ Expr* builtin_findfit(Expr* res) {
             Expr* s = ff_is_list(vars) ? ff_at(vars, c) : vars;
             if (s->type != EXPR_SYMBOL) {
                 char* t = expr_to_string(s);
-                mth_message(FF, "ivar", "%s is not a valid variable.", t ? t : "?");
+                ff_msg("ivar", "%s is not a valid variable.", t ? t : "?");
                 free(t);
                 goto fail;
             }
@@ -2440,7 +2465,7 @@ Expr* builtin_findfit(Expr* res) {
         for (size_t c = 0; c < P->d; c++)
             if (expr_eq(P->porig[j], P->vsym[c])) {
                 char* t = expr_to_string(P->vsym[c]);
-                mth_message(FF, "fitp", "%s is both a parameter and a variable.", t ? t : "?");
+                ff_msg("fitp", "%s is both a parameter and a variable.", t ? t : "?");
                 free(t);
                 goto fail;
             }
@@ -2456,7 +2481,7 @@ Expr* builtin_findfit(Expr* res) {
                            : expr_copy(P->model_user);
         if (P->user_grad) {
             if (ff_len(P->user_grad) != P->k) {
-                mth_message(FF, "gdsm", "The Gradient list must have one derivative per parameter.");
+                ff_msg("gdsm", "The Gradient list must have one derivative per parameter.");
                 goto fail;
             }
             Expr* g = indexed ? nm_subst(P->user_grad, P->porig, P->psym, P->k)
@@ -2473,7 +2498,7 @@ Expr* builtin_findfit(Expr* res) {
         Expr* cps = any_indexed ? nm_subst(P->cons, P->porig, P->psym, P->k) : expr_copy(P->cons);
         if (!ff_cons_symbols_ok(P, cps)) {
             char* t = expr_to_string(P->cons);
-            mth_message(FF, "fitc", "The constraints %s involve symbols that are not parameters.",
+            ff_msg("fitc", "The constraints %s involve symbols that are not parameters.",
                         t ? t : "?");
             free(t);
             expr_free(cps);
@@ -2515,7 +2540,7 @@ Expr* builtin_findfit(Expr* res) {
     bool linear = P->method == FF_M_AUTO && !P->cons && !P->boxes && !P->evalmon &&
                   !P->stepmon && ff_is_linear(P);
     if (P->wp_bits < 0 && !linear) {
-        mth_message(FF, "wprec", "WorkingPrecision -> Infinity requires a model that is "
+        ff_msg("wprec", "WorkingPrecision -> Infinity requires a model that is "
                     "linear in the parameters.");
         goto fail;
     }
@@ -2545,16 +2570,16 @@ Expr* builtin_findfit(Expr* res) {
             if (st == FF_LM_FAIL) {
                 if (!general) {
                     free(p_user);
-                    mth_message(FF, "nrnum", "The model could not be evaluated to real "
+                    ff_msg("nrnum", "The model could not be evaluated to real "
                                 "numbers at the data points for the current parameter values.");
                     goto fail;
                 }
                 memcpy(p, p_user, sizeof(double) * P->k);   /* start the general solver as given */
             } else if (!general && st == FF_LM_MAXIT) {
-                mth_message(FF, "cvmit", "Failed to converge to the requested accuracy or "
+                ff_msg("cvmit", "Failed to converge to the requested accuracy or "
                             "precision within %lld iterations.", (long long)P->maxit);
             } else if (!general && st == FF_LM_STALL) {
-                mth_message(FF, "lstol", "The line search decreased the step size to within "
+                ff_msg("lstol", "The line search decreased the step size to within "
                             "the tolerance specified by AccuracyGoal and PrecisionGoal but was "
                             "unable to find a sufficient decrease in the norm of the residual.");
             }
@@ -2572,12 +2597,12 @@ Expr* builtin_findfit(Expr* res) {
                       fit_convex_init(&cvx, &P->fo, P->k);
         if (cvx_ok) {
             if (newton)
-                mth_message(FF, "nsmooth", "Newton's method needs a smooth objective; "
+                ff_msg("nsmooth", "Newton's method needs a smooth objective; "
                             "the non-smooth fit was solved by reweighted least squares.");
             bool okc = ff_solve_convex(P, &cvx, p);
             fit_convex_free(&cvx);
             if (!okc) {
-                mth_message(FF, "nrnum", "The model could not be evaluated to real "
+                ff_msg("nrnum", "The model could not be evaluated to real "
                             "numbers at the data points for the current parameter values.");
                 goto fail;
             }
@@ -2640,7 +2665,7 @@ Expr* builtin_findfit(Expr* res) {
                  * answer stands, labelled as such, rather than 30 digits of
                  * which most are wrong. */
                 ok = false;
-                mth_message(FF, "nsmooth", "The objective is not smooth; the fit was "
+                ff_msg("nsmooth", "The objective is not smooth; the fit was "
                             "computed with machine precision.");
             } else if (general) {
                 ok = ff_general_explicit(P, p, P->wp_bits, vals);
@@ -2692,6 +2717,89 @@ fail:
     free(p);
     ff_problem_free(P);
     return out;
+}
+
+/* ================================================================== *
+ *  FindMinimum[..., Method -> "LevenbergMarquardt"]                    *
+ * ================================================================== */
+
+int find_fit_lm_residuals(Expr* resid, Expr** vars, size_t k, double* x,
+                          const FmBox* boxes, int64_t maxit, double ag, double pg,
+                          Expr* evalmon, Expr* stepmon, long bits,
+                          Expr** result_vars, Expr** result) {
+    *result = NULL;
+    if (!ff_is_list(resid) || k == 0) return -1;
+    FfProblem* P = calloc(1, sizeof(FfProblem));
+    P->id = g_ff_next_id++;
+    P->n = ff_len(resid);
+    P->d = 0;                                /* residual-vector mode: no data variables */
+    P->k = k;
+    P->y = calloc(P->n ? P->n : 1, sizeof(double));
+    P->psym = calloc(k, sizeof(Expr*));
+    P->porig = calloc(k, sizeof(Expr*));
+    P->pfresh = calloc(k, sizeof(bool));
+    for (size_t j = 0; j < k; j++) { P->psym[j] = expr_copy(vars[j]); P->porig[j] = expr_copy(vars[j]); }
+    P->model = expr_copy(resid);
+    P->model_user = expr_copy(resid);
+    if (boxes) { P->boxes = malloc(sizeof(FmBox) * k); memcpy(P->boxes, boxes, sizeof(FmBox) * k); }
+    fit_opts_init(&P->fo);
+    P->maxit = maxit > 0 ? maxit : FF_DEFAULT_MAXIT;
+    P->ag = ag >= 0.0 ? ag : NUMERIC_MACHINE_PRECISION_DIGITS / 2.0;
+    P->pg = pg >= 0.0 ? pg : NUMERIC_MACHINE_PRECISION_DIGITS / 2.0;
+    P->evalmon = evalmon;
+    P->stepmon = stepmon;
+    P->wp_bits = bits;
+    ff_register(P);
+    ff_prepare_derivs(P);
+    ff_prepare_compile(P);
+    double F = 0.0;
+    FfLmStatus st = ff_lm(P, x, &F);
+    ff_unbind(P);
+    Expr** vals = NULL;
+    Expr* fexpr = NULL;
+    if (st != FF_LM_FAIL) {
+        vals = calloc(k, sizeof(Expr*));
+#ifdef USE_MPFR
+        /* at the working precision: the residuals' own numbers (the data in
+         * them) numericalised there, as FindMinimum does its objective */
+        if (bits > 0) {
+            NumericSpec sp; sp.mode = NUMERIC_MODE_MPFR; sp.bits = bits;
+            Expr* m2 = numericalize(P->model, sp);
+            expr_free(P->model); P->model = m2;
+            if (P->dmodel)
+                for (size_t j = 0; j < k; j++) {
+                    Expr* d2 = numericalize(P->dmodel[j], sp);
+                    expr_free(P->dmodel[j]); P->dmodel[j] = d2;
+                }
+        }
+        if (bits > 0 && ff_refine_mpfr(P, x, bits, vals)) {
+            /* the sum of squares at the refined point, at the working precision */
+            Expr** xs = NULL; Expr* ys = NULL;
+            ff_data_lists(P, bits, &xs, &ys);
+            Expr* r = ff_mpfr_column(P, P->model, vals, xs);
+            ff_free_exprs(xs, 0);
+            expr_free(ys);
+            if (r) fexpr = eval_and_free(ff_fn1(SYM_Total, ff_fn2(SYM_Power, r, expr_new_integer(2))));
+        } else
+#endif
+        {
+            for (size_t j = 0; j < k; j++) { if (vals[j]) expr_free(vals[j]); vals[j] = expr_new_real(x[j]); }
+            fexpr = expr_new_real(F);
+        }
+        if (!fexpr) fexpr = expr_new_real(F);
+        Expr** rl = malloc(sizeof(Expr*) * k);
+        for (size_t j = 0; j < k; j++) rl[j] = ff_fn2(SYM_Rule, expr_copy(result_vars[j]), vals[j]);
+        free(vals);
+        *result = ff_list_take((Expr*[]){ fexpr, ff_list_take(rl, k) }, 2);
+        free(rl);
+    }
+    ff_problem_free(P);
+    switch (st) {
+        case FF_LM_CONV:  return 0;
+        case FF_LM_MAXIT: return 1;
+        case FF_LM_STALL: return 2;
+        default:          return -1;
+    }
 }
 
 /* ================================================================== *

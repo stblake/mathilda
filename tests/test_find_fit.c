@@ -471,6 +471,46 @@ void test_adv_constraints_forms(void) {
        "MachineNumberQ[a /. FindFit[m, a Exp[b x], {a, b}, x]] && MachineNumberQ[First[Fit[m, {1, x}, x, \"BestFitParameters\"]]]]");
 }
 
+/* #7: a Throw / Abort from a monitor or the model unwinds FindFit (the fit
+ * came back, or the Throw became a hidden constraint) */
+void test_adv_throw(void) {
+    ok("MatchQ[Catch[" FIT9 ", EvaluationMonitor :> If[a > 1.5, Throw[{\"t\", a}]]]], {\"t\", _Real}]");
+    assert_eval_eq("Catch[" FIT9 ", StepMonitor :> Throw[\"s\"]]]", "\"s\"", 0);
+    assert_eval_eq("Catch[FindFit[d9, a Exp[b x] + If[a > 1.5, Throw[\"m\"], 0], {a, b}, x]]", "\"m\"", 0);
+    assert_eval_eq("Catch[" FIT9 ", NormFunction -> (Norm[#, 1] &), EvaluationMonitor :> Throw[\"l1\"]]]", "\"l1\"", 0);
+    assert_eval_eq("Catch[FindFit[d9, {a Exp[b x], a + b == 2.3}, {a, b}, x, EvaluationMonitor :> Throw[\"c\"]]]", "\"c\"", 0);
+    assert_eval_eq("CheckAbort[" FIT9 ", EvaluationMonitor :> Abort[]], \"ab\"]", "\"ab\"", 0);
+    /* nothing reported after the unwind */
+    assert_eval_eq("Check[Catch[" FIT9 ", StepMonitor :> Throw[1]]], \"msg\"]", "1", 0);
+}
+
+/* FindMinimum[..., Method -> "LevenbergMarquardt"] runs FindFit's LM core on
+ * the residuals of a sum of squares (it was FindMinimum::nimpl) */
+void test_findmin_lm(void) {
+    run("obj9 = Total[(a Exp[b d9[[All, 1]]] - d9[[All, 2]])^2];");
+    ok("Module[{r = FindMinimum[obj9, {{a, 1}, {b, 0.1}}, Method -> \"LevenbergMarquardt\"]}, "
+       "Abs[(a /. r[[2]]) - 1.9974328293013] < 10^-10 && Abs[r[[1]] - 0.02187803524291] < 10^-12]");
+    ok("Module[{r = FindMinimum[(x - 1)^2 + 100 (y - x^2)^2, {{x, -1.2}, {y, 1}}, Method -> \"LevenbergMarquardt\"]}, "
+       "Max[Abs[({x, y} /. r[[2]]) - {1, 1}]] < 10^-8]");
+    /* a box, indexed variables, a constant term */
+    assert_eval_eq("FindMinimum[(x - 3)^2 + (y + 1)^2, {{x, 0, -10, 1}, {y, 0}}, Method -> \"LevenbergMarquardt\"]",
+                   "{4.0, {x -> 1.0, y -> -1.0}}", 0);
+    assert_eval_eq("FindMinimum[(c[1] - 2)^2 + 3 (c[2] + 1)^2 + 4, {c[1], c[2]}, Method -> \"LevenbergMarquardt\"]",
+                   "{4.0, {c[1] -> 2.0, c[2] -> -1.0}}", 0);
+    /* at a WorkingPrecision: FindFit's Gauss-Newton refinement (the MPFR
+     * quasi-Newton stopped at 1e-12 with lstol here) */
+    ok("Module[{r = FindMinimum[obj9, {{a, 1}, {b, 0.1}}, Method -> \"LevenbergMarquardt\", WorkingPrecision -> 30], "
+       "f = FindFit[d9, a Exp[b x], {a, b}, x, WorkingPrecision -> 30]}, "
+       "Abs[(a /. r[[2]]) - (a /. f)] < 10^-26 && Precision[a /. r[[2]]] > 25]");
+    /* not a sum of squares / general constraints: a message and QuasiNewton */
+    assert_eval_eq("Check[FindMinimum[Sin[x] + x^2, {x, 1}, Method -> \"LevenbergMarquardt\"], \"msg\"]", "\"msg\"", 0);
+    ok("Abs[(x /. Quiet[FindMinimum[Sin[x] + x^2, {x, 1}, Method -> \"LevenbergMarquardt\"]][[2]]) + 0.4501836] < 10^-6");
+    ok("MatchQ[Quiet[FindMinimum[{obj9, a + b == 2.3}, {a, b}, Method -> \"LevenbergMarquardt\"]], {_Real, {a -> _Real, b -> _Real}}]");
+    ok("cnt = 0; FindMinimum[obj9, {{a, 1}, {b, 0.1}}, Method -> \"LevenbergMarquardt\", EvaluationMonitor :> cnt++]; cnt > 3");
+    assert_eval_leak_free("FindMinimum[obj9, {{a, 1}, {b, 0.1}}, Method -> \"LevenbergMarquardt\"]");
+    assert_eval_leak_free("FindMinimum[obj9, {{a, 1}, {b, 0.1}}, Method -> \"LevenbergMarquardt\", WorkingPrecision -> 25]");
+}
+
 /* ---- memory: every arm, every property, every error path ---- */
 
 void test_no_leaks(void) {
@@ -524,6 +564,8 @@ int main(void) {
     TEST(test_adv_scale_invariance);
     TEST(test_adv_convex_optimality);
     TEST(test_adv_constraints_forms);
+    TEST(test_adv_throw);
+    TEST(test_findmin_lm);
     TEST(test_no_leaks);
 
     printf("All FindFit tests passed!\n");
