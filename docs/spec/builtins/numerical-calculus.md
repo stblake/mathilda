@@ -2540,72 +2540,73 @@ precision, `2K+1` at higher precision; `3` keeps the cubic Hermite),
 `Options[NDSolve]` returns the full default list; the `Automatic` sentinels
 above are what the solver resolves internally when an option is omitted.
 
-### Arbitrary precision
+### Arbitrary precision (`WorkingPrecision -> n`)
 
-`WorkingPrecision -> p` (with `p > $MachinePrecision`) runs a dedicated MPFR
-integrator whose state, independent variable, and step size are all carried at a
-guard-padded precision, so non-autonomous right-hand sides are evaluated at full
-precision. The initial point, the initial values and the interval ends are read
-at that precision from the expressions given (`y[N[1/3, 50]] == N[1/7, 50]` is
-not cut to 16 digits).
+With `WorkingPrecision` above `MachinePrecision`, all of the following are
+MPFR numbers at the working precision plus 64 guard bits:
 
-**Taylor series (the Automatic method).** With `Method` Automatic, a right-hand
-side built from `+`, `*`, powers with a constant exponent (integer powers by
-multiplication, so `y^3` is fine where `y = 0`), `Exp`, `Log`, `Sqrt`, `Sin`,
-`Cos`, `Tan`, `Sinh`, `Cosh`, `Tanh`, `ArcTan`, `Abs`, `Max` and `Min` (as
-`Max[a, b] = (a + b + Abs[a - b])/2`, so a step ends where the larger argument
-changes, and `Max[y, 0]^(3/2)` on the branch `y < 0` is the zero series) is integrated by a
-Taylor-series method: at every step the solution's Taylor coefficients to order
-`p ≈ ln(1/tol)/2 + 2` (at most 31) are computed exactly by automatic
-differentiation, the step is the radius where the last two terms fall below the
-tolerance, `h = 0.9 min_{k=p-1,p} (tol/|c_k|)^(1/k)`, and the node keeps its
-derivatives through order `K = (p+1)/2`, so the `InterpolatingFunction` is a
-degree-`2K+1` Hermite interpolant as accurate between nodes as at them.
-Subexpressions that repeat (`Sin[p]`, `rho[p]^2`, …) are one node of the
-differentiation tape, and `a^n` shares the powers of `a`. At 40 digits the
-ISSAC '97 problem 10 system (`y'' == x^3 + y^3 + y'^3`) needs 13 steps to
-`x = 6/5` and the polar form of it 35 steps over `[-Pi/2, Pi/4]`; closed-form
-checks (`1/(1-x)`, `Exp[Sin[x]]`, `ArcTan`, `Sec`, `Cosh`, `Exp[Exp[x]]`,
-`Cos` over `[0, 10]` at 50 digits) agree to the goal between nodes. A
-singularity shows as the step collapsing (`NDSolve::ndsz`), and the solution
-ends there: "effectively zero" is a step below a few hundred ulps of `t` at the
-*returned* precision, so toward a singular endpoint (the Gauss equation
-`x (1 - x) y'' + ... == 0` integrated to `x = 1`) the solution stops ~10^-27
-short of it at 30 digits instead of producing nodes that round onto the
-endpoint. Evaluating such a solution past its end (with `dmval`) falls back
-to the end node's own series where the continued interpolant departs from it
-(see `InterpolatingFunction`), which recovers `y(1)` to the working precision
-when `y` is continuous there; `y'(1)`, which has an unbounded derivative, only
-to `(10^-27)^(1/6)`.
+- the state, `t` and the step `h`;
+- every method coefficient (exact rationals, or roots computed at the working precision);
+- the right-hand side and the Jacobian;
+- the Newton iterations and the linear solves;
+- the tolerances `10^-PrecisionGoal` and `10^-AccuracyGoal`. A goal of 320 digits works,
+  although `10^-320` is not a double.
 
-`Abs[a]` is `s a` with `s` the sign of `a` on the side being integrated into;
-its Taylor series is exact up to the next zero of `a`, so a step that would
-cross a zero of an `Abs` argument is cut to end on it (the zero of the step's
-series for `a`, by bisection to the working precision), and the next step
-starts on the other branch. A fractional power of that zero (`Abs[y]^(3/2)`,
-Lane-Emden `n = 3/2`) has no Taylor series at all; that point is crossed by
-adaptive DOPRI5 steps (the nodes still carry their exact derivatives) until
-the series step is the longer again. Lane-Emden `n = 3` and `n = 3/2` to their
-first zeros at 30 digits: 1.7 s and 4.4 s with DOPRI5, 0.04 s and 0.1 s now,
-the zeros correct to 21 digits. Outside that vocabulary, with an `EvaluationMonitor`, or with a
-named method, the Runge-Kutta/BDF integrators below are used.
+Only the step-size heuristics and the O(1) error ratios are doubles. The goals default to
+`WorkingPrecision/2`, as in the reference.
 
-Explicit methods use the adaptive DOPRI5 pair (or fixed RK4), its tableau
-rounded once to the working precision from the exact rationals (the double
-tableau satisfies the order conditions only to ~1e-17, which was the floor of
-the answer however high `WorkingPrecision` was set), started from the initial
-point and values at the working precision and landing exactly on the interval
-end;
-**stiff (implicit/multistep) methods run the MPFR variable-order BDF** — the
-state, node times, coefficients, Newton residual and linear solve are all MPFR
-(the Jacobian stays double, since its accuracy only affects Newton's convergence
-rate, not the root), so a stiff problem — where the explicit integrator would
-need an impractically tiny step — is solved to full working precision (e.g. a
-`1000`-stiff forced oscillator at `WorkingPrecision -> 30` reaches ~1e-19). Note
-that accuracy at the achieved node values is bounded by `PrecisionGoal` (default
-`p/2`), and interior interpolated values are bounded by the cubic-Hermite
-interpolation order — query at an MPFR abscissa (`u[N[t, p]]`) to read a
-high-precision node. High precision needs a larger `MaxSteps`.
+**Right-hand side.** It is evaluated without the interpreter, through one of these, in
+order:
+
+1. A flattened, CSE-shared operation tape. It covers `+`, `*`, powers, `Exp`, `Log`, the
+   trigonometric and hyperbolic functions, `ArcTan`, `Abs`, `Max` and `Min`.
+2. One compiled arbitrary-precision program per component (`Compile[]`'s MPFR subset).
+3. The interpreter, for an `EvaluationMonitor` or an RHS outside the compilable subset.
+
+The Jacobian is `D[f_i, y_j]` and `D[f_i, t]`, taken symbolically once and evaluated by the
+same tiers. When the right-hand side cannot be differentiated symbolically, MPFR forward
+differences are used.
+
+**Methods.** `Method` is honoured by name, with its sub-options:
+
+| Method | At WorkingPrecision n |
+|---|---|
+| `Automatic` (also given explicitly) | Taylor series when the RHS is in the tape vocabulary, else `"Extrapolation"`. The Taylor order is the work optimum ln(1/tol)/2, about 1.15 x the goal digits and up to 160. The step comes from the last two terms. Dense output is degree-31 Hermite, with interior nodes from the step's own series when the order exceeds 31. For systems of up to ~5 equations, a stiffness test runs every 200 steps: it asks whether a Radau IIA step 100 times longer meets the goal, and if so Radau IIA takes over |
+| `"Taylor"` | the Taylor-series integrator (`NDSolve::mptaylor` and Extrapolation when the RHS is outside its vocabulary) |
+| `"ExplicitRungeKutta"` | exact embedded pairs by `"DifferenceOrder"`: 2 Heun-Euler 2(1), 3 Bogacki-Shampine 3(2), 4 classical RK4 (step doubling), 5 Dormand-Prince 5(4), 6-7 Fehlberg 7(8), 8 (the default here) Fehlberg 8(7) |
+| `"ExplicitEuler"`, `"ExplicitMidpoint"`, `"ExplicitModifiedMidpoint"`, `"RK4"`, `"RungeKutta"` | that tableau, error-controlled by step doubling |
+| `"RK23"`, `"RK45"`/`"Dopri5"`, `"DOP853"`/`"Dop853"` | Bogacki-Shampine 3(2), Dormand-Prince 5(4) (FSAL), and Fehlberg 8(7) (DOP853's coefficients are irrational and published to 30 digits only) |
+| `"Extrapolation"` | `Method ->` `"ExplicitModifiedMidpoint"` (default; Gragg-Bulirsch-Stoer, `n_j = 2j`), `"ExplicitMidpoint"`, `"ExplicitEuler"`, `"LinearlyImplicitEuler"` (SEULEX), `"LinearlyImplicitMidpoint"` / `"LinearlyImplicitModifiedMidpoint"` (Bader-Deuflhard); ODEX order/step control with up to ~0.75 x goal digits columns; `"MaxDifferenceOrder"` |
+| `"LinearlyImplicitEuler"`, `"LinearlyImplicitMidpoint"`, `"LinearlyImplicitModifiedMidpoint"` | that base, extrapolated |
+| `"ImplicitRungeKutta"` | `"Coefficients" ->` `"ImplicitRungeKuttaGaussCoefficients"` (default), `"...RadauIACoefficients"`, `"...RadauIIACoefficients"`, `"...LobattoIIIACoefficients"`, `"...LobattoIIIBCoefficients"`, `"...LobattoIIICCoefficients"`; any `"DifferenceOrder"` (Automatic: about 0.6 x goal digits + 4). Nodes are polished Legendre roots and A, b solve the simplifying assumptions at the working precision; there is simplified Newton with the MPFR matrix I - h A (x) J, and step-doubling error control (full-order estimate) |
+| `"BackwardEuler"`, `"ImplicitMidpoint"`, `"ImplicitTrapezoid"`, `"Radau"` | Radau IIA s = 1, Gauss s = 1, Lobatto IIIA s = 2, Radau IIA s = 3 (order 5) |
+| `"BDF"`, `"NDF"`, `"IDA"` | variable-order (1-5) BDF with an MPFR Newton iteration and LU (symbolic MPFR Jacobian) |
+| `"StiffnessSwitching"`, `"LSODA"`, `"VODE"` | the Automatic driver: Taylor series, switching to Radau IIA when the series becomes stability-limited. Without the tape, Radau IIA throughout |
+| `"Adams"` | variable-step, variable-order (1-12) Adams-Bashforth-Moulton PECE. The weights are integrals of the Lagrange basis on the actual nodes, by Bjorck-Pereyra in MPFR. Dense output and events use the corrector's interpolant |
+| `"EventLocator"`, `"DoubleStep"`, `"FixedStep"` | their `Method` sub-method |
+| `"SymplecticPartitionedRungeKutta"` | separable `q' = F(t, p)`, `p' = G(t, q)`: the Stormer-Verlet step composed by triple jumps, `S(g1 h) S(g0 h) S(g1 h)` with `g1 = 1/(2 - 2^(1/(2k+1)))`. Any even `"DifferenceOrder"` (Automatic: about half the goal digits, at least 4); the coefficients are computed in MPFR, so energy is conserved to the working precision. `"PositionVariables"` names q (default: the unknowns of second-order equations). Fixed step: `StartingStepSize`, or one chosen at the start from the order-p local error. A non-separable system is declined (`NDSolve::mpsprk`) |
+| `"Projection"`, `"OrthogonalProjection"`, `"Splitting"`, `"Composition"`, `"LocallyExact"`, `"Shooting"`, `"Chasing"`, `"Collocation"`, `"FiniteElement"`, `"IndexReduction"`, `"ZVODE"` | declined: `NDSolve::mpmeth`, and the call stays unevaluated |
+
+**Dense output.** When the RHS is in the tape vocabulary, every node carries its exact
+derivatives `y'', ..., y^(K)`, computed by Taylor-mode automatic differentiation. K is about
+half the method's order, at most 15. The InterpolatingFunction is then a two-point Hermite
+interpolant of degree 2K+1. It is as accurate between the nodes as at them: 19 digits on a
+20-digit goal, for every method.
+
+When the RHS is outside the tape vocabulary, the nodes carry `y` and `y'` only. The
+values at the nodes keep full precision, but between nodes the interpolant is cubic.
+
+**Events.** `WhenEvent` works with every method. It is located on the method's own step,
+re-integrated to the trial point, so to the working precision.
+
+**Messages.**
+
+| Message | Meaning |
+|---|---|
+| `NDSolve::mpmeth` | a method that has no arbitrary-precision implementation |
+| `NDSolve::mptaylor` | the RHS is outside the Taylor vocabulary |
+| `NDSolve::mpord` | an ExplicitRungeKutta `"DifferenceOrder"` (6, or 9 and above) with no exact pair; the next available pair is used |
+| `NDSolve::mpsprk` | SymplecticPartitionedRungeKutta on a system that is not separable |
 
 ### Events (WhenEvent)
 
@@ -3211,6 +3212,17 @@ variable-order (1–5); Adams is adaptive variable-step but capped at order 2. W
 - `"StiffnessSwitching"`'s non-stiff side is the explicit Runge–Kutta pair and its default
   stiff side BDF (the reference pairs explicit and linearly implicit extrapolation).
 - ``Internal`NDSolveStatistics[]`` has no reference counterpart.
+- `Method -> "Taylor"`: an arbitrary-order Taylor-series integrator with exact node
+  derivatives. The reference has no such method. Mathilda uses it as its Automatic
+  high-precision method.
+- The scipy names `"RK23"`, `"RK45"`, `"Dopri5"`, `"DOP853"`, `"Dop853"`, `"Radau"`,
+  `"LSODA"`, `"VODE"` and `"NDF"` are accepted at arbitrary precision, as above.
+- At arbitrary precision `"DOP853"` is the exact Fehlberg 8(7) pair, not Hairer's 8(5,3).
+- At arbitrary precision `"SymplecticPartitionedRungeKutta"` uses triple-jump compositions
+  of Stormer-Verlet, not the reference's tabulated coefficient sets. They are exact at
+  every precision and available at every even order.
+- At arbitrary precision `"ExplicitRungeKutta"` defaults to order 8. The reference uses a
+  9(8) pair, which has no exact table here.
 
 ### Examples
 
