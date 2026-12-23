@@ -3174,6 +3174,73 @@ objects where the node polynomial is not solvable), machine numbers for
 combination at the working precision, conditions B(s), C(s) / D(s) solved at that
 precision).
 
+### Explicit methods (machine precision)
+
+All explicit one-step methods share one driver (`src/numerical_calculus/ndsolve_rk.c`):
+error-controlled steps on the WRMS norm of the embedded estimate, scaled by
+`10^-AccuracyGoal + 10^-PrecisionGoal |y|` (the larger of |y| at the two ends of the
+step, as scipy does); a PI controller, `fac = s err^(-k1/(q+1)) err_prev^(k2/(q+1))`,
+clamped to `StepSizeRatioBounds` (default `{1/8, 4}`, no growth right after a rejection). The
+scipy names `RK23`, `RK45` and `DOP853` use scipy's bounds `[0.2, 10]`, so their steps match
+scipy's. `DOPRI5`, the `Automatic` default, keeps its historical `[0.2, 5]`, so default answers
+are unchanged.
+`MaxSteps` counts accepted steps; `MaxStepSize`, `MaxStepFraction` (1/10 of the interval)
+and `StartingStepSize` as for every method. The step lands exactly on the interval end.
+`StepMonitor` is evaluated with `t` and the solution (`y[t]`, `y'[t]`, ...) bound to the
+accepted step.
+
+| Method | What it is |
+|---|---|
+| `"ExplicitRungeKutta"` | embedded pairs by `"DifferenceOrder"`: 1 Euler with the Heun estimate, 2 Heun-Euler 2(1), 3 Bogacki-Shampine 3(2) (scipy `RK23`), 4 a 4(3) pair, 5 Dormand-Prince 5(4) (scipy `RK45`), 6 Verner 6(5), 7 Verner 7(6), 8 Hairer's DOP853 8(5,3) (scipy `DOP853`), 9 Verner 9(8). `Automatic`: chosen from the precision goal as the reference does (4 up to `PrecisionGoal` 5, 7 at 6-7, 9 from the default 8 up) |
+| `"RK23"`, `"RK45"` / `"Dopri5"` / `"DOPRI5"`, `"DOP853"` / `"Dop853"` | the same pairs under scipy's and the `ode` class's names (Mathilda extensions) |
+| `"ExplicitEuler"`, `"ExplicitMidpoint"`, `"ExplicitModifiedMidpoint"`, `"RK4"` | fixed-step maps (Gragg's modified midpoint with its smoothing step: 3 evaluations a step). With `StartingStepSize -> h` they take exactly that step; without one they are made adaptive by step doubling (Mathilda extension; the reference takes a heuristic constant step) |
+| `"Extrapolation"` | Gragg-Bulirsch-Stoer extrapolation with ODEX order and step control. `Method ->` `"ExplicitModifiedMidpoint"` (default; extrapolation in h^2), `"ExplicitEuler"`, `"ExplicitMidpoint"` or any fixed-step map (in h). `"ExtrapolationSequence" ->` `Automatic` (2, 4, 6, ... for the midpoint rule; 1, 2, 3, ... otherwise), `"Harmonic"`, `"Romberg"`, `"Bulirsch"`, or an increasing list (even for the midpoint rule; `NDSolve::exseq` otherwise). `"MaxDifferenceOrder"`, `"MinDifferenceOrder"`, `"StartingDifferenceOrder"`, `"StepSizeRatioBounds"`, `"StepSizeSafetyFactors"`. The linearly implicit sub-methods belong to the stiff integrators |
+| `"DoubleStep"` | Richardson step doubling of a fixed-step `Method` (required: `NDSolve::nosubmtd`); `"LocalExtrapolation" -> True` (default) propagates the extrapolated value |
+| `"Projection"` | after every step of `Method` (default `"ExplicitRungeKutta"`) the state is projected orthogonally onto `{g(y) = g(y0)}` for `"Invariants" -> {g1, ...}` (simplified Newton on `G G^T`, G the invariants' gradient; compiled); `"MaxIterations"` |
+| `"OrthogonalProjection"` | after every step the `"Dimensions" -> {n, p}` matrix solution is replaced by its polar factor (the nearest matrix with orthonormal columns; Newton-Schulz) |
+| `"SymplecticPartitionedRungeKutta"` | for separable Hamiltonians, `"PositionVariables" -> {q1[t], ...}` (default: the functions of second-order equations). `"DifferenceOrder"` 1 (symplectic Euler), 2 (Störmer-Verlet), 3 (Ruth), 4, 6, 8, 10 (symmetric compositions of Störmer-Verlet with 5, 11, 19 and 35 stages); the reference's coefficient tables, kick first. Constant step: `StartingStepSize`, else `tol^(1/(p+1))`. `Automatic` order from the precision goal (8 at the default) |
+| `"Composition"` | `Method -> {m1, ...}`; one sub-method raised to `"DifferenceOrder"` 4, 6, 8, 10 by a symmetric composition (it must be symmetric of order 2: `{"SymplecticPartitionedRungeKutta", "DifferenceOrder" -> 2}`; `NDSolve::cord` otherwise), or `"Coefficients" -> {g1, ...}` (or a function f[p, prec]) step fractions |
+| `"Splitting"` | `"Equations" -> {eqs1, eqs2, ...}` (each a list `u'[t] == rhs_k` of the pieces of the vector field; a component a piece omits does not move), `Method -> {m1, m2, ...}` one per piece. Two pieces: Lie (1, 1); three (A B A): Strang (1/2, 1, 1/2), raised to `"DifferenceOrder"` 4.. by composition; or `"Coefficients"` |
+| `"LocallyExact"` | the exact flow of the system linearised at the step start, `y + h phi1(h J) f` (an exact compiled Jacobian, exp of the bordered matrix); exact on linear constant-coefficient systems |
+
+Sub-options of `"ExplicitRungeKutta"`: `"DifferenceOrder"`, `"EmbeddedDifferenceOrder"`
+(the pair's own; for DOP853 also 5), `"StepSizeControlParameters" -> {k1, k2}` (default
+`{1, 0}`, the elementary controller), `"StepSizeRatioBounds" -> {rmin, rmax}`,
+`"StepSizeSafetyFactors" -> {s1, s2}` (s1 is the safety factor, default 9/10),
+`"StiffnessTest" -> True` (Hairer's test: h|lambda| estimated from the last two stages at
+c = 1; after 15 steps beyond the pair's real stability boundary the integration stops with
+`NDSolve::ndstf`; `Automatic` is off), and `"Coefficients" -> f`, where
+`f[p, MachinePrecision]` gives `{A, b, c, e}` in the layout of
+``NDSolve`EmbeddedExplicitRungeKuttaCoefficients[p, prec]`` (A by rows 2..s, c from c2,
+e = b - bhat). An unknown sub-option is `NDSolve::moptx`, and the call stays unevaluated.
+
+**Dense output.** RK23, RK45 and DOP853 carry their own continuous extensions (cubic,
+Shampine's quartic, Hairer's degree 7 from three extra stages). `WhenEvent` reads the event
+time off them. With `InterpolationOrder -> All`, or when the right-hand side is outside the
+Taylor tape's vocabulary (so the result would otherwise be a cubic Hermite interpolant),
+each step adds an interior node from them.
+
+**Coefficients.** ``NDSolve`EmbeddedExplicitRungeKuttaCoefficients[p, Infinity]`` gives the
+pair exactly (rationals; `Sqrt[6]` in the Verner 9(8) nodes), and `MachinePrecision` gives
+machine numbers. Every pair except DOP853, whose coefficients exist only in decimals, is
+stored exactly in `src/numerical_calculus/ndsolve_rk_tableau.c`. That file is generated by
+`benchmarks/ndsolve/rk/gen/gen.py`, which checks every Butcher order condition (and the
+embedded order's) in exact arithmetic first.
+
+``NDSolve`ExplicitStatistics[]`` gives the accepted steps, rejected steps and
+right-hand-side evaluations of the last explicit run (a Mathilda extension). It also gives
+`"RightHandSide"`, which says how the right-hand side was evaluated:
+- `"Compiled"`: `Compile[]` programs;
+- `"LinearOperator"`: a constant-coefficient system of 32 or more equations, by one
+  banded BLAS product;
+- `"Interpreted"`: the evaluator (an `EvaluationMonitor`, or a construct the compiler
+  lacks).
+
+**Against scipy.** At the same tolerance the same pair takes the same steps: on the harmonic
+oscillator over [0, 10] at rtol = atol = 1e-8, RK23 takes 1136 steps (scipy 1136), RK45 94
+(94) and DOP853 17 (17), with the same end-point errors. On the Arenstorf orbit DOP853 takes
+106 (106). Each step is 10-100 times cheaper, because the RHS is compiled.
+
 ### Beyond / unlike the reference's NDSolve
 
 Supported: ODE initial-value problems — scalar, systems, and higher-order,
@@ -3223,6 +3290,16 @@ variable-order (1–5); Adams is adaptive variable-step but capped at order 2. W
   every precision and available at every even order.
 - At arbitrary precision `"ExplicitRungeKutta"` defaults to order 8. The reference uses a
   9(8) pair, which has no exact table here.
+- scipy names `"RK23"`, `"RK45"`, `"DOP853"` and the `ode` class's `"Dopri5"`, `"Dop853"`.
+- ExplicitRungeKutta orders 3, 5 and 8 are Bogacki-Shampine, Dormand-Prince and DOP853, so
+  step counts match scipy's. The reference uses its own 3(2) pair with radical coefficients,
+  a Bogacki-Shampine 5(4), and a Verner 8(7). `DifferenceOrder -> 1` is accepted (the
+  reference: `NDSolve::cstruct`).
+- `StiffnessTest` `Automatic` is off. The reference's test stops the Arenstorf orbit at
+  tolerance 1e-4 as "stiff".
+- Fixed-step maps without `StartingStepSize` are error-controlled by step doubling.
+- `"ExtrapolationSequence"` also accepts `"Harmonic"`, `"Romberg"` and `"Bulirsch"`.
+- `Composition` and `Splitting` accept a numeric list of step fractions as `"Coefficients"`.
 
 ### Examples
 
