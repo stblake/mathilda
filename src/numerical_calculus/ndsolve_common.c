@@ -12,6 +12,7 @@
 #include "ndsolve_taylor.h"     /* node derivatives for the dense output */
 #include "ndsolve_events.h"     /* WhenEvent location + actions */
 #include "ndsolve_delay.h"      /* delayed values of a DDE */
+#include "ndsolve_stiff.h"      /* [stiff] stiff/multistep family: steppers, loop, watchdog */
 #ifdef USE_LAPACK
 #include "../linalg/lapack.h"   /* dgbtrf_/dgbtrs_/dgetrf_/dgetrs_ */
 #endif
@@ -574,6 +575,19 @@ static const NdStepper* const nd_steppers[] = {
     &nd_stepper_implicit_trapezoid,
     &nd_stepper_bdf,
     &nd_stepper_adams,
+    /* [stiff] the stiff/multistep family (ndsolve_stiff.h) */
+    &nd_stepper_irk,
+    &nd_stepper_radau,
+    &nd_stepper_implicit_midpoint,
+    &nd_stepper_ndf,
+    &nd_stepper_lsoda,
+    &nd_stepper_odeint,
+    &nd_stepper_vode,
+    &nd_stepper_zvode,
+    &nd_stepper_stiffswitch,
+    &nd_stepper_lie,
+    &nd_stepper_lim,
+    &nd_stepper_limm,
 };
 static const size_t nd_nsteppers = sizeof(nd_steppers) / sizeof(nd_steppers[0]);
 
@@ -587,7 +601,6 @@ const NdStepper* nd_lookup_stepper(const char* name) {
     /* "ExplicitRungeKutta" is the adaptive DOPRI5 workhorse. */
     if (strcmp(name, "ExplicitRungeKutta") == 0) return &nd_stepper_dopri5;
     if (strcmp(name, "RungeKutta") == 0) return &nd_stepper_rk4;
-    if (strcmp(name, "StiffnessSwitching") == 0) return &nd_stepper_bdf;
     for (size_t i = 0; i < nd_nsteppers; i++)
         if (strcmp(name, nd_steppers[i]->name) == 0) return nd_steppers[i];
     return NULL;
@@ -861,6 +874,8 @@ static NdStatus nd_integrate_dir(NdProblem* P, const NdStepper* S, const NdOpts*
             double fac = (err > 0.0) ? 0.9 * pow(1.0 / err, 1.0 / q) : 5.0;
             if (fac < 0.2) fac = 0.2;
             if (fac > 5.0) fac = 5.0;
+            /* [stiff] Automatic: hand a stiff problem to a stiff method */
+            if (nd_stiff_watch_step(P, t, Y, fn, h)) break;
             h *= fac;
         } else {
             /* reject: shrink, never grow */
@@ -955,6 +970,12 @@ NdStatus nd_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o, NdSolut
     NdTol tol = nd_resolve_tol(o);
     P->tol.rtol = tol.rtol; P->tol.atol = tol.atol;
     if (P->delay) nd_delay_set_solution(P->delay, sol);
+    /* [stiff] the stiff/multistep family runs its own loop (ndsolve_stiff_driver.c) */
+    if (nd_stiff_handles(S, o)) {
+        NdStatus ms = nd_stiff_integrate(P, S, o, sol);
+        nd_solution_sort(sol);
+        return ms;
+    }
     /* Multistep methods run their own history-managed loop. */
     if (S->flags & ND_MULTISTEP) {
         NdStatus ms = (S == &nd_stepper_adams) ? nd_multistep_adams(P, o, sol)
@@ -972,14 +993,19 @@ NdStatus nd_integrate(NdProblem* P, const NdStepper* S, const NdOpts* o, NdSolut
     nd_solution_push(sol, P->t0, Y0, f0);
 
     NdStatus st = ND_OK;
+    nd_stiff_watch_begin(P, S, o);   /* [stiff] Automatic: stiffness watchdog */
     /* forward toward tmax */
-    if (P->tmax > P->t0)
+    if (P->tmax > P->t0) {
         st = nd_integrate_dir(P, S, o, sol, tol, P->t0, Y0, f0, P->tmax, max_steps);
+        st = nd_stiff_watch_resume(P, o, sol, P->tmax, st);   /* [stiff] */
+    }
     /* backward toward tmin */
     if (P->tmin < P->t0) {
         NdStatus st2 = nd_integrate_dir(P, S, o, sol, tol, P->t0, Y0, f0, P->tmin, max_steps);
+        st2 = nd_stiff_watch_resume(P, o, sol, P->tmin, st2);   /* [stiff] */
         if (st == ND_OK) st = st2;
     }
+    nd_stiff_watch_end();            /* [stiff] */
     /* also cover the case t0 == tmin (integrate forward only, already done) or
      * t0 == tmax (backward only). */
     if (P->tmax <= P->t0 && P->tmin < P->t0) { /* handled by backward branch */ }
@@ -1037,6 +1063,10 @@ static double* nd_node_derivatives(NdProblem* P, const NdOpts* o,
                                    const NdSolution* sol) {
 #ifdef USE_MPFR
     if (o && o->interp_order >= 0 && o->interp_order <= 3) return NULL;
+    /* [stiff] Taylor node derivatives of a stiff solution are amplified by the
+     * stiff eigenvalues (h^k y^(k) ~ (h lambda)^k * the off-manifold residual):
+     * a stiff integration keeps the cubic Hermite dense output */
+    if (nd_stiff_wants_cubic(P)) return NULL;
     size_t n = sol->n, d = sol->d;
     if (n < 2 || d != P->d || !P->f || !P->ysym) return NULL;
     if (P->nextra) return NULL;   /* a delayed term is no function of the node state */

@@ -11,6 +11,7 @@
 #include "ndsolve_dae.h"
 #include "ndsolve_delay.h"
 #include "ndsolve_bvp.h"
+#include "ndsolve_stiff.h"   /* [stiff] nd_stiff_init */
 #include "../sym_names.h"
 #include "../sym_intern.h"
 #include "../eval.h"
@@ -136,6 +137,7 @@ static void nd_apply_option(const Expr* opt, NdOpts* o) {
                      || head_is(mv->data.function.args[0], SYM_RuleDelayed)))
             o->method = NULL;   /* {"IndexReduction" -> Automatic, ...}: Automatic */
         else o->method = intern_symbol("$NDSolveBadMethod");
+        /* [stiff] keep {"Name", subopts...} for the method (borrowed from the call) */
         if (head_is(rhs, SYM_List)) o->method_subopts = rhs;
         expr_free(mv);
     } else if (lhs->data.symbol.name == SYM_AccuracyGoal) {
@@ -2164,7 +2166,7 @@ void ndsolve_init(void) {
     }
     /* Wolfram-facing method-name aliases (resolved by nd_lookup_stepper). */
     static const char* const aliases[] = {
-        "ExplicitRungeKutta", "RungeKutta", "StiffnessSwitching"
+        "ExplicitRungeKutta", "RungeKutta"
     };
     for (size_t i = 0; i < sizeof(aliases)/sizeof(aliases[0]); i++) {
         snprintf(buf, sizeof(buf), "NDSolve`%s", aliases[i]);
@@ -2181,6 +2183,7 @@ void ndsolve_init(void) {
         "NDSolve`CompileStatistics[] gives {\"Compiled\" -> n, \"Interpreted\" -> m}: how many\n"
         "\tmachine-precision NDSolve right-hand sides ran compiled, and how many fell back to\n"
         "\tthe interpreter, since the last NDSolve`CompileStatistics[\"Reset\"].");
+    nd_stiff_init();   /* [stiff] IRK coefficient builtins, Internal`NDSolveStatistics */
 
     /* PDE controller: the Method-of-Lines spatial discretization. */
     symtab_add_builtin("NDSolve`MethodOfLines", builtin_ndsolve_method);
