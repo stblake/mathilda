@@ -29,6 +29,8 @@
 #include "../parse.h"
 #include "../message.h"
 #include "../numeric.h"
+#include "../core.h"   /* tc_deadline_passed: cooperative TimeConstrained */
+#include "../term/term_interrupt.h"
 #include <math.h>
 #include <float.h>
 #include <string.h>
@@ -317,6 +319,13 @@ static NdStatus run_loop(NdsCtx* C, NdsEngine** Ep, NdsEngine** E2p, NdSolution*
     int cooldown = 0;
     while ((C->t_end - C->t) * C->dir > 0.0) {
         if (--(*budget) < 0) { st = ND_ERR_MAXSTEPS; break; }
+        /* cooperative TimeConstrained: the compiled RHS never enters the
+         * evaluator, so poll here and leave cleanly (the evaluator raises the
+         * abort at its next poll) */
+        if ((*budget & 63) == 0) {
+            if (tc_deadline_passed()) { tc_note_deadline(); break; }
+            if (mth_interrupt_pending()) break;          /* Ctrl-C: Abort[] follows */
+        }
         C->fnode_valid = false;
         st = E->step(E, C);
         if (st != ND_OK) break;
