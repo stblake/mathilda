@@ -526,7 +526,7 @@ static Expr* builtin_dialog(Expr* res) {
                                      &syms_set, &prolog_set)) return NULL;
         }
     }
-    Expr* defaults = symtab_get_options("Dialog");
+    Expr* defaults = options_effective("Dialog");
     if (dlg_is_head(defaults, SYM_List)) {
         for (size_t i = 0; i < defaults->data.function.arg_count; i++) {
             Expr* o = defaults->data.function.args[i];

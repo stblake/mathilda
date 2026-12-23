@@ -174,7 +174,7 @@ Expr* builtin_stringsplit(Expr* res) {
     /* IgnoreCase: the registered default (SetOptions[StringSplit, ...]), then
      * a trailing option. */
     int caseless = 0;
-    Expr* defs = symtab_get_options("StringSplit");   /* borrowed */
+    Expr* defs = options_effective("StringSplit");   /* borrowed */
     if (defs && defs->type == EXPR_FUNCTION)
         for (size_t i = 0; i < defs->data.function.arg_count; i++)
             is_ignorecase_opt(defs->data.function.args[i], &caseless);

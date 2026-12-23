@@ -94,7 +94,8 @@ static int  eval_recursion_limit = DEFAULT_RECURSION_LIMIT;
  * causes outer fixed-point loops to perceive endless "progress" (each
  * iteration adds another Hold wrapper) and chew through all 4096
  * outer iterations at every level of the unwind. The flag is cleared
- * at the top of each top-level evaluate() call. */
+ * when the recursion's root frame returns (see "the recursion limit's
+ * unwind" below), or else at the top of the next top-level evaluate(). */
 static bool eval_overflow = false;
 /* Did an overflow fire at all in this top-level evaluation?  eval_overflow is
  * the UNWINDING mode above, which a Check that caught the overflow ends
@@ -102,6 +103,111 @@ static bool eval_overflow = false;
  * again; this flag survives that, so a C caller that declines any result
  * produced across an overflow (Integrate's stages) still sees it. */
 static bool eval_overflow_seen = false;
+
+/* ---- the recursion limit's unwind ----------------------------------------
+ *
+ * The UNWINDING mode above is what keeps an overflow cheap: every frame on the
+ * chain stops after one more step and no rule fires, so the siblings of a
+ * branching recursion (f[n_] := f[n - 1] + f[n - 2], the memoised Fibonacci
+ * with arguments held at the limit) are not explored again.  It used to last
+ * until the top-level evaluation ended, so everything evaluated after the
+ * overflow in the same statement ran in it too: after Quiet[gg[1]] with
+ * gg[x_] := 1 + gg[x], ReleaseHold[Hold[Sin[1.]]] stayed Sin[1.] (its loop
+ * stopped after the release) and FindRoot inside Hold was never called.
+ *
+ * Now the mode belongs to the recursion that overflowed, and ends with it:
+ *
+ *   - Each frame records the owner of the last DownValue / UpValue / SubValue
+ *     rule it fired (g_frame_rule, indexed by depth; OwnValues are not
+ *     recorded: a Table iterator read on the chain is not the recursion).
+ *   - At the overflow, the rules recorded by the deepest OVF_CYCLE_SCAN frames
+ *     are the recursion's own -- it repeats all the way down, so those frames
+ *     hold at least one head of every period of the cycle.  Their heads are
+ *     POISONED (SymbolDef.ovf_poisoned) for the rest of the top-level
+ *     evaluation: their rules do not fire, so nothing evaluated later can go
+ *     round the cycle again -- not a sibling, and not a re-evaluation of the
+ *     partial result the unwind returns (whose unfired calls are still live).
+ *   - The ROOT is the shallowest frame on the chain that fired a poisoned
+ *     head's rule: where the recursion was entered.  The unwinding mode ends
+ *     when that frame returns (frame_exit); the frames below it, and
+ *     everything evaluated afterwards, evaluate normally.  With no recorded
+ *     rule near the limit (a recursion through builtins only) there is no
+ *     root and the mode lasts to the top level, as before.
+ *
+ * Poison and root are dropped at the next top-level evaluation, and by a caller
+ * that contains the overflow (Check, Integrate's stages: eval_overflow_contain,
+ * eval_overflow_clear).  While any head is poisoned, no fixed-point stamp is
+ * written and no dependency certificate issued: a call that came to rest only
+ * because its head was switched off is not a fixed point afterwards. */
+#define OVF_CYCLE_SCAN 64
+static const SymbolDef** g_frame_rule = NULL;   /* [depth], owner def or NULL */
+static int g_frame_rule_cap = 0;                /* > eval_recursion_limit */
+static int g_ovf_root = 0;          /* unwinding ends when depth < this; 0: never */
+int g_eval_ovf_poisoned = 0;        /* heads poisoned (see eval.h) */
+static SymbolDef** g_ovf_poison = NULL;
+static int g_ovf_poison_cap = 0;
+
+#define FRAME_RULE_CAP_MAX (1 << 22)   /* deeper frames record nothing */
+static void frame_rule_reserve(int limit) {
+    int cap = limit < 0 ? 0 : limit >= FRAME_RULE_CAP_MAX ? FRAME_RULE_CAP_MAX : limit + 1;
+    if (cap <= g_frame_rule_cap) return;               /* never shrinks: live frames */
+    const SymbolDef** a = realloc((void*)g_frame_rule, sizeof(*a) * (size_t)cap);
+    if (!a) return;                                     /* frames past cap record nothing */
+    for (int i = g_frame_rule_cap; i < cap; i++) a[i] = NULL;
+    g_frame_rule = a;
+    g_frame_rule_cap = cap;
+}
+
+/* A DownValue / UpValue / SubValue rule of `def` fired in the current frame. */
+void eval_frame_rule_fired(const SymbolDef* def) {
+    if (eval_recursion_depth < g_frame_rule_cap) g_frame_rule[eval_recursion_depth] = def;
+}
+
+static void ovf_poison_add(SymbolDef* d) {
+    if (d->ovf_poisoned) return;
+    if (g_eval_ovf_poisoned == g_ovf_poison_cap) {
+        int cap = g_ovf_poison_cap ? 2 * g_ovf_poison_cap : 16;
+        SymbolDef** a = realloc(g_ovf_poison, sizeof(*a) * (size_t)cap);
+        if (!a) return;
+        g_ovf_poison = a;
+        g_ovf_poison_cap = cap;
+    }
+    d->ovf_poisoned = 1;
+    g_ovf_poison[g_eval_ovf_poisoned++] = d;
+}
+
+static void ovf_poison_clear(void) {
+    for (int i = 0; i < g_eval_ovf_poisoned; i++) g_ovf_poison[i]->ovf_poisoned = 0;
+    g_eval_ovf_poisoned = 0;
+}
+
+/* A poisoned def is being freed (a reclaimed Module local): drop it. */
+void eval_ovf_forget(SymbolDef* d) {
+    for (int i = 0; i < g_eval_ovf_poisoned; i++)
+        if (g_ovf_poison[i] == d) { g_ovf_poison[i] = g_ovf_poison[--g_eval_ovf_poisoned]; break; }
+    d->ovf_poisoned = 0;
+}
+
+/* The overflow has just been detected with frames 1..eval_recursion_depth
+ * active: poison the recursion's heads and find its root. */
+static void ovf_begin(void) {
+    const int top = eval_recursion_depth < g_frame_rule_cap ? eval_recursion_depth
+                                                             : g_frame_rule_cap - 1;
+    const int lo = top - OVF_CYCLE_SCAN + 1 > 1 ? top - OVF_CYCLE_SCAN + 1 : 1;
+    for (int d = top; d >= lo; d--)
+        if (g_frame_rule[d]) ovf_poison_add((SymbolDef*)g_frame_rule[d]);
+    g_ovf_root = 0;
+    for (int d = 1; d <= top; d++)
+        if (g_frame_rule[d] && g_frame_rule[d]->ovf_poisoned) { g_ovf_root = d; break; }
+}
+
+/* Every evaluate_core frame leaves through here. */
+static inline void frame_exit(int lib0) {
+    eval_recursion_depth--;
+    g_eval_library = lib0;
+    /* The recursion's root frame returns: its unwind is complete. */
+    if (eval_overflow && eval_recursion_depth < g_ovf_root) eval_overflow = false;
+}
 
 /* Bumped every time the packed-list gate (step 2.7) materialises an argument.
  * Monotonic and never reset: evaluate()'s fixed-point test brackets each
@@ -113,8 +219,10 @@ static uint64_t g_pack_gate_ticks = 0;
 int  eval_get_recursion_limit(void) { return eval_recursion_limit; }
 int  eval_get_recursion_depth(void) { return eval_recursion_depth; }
 bool eval_overflow_fired(void) { return eval_overflow || eval_overflow_seen; }
-bool eval_overflow_unwinding(void) { return eval_overflow; }
-void eval_overflow_contain(void) { eval_overflow = false; }
+/* Unwinding, or past an overflow whose heads are still switched off: what
+ * Check asks to decide whether it caught one. */
+bool eval_overflow_unwinding(void) { return eval_overflow || g_eval_ovf_poisoned; }
+void eval_overflow_contain(void) { eval_overflow = false; ovf_poison_clear(); }
 /* A caller that CONTAINS an overflow -- it ran a nested computation that hit
  * $RecursionLimit and has turned that computation's result into a decline --
  * clears the sticky flag, so the evaluation around it is not left in the
@@ -123,9 +231,14 @@ void eval_overflow_contain(void) { eval_overflow = false; }
  * Quiet[GRTable`Private`runIndef[...]] -- one rewrite of a declining table
  * lookup -- as an antiderivative, and Linearity sum the failure objects of its
  * sub-integrals into "the answer" (integration shootout, 2026-11-12). */
-void eval_overflow_clear(void) { eval_overflow = false; eval_overflow_seen = false; }
+void eval_overflow_clear(void) {
+    eval_overflow = false;
+    eval_overflow_seen = false;
+    ovf_poison_clear();
+}
 void eval_set_recursion_limit(int n) {
     eval_recursion_limit = (n >= MIN_RECURSION_LIMIT) ? n : DEFAULT_RECURSION_LIMIT;
+    frame_rule_reserve(eval_recursion_limit);
 }
 
 /* See eval.h.  Used after a siglongjmp out of evaluate(): the matching
@@ -782,6 +895,12 @@ static int g_builtin_depth = 0;
 /* The head whose builtin the evaluator is running (innermost dispatch). */
 static const char* g_dispatch_head = NULL;
 int  eval_builtin_depth(void) { return g_builtin_depth; }
+/* See eval.h: the library context of the evaluation in progress. */
+int g_eval_library = 0;
+bool eval_call_is_user_level(const SymbolDef* def) {
+    if (!def || g_eval_library || g_dispatch_head != def->symbol_name) return false;
+    return g_builtin_depth - (def->eval_transparent ? 0 : 1) == 0;
+}
 const char* eval_dispatch_head(void) { return g_dispatch_head; }
 int* eval_builtin_depth_counter(void) { return &g_builtin_depth; }
 
@@ -1253,6 +1372,8 @@ static void eval_init_sysflags(void) {
 void eval_init(void) {
     /* nesting counters a TimeConstrained unwind must restore */
     tc_register_unwind_counter(&g_eval_dep_depth);
+    tc_register_unwind_counter(&g_eval_library);   /* a frame_exit a jump skipped */
+    frame_rule_reserve(eval_recursion_limit);
     eval_init_sysflags();
 
     Expr* sym = expr_new_symbol(SYM_DollarRecursionLimit);
@@ -4571,7 +4692,7 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                  * Check's fallback behave as before.  The decline is tainted
                  * so no dependency certificate or no-fire memo records it. */
                 const bool ovf_no_rules = eval_overflow;
-                if (ovf_no_rules) g_eval_dep_taint = true;
+                if (ovf_no_rules || g_eval_ovf_poisoned) g_eval_dep_taint = true;
                 Expr* up = NULL;
                 if (!nofire && !ovf_no_rules) {
 #if UP_VALUES
@@ -4732,15 +4853,19 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                      * its call, is given a copy with those options appended
                      * (options_builtin.c, "SetOptions on a builtin").  One
                      * byte test for every other head.  A user-level call only
-                     * (no opaque builtin below this one): a builtin's own
-                     * Expand[...] or FindMinimum[...] keeps the defaults its
-                     * code was written for -- SetOptions[Expand, Modulus -> 2]
-                     * must not reach the Expand inside Integrate, and
-                     * Trig -> True there recursed without end. */
+                     * (no opaque builtin below this one, and not in library
+                     * context): a builtin's own Expand[...] or FindMinimum[...]
+                     * keeps the defaults its code was written for --
+                     * SetOptions[Expand, Modulus -> 2] must not reach the
+                     * Expand inside Integrate, and Trig -> True there recursed
+                     * without end -- and so does a call a library rule's
+                     * right-hand side makes (g_eval_library): the Map inside
+                     * FullSimplify's .m code must not map over heads after
+                     * SetOptions[Map, Heads -> True]. */
                     Expr* bcall = res;
                     size_t ninj = 0;
                     if ((hdef->options_state & SYMTAB_OPT_MODIFIED) &&
-                        g_builtin_depth - opaque == 0) {
+                        g_builtin_depth - opaque == 0 && !g_eval_library) {
                         Expr* inj = options_inject_call(hdef, res, &ninj);
                         if (inj) bcall = inj;
                     }
@@ -5639,7 +5764,12 @@ static Expr* evaluate_core(Expr* e) {
     }
 
     bool is_top_level = (eval_recursion_depth == 0);
-    if (is_top_level) { eval_overflow = false; eval_overflow_seen = false; g_toplevel_eval_id++; }
+    if (is_top_level) {
+        eval_overflow = false; eval_overflow_seen = false; g_toplevel_eval_id++;
+        g_ovf_root = 0;
+        if (g_eval_ovf_poisoned) ovf_poison_clear();
+        g_eval_library = 0;
+    }
 
     /* Guard the C stack: when nested evaluate() calls would exceed the
      * recursion limit, wrap the input in Hold[] so it stops re-entering
@@ -5674,6 +5804,7 @@ static Expr* evaluate_core(Expr* e) {
                 mth_message("$RecursionLimit", "reclim",
                             "Recursion depth of %d exceeded: the stack is exhausted.",
                             eval_recursion_depth);
+            ovf_begin();          /* the recursion's heads and root (above) */
         }
         eval_overflow = true;
         eval_overflow_seen = true;
@@ -5685,6 +5816,10 @@ static Expr* evaluate_core(Expr* e) {
     }
 
     eval_recursion_depth++;
+    /* This frame has fired no rule yet; its library context is the caller's,
+     * restored when it returns (frame_exit). */
+    if (eval_recursion_depth < g_frame_rule_cap) g_frame_rule[eval_recursion_depth] = NULL;
+    const int lib0 = g_eval_library;
 
     /* Trace: this evaluate() call gets its own frame; nested sub-evaluations
      * push child frames and splice back on exit (see trace_frame_pop). While
@@ -5739,7 +5874,7 @@ static Expr* evaluate_core(Expr* e) {
             (MTH_CF_POLL_DUE() && cf_poll())) {
             expr_free(current);
             current = expr_new_function(expr_new_symbol(SYM_Abort), NULL, 0);
-            eval_recursion_depth--;
+            frame_exit(lib0);
             if (trace_here) { trace_clear_pending(); trace_frame_pop(); }
             if (is_top_level) current = eval_report_uncaught(current);
             return current;
@@ -5762,7 +5897,7 @@ static Expr* evaluate_core(Expr* e) {
                 g_eval_dep_taint = true;
                 g_dep_taint_why[1]++;
             }
-            eval_recursion_depth--;
+            frame_exit(lib0);
             if (trace_here) { trace_clear_pending(); trace_frame_pop(); }
             if (is_top_level) current = eval_report_uncaught(current);
             return current;
@@ -5861,7 +5996,7 @@ static Expr* evaluate_core(Expr* e) {
              * evaluator gets a fresh chance to make progress. The
              * write is benign metadata, so it is safe even when
              * `current` is shared (refcount > 1). */
-            if (!eval_overflow) {
+            if (!eval_overflow && !g_eval_ovf_poisoned) {
                 /* Stamp with the live clock, plus the GROUND flag when this is a
                  * whitelisted-constructor node over ground args -- so a later
                  * evaluate() can re-validate it as a fixed point even after the
@@ -5870,7 +6005,7 @@ static Expr* evaluate_core(Expr* e) {
                               : node_compute_inert(current)  ? EVAL_INERT_BIT : 0;
                 current->last_evaluated_at = g_eval_clock | flag;
             }
-            eval_recursion_depth--;
+            frame_exit(lib0);
             /* Trace: the last step didn't rewrite; drop its reassembled
              * snapshot and finalize this frame (splice into parent or discard). */
             if (trace_here) { trace_clear_pending(); trace_frame_pop(); }
@@ -5913,7 +6048,7 @@ static Expr* evaluate_core(Expr* e) {
         Expr* wrap[1] = { current };
         current = expr_new_function(expr_new_symbol(SYM_Hold), wrap, 1);
     }
-    eval_recursion_depth--;
+    frame_exit(lib0);
     /* Trace: iteration-cap / overflow exit -- finalize this frame too. */
     if (trace_here) { trace_clear_pending(); trace_frame_pop(); }
     if (is_top_level) current = eval_report_uncaught(current);

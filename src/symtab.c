@@ -148,6 +148,7 @@ static void litidx_drop(SymbolDef* d);
 static void reset_node_payload(SymbolDef* d) {
     litidx_drop(d);
     eval_nofire_free(d);
+    if (d->ovf_poisoned) eval_ovf_forget(d);
     free_rule_list(d->own_values);   d->own_values = NULL;
     free_rule_list(d->down_values);  d->down_values = NULL;
     free_rule_list(d->sub_values);   d->sub_values = NULL;
@@ -559,9 +560,21 @@ void intern_mark_system(const char* name) {
     if (d && created) d->is_system = 3;
 }
 
+static void rules_mark_library(Rule* r) {
+    for (; r; r = r->next) r->library = 1;
+}
+
+/* Also the end of the kernel's C-side initialisation: every rule installed so
+ * far (by a module's *_init, before any .m file is read) is a library rule
+ * (Rule.library).  The .m files read afterwards are marked as they load. */
 void intern_mark_all_system(void) {
-    for (SymbolDef* d = g_ins_head; d; d = d->ins_next)
+    for (SymbolDef* d = g_ins_head; d; d = d->ins_next) {
         d->is_system = 1;
+        rules_mark_library(d->own_values);
+        rules_mark_library(d->down_values);
+        rules_mark_library(d->up_values);
+        rules_mark_library(d->sub_values);
+    }
 }
 
 void intern_clear(void) {
@@ -1654,6 +1667,10 @@ static bool rule_mentions_optionvalue(Rule* rule) {
  * g[Return[1]]) is not caught -- a corner left to the next boundary out. */
 static Expr* rule_result(const Rule* rule, Expr* result, const SymbolDef* def) {
     if (!result) return result;
+    /* The rule fires: its right-hand side is evaluated in its own context,
+     * library or user, here (a Return) and by the evaluator frame that takes
+     * the result (eval.c restores the outer context when that frame ends). */
+    g_eval_library = rule->library;
     if (rule->has_return < 0) {
         /* lazily cached on the (otherwise immutable) rule */
         ((Rule*)rule)->has_return = mentions_return(rule->replacement) ? 1 : 0;
@@ -1669,6 +1686,14 @@ static Expr* rule_result(const Rule* rule, Expr* result, const SymbolDef* def) {
         return v;
     }
     return ev;
+}
+
+/* rule_result for a DownValue, UpValue or SubValue: the frame records which
+ * head's rule it fired before the right-hand side runs (eval.c, "the recursion
+ * limit's unwind"). */
+static Expr* rule_result_noted(const Rule* rule, Expr* result, const SymbolDef* def) {
+    if (result) eval_frame_rule_fired(def);
+    return rule_result(rule, result, def);
 }
 
 /* ---- Rule order: pattern generality --------------------------------------
@@ -2460,6 +2485,9 @@ static void add_rule_in(Rule** list, Expr* pattern, Expr* replacement, bool dela
      * (symtab_bind_fresh_local), which no stamp can depend on. */
     uint8_t rhs_conds = g_add_rule_rhs_conds;
     g_add_rule_rhs_conds = 0;
+    /* A library rule (Rule.library): read from a kernel module, or made by
+     * library code at run time.  A user definition over it is the user's. */
+    const uint8_t library = (g_system_scope > 0 || g_eval_library) ? 1 : 0;
     if (g_add_rule_no_bump) g_add_rule_no_bump = false;
     else if (binding) eval_clock_bump_binding(binding);
     else         eval_clock_bump();
@@ -2515,6 +2543,7 @@ static void add_rule_in(Rule** list, Expr* pattern, Expr* replacement, bool dela
                     dup->ov_tmpl = -1;
                     dup->delayed = delayed;
                     dup->rhs_conds = rhs_conds;
+                    dup->library = library;
                     expr_free(canon);
                     return;
                 }
@@ -2537,6 +2566,7 @@ static void add_rule_in(Rule** list, Expr* pattern, Expr* replacement, bool dela
             curr->ov_tmpl = -1;
             curr->delayed = delayed;
             curr->rhs_conds = rhs_conds;
+            curr->library = library;
             expr_free(canon);
             if (key) expr_free(key);
             return;
@@ -2564,6 +2594,7 @@ static void add_rule_in(Rule** list, Expr* pattern, Expr* replacement, bool dela
             curr->ov_tmpl = -1;
             curr->delayed = delayed;
             curr->rhs_conds = rhs_conds;
+            curr->library = library;
             expr_free(key);
             return;
         }
@@ -2579,6 +2610,7 @@ static void add_rule_in(Rule** list, Expr* pattern, Expr* replacement, bool dela
     new_rule->alpha_hash = ahash;
     new_rule->delayed = delayed;
     new_rule->rhs_conds = rhs_conds;
+    new_rule->library = library;
     new_rule->scoped_cond = scoped;
     new_rule->has_return = -1;   /* computed on first use (rule_result) */
     new_rule->ov_tmpl = -1;
@@ -3151,6 +3183,7 @@ bool symtab_remove_matching_sub_value(const char* symbol_name, const Expr* lhs) 
  * OptionValue resolved and a scoped guard tested, or NULL. */
 Expr* apply_sub_values(SymbolDef* def, Expr* expr) {
     if (!def || !def->sub_values || !expr || expr->type != EXPR_FUNCTION) return NULL;
+    if (g_eval_ovf_poisoned && def->ovf_poisoned) return NULL;   /* eval.c */
     eval_dep_note(def);
     for (Rule* rule = def->sub_values; rule; rule = rule->next) {
         MatchEnv* env = env_new();
@@ -3169,14 +3202,18 @@ Expr* apply_sub_values(SymbolDef* def, Expr* expr) {
         }
         env_free(env);
         if (rule->scoped_cond) {
+            const int lib0 = g_eval_library;     /* the body runs as the rule's */
+            g_eval_library = rule->library;
+            eval_frame_rule_fired(def);
             Expr* v = try_scoped_condition(result);
             expr_free(result);
             if (!v && !rule_mentions_optionvalue(rule))
                 v = scoped_condition_backtrack(expr, rule, def->symbol_name);
             if (v) return v;
+            g_eval_library = lib0;               /* its guard failed: not fired */
             continue;
         }
-        return rule_result(rule, result, def);
+        return rule_result_noted(rule, result, def);
     }
     return NULL;
 }
@@ -3370,6 +3407,7 @@ static bool rule_pattern_all_blanks(const Expr* pat) {
 Expr* apply_down_values_def(SymbolDef* def, Expr* expr) {
     if (!def || !expr || expr->type != EXPR_FUNCTION) return NULL;
     if (!def->down_values) return NULL;
+    if (g_eval_ovf_poisoned && def->ovf_poisoned) return NULL;   /* eval.c */
     eval_dep_note(def);
     DispatchStat* ds = g_dstat_on ? dstat_slot(def, 'D') : NULL;   /* -1: first use, initialise */
     if (ds) { ds->calls++; if (dstat_first_sight(def, expr)) ds->distinct++; }
@@ -3442,7 +3480,7 @@ Expr* apply_down_values_def(SymbolDef* def, Expr* expr) {
              * which declines (NULL) whenever it could not give this rule's
              * answer. */
             Expr* jr = jit_try_rule(def, rule, expr);
-            if (jr) { env_free(env); if (ds) ds->hits++; return jr; }
+            if (jr) { env_free(env); if (ds) ds->hits++; g_eval_library = rule->library; eval_frame_rule_fired(def); return jr; }
             /* f[x_, y_] := ...: bind the arguments directly (the matcher
              * would bind exactly these, and cannot fail). */
             for (int32_t i = 0; i < input_arity; i++)
@@ -3456,7 +3494,7 @@ Expr* apply_down_values_def(SymbolDef* def, Expr* expr) {
             if (rule->jit_shape == 1 && rule->dispatch_arity == input_arity &&
                 !(def->attributes & (ATTR_FLAT | ATTR_ORDERLESS | ATTR_ONEIDENTITY))) {
                 Expr* jr = jit_try_rule(def, rule, expr);
-                if (jr) { env_free(env); if (ds) ds->hits++; return jr; }
+                if (jr) { env_free(env); if (ds) ds->hits++; g_eval_library = rule->library; eval_frame_rule_fired(def); return jr; }
             }
             /* Phase 1 stays inline (identical to the pre-feature fast path);
              * only a failed match falls through to Flat-head leftover
@@ -3478,12 +3516,16 @@ Expr* apply_down_values_def(SymbolDef* def, Expr* expr) {
                 expr_free(result);
                 result = resolved;
             }
+            const int lib0 = g_eval_library;     /* the body runs as the rule's */
+            g_eval_library = rule->library;
+            eval_frame_rule_fired(def);
             Expr* v = try_scoped_condition(result);
             expr_free(result);
             env_free(env);
             if (!v && !rule_mentions_optionvalue(rule))
                 v = scoped_condition_backtrack(expr, rule, def->symbol_name);
             if (v) return v;
+            g_eval_library = lib0;
             continue;                       /* guard failed: next rule */
         }
         if (result) {
@@ -3507,7 +3549,7 @@ Expr* apply_down_values_def(SymbolDef* def, Expr* expr) {
             }
             env_free(env);
             if (ds) ds->hits++;
-            return rule_result(rule, result, def);
+            return rule_result_noted(rule, result, def);
         }
         env_free(env);
     }
@@ -3605,6 +3647,7 @@ Rule* symtab_get_up_values(const char* symbol_name) {
  * NULL. `expr` is borrowed. */
 static Expr* apply_up_values_for_def(SymbolDef* def, Expr* expr, bool orderless) {
     if (!def || !def->up_values) return NULL;
+    if (g_eval_ovf_poisoned && def->ovf_poisoned) return NULL;   /* eval.c */
     eval_dep_note(def);
 
     const int32_t input_arity = (int32_t)expr->data.function.arg_count;
@@ -3654,6 +3697,9 @@ static Expr* apply_up_values_for_def(SymbolDef* def, Expr* expr, bool orderless)
             : match_flat_leftover(expr, rule->pattern, rule->replacement, env);
         match_set_rule_head(prev_head);
         if (result && rule->scoped_cond) {
+            const int lib0 = g_eval_library;     /* the body runs as the rule's */
+            g_eval_library = rule->library;
+            eval_frame_rule_fired(def);
             Expr* v = try_scoped_condition(result);
             expr_free(result);
             env_free(env);
@@ -3662,6 +3708,7 @@ static Expr* apply_up_values_for_def(SymbolDef* def, Expr* expr, bool orderless)
                     (expr->data.function.head && expr->data.function.head->type == EXPR_SYMBOL)
                         ? expr->data.function.head->data.symbol.name : def->symbol_name);
             if (v) return v;
+            g_eval_library = lib0;
             continue;
         }
         if (result) {
@@ -3681,7 +3728,7 @@ static Expr* apply_up_values_for_def(SymbolDef* def, Expr* expr, bool orderless)
             }
             env_free(env);
             if (ds) ds->hits++;
-            return rule_result(rule, result, def);
+            return rule_result_noted(rule, result, def);
         }
         env_free(env);
     }

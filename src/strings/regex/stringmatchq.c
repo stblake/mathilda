@@ -35,7 +35,7 @@ Expr* builtin_stringmatchq(Expr* res) {
 
     /* IgnoreCase: registered default, overridden by a trailing option. */
     int caseless = 0;
-    Expr* defs = symtab_get_options("StringMatchQ");   /* borrowed */
+    Expr* defs = options_effective("StringMatchQ");   /* borrowed */
     if (defs && defs->type == EXPR_FUNCTION)
         for (size_t i = 0; i < defs->data.function.arg_count; i++)
             regex_match_opt(defs->data.function.args[i], SYM_IgnoreCase, &caseless, 0);

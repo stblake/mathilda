@@ -1144,6 +1144,19 @@ check-messages:
 check-option-defaults:
 	python3 tools/check_option_defaults.py
 
+# `make check-setoptions-isolation` -- does SetOptions on one head change
+# anything but that head's user-level calls?  A battery of library operations
+# (Solve, Simplify, Integrate, Sum, DSolve, Reduce, NIntegrate, FindRoot, ...)
+# is run once with nothing stored, then once per head with Options[] with every
+# option of that head moved off its default, one ./Mathilda per head; any other
+# difference is a leak into the library's own calls (the Factor inside Solve,
+# the Map inside FullSimplify's .m code, the //. inside Simplify).  A leaking
+# head is re-run option by option to name the option.  Ratchets with
+# EXEMPT/BASELINE, assert-empty (tools/check_setoptions_isolation.py).  Needs a
+# built ./Mathilda.
+check-setoptions-isolation:
+	python3 tools/check_setoptions_isolation.py
+
 # `make check-tc-unwind` -- is every nesting counter (a static int the module both
 # raises and lowers: a recursion depth, a re-entry guard, a mode bracket)
 # registered with tc_register_unwind_counter? A TimeConstrained timeout leaves its
@@ -1497,7 +1510,7 @@ print-libs:
 	@echo "$(PC_LIBS_PRIVATE)"
 
 .PHONY: bench-osp-famous all lib check-lib-archive clean install uninstall check-install docs docs-build docs-serve check-docs-examples check-tutorials check-c99 check-equality check-bronstein-coverage check-bertrand-coverage check-bronstein-completeness bench-integrate bench-integrate-compact bench-integrate-decision bench-integrate-bottom bench-integrate-vs-fricas check-feyncalc check-differentialforms check-interval check-packed-aware \
-        check-messages check-tc-unwind check-option-defaults check-corpus-indvar \
+        check-messages check-tc-unwind check-option-defaults check-setoptions-isolation check-corpus-indvar \
         check-array-exactness check-nd-surfaces check-linkedlist check-compile-coverage check-machine-boundary \
         check-refine-stress \
         check-fastpath-sweep check-menu-ids check-pipe-protocol bench-gap bench-integrate-rational bench-integrate-rational-grid check-diophantine-heldout print-cc print-flags print-libs

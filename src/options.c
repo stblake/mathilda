@@ -129,7 +129,7 @@ bool options_extract(const Expr* res, const char* head_name,
 
     /* Anything the call did not set comes from Options[head], which keeps the registered defaults as
      * the single source of truth and makes SetOptions work with no further code here. */
-    Expr* defs = head_name ? symtab_get_options(head_name) : NULL;
+    Expr* defs = head_name ? options_effective(head_name) : NULL;
     if (defs && defs->type == EXPR_FUNCTION) {
         for (size_t j = 0; j < n_entries; j++) {
             if (!entries[j].out || *entries[j].out) continue;
@@ -190,7 +190,7 @@ bool options_parse_bools(Expr* res, const char* head, size_t max_pos,
     }
 
     /* Defaults from Options[head], so SetOptions takes effect. */
-    Expr* defs = symtab_get_options(head);
+    Expr* defs = options_effective(head);
     if (defs && defs->type == EXPR_FUNCTION) {
         for (size_t i = 0; i < defs->data.function.arg_count; i++) {
             if (!opt_bool_rule(defs->data.function.args[i], &key, &val)) continue;

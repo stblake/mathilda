@@ -221,7 +221,7 @@ static int sr_args(Expr* res, const char* head, int* caseless, size_t* limit, in
     Expr** a = res->data.function.args;
     *caseless = 0;
     *meta = SR_META_NONE;
-    Expr* defs = symtab_get_options(head);                 /* borrowed */
+    Expr* defs = options_effective(head);                 /* borrowed */
     if (defs && defs->type == EXPR_FUNCTION)
         for (size_t i = 0; i < defs->data.function.arg_count; i++) {
             regex_match_opt(defs->data.function.args[i], SYM_IgnoreCase, caseless, 0);

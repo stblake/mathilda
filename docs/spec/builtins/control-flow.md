@@ -1803,13 +1803,32 @@ Out[3]= {1, 4, 9, 16, 25}
 ## $RecursionLimit, $IterationLimit
 
 - `$RecursionLimit` (default 1024) bounds evaluation depth. Past it the call
-  that would recurse comes back in `Hold` with `$RecursionLimit::reclim`, once
-  per top-level evaluation.
-- Until that evaluation ends (or a caller that contains the overflow clears
-  it), no user rule -- DownValue, SubValue or UpValue -- fires; builtins still
-  run, so arithmetic, `Throw`/`Catch` and `Check`'s fallback behave normally.
-  This keeps the unwind linear: a memoised `g[n_] := g[n] = g[n-1] + g[n-2]`
-  past the limit used to re-descend from every sibling call (~2^depth calls).
+  that would recurse comes back in `Hold` with `$RecursionLimit::reclim`.
+- While the recursion unwinds, no rule -- DownValue, SubValue or UpValue --
+  fires and each of its frames stops after one more step; builtins still run,
+  so arithmetic, `Throw`/`Catch` and `Check`'s fallback behave normally. This
+  keeps the unwind linear: a memoised `g[n_] := g[n] = g[n-1] + g[n-2]` past
+  the limit used to re-descend from every sibling call (~2^depth calls).
+- The unwind ends when the recursion's outermost call returns: everything
+  evaluated after it in the same statement evaluates normally. With
+  `gg[x_] := 1 + gg[x]` and `h = Hold[Sin[1.]]`, `(Quiet[gg[1]]; {ReleaseHold[h],
+  h[[1]], Sin[1.]})` is `{0.841471, 0.841471, 0.841471}`, a `FindRoot` released
+  from `Hold` after it runs, and every iteration of a `Do` around it is
+  evaluated (until v0.7387 the unwind lasted to the end of the statement, and
+  these stayed `Sin[1.]`, an unevaluated `FindRoot`, ...).
+- The heads that recursed (those whose rules the calls nearest the limit
+  fired) stay switched off for the rest of the statement, so neither a later
+  call nor the partial result the overflow returned -- whose unfired calls are
+  still live -- can go round the recursion again: after `Quiet[gg[1]]`, `gg[2]`
+  in the same statement stays `gg[2]`. The next top-level statement starts
+  afresh (the limit is hit, and reported, again), and so does a caller that
+  contains the overflow (`Check`, which then runs its fallback normally).
+  A recursion through builtins only, with no rule near the limit, keeps the
+  unwind to the end of the statement.
+- The reference instead abandons the whole statement at the limit (version
+  14.0 returns `TerminatedEvaluation["RecursionLimit"]` whatever surrounds the
+  call, `Quiet`, `Check` and `CheckAbort` included); Mathilda returns the held
+  call and goes on.
 - `$IterationLimit` (4096) bounds the rewrites of one expression at one level.
   Hitting it emits `$IterationLimit::itlim` through the message funnel (`Quiet`
   silences it, `Check` sees it) and returns the unfinished expression in

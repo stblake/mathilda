@@ -101,7 +101,7 @@ Expr* builtin_stringposition(Expr* res) {
      * override below. Defaults are {IgnoreCase -> False, Overlaps -> True}. */
     int caseless = 0;
     RegexOverlapMode mode = REGEX_OV_TRUE;
-    Expr* defs = symtab_get_options("StringPosition");   /* borrowed */
+    Expr* defs = options_effective("StringPosition");   /* borrowed */
     if (defs && defs->type == EXPR_FUNCTION) {
         for (size_t i = 0; i < defs->data.function.arg_count; i++) {
             int v;

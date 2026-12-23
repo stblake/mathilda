@@ -1422,7 +1422,7 @@ Expr* builtin_replace_repeated(Expr* res) {
     Expr* rules_expr = res->data.function.args[1];
 
     int64_t max_scans = 65536;
-    Expr* defs = symtab_get_options("ReplaceRepeated");        /* borrowed */
+    Expr* defs = options_effective("ReplaceRepeated");        /* borrowed */
     for (size_t i = 0; defs && defs->type == EXPR_FUNCTION && i < defs->data.function.arg_count; i++) {
         Expr* o = defs->data.function.args[i];
         if (is_rule(o) && o->data.function.arg_count == 2 && o->data.function.args[0]->type == EXPR_SYMBOL &&

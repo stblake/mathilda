@@ -66,6 +66,15 @@ typedef struct Rule {
      * general than another pattern). */
     uint8_t literal;
     uint8_t nonlinear;
+    /* 1 for a LIBRARY rule: one installed while a kernel module was loading
+     * (mathilda_load_module: init.m and every src/internal file it or a lazy
+     * loader reads), or made while a library rule's right-hand side was being
+     * evaluated (a helper a .m definition defines at run time).  While its
+     * right-hand side evaluates, the calls it makes are the library's own,
+     * not the user's: they get no option stored by SetOptions (eval.c,
+     * g_eval_library).  A user redefinition of the same left-hand side makes
+     * the rule a user rule. */
+    uint8_t library;
     /* 1 when the pattern is h[x1_, ..., xn_]: n distinct names, each a plain
      * Blank[] -- the commonest definition shape, which apply_down_values_def
      * binds argument by argument without the matcher; 2 when it is not; 0
@@ -214,6 +223,12 @@ typedef struct SymbolDef {
      * (NumericQ[s], and so NumericQ[Sin[s]], are True). NumericQ[s] = False
      * clears it. */
     uint8_t  numeric_q;
+    /* 1 while the head's rules are switched off for the rest of the top-level
+     * evaluation: it was re-entered on the chain of calls that exceeded
+     * $RecursionLimit (eval.c, "the recursion limit's unwind").  Its
+     * DownValues, UpValues and SubValues do not fire, so evaluating what the
+     * overflow left behind cannot recurse again. */
+    uint8_t  ovf_poisoned;
     /* Binder bit for the scoping summaries (symsum.h): 0 = none, 1..46 a
      * binder name's bit, 47 the SCOPE bit of Module/With/Function.  Assigned
      * once (symsum_register_binder) and never changed. */
@@ -536,8 +551,16 @@ void symtab_set_sparse_native(const char* symbol_name, const void* fn);
 // or NULL when the symbol has no registered options.
 void symtab_set_options(const char* symbol_name, Expr* list);
 #define SYMTAB_OPT_TRACKED  0x01u   /* a defaults snapshot is kept */
-#define SYMTAB_OPT_MODIFIED 0x02u   /* a stored option differs from it */
+#define SYMTAB_OPT_MODIFIED 0x02u   /* a stored option differs from it: inject */
+#define SYMTAB_OPT_SELFREAD 0x04u   /* differs, on a head that reads Options[]
+                                     * itself (options_effective, below) */
 Expr* symtab_get_options(const char* symbol_name);
+/* For a builtin that reads Options[head] itself for the options its call omits
+ * (OPT_SELF_READERS, src/options_builtin.c): the list to read.  Options[head] as
+ * stored for a user-level call of head (eval_call_is_user_level); for a call
+ * the library makes internally -- from a builtin's C code or a library rule --
+ * the registered defaults, so SetOptions on head does not reach it.  Borrowed. */
+Expr* options_effective(const char* head);
 
 // Add an OwnValue rule (e.g., x = 4)
 void symtab_add_own_value(const char* symbol_name, Expr* pattern, Expr* replacement);

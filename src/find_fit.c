@@ -57,6 +57,7 @@
 #include "fit_convex.h"
 #include "expr.h"
 #include "eval.h"
+#include "core.h"    /* tc_register_unwind_counter */
 #include "symtab.h"
 #include "sym_names.h"
 #include "attr.h"
@@ -318,11 +319,15 @@ typedef struct {
 /* Problems the opaque builtins may be asked about.  A stack: a FindFit inside a
  * model evaluated by another FindFit nests. */
 static FfProblem** g_ff_active = NULL;
-static size_t g_ff_nactive = 0, g_ff_capactive = 0;
+/* an int, registered with tc_register_unwind_counter: a TimeConstrained timeout
+ * that unwinds a FindFit restores the stack's length, dropping the entries
+ * the abandoned calls left (their ids are never asked for again) */
+static int g_ff_nactive = 0;
+static size_t g_ff_capactive = 0;
 static int64_t g_ff_next_id = 1;
 
 static void ff_register(FfProblem* P) {
-    if (g_ff_nactive == g_ff_capactive) {
+    if ((size_t)g_ff_nactive == g_ff_capactive) {
         size_t nc = g_ff_capactive ? 2 * g_ff_capactive : 4;
         FfProblem** a = realloc(g_ff_active, nc * sizeof(*a));
         if (!a) return;
@@ -331,16 +336,16 @@ static void ff_register(FfProblem* P) {
     g_ff_active[g_ff_nactive++] = P;
 }
 static void ff_unregister(FfProblem* P) {
-    for (size_t i = g_ff_nactive; i-- > 0; )
+    for (size_t i = (size_t)g_ff_nactive; i-- > 0; )
         if (g_ff_active[i] == P) {
             memmove(&g_ff_active[i], &g_ff_active[i + 1],
-                    (g_ff_nactive - i - 1) * sizeof(*g_ff_active));
+                    ((size_t)g_ff_nactive - i - 1) * sizeof(*g_ff_active));
             g_ff_nactive--;
             return;
         }
 }
 static FfProblem* ff_lookup(int64_t id) {
-    for (size_t i = g_ff_nactive; i-- > 0; )
+    for (size_t i = (size_t)g_ff_nactive; i-- > 0; )
         if (g_ff_active[i]->id == id) return g_ff_active[i];
     return NULL;
 }
@@ -739,7 +744,7 @@ static void ff_prepare_hoist(FfProblem* P) {
     for (size_t i = 0; i < nc && nt < FF_MAX_HOIST; i++) if (cnt[i] >= 2) from[nt++] = cand[i];
     if (nt == 0) return;
     Expr** tsym = malloc(sizeof(Expr*) * nt);
-    for (size_t i = 0; i < nt; i++) tsym[i] = ff_internal_symbol('t', g_ff_nactive, i);
+    for (size_t i = 0; i < nt; i++) tsym[i] = ff_internal_symbol('t', (size_t)g_ff_nactive, i);
     const char** names = malloc(sizeof(char*) * (k + d + nt));
     memcpy(names, P->names, sizeof(char*) * (k + d));
     for (size_t i = 0; i < nt; i++) names[k + d + i] = tsym[i]->data.symbol.name;
@@ -2303,7 +2308,7 @@ static bool ff_general_explicit(FfProblem* P, const double* p, long bits, Expr**
         if (okm && ff_is_list(rv) && ff_len(rv) == P->n) {
             double t0 = 0.0;
             for (size_t i = 0; i < P->n; i++) t0 = fmax(t0, fabs(mv[i] - P->y[i]));
-            Expr* tsym = ff_internal_symbol('e', g_ff_nactive, 0);
+            Expr* tsym = ff_internal_symbol('e', (size_t)g_ff_nactive, 0);
             Expr** cl = malloc(sizeof(Expr*) * 2 * P->n);
             for (size_t i = 0; i < P->n; i++) {
                 cl[2 * i] = ff_fn2(SYM_LessEqual, expr_copy(ff_at(rv, i)), expr_copy(tsym));
@@ -2870,7 +2875,7 @@ Expr* builtin_findfit(Expr* res) {
             }
             P->vorig[c] = expr_copy(s);
             if (s->type == EXPR_SYMBOL) P->vsym[c] = expr_copy(s);
-            else { P->vsym[c] = ff_internal_symbol('v', g_ff_nactive, c); P->vindexed = true; }
+            else { P->vsym[c] = ff_internal_symbol('v', (size_t)g_ff_nactive, c); P->vindexed = true; }
         }
         P->xcol = calloc(P->d, sizeof(Expr*));
         for (size_t c = 0; c < P->d; c++) P->xcol[c] = ff_col_nd(P->X + c * P->n, P->n);
@@ -2910,7 +2915,7 @@ Expr* builtin_findfit(Expr* res) {
         bool indexed = false;
         for (size_t j = 0; j < P->k; j++) {
             if (P->porig[j]->type == EXPR_SYMBOL) P->psym[j] = expr_copy(P->porig[j]);
-            else { P->psym[j] = ff_internal_symbol('p', g_ff_nactive, j); P->pfresh[j] = true; indexed = true; }
+            else { P->psym[j] = ff_internal_symbol('p', (size_t)g_ff_nactive, j); P->pfresh[j] = true; indexed = true; }
         }
         P->model = indexed ? nm_subst(P->model_user, P->porig, P->psym, P->k)
                            : expr_copy(P->model_user);
@@ -3288,7 +3293,7 @@ static bool ff_antiunify(const Expr* resid, Expr** tmpl, Expr*** syms_out, doubl
     Expr** syms = malloc(sizeof(Expr*) * d);
     for (size_t l = 0; l < L; l++)
         if (col_of[l] != (size_t)-1) memcpy(X + col_of[l] * n, vals + l * n, sizeof(double) * n);
-    for (size_t c = 0; c < d; c++) syms[c] = ff_internal_symbol('z', g_ff_nactive, c);
+    for (size_t c = 0; c < d; c++) syms[c] = ff_internal_symbol('z', (size_t)g_ff_nactive, c);
     size_t l = 0;
     *tmpl = ff_au_build(t, &l, col_of, syms);
     *syms_out = syms; *X_out = X; *d_out = d;
@@ -3396,6 +3401,7 @@ int find_fit_lm_residuals(Expr* resid, Expr** vars, size_t k, double* x,
  * ================================================================== */
 
 void find_fit_init(void) {
+    tc_register_unwind_counter(&g_ff_nactive);
     symtab_add_builtin(SYM_FindFit, builtin_findfit);
     symtab_get_def(SYM_FindFit)->attributes |= ATTR_PROTECTED;
     symtab_add_builtin("Internal`FindFitObjective", builtin_findfit_objective);

@@ -206,12 +206,13 @@ static void parse_options(Expr* res, size_t start_idx, LevelSpec* spec) {
                                                argc - start_idx) : -1;
     if (h < 0) {
         /* No explicit Heads: the head's current default, so SetOptions[MapAll,
-         * Heads -> True] takes effect (audit MapAll#3). */
+         * Heads -> True] takes effect (audit MapAll#3) -- for the user's own
+         * calls; the library's keep the registered default (options_effective). */
         Expr* hd = res->data.function.head;
         SymbolDef* d = hd->type == EXPR_SYMBOL ? hd->data.symbol.def : NULL;
         if (!d && hd->type == EXPR_SYMBOL) d = symtab_lookup(hd->data.symbol.name);
         eval_dep_note(d);
-        Expr* defaults = d ? d->default_options : NULL;
+        Expr* defaults = d ? options_effective(d->symbol_name) : NULL;
         if (head_is(defaults, SYM_List))
             h = heads_option_in(defaults->data.function.args, defaults->data.function.arg_count);
     }

@@ -133,22 +133,13 @@ static bool factor_parse_options(Expr* res, const char* head,
         }
     }
 
-    /* Unset options default from Options[head] (SetOptions). */
-    Expr* defs = symtab_get_options(head);
-    if (defs && defs->type == EXPR_FUNCTION) {
-        for (size_t i = 0; i < defs->data.function.arg_count; i++) {
-            const Expr* r = defs->data.function.args[i];
-            if (!fo_is_rule(r) || r->data.function.args[0]->type != EXPR_SYMBOL) continue;
-            for (int j = 0; j < 4; j++) {
-                if (seen[j] || r->data.function.args[0]->data.symbol.name != names[j]) continue;
-                seen[j] = true;
-                if (!fo_set(o, head, r->data.function.args[0], r->data.function.args[1])) {
-                    factor_opts_free(o);
-                    return false;
-                }
-            }
-        }
-    }
+    /* An option the call omits takes its built-in default.  Options[head] is
+     * deliberately NOT read here: a value stored by SetOptions reaches a
+     * user-level call through the evaluator, which appends it to the call
+     * (options_builtin.c, "SetOptions on a builtin").  Read here, it reached
+     * every Factor the library makes internally as well -- after
+     * SetOptions[Factor, Modulus -> 3], Simplify[3] was 0 and Solve's roots of
+     * x^3 - 2 x were {0, -I, I} (tests/test_setoptions_isolation.c). */
 
     if (o->modulus && o->extension) {
         mth_message(head, "mext",

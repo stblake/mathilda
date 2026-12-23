@@ -63,7 +63,7 @@ Expr* builtin_stringcount(Expr* res) {
      * Defaults are {IgnoreCase -> False, Overlaps -> False}. */
     int caseless = 0;
     RegexOverlapMode mode = REGEX_OV_FALSE;
-    Expr* defs = symtab_get_options("StringCount");   /* borrowed */
+    Expr* defs = options_effective("StringCount");   /* borrowed */
     if (defs && defs->type == EXPR_FUNCTION) {
         for (size_t i = 0; i < defs->data.function.arg_count; i++) {
             int v;

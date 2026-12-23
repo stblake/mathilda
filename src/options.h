@@ -156,6 +156,8 @@ Expr* options_inject_call(struct SymbolDef* d, const Expr* call, size_t* ninj);
  * Returns the answer (owned) or NULL. */
 Expr* options_inject_finish(struct SymbolDef* d, Expr* call, size_t ninj, Expr* ret,
                             unsigned long msg_before);
+/* options_effective (declared in symtab.h, defined in options_builtin.c): what a
+ * builtin reading Options[head] itself should read. */
 /* Diagnostics for the tests: calls given stored options, and silent declines
  * retried without them. */
 unsigned long options_inject_count(void);

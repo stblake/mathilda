@@ -65,6 +65,10 @@ TC_SELF = {
 # Counters that cannot be live across a deadline check, or that must NOT be
 # restored. Keyed `relpath:name`; every entry needs its reason.
 EXEMPT = {
+    "src/eval.c:g_eval_ovf_poisoned":
+        "container length (the poisoned-head list), not a nesting counter: restoring it would desynchronise it from its array",
+    "src/options_builtin.c:g_opt_track_n":
+        "container length (the SetOptions snapshot table), not a nesting counter: restoring it would desynchronise it from its array",
     "src/alg_curves/ac_cache.c:g_cache_n":
         "container length, not a nesting counter: restoring it would desynchronise it from its array",
     "src/poly/ratfun.c:g_rf_kernels":

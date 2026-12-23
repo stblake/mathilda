@@ -34,6 +34,29 @@ int  eval_builtin_depth(void);
  * not change it. */
 const char* eval_dispatch_head(void);
 int* eval_builtin_depth_counter(void);
+/* 1 while the evaluation in progress is the LIBRARY's own: the right-hand side
+ * of a library rule (Rule.library, symtab.h -- a definition read from a kernel
+ * .m module) and everything it calls, until a user rule fires.  Set by the rule
+ * application sites in symtab.c when a rule fires, saved and restored by every
+ * evaluator frame, 0 at the top level.  A call made in library context is not
+ * a user-level call: it gets no option stored by SetOptions (eval.c, step 5;
+ * options_effective in options.h). */
+extern int g_eval_library;
+struct SymbolDef;
+/* $RecursionLimit (eval.c, "the recursion limit's unwind"): the number of heads
+ * whose rules are switched off for the rest of the top-level evaluation
+ * (SymbolDef.ovf_poisoned); 0 almost always, so the rule appliers' test is one
+ * load.  eval_frame_rule_fired records that the current frame fired a
+ * DownValue / UpValue / SubValue of `def`; eval_ovf_forget drops a poisoned
+ * def that is being freed. */
+extern int g_eval_ovf_poisoned;
+void eval_frame_rule_fired(const struct SymbolDef* def);
+void eval_ovf_forget(struct SymbolDef* def);
+/* Is a call of `def` dispatched now a USER-LEVEL call -- made by the user's own
+ * code, directly or through Map / Table / a user function, rather than by a C
+ * builtin or a library rule?  Asked by a builtin running for its own head (the
+ * innermost dispatch); false when called C-to-C by another builtin. */
+bool eval_call_is_user_level(const struct SymbolDef* def);
 /* The open-scope depth of the evaluator's numeric-call memo within a sum or
  * product (eval.c, NfMemoEntry), for tc_register_unwind_counter. */
 int* eval_nfmemo_depth_counter(void);

@@ -348,11 +348,22 @@ Expr* builtin_setoptions(Expr* res) {
  *   the original call is what an unevaluated result, a message or a trace
  *   shows -- an injected option never appears in output.
  *
+ * User-level calls only.  A call made by a builtin's C code (g_builtin_depth)
+ * or by a library rule's right-hand side -- a src/internal .m definition, read
+ * at startup (Rule.library, g_eval_library in eval.h) -- keeps the defaults the
+ * library was written for: after SetOptions[Map, Heads -> True], the Map calls
+ * inside FullSimplify, RSolve and LaplaceTransform mapped over heads, and
+ * Simplify[3] was 0 after SetOptions[Factor, Modulus -> 3].
+ *
  * Not injected:
  *   - heads that read Options[head] themselves (OPT_SELF_READERS): they
  *     honour SetOptions already, and for some an explicit option outranks a
  *     positional argument (CornerFilter[img, r, "Harris"] with a stored
- *     Method), so injecting would change the answer;
+ *     Method), so injecting would change the answer.  They are snapshotted
+ *     all the same, and read through options_effective, which gives a
+ *     library-internal call the snapshot: SetOptions[ReplaceRepeated,
+ *     MaxIterations -> 1] reached the //. inside Simplify, Integrate and
+ *     DSolve;
  *   - a call with no more arguments than an operator form of the head takes
  *     (Map[f], Cases[patt]): appending an option would turn the
  *     operator into a data argument;
@@ -388,6 +399,7 @@ typedef struct {
     Expr* snapshot;     /* the options before the first SetOptions (owned) */
     Expr* injected;     /* List of the stored rules that differ, or NULL */
     size_t min_args;    /* fewest call arguments that get options appended */
+    int self_reader;    /* reads Options[head] itself: never injected */
 } OptTrack;
 
 static OptTrack* g_opt_track = NULL;
@@ -418,7 +430,6 @@ void options_track_before_set(const char* sym) {
     SymbolDef* d = symtab_lookup(sym);
     if (!d || !d->builtin_func || (d->options_state & SYMTAB_OPT_TRACKED)) return;
     if (!is_list(d->default_options) || d->default_options->data.function.arg_count == 0) return;
-    if (name_in(sym, OPT_SELF_READERS, sizeof OPT_SELF_READERS / sizeof *OPT_SELF_READERS)) return;
     if (g_opt_track_n == g_opt_track_cap) {
         g_opt_track_cap = g_opt_track_cap ? 2 * g_opt_track_cap : 16;
         g_opt_track = realloc(g_opt_track, g_opt_track_cap * sizeof *g_opt_track);
@@ -427,6 +438,7 @@ void options_track_before_set(const char* sym) {
     t->def = d;
     t->snapshot = expr_copy(d->default_options);
     t->injected = NULL;
+    t->self_reader = name_in(sym, OPT_SELF_READERS, sizeof OPT_SELF_READERS / sizeof *OPT_SELF_READERS);
     size_t ops = opform_max_ops(d->symbol_name);
     if (name_in(sym, OPT_OWN_OPFORMS, sizeof OPT_OWN_OPFORMS / sizeof *OPT_OWN_OPFORMS) && ops < 1)
         ops = 1;
@@ -438,7 +450,7 @@ void options_tracked_refresh(SymbolDef* d) {
     OptTrack* t = opt_track_find(d);
     if (!t) { d->options_state = 0; return; }
     if (t->injected) { expr_free(t->injected); t->injected = NULL; }
-    d->options_state &= (uint8_t)~SYMTAB_OPT_MODIFIED;
+    d->options_state &= (uint8_t)~(SYMTAB_OPT_MODIFIED | SYMTAB_OPT_SELFREAD);
     Expr* cur = d->default_options;
     if (!is_list(cur)) return;
     size_t cn = cur->data.function.arg_count, k = 0;
@@ -456,7 +468,7 @@ void options_tracked_refresh(SymbolDef* d) {
     }
     if (k) {
         t->injected = list_from(diff, k);
-        d->options_state |= SYMTAB_OPT_MODIFIED;
+        d->options_state |= t->self_reader ? SYMTAB_OPT_SELFREAD : SYMTAB_OPT_MODIFIED;
     }
     free(diff);
 }
@@ -550,6 +562,17 @@ Expr* options_inject_finish(SymbolDef* d, Expr* call, size_t ninj, Expr* ret,
         ret = d->builtin_func(call);
     }
     return ret;
+}
+
+Expr* options_effective(const char* head) {
+    Expr* cur = symtab_get_options(head);           /* records the read */
+    SymbolDef* d = symtab_lookup(head);
+    if (!d || !(d->options_state & (SYMTAB_OPT_SELFREAD | SYMTAB_OPT_MODIFIED))) return cur;
+    /* A head on the injection path (MODIFIED) is handed its stored options by
+     * the evaluator at user level, so what it reads itself is the defaults. */
+    if ((d->options_state & SYMTAB_OPT_SELFREAD) && eval_call_is_user_level(d)) return cur;
+    OptTrack* t = opt_track_find(d);
+    return t ? t->snapshot : cur;
 }
 
 unsigned long options_inject_count(void) { return g_opt_inject_calls; }

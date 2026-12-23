@@ -1295,7 +1295,7 @@ static Expr* builtin_compile(Expr* res) {
      * effect, then let an explicit trailing option override below. */
     uint32_t rattrs = ATTR_NONE;
     unsigned cflags = 0u;
-    Expr* defs = symtab_get_options("Compile");        /* borrowed */
+    Expr* defs = options_effective("Compile");        /* borrowed */
     if (defs && defs->type == EXPR_FUNCTION) {
         for (size_t i = 0; i < defs->data.function.arg_count; i++) {
             const Expr* d = defs->data.function.args[i];

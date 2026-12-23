@@ -930,7 +930,7 @@ static int fn_os_option(const char* head, Expr* const* opts, size_t n, int* wind
     int seen = 0, w = *windows;
     if (!fn_os_explicit(opts, n, &w, &seen)) return 0;
     if (seen) { *windows = w; return 1; }
-    Expr* defs = symtab_get_options(head);          /* borrowed */
+    Expr* defs = options_effective(head);          /* borrowed */
     if (defs && defs->type == EXPR_FUNCTION && defs->data.function.head->type == EXPR_SYMBOL &&
         defs->data.function.head->data.symbol.name == SYM_List)
         for (size_t i = 0; i < defs->data.function.arg_count; i++)
@@ -1378,7 +1378,7 @@ Expr* builtin_filenames(Expr* res) {
     Expr** a = res->data.function.args;
 
     int caseless = 0;
-    Expr* defs = symtab_get_options("FileNames");   /* borrowed */
+    Expr* defs = options_effective("FileNames");   /* borrowed */
     if (defs && fn_is_list(defs))
         for (size_t i = 0; i < defs->data.function.arg_count; i++)
             fn_ignorecase_opt(defs->data.function.args[i], &caseless);

@@ -91,7 +91,7 @@ Expr* builtin_stringcases(Expr* res) {
      * Defaults are {IgnoreCase -> False, Overlaps -> False}. */
     int caseless = 0;
     RegexOverlapMode mode = REGEX_OV_FALSE;
-    Expr* defs = symtab_get_options("StringCases");   /* borrowed */
+    Expr* defs = options_effective("StringCases");   /* borrowed */
     if (defs && defs->type == EXPR_FUNCTION) {
         for (size_t i = 0; i < defs->data.function.arg_count; i++) {
             int v;

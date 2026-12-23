@@ -188,7 +188,7 @@ static Expr* sq_dispatch(Expr* res, SqKind kind, const char* head) {
     /* Seed IgnoreCase from the registered defaults so SetOptions takes effect;
      * an explicit trailing option below overrides it. */
     int caseless = 0;
-    Expr* defs = symtab_get_options(head);          /* borrowed */
+    Expr* defs = options_effective(head);          /* borrowed */
     if (defs && defs->type == EXPR_FUNCTION) {
         for (size_t i = 0; i < defs->data.function.arg_count; i++) {
             int v;

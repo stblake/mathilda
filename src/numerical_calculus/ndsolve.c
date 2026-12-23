@@ -1833,6 +1833,10 @@ static Expr* nd_discrete_variables(Expr* res) {
     const char* xv = A[2]->data.function.args[0]->data.symbol.name;
     Expr* dv = A[di]->data.function.args[1];
     size_t nv = head_is(dv, SYM_List) ? dv->data.function.arg_count : 1;
+    /* {} (the registered default) is no discrete variable: nothing to rewrite.
+     * Dropping it and re-issuing the call looped when SetOptions stored it as
+     * DiscreteVariables :> {} -- dispatch appended it again every time. */
+    if (nv == 0) return NULL;
     Expr* eqs = A[0];
     size_t n0 = head_is(eqs, SYM_List) ? eqs->data.function.arg_count : 1;
     Expr** items = malloc(sizeof(Expr*) * (n0 + nv));

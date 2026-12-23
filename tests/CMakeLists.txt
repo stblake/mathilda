@@ -2215,6 +2215,19 @@ add_executable(setoptions_dispatch_tests test_setoptions_dispatch.c $<TARGET_OBJ
 target_include_directories(setoptions_dispatch_tests PRIVATE ../src)
 add_test(NAME setoptions_dispatch_tests COMMAND setoptions_dispatch_tests)
 
+# SetOptions on one head changes nothing but that head's user-level calls: not
+# the library's own Factor / Map / ReplaceRepeated (src/eval.c g_eval_library,
+# src/options_builtin.c options_effective).
+add_executable(setoptions_isolation_tests test_setoptions_isolation.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(setoptions_isolation_tests PRIVATE ../src)
+add_test(NAME setoptions_isolation_tests COMMAND setoptions_isolation_tests)
+
+# After a $RecursionLimit overflow the rest of the statement evaluates normally
+# (src/eval.c, "the recursion limit's unwind").
+add_executable(recursion_limit_recovery_tests test_recursion_limit_recovery.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(recursion_limit_recovery_tests PRIVATE ../src)
+add_test(NAME recursion_limit_recovery_tests COMMAND recursion_limit_recovery_tests)
+
 add_executable(option_defaults_tests test_option_defaults.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(option_defaults_tests PRIVATE ../src)
 add_test(NAME option_defaults_tests COMMAND option_defaults_tests)

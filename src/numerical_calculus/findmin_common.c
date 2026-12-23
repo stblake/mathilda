@@ -454,8 +454,11 @@ static bool fm_apply_option_value(const char* name, Expr* rhs, FmOpts* opts) {
     if (name == SYM_PerformanceGoal) {
         /* accepted, as the reference's Options list it; the search is the
          * same for "Speed" and "Quality" */
+        /* ...and $PerformanceGoal, the registered default (Options[FindMinimum]
+         * has PerformanceGoal :> $PerformanceGoal, which stays unevaluated) */
         if (rhs->type == EXPR_STRING || (rhs->type == EXPR_SYMBOL
-            && (rhs->data.symbol.name == SYM_Automatic || rhs->data.symbol.name == SYM_None)))
+            && (rhs->data.symbol.name == SYM_Automatic || rhs->data.symbol.name == SYM_None
+                || strcmp(rhs->data.symbol.name, "$PerformanceGoal") == 0)))
             return true;
         fm_warn(g_fm_name, "badopt", "PerformanceGoal must be \"Speed\", \"Quality\" or Automatic");
         return false;

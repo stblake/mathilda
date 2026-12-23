@@ -61,7 +61,7 @@ Expr* builtin_stringtrim(Expr* res) {
 
     /* Trailing IgnoreCase option (seeded from Options[StringTrim]). */
     int caseless = 0;
-    Expr* defs = symtab_get_options("StringTrim");   /* borrowed */
+    Expr* defs = options_effective("StringTrim");   /* borrowed */
     if (defs && defs->type == EXPR_FUNCTION)
         for (size_t i = 0; i < defs->data.function.arg_count; i++)
             regex_match_opt(defs->data.function.args[i], SYM_IgnoreCase, &caseless, 0);

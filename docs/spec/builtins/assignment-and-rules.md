@@ -934,14 +934,34 @@ and user symbols.
   - Only user-level calls are affected: a call made from inside another
     built-in's own computation (the `Expand` inside `Integrate`, the
     `FindMinimum` that `FindFit` or `NMaximize` drives) keeps the defaults it
-    was written for. A call reached through a user function or a scoping or
-    iteration construct (`Module`, `Table`, `Map`, `Do`, ...) is user-level.
+    was written for, and so does a call made by the library's own definitions
+    in Mathilda code (the `src/internal` `.m` files read at startup or on
+    first use: the `Map` inside `FullSimplify`, `RSolve` and
+    `LaplaceTransform`). A call reached through a user function or a scoping
+    or iteration construct (`Module`, `Table`, `Map`, `Do`, ...) is
+    user-level, and so is user code a library definition calls back.
+    `SetOptions[Factor, Modulus -> 3]` makes `Factor[x^2 - 1]` give
+    `(1 + x) (2 + x)` and leaves `Solve[x^3 - 2 x == 0, x]` at
+    `{{x -> 0}, {x -> -Sqrt[2]}, {x -> Sqrt[2]}}` and `Simplify[3]` at `3`
+    (until v0.7387 Factor and FactorSquareFree read the stored option on every
+    call, the library's included, and those were `{0, -I, I}` and `0`).
   - A call with no more arguments than an operator form of the head
     (`Cases[patt]`, `Map[f]`) is left alone, as is a call with no
     arguments.
-  - Heads that already read their stored options themselves (the string
-    functions, `ReplaceRepeated`, `FileNameJoin`, `NumberForm`, `Compile`,
-    `Refine`, `RootReduce`, ...) keep doing so.
+  - Heads that read their stored options themselves (the string functions,
+    `ReplaceRepeated`, `FileNameJoin`, `Compile`, `Refine`, `RootReduce`,
+    `Read`, `ArrayPad`, ...) keep doing so, for the user's calls only: the
+    library's own `//.` inside `Simplify`, `Integrate` and `DSolve` keeps
+    `MaxIterations -> 65536` after `SetOptions[ReplaceRepeated, MaxIterations
+    -> 1]`. `NumberForm`, read when its result is formatted, honours its
+    stored options everywhere.
+  - `make check-setoptions-isolation` (`tools/check_setoptions_isolation.py`)
+    moves every option of every head with `Options[]` (173 heads, 608
+    options) off its default in turn and runs a battery of 46 library
+    operations (`Solve`, `Simplify`, `FullSimplify`, `Integrate`, `Sum`,
+    `Limit`, `DSolve`, `Reduce`, `Series`, `Roots`, `Together`, `Apart`,
+    `Factor`, `Expand`, `Det`, `Inverse`, `NSolve`, `NIntegrate`, `FindRoot`,
+    `NDSolve`, `RSolve`, ...): only the head itself may change. Assert-empty.
   - If the call with the stored options is declined without a message, the
     call as written is tried instead.
 - **Every value in `Options[f]` reads as the default.** `f[args, opt -> v]`,
