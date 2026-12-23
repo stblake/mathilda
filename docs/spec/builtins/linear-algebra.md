@@ -3767,7 +3767,7 @@ response vector `v`.
   | `"Coordinates"` | the data coordinates |
   | `"Data"` | the data |
   | `"DesignMatrix"` | `m` |
-  | `"FitResiduals"` | response minus prediction |
+  | `"FitResiduals"` | prediction minus response (the reference's Fit sign; its LinearModelFit uses the opposite) |
   | `"Function"` | `Function[{vars}, a . funs]` |
   | `"PredictedResponse"` | `m . a` |
   | `"Response"` | the response vector |
@@ -3823,7 +3823,7 @@ Out[6]= -1.0 + 1.0 x
 
 In[7]:= Fit[{1, 2, 4}, {1, x}, x, {"BestFitParameters", "PredictedResponse", "FitResiduals"},
             WorkingPrecision -> Infinity]
-Out[7]= {{-2/3, 3/2}, {5/6, 7/3, 23/6}, {1/6, -1/3, 1/6}}
+Out[7]= {{-2/3, 3/2}, {5/6, 7/3, 23/6}, {-1/6, 1/3, -1/6}}
 
 In[8]:= Fit[data, {1, x, x^2}, x, FitRegularization -> {{"Variation", 0.5}, {"Tikhonov", 0.1}}]
 

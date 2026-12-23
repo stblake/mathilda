@@ -1526,11 +1526,10 @@ static double* fit_column_scale(double* A, size_t npts, size_t nfun, double ref)
         scale[j] = sqrt(s);
         if (scale[j] > maxcol) maxcol = scale[j];
     }
-    if (!(ref > 0.0) || ref > maxcol) ref = maxcol;
-    double zero_tol = 1.0e-13 * ref;
+    (void)ref; (void)maxcol;
     for (size_t j = 0; j < nfun; j++) {
         double s = scale[j];
-        if (!(s > zero_tol)) {                       /* numerically-zero column */
+        if (!(s > 0.0)) {                            /* an exactly zero column */
             scale[j] = 0.0;                          /* sentinel -> force coeff 0 */
             for (size_t r = 0; r < npts; r++) A[r * nfun + j] = 0.0;
             continue;
@@ -2117,12 +2116,14 @@ static Expr* fit_prop_value(int which, const FitPropCtx* c) {
             return eval_and_free(expr_new_function(expr_new_symbol(SYM_Dot),
                        (Expr*[]){ expr_copy(c->design), expr_copy(c->coeffs) }, 2));
         case FP_RESIDUALS: {
+            /* fitted - observed, as the reference's Fit (its LinearModelFit
+             * reports observed - fitted; Fit does not) */
             Expr* pr = eval_and_free(expr_new_function(expr_new_symbol(SYM_Dot),
                            (Expr*[]){ expr_copy(c->design), expr_copy(c->coeffs) }, 2));
             return eval_and_free(expr_new_function(expr_new_symbol(SYM_Plus),
-                       (Expr*[]){ expr_copy(c->response),
+                       (Expr*[]){ pr,
                                   expr_new_function(expr_new_symbol(SYM_Times),
-                                      (Expr*[]){ expr_new_integer(-1), pr }, 2) }, 2));
+                                      (Expr*[]){ expr_new_integer(-1), expr_copy(c->response) }, 2) }, 2));
         }
         default: return NULL;
     }

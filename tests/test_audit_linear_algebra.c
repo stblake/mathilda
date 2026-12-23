@@ -191,10 +191,12 @@ static void test_fit_large_response(void) {
     audit_true("Fit#2", "Abs[Coefficient[fl, fx, 0] - 10^14] < 10^2 && Abs[Coefficient[fl, fx] - 10^14] < 10^2");
     audit_run("fl2 = Fit[{10^20, 2 10^20, 3 10^20}, {1, fx}, fx]");
     audit_true("Fit#2", "Abs[(fl2 /. fx -> 2) - 2 10^20] < 10^7 && Abs[(fl2 /. fx -> 3) - 3 10^20] < 10^7");
-    /* sanity: a basis function vanishing over the data still drops out */
-    audit_chk("Fit#2", "Chop[Fit[N[{{-Pi,4},{-Pi/2,0},{0,1},{Pi/2,-1},{Pi,-4}}], "
-                       "{Sin[fx/2], Sin[fx], Sin[2 fx]}, fx]]",
-              "-4.0 Sin[1/2 fx] + 2.32843 Sin[fx]");
+    /* a basis function that is rounding noise over the data (Sin[2 fx] at
+     * multiples of Pi) is kept, as the reference keeps it: the least-squares
+     * fit of the numbers given (dropping columns below 1e-13 of the response
+     * also dropped genuinely small columns, x ~ 1e-14) */
+    audit_true("Fit#2", "Abs[Coefficient[Fit[N[{{-Pi,4},{-Pi/2,0},{0,1},{Pi/2,-1},{Pi,-4}}], "
+                        "{Sin[fx/2], Sin[fx], Sin[2 fx]}, fx], Sin[2 fx]]] > 10^10");
 }
 
 /* LeastSquares#1 / #2 (high): "Method -> Krylov/LSQR give a wrong

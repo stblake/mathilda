@@ -271,8 +271,9 @@ void test_properties(void) {
     ok(FIT9 ", \"Response\"] == d9[[All, 2]]");
     ok("Module[{r = " FIT9 "]}, Chop[" FIT9 ", \"PredictedResponse\"] - "
        "(a Exp[b d9[[All, 1]]] /. r), 10^-12] === Table[0, 9]]");
-    ok("Chop[" FIT9 ", \"FitResiduals\"] - (" FIT9 ", \"Response\"] - " FIT9
-       ", \"PredictedResponse\"]), 10^-14] === Table[0, 9]");
+    /* fitted - observed, the reference's Fit sign */
+    ok("Chop[" FIT9 ", \"FitResiduals\"] - (" FIT9 ", \"PredictedResponse\"] - " FIT9
+       ", \"Response\"]), 10^-14] === Table[0, 9]");
     ok("Length[" FIT9 ", {\"BestFit\", \"FitResiduals\", \"Response\"}]] == 3");
     ok("Dimensions[FindFit[Flatten[Table[{x, y, x + 2 y}, {x, 3}, {y, 3}], 1], a x + b y, {a, b}, "
        "{x, y}, \"Coordinates\"]] == {9, 2}");
@@ -336,7 +337,9 @@ void test_fit_properties(void) {
     ok("Fit[{1, 2, 4}, {1, x}, x, \"BestFitParameters\"] == {-2/3, 3/2}");
     ok("Fit[{1, 2, 4}, {1, x}, x, \"DesignMatrix\"] == {{1, 1}, {1, 2}, {1, 3}}");
     ok("Chop[Fit[{1, 2, 4}, {1, x}, x, \"PredictedResponse\"] - {5/6, 7/3, 23/6}, 10^-12] == {0, 0, 0}");
-    ok("Chop[Fit[{1, 2, 4}, {1, x}, x, \"FitResiduals\"] - {1/6, -1/3, 1/6}, 10^-12] == {0, 0, 0}");
+    ok("Chop[Fit[{1, 2, 4}, {1, x}, x, \"FitResiduals\"] - {-1/6, 1/3, -1/6}, 10^-12] == {0, 0, 0}");
+    /* the reference: {{0, 1.}, {1, 3.}, {2, 4.}} -> {0.1666666666666674, -0.3333333333333326, 0.16666666666666785} */
+    ok("Max[Abs[Fit[{{0, 1.}, {1, 3.}, {2, 4.}}, {1, x}, x, \"FitResiduals\"] - {1/6, -1/3, 1/6}]] < 10^-12");
     ok("Fit[{1, 2, 4}, {1, x}, x, \"Function\"][2.] == 2.33333333333333333 || "
        "Abs[Fit[{1, 2, 4}, {1, x}, x, \"Function\"][2.] - 7/3] < 10^-12");
     /* exact under WorkingPrecision -> Infinity */
@@ -344,7 +347,7 @@ void test_fit_properties(void) {
                    "{-2/3, 3/2}", 0);
     /* the design-matrix form */
     assert_eval_eq("Fit[{{{1, 0}, {1, 1}, {1, 2}}, {1, 2, 4}}, \"FitResiduals\"]",
-                   "{0.166667, -0.333333, 0.166667}", 0);
+                   "{-0.166667, 0.333333, -0.166667}", 0);
     ok("Fit[{{{1, 0}, {1, 1}, {1, 2}}, {1, 2, 4}}, {\"BestFitParameters\", \"Response\"}] == "
        "{{5/6, 3/2}, {1, 2, 4}}");
     assert_eval_eq("Check[Fit[{{{1, 0}, {1, 1}}, {1, 2}}, \"Function\"], \"msg\"]", "\"msg\"", 0);
@@ -467,7 +470,7 @@ void test_adv_constraints_forms(void) {
     ok("Precision[a /. Check[" FIT9 ", NormFunction -> {\"Penalty\", #^4 &}, WorkingPrecision -> 20], 0]] > 15");
     /* #15: exact properties; the lowest precision of mixed data */
     assert_eval_eq("FindFit[{1, 3, 5, 8}, a + b x, {a, b}, x, {\"PredictedResponse\", \"FitResiduals\"}, "
-                   "WorkingPrecision -> Infinity]", "{{4/5, 31/10, 27/5, 77/10}, {1/5, -1/10, -2/5, 3/10}}", 0);
+                   "WorkingPrecision -> Infinity]", "{{4/5, 31/10, 27/5, 77/10}, {-1/5, 1/10, 2/5, -3/10}}", 0);
     ok("Module[{m = {{1, N[2, 20]}, {2, N[3, 40]}, {3, 5.}, {4, 8}}}, "
        "MachineNumberQ[a /. FindFit[m, a Exp[b x], {a, b}, x]] && MachineNumberQ[First[Fit[m, {1, x}, x, \"BestFitParameters\"]]]]");
 }

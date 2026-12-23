@@ -58,14 +58,17 @@ void test_fit_multivariate_quadratic(void) {
 }
 
 void test_fit_transcendental_basis(void) {
-    /* Sine basis (machine precision). */
-    /* Sin[2 x] vanishes at every sample, so its coefficient is undetermined by
-     * the data: the minimum-norm solve gives 0.0 or a few ulps depending on the
-     * LAPACK in use (0.0 Sin[2 x] then absorbs to a bare 0.0).  Chop pins only
-     * the determined part. */
-    assert_eval_eq("Chop[Fit[N[{{-Pi,4},{-Pi/2,0},{0,1},{Pi/2,-1},{Pi,-4}}], "
-                   "{Sin[x/2], Sin[x], Sin[2 x]}, x]]",
-                   "-4.0 Sin[1/2 x] + 2.32843 Sin[x]", 0);
+    /* Sine basis (machine precision).  Sin[2 x] at these points is rounding
+     * noise (~1e-16, not 0 in doubles), and the least-squares fit of the data
+     * as given keeps it, as the reference does (-1.90577 Sin[x/2] - 0.199535
+     * Sin[x] + 8.55035*10^15 Sin[2 x] there; the exact digits follow the libm's
+     * sin at multiples of Pi).  Checked as least squares: the residual is no
+     * worse than that of the fit without the noise column. */
+    assert_eval_eq("Module[{d = N[{{-Pi,4},{-Pi/2,0},{0,1},{Pi/2,-1},{Pi,-4}}], f, r},"
+                   " f = Fit[d, {Sin[x/2], Sin[x], Sin[2 x]}, x];"
+                   " r[g_] := Norm[(g /. x -> #[[1]]) - #[[2]] & /@ d];"
+                   " r[f] <= r[-4. Sin[x/2] + 2.32842712474619 Sin[x]] + 10^-12 && "
+                   " Abs[Coefficient[f, Sin[2 x]]] > 10^10]", "True", 0);
 }
 
 /* ---- WorkingPrecision ---- */
@@ -194,6 +197,13 @@ void test_fit_adv2(void) {
                    "True", 0);
     assert_eval_eq("Max[Abs[Fit[{SparseArray[N[{{1, 0}, {1, 1}, {1, 3}, {1, 5}}]], N[{1, 0, 2, 4}]}] - "
                    "{0.1864406779661022, 0.6949152542372881}]] < 10^-12", "True", 0);
+    /* adversarial round 3 #2: small basis columns are kept (the reference at
+     * every scale); x ~ 1e-14: 0.93333 + 2.05*^14 x (was the constant 5.0333) */
+    assert_eval_eq("Module[{f = Fit[{{1.*^-14, 3.}, {2.*^-14, 5.}, {3.*^-14, 7.1}}, {1, x}, x]}, "
+                   "Abs[Coefficient[f, x] - 2.05*^14] < 10^2 && Abs[(f /. x -> 0) - 0.933333333333333] < 10^-9]", "True", 0);
+    assert_eval_eq("Abs[Coefficient[Fit[{{1, 3.}, {2, 5.}, {3, 7.1}}, {1, 1.*^-14 x}, x], x] - 2.05] < 10^-9", "True", 0);
+    assert_eval_eq("Module[{c = Fit[Table[{t 1.*^-8, 1 + 2 t + 3 t^2 + 0.01 (-1)^t}, {t, 0., 5.}], {1, x, x^2}, x, "
+                   "\"BestFitParameters\"]}, Max[Abs[c/{1.00428571428571, 1.99828571428571*^8, 3.0*^16} - 1]] < 10^-8]", "True", 0);
     assert_eval_eq("Precision[Coefficient[Fit[{{0, N[1, 20]}, {1, N[1/3, 30]}, {3, N[2, 30]}, {5, N[4, 30]}}, {1, x}, x], x]] == 20",
                    "True", 0);
     assert_eval_eq("Precision[Coefficient[Fit[{{0, N[1, 30]}, {1, N[1/3, 30]}, {3, N[2, 30]}, {5, N[4, 30]}}, {1, x}, x], x]] == 30",

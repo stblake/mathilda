@@ -4236,7 +4236,7 @@ option model, data reader and linear solver are Fit's (`src/fit.h`).
 | `"Coordinates"` | the data coordinates |
 | `"Response"` | the data response |
 | `"PredictedResponse"` | the model at the coordinates |
-| `"FitResiduals"` | response minus prediction |
+| `"FitResiduals"` | prediction minus response, as Fit's (the reference's Fit sign) |
 
 The numeric vectors are packed `List`s for a List or packed input, and visible
 `NDArray`s for an `NDArray` input. At a `WorkingPrecision` they are at that
@@ -4486,7 +4486,7 @@ In[8]:= FindFit[{1, 3, 5, 8}, a + b x, {a, b}, x, WorkingPrecision -> Infinity]
 Out[8]= {a -> -3/2, b -> 23/10}
 
 In[9]:= FindFit[d, a Exp[b x], {a, b}, x, {"BestFit", "FitResiduals"}]
-Out[9]= {1.99743 E^(0.300281 x), {0.0525672, -0.0472911, 0.0526353, ...}}
+Out[9]= {1.99743 E^(0.300281 x), {-0.0525672, 0.0472911, -0.0526353, ...}}
 ```
 
 ## NMinimize / NMaximize

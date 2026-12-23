@@ -2512,11 +2512,11 @@ static Expr* ff_prop(FfProblem* P, int which, Expr* rules, Expr* const* vals, bo
         case 3: return fit_data_coordinates(P->data);
         case 4: return fit_data_response(P->data);
         case 5: return ff_predicted(P, vals, mp, p);
-        case 6: {
+        case 6: {       /* fitted - observed, as Fit's (the reference's Fit convention) */
             Expr* pr = ff_predicted(P, vals, mp, p);
             if (!pr) return NULL;
-            return eval_and_free(ff_fn2(SYM_Plus, fit_data_response(P->data),
-                                        ff_fn2(SYM_Times, expr_new_integer(-1), pr)));
+            return eval_and_free(ff_fn2(SYM_Plus, pr,
+                                        ff_fn2(SYM_Times, expr_new_integer(-1), fit_data_response(P->data))));
         }
         default: return NULL;
     }
