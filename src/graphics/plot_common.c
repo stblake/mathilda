@@ -42,6 +42,16 @@ bool expr_to_real_double(const Expr* e, double* out) {
     return false;
 }
 
+/* "Nice" tick step (1/2/5 x 10^k) for a range and a target count. */
+double gfx_nice_step(double range, int target) {
+    if (range <= 0 || target < 1) return 1.0;
+    double raw = range / target;
+    double mag = pow(10.0, floor(log10(raw)));
+    double n = raw / mag;
+    double nice = (n < 1.5) ? 1 : (n < 3) ? 2 : (n < 7) ? 5 : 10;
+    return nice * mag;
+}
+
 bool numericize_bound(Expr* e, double* out) {
     Expr* n_arg[1] = { expr_copy(e) };
     Expr* n_call = expr_new_function(expr_new_symbol(SYM_N), n_arg, 1);

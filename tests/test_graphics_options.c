@@ -481,6 +481,22 @@ void test_histogram_heights(void) {
     assert_eval_eq("Clear[d]", "Null", 0);
 }
 
+void test_contour_height_range(void) {
+    assert_eval_eq("g = ContourPlot[x, {x, -10, 90}, {y, -1, 1}, PlotPoints -> 10, "
+                   "PlotRange -> {0, 50}, ContourLabels -> True]; Options[g, PlotRange]",
+                   "{PlotRange -> {{-10.0, 90.0}, {-1.0, 1.0}}}", 0);
+    assert_eval_eq("DeleteDuplicates[Cases[g, Text[h_, _] :> h, Infinity]]",
+                   "{\"5\", \"10\", \"15\", \"20\", \"25\", \"30\", \"35\", \"40\", \"45\"}", 0);
+    assert_eval_eq("g = ContourPlot[x, {x, 0, 8}, {y, 0, 1}, ContourLabels -> True, PlotPoints -> 9]; "
+                   "DeleteDuplicates[Cases[g, Text[h_, _] :> h, Infinity]]",
+                   "{\"1\", \"2\", \"3\", \"4\", \"5\", \"6\", \"7\"}", 0);
+    assert_eval_eq("g = ContourPlot[x, {x, 0, 8}, {y, 0, 1}, Contours -> 4, "
+                   "ContourLabels -> True, PlotPoints -> 9]; DeleteDuplicates[Cases[g, Text[h_, _] :> h, Infinity]]",
+                   "{\"1.6\", \"3.2\", \"4.8\", \"6.4\"}", 0);
+    assert_eval_eq("Clear[g]", "Null", 0);
+    assert_eval_leak_free("ContourPlot[x, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 5, PlotRange -> {0, 1}]");
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -518,6 +534,8 @@ int main(void) {
     TEST(test_roundoff_in_plot_samples);
 
     TEST(test_histogram_heights);
+
+    TEST(test_contour_height_range);
 
     printf("All graphics option tests passed.\n");
     return 0;

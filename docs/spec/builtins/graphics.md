@@ -1527,6 +1527,12 @@ ContourPlot[f, {x, xmin, xmax}, {y, ymin, ymax}, opts...]
 
 `HoldAll`, `Protected`. Uses marching squares with bilinear saddle-cell disambiguation. Options: see **Feature summary** above. Defaults: `Frame -> True`, `Axes -> False`, `AspectRatio -> 1`, `PlotPoints -> 75`. `Contours -> {}` (or `0`) draws no contour lines.
 
+For a scalar field, `PlotRange -> {zmin, zmax}` selects a height band.
+The resulting 2D graphic retains the horizontal and vertical domain.
+Automatic contour levels use round steps inside the band (or inside the
+sampled range if omitted). An explicit count requests equally spaced
+interior levels.
+
 **Over a region.** `ContourPlot[f, {x, y} ∈ reg]` (`reg` a `Rectangle`, `Polygon`,
 `Triangle`, `Disk` or sector, `Annulus`) draws the contours of `f` inside the
 region by **marching triangles** on a Delaunay mesh of it (`PlotPoints^2`

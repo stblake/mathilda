@@ -25,6 +25,9 @@ bool expr_to_real_double(const Expr* e, double* out);
  * result isn't a finite real. */
 bool numericize_bound(Expr* e, double* out);
 
+/* Spacing on the 1, 2, 5 times powers-of-ten scale. */
+double gfx_nice_step(double range, int target);
+
 /* Read a plot range {x, xmin, xmax} (the held iterator argument `spec`)
  * into machine-number bounds *lo < *hi; reversed endpoints are swapped, as
  * the reference plots {x, 1, 0} over [0, 1].  A bad spec emits the
