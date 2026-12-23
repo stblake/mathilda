@@ -30,6 +30,7 @@
 
 BeginPackage["NDSolveBVP`"];
 Shoot::usage = "NDSolveBVP`Shoot[odes, conds, funcs, {x, a, b}, heads, orders, opts] solves the ODE boundary-value problem by shooting from a.";
+$Start = None;
 Begin["`Private`"];
 
 (* f^(k)[p] for a function head f *)
@@ -100,6 +101,14 @@ Shoot[odes_List, conds_List, funcs_, {x_, xa_, xb_}, heads_List, orders_List,
       {rv, Max[Abs[rv]/(1 + Abs[lhs] + Abs[rhs])]}];
     If[m == 0, Return[{"ok", NDSolve[Join[odes, Equal @@@ fixed], funcs, {x, xa, xb}, opts]}]];
     s = If[wp === MachinePrecision, ConstantArray[0., m], ConstantArray[N[0, wp], m]];
+    (* Method -> {"Shooting", "StartingInitialConditions" -> {u'[a] == c, ...}}:
+       the first shot's unknown initial values (zero when not given) *)
+    If[ListQ[$Start],
+      s = MapIndexed[Function[{u, i},
+            Replace[SelectFirst[$Start, MatchQ[#, Equal[u, _?NumericQ] | Equal[_?NumericQ, u]] &, None],
+              {Equal[u, v_] :> If[wp === MachinePrecision, N[v], N[v, wp]],
+               Equal[v_, u] :> If[wp === MachinePrecision, N[v], N[v, wp]],
+               None :> s[[First[i]]]}]], unk]];
     r = resid[s];
     If[r === $Failed, Return[{"fail"}]];
     {r, rel} = r; nr = Norm[r];

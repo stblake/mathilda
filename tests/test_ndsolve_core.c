@@ -256,6 +256,11 @@ static void test_bvp_methods(void) {
     /* periodic conditions (coupling both ends): y'' = y + Sin[2t] -> -Sin[2t]/5 */
     check_close("NDSolveValue[{y''[t] == y[t] + Sin[2 t], y[0] == y[2 Pi], y'[0] == y'[2 Pi]}, y[1], "
                 "{t, 0, 2 Pi}, Method -> \"Collocation\"]", -sin(2.0) / 5.0, 1e-7);
+    /* Shooting from "StartingInitialConditions": the Bratu upper branch
+     * (reference 4.09146725625169) */
+    check_close("NDSolveValue[{y''[t] + Exp[y[t]] == 0, y[0] == 0, y[1] == 0}, y[0.5], {t, 0, 1}, "
+                "Method -> {\"Shooting\", \"StartingInitialConditions\" -> {y'[0] == 10}}]",
+                4.09146725625169, 1e-6);
     /* Chasing on a nonlinear problem: NDSolve::bvlin, unevaluated */
     check_str("Quiet[Head[NDSolveValue[{y''[t] + Exp[y[t]] == 0, y[0] == 0, y[1] == 0}, y[0.5], {t, 0, 1}, "
               "Method -> \"Chasing\"]]]", "NDSolveValue");

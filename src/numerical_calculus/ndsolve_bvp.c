@@ -672,8 +672,9 @@ int nd_bvp_chasing(NdProblem* P, const NdOpts* o, const NdBvpConds* C,
             }
             expr_free(dv);
             if (!lin) {
-                mth_message(head, "chnl", "The Chasing method applies to linear boundary-value "
-                            "problems only; use \"Shooting\" or \"Collocation\".");
+                mth_message(head, "bvlin", "The differential equation(s) are not linear in the "
+                            "dependent variables; Method -> Chasing requires linearity. Use "
+                            "\"Shooting\" or \"Collocation\".");
                 return 2;
             }
         }

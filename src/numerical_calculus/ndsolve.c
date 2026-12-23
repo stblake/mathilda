@@ -439,6 +439,13 @@ static Expr* nd_solve_bvp(Expr** A, size_t argc, Expr** eqitems, size_t neq,
     Expr* call = expr_new_function(expr_new_symbol(intern_symbol("NDSolveBVP`Shoot")),
                                    args, nargs);
     free(args);
+    /* "StartingInitialConditions" -> {u'[a] == c, ...}: the first shot */
+    Expr* sic = nd_method_subopt(o, "StartingInitialConditions");
+    if (sic && o->method && strcmp(o->method, "Shooting") == 0) {
+        Expr* set = nd_call2(SYM_Set, expr_new_symbol(intern_symbol("NDSolveBVP`$Start")),
+                             head_is(sic, SYM_List) ? expr_copy(sic) : nd_call1(SYM_List, expr_copy(sic)));
+        call = nd_call2(SYM_Block, nd_call1(SYM_List, set), call);
+    }
     Expr* r = eval_and_free(call);
     Expr* out = NULL;
     const char* tag = NULL;
