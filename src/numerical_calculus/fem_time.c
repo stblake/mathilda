@@ -12,6 +12,7 @@
 #include <float.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
 typedef struct { FemChol* C; SpFactor* F; } FtSolver;
 
@@ -53,6 +54,7 @@ typedef struct {
     int64_t *Arp, *Aci; double* Ax; int64_t *mpos, *kpos;
     FtSolver As; double As_c; bool As_valid;
     double *F, *g, *gd, *gdd, *r, *w, *G, *dz, *Z, *f;
+    long nfac, nrhs, nnewt;
     bool src_done, fix_done;
 } FtEng;
 
@@ -86,6 +88,7 @@ static bool ft_rhs(NdProblem* P, double t, const double* Y, double* out) {
     FtEng* E = (FtEng*)P->hook_ctx;
     FemTimeProblem* T = E->T;
     int64_t n = T->n;
+    E->nrhs++;
     if (!ft_load(E, t)) return false;
     ft_mv(T->Krp, T->Kci, T->Kx, n, Y, E->w);
     for (int64_t i = 0; i < n; i++) E->r[i] -= E->w[i];
@@ -110,6 +113,7 @@ static bool ft_iter_factor(FtEng* E, double c) {
     memset(E->Ax, 0, sizeof(double) * (size_t)E->Arp[n]);
     for (int64_t p = 0; p < T->Mrp[n]; p++) E->Ax[E->mpos[p]] += a * T->Mx[p];
     for (int64_t p = 0; p < T->Krp[n]; p++) E->Ax[E->kpos[p]] += b * T->Kx[p];
+    E->nfac++;
     if (!ft_solver_factor(&E->As, n, E->Arp, E->Aci, E->Ax, T->xy, T->symmetric)) return false;
     E->As_c = c; E->As_valid = true;
     return true;
@@ -270,6 +274,9 @@ bool fem_time_solve(FemTimeProblem* T, Expr** opts, size_t nopt, const char* tva
     else if (st == ND_ERR_NONCONV) mth_message("NDSolve", "ndcf", "Repeated convergence test failure; the corrector did not converge.");
     else if (st == ND_ERR_SAMPLE) mth_message("NDSolve", "femfail", "The finite element right-hand side did not evaluate to numbers.");
     ok = sol->n >= 2;
+    if (getenv("MATHILDA_MOLVEC_STATS"))
+        fprintf(stderr, "femtime: n=%lld steps=%zu rhs=%ld factorizations=%ld\n", (long long)n,
+                sol->n ? sol->n - 1 : 0, E.nrhs, E.nfac);
     free(P.Y0);
     ft_solver_free(&E.Ms); ft_solver_free(&E.As);
     free(E.Arp); free(E.Aci); free(E.Ax); free(E.mpos); free(E.kpos);
