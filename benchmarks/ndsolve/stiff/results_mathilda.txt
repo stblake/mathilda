@@ -1,0 +1,220 @@
+{Robertson, Radau, 0.0001, 2.38216*^-6, 166, 1, 1344, 58, 284, 0.001234}
+{Robertson, Radau, 1.0*^-6, 3.76419*^-9, 472, 2, 3705, 128, 474, 0.002978}
+{Robertson, Radau, 1.0*^-8, 3.74187*^-10, 1445, 4, 11147, 328, 914, 0.008494}
+{Robertson, Radau, 1.0*^-10, 1.98996*^-10, 4526, 23, 36776, 1597, 3476, 0.034596}
+{Robertson, BDF, 0.0001, 0.0000221427, 424, 6, 1052, 16, 99, 0.00186}
+{Robertson, BDF, 1.0*^-6, 1.46987*^-6, 801, 2, 2305, 18, 157, 0.003374}
+{Robertson, BDF, 1.0*^-8, 3.22563*^-8, 1562, 2, 4669, 30, 296, 0.006698}
+{Robertson, BDF, 1.0*^-10, 1.11704*^-10, 3274, 32, 10035, 56, 629, 0.019103}
+{Robertson, NDF, 0.0001, 0.0000387055, 413, 2, 1125, 14, 103, 0.001913}
+{Robertson, NDF, 1.0*^-6, 1.45485*^-6, 801, 2, 2293, 18, 157, 0.003723}
+{Robertson, NDF, 1.0*^-8, 4.21764*^-8, 1569, 3, 4756, 28, 296, 0.007447}
+{Robertson, NDF, 1.0*^-10, 1.11777*^-10, 3350, 41, 10460, 66, 662, 0.017964}
+{Robertson, LSODA, 0.0001, 0.0000586437, 550, 39, 602, 30, 115, 0.002024}
+{Robertson, LSODA, 1.0*^-6, 1.29383*^-6, 1060, 66, 1147, 59, 168, 0.003746}
+{Robertson, LSODA, 1.0*^-8, 2.87011*^-8, 1813, 108, 1937, 98, 264, 0.006787}
+{Robertson, LSODA, 1.0*^-10, 1.45537*^-10, 3034, 107, 3153, 163, 282, 0.015387}
+{Robertson, VODE, 0.0001, 0.000136663, 565, 25, 754, 28, 107, 0.002222}
+{Robertson, VODE, 1.0*^-6, 5.81242*^-6, 983, 54, 1285, 60, 162, 0.003537}
+{Robertson, VODE, 1.0*^-8, 5.44692*^-8, 1812, 60, 2144, 78, 217, 0.007794}
+{Robertson, VODE, 1.0*^-10, 2.17112*^-9, 3427, 120, 4006, 156, 364, 0.017785}
+{Robertson, Automatic, 0.0001, 0.0000164036, 386, 5, 921, 15, 87, 0.001747}
+{Robertson, Automatic, 1.0*^-6, 1.58324*^-6, 734, 2, 2072, 17, 139, 0.003629}
+{Robertson, Automatic, 1.0*^-8, 4.09087*^-8, 1473, 4, 4269, 29, 268, 0.006404}
+{Robertson, Automatic, 1.0*^-10, 5.22473*^-10, 3145, 48, 9184, 68, 608, 0.01442}
+{Robertson, StiffnessSwitching, 0.0001, 0.0000125615, 393, 4, 1070, 13, 84, 0.002088}
+{Robertson, StiffnessSwitching, 1.0*^-6, 1.3531*^-6, 733, 3, 2247, 17, 139, 0.002953}
+{Robertson, StiffnessSwitching, 1.0*^-8, 3.48146*^-8, 1474, 9, 4882, 25, 266, 0.006984}
+{Robertson, StiffnessSwitching, 1.0*^-10, 1.02371*^-10, 3186, 49, 10389, 68, 613, 0.013724}
+{Robertson, {Extrapolation, Method -> LinearlyImplicitEuler}, 0.0001, 0.000010419, 71, 0, 668, 71, 325, 0.000745}
+{Robertson, {Extrapolation, Method -> LinearlyImplicitEuler}, 1.0*^-6, 1.08648*^-7, 86, 0, 1529, 86, 537, 0.000761}
+{Robertson, {Extrapolation, Method -> LinearlyImplicitEuler}, 1.0*^-8, 7.79338*^-9, 181, 3, 3518, 181, 1170, 0.002273}
+{Robertson, {Extrapolation, Method -> LinearlyImplicitEuler}, 1.0*^-10, 1.45434*^-9, 775, 202, 15935, 775, 5745, 0.005534}
+{Robertson, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 0.0001, 3.91591*^-7, 82, 0, 1294, 69, 246, 0.000715}
+{Robertson, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 1.0*^-6, 2.93973*^-9, 142, 1, 2344, 126, 426, 0.001048}
+{Robertson, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 1.0*^-8, 4.04137*^-10, 275, 5, 4837, 250, 804, 0.001906}
+{Robertson, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 1.0*^-10, 3.05419*^-10, 620, 12, 11142, 547, 1722, 0.005808}
+{VdP_1e3, Radau, 0.0001, 7.22633*^-8, 173, 16, 1583, 49, 206, 0.000885}
+{VdP_1e3, Radau, 1.0*^-6, 1.64021*^-8, 505, 18, 4145, 105, 354, 0.0021}
+{VdP_1e3, Radau, 1.0*^-8, 6.36725*^-11, 1577, 23, 12179, 243, 678, 0.005655}
+{VdP_1e3, Radau, 1.0*^-10, 9.99111*^-13, 4901, 32, 36125, 485, 1210, 0.024887}
+{VdP_1e3, BDF, 0.0001, 0.000363714, 337, 37, 1001, 19, 104, 0.001284}
+{VdP_1e3, BDF, 1.0*^-6, 3.62514*^-6, 736, 25, 2158, 26, 168, 0.00237}
+{VdP_1e3, BDF, 1.0*^-8, 5.72431*^-8, 1559, 6, 4695, 33, 301, 0.003859}
+{VdP_1e3, BDF, 1.0*^-10, 7.75191*^-10, 3382, 5, 10518, 31, 603, 0.010506}
+{VdP_1e3, NDF, 0.0001, 0.000487464, 327, 34, 1004, 21, 104, 0.001278}
+{VdP_1e3, NDF, 1.0*^-6, 9.88414*^-6, 699, 25, 2105, 26, 165, 0.00219}
+{VdP_1e3, NDF, 1.0*^-8, 7.41569*^-8, 1569, 12, 4872, 32, 309, 0.005048}
+{VdP_1e3, NDF, 1.0*^-10, 1.11483*^-9, 3360, 1, 10399, 33, 601, 0.010401}
+{VdP_1e3, LSODA, 0.0001, 0.00145074, 467, 83, 625, 26, 91, 0.001311}
+{VdP_1e3, LSODA, 1.0*^-6, 0.0000217175, 814, 93, 1026, 54, 81, 0.00183}
+{VdP_1e3, LSODA, 1.0*^-8, 1.75115*^-7, 1550, 134, 1736, 107, 131, 0.003458}
+{VdP_1e3, LSODA, 1.0*^-10, 2.11151*^-10, 2733, 207, 2975, 195, 206, 0.007742}
+{VdP_1e3, VODE, 0.0001, 0.000953583, 384, 33, 557, 36, 75, 0.001244}
+{VdP_1e3, VODE, 1.0*^-6, 0.0000116515, 725, 57, 980, 60, 114, 0.002324}
+{VdP_1e3, VODE, 1.0*^-8, 1.74734*^-7, 1480, 70, 1809, 76, 166, 0.004277}
+{VdP_1e3, VODE, 1.0*^-10, 2.08015*^-9, 2781, 82, 3242, 101, 244, 0.006267}
+{VdP_1e3, Automatic, 0.0001, 0.000337755, 335, 38, 999, 19, 102, 0.001013}
+{VdP_1e3, Automatic, 1.0*^-6, 7.06131*^-6, 708, 25, 2099, 24, 159, 0.001858}
+{VdP_1e3, Automatic, 1.0*^-8, 9.46474*^-8, 1532, 8, 4750, 31, 292, 0.002907}
+{VdP_1e3, Automatic, 1.0*^-10, 7.29119*^-11, 5905, 0, 1506, 0, 0, 0.028832}
+{VdP_1e3, StiffnessSwitching, 0.0001, 0.000553974, 333, 43, 1068, 19, 103, 0.001008}
+{VdP_1e3, StiffnessSwitching, 1.0*^-6, 5.62883*^-6, 704, 30, 2185, 26, 160, 0.002105}
+{VdP_1e3, StiffnessSwitching, 1.0*^-8, 7.83196*^-8, 1531, 13, 4934, 31, 294, 0.004246}
+{VdP_1e3, StiffnessSwitching, 1.0*^-10, 7.29119*^-11, 5905, 16, 37034, 0, 0, 0.022223}
+{VdP_1e3, {Extrapolation, Method -> LinearlyImplicitEuler}, 0.0001, 0.0000625028, 112, 10, 1113, 112, 511, 0.000676}
+{VdP_1e3, {Extrapolation, Method -> LinearlyImplicitEuler}, 1.0*^-6, 1.93908*^-6, 89, 8, 2174, 89, 651, 0.000846}
+{VdP_1e3, {Extrapolation, Method -> LinearlyImplicitEuler}, 1.0*^-8, 6.16572*^-9, 110, 5, 3558, 110, 924, 0.001197}
+{VdP_1e3, {Extrapolation, Method -> LinearlyImplicitEuler}, 1.0*^-10, 1.05037*^-10, 279, 4, 9890, 279, 2456, 0.002588}
+{VdP_1e3, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 0.0001, 1.15679*^-6, 76, 16, 1592, 50, 255, 0.000827}
+{VdP_1e3, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 1.0*^-6, 1.15827*^-9, 145, 16, 2776, 91, 420, 0.001239}
+{VdP_1e3, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 1.0*^-8, 3.84288*^-11, 281, 8, 5101, 179, 663, 0.002025}
+{VdP_1e3, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 1.0*^-10, 1.47387*^-12, 593, 12, 10122, 250, 906, 0.003537}
+{VdP_1e6, Radau, 0.0001, 2.64993*^-6, 294, 22, 2742, 85, 298, 0.001069}
+{VdP_1e6, Radau, 1.0*^-6, 4.52663*^-9, 846, 29, 7161, 204, 592, 0.003445}
+{VdP_1e6, Radau, 1.0*^-8, 1.5598*^-11, 2645, 38, 21227, 524, 1296, 0.012888}
+{VdP_1e6, Radau, 1.0*^-10, 4.89767*^-14, 8331, 50, 63477, 1293, 2886, 0.041219}
+{VdP_1e6, BDF, 0.0001, 0.000621016, 565, 75, 1772, 37, 183, 0.001956}
+{VdP_1e6, BDF, 1.0*^-6, 0.0000100521, 1171, 43, 3326, 59, 287, 0.003493}
+{VdP_1e6, BDF, 1.0*^-8, 1.0133*^-7, 2640, 9, 8183, 86, 541, 0.008212}
+{VdP_1e6, BDF, 1.0*^-10, 1.44779*^-9, 5770, 5, 18342, 104, 1079, 0.020222}
+{VdP_1e6, NDF, 0.0001, 0.000477471, 527, 78, 1662, 49, 195, 0.001094}
+{VdP_1e6, NDF, 1.0*^-6, 0.0000101631, 1152, 44, 3593, 60, 287, 0.003361}
+{VdP_1e6, NDF, 1.0*^-8, 8.17158*^-8, 2620, 10, 8141, 86, 541, 0.008442}
+{VdP_1e6, NDF, 1.0*^-10, 1.45019*^-9, 5750, 5, 18275, 103, 1076, 0.017789}
+{VdP_1e6, LSODA, 0.0001, 0.00124779, 871, 179, 1085, 44, 226, 0.002781}
+{VdP_1e6, LSODA, 1.0*^-6, 0.0000133339, 1430, 193, 1704, 91, 187, 0.003764}
+{VdP_1e6, LSODA, 1.0*^-8, 2.68403*^-7, 2742, 265, 3084, 174, 269, 0.00676}
+{VdP_1e6, LSODA, 1.0*^-10, 1.11838*^-9, 5088, 412, 5558, 324, 511, 0.016305}
+{VdP_1e6, VODE, 0.0001, 0.00113672, 599, 80, 970, 82, 154, 0.001523}
+{VdP_1e6, VODE, 1.0*^-6, 0.0000211837, 1228, 114, 1708, 120, 212, 0.003231}
+{VdP_1e6, VODE, 1.0*^-8, 3.15665*^-7, 2412, 157, 3100, 163, 321, 0.007535}
+{VdP_1e6, VODE, 1.0*^-10, 2.94532*^-9, 4943, 192, 5959, 218, 493, 0.01569}
+{VdP_1e6, Automatic, 0.0001, 0.000503395, 558, 75, 1750, 39, 182, 0.002}
+{VdP_1e6, Automatic, 1.0*^-6, 9.07811*^-6, 1137, 42, 3239, 59, 277, 0.003919}
+{VdP_1e6, Automatic, 1.0*^-8, 8.61708*^-8, 2585, 10, 8048, 86, 527, 0.009159}
+{VdP_1e6, Automatic, 1.0*^-10, 1.66239*^-9, 5681, 4, 17798, 105, 1051, 0.019239}
+{VdP_1e6, StiffnessSwitching, 0.0001, 0.000753739, 542, 81, 1690, 41, 184, 0.001583}
+{VdP_1e6, StiffnessSwitching, 1.0*^-6, 9.48583*^-6, 1135, 48, 3348, 59, 277, 0.002109}
+{VdP_1e6, StiffnessSwitching, 1.0*^-8, 1.03015*^-7, 2583, 14, 8219, 86, 526, 0.009136}
+{VdP_1e6, StiffnessSwitching, 1.0*^-10, 1.45631*^-9, 5698, 13, 18559, 104, 1055, 0.019865}
+{VdP_1e6, {Extrapolation, Method -> LinearlyImplicitEuler}, 0.0001, 0.000246338, 128, 39, 2469, 128, 932, 0.001013}
+{VdP_1e6, {Extrapolation, Method -> LinearlyImplicitEuler}, 1.0*^-6, 1.4082*^-6, 173, 24, 4723, 173, 1395, 0.001536}
+{VdP_1e6, {Extrapolation, Method -> LinearlyImplicitEuler}, 1.0*^-8, 1.88976*^-8, 195, 16, 6851, 195, 1724, 0.001879}
+{VdP_1e6, {Extrapolation, Method -> LinearlyImplicitEuler}, 1.0*^-10, 4.16583*^-11, 414, 15, 15864, 414, 3808, 0.004147}
+{VdP_1e6, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 0.0001, 9.06987*^-7, 133, 18, 2746, 82, 393, 0.001095}
+{VdP_1e6, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 1.0*^-6, 1.71245*^-9, 231, 17, 4634, 148, 606, 0.001646}
+{VdP_1e6, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 1.0*^-8, 4.08671*^-12, 467, 10, 9018, 305, 1092, 0.00311}
+{VdP_1e6, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 1.0*^-10, 2.19955*^-14, 975, 16, 17597, 409, 1464, 0.005465}
+{HIRES, Radau, 0.0001, 7.64729*^-6, 74, 6, 760, 35, 132, 0.002018}
+{HIRES, Radau, 1.0*^-6, 6.03831*^-8, 209, 6, 1918, 74, 226, 0.003496}
+{HIRES, Radau, 1.0*^-8, 5.05033*^-10, 635, 0, 5323, 173, 426, 0.008333}
+{HIRES, Radau, 1.0*^-10, 1.28869*^-12, 2028, 3, 15791, 374, 844, 0.026036}
+{HIRES, BDF, 0.0001, 0.000781405, 175, 10, 461, 17, 57, 0.002447}
+{HIRES, BDF, 1.0*^-6, 6.00818*^-6, 322, 5, 897, 24, 83, 0.003738}
+{HIRES, BDF, 1.0*^-8, 4.97832*^-8, 664, 4, 1947, 34, 150, 0.005758}
+{HIRES, BDF, 1.0*^-10, 2.52766*^-9, 1350, 6, 3947, 48, 281, 0.010158}
+{HIRES, NDF, 0.0001, 0.00126141, 163, 7, 449, 17, 56, 0.002144}
+{HIRES, NDF, 1.0*^-6, 9.54089*^-6, 323, 5, 913, 25, 87, 0.003145}
+{HIRES, NDF, 1.0*^-8, 7.67417*^-8, 667, 2, 1986, 31, 148, 0.006749}
+{HIRES, NDF, 1.0*^-10, 2.49663*^-9, 1349, 4, 3941, 48, 280, 0.009732}
+{HIRES, LSODA, 0.0001, 0.00209152, 228, 18, 320, 15, 44, 0.002292}
+{HIRES, LSODA, 1.0*^-6, 0.0000163097, 503, 57, 617, 30, 92, 0.00432}
+{HIRES, LSODA, 1.0*^-8, 5.01151*^-7, 832, 80, 948, 51, 108, 0.006022}
+{HIRES, LSODA, 1.0*^-10, 4.56295*^-10, 1436, 87, 1578, 86, 156, 0.012346}
+{HIRES, VODE, 0.0001, 0.00155888, 241, 20, 366, 22, 59, 0.002151}
+{HIRES, VODE, 1.0*^-6, 0.0000138888, 426, 27, 607, 29, 80, 0.00342}
+{HIRES, VODE, 1.0*^-8, 3.0328*^-7, 747, 35, 956, 41, 105, 0.004734}
+{HIRES, VODE, 1.0*^-10, 4.53363*^-9, 1471, 48, 1715, 62, 158, 0.011557}
+{HIRES, Automatic, 0.0001, 0.000956556, 143, 9, 351, 14, 43, 0.00222}
+{HIRES, Automatic, 1.0*^-6, 6.5208*^-6, 295, 7, 600, 20, 60, 0.004008}
+{HIRES, Automatic, 1.0*^-8, 6.96547*^-8, 740, 7, 1211, 27, 99, 0.006092}
+{HIRES, Automatic, 1.0*^-10, 2.39856*^-9, 2065, 6, 2287, 41, 161, 0.022918}
+{HIRES, StiffnessSwitching, 0.0001, 0.000742582, 141, 11, 514, 15, 43, 0.00216}
+{HIRES, StiffnessSwitching, 1.0*^-6, 9.85378*^-6, 292, 11, 1191, 21, 63, 0.003185}
+{HIRES, StiffnessSwitching, 1.0*^-8, 6.75469*^-8, 731, 5, 3330, 28, 99, 0.008579}
+{HIRES, StiffnessSwitching, 1.0*^-10, 2.41342*^-9, 2059, 6, 10666, 41, 161, 0.024179}
+{HIRES, {Extrapolation, Method -> LinearlyImplicitEuler}, 0.0001, 0.000130474, 38, 0, 474, 38, 196, 0.001419}
+{HIRES, {Extrapolation, Method -> LinearlyImplicitEuler}, 1.0*^-6, 2.02953*^-6, 47, 0, 1069, 47, 327, 0.001881}
+{HIRES, {Extrapolation, Method -> LinearlyImplicitEuler}, 1.0*^-8, 6.83335*^-8, 65, 1, 2086, 65, 541, 0.002351}
+{HIRES, {Extrapolation, Method -> LinearlyImplicitEuler}, 1.0*^-10, 6.13976*^-10, 250, 4, 8118, 250, 2112, 0.007616}
+{HIRES, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 0.0001, 8.52795*^-6, 35, 3, 887, 23, 111, 0.001584}
+{HIRES, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 1.0*^-6, 4.80352*^-9, 61, 4, 1493, 43, 180, 0.002326}
+{HIRES, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 1.0*^-8, 1.42431*^-10, 114, 4, 2561, 77, 288, 0.003368}
+{HIRES, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 1.0*^-10, 5.44379*^-13, 230, 2, 4527, 150, 516, 0.005764}
+{Oregonator, Radau, 0.0001, 9.85701*^-6, 336, 32, 3398, 156, 506, 0.002488}
+{Oregonator, Radau, 1.0*^-6, 5.46383*^-8, 966, 47, 8621, 310, 872, 0.00657}
+{Oregonator, Radau, 1.0*^-8, 1.44083*^-10, 2986, 43, 24240, 681, 1654, 0.019429}
+{Oregonator, Radau, 1.0*^-10, 1.25196*^-12, 9387, 38, 71978, 1401, 3142, 0.062204}
+{Oregonator, BDF, 0.0001, 0.00117026, 669, 73, 2017, 71, 242, 0.001958}
+{Oregonator, BDF, 1.0*^-6, 0.0000656766, 1334, 53, 3922, 96, 347, 0.00571}
+{Oregonator, BDF, 1.0*^-8, 1.66998*^-6, 2850, 10, 8643, 142, 625, 0.014773}
+{Oregonator, BDF, 1.0*^-10, 3.28583*^-8, 6183, 9, 19189, 181, 1222, 0.037855}
+{Oregonator, NDF, 0.0001, 0.00177373, 609, 70, 1885, 74, 238, 0.002806}
+{Oregonator, NDF, 1.0*^-6, 0.0000711674, 1302, 48, 3925, 111, 363, 0.006421}
+{Oregonator, NDF, 1.0*^-8, 1.61393*^-6, 2842, 11, 8683, 144, 629, 0.015547}
+{Oregonator, NDF, 1.0*^-10, 3.38303*^-8, 6157, 9, 18945, 183, 1221, 0.038645}
+{Oregonator, LSODA, 0.0001, 0.00567772, 1189, 229, 1551, 63, 353, 0.004819}
+{Oregonator, LSODA, 1.0*^-6, 0.0000131892, 2170, 338, 2539, 110, 523, 0.008408}
+{Oregonator, LSODA, 1.0*^-8, 1.47977*^-7, 4313, 393, 4856, 251, 584, 0.025028}
+{Oregonator, LSODA, 1.0*^-10, 1.98364*^-8, 8104, 560, 8901, 570, 699, 0.048076}
+{Oregonator, VODE, 0.0001, 0.000449304, 1062, 99, 1673, 114, 229, 0.004357}
+{Oregonator, VODE, 1.0*^-6, 0.000147158, 1870, 138, 2665, 154, 298, 0.007379}
+{Oregonator, VODE, 1.0*^-8, 2.52749*^-7, 3419, 223, 4548, 235, 458, 0.017351}
+{Oregonator, VODE, 1.0*^-10, 5.6864*^-8, 6427, 279, 7924, 309, 661, 0.036575}
+{Oregonator, Automatic, 0.0001, 0.00212129, 618, 72, 1882, 73, 232, 0.002407}
+{Oregonator, Automatic, 1.0*^-6, 0.0000679581, 1298, 44, 3857, 95, 333, 0.00516}
+{Oregonator, Automatic, 1.0*^-8, 1.70298*^-6, 2802, 13, 8535, 142, 607, 0.012366}
+{Oregonator, Automatic, 1.0*^-10, 3.47067*^-8, 9725, 8, 12698, 144, 759, 0.054696}
+{Oregonator, StiffnessSwitching, 0.0001, 0.00102877, 612, 73, 1941, 71, 224, 0.002951}
+{Oregonator, StiffnessSwitching, 1.0*^-6, 0.0000708315, 1297, 50, 4074, 96, 336, 0.005244}
+{Oregonator, StiffnessSwitching, 1.0*^-8, 1.70983*^-6, 2793, 16, 8941, 141, 607, 0.012634}
+{Oregonator, StiffnessSwitching, 1.0*^-10, 3.4814*^-8, 9705, 12, 49136, 145, 756, 0.05567}
+{Oregonator, {Extrapolation, Method -> LinearlyImplicitEuler}, 0.0001, 0.000213303, 151, 26, 2361, 151, 943, 0.001583}
+{Oregonator, {Extrapolation, Method -> LinearlyImplicitEuler}, 1.0*^-6, 9.02663*^-6, 202, 19, 4776, 202, 1498, 0.002361}
+{Oregonator, {Extrapolation, Method -> LinearlyImplicitEuler}, 1.0*^-8, 3.31497*^-8, 311, 10, 8980, 311, 2470, 0.003959}
+{Oregonator, {Extrapolation, Method -> LinearlyImplicitEuler}, 1.0*^-10, 3.0184*^-10, 645, 15, 22207, 645, 5637, 0.007816}
+{Oregonator, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 0.0001, 3.03203*^-6, 160, 23, 4432, 142, 528, 0.002064}
+{Oregonator, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 1.0*^-6, 1.18386*^-8, 279, 31, 6927, 240, 861, 0.003079}
+{Oregonator, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 1.0*^-8, 3.91494*^-12, 537, 28, 11935, 442, 1458, 0.005827}
+{Oregonator, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 1.0*^-10, 1.41836*^-13, 1102, 23, 21580, 720, 2310, 0.008185}
+{E5, Radau, 0.0001, 4.52899, 254, 0, 2086, 57, 342, 0.002637}
+{E5, Radau, 1.0*^-6, 2.19021, 759, 1, 5948, 165, 582, 0.005794}
+{E5, Radau, 1.0*^-8, 1.02506, 2348, 1, 18088, 494, 1220, 0.016899}
+{E5, Radau, 1.0*^-10, 0.077156, 8021, 498, 72604, 2167, 5964, 0.083342}
+{E5, BDF, 0.0001, 2.77306, 590, 1, 1404, 34, 145, 0.003311}
+{E5, BDF, 1.0*^-6, 9.70055, 1060, 3, 2738, 39, 227, 0.00594}
+{E5, BDF, 1.0*^-8, 1.15174, 2183, 1, 6301, 62, 435, 0.014909}
+{E5, BDF, 1.0*^-10, 0.786433, 7641, 909, 25535, 970, 3090, 0.073417}
+{E5, NDF, 0.0001, 0.995061, 576, 1, 1368, 32, 149, 0.003626}
+{E5, NDF, 1.0*^-6, 0.57603, 1093, 1, 2881, 40, 233, 0.007968}
+{E5, NDF, 1.0*^-8, 2.34212, 2139, 1, 6135, 64, 433, 0.016016}
+{E5, NDF, 1.0*^-10, 0.713871, 7325, 903, 24664, 952, 3030, 0.073053}
+{E5, LSODA, 0.0001, 0.566826, 917, 77, 1041, 47, 212, 0.004746}
+{E5, LSODA, 1.0*^-6, 1.08002, 1680, 132, 1831, 89, 293, 0.008724}
+{E5, LSODA, 1.0*^-8, 0.554226, 2994, 222, 3232, 158, 461, 0.017195}
+{E5, LSODA, 1.0*^-10, 1.13014, 4320, 74, 4414, 227, 321, 0.032204}
+InterpolatingFunction::dmval: Input value 1e+13 lies outside the range of data in the interpolating function. Extrapolation will be used.
+InterpolatingFunction::dmval: Input value 1e+13 lies outside the range of data in the interpolating function. Extrapolation will be used.
+InterpolatingFunction::dmval: Input value 1e+13 lies outside the range of data in the interpolating function. Extrapolation will be used.
+General::stop: Further output of InterpolatingFunction::dmval will be suppressed during this calculation.
+{E5, VODE, 0.0001, 1.35188*^42, 142, 8, 195, 8, 46, 0.00149}
+{E5, VODE, 1.0*^-6, 1.02787, 1741, 105, 2331, 106, 293, 0.008674}
+{E5, VODE, 1.0*^-8, 2.38273, 2924, 145, 3671, 153, 406, 0.023587}
+{E5, VODE, 1.0*^-10, 2.66652, 4973, 124, 5676, 175, 484, 0.03449}
+{E5, Automatic, 0.0001, 1.79435, 550, 1, 1294, 33, 131, 0.003536}
+{E5, Automatic, 1.0*^-6, 2.60512, 1019, 1, 2667, 39, 212, 0.00567}
+{E5, Automatic, 1.0*^-8, 0.315041, 2136, 2, 6072, 66, 414, 0.011957}
+{E5, Automatic, 1.0*^-10, 0.87052, 7438, 877, 24654, 955, 2984, 0.064893}
+{E5, StiffnessSwitching, 0.0001, 3.09968, 547, 4, 1391, 33, 132, 0.00371}
+{E5, StiffnessSwitching, 1.0*^-6, 5.85647, 990, 4, 2733, 39, 209, 0.005289}
+{E5, StiffnessSwitching, 1.0*^-8, 4.5821, 2032, 5, 6244, 63, 398, 0.01163}
+{E5, StiffnessSwitching, 1.0*^-10, 0.48821, 7756, 975, 26816, 1047, 3209, 0.064946}
+{E5, {Extrapolation, Method -> LinearlyImplicitEuler}, 0.0001, 241.478, 107, 0, 1162, 107, 505, 0.001451}
+{E5, {Extrapolation, Method -> LinearlyImplicitEuler}, 1.0*^-6, 245.533, 125, 2, 2391, 125, 778, 0.001904}
+{E5, {Extrapolation, Method -> LinearlyImplicitEuler}, 1.0*^-8, 1075.33, 291, 2, 7485, 291, 2149, 0.004176}
+{E5, {Extrapolation, Method -> LinearlyImplicitEuler}, 1.0*^-10, 39.0627, 1561, 166, 43688, 1561, 12733, 0.022755}
+{E5, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 0.0001, 3.89604, 115, 0, 2412, 79, 342, 0.002342}
+{E5, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 1.0*^-6, 0.498084, 198, 0, 3470, 150, 558, 0.002886}
+{E5, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 1.0*^-8, 1.22698, 499, 115, 11841, 358, 1695, 0.008697}
+{E5, {ImplicitRungeKutta, Coefficients -> ImplicitRungeKuttaRadauIIACoefficients, DifferenceOrder -> 9}, 1.0*^-10, 0.0625409, 2213, 989, 62655, 1796, 8901, 0.041652}

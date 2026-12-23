@@ -666,7 +666,7 @@ static NdStatus irk_step(NdsEngine* E_, NdsCtx* C) {
         bool recompute_jac = E->use_newton && C->jac->kind != NDS_JAC_CONST && nit > 2 && rate > 1e-3;
         fac = safety * fac; if (fac > 10.0) fac = 10.0;
         if (rejected && fac > 1.0) fac = 1.0;
-        if (!recompute_jac && fac >= 1.0 && fac < 1.2) fac = 1.0;
+        if (!recompute_jac && fac < 1.2) fac = 1.0;   /* keep h and the LU (scipy Radau; an accepted step need not shrink) */
         /* commit */
         memcpy(C->y_old, y, sizeof(double) * d);
         memcpy(C->f_old, C->f, sizeof(double) * d);
