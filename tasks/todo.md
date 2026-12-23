@@ -14,9 +14,9 @@ Plan: ~/.claude/plans/pasted-content-id-8f88-*.md. Reproducers: scratchpad/adv/.
 - [x] Adversarial round 2: ~1700 probes, 19 new findings (report scratchpad/adv2/report.md, repros adv2/repro/f*.m)
   - [x] v0.7378: #1 constraints in every arm (regression), #3 deadzone+reg (exact active-set fc_active_set), #11 + matrix (nsmooth reroute, max-norm epigraph + Remez)
   - [x] v0.7379: #4 projected GN at WP, #5 coefficient snap, #6 numloop E^x, #7 LM scaling, #9 precision Automatic + opaque WP, #13 Throw normf, #14 ivar, #15 linalg stderr, #16 nonfinite fitm, #17 t[1], #18 Fit/FindFit complex + SparseArray
-  - [ ] worker (worktree): #2 NMinimize |x|<=210, #8 PrincipalAxis two-start, #10 QN scale, #12 spurious cvmit/lstol, #17 FindRoot c[1], #18 FindMinimum/FindRoot forms, #19 optimiser tags; integrate serially (bump, changelog from scratchpad/campaign/optim2.changelog.md)
+  - [x] v0.7381 (worker): #2 NMinimize |x|<=210, #8 PrincipalAxis two-start, #10 QN scale, #12 spurious cvmit/lstol, #17 FindRoot c[1], #18 FindMinimum/FindRoot forms, #19 optimiser tags; integrated; full unit tier 983/983. Open: FindFit LM ff_prepare_compile ~6 s on 1e5 symbolic residuals (FindMinimum Automatic LM capped at 2000 squares because of it)
   - [ ] leftovers (cosmetic): FindFit Indeterminate data -> FindFit::fitm (reference) not fitd; FindFit::wprec wording; unused parameter 0.0 vs reference 1. + ::fmgz
-- [ ] Cyclotomic (user 2026-12-23): agent in worktree; integrate (bump, changelog from scratchpad/campaign/cyclotomic.changelog.md), close nothing (no issue)
+- [x] Cyclotomic (user 2026-12-23): v0.7380
 - [ ] Option tables vs parsers (found by the SetOptions worker; matter now that SetOptions works): Modulus -> 0 in PolynomialGCD/LCM/Quotient/Remainder/QuotientRemainder/Solve; FixedPoint(List) SameTest -> Automatic; MinimalPolynomial Extension -> None; NRoots WorkingPrecision -> MachinePrecision; NLimit/ND Scale -> Automatic, ND Accuracy/PrecisionGoal defaults; LinearSolve ZeroTest -> Automatic; HessenbergDecomposition Pivoting/TargetStructure; NDEigenvalues Method/DependentVariables; parsers ignoring :> options (PolynomialGCD, PrimePowerQ)
 
 # FindFit (issue #237) -- plan (2026-12-23)
