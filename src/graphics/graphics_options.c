@@ -325,6 +325,48 @@ Expr* gfx_plot_range_rule(const char* head, const Expr* pr, const GfxRangeCtx* c
     return expr_new_function(expr_new_symbol(SYM_Rule), ra, 2);
 }
 
+static Expr* scaled_padding(double fraction) {
+    Expr* a[1] = { expr_new_real(fraction) };
+    return expr_new_function(expr_new_symbol("Scaled"), a, 1);
+}
+
+/* Once the range is numeric, a reader cannot recover which ends were
+ * automatic. Record the padding while we still have the valid input. */
+static Expr* range_padding(const char* head, const Expr* pr, const GfxRangeCtx* c) {
+    bool list = strcmp(head, "ListPlot") == 0;
+    bool polar = strcmp(head, "PolarPlot") == 0;
+    bool surface = strcmp(head, "Plot3D") == 0;
+    bool axes = false;
+    if (head_is(pr, SYM_List))
+        for (size_t i = 0; i < pr->data.function.arg_count; i++)
+            if (head_is(pr->data.function.args[i], SYM_List)) axes = true;
+    Expr* pads[GFX_MAX_DIM];
+    for (size_t k = 0; k < c->d; k++) {
+        /* A number sets the dependent axes, a bare pair only the last. */
+        const Expr* spec = pr;
+        if (axes) spec = pr->data.function.args[k];
+        else if (head_is(pr, SYM_List) ? k + 1 < c->d : k < c->ndomain) spec = NULL;
+        if (surface) {
+            pads[k] = (!spec || range_sym(spec)) ? scaled_padding(0.02)
+                                                : expr_new_symbol(SYM_Automatic);
+            continue;
+        }
+        Expr* ends[2];
+        for (size_t j = 0; j < 2; j++) {
+            const Expr* end = head_is(spec, SYM_List) ? spec->data.function.args[j] : spec;
+            if (!end || range_sym(end)) {
+                bool small = polar || k < c->ndomain || (list && j == 0);
+                ends[j] = scaled_padding(small ? 0.02 : 0.05);
+            } else {
+                ends[j] = list ? expr_new_symbol(SYM_None) : expr_new_integer(0);
+            }
+        }
+        pads[k] = mk_list(ends, 2);
+    }
+    Expr* a[2] = { expr_new_symbol(SYM_PlotRangePadding), mk_list(pads, c->d) };
+    return expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
+}
+
 void gfx_store_plot_range(const char* head, Expr** opts, size_t* n, const Expr* prims,
                           size_t d, size_t ndomain, const double* dlo, const double* dhi) {
     for (size_t i = 0; i < *n; i++) {
@@ -343,6 +385,13 @@ void gfx_store_plot_range(const char* head, Expr** opts, size_t* n, const Expr* 
             else { c.dom_lo[k] = 0.0; c.dom_hi[k] = 1.0; }
         }
         Expr* nr = gfx_plot_range_rule(head, pr, &c);
+        if (nr) {
+            bool given = false;
+            for (size_t j = 0; j < *n; j++)
+                if (gopt_is_rule(opts[j]) && is_sym(opts[j]->data.function.args[0], SYM_PlotRangePadding))
+                    given = true;
+            if (!given) opts[(*n)++] = range_padding(head, pr, &c);
+        }
         expr_free(opts[i]);
         if (nr) {
             opts[i] = nr;

@@ -334,7 +334,7 @@ static bool split_options_param3d(Expr* res, size_t opts_start, long default_plo
     *single_color_out = NULL;
 
     size_t argc = res->data.function.arg_count;
-    size_t cap  = (argc > opts_start ? argc - opts_start : 0) + 4;
+    size_t cap  = (argc > opts_start ? argc - opts_start : 0) + 4 + 1; /* PlotRangePadding */
     Expr** pass = malloc(sizeof(Expr*) * cap);
     size_t n    = 0;
 

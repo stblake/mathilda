@@ -108,7 +108,8 @@ Expr* gfx_plot_range_rule(const char* head, const Expr* pr, const GfxRangeCtx* c
  * [dlo[k], dhi[k]] (ndomain = 1 with dlo/dhi NULL takes the domain from the
  * extent of the primitives, as ListPlot's data x).  A malformed value is
  * dropped after General::prng.  Every plotting routine stores its PlotRange
- * through this one function (issue #208). */
+ * through this one function (issue #208). Reserve one additional slot for
+ * PlotRangePadding when a numeric range is resolved (issue #224). */
 void gfx_store_plot_range(const char* head, Expr** opts, size_t* n, const Expr* prims,
                           size_t d, size_t ndomain, const double* dlo, const double* dhi);
 

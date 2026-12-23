@@ -339,7 +339,7 @@ static bool split_options_param(Expr* res, size_t opts_start, long default_plot_
     *single_color_out = NULL;
 
     size_t argc = res->data.function.arg_count;
-    size_t cap  = (argc > opts_start ? argc - opts_start : 0) + 4;
+    size_t cap  = (argc > opts_start ? argc - opts_start : 0) + 4 + 1; /* PlotRangePadding */
     Expr** pass = malloc(sizeof(Expr*) * cap);
     size_t n    = 0;
 
@@ -756,11 +756,11 @@ static Expr* prescan_plotlegends(Expr* res, size_t opts_start) {
 
 /* Assemble a Graphics[] expression from a primitives list, pass-through
  * options, and an optional legend metadata node. */
-static Expr* make_graphics(Expr* prim_list, Expr** pass, size_t npass,
+static Expr* make_graphics(const char* head, Expr* prim_list, Expr** pass, size_t npass,
                              Expr* legend_meta) {
     /* A numeric PlotRange is stored resolved; there is no domain axis, so
      * PlotRange -> s is {-s, s} on both axes, as on a Graphics (#208). */
-    gfx_store_plot_range("ParametricPlot", pass, &npass, prim_list, 2, 0, NULL, NULL);
+    gfx_store_plot_range(head, pass, &npass, prim_list, 2, 0, NULL, NULL);
     size_t g_argc = 1 + npass + (legend_meta ? 1 : 0);
     Expr** g_args = malloc(sizeof(Expr*) * g_argc);
     g_args[0] = prim_list;
@@ -774,6 +774,10 @@ static Expr* make_graphics(Expr* prim_list, Expr** pass, size_t npass,
 /* ---- Entry point ---- */
 
 Expr* builtin_parametricplot(Expr* res) {
+    return parametricplot_with_head(res, "ParametricPlot");
+}
+
+Expr* parametricplot_with_head(Expr* res, const char* head) {
     size_t argc = res->data.function.arg_count;
     if (argc < 2) return NULL;
 
@@ -903,7 +907,7 @@ Expr* builtin_parametricplot(Expr* res) {
         expr_free(legends);
 
         /* legend_meta ownership transfers into make_graphics → Graphics[...] */
-        Expr* g = make_graphics(prim_list, pass, npass, legend_meta);
+        Expr* g = make_graphics(head, prim_list, pass, npass, legend_meta);
         free(pass);
         expr_free(color);
         return g;
@@ -1006,7 +1010,7 @@ Expr* builtin_parametricplot(Expr* res) {
         expr_free(legends);
 
         /* legend_meta ownership transfers into make_graphics → Graphics[...] */
-        Expr* g = make_graphics(prim_list, pass, npass, legend_meta);
+        Expr* g = make_graphics(head, prim_list, pass, npass, legend_meta);
         free(pass);
         expr_free(single_color);
         return g;

@@ -106,6 +106,11 @@ user gave are stored resolved where their meaning depends on the plot
 (`PlotRange`); defaults stay implicit and `PlotRange[g]` /
 `AbsoluteOptions[g]` resolve them on demand.
 
+When a numeric range is resolved, the plot also records `PlotRangePadding`
+unless supplied explicitly. For example, `PlotRange -> {0, 1}` on a
+`Plot` leaves a `Scaled[0.02]` margin at each horizontal end and zero
+vertical margin. Giving both axes explicitly leaves zero on all sides.
+
 ### Primitives
 
 | Primitive | Description |

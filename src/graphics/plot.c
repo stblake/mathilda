@@ -204,7 +204,7 @@ static bool split_options(Expr* res, PlotSampleOpts* sopts,
     size_t argc = res->data.function.arg_count;
     /* +3 headroom for the Axes/AspectRatio/PlotStyle defaults potentially
      * appended below when the caller didn't already supply them. */
-    size_t cap = (argc > 2 ? argc - 2 : 0) + 3;
+    size_t cap = (argc > 2 ? argc - 2 : 0) + 3 + 1; /* PlotRangePadding */
     Expr** passthrough = malloc(sizeof(Expr*) * cap);
     size_t n = 0;
 

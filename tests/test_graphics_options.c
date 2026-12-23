@@ -406,6 +406,28 @@ void test_issue229_exact_plot_samples(void) {
     assert_eval_eq("Clear[f]; Count[Plot[f[x], {x, 0, 1}], _Line, Infinity]", "0", 0);
 }
 
+void test_issue224_range_padding(void) {
+    assert_eval_eq("Options[Plot[Sin[x]^2, {x, 0, 6}, PlotRange -> {0, 1}], PlotRangePadding]",
+                   "{PlotRangePadding -> {{Scaled[0.02], Scaled[0.02]}, {0, 0}}}", 0);
+    assert_eval_eq("Options[Plot[x, {x, 0, 6}, PlotRange -> {{0, 6}, {0, 1}}], PlotRangePadding]",
+                   "{PlotRangePadding -> {{0, 0}, {0, 0}}}", 0);
+    assert_eval_eq("Options[Plot[x, {x, 0, 1}, PlotRange -> {{Automatic, 1}, {0, Automatic}}], "
+                   "PlotRangePadding]", "{PlotRangePadding -> {{Scaled[0.02], 0}, {0, Scaled[0.05]}}}", 0);
+    assert_eval_eq("Options[Plot[x, {x, 0, 1}, PlotRange -> 2, PlotRangePadding -> None], "
+                   "PlotRangePadding]", "{PlotRangePadding -> None}", 0);
+    assert_eval_eq("Options[ListPlot[{1, 2, 3}, PlotRange -> 2], PlotRangePadding]",
+                   "{PlotRangePadding -> {{Scaled[0.02], Scaled[0.02]}, {None, None}}}", 0);
+    assert_eval_eq("Options[ParametricPlot[{t, t^2}, {t, 0, 1}, PlotRange -> {0, 1}], PlotRangePadding]",
+                   "{PlotRangePadding -> {{Scaled[0.05], Scaled[0.05]}, {0, 0}}}", 0);
+    assert_eval_eq("Options[PolarPlot[t, {t, 0, 1}, PlotRange -> {0, 1}], PlotRangePadding]",
+                   "{PlotRangePadding -> {{Scaled[0.02], Scaled[0.02]}, {0, 0}}}", 0);
+    assert_eval_eq("Options[Plot3D[x y, {x, 0, 1}, {y, 0, 1}, PlotRange -> 1, PlotPoints -> 4], "
+                   "PlotRangePadding]", "{PlotRangePadding -> {Scaled[0.02], Scaled[0.02], Automatic}}", 0);
+    assert_eval_eq("Options[ParametricPlot3D[{t, t, t}, {t, 0, 1}, PlotRange -> 1], PlotRangePadding]",
+                   "{PlotRangePadding -> {{0, 0}, {0, 0}, {0, 0}}}", 0);
+    assert_eval_leak_free("Plot[x, {x, 0, 1}, PlotRange -> {0, 1}]");
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -433,6 +455,8 @@ int main(void) {
     TEST(test_issue219_show_option_lists);
 
     TEST(test_issue229_exact_plot_samples);
+
+    TEST(test_issue224_range_padding);
 
     printf("All graphics option tests passed.\n");
     return 0;
