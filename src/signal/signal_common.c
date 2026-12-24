@@ -13,9 +13,7 @@
 #include "sym_names.h"
 #include "message.h"
 
-void sig_register(const char* name, Expr* (*fn)(Expr*), uint32_t attrs,
-                  const char* doc, const char* opts) {
-    symtab_add_builtin(name, fn);
+void sig_setup(const char* name, uint32_t attrs, const char* doc, const char* opts) {
     symtab_get_def(name)->attributes |= (attrs | ATTR_PROTECTED);
     if (doc) symtab_set_docstring(name, doc);
     if (opts) {

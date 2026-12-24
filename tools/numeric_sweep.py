@@ -519,6 +519,35 @@ P("listcorrelate_1d", "transform", "ListCorrelate[k5v, v]",
 P("listcorrelate_2d", "transform", "ListCorrelate[k5, im]",
   "ssig.correlate2d(im, k5, mode='valid')")
 
+# --- signal processing (src/signal/) ----------------------------------------
+P("recurrencefilter", "signal", "RecurrenceFilter[{{1., -1.2, 0.5}, {0.1, 0.2, 0.1}}, bv]",
+  "ssig.lfilter([0.1, 0.2, 0.1], [1.0, -1.2, 0.5], bv)")
+P("zerophasefilter", "signal", "ZeroPhaseFilter[{{1., -1.2, 0.5}, {0.1, 0.2, 0.1}}, bv]",
+  "ssig.filtfilt([0.1, 0.2, 0.1], [1.0, -1.2, 0.5], bv)")
+P("polyphasefilter", "signal", "PolyphaseFilter[k5v, bv, {3, 2}]",
+  "ssig.upfirdn(k5v, bv, 3, 2)")
+P("rationalresample", "signal", "RationalResample[bv, {3, 2}]",
+  "ssig.resample_poly(bv, 3, 2)")
+P("fourierresample", "signal", "FourierResample[bv, 300000]",
+  "ssig.resample(bv, 300000)")
+P("downsample", "signal", "Downsample[v, 3]", "v[::3].copy()")
+P("upsample", "signal", "Upsample[bv, 2]",
+  "np.column_stack([bv, np.zeros_like(bv)]).ravel()")
+P("medianfilter_data", "signal", "MedianFilter[bv, 2]", None,
+  note="WL shrinks the window at the edges; scipy medfilt zero-pads")
+P("meanfilter_data", "signal", "MeanFilter[bv, 2]", None,
+  note="WL shrinks the window at the edges")
+P("wienerfilter", "signal", "WienerFilter[bv, 2]", None,
+  note="WL replicates the border; scipy wiener zero-pads")
+P("analyticsignal", "signal", "AnalyticSignal[bv]", "ssig.hilbert(bv)")
+P("phaseunwrap", "signal", "PhaseUnwrap[10. bv]", "np.unwrap(10.0*bv)")
+P("chirpztransform", "signal", "ChirpZTransform[Take[bv, 4096], 1000]",
+  "ssig.czt(bv[:4096], 1000)")
+P("detrend", "signal", "Detrend[bv]", "ssig.detrend(bv)")
+P("covariancefunction", "signal", "CovarianceFunction[bv, {50}]", None)
+P("savitzkygolayfilter", "signal", "SavitzkyGolayFilter[bv, 5, 3]",
+  "ssig.savgol_filter(bv, 11, 3)")
+
 # --- special functions --------------------------------------------------------
 P("gamma", "special", "Gamma[p]", "sp.gamma(p)")
 P("loggamma", "special", "LogGamma[p]", "sp.gammaln(p)")

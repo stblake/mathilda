@@ -10,11 +10,11 @@
 
 /* ---- registration (signal_common.c) ---------------------------------- */
 
-/* Register a builtin with its attributes (ATTR_* bits; Protected is always
- * added), its Information string, and -- when `opts` is non-NULL -- its
- * Options[] defaults given as Mathilda source, e.g. "{Padding -> 0}". */
-void sig_register(const char* name, Expr* (*fn)(Expr*), uint32_t attrs,
-                  const char* doc, const char* opts);
+/* Give a builtin (already registered by a literal symtab_add_builtin call,
+ * which the audit tools scan for) its attributes (ATTR_* bits; Protected is
+ * always added), its Information string, and -- when `opts` is non-NULL --
+ * its Options[] defaults given as Mathilda source, e.g. "{Padding -> 0}". */
+void sig_setup(const char* name, uint32_t attrs, const char* doc, const char* opts);
 
 /* True when `e` holds no symbol (other than True/False/None/Automatic/I and
  * the numeric constants): a CONCRETE argument. A head messages an invalid
@@ -71,5 +71,16 @@ Expr* builtin_polyphase_filter(Expr* res);
 Expr* builtin_rational_resample(Expr* res);
 Expr* builtin_fourier_resample(Expr* res);
 Expr* builtin_wiener_filter(Expr* res);
+Expr* builtin_analytic_signal(Expr* res);
+Expr* builtin_phase_unwrap(Expr* res);
+Expr* builtin_chirp_z_transform(Expr* res);
+Expr* builtin_detrend(Expr* res);
+Expr* builtin_polynomial_deconvolve(Expr* res);
+Expr* builtin_covariance_function(Expr* res);
+Expr* builtin_correlation_function(Expr* res);
+Expr* builtin_absolute_correlation_function(Expr* res);
+Expr* builtin_savitzky_golay_matrix(Expr* res);
+Expr* builtin_savitzky_golay_filter(Expr* res);
+Expr* builtin_array_resample(Expr* res);
 
 #endif /* MATHILDA_SIGNAL_INTERNAL_H */

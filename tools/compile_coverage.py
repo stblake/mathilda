@@ -137,6 +137,19 @@ HEAD_SHAPES = {
     "RationalResample": [
         ("rr_v",  "array", "{{v, _Real, 1}}", "RationalResample[v, {3, 2}]"),
     ],
+    # A single lag answers a scalar (not lowered); a lag LIST is the array form.
+    "CovarianceFunction": [
+        ("cvf_v", "array", "{{v, _Real, 1}}", "CovarianceFunction[v, {5}]"),
+    ],
+    "CorrelationFunction": [
+        ("crf_v", "array", "{{v, _Real, 1}}", "CorrelationFunction[v, {5}]"),
+    ],
+    "AbsoluteCorrelationFunction": [
+        ("acf_v", "array", "{{v, _Real, 1}}", "AbsoluteCorrelationFunction[v, {5}]"),
+    ],
+    "SavitzkyGolayFilter": [
+        ("sgf_v", "array", "{{v, _Real, 1}}", "SavitzkyGolayFilter[v, 3, 2]"),
+    ],
     # PowerMod[x, e, m]: ternary, so no generic template spells it. The scalar
     # form lowers to OP_POWMOD_I, the array form delegates to ndint_powermod
     # through A_NDFN (two trailing integers).
@@ -321,6 +334,8 @@ def fastpath_inventory():
 # deliberately short: everything else is derived, so a head that stops being
 # exempt shows up as a gap by itself rather than staying quietly excused.
 EXEMPT = {
+    # Signal processing (src/signal/): answers that are not one tensor.
+    "PolynomialDeconvolve": "{q, r}: two vectors of different lengths, a ragged List no register holds",
     "Set": "assignment; the compiler has its own OP_MOVE lowering for locals",
     "SetDelayed": "assignment",
     "CompoundExpression": "lowered as a sequence, not a callable head",

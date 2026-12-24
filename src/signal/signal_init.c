@@ -2,13 +2,22 @@
  *
  * Each builtin (or tight family) lives in its own translation unit under
  * src/signal/; this file registers them, their attributes, docstrings and
- * Options[] defaults, mirroring src/stats/stats.c. */
+ * Options[] defaults, mirroring src/stats/stats.c.
+ *
+ * Every head is registered by a LITERAL symtab_add_builtin("Name", fn) call:
+ * the audit tools (check_packed_aware, compile_coverage, nd_fastpath_sweep,
+ * numeric_coverage) discover builtins by scanning for exactly that pattern,
+ * and a head registered through a wrapper is invisible to all of them -- its
+ * gates then pass vacuously. sig_setup only adds the attributes, the
+ * docstring and the Options[] defaults. */
 #include "sigproc.h"
 #include "signal_internal.h"
 #include "attr.h"
+#include "symtab.h"
 
 void signal_init(void) {
-    sig_register("RecurrenceFilter", builtin_recurrence_filter, 0,
+    symtab_add_builtin("RecurrenceFilter", builtin_recurrence_filter);
+    sig_setup("RecurrenceFilter", 0,
         "RecurrenceFilter[{alpha, beta}, x] filters x with the linear recurrence "
         "alpha0 y[n] + ... + alphap y[n-p] == beta0 x[n] + ... + betaq x[n-q] "
         "(scipy.signal.lfilter, MATLAB filter). RecurrenceFilter[{alpha, beta}, x, yinit] "
@@ -17,7 +26,8 @@ void signal_init(void) {
         "\"Periodic\", \"Reflected\", \"Reversed\", or None to drop the first q outputs. "
         "An array is filtered along each of its levels. Machine precision.",
         "{Padding -> 0}");
-    sig_register("ZeroPhaseFilter", builtin_zero_phase_filter, 0,
+    symtab_add_builtin("ZeroPhaseFilter", builtin_zero_phase_filter);
+    sig_setup("ZeroPhaseFilter", 0,
         "ZeroPhaseFilter[{alpha, beta}, x] filters x forward and then backward with the "
         "recurrence filter {alpha, beta}, giving zero phase and the squared magnitude "
         "response (scipy.signal.filtfilt, MATLAB filtfilt). Options: Padding -> \"Odd\" "
@@ -27,32 +37,104 @@ void signal_init(void) {
         "is time x channels. Machine precision.",
         "{Padding -> \"Odd\", PaddingSize -> Automatic, Method -> Automatic, "
         "ImpulseResponseLength -> Automatic}");
-    sig_register("Downsample", builtin_downsample, 0,
+    symtab_add_builtin("Downsample", builtin_downsample);
+    sig_setup("Downsample", 0,
         "Downsample[array, n] keeps every n-th element of array, starting with the first; "
         "Downsample[array, n, k] starts with the k-th. n and k may be lists, one per level; "
         "a single n applies to every level of a rectangular array.", NULL);
-    sig_register("Upsample", builtin_upsample, 0,
+    symtab_add_builtin("Upsample", builtin_upsample);
+    sig_setup("Upsample", 0,
         "Upsample[array, n] inserts n - 1 zeros after each element of array; "
         "Upsample[array, n, k] puts each element at position k of its block of n. "
         "n and k may be lists, one per level.", NULL);
-    sig_register("PolyphaseFilter", builtin_polyphase_filter, 0,
+    symtab_add_builtin("PolyphaseFilter", builtin_polyphase_filter);
+    sig_setup("PolyphaseFilter", 0,
         "PolyphaseFilter[h, x, {p, q}] upsamples x by p, filters it with the FIR kernel h "
         "and downsamples by q, in one polyphase pass (scipy.signal.upfirdn, MATLAB "
         "upfirdn). The result has Floor[((Length[x] - 1) p + Length[h] - 1)/q] + 1 samples. "
         "A matrix x is time x channels. Machine precision.", NULL);
-    sig_register("RationalResample", builtin_rational_resample, 0,
+    symtab_add_builtin("RationalResample", builtin_rational_resample);
+    sig_setup("RationalResample", 0,
         "RationalResample[x, {p, q}] resamples x by the rational factor p/q with a "
         "Kaiser-windowed (beta 5) anti-aliasing FIR, as scipy.signal.resample_poly: the "
         "result has Ceiling[Length[x] p/q] samples. A matrix x is time x channels. "
         "Machine precision.", NULL);
-    sig_register("FourierResample", builtin_fourier_resample, 0,
+    symtab_add_builtin("FourierResample", builtin_fourier_resample);
+    sig_setup("FourierResample", 0,
         "FourierResample[x, n] resamples x to n samples by zero-padding or truncating its "
         "discrete Fourier transform (scipy.signal.resample, MATLAB interpft). The signal "
         "is treated as periodic. A matrix x is time x channels. Machine precision.", NULL);
-    sig_register("WienerFilter", builtin_wiener_filter, 0,
+    symtab_add_builtin("WienerFilter", builtin_wiener_filter);
+    sig_setup("WienerFilter", 0,
         "WienerFilter[data, r] applies an adaptive Wiener filter over windows of radius r: "
         "with the local mean mu and variance s2 (border replicated) and the noise power nu "
         "(default: the mean local variance), each value becomes mu + Max[s2 - nu, 0]/s2 (x - mu). "
         "WienerFilter[data, r, nu] gives the noise power. r may be a list, one per level. "
         "Machine precision.", NULL);
+    symtab_add_builtin("AnalyticSignal", builtin_analytic_signal);
+    sig_setup("AnalyticSignal", 0,
+        "AnalyticSignal[x] gives the analytic signal x + I HilbertTransform[x] of the real "
+        "signal x, from its one-sided discrete spectrum (scipy.signal.hilbert, MATLAB hilbert). "
+        "AnalyticSignal[x, n] uses an n-point transform (zero-padded or truncated). Abs gives "
+        "the envelope. A matrix is time x channels. Machine precision.", NULL);
+    symtab_add_builtin("PhaseUnwrap", builtin_phase_unwrap);
+    sig_setup("PhaseUnwrap", 0,
+        "PhaseUnwrap[p] corrects the phases p by multiples of 2 Pi wherever consecutive values "
+        "jump by more than Pi (numpy.unwrap, MATLAB unwrap). PhaseUnwrap[p, tol] uses the jump "
+        "tolerance tol (at least half the period). Option Period (default 2 Pi). A matrix is "
+        "time x channels.", "{Period -> Automatic}");
+    symtab_add_builtin("ChirpZTransform", builtin_chirp_z_transform);
+    sig_setup("ChirpZTransform", 0,
+        "ChirpZTransform[x, m, w, a] gives the m values Sum[x[[n+1]] a^-n w^(n k), {n, 0, Length[x]-1}] "
+        "for k = 0 .. m-1, the z-transform of x on the spiral a w^-k, by Bluestein's algorithm "
+        "(scipy.signal.czt, MATLAB czt). Defaults m = Length[x], w = Exp[-2 Pi I/m], a = 1, "
+        "which give the discrete Fourier transform. A matrix is time x channels.", NULL);
+    symtab_add_builtin("Detrend", builtin_detrend);
+    sig_setup("Detrend", 0,
+        "Detrend[x] removes the least-squares straight line from x; Detrend[x, n] removes the "
+        "least-squares polynomial of degree n (0: the mean); Detrend[x, n, {b1, b2, ...}] fits "
+        "each segment between the 1-based breakpoints on its own (scipy.signal.detrend, MATLAB "
+        "detrend). A matrix is time x channels. Machine precision.", NULL);
+    symtab_add_builtin("PolynomialDeconvolve", builtin_polynomial_deconvolve);
+    sig_setup("PolynomialDeconvolve", 0,
+        "PolynomialDeconvolve[b, a] divides the polynomial b by a, both as coefficient lists in "
+        "descending powers: {q, r} with b equal to the product of a and q, plus r "
+        "(scipy.signal.deconvolve, MATLAB deconv). r has Length[b] entries. Machine precision.", NULL);
+    symtab_add_builtin("CovarianceFunction", builtin_covariance_function);
+    sig_setup("CovarianceFunction", 0,
+        "CovarianceFunction[data, hspec] gives the sample autocovariance "
+        "(1/n) Sum[(x[t+h] - mu) (x[t] - mu)] of data at the lags hspec: h, {hmax}, {hmin, hmax} "
+        "or {hmin, hmax, dh}.", NULL);
+    symtab_add_builtin("CorrelationFunction", builtin_correlation_function);
+    sig_setup("CorrelationFunction", 0,
+        "CorrelationFunction[data, hspec] gives the sample autocorrelation of data (its "
+        "autocovariance divided by the lag-0 value) at the lags hspec: h, {hmax}, {hmin, hmax} "
+        "or {hmin, hmax, dh}.", NULL);
+    symtab_add_builtin("AbsoluteCorrelationFunction", builtin_absolute_correlation_function);
+    sig_setup("AbsoluteCorrelationFunction", 0,
+        "AbsoluteCorrelationFunction[data, hspec] gives (1/n) Sum[x[t+h] x[t]], the "
+        "autocorrelation of data without removing its mean, at the lags hspec.", NULL);
+    symtab_add_builtin("SavitzkyGolayMatrix", builtin_savitzky_golay_matrix);
+    sig_setup("SavitzkyGolayMatrix", 0,
+        "SavitzkyGolayMatrix[{r}, n] gives the 2r+1 Savitzky-Golay weights that evaluate the "
+        "least-squares polynomial of degree n at the centre of the window; "
+        "SavitzkyGolayMatrix[{r}, n, d] the d-th derivative. {r1, r2, ...} gives the separable "
+        "multidimensional kernel (the outer product), and a single r means {r, r}. Use with "
+        "ListCorrelate.", NULL);
+    symtab_add_builtin("SavitzkyGolayFilter", builtin_savitzky_golay_filter);
+    sig_setup("SavitzkyGolayFilter", 0,
+        "SavitzkyGolayFilter[x, r, n] smooths x with a Savitzky-Golay filter over windows of "
+        "2r+1 samples and polynomials of degree n; SavitzkyGolayFilter[x, r, n, d] gives the d-th "
+        "derivative (scipy.signal.savgol_filter, MATLAB sgolayfilt). Padding -> Automatic fits "
+        "the end windows; \"Reflected\", \"Fixed\", \"Periodic\" or a number extend the "
+        "signal. SamplingPeriod -> h scales a derivative by 1/h^d. A matrix is time x channels.",
+        "{Padding -> Automatic, SamplingPeriod -> 1}");
+    symtab_add_builtin("ArrayResample", builtin_array_resample);
+    sig_setup("ArrayResample", 0,
+        "ArrayResample[array, n] resamples a vector to n values by interpolation; "
+        "ArrayResample[array, {n1, n2, ...}] resamples each level (n or Scaled[s], which gives "
+        "Round[(N - 1) s] + 1 values). The first and last samples are kept. Resampling -> "
+        "\"Linear\" (default), \"Nearest\", \"Quadratic\" or \"Cubic\" (interpolating "
+        "B-splines of the signal extended by Padding, default \"Fixed\"). Machine precision.",
+        "{Antialiasing -> False, DataRange -> Automatic, Padding -> \"Fixed\", Resampling -> \"Linear\"}");
 }

@@ -5673,3 +5673,14 @@ moved 17 cases from dd to none.
   archive a 0-byte object mid-assembly: gcc's assembler truncates its output first. Fixed by atomic
   object/archive writes (02ef64483) and `make check-lib-archive`; a stale archive heals by
   `rm -f libmathilda.a && make libmathilda.a`.
+
+## 2026-12-25 — Signal processing: a registration wrapper made every audit pass vacuously
+- The signal heads were registered through `sig_register(name, fn, ...)`, which called
+  `symtab_add_builtin(name, fn)` inside. Every audit tool discovers heads by scanning the source for a
+  LITERAL `symtab_add_builtin("Name", ...)`, so `check-compile-coverage` and `check-packed-aware`
+  reported OK without ever looking at the 18 new heads. The tell was that the coverage head count did
+  not move. Once the calls were literal, the audit immediately found a real gap.
+- Rule: register heads literally and keep any helper for docs/attributes/options only. After adding
+  heads, confirm the audit's head count changed, not only that it says OK.
+- Also: a CMake suite run right after adding a .c file under a GLOB links against stale objects until
+  `cmake ..` reruns. Look for `ld returned` in the build output before trusting a pass.

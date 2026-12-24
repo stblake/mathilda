@@ -91,6 +91,45 @@ static void test_fourier_resample(void) {
                         "{FourierResample[x, 50], -FourierResample[x, 50]}]", X37_SRC));
 }
 
+/* ArrayResample against the Wolfram Language's own values. */
+static void test_array_resample(void) {
+    sig_assert_true("ArrayResample[{1., 2., 3., 4.}, 7] == {1., 1.5, 2., 2.5, 3., 3.5, 4.}");
+    sig_assert_true("ArrayResample[{1., 2., 3., 4.}, 3] == {1., 2.5, 4.}");
+    sig_assert_true("ArrayResample[{1., 2., 3., 4.}, Scaled[2]] == {1., 1.5, 2., 2.5, 3., 3.5, 4.}");
+    double c1[] = { 0.9999999999999999, 1.426442841485013, 1.9999999999999998, 2.4999999999999996,
+                    2.9999999999999987, 3.5735571585149857, 3.9999999999999987 };
+    sig_chk_vec("ArrayResample[{1., 2., 3., 4.}, 7, Resampling -> \"Cubic\"]", c1, 7, 1e-14);
+    double c2[] = { 0.9999999999999997, 1.5557806183469447, 1.9999999999999996, 2.365381056766579,
+                    2.9999999999999996, 3.982695154586735, 4. };
+    sig_chk_vec("ArrayResample[{1., 2., 3., 4.}, 7, Resampling -> \"Cubic\", Padding -> 0]", c2, 7, 1e-14);
+    double c3[] = { 1., 1.35, 2., 2.5, 3., 3.65, 4. };
+    sig_chk_vec("ArrayResample[{1., 2., 3., 4.}, 7, Resampling -> \"Cubic\", Padding -> \"Reflected\"]", c3, 7, 1e-14);
+    double c4[] = { 1., 1.125, 2., 2.5, 3., 3.875, 4. };
+    sig_chk_vec("ArrayResample[{1., 2., 3., 4.}, 7, Resampling -> \"Cubic\", Padding -> \"Periodic\"]", c4, 7, 1e-14);
+    double q1[] = { 1.0000000000000004, 1.4289321881345256, 2.000000000000001, 2.500000000000001,
+                    3.000000000000001, 3.5710678118654764, 4.000000000000002 };
+    sig_chk_vec("ArrayResample[{1., 2., 3., 4.}, {7}, Resampling -> \"Quadratic\"]", q1, 7, 1e-14);
+    double e1[] = { 1., 0.5, -8.326672684688675e-17, -0.10048094716167104, 2.602085213965211e-17,
+                    0.02692378864668408, -4.77048955893622e-18, -0.0072142074250652315,
+                    1.3010426069826055e-18, 0.001933041053576839, -6.234162491791651e-19,
+                    -0.000517956789242121, 8.131516293641284e-20 };
+    sig_chk_vec("ArrayResample[{1., 0., 0., 0., 0., 0., 0.}, 13, Resampling -> \"Cubic\"]", e1, 13, 1e-14);
+    sig_assert_true("ArrayResample[{0., 0., 0., 1., 0., 0., 0.}, 13, Resampling -> \"Nearest\"] == "
+                    "{0., 0., 0., 0., 0., 0.5, 1., 0.5, 0., 0., 0., 0., 0.}");
+    sig_assert_true("ArrayResample[{1., 4., 2.}, 4, Resampling -> \"Nearest\"] == {1., 4., 4., 2.}");
+    sig_assert_true("ArrayResample[{1., 4., 2., 8.}, 3, Resampling -> \"Nearest\"] == {1., 3., 8.}");
+    sig_assert_true("Max[Abs[ArrayResample[{{1., 2.}, {3., 5.}}, {3, 4}, Resampling -> \"Cubic\"] - "
+                    "{{1., 1.3062203404604114, 1.6937796595395864, 2.}, "
+                    "{2., 2.459330510690617, 3.0406694893093795, 3.5}, "
+                    "{3., 3.6124406809208227, 4.387559319079173, 5.}}]] < 1*^-14");
+    test_mute_messages();
+    sig_assert_true("Check[ArrayResample[{1., 2., 3., 4.}, 1]; False, True]");
+    sig_assert_true("Check[ArrayResample[{5.}, 3]; False, True]");
+    const char* a1[] = { X37_SRC };
+    sig_chk_surfaces("ArrayResample[#1, 50, Resampling -> \"Cubic\"] &", a1, 1, "{x, _Real, 1}",
+                     "ArrayResample[x, 50, Resampling -> \"Cubic\"]");
+}
+
 static void test_leaks(void) {
     const char* cases[] = {
         "Downsample[{{1,2,3},{4,5,6},{7,8,9}}, {2,2}, {2,1}]",
@@ -98,6 +137,7 @@ static void test_leaks(void) {
         "PolyphaseFilter[{1., 2., 1.}, {1., 0., 0., 2.}, {2, 3}]",
         "RationalResample[N[Range[30]], {3, 2}]",
         "FourierResample[N[Range[30]] + I, 47]",
+        "ArrayResample[{{1., 2.}, {3., 5.}}, {3, 4}, Resampling -> \"Cubic\"]",
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         int64_t d = test_eval_live_delta(cases[i], 10);
@@ -112,6 +152,7 @@ int main(void) {
     TEST(test_upfirdn);
     TEST(test_resample_poly);
     TEST(test_fourier_resample);
+    TEST(test_array_resample);
     TEST(test_leaks);
     printf("All signal resample tests passed.\n");
     return 0;

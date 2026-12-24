@@ -227,3 +227,161 @@ windows of radius `r` with the border **replicated**:
 `WienerFilter[data, r, nu]` gives the noise power. The radius may be a list
 with one radius per level, and data of any rank is accepted. scipy
 zero-pads, so its values differ near the edges.
+
+## AnalyticSignal
+
+`AnalyticSignal[x]` gives the analytic signal `x + I H[x]` of a real signal,
+where `H` is the discrete Hilbert transform. It is computed from the
+one-sided spectrum: DC (and Nyquist, for an even length) keep weight 1, the
+positive frequencies are doubled, and the negative ones are zeroed. This is
+`scipy.signal.hilbert` and MATLAB's `hilbert`. `Abs[AnalyticSignal[x]]` is the
+envelope, scipy's `envelope` in its simplest form.
+
+- `AnalyticSignal[x, n]` uses an `n`-point transform; the input is
+  zero-padded or truncated to fit.
+- The result is always complex.
+- A complex signal gives `::real`.
+- A matrix is time x channels.
+
+## PhaseUnwrap
+
+`PhaseUnwrap[p]` adds multiples of `2 Pi` wherever consecutive phases jump by
+more than `Pi`. This is `numpy.unwrap` and MATLAB's `unwrap`. The correction is
+computed with numpy's floor-mod; a jump of exactly half a period is resolved
+as numpy resolves it.
+
+- `PhaseUnwrap[p, tol]` uses the jump tolerance `tol`. It is never less than
+  half the period, which is numpy's rule.
+- Option `Period` (default `2 Pi`).
+- A matrix is time x channels.
+
+## ChirpZTransform
+
+`ChirpZTransform[x, m, w, a]` evaluates the z-transform of `x` at the `m`
+points `a w^-k` of a spiral:
+
+```
+X[k] = Sum[x[[n+1]] a^-n w^(n k), {n, 0, Length[x] - 1}],   k = 0 .. m-1
+```
+
+This is `scipy.signal.czt` and MATLAB's `czt`.
+
+- **Defaults:** `m = Length[x]`, `w = Exp[-2 Pi I/m]`, `a = 1`, which give the
+  DFT with the `-2 Pi I` sign (`Fourier` with `FourierParameters -> {1, -1}`).
+- **Algorithm:** Bluestein's algorithm through one FFT convolution of a
+  2/3/5/7-smooth length. For the default `w`, the chirp `w^(k^2/2)` is reduced
+  mod `2m` before its angle is formed, as scipy does.
+- Zooming into a band is `ChirpZTransform[x, m, Exp[-I dw], Exp[I w0]]`.
+- The result is always complex.
+
+## Detrend
+
+`Detrend[x]` removes the least-squares straight line from `x`, and
+`Detrend[x, n]` the least-squares polynomial of degree `n` (degree 0 removes
+the mean). This is `scipy.signal.detrend` and MATLAB's `detrend(x, n)`.
+
+- `Detrend[x, n, {b1, b2, ...}]` fits each segment `[1, b1)`, `[b1, b2)`, …
+  on its own. The breakpoints are 1-based positions. This is scipy's `bp`;
+  MATLAB instead makes the fit continuous across breakpoints.
+- The fit is QR least squares on an abscissa scaled to [-1, 1].
+- A matrix is time x channels.
+
+## PolynomialDeconvolve
+
+`PolynomialDeconvolve[b, a]` divides the polynomial `b` by `a`. Both are
+coefficient lists in descending powers, and the answer is `{q, r}` with
+`b == a*q + r`. This is `scipy.signal.deconvolve` and MATLAB's `deconv`.
+
+- `r` has `Length[b]` entries (leading zeros included), and `q` has
+  `Length[b] - Length[a] + 1`.
+- The quotient is the impulse response of `b/a`, computed as scipy computes
+  it.
+- The answer is two vectors of different lengths, so it does not compile
+  (exempt in `tools/compile_coverage.py`).
+
+## CovarianceFunction, CorrelationFunction, AbsoluteCorrelationFunction
+
+These are the WL data forms; the stochastic-process forms are not
+implemented. The lags `hspec` are given as:
+
+- `h`: a single lag, giving a number;
+- `{hmax}`: lags `0 .. hmax`;
+- `{hmin, hmax}` or `{hmin, hmax, dh}`.
+
+The three heads are:
+
+- `CovarianceFunction[x, hspec]` = `(1/n) Sum[(x[t+h] - mu)(x[t] - mu)]`, the
+  biased sample autocovariance (MATLAB `xcov(x, 'biased')`).
+- `CorrelationFunction[x, hspec]` = the autocovariance divided by its lag-0
+  value. Constant data gives `::const`.
+- `AbsoluteCorrelationFunction[x, hspec]` = `(1/n) Sum[x[t+h] x[t]]`, without
+  removing the mean (MATLAB `xcorr(x, 'biased')`).
+
+A negative lag equals its positive twin, and a lag of `n` or more gives 0. A
+few lags are direct sums; many lags come from one FFT (the Wiener–Khinchin
+route). The data must be real. Exact data is numericalised, a deviation from
+WL. A lag list compiles; a single lag (scalar answer) does not.
+
+## SavitzkyGolayMatrix
+
+`SavitzkyGolayMatrix[{r}, n]` gives the `2r+1` weights that evaluate, at the
+centre of the window, the least-squares polynomial of degree `n` fitted
+through the window. `SavitzkyGolayMatrix[{r}, n, d]` gives the weights for
+its `d`-th derivative.
+
+- **Order:** the weights are in **correlation order**: `ListCorrelate[k, x]`
+  applies them. This is scipy's `savgol_coeffs(2r+1, n, d, use='dot')`.
+- **Multiple dimensions:** `{r1, r2, ...}` gives the separable
+  multidimensional kernel, the outer product of the 1-D kernels; `d` may be a
+  list with one order per level. A single `r` means `{r, r}` (a matrix), as
+  in WL: `SavitzkyGolayMatrix[2, 2]` has centre `(17/35)^2`.
+- **Exactness:** each kernel is computed by QR least squares, and the centre
+  kernel is made exactly symmetric or antisymmetric, so a zero weight is
+  `0.`.
+- **Compile:** not compiled, because the rank of its answer is fixed by a
+  literal argument.
+
+## SavitzkyGolayFilter
+
+`SavitzkyGolayFilter[x, r, n]` smooths `x` with a Savitzky–Golay filter over
+windows of `2r+1` samples and polynomials of degree `n`.
+`SavitzkyGolayFilter[x, r, n, d]` gives the `d`-th derivative. This is
+`scipy.signal.savgol_filter(x, 2r+1, n, d)` and MATLAB's `sgolayfilt`; the
+name is new.
+
+- **Ends:**
+  - `Padding -> Automatic` (the default) fits the first and last windows and
+    evaluates those polynomials at the end samples, scipy's `mode='interp'`.
+  - `"Reflected"` (`'mirror'`), `"Fixed"` (`'nearest'`), `"Periodic"`
+    (`'wrap'`) or a number (`'constant'`) extend the signal instead.
+- **Derivatives:** `SamplingPeriod -> h` divides a `d`-th derivative by `h^d`
+  (scipy's `delta`).
+- A matrix is time x channels.
+
+## ArrayResample
+
+`ArrayResample[array, n]` resamples a vector to `n` values by interpolation
+(WL). `ArrayResample[array, {n1, n2, ...}]` resamples each level, separably.
+
+- **Lengths:** each `n` may be `Scaled[s]`, which gives `Round[(N - 1) s] + 1`
+  values. Every input and output length must be at least 2 (`::dims`).
+- **Sample positions:** corner-aligned. Output `k` of `n` lies at input
+  coordinate `k (N - 1)/(n - 1)`, so the first and last samples are kept.
+- **`Resampling`:**
+  - `"Linear"` (the default);
+  - `"Nearest"`, which averages the two neighbours at an exact tie, as WL
+    does;
+  - `"Quadratic"` and `"Cubic"`: **interpolating B-splines** of the signal
+    extended indefinitely by `Padding`. This is WL's definition:
+    `ArrayResample[{1., 2., 3., 4.}, 7, Resampling -> "Cubic"]` is
+    `1.42644…` at 0.5 under the default `Padding -> "Fixed"`, and `1.5558…`
+    with `Padding -> 0`. The coefficients come from Unser's recursive
+    prefilter over a 40-sample extension; the spline's reach decays as
+    `(2 - Sqrt[3])^k`.
+- **Other options:** `Padding`: `"Fixed"`, a number, `"Reflected"`,
+  `"Periodic"` or `"Reversed"`. Only `Antialiasing -> False` and
+  `DataRange -> Automatic` are supported; WL's other values are messages.
+- **Types:** machine precision. WL keeps `"Linear"` on exact data exact;
+  Mathilda numericalises it. Complex data is resampled part by part.
+
+Every value above agrees with WL to about 1e-15.

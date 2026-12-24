@@ -760,7 +760,9 @@ static void pack_mark_aware_heads(void) {
          * answers are machine reals, so an int64 buffer is widened on ingest. */
         "RecurrenceFilter", "ZeroPhaseFilter",
         "Downsample", "Upsample", "PolyphaseFilter", "RationalResample", "FourierResample",
-        "WienerFilter",
+        "WienerFilter", "AnalyticSignal", "PhaseUnwrap", "ChirpZTransform", "Detrend",
+        "PolynomialDeconvolve", "CovarianceFunction", "CorrelationFunction",
+        "AbsoluteCorrelationFunction", "SavitzkyGolayFilter", "ArrayResample",
         /* Reductions and order statistics (src/ndreduce.c, src/stats.c).
          * MinMax joined on 2026-07-31 from the coverage sweep (experiment 20).
          * It delegates to Min and Max, each of which has had a buffer path all
