@@ -768,3 +768,52 @@ cutoff `0.8/q` of Nyquist) applied with `sosfiltfilt`, then keeps every q-th
 sample. `Decimate[x, q, n]` sets the order. `Method -> "FIR"` uses a
 Hamming-window FIR of order `20 q` through `resample_poly`. Rank-2 data is
 time × channels. `Decimate` is `AWARE` and compiles.
+
+## FIR design
+
+### LowpassFilter, HighpassFilter, BandpassFilter, BandstopFilter (WL)
+
+`LowpassFilter[data, wc(, n(, wfun))]` and the others filter data with a
+length-`n` windowed-sinc kernel. Frequencies are in radians per sample,
+divided by `SampleRate` when it is given. The following was recovered from
+WL's answers and is reproduced to the last bit:
+
+- **Kernel.** The ideal response at `t = k - (n-1)/2`:
+  - lowpass `sin(wc t)/(Pi t)`;
+  - highpass `(sin(Pi t) - sin(wc t))/(Pi t)`;
+  - bandpass `(sin(w2 t) - sin(w1 t))/(Pi t)`;
+  - bandstop as `sin(Pi t) -` the bandpass numerator.
+
+  It is multiplied by `wfun[k/(n-1) - 1/2]` (default `HammingWindow`, i.e. WL's
+  25/46 Hamming). A lowpass kernel is normalised to unit DC gain; the others
+  are not. `wfun` may also be a function or the list of `n` window values.
+- **Default length.** `2 h + 1` with `h = Round[Pi/d]`, one more when that is
+  odd and `Pi/d >= h`. `d` is the distance of the band edges from 0, Pi and
+  each other. The length is never more than the data length.
+- **Alignment.** Output `k` uses samples `k - Floor[n/2] ...`, so an even
+  kernel is half a sample late.
+- **Padding.** `"Fixed"` (edge replication, the default), `"Reflected"`
+  (without repeating the edge), `"Periodic"`, a constant, or `None` (only the
+  fully overlapped part).
+- **Arrays** of any rank are filtered separably along every level.
+- A lowpass cutoff `>= Pi` returns the data.
+
+### Kernels
+
+| Head | scipy | Notes |
+|---|---|---|
+| `LeastSquaresFilterKernel[{"Lowpass" \| "Highpass", wc}, n]`, `[{"Bandpass" \| "Bandstop", {w1, w2}}, n]` (WL) | `firls` without a transition band | the truncated ideal response |
+| `LeastSquaresFilterKernel[{{{a1, b1}, ...}, {g1, ...}, {wt1, ...}}, n]` | `firls` | multiband, `n` odd, a gain may be `{start, end}` (linear) |
+| `EquirippleFilterKernel[{{{a1, b1}, ...}, {g1, ...}(, {wt1, ...})}, n]` (WL) | `remez` | Parks-McClellan (the Janovetz Remez exchange scipy uses, grid density 16) |
+| `WindowedFilterKernel[{"Lowpass", wc} \| ..., n(, w)]` (new) | `firwin` | scaled to unit passband gain; `w` any `WindowSequence` spec, default `"Hamming"` (0.54/0.46) |
+| `FrequencySamplingFilterKernel[{{f1, ...}, {g1, ...}}, n(, w)]` (new) | `firwin2` | `0 = f1 <= ... <= fk = Pi`; `None` for no window |
+| `MinimumPhaseKernel[h, Method -> "Homomorphic" \| "Hilbert"]` (new) | `minimum_phase` | homomorphic agrees to rounding |
+
+The Hilbert method of `MinimumPhaseKernel` is ill-conditioned. The bin that
+attains the minimum of the zero-phase response becomes `log 1e-10`, and for a
+real kernel the minimum is attained by a symmetric pair of bins. scipy's
+answer therefore depends on which of the two its FFT happens to make exact, at
+the 1e-4 level. Mathilda symmetrises the response first, which makes the
+answer deterministic; it agrees with scipy to about 1e-4.
+
+The band filters and `MinimumPhaseKernel` are `AWARE` and compile.

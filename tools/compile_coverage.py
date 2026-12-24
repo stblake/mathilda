@@ -162,6 +162,10 @@ HEAD_SHAPES = {
         ("or_v", "array", "{{v, _Real, 1}}",
          "OutputResponse[TransferFunctionModel[1/(z - 0.5), z, SamplingPeriod -> 1], v]"),
     ],
+    "LowpassFilter": [("lpf_v", "array", "{{v, _Real, 1}}", "LowpassFilter[v, 1.]")],
+    "HighpassFilter": [("hpf_v", "array", "{{v, _Real, 1}}", "HighpassFilter[v, 1.]")],
+    "BandpassFilter": [("bpf_v", "array", "{{v, _Real, 1}}", "BandpassFilter[v, {1., 2.}]")],
+    "BandstopFilter": [("bsf_v", "array", "{{v, _Real, 1}}", "BandstopFilter[v, {1., 2.}]")],
     "Decimate": [
         ("dec_v", "array", "{{v, _Real, 1}}", "Decimate[v, 2]"),
     ],

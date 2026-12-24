@@ -129,6 +129,15 @@ Expr* builtin_peak_filter_model(Expr* res);
 Expr* builtin_comb_filter_model(Expr* res);
 Expr* builtin_to_second_order_sections(Expr* res);
 Expr* builtin_decimate(Expr* res);
+Expr* builtin_lowpass_filter(Expr* res);
+Expr* builtin_highpass_filter(Expr* res);
+Expr* builtin_bandpass_filter(Expr* res);
+Expr* builtin_bandstop_filter(Expr* res);
+Expr* builtin_least_squares_filter_kernel(Expr* res);
+Expr* builtin_equiripple_filter_kernel(Expr* res);
+Expr* builtin_windowed_filter_kernel(Expr* res);
+Expr* builtin_frequency_sampling_filter_kernel(Expr* res);
+Expr* builtin_minimum_phase_kernel(Expr* res);
 /* SecondOrderSections[m, opts] handling (sos.c) */
 bool  sig_is_sos(const Expr* e);
 bool  sig_sos_parse(const Expr* e, double** sos, int64_t* nsec, double* tau);

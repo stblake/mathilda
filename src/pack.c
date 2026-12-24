@@ -768,6 +768,7 @@ static void pack_mark_aware_heads(void) {
         "FindPeaks", "PeakDetect", "SignalPeaks", "PeakProminences", "PeakWidths",
         "ShortTimeFourier",
         "FrequencyResponse", "GroupDelay", "OutputResponse", "Decimate",
+        "LowpassFilter", "HighpassFilter", "BandpassFilter", "BandstopFilter", "MinimumPhaseKernel",
         /* Reductions and order statistics (src/ndreduce.c, src/stats.c).
          * MinMax joined on 2026-07-31 from the coverage sweep (experiment 20).
          * It delegates to Min and Max, each of which has had a buffer path all

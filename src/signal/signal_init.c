@@ -331,4 +331,52 @@ void signal_init(void) {
         "Chebyshev type I filter (0.05 dB ripple, cutoff 0.8/q of Nyquist); Decimate[list, q, n] sets the "
         "order; Method -> \"FIR\" uses a Hamming-window FIR of order 20 q instead.",
         "{Method -> Automatic}");
+
+    /* ---- FIR design and the WL band filters (firdesign.c) ---- */
+#define BAND_DOC(h, what, fspec) \
+        h "[data, " fspec "] applies a " what " filter to data with a windowed-sinc kernel, frequencies in " \
+        "radians per sample (divided by SampleRate); " h "[data, " fspec ", n] uses n taps and " \
+        h "[data, " fspec ", n, wfun] the window wfun (a window function or n values; default HammingWindow). " \
+        "Padding -> \"Fixed\" (default), \"Reflected\", \"Periodic\", a constant or None. An array is " \
+        "filtered along every level."
+    symtab_add_builtin("LowpassFilter", builtin_lowpass_filter);
+    sig_setup("LowpassFilter", 0, BAND_DOC("LowpassFilter", "lowpass", "wc"),
+        "{Padding -> Automatic, SampleRate -> Automatic}");
+    symtab_add_builtin("HighpassFilter", builtin_highpass_filter);
+    sig_setup("HighpassFilter", 0, BAND_DOC("HighpassFilter", "highpass", "wc"),
+        "{Padding -> Automatic, SampleRate -> Automatic}");
+    symtab_add_builtin("BandpassFilter", builtin_bandpass_filter);
+    sig_setup("BandpassFilter", 0, BAND_DOC("BandpassFilter", "bandpass", "{w1, w2}"),
+        "{Padding -> Automatic, SampleRate -> Automatic}");
+    symtab_add_builtin("BandstopFilter", builtin_bandstop_filter);
+    sig_setup("BandstopFilter", 0, BAND_DOC("BandstopFilter", "bandstop", "{w1, w2}"),
+        "{Padding -> Automatic, SampleRate -> Automatic}");
+#undef BAND_DOC
+    symtab_add_builtin("LeastSquaresFilterKernel", builtin_least_squares_filter_kernel);
+    sig_setup("LeastSquaresFilterKernel", 0,
+        "LeastSquaresFilterKernel[{\"Lowpass\" | \"Highpass\", wc}, n] and "
+        "LeastSquaresFilterKernel[{\"Bandpass\" | \"Bandstop\", {w1, w2}}, n] give the length-n FIR kernel "
+        "closest in least squares to the ideal response (the truncated ideal impulse response); "
+        "LeastSquaresFilterKernel[{{{a1, b1}, ...}, {g1, ...}, {wt1, ...}}, n] the weighted least-squares "
+        "multiband design (firls; n odd, a gain may be {start, end}). Frequencies in radians per sample.", NULL);
+    symtab_add_builtin("EquirippleFilterKernel", builtin_equiripple_filter_kernel);
+    sig_setup("EquirippleFilterKernel", 0,
+        "EquirippleFilterKernel[{{{a1, b1}, ...}, {g1, ...}}, n] gives the length-n linear-phase FIR kernel "
+        "minimising the maximum weighted error over the bands {ai, bi} (radians per sample) with gains gi "
+        "(Parks-McClellan, remez); a third element {wt1, ...} weights the bands.", NULL);
+    symtab_add_builtin("WindowedFilterKernel", builtin_windowed_filter_kernel);
+    sig_setup("WindowedFilterKernel", 0,
+        "WindowedFilterKernel[{\"Lowpass\" | \"Highpass\", wc} | {\"Bandpass\" | \"Bandstop\", {w1, w2}}, n, w] "
+        "gives the length-n windowed-sinc FIR kernel scaled to unit gain in its passband (firwin); w is "
+        "any WindowSequence specification (default \"Hamming\").", NULL);
+    symtab_add_builtin("FrequencySamplingFilterKernel", builtin_frequency_sampling_filter_kernel);
+    sig_setup("FrequencySamplingFilterKernel", 0,
+        "FrequencySamplingFilterKernel[{{f1, ..., fk}, {g1, ..., gk}}, n, w] gives the length-n FIR kernel whose "
+        "response interpolates the gains gi at the frequencies fi (0 = f1 <= ... <= fk = Pi, radians per "
+        "sample), windowed by w (default \"Hamming\"; None for no window) (firwin2).", NULL);
+    symtab_add_builtin("MinimumPhaseKernel", builtin_minimum_phase_kernel);
+    sig_setup("MinimumPhaseKernel", 0,
+        "MinimumPhaseKernel[h] converts the linear-phase FIR kernel h to a minimum-phase kernel of length "
+        "Ceiling[Length[h]/2] whose magnitude response approximates the square root of h's "
+        "(minimum_phase); Method -> \"Homomorphic\" (default) or \"Hilbert\".", "{Method -> Automatic}");
 }

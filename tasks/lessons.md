@@ -5684,3 +5684,13 @@ moved 17 cases from dd to none.
   heads, confirm the audit's head count changed, not only that it says OK.
 - Also: a CMake suite run right after adding a .c file under a GLOB links against stale objects until
   `cmake ..` reruns. Look for `ld returned` in the build output before trusting a pass.
+
+## 2026-12-25 — a backgrounded `cd`, and a tag on the wrong commit
+`cd /repo && (long audit) > log &` puts the `cd` inside the backgrounded job, so
+the commands after it ran in the old directory: `git add` with repo-relative
+paths failed, `git commit` had nothing staged, and the unconditional
+`git tag v0.7411 && git push origin v0.7411` that followed tagged and pushed
+the PREVIOUS release's commit. Rules: start a background job with its own
+`cd` in a separate tool call; join release steps with `&&` from `git add`
+through `git tag` (a failed commit must stop the tag); afterwards check
+`git rev-parse vX` == `git rev-parse HEAD`.
