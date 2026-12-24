@@ -539,7 +539,10 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
         autocompiled_free(ac);
 
         /* Per-surface color directive from PlotStyle (or palette fallback for
-         * multi-surface plots). */
+         * multi-surface plots). Each surface of several is closed into its
+         * own List scope below, so its style (and ExclusionStyle) cannot
+         * carry over to the next surface. */
+        size_t surface_start = prim_count;
         if (multi) PUSH(plot3d_style(single_color, fi, nfun));
 
         /* Compute z-range once per surface for ColorFunction3 scaling. */
@@ -727,6 +730,19 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
         }
 
         free(grid);
+
+        if (multi) {
+            size_t m = prim_count - surface_start;
+            if (m <= 1) {
+                /* nothing drawn: drop the lone style */
+                for (size_t k = surface_start; k < prim_count; k++) expr_free(prims[k]);
+                prim_count = surface_start;
+            } else {
+                Expr* scope = expr_new_function(expr_new_symbol(SYM_List), prims + surface_start, m);
+                prim_count = surface_start;
+                PUSH(scope);
+            }
+        }
     }
 #undef PUSH
 

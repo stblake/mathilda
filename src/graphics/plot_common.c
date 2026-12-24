@@ -303,6 +303,8 @@ Expr* eval_color_function3(Expr* color_fn,
  *
  * Returns a fresh $PlotLegendData[{color1,label1}, ...] node, or NULL.
  * The renderer (render.c: draw_legend) reads it at display time. */
+static Expr* legend_meta_from_colors(Expr* legends, Expr** bodies, size_t nfun, Expr** colors);
+
 Expr* build_legend_meta(Expr* legends, Expr** bodies, size_t nfun, Expr* single_color) {
     return build_legend_meta_styled(legends, bodies, nfun, single_color, NULL);
 }
@@ -313,12 +315,8 @@ Expr* build_legend_meta_styled(Expr* legends, Expr** bodies, size_t nfun,
     if (legends->type == EXPR_SYMBOL && legends->data.symbol.name == SYM_None) return NULL;
     if (nfun == 0) return NULL;
 
-    bool explicit_list = (legends->type == EXPR_FUNCTION
-                          && legends->data.function.head->type == EXPR_SYMBOL
-                          && legends->data.function.head->data.symbol.name == SYM_List);
     bool multi = (nfun > 1);
-
-    Expr** entries = malloc(sizeof(Expr*) * nfun);
+    Expr** colors = malloc(sizeof(Expr*) * nfun);
     for (size_t i = 0; i < nfun; i++) {
         Expr* color = multi ? palette_color(i)
                             : (single_color ? expr_copy(single_color) : palette_color(0));
@@ -331,6 +329,38 @@ Expr* build_legend_meta_styled(Expr* legends, Expr** bodies, size_t nfun,
             expr_free(color);
             color = c2;
         }
+        colors[i] = color;
+    }
+    Expr* result = legend_meta_from_colors(legends, bodies, nfun, colors);
+    free(colors);
+    return result;
+}
+
+Expr* build_legend_meta_resolved(Expr* legends, Expr** bodies, size_t nfun,
+                                 Expr* const* styles) {
+    if (!legends) return NULL;
+    if (legends->type == EXPR_SYMBOL && legends->data.symbol.name == SYM_None) return NULL;
+    if (nfun == 0) return NULL;
+    Expr** colors = malloc(sizeof(Expr*) * nfun);
+    for (size_t i = 0; i < nfun; i++) {
+        Expr* base = palette_color(i);
+        colors[i] = styles && styles[i] ? plot_style_color(styles[i], base) : expr_copy(base);
+        expr_free(base);
+    }
+    Expr* result = legend_meta_from_colors(legends, bodies, nfun, colors);
+    free(colors);
+    return result;
+}
+
+/* $PlotLegendData[{colors[i], label_i}, ...]; takes ownership of each colors[i]
+ * (not of the array). Labels come from an explicit list, else the bodies. */
+static Expr* legend_meta_from_colors(Expr* legends, Expr** bodies, size_t nfun, Expr** colors) {
+    bool explicit_list = (legends->type == EXPR_FUNCTION
+                          && legends->data.function.head->type == EXPR_SYMBOL
+                          && legends->data.function.head->data.symbol.name == SYM_List);
+    Expr** entries = malloc(sizeof(Expr*) * nfun);
+    for (size_t i = 0; i < nfun; i++) {
+        Expr* color = colors[i];
         Expr* label;
         if (explicit_list && i < legends->data.function.arg_count) {
             label = expr_copy(legends->data.function.args[i]);
@@ -1061,7 +1091,7 @@ Expr* plot3d_style(Expr* style, size_t i, size_t count) {
     if (!style) return plot3d_base_color(i, count);
     if (head_named(style, SYM_List)) {
         size_t len = style->data.function.arg_count;
-        if (len == 0) return palette_color(i);
+        if (len == 0) return plot3d_base_color(i, count);
         /* A flat list styles one body together. For several bodies, or a
          * list of style lists, take one entry per body, cycling if short. */
         if (count > 1 || head_named(style->data.function.args[0], SYM_List))

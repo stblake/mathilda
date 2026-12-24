@@ -117,7 +117,7 @@ void test_issue196_plotstyle_on_3d_primitives(void) {
                    "{}", 0);
     /* a PlotStyle list styles the curves/surfaces in turn */
     assert_eval_eq("Cases[ParametricPlot3D[{{t, 0, 0}, {0, t, 0}}, {t, 0, 1}, PlotStyle -> {Red, Blue}][[1]], "
-                   "_RGBColor]", "{RGBColor[1, 0, 0], RGBColor[0, 0, 1]}", 0);
+                   "_RGBColor, Infinity]", "{RGBColor[1, 0, 0], RGBColor[0, 0, 1]}", 0);
     /* a hand-written Graphics3D with a PlotStyle option: Show bakes it into its scope */
     assert_eval_eq("Show[Graphics3D[Point[{0, 0, 0}], PlotStyle -> Red], Graphics3D[Point[{1, 1, 1}]]][[1]]",
                    "{{RGBColor[1, 0, 0], Point[{0, 0, 0}]}, {Point[{1, 1, 1}]}}", 0);

@@ -152,25 +152,27 @@ void test_plot3d_plot_style_and_axes_defaults(void) {
 }
 
 void test_plot3d_plot_style_list(void) {
-    /* PlotStyle -> {color1, color2} assigns one palette entry per surface.
-     * For two surfaces with Mesh -> None, PlotPoints -> 2, MaxRecursion -> 0,
-     * the prim list is: [color1, poly1, color2, poly2] = 4 elements. */
+    /* PlotStyle -> {color1, color2} assigns one entry per surface, and each
+     * surface's style and primitives form their own List scope (so a style
+     * cannot carry over to the next surface). For two surfaces with
+     * Mesh -> None, PlotPoints -> 2, MaxRecursion -> 0 the prim list is
+     * {{color1, poly1}, {color2, poly2}}. */
     assert_eval_eq(
-        "Length[Plot3D[{x + y, x - y}, {x, -1, 1}, {y, -1, 1},"
+        "Length /@ Plot3D[{x + y, x - y}, {x, -1, 1}, {y, -1, 1},"
         " PlotStyle -> {RGBColor[1, 0, 0], RGBColor[0, 0, 1]},"
-        " Mesh -> None, PlotPoints -> 2, MaxRecursion -> 0][[1]]]",
-        "4", 0);
-    /* First prim is the first explicit PlotStyle color. */
+        " Mesh -> None, PlotPoints -> 2, MaxRecursion -> 0][[1]]",
+        "{2, 2}", 0);
+    /* The first surface's scope starts with the first explicit colour. */
     assert_eval_eq(
         "Plot3D[{x + y, x - y}, {x, -1, 1}, {y, -1, 1},"
         " PlotStyle -> {RGBColor[1, 0, 0], RGBColor[0, 0, 1]},"
-        " Mesh -> None, PlotPoints -> 2, MaxRecursion -> 0][[1]][[1]]",
+        " Mesh -> None, PlotPoints -> 2, MaxRecursion -> 0][[1, 1, 1]]",
         "RGBColor[1, 0, 0]", 0);
-    /* Third prim is the second explicit PlotStyle color. */
+    /* The second surface's scope starts with the second. */
     assert_eval_eq(
         "Plot3D[{x + y, x - y}, {x, -1, 1}, {y, -1, 1},"
         " PlotStyle -> {RGBColor[1, 0, 0], RGBColor[0, 0, 1]},"
-        " Mesh -> None, PlotPoints -> 2, MaxRecursion -> 0][[1]][[3]]",
+        " Mesh -> None, PlotPoints -> 2, MaxRecursion -> 0][[1, 2, 1]]",
         "RGBColor[0, 0, 1]", 0);
 }
 
@@ -282,19 +284,19 @@ void test_plot3d_exclusion_style_custom_color(void) {
 
 void test_plot3d_multi_surface_palette(void) {
     /* Two surfaces, one cell each (PlotPoints -> 2, MaxRecursion -> 0,
-     * Mesh -> None): each surface is one palette color directive + one
-     * Polygon[], in that order. */
+     * Mesh -> None): each surface is its own List scope holding one palette
+     * colour directive + one Polygon[], in that order. */
     assert_eval_eq(
-        "Length[Plot3D[{x + y, x - y}, {x, -1, 1}, {y, -1, 1}, Mesh -> None,"
-        " PlotPoints -> 2, MaxRecursion -> 0][[1]]]",
-        "4", 0);
+        "Length /@ Plot3D[{x + y, x - y}, {x, -1, 1}, {y, -1, 1}, Mesh -> None,"
+        " PlotPoints -> 2, MaxRecursion -> 0][[1]]",
+        "{2, 2}", 0);
     assert_eval_eq(
         "Head[Plot3D[{x + y, x - y}, {x, -1, 1}, {y, -1, 1}, Mesh -> None,"
-        " PlotPoints -> 2, MaxRecursion -> 0][[1]][[1]]]",
+        " PlotPoints -> 2, MaxRecursion -> 0][[1, 1, 1]]]",
         "RGBColor", 0);
     assert_eval_eq(
         "Head[Plot3D[{x + y, x - y}, {x, -1, 1}, {y, -1, 1}, Mesh -> None,"
-        " PlotPoints -> 2, MaxRecursion -> 0][[1]][[3]]]",
+        " PlotPoints -> 2, MaxRecursion -> 0][[1, 2, 1]]]",
         "RGBColor", 0);
 }
 
