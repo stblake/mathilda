@@ -3163,9 +3163,15 @@ Plan: ~/.claude/plans/let-s-plan-the-implementation-indexed-cascade-*.md. Survey
 - [x] B  shared adapter overhead (RecurrenceFilter order 1: 7.0 ms vs ~1.3 ms kernel) v0.7417
 - [x] D3 lifted (user, 2026-12-25): packed arrays inside List/Rule/RuleDelayed/Association;
          status byte through containers only; nested gate skips held args; C-boundary flag
-- [ ] C  algorithmic: DPSS ratios O(M^2 K), ShortTimeFourier object, FindPeaks scale space,
-         SignalPeaks Distance sort, PeakProminences packed bases, PolynomialDeconvolve
-- [ ] D  boxing/per-call: SignalPeaks pairs (kept, per user), Downsample/Upsample, MeanFilter,
-         MedianFilter, SavitzkyGolayMatrix, ToDiscreteTimeModel/ToSecondOrderSections in C
-- [ ] E  kernels: lfilter state in registers, remez, Fourier awkward sizes, near-1.0 rows
-- [ ] F  re-run 279 + 17 twice; every row <= 1.00 (or documented floor); docs, changelog
+- [x] C  algorithmic: DPSS ratios, ShortTimeFourier (via D3), Distance sort, packed bases,
+         PolynomialDeconvolve, 2-D ListConvolve, SavitzkyGolayMatrix  (v0.7418-v0.7419)
+- [x] D  per-call: Downsample/Upsample, MeanFilter, MedianFilter, LTI models in C (v0.7420),
+         prewarped designs + notch models (v0.7421), FIR engine (v0.7422)
+- [ ] E  still slower than scipy at v0.7422 (15 of 101 rows, all checks agree):
+         SignalPeaks variants (boxed {pos, value} pairs kept per user: ~55-60 ms floor of
+         malloc/free for 2.4e5 pairs vs scipy's index array 6 ms); StateSpaceModel[tf] 7x and
+         TransferFunctionModel[{"Residues",..}] 4.7x (package algebra; a C path must reproduce
+         the package's exact/inexact entries); PeakProminences/PeakWidths 1.2-1.3x (scipy's
+         loop; a two-pass split measured slower and was reverted); remez 1.33x; medfilt2d 1.25x;
+         freqz 1e5 1.15x; the rest within noise (sos2tf, np.roots, mean/medfilt 1-D)
+- [ ] F  re-run 17; FindPeaks docstring fixed (v0.7421; scipy options live in SignalPeaks)
