@@ -14,17 +14,27 @@ against the bilinear interpolant of the four corners, to `FLAT_TOL3D = 0.0025` o
 the robust z-span — the **whole grid doubles** (`n *= 2`), up to `MaxRecursion`
 levels and a hard cap of 200 points/axis, staying uniform (hence crack-free) at
 the cost of global over-refinement. Each fully valid cell becomes one 4-vertex
-`Polygon[{p00, p10, p11, p01}]`; a cell with any corner where `f` is non-finite
-is skipped entirely, leaving a **hole**; a cell straddling a `RegionFunction`
-boundary is clipped by Sutherland–Hodgman (`clip_quad_to_region`, crossings found
-by bisection) into a smooth partial polygon rather than a staircase. A single
+`Polygon[{p00, p10, p11, p01}]`. The clipper bisects a change in sample
+validity along a cell side using the same function evaluator and region
+predicate as the sampler. It retains the interior endpoint and checks for
+continuing height growth before emitting the partial polygon. The same
+vertices supply the outline and the ends of interpolated mesh runs. When an
+edge lands on a grid line, its retained neighbor supplies the outline. A
+one-step rounding error at a corner is snapped to the grid sample. If three
+retained corners would form a triangle with both cuts at those corners, an
+interior sample checks that the triangle contains real surface. Extra samples
+can run user code. A callback that throws or aborts stops sampling, releases
+the unfinished geometry and restores both iterator bindings. An
+isolated non-real sample or a divergent height leaves the cell open. A single
 surface with no `ColorFunction`/`PlotStyle` gets an implicit `"Viridis"` height
 gradient; multi-surface uses `palette_color`; an explicit `PlotStyle` colour
-renders solid. The result is an inert `Graphics3D[prims, opts...]`.
+renders solid. Within a body, the faces, mesh and outline have separate
+list scopes when a directive could carry over to the next group. Plain
+opaque colours replace one another and keep the flat form. The result is an inert `Graphics3D[prims, opts...]`.
 
 **Data structures.** `Plot3DSampleOpts`; `Plot3DEvalCtx` (`varx`, `vary`,
-`body`, `RegionFunction`, `AutoCompiled*`); `GridPt {x, y, z; valid; fn_ok}`
-splitting "function defined" from "region-accepted"; `ClipPt {x, y, z;
+`body`, `RegionFunction`, `AutoCompiled*`); `GridPt` recording the sample, function validity,
+region acceptance and adjacent cell state, `ClipPt {x, y, z;
 is_crossing}` for the boundary-clipped polygons. There is no `$PlotResample`
 analogue — the 3-D window orbits a fixed mesh rather than re-sampling.
 

@@ -21,6 +21,7 @@
 
 #include "plot3d.h"
 #include "plot_common.h"
+#include "common.h"
 #include "graphics_options.h"
 #include "message.h"
 #include "print.h"
@@ -228,6 +229,8 @@ typedef struct {
     double x, y, z; /* z = f(x,y) when fn_ok, else 0 */
     bool   valid;   /* fn_ok AND RegionFunction accepted */
     bool   fn_ok;   /* f(x,y) evaluated to a finite real (z is meaningful) */
+    /* State of the cell starting here, for rims on grid lines. */
+    enum { CELL_EMPTY, CELL_FULL, CELL_PARTIAL, CELL_COLLAPSED } cell;
 } GridPt;
 
 typedef struct {
@@ -242,17 +245,21 @@ typedef struct {
  * convention); anything that doesn't resolve to True/False falls back to
  * the shared 2-arg/1-arg idiom (eval_region) Plot already uses, so a
  * RegionFunction written for Plot keeps working under Plot3D too. */
-bool eval_region3(Expr* region_fn, double x, double y, double z) {
+static bool region3(Expr* region_fn, double x, double y, double z, bool callback) {
     Expr* args3[3] = { expr_new_real(x), expr_new_real(y), expr_new_real(z) };
     Expr* call3 = expr_new_function(expr_copy(region_fn), args3, 3);
-    Expr* r3 = evaluate(call3);
+    Expr* r3 = callback ? eval_callback(call3) : evaluate(call3);
     expr_free(call3);
     bool true3 = (r3->type == EXPR_SYMBOL && r3->data.symbol.name == SYM_True);
     bool false3 = (r3->type == EXPR_SYMBOL && r3->data.symbol.name == SYM_False);
     expr_free(r3);
     if (true3) return true;
-    if (false3) return false;
+    if (false3 || (callback && eval_unwind_pending())) return false;
     return eval_region(region_fn, x, y);
+}
+
+bool eval_region3(Expr* region_fn, double x, double y, double z) {
+    return region3(region_fn, x, y, z, false);
 }
 
 /* Evaluate f(x,y) and store the result in *z_out when finite. Does NOT
@@ -268,40 +275,19 @@ static bool plot3d_eval_z(double x, double y, Plot3DEvalCtx* ctx, double* z_out)
     Expr* yval = expr_new_real(y);
     symtab_add_own_value(ctx->varx->data.symbol.name, ctx->varx, xval);
     symtab_add_own_value(ctx->vary->data.symbol.name, ctx->vary, yval);
-    Expr* result = evaluate(ctx->body);
-    double z;
-    bool ok = plot_sample_real(result, &z);
+    /* A failed sample and an interrupted evaluation are different. Park
+     * the first Throw or Abort for the enclosing evaluator frame. */
+    Expr* result = eval_callback(ctx->body);
+    bool ok = !eval_unwind_pending() && plot_sample_real(result, z_out);
     expr_free(result);
     expr_free(xval);
     expr_free(yval);
-    if (ok) *z_out = z;
     return ok;
 }
 
 static bool plot3d_eval_fn(double x, double y, Plot3DEvalCtx* ctx, double* z_out) {
-    if (ctx->ac) {
-        double xs[2] = { x, y }, z;
-        if (!plot_sample_compiled(ctx->ac, xs, &z) || !isfinite(z)) return false;
-        if (ctx->region_function && !eval_region3(ctx->region_function, x, y, z)) return false;
-        *z_out = z;
-        return true;
-    }
-    Expr* xval = expr_new_real(x);
-    Expr* yval = expr_new_real(y);
-    symtab_add_own_value(ctx->varx->data.symbol.name, ctx->varx, xval);
-    symtab_add_own_value(ctx->vary->data.symbol.name, ctx->vary, yval);
-    Expr* result = evaluate(ctx->body);
-
-    double z;
-    bool ok = plot_sample_real(result, &z);
-    expr_free(result);
-
-    if (ok && ctx->region_function && !eval_region3(ctx->region_function, x, y, z)) ok = false;
-
-    expr_free(xval);
-    expr_free(yval);
-    if (ok) *z_out = z;
-    return ok;
+    return plot3d_eval_z(x, y, ctx, z_out) &&
+           (!ctx->region_function || region3(ctx->region_function, x, y, *z_out, true));
 }
 
 static GridPt* build_grid(Plot3DEvalCtx* ctx, double xmin, double xmax, double ymin, double ymax, long n) {
@@ -315,10 +301,11 @@ static GridPt* build_grid(Plot3DEvalCtx* ctx, double xmin, double xmax, double y
             double z = 0.0;
             bool fn_ok = plot3d_eval_z(x, y, ctx, &z);
             bool valid = fn_ok && (!ctx->region_function ||
-                                    eval_region3(ctx->region_function, x, y, z));
+                                    region3(ctx->region_function, x, y, z, true));
+            if (eval_unwind_pending()) { free(grid); return NULL; }
             GridPt* p = &grid[i * n + j];
             p->x = x; p->y = y; p->z = fn_ok ? z : 0.0;
-            p->valid = valid; p->fn_ok = fn_ok;
+            p->valid = valid; p->fn_ok = fn_ok; p->cell = CELL_EMPTY;
         }
     }
     return grid;
@@ -351,7 +338,10 @@ static bool surface_is_flat(Plot3DEvalCtx* ctx, const GridPt* grid, long n,
             double cx = (p00->x + p10->x) / 2.0;
             double cy = (p00->y + p01->y) / 2.0;
             double cz;
-            if (!plot3d_eval_fn(cx, cy, ctx, &cz)) continue;
+            if (!plot3d_eval_fn(cx, cy, ctx, &cz)) {
+                if (eval_unwind_pending()) return true;
+                continue;
+            }
 
             double bilinear = (p00->z + p10->z + p01->z + p11->z) / 4.0;
             double dev = fabs(clamp_band3(cz, zclip_lo, zclip_hi) - clamp_band3(bilinear, zclip_lo, zclip_hi));
@@ -371,7 +361,7 @@ static GridPt* sample_surface(Plot3DEvalCtx* ctx, double xmin, double xmax, doub
     long n = plot_points;
     GridPt* grid = build_grid(ctx, xmin, xmax, ymin, ymax, n);
 
-    for (int level = 0; level < max_recursion && n < 200; level++) {
+    for (int level = 0; grid && level < max_recursion && n < 200; level++) {
         size_t total = (size_t)n * (size_t)n;
         double* zs = malloc(sizeof(double) * total);
         size_t zc = 0;
@@ -398,13 +388,8 @@ static GridPt* sample_surface(Plot3DEvalCtx* ctx, double xmin, double xmax, doub
 
 /* ---- Primitive assembly ---- */
 
-static Expr* point3(double x, double y, double z) {
-    Expr* a[3] = { expr_new_real(x), expr_new_real(y), expr_new_real(z) };
-    return expr_new_function(expr_new_symbol(SYM_List), a, 3);
-}
-
 static Expr* mesh_line(const GridPt* a, const GridPt* b) {
-    Expr* pts[2] = { point3(a->x, a->y, a->z), point3(b->x, b->y, b->z) };
+    Expr* pts[2] = { gfx_point3(a->x, a->y, a->z), gfx_point3(b->x, b->y, b->z) };
     Expr* plist = expr_new_function(expr_new_symbol(SYM_List), pts, 2);
     Expr* largs[1] = { plist };
     return expr_new_function(expr_new_symbol(SYM_Line), largs, 1);
@@ -414,64 +399,132 @@ static Expr* mesh_line(const GridPt* a, const GridPt* b) {
 
 typedef struct {
     double x, y, z;
-    bool   is_crossing; /* vertex inserted at the RegionFunction boundary */
+    bool   is_crossing; /* vertex on a clipped edge */
 } ClipPt;
 
-/* Find t in (0,1) where the RegionFunction boundary crosses the segment
- * from V (inside, valid=true) to I (outside, fn_ok=true but valid=false).
- * Uses bisection: tlo stays inside, thi stays outside. */
-static double find_crossing_t(Expr* region_fn,
-                               const GridPt* V, const GridPt* I, int iters) {
-    double tlo = 0.0, thi = 1.0;
-    for (int k = 0; k < iters; k++) {
-        double tm = (tlo + thi) * 0.5;
-        double x  = V->x + tm * (I->x - V->x);
-        double y  = V->y + tm * (I->y - V->y);
-        double z  = V->z + tm * (I->z - V->z);
-        if (eval_region3(region_fn, x, y, z)) tlo = tm; else thi = tm;
+/* Work from the accepted end, so the two incident cells obtain the same
+ * vertex, including its height. Never interpolate with the zero stored in
+ * a failed sample. An isolated failure (e.g. 1/x at zero) has no rejected
+ * interval. A pole at the end of a half-open domain has no finite limit. */
+static bool edge_point(Plot3DEvalCtx* ctx, const GridPt* in, const GridPt* out,
+                       ClipPt* result) {
+    double lo = 0., hi = 1., z = in->z, midpoint_z = z;
+    bool rejected = false;
+    for (int k = 0; k < 54; k++) {
+        double t = (lo + hi) * .5;
+        double x = in->x + t * (out->x - in->x);
+        double y = in->y + t * (out->y - in->y);
+        double value;
+        if (plot3d_eval_fn(x, y, ctx, &value)) {
+            lo = t;
+            z = value;
+        } else {
+            if (eval_unwind_pending()) return false;
+            hi = t;
+            if (x != out->x || y != out->y) rejected = true;
+        }
+        if (k == 25) midpoint_z = z;
     }
-    return (tlo + thi) * 0.5;
+    /* A square-root edge contracts by about 2^-13 in the second half of
+     * the search. Reject continuing growth, including logarithmic poles. */
+    if ((!rejected && !out->fn_ok) || fabs(z - midpoint_z) >
+            .01 * fmax(fabs(midpoint_z - in->z), fmax(fabs(in->z), fabs(z)))) return false;
+    *result = (ClipPt){ in->x + lo * (out->x - in->x),
+                        in->y + lo * (out->y - in->y), z, true };
+    /* The last accepted sample may be one representable step from a
+     * corner because evaluating the body rounded back onto its boundary.
+     * Use the corner itself rather than emitting a one-ulp sliver. */
+    if ((result->x == in->x || result->x == nextafter(in->x, out->x)) &&
+        (result->y == in->y || result->y == nextafter(in->y, out->y)))
+        *result = (ClipPt){ in->x, in->y, in->z, true };
+    return true;
 }
 
-/* Sutherland-Hodgman clip of a quad against the RegionFunction boundary.
- * All four quad vertices must have fn_ok=true.  Vertices q0..q3 are given
- * in CCW order viewed from z+∞: q0=p00, q1=p10, q2=p11, q3=p01.
- * Writes up to 6 ClipPt vertices into `out`; returns the vertex count.
- * Crossing-point vertices have is_crossing=true; original in-region vertices
- * have is_crossing=false. */
-static int clip_quad_to_region(Expr* region_fn,
-                                const GridPt* q0, const GridPt* q1,
-                                const GridPt* q2, const GridPt* q3,
-                                ClipPt* out) {
+/* Clip a cell in counterclockwise order. An edge ending exactly at a
+ * retained grid vertex contributes that vertex once. */
+static int clip_quad(Plot3DEvalCtx* ctx, const GridPt* q0, const GridPt* q1,
+                     const GridPt* q2, const GridPt* q3, ClipPt* out) {
     const GridPt* poly[4] = { q0, q1, q2, q3 };
     int nc = 0;
-
     for (int i = 0; i < 4; i++) {
         const GridPt* curr = poly[i];
         const GridPt* prev = poly[(i + 3) & 3];
-
+        if (curr->valid != prev->valid) {
+            const GridPt* a = curr->valid ? curr : prev;
+            const GridPt* b = curr->valid ? prev : curr;
+            ClipPt cut;
+            if (!edge_point(ctx, a, b, &cut)) return 0;
+            out[nc++] = cut;
+        }
         if (curr->valid) {
-            if (!prev->valid) {
-                /* Entering valid region: insert crossing on the edge prev→curr.
-                 * find_crossing_t(V=curr, I=prev) returns t on curr→prev so
-                 * the crossing is lerp(curr, prev, t). */
-                double t = find_crossing_t(region_fn, curr, prev, 8);
-                out[nc++] = (ClipPt){ curr->x + t*(prev->x - curr->x),
-                                      curr->y + t*(prev->y - curr->y),
-                                      curr->z + t*(prev->z - curr->z), true };
-            }
             out[nc++] = (ClipPt){ curr->x, curr->y, curr->z, false };
-        } else {
-            /* Region-excluded (fn_ok guaranteed by caller): leaving the region. */
-            if (prev->valid) {
-                double t = find_crossing_t(region_fn, prev, curr, 8);
-                out[nc++] = (ClipPt){ prev->x + t*(curr->x - prev->x),
-                                      prev->y + t*(curr->y - prev->y),
-                                      prev->z + t*(curr->z - prev->z), true };
-            }
         }
     }
-    return nc;
+    int count = 0;
+    for (int k = 0; k < nc; k++) {
+        if (count && out[k].x == out[count-1].x && out[k].y == out[count-1].y)
+            out[count-1].is_crossing = true;
+        else out[count++] = out[k];
+    }
+    if (count > 1 && out[0].x == out[count-1].x && out[0].y == out[count-1].y) {
+        out[0].is_crossing = true;
+        count--;
+    }
+    return count;
+}
+
+/* Retain just the clipped cells, in grid order, for the mesh and outline.
+ * Both use the polygon already emitted, without evaluating f again. */
+typedef struct { long i, j; int count; ClipPt vertices[6]; } PartialCell;
+typedef struct { PartialCell* cells; size_t count, cap; } Cuts;
+
+static bool remember_cut(Cuts* cuts, long i, long j, int count, const ClipPt* points) {
+    if (cuts->count == cuts->cap) {
+        size_t bytes;
+        if (cuts->cap > INT64_MAX/2) return false;
+        size_t cap = cuts->cap ? cuts->cap * 2 : 16;
+        if (!mth_alloc_ok((int64_t)cap, sizeof(PartialCell), &bytes)) return false;
+        PartialCell* cells = realloc(cuts->cells, bytes);
+        if (!cells) return false;
+        cuts->cells = cells;
+        cuts->cap = cap;
+    }
+    PartialCell* c = &cuts->cells[cuts->count++];
+    c->i = i; c->j = j; c->count = count;
+    for (int k = 0; k < count; k++) c->vertices[k] = points[k];
+    return true;
+}
+
+/* Intersect a mesh plane with a partial cell, in increasing parameter
+ * order. An interpolated mesh line need not pass through a grid vertex. */
+static bool mesh_cut(const void* data, int dir, long row, long col, double p,
+                     GfxGridPt* first, GfxGridPt* last) {
+    const Cuts* cuts = data;
+    long i = dir ? col : row, j = dir ? row : col;
+    size_t lo = 0, hi = cuts->count;
+    while (lo < hi) {
+        size_t m = lo + (hi - lo)/2;
+        const PartialCell* c = &cuts->cells[m];
+        if (c->i < i || (c->i == i && c->j < j)) lo = m + 1;
+        else hi = m;
+    }
+    if (lo == cuts->count) return false;
+    const PartialCell* c = &cuts->cells[lo];
+    if (c->i != i || c->j != j) return false;
+    double low = INFINITY, high = -INFINITY;
+    for (int k = 0; k < c->count; k++) {
+        const ClipPt* a = &c->vertices[k];
+        const ClipPt* b = &c->vertices[(k + 1) % c->count];
+        double u = dir ? a->y : a->x, v = dir ? b->y : b->x;
+        if (p < fmin(u,v) || p > fmax(u,v)) continue;
+        double t = u == v ? 0. : (p-u)/(v-u);
+        GfxGridPt q = { a->x + t*(b->x-a->x), a->y + t*(b->y-a->y),
+                        a->z + t*(b->z-a->z), true };
+        double s = dir ? q.x : q.y;
+        if (s < low)  { low = s; *first = q; }
+        if (s > high) { high = s; *last = q; }
+    }
+    return high > low;
 }
 
 /* Compute the z-range [*zlo, *zhi] of all valid grid points using the same
@@ -489,7 +542,18 @@ static bool grid_zrange(const GridPt* grid, long n, double* zlo, double* zhi) {
     return *zlo < *zhi;
 }
 
-/* Sample every body over the grid and assemble the flat primitive
+/* Consecutive plain colours replace each other. Other directives (in
+ * particular Opacity) can survive a colour change and need a list scope. */
+static bool plain_color(const Expr* s) {
+    if (!s || s->type != EXPR_FUNCTION) return false;
+    size_t n = s->data.function.arg_count;
+    return (head_is(s, SYM_RGBColor) && n == 3)
+        || (head_is(s, SYM_GrayLevel) && n == 1)
+        || (head_is(s, SYM_Hue) && (n == 1 || n == 3))
+        || (head_is(s, SYM_CMYKColor) && (n == 3 || n == 4));
+}
+
+/* Sample every body over the grid and assemble the primitive
  * List[...] that becomes Graphics3D[...]'s first argument.
  *
  * Features implemented here:
@@ -499,11 +563,12 @@ static bool grid_zrange(const GridPt* grid, long n, double* zlo, double* zhi) {
  *   - Interior-only mesh lines: boundary perimeter edges are never drawn,
  *     giving a smooth silhouette instead of the jagged sawtooth that appears
  *     when all four cell edges are drawn unconditionally
- *   - ExclusionStyle: boundary edges between valid and excluded grid cells
- *     drawn in the exclusion_style directive when RegionFunction is set */
+ *   - BoundaryStyle along the clipped rim, retaining ExclusionStyle for
+ *     RegionFunction when no explicit boundary style is supplied */
 static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Expr* vary,
                                        double xmin, double xmax, double ymin, double ymax,
-                                       const Plot3DSampleOpts* sopts, Expr* single_color) {
+                                       const Plot3DSampleOpts* sopts, Expr* single_color,
+                                       Expr* style) {
     if (nfun == 0 || !(xmin < xmax) || !(ymin < ymax)) return NULL;
 
     IterShadow old_ownx = iter_spec_shadow(varx);
@@ -541,14 +606,17 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
         long n;
         GridPt* grid = sample_surface(&ctx, xmin, xmax, ymin, ymax, sopts->plot_points, sopts->max_recursion,
                                        sopts->zclip_lo, sopts->zclip_hi, &n);
-        autocompiled_free(ac);
+        Cuts cuts = {0};
+        bool collapsed = false;
+        if (!grid || eval_unwind_pending()) goto stop_surface;
 
         /* Per-surface color directive from PlotStyle (or palette fallback for
          * multi-surface plots). Each surface of several is closed into its
          * own List scope below, so its style (and ExclusionStyle) cannot
          * carry over to the next surface. */
         size_t surface_start = prim_count;
-        if (multi) PUSH(plot3d_style(single_color, fi, nfun));
+        bool styled = multi || single_color;
+        if (styled) PUSH(plot3d_style(single_color, fi, nfun));
 
         /* Compute z-range once per surface for ColorFunction3 scaling. */
         double zlo = 0.0, zhi = 1.0;
@@ -562,6 +630,7 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
 
                 if (p00->valid && p10->valid && p01->valid && p11->valid) {
                     /* Fast path: fully inside the region. */
+                    p00->cell = CELL_FULL;
                     any = true;
                     if (eff_cf) {
                         double cx = (p00->x + p10->x + p01->x + p11->x) / 4.0;
@@ -572,22 +641,41 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
                                                   xmin, xmax, ymin, ymax, zlo, zhi,
                                                   sopts->color_function_scaling));
                     }
-                    Expr* verts[4] = { point3(p00->x, p00->y, p00->z),
-                                       point3(p10->x, p10->y, p10->z),
-                                       point3(p11->x, p11->y, p11->z),
-                                       point3(p01->x, p01->y, p01->z) };
+                    Expr* verts[4] = { gfx_point3(p00->x, p00->y, p00->z),
+                                       gfx_point3(p10->x, p10->y, p10->z),
+                                       gfx_point3(p11->x, p11->y, p11->z),
+                                       gfx_point3(p01->x, p01->y, p01->z) };
                     Expr* vlist = expr_new_function(expr_new_symbol(SYM_List), verts, 4);
                     Expr* poly_args[1] = { vlist };
                     PUSH(expr_new_function(expr_new_symbol(SYM_Polygon), poly_args, 1));
 
-                } else if (sopts->region_function
-                           && p00->fn_ok && p10->fn_ok && p01->fn_ok && p11->fn_ok) {
-                    /* Boundary cell: Sutherland-Hodgman clip against the RegionFunction
-                     * boundary to produce a smooth partial polygon instead of a staircase. */
-                    ClipPt clipped[8];
-                    int nc = clip_quad_to_region(sopts->region_function,
-                                                  p00, p10, p11, p01, clipped);
+                } else if (p00->valid || p10->valid || p01->valid || p11->valid) {
+                    ClipPt clipped[6];
+                    int nc = clip_quad(&ctx, p00, p10, p11, p01, clipped);
+                    /* Three retained corners can be just two axes of a
+                     * forbidden quadrant (Sqrt[x y]). Probe inside only
+                     * when both cuts have collapsed onto those corners. */
+                    if (nc == 3 && p00->valid + p10->valid + p11->valid + p01->valid == 3) {
+                        double x = 0., y = 0., z;
+                        for (int k = 0; k < 3; k++) {
+                            x += clipped[k].x / 3.;
+                            y += clipped[k].y / 3.;
+                        }
+                        if (!plot3d_eval_fn(x, y, &ctx, &z)) nc = 2;
+                    }
+                    if (eval_unwind_pending()) goto stop_surface;
+                    if (nc == 2) {
+                        p00->cell = CELL_COLLAPSED;
+                        collapsed = true;
+                    }
                     if (nc >= 3) {
+                        if (!remember_cut(&cuts, i, j, nc, clipped)) {
+                            Expr* failure = mth_nomem_abort();
+                            eval_park_unwind(failure);
+                            expr_free(failure);
+                            goto stop_surface;
+                        }
+                        p00->cell = CELL_PARTIAL;
                         any = true;
                         if (eff_cf) {
                             double cx = 0.0, cy = 0.0, cz = 0.0;
@@ -605,7 +693,7 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
                         {
                             Expr** verts = malloc(sizeof(Expr*) * (size_t)nc);
                             for (int k = 0; k < nc; k++)
-                                verts[k] = point3(clipped[k].x, clipped[k].y, clipped[k].z);
+                                verts[k] = gfx_point3(clipped[k].x, clipped[k].y, clipped[k].z);
                             Expr* vlist = expr_new_function(expr_new_symbol(SYM_List),
                                                              verts, (size_t)nc);
                             free(verts);
@@ -614,127 +702,107 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
                         }
                     }
                 }
-                /* fn_ok=false cells: function undefined there — skip entirely. */
             }
         }
 
-        /* ---- Interior mesh lines ----
-         *
-         * Draw the bottom and left edges of each valid cell, but only when
-         * the adjacent cell on that side is also fully valid.  This gives
-         * each interior grid line drawn exactly once and suppresses mesh
-         * lines at both the rectangular domain perimeter (no cell beyond
-         * the outer row/column) and at any RegionFunction exclusion
-         * boundary (invalid neighbour → line omitted). */
+        autocompiled_free(ac);
+
+        size_t mesh_start = prim_count;
+        /* Interpolate complete rows as before. At a cut, intersect the
+         * mesh plane with the same partial polygon used for the fill. */
         if (gfx_mesh_any(&sopts->mesh)) {
             GfxGridPt* gg = malloc(sizeof(GfxGridPt) * (size_t)n * (size_t)n);
             for (long k = 0; k < n * n; k++)
                 gg[k] = (GfxGridPt){ grid[k].x, grid[k].y, grid[k].z, grid[k].valid };
             Expr* ms = sopts->mesh_style ? evaluate(sopts->mesh_style) : NULL;
             size_t pcap = cap;
-            gfx_mesh_grid_lines(&sopts->mesh, gg, n, n, xmin, xmax, ymin, ymax,
+            gfx_mesh_grid_lines_clipped(&sopts->mesh, gg, n, n, xmin, xmax, ymin, ymax,
                                 sopts->plot_points, sopts->plot_points, 3, ms,
-                                &prims, &prim_count, &pcap);
+                                &prims, &prim_count, &pcap, cuts.count ? mesh_cut : NULL, &cuts);
             cap = pcap;
             free(gg);
         }
 
-        /* ---- ExclusionStyle: boundary of the valid region ----
-         *
-         * Walk every fully-valid cell and draw each of its 4 edges that
-         * borders either an invalid/excluded cell or the domain boundary.
-         * Using cell-level validity (all 4 corners valid) is critical:
-         * invalid grid points carry z=0 (the build_grid fallback), so the
-         * old vertex-mismatch approach drew lines from the surface down to
-         * the z=0 plane, making them invisible or misplaced.  Cell-level
-         * edges always have both endpoints on the actual surface. */
-        if (sopts->region_function) {
-            bool exc_started = false;
-
-#define ENSURE_EXC_STYLE() do { \
-    if (!exc_started) { \
-        if (sopts->exclusion_style) { \
-            PUSH(expr_copy(sopts->exclusion_style)); \
-        } else { \
-            Expr* _a[1] = { expr_new_real(0.35) }; \
+        size_t rim_start = prim_count;
+        /* Keep the existing RegionFunction perimeter and ExclusionStyle.
+         * BoundaryStyle selects the outline of the cut itself. */
+        bool hide = style && style->type == EXPR_SYMBOL && style->data.symbol.name == SYM_None;
+        bool use_default = !style || (style->type == EXPR_SYMBOL &&
+                                      style->data.symbol.name == SYM_Automatic);
+        if (!hide && (sopts->region_function || cuts.count || collapsed)) {
+            bool started = false;
+#define START_OUTLINE() do { \
+    if (!started) { \
+        if (!use_default) PUSH(expr_copy(style)); \
+        else if (sopts->exclusion_style) PUSH(expr_copy(sopts->exclusion_style)); \
+        else { \
+            Expr* _a[1] = { expr_new_real(sopts->region_function ? 0.35 : 0.) }; \
             PUSH(expr_new_function(expr_new_symbol(SYM_GrayLevel), _a, 1)); \
         } \
-        exc_started = true; \
+        started = true; \
     } \
 } while (0)
-
-            /* Pass 1: staircase ExclusionStyle for fully-valid cells adjacent to
-             * cells where fn_ok=false (function undefined in excluded region).
-             * When fn_ok=true but region-excluded, the boundary is smooth — the
-             * clipping pass below draws it precisely; skip it here to avoid jagged
-             * staircase lines on top of the smooth outline. */
-            for (long i = 0; i + 1 < n; i++) {
-                for (long j = 0; j + 1 < n; j++) {
-                    GridPt* p00 = &grid[i*n+j],     *p10 = &grid[(i+1)*n+j];
-                    GridPt* p01 = &grid[i*n+j+1],   *p11 = &grid[(i+1)*n+j+1];
-                    if (!p00->valid || !p10->valid || !p01->valid || !p11->valid) continue;
-
-                    /* Bottom (p00–p10): draw only when the cell below is neither
-                     * valid nor fn_ok (the fn_ok case is handled by the smooth pass). */
-                    { bool nb = (j > 0)
-                             && (grid[i*n+(j-1)].valid   || grid[i*n+(j-1)].fn_ok)
-                             && (grid[(i+1)*n+(j-1)].valid || grid[(i+1)*n+(j-1)].fn_ok);
-                      if (!nb) { ENSURE_EXC_STYLE(); PUSH(mesh_line(p00, p10)); } }
-                    /* Top (p01–p11) */
-                    { bool na = (j + 2 < n)
-                             && (grid[i*n+(j+2)].valid   || grid[i*n+(j+2)].fn_ok)
-                             && (grid[(i+1)*n+(j+2)].valid || grid[(i+1)*n+(j+2)].fn_ok);
-                      if (!na) { ENSURE_EXC_STYLE(); PUSH(mesh_line(p01, p11)); } }
-                    /* Left (p00–p01) */
-                    { bool nl = (i > 0)
-                             && (grid[(i-1)*n+j].valid   || grid[(i-1)*n+j].fn_ok)
-                             && (grid[(i-1)*n+j+1].valid || grid[(i-1)*n+j+1].fn_ok);
-                      if (!nl) { ENSURE_EXC_STYLE(); PUSH(mesh_line(p00, p01)); } }
-                    /* Right (p10–p11) */
-                    { bool nr = (i + 2 < n)
-                             && (grid[(i+2)*n+j].valid   || grid[(i+2)*n+j].fn_ok)
-                             && (grid[(i+2)*n+j+1].valid || grid[(i+2)*n+j+1].fn_ok);
-                      if (!nr) { ENSURE_EXC_STYLE(); PUSH(mesh_line(p10, p11)); } }
-                }
-            }
-
-            /* Pass 2: smooth ExclusionStyle from boundary-clipped cells.
-             * For each cell where all fn_ok=true but some valid=false, the
-             * Sutherland-Hodgman polygon has crossing-point vertices that lie
-             * exactly on the RegionFunction boundary.  Edges between consecutive
-             * crossing points trace the boundary smoothly (chord approximation
-             * within one cell width). */
-            for (long i = 0; i + 1 < n; i++) {
-                for (long j = 0; j + 1 < n; j++) {
-                    GridPt* p00 = &grid[i*n+j],     *p10 = &grid[(i+1)*n+j];
-                    GridPt* p01 = &grid[i*n+j+1],   *p11 = &grid[(i+1)*n+j+1];
-                    /* Only boundary cells (some invalid, all fn_ok). */
-                    if (p00->valid && p10->valid && p01->valid && p11->valid) continue;
-                    if (!p00->fn_ok || !p10->fn_ok || !p01->fn_ok || !p11->fn_ok) continue;
-
-                    ClipPt clipped[8];
-                    int nc = clip_quad_to_region(sopts->region_function,
-                                                  p00, p10, p11, p01, clipped);
-                    if (nc < 3) continue;
-
-                    for (int k = 0; k < nc; k++) {
-                        int k2 = (k + 1) % nc;
-                        if (clipped[k].is_crossing && clipped[k2].is_crossing) {
-                            ENSURE_EXC_STYLE();
-                            GridPt ga, gb;
-                            ga.x = clipped[k].x;  ga.y = clipped[k].y;
-                            ga.z = clipped[k].z;  ga.valid = true; ga.fn_ok = true;
-                            gb.x = clipped[k2].x; gb.y = clipped[k2].y;
-                            gb.z = clipped[k2].z; gb.valid = true; gb.fn_ok = true;
-                            PUSH(mesh_line(&ga, &gb));
+            /* A cut exactly on a grid line has no partial face. Emit it
+             * once from the filled side, never for an isolated row. */
+            if (sopts->region_function || collapsed) {
+                for (long i = 0; i + 1 < n; i++) {
+                    for (long j = 0; j + 1 < n; j++) {
+                        GridPt* a = &grid[i*n+j], *b = a+n, *c = b+1, *d = a+1;
+                        if (a->cell != CELL_FULL && a->cell != CELL_PARTIAL) continue;
+                        bool wall = sopts->region_function && a->cell == CELL_FULL;
+                        if (a->valid && b->valid && (j ? (a-1)->cell == CELL_COLLAPSED : wall)) {
+                            START_OUTLINE(); PUSH(mesh_line(a, b));
+                        }
+                        if (d->valid && c->valid && (j+2 < n ? d->cell == CELL_COLLAPSED : wall)) {
+                            START_OUTLINE(); PUSH(mesh_line(d, c));
+                        }
+                        if (a->valid && d->valid && (i ? (a-n)->cell == CELL_COLLAPSED : wall)) {
+                            START_OUTLINE(); PUSH(mesh_line(a, d));
+                        }
+                        if (b->valid && c->valid && (i+2 < n ? b->cell == CELL_COLLAPSED : wall)) {
+                            START_OUTLINE(); PUSH(mesh_line(b, c));
                         }
                     }
                 }
             }
-#undef ENSURE_EXC_STYLE
+            for (size_t k = 0; k < cuts.count; k++) {
+                const PartialCell* c = &cuts.cells[k];
+                for (int j = 0; j < c->count; j++) {
+                    const ClipPt* a = &c->vertices[j];
+                    const ClipPt* b = &c->vertices[(j+1) % c->count];
+                    /* Include the clipped part of a region's box wall.
+                     * Walls of fully retained cells were handled above. */
+                    bool wall = sopts->region_function &&
+                        ((a->x == b->x && (a->x == xmin || a->x == xmax)) ||
+                         (a->y == b->y && (a->y == ymin || a->y == ymax)));
+                    if ((a->is_crossing && b->is_crossing) || wall) {
+                        START_OUTLINE();
+                        GridPt ga = { a->x, a->y, a->z, true, true, CELL_EMPTY };
+                        GridPt gb = { b->x, b->y, b->z, true, true, CELL_EMPTY };
+                        PUSH(mesh_line(&ga, &gb));
+                    }
+                }
+            }
+#undef START_OUTLINE
         }
-
+        free(cuts.cells);
         free(grid);
+
+        /* Close the face, mesh and outline independently inside this body.
+         * Keep the flat form when the only directives are plain colours. */
+        if (mesh_start < prim_count &&
+            ((styled && !plain_color(prims[surface_start])) ||
+             (mesh_start < rim_start && !plain_color(prims[mesh_start])) ||
+             (rim_start < prim_count && !plain_color(prims[rim_start])))) {
+            size_t edge[] = { surface_start, mesh_start, rim_start, prim_count };
+            prim_count = surface_start;
+            for (size_t k = 0; k < 3; k++) {
+                size_t nitems = edge[k + 1] - edge[k];
+                if (!nitems) continue;
+                Expr* group = expr_new_function(expr_new_symbol(SYM_List), prims + edge[k], nitems);
+                PUSH(group);
+            }
+        }
 
         if (multi) {
             size_t m = prim_count - surface_start;
@@ -748,6 +816,16 @@ static Expr* build_surface_primitives(Expr** bodies, size_t nfun, Expr* varx, Ex
                 PUSH(scope);
             }
         }
+        continue;
+
+stop_surface:
+        /* Discard every surface, including any preceding complete ones.
+         * Restore both iterator shadows on the ordinary exit path below. */
+        autocompiled_free(ac);
+        free(cuts.cells);
+        free(grid);
+        any = false;
+        break;
     }
 #undef PUSH
 
@@ -829,20 +907,31 @@ Expr* builtin_plot3d(Expr* res) {
         bodies = &single; /* borrowed */
     }
 
+    /* Use the evaluated option already stored in Graphics3D. In particular,
+     * do not evaluate a delayed style again for each component. */
+    Expr* boundary = NULL;
+    for (size_t i = 0; i < passthrough_count; i++) {
+        Expr* lhs = passthrough[i]->data.function.args[0];
+        if (lhs->type == EXPR_SYMBOL && lhs->data.symbol.name == intern_symbol("BoundaryStyle")) {
+            boundary = passthrough[i]->data.function.args[1];
+            break;
+        }
+    }
+
     /* Nothing plottable -- Plot3D[{}], an undefined f, a function with no
      * real values on the domain -- is an empty Graphics3D[{}, ...], as in the
      * reference (audit Plot3D#5), not an unevaluated call. */
     Expr* prim_list = nfun == 0 ? NULL
         : build_surface_primitives(bodies, nfun, ix.var, iy.var, xmin, xmax, ymin, ymax,
-                                   &sopts, single_color);
+                                   &sopts, single_color, boundary);
     gfx_mesh_free(&sopts.mesh);
     iter_spec_free(&ix);
     iter_spec_free(&iy);
-    if (!prim_list) prim_list = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
-    /* A single surface carries its PlotStyle as the head of its own scope
-     * (a multi-surface plot has one colour per surface already). */
-    if (nfun == 1 && single_color)
-        prim_list = gfx_style_scope(plot3d_style(single_color, 0, 1), prim_list);
+    if (!prim_list) {
+        prim_list = expr_new_function(expr_new_symbol(SYM_List), NULL, 0);
+        if (nfun == 1 && single_color)
+            prim_list = gfx_style_scope(plot3d_style(single_color, 0, 1), prim_list);
+    }
     expr_free(single_color);
 
     /* A numeric PlotRange is stored resolved over the x and y domain

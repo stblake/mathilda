@@ -388,11 +388,177 @@ void test_plot3d_plotly_json_is_well_formed(void) {
     printf("test_plot3d_plotly_json_is_well_formed passed\n");
 }
 
+void test_plot3d_real_boundary(void) {
+    /* A sampled unit cap has a finite rim between the grid lines. */
+    assert_eval_eq(
+        "Min[Cases[Plot3D[Sqrt[1-x^2-y^2], {x,-1,1}, {y,-1,1},"
+        " PlotPoints->8, MaxRecursion->0, Mesh->None][[1]],"
+        " {a_Real,b_Real,c_Real}:>c,Infinity]] < 0.000001", "True", 0);
+    /* One, two and three retained corners give a triangle, quad and pentagon. */
+    assert_eval_eq(
+        "Cases[Plot3D[Sqrt[1/2-x-y],{x,0,1},{y,0,1},PlotPoints->2,"
+        " MaxRecursion->0,Mesh->None][[1]],Polygon[p_]:>Length[p]]","{3}",0);
+    assert_eval_eq(
+        "Cases[Plot3D[Sqrt[1/2-x],{x,0,1},{y,0,1},PlotPoints->2,"
+        " MaxRecursion->0,Mesh->None][[1]],Polygon[p_]:>Length[p]]","{4}",0);
+    assert_eval_eq(
+        "Cases[Plot3D[Sqrt[3/2-x-y],{x,0,1},{y,0,1},PlotPoints->2,"
+        " MaxRecursion->0,Mesh->None][[1]],Polygon[p_]:>Length[p]]","{5}",0);
+    /* An isolated invalid sample at a pole must still break both cells. */
+    assert_eval_eq(
+        "Cases[Plot3D[1/x,{x,-1,1},{y,0,1},PlotPoints->3,"
+        " MaxRecursion->0,Mesh->None][[1]],_Polygon]","{}",0);
+}
+
+void test_plot3d_real_boundary_scopes(void) {
+    /* The cut and its style stay in the first body. RegionFunction -> None
+     * leaves the finite domain intact and adds no perimeter to the plane. */
+    assert_eval_eq(
+        "g = Plot3D[{Sqrt[3/4-x], y}, {x,0,1}, {y,0,1},"
+        " PlotPoints->3, MaxRecursion->0, Mesh->None, RegionFunction->None,"
+        " PlotStyle->{Red,Blue}, BoundaryStyle->RGBColor[1,0.5,0]];"
+        " {Length[g[[1]]], Count[g[[1,1]], _Line], Count[g[[1,2]], _Line],"
+        " Count[g[[1,2]], _Polygon], FreeQ[g[[1,2]], RGBColor[1,0.5,0]]}",
+        "{2, 2, 0, 4, True}", 0);
+}
+
+void test_plot3d_real_boundary_style_and_mesh(void) {
+    /* Mesh -> All through y = 1/2 reaches x = 3/4, not the last complete row. */
+    assert_eval_eq(
+        "Max[Cases[Cases[Plot3D[Sqrt[3/4-x], {x,0,1}, {y,0,1},"
+        " PlotPoints->3, MaxRecursion->0, Mesh->All, BoundaryStyle->None][[1]],"
+        " _Line], {a_Real,b_Real,c_Real}:>a,Infinity]] > 0.74", "True", 0);
+    /* One segment on each cut cell and no mesh lines. */
+    assert_eval_eq(
+        "Length[Cases[Plot3D[Sqrt[3/4-x], {x,0,1}, {y,0,1},"
+        " PlotPoints->3, MaxRecursion->0, Mesh->None][[1]], _Line]]", "2", 0);
+    assert_eval_eq(
+        "Cases[Plot3D[Sqrt[3/4-x], {x,0,1}, {y,0,1},"
+        " PlotPoints->3, MaxRecursion->0, Mesh->None, BoundaryStyle->None][[1]],"
+        " _Line]", "{}", 0);
+    assert_eval_eq(
+        "Length[Cases[Plot3D[Sqrt[3/4-x], {x,0,1}, {y,0,1},"
+        " PlotPoints->3, MaxRecursion->0, Mesh->None,"
+        " BoundaryStyle->RGBColor[1,0.5,0]][[1]], _Line]]", "2", 0);
+    assert_eval_eq(
+        "Length[Cases[Plot3D[Sqrt[3/4-x], {x,0,1}, {y,0,1},"
+        " PlotPoints->3, MaxRecursion->0, Mesh->None,"
+        " BoundaryStyle->RGBColor[1,0.5,0]][[1]], RGBColor[1,0.5,0]]]", "1", 0);
+    assert_eval_eq(
+        "Cases[Plot3D[x+y, {x,0,1}, {y,0,1}, RegionFunction->Function[{x,y,z},x<0.7],"
+        " PlotPoints->3, MaxRecursion->0, Mesh->None, BoundaryStyle->None][[1]],"
+        " _Line]", "{}", 0);
+    /* A divergent real branch next to an open interval is not a finite rim. */
+    assert_eval_eq(
+        "Cases[Plot3D[1/Sqrt[x],{x,-1,1},{y,0,1},PlotPoints->2,"
+        " MaxRecursion->0,Mesh->None][[1]],_Polygon]","{}",0);
+}
+
+void test_plot3d_independent_line_styles(void) {
+    /* A transparent region highlights just its rim. The face directive
+     * must stop before the line, whose own opacity still applies. */
+    assert_eval_eq(
+        "g = Plot3D[x+y, {x,0,1}, {y,0,1}, PlotPoints->3, MaxRecursion->0,"
+        " RegionFunction->Function[{x,y,z},x<0.7], Mesh->False,"
+        " PlotStyle->{Red,Opacity[0]}, BoundaryStyle->Directive[Red,Thickness[0.025]]];"
+        " {Length[g[[1]]], FreeQ[g[[1,1]],_Line], FreeQ[g[[1,1]],Opacity[0]],"
+        " FreeQ[g[[1,2]],_Opacity], FreeQ[g[[1,2]],_Line],"
+        " FreeQ[g[[1,2]],Thickness[0.025]]}", "{2, True, False, True, False, False}", 0);
+    /* Three sibling scopes. A mesh's opacity must also stop at its end. */
+    assert_eval_eq(
+        "g = Plot3D[Sqrt[3/4-x], {x,0,1}, {y,0,1}, PlotPoints->3, MaxRecursion->0,"
+        " PlotStyle->Opacity[0.5], Mesh->All, MeshStyle->Directive[Blue,Opacity[0]],"
+        " BoundaryStyle->Directive[Red,Opacity[0.25]]];"
+        " {Length[g[[1]]], Cases[g[[1]],_Opacity,Infinity],"
+        " FreeQ[g[[1,1]],_Line], FreeQ[g[[1,2]],_Line], Count[g[[1,3]],_Line]}",
+        "{3, {Opacity[0.5], Opacity[0], Opacity[0.25]}, True, False, 2}", 0);
+    /* Default cut, with the second body still in its own outer list. */
+    assert_eval_eq(
+        "g = Plot3D[{Sqrt[3/4-x],y}, {x,0,1}, {y,0,1}, PlotPoints->3, MaxRecursion->0,"
+        " PlotStyle->{Opacity[0],Blue}, Mesh->None];"
+        " {Length[g[[1]]], Count[g[[1,1,2]],_Line], FreeQ[g[[1,1,2]],_Opacity],"
+        " Count[g[[1,2]],_Polygon], FreeQ[g[[1,2]],_Opacity]}",
+        "{2, 2, True, 4, True}", 0);
+    /* With no explicit boundary, the region's ExclusionStyle is independent. */
+    assert_eval_eq(
+        "g = Plot3D[x+y, {x,0,1}, {y,0,1}, PlotPoints->3, MaxRecursion->0,"
+        " RegionFunction->Function[{x,y,z},x<0.7], Mesh->All,"
+        " PlotStyle->Opacity[0], ExclusionStyle->Red];"
+        " {FreeQ[g[[1,2]],_Opacity], FreeQ[g[[1,2]],_Line],"
+        " FreeQ[g[[1,3]],_Opacity], FreeQ[g[[1,3]],Red], FreeQ[g[[1,3]],_Line]}",
+        "{True, False, True, False, False}", 0);
+    /* A plain Hue keeps the flat form, while a colour with alpha needs a scope. */
+    assert_eval_eq(
+        "g = Plot3D[Sqrt[3/4-x], {x,0,1}, {y,0,1}, PlotPoints->3, MaxRecursion->0,"
+        " PlotStyle->Hue[0.1], Mesh->None]; Count[g[[1]],_Line]", "2", 0);
+    assert_eval_eq(
+        "g = Plot3D[Sqrt[3/4-x], {x,0,1}, {y,0,1}, PlotPoints->3, MaxRecursion->0,"
+        " PlotStyle->RGBColor[1,0,0,0], Mesh->None]; Count[g[[1,2]],_Line]", "2", 0);
+    assert_eval_leak_free("Plot3D[x+y,{x,0,1},{y,0,1},PlotPoints->3,PlotStyle->Opacity[0],"
+                          "RegionFunction->Function[{x,y,z},x<0.7],Mesh->All,ExclusionStyle->Red]");
+}
+
+void test_plot3d_cut_unwind(void) {
+    /* First bisection point at x=1/4, never an initial grid sample.
+     * An earlier surface has already emitted primitives. */
+    assert_eval_eq(
+        "Block[{x=31,y=37,hits=0},"
+        " {Catch[Plot3D[{x+y,If[x==1/4,hits=hits+1;Throw[777],Sqrt[x-0.23]]},"
+        " {x,-1,1},{y,-1,1},PlotPoints->5,MaxRecursion->0]],hits,x,y}]",
+        "{777, 1, 31, 37}", 0);
+    assert_eval_eq(
+        "Catch[Plot3D[If[x==1/4,Throw[779,tag],Sqrt[x-0.23]],"
+        " {x,-1,1},{y,-1,1},PlotPoints->5,MaxRecursion->0],tag]", "779", 0);
+    assert_eval_eq(
+        "Catch[Plot3D[Sqrt[x-0.23],{x,-1,1},{y,-1,1},PlotPoints->5,MaxRecursion->0,"
+        " RegionFunction->Function[{u,v,w},If[u==1/4,Throw[778],True]]]]", "778", 0);
+}
+
+void test_plot3d_grid_rim(void) {
+    /* Two points on a grid edge form a rim only beside a retained face. */
+    assert_eval_eq(
+        "Length[Cases[Plot3D[Sqrt[x],{x,-1,1},{y,-1,1},PlotPoints->5,"
+        " MaxRecursion->0,Mesh->None,BoundaryStyle->Red][[1]],_Line]]", "4", 0);
+    assert_eval_eq(
+        "Length[Cases[Plot3D[Sqrt[-y],{x,-1,1},{y,-1,1},PlotPoints->5,"
+        " MaxRecursion->0,Mesh->None,BoundaryStyle->Red][[1]],_Line]]", "4", 0);
+    assert_eval_eq(
+        "Plot3D[Sqrt[-x^2],{x,-1,1},{y,-1,1},PlotPoints->5,"
+        " MaxRecursion->0,Mesh->None][[1]]", "{}", 0);
+    /* Four segments per vertical side and two per horizontal side,
+     * including the two short pieces from the cut to the next grid line. */
+    assert_eval_eq(
+        "Count[Plot3D[x+y,{x,-1,1},{y,-1,1},PlotPoints->5,MaxRecursion->0,"
+        " RegionFunction->Function[{u,v,w},u>=0],Mesh->None][[1]],_Line]", "12", 0);
+    assert_eval_eq(
+        "Count[Plot3D[x+y,{x,-1,1},{y,-1,1},PlotPoints->5,MaxRecursion->0,"
+        " RegionFunction->Function[{u,v,w},u>0.12],Mesh->None][[1]],_Line]", "12", 0);
+}
+
+void test_plot3d_corner_contact(void) {
+    assert_eval_eq(
+        "Plot3D[Sqrt[x+y-2],{x,-1,1},{y,-1,1},PlotPoints->5,"
+        " MaxRecursion->0,Mesh->None,BoundaryStyle->Red][[1]]", "{}", 0);
+    assert_eval_eq(
+        "Count[Plot3D[Sqrt[x y],{x,-1,1},{y,-1,1},PlotPoints->5,"
+        " MaxRecursion->0,Mesh->None][[1]],_Polygon]", "8", 0);
+    assert_eval_eq(
+        "Count[Plot3D[Sqrt[x+y],{x,-1,1},{y,-1,1},PlotPoints->5,"
+        " MaxRecursion->0,Mesh->None][[1]],_Polygon]", "10", 0);
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
     core_init();
 
+    TEST(test_plot3d_cut_unwind);
+    TEST(test_plot3d_grid_rim);
+    TEST(test_plot3d_corner_contact);
+    TEST(test_plot3d_independent_line_styles);
+    TEST(test_plot3d_real_boundary);
+    TEST(test_plot3d_real_boundary_style_and_mesh);
+    TEST(test_plot3d_real_boundary_scopes);
     TEST(test_plot3d_returns_graphics3d_head);
     TEST(test_plot3d_invalid_args_stay_unevaluated);
     TEST(test_plot3d_honors_plot_points_and_max_recursion);

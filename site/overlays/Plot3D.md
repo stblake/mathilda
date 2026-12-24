@@ -30,10 +30,14 @@ In[1]:= Options[Plot3D, {PlotPoints, BoxRatios, Mesh}]
 turning each cell into one quad `Polygon`. Refinement is not a quadtree: because
 bisecting an ordered interval has no crack-free 2-D analogue, `MaxRecursion`
 instead doubles the whole grid resolution (capped at 200/axis) while the surface
-is not yet flat, so the mesh always stays crack-free. A cell with any corner where
-the function is non-finite is dropped, leaving a hole; a cell straddling a
-`RegionFunction` boundary is Sutherland–Hodgman-clipped into a smooth partial
-polygon.
+is not yet flat, so the mesh always stays crack-free. Where a sample leaves the real
+domain or fails `RegionFunction`, the plot searches the cell edge for the last
+accepted point. A finite rim such as the equator of `Sqrt[1-x^2-y^2]` ends
+the partial polygons and their mesh lines. Use `BoundaryStyle` to style that
+outline or `BoundaryStyle -> None` to hide it. Opacity in `PlotStyle` affects
+the surface. Set the opacity of the outline or mesh separately with
+`BoundaryStyle` or `MeshStyle`. An isolated failure or a
+divergent edge leaves a gap. Features entirely between samples can be missed.
 
 The default display box is `BoxRatios -> {1, 1, 0.4}`, so a shallow z-range still
 reads as a surface; a raw `Graphics3D[...]` renders at true scale. A single
