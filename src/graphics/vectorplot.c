@@ -195,8 +195,8 @@ static Vec2 vp_eval(const VpField* f, Expr* xvar, Expr* yvar,
                      double x, double y) {
     if (f->x) {
         double in[2] = { x, y }, vx_val, vy_val;
-        if (autocompiled_eval_real(f->x, in, &vx_val) && isfinite(vx_val)
-            && autocompiled_eval_real(f->y, in, &vy_val) && isfinite(vy_val))
+        if (plot_sample_compiled(f->x, in, &vx_val) && isfinite(vx_val)
+            && plot_sample_compiled(f->y, in, &vy_val) && isfinite(vy_val))
             return (Vec2){ vx_val, vy_val, true };
         /* Fall through: a component that declines may still have a real value
          * the interpreter can produce. */
@@ -209,8 +209,8 @@ static Vec2 vp_eval(const VpField* f, Expr* xvar, Expr* yvar,
     Expr* rvx = evaluate(vx_body);
     Expr* rvy = evaluate(vy_body);
     double vx_val = 0.0, vy_val = 0.0;
-    bool ok = expr_to_real_double(rvx, &vx_val) && isfinite(vx_val)
-           && expr_to_real_double(rvy, &vy_val) && isfinite(vy_val);
+    bool ok = plot_sample_real(rvx, &vx_val)
+           && plot_sample_real(rvy, &vy_val);
     expr_free(rvx); expr_free(rvy);
     expr_free(xv); expr_free(yv);
     return (Vec2){ vx_val, vy_val, ok };

@@ -304,16 +304,6 @@ static void parse_opts(const Expr* g, Opts* o) {
 
 /* ---------------------------------------------------------- tick policy --- */
 
-/* "Nice" tick step (1/2/5 x 10^k) for a range and a target count. */
-static double nice_step(double range, int target) {
-    if (range <= 0 || target < 1) return 1.0;
-    double raw = range / target;
-    double mag = pow(10.0, floor(log10(raw)));
-    double n = raw / mag;
-    double nice = (n < 1.5) ? 1 : (n < 3) ? 2 : (n < 7) ? 5 : 10;
-    return nice * mag;
-}
-
 /* Format a tick label without trailing zero noise. */
 static void fmt_tick(char* out, size_t sz, double v, double step) {
     if (fabs(v) < step * 1e-6) v = 0.0;               /* kill -0 / fuzz */
@@ -823,8 +813,8 @@ static void draw_axes_frame(Emit* e, const Range* r, double rx, double ry,
     buf_cat(e->c, "0.2 0.2 0.2 RG\n0.8 w\n");
     buf_catf(e->c, "%.3f %.3f %.3f %.3f re S\n", rx, ry, rw, rh);
 
-    double xstep = nice_step(r->xmax - r->xmin, 6);
-    double ystep = nice_step(r->ymax - r->ymin, 6);
+    double xstep = gfx_nice_step(r->xmax - r->xmin, 6);
+    double ystep = gfx_nice_step(r->ymax - r->ymin, 6);
     double tick = 5.0; /* tick length in points */
 
     /* X ticks + labels along the bottom. */

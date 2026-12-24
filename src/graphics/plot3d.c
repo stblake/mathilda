@@ -110,7 +110,7 @@ static bool split_options3(Expr* res, Plot3DSampleOpts* sopts,
     size_t argc = res->data.function.arg_count;
     /* +3 headroom for the Axes/BoxRatios defaults potentially
      * appended below when the caller didn't already supply them. */
-    size_t cap = (argc > 3 ? argc - 3 : 0) + 3;
+    size_t cap = (argc > 3 ? argc - 3 : 0) + 3 + 1; /* PlotRangePadding */
     Expr** passthrough = malloc(sizeof(Expr*) * cap);
     size_t n = 0;
 
@@ -251,7 +251,7 @@ static bool eval_region3(Expr* region_fn, double x, double y, double z) {
 static bool plot3d_eval_z(double x, double y, Plot3DEvalCtx* ctx, double* z_out) {
     if (ctx->ac) {
         double xs[2] = { x, y }, z;
-        if (!autocompiled_eval_real(ctx->ac, xs, &z) || !isfinite(z)) return false;
+        if (!plot_sample_compiled(ctx->ac, xs, &z) || !isfinite(z)) return false;
         *z_out = z;
         return true;
     }
@@ -261,7 +261,7 @@ static bool plot3d_eval_z(double x, double y, Plot3DEvalCtx* ctx, double* z_out)
     symtab_add_own_value(ctx->vary->data.symbol.name, ctx->vary, yval);
     Expr* result = evaluate(ctx->body);
     double z;
-    bool ok = expr_to_real_double(result, &z) && isfinite(z);
+    bool ok = plot_sample_real(result, &z);
     expr_free(result);
     expr_free(xval);
     expr_free(yval);
@@ -272,7 +272,7 @@ static bool plot3d_eval_z(double x, double y, Plot3DEvalCtx* ctx, double* z_out)
 static bool plot3d_eval_fn(double x, double y, Plot3DEvalCtx* ctx, double* z_out) {
     if (ctx->ac) {
         double xs[2] = { x, y }, z;
-        if (!autocompiled_eval_real(ctx->ac, xs, &z) || !isfinite(z)) return false;
+        if (!plot_sample_compiled(ctx->ac, xs, &z) || !isfinite(z)) return false;
         if (ctx->region_function && !eval_region3(ctx->region_function, x, y, z)) return false;
         *z_out = z;
         return true;
@@ -284,7 +284,7 @@ static bool plot3d_eval_fn(double x, double y, Plot3DEvalCtx* ctx, double* z_out
     Expr* result = evaluate(ctx->body);
 
     double z;
-    bool ok = expr_to_real_double(result, &z) && isfinite(z);
+    bool ok = plot_sample_real(result, &z);
     expr_free(result);
 
     if (ok && ctx->region_function && !eval_region3(ctx->region_function, x, y, z)) ok = false;

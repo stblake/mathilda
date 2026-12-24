@@ -421,6 +421,127 @@ void test_audit_show_gcomb(void) {
     assert_eval_eq("Quiet[Head[Show[Graphics[Point[{0, 0}]], Graphics3D[Point[{0, 0, 0}]]]]]", "Show", 0);
 }
 
+void test_issue219_show_option_lists(void) {
+    assert_eval_eq("g = Graphics[Point[{0, 0}], Axes -> False]; "
+                   "opts = {PlotRange -> All, Axes -> True}; "
+                   "Show[g, opts] === Show[g, PlotRange -> All, Axes -> True]", "True", 0);
+    assert_eval_eq("Show[g, {PlotRange -> All}, Axes -> True] === Show[g, opts]", "True", 0);
+    assert_eval_eq("Show[{g, {g}}, {{Axes -> True}, {PlotRange -> All}}] === "
+                   "Show[g, g, Axes -> True, PlotRange -> All]", "True", 0);
+    assert_eval_eq("Options[Show[Graphics3D[Point[{1, 1, 1}]], {Boxed -> False}], Boxed]",
+                   "{Boxed -> False}", 0);
+    assert_eval_eq("Head[Quiet[Show[g, {Axes -> True, g}]]]", "Show", 0);
+    assert_eval_leak_free("Show[g, opts]");
+    assert_eval_eq("Clear[g, opts]", "Null", 0);
+}
+
+void test_issue229_exact_plot_samples(void) {
+    /* The call to a user function takes the interpreter path. Its
+     * result can be exact even with a machine-real argument. */
+    assert_eval_eq("f[u_] := Pi; Count[Plot[f[x], {x, 0, 1}], _Line, Infinity]", "1", 0);
+    assert_eval_eq("Count[Plot3D[f[x], {x, 0, 1}, {y, 0, 1}, PlotPoints -> 4], "
+                   "_Polygon, Infinity] > 0", "True", 0);
+    assert_eval_eq("f[u_] := Sqrt[2]; Count[Plot[f[x], {x, 0, 1}], _Line, Infinity]", "1", 0);
+    assert_eval_eq("Count[ParametricPlot[{x, f[x]}, {x, 0, 1}], _Line, Infinity]", "1", 0);
+    assert_eval_eq("Count[ParametricPlot3D[{x, x, f[x]}, {x, 0, 1}], _Line, Infinity]", "1", 0);
+    assert_eval_eq("Count[VectorPlot[{f[x], 1}, {x, 0, 1}, {y, 0, 1}, VectorPoints -> 3], "
+                   "_Arrow, Infinity] > 0", "True", 0);
+    assert_eval_leak_free("Plot[f[x], {x, 0, 1}, PlotPoints -> 4, MaxRecursion -> 0]");
+    assert_eval_eq("f[u_] := I; Count[Plot[f[x], {x, 0, 1}], _Line, Infinity]", "0", 0);
+    assert_eval_eq("Clear[f]; Count[Plot[f[x], {x, 0, 1}], _Line, Infinity]", "0", 0);
+}
+
+void test_issue224_range_padding(void) {
+    assert_eval_eq("Options[Plot[Sin[x]^2, {x, 0, 6}, PlotRange -> {0, 1}], PlotRangePadding]",
+                   "{PlotRangePadding -> {{Scaled[0.02], Scaled[0.02]}, {0, 0}}}", 0);
+    assert_eval_eq("Options[Plot[x, {x, 0, 6}, PlotRange -> {{0, 6}, {0, 1}}], PlotRangePadding]",
+                   "{PlotRangePadding -> {{0, 0}, {0, 0}}}", 0);
+    assert_eval_eq("Options[Plot[x, {x, 0, 1}, PlotRange -> {{Automatic, 1}, {0, Automatic}}], "
+                   "PlotRangePadding]", "{PlotRangePadding -> {{Scaled[0.02], 0}, {0, Scaled[0.05]}}}", 0);
+    assert_eval_eq("Options[Plot[x, {x, 0, 1}, PlotRange -> 2, PlotRangePadding -> None], "
+                   "PlotRangePadding]", "{PlotRangePadding -> None}", 0);
+    assert_eval_eq("Options[ListPlot[{1, 2, 3}, PlotRange -> 2], PlotRangePadding]",
+                   "{PlotRangePadding -> {{Scaled[0.02], Scaled[0.02]}, {None, None}}}", 0);
+    assert_eval_eq("Options[ParametricPlot[{t, t^2}, {t, 0, 1}, PlotRange -> {0, 1}], PlotRangePadding]",
+                   "{PlotRangePadding -> {{Scaled[0.05], Scaled[0.05]}, {0, 0}}}", 0);
+    assert_eval_eq("Options[PolarPlot[t, {t, 0, 1}, PlotRange -> {0, 1}], PlotRangePadding]",
+                   "{PlotRangePadding -> {{Scaled[0.02], Scaled[0.02]}, {0, 0}}}", 0);
+    assert_eval_eq("Options[Plot3D[x y, {x, 0, 1}, {y, 0, 1}, PlotRange -> 1, PlotPoints -> 4], "
+                   "PlotRangePadding]", "{PlotRangePadding -> {Scaled[0.02], Scaled[0.02], Automatic}}", 0);
+    assert_eval_eq("Options[ParametricPlot3D[{t, t, t}, {t, 0, 1}, PlotRange -> 1], PlotRangePadding]",
+                   "{PlotRangePadding -> {{0, 0}, {0, 0}, {0, 0}}}", 0);
+    assert_eval_leak_free("Plot[x, {x, 0, 1}, PlotRange -> {0, 1}]");
+}
+
+void test_issue220_tables_of_curves(void) {
+    assert_eval_eq("Count[ParametricPlot[Table[{{t, a}, {t, a + 1/2}}, {a, 0, 2}], "
+                   "{t, 0, 1}], _Line, Infinity]", "6", 0);
+    assert_eval_eq("Count[ParametricPlot[Table[{t, a, t, a}, {a, 0, 2}], "
+                   "{t, 0, 1}], _Line, Infinity]", "6", 0);
+    assert_eval_eq("Count[ParametricPlot[{{t, 1, t, 2}, {t, 3, t, 4}}, "
+                   "{t, 0, 1}], _Line, Infinity]", "4", 0);
+    assert_eval_eq("Count[ParametricPlot[Table[{t, a, t, a + 1}, {a, 1}], "
+                   "{t, 0, 1}], _Line, Infinity]", "2", 0);
+    assert_eval_eq("Count[ParametricPlot[{t, 1, t, 2}, {t, 0, 1}], _Line, Infinity]", "0", 0);
+    assert_eval_eq("Count[ParametricPlot3D[Table[{{u, a, 0}, {u, a, 1}}, {a, 0, 2}], "
+                   "{u, 0, 1}], _Line, Infinity]", "6", 0);
+    assert_eval_eq("Count[ParametricPlot3D[Table[{u, a, 0, u, a, 1}, {a, 0, 2}], "
+                   "{u, 0, 1}], _Line, Infinity]", "6", 0);
+    assert_eval_leak_free("ParametricPlot[Table[{{t, a}, {t, a + 1}}, {a, 0, 1}], {t, 0, 1}]");
+}
+
+void test_automatic_pole_exclusions(void) {
+    assert_eval_eq("Count[Plot[Tan[x], {x, 0, 6}], _Line, Infinity]", "3", 0);
+    assert_eval_eq("Count[Plot[1/(x + 6), {x, -10, 0}], _Line, Infinity]", "2", 0);
+    assert_eval_eq("Count[Plot[1/(x + 6), {x, -10, 0}, Exclusions -> {-6}], _Line, Infinity]", "2", 0);
+    assert_eval_eq("Count[Plot[Tan[x], {x, 0, 6}, Exclusions -> None], _Line, Infinity]", "1", 0);
+    assert_eval_eq("Count[Plot[1/(1 + x^2), {x, -1, 1}], _Line, Infinity]", "1", 0);
+    assert_eval_leak_free("Plot[Tan[x], {x, 0, 6}]");
+}
+
+void test_roundoff_in_plot_samples(void) {
+    assert_eval_eq("Count[Plot[x + 1.*^-17 I, {x, 0, 1}], _Line, Infinity]", "1", 0);
+    assert_eval_eq("Count[Plot[x + 1.*^-12 I, {x, 0, 1}], _Line, Infinity]", "0", 0);
+    assert_eval_eq("Count[Plot[1.*^-17 I, {x, 0, 1}], _Line, Infinity]", "0", 0);
+    assert_eval_eq("Count[Plot[x + 1.*^-12 I, {x, 100000, 200000}], _Line, Infinity]", "1", 0);
+    assert_eval_eq("f[u_] := u + 1.*^-17 I; Count[Plot[f[x], {x, 0, 1}], _Line, Infinity]", "1", 0);
+    assert_eval_eq("Count[Plot3D[f[x], {x, 1, 2}, {y, 0, 1}, PlotPoints -> 4], "
+                   "_Polygon, Infinity] > 0", "True", 0);
+    assert_eval_leak_free("Plot[f[x], {x, 1, 2}, PlotPoints -> 4, MaxRecursion -> 0]");
+    assert_eval_eq("Clear[f]", "Null", 0);
+}
+
+void test_histogram_heights(void) {
+    /* The two outside values do not contribute to the denominator. */
+    assert_eval_eq("d = {-1, 0, 1, 2, 3, 4}; "
+                   "Cases[Histogram[d, {0, 4, 2}, \"Probability\"], Rectangle[_, {_, h_}] :> h, Infinity]",
+                   "{0.5, 0.5}", 0);
+    assert_eval_eq("Cases[Histogram[d, {0, 4, 2}, \"PDF\", ChartStyle -> Red], "
+                   "Rectangle[_, {_, h_}] :> h, Infinity]", "{0.25, 0.25}", 0);
+    assert_eval_eq("Histogram[d, {1}, \"Count\"] === Histogram[d, {1}]", "True", 0);
+    assert_eval_eq("Head[Histogram[d, Automatic, \"PDF\"]]", "Graphics", 0);
+    assert_eval_eq("Head[Histogram[d, {1}, \"unknown\"]]", "Histogram", 0);
+    assert_eval_eq("Count[Histogram[d, {8, 10, 1}, \"Probability\"], _Rectangle, Infinity]", "0", 0);
+    assert_eval_leak_free("Histogram[d, {1}, \"Probability\"]");
+    assert_eval_eq("Clear[d]", "Null", 0);
+}
+
+void test_contour_height_range(void) {
+    assert_eval_eq("g = ContourPlot[x, {x, -10, 90}, {y, -1, 1}, PlotPoints -> 10, "
+                   "PlotRange -> {0, 50}, ContourLabels -> True]; Options[g, PlotRange]",
+                   "{PlotRange -> {{-10.0, 90.0}, {-1.0, 1.0}}}", 0);
+    assert_eval_eq("DeleteDuplicates[Cases[g, Text[h_, _] :> h, Infinity]]",
+                   "{\"5\", \"10\", \"15\", \"20\", \"25\", \"30\", \"35\", \"40\", \"45\"}", 0);
+    assert_eval_eq("g = ContourPlot[x, {x, 0, 8}, {y, 0, 1}, ContourLabels -> True, PlotPoints -> 9]; "
+                   "DeleteDuplicates[Cases[g, Text[h_, _] :> h, Infinity]]",
+                   "{\"1\", \"2\", \"3\", \"4\", \"5\", \"6\", \"7\"}", 0);
+    assert_eval_eq("g = ContourPlot[x, {x, 0, 8}, {y, 0, 1}, Contours -> 4, "
+                   "ContourLabels -> True, PlotPoints -> 9]; DeleteDuplicates[Cases[g, Text[h_, _] :> h, Infinity]]",
+                   "{\"1.6\", \"3.2\", \"4.8\", \"6.4\"}", 0);
+    assert_eval_eq("Clear[g]", "Null", 0);
+    assert_eval_leak_free("ContourPlot[x, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 5, PlotRange -> {0, 1}]");
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -445,6 +566,22 @@ int main(void) {
     TEST(test_audit_plotpoints_message);
     TEST(test_audit_options_tables);
     TEST(test_audit_show_gcomb);
+
+    TEST(test_issue219_show_option_lists);
+
+    TEST(test_issue229_exact_plot_samples);
+
+    TEST(test_issue224_range_padding);
+
+    TEST(test_issue220_tables_of_curves);
+
+    TEST(test_automatic_pole_exclusions);
+
+    TEST(test_roundoff_in_plot_samples);
+
+    TEST(test_histogram_heights);
+
+    TEST(test_contour_height_range);
 
     printf("All graphics option tests passed.\n");
     return 0;

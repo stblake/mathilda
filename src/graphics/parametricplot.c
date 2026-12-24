@@ -112,8 +112,8 @@ static bool eval_body_xy(ParamEvalCtx* ctx, double* x_out, double* y_out) {
         && result->data.function.head->data.symbol.name == SYM_List
         && result->data.function.arg_count == 2) {
         double x, y;
-        if (expr_to_real_double(result->data.function.args[0], &x) && isfinite(x)
-            && expr_to_real_double(result->data.function.args[1], &y) && isfinite(y)
+        if (plot_sample_real(result->data.function.args[0], &x)
+            && plot_sample_real(result->data.function.args[1], &y)
             && param_region_ok(ctx, x, y)) {
             *x_out = x; *y_out = y; ok = true;
         }
@@ -133,8 +133,8 @@ static bool param_eval_at(ParamEvalCtx* ctx, const double* vals, size_t nvals,
     for (size_t i = 0; i < ctx->ncur; i++) ctx->cur[i] = vals[i];
     if (ctx->acx) {
         double x, y;
-        if (autocompiled_eval_real(ctx->acx, vals, &x) && isfinite(x)
-            && autocompiled_eval_real(ctx->acy, vals, &y) && isfinite(y)) {
+        if (plot_sample_compiled(ctx->acx, vals, &x) && isfinite(x)
+            && plot_sample_compiled(ctx->acy, vals, &y) && isfinite(y)) {
             if (!param_region_ok(ctx, x, y)) return false;
             *x_out = x; *y_out = y;
             return true;
@@ -339,7 +339,7 @@ static bool split_options_param(Expr* res, size_t opts_start, long default_plot_
     *single_color_out = NULL;
 
     size_t argc = res->data.function.arg_count;
-    size_t cap  = (argc > opts_start ? argc - opts_start : 0) + 4;
+    size_t cap  = (argc > opts_start ? argc - opts_start : 0) + 4 + 1; /* PlotRangePadding */
     Expr** pass = malloc(sizeof(Expr*) * cap);
     size_t n    = 0;
 
@@ -756,11 +756,11 @@ static Expr* prescan_plotlegends(Expr* res, size_t opts_start) {
 
 /* Assemble a Graphics[] expression from a primitives list, pass-through
  * options, and an optional legend metadata node. */
-static Expr* make_graphics(Expr* prim_list, Expr** pass, size_t npass,
+static Expr* make_graphics(const char* head, Expr* prim_list, Expr** pass, size_t npass,
                              Expr* legend_meta) {
     /* A numeric PlotRange is stored resolved; there is no domain axis, so
      * PlotRange -> s is {-s, s} on both axes, as on a Graphics (#208). */
-    gfx_store_plot_range("ParametricPlot", pass, &npass, prim_list, 2, 0, NULL, NULL);
+    gfx_store_plot_range(head, pass, &npass, prim_list, 2, 0, NULL, NULL);
     size_t g_argc = 1 + npass + (legend_meta ? 1 : 0);
     Expr** g_args = malloc(sizeof(Expr*) * g_argc);
     g_args[0] = prim_list;
@@ -774,6 +774,10 @@ static Expr* make_graphics(Expr* prim_list, Expr** pass, size_t npass,
 /* ---- Entry point ---- */
 
 Expr* builtin_parametricplot(Expr* res) {
+    return parametricplot_with_head(res, "ParametricPlot");
+}
+
+Expr* parametricplot_with_head(Expr* res, const char* head) {
     size_t argc = res->data.function.arg_count;
     if (argc < 2) return NULL;
 
@@ -781,31 +785,14 @@ Expr* builtin_parametricplot(Expr* res) {
     Expr* iter1 = res->data.function.args[1];
     if (!is_iterator(iter1)) return NULL;
 
-    /* A body that only evaluates to the curve list -- a symbol holding it,
-     * or computed parts {2 {Cos[t], Sin[t]}, ...} -- plots as the literal
-     * list would (audit ParametricPlot#1/#2, ParametricPlot3D#1). */
-    {
-        const Expr* b0 = res->data.function.args[0];
-        bool all_lists = (b0->type == EXPR_FUNCTION && b0->data.function.head->type == EXPR_SYMBOL && b0->data.function.head->data.symbol.name == SYM_List) && b0->data.function.arg_count > 0;
-        for (size_t i = 0; all_lists && i < b0->data.function.arg_count; i++) {
-            const Expr* bi = b0->data.function.args[i];
-            all_lists = (bi->type == EXPR_FUNCTION && bi->data.function.head->type == EXPR_SYMBOL && bi->data.function.head->data.symbol.name == SYM_List);
-        }
-        if (!all_lists) {
-            const Expr* a2 = argc >= 3 ? res->data.function.args[2] : NULL;
-            size_t nspecs = (a2 && (a2->type == EXPR_FUNCTION && a2->data.function.head->type == EXPR_SYMBOL && a2->data.function.head->data.symbol.name == SYM_List) && a2->data.function.arg_count >= 1
-                             && a2->data.function.args[0]->type == EXPR_SYMBOL) ? 2 : 1;
-            Expr* rd = plot_redispatch_list_body(res, nspecs);
-            if (rd) return rd;
-        }
-    }
+    bool two_iter = (argc >= 3) && is_iterator(res->data.function.args[2]);
+    Expr* rd = plot_parametric_body(res, two_iter, 2);
+    if (rd) return rd;
 
     Expr* var1 = iter1->data.function.args[0];
     double t1min, t1max;
     if (!plot_range_bounds("ParametricPlot", iter1, &t1min, &t1max)) return NULL;
 
-    /* Detect 2-iterator form: arg 2 is also an iterator. */
-    bool two_iter = (argc >= 3) && is_iterator(res->data.function.args[2]);
     size_t opts_start = two_iter ? 3 : 2;
 
     /* Extract PlotLegends before split_options_param (same pattern as Plot). */
@@ -903,7 +890,7 @@ Expr* builtin_parametricplot(Expr* res) {
         expr_free(legends);
 
         /* legend_meta ownership transfers into make_graphics → Graphics[...] */
-        Expr* g = make_graphics(prim_list, pass, npass, legend_meta);
+        Expr* g = make_graphics(head, prim_list, pass, npass, legend_meta);
         free(pass);
         expr_free(color);
         return g;
@@ -1006,7 +993,7 @@ Expr* builtin_parametricplot(Expr* res) {
         expr_free(legends);
 
         /* legend_meta ownership transfers into make_graphics → Graphics[...] */
-        Expr* g = make_graphics(prim_list, pass, npass, legend_meta);
+        Expr* g = make_graphics(head, prim_list, pass, npass, legend_meta);
         free(pass);
         expr_free(single_color);
         return g;

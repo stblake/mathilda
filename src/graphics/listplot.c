@@ -234,7 +234,7 @@ static bool split_options(Expr* res, ListPlotOpts* o,
 
     size_t argc = res->data.function.arg_count;
     /* +3 headroom for injected Axes/AspectRatio/PlotStyle defaults. */
-    size_t cap = (argc > 1 ? argc - 1 : 0) + 3;
+    size_t cap = (argc > 1 ? argc - 1 : 0) + 3 + 1; /* PlotRangePadding */
     Expr** passthrough = malloc(sizeof(Expr*) * cap);
     size_t n = 0;
     bool have_axes = false, have_aspect = false, have_style = false, have_frame = false;

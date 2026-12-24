@@ -109,9 +109,9 @@ static bool eval_body_xyz(Param3DEvalCtx* ctx, double* xo, double* yo, double* z
         && result->data.function.head->data.symbol.name == SYM_List
         && result->data.function.arg_count == 3) {
         double x, y, z;
-        if (expr_to_real_double(result->data.function.args[0], &x) && isfinite(x)
-            && expr_to_real_double(result->data.function.args[1], &y) && isfinite(y)
-            && expr_to_real_double(result->data.function.args[2], &z) && isfinite(z)
+        if (plot_sample_real(result->data.function.args[0], &x)
+            && plot_sample_real(result->data.function.args[1], &y)
+            && plot_sample_real(result->data.function.args[2], &z)
             && param3d_region_ok(ctx, x, y, z)) {
             *xo = x; *yo = y; *zo = z; ok = true;
         }
@@ -128,7 +128,7 @@ static bool param3d_eval_at(Param3DEvalCtx* ctx, const double* vals, size_t nval
         double c[3];
         bool ok = true;
         for (int i = 0; i < 3 && ok; i++)
-            ok = autocompiled_eval_real(ctx->ac[i], vals, &c[i]) && isfinite(c[i]);
+            ok = plot_sample_compiled(ctx->ac[i], vals, &c[i]) && isfinite(c[i]);
         if (ok) {
             if (!param3d_region_ok(ctx, c[0], c[1], c[2])) return false;
             *xo = c[0]; *yo = c[1]; *zo = c[2];
@@ -334,7 +334,7 @@ static bool split_options_param3d(Expr* res, size_t opts_start, long default_plo
     *single_color_out = NULL;
 
     size_t argc = res->data.function.arg_count;
-    size_t cap  = (argc > opts_start ? argc - opts_start : 0) + 4;
+    size_t cap  = (argc > opts_start ? argc - opts_start : 0) + 4 + 1; /* PlotRangePadding */
     Expr** pass = malloc(sizeof(Expr*) * cap);
     size_t n    = 0;
 
@@ -720,24 +720,8 @@ Expr* builtin_parametricplot3d(Expr* res) {
     Expr* iter1 = res->data.function.args[1];
     if (!is_iterator_3d(iter1)) return NULL;
 
-    /* A body that only evaluates to the curve list -- a symbol holding it,
-     * or computed parts {2 {Cos[t], Sin[t]}, ...} -- plots as the literal
-     * list would (audit ParametricPlot#1/#2, ParametricPlot3D#1). */
-    {
-        const Expr* b0 = res->data.function.args[0];
-        bool all_lists = (b0->type == EXPR_FUNCTION && b0->data.function.head->type == EXPR_SYMBOL && b0->data.function.head->data.symbol.name == SYM_List) && b0->data.function.arg_count > 0;
-        for (size_t i = 0; all_lists && i < b0->data.function.arg_count; i++) {
-            const Expr* bi = b0->data.function.args[i];
-            all_lists = (bi->type == EXPR_FUNCTION && bi->data.function.head->type == EXPR_SYMBOL && bi->data.function.head->data.symbol.name == SYM_List);
-        }
-        if (!all_lists) {
-            const Expr* a2 = argc >= 3 ? res->data.function.args[2] : NULL;
-            size_t nspecs = (a2 && (a2->type == EXPR_FUNCTION && a2->data.function.head->type == EXPR_SYMBOL && a2->data.function.head->data.symbol.name == SYM_List) && a2->data.function.arg_count >= 1
-                             && a2->data.function.args[0]->type == EXPR_SYMBOL) ? 2 : 1;
-            Expr* rd = plot_redispatch_list_body(res, nspecs);
-            if (rd) return rd;
-        }
-    }
+    Expr* rd = plot_parametric_body(res, argc >= 3 && is_iterator_3d(res->data.function.args[2]), 3);
+    if (rd) return rd;
 
     Expr* var1 = iter1->data.function.args[0];
     double t1min, t1max;

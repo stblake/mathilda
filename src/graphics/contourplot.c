@@ -18,6 +18,7 @@
 #include "contourplot.h"
 #include "fem.h"                   /* ContourPlot over a region */
 #include "plot_common.h"
+#include "graphics_options.h"
 #include "compile/autocompile.h"   /* machine fast path for the grid body */
 #include "show.h"
 #include "iter.h"
@@ -81,6 +82,8 @@ typedef struct {
     int     n_contours;            /* number of auto-levels, default 10 */
     double* levels;                /* explicit contour values; NULL = auto */
     size_t  n_levels;
+    bool    height_range;
+    double  zlo, zhi;
     bool    contours_set;          /* true if Contours -> ... was given explicitly */
     bool    show_legend;           /* PlotLegends -> Automatic: color bar / swatches */
     Expr*   contour_style;         /* borrowed; NULL = Automatic (color by level) */
@@ -107,6 +110,7 @@ static bool split_contour_options(Expr* res, ContourOpts* co,
     co->levels = NULL;
     co->n_levels = 0;
     co->contours_set = false;
+    co->height_range = false;
     co->show_legend = false;
     co->contour_style = NULL;
     co->contour_style_none = false;
@@ -168,6 +172,8 @@ static bool split_contour_options(Expr* res, ContourOpts* co,
                 expr_free(v);
             } else {
                 /* Automatic / unknown → keep default. */
+                if (v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Automatic)
+                    co->contours_set = false;
                 expr_free(v);
             }
         } else if (name == SYM_ContourStyle) {
@@ -227,6 +233,22 @@ static bool split_contour_options(Expr* res, ContourOpts* co,
                     have_frame = true;
             }
             Expr* val = evaluate(rhs);
+            /* A short numeric pair is the height band, not the y axis
+             * of the resulting Graphics. Keep explicit x/y ranges. */
+            if (name == SYM_PlotRange && val->type == EXPR_FUNCTION
+                && val->data.function.head->type == EXPR_SYMBOL
+                && val->data.function.head->data.symbol.name == SYM_List
+                && val->data.function.arg_count == 2) {
+                bool fixed[3];
+                double lo[3], hi[3];
+                if (gfx_plot_range_fixed_axes(val, 3, fixed, lo, hi) && fixed[2]) {
+                    co->height_range = true;
+                    co->zlo = lo[2];
+                    co->zhi = hi[2];
+                    expr_free(val);
+                    continue;
+                }
+            }
             Expr* a[2] = { expr_copy(lhs), val };
             passthrough[n++] = expr_new_function(expr_new_symbol(SYM_Rule), a, 2);
         }
@@ -276,7 +298,7 @@ static AutoCompiled* grid_compile(const GridCtx* ctx) {
 static double eval_at(const GridCtx* ctx, double x, double y) {
     if (ctx->ac) {
         double in[2] = { x, y }, v;
-        if (autocompiled_eval_real(ctx->ac, in, &v) && isfinite(v)) return v;
+        if (plot_sample_compiled(ctx->ac, in, &v) && isfinite(v)) return v;
         /* Fall through rather than reporting a hole.  A compiled real program
          * declines both where the interpreter has no real value (the same
          * exclusion) and where a kernel is outside its covered domain — and only
@@ -289,7 +311,7 @@ static double eval_at(const GridCtx* ctx, double x, double y) {
     symtab_add_own_value(ctx->yvar->data.symbol.name, ctx->yvar, yv);
     Expr* result = evaluate(ctx->body);
     double v;
-    bool ok = expr_to_real_double(result, &v) && isfinite(v);
+    bool ok = plot_sample_real(result, &v);
     expr_free(result);
     expr_free(xv);
     expr_free(yv);
@@ -728,6 +750,8 @@ Expr* builtin_contourplot(Expr* res) {
     iter_spec_restore(xspec.var, old_x);
     iter_spec_restore(yspec.var, old_y);
 
+    if (co.height_range) { zmin = co.zlo; zmax = co.zhi; }
+
     /* Build the contour levels. */
     double* levels;
     size_t n_levels;
@@ -736,8 +760,25 @@ Expr* builtin_contourplot(Expr* res) {
         /* an explicit list -- Contours -> {} (or 0) draws none (audit ContourPlot#2) */
         levels = co.levels;
         n_levels = co.n_levels;
+    } else if (!co.contours_set) {
+        /* Use round interior levels. A 1/2/5 step spans at most twice
+         * the requested number of intervals. Bound the loop even if
+         * a large offset makes adjacent doubles indistinguishable. */
+        double step = gfx_nice_step(zmax - zmin, co.n_contours);
+        int cap = 2 * co.n_contours;
+        levels = malloc(sizeof(double) * (size_t)cap);
+        levels_owned = true;
+        n_levels = 0;
+        if (isfinite(step) && step > 0 && zmin < zmax) {
+            double first = floor(zmin / step);
+            for (int i = 1; i <= cap; i++) {
+                double v = (first + i) * step;
+                if (v >= zmax) break;
+                if (v > zmin && (!n_levels || v > levels[n_levels - 1])) levels[n_levels++] = v;
+            }
+        }
     } else {
-        /* Auto: N evenly spaced levels inside [zmin, zmax]. */
+        /* An explicit count still requests equally spaced levels. */
         int nc = co.n_contours;
         levels = malloc(sizeof(double) * (size_t)nc);
         levels_owned = true;
@@ -786,6 +827,7 @@ Expr* builtin_contourplot(Expr* res) {
                     continue;
 
                 double avg = (v00 + v10 + v11 + v01) * 0.25;
+                if (co.height_range && (avg < zmin || avg > zmax)) continue;
                 double t = co.color_function_scaling
                     ? (avg - zmin) / zspan : avg;
                 t = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
@@ -831,6 +873,7 @@ Expr* builtin_contourplot(Expr* res) {
 
         for (size_t li = 0; li < n_levels; li++) {
             double level = levels[li];
+            if (co.height_range && (level < zmin || level > zmax)) continue;
 
             /* Per-level colour: from ContourStyle list or auto thermal. */
             if (have_custom_style

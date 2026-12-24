@@ -10,6 +10,7 @@
 #define MATHILDA_GRAPHICS_PLOT_COMMON_H
 
 #include "expr.h"
+#include "compile/autocompile.h"
 #include "print.h"
 #include <stdbool.h>
 #include <stddef.h>
@@ -23,6 +24,9 @@ bool expr_to_real_double(const Expr* e, double* out);
  * via N[], exactly as a user typing N[expr] would. Returns false if the
  * result isn't a finite real. */
 bool numericize_bound(Expr* e, double* out);
+
+/* Spacing on the 1, 2, 5 times powers-of-ten scale. */
+double gfx_nice_step(double range, int target);
 
 /* Read a plot range {x, xmin, xmax} (the held iterator argument `spec`)
  * into machine-number bounds *lo < *hi; reversed endpoints are swapped, as
@@ -93,6 +97,9 @@ Expr* eval_color_function3(Expr* color_fn,
  * the held body, returns the call with the evaluated body in its place, for
  * the evaluator to re-dispatch; NULL otherwise (the caller proceeds). */
 Expr* plot_redispatch_list_body(const Expr* res, size_t nspecs);
+
+/* As above, also unpacking rows of coordinate tuples for curves. */
+Expr* plot_parametric_body(const Expr* res, bool two_iter, size_t dim);
 
 /* Evaluate a Manipulate / Animate control spec {var, min, max, ...} WITHOUT
  * evaluating the control variable: the variable is local to the control, so a
@@ -226,6 +233,10 @@ Expr* build_legend_meta(Expr* legends, Expr** bodies, size_t nfun, Expr* single_
  * symbolic-but-numeric value (Pi/2, Sqrt[2], 1/3 with bigint parts, ...).
  * Returns false for anything that is not a finite real. */
 bool gfx_coerce_double(const Expr* e, double* out);
+
+/* An evaluated sample may still be exact, e.g. f[x_] := Sqrt[2]. */
+bool plot_sample_real(const Expr* e, double* out);
+bool plot_sample_compiled(const AutoCompiled* ac, const double* args, double* out);
 
 typedef enum { GFX_SIZE_THICKNESS, GFX_SIZE_POINT, GFX_SIZE_DASH } GfxSizeKind;
 

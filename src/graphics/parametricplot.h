@@ -10,5 +10,6 @@
  * builds a Graphics[{Line[...], ...}, opts] expression, auto-displays it,
  * and returns it. */
 Expr* builtin_parametricplot(Expr* res);
+Expr* parametricplot_with_head(Expr* res, const char* head);
 
 #endif /* MATHILDA_GRAPHICS_PARAMETRICPLOT_H */

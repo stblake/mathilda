@@ -34,6 +34,14 @@ color directives) with 3-coordinate `{x,y,z}` points instead of 2-coordinate
 | [`Animate`](#animate) | Animate any expression over a parameter range in an interactive window | `AnimationDirection`, `AnimationRate`, `AnimationRepetitions`, `AnimationRunning`, `AppearanceElements`, `DefaultDuration`, `ControlPlacement`, `RefreshRate` |
 | [`Manipulate`](#manipulate) | Interactively vary one or more parameters (sliders and discrete button sets) driving any expression | — |
 
+Function plots also accept exact real samples returned by user functions.
+For example, `f[x_] := Pi; Plot[f[t], {t, 0, 1}]` draws a horizontal line
+at `N[Pi]`. An unresolved function call still leaves a gap.
+Real-valued sampling accepts an imaginary remainder of at most
+`10^-14` times the magnitude of the real part. For example,
+`Plot[x + 1.*^-17 I, {x, 0, 1}]` draws a curve. A purely imaginary
+nonzero sample is still excluded.
+
 ### 2D plotters
 
 | Function | Purpose | Key options |
@@ -101,6 +109,11 @@ the zoom re-sampler, which `Show` bakes into the plot's scope). Options the
 user gave are stored resolved where their meaning depends on the plot
 (`PlotRange`); defaults stay implicit and `PlotRange[g]` /
 `AbsoluteOptions[g]` resolve them on demand.
+
+When a numeric range is resolved, the plot also records `PlotRangePadding`
+unless supplied explicitly. For example, `PlotRange -> {0, 1}` on a
+`Plot` leaves a `Scaled[0.02]` margin at each horizontal end and zero
+vertical margin. Giving both axes explicitly leaves zero on all sides.
 
 ### Primitives
 
@@ -668,6 +681,9 @@ log through. Only `True`/`False` accepted; no effect in a `USE_GRAPHICS=0` build
 - `Show[graphics, opt -> val, ...]`: merges the given options into
   `graphics`'s option list (a later/explicit option overrides one already
   present) and returns the merged `Graphics[...]`.
+- Options can also be given in lists, as in
+  `Show[g, {PlotRange -> All}, Axes -> True]`. Nested lists of rules
+  preserve their order. Lists of graphics still specify the inputs.
 - `Show[g1, g2, ..., opts]`: combines several graphics -- `Plot`, `ListPlot`,
   `ParametricPlot`, plain `Graphics`, ... outputs -- into one, overlaying
   their primitives. Each input becomes its own `{...}` directive scope, so a
@@ -945,7 +961,11 @@ undefined `f`) or `Plot[{}, ...]` is an empty `Graphics[{}, ...]`. The default
 `Round`, `IntegerPart`, `FractionalPart`, `UnitStep`, `HeavisideTheta` and `Sign`
 subexpressions (located by bisection), so `Plot[Floor[x], {x, 0, 3}]` is three
 `Line`s; `Exclusions -> None` joins them, and an explicit list replaces the
-automatic points unless it contains `Automatic`. `Options[Plot]` lists the
+automatic points unless it contains `Automatic`. The same search splits at
+poles of `Tan`, `Cot`, `Sec` and `Csc` and at zero crossings of bases raised
+to a negative integer power, for compilable arguments. This is a sampled
+search, so closely spaced poles and tangential zeros can be missed.
+`Options[Plot]` lists the
 defaults the code uses (`AspectRatio -> 1/GoldenRatio`, `MaxPlotPoints ->
 Infinity`, `Mesh -> None`, `Exclusions -> Automatic`, `PlotStyle`, `Filling`,
 `FillingStyle`, `MeshStyle`, `ColorFunction`, `RegionFunction`,
@@ -1152,6 +1172,11 @@ Out[7]= -Graphics3D-  (* cube box: z filled to full height (default is {1,1,0.4}
 ```
 
 ## ParametricPlot
+A computed table can supply several curves in each row.
+`ParametricPlot[Table[{{t,a},{t,a+1/2}}, {a,0,2}], {t,0,1}]`
+draws six curves. Multiple rows of consecutive coordinate pairs work too.
+`ParametricPlot3D` uses triples. This applies to one-parameter curves.
+
 `ColorFunction` receives `f[x, y, t]` for a curve (each scaled to `[0, 1]` unless
 `ColorFunctionScaling -> False`), so `Hue[#]&` colours by `x`. `Mesh` uses the
 shared grammar: on a curve `n` marks `n` points equally spaced in `t`, `{t1, ...}`
@@ -1509,6 +1534,12 @@ ContourPlot[f, {x, xmin, xmax}, {y, ymin, ymax}, opts...]
 ```
 
 `HoldAll`, `Protected`. Uses marching squares with bilinear saddle-cell disambiguation. Options: see **Feature summary** above. Defaults: `Frame -> True`, `Axes -> False`, `AspectRatio -> 1`, `PlotPoints -> 75`. `Contours -> {}` (or `0`) draws no contour lines.
+
+For a scalar field, `PlotRange -> {zmin, zmax}` selects a height band.
+The resulting 2D graphic retains the horizontal and vertical domain.
+Automatic contour levels use round steps inside the band (or inside the
+sampled range if omitted). An explicit count requests equally spaced
+interior levels.
 
 **Over a region.** `ContourPlot[f, {x, y} ∈ reg]` (`reg` a `Rectangle`, `Polygon`,
 `Triangle`, `Disk` or sector, `Annulus`) draws the contours of `f` inside the
@@ -1869,7 +1900,13 @@ Histogram[data, opts...]
 Histogram[data, k, opts...]
 Histogram[data, {step}, opts...]
 Histogram[data, {min, max, step}, opts...]
+Histogram[data, bins, height, opts...]
 ```
+
+The optional third argument selects bar heights. `"Count"` (the default)
+uses the number in each bin. `"Probability"` divides by the total count
+inside the bins. `"PDF"` divides that fraction by the bin width, giving
+unit total area when at least one observation falls inside the bins.
 
 Bins numeric `data` and draws a frequency histogram. Default bin count: Sturges' rule (`⌈log₂(n)⌉ + 1`). With an explicit `{min, max, step}` the bins are left-closed, `[min + k step, min + (k+1) step)`, and data outside them is **not counted** (`Histogram[{1, 5, 9, 15}, {0, 10, 5}]` has bar heights 1 and 2: 15 is in no bin). Options: `ChartStyle` (the bins' single fill colour; default the first palette colour), standard `Graphics` options. The bins are contiguous (there is no `BarSpacing`). A bin count too large to allocate (`Histogram[data, 2^32 + 2]`) aborts with `General::nomem` rather than being truncated. Defaults: `Axes→True`, `AspectRatio→0.618`.
 

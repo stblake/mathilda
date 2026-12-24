@@ -1308,16 +1308,7 @@ static void apply_plot_style(const Expr* ps, DrawState* st) {
 /* ---------------- Axes ---------------- */
 
 double nice_step(double range, int target_ticks) {
-    if (range <= 0) return 1.0;
-    double raw = range / target_ticks;
-    double mag = pow(10.0, floor(log10(raw)));
-    double norm = raw / mag;
-    double step;
-    if (norm < 1.5) step = 1.0;
-    else if (norm < 3.0) step = 2.0;
-    else if (norm < 7.0) step = 5.0;
-    else step = 10.0;
-    return step * mag;
+    return gfx_nice_step(range, target_ticks);
 }
 
 /* The portion of world-space currently visible through `camera` in a

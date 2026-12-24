@@ -63,8 +63,8 @@ static bool eval_field(const FieldCtx* ctx, double x, double y,
                        double* vx_out, double* vy_out) {
     if (ctx->acx) {
         double in[2] = { x, y }, dvx, dvy;
-        if (autocompiled_eval_real(ctx->acx, in, &dvx) && isfinite(dvx)
-            && autocompiled_eval_real(ctx->acy, in, &dvy) && isfinite(dvy)) {
+        if (plot_sample_compiled(ctx->acx, in, &dvx) && isfinite(dvx)
+            && plot_sample_compiled(ctx->acy, in, &dvy) && isfinite(dvy)) {
             *vx_out = dvx; *vy_out = dvy;
             return true;
         }
@@ -80,8 +80,8 @@ static bool eval_field(const FieldCtx* ctx, double x, double y,
     Expr* ry = evaluate(ctx->vy);
 
     double dvx, dvy;
-    bool ok = expr_to_real_double(rx, &dvx) && isfinite(dvx)
-           && expr_to_real_double(ry, &dvy) && isfinite(dvy);
+    bool ok = plot_sample_real(rx, &dvx)
+           && plot_sample_real(ry, &dvy);
     expr_free(rx);
     expr_free(ry);
     expr_free(xval);

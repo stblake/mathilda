@@ -110,7 +110,7 @@ Expr* builtin_polarplot(Expr* res) {
         expr_new_symbol(SYM_ParametricPlot), new_args, argc + extra);
     free(new_args);
 
-    Expr* result = builtin_parametricplot(fake_call);
+    Expr* result = parametricplot_with_head(fake_call, "PolarPlot");
     expr_free(fake_call);
     return result;
 }

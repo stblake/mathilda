@@ -134,7 +134,7 @@ static double dp_eval(const AutoCompiled* ac,
                       Expr* xvar, Expr* yvar, Expr* body, double x, double y) {
     if (ac) {
         double in[2] = { x, y }, v;
-        if (autocompiled_eval_real(ac, in, &v) && isfinite(v)) return v;
+        if (plot_sample_compiled(ac, in, &v) && isfinite(v)) return v;
         /* Fall through: a compiled decline can mean either "no real value here"
          * or "a kernel is outside its covered domain", and only the interpreter
          * distinguishes them.  Re-evaluating those few nodes is no worse than
@@ -146,7 +146,7 @@ static double dp_eval(const AutoCompiled* ac,
     symtab_add_own_value(yvar->data.symbol.name, yvar, yv);
     Expr* r = evaluate(body);
     double v;
-    bool ok = expr_to_real_double(r, &v) && isfinite(v);
+    bool ok = plot_sample_real(r, &v);
     expr_free(r); expr_free(xv); expr_free(yv);
     return ok ? v : NAN;
 }
