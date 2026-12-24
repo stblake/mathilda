@@ -227,4 +227,59 @@ void signal_init(void) {
         "InverseShortTimeFourier[stfd] reconstructs a signal from a ShortTimeFourierData object by "
         "overlap-adding the inverse Fourier transforms of its partitions.", NULL);
     sig_stft_init();
+
+    /* ---- LTI models (lti.c, src/internal/SignalLTI.m) ---- */
+    symtab_add_builtin("TransferFunctionModel", builtin_transfer_function_model);
+    sig_setup("TransferFunctionModel", 0,
+        "TransferFunctionModel[expr, s] represents the transfer function expr of the complex variable s "
+        "(a rational expression or a matrix of them); TransferFunctionModel[{num, den}, s] the matrix num/den; "
+        "TransferFunctionModel[{z, p, k}, s, \"ZeroPoleGain\"] zeros, poles and gains; "
+        "TransferFunctionModel[ssm] the transfer function of a StateSpaceModel. "
+        "SamplingPeriod -> tau makes it a discrete-time model; tfm[x] evaluates it at x.",
+        "{SamplingPeriod -> None}");
+    symtab_add_builtin("StateSpaceModel", builtin_state_space_model);
+    sig_setup("StateSpaceModel", 0,
+        "StateSpaceModel[{a, b, c, d}] represents the system x' = a.x + b.u, y = c.x + d.u "
+        "(x[k+1] = a.x[k] + b.u[k] with SamplingPeriod -> tau); StateSpaceModel[tfm] is the controllable "
+        "realisation of a transfer function.",
+        "{SamplingPeriod -> None}");
+    symtab_add_builtin("TransferFunctionPoles", builtin_transfer_function_poles);
+    sig_setup("TransferFunctionPoles", 0,
+        "TransferFunctionPoles[sys] gives the poles of each entry of the transfer-function matrix of sys.", NULL);
+    symtab_add_builtin("TransferFunctionZeros", builtin_transfer_function_zeros);
+    sig_setup("TransferFunctionZeros", 0,
+        "TransferFunctionZeros[sys] gives the zeros of each entry of the transfer-function matrix of sys.", NULL);
+    symtab_add_builtin("ZeroPoleGain", builtin_zero_pole_gain);
+    sig_setup("ZeroPoleGain", 0,
+        "ZeroPoleGain[sys] gives {zeros, poles, gain} of a single-input single-output system, the gain being "
+        "the ratio of the leading coefficients.", NULL);
+    symtab_add_builtin("ToDiscreteTimeModel", builtin_to_discrete_time_model);
+    sig_setup("ToDiscreteTimeModel", 0,
+        "ToDiscreteTimeModel[sys, tau, z] gives a discrete-time model with sampling period tau that "
+        "approximates the continuous-time model sys. Method -> \"BilinearTransform\" (default; "
+        "{\"BilinearTransform\", \"CriticalFrequency\" -> w} prewarps), \"ZeroOrderHold\", "
+        "\"FirstOrderHold\", \"ImpulseInvariant\", \"ForwardRectangularRule\", "
+        "\"BackwardRectangularRule\" or \"ZeroPoleMapping\".",
+        "{Method -> Automatic}");
+    symtab_add_builtin("ToContinuousTimeModel", builtin_to_continuous_time_model);
+    sig_setup("ToContinuousTimeModel", 0,
+        "ToContinuousTimeModel[sys, s] gives the continuous-time model a discrete-time model sys "
+        "approximates, by inverting \"BilinearTransform\" (default), \"ForwardRectangularRule\" or "
+        "\"BackwardRectangularRule\".",
+        "{Method -> Automatic}");
+    symtab_add_builtin("FrequencyResponse", builtin_frequency_response);
+    sig_setup("FrequencyResponse", 0,
+        "FrequencyResponse[sys, {w1, w2, ...}] gives the frequency response of a single-input single-output "
+        "system at the angular frequencies wi: H(I w) for a continuous-time model, H(E^(I w tau)) for a "
+        "discrete-time one; FrequencyResponse[sys, n] samples n frequencies on [0, Pi/tau) (freqz).", NULL);
+    symtab_add_builtin("GroupDelay", builtin_group_delay);
+    sig_setup("GroupDelay", 0,
+        "GroupDelay[sys, {w1, w2, ...}] gives the group delay -d arg H/dw of a single-input single-output "
+        "system at the angular frequencies wi (in units of the sampling period's time unit); "
+        "GroupDelay[sys, n] samples n frequencies on [0, Pi/tau).", NULL);
+    symtab_add_builtin("OutputResponse", builtin_output_response);
+    sig_setup("OutputResponse", 0,
+        "OutputResponse[sys, {u1, u2, ...}] gives the output sequences of a discrete-time single-input "
+        "system driven by the input sequence ui from rest.", NULL);
+    sig_lti_init();
 }

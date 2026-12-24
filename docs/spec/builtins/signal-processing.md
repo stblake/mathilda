@@ -638,3 +638,63 @@ instead divides by the summed squared window, which reconstructs exactly for
 a COLA window.
 
 Neither head compiles: one answers an object and the other takes one.
+
+## LTI models: TransferFunctionModel, StateSpaceModel
+
+Models are containers in WL's forms. Their coefficients may be symbolic. The
+algebra lives in the package `src/internal/SignalLTI.m`, which is read on the
+first call of a model head.
+
+| Form | Meaning |
+|---|---|
+| `TransferFunctionModel[expr, s]` | a rational function of `s`, or a matrix of them; normal form `{{{num..}}, den}` with a common denominator |
+| `TransferFunctionModel[{num, den}, s]` | the normal form itself |
+| `TransferFunctionModel[{z, p, k}, s, "ZeroPoleGain"]` | zeros, poles and gains, kept as given |
+| `TransferFunctionModel[ssm]` | `c (s I - a)^-1 b + d`, in `\[FormalS]` (or `\[FormalZ]` for a discrete model) |
+| `StateSpaceModel[{a, b, c, d}]`, `StateSpaceModel[{a, b, c}]` | state space; `d` defaults to zeros |
+| `StateSpaceModel[tfm]` | the controllable canonical realisation (WL's: `(s+2)/(s^2+3s+1)` → `{{{0,1},{-1,-3}},{{0},{1}},{{2,1}},{{0}}}`) |
+
+`SamplingPeriod -> tau` makes a model discrete-time. `sys[x]` gives the
+transfer-function matrix at `x`, exactly for exact `x`.
+
+- `TransferFunctionPoles[sys]` and `TransferFunctionZeros[sys]` (WL) give a
+  matrix of root lists, exact where `Solve` is.
+- `ZeroPoleGain[sys]` (**new**; scipy `tf2zpk`, MATLAB `tf2zp`) gives
+  `{zeros, poles, gain}` of a SISO model. The gain is the ratio of the leading
+  coefficients.
+- `ToDiscreteTimeModel[sys, tau(, z), Method -> m]` (WL; scipy
+  `cont2discrete`, MATLAB `c2d`). The methods:
+  - `"BilinearTransform"` (the default; `{"BilinearTransform",
+    "CriticalFrequency" -> w}` prewarps);
+  - `"ZeroOrderHold"`, `"FirstOrderHold"` and `"ImpulseInvariant"`, by block
+    matrix exponentials, as scipy;
+  - `"ForwardRectangularRule"`, `"BackwardRectangularRule"`,
+    `"ZeroPoleMapping"`.
+
+  A state-space model stays in state space under the hold methods.
+- `ToContinuousTimeModel[sys(, s), Method -> m]` (WL) inverts the bilinear
+  and rectangular rules.
+
+### FrequencyResponse, GroupDelay, OutputResponse
+
+These are machine heads. They take the SISO model's coefficients once per
+call and run in C:
+
+- `FrequencyResponse[sys, {w..}]` (**new**; scipy `freqs`/`freqz`) is
+  `H(I w)`, or `H(E^(I w tau))` for a discrete model.
+  `FrequencyResponse[sys, n]` samples `n` frequencies on `[0, Pi/tau)`, as
+  `freqz(worN=n)`.
+- `GroupDelay[sys, ...]` (**new**; scipy `group_delay`) is `-d arg H / d w`,
+  for continuous models too.
+- `OutputResponse[sys, u]` (WL; scipy `dlsim`) drives a discrete-time SISO
+  model from rest with the sequence `u`, giving `{{y..}}`.
+- `RecurrenceFilter[sys, x]` and `ZeroPhaseFilter[sys, x]` accept a
+  discrete-time model in place of `{a, b}`.
+
+scipy's `freqz(b, a)` reads `b` and `a` in powers of `z^-1`, so its system is
+`TransferFunctionModel[Sum[b[[k]] z^(n-k)]/Sum[a[[k]] z^(n-k)], z,
+SamplingPeriod -> 1]` with the two lists padded to one length `n`. The
+`lti`/`dlsim` forms are in descending powers of `z`.
+
+All three heads are `AWARE` and compile when the model is a literal (`'k'`). A
+symbolic model stays unevaluated.

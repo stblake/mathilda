@@ -96,6 +96,14 @@
     { "PeakDetect",       "vr",   builtin_peak_detect,        'I', 1, -1, NDF_INT | NDF_REAL },
     { "PeakDetect",       "vrr",  builtin_peak_detect,        'I', 1, -1, NDF_INT | NDF_REAL },
     { "PeakDetect",       "vrrr", builtin_peak_detect,        'I', 1, -1, NDF_INT | NDF_REAL },
+    /* LTI analysis: the model is a compile-time literal. */
+    { "FrequencyResponse", "ka",  builtin_frequency_response, 'C', 1, -1, NDF_INT | NDF_REAL },
+    { "FrequencyResponse", "ki",  builtin_frequency_response, 'C', 1, -1, 0 },
+    { "GroupDelay",        "ka",  builtin_group_delay,        'R', 1, -1, NDF_INT | NDF_REAL },
+    { "GroupDelay",        "ki",  builtin_group_delay,        'R', 1, -1, 0 },
+    { "OutputResponse",    "ka",  builtin_output_response,    'W', 2, 1, 0 },
+    { "RecurrenceFilter",  "kv",  builtin_recurrence_filter,  'W', 0, 1, 0 },
+    { "ZeroPhaseFilter",   "kv",  builtin_zero_phase_filter,  'W', 0, 1, 0 },
     { "PeakWidths",       "aa",   builtin_peak_widths,        'R', 2, -1, NDF_INT | NDF_REAL },
     { "PeakWidths",       "aar",  builtin_peak_widths,        'R', 2, -1, NDF_INT | NDF_REAL },
 #endif

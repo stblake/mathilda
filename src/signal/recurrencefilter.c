@@ -149,7 +149,17 @@ Expr* builtin_recurrence_filter(Expr* res) {
     Expr* const* A = res->data.function.args;
     /* The coefficient pair may arrive auto-packed as one 2 x k array. */
     Expr* C_owned = NULL;
-    const Expr* C = sig_list_view(A[0], &C_owned);
+    const Expr* C;
+    if (A[0]->type == EXPR_FUNCTION && A[0]->data.function.head->type == EXPR_SYMBOL
+        && (strcmp(A[0]->data.function.head->data.symbol.name, "TransferFunctionModel") == 0
+            || strcmp(A[0]->data.function.head->data.symbol.name, "StateSpaceModel") == 0)) {
+        /* a discrete-time model: its coefficient pair in powers of z^-1 */
+        C_owned = sig_lti_filter_pair(A[0]);
+        if (!C_owned) return NULL;
+        C = C_owned;
+    } else {
+        C = sig_list_view(A[0], &C_owned);
+    }
     Expr* r = rf_impl(C, A, argc, padopt);
     expr_free(C_owned);
     return r;

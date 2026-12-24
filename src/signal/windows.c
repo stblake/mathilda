@@ -61,14 +61,14 @@
  * multiplies it: at the half-integers the values are exactly 0, +-1, as they
  * are at the window's special points (Hann at 1/2 is exactly 0; Bohman at 1/2
  * was 3.9*^-17 from sin(M_PI)). */
-static double cospi(double t) {
+static double win_cospi(double t) {
     double r = fmod(fabs(t), 2.0);
     if (r == 0.0) return 1.0;
     if (r == 1.0) return -1.0;
     if (r == 0.5 || r == 1.5) return 0.0;
     return cos(M_PI * r);
 }
-static double sinpi(double t) {
+static double win_sinpi(double t) {
     double r = fmod(t, 2.0);
     if (r < 0.0) r += 2.0;
     if (r == 0.0 || r == 1.0) return 0.0;
@@ -79,7 +79,7 @@ static double sinpi(double t) {
 
 static double cos_sum(const double* a, int n, double x) {
     double s = a[0];
-    for (int k = 1; k < n; k++) s += a[k] * cospi(2.0 * (double)k * x);
+    for (int k = 1; k < n; k++) s += a[k] * win_cospi(2.0 * (double)k * x);
     return s;
 }
 
@@ -95,7 +95,7 @@ static const double C_KBESSEL[]  = { 0.402, 0.498, 0.099, 0.001 };
 #define IN_SUPPORT(x) (fabs(x) <= 0.5)
 
 static double w_hamming(double x, double a)  { (void)a; return IN_SUPPORT(x) ? cos_sum(C_HAMMING, 2, x) : 0.0; }
-static double w_hann(double x, double a)     { return IN_SUPPORT(x) ? a + (1.0 - a) * cospi(2.0 * x) : 0.0; }
+static double w_hann(double x, double a)     { return IN_SUPPORT(x) ? a + (1.0 - a) * win_cospi(2.0 * x) : 0.0; }
 static double w_blackman(double x, double a) { (void)a; return IN_SUPPORT(x) ? cos_sum(C_BLACKMAN, 3, x) : 0.0; }
 static double w_xblack(double x, double a)   { (void)a; return IN_SUPPORT(x) ? cos_sum(C_XBLACK, 3, x) : 0.0; }
 static double w_bharris(double x, double a)  { (void)a; return IN_SUPPORT(x) ? cos_sum(C_BHARRIS, 4, x) : 0.0; }
@@ -106,13 +106,13 @@ static double w_kbessel(double x, double a)  { (void)a; return IN_SUPPORT(x) ? c
 static double w_bartlett(double x, double a) { (void)a; return IN_SUPPORT(x) ? 1.0 - 2.0 * fabs(x) : 0.0; }
 static double w_bhann(double x, double a) {
     (void)a;
-    return IN_SUPPORT(x) ? 0.62 - 0.48 * fabs(x) + 0.38 * cospi(2.0 * x) : 0.0;
+    return IN_SUPPORT(x) ? 0.62 - 0.48 * fabs(x) + 0.38 * win_cospi(2.0 * x) : 0.0;
 }
 static double w_bohman(double x, double a) {
     (void)a;
     if (!IN_SUPPORT(x)) return 0.0;
     double t = fabs(x);
-    return (1.0 - 2.0 * t) * cospi(2.0 * t) + sinpi(2.0 * t) / M_PI;
+    return (1.0 - 2.0 * t) * win_cospi(2.0 * t) + win_sinpi(2.0 * t) / M_PI;
 }
 static double w_parzen(double x, double a) {
     (void)a;
@@ -122,7 +122,7 @@ static double w_parzen(double x, double a) {
     double u = 1.0 - 2.0 * t;
     return 2.0 * u * u * u;
 }
-static double w_cosine(double x, double a) { return IN_SUPPORT(x) ? pow(cospi(x), a) : 0.0; }
+static double w_cosine(double x, double a) { return IN_SUPPORT(x) ? pow(win_cospi(x), a) : 0.0; }
 static double w_dirichlet(double x, double a) { (void)a; return IN_SUPPORT(x) ? 1.0 : 0.0; }
 static double w_connes(double x, double a) {
     (void)a;
@@ -135,17 +135,17 @@ static double w_lanczos(double x, double a) {
     (void)a;
     if (!IN_SUPPORT(x)) return 0.0;
     if (x == 0.0) return 1.0;
-    return sinpi(2.0 * x) / (2.0 * M_PI * x);
+    return win_sinpi(2.0 * x) / (2.0 * M_PI * x);
 }
 static double w_poisson(double x, double a) { return IN_SUPPORT(x) ? exp(-2.0 * a * fabs(x)) : 0.0; }
 static double w_hpoisson(double x, double a) {
-    return IN_SUPPORT(x) ? 0.5 * (1.0 + cospi(2.0 * x)) * exp(-2.0 * a * fabs(x)) : 0.0;
+    return IN_SUPPORT(x) ? 0.5 * (1.0 + win_cospi(2.0 * x)) * exp(-2.0 * a * fabs(x)) : 0.0;
 }
 static double w_tukey(double x, double a) {
     if (!IN_SUPPORT(x)) return 0.0;
     double t = fabs(x), e = 0.5 * (1.0 - a);
     if (t <= e || a == 0.0) return 1.0;
-    return 0.5 * (1.0 + cospi(2.0 * (t - e) / a));
+    return 0.5 * (1.0 + win_cospi(2.0 * (t - e) / a));
 }
 static double w_kaiser(double x, double a) {
     if (!IN_SUPPORT(x)) return 0.0;

@@ -123,7 +123,17 @@ static void msg_coeff(const char* head, const Expr* c) {
 int sig_parse_filter(const char* head, const Expr* C0, SigLFilter* f) {
     memset(f, 0, sizeof *f);
     Expr* owned = NULL;
-    const Expr* C = sig_list_view(C0, &owned);
+    const Expr* C;
+    if (C0->type == EXPR_FUNCTION && C0->data.function.head->type == EXPR_SYMBOL
+        && (strcmp(C0->data.function.head->data.symbol.name, "TransferFunctionModel") == 0
+            || strcmp(C0->data.function.head->data.symbol.name, "StateSpaceModel") == 0)) {
+        /* a discrete-time model: its coefficient pair in powers of z^-1 */
+        owned = sig_lti_filter_pair(C0);
+        if (!owned) return 0;
+        C = owned;
+    } else {
+        C = sig_list_view(C0, &owned);
+    }
     int64_t la = 0, lb = 0;
     if (!sc_is_list(C) || C->data.function.arg_count != 2
         || !sc_vec_len(C->data.function.args[0], &la) || !sc_vec_len(C->data.function.args[1], &lb)

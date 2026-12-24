@@ -150,6 +150,18 @@ HEAD_SHAPES = {
     "SavitzkyGolayFilter": [
         ("sgf_v", "array", "{{v, _Real, 1}}", "SavitzkyGolayFilter[v, 3, 2]"),
     ],
+    "FrequencyResponse": [
+        ("fr_v", "array", "{{v, _Real, 1}}",
+         "FrequencyResponse[TransferFunctionModel[1/(z - 0.5), z, SamplingPeriod -> 1], v]"),
+    ],
+    "GroupDelay": [
+        ("gd_v", "array", "{{v, _Real, 1}}",
+         "GroupDelay[TransferFunctionModel[1/(z - 0.5), z, SamplingPeriod -> 1], v]"),
+    ],
+    "OutputResponse": [
+        ("or_v", "array", "{{v, _Real, 1}}",
+         "OutputResponse[TransferFunctionModel[1/(z - 0.5), z, SamplingPeriod -> 1], v]"),
+    ],
     "WindowSequence": [
         ("ws_n",  "array", "{{n, _Integer}}", "WindowSequence[\"Hann\", n]"),
     ],

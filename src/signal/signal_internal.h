@@ -106,6 +106,18 @@ Expr* builtin_peak_widths(Expr* res);
 Expr* builtin_short_time_fourier(Expr* res);
 Expr* builtin_inverse_short_time_fourier(Expr* res);
 void sig_stft_init(void);
+Expr* builtin_transfer_function_model(Expr* res);
+Expr* builtin_state_space_model(Expr* res);
+Expr* builtin_transfer_function_poles(Expr* res);
+Expr* builtin_transfer_function_zeros(Expr* res);
+Expr* builtin_zero_pole_gain(Expr* res);
+Expr* builtin_to_discrete_time_model(Expr* res);
+Expr* builtin_to_continuous_time_model(Expr* res);
+Expr* builtin_frequency_response(Expr* res);
+Expr* builtin_group_delay(Expr* res);
+Expr* builtin_output_response(Expr* res);
+Expr* sig_lti_filter_pair(const Expr* model);
+void sig_lti_init(void);
 bool sig_window_eval(const char* name, bool have_param, double a, double x, double* out);
 bool sig_window_known(const char* name, bool* has_param);
 
