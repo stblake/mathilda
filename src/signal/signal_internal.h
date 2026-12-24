@@ -83,4 +83,22 @@ Expr* builtin_savitzky_golay_matrix(Expr* res);
 Expr* builtin_savitzky_golay_filter(Expr* res);
 Expr* builtin_array_resample(Expr* res);
 
+/* windows.c: the WL window heads (registered by sig_windows_init) and the
+ * helpers WindowSequence and the spectral heads evaluate them through. */
+void sig_windows_init(void);
+Expr* builtin_window_sequence(Expr* res);
+Expr* builtin_kaiser_window_parameters(Expr* res);
+void sig_waveforms_init(void);
+Expr* builtin_square_wave(Expr* res);
+Expr* builtin_sawtooth_wave(Expr* res);
+Expr* builtin_triangle_wave(Expr* res);
+Expr* builtin_chirp_signal(Expr* res);
+Expr* builtin_gaussian_pulse(Expr* res);
+Expr* builtin_periodogram_array(Expr* res);
+Expr* builtin_spectrogram_array(Expr* res);
+Expr* builtin_cepstrum_array(Expr* res);
+Expr* builtin_welch_spectrum(Expr* res);
+bool sig_window_eval(const char* name, bool have_param, double a, double x, double* out);
+bool sig_window_known(const char* name, bool* has_param);
+
 #endif /* MATHILDA_SIGNAL_INTERNAL_H */

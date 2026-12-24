@@ -1589,7 +1589,25 @@ static const NDBinaryKernel* const ND_LANE_RANGE_B[] = {
 };
 #define ND_COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
+/* Kernels declared ND_LANE_RANGE from other modules (ndk_declare_zero_is_value).
+ * Registration happens once at init; a short linear scan is cheaper than the
+ * map it gates, which runs over a whole buffer. */
+#define ND_EXTRA_RANGE_MAX 64
+static const void* g_nd_extra_range[ND_EXTRA_RANGE_MAX];
+static int g_nd_extra_range_n = 0;
+
+void ndk_declare_zero_is_value(const void* kernel) {
+    if (kernel && g_nd_extra_range_n < ND_EXTRA_RANGE_MAX)
+        g_nd_extra_range[g_nd_extra_range_n++] = kernel;
+}
+
+static bool nd_extra_range(const void* k) {
+    for (int i = 0; i < g_nd_extra_range_n; i++) if (g_nd_extra_range[i] == k) return true;
+    return false;
+}
+
 int ndk_unary_lane_mode(const NDUnaryKernel* k) {
+    if (nd_extra_range(k)) return ND_LANE_RANGE;
     for (size_t i = 0; i < ND_COUNT(ND_LANE_NONE_U); i++)
         if (k == ND_LANE_NONE_U[i]) return ND_LANE_NONE;
     for (size_t i = 0; i < ND_COUNT(ND_LANE_RANGE_U); i++)
@@ -1598,6 +1616,7 @@ int ndk_unary_lane_mode(const NDUnaryKernel* k) {
 }
 
 int ndk_binary_lane_mode(const NDBinaryKernel* k) {
+    if (nd_extra_range(k)) return ND_LANE_RANGE;
     for (size_t i = 0; i < ND_COUNT(ND_LANE_RANGE_B); i++)
         if (k == ND_LANE_RANGE_B[i]) return ND_LANE_RANGE;
     return ND_LANE_FULL;

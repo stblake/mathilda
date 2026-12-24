@@ -385,3 +385,184 @@ name is new.
   Mathilda numericalises it. Complex data is resampled part by part.
 
 Every value above agrees with WL to about 1e-15.
+
+## Window functions (Phase 2)
+
+These are the Wolfram Language window functions, each a function of `x` on
+`[-1/2, 1/2]`, ends included, and 0 outside. Their attributes are `Listable`,
+`NumericFunction` and `Protected`. Each definition and default parameter was
+read off WL's exact values at `x = 1/8, 3/10, 0, 1/2`.
+
+| Head | Definition on `|x| <= 1/2` | Parameter (default) |
+|---|---|---|
+| `HammingWindow` | `25/46 + 21/46 Cos[2 Pi x]` | |
+| `HannWindow[x, a]` | `a + (1 - a) Cos[2 Pi x]` | `a = 1/2` |
+| `BlackmanWindow` | `21/50 + 1/2 Cos[2 Pi x] + 2/25 Cos[4 Pi x]` | |
+| `ExactBlackmanWindow` | `(3969 + 4620 Cos[2 Pi x] + 715 Cos[4 Pi x])/9304` | |
+| `BlackmanHarrisWindow` | `(35875 + 48829 c1 + 14128 c2 + 1168 c3)/100000` | |
+| `BlackmanNuttallWindow` | `(3635819 + 4891775 c1 + 1365995 c2 + 106411 c3)/10^7` | |
+| `NuttallWindow` | `(88942 + 121849 c1 + 36058 c2 + 3151 c3)/250000` | |
+| `FlatTopWindow` | `(215578947 + 416631580 c1 + 277263158 c2 + 83578947 c3 + 6947368 c4)/10^9` | |
+| `KaiserBesselWindow` | `(402 + 498 c1 + 99 c2 + c3)/1000` | |
+| `BartlettWindow` | `1 - 2 Abs[x]` | |
+| `BartlettHannWindow` | `0.62 - 0.48 Abs[x] + 0.38 Cos[2 Pi x]` | |
+| `BohmanWindow` | `(1 - 2 Abs[x]) Cos[2 Pi Abs[x]] + Sin[2 Pi Abs[x]]/Pi` | |
+| `ParzenWindow` | `1 - 24 x^2 + 48 Abs[x]^3` (`Abs[x] <= 1/4`), `2 (1 - 2 Abs[x])^3` | |
+| `CosineWindow[x, a]` | `Cos[Pi x]^a` | `a = 1` |
+| `DirichletWindow` | `1` | |
+| `ConnesWindow` | `(1 - 4 x^2)^2` | |
+| `WelchWindow` | `1 - 4 x^2` | |
+| `LanczosWindow` | `Sin[2 Pi x]/(2 Pi x)` | |
+| `PoissonWindow[x, a]` | `Exp[-2 a Abs[x]]` | `a = 3` |
+| `HannPoissonWindow[x, a]` | `(1 + Cos[2 Pi x])/2 Exp[-2 a Abs[x]]` | `a = 1` |
+| `TukeyWindow[x, a]` | `1` on `Abs[x] <= (1 - a)/2`, then a cosine taper | `a = 2/3` |
+| `KaiserWindow[x, a]` | `BesselI[0, a Sqrt[1 - 4 x^2]]/BesselI[0, a]` | `a = 3` |
+| `GaussianWindow[x, s]` | `Exp[-x^2/(2 s^2)]` | `s = 3/10` |
+
+(`ck` denotes `Cos[2 k Pi x]`.) `DolphChebyshevWindow` is defined by WL only
+through its samples, so it is available as `WindowSequence[{"DolphChebyshev",
+dB}, n]`.
+
+- **Machine arguments:** a C helper evaluates the window. The same helper is
+  the element-wise ND kernel, which serves packed Lists and NDArrays, and
+  through the kernel registry it is also the `Compile[]` lowering at scalar
+  and array shapes. Scalar, List, packed, NDArray and Compile therefore agree
+  bit for bit. Cosines and sines of `Pi t` reduce their argument exactly, so
+  the special points are exact: `HannWindow[0.5]` and `BohmanWindow[0.5]` are
+  `0.`.
+- **Exact arguments** give exact answers through the closed form, as in WL:
+  `HammingWindow[1/4]` is `25/46`. An **arbitrary-precision** argument is
+  taken as its exact dyadic value, evaluated exactly and rounded once at its
+  precision. Evaluating the form in MPFR left a cancellation residue at a zero
+  of the window (`-1.6*^-55` for `BartlettHannWindow[1/2]`), and the
+  evaluator's underflow net routes machine zeros through that path.
+- **Other arguments:** symbolic and complex arguments stay unevaluated.
+- **Zero values:** the kernels are declared `ndk_declare_zero_is_value`. Zero
+  outside the support is a value, not an underflow; under the default lane
+  check, every buffer holding one declined.
+
+## WindowSequence
+
+`WindowSequence[wspec, n]` gives `n` window samples, symmetric by default (the
+filter-design convention, MATLAB's and `scipy.signal.windows`'s default).
+`WindowSequence[wspec, n, "Periodic"]` gives `n + 1` symmetric samples without
+the last, the spectral convention for DFT segments (scipy `fftbins=True`).
+
+`wspec` is either
+
+- **a WL window function** (`HammingWindow`, or `{TukeyWindow, a}`), sampled
+  at `x = -1/2 + k/(n - 1)` with WL's definitions. WL's Hamming is
+  `25/46 + 21/46 cos`, not `0.54 + 0.46 cos`; or
+- **a scipy/MATLAB window name**, with scipy's exact formulas: `"Boxcar"`,
+  `"Triangular"`, `"Bartlett"`, `"Hann"`, `"Hamming"` (0.54/0.46),
+  `"Blackman"`, `"BlackmanHarris"`, `"Nuttall"`, `"FlatTop"`,
+  `"BartlettHann"`, `"Bohman"`, `"Parzen"`, `"Cosine"`, `"Lanczos"`,
+  `{"Kaiser", beta}`, `{"Gaussian", sigma}`, `{"Tukey", alpha}`,
+  `{"Exponential", tau}`, `{"GeneralHamming", alpha}`,
+  `{"GeneralCosine", {a0, a1, ...}}`, `{"DolphChebyshev", dB}` (scipy
+  `chebwin`, via an FFT) and `{"Taylor", nbar, sll}` (default
+  `{"Taylor", 4, 30}`).
+
+Every name matches scipy, symmetric and periodic, to 1e-15 (chebwin to 1e-12).
+`WindowSequence["Hann", n]` compiles with `n` a register.
+
+## KaiserWindowParameters
+
+`KaiserWindowParameters[a, w]` gives `{n, beta}`: the number of taps and the
+Kaiser shape of a windowed FIR filter with `a` dB of stopband attenuation and
+a transition width `w`, given as a fraction of the Nyquist frequency. This is
+`scipy.signal.kaiserord`.
+
+## SquareWave, SawtoothWave, TriangleWave
+
+These are WL's period-1 waves.
+
+- `SquareWave[x]` is `1` on `[0, 1/2)` and `-1` on `[1/2, 1)`, an **exact
+  Integer** even for a machine `x`.
+- `SawtoothWave[x]` is `x - Floor[x]`.
+- `TriangleWave[x]` passes through `0, 1, 0, -1` at `x = 0, 1/4, 1/2, 3/4`.
+- `H[{a, b}, x]` rescales to the levels `{a, b}`. A `SquareWave` takes the
+  level itself, so `SquareWave[{2, 5}, {0.1, 0.6}]` is `{5, 2}`.
+- Exact arguments give exact answers; symbolic and complex arguments stay
+  unevaluated.
+- As in WL, the heads are not `Listable` (a List first argument would be
+  ambiguous). A List of values maps, and a packed or NDArray buffer runs the
+  machine helper in one pass. `SquareWave` of a buffer is an int64 array.
+
+## ChirpSignal, GaussianPulse
+
+**`ChirpSignal[t, {f0, t1, f1}(, method)]`** is the swept cosine of
+`scipy.signal.chirp` and MATLAB's `chirp`: the frequency is `f0` at `t = 0`
+and `f1` at `t = t1`.
+
+- `method` is `"Linear"` (the default), `"Quadratic"`, `"Logarithmic"` or
+  `"Hyperbolic"`.
+- `Phase -> phi` is in **radians**. scipy's and MATLAB's `phi` is in degrees.
+- `VertexZero -> True` puts the quadratic's vertex at `t = 0`.
+
+**`GaussianPulse[t, fc, bw(, part)]`** is the Gaussian-modulated sinusoid of
+`scipy.signal.gausspulse` and MATLAB's `gauspuls`. Its spectrum is
+`ReferenceLevel` dB (default `-6`) down at the fractional bandwidth `bw`
+around `fc`. `part` is `"InPhase"` (the default), `"Quadrature"` or
+`"Envelope"`.
+
+Both are element-wise over a time vector, packed and NDArray-aware, and they
+compile with the sweep as a literal.
+
+## PeriodogramArray
+
+`PeriodogramArray[x, n, d, w]` is WL's head. It averages, over the complete
+partitions of `x` of length `n` with offset `d` (`Partition[x, n, d]`), the
+squared magnitude of the Fourier transform of each windowed partition, scaled
+by `n/Total[w^2]`:
+
+```
+Mean over segments of  |Fourier[w seg, FourierParameters -> {a, b}]|^2  n / Total[w^2]
+```
+
+- **Defaults:** `n = Length[x]`, `d = n`, no window,
+  `FourierParameters -> {0, 1}`.
+- **The window `w`** is a window function sampled at `-1/2 + k/(n - 1)`, any
+  function evaluated there, or a list of `n` weights.
+- **Partitions:** incomplete partitions are dropped. A partition longer than
+  the data gives `::part`.
+- Every formula above was read off WL's outputs (for example
+  `PeriodogramArray[x, 4, 2, {1., .5, .5, 1.}]` is `19.3`).
+
+## SpectrogramArray
+
+`SpectrogramArray[x, n, d, w]` (WL) gives the Fourier transforms of the
+windowed partitions of length `n` that start every `d` samples. There are
+`Ceiling[Length[x]/d]` rows, and the last ones are padded with the final
+sample. The default `FourierParameters` is `{1, -1}`. Defaults read off WL's
+own dimensions: `n = 2^Round[Log2[Length[x]]/2 + 1]` (half to even) and
+`d = Round[n/3]`. The result is always complex.
+
+## CepstrumArray
+
+`CepstrumArray[x]` (WL) is the power cepstrum
+`Abs[InverseFourier[Log[Abs[Fourier[x]]^2]]]^2`, with
+`FourierParameters -> {1, -1}`. A zero spectral bin gives `::zero`.
+
+## WelchSpectrum
+
+`WelchSpectrum[x]` gives `{f, P}`, the frequencies and the averaged modified
+periodogram from Welch's method. This is `scipy.signal.welch` and MATLAB's
+`pwelch`, with scipy's defaults and scaling.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `SamplingFrequency` | `1` | `fs` |
+| `Window` | `"Hann"` | any `WindowSequence` spec, taken periodic |
+| `SegmentLength` | `Automatic` | 256, or the whole signal when shorter; `All` |
+| `Overlap` | `Automatic` | half a segment (0 with `SegmentLength -> All`) |
+| `FFTLength` | `Automatic` | the segment length |
+| `Detrend` | `"Constant"` | `"Linear"`, or `None` |
+| `Scaling` | `"Density"` | `/(fs Total[w^2])`; `"Spectrum"`: `/Total[w]^2` |
+| `OneSided` | `Automatic` | `True` for real data (the doubled half spectrum) |
+| `Average` | `"Mean"` | `"Median"`, with scipy's bias correction |
+
+- **scipy's `periodogram`** is `WelchSpectrum[x, SegmentLength -> All,
+  Window -> "Boxcar"]`.
+- **Complex data** gives a two-sided spectrum in `fftfreq` order.
+- Every option matches scipy to 1e-12.

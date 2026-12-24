@@ -134,45 +134,53 @@ static inline void sig_chk_cvec(const char* input, const double* want, size_t n,
  *   did not fall back to the interpreter. */
 static inline void sig_chk_surfaces(const char* fn, const char* const* args, int k,
                                     const char* cargs, const char* body) {
-    char plain[4096], packed[4096], nd[4096], comp[4096];
-    int p = snprintf(plain, sizeof plain, "(%s)[", fn);
-    int q = snprintf(packed, sizeof packed, "(%s)[", fn);
-    int r = snprintf(nd, sizeof nd, "Normal[(%s)[", fn);
+    /* Buffers sized from the arguments: a test signal of a few hundred
+     * samples is a 10 KB literal, and a fixed buffer overflowed (FORTIFY
+     * trapped the snprintf whose remaining size had gone negative). */
+    size_t need = strlen(fn) + (cargs ? strlen(cargs) : 0) + (body ? strlen(body) : 0) + 256;
+    for (int i = 0; i < k; i++) need += strlen(args[i]) + 64;
+    char* plain = malloc(need);
+    char* packed = malloc(need);
+    char* nd = malloc(need);
+    char* comp = malloc(need);
+    char* t1 = malloc(3 * need);
+    size_t p = (size_t)snprintf(plain, need, "(%s)[", fn);
+    size_t q = (size_t)snprintf(packed, need, "(%s)[", fn);
+    size_t r = (size_t)snprintf(nd, need, "Normal[(%s)[", fn);
     for (int i = 0; i < k; i++) {
         const char* sep = i ? ", " : "";
-        p += snprintf(plain + p, sizeof plain - (size_t)p, "%s%s", sep, args[i]);
-        q += snprintf(packed + q, sizeof packed - (size_t)q, "%sToPackedArray[%s]", sep, args[i]);
+        p += (size_t)snprintf(plain + p, need - p, "%s%s", sep, args[i]);
+        q += (size_t)snprintf(packed + q, need - q, "%sToPackedArray[%s]", sep, args[i]);
         /* NDArray[] makes float64 by default; an all-integer literal keeps
          * its int64 dtype, as its packed form does. */
         bool ints = strpbrk(args[i], ".I") == NULL;
-        r += snprintf(nd + r, sizeof nd - (size_t)r, ints ? "%sNDArray[%s, DataType -> \"int64\"]"
-                                                          : "%sNDArray[%s]", sep, args[i]);
+        r += (size_t)snprintf(nd + r, need - r, ints ? "%sNDArray[%s, DataType -> \"int64\"]"
+                                                     : "%sNDArray[%s]", sep, args[i]);
     }
-    snprintf(plain + p, sizeof plain - (size_t)p, "]");
-    snprintf(packed + q, sizeof packed - (size_t)q, "]");
-    snprintf(nd + r, sizeof nd - (size_t)r, "]]");
+    snprintf(plain + p, need - p, "]");
+    snprintf(packed + q, need - q, "]");
+    snprintf(nd + r, need - r, "]]");
 
-    char t1[8192];
-    snprintf(t1, sizeof t1, "(%s) === (%s)", plain, packed);
+    snprintf(t1, 3 * need, "(%s) === (%s)", plain, packed);
     sig_assert_true(t1);
-    snprintf(t1, sizeof t1, "(%s) === (%s)", plain, nd);
+    snprintf(t1, 3 * need, "(%s) === (%s)", plain, nd);
     sig_assert_true(t1);
 
     if (cargs && body) {
-        int c = snprintf(comp, sizeof comp, "Normal[Compile[{%s}, %s][", cargs, body);
+        size_t c = (size_t)snprintf(comp, need, "Normal[Compile[{%s}, %s][", cargs, body);
         for (int i = 0; i < k; i++)
-            c += snprintf(comp + c, sizeof comp - (size_t)c, "%s%s", i ? ", " : "", args[i]);
-        snprintf(comp + c, sizeof comp - (size_t)c, "]]");
+            c += (size_t)snprintf(comp + c, need - c, "%s%s", i ? ", " : "", args[i]);
+        snprintf(comp + c, need - c, "]]");
         uint64_t before = compiled_function_fallback_count();
-        snprintf(t1, sizeof t1, "(%s) === (%s)", plain, comp);
+        snprintf(t1, 3 * need, "(%s) === (%s)", plain, comp);
         sig_assert_true(t1);
         uint64_t after = compiled_function_fallback_count();
-        ASSERT_MSG(after == before, "compiled call fell back to the interpreter: %s", comp);
-        char diag[4096];
-        snprintf(diag, sizeof diag,
+        ASSERT_MSG(after == before, "compiled call fell back to the interpreter: %.300s", comp);
+        snprintf(t1, 3 * need,
                  "Lookup[CompileDiagnostics[{%s}, %s], \"Compiled\"] === True", cargs, body);
-        sig_assert_true(diag);
+        sig_assert_true(t1);
     }
+    free(plain); free(packed); free(nd); free(comp); free(t1);
 }
 
 #endif /* MATHILDA_TEST_SIGNAL_UTIL_H */

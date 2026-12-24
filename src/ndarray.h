@@ -482,6 +482,14 @@ typedef struct {
 enum { ND_LANE_NONE = 0, ND_LANE_RANGE = 1, ND_LANE_FULL = 2 };
 int ndk_unary_lane_mode(const NDUnaryKernel* k);     /* ndkernels.c */
 int ndk_binary_lane_mode(const NDBinaryKernel* k);
+/* Declare that a kernel registered OUTSIDE ndkernels.c (which cannot join that
+ * file's static tables) answers an exact zero as a genuine VALUE: its lane
+ * check becomes ND_LANE_RANGE. A window function is exactly 0 outside its
+ * support (TukeyWindow[0.7, 0.5]); under the default ND_LANE_FULL that zero
+ * from a nonzero argument reads as underflow, so every buffer holding one
+ * declined to the List path and every compiled call fell back. `kernel` is
+ * an NDUnaryKernel* or NDBinaryKernel*, compared by address. */
+void ndk_declare_zero_is_value(const void* kernel);
 
 static inline bool nd_part_bad(double v) {
     double m = v < 0.0 ? -v : v;

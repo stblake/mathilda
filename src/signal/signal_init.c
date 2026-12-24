@@ -16,6 +16,8 @@
 #include "symtab.h"
 
 void signal_init(void) {
+    sig_windows_init();   /* the WL window heads (windows.c) */
+    sig_waveforms_init(); /* Square/Sawtooth/TriangleWave, ChirpSignal, GaussianPulse */
     symtab_add_builtin("RecurrenceFilter", builtin_recurrence_filter);
     sig_setup("RecurrenceFilter", 0,
         "RecurrenceFilter[{alpha, beta}, x] filters x with the linear recurrence "
@@ -137,4 +139,52 @@ void signal_init(void) {
         "\"Linear\" (default), \"Nearest\", \"Quadratic\" or \"Cubic\" (interpolating "
         "B-splines of the signal extended by Padding, default \"Fixed\"). Machine precision.",
         "{Antialiasing -> False, DataRange -> Automatic, Padding -> \"Fixed\", Resampling -> \"Linear\"}");
+    symtab_add_builtin("WindowSequence", builtin_window_sequence);
+    sig_setup("WindowSequence", 0,
+        "WindowSequence[wspec, n] gives n samples of a window, symmetric (the filter-design "
+        "convention); WindowSequence[wspec, n, \"Periodic\"] the periodic samples for DFT "
+        "segments. wspec is a window function (HammingWindow, {TukeyWindow, a}, sampled at "
+        "x = -1/2 + k/(n-1)) or a scipy/MATLAB window name: \"Hann\", \"Hamming\", "
+        "\"Blackman\", \"BlackmanHarris\", \"Nuttall\", \"FlatTop\", \"Bartlett\", "
+        "\"Triangular\", \"BartlettHann\", \"Bohman\", \"Parzen\", \"Cosine\", "
+        "\"Lanczos\", \"Boxcar\", {\"Kaiser\", beta}, {\"Gaussian\", sigma}, "
+        "{\"Tukey\", alpha}, {\"Exponential\", tau}, {\"GeneralHamming\", alpha}, "
+        "{\"GeneralCosine\", {a0, a1, ...}}, {\"DolphChebyshev\", dB}, {\"Taylor\", nbar, sll}.",
+        NULL);
+    symtab_add_builtin("KaiserWindowParameters", builtin_kaiser_window_parameters);
+    sig_setup("KaiserWindowParameters", 0,
+        "KaiserWindowParameters[a, w] gives {n, beta}: the number of taps and the Kaiser shape "
+        "of a windowed FIR filter with a dB of stopband attenuation and a transition width w "
+        "(a fraction of the Nyquist frequency), as scipy.signal.kaiserord.", NULL);
+    symtab_add_builtin("PeriodogramArray", builtin_periodogram_array);
+    sig_setup("PeriodogramArray", 0,
+        "PeriodogramArray[list] gives the squared magnitude of the Fourier transform of list. "
+        "PeriodogramArray[list, n, d, w] averages it over the partitions of length n with offset d, "
+        "each multiplied by the window w (a window function or a list of weights), scaled by "
+        "n/Total[w^2]. Option FourierParameters (default {0, 1}). Machine precision.",
+        "{FourierParameters -> {0, 1}}");
+    symtab_add_builtin("SpectrogramArray", builtin_spectrogram_array);
+    sig_setup("SpectrogramArray", 0,
+        "SpectrogramArray[list, n, d, w] gives the Fourier transforms of the partitions of length n "
+        "starting every d samples (Ceiling[Length[list]/d] of them, the last padded with the final "
+        "sample), each multiplied by the window w. Defaults: n = 2^Round[Log2[Length[list]]/2 + 1], "
+        "d = Round[n/3], FourierParameters -> {1, -1}. Machine precision.",
+        "{FourierParameters -> {1, -1}}");
+    symtab_add_builtin("CepstrumArray", builtin_cepstrum_array);
+    sig_setup("CepstrumArray", 0,
+        "CepstrumArray[list] gives the power cepstrum Abs[InverseFourier[Log[Abs[Fourier[list]]^2]]]^2 "
+        "of list, with FourierParameters -> {1, -1}. Machine precision.",
+        "{FourierParameters -> {1, -1}}");
+    symtab_add_builtin("WelchSpectrum", builtin_welch_spectrum);
+    sig_setup("WelchSpectrum", 0,
+        "WelchSpectrum[x] gives {frequencies, power} by Welch's method: the average of the "
+        "periodograms of overlapping windowed segments (scipy.signal.welch, MATLAB pwelch). Options "
+        "SamplingFrequency (1), Window (\"Hann\"; any WindowSequence spec, periodic), "
+        "SegmentLength (256 or the signal; All), Overlap (half a segment), FFTLength, Detrend "
+        "(\"Constant\", \"Linear\", None), Scaling (\"Density\", \"Spectrum\"), OneSided, "
+        "Average (\"Mean\", \"Median\"). SegmentLength -> All, Window -> \"Boxcar\" is "
+        "scipy.signal.periodogram.",
+        "{SamplingFrequency -> 1, Window -> \"Hann\", SegmentLength -> Automatic, Overlap -> Automatic, "
+        "FFTLength -> Automatic, Detrend -> \"Constant\", Scaling -> \"Density\", OneSided -> Automatic, "
+        "Average -> \"Mean\"}");
 }

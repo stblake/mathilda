@@ -150,6 +150,12 @@ HEAD_SHAPES = {
     "SavitzkyGolayFilter": [
         ("sgf_v", "array", "{{v, _Real, 1}}", "SavitzkyGolayFilter[v, 3, 2]"),
     ],
+    "ChirpSignal": [
+        ("chs_v", "array", "{{v, _Real, 1}}", "ChirpSignal[v, {1, 2, 6}]"),
+    ],
+    "GaussianPulse": [
+        ("gp_v",  "array", "{{v, _Real, 1}}", "GaussianPulse[v, 1000., 0.5]"),
+    ],
     # PowerMod[x, e, m]: ternary, so no generic template spells it. The scalar
     # form lowers to OP_POWMOD_I, the array form delegates to ndint_powermod
     # through A_NDFN (two trailing integers).
