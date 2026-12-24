@@ -12,6 +12,7 @@
 #include "numeric.h"      /* numeric_machine_value, numericalize_machine_unplanned */
 #include "pack.h"         /* pack_enabled, pack_min_elements */
 #include "sym_names.h"
+#include "eval.h"
 
 static bool is_list(const Expr* e) {
     return e && e->type == EXPR_FUNCTION
@@ -283,6 +284,20 @@ Expr* sig_emit(const Expr* like, int rank, const int64_t* dims, double* buf, boo
     size_t k = 0;
     Expr* L = emit_level(buf, cplx, rank, dims, 0, &k);
     free(buf);
+    return L;
+}
+
+Expr* sig_emit_int_vec(int64_t n, int64_t* buf) {
+    if (!buf) return NULL;
+    if (n > 0 && pack_enabled() && (size_t)n >= pack_min_elements()) {
+        int64_t dims[1] = { n };
+        Expr* e = expr_new_ndarray_raw(1, dims, buf, NDT_INT64);
+        if (e) { e->data.ndarray.present_as = NDA_HEAD_LIST; return e; }
+    }
+    Expr* L = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)n);
+    for (int64_t i = 0; i < n; i++) L->data.function.args[i] = expr_new_integer(buf[i]);
+    free(buf);
+    eval_stamp_list_literal(L);
     return L;
 }
 

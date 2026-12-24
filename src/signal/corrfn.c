@@ -84,13 +84,17 @@ static Expr* corr_impl(Expr* res, CFKind kind, const char* head) {
     if (hmax > n - 1) hmax = n - 1;
     /* acov[h] for h = 0 .. hmax */
     double* acov = calloc((size_t)(hmax + 1), sizeof(double));
-    bool fft = (double)(hmax + 1) * (double)n > 64.0 * 64.0 && hmax >= 32;
+    /* Direct lags (one inner product each: BLAS ddot when there is a BLAS)
+     * until the FFT's two transforms of ~2n points are cheaper. The FFT was
+     * taken at any size before, and at 10^6 samples and 101 lags it cost 70 ms
+     * against 18 ms for numpy's dot products. */
+    int64_t nfft0 = sig_fft_good_size(2 * n - 1);
+    double direct_cost = (double)(hmax + 1) * (double)n;
+    double fft_cost = 40.0 * (double)nfft0 * log2((double)nfft0 + 1.0);
+    bool fft = hmax >= 32 && direct_cost > fft_cost;
     if (!fft) {
-        for (int64_t h = 0; h <= hmax; h++) {
-            double s = 0.0;
-            for (int64_t t = 0; t + h < n; t++) s += d[t + h] * d[t];
-            acov[h] = s / (double)n;
-        }
+        sig_autocorr(d, n, hmax, acov);
+        for (int64_t h = 0; h <= hmax; h++) acov[h] /= (double)n;
     } else {
         int64_t nfft = sig_fft_good_size(2 * n - 1), nb = nfft / 2 + 1;
         double* buf = sig_fft_alloc((size_t)nfft);

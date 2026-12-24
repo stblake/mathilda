@@ -420,11 +420,8 @@ Expr* builtin_linear_prediction_coefficients(Expr* res) {
     bool ok = true;
     if (m == 0) {
         double* r = malloc((size_t)(p + 1) * sizeof(double));
-        for (int64_t l = 0; l <= p; l++) {
-            double s = 0.0;
-            for (int64_t i = 0; i + l < N; i++) s += x[i] * x[i + l];
-            r[l] = s / (double)N;
-        }
+        sig_autocorr(x, N, p, r);
+        for (int64_t l = 0; l <= p; l++) r[l] /= (double)N;
         double* k = malloc((size_t)p * sizeof(double));
         ok = levinson(r, p, a, &e, k);
         free(r); free(k);

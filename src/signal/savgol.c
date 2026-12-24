@@ -62,20 +62,58 @@ static bool sg_kernel(int64_t r, int64_t n, int64_t d, double pos, double* c) {
         for (int64_t t = m - d + 1; t <= m; t++) f *= (double)t;
         L[m] = f * pow(pos, (double)(m - d));
     }
+    /* c = V (V^T V)^-1 L = Q R^-T L, from ONE Householder QR of V (W x k):
+     * solve R^T w = L, then c = Q [w; 0] by applying the reflectors in
+     * reverse. (One least-squares solve per weight, W of them, cost W^2 k^2:
+     * 4x scipy's savgol_coeffs at W = 101.) */
     bool ok = true;
-    for (int64_t j = 0; j < W && ok; j++) {
-        for (int64_t i = 0; i < W; i++) {
-            double t = (double)(i - r), p = 1.0;
-            for (int64_t m = 0; m < k; m++) { M[i * k + m] = p; p *= t; }
-            rhs[i] = (i == j) ? 1.0 : 0.0;
-        }
-        ok = sig_lstsq(W, k, M, rhs);
-        if (ok) {
-            double s = 0.0;
-            for (int64_t m = 0; m < k; m++) s += rhs[m] * L[m];
-            c[j] = s;
-        }
+    for (int64_t i = 0; i < W; i++) {
+        double t = (double)(i - r), p = 1.0;
+        for (int64_t m = 0; m < k; m++) { M[i * k + m] = p; p *= t; }
     }
+    double* beta = malloc((size_t)k * sizeof(double));
+    double* w = rhs;                                  /* W doubles */
+    for (int64_t j = 0; j < k && ok; j++) {
+        /* reflector for column j, rows j..W-1, stored in place below R */
+        double nrm = 0.0;
+        for (int64_t i = j; i < W; i++) nrm += M[i * k + j] * M[i * k + j];
+        nrm = sqrt(nrm);
+        if (nrm == 0.0) { ok = false; break; }
+        double a0 = M[j * k + j];
+        double alpha = a0 > 0 ? -nrm : nrm;
+        double v0 = a0 - alpha;
+        M[j * k + j] = v0;                            /* v = (v0, M[j+1.., j]) */
+        double vv = v0 * v0;
+        for (int64_t i = j + 1; i < W; i++) vv += M[i * k + j] * M[i * k + j];
+        beta[j] = vv > 0.0 ? 2.0 / vv : 0.0;
+        for (int64_t q = j + 1; q < k; q++) {         /* apply to the later columns */
+            double sdot = 0.0;
+            for (int64_t i = j; i < W; i++) sdot += M[i * k + j] * M[i * k + q];
+            sdot *= beta[j];
+            for (int64_t i = j; i < W; i++) M[i * k + q] -= sdot * M[i * k + j];
+        }
+        rhs[j] = alpha;                               /* R[j][j], kept aside */
+    }
+    double* Rd = NULL;
+    if (ok) {
+        Rd = malloc((size_t)k * sizeof(double));
+        for (int64_t j = 0; j < k; j++) Rd[j] = rhs[j];
+        /* R^T w = L: R[j][j] = Rd[j], R[j][q] = M[j][q] (q > j) */
+        for (int64_t j = 0; j < k; j++) {
+            double sacc = L[j];
+            for (int64_t q = 0; q < j; q++) sacc -= M[q * k + j] * w[q];
+            w[j] = sacc / Rd[j];
+        }
+        for (int64_t i = k; i < W; i++) w[i] = 0.0;
+        for (int64_t j = k - 1; j >= 0; j--) {        /* c = H_0 ... H_{k-1} [w; 0] */
+            double sdot = 0.0;
+            for (int64_t i = j; i < W; i++) sdot += M[i * k + j] * w[i];
+            sdot *= beta[j];
+            for (int64_t i = j; i < W; i++) w[i] -= sdot * M[i * k + j];
+        }
+        for (int64_t i = 0; i < W; i++) c[i] = w[i];
+    }
+    free(Rd); free(beta);
     free(M); free(rhs); free(L);
     /* At the centre the kernel is exactly symmetric (even d) or antisymmetric
      * (odd d, with a zero middle weight); enforce it, so the roundoff of the

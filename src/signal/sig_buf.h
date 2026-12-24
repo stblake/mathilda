@@ -92,6 +92,10 @@ Expr* sig_emit(const Expr* like, int rank, const int64_t* dims, double* buf, boo
 /* Rank-1 convenience for sig_emit. */
 Expr* sig_emit_vec(const Expr* like, int64_t n, double* buf, bool cplx);
 
+/* An integer vector (takes ownership of `buf`): a packed int64 list at or
+ * above the packing threshold, else a List of Integers. */
+Expr* sig_emit_int_vec(int64_t n, int64_t* buf);
+
 /* scipy.signal.resample_poly of xb by up/down with the designed filter h0
  * (nh taps; resample.c). */
 Expr* sig_resample_poly_h(const SigBuf* xb, int64_t up, int64_t down, const double* h0, int64_t nh);

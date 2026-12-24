@@ -140,7 +140,26 @@ Expr* builtin_polynomial_deconvolve(Expr* res) {
     double* r = malloc((size_t)nb * w * sizeof(double));
     /* quotient: the impulse response of b/a over nq samples (scipy's lfilter
      * construction, so the rounding is scipy's) */
-    if (nq > 0) {
+    if (nq > 0 && !cp) {
+        /* Real: the long division itself, O(nq na). It IS the lfilter
+         * construction's arithmetic: for an impulse input the transposed
+         * direct form's state chain unrolls to
+         *     q[k] = bn[k] - an[k] q[0] - an[k-1] q[1] - ... - an[1] q[k-1]
+         * subtracted from the highest index down (bn = b/a0, an = a/a0; the
+         * terms with an[i] = 0 and the 0 * b inputs are exact zeros). But
+         * lfilter runs an order-(nb - 1) recurrence to get there: O(nq nb),
+         * 1e8 multiply-adds for 10^4 / 7 (2x scipy, which does the same). */
+        double a0 = a[0];
+        double* an = malloc((size_t)na * sizeof(double));
+        for (int64_t i = 0; i < na; i++) an[i] = a[2*i] / a0;
+        for (int64_t k = 0; k < nq; k++) {
+            double acc = b[2*k] / a0;
+            int64_t top = k < na - 1 ? k : na - 1;
+            for (int64_t i = top; i >= 1; i--) acc = acc - an[i] * q[k - i];
+            q[k] = acc;
+        }
+        free(an);
+    } else if (nq > 0) {
         SigLFilter f;
         double* bb = malloc((size_t)nb * 2 * sizeof(double));
         double* aa = malloc((size_t)na * 2 * sizeof(double));

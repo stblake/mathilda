@@ -2,8 +2,12 @@
  * padding, message formatting. */
 #include "signal_internal.h"
 
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef USE_LAPACK
+#include "lapack.h"   /* cblas_ddot */
+#endif
 
 #include "attr.h"
 #include "parse.h"
@@ -167,4 +171,34 @@ int sig_parse_filter(const char* head, const Expr* C0, SigLFilter* f) {
     free(al); free(be);
     if (rc < 0) msg_coeff(head, C0);
     return rc;
+}
+
+/* sum a[t] b[t], t < n: BLAS ddot when available (what numpy's dot is),
+ * else four accumulators the compiler can vectorise. */
+static double sig_dot(const double* a, const double* b, int64_t n) {
+#ifdef USE_LAPACK
+    if (n > 0 && n <= INT_MAX) return cblas_ddot((int)n, a, 1, b, 1);
+#endif
+    double s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0;
+    int64_t t = 0;
+    for (; t + 4 <= n; t += 4) {
+        s0 += a[t] * b[t]; s1 += a[t + 1] * b[t + 1];
+        s2 += a[t + 2] * b[t + 2]; s3 += a[t + 3] * b[t + 3];
+    }
+    for (; t < n; t++) s0 += a[t] * b[t];
+    return (s0 + s1) + (s2 + s3);
+}
+
+void sig_autocorr(const double* d, int64_t n, int64_t hmax, double* acc) {
+    for (int64_t h = 0; h <= hmax; h++) acc[h] = 0.0;
+    /* blocked over the samples so a block and its lag window stay in cache
+     * for every lag (one pass over memory, not hmax + 1 of them) */
+    const int64_t B = 4096;
+    for (int64_t t0 = 0; t0 < n; t0 += B) {
+        for (int64_t h = 0; h <= hmax; h++) {
+            int64_t t1 = t0 + B;
+            if (t1 > n - h) t1 = n - h;
+            if (t1 > t0) acc[h] += sig_dot(d + t0 + h, d + t0, t1 - t0);
+        }
+    }
 }

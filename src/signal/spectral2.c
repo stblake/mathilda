@@ -310,12 +310,14 @@ Expr* builtin_complex_cepstrum(Expr* res) {
         double cum = 0.0;
         for (int64_t k = 1; k < n; k++) {
             double dd = raw[k] - raw[k - 1];
-            double ddmod = fmod(dd + M_PI, 2.0 * M_PI);
-            if (ddmod < 0) ddmod += 2.0 * M_PI;
-            ddmod -= M_PI;
-            if (ddmod == -M_PI && dd > 0) ddmod = M_PI;
-            double phc = ddmod - dd;
-            if (fabs(dd) < M_PI) phc = 0.0;
+            double phc = 0.0;
+            if (!(fabs(dd) < M_PI)) {          /* the correction is used only here */
+                double ddmod = fmod(dd + M_PI, 2.0 * M_PI);
+                if (ddmod < 0) ddmod += 2.0 * M_PI;
+                ddmod -= M_PI;
+                if (ddmod == -M_PI && dd > 0) ddmod = M_PI;
+                phc = ddmod - dd;
+            }
             cum += phc;
             ph[k] = raw[k] + cum;
         }

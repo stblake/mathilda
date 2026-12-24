@@ -96,6 +96,26 @@ static void median_line(const double* x, int64_t n, ptrdiff_t sx, int64_t r,
     if (2 * r + 1 <= 64) {
         int64_t m = 0, hi = -1;
         for (int64_t i = 0; i < n; i++) {
+            if (m == 2 * r + 1 && i + r <= n - 1 && i - r - 1 >= 0) {
+                /* a full window sliding by one: x[i-r-1] leaves, x[i+r]
+                 * enters. One pass moves only the elements between the two
+                 * values' ranks (the remove and the insert below each shift
+                 * about half the window); the sorted window is the same. */
+                double vout = x[(i - r - 1) * sx], vin = x[(i + r) * sx];
+                hi = i + r;
+                if (vin != vout) {
+                    int64_t p = 0;
+                    while (win[p] != vout) p++;
+                    if (vin > vout) {
+                        while (p + 1 < m && win[p + 1] < vin) { win[p] = win[p + 1]; p++; }
+                    } else {
+                        while (p > 0 && win[p - 1] > vin) { win[p] = win[p - 1]; p--; }
+                    }
+                    win[p] = vin;
+                }
+                y[i * sy] = win[r];
+                continue;
+            }
             int64_t want_hi = i + r < n - 1 ? i + r : n - 1;
             while (hi < want_hi) {
                 hi++;
@@ -216,6 +236,38 @@ static void box_sum_nd(double* x, int w, int rank, const int64_t* dims, const in
             }
     }
     free(line);
+}
+
+/* The mean over the shrinking window of radius R, real vector: box_sum_nd's
+ * sums (each window added in ascending order from 0.0, so the same bits) and
+ * its division by the count. The full windows run tap-major over a block, a
+ * loop over contiguous samples that vectorises; the box_sum_nd loop did a
+ * bounds test per tap and a copy of the line first (3x scipy's
+ * uniform_filter1d). */
+static void mean_line(const double* x, int64_t n, int64_t R, double* y) {
+    int64_t lo = R, hi = n - 1 - R;                  /* full windows: [lo, hi] */
+    for (int64_t k = 0; k < n; k++) {
+        if (k >= lo && k <= hi) { k = hi; continue; }
+        int64_t a = k - R > 0 ? k - R : 0, b = k + R < n - 1 ? k + R : n - 1;
+        double acc = 0.0;
+        for (int64_t j = a; j <= b; j++) acc += x[j];
+        y[k] = acc / (double)(b - a + 1);
+    }
+    if (lo > hi) return;
+    const double c = (double)(2 * R + 1);
+    const int64_t B = 2048;
+    for (int64_t k0 = lo; k0 <= hi; k0 += B) {
+        int64_t k1 = k0 + B - 1 < hi ? k0 + B - 1 : hi;
+        double* yb = y + k0;
+        const double* xb = x + k0 - R;
+        int64_t len = k1 - k0 + 1;
+        for (int64_t t = 0; t < len; t++) yb[t] = 0.0 + xb[t];
+        for (int64_t j = 1; j <= 2 * R; j++) {
+            const double* xs = xb + j;
+            for (int64_t t = 0; t < len; t++) yb[t] += xs[t];
+        }
+        for (int64_t t = 0; t < len; t++) yb[t] /= c;
+    }
 }
 
 /* ---- the exact path ----------------------------------------------------- */
@@ -372,6 +424,8 @@ Expr* sig_data_window_filter(Expr* res, bool median) {
         } else {
             median_nd(xb.data, xb.rank, xb.dims, r, out);
         }
+    } else if (xb.rank == 1 && w == 1 && r[0] > 0) {
+        mean_line(xb.data, xb.n, r[0], out);
     } else {
         double* cnt = malloc(tot * sizeof(double));
         memcpy(out, xb.data, tot * w * sizeof(double));

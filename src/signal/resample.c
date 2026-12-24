@@ -25,6 +25,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 
 #include "arithmetic.h"
 #include "message.h"
@@ -145,6 +146,26 @@ static Expr* nd_updown(const Expr* a, bool up, const int64_t* n, const int64_t* 
     unsigned char* out = up ? calloc(tot ? tot : 1, es) : malloc((tot ? tot : 1) * es);
     if (!out) return NULL;
     const unsigned char* src = (const unsigned char*)a->data.ndarray.data;
+    if (rank == 1 && (es == 8 || es == 16)) {
+        /* a vector: one strided copy of whole elements (the multi-index walk
+         * with a per-element memcpy below cost 4x numpy's slice) */
+        int64_t n0 = n[0], k0 = k[0] - 1;
+        if (es == 8) {
+            const uint64_t* s8 = (const uint64_t*)src;
+            uint64_t* o8 = (uint64_t*)out;
+            if (up) for (int64_t i = 0; i < dims[0]; i++) o8[i * n0 + k0] = s8[i];
+            else    for (size_t i = 0; i < tot; i++) o8[i] = s8[k0 + (int64_t)i * n0];
+        } else {
+            const uint64_t* s8 = (const uint64_t*)src;
+            uint64_t* o8 = (uint64_t*)out;
+            if (up) for (int64_t i = 0; i < dims[0]; i++) {
+                o8[2 * (i * n0 + k0)] = s8[2 * i]; o8[2 * (i * n0 + k0) + 1] = s8[2 * i + 1];
+            } else for (size_t i = 0; i < tot; i++) {
+                o8[2 * i] = s8[2 * (k0 + (int64_t)i * n0)]; o8[2 * i + 1] = s8[2 * (k0 + (int64_t)i * n0) + 1];
+            }
+        }
+        return expr_new_ndarray_like(a, rank, odims, out, dt);
+    }
     /* walk the output (down) or the input (up) with a multi-index */
     int64_t idx[RS_MAX_RANK] = { 0 };
     int64_t istr[RS_MAX_RANK], ostr[RS_MAX_RANK];

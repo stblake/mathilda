@@ -391,6 +391,35 @@ static bool range_opt(const Expr* v, double* lo, double* hi, bool* given) {
     return ok;
 }
 
+/* Sort ord[0..m) ascending by x[pk[ord[k]]], stably (equal heights keep
+ * their order of position). */
+static void height_sort_stable(int64_t* ord, int64_t m, const double* x, const int64_t* pk) {
+    int64_t* tmp = malloc((size_t)(m ? m : 1) * sizeof(int64_t));
+    if (!tmp) {                                  /* no memory: the quadratic sort */
+        for (int64_t a = 1; a < m; a++) {
+            int64_t v = ord[a], b = a - 1;
+            while (b >= 0 && x[pk[ord[b]]] > x[pk[v]]) { ord[b + 1] = ord[b]; b--; }
+            ord[b + 1] = v;
+        }
+        return;
+    }
+    int64_t* src = ord;
+    int64_t* dst = tmp;
+    for (int64_t w = 1; w < m; w *= 2) {
+        for (int64_t lo = 0; lo < m; lo += 2 * w) {
+            int64_t mid = lo + w < m ? lo + w : m, hi = lo + 2 * w < m ? lo + 2 * w : m;
+            int64_t i = lo, j = mid, k = lo;
+            while (i < mid && j < hi)                 /* <= keeps it stable */
+                dst[k++] = (x[pk[src[i]]] <= x[pk[src[j]]]) ? src[i++] : src[j++];
+            while (i < mid) dst[k++] = src[i++];
+            while (j < hi) dst[k++] = src[j++];
+        }
+        int64_t* t = src; src = dst; dst = t;
+    }
+    if (src != ord) memcpy(ord, src, (size_t)m * sizeof(int64_t));
+    free(tmp);
+}
+
 Expr* builtin_signal_peaks(Expr* res) {
     const Expr *o_h = NULL, *o_t = NULL, *o_d = NULL, *o_p = NULL, *o_w = NULL, *o_ps = NULL,
                *o_wl = NULL, *o_rh = NULL;
@@ -440,12 +469,10 @@ Expr* builtin_signal_peaks(Expr* res) {
         int64_t dd = (int64_t)ceil(dist);
         int64_t* ord = malloc((size_t)m * sizeof(int64_t));
         for (int64_t k = 0; k < m; k++) ord[k] = k;
-        /* ascending by height, stable */
-        for (int64_t a = 1; a < m; a++) {
-            int64_t v = ord[a], b = a - 1;
-            while (b >= 0 && x[pk[ord[b]]] > x[pk[v]]) { ord[b + 1] = ord[b]; b--; }
-            ord[b + 1] = v;
-        }
+        /* ascending by height, stable: a bottom-up merge sort (the insertion
+         * sort it replaces gave the same order in O(m^2): 70 s on 10^6
+         * samples, whose 2.4 10^5 peaks are nearly all of similar height) */
+        height_sort_stable(ord, m, x, pk);
         for (int64_t q = m - 1; q >= 0; q--) {
             int64_t j = ord[q];
             if (!keep[j]) continue;
@@ -471,10 +498,15 @@ Expr* builtin_signal_peaks(Expr* res) {
     }
     #undef IN
     #undef COMPACT
-    Expr* r = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)m);
+    /* {{position, value}, ...}: integer beside real, so the pairs are boxed
+     * (they cannot pack). One List head node, shared by reference, instead of
+     * an interned-name lookup per pair. */
+    Expr* lh = expr_new_symbol(SYM_List);
+    Expr* r = expr_new_function(expr_copy(lh), NULL, (size_t)m);
     for (int64_t k = 0; k < m; k++)
-        r->data.function.args[k] = expr_new_function(expr_new_symbol(SYM_List),
+        r->data.function.args[k] = expr_new_function(expr_copy(lh),
             (Expr*[]){ expr_new_integer(pk[k] + 1), expr_new_real(x[pk[k]]) }, 2);
+    expr_free(lh);
     free(pk); free(le); free(re); free(keep);
     sig_buf_free(&xb);
     /* a fresh tree of Lists over literals: stamp it, so the evaluator does not
@@ -514,15 +546,19 @@ Expr* builtin_peak_prominences(Expr* res) {
     double wl = -1.0;
     if (argc == 3 && !sig_scalar_real(A[2], &wl)) { free(pk); sig_buf_free(&xb); return NULL; }
     double* prom = malloc((size_t)(m ? m : 1) * sizeof(double));
-    Expr* L = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)m);
-    Expr* R = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)m);
+    int64_t* lbs = malloc((size_t)(m ? m : 1) * sizeof(int64_t));
+    int64_t* rbs = malloc((size_t)(m ? m : 1) * sizeof(int64_t));
     for (int64_t k = 0; k < m; k++) {
         int64_t lb, rb;
         prominence1(xb.data, xb.n, pk[k], (int64_t)wl, &prom[k], &lb, &rb);
-        L->data.function.args[k] = expr_new_integer(lb + 1);
-        R->data.function.args[k] = expr_new_integer(rb + 1);
+        lbs[k] = lb + 1;
+        rbs[k] = rb + 1;
     }
+    /* the bases as packed integer vectors: {P, L, R} keeps all three buffers
+     * (a List may hold packed arrays, docs/design/packed_arrays.md D3) */
     Expr* P = sig_emit_vec(NULL, m, prom, false);
+    Expr* L = sig_emit_int_vec(m, lbs);
+    Expr* R = sig_emit_int_vec(m, rbs);
     free(pk);
     sig_buf_free(&xb);
     return expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ P, L, R }, 3);

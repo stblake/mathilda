@@ -171,6 +171,10 @@ bool  sig_sosfiltfilt_line(const double* sos, int64_t ns, const double* zi, int6
 /* A SISO model's machine coefficients (descending, real; lti.c) and sampling
  * period (0: continuous). */
 bool  sig_lti_coefficients(const Expr* sys, double** b, int64_t* nb, double** a, int64_t* na, double* tau);
+bool  sig_lti_num_sos(const Expr* sys, double** sos, int64_t* ns, double* tau);
+/* acc[h] = sum_t d[t + h] d[t], h = 0..hmax (unnormalised): blocked BLAS dot
+ * products, the autocorrelation behind CorrelationFunction & co and lpc. */
+void  sig_autocorr(const double* d, int64_t n, int64_t hmax, double* acc);
 bool sig_window_eval(const char* name, bool have_param, double a, double x, double* out);
 bool sig_window_known(const char* name, bool* has_param);
 

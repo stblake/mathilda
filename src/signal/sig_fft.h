@@ -48,6 +48,12 @@ void sig_fft_r2c_many(const double* in, int64_t n, int64_t howmany, int64_t idis
  * unnormalised (scaled by n). The input is not modified. */
 void sig_fft_c2r(const double* in, double* out, int64_t n);
 
+/* 2D real-to-complex (forward) and complex-to-real (inverse, unnormalised,
+ * input preserved) transforms of a row-major n1 x n2 real array: the bins are
+ * n1 x (n2/2 + 1), row-major. */
+void sig_fft_r2c_2d(const double* in, double* out, int64_t n1, int64_t n2);
+void sig_fft_c2r_2d(const double* in, double* out, int64_t n1, int64_t n2);
+
 /* Unnormalised nD complex transform in place, row-major dims (the separable
  * fallback used by fourier_fft_machine when FFTW is absent). */
 void sig_fft_c2c_nd(double* buf, const int64_t* dims, int rank, int sign);

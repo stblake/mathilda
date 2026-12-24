@@ -33,6 +33,7 @@
 #include "print.h"     /* expr_to_string */
 #include "convolutions.h"
 #include "signal/sig_fir.h"
+#include "signal/sig_fft.h"
 #include "linkedlist.h"
 #include "sym_names.h"
 #include "symtab.h"
@@ -589,6 +590,102 @@ static Expr* conv_fir_machine(const ConvSpec* s) {
     free(h); free(x);
     if (!ok) { free(y); return NULL; }
     int64_t L = n - m + 1;
+    Expr* r;
+    if (s->want_packed) {
+        r = conv_pack_result(s, y, L);
+    } else {
+        Expr** leaves = malloc((size_t)(L ? L : 1) * sizeof(Expr*));
+        for (int64_t o = 0; o < L; o++) leaves[o] = expr_new_real(y[o]);
+        size_t idx = 0;
+        r = conv_build(s, leaves, &idx);
+        free(leaves);
+    }
+    free(y);
+    return r;
+}
+
+/* Rank-2, real, the VALID region (an image filtered by a kernel, scipy
+ * convolve2d / fftconvolve 'valid'). The generic engines are complex: the
+ * direct one ran 5.6 10^7 multiply-adds at ~1.2 ns for a 512^2 image and a
+ * 15 x 15 kernel (68 ms; scipy 7 ms), and its FFT is three complex power-of-
+ * two transforms. Here the direct sum runs a kernel tap at a time over whole
+ * output rows (contiguous, so it vectorises), and the transform is real and
+ * 2-3-5-7-smooth: the valid part of a circular convolution of the image's own
+ * size (rounded up to a smooth size) is the linear one. Cost picks. NULL to
+ * decline. */
+static Expr* conv_fir2d_machine(const ConvSpec* s) {
+    if (s->rank != 2) return NULL;
+    int64_t k1 = s->kdims[0], k2 = s->kdims[1], n1 = s->ldims[0], n2 = s->ldims[1];
+    if (k1 < 1 || k2 < 1 || n1 < k1 || n2 < k2) return NULL;
+    int64_t L1 = n1 - k1 + 1, L2 = n2 - k2 + 1;
+    if (s->Ldims[0] != L1 || s->Ldims[1] != L2) return NULL;
+    int64_t mk = k1 * k2, nx = n1 * n2;
+    double* h = malloc((size_t)mk * sizeof(double));
+    double* x = malloc((size_t)nx * sizeof(double));
+    double* y = calloc((size_t)(L1 * L2), sizeof(double));
+    bool ok = h && x && y;
+    for (int64_t o = 0; ok && o < mk; o++) {
+        double re, im = 0.0;
+        if (s->ker_arr) ndt_get(s->ker_arr->data.ndarray.data, (size_t)o, s->ker_arr->data.ndarray.dtype, &re, &im);
+        else { Expr* kl = cv_ker(s, o); ok = leaf_to_cdouble(kl, &re, &im); expr_free(kl); }
+        if (im != 0.0) ok = false;
+        /* correlation is convolution with the kernel reversed on both axes */
+        h[s->mode == CONV_MODE_CORRELATE ? mk - 1 - o : o] = re;
+    }
+    for (int64_t o = 0; ok && o < nx; o++) {
+        double re, im = 0.0;
+        if (s->list_arr) ndt_get(s->list_arr->data.ndarray.data, (size_t)o, s->list_arr->data.ndarray.dtype, &re, &im);
+        else ok = leaf_to_cdouble(s->list_leaves[o], &re, &im);
+        if (im != 0.0) ok = false;
+        x[o] = re;
+    }
+    if (!ok) { free(h); free(x); free(y); return NULL; }
+    int64_t N1 = sig_fft_good_size(n1), N2 = sig_fft_good_size(n2);
+    double direct = (double)L1 * (double)L2 * (double)mk;
+    double fftc = 4.0 * (double)N1 * (double)N2 * log2((double)N1 * (double)N2 + 1.0);
+    if (direct <= fftc) {
+        /* y[i][j] = sum_{a,b} h[a][b] x[i + k1-1-a][j + k2-1-b] */
+        for (int64_t i = 0; i < L1; i++) {
+            double* yr = y + i * L2;
+            for (int64_t a = 0; a < k1; a++) {
+                const double* xr = x + (i + k1 - 1 - a) * n2;
+                for (int64_t b = 0; b < k2; b++) {
+                    double c = h[a * k2 + b];
+                    const double* xs = xr + (k2 - 1 - b);
+                    for (int64_t j = 0; j < L2; j++) yr[j] += c * xs[j];
+                }
+            }
+        }
+    } else {
+        int64_t nb = N2 / 2 + 1;
+        double* xp = sig_fft_alloc((size_t)(N1 * N2));
+        double* hp = sig_fft_alloc((size_t)(N1 * N2));
+        double* X = sig_fft_alloc((size_t)(N1 * nb) * 2);
+        double* H = sig_fft_alloc((size_t)(N1 * nb) * 2);
+        ok = xp && hp && X && H;
+        if (ok) {
+            memset(xp, 0, (size_t)(N1 * N2) * sizeof(double));
+            memset(hp, 0, (size_t)(N1 * N2) * sizeof(double));
+            for (int64_t i = 0; i < n1; i++) memcpy(xp + i * N2, x + i * n2, (size_t)n2 * sizeof(double));
+            for (int64_t a = 0; a < k1; a++) memcpy(hp + a * N2, h + a * k2, (size_t)k2 * sizeof(double));
+            sig_fft_r2c_2d(xp, X, N1, N2);
+            sig_fft_r2c_2d(hp, H, N1, N2);
+            for (int64_t q = 0; q < N1 * nb; q++) {
+                double xr = X[2*q], xi = X[2*q+1], hr = H[2*q], hi = H[2*q+1];
+                X[2*q] = xr * hr - xi * hi;
+                X[2*q+1] = xr * hi + xi * hr;
+            }
+            sig_fft_c2r_2d(X, xp, N1, N2);
+            double sc = 1.0 / ((double)N1 * (double)N2);
+            for (int64_t i = 0; i < L1; i++)
+                for (int64_t j = 0; j < L2; j++)
+                    y[i * L2 + j] = xp[(i + k1 - 1) * N2 + (j + k2 - 1)] * sc;
+        }
+        sig_fft_free(xp); sig_fft_free(hp); sig_fft_free(X); sig_fft_free(H);
+    }
+    free(h); free(x);
+    if (!ok) { free(y); return NULL; }
+    int64_t L = L1 * L2;
     Expr* r;
     if (s->want_packed) {
         r = conv_pack_result(s, y, L);
@@ -1923,6 +2020,7 @@ Expr* conv_engine(Expr* res, ConvMode mode) {
             /* FFT above the threshold, tight O(L*m) numeric loop below it;
              * either may return NULL (unrepresentable leaf) -> fall through. */
             if (!any_complex && !s.use_L) result = conv_fir_machine(&s);
+            if (!result && !any_complex && !s.use_L) result = conv_fir2d_machine(&s);
             if (!result && big) result = conv_fft_machine(&s, any_complex);
             if (!result) result = conv_direct_machine(&s, any_complex);
         } else if (cls == CLS_ARB) {

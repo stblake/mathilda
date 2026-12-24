@@ -152,7 +152,7 @@ void sig_fft_fallback_c2c(double* a, int64_t n, int sign) {
  *  step that the uncached code paid every time.
  * ------------------------------------------------------------------------- */
 #ifdef USE_FFTW
-enum { PK_C2C, PK_R2C, PK_C2R };
+enum { PK_C2C, PK_R2C, PK_C2R, PK_R2C2, PK_C2R2 };   /* the 2D kinds: n = n1, howmany = n2 */
 typedef struct {
     int used, kind, sign, inplace, ia, oa;
     int64_t n, howmany, idist, odist;
@@ -185,7 +185,11 @@ static fftw_plan plan_get(int kind, int sign, int64_t n, int64_t howmany,
     int nn = (int)n;
     fftw_plan p = NULL;
     unsigned fl = FFTW_ESTIMATE;
-    if (kind == PK_C2C)
+    if (kind == PK_R2C2)
+        p = fftw_plan_dft_r2c_2d(nn, (int)howmany, in, (fftw_complex*)out, fl);
+    else if (kind == PK_C2R2)
+        p = fftw_plan_dft_c2r_2d(nn, (int)howmany, (fftw_complex*)in, out, fl);
+    else if (kind == PK_C2C)
         p = fftw_plan_many_dft(1, &nn, (int)howmany, (fftw_complex*)in, NULL, 1, (int)idist,
                                (fftw_complex*)out, NULL, 1, (int)odist,
                                sign > 0 ? FFTW_BACKWARD : FFTW_FORWARD, fl);
@@ -275,6 +279,50 @@ void sig_fft_c2r(const double* in, double* out, int64_t n) {
     sig_fft_fallback_c2c(t, n, +1);
     for (int64_t k = 0; k < n; k++) out[k] = t[2*k];
     free(t);
+}
+
+/* The 2D real transforms (row-major n1 x n2 reals <-> n1 x (n2/2+1) bins).
+ * The fallback runs the rows as real transforms and the columns of bins as
+ * complex ones, which is what a 2D real transform is. */
+static void cols_c2c(double* b, int64_t n1, int64_t nb, int sign) {
+    double* col = malloc((size_t)n1 * 2 * sizeof(double));
+    if (!col) return;
+    for (int64_t j = 0; j < nb; j++) {
+        for (int64_t i = 0; i < n1; i++) { col[2*i] = b[2*(i*nb + j)]; col[2*i+1] = b[2*(i*nb + j)+1]; }
+        sig_fft_fallback_c2c(col, n1, sign);
+        for (int64_t i = 0; i < n1; i++) { b[2*(i*nb + j)] = col[2*i]; b[2*(i*nb + j)+1] = col[2*i+1]; }
+    }
+    free(col);
+}
+
+void sig_fft_r2c_2d(const double* in, double* out, int64_t n1, int64_t n2) {
+    if (n1 <= 0 || n2 <= 0) return;
+    int64_t nb = n2 / 2 + 1;
+#ifdef USE_FFTW
+    if (n1 > 1 && n2 > 1) {
+        fftw_plan p = plan_get(PK_R2C2, -1, n1, n2, 0, 0, (double*)in, out);
+        if (p) { fftw_execute_dft_r2c(p, (double*)in, (fftw_complex*)out); return; }
+    }
+#endif
+    sig_fft_r2c_many(in, n2, n1, n2, out, nb);
+    if (n1 > 1) cols_c2c(out, n1, nb, -1);
+}
+
+void sig_fft_c2r_2d(const double* in, double* out, int64_t n1, int64_t n2) {
+    if (n1 <= 0 || n2 <= 0) return;
+    int64_t nb = n2 / 2 + 1;
+    double* s = sig_fft_alloc((size_t)(n1 * nb) * 2);
+    if (!s) return;
+    memcpy(s, in, (size_t)(n1 * nb) * 2 * sizeof(double));   /* c2r overwrites its input */
+#ifdef USE_FFTW
+    if (n1 > 1 && n2 > 1) {
+        fftw_plan p = plan_get(PK_C2R2, +1, n1, n2, 0, 0, s, out);
+        if (p) { fftw_execute_dft_c2r(p, (fftw_complex*)s, out); sig_fft_free(s); return; }
+    }
+#endif
+    if (n1 > 1) cols_c2c(s, n1, nb, +1);
+    for (int64_t i = 0; i < n1; i++) sig_fft_c2r(s + 2 * i * nb, out + i * n2, n2);
+    sig_fft_free(s);
 }
 
 void sig_fft_c2c_nd(double* buf, const int64_t* dims, int rank, int sign) {
