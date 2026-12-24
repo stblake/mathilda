@@ -4627,6 +4627,10 @@ add_executable(graphics_options_tests test_graphics_options.c $<TARGET_OBJECTS:m
 target_include_directories(graphics_options_tests PRIVATE ../src ../src/graphics)
 add_test(NAME graphics_options_tests COMMAND graphics_options_tests)
 
+add_executable(discrete_region_plot_tests test_discrete_region_plot.c $<TARGET_OBJECTS:mathilda_common>)
+target_include_directories(discrete_region_plot_tests PRIVATE ../src ../src/graphics)
+add_test(NAME discrete_region_plot_tests COMMAND discrete_region_plot_tests)
+
 add_executable(manipulate_tests test_manipulate.c $<TARGET_OBJECTS:mathilda_common>)
 target_include_directories(manipulate_tests PRIVATE ../src ../src/graphics)
 add_test(NAME manipulate_tests COMMAND manipulate_tests)
