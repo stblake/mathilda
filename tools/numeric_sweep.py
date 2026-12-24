@@ -548,6 +548,7 @@ P("covariancefunction", "signal", "CovarianceFunction[bv, {50}]", None)
 P("savitzkygolayfilter", "signal", "SavitzkyGolayFilter[bv, 5, 3]",
   "ssig.savgol_filter(bv, 11, 3)")
 P("decimate", "signal", "Decimate[bv, 4]", "ssig.decimate(bv, 4)")
+P("coherence", "signal", "SpectralCoherence[bv, Reverse[bv]]", "ssig.coherence(bv, bv[::-1])[1]")
 P("lowpassfilter", "signal", "LowpassFilter[bv, 0.5]", None, note="WL edge replication")
 P("bandpassfilter", "signal", "BandpassFilter[bv, {0.5, 1.5}]", None, note="WL edge replication")
 P("frequencyresponse", "signal",

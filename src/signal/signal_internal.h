@@ -138,6 +138,13 @@ Expr* builtin_equiripple_filter_kernel(Expr* res);
 Expr* builtin_windowed_filter_kernel(Expr* res);
 Expr* builtin_frequency_sampling_filter_kernel(Expr* res);
 Expr* builtin_minimum_phase_kernel(Expr* res);
+Expr* builtin_cross_spectral_density(Expr* res);
+Expr* builtin_spectral_coherence(Expr* res);
+Expr* builtin_lomb_scargle_periodogram(Expr* res);
+Expr* builtin_slepian_sequences(Expr* res);
+Expr* builtin_multitaper_spectrum(Expr* res);
+Expr* builtin_complex_cepstrum(Expr* res);
+Expr* builtin_inverse_complex_cepstrum(Expr* res);
 /* SecondOrderSections[m, opts] handling (sos.c) */
 bool  sig_is_sos(const Expr* e);
 bool  sig_sos_parse(const Expr* e, double** sos, int64_t* nsec, double* tau);

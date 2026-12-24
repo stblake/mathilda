@@ -379,4 +379,45 @@ void signal_init(void) {
         "MinimumPhaseKernel[h] converts the linear-phase FIR kernel h to a minimum-phase kernel of length "
         "Ceiling[Length[h]/2] whose magnitude response approximates the square root of h's "
         "(minimum_phase); Method -> \"Homomorphic\" (default) or \"Hilbert\".", "{Method -> Automatic}");
+
+    /* ---- advanced spectral estimation (spectrum.c, spectral2.c) ---- */
+    symtab_add_builtin("CrossSpectralDensity", builtin_cross_spectral_density);
+    sig_setup("CrossSpectralDensity", 0,
+        "CrossSpectralDensity[x, y, opts] gives {f, Pxy}, the frequencies and Welch's estimate of the cross "
+        "power spectral density of x and y, Pxy = Mean[Conjugate[X] Y] over the windowed segments (csd, "
+        "cpsd). The options of WelchSpectrum.",
+        "{SamplingFrequency -> 1, Window -> \"Hann\", SegmentLength -> Automatic, Overlap -> Automatic, "
+        "FFTLength -> Automatic, Detrend -> \"Constant\", Scaling -> \"Density\", OneSided -> Automatic, "
+        "Average -> \"Mean\"}");
+    symtab_add_builtin("SpectralCoherence", builtin_spectral_coherence);
+    sig_setup("SpectralCoherence", 0,
+        "SpectralCoherence[x, y, opts] gives {f, C}, the magnitude-squared coherence "
+        "|Pxy|^2/(Pxx Pyy) of x and y from Welch estimates (coherence, mscohere).",
+        "{SamplingFrequency -> 1, Window -> \"Hann\", SegmentLength -> Automatic, Overlap -> Automatic, "
+        "FFTLength -> Automatic, Detrend -> \"Constant\"}");
+    symtab_add_builtin("LombScarglePeriodogram", builtin_lomb_scargle_periodogram);
+    sig_setup("LombScarglePeriodogram", 0,
+        "LombScarglePeriodogram[t, y, w] gives the Lomb-Scargle periodogram of the samples y at the times t "
+        "at the angular frequencies w (lombscargle, plomb). Normalization -> \"Power\" | \"Normalize\" | "
+        "\"Amplitude\"; Weights -> list; FloatingMean -> True fits an offset at every frequency.",
+        "{Normalization -> \"Power\", Weights -> Automatic, FloatingMean -> False}");
+    symtab_add_builtin("SlepianSequences", builtin_slepian_sequences);
+    sig_setup("SlepianSequences", 0,
+        "SlepianSequences[n, nw, k] gives the k most concentrated length-n discrete prolate spheroidal "
+        "(Slepian) sequences for the time-halfbandwidth product nw, as unit-energy rows (dpss); "
+        "SlepianSequences[n, nw, k, \"Ratios\"] gives {tapers, concentration ratios}.", NULL);
+    symtab_add_builtin("MultitaperSpectrum", builtin_multitaper_spectrum);
+    sig_setup("MultitaperSpectrum", 0,
+        "MultitaperSpectrum[x, nw] gives {f, P}, Thomson's multitaper estimate of the power spectral density "
+        "of x with 2 nw - 1 Slepian tapers (pmtm). Method -> \"Adaptive\" | \"Eigenvalue\" | \"Unity\"; "
+        "\"Tapers\" -> k; SamplingFrequency; FFTLength.",
+        "{Method -> \"Adaptive\", Tapers -> Automatic, SamplingFrequency -> 1, FFTLength -> Automatic}");
+    symtab_add_builtin("ComplexCepstrum", builtin_complex_cepstrum);
+    sig_setup("ComplexCepstrum", 0,
+        "ComplexCepstrum[x] gives {xhat, nd}: the complex cepstrum of x, computed from the unwrapped phase "
+        "with the linear phase of nd samples of delay removed (cceps); ComplexCepstrum[x, n] uses n points.",
+        NULL);
+    symtab_add_builtin("InverseComplexCepstrum", builtin_inverse_complex_cepstrum);
+    sig_setup("InverseComplexCepstrum", 0,
+        "InverseComplexCepstrum[xhat, nd] inverts ComplexCepstrum (icceps).", NULL);
 }

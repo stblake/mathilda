@@ -817,3 +817,23 @@ the 1e-4 level. Mathilda symmetrises the response first, which makes the
 answer deterministic; it agrees with scipy to about 1e-4.
 
 The band filters and `MinimumPhaseKernel` are `AWARE` and compile.
+
+## Advanced spectral estimation
+
+| Head | scipy / MATLAB | Result |
+|---|---|---|
+| `CrossSpectralDensity[x, y, opts]` (new) | `csd` / `cpsd` | `{f, Pxy}`, `Pxy` = mean of `Conjugate[X] Y`: a real and a complex vector. The options of `WelchSpectrum`; the shorter signal is zero-padded; `Average -> "Median"` takes the medians of the real and imaginary parts. |
+| `SpectralCoherence[x, y, opts]` (new) | `coherence` / `mscohere` | `{f, |Pxy|^2/(Pxx Pyy)}`. The options of `WelchSpectrum` but `Scaling`, `OneSided` and `Average`. |
+| `LombScarglePeriodogram[t, y, w, opts]` (new) | `lombscargle` (1.17) / `plomb` | the generalised periodogram at angular frequencies `w`. `Normalization -> "Power"` (N/4 times the fit power), `"Normalize"` or `"Amplitude"` (complex); `Weights`; `FloatingMean -> True`. |
+| `SlepianSequences[n, nw, k]` (new) | `windows.dpss` / `dpss` | `k x n` unit-energy Slepian tapers; `..., "Ratios"]` adds the concentration ratios. |
+| `WindowSequence[{"DPSS", nw}, n]` | `windows.dpss(n, nw)` | the first taper, `norm='approximate'` |
+| `MultitaperSpectrum[x, nw, opts]` (new) | `pmtm` | `{f, P}` with `2 nw - 1` tapers; `Method -> "Adaptive"` (Thomson's iterative weights, MATLAB's), `"Eigenvalue"` or `"Unity"`; `"Tapers"`, `SamplingFrequency`, `FFTLength` (default the signal length). |
+| `ComplexCepstrum[x(, n)]` (new) | `cceps` | `{xhat, nd}`: phase unwrapped and the linear phase of `nd` samples removed |
+| `InverseComplexCepstrum[xhat, nd]` (new) | `icceps` | the signal |
+
+The tapers come from the symmetric tridiagonal eigenproblem of Percival and
+Walden, solved in-tree by Sturm bisection and inverse iteration (no LAPACK).
+They use scipy's sign conventions: symmetric tapers have a positive sum, and
+antisymmetric tapers start with a positive lobe.
+`CrossSpectralDensity` and `ComplexCepstrum` answer pairs of unlike elements,
+so they are exempt from `Compile`. The others compile.

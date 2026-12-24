@@ -24,6 +24,12 @@
  *       OneSided (Automatic: True for real data), Average ("Mean", "Median").
  *       scipy.signal.periodogram is WelchSpectrum[x, SegmentLength -> All,
  *       Window -> "Boxcar"].
+ *   CrossSpectralDensity[x, y, opts]   (new; scipy csd, MATLAB cpsd) {f, Pxy}
+ *       with Pxy = mean conj(X) Y: a real and a complex vector; the shorter
+ *       signal is zero-padded, as scipy. The options of WelchSpectrum.
+ *   SpectralCoherence[x, y, opts]   (new; scipy coherence, MATLAB mscohere)
+ *       {f, |Pxy|^2/(Pxx Pyy)}; the options of WelchSpectrum but Scaling,
+ *       OneSided and Average.
  *
  * Machine precision; the batched real-to-complex transforms of sig_fft.
  */
@@ -306,7 +312,10 @@ static int cmp_d(const void* a, const void* b) {
     return (x > y) - (x < y);
 }
 
-Expr* builtin_welch_spectrum(Expr* res) {
+/* The Welch engine behind WelchSpectrum (mode 0: |X|^2), CrossSpectralDensity
+ * (mode 1: conj(X) Y, scipy csd) and SpectralCoherence (mode 2:
+ * |Pxy|^2 / (Pxx Pyy), scipy coherence). */
+static Expr* welch_core(Expr* res, const char* head, int mode) {
     const Expr *o_fs = NULL, *o_win = NULL, *o_seg = NULL, *o_ov = NULL, *o_nfft = NULL,
                *o_dt = NULL, *o_sc = NULL, *o_one = NULL, *o_avg = NULL;
     const OptEntry ents[9] = {
@@ -315,14 +324,22 @@ Expr* builtin_welch_spectrum(Expr* res) {
         { "Detrend", &o_dt, NULL }, { "Scaling", &o_sc, NULL }, { "OneSided", &o_one, NULL },
         { "Average", &o_avg, NULL } };
     size_t argc = res->data.function.arg_count;
-    if (!options_extract(res, "WelchSpectrum", ents, 9, &argc)) return NULL;
-    if (argc != 1) return NULL;
-    SigBuf xb;
+    if (!options_extract(res, head, ents, mode == 2 ? 6 : 9, &argc)) return NULL;
+    if (argc != (mode == 0 ? 1u : 2u)) return NULL;
+    SigBuf xb, yb;
+    memset(&yb, 0, sizeof yb);
     if (!sig_buf_ingest(res->data.function.args[0], SIG_RANK1 | SIG_COMPLEX | SIG_NONEMPTY, &xb)) return NULL;
+    if (mode > 0 && !sig_buf_ingest(res->data.function.args[1], SIG_RANK1 | SIG_COMPLEX | SIG_NONEMPTY, &yb)) {
+        sig_buf_free(&xb);
+        return NULL;
+    }
     #define AUTO(o) (!(o) || ((o)->type == EXPR_SYMBOL && (o)->data.symbol.name == SYM_Automatic))
-    #define BAD(name) do { mth_message("WelchSpectrum", "optx", "Invalid setting for the option %s.", name); \
-                           sig_buf_free(&xb); return NULL; } while (0)
+    #define BAD(name) do { mth_message(head, "optx", "Invalid setting for the option %s.", name); \
+                           sig_buf_free(&xb); sig_buf_free(&yb); return NULL; } while (0)
+    /* scipy pads the shorter of x and y with zeros */
     int64_t L = xb.n;
+    if (mode > 0 && yb.n > L) L = yb.n;
+    bool cplx = xb.cplx || (mode > 0 && yb.cplx);
     double fs = 1.0;
     if (!AUTO(o_fs) && (!sig_scalar_real(o_fs, &fs) || !(fs > 0.0))) BAD("SamplingFrequency");
     int64_t nps = L < 256 ? L : 256;
@@ -351,20 +368,20 @@ Expr* builtin_welch_spectrum(Expr* res) {
         else BAD("Detrend");
     }
     bool density = true;
-    if (!AUTO(o_sc)) {
+    if (mode != 2 && !AUTO(o_sc)) {
         if (o_sc->type == EXPR_STRING && strcmp(o_sc->data.string, "Density") == 0) density = true;
         else if (o_sc->type == EXPR_STRING && strcmp(o_sc->data.string, "Spectrum") == 0) density = false;
         else BAD("Scaling");
     }
-    bool onesided = !xb.cplx;
-    if (!AUTO(o_one)) {
+    bool onesided = !cplx;
+    if (mode != 2 && !AUTO(o_one)) {
         if (o_one->type == EXPR_SYMBOL && o_one->data.symbol.name == SYM_True) onesided = true;
         else if (o_one->type == EXPR_SYMBOL && o_one->data.symbol.name == SYM_False) onesided = false;
         else BAD("OneSided");
-        if (onesided && xb.cplx) BAD("OneSided");
+        if (onesided && cplx) BAD("OneSided");
     }
     bool median = false;
-    if (!AUTO(o_avg)) {
+    if (mode != 2 && !AUTO(o_avg)) {
         if (o_avg->type == EXPR_STRING && strcmp(o_avg->data.string, "Mean") == 0) median = false;
         else if (o_avg->type == EXPR_STRING && strcmp(o_avg->data.string, "Median") == 0) median = true;
         else BAD("Average");
@@ -384,61 +401,77 @@ Expr* builtin_welch_spectrum(Expr* res) {
     int64_t step = nps - nov;
     int64_t nseg = (L - nov) / step;
     int64_t nout = onesided ? nfft / 2 + 1 : nfft;
-    double* seg = malloc((size_t)nfft * 2 * sizeof(double));
-    double* all = malloc((size_t)(nseg * nout) * sizeof(double));
+    int nsig = mode == 0 ? 1 : 2;
+    double* seg[2];
+    seg[0] = malloc((size_t)nfft * 2 * sizeof(double));
+    seg[1] = malloc((size_t)nfft * 2 * sizeof(double));
+    /* per segment: [0] the (cross) spectrum re, im; for coherence also Pxx, Pyy */
+    int nacc = mode == 2 ? 4 : 2;
+    double* all = calloc((size_t)(nseg * nout * nacc), sizeof(double));
     for (int64_t s = 0; s < nseg; s++) {
         int64_t s0 = s * step;
-        /* detrend the segment (real and imaginary parts alike) */
-        for (int part = 0; part < (xb.cplx ? 2 : 1); part++) {
-            double mean = 0.0, slope = 0.0;
-            if (dtk == 1) {
-                for (int64_t k = 0; k < nps; k++)
-                    mean += xb.cplx ? xb.data[2*(s0+k)+part] : xb.data[s0+k];
-                mean /= (double)nps;
-            } else if (dtk == 2 && nps > 1) {
-                double st = 0, sy = 0, stt = 0, sty = 0;
-                for (int64_t k = 0; k < nps; k++) {
-                    double y = xb.cplx ? xb.data[2*(s0+k)+part] : xb.data[s0+k], t = (double)k;
-                    st += t; sy += y; stt += t * t; sty += t * y;
+        for (int q = 0; q < nsig; q++) {
+            const SigBuf* b = q == 0 ? &xb : &yb;
+            double* g = seg[q];
+            #define V(k, part) ((s0 + (k)) < b->n ? (b->cplx ? b->data[2*(s0+(k))+(part)] : ((part) ? 0.0 : b->data[s0+(k)])) : 0.0)
+            for (int part = 0; part < 2; part++) {
+                double mean = 0.0, slope = 0.0;
+                if (dtk == 1) {
+                    for (int64_t k = 0; k < nps; k++) mean += V(k, part);
+                    mean /= (double)nps;
+                } else if (dtk == 2 && nps > 1) {
+                    double st = 0, sy = 0, stt = 0, sty = 0;
+                    for (int64_t k = 0; k < nps; k++) {
+                        double yv = V(k, part), t = (double)k;
+                        st += t; sy += yv; stt += t * t; sty += t * yv;
+                    }
+                    double nn = (double)nps;
+                    slope = (nn * sty - st * sy) / (nn * stt - st * st);
+                    mean = (sy - slope * st) / nn;
                 }
-                double nn = (double)nps;
-                slope = (nn * sty - st * sy) / (nn * stt - st * st);
-                mean = (sy - slope * st) / nn;
+                for (int64_t k = 0; k < nps; k++) g[2*k+part] = (V(k, part) - (mean + slope * (double)k)) * w[k];
             }
-            for (int64_t k = 0; k < nps; k++) {
-                double y = xb.cplx ? xb.data[2*(s0+k)+part] : xb.data[s0+k];
-                y -= mean + slope * (double)k;
-                seg[2*k+part] = y * w[k];
-            }
-            if (!xb.cplx) for (int64_t k = 0; k < nps; k++) seg[2*k+1] = 0.0;
+            #undef V
+            for (int64_t k = nps; k < nfft; k++) { g[2*k] = 0.0; g[2*k+1] = 0.0; }
+            sig_fft_c2c(g, nfft, -1);
         }
-        for (int64_t k = nps; k < nfft; k++) { seg[2*k] = 0.0; seg[2*k+1] = 0.0; }
-        sig_fft_c2c(seg, nfft, -1);
+        const double* X = seg[0];
+        const double* Y = nsig == 2 ? seg[1] : seg[0];
         for (int64_t k = 0; k < nout; k++) {
-            double p = (seg[2*k] * seg[2*k] + seg[2*k+1] * seg[2*k+1]) * scale;
-            if (onesided && k > 0 && !(nfft % 2 == 0 && k == nfft / 2)) p *= 2.0;
-            all[s * nout + k] = p;
+            double m2 = (onesided && k > 0 && !(nfft % 2 == 0 && k == nfft / 2)) ? 2.0 : 1.0;
+            double* a = all + (size_t)(s * nout + k) * (size_t)nacc;
+            /* conj(X) Y */
+            a[0] = (X[2*k] * Y[2*k] + X[2*k+1] * Y[2*k+1]) * scale * m2;
+            a[1] = (X[2*k] * Y[2*k+1] - X[2*k+1] * Y[2*k]) * scale * m2;
+            if (mode == 2) {
+                a[2] = (X[2*k] * X[2*k] + X[2*k+1] * X[2*k+1]) * scale * m2;
+                a[3] = (Y[2*k] * Y[2*k] + Y[2*k+1] * Y[2*k+1]) * scale * m2;
+            }
         }
     }
-    double* P = malloc((size_t)nout * sizeof(double));
+    /* average over the segments */
+    double* P = malloc((size_t)nout * (size_t)nacc * sizeof(double));
     if (!median) {
-        for (int64_t k = 0; k < nout; k++) {
-            double acc = 0.0;
-            for (int64_t s = 0; s < nseg; s++) acc += all[s * nout + k];
-            P[k] = acc / (double)nseg;
-        }
+        for (int64_t k = 0; k < nout; k++)
+            for (int j = 0; j < nacc; j++) {
+                double acc = 0.0;
+                for (int64_t s = 0; s < nseg; s++) acc += all[(size_t)(s * nout + k) * (size_t)nacc + (size_t)j];
+                P[k * nacc + j] = acc / (double)nseg;
+            }
     } else {
-        /* scipy's _median_bias: 1 + sum_{i=1}^{(n-1)/2} (1/(2i+1) - 1/(2i)) */
+        /* scipy's _median_bias: 1 + sum_{i=1}^{(n-1)/2} (1/(2i+1) - 1/(2i));
+         * complex: the medians of the real and imaginary parts */
         double bias = 1.0;
         for (int64_t i = 1; i <= (nseg - 1) / 2; i++)
             bias += 1.0 / (2.0 * (double)i + 1.0) - 1.0 / (2.0 * (double)i);
         double* col = malloc((size_t)nseg * sizeof(double));
-        for (int64_t k = 0; k < nout; k++) {
-            for (int64_t s = 0; s < nseg; s++) col[s] = all[s * nout + k];
-            qsort(col, (size_t)nseg, sizeof(double), cmp_d);
-            double med = (nseg % 2) ? col[nseg / 2] : 0.5 * (col[nseg / 2 - 1] + col[nseg / 2]);
-            P[k] = med / bias;
-        }
+        for (int64_t k = 0; k < nout; k++)
+            for (int j = 0; j < nacc; j++) {
+                for (int64_t s = 0; s < nseg; s++) col[s] = all[(size_t)(s * nout + k) * (size_t)nacc + (size_t)j];
+                qsort(col, (size_t)nseg, sizeof(double), cmp_d);
+                double med = (nseg % 2) ? col[nseg / 2] : 0.5 * (col[nseg / 2 - 1] + col[nseg / 2]);
+                P[k * nacc + j] = med / bias;
+            }
         free(col);
     }
     /* frequencies: rfftfreq (one-sided) or fftfreq order (two-sided) */
@@ -447,14 +480,36 @@ Expr* builtin_welch_spectrum(Expr* res) {
         int64_t kk = (!onesided && k >= (nfft + 1) / 2) ? k - nfft : k;
         f[k] = (double)kk * fs / (double)nfft;
     }
-    double* out = malloc((size_t)(2 * nout) * sizeof(double));
-    memcpy(out, f, (size_t)nout * sizeof(double));
-    memcpy(out + nout, P, (size_t)nout * sizeof(double));
-    free(f); free(P); free(all); free(seg); free(w);
-    int64_t dims[2] = { 2, nout };
-    Expr* r = sig_emit(xb.like, 2, dims, out, false);
+    Expr* r;
+    if (mode == 1) {
+        /* {f, Pxy}: a real and a complex vector */
+        double* pc = malloc((size_t)(2 * nout) * sizeof(double));
+        for (int64_t k = 0; k < nout; k++) { pc[2*k] = P[k * nacc]; pc[2*k+1] = P[k * nacc + 1]; }
+        Expr* ef = sig_emit_vec(NULL, nout, f, false);
+        Expr* ep = sig_emit_vec(NULL, nout, pc, true);
+        r = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ ef, ep }, 2);
+    } else {
+        double* out = malloc((size_t)(2 * nout) * sizeof(double));
+        memcpy(out, f, (size_t)nout * sizeof(double));
+        for (int64_t k = 0; k < nout; k++) {
+            if (mode == 0) out[nout + k] = P[k * nacc];
+            else {
+                double re = P[k * nacc], im = P[k * nacc + 1];
+                out[nout + k] = (re * re + im * im) / (P[k * nacc + 2] * P[k * nacc + 3]);
+            }
+        }
+        free(f);
+        int64_t dims[2] = { 2, nout };
+        r = sig_emit(xb.like, 2, dims, out, false);
+    }
+    free(P); free(all); free(seg[0]); free(seg[1]); free(w);
     sig_buf_free(&xb);
+    sig_buf_free(&yb);
     return r;
     #undef AUTO
     #undef BAD
 }
+
+Expr* builtin_welch_spectrum(Expr* res)          { return welch_core(res, "WelchSpectrum", 0); }
+Expr* builtin_cross_spectral_density(Expr* res)  { return welch_core(res, "CrossSpectralDensity", 1); }
+Expr* builtin_spectral_coherence(Expr* res)      { return welch_core(res, "SpectralCoherence", 2); }

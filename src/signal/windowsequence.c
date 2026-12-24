@@ -18,7 +18,8 @@
  *     "Parzen", "Cosine", "Lanczos", {"Kaiser", beta}, {"Gaussian", sigma},
  *     {"Tukey", alpha}, {"Exponential", tau}, {"GeneralHamming", alpha},
  *     {"GeneralCosine", {a0, a1, ...}}, {"DolphChebyshev", attenuation dB},
- *     {"Taylor", nbar, sll} (MATLAB taylorwin / scipy taylor).
+ *     {"Taylor", nbar, sll} (MATLAB taylorwin / scipy taylor), {"DPSS", NW} (scipy
+ *     windows.dpss: the most concentrated Slepian taper, norm "approximate").
  *
  *   KaiserWindowParameters[a, w]   {numtaps, beta} of the Kaiser window that
  *                                  meets an attenuation of a dB with a
@@ -28,6 +29,7 @@
 #include "signal_internal.h"
 #include "sig_buf.h"
 #include "sig_design.h"
+#include "sig_dpss.h"
 #include "sig_fft.h"
 
 #include <math.h>
@@ -238,6 +240,12 @@ static bool named_window(const char* nm, const double* par, int np, const double
                 w[n] = 1.0;
         }
         return true;
+    }
+    if (IS("DPSS")) {
+        /* scipy windows.dpss(M, NW): the most concentrated Slepian taper,
+         * norm 'approximate' */
+        if (np != 1 || !(par[0] > 0.0) || !(par[0] < (double)M / 2.0)) return false;
+        return sig_dpss(M, par[0], 1, true, false, w, NULL);
     }
     if (IS("DolphChebyshev")) {
         if (np != 1) return false;
