@@ -739,6 +739,69 @@ void test_contour_height_range(void) {
     assert_eval_leak_free("ContourPlot[x, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 5, PlotRange -> {0, 1}]");
 }
 
+/* ---- Review of #240: cases its own tests did not reach ---- */
+void test_review240_show_option_lists(void) {
+    assert_eval_eq("g = Plot[x, {x, 0, 1}]; Show[g, {}] === Show[g]", "True", 0);
+    assert_eval_eq("Show[g, {PlotRange :> All}] === Show[g, PlotRange :> All]", "True", 0);
+    assert_eval_eq("Show[g, {{Axes -> False}, Frame -> True}] === Show[g, Axes -> False, Frame -> True]",
+                   "True", 0);
+    assert_eval_eq("Clear[g]", "Null", 0);
+}
+
+void test_review240_exact_samples_other_heads(void) {
+    assert_eval_eq("f[_] := Pi; Count[ContourPlot[f[x] + x, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 5], "
+                   "_Line, Infinity] > 0", "True", 0);
+    assert_eval_eq("Count[DensityPlot[f[x], {x, 0, 1}, {y, 0, 1}, PlotPoints -> 5], _Rectangle, Infinity] > 0",
+                   "True", 0);
+    assert_eval_eq("Clear[f]", "Null", 0);
+}
+
+void test_review240_padding_only_for_numeric_range(void) {
+    assert_eval_eq("Cases[Plot[x, {x, 0, 1}, PlotRange -> All], (PlotRangePadding -> v_) :> v, Infinity]",
+                   "{}", 0);
+}
+
+void test_review240_one_curve_per_table_row(void) {
+    /* Each row wraps one tuple, so the count of curves equals the rows. */
+    assert_eval_eq("Count[ParametricPlot[Table[{{t, a}}, {a, 0, 2}], {t, 0, 1}], _Line, Infinity]", "3", 0);
+    assert_eval_eq("Count[ParametricPlot3D[Table[{{Cos[t], Sin[t], a}}, {a, 0, 2}], {t, 0, 1}], "
+                   "_Line, Infinity]", "3", 0);
+    assert_eval_eq("Count[ParametricPlot[{{t, t^2}}, {t, 0, 1}], _Line, Infinity]", "1", 0);
+    assert_eval_leak_free("ParametricPlot[Table[{{t, a}}, {a, 0, 2}], {t, 0, 1}]");
+}
+
+void test_review240_pole_exclusions(void) {
+    assert_eval_eq("Count[Plot[Cot[x], {x, 0.1, 6}], _Line, Infinity]", "2", 0);
+    assert_eval_eq("Count[Plot[Sec[x], {x, 0, 6}], _Line, Infinity]", "3", 0);
+    assert_eval_eq("Count[Plot[Csc[x], {x, 0.1, 6}], _Line, Infinity]", "2", 0);
+    /* Poles have their own budget: seventeen reciprocals with no pole in
+     * range must not crowd out Floor's two jumps. */
+    assert_eval_eq("Count[Plot[Evaluate[Sum[1/(x + k), {k, 101, 117}]] + Floor[x], {x, 0, 3}], "
+                   "_Line, Infinity]", "3", 0);
+    /* Thousands of poles share the point budget instead of each piece
+     * taking the full grid (694 050 points before; 2 256 with no split). */
+    assert_eval_eq("p = Plot[Tan[1000 x], {x, 0, 10}]; "
+                   "Length[Flatten[Cases[p, Line[q_] :> q, Infinity], 1]] < 200000", "True", 0);
+    assert_eval_eq("Count[Plot[Tan[100 x], {x, 0, 10}], _Line, Infinity] > 300", "True", 0);
+    assert_eval_eq("Clear[p]", "Null", 0);
+}
+
+void test_review240_contour_band_scalar_only(void) {
+    /* An equation's level is the zero of lhs - rhs: a height band must not
+     * hide it, and a list of bodies keeps PlotRange as a Graphics range. */
+    assert_eval_eq("Count[ContourPlot[x^2 + y^2 == 4, {x, -3, 3}, {y, -3, 3}, PlotRange -> {1, 2}, "
+                   "PlotPoints -> 20], _Line, Infinity] > 0", "True", 0);
+    assert_eval_eq("Options[ContourPlot[{x == y, x == -y}, {x, -3, 3}, {y, -3, 3}, PlotRange -> {-1, 1}, "
+                   "PlotPoints -> 10], PlotRange]", "{PlotRange -> {-1, 1}}", 0);
+    assert_eval_eq("Count[ContourPlot[1, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 5], _Line, Infinity]", "0", 0);
+    assert_eval_eq("Head[ContourPlot[Sqrt[-1 - x^2], {x, 0, 1}, {y, 0, 1}, PlotPoints -> 5]]", "Graphics", 0);
+}
+
+void test_review240_histogram_pdf_area(void) {
+    assert_eval_eq("Total[Cases[Histogram[{0.1, 0.2, 0.6, 1.1, 1.3, 1.9}, {0, 2, 0.5}, \"PDF\"], "
+                   "Rectangle[{a_, _}, {b_, c_}] :> (b - a) c, Infinity]]", "1.0", 0);
+}
+
 int main(void) {
     setenv("MATHILDA_NO_GRAPHICS_WINDOW", "1", 1);
     symtab_init();
@@ -787,6 +850,14 @@ int main(void) {
     TEST(test_histogram_heights);
 
     TEST(test_contour_height_range);
+
+    TEST(test_review240_show_option_lists);
+    TEST(test_review240_exact_samples_other_heads);
+    TEST(test_review240_padding_only_for_numeric_range);
+    TEST(test_review240_one_curve_per_table_row);
+    TEST(test_review240_pole_exclusions);
+    TEST(test_review240_contour_band_scalar_only);
+    TEST(test_review240_histogram_pdf_area);
 
     printf("All graphics option tests passed.\n");
     return 0;

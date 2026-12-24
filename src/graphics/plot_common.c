@@ -1168,18 +1168,24 @@ Expr* plot_parametric_body(const Expr* res, bool two_iter, size_t dim) {
 
     Expr** row = body->data.function.args;
     size_t count = 0;
+    /* unwrap: some row is not already a single tuple.  A table with one
+     * curve per row ({{t, a}} for each a) has count == rows and must still
+     * be unwrapped, so the test is on the rows' shape, not on the count. */
+    bool unwrap = false;
     for (size_t i = 0; i < rows; i++) {
         size_t n = row[i]->data.function.arg_count;
         if (nested && list_of_lists(row[i])) {
             for (size_t j = 0; j < n; j++)
                 if (row[i]->data.function.args[j]->data.function.arg_count != dim) return rd;
             count += n;
+            unwrap = true;
         } else {
             if (!n || n % dim) return rd;
             count += n / dim;
+            if (n != dim) unwrap = true;
         }
     }
-    if (count == rows) return rd;
+    if (!unwrap) return rd;
 
     Expr** tuples = malloc(count * sizeof(*tuples));
     size_t k = 0;
