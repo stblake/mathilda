@@ -577,12 +577,29 @@ static Expr* zpk_model_expr(const SigZPK* f, const char* v, const Expr* tau) {
  * zero-pole-gain arithmetic (scipy bilinear_zpk), answered in factored form.
  * NULL: not this case (the package answers). */
 static Expr* num_to_discrete(const Expr* sys, const Expr* tau_e, const Expr* zvar, const Expr* method) {
-    if (!(method->type == EXPR_SYMBOL && method->data.symbol.name == SYM_Automatic) &&
-        !(method->type == EXPR_STRING && strcmp(method->data.string, "BilinearTransform") == 0))
-        return NULL;
+    /* "BilinearTransform" (or Automatic), or {"BilinearTransform",
+     * "CriticalFrequency" -> w}: s = (w / Tan[w tau/2]) (z - 1)/(z + 1), the
+     * prewarped rule, is the bilinear transform at 2 fs = w / tan(w tau/2) */
+    double wc = 0.0;
+    bool plain = (method->type == EXPR_SYMBOL && method->data.symbol.name == SYM_Automatic) ||
+                 (method->type == EXPR_STRING && strcmp(method->data.string, "BilinearTransform") == 0);
+    if (!plain) {
+        if (!head_is(method, "List") || method->data.function.arg_count != 2) return NULL;
+        const Expr* nm = method->data.function.args[0];
+        const Expr* ru = method->data.function.args[1];
+        double im0;
+        if (nm->type != EXPR_STRING || strcmp(nm->data.string, "BilinearTransform") != 0 ||
+            !head_is(ru, "Rule") || ru->data.function.arg_count != 2 ||
+            ru->data.function.args[0]->type != EXPR_STRING ||
+            strcmp(ru->data.function.args[0]->data.string, "CriticalFrequency") != 0 ||
+            !num_value(ru->data.function.args[1], &wc, &im0) || im0 != 0.0 || !(wc > 0.0))
+            return NULL;
+    }
     if (zvar->type != EXPR_SYMBOL || !has_real(sys)) return NULL;
     double tau, im;
     if (!num_value(tau_e, &tau, &im) || im != 0.0 || !(tau > 0.0)) return NULL;
+    double fs = plain ? 1.0 / tau : wc / (2.0 * tan(wc * tau / 2.0));
+    if (!(fs > 0.0) || !isfinite(fs)) return NULL;
     NumModel m;
     if (!num_model(sys, &m)) return NULL;
     size_t optfrom = m.zpk_form ? 3 : 2;
@@ -590,7 +607,7 @@ static Expr* num_to_discrete(const Expr* sys, const Expr* tau_e, const Expr* zva
     SigZPK f;
     double gi;
     if (m.tau == 0.0 && !other_options(sys, optfrom) && num_zpk(&m, &f, &gi)) {
-        if (gi == 0.0 && sig_bilinear_zpk(&f, 1.0 / tau))
+        if (gi == 0.0 && sig_bilinear_zpk(&f, fs))
             r = zpk_model_expr(&f, zvar->data.symbol.name, tau_e);
         sig_zpk_free(&f);
     }

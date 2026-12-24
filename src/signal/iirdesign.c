@@ -41,6 +41,7 @@
 #include <string.h>
 
 #include "eval.h"
+#include "symtab.h"
 #include "message.h"
 #include "options.h"
 #include "parse.h"
@@ -389,17 +390,48 @@ Expr* builtin_bessel_filter_model(Expr* res)      { return design_head(res, F_BE
 /* ---- notch, peak, comb ---------------------------------------------------------------- */
 
 /* sum c[k] z^(N - k), k = 0 .. N */
-static Expr* zpoly(const double* c, int64_t N, const Expr* z) {
+/* sum c[k] z^(N-k) built directly in the evaluator's canonical form --
+ * ascending powers, the constant first, c 1.0 kept (as Plus and Times leave
+ * them) -- and stamped as a fixed point when z has no value, so neither this
+ * head nor the evaluator re-canonicalises it (that evaluation was 95% of
+ * NotchFilterModel: 10 us a call, scipy's iirnotch 5 us). The test suite
+ * checks it against the evaluated form. */
+static Expr* zpoly_canon(const double* c, int64_t N, const Expr* z) {
+    bool stamp = z->type == EXPR_SYMBOL && !symtab_get_own_values(z->data.symbol.name);
     Expr** t = malloc((size_t)(N + 1) * sizeof(Expr*));
     size_t nt = 0;
-    for (int64_t k = 0; k <= N; k++) {
-        if (c[k] == 0.0) continue;
-        t[nt++] = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_new_real(c[k]),
-            expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ expr_copy((Expr*)z), expr_new_integer(N - k) }, 2) }, 2);
+    for (int64_t p = 0; p <= N; p++) {
+        double v = c[N - p];
+        if (v == 0.0) continue;
+        Expr* term;
+        if (p == 0) term = expr_new_real(v);
+        else {
+            Expr* zp = (p == 1) ? expr_copy((Expr*)z)
+                     : expr_new_function(expr_new_symbol(SYM_Power),
+                                         (Expr*[]){ expr_copy((Expr*)z), expr_new_integer(p) }, 2);
+            if (stamp && p > 1) eval_mark_fixed_point(zp);
+            term = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_new_real(v), zp }, 2);
+            if (stamp) eval_mark_fixed_point(term);
+        }
+        t[nt++] = term;
     }
-    Expr* r = expr_new_function(expr_new_symbol(SYM_Plus), t, nt);
+    Expr* r;
+    if (nt == 0) r = expr_new_integer(0);
+    else if (nt == 1) r = t[0];
+    else {
+        r = expr_new_function(expr_new_symbol(SYM_Plus), t, nt);
+        if (stamp) eval_mark_fixed_point(r);
+    }
     free(t);
     return r;
+}
+
+/* model() without evaluating the two polynomials (built canonical above). */
+static Expr* model_canon(Expr* num, Expr* den, Expr* var, double tau) {
+    Expr* pair = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ wrap2(num), wrap2(den) }, 2);
+    Expr* rule = expr_new_function(expr_new_symbol(SYM_Rule), (Expr*[]){
+        expr_new_symbol("SamplingPeriod"), tau == 1.0 ? expr_new_integer(1) : expr_new_real(tau) }, 2);
+    return expr_new_function(expr_new_symbol("TransferFunctionModel"), (Expr*[]){ pair, var, rule }, 3);
 }
 
 static bool w0q(const Expr* e, double* w0, double* q) {
@@ -421,7 +453,7 @@ static Expr* notch_peak(Expr* res, bool peak) {
     double b[3], a[3] = { 1.0, -2.0 * gain * cos(w0), 2.0 * gain - 1.0 };
     if (peak) { b[0] = 1.0 - gain; b[1] = 0.0; b[2] = -(1.0 - gain); }
     else      { b[0] = gain; b[1] = -2.0 * cos(w0) * gain; b[2] = gain; }
-    Expr* r = model(zpoly(b, 2, z), zpoly(a, 2, z), z, 1.0);
+    Expr* r = model_canon(zpoly_canon(b, 2, z), zpoly_canon(a, 2, z), z, 1.0);
     return r;
 }
 
@@ -467,7 +499,7 @@ Expr* builtin_comb_filter_model(Expr* res) {
     double* a = calloc((size_t)N + 1, sizeof(double));
     b[0] = bx; b[N] = neg ? -cxv : cxv;
     a[0] = 1.0; a[N] = neg ? -ax : ax;
-    Expr* r = model(zpoly(b, N, z), zpoly(a, N, z), z, 1.0);
+    Expr* r = model_canon(zpoly_canon(b, N, z), zpoly_canon(a, N, z), z, 1.0);
     free(b); free(a);
     return r;
 }

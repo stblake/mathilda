@@ -139,9 +139,27 @@ static void test_leaks(void) {
     }
 }
 
+/* NotchFilterModel & co build their polynomials in canonical form without
+ * evaluating them (v0.7421): they must equal the evaluated form exactly, and
+ * the prewarped bilinear design keeps (1, 2, 1) sections. */
+static void test_canonical_builders(void) {
+    const char* ms[] = { "NotchFilterModel[{0.3, 30}]", "PeakFilterModel[{0.7, 3}]",
+                         "CombFilterModel[{2 Pi/8, 30}]", "CombFilterModel[{\"Peak\", 2 Pi/10, 5.}]",
+                         "NotchFilterModel[{0.3, 30}, w]" };
+    for (size_t i = 0; i < sizeof ms / sizeof ms[0]; i++) {
+        char buf[512];
+        snprintf(buf, sizeof buf, "With[{f = %s[[1]]}, f === ToExpression[ToString[FullForm[f]]]]", ms[i]);
+        sig_assert_true(buf);
+    }
+    sig_assert_true("First[ToSecondOrderSections[ToDiscreteTimeModel[ButterworthFilterModel[{8, 0.3}], 1,"
+                    " Method -> {\"BilinearTransform\", \"CriticalFrequency\" -> 0.3}]]][[2 ;; 4, 1 ;; 3]]"
+                    " === ConstantArray[{1., 2., 1.}, 3]");
+}
+
 int main(void) {
     symtab_init();
     core_init();
+    TEST(test_canonical_builders);
     TEST(test_designs);
     TEST(test_wl);
     TEST(test_notch);

@@ -591,6 +591,9 @@ answers:
 - **The value threshold** compares the blurred value at scale `σt` (default 0,
   which is the data's own value). It is inclusive.
 - **Default:** `σ = 2/3`. WL's default lies in `(0.6622, 0.6691]`.
+- scipy's `find_peaks` selection options (`Height`, `Threshold`, `Distance`,
+  `Prominence`, `Width`, `PlateauSize`) belong to `SignalPeaks` (below), not to
+  WL's `FindPeaks`, whose arguments are the scale-space `σ`, `s` and `t`.
 - **Output:** positions and values are the **original** peak's. A plateau
   reports its midpoint (`5/2`), exact data reports exact values, and the ends
   are reflected.

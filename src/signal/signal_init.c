@@ -189,10 +189,12 @@ void signal_init(void) {
         "Average -> \"Mean\"}");
     symtab_add_builtin("FindPeaks", builtin_find_peaks);
     sig_setup("FindPeaks", 0,
-        "FindPeaks[list] gives {{position, value}, ...} for the peaks of list. FindPeaks[list, sigma, s, t] "
-        "blurs with a Gaussian of scale sigma (default 1), keeps peaks of sharpness (minus the second "
-        "difference) at least s and of value at least t. A plateau reports its midpoint; the ends count "
-        "(reflected).", "{InterpolationOrder -> 1, Padding -> \"Reflected\"}");
+        "FindPeaks[list] gives {{position, value}, ...} for the peaks of list that survive Gaussian "
+        "blurring (scale space). FindPeaks[list, sigma, s, t] blurs at scale sigma (default 2/3), keeps "
+        "peaks of sharpness (minus the second difference) at least s and of value at least t. A plateau "
+        "reports its midpoint; the ends count (reflected). For scipy.signal.find_peaks and its selection "
+        "options (Height, Threshold, Distance, Prominence, Width, PlateauSize) see SignalPeaks.",
+        "{InterpolationOrder -> 1, Padding -> \"Reflected\"}");
     symtab_add_builtin("PeakDetect", builtin_peak_detect);
     sig_setup("PeakDetect", 0,
         "PeakDetect[list, sigma, s, t] gives 1 at the samples of the peaks FindPeaks[list, sigma, s, t] "
@@ -202,7 +204,8 @@ void signal_init(void) {
         "SignalPeaks[x] gives {{position, value}, ...} for the interior local maxima of x, a plateau at "
         "its middle sample (scipy.signal.find_peaks). Options Height, Threshold, Distance, Prominence, "
         "Width, PlateauSize (each a minimum or {min, max}), WindowLength (for prominences) and "
-        "RelativeHeight (the level of a width, 0.5).",
+        "RelativeHeight (the level of a width, 0.5). PeakProminences and PeakWidths measure given peaks; "
+        "FindPeaks is the WL scale-space peak finder.",
         "{Height -> None, Threshold -> None, Distance -> None, Prominence -> None, Width -> None, "
         "PlateauSize -> None, WindowLength -> None, RelativeHeight -> 0.5}");
     symtab_add_builtin("PeakProminences", builtin_peak_prominences);
