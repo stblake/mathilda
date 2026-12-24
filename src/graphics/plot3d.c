@@ -116,7 +116,7 @@ bool plot3d_split_options(Expr* res, size_t dim, Plot3DSampleOpts* sopts,
         Expr* rhs = arg->data.function.args[1];
         const char* name = (lhs->type == EXPR_SYMBOL) ? lhs->data.symbol.name : NULL;
 
-        if (dim == 3 && name == intern_symbol("BoundaryStyle")) {
+        if (dim == 3 && name == SYM_BoundaryStyle) {
             sopts->boundary = rhs;
         } else if (dim == 3 && name == SYM_Contours) {
             sopts->contours = rhs;
@@ -154,7 +154,12 @@ bool plot3d_split_options(Expr* res, size_t dim, Plot3DSampleOpts* sopts,
         } else if (name == SYM_MeshStyle) {
             sopts->mesh_style = rhs;
         } else if (name == SYM_RegionFunction) {
-            sopts->region_function = rhs;
+            /* RegionFunction -> None is the default (no restriction), not a
+             * function that rejects every point. */
+            Expr* v = evaluate(rhs);
+            bool none = v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_None;
+            expr_free(v);
+            sopts->region_function = none ? NULL : rhs;
         } else if (name == SYM_ColorFunction) {
             sopts->color_function = rhs;
         } else if (name == SYM_ColorFunctionScaling) {

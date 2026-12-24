@@ -732,7 +732,7 @@ Expr* builtin_regionplot(Expr* res) {
     Expr* result = NULL;
     Expr** args = malloc(argc * sizeof(*args));
     size_t n = 3;
-    const char* boundary = intern_symbol("BoundaryStyle");
+    const char* boundary = SYM_BoundaryStyle;
     for (size_t i = 3; i < argc; i++) {
         if (!is_rule_arg(a[i])) goto done;
         Expr* lhs = a[i]->data.function.args[0];

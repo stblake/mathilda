@@ -100,6 +100,15 @@ Expr* eval_color_function3(Expr* color_fn,
  * return (the plot ends there, as at a sample). */
 Expr* plot_redispatch_list_body(const Expr* res, size_t nspecs);
 
+/* The evaluation plot_redispatch_list_body performs, without its List
+ * test: res's first argument evaluated under Block[{vars}, Quiet[Hold[...]]]
+ * and returned unheld (a new reference), or NULL when a spec is malformed.
+ * When the body raises a Throw / Abort the unwind sentinel is returned
+ * instead, with eval_unwind_pending() true: the caller returns it as is.
+ * For a caller that classifies the body by its head (ContourPlot3D's Equal,
+ * RegionPlot3D's inequalities) and must see through a symbol holding it. */
+Expr* plot_eval_body_blocked(const Expr* res, size_t nspecs);
+
 /* As above, also unpacking rows of coordinate tuples for curves. */
 Expr* plot_parametric_body(const Expr* res, bool two_iter, size_t dim);
 
