@@ -373,6 +373,12 @@ special functions (`Sin`, `Exp`, `Gamma`, …), `Total`, `Mean`, `Min`, `Max`,
 `RandomChoice`, and the integer heads `GCD`, `LCM`, `DivisorSigma`, `EulerPhi`,
 `MoebiusMu`, `IntegerLength`, `PowerMod`, `Prime`.
 
+An exact numeric constant beside a real or complex buffer — `Pi`, `E`,
+`Sqrt[2]`, `100 Pi`, `GoldenRatio` — enters `Plus` and `Times` at its machine
+value, so `Sin[2 Pi 50 t]` over a packed `t` stays packed (v0.7424). The values
+are the List path's: `Pi 0.001` is a machine real there too. Beside an integer
+buffer the constant keeps the answer exact, `Pi Range[3]` is `{Pi, 2 Pi, 3 Pi}`.
+
 The special functions of three or four arguments thread over packed operands
 too (v0.479). That covers `LerchPhi`, Nielsen `PolyLog[n, p, z]`,
 `Hypergeometric1F1`/`2F1`, `HypergeometricU`, `WhittakerM`/`W`, `EllipticPi`,

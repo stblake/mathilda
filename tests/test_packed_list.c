@@ -1561,7 +1561,7 @@ static void test_no_two_headed_results(void) {
 void test_no_nesting_invariant(void) {
     /* THE INVARIANT, AS LIFTED (docs/design/packed_arrays.md, D3). A packed
      * node may sit inside a CONTAINER -- List, Rule, RuleDelayed, Association
-     * -- so {m, v} keeps m a buffer, as the reference does. What must never
+     * -- so {m, v} keeps m a buffer. What must never
      * happen is an unaware head meeting one: every head that is not
      * nested-aware sees the tree with its nested buffers materialised (the
      * gate for its arguments, evaluate() for what its C code evaluates). The
@@ -2434,9 +2434,24 @@ static void test_integer_pipeline_stays_packed(void) {
                    "{-9223372036854775807, 2}}", 0);
 }
 
+/* An exact numeric constant beside a machine buffer (v0.7424): Plus/Times
+ * take it at its machine value, as the List path does, so the result stays
+ * packed and equals the unpacked answer; beside an integer buffer it stays
+ * exact. */
+void test_exact_constant_scalar(void) {
+    assert_eval_eq("tq = N[Range[0, 1999]]/1000.; Developer`PackedArrayQ[Sin[2 Pi 50 tq]]", "True", 0);
+    assert_eval_eq("tq = N[Range[0, 1999]]/1000.; uq = Developer`FromPackedArray[tq];"
+                   " {Pi tq, 100 Pi tq, Sqrt[2] tq, E + tq, I Pi tq, Sqrt[-2] tq, GoldenRatio + tq} ==="
+                   " {Pi uq, 100 Pi uq, Sqrt[2] uq, E + uq, I Pi uq, Sqrt[-2] uq, GoldenRatio + uq}", "True", 0);
+    assert_eval_eq("Pi Range[3]", "{Pi, 2 Pi, 3 Pi}", 0);
+    assert_eval_eq("Developer`PackedArrayQ[Pi Range[2000]]", "False", 0);
+}
+
 int main(void) {
     symtab_init();
     core_init();
+
+    TEST(test_exact_constant_scalar);
 
     TEST(test_invisible_across_ranks_and_dtypes);
     TEST(test_complex_buffers_sameq_and_scalars);

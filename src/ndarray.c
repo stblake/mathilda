@@ -1020,6 +1020,27 @@ static bool real_scalar_value(const Expr* e, double* re) {
 static bool scalar_value(const Expr* e, double* re, double* im, bool* is_cplx) {
     *im = 0.0; *is_cplx = false;
     if (real_scalar_value(e, re)) return true;
+    /* An exact numeric constant -- Pi, E, Sqrt[2], 100 Pi -- at its machine
+     * value. Against a machine buffer it is what the element path computes
+     * anyway (Pi 0.001 is a machine Real), so Sin[2 Pi 50 t] stays on the
+     * buffer: before, the symbolic factor sent the product down the List
+     * path, 1.06 s instead of 3.3 ms for 10^6 samples. An int64 buffer is
+     * unaffected: nd_op_elementwise sends any non-Integer, non-Real scalar
+     * beside exact integers to the List path, so Pi Range[3] stays exact. */
+    if (e && e->type != EXPR_REAL && expr_is_numeric_quantity(e)) {
+        Expr* v = numericalize_machine_unplanned(e);
+        bool ok = false;
+        if (v && v->type == EXPR_REAL && isfinite(v->data.real) && !numeric_machine_subnormal(v->data.real)) {
+            *re = v->data.real; ok = true;
+        } else if (v && head_is(v, SYM_Complex) && v->data.function.arg_count == 2 &&
+                   v->data.function.args[0]->type == EXPR_REAL && v->data.function.args[1]->type == EXPR_REAL &&
+                   isfinite(v->data.function.args[0]->data.real) && isfinite(v->data.function.args[1]->data.real)) {
+            *re = v->data.function.args[0]->data.real; *im = v->data.function.args[1]->data.real;
+            *is_cplx = true; ok = true;
+        }
+        expr_free(v);
+        if (ok) return true;
+    }
     /* Complex parts decode the same way: Complex[0, 1/2] (I/2) is as numeric
      * as Complex[0, 1].  Accepting only Integer/Real parts left
      * (I/2) * packedMatrix unevaluated -- neither broadcast here nor delisted
