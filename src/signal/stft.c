@@ -30,6 +30,7 @@
 #include "message.h"
 #include "parse.h"
 #include "sym_names.h"
+#include "symtab.h"
 
 static bool is_head(const Expr* e, const char* h) {
     return e && e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL
@@ -137,6 +138,13 @@ Expr* builtin_inverse_short_time_fourier(Expr* res) {
 }
 
 void sig_stft_init(void) {
+    /* The data object holds its spectrogram as a packed matrix inside an
+     * Association (nested packing, docs/design/packed_arrays.md D3): the
+     * wrapper and the inverse, which reads it back through Lookup, move it
+     * whole, so neither materialises 10^6 boxed complex numbers. */
+    symtab_set_packed_nested("ShortTimeFourier");
+    symtab_set_packed_nested("ShortTimeFourierData");
+    symtab_set_packed_nested("InverseShortTimeFourier");
     /* stfd["Key"] and stfd["Properties"]: SubValues on the data head. */
     const char* defs =
         "ShortTimeFourierData[a_Association][\"Properties\"] := "

@@ -26,10 +26,11 @@ static void flatten_rec(Expr* e, const char* h, int64_t level, Expr*** results, 
      * checksum, `N[Total[Flatten[{r}]]]` over a List of 200 result arrays, that
      * could not reduce to a number.
      *
-     * The PACKED form cannot reach here -- the no-nesting invariant means a
-     * packed node never sits inside a plain List (pack.c) -- so this is a
-     * visible-surface repair only, and Flatten[ndarray] at the top level still
-     * takes ndstruct_flatten's reshape below. */
+     * The PACKED form cannot reach here -- Flatten is not nested-aware, so
+     * the nested gate materialises any packed node below its argument
+     * (docs/design/packed_arrays.md, D3) -- so this is a visible-surface
+     * repair only, and Flatten[ndarray] at the top level still takes
+     * ndstruct_flatten's reshape below. */
     if (level != 0 && is_ndarray(e) && h == SYM_List) {
         Expr* rows = ndarray_to_nested_list(e);
         for (size_t i = 0; i < rows->data.function.arg_count; i++)

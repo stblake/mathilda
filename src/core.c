@@ -1617,6 +1617,7 @@ void core_init(void) {
         if (d) d->eval_pure = 1;
     }
     tc_register_unwind_counter(eval_builtin_depth_counter());
+    tc_register_unwind_counter(eval_c_deny_counter());
     tc_register_unwind_counter(eval_loop_depth_counter());
 #ifdef USE_MPFR
     tc_register_unwind_counter(eval_nfmemo_depth_counter());

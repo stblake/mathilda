@@ -120,6 +120,7 @@ static Expr* expr_alloc_node(void) {
         g_expr_pool = e->data.function.head;   /* pop */
         g_expr_pool_size--;
         e->hash_cache = 0;   /* recycled node: drop any stale memoized hash */
+        e->pk = 0;           /* ... and any packed-below status */
         MTH_MEM_CHARGE(sizeof(Expr));
         return e;
     }
@@ -128,7 +129,7 @@ static Expr* expr_alloc_node(void) {
         atexit(expr_pool_free_all);
     }
     e = (Expr*)malloc(sizeof(Expr));
-    if (e) { e->hash_cache = 0; MTH_MEM_CHARGE(sizeof(Expr)); }   /* fresh node: "not yet hashed" */
+    if (e) { e->hash_cache = 0; e->pk = 0; MTH_MEM_CHARGE(sizeof(Expr)); }   /* fresh node: "not yet hashed" */
     return e;
 }
 
@@ -718,6 +719,7 @@ Expr* expr_unshare(Expr* e) {
          * may have been summarised while it was still shared. */
         if (e->type == EXPR_FUNCTION && ((uintptr_t)e->data.function.index & 1))
             e->data.function.index = NULL;
+        e->pk = 0;           /* likewise the packed-below status */
         return e;
     }
 

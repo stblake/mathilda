@@ -656,12 +656,14 @@ static Expr* builtin_fromndarray(Expr* res) {
  * automatically via symtab_set_ndarray_*_kernel, and are not repeated here.
  *
  * DELIBERATELY ABSENT, and each for a reason:
- *   List, Rule, RuleDelayed, Association, Hold, HoldForm
- *       These enforce the NO-NESTING INVARIANT. Because List is not aware,
- *       {a, packed} materialises its packed element as the enclosing List is
- *       built, so a packed node can never sit inside a plain EXPR_FUNCTION
- *       tree -- which is exactly what makes the gate's O(argc) top-level scan
- *       complete rather than needing to be O(tree) on every unaware head.
+ *   Hold, HoldForm
+ *       Held code is left as it stands (and the nested gate skips held
+ *       positions). List, Rule, RuleDelayed and Association were here, as
+ *       the NO-NESTING INVARIANT, until it was lifted: they are now
+ *       CONTAINERS (marked below, after NOT_AWARE), which keep a packed
+ *       argument, while every head that is not nested-aware sees the tree
+ *       with its nested buffers materialised (docs/design/packed_arrays.md,
+ *       D3; the packed-below status byte keeps that check O(argc)).
  *   ListQ, VectorQ, MatrixQ, AtomQ, Insert, Delete, Position,
  *   ReplacePart, AppendTo, PrependTo, LeafCount, Simplify
  *       Correct by omission: they get a materialised List and answer normally.
@@ -677,8 +679,8 @@ static Expr* builtin_fromndarray(Expr* res) {
  *       Until v0.522 they tested for EXPR_FUNCTION alone, so AppendTo on any
  *       packed variable silently did nothing.
  *   Sow
- *       Its value ends up inside Reap's {value, {{...}}}, a List, so the
- *       no-nesting invariant above would materialise it there anyway.
+ *       Its value ends up inside Reap's {value, {{...}}}. Reap is not
+ *       nested-aware, so a buffer would be materialised there anyway.
  * -------------------------------------------------------------------------- */
 static void pack_mark_aware_heads(void) {
     static const char* const AWARE[] = {
@@ -1227,6 +1229,49 @@ static void pack_mark_aware_heads(void) {
     for (size_t i = 0; NOT_AWARE[i]; i++)
         symtab_clear_packed_aware(NOT_AWARE[i]);
 
+    /* NESTED-AWARE (D3 lifted; SymbolDef.packed_nested_ok): heads that may
+     * hold or move a packed list nested inside a List, Rule or Association.
+     * Every other head sees such a tree with its buffers materialised.
+     *   - The containers: they hold values and read none. They are packed-
+     *     aware and int64-exact too, because they never read an element, so a
+     *     top-level buffer argument stays one: {m, v} keeps m packed.
+     *   - Pass-through heads already on AWARE as such: assignment and control
+     *     flow move a value whole.
+     * Adding a head is a claim that its code never walks into a List child
+     * expecting a List (a packed child is EXPR_NDARRAY). */
+    static const char* const CONTAINERS[] = {
+        "List", "Rule", "RuleDelayed", "Association", NULL
+    };
+    for (size_t i = 0; CONTAINERS[i]; i++) {
+        symtab_set_packed_aware(CONTAINERS[i]);
+        symtab_get_def(CONTAINERS[i])->packed_int64_ok = 1;
+        /* 2: a container also comes to REST holding buffers (the post-gate
+         * leaves it alone); a pass-through head that declines a buffer is
+         * still materialised and retried there */
+        symtab_get_def(CONTAINERS[i])->packed_nested_ok = 2;
+    }
+    /*   - Readers that take a part whole: Part walks to a nested buffer and
+     *     hands the rest of the subscripts to ndarray_part, materialising
+     *     anything else first (part_into_nested, src/part.c); Length counts the
+     *     top level; First and Last return a child; PackedArrayQ reads a type.
+     *   - Association readers: Lookup, KeyExistsQ, Keys and Values read keys
+     *     and return values whole (src/assoc.c).
+     *   - AbsoluteTiming and Timing pair the value with a time (datetime.c). */
+    static const char* const NESTED_PASS[] = {
+        "Set", "SetDelayed", "CompoundExpression", "If", "Which", "Module", "Block", "With",
+        "Return",
+        "Part", "Length", "First", "Last", "PackedArrayQ",
+        "Lookup", "KeyExistsQ", "Keys", "Values",
+        /* evaluate their argument and return {time, value}: the value whole */
+        "AbsoluteTiming", "Timing",
+        /* SparseArray[pos -> vals] reads a packed position matrix and value
+         * vector straight out of the Rule (sparse/sparse_build.c handles an
+         * NDArray wherever it reads one); not nested-aware, the nested gate
+         * materialised 3 x 10^6 elements of a 10^6-entry array first */
+        "SparseArray", NULL
+    };
+    for (size_t i = 0; NESTED_PASS[i]; i++) symtab_set_packed_nested(NESTED_PASS[i]);
+
     /* Exact on an int64 buffer as well -- see SymbolDef.packed_int64_ok. This
      * list is deliberately short and grows only as sites are given exact int64
      * paths. Everything absent from it materialises an integer argument, which
@@ -1594,6 +1639,154 @@ static void pack_diag_dump(void) {
             "adding to\n       AWARE / INT64_OK in src/pack.c once it has one. "
             "See\n       docs/design/packed_arrays.md and "
             "docs/notes/plans/HPC_IMPROVEMENT_PLAN.md.\n");
+}
+
+/* ---- Packed buffers nested in trees (pack.h; D3 lifted) ----------------- */
+
+bool g_pack_nested_seen = false;
+
+/* A container: a List, Rule, RuleDelayed or Association node. Only these
+ * hold buffers in the new way, and the status looks through nothing else: an
+ * object a builtin built with buffers inside it (an InterpolatingFunction's
+ * tables, a mesh) is left exactly as it was before D3 was lifted -- never
+ * inspected, never rewritten. */
+static bool pk_container(const Expr* e) {
+    if (!e || e->type != EXPR_FUNCTION || e->data.function.head->type != EXPR_SYMBOL) return false;
+    const char* h = e->data.function.head->data.symbol.name;
+    return h == SYM_List || h == SYM_Rule || h == SYM_RuleDelayed || h == SYM_Association;
+}
+
+/* A child's contribution: PKB_SOME for a packed list, the cached status of a
+ * container (PKB_UNKNOWN: not yet known), PKB_NONE for anything else. */
+static int pk_child(const Expr* c) {
+    if (!c) return PKB_NONE;
+    if (c->type == EXPR_NDARRAY) return is_packed_list(c) ? PKB_SOME : PKB_NONE;
+    if (!pk_container(c)) return PKB_NONE;
+    return c->pk;
+}
+
+/* The status of `root` (a container), caching it on every container whose
+ * status the walk settles. Post-order over an explicit stack: a frame's
+ * cursor does not move past an unknown child, so the parent re-reads that
+ * child's status once it is known, and a PKB_SOME child ends its parent at
+ * once (the siblings after it are left unknown, which costs nothing). */
+static int pk_compute(Expr* root) {
+    typedef struct { Expr* node; size_t next; } Frame;
+    Frame small[64];
+    Frame* st = small;
+    size_t cap = 64, sp = 0;
+    st[sp].node = root; st[sp].next = 0; sp++;
+    while (sp) {
+        Frame* f = &st[sp - 1];
+        Expr* n = f->node;
+        size_t nch = n->data.function.arg_count;      /* a container's head is a symbol */
+        int settled = PKB_NONE;
+        Expr* push = NULL;
+        while (f->next < nch) {
+            Expr* c = n->data.function.args[f->next];
+            int cs = pk_child(c);
+            if (cs == PKB_UNKNOWN) { push = c; break; }
+            f->next++;
+            if (cs == PKB_SOME) { settled = PKB_SOME; break; }
+        }
+        if (push) {
+            if (sp == cap) {
+                size_t ncap = cap * 2;
+                Frame* ns = malloc(ncap * sizeof(Frame));
+                if (!ns) {
+                    /* out of memory: claim a buffer is below every open frame.
+                     * Conservative -- it only costs a materialisation. */
+                    for (size_t k = 0; k < sp; k++) st[k].node->pk = PKB_SOME;
+                    if (st != small) free(st);
+                    return PKB_SOME;
+                }
+                memcpy(ns, st, sp * sizeof(Frame));
+                if (st != small) free(st);
+                st = ns; cap = ncap;
+            }
+            st[sp].node = push; st[sp].next = 0; sp++;
+            continue;
+        }
+        n->pk = (uint8_t)settled;
+        sp--;
+    }
+    if (st != small) free(st);
+    return root->pk;
+}
+
+/* MATHILDA_PACK_VERIFY: recompute every cached answer from scratch. */
+static int pk_verify_mode(void) {
+    static int mode = -1;
+    if (mode < 0) {
+        const char* v = getenv("MATHILDA_PACK_VERIFY");
+        mode = (v && *v && strcmp(v, "0") != 0) ? 1 : 0;
+    }
+    return mode;
+}
+
+static bool pk_fresh(const Expr* e, int depth) {
+    if (!pk_container(e)) return false;
+    if (depth > 100000) return true;          /* conservative: deeper than we check */
+    for (size_t i = 0; i < e->data.function.arg_count; i++) {
+        const Expr* a = e->data.function.args[i];
+        if (a && a->type == EXPR_NDARRAY && is_packed_list(a)) return true;
+        if (pk_fresh(a, depth + 1)) return true;
+    }
+    return false;
+}
+
+bool expr_has_packed_below(Expr* e) {
+    if (!pk_container(e)) return false;
+    if (e->pk == PKB_UNKNOWN) return pk_compute(e) == PKB_SOME;
+    if (pk_verify_mode() && (e->pk == PKB_SOME) != pk_fresh(e, 0)) {
+        char* s = expr_to_string(e);
+        fprintf(stderr, "MATHILDA_PACK_VERIFY: stale packed-below status %d on %.200s\n",
+                (int)e->pk, s ? s : "?");
+        free(s);
+        abort();
+    }
+    return e->pk == PKB_SOME;
+}
+
+void pack_note_status(Expr* e) {
+    if (!pk_container(e)) return;
+    /* the children are evaluated, so their statuses are almost always known:
+     * fold them directly, and walk only when one is not */
+    bool unknown = false;
+    for (size_t i = 0, n = e->data.function.arg_count; i < n; i++) {
+        int c = pk_child(e->data.function.args[i]);
+        if (c == PKB_SOME) { e->pk = PKB_SOME; return; }
+        if (c == PKB_UNKNOWN) unknown = true;
+    }
+    if (!unknown) { e->pk = PKB_NONE; return; }
+    e->pk = PKB_UNKNOWN;
+    (void)pk_compute(e);
+}
+
+Expr* pack_materialize_nested(Expr* e) {
+    if (!expr_has_packed_below(e)) return expr_copy(e);
+    Expr* nh = expr_copy(e->data.function.head);      /* a container's head: a symbol */
+    size_t n = e->data.function.arg_count;
+    Expr* r = expr_new_function(nh, NULL, n);
+    if (!r) { expr_free(nh); return expr_copy(e); }
+    for (size_t i = 0; i < n; i++) {
+        Expr* a = e->data.function.args[i];
+        if (a && a->type == EXPR_NDARRAY && is_packed_list(a)) {
+            pack_gate_report(e->data.function.head, a);
+            r->data.function.args[i] = ndarray_to_nested_list(a);
+        } else if (a && a->type == EXPR_FUNCTION && expr_has_packed_below(a)) {
+            r->data.function.args[i] = pack_materialize_nested(a);
+        } else {
+            r->data.function.args[i] = expr_copy(a);
+        }
+    }
+    r->pk = PKB_NONE;
+    /* Deliberately unstamped: a materialised buffer element is not always the
+     * canonical Expr (a complex element with a zero imaginary part comes back
+     * as Complex[x, 0.], which evaluates to x), so the materialised tree is
+     * evaluated again, exactly as the List that used to materialise its
+     * buffers when it was built was evaluated again. */
+    return r;
 }
 
 void pack_gate_report(const Expr* head, const Expr* arg) {

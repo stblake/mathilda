@@ -165,11 +165,10 @@ Expr* linalg_pack_machine_call2(const Expr* res)
  *
  * ONLY a top-level array is stamped. A head that answers with a LIST of arrays
  * (QRDecomposition, LUDecomposition, SingularValueDecomposition, Eigenvectors)
- * must leave them materialised: List is deliberately not packed-aware -- that is
- * what makes the transparency gate an O(argc) top-level scan instead of an
- * O(tree) walk -- so a buffer sitting inside a plain List would be reachable by
- * an unaware head with no gate between them. Those heads already return plain
- * Lists and are left alone.
+ * leave them materialised. A List may hold buffers since D3 was lifted (the
+ * nested gate keeps them from every head that is not nested-aware), so these
+ * heads COULD now return their factors packed; they still return plain Lists,
+ * as before -- making them keep their buffers is a separate change.
  */
 static Expr* nd_result_like(const Expr* a, const Expr* b, Expr* out)
 {

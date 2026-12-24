@@ -256,6 +256,49 @@ void ndbuild_abandon(Expr* node, size_t written, Expr** args_out);
  * static check can see. */
 void pack_gate_report(const Expr* head, const Expr* arg);
 
+/* ---- Packed buffers nested in expression trees (D3 lifted) -------------
+ *
+ * A packed list may sit inside a List, a Rule or an Association: {m, v} of a
+ * packed matrix and a vector keeps the matrix a buffer, as the reference does.
+ * Every head that is not nested-aware (SymbolDef.packed_nested_ok) still sees
+ * no such buffer -- the gate materialises them in its arguments and evaluate()
+ * in what a builtin evaluates from C -- so code that reads a List's children
+ * as Lists keeps the old guarantee. docs/design/packed_arrays.md, D3. */
+enum { PKB_UNKNOWN = 0, PKB_NONE = 1, PKB_SOME = 2 };
+
+/* Set the first time a container (packed_nested_ok == 2) keeps a packed
+ * argument. Until then no buffer can be nested in a tree the evaluator built,
+ * so the status fold, the nested gate and evaluate()'s boundary check are all
+ * skipped: a session that never nests pays one global test. Statuses of nodes
+ * built before it flips are PKB_UNKNOWN and are computed when first read. */
+extern bool g_pack_nested_seen;
+static inline bool pack_nested_seen(void) { return g_pack_nested_seen; }
+
+/* Whether a packed list sits below `e` through CONTAINERS only -- `e` a
+ * List, Rule, RuleDelayed or Association, and every node on the way down one
+ * too. That is exactly the nesting the lift made possible; an object a
+ * builtin built with buffers inside (an InterpolatingFunction's tables, a
+ * mesh) was always allowed and is neither inspected nor rewritten. O(1) once
+ * known: cached in the `pk` byte of every container the walk visits.
+ * Iterative, so a chain-shaped tree costs no C stack. False for anything but
+ * a container.
+ * With MATHILDA_PACK_VERIFY set, every cached answer is recomputed and a
+ * stale one aborts, the way MATHILDA_HASH_VERIFY checks hash_cache. */
+bool expr_has_packed_below(Expr* e);
+
+/* The fold the evaluator writes at a fixed-point exit: the status of `e` from
+ * its children's, walking only children whose status is unknown. */
+void pack_note_status(Expr* e);
+
+/* `e` with every packed list below it (through containers) materialised to
+ * the plain nested List it stands for; untouched subtrees -- and every
+ * non-container subtree -- are shared, not copied. The
+ * caller keeps `e`; the result is a fresh reference (`e` itself, copied, when
+ * nothing is below). The rebuilt nodes are unevaluated: a materialised element
+ * need not be canonical (Complex[x, 0.]), so the caller evaluates the result
+ * again, as the gate's re-step and evaluate()'s boundary both do. */
+Expr* pack_materialize_nested(Expr* e);
+
 /* Register ToNDArray / FromNDArray. Called from core_init. */
 void pack_init(void);
 

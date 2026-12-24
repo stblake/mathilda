@@ -631,6 +631,11 @@ void symtab_set_packed_aware(const char* symbol_name) {
     symtab_get_def(symbol_name)->packed_aware = 1;
 }
 
+/* See SymbolDef.packed_nested_ok. */
+void symtab_set_packed_nested(const char* symbol_name) {
+    symtab_get_def(symbol_name)->packed_nested_ok = 1;
+}
+
 /* See SymbolDef.sparse_mode. */
 void symtab_set_sparse_mode(const char* symbol_name, int mode) {
     symtab_get_def(symbol_name)->sparse_mode = (uint8_t)mode;

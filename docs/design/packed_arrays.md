@@ -87,22 +87,64 @@ essentially immediately, not return a plausible answer. The silent-wrong-answer
 class is code that tests `type == EXPR_FUNCTION` and takes the else branch —
 exactly what the gate covers.
 
-### D3 — the no-nesting invariant
+### D3 — nesting: containers hold buffers, every other head sees plain trees
 
-`List` is deliberately **not** packed-aware. So `{a, packed}` materialises its
-packed element as the enclosing `List` is built, and a packed node can never sit
-inside a plain `EXPR_FUNCTION` tree.
+Until v0.7419 `List` was deliberately **not** packed-aware: `{a, packed}`
+materialised its packed element as the enclosing `List` was built, so a packed
+node could never sit inside a plain `EXPR_FUNCTION` tree. That made the gate's
+O(argc) top-level scan complete, at a visible cost: a function returning
+several arrays (`{tapers, ratios}`, an `Association` of results) boxed every
+element on the way out. `SlepianSequences[10^5, 4, 7, "Ratios"]` paid 100 ms
+for it, and `ShortTimeFourier` 470 ms of its 480.
 
-That is what makes the gate's O(argc) top-level scan *complete*. Without it the
-gate would have to walk the whole tree on every unaware head — an unconditional
-regression on symbolic workloads, to protect a case that mostly does not arise.
+**The lift.** A packed list may now sit inside a *container* — `List`, `Rule`,
+`RuleDelayed`, `Association` — as it does in the reference. What still never
+happens is an *unaware* head meeting one:
 
-The cost is real and visible: a head whose argument is a list *of* arrays never
-sees packed elements. `MapThread[f, {p, q}]` and multi-vector `Transpose` are
-the two that matter. Answers are unaffected. Lifting this needs a transitive
-"contains a packed node" bit on `Expr` — there is room in the `refcount` word —
-plus a measured check that the OR-fold it adds to `expr_new_function`, the
-hottest allocator in the system, is affordable.
+- **The packed-below status.** Every container node carries a byte
+  (`Expr.pk`: unknown / none / some) saying whether a packed list sits below it
+  *through containers*. Nothing else is looked into: an object a builtin built
+  with buffers inside it (an `InterpolatingFunction`'s tables, an FEM mesh)
+  was always allowed before the lift and stays untouched — a first version
+  that looked through every node rewrote those objects and broke `NDSolve`'s
+  finite-element solutions. The evaluator folds it from the children at each fixed-point exit
+  (`pack_note_status`), and `expr_has_packed_below` computes an unknown one by
+  an iterative walk, caching it on every node it settles. The byte took the
+  room the `ExprType` enum left when it was narrowed to a `uint8_t`, so
+  `sizeof(Expr)` is unchanged. It follows `hash_cache`'s discipline: it is
+  reset by `expr_alloc_node`, `expr_unshare` and `expr_invalidate_hash`, and
+  `MATHILDA_PACK_VERIFY=1` recomputes every cached answer and aborts on a
+  stale one, as `MATHILDA_HASH_VERIFY` does for the hash.
+- **The nested gate** (`evaluate_step`, before the top-level gate). A head that
+  is not *nested-aware* (`SymbolDef.packed_nested_ok`) has every nested buffer
+  in its arguments materialised and the argument evaluated again (a buffer
+  element need not be canonical: a zero imaginary part materialises as
+  `Complex[x, 0.]`). Held positions are skipped, exactly as argument
+  evaluation skips them — evaluating held code there changed a Trager decision
+  path during development.
+- **The C boundary.** While a builtin that is not nested-aware runs,
+  `evaluate()` materialises nested buffers in what it returns (flag
+  `g_c_deny`, a TimeConstrained unwind counter). So a builtin that evaluates
+  something and walks the result — the ~7100 sites that read a List's children
+  as Lists — keeps D3's old guarantee without being audited.
+- **Containers come to rest holding buffers** (`packed_nested_ok == 2`: the
+  post-gate leaves them alone); a pass-through head (`== 1`) that declined a
+  buffer is materialised and retried there as before.
+- **Opt-in heads.** The containers, and audited pass-through heads: `Set`,
+  `SetDelayed`, `CompoundExpression`, `If`, `Which`, `Module`, `Block`, `With`,
+  `Return`, `Part` (which walks integer subscripts down to a nested buffer and
+  hands the rest to `ndarray_part`, materialising anything else), `Length`,
+  `First`, `Last`, `PackedArrayQ`, `Lookup`, `KeyExistsQ`, `Keys`, `Values`,
+  `AbsoluteTiming`, `Timing`, and the signal heads that store or read
+  `ShortTimeFourierData`. Adding a head is a claim that its code never walks
+  into a List child expecting a List.
+- **Cost.** A session that never keeps a buffer in a container pays one global
+  test (`g_pack_nested_seen` flips the first time one does). With nesting
+  active, symbolic workloads measured +0–5% (+8% on a 20000-deep `Nest`)
+  against v0.7417.
+
+`MapThread[f, {p, q}]` and multi-vector `Transpose` are not yet nested-aware;
+they still see materialised arguments, as before.
 
 ### D4 — exactness governs everything
 
@@ -191,8 +233,9 @@ kernel opt in automatically via the kernel setters.
 
 Deliberately absent, and why:
 
-- `List`, `Rule`, `RuleDelayed`, `Association`, `Hold`, `HoldForm` — these
-  *enforce* D3.
+- `Hold`, `HoldForm` — held code is left as it stands. (`List`, `Rule`,
+  `RuleDelayed` and `Association` were here until D3 was lifted; they are now
+  containers, see D3.)
 - `ListQ`, `VectorQ`, `MatrixQ`, `AtomQ`, `Insert`, `Delete`, `Position`,
   `ReplacePart`, `Append`, `Prepend`, `LeafCount`, `Simplify` — correct by
   omission. Several would be actively wrong if marked aware: `is_listq` is a

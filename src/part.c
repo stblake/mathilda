@@ -1519,6 +1519,33 @@ static void part_decline_message(const char* head, Expr* expr, Expr** idx, size_
     if (held) expr_free(held);
 }
 
+/* Part of a tree with a packed list nested below its top (invariant D3
+ * lifted: {m, v} keeps m a buffer). Integer subscripts walk the plain levels;
+ * reaching a buffer, ndarray_part takes the remaining subscripts. NULL when
+ * the path is not that simple (a non-integer subscript on a plain level, an
+ * Association level, [[0]], out of range) -- the caller then materialises the
+ * nested buffers and takes the ordinary path, exactly the old behaviour. */
+static Expr* part_into_nested(Expr* expr, Expr** idx, size_t n) {
+    Expr* cur = expr;
+    size_t k = 0;
+    while (k < n && cur->type == EXPR_FUNCTION && idx[k]->type == EXPR_INTEGER) {
+        if (is_association(cur)) return NULL;
+        int64_t i = idx[k]->data.integer;
+        int64_t len = (int64_t)cur->data.function.arg_count;
+        if (i == 0) return NULL;
+        if (i < 0) i += len + 1;
+        if (i < 1 || i > len) return NULL;
+        cur = cur->data.function.args[i - 1];
+        k++;
+    }
+    if (k == n) return expr_copy(cur);
+    if (is_packed_list(cur) && !(idx[k]->type == EXPR_INTEGER && idx[k]->data.integer == 0)) {
+        bool degrade = false;
+        return ndarray_part(cur, idx + k, n - k, &degrade);
+    }
+    return NULL;
+}
+
 Expr* builtin_part(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 2) {
         return NULL;
@@ -1527,6 +1554,18 @@ Expr* builtin_part(Expr* res) {
     Expr* expr = res->data.function.args[0];
     Expr** indices = res->data.function.args + 1;
     size_t nindices = res->data.function.arg_count - 1;
+
+    /* Part is nested-aware (pack.c): a buffer below the top is read in place
+     * when the subscripts lead straight to it, and otherwise materialised
+     * here, so every path below sees D3's plain tree. */
+    if (expr->type == EXPR_FUNCTION && pack_nested_seen() && expr_has_packed_below(expr)) {
+        Expr* r = part_into_nested(expr, indices, nindices);
+        if (r) return r;
+        Expr* plain = pack_materialize_nested(expr);
+        res->data.function.args[0] = plain;
+        expr_free(expr);
+        expr = plain;
+    }
 
     /* A LinkedList of indices names parts as a List of them does:
      * expr[[..., {i1, i2, ...}, ...]] is the parts expr[[..., ik, ...]], under

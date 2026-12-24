@@ -892,6 +892,16 @@ int* eval_trace_suppress_counter(void) { return &g_trace_suppress; }   /* TC unw
 /* How many non-transparent C builtins are executing (see eval_transparent in
  * symtab.h).  0 at the top level; 1 inside a builtin called from user code. */
 static int g_builtin_depth = 0;
+
+/* Nonzero while a builtin that is not nested-aware (SymbolDef.packed_nested_ok)
+ * runs: what it evaluates from C comes back with no packed list nested inside
+ * a plain tree, so its code keeps invariant D3's guarantee
+ * (docs/design/packed_arrays.md). evaluate() clears it for the evaluation it
+ * starts -- the evaluator's own steps gate every head they call -- and applies
+ * it to the value it returns. An int, registered as a TimeConstrained unwind
+ * counter (core.c), so a timeout jump cannot leave it set. */
+static int g_c_deny = 0;
+int* eval_c_deny_counter(void) { return &g_c_deny; }
 /* The head whose builtin the evaluator is running (innermost dispatch). */
 static const char* g_dispatch_head = NULL;
 int  eval_builtin_depth(void) { return g_builtin_depth; }
@@ -1713,10 +1723,9 @@ static Expr* condexpr_lift(const Expr* e) {
 
 /* SparseArray[pos -> vals, ...] -- the constructor's standard spelling --
  * reads a packed position matrix and value vector straight from their buffers
- * (sparse/sparse_build.c). Rule is deliberately not packed-aware (the gate's
- * no-nesting invariant, see pack.c), so evaluating the Rule as an ordinary
- * argument would materialise 3 x 10^6 Exprs for a 10^6-entry array before
- * SparseArray ever ran. So the Rule's two sides are evaluated directly and the
+ * (sparse/sparse_build.c). SparseArray is not nested-aware, so evaluating the
+ * Rule as an ordinary argument would have the nested gate materialise 3 x 10^6
+ * Exprs for a 10^6-entry array before SparseArray ever ran. So the Rule's two sides are evaluated directly and the
  * Rule rebuilt around them: Rule has no rules of its own to apply, so this is
  * the same value. If SparseArray then declines, it unpacks them in place
  * (builtin_sparsearray), so no packed node is left inside the inert call. */
@@ -4212,13 +4221,11 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
              * is opt-in per symbol, so even an aware head can carry a user
              * DownValue, and the matcher cannot descend a buffer. */
             /* A List being BUILT out of packed rows: absorb them into one array
-             * instead of materialising every one.
+             * instead of keeping (or materialising) every one.
              *
-             * `List` is not, and must not be, a packed-aware head -- a plain List
-             * node holding EXPR_NDARRAY elements is precisely the malformed shape
-             * the gate below exists to prevent, and ~7100 sites would read it
-             * wrongly. But the answer is not to unpack the rows either. It is to
-             * pack the WHOLE thing: pack_sniff already absorbs already-packed rows
+             * A List may hold packed elements since D3 was lifted (see THE
+             * NESTED GATE below), but when the rows can form one array the
+             * better answer is still to pack the WHOLE thing: pack_sniff already absorbs already-packed rows
              * (that is how Table[i j, {i,300},{j,300}] becomes rank 2), so a list
              * of n packed vectors is exactly a rank-2 buffer, and the result is a
              * genuine packed list that every consumer handles correctly.
@@ -4254,6 +4261,62 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
              * has_list_arg, dv_binds_opaquely, and one is_packed_list call per
              * argument. A scalar F[x] is the hot case that pays for nothing here,
              * so one type scan decides it. */
+            /* THE NESTED GATE (invariant D3 lifted, docs/design/packed_arrays.md).
+             * A packed list may now sit inside a List, Rule or Association
+             * argument; a head that is not nested-aware must not see one there,
+             * because its code reads a List's children as Lists. So such
+             * buffers are materialised here, argument by argument, exactly as
+             * the List holding them used to materialise them when it was built.
+             * One cached byte per FUNCTION argument decides it
+             * (expr_has_packed_below), so the pass costs O(argc). Nested-aware:
+             * the containers and audited pass-through heads (packed_nested_ok),
+             * a pure Function and a head whose rules bind their arguments
+             * whole -- each substitutes the value and gates at the next head. */
+            bool nested_here = false;
+            if (pack_nested_seen() && !(hdef && hdef->packed_nested_ok) &&
+                !(attrs & (ATTR_HOLDALL | ATTR_HOLDALLCOMPLETE)))
+                for (size_t i = 0; i < res->data.function.arg_count; i++) {
+                    if ((i == 0 && (attrs & ATTR_HOLDFIRST)) || (i > 0 && (attrs & ATTR_HOLDREST)))
+                        continue;
+                    Expr* a = res->data.function.args[i];
+                    if (a && a->type == EXPR_FUNCTION && expr_has_packed_below(a)) {
+                        nested_here = true;
+                        break;
+                    }
+                }
+            if (nested_here &&
+                !(head->type == EXPR_FUNCTION && head->data.function.head->type == EXPR_SYMBOL &&
+                  head->data.function.head->data.symbol.name == SYM_Function) &&
+                !dv_binds_opaquely(hdef)) {
+                for (size_t i = 0; i < res->data.function.arg_count; i++) {
+                    /* Held code is left alone, exactly as before the lift: it
+                     * is gated at each head when it is released and evaluated,
+                     * and it must not be evaluated here (a packed value gets
+                     * into held code by With substitution). */
+                    if ((attrs & (ATTR_HOLDALL | ATTR_HOLDALLCOMPLETE)) ||
+                        (i == 0 && (attrs & ATTR_HOLDFIRST)) ||
+                        (i > 0 && (attrs & ATTR_HOLDREST))) continue;
+                    Expr* a = res->data.function.args[i];
+                    if (!a || a->type != EXPR_FUNCTION || !expr_has_packed_below(a)) continue;
+                    /* evaluated at once: a materialised element need not be
+                     * canonical (Complex[x, 0.] is x), and the head is called
+                     * in this same step -- the List that used to materialise
+                     * its buffers was evaluated again before anything read it */
+                    Expr* m = pack_materialize_nested(a);
+                    Expr* ev = evaluate(m);          /* borrows m */
+                    expr_free(m);
+                    if (ev && ev->type == EXPR_FUNCTION && expr_has_packed_below(ev)) {
+                        m = pack_materialize_nested(ev);
+                        expr_free(ev);
+                        ev = m;
+                    }
+                    res->data.function.args[i] = ev;
+                    expr_free(a);
+                    *changed = true;
+                    g_pack_gate_ticks++;
+                }
+            }
+
             if (pack_any_created() && eval_any_ndarray_arg(res)) {
                 bool pure_fn = head->type == EXPR_FUNCTION &&
                                head->data.function.head->type == EXPR_SYMBOL &&
@@ -4363,8 +4426,11 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                      * 6. and Sin[{1,2,3}] as {0,0,0}. Materialising is always
                      * an option; being wrong is not. */
                     if (aware &&
-                        (pa->data.ndarray.dtype != NDT_INT64 || int64_ok))
+                        (pa->data.ndarray.dtype != NDT_INT64 || int64_ok)) {
+                        /* a container keeping a buffer: nesting has begun */
+                        if (hdef && hdef->packed_nested_ok == 2) g_pack_nested_seen = true;
                         continue;
+                    }
                     pack_gate_report(head, pa);          /* MATHILDA_PACK_DIAG=gate */
                     res->data.function.args[i] = ndarray_to_nested_list(pa);
                     expr_free(pa);
@@ -4822,6 +4888,8 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                     int opaque = !hdef->eval_transparent;
                     g_builtin_depth += opaque;
                     const char* outer_head = g_dispatch_head;
+                    int outer_deny = g_c_deny;
+                    g_c_deny = !hdef->packed_nested_ok;
                     g_dispatch_head = (res->type == EXPR_FUNCTION &&
                                        res->data.function.head->type == EXPR_SYMBOL)
                                     ? res->data.function.head->data.symbol.name : NULL;
@@ -4948,6 +5016,7 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                         ret = numeric_pole_value(res);
                     g_builtin_depth -= opaque;
                     g_dispatch_head = outer_head;
+                    g_c_deny = outer_deny;
                     g_trace_suppress--;
 #ifdef USE_MPFR
                     bool unfl_here = false;     /* read after the net's promotion */
@@ -5514,7 +5583,11 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
              * Converges in one extra pass: the retry finds no packed argument
              * left, so nothing changes and the node rests for real. */
             bool post_gated = false;
-            if (pack_any_created()) {
+            /* A container (packed_nested_ok == 2: List, Rule, RuleDelayed,
+             * Association) is MEANT to come to rest holding buffers: that is
+             * what keeps {m, v} a packed matrix beside a vector. A pass-through
+             * head (== 1) that declined a buffer is materialised as before. */
+            if (pack_any_created() && !(hdef && hdef->packed_nested_ok == 2)) {
                 for (size_t i = 0; i < res->data.function.arg_count; i++) {
                     Expr* pa = res->data.function.args[i];
                     if (!is_packed_list(pa)) continue;
@@ -5689,7 +5762,37 @@ static Expr* evaluate_core(Expr* e);
  * flag stops the guarded re-entry (which is itself at depth 0) from nesting. */
 static bool g_fault_guard_active = false;
 
+
+static Expr* evaluate_entry(Expr* e);
+
 Expr* evaluate(Expr* e) {
+    /* The evaluator's own calls (argument evaluation, the fixed-point loop)
+     * run with the flag clear: nothing to save, nothing to apply. Every
+     * builtin call site restores what it set, so a clear flag stays clear. */
+    if (!g_c_deny) return evaluate_entry(e);
+    g_c_deny = 0;
+    Expr* r = evaluate_entry(e);
+    g_c_deny = 1;
+    if (r && r->type == EXPR_FUNCTION && pack_nested_seen() &&
+        expr_has_packed_below(r)) {
+        /* materialise, then evaluate the plain tree once more (a buffer
+         * element need not be canonical; see pack_materialize_nested), as the
+         * List that held the buffer was evaluated again when it materialised
+         * it; anything still nested after that is materialised as it stands */
+        Expr* m = pack_materialize_nested(r);
+        expr_free(r);
+        r = evaluate_entry(m);           /* borrows m */
+        expr_free(m);
+        if (r && r->type == EXPR_FUNCTION && expr_has_packed_below(r)) {
+            m = pack_materialize_nested(r);
+            expr_free(r);
+            r = m;
+        }
+    }
+    return r;
+}
+
+static Expr* evaluate_entry(Expr* e) {
     if (eval_recursion_depth == 0 && !g_fault_guard_active && e) {
         mth_message_new_calculation();      /* General::stop counts restart */
         g_fault_guard_active = true;
@@ -6004,6 +6107,10 @@ static Expr* evaluate_core(Expr* e) {
                 uint64_t flag = node_compute_ground(current) ? EVAL_GROUND_BIT
                               : node_compute_inert(current)  ? EVAL_INERT_BIT : 0;
                 current->last_evaluated_at = g_eval_clock | flag;
+                /* and the packed-below status, from the children's (all
+                 * evaluated, so known): it is what the gate reads in O(1) */
+                if (current->type == EXPR_FUNCTION && pack_nested_seen())
+                    pack_note_status(current);
             }
             frame_exit(lib0);
             /* Trace: the last step didn't rewrite; drop its reassembled

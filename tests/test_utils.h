@@ -2,7 +2,8 @@
 
 #pragma once
 #include <stdio.h>
-#include "ndarray.h"   /* is_packed_list / ndarray_to_nested_list */
+#include "ndarray.h"
+#include "pack.h"   /* is_packed_list / ndarray_to_nested_list */
 #include <assert.h>
 #include <string.h>
 #include <unistd.h>
@@ -246,10 +247,21 @@ static inline void assert_eval_startswith(const char* input, const char* prefix)
  * started packing, none of which had changed value. Consumes `r` and returns a
  * List the caller owns; a non-packed argument is returned unchanged. */
 static inline Expr* test_delist(Expr* r) {
-    if (!r || !is_packed_list(r)) return r;
-    Expr* out = ndarray_to_nested_list(r);
-    expr_free(r);
-    return out;
+    if (!r) return r;
+    if (is_packed_list(r)) {
+        Expr* out = ndarray_to_nested_list(r);
+        expr_free(r);
+        return out;
+    }
+    /* a List (Rule, Association) may hold packed arrays since D3 was lifted
+     * (docs/design/packed_arrays.md): {q, r} keeps q and r buffers. A test
+     * that walks the raw tree wants them materialised too. */
+    if (expr_has_packed_below(r)) {
+        Expr* out = pack_materialize_nested(r);
+        expr_free(r);
+        return out;
+    }
+    return r;
 }
 
 #define ASSERT(cond) do { \

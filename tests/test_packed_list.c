@@ -1559,20 +1559,33 @@ static void test_no_two_headed_results(void) {
 }
 
 void test_no_nesting_invariant(void) {
-    /* THE INVARIANT: a packed node may never come to rest inside a plain
-     * EXPR_FUNCTION tree, where an unaware recursive walker would meet it. That
-     * is what keeps the gate's top-level scan complete. If any of these reports
-     * True the gate has become unsound and needs to be deep (or the flag-bit
-     * design in the plan).
+    /* THE INVARIANT, AS LIFTED (docs/design/packed_arrays.md, D3). A packed
+     * node may sit inside a CONTAINER -- List, Rule, RuleDelayed, Association
+     * -- so {m, v} keeps m a buffer, as the reference does. What must never
+     * happen is an unaware head meeting one: every head that is not
+     * nested-aware sees the tree with its nested buffers materialised (the
+     * gate for its arguments, evaluate() for what its C code evaluates). The
+     * packed-below status byte (Expr.pk) keeps that check O(1).
      *
-     * There are two ways to honour it, and List uses BOTH. When the rows can
-     * form one array they are absorbed into a single rank-2 buffer (see
-     * test_list_of_packed_rows_absorbs); when they cannot -- a mixed list like
-     * this one -- they are materialised as the List is built. What is never
-     * allowed is the third outcome, a plain List holding buffers. */
-    assert_eval_eq("NDArrayQ[{ToNDArray[{1., 2.}], 5}[[1]]]", "False", 0);
+     * When the rows can form one array they are still absorbed into a single
+     * rank-2 buffer (see test_list_of_packed_rows_absorbs). */
+    assert_eval_eq("NDArrayQ[{ToNDArray[{1., 2.}], 5}[[1]]]", "True", 0);
     assert_eval_eq("Head[{ToNDArray[{1., 2.}], 5}[[1]]]", "List", 0);
     assert_eval_eq("{ToNDArray[{1., 2.}], 5}", "{{1.0, 2.0}, 5}", 0);
+    /* Part through the plain level into the buffer */
+    assert_eval_eq("{ToNDArray[{1., 2.}], 5}[[1, 2]]", "2.0", 0);
+    assert_eval_eq("Length[{ToNDArray[{1., 2.}], 5}]", "2", 0);
+    /* a head whose rule looks INSIDE its argument sees the plain tree */
+    assert_eval_eq("nestprobe[{a_, b_}] := NDArrayQ[a]; nestprobe[{ToNDArray[{1., 2.}], 5}]",
+                   "False", 0);
+    /* ... and so does a builtin that walks it */
+    assert_eval_eq("Flatten[{ToNDArray[{1., 2.}], 5}]", "{1.0, 2.0, 5}", 0);
+    assert_eval_eq("Total[{ToNDArray[{1., 2.}], {3., 4.}}, 2]", "10.0", 0);
+    assert_eval_eq("Cases[{ToNDArray[{1., 2.}], 5}, _Real, Infinity]", "{1.0, 2.0}", 0);
+    assert_eval_eq("LeafCount[{ToNDArray[{1., 2.}], 5}]", "5", 0);
+    /* a Rule and an Association hold a buffer too */
+    assert_eval_eq("NDArrayQ[Last[\"k\" -> ToNDArray[{1., 2.}]]]", "True", 0);
+    assert_eval_eq("NDArrayQ[<|\"k\" -> ToNDArray[{1., 2.}]|>[\"k\"]]", "True", 0);
     /* Absorbed rather than materialised, and STILL not a nested buffer: the
      * element of a packed rank-2 is a fresh packed row, not an interior node of
      * a plain List. */

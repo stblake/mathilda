@@ -5703,3 +5703,15 @@ WorkingPrecision -> 30. The 23 windows, three waves and GaussianSpline failed
 it for six releases. Rule: run the make target (or both passes), not the
 script, before a release; a NumericFunction head needs a row in
 src/compile/compile_mgd_special.c or a PREC_EXEMPT / PREC_REAL_ONLY reason.
+
+## 2026-12-25 — a gate that evaluates must respect Hold positions
+Lifting D3, the new nested gate materialised a packed buffer found below an
+argument and then EVALUATED the argument (a materialised complex element is
+Complex[x, 0.] until evaluated). For a HoldAll/HoldFirst/HoldRest head that
+argument is held code -- a packed value gets into held code by With
+substitution -- and evaluating it changed Trager's decision path
+(GroebnerLogPart's certificate NonzeroRemainder -> NotPrincipal) with no
+error anywhere. A bisect switch that disabled every new nested-aware head
+still differed, which is what pointed away from the heads and at the gate
+itself. Rule: any evaluator step that rewrites arguments skips held
+positions (attrs & ATTR_HOLD*), exactly as argument evaluation does.

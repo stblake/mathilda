@@ -331,6 +331,21 @@ typedef struct SymbolDef {
      * same_shape), and packing there would route the call somewhere its kernel
      * declines. So this is the narrow claim: "a rank mismatch is still mine". */
     uint8_t  packed_broadcast_ok;
+    /* Nested-aware: this head may receive a packed list NESTED inside a List,
+     * Rule or Association argument (and, for a builtin, may see one inside a
+     * value it evaluates itself), so the gate leaves such buffers in place.
+     * Invariant D3 lifted (docs/design/packed_arrays.md): a packed node may
+     * sit inside a plain expression tree, but every head NOT marked here sees
+     * the tree with its nested buffers materialised -- by the gate for its
+     * arguments, and by evaluate() for what it evaluates from C -- so the
+     * ~7100 sites that read a List's children as Lists keep D3's guarantee.
+     * Marking a head is a claim that it moves values and never walks into one
+     * expecting List children: the containers (List, Rule, RuleDelayed,
+     * Association) and audited pass-through heads (pack_mark_aware_heads).
+     * 2 marks a container, which also comes to rest holding buffers (the
+     * post-gate in evaluate_step leaves its arguments packed); 1 a
+     * pass-through head, whose declined call is materialised and retried. */
+    uint8_t  packed_nested_ok;
     /* How this head treats a SparseArray (EXPR_SPARSE) argument: 0 leaves it an
      * atom, otherwise an SPG_* mode from sparse/sparse.h that the evaluator's
      * sparse transparency gate applies (sparse/sparse_gate.c). Opt-in, because
@@ -527,6 +542,8 @@ void symtab_set_ndarray_nary_kernel(const char* symbol_name, const void* kernel)
  * the list of heads that use it lives in one place (pack_mark_aware_heads) and
  * is reviewed as a unit rather than sprinkled across modules. */
 void symtab_set_packed_aware(const char* symbol_name);
+/* Set packed_nested_ok (see SymbolDef). */
+void symtab_set_packed_nested(const char* symbol_name);
 /* Clear packed_aware. Needed because the ndarray kernel setters set it
  * implicitly, and a handful of kernels change an element's HEAD (Floor,
  * Ceiling, Round, IntegerPart, Sign, Im, Clip) or collapse a Listable answer to

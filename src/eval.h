@@ -283,6 +283,8 @@ bool     eval_node_is_ground(const Expr* e);
  * rules; sub-trees that are not pure literal Lists are left unstamped. Borrows
  * `e`; it must not yet be shared with an expression that was evaluated. */
 bool     eval_stamp_list_literal(Expr* e);
+/* The C-boundary deny flag (eval.c, g_c_deny): a TimeConstrained unwind counter. */
+int*     eval_c_deny_counter(void);
 
 // Helper to evaluate and free the input expression
 static inline Expr* eval_and_free(Expr* e) {

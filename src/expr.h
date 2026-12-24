@@ -147,7 +147,21 @@ typedef struct {
 } NDArrayData;
 
 typedef struct Expr {
-    ExprType type;
+    /* The node's ExprType, stored in a byte so the next byte can hold `pk`
+     * without growing the node (the two share the word an enum used alone). */
+    uint8_t type;
+    /* Packed-below status of a container node (List, Rule, RuleDelayed,
+     * Association), a cache read through expr_has_packed_below (pack.h):
+     * PKB_UNKNOWN (0), PKB_NONE or PKB_SOME -- whether a packed list (an
+     * NDA_HEAD_LIST NDArray) sits below this node through containers. It is what lets a packed array live inside a List, a Rule or
+     * an Association (invariant D3 lifted, docs/design/packed_arrays.md):
+     * the transparency gate materialises such nested buffers for a head that
+     * is not nested-aware, and needs to know in O(1) that a tree has none.
+     * Benign metadata like hash_cache, with the same discipline: reset to 0
+     * by expr_alloc_node, expr_unshare and expr_invalidate_hash, so a node
+     * rewritten in place recomputes it. Meaningless on other node types. */
+    uint8_t pk;
+    uint16_t reserved_;
     /* Reference count for shared-ownership / copy-on-write semantics
      * (M3 milestone). Every successful expr_new_* / expr_copy returns a
      * node with refcount == 1; expr_ref bumps it; expr_free decrements
@@ -335,6 +349,7 @@ static inline void patprop_forget(const Expr* e) {
 static inline void expr_invalidate_hash(Expr* e) {
     if (!e) return;
     e->hash_cache = 0;
+    e->pk = 0;               /* the packed-below status describes the structure too */
     if (e->type == EXPR_FUNCTION) patprop_forget(e);
     /* The binder summary (symsum.h) describes the same structure: drop it too
      * (an odd word in the index slot; an AssocIndex pointer is left alone). */
