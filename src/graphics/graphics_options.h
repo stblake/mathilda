@@ -152,9 +152,9 @@ typedef struct {
     size_t npos;
 } GfxMeshAxis;
 
-typedef struct { GfxMeshAxis axis[2]; size_t nvars; } GfxMesh;
+typedef struct { GfxMeshAxis axis[3]; size_t nvars; } GfxMesh;
 
-/* Parse a Mesh value (already evaluated) for `nvars` (1 or 2) parameter
+/* Parse a Mesh value (already evaluated) for `nvars` (one to three) parameter
  * directions: None/False, True/All, Automatic, Full, n, {n1, n2}, {{p...},
  * {q...}}, {n, {q...}}, ... -- a single spec applies to every direction.
  * False on anything else.  Release with gfx_mesh_free. */
@@ -174,6 +174,10 @@ bool gfx_mesh_any(const GfxMesh* m);
  * array (count in *n), or NULL when there are none. */
 double* gfx_mesh_positions(const GfxMeshAxis* ax, double u0, double u1,
                            long nsamp, long nbase, size_t* n);
+
+/* Shared constructors for sampled meshes and implicit surfaces. */
+Expr* gfx_point3(double x, double y, double z);
+void gfx_prims_push(Expr*** prims, size_t* n, size_t* cap, Expr* e);
 
 /* A sampled surface: point (i, j) of an n1 x n2 grid over parameters
  * u in [u0, u1] (rows i) and v in [v0, v1] (columns j), at grid[i * n2 + j]. */

@@ -1345,29 +1345,37 @@ void options_register_defaults(void) {
      * resulting Graphics3D). Alphabetical; values are the actual defaults the
      * C code uses. BoxRatios -> {1, 1, 0.4} mirrors Mathematica's Plot3D so a
      * shallow z-range still reads as a surface rather than a flat sheet. */
-    ob_init(&b);
-    ob_add(&b, r_sym("Axes", "True"));
-    ob_add(&b, r_sym("Background", "Automatic"));
-    {
-        Expr* r[3] = { expr_new_real(1.0), expr_new_real(1.0), expr_new_real(0.4) };
-        Expr* rl = expr_new_function(expr_new_symbol(SYM_List), r, 3);
-        ob_add(&b, rule2(expr_new_symbol(SYM_BoxRatios), rl));
+    for (int volume = 0; volume <= 2; volume++) {
+        ob_init(&b);
+        ob_add(&b, r_sym("Axes", "True"));
+        ob_add(&b, r_sym("Background", "Automatic"));
+        {
+            Expr* r[3] = { expr_new_real(1.0), expr_new_real(1.0), expr_new_real(volume ? 1.0 : 0.4) };
+            Expr* rl = expr_new_function(expr_new_symbol(SYM_List), r, 3);
+            ob_add(&b, rule2(expr_new_symbol(SYM_BoxRatios), rl));
+        }
+        ob_add(&b, r_sym("ColorFunction", "Automatic"));
+        ob_add(&b, r_sym("ColorFunctionScaling", "True"));
+        ob_add(&b, r_sym("ExclusionStyle", "None"));
+        ob_add(&b, r_sym("ImageSize", "Automatic"));
+        ob_add(&b, r_sym("Lighting", "Automatic"));
+        ob_add(&b, r_int("MaxRecursion", 2));
+        ob_add(&b, r_sym("Mesh", "Automatic"));
+        ob_add(&b, r_sym("MeshStyle", "Automatic"));
+        ob_add(&b, r_sym("PlotLabel", "None"));
+        ob_add(&b, r_int("PlotPoints", 25));
+        ob_add(&b, r_sym("PlotRange", "Automatic"));
+        ob_add(&b, r_sym("PlotStyle", "Automatic"));
+        ob_add(&b, r_sym("RegionFunction", "None"));
+        ob_add(&b, r_sym("Ticks", "Automatic"));
+        if (volume) ob_add(&b, r_sym("BoundaryStyle", "Automatic"));
+        if (volume == 1) {
+            ob_add(&b, r_sym("Contours", "Automatic"));
+            ob_add(&b, r_sym("ContourStyle", "Automatic"));
+        }
+        if (volume) ob_add(&b, r_sym("PlotLegends", "None"));
+        ob_commit(&b, volume == 2 ? "RegionPlot3D" : volume == 1 ? "ContourPlot3D" : "Plot3D");
     }
-    ob_add(&b, r_sym("ColorFunction", "Automatic"));
-    ob_add(&b, r_sym("ColorFunctionScaling", "True"));
-    ob_add(&b, r_sym("ExclusionStyle", "None"));
-    ob_add(&b, r_sym("ImageSize", "Automatic"));
-    ob_add(&b, r_sym("Lighting", "Automatic"));
-    ob_add(&b, r_int("MaxRecursion", 2));
-    ob_add(&b, r_sym("Mesh", "Automatic"));
-    ob_add(&b, r_sym("MeshStyle", "Automatic"));
-    ob_add(&b, r_sym("PlotLabel", "None"));
-    ob_add(&b, r_int("PlotPoints", 25));
-    ob_add(&b, r_sym("PlotRange", "Automatic"));
-    ob_add(&b, r_sym("PlotStyle", "Automatic"));
-    ob_add(&b, r_sym("RegionFunction", "None"));
-    ob_add(&b, r_sym("Ticks", "Automatic"));
-    ob_commit(&b, "Plot3D");
 
     /* ParametricPlot3D (parametricplot3d.c split_options_param3d) and
      * PolarPlot (polarplot.c, which forwards to ParametricPlot with

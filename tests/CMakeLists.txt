@@ -1454,6 +1454,7 @@ set(COMMON_SRC
     ../src/graphics/graphics_layout.c
     ../src/graphics/plot.c
     ../src/graphics/plot3d.c
+    ../src/graphics/implicit3d.c
     ../src/graphics/parametricplot.c
     ../src/graphics/parametricplot3d.c
     ../src/graphics/contourplot.c

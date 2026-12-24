@@ -65,6 +65,8 @@ nonzero sample is still excluded.
 
 | Function | Purpose | Key options |
 |----------|---------|-------------|
+| [`ContourPlot3D`](#contourplot3d) | Implicit surfaces in a box | `Contours`, `ContourStyle`, `PlotPoints`, `MaxRecursion`, `Mesh` |
+| [`RegionPlot3D`](#regionplot3d) | Boundary of a region in a box | `PlotStyle`, `PlotPoints`, `MaxRecursion`, `Mesh` |
 | [`Plot3D`](#plot3d) | Surface plot of `f(x,y)` with orbit camera | `PlotPoints`, `Mesh`, `ColorFunction`, `RegionFunction`, `Lighting`, `BoxRatios` |
 | [`ParametricPlot3D`](#parametricplot3d) | Parametric space curves or surfaces in 3D | `ColorFunction`, `RegionFunction`, `Mesh` |
 | [`RevolutionPlot3D`](#revolutionplot3d) | Rotate one or more profiles about an axis | `RevolutionAxis`, `ParametricPlot3D` options |
@@ -1066,6 +1068,66 @@ A symbolic 3D graphics object, as built by `Plot3D[]`.
 ```mathematica
 In[1]:= Graphics3D[{Polygon[{{0,0,0}, {1,0,0}, {1,1,1}, {0,1,1}}]}]
 Out[1]= -Graphics3D-
+```
+
+## ContourPlot3D
+
+`ContourPlot3D[f == g, {x, xmin, xmax}, {y, ymin, ymax}, {z, zmin, zmax}]`
+plots the zero level of `f - g`. A scalar field draws three levels by default. Use
+`Contours -> {c1, c2, ...}` to select levels or specify a count for equally
+spaced levels within the sampled range. Lists of equations or functions
+share one `Graphics3D`. The result can be combined with other 3D graphics
+using `Show`.
+
+Each field is compiled where possible and sampled on a rectangular grid.
+`PlotPoints` takes one count or a list of three. Each cube is divided into
+six tetrahedra. `MaxRecursion` limits bisection of crossing edges before
+linear interpolation. Increase `PlotPoints` when a feature lies entirely
+between grid nodes. Undefined samples leave holes.
+
+Use `ContourStyle` or `PlotStyle` to set the surface style. `Mesh` and
+`MeshStyle` control lines at coordinate planes. `RegionFunction` is checked
+at face centres. The plot shares colour functions, lighting and graphics
+options with [Plot3D](#plot3d). The default box ratios are `{1, 1, 1}`.
+The three iterator ranges set the plot box unless `PlotRange` is given.
+Connected mesh segments form polylines within each coordinate plane.
+
+The default surface is opaque. The coordinate mesh and the black outline
+where a surface meets the box are independent. Use `BoundaryStyle -> None`
+to remove the outline. Use `Mesh -> None` to remove the mesh.
+
+```wolfram
+ContourPlot3D[x^2 + y^2 + z^2 == 1, {x, -1, 1}, {y, -1, 1}, {z, -1, 1}, Mesh -> None]
+ContourPlot3D[x y + z, {x, -1, 1}, {y, -1, 1}, {z, -1, 1}, Contours -> {-0.5, 0.5}]
+```
+
+## RegionPlot3D
+
+`RegionPlot3D[pred, {x, xmin, xmax}, {y, ymin, ymax}, {z, zmin, zmax}]`
+returns one `Graphics3D` containing the boundary of the part of the box
+that satisfies `pred`. A list of predicates draws several regions. A region
+that reaches the box is closed along the sides it meets. By default
+`PlotRange` uses the three iterator ranges.
+
+For inequalities, the sampler uses the signed difference of the two
+sides. It combines intersections with `Max`, unions with `Min` and
+complements by negation. Chained inequalities use adjacent pairs.
+Strict and non-strict bounds use the same zero-level surface. A sample
+must be strictly inside to seed a solid. Other predicates use a Boolean
+indicator.
+
+The sampler uses [ContourPlot3D](#contourplot3d)'s grid and surface
+extraction. `PlotPoints` controls the grid and `MaxRecursion` sets the
+number of bisections on edges where the predicate changes. A small region
+without a true sample can be missed. `PlotStyle` sets the surface style.
+
+The default surface is opaque. The coordinate mesh and the black outline
+where a surface meets the box are independent. Use `BoundaryStyle -> None`
+to remove the outline. Use `Mesh -> None` to remove the mesh.
+
+```wolfram
+RegionPlot3D[x^2 + y^2 + z^2 < 1 && z > 0, {x, -1, 1}, {y, -1, 1}, {z, -1, 1}]
+RegionPlot3D[{x < -0.5, x > 0.5}, {x, -1, 1}, {y, 0, 1}, {z, 0, 1}, PlotStyle -> {Red, Blue}]
 ```
 
 ## Plot3D

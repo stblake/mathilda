@@ -1190,6 +1190,22 @@ void graphics_init(void) {
         "\tits value; click Reset to restore every control to its default.\n"
         "\tEsc closes the window.");
 
+    symtab_add_builtin("ContourPlot3D", builtin_contourplot3d);
+    symtab_get_def("ContourPlot3D")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("ContourPlot3D",
+        "ContourPlot3D[f == g, {x, xmin, xmax}, {y, ymin, ymax}, {z, zmin, zmax}, opts...]\n\t"
+        "Draws an implicit surface in a box. A scalar field uses Contours to select "
+        "levels. A list overlays surfaces. Returns one Graphics3D. Options include "
+        "PlotPoints, MaxRecursion, Mesh, ContourStyle, ColorFunction and BoxRatios.");
+
+    symtab_add_builtin("RegionPlot3D", builtin_regionplot3d);
+    symtab_get_def("RegionPlot3D")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
+    symtab_set_docstring("RegionPlot3D",
+        "RegionPlot3D[pred, {x, xmin, xmax}, {y, ymin, ymax}, {z, zmin, zmax}, opts...]\n\t"
+        "Plots the boundary of the part of a box where pred is True. A list "
+        "overlays regions in one Graphics3D. Options include PlotPoints, "
+        "MaxRecursion, PlotStyle, Mesh, ColorFunction, BoxRatios and Lighting.");
+
     symtab_add_builtin("Plot3D", builtin_plot3d);
     symtab_get_def("Plot3D")->attributes |= ATTR_HOLDALL | ATTR_PROTECTED;
     symtab_set_docstring("Plot3D",

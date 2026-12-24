@@ -479,11 +479,11 @@ static void mesh_axis_free(GfxMeshAxis* a) {
 }
 
 void gfx_mesh_free(GfxMesh* m) {
-    for (int k = 0; k < 2; k++) mesh_axis_free(&m->axis[k]);
+    for (int k = 0; k < 3; k++) mesh_axis_free(&m->axis[k]);
 }
 
 bool gfx_mesh_any(const GfxMesh* m) {
-    for (size_t k = 0; k < m->nvars && k < 2; k++) {
+    for (size_t k = 0; k < m->nvars && k < 3; k++) {
         const GfxMeshAxis* a = &m->axis[k];
         if (a->kind == GFX_MESH_NONE) continue;
         if (a->kind == GFX_MESH_COUNT && a->count <= 0) continue;
@@ -531,11 +531,11 @@ static bool mesh_axis_parse(const Expr* e, GfxMeshAxis* a) {
 
 bool gfx_mesh_parse(const Expr* v, size_t nvars, GfxMesh* m) {
     memset(m, 0, sizeof *m);
-    m->nvars = nvars < 1 ? 1 : nvars > 2 ? 2 : nvars;
+    m->nvars = nvars < 1 ? 1 : nvars > 3 ? 3 : nvars;
     if (!v) return false;
-    if (head_is(v, SYM_List) && m->nvars == 2) {
+    if (head_is(v, SYM_List) && m->nvars > 1) {
         size_t n = v->data.function.arg_count;
-        bool per_axis = n >= 1 && n <= 2;
+        bool per_axis = n >= 1 && n <= m->nvars;
         for (size_t k = 0; per_axis && k < n; k++) {
             const Expr* a = v->data.function.args[k];
             per_axis = a->type == EXPR_INTEGER || a->type == EXPR_SYMBOL || head_is(a, SYM_List);
@@ -551,11 +551,11 @@ bool gfx_mesh_parse(const Expr* v, size_t nvars, GfxMesh* m) {
         return false;
     }
     if (!mesh_axis_parse(v, &m->axis[0])) return false;
-    if (m->nvars == 2) {
-        m->axis[1] = m->axis[0];
+    for (size_t i = 1; i < m->nvars; i++) {
+        m->axis[i] = m->axis[0];
         if (m->axis[0].pos) {
-            m->axis[1].pos = malloc(sizeof(double) * (m->axis[0].npos ? m->axis[0].npos : 1));
-            memcpy(m->axis[1].pos, m->axis[0].pos, sizeof(double) * m->axis[0].npos);
+            m->axis[i].pos = malloc(sizeof(double) * (m->axis[0].npos ? m->axis[0].npos : 1));
+            memcpy(m->axis[i].pos, m->axis[0].pos, sizeof(double) * m->axis[0].npos);
         }
     }
     return true;
@@ -605,12 +605,12 @@ double* gfx_mesh_positions(const GfxMeshAxis* ax, double u0, double u1,
     return out;
 }
 
-static Expr* point3(double x, double y, double z) {
+Expr* gfx_point3(double x, double y, double z) {
     Expr* a[3] = { expr_new_real(x), expr_new_real(y), expr_new_real(z) };
     return mk_list(a, 3);
 }
 
-static void prims_push(Expr*** prims, size_t* n, size_t* cap, Expr* e) {
+void gfx_prims_push(Expr*** prims, size_t* n, size_t* cap, Expr* e) {
     if (*n == *cap) {
         *cap = *cap ? *cap * 2 : 64;
         *prims = realloc(*prims, sizeof(Expr*) * *cap);
@@ -652,14 +652,14 @@ static size_t mesh_one_line(const GfxGridPt* grid, long n1, long n2, int dir,
                 Expr* a2[2] = { expr_new_real(q.x), expr_new_real(q.y) };
                 run[rn++] = mk_list(a2, 2);
             } else {
-                run[rn++] = point3(q.x, q.y, q.z);
+                run[rn++] = gfx_point3(q.x, q.y, q.z);
             }
             continue;
         }
         if (rn >= 2) {
-            if (*style) { prims_push(prims, n, cap, *style); *style = NULL; }
+            if (*style) { gfx_prims_push(prims, n, cap, *style); *style = NULL; }
             Expr* la[1] = { mk_list(run, rn) };
-            prims_push(prims, n, cap, expr_new_function(expr_new_symbol(SYM_Line), la, 1));
+            gfx_prims_push(prims, n, cap, expr_new_function(expr_new_symbol(SYM_Line), la, 1));
             emitted++;
         } else if (rn == 1) {
             expr_free(run[0]);
@@ -730,7 +730,7 @@ Expr* gfx_mesh_curve_points(const GfxMeshAxis* ax, const double* us, const doubl
             Expr* a2[2] = { expr_new_real(x), expr_new_real(y) };
             pts[np++] = mk_list(a2, 2);
         } else {
-            pts[np++] = point3(x, y, z);
+            pts[np++] = gfx_point3(x, y, z);
         }
     }
     free(ts);
