@@ -89,4 +89,13 @@
     { "WelchSpectrum",    "vk",   builtin_welch_spectrum,     'R', 2, -1, 0 },
     { "WelchSpectrum",    "vkk",  builtin_welch_spectrum,     'R', 2, -1, 0 },
     { "WelchSpectrum",    "vkkk", builtin_welch_spectrum,     'R', 2, -1, 0 },
+    /* Peaks: PeakDetect is an int64 indicator; PeakWidths a 4 x m real matrix.
+     * FindPeaks / SignalPeaks / PeakProminences answer lists mixing exact
+     * positions with values -- no tensor (EXEMPT in compile_coverage.py). */
+    { "PeakDetect",       "v",    builtin_peak_detect,        'I', 1, -1, NDF_INT | NDF_REAL },
+    { "PeakDetect",       "vr",   builtin_peak_detect,        'I', 1, -1, NDF_INT | NDF_REAL },
+    { "PeakDetect",       "vrr",  builtin_peak_detect,        'I', 1, -1, NDF_INT | NDF_REAL },
+    { "PeakDetect",       "vrrr", builtin_peak_detect,        'I', 1, -1, NDF_INT | NDF_REAL },
+    { "PeakWidths",       "aa",   builtin_peak_widths,        'R', 2, -1, NDF_INT | NDF_REAL },
+    { "PeakWidths",       "aar",  builtin_peak_widths,        'R', 2, -1, NDF_INT | NDF_REAL },
 #endif

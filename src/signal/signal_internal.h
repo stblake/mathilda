@@ -98,6 +98,14 @@ Expr* builtin_periodogram_array(Expr* res);
 Expr* builtin_spectrogram_array(Expr* res);
 Expr* builtin_cepstrum_array(Expr* res);
 Expr* builtin_welch_spectrum(Expr* res);
+Expr* builtin_find_peaks(Expr* res);
+Expr* builtin_peak_detect(Expr* res);
+Expr* builtin_signal_peaks(Expr* res);
+Expr* builtin_peak_prominences(Expr* res);
+Expr* builtin_peak_widths(Expr* res);
+Expr* builtin_short_time_fourier(Expr* res);
+Expr* builtin_inverse_short_time_fourier(Expr* res);
+void sig_stft_init(void);
 bool sig_window_eval(const char* name, bool have_param, double a, double x, double* out);
 bool sig_window_known(const char* name, bool* has_param);
 

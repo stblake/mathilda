@@ -150,6 +150,12 @@ HEAD_SHAPES = {
     "SavitzkyGolayFilter": [
         ("sgf_v", "array", "{{v, _Real, 1}}", "SavitzkyGolayFilter[v, 3, 2]"),
     ],
+    "WindowSequence": [
+        ("ws_n",  "array", "{{n, _Integer}}", "WindowSequence[\"Hann\", n]"),
+    ],
+    "PeakWidths": [
+        ("pw_v",  "array", "{{v, _Real, 1}, {p, _Integer, 1}}", "PeakWidths[v, p]"),
+    ],
     "ChirpSignal": [
         ("chs_v", "array", "{{v, _Real, 1}}", "ChirpSignal[v, {1, 2, 6}]"),
     ],
@@ -342,6 +348,10 @@ def fastpath_inventory():
 EXEMPT = {
     # Signal processing (src/signal/): answers that are not one tensor.
     "PolynomialDeconvolve": "{q, r}: two vectors of different lengths, a ragged List no register holds",
+    "FindPeaks": "{{position, value}, ...} mixes exact (half-)integer positions with the data's values",
+    "SignalPeaks": "{{position, value}, ...} mixes exact integer positions with real values",
+    "PeakProminences": "{prominences, leftBases, rightBases}: a real vector with two integer vectors",
+    "ShortTimeFourier": "answers a ShortTimeFourierData object, not an array",
     "Set": "assignment; the compiler has its own OP_MOVE lowering for locals",
     "SetDelayed": "assignment",
     "CompoundExpression": "lowered as a sequence, not a callable head",

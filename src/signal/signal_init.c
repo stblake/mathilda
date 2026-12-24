@@ -187,4 +187,44 @@ void signal_init(void) {
         "{SamplingFrequency -> 1, Window -> \"Hann\", SegmentLength -> Automatic, Overlap -> Automatic, "
         "FFTLength -> Automatic, Detrend -> \"Constant\", Scaling -> \"Density\", OneSided -> Automatic, "
         "Average -> \"Mean\"}");
+    symtab_add_builtin("FindPeaks", builtin_find_peaks);
+    sig_setup("FindPeaks", 0,
+        "FindPeaks[list] gives {{position, value}, ...} for the peaks of list. FindPeaks[list, sigma, s, t] "
+        "blurs with a Gaussian of scale sigma (default 1), keeps peaks of sharpness (minus the second "
+        "difference) at least s and of value at least t. A plateau reports its midpoint; the ends count "
+        "(reflected).", "{InterpolationOrder -> 1, Padding -> \"Reflected\"}");
+    symtab_add_builtin("PeakDetect", builtin_peak_detect);
+    sig_setup("PeakDetect", 0,
+        "PeakDetect[list, sigma, s, t] gives 1 at the samples of the peaks FindPeaks[list, sigma, s, t] "
+        "finds and 0 elsewhere.", "{Padding -> \"Reflected\"}");
+    symtab_add_builtin("SignalPeaks", builtin_signal_peaks);
+    sig_setup("SignalPeaks", 0,
+        "SignalPeaks[x] gives {{position, value}, ...} for the interior local maxima of x, a plateau at "
+        "its middle sample (scipy.signal.find_peaks). Options Height, Threshold, Distance, Prominence, "
+        "Width, PlateauSize (each a minimum or {min, max}), WindowLength (for prominences) and "
+        "RelativeHeight (the level of a width, 0.5).",
+        "{Height -> None, Threshold -> None, Distance -> None, Prominence -> None, Width -> None, "
+        "PlateauSize -> None, WindowLength -> None, RelativeHeight -> 0.5}");
+    symtab_add_builtin("PeakProminences", builtin_peak_prominences);
+    sig_setup("PeakProminences", 0,
+        "PeakProminences[x, peaks] gives {prominences, leftBases, rightBases} of the peaks at the given "
+        "positions (scipy.signal.peak_prominences); PeakProminences[x, peaks, wlen] searches a window "
+        "of wlen samples.", NULL);
+    symtab_add_builtin("PeakWidths", builtin_peak_widths);
+    sig_setup("PeakWidths", 0,
+        "PeakWidths[x, peaks] gives {widths, heights, leftPositions, rightPositions} of the peaks at the "
+        "given positions, measured at half their prominence (scipy.signal.peak_widths); "
+        "PeakWidths[x, peaks, rel] at the fraction rel.", NULL);
+    symtab_add_builtin("ShortTimeFourier", builtin_short_time_fourier);
+    sig_setup("ShortTimeFourier", 0,
+        "ShortTimeFourier[list, n, d, w] gives a ShortTimeFourierData object holding the short-time "
+        "Fourier transform of list: the Fourier transforms of its windowed partitions of length n with "
+        "offset d (SpectrogramArray[list, n, d, w]), with the properties \"Data\", "
+        "\"PartitionSize\", \"PartitionOffset\", \"SmoothingWindow\", ... (obj[\"Properties\"]).",
+        "{FourierParameters -> {1, -1}}");
+    symtab_add_builtin("InverseShortTimeFourier", builtin_inverse_short_time_fourier);
+    sig_setup("InverseShortTimeFourier", 0,
+        "InverseShortTimeFourier[stfd] reconstructs a signal from a ShortTimeFourierData object by "
+        "overlap-adding the inverse Fourier transforms of its partitions.", NULL);
+    sig_stft_init();
 }

@@ -94,10 +94,28 @@ static void test_welch(void) {
     sig_chk_surfaces("WelchSpectrum", a1, 1, "{x, _Real, 1}", "WelchSpectrum[x]");
 }
 
+/* ShortTimeFourier / InverseShortTimeFourier against WL's own answers. */
+static void test_stft(void) {
+    const char* x10 = "N[{1, 3, 2, 5, 4, 0, -1, 2, 3, 1}]";
+    sig_assert_true(fmt("Head[ShortTimeFourier[%s, 4, 2]] === ShortTimeFourierData", x10));
+    sig_assert_true(fmt("ShortTimeFourier[%s, 4, 2][\"Data\"] == {{11, -1 + 2 I, -5, -1 - 2 I}, "
+                        "{11, -2 - 5 I, 1, -2 + 5 I}, {5, 5 + 2 I, 1, 5 - 2 I}, {5, -4 - I, -1, -4 + I}, {6, 2, 2, 2}}", x10));
+    sig_assert_true(fmt("ShortTimeFourier[%s, 4, 2][\"Data\"] === SpectrogramArray[%s, 4, 2]", x10, x10));
+    sig_assert_true(fmt("ShortTimeFourier[%s, 4, 2][\"PartitionOffset\"] === 2", x10));
+    sig_assert_true(fmt("ShortTimeFourier[%s, 4, 2][\"Properties\"] === {\"Data\", \"PartitionSize\", "
+                        "\"PartitionOffset\", \"SmoothingWindow\", \"PartitionPadding\", \"FourierParameters\", "
+                        "\"SampleRate\", \"DataType\"}", x10));
+    sig_assert_true(fmt("Max[Abs[InverseShortTimeFourier[ShortTimeFourier[%s, 4, 2]] - "
+                        "{1., 3., 4., 10., 8., 0., -2., 4., 6., 2., 1., 1.}]] < 1*^-14", x10));
+    sig_assert_true(fmt("Max[Abs[InverseShortTimeFourier[ShortTimeFourier[%s, 4, 2, HannWindow]] - "
+                        "{0., 2.25, 1.5, 3.75, 3., 0., -0.75, 1.5, 2.25, 0.75, 0.75, 0.}]] < 1*^-14", x10));
+}
+
 static void test_leaks(void) {
     const char* cases[] = {
         "PeriodogramArray[N[Range[40]], 8, 3, HannWindow]", "SpectrogramArray[N[Range[40]] + I, 8, 3, HannWindow]",
         "CepstrumArray[N[Range[16]]^2]", "WelchSpectrum[N[Range[300]]^2, Average -> \"Median\"]",
+        "InverseShortTimeFourier[ShortTimeFourier[N[Range[30]], 8, 3, HannWindow]]",
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         int64_t d = test_eval_live_delta(cases[i], 10);
@@ -110,6 +128,7 @@ int main(void) {
     core_init();
     TEST(test_wl_spectra);
     TEST(test_welch);
+    TEST(test_stft);
     TEST(test_leaks);
     printf("All signal psd tests passed.\n");
     return 0;

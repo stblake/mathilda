@@ -566,3 +566,75 @@ periodogram from Welch's method. This is `scipy.signal.welch` and MATLAB's
   Window -> "Boxcar"]`.
 - **Complex data** gives a two-sided spectrum in `fftfreq` order.
 - Every option matches scipy to 1e-12.
+
+## FindPeaks, PeakDetect
+
+`FindPeaks[list]` gives `{{position, value}, ...}` for the peaks of `list`.
+`FindPeaks[list, σ, s, t]` finds the peaks that **survive Gaussian blurring
+up to scale σ**, have sharpness at least `s` and value at least `t`; `s` may
+be `{s, σs}` and `t` may be `{t, σt}`, giving the scale each is measured at.
+`PeakDetect[list, σ, s, t]` gives 1 at the samples of those peaks (every
+sample of a plateau) and 0 elsewhere. Both are WL heads.
+
+WL does not document the construction. It was recovered from WL's own
+answers:
+
+- **The blur** is Lindeberg's *discrete* Gaussian, `T(n; t) = e^-t I_n(t)`
+  with `t = σ^2`. It is applied incrementally: the kernel is a semigroup, so
+  each scale step convolves with a small `T(Δt)`. A sampled Gaussian kills
+  peaks 5–26% early; this kernel reproduces WL's survival thresholds.
+- **Tracking:** every local maximum of the data (a plateau at its midpoint)
+  is followed up the scales by hill-climbing on the blurred data. When two
+  reach the same maximum, the one nearer it survives.
+- **Sharpness** is minus the second difference of the blurred data at the
+  peak's tracked position at scale `σs` (default `σ`).
+- **The value threshold** compares the blurred value at scale `σt` (default 0,
+  which is the data's own value). It is inclusive.
+- **Default:** `σ = 2/3`. WL's default lies in `(0.6622, 0.6691]`.
+- **Output:** positions and values are the **original** peak's. A plateau
+  reports its midpoint (`5/2`), exact data reports exact values, and the ends
+  are reflected.
+
+At `σ = 0` the agreement with WL is exact. WL follows positions continuously,
+so at `σ > 0` a sharpness cut can differ from WL's by about 1%.
+
+## SignalPeaks, PeakProminences, PeakWidths
+
+These are scipy's peak tools under new names. They implement scipy's
+algorithm and are independent of WL's scale space.
+
+- `SignalPeaks[x, opts]` is `scipy.signal.find_peaks`. It finds interior local
+  maxima (a plateau reports its middle sample, `floor((left+right)/2)`) and
+  filters them in scipy's order by the options below. Each takes a minimum or
+  `{min, max}`:
+  - `PlateauSize`, `Height`, `Threshold` (the vertical distance to both
+    neighbours);
+  - `Distance` (the tallest peak wins);
+  - `Prominence` (with `WindowLength`);
+  - `Width` (at `RelativeHeight`, default 0.5).
+  
+  It gives `{{position, value}, ...}`, 1-based.
+- `PeakProminences[x, peaks(, wlen)]` gives `{prominences, leftBases,
+  rightBases}` (scipy `peak_prominences`).
+- `PeakWidths[x, peaks(, rel)]` gives `{widths, heights, left, right}`, the
+  interpolated crossings of `x[p] - rel prominence` (scipy `peak_widths`).
+
+Positions throughout are 1-based. Every option matches scipy exactly.
+
+## ShortTimeFourier, InverseShortTimeFourier
+
+`ShortTimeFourier[x, n, d, w]` (WL) gives a `ShortTimeFourierData` object. Its
+`"Data"` is `SpectrogramArray[x, n, d, w]`, with the same partitions, padding
+and defaults (WL's rows agree element for element). Its properties are read
+as `obj["Data"]`, `obj["PartitionSize"]`, `obj["PartitionOffset"]`,
+`obj["SmoothingWindow"]`, `obj["PartitionPadding"]`, `obj["SampleRate"]`,
+`obj["FourierParameters"]` and `obj["DataType"]`; `obj["Properties"]` lists
+them.
+
+`InverseShortTimeFourier[stfd]` overlap-adds the inverse transforms of the
+rows, giving `(rows - 1) d + n` samples. As in WL there is **no** window
+normalisation, so a windowed transform comes back windowed. scipy's `istft`
+instead divides by the summed squared window, which reconstructs exactly for
+a COLA window.
+
+Neither head compiles: one answers an object and the other takes one.
